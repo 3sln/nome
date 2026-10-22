@@ -7,6 +7,7 @@ use crate::nome::clip::*;
 use crate::nome::displaylist::*;
 use crate::nome::fragment::*;
 use crate::nome::geom::*;
+use crate::nome::imagemeta::*;
 use crate::nome::lu::*;
 use crate::nome::objectfit::*;
 use crate::nome::paint::*;
@@ -1586,6 +1587,7 @@ pub fn db_page_ix(order: &mut crate::port::Cells, placed: &mut crate::port::Cell
     let shi: i32 = db_ix_hi(ix, page);
     let mut si: i32 = db_ix_lo(ix, page);
     let mut wrote: i32 = 0;
+    let clip_start: i32 = im_prefix(images, im_clip_magic());
     if crate::port::cells_len(ix) > 0 {
         if crate::port::cells_at(ix, crate::port::cells_len(ix) - 1) == db_owned_marker() {
             tagged = 1;
@@ -1662,11 +1664,22 @@ pub fn db_page_ix(order: &mut crate::port::Cells, placed: &mut crate::port::Cell
                     // nothing to interleave -- and otherwise
                     // walks the line boxes. A box with an image
                     // has no text of its own.
+                    let mut clip: i32 = -1;
+                    if clip_start < crate::port::cells_len(images) {
+                        clip = im_find(images, im_clip_magic(), p);
+                    }
+                    if clip >= 0 {
+                        db_rect(path, crate::port::cells_at(images, clip), crate::port::cells_at(images, clip + 1), crate::port::cells_at(images, clip + 2), crate::port::cells_at(images, clip + 3));
+                        dl_put_clip(tape, ra_nonzero(), path);
+                    }
                     let pic: i32 = db_picture(images, colours, borders, radii, r#box, x, y, w, h, path, quad, tape);
                     wrote += pic;
                     if pic == 0 {
                         let g: i32 = db_glyphs(texts, runs, windows, p, r#box, x, y, quad, tape);
                         wrote += g;
+                    }
+                    if clip >= 0 {
+                        dl_put_unclip(tape);
                     }
                     if tagged == 1 {
                         dl_put_owner(tape, -1);

@@ -2393,7 +2393,7 @@ public final class Round {
         }
         return -1;
     }
-    public static int rdInlineBlocks(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells cands, nome.Port.Cells tokens, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells placed, nome.Port.Cells atomics, nome.Port.Cells windows, int mode, int dir) {
+    public static int rdInlineBlocksFrom(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells cands, nome.Port.Cells tokens, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells placed, nome.Port.Cells atomics, nome.Port.Cells windows, int mode, int dir, int firstOwner) {
         // Every inline-block on a line, laid out and placed with everything
         // inside it (D944): its fragment goes where `pa-place-atomics` put
         // its border box inside its paragraph, and `rd-place-descend` walks
@@ -2417,7 +2417,7 @@ public final class Round {
             if (rdIsInlineBlock(boxes, model, box) == 1) {
                 int f = rdIbLayout(frags, links, results, struts, kidbuf, cands, tokens, boxes, kids, facts, model, flts, brk, lines, intr, heights, box, mode, dir);
                 int n0 = rdFpCount(placed);
-                int p = 0;
+                int p = firstOwner;
                 while (p < n0) {
                     if (rdFpAt(placed, p, rdFpBox()) == owner) {
                         if (rdLwHolds(windows, p, nome.Port.cellsAt(atomics, at + 3), nome.Port.cellsAt(atomics, at + 5)) == 1) {
@@ -2438,6 +2438,9 @@ public final class Round {
             r -= 1;
         }
         return got;
+    }
+    public static int rdInlineBlocks(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells cands, nome.Port.Cells tokens, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells placed, nome.Port.Cells atomics, nome.Port.Cells windows, int mode, int dir) {
+        return rdInlineBlocksFrom(frags, links, results, struts, kidbuf, cands, tokens, boxes, kids, facts, model, flts, brk, lines, intr, heights, placed, atomics, windows, mode, dir, 0);
     }
     public static int rdPlaceAtomicsFrom(nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells atomics, nome.Port.Cells boxes, nome.Port.Cells model, nome.Port.Cells windows, int firstOwner) {
         // An atomic inline's own fragment and placement (D927). Block
@@ -2464,6 +2467,11 @@ public final class Round {
             // AN INLINE-BLOCK IS `rd-inline-blocks`' (D944).
             if (rdIsInlineBlock(boxes, model, box) == 1) {
                 p = n0;
+            }
+            if ((owner >= 0) && (owner < Boxtree.bxCount(boxes))) {
+                if (Boxtree.bxAt(boxes, owner, Boxtree.bfEl()) == Boxtree.bxMarker()) {
+                    p = n0;
+                }
             }
             while (p < n0) {
                 if (rdFpAt(placed, p, rdFpBox()) == owner) {

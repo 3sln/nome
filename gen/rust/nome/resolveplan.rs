@@ -6,6 +6,7 @@ use crate::nome::csstokens::*;
 use crate::nome::cssvalues::*;
 use crate::nome::dom::*;
 use crate::nome::emitfile::*;
+use crate::nome::imagemeta::*;
 use crate::nome::imageset::*;
 use crate::nome::jpeg::*;
 use crate::nome::layers::*;
@@ -820,4 +821,39 @@ pub fn rp_imports(src: &[u8], toks: &mut crate::port::Cells, rules: &mut crate::
         return rp_imports_base(src, toks, rules, sheetbase, chain, parent, ly, lytext, rows, text);
     }
     return rp_imports_base(src, toks, rules, docbase, chain, parent, ly, lytext, rows, text);
+}
+pub fn rp_css_natural(info: &mut crate::port::Cells, kind: &[u8], el: i32, prop: i32, nth: i32, pseudo: i32, density: i32, mut out: &mut crate::port::Cells) -> i32 {
+    let meta: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let prefix: i32 = im_open(out, im_css_magic(), meta);
+    let mut den: i32 = density;
+    let mut nw: i32 = -1;
+    let mut nh: i32 = -1;
+    if den <= 0 {
+        den = ss_one();
+    }
+    if (crate::port::blob_len(kind) > 0) && (crate::port::cells_len(info) >= 6) {
+        nw = rp_density(crate::port::cells_at(info, 0), den);
+        nh = rp_density(crate::port::cells_at(info, 1), den);
+        if crate::port::cells_len(info) >= 12 {
+            if nw < 0 {
+                nw = 0;
+            }
+            if nh < 0 {
+                nh = 0;
+            }
+            crate::port::cells_push(meta, prefix / 6);
+            crate::port::cells_push(meta, rp_density(crate::port::cells_at(info, 2), den));
+            crate::port::cells_push(meta, rp_density(crate::port::cells_at(info, 3), den));
+            crate::port::cells_push(meta, crate::port::cells_at(info, 4));
+            crate::port::cells_push(meta, crate::port::cells_at(info, 5));
+        }
+    }
+    crate::port::cells_push(out, el);
+    crate::port::cells_push(out, prop);
+    crate::port::cells_push(out, nth);
+    crate::port::cells_push(out, pseudo);
+    crate::port::cells_push(out, nw);
+    crate::port::cells_push(out, nh);
+    im_close(out, im_css_magic(), meta);
+    return 0;
 }

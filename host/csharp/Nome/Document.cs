@@ -582,12 +582,12 @@ public sealed class Document {
             } else if (cmd==nome.Resolveloop.RsDecodeImage()) {
                 im=DecodeImage(e,fetched.Bytes,nome.Port.BytesBlob(url),nome.Resolveloop.RsDecodeMode(rows,i)); im.Bytes=fetched.Bytes; imgByURL[u]=im;
             } else if (cmd==nome.Resolveloop.RsDiscoverImage()) {
-                result=nome.Resolveloop.RsDiscoverAsset(im.Info,nome.Port.BytesBlob(url),rows,names,i,svgSources);
+                result=nome.Resolveloop.RsDiscoverAsset(im.Info,im.Bytes,nome.Port.BytesBlob(url),rows,names,i,svgSources);
             } else if (cmd==nome.Resolveloop.RsBuildInline()) {
                 nome.Port.Cells info=nome.Port.NewCells(); nome.Port.Bytes kind=nome.Port.NewBytes();
                 nome.Resolveloop.RsInlineAsset(Nodes,Attrs,Text,rows,i,baseData,Style,StyleIndex,Cnames,Ctext,cdt,cw[3],cw[4],info,kind); im=BindImage(info,kind); imgByURL[u]=im;
             } else if (cmd==nome.Resolveloop.RsLinkImages()) {
-                foreach (nome.Image picture in images.Values) nome.Resolveloop.RsLinkAsset(picture.Info,svgSources);
+                foreach (nome.Image picture in imgByURL.Values) if (picture!=null) nome.Resolveloop.RsLinkAsset(picture.Info,svgSources);
             } else if (cmd==nome.Resolveloop.RsAttachImage()) {
                 int b=i*nome.Resolveloop.RsWantStride(); images[nome.Port.CellsAt(rows,b)]=im; imgDensity[nome.Port.CellsAt(rows,b)]=nome.Port.CellsAt(rows,b+4);
             } else if (cmd==nome.Resolveloop.RsAttachCss() || cmd==nome.Resolveloop.RsAttachCssDensity()) {
@@ -884,7 +884,7 @@ public sealed class Document {
             windows, texts, runs, uni, outp, info, cw[8], cdt, cw[3], cw[4], pgen, pimg, gcx, Style, StyleIndex, Cnames, Ctext, geo, boxRoot, m.Inline, m.FirstRoom,
             m.NextRoom, m.Mode, m.Dir, Cfg.RootFontSize, Cfg.ViewportWidth,
             Cfg.ViewportHeight);
-        return nome.Emitfile.EfSvgRequest(imgs);
+        return nome.Emitfile.EfSvgRequest(imgs,CssImageTable());
     }
 
     /// <summary>`nome.layoutfill`'s `wmd` arena (SPEC 5.6): each node's
@@ -931,23 +931,14 @@ public sealed class Document {
     /// resolve phase fetched for a computed value, by its key, with its natural
     /// size after its density (-1 and -1 for bytes no codec reads).</summary>
     private nome.Port.Cells CssImageTable() {
-        nome.Port.Cells outc = nome.Port.NewCells();
+        var output=nome.Port.NewCells();
         foreach (var en in cssImages) {
-            nome.Image im = en.Value;
-            int nw = -1, nh = -1;
-            if (im != null && im.Kind.Length > 0) {
-                int d = cssDensity.ContainsKey(en.Key) && cssDensity[en.Key] > 0
-                    ? cssDensity[en.Key] : nome.Srcset.SsOne();
-                nw = AtDensity(im.Width, d);
-                nh = AtDensity(im.Height, d);
-            }
-            foreach (string c in en.Key.Split(':')) {
-                nome.Port.CellsPush(outc, int.Parse(c));
-            }
-            nome.Port.CellsPush(outc, nw);
-            nome.Port.CellsPush(outc, nh);
+            string[] k=en.Key.Split(':'); nome.Image im=en.Value; cssDensity.TryGetValue(en.Key,out int density);
+            nome.Resolveplan.RpCssNatural(im==null?nome.Port.NewCells():im.Info,
+                im==null?new byte[0]:System.Text.Encoding.UTF8.GetBytes(im.Kind),
+                int.Parse(k[0]),int.Parse(k[1]),int.Parse(k[2]),int.Parse(k[3]),density,output);
         }
-        return outc;
+        return output;
     }
 
     internal byte[][] EmissionPictures(nome.Engine e, nome.Port.Cells keys) {

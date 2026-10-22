@@ -1,0 +1,35 @@
+;; Sparse image intrinsics and overflow bounds after unchanged dense tables.
+(ns nome.imagemeta
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-at cells-len cells-push cells-drop]]
+            [kin.lang :refer [defn return let set while if do + - < > <= >= == != and or]]))
+(defn ^:pub ^I32 im-css-magic [] (return -17654322))
+(defn ^:pub ^I32 im-bg-magic [] (return -17654323))
+(defn ^:pub ^I32 im-clip-magic [] (return -17654324))
+(defn ^I32 im-footer [^I32 magic]
+  (if (== magic (im-clip-magic)) (return 3)) (return 2))
+(defn ^:pub ^I32 im-copy [^Cells src ^I32 at ^I32 n ^:mut ^Cells dst]
+  (let [^:mut ^I32 i 0] (while (< i n) (do (cells-push dst (cells-at src (+ at i))) (set i (+ i 1))))) (return 0))
+(defn ^:pub ^I32 im-prefix [^Cells data ^I32 magic]
+  (let [^I32 n (cells-len data) ^I32 footer (im-footer magic)]
+    (if (>= n footer)
+      (if (== (cells-at data (- n 1)) magic)
+        (do (if (== footer 3)
+              (if (!= (cells-at data (- n 3)) magic) (return n)))
+            (let [^I32 prefix (cells-at data (- n 2))]
+              (if (and (>= prefix 0) (<= prefix (- n footer))) (return prefix))))))
+    (return n)))
+(defn ^:pub ^I32 im-open [^:mut ^Cells data ^I32 magic ^:mut ^Cells meta]
+  (let [^I32 end (im-prefix data magic)]
+    (if (< end (cells-len data))
+      (do (im-copy data end (- (- (cells-len data) end) (im-footer magic)) meta) (cells-drop data end))) (return end)))
+(defn ^:pub ^I32 im-close [^:mut ^Cells data ^I32 magic ^Cells meta]
+  (if (> (cells-len meta) 0)
+    (let [^I32 end (cells-len data)]
+      (im-copy meta 0 (cells-len meta) data)
+      ;; Dense image field -3 is a Boolean edge flag, so this cannot alias it.
+      (if (== (im-footer magic) 3) (cells-push data magic)) (cells-push data end) (cells-push data magic))) (return 0))
+(defn ^:pub ^I32 im-find [^Cells data ^I32 magic ^I32 key]
+  (let [^:mut ^I32 at (im-prefix data magic) ^I32 end (- (cells-len data) (im-footer magic))]
+    (while (< (+ at 4) end)
+      (do (if (== (cells-at data at) key) (return (+ at 1))) (set at (+ at 5))))) (return -1))

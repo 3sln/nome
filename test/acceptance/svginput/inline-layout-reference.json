@@ -1,6 +1,9 @@
 {
   "chrome": "Google Chrome 155.0.8059.85",
-  "sha256": "e0d1d23cd2ecf375d3fdf44ff6976c7ccd5c2db1e59832648185c64585427f9a",
+  "resources": {
+    "svginput/inline-layout.html": "3ec099611cbe743b39e9aac95f3d33bc42583a20f9b00967f714e1bcdae77e28"
+  },
+  "sha256": "3ec099611cbe743b39e9aac95f3d33bc42583a20f9b00967f714e1bcdae77e28",
   "spec": {
     "id": "svginput/inline-layout",
     "regions": [

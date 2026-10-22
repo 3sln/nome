@@ -8,18 +8,16 @@ use crate::nome::dom::*;
 use crate::nome::emitloop::*;
 use crate::nome::footpayload::*;
 use crate::nome::generated::*;
-use crate::nome::jpeg::*;
+use crate::nome::imagecodec::*;
 use crate::nome::kwtable::*;
 use crate::nome::link::*;
 use crate::nome::pagectx::*;
 use crate::nome::paintfill::*;
 use crate::nome::pdfdl::*;
 use crate::nome::pdfwrite::*;
-use crate::nome::pngread::*;
 use crate::nome::props::*;
 use crate::nome::round::*;
 use crate::nome::stringset::*;
-use crate::nome::svgasset::*;
 use crate::nome::svgimage::*;
 use crate::nome::url::*;
 use crate::nome::usedtext::*;
@@ -48,73 +46,7 @@ pub fn ef_picture_keys(boxes: &mut crate::port::Cells, nodes: &mut crate::port::
     return n;
 }
 pub fn ef_image_row(kind: &[u8], b: &[u8], vector: &[u8], mut data: &mut crate::port::Cells, mut row: &mut crate::port::Cells) -> i32 {
-    crate::port::cells_drop(row, 0);
-    let mut i: i32 = 0;
-    while i < pd_image_stride() {
-        crate::port::cells_push(row, 0);
-        i += 1;
-    }
-    if crate::port::blob_len(vector) > 0 {
-        let asset: &mut crate::port::Cells = &mut crate::port::Cells::new();
-        if sa_decode(vector, asset) == 0 {
-            return 0;
-        }
-        crate::port::cells_set(row, 0, crate::port::cells_len(data));
-        crate::port::cells_set(row, 1, crate::port::cells_len(asset));
-        crate::port::cells_set(row, 6, pd_kind_svg_source());
-        sa_copy(asset, 0, crate::port::cells_len(asset), data);
-        return 1;
-    }
-    let k: i32 = kw_index(kind, 0, crate::port::blob_len(kind), kwt_image_kind());
-    if k == 0 {
-        crate::port::cells_set(row, 0, crate::port::cells_len(data));
-        crate::port::cells_set(row, 1, crate::port::blob_len(b));
-        crate::port::cells_set(row, 2, jg_width(b));
-        crate::port::cells_set(row, 3, jg_height(b));
-        crate::port::cells_set(row, 4, jg_components(b));
-        crate::port::cells_set(row, 5, jg_inverted(b));
-        crate::port::cells_set(row, 6, pd_kind_jpeg());
-        crate::port::cells_set(row, 7, 8);
-        let mut j: i32 = 0;
-        while j < crate::port::blob_len(b) {
-            crate::port::cells_push(data, crate::port::blob_u8(b, j));
-            j += 1;
-        }
-    }
-    if k == 1 {
-        let z: &mut crate::port::Cells = &mut crate::port::Cells::new();
-        let mask: &mut crate::port::Cells = &mut crate::port::Cells::new();
-        let decoded: i32 = pd_png_decode(b, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), z, mask);
-        if decoded < 0 {
-            return 0;
-        }
-        crate::port::cells_set(row, 0, crate::port::cells_len(data));
-        crate::port::cells_set(row, 1, crate::port::cells_len(z));
-        crate::port::cells_set(row, 2, pr_width(b));
-        crate::port::cells_set(row, 3, pr_height(b));
-        crate::port::cells_set(row, 4, pr_colour_channels(b));
-        crate::port::cells_set(row, 6, decoded);
-        crate::port::cells_set(row, 7, pr_depth(b));
-        ep_copy(z, data);
-        if crate::port::cells_len(mask) > 0 {
-            crate::port::cells_set(row, 10, crate::port::cells_len(data));
-            crate::port::cells_set(row, 11, crate::port::cells_len(mask));
-            crate::port::cells_set(row, 12, pr_alpha_depth(b));
-            ep_copy(mask, data);
-        }
-        let at: i32 = pr_find(b, pr_tag_plte());
-        if at >= 0 {
-            let n: i32 = pr_chunk_len(b, at);
-            let mut p: i32 = 0;
-            crate::port::cells_set(row, 8, crate::port::cells_len(data));
-            crate::port::cells_set(row, 9, n);
-            while p < n {
-                crate::port::cells_push(data, crate::port::blob_u8(b, (at + 8) + p));
-                p += 1;
-            }
-        }
-    }
-    return 0;
+    return ic_image_row(kind, b, vector, data, row);
 }
 pub(crate) fn ef_blob_hash(b: &[u8], seed: i32) -> i32 {
     let mut h: i32 = seed;
@@ -498,16 +430,19 @@ pub fn ef_file(faces: &[&[u8]], keeps: &mut crate::port::Cells, kspan: &mut crat
     }
     return crate::port::cells_len(out);
 }
-pub fn ef_svg_request(imgs: &mut crate::port::Cells) -> i32 {
-    return pf_has_vector(imgs);
+pub fn ef_svg_request(imgs: &mut crate::port::Cells, cimg: &mut crate::port::Cells) -> i32 {
+    if pf_has_vector(imgs) == 1 {
+        return 1;
+    }
+    return pf_cimg_vector(cimg);
 }
-pub fn ef_svg_project(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, paintimages: &mut crate::port::Cells, lattice: &mut crate::port::Cells, paintindex: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mode: i32, geo: &mut crate::port::Cells, pages: i32, pictures: &[&[u8]], tags: &mut crate::port::Cells, mut prepared: &mut crate::port::Cells) -> i32 {
+pub fn ef_svg_project(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, paintimages: &mut crate::port::Cells, lattice: &mut crate::port::Cells, paintindex: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mode: i32, geo: &mut crate::port::Cells, pages: i32, pictures: &[&[u8]], bgbase: i32, tags: &mut crate::port::Cells, mut prepared: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(prepared, 0);
     let mut page: i32 = 0;
     while page < pages {
         let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
         ep_tagged_page_tape(steps, placed, windows, frags, colours, borders, radii, texts, runs, paintimages, lattice, page, mode, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), tape, paintindex, geo, tags);
-        si_project(tape, pictures, prepared);
+        si_project(tape, pictures, bgbase, prepared);
         page += 1;
     }
     return 0;

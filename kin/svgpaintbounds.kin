@@ -6,7 +6,7 @@
             [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop]]
             [nome.svgasset :refer [sa-copy]]
             [nome.vectorpath :refer [vp-transform vp-compose vp-error vp-stroke-pad vp-bounds]]
-            [nome.displaylist :refer [dl-op dl-len dl-next dl-arg dl-curve dl-stroke dl-transform dl-untransform dl-instance]]
+            [nome.displaylist :refer [dl-op dl-len dl-next dl-arg dl-curve dl-stroke dl-transform dl-untransform dl-instance dl-embedded-image]]
             [kin.lang :refer [defn return let set while if do + - * quot rem < > <= >= == != and or]]))
 (defn ^I32 sb-floor [^I32 v]
   (if (< v 0) (return (- 0 (quot (+ (- 0 v) 15) 16)))) (return (quot v 16)))
@@ -45,6 +45,11 @@
             (let [^I32 count (- (+ at 2 (dl-len tape at)) from)] (sa-copy tape from count path))
             (if (== (vp-bounds path pad bounds) 0) (return 0))
             (if (== (sb-union matrix bounds out) 0) (return 0))))
+        (if (== op (dl-embedded-image))
+          (let [^Cells rect (new-cells)]
+            (cells-push rect 0) (cells-push rect 0)
+            (cells-push rect (* (dl-arg tape at 0) 16)) (cells-push rect (* (dl-arg tape at 1) 16))
+            (if (== (sb-union matrix rect out) 0) (return 0))))
         (if (== op (dl-instance))
           (let [^Cells child (new-cells) ^:mut ^I32 i 2]
             (while (< i 6) (do (cells-push child (* (dl-arg tape at i) 16)) (set i (+ i 1))))

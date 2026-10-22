@@ -1655,6 +1655,9 @@ pub(crate) fn pa_extent_walk(text: &mut crate::port::Cells, buf: &mut crate::por
         if mine == 1 {
             if got == 0 {
                 lo = pen;
+                if crate::port::cells_at(text, sh_cluster_at(buf, i)) == pa_object() {
+                    lo = lu_add(lo, sh_x_offset_at(buf, i));
+                }
                 got = 1;
             }
         }

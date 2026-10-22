@@ -9,7 +9,7 @@
                               attr-at af-name af-name-span af-next af-value af-value-span text-eq]]
             [nome.boxtree :refer [bx-count bx-at bf-el]]
             [nome.generated :refer [gn-picture-list]]
-            [nome.paintfill :refer [pf-bg-pictures pf-has-vector]]
+            [nome.paintfill :refer [pf-bg-pictures pf-has-vector pf-cimg-vector]]
             [nome.props :refer [prop-background-image]]
             [nome.usedtext :refer [ut-at ut-integer ut-from ut-to us-bookmark-level us-bookmark-state us-bookmark-label]]
             [nome.kwtable :refer [kw-index kwt-image-kind kwt-bookmark-state]]
@@ -18,6 +18,7 @@
             [nome.bookmark :refer [bo-open bo-closed bo-label]]
             [nome.jpeg :refer [jg-width jg-height jg-components jg-inverted]]
             [nome.pngread :refer [pr-width pr-height pr-depth pr-alpha-depth pr-colour-channels pr-find pr-tag-plte pr-chunk-len]]
+            [nome.imagecodec :refer [ic-image-row]]
             [nome.svgimage :refer [si-project]]
             [nome.svgasset :refer [sa-decode sa-copy]]
             [nome.pdfdl :refer [pd-kind-svg-source pd-image-stride pd-kind-jpeg pd-png-decode pd-pages pd-font pd-document-body]]
@@ -52,47 +53,7 @@
     (return n)))
 
 (defn ^:pub ^I32 ef-image-row [^Blob kind ^Blob b ^Blob vector ^:mut ^Cells data ^:mut ^Cells row]
-  (cells-drop row 0)
-  (let [^:mut ^I32 i 0]
-    (while (< i (pd-image-stride))
-      (do (cells-push row 0) (set i (+ i 1)))))
-  (if (> (blob-len vector) 0)
-    (let [^Cells asset (new-cells)]
-      (if (== (sa-decode vector asset) 0) (return 0))
-      (cells-set row 0 (cells-len data)) (cells-set row 1 (cells-len asset))
-      (cells-set row 6 (pd-kind-svg-source)) (sa-copy asset 0 (cells-len asset) data) (return 1)))
-  (let [^I32 k (kw-index kind 0 (blob-len kind) (kwt-image-kind))]
-    (if (== k 0)
-      (do (cells-set row 0 (cells-len data)) (cells-set row 1 (blob-len b))
-          (cells-set row 2 (jg-width b)) (cells-set row 3 (jg-height b))
-          (cells-set row 4 (jg-components b)) (cells-set row 5 (jg-inverted b))
-          (cells-set row 6 (pd-kind-jpeg)) (cells-set row 7 8)
-          (let [^:mut ^I32 j 0]
-            (while (< j (blob-len b))
-              (do (cells-push data (blob-u8 b j)) (set j (+ j 1)))))))
-    (if (== k 1)
-      (let [^Cells z (new-cells) ^Cells mask (new-cells)
-            ^I32 decoded (pd-png-decode b (new-cells) (new-cells) (new-cells)
-                         (new-cells) (new-cells) (new-cells) (new-cells)
-                         (new-cells) (new-cells) z mask)]
-        (if (< decoded 0) (return 0))
-        (cells-set row 0 (cells-len data)) (cells-set row 1 (cells-len z))
-        (cells-set row 2 (pr-width b)) (cells-set row 3 (pr-height b))
-        (cells-set row 4 (pr-colour-channels b)) (cells-set row 6 decoded)
-        (cells-set row 7 (pr-depth b))
-        (ep-copy z data)
-        (if (> (cells-len mask) 0)
-          (do (cells-set row 10 (cells-len data))
-              (cells-set row 11 (cells-len mask)) (cells-set row 12 (pr-alpha-depth b))
-              (ep-copy mask data)))
-        (let [^I32 at (pr-find b (pr-tag-plte))]
-          (if (>= at 0)
-            (let [^I32 n (pr-chunk-len b at) ^:mut ^I32 p 0]
-              (cells-set row 8 (cells-len data)) (cells-set row 9 n)
-              (while (< p n)
-                (do (cells-push data (blob-u8 b (+ (+ at 8) p)))
-                    (set p (+ p 1))))))))))
-  (return 0))
+  (return (ic-image-row kind b vector data row)))
 
 (defn ^I32 ef-blob-hash [^Blob b ^I32 seed]
   (let [^:mut ^I32 h seed ^:mut ^I32 i 0]
@@ -353,17 +314,18 @@
       (do (cells-drop out 0) (return -1))))
   (return (cells-len out)))
 
-(defn ^:pub ^I32 ef-svg-request [^Cells imgs] (return (pf-has-vector imgs)))
+(defn ^:pub ^I32 ef-svg-request [^Cells imgs ^Cells cimg]
+  (if (== (pf-has-vector imgs) 1) (return 1)) (return (pf-cimg-vector cimg)))
 (defn ^:pub ^I32 ef-svg-project [^Cells steps ^Cells colours ^Cells borders ^Cells radii
                                  ^Cells paintimages ^Cells lattice ^Cells paintindex ^Cells placed ^Cells windows ^Cells frags
-                                 ^Cells texts ^Cells runs ^I32 mode ^Cells geo ^I32 pages ^Blobs pictures ^Cells tags ^:mut ^Cells prepared]
+                                 ^Cells texts ^Cells runs ^I32 mode ^Cells geo ^I32 pages ^Blobs pictures ^I32 bgbase ^Cells tags ^:mut ^Cells prepared]
   (cells-drop prepared 0)
   (let [^:mut ^I32 page 0]
     (while (< page pages)
       (let [^Cells tape (new-cells)]
         (ep-tagged-page-tape steps placed windows frags colours borders radii texts runs paintimages lattice page mode
                             (new-cells) (new-cells) tape paintindex geo tags)
-        (si-project tape pictures prepared) (set page (+ page 1))))) (return 0))
+        (si-project tape pictures bgbase prepared) (set page (+ page 1))))) (return 0))
 
 (defn ^:pub ^I32 ef-emit [^Cells steps ^Cells colours ^Cells borders ^Cells radii
                           ^Cells paintimages ^Cells lattice ^Cells paintindex

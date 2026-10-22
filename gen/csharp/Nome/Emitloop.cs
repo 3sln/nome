@@ -91,6 +91,7 @@ public static class Emitloop {
         if (Tablepaint.TpPaintInputs(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, placed, frags, imgs, root, vw, vh, steps, colours, borders, tags) > 0) {
             Dlbuild.DbIndex(steps, placed, texts, index);
         }
+        Svgconsumerclip.VcBuild(boxes, kids, t, rows, imgs, borders, placed, frags, images);
         return nome.Port.CellsLen(steps);
     }
     public static int EpPaintInputs(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells imgs, nome.Port.Cells bgx, nome.Port.Cells bgl, nome.Port.Cells placed, nome.Port.Cells texts, nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells images, nome.Port.Cells lattice, nome.Port.Cells index, int root, int vw, int vh) {
@@ -356,7 +357,7 @@ public static class Emitloop {
                 at = Displaylist.DlNext(tape, at);
             }
             if (svg == 1) {
-                Svgimage.SiVariants(tape, imgbytes, imgrows, svgprepared);
+                Svgimage.SiVariants(tape, imgbytes, imgrows, svgprepared, bgbase);
             }
             Pdfdl.PdTaggedOps(tape, EpFlip(geo, prog, pg), imgrows, bgbase, pg, patterns, ops, gforms, gbytes, EpPageGeo(geo, prog, pg, Pagectx.PcxGeoAreaLeft()), kseen, tags);
             Pdfdl.PdShift(shift, EpPageGeo(geo, prog, pg, Pagectx.PcxGeoAreaLeft()));

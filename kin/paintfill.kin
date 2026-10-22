@@ -24,6 +24,7 @@
                                   bf-count]]
             [nome.dom :refer [node-at node-count nf-kind nf-parent nk-text
                               nk-element]]
+            [nome.imagemeta :refer [im-css-magic im-bg-magic im-prefix im-open im-close im-find im-copy]]
             [nome.props :refer [prop-background-image]]
             [nome.usedtext :refer [ut-word ut-colour-word ut-border-style
                                    ut-box-code-last ut-box-code ut-at
@@ -441,6 +442,13 @@
 ;;            first four cells, so a lookup is order-free.
 
 (defn ^:pub ^I32 pf-cimg-stride [] (return 6))
+(defn ^:pub ^I32 pf-cimg-count [^Cells cimg] (return (quot (im-prefix cimg (im-css-magic)) (pf-cimg-stride))))
+(defn ^:pub ^I32 pf-cimg-vector [^Cells cimg]
+  (if (< (im-prefix cimg (im-css-magic)) (cells-len cimg)) (return 1)) (return 0))
+(defn ^I32 pf-bg-natural [^Cells bgl ^I32 row ^I32 field]
+  (let [^I32 meta (im-find bgl (im-bg-magic) row)]
+    (if (>= meta 0) (return (cells-at bgl (+ meta field)))))
+  (return (lu-from-px (cells-at bgl (+ (* row 3) (+ 1 (rem field 2)))))))
 
 (defn ^I32 pf-names-picture [^Blob t ^I32 from ^I32 to]
   (comment "Whether `from`..`to` holds `url(` or `image-set(` -- every host's")
@@ -494,9 +502,12 @@
           ^I32 nw (cells-at cimg (+ at 4))]
       (if (< nw 0)
         (return 0))
-      (cells-push bgl k)
-      (cells-push bgl nw)
-      (cells-push bgl (cells-at cimg (+ at 5)))
+      (let [^Cells meta (new-cells) ^I32 layer (quot (im-open bgl (im-bg-magic) meta) 3)
+            ^I32 intrinsic (im-find cimg (im-css-magic) r)]
+        (cells-push bgl k) (cells-push bgl nw) (cells-push bgl (cells-at cimg (+ at 5)))
+        (if (>= intrinsic 0)
+          (do (cells-push meta layer) (im-copy cimg intrinsic 4 meta)))
+        (im-close bgl (im-bg-magic) meta))
       (cells-push bgn m)
       (return 1))))
 
@@ -515,7 +526,7 @@
   (cells-drop bgl 0)
   (cells-drop bgn 0)
   (let [^I32 n (node-count nodes)
-        ^I32 nr (quot (cells-len cimg) (pf-cimg-stride))
+        ^I32 nr (pf-cimg-count cimg)
         ^Cells head (new-cells)
         ^Cells next (new-cells)
         ^I32 row (prop-background-image)
@@ -536,7 +547,7 @@
           (set r (+ r 1)))))
     (let [^:mut ^I32 el 0]
       (while (< el n)
-        (do (cells-push bgx (quot (cells-len bgl) 3))
+        (do (cells-push bgx (quot (im-prefix bgl (im-bg-magic)) 3))
             (let [^:mut ^I32 count 0
                   ^I32 u (ut-at rows el (us-background-image))]
               (if (>= (cells-at head el) 0)
@@ -781,8 +792,10 @@
                 (while (< j cnt)
                   (do (let [^I32 at (* (+ start j) 3)
                             ^I32 k (cells-at bgl at)
-                            ^I32 nw (lu-from-px (cells-at bgl (+ at 1)))
-                            ^I32 nh (lu-from-px (cells-at bgl (+ at 2)))
+                            ^I32 nw (pf-bg-natural bgl (+ start j) 0)
+                            ^I32 nh (pf-bg-natural bgl (+ start j) 1)
+                            ^I32 rw (pf-bg-natural bgl (+ start j) 2)
+                            ^I32 rh (pf-bg-natural bgl (+ start j) 3)
                             ^I32 kx (ul-bg-size-half t rows sizes item toks prog
                                                      ops stack ctx root vw vh
                                                      el k 0 szout)
@@ -806,8 +819,8 @@
                         (set next (+ next 1))
                         (cells-push under nw)
                         (cells-push under nh)
-                        (cells-push under nw)
-                        (cells-push under nh)
+                        (cells-push under rw)
+                        (cells-push under rh)
                         (cells-push under kx)
                         (cells-push under vx)
                         (cells-push under ky)

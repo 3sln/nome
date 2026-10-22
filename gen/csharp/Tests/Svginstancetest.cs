@@ -301,7 +301,7 @@ public static class Svginstancetest {
         nome.Port.Cells rows = nome.Port.NewCells();
         nome.Port.Bytes names = nome.Port.NewBytes();
         Svgasset.SaRead(nome.Port.TextBlob("<svg xmlns='http://www.w3.org/2000/svg'><symbol id='p' viewBox='0 0 10 10'><path fill='none' d='M0 0L10 10'/></symbol></svg>"), definition);
-        Svgresolve.SrStep(definition, nome.Port.TextBlob("https://e.test/parts/p.svg"), -2, 0, rows, names, catalog);
+        Svgresolve.SrStep(definition, nome.Port.TextBlob(""), nome.Port.TextBlob("https://e.test/parts/p.svg"), -2, 0, rows, names, catalog);
         StPrepare(nome.Port.TextBlob("<svg xmlns='http://www.w3.org/2000/svg'><use href='parts/p.svg#p' width='100' height='100' stroke='red' stroke-dasharray='1 2 3'/></svg>"), 1, nome.Port.TextBlob("https://e.test/invoice.svg"), catalog, asset);
         nome.Port.AssertEq(Svgpaint.SgPaint(asset, 6400, 6400, tape), 1, "external source graph");
         StDashes(tape, dash);

@@ -385,6 +385,22 @@ public final class Paintfill {
     public static int pfCimgStride() {
         return 6;
     }
+    public static int pfCimgCount(nome.Port.Cells cimg) {
+        return Imagemeta.imPrefix(cimg, Imagemeta.imCssMagic()) / pfCimgStride();
+    }
+    public static int pfCimgVector(nome.Port.Cells cimg) {
+        if (Imagemeta.imPrefix(cimg, Imagemeta.imCssMagic()) < nome.Port.cellsLen(cimg)) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int pfBgNatural(nome.Port.Cells bgl, int row, int field) {
+        int meta = Imagemeta.imFind(bgl, Imagemeta.imBgMagic(), row);
+        if (meta >= 0) {
+            return nome.Port.cellsAt(bgl, meta + field);
+        }
+        return Lu.luFromPx(nome.Port.cellsAt(bgl, (row * 3) + (1 + (field % 2))));
+    }
     public static int pfNamesPicture(byte[] t, int from, int to) {
         // Whether `from`..`to` holds `url(` or `image-set(` -- every host's
         // byte-substring test on a layer's item, kept exactly: a `(` with
@@ -456,9 +472,17 @@ public final class Paintfill {
         if (nw < 0) {
             return 0;
         }
+        nome.Port.Cells meta = nome.Port.newCells();
+        int layer = Imagemeta.imOpen(bgl, Imagemeta.imBgMagic(), meta) / 3;
+        int intrinsic = Imagemeta.imFind(cimg, Imagemeta.imCssMagic(), r);
         nome.Port.cellsPush(bgl, k);
         nome.Port.cellsPush(bgl, nw);
         nome.Port.cellsPush(bgl, nome.Port.cellsAt(cimg, at + 5));
+        if (intrinsic >= 0) {
+            nome.Port.cellsPush(meta, layer);
+            Imagemeta.imCopy(cimg, intrinsic, 4, meta);
+        }
+        Imagemeta.imClose(bgl, Imagemeta.imBgMagic(), meta);
         nome.Port.cellsPush(bgn, m);
         return 1;
     }
@@ -475,7 +499,7 @@ public final class Paintfill {
         nome.Port.cellsDrop(bgl, 0);
         nome.Port.cellsDrop(bgn, 0);
         int n = Dom.nodeCount(nodes);
-        int nr = nome.Port.cellsLen(cimg) / pfCimgStride();
+        int nr = pfCimgCount(cimg);
         nome.Port.Cells head = nome.Port.newCells();
         nome.Port.Cells next = nome.Port.newCells();
         int row = Props.propBackgroundImage();
@@ -501,7 +525,7 @@ public final class Paintfill {
         }
         int el = 0;
         while (el < n) {
-            nome.Port.cellsPush(bgx, nome.Port.cellsLen(bgl) / 3);
+            nome.Port.cellsPush(bgx, Imagemeta.imPrefix(bgl, Imagemeta.imBgMagic()) / 3);
             int count = 0;
             int u = Usedtext.utAt(rows, el, Usedtext.usBackgroundImage());
             if (nome.Port.cellsAt(head, el) >= 0) {
@@ -767,8 +791,10 @@ public final class Paintfill {
                 while (j < cnt) {
                     int at = (start + j) * 3;
                     int k = nome.Port.cellsAt(bgl, at);
-                    int nw = Lu.luFromPx(nome.Port.cellsAt(bgl, at + 1));
-                    int nh = Lu.luFromPx(nome.Port.cellsAt(bgl, at + 2));
+                    int nw = pfBgNatural(bgl, start + j, 0);
+                    int nh = pfBgNatural(bgl, start + j, 1);
+                    int rw = pfBgNatural(bgl, start + j, 2);
+                    int rh = pfBgNatural(bgl, start + j, 3);
                     int kx = Usedlen.ulBgSizeHalf(t, rows, sizes, item, toks, prog, ops, stack, ctx, root, vw, vh, el, k, 0, szout);
                     int vx = nome.Port.cellsAt(szout, 0);
                     int ky = Usedlen.ulBgSizeHalf(t, rows, sizes, item, toks, prog, ops, stack, ctx, root, vw, vh, el, k, 1, szout);
@@ -788,8 +814,8 @@ public final class Paintfill {
                     next += 1;
                     nome.Port.cellsPush(under, nw);
                     nome.Port.cellsPush(under, nh);
-                    nome.Port.cellsPush(under, nw);
-                    nome.Port.cellsPush(under, nh);
+                    nome.Port.cellsPush(under, rw);
+                    nome.Port.cellsPush(under, rh);
                     nome.Port.cellsPush(under, kx);
                     nome.Port.cellsPush(under, vx);
                     nome.Port.cellsPush(under, ky);

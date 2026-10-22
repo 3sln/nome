@@ -101,7 +101,7 @@ public final class Generated {
     public static int gnCimgRow(nome.Port.Cells cimg, int el, int prop, int nth, int pseudo) {
         // The `cimg` row of a picture by its key whose bytes a codec read,
         // or -1.
-        int n = nome.Port.cellsLen(cimg) / Paintfill.pfCimgStride();
+        int n = Paintfill.pfCimgCount(cimg);
         int r = 0;
         while (r < n) {
             int at = r * Paintfill.pfCimgStride();

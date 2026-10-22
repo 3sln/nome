@@ -5,6 +5,7 @@ package svgimage
 
 import (
 	"nome/displaylist"
+	"nome/imagecodec"
 	"nome/pdfdl"
 	"nome/port"
 	"nome/svgasset"
@@ -38,13 +39,18 @@ func siPrepared(prepared *port.Cells, id int32, w int32, h int32) int32 {
 	return -1
 }
 
-func SiProject(tape *port.Cells, pictures [][]byte, prepared *port.Cells) int32 {
+func SiProject(tape *port.Cells, pictures [][]byte, bgbase int32, prepared *port.Cells) int32 {
 	var at int32 = 0
 	for at < port.CellsLen(tape) {
-		if displaylist.DlOp(tape, at) == displaylist.DlImage() {
+		if (displaylist.DlOp(tape, at) == displaylist.DlImage()) || (displaylist.DlOp(tape, at) == displaylist.DlTile()) {
 			var id int32 = displaylist.DlImageId(tape, at)
 			var w int32 = displaylist.DlImageW(tape, at)
 			var h int32 = displaylist.DlImageH(tape, at)
+			if displaylist.DlOp(tape, at) == displaylist.DlTile() {
+				id = displaylist.DlTileId(tape, at) + bgbase
+				w = displaylist.DlTileTw(tape, at)
+				h = displaylist.DlTileTh(tape, at)
+			}
 			if (id >= 0) && (((id * 3) + 2) < int32(len(pictures))) {
 				var encoded []byte = (pictures)[(id*3)+2]
 				if (port.BlobLen(encoded) > 0) && (siPrepared(prepared, id, w, h) < 0) {
@@ -132,12 +138,99 @@ func siSymbol(commands *port.Cells, w int32, h int32, bounds *port.Cells, data *
 	return id
 }
 
+func siRaster(source *port.Cells, at int32, data *port.Cells, rows *port.Cells) int32 {
+	var kind *port.Bytes = port.NewBytes()
+	var raw *port.Bytes = port.NewBytes()
+	var decoded *port.Cells = port.NewCells()
+	var row *port.Cells = port.NewCells()
+	var count int32 = displaylist.DlLen(source, at) - 3
+	var i int32 = 0
+	var stride int32 = pdfdl.PdImageStride()
+	if displaylist.DlArg(source, at, 2) == -11 {
+		port.BytesPush(kind, 106)
+		port.BytesPush(kind, 112)
+		port.BytesPush(kind, 101)
+		port.BytesPush(kind, 103)
+	} else {
+		port.BytesPush(kind, 112)
+		port.BytesPush(kind, 110)
+		port.BytesPush(kind, 103)
+	}
+	for i < count {
+		port.BytesPush(raw, port.CellsAt(source, at+5+i))
+		i += 1
+	}
+	imagecodec.IcImageRow(port.BytesBlob(kind), port.BytesBlob(raw), port.BytesBlob(port.NewBytes()), decoded, row)
+	if (port.CellsAt(row, 2) <= 0) || (port.CellsAt(row, 3) <= 0) {
+		return -1
+	}
+	i = 0
+	for i < (port.CellsLen(rows) / stride) {
+		var base int32 = i * stride
+		var same int32 = 1
+		var field int32 = 1
+		for field < stride {
+			if (field != 8) && (field != 10) {
+				if port.CellsAt(row, field) != port.CellsAt(rows, base+field) {
+					same = 0
+				}
+			}
+			field += 1
+		}
+		if same == 1 {
+			var span int32 = 0
+			for span < 3 {
+				var offset int32 = 0
+				var length int32 = 1
+				var j int32 = 0
+				if span == 1 {
+					offset = 8
+					length = 9
+				}
+				if span == 2 {
+					offset = 10
+					length = 11
+				}
+				for (same == 1) && (j < port.CellsAt(row, length)) {
+					if port.CellsAt(decoded, port.CellsAt(row, offset)+j) != port.CellsAt(data, port.CellsAt(rows, base+offset)+j) {
+						same = 0
+					}
+					j += 1
+				}
+				span += 1
+			}
+			if same == 1 {
+				return i
+			}
+		}
+		i += 1
+	}
+	var start int32 = port.CellsLen(data)
+	var id int32 = port.CellsLen(rows) / stride
+	port.CellsSet(row, 0, start+port.CellsAt(row, 0))
+	if port.CellsAt(row, 9) > 0 {
+		port.CellsSet(row, 8, start+port.CellsAt(row, 8))
+	}
+	if port.CellsAt(row, 11) > 0 {
+		port.CellsSet(row, 10, start+port.CellsAt(row, 10))
+	}
+	svgasset.SaCopy(decoded, 0, port.CellsLen(decoded), data)
+	svgasset.SaCopy(row, 0, stride, rows)
+	return id
+}
+
 func siExpand(source *port.Cells, depth int32, data *port.Cells, rows *port.Cells, out *port.Cells) int32 {
 	if depth > 64 {
 		return 0
 	}
 	var at int32 = 0
 	for at < port.CellsLen(source) {
+		if displaylist.DlOp(source, at) == displaylist.DlEmbeddedImage() {
+			var raster int32 = siRaster(source, at, data, rows)
+			if raster >= 0 {
+				displaylist.DlPutImage(out, raster, 0, 0, displaylist.DlArg(source, at, 0), displaylist.DlArg(source, at, 1))
+			}
+		}
 		if displaylist.DlOp(source, at) == displaylist.DlInstance() {
 			var child *port.Cells = port.NewCells()
 			var resolved *port.Cells = port.NewCells()
@@ -155,7 +248,7 @@ func siExpand(source *port.Cells, depth int32, data *port.Cells, rows *port.Cell
 			}
 			var id int32 = siSymbol(resolved, w, h, bounds, data, rows)
 			displaylist.DlPutImage(out, id, 0, 0, w, h)
-		} else {
+		} else if displaylist.DlOp(source, at) != displaylist.DlEmbeddedImage() {
 			var next int32 = displaylist.DlNext(source, at)
 			svgasset.SaCopy(source, at, next-at, out)
 		}
@@ -197,12 +290,15 @@ func siParent(commands *port.Cells, w int32, h int32, source int32, count int32,
 	return id
 }
 
-func SiVariants(tape *port.Cells, data *port.Cells, rows *port.Cells, prepared *port.Cells) int32 {
+func SiVariants(tape *port.Cells, data *port.Cells, rows *port.Cells, prepared *port.Cells, bgbase int32) int32 {
 	var at int32 = 0
 	var stride int32 = pdfdl.PdImageStride()
 	for at < port.CellsLen(tape) {
-		if displaylist.DlOp(tape, at) == displaylist.DlImage() {
+		if (displaylist.DlOp(tape, at) == displaylist.DlImage()) || (displaylist.DlOp(tape, at) == displaylist.DlTile()) {
 			var id int32 = displaylist.DlImageId(tape, at)
+			if displaylist.DlOp(tape, at) == displaylist.DlTile() {
+				id = displaylist.DlTileId(tape, at) + bgbase
+			}
 			var base int32 = id * stride
 			if port.CellsAt(rows, base+6) == pdfdl.PdKindSvgSource() {
 				var source int32 = port.CellsAt(rows, base)
@@ -211,6 +307,10 @@ func SiVariants(tape *port.Cells, data *port.Cells, rows *port.Cells, prepared *
 				var h int32 = displaylist.DlImageH(tape, at)
 				var variant int32 = -1
 				var i int32 = 0
+				if displaylist.DlOp(tape, at) == displaylist.DlTile() {
+					w = displaylist.DlTileTw(tape, at)
+					h = displaylist.DlTileTh(tape, at)
+				}
 				if (w > 0) && (h > 0) {
 					for i < (port.CellsLen(rows) / stride) {
 						var v int32 = i * stride
@@ -234,6 +334,9 @@ func SiVariants(tape *port.Cells, data *port.Cells, rows *port.Cells, prepared *
 							}
 						}
 					}
+				}
+				if displaylist.DlOp(tape, at) == displaylist.DlTile() {
+					variant -= bgbase
 				}
 				port.CellsSet(tape, at+2, variant)
 			}

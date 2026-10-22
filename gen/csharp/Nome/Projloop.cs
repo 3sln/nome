@@ -334,6 +334,9 @@ public static class Projloop {
             // Atomic inlines owned by positioned paragraphs acquire their
             // placements only after those paragraphs. Earlier owners are
             // excluded, so normal-flow image commands remain byte-identical.
+            if (Paintfill.PfHasVector(imgs) == 1) {
+                Round.RdInlineBlocksFrom(frags, links, results, struts, kidbuf, cands, nome.Port.NewCells(), boxes, kids, facts, model, flts, brk, lines, intr, heights, placed, atomics, windows, mode, dir, oofStart);
+            }
             Round.RdPlaceAtomicsFrom(frags, placed, atomics, boxes, model, windows, oofStart);
         }
         // AND LAST, 9.4.3's SHIFT (D940), a percentage offset (D966)

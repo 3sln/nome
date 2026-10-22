@@ -12,6 +12,7 @@ use crate::nome::pdfdl::*;
 use crate::nome::pdffont::*;
 use crate::nome::pdfwrite::*;
 use crate::nome::round::*;
+use crate::nome::svgconsumerclip::*;
 use crate::nome::svgimage::*;
 use crate::nome::tablepaint::*;
 use crate::nome::tagged::*;
@@ -103,6 +104,7 @@ pub fn ep_table_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::p
     if tp_paint_inputs(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, placed, frags, imgs, root, vw, vh, steps, colours, borders, tags) > 0 {
         db_index(steps, placed, texts, index);
     }
+    vc_build(boxes, kids, t, rows, imgs, borders, placed, frags, images);
     return crate::port::cells_len(steps);
 }
 pub fn ep_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, imgs: &mut crate::port::Cells, bgx: &mut crate::port::Cells, bgl: &mut crate::port::Cells, placed: &mut crate::port::Cells, texts: &mut crate::port::Cells, mut steps: &mut crate::port::Cells, mut colours: &mut crate::port::Cells, mut borders: &mut crate::port::Cells, mut radii: &mut crate::port::Cells, mut images: &mut crate::port::Cells, mut lattice: &mut crate::port::Cells, mut index: &mut crate::port::Cells, root: i32, vw: i32, vh: i32) -> i32 {
@@ -368,7 +370,7 @@ pub fn ep_pages(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells
             at = dl_next(tape, at);
         }
         if svg == 1 {
-            si_variants(tape, imgbytes, imgrows, svgprepared);
+            si_variants(tape, imgbytes, imgrows, svgprepared, bgbase);
         }
         pd_tagged_ops(tape, ep_flip(geo, prog, pg), imgrows, bgbase, pg, patterns, ops, gforms, gbytes, ep_page_geo(geo, prog, pg, pcx_geo_area_left()), kseen, tags);
         pd_shift(shift, ep_page_geo(geo, prog, pg, pcx_geo_area_left()));

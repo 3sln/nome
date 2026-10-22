@@ -9,6 +9,7 @@ import (
 	"nome/cssvalues"
 	"nome/dom"
 	"nome/emitfile"
+	"nome/imagemeta"
 	"nome/imageset"
 	"nome/jpeg"
 	"nome/layers"
@@ -862,4 +863,40 @@ func RpImports(src []byte, toks *port.Cells, rules *port.Cells, sheetbase []byte
 		return rpImportsBase(src, toks, rules, sheetbase, chain, parent, ly, lytext, rows, text)
 	}
 	return rpImportsBase(src, toks, rules, docbase, chain, parent, ly, lytext, rows, text)
+}
+
+func RpCssNatural(info *port.Cells, kind []byte, el int32, prop int32, nth int32, pseudo int32, density int32, out *port.Cells) int32 {
+	var meta *port.Cells = port.NewCells()
+	var prefix int32 = imagemeta.ImOpen(out, imagemeta.ImCssMagic(), meta)
+	var den int32 = density
+	var nw int32 = -1
+	var nh int32 = -1
+	if den <= 0 {
+		den = srcset.SsOne()
+	}
+	if (port.BlobLen(kind) > 0) && (port.CellsLen(info) >= 6) {
+		nw = RpDensity(port.CellsAt(info, 0), den)
+		nh = RpDensity(port.CellsAt(info, 1), den)
+		if port.CellsLen(info) >= 12 {
+			if nw < 0 {
+				nw = 0
+			}
+			if nh < 0 {
+				nh = 0
+			}
+			port.CellsPush(meta, prefix/6)
+			port.CellsPush(meta, RpDensity(port.CellsAt(info, 2), den))
+			port.CellsPush(meta, RpDensity(port.CellsAt(info, 3), den))
+			port.CellsPush(meta, port.CellsAt(info, 4))
+			port.CellsPush(meta, port.CellsAt(info, 5))
+		}
+	}
+	port.CellsPush(out, el)
+	port.CellsPush(out, prop)
+	port.CellsPush(out, nth)
+	port.CellsPush(out, pseudo)
+	port.CellsPush(out, nw)
+	port.CellsPush(out, nh)
+	imagemeta.ImClose(out, imagemeta.ImCssMagic(), meta)
+	return 0
 }

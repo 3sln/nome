@@ -112,6 +112,16 @@ func SbPaintBounds(tape *port.Cells, w int32, h int32, out *port.Cells) int32 {
 				return 0
 			}
 		}
+		if op == displaylist.DlEmbeddedImage() {
+			var rect *port.Cells = port.NewCells()
+			port.CellsPush(rect, 0)
+			port.CellsPush(rect, 0)
+			port.CellsPush(rect, displaylist.DlArg(tape, at, 0)*16)
+			port.CellsPush(rect, displaylist.DlArg(tape, at, 1)*16)
+			if sbUnion(matrix, rect, out) == 0 {
+				return 0
+			}
+		}
 		if op == displaylist.DlInstance() {
 			var child *port.Cells = port.NewCells()
 			var i int32 = 2

@@ -826,3 +826,12 @@
 (defn ^:pub ^I32 dl-instance-bound [^Cells tape ^I32 at ^I32 field] (return (dl-arg tape at (+ field 2))))
 (defn ^:pub ^I32 dl-instance-commands-at [^Cells tape ^I32 at] (return (+ at 8)))
 (defn ^:pub ^I32 dl-instance-commands-len [^Cells tape ^I32 at] (return (- (dl-len tape at) 6)))
+
+;; Resolved raster child. Payload is width/height in LU, codec and original
+;; encoded bytes; no document tree, URL, selector or fetch reaches emission.
+(defn ^:pub ^I32 dl-embedded-image [] (return 16))
+(defn ^:pub ^I32 dl-put-embedded-image [^:mut ^Cells tape ^I32 w ^I32 h ^Cells source]
+  (let [^I32 n (cells-at source 7) ^:mut ^I32 i 0]
+    (cells-push tape (dl-embedded-image)) (cells-push tape (+ n 3))
+    (cells-push tape w) (cells-push tape h) (cells-push tape (cells-at source 6))
+    (while (< i n) (do (cells-push tape (cells-at source (+ 12 i))) (set i (+ i 1))))) (return 0))

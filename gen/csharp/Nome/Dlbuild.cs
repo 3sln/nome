@@ -1574,6 +1574,7 @@ public static class Dlbuild {
         int shi = DbIxHi(ix, page);
         int si = DbIxLo(ix, page);
         int wrote = 0;
+        int clipStart = Imagemeta.ImPrefix(images, Imagemeta.ImClipMagic());
         if (nome.Port.CellsLen(ix) > 0) {
             if (nome.Port.CellsAt(ix, nome.Port.CellsLen(ix) - 1) == DbOwnedMarker()) {
                 tagged = 1;
@@ -1650,11 +1651,22 @@ public static class Dlbuild {
                         // nothing to interleave -- and otherwise
                         // walks the line boxes. A box with an image
                         // has no text of its own.
+                        int clip = -1;
+                        if (clipStart < nome.Port.CellsLen(images)) {
+                            clip = Imagemeta.ImFind(images, Imagemeta.ImClipMagic(), p);
+                        }
+                        if (clip >= 0) {
+                            DbRect(path, nome.Port.CellsAt(images, clip), nome.Port.CellsAt(images, clip + 1), nome.Port.CellsAt(images, clip + 2), nome.Port.CellsAt(images, clip + 3));
+                            Displaylist.DlPutClip(tape, Raster.RaNonzero(), path);
+                        }
                         int pic = DbPicture(images, colours, borders, radii, box, x, y, w, h, path, quad, tape);
                         wrote += pic;
                         if (pic == 0) {
                             int g = DbGlyphs(texts, runs, windows, p, box, x, y, quad, tape);
                             wrote += g;
+                        }
+                        if (clip >= 0) {
+                            Displaylist.DlPutUnclip(tape);
                         }
                         if (tagged == 1) {
                             Displaylist.DlPutOwner(tape, -1);

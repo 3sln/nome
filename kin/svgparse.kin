@@ -65,7 +65,7 @@
       (if (== tail (blob-len b)) (return align))
       (if (== (sd-blob-is b tail (- (blob-len b) tail) (sn-slice)) 1) (return (+ align 16)))
       (if (== (sd-blob-is b tail (- (blob-len b) tail) (sn-meet)) 1) (return align))) (return 4)))
-(defn ^:pub ^I32 sv-viewport [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^I32 w ^I32 h ^:mut ^Cells matrix ^:mut ^Cells bases]
+(defn ^:pub ^I32 sv-viewport-fit [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^I32 w ^I32 h ^I32 forced-aspect ^:mut ^Cells matrix ^:mut ^Cells bases]
   (cells-drop bases 0)
   (let [^Cells box (new-cells) ^Bytes aspect (new-bytes)]
     (if (== (sv-viewbox nodes attrs text el box) 0)
@@ -75,7 +75,8 @@
           ^:mut ^I32 sy (vp-div (* (i64 h) (i64 65536)) (i64 bh))
           ^:mut ^I32 x 0 ^:mut ^I32 y 0]
       (sd-attr nodes attrs text el (sn-preserve-aspect-ratio) 0 aspect)
-      (let [^I32 align (sv-aspect (bytes-blob aspect))]
+      (let [^:mut ^I32 align (sv-aspect (bytes-blob aspect))]
+        (if (>= forced-aspect 0) (set align forced-aspect))
         (if (!= align 9)
           (do (if (< align 16) (if (< sx sy) (set sy sx) (set sx sy)) (if (> sx sy) (set sy sx) (set sx sy)))
               (set x (vp-div (* (i64 (- w (vp-mul bw sx 65536))) (i64 (rem (rem align 16) 3))) (i64 2)))
@@ -84,6 +85,8 @@
       (set y (vp-add y (- 0 (vp-mul (cells-at box 1) sy 65536))))
       (if (or (or (== sx (vp-error)) (== sy (vp-error))) (or (== x (vp-error)) (== y (vp-error)))) (return 0))
       (sv-matrix matrix sx 0 0 sy x y) (cells-push bases bw) (cells-push bases bh))) (return 1))
+(defn ^:pub ^I32 sv-viewport [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^I32 w ^I32 h ^:mut ^Cells matrix ^:mut ^Cells bases]
+  (return (sv-viewport-fit nodes attrs text el w h -1 matrix bases)))
 (defn ^:pub ^I32 sv-transform [^Blob b ^:mut ^Cells out]
   (sv-matrix out 65536 0 0 65536 0 0)
   (let [^:mut ^I32 at (sv-gap b 0) ^Cells args (new-cells) ^Cells step (new-cells) ^Cells composed (new-cells)]

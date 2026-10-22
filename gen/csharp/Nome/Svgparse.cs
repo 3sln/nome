@@ -140,7 +140,7 @@ public static class Svgparse {
         }
         return 4;
     }
-    public static int SvViewport(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el, int w, int h, nome.Port.Cells matrix, nome.Port.Cells bases) {
+    public static int SvViewportFit(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el, int w, int h, int forcedAspect, nome.Port.Cells matrix, nome.Port.Cells bases) {
         nome.Port.CellsDrop(bases, 0);
         nome.Port.Cells box = nome.Port.NewCells();
         nome.Port.Bytes aspect = nome.Port.NewBytes();
@@ -158,6 +158,9 @@ public static class Svgparse {
         int y = 0;
         Svgdata.SdAttr(nodes, attrs, text, el, Svgdata.SnPreserveAspectRatio(), 0, aspect);
         int align = SvAspect(nome.Port.BytesBlob(aspect));
+        if (forcedAspect >= 0) {
+            align = forcedAspect;
+        }
         if (align != 9) {
             if (align < 16) {
                 if (sx < sy) {
@@ -182,6 +185,9 @@ public static class Svgparse {
         nome.Port.CellsPush(bases, bw);
         nome.Port.CellsPush(bases, bh);
         return 1;
+    }
+    public static int SvViewport(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el, int w, int h, nome.Port.Cells matrix, nome.Port.Cells bases) {
+        return SvViewportFit(nodes, attrs, text, el, w, h, -1, matrix, bases);
     }
     public static int SvTransform(byte[] b, nome.Port.Cells @out) {
         SvMatrix(@out, 65536, 0, 0, 65536, 0, 0);

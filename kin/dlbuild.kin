@@ -28,6 +28,7 @@
                                       dl-put-image dl-put-tile dl-put-group
                                       dl-put-ungroup dl-put-clip
                                       dl-put-unclip dl-put-owner]]
+            [nome.imagemeta :refer [im-clip-magic im-prefix im-find]]
             [nome.tagged :refer [st-enabled]]
             [nome.paint :refer [pa-steps pa-box-at pa-phase-at pa-bg-color
                                pa-border pa-content pa-bg-image
@@ -1646,7 +1647,7 @@
   (let [^:mut ^I32 tagged (st-enabled)
         ^I32 shi (db-ix-hi ix page)
         ^:mut ^I32 si (db-ix-lo ix page)
-        ^:mut ^I32 wrote 0]
+        ^:mut ^I32 wrote 0 ^I32 clip-start (im-prefix images (im-clip-magic))]
     (if (> (cells-len ix) 0)
       (if (== (cells-at ix (- (cells-len ix) 1)) (db-owned-marker)) (set tagged 1)))
     (while (< si shi)
@@ -1711,6 +1712,12 @@
                           (comment "nothing to interleave -- and otherwise")
                           (comment "walks the line boxes. A box with an image")
                           (comment "has no text of its own.")
+                          (let [^:mut ^I32 clip -1]
+                            (if (< clip-start (cells-len images)) (set clip (im-find images (im-clip-magic) p)))
+                            (if (>= clip 0)
+                              (do (db-rect path (cells-at images clip) (cells-at images (+ clip 1))
+                                               (cells-at images (+ clip 2)) (cells-at images (+ clip 3)))
+                                  (dl-put-clip tape (ra-nonzero) path)))
                           (let [^I32 pic (db-picture images colours borders
                                                      radii box x y w h path
                                                      quad tape)]
@@ -1719,7 +1726,8 @@
                               (let [^I32 g (db-glyphs texts runs windows p
                                                       box x y quad tape)]
                                 (set wrote (+ wrote g))))
-                            (if (== tagged 1) (dl-put-owner tape -1))))))
+                            (if (>= clip 0) (dl-put-unclip tape))
+                            (if (== tagged 1) (dl-put-owner tape -1)))))))
                       (comment "A GROUP IS OPENED AND CLOSED ONCE A PAGE, at")
                       (comment "its first placement, so its opacity is")
                       (comment "applied once.")

@@ -29,73 +29,7 @@ public final class Emitfile {
         return n;
     }
     public static int efImageRow(byte[] kind, byte[] b, byte[] vector, nome.Port.Cells data, nome.Port.Cells row) {
-        nome.Port.cellsDrop(row, 0);
-        int i = 0;
-        while (i < Pdfdl.pdImageStride()) {
-            nome.Port.cellsPush(row, 0);
-            i += 1;
-        }
-        if (nome.Port.blobLen(vector) > 0) {
-            nome.Port.Cells asset = nome.Port.newCells();
-            if (Svgasset.saDecode(vector, asset) == 0) {
-                return 0;
-            }
-            nome.Port.cellsSet(row, 0, nome.Port.cellsLen(data));
-            nome.Port.cellsSet(row, 1, nome.Port.cellsLen(asset));
-            nome.Port.cellsSet(row, 6, Pdfdl.pdKindSvgSource());
-            Svgasset.saCopy(asset, 0, nome.Port.cellsLen(asset), data);
-            return 1;
-        }
-        int k = Kwtable.kwIndex(kind, 0, nome.Port.blobLen(kind), Kwtable.kwtImageKind());
-        if (k == 0) {
-            nome.Port.cellsSet(row, 0, nome.Port.cellsLen(data));
-            nome.Port.cellsSet(row, 1, nome.Port.blobLen(b));
-            nome.Port.cellsSet(row, 2, Jpeg.jgWidth(b));
-            nome.Port.cellsSet(row, 3, Jpeg.jgHeight(b));
-            nome.Port.cellsSet(row, 4, Jpeg.jgComponents(b));
-            nome.Port.cellsSet(row, 5, Jpeg.jgInverted(b));
-            nome.Port.cellsSet(row, 6, Pdfdl.pdKindJpeg());
-            nome.Port.cellsSet(row, 7, 8);
-            int j = 0;
-            while (j < nome.Port.blobLen(b)) {
-                nome.Port.cellsPush(data, nome.Port.blobU8(b, j));
-                j += 1;
-            }
-        }
-        if (k == 1) {
-            nome.Port.Cells z = nome.Port.newCells();
-            nome.Port.Cells mask = nome.Port.newCells();
-            int decoded = Pdfdl.pdPngDecode(b, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), z, mask);
-            if (decoded < 0) {
-                return 0;
-            }
-            nome.Port.cellsSet(row, 0, nome.Port.cellsLen(data));
-            nome.Port.cellsSet(row, 1, nome.Port.cellsLen(z));
-            nome.Port.cellsSet(row, 2, Pngread.prWidth(b));
-            nome.Port.cellsSet(row, 3, Pngread.prHeight(b));
-            nome.Port.cellsSet(row, 4, Pngread.prColourChannels(b));
-            nome.Port.cellsSet(row, 6, decoded);
-            nome.Port.cellsSet(row, 7, Pngread.prDepth(b));
-            Emitloop.epCopy(z, data);
-            if (nome.Port.cellsLen(mask) > 0) {
-                nome.Port.cellsSet(row, 10, nome.Port.cellsLen(data));
-                nome.Port.cellsSet(row, 11, nome.Port.cellsLen(mask));
-                nome.Port.cellsSet(row, 12, Pngread.prAlphaDepth(b));
-                Emitloop.epCopy(mask, data);
-            }
-            int at = Pngread.prFind(b, Pngread.prTagPlte());
-            if (at >= 0) {
-                int n = Pngread.prChunkLen(b, at);
-                int p = 0;
-                nome.Port.cellsSet(row, 8, nome.Port.cellsLen(data));
-                nome.Port.cellsSet(row, 9, n);
-                while (p < n) {
-                    nome.Port.cellsPush(data, nome.Port.blobU8(b, (at + 8) + p));
-                    p += 1;
-                }
-            }
-        }
-        return 0;
+        return Imagecodec.icImageRow(kind, b, vector, data, row);
     }
     public static int efBlobHash(byte[] b, int seed) {
         int h = seed;
@@ -479,16 +413,19 @@ public final class Emitfile {
         }
         return nome.Port.cellsLen(out);
     }
-    public static int efSvgRequest(nome.Port.Cells imgs) {
-        return Paintfill.pfHasVector(imgs);
+    public static int efSvgRequest(nome.Port.Cells imgs, nome.Port.Cells cimg) {
+        if (Paintfill.pfHasVector(imgs) == 1) {
+            return 1;
+        }
+        return Paintfill.pfCimgVector(cimg);
     }
-    public static int efSvgProject(nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells paintimages, nome.Port.Cells lattice, nome.Port.Cells paintindex, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells texts, nome.Port.Cells runs, int mode, nome.Port.Cells geo, int pages, byte[][] pictures, nome.Port.Cells tags, nome.Port.Cells prepared) {
+    public static int efSvgProject(nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells paintimages, nome.Port.Cells lattice, nome.Port.Cells paintindex, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells texts, nome.Port.Cells runs, int mode, nome.Port.Cells geo, int pages, byte[][] pictures, int bgbase, nome.Port.Cells tags, nome.Port.Cells prepared) {
         nome.Port.cellsDrop(prepared, 0);
         int page = 0;
         while (page < pages) {
             nome.Port.Cells tape = nome.Port.newCells();
             Emitloop.epTaggedPageTape(steps, placed, windows, frags, colours, borders, radii, texts, runs, paintimages, lattice, page, mode, nome.Port.newCells(), nome.Port.newCells(), tape, paintindex, geo, tags);
-            Svgimage.siProject(tape, pictures, prepared);
+            Svgimage.siProject(tape, pictures, bgbase, prepared);
             page += 1;
         }
         return 0;

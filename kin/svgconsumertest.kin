@@ -1,0 +1,121 @@
+(ns nome.svgconsumertest
+  (:require [nome.lang :refer [I32 Blob Cells Bytes new-bytes bytes-blob]]
+            [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set]]
+            [nome.test :refer [deftest assert-eq assert-that new-cells text-blob]]
+            [nome.imagemeta :refer [im-css-magic im-bg-magic im-clip-magic im-prefix im-open im-close im-find]]
+            [nome.resolveplan :refer [rp-css-natural rp-natural-begin rp-natural]]
+            [nome.svgconsumerclip :refer [vc-build]]
+            [nome.boxtree :refer [box-stride bf-el bf-outer bf-inner bf-first bf-count]]
+            [nome.display :refer [ot-inline ot-block it-flow it-flow-root]]
+            [nome.usedtext :refer [ut-slot-count ut-stride us-overflow-x us-overflow-y]]
+            [nome.fragment :refer [fr-push fr-no-baseline fr-complete]]
+            [nome.wm :refer [wm-horizontal-tb]]
+            [nome.svgasset :refer [sa-read sa-context-set sa-context-at]]
+            [nome.svgresolve :refer [sr-step sr-link sr-discover]]
+            [nome.svgref :refer [sf-catalog-find-mode sf-context]]
+            [nome.svgpaint :refer [sg-paint]]
+            [nome.displaylist :refer [dl-op dl-next dl-instance dl-embedded-image dl-arg]]
+            [kin.lang :refer [defn return let set while if do + - * quot < > <= >= == != and or]]))
+(deftest test-image-metadata-tail-preserves-dense-consumer-rows
+  (let [^Cells data (new-cells) ^Cells meta (new-cells) ^Cells old (new-cells) ^:mut ^I32 i 0]
+    (while (< i 12) (do (cells-push data i) (set i (+ i 1))))
+    (cells-push meta 1) (cells-push meta -1) (cells-push meta -1) (cells-push meta 2) (cells-push meta 1)
+    (im-close data (im-css-magic) meta)
+    (assert-eq (im-prefix data (im-css-magic)) 12 "unchanged dense prefix")
+    (assert-eq (cells-at data 11) 11 "last dense cell")
+    (assert-eq (im-find data (im-css-magic) 1) 13 "exact sparse key")
+    (assert-eq (im-find data (im-css-magic) 0) -1 "missing key")
+    (assert-eq (im-open data (im-css-magic) old) 12 "append restores dense end")
+    (assert-eq (cells-len old) 5 "tail restored")
+    (assert-eq (cells-len data) 12 "no metadata in row count")))
+(deftest test-svg-background-intrinsics-retain-independent-absence-and-density
+  (let [^Cells info (new-cells) ^Cells table (new-cells)]
+    (sa-read (text-blob "<svg xmlns='http://www.w3.org/2000/svg' width='80' viewBox='0 0 2 1'/>") info)
+    (rp-css-natural info (text-blob "svg") 7 11 0 0 2000000 table)
+    (assert-eq (cells-at table 4) 40 "legacy width density")
+    (assert-eq (cells-at table 5) 0 "legacy absent height admitted")
+    (let [^I32 at (im-find table (im-css-magic) 0)]
+      (assert-that (>= at 0) "sparse SVG metadata")
+      (assert-eq (cells-at table at) 2560 "natural width is LU at density")
+      (assert-eq (cells-at table (+ at 1)) -1 "height remains absent")
+      (assert-eq (cells-at table (+ at 2)) 2048 "ratio is not a natural width")
+      (assert-eq (cells-at table (+ at 3)) 1024 "ratio unaffected by density"))))
+(deftest test-raster-css-metadata-has-no-svg-tail
+  (let [^Cells info (new-cells) ^Cells table (new-cells) ^:mut ^I32 i 0]
+    (cells-push info 80) (cells-push info 40)
+    (while (< i 4) (do (cells-push info 0) (set i (+ i 1))))
+    (rp-css-natural info (text-blob "png") 7 11 0 0 1000000 table)
+    (assert-eq (cells-len table) 6 "SVG-free representation stays dense")
+    (assert-eq (cells-at table 4) 80 "raster width")
+    (assert-eq (cells-at table 5) 40 "raster height")))
+(deftest test-svg-reference-catalog-separates-image-and-use-processing-modes
+  (let [^Cells info (new-cells) ^Cells rows (new-cells) ^Cells catalog (new-cells) ^Bytes names (new-bytes)
+        ^Blob url (text-blob "https://e.test/child.svg") ^Blob empty (text-blob "")]
+    (sa-read (text-blob "<svg xmlns='http://www.w3.org/2000/svg' width='80' height='40'><rect width='80' height='40'/></svg>") info)
+    (sa-context-set info 0 url (new-cells) (new-cells) (new-cells))
+    (sr-step info empty url -2 7 rows names catalog)
+    (let [^I32 ctx (sa-context-at info)]
+      (assert-eq (cells-at info (+ ctx 1)) 0 "use lookup cannot broaden a shared image source"))
+    (sr-step info empty url -4 7 rows names catalog)
+    (assert-eq (sf-catalog-find-mode catalog url 1 (new-cells)) 1 "use source")
+    (assert-eq (sf-catalog-find-mode catalog url 0 (new-cells)) 2 "isolated image source")
+    (sr-step info empty url -4 7 rows names catalog)
+    (assert-eq (sf-catalog-find-mode catalog url 0 (new-cells)) 2 "same context shares identity")))
+(deftest test-secure-static-svg-only-discovers-embedded-images
+  (let [^Cells info (new-cells) ^Cells rows (new-cells) ^Bytes names (new-bytes)]
+    (sa-read (text-blob "<svg xmlns='http://www.w3.org/2000/svg'><image href='https://e.test/a.png'/><use href='https://e.test/a.svg#r'/><image href='data:image/png;base64,AA=='/></svg>") info)
+    (assert-eq (sr-discover info 0 (text-blob "https://e.test/root.svg") 7 rows names) 1 "only embedded image admitted")
+    (assert-eq (cells-len rows) 7 "one dependency row")
+    (assert-eq (cells-at rows 1) -4 "dependency cannot attach as an HTML image")
+    (cells-drop rows 0)
+    (assert-eq (sr-discover info 1 (text-blob "https://e.test/root.svg") 7 rows names) 3 "inline sources can request permitted external references")))
+(deftest test-nested-svg-cycle-stops-only-the-cyclic-branch
+  (let [^Cells a (new-cells) ^Cells b (new-cells) ^Cells catalog (new-cells) ^Cells rows (new-cells)
+        ^Bytes names (new-bytes) ^Cells tape (new-cells) ^Blob empty (text-blob "")]
+    (sa-read (text-blob "<svg xmlns='http://www.w3.org/2000/svg' width='80' height='40'><image href='a.svg' width='80' height='40'/><rect width='40' height='40' fill='red'/></svg>") a)
+    (sa-read (text-blob "<svg xmlns='http://www.w3.org/2000/svg' width='80' height='40'><image href='a.svg' width='80' height='40'/></svg>") b)
+    (sr-step a empty (text-blob "https://e.test/a.svg") -4 7 rows names catalog)
+    (sa-context-set b 1 (text-blob "https://e.test/b.svg") (new-cells) (new-cells) (new-cells))
+    (assert-eq (sr-link b catalog) 1 "closed graph")
+    (assert-eq (sg-paint b 5120 2560 tape) 1 "cycle is a local refusal")
+    (assert-that (> (cells-len tape) 0) "sibling paints")
+    (assert-that (< (cells-len tape) 200) "bounded cycle output")))
+(deftest test-vector-consumer-overflow-keeps-independent-physical-axes
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells) ^Cells rows (new-cells) ^Cells imgs (new-cells)
+        ^Cells info (new-cells) ^Cells placed (new-cells) ^Cells frags (new-cells) ^Cells images (new-cells)
+        ^:mut ^I32 i 0]
+    (while (< i (* 2 (box-stride))) (do (cells-push boxes 0) (set i (+ i 1))))
+    (cells-set boxes (bf-el) 7) (cells-set boxes (bf-outer) (ot-block)) (cells-set boxes (bf-inner) (it-flow))
+    (cells-set boxes (+ (box-stride) (bf-el)) 8) (cells-set boxes (+ (box-stride) (bf-outer)) (ot-inline))
+    (cells-set boxes (+ (box-stride) (bf-inner)) (it-flow-root))
+    (cells-set boxes (bf-first) 0) (cells-set boxes (bf-count) 1) (cells-push kids 1)
+    (set i 0)
+    (while (< i (* (* 9 (ut-slot-count)) (ut-stride))) (do (cells-push rows 0) (set i (+ i 1))))
+    (cells-set rows (+ (* (+ (* 7 (ut-slot-count)) (us-overflow-x)) (ut-stride)) 1) 6)
+    (rp-natural-begin imgs 9)
+    (sa-read (text-blob "<svg xmlns='http://www.w3.org/2000/svg' width='80' height='40'/>") info)
+    (rp-natural info (text-blob "svg") 1000000 8 imgs)
+    (fr-push frags 0 2560 1280 (wm-horizontal-tb) 0 0 (fr-no-baseline) (fr-no-baseline) (fr-complete))
+    (fr-push frags 1 5120 2560 (wm-horizontal-tb) 0 0 (fr-no-baseline) (fr-no-baseline) (fr-complete))
+    (cells-push placed 0) (cells-push placed 0) (cells-push placed 0) (cells-push placed 640) (cells-push placed 1280)
+    (cells-push placed 0) (cells-push placed 1) (cells-push placed 1) (cells-push placed 640) (cells-push placed 1280)
+    (vc-build boxes kids (text-blob "hidden") rows imgs (new-cells) placed frags images)
+    (let [^I32 at (im-find images (im-clip-magic) 1)]
+      (assert-that (>= at 0) "clip belongs to the image occurrence")
+      (assert-eq (cells-at images at) 640 "parent left in physical LU")
+      (assert-eq (cells-at images (+ at 2)) 2560 "40px overflow width")
+      (assert-eq (cells-at images (+ at 1)) -134217728 "visible y remains unconstrained"))
+    (cells-drop images 0)
+    (cells-set rows (+ (* (+ (* 7 (ut-slot-count)) (us-overflow-y)) (ut-stride)) 1) 6)
+    (vc-build boxes kids (text-blob "hidden") rows imgs (new-cells) placed frags images)
+    (let [^I32 clip (im-find images (im-clip-magic) 1)]
+      (assert-eq (cells-at images (+ clip 1)) 1280 "parent top in physical LU")
+      (assert-eq (cells-at images (+ clip 3)) 1280 "20px overflow height"))))
+(deftest test-clip-tail-cannot-alias-negative-object-position
+  (let [^Cells image (new-cells) ^:mut ^I32 i 0]
+    (while (< i 11) (do (cells-push image 0) (set i (+ i 1))))
+    ;; The final dense field is a signed object-position percentage; its
+    ;; preceding length is zero. Neither is a metadata footer.
+    (cells-push image (im-clip-magic))
+    (assert-eq (im-prefix image (im-clip-magic)) 12 "dense image stays dense")
+    (assert-eq (im-find image (im-clip-magic) 0) -1 "no invented clip occurrence")))

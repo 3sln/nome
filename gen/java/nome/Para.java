@@ -1640,6 +1640,9 @@ public final class Para {
             if (mine == 1) {
                 if (got == 0) {
                     lo = pen;
+                    if (nome.Port.cellsAt(text, Shape.shClusterAt(buf, i)) == paObject()) {
+                        lo = Lu.luAdd(lo, Shape.shXOffsetAt(buf, i));
+                    }
                     got = 1;
                 }
             }

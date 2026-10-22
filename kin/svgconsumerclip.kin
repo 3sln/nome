@@ -1,0 +1,71 @@
+;; Resolved rectangular HTML overflow bounds for vector image occurrences.
+;; Keep the dense image arena unchanged, with a sparse tail only for SVGs.
+(ns nome.svgconsumerclip
+  (:require [nome.lang :refer [I32 Blob Cells new-cells]]
+            [nome.port :refer [cells-at cells-len cells-push cells-set]]
+            [nome.boxtree :refer [bx-count bx-at bx-kid bf-count bf-el]]
+            [nome.paintfill :refer [pf-has-vector pf-vector]]
+            [nome.imagemeta :refer [im-clip-magic im-close]]
+            [nome.usedtext :refer [ut-blank ut-word us-overflow-x us-overflow-y]]
+            [nome.kwtable :refer [kwt-overflow]]
+            [nome.dlbuild :refer [bs-width]]
+            [nome.border :refer [bd-left bd-top bd-right bd-bottom]]
+            [nome.round :refer [rd-fp-count rd-fp-at rd-fp-box rd-fp-page rd-fp-frag rd-fp-inline rd-fp-block]]
+            [nome.fragment :refer [fr-at ff-inline-size ff-block-size ff-mode]]
+            [nome.geom :refer [gm-width gm-height]]
+            [kin.lang :refer [defn return let set while if do + - < > <= >= == != and or]]))
+(defn ^I32 vc-hidden [^Blob t ^Cells rows ^I32 el ^I32 slot]
+  (if (< el 0) (return 0))
+  (if (== (ut-blank t rows el slot) 1) (return 0))
+  (if (!= (ut-word t rows el slot (kwt-overflow)) 0) (return 1)) (return 0))
+(defn ^:pub ^I32 vc-build [^Cells boxes ^Cells kids ^Blob t ^Cells rows ^Cells imgs
+                           ^Cells borders ^Cells placed ^Cells frags ^:mut ^Cells images]
+  (if (== (pf-has-vector imgs) 0) (return 0))
+  (let [^I32 n (bx-count boxes) ^Cells parents (new-cells) ^Cells meta (new-cells)
+        ^:mut ^I32 b 0 ^:mut ^I32 p 0]
+    (while (< b n) (do (cells-push parents -1) (set b (+ b 1))))
+    (set b 0)
+    (while (< b n)
+      (let [^:mut ^I32 k 0]
+        (while (< k (bx-at boxes b (bf-count)))
+          (let [^I32 child (bx-kid boxes kids b k)]
+            (if (and (>= child 0) (< child n)) (cells-set parents child b)) (set k (+ k 1))))
+        (set b (+ b 1))))
+    (while (< p (rd-fp-count placed))
+      (let [^I32 box (rd-fp-at placed p (rd-fp-box)) ^I32 page (rd-fp-at placed p (rd-fp-page))]
+        (if (== (pf-vector imgs (bx-at boxes box (bf-el))) 1)
+          (let [^:mut ^I32 ancestor (cells-at parents box) ^:mut ^I32 depth 0 ^:mut ^I32 clipped 0
+                ^:mut ^I32 left -134217728 ^:mut ^I32 top -134217728
+                ^:mut ^I32 right 134217727 ^:mut ^I32 bottom 134217727]
+            (while (and (>= ancestor 0) (< depth n))
+              (let [^I32 el (bx-at boxes ancestor (bf-el))
+                    ^I32 cx (vc-hidden t rows el (us-overflow-x)) ^I32 cy (vc-hidden t rows el (us-overflow-y))
+                    ^:mut ^I32 q 0 ^:mut ^I32 pick -1]
+                (if (or (== cx 1) (== cy 1))
+                  (do (while (< q (rd-fp-count placed))
+                        (do (if (and (== (rd-fp-at placed q (rd-fp-box)) ancestor) (== (rd-fp-at placed q (rd-fp-page)) page))
+                              (let [^I32 af (rd-fp-at placed q (rd-fp-frag))
+                                    ^I32 ay (rd-fp-at placed q (rd-fp-block))
+                                    ^I32 ah (gm-height (fr-at frags af (ff-inline-size)) (fr-at frags af (ff-block-size)) (fr-at frags af (ff-mode)))
+                                    ^I32 py (rd-fp-at placed p (rd-fp-block))]
+                                (if (< pick 0) (set pick q))
+                                (if (and (>= py ay) (< py (+ ay ah))) (do (set pick q) (set q (rd-fp-count placed))))))
+                            (set q (+ q 1))))
+                      (if (>= pick 0)
+                        (let [^I32 f (rd-fp-at placed pick (rd-fp-frag))
+                              ^I32 w (gm-width (fr-at frags f (ff-inline-size)) (fr-at frags f (ff-block-size)) (fr-at frags f (ff-mode)))
+                              ^I32 h (gm-height (fr-at frags f (ff-inline-size)) (fr-at frags f (ff-block-size)) (fr-at frags f (ff-mode)))
+                              ^I32 x (rd-fp-at placed pick (rd-fp-inline)) ^I32 y (rd-fp-at placed pick (rd-fp-block))]
+                          (if (== cx 1)
+                            (do (let [^I32 l (+ x (bs-width borders ancestor (bd-left))) ^I32 r (- (+ x w) (bs-width borders ancestor (bd-right)))]
+                                  (if (> l left) (set left l)) (if (< r right) (set right r))) (set clipped 1)))
+                          (if (== cy 1)
+                            (do (let [^I32 a (+ y (bs-width borders ancestor (bd-top))) ^I32 z (- (+ y h) (bs-width borders ancestor (bd-bottom)))]
+                                  (if (> a top) (set top a)) (if (< z bottom) (set bottom z))) (set clipped 1)))))))
+                (set ancestor (cells-at parents ancestor)) (set depth (+ depth 1))))
+            (if (== clipped 1)
+              (do (if (< right left) (set right left)) (if (< bottom top) (set bottom top))
+                  (cells-push meta p) (cells-push meta left) (cells-push meta top)
+                  (cells-push meta (- right left)) (cells-push meta (- bottom top))))))
+        (set p (+ p 1))))
+    (im-close images (im-clip-magic) meta)) (return 0))

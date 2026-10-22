@@ -1640,6 +1640,9 @@ public static class Para {
             if (mine == 1) {
                 if (got == 0) {
                     lo = pen;
+                    if (nome.Port.CellsAt(text, Shape.ShClusterAt(buf, i)) == PaObject()) {
+                        lo = Lu.LuAdd(lo, Shape.ShXOffsetAt(buf, i));
+                    }
                     got = 1;
                 }
             }

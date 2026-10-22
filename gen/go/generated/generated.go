@@ -136,7 +136,7 @@ func gnDisplay(v *port.Bytes, out *port.Cells) int32 {
 func gnCimgRow(cimg *port.Cells, el int32, prop int32, nth int32, pseudo int32) int32 {
 	// The `cimg` row of a picture by its key whose bytes a codec read,
 	// or -1.
-	var n int32 = port.CellsLen(cimg) / paintfill.PfCimgStride()
+	var n int32 = paintfill.PfCimgCount(cimg)
 	var r int32 = 0
 	for r < n {
 		var at int32 = r * paintfill.PfCimgStride()

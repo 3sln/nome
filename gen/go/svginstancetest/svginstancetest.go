@@ -317,7 +317,7 @@ func TestSvgExternalInstancesInheritResolvedDashes(t *testing.T) {
 	var rows *port.Cells = port.NewCells()
 	var names *port.Bytes = port.NewBytes()
 	svgasset.SaRead(port.TextBlob("<svg xmlns='http://www.w3.org/2000/svg'><symbol id='p' viewBox='0 0 10 10'><path fill='none' d='M0 0L10 10'/></symbol></svg>"), definition)
-	svgresolve.SrStep(definition, port.TextBlob("https://e.test/parts/p.svg"), -2, 0, rows, names, catalog)
+	svgresolve.SrStep(definition, port.TextBlob(""), port.TextBlob("https://e.test/parts/p.svg"), -2, 0, rows, names, catalog)
 	stPrepare(port.TextBlob("<svg xmlns='http://www.w3.org/2000/svg'><use href='parts/p.svg#p' width='100' height='100' stroke='red' stroke-dasharray='1 2 3'/></svg>"), 1, port.TextBlob("https://e.test/invoice.svg"), catalog, asset)
 	port.AssertEq(t, svgpaint.SgPaint(asset, 6400, 6400, tape), 1, "external source graph")
 	stDashes(tape, dash)

@@ -91,6 +91,7 @@ public final class Emitloop {
         if (Tablepaint.tpPaintInputs(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, placed, frags, imgs, root, vw, vh, steps, colours, borders, tags) > 0) {
             Dlbuild.dbIndex(steps, placed, texts, index);
         }
+        Svgconsumerclip.vcBuild(boxes, kids, t, rows, imgs, borders, placed, frags, images);
         return nome.Port.cellsLen(steps);
     }
     public static int epPaintInputs(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells imgs, nome.Port.Cells bgx, nome.Port.Cells bgl, nome.Port.Cells placed, nome.Port.Cells texts, nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells images, nome.Port.Cells lattice, nome.Port.Cells index, int root, int vw, int vh) {
@@ -356,7 +357,7 @@ public final class Emitloop {
                 at = Displaylist.dlNext(tape, at);
             }
             if (svg == 1) {
-                Svgimage.siVariants(tape, imgbytes, imgrows, svgprepared);
+                Svgimage.siVariants(tape, imgbytes, imgrows, svgprepared, bgbase);
             }
             Pdfdl.pdTaggedOps(tape, epFlip(geo, prog, pg), imgrows, bgbase, pg, patterns, ops, gforms, gbytes, epPageGeo(geo, prog, pg, Pagectx.pcxGeoAreaLeft()), kseen, tags);
             Pdfdl.pdShift(shift, epPageGeo(geo, prog, pg, Pagectx.pcxGeoAreaLeft()));

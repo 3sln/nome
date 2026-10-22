@@ -49,7 +49,7 @@
                                   kw-word-end kwt-overflow
                                   kwt-decoration-line kwt-decoration-style
                                   kwt-link-attr]]
-            [nome.paintfill :refer [pf-colour pf-hidden]]
+            [nome.paintfill :refer [pf-colour pf-hidden pf-has-vector]]
             [nome.layoutfill :refer [lo-mode lo-dir]]
             [nome.textfaces :refer [tf-box-parents tf-ancestor-el tf-face-set
                                     tf-face-of tf-covers tf-covers-memo
@@ -1979,6 +1979,27 @@
                             (new-cells) (new-cells) (new-cells) (new-cells)
                             (new-cells) broot inline dir root -1)))
 
+;; Anonymous grouping allocates parents after their children. Vector-generated
+;; atomics therefore need real child-before-parent order, not allocation order.
+(defn ^I32 tp-box-postorder [^Cells boxes ^Cells kids ^:mut ^Cells order]
+  (let [^I32 n (bx-count boxes) ^Cells seen (new-cells) ^Cells stack (new-cells) ^:mut ^I32 i 0]
+    (while (< i n) (do (cells-push seen 0) (set i (+ i 1))))
+    (set i (- n 1))
+    (while (>= i 0)
+      (do (if (== (cells-at seen i) 0)
+            (do (cells-push stack i)
+                (while (> (cells-len stack) 0)
+                  (let [^I32 at (- (cells-len stack) 1) ^I32 box (cells-at stack at)]
+                    (cells-drop stack at)
+                    (if (< box 0) (cells-push order (- -1 box))
+                      (if (== (cells-at seen box) 0)
+                        (let [^:mut ^I32 k 0]
+                          (cells-set seen box 1) (cells-push stack (- -1 box))
+                          (while (< k (bx-at boxes box (bf-count)))
+                            (let [^I32 child (bx-kid boxes kids box k)]
+                              (if (and (>= child 0) (< child n)) (cells-push stack child)) (set k (+ k 1))))))))))
+          (set i (- i 1))))) (return 0)))
+
 (defn ^:pub ^I32 tp-text-pass-inc [^Cells boxes ^Cells kids ^Cells nodes
                                    ^Cells attrs ^Cells text ^Blob t
                                    ^Cells rows ^Cells sizes ^Cells lens
@@ -2025,7 +2046,7 @@
         ^Cells wrote (new-cells)
         ^Cells bix (new-cells)
         ^Cells blist (new-cells)
-        ^Cells consumed (new-cells) ^Cells trace (new-cells) ^Cells rects (new-cells)
+        ^Cells consumed (new-cells) ^Cells trace (new-cells) ^Cells rects (new-cells) ^Cells box-order (new-cells) ^:mut ^I32 cursor -2 ^:mut ^I32 previous -1
         ^I32 cursor-active (tcx-state-load tstat consumed)
         ^I32 nnodes (node-count nodes)
         ^:mut ^I32 keep reuse
@@ -2107,10 +2128,14 @@
     (if (== (blobs-len faces) 0)
       (set b -2)
       (set b (- n 1)))
-    (while (>= b -1)
-      (do (if (< (+ b 1) n)
+    (if (== (pf-has-vector imgs) 1) (tp-box-postorder boxes kids box-order))
+    (set cursor b)
+    (while (>= cursor -1)
+      (do (set b cursor)
+          (if (and (>= cursor 0) (== (cells-len box-order) n)) (set b (cells-at box-order (- (- n 1) cursor))))
+          (if (>= previous 0)
             (tp-inline-block-metrics boxes kids t rows wmd facts model lns
-                                     heights intr lmetrics last-base (+ b 1)))
+                                     heights intr lmetrics last-base previous))
           (if (>= b 0)
             (if (== keep -1)
               (set measured (+ measured
@@ -2166,7 +2191,7 @@
                                              seen owidths wrote tc tdata tdirty
                                              tstat bix blist b root pd
                                              wc consumed trace rects)))))))
-          (set b (- b 1))))
+          (set previous b) (set cursor (- cursor 1))))
     (if (>= keep 0)
       (do (tc-snap tsnap model facts auto)
           (tc-compact tc tdata tstat n)))

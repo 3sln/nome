@@ -11,19 +11,17 @@ import (
 	"nome/emitloop"
 	"nome/footpayload"
 	"nome/generated"
-	"nome/jpeg"
+	"nome/imagecodec"
 	"nome/kwtable"
 	"nome/link"
 	"nome/pagectx"
 	"nome/paintfill"
 	"nome/pdfdl"
 	"nome/pdfwrite"
-	"nome/pngread"
 	"nome/port"
 	"nome/props"
 	"nome/round"
 	"nome/stringset"
-	"nome/svgasset"
 	"nome/svgimage"
 	"nome/url"
 	"nome/usedtext"
@@ -54,73 +52,7 @@ func EfPictureKeys(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Ce
 }
 
 func EfImageRow(kind []byte, b []byte, vector []byte, data *port.Cells, row *port.Cells) int32 {
-	port.CellsDrop(row, 0)
-	var i int32 = 0
-	for i < pdfdl.PdImageStride() {
-		port.CellsPush(row, 0)
-		i += 1
-	}
-	if port.BlobLen(vector) > 0 {
-		var asset *port.Cells = port.NewCells()
-		if svgasset.SaDecode(vector, asset) == 0 {
-			return 0
-		}
-		port.CellsSet(row, 0, port.CellsLen(data))
-		port.CellsSet(row, 1, port.CellsLen(asset))
-		port.CellsSet(row, 6, pdfdl.PdKindSvgSource())
-		svgasset.SaCopy(asset, 0, port.CellsLen(asset), data)
-		return 1
-	}
-	var k int32 = kwtable.KwIndex(kind, 0, port.BlobLen(kind), kwtable.KwtImageKind())
-	if k == 0 {
-		port.CellsSet(row, 0, port.CellsLen(data))
-		port.CellsSet(row, 1, port.BlobLen(b))
-		port.CellsSet(row, 2, jpeg.JgWidth(b))
-		port.CellsSet(row, 3, jpeg.JgHeight(b))
-		port.CellsSet(row, 4, jpeg.JgComponents(b))
-		port.CellsSet(row, 5, jpeg.JgInverted(b))
-		port.CellsSet(row, 6, pdfdl.PdKindJpeg())
-		port.CellsSet(row, 7, 8)
-		var j int32 = 0
-		for j < port.BlobLen(b) {
-			port.CellsPush(data, port.BlobU8(b, j))
-			j += 1
-		}
-	}
-	if k == 1 {
-		var z *port.Cells = port.NewCells()
-		var mask *port.Cells = port.NewCells()
-		var decoded int32 = pdfdl.PdPngDecode(b, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), z, mask)
-		if decoded < 0 {
-			return 0
-		}
-		port.CellsSet(row, 0, port.CellsLen(data))
-		port.CellsSet(row, 1, port.CellsLen(z))
-		port.CellsSet(row, 2, pngread.PrWidth(b))
-		port.CellsSet(row, 3, pngread.PrHeight(b))
-		port.CellsSet(row, 4, pngread.PrColourChannels(b))
-		port.CellsSet(row, 6, decoded)
-		port.CellsSet(row, 7, pngread.PrDepth(b))
-		emitloop.EpCopy(z, data)
-		if port.CellsLen(mask) > 0 {
-			port.CellsSet(row, 10, port.CellsLen(data))
-			port.CellsSet(row, 11, port.CellsLen(mask))
-			port.CellsSet(row, 12, pngread.PrAlphaDepth(b))
-			emitloop.EpCopy(mask, data)
-		}
-		var at int32 = pngread.PrFind(b, pngread.PrTagPlte())
-		if at >= 0 {
-			var n int32 = pngread.PrChunkLen(b, at)
-			var p int32 = 0
-			port.CellsSet(row, 8, port.CellsLen(data))
-			port.CellsSet(row, 9, n)
-			for p < n {
-				port.CellsPush(data, port.BlobU8(b, (at+8)+p))
-				p += 1
-			}
-		}
-	}
-	return 0
+	return imagecodec.IcImageRow(kind, b, vector, data, row)
 }
 
 func efBlobHash(b []byte, seed int32) int32 {
@@ -518,17 +450,20 @@ func EfFile(faces [][]byte, keeps *port.Cells, kspan *port.Cells, uni *port.Cell
 	return port.CellsLen(out)
 }
 
-func EfSvgRequest(imgs *port.Cells) int32 {
-	return paintfill.PfHasVector(imgs)
+func EfSvgRequest(imgs *port.Cells, cimg *port.Cells) int32 {
+	if paintfill.PfHasVector(imgs) == 1 {
+		return 1
+	}
+	return paintfill.PfCimgVector(cimg)
 }
 
-func EfSvgProject(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, paintimages *port.Cells, lattice *port.Cells, paintindex *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, pages int32, pictures [][]byte, tags *port.Cells, prepared *port.Cells) int32 {
+func EfSvgProject(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, paintimages *port.Cells, lattice *port.Cells, paintindex *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, pages int32, pictures [][]byte, bgbase int32, tags *port.Cells, prepared *port.Cells) int32 {
 	port.CellsDrop(prepared, 0)
 	var page int32 = 0
 	for page < pages {
 		var tape *port.Cells = port.NewCells()
 		emitloop.EpTaggedPageTape(steps, placed, windows, frags, colours, borders, radii, texts, runs, paintimages, lattice, page, mode, port.NewCells(), port.NewCells(), tape, paintindex, geo, tags)
-		svgimage.SiProject(tape, pictures, prepared)
+		svgimage.SiProject(tape, pictures, bgbase, prepared)
 		page += 1
 	}
 	return 0

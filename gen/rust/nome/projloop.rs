@@ -16,6 +16,7 @@ use crate::nome::layoutfill::*;
 use crate::nome::margin::*;
 use crate::nome::pagectx::*;
 use crate::nome::pageref::*;
+use crate::nome::paintfill::*;
 use crate::nome::round::*;
 use crate::nome::settle::*;
 use crate::nome::tablelayout::*;
@@ -350,6 +351,9 @@ pub fn pj_project(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells,
         // Atomic inlines owned by positioned paragraphs acquire their
         // placements only after those paragraphs. Earlier owners are
         // excluded, so normal-flow image commands remain byte-identical.
+        if pf_has_vector(imgs) == 1 {
+            rd_inline_blocks_from(frags, links, results, struts, kidbuf, cands, &mut crate::port::Cells::new(), boxes, kids, facts, model, flts, brk, lines, intr, heights, placed, atomics, windows, mode, dir, oof_start);
+        }
         rd_place_atomics_from(frags, placed, atomics, boxes, model, windows, oof_start);
     }
     // AND LAST, 9.4.3's SHIFT (D940), a percentage offset (D966)

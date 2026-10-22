@@ -857,12 +857,12 @@ pub struct Projection {
 impl Projection {
     fn prepare_svg(&mut self,e:&Engine,d:&mut Document) {
         let mut paint=self.paint_inputs(e,d);
-        let (pictures,_)=d.emission_pictures(e);
+        let (pictures,bgbase)=d.emission_pictures(e);
         let pb:Vec<&[u8]>=pictures.iter().flat_map(|(kind,bytes,vector)|[kind.as_slice(),bytes.as_slice(),vector.as_slice()]).collect();
         let pages=self.pages;
         emitfile::ef_svg_project(&mut paint.steps,&mut paint.colours,&mut paint.borders,&mut paint.radii,
             &mut paint.images,&mut paint.lattice,&mut paint.index,&mut self.placed,&mut self.windows,&mut self.frags,
-            &mut self.texts,&mut self.runs,self.mode,&mut self.geo,pages,&pb,&mut paint.tags,&mut self.svg);
+            &mut self.texts,&mut self.runs,self.mode,&mut self.geo,pages,&pb,bgbase,&mut paint.tags,&mut self.svg);
     }
 
     /// One cell of a page's geometry row: the first page's, else a left or a
@@ -1729,7 +1729,7 @@ impl Engine {
             geo,
             prog: port::cells_at(&info, projloop::pj_info_progression()),
         };
-        if emitfile::ef_svg_request(&mut imgs)==1 { projection.prepare_svg(self,d); }
+        let mut cimg=d.css_image_table(); if emitfile::ef_svg_request(&mut imgs,&mut cimg)==1 { projection.prepare_svg(self,d); }
         projection
     }
 
@@ -2436,13 +2436,13 @@ impl Document {
             } else if cmd==resolveloop::rs_decode_image() {
                 image=self.imgs.len(); self.imgs.push(decode_image(&e.svg_cache,&fetched,&url,resolveloop::rs_decode_mode(&mut rows,i as i32))); self.img_by_url.insert(u,image);
             } else if cmd==resolveloop::rs_discover_image() {
-                result=resolveloop::rs_discover_asset(&mut self.imgs[image].info,&url,&mut rows,&mut names,i as i32,&mut svg_sources);
+                let picture=&mut self.imgs[image]; result=resolveloop::rs_discover_asset(&mut picture.info,&picture.bytes,&url,&mut rows,&mut names,i as i32,&mut svg_sources);
             } else if cmd==resolveloop::rs_build_inline() {
                 let mut info=port::Cells::new(); let mut kind=Vec::new(); let [_,_,_,cdx,cdb,_,_,_,_,_,_]=&mut self.cw;
                 resolveloop::rs_inline_asset(&mut self.nodes,&mut self.attrs,&mut self.text,&mut rows,i as i32,&base,&mut self.style,&mut self.style_index,&mut self.cnames,&mut self.ctext,&mut self.cdt,cdx,cdb,&mut info,&mut kind);
                 image=self.imgs.len(); self.imgs.push(Image {width:port::cells_at(&info,0),height:port::cells_at(&info,1),kind:String::from_utf8_lossy(&kind).to_string(),info,bytes:Vec::new()}); self.img_by_url.insert(u,image);
             } else if cmd==resolveloop::rs_link_images() {
-                for ix in self.images.values() {resolveloop::rs_link_asset(&mut self.imgs[*ix].info,&mut svg_sources);}
+                for picture in &mut self.imgs {resolveloop::rs_link_asset(&mut picture.info,&mut svg_sources);}
             } else if cmd==resolveloop::rs_attach_image() {
                 let b=i as i32*resolveloop::rs_want_stride(); self.images.insert(port::cells_at(&rows,b),image); self.img_density.insert(port::cells_at(&rows,b),port::cells_at(&rows,b+4));
             } else if cmd==resolveloop::rs_attach_css() || cmd==resolveloop::rs_attach_css_density() {
@@ -3038,21 +3038,11 @@ impl Document {
     /// after its density (-1 and -1 for bytes no codec reads). In map order:
     /// kin's lookups do not depend on it.
     fn css_image_table(&self) -> port::Cells {
-        let mut out = port::Cells::new();
-        for (&(el, prop, n, code), &i) in &self.css_images {
-            let im = &self.imgs[i];
-            let (mut nw, mut nh) = (-1, -1);
-            if !im.kind.is_empty() {
-                let den = match self.css_density.get(&(el, prop, n, code)) {
-                    Some(&d) if d > 0 => d,
-                    _ => srcset::ss_one(),
-                };
-                nw = at_density(im.width, den);
-                nh = at_density(im.height, den);
-            }
-            for v in [el, prop, n, code, nw, nh] {
-                port::cells_push(&mut out, v);
-            }
+        let mut out=port::Cells::new();
+        for (&(el,prop,n,code),&i) in &self.css_images {
+            let im=&self.imgs[i]; let mut info=im.info.clone();
+            let density=self.css_density.get(&(el,prop,n,code)).copied().unwrap_or(0);
+            resolveplan::rp_css_natural(&mut info,im.kind.as_bytes(),el,prop,n,code,density,&mut out);
         }
         out
     }

@@ -142,7 +142,7 @@ pub fn sv_aspect(b: &[u8]) -> i32 {
     }
     return 4;
 }
-pub fn sv_viewport(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32, w: i32, h: i32, mut matrix: &mut crate::port::Cells, mut bases: &mut crate::port::Cells) -> i32 {
+pub fn sv_viewport_fit(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32, w: i32, h: i32, forced_aspect: i32, mut matrix: &mut crate::port::Cells, mut bases: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(bases, 0);
     let r#box: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let aspect: &mut Vec<u8> = &mut Vec::<u8>::new();
@@ -159,7 +159,10 @@ pub fn sv_viewport(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cell
     let mut x: i32 = 0;
     let mut y: i32 = 0;
     sd_attr(nodes, attrs, text, el, sn_preserve_aspect_ratio(), 0, aspect);
-    let align: i32 = sv_aspect(&(aspect)[..]);
+    let mut align: i32 = sv_aspect(&(aspect)[..]);
+    if forced_aspect >= 0 {
+        align = forced_aspect;
+    }
     if align != 9 {
         if align < 16 {
             if sx < sy {
@@ -184,6 +187,9 @@ pub fn sv_viewport(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cell
     crate::port::cells_push(bases, bw);
     crate::port::cells_push(bases, bh);
     return 1;
+}
+pub fn sv_viewport(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32, w: i32, h: i32, mut matrix: &mut crate::port::Cells, mut bases: &mut crate::port::Cells) -> i32 {
+    return sv_viewport_fit(nodes, attrs, text, el, w, h, -1, matrix, bases);
 }
 pub fn sv_transform(b: &[u8], mut out: &mut crate::port::Cells) -> i32 {
     sv_matrix(out, 65536, 0, 0, 65536, 0, 0);

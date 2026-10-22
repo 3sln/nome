@@ -104,6 +104,16 @@ public final class Svgpaintbounds {
                     return 0;
                 }
             }
+            if (op == Displaylist.dlEmbeddedImage()) {
+                nome.Port.Cells rect = nome.Port.newCells();
+                nome.Port.cellsPush(rect, 0);
+                nome.Port.cellsPush(rect, 0);
+                nome.Port.cellsPush(rect, Displaylist.dlArg(tape, at, 0) * 16);
+                nome.Port.cellsPush(rect, Displaylist.dlArg(tape, at, 1) * 16);
+                if (sbUnion(matrix, rect, out) == 0) {
+                    return 0;
+                }
+            }
             if (op == Displaylist.dlInstance()) {
                 nome.Port.Cells child = nome.Port.newCells();
                 int i = 2;

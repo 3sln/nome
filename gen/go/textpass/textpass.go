@@ -1974,6 +1974,45 @@ func TpTextPass(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *p
 	return TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), broot, inline, dir, root, -1)
 }
 
+func tpBoxPostorder(boxes *port.Cells, kids *port.Cells, order *port.Cells) int32 {
+	var n int32 = boxtree.BxCount(boxes)
+	var seen *port.Cells = port.NewCells()
+	var stack *port.Cells = port.NewCells()
+	var i int32 = 0
+	for i < n {
+		port.CellsPush(seen, 0)
+		i += 1
+	}
+	i = n - 1
+	for i >= 0 {
+		if port.CellsAt(seen, i) == 0 {
+			port.CellsPush(stack, i)
+			for port.CellsLen(stack) > 0 {
+				var at int32 = port.CellsLen(stack) - 1
+				var box int32 = port.CellsAt(stack, at)
+				port.CellsDrop(stack, at)
+				if box < 0 {
+					port.CellsPush(order, -1-box)
+				} else if port.CellsAt(seen, box) == 0 {
+					var k int32 = 0
+					port.CellsSet(seen, box, 1)
+					port.CellsPush(stack, -1-box)
+					for k < boxtree.BxAt(boxes, box, boxtree.BfCount()) {
+						var child int32 = boxtree.BxKid(boxes, kids, box, k)
+						if (child >= 0) && (child < n) {
+							port.CellsPush(stack, child)
+						}
+						k += 1
+					}
+				}
+			}
+		} else {
+			i -= 1
+		}
+	}
+	return 0
+}
+
 func TpTextPassInc(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, wmd *port.Cells, imgs *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, facts *port.Cells, model *port.Cells, lns *port.Cells, heights *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, atomics *port.Cells, intr *port.Cells, bands *port.Cells, auto *port.Cells, links *port.Cells, tc *port.Cells, tdata *port.Cells, tdirty *port.Cells, tsnap *port.Cells, tstat *port.Cells, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, pd *port.Cells, wc *port.Cells, broot int32, inline int32, dir int32, root int32, reuse int32) int32 {
 	// SPEC 2.2.1's text stage over the whole box tree -- every host's
 	// `TextPass`. Answers how many paragraphs it measured.
@@ -2005,6 +2044,9 @@ func TpTextPassInc(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs
 	var consumed *port.Cells = port.NewCells()
 	var trace *port.Cells = port.NewCells()
 	var rects *port.Cells = port.NewCells()
+	var boxOrder *port.Cells = port.NewCells()
+	var cursor int32 = -2
+	var previous int32 = -1
 	var cursorActive int32 = textcursor.TcxStateLoad(tstat, consumed)
 	var nnodes int32 = dom.NodeCount(nodes)
 	var keep int32 = reuse
@@ -2098,9 +2140,17 @@ func TpTextPassInc(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs
 	} else {
 		b = n - 1
 	}
-	for b >= -1 {
-		if (b + 1) < n {
-			TpInlineBlockMetrics(boxes, kids, t, rows, wmd, facts, model, lns, heights, intr, lmetrics, lastBase, b+1)
+	if paintfill.PfHasVector(imgs) == 1 {
+		tpBoxPostorder(boxes, kids, boxOrder)
+	}
+	cursor = b
+	for cursor >= -1 {
+		b = cursor
+		if (cursor >= 0) && (port.CellsLen(boxOrder) == n) {
+			b = port.CellsAt(boxOrder, (n-1)-cursor)
+		}
+		if previous >= 0 {
+			TpInlineBlockMetrics(boxes, kids, t, rows, wmd, facts, model, lns, heights, intr, lmetrics, lastBase, previous)
 		}
 		if b >= 0 {
 			if keep == -1 {
@@ -2121,7 +2171,8 @@ func TpTextPassInc(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs
 				}
 			}
 		}
-		b -= 1
+		previous = b
+		cursor -= 1
 	}
 	if keep >= 0 {
 		TcSnap(tsnap, model, facts, auto)

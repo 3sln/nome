@@ -1,0 +1,51 @@
+(ns nome.imagecodec
+  (:require [nome.lang :refer [I32 Blob Cells new-cells]]
+            [nome.port :refer [cells-at cells-len cells-drop cells-push cells-set blob-len blob-u8]]
+            [nome.kwtable :refer [kw-index kwt-image-kind]]
+            [nome.jpeg :refer [jg-width jg-height jg-components jg-inverted]]
+            [nome.pngread :refer [pr-width pr-height pr-depth pr-alpha-depth pr-colour-channels pr-find pr-tag-plte pr-chunk-len]]
+            [nome.svgasset :refer [sa-decode sa-copy]]
+            [nome.pdfdl :refer [pd-image-stride pd-kind-svg-source pd-kind-jpeg pd-png-decode]]
+            [kin.lang :refer [defn return let set while if do + - * < > <= >= == != and or]]))
+(defn ^:pub ^I32 ic-image-row [^Blob kind ^Blob b ^Blob vector ^:mut ^Cells data ^:mut ^Cells row]
+  (cells-drop row 0)
+  (let [^:mut ^I32 i 0]
+    (while (< i (pd-image-stride))
+      (do (cells-push row 0) (set i (+ i 1)))))
+  (if (> (blob-len vector) 0)
+    (let [^Cells asset (new-cells)]
+      (if (== (sa-decode vector asset) 0) (return 0))
+      (cells-set row 0 (cells-len data)) (cells-set row 1 (cells-len asset))
+      (cells-set row 6 (pd-kind-svg-source)) (sa-copy asset 0 (cells-len asset) data) (return 1)))
+  (let [^I32 k (kw-index kind 0 (blob-len kind) (kwt-image-kind))]
+    (if (== k 0)
+      (do (cells-set row 0 (cells-len data)) (cells-set row 1 (blob-len b))
+          (cells-set row 2 (jg-width b)) (cells-set row 3 (jg-height b))
+          (cells-set row 4 (jg-components b)) (cells-set row 5 (jg-inverted b))
+          (cells-set row 6 (pd-kind-jpeg)) (cells-set row 7 8)
+          (let [^:mut ^I32 j 0]
+            (while (< j (blob-len b))
+              (do (cells-push data (blob-u8 b j)) (set j (+ j 1)))))))
+    (if (== k 1)
+      (let [^Cells z (new-cells) ^Cells mask (new-cells)
+            ^I32 decoded (pd-png-decode b (new-cells) (new-cells) (new-cells)
+                         (new-cells) (new-cells) (new-cells) (new-cells)
+                         (new-cells) (new-cells) z mask)]
+        (if (< decoded 0) (return 0))
+        (cells-set row 0 (cells-len data)) (cells-set row 1 (cells-len z))
+        (cells-set row 2 (pr-width b)) (cells-set row 3 (pr-height b))
+        (cells-set row 4 (pr-colour-channels b)) (cells-set row 6 decoded)
+        (cells-set row 7 (pr-depth b))
+        (sa-copy z 0 (cells-len z) data)
+        (if (> (cells-len mask) 0)
+          (do (cells-set row 10 (cells-len data))
+              (cells-set row 11 (cells-len mask)) (cells-set row 12 (pr-alpha-depth b))
+              (sa-copy mask 0 (cells-len mask) data)))
+        (let [^I32 at (pr-find b (pr-tag-plte))]
+          (if (>= at 0)
+            (let [^I32 n (pr-chunk-len b at) ^:mut ^I32 p 0]
+              (cells-set row 8 (cells-len data)) (cells-set row 9 n)
+              (while (< p n)
+                (do (cells-push data (blob-u8 b (+ (+ at 8) p)))
+                    (set p (+ p 1))))))))))
+  (return 0))

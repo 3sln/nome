@@ -1716,6 +1716,8 @@
                 (if (== mine 1)
                   (if (== got 0)
                     (do (set lo pen)
+                        (if (== (cells-at text (sh-cluster-at buf i)) (pa-object))
+                          (set lo (lu-add lo (sh-x-offset-at buf i))))
                         (set got 1))))
                 (set pen (lu-add pen (sh-advance-at buf i)))
                 (if (== mine 1)

@@ -1867,6 +1867,44 @@ public final class Textpass {
         // paragraphs it measured.
         return tpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), broot, inline, dir, root, -1);
     }
+    public static int tpBoxPostorder(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells order) {
+        int n = Boxtree.bxCount(boxes);
+        nome.Port.Cells seen = nome.Port.newCells();
+        nome.Port.Cells stack = nome.Port.newCells();
+        int i = 0;
+        while (i < n) {
+            nome.Port.cellsPush(seen, 0);
+            i += 1;
+        }
+        i = n - 1;
+        while (i >= 0) {
+            if (nome.Port.cellsAt(seen, i) == 0) {
+                nome.Port.cellsPush(stack, i);
+                while (nome.Port.cellsLen(stack) > 0) {
+                    int at = nome.Port.cellsLen(stack) - 1;
+                    int box = nome.Port.cellsAt(stack, at);
+                    nome.Port.cellsDrop(stack, at);
+                    if (box < 0) {
+                        nome.Port.cellsPush(order, -1 - box);
+                    } else if (nome.Port.cellsAt(seen, box) == 0) {
+                        int k = 0;
+                        nome.Port.cellsSet(seen, box, 1);
+                        nome.Port.cellsPush(stack, -1 - box);
+                        while (k < Boxtree.bxAt(boxes, box, Boxtree.bfCount())) {
+                            int child = Boxtree.bxKid(boxes, kids, box, k);
+                            if ((child >= 0) && (child < n)) {
+                                nome.Port.cellsPush(stack, child);
+                            }
+                            k += 1;
+                        }
+                    }
+                }
+            } else {
+                i -= 1;
+            }
+        }
+        return 0;
+    }
     public static int tpTextPassInc(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells wmd, nome.Port.Cells imgs, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells lns, nome.Port.Cells heights, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells atomics, nome.Port.Cells intr, nome.Port.Cells bands, nome.Port.Cells auto, nome.Port.Cells links, nome.Port.Cells tc, nome.Port.Cells tdata, nome.Port.Cells tdirty, nome.Port.Cells tsnap, nome.Port.Cells tstat, nome.Port.Cells ff, nome.Port.Cells fnm, nome.Port.Cells ftx, nome.Port.Cells cover, nome.Port.Cells ranges, nome.Port.Cells memo, nome.Port.Cells pd, nome.Port.Cells wc, int broot, int inline, int dir, int root, int reuse) {
         // SPEC 2.2.1's text stage over the whole box tree -- every host's
         // `TextPass`. Answers how many paragraphs it measured.
@@ -1898,6 +1936,9 @@ public final class Textpass {
         nome.Port.Cells consumed = nome.Port.newCells();
         nome.Port.Cells trace = nome.Port.newCells();
         nome.Port.Cells rects = nome.Port.newCells();
+        nome.Port.Cells boxOrder = nome.Port.newCells();
+        int cursor = -2;
+        int previous = -1;
         int cursorActive = Textcursor.tcxStateLoad(tstat, consumed);
         int nnodes = Dom.nodeCount(nodes);
         int keep = reuse;
@@ -1991,9 +2032,17 @@ public final class Textpass {
         } else {
             b = n - 1;
         }
-        while (b >= -1) {
-            if ((b + 1) < n) {
-                tpInlineBlockMetrics(boxes, kids, t, rows, wmd, facts, model, lns, heights, intr, lmetrics, lastBase, b + 1);
+        if (Paintfill.pfHasVector(imgs) == 1) {
+            tpBoxPostorder(boxes, kids, boxOrder);
+        }
+        cursor = b;
+        while (cursor >= -1) {
+            b = cursor;
+            if ((cursor >= 0) && (nome.Port.cellsLen(boxOrder) == n)) {
+                b = nome.Port.cellsAt(boxOrder, (n - 1) - cursor);
+            }
+            if (previous >= 0) {
+                tpInlineBlockMetrics(boxes, kids, t, rows, wmd, facts, model, lns, heights, intr, lmetrics, lastBase, previous);
             }
             if (b >= 0) {
                 if (keep == -1) {
@@ -2014,7 +2063,8 @@ public final class Textpass {
                     }
                 }
             }
-            b -= 1;
+            previous = b;
+            cursor -= 1;
         }
         if (keep >= 0) {
             tcSnap(tsnap, model, facts, auto);

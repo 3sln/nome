@@ -82,7 +82,7 @@ func SfFragment(href []byte, out *port.Bytes) int32 {
 	return 1
 }
 
-func SfCatalogFind(catalog *port.Cells, url []byte, asset *port.Cells) int32 {
+func SfCatalogFindMode(catalog *port.Cells, url []byte, mode int32, asset *port.Cells) int32 {
 	var at int32 = 0
 	var source int32 = 1
 	for (at + 1) < port.CellsLen(catalog) {
@@ -92,13 +92,26 @@ func SfCatalogFind(catalog *port.Cells, url []byte, asset *port.Cells) int32 {
 			return -1
 		}
 		if SfEqual(catalog, at+2, u, url) == 1 {
-			svgasset.SaCopy(catalog, (at+2)+u, n, asset)
-			return source
+			var candidate *port.Cells = port.NewCells()
+			svgasset.SaCopy(catalog, at+2+u, n, candidate)
+			var ctx int32 = svgasset.SaContextAt(candidate)
+			var actual int32 = 0
+			if ctx >= 0 {
+				actual = port.CellsAt(candidate, ctx+1)
+			}
+			if (mode < 0) || (mode == actual) {
+				svgasset.SaCopy(candidate, 0, n, asset)
+				return source
+			}
 		}
 		at = (at + 2) + (u + n)
 		source += 1
 	}
 	return -1
+}
+
+func SfCatalogFind(catalog *port.Cells, url []byte, asset *port.Cells) int32 {
+	return SfCatalogFindMode(catalog, url, -1, asset)
 }
 
 func SfContext(asset *port.Cells, base *port.Bytes, catalog *port.Cells, edges *port.Cells, variants *port.Cells) int32 {

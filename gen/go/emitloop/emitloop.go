@@ -16,6 +16,7 @@ import (
 	"nome/pdfwrite"
 	"nome/port"
 	"nome/round"
+	"nome/svgconsumerclip"
 	"nome/svgimage"
 	"nome/tablepaint"
 	"nome/tagged"
@@ -114,6 +115,7 @@ func EpTablePaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, 
 	if tablepaint.TpPaintInputs(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, placed, frags, imgs, root, vw, vh, steps, colours, borders, tags) > 0 {
 		dlbuild.DbIndex(steps, placed, texts, index)
 	}
+	svgconsumerclip.VcBuild(boxes, kids, t, rows, imgs, borders, placed, frags, images)
 	return port.CellsLen(steps)
 }
 
@@ -390,7 +392,7 @@ func EpPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii 
 			at = displaylist.DlNext(tape, at)
 		}
 		if svg == 1 {
-			svgimage.SiVariants(tape, imgbytes, imgrows, svgprepared)
+			svgimage.SiVariants(tape, imgbytes, imgrows, svgprepared, bgbase)
 		}
 		pdfdl.PdTaggedOps(tape, EpFlip(geo, prog, pg), imgrows, bgbase, pg, patterns, ops, gforms, gbytes, EpPageGeo(geo, prog, pg, pagectx.PcxGeoAreaLeft()), kseen, tags)
 		pdfdl.PdShift(shift, EpPageGeo(geo, prog, pg, pagectx.PcxGeoAreaLeft()))

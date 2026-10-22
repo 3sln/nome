@@ -9,6 +9,7 @@ use crate::nome::display::*;
 use crate::nome::displaylist::*;
 use crate::nome::dlbuild::*;
 use crate::nome::dom::*;
+use crate::nome::imagemeta::*;
 use crate::nome::kwtable::*;
 use crate::nome::lu::*;
 use crate::nome::objectfit::*;
@@ -397,6 +398,22 @@ pub fn pf_layer_count(bgx: &mut crate::port::Cells, el: i32) -> i32 {
 pub fn pf_cimg_stride() -> i32 {
     return 6;
 }
+pub fn pf_cimg_count(cimg: &mut crate::port::Cells) -> i32 {
+    return im_prefix(cimg, im_css_magic()) / pf_cimg_stride();
+}
+pub fn pf_cimg_vector(cimg: &mut crate::port::Cells) -> i32 {
+    if im_prefix(cimg, im_css_magic()) < crate::port::cells_len(cimg) {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn pf_bg_natural(bgl: &mut crate::port::Cells, row: i32, field: i32) -> i32 {
+    let meta: i32 = im_find(bgl, im_bg_magic(), row);
+    if meta >= 0 {
+        return crate::port::cells_at(bgl, meta + field);
+    }
+    return lu_from_px(crate::port::cells_at(bgl, (row * 3) + (1 + (field % 2))));
+}
 pub(crate) fn pf_names_picture(t: &[u8], from: i32, to: i32) -> i32 {
     // Whether `from`..`to` holds `url(` or `image-set(` -- every host's
     // byte-substring test on a layer's item, kept exactly: a `(` with
@@ -468,9 +485,17 @@ pub(crate) fn pf_layer_item(t: &[u8], from: i32, to: i32, cimg: &mut crate::port
     if nw < 0 {
         return 0;
     }
+    let meta: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let layer: i32 = im_open(bgl, im_bg_magic(), meta) / 3;
+    let intrinsic: i32 = im_find(cimg, im_css_magic(), r);
     crate::port::cells_push(bgl, k);
     crate::port::cells_push(bgl, nw);
     crate::port::cells_push(bgl, crate::port::cells_at(cimg, at + 5));
+    if intrinsic >= 0 {
+        crate::port::cells_push(meta, layer);
+        im_copy(cimg, intrinsic, 4, meta);
+    }
+    im_close(bgl, im_bg_magic(), meta);
     crate::port::cells_push(bgn, m);
     return 1;
 }
@@ -487,7 +512,7 @@ pub fn pf_layer_tables(nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crat
     crate::port::cells_drop(bgl, 0);
     crate::port::cells_drop(bgn, 0);
     let n: i32 = node_count(nodes);
-    let nr: i32 = crate::port::cells_len(cimg) / pf_cimg_stride();
+    let nr: i32 = pf_cimg_count(cimg);
     let head: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let next: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let row: i32 = prop_background_image();
@@ -513,7 +538,7 @@ pub fn pf_layer_tables(nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crat
     }
     let mut el: i32 = 0;
     while el < n {
-        crate::port::cells_push(bgx, crate::port::cells_len(bgl) / 3);
+        crate::port::cells_push(bgx, im_prefix(bgl, im_bg_magic()) / 3);
         let mut count: i32 = 0;
         let u: i32 = ut_at(rows, el, us_background_image());
         if crate::port::cells_at(head, el) >= 0 {
@@ -779,8 +804,10 @@ pub fn pf_lattices(boxes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::p
             while j < cnt {
                 let at: i32 = (start + j) * 3;
                 let k: i32 = crate::port::cells_at(bgl, at);
-                let nw: i32 = lu_from_px(crate::port::cells_at(bgl, at + 1));
-                let nh: i32 = lu_from_px(crate::port::cells_at(bgl, at + 2));
+                let nw: i32 = pf_bg_natural(bgl, start + j, 0);
+                let nh: i32 = pf_bg_natural(bgl, start + j, 1);
+                let rw: i32 = pf_bg_natural(bgl, start + j, 2);
+                let rh: i32 = pf_bg_natural(bgl, start + j, 3);
                 let kx: i32 = ul_bg_size_half(t, rows, sizes, item, toks, prog, ops, stack, ctx, root, vw, vh, el, k, 0, szout);
                 let vx: i32 = crate::port::cells_at(szout, 0);
                 let ky: i32 = ul_bg_size_half(t, rows, sizes, item, toks, prog, ops, stack, ctx, root, vw, vh, el, k, 1, szout);
@@ -800,8 +827,8 @@ pub fn pf_lattices(boxes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::p
                 next += 1;
                 crate::port::cells_push(under, nw);
                 crate::port::cells_push(under, nh);
-                crate::port::cells_push(under, nw);
-                crate::port::cells_push(under, nh);
+                crate::port::cells_push(under, rw);
+                crate::port::cells_push(under, rh);
                 crate::port::cells_push(under, kx);
                 crate::port::cells_push(under, vx);
                 crate::port::cells_push(under, ky);

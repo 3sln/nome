@@ -21,7 +21,8 @@
 ;; them, so the glyphs and alphas are read off each tape as it is made --
 ;; the same tapes, read in the same order, so the same lists.
 (ns nome.emitloop
-  (:require [nome.svgimage :refer [si-variants si-needed]]
+  (:require [nome.svgconsumerclip :refer [vc-build]]
+            [nome.svgimage :refer [si-variants si-needed]]
             [nome.lang :refer [I32 Blob Blobs Cells new-cells blobs-len
                               blobs-at]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop
@@ -143,6 +144,7 @@
   (if (> (tp-paint-inputs boxes kids nodes attrs text t rows sizes lens placed frags imgs
                          root vw vh steps colours borders tags) 0)
     (db-index steps placed texts index))
+  (vc-build boxes kids t rows imgs borders placed frags images)
   (return (cells-len steps)))
 
 (defn ^:pub ^I32 ep-paint-inputs [^Cells boxes ^Cells kids ^Cells nodes
@@ -399,7 +401,7 @@
                                         (cells-push pairs id))))))
                               (set g (+ g 1)))))))))
               (set at (dl-next tape at))))
-        (if (== svg 1) (si-variants tape imgbytes imgrows svgprepared))
+        (if (== svg 1) (si-variants tape imgbytes imgrows svgprepared bgbase))
         (pd-tagged-ops tape (ep-flip geo prog pg) imgrows bgbase pg patterns ops
                 gforms gbytes (ep-page-geo geo prog pg (pcx-geo-area-left))
                 kseen tags)

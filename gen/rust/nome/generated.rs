@@ -123,7 +123,7 @@ pub(crate) fn gn_display(v: &mut Vec<u8>, mut out: &mut crate::port::Cells) -> i
 pub(crate) fn gn_cimg_row(cimg: &mut crate::port::Cells, el: i32, prop: i32, nth: i32, pseudo: i32) -> i32 {
     // The `cimg` row of a picture by its key whose bytes a codec read,
     // or -1.
-    let n: i32 = crate::port::cells_len(cimg) / pf_cimg_stride();
+    let n: i32 = pf_cimg_count(cimg);
     let mut r: i32 = 0;
     while r < n {
         let at: i32 = r * pf_cimg_stride();

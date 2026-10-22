@@ -72,7 +72,7 @@ public static class Svgref {
         }
         return 1;
     }
-    public static int SfCatalogFind(nome.Port.Cells catalog, byte[] url, nome.Port.Cells asset) {
+    public static int SfCatalogFindMode(nome.Port.Cells catalog, byte[] url, int mode, nome.Port.Cells asset) {
         int at = 0;
         int source = 1;
         while ((at + 1) < nome.Port.CellsLen(catalog)) {
@@ -82,13 +82,25 @@ public static class Svgref {
                 return -1;
             }
             if (SfEqual(catalog, at + 2, u, url) == 1) {
-                Svgasset.SaCopy(catalog, (at + 2) + u, n, asset);
-                return source;
+                nome.Port.Cells candidate = nome.Port.NewCells();
+                Svgasset.SaCopy(catalog, at + 2 + u, n, candidate);
+                int ctx = Svgasset.SaContextAt(candidate);
+                int actual = 0;
+                if (ctx >= 0) {
+                    actual = nome.Port.CellsAt(candidate, ctx + 1);
+                }
+                if ((mode < 0) || (mode == actual)) {
+                    Svgasset.SaCopy(candidate, 0, n, asset);
+                    return source;
+                }
             }
             at = (at + 2) + (u + n);
             source += 1;
         }
         return -1;
+    }
+    public static int SfCatalogFind(nome.Port.Cells catalog, byte[] url, nome.Port.Cells asset) {
+        return SfCatalogFindMode(catalog, url, -1, asset);
     }
     public static int SfContext(nome.Port.Cells asset, nome.Port.Bytes @base, nome.Port.Cells catalog, nome.Port.Cells edges, nome.Port.Cells variants) {
         int at = Svgasset.SaContextAt(asset);

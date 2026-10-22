@@ -154,7 +154,7 @@ func SvAspect(b []byte) int32 {
 	return 4
 }
 
-func SvViewport(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, w int32, h int32, matrix *port.Cells, bases *port.Cells) int32 {
+func SvViewportFit(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, w int32, h int32, forcedAspect int32, matrix *port.Cells, bases *port.Cells) int32 {
 	port.CellsDrop(bases, 0)
 	var box *port.Cells = port.NewCells()
 	var aspect *port.Bytes = port.NewBytes()
@@ -172,6 +172,9 @@ func SvViewport(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32
 	var y int32 = 0
 	svgdata.SdAttr(nodes, attrs, text, el, svgdata.SnPreserveAspectRatio(), 0, aspect)
 	var align int32 = SvAspect(port.BytesBlob(aspect))
+	if forcedAspect >= 0 {
+		align = forcedAspect
+	}
 	if align != 9 {
 		if align < 16 {
 			if sx < sy {
@@ -196,6 +199,10 @@ func SvViewport(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32
 	port.CellsPush(bases, bw)
 	port.CellsPush(bases, bh)
 	return 1
+}
+
+func SvViewport(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, w int32, h int32, matrix *port.Cells, bases *port.Cells) int32 {
+	return SvViewportFit(nodes, attrs, text, el, w, h, -1, matrix, bases)
 }
 
 func SvTransform(b []byte, out *port.Cells) int32 {

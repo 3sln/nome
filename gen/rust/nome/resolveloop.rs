@@ -109,8 +109,12 @@ pub fn rs_decode_mode(rows: &mut crate::port::Cells, i: i32) -> i32 {
     }
     return 0;
 }
-pub fn rs_discover_asset(mut info: &mut crate::port::Cells, base: &[u8], mut rows: &mut crate::port::Cells, mut names: &mut Vec<u8>, i: i32, mut catalog: &mut crate::port::Cells) -> i32 {
-    return sr_step(info, base, crate::port::cells_at(rows, (i * 7) + 1), crate::port::cells_at(rows, i * 7), rows, names, catalog);
+pub fn rs_discover_asset(mut info: &mut crate::port::Cells, raw: &[u8], base: &[u8], mut rows: &mut crate::port::Cells, mut names: &mut Vec<u8>, i: i32, mut catalog: &mut crate::port::Cells) -> i32 {
+    sr_step(info, raw, base, crate::port::cells_at(rows, (i * 7) + 1), crate::port::cells_at(rows, i * 7), rows, names, catalog);
+    if crate::port::cells_len(info) >= 12 {
+        return 1;
+    }
+    return 0;
 }
 pub fn rs_inline_asset(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, rows: &mut crate::port::Cells, i: i32, base: &[u8], style: &mut crate::port::Cells, index: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, mut info: &mut crate::port::Cells, mut kind: &mut Vec<u8>) -> i32 {
     if sl_styled(nodes, attrs, text, crate::port::cells_at(rows, i * 7), base, style, index, cnames, ctext, cdt, cdx, cdb, info) == 1 {
@@ -141,7 +145,7 @@ pub fn rs_task_stride() -> i32 {
 }
 pub fn rs_begin(mut st: &mut crate::port::Cells) -> i32 {
     let mut i: i32 = 0;
-    while i < 10 {
+    while i < 11 {
         crate::port::cells_push(st, 0);
         i += 1;
     }
@@ -498,7 +502,11 @@ pub fn rs_next(mut st: &mut crate::port::Cells, sheets: i32, mut rows: &mut crat
                 flag = 4;
             }
             if pseudo >= 4 {
-                rs_phase(st, 7);
+                if crate::port::cells_at(st, 10) == 1 {
+                    rs_phase(st, 11);
+                } else {
+                    rs_phase(st, 7);
+                }
             } else if (pseudo == 0) || (((crate::port::cells_at(st, 6) / flag) % 2) == 1) {
                 return rs_command(st, rs_plan_css());
             } else {
@@ -524,6 +532,9 @@ pub fn rs_next(mut st: &mut crate::port::Cells, sheets: i32, mut rows: &mut crat
             rs_phase(st, 10);
         }
     }
+    if crate::port::cells_at(st, 0) == 11 {
+        return rs_command(st, rs_link_images());
+    }
     if crate::port::cells_at(st, 0) == 10 {
         if rs_at(st) < (crate::port::cells_len(rows) / 9) {
             rs_url_of(rows, names, rs_at(st), 9, url);
@@ -536,6 +547,12 @@ pub fn rs_apply(mut st: &mut crate::port::Cells, rows: &mut crate::port::Cells, 
     let cmd: i32 = crate::port::cells_at(st, 2);
     let phase: i32 = crate::port::cells_at(st, 0);
     let i: i32 = rs_at(st);
+    let mut dependency: i32 = 0;
+    if ((i * 7) + 1) < crate::port::cells_len(rows) {
+        if (crate::port::cells_at(rows, (i * 7) + 1) == -2) || (crate::port::cells_at(rows, (i * 7) + 1) == -4) {
+            dependency = 1;
+        }
+    }
     crate::port::cells_set(st, 2, 0);
     if cmd == rs_fetch_sheet() {
         rs_defer(st, result);
@@ -561,24 +578,26 @@ pub fn rs_apply(mut st: &mut crate::port::Cells, rows: &mut crate::port::Cells, 
         rs_advance(st);
     }
     if cmd == rs_link_images() {
-        rs_phase(st, 5);
+        if phase == 11 {
+            rs_phase(st, 7);
+        } else {
+            rs_phase(st, 5);
+        }
     }
     if cmd == rs_lookup_image() {
         if result == 1 {
             if phase == 2 {
                 rs_advance(st);
+            } else if dependency == 1 {
+                rs_command(st, rs_discover_image());
             } else if phase == 3 {
-                if crate::port::cells_at(rows, (i * 7) + 1) == -2 {
-                    rs_command(st, rs_discover_image());
-                } else {
-                    rs_command(st, rs_attach_image());
-                }
+                rs_command(st, rs_attach_image());
             } else if crate::port::cells_at(rows, (i * 7) + 4) >= 0 {
                 rs_command(st, rs_attach_css_density());
             } else {
                 rs_command(st, rs_attach_css());
             }
-        } else if (phase == 3) && (crate::port::cells_at(rows, (i * 7) + 1) != -2) {
+        } else if (phase == 3) && (dependency == 0) {
             rs_advance(st);
         } else {
             let mut duplicate: i32 = 0;
@@ -621,7 +640,7 @@ pub fn rs_apply(mut st: &mut crate::port::Cells, rows: &mut crate::port::Cells, 
         rs_phase(st, 6);
     }
     if cmd == rs_decode_image() {
-        if phase == 3 {
+        if (phase == 3) || (dependency == 1) {
             rs_count(st);
             rs_command(st, rs_discover_image());
         } else if crate::port::cells_at(rows, (i * 7) + 4) >= 0 {
@@ -635,6 +654,9 @@ pub fn rs_apply(mut st: &mut crate::port::Cells, rows: &mut crate::port::Cells, 
         rs_command(st, rs_discover_image());
     }
     if cmd == rs_discover_image() {
+        if (phase == 6) && (result == 1) {
+            crate::port::cells_set(st, 10, 1);
+        }
         rs_advance(st);
     }
     if cmd == rs_plan_objects() {

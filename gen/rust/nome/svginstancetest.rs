@@ -305,7 +305,7 @@ fn test_svg_external_instances_inherit_resolved_dashes() {
     let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let names: &mut Vec<u8> = &mut Vec::<u8>::new();
     sa_read(&crate::port::text_blob("<svg xmlns='http://www.w3.org/2000/svg'><symbol id='p' viewBox='0 0 10 10'><path fill='none' d='M0 0L10 10'/></symbol></svg>")[..], definition);
-    sr_step(definition, &crate::port::text_blob("https://e.test/parts/p.svg")[..], -2, 0, rows, names, catalog);
+    sr_step(definition, &crate::port::text_blob("")[..], &crate::port::text_blob("https://e.test/parts/p.svg")[..], -2, 0, rows, names, catalog);
     st_prepare(&crate::port::text_blob("<svg xmlns='http://www.w3.org/2000/svg'><use href='parts/p.svg#p' width='100' height='100' stroke='red' stroke-dasharray='1 2 3'/></svg>")[..], 1, &crate::port::text_blob("https://e.test/invoice.svg")[..], catalog, asset);
     crate::port::assert_eq(sg_paint(asset, 6400, 6400, tape), 1, "external source graph");
     st_dashes(tape, dash);

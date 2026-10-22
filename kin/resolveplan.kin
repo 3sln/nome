@@ -18,6 +18,7 @@
             [nome.layers :refer [ly-anon ly-path]]
             [nome.cascadeloop :refer [cw-text-of]]
             [nome.pngread :refer [pr-signature pr-width pr-height]]
+            [nome.imagemeta :refer [im-css-magic im-open im-close]]
             [nome.svgasset :refer [sa-read sa-encode sa-copy]]
             [nome.svgcache :refer [sc-read]]
             [nome.jpeg :refer [jg-start jg-width jg-height]]
@@ -432,3 +433,17 @@
 (defn ^:pub ^I32 rp-imports [^Blob src ^Cells toks ^Cells rules ^Blob sheetbase ^Blob docbase ^Blobs chain ^I32 parent ^:mut ^Cells ly ^:mut ^Cells lytext ^:mut ^Cells rows ^:mut ^Bytes text]
   (if (> (blob-len sheetbase) 0) (return (rp-imports-base src toks rules sheetbase chain parent ly lytext rows text)))
   (return (rp-imports-base src toks rules docbase chain parent ly lytext rows text)))
+
+(defn ^:pub ^I32 rp-css-natural [^Cells info ^Blob kind ^I32 el ^I32 prop ^I32 nth ^I32 pseudo ^I32 density ^:mut ^Cells out]
+  (let [^Cells meta (new-cells) ^I32 prefix (im-open out (im-css-magic) meta)
+        ^:mut ^I32 den density ^:mut ^I32 nw -1 ^:mut ^I32 nh -1]
+    (if (<= den 0) (set den (ss-one)))
+    (if (and (> (blob-len kind) 0) (>= (cells-len info) 6))
+      (do (set nw (rp-density (cells-at info 0) den)) (set nh (rp-density (cells-at info 1) den))
+          (if (>= (cells-len info) 12)
+            (do (if (< nw 0) (set nw 0)) (if (< nh 0) (set nh 0))
+                (cells-push meta (quot prefix 6))
+                (cells-push meta (rp-density (cells-at info 2) den)) (cells-push meta (rp-density (cells-at info 3) den))
+                (cells-push meta (cells-at info 4)) (cells-push meta (cells-at info 5))))))
+    (cells-push out el) (cells-push out prop) (cells-push out nth) (cells-push out pseudo) (cells-push out nw) (cells-push out nh)
+    (im-close out (im-css-magic) meta)) (return 0))

@@ -60,7 +60,7 @@ class Resources(HTMLParser):
     def handle_starttag(self, tag, attrs):
         for key,value in attrs:
             # Namespace bindings identify vocabularies, never fetched resources.
-            if value and key in ('src','href','xlink:href','poster'):
+            if value and tag!='base' and key in ('src','href','xlink:href','poster'):
                 self.urls.append(value)
 
 
@@ -123,8 +123,9 @@ class FixtureServer:
         # Serve exactly this corpus and its pinned font link. No arbitrary files.
         inventory=set(fingerprint())
         for name in supplementary:
-            resource_closure(CORPUS/name)
+            closure=resource_closure(CORPUS/name)
             inventory.add(name)
+            inventory.update(str(path.relative_to(CORPUS.resolve())) for path in closure if path.is_relative_to(CORPUS.resolve()))
         inventory.update(d['manual_reference'] for d in json.loads((CORPUS/'manifest.json').read_text())['documents'] if 'manual_reference' in d)
         class Handler(SimpleHTTPRequestHandler):
             def __init__(self,*args,**kwargs):super().__init__(*args,directory=str(CORPUS),**kwargs)

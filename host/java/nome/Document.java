@@ -464,12 +464,12 @@ public final class Document {
             } else if (cmd==nome.Resolveloop.rsDecodeImage()) {
                 im=decodeImage(e,fetched.bytes,nome.Port.bytesBlob(url),nome.Resolveloop.rsDecodeMode(rows,i)); im.bytes=fetched.bytes; imgByURL.put(u,im);
             } else if (cmd==nome.Resolveloop.rsDiscoverImage()) {
-                result=nome.Resolveloop.rsDiscoverAsset(im.info,nome.Port.bytesBlob(url),rows,names,i,svgSources);
+                result=nome.Resolveloop.rsDiscoverAsset(im.info,im.bytes,nome.Port.bytesBlob(url),rows,names,i,svgSources);
             } else if (cmd==nome.Resolveloop.rsBuildInline()) {
                 nome.Port.Cells info=nome.Port.newCells(); nome.Port.Bytes kind=nome.Port.newBytes();
                 nome.Resolveloop.rsInlineAsset(nodes,attrs,text,rows,i,base,style,styleIndex,cnames,ctext,cdt,cw[3],cw[4],info,kind); im=bindImage(info,kind); imgByURL.put(u,im);
             } else if (cmd==nome.Resolveloop.rsLinkImages()) {
-                for (nome.Image picture : images.values()) nome.Resolveloop.rsLinkAsset(picture.info,svgSources);
+                for (nome.Image picture : imgByURL.values()) if (picture!=null) nome.Resolveloop.rsLinkAsset(picture.info,svgSources);
             } else if (cmd==nome.Resolveloop.rsAttachImage()) {
                 int b=i*nome.Resolveloop.rsWantStride(); images.put(nome.Port.cellsAt(rows,b),im); imgDensity.put(nome.Port.cellsAt(rows,b),nome.Port.cellsAt(rows,b+4));
             } else if (cmd==nome.Resolveloop.rsAttachCss() || cmd==nome.Resolveloop.rsAttachCssDensity()) {
@@ -699,7 +699,7 @@ public final class Document {
             windows, texts, runs, uni, out, info, cw[8], cdt, cw[3], cw[4], pgen, pimg, gcx, style, styleIndex, cnames, ctext, geo, boxRoot, m.inline, m.firstRoom,
             m.nextRoom, m.mode, m.dir, cfg.rootFontSize, cfg.viewportWidth,
             cfg.viewportHeight);
-        return nome.Emitfile.efSvgRequest(imgs);
+        return nome.Emitfile.efSvgRequest(imgs,cssImageTable());
     }
 
     /** {@code nome.layoutfill}'s {@code wmd} arena (SPEC 5.6): each node's
@@ -747,22 +747,12 @@ public final class Document {
      * the resolve phase fetched for a computed value, by its key, with its
      * natural size after its density (-1 and -1 for bytes no codec reads). */
     private nome.Port.Cells cssImageTable() {
-        nome.Port.Cells out = nome.Port.newCells();
-        for (java.util.Map.Entry<String, nome.Image> en : cssImages.entrySet()) {
-            String[] k = en.getKey().split(":");
-            nome.Image im = en.getValue();
-            int nw = -1, nh = -1;
-            if (im != null && !im.kind.isEmpty()) {
-                Integer den = cssDensity.get(en.getKey());
-                int d = den == null || den <= 0 ? nome.Srcset.ssOne() : den;
-                nw = atDensity(im.width, d);
-                nh = atDensity(im.height, d);
-            }
-            for (String c : k) {
-                nome.Port.cellsPush(out, Integer.parseInt(c));
-            }
-            nome.Port.cellsPush(out, nw);
-            nome.Port.cellsPush(out, nh);
+        nome.Port.Cells out=nome.Port.newCells();
+        for (java.util.Map.Entry<String,nome.Image> en:cssImages.entrySet()) {
+            String[] k=en.getKey().split(":"); nome.Image im=en.getValue(); Integer density=cssDensity.get(en.getKey());
+            nome.Resolveplan.rpCssNatural(im==null?nome.Port.newCells():im.info,
+                im==null?new byte[0]:im.kind.getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                Integer.parseInt(k[0]),Integer.parseInt(k[1]),Integer.parseInt(k[2]),Integer.parseInt(k[3]),density==null?0:density,out);
         }
         return out;
     }

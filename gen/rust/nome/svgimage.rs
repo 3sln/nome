@@ -2,6 +2,7 @@
 // source: nome.svgimage
 
 use crate::nome::displaylist::*;
+use crate::nome::imagecodec::*;
 use crate::nome::pdfdl::*;
 use crate::nome::svgasset::*;
 use crate::nome::svgpaint::*;
@@ -31,13 +32,18 @@ pub(crate) fn si_prepared(prepared: &mut crate::port::Cells, id: i32, w: i32, h:
     }
     return -1;
 }
-pub fn si_project(tape: &mut crate::port::Cells, pictures: &[&[u8]], mut prepared: &mut crate::port::Cells) -> i32 {
+pub fn si_project(tape: &mut crate::port::Cells, pictures: &[&[u8]], bgbase: i32, mut prepared: &mut crate::port::Cells) -> i32 {
     let mut at: i32 = 0;
     while at < crate::port::cells_len(tape) {
-        if dl_op(tape, at) == dl_image() {
-            let id: i32 = dl_image_id(tape, at);
-            let w: i32 = dl_image_w(tape, at);
-            let h: i32 = dl_image_h(tape, at);
+        if (dl_op(tape, at) == dl_image()) || (dl_op(tape, at) == dl_tile()) {
+            let mut id: i32 = dl_image_id(tape, at);
+            let mut w: i32 = dl_image_w(tape, at);
+            let mut h: i32 = dl_image_h(tape, at);
+            if dl_op(tape, at) == dl_tile() {
+                id = dl_tile_id(tape, at) + bgbase;
+                w = dl_tile_tw(tape, at);
+                h = dl_tile_th(tape, at);
+            }
             if (id >= 0) && (((id * 3) + 2) < ((pictures).len() as i32)) {
                 let encoded: &[u8] = (pictures)[((id * 3) + 2) as usize];
                 if (crate::port::blob_len(encoded) > 0) && (si_prepared(prepared, id, w, h) < 0) {
@@ -123,12 +129,98 @@ pub(crate) fn si_symbol(commands: &mut crate::port::Cells, w: i32, h: i32, bound
     }
     return id;
 }
+pub(crate) fn si_raster(source: &mut crate::port::Cells, at: i32, mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells) -> i32 {
+    let kind: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let raw: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let decoded: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let row: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let count: i32 = dl_len(source, at) - 3;
+    let mut i: i32 = 0;
+    let stride: i32 = pd_image_stride();
+    if dl_arg(source, at, 2) == -11 {
+        crate::port::bytes_push(kind, 106);
+        crate::port::bytes_push(kind, 112);
+        crate::port::bytes_push(kind, 101);
+        crate::port::bytes_push(kind, 103);
+    } else {
+        crate::port::bytes_push(kind, 112);
+        crate::port::bytes_push(kind, 110);
+        crate::port::bytes_push(kind, 103);
+    }
+    while i < count {
+        crate::port::bytes_push(raw, crate::port::cells_at(source, at + 5 + i));
+        i += 1;
+    }
+    ic_image_row(&(kind)[..], &(raw)[..], &(&mut Vec::<u8>::new())[..], decoded, row);
+    if (crate::port::cells_at(row, 2) <= 0) || (crate::port::cells_at(row, 3) <= 0) {
+        return -1;
+    }
+    i = 0;
+    while i < (crate::port::cells_len(rows) / stride) {
+        let base: i32 = i * stride;
+        let mut same: i32 = 1;
+        let mut field: i32 = 1;
+        while field < stride {
+            if (field != 8) && (field != 10) {
+                if crate::port::cells_at(row, field) != crate::port::cells_at(rows, base + field) {
+                    same = 0;
+                }
+            }
+            field += 1;
+        }
+        if same == 1 {
+            let mut span: i32 = 0;
+            while span < 3 {
+                let mut offset: i32 = 0;
+                let mut length: i32 = 1;
+                let mut j: i32 = 0;
+                if span == 1 {
+                    offset = 8;
+                    length = 9;
+                }
+                if span == 2 {
+                    offset = 10;
+                    length = 11;
+                }
+                while (same == 1) && (j < crate::port::cells_at(row, length)) {
+                    if crate::port::cells_at(decoded, crate::port::cells_at(row, offset) + j) != crate::port::cells_at(data, crate::port::cells_at(rows, base + offset) + j) {
+                        same = 0;
+                    }
+                    j += 1;
+                }
+                span += 1;
+            }
+            if same == 1 {
+                return i;
+            }
+        }
+        i += 1;
+    }
+    let start: i32 = crate::port::cells_len(data);
+    let id: i32 = crate::port::cells_len(rows) / stride;
+    crate::port::cells_set(row, 0, start + crate::port::cells_at(row, 0));
+    if crate::port::cells_at(row, 9) > 0 {
+        crate::port::cells_set(row, 8, start + crate::port::cells_at(row, 8));
+    }
+    if crate::port::cells_at(row, 11) > 0 {
+        crate::port::cells_set(row, 10, start + crate::port::cells_at(row, 10));
+    }
+    sa_copy(decoded, 0, crate::port::cells_len(decoded), data);
+    sa_copy(row, 0, stride, rows);
+    return id;
+}
 pub(crate) fn si_expand(source: &mut crate::port::Cells, depth: i32, mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     if depth > 64 {
         return 0;
     }
     let mut at: i32 = 0;
     while at < crate::port::cells_len(source) {
+        if dl_op(source, at) == dl_embedded_image() {
+            let raster: i32 = si_raster(source, at, data, rows);
+            if raster >= 0 {
+                dl_put_image(out, raster, 0, 0, dl_arg(source, at, 0), dl_arg(source, at, 1));
+            }
+        }
         if dl_op(source, at) == dl_instance() {
             let child: &mut crate::port::Cells = &mut crate::port::Cells::new();
             let resolved: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -146,7 +238,7 @@ pub(crate) fn si_expand(source: &mut crate::port::Cells, depth: i32, mut data: &
             }
             let id: i32 = si_symbol(resolved, w, h, bounds, data, rows);
             dl_put_image(out, id, 0, 0, w, h);
-        } else {
+        } else if dl_op(source, at) != dl_embedded_image() {
             let next: i32 = dl_next(source, at);
             sa_copy(source, at, next - at, out);
         }
@@ -186,20 +278,27 @@ pub(crate) fn si_parent(commands: &mut crate::port::Cells, w: i32, h: i32, sourc
     sa_copy(bounds, 0, 4, rows);
     return id;
 }
-pub fn si_variants(mut tape: &mut crate::port::Cells, mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, prepared: &mut crate::port::Cells) -> i32 {
+pub fn si_variants(mut tape: &mut crate::port::Cells, mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, prepared: &mut crate::port::Cells, bgbase: i32) -> i32 {
     let mut at: i32 = 0;
     let stride: i32 = pd_image_stride();
     while at < crate::port::cells_len(tape) {
-        if dl_op(tape, at) == dl_image() {
-            let id: i32 = dl_image_id(tape, at);
+        if (dl_op(tape, at) == dl_image()) || (dl_op(tape, at) == dl_tile()) {
+            let mut id: i32 = dl_image_id(tape, at);
+            if dl_op(tape, at) == dl_tile() {
+                id = dl_tile_id(tape, at) + bgbase;
+            }
             let base: i32 = id * stride;
             if crate::port::cells_at(rows, base + 6) == pd_kind_svg_source() {
                 let source: i32 = crate::port::cells_at(rows, base);
                 let count: i32 = crate::port::cells_at(rows, base + 1);
-                let w: i32 = dl_image_w(tape, at);
-                let h: i32 = dl_image_h(tape, at);
+                let mut w: i32 = dl_image_w(tape, at);
+                let mut h: i32 = dl_image_h(tape, at);
                 let mut variant: i32 = -1;
                 let mut i: i32 = 0;
+                if dl_op(tape, at) == dl_tile() {
+                    w = dl_tile_tw(tape, at);
+                    h = dl_tile_th(tape, at);
+                }
                 if (w > 0) && (h > 0) {
                     while i < (crate::port::cells_len(rows) / stride) {
                         let v: i32 = i * stride;
@@ -223,6 +322,9 @@ pub fn si_variants(mut tape: &mut crate::port::Cells, mut data: &mut crate::port
                             }
                         }
                     }
+                }
+                if dl_op(tape, at) == dl_tile() {
+                    variant -= bgbase;
                 }
                 crate::port::cells_set(tape, at + 2, variant);
             }

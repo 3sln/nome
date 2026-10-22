@@ -2416,7 +2416,7 @@ pub fn rd_last_baseline(frags: &mut crate::port::Cells, links: &mut crate::port:
     }
     return -1;
 }
-pub fn rd_inline_blocks(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, atomics: &mut crate::port::Cells, windows: &mut crate::port::Cells, mode: i32, dir: i32) -> i32 {
+pub fn rd_inline_blocks_from(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, atomics: &mut crate::port::Cells, windows: &mut crate::port::Cells, mode: i32, dir: i32, first_owner: i32) -> i32 {
     // Every inline-block on a line, laid out and placed with everything
     // inside it (D944): its fragment goes where `pa-place-atomics` put
     // its border box inside its paragraph, and `rd-place-descend` walks
@@ -2440,7 +2440,7 @@ pub fn rd_inline_blocks(mut frags: &mut crate::port::Cells, mut links: &mut crat
         if rd_is_inline_block(boxes, model, r#box) == 1 {
             let f: i32 = rd_ib_layout(frags, links, results, struts, kidbuf, cands, tokens, boxes, kids, facts, model, flts, brk, lines, intr, heights, r#box, mode, dir);
             let n0: i32 = rd_fp_count(placed);
-            let mut p: i32 = 0;
+            let mut p: i32 = first_owner;
             while p < n0 {
                 if rd_fp_at(placed, p, rd_fp_box()) == owner {
                     if rd_lw_holds(windows, p, crate::port::cells_at(atomics, at + 3), crate::port::cells_at(atomics, at + 5)) == 1 {
@@ -2461,6 +2461,9 @@ pub fn rd_inline_blocks(mut frags: &mut crate::port::Cells, mut links: &mut crat
         r -= 1;
     }
     return got;
+}
+pub fn rd_inline_blocks(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, atomics: &mut crate::port::Cells, windows: &mut crate::port::Cells, mode: i32, dir: i32) -> i32 {
+    return rd_inline_blocks_from(frags, links, results, struts, kidbuf, cands, tokens, boxes, kids, facts, model, flts, brk, lines, intr, heights, placed, atomics, windows, mode, dir, 0);
 }
 pub fn rd_place_atomics_from(mut frags: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, atomics: &mut crate::port::Cells, boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, windows: &mut crate::port::Cells, first_owner: i32) -> i32 {
     // An atomic inline's own fragment and placement (D927). Block
@@ -2487,6 +2490,11 @@ pub fn rd_place_atomics_from(mut frags: &mut crate::port::Cells, mut placed: &mu
         // AN INLINE-BLOCK IS `rd-inline-blocks`' (D944).
         if rd_is_inline_block(boxes, model, r#box) == 1 {
             p = n0;
+        }
+        if (owner >= 0) && (owner < bx_count(boxes)) {
+            if bx_at(boxes, owner, bf_el()) == bx_marker() {
+                p = n0;
+            }
         }
         while p < n0 {
             if rd_fp_at(placed, p, rd_fp_box()) == owner {

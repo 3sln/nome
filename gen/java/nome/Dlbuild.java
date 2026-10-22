@@ -1574,6 +1574,7 @@ public final class Dlbuild {
         int shi = dbIxHi(ix, page);
         int si = dbIxLo(ix, page);
         int wrote = 0;
+        int clipStart = Imagemeta.imPrefix(images, Imagemeta.imClipMagic());
         if (nome.Port.cellsLen(ix) > 0) {
             if (nome.Port.cellsAt(ix, nome.Port.cellsLen(ix) - 1) == dbOwnedMarker()) {
                 tagged = 1;
@@ -1650,11 +1651,22 @@ public final class Dlbuild {
                         // nothing to interleave -- and otherwise
                         // walks the line boxes. A box with an image
                         // has no text of its own.
+                        int clip = -1;
+                        if (clipStart < nome.Port.cellsLen(images)) {
+                            clip = Imagemeta.imFind(images, Imagemeta.imClipMagic(), p);
+                        }
+                        if (clip >= 0) {
+                            dbRect(path, nome.Port.cellsAt(images, clip), nome.Port.cellsAt(images, clip + 1), nome.Port.cellsAt(images, clip + 2), nome.Port.cellsAt(images, clip + 3));
+                            Displaylist.dlPutClip(tape, Raster.raNonzero(), path);
+                        }
                         int pic = dbPicture(images, colours, borders, radii, box, x, y, w, h, path, quad, tape);
                         wrote += pic;
                         if (pic == 0) {
                             int g = dbGlyphs(texts, runs, windows, p, box, x, y, quad, tape);
                             wrote += g;
+                        }
+                        if (clip >= 0) {
+                            Displaylist.dlPutUnclip(tape);
                         }
                         if (tagged == 1) {
                             Displaylist.dlPutOwner(tape, -1);

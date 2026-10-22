@@ -171,7 +171,7 @@
   (let [^Cells definition (new-cells) ^Cells catalog (new-cells) ^Cells asset (new-cells) ^Cells tape (new-cells)
         ^Cells dash (new-cells) ^Cells rows (new-cells) ^Bytes names (new-bytes)]
     (sa-read (text-blob "<svg xmlns='http://www.w3.org/2000/svg'><symbol id='p' viewBox='0 0 10 10'><path fill='none' d='M0 0L10 10'/></symbol></svg>") definition)
-    (sr-step definition (text-blob "https://e.test/parts/p.svg") -2 0 rows names catalog)
+    (sr-step definition (text-blob "") (text-blob "https://e.test/parts/p.svg") -2 0 rows names catalog)
     (st-prepare (text-blob "<svg xmlns='http://www.w3.org/2000/svg'><use href='parts/p.svg#p' width='100' height='100' stroke='red' stroke-dasharray='1 2 3'/></svg>") 1 (text-blob "https://e.test/invoice.svg") catalog asset)
     (assert-eq (sg-paint asset 6400 6400 tape) 1 "external source graph")
     (st-dashes tape dash)

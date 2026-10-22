@@ -1,7 +1,7 @@
 ;; Source-document reference lookup. A catalog entry is URL length, source
 ;; length, URL bytes, immutable source cells. Fragment identity stays separate.
 (ns nome.svgref
-  (:require [nome.lang :refer [I32 Blob Cells Bytes new-bytes bytes-blob bytes-len bytes-push bytes-drop]]
+  (:require [nome.lang :refer [I32 Blob Cells Bytes new-cells new-bytes bytes-blob bytes-len bytes-push bytes-drop]]
             [nome.port :refer [cells-at cells-len cells-push blob-u8 blob-len]]
             [nome.svgasset :refer [sa-copy sa-body-size sa-source-size sa-context-at]]
             [nome.svgindex :refer [sx-find]]
@@ -31,14 +31,20 @@
           (let [^I32 a (sf-hex (blob-u8 href (+ at 1))) ^I32 b (sf-hex (blob-u8 href (+ at 2)))]
             (if (and (>= a 0) (>= b 0)) (do (set c (+ (* a 16) b)) (set at (+ at 2))))))
         (bytes-push out c) (set at (+ at 1))))) (return 1))
-(defn ^:pub ^I32 sf-catalog-find [^Cells catalog ^Blob url ^:mut ^Cells asset]
+(defn ^:pub ^I32 sf-catalog-find-mode [^Cells catalog ^Blob url ^I32 mode ^:mut ^Cells asset]
   (let [^:mut ^I32 at 0 ^:mut ^I32 source 1]
     (while (< (+ at 1) (cells-len catalog))
       (let [^I32 u (cells-at catalog at) ^I32 n (cells-at catalog (+ at 1))]
         (if (or (or (< u 0) (< n 12)) (> (+ u n) (- (- (cells-len catalog) at) 2))) (return -1))
         (if (== (sf-equal catalog (+ at 2) u url) 1)
-          (do (sa-copy catalog (+ (+ at 2) u) n asset) (return source)))
+          (let [^Cells candidate (new-cells)]
+            (sa-copy catalog (+ at 2 u) n candidate)
+            (let [^I32 ctx (sa-context-at candidate) ^:mut ^I32 actual 0]
+              (if (>= ctx 0) (set actual (cells-at candidate (+ ctx 1))))
+              (if (or (< mode 0) (== mode actual)) (do (sa-copy candidate 0 n asset) (return source))))))
         (set at (+ (+ at 2) (+ u n))) (set source (+ source 1))))) (return -1))
+(defn ^:pub ^I32 sf-catalog-find [^Cells catalog ^Blob url ^:mut ^Cells asset]
+  (return (sf-catalog-find-mode catalog url -1 asset)))
 (defn ^:pub ^I32 sf-context [^Cells asset ^:mut ^Bytes base ^:mut ^Cells catalog ^:mut ^Cells edges ^:mut ^Cells variants]
   (let [^I32 at (sa-context-at asset)]
     (if (< at 0) (return 0))

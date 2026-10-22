@@ -803,3 +803,120 @@ props. All 129 harnesses compile; selector corpus 393/393 and specificity 13/13.
 The svginput proof and post-commit drift are additional checks. All runtime
 logic is kin; hosts only pass existing cascade arenas, with zero line growth.
 Disk stays above 10 GiB (42 GiB at final validation).
+
+
+## Slice 5: vector image consumers and nested images (D1151)
+
+All existing production image consumers now accept SVG. CSS backgrounds project
+at the background lattice's used tile size and emit a reusable Form inside a
+native tiling pattern. Independent natural width/height/ratio, including absent
+values and density, live in sparse tails after the unchanged dense CSS and
+background tables. List images, generated `content:url()` and ordinary images
+share the same resolved source/variant contract. `<img>` contain/cover/none and
+bottom/right object positioning use the existing object-fit arithmetic.
+Border-image has grammar/shorthand/property metadata, but **no production
+border-image paint consumer exists** in nome; this slice adds none.
+
+The resolve state machine closes nested `<image>` references for inline sources
+and embedded data images for secure-static SVG image documents. Source catalog
+identity includes URL and processing mode, so an external `<use>` cannot broaden
+a shared image source's permissions. Dependency rows never attach as HTML image
+nodes. Final CSS-only reference linking also closes local symbols and embedded
+data dependencies, and is requested only when vector sources exist. Parser
+revision is four. Source and catalog expansion remain bounded to 64 sources and
+4 MiCells; long data origins retain secure-static restrictions.
+
+Projection fits raster and SVG image children, supports automatic dimensions,
+and retains branch-local cycle refusal. Nested SVG remains a vector instance;
+raster children carry resolved codec/encoded bytes, with no URLs, selectors or
+fetching in emission. The PNG/JPEG image-row decoder is factored unchanged into
+imagecodec. Document-local row comparison reuses identical encoded images,
+palettes and masks, and equivalent vector geometry reuses Forms.
+
+The referencing image owns aspect fitting; an embedded SVG root uses `none`,
+as specified by [SVG 2 embedded content §12.3](https://www.w3.org/TR/SVG2/embedded.html).
+Native engine assertions cover SVG meet/slice/none and natural/one-axis sizing.
+Chrome 155 ignores slice on SVG image sources: its pixels stay at default meet,
+while nome implements the cited SVG 2 rule. The browser supplement therefore
+checks SVG meet/none and raster meet/none/slice; no comparator threshold is
+changed to conceal that browser difference.
+
+The real consumers exposed three pre-existing connection gaps. Atomic image
+placement now uses the hanging glyph offset of an outside marker, and the
+marker's private measuring paragraph cannot duplicate its occurrence. Positioned
+paragraphs finish their inline-block placements for SVG consumers before placing
+nested atomic images. Anonymous box grouping allocates parents after children,
+so SVG consumers use an actual child-before-parent text order rather than reverse
+allocation order. Native rectangular HTML overflow bounds for vector image
+occurrences live in another sparse tail; SVG-free image tables retain their
+dense representation and direct paint path. The overflow law checks independent
+physical axes and exact LayoutUnit bounds. An additional law prevents an
+extreme negative object-position percentage from impersonating a clip footer;
+the clip marker occupies a field that is Boolean in the dense representation.
+
+Forty-four new production assertions take engine **1489 -> 1533**. The first
+41 corrected, font-backed checks run against frozen Slice 4 score **15/41**.
+Eight laws take unit **958 -> 966**, green in Go, Rust and C#. Existing law
+expectations are unchanged. Five compiled mutants are assertion RED: ignored
+background projection, lost intrinsic absence, disabled nested image painting,
+disabled ancestor clipping and removed one-pixel barcode bars. The last still
+produces valid vector PDFs; the independent 288-dpi check rejects region
+MAE **0.056936553** / ink **0.162995595**. All mutants restore in finally,
+re-emission and exact-tree unit/engine pass afterward.
+
+Four identical qpdf-valid `svg-image-contexts` PDFs contain **three Forms / four
+Do / zero Image XObjects**, including the native background pattern. Whole-page
+MAE/ink is **0.005080678 / 0.028972763**; its 288-dpi RGB region is
+**0.007765162 / 0.032791699**, with exact text. `shipping-svg-code` is one Form /
+one Do / zero Images: whole-page **0.001124796 / 0.007284054**, and its graphic
+region is **pixel-exact** (both errors zero). Logo, sprite, inline invoice,
+warm/reordered cache, HTTP, alias and serial/parallel Task proofs stay green.
+
+The consumer supplement covers repeat/Form reuse, ratio-only/bare backgrounds,
+list/generated images and all three object fits: page MAE/ink
+**0.002445057 / 0.022378043**, RGB **0.002778030 / 0.022629219**, zero Images.
+The nested supplement reuses SVG, PNG and JPEG children, checks href precedence,
+SVG meet/none and raster aspect fitting: page **0.005366830 / 0.026472452**, RGB
+**0.003501113 / 0.016299957**. It contains exactly **two original raster Image
+XObjects**, with SVG content still vector. Each supplement is identical across
+all four hosts. The three supplemental HTML documents now state their base URL;
+resource inventory ignores base declarations as non-fetches and fingerprints
+the actual closure. Recaptured Slice 4 supplemental pixels, words, page sizes,
+Chrome pin, regions and settings are exactly unchanged; only source/resource
+hash metadata moves. The original 36-document references/thresholds stay intact.
+
+acceptance-check is **36/36**; stored `bb acceptance --verify` is **29 PASS /
+7 remaining FAIL**, preserving every previous pass and adding image-contexts.
+Remaining failures belong to gradients, compositing, text, patterns and the
+three MathML slices. No pending-slice metadata excludes a comparison.
+
+All **611** tracked HTML/render/acceptance/book/small inputs are compared in
+each of four hosts against frozen final Slice 4. **610** unaffected inputs
+are byte-identical; zero cross-host differences. Changed SVG inputs:
+
+- `test/acceptance/svg-image-contexts.html`
+
+SVG-free performance uses eleven alternating CPU pairs in one executable with
+both frozen Go libraries, identical compiler flags and a shared allocator;
+user+system time comes from getrusage. One warm-up per arm precedes whole
+batches. Every small batch remains 200 documents / 211 pages / 4,412,487 bytes;
+the actual book render is 385 pages / 2,901,953 bytes.
+
+| Workload | Before CPU min / median (s) | After CPU min / median (s) | Median-arm change | Median paired change |
+|---|---:|---:|---:|---:|
+| small | 2.566723 / 2.692986 | 2.461930 / 2.597052 | -3.6% | -4.1% |
+| book | 4.002174 / 4.222622 | 4.133714 / 4.196807 | -0.6% | -0.6% |
+
+Both median-arm totals decrease in these eleven-pair runs (small -3.6%, book
+-0.6%); no SVG-free throughput regression is observed under this control.
+
+Both required benchmark entrypoints also complete: `bb bench-doc 48 3` and
+`bench/path10x/smalldocs.sh 200`. Raw interleaved sample handling and the
+separate-process/heap-page caveats are the same as Slice 4; the numbers above
+retain whole-render costs rather than a parser microbenchmark.
+
+Fifty-three required/affected gates pass sequentially with exit zero/no FAIL:
+unit, engine, limits, identity, driver, check, harnesses, vectorpath, paint, pdfwrite, pdffont, pdfimage, pdfpage, transform, clip, background, roles, conform, settings, embedders, hosts, values, ua, cascade, computed, linebox, positioned, tables, objectfit, bidi, shape, script, floats, exclusion, pagecol, multicol, fragmentainer, repeat, taskport, acceptance-check, boxtree, logical, absolute, selectors, cssparse, counters, props, lines, marker, wspace, linefrag, breakprop, earlybreak. The vector proof and post-commit
+drift are additional checks. Native hosts shrink **31 lines** overall; every
+new loading, layout, painting, caching and codec decision stays in kin.
+Disk remains above 10 GiB (33 GiB at final validation).

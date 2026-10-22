@@ -10,6 +10,7 @@ import (
 	"nome/displaylist"
 	"nome/fragment"
 	"nome/geom"
+	"nome/imagemeta"
 	"nome/lu"
 	"nome/objectfit"
 	"nome/paint"
@@ -1680,6 +1681,7 @@ func DbPageIx(order *port.Cells, placed *port.Cells, windows *port.Cells, frags 
 	var shi int32 = DbIxHi(ix, page)
 	var si int32 = DbIxLo(ix, page)
 	var wrote int32 = 0
+	var clipStart int32 = imagemeta.ImPrefix(images, imagemeta.ImClipMagic())
 	if port.CellsLen(ix) > 0 {
 		if port.CellsAt(ix, port.CellsLen(ix)-1) == DbOwnedMarker() {
 			tagged = 1
@@ -1756,11 +1758,22 @@ func DbPageIx(order *port.Cells, placed *port.Cells, windows *port.Cells, frags 
 					// nothing to interleave -- and otherwise
 					// walks the line boxes. A box with an image
 					// has no text of its own.
+					var clip int32 = -1
+					if clipStart < port.CellsLen(images) {
+						clip = imagemeta.ImFind(images, imagemeta.ImClipMagic(), p)
+					}
+					if clip >= 0 {
+						dbRect(path, port.CellsAt(images, clip), port.CellsAt(images, clip+1), port.CellsAt(images, clip+2), port.CellsAt(images, clip+3))
+						displaylist.DlPutClip(tape, raster.RaNonzero(), path)
+					}
 					var pic int32 = dbPicture(images, colours, borders, radii, box, x, y, w, h, path, quad, tape)
 					wrote += pic
 					if pic == 0 {
 						var g int32 = dbGlyphs(texts, runs, windows, p, box, x, y, quad, tape)
 						wrote += g
+					}
+					if clip >= 0 {
+						displaylist.DlPutUnclip(tape)
 					}
 					if tagged == 1 {
 						displaylist.DlPutOwner(tape, -1)

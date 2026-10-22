@@ -40,24 +40,39 @@ public final class Svgresolve {
         }
         return 1;
     }
+    public static int srDependency(int prop) {
+        if ((prop == -2) || (prop == -4)) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int srData(byte[] url) {
+        if (nome.Port.blobLen(url) < 5) {
+            return 0;
+        }
+        if (((nome.Port.blobU8(url, 0) == 100) && (nome.Port.blobU8(url, 1) == 97)) && ((nome.Port.blobU8(url, 2) == 116) && ((nome.Port.blobU8(url, 3) == 97) && (nome.Port.blobU8(url, 4) == 58)))) {
+            return 1;
+        }
+        return 0;
+    }
     public static int srDependencies(nome.Port.Cells rows) {
         int at = 0;
         int n = 0;
         while ((at + 6) < nome.Port.cellsLen(rows)) {
-            if (nome.Port.cellsAt(rows, at + 1) == -2) {
+            if (srDependency(nome.Port.cellsAt(rows, at + 1)) == 1) {
                 n += 1;
             }
             at += 7;
         }
         return n;
     }
-    public static int srWanted(nome.Port.Cells rows, nome.Port.Bytes names, byte[] url) {
+    public static int srWanted(nome.Port.Cells rows, nome.Port.Bytes names, byte[] url, int prop) {
         int at = 0;
         while ((at + 6) < nome.Port.cellsLen(rows)) {
             int n = nome.Port.cellsAt(rows, at + 6);
             int start = nome.Port.cellsAt(rows, at + 5);
             int i = 0;
-            if ((nome.Port.cellsAt(rows, at + 1) == -2) && (n == nome.Port.blobLen(url))) {
+            if ((nome.Port.cellsAt(rows, at + 1) == prop) && (n == nome.Port.blobLen(url))) {
                 while ((i < n) && (nome.Port.bytesAt(names, start + i) == nome.Port.blobU8(url, i))) {
                     i += 1;
                 }
@@ -70,7 +85,7 @@ public final class Svgresolve {
         return 0;
     }
     public static int srDiscover(nome.Port.Cells asset, int mode, byte[] base, int owner, nome.Port.Cells rows, nome.Port.Bytes names) {
-        if ((mode == 0) || (nome.Port.cellsLen(asset) < 12)) {
+        if (nome.Port.cellsLen(asset) < 12) {
             return 0;
         }
         nome.Port.Cells nodes = nome.Port.newCells();
@@ -85,18 +100,26 @@ public final class Svgresolve {
         }
         while (el < Dom.nodeCount(nodes)) {
             if ((Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkElement()) && (Dom.nodeAt(nodes, el, Dom.nfNs()) == 2)) {
-                if (Svgdata.sdIs(text, Dom.nodeAt(nodes, el, Dom.nfStart()), Dom.nodeAt(nodes, el, Dom.nfSpan()), Svgdata.snUse()) == 1) {
+                int image = Svgdata.sdIs(text, Dom.nodeAt(nodes, el, Dom.nfStart()), Dom.nodeAt(nodes, el, Dom.nfSpan()), Svgdata.snImage());
+                int use = Svgdata.sdIs(text, Dom.nodeAt(nodes, el, Dom.nfStart()), Dom.nodeAt(nodes, el, Dom.nfSpan()), Svgdata.snUse());
+                if ((image == 1) || ((use == 1) && (mode == 1))) {
                     nome.Port.Bytes href = nome.Port.newBytes();
                     nome.Port.Bytes url = nome.Port.newBytes();
                     nome.Port.Bytes own = nome.Port.newBytes();
+                    int prop = -2;
+                    if (image == 1) {
+                        prop = -4;
+                    }
                     srFetch(base, base, own);
                     srHref(nodes, attrs, text, el, href);
-                    if ((mode == 1) && (nome.Port.bytesLen(href) > 0)) {
+                    if (nome.Port.bytesLen(href) > 0) {
                         if (nome.Port.blobU8(nome.Port.bytesBlob(href), 0) != 35) {
-                            if (srFetch(base, nome.Port.bytesBlob(href), url) == 1) {
-                                if (((srWanted(rows, names, nome.Port.bytesBlob(url)) == 0) && (srDependencies(rows) < 64)) && (srUrlEqual(nome.Port.bytesBlob(url), nome.Port.bytesBlob(own)) == 0)) {
-                                    Resolveplan.rpWant(rows, names, nome.Port.bytesBlob(url), owner, -2, el, 0, 1000000);
-                                    count += 1;
+                            if ((mode == 1) || (srData(nome.Port.bytesBlob(href)) == 1)) {
+                                if (srFetch(base, nome.Port.bytesBlob(href), url) == 1) {
+                                    if (((srWanted(rows, names, nome.Port.bytesBlob(url), prop) == 0) && (srDependencies(rows) < 64)) && (srUrlEqual(nome.Port.bytesBlob(url), nome.Port.bytesBlob(own)) == 0)) {
+                                        Resolveplan.rpWant(rows, names, nome.Port.bytesBlob(url), owner, prop, el, 0, 1000000);
+                                        count += 1;
+                                    }
                                 }
                             }
                         }
@@ -107,34 +130,53 @@ public final class Svgresolve {
         }
         return count;
     }
-    public static int srCatalogAdd(nome.Port.Cells asset, byte[] url, nome.Port.Cells catalog) {
+    public static int srOrigin(nome.Port.Cells asset, int mode, byte[] base) {
+        if ((mode == 0) && (nome.Port.blobLen(base) > 4096)) {
+            nome.Port.Bytes compact = nome.Port.newBytes();
+            nome.Port.bytesPush(compact, 100);
+            nome.Port.bytesPush(compact, 97);
+            nome.Port.bytesPush(compact, 116);
+            nome.Port.bytesPush(compact, 97);
+            nome.Port.bytesPush(compact, 58);
+            return Svgasset.saContextSet(asset, mode, nome.Port.bytesBlob(compact), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells());
+        }
+        return Svgasset.saContextSet(asset, mode, base, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells());
+    }
+    public static int srCatalogAdd(nome.Port.Cells asset, byte[] url, int mode, nome.Port.Cells catalog) {
         if (nome.Port.cellsLen(asset) < 12) {
             return 0;
         }
-        if (Svgref.sfCatalogFind(catalog, url, nome.Port.newCells()) > 0) {
+        if (Svgref.sfCatalogFindMode(catalog, url, mode, nome.Port.newCells()) > 0) {
             return 0;
         }
+        nome.Port.Cells stored = nome.Port.newCells();
         int n = Svgasset.saSourceSize(asset);
         int at = 0;
         int count = 0;
         if (n < 12) {
             return 0;
         }
+        Svgasset.saCopy(asset, 0, n, stored);
+        if (nome.Port.cellsAt(stored, 6) >= 0) {
+            if (srOrigin(stored, mode, url) == 0) {
+                return 0;
+            }
+        }
         while ((at + 1) < nome.Port.cellsLen(catalog)) {
             at = at + 2 + nome.Port.cellsAt(catalog, at) + nome.Port.cellsAt(catalog, at + 1);
             count += 1;
         }
-        if ((count >= 64) || ((nome.Port.cellsLen(catalog) + n + nome.Port.blobLen(url) + 2) > 4194304)) {
+        if ((count >= 64) || ((nome.Port.cellsLen(catalog) + nome.Port.cellsLen(stored) + nome.Port.blobLen(url) + 2) > 4194304)) {
             return 0;
         }
         nome.Port.cellsPush(catalog, nome.Port.blobLen(url));
-        nome.Port.cellsPush(catalog, n);
+        nome.Port.cellsPush(catalog, nome.Port.cellsLen(stored));
         int i = 0;
         while (i < nome.Port.blobLen(url)) {
             nome.Port.cellsPush(catalog, nome.Port.blobU8(url, i));
             i += 1;
         }
-        Svgasset.saCopy(asset, 0, n, catalog);
+        Svgasset.saCopy(stored, 0, nome.Port.cellsLen(stored), catalog);
         return 1;
     }
     public static int srAncestor(nome.Port.Cells nodes, int target, int el) {
@@ -154,15 +196,19 @@ public final class Svgresolve {
         nome.Port.Cells styles = nome.Port.newCells();
         nome.Port.Cells values = nome.Port.newCells();
         int el = 0;
+        if (nome.Port.cellsAt(asset, 6) < 0) {
+            return 1;
+        }
         if (Svgasset.saUnpack(asset, nodes, attrs, text, styles, values) < 0) {
             return 0;
         }
         while (el < Dom.nodeCount(nodes)) {
-            if (((Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkElement()) && (Dom.nodeAt(nodes, el, Dom.nfNs()) == 2)) && (Svgdata.sdIs(text, Dom.nodeAt(nodes, el, Dom.nfStart()), Dom.nodeAt(nodes, el, Dom.nfSpan()), Svgdata.snUse()) == 1)) {
+            if (((Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkElement()) && (Dom.nodeAt(nodes, el, Dom.nfNs()) == 2)) && ((Svgdata.sdIs(text, Dom.nodeAt(nodes, el, Dom.nfStart()), Dom.nodeAt(nodes, el, Dom.nfSpan()), Svgdata.snUse()) == 1) || (Svgdata.sdIs(text, Dom.nodeAt(nodes, el, Dom.nfStart()), Dom.nodeAt(nodes, el, Dom.nfSpan()), Svgdata.snImage()) == 1))) {
                 nome.Port.Bytes href = nome.Port.newBytes();
                 nome.Port.Bytes fragment = nome.Port.newBytes();
                 nome.Port.Bytes url = nome.Port.newBytes();
                 nome.Port.Bytes own = nome.Port.newBytes();
+                int image = Svgdata.sdIs(text, Dom.nodeAt(nodes, el, Dom.nfStart()), Dom.nodeAt(nodes, el, Dom.nfSpan()), Svgdata.snImage());
                 nome.Port.Cells targetAsset = nome.Port.newCells();
                 int targetSource = source;
                 int target = -1;
@@ -178,38 +224,48 @@ public final class Svgresolve {
                             if (srUrlEqual(nome.Port.bytesBlob(url), nome.Port.bytesBlob(own)) == 1) {
                                 int sourceSize = Svgasset.saSourceSize(asset);
                                 Svgasset.saCopy(asset, 0, sourceSize, targetAsset);
-                            } else if (mode == 1) {
-                                targetSource = Svgref.sfCatalogFind(catalog, nome.Port.bytesBlob(url), targetAsset);
+                            } else if ((mode == 1) || ((image == 1) && (srData(nome.Port.bytesBlob(url)) == 1))) {
+                                int processing = 1;
+                                if (image == 1) {
+                                    processing = 0;
+                                }
+                                targetSource = Svgref.sfCatalogFindMode(catalog, nome.Port.bytesBlob(url), processing, targetAsset);
                             }
                         }
                     }
                     if (nome.Port.cellsLen(targetAsset) >= 12) {
-                        nome.Port.Cells tn = nome.Port.newCells();
-                        nome.Port.Cells ta = nome.Port.newCells();
-                        nome.Port.Cells tt = nome.Port.newCells();
-                        nome.Port.Cells ts = nome.Port.newCells();
-                        nome.Port.Cells tv = nome.Port.newCells();
-                        if (Svgasset.saUnpack(targetAsset, tn, ta, tt, ts, tv) >= 0) {
-                            target = Svgref.sfTarget(targetAsset, tn, ta, tt, nome.Port.bytesBlob(fragment));
-                            if ((targetSource == source) && (target >= 0)) {
-                                if (srAncestor(nodes, target, el) == 1) {
-                                    target = -1;
-                                }
+                        if (nome.Port.cellsAt(targetAsset, 6) < 0) {
+                            if (image == 1) {
+                                target = 0;
                             }
-                            if (target >= 0) {
-                                nome.Port.Cells vs = nome.Port.newCells();
-                                nome.Port.Cells vv = nome.Port.newCells();
-                                if (Svgref.sfVariant(variants, targetSource, target, vs, vv) == 0) {
-                                    Svgstyle.ssShadow(tn, ta, tt, target, vs, vv);
-                                    if ((nome.Port.cellsLen(variants) + 4 + nome.Port.cellsLen(vs) + nome.Port.cellsLen(vv)) > 4194304) {
-                                        return 0;
+                        } else {
+                            nome.Port.Cells tn = nome.Port.newCells();
+                            nome.Port.Cells ta = nome.Port.newCells();
+                            nome.Port.Cells tt = nome.Port.newCells();
+                            nome.Port.Cells ts = nome.Port.newCells();
+                            nome.Port.Cells tv = nome.Port.newCells();
+                            if (Svgasset.saUnpack(targetAsset, tn, ta, tt, ts, tv) >= 0) {
+                                target = Svgref.sfTarget(targetAsset, tn, ta, tt, nome.Port.bytesBlob(fragment));
+                                if ((targetSource == source) && (target >= 0)) {
+                                    if (srAncestor(nodes, target, el) == 1) {
+                                        target = -1;
                                     }
-                                    nome.Port.cellsPush(variants, targetSource);
-                                    nome.Port.cellsPush(variants, target);
-                                    nome.Port.cellsPush(variants, nome.Port.cellsLen(vs));
-                                    nome.Port.cellsPush(variants, nome.Port.cellsLen(vv));
-                                    Svgasset.saCopy(vs, 0, nome.Port.cellsLen(vs), variants);
-                                    Svgasset.saCopy(vv, 0, nome.Port.cellsLen(vv), variants);
+                                }
+                                if ((image == 0) && (target >= 0)) {
+                                    nome.Port.Cells vs = nome.Port.newCells();
+                                    nome.Port.Cells vv = nome.Port.newCells();
+                                    if (Svgref.sfVariant(variants, targetSource, target, vs, vv) == 0) {
+                                        Svgstyle.ssShadow(tn, ta, tt, target, vs, vv);
+                                        if ((nome.Port.cellsLen(variants) + 4 + nome.Port.cellsLen(vs) + nome.Port.cellsLen(vv)) > 4194304) {
+                                            return 0;
+                                        }
+                                        nome.Port.cellsPush(variants, targetSource);
+                                        nome.Port.cellsPush(variants, target);
+                                        nome.Port.cellsPush(variants, nome.Port.cellsLen(vs));
+                                        nome.Port.cellsPush(variants, nome.Port.cellsLen(vv));
+                                        Svgasset.saCopy(vs, 0, nome.Port.cellsLen(vs), variants);
+                                        Svgasset.saCopy(vv, 0, nome.Port.cellsLen(vv), variants);
+                                    }
                                 }
                             }
                         }
@@ -241,9 +297,7 @@ public final class Svgresolve {
         int mode = Svgref.sfContext(info, base, prior, oldEdges, oldVariants);
         int at = 0;
         int source = 1;
-        if (mode == 1) {
-            Svgasset.saCopy(discovered, 0, nome.Port.cellsLen(discovered), catalog);
-        }
+        Svgasset.saCopy(discovered, 0, nome.Port.cellsLen(discovered), catalog);
         if (srBind(info, 0, mode, nome.Port.bytesBlob(base), catalog, edges, variants) == 0) {
             return 0;
         }
@@ -254,7 +308,12 @@ public final class Svgresolve {
             nome.Port.Bytes origin = nome.Port.newBytes();
             Svgasset.saCopy(catalog, at + 2 + u, n, asset);
             Svgref.sfCopyBytes(catalog, at + 2, u, origin);
-            if (srBind(asset, source, 1, nome.Port.bytesBlob(origin), catalog, edges, variants) == 0) {
+            int ctx = Svgasset.saContextAt(asset);
+            int processing = 0;
+            if (ctx >= 0) {
+                processing = nome.Port.cellsAt(asset, ctx + 1);
+            }
+            if (srBind(asset, source, processing, nome.Port.bytesBlob(origin), catalog, edges, variants) == 0) {
                 return 0;
             }
             at = at + 2 + u + n;
@@ -267,10 +326,7 @@ public final class Svgresolve {
         if (at < 0) {
             return 0;
         }
-        if (nome.Port.cellsAt(info, at + 1) == 1) {
-            return srLink(info, discovered);
-        }
-        return 0;
+        return srLink(info, discovered);
     }
     public static int srInline(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int root, byte[] base, nome.Port.Cells info, nome.Port.Bytes kind) {
         if (Svginline.slInline(nodes, attrs, text, root, base, info) == 1) {
@@ -287,13 +343,39 @@ public final class Svgresolve {
         }
         return 0;
     }
-    public static int srStep(nome.Port.Cells info, byte[] base, int prop, int owner, nome.Port.Cells rows, nome.Port.Bytes names, nome.Port.Cells catalog) {
-        if (nome.Port.cellsLen(info) < 12) {
+    public static int srStep(nome.Port.Cells info, byte[] raw, byte[] base, int prop, int owner, nome.Port.Cells rows, nome.Port.Bytes names, nome.Port.Cells catalog) {
+        int mode = 0;
+        if (prop == -2) {
+            mode = 1;
+        }
+        if (nome.Port.cellsLen(info) == 6) {
+            if ((prop == -4) && ((nome.Port.cellsAt(info, 0) > 0) && (nome.Port.cellsAt(info, 1) > 0))) {
+                nome.Port.Cells raster = nome.Port.newCells();
+                int j = 0;
+                int codec = -10;
+                if (nome.Port.blobLen(raw) > 4194292) {
+                    return 0;
+                }
+                if ((nome.Port.blobLen(raw) > 1) && (nome.Port.blobU8(raw, 0) == 255)) {
+                    codec = -11;
+                }
+                Svgasset.saCopy(info, 0, 6, raster);
+                nome.Port.cellsPush(raster, codec);
+                nome.Port.cellsPush(raster, nome.Port.blobLen(raw));
+                while (j < 4) {
+                    nome.Port.cellsPush(raster, 0);
+                    j += 1;
+                }
+                j = 0;
+                while (j < nome.Port.blobLen(raw)) {
+                    nome.Port.cellsPush(raster, nome.Port.blobU8(raw, j));
+                    j += 1;
+                }
+                srCatalogAdd(raster, base, 0, catalog);
+            }
             return 0;
         }
-        if ((prop != -3) && (prop != -2)) {
-            Svgasset.saContextSet(info, 0, base, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells());
-            srLink(info, nome.Port.newCells());
+        if (nome.Port.cellsLen(info) < 12) {
             return 0;
         }
         if (prop == -3) {
@@ -301,11 +383,15 @@ public final class Svgresolve {
             Svgref.sfContext(info, origin, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells());
             return srDiscover(info, 1, nome.Port.bytesBlob(origin), owner, rows, names);
         }
-        if (prop == -2) {
-            if (srCatalogAdd(info, base, catalog) == 0) {
+        if (srDependency(prop) == 1) {
+            if (srCatalogAdd(info, base, mode, catalog) == 0) {
                 return 0;
             }
+            return srDiscover(info, mode, base, owner, rows, names);
         }
-        return srDiscover(info, 1, base, owner, rows, names);
+        if (srOrigin(info, mode, base) == 0) {
+            return 0;
+        }
+        return srDiscover(info, mode, base, owner, rows, names);
     }
 }

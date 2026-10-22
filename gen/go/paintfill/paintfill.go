@@ -12,6 +12,7 @@ import (
 	"nome/displaylist"
 	"nome/dlbuild"
 	"nome/dom"
+	"nome/imagemeta"
 	"nome/kwtable"
 	"nome/lu"
 	"nome/objectfit"
@@ -418,6 +419,25 @@ func PfCimgStride() int32 {
 	return 6
 }
 
+func PfCimgCount(cimg *port.Cells) int32 {
+	return imagemeta.ImPrefix(cimg, imagemeta.ImCssMagic()) / PfCimgStride()
+}
+
+func PfCimgVector(cimg *port.Cells) int32 {
+	if imagemeta.ImPrefix(cimg, imagemeta.ImCssMagic()) < port.CellsLen(cimg) {
+		return 1
+	}
+	return 0
+}
+
+func pfBgNatural(bgl *port.Cells, row int32, field int32) int32 {
+	var meta int32 = imagemeta.ImFind(bgl, imagemeta.ImBgMagic(), row)
+	if meta >= 0 {
+		return port.CellsAt(bgl, meta+field)
+	}
+	return lu.LuFromPx(port.CellsAt(bgl, (row*3)+(1+(field%2))))
+}
+
 func pfNamesPicture(t []byte, from int32, to int32) int32 {
 	// Whether `from`..`to` holds `url(` or `image-set(` -- every host's
 	// byte-substring test on a layer's item, kept exactly: a `(` with
@@ -491,9 +511,17 @@ func pfLayerItem(t []byte, from int32, to int32, cimg *port.Cells, head *port.Ce
 	if nw < 0 {
 		return 0
 	}
+	var meta *port.Cells = port.NewCells()
+	var layer int32 = imagemeta.ImOpen(bgl, imagemeta.ImBgMagic(), meta) / 3
+	var intrinsic int32 = imagemeta.ImFind(cimg, imagemeta.ImCssMagic(), r)
 	port.CellsPush(bgl, k)
 	port.CellsPush(bgl, nw)
 	port.CellsPush(bgl, port.CellsAt(cimg, at+5))
+	if intrinsic >= 0 {
+		port.CellsPush(meta, layer)
+		imagemeta.ImCopy(cimg, intrinsic, 4, meta)
+	}
+	imagemeta.ImClose(bgl, imagemeta.ImBgMagic(), meta)
 	port.CellsPush(bgn, m)
 	return 1
 }
@@ -511,7 +539,7 @@ func PfLayerTables(nodes *port.Cells, t []byte, rows *port.Cells, cimg *port.Cel
 	port.CellsDrop(bgl, 0)
 	port.CellsDrop(bgn, 0)
 	var n int32 = dom.NodeCount(nodes)
-	var nr int32 = port.CellsLen(cimg) / PfCimgStride()
+	var nr int32 = PfCimgCount(cimg)
 	var head *port.Cells = port.NewCells()
 	var next *port.Cells = port.NewCells()
 	var row int32 = props.PropBackgroundImage()
@@ -537,7 +565,7 @@ func PfLayerTables(nodes *port.Cells, t []byte, rows *port.Cells, cimg *port.Cel
 	}
 	var el int32 = 0
 	for el < n {
-		port.CellsPush(bgx, port.CellsLen(bgl)/3)
+		port.CellsPush(bgx, imagemeta.ImPrefix(bgl, imagemeta.ImBgMagic())/3)
 		var count int32 = 0
 		var u int32 = usedtext.UtAt(rows, el, usedtext.UsBackgroundImage())
 		if port.CellsAt(head, el) >= 0 {
@@ -809,8 +837,10 @@ func PfLattices(boxes *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells
 			for j < cnt {
 				var at int32 = (start + j) * 3
 				var k int32 = port.CellsAt(bgl, at)
-				var nw int32 = lu.LuFromPx(port.CellsAt(bgl, at+1))
-				var nh int32 = lu.LuFromPx(port.CellsAt(bgl, at+2))
+				var nw int32 = pfBgNatural(bgl, start+j, 0)
+				var nh int32 = pfBgNatural(bgl, start+j, 1)
+				var rw int32 = pfBgNatural(bgl, start+j, 2)
+				var rh int32 = pfBgNatural(bgl, start+j, 3)
 				var kx int32 = usedlen.UlBgSizeHalf(t, rows, sizes, item, toks, prog, ops, stack, ctx, root, vw, vh, el, k, 0, szout)
 				var vx int32 = port.CellsAt(szout, 0)
 				var ky int32 = usedlen.UlBgSizeHalf(t, rows, sizes, item, toks, prog, ops, stack, ctx, root, vw, vh, el, k, 1, szout)
@@ -830,8 +860,8 @@ func PfLattices(boxes *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells
 				next += 1
 				port.CellsPush(under, nw)
 				port.CellsPush(under, nh)
-				port.CellsPush(under, nw)
-				port.CellsPush(under, nh)
+				port.CellsPush(under, rw)
+				port.CellsPush(under, rh)
 				port.CellsPush(under, kx)
 				port.CellsPush(under, vx)
 				port.CellsPush(under, ky)

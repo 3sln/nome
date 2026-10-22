@@ -72,7 +72,7 @@ pub fn sf_fragment(href: &[u8], mut out: &mut Vec<u8>) -> i32 {
     }
     return 1;
 }
-pub fn sf_catalog_find(catalog: &mut crate::port::Cells, url: &[u8], mut asset: &mut crate::port::Cells) -> i32 {
+pub fn sf_catalog_find_mode(catalog: &mut crate::port::Cells, url: &[u8], mode: i32, mut asset: &mut crate::port::Cells) -> i32 {
     let mut at: i32 = 0;
     let mut source: i32 = 1;
     while (at + 1) < crate::port::cells_len(catalog) {
@@ -82,13 +82,25 @@ pub fn sf_catalog_find(catalog: &mut crate::port::Cells, url: &[u8], mut asset: 
             return -1;
         }
         if sf_equal(catalog, at + 2, u, url) == 1 {
-            sa_copy(catalog, (at + 2) + u, n, asset);
-            return source;
+            let candidate: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            sa_copy(catalog, at + 2 + u, n, candidate);
+            let ctx: i32 = sa_context_at(candidate);
+            let mut actual: i32 = 0;
+            if ctx >= 0 {
+                actual = crate::port::cells_at(candidate, ctx + 1);
+            }
+            if (mode < 0) || (mode == actual) {
+                sa_copy(candidate, 0, n, asset);
+                return source;
+            }
         }
         at = (at + 2) + (u + n);
         source += 1;
     }
     return -1;
+}
+pub fn sf_catalog_find(catalog: &mut crate::port::Cells, url: &[u8], mut asset: &mut crate::port::Cells) -> i32 {
+    return sf_catalog_find_mode(catalog, url, -1, asset);
 }
 pub fn sf_context(asset: &mut crate::port::Cells, mut base: &mut Vec<u8>, mut catalog: &mut crate::port::Cells, mut edges: &mut crate::port::Cells, mut variants: &mut crate::port::Cells) -> i32 {
     let at: i32 = sa_context_at(asset);

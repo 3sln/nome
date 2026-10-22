@@ -385,6 +385,22 @@ public static class Paintfill {
     public static int PfCimgStride() {
         return 6;
     }
+    public static int PfCimgCount(nome.Port.Cells cimg) {
+        return Imagemeta.ImPrefix(cimg, Imagemeta.ImCssMagic()) / PfCimgStride();
+    }
+    public static int PfCimgVector(nome.Port.Cells cimg) {
+        if (Imagemeta.ImPrefix(cimg, Imagemeta.ImCssMagic()) < nome.Port.CellsLen(cimg)) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int PfBgNatural(nome.Port.Cells bgl, int row, int field) {
+        int meta = Imagemeta.ImFind(bgl, Imagemeta.ImBgMagic(), row);
+        if (meta >= 0) {
+            return nome.Port.CellsAt(bgl, meta + field);
+        }
+        return Lu.LuFromPx(nome.Port.CellsAt(bgl, (row * 3) + (1 + (field % 2))));
+    }
     internal static int PfNamesPicture(byte[] t, int from, int to) {
         // Whether `from`..`to` holds `url(` or `image-set(` -- every host's
         // byte-substring test on a layer's item, kept exactly: a `(` with
@@ -456,9 +472,17 @@ public static class Paintfill {
         if (nw < 0) {
             return 0;
         }
+        nome.Port.Cells meta = nome.Port.NewCells();
+        int layer = Imagemeta.ImOpen(bgl, Imagemeta.ImBgMagic(), meta) / 3;
+        int intrinsic = Imagemeta.ImFind(cimg, Imagemeta.ImCssMagic(), r);
         nome.Port.CellsPush(bgl, k);
         nome.Port.CellsPush(bgl, nw);
         nome.Port.CellsPush(bgl, nome.Port.CellsAt(cimg, at + 5));
+        if (intrinsic >= 0) {
+            nome.Port.CellsPush(meta, layer);
+            Imagemeta.ImCopy(cimg, intrinsic, 4, meta);
+        }
+        Imagemeta.ImClose(bgl, Imagemeta.ImBgMagic(), meta);
         nome.Port.CellsPush(bgn, m);
         return 1;
     }
@@ -475,7 +499,7 @@ public static class Paintfill {
         nome.Port.CellsDrop(bgl, 0);
         nome.Port.CellsDrop(bgn, 0);
         int n = Dom.NodeCount(nodes);
-        int nr = nome.Port.CellsLen(cimg) / PfCimgStride();
+        int nr = PfCimgCount(cimg);
         nome.Port.Cells head = nome.Port.NewCells();
         nome.Port.Cells next = nome.Port.NewCells();
         int row = Props.PropBackgroundImage();
@@ -501,7 +525,7 @@ public static class Paintfill {
         }
         int el = 0;
         while (el < n) {
-            nome.Port.CellsPush(bgx, nome.Port.CellsLen(bgl) / 3);
+            nome.Port.CellsPush(bgx, Imagemeta.ImPrefix(bgl, Imagemeta.ImBgMagic()) / 3);
             int count = 0;
             int u = Usedtext.UtAt(rows, el, Usedtext.UsBackgroundImage());
             if (nome.Port.CellsAt(head, el) >= 0) {
@@ -767,8 +791,10 @@ public static class Paintfill {
                 while (j < cnt) {
                     int at = (start + j) * 3;
                     int k = nome.Port.CellsAt(bgl, at);
-                    int nw = Lu.LuFromPx(nome.Port.CellsAt(bgl, at + 1));
-                    int nh = Lu.LuFromPx(nome.Port.CellsAt(bgl, at + 2));
+                    int nw = PfBgNatural(bgl, start + j, 0);
+                    int nh = PfBgNatural(bgl, start + j, 1);
+                    int rw = PfBgNatural(bgl, start + j, 2);
+                    int rh = PfBgNatural(bgl, start + j, 3);
                     int kx = Usedlen.UlBgSizeHalf(t, rows, sizes, item, toks, prog, ops, stack, ctx, root, vw, vh, el, k, 0, szout);
                     int vx = nome.Port.CellsAt(szout, 0);
                     int ky = Usedlen.UlBgSizeHalf(t, rows, sizes, item, toks, prog, ops, stack, ctx, root, vw, vh, el, k, 1, szout);
@@ -788,8 +814,8 @@ public static class Paintfill {
                     next += 1;
                     nome.Port.CellsPush(under, nw);
                     nome.Port.CellsPush(under, nh);
-                    nome.Port.CellsPush(under, nw);
-                    nome.Port.CellsPush(under, nh);
+                    nome.Port.CellsPush(under, rw);
+                    nome.Port.CellsPush(under, rh);
                     nome.Port.CellsPush(under, kx);
                     nome.Port.CellsPush(under, vx);
                     nome.Port.CellsPush(under, ky);

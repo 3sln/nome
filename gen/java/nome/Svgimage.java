@@ -29,13 +29,18 @@ public final class Svgimage {
         }
         return -1;
     }
-    public static int siProject(nome.Port.Cells tape, byte[][] pictures, nome.Port.Cells prepared) {
+    public static int siProject(nome.Port.Cells tape, byte[][] pictures, int bgbase, nome.Port.Cells prepared) {
         int at = 0;
         while (at < nome.Port.cellsLen(tape)) {
-            if (Displaylist.dlOp(tape, at) == Displaylist.dlImage()) {
+            if ((Displaylist.dlOp(tape, at) == Displaylist.dlImage()) || (Displaylist.dlOp(tape, at) == Displaylist.dlTile())) {
                 int id = Displaylist.dlImageId(tape, at);
                 int w = Displaylist.dlImageW(tape, at);
                 int h = Displaylist.dlImageH(tape, at);
+                if (Displaylist.dlOp(tape, at) == Displaylist.dlTile()) {
+                    id = Displaylist.dlTileId(tape, at) + bgbase;
+                    w = Displaylist.dlTileTw(tape, at);
+                    h = Displaylist.dlTileTh(tape, at);
+                }
                 if ((id >= 0) && (((id * 3) + 2) < (pictures).length)) {
                     byte[] encoded = (pictures)[(id * 3) + 2];
                     if ((nome.Port.blobLen(encoded) > 0) && (siPrepared(prepared, id, w, h) < 0)) {
@@ -121,12 +126,98 @@ public final class Svgimage {
         }
         return id;
     }
+    public static int siRaster(nome.Port.Cells source, int at, nome.Port.Cells data, nome.Port.Cells rows) {
+        nome.Port.Bytes kind = nome.Port.newBytes();
+        nome.Port.Bytes raw = nome.Port.newBytes();
+        nome.Port.Cells decoded = nome.Port.newCells();
+        nome.Port.Cells row = nome.Port.newCells();
+        int count = Displaylist.dlLen(source, at) - 3;
+        int i = 0;
+        int stride = Pdfdl.pdImageStride();
+        if (Displaylist.dlArg(source, at, 2) == -11) {
+            nome.Port.bytesPush(kind, 106);
+            nome.Port.bytesPush(kind, 112);
+            nome.Port.bytesPush(kind, 101);
+            nome.Port.bytesPush(kind, 103);
+        } else {
+            nome.Port.bytesPush(kind, 112);
+            nome.Port.bytesPush(kind, 110);
+            nome.Port.bytesPush(kind, 103);
+        }
+        while (i < count) {
+            nome.Port.bytesPush(raw, nome.Port.cellsAt(source, at + 5 + i));
+            i += 1;
+        }
+        Imagecodec.icImageRow(nome.Port.bytesBlob(kind), nome.Port.bytesBlob(raw), nome.Port.bytesBlob(nome.Port.newBytes()), decoded, row);
+        if ((nome.Port.cellsAt(row, 2) <= 0) || (nome.Port.cellsAt(row, 3) <= 0)) {
+            return -1;
+        }
+        i = 0;
+        while (i < (nome.Port.cellsLen(rows) / stride)) {
+            int base = i * stride;
+            int same = 1;
+            int field = 1;
+            while (field < stride) {
+                if ((field != 8) && (field != 10)) {
+                    if (nome.Port.cellsAt(row, field) != nome.Port.cellsAt(rows, base + field)) {
+                        same = 0;
+                    }
+                }
+                field += 1;
+            }
+            if (same == 1) {
+                int span = 0;
+                while (span < 3) {
+                    int offset = 0;
+                    int length = 1;
+                    int j = 0;
+                    if (span == 1) {
+                        offset = 8;
+                        length = 9;
+                    }
+                    if (span == 2) {
+                        offset = 10;
+                        length = 11;
+                    }
+                    while ((same == 1) && (j < nome.Port.cellsAt(row, length))) {
+                        if (nome.Port.cellsAt(decoded, nome.Port.cellsAt(row, offset) + j) != nome.Port.cellsAt(data, nome.Port.cellsAt(rows, base + offset) + j)) {
+                            same = 0;
+                        }
+                        j += 1;
+                    }
+                    span += 1;
+                }
+                if (same == 1) {
+                    return i;
+                }
+            }
+            i += 1;
+        }
+        int start = nome.Port.cellsLen(data);
+        int id = nome.Port.cellsLen(rows) / stride;
+        nome.Port.cellsSet(row, 0, start + nome.Port.cellsAt(row, 0));
+        if (nome.Port.cellsAt(row, 9) > 0) {
+            nome.Port.cellsSet(row, 8, start + nome.Port.cellsAt(row, 8));
+        }
+        if (nome.Port.cellsAt(row, 11) > 0) {
+            nome.Port.cellsSet(row, 10, start + nome.Port.cellsAt(row, 10));
+        }
+        Svgasset.saCopy(decoded, 0, nome.Port.cellsLen(decoded), data);
+        Svgasset.saCopy(row, 0, stride, rows);
+        return id;
+    }
     public static int siExpand(nome.Port.Cells source, int depth, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells out) {
         if (depth > 64) {
             return 0;
         }
         int at = 0;
         while (at < nome.Port.cellsLen(source)) {
+            if (Displaylist.dlOp(source, at) == Displaylist.dlEmbeddedImage()) {
+                int raster = siRaster(source, at, data, rows);
+                if (raster >= 0) {
+                    Displaylist.dlPutImage(out, raster, 0, 0, Displaylist.dlArg(source, at, 0), Displaylist.dlArg(source, at, 1));
+                }
+            }
             if (Displaylist.dlOp(source, at) == Displaylist.dlInstance()) {
                 nome.Port.Cells child = nome.Port.newCells();
                 nome.Port.Cells resolved = nome.Port.newCells();
@@ -144,7 +235,7 @@ public final class Svgimage {
                 }
                 int id = siSymbol(resolved, w, h, bounds, data, rows);
                 Displaylist.dlPutImage(out, id, 0, 0, w, h);
-            } else {
+            } else if (Displaylist.dlOp(source, at) != Displaylist.dlEmbeddedImage()) {
                 int next = Displaylist.dlNext(source, at);
                 Svgasset.saCopy(source, at, next - at, out);
             }
@@ -184,12 +275,15 @@ public final class Svgimage {
         Svgasset.saCopy(bounds, 0, 4, rows);
         return id;
     }
-    public static int siVariants(nome.Port.Cells tape, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells prepared) {
+    public static int siVariants(nome.Port.Cells tape, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells prepared, int bgbase) {
         int at = 0;
         int stride = Pdfdl.pdImageStride();
         while (at < nome.Port.cellsLen(tape)) {
-            if (Displaylist.dlOp(tape, at) == Displaylist.dlImage()) {
+            if ((Displaylist.dlOp(tape, at) == Displaylist.dlImage()) || (Displaylist.dlOp(tape, at) == Displaylist.dlTile())) {
                 int id = Displaylist.dlImageId(tape, at);
+                if (Displaylist.dlOp(tape, at) == Displaylist.dlTile()) {
+                    id = Displaylist.dlTileId(tape, at) + bgbase;
+                }
                 int base = id * stride;
                 if (nome.Port.cellsAt(rows, base + 6) == Pdfdl.pdKindSvgSource()) {
                     int source = nome.Port.cellsAt(rows, base);
@@ -198,6 +292,10 @@ public final class Svgimage {
                     int h = Displaylist.dlImageH(tape, at);
                     int variant = -1;
                     int i = 0;
+                    if (Displaylist.dlOp(tape, at) == Displaylist.dlTile()) {
+                        w = Displaylist.dlTileTw(tape, at);
+                        h = Displaylist.dlTileTh(tape, at);
+                    }
                     if ((w > 0) && (h > 0)) {
                         while (i < (nome.Port.cellsLen(rows) / stride)) {
                             int v = i * stride;
@@ -221,6 +319,9 @@ public final class Svgimage {
                                 }
                             }
                         }
+                    }
+                    if (Displaylist.dlOp(tape, at) == Displaylist.dlTile()) {
+                        variant -= bgbase;
                     }
                     nome.Port.cellsSet(tape, at + 2, variant);
                 }

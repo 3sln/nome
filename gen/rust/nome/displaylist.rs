@@ -801,3 +801,20 @@ pub fn dl_instance_commands_at(tape: &mut crate::port::Cells, at: i32) -> i32 {
 pub fn dl_instance_commands_len(tape: &mut crate::port::Cells, at: i32) -> i32 {
     return dl_len(tape, at) - 6;
 }
+pub fn dl_embedded_image() -> i32 {
+    return 16;
+}
+pub fn dl_put_embedded_image(mut tape: &mut crate::port::Cells, w: i32, h: i32, source: &mut crate::port::Cells) -> i32 {
+    let n: i32 = crate::port::cells_at(source, 7);
+    let mut i: i32 = 0;
+    crate::port::cells_push(tape, dl_embedded_image());
+    crate::port::cells_push(tape, n + 3);
+    crate::port::cells_push(tape, w);
+    crate::port::cells_push(tape, h);
+    crate::port::cells_push(tape, crate::port::cells_at(source, 6));
+    while i < n {
+        crate::port::cells_push(tape, crate::port::cells_at(source, 12 + i));
+        i += 1;
+    }
+    return 0;
+}

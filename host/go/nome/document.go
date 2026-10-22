@@ -905,14 +905,14 @@ func (d *Document) Resolve(e *Engine) int {
 			im.Bytes = fetched.Bytes
 			d.imgByURL[string(url.V)] = im
 		case resolveloop.RsDiscoverImage():
-			result = resolveloop.RsDiscoverAsset(im.Info, url.V, rows, names, i, svgSources)
+			result = resolveloop.RsDiscoverAsset(im.Info, im.Bytes, url.V, rows, names, i, svgSources)
 		case resolveloop.RsBuildInline():
 			info, kind := port.NewCells(), port.NewBytes()
 			resolveloop.RsInlineAsset(d.Nodes, d.Attrs, d.Text, rows, i, base, d.style, d.styleIndex, d.cnames, d.ctext, d.cdt, d.cw[3], d.cw[4], info, kind)
 			im = &Image{Width: port.CellsAt(info, 0), Height: port.CellsAt(info, 1), Kind: string(kind.V), Info: info}
 			d.imgByURL[string(url.V)] = im
 		case resolveloop.RsLinkImages():
-			for _, picture := range d.images {
+			for _, picture := range d.imgByURL {
 				if picture != nil {
 					resolveloop.RsLinkAsset(picture.Info, svgSources)
 				}
@@ -1689,14 +1689,12 @@ func (d *Document) layerTables() (*port.Cells, *port.Cells, *port.Cells) {
 // In map order: kin's lookups do not depend on it.
 func (d *Document) cssImageTable() *port.Cells {
 	out := port.NewCells()
-	for k := range d.cssImages {
-		nw, nh, ok := d.imageSize(k)
-		if !ok {
-			nw, nh = -1, -1
+	for k, im := range d.cssImages {
+		info, kind := port.NewCells(), []byte(nil)
+		if im != nil {
+			info, kind = im.Info, []byte(im.Kind)
 		}
-		for _, v := range []int32{k.el, k.prop, k.n, k.pseudo, nw, nh} {
-			port.CellsPush(out, v)
-		}
+		resolveplan.RpCssNatural(info, kind, k.el, k.prop, k.n, k.pseudo, d.cssDensity[k], out)
 	}
 	return out
 }
@@ -2736,7 +2734,7 @@ func (e *Engine) Project(d *Document, m Medium) *Projection {
 		rounds:    port.CellsAt(info, projloop.PjInfoRounds()),
 		settled:   port.CellsAt(info, projloop.PjInfoSettled()) == 1,
 	}
-	if emitfile.EfSvgRequest(imgs) == 1 {
+	if emitfile.EfSvgRequest(imgs, d.cssImageTable()) == 1 {
 		p.prepareSVG(e, d)
 	}
 	return p
@@ -2744,8 +2742,8 @@ func (e *Engine) Project(d *Document, m Medium) *Projection {
 
 func (p *Projection) prepareSVG(e *Engine, d *Document) {
 	paint := p.paintInputs(e, d)
-	pictures, _ := d.emissionPictures(e)
+	pictures, bgbase := d.emissionPictures(e)
 	emitfile.EfSvgProject(paint.steps, paint.colours, paint.borders, paint.radii,
 		paint.images, paint.lattice, paint.index, p.placed, p.windows, p.frags,
-		p.texts, p.runs, p.mode, p.geo, p.Pages(), pictures, paint.tags, p.svg)
+		p.texts, p.runs, p.mode, p.geo, p.Pages(), pictures, bgbase, paint.tags, p.svg)
 }

@@ -4,17 +4,18 @@
   (:require [nome.lang :refer [I32 I64 i64 Blob Bytes Cells new-cells new-bytes bytes-blob bytes-len bytes-push]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set blob-u8 blob-len]]
             [nome.dom :refer [node-at node-count nf-kind nk-element nf-start nf-span nf-first nf-next nf-ns]]
-            [nome.svgdata :refer [sd-is sd-attr sn-svg sn-g sn-defs sn-symbol sn-use sn-rect sn-circle sn-ellipse sn-line sn-polyline sn-polygon sn-path
+            [nome.svgdata :refer [sd-is sd-attr sn-svg sn-g sn-defs sn-symbol sn-use sn-image sn-preserve-aspect-ratio sn-rect sn-circle sn-ellipse sn-line sn-polyline sn-polygon sn-path
                                   sn-x sn-y sn-cx sn-cy sn-r sn-rx sn-ry sn-x1 sn-y1 sn-x2 sn-y2 sn-width sn-height sn-d sn-points sn-transform]]
             [nome.svgasset :refer [sa-unpack sa-copy sa-source-size]]
             [nome.svgstyle :refer [ss-compute ss-current ss-decode ss-stride ss-resolved-dashes ss-length]]
             [nome.svgref :refer [sf-context sf-edge sf-source sf-variant]]
             [nome.svgpaintbounds :refer [sb-paint-bounds]]
-            [nome.svgparse :refer [sv-attr-length sv-numbers sv-diagonal sv-viewport sv-matrix sv-transform]]
+            [nome.svgparse :refer [sv-attr-length sv-numbers sv-diagonal sv-viewport sv-viewport-fit sv-aspect sv-matrix sv-transform]]
+            [nome.background :refer [bg-size bg-auto bg-length]]
             [nome.svgpath :refer [sp-prefix]]
             [nome.svggeom :refer [vg-arc]]
             [nome.vectorpath :refer [vp-move vp-line vp-close vp-cubic vp-error vp-div vp-mul vp-compose vp-local-tolerance vp-dash-period vp-dash-phase]]
-            [nome.displaylist :refer [dl-put-curve dl-put-stroke dl-put-transform dl-put-untransform dl-put-curve-clip dl-put-unclip dl-put-instance]]
+            [nome.displaylist :refer [dl-put-curve dl-put-stroke dl-put-transform dl-put-untransform dl-put-curve-clip dl-put-unclip dl-put-instance dl-put-embedded-image]]
             [kin.lang :refer [defn declarefn return let set while if do comment + - * quot rem < > <= >= == != and or]]))
 (defn ^I32 sg-name [^Cells nodes ^Cells text ^I32 el ^I32 word]
   (return (sd-is text (node-at nodes el (nf-start)) (node-at nodes el (nf-span)) word)))
@@ -62,6 +63,7 @@
       (while (< (+ i 1) (cells-len pairs)) (do (vp-line path (cells-at pairs i) (cells-at pairs (+ i 1))) (set i (+ i 2))))
       (if (== (sg-name nodes text el (sn-polygon)) 1) (vp-close path)) (return 1)))
   (return 1))
+(declarefn sg-root)
 (declarefn sg-walk)
 (declarefn sg-children)
 (defn ^I32 sg-children [^Cells asset ^Cells catalog ^Cells edges ^Cells variants ^:mut ^Cells active ^I32 source ^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^I32 el ^I32 vw ^I32 vh ^Cells parent ^Cells matrix ^I32 depth ^:mut ^Cells tape]
@@ -125,6 +127,62 @@
           (if (== (sg-walk referenced catalog edges variants active target-source rn ra rt rs rv target vw vh computed moved (+ depth 1) tape) 0) (return 0)))
         (dl-put-untransform tape) (cells-drop active mark)))) (return 1))
 
+(defn ^I32 sg-image [^Cells catalog ^Cells edges ^Cells variants ^:mut ^Cells active ^I32 source
+                       ^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^I32 el ^I32 vw ^I32 vh
+                       ^Cells total ^I32 depth ^:mut ^Cells tape]
+  (let [^I32 edge (sf-edge edges source el)]
+    (if (< edge 0) (return 1))
+    (let [^I32 target-source (cells-at edges (+ edge 2)) ^I32 target (cells-at edges (+ edge 3))
+          ^Cells child-asset (new-cells) ^:mut ^I32 i 0]
+      (if (or (< target 0) (>= (cells-len active) 128)) (return 1))
+      (while (< (+ i 1) (cells-len active))
+        (do (if (and (== (cells-at active i) target-source) (== (cells-at active (+ i 1)) target)) (return 1)) (set i (+ i 2))))
+      (if (== (sf-source catalog target-source child-asset) 0) (return 1))
+      (let [^I32 x (ss-length styles values nodes attrs text el (sn-x) vw 0)
+            ^I32 y (ss-length styles values nodes attrs text el (sn-y) vh 0)
+            ^:mut ^I32 w (ss-length styles values nodes attrs text el (sn-width) vw -1)
+            ^:mut ^I32 h (ss-length styles values nodes attrs text el (sn-height) vh -1)
+            ^:mut ^I32 nw (cells-at child-asset 2) ^:mut ^I32 nh (cells-at child-asset 3)
+            ^I32 rw (cells-at child-asset 4) ^I32 rh (cells-at child-asset 5)
+            ^:mut ^I32 kx (bg-length) ^:mut ^I32 ky (bg-length)
+            ^Cells translation (new-cells) ^Cells moved (new-cells) ^Cells clip (new-cells)
+            ^Cells child (new-cells) ^Cells bounds (new-cells) ^I32 mark (cells-len active)]
+        (if (>= nw 0) (set nw (* nw 16))) (if (>= nh 0) (set nh (* nh 16)))
+        (if (< w 0) (set kx (bg-auto))) (if (< h 0) (set ky (bg-auto)))
+        (let [^I32 used-w (bg-size nw nh rw rh 307200 153600 kx w ky h 0)
+              ^I32 used-h (bg-size nw nh rw rh 307200 153600 kx w ky h 1)]
+          (set w used-w) (set h used-h))
+        (if (or (<= w 0) (<= h 0)) (return 1))
+        (sv-matrix translation 65536 0 0 65536 x y)
+        (if (== (vp-compose total translation moved) 0) (return 0))
+        (dl-put-transform tape translation)
+        (sg-rect clip 0 0 w h 0 0 16) (dl-put-curve-clip tape 0 clip)
+        (cells-push active target-source) (cells-push active target)
+        (let [^Bytes aspect (new-bytes) ^:mut ^I32 dw w ^:mut ^I32 dh h
+              ^:mut ^I32 dx 0 ^:mut ^I32 dy 0 ^Cells position (new-cells) ^Cells positioned (new-cells)]
+          (sd-attr nodes attrs text el (sn-preserve-aspect-ratio) 0 aspect)
+          (let [^I32 align (sv-aspect (bytes-blob aspect))]
+            (if (and (!= align 9) (and (> rw 0) (> rh 0)))
+              (let [^I64 wr (* (i64 w) (i64 rh)) ^I64 hr (* (i64 h) (i64 rw))]
+                (if (or (and (< align 16) (< wr hr)) (and (>= align 16) (> wr hr)))
+                  (set dh (vp-div (* (i64 w) (i64 rh)) (i64 rw)))
+                  (set dw (vp-div (* (i64 h) (i64 rw)) (i64 rh))))
+                (set dx (vp-div (* (i64 (- w dw)) (i64 (rem (rem align 16) 3))) (i64 2)))
+                (set dy (vp-div (* (i64 (- h dh)) (i64 (quot (rem align 16) 3))) (i64 2))))))
+          (if (or (== dw (vp-error)) (== dh (vp-error))) (return 0))
+          (sv-matrix position 65536 0 0 65536 dx dy)
+          (if (== (vp-compose moved position positioned) 0) (return 0))
+          (dl-put-transform tape position)
+          (let [^I32 wl (vp-div (i64 dw) (i64 16)) ^I32 hl (vp-div (i64 dh) (i64 16))]
+            (if (and (> wl 0) (> hl 0))
+              (if (< (cells-at child-asset 6) 0)
+                (dl-put-embedded-image tape wl hl child-asset)
+                (do (if (== (sg-root child-asset wl hl catalog edges variants active target-source positioned 2 (+ depth 1) child) 0) (return 0))
+                    (if (== (sb-paint-bounds child wl hl bounds) 0) (return 0))
+                    (dl-put-instance tape wl hl bounds child)))))
+          (dl-put-untransform tape))
+        (cells-drop active mark) (dl-put-unclip tape) (dl-put-untransform tape)))) (return 1))
+
 (defn ^I32 sg-walk [^Cells asset ^Cells catalog ^Cells edges ^Cells variants ^:mut ^Cells active ^I32 source ^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^I32 el ^I32 vw ^I32 vh ^Cells parent ^Cells matrix ^I32 depth ^:mut ^Cells tape]
   (if (or (> depth 128) (> (cells-len tape) 1048576)) (return 0))
   (if (or (!= (node-at nodes el (nf-kind)) (nk-element)) (!= (node-at nodes el (nf-ns)) 2)) (return 1))
@@ -142,6 +200,10 @@
     (dl-put-transform tape local)
     (if (== (sg-name nodes text el (sn-use)) 1)
       (do (if (== (sg-use asset catalog edges variants active source styles values nodes attrs text el vw vh computed total depth tape) 0) (return 0))
+          (dl-put-untransform tape) (return 1)))
+    (if (== (sg-name nodes text el (sn-image)) 1)
+      (do (if (== (cells-at computed 11) 0)
+            (if (== (sg-image catalog edges variants active source nodes attrs text styles values el vw vh total depth tape) 0) (return 0)))
           (dl-put-untransform tape) (return 1)))
     (if (== (sg-name nodes text el (sn-svg)) 1)
       (let [^I32 w (sv-attr-length nodes attrs text el (sn-width) vw vw) ^I32 h (sv-attr-length nodes attrs text el (sn-height) vh vh)
@@ -174,29 +236,40 @@
                         (dl-put-stroke tape 0 stroke (cells-at computed 3) (cells-at computed 5) (cells-at computed 6) (cells-at computed 7)
                           (vp-dash-phase (cells-at computed 9) period) dash path))))))))))
     (dl-put-untransform tape)) (return 1))
-(defn ^:pub ^I32 sg-paint [^Cells asset ^I32 width ^I32 height ^:mut ^Cells tape]
+(defn ^I32 sg-root [^Cells asset ^I32 width ^I32 height ^Cells catalog ^Cells edges ^Cells variants ^:mut ^Cells active
+                    ^I32 source ^Cells upstream ^I32 mode ^I32 depth ^:mut ^Cells tape]
   (cells-drop tape 0)
   (if (or (or (<= width 0) (<= height 0)) (or (> width 8388608) (> height 8388608))) (return 0))
   (let [^Cells nodes (new-cells) ^Cells attrs (new-cells) ^Cells text (new-cells) ^Cells styles (new-cells) ^Cells values (new-cells)
         ^Cells identity (new-cells) ^Cells viewport (new-cells) ^Cells bases (new-cells) ^Cells computed (new-cells) ^Cells clip (new-cells)
-        ^Cells catalog (new-cells) ^Cells edges (new-cells) ^Cells variants (new-cells) ^Cells active (new-cells)
-        ^Bytes base (new-bytes) ^Bytes transform (new-bytes) ^Cells local (new-cells) ^Cells total (new-cells)
-        ^I32 root (sa-unpack asset nodes attrs text styles values) ^:mut ^I32 mode 0 ^:mut ^I32 clipped 1]
+        ^Bytes transform (new-bytes) ^Cells local (new-cells) ^Cells total (new-cells) ^Cells fitted (new-cells)
+        ^I32 root (sa-unpack asset nodes attrs text styles values) ^:mut ^I32 clipped 1 ^:mut ^I32 forced-aspect -1]
     (if (< root 0) (return 0))
-    (set mode (sf-context asset base catalog edges variants))
-    (cells-push active 0) (cells-push active root)
+    (if (> depth 64) (return 1))
     (sv-matrix identity 65536 0 0 65536 0 0)
     (ss-compute styles values root (new-cells) computed (new-cells))
     (if (== (cells-at computed 10) 1) (return 1))
-    (if (== (sv-viewport nodes attrs text root (* width 16) (* height 16) viewport bases) 0) (return 0))
+    (comment "SVG2 embedded content: the image owns aspect fitting; its SVG root uses none.")
+    (if (== mode 2) (set forced-aspect 9))
+    (if (== (sv-viewport-fit nodes attrs text root (* width 16) (* height 16) forced-aspect viewport bases) 0) (return 0))
     (if (and (== mode 1) (== (cells-at computed 12) 1)) (set clipped 0))
     (if (== clipped 1) (do (sg-rect clip 0 0 (* width 16) (* height 16) 0 0 16) (dl-put-curve-clip tape 0 clip)))
     (sd-attr nodes attrs text root (sn-transform) 0 transform)
     (if (== (sv-transform (bytes-blob transform) local) 0) (return 0))
     (if (== (vp-compose local viewport total) 0) (return 0))
+    (if (== (vp-compose upstream total fitted) 0) (return 0))
     (if (> (bytes-len transform) 0) (dl-put-transform tape local))
     (dl-put-transform tape viewport)
-    (if (== (sg-children asset catalog edges variants active 0 nodes attrs text styles values root
-                        (cells-at bases 0) (cells-at bases 1) computed total 0 tape) 0)
+    (if (== (sg-children asset catalog edges variants active source nodes attrs text styles values root
+                        (cells-at bases 0) (cells-at bases 1) computed fitted depth tape) 0)
       (do (cells-drop tape 0) (return 0)))
     (dl-put-untransform tape) (if (> (bytes-len transform) 0) (dl-put-untransform tape)) (if (== clipped 1) (dl-put-unclip tape))) (return 1))
+
+(defn ^:pub ^I32 sg-paint [^Cells asset ^I32 width ^I32 height ^:mut ^Cells tape]
+  (let [^Cells catalog (new-cells) ^Cells edges (new-cells) ^Cells variants (new-cells) ^Cells active (new-cells)
+        ^Cells identity (new-cells) ^Bytes base (new-bytes)
+        ^I32 mode (sf-context asset base catalog edges variants)]
+    (if (< (cells-len asset) 12) (return 0))
+    (cells-push active 0) (cells-push active (cells-at asset 6))
+    (sv-matrix identity 65536 0 0 65536 0 0)
+    (return (sg-root asset width height catalog edges variants active 0 identity mode 0 tape))))

@@ -44,24 +44,39 @@ pub(crate) fn sr_url_equal(a: &[u8], b: &[u8]) -> i32 {
     }
     return 1;
 }
+pub(crate) fn sr_dependency(prop: i32) -> i32 {
+    if (prop == -2) || (prop == -4) {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn sr_data(url: &[u8]) -> i32 {
+    if crate::port::blob_len(url) < 5 {
+        return 0;
+    }
+    if ((crate::port::blob_u8(url, 0) == 100) && (crate::port::blob_u8(url, 1) == 97)) && ((crate::port::blob_u8(url, 2) == 116) && ((crate::port::blob_u8(url, 3) == 97) && (crate::port::blob_u8(url, 4) == 58))) {
+        return 1;
+    }
+    return 0;
+}
 pub(crate) fn sr_dependencies(rows: &mut crate::port::Cells) -> i32 {
     let mut at: i32 = 0;
     let mut n: i32 = 0;
     while (at + 6) < crate::port::cells_len(rows) {
-        if crate::port::cells_at(rows, at + 1) == -2 {
+        if sr_dependency(crate::port::cells_at(rows, at + 1)) == 1 {
             n += 1;
         }
         at += 7;
     }
     return n;
 }
-pub(crate) fn sr_wanted(rows: &mut crate::port::Cells, names: &mut Vec<u8>, url: &[u8]) -> i32 {
+pub(crate) fn sr_wanted(rows: &mut crate::port::Cells, names: &mut Vec<u8>, url: &[u8], prop: i32) -> i32 {
     let mut at: i32 = 0;
     while (at + 6) < crate::port::cells_len(rows) {
         let n: i32 = crate::port::cells_at(rows, at + 6);
         let start: i32 = crate::port::cells_at(rows, at + 5);
         let mut i: i32 = 0;
-        if (crate::port::cells_at(rows, at + 1) == -2) && (n == crate::port::blob_len(url)) {
+        if (crate::port::cells_at(rows, at + 1) == prop) && (n == crate::port::blob_len(url)) {
             while (i < n) && (((names)[(start + i) as usize] as i32) == crate::port::blob_u8(url, i)) {
                 i += 1;
             }
@@ -74,7 +89,7 @@ pub(crate) fn sr_wanted(rows: &mut crate::port::Cells, names: &mut Vec<u8>, url:
     return 0;
 }
 pub fn sr_discover(asset: &mut crate::port::Cells, mode: i32, base: &[u8], owner: i32, mut rows: &mut crate::port::Cells, mut names: &mut Vec<u8>) -> i32 {
-    if (mode == 0) || (crate::port::cells_len(asset) < 12) {
+    if crate::port::cells_len(asset) < 12 {
         return 0;
     }
     let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -89,18 +104,26 @@ pub fn sr_discover(asset: &mut crate::port::Cells, mode: i32, base: &[u8], owner
     }
     while el < node_count(nodes) {
         if (node_at(nodes, el, nf_kind()) == nk_element()) && (node_at(nodes, el, nf_ns()) == 2) {
-            if sd_is(text, node_at(nodes, el, nf_start()), node_at(nodes, el, nf_span()), sn_use()) == 1 {
+            let image: i32 = sd_is(text, node_at(nodes, el, nf_start()), node_at(nodes, el, nf_span()), sn_image());
+            let r#use: i32 = sd_is(text, node_at(nodes, el, nf_start()), node_at(nodes, el, nf_span()), sn_use());
+            if (image == 1) || ((r#use == 1) && (mode == 1)) {
                 let href: &mut Vec<u8> = &mut Vec::<u8>::new();
                 let url: &mut Vec<u8> = &mut Vec::<u8>::new();
                 let own: &mut Vec<u8> = &mut Vec::<u8>::new();
+                let mut prop: i32 = -2;
+                if image == 1 {
+                    prop = -4;
+                }
                 sr_fetch(base, base, own);
                 sr_href(nodes, attrs, text, el, href);
-                if (mode == 1) && (((href).len() as i32) > 0) {
+                if ((href).len() as i32) > 0 {
                     if crate::port::blob_u8(&(href)[..], 0) != 35 {
-                        if sr_fetch(base, &(href)[..], url) == 1 {
-                            if ((sr_wanted(rows, names, &(url)[..]) == 0) && (sr_dependencies(rows) < 64)) && (sr_url_equal(&(url)[..], &(own)[..]) == 0) {
-                                rp_want(rows, names, &(url)[..], owner, -2, el, 0, 1000000);
-                                count += 1;
+                        if (mode == 1) || (sr_data(&(href)[..]) == 1) {
+                            if sr_fetch(base, &(href)[..], url) == 1 {
+                                if ((sr_wanted(rows, names, &(url)[..], prop) == 0) && (sr_dependencies(rows) < 64)) && (sr_url_equal(&(url)[..], &(own)[..]) == 0) {
+                                    rp_want(rows, names, &(url)[..], owner, prop, el, 0, 1000000);
+                                    count += 1;
+                                }
                             }
                         }
                     }
@@ -111,34 +134,53 @@ pub fn sr_discover(asset: &mut crate::port::Cells, mode: i32, base: &[u8], owner
     }
     return count;
 }
-pub(crate) fn sr_catalog_add(asset: &mut crate::port::Cells, url: &[u8], mut catalog: &mut crate::port::Cells) -> i32 {
+pub(crate) fn sr_origin(mut asset: &mut crate::port::Cells, mode: i32, base: &[u8]) -> i32 {
+    if (mode == 0) && (crate::port::blob_len(base) > 4096) {
+        let compact: &mut Vec<u8> = &mut Vec::<u8>::new();
+        crate::port::bytes_push(compact, 100);
+        crate::port::bytes_push(compact, 97);
+        crate::port::bytes_push(compact, 116);
+        crate::port::bytes_push(compact, 97);
+        crate::port::bytes_push(compact, 58);
+        return sa_context_set(asset, mode, &(compact)[..], &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
+    }
+    return sa_context_set(asset, mode, base, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
+}
+pub(crate) fn sr_catalog_add(asset: &mut crate::port::Cells, url: &[u8], mode: i32, mut catalog: &mut crate::port::Cells) -> i32 {
     if crate::port::cells_len(asset) < 12 {
         return 0;
     }
-    if sf_catalog_find(catalog, url, &mut crate::port::Cells::new()) > 0 {
+    if sf_catalog_find_mode(catalog, url, mode, &mut crate::port::Cells::new()) > 0 {
         return 0;
     }
+    let stored: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let n: i32 = sa_source_size(asset);
     let mut at: i32 = 0;
     let mut count: i32 = 0;
     if n < 12 {
         return 0;
     }
+    sa_copy(asset, 0, n, stored);
+    if crate::port::cells_at(stored, 6) >= 0 {
+        if sr_origin(stored, mode, url) == 0 {
+            return 0;
+        }
+    }
     while (at + 1) < crate::port::cells_len(catalog) {
         at = at + 2 + crate::port::cells_at(catalog, at) + crate::port::cells_at(catalog, at + 1);
         count += 1;
     }
-    if (count >= 64) || ((crate::port::cells_len(catalog) + n + crate::port::blob_len(url) + 2) > 4194304) {
+    if (count >= 64) || ((crate::port::cells_len(catalog) + crate::port::cells_len(stored) + crate::port::blob_len(url) + 2) > 4194304) {
         return 0;
     }
     crate::port::cells_push(catalog, crate::port::blob_len(url));
-    crate::port::cells_push(catalog, n);
+    crate::port::cells_push(catalog, crate::port::cells_len(stored));
     let mut i: i32 = 0;
     while i < crate::port::blob_len(url) {
         crate::port::cells_push(catalog, crate::port::blob_u8(url, i));
         i += 1;
     }
-    sa_copy(asset, 0, n, catalog);
+    sa_copy(stored, 0, crate::port::cells_len(stored), catalog);
     return 1;
 }
 pub(crate) fn sr_ancestor(nodes: &mut crate::port::Cells, target: i32, el: i32) -> i32 {
@@ -158,15 +200,19 @@ pub(crate) fn sr_bind(asset: &mut crate::port::Cells, source: i32, mode: i32, ba
     let styles: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let values: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut el: i32 = 0;
+    if crate::port::cells_at(asset, 6) < 0 {
+        return 1;
+    }
     if sa_unpack(asset, nodes, attrs, text, styles, values) < 0 {
         return 0;
     }
     while el < node_count(nodes) {
-        if ((node_at(nodes, el, nf_kind()) == nk_element()) && (node_at(nodes, el, nf_ns()) == 2)) && (sd_is(text, node_at(nodes, el, nf_start()), node_at(nodes, el, nf_span()), sn_use()) == 1) {
+        if ((node_at(nodes, el, nf_kind()) == nk_element()) && (node_at(nodes, el, nf_ns()) == 2)) && ((sd_is(text, node_at(nodes, el, nf_start()), node_at(nodes, el, nf_span()), sn_use()) == 1) || (sd_is(text, node_at(nodes, el, nf_start()), node_at(nodes, el, nf_span()), sn_image()) == 1)) {
             let href: &mut Vec<u8> = &mut Vec::<u8>::new();
             let fragment: &mut Vec<u8> = &mut Vec::<u8>::new();
             let url: &mut Vec<u8> = &mut Vec::<u8>::new();
             let own: &mut Vec<u8> = &mut Vec::<u8>::new();
+            let image: i32 = sd_is(text, node_at(nodes, el, nf_start()), node_at(nodes, el, nf_span()), sn_image());
             let target_asset: &mut crate::port::Cells = &mut crate::port::Cells::new();
             let mut target_source: i32 = source;
             let mut target: i32 = -1;
@@ -182,38 +228,48 @@ pub(crate) fn sr_bind(asset: &mut crate::port::Cells, source: i32, mode: i32, ba
                         if sr_url_equal(&(url)[..], &(own)[..]) == 1 {
                             let source_size: i32 = sa_source_size(asset);
                             sa_copy(asset, 0, source_size, target_asset);
-                        } else if mode == 1 {
-                            target_source = sf_catalog_find(catalog, &(url)[..], target_asset);
+                        } else if (mode == 1) || ((image == 1) && (sr_data(&(url)[..]) == 1)) {
+                            let mut processing: i32 = 1;
+                            if image == 1 {
+                                processing = 0;
+                            }
+                            target_source = sf_catalog_find_mode(catalog, &(url)[..], processing, target_asset);
                         }
                     }
                 }
                 if crate::port::cells_len(target_asset) >= 12 {
-                    let tn: &mut crate::port::Cells = &mut crate::port::Cells::new();
-                    let ta: &mut crate::port::Cells = &mut crate::port::Cells::new();
-                    let tt: &mut crate::port::Cells = &mut crate::port::Cells::new();
-                    let ts: &mut crate::port::Cells = &mut crate::port::Cells::new();
-                    let tv: &mut crate::port::Cells = &mut crate::port::Cells::new();
-                    if sa_unpack(target_asset, tn, ta, tt, ts, tv) >= 0 {
-                        target = sf_target(target_asset, tn, ta, tt, &(fragment)[..]);
-                        if (target_source == source) && (target >= 0) {
-                            if sr_ancestor(nodes, target, el) == 1 {
-                                target = -1;
-                            }
+                    if crate::port::cells_at(target_asset, 6) < 0 {
+                        if image == 1 {
+                            target = 0;
                         }
-                        if target >= 0 {
-                            let vs: &mut crate::port::Cells = &mut crate::port::Cells::new();
-                            let vv: &mut crate::port::Cells = &mut crate::port::Cells::new();
-                            if sf_variant(variants, target_source, target, vs, vv) == 0 {
-                                ss_shadow(tn, ta, tt, target, vs, vv);
-                                if (crate::port::cells_len(variants) + 4 + crate::port::cells_len(vs) + crate::port::cells_len(vv)) > 4194304 {
-                                    return 0;
+                    } else {
+                        let tn: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                        let ta: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                        let tt: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                        let ts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                        let tv: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                        if sa_unpack(target_asset, tn, ta, tt, ts, tv) >= 0 {
+                            target = sf_target(target_asset, tn, ta, tt, &(fragment)[..]);
+                            if (target_source == source) && (target >= 0) {
+                                if sr_ancestor(nodes, target, el) == 1 {
+                                    target = -1;
                                 }
-                                crate::port::cells_push(variants, target_source);
-                                crate::port::cells_push(variants, target);
-                                crate::port::cells_push(variants, crate::port::cells_len(vs));
-                                crate::port::cells_push(variants, crate::port::cells_len(vv));
-                                sa_copy(vs, 0, crate::port::cells_len(vs), variants);
-                                sa_copy(vv, 0, crate::port::cells_len(vv), variants);
+                            }
+                            if (image == 0) && (target >= 0) {
+                                let vs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                                let vv: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                                if sf_variant(variants, target_source, target, vs, vv) == 0 {
+                                    ss_shadow(tn, ta, tt, target, vs, vv);
+                                    if (crate::port::cells_len(variants) + 4 + crate::port::cells_len(vs) + crate::port::cells_len(vv)) > 4194304 {
+                                        return 0;
+                                    }
+                                    crate::port::cells_push(variants, target_source);
+                                    crate::port::cells_push(variants, target);
+                                    crate::port::cells_push(variants, crate::port::cells_len(vs));
+                                    crate::port::cells_push(variants, crate::port::cells_len(vv));
+                                    sa_copy(vs, 0, crate::port::cells_len(vs), variants);
+                                    sa_copy(vv, 0, crate::port::cells_len(vv), variants);
+                                }
                             }
                         }
                     }
@@ -245,9 +301,7 @@ pub fn sr_link(mut info: &mut crate::port::Cells, discovered: &mut crate::port::
     let mode: i32 = sf_context(info, base, prior, old_edges, old_variants);
     let mut at: i32 = 0;
     let mut source: i32 = 1;
-    if mode == 1 {
-        sa_copy(discovered, 0, crate::port::cells_len(discovered), catalog);
-    }
+    sa_copy(discovered, 0, crate::port::cells_len(discovered), catalog);
     if sr_bind(info, 0, mode, &(base)[..], catalog, edges, variants) == 0 {
         return 0;
     }
@@ -258,7 +312,12 @@ pub fn sr_link(mut info: &mut crate::port::Cells, discovered: &mut crate::port::
         let origin: &mut Vec<u8> = &mut Vec::<u8>::new();
         sa_copy(catalog, at + 2 + u, n, asset);
         sf_copy_bytes(catalog, at + 2, u, origin);
-        if sr_bind(asset, source, 1, &(origin)[..], catalog, edges, variants) == 0 {
+        let ctx: i32 = sa_context_at(asset);
+        let mut processing: i32 = 0;
+        if ctx >= 0 {
+            processing = crate::port::cells_at(asset, ctx + 1);
+        }
+        if sr_bind(asset, source, processing, &(origin)[..], catalog, edges, variants) == 0 {
             return 0;
         }
         at = at + 2 + u + n;
@@ -271,10 +330,7 @@ pub fn sr_finish(mut info: &mut crate::port::Cells, discovered: &mut crate::port
     if at < 0 {
         return 0;
     }
-    if crate::port::cells_at(info, at + 1) == 1 {
-        return sr_link(info, discovered);
-    }
-    return 0;
+    return sr_link(info, discovered);
 }
 pub fn sr_inline(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, root: i32, base: &[u8], mut info: &mut crate::port::Cells, mut kind: &mut Vec<u8>) -> i32 {
     if sl_inline(nodes, attrs, text, root, base, info) == 1 {
@@ -291,13 +347,39 @@ pub fn sr_inline(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells,
     }
     return 0;
 }
-pub fn sr_step(mut info: &mut crate::port::Cells, base: &[u8], prop: i32, owner: i32, mut rows: &mut crate::port::Cells, mut names: &mut Vec<u8>, mut catalog: &mut crate::port::Cells) -> i32 {
-    if crate::port::cells_len(info) < 12 {
+pub fn sr_step(mut info: &mut crate::port::Cells, raw: &[u8], base: &[u8], prop: i32, owner: i32, mut rows: &mut crate::port::Cells, mut names: &mut Vec<u8>, mut catalog: &mut crate::port::Cells) -> i32 {
+    let mut mode: i32 = 0;
+    if prop == -2 {
+        mode = 1;
+    }
+    if crate::port::cells_len(info) == 6 {
+        if (prop == -4) && ((crate::port::cells_at(info, 0) > 0) && (crate::port::cells_at(info, 1) > 0)) {
+            let raster: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let mut j: i32 = 0;
+            let mut codec: i32 = -10;
+            if crate::port::blob_len(raw) > 4194292 {
+                return 0;
+            }
+            if (crate::port::blob_len(raw) > 1) && (crate::port::blob_u8(raw, 0) == 255) {
+                codec = -11;
+            }
+            sa_copy(info, 0, 6, raster);
+            crate::port::cells_push(raster, codec);
+            crate::port::cells_push(raster, crate::port::blob_len(raw));
+            while j < 4 {
+                crate::port::cells_push(raster, 0);
+                j += 1;
+            }
+            j = 0;
+            while j < crate::port::blob_len(raw) {
+                crate::port::cells_push(raster, crate::port::blob_u8(raw, j));
+                j += 1;
+            }
+            sr_catalog_add(raster, base, 0, catalog);
+        }
         return 0;
     }
-    if (prop != -3) && (prop != -2) {
-        sa_context_set(info, 0, base, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
-        sr_link(info, &mut crate::port::Cells::new());
+    if crate::port::cells_len(info) < 12 {
         return 0;
     }
     if prop == -3 {
@@ -305,10 +387,14 @@ pub fn sr_step(mut info: &mut crate::port::Cells, base: &[u8], prop: i32, owner:
         sf_context(info, origin, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
         return sr_discover(info, 1, &(origin)[..], owner, rows, names);
     }
-    if prop == -2 {
-        if sr_catalog_add(info, base, catalog) == 0 {
+    if sr_dependency(prop) == 1 {
+        if sr_catalog_add(info, base, mode, catalog) == 0 {
             return 0;
         }
+        return sr_discover(info, mode, base, owner, rows, names);
     }
-    return sr_discover(info, 1, base, owner, rows, names);
+    if sr_origin(info, mode, base) == 0 {
+        return 0;
+    }
+    return sr_discover(info, mode, base, owner, rows, names);
 }

@@ -804,4 +804,21 @@ public final class Displaylist {
     public static int dlInstanceCommandsLen(nome.Port.Cells tape, int at) {
         return dlLen(tape, at) - 6;
     }
+    public static int dlEmbeddedImage() {
+        return 16;
+    }
+    public static int dlPutEmbeddedImage(nome.Port.Cells tape, int w, int h, nome.Port.Cells source) {
+        int n = nome.Port.cellsAt(source, 7);
+        int i = 0;
+        nome.Port.cellsPush(tape, dlEmbeddedImage());
+        nome.Port.cellsPush(tape, n + 3);
+        nome.Port.cellsPush(tape, w);
+        nome.Port.cellsPush(tape, h);
+        nome.Port.cellsPush(tape, nome.Port.cellsAt(source, 6));
+        while (i < n) {
+            nome.Port.cellsPush(tape, nome.Port.cellsAt(source, 12 + i));
+            i += 1;
+        }
+        return 0;
+    }
 }

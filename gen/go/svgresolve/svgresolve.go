@@ -52,11 +52,28 @@ func srUrlEqual(a []byte, b []byte) int32 {
 	return 1
 }
 
+func srDependency(prop int32) int32 {
+	if (prop == -2) || (prop == -4) {
+		return 1
+	}
+	return 0
+}
+
+func srData(url []byte) int32 {
+	if port.BlobLen(url) < 5 {
+		return 0
+	}
+	if ((port.BlobU8(url, 0) == 100) && (port.BlobU8(url, 1) == 97)) && ((port.BlobU8(url, 2) == 116) && ((port.BlobU8(url, 3) == 97) && (port.BlobU8(url, 4) == 58))) {
+		return 1
+	}
+	return 0
+}
+
 func srDependencies(rows *port.Cells) int32 {
 	var at int32 = 0
 	var n int32 = 0
 	for (at + 6) < port.CellsLen(rows) {
-		if port.CellsAt(rows, at+1) == -2 {
+		if srDependency(port.CellsAt(rows, at+1)) == 1 {
 			n += 1
 		}
 		at += 7
@@ -64,13 +81,13 @@ func srDependencies(rows *port.Cells) int32 {
 	return n
 }
 
-func srWanted(rows *port.Cells, names *port.Bytes, url []byte) int32 {
+func srWanted(rows *port.Cells, names *port.Bytes, url []byte, prop int32) int32 {
 	var at int32 = 0
 	for (at + 6) < port.CellsLen(rows) {
 		var n int32 = port.CellsAt(rows, at+6)
 		var start int32 = port.CellsAt(rows, at+5)
 		var i int32 = 0
-		if (port.CellsAt(rows, at+1) == -2) && (n == port.BlobLen(url)) {
+		if (port.CellsAt(rows, at+1) == prop) && (n == port.BlobLen(url)) {
 			for (i < n) && (port.BytesAt(names, start+i) == port.BlobU8(url, i)) {
 				i += 1
 			}
@@ -84,7 +101,7 @@ func srWanted(rows *port.Cells, names *port.Bytes, url []byte) int32 {
 }
 
 func SrDiscover(asset *port.Cells, mode int32, base []byte, owner int32, rows *port.Cells, names *port.Bytes) int32 {
-	if (mode == 0) || (port.CellsLen(asset) < 12) {
+	if port.CellsLen(asset) < 12 {
 		return 0
 	}
 	var nodes *port.Cells = port.NewCells()
@@ -99,18 +116,26 @@ func SrDiscover(asset *port.Cells, mode int32, base []byte, owner int32, rows *p
 	}
 	for el < dom.NodeCount(nodes) {
 		if (dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement()) && (dom.NodeAt(nodes, el, dom.NfNs()) == 2) {
-			if svgdata.SdIs(text, dom.NodeAt(nodes, el, dom.NfStart()), dom.NodeAt(nodes, el, dom.NfSpan()), svgdata.SnUse()) == 1 {
+			var image int32 = svgdata.SdIs(text, dom.NodeAt(nodes, el, dom.NfStart()), dom.NodeAt(nodes, el, dom.NfSpan()), svgdata.SnImage())
+			var use int32 = svgdata.SdIs(text, dom.NodeAt(nodes, el, dom.NfStart()), dom.NodeAt(nodes, el, dom.NfSpan()), svgdata.SnUse())
+			if (image == 1) || ((use == 1) && (mode == 1)) {
 				var href *port.Bytes = port.NewBytes()
 				var url *port.Bytes = port.NewBytes()
 				var own *port.Bytes = port.NewBytes()
+				var prop int32 = -2
+				if image == 1 {
+					prop = -4
+				}
 				SrFetch(base, base, own)
 				SrHref(nodes, attrs, text, el, href)
-				if (mode == 1) && (port.BytesLen(href) > 0) {
+				if port.BytesLen(href) > 0 {
 					if port.BlobU8(port.BytesBlob(href), 0) != 35 {
-						if SrFetch(base, port.BytesBlob(href), url) == 1 {
-							if ((srWanted(rows, names, port.BytesBlob(url)) == 0) && (srDependencies(rows) < 64)) && (srUrlEqual(port.BytesBlob(url), port.BytesBlob(own)) == 0) {
-								resolveplan.RpWant(rows, names, port.BytesBlob(url), owner, -2, el, 0, 1000000)
-								count += 1
+						if (mode == 1) || (srData(port.BytesBlob(href)) == 1) {
+							if SrFetch(base, port.BytesBlob(href), url) == 1 {
+								if ((srWanted(rows, names, port.BytesBlob(url), prop) == 0) && (srDependencies(rows) < 64)) && (srUrlEqual(port.BytesBlob(url), port.BytesBlob(own)) == 0) {
+									resolveplan.RpWant(rows, names, port.BytesBlob(url), owner, prop, el, 0, 1000000)
+									count += 1
+								}
 							}
 						}
 					}
@@ -122,34 +147,54 @@ func SrDiscover(asset *port.Cells, mode int32, base []byte, owner int32, rows *p
 	return count
 }
 
-func srCatalogAdd(asset *port.Cells, url []byte, catalog *port.Cells) int32 {
+func srOrigin(asset *port.Cells, mode int32, base []byte) int32 {
+	if (mode == 0) && (port.BlobLen(base) > 4096) {
+		var compact *port.Bytes = port.NewBytes()
+		port.BytesPush(compact, 100)
+		port.BytesPush(compact, 97)
+		port.BytesPush(compact, 116)
+		port.BytesPush(compact, 97)
+		port.BytesPush(compact, 58)
+		return svgasset.SaContextSet(asset, mode, port.BytesBlob(compact), port.NewCells(), port.NewCells(), port.NewCells())
+	}
+	return svgasset.SaContextSet(asset, mode, base, port.NewCells(), port.NewCells(), port.NewCells())
+}
+
+func srCatalogAdd(asset *port.Cells, url []byte, mode int32, catalog *port.Cells) int32 {
 	if port.CellsLen(asset) < 12 {
 		return 0
 	}
-	if svgref.SfCatalogFind(catalog, url, port.NewCells()) > 0 {
+	if svgref.SfCatalogFindMode(catalog, url, mode, port.NewCells()) > 0 {
 		return 0
 	}
+	var stored *port.Cells = port.NewCells()
 	var n int32 = svgasset.SaSourceSize(asset)
 	var at int32 = 0
 	var count int32 = 0
 	if n < 12 {
 		return 0
 	}
+	svgasset.SaCopy(asset, 0, n, stored)
+	if port.CellsAt(stored, 6) >= 0 {
+		if srOrigin(stored, mode, url) == 0 {
+			return 0
+		}
+	}
 	for (at + 1) < port.CellsLen(catalog) {
 		at = at + 2 + port.CellsAt(catalog, at) + port.CellsAt(catalog, at+1)
 		count += 1
 	}
-	if (count >= 64) || ((port.CellsLen(catalog) + n + port.BlobLen(url) + 2) > 4194304) {
+	if (count >= 64) || ((port.CellsLen(catalog) + port.CellsLen(stored) + port.BlobLen(url) + 2) > 4194304) {
 		return 0
 	}
 	port.CellsPush(catalog, port.BlobLen(url))
-	port.CellsPush(catalog, n)
+	port.CellsPush(catalog, port.CellsLen(stored))
 	var i int32 = 0
 	for i < port.BlobLen(url) {
 		port.CellsPush(catalog, port.BlobU8(url, i))
 		i += 1
 	}
-	svgasset.SaCopy(asset, 0, n, catalog)
+	svgasset.SaCopy(stored, 0, port.CellsLen(stored), catalog)
 	return 1
 }
 
@@ -171,15 +216,19 @@ func srBind(asset *port.Cells, source int32, mode int32, base []byte, catalog *p
 	var styles *port.Cells = port.NewCells()
 	var values *port.Cells = port.NewCells()
 	var el int32 = 0
+	if port.CellsAt(asset, 6) < 0 {
+		return 1
+	}
 	if svgasset.SaUnpack(asset, nodes, attrs, text, styles, values) < 0 {
 		return 0
 	}
 	for el < dom.NodeCount(nodes) {
-		if ((dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement()) && (dom.NodeAt(nodes, el, dom.NfNs()) == 2)) && (svgdata.SdIs(text, dom.NodeAt(nodes, el, dom.NfStart()), dom.NodeAt(nodes, el, dom.NfSpan()), svgdata.SnUse()) == 1) {
+		if ((dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement()) && (dom.NodeAt(nodes, el, dom.NfNs()) == 2)) && ((svgdata.SdIs(text, dom.NodeAt(nodes, el, dom.NfStart()), dom.NodeAt(nodes, el, dom.NfSpan()), svgdata.SnUse()) == 1) || (svgdata.SdIs(text, dom.NodeAt(nodes, el, dom.NfStart()), dom.NodeAt(nodes, el, dom.NfSpan()), svgdata.SnImage()) == 1)) {
 			var href *port.Bytes = port.NewBytes()
 			var fragment *port.Bytes = port.NewBytes()
 			var url *port.Bytes = port.NewBytes()
 			var own *port.Bytes = port.NewBytes()
+			var image int32 = svgdata.SdIs(text, dom.NodeAt(nodes, el, dom.NfStart()), dom.NodeAt(nodes, el, dom.NfSpan()), svgdata.SnImage())
 			var targetAsset *port.Cells = port.NewCells()
 			var targetSource int32 = source
 			var target int32 = -1
@@ -195,38 +244,48 @@ func srBind(asset *port.Cells, source int32, mode int32, base []byte, catalog *p
 						if srUrlEqual(port.BytesBlob(url), port.BytesBlob(own)) == 1 {
 							var sourceSize int32 = svgasset.SaSourceSize(asset)
 							svgasset.SaCopy(asset, 0, sourceSize, targetAsset)
-						} else if mode == 1 {
-							targetSource = svgref.SfCatalogFind(catalog, port.BytesBlob(url), targetAsset)
+						} else if (mode == 1) || ((image == 1) && (srData(port.BytesBlob(url)) == 1)) {
+							var processing int32 = 1
+							if image == 1 {
+								processing = 0
+							}
+							targetSource = svgref.SfCatalogFindMode(catalog, port.BytesBlob(url), processing, targetAsset)
 						}
 					}
 				}
 				if port.CellsLen(targetAsset) >= 12 {
-					var tn *port.Cells = port.NewCells()
-					var ta *port.Cells = port.NewCells()
-					var tt *port.Cells = port.NewCells()
-					var ts *port.Cells = port.NewCells()
-					var tv *port.Cells = port.NewCells()
-					if svgasset.SaUnpack(targetAsset, tn, ta, tt, ts, tv) >= 0 {
-						target = svgref.SfTarget(targetAsset, tn, ta, tt, port.BytesBlob(fragment))
-						if (targetSource == source) && (target >= 0) {
-							if srAncestor(nodes, target, el) == 1 {
-								target = -1
-							}
+					if port.CellsAt(targetAsset, 6) < 0 {
+						if image == 1 {
+							target = 0
 						}
-						if target >= 0 {
-							var vs *port.Cells = port.NewCells()
-							var vv *port.Cells = port.NewCells()
-							if svgref.SfVariant(variants, targetSource, target, vs, vv) == 0 {
-								svgstyle.SsShadow(tn, ta, tt, target, vs, vv)
-								if (port.CellsLen(variants) + 4 + port.CellsLen(vs) + port.CellsLen(vv)) > 4194304 {
-									return 0
+					} else {
+						var tn *port.Cells = port.NewCells()
+						var ta *port.Cells = port.NewCells()
+						var tt *port.Cells = port.NewCells()
+						var ts *port.Cells = port.NewCells()
+						var tv *port.Cells = port.NewCells()
+						if svgasset.SaUnpack(targetAsset, tn, ta, tt, ts, tv) >= 0 {
+							target = svgref.SfTarget(targetAsset, tn, ta, tt, port.BytesBlob(fragment))
+							if (targetSource == source) && (target >= 0) {
+								if srAncestor(nodes, target, el) == 1 {
+									target = -1
 								}
-								port.CellsPush(variants, targetSource)
-								port.CellsPush(variants, target)
-								port.CellsPush(variants, port.CellsLen(vs))
-								port.CellsPush(variants, port.CellsLen(vv))
-								svgasset.SaCopy(vs, 0, port.CellsLen(vs), variants)
-								svgasset.SaCopy(vv, 0, port.CellsLen(vv), variants)
+							}
+							if (image == 0) && (target >= 0) {
+								var vs *port.Cells = port.NewCells()
+								var vv *port.Cells = port.NewCells()
+								if svgref.SfVariant(variants, targetSource, target, vs, vv) == 0 {
+									svgstyle.SsShadow(tn, ta, tt, target, vs, vv)
+									if (port.CellsLen(variants) + 4 + port.CellsLen(vs) + port.CellsLen(vv)) > 4194304 {
+										return 0
+									}
+									port.CellsPush(variants, targetSource)
+									port.CellsPush(variants, target)
+									port.CellsPush(variants, port.CellsLen(vs))
+									port.CellsPush(variants, port.CellsLen(vv))
+									svgasset.SaCopy(vs, 0, port.CellsLen(vs), variants)
+									svgasset.SaCopy(vv, 0, port.CellsLen(vv), variants)
+								}
 							}
 						}
 					}
@@ -259,9 +318,7 @@ func SrLink(info *port.Cells, discovered *port.Cells) int32 {
 	var mode int32 = svgref.SfContext(info, base, prior, oldEdges, oldVariants)
 	var at int32 = 0
 	var source int32 = 1
-	if mode == 1 {
-		svgasset.SaCopy(discovered, 0, port.CellsLen(discovered), catalog)
-	}
+	svgasset.SaCopy(discovered, 0, port.CellsLen(discovered), catalog)
 	if srBind(info, 0, mode, port.BytesBlob(base), catalog, edges, variants) == 0 {
 		return 0
 	}
@@ -272,7 +329,12 @@ func SrLink(info *port.Cells, discovered *port.Cells) int32 {
 		var origin *port.Bytes = port.NewBytes()
 		svgasset.SaCopy(catalog, at+2+u, n, asset)
 		svgref.SfCopyBytes(catalog, at+2, u, origin)
-		if srBind(asset, source, 1, port.BytesBlob(origin), catalog, edges, variants) == 0 {
+		var ctx int32 = svgasset.SaContextAt(asset)
+		var processing int32 = 0
+		if ctx >= 0 {
+			processing = port.CellsAt(asset, ctx+1)
+		}
+		if srBind(asset, source, processing, port.BytesBlob(origin), catalog, edges, variants) == 0 {
 			return 0
 		}
 		at = at + 2 + u + n
@@ -286,10 +348,7 @@ func SrFinish(info *port.Cells, discovered *port.Cells) int32 {
 	if at < 0 {
 		return 0
 	}
-	if port.CellsAt(info, at+1) == 1 {
-		return SrLink(info, discovered)
-	}
-	return 0
+	return SrLink(info, discovered)
 }
 
 func SrInline(nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32, base []byte, info *port.Cells, kind *port.Bytes) int32 {
@@ -308,13 +367,39 @@ func SrInline(nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32
 	return 0
 }
 
-func SrStep(info *port.Cells, base []byte, prop int32, owner int32, rows *port.Cells, names *port.Bytes, catalog *port.Cells) int32 {
-	if port.CellsLen(info) < 12 {
+func SrStep(info *port.Cells, raw []byte, base []byte, prop int32, owner int32, rows *port.Cells, names *port.Bytes, catalog *port.Cells) int32 {
+	var mode int32 = 0
+	if prop == -2 {
+		mode = 1
+	}
+	if port.CellsLen(info) == 6 {
+		if (prop == -4) && ((port.CellsAt(info, 0) > 0) && (port.CellsAt(info, 1) > 0)) {
+			var raster *port.Cells = port.NewCells()
+			var j int32 = 0
+			var codec int32 = -10
+			if port.BlobLen(raw) > 4194292 {
+				return 0
+			}
+			if (port.BlobLen(raw) > 1) && (port.BlobU8(raw, 0) == 255) {
+				codec = -11
+			}
+			svgasset.SaCopy(info, 0, 6, raster)
+			port.CellsPush(raster, codec)
+			port.CellsPush(raster, port.BlobLen(raw))
+			for j < 4 {
+				port.CellsPush(raster, 0)
+				j += 1
+			}
+			j = 0
+			for j < port.BlobLen(raw) {
+				port.CellsPush(raster, port.BlobU8(raw, j))
+				j += 1
+			}
+			srCatalogAdd(raster, base, 0, catalog)
+		}
 		return 0
 	}
-	if (prop != -3) && (prop != -2) {
-		svgasset.SaContextSet(info, 0, base, port.NewCells(), port.NewCells(), port.NewCells())
-		SrLink(info, port.NewCells())
+	if port.CellsLen(info) < 12 {
 		return 0
 	}
 	if prop == -3 {
@@ -322,10 +407,14 @@ func SrStep(info *port.Cells, base []byte, prop int32, owner int32, rows *port.C
 		svgref.SfContext(info, origin, port.NewCells(), port.NewCells(), port.NewCells())
 		return SrDiscover(info, 1, port.BytesBlob(origin), owner, rows, names)
 	}
-	if prop == -2 {
-		if srCatalogAdd(info, base, catalog) == 0 {
+	if srDependency(prop) == 1 {
+		if srCatalogAdd(info, base, mode, catalog) == 0 {
 			return 0
 		}
+		return SrDiscover(info, mode, base, owner, rows, names)
 	}
-	return SrDiscover(info, 1, base, owner, rows, names)
+	if srOrigin(info, mode, base) == 0 {
+		return 0
+	}
+	return SrDiscover(info, mode, base, owner, rows, names)
 }

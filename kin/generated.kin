@@ -76,7 +76,7 @@
             [nome.quotes :refer [qt-mark-at qt-step]]
             [nome.usedtext :refer [ut-rtl ut-writing-mode ut-at
                                    us-string-set us-position us-display ut-word ut-floats ut-out-of-flow ut-footnote]]
-            [nome.paintfill :refer [pf-cimg-stride pf-image-width]]
+            [nome.paintfill :refer [pf-cimg-stride pf-cimg-count pf-image-width]]
             [nome.layoutfill :refer [lo-running]]
             [nome.leader :refer [ld-chars ld-clean ld-node-tag ld-arg-at]]
             [nome.kwtable :refer [kw-index kwt-float-side kwt-footnote-word kwt-layout-word kwt-footnote-atomic]]
@@ -168,7 +168,7 @@
 (defn ^I32 gn-cimg-row [^Cells cimg ^I32 el ^I32 prop ^I32 nth ^I32 pseudo]
   (comment "The `cimg` row of a picture by its key whose bytes a codec read,")
   (comment "or -1.")
-  (let [^I32 n (quot (cells-len cimg) (pf-cimg-stride))
+  (let [^I32 n (pf-cimg-count cimg)
         ^:mut ^I32 r 0]
     (while (< r n)
       (let [^I32 at (* r (pf-cimg-stride))]

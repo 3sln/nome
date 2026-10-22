@@ -891,3 +891,22 @@ func DlInstanceCommandsAt(tape *port.Cells, at int32) int32 {
 func DlInstanceCommandsLen(tape *port.Cells, at int32) int32 {
 	return DlLen(tape, at) - 6
 }
+
+func DlEmbeddedImage() int32 {
+	return 16
+}
+
+func DlPutEmbeddedImage(tape *port.Cells, w int32, h int32, source *port.Cells) int32 {
+	var n int32 = port.CellsAt(source, 7)
+	var i int32 = 0
+	port.CellsPush(tape, DlEmbeddedImage())
+	port.CellsPush(tape, n+3)
+	port.CellsPush(tape, w)
+	port.CellsPush(tape, h)
+	port.CellsPush(tape, port.CellsAt(source, 6))
+	for i < n {
+		port.CellsPush(tape, port.CellsAt(source, 12+i))
+		i += 1
+	}
+	return 0
+}

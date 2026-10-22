@@ -1730,6 +1730,9 @@ func paExtentWalk(text *port.Cells, buf *port.Cells, owner *port.Cells, who int3
 		if mine == 1 {
 			if got == 0 {
 				lo = pen
+				if port.CellsAt(text, shape.ShClusterAt(buf, i)) == PaObject() {
+					lo = lu.LuAdd(lo, shape.ShXOffsetAt(buf, i))
+				}
 				got = 1
 			}
 		}

@@ -26,6 +26,7 @@
   (:require [nome.lang :refer [I32 Blob Blobs Bytes Cells new-cells new-bytes bytes-blob]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop]]
             [nome.boxtree :refer [bx-count bx-at bf-el]]
+            [nome.paintfill :refer [pf-has-vector]]
             [nome.layoutbreak :refer [lb-fill]]
             [nome.flowpage :refer [fg-init fg-breaks fg-first fg-cache fg-root-geo fg-metrics fg-bands fg-windows fg-raw]]
             [nome.intrinsic :refer [in-fill]]
@@ -46,7 +47,7 @@
                                 rd-propagate-breaks rd-flex-widths
                                 rd-grid-widths rd-shrink-inline-blocks
                                 rd-table-repeat-windows rd-column-rules rd-place-atomics rd-place-atomics-from rd-fp-count
-                                rd-inline-blocks rd-statics rd-fixed rd-place-out
+                                rd-inline-blocks rd-inline-blocks-from rd-statics rd-fixed rd-place-out
                                 rd-place-out rd-absolute rd-rel-percent
                                 rd-place-shift rd-progression rd-projection-progression]]
             [nome.margin :refer [mg-pass mg-page-counters mg-page-counters-frames]]
@@ -395,6 +396,9 @@
           (comment "Atomic inlines owned by positioned paragraphs acquire their")
           (comment "placements only after those paragraphs. Earlier owners are")
           (comment "excluded, so normal-flow image commands remain byte-identical.")
+          (if (== (pf-has-vector imgs) 1)
+            (rd-inline-blocks-from frags links results struts kidbuf cands (new-cells) boxes kids facts model flts brk
+                                  lines intr heights placed atomics windows mode dir oof-start))
           (rd-place-atomics-from frags placed atomics boxes model windows oof-start)))
       (comment "AND LAST, 9.4.3's SHIFT (D940), a percentage offset (D966)")
       (comment "against the containing block's laid-out size.")

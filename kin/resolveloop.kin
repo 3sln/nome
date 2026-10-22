@@ -51,8 +51,8 @@
 (defn ^:pub ^I32 rs-static-mode [] (return 0))
 (defn ^:pub ^I32 rs-decode-mode [^Cells rows ^I32 i]
   (if (== (cells-at rows (+ (* i 7) 1)) -2) (return 1)) (return 0))
-(defn ^:pub ^I32 rs-discover-asset [^:mut ^Cells info ^Blob base ^:mut ^Cells rows ^:mut ^Bytes names ^I32 i ^:mut ^Cells catalog]
-  (return (sr-step info base (cells-at rows (+ (* i 7) 1)) (cells-at rows (* i 7)) rows names catalog)))
+(defn ^:pub ^I32 rs-discover-asset [^:mut ^Cells info ^Blob raw ^Blob base ^:mut ^Cells rows ^:mut ^Bytes names ^I32 i ^:mut ^Cells catalog]
+  (sr-step info raw base (cells-at rows (+ (* i 7) 1)) (cells-at rows (* i 7)) rows names catalog) (if (>= (cells-len info) 12) (return 1)) (return 0))
 (defn ^:pub ^I32 rs-inline-asset [^Cells nodes ^Cells attrs ^Cells text ^Cells rows ^I32 i ^Blob base ^Cells style ^Cells index ^Cells cnames ^Cells ctext ^Bytes cdt ^Cells cdx ^Cells cdb ^:mut ^Cells info ^:mut ^Bytes kind]
   (if (== (sl-styled nodes attrs text (cells-at rows (* i 7)) base style index cnames ctext cdt cdx cdb info) 1)
     (do (bytes-push kind 115) (bytes-push kind 118) (bytes-push kind 103))
@@ -64,7 +64,7 @@
 (defn ^:pub ^I32 rs-task-stride [] (return 3))
 
 (defn ^:pub ^I32 rs-begin [^:mut ^Cells st]
-  (let [^:mut ^I32 i 0] (while (< i 10) (do (cells-push st 0) (set i (+ i 1)))))
+  (let [^:mut ^I32 i 0] (while (< i 11) (do (cells-push st 0) (set i (+ i 1)))))
   (return 0))
 (defn ^:pub ^I32 rs-at [^Cells st] (return (cells-at st 1)))
 (defn ^:pub ^I32 rs-loaded [^Cells st] (return (cells-at st 3)))
@@ -232,7 +232,7 @@
       (if (== phase 5)
         (let [^I32 pseudo (cells-at st 7) ^:mut ^I32 flag 1]
           (if (== pseudo 2) (set flag 2)) (if (== pseudo 3) (set flag 4))
-          (if (>= pseudo 4) (rs-phase st 7)
+          (if (>= pseudo 4) (if (== (cells-at st 10) 1) (rs-phase st 11) (rs-phase st 7))
             (if (or (== pseudo 0) (== (rem (quot (cells-at st 6) flag) 2) 1)) (return (rs-command st (rs-plan-css))) (rs-next-css st)))))
       (if (== phase 7) (return (rs-command st (rs-plan-objects))))
       (if (== phase 8)
@@ -242,13 +242,16 @@
             (rs-phase st 10))))
     ;; phase 10 is entered only after the font plan has been bound.
     )
+  (if (== (cells-at st 0) 11) (return (rs-command st (rs-link-images))))
   (if (== (cells-at st 0) 10)
     (if (< (rs-at st) (quot (cells-len rows) 9))
       (do (rs-url-of rows names (rs-at st) 9 url) (return (rs-command st (rs-lookup-face))))))
   (return 0))
 
 (defn ^:pub ^I32 rs-apply [^:mut ^Cells st ^Cells rows ^Bytes names ^:mut ^Cells pending ^I32 result ^I32 handle]
-  (let [^I32 cmd (cells-at st 2) ^I32 phase (cells-at st 0) ^I32 i (rs-at st)]
+  (let [^I32 cmd (cells-at st 2) ^I32 phase (cells-at st 0) ^I32 i (rs-at st) ^:mut ^I32 dependency 0]
+    (if (< (+ (* i 7) 1) (cells-len rows))
+      (if (or (== (cells-at rows (+ (* i 7) 1)) -2) (== (cells-at rows (+ (* i 7) 1)) -4)) (set dependency 1)))
     (cells-set st 2 0)
     (if (== cmd (rs-fetch-sheet))
       (do (rs-defer st result)
@@ -259,13 +262,14 @@
     (if (== cmd (rs-mark-sheet)) (rs-advance st))
     (if (== cmd (rs-plan-images)) (rs-phase st 2))
     (if (== cmd (rs-build-inline)) (rs-advance st))
-    (if (== cmd (rs-link-images)) (rs-phase st 5))
+    (if (== cmd (rs-link-images)) (if (== phase 11) (rs-phase st 7) (rs-phase st 5)))
     (if (== cmd (rs-lookup-image))
       (if (== result 1)
         (if (== phase 2) (rs-advance st)
-          (if (== phase 3) (if (== (cells-at rows (+ (* i 7) 1)) -2) (rs-command st (rs-discover-image)) (rs-command st (rs-attach-image)))
-            (if (>= (cells-at rows (+ (* i 7) 4)) 0) (rs-command st (rs-attach-css-density)) (rs-command st (rs-attach-css)))))
-        (if (and (== phase 3) (!= (cells-at rows (+ (* i 7) 1)) -2)) (rs-advance st)
+          (if (== dependency 1) (rs-command st (rs-discover-image))
+          (if (== phase 3) (rs-command st (rs-attach-image))
+            (if (>= (cells-at rows (+ (* i 7) 4)) 0) (rs-command st (rs-attach-css-density)) (rs-command st (rs-attach-css))))))
+        (if (and (== phase 3) (== dependency 0)) (rs-advance st)
           (let [^:mut ^I32 duplicate 0 ^:mut ^I32 p 0 ^Bytes url (new-bytes)]
             (rs-url-of rows names i 7 url)
             (while (< p (cells-len pending))
@@ -281,10 +285,10 @@
     (if (== cmd (rs-batch-images)) (do (cells-drop pending 0) (rs-phase st 3)))
     (if (== cmd (rs-plan-css)) (rs-phase st 6))
     (if (== cmd (rs-decode-image))
-      (if (== phase 3) (do (rs-count st) (rs-command st (rs-discover-image)))
+      (if (or (== phase 3) (== dependency 1)) (do (rs-count st) (rs-command st (rs-discover-image)))
         (if (>= (cells-at rows (+ (* i 7) 4)) 0) (rs-command st (rs-attach-css-density)) (rs-command st (rs-attach-css)))))
     (if (or (== cmd (rs-attach-image)) (== cmd (rs-attach-css)) (== cmd (rs-attach-css-density))) (do (rs-count st) (rs-command st (rs-discover-image))))
-    (if (== cmd (rs-discover-image)) (rs-advance st))
+    (if (== cmd (rs-discover-image)) (do (if (and (== phase 6) (== result 1)) (cells-set st 10 1)) (rs-advance st)))
     (if (== cmd (rs-plan-objects)) (rs-phase st 8))
     (if (== cmd (rs-lookup-object))
       (do (cells-set st 8 result)

@@ -2534,7 +2534,7 @@ func RdLastBaseline(frags *port.Cells, links *port.Cells, model *port.Cells, las
 	return -1
 }
 
-func RdInlineBlocks(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, cands *port.Cells, tokens *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, placed *port.Cells, atomics *port.Cells, windows *port.Cells, mode int32, dir int32) int32 {
+func RdInlineBlocksFrom(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, cands *port.Cells, tokens *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, placed *port.Cells, atomics *port.Cells, windows *port.Cells, mode int32, dir int32, firstOwner int32) int32 {
 	// Every inline-block on a line, laid out and placed with everything
 	// inside it (D944): its fragment goes where `pa-place-atomics` put
 	// its border box inside its paragraph, and `rd-place-descend` walks
@@ -2558,7 +2558,7 @@ func RdInlineBlocks(frags *port.Cells, links *port.Cells, results *port.Cells, s
 		if RdIsInlineBlock(boxes, model, box) == 1 {
 			var f int32 = RdIbLayout(frags, links, results, struts, kidbuf, cands, tokens, boxes, kids, facts, model, flts, brk, lines, intr, heights, box, mode, dir)
 			var n0 int32 = RdFpCount(placed)
-			var p int32 = 0
+			var p int32 = firstOwner
 			for p < n0 {
 				if RdFpAt(placed, p, RdFpBox()) == owner {
 					if RdLwHolds(windows, p, port.CellsAt(atomics, at+3), port.CellsAt(atomics, at+5)) == 1 {
@@ -2579,6 +2579,10 @@ func RdInlineBlocks(frags *port.Cells, links *port.Cells, results *port.Cells, s
 		r -= 1
 	}
 	return got
+}
+
+func RdInlineBlocks(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, cands *port.Cells, tokens *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, placed *port.Cells, atomics *port.Cells, windows *port.Cells, mode int32, dir int32) int32 {
+	return RdInlineBlocksFrom(frags, links, results, struts, kidbuf, cands, tokens, boxes, kids, facts, model, flts, brk, lines, intr, heights, placed, atomics, windows, mode, dir, 0)
 }
 
 func RdPlaceAtomicsFrom(frags *port.Cells, placed *port.Cells, atomics *port.Cells, boxes *port.Cells, model *port.Cells, windows *port.Cells, firstOwner int32) int32 {
@@ -2606,6 +2610,11 @@ func RdPlaceAtomicsFrom(frags *port.Cells, placed *port.Cells, atomics *port.Cel
 		// AN INLINE-BLOCK IS `rd-inline-blocks`' (D944).
 		if RdIsInlineBlock(boxes, model, box) == 1 {
 			p = n0
+		}
+		if (owner >= 0) && (owner < boxtree.BxCount(boxes)) {
+			if boxtree.BxAt(boxes, owner, boxtree.BfEl()) == boxtree.BxMarker() {
+				p = n0
+			}
 		}
 		for p < n0 {
 			if RdFpAt(placed, p, RdFpBox()) == owner {

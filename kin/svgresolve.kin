@@ -6,10 +6,10 @@
             [nome.port :refer [cells-at cells-len cells-push cells-drop blob-u8 blob-len]]
             [nome.dom :refer [node-count node-at nf-kind nk-element nf-start nf-span nf-parent nf-ns]]
             [nome.svgasset :refer [sa-unpack sa-context-at sa-source-size sa-context-set sa-copy]]
-            [nome.svgdata :refer [sd-is sd-attr sn-use sn-href]]
+            [nome.svgdata :refer [sd-is sd-attr sn-use sn-image sn-href]]
             [nome.resolveplan :refer [rp-url rp-want]]
             [nome.svginline :refer [sl-inline]]
-            [nome.svgref :refer [sf-context sf-catalog-find sf-target sf-fragment sf-variant sf-copy-bytes]]
+            [nome.svgref :refer [sf-context sf-catalog-find sf-catalog-find-mode sf-target sf-fragment sf-variant sf-copy-bytes]]
             [nome.svgstyle :refer [ss-shadow]]
             [kin.lang :refer [defn return let set while if do + - < > <= >= == != and or]]))
 (defn ^:pub ^I32 sr-href [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^:mut ^Bytes out]
@@ -25,59 +25,76 @@
 (defn ^I32 sr-url-equal [^Blob a ^Blob b]
   (if (!= (blob-len a) (blob-len b)) (return 0))
   (let [^:mut ^I32 i 0] (while (< i (blob-len a)) (do (if (!= (blob-u8 a i) (blob-u8 b i)) (return 0)) (set i (+ i 1))))) (return 1))
+(defn ^I32 sr-dependency [^I32 prop]
+  (if (or (== prop -2) (== prop -4)) (return 1)) (return 0))
+(defn ^I32 sr-data [^Blob url]
+  (if (< (blob-len url) 5) (return 0))
+  (if (and (and (== (blob-u8 url 0) 100) (== (blob-u8 url 1) 97))
+           (and (== (blob-u8 url 2) 116) (and (== (blob-u8 url 3) 97) (== (blob-u8 url 4) 58)))) (return 1)) (return 0))
 (defn ^I32 sr-dependencies [^Cells rows]
   (let [^:mut ^I32 at 0 ^:mut ^I32 n 0]
-    (while (< (+ at 6) (cells-len rows)) (do (if (== (cells-at rows (+ at 1)) -2) (set n (+ n 1))) (set at (+ at 7)))) (return n)))
-(defn ^I32 sr-wanted [^Cells rows ^Bytes names ^Blob url]
+    (while (< (+ at 6) (cells-len rows)) (do (if (== (sr-dependency (cells-at rows (+ at 1))) 1) (set n (+ n 1))) (set at (+ at 7)))) (return n)))
+(defn ^I32 sr-wanted [^Cells rows ^Bytes names ^Blob url ^I32 prop]
   (let [^:mut ^I32 at 0]
     (while (< (+ at 6) (cells-len rows))
       (let [^I32 n (cells-at rows (+ at 6)) ^I32 start (cells-at rows (+ at 5)) ^:mut ^I32 i 0]
-        (if (and (== (cells-at rows (+ at 1)) -2) (== n (blob-len url)))
+        (if (and (== (cells-at rows (+ at 1)) prop) (== n (blob-len url)))
           (do (while (and (< i n) (== (bytes-at names (+ start i)) (blob-u8 url i))) (set i (+ i 1)))
               (if (== i n) (return 1)))) (set at (+ at 7))))) (return 0))
 (defn ^:pub ^I32 sr-discover [^Cells asset ^I32 mode ^Blob base ^I32 owner ^:mut ^Cells rows ^:mut ^Bytes names]
-  (if (or (== mode 0) (< (cells-len asset) 12)) (return 0))
+  (if (< (cells-len asset) 12) (return 0))
   (let [^Cells nodes (new-cells) ^Cells attrs (new-cells) ^Cells text (new-cells) ^Cells styles (new-cells) ^Cells values (new-cells)
         ^:mut ^I32 count 0 ^:mut ^I32 el 0]
     (if (< (sa-unpack asset nodes attrs text styles values) 0) (return 0))
     (while (< el (node-count nodes))
       (do (if (and (== (node-at nodes el (nf-kind)) (nk-element)) (== (node-at nodes el (nf-ns)) 2))
-            (if (== (sd-is text (node-at nodes el (nf-start)) (node-at nodes el (nf-span)) (sn-use)) 1)
-              (let [^Bytes href (new-bytes) ^Bytes url (new-bytes) ^Bytes own (new-bytes)]
-                (sr-fetch base base own)
-                (sr-href nodes attrs text el href)
-                (if (and (== mode 1) (> (bytes-len href) 0))
-                  (if (!= (blob-u8 (bytes-blob href) 0) 35)
-                    (if (== (sr-fetch base (bytes-blob href) url) 1)
-                      (if (and (and (== (sr-wanted rows names (bytes-blob url)) 0) (< (sr-dependencies rows) 64)) (== (sr-url-equal (bytes-blob url) (bytes-blob own)) 0))
-                        (do (rp-want rows names (bytes-blob url) owner -2 el 0 1000000) (set count (+ count 1))))))))))
-          (set el (+ el 1))))
-    (return count)))
+            (let [^I32 image (sd-is text (node-at nodes el (nf-start)) (node-at nodes el (nf-span)) (sn-image))
+                  ^I32 use (sd-is text (node-at nodes el (nf-start)) (node-at nodes el (nf-span)) (sn-use))]
+              (if (or (== image 1) (and (== use 1) (== mode 1)))
+                (let [^Bytes href (new-bytes) ^Bytes url (new-bytes) ^Bytes own (new-bytes) ^:mut ^I32 prop -2]
+                  (if (== image 1) (set prop -4))
+                  (sr-fetch base base own) (sr-href nodes attrs text el href)
+                  (if (> (bytes-len href) 0)
+                    (if (!= (blob-u8 (bytes-blob href) 0) 35)
+                      (if (or (== mode 1) (== (sr-data (bytes-blob href)) 1))
+                        (if (== (sr-fetch base (bytes-blob href) url) 1)
+                          (if (and (and (== (sr-wanted rows names (bytes-blob url) prop) 0) (< (sr-dependencies rows) 64)) (== (sr-url-equal (bytes-blob url) (bytes-blob own)) 0))
+                            (do (rp-want rows names (bytes-blob url) owner prop el 0 1000000) (set count (+ count 1))))))))))))
+          (set el (+ el 1)))) (return count)))
 
-;; Append a canonical source once. Context and PDF resources never enter the
-;; engine's parsed cache; the document owns this closed source catalog.
-(defn ^I32 sr-catalog-add [^Cells asset ^Blob url ^:mut ^Cells catalog]
+;; Each reference context owns a source identity; image sources remain secure static.
+(defn ^I32 sr-origin [^:mut ^Cells asset ^I32 mode ^Blob base]
+  (if (and (== mode 0) (> (blob-len base) 4096))
+    (let [^Bytes compact (new-bytes)]
+      (bytes-push compact 100) (bytes-push compact 97) (bytes-push compact 116) (bytes-push compact 97) (bytes-push compact 58)
+      (return (sa-context-set asset mode (bytes-blob compact) (new-cells) (new-cells) (new-cells)))))
+  (return (sa-context-set asset mode base (new-cells) (new-cells) (new-cells))))
+(defn ^I32 sr-catalog-add [^Cells asset ^Blob url ^I32 mode ^:mut ^Cells catalog]
   (if (< (cells-len asset) 12) (return 0))
-  (if (> (sf-catalog-find catalog url (new-cells)) 0) (return 0))
-  (let [^I32 n (sa-source-size asset) ^:mut ^I32 at 0 ^:mut ^I32 count 0]
-    (if (< n 12) (return 0))
+  (if (> (sf-catalog-find-mode catalog url mode (new-cells)) 0) (return 0))
+  (let [^Cells stored (new-cells) ^I32 n (sa-source-size asset) ^:mut ^I32 at 0 ^:mut ^I32 count 0]
+    (if (< n 12) (return 0)) (sa-copy asset 0 n stored)
+    (if (>= (cells-at stored 6) 0) (if (== (sr-origin stored mode url) 0) (return 0)))
     (while (< (+ at 1) (cells-len catalog))
       (do (set at (+ at 2 (cells-at catalog at) (cells-at catalog (+ at 1)))) (set count (+ count 1))))
-    (if (or (>= count 64) (> (+ (cells-len catalog) n (blob-len url) 2) 4194304)) (return 0))
-    (cells-push catalog (blob-len url)) (cells-push catalog n)
+    (if (or (>= count 64) (> (+ (cells-len catalog) (cells-len stored) (blob-len url) 2) 4194304)) (return 0))
+    (cells-push catalog (blob-len url)) (cells-push catalog (cells-len stored))
     (let [^:mut ^I32 i 0] (while (< i (blob-len url)) (do (cells-push catalog (blob-u8 url i)) (set i (+ i 1)))))
-    (sa-copy asset 0 n catalog)) (return 1))
+    (sa-copy stored 0 (cells-len stored) catalog)) (return 1))
 (defn ^I32 sr-ancestor [^Cells nodes ^I32 target ^I32 el]
   (let [^:mut ^I32 at el] (while (>= at 0)
     (do (if (== at target) (return 1)) (set at (node-at nodes at (nf-parent)))))) (return 0))
 (defn ^I32 sr-bind [^Cells asset ^I32 source ^I32 mode ^Blob base ^Cells catalog ^:mut ^Cells edges ^:mut ^Cells variants]
   (let [^Cells nodes (new-cells) ^Cells attrs (new-cells) ^Cells text (new-cells) ^Cells styles (new-cells) ^Cells values (new-cells)
         ^:mut ^I32 el 0]
+    (if (< (cells-at asset 6) 0) (return 1))
     (if (< (sa-unpack asset nodes attrs text styles values) 0) (return 0))
     (while (< el (node-count nodes))
       (do (if (and (and (== (node-at nodes el (nf-kind)) (nk-element)) (== (node-at nodes el (nf-ns)) 2))
-                   (== (sd-is text (node-at nodes el (nf-start)) (node-at nodes el (nf-span)) (sn-use)) 1))
+                   (or (== (sd-is text (node-at nodes el (nf-start)) (node-at nodes el (nf-span)) (sn-use)) 1)
+                       (== (sd-is text (node-at nodes el (nf-start)) (node-at nodes el (nf-span)) (sn-image)) 1)))
             (let [^Bytes href (new-bytes) ^Bytes fragment (new-bytes) ^Bytes url (new-bytes) ^Bytes own (new-bytes)
+                  ^I32 image (sd-is text (node-at nodes el (nf-start)) (node-at nodes el (nf-span)) (sn-image))
                   ^Cells target-asset (new-cells) ^:mut ^I32 target-source source ^:mut ^I32 target -1]
               (sr-href nodes attrs text el href)
               (if (> (bytes-len href) 0)
@@ -88,20 +105,24 @@
                           (if (== (sr-fetch base (bytes-blob href) url) 1)
                             (if (== (sr-url-equal (bytes-blob url) (bytes-blob own)) 1)
                               (let [^I32 source-size (sa-source-size asset)] (sa-copy asset 0 source-size target-asset))
-                              (if (== mode 1) (set target-source (sf-catalog-find catalog (bytes-blob url) target-asset)))))))
+                              (if (or (== mode 1) (and (== image 1) (== (sr-data (bytes-blob url)) 1)))
+                                (let [^:mut ^I32 processing 1] (if (== image 1) (set processing 0))
+                                  (set target-source (sf-catalog-find-mode catalog (bytes-blob url) processing target-asset))))))))
                     (if (>= (cells-len target-asset) 12)
+                      (if (< (cells-at target-asset 6) 0)
+                        (if (== image 1) (set target 0))
                       (let [^Cells tn (new-cells) ^Cells ta (new-cells) ^Cells tt (new-cells) ^Cells ts (new-cells) ^Cells tv (new-cells)]
                         (if (>= (sa-unpack target-asset tn ta tt ts tv) 0)
                           (do (set target (sf-target target-asset tn ta tt (bytes-blob fragment)))
                               (if (and (== target-source source) (>= target 0)) (if (== (sr-ancestor nodes target el) 1) (set target -1)))
-                              (if (>= target 0)
+                              (if (and (== image 0) (>= target 0))
                                 (let [^Cells vs (new-cells) ^Cells vv (new-cells)]
                                   (if (== (sf-variant variants target-source target vs vv) 0)
                                     (do (ss-shadow tn ta tt target vs vv)
                                         (if (> (+ (cells-len variants) 4 (cells-len vs) (cells-len vv)) 4194304) (return 0))
                                         (cells-push variants target-source) (cells-push variants target)
                                         (cells-push variants (cells-len vs)) (cells-push variants (cells-len vv))
-                                        (sa-copy vs 0 (cells-len vs) variants) (sa-copy vv 0 (cells-len vv) variants)))))))))))
+                                        (sa-copy vs 0 (cells-len vs) variants) (sa-copy vv 0 (cells-len vv) variants))))))))))))
               (if (> (cells-len edges) 262140) (return 0))
               (cells-push edges source) (cells-push edges el) (cells-push edges target-source) (cells-push edges target)))
           (set el (+ el 1))))) (return 1))
@@ -110,31 +131,43 @@
   (let [^Bytes base (new-bytes) ^Cells prior (new-cells) ^Cells old-edges (new-cells) ^Cells old-variants (new-cells)
         ^Cells catalog (new-cells) ^Cells edges (new-cells) ^Cells variants (new-cells)
         ^I32 mode (sf-context info base prior old-edges old-variants) ^:mut ^I32 at 0 ^:mut ^I32 source 1]
-    (if (== mode 1) (sa-copy discovered 0 (cells-len discovered) catalog))
+    (sa-copy discovered 0 (cells-len discovered) catalog)
     (if (== (sr-bind info 0 mode (bytes-blob base) catalog edges variants) 0) (return 0))
     (while (< (+ at 1) (cells-len catalog))
       (let [^I32 u (cells-at catalog at) ^I32 n (cells-at catalog (+ at 1)) ^Cells asset (new-cells) ^Bytes origin (new-bytes)]
         (sa-copy catalog (+ at 2 u) n asset) (sf-copy-bytes catalog (+ at 2) u origin)
-        (if (== (sr-bind asset source 1 (bytes-blob origin) catalog edges variants) 0) (return 0))
+        (let [^I32 ctx (sa-context-at asset) ^:mut ^I32 processing 0]
+          (if (>= ctx 0) (set processing (cells-at asset (+ ctx 1))))
+          (if (== (sr-bind asset source processing (bytes-blob origin) catalog edges variants) 0) (return 0)))
         (set at (+ at 2 u n)) (set source (+ source 1))))
     (return (sa-context-set info mode (bytes-blob base) catalog edges variants))))
 (defn ^:pub ^I32 sr-finish [^:mut ^Cells info ^Cells discovered]
   (let [^I32 at (sa-context-at info)]
     (if (< at 0) (return 0))
-    (if (== (cells-at info (+ at 1)) 1) (return (sr-link info discovered)))) (return 0))
+    (return (sr-link info discovered))))
 (defn ^:pub ^I32 sr-inline [^Cells nodes ^Cells attrs ^Cells text ^I32 root ^Blob base ^:mut ^Cells info ^:mut ^Bytes kind]
   (if (== (sl-inline nodes attrs text root base info) 1)
     (do (bytes-push kind 115) (bytes-push kind 118) (bytes-push kind 103))
     (do (cells-drop info 0) (let [^:mut ^I32 i 0] (while (< i 6) (do (cells-push info 0) (set i (+ i 1))))))) (return 0))
-(defn ^:pub ^I32 sr-step [^:mut ^Cells info ^Blob base ^I32 prop ^I32 owner ^:mut ^Cells rows ^:mut ^Bytes names ^:mut ^Cells catalog]
-  (if (< (cells-len info) 12) (return 0))
-  (if (and (!= prop -3) (!= prop -2))
-    (do (sa-context-set info 0 base (new-cells) (new-cells) (new-cells))
-        (sr-link info (new-cells)) (return 0)))
-  (if (== prop -3)
-    (let [^Bytes origin (new-bytes)]
-      (sf-context info origin (new-cells) (new-cells) (new-cells))
-      (return (sr-discover info 1 (bytes-blob origin) owner rows names))))
-  (if (== prop -2)
-    (if (== (sr-catalog-add info base catalog) 0) (return 0)))
-  (return (sr-discover info 1 base owner rows names)))
+(defn ^:pub ^I32 sr-step [^:mut ^Cells info ^Blob raw ^Blob base ^I32 prop ^I32 owner ^:mut ^Cells rows ^:mut ^Bytes names ^:mut ^Cells catalog]
+  (let [^:mut ^I32 mode 0]
+    (if (== prop -2) (set mode 1))
+    (if (== (cells-len info) 6)
+      (do (if (and (== prop -4) (and (> (cells-at info 0) 0) (> (cells-at info 1) 0)))
+        (let [^Cells raster (new-cells) ^:mut ^I32 j 0 ^:mut ^I32 codec -10]
+          (if (> (blob-len raw) 4194292) (return 0))
+          (if (and (> (blob-len raw) 1) (== (blob-u8 raw 0) 255)) (set codec -11))
+          (sa-copy info 0 6 raster) (cells-push raster codec) (cells-push raster (blob-len raw))
+          (while (< j 4) (do (cells-push raster 0) (set j (+ j 1))))
+          (set j 0) (while (< j (blob-len raw)) (do (cells-push raster (blob-u8 raw j)) (set j (+ j 1))))
+          (sr-catalog-add raster base 0 catalog))) (return 0)))
+    (if (< (cells-len info) 12) (return 0))
+    (if (== prop -3)
+      (let [^Bytes origin (new-bytes)]
+        (sf-context info origin (new-cells) (new-cells) (new-cells))
+        (return (sr-discover info 1 (bytes-blob origin) owner rows names))))
+    (if (== (sr-dependency prop) 1)
+      (do (if (== (sr-catalog-add info base mode catalog) 0) (return 0))
+          (return (sr-discover info mode base owner rows names))))
+    (if (== (sr-origin info mode base) 0) (return 0))
+    (return (sr-discover info mode base owner rows names))))

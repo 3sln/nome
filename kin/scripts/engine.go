@@ -10372,6 +10372,130 @@ func main() {
         check("svg4: CSS geometry reaches paint",fmt.Sprint(bytes.Contains(readable(eng.Emit(pr,d)),[]byte("0 0 0.99609375 rg"))),"true")
     }
 
+    // SVG Slice 5: every consumer uses the same resolved vector asset contract.
+    {
+        cfg:=nomeapi.NewConfig();cfg.BaseURL="https://svg5.test/"
+        png:=buildPNG(2,1,2,false,nil,nil,func(x,y,c int)byte {if c==x {return 255};return 0})
+        jpeg,err:=os.ReadFile(filepath.Join(os.Args[1],"..","acceptance","assets","logo.jpg"));if err!=nil {panic(err)}
+        assets:=map[string][]byte{
+            "logo.svg":[]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="80" height="40"><rect width="80" height="40" fill="blue" /></svg>`),
+            "ratio.svg":[]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2 1"><rect width="2" height="1" fill="blue" /></svg>`),
+            "bare.svg":[]byte(`<svg xmlns="http://www.w3.org/2000/svg"><rect width="100%" height="100%" fill="blue" /></svg>`),
+            "nested.svg":[]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="80" height="40"><rect width="80" height="40" fill="blue" /><image href="logo.svg" width="80" height="40" /></svg>`),
+            "local.svg":[]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="80" height="40"><defs><symbol id="r" viewBox="0 0 2 1"><rect width="2" height="1" fill="blue" /></symbol></defs><use href="#r" width="80" height="40" /></svg>`),
+            "r.png":png,"r.jpg":jpeg,"a.ttf":realFont,
+        }
+        calls:=map[string]int{}
+        cfg.Resolver("https",func(u string) resources.Outcome {
+            key:=u[strings.LastIndex(u,"/")+1:];calls[key]++
+            if b,ok:=assets[key];ok {return resources.Outcome{Kind:resources.Found,Bytes:b}}
+            return resources.Outcome{Kind:resources.Absent}
+        })
+        eng:=nomeapi.New(cfg);medium:=nomeapi.Medium{Inline:300*64,FirstRoom:200*64,NextRoom:200*64}
+        frame:=`<style>`+fontCSS+`@page{size:300px 200px;margin:0}body{margin:0;font:16px A}</style>`
+        countForms:=func(pdf []byte)int{return bytes.Count(pdf,[]byte("/Subtype /Form"))}
+        background:=eng.Render(frame+`<div style="width:160px;height:80px;background:url(logo.svg) repeat"></div>`,medium)
+        check("svg5: background-only SVG is a Form",fmt.Sprint(countForms(background)),"1")
+        check("svg5: repeated background keeps a PDF tiling pattern",fmt.Sprint(bytes.Contains(background,[]byte("/PatternType 1"))),"true")
+        check("svg5: vector background has no Image XObjects",fmt.Sprint(len(imagesOf(background))),"0")
+        twin:=eng.Render(frame+`<div style="width:160px;height:80px;background:url(logo.svg)"></div><div style="width:160px;height:80px;background:url(logo.svg)"></div>`,medium)
+        check("svg5: equivalent background sizes reuse a Form",fmt.Sprint(countForms(twin)),"1")
+        for _,tc:=range []struct{source,size string;w,h int32}{
+            {"ratio.svg","auto",6400,3200}, // 100x50 default object size constrained by its 2:1 ratio.
+            {"ratio.svg","50px auto",3200,1600},
+            {"bare.svg","auto",6400,3200},
+        }{
+            d:=eng.Expand(frame+`<div style="width:100px;height:50px;background:url(`+tc.source+`) 0 0/`+tc.size+` no-repeat"></div>`);d.Resolve(eng);pr:=eng.Project(d,medium)
+            tape:=port.NewCells();pr.DisplayList(eng,d,0,tape);dims:=""
+            for i:=int32(0);i<port.CellsLen(tape);i=displaylist.DlNext(tape,i){if displaylist.DlOp(tape,i)==displaylist.DlTile(){dims=fmt.Sprintf("%d %d",displaylist.DlTileTw(tape,i),displaylist.DlTileTh(tape,i))}}
+            check("svg5: independent background intrinsics "+tc.source+" "+tc.size,dims,fmt.Sprintf("%d %d",tc.w,tc.h))
+            check("svg5: ratio/bare background paint "+tc.source+" "+tc.size,fmt.Sprint(countForms(eng.Emit(pr,d))),"1")
+        }
+        for _,tc:=range []struct{name,html string}{
+            {"list image",`<ul style="list-style-image:url(logo.svg)"><li>parcel</li></ul>`},
+            {"generated url",`<style>p::before{content:url(logo.svg)}</style><p>parcel</p>`},
+        }{pdf:=eng.Render(frame+tc.html,medium);check("svg5: "+tc.name+" is vector",fmt.Sprint(countForms(pdf)),"1");check("svg5: "+tc.name+" has no raster",fmt.Sprint(len(imagesOf(pdf))),"0")}
+        for _,tc:=range []struct{fit string;x,y,w,h int32}{
+            {"contain",0,3200,6400,3200},{"cover",-6400,0,12800,6400},{"none",1280,3840,5120,2560},
+        }{
+            d:=eng.Expand(frame+`<img src=logo.svg style="display:block;width:100px;height:100px;object-fit:`+tc.fit+`;object-position:right bottom">`);d.Resolve(eng);pr:=eng.Project(d,medium);tape:=port.NewCells();pr.DisplayList(eng,d,0,tape);dims:=""
+            for i:=int32(0);i<port.CellsLen(tape);i=displaylist.DlNext(tape,i){if displaylist.DlOp(tape,i)==displaylist.DlImage(){dims=fmt.Sprintf("%d %d %d %d",displaylist.DlImageX(tape,i),displaylist.DlImageY(tape,i),displaylist.DlImageW(tape,i),displaylist.DlImageH(tape,i))}}
+            check("svg5: object-fit and bottom-right position "+tc.fit,dims,fmt.Sprintf("%d %d %d %d",tc.x,tc.y,tc.w,tc.h))
+        }
+        inline:=func(children string)string{return frame+`<svg width=160 height=80>`+children+`</svg>`}
+        calls=map[string]int{}
+        vector:=eng.Render(inline(`<image href=logo.svg width=80 height=40 /><image href=logo.svg x=80 y=40 width=80 height=40 />`),medium)
+        check("svg5: repeated nested SVG is outer plus shared child Form",fmt.Sprint(countForms(vector)),"2")
+        check("svg5: nested SVG stays vector",fmt.Sprint(len(imagesOf(vector))),"0")
+        check("svg5: nested SVG is resolved once",fmt.Sprint(calls["logo.svg"]),"1")
+        for _,tc:=range []struct{name,url string}{{"PNG","r.png"},{"JPEG","r.jpg"}}{
+            pdf:=eng.Render(inline(`<image href="`+tc.url+`" width=80 height=40 /><image href="`+tc.url+`" x=80 width=80 height=40 />`),medium)
+            check("svg5: nested "+tc.name+" has one shared image XObject",fmt.Sprint(len(imagesOf(pdf))),"1")
+            check("svg5: nested "+tc.name+" retains vector parent",fmt.Sprint(countForms(pdf)),"1")
+        }
+        precedence:=eng.Render(inline(`<image href=logo.svg xlink:href=missing.svg width=80 height=40 />`),medium)
+        check("svg5: image href precedes xlink href",fmt.Sprint(countForms(precedence)),"2")
+        fallback:=eng.Render(inline(`<image href=missing.svg width=80 height=40 /><image href=logo.svg x=80 width=80 height=40 />`),medium)
+        check("svg5: missing image does not suppress its sibling",fmt.Sprint(countForms(fallback)),"2")
+        calls=map[string]int{}
+        static:=eng.Render(frame+`<img src=nested.svg>`,medium)
+        check("svg5: external SVG image refuses external child fetch",fmt.Sprint(calls["logo.svg"]),"0")
+        check("svg5: secure-static source keeps its own vector shapes",fmt.Sprint(countForms(static)),"1")
+        dataSVG:=`data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2280%22 height=%2240%22%3E%3Crect width=%2280%22 height=%2240%22 fill=%22blue%22/%3E%3C/svg%3E`
+        assets["data.svg"]=[]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="80" height="40"><image href="`+dataSVG+`" width="80" height="40" /></svg>`)
+        dataChild:=eng.Render(frame+`<img src=data.svg>`,medium)
+        check("svg5: secure-static SVG admits embedded data SVG",fmt.Sprint(countForms(dataChild)),"2")
+        check("svg5: embedded data SVG stays vector",fmt.Sprint(len(imagesOf(dataChild))),"0")
+        cssData:=eng.Render(frame+`<div style="width:80px;height:40px;background:url(data.svg) no-repeat"></div>`,medium)
+        check("svg5: CSS-only SVG closes data-image dependencies",fmt.Sprint(countForms(cssData)),"2")
+        cssLocal:=eng.Render(frame+`<div style="width:80px;height:40px;background:url(local.svg) no-repeat"></div>`,medium)
+        check("svg5: CSS-only SVG closes local symbol references",fmt.Sprint(countForms(cssLocal)),"2")
+        pending:=true
+        delayedCfg:=nomeapi.NewConfig();delayedCfg.BaseURL="https://svg5.test/"
+        delayedCfg.Resolver("https",func(u string)resources.Outcome {
+            if strings.HasSuffix(u,"/a.ttf") {return resources.Outcome{Kind:resources.Found,Bytes:realFont}}
+            if pending {return resources.Outcome{Kind:resources.Deferred}}
+            return resources.Outcome{Kind:resources.Found,Bytes:assets["logo.svg"]}
+        })
+        delayed:=nomeapi.New(delayedCfg);doc:=delayed.Expand(inline(`<image href=logo.svg width=80 height=40 />`));doc.Resolve(delayed)
+        check("svg5: nested image deferral stays visible",fmt.Sprint(doc.Deferred()),"1")
+        pending=false;doc.Resolve(delayed)
+        check("svg5: completed nested image clears deferral",fmt.Sprint(doc.Deferred()),"0")
+        check("svg5: retried nested image paints",fmt.Sprint(countForms(delayed.Emit(delayed.Project(doc,medium),doc))),"2")
+        // SVG2 embedded content 12.3: the referencing image owns aspect fitting;
+        // 100px = 75pt, and its 2:1 source fits 100x50 / 100x100 / 200x100.
+        for _,tc:=range []struct{name,attrs string;w,h float64}{
+            {"meet",`width=100 height=100`,75,37.5},
+            {"none",`width=100 height=100 preserveAspectRatio=none`,75,75},
+            {"slice",`width=100 height=100 preserveAspectRatio="xMaxYMax slice"`,150,75},
+            {"natural",``,60,30},
+            {"width only",`width=100`,75,37.5},
+            {"height only",`height=100`,150,75},
+        } {
+            pdf:=eng.Render(inline(`<image href=logo.svg `+tc.attrs+` />`),medium)
+            found:=false
+            // Conservative bounds may expand by one LU per side: 2 * .75/64 pt.
+            for _,b:=range regexp.MustCompile(`/BBox\s*\[([^]]+)\]`).FindAllSubmatch(readable(pdf),-1) {
+                f:=strings.Fields(string(b[1]));if len(f)!=4 {continue};var box [4]float64
+                for j:=range box {box[j],_=strconv.ParseFloat(f[j],64)}
+                w,h:=box[2]-box[0],box[3]-box[1]
+                if w>=tc.w && w<=tc.w+.0234375 && h>=tc.h && h<=tc.h+.0234375 {found=true}
+            }
+            check("svg5: nested SVG aspect/auto "+tc.name,fmt.Sprint(found),"true")
+        }
+
+        markerDoc:=eng.Expand(frame+`<ul style="list-style-image:url(logo.svg)"><li>parcel</li></ul>`);markerDoc.Resolve(eng)
+        markerPr:=eng.Project(markerDoc,medium);markerTape:=port.NewCells();markerPr.DisplayList(eng,markerDoc,0,markerTape)
+        markerCount:=0;hanging:=false
+        for at:=int32(0);at<port.CellsLen(markerTape);at=displaylist.DlNext(markerTape,at) {if displaylist.DlOp(markerTape,at)==displaylist.DlImage(){markerCount++;if displaylist.DlImageX(markerTape,at)<0 {hanging=true}}}
+        check("svg5: outside image marker has one occurrence",fmt.Sprint(markerCount),"1")
+        check("svg5: outside image marker keeps its hanging glyph offset",fmt.Sprint(hanging),"true")
+        clipDoc:=eng.Expand(frame+`<style>.clip5{position:absolute;left:0;top:0;width:40px;height:20px;overflow:hidden}.clip5::before{content:url(logo.svg)}</style><span class=clip5></span>`);clipDoc.Resolve(eng)
+        clipPr:=eng.Project(clipDoc,medium);clipTape:=port.NewCells();clipPr.DisplayList(eng,clipDoc,0,clipTape);clipped:=false
+        for at:=int32(0);at<port.CellsLen(clipTape);at=displaylist.DlNext(clipTape,at){if displaylist.DlOp(clipTape,at)==displaylist.DlClipPush(){start:=displaylist.DlClipPathAt(clipTape,at);if port.CellsAt(clipTape,start+2)==0 && port.CellsAt(clipTape,start+3)==0 && port.CellsAt(clipTape,start+4)==2560 && port.CellsAt(clipTape,start+7)==1280 {clipped=true}}}
+        check("svg5: generated SVG keeps its ancestor overflow clip",fmt.Sprint(clipped),"true")
+    }
+
 	total := pass + fail
 	fmt.Printf("  engine: %d of %d (%.1f%%)\n", pass, total,
 		100*float64(pass)/float64(total))

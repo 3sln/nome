@@ -271,6 +271,120 @@ public static class Svgpaint {
         nome.Port.CellsDrop(active, mark);
         return 1;
     }
+    internal static int SgImage(nome.Port.Cells catalog, nome.Port.Cells edges, nome.Port.Cells variants, nome.Port.Cells active, int source, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells styles, nome.Port.Cells values, int el, int vw, int vh, nome.Port.Cells total, int depth, nome.Port.Cells tape) {
+        int edge = Svgref.SfEdge(edges, source, el);
+        if (edge < 0) {
+            return 1;
+        }
+        int targetSource = nome.Port.CellsAt(edges, edge + 2);
+        int target = nome.Port.CellsAt(edges, edge + 3);
+        nome.Port.Cells childAsset = nome.Port.NewCells();
+        int i = 0;
+        if ((target < 0) || (nome.Port.CellsLen(active) >= 128)) {
+            return 1;
+        }
+        while ((i + 1) < nome.Port.CellsLen(active)) {
+            if ((nome.Port.CellsAt(active, i) == targetSource) && (nome.Port.CellsAt(active, i + 1) == target)) {
+                return 1;
+            }
+            i += 2;
+        }
+        if (Svgref.SfSource(catalog, targetSource, childAsset) == 0) {
+            return 1;
+        }
+        int x = Svgstyle.SsLength(styles, values, nodes, attrs, text, el, Svgdata.SnX(), vw, 0);
+        int y = Svgstyle.SsLength(styles, values, nodes, attrs, text, el, Svgdata.SnY(), vh, 0);
+        int w = Svgstyle.SsLength(styles, values, nodes, attrs, text, el, Svgdata.SnWidth(), vw, -1);
+        int h = Svgstyle.SsLength(styles, values, nodes, attrs, text, el, Svgdata.SnHeight(), vh, -1);
+        int nw = nome.Port.CellsAt(childAsset, 2);
+        int nh = nome.Port.CellsAt(childAsset, 3);
+        int rw = nome.Port.CellsAt(childAsset, 4);
+        int rh = nome.Port.CellsAt(childAsset, 5);
+        int kx = Background.BgLength();
+        int ky = Background.BgLength();
+        nome.Port.Cells translation = nome.Port.NewCells();
+        nome.Port.Cells moved = nome.Port.NewCells();
+        nome.Port.Cells clip = nome.Port.NewCells();
+        nome.Port.Cells child = nome.Port.NewCells();
+        nome.Port.Cells bounds = nome.Port.NewCells();
+        int mark = nome.Port.CellsLen(active);
+        if (nw >= 0) {
+            nw *= 16;
+        }
+        if (nh >= 0) {
+            nh *= 16;
+        }
+        if (w < 0) {
+            kx = Background.BgAuto();
+        }
+        if (h < 0) {
+            ky = Background.BgAuto();
+        }
+        int usedW = Background.BgSize(nw, nh, rw, rh, 307200, 153600, kx, w, ky, h, 0);
+        int usedH = Background.BgSize(nw, nh, rw, rh, 307200, 153600, kx, w, ky, h, 1);
+        w = usedW;
+        h = usedH;
+        if ((w <= 0) || (h <= 0)) {
+            return 1;
+        }
+        Svgparse.SvMatrix(translation, 65536, 0, 0, 65536, x, y);
+        if (Vectorpath.VpCompose(total, translation, moved) == 0) {
+            return 0;
+        }
+        Displaylist.DlPutTransform(tape, translation);
+        SgRect(clip, 0, 0, w, h, 0, 0, 16);
+        Displaylist.DlPutCurveClip(tape, 0, clip);
+        nome.Port.CellsPush(active, targetSource);
+        nome.Port.CellsPush(active, target);
+        nome.Port.Bytes aspect = nome.Port.NewBytes();
+        int dw = w;
+        int dh = h;
+        int dx = 0;
+        int dy = 0;
+        nome.Port.Cells position = nome.Port.NewCells();
+        nome.Port.Cells positioned = nome.Port.NewCells();
+        Svgdata.SdAttr(nodes, attrs, text, el, Svgdata.SnPreserveAspectRatio(), 0, aspect);
+        int align = Svgparse.SvAspect(nome.Port.BytesBlob(aspect));
+        if ((align != 9) && ((rw > 0) && (rh > 0))) {
+            long wr = ((long) w) * ((long) rh);
+            long hr = ((long) h) * ((long) rw);
+            if (((align < 16) && (wr < hr)) || ((align >= 16) && (wr > hr))) {
+                dh = Vectorpath.VpDiv(((long) w) * ((long) rh), (long) rw);
+            } else {
+                dw = Vectorpath.VpDiv(((long) h) * ((long) rw), (long) rh);
+            }
+            dx = Vectorpath.VpDiv(((long) (w - dw)) * ((long) ((align % 16) % 3)), (long) 2);
+            dy = Vectorpath.VpDiv(((long) (h - dh)) * ((long) ((align % 16) / 3)), (long) 2);
+        }
+        if ((dw == Vectorpath.VpError()) || (dh == Vectorpath.VpError())) {
+            return 0;
+        }
+        Svgparse.SvMatrix(position, 65536, 0, 0, 65536, dx, dy);
+        if (Vectorpath.VpCompose(moved, position, positioned) == 0) {
+            return 0;
+        }
+        Displaylist.DlPutTransform(tape, position);
+        int wl = Vectorpath.VpDiv((long) dw, (long) 16);
+        int hl = Vectorpath.VpDiv((long) dh, (long) 16);
+        if ((wl > 0) && (hl > 0)) {
+            if (nome.Port.CellsAt(childAsset, 6) < 0) {
+                Displaylist.DlPutEmbeddedImage(tape, wl, hl, childAsset);
+            } else {
+                if (SgRoot(childAsset, wl, hl, catalog, edges, variants, active, targetSource, positioned, 2, depth + 1, child) == 0) {
+                    return 0;
+                }
+                if (Svgpaintbounds.SbPaintBounds(child, wl, hl, bounds) == 0) {
+                    return 0;
+                }
+                Displaylist.DlPutInstance(tape, wl, hl, bounds, child);
+            }
+        }
+        Displaylist.DlPutUntransform(tape);
+        nome.Port.CellsDrop(active, mark);
+        Displaylist.DlPutUnclip(tape);
+        Displaylist.DlPutUntransform(tape);
+        return 1;
+    }
     internal static int SgWalk(nome.Port.Cells asset, nome.Port.Cells catalog, nome.Port.Cells edges, nome.Port.Cells variants, nome.Port.Cells active, int source, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells styles, nome.Port.Cells values, int el, int vw, int vh, nome.Port.Cells parent, nome.Port.Cells matrix, int depth, nome.Port.Cells tape) {
         if ((depth > 128) || (nome.Port.CellsLen(tape) > 1048576)) {
             return 0;
@@ -305,6 +419,15 @@ public static class Svgpaint {
         if (SgName(nodes, text, el, Svgdata.SnUse()) == 1) {
             if (SgUse(asset, catalog, edges, variants, active, source, styles, values, nodes, attrs, text, el, vw, vh, computed, total, depth, tape) == 0) {
                 return 0;
+            }
+            Displaylist.DlPutUntransform(tape);
+            return 1;
+        }
+        if (SgName(nodes, text, el, Svgdata.SnImage()) == 1) {
+            if (nome.Port.CellsAt(computed, 11) == 0) {
+                if (SgImage(catalog, edges, variants, active, source, nodes, attrs, text, styles, values, el, vw, vh, total, depth, tape) == 0) {
+                    return 0;
+                }
             }
             Displaylist.DlPutUntransform(tape);
             return 1;
@@ -384,7 +507,7 @@ public static class Svgpaint {
         Displaylist.DlPutUntransform(tape);
         return 1;
     }
-    public static int SgPaint(nome.Port.Cells asset, int width, int height, nome.Port.Cells tape) {
+    internal static int SgRoot(nome.Port.Cells asset, int width, int height, nome.Port.Cells catalog, nome.Port.Cells edges, nome.Port.Cells variants, nome.Port.Cells active, int source, nome.Port.Cells upstream, int mode, int depth, nome.Port.Cells tape) {
         nome.Port.CellsDrop(tape, 0);
         if (((width <= 0) || (height <= 0)) || ((width > 8388608) || (height > 8388608))) {
             return 0;
@@ -399,29 +522,29 @@ public static class Svgpaint {
         nome.Port.Cells bases = nome.Port.NewCells();
         nome.Port.Cells computed = nome.Port.NewCells();
         nome.Port.Cells clip = nome.Port.NewCells();
-        nome.Port.Cells catalog = nome.Port.NewCells();
-        nome.Port.Cells edges = nome.Port.NewCells();
-        nome.Port.Cells variants = nome.Port.NewCells();
-        nome.Port.Cells active = nome.Port.NewCells();
-        nome.Port.Bytes @base = nome.Port.NewBytes();
         nome.Port.Bytes transform = nome.Port.NewBytes();
         nome.Port.Cells local = nome.Port.NewCells();
         nome.Port.Cells total = nome.Port.NewCells();
+        nome.Port.Cells fitted = nome.Port.NewCells();
         int root = Svgasset.SaUnpack(asset, nodes, attrs, text, styles, values);
-        int mode = 0;
         int clipped = 1;
+        int forcedAspect = -1;
         if (root < 0) {
             return 0;
         }
-        mode = Svgref.SfContext(asset, @base, catalog, edges, variants);
-        nome.Port.CellsPush(active, 0);
-        nome.Port.CellsPush(active, root);
+        if (depth > 64) {
+            return 1;
+        }
         Svgparse.SvMatrix(identity, 65536, 0, 0, 65536, 0, 0);
         Svgstyle.SsCompute(styles, values, root, nome.Port.NewCells(), computed, nome.Port.NewCells());
         if (nome.Port.CellsAt(computed, 10) == 1) {
             return 1;
         }
-        if (Svgparse.SvViewport(nodes, attrs, text, root, width * 16, height * 16, viewport, bases) == 0) {
+        // SVG2 embedded content: the image owns aspect fitting; its SVG root uses none.
+        if (mode == 2) {
+            forcedAspect = 9;
+        }
+        if (Svgparse.SvViewportFit(nodes, attrs, text, root, width * 16, height * 16, forcedAspect, viewport, bases) == 0) {
             return 0;
         }
         if ((mode == 1) && (nome.Port.CellsAt(computed, 12) == 1)) {
@@ -438,11 +561,14 @@ public static class Svgpaint {
         if (Vectorpath.VpCompose(local, viewport, total) == 0) {
             return 0;
         }
+        if (Vectorpath.VpCompose(upstream, total, fitted) == 0) {
+            return 0;
+        }
         if (nome.Port.BytesLen(transform) > 0) {
             Displaylist.DlPutTransform(tape, local);
         }
         Displaylist.DlPutTransform(tape, viewport);
-        if (SgChildren(asset, catalog, edges, variants, active, 0, nodes, attrs, text, styles, values, root, nome.Port.CellsAt(bases, 0), nome.Port.CellsAt(bases, 1), computed, total, 0, tape) == 0) {
+        if (SgChildren(asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, root, nome.Port.CellsAt(bases, 0), nome.Port.CellsAt(bases, 1), computed, fitted, depth, tape) == 0) {
             nome.Port.CellsDrop(tape, 0);
             return 0;
         }
@@ -454,5 +580,21 @@ public static class Svgpaint {
             Displaylist.DlPutUnclip(tape);
         }
         return 1;
+    }
+    public static int SgPaint(nome.Port.Cells asset, int width, int height, nome.Port.Cells tape) {
+        nome.Port.Cells catalog = nome.Port.NewCells();
+        nome.Port.Cells edges = nome.Port.NewCells();
+        nome.Port.Cells variants = nome.Port.NewCells();
+        nome.Port.Cells active = nome.Port.NewCells();
+        nome.Port.Cells identity = nome.Port.NewCells();
+        nome.Port.Bytes @base = nome.Port.NewBytes();
+        int mode = Svgref.SfContext(asset, @base, catalog, edges, variants);
+        if (nome.Port.CellsLen(asset) < 12) {
+            return 0;
+        }
+        nome.Port.CellsPush(active, 0);
+        nome.Port.CellsPush(active, nome.Port.CellsAt(asset, 6));
+        Svgparse.SvMatrix(identity, 65536, 0, 0, 65536, 0, 0);
+        return SgRoot(asset, width, height, catalog, edges, variants, active, 0, identity, mode, 0, tape);
     }
 }

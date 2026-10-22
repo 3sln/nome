@@ -805,4 +805,39 @@ public final class Resolveplan {
         }
         return rpImportsBase(src, toks, rules, docbase, chain, parent, ly, lytext, rows, text);
     }
+    public static int rpCssNatural(nome.Port.Cells info, byte[] kind, int el, int prop, int nth, int pseudo, int density, nome.Port.Cells out) {
+        nome.Port.Cells meta = nome.Port.newCells();
+        int prefix = Imagemeta.imOpen(out, Imagemeta.imCssMagic(), meta);
+        int den = density;
+        int nw = -1;
+        int nh = -1;
+        if (den <= 0) {
+            den = Srcset.ssOne();
+        }
+        if ((nome.Port.blobLen(kind) > 0) && (nome.Port.cellsLen(info) >= 6)) {
+            nw = rpDensity(nome.Port.cellsAt(info, 0), den);
+            nh = rpDensity(nome.Port.cellsAt(info, 1), den);
+            if (nome.Port.cellsLen(info) >= 12) {
+                if (nw < 0) {
+                    nw = 0;
+                }
+                if (nh < 0) {
+                    nh = 0;
+                }
+                nome.Port.cellsPush(meta, prefix / 6);
+                nome.Port.cellsPush(meta, rpDensity(nome.Port.cellsAt(info, 2), den));
+                nome.Port.cellsPush(meta, rpDensity(nome.Port.cellsAt(info, 3), den));
+                nome.Port.cellsPush(meta, nome.Port.cellsAt(info, 4));
+                nome.Port.cellsPush(meta, nome.Port.cellsAt(info, 5));
+            }
+        }
+        nome.Port.cellsPush(out, el);
+        nome.Port.cellsPush(out, prop);
+        nome.Port.cellsPush(out, nth);
+        nome.Port.cellsPush(out, pseudo);
+        nome.Port.cellsPush(out, nw);
+        nome.Port.cellsPush(out, nh);
+        Imagemeta.imClose(out, Imagemeta.imCssMagic(), meta);
+        return 0;
+    }
 }
