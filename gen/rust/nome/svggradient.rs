@@ -6,6 +6,7 @@ use crate::nome::lu::*;
 use crate::nome::svgdata::*;
 use crate::nome::svgparse::*;
 use crate::nome::svgstyle::*;
+use crate::nome::vectorbounds::*;
 use crate::nome::vectorpath::*;
 
 pub fn gr_find(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, raw: &[u8]) -> i32 {
@@ -263,7 +264,7 @@ pub fn gr_resolve(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells
     if sv_transform(&(transform)[..], matrix) == 0 {
         return 0;
     }
-    if vp_bounds(path, 0, bounds) == 0 {
+    if vb_bounds(path, bounds) == 0 {
         return 0;
     }
     let mut bx: i32 = 1024;
@@ -354,14 +355,16 @@ pub fn gr_resolve(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells
                 let offset: &mut Vec<u8> = &mut Vec::<u8>::new();
                 let computed: &mut crate::port::Cells = &mut crate::port::Cells::new();
                 let inherited: &mut crate::port::Cells = &mut crate::port::Cells::new();
-                ss_compute(styles, values, crate::port::cells_at(chain, i), &mut crate::port::Cells::new(), inherited, &mut crate::port::Cells::new());
+                ss_source_compute(nodes, styles, values, crate::port::cells_at(chain, i), inherited);
                 ss_compute(styles, values, child, inherited, computed, &mut crate::port::Cells::new());
                 sd_attr(nodes, attrs, text, child, sn_offset(), 0, offset);
                 let mut color: i32 = crate::port::cells_at(computed, 22);
+                let mut stop_alpha: i32 = crate::port::cells_at(computed, 23);
                 if color == ss_current() {
                     color = crate::port::cells_at(computed, 0);
+                    stop_alpha = vp_div((stop_alpha as i64) * (crate::port::cells_at(computed, 31) as i64), 65536 as i64);
                 }
-                gr_stop(stops, ss_scalar(&(offset)[..], 0), color, crate::port::cells_at(computed, 23));
+                gr_stop(stops, ss_scalar(&(offset)[..], 0), color, stop_alpha);
             }
             child = node_at(nodes, child, nf_next());
         }

@@ -400,7 +400,7 @@ pub fn pg_masks(tape: &mut crate::port::Cells, mut out: &mut crate::port::Cells,
     }
     return 0;
 }
-pub fn pg_resources(tape: &mut crate::port::Cells, masks: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+pub fn pg_resources(tape: &mut crate::port::Cells, masks: &mut crate::port::Cells, extra: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     let mut at: i32 = 0;
     let mut found: i32 = 0;
     while at < crate::port::cells_len(tape) {
@@ -419,7 +419,7 @@ pub fn pg_resources(tape: &mut crate::port::Cells, masks: &mut crate::port::Cell
     if found == 1 {
         pg_word(out, 32);
     }
-    if crate::port::cells_len(masks) > 0 {
+    if (crate::port::cells_len(masks) > 0) || (crate::port::cells_len(extra) > 0) {
         pg_word(out, 33);
         at = 0;
         while at < crate::port::cells_len(masks) {
@@ -429,6 +429,11 @@ pub fn pg_resources(tape: &mut crate::port::Cells, masks: &mut crate::port::Cell
             pw_ref(out, crate::port::cells_at(masks, at + 1));
             pg_word(out, 35);
             at += 2;
+        }
+        let mut ei: i32 = 0;
+        while ei < crate::port::cells_len(extra) {
+            crate::port::cells_push(out, crate::port::cells_at(extra, ei));
+            ei += 1;
         }
         pg_word(out, 32);
     }
@@ -444,10 +449,13 @@ pub fn pg_transparent(tape: &mut crate::port::Cells) -> i32 {
                 return 1;
             }
         }
-        if op == 7 {
+        if (op == 7) || (op == 18) {
             if crate::port::cells_at(tape, at + 2) < 255 {
                 return 1;
             }
+        }
+        if op == 21 {
+            return 1;
         }
         if op == 10 {
             if (crate::port::cells_at(tape, at + 4) < -16777216) || (crate::port::cells_at(tape, at + 4) >= 0) {

@@ -10,6 +10,7 @@ import (
 	"nome/svgdata"
 	"nome/svgparse"
 	"nome/svgstyle"
+	"nome/vectorbounds"
 	"nome/vectorpath"
 )
 
@@ -275,7 +276,7 @@ func GrResolve(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *p
 	if svgparse.SvTransform(port.BytesBlob(transform), matrix) == 0 {
 		return 0
 	}
-	if vectorpath.VpBounds(path, 0, bounds) == 0 {
+	if vectorbounds.VbBounds(path, bounds) == 0 {
 		return 0
 	}
 	var bx int32 = 1024
@@ -366,14 +367,16 @@ func GrResolve(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *p
 				var offset *port.Bytes = port.NewBytes()
 				var computed *port.Cells = port.NewCells()
 				var inherited *port.Cells = port.NewCells()
-				svgstyle.SsCompute(styles, values, port.CellsAt(chain, i), port.NewCells(), inherited, port.NewCells())
+				svgstyle.SsSourceCompute(nodes, styles, values, port.CellsAt(chain, i), inherited)
 				svgstyle.SsCompute(styles, values, child, inherited, computed, port.NewCells())
 				svgdata.SdAttr(nodes, attrs, text, child, svgdata.SnOffset(), 0, offset)
 				var color int32 = port.CellsAt(computed, 22)
+				var stopAlpha int32 = port.CellsAt(computed, 23)
 				if color == svgstyle.SsCurrent() {
 					color = port.CellsAt(computed, 0)
+					stopAlpha = vectorpath.VpDiv(int64(stopAlpha)*int64(port.CellsAt(computed, 31)), int64(65536))
 				}
-				grStop(stops, svgstyle.SsScalar(port.BytesBlob(offset), 0), color, port.CellsAt(computed, 23))
+				grStop(stops, svgstyle.SsScalar(port.BytesBlob(offset), 0), color, stopAlpha)
 			}
 			child = dom.NodeAt(nodes, child, dom.NfNext())
 		}

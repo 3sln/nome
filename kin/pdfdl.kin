@@ -27,7 +27,8 @@
 ;; and not with the operators. A law asserts that each of the three writes
 ;; NOTHING, so landing them fails a law rather than needing this paragraph read.
 (ns nome.pdfdl
-  (:require [nome.pdfgradient :refer [pg-paint pg-masks pg-resources pg-transparent]]
+  (:require [nome.pdfsvgstate :refer [ps-resources ps-open ps-close ps-group]]
+            [nome.pdfgradient :refer [pg-paint pg-masks pg-resources pg-transparent]]
             [nome.lang :refer [I32 I64 Cells Blob i64 i32 new-cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
                                cells-set blob-u8]]
@@ -1136,6 +1137,16 @@
                 (if (== vector-op (dl-untransform))
                   (do (pd-op1 out 81) (set wrote (+ wrote 1)))
                   (set wrote (+ wrote (pd-vector tape at height out)))))))
+          (if (== (dl-op tape at) 18) (ps-open out 0 (dl-arg tape at 0)))
+          (if (== (dl-op tape at) 19) (ps-close out))
+          (if (== (dl-op tape at) 21)
+            (do (pd-op1 out 113)
+                (pw-lu out (dl-arg tape at 2)) (pd-sp out) (pw-int out 0) (pd-sp out) (pw-int out 0) (pd-sp out)
+                (pw-lu out (dl-arg tape at 3)) (pd-sp out) (pw-int out 0) (pd-sp out)
+                (pw-lu out (- height (dl-arg tape at 3))) (pd-sp out) (pd-op2 out 99 109)
+                (ps-open out 1 at)
+                (pd-image-name out (dl-arg tape at 0)) (pd-sp out) (pd-op2 out 68 111)
+                (ps-close out) (pd-op1 out 81)))
           (if (== (dl-op tape at) 17) (set wrote (+ wrote (pg-paint tape at height out))))
           (if (== (dl-op tape at) (dl-fill))
             (do (let [^I32 opened (pd-translucent-open
@@ -1944,8 +1955,9 @@
   (let [^Cells body (new-cells) ^I32 w (pd-image-cell images id 2) ^I32 h (pd-image-cell images id 3)]
     (if (or (<= w 0) (<= h 0)) (return -1))
     (pd-ops tape h images 0 0 (new-cells) body (new-cells) (new-cells) 0 (new-cells))
-    (let [^Cells masks (new-cells)]
+    (let [^Cells masks (new-cells) ^Cells extra (new-cells)]
       (pg-masks tape out xref masks)
+      (ps-resources tape xobjects extra)
     (let [^I32 obj (pw-open out xref)]
       (pw-dict-open out) (pw-space out) (pd-n-form out) (pw-space out)
       (pw-array-open out)
@@ -1965,11 +1977,12 @@
       (pw-space out) (pw-int out 0) (pw-space out) (pw-int out 0) (pw-space out)
       (pd-form-scale out h)
       (pw-space out) (pw-int out 0) (pw-space out) (pw-int out 0) (pw-array-close out) (pw-space out)
+      (if (== (pd-image-cell images id 7) -2) (ps-group out))
       (pd-n-resources out) (pw-dict-open out)
-      (pg-resources tape masks out)
+      (pg-resources tape masks extra out)
       (let [^:mut ^I32 at 0 ^Cells named (new-cells)]
         (while (< at (cells-len tape))
-          (do (if (== (dl-op tape at) (dl-image))
+          (do (if (or (== (dl-op tape at) (dl-image)) (== (dl-op tape at) 21))
                 (let [^I32 picture (dl-image-id tape at) ^I32 object (pd-xobject-of xobjects picture) ^:mut ^I32 seen 0 ^:mut ^I32 j 0]
                   (if (< object 0) (return -1))
                   (while (< j (cells-len named)) (do (if (== (cells-at named j) picture) (set seen 1)) (set j (+ j 1))))
@@ -2847,6 +2860,7 @@
           (while (< im (quot (cells-len images) (pd-image-stride)))
             (do (if (== (pd-image-cell images im 6) (pd-kind-vector))
                   (let [^Cells vector-tape (new-cells)]
+                    (if (== (pd-image-cell images im 7) -2) (set transparency 1))
                     (pd-copy vector-tape imgbytes (pd-image-cell images im 0) (pd-image-cell images im 1))
                     (if (== (pg-transparent vector-tape) 1) (set transparency 1)))
                   (if (> (pd-image-cell images im 11) 0) (set transparency 1)))

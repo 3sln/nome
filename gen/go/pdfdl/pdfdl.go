@@ -17,6 +17,7 @@ import (
 	"nome/pdfgradient"
 	"nome/pdfimage"
 	"nome/pdfprofile"
+	"nome/pdfsvgstate"
 	"nome/pdfwrite"
 	"nome/pngread"
 	"nome/port"
@@ -1216,6 +1217,34 @@ func PdTaggedOps(tape *port.Cells, height int32, images *port.Cells, tbase int32
 				wrote += pdVector(tape, at, height, out)
 			}
 		}
+		if displaylist.DlOp(tape, at) == 18 {
+			pdfsvgstate.PsOpen(out, 0, displaylist.DlArg(tape, at, 0))
+		}
+		if displaylist.DlOp(tape, at) == 19 {
+			pdfsvgstate.PsClose(out)
+		}
+		if displaylist.DlOp(tape, at) == 21 {
+			pdOp1(out, 113)
+			pdfwrite.PwLu(out, displaylist.DlArg(tape, at, 2))
+			pdSp(out)
+			pdfwrite.PwInt(out, 0)
+			pdSp(out)
+			pdfwrite.PwInt(out, 0)
+			pdSp(out)
+			pdfwrite.PwLu(out, displaylist.DlArg(tape, at, 3))
+			pdSp(out)
+			pdfwrite.PwInt(out, 0)
+			pdSp(out)
+			pdfwrite.PwLu(out, height-displaylist.DlArg(tape, at, 3))
+			pdSp(out)
+			pdOp2(out, 99, 109)
+			pdfsvgstate.PsOpen(out, 1, at)
+			pdImageName(out, displaylist.DlArg(tape, at, 0))
+			pdSp(out)
+			pdOp2(out, 68, 111)
+			pdfsvgstate.PsClose(out)
+			pdOp1(out, 81)
+		}
 		if displaylist.DlOp(tape, at) == 17 {
 			wrote += pdfgradient.PgPaint(tape, at, height, out)
 		}
@@ -2258,7 +2287,9 @@ func pdVectorForm(images *port.Cells, id int32, xobjects *port.Cells, tape *port
 	}
 	PdOps(tape, h, images, 0, 0, port.NewCells(), body, port.NewCells(), port.NewCells(), 0, port.NewCells())
 	var masks *port.Cells = port.NewCells()
+	var extra *port.Cells = port.NewCells()
 	pdfgradient.PgMasks(tape, out, xref, masks)
+	pdfsvgstate.PsResources(tape, xobjects, extra)
 	var obj int32 = pdfwrite.PwOpen(out, xref)
 	pdfwrite.PwDictOpen(out)
 	pdfwrite.PwSpace(out)
@@ -2307,13 +2338,16 @@ func pdVectorForm(images *port.Cells, id int32, xobjects *port.Cells, tape *port
 	pdfwrite.PwInt(out, 0)
 	pdfwrite.PwArrayClose(out)
 	pdfwrite.PwSpace(out)
+	if pdImageCell(images, id, 7) == -2 {
+		pdfsvgstate.PsGroup(out)
+	}
 	pdNResources(out)
 	pdfwrite.PwDictOpen(out)
-	pdfgradient.PgResources(tape, masks, out)
+	pdfgradient.PgResources(tape, masks, extra, out)
 	var at int32 = 0
 	var named *port.Cells = port.NewCells()
 	for at < port.CellsLen(tape) {
-		if displaylist.DlOp(tape, at) == displaylist.DlImage() {
+		if (displaylist.DlOp(tape, at) == displaylist.DlImage()) || (displaylist.DlOp(tape, at) == 21) {
 			var picture int32 = displaylist.DlImageId(tape, at)
 			var object int32 = pdXobjectOf(xobjects, picture)
 			var seen int32 = 0
@@ -3273,6 +3307,9 @@ func PdDocumentBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, f
 		for im < (port.CellsLen(images) / PdImageStride()) {
 			if pdImageCell(images, im, 6) == PdKindVector() {
 				var vectorTape *port.Cells = port.NewCells()
+				if pdImageCell(images, im, 7) == -2 {
+					transparency = 1
+				}
 				pdCopy(vectorTape, imgbytes, pdImageCell(images, im, 0), pdImageCell(images, im, 1))
 				if pdfgradient.PgTransparent(vectorTape) == 1 {
 					transparency = 1

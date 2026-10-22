@@ -1,0 +1,63 @@
+(ns nome.svgalternative
+ (:require [nome.lang :refer [I32 Cells Blob Blobs Bytes new-cells new-bytes blobs-len blobs-at bytes-blob bytes-len]]
+           [nome.port :refer [cells-at cells-len cells-push blob-len]]
+           [nome.dom :refer [node-at nf-first nf-next nf-start nf-span nf-kind nk-text attr-at af-value af-value-span]]
+           [nome.svgdata :refer [sd-attr-index sd-attr sd-is sd-blob-is sn-title sn-aria-label sn-role sn-presentation sn-none sn-aria-hidden sn-true]]
+           [nome.svgasset :refer [sa-decode sa-unpack sa-copy]]
+           [nome.imagemeta :refer [im-prefix im-close im-svg-alt-magic]]
+           [nome.dlbuild :refer [im-id]]
+           [nome.tagged :refer [st-owner st-svg-alt]]
+           [kin.lang :refer [defn return let set while if do + - * < > <= >= == != and or]]))
+(defn ^I32 sl-label [^Cells asset ^:mut ^Cells label]
+ (let [^Cells n (new-cells) ^Cells a (new-cells) ^Cells t (new-cells) ^Bytes role (new-bytes) ^Bytes hidden (new-bytes)
+       ^I32 root (sa-unpack asset n a t (new-cells) (new-cells)) ^:mut ^I32 child -1]
+  (if (< root 0) (return 0))
+  (sd-attr n a t root (sn-role) 0 role)
+  (sd-attr n a t root (sn-aria-hidden) 0 hidden)
+  (if (== (sd-blob-is (bytes-blob hidden) 0 (bytes-len hidden) (sn-true)) 1) (return -1))
+  (if (or (== (sd-blob-is (bytes-blob role) 0 (bytes-len role) (sn-presentation)) 1)
+          (== (sd-blob-is (bytes-blob role) 0 (bytes-len role) (sn-none)) 1)) (return -1))
+  (let [^I32 aria-attr (sd-attr-index n a t root (sn-aria-label) 0)]
+    (if (>= aria-attr 0)
+      (if (> (attr-at a aria-attr (af-value-span)) 0)
+        (do (sa-copy t (attr-at a aria-attr (af-value)) (attr-at a aria-attr (af-value-span)) label)
+            (return (cells-len label))))))
+  (set child (node-at n root (nf-first)))
+  (while (>= child 0)
+   (do (if (== (sd-is t (node-at n child (nf-start)) (node-at n child (nf-span)) (sn-title)) 1)
+     (let [^:mut ^I32 text-node (node-at n child (nf-first))]
+      (while (>= text-node 0)
+       (do (if (== (node-at n text-node (nf-kind)) (nk-text)) (sa-copy t (node-at n text-node (nf-start)) (node-at n text-node (nf-span)) label))
+           (set text-node (node-at n text-node (nf-next)))))))
+    (set child (node-at n child (nf-next)))))
+  (return (cells-len label))))
+(defn ^:pub ^I32 sl-prepare [^Blobs pictures ^:mut ^Cells prepared]
+ (let [^I32 end (cells-len prepared) ^Cells metadata (new-cells) ^Cells seen (new-cells) ^:mut ^I32 at 0]
+  (while (< (+ at 7) end)
+   (let [^I32 id (cells-at prepared at) ^I32 count (cells-at prepared (+ at 3)) ^:mut ^I32 i 0 ^:mut ^I32 known 0]
+    (if (or (< count 0) (> count (- end at 8))) (return 0))
+    (while (< i (cells-len seen)) (do (if (== (cells-at seen i) id) (set known 1)) (set i (+ i 1))))
+    (if (and (== known 0) (and (>= id 0) (< (+ (* id 3) 2) (blobs-len pictures))))
+     (let [^Blob raw (blobs-at pictures (+ (* id 3) 2)) ^Cells asset (new-cells) ^Cells label (new-cells)]
+      (cells-push seen id)
+      (if (== (sa-decode raw asset) 1)
+       (let [^I32 result (sl-label asset label)]
+        (if (or (< result 0) (> (cells-len label) 0))
+         (do (if (> (+ (cells-len metadata) (cells-len label)) 1048576) (return 0))
+          (cells-push metadata id) (cells-push metadata result) (cells-push metadata (cells-len label))
+          (sa-copy label 0 (cells-len label) metadata)))))))
+    (set at (+ at 8 count))))
+  (im-close prepared (im-svg-alt-magic) metadata)) (return 1))
+(defn ^:pub ^I32 sl-apply [^Cells prepared ^Cells images ^:mut ^Cells tags]
+ (if (== (cells-len tags) 0) (return 0))
+ (let [^I32 prefix (im-prefix prepared (im-svg-alt-magic)) ^I32 end (- (cells-len prepared) 2) ^:mut ^I32 box 0]
+  (if (>= prefix end) (return 0))
+  (while (< box (cells-at tags 1))
+   (let [^I32 id (im-id images box) ^I32 owner (st-owner tags box) ^:mut ^I32 at prefix]
+    (while (< (+ at 2) end)
+     (let [^I32 count (cells-at prepared (+ at 2)) ^Cells label (new-cells)]
+      (if (or (< count 0) (> count (- end at 3))) (return 0))
+      (if (and (>= owner 0) (== (cells-at prepared at) id))
+       (do (sa-copy prepared (+ at 3) count label)
+        (if (< (cells-at prepared (+ at 1)) 0) (st-svg-alt tags owner label 1) (st-svg-alt tags owner label 0))))
+      (set at (+ at 3 count)))) (set box (+ box 1))))) (return 1))

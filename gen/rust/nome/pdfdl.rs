@@ -14,6 +14,7 @@ use crate::nome::pdffont::*;
 use crate::nome::pdfgradient::*;
 use crate::nome::pdfimage::*;
 use crate::nome::pdfprofile::*;
+use crate::nome::pdfsvgstate::*;
 use crate::nome::pdfwrite::*;
 use crate::nome::pngread::*;
 use crate::nome::raster::*;
@@ -1147,6 +1148,34 @@ pub fn pd_tagged_ops(tape: &mut crate::port::Cells, height: i32, images: &mut cr
                 wrote += pd_vector(tape, at, height, out);
             }
         }
+        if dl_op(tape, at) == 18 {
+            ps_open(out, 0, dl_arg(tape, at, 0));
+        }
+        if dl_op(tape, at) == 19 {
+            ps_close(out);
+        }
+        if dl_op(tape, at) == 21 {
+            pd_op1(out, 113);
+            pw_lu(out, dl_arg(tape, at, 2));
+            pd_sp(out);
+            pw_int(out, 0);
+            pd_sp(out);
+            pw_int(out, 0);
+            pd_sp(out);
+            pw_lu(out, dl_arg(tape, at, 3));
+            pd_sp(out);
+            pw_int(out, 0);
+            pd_sp(out);
+            pw_lu(out, height - dl_arg(tape, at, 3));
+            pd_sp(out);
+            pd_op2(out, 99, 109);
+            ps_open(out, 1, at);
+            pd_image_name(out, dl_arg(tape, at, 0));
+            pd_sp(out);
+            pd_op2(out, 68, 111);
+            ps_close(out);
+            pd_op1(out, 81);
+        }
         if dl_op(tape, at) == 17 {
             wrote += pg_paint(tape, at, height, out);
         }
@@ -2152,7 +2181,9 @@ pub(crate) fn pd_vector_form(images: &mut crate::port::Cells, id: i32, xobjects:
     }
     pd_ops(tape, h, images, 0, 0, &mut crate::port::Cells::new(), body, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, &mut crate::port::Cells::new());
     let masks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let extra: &mut crate::port::Cells = &mut crate::port::Cells::new();
     pg_masks(tape, out, xref, masks);
+    ps_resources(tape, xobjects, extra);
     let obj: i32 = pw_open(out, xref);
     pw_dict_open(out);
     pw_space(out);
@@ -2201,13 +2232,16 @@ pub(crate) fn pd_vector_form(images: &mut crate::port::Cells, id: i32, xobjects:
     pw_int(out, 0);
     pw_array_close(out);
     pw_space(out);
+    if pd_image_cell(images, id, 7) == -2 {
+        ps_group(out);
+    }
     pd_n_resources(out);
     pw_dict_open(out);
-    pg_resources(tape, masks, out);
+    pg_resources(tape, masks, extra, out);
     let mut at: i32 = 0;
     let named: &mut crate::port::Cells = &mut crate::port::Cells::new();
     while at < crate::port::cells_len(tape) {
-        if dl_op(tape, at) == dl_image() {
+        if (dl_op(tape, at) == dl_image()) || (dl_op(tape, at) == 21) {
             let picture: i32 = dl_image_id(tape, at);
             let object: i32 = pd_xobject_of(xobjects, picture);
             let mut seen: i32 = 0;
@@ -3149,6 +3183,9 @@ pub fn pd_document_body(streams: &mut crate::port::Cells, index: &mut crate::por
         while im < (crate::port::cells_len(images) / pd_image_stride()) {
             if pd_image_cell(images, im, 6) == pd_kind_vector() {
                 let vector_tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                if pd_image_cell(images, im, 7) == -2 {
+                    transparency = 1;
+                }
                 pd_copy(vector_tape, imgbytes, pd_image_cell(images, im, 0), pd_image_cell(images, im, 1));
                 if pg_transparent(vector_tape) == 1 {
                     transparency = 1;

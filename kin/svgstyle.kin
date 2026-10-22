@@ -6,7 +6,7 @@
   (:require [nome.lang :refer [I32 I64 i64 Blob Bytes Cells new-cells new-bytes bytes-push bytes-len bytes-blob]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set blob-len blob-u8]]
             [nome.dom :refer [node-at node-put node-count attr-at nf-start nf-span nf-kind nk-element nf-first nf-last nf-next nf-parent nf-prev nf-ns nf-attrs af-name af-name-span af-value af-value-span af-next af-ns]]
-            [nome.svgdata :refer [sd-is sd-blob-is sd-fold-is sd-text sd-attr sd-white sn-style sn-auto sn-inherit sn-initial sn-unset sn-none sn-current-color sn-nonzero sn-evenodd sn-butt sn-round sn-square sn-miter sn-bevel sn-hidden sn-collapse sn-visible sn-color sn-fill sn-stroke sn-stroke-width sn-fill-rule sn-stroke-linecap sn-stroke-linejoin sn-stroke-miterlimit sn-stroke-dasharray sn-stroke-dashoffset sn-display sn-visibility sn-overflow sn-x sn-y sn-width sn-height sn-cx sn-cy sn-r sn-rx sn-ry sn-stop-color sn-stop-opacity]]
+            [nome.svgdata :refer [sd-is sd-blob-is sd-fold-is sd-text sd-attr sd-white sn-style sn-auto sn-inherit sn-initial sn-unset sn-none sn-current-color sn-nonzero sn-evenodd sn-butt sn-round sn-square sn-miter sn-bevel sn-hidden sn-collapse sn-visible sn-color sn-fill sn-stroke sn-stroke-width sn-fill-rule sn-stroke-linecap sn-stroke-linejoin sn-stroke-miterlimit sn-stroke-dasharray sn-stroke-dashoffset sn-display sn-visibility sn-overflow sn-x sn-y sn-width sn-height sn-cx sn-cy sn-r sn-rx sn-ry sn-stop-color sn-stop-opacity sn-fill-opacity sn-stroke-opacity sn-opacity sn-clip-reference sn-clip-rule]]
             [nome.svgparse :refer [sv-length sv-numbers sv-gap]]
             [nome.svgpath :refer [sp-number]]
             [nome.vectorpath :refer [vp-error vp-div]]
@@ -15,7 +15,7 @@
             [nome.sheet :refer [build build-style rule-count rule-at rk-style rf-kind rf-sel rf-sel-len rf-first-decl decl-at df-name df-value df-value-end df-next df-important]]
             [nome.selectors :refer [selector-count selector-at sel-member-spec]]
             [kin.lang :refer [defn declarefn defdata return let set while if do comment + - * quot rem < > <= >= == != and or]]))
-(defn ^:pub ^I32 ss-stride [] (return 24))
+(defn ^:pub ^I32 ss-stride [] (return 32))
 (defn ^:pub ^I32 ss-prop [^I32 i]
   (if (== i 0) (return (sn-color)))
   (if (== i 1) (return (sn-fill)))
@@ -41,15 +41,23 @@
   (if (== i 21) (return (sn-ry)))
   (if (== i 22) (return (sn-stop-color)))
   (if (== i 23) (return (sn-stop-opacity)))
+  (if (== i 24) (return (sn-fill-opacity)))
+  (if (== i 25) (return (sn-stroke-opacity)))
+  (if (== i 26) (return (sn-opacity)))
+  (if (== i 27) (return (sn-clip-reference)))
+  (if (== i 28) (return (sn-clip-rule)))
+  (if (== i 29) (return (sn-fill)))
+  (if (== i 30) (return (sn-stroke)))
+  (if (== i 31) (return (sn-color)))
   (return -1))
 (defn ^:pub ^I32 ss-current [] (return 2147483646))
 (defn ^:pub ^I32 ss-default [^I32 p]
-  (if (== p 23) (return 65536))
+  (if (or (>= p 29) (or (== p 23) (and (>= p 24) (<= p 26)))) (return 65536))
   (if (or (== p 22) (or (== p 0) (== p 1))) (return -16777216))
   (if (== p 3) (return 1024)) (if (== p 7) (return 262144))
   (if (== p 8) (return -1)) (return 0))
 (defn ^I32 ss-inherited [^I32 p]
-  (if (or (== p 10) (>= p 12)) (return 0)) (return 1))
+  (if (or (== p 10) (or (and (>= p 12) (<= p 23)) (or (== p 26) (== p 27)))) (return 0)) (return 1))
 (defn ^:pub ^I32 ss-word [^Blob b ^I32 word]
   (return (sd-fold-is b 0 (blob-len b) word)))
 (defn ^:pub ^I32 ss-scalar [^Blob b ^I32 fallback]
@@ -66,17 +74,31 @@
   (if (== (ss-word b (sn-initial)) 1) (return (ss-default p)))
   (if (== (ss-word b (sn-unset)) 1)
     (do (if (== (ss-inherited p) 1) (return parent)) (return (ss-default p))))
-  (if (and (or (== p 1) (== p 2)) (>= (blob-len b) 5))
+  (if (>= p 29)
+    (do (if (and (< p 31) (== (ss-word b (sn-none)) 1)) (return 65536))
+        (if (== (ss-word b (sn-current-color)) 1) (do (if (== p 31) (return parent)) (return (ss-current))))
+        (if (and (< p 31) (>= (blob-len b) 5))
+          (if (and (== (blob-u8 b 0) 117) (== (blob-u8 b 3) 40)) (return 65536)))
+        (let [^Cells alpha-tokens (new-cells) ^Cells alpha-rgba (new-cells)]
+          (css-tokenize alpha-tokens b)
+          (parse-color alpha-rgba (new-cells) (new-cells) (new-cells) (new-cells) b alpha-tokens)
+          (if (!= (cells-len alpha-rgba) 4) (return (vp-error)))
+          (return (vp-div (* (i64 (cells-at alpha-rgba 3)) (i64 65536)) (i64 (alpha-one)))))))
+  (if (and (or (or (== p 1) (== p 2)) (== p 27)) (>= (blob-len b) 5))
     (if (and (== (blob-u8 b 0) 117) (== (blob-u8 b 3) 40)) (return 1)))
-  (if (== p 23) (return (ss-scalar b (vp-error))))
+  (if (== p 27) (do (if (== (ss-word b (sn-none)) 1) (return 0)) (return (vp-error))))
+  (if (or (== p 23) (and (>= p 24) (<= p 26)))
+    (let [^:mut ^I32 alpha (ss-scalar b (vp-error))]
+      (if (== alpha (vp-error)) (return alpha))
+      (if (< alpha 0) (set alpha 0)) (if (> alpha 65536) (set alpha 65536)) (return alpha)))
   (if (or (<= p 2) (== p 22))
-    (do (if (== (ss-word b (sn-none)) 1) (if (> p 0) (return 0)))
+    (do (if (== (ss-word b (sn-none)) 1) (if (or (== p 1) (== p 2)) (return 0)))
         (if (== (ss-word b (sn-current-color)) 1) (do (if (== p 0) (return parent)) (return (ss-current))))
         (let [^Cells tokens (new-cells) ^Cells rgba (new-cells)]
           (css-tokenize tokens b)
           (parse-color rgba (new-cells) (new-cells) (new-cells) (new-cells) b tokens)
           (if (!= (cells-len rgba) 4) (return (vp-error)))
-          (if (!= (cells-at rgba 3) (alpha-one))
+          (if (and (== p 22) (!= (cells-at rgba 3) (alpha-one)))
             (if (== p 22)
               (let [^:mut ^I32 a (vp-div (* (i64 (cells-at rgba 3)) (i64 255)) (i64 (alpha-one)))]
                 (if (>= a 128) (set a (- a 256)))
@@ -84,7 +106,7 @@
               (return (vp-error))))
           (return (+ -16777216 (+ (* (cells-at rgba 0) 65536) (+ (* (cells-at rgba 1) 256) (cells-at rgba 2))))))))
   (if (== p 3) (let [^I32 v (sv-length b -1 -1)] (if (>= v 0) (return v)) (return (vp-error))))
-  (if (== p 4) (do (if (== (ss-word b (sn-nonzero)) 1) (return 0)) (if (== (ss-word b (sn-evenodd)) 1) (return 1)) (return (vp-error))))
+  (if (or (== p 4) (== p 28)) (do (if (== (ss-word b (sn-nonzero)) 1) (return 0)) (if (== (ss-word b (sn-evenodd)) 1) (return 1)) (return (vp-error))))
   (if (== p 5) (do (if (== (ss-word b (sn-butt)) 1) (return 0)) (if (== (ss-word b (sn-round)) 1) (return 1)) (if (== (ss-word b (sn-square)) 1) (return 2)) (return (vp-error))))
   (if (== p 6) (do (if (== (ss-word b (sn-miter)) 1) (return 0)) (if (== (ss-word b (sn-round)) 1) (return 1)) (if (== (ss-word b (sn-bevel)) 1) (return 2)) (return (vp-error))))
   (if (== p 7)
@@ -208,7 +230,7 @@
               (if (and (== (ss-word (bytes-blob raw) (sn-inherit)) 0) (== (ss-word (bytes-blob raw) (sn-unset)) 0)) (set inherit-dash 0)))
             (let [^I32 decoded (ss-decode (bytes-blob raw) p v dash)]
               (if (!= decoded (vp-error))
-                (do (set v decoded) (if (and (or (== p 8) (or (== p 1) (== p 2))) (== v 1)) (if (== p 8) (set v at) (set v (+ at 1)))))))))
+                (do (set v decoded) (if (and (or (or (== p 8) (== p 27)) (or (== p 1) (== p 2))) (== v 1)) (if (== p 8) (set v at) (set v (+ at 1)))))))))
         (cells-push out v) (set p (+ p 1))))
     (comment "Carry resolved dash numbers across source-asset boundaries.")
     (if (and (== inherit-dash 1) (> (cells-len parent) (ss-stride)))
@@ -238,3 +260,14 @@
                   (while (< j n) (do (bytes-push raw (cells-at values (+ from j))) (set j (+ j 1))))
                   (return (sv-length (bytes-blob raw) basis fallback)))))) (set p (+ p 1))))
     (sd-attr nodes attrs text el word 0 raw) (return (sv-length (bytes-blob raw) basis fallback))))
+
+(defn ^:pub ^I32 ss-source-compute [^Cells nodes ^Cells styles ^Cells values ^I32 el ^:mut ^Cells out]
+ (let [^Cells chain (new-cells) ^:mut ^I32 node el ^:mut ^I32 depth 0]
+  (while (and (>= node 0) (< depth 129))
+   (do (cells-push chain node) (set node (node-at nodes node (nf-parent))) (set depth (+ depth 1))))
+  (if (>= node 0) (return 0))
+  (while (> depth 0)
+   (let [^Cells parent (new-cells) ^:mut ^I32 i 0]
+    (while (< i (cells-len out)) (do (cells-push parent (cells-at out i)) (set i (+ i 1))))
+    (set depth (- depth 1))
+    (ss-compute styles values (cells-at chain depth) parent out (new-cells))))) (return 1))

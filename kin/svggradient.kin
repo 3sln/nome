@@ -1,12 +1,13 @@
 ;; SVG paint servers resolve during projection. The tape contains geometry and
 ;; stops only; PDF emission never visits the source tree or resolves a URL.
 (ns nome.svggradient
-  (:require [nome.lang :refer [I32 I64 i64 Blob Bytes Cells new-cells new-bytes bytes-push bytes-blob bytes-len]]
+  (:require [nome.vectorbounds :refer [vb-bounds]]
+            [nome.lang :refer [I32 I64 i64 Blob Bytes Cells new-cells new-bytes bytes-push bytes-blob bytes-len]]
             [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop blob-u8 blob-len]]
             [nome.dom :refer [node-at node-count nf-first nf-next nf-start nf-span nf-parent]]
             [nome.svgdata :refer [sd-attr sd-is sd-blob-is sn-id sn-href sn-linear-gradient sn-radial-gradient sn-gradient-units sn-user-space-on-use sn-gradient-transform sn-spread-method sn-repeat sn-reflect sn-stop sn-offset sn-x1 sn-y1 sn-x2 sn-y2 sn-cx sn-cy sn-r sn-fx sn-fy sn-fr]]
             [nome.lu :refer [lu-hypot]]
-            [nome.svgstyle :refer [ss-compute ss-current ss-scalar]]
+            [nome.svgstyle :refer [ss-compute ss-current ss-scalar ss-source-compute]]
             [nome.svgparse :refer [sv-length sv-transform sv-matrix sv-diagonal]]
             [nome.vectorpath :refer [vp-bounds vp-error vp-div vp-transform]]
             [kin.lang :refer [defn comment return let set while if do + - * quot rem < > <= >= == != and or]]))
@@ -110,7 +111,7 @@
       (if (== (sd-blob-is (bytes-blob method) 0 (bytes-len method) (sn-reflect)) 1) (set spread 2))
       (gr-attr nodes attrs text chain (sn-gradient-transform) transform)
       (if (== (sv-transform (bytes-blob transform) matrix) 0) (return 0)))
-    (if (== (vp-bounds path 0 bounds) 0) (return 0))
+    (if (== (vb-bounds path bounds) 0) (return 0))
     (let [^:mut ^I32 bx 1024 ^:mut ^I32 by 1024]
       (if (== user 1) (do (set bx vw) (set by vh)))
       (cells-push out (+ 2 radial)) (cells-push out spread)
@@ -155,12 +156,14 @@
         (while (>= child 0)
           (do (if (== (sd-is text (node-at nodes child (nf-start)) (node-at nodes child (nf-span)) (sn-stop)) 1)
                 (let [^Bytes offset (new-bytes) ^Cells computed (new-cells) ^Cells inherited (new-cells)]
-                  (ss-compute styles values (cells-at chain i) (new-cells) inherited (new-cells))
+                  (ss-source-compute nodes styles values (cells-at chain i) inherited)
                   (ss-compute styles values child inherited computed (new-cells))
                   (sd-attr nodes attrs text child (sn-offset) 0 offset)
-                  (let [^:mut ^I32 color (cells-at computed 22)]
-                    (if (== color (ss-current)) (set color (cells-at computed 0)))
-                    (gr-stop stops (ss-scalar (bytes-blob offset) 0) color (cells-at computed 23)))))
+                  (let [^:mut ^I32 color (cells-at computed 22) ^:mut ^I32 stop-alpha (cells-at computed 23)]
+                    (if (== color (ss-current))
+                      (do (set color (cells-at computed 0))
+                          (set stop-alpha (vp-div (* (i64 stop-alpha) (i64 (cells-at computed 31))) (i64 65536)))))
+                    (gr-stop stops (ss-scalar (bytes-blob offset) 0) color stop-alpha))))
               (set child (node-at nodes child (nf-next))))) (set i (+ i 1))))
     (if (== (cells-len stops) 0) (return 0))
     (if (> (cells-len stops) 768) (return 0))

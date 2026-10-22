@@ -126,7 +126,7 @@
       (if (== (cells-at tape (+ at 2)) 2) (set obj (pg-mask-object tape at 1 obj out xref)))
       (if (>= obj 0) (do (cells-push masks at) (cells-push masks obj)))))
     (set at (+ at 2 (cells-at tape (+ at 1))))))) (return 0))
-(defn ^:pub ^I32 pg-resources [^Cells tape ^Cells masks ^:mut ^Cells out]
+(defn ^:pub ^I32 pg-resources [^Cells tape ^Cells masks ^Cells extra ^:mut ^Cells out]
  (let [^:mut ^I32 at 0 ^:mut ^I32 found 0]
   (while (< at (cells-len tape))
    (do (if (== (cells-at tape at) 17)
@@ -134,11 +134,13 @@
          (pg-name out at) (pg-word out 1) (let [^I32 record (pg-record tape at)] (pg-shading tape record 0 out))))
      (set at (+ at 2 (cells-at tape (+ at 1))))))
   (if (== found 1) (pg-word out 32))
-  (if (> (cells-len masks) 0)
+  (if (or (> (cells-len masks) 0) (> (cells-len extra) 0))
    (do (pg-word out 33) (set at 0)
     (while (< at (cells-len masks))
      (do (pg-word out 25) (pw-int out (cells-at masks at)) (pg-word out 34)
-      (pw-ref out (cells-at masks (+ at 1))) (pg-word out 35) (set at (+ at 2)))) (pg-word out 32)))) (return 0))
+      (pw-ref out (cells-at masks (+ at 1))) (pg-word out 35) (set at (+ at 2))))
+    (let [^:mut ^I32 ei 0] (while (< ei (cells-len extra)) (do (cells-push out (cells-at extra ei)) (set ei (+ ei 1)))))
+    (pg-word out 32)))) (return 0))
 
 (defn ^:pub ^I32 pg-transparent [^Cells tape]
  (let [^:mut ^I32 at 0]
@@ -147,6 +149,7 @@
     (if (== op 17)
      (let [^I32 record (pg-record tape at)]
       (if (or (== (pg-alpha tape record) 1) (== (cells-at tape (+ at 2)) 2)) (return 1))))
-    (if (== op 7) (if (< (cells-at tape (+ at 2)) 255) (return 1)))
+    (if (or (== op 7) (== op 18)) (if (< (cells-at tape (+ at 2)) 255) (return 1)))
+    (if (== op 21) (return 1))
     (if (== op 10) (if (or (< (cells-at tape (+ at 4)) -16777216) (>= (cells-at tape (+ at 4)) 0)) (return 1)))
     (set at (+ at 2 (cells-at tape (+ at 1))))))) (return 0))

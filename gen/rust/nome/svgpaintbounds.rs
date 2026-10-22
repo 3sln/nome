@@ -116,6 +116,28 @@ pub fn sb_paint_bounds(tape: &mut crate::port::Cells, w: i32, h: i32, mut out: &
                 return 0;
             }
         }
+        if op == 20 {
+            let content: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let local_bounds: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let path_bounds: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let mask_count: i32 = dl_arg(tape, at, 2);
+            let total: i32 = dl_len(tape, at);
+            let mut field: i32 = 0;
+            if (mask_count < 0) || (mask_count > (total - 3)) {
+                return 0;
+            }
+            sa_copy(tape, at + 5 + mask_count, total - 3 - mask_count, content);
+            if sb_paint_bounds(content, dl_arg(tape, at, 0), dl_arg(tape, at, 1), local_bounds) == 0 {
+                return 0;
+            }
+            while field < 4 {
+                crate::port::cells_push(path_bounds, crate::port::cells_at(local_bounds, field) * 16);
+                field += 1;
+            }
+            if sb_union(matrix, path_bounds, out) == 0 {
+                return 0;
+            }
+        }
         if op == dl_embedded_image() {
             let rect: &mut crate::port::Cells = &mut crate::port::Cells::new();
             crate::port::cells_push(rect, 0);

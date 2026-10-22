@@ -124,6 +124,28 @@ func SbPaintBounds(tape *port.Cells, w int32, h int32, out *port.Cells) int32 {
 				return 0
 			}
 		}
+		if op == 20 {
+			var content *port.Cells = port.NewCells()
+			var localBounds *port.Cells = port.NewCells()
+			var pathBounds *port.Cells = port.NewCells()
+			var maskCount int32 = displaylist.DlArg(tape, at, 2)
+			var total int32 = displaylist.DlLen(tape, at)
+			var field int32 = 0
+			if (maskCount < 0) || (maskCount > (total - 3)) {
+				return 0
+			}
+			svgasset.SaCopy(tape, at+5+maskCount, total-3-maskCount, content)
+			if SbPaintBounds(content, displaylist.DlArg(tape, at, 0), displaylist.DlArg(tape, at, 1), localBounds) == 0 {
+				return 0
+			}
+			for field < 4 {
+				port.CellsPush(pathBounds, port.CellsAt(localBounds, field)*16)
+				field += 1
+			}
+			if sbUnion(matrix, pathBounds, out) == 0 {
+				return 0
+			}
+		}
 		if op == displaylist.DlEmbeddedImage() {
 			var rect *port.Cells = port.NewCells()
 			port.CellsPush(rect, 0)

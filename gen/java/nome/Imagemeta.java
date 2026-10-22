@@ -4,6 +4,9 @@
 package nome;
 
 public final class Imagemeta {
+    public static int imSvgAltMagic() {
+        return -17654325;
+    }
     public static int imCssMagic() {
         return -17654322;
     }

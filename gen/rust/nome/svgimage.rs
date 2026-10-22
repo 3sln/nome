@@ -3,6 +3,7 @@
 
 use crate::nome::displaylist::*;
 use crate::nome::imagecodec::*;
+use crate::nome::imagemeta::*;
 use crate::nome::pdfdl::*;
 use crate::nome::svgasset::*;
 use crate::nome::svgpaint::*;
@@ -20,9 +21,10 @@ pub fn si_needed(rows: &mut crate::port::Cells) -> i32 {
 }
 pub(crate) fn si_prepared(prepared: &mut crate::port::Cells, id: i32, w: i32, h: i32) -> i32 {
     let mut at: i32 = 0;
-    while (at + 7) < crate::port::cells_len(prepared) {
+    let end: i32 = im_prefix(prepared, im_svg_alt_magic());
+    while (at + 7) < end {
         let count: i32 = crate::port::cells_at(prepared, at + 3);
-        if (count < 0) || (count > ((crate::port::cells_len(prepared) - at) - 8)) {
+        if (count < 0) || (count > ((end - at) - 8)) {
             return -1;
         }
         if (crate::port::cells_at(prepared, at) == id) && ((crate::port::cells_at(prepared, at + 1) == w) && (crate::port::cells_at(prepared, at + 2) == h)) {
@@ -88,7 +90,7 @@ pub(crate) fn si_symbol(commands: &mut crate::port::Cells, w: i32, h: i32, bound
         let at: i32 = id * stride;
         let mut same: i32 = 1;
         let mut k: i32 = 0;
-        if (crate::port::cells_at(rows, at + 6) == pd_kind_vector()) && (crate::port::cells_at(rows, at + 7) == -1) {
+        if (crate::port::cells_at(rows, at + 6) == pd_kind_vector()) && ((crate::port::cells_at(rows, at + 7) == -1) || (crate::port::cells_at(rows, at + 7) == -2)) {
             if ((crate::port::cells_at(rows, at + 2) == w) && (crate::port::cells_at(rows, at + 3) == h)) && (crate::port::cells_at(rows, at + 1) == crate::port::cells_len(commands)) {
                 while k < 4 {
                     if crate::port::cells_at(rows, at + 9 + k) != crate::port::cells_at(bounds, k) {
@@ -127,6 +129,15 @@ pub(crate) fn si_symbol(commands: &mut crate::port::Cells, w: i32, h: i32, bound
         crate::port::cells_push(rows, 0);
         j += 1;
     }
+    return id;
+}
+pub(crate) fn si_group(commands: &mut crate::port::Cells, w: i32, h: i32, bounds: &mut crate::port::Cells, mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells) -> i32 {
+    let grouped: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(grouped, 22);
+    crate::port::cells_push(grouped, 0);
+    sa_copy(commands, 0, crate::port::cells_len(commands), grouped);
+    let id: i32 = si_symbol(grouped, w, h, bounds, data, rows);
+    crate::port::cells_set(rows, (id * pd_image_stride()) + 7, -2);
     return id;
 }
 pub(crate) fn si_raster(source: &mut crate::port::Cells, at: i32, mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells) -> i32 {
@@ -209,12 +220,96 @@ pub(crate) fn si_raster(source: &mut crate::port::Cells, at: i32, mut data: &mut
     sa_copy(row, 0, stride, rows);
     return id;
 }
-pub(crate) fn si_expand(source: &mut crate::port::Cells, depth: i32, mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+pub(crate) fn si_expand(source: &mut crate::port::Cells, canvas_w: i32, canvas_h: i32, depth: i32, mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     if depth > 64 {
         return 0;
     }
     let mut at: i32 = 0;
     while at < crate::port::cells_len(source) {
+        if dl_op(source, at) == 7 {
+            let child: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let resolved: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let bounds: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let mut cursor: i32 = dl_next(source, at);
+            let mut nesting: i32 = 1;
+            let alpha: i32 = dl_arg(source, at, 0);
+            while (cursor < crate::port::cells_len(source)) && (nesting > 0) {
+                let op: i32 = dl_op(source, cursor);
+                if op == 7 {
+                    nesting += 1;
+                }
+                if op == 8 {
+                    nesting -= 1;
+                }
+                if nesting > 0 {
+                    let next: i32 = dl_next(source, cursor);
+                    sa_copy(source, cursor, next - cursor, child);
+                }
+                if nesting > 0 {
+                    cursor = dl_next(source, cursor);
+                }
+            }
+            if nesting != 0 {
+                return 0;
+            }
+            if sb_paint_bounds(child, canvas_w, canvas_h, bounds) == 0 {
+                return 0;
+            }
+            if si_expand(child, canvas_w, canvas_h, depth + 1, data, rows, resolved) == 0 {
+                return 0;
+            }
+            let group: i32 = si_group(resolved, canvas_w, canvas_h, bounds, data, rows);
+            if group < 0 {
+                return 0;
+            }
+            crate::port::cells_push(out, 18);
+            crate::port::cells_push(out, 1);
+            crate::port::cells_push(out, alpha);
+            dl_put_image(out, group, 0, 0, canvas_w, canvas_h);
+            crate::port::cells_push(out, 19);
+            crate::port::cells_push(out, 0);
+            at = cursor;
+        }
+        if dl_op(source, at) == 20 {
+            let mask: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let child: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let resolved_mask: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let resolved_child: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let mask_bounds: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let child_bounds: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let mask_count: i32 = dl_arg(source, at, 2);
+            let total: i32 = dl_len(source, at);
+            let mw: i32 = dl_arg(source, at, 0);
+            let mh: i32 = dl_arg(source, at, 1);
+            if (mask_count < 0) || (mask_count > (total - 3)) {
+                return 0;
+            }
+            sa_copy(source, at + 5, mask_count, mask);
+            sa_copy(source, at + 5 + mask_count, total - 3 - mask_count, child);
+            if sb_paint_bounds(mask, mw, mh, mask_bounds) == 0 {
+                return 0;
+            }
+            if sb_paint_bounds(child, mw, mh, child_bounds) == 0 {
+                return 0;
+            }
+            if si_expand(mask, mw, mh, depth + 1, data, rows, resolved_mask) == 0 {
+                return 0;
+            }
+            if si_expand(child, mw, mh, depth + 1, data, rows, resolved_child) == 0 {
+                return 0;
+            }
+            let mask_id: i32 = si_group(resolved_mask, mw, mh, mask_bounds, data, rows);
+            let child_id: i32 = si_group(resolved_child, mw, mh, child_bounds, data, rows);
+            if (mask_id < 0) || (child_id < 0) {
+                return 0;
+            }
+            crate::port::cells_push(out, 21);
+            crate::port::cells_push(out, 4);
+            crate::port::cells_push(out, child_id);
+            crate::port::cells_push(out, mask_id);
+            crate::port::cells_push(out, mw);
+            crate::port::cells_push(out, mh);
+        }
         if dl_op(source, at) == dl_embedded_image() {
             let raster: i32 = si_raster(source, at, data, rows);
             if raster >= 0 {
@@ -233,12 +328,12 @@ pub(crate) fn si_expand(source: &mut crate::port::Cells, depth: i32, mut data: &
             }
             sa_copy(source, at + 4, 4, bounds);
             sa_copy(source, at + 8, n, child);
-            if si_expand(child, depth + 1, data, rows, resolved) == 0 {
+            if si_expand(child, w, h, depth + 1, data, rows, resolved) == 0 {
                 return 0;
             }
             let id: i32 = si_symbol(resolved, w, h, bounds, data, rows);
             dl_put_image(out, id, 0, 0, w, h);
-        } else if dl_op(source, at) != dl_embedded_image() {
+        } else if ((dl_op(source, at) != 23) && (dl_op(source, at) != 24)) && ((dl_op(source, at) != 8) && ((dl_op(source, at) != 20) && (dl_op(source, at) != dl_embedded_image()))) {
             let next: i32 = dl_next(source, at);
             sa_copy(source, at, next - at, out);
         }
@@ -317,7 +412,7 @@ pub fn si_variants(mut tape: &mut crate::port::Cells, mut data: &mut crate::port
                         if ready >= 0 {
                             sa_copy(prepared, ready + 4, 4, bounds);
                             sa_copy(prepared, ready + 8, crate::port::cells_at(prepared, ready + 3), resolved);
-                            if si_expand(resolved, 0, data, rows, expanded) == 1 {
+                            if si_expand(resolved, w, h, 0, data, rows, expanded) == 1 {
                                 variant = si_parent(expanded, w, h, source, count, bounds, data, rows);
                             }
                         }

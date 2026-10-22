@@ -318,7 +318,7 @@ pub fn ro_of(tag: i32) -> i32 {
     // AN IMAGE IS A `Figure` AND ITS ALT TEXT IS NOT THIS MODULE'S
     // BUSINESS, but §14.8.4 is clear that the type is the same
     // whether or not one was given: `an item of graphical content`.
-    if tag == tag_img() {
+    if (tag == tag_img()) || (tag == tag_svg()) {
         return ro_figure();
     }
     if tag == tag_code() {

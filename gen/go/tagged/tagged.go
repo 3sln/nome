@@ -14,6 +14,7 @@ import (
 	"nome/port"
 	"nome/roles"
 	"nome/settings"
+	"nome/svgdata"
 	"nome/tags"
 )
 
@@ -461,6 +462,15 @@ func stAltAttribute(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el i
 func stDecorative(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32) int32 {
 	if el < 0 {
 		return 0
+	}
+	if (dom.NodeAt(nodes, el, dom.NfTag()) == tags.TagSvg()) || (dom.NodeAt(nodes, el, dom.NfTag()) == tags.TagImg()) {
+		var role *port.Bytes = port.NewBytes()
+		var hidden *port.Bytes = port.NewBytes()
+		svgdata.SdAttr(nodes, attrs, text, el, svgdata.SnRole(), 0, role)
+		svgdata.SdAttr(nodes, attrs, text, el, svgdata.SnAriaHidden(), 0, hidden)
+		if (svgdata.SdBlobIs(port.BytesBlob(role), 0, port.BytesLen(role), svgdata.SnPresentation()) == 1) || ((svgdata.SdBlobIs(port.BytesBlob(role), 0, port.BytesLen(role), svgdata.SnNone()) == 1) || (svgdata.SdBlobIs(port.BytesBlob(hidden), 0, port.BytesLen(hidden), svgdata.SnTrue()) == 1)) {
+			return 1
+		}
 	}
 	if genalt.GaAltAt(nodes, text, el) == -1 {
 		if (dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkText()) && (dom.NodeAt(nodes, el, dom.NfTag()) == leader.LdNodeTag()) {
@@ -1276,5 +1286,65 @@ func StArtifact(out *port.Cells, pagination int32) int32 {
 	port.CellsPush(out, 68)
 	port.CellsPush(out, 67)
 	port.CellsPush(out, 10)
+	return 1
+}
+
+func StSvgAlt(tree *port.Cells, owner int32, label *port.Cells, decorative int32) int32 {
+	if (owner < 0) || (port.CellsLen(tree) == 0) {
+		return 0
+	}
+	if StAt(tree, owner, 1) != roles.RoFigure() {
+		return 0
+	}
+	if StAt(tree, owner, 9) >= 0 {
+		return 0
+	}
+	if decorative == 1 {
+		var parent int32 = StAt(tree, owner, 0)
+		var next int32 = StAt(tree, owner, 4)
+		var prior int32 = -1
+		var child int32 = StAt(tree, parent, 2)
+		var i int32 = 0
+		var count int32 = 0
+		for (child >= 0) && (child != owner) {
+			prior = child
+			child = StAt(tree, child, 4)
+		}
+		if prior < 0 {
+			stSet(tree, parent, 2, next)
+		} else {
+			stSet(tree, prior, 4, next)
+		}
+		if StAt(tree, parent, 3) == owner {
+			stSet(tree, parent, 3, prior)
+		}
+		stSet(tree, owner, 1, -1)
+		for i < port.CellsAt(tree, 1) {
+			var at int32 = 5 + (port.CellsAt(tree, 0) * StStride()) + i
+			if port.CellsAt(tree, at) == owner {
+				port.CellsSet(tree, at, -1)
+			}
+			i += 1
+		}
+		i = 0
+		for i < port.CellsAt(tree, 0) {
+			if StAt(tree, i, 1) >= 0 {
+				stSet(tree, i, 5, count)
+				count += 1
+			}
+			i += 1
+		}
+		port.CellsSet(tree, 2, count)
+	} else if port.CellsLen(label) > 0 {
+		var start int32 = port.CellsLen(tree) - port.CellsAt(tree, 3)
+		var j int32 = 0
+		for j < port.CellsLen(label) {
+			port.CellsPush(tree, port.CellsAt(label, j))
+			j += 1
+		}
+		stSet(tree, owner, 8, start)
+		stSet(tree, owner, 9, port.CellsLen(label))
+		port.CellsSet(tree, 4, port.CellsLen(tree))
+	}
 	return 1
 }

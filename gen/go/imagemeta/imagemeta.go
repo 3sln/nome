@@ -7,6 +7,10 @@ import (
 	"nome/port"
 )
 
+func ImSvgAltMagic() int32 {
+	return -17654325
+}
+
 func ImCssMagic() int32 {
 	return -17654322
 }

@@ -3,6 +3,7 @@
   (:require [nome.lang :refer [I32 Cells]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop]]
             [kin.lang :refer [defn return let set while if do + - < > <= >= == != and or]]))
+(defn ^:pub ^I32 im-svg-alt-magic [] (return -17654325))
 (defn ^:pub ^I32 im-css-magic [] (return -17654322))
 (defn ^:pub ^I32 im-bg-magic [] (return -17654323))
 (defn ^:pub ^I32 im-clip-magic [] (return -17654324))

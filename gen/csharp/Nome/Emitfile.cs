@@ -428,6 +428,7 @@ public static class Emitfile {
             Svgimage.SiProject(tape, pictures, bgbase, prepared);
             page += 1;
         }
+        Svgalternative.SlPrepare(pictures, prepared);
         return 0;
     }
     public static int EfEmit(nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells paintimages, nome.Port.Cells lattice, nome.Port.Cells paintindex, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells texts, nome.Port.Cells runs, int mode, nome.Port.Cells geo, int prog, int pages, byte[][] pictures, nome.Port.Cells svgprepared, int bgbase, byte[][] faces, nome.Port.Cells uni, nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, byte[] baseurl, nome.Port.Cells links, nome.Port.Cells tags, nome.Port.Cells @out) {
@@ -442,6 +443,7 @@ public static class Emitfile {
         nome.Port.Cells alphas = nome.Port.NewCells();
         nome.Port.Cells keeps = nome.Port.NewCells();
         nome.Port.Cells kspan = nome.Port.NewCells();
+        Svgalternative.SlApply(svgprepared, paintimages, tags);
         EfImageRows(pictures, imgbytes, images);
         Emitloop.EpPages(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, images, imgbytes, svgprepared, bgbase, faces, streams, index, sizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags);
         return EfFile(faces, keeps, kspan, uni, streams, index, sizes, alphas, imgbytes, images, patterns, gforms, gbytes, boxes, nodes, attrs, text, t, rows, baseurl, placed, windows, links, geo, prog, tags, @out);

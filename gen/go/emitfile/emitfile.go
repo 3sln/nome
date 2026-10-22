@@ -22,6 +22,7 @@ import (
 	"nome/props"
 	"nome/round"
 	"nome/stringset"
+	"nome/svgalternative"
 	"nome/svgimage"
 	"nome/url"
 	"nome/usedtext"
@@ -466,6 +467,7 @@ func EfSvgProject(steps *port.Cells, colours *port.Cells, borders *port.Cells, r
 		svgimage.SiProject(tape, pictures, bgbase, prepared)
 		page += 1
 	}
+	svgalternative.SlPrepare(pictures, prepared)
 	return 0
 }
 
@@ -481,6 +483,7 @@ func EfEmit(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *
 	var alphas *port.Cells = port.NewCells()
 	var keeps *port.Cells = port.NewCells()
 	var kspan *port.Cells = port.NewCells()
+	svgalternative.SlApply(svgprepared, paintimages, tags)
 	EfImageRows(pictures, imgbytes, images)
 	emitloop.EpPages(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, images, imgbytes, svgprepared, bgbase, faces, streams, index, sizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags)
 	return EfFile(faces, keeps, kspan, uni, streams, index, sizes, alphas, imgbytes, images, patterns, gforms, gbytes, boxes, nodes, attrs, text, t, rows, baseurl, placed, windows, links, geo, prog, tags, out)

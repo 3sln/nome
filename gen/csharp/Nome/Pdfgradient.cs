@@ -401,7 +401,7 @@ public static class Pdfgradient {
         }
         return 0;
     }
-    public static int PgResources(nome.Port.Cells tape, nome.Port.Cells masks, nome.Port.Cells @out) {
+    public static int PgResources(nome.Port.Cells tape, nome.Port.Cells masks, nome.Port.Cells extra, nome.Port.Cells @out) {
         int at = 0;
         int found = 0;
         while (at < nome.Port.CellsLen(tape)) {
@@ -420,7 +420,7 @@ public static class Pdfgradient {
         if (found == 1) {
             PgWord(@out, 32);
         }
-        if (nome.Port.CellsLen(masks) > 0) {
+        if ((nome.Port.CellsLen(masks) > 0) || (nome.Port.CellsLen(extra) > 0)) {
             PgWord(@out, 33);
             at = 0;
             while (at < nome.Port.CellsLen(masks)) {
@@ -430,6 +430,11 @@ public static class Pdfgradient {
                 Pdfwrite.PwRef(@out, nome.Port.CellsAt(masks, at + 1));
                 PgWord(@out, 35);
                 at += 2;
+            }
+            int ei = 0;
+            while (ei < nome.Port.CellsLen(extra)) {
+                nome.Port.CellsPush(@out, nome.Port.CellsAt(extra, ei));
+                ei += 1;
             }
             PgWord(@out, 32);
         }
@@ -445,10 +450,13 @@ public static class Pdfgradient {
                     return 1;
                 }
             }
-            if (op == 7) {
+            if ((op == 7) || (op == 18)) {
                 if (nome.Port.CellsAt(tape, at + 2) < 255) {
                     return 1;
                 }
+            }
+            if (op == 21) {
+                return 1;
             }
             if (op == 10) {
                 if ((nome.Port.CellsAt(tape, at + 4) < -16777216) || (nome.Port.CellsAt(tape, at + 4) >= 0)) {

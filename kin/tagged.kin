@@ -2,7 +2,8 @@
 ;; paint ownership is independent of positioning, bidi and TJ segmentation.
 ;; Empty state means no tagging: the original emission path writes no new bytes.
 (ns nome.tagged
-  (:require [nome.lang :refer [I32 Blob Cells new-cells]]
+  (:require [nome.svgdata :refer [sd-attr sd-blob-is sn-role sn-presentation sn-none sn-aria-hidden sn-true]]
+            [nome.lang :refer [I32 Blob Cells Bytes new-cells new-bytes bytes-blob bytes-len]]
             [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop]]
             [nome.dom :refer [node-count node-at nf-kind nf-parent nf-tag nf-start
                               nf-span nf-attrs nk-element nk-text attr-at af-name
@@ -11,7 +12,7 @@
             [nome.roles :refer [ro-of ro-named ro-span ro-document ro-li ro-lbl ro-lbody ro-l ro-name ro-div ro-figure ro-th ro-td ro-link ro-table ro-tr ro-thead ro-tbody ro-tfoot]]
             [nome.kwtable :refer [kw-space]]
             [nome.genalt :refer [ga-image ga-alt-at ga-alt-span]]
-            [nome.tags :refer [tag-img tag-dt tag-dd tag-a]]
+            [nome.tags :refer [tag-svg tag-img tag-dt tag-dd tag-a]]
             [nome.settings :refer [sk-claim]]
             [nome.leader :refer [ld-node-tag]]
             [nome.conform :refer [cn-requires cn-req-structure]]
@@ -399,6 +400,12 @@
 
 (defn ^I32 st-decorative [^Cells nodes ^Cells attrs ^Cells text ^I32 el]
   (if (< el 0) (return 0))
+  (if (or (== (node-at nodes el (nf-tag)) (tag-svg)) (== (node-at nodes el (nf-tag)) (tag-img)))
+    (let [^Bytes role (new-bytes) ^Bytes hidden (new-bytes)]
+      (sd-attr nodes attrs text el (sn-role) 0 role) (sd-attr nodes attrs text el (sn-aria-hidden) 0 hidden)
+      (if (or (== (sd-blob-is (bytes-blob role) 0 (bytes-len role) (sn-presentation)) 1)
+              (or (== (sd-blob-is (bytes-blob role) 0 (bytes-len role) (sn-none)) 1)
+                  (== (sd-blob-is (bytes-blob hidden) 0 (bytes-len hidden) (sn-true)) 1))) (return 1))))
   (if (== (ga-alt-at nodes text el) -1)
     (if (and (== (node-at nodes el (nf-kind)) (nk-text))
              (== (node-at nodes el (nf-tag)) (ld-node-tag))) (return 1)))
@@ -897,3 +904,29 @@
   (cells-push out 67)
   (cells-push out 10)
   (return 1))
+
+;; Called before the first content reference: append fallback SVG alternatives
+;; beside copied DOM text and keep the fixed-width mark arena separate.
+(defn ^:pub ^I32 st-svg-alt [^:mut ^Cells tree ^I32 owner ^Cells label ^I32 decorative]
+ (if (or (< owner 0) (== (cells-len tree) 0)) (return 0))
+ (if (!= (st-at tree owner 1) (ro-figure)) (return 0))
+ (if (>= (st-at tree owner 9) 0) (return 0))
+ (if (== decorative 1)
+  (let [^I32 parent (st-at tree owner 0) ^I32 next (st-at tree owner 4) ^:mut ^I32 prior -1
+        ^:mut ^I32 child (st-at tree parent 2) ^:mut ^I32 i 0 ^:mut ^I32 count 0]
+   (while (and (>= child 0) (!= child owner)) (do (set prior child) (set child (st-at tree child 4))))
+   (if (< prior 0) (st-set tree parent 2 next) (st-set tree prior 4 next))
+   (if (== (st-at tree parent 3) owner) (st-set tree parent 3 prior))
+   (st-set tree owner 1 -1)
+   (while (< i (cells-at tree 1))
+    (let [^I32 at (+ 5 (* (cells-at tree 0) (st-stride)) i)]
+     (if (== (cells-at tree at) owner) (cells-set tree at -1)) (set i (+ i 1))))
+   (set i 0)
+   (while (< i (cells-at tree 0))
+    (do (if (>= (st-at tree i 1) 0) (do (st-set tree i 5 count) (set count (+ count 1)))) (set i (+ i 1))))
+   (cells-set tree 2 count))
+  (if (> (cells-len label) 0)
+   (let [^I32 start (- (cells-len tree) (cells-at tree 3)) ^:mut ^I32 j 0]
+    (while (< j (cells-len label)) (do (cells-push tree (cells-at label j)) (set j (+ j 1))))
+    (st-set tree owner 8 start) (st-set tree owner 9 (cells-len label)) (cells-set tree 4 (cells-len tree)))))
+ (return 1))

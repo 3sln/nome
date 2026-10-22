@@ -116,6 +116,28 @@ public static class Svgpaintbounds {
                     return 0;
                 }
             }
+            if (op == 20) {
+                nome.Port.Cells content = nome.Port.NewCells();
+                nome.Port.Cells localBounds = nome.Port.NewCells();
+                nome.Port.Cells pathBounds = nome.Port.NewCells();
+                int maskCount = Displaylist.DlArg(tape, at, 2);
+                int total = Displaylist.DlLen(tape, at);
+                int field = 0;
+                if ((maskCount < 0) || (maskCount > (total - 3))) {
+                    return 0;
+                }
+                Svgasset.SaCopy(tape, at + 5 + maskCount, total - 3 - maskCount, content);
+                if (SbPaintBounds(content, Displaylist.DlArg(tape, at, 0), Displaylist.DlArg(tape, at, 1), localBounds) == 0) {
+                    return 0;
+                }
+                while (field < 4) {
+                    nome.Port.CellsPush(pathBounds, nome.Port.CellsAt(localBounds, field) * 16);
+                    field += 1;
+                }
+                if (SbUnion(matrix, pathBounds, @out) == 0) {
+                    return 0;
+                }
+            }
             if (op == Displaylist.DlEmbeddedImage()) {
                 nome.Port.Cells rect = nome.Port.NewCells();
                 nome.Port.CellsPush(rect, 0);

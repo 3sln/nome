@@ -375,7 +375,7 @@ func RoOf(tag int32) int32 {
 	// AN IMAGE IS A `Figure` AND ITS ALT TEXT IS NOT THIS MODULE'S
 	// BUSINESS, but §14.8.4 is clear that the type is the same
 	// whether or not one was given: `an item of graphical content`.
-	if tag == tags.TagImg() {
+	if (tag == tags.TagImg()) || (tag == tags.TagSvg()) {
 		return RoFigure()
 	}
 	if tag == tags.TagCode() {

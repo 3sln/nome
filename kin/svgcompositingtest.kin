@@ -1,0 +1,190 @@
+(ns nome.svgcompositingtest
+ (:require [nome.lang :refer [I32 Cells Blob new-cells]]
+           [nome.port :refer [cells-at cells-len cells-push blob-len blob-u8]]
+           [nome.test :refer [deftest assert-eq assert-that text-blob]]
+           [nome.svgasset :refer [sa-read sa-copy]]
+           [nome.svgpaint :refer [sg-paint]]
+           [nome.svgclip :refer [sc-bounds]]
+           [nome.vectorpath :refer [vp-move vp-cubic vp-line]]
+           [nome.vectorbounds :refer [vb-bounds]]
+           [nome.pdfgradient :refer [pg-record pg-resources]]
+           [nome.displaylist :refer [dl-op dl-next dl-arg dl-len]]
+           [kin.lang :refer [defn return let set while if do + - * quot rem < > <= >= == != and or]]))
+(defn ^I32 ct-find [^Cells tape ^I32 op]
+ (let [^:mut ^I32 at 0]
+  (while (< at (cells-len tape)) (do (if (== (dl-op tape at) op) (return at)) (set at (dl-next tape at))))) (return -1))
+(defn ^I32 ct-count [^Cells tape ^I32 op]
+ (let [^:mut ^I32 at 0 ^:mut ^I32 n 0]
+  (while (< at (cells-len tape)) (do (if (== (dl-op tape at) op) (set n (+ n 1))) (set at (dl-next tape at)))) (return n)))
+(defn ^I32 ct-find-bytes [^Cells data ^Blob word ^I32 start]
+ (let [^:mut ^I32 i start ^I32 n (blob-len word)]
+  (while (<= (+ i n) (cells-len data))
+   (let [^:mut ^I32 j 0]
+    (while (and (< j n) (== (cells-at data (+ i j)) (blob-u8 word j))) (set j (+ j 1)))
+    (if (== j n) (return i)) (set i (+ i 1))))) (return -1))
+(deftest test-cubic-geometric-bounds-use-derivative-extrema
+ (let [^Cells path (new-cells) ^Cells box (new-cells)]
+  (vp-move path 0 0) (vp-cubic path 102400 102400 102400 -102400 204800 0)
+  (assert-eq (vb-bounds path box) 1 "valid cubic")
+  (assert-eq (cells-at box 0) 0 "monotone x begins at endpoint")
+  (assert-eq (cells-at box 2) 204800 "monotone x ends at endpoint")
+  (assert-eq (cells-at box 1) -29560 "-100*sqrt(3)/6 px rounded at path precision")
+  (assert-eq (cells-at box 3) 29560 "+100*sqrt(3)/6 px, not the control hull")))
+(deftest test-cubic-degenerate-derivative-keeps-the-interior-extremum
+ (let [^Cells path (new-cells) ^Cells box (new-cells)]
+  (vp-move path 0 0) (vp-cubic path 0 102400 0 102400 0 0)
+  (vb-bounds path box)
+  (assert-eq (cells-at box 1) 0 "endpoint minimum")
+  (assert-eq (cells-at box 3) 76800 "linear derivative vanishes at t=1/2")))
+(deftest test-svg-group-alpha-is-not-inherited-per-paint-alpha
+ (let [^Cells asset (new-cells) ^Cells tape (new-cells)]
+  (sa-read (text-blob "<svg xmlns='http://www.w3.org/2000/svg'><g opacity='.5'><rect width='40' height='40' fill-opacity='.25' stroke='blue' stroke-opacity='.75'/><rect x='20' width='40' height='40'/></g></svg>") asset)
+  (assert-eq (sg-paint asset 7680 5120 tape) 1 "compositing projection")
+  (assert-eq (ct-count tape 7) 1 "one group around both overlapping children")
+  (assert-eq (ct-count tape 8) 1 "one matching group close")
+  (assert-eq (ct-count tape 18) 2 "fill and stroke states are independent")
+  (assert-eq (ct-count tape 19) 2 "per-paint states close independently")
+  (let [^I32 group (ct-find tape 7)] (if (>= group 0) (assert-eq (dl-arg tape group 0) 128 "half group alpha")))))
+(deftest test-svg-clip-children-are-an-opaque-union-with-independent-rules
+ (let [^Cells asset (new-cells) ^Cells tape (new-cells) ^Cells mask (new-cells)]
+  (sa-read (text-blob "<svg xmlns='http://www.w3.org/2000/svg'><defs><clipPath id='c' clip-rule='evenodd'><path d='M0 0H60V60H0Z M10 10H50V50H10Z'/><rect x='30' width='60' height='60' clip-rule='nonzero'/></clipPath></defs><rect width='100' height='80' clip-path='url(#c)'/></svg>") asset)
+  (sg-paint asset 7680 5120 tape)
+  (let [^I32 clip (ct-find tape 20)]
+   (assert-that (>= clip 0) "resolved vector mask")
+   (if (>= clip 0)
+    (let [^I32 clip-size (dl-arg tape clip 2)] (sa-copy tape (+ clip 5) clip-size mask)
+        (assert-eq (ct-count mask 10) 2 "children draw separately; overlap never XORs or cancels")
+        (let [^I32 first (ct-find mask 10) ^:mut ^I32 at 0 ^:mut ^I32 rules 0]
+         (if (>= first 0) (assert-eq (dl-arg mask first 0) 1 "inherited evenodd on first child"))
+         (while (< at (cells-len mask))
+          (do (if (== (dl-op mask at) 10) (set rules (+ rules (dl-arg mask at 0)))) (set at (dl-next mask at))))
+         (assert-eq rules 1 "second child retains its own nonzero rule")))))))
+(deftest test-svg-object-bounding-clip-transform-is-in-target-user-space
+ (let [^Cells asset (new-cells) ^Cells tape (new-cells) ^Cells mask (new-cells) ^Cells bounds (new-cells)]
+  (sa-read (text-blob "<svg xmlns='http://www.w3.org/2000/svg'><defs><clipPath id='c' clipPathUnits='objectBoundingBox' transform='translate(.25 .25)'><rect x='.25' y='.25' width='.5' height='.5'/></clipPath></defs><rect x='10' y='20' width='80' height='40' clip-path='url(#c)'/></svg>") asset)
+  (sg-paint asset 7680 5120 tape)
+  (let [^I32 clip (ct-find tape 20)]
+   (assert-that (>= clip 0) "bbox clipping")
+   (if (>= clip 0)
+    (let [^I32 clip-size (dl-arg tape clip 2)] (sa-copy tape (+ clip 5) clip-size mask)
+        (assert-eq (sc-bounds mask bounds) 1 "mask geometry")
+        (assert-eq (cells-at bounds 0) 30976 "10+80*.25+.25")
+        (assert-eq (cells-at bounds 1) 30976 "20+40*.25+.25")
+        (assert-eq (cells-at bounds 2) 71936 "10+80*.75+.25")
+        (assert-eq (cells-at bounds 3) 51456 "20+40*.75+.25"))))))
+(deftest test-svg-nested-clips-remain-intersections-around-their-content
+ (let [^Cells asset (new-cells) ^Cells tape (new-cells) ^Cells content (new-cells)]
+  (sa-read (text-blob "<svg xmlns='http://www.w3.org/2000/svg'><defs><clipPath id='a'><rect width='80' height='80'/></clipPath><clipPath id='b'><circle cx='60' cy='40' r='30'/></clipPath></defs><g clip-path='url(#a)'><rect width='120' height='80' clip-path='url(#b)'/></g></svg>") asset)
+  (sg-paint asset 7680 5120 tape)
+  (let [^I32 outer (ct-find tape 20)]
+   (assert-that (>= outer 0) "outer clip")
+   (if (>= outer 0)
+    (let [^I32 mask-size (dl-arg tape outer 2) ^I32 size (dl-len tape outer)]
+     (sa-copy tape (+ outer 5 mask-size) (- size 3 mask-size) content)
+     (assert-eq (ct-count content 20) 1 "inner content retains its own mask; parent masks the whole occurrence"))))))
+(deftest test-svg-transformed-geometry-bounds-are-tight-before-bbox-clipping
+ (let [^Cells asset (new-cells) ^Cells tape (new-cells) ^Cells box (new-cells)]
+  (sa-read (text-blob "<svg xmlns='http://www.w3.org/2000/svg'><path transform='translate(100 20) rotate(90)' d='M0 0 C100 100 100 -100 200 0'/></svg>") asset)
+  (sg-paint asset 19200 19200 tape)
+  (assert-eq (sc-bounds tape box) 1 "resolved geometry")
+  (assert-eq (cells-at box 0) 72840 "100 minus sqrt(3)*100/6")
+  (assert-eq (cells-at box 2) 131960 "100 plus sqrt(3)*100/6")
+  (assert-eq (cells-at box 1) 20480 "translation y")
+  (assert-eq (cells-at box 3) 225280 "translation plus rotated endpoint")))
+
+(deftest test-pdf-gradient-stitching-keeps-hard-stops-and-strict-bounds
+ (let [^Cells asset (new-cells) ^Cells tape (new-cells) ^Cells out (new-cells) ^:mut ^I32 at 0 ^:mut ^I32 pieces 0]
+  (sa-read (text-blob "<svg xmlns='http://www.w3.org/2000/svg'><defs><linearGradient id='g'><stop stop-color='red'/><stop offset='.25' stop-color='red'/><stop offset='.25' stop-color='blue'/><stop offset='.75' stop-color='green'/><stop offset='1' stop-color='white'/></linearGradient></defs><rect width='120' height='80' fill='url(#g)'/></svg>") asset)
+  (sg-paint asset 7680 5120 tape) (pg-resources tape (new-cells) (new-cells) out)
+  (assert-that (>= (ct-find-bytes out (text-blob "] /Bounds [0.25 0.75 ] /Encode [0 1 0 1 0 1 ]") 0) 0) "strict bounds and normalized segment domains")
+  (assert-that (>= (ct-find-bytes out (text-blob "/C0 [0 0 1 ") 0) 0) "blue starts the right-hand segment at the duplicate hard stop")
+  (set at (ct-find-bytes out (text-blob "/FunctionType 2") 0))
+  (while (>= at 0)
+   (do (set pieces (+ pieces 1)) (set at (ct-find-bytes out (text-blob "/FunctionType 2") (+ at 1)))))
+  (assert-eq pieces 3 "zero-length intervals do not create duplicate PDF Bounds")))
+(deftest test-pdf-reflect-uses-a-bounded-function-domain-and-alternating-encodes
+ (let [^Cells asset (new-cells) ^Cells tape (new-cells) ^Cells out (new-cells)]
+  (sa-read (text-blob "<svg xmlns='http://www.w3.org/2000/svg'><defs><linearGradient id='g' gradientUnits='userSpaceOnUse' x2='20' spreadMethod='reflect'><stop stop-color='red'/><stop offset='1' stop-color='blue'/></linearGradient></defs><rect width='120' height='80' fill='url(#g)'/></svg>") asset)
+  (sg-paint asset 7680 5120 tape) (pg-resources tape (new-cells) (new-cells) out)
+  (assert-that (>= (ct-find-bytes out (text-blob "/Domain [-8 8] /Extend [true true]") 0) 0) "six visible periods plus rounding coverage on both sides")
+  (assert-that (>= (ct-find-bytes out (text-blob "/Encode [0 1 1 0 0 1 1 0 ") 0) 0) "odd periods reverse their input; Extend does not fake reflection")))
+(deftest test-svg-currentcolor-stop-alpha-inherits-through-definition-ancestors
+ (let [^Cells asset (new-cells) ^Cells tape (new-cells)]
+  (sa-read (text-blob "<svg xmlns='http://www.w3.org/2000/svg' color='rgba(0,0,255,.5)'><defs><g><linearGradient id='g'><stop stop-color='currentColor' stop-opacity='.5'/><stop offset='1' stop-color='red'/></linearGradient></g></defs><rect width='120' height='80' fill='url(#g)'/></svg>") asset)
+  (sg-paint asset 7680 5120 tape)
+  (let [^I32 at (ct-find tape 17)]
+   (assert-that (>= at 0) "source gradient")
+   (if (>= at 0)
+    (let [^I32 record (pg-record tape at)]
+     (assert-eq (cells-at tape (+ record 16)) -16776961 "ancestor color is blue")
+     (assert-eq (cells-at tape (+ record 17)) 16384 "currentColor alpha times stop-opacity is a quarter"))))))
+(deftest test-svg-paint-alpha-multiplies-currentcolor-and-paint-opacity
+ (let [^Cells asset (new-cells) ^Cells tape (new-cells)]
+  (sa-read (text-blob "<svg xmlns='http://www.w3.org/2000/svg' color='rgba(0,0,255,.5)'><rect width='80' height='40' fill='currentColor' fill-opacity='.5' stroke='rgba(255,0,0,.25)' stroke-opacity='.5'/></svg>") asset)
+  (sg-paint asset 7680 5120 tape)
+  (let [^I32 fill (ct-find tape 18) ^:mut ^I32 at 0 ^:mut ^I32 count 0]
+   (assert-that (>= fill 0) "color alpha has a scoped state")
+   (if (>= fill 0) (assert-eq (dl-arg tape fill 0) 64 "half currentColor times half fill opacity"))
+   (while (< at (cells-len tape))
+    (do (if (== (dl-op tape at) 18)
+      (do (if (== count 1) (assert-eq (dl-arg tape at 0) 32 "quarter color times half stroke opacity")) (set count (+ count 1))))
+     (set at (dl-next tape at))))
+   (assert-eq count 2 "two paint alpha scopes"))))
+
+(deftest test-svg-clip-percentages-still-use-the-svg-viewport-in-bbox-units
+ (let [^Cells asset (new-cells) ^Cells tape (new-cells) ^Cells mask (new-cells) ^Cells bounds (new-cells)]
+  (sa-read (text-blob "<svg xmlns='http://www.w3.org/2000/svg'><defs><clipPath id='c' clipPathUnits='objectBoundingBox'><rect x='10%' y='10%' width='5%' height='5%'/></clipPath></defs><rect x='10' y='20' width='80' height='40' clip-path='url(#c)'/></svg>") asset)
+  (sg-paint asset 6400 6400 tape)
+  (let [^I32 clip (ct-find tape 20)]
+   (assert-that (>= clip 0) "percentage clip")
+   (if (>= clip 0)
+    (let [^I32 clip-size (dl-arg tape clip 2)] (sa-copy tape (+ clip 5) clip-size mask) (sc-bounds mask bounds)
+     (assert-eq (cells-at bounds 0) 829440 "10+80*(10% of viewport 100), SVG2 8.11")
+     (assert-eq (cells-at bounds 1) 430080 "20+40*(10% of viewport 100)")
+     (assert-eq (cells-at bounds 2) 1239040 "10+80*(15% of viewport 100)")
+     (assert-eq (cells-at bounds 3) 634880 "20+40*(15% of viewport 100)"))))))
+(deftest test-svg-nested-bbox-clips-retain-the-original-target-reference-box
+ (let [^Cells asset (new-cells) ^Cells tape (new-cells) ^Cells outer-mask (new-cells) ^Cells inner-mask (new-cells) ^Cells bounds (new-cells)]
+  (sa-read (text-blob "<svg xmlns='http://www.w3.org/2000/svg'><defs><clipPath id='inner' clipPathUnits='objectBoundingBox'><rect width='.5' height='1'/></clipPath><clipPath id='outer' clip-path='url(#inner)'><rect width='50' height='50'/></clipPath></defs><rect x='20' y='10' width='200' height='100' clip-path='url(#outer)'/></svg>") asset)
+  (sg-paint asset 19200 12800 tape)
+  (let [^I32 outer (ct-find tape 20)]
+   (assert-that (>= outer 0) "outer clip")
+   (if (>= outer 0)
+    (let [^I32 outer-size (dl-arg tape outer 2)] (sa-copy tape (+ outer 5) outer-size outer-mask)
+     (let [^I32 inner (ct-find outer-mask 20)]
+      (assert-that (>= inner 0) "clipPath itself has an intersecting clip")
+      (if (>= inner 0)
+       (let [^I32 inner-size (dl-arg outer-mask inner 2)] (sa-copy outer-mask (+ inner 5) inner-size inner-mask) (sc-bounds inner-mask bounds)
+        (assert-eq (cells-at bounds 0) 20480 "original target x, not clip children's x")
+        (assert-eq (cells-at bounds 1) 10240 "original target y")
+        (assert-eq (cells-at bounds 2) 122880 "half original target width")
+        (assert-eq (cells-at bounds 3) 112640 "full original target height")))))))))
+
+(deftest test-svg-clip-use-allows-visible-referenced-geometry-to-override-hidden
+ (let [^Cells asset (new-cells) ^Cells tape (new-cells) ^Cells mask (new-cells)]
+  (sa-read (text-blob "<svg xmlns='http://www.w3.org/2000/svg'><defs><path id='p' visibility='visible' d='M0 0H40V40H0Z'/><clipPath id='c'><use href='#p' visibility='hidden'/><rect width='80' height='80' visibility='hidden'/></clipPath></defs><rect width='100' height='80' clip-path='url(#c)'/></svg>") asset)
+  (assert-eq (sg-paint asset 6400 6400 tape) 1 "visibility projection")
+  (let [^I32 at (ct-find tape 20)]
+   (assert-that (>= at 0) "resolved clip")
+   (if (>= at 0)
+    (let [^I32 mask-size (dl-arg tape at 2)] (sa-copy tape (+ at 5) mask-size mask)
+        (assert-eq (ct-count mask 10) 1 "visible source overrides inherited hidden; hidden sibling contributes no silhouette"))))))
+
+(deftest test-svg-transformed-bbox-clip-keeps-its-nested-clip-in-the-target-frame
+ (let [^Cells asset (new-cells) ^Cells tape (new-cells) ^Cells outer-mask (new-cells) ^Cells inner-mask (new-cells) ^Cells bounds (new-cells)]
+  (sa-read (text-blob "<svg xmlns='http://www.w3.org/2000/svg'><defs><clipPath id='i' clipPathUnits='objectBoundingBox'><rect width='.5' height='1'/></clipPath><clipPath id='o' clipPathUnits='objectBoundingBox' transform='translate(10 20)' clip-path='url(#i)'><rect width='1' height='1'/></clipPath></defs><rect x='20' y='10' width='200' height='100' clip-path='url(#o)'/></svg>") asset)
+  (assert-eq (sg-paint asset 19200 12800 tape) 1 "nested clipping")
+  (let [^I32 at (ct-find tape 20)]
+   (assert-that (>= at 0) "outer mask")
+   (if (>= at 0)
+    (let [^I32 n (dl-arg tape at 2)]
+     (sa-copy tape (+ at 5) n outer-mask)
+     (let [^I32 nested (ct-find outer-mask 20)]
+      (assert-that (>= nested 0) "nested mask")
+      (if (>= nested 0)
+       (let [^I32 size (dl-arg outer-mask nested 2)]
+        (sa-copy outer-mask (+ nested 5) size inner-mask) (sc-bounds inner-mask bounds)
+        (assert-eq (cells-at bounds 0) 20480 "inner box keeps target x")
+        (assert-eq (cells-at bounds 1) 10240 "inner box keeps target y")
+        (assert-eq (cells-at bounds 2) 122880 "half original target width")
+        (assert-eq (cells-at bounds 3) 112640 "full original target height")))))))))

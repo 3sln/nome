@@ -6,6 +6,7 @@ package svgimage
 import (
 	"nome/displaylist"
 	"nome/imagecodec"
+	"nome/imagemeta"
 	"nome/pdfdl"
 	"nome/port"
 	"nome/svgasset"
@@ -26,9 +27,10 @@ func SiNeeded(rows *port.Cells) int32 {
 
 func siPrepared(prepared *port.Cells, id int32, w int32, h int32) int32 {
 	var at int32 = 0
-	for (at + 7) < port.CellsLen(prepared) {
+	var end int32 = imagemeta.ImPrefix(prepared, imagemeta.ImSvgAltMagic())
+	for (at + 7) < end {
 		var count int32 = port.CellsAt(prepared, at+3)
-		if (count < 0) || (count > ((port.CellsLen(prepared) - at) - 8)) {
+		if (count < 0) || (count > ((end - at) - 8)) {
 			return -1
 		}
 		if (port.CellsAt(prepared, at) == id) && ((port.CellsAt(prepared, at+1) == w) && (port.CellsAt(prepared, at+2) == h)) {
@@ -96,7 +98,7 @@ func siSymbol(commands *port.Cells, w int32, h int32, bounds *port.Cells, data *
 		var at int32 = id * stride
 		var same int32 = 1
 		var k int32 = 0
-		if (port.CellsAt(rows, at+6) == pdfdl.PdKindVector()) && (port.CellsAt(rows, at+7) == -1) {
+		if (port.CellsAt(rows, at+6) == pdfdl.PdKindVector()) && ((port.CellsAt(rows, at+7) == -1) || (port.CellsAt(rows, at+7) == -2)) {
 			if ((port.CellsAt(rows, at+2) == w) && (port.CellsAt(rows, at+3) == h)) && (port.CellsAt(rows, at+1) == port.CellsLen(commands)) {
 				for k < 4 {
 					if port.CellsAt(rows, at+9+k) != port.CellsAt(bounds, k) {
@@ -135,6 +137,16 @@ func siSymbol(commands *port.Cells, w int32, h int32, bounds *port.Cells, data *
 		port.CellsPush(rows, 0)
 		j += 1
 	}
+	return id
+}
+
+func siGroup(commands *port.Cells, w int32, h int32, bounds *port.Cells, data *port.Cells, rows *port.Cells) int32 {
+	var grouped *port.Cells = port.NewCells()
+	port.CellsPush(grouped, 22)
+	port.CellsPush(grouped, 0)
+	svgasset.SaCopy(commands, 0, port.CellsLen(commands), grouped)
+	var id int32 = siSymbol(grouped, w, h, bounds, data, rows)
+	port.CellsSet(rows, (id*pdfdl.PdImageStride())+7, -2)
 	return id
 }
 
@@ -219,12 +231,96 @@ func siRaster(source *port.Cells, at int32, data *port.Cells, rows *port.Cells) 
 	return id
 }
 
-func siExpand(source *port.Cells, depth int32, data *port.Cells, rows *port.Cells, out *port.Cells) int32 {
+func siExpand(source *port.Cells, canvasW int32, canvasH int32, depth int32, data *port.Cells, rows *port.Cells, out *port.Cells) int32 {
 	if depth > 64 {
 		return 0
 	}
 	var at int32 = 0
 	for at < port.CellsLen(source) {
+		if displaylist.DlOp(source, at) == 7 {
+			var child *port.Cells = port.NewCells()
+			var resolved *port.Cells = port.NewCells()
+			var bounds *port.Cells = port.NewCells()
+			var cursor int32 = displaylist.DlNext(source, at)
+			var nesting int32 = 1
+			var alpha int32 = displaylist.DlArg(source, at, 0)
+			for (cursor < port.CellsLen(source)) && (nesting > 0) {
+				var op int32 = displaylist.DlOp(source, cursor)
+				if op == 7 {
+					nesting += 1
+				}
+				if op == 8 {
+					nesting -= 1
+				}
+				if nesting > 0 {
+					var next int32 = displaylist.DlNext(source, cursor)
+					svgasset.SaCopy(source, cursor, next-cursor, child)
+				}
+				if nesting > 0 {
+					cursor = displaylist.DlNext(source, cursor)
+				}
+			}
+			if nesting != 0 {
+				return 0
+			}
+			if svgpaintbounds.SbPaintBounds(child, canvasW, canvasH, bounds) == 0 {
+				return 0
+			}
+			if siExpand(child, canvasW, canvasH, depth+1, data, rows, resolved) == 0 {
+				return 0
+			}
+			var group int32 = siGroup(resolved, canvasW, canvasH, bounds, data, rows)
+			if group < 0 {
+				return 0
+			}
+			port.CellsPush(out, 18)
+			port.CellsPush(out, 1)
+			port.CellsPush(out, alpha)
+			displaylist.DlPutImage(out, group, 0, 0, canvasW, canvasH)
+			port.CellsPush(out, 19)
+			port.CellsPush(out, 0)
+			at = cursor
+		}
+		if displaylist.DlOp(source, at) == 20 {
+			var mask *port.Cells = port.NewCells()
+			var child *port.Cells = port.NewCells()
+			var resolvedMask *port.Cells = port.NewCells()
+			var resolvedChild *port.Cells = port.NewCells()
+			var maskBounds *port.Cells = port.NewCells()
+			var childBounds *port.Cells = port.NewCells()
+			var maskCount int32 = displaylist.DlArg(source, at, 2)
+			var total int32 = displaylist.DlLen(source, at)
+			var mw int32 = displaylist.DlArg(source, at, 0)
+			var mh int32 = displaylist.DlArg(source, at, 1)
+			if (maskCount < 0) || (maskCount > (total - 3)) {
+				return 0
+			}
+			svgasset.SaCopy(source, at+5, maskCount, mask)
+			svgasset.SaCopy(source, at+5+maskCount, total-3-maskCount, child)
+			if svgpaintbounds.SbPaintBounds(mask, mw, mh, maskBounds) == 0 {
+				return 0
+			}
+			if svgpaintbounds.SbPaintBounds(child, mw, mh, childBounds) == 0 {
+				return 0
+			}
+			if siExpand(mask, mw, mh, depth+1, data, rows, resolvedMask) == 0 {
+				return 0
+			}
+			if siExpand(child, mw, mh, depth+1, data, rows, resolvedChild) == 0 {
+				return 0
+			}
+			var maskId int32 = siGroup(resolvedMask, mw, mh, maskBounds, data, rows)
+			var childId int32 = siGroup(resolvedChild, mw, mh, childBounds, data, rows)
+			if (maskId < 0) || (childId < 0) {
+				return 0
+			}
+			port.CellsPush(out, 21)
+			port.CellsPush(out, 4)
+			port.CellsPush(out, childId)
+			port.CellsPush(out, maskId)
+			port.CellsPush(out, mw)
+			port.CellsPush(out, mh)
+		}
 		if displaylist.DlOp(source, at) == displaylist.DlEmbeddedImage() {
 			var raster int32 = siRaster(source, at, data, rows)
 			if raster >= 0 {
@@ -243,12 +339,12 @@ func siExpand(source *port.Cells, depth int32, data *port.Cells, rows *port.Cell
 			}
 			svgasset.SaCopy(source, at+4, 4, bounds)
 			svgasset.SaCopy(source, at+8, n, child)
-			if siExpand(child, depth+1, data, rows, resolved) == 0 {
+			if siExpand(child, w, h, depth+1, data, rows, resolved) == 0 {
 				return 0
 			}
 			var id int32 = siSymbol(resolved, w, h, bounds, data, rows)
 			displaylist.DlPutImage(out, id, 0, 0, w, h)
-		} else if displaylist.DlOp(source, at) != displaylist.DlEmbeddedImage() {
+		} else if ((displaylist.DlOp(source, at) != 23) && (displaylist.DlOp(source, at) != 24)) && ((displaylist.DlOp(source, at) != 8) && ((displaylist.DlOp(source, at) != 20) && (displaylist.DlOp(source, at) != displaylist.DlEmbeddedImage()))) {
 			var next int32 = displaylist.DlNext(source, at)
 			svgasset.SaCopy(source, at, next-at, out)
 		}
@@ -329,7 +425,7 @@ func SiVariants(tape *port.Cells, data *port.Cells, rows *port.Cells, prepared *
 						if ready >= 0 {
 							svgasset.SaCopy(prepared, ready+4, 4, bounds)
 							svgasset.SaCopy(prepared, ready+8, port.CellsAt(prepared, ready+3), resolved)
-							if siExpand(resolved, 0, data, rows, expanded) == 1 {
+							if siExpand(resolved, w, h, 0, data, rows, expanded) == 1 {
 								variant = siParent(expanded, w, h, source, count, bounds, data, rows)
 							}
 						}

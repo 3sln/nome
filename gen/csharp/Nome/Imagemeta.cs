@@ -4,6 +4,9 @@
 namespace nome;
 
 public static class Imagemeta {
+    public static int ImSvgAltMagic() {
+        return -17654325;
+    }
     public static int ImCssMagic() {
         return -17654322;
     }

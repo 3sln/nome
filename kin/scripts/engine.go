@@ -15,6 +15,7 @@ import (
 	"io"
 	"math"
 	"math/big"
+ neturl "net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -10511,6 +10512,52 @@ func main() {
         alpha:=eng.Render(svg(`<linearGradient id="g"><stop stop-color="red" stop-opacity="0"/><stop offset="1" stop-color="blue"/></linearGradient>`,`<rect id="gradrect" width="120" height="80" fill="url(#g)"/>`),medium)
         check("svg6: alpha shading soft mask",fmt.Sprint(bytes.Contains(alpha,[]byte("/SMask"))),"true")
         check("svg6: gradient stays vector",fmt.Sprint(len(imagesOf(alpha))),"0")
+    }
+
+    {
+        frame:=`<html lang="en"><head><title>SVG compositing</title><style>`+fontCSS+`@page{size:640px 480px;margin:0}body{margin:0;font:16px A}svg{vertical-align:top}</style></head><body>`
+        render:=func(body,profile string,ua bool)(pdf []byte,refusal string){
+            defer func(){if x:=recover();x!=nil{refusal=fmt.Sprint(x)}}()
+            cfg:=nomeapi.NewConfig();cfg.BaseURL="https://svg7.test/"
+            cfg.Resolver("https",func(u string)resources.Outcome{if strings.HasSuffix(u,"a.ttf"){return resources.Outcome{Kind:resources.Found,Bytes:realFont}};return resources.Outcome{Kind:resources.Absent}})
+            cfg.Setting("conformance",profile);if ua {cfg.Setting("pdf-ua","yes")}else{cfg.Setting("pdf-ua","no")}
+            pdf=nomeapi.New(cfg).Render(frame+body+`</body></html>`,nomeapi.Medium{Inline:640*64,FirstRoom:480*64,NextRoom:480*64});return
+        }
+        graphic:=func(inner string)string{return `<svg width="120" height="80">`+inner+`</svg>`}
+        group:=graphic(`<g opacity=".5"><rect width="80" height="80" fill="red"/><rect x="40" width="80" height="80" fill="blue"/></g>`)
+        grouped,why:=render(group,"none",false)
+        check("svg7: group opacity renders",why,"")
+        check("svg7: isolated group is a separate Form",fmt.Sprint(bytes.Count(grouped,[]byte("/Subtype /Form"))),"2")
+        check("svg7: opacity Form is an isolated transparency group",fmt.Sprint(bytes.Contains(grouped,[]byte("/I true /CS /DeviceRGB"))),"true")
+        perPaint,_:=render(graphic(`<rect x="4" y="4" width="100" height="60" fill="red" stroke="blue" stroke-width="4" fill-opacity=".25" stroke-opacity=".75"/>`),"none",false)
+        check("svg7: fill alpha has its own state",fmt.Sprint(bytes.Contains(perPaint,[]byte("/A64 << /ca"))),"true")
+        check("svg7: stroke alpha has its own state",fmt.Sprint(bytes.Contains(perPaint,[]byte("/A192 << /ca"))),"true")
+        check("svg7: stroke alpha reaches CA",fmt.Sprint(bytes.Contains(perPaint,[]byte("/CA"))),"true")
+        check("svg7: per-paint alpha does not make an opacity Form",fmt.Sprint(bytes.Count(perPaint,[]byte("/Subtype /Form"))),"1")
+        clipped,_:=render(graphic(`<defs><clipPath id="c"><rect width="40" height="80"/><circle cx="90" cy="40" r="25" clip-rule="evenodd"/></clipPath></defs><rect width="120" height="80" fill="blue" clip-path="url(#c)"/>`),"none",false)
+        check("svg7: clip children use vector union alpha",fmt.Sprint(bytes.Contains(clipped,[]byte("/S /Alpha /G"))),"true")
+        check("svg7: clipping never rasterizes",fmt.Sprint(len(imagesOf(clipped))),"0")
+        content:=`<rect width="80" height="40" fill="blue"/>`
+        instances:=`<svg width="80" height="40" aria-label="First">`+content+`</svg><svg width="80" height="40" aria-label="Second">`+content+`</svg><svg width="80" height="40" role="presentation">`+content+`</svg><svg width="80" height="40"><title>Title fallback</title>`+content+`</svg>`
+        tagged,why:=render(instances,"none",true);logical:=string(inflated(tagged))
+        check("svg7: labeled SVG satisfies UA finite checks",why,"")
+        check("svg7: one Figure per meaningful occurrence",fmt.Sprint(strings.Count(logical,"/S /Figure ")),"3")
+        shared,_:=render(instances[:strings.Index(instances,`<svg width="80" height="40"><title>`)],"none",true)
+        check("svg7: shared SVG geometry remains one Form",fmt.Sprint(bytes.Count(shared,[]byte("/Subtype /Form"))),"1")
+        for _,label:=range []string{"First","Second","Title fallback"}{check("svg7: alternative "+label,fmt.Sprint(strings.Contains(logical,"/Alt "+pdfWideText(label))),"true")}
+        check("svg7: decorative occurrence is an Artifact",fmt.Sprint(strings.Contains(logical,"/Artifact BMC")),"true")
+        data:=`data:image/svg+xml,`+neturl.PathEscape(`<svg xmlns="http://www.w3.org/2000/svg" width="80" height="40" aria-label="Source aria"><title>Source title</title>`+content+`</svg>`)
+        embedded,why:=render(`<img alt="Embedding" src="`+data+`"><img src="`+data+`">`,"none",true);logical=string(inflated(embedded))
+        check("svg7: source fallback fills missing embedding alternative",why,"")
+        check("svg7: embedding alternative wins",fmt.Sprint(strings.Contains(logical,"/Alt "+pdfWideText("Embedding"))),"true")
+        check("svg7: SVG aria precedes source title",fmt.Sprint(strings.Contains(logical,"/Alt "+pdfWideText("Source aria"))&&!strings.Contains(logical,"/Alt "+pdfWideText("Source title"))),"true")
+        _,why=render(group,"PDF/A-1b",false)
+        check("svg7: PDF A1 names SVG transparency refusal",fmt.Sprint(strings.Contains(why,"forbids transparency")),"true")
+        _,why=render(graphic(content),"PDF/A-1b",false)
+        check("svg7: opaque SVG keeps the separate CIDSet refusal",fmt.Sprint(strings.Contains(why,"CIDSet inventory")&&!strings.Contains(why,"forbids transparency")),"true")
+        arch,why:=render(group,"PDF/A-2b",false)
+        check("svg7: PDF A2 SVG profile refusal",why,"")
+        check("svg7: PDF A2 permits SVG groups",fmt.Sprint(why==""&&bytes.Contains(arch,[]byte("/S /Transparency"))),"true")
     }
 
 	total := pass + fail

@@ -1,0 +1,178 @@
+;; Clip children paint white into an isolated vector alpha group. Opaque source
+;; over implements their union even with mixed winding rules and overlap;
+;; applying the mask to a separate content Form composes nested intersections.
+(ns nome.svgclip
+ (:require [nome.vectorbounds :refer [vb-bounds]]
+            [nome.lang :refer [I32 I64 i64 Cells Bytes new-cells new-bytes bytes-len bytes-blob bytes-push]]
+           [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set]]
+           [nome.dom :refer [node-at nf-first nf-next nf-kind nk-element nf-start nf-span]]
+           [nome.svgdata :refer [sd-attr sd-is sd-blob-is sn-clip-path sn-clip-path-units sn-object-bounding-box sn-transform sn-use sn-href sn-x sn-y sn-svg sn-symbol sn-width sn-height]]
+           [nome.svgshape :refer [sh-shape]]
+           [nome.svgstyle :refer [ss-compute ss-source-compute ss-shadow]]
+           [nome.svggradient :refer [gr-find]]
+           [nome.svgparse :refer [sv-transform sv-matrix sv-attr-length sv-viewport]]
+           [nome.svgasset :refer [sa-copy]]
+           [nome.vectorpath :refer [vp-bounds vp-div vp-transform vp-compose vp-error vp-local-tolerance]]
+           [nome.displaylist :refer [dl-op dl-next dl-arg dl-len dl-put-transform dl-put-untransform dl-put-curve]]
+           [kin.lang :refer [defn declarefn return let set while if do + - * quot rem < > <= >= == != and or]]))
+(defn ^I32 sc-copy-raw [^Cells styles ^Cells values ^I32 key ^:mut ^Bytes raw]
+ (let [^I32 at (- key 1) ^:mut ^I32 i 0]
+  (if (or (< at 0) (>= (+ at 1) (cells-len styles))) (return 0))
+  (while (< i (cells-at styles (+ at 1)))
+   (do (bytes-push raw (cells-at values (+ (cells-at styles at) i))) (set i (+ i 1))))) (return 1))
+(defn ^I32 sc-union [^Cells matrix ^Cells box ^:mut ^Cells bounds]
+ (let [^:mut ^I32 i 0]
+  (while (< i 4)
+   (let [^:mut ^I32 x (cells-at box 0) ^:mut ^I32 y (cells-at box 1)]
+    (if (>= i 2) (set x (cells-at box 2))) (if (== (rem i 2) 1) (set y (cells-at box 3)))
+    (let [^I32 tx (vp-transform matrix 0 x y 0) ^I32 ty (vp-transform matrix 0 x y 1)]
+     (if (or (== tx (vp-error)) (== ty (vp-error))) (return 0))
+     (if (< tx (cells-at bounds 0)) (cells-set bounds 0 tx))
+     (if (< ty (cells-at bounds 1)) (cells-set bounds 1 ty))
+     (if (> tx (cells-at bounds 2)) (cells-set bounds 2 tx))
+     (if (> ty (cells-at bounds 3)) (cells-set bounds 3 ty))) (set i (+ i 1))))) (return 1))
+(defn ^I32 sc-merge [^Cells box ^:mut ^Cells out]
+ (let [^:mut ^I32 axis 0]
+  (while (< axis 2)
+   (do (if (< (cells-at box axis) (cells-at out axis)) (cells-set out axis (cells-at box axis)))
+       (if (> (cells-at box (+ axis 2)) (cells-at out (+ axis 2))) (cells-set out (+ axis 2) (cells-at box (+ axis 2))))
+       (set axis (+ axis 1))))) (return 0))
+(declarefn sc-tape-bounds)
+(defn ^I32 sc-tape-bounds [^Cells tape ^Cells upstream ^I32 depth ^:mut ^Cells bounds]
+ (if (> depth 64) (return 0))
+ (let [^Cells stack (new-cells) ^:mut ^I32 at 0 ^:mut ^I32 found 0 ^:mut ^I32 skip 0]
+  (sa-copy upstream 0 6 stack)
+  (while (< at (cells-len tape))
+   (let [^I32 op (dl-op tape at) ^Cells m (new-cells)]
+    (sa-copy stack (- (cells-len stack) 6) 6 m)
+    (if (== op 13)
+     (let [^Cells local (new-cells) ^Cells total (new-cells)]
+      (sa-copy tape (+ at 2) 6 local) (if (== (vp-compose m local total) 0) (return 0)) (sa-copy total 0 6 stack)))
+    (if (== op 14) (do (if (<= (cells-len stack) 6) (return 0)) (cells-drop stack (- (cells-len stack) 6))))
+    (if (and (== op 23) (== skip 0))
+     (let [^Cells rect (new-cells)]
+      (cells-push rect (dl-arg tape at 0)) (cells-push rect (dl-arg tape at 1))
+      (cells-push rect (+ (dl-arg tape at 0) (dl-arg tape at 2))) (cells-push rect (+ (dl-arg tape at 1) (dl-arg tape at 3)))
+      (if (== (sc-union m rect bounds) 0) (return 0)) (set found 1)))
+    (if (== op 23) (set skip (+ skip 1)))
+    (if (== op 24) (set skip (- skip 1)))
+    (if (== skip 0)
+     (do (if (or (== op 10) (or (== op 11) (== op 17)))
+       (let [^Cells path (new-cells) ^Cells box (new-cells) ^:mut ^I32 start (+ at 5) ^:mut ^I32 n 0 ^:mut ^I32 p 0]
+        (if (== op 11) (set start (+ at 10 (dl-arg tape at 7)))) (if (== op 17) (set start (+ at 4)))
+        (set n (- (+ at 2 (dl-len tape at)) start)) (if (== op 17) (set n (dl-arg tape at 1)))
+        (while (< p n)
+         (let [^I32 pn (cells-at tape (+ start p 1)) ^:mut ^I32 point 0]
+          (cells-push path (cells-at tape (+ start p))) (cells-push path pn)
+          (while (< point pn)
+           (let [^I32 tx (vp-transform m 0 (cells-at tape (+ start p 2 point)) (cells-at tape (+ start p 3 point)) 0)
+                 ^I32 ty (vp-transform m 0 (cells-at tape (+ start p 2 point)) (cells-at tape (+ start p 3 point)) 1)]
+            (if (or (== tx (vp-error)) (== ty (vp-error))) (return 0))
+            (cells-push path tx) (cells-push path ty) (set point (+ point 2)))) (set p (+ p 2 pn))))
+        (if (== (vb-bounds path box) 1) (do (sc-merge box bounds) (set found 1)))))
+      (if (or (== op 15) (== op 20))
+       (let [^Cells child (new-cells) ^:mut ^I32 first (+ at 8) ^:mut ^I32 count (- (dl-len tape at) 6)]
+        (if (== op 20) (do (set first (+ at 5 (dl-arg tape at 2))) (set count (- (dl-len tape at) 3 (dl-arg tape at 2)))))
+        (sa-copy tape first count child)
+        (if (== (sc-tape-bounds child m (+ depth 1) bounds) 1) (set found 1))))
+      (if (== op 16)
+       (let [^Cells rectangle (new-cells)]
+        (cells-push rectangle 0) (cells-push rectangle 0) (cells-push rectangle (* (dl-arg tape at 0) 16)) (cells-push rectangle (* (dl-arg tape at 1) 16))
+        (if (== (sc-union m rectangle bounds) 0) (return 0)) (set found 1)))))
+    (set at (dl-next tape at)))) (return found)))
+(defn ^:pub ^I32 sc-bounds [^Cells tape ^:mut ^Cells bounds]
+ (cells-drop bounds 0) (cells-push bounds 134217728) (cells-push bounds 134217728)
+ (cells-push bounds -134217728) (cells-push bounds -134217728)
+ (let [^Cells identity (new-cells)] (sv-matrix identity 65536 0 0 65536 0 0) (return (sc-tape-bounds tape identity 0 bounds))))
+(declarefn sc-resource)
+(declarefn sc-wrap)
+(declarefn sc-node)
+(defn ^I32 sc-node [^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^I32 el ^Cells parent ^I32 vw ^I32 vh ^I32 tolerance ^I32 depth ^:mut ^Cells out]
+ (if (or (> depth 64) (> (cells-len out) 1048576)) (return 0))
+ (if (!= (node-at nodes el (nf-kind)) (nk-element)) (return 1))
+ (let [^Cells computed (new-cells) ^Cells local (new-cells) ^Cells body (new-cells) ^Cells effect (new-cells)
+       ^Cells path (new-cells) ^Bytes transform (new-bytes) ^:mut ^I32 local-tolerance tolerance]
+  (ss-compute styles values el parent computed (new-cells))
+  (if (== (cells-at computed 10) 1) (return 1))
+  (sd-attr nodes attrs text el (sn-transform) 0 transform)
+  (if (== (sv-transform (bytes-blob transform) local) 0) (return 0))
+  (set local-tolerance (vp-local-tolerance local tolerance))
+  (if (== (sd-is text (node-at nodes el (nf-start)) (node-at nodes el (nf-span)) (sn-use)) 1)
+   (let [^Bytes href (new-bytes) ^Cells translation (new-cells)]
+    (if (== (sd-attr nodes attrs text el (sn-href) 0 href) 0) (sd-attr nodes attrs text el (sn-href) 1 href))
+    (let [^I32 target (gr-find nodes attrs text (bytes-blob href)) ^Cells rs (new-cells) ^Cells rv (new-cells)]
+     (if (>= target 0)
+      (do (ss-shadow nodes attrs text target rs rv)
+          (sv-matrix translation 65536 0 0 65536 (sv-attr-length nodes attrs text el (sn-x) vw 0) (sv-attr-length nodes attrs text el (sn-y) vh 0))
+          (dl-put-transform body translation)
+          (if (or (== (sd-is text (node-at nodes target (nf-start)) (node-at nodes target (nf-span)) (sn-symbol)) 1)
+                  (== (sd-is text (node-at nodes target (nf-start)) (node-at nodes target (nf-span)) (sn-svg)) 1))
+            (let [^I32 width (sv-attr-length nodes attrs text el (sn-width) vw vw)
+                  ^I32 height (sv-attr-length nodes attrs text el (sn-height) vh vh)
+                  ^Cells viewport (new-cells) ^Cells bases (new-cells)]
+              (if (and (> width 0) (> height 0))
+                (do (if (== (sv-viewport nodes attrs text target width height viewport bases) 0) (return 0))
+                    (dl-put-transform body viewport)
+                    (if (== (sc-node nodes attrs text rs rv target computed (cells-at bases 0) (cells-at bases 1)
+                                     (vp-local-tolerance viewport local-tolerance) (+ depth 1) body) 0) (return 0))
+                    (dl-put-untransform body))))
+            (if (== (sc-node nodes attrs text rs rv target computed vw vh local-tolerance (+ depth 1) body) 0) (return 0)))
+          (dl-put-untransform body)))))
+   (do (if (== (sh-shape styles values nodes attrs text el vw vh local-tolerance path) 0) (return 0))
+       (if (and (== (cells-at computed 11) 0) (> (cells-len path) 0)) (dl-put-curve body (cells-at computed 28) 0 -1 path))
+       (let [^:mut ^I32 child (node-at nodes el (nf-first))]
+        (while (>= child 0)
+         (do (if (== (sc-node nodes attrs text styles values child computed vw vh local-tolerance (+ depth 1) body) 0) (return 0))
+             (set child (node-at nodes child (nf-next))))))))
+  (if (== (sc-wrap nodes attrs text styles values el computed vw vh local-tolerance (+ depth 1) body effect) 0) (return 0))
+  (dl-put-transform out local) (sa-copy effect 0 (cells-len effect) out) (dl-put-untransform out)) (return 1))
+(defn ^I32 sc-resource [^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^I32 el ^Cells computed ^I32 vw ^I32 vh ^I32 tolerance ^I32 depth ^Cells content ^Cells reference-box ^:mut ^Cells out]
+ (if (or (> depth 64) (> (cells-len content) 1048576)) (return 0))
+ (if (<= (cells-at computed 27) 0) (do (sa-copy content 0 (cells-len content) out) (return 1)))
+ (let [^Bytes reference (new-bytes) ^Bytes units (new-bytes) ^Bytes transform (new-bytes)
+       ^Cells mask (new-cells) ^Cells bounds (new-cells) ^Cells matrix (new-cells) ^Cells local (new-cells) ^Cells clip-total (new-cells)
+       ^Cells paint (new-cells) ^Cells clip-content (new-cells) ^Cells clip-effects (new-cells) ^:mut ^I32 child -1 ^:mut ^I32 cw vw ^:mut ^I32 ch vh ^:mut ^I32 clip-tolerance tolerance]
+  (sc-copy-raw styles values (cells-at computed 27) reference)
+  (let [^I32 clip (gr-find nodes attrs text (bytes-blob reference))]
+   (if (< clip 0) (do (sa-copy content 0 (cells-len content) out) (return 1)))
+   (if (== (sd-is text (node-at nodes clip (nf-start)) (node-at nodes clip (nf-span)) (sn-clip-path)) 0)
+    (do (sa-copy content 0 (cells-len content) out) (return 1)))
+   (sv-matrix matrix 65536 0 0 65536 0 0)
+   (sd-attr nodes attrs text clip (sn-clip-path-units) 0 units)
+   (if (== (sd-blob-is (bytes-blob units) 0 (bytes-len units) (sn-object-bounding-box)) 1)
+    (do (if (!= (cells-len reference-box) 4) (do (sa-copy content 0 (cells-len content) out) (return 1)))
+        (sa-copy reference-box 0 4 bounds)
+        (let [^I32 w (- (cells-at bounds 2) (cells-at bounds 0)) ^I32 h (- (cells-at bounds 3) (cells-at bounds 1))]
+         (if (or (<= w 0) (<= h 0)) (do (sa-copy content 0 (cells-len content) out) (return 1)))
+         (if (or (> w 2097152) (> h 2097152)) (return 0))
+         (sv-matrix matrix (* w 64) 0 0 (* h 64) (cells-at bounds 0) (cells-at bounds 1)))))
+   (sd-attr nodes attrs text clip (sn-transform) 0 transform)
+   (if (== (sv-transform (bytes-blob transform) local) 0) (return 0))
+   (if (== (vp-compose local matrix clip-total) 0) (return 0))
+   (set clip-tolerance (vp-local-tolerance clip-total tolerance))
+   (ss-source-compute nodes styles values clip paint)
+   (set child (node-at nodes clip (nf-first)))
+   (while (>= child 0)
+    (do (if (== (sc-node nodes attrs text styles values child paint cw ch clip-tolerance (+ depth 1) clip-content) 0) (return 0))
+        (set child (node-at nodes child (nf-next)))))
+   (if (> (cells-len clip-content) 1048576) (return 0))
+   ;; clipPath transform is in target user space, outside the OBB mapping.
+   (dl-put-transform mask local) (dl-put-transform mask matrix)
+   (sa-copy clip-content 0 (cells-len clip-content) mask)
+   (dl-put-untransform mask) (dl-put-untransform mask)
+   ;; The clipPath's own clip intersects in the original target frame.
+   (if (== (sc-resource nodes attrs text styles values clip paint cw ch tolerance (+ depth 1) mask reference-box clip-effects) 0) (return 0))
+   (if (> (+ (cells-len out) (cells-len clip-effects) (cells-len content)) 1048576) (return 0))
+   (cells-push out 20) (cells-push out (+ 3 (cells-len clip-effects) (cells-len content)))
+   (cells-push out (vp-div (i64 vw) (i64 16))) (cells-push out (vp-div (i64 vh) (i64 16))) (cells-push out (cells-len clip-effects))
+   (sa-copy clip-effects 0 (cells-len clip-effects) out) (sa-copy content 0 (cells-len content) out))) (return 1))
+
+(defn ^:pub ^I32 sc-wrap [^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^I32 el ^Cells computed ^I32 vw ^I32 vh ^I32 tolerance ^I32 depth ^Cells content ^:mut ^Cells out]
+ (if (<= (cells-at computed 27) 0) (do (sa-copy content 0 (cells-len content) out) (return 1)))
+ (let [^Cells geometry (new-cells) ^Cells box (new-cells)]
+  (sh-shape styles values nodes attrs text el vw vh tolerance geometry)
+  (if (> (cells-len geometry) 0) (vb-bounds geometry box) (sc-bounds content box))
+  ;; A units transform does not establish an SVG viewport. Percentage lengths
+  ;; in clip content still use vw/vh (SVG2 8.11), not a synthetic 1x1 viewport.
+  ;; A clipPath's own nested clip retains the original target reference box.
+  (return (sc-resource nodes attrs text styles values el computed vw vh tolerance depth content box out))))

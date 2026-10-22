@@ -17,7 +17,7 @@ import (
 )
 
 func SsStride() int32 {
-	return 24
+	return 32
 }
 
 func SsProp(i int32) int32 {
@@ -93,6 +93,30 @@ func SsProp(i int32) int32 {
 	if i == 23 {
 		return svgdata.SnStopOpacity()
 	}
+	if i == 24 {
+		return svgdata.SnFillOpacity()
+	}
+	if i == 25 {
+		return svgdata.SnStrokeOpacity()
+	}
+	if i == 26 {
+		return svgdata.SnOpacity()
+	}
+	if i == 27 {
+		return svgdata.SnClipReference()
+	}
+	if i == 28 {
+		return svgdata.SnClipRule()
+	}
+	if i == 29 {
+		return svgdata.SnFill()
+	}
+	if i == 30 {
+		return svgdata.SnStroke()
+	}
+	if i == 31 {
+		return svgdata.SnColor()
+	}
 	return -1
 }
 
@@ -101,7 +125,7 @@ func SsCurrent() int32 {
 }
 
 func SsDefault(p int32) int32 {
-	if p == 23 {
+	if (p >= 29) || ((p == 23) || ((p >= 24) && (p <= 26))) {
 		return 65536
 	}
 	if (p == 22) || ((p == 0) || (p == 1)) {
@@ -120,7 +144,7 @@ func SsDefault(p int32) int32 {
 }
 
 func ssInherited(p int32) int32 {
-	if (p == 10) || (p >= 12) {
+	if (p == 10) || (((p >= 12) && (p <= 23)) || ((p == 26) || (p == 27))) {
 		return 0
 	}
 	return 1
@@ -161,17 +185,57 @@ func SsDecode(b []byte, p int32, parent int32, dash *port.Cells) int32 {
 		}
 		return SsDefault(p)
 	}
-	if ((p == 1) || (p == 2)) && (port.BlobLen(b) >= 5) {
+	if p >= 29 {
+		if (p < 31) && (SsWord(b, svgdata.SnNone()) == 1) {
+			return 65536
+		}
+		if SsWord(b, svgdata.SnCurrentColor()) == 1 {
+			if p == 31 {
+				return parent
+			}
+			return SsCurrent()
+		}
+		if (p < 31) && (port.BlobLen(b) >= 5) {
+			if (port.BlobU8(b, 0) == 117) && (port.BlobU8(b, 3) == 40) {
+				return 65536
+			}
+		}
+		var alphaTokens *port.Cells = port.NewCells()
+		var alphaRgba *port.Cells = port.NewCells()
+		csstokens.CssTokenize(alphaTokens, b)
+		cssvalues.ParseColor(alphaRgba, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), b, alphaTokens)
+		if port.CellsLen(alphaRgba) != 4 {
+			return vectorpath.VpError()
+		}
+		return vectorpath.VpDiv(int64(port.CellsAt(alphaRgba, 3))*int64(65536), int64(cssvalues.AlphaOne()))
+	}
+	if (((p == 1) || (p == 2)) || (p == 27)) && (port.BlobLen(b) >= 5) {
 		if (port.BlobU8(b, 0) == 117) && (port.BlobU8(b, 3) == 40) {
 			return 1
 		}
 	}
-	if p == 23 {
-		return SsScalar(b, vectorpath.VpError())
+	if p == 27 {
+		if SsWord(b, svgdata.SnNone()) == 1 {
+			return 0
+		}
+		return vectorpath.VpError()
+	}
+	if (p == 23) || ((p >= 24) && (p <= 26)) {
+		var alpha int32 = SsScalar(b, vectorpath.VpError())
+		if alpha == vectorpath.VpError() {
+			return alpha
+		}
+		if alpha < 0 {
+			alpha = 0
+		}
+		if alpha > 65536 {
+			alpha = 65536
+		}
+		return alpha
 	}
 	if (p <= 2) || (p == 22) {
 		if SsWord(b, svgdata.SnNone()) == 1 {
-			if p > 0 {
+			if (p == 1) || (p == 2) {
 				return 0
 			}
 		}
@@ -188,7 +252,7 @@ func SsDecode(b []byte, p int32, parent int32, dash *port.Cells) int32 {
 		if port.CellsLen(rgba) != 4 {
 			return vectorpath.VpError()
 		}
-		if port.CellsAt(rgba, 3) != cssvalues.AlphaOne() {
+		if (p == 22) && (port.CellsAt(rgba, 3) != cssvalues.AlphaOne()) {
 			if p == 22 {
 				var a int32 = vectorpath.VpDiv(int64(port.CellsAt(rgba, 3))*int64(255), int64(cssvalues.AlphaOne()))
 				if a >= 128 {
@@ -208,7 +272,7 @@ func SsDecode(b []byte, p int32, parent int32, dash *port.Cells) int32 {
 		}
 		return vectorpath.VpError()
 	}
-	if p == 4 {
+	if (p == 4) || (p == 28) {
 		if SsWord(b, svgdata.SnNonzero()) == 1 {
 			return 0
 		}
@@ -515,7 +579,7 @@ func SsCompute(styles *port.Cells, values *port.Cells, el int32, parent *port.Ce
 			var decoded int32 = SsDecode(port.BytesBlob(raw), p, v, dash)
 			if decoded != vectorpath.VpError() {
 				v = decoded
-				if ((p == 8) || ((p == 1) || (p == 2))) && (v == 1) {
+				if (((p == 8) || (p == 27)) || ((p == 1) || (p == 2))) && (v == 1) {
 					if p == 8 {
 						v = at
 					} else {
@@ -594,4 +658,29 @@ func SsLength(styles *port.Cells, values *port.Cells, nodes *port.Cells, attrs *
 	}
 	svgdata.SdAttr(nodes, attrs, text, el, word, 0, raw)
 	return svgparse.SvLength(port.BytesBlob(raw), basis, fallback)
+}
+
+func SsSourceCompute(nodes *port.Cells, styles *port.Cells, values *port.Cells, el int32, out *port.Cells) int32 {
+	var chain *port.Cells = port.NewCells()
+	var node int32 = el
+	var depth int32 = 0
+	for (node >= 0) && (depth < 129) {
+		port.CellsPush(chain, node)
+		node = dom.NodeAt(nodes, node, dom.NfParent())
+		depth += 1
+	}
+	if node >= 0 {
+		return 0
+	}
+	for depth > 0 {
+		var parent *port.Cells = port.NewCells()
+		var i int32 = 0
+		for i < port.CellsLen(out) {
+			port.CellsPush(parent, port.CellsAt(out, i))
+			i += 1
+		}
+		depth -= 1
+		SsCompute(styles, values, port.CellsAt(chain, depth), parent, out, port.NewCells())
+	}
+	return 1
 }

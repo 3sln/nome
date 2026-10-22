@@ -423,7 +423,7 @@ func PgMasks(tape *port.Cells, out *port.Cells, xref *port.Cells, masks *port.Ce
 	return 0
 }
 
-func PgResources(tape *port.Cells, masks *port.Cells, out *port.Cells) int32 {
+func PgResources(tape *port.Cells, masks *port.Cells, extra *port.Cells, out *port.Cells) int32 {
 	var at int32 = 0
 	var found int32 = 0
 	for at < port.CellsLen(tape) {
@@ -442,7 +442,7 @@ func PgResources(tape *port.Cells, masks *port.Cells, out *port.Cells) int32 {
 	if found == 1 {
 		pgWord(out, 32)
 	}
-	if port.CellsLen(masks) > 0 {
+	if (port.CellsLen(masks) > 0) || (port.CellsLen(extra) > 0) {
 		pgWord(out, 33)
 		at = 0
 		for at < port.CellsLen(masks) {
@@ -452,6 +452,11 @@ func PgResources(tape *port.Cells, masks *port.Cells, out *port.Cells) int32 {
 			pdfwrite.PwRef(out, port.CellsAt(masks, at+1))
 			pgWord(out, 35)
 			at += 2
+		}
+		var ei int32 = 0
+		for ei < port.CellsLen(extra) {
+			port.CellsPush(out, port.CellsAt(extra, ei))
+			ei += 1
 		}
 		pgWord(out, 32)
 	}
@@ -468,10 +473,13 @@ func PgTransparent(tape *port.Cells) int32 {
 				return 1
 			}
 		}
-		if op == 7 {
+		if (op == 7) || (op == 18) {
 			if port.CellsAt(tape, at+2) < 255 {
 				return 1
 			}
+		}
+		if op == 21 {
+			return 1
 		}
 		if op == 10 {
 			if (port.CellsAt(tape, at+4) < -16777216) || (port.CellsAt(tape, at+4) >= 0) {

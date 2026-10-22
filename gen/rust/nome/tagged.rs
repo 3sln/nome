@@ -10,6 +10,7 @@ use crate::nome::leader::*;
 use crate::nome::pdfwrite::*;
 use crate::nome::roles::*;
 use crate::nome::settings::*;
+use crate::nome::svgdata::*;
 use crate::nome::tags::*;
 
 pub fn st_stride() -> i32 {
@@ -432,6 +433,15 @@ pub(crate) fn st_alt_attribute(nodes: &mut crate::port::Cells, attrs: &mut crate
 pub(crate) fn st_decorative(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32) -> i32 {
     if el < 0 {
         return 0;
+    }
+    if (node_at(nodes, el, nf_tag()) == tag_svg()) || (node_at(nodes, el, nf_tag()) == tag_img()) {
+        let role: &mut Vec<u8> = &mut Vec::<u8>::new();
+        let hidden: &mut Vec<u8> = &mut Vec::<u8>::new();
+        sd_attr(nodes, attrs, text, el, sn_role(), 0, role);
+        sd_attr(nodes, attrs, text, el, sn_aria_hidden(), 0, hidden);
+        if (sd_blob_is(&(role)[..], 0, (role).len() as i32, sn_presentation()) == 1) || ((sd_blob_is(&(role)[..], 0, (role).len() as i32, sn_none()) == 1) || (sd_blob_is(&(hidden)[..], 0, (hidden).len() as i32, sn_true()) == 1)) {
+            return 1;
+        }
     }
     if ga_alt_at(nodes, text, el) == -1 {
         if (node_at(nodes, el, nf_kind()) == nk_text()) && (node_at(nodes, el, nf_tag()) == ld_node_tag()) {
@@ -1229,5 +1239,64 @@ pub fn st_artifact(mut out: &mut crate::port::Cells, pagination: i32) -> i32 {
     crate::port::cells_push(out, 68);
     crate::port::cells_push(out, 67);
     crate::port::cells_push(out, 10);
+    return 1;
+}
+pub fn st_svg_alt(mut tree: &mut crate::port::Cells, owner: i32, label: &mut crate::port::Cells, decorative: i32) -> i32 {
+    if (owner < 0) || (crate::port::cells_len(tree) == 0) {
+        return 0;
+    }
+    if st_at(tree, owner, 1) != ro_figure() {
+        return 0;
+    }
+    if st_at(tree, owner, 9) >= 0 {
+        return 0;
+    }
+    if decorative == 1 {
+        let parent: i32 = st_at(tree, owner, 0);
+        let next: i32 = st_at(tree, owner, 4);
+        let mut prior: i32 = -1;
+        let mut child: i32 = st_at(tree, parent, 2);
+        let mut i: i32 = 0;
+        let mut count: i32 = 0;
+        while (child >= 0) && (child != owner) {
+            prior = child;
+            child = st_at(tree, child, 4);
+        }
+        if prior < 0 {
+            st_set(tree, parent, 2, next);
+        } else {
+            st_set(tree, prior, 4, next);
+        }
+        if st_at(tree, parent, 3) == owner {
+            st_set(tree, parent, 3, prior);
+        }
+        st_set(tree, owner, 1, -1);
+        while i < crate::port::cells_at(tree, 1) {
+            let at: i32 = 5 + (crate::port::cells_at(tree, 0) * st_stride()) + i;
+            if crate::port::cells_at(tree, at) == owner {
+                crate::port::cells_set(tree, at, -1);
+            }
+            i += 1;
+        }
+        i = 0;
+        while i < crate::port::cells_at(tree, 0) {
+            if st_at(tree, i, 1) >= 0 {
+                st_set(tree, i, 5, count);
+                count += 1;
+            }
+            i += 1;
+        }
+        crate::port::cells_set(tree, 2, count);
+    } else if crate::port::cells_len(label) > 0 {
+        let start: i32 = crate::port::cells_len(tree) - crate::port::cells_at(tree, 3);
+        let mut j: i32 = 0;
+        while j < crate::port::cells_len(label) {
+            crate::port::cells_push(tree, crate::port::cells_at(label, j));
+            j += 1;
+        }
+        st_set(tree, owner, 8, start);
+        st_set(tree, owner, 9, crate::port::cells_len(label));
+        crate::port::cells_set(tree, 4, crate::port::cells_len(tree));
+    }
     return 1;
 }

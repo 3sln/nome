@@ -426,6 +426,15 @@ public static class Tagged {
         if (el < 0) {
             return 0;
         }
+        if ((Dom.NodeAt(nodes, el, Dom.NfTag()) == Tags.TagSvg()) || (Dom.NodeAt(nodes, el, Dom.NfTag()) == Tags.TagImg())) {
+            nome.Port.Bytes role = nome.Port.NewBytes();
+            nome.Port.Bytes hidden = nome.Port.NewBytes();
+            Svgdata.SdAttr(nodes, attrs, text, el, Svgdata.SnRole(), 0, role);
+            Svgdata.SdAttr(nodes, attrs, text, el, Svgdata.SnAriaHidden(), 0, hidden);
+            if ((Svgdata.SdBlobIs(nome.Port.BytesBlob(role), 0, nome.Port.BytesLen(role), Svgdata.SnPresentation()) == 1) || ((Svgdata.SdBlobIs(nome.Port.BytesBlob(role), 0, nome.Port.BytesLen(role), Svgdata.SnNone()) == 1) || (Svgdata.SdBlobIs(nome.Port.BytesBlob(hidden), 0, nome.Port.BytesLen(hidden), Svgdata.SnTrue()) == 1))) {
+                return 1;
+            }
+        }
         if (Genalt.GaAltAt(nodes, text, el) == -1) {
             if ((Dom.NodeAt(nodes, el, Dom.NfKind()) == Dom.NkText()) && (Dom.NodeAt(nodes, el, Dom.NfTag()) == Leader.LdNodeTag())) {
                 return 1;
@@ -1222,6 +1231,65 @@ public static class Tagged {
         nome.Port.CellsPush(@out, 68);
         nome.Port.CellsPush(@out, 67);
         nome.Port.CellsPush(@out, 10);
+        return 1;
+    }
+    public static int StSvgAlt(nome.Port.Cells tree, int owner, nome.Port.Cells label, int decorative) {
+        if ((owner < 0) || (nome.Port.CellsLen(tree) == 0)) {
+            return 0;
+        }
+        if (StAt(tree, owner, 1) != Roles.RoFigure()) {
+            return 0;
+        }
+        if (StAt(tree, owner, 9) >= 0) {
+            return 0;
+        }
+        if (decorative == 1) {
+            int parent = StAt(tree, owner, 0);
+            int next = StAt(tree, owner, 4);
+            int prior = -1;
+            int child = StAt(tree, parent, 2);
+            int i = 0;
+            int count = 0;
+            while ((child >= 0) && (child != owner)) {
+                prior = child;
+                child = StAt(tree, child, 4);
+            }
+            if (prior < 0) {
+                StSet(tree, parent, 2, next);
+            } else {
+                StSet(tree, prior, 4, next);
+            }
+            if (StAt(tree, parent, 3) == owner) {
+                StSet(tree, parent, 3, prior);
+            }
+            StSet(tree, owner, 1, -1);
+            while (i < nome.Port.CellsAt(tree, 1)) {
+                int at = 5 + (nome.Port.CellsAt(tree, 0) * StStride()) + i;
+                if (nome.Port.CellsAt(tree, at) == owner) {
+                    nome.Port.CellsSet(tree, at, -1);
+                }
+                i += 1;
+            }
+            i = 0;
+            while (i < nome.Port.CellsAt(tree, 0)) {
+                if (StAt(tree, i, 1) >= 0) {
+                    StSet(tree, i, 5, count);
+                    count += 1;
+                }
+                i += 1;
+            }
+            nome.Port.CellsSet(tree, 2, count);
+        } else if (nome.Port.CellsLen(label) > 0) {
+            int start = nome.Port.CellsLen(tree) - nome.Port.CellsAt(tree, 3);
+            int j = 0;
+            while (j < nome.Port.CellsLen(label)) {
+                nome.Port.CellsPush(tree, nome.Port.CellsAt(label, j));
+                j += 1;
+            }
+            StSet(tree, owner, 8, start);
+            StSet(tree, owner, 9, nome.Port.CellsLen(label));
+            nome.Port.CellsSet(tree, 4, nome.Port.CellsLen(tree));
+        }
         return 1;
     }
 }

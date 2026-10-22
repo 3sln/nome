@@ -1,0 +1,22 @@
+<!doctype html><meta charset="utf-8"><base href="/svginput/"><style>@page{size:640px 480px;margin:0}@font-face{font-family:Acceptance;src:url(../fonts/LiberationSansBold.ttf)}body{margin:0;font:16px Acceptance}svg{display:block}</style><svg width="640" height="480" viewBox="0 0 640 480" role="img" aria-label="Compositing and clip probes"><defs>
+<clipPath id="union"><path d="M12 16H116V110H12Z"/><path d="M76 16V110H180V16Z"/></clipPath>
+<clipPath id="mixed" clip-rule="evenodd"><path d="M8 8H184V116H8Z M32 32H72V92H32Z M120 32H160V92H120Z"/></clipPath>
+<clipPath id="bbox" clipPathUnits="objectBoundingBox" transform="translate(.125 .125)"><rect x="12.5%" y="12.5%" width="50%" height="50%"/></clipPath>
+<clipPath id="bboxFraction" clipPathUnits="objectBoundingBox" transform="translate(.125 .125)"><rect x=".125" y=".125" width=".5" height=".5"/></clipPath>
+<clipPath id="circle"><circle cx="96" cy="62" r="58"/></clipPath>
+<clipPath id="bars"><rect x="20" width="48" height="124"/><rect x="104" width="48" height="124"/></clipPath>
+<clipPath id="nested" clip-path="url(#circle)"><rect x="16" y="12" width="160" height="100"/></clipPath>
+<path id="cut" transform="translate(8 4)" d="M0 0H72V104H0Z M16 16V88H56V16Z"/>
+<clipPath id="use"><use href="#cut" x="12" y="6" clip-rule="evenodd"/><circle cx="144" cy="62" r="36"/></clipPath>
+</defs><rect width="640" height="480" fill="#eee"/>
+<g transform="translate(16 16)" opacity=".65"><rect width="128" height="124" fill="red"/><rect x="64" width="128" height="124" fill="blue"/></g>
+<g transform="translate(224 16)"><rect x="10" y="10" width="112" height="96" fill="red" stroke="blue" stroke-width="12" fill-opacity=".35" stroke-opacity=".75"/><rect x="64" y="20" width="112" height="96" fill="blue" fill-opacity=".35"/></g>
+<g transform="translate(432 16)" clip-path="url(#union)"><rect width="192" height="124" fill="#10a060"/></g>
+<g transform="translate(16 164)" clip-path="url(#mixed)"><rect width="192" height="124" fill="#a030c0"/></g>
+<rect x="224" y="164" width="192" height="124" fill="#e07810" clip-path="url(#bboxFraction)"/>
+<rect x="224" y="164" width="192" height="124" fill="#125dcc" clip-path="url(#bbox)"/>
+<g transform="translate(432 164)" clip-path="url(#circle)"><rect width="192" height="124" fill="#125dcc" clip-path="url(#bars)"/></g>
+<g transform="translate(16 312)" clip-path="url(#nested)"><rect width="192" height="124" fill="#e02f4b"/></g>
+<g transform="translate(224 312)" clip-path="url(#use)"><rect width="192" height="124" fill="#125dcc"/></g>
+<g transform="translate(432 312)" color="rgba(16,160,96,.5)"><rect x="8" y="8" width="176" height="108" fill="currentColor" fill-opacity=".5" stroke="rgba(224,47,75,.5)" stroke-width="12" stroke-opacity=".5"/></g>
+</svg><span style="position:absolute;left:16px;top:456px">Compositing probes</span>

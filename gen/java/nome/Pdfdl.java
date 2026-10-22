@@ -1131,6 +1131,34 @@ public final class Pdfdl {
                     wrote += pdVector(tape, at, height, out);
                 }
             }
+            if (Displaylist.dlOp(tape, at) == 18) {
+                Pdfsvgstate.psOpen(out, 0, Displaylist.dlArg(tape, at, 0));
+            }
+            if (Displaylist.dlOp(tape, at) == 19) {
+                Pdfsvgstate.psClose(out);
+            }
+            if (Displaylist.dlOp(tape, at) == 21) {
+                pdOp1(out, 113);
+                Pdfwrite.pwLu(out, Displaylist.dlArg(tape, at, 2));
+                pdSp(out);
+                Pdfwrite.pwInt(out, 0);
+                pdSp(out);
+                Pdfwrite.pwInt(out, 0);
+                pdSp(out);
+                Pdfwrite.pwLu(out, Displaylist.dlArg(tape, at, 3));
+                pdSp(out);
+                Pdfwrite.pwInt(out, 0);
+                pdSp(out);
+                Pdfwrite.pwLu(out, height - Displaylist.dlArg(tape, at, 3));
+                pdSp(out);
+                pdOp2(out, 99, 109);
+                Pdfsvgstate.psOpen(out, 1, at);
+                pdImageName(out, Displaylist.dlArg(tape, at, 0));
+                pdSp(out);
+                pdOp2(out, 68, 111);
+                Pdfsvgstate.psClose(out);
+                pdOp1(out, 81);
+            }
             if (Displaylist.dlOp(tape, at) == 17) {
                 wrote += Pdfgradient.pgPaint(tape, at, height, out);
             }
@@ -2136,7 +2164,9 @@ public final class Pdfdl {
         }
         pdOps(tape, h, images, 0, 0, nome.Port.newCells(), body, nome.Port.newCells(), nome.Port.newCells(), 0, nome.Port.newCells());
         nome.Port.Cells masks = nome.Port.newCells();
+        nome.Port.Cells extra = nome.Port.newCells();
         Pdfgradient.pgMasks(tape, out, xref, masks);
+        Pdfsvgstate.psResources(tape, xobjects, extra);
         int obj = Pdfwrite.pwOpen(out, xref);
         Pdfwrite.pwDictOpen(out);
         Pdfwrite.pwSpace(out);
@@ -2185,13 +2215,16 @@ public final class Pdfdl {
         Pdfwrite.pwInt(out, 0);
         Pdfwrite.pwArrayClose(out);
         Pdfwrite.pwSpace(out);
+        if (pdImageCell(images, id, 7) == -2) {
+            Pdfsvgstate.psGroup(out);
+        }
         pdNResources(out);
         Pdfwrite.pwDictOpen(out);
-        Pdfgradient.pgResources(tape, masks, out);
+        Pdfgradient.pgResources(tape, masks, extra, out);
         int at = 0;
         nome.Port.Cells named = nome.Port.newCells();
         while (at < nome.Port.cellsLen(tape)) {
-            if (Displaylist.dlOp(tape, at) == Displaylist.dlImage()) {
+            if ((Displaylist.dlOp(tape, at) == Displaylist.dlImage()) || (Displaylist.dlOp(tape, at) == 21)) {
                 int picture = Displaylist.dlImageId(tape, at);
                 int object = pdXobjectOf(xobjects, picture);
                 int seen = 0;
@@ -3133,6 +3166,9 @@ public final class Pdfdl {
             while (im < (nome.Port.cellsLen(images) / pdImageStride())) {
                 if (pdImageCell(images, im, 6) == pdKindVector()) {
                     nome.Port.Cells vectorTape = nome.Port.newCells();
+                    if (pdImageCell(images, im, 7) == -2) {
+                        transparency = 1;
+                    }
                     pdCopy(vectorTape, imgbytes, pdImageCell(images, im, 0), pdImageCell(images, im, 1));
                     if (Pdfgradient.pgTransparent(vectorTape) == 1) {
                         transparency = 1;

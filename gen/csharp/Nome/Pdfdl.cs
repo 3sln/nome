@@ -1131,6 +1131,34 @@ public static class Pdfdl {
                     wrote += PdVector(tape, at, height, @out);
                 }
             }
+            if (Displaylist.DlOp(tape, at) == 18) {
+                Pdfsvgstate.PsOpen(@out, 0, Displaylist.DlArg(tape, at, 0));
+            }
+            if (Displaylist.DlOp(tape, at) == 19) {
+                Pdfsvgstate.PsClose(@out);
+            }
+            if (Displaylist.DlOp(tape, at) == 21) {
+                PdOp1(@out, 113);
+                Pdfwrite.PwLu(@out, Displaylist.DlArg(tape, at, 2));
+                PdSp(@out);
+                Pdfwrite.PwInt(@out, 0);
+                PdSp(@out);
+                Pdfwrite.PwInt(@out, 0);
+                PdSp(@out);
+                Pdfwrite.PwLu(@out, Displaylist.DlArg(tape, at, 3));
+                PdSp(@out);
+                Pdfwrite.PwInt(@out, 0);
+                PdSp(@out);
+                Pdfwrite.PwLu(@out, height - Displaylist.DlArg(tape, at, 3));
+                PdSp(@out);
+                PdOp2(@out, 99, 109);
+                Pdfsvgstate.PsOpen(@out, 1, at);
+                PdImageName(@out, Displaylist.DlArg(tape, at, 0));
+                PdSp(@out);
+                PdOp2(@out, 68, 111);
+                Pdfsvgstate.PsClose(@out);
+                PdOp1(@out, 81);
+            }
             if (Displaylist.DlOp(tape, at) == 17) {
                 wrote += Pdfgradient.PgPaint(tape, at, height, @out);
             }
@@ -2136,7 +2164,9 @@ public static class Pdfdl {
         }
         PdOps(tape, h, images, 0, 0, nome.Port.NewCells(), body, nome.Port.NewCells(), nome.Port.NewCells(), 0, nome.Port.NewCells());
         nome.Port.Cells masks = nome.Port.NewCells();
+        nome.Port.Cells extra = nome.Port.NewCells();
         Pdfgradient.PgMasks(tape, @out, xref, masks);
+        Pdfsvgstate.PsResources(tape, xobjects, extra);
         int obj = Pdfwrite.PwOpen(@out, xref);
         Pdfwrite.PwDictOpen(@out);
         Pdfwrite.PwSpace(@out);
@@ -2185,13 +2215,16 @@ public static class Pdfdl {
         Pdfwrite.PwInt(@out, 0);
         Pdfwrite.PwArrayClose(@out);
         Pdfwrite.PwSpace(@out);
+        if (PdImageCell(images, id, 7) == -2) {
+            Pdfsvgstate.PsGroup(@out);
+        }
         PdNResources(@out);
         Pdfwrite.PwDictOpen(@out);
-        Pdfgradient.PgResources(tape, masks, @out);
+        Pdfgradient.PgResources(tape, masks, extra, @out);
         int at = 0;
         nome.Port.Cells named = nome.Port.NewCells();
         while (at < nome.Port.CellsLen(tape)) {
-            if (Displaylist.DlOp(tape, at) == Displaylist.DlImage()) {
+            if ((Displaylist.DlOp(tape, at) == Displaylist.DlImage()) || (Displaylist.DlOp(tape, at) == 21)) {
                 int picture = Displaylist.DlImageId(tape, at);
                 int @object = PdXobjectOf(xobjects, picture);
                 int seen = 0;
@@ -3133,6 +3166,9 @@ public static class Pdfdl {
             while (im < (nome.Port.CellsLen(images) / PdImageStride())) {
                 if (PdImageCell(images, im, 6) == PdKindVector()) {
                     nome.Port.Cells vectorTape = nome.Port.NewCells();
+                    if (PdImageCell(images, im, 7) == -2) {
+                        transparency = 1;
+                    }
                     PdCopy(vectorTape, imgbytes, PdImageCell(images, im, 0), PdImageCell(images, im, 1));
                     if (Pdfgradient.PgTransparent(vectorTape) == 1) {
                         transparency = 1;

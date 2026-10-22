@@ -1,0 +1,63 @@
+;; Tight cubic extrema for objectBoundingBox resources. Coordinates remain
+;; 1/1024px; de Casteljau retains eight fractional guard bits and roots use Q24.
+(ns nome.vectorbounds
+ (:require [nome.lang :refer [I32 I64 i64 Cells]]
+           [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop]]
+           [nome.vectorpath :refer [vp-div vp-valid vp-error]]
+           [kin.lang :refer [defn return let set while if do + - * quot rem < > <= >= == != and or]]))
+(defn ^I64 vb-lerp [^I64 a ^I64 b ^I32 t]
+ (return (+ a (quot (* (- b a) (i64 t)) (i64 16777216)))))
+(defn ^I32 vb-at [^I32 a ^I32 b ^I32 c ^I32 d ^I32 t]
+ (let [^I64 ab (vb-lerp (* (i64 a) (i64 256)) (* (i64 b) (i64 256)) t)
+       ^I64 bc (vb-lerp (* (i64 b) (i64 256)) (* (i64 c) (i64 256)) t)
+       ^I64 cd (vb-lerp (* (i64 c) (i64 256)) (* (i64 d) (i64 256)) t)
+       ^I64 abc (vb-lerp ab bc t) ^I64 bcd (vb-lerp bc cd t)]
+  (return (vp-div (vb-lerp abc bcd t) (i64 256)))))
+(defn ^I64 vb-derivative [^I32 a ^I32 b ^I32 c ^I32 t]
+ (let [^I64 ab (vb-lerp (* (i64 a) (i64 256)) (* (i64 b) (i64 256)) t)
+       ^I64 bc (vb-lerp (* (i64 b) (i64 256)) (* (i64 c) (i64 256)) t)]
+  (return (vb-lerp ab bc t))))
+(defn ^I32 vb-point [^:mut ^Cells out ^I32 axis ^I32 value]
+ (if (< value (cells-at out axis)) (cells-set out axis value))
+ (if (> value (cells-at out (+ axis 2))) (cells-set out (+ axis 2) value)) (return 0))
+(defn ^I32 vb-cubic [^:mut ^Cells out ^I32 axis ^I32 a ^I32 b ^I32 c ^I32 d]
+ (vb-point out axis a) (vb-point out axis d)
+ (let [^I32 q0 (- b a) ^I32 q1 (- c b) ^I32 q2 (- d c)
+       ^I64 coefficient (+ (- (i64 (- b a)) (* (i64 2) (i64 (- c b)))) (i64 (- d c)))
+       ^:mut ^I32 vertex -1 ^:mut ^I32 pass 0]
+  (if (!= coefficient (i64 0))
+   (let [^:mut ^I64 num (* (- (i64 q0) (i64 q1)) (i64 16777216)) ^:mut ^I64 den coefficient]
+    (if (< den (i64 0)) (do (set den (- (i64 0) den)) (set num (- (i64 0) num))))
+    (set vertex (vp-div num den))))
+  (while (< pass 2)
+   (let [^:mut ^I32 low 0 ^:mut ^I32 high 16777216]
+    (if (and (> vertex 0) (< vertex 16777216))
+      (if (== pass 0) (set high vertex) (set low vertex))
+      (if (== pass 1) (return 0)))
+    (let [^I64 left (vb-derivative q0 q1 q2 low) ^I64 right (vb-derivative q0 q1 q2 high)]
+     (if (or (and (< left (i64 0)) (> right (i64 0))) (and (> left (i64 0)) (< right (i64 0))))
+      (do (while (> (- high low) 1)
+        (let [^I32 mid (+ low (quot (- high low) 2)) ^I64 value (vb-derivative q0 q1 q2 (+ low (quot (- high low) 2)))]
+         (if (== value (i64 0)) (do (set low mid) (set high mid))
+          (if (or (and (< left (i64 0)) (< value (i64 0))) (and (> left (i64 0)) (> value (i64 0))))
+            (set low mid) (set high mid)))))
+       (vb-point out axis (vb-at a b c d (+ low (quot (- high low) 2)))))))
+    (set pass (+ pass 1))))) (return 0))
+(defn ^:pub ^I32 vb-bounds [^Cells path ^:mut ^Cells out]
+ (cells-drop out 0)
+ (let [^I32 count (cells-len path)] (if (== (vp-valid path 0 count) 0) (return 0)))
+ (cells-push out 134217728) (cells-push out 134217728) (cells-push out -134217728) (cells-push out -134217728)
+ (let [^:mut ^I32 at 0 ^:mut ^I32 x 0 ^:mut ^I32 y 0 ^:mut ^I32 sx 0 ^:mut ^I32 sy 0]
+  (while (< at (cells-len path))
+   (let [^I32 op (cells-at path at)]
+    (if (or (== op 1) (== op 2))
+     (do (set x (cells-at path (+ at 2))) (set y (cells-at path (+ at 3)))
+         (vb-point out 0 x) (vb-point out 1 y)
+         (if (== op 1) (do (set sx x) (set sy y)))))
+    (if (== op 3)
+     (do (vb-cubic out 0 x (cells-at path (+ at 2)) (cells-at path (+ at 4)) (cells-at path (+ at 6)))
+         (vb-cubic out 1 y (cells-at path (+ at 3)) (cells-at path (+ at 5)) (cells-at path (+ at 7)))
+         (set x (cells-at path (+ at 6))) (set y (cells-at path (+ at 7)))))
+    (if (== op 4) (do (set x sx) (set y sy)))
+    (set at (+ at 2 (cells-at path (+ at 1)))))))
+ (if (== (cells-len path) 0) (return 0)) (return 1))

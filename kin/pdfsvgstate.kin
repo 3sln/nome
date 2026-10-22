@@ -1,0 +1,33 @@
+(ns nome.pdfsvgstate
+ (:require [nome.lang :refer [I32 Cells new-cells]]
+           [nome.port :refer [cells-at cells-len cells-push]]
+           [nome.pdfwrite :refer [pw-int pw-real pw-ref]]
+           [kin.lang :refer [defn defdata return let set while if do + - * quot rem < > <= >= == != and or]]))
+(defdata ps-bytes :emitter kin.lang/flat-array :data [113 10 47 65 67 32 103 115 10 81 10 32 47 71 114 111 117 112 32 60 60 32 47 83 32 47 84 114 97 110 115 112 97 114 101 110 99 121 32 47 73 32 116 114 117 101 32 47 67 83 32 47 68 101 118 105 99 101 82 71 66 32 62 62 32 47 65 32 60 60 32 47 99 97 32 32 47 67 65 32 32 62 62 32 47 67 32 60 60 32 47 83 77 97 115 107 32 60 60 32 47 83 32 47 65 108 112 104 97 32 47 71 32 32 62 62 32 62 62 32] :accessors {^I32 ps-byte [^I32 ignored ^I32 at]})
+(defdata ps-rows :emitter kin.lang/flat-array :data [0 3 3 1 4 1 5 4 9 2 11 54 65 2 67 8 75 5 80 4 84 2 86 27 113 7] :accessors {^I32 ps-row [^I32 ignored ^I32 at]})
+(defn ^I32 ps-word [^:mut ^Cells out ^I32 word]
+ (let [^I32 from (ps-row 0 (* word 2)) ^I32 n (ps-row 0 (+ (* word 2) 1)) ^:mut ^I32 i 0]
+  (while (< i n) (do (cells-push out (ps-byte 0 (+ from i))) (set i (+ i 1))))) (return 0))
+(defn ^:pub ^I32 ps-open [^:mut ^Cells out ^I32 kind ^I32 id]
+ (ps-word out 0) (if (== kind 0) (ps-word out 1) (ps-word out 2)) (pw-int out id) (ps-word out 3) (return 0))
+(defn ^:pub ^I32 ps-close [^:mut ^Cells out] (ps-word out 4) (return 0))
+(defn ^:pub ^I32 ps-group [^:mut ^Cells out]
+ (ps-word out 5) (return 0))
+(defn ^I32 ps-object [^Cells objects ^I32 id]
+ (let [^:mut ^I32 at 0]
+  (while (< (+ at 1) (cells-len objects))
+   (do (if (== (cells-at objects at) id) (return (cells-at objects (+ at 1)))) (set at (+ at 2))))) (return -1))
+(defn ^:pub ^I32 ps-resources [^Cells tape ^Cells objects ^:mut ^Cells out]
+ (let [^Cells alphas (new-cells) ^:mut ^I32 at 0]
+  (while (< at (cells-len tape))
+   (do (if (== (cells-at tape at) 18)
+     (let [^I32 a (cells-at tape (+ at 2)) ^:mut ^I32 i 0 ^:mut ^I32 seen 0]
+      (while (< i (cells-len alphas)) (do (if (== (cells-at alphas i) a) (set seen 1)) (set i (+ i 1))))
+      (if (== seen 0)
+       (do (ps-word out 6) (pw-int out a) (ps-word out 7)
+        (if (== a 255) (pw-int out 1) (pw-real out a 8))
+        (ps-word out 8) (if (== a 255) (pw-int out 1) (pw-real out a 8)) (ps-word out 9) (cells-push alphas a)))))
+    (if (== (cells-at tape at) 21)
+     (let [^I32 mask (ps-object objects (cells-at tape (+ at 3)))]
+      (ps-word out 10) (pw-int out at) (ps-word out 11) (pw-ref out mask) (ps-word out 12)))
+    (set at (+ at 2 (cells-at tape (+ at 1))))))) (return 0))

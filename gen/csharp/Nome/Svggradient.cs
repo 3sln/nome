@@ -260,7 +260,7 @@ public static class Svggradient {
         if (Svgparse.SvTransform(nome.Port.BytesBlob(transform), matrix) == 0) {
             return 0;
         }
-        if (Vectorpath.VpBounds(path, 0, bounds) == 0) {
+        if (Vectorbounds.VbBounds(path, bounds) == 0) {
             return 0;
         }
         int bx = 1024;
@@ -351,14 +351,16 @@ public static class Svggradient {
                     nome.Port.Bytes offset = nome.Port.NewBytes();
                     nome.Port.Cells computed = nome.Port.NewCells();
                     nome.Port.Cells inherited = nome.Port.NewCells();
-                    Svgstyle.SsCompute(styles, values, nome.Port.CellsAt(chain, i), nome.Port.NewCells(), inherited, nome.Port.NewCells());
+                    Svgstyle.SsSourceCompute(nodes, styles, values, nome.Port.CellsAt(chain, i), inherited);
                     Svgstyle.SsCompute(styles, values, child, inherited, computed, nome.Port.NewCells());
                     Svgdata.SdAttr(nodes, attrs, text, child, Svgdata.SnOffset(), 0, offset);
                     int color = nome.Port.CellsAt(computed, 22);
+                    int stopAlpha = nome.Port.CellsAt(computed, 23);
                     if (color == Svgstyle.SsCurrent()) {
                         color = nome.Port.CellsAt(computed, 0);
+                        stopAlpha = Vectorpath.VpDiv(((long) stopAlpha) * ((long) nome.Port.CellsAt(computed, 31)), (long) 65536);
                     }
-                    GrStop(stops, Svgstyle.SsScalar(nome.Port.BytesBlob(offset), 0), color, nome.Port.CellsAt(computed, 23));
+                    GrStop(stops, Svgstyle.SsScalar(nome.Port.BytesBlob(offset), 0), color, stopAlpha);
                 }
                 child = Dom.NodeAt(nodes, child, Dom.NfNext());
             }

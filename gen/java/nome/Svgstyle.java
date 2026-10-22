@@ -6,7 +6,7 @@ package nome;
 
 public final class Svgstyle {
     public static int ssStride() {
-        return 24;
+        return 32;
     }
     public static int ssProp(int i) {
         if (i == 0) {
@@ -81,13 +81,37 @@ public final class Svgstyle {
         if (i == 23) {
             return Svgdata.snStopOpacity();
         }
+        if (i == 24) {
+            return Svgdata.snFillOpacity();
+        }
+        if (i == 25) {
+            return Svgdata.snStrokeOpacity();
+        }
+        if (i == 26) {
+            return Svgdata.snOpacity();
+        }
+        if (i == 27) {
+            return Svgdata.snClipReference();
+        }
+        if (i == 28) {
+            return Svgdata.snClipRule();
+        }
+        if (i == 29) {
+            return Svgdata.snFill();
+        }
+        if (i == 30) {
+            return Svgdata.snStroke();
+        }
+        if (i == 31) {
+            return Svgdata.snColor();
+        }
         return -1;
     }
     public static int ssCurrent() {
         return 2147483646;
     }
     public static int ssDefault(int p) {
-        if (p == 23) {
+        if ((p >= 29) || ((p == 23) || ((p >= 24) && (p <= 26)))) {
             return 65536;
         }
         if ((p == 22) || ((p == 0) || (p == 1))) {
@@ -105,7 +129,7 @@ public final class Svgstyle {
         return 0;
     }
     public static int ssInherited(int p) {
-        if ((p == 10) || (p >= 12)) {
+        if ((p == 10) || (((p >= 12) && (p <= 23)) || ((p == 26) || (p == 27)))) {
             return 0;
         }
         return 1;
@@ -143,17 +167,57 @@ public final class Svgstyle {
             }
             return ssDefault(p);
         }
-        if (((p == 1) || (p == 2)) && (nome.Port.blobLen(b) >= 5)) {
+        if (p >= 29) {
+            if ((p < 31) && (ssWord(b, Svgdata.snNone()) == 1)) {
+                return 65536;
+            }
+            if (ssWord(b, Svgdata.snCurrentColor()) == 1) {
+                if (p == 31) {
+                    return parent;
+                }
+                return ssCurrent();
+            }
+            if ((p < 31) && (nome.Port.blobLen(b) >= 5)) {
+                if ((nome.Port.blobU8(b, 0) == 117) && (nome.Port.blobU8(b, 3) == 40)) {
+                    return 65536;
+                }
+            }
+            nome.Port.Cells alphaTokens = nome.Port.newCells();
+            nome.Port.Cells alphaRgba = nome.Port.newCells();
+            Csstokens.cssTokenize(alphaTokens, b);
+            Cssvalues.parseColor(alphaRgba, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), b, alphaTokens);
+            if (nome.Port.cellsLen(alphaRgba) != 4) {
+                return Vectorpath.vpError();
+            }
+            return Vectorpath.vpDiv(((long) nome.Port.cellsAt(alphaRgba, 3)) * ((long) 65536), (long) Cssvalues.alphaOne());
+        }
+        if ((((p == 1) || (p == 2)) || (p == 27)) && (nome.Port.blobLen(b) >= 5)) {
             if ((nome.Port.blobU8(b, 0) == 117) && (nome.Port.blobU8(b, 3) == 40)) {
                 return 1;
             }
         }
-        if (p == 23) {
-            return ssScalar(b, Vectorpath.vpError());
+        if (p == 27) {
+            if (ssWord(b, Svgdata.snNone()) == 1) {
+                return 0;
+            }
+            return Vectorpath.vpError();
+        }
+        if ((p == 23) || ((p >= 24) && (p <= 26))) {
+            int alpha = ssScalar(b, Vectorpath.vpError());
+            if (alpha == Vectorpath.vpError()) {
+                return alpha;
+            }
+            if (alpha < 0) {
+                alpha = 0;
+            }
+            if (alpha > 65536) {
+                alpha = 65536;
+            }
+            return alpha;
         }
         if ((p <= 2) || (p == 22)) {
             if (ssWord(b, Svgdata.snNone()) == 1) {
-                if (p > 0) {
+                if ((p == 1) || (p == 2)) {
                     return 0;
                 }
             }
@@ -170,7 +234,7 @@ public final class Svgstyle {
             if (nome.Port.cellsLen(rgba) != 4) {
                 return Vectorpath.vpError();
             }
-            if (nome.Port.cellsAt(rgba, 3) != Cssvalues.alphaOne()) {
+            if ((p == 22) && (nome.Port.cellsAt(rgba, 3) != Cssvalues.alphaOne())) {
                 if (p == 22) {
                     int a = Vectorpath.vpDiv(((long) nome.Port.cellsAt(rgba, 3)) * ((long) 255), (long) Cssvalues.alphaOne());
                     if (a >= 128) {
@@ -190,7 +254,7 @@ public final class Svgstyle {
             }
             return Vectorpath.vpError();
         }
-        if (p == 4) {
+        if ((p == 4) || (p == 28)) {
             if (ssWord(b, Svgdata.snNonzero()) == 1) {
                 return 0;
             }
@@ -491,7 +555,7 @@ public final class Svgstyle {
                 int decoded = ssDecode(nome.Port.bytesBlob(raw), p, v, dash);
                 if (decoded != Vectorpath.vpError()) {
                     v = decoded;
-                    if (((p == 8) || ((p == 1) || (p == 2))) && (v == 1)) {
+                    if ((((p == 8) || (p == 27)) || ((p == 1) || (p == 2))) && (v == 1)) {
                         if (p == 8) {
                             v = at;
                         } else {
@@ -567,5 +631,29 @@ public final class Svgstyle {
         }
         Svgdata.sdAttr(nodes, attrs, text, el, word, 0, raw);
         return Svgparse.svLength(nome.Port.bytesBlob(raw), basis, fallback);
+    }
+    public static int ssSourceCompute(nome.Port.Cells nodes, nome.Port.Cells styles, nome.Port.Cells values, int el, nome.Port.Cells out) {
+        nome.Port.Cells chain = nome.Port.newCells();
+        int node = el;
+        int depth = 0;
+        while ((node >= 0) && (depth < 129)) {
+            nome.Port.cellsPush(chain, node);
+            node = Dom.nodeAt(nodes, node, Dom.nfParent());
+            depth += 1;
+        }
+        if (node >= 0) {
+            return 0;
+        }
+        while (depth > 0) {
+            nome.Port.Cells parent = nome.Port.newCells();
+            int i = 0;
+            while (i < nome.Port.cellsLen(out)) {
+                nome.Port.cellsPush(parent, nome.Port.cellsAt(out, i));
+                i += 1;
+            }
+            depth -= 1;
+            ssCompute(styles, values, nome.Port.cellsAt(chain, depth), parent, out, nome.Port.newCells());
+        }
+        return 1;
     }
 }

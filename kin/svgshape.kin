@@ -1,0 +1,66 @@
+;; Viewport-dependent SVG geometry produces only resolved vector commands.
+;; Source trees/styles are immutable; source nodes and instances stay distinct.
+(ns nome.svgshape
+  (:require
+            [nome.lang :refer [I32 I64 i64 Blob Bytes Cells new-cells new-bytes bytes-blob bytes-len bytes-push]]
+            [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set blob-u8 blob-len]]
+            [nome.dom :refer [node-at node-count nf-kind nk-element nf-start nf-span nf-first nf-next nf-ns]]
+            [nome.svgdata :refer [sd-is sd-attr sn-svg sn-g sn-defs sn-symbol sn-use sn-image sn-preserve-aspect-ratio sn-rect sn-circle sn-ellipse sn-line sn-polyline sn-polygon sn-path
+                                  sn-x sn-y sn-cx sn-cy sn-r sn-rx sn-ry sn-x1 sn-y1 sn-x2 sn-y2 sn-width sn-height sn-d sn-points sn-transform]]
+            [nome.svgasset :refer [sa-unpack sa-copy sa-source-size]]
+            [nome.svgstyle :refer [ss-compute ss-current ss-decode ss-stride ss-resolved-dashes ss-length]]
+            [nome.svgref :refer [sf-context sf-edge sf-source sf-variant]]
+            [nome.svgpaintbounds :refer [sb-paint-bounds]]
+            [nome.svgparse :refer [sv-attr-length sv-numbers sv-diagonal sv-viewport sv-viewport-fit sv-aspect sv-matrix sv-transform]]
+            [nome.background :refer [bg-size bg-auto bg-length]]
+            [nome.svgpath :refer [sp-prefix]]
+            [nome.svggeom :refer [vg-arc]]
+            [nome.vectorpath :refer [vp-move vp-line vp-close vp-cubic vp-error vp-div vp-mul vp-compose vp-local-tolerance vp-dash-period vp-dash-phase]]
+            [nome.displaylist :refer [dl-put-curve dl-put-stroke dl-put-transform dl-put-untransform dl-put-curve-clip dl-put-unclip dl-put-instance dl-put-embedded-image]]
+            [kin.lang :refer [defn declarefn return let set while if do comment + - * quot rem < > <= >= == != and or]]))
+(defn ^:pub ^I32 sg-name [^Cells nodes ^Cells text ^I32 el ^I32 word]
+  (return (sd-is text (node-at nodes el (nf-start)) (node-at nodes el (nf-span)) word)))
+(defn ^:pub ^I32 sg-rect [^:mut ^Cells path ^I32 x ^I32 y ^I32 w ^I32 h ^I32 rx ^I32 ry ^I32 tolerance]
+  (if (or (<= w 0) (<= h 0)) (return 1))
+  (vp-move path (+ x rx) y) (vp-line path (- (+ x w) rx) y)
+  (if (and (> rx 0) (> ry 0)) (if (== (vg-arc path (- (+ x w) rx) y rx ry 0 0 1 (+ x w) (+ y ry) tolerance) 0) (return 0)))
+  (vp-line path (+ x w) (- (+ y h) ry))
+  (if (and (> rx 0) (> ry 0)) (if (== (vg-arc path (+ x w) (- (+ y h) ry) rx ry 0 0 1 (- (+ x w) rx) (+ y h) tolerance) 0) (return 0)))
+  (vp-line path (+ x rx) (+ y h))
+  (if (and (> rx 0) (> ry 0)) (if (== (vg-arc path (+ x rx) (+ y h) rx ry 0 0 1 x (- (+ y h) ry) tolerance) 0) (return 0)))
+  (vp-line path x (+ y ry))
+  (if (and (> rx 0) (> ry 0)) (if (== (vg-arc path x (+ y ry) rx ry 0 0 1 (+ x rx) y tolerance) 0) (return 0)))
+  (vp-close path) (return 1))
+(defn ^:pub ^I32 sh-shape [^Cells styles ^Cells values ^Cells nodes ^Cells attrs ^Cells text ^I32 el ^I32 vw ^I32 vh ^I32 tolerance ^:mut ^Cells path]
+  (cells-drop path 0)
+  (if (== (sg-name nodes text el (sn-path)) 1)
+    (let [^Bytes d (new-bytes)] (sd-attr nodes attrs text el (sn-d) 0 d) (sp-prefix (bytes-blob d) path tolerance) (return 1)))
+  (if (== (sg-name nodes text el (sn-rect)) 1)
+    (let [^I32 x (ss-length styles values nodes attrs text el (sn-x) vw 0) ^I32 y (ss-length styles values nodes attrs text el (sn-y) vh 0)
+          ^I32 w (ss-length styles values nodes attrs text el (sn-width) vw 0) ^I32 h (ss-length styles values nodes attrs text el (sn-height) vh 0)
+          ^:mut ^I32 rx (ss-length styles values nodes attrs text el (sn-rx) vw -1) ^:mut ^I32 ry (ss-length styles values nodes attrs text el (sn-ry) vh -1)]
+      (if (< rx 0) (set rx ry)) (if (< ry 0) (set ry rx)) (if (< rx 0) (set rx 0)) (if (< ry 0) (set ry 0))
+      (if (> rx (quot w 2)) (set rx (quot w 2))) (if (> ry (quot h 2)) (set ry (quot h 2)))
+      (if (or (== rx 0) (== ry 0)) (do (set rx 0) (set ry 0)))
+      (return (sg-rect path x y w h rx ry tolerance))))
+  (if (or (== (sg-name nodes text el (sn-circle)) 1) (== (sg-name nodes text el (sn-ellipse)) 1))
+    (let [^I32 cx (ss-length styles values nodes attrs text el (sn-cx) vw 0) ^I32 cy (ss-length styles values nodes attrs text el (sn-cy) vh 0)
+          ^:mut ^I32 rx (ss-length styles values nodes attrs text el (sn-rx) vw 0) ^:mut ^I32 ry (ss-length styles values nodes attrs text el (sn-ry) vh 0)]
+      (if (== (sg-name nodes text el (sn-circle)) 1)
+        (do (set rx (ss-length styles values nodes attrs text el (sn-r) (sv-diagonal vw vh) 0)) (set ry rx)))
+      (if (or (<= rx 0) (<= ry 0)) (return 1))
+      (vp-move path (+ cx rx) cy)
+      (if (== (vg-arc path (+ cx rx) cy rx ry 0 0 1 (- cx rx) cy tolerance) 0) (return 0))
+      (if (== (vg-arc path (- cx rx) cy rx ry 0 0 1 (+ cx rx) cy tolerance) 0) (return 0)) (vp-close path) (return 1)))
+  (if (== (sg-name nodes text el (sn-line)) 1)
+    (do (vp-move path (ss-length styles values nodes attrs text el (sn-x1) vw 0) (ss-length styles values nodes attrs text el (sn-y1) vh 0))
+        (vp-line path (ss-length styles values nodes attrs text el (sn-x2) vw 0) (ss-length styles values nodes attrs text el (sn-y2) vh 0)) (return 1)))
+  (if (or (== (sg-name nodes text el (sn-polyline)) 1) (== (sg-name nodes text el (sn-polygon)) 1))
+    (let [^Bytes points (new-bytes) ^Cells pairs (new-cells) ^:mut ^I32 i 2]
+      (sd-attr nodes attrs text el (sn-points) 0 points)
+      (if (== (sv-numbers (bytes-blob points) 1024 16384 pairs) 0) (return 0))
+      (if (< (cells-len pairs) 2) (return 1))
+      (vp-move path (cells-at pairs 0) (cells-at pairs 1))
+      (while (< (+ i 1) (cells-len pairs)) (do (vp-line path (cells-at pairs i) (cells-at pairs (+ i 1))) (set i (+ i 2))))
+      (if (== (sg-name nodes text el (sn-polygon)) 1) (vp-close path)) (return 1)))
+  (return 1))

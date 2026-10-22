@@ -1,0 +1,53 @@
+#!/usr/bin/env python3
+"""SVG Figure ownership and profile checks through the D1117–D1122 validator."""
+from pathlib import Path
+import argparse,subprocess,os,json,re,urllib.parse,shutil,runpy,tempfile
+api=runpy.run_path(str(Path(__file__).with_name('acceptance')),run_name='svg_profile_api')
+p=argparse.ArgumentParser(description='Four-host SVG ownership, ParentTree and PDF/A transparency proof.')
+p.add_argument('--drivers',type=Path);p.add_argument('--output',type=Path);a=p.parse_args();api['disk_check']()
+a.drivers=a.drivers.resolve() if a.drivers else api['build_drivers'](True)
+temporary=tempfile.TemporaryDirectory(prefix='nome-svg-profile-') if not a.output else None
+work=Path(temporary.name) if temporary else a.output.resolve();work.mkdir(parents=True,exist_ok=True)
+corpus=Path('test/acceptance').resolve();hosts=('go','rust','java','csharp')
+def run(args,env=None,ok=True):
+ assert shutil.disk_usage('.').free>=10*1024**3,'STOP disk below10 GiB'
+ r=subprocess.run(list(map(str,args)),stdout=subprocess.PIPE,stderr=subprocess.PIPE,env=env,timeout=180)
+ if ok:assert r.returncode==0,(args,r.returncode,r.stderr.decode(errors='replace')[-4000:])
+ return r
+def profile(part=0,level=0,ua=0):return dict(os.environ,NOME_SETTING_PROFILE_PART=str(part),NOME_SETTING_PROFILE_LEVEL=str(level),NOME_SETTING_PROFILE_UA=str(ua),LC_ALL='en_US.UTF-8')
+def render(source,name,env,complete=True,check_profile=True):
+ first=None
+ for host in hosts:
+  binary=a.drivers/('render-java' if host=='java' else 'driver-'+host)
+  r=run([binary,'--stage=render','--base=https://svg-profile.test/','--root='+str(corpus),source],env);row=r.stdout.split();data=bytes(map(int,row[1:]));assert len(data)==int(row[0]);pdf=work/(name+'-'+host+'.pdf');pdf.write_bytes(data)
+  if first is None:first=data
+  else:assert first==data,(name,host,'byte mismatch')
+  run(['qpdf','--check',pdf])
+  flags=['--complete'] if complete else []
+  if check_profile:flags+=['--profile']
+  check=run(['python3','kin/scripts/tagged.py',*flags,pdf]);print(check.stdout.decode().strip(),flush=True)
+ print('PASS four identical',name,flush=True);return work/(name+'-go.pdf')
+def qdf(pdf):
+ out=pdf.with_suffix('.qdf');run(['qpdf','--qdf','--object-streams=disable',pdf,out]);return out.read_bytes()
+main=work/'compositing.html';main.write_text((corpus/'svg-compositing-tagged.html').read_text().replace('<!doctype html>','<!doctype html><html lang="en">',1)+'</html>')
+for name,part,level,ua in [('ua',0,0,1),('2a',2,2,0),('2a-ua',2,2,1),('2b',2,0,0)]:
+ pdf=render(main,'compositing-'+name,profile(part,level,ua),complete=name!='2b')
+ text=qdf(pdf);assert b'/Subtype /Image' not in text and b'/S /Transparency' in text
+frame='<html lang="en"><head><title>SVG ownership</title><style>@page{size:640px 240px;margin:0}@font-face{font-family:Acceptance;src:url(fonts/LiberationSansBold.ttf)}body{margin:0;font:16px Acceptance}</style></head><body>'
+shape='<rect width="80" height="40" fill="blue"/>'
+shared=work/'shared.html';shared.write_text(frame+'<svg width="80" height="40" aria-label="First">'+shape+'</svg><svg width="80" height="40" aria-label="Second">'+shape+'</svg><svg width="80" height="40" role="presentation">'+shape+'</svg><svg width="80" height="40"><title>Title fallback 🧭</title>'+shape+'</svg><p>Ownership probes</p></body></html>')
+pdf=render(shared,'shared',profile(2,2,1));raw=qdf(pdf)
+assert len(re.findall(rb'/S /Figure\b',raw))==3
+assert sorted([len(re.findall(rb'/Im'+id+rb'\s+Do\b',raw)) for id in set(re.findall(rb'/Im(\d+)\s+Do\b',raw))])==[1,3]
+assert len(re.findall(rb'/Subtype\s+/Form\b',raw))==2 and b'/Subtype /Image' not in raw
+normal='data:image/svg+xml,'+urllib.parse.quote('<svg xmlns="http://www.w3.org/2000/svg" width="80" height="40" aria-label="Source aria"><title>Source title</title>'+shape+'</svg>',safe='')
+decorative='data:image/svg+xml,'+urllib.parse.quote('<svg xmlns="http://www.w3.org/2000/svg" width="80" height="40" role="presentation">'+shape+'</svg>',safe='')
+external=work/'external.html';external.write_text(frame+'<img alt="Embedding" src="'+normal+'"><img src="'+normal+'"><img src="'+decorative+'"><p>Ownership probes</p></body></html>')
+pdf=render(external,'external',profile(2,2,1));raw=qdf(pdf);assert len(re.findall(rb'/S /Figure\b',raw))==2
+opaque=work/'opaque.html';opaque.write_text(frame+'<svg width="80" height="40" aria-label="Opaque">'+shape+'</svg><p>Ownership probes</p></body></html>')
+for label,source,want in [('transparency',main,'PDF/A-1 forbids transparency'),('opaque',opaque,'CIDSet inventory')]:
+ for host in hosts:
+  binary=a.drivers/('render-java' if host=='java' else 'driver-'+host);r=run([binary,'--stage=render','--base=https://svg-profile.test/','--root='+str(corpus),source],profile(1,0,0),ok=False)
+  assert r.returncode!=0 and want in (r.stdout+r.stderr).decode(errors='replace'),(label,host,r.returncode,r.stderr[-1000:])
+ print('PASS four named refusals',label,flush=True)
+print('PASS SVG profile/ownership proof',flush=True)

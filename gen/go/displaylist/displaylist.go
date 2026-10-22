@@ -914,3 +914,31 @@ func DlPutEmbeddedImage(tape *port.Cells, w int32, h int32, source *port.Cells) 
 func DlGradient() int32 {
 	return 17
 }
+
+func DlAlphaPush() int32 {
+	return 18
+}
+
+func DlAlphaPop() int32 {
+	return 19
+}
+
+func DlSvgMask() int32 {
+	return 20
+}
+
+func DlMaskedImage() int32 {
+	return 21
+}
+
+func DlIsolatedMarker() int32 {
+	return 22
+}
+
+func DlImageGeometry() int32 {
+	return 23
+}
+
+func DlImageGeometryEnd() int32 {
+	return 24
+}

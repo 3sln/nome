@@ -18,6 +18,7 @@ use crate::nome::pdfwrite::*;
 use crate::nome::props::*;
 use crate::nome::round::*;
 use crate::nome::stringset::*;
+use crate::nome::svgalternative::*;
 use crate::nome::svgimage::*;
 use crate::nome::url::*;
 use crate::nome::usedtext::*;
@@ -445,6 +446,7 @@ pub fn ef_svg_project(steps: &mut crate::port::Cells, colours: &mut crate::port:
         si_project(tape, pictures, bgbase, prepared);
         page += 1;
     }
+    sl_prepare(pictures, prepared);
     return 0;
 }
 pub fn ef_emit(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, paintimages: &mut crate::port::Cells, lattice: &mut crate::port::Cells, paintindex: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mode: i32, geo: &mut crate::port::Cells, prog: i32, pages: i32, pictures: &[&[u8]], svgprepared: &mut crate::port::Cells, bgbase: i32, faces: &[&[u8]], uni: &mut crate::port::Cells, boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, baseurl: &[u8], links: &mut crate::port::Cells, mut tags: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
@@ -459,6 +461,7 @@ pub fn ef_emit(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells,
     let alphas: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let keeps: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let kspan: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    sl_apply(svgprepared, paintimages, tags);
     ef_image_rows(pictures, imgbytes, images);
     ep_pages(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, images, imgbytes, svgprepared, bgbase, faces, streams, index, sizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags);
     return ef_file(faces, keeps, kspan, uni, streams, index, sizes, alphas, imgbytes, images, patterns, gforms, gbytes, boxes, nodes, attrs, text, t, rows, baseurl, placed, windows, links, geo, prog, tags, out);

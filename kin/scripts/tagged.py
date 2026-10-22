@@ -20,6 +20,88 @@ ROLES = set('Document Part Art Sect Div BlockQuote Caption TOC TOCI Index NonStr
 
 
 # Inserted into tagged.py after the storage commit.
+
+def validate_shared_paint(data, objs, obj):
+    """Follow Form occurrences with inherited paint ownership, including sh.
+
+    A shared graphic is marked by its caller. It cannot cache occurrence MCIDs;
+    genuinely tagged opacity Forms instead retain their independent scopes.
+    """
+    def resolve(value):
+        if isinstance(value, str) and value.endswith(' R'):
+            entry = objs['obj:' + value]
+            return entry['stream']['dict'] if 'stream' in entry else entry['value']
+        return value
+    tokens = re.compile(r'(/\w+)\s*<<(.*?)>>\s*BDC|(/\w+)\s+BMC|\bEMC\b|(?P<pattern>/[^\s/<>\[\]()]+)\s+(?:scn|SCN)\b|(?P<name>/[^\s/<>\[\]()]+)\s+Do\b|\b(?P<draw>TJ|Tj|Do|f\*?|S|sh)\b', re.S)
+    occurrences = 0
+    mask_seen = set()
+    def walk(ref, resources, inherited=None, active=(), mask=False):
+        nonlocal occurrences
+        assert ref not in active and len(active) < 256, 'recursive Form graph'
+        entry = objs['obj:' + ref]['stream']
+        d = entry['dict']
+        resources = resolve(d.get('/Resources', resources)) or {}
+        content = base64.b64decode(entry['data']).decode('latin1')
+        scoped = '/StructParents' in d
+        if d.get('/Subtype') == '/Form' and not scoped:
+            assert not re.search(r'/MCID\b', content), 'shared Form caches occurrence MCIDs'
+        if mask:
+            assert not scoped, 'soft mask cannot own semantic content'
+        states = resolve(resources.get('/ExtGState', {}))
+        for state in states.values():
+            state = resolve(state)
+            smask = resolve(state.get('/SMask', {}))
+            if isinstance(smask, dict) and '/G' in smask and smask['/G'] not in mask_seen:
+                mask_seen.add(smask['/G'])
+                walk(smask['/G'], {}, 'artifact', active + (ref,), True)
+        stack = [] if inherited is None or scoped else [inherited]
+        base = len(stack)
+        for token in tokens.finditer(content):
+            if token.group(1):
+                stack.append('artifact' if token.group(1) == '/Artifact' else 'content')
+            elif token.group(3):
+                assert token.group(3) == '/Artifact', 'unknown unstructured paint mark'
+                stack.append('artifact')
+            elif token[0] == 'EMC':
+                assert len(stack) > base, 'Form closes a caller paint mark'
+                stack.pop()
+            elif token.group('pattern'):
+                patterns = resolve(resources.get('/Pattern', {}))
+                name = token.group('pattern')
+                assert name in patterns, 'unresolved Pattern ' + name
+                pattern = patterns[name]
+                pd = resolve(pattern)
+                if pd.get('/PatternType') == 1:
+                    assert stack, 'unclassified tiling Pattern occurrence'
+                    walk(pattern, resources, stack[-1], active + (ref,), mask)
+            elif token.group('name'):
+                name = token.group('name')
+                xobjects = resolve(resources.get('/XObject', {}))
+                assert name in xobjects, 'unresolved XObject ' + name
+                target = xobjects[name]
+                target_dict = objs['obj:' + target]['stream']['dict']
+                independent = '/StructParents' in target_dict
+                assert stack or independent, 'unclassified shared Form/image occurrence'
+                if target_dict.get('/Subtype') == '/Form':
+                    if not independent:
+                        occurrences += 1
+                        assert stack.count('content') <= 1, 'multiple semantic owners for one Form occurrence'
+                    walk(target, resources, stack[-1] if stack else None, active + (ref,), mask)
+            else:
+                assert token.group('draw') != 'Do', 'Do without an XObject name'
+                assert stack, 'unclassified drawing operator ' + token[0]
+        assert len(stack) == base, 'unclosed paint mark in Form graph'
+    for entry in objs.values():
+        if 'stream' in entry:
+            d = entry['stream']['dict']
+            if d.get('/Subtype') == '/Form' and '/StructParents' not in d:
+                content = base64.b64decode(entry['stream']['data'])
+                assert not re.search(rb'/MCID\b', content), 'shared Form caches occurrence MCIDs'
+    for page in data['pages']:
+        pd = obj(page['object'])
+        walk(pd['/Contents'], resolve(pd.get('/Resources', {})))
+    return occurrences
+
 def validate_profile(raw, data, catalog, objs, obj, required=False):
     import datetime
     import xml.etree.ElementTree as ET
@@ -297,7 +379,7 @@ def validate(path, complete=False, fixture=False, structure=False, profile=False
         stack = []
         # Strings in nome's streams are hex strings. Names and dictionaries
         # are tokenized as one BDC header before checking drawing operators.
-        tokens = re.finditer(r'(/\w+)\s*<<(.*?)>>\s*BDC|(/\w+)\s+BMC|\bEMC\b|\b(?:TJ|Tj|Do|f\*?|S)\b', content, re.S)
+        tokens = re.finditer(r'(/\w+)\s*<<(.*?)>>\s*BDC|(/\w+)\s+BMC|\bEMC\b|\b(?:TJ|Tj|Do|f\*?|S|sh)\b', content, re.S)
         for token in tokens:
             if token.group(1):
                 role, props = token.group(1, 2)
@@ -349,6 +431,9 @@ def validate(path, complete=False, fixture=False, structure=False, profile=False
         annotation = obj(ar)
         assert annotation['/Subtype'] == '/Link'
         assert parents[annotation['/StructParent']] == owner, 'annotation ParentTree inverse'
+    if complete or structure:
+        shared = validate_shared_paint(data, objs, obj)
+        print(f'  ok shared paint: {shared} Form occurrences, no cached MCIDs: {path}')
     print(f'  ok tagged: {len(seen)} elements, {len(marks)} MCIDs, {artifacts} artifacts, {len(annotations)} OBJRs: {path}')
 
 

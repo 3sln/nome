@@ -17,9 +17,10 @@ public final class Svgimage {
     }
     public static int siPrepared(nome.Port.Cells prepared, int id, int w, int h) {
         int at = 0;
-        while ((at + 7) < nome.Port.cellsLen(prepared)) {
+        int end = Imagemeta.imPrefix(prepared, Imagemeta.imSvgAltMagic());
+        while ((at + 7) < end) {
             int count = nome.Port.cellsAt(prepared, at + 3);
-            if ((count < 0) || (count > ((nome.Port.cellsLen(prepared) - at) - 8))) {
+            if ((count < 0) || (count > ((end - at) - 8))) {
                 return -1;
             }
             if ((nome.Port.cellsAt(prepared, at) == id) && ((nome.Port.cellsAt(prepared, at + 1) == w) && (nome.Port.cellsAt(prepared, at + 2) == h))) {
@@ -85,7 +86,7 @@ public final class Svgimage {
             int at = id * stride;
             int same = 1;
             int k = 0;
-            if ((nome.Port.cellsAt(rows, at + 6) == Pdfdl.pdKindVector()) && (nome.Port.cellsAt(rows, at + 7) == -1)) {
+            if ((nome.Port.cellsAt(rows, at + 6) == Pdfdl.pdKindVector()) && ((nome.Port.cellsAt(rows, at + 7) == -1) || (nome.Port.cellsAt(rows, at + 7) == -2))) {
                 if (((nome.Port.cellsAt(rows, at + 2) == w) && (nome.Port.cellsAt(rows, at + 3) == h)) && (nome.Port.cellsAt(rows, at + 1) == nome.Port.cellsLen(commands))) {
                     while (k < 4) {
                         if (nome.Port.cellsAt(rows, at + 9 + k) != nome.Port.cellsAt(bounds, k)) {
@@ -124,6 +125,15 @@ public final class Svgimage {
             nome.Port.cellsPush(rows, 0);
             j += 1;
         }
+        return id;
+    }
+    public static int siGroup(nome.Port.Cells commands, int w, int h, nome.Port.Cells bounds, nome.Port.Cells data, nome.Port.Cells rows) {
+        nome.Port.Cells grouped = nome.Port.newCells();
+        nome.Port.cellsPush(grouped, 22);
+        nome.Port.cellsPush(grouped, 0);
+        Svgasset.saCopy(commands, 0, nome.Port.cellsLen(commands), grouped);
+        int id = siSymbol(grouped, w, h, bounds, data, rows);
+        nome.Port.cellsSet(rows, (id * Pdfdl.pdImageStride()) + 7, -2);
         return id;
     }
     public static int siRaster(nome.Port.Cells source, int at, nome.Port.Cells data, nome.Port.Cells rows) {
@@ -206,12 +216,96 @@ public final class Svgimage {
         Svgasset.saCopy(row, 0, stride, rows);
         return id;
     }
-    public static int siExpand(nome.Port.Cells source, int depth, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells out) {
+    public static int siExpand(nome.Port.Cells source, int canvasW, int canvasH, int depth, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells out) {
         if (depth > 64) {
             return 0;
         }
         int at = 0;
         while (at < nome.Port.cellsLen(source)) {
+            if (Displaylist.dlOp(source, at) == 7) {
+                nome.Port.Cells child = nome.Port.newCells();
+                nome.Port.Cells resolved = nome.Port.newCells();
+                nome.Port.Cells bounds = nome.Port.newCells();
+                int cursor = Displaylist.dlNext(source, at);
+                int nesting = 1;
+                int alpha = Displaylist.dlArg(source, at, 0);
+                while ((cursor < nome.Port.cellsLen(source)) && (nesting > 0)) {
+                    int op = Displaylist.dlOp(source, cursor);
+                    if (op == 7) {
+                        nesting += 1;
+                    }
+                    if (op == 8) {
+                        nesting -= 1;
+                    }
+                    if (nesting > 0) {
+                        int next = Displaylist.dlNext(source, cursor);
+                        Svgasset.saCopy(source, cursor, next - cursor, child);
+                    }
+                    if (nesting > 0) {
+                        cursor = Displaylist.dlNext(source, cursor);
+                    }
+                }
+                if (nesting != 0) {
+                    return 0;
+                }
+                if (Svgpaintbounds.sbPaintBounds(child, canvasW, canvasH, bounds) == 0) {
+                    return 0;
+                }
+                if (siExpand(child, canvasW, canvasH, depth + 1, data, rows, resolved) == 0) {
+                    return 0;
+                }
+                int group = siGroup(resolved, canvasW, canvasH, bounds, data, rows);
+                if (group < 0) {
+                    return 0;
+                }
+                nome.Port.cellsPush(out, 18);
+                nome.Port.cellsPush(out, 1);
+                nome.Port.cellsPush(out, alpha);
+                Displaylist.dlPutImage(out, group, 0, 0, canvasW, canvasH);
+                nome.Port.cellsPush(out, 19);
+                nome.Port.cellsPush(out, 0);
+                at = cursor;
+            }
+            if (Displaylist.dlOp(source, at) == 20) {
+                nome.Port.Cells mask = nome.Port.newCells();
+                nome.Port.Cells child = nome.Port.newCells();
+                nome.Port.Cells resolvedMask = nome.Port.newCells();
+                nome.Port.Cells resolvedChild = nome.Port.newCells();
+                nome.Port.Cells maskBounds = nome.Port.newCells();
+                nome.Port.Cells childBounds = nome.Port.newCells();
+                int maskCount = Displaylist.dlArg(source, at, 2);
+                int total = Displaylist.dlLen(source, at);
+                int mw = Displaylist.dlArg(source, at, 0);
+                int mh = Displaylist.dlArg(source, at, 1);
+                if ((maskCount < 0) || (maskCount > (total - 3))) {
+                    return 0;
+                }
+                Svgasset.saCopy(source, at + 5, maskCount, mask);
+                Svgasset.saCopy(source, at + 5 + maskCount, total - 3 - maskCount, child);
+                if (Svgpaintbounds.sbPaintBounds(mask, mw, mh, maskBounds) == 0) {
+                    return 0;
+                }
+                if (Svgpaintbounds.sbPaintBounds(child, mw, mh, childBounds) == 0) {
+                    return 0;
+                }
+                if (siExpand(mask, mw, mh, depth + 1, data, rows, resolvedMask) == 0) {
+                    return 0;
+                }
+                if (siExpand(child, mw, mh, depth + 1, data, rows, resolvedChild) == 0) {
+                    return 0;
+                }
+                int maskId = siGroup(resolvedMask, mw, mh, maskBounds, data, rows);
+                int childId = siGroup(resolvedChild, mw, mh, childBounds, data, rows);
+                if ((maskId < 0) || (childId < 0)) {
+                    return 0;
+                }
+                nome.Port.cellsPush(out, 21);
+                nome.Port.cellsPush(out, 4);
+                nome.Port.cellsPush(out, childId);
+                nome.Port.cellsPush(out, maskId);
+                nome.Port.cellsPush(out, mw);
+                nome.Port.cellsPush(out, mh);
+            }
             if (Displaylist.dlOp(source, at) == Displaylist.dlEmbeddedImage()) {
                 int raster = siRaster(source, at, data, rows);
                 if (raster >= 0) {
@@ -230,12 +324,12 @@ public final class Svgimage {
                 }
                 Svgasset.saCopy(source, at + 4, 4, bounds);
                 Svgasset.saCopy(source, at + 8, n, child);
-                if (siExpand(child, depth + 1, data, rows, resolved) == 0) {
+                if (siExpand(child, w, h, depth + 1, data, rows, resolved) == 0) {
                     return 0;
                 }
                 int id = siSymbol(resolved, w, h, bounds, data, rows);
                 Displaylist.dlPutImage(out, id, 0, 0, w, h);
-            } else if (Displaylist.dlOp(source, at) != Displaylist.dlEmbeddedImage()) {
+            } else if (((Displaylist.dlOp(source, at) != 23) && (Displaylist.dlOp(source, at) != 24)) && ((Displaylist.dlOp(source, at) != 8) && ((Displaylist.dlOp(source, at) != 20) && (Displaylist.dlOp(source, at) != Displaylist.dlEmbeddedImage())))) {
                 int next = Displaylist.dlNext(source, at);
                 Svgasset.saCopy(source, at, next - at, out);
             }
@@ -314,7 +408,7 @@ public final class Svgimage {
                             if (ready >= 0) {
                                 Svgasset.saCopy(prepared, ready + 4, 4, bounds);
                                 Svgasset.saCopy(prepared, ready + 8, nome.Port.cellsAt(prepared, ready + 3), resolved);
-                                if (siExpand(resolved, 0, data, rows, expanded) == 1) {
+                                if (siExpand(resolved, w, h, 0, data, rows, expanded) == 1) {
                                     variant = siParent(expanded, w, h, source, count, bounds, data, rows);
                                 }
                             }

@@ -821,3 +821,24 @@ pub fn dl_put_embedded_image(mut tape: &mut crate::port::Cells, w: i32, h: i32, 
 pub fn dl_gradient() -> i32 {
     return 17;
 }
+pub fn dl_alpha_push() -> i32 {
+    return 18;
+}
+pub fn dl_alpha_pop() -> i32 {
+    return 19;
+}
+pub fn dl_svg_mask() -> i32 {
+    return 20;
+}
+pub fn dl_masked_image() -> i32 {
+    return 21;
+}
+pub fn dl_isolated_marker() -> i32 {
+    return 22;
+}
+pub fn dl_image_geometry() -> i32 {
+    return 23;
+}
+pub fn dl_image_geometry_end() -> i32 {
+    return 24;
+}

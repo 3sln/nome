@@ -841,3 +841,13 @@
 ;; stop count, (Q16 offset, opaque sRGB, Q16 alpha) rows, bounded integer
 ;; domain; strokes append width/cap/join/miter/phase/dash-count/dashes.
 (defn ^:pub ^I32 dl-gradient [] (return 17))
+
+;; SVG effect projection keeps geometry vector. Intermediate commands 20 and
+;; 23/24 are consumed by svgimage before a format writer sees the tape.
+(defn ^:pub ^I32 dl-alpha-push [] (return 18)) ;; alpha byte; q + scoped ca/CA
+(defn ^:pub ^I32 dl-alpha-pop [] (return 19)) ;; Q
+(defn ^:pub ^I32 dl-svg-mask [] (return 20)) ;; w,h,mask length,mask,content
+(defn ^:pub ^I32 dl-masked-image [] (return 21)) ;; color id,mask id,w,h
+(defn ^:pub ^I32 dl-isolated-marker [] (return 22)) ;; inert group identity
+(defn ^:pub ^I32 dl-image-geometry [] (return 23)) ;; local image viewport
+(defn ^:pub ^I32 dl-image-geometry-end [] (return 24))

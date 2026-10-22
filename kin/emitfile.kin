@@ -2,7 +2,8 @@
 ;; at the keys ef-picture-keys requests and the existing SPEC 5.6 tables.
 ;; Codecs, URL parsing, resource ordering and the whole PDF sequence are kin's.
 (ns nome.emitfile
-  (:require [nome.lang :refer [I32 I64 Blob Blobs Cells Bytes new-cells new-bytes
+  (:require [nome.svgalternative :refer [sl-prepare sl-apply]]
+            [nome.lang :refer [I32 I64 Blob Blobs Cells Bytes new-cells new-bytes
                               bytes-push bytes-blob blobs-at blobs-len i32 i64]]
             [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop blob-len blob-u8]]
             [nome.dom :refer [node-count node-at nf-kind nk-element nf-attrs
@@ -325,7 +326,8 @@
       (let [^Cells tape (new-cells)]
         (ep-tagged-page-tape steps placed windows frags colours borders radii texts runs paintimages lattice page mode
                             (new-cells) (new-cells) tape paintindex geo tags)
-        (si-project tape pictures bgbase prepared) (set page (+ page 1))))) (return 0))
+        (si-project tape pictures bgbase prepared) (set page (+ page 1)))))
+  (sl-prepare pictures prepared) (return 0))
 
 (defn ^:pub ^I32 ef-emit [^Cells steps ^Cells colours ^Cells borders ^Cells radii
                           ^Cells paintimages ^Cells lattice ^Cells paintindex
@@ -338,6 +340,7 @@
         ^Cells streams (new-cells) ^Cells index (new-cells) ^Cells sizes (new-cells)
         ^Cells patterns (new-cells) ^Cells gforms (new-cells) ^Cells gbytes (new-cells)
         ^Cells alphas (new-cells) ^Cells keeps (new-cells) ^Cells kspan (new-cells)]
+    (sl-apply svgprepared paintimages tags)
     (ef-image-rows pictures imgbytes images)
     (ep-pages steps colours borders radii paintimages lattice paintindex placed windows
               frags texts runs mode geo prog pages images imgbytes svgprepared bgbase faces streams index sizes

@@ -1,7 +1,10 @@
 ;; Viewport-dependent SVG geometry produces only resolved vector commands.
 ;; Source trees/styles are immutable; source nodes and instances stay distinct.
 (ns nome.svgpaint
-  (:require [nome.svggradient :refer [gr-resolve]]
+  (:require [nome.svgshape :refer [sg-name sg-rect]]
+            [nome.svgshape :refer [sh-shape]]
+            [nome.svgclip :refer [sc-wrap]]
+            [nome.svggradient :refer [gr-resolve]]
             [nome.lang :refer [I32 I64 i64 Blob Bytes Cells new-cells new-bytes bytes-blob bytes-len bytes-push]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set blob-u8 blob-len]]
             [nome.dom :refer [node-at node-count nf-kind nk-element nf-start nf-span nf-first nf-next nf-ns]]
@@ -16,54 +19,11 @@
             [nome.svgpath :refer [sp-prefix]]
             [nome.svggeom :refer [vg-arc]]
             [nome.vectorpath :refer [vp-move vp-line vp-close vp-cubic vp-error vp-div vp-mul vp-compose vp-local-tolerance vp-dash-period vp-dash-phase]]
-            [nome.displaylist :refer [dl-put-curve dl-put-stroke dl-put-transform dl-put-untransform dl-put-curve-clip dl-put-unclip dl-put-instance dl-put-embedded-image]]
+            [nome.displaylist :refer [dl-put-group dl-put-ungroup dl-put-curve dl-put-stroke dl-put-transform dl-put-untransform dl-put-curve-clip dl-put-unclip dl-put-instance dl-put-embedded-image]]
             [kin.lang :refer [defn declarefn return let set while if do comment + - * quot rem < > <= >= == != and or]]))
-(defn ^I32 sg-name [^Cells nodes ^Cells text ^I32 el ^I32 word]
-  (return (sd-is text (node-at nodes el (nf-start)) (node-at nodes el (nf-span)) word)))
-(defn ^I32 sg-rect [^:mut ^Cells path ^I32 x ^I32 y ^I32 w ^I32 h ^I32 rx ^I32 ry ^I32 tolerance]
-  (if (or (<= w 0) (<= h 0)) (return 1))
-  (vp-move path (+ x rx) y) (vp-line path (- (+ x w) rx) y)
-  (if (and (> rx 0) (> ry 0)) (if (== (vg-arc path (- (+ x w) rx) y rx ry 0 0 1 (+ x w) (+ y ry) tolerance) 0) (return 0)))
-  (vp-line path (+ x w) (- (+ y h) ry))
-  (if (and (> rx 0) (> ry 0)) (if (== (vg-arc path (+ x w) (- (+ y h) ry) rx ry 0 0 1 (- (+ x w) rx) (+ y h) tolerance) 0) (return 0)))
-  (vp-line path (+ x rx) (+ y h))
-  (if (and (> rx 0) (> ry 0)) (if (== (vg-arc path (+ x rx) (+ y h) rx ry 0 0 1 x (- (+ y h) ry) tolerance) 0) (return 0)))
-  (vp-line path x (+ y ry))
-  (if (and (> rx 0) (> ry 0)) (if (== (vg-arc path x (+ y ry) rx ry 0 0 1 (+ x rx) y tolerance) 0) (return 0)))
-  (vp-close path) (return 1))
 (defn ^:pub ^I32 sg-shape [^Cells styles ^Cells values ^Cells nodes ^Cells attrs ^Cells text ^I32 el ^I32 vw ^I32 vh ^I32 tolerance ^:mut ^Cells path]
-  (cells-drop path 0)
-  (if (== (sg-name nodes text el (sn-path)) 1)
-    (let [^Bytes d (new-bytes)] (sd-attr nodes attrs text el (sn-d) 0 d) (sp-prefix (bytes-blob d) path tolerance) (return 1)))
-  (if (== (sg-name nodes text el (sn-rect)) 1)
-    (let [^I32 x (ss-length styles values nodes attrs text el (sn-x) vw 0) ^I32 y (ss-length styles values nodes attrs text el (sn-y) vh 0)
-          ^I32 w (ss-length styles values nodes attrs text el (sn-width) vw 0) ^I32 h (ss-length styles values nodes attrs text el (sn-height) vh 0)
-          ^:mut ^I32 rx (ss-length styles values nodes attrs text el (sn-rx) vw -1) ^:mut ^I32 ry (ss-length styles values nodes attrs text el (sn-ry) vh -1)]
-      (if (< rx 0) (set rx ry)) (if (< ry 0) (set ry rx)) (if (< rx 0) (set rx 0)) (if (< ry 0) (set ry 0))
-      (if (> rx (quot w 2)) (set rx (quot w 2))) (if (> ry (quot h 2)) (set ry (quot h 2)))
-      (if (or (== rx 0) (== ry 0)) (do (set rx 0) (set ry 0)))
-      (return (sg-rect path x y w h rx ry tolerance))))
-  (if (or (== (sg-name nodes text el (sn-circle)) 1) (== (sg-name nodes text el (sn-ellipse)) 1))
-    (let [^I32 cx (ss-length styles values nodes attrs text el (sn-cx) vw 0) ^I32 cy (ss-length styles values nodes attrs text el (sn-cy) vh 0)
-          ^:mut ^I32 rx (ss-length styles values nodes attrs text el (sn-rx) vw 0) ^:mut ^I32 ry (ss-length styles values nodes attrs text el (sn-ry) vh 0)]
-      (if (== (sg-name nodes text el (sn-circle)) 1)
-        (do (set rx (ss-length styles values nodes attrs text el (sn-r) (sv-diagonal vw vh) 0)) (set ry rx)))
-      (if (or (<= rx 0) (<= ry 0)) (return 1))
-      (vp-move path (+ cx rx) cy)
-      (if (== (vg-arc path (+ cx rx) cy rx ry 0 0 1 (- cx rx) cy tolerance) 0) (return 0))
-      (if (== (vg-arc path (- cx rx) cy rx ry 0 0 1 (+ cx rx) cy tolerance) 0) (return 0)) (vp-close path) (return 1)))
-  (if (== (sg-name nodes text el (sn-line)) 1)
-    (do (vp-move path (ss-length styles values nodes attrs text el (sn-x1) vw 0) (ss-length styles values nodes attrs text el (sn-y1) vh 0))
-        (vp-line path (ss-length styles values nodes attrs text el (sn-x2) vw 0) (ss-length styles values nodes attrs text el (sn-y2) vh 0)) (return 1)))
-  (if (or (== (sg-name nodes text el (sn-polyline)) 1) (== (sg-name nodes text el (sn-polygon)) 1))
-    (let [^Bytes points (new-bytes) ^Cells pairs (new-cells) ^:mut ^I32 i 2]
-      (sd-attr nodes attrs text el (sn-points) 0 points)
-      (if (== (sv-numbers (bytes-blob points) 1024 16384 pairs) 0) (return 0))
-      (if (< (cells-len pairs) 2) (return 1))
-      (vp-move path (cells-at pairs 0) (cells-at pairs 1))
-      (while (< (+ i 1) (cells-len pairs)) (do (vp-line path (cells-at pairs i) (cells-at pairs (+ i 1))) (set i (+ i 2))))
-      (if (== (sg-name nodes text el (sn-polygon)) 1) (vp-close path)) (return 1)))
-  (return 1))
+  (return (sh-shape styles values nodes attrs text el vw vh tolerance path)))
+(declarefn sg-alpha8)
 (declarefn sg-root)
 (declarefn sg-walk)
 (declarefn sg-children)
@@ -104,6 +64,7 @@
             (if (and (> w 0) (> h 0))
               (let [^I32 wl (vp-div (i64 w) (i64 16)) ^I32 hl (vp-div (i64 h) (i64 16))
                     ^Cells child (new-cells) ^Cells paint (new-cells) ^Cells clip (new-cells) ^Cells viewport (new-cells)
+                    ^Cells symbol-content (new-cells) ^Cells symbol-effects (new-cells)
                     ^Cells bases (new-cells) ^Cells fitted (new-cells) ^Cells source-transform (new-cells) ^Cells transformed (new-cells)
                     ^Cells position (new-cells) ^Cells positioned (new-cells) ^Cells bounds (new-cells) ^Bytes t (new-bytes)]
                 (ss-compute rs rv target computed paint (new-cells))
@@ -120,7 +81,12 @@
                       (if (== (sv-viewport rn ra rt target (* wl 16) (* hl 16) viewport bases) 0) (return 0))
                       (if (== (vp-compose positioned viewport fitted) 0) (return 0)) (dl-put-transform child viewport)
                       (if (== (sg-children referenced catalog edges variants active target-source rn ra rt rs rv target
-                                  (cells-at bases 0) (cells-at bases 1) paint fitted (+ depth 1) child) 0) (return 0))
+                                  (cells-at bases 0) (cells-at bases 1) paint fitted (+ depth 1) symbol-content) 0) (return 0))
+                      (if (== (sc-wrap rn ra rt rs rv target paint (cells-at bases 0) (cells-at bases 1)
+                                       (vp-local-tolerance fitted 16) (+ depth 1) symbol-content symbol-effects) 0) (return 0))
+                      (if (< (cells-at paint 26) 65536) (dl-put-group child (sg-alpha8 (cells-at paint 26))))
+                      (sa-copy symbol-effects 0 (cells-len symbol-effects) child)
+                      (if (< (cells-at paint 26) 65536) (dl-put-ungroup child))
                       (dl-put-untransform child) (if (== (cells-at paint 12) 0) (dl-put-unclip child))
                       (dl-put-untransform child) (dl-put-untransform child)
                       (if (== (sb-paint-bounds child wl hl bounds) 0) (return 0))
@@ -157,6 +123,7 @@
         (sv-matrix translation 65536 0 0 65536 x y)
         (if (== (vp-compose total translation moved) 0) (return 0))
         (dl-put-transform tape translation)
+        (cells-push tape 23) (cells-push tape 4) (cells-push tape 0) (cells-push tape 0) (cells-push tape w) (cells-push tape h)
         (sg-rect clip 0 0 w h 0 0 16) (dl-put-curve-clip tape 0 clip)
         (cells-push active target-source) (cells-push active target)
         (let [^Bytes aspect (new-bytes) ^:mut ^I32 dw w ^:mut ^I32 dh h
@@ -182,8 +149,81 @@
                     (if (== (sb-paint-bounds child wl hl bounds) 0) (return 0))
                     (dl-put-instance tape wl hl bounds child)))))
           (dl-put-untransform tape))
+        (cells-push tape 24) (cells-push tape 0)
         (cells-drop active mark) (dl-put-unclip tape) (dl-put-untransform tape)))) (return 1))
 
+(defn ^I32 sg-paint-alpha [^Cells computed ^I32 slot]
+ (let [^:mut ^I32 intrinsic (cells-at computed (+ slot 5))]
+  (if (== intrinsic (ss-current)) (set intrinsic (cells-at computed 31)))
+  (return (vp-div (* (i64 (cells-at computed slot)) (i64 intrinsic)) (i64 65536)))))
+(defn ^I32 sg-alpha8 [^I32 value]
+  (let [^I32 alpha (vp-div (* (i64 value) (i64 256)) (i64 65536))]
+    (if (> alpha 255) (return 255)) (return alpha)))
+(defn ^I32 sg-alpha-open [^:mut ^Cells tape ^I32 alpha]
+  (if (< alpha 65536) (do (cells-push tape 18) (cells-push tape 1) (cells-push tape (sg-alpha8 alpha)))) (return 0))
+(defn ^I32 sg-alpha-close [^:mut ^Cells tape ^I32 alpha]
+  (if (< alpha 65536) (do (cells-push tape 19) (cells-push tape 0))) (return 0))
+(defn ^I32 sg-body [^Cells asset ^Cells catalog ^Cells edges ^Cells variants ^:mut ^Cells active ^I32 source ^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^I32 el ^I32 vw ^I32 vh ^Cells computed ^Cells dash ^Cells total ^I32 tolerance ^I32 depth ^:mut ^Cells tape]
+
+    (if (== (sg-name nodes text el (sn-use)) 1)
+      (do (if (== (sg-use asset catalog edges variants active source styles values nodes attrs text el vw vh computed total depth tape) 0) (return 0))
+          (return 1)))
+    (if (== (sg-name nodes text el (sn-image)) 1)
+      (do (if (== (cells-at computed 11) 0)
+            (if (== (sg-image catalog edges variants active source nodes attrs text styles values el vw vh total depth tape) 0) (return 0)))
+          (return 1)))
+    (if (== (sg-name nodes text el (sn-svg)) 1)
+      (let [^I32 w (sv-attr-length nodes attrs text el (sn-width) vw vw) ^I32 h (sv-attr-length nodes attrs text el (sn-height) vh vh)
+            ^I32 x (sv-attr-length nodes attrs text el (sn-x) vw 0) ^I32 y (sv-attr-length nodes attrs text el (sn-y) vh 0)
+            ^Cells viewport (new-cells) ^Cells bases (new-cells) ^Cells translation (new-cells) ^Cells moved (new-cells) ^Cells fitted (new-cells) ^Cells clip (new-cells) ^Cells nested-content (new-cells) ^Cells nested-effects (new-cells)]
+        (if (and (> w 0) (> h 0))
+          (do (sv-matrix translation 65536 0 0 65536 x y) (dl-put-transform tape translation)
+              (if (== (vp-compose total translation moved) 0) (return 0))
+              (if (== (cells-at computed 12) 0) (do (sg-rect clip 0 0 w h 0 0 tolerance) (dl-put-curve-clip tape 0 clip)))
+              (if (== (sv-viewport nodes attrs text el w h viewport bases) 0) (return 0))
+              (if (== (vp-compose moved viewport fitted) 0) (return 0)) (dl-put-transform tape viewport)
+              (if (== (sg-children asset catalog edges variants active source nodes attrs text styles values el (cells-at bases 0) (cells-at bases 1) computed fitted depth nested-content) 0) (return 0))
+              (if (== (sc-wrap nodes attrs text styles values el computed (cells-at bases 0) (cells-at bases 1)
+                               (vp-local-tolerance fitted 16) depth nested-content nested-effects) 0) (return 0))
+              (sa-copy nested-effects 0 (cells-len nested-effects) tape)
+              (dl-put-untransform tape) (if (== (cells-at computed 12) 0) (dl-put-unclip tape)) (dl-put-untransform tape)))
+        (return 1)))
+    (if (== (sg-name nodes text el (sn-g)) 1)
+      (do (if (== (sg-children asset catalog edges variants active source nodes attrs text styles values el vw vh computed total depth tape) 0) (return 0))
+          (return 1)))
+    (let [^Cells path (new-cells)]
+      (if (== (cells-at computed 11) 0)
+        (if (== (sg-shape styles values nodes attrs text el vw vh tolerance path) 1)
+          (if (> (cells-len path) 0)
+            (let [^:mut ^I32 fill (cells-at computed 1) ^:mut ^I32 stroke (cells-at computed 2)]
+              (if (== fill (ss-current)) (set fill (cells-at computed 0)))
+              (if (== stroke (ss-current)) (set stroke (cells-at computed 0)))
+              (sg-alpha-open tape (sg-paint-alpha computed 24))
+              (if (> fill 0)
+                (let [^Cells gradient (new-cells)]
+                  (if (== (gr-resolve nodes attrs text styles values fill vw vh path gradient) 1)
+                    (do (cells-push tape 17) (cells-push tape (+ 2 (cells-len path) (cells-len gradient)))
+                        (cells-push tape (cells-at computed 4)) (cells-push tape (cells-len path))
+                        (sa-copy path 0 (cells-len path) tape) (sa-copy gradient 0 (cells-len gradient) tape))))
+                (if (!= fill 0) (dl-put-curve tape (cells-at computed 4) 0 fill path)))
+              (sg-alpha-close tape (sg-paint-alpha computed 24))
+              (if (!= stroke 0)
+                (do (sg-alpha-open tape (sg-paint-alpha computed 25)) (ss-resolved-dashes computed dash)
+                    (let [^I32 period (vp-dash-period dash)]
+                      (if (!= period (vp-error))
+                        (if (> stroke 0)
+                          (let [^Cells gradient-stroke (new-cells)]
+                            (if (and (> (cells-at computed 3) 0) (== (gr-resolve nodes attrs text styles values stroke vw vh path gradient-stroke) 1))
+                              (do (cells-push gradient-stroke (cells-at computed 3)) (cells-push gradient-stroke (cells-at computed 5))
+                                  (cells-push gradient-stroke (cells-at computed 6)) (cells-push gradient-stroke (cells-at computed 7))
+                                  (cells-push gradient-stroke (vp-dash-phase (cells-at computed 9) period)) (cells-push gradient-stroke (cells-len dash))
+                                  (sa-copy dash 0 (cells-len dash) gradient-stroke)
+                                  (cells-push tape 17) (cells-push tape (+ 2 (cells-len path) (cells-len gradient-stroke)))
+                                  (cells-push tape 2) (cells-push tape (cells-len path)) (sa-copy path 0 (cells-len path) tape)
+                                  (sa-copy gradient-stroke 0 (cells-len gradient-stroke) tape))))
+                          (dl-put-stroke tape 0 stroke (cells-at computed 3) (cells-at computed 5) (cells-at computed 6) (cells-at computed 7)
+                          (vp-dash-phase (cells-at computed 9) period) dash path)))) (sg-alpha-close tape (sg-paint-alpha computed 25)))))))))
+    (return 1))
 (defn ^I32 sg-walk [^Cells asset ^Cells catalog ^Cells edges ^Cells variants ^:mut ^Cells active ^I32 source ^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^I32 el ^I32 vw ^I32 vh ^Cells parent ^Cells matrix ^I32 depth ^:mut ^Cells tape]
   (if (or (> depth 128) (> (cells-len tape) 1048576)) (return 0))
   (if (or (!= (node-at nodes el (nf-kind)) (nk-element)) (!= (node-at nodes el (nf-ns)) 2)) (return 1))
@@ -198,61 +238,16 @@
     (set tolerance (vp-local-tolerance total 16))
     (comment "Native lines/cubics need no arc subdivision budget. Arc callers")
     (comment "still refuse an unrepresentable zero budget transactionally.")
-    (dl-put-transform tape local)
-    (if (== (sg-name nodes text el (sn-use)) 1)
-      (do (if (== (sg-use asset catalog edges variants active source styles values nodes attrs text el vw vh computed total depth tape) 0) (return 0))
-          (dl-put-untransform tape) (return 1)))
-    (if (== (sg-name nodes text el (sn-image)) 1)
-      (do (if (== (cells-at computed 11) 0)
-            (if (== (sg-image catalog edges variants active source nodes attrs text styles values el vw vh total depth tape) 0) (return 0)))
-          (dl-put-untransform tape) (return 1)))
-    (if (== (sg-name nodes text el (sn-svg)) 1)
-      (let [^I32 w (sv-attr-length nodes attrs text el (sn-width) vw vw) ^I32 h (sv-attr-length nodes attrs text el (sn-height) vh vh)
-            ^I32 x (sv-attr-length nodes attrs text el (sn-x) vw 0) ^I32 y (sv-attr-length nodes attrs text el (sn-y) vh 0)
-            ^Cells viewport (new-cells) ^Cells bases (new-cells) ^Cells translation (new-cells) ^Cells moved (new-cells) ^Cells fitted (new-cells) ^Cells clip (new-cells)]
-        (if (and (> w 0) (> h 0))
-          (do (sv-matrix translation 65536 0 0 65536 x y) (dl-put-transform tape translation)
-              (if (== (vp-compose total translation moved) 0) (return 0))
-              (if (== (cells-at computed 12) 0) (do (sg-rect clip 0 0 w h 0 0 tolerance) (dl-put-curve-clip tape 0 clip)))
-              (if (== (sv-viewport nodes attrs text el w h viewport bases) 0) (return 0))
-              (if (== (vp-compose moved viewport fitted) 0) (return 0)) (dl-put-transform tape viewport)
-              (if (== (sg-children asset catalog edges variants active source nodes attrs text styles values el (cells-at bases 0) (cells-at bases 1) computed fitted depth tape) 0) (return 0))
-              (dl-put-untransform tape) (if (== (cells-at computed 12) 0) (dl-put-unclip tape)) (dl-put-untransform tape)))
-        (dl-put-untransform tape) (return 1)))
-    (if (== (sg-name nodes text el (sn-g)) 1)
-      (do (if (== (sg-children asset catalog edges variants active source nodes attrs text styles values el vw vh computed total depth tape) 0) (return 0))
-          (dl-put-untransform tape) (return 1)))
-    (let [^Cells path (new-cells)]
-      (if (== (cells-at computed 11) 0)
-        (if (== (sg-shape styles values nodes attrs text el vw vh tolerance path) 1)
-          (if (> (cells-len path) 0)
-            (let [^:mut ^I32 fill (cells-at computed 1) ^:mut ^I32 stroke (cells-at computed 2)]
-              (if (== fill (ss-current)) (set fill (cells-at computed 0)))
-              (if (== stroke (ss-current)) (set stroke (cells-at computed 0)))
-              (if (> fill 0)
-                (let [^Cells gradient (new-cells)]
-                  (if (== (gr-resolve nodes attrs text styles values fill vw vh path gradient) 1)
-                    (do (cells-push tape 17) (cells-push tape (+ 2 (cells-len path) (cells-len gradient)))
-                        (cells-push tape (cells-at computed 4)) (cells-push tape (cells-len path))
-                        (sa-copy path 0 (cells-len path) tape) (sa-copy gradient 0 (cells-len gradient) tape))))
-                (if (!= fill 0) (dl-put-curve tape (cells-at computed 4) 0 fill path)))
-              (if (!= stroke 0)
-                (do (ss-resolved-dashes computed dash)
-                    (let [^I32 period (vp-dash-period dash)]
-                      (if (!= period (vp-error))
-                        (if (> stroke 0)
-                          (let [^Cells gradient-stroke (new-cells)]
-                            (if (and (> (cells-at computed 3) 0) (== (gr-resolve nodes attrs text styles values stroke vw vh path gradient-stroke) 1))
-                              (do (cells-push gradient-stroke (cells-at computed 3)) (cells-push gradient-stroke (cells-at computed 5))
-                                  (cells-push gradient-stroke (cells-at computed 6)) (cells-push gradient-stroke (cells-at computed 7))
-                                  (cells-push gradient-stroke (vp-dash-phase (cells-at computed 9) period)) (cells-push gradient-stroke (cells-len dash))
-                                  (sa-copy dash 0 (cells-len dash) gradient-stroke)
-                                  (cells-push tape 17) (cells-push tape (+ 2 (cells-len path) (cells-len gradient-stroke)))
-                                  (cells-push tape 2) (cells-push tape (cells-len path)) (sa-copy path 0 (cells-len path) tape)
-                                  (sa-copy gradient-stroke 0 (cells-len gradient-stroke) tape))))
-                          (dl-put-stroke tape 0 stroke (cells-at computed 3) (cells-at computed 5) (cells-at computed 6) (cells-at computed 7)
-                          (vp-dash-phase (cells-at computed 9) period) dash path)))))))))))
-    (dl-put-untransform tape)) (return 1))
+    (let [^Cells content (new-cells) ^Cells effect (new-cells)]
+      (if (== (sg-body asset catalog edges variants active source nodes attrs text styles values el vw vh computed dash total tolerance depth content) 0) (return 0))
+      (if (== (sg-name nodes text el (sn-svg)) 1)
+        (sa-copy content 0 (cells-len content) effect)
+        (if (== (sc-wrap nodes attrs text styles values el computed vw vh tolerance depth content effect) 0) (return 0)))
+      (dl-put-transform tape local)
+      (if (< (cells-at computed 26) 65536) (dl-put-group tape (sg-alpha8 (cells-at computed 26))))
+      (sa-copy effect 0 (cells-len effect) tape)
+      (if (< (cells-at computed 26) 65536) (dl-put-ungroup tape))
+      (dl-put-untransform tape))) (return 1))
 (defn ^I32 sg-root [^Cells asset ^I32 width ^I32 height ^Cells catalog ^Cells edges ^Cells variants ^:mut ^Cells active
                     ^I32 source ^Cells upstream ^I32 mode ^I32 depth ^:mut ^Cells tape]
   (cells-drop tape 0)
@@ -277,9 +272,14 @@
     (if (== (vp-compose upstream total fitted) 0) (return 0))
     (if (> (bytes-len transform) 0) (dl-put-transform tape local))
     (dl-put-transform tape viewport)
+    (let [^Cells root-content (new-cells) ^Cells root-effects (new-cells)]
     (if (== (sg-children asset catalog edges variants active source nodes attrs text styles values root
-                        (cells-at bases 0) (cells-at bases 1) computed fitted depth tape) 0)
+                        (cells-at bases 0) (cells-at bases 1) computed fitted depth root-content) 0)
       (do (cells-drop tape 0) (return 0)))
+      (if (== (sc-wrap nodes attrs text styles values root computed (cells-at bases 0) (cells-at bases 1) 16 depth root-content root-effects) 0) (return 0))
+      (if (< (cells-at computed 26) 65536) (dl-put-group tape (sg-alpha8 (cells-at computed 26))))
+      (sa-copy root-effects 0 (cells-len root-effects) tape)
+      (if (< (cells-at computed 26) 65536) (dl-put-ungroup tape)))
     (dl-put-untransform tape) (if (> (bytes-len transform) 0) (dl-put-untransform tape)) (if (== clipped 1) (dl-put-unclip tape))) (return 1))
 
 (defn ^:pub ^I32 sg-paint [^Cells asset ^I32 width ^I32 height ^:mut ^Cells tape]

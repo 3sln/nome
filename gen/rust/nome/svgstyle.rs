@@ -12,7 +12,7 @@ use crate::nome::svgpath::*;
 use crate::nome::vectorpath::*;
 
 pub fn ss_stride() -> i32 {
-    return 24;
+    return 32;
 }
 pub fn ss_prop(i: i32) -> i32 {
     if i == 0 {
@@ -87,13 +87,37 @@ pub fn ss_prop(i: i32) -> i32 {
     if i == 23 {
         return sn_stop_opacity();
     }
+    if i == 24 {
+        return sn_fill_opacity();
+    }
+    if i == 25 {
+        return sn_stroke_opacity();
+    }
+    if i == 26 {
+        return sn_opacity();
+    }
+    if i == 27 {
+        return sn_clip_reference();
+    }
+    if i == 28 {
+        return sn_clip_rule();
+    }
+    if i == 29 {
+        return sn_fill();
+    }
+    if i == 30 {
+        return sn_stroke();
+    }
+    if i == 31 {
+        return sn_color();
+    }
     return -1;
 }
 pub fn ss_current() -> i32 {
     return 2147483646;
 }
 pub fn ss_default(p: i32) -> i32 {
-    if p == 23 {
+    if (p >= 29) || ((p == 23) || ((p >= 24) && (p <= 26))) {
         return 65536;
     }
     if (p == 22) || ((p == 0) || (p == 1)) {
@@ -111,7 +135,7 @@ pub fn ss_default(p: i32) -> i32 {
     return 0;
 }
 pub(crate) fn ss_inherited(p: i32) -> i32 {
-    if (p == 10) || (p >= 12) {
+    if (p == 10) || (((p >= 12) && (p <= 23)) || ((p == 26) || (p == 27))) {
         return 0;
     }
     return 1;
@@ -149,17 +173,57 @@ pub fn ss_decode(b: &[u8], p: i32, parent: i32, mut dash: &mut crate::port::Cell
         }
         return ss_default(p);
     }
-    if ((p == 1) || (p == 2)) && (crate::port::blob_len(b) >= 5) {
+    if p >= 29 {
+        if (p < 31) && (ss_word(b, sn_none()) == 1) {
+            return 65536;
+        }
+        if ss_word(b, sn_current_color()) == 1 {
+            if p == 31 {
+                return parent;
+            }
+            return ss_current();
+        }
+        if (p < 31) && (crate::port::blob_len(b) >= 5) {
+            if (crate::port::blob_u8(b, 0) == 117) && (crate::port::blob_u8(b, 3) == 40) {
+                return 65536;
+            }
+        }
+        let alpha_tokens: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let alpha_rgba: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        css_tokenize(alpha_tokens, b);
+        parse_color(alpha_rgba, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), b, alpha_tokens);
+        if crate::port::cells_len(alpha_rgba) != 4 {
+            return vp_error();
+        }
+        return vp_div((crate::port::cells_at(alpha_rgba, 3) as i64) * (65536 as i64), alpha_one() as i64);
+    }
+    if (((p == 1) || (p == 2)) || (p == 27)) && (crate::port::blob_len(b) >= 5) {
         if (crate::port::blob_u8(b, 0) == 117) && (crate::port::blob_u8(b, 3) == 40) {
             return 1;
         }
     }
-    if p == 23 {
-        return ss_scalar(b, vp_error());
+    if p == 27 {
+        if ss_word(b, sn_none()) == 1 {
+            return 0;
+        }
+        return vp_error();
+    }
+    if (p == 23) || ((p >= 24) && (p <= 26)) {
+        let mut alpha: i32 = ss_scalar(b, vp_error());
+        if alpha == vp_error() {
+            return alpha;
+        }
+        if alpha < 0 {
+            alpha = 0;
+        }
+        if alpha > 65536 {
+            alpha = 65536;
+        }
+        return alpha;
     }
     if (p <= 2) || (p == 22) {
         if ss_word(b, sn_none()) == 1 {
-            if p > 0 {
+            if (p == 1) || (p == 2) {
                 return 0;
             }
         }
@@ -176,7 +240,7 @@ pub fn ss_decode(b: &[u8], p: i32, parent: i32, mut dash: &mut crate::port::Cell
         if crate::port::cells_len(rgba) != 4 {
             return vp_error();
         }
-        if crate::port::cells_at(rgba, 3) != alpha_one() {
+        if (p == 22) && (crate::port::cells_at(rgba, 3) != alpha_one()) {
             if p == 22 {
                 let mut a: i32 = vp_div((crate::port::cells_at(rgba, 3) as i64) * (255 as i64), alpha_one() as i64);
                 if a >= 128 {
@@ -196,7 +260,7 @@ pub fn ss_decode(b: &[u8], p: i32, parent: i32, mut dash: &mut crate::port::Cell
         }
         return vp_error();
     }
-    if p == 4 {
+    if (p == 4) || (p == 28) {
         if ss_word(b, sn_nonzero()) == 1 {
             return 0;
         }
@@ -497,7 +561,7 @@ pub fn ss_compute(styles: &mut crate::port::Cells, values: &mut crate::port::Cel
             let decoded: i32 = ss_decode(&(raw)[..], p, v, dash);
             if decoded != vp_error() {
                 v = decoded;
-                if ((p == 8) || ((p == 1) || (p == 2))) && (v == 1) {
+                if (((p == 8) || (p == 27)) || ((p == 1) || (p == 2))) && (v == 1) {
                     if p == 8 {
                         v = at;
                     } else {
@@ -573,4 +637,28 @@ pub fn ss_length(styles: &mut crate::port::Cells, values: &mut crate::port::Cell
     }
     sd_attr(nodes, attrs, text, el, word, 0, raw);
     return sv_length(&(raw)[..], basis, fallback);
+}
+pub fn ss_source_compute(nodes: &mut crate::port::Cells, styles: &mut crate::port::Cells, values: &mut crate::port::Cells, el: i32, mut out: &mut crate::port::Cells) -> i32 {
+    let chain: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut node: i32 = el;
+    let mut depth: i32 = 0;
+    while (node >= 0) && (depth < 129) {
+        crate::port::cells_push(chain, node);
+        node = node_at(nodes, node, nf_parent());
+        depth += 1;
+    }
+    if node >= 0 {
+        return 0;
+    }
+    while depth > 0 {
+        let parent: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let mut i: i32 = 0;
+        while i < crate::port::cells_len(out) {
+            crate::port::cells_push(parent, crate::port::cells_at(out, i));
+            i += 1;
+        }
+        depth -= 1;
+        ss_compute(styles, values, crate::port::cells_at(chain, depth), parent, out, &mut crate::port::Cells::new());
+    }
+    return 1;
 }

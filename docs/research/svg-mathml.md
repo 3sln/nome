@@ -1029,3 +1029,179 @@ selectors, cssparse, counters, props, gradient, softmask. The compiler probe's
 manual Rust/Java/C# copy lists include pdfgradient; all harnesses compile.
 The vector proof is additional, as is post-commit drift before push. Disk is
 checked throughout and stays above the 10 GiB stop threshold.
+
+## Slice 7: vector compositing, clips and semantic occurrences (D1153)
+
+`svgstyle` resolves fill/stroke opacity independently of non-inherited element
+opacity. Intrinsic RGBA and currentColor alpha multiply the matching paint
+opacity. Scoped `/ca` and `/CA` states apply to individual paint operations;
+element/group opacity invokes an isolated RGB transparency Form after its
+children have composited. The same scoped resource dictionary contains
+shadings, gradient luminosity masks, alpha union masks and scalar alpha states.
+No native host changes are involved. Parser revision 6 invalidates prior cached
+style layouts.
+
+`svgclip` retains each child's own clip-rule and paints its opaque silhouette
+into an isolated vector alpha Form. Source-over opaque children implement union,
+including overlapping opposite winding and mixed evenodd/nonzero children.
+Nested masks intersect by masking the complete child occurrence; successive
+PDF clips are never used to intersect siblings accidentally. All silhouettes
+remain native paths and Forms, with no Image XObjects. This avoids a second
+polygon Boolean implementation. Antialiased edge compositing follows the PDF
+renderer; CSS Masking permits antialiasing of the ideal binary geometry.
+Local clip references, clipPathUnits, clip transforms, inherited definition
+styles, direct local use, root/nested viewports and clipPath's own nested clips
+are covered. Text silhouettes remain part of the separately scheduled SVG-text
+slice, and external-resource clipping is outside the local resource contract.
+[CSS Masking 1 §6.1](https://www.w3.org/TR/css-masking-1/#ClipPathElement)
+
+Object bounding boxes use cubic derivative extrema at Q24 parameter precision,
+with eight fractional de Casteljau guard bits, then round to 1/1024px. These
+geometric bounds exclude stroke, clip geometry and opacity. Transformed groups
+combine child geometry; image hints preserve the image viewport rather than
+its child's painted hull. Paint bounds retain the conservative overflow
+contract. ClipPath transform acts in target user space, outside the bounding-box map;
+a units transform does not establish a new percentage viewport. Percentages in
+clip children still use the nearest SVG viewport, unlike the specially defined
+gradient percentage vectors. A clipPath's own nested clip keeps the original
+target reference box and target coordinate frame, independently of an outer
+object-unit map or clip transform. Degenerate object boxes ignore the resource effect.
+[SVG 2 §8.9 and §8.11](https://www.w3.org/TR/SVG/coords.html#ObjectBoundingBox)
+
+Stage 2 resolves source alternatives into a sparse prepared metadata footer.
+Stage 3 consumes that footer without revisiting SVG trees. Meaningful SVG is a
+Figure: embedding aria/alt wins, then source aria-label, then source title.
+Explicit decoration, presentation/none roles and aria-hidden become Artifact;
+pruning a source-decorative owner reindexes the structure inventory before any
+MCRs are allocated. Each shared Form occurrence is marked by its caller and
+contains no cached MCIDs. The D1117–D1122 checker now follows shared Form and
+Pattern occurrences, including `sh` painting and soft-mask graphs, in addition
+to its existing ParentTree inverses and independent tagged-stream scopes.
+PDF/A-1 transparency refusal remains named and distinct from its existing
+CIDSet refusal. PDF/A-2 accepts these groups/masks subject to the same finite
+profile and accessibility checks.
+
+The supplementary nine-panel compositing source exercises overlap, per-paint
+alpha, opposite winding, mixed rules, fractional/percentage object units,
+nested intersections, local use, RGBA/currentColor and definition inheritance.
+Chrome 155's live rendering unions the mixed-rule children, but its
+printToPDF output incorrectly XORs their overlap. The independent print oracle
+therefore normalizes that one clip: the outer rectangle minus the two residual
+holes `(32,32)-(72,92)` and `(120,32)-(160,92)`. This is the exact union of the
+source evenodd ring and its nonzero rectangle `(72,20)-(120,108)`.
+`compositing-oracle.html` differs only by that explicit vector normalization;
+both source and oracle are fingerprinted. No original acceptance reference,
+threshold, or source is changed. The percentage probe remains outside the
+visible target, and a fractional control remains visible, preventing a bogus
+synthetic 1x1 percentage viewport from passing.
+
+The first aggregate supplemental score passed while hiding a displaced bbox
+panel. Per-panel analysis exposed an incorrect transform order in nome and in
+its new unit expectation. The corrected derivation for target `(10,20,80,40)`,
+clip rect `(.25,.25,.5,.5)` and clip translation `(.25,.25)` is
+`(30.25,30.25)-(70.25,50.25)` target px: bounding-box map first, then local
+translation in user pixels. Chrome's fractional panel independently confirms
+this. The supplemental oracle now checks each of nine panels separately.
+The same correction retains nested clipPath intersections in the original
+target frame rather than scaling their reference boxes a second time.
+[WebKit's independent transform-order correction and reference tests](https://github.com/WebKit/WebKit/commit/83bf26fdb1d12bdd474d9de61a35c63251a306b0)
+Clip projection refuses depth above 64 or effect tapes above 1048576 cells,
+bounding recursive use and clip expansion; source/path admission caps remain.
+
+
+The new production checks initially passed **6/22** against the frozen D1152
+library. The final suite has **23/23** SVG-compositing assertions and engine
+**1562/1562**; unit is **986 laws in each Go/Rust/C#**. Three compiled mutants
+are assertion RED: omitted group-alpha scope, forced nonzero child clip-rule,
+and removed SVG Figure ownership. All mutants are restored, no mutation lock
+remains, and re-emission plus exact-source unit/engine pass afterward.
+The role probe changes only its SVG tag 146 folds: none(-1) to Figure(46)
+changes the accumulator by `47*31+1=1458`, followed by 165 remaining multiply-31
+folds. Wrapping `302900730 + 1458*31^165` yields **1835468680** in all four
+hosts; no unexplained probe expectation is changed.
+
+The corrected `svginput` proof passes in all four hosts, with qpdf-valid,
+byte-identical output. `svg-compositing-tagged` has **4 Forms / 3 Do / zero
+Image XObjects**, whole-page MAE/ink **0.0027395833 / 0.0286044533** and 288-dpi
+RGB region **0.0034985648 / 0.0197942846**, with exact text. The supplemental
+sheet has **zero Image XObjects**, whole-page **0.0040294118 / 0.0159912975**;
+all nine independent panel regions pass. Worst panel RGB MAE is
+**0.0039215686** (limit 0.012), worst ink difference **0.020464265** (limit 0.12).
+The main gradient report and supplementary gradient sheet retain exactly their
+D1152 scores. Earlier SVG/consumer/nested-image, barcode, HTTP alias, warm/cache,
+reordered-engine and serial/parallel Task proofs remain green; existing tiling
+patterns and shadings remain native PDF resources.
+
+`svgprofile` checks **24 valid PDFs** across four hosts: compositing under UA,
+PDF/A-2a, combined 2a+UA and 2b, plus shared-inline and embedding/source-alt
+ownership fixtures. qpdf and the D1117–D1122 checker verify profile metadata,
+structure, ParentTree inverses, shared-paint ownership and absence of cached
+MCIDs. Shared and decorative occurrences reuse geometry without sharing
+semantic ownership; title fallback includes a supplementary Unicode character.
+Eight named refusal cases (four hosts each) distinguish PDF/A-1 transparency
+from the separate opaque CIDSet limitation. These are the existing finite
+profile checks, not a claim of external certification.
+
+Acceptance self-checks stay **36/36**. Stored verification is **31 PASS / 5
+remaining FAIL**, preserving all 30 D1152 passes and adding
+`svg-compositing-tagged`. The remaining documents are SVG chart text, SVG
+patterns, and the three MathML reports; no exclusion or original reference or
+threshold change is introduced. Object-unit clip extents retain the affine
+admission cap of **2048px** per axis; unsupported matrices are refused rather
+than overflowing.
+
+
+The complete pre-change audit compares **614 inputs per host** (407 tracked
+HTML documents, 200 generated small documents, and seven books through 192
+chapters). All **612 unaffected inputs** are byte-identical to D1152 in every
+host, with **zero cross-host differences**. The two changes are
+`svg-compositing-tagged.html` and `test/vectorpath/geometry.html`, both of which
+now apply their SVG clips. The latter also passes a separate production-render
+comparison against its unchanged pinned Chrome reference: before whole-page
+MAE/ink **0.0119904003 / 0.1377285407**, after **0.0009950980 / 0.0131241515**;
+288-dpi region improves **0.0105358697 / 0.1369833111** to
+**0.0005484357 / 0.0082166110**, with zero Image XObjects and four identical
+PDFs. No geometry reference or threshold is changed.
+
+
+SVG-free performance compares frozen D1152 and final Go libraries in one
+process with a shared allocator, a warm-up, and **eleven alternating AB/BA
+whole-render pairs**. Page/byte totals remain **211 / 4412487** for 200 small
+documents and **385 / 2901953** for book48.
+
+| Workload | Before min / median CPU-s | After min / median CPU-s | Median change |
+|---|---:|---:|---:|
+| Small documents | 2.471040 / 2.581525 | 2.439216 / 2.583348 | +0.1% |
+| Book48 | 4.060058 / 4.353736 | 4.209428 / 4.407896 | +1.2% |
+
+Ranges overlap. No small-document regression is measured; the book result is
+reported with its observed variation rather than rounded away.
+The standalone `bb bench-doc 48 3` completes with best total **4159.6 ms**,
+**18922 elements / 2901953 bytes**. The browser arm of the standalone
+small-document benchmark disables macOS app-code-sign cloning, uses its own
+`/tmp` profile, and otherwise runs the existing benchmark unchanged; no runtime
+or benchmark source is modified for these measurements.
+
+
+`bench/path10x/smalldocs.sh 200` completes both native batches and all **200
+interleaved Chrome/Go/Rust full jobs**. Native totals remain **211 pages /
+4412487 bytes**; Rust reports **1.2563 CPU-s**, Go **2.500 user+system CPU-s**
+(2.2373 s harness wall time). These loaded-machine standalone times are
+informational; the alternating same-process controls above establish the
+before/after comparison.
+
+The same **49 required/affected gates** enumerated under Slice 6 pass
+sequentially with exit zero/no FAIL on the corrected source, including
+acceptance-check. The SVG vector proof, SVG profile/ownership proof and the
+production geometry oracle comparison are additional. All runtime policy and
+geometry remain in kin; native host changes are **zero**. Documentation and
+ROADMAP harness checks run again before commit, with post-commit drift before
+push. Mutation restoration and exact-source unit/engine validation precede
+this final proof sequence.
+
+Disk monitoring stopped work at **9.6 GiB** as requested; no further validation
+ran below the threshold. Work resumed after the user restored roughly **18
+GiB**. Disk is checked before each long step. Only task-created obsolete builds
+and inputs under `/tmp` are removed after use; frozen comparison builds are
+retained until the byte audit and CPU comparison finish. Final validation stays
+above the **10 GiB** stop threshold.

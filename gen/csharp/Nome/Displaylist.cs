@@ -824,4 +824,25 @@ public static class Displaylist {
     public static int DlGradient() {
         return 17;
     }
+    public static int DlAlphaPush() {
+        return 18;
+    }
+    public static int DlAlphaPop() {
+        return 19;
+    }
+    public static int DlSvgMask() {
+        return 20;
+    }
+    public static int DlMaskedImage() {
+        return 21;
+    }
+    public static int DlIsolatedMarker() {
+        return 22;
+    }
+    public static int DlImageGeometry() {
+        return 23;
+    }
+    public static int DlImageGeometryEnd() {
+        return 24;
+    }
 }

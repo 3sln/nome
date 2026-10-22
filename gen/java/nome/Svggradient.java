@@ -260,7 +260,7 @@ public final class Svggradient {
         if (Svgparse.svTransform(nome.Port.bytesBlob(transform), matrix) == 0) {
             return 0;
         }
-        if (Vectorpath.vpBounds(path, 0, bounds) == 0) {
+        if (Vectorbounds.vbBounds(path, bounds) == 0) {
             return 0;
         }
         int bx = 1024;
@@ -351,14 +351,16 @@ public final class Svggradient {
                     nome.Port.Bytes offset = nome.Port.newBytes();
                     nome.Port.Cells computed = nome.Port.newCells();
                     nome.Port.Cells inherited = nome.Port.newCells();
-                    Svgstyle.ssCompute(styles, values, nome.Port.cellsAt(chain, i), nome.Port.newCells(), inherited, nome.Port.newCells());
+                    Svgstyle.ssSourceCompute(nodes, styles, values, nome.Port.cellsAt(chain, i), inherited);
                     Svgstyle.ssCompute(styles, values, child, inherited, computed, nome.Port.newCells());
                     Svgdata.sdAttr(nodes, attrs, text, child, Svgdata.snOffset(), 0, offset);
                     int color = nome.Port.cellsAt(computed, 22);
+                    int stopAlpha = nome.Port.cellsAt(computed, 23);
                     if (color == Svgstyle.ssCurrent()) {
                         color = nome.Port.cellsAt(computed, 0);
+                        stopAlpha = Vectorpath.vpDiv(((long) stopAlpha) * ((long) nome.Port.cellsAt(computed, 31)), (long) 65536);
                     }
-                    grStop(stops, Svgstyle.ssScalar(nome.Port.bytesBlob(offset), 0), color, nome.Port.cellsAt(computed, 23));
+                    grStop(stops, Svgstyle.ssScalar(nome.Port.bytesBlob(offset), 0), color, stopAlpha);
                 }
                 child = Dom.nodeAt(nodes, child, Dom.nfNext());
             }

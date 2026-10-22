@@ -35,14 +35,14 @@
                                tag-figcaption tag-figure tag-footer
                                tag-form tag-h1 tag-h2 tag-h3 tag-h4
                                tag-h5 tag-h6 tag-header tag-hr tag-html
-                               tag-img tag-input tag-li tag-main tag-nav
+                               tag-svg tag-img tag-input tag-li tag-main tag-nav
                                tag-ol tag-p tag-pre tag-rb tag-rp
                                tag-rt tag-ruby tag-section tag-select
                                tag-span tag-strong tag-sub tag-sup
                                tag-table tag-tbody tag-td tag-textarea
                                tag-tfoot tag-th tag-thead tag-tr tag-ul]]
             [kin.lang :refer [defn return let set while if comment do
-                              + - * < > <= >= == != quot rem]]))
+                              + - * < > <= >= == != quot rem or]]))
 
 ;; ------------------------------------- §14.8.4's standard structure types
 ;;
@@ -232,7 +232,7 @@
   (comment "AN IMAGE IS A `Figure` AND ITS ALT TEXT IS NOT THIS MODULE'S")
   (comment "BUSINESS, but §14.8.4 is clear that the type is the same")
   (comment "whether or not one was given: `an item of graphical content`.")
-  (if (== tag (tag-img))
+  (if (or (== tag (tag-img)) (== tag (tag-svg)))
     (return (ro-figure)))
   (if (== tag (tag-code))
     (return (ro-code)))
