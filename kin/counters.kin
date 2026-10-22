@@ -28,6 +28,7 @@
             [nome.dom :refer [node-at node-count nf-kind nf-ns nf-tag
                               nf-attrs nk-element ns-html attr-at af-name
                               af-name-span af-value af-value-span af-next]]
+            [nome.svghints :refer [sh-sheet]]
             [nome.tags :refer [tag-ol tag-li tag-img]]
             [kin.lang :refer [defn defdata return let set while if
                               comment do and + - * < > <= >= == != quot
@@ -948,14 +949,15 @@
   (comment "CSS in `out`. Answers how many rules it wrote.")
   (cells-drop out 0)
   (let [^I32 n (node-count nodes)
-        ^:mut ^I32 rules 0
+        ^:mut ^I32 rules (sh-sheet nodes attrs text out)
+        ^:mut ^I32 reversed 0
         ^:mut ^I32 el 0]
     (while (< el n)
       (do (if (== (lh-is-ol nodes el) 1)
             (if (>= (lh-attr nodes attrs text el 7) 0)
-              (if (== rules 0)
-                (do (lh-push-frag out 8)
-                    (set rules 1)))))
+              (if (== reversed 0)
+                (do (lh-push-frag out 8) (set reversed 1)
+                    (set rules (+ rules 1))))))
           (set el (+ el 1))))
     (set el 0)
     (while (< el n)

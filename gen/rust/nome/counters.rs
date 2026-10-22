@@ -3,6 +3,7 @@
 
 use crate::nome::csstokens::*;
 use crate::nome::dom::*;
+use crate::nome::svghints::*;
 use crate::nome::tags::*;
 
 pub fn ct_stride() -> i32 {
@@ -997,14 +998,16 @@ pub fn lh_sheet(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, 
     // CSS in `out`. Answers how many rules it wrote.
     crate::port::cells_drop(out, 0);
     let n: i32 = node_count(nodes);
-    let mut rules: i32 = 0;
+    let mut rules: i32 = sh_sheet(nodes, attrs, text, out);
+    let mut reversed: i32 = 0;
     let mut el: i32 = 0;
     while el < n {
         if lh_is_ol(nodes, el) == 1 {
             if lh_attr(nodes, attrs, text, el, 7) >= 0 {
-                if rules == 0 {
+                if reversed == 0 {
                     lh_push_frag(out, 8);
-                    rules = 1;
+                    reversed = 1;
+                    rules += 1;
                 }
             }
         }

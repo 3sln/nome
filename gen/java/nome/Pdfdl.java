@@ -2138,7 +2138,7 @@ public final class Pdfdl {
         pdNForm(out);
         Pdfwrite.pwSpace(out);
         Pdfwrite.pwArrayOpen(out);
-        if (pdImageCell(images, id, 7) == -1) {
+        if ((pdImageCell(images, id, 7) == -1) || (pdImageCell(images, id, 11) > 0)) {
             Pdfwrite.pwLu(out, pdImageCell(images, id, 9));
             Pdfwrite.pwSpace(out);
             Pdfwrite.pwLu(out, h - pdImageCell(images, id, 12));

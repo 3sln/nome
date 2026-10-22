@@ -48,6 +48,8 @@ public static class Svginline {
         if (el == wanted) {
             nome.Port.CellsSet(selected, 0, made);
         }
+        nome.Port.CellsPush(selected, made);
+        nome.Port.CellsPush(selected, el);
         if (kind == Dom.NkElement()) {
             int a = Dom.NodeAt(nodes, el, Dom.NfAttrs());
             int child = Dom.NodeAt(nodes, el, Dom.NfFirst());
@@ -80,7 +82,7 @@ public static class Svginline {
         }
         return at;
     }
-    public static int SlInline(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int root, byte[] @base, nome.Port.Cells @out) {
+    public static int SlStyled(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int root, byte[] @base, nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells @out) {
         nome.Port.CellsDrop(@out, 0);
         if (SlRoot(nodes, root) == 0) {
             return 0;
@@ -108,6 +110,58 @@ public static class Svginline {
         if (Svgasset.SaPack(own, oa, ot, nome.Port.CellsAt(selected, 0), @out) == 0) {
             return 0;
         }
+        if (nome.Port.CellsLen(style) > 0) {
+            nome.Port.Cells ss = nome.Port.NewCells();
+            nome.Port.Cells sv = nome.Port.NewCells();
+            nome.Port.Cells scratchN = nome.Port.NewCells();
+            nome.Port.Cells scratchA = nome.Port.NewCells();
+            nome.Port.Cells scratchT = nome.Port.NewCells();
+            int pair = 1;
+            Svgasset.SaUnpack(@out, scratchN, scratchA, scratchT, ss, sv);
+            while (pair < nome.Port.CellsLen(selected)) {
+                int target = nome.Port.CellsAt(selected, pair);
+                int source = nome.Port.CellsAt(selected, pair + 1);
+                int p = 0;
+                if (Dom.NodeAt(nodes, source, Dom.NfKind()) == Dom.NkElement()) {
+                    while (p < Svgstyle.SsStride()) {
+                        int word = Svgstyle.SsProp(p);
+                        int at = Svgdata.SdRows[word * 2];
+                        int n = Svgdata.SdRows[(word * 2) + 1];
+                        nome.Port.Bytes name = nome.Port.NewBytes();
+                        nome.Port.Bytes value = nome.Port.NewBytes();
+                        int k = 0;
+                        while (k < n) {
+                            nome.Port.BytesPush(name, Svgdata.SdWords[at + k]);
+                            k += 1;
+                        }
+                        if (p == 12) {
+                            nome.Port.BytesPush(name, 45);
+                            nome.Port.BytesPush(name, 120);
+                        }
+                        int prop = Propname.PropertyRow(nome.Port.BytesBlob(name), 0, nome.Port.BytesLen(name));
+                        if (prop >= 0) {
+                            if (p != 12) {
+                                nome.Port.CellsSet(ss, (((target * Svgstyle.SsStride()) + p) * 6) + 5, 0);
+                            }
+                            if (p == 12) {
+                                if (Substitute.SuValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, source, prop, 0, value, nome.Port.NewCells()) == 1) {
+                                    Svgstyle.SsCandidate(ss, sv, target, p, nome.Port.BytesBlob(value), 20, 0, 0);
+                                }
+                            } else {
+                                Substitute.SuText(style, index, nodes, cnames, ctext, cdt, cdx, cdb, source, prop, value);
+                                Svgstyle.SsCandidate(ss, sv, target, p, nome.Port.BytesBlob(value), 20, 0, 0);
+                            }
+                        }
+                        p += 1;
+                    }
+                }
+                pair += 2;
+            }
+            Svgasset.SaRestyle(@out, own, oa, ot, ss, sv);
+        }
         return Svgasset.SaContextSet(@out, 1, @base, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
+    }
+    public static int SlInline(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int root, byte[] @base, nome.Port.Cells @out) {
+        return SlStyled(nodes, attrs, text, root, @base, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewBytes(), nome.Port.NewCells(), nome.Port.NewCells(), @out);
     }
 }

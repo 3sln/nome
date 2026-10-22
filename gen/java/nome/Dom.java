@@ -167,6 +167,9 @@ public final class Dom {
     public static int nsSvg() {
         return 2;
     }
+    public static int nsNone() {
+        return 3;
+    }
     public static int nodeCount(nome.Port.Cells nodes) {
         return nome.Port.cellsLen(nodes) / nodeStride();
     }

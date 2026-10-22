@@ -165,6 +165,9 @@ pub fn ns_mathml() -> i32 {
 pub fn ns_svg() -> i32 {
     return 2;
 }
+pub fn ns_none() -> i32 {
+    return 3;
+}
 pub fn node_count(nodes: &mut crate::port::Cells) -> i32 {
     return crate::port::cells_len(nodes) / node_stride();
 }

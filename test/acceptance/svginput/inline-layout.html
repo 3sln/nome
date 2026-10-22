@@ -1,0 +1,24 @@
+<!doctype html><meta charset="utf-8"><title>Inline SVG layout</title>
+<style>
+@namespace s "http://www.w3.org/2000/svg";
+@page{size:640px 480px;margin:0}
+@font-face{font-family:Acceptance;src:url(../fonts/LiberationSansBold.ttf)}
+body{font:16px Acceptance;margin:0;color:#125dcc;--paint:#125dcc}
+p{position:absolute;left:32px;margin:0;line-height:32px;width:576px}
+svg{width:48px;height:24px}
+body .sample s|rect{width:100%;height:100%;fill:var(--paint)}
+.middle{vertical-align:middle}.top{vertical-align:top}.bottom{vertical-align:bottom}
+.texttop{vertical-align:text-top}.textbottom{vertical-align:text-bottom}
+.raised{vertical-align:4px}.lowered{vertical-align:-25%}
+.ratio{width:72px;height:auto}.nested{width:120px;height:48px}
+</style>
+<p class=sample style="top:24px">BASE <svg width=40 height=20 viewBox="0 0 40 20"><rect/></svg> LINE</p>
+<p class=sample style="top:72px">MIDDLE <svg class=middle viewBox="0 0 40 20"><rect/></svg> LINE</p>
+<p class=sample style="top:120px">TOP <svg class=top viewBox="0 0 40 20"><rect/></svg> LINE</p>
+<p class=sample style="top:168px">BOTTOM <svg class=bottom viewBox="0 0 40 20"><rect/></svg> LINE</p>
+<p class=sample style="top:216px">TEXT <svg class=texttop viewBox="0 0 40 20"><rect/></svg> <svg class=textbottom viewBox="0 0 40 20"><rect/></svg> LINE</p>
+<p class=sample style="top:264px">OFFSET <svg class=raised viewBox="0 0 40 20"><rect/></svg> <svg class=lowered viewBox="0 0 40 20"><rect/></svg> LINE</p>
+<p class=sample style="top:320px">RATIO <svg class=ratio viewBox="0 0 40 20"><rect/></svg> LINE</p>
+<p class=sample style="top:392px">NESTED <svg class=nested viewBox="0 0 120 48"><svg x=12 y=8 width=96 height=32 viewBox="0 0 24 8"><rect/></svg></svg> LINE</p>
+
+<svg style="position:absolute;left:400px;top:400px;width:40px;height:24px;overflow:visible" viewBox="0 0 40 24"><rect style="x:-8px;y:-8px;width:56px;height:40px;fill:#d43148"/></svg>

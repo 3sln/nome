@@ -74,7 +74,7 @@
             [nome.port :refer [blob-u8 blob-len cells-len cells-at cells-push
                                cells-set cells-drop]]
             [nome.dom :refer [node-count node-at first-child nf-kind nf-next
-                              nf-parent nf-shadow nk-element]]
+                              nf-parent nf-shadow nf-ns ns-html nk-element]]
             [nome.sheet :refer [url-ref rule-count rule-at rf-kind rf-first-kid
                                 rf-sel rf-sel-len rf-first-decl rk-style decl-at decl-count
                                 df-next df-important df-prop df-value
@@ -896,8 +896,14 @@
                   (cw-bucket-add bt bl size (sel-key-type)
                                  (sel-token-key b toks (cells-at sels (+ t 1)) 1)
                                  o)
+                  (if (!= (cells-at sels (+ t 2)) 100)
+                    (cw-bucket-add bt bl size 3 (sel-token-key b toks (cells-at sels (+ t 1)) 0) o))
                   (set j (+ j 1)))))
-            (cw-bucket-add bt bl size (cells-at skey 0) (cells-at skey 1) o))
+            (do (cw-bucket-add bt bl size (cells-at skey 0) (cells-at skey 1) o)
+                (if (== (cells-at skey 0) (sel-key-type))
+                  (let [^I32 typed (cells-at ix (+ row 3))]
+                    (if (!= (cells-at sels (+ typed 2)) 100)
+                      (cw-bucket-add bt bl size 3 (sel-token-key b toks (cells-at sels (+ typed 1)) 0) o))))))
           (set o (+ o 1)))))
     (let [^:mut ^I32 p lo]
       (while (< p hi)
@@ -905,10 +911,11 @@
               ^I32 verdicts (cc-name-slot ix nodes text el)
               ^I32 idk (cw-el-key cel p 1)
               ^I32 cs (cw-el-key cel p 2)
-              ^I32 cn (cw-el-key cel p 3)]
+              ^I32 cn (cw-el-key cel p 3) ^:mut ^I32 typekind 3]
+          (if (== (node-at nodes el (nf-ns)) (ns-html)) (set typekind (sel-key-type)))
           (cells-drop cur 0)
           (cells-push cur (cw-bucket-head bt size (sel-key-any) -1))
-          (cells-push cur (cw-bucket-head bt size (sel-key-type)
+          (cells-push cur (cw-bucket-head bt size typekind
                                           (cw-el-key cel p 0)))
           (if (>= idk 0)
             (cells-push cur (cw-bucket-head bt size (sel-key-id) idk)))

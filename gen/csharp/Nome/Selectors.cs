@@ -56,6 +56,9 @@ public static class Selectors {
     public static int OpLevels() {
         return 16;
     }
+    internal static int OpImplicit() {
+        return 17;
+    }
     public static int AtExists() {
         return 0;
     }
@@ -191,7 +194,7 @@ public static class Selectors {
     internal static int OpWidth(nome.Port.Cells prog, int at) {
         // How many cells the instruction at `at` occupies.
         int op = nome.Port.CellsAt(prog, at);
-        if (op == OpUniversal()) {
+        if ((op == OpUniversal()) || (op == OpImplicit())) {
             return 2;
         }
         if (op == OpType()) {
@@ -461,13 +464,44 @@ public static class Selectors {
             }
             return Nospace(toks, bar + 3, n);
         }
+        if (nome.Port.CellsAt(toks, i) == Csstokens.CtIdent()) {
+            int bar = Nospace(toks, i + 3, n);
+            if ((bar + 3) < n) {
+                if ((DelimIs(b, toks, bar, 124) == 1) && (DelimIs(b, toks, bar + 3, 61) == 0)) {
+                    return Nospace(toks, bar + 3, n);
+                }
+            }
+        }
         return i;
+    }
+    internal static int AttrNamespace(byte[] b, nome.Port.Cells toks, int from, int name) {
+        if ((name < 0) || (from >= nome.Port.CellsLen(toks))) {
+            return -1;
+        }
+        if (from == name) {
+            return 0;
+        }
+        if (DelimIs(b, toks, from, 124) == 1) {
+            return 0;
+        }
+        if (DelimIs(b, toks, from, 42) == 1) {
+            return 1;
+        }
+        int uri = Cssnamespace.NqResolve(b, toks, from, from);
+        if (uri < 0) {
+            return -1;
+        }
+        return uri + 10;
     }
     public static int Attribute(nome.Port.Cells @out, byte[] b, nome.Port.Cells toks, int i, int n) {
         // `[name]`, `[name op value]`, with an optional `i`/`s` flag.
         // Answers where it ends, or -1 for a selector to throw away.
         int from = Nospace(toks, i, n);
         int nameAt = AttrNameAt(b, toks, from, n);
+        int @namespace = AttrNamespace(b, toks, from, nameAt);
+        if (@namespace < 0) {
+            return -1;
+        }
         if (nameAt < 0) {
             return -1;
         }
@@ -486,7 +520,7 @@ public static class Selectors {
             nome.Port.CellsPush(@out, nameAt);
             nome.Port.CellsPush(@out, AtExists());
             nome.Port.CellsPush(@out, -1);
-            nome.Port.CellsPush(@out, 0);
+            nome.Port.CellsPush(@out, @namespace * 4);
             return after + 3;
         }
         int op = AttrOp(b, toks, after, n);
@@ -510,7 +544,7 @@ public static class Selectors {
         nome.Port.CellsPush(@out, nameAt);
         nome.Port.CellsPush(@out, op);
         nome.Port.CellsPush(@out, val);
-        nome.Port.CellsPush(@out, flag);
+        nome.Port.CellsPush(@out, flag + (@namespace * 4));
         return shut + 3;
     }
     internal static int DigitsValue(byte[] b, int at, int span) {
@@ -933,14 +967,29 @@ public static class Selectors {
         // and `>*` invalid: the grammar has somewhere for a compound and
         // there is not one.
         int head = Usable(toks, i, n);
-        int nsq = PrefixKind(b, toks, head, n);
-        int j = PastPrefix(b, toks, head, n, nsq);
+        int prefix = PrefixKind(b, toks, head, n);
+        int nsq = prefix;
+        int j = PastPrefix(b, toks, head, n, prefix);
         int parts = 0;
         int element = 0;
         int open = 0;
         int more = 1;
-        if (nsq == NsqNamed()) {
-            return -1;
+        if ((prefix == NsqNamed()) || (prefix == NsqDefault())) {
+            int token = -1;
+            if (prefix == NsqNamed()) {
+                token = head;
+            }
+            int uri = Cssnamespace.NqResolve(b, toks, head, token);
+            if (uri == -2) {
+                return -1;
+            }
+            if (uri >= 0) {
+                nsq = Cssnamespace.NqQualify(b, toks, uri);
+            }
+        }
+        if ((j < n) && (((nsq < 0) || (nsq >= 100)) && ((nome.Port.CellsAt(toks, j) != Csstokens.CtIdent()) && (DelimIs(b, toks, j, 42) == 0)))) {
+            nome.Port.CellsPush(@out, OpImplicit());
+            nome.Port.CellsPush(@out, nsq);
         }
         while (more == 1) {
             if (j >= n) {
@@ -1261,6 +1310,30 @@ public static class Selectors {
         int e = SelectorList(@out, b, toks, i, shut, depth + 1);
         if (e < 0) {
             return -1;
+        }
+        if ((code == PsIs()) || ((code == PsWhere()) || (code == PsNot()))) {
+            int stop = nome.Port.CellsLen(@out);
+            int j = slot + 1;
+            int @implicit = -1;
+            while (j < stop) {
+                int op = nome.Port.CellsAt(@out, j);
+                if (op == OpOr()) {
+                    if (@implicit >= 0) {
+                        nome.Port.CellsSet(@out, @implicit + 1, NsqAny());
+                    }
+                    @implicit = -1;
+                }
+                if ((op == OpDescendant()) || ((op == OpChild()) || ((op == OpNext()) || (op == OpLater())))) {
+                    @implicit = -1;
+                }
+                if (op == OpImplicit()) {
+                    @implicit = j;
+                }
+                j += OpWidth(@out, j);
+            }
+            if (@implicit >= 0) {
+                nome.Port.CellsSet(@out, @implicit + 1, NsqAny());
+            }
         }
         nome.Port.CellsSet(@out, slot, nome.Port.CellsLen(@out) - (slot + 1));
         return shut + 3;
@@ -2101,17 +2174,16 @@ public static class Selectors {
         }
         return -1;
     }
-    internal static int SiblingIndex(nome.Port.Cells nodes, int el, int sameType, int fromEnd) {
+    internal static int SiblingIndex(nome.Port.Cells nodes, nome.Port.Cells text, int el, int sameType, int fromEnd) {
         // The element's one-based position among its siblings, counting
         // only elements -- and only those of its own type when
         // `same-type`. Counting from the end is `:nth-last-child`.
-        int tag = Dom.NodeAt(nodes, el, Dom.NfTag());
         int s = StartSide(nodes, el, fromEnd);
         int k = 1;
         while (s >= 0) {
             if (sameType == 0) {
                 k += 1;
-            } else if (Dom.NodeAt(nodes, s, Dom.NfTag()) == tag) {
+            } else if (SelSameName(nodes, text, el, s) == 1) {
                 k += 1;
             }
             s = StepSide(nodes, s, fromEnd);
@@ -2229,20 +2301,20 @@ public static class Selectors {
             return 0;
         }
         if (code == PsFirstOfType()) {
-            if (SiblingIndex(nodes, el, 1, 0) == 1) {
+            if (SiblingIndex(nodes, text, el, 1, 0) == 1) {
                 return 1;
             }
             return 0;
         }
         if (code == PsLastOfType()) {
-            if (SiblingIndex(nodes, el, 1, 1) == 1) {
+            if (SiblingIndex(nodes, text, el, 1, 1) == 1) {
                 return 1;
             }
             return 0;
         }
         if (code == PsOnlyOfType()) {
-            if (SiblingIndex(nodes, el, 1, 0) == 1) {
-                if (SiblingIndex(nodes, el, 1, 1) == 1) {
+            if (SiblingIndex(nodes, text, el, 1, 0) == 1) {
+                if (SiblingIndex(nodes, text, el, 1, 1) == 1) {
                     return 1;
                 }
             }
@@ -3102,30 +3174,33 @@ public static class Selectors {
         }
         return 0;
     }
-    internal static int NsAllows(nome.Port.Cells nodes, int el, int nsq) {
-        // Does the element's namespace satisfy the selector's prefix?
-        // 
-        // `|div` MATCHES NOTHING HERE, and that is an answer rather than a
-        // gap: it asks for an element in NO namespace, and parsing HTML
-        // never makes one -- every element the tree builder inserts is in
-        // HTML, SVG or MathML. `createElementNS(null, 'div')` makes one and
-        // nome does not run script.
-        // 
-        // `div` WITH NO PREFIX MATCHES ANY NAMESPACE, which is Selectors 4's
-        // rule where no default namespace has been declared -- and none can
-        // be until `@namespace` lands.
+    internal static int NsAllows(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, int el, int nsq) {
         if (nsq == NsqNone()) {
-            return 0;
+            if (Dom.NodeAt(nodes, el, Dom.NfNs()) == Dom.NsNone()) {
+                return 1;
+            } else {
+                return 0;
+            }
+        }
+        if (nsq >= 100) {
+            if (Dom.NodeAt(nodes, el, Dom.NfNs()) == (nsq - 100)) {
+                return 1;
+            } else {
+                return 0;
+            }
+        }
+        if (nsq < 0) {
+            return Cssnamespace.NqMatch(attrs, text, b, toks, -10 - nsq, Dom.NodeAt(nodes, el, Dom.NfNs()), 0);
         }
         return 1;
     }
     internal static int SimpleMatches(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells bounds, int i, int el, int root, nome.Port.Cells slotof, nome.Port.Cells reg, int scope, int want) {
         int op = nome.Port.CellsAt(prog, i);
-        if (op == OpUniversal()) {
-            return NsAllows(nodes, el, nome.Port.CellsAt(prog, i + 1));
+        if ((op == OpUniversal()) || (op == OpImplicit())) {
+            return NsAllows(nodes, attrs, text, b, toks, el, nome.Port.CellsAt(prog, i + 1));
         }
         if (op == OpType()) {
-            if (NsAllows(nodes, el, nome.Port.CellsAt(prog, i + 2)) == 0) {
+            if (NsAllows(nodes, attrs, text, b, toks, el, nome.Port.CellsAt(prog, i + 2)) == 0) {
                 return 0;
             }
             int fold = 0;
@@ -3149,20 +3224,46 @@ public static class Selectors {
             return HasWord(text, Dom.AttrAt(attrs, a, Dom.AfValue()), Dom.AttrAt(attrs, a, Dom.AfValueSpan()), b, toks, nome.Port.CellsAt(prog, i + 1), 0);
         }
         if (op == OpAttr()) {
-            int a = FindAttr(nodes, attrs, text, b, toks, el, nome.Port.CellsAt(prog, i + 1));
-            if (a < 0) {
-                return 0;
+            int a = Dom.NodeAt(nodes, el, Dom.NfAttrs());
+            int packed = nome.Port.CellsAt(prog, i + 4);
+            int @namespace = packed / 4;
+            int fold = 0;
+            if (Dom.NodeAt(nodes, el, Dom.NfNs()) == Dom.NsHtml()) {
+                fold = 1;
             }
-            if (nome.Port.CellsAt(prog, i + 2) == AtExists()) {
-                return 1;
+            while (a >= 0) {
+                int ans = Dom.AttrAt(attrs, a, Dom.AfNs());
+                int allowed = 0;
+                if (@namespace == 0) {
+                    if (ans == 0) {
+                        allowed = 1;
+                    }
+                }
+                if (@namespace == 1) {
+                    allowed = 1;
+                }
+                if (@namespace >= 10) {
+                    allowed = Cssnamespace.NqMatch(attrs, text, b, toks, @namespace - 10, ans, 1);
+                }
+                if (allowed == 1) {
+                    if (TextMatches(text, Dom.AttrAt(attrs, a, Dom.AfName()), Dom.AttrAt(attrs, a, Dom.AfNameSpan()), b, toks, nome.Port.CellsAt(prog, i + 1), fold) == 1) {
+                        if (nome.Port.CellsAt(prog, i + 2) == AtExists()) {
+                            return 1;
+                        }
+                        if (AttrValueMatches(text, Dom.AttrAt(attrs, a, Dom.AfValue()), Dom.AttrAt(attrs, a, Dom.AfValueSpan()), b, toks, nome.Port.CellsAt(prog, i + 3), nome.Port.CellsAt(prog, i + 2), FlagFold(packed % 4)) == 1) {
+                            return 1;
+                        }
+                    }
+                }
+                a = Dom.AttrAt(attrs, a, Dom.AfNext());
             }
-            return AttrValueMatches(text, Dom.AttrAt(attrs, a, Dom.AfValue()), Dom.AttrAt(attrs, a, Dom.AfValueSpan()), b, toks, nome.Port.CellsAt(prog, i + 3), nome.Port.CellsAt(prog, i + 2), FlagFold(nome.Port.CellsAt(prog, i + 4)));
+            return 0;
         }
         if (op == OpPseudo()) {
             return PseudoMatches(nodes, attrs, text, b, toks, el, nome.Port.CellsAt(prog, i + 1), root, slotof, reg, scope, want);
         }
         if (op == OpNth()) {
-            return NthOp(nodes, prog, i, el);
+            return NthOp(nodes, text, prog, i, el);
         }
         if (op == OpLang()) {
             return LangMatches(nodes, attrs, text, b, toks, el, nome.Port.CellsAt(prog, i + 1));
@@ -3200,20 +3301,20 @@ public static class Selectors {
         }
         return 0;
     }
-    internal static int NthOp(nome.Port.Cells nodes, nome.Port.Cells prog, int i, int el) {
+    internal static int NthOp(nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells prog, int i, int el) {
         int code = nome.Port.CellsAt(prog, i + 1);
         int a = nome.Port.CellsAt(prog, i + 2);
         int bb = nome.Port.CellsAt(prog, i + 3);
         if (code == PsNthChild()) {
-            return NthMatches(a, bb, SiblingIndex(nodes, el, 0, 0));
+            return NthMatches(a, bb, SiblingIndex(nodes, text, el, 0, 0));
         }
         if (code == PsNthLastChild()) {
-            return NthMatches(a, bb, SiblingIndex(nodes, el, 0, 1));
+            return NthMatches(a, bb, SiblingIndex(nodes, text, el, 0, 1));
         }
         if (code == PsNthOfType()) {
-            return NthMatches(a, bb, SiblingIndex(nodes, el, 1, 0));
+            return NthMatches(a, bb, SiblingIndex(nodes, text, el, 1, 0));
         }
-        return NthMatches(a, bb, SiblingIndex(nodes, el, 1, 1));
+        return NthMatches(a, bb, SiblingIndex(nodes, text, el, 1, 1));
     }
     internal static int LangMatches(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, int el, int t) {
         // `:lang(en)` matches `en` and `en-GB`, and INHERITS -- an element
@@ -3587,10 +3688,14 @@ public static class Selectors {
         // A hash of the element's name as `text-matches` folds it.
         int at = Dom.NodeAt(nodes, el, Dom.NfStart());
         int span = Dom.NodeAt(nodes, el, Dom.NfSpan());
-        int h = span;
+        int h = span + (Dom.NodeAt(nodes, el, Dom.NfNs()) * 131);
+        int fold = 0;
         int k = 0;
+        if (Dom.NodeAt(nodes, el, Dom.NfNs()) == Dom.NsHtml()) {
+            fold = 1;
+        }
         while (k < span) {
-            h = ((h * 31) + Lower(nome.Port.CellsAt(text, at + k))) % 1000003;
+            h = ((h * 31) + FoldIf(nome.Port.CellsAt(text, at + k), fold)) % 1000003;
             k += 1;
         }
         if (h < 0) {
@@ -3628,7 +3733,11 @@ public static class Selectors {
         // compares it), its `id`'s or -1, and each word of its `class` --
         // the attributes `op-id` and `op-class` find, the words `has-word`
         // walks. Answers how many class words.
-        nome.Port.CellsPush(@out, SelRunKey(text, Dom.NodeAt(nodes, el, Dom.NfStart()), Dom.NodeAt(nodes, el, Dom.NfSpan()), 1));
+        int fold = 0;
+        if (Dom.NodeAt(nodes, el, Dom.NfNs()) == Dom.NsHtml()) {
+            fold = 1;
+        }
+        nome.Port.CellsPush(@out, SelRunKey(text, Dom.NodeAt(nodes, el, Dom.NfStart()), Dom.NodeAt(nodes, el, Dom.NfSpan()), fold));
         int a = FindAttrNamed(nodes, attrs, text, el, 105, 100, -1, -1, -1, -1, -1, -1);
         if (a < 0) {
             nome.Port.CellsPush(@out, -1);
@@ -3724,11 +3833,18 @@ public static class Selectors {
         int ba = Dom.NodeAt(nodes, b, Dom.NfStart());
         int span = Dom.NodeAt(nodes, a, Dom.NfSpan());
         int k = 0;
+        int fold = 0;
+        if (Dom.NodeAt(nodes, a, Dom.NfNs()) != Dom.NodeAt(nodes, b, Dom.NfNs())) {
+            return 0;
+        }
+        if (Dom.NodeAt(nodes, a, Dom.NfNs()) == Dom.NsHtml()) {
+            fold = 1;
+        }
         if (span != Dom.NodeAt(nodes, b, Dom.NfSpan())) {
             return 0;
         }
         while (k < span) {
-            if (Lower(nome.Port.CellsAt(text, aa + k)) != Lower(nome.Port.CellsAt(text, ba + k))) {
+            if (FoldIf(nome.Port.CellsAt(text, aa + k), fold) != FoldIf(nome.Port.CellsAt(text, ba + k), fold)) {
                 return 0;
             }
             k += 1;

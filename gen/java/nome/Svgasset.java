@@ -210,6 +210,9 @@ public final class Svgasset {
         saCopy(asset, (12 + n) + a, t, text);
         saCopy(asset, ((12 + n) + a) + t, s, styles);
         saCopy(asset, (((12 + n) + a) + t) + s, v, values);
+        if (nome.Port.cellsLen(styles) != ((Dom.nodeCount(nodes) * Svgstyle.ssStride()) * 6)) {
+            return -1;
+        }
         return nome.Port.cellsAt(asset, 6);
     }
     public static int saEncode(nome.Port.Cells asset, nome.Port.Bytes out) {
@@ -244,6 +247,24 @@ public final class Svgasset {
             }
             i += 4;
         }
+        return 1;
+    }
+    public static int saRestyle(nome.Port.Cells asset, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells styles, nome.Port.Cells values) {
+        nome.Port.Cells rebuilt = nome.Port.newCells();
+        saCopy(asset, 0, 7, rebuilt);
+        nome.Port.cellsPush(rebuilt, nome.Port.cellsLen(nodes));
+        nome.Port.cellsPush(rebuilt, nome.Port.cellsLen(attrs));
+        nome.Port.cellsPush(rebuilt, nome.Port.cellsLen(text));
+        nome.Port.cellsPush(rebuilt, nome.Port.cellsLen(styles));
+        nome.Port.cellsPush(rebuilt, nome.Port.cellsLen(values));
+        saCopy(nodes, 0, nome.Port.cellsLen(nodes), rebuilt);
+        saCopy(attrs, 0, nome.Port.cellsLen(attrs), rebuilt);
+        saCopy(text, 0, nome.Port.cellsLen(text), rebuilt);
+        saCopy(styles, 0, nome.Port.cellsLen(styles), rebuilt);
+        saCopy(values, 0, nome.Port.cellsLen(values), rebuilt);
+        Svgindex.sxBuild(nodes, attrs, text, rebuilt);
+        nome.Port.cellsDrop(asset, 0);
+        saCopy(rebuilt, 0, nome.Port.cellsLen(rebuilt), asset);
         return 1;
     }
 }

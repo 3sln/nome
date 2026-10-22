@@ -4,6 +4,7 @@
 package selectors
 
 import (
+	"nome/cssnamespace"
 	"nome/csstokens"
 	"nome/dom"
 	"nome/port"
@@ -78,6 +79,10 @@ func OpPart() int32 {
 
 func OpLevels() int32 {
 	return 16
+}
+
+func opImplicit() int32 {
+	return 17
 }
 
 func AtExists() int32 {
@@ -259,7 +264,7 @@ func PsFootnoteMarker() int32 {
 func opWidth(prog *port.Cells, at int32) int32 {
 	// How many cells the instruction at `at` occupies.
 	var op int32 = port.CellsAt(prog, at)
-	if op == OpUniversal() {
+	if (op == OpUniversal()) || (op == opImplicit()) {
 		return 2
 	}
 	if op == OpType() {
@@ -547,7 +552,35 @@ func attrNameAt(b []byte, toks *port.Cells, i int32, n int32) int32 {
 		}
 		return nospace(toks, bar+3, n)
 	}
+	if port.CellsAt(toks, i) == csstokens.CtIdent() {
+		var bar int32 = nospace(toks, i+3, n)
+		if (bar + 3) < n {
+			if (delimIs(b, toks, bar, 124) == 1) && (delimIs(b, toks, bar+3, 61) == 0) {
+				return nospace(toks, bar+3, n)
+			}
+		}
+	}
 	return i
+}
+
+func attrNamespace(b []byte, toks *port.Cells, from int32, name int32) int32 {
+	if (name < 0) || (from >= port.CellsLen(toks)) {
+		return -1
+	}
+	if from == name {
+		return 0
+	}
+	if delimIs(b, toks, from, 124) == 1 {
+		return 0
+	}
+	if delimIs(b, toks, from, 42) == 1 {
+		return 1
+	}
+	var uri int32 = cssnamespace.NqResolve(b, toks, from, from)
+	if uri < 0 {
+		return -1
+	}
+	return uri + 10
 }
 
 func Attribute(out *port.Cells, b []byte, toks *port.Cells, i int32, n int32) int32 {
@@ -555,6 +588,10 @@ func Attribute(out *port.Cells, b []byte, toks *port.Cells, i int32, n int32) in
 	// Answers where it ends, or -1 for a selector to throw away.
 	var from int32 = nospace(toks, i, n)
 	var nameAt int32 = attrNameAt(b, toks, from, n)
+	var namespace int32 = attrNamespace(b, toks, from, nameAt)
+	if namespace < 0 {
+		return -1
+	}
 	if nameAt < 0 {
 		return -1
 	}
@@ -573,7 +610,7 @@ func Attribute(out *port.Cells, b []byte, toks *port.Cells, i int32, n int32) in
 		port.CellsPush(out, nameAt)
 		port.CellsPush(out, AtExists())
 		port.CellsPush(out, -1)
-		port.CellsPush(out, 0)
+		port.CellsPush(out, namespace*4)
 		return after + 3
 	}
 	var op int32 = attrOp(b, toks, after, n)
@@ -597,7 +634,7 @@ func Attribute(out *port.Cells, b []byte, toks *port.Cells, i int32, n int32) in
 	port.CellsPush(out, nameAt)
 	port.CellsPush(out, op)
 	port.CellsPush(out, val)
-	port.CellsPush(out, flag)
+	port.CellsPush(out, flag+(namespace*4))
 	return shut + 3
 }
 
@@ -1039,14 +1076,29 @@ func Compound(out *port.Cells, b []byte, toks *port.Cells, i int32, n int32, dep
 	// and `>*` invalid: the grammar has somewhere for a compound and
 	// there is not one.
 	var head int32 = usable(toks, i, n)
-	var nsq int32 = prefixKind(b, toks, head, n)
-	var j int32 = pastPrefix(b, toks, head, n, nsq)
+	var prefix int32 = prefixKind(b, toks, head, n)
+	var nsq int32 = prefix
+	var j int32 = pastPrefix(b, toks, head, n, prefix)
 	var parts int32 = 0
 	var element int32 = 0
 	var open int32 = 0
 	var more int32 = 1
-	if nsq == NsqNamed() {
-		return -1
+	if (prefix == NsqNamed()) || (prefix == NsqDefault()) {
+		var token int32 = -1
+		if prefix == NsqNamed() {
+			token = head
+		}
+		var uri int32 = cssnamespace.NqResolve(b, toks, head, token)
+		if uri == -2 {
+			return -1
+		}
+		if uri >= 0 {
+			nsq = cssnamespace.NqQualify(b, toks, uri)
+		}
+	}
+	if (j < n) && (((nsq < 0) || (nsq >= 100)) && ((port.CellsAt(toks, j) != csstokens.CtIdent()) && (delimIs(b, toks, j, 42) == 0))) {
+		port.CellsPush(out, opImplicit())
+		port.CellsPush(out, nsq)
 	}
 	for more == 1 {
 		if j >= n {
@@ -1374,6 +1426,30 @@ func subArg(out *port.Cells, b []byte, toks *port.Cells, i int32, shut int32, co
 	var e int32 = SelectorList(out, b, toks, i, shut, depth+1)
 	if e < 0 {
 		return -1
+	}
+	if (code == PsIs()) || ((code == PsWhere()) || (code == PsNot())) {
+		var stop int32 = port.CellsLen(out)
+		var j int32 = slot + 1
+		var implicit int32 = -1
+		for j < stop {
+			var op int32 = port.CellsAt(out, j)
+			if op == OpOr() {
+				if implicit >= 0 {
+					port.CellsSet(out, implicit+1, NsqAny())
+				}
+				implicit = -1
+			}
+			if (op == OpDescendant()) || ((op == OpChild()) || ((op == OpNext()) || (op == OpLater()))) {
+				implicit = -1
+			}
+			if op == opImplicit() {
+				implicit = j
+			}
+			j += opWidth(out, j)
+		}
+		if implicit >= 0 {
+			port.CellsSet(out, implicit+1, NsqAny())
+		}
 	}
 	port.CellsSet(out, slot, port.CellsLen(out)-(slot+1))
 	return shut + 3
@@ -2254,17 +2330,16 @@ func firstElement(nodes *port.Cells, parent int32) int32 {
 	return -1
 }
 
-func siblingIndex(nodes *port.Cells, el int32, sameType int32, fromEnd int32) int32 {
+func siblingIndex(nodes *port.Cells, text *port.Cells, el int32, sameType int32, fromEnd int32) int32 {
 	// The element's one-based position among its siblings, counting
 	// only elements -- and only those of its own type when
 	// `same-type`. Counting from the end is `:nth-last-child`.
-	var tag int32 = dom.NodeAt(nodes, el, dom.NfTag())
 	var s int32 = startSide(nodes, el, fromEnd)
 	var k int32 = 1
 	for s >= 0 {
 		if sameType == 0 {
 			k += 1
-		} else if dom.NodeAt(nodes, s, dom.NfTag()) == tag {
+		} else if SelSameName(nodes, text, el, s) == 1 {
 			k += 1
 		}
 		s = stepSide(nodes, s, fromEnd)
@@ -2389,20 +2464,20 @@ func pseudoMatches(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []b
 		return 0
 	}
 	if code == PsFirstOfType() {
-		if siblingIndex(nodes, el, 1, 0) == 1 {
+		if siblingIndex(nodes, text, el, 1, 0) == 1 {
 			return 1
 		}
 		return 0
 	}
 	if code == PsLastOfType() {
-		if siblingIndex(nodes, el, 1, 1) == 1 {
+		if siblingIndex(nodes, text, el, 1, 1) == 1 {
 			return 1
 		}
 		return 0
 	}
 	if code == PsOnlyOfType() {
-		if siblingIndex(nodes, el, 1, 0) == 1 {
-			if siblingIndex(nodes, el, 1, 1) == 1 {
+		if siblingIndex(nodes, text, el, 1, 0) == 1 {
+			if siblingIndex(nodes, text, el, 1, 1) == 1 {
 				return 1
 			}
 		}
@@ -3300,31 +3375,34 @@ func inShadow(nodes *port.Cells, n int32, shadow int32) int32 {
 	return 0
 }
 
-func nsAllows(nodes *port.Cells, el int32, nsq int32) int32 {
-	// Does the element's namespace satisfy the selector's prefix?
-	//
-	// `|div` MATCHES NOTHING HERE, and that is an answer rather than a
-	// gap: it asks for an element in NO namespace, and parsing HTML
-	// never makes one -- every element the tree builder inserts is in
-	// HTML, SVG or MathML. `createElementNS(null, 'div')` makes one and
-	// nome does not run script.
-	//
-	// `div` WITH NO PREFIX MATCHES ANY NAMESPACE, which is Selectors 4's
-	// rule where no default namespace has been declared -- and none can
-	// be until `@namespace` lands.
+func nsAllows(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, el int32, nsq int32) int32 {
 	if nsq == NsqNone() {
-		return 0
+		if dom.NodeAt(nodes, el, dom.NfNs()) == dom.NsNone() {
+			return 1
+		} else {
+			return 0
+		}
+	}
+	if nsq >= 100 {
+		if dom.NodeAt(nodes, el, dom.NfNs()) == (nsq - 100) {
+			return 1
+		} else {
+			return 0
+		}
+	}
+	if nsq < 0 {
+		return cssnamespace.NqMatch(attrs, text, b, toks, -10-nsq, dom.NodeAt(nodes, el, dom.NfNs()), 0)
 	}
 	return 1
 }
 
 func simpleMatches(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, prog *port.Cells, bounds *port.Cells, i int32, el int32, root int32, slotof *port.Cells, reg *port.Cells, scope int32, want int32) int32 {
 	var op int32 = port.CellsAt(prog, i)
-	if op == OpUniversal() {
-		return nsAllows(nodes, el, port.CellsAt(prog, i+1))
+	if (op == OpUniversal()) || (op == opImplicit()) {
+		return nsAllows(nodes, attrs, text, b, toks, el, port.CellsAt(prog, i+1))
 	}
 	if op == OpType() {
-		if nsAllows(nodes, el, port.CellsAt(prog, i+2)) == 0 {
+		if nsAllows(nodes, attrs, text, b, toks, el, port.CellsAt(prog, i+2)) == 0 {
 			return 0
 		}
 		var fold int32 = 0
@@ -3348,20 +3426,46 @@ func simpleMatches(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []b
 		return HasWord(text, dom.AttrAt(attrs, a, dom.AfValue()), dom.AttrAt(attrs, a, dom.AfValueSpan()), b, toks, port.CellsAt(prog, i+1), 0)
 	}
 	if op == OpAttr() {
-		var a int32 = FindAttr(nodes, attrs, text, b, toks, el, port.CellsAt(prog, i+1))
-		if a < 0 {
-			return 0
+		var a int32 = dom.NodeAt(nodes, el, dom.NfAttrs())
+		var packed int32 = port.CellsAt(prog, i+4)
+		var namespace int32 = packed / 4
+		var fold int32 = 0
+		if dom.NodeAt(nodes, el, dom.NfNs()) == dom.NsHtml() {
+			fold = 1
 		}
-		if port.CellsAt(prog, i+2) == AtExists() {
-			return 1
+		for a >= 0 {
+			var ans int32 = dom.AttrAt(attrs, a, dom.AfNs())
+			var allowed int32 = 0
+			if namespace == 0 {
+				if ans == 0 {
+					allowed = 1
+				}
+			}
+			if namespace == 1 {
+				allowed = 1
+			}
+			if namespace >= 10 {
+				allowed = cssnamespace.NqMatch(attrs, text, b, toks, namespace-10, ans, 1)
+			}
+			if allowed == 1 {
+				if TextMatches(text, dom.AttrAt(attrs, a, dom.AfName()), dom.AttrAt(attrs, a, dom.AfNameSpan()), b, toks, port.CellsAt(prog, i+1), fold) == 1 {
+					if port.CellsAt(prog, i+2) == AtExists() {
+						return 1
+					}
+					if attrValueMatches(text, dom.AttrAt(attrs, a, dom.AfValue()), dom.AttrAt(attrs, a, dom.AfValueSpan()), b, toks, port.CellsAt(prog, i+3), port.CellsAt(prog, i+2), flagFold(packed%4)) == 1 {
+						return 1
+					}
+				}
+			}
+			a = dom.AttrAt(attrs, a, dom.AfNext())
 		}
-		return attrValueMatches(text, dom.AttrAt(attrs, a, dom.AfValue()), dom.AttrAt(attrs, a, dom.AfValueSpan()), b, toks, port.CellsAt(prog, i+3), port.CellsAt(prog, i+2), flagFold(port.CellsAt(prog, i+4)))
+		return 0
 	}
 	if op == OpPseudo() {
 		return pseudoMatches(nodes, attrs, text, b, toks, el, port.CellsAt(prog, i+1), root, slotof, reg, scope, want)
 	}
 	if op == OpNth() {
-		return nthOp(nodes, prog, i, el)
+		return nthOp(nodes, text, prog, i, el)
 	}
 	if op == OpLang() {
 		return langMatches(nodes, attrs, text, b, toks, el, port.CellsAt(prog, i+1))
@@ -3402,20 +3506,20 @@ func flagFold(flag int32) int32 {
 	return 0
 }
 
-func nthOp(nodes *port.Cells, prog *port.Cells, i int32, el int32) int32 {
+func nthOp(nodes *port.Cells, text *port.Cells, prog *port.Cells, i int32, el int32) int32 {
 	var code int32 = port.CellsAt(prog, i+1)
 	var a int32 = port.CellsAt(prog, i+2)
 	var bb int32 = port.CellsAt(prog, i+3)
 	if code == PsNthChild() {
-		return nthMatches(a, bb, siblingIndex(nodes, el, 0, 0))
+		return nthMatches(a, bb, siblingIndex(nodes, text, el, 0, 0))
 	}
 	if code == PsNthLastChild() {
-		return nthMatches(a, bb, siblingIndex(nodes, el, 0, 1))
+		return nthMatches(a, bb, siblingIndex(nodes, text, el, 0, 1))
 	}
 	if code == PsNthOfType() {
-		return nthMatches(a, bb, siblingIndex(nodes, el, 1, 0))
+		return nthMatches(a, bb, siblingIndex(nodes, text, el, 1, 0))
 	}
-	return nthMatches(a, bb, siblingIndex(nodes, el, 1, 1))
+	return nthMatches(a, bb, siblingIndex(nodes, text, el, 1, 1))
 }
 
 func langMatches(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, el int32, t int32) int32 {
@@ -3801,10 +3905,14 @@ func SelNameHash(nodes *port.Cells, text *port.Cells, el int32) int32 {
 	// A hash of the element's name as `text-matches` folds it.
 	var at int32 = dom.NodeAt(nodes, el, dom.NfStart())
 	var span int32 = dom.NodeAt(nodes, el, dom.NfSpan())
-	var h int32 = span
+	var h int32 = span + (dom.NodeAt(nodes, el, dom.NfNs()) * 131)
+	var fold int32 = 0
 	var k int32 = 0
+	if dom.NodeAt(nodes, el, dom.NfNs()) == dom.NsHtml() {
+		fold = 1
+	}
 	for k < span {
-		h = ((h * 31) + lower(port.CellsAt(text, at+k))) % 1000003
+		h = ((h * 31) + foldIf(port.CellsAt(text, at+k), fold)) % 1000003
 		k += 1
 	}
 	if h < 0 {
@@ -3846,7 +3954,11 @@ func SelElKeys(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32,
 	// compares it), its `id`'s or -1, and each word of its `class` --
 	// the attributes `op-id` and `op-class` find, the words `has-word`
 	// walks. Answers how many class words.
-	port.CellsPush(out, SelRunKey(text, dom.NodeAt(nodes, el, dom.NfStart()), dom.NodeAt(nodes, el, dom.NfSpan()), 1))
+	var fold int32 = 0
+	if dom.NodeAt(nodes, el, dom.NfNs()) == dom.NsHtml() {
+		fold = 1
+	}
+	port.CellsPush(out, SelRunKey(text, dom.NodeAt(nodes, el, dom.NfStart()), dom.NodeAt(nodes, el, dom.NfSpan()), fold))
 	var a int32 = findAttrNamed(nodes, attrs, text, el, 105, 100, -1, -1, -1, -1, -1, -1)
 	if a < 0 {
 		port.CellsPush(out, -1)
@@ -3948,11 +4060,18 @@ func SelSameName(nodes *port.Cells, text *port.Cells, a int32, b int32) int32 {
 	var ba int32 = dom.NodeAt(nodes, b, dom.NfStart())
 	var span int32 = dom.NodeAt(nodes, a, dom.NfSpan())
 	var k int32 = 0
+	var fold int32 = 0
+	if dom.NodeAt(nodes, a, dom.NfNs()) != dom.NodeAt(nodes, b, dom.NfNs()) {
+		return 0
+	}
+	if dom.NodeAt(nodes, a, dom.NfNs()) == dom.NsHtml() {
+		fold = 1
+	}
 	if span != dom.NodeAt(nodes, b, dom.NfSpan()) {
 		return 0
 	}
 	for k < span {
-		if lower(port.CellsAt(text, aa+k)) != lower(port.CellsAt(text, ba+k)) {
+		if foldIf(port.CellsAt(text, aa+k), fold) != foldIf(port.CellsAt(text, ba+k), fold) {
 			return 0
 		}
 		k += 1

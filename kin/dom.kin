@@ -154,6 +154,7 @@
 (defn ^:pub ^I32 ns-html [] (return 0))
 (defn ^:pub ^I32 ns-mathml [] (return 1))
 (defn ^:pub ^I32 ns-svg [] (return 2))
+(defn ^:pub ^I32 ns-none [] (return 3))
 
 ;; ------------------------------------------------------------ node access
 

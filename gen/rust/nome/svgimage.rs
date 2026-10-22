@@ -5,6 +5,7 @@ use crate::nome::displaylist::*;
 use crate::nome::pdfdl::*;
 use crate::nome::svgasset::*;
 use crate::nome::svgpaint::*;
+use crate::nome::svgpaintbounds::*;
 
 pub fn si_needed(rows: &mut crate::port::Cells) -> i32 {
     let mut at: i32 = 6;
@@ -18,15 +19,15 @@ pub fn si_needed(rows: &mut crate::port::Cells) -> i32 {
 }
 pub(crate) fn si_prepared(prepared: &mut crate::port::Cells, id: i32, w: i32, h: i32) -> i32 {
     let mut at: i32 = 0;
-    while (at + 3) < crate::port::cells_len(prepared) {
+    while (at + 7) < crate::port::cells_len(prepared) {
         let count: i32 = crate::port::cells_at(prepared, at + 3);
-        if (count < 0) || (count > ((crate::port::cells_len(prepared) - at) - 4)) {
+        if (count < 0) || (count > ((crate::port::cells_len(prepared) - at) - 8)) {
             return -1;
         }
         if (crate::port::cells_at(prepared, at) == id) && ((crate::port::cells_at(prepared, at + 1) == w) && (crate::port::cells_at(prepared, at + 2) == h)) {
             return at;
         }
-        at = (at + 4) + count;
+        at = (at + 8) + count;
     }
     return -1;
 }
@@ -42,13 +43,29 @@ pub fn si_project(tape: &mut crate::port::Cells, pictures: &[&[u8]], mut prepare
                 if (crate::port::blob_len(encoded) > 0) && (si_prepared(prepared, id, w, h) < 0) {
                     let asset: &mut crate::port::Cells = &mut crate::port::Cells::new();
                     let resolved: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                    let bounds: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                    let mut valid: i32 = 1;
                     if sa_decode(encoded, asset) == 1 {
                         if sg_paint(asset, w, h, resolved) == 1 {
-                            crate::port::cells_push(prepared, id);
-                            crate::port::cells_push(prepared, w);
-                            crate::port::cells_push(prepared, h);
-                            crate::port::cells_push(prepared, crate::port::cells_len(resolved));
-                            sa_copy(resolved, 0, crate::port::cells_len(resolved), prepared);
+                            crate::port::cells_push(bounds, 0);
+                            crate::port::cells_push(bounds, 0);
+                            crate::port::cells_push(bounds, w);
+                            crate::port::cells_push(bounds, h);
+                            if crate::port::cells_len(resolved) > 0 {
+                                if dl_op(resolved, 0) != dl_curve_clip() {
+                                    if sb_paint_bounds(resolved, w, h, bounds) == 0 {
+                                        valid = 0;
+                                    }
+                                }
+                            }
+                            if valid == 1 {
+                                crate::port::cells_push(prepared, id);
+                                crate::port::cells_push(prepared, w);
+                                crate::port::cells_push(prepared, h);
+                                crate::port::cells_push(prepared, crate::port::cells_len(resolved));
+                                sa_copy(bounds, 0, 4, prepared);
+                                sa_copy(resolved, 0, crate::port::cells_len(resolved), prepared);
+                            }
                         }
                     }
                 }
@@ -137,7 +154,7 @@ pub(crate) fn si_expand(source: &mut crate::port::Cells, depth: i32, mut data: &
     }
     return 1;
 }
-pub(crate) fn si_parent(commands: &mut crate::port::Cells, w: i32, h: i32, source: i32, count: i32, mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells) -> i32 {
+pub(crate) fn si_parent(commands: &mut crate::port::Cells, w: i32, h: i32, source: i32, count: i32, bounds: &mut crate::port::Cells, mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells) -> i32 {
     let stride: i32 = pd_image_stride();
     let mut id: i32 = 0;
     while id < (crate::port::cells_len(rows) / stride) {
@@ -156,7 +173,6 @@ pub(crate) fn si_parent(commands: &mut crate::port::Cells, w: i32, h: i32, sourc
         id += 1;
     }
     let offset: i32 = crate::port::cells_len(data);
-    let mut j: i32 = 9;
     sa_copy(commands, 0, crate::port::cells_len(commands), data);
     crate::port::cells_push(rows, offset);
     crate::port::cells_push(rows, crate::port::cells_len(commands));
@@ -167,10 +183,7 @@ pub(crate) fn si_parent(commands: &mut crate::port::Cells, w: i32, h: i32, sourc
     crate::port::cells_push(rows, pd_kind_vector());
     crate::port::cells_push(rows, source);
     crate::port::cells_push(rows, count);
-    while j < stride {
-        crate::port::cells_push(rows, 0);
-        j += 1;
-    }
+    sa_copy(bounds, 0, 4, rows);
     return id;
 }
 pub fn si_variants(mut tape: &mut crate::port::Cells, mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, prepared: &mut crate::port::Cells) -> i32 {
@@ -200,11 +213,13 @@ pub fn si_variants(mut tape: &mut crate::port::Cells, mut data: &mut crate::port
                     if variant < 0 {
                         let resolved: &mut crate::port::Cells = &mut crate::port::Cells::new();
                         let expanded: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                        let bounds: &mut crate::port::Cells = &mut crate::port::Cells::new();
                         let ready: i32 = si_prepared(prepared, id, w, h);
                         if ready >= 0 {
-                            sa_copy(prepared, ready + 4, crate::port::cells_at(prepared, ready + 3), resolved);
+                            sa_copy(prepared, ready + 4, 4, bounds);
+                            sa_copy(prepared, ready + 8, crate::port::cells_at(prepared, ready + 3), resolved);
                             if si_expand(resolved, 0, data, rows, expanded) == 1 {
-                                variant = si_parent(expanded, w, h, source, count, data, rows);
+                                variant = si_parent(expanded, w, h, source, count, bounds, data, rows);
                             }
                         }
                     }

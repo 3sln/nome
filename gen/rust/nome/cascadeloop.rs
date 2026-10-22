@@ -829,10 +829,19 @@ pub(crate) fn cw_sheet_match(cel: &mut crate::port::Cells, mut cmt: &mut crate::
             while j < acount {
                 let t: i32 = crate::port::cells_at(ix, astart + j);
                 cw_bucket_add(bt, bl, size, sel_key_type(), sel_token_key(b, toks, crate::port::cells_at(sels, t + 1), 1), o);
+                if crate::port::cells_at(sels, t + 2) != 100 {
+                    cw_bucket_add(bt, bl, size, 3, sel_token_key(b, toks, crate::port::cells_at(sels, t + 1), 0), o);
+                }
                 j += 1;
             }
         } else {
             cw_bucket_add(bt, bl, size, crate::port::cells_at(skey, 0), crate::port::cells_at(skey, 1), o);
+            if crate::port::cells_at(skey, 0) == sel_key_type() {
+                let typed: i32 = crate::port::cells_at(ix, row + 3);
+                if crate::port::cells_at(sels, typed + 2) != 100 {
+                    cw_bucket_add(bt, bl, size, 3, sel_token_key(b, toks, crate::port::cells_at(sels, typed + 1), 0), o);
+                }
+            }
         }
         o += 1;
     }
@@ -843,9 +852,13 @@ pub(crate) fn cw_sheet_match(cel: &mut crate::port::Cells, mut cmt: &mut crate::
         let idk: i32 = cw_el_key(cel, p, 1);
         let cs: i32 = cw_el_key(cel, p, 2);
         let cn: i32 = cw_el_key(cel, p, 3);
+        let mut typekind: i32 = 3;
+        if node_at(nodes, el, nf_ns()) == ns_html() {
+            typekind = sel_key_type();
+        }
         crate::port::cells_drop(cur, 0);
         crate::port::cells_push(cur, cw_bucket_head(bt, size, sel_key_any(), -1));
-        crate::port::cells_push(cur, cw_bucket_head(bt, size, sel_key_type(), cw_el_key(cel, p, 0)));
+        crate::port::cells_push(cur, cw_bucket_head(bt, size, typekind, cw_el_key(cel, p, 0)));
         if idk >= 0 {
             crate::port::cells_push(cur, cw_bucket_head(bt, size, sel_key_id(), idk));
         }

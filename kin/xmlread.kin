@@ -9,6 +9,7 @@
                               nk-document nk-text nf-ns nf-tag nf-start nf-span nf-parent nf-attrs
                               af-name af-name-span af-value af-value-span af-next af-ns]]
             [nome.tags :refer [tag-id]]
+            [nome.cssnamespace :refer [nq-known]]
             [nome.svgdata :refer [sd-is sd-eq sd-white sn-svg-uri sn-xlink-uri sn-xml-uri sn-xmlns-uri
                                   sn-version sn-encoding sn-standalone sn-yes sn-no sn-upper-utf8 sn-utf8 sn-upper-utf16 sn-utf16 sn-system sn-public
                                   sn-xml sn-xmlns sn-amp sn-lt sn-gt sn-apos sn-quot sn-doctype sn-entity]]
@@ -131,6 +132,8 @@
 ;; uniqueness exact; URI identity never depends on a prefix or a hash.
 (defn ^I32 xr-uri [^Cells text ^I32 at ^I32 n ^:mut ^Cells uris]
   (if (== n 0) (return 0))
+  (if (== (nq-known text at n) 1) (return 7))
+  (if (== (nq-known text at n) 3) (return 1))
   (if (== (sd-is text at n (sn-svg-uri)) 1) (return 2))
   (if (== (sd-is text at n (sn-xlink-uri)) 1) (return 4))
   (if (== (sd-is text at n (sn-xml-uri)) 1) (return 5))
@@ -316,6 +319,8 @@
                         (if (> elementLocal begin) (set space (xr-binding text bindings elementNameStart (- (- elementLocal begin) 1)))
                           (set space (xr-binding text bindings elementNameStart 0)))
                         (if (or (== space -1) (== (sd-is text elementNameStart (- stop begin) (sn-xmlns)) 1)) (return -1))
+                        (if (== space 0) (set space 3))
+                        (if (== space 7) (set space 0))
                         (let [^I32 el (new-element nodes localdest (- stop elementLocal) (tag-id text localdest (- stop elementLocal)) space) ^:mut ^I32 a 0]
                           (if (== (cells-len stack) 0)
                             (do (if (>= root 0) (return -1)) (set root el) (append-child nodes 0 el))
@@ -327,7 +332,8 @@
                                 (if (> alocal name)
                                   (do (set ans (xr-binding text bindings name (- (- alocal name) 1)))
                                       (if (== (sd-is text name (- (- alocal name) 1) (sn-xmlns)) 1) (set ans 3))
-                                      (if (== ans -1) (return -1)) (if (== ans 4) (set ans 1) (if (== ans 5) (set ans 2) (if (== ans 2) (set ans -2))))))))
+                                      (if (== ans -1) (return -1)) (if (== ans 7) (set ans -7) (if (== ans 1) (set ans -8)))
+                                      (if (== ans 4) (set ans 1) (if (== ans 5) (set ans 2) (if (== ans 2) (set ans -2))))))))
                               (while (>= old 0)
                                 (do (if (== (attr-at attrs old (af-ns)) ans)
                                       (if (== (sd-eq text alocal (- span (- alocal name)) (attr-at attrs old (af-name)) (attr-at attrs old (af-name-span))) 1) (return -1)))

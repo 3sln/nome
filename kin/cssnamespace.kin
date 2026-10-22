@@ -1,0 +1,152 @@
+;; CSS Namespaces: stylesheet-local prefixes resolve to URI tokens at compile
+;; time. The matcher compares URI identity, never the spelling of a prefix.
+(ns nome.cssnamespace
+  (:require [nome.lang :refer [I32 Blob Cells new-cells]]
+            [nome.port :refer [cells-at cells-len cells-push blob-u8]]
+            [nome.csstokens :refer [name-cp name-next ct-ident ct-string ct-url ct-function ct-at-keyword ct-semicolon ct-whitespace ct-comment ct-rparen cs-space]]
+            [nome.dom :refer [attr-stride attr-at af-ns af-value af-value-span]]
+            [kin.lang :refer [defn defdata return let set while if do + - * quot < > <= >= == != and or]]))
+(defn ^I32 nq-gap [^Cells toks ^I32 at ^I32 end]
+  (let [^:mut ^I32 i at] (while (and (< i end) (or (== (cells-at toks i) (ct-whitespace)) (== (cells-at toks i) (ct-comment)))) (set i (+ i 3))) (return i)))
+(defn ^I32 nq-token-start [^Blob b ^Cells toks ^I32 t]
+  (let [^I32 k (cells-at toks t) ^I32 at (cells-at toks (+ t 1))]
+    (if (or (== k (ct-string)) (== k (ct-at-keyword))) (return (+ at 1)))
+    (if (== k (ct-url))
+      (let [^:mut ^I32 from at ^I32 end (- (+ at (cells-at toks (+ t 2))) 1)]
+        (while (and (< from end) (!= (blob-u8 b from) 40)) (set from (+ from 1)))
+        (if (< from end) (set from (+ from 1)))
+        (while (and (< from end) (== (cs-space (blob-u8 b from)) 1)) (set from (+ from 1))) (return from))) (return at)))
+(defn ^I32 nq-token-end [^Blob b ^Cells toks ^I32 t]
+  (let [^I32 k (cells-at toks t) ^I32 end (+ (cells-at toks (+ t 1)) (cells-at toks (+ t 2)))]
+    (if (or (== k (ct-string)) (== k (ct-function))) (return (- end 1)))
+    (if (== k (ct-url))
+      (let [^:mut ^I32 to (- end 1) ^I32 from (+ (cells-at toks (+ t 1)) 4)]
+        (while (and (> to from) (== (cs-space (blob-u8 b (- to 1))) 1)) (set to (- to 1))) (return to))) (return end)))
+(defn ^I32 nq-equal [^Blob b ^Cells toks ^I32 a ^I32 c]
+  (let [^:mut ^I32 i (nq-token-start b toks a) ^:mut ^I32 j (nq-token-start b toks c)
+        ^I32 end (nq-token-end b toks a) ^I32 stop (nq-token-end b toks c)]
+    (while (and (< i end) (< j stop))
+      (do (if (!= (name-cp b i end) (name-cp b j stop)) (return 0))
+          (set i (name-next b i end)) (set j (name-next b j stop))))
+    (if (and (== i end) (== j stop)) (return 1))) (return 0))
+(defdata nq-words :emitter kin.lang/flat-array
+  :data [110 97 109 101 115 112 97 99 101 105 109 112 111 114 116 99 104 97 114 115 101 116 108 97 121 101 114 117 114 108]
+  :accessors {^I32 nq-byte [^I32 ignored ^I32 i]})
+(defn ^I32 nq-word [^Blob b ^Cells toks ^I32 t ^I32 start ^I32 n]
+  (let [^:mut ^I32 i (nq-token-start b toks t) ^I32 end (nq-token-end b toks t) ^:mut ^I32 k 0]
+    (while (< i end)
+      (let [^I32 raw (blob-u8 b i) ^:mut ^I32 cp raw]
+        (if (== raw 92) (set cp (name-cp b i end)))
+        (if (and (>= cp 65) (<= cp 90)) (set cp (+ cp 32)))
+        (if (or (>= k n) (!= cp (nq-byte 0 (+ start k)))) (return 0))
+        (set k (+ k 1))
+        (if (== raw 92) (set i (name-next b i end)) (set i (+ i 1))))) (if (== k n) (return 1))) (return 0))
+(defn ^I32 nq-uri-token [^Blob b ^Cells toks ^I32 at ^I32 end]
+  (if (>= at end) (return -1))
+  (let [^I32 kind (cells-at toks at)]
+    (if (or (== kind (ct-string)) (== kind (ct-url)))
+      (do (if (== (nq-gap toks (+ at 3) end) end) (return at)) (return -1)))
+    (if (== kind (ct-function))
+      (if (== (nq-word b toks at 27 3) 1)
+        (let [^I32 value (nq-gap toks (+ at 3) end)]
+          (if (< value end)
+            (if (== (cells-at toks value) (ct-string))
+              (let [^I32 shut (nq-gap toks (+ value 3) end)]
+                (if (< shut end)
+                  (if (== (cells-at toks shut) (ct-rparen))
+                    (if (== (nq-gap toks (+ shut 3) end) end) (return value))))))))))) (return -1))
+(defn ^:pub ^I32 nq-resolve [^Blob b ^Cells toks ^I32 before ^I32 prefix]
+  ;; -1 default namespace absent; -2 undeclared prefix; otherwise URI token.
+  (let [^:mut ^I32 i (nq-gap toks 0 before) ^:mut ^I32 answer -1]
+    (if (>= prefix 0) (set answer -2))
+    (while (< i before)
+      (do (if (!= (cells-at toks i) (ct-at-keyword)) (return answer))
+          (let [^I32 ns (nq-word b toks i 0 9) ^:mut ^I32 end (+ i 3)]
+            (if (and (== ns 0) (and (== (nq-word b toks i 9 6) 0) (and (== (nq-word b toks i 15 7) 0) (== (nq-word b toks i 22 5) 0)))) (return answer))
+            (while (and (< end before) (!= (cells-at toks end) (ct-semicolon)))
+              (do (if (== (blob-u8 b (cells-at toks (+ end 1))) 123) (return answer)) (set end (+ end 3))))
+            (if (>= end before) (return answer))
+            (if (== ns 1)
+              (let [^I32 head (nq-gap toks (+ i 3) end) ^:mut ^I32 uri head ^:mut ^I32 matches 0]
+                (if (< head end)
+                  (if (== (cells-at toks head) (ct-ident))
+                    (do (if (>= prefix 0) (set matches (nq-equal b toks prefix head))) (set uri (nq-gap toks (+ head 3) end)))
+                    (if (< prefix 0) (set matches 1))))
+                (let [^I32 value (nq-uri-token b toks uri end)]
+                  (if (and (>= value 0) (== matches 1)) (set answer value)))))
+            (set i (nq-gap toks (+ end 3) before))))) (return answer)))
+;; The DOM has distinct element/attribute namespace codes. Unknown XML URIs
+;; are interned in declaration order; reconstruct that tiny table only for a
+;; selector that actually names an unknown namespace.
+(defdata nq-uris :emitter kin.lang/flat-array
+  :data [104 116 116 112 58 47 47 119 119 119 46 119 51 46 111 114 103 47 49 57 57 57 47 120 104 116 109 108 104 116 116 112 58 47 47 119 119 119 46 119 51 46 111 114 103 47 50 48 48 48 47 115 118 103 104 116 116 112 58 47 47 119 119 119 46 119 51 46 111 114 103 47 49 57 57 56 47 77 97 116 104 47 77 97 116 104 77 76 104 116 116 112 58 47 47 119 119 119 46 119 51 46 111 114 103 47 49 57 57 57 47 120 108 105 110 107 104 116 116 112 58 47 47 119 119 119 46 119 51 46 111 114 103 47 88 77 76 47 49 57 57 56 47 110 97 109 101 115 112 97 99 101 104 116 116 112 58 47 47 119 119 119 46 119 51 46 111 114 103 47 50 48 48 48 47 120 109 108 110 115 47]
+  :accessors {^I32 nq-uri-byte [^I32 ignored ^I32 i]})
+(defn ^I32 nq-uri-start [^I32 code]
+  (if (== code 1) (return 0)) (if (== code 2) (return 28)) (if (== code 3) (return 54))
+  (if (== code 4) (return 88)) (if (== code 5) (return 116)) (return 152))
+(defn ^I32 nq-uri-size [^I32 code]
+  (if (== code 1) (return 28)) (if (== code 2) (return 26)) (if (== code 3) (return 34))
+  (if (== code 4) (return 28)) (if (== code 5) (return 36)) (return 29))
+(defn ^:pub ^I32 nq-known [^Cells text ^I32 at ^I32 n]
+  (let [^:mut ^I32 code 1]
+    (if (== n 0) (return 0))
+    (while (<= code 6)
+      (do (if (== n (nq-uri-size code))
+            (let [^:mut ^I32 k 0] (while (and (< k n) (== (cells-at text (+ at k)) (nq-uri-byte 0 (+ (nq-uri-start code) k)))) (set k (+ k 1)))
+              (if (== k n) (return code)))) (set code (+ code 1))))) (return -1))
+(defn ^:pub ^I32 nq-match [^Cells attrs ^Cells text ^Blob b ^Cells toks ^I32 uri ^I32 code ^I32 attribute]
+  (let [^:mut ^I32 wanted code]
+    (if (== attribute 0)
+      (do (if (== code 0) (set wanted 1)) (if (== code 1) (set wanted 3)) (if (== code 3) (set wanted 0))))
+    (if (== attribute 1)
+      (do (if (== code 1) (set wanted 4)) (if (== code 2) (set wanted 5)) (if (== code 3) (set wanted 6)) (if (== code -2) (set wanted 2)) (if (== code -7) (set wanted 1)) (if (== code -8) (set wanted 3))))
+    (let [^I32 start (nq-token-start b toks uri) ^I32 end (nq-token-end b toks uri) ^:mut ^I32 at start ^:mut ^I32 k 0]
+      (if (>= wanted 0)
+        (do (while (< at end)
+              (do (if (or (== wanted 0) (>= k (nq-uri-size wanted))) (return 0))
+                  (if (!= (name-cp b at end) (nq-uri-byte 0 (+ (nq-uri-start wanted) k))) (return 0))
+                  (set at (name-next b at end)) (set k (+ k 1))))
+            (if (== wanted 0) (if (== k 0) (return 1)) (if (== k (nq-uri-size wanted)) (return 1))) (return 0)))
+      (let [^Cells seen (new-cells) ^:mut ^I32 a 0 ^:mut ^I32 next -3]
+        (while (< a (quot (cells-len attrs) (attr-stride)))
+          (do (if (== (attr-at attrs a (af-ns)) 3)
+                (let [^I32 from (attr-at attrs a (af-value)) ^I32 n (attr-at attrs a (af-value-span)) ^:mut ^I32 duplicate 0 ^:mut ^I32 j 0]
+                  (if (< (nq-known text from n) 0)
+                    (do (while (< j (cells-len seen))
+                          (do (if (== n (cells-at seen (+ j 1)))
+                                (let [^:mut ^I32 z 0] (while (and (< z n) (== (cells-at text (+ from z)) (cells-at text (+ (cells-at seen j) z)))) (set z (+ z 1)))
+                                  (if (== z n) (set duplicate 1)))) (set j (+ j 2))))
+                        (if (== duplicate 0)
+                          (do (if (== next wanted)
+                                (do (set at start) (set k 0)
+                                    (while (< at end)
+                                      (do (if (>= k n) (return 0)) (if (!= (name-cp b at end) (cells-at text (+ from k))) (return 0))
+                                          (set at (name-next b at end)) (set k (+ k 1))))
+                                    (if (== k n) (return 1)) (return 0)))
+                              (cells-push seen from) (cells-push seen n) (set next (- next 1))))))))
+              (set a (+ a 1))))))) (return 0))
+
+(defn ^:pub ^I32 nq-qualify [^Blob b ^Cells toks ^I32 uri]
+  ;; Known URIs become integer tests, outside the per-element match loop.
+  ;; Compare the decoded token in place. A stylesheet can qualify hundreds of
+  ;; selectors with its one default URI; none needs a temporary URI arena.
+  (let [^I32 start (nq-token-start b toks uri) ^I32 end (nq-token-end b toks uri)
+        ^:mut ^I32 known 1]
+    (if (== start end) (return 103))
+    (while (<= known 6)
+      (let [^:mut ^I32 at start ^:mut ^I32 k 0 ^I32 n (nq-uri-size known)
+            ^I32 offset (nq-uri-start known)]
+        (if (== (- end start) n)
+          (do (while (and (< k n) (== (blob-u8 b (+ start k)) (nq-uri-byte 0 (+ offset k))))
+                (set k (+ k 1)))
+              (if (== k n) (set at end))
+              (if (< k n) (set k 0))))
+        (while (and (< at end) (< k n))
+          (if (== (name-cp b at end) (nq-uri-byte 0 (+ offset k)))
+            (do (set at (name-next b at end)) (set k (+ k 1)))
+            (set k n)))
+        (if (and (== at end) (== k n))
+          (do (if (== known 1) (return 100))
+              (if (== known 2) (return 102)) (if (== known 3) (return 101))
+              (return (+ 100 known))))
+        (set known (+ known 1))))) (return (- -10 uri)))

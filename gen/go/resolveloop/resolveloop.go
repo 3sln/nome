@@ -149,8 +149,20 @@ func RsDiscoverAsset(info *port.Cells, base []byte, rows *port.Cells, names *por
 	return svgresolve.SrStep(info, base, port.CellsAt(rows, (i*7)+1), port.CellsAt(rows, i*7), rows, names, catalog)
 }
 
-func RsInlineAsset(nodes *port.Cells, attrs *port.Cells, text *port.Cells, rows *port.Cells, i int32, base []byte, info *port.Cells, kind *port.Bytes) int32 {
-	return svgresolve.SrInline(nodes, attrs, text, port.CellsAt(rows, i*7), base, info, kind)
+func RsInlineAsset(nodes *port.Cells, attrs *port.Cells, text *port.Cells, rows *port.Cells, i int32, base []byte, style *port.Cells, index *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, info *port.Cells, kind *port.Bytes) int32 {
+	if svginline.SlStyled(nodes, attrs, text, port.CellsAt(rows, i*7), base, style, index, cnames, ctext, cdt, cdx, cdb, info) == 1 {
+		port.BytesPush(kind, 115)
+		port.BytesPush(kind, 118)
+		port.BytesPush(kind, 103)
+	} else {
+		port.CellsDrop(info, 0)
+		var j int32 = 0
+		for j < 6 {
+			port.CellsPush(info, 0)
+			j += 1
+		}
+	}
+	return 0
 }
 
 func RsLinkAsset(info *port.Cells, catalog *port.Cells) int32 {

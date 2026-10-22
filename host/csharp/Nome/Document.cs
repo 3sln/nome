@@ -585,7 +585,7 @@ public sealed class Document {
                 result=nome.Resolveloop.RsDiscoverAsset(im.Info,nome.Port.BytesBlob(url),rows,names,i,svgSources);
             } else if (cmd==nome.Resolveloop.RsBuildInline()) {
                 nome.Port.Cells info=nome.Port.NewCells(); nome.Port.Bytes kind=nome.Port.NewBytes();
-                nome.Resolveloop.RsInlineAsset(Nodes,Attrs,Text,rows,i,baseData,info,kind); im=BindImage(info,kind); imgByURL[u]=im;
+                nome.Resolveloop.RsInlineAsset(Nodes,Attrs,Text,rows,i,baseData,Style,StyleIndex,Cnames,Ctext,cdt,cw[3],cw[4],info,kind); im=BindImage(info,kind); imgByURL[u]=im;
             } else if (cmd==nome.Resolveloop.RsLinkImages()) {
                 foreach (nome.Image picture in images.Values) nome.Resolveloop.RsLinkAsset(picture.Info,svgSources);
             } else if (cmd==nome.Resolveloop.RsAttachImage()) {

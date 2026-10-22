@@ -6,7 +6,7 @@
   (:require [nome.lang :refer [I32 I64 i64 Blob Bytes Cells new-cells new-bytes bytes-push bytes-len bytes-blob]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set blob-len blob-u8]]
             [nome.dom :refer [node-at node-put node-count attr-at nf-start nf-span nf-kind nk-element nf-first nf-last nf-next nf-parent nf-prev nf-ns nf-attrs af-name af-name-span af-value af-value-span af-next af-ns]]
-            [nome.svgdata :refer [sd-is sd-blob-is sd-fold-is sd-text sd-attr sd-white sn-style sn-auto sn-inherit sn-initial sn-unset sn-none sn-current-color sn-nonzero sn-evenodd sn-butt sn-round sn-square sn-miter sn-bevel sn-hidden sn-collapse sn-visible sn-color sn-fill sn-stroke sn-stroke-width sn-fill-rule sn-stroke-linecap sn-stroke-linejoin sn-stroke-miterlimit sn-stroke-dasharray sn-stroke-dashoffset sn-display sn-visibility sn-overflow]]
+            [nome.svgdata :refer [sd-is sd-blob-is sd-fold-is sd-text sd-attr sd-white sn-style sn-auto sn-inherit sn-initial sn-unset sn-none sn-current-color sn-nonzero sn-evenodd sn-butt sn-round sn-square sn-miter sn-bevel sn-hidden sn-collapse sn-visible sn-color sn-fill sn-stroke sn-stroke-width sn-fill-rule sn-stroke-linecap sn-stroke-linejoin sn-stroke-miterlimit sn-stroke-dasharray sn-stroke-dashoffset sn-display sn-visibility sn-overflow sn-x sn-y sn-width sn-height sn-cx sn-cy sn-r sn-rx sn-ry]]
             [nome.svgparse :refer [sv-length sv-numbers sv-gap]]
             [nome.svgpath :refer [sp-number]]
             [nome.vectorpath :refer [vp-error vp-div]]
@@ -15,7 +15,7 @@
             [nome.sheet :refer [build build-style rule-count rule-at rk-style rf-kind rf-sel rf-sel-len rf-first-decl decl-at df-name df-value df-value-end df-next df-important]]
             [nome.selectors :refer [selector-count selector-at sel-member-spec]]
             [kin.lang :refer [defn declarefn defdata return let set while if do comment + - * quot rem < > <= >= == != and or]]))
-(defn ^:pub ^I32 ss-stride [] (return 13))
+(defn ^:pub ^I32 ss-stride [] (return 22))
 (defn ^:pub ^I32 ss-prop [^I32 i]
   (if (== i 0) (return (sn-color)))
   (if (== i 1) (return (sn-fill)))
@@ -30,6 +30,15 @@
   (if (== i 10) (return (sn-display)))
   (if (== i 11) (return (sn-visibility)))
   (if (== i 12) (return (sn-overflow)))
+  (if (== i 13) (return (sn-x)))
+  (if (== i 14) (return (sn-y)))
+  (if (== i 15) (return (sn-width)))
+  (if (== i 16) (return (sn-height)))
+  (if (== i 17) (return (sn-cx)))
+  (if (== i 18) (return (sn-cy)))
+  (if (== i 19) (return (sn-r)))
+  (if (== i 20) (return (sn-rx)))
+  (if (== i 21) (return (sn-ry)))
   (return -1))
 (defn ^:pub ^I32 ss-current [] (return 2147483646))
 (defn ^:pub ^I32 ss-default [^I32 p]
@@ -37,7 +46,7 @@
   (if (== p 3) (return 1024)) (if (== p 7) (return 262144))
   (if (== p 8) (return -1)) (return 0))
 (defn ^I32 ss-inherited [^I32 p]
-  (if (or (== p 10) (== p 12)) (return 0)) (return 1))
+  (if (or (== p 10) (>= p 12)) (return 0)) (return 1))
 (defn ^:pub ^I32 ss-word [^Blob b ^I32 word]
   (return (sd-fold-is b 0 (blob-len b) word)))
 (defn ^:pub ^I32 ss-decode [^Blob b ^I32 p ^I32 parent ^:mut ^Cells dash]
@@ -81,10 +90,13 @@
   (if (== p 12)
     (do (if (or (== (ss-word b (sn-hidden)) 1) (== (ss-word b (sn-auto)) 1)) (return 0))
         (if (== (ss-word b (sn-visible)) 1) (return 1)) (return (vp-error))))
+  (if (>= p 13)
+    (do (if (== (ss-word b (sn-auto)) 1) (return -1))
+        (return (sv-length b 1024 (vp-error)))))
   (return (vp-error)))
 ;; Candidate rows are dense only over the SVG asset's nodes: six cells per
 ;; supported property: raw text start/length, rank, specificity, order, present.
-(defn ^I32 ss-candidate [^:mut ^Cells styles ^:mut ^Cells values ^I32 el ^I32 p ^Blob b ^I32 rank ^I32 spec ^I32 order]
+(defn ^:pub ^I32 ss-candidate [^:mut ^Cells styles ^:mut ^Cells values ^I32 el ^I32 p ^Blob b ^I32 rank ^I32 spec ^I32 order]
   (if (or (> (blob-len b) 4096) (> (+ (cells-len values) (blob-len b)) 1048576)) (return 0))
   (if (== (ss-decode b p (ss-default p) (new-cells)) (vp-error)) (return 0))
   (let [^I32 at (* (+ (* el (ss-stride)) p) 6)]
@@ -196,3 +208,14 @@
   (let [^Bytes raw (new-bytes) ^I32 start (cells-at styles key) ^I32 n (cells-at styles (+ key 1)) ^:mut ^I32 i 0]
     (while (< i n) (do (bytes-push raw (cells-at values (+ start i))) (set i (+ i 1))))
     (ss-decode (bytes-blob raw) 8 -1 dash)) (return 0))
+
+(defn ^:pub ^I32 ss-length [^Cells styles ^Cells values ^Cells nodes ^Cells attrs ^Cells text ^I32 el ^I32 word ^I32 basis ^I32 fallback]
+  (let [^:mut ^I32 p 13 ^Bytes raw (new-bytes)]
+    (while (< p (ss-stride))
+      (do (if (== (ss-prop p) word)
+            (let [^I32 at (* (+ (* el (ss-stride)) p) 6)]
+              (if (== (cells-at styles (+ at 5)) 1)
+                (let [^:mut ^I32 j 0 ^I32 n (cells-at styles (+ at 1)) ^I32 from (cells-at styles at)]
+                  (while (< j n) (do (bytes-push raw (cells-at values (+ from j))) (set j (+ j 1))))
+                  (return (sv-length (bytes-blob raw) basis fallback)))))) (set p (+ p 1))))
+    (sd-attr nodes attrs text el word 0 raw) (return (sv-length (bytes-blob raw) basis fallback))))

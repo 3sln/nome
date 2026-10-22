@@ -4,20 +4,21 @@
   (:require [nome.lang :refer [I32 Blob Blobs Cells new-cells blobs-at blobs-len]]
             [nome.port :refer [cells-at cells-set cells-push cells-len cells-drop blob-len]]
             [nome.svgasset :refer [sa-copy sa-decode]]
+            [nome.svgpaintbounds :refer [sb-paint-bounds]]
             [nome.svgpaint :refer [sg-paint]]
             [nome.pdfdl :refer [pd-image-stride pd-kind-svg-source pd-kind-vector]]
-            [nome.displaylist :refer [dl-op dl-image dl-image-id dl-image-w dl-image-h dl-next dl-instance dl-arg dl-len dl-put-image]]
+            [nome.displaylist :refer [dl-op dl-image dl-image-id dl-image-w dl-image-h dl-next dl-instance dl-arg dl-len dl-put-image dl-curve-clip]]
             [kin.lang :refer [defn declarefn return let set while if do + - * quot < > <= >= == != and or]]))
 (defn ^:pub ^I32 si-needed [^Cells rows]
   (let [^:mut ^I32 at 6] (while (< at (cells-len rows))
     (do (if (== (cells-at rows at) (pd-kind-svg-source)) (return 1)) (set at (+ at (pd-image-stride)))))) (return 0))
 (defn ^I32 si-prepared [^Cells prepared ^I32 id ^I32 w ^I32 h]
   (let [^:mut ^I32 at 0]
-    (while (< (+ at 3) (cells-len prepared))
+    (while (< (+ at 7) (cells-len prepared))
       (let [^I32 count (cells-at prepared (+ at 3))]
-        (if (or (< count 0) (> count (- (- (cells-len prepared) at) 4))) (return -1))
+        (if (or (< count 0) (> count (- (- (cells-len prepared) at) 8))) (return -1))
         (if (and (== (cells-at prepared at) id) (and (== (cells-at prepared (+ at 1)) w) (== (cells-at prepared (+ at 2)) h))) (return at))
-        (set at (+ (+ at 4) count))))) (return -1))
+        (set at (+ (+ at 8) count))))) (return -1))
 (defn ^:pub ^I32 si-project [^Cells tape ^Blobs pictures ^:mut ^Cells prepared]
   (let [^:mut ^I32 at 0]
     (while (< at (cells-len tape))
@@ -26,11 +27,17 @@
               (if (and (>= id 0) (< (+ (* id 3) 2) (blobs-len pictures)))
                 (let [^Blob encoded (blobs-at pictures (+ (* id 3) 2))]
                   (if (and (> (blob-len encoded) 0) (< (si-prepared prepared id w h) 0))
-                    (let [^Cells asset (new-cells) ^Cells resolved (new-cells)]
+                    (let [^Cells asset (new-cells) ^Cells resolved (new-cells) ^Cells bounds (new-cells) ^:mut ^I32 valid 1]
                       (if (== (sa-decode encoded asset) 1)
                         (if (== (sg-paint asset w h resolved) 1)
-                          (do (cells-push prepared id) (cells-push prepared w) (cells-push prepared h)
-                              (cells-push prepared (cells-len resolved)) (sa-copy resolved 0 (cells-len resolved) prepared))))))))))
+                          (do (cells-push bounds 0) (cells-push bounds 0) (cells-push bounds w) (cells-push bounds h)
+                              (if (> (cells-len resolved) 0)
+                                (if (!= (dl-op resolved 0) (dl-curve-clip))
+                                  (if (== (sb-paint-bounds resolved w h bounds) 0) (set valid 0))))
+                              (if (== valid 1)
+                                (do (cells-push prepared id) (cells-push prepared w) (cells-push prepared h)
+                                    (cells-push prepared (cells-len resolved)) (sa-copy bounds 0 4 prepared)
+                                    (sa-copy resolved 0 (cells-len resolved) prepared))))))))))))
           (set at (dl-next tape at))))) (return 0))
 (declarefn si-expand)
 (defn ^I32 si-symbol [^Cells commands ^I32 w ^I32 h ^Cells bounds ^:mut ^Cells data ^:mut ^Cells rows]
@@ -66,7 +73,7 @@
             (let [^I32 next (dl-next source at)] (sa-copy source at (- next at) out)))
           (set at (dl-next source at))))) (return 1))
 
-(defn ^I32 si-parent [^Cells commands ^I32 w ^I32 h ^I32 source ^I32 count ^:mut ^Cells data ^:mut ^Cells rows]
+(defn ^I32 si-parent [^Cells commands ^I32 w ^I32 h ^I32 source ^I32 count ^Cells bounds ^:mut ^Cells data ^:mut ^Cells rows]
   (let [^I32 stride (pd-image-stride) ^:mut ^I32 id 0]
     (while (< id (quot (cells-len rows) stride))
       (let [^I32 at (* id stride) ^:mut ^I32 i 0]
@@ -75,11 +82,11 @@
             (do (while (and (< i (cells-len commands)) (== (cells-at data (+ (cells-at rows at) i)) (cells-at commands i))) (set i (+ i 1)))
                 (if (== i (cells-len commands)) (return id)))))
         (set id (+ id 1))))
-    (let [^I32 offset (cells-len data) ^:mut ^I32 j 9]
+    (let [^I32 offset (cells-len data)]
       (sa-copy commands 0 (cells-len commands) data)
       (cells-push rows offset) (cells-push rows (cells-len commands)) (cells-push rows w) (cells-push rows h)
       (cells-push rows 0) (cells-push rows 0) (cells-push rows (pd-kind-vector)) (cells-push rows source) (cells-push rows count)
-      (while (< j stride) (do (cells-push rows 0) (set j (+ j 1))))) (return id)))
+      (sa-copy bounds 0 4 rows)) (return id)))
 
 (defn ^:pub ^I32 si-variants [^:mut ^Cells tape ^:mut ^Cells data ^:mut ^Cells rows ^Cells prepared]
   (let [^:mut ^I32 at 0 ^I32 stride (pd-image-stride)]
@@ -98,10 +105,11 @@
                               (if (and (== (cells-at rows (+ v 2)) w) (== (cells-at rows (+ v 3)) h)) (set variant i)))
                             (set i (+ i 1))))
                         (if (< variant 0)
-                          (let [^Cells resolved (new-cells) ^Cells expanded (new-cells) ^I32 ready (si-prepared prepared id w h)]
+                          (let [^Cells resolved (new-cells) ^Cells expanded (new-cells) ^Cells bounds (new-cells) ^I32 ready (si-prepared prepared id w h)]
                             (if (>= ready 0)
-                              (do (sa-copy prepared (+ ready 4) (cells-at prepared (+ ready 3)) resolved)
+                              (do (sa-copy prepared (+ ready 4) 4 bounds)
+                                  (sa-copy prepared (+ ready 8) (cells-at prepared (+ ready 3)) resolved)
                                   (if (== (si-expand resolved 0 data rows expanded) 1)
-                                    (set variant (si-parent expanded w h source count data rows)))))))))
+                                    (set variant (si-parent expanded w h source count bounds data rows)))))))))
                   (cells-set tape (+ at 2) variant)))))
           (set at (dl-next tape at))))) (return 0))

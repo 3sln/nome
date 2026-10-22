@@ -112,8 +112,20 @@ pub fn rs_decode_mode(rows: &mut crate::port::Cells, i: i32) -> i32 {
 pub fn rs_discover_asset(mut info: &mut crate::port::Cells, base: &[u8], mut rows: &mut crate::port::Cells, mut names: &mut Vec<u8>, i: i32, mut catalog: &mut crate::port::Cells) -> i32 {
     return sr_step(info, base, crate::port::cells_at(rows, (i * 7) + 1), crate::port::cells_at(rows, i * 7), rows, names, catalog);
 }
-pub fn rs_inline_asset(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, rows: &mut crate::port::Cells, i: i32, base: &[u8], mut info: &mut crate::port::Cells, mut kind: &mut Vec<u8>) -> i32 {
-    return sr_inline(nodes, attrs, text, crate::port::cells_at(rows, i * 7), base, info, kind);
+pub fn rs_inline_asset(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, rows: &mut crate::port::Cells, i: i32, base: &[u8], style: &mut crate::port::Cells, index: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, mut info: &mut crate::port::Cells, mut kind: &mut Vec<u8>) -> i32 {
+    if sl_styled(nodes, attrs, text, crate::port::cells_at(rows, i * 7), base, style, index, cnames, ctext, cdt, cdx, cdb, info) == 1 {
+        crate::port::bytes_push(kind, 115);
+        crate::port::bytes_push(kind, 118);
+        crate::port::bytes_push(kind, 103);
+    } else {
+        crate::port::cells_drop(info, 0);
+        let mut j: i32 = 0;
+        while j < 6 {
+            crate::port::cells_push(info, 0);
+            j += 1;
+        }
+    }
+    return 0;
 }
 pub fn rs_link_asset(mut info: &mut crate::port::Cells, catalog: &mut crate::port::Cells) -> i32 {
     return sr_finish(info, catalog);

@@ -1,0 +1,48 @@
+;; SVG presentation attributes enter the ordinary author cascade before sheets.
+;; Selectors escape the exact attribute value; declarations are decoded before
+;; serialization, so attribute text cannot inject CSS rules or declarations.
+(ns nome.svghints
+  (:require [nome.lang :refer [I32 Cells Blob Bytes new-cells new-bytes bytes-blob bytes-push bytes-len]]
+            [nome.port :refer [cells-at cells-len cells-push blob-u8 blob-len]]
+            [nome.dom :refer [node-count node-at nf-kind nf-ns nk-element]]
+            [nome.svgstyle :refer [ss-prop ss-stride ss-decode]]
+            [nome.svgdata :refer [sd-attr sd-row sd-byte sd-text]]
+            [nome.svgparse :refer [sv-length]]
+            [nome.vectorpath :refer [vp-error]]
+            [nome.svgpath :refer [sp-number]]
+            [kin.lang :refer [defn defdata return let set while if do + - * quot rem < > <= >= == != and or]]))
+(defdata sh-bytes :emitter kin.lang/flat-array :data [64 110 97 109 101 115 112 97 99 101 32 115 118 103 104 105 110 116 32 34 104 116 116 112 58 47 47 119 119 119 46 119 51 46 111 114 103 47 50 48 48 48 47 115 118 103 34 59 10 64 108 97 121 101 114 123 58 119 104 101 114 101 40 115 118 103 104 105 110 116 124 42 91 61 34 34 93 41 123 58 125 10 112 120 92 32 125 10] :accessors {^I32 sh-byte [^I32 ignored ^I32 i]})
+(defdata sh-rows :emitter kin.lang/flat-array :data [0 56 56 17 73 2 75 4 79 1 80 2 82 2 84 1 85 1 86 2] :accessors {^I32 sh-row [^I32 ignored ^I32 i]})
+(defn ^I32 sh-frag [^:mut ^Cells out ^I32 frag]
+  (let [^I32 start (sh-row 0 (* frag 2)) ^I32 n (sh-row 0 (+ (* frag 2) 1)) ^:mut ^I32 i 0]
+    (while (< i n) (do (cells-push out (sh-byte 0 (+ start i))) (set i (+ i 1))))) (return 0))
+(defn ^I32 sh-hex [^:mut ^Cells out ^I32 v]
+  (if (>= v 16) (sh-hex out (quot v 16)))
+  (let [^I32 d (rem v 16)] (if (< d 10) (cells-push out (+ 48 d)) (cells-push out (+ 87 d)))) (return 0))
+(defn ^I32 sh-name [^:mut ^Cells out ^I32 word]
+  (let [^I32 at (sd-row 0 (* word 2)) ^I32 n (sd-row 0 (+ (* word 2) 1)) ^:mut ^I32 i 0]
+    (while (< i n) (do (cells-push out (sd-byte 0 (+ at i))) (set i (+ i 1))))) (return 0))
+(defn ^:pub ^I32 sh-sheet [^Cells nodes ^Cells attrs ^Cells text ^:mut ^Cells out]
+  (let [^:mut ^I32 el 0 ^:mut ^I32 count 0 ^:mut ^I32 header 0]
+    (while (< el (node-count nodes))
+      (do (if (and (== (node-at nodes el (nf-kind)) (nk-element)) (== (node-at nodes el (nf-ns)) 2))
+            (let [^:mut ^I32 p 0]
+              (while (< p (ss-stride))
+                (let [^I32 word (ss-prop p) ^Bytes value (new-bytes)]
+                  (if (== (sd-attr nodes attrs text el word 0 value) 1)
+                    (if (!= (ss-decode (bytes-blob value) p 0 (new-cells)) (vp-error))
+                      (do (if (== header 0) (do (sh-frag out 0) (set header 1)))
+                          (sh-frag out 1) (sh-name out word) (sh-frag out 2)
+                          (let [^:mut ^I32 k 0]
+                            ;; Attribute values in the DOM are Unicode codepoints.
+                            (while (< k (blob-len (bytes-blob value)))
+                              (do (sh-frag out 7) (sh-hex out (blob-u8 (bytes-blob value) k)) (sh-frag out 8) (set k (+ k 1)))))
+                          (sh-frag out 3) (sh-name out word) (sh-frag out 4)
+                          (let [^:mut ^I32 j 0 ^Cells cursor (new-cells)]
+                            (while (< j (blob-len (bytes-blob value))) (do (cells-push out (blob-u8 (bytes-blob value) j)) (set j (+ j 1))))
+                            (if (>= p 13)
+                              (do (cells-push cursor 0) (sp-number (bytes-blob value) cursor 1024 0)
+                                  (if (== (cells-at cursor 0) (bytes-len value)) (sh-frag out 6)))))
+                          (sh-frag out 5) (set count (+ count 1)))))
+                  (set p (+ p 1))))))
+          (set el (+ el 1)))) (if (> count 0) (sh-frag out 9)) (return count)))

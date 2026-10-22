@@ -908,7 +908,7 @@ func (d *Document) Resolve(e *Engine) int {
 			result = resolveloop.RsDiscoverAsset(im.Info, url.V, rows, names, i, svgSources)
 		case resolveloop.RsBuildInline():
 			info, kind := port.NewCells(), port.NewBytes()
-			resolveloop.RsInlineAsset(d.Nodes, d.Attrs, d.Text, rows, i, base, info, kind)
+			resolveloop.RsInlineAsset(d.Nodes, d.Attrs, d.Text, rows, i, base, d.style, d.styleIndex, d.cnames, d.ctext, d.cdt, d.cw[3], d.cw[4], info, kind)
 			im = &Image{Width: port.CellsAt(info, 0), Height: port.CellsAt(info, 1), Kind: string(kind.V), Info: info}
 			d.imgByURL[string(url.V)] = im
 		case resolveloop.RsLinkImages():

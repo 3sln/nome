@@ -686,3 +686,120 @@ gates. All 129 harnesses compile. Documentation/roadmap checks run again after
 the final evidence update. Post-commit drift is gate forty-five before push.
 Each native host shrinks, all runtime policy remains kin, and free disk stays
 well above the 10 GiB stop threshold (about 51 GiB at final validation).
+
+
+## Slice 4: HTML cascade and inline viewports (D1150)
+
+Inline SVG now consumes the HTML document's actual winning declarations,
+including linked sheets, author layers, important declarations, custom
+properties, inheritance across the HTML/SVG boundary and invalid-at-computed
+value fallback. Valid presentation attributes enter an anonymous first author
+layer with zero specificity. Main-cascade computed values replace isolated
+fallback candidates, so an invalid var() cannot resurrect a losing attribute.
+SVG `stroke` is corrected from the upstream shorthand classification to a
+paint longhand with initial `none`; 508 property rows remain stable.
+
+Namespace selectors resolve prefixes to URI identity. Default namespaces apply
+to type/universal selectors and implicit universals, with the Selectors 4
+`:is()`/`:where()` subject exception; attributes default to no namespace.
+Explicit any/none/prefixed attributes, arbitrary XML namespaces, URI aliases,
+exact SVG names and HTML case folding are covered. D1105 name verdicts, hashes,
+and type buckets carry the same namespace/case distinction. Truncated namespace
+and attribute syntax refuses without reading past token arenas.
+[Selectors 4](https://www.w3.org/TR/selectors/),
+[SVG presentation attributes](https://www.w3.org/TR/SVG/styling.html).
+
+CSS geometry reaches supported SVG shapes. Inline roots reuse the existing
+replaced sizing and baseline machinery with independent intrinsic dimensions
+and viewBox ratios. The supplementary pinned Chrome 155 document covers
+attribute/CSS sizing, auto ratio height, nested percentage viewports, baseline,
+middle/top/bottom/text-top/text-bottom, pixel and percentage vertical-align,
+and visible overflow. Nested SVG's viewport uses its width/height attributes:
+Chrome reports computed CSS 48x24 but paints its authored 96x32 viewport in the
+cross-check. The initial mismatch was corrected to browser behavior, without
+changing thresholds. Image-document roots remain clipped; inline visible
+canvas bounds reach the PDF Form BBox. Native lines/cubics remain representable
+at scales for which arc subdivision has no admissible error budget.
+
+Nineteen production assertions take engine **1470 -> 1489**; thirteen new laws
+take unit **945 -> 958** in Go, Rust and C#. The first fourteen assertions ran
+against Slice 3 and only four passed. Five compiled mutants turn assertions
+RED: ignored namespace URI, folded foreign-name cache, disabled main cascade
+transfer, ignored CSS geometry and swapped overflow processing modes. All are
+restored in finally; emission and exact-tree engine/unit pass afterward.
+
+`invoice-inline-svg` is one Form/one Do/zero Image XObjects, byte-identical
+across four hosts. Logo and sprite proofs and warm/reordered/HTTP/Task checks
+remain green. The supplementary layout is also four identical qpdf-valid vector
+PDFs. Its page MAE/ink are **0.002314951 / 0.051205595**; the 288-dpi RGB layout
+region is **0.002929790 / 0.063290669**, and the visible-overflow region is
+**0.000519905 / 0.002309469**. Original 36-document references and allowances are
+unchanged. acceptance-check is **36/36**; stored verification is **28 PASS /
+8 remaining FAIL**, preserving all previous passes.
+
+All **610** pre-existing tracked HTML/render/acceptance, seven books and 200
+small-document inputs are byte-identical before/after in **each of four hosts**;
+zero cross-host differences. Supplemental browser references live separately
+under svginput and do not alter the original corpus fingerprints.
+
+SVG-free performance uses frozen Slice 3 versus final Slice 4 Go libraries,
+one warm-up per arm and eleven alternating-order CPU pairs, summing child user
+and system time. Inputs/output totals are identical: 200 documents, 211 pages,
+4,412,487 bytes; book48, 18,922 elements, 2,901,953 bytes. An initial unoptimized
+measurement was +19.4% small / +12.8% book median. Namespace operands now compile
+known URIs to integer comparisons, HTML-qualified type rules omit foreign
+buckets, and the typed selector offset is reused rather than rescanned.
+
+| Workload | Before CPU min / median (s) | After CPU min / median (s) | Median change |
+|---|---:|---:|---:|
+| small | 2.402924 / 2.468665 | 2.457343 / 2.504874 | +1.5% |
+| book | 4.187035 / 4.311214 | 4.308298 / 4.386633 | +1.7% |
+
+The final separate-process medians are +1.5% small and +1.7% book.
+A 1200-document CPU profile attributes the larger residual to Go/macOS heap
+page handling: madvise rises 6.53 -> 7.09 CPU-s, while main execution samples
+fall 2.98 -> 2.76s. Exact allocation totals for 200 documents are
+4,148,350,512 -> 4,148,408,768 bytes (0.0014%); allocation counts are
+3,038,375 -> 3,038,595. No runtime settings are changed.
+
+`bench/path10x/svgfree.py --before BUILD --after BUILD --output DIR`
+is the reproducible same-process control. It compiles both frozen libraries under separate Go
+package roots into one executable, with the same compiler flags and shared
+allocator/OS process. One warm-up per library, then eleven alternating whole
+batches include child user+system CPU through getrusage(RUSAGE_SELF). The small
+batch has the same 211 pages / 4,412,487 bytes. The book control measures the
+actual render once (385 pages / 2,901,953 bytes), without benchdoc's diagnostic
+extra Expand. Every output count is checked.
+
+| Shared-process control | Before min / median (s) | After min / median (s) |
+|---|---:|---:|
+| 200 small documents | 2.572124 / 2.688564 | 2.604638 / 2.701940 |
+| 48-chapter book | 4.013504 / 4.107157 | 4.030662 / 4.069887 |
+
+Control medians are +0.5% small and -0.9% book, with overlapping ranges and
+paired differences in both directions. No repeatable SVG-free regression is
+observed after eliminating per-selector URI arenas and decoding literal ASCII
+keywords directly. Escaped keywords/URIs keep the decoded path and laws.
+The initial and final standalone measurements are retained above; these controls
+do not replace the standalone total CPU observations.
+
+The committed utility also completes a fresh three-pair verification with the
+same output totals. Small CPU min/median is 2.667419/2.680927 before and
+2.643938/2.839508 after; book is 4.197090/4.206062 before and
+4.247598/4.288805 after. Those short-run median changes (+5.9%/+2.0%) are
+retained alongside the eleven-pair controls; the small ranges overlap and its
+paired deltas have both signs. They illustrate the remaining measurement
+variance, rather than establishing zero cost from host agreement.
+
+Both required benchmark entrypoints complete: `bb bench-doc 48 3` and
+`bench/path10x/smalldocs.sh 200`. Forty-seven required/affected gates pass
+sequentially with exit zero and no FAIL: unit, engine, limits, identity, driver,
+check, harnesses, vectorpath, paint, pdfwrite, pdffont, pdfimage, pdfpage,
+transform, clip, background, roles, conform, settings, embedders, hosts, values,
+ua, cascade, computed, linebox, positioned, tables, objectfit, bidi, shape,
+script, floats, exclusion, pagecol, multicol, fragmentainer, repeat, taskport,
+acceptance-check, boxtree, logical, absolute, selectors, cssparse, counters,
+props. All 129 harnesses compile; selector corpus 393/393 and specificity 13/13.
+The svginput proof and post-commit drift are additional checks. All runtime
+logic is kin; hosts only pass existing cascade arenas, with zero line growth.
+Disk stays above 10 GiB (42 GiB at final validation).

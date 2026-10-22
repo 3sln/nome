@@ -6,7 +6,7 @@ namespace nome;
 
 public static class Svgstyle {
     public static int SsStride() {
-        return 13;
+        return 22;
     }
     public static int SsProp(int i) {
         if (i == 0) {
@@ -48,6 +48,33 @@ public static class Svgstyle {
         if (i == 12) {
             return Svgdata.SnOverflow();
         }
+        if (i == 13) {
+            return Svgdata.SnX();
+        }
+        if (i == 14) {
+            return Svgdata.SnY();
+        }
+        if (i == 15) {
+            return Svgdata.SnWidth();
+        }
+        if (i == 16) {
+            return Svgdata.SnHeight();
+        }
+        if (i == 17) {
+            return Svgdata.SnCx();
+        }
+        if (i == 18) {
+            return Svgdata.SnCy();
+        }
+        if (i == 19) {
+            return Svgdata.SnR();
+        }
+        if (i == 20) {
+            return Svgdata.SnRx();
+        }
+        if (i == 21) {
+            return Svgdata.SnRy();
+        }
         return -1;
     }
     public static int SsCurrent() {
@@ -69,7 +96,7 @@ public static class Svgstyle {
         return 0;
     }
     internal static int SsInherited(int p) {
-        if ((p == 10) || (p == 12)) {
+        if ((p == 10) || (p >= 12)) {
             return 0;
         }
         return 1;
@@ -218,9 +245,15 @@ public static class Svgstyle {
             }
             return Vectorpath.VpError();
         }
+        if (p >= 13) {
+            if (SsWord(b, Svgdata.SnAuto()) == 1) {
+                return -1;
+            }
+            return Svgparse.SvLength(b, 1024, Vectorpath.VpError());
+        }
         return Vectorpath.VpError();
     }
-    internal static int SsCandidate(nome.Port.Cells styles, nome.Port.Cells values, int el, int p, byte[] b, int rank, int spec, int order) {
+    public static int SsCandidate(nome.Port.Cells styles, nome.Port.Cells values, int el, int p, byte[] b, int rank, int spec, int order) {
         if ((nome.Port.BlobLen(b) > 4096) || ((nome.Port.CellsLen(values) + nome.Port.BlobLen(b)) > 1048576)) {
             return 0;
         }
@@ -467,5 +500,27 @@ public static class Svgstyle {
         }
         SsDecode(nome.Port.BytesBlob(raw), 8, -1, dash);
         return 0;
+    }
+    public static int SsLength(nome.Port.Cells styles, nome.Port.Cells values, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el, int word, int basis, int fallback) {
+        int p = 13;
+        nome.Port.Bytes raw = nome.Port.NewBytes();
+        while (p < SsStride()) {
+            if (SsProp(p) == word) {
+                int at = ((el * SsStride()) + p) * 6;
+                if (nome.Port.CellsAt(styles, at + 5) == 1) {
+                    int j = 0;
+                    int n = nome.Port.CellsAt(styles, at + 1);
+                    int from = nome.Port.CellsAt(styles, at);
+                    while (j < n) {
+                        nome.Port.BytesPush(raw, nome.Port.CellsAt(values, from + j));
+                        j += 1;
+                    }
+                    return Svgparse.SvLength(nome.Port.BytesBlob(raw), basis, fallback);
+                }
+            }
+            p += 1;
+        }
+        Svgdata.SdAttr(nodes, attrs, text, el, word, 0, raw);
+        return Svgparse.SvLength(nome.Port.BytesBlob(raw), basis, fallback);
     }
 }

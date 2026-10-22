@@ -210,6 +210,9 @@ public static class Svgasset {
         SaCopy(asset, (12 + n) + a, t, text);
         SaCopy(asset, ((12 + n) + a) + t, s, styles);
         SaCopy(asset, (((12 + n) + a) + t) + s, v, values);
+        if (nome.Port.CellsLen(styles) != ((Dom.NodeCount(nodes) * Svgstyle.SsStride()) * 6)) {
+            return -1;
+        }
         return nome.Port.CellsAt(asset, 6);
     }
     public static int SaEncode(nome.Port.Cells asset, nome.Port.Bytes @out) {
@@ -244,6 +247,24 @@ public static class Svgasset {
             }
             i += 4;
         }
+        return 1;
+    }
+    public static int SaRestyle(nome.Port.Cells asset, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells styles, nome.Port.Cells values) {
+        nome.Port.Cells rebuilt = nome.Port.NewCells();
+        SaCopy(asset, 0, 7, rebuilt);
+        nome.Port.CellsPush(rebuilt, nome.Port.CellsLen(nodes));
+        nome.Port.CellsPush(rebuilt, nome.Port.CellsLen(attrs));
+        nome.Port.CellsPush(rebuilt, nome.Port.CellsLen(text));
+        nome.Port.CellsPush(rebuilt, nome.Port.CellsLen(styles));
+        nome.Port.CellsPush(rebuilt, nome.Port.CellsLen(values));
+        SaCopy(nodes, 0, nome.Port.CellsLen(nodes), rebuilt);
+        SaCopy(attrs, 0, nome.Port.CellsLen(attrs), rebuilt);
+        SaCopy(text, 0, nome.Port.CellsLen(text), rebuilt);
+        SaCopy(styles, 0, nome.Port.CellsLen(styles), rebuilt);
+        SaCopy(values, 0, nome.Port.CellsLen(values), rebuilt);
+        Svgindex.SxBuild(nodes, attrs, text, rebuilt);
+        nome.Port.CellsDrop(asset, 0);
+        SaCopy(rebuilt, 0, nome.Port.CellsLen(rebuilt), asset);
         return 1;
     }
 }

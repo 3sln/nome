@@ -104,8 +104,20 @@ public static class Resolveloop {
     public static int RsDiscoverAsset(nome.Port.Cells info, byte[] @base, nome.Port.Cells rows, nome.Port.Bytes names, int i, nome.Port.Cells catalog) {
         return Svgresolve.SrStep(info, @base, nome.Port.CellsAt(rows, (i * 7) + 1), nome.Port.CellsAt(rows, i * 7), rows, names, catalog);
     }
-    public static int RsInlineAsset(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells rows, int i, byte[] @base, nome.Port.Cells info, nome.Port.Bytes kind) {
-        return Svgresolve.SrInline(nodes, attrs, text, nome.Port.CellsAt(rows, i * 7), @base, info, kind);
+    public static int RsInlineAsset(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells rows, int i, byte[] @base, nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells info, nome.Port.Bytes kind) {
+        if (Svginline.SlStyled(nodes, attrs, text, nome.Port.CellsAt(rows, i * 7), @base, style, index, cnames, ctext, cdt, cdx, cdb, info) == 1) {
+            nome.Port.BytesPush(kind, 115);
+            nome.Port.BytesPush(kind, 118);
+            nome.Port.BytesPush(kind, 103);
+        } else {
+            nome.Port.CellsDrop(info, 0);
+            int j = 0;
+            while (j < 6) {
+                nome.Port.CellsPush(info, 0);
+                j += 1;
+            }
+        }
+        return 0;
     }
     public static int RsLinkAsset(nome.Port.Cells info, nome.Port.Cells catalog) {
         return Svgresolve.SrFinish(info, catalog);

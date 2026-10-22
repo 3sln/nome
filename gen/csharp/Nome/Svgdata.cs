@@ -5,7 +5,7 @@ namespace nome;
 
 
 public static class Svgdata {
-    internal static readonly int[] SdWords = new int[] {
+    public static readonly int[] SdWords = new int[] {
         115, 118, 103, 104, 116, 116, 112, 58, 47, 47, 119, 119, 119, 46, 119, 51,
         46, 111, 114, 103, 47, 50, 48, 48, 48, 47, 115, 118, 103, 104, 116, 116,
         112, 58, 47, 47, 119, 119, 119, 46, 119, 51, 46, 111, 114, 103, 47, 49,
@@ -60,7 +60,7 @@ public static class Svgdata {
         111, 107, 101, 45, 111, 112, 97, 99, 105, 116, 121, 111, 112, 97, 99, 105,
         116, 121, 118, 97, 114, 97, 117, 116, 111
     };
-    internal static readonly int[] SdRows = new int[] {
+    public static readonly int[] SdRows = new int[] {
         0, 3, 3, 26, 29, 28, 57, 36, 93, 29, 122, 3, 125, 5, 130, 3,
         133, 2, 135, 2, 137, 4, 141, 4, 145, 7, 152, 6, 158, 6, 164, 6,
         170, 5, 175, 6, 181, 7, 188, 19, 207, 4, 211, 8, 219, 8, 227, 8,

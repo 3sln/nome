@@ -7,6 +7,7 @@ import (
 	"nome/csstokens"
 	"nome/dom"
 	"nome/port"
+	"nome/svghints"
 	"nome/tags"
 )
 
@@ -1065,14 +1066,16 @@ func LhSheet(nodes *port.Cells, attrs *port.Cells, text *port.Cells, out *port.C
 	// CSS in `out`. Answers how many rules it wrote.
 	port.CellsDrop(out, 0)
 	var n int32 = dom.NodeCount(nodes)
-	var rules int32 = 0
+	var rules int32 = svghints.ShSheet(nodes, attrs, text, out)
+	var reversed int32 = 0
 	var el int32 = 0
 	for el < n {
 		if lhIsOl(nodes, el) == 1 {
 			if lhAttr(nodes, attrs, text, el, 7) >= 0 {
-				if rules == 0 {
+				if reversed == 0 {
 					lhPushFrag(out, 8)
-					rules = 1
+					reversed = 1
+					rules += 1
 				}
 			}
 		}

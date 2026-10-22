@@ -214,6 +214,9 @@ pub fn sa_unpack(asset: &mut crate::port::Cells, mut nodes: &mut crate::port::Ce
     sa_copy(asset, (12 + n) + a, t, text);
     sa_copy(asset, ((12 + n) + a) + t, s, styles);
     sa_copy(asset, (((12 + n) + a) + t) + s, v, values);
+    if crate::port::cells_len(styles) != ((node_count(nodes) * ss_stride()) * 6) {
+        return -1;
+    }
     return crate::port::cells_at(asset, 6);
 }
 pub fn sa_encode(asset: &mut crate::port::Cells, mut out: &mut Vec<u8>) -> i32 {
@@ -248,5 +251,23 @@ pub fn sa_decode(b: &[u8], mut out: &mut crate::port::Cells) -> i32 {
         }
         i += 4;
     }
+    return 1;
+}
+pub fn sa_restyle(mut asset: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, styles: &mut crate::port::Cells, values: &mut crate::port::Cells) -> i32 {
+    let rebuilt: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    sa_copy(asset, 0, 7, rebuilt);
+    crate::port::cells_push(rebuilt, crate::port::cells_len(nodes));
+    crate::port::cells_push(rebuilt, crate::port::cells_len(attrs));
+    crate::port::cells_push(rebuilt, crate::port::cells_len(text));
+    crate::port::cells_push(rebuilt, crate::port::cells_len(styles));
+    crate::port::cells_push(rebuilt, crate::port::cells_len(values));
+    sa_copy(nodes, 0, crate::port::cells_len(nodes), rebuilt);
+    sa_copy(attrs, 0, crate::port::cells_len(attrs), rebuilt);
+    sa_copy(text, 0, crate::port::cells_len(text), rebuilt);
+    sa_copy(styles, 0, crate::port::cells_len(styles), rebuilt);
+    sa_copy(values, 0, crate::port::cells_len(values), rebuilt);
+    sx_build(nodes, attrs, text, rebuilt);
+    crate::port::cells_drop(asset, 0);
+    sa_copy(rebuilt, 0, crate::port::cells_len(rebuilt), asset);
     return 1;
 }

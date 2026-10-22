@@ -9,6 +9,7 @@ import (
 	"nome/port"
 	"nome/svgasset"
 	"nome/svgpaint"
+	"nome/svgpaintbounds"
 )
 
 func SiNeeded(rows *port.Cells) int32 {
@@ -24,15 +25,15 @@ func SiNeeded(rows *port.Cells) int32 {
 
 func siPrepared(prepared *port.Cells, id int32, w int32, h int32) int32 {
 	var at int32 = 0
-	for (at + 3) < port.CellsLen(prepared) {
+	for (at + 7) < port.CellsLen(prepared) {
 		var count int32 = port.CellsAt(prepared, at+3)
-		if (count < 0) || (count > ((port.CellsLen(prepared) - at) - 4)) {
+		if (count < 0) || (count > ((port.CellsLen(prepared) - at) - 8)) {
 			return -1
 		}
 		if (port.CellsAt(prepared, at) == id) && ((port.CellsAt(prepared, at+1) == w) && (port.CellsAt(prepared, at+2) == h)) {
 			return at
 		}
-		at = (at + 4) + count
+		at = (at + 8) + count
 	}
 	return -1
 }
@@ -49,13 +50,29 @@ func SiProject(tape *port.Cells, pictures [][]byte, prepared *port.Cells) int32 
 				if (port.BlobLen(encoded) > 0) && (siPrepared(prepared, id, w, h) < 0) {
 					var asset *port.Cells = port.NewCells()
 					var resolved *port.Cells = port.NewCells()
+					var bounds *port.Cells = port.NewCells()
+					var valid int32 = 1
 					if svgasset.SaDecode(encoded, asset) == 1 {
 						if svgpaint.SgPaint(asset, w, h, resolved) == 1 {
-							port.CellsPush(prepared, id)
-							port.CellsPush(prepared, w)
-							port.CellsPush(prepared, h)
-							port.CellsPush(prepared, port.CellsLen(resolved))
-							svgasset.SaCopy(resolved, 0, port.CellsLen(resolved), prepared)
+							port.CellsPush(bounds, 0)
+							port.CellsPush(bounds, 0)
+							port.CellsPush(bounds, w)
+							port.CellsPush(bounds, h)
+							if port.CellsLen(resolved) > 0 {
+								if displaylist.DlOp(resolved, 0) != displaylist.DlCurveClip() {
+									if svgpaintbounds.SbPaintBounds(resolved, w, h, bounds) == 0 {
+										valid = 0
+									}
+								}
+							}
+							if valid == 1 {
+								port.CellsPush(prepared, id)
+								port.CellsPush(prepared, w)
+								port.CellsPush(prepared, h)
+								port.CellsPush(prepared, port.CellsLen(resolved))
+								svgasset.SaCopy(bounds, 0, 4, prepared)
+								svgasset.SaCopy(resolved, 0, port.CellsLen(resolved), prepared)
+							}
 						}
 					}
 				}
@@ -147,7 +164,7 @@ func siExpand(source *port.Cells, depth int32, data *port.Cells, rows *port.Cell
 	return 1
 }
 
-func siParent(commands *port.Cells, w int32, h int32, source int32, count int32, data *port.Cells, rows *port.Cells) int32 {
+func siParent(commands *port.Cells, w int32, h int32, source int32, count int32, bounds *port.Cells, data *port.Cells, rows *port.Cells) int32 {
 	var stride int32 = pdfdl.PdImageStride()
 	var id int32 = 0
 	for id < (port.CellsLen(rows) / stride) {
@@ -166,7 +183,6 @@ func siParent(commands *port.Cells, w int32, h int32, source int32, count int32,
 		id += 1
 	}
 	var offset int32 = port.CellsLen(data)
-	var j int32 = 9
 	svgasset.SaCopy(commands, 0, port.CellsLen(commands), data)
 	port.CellsPush(rows, offset)
 	port.CellsPush(rows, port.CellsLen(commands))
@@ -177,10 +193,7 @@ func siParent(commands *port.Cells, w int32, h int32, source int32, count int32,
 	port.CellsPush(rows, pdfdl.PdKindVector())
 	port.CellsPush(rows, source)
 	port.CellsPush(rows, count)
-	for j < stride {
-		port.CellsPush(rows, 0)
-		j += 1
-	}
+	svgasset.SaCopy(bounds, 0, 4, rows)
 	return id
 }
 
@@ -211,11 +224,13 @@ func SiVariants(tape *port.Cells, data *port.Cells, rows *port.Cells, prepared *
 					if variant < 0 {
 						var resolved *port.Cells = port.NewCells()
 						var expanded *port.Cells = port.NewCells()
+						var bounds *port.Cells = port.NewCells()
 						var ready int32 = siPrepared(prepared, id, w, h)
 						if ready >= 0 {
-							svgasset.SaCopy(prepared, ready+4, port.CellsAt(prepared, ready+3), resolved)
+							svgasset.SaCopy(prepared, ready+4, 4, bounds)
+							svgasset.SaCopy(prepared, ready+8, port.CellsAt(prepared, ready+3), resolved)
 							if siExpand(resolved, 0, data, rows, expanded) == 1 {
-								variant = siParent(expanded, w, h, source, count, data, rows)
+								variant = siParent(expanded, w, h, source, count, bounds, data, rows)
 							}
 						}
 					}

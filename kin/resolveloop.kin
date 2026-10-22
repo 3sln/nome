@@ -5,7 +5,7 @@
             [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop blob-len blob-u8]]
             [nome.resolveplan :refer [rp-copy rp-url rp-source rp-want rp-value rp-imports rp-attr]]
             [nome.svgresolve :refer [sr-discover sr-step sr-inline sr-finish]]
-            [nome.svginline :refer [sl-root]]
+            [nome.svginline :refer [sl-root sl-styled]]
             [nome.resolvefont :refer [rf-fonts]]
             [nome.dom :refer [node-at nf-kind nf-tag nk-element]]
             [nome.tags :refer [tag-img tag-object]]
@@ -53,8 +53,10 @@
   (if (== (cells-at rows (+ (* i 7) 1)) -2) (return 1)) (return 0))
 (defn ^:pub ^I32 rs-discover-asset [^:mut ^Cells info ^Blob base ^:mut ^Cells rows ^:mut ^Bytes names ^I32 i ^:mut ^Cells catalog]
   (return (sr-step info base (cells-at rows (+ (* i 7) 1)) (cells-at rows (* i 7)) rows names catalog)))
-(defn ^:pub ^I32 rs-inline-asset [^Cells nodes ^Cells attrs ^Cells text ^Cells rows ^I32 i ^Blob base ^:mut ^Cells info ^:mut ^Bytes kind]
-  (return (sr-inline nodes attrs text (cells-at rows (* i 7)) base info kind)))
+(defn ^:pub ^I32 rs-inline-asset [^Cells nodes ^Cells attrs ^Cells text ^Cells rows ^I32 i ^Blob base ^Cells style ^Cells index ^Cells cnames ^Cells ctext ^Bytes cdt ^Cells cdx ^Cells cdb ^:mut ^Cells info ^:mut ^Bytes kind]
+  (if (== (sl-styled nodes attrs text (cells-at rows (* i 7)) base style index cnames ctext cdt cdx cdb info) 1)
+    (do (bytes-push kind 115) (bytes-push kind 118) (bytes-push kind 103))
+    (do (cells-drop info 0) (let [^:mut ^I32 j 0] (while (< j 6) (do (cells-push info 0) (set j (+ j 1))))))) (return 0))
 (defn ^:pub ^I32 rs-link-asset [^:mut ^Cells info ^Cells catalog] (return (sr-finish info catalog)))
 
 (defn ^:pub ^I32 rs-want-stride [] (return 7))

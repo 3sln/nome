@@ -1,0 +1,119 @@
+(ns nome.svgcascadetest
+  (:require [nome.lang :refer [I32 Blob Cells]]
+            [nome.port :refer [cells-at cells-len cells-push]]
+            [nome.test :refer [deftest assert-eq assert-that new-cells text-blob]]
+            [nome.propname :refer [property-row is-shorthand longhands-of initial-len initial-at initial-char]]
+            [nome.xmlread :refer [xr-read]]
+            [nome.csstokens :refer [css-tokenize]]
+            [nome.sheet :refer [build rule-count rule-at rf-kind rf-sel rk-style]]
+            [nome.selectors :refer [matches sel-name-hash sel-same-name sel-el-keys sel-run-key]]
+            [nome.svgasset :refer [sa-read sa-context-set]]
+            [nome.svgpaint :refer [sg-paint]]
+            [nome.displaylist :refer [dl-op dl-next dl-arg dl-curve dl-transform dl-curve-clip]]
+            [nome.dom :refer [node-at nf-start nf-span]]
+            [kin.lang :refer [defn return let set while if do + - * < > <= >= == != and or]]))
+(defn ^I32 n4-match [^Blob xml ^Blob css ^I32 el]
+  (let [^Cells nodes (new-cells) ^Cells attrs (new-cells) ^Cells text (new-cells)
+        ^Cells toks (new-cells) ^Cells rules (new-cells) ^Cells sels (new-cells) ^:mut ^I32 r 0
+        ^I32 root (xr-read xml nodes attrs text)]
+    (css-tokenize toks css)
+    (build rules (new-cells) sels (new-cells) (new-cells) (new-cells) css toks)
+    (while (< r (rule-count rules))
+      (do (if (== (rule-at rules r (rf-kind)) (rk-style))
+            (do (if (< (rule-at rules r (rf-sel)) 0) (return -1))
+                (return (matches nodes attrs text css toks sels (new-cells) el root (new-cells) (new-cells) -1))))
+          (set r (+ r 1))))) (return -1))
+(deftest test-svg-namespace-prefixes-name-uris-not-document-prefixes
+  (let [^Blob xml (text-blob "<a:svg xmlns:a='http://www.w3.org/2000/svg'><a:rect/></a:svg>")]
+    (assert-eq (n4-match xml (text-blob "@namespace other url(http://www.w3.org/2000/svg);other|rect{fill:red}") 2) 1 "URI alias")
+    (assert-eq (n4-match xml (text-blob "missing|rect{fill:red}") 2) -1 "undeclared prefix invalidates rule")
+    (assert-eq (n4-match xml (text-blob "@namespace other 'http://www.w3.org/1999/xhtml';other|rect{fill:red}") 2) 0 "different URI")
+    (assert-eq (n4-match xml (text-blob "@namespace other 'http://www.w3.org/2000/svg';@namespace other 'http://www.w3.org/1999/xhtml';other|rect{fill:red}") 2) 0 "last declaration wins")))
+(deftest test-svg-default-namespace-applies-to-implicit-universal
+  (let [^Blob xml (text-blob "<svg xmlns='http://www.w3.org/2000/svg'><rect class='a'/></svg>")]
+    (assert-eq (n4-match xml (text-blob "@namespace 'http://www.w3.org/1999/xhtml';.a{fill:red}") 2) 0 "implicit universal")
+    (assert-eq (n4-match xml (text-blob "@namespace 'http://www.w3.org/1999/xhtml';*|rect.a{fill:red}") 2) 1 "explicit any")
+    (assert-eq (n4-match xml (text-blob "@namespace 'http://www.w3.org/2000/svg';rect.a{fill:red}") 2) 1 "default SVG")
+    (assert-eq (n4-match xml (text-blob "|rect{fill:red}") 2) 0 "explicit none")
+    (assert-eq (n4-match (text-blob "<svg><rect/></svg>") (text-blob "|rect{fill:red}") 2) 1 "XML can create null namespace")))
+(deftest test-svg-attribute-namespaces-and-any-value-search
+  (let [^Blob xml (text-blob "<svg xmlns='http://www.w3.org/2000/svg' xmlns:l='http://www.w3.org/1999/xlink'><rect href='plain' l:href='linked'/></svg>")]
+    (assert-eq (n4-match xml (text-blob "[href=linked]{fill:red}") 2) 0 "unprefixed means no attribute namespace")
+    (assert-eq (n4-match xml (text-blob "[*|href=linked]{fill:red}") 2) 1 "any scans all matching local names")
+    (assert-eq (n4-match xml (text-blob "@namespace x 'http://www.w3.org/1999/xlink';[x|href=linked]{fill:red}") 2) 1 "named attribute namespace")
+    (assert-eq (n4-match xml (text-blob "@namespace 'http://www.w3.org/1999/xlink';*|*[href=plain]{fill:red}") 2) 1 "default namespace does not qualify attributes")
+    (assert-eq (n4-match xml (text-blob "[|href=plain]{fill:red}") 2) 1 "explicit no attribute namespace")))
+(deftest test-svg-unknown-namespace-uri-identity-is-exact
+  (let [^Blob xml (text-blob "<svg xmlns='http://www.w3.org/2000/svg' xmlns:u='urn:one' xmlns:v='urn:two'><u:rect v:key='value'/></svg>")]
+    (assert-eq (n4-match xml (text-blob "@namespace a 'urn:one';a|rect{fill:red}") 2) 1 "unknown URI preserved")
+    (assert-eq (n4-match xml (text-blob "@namespace a 'urn:two';a|rect{fill:red}") 2) 0 "different unknown URI")
+    (assert-eq (n4-match xml (text-blob "@namespace a 'urn:two';[a|key=value]{fill:red}") 2) 1 "unknown attribute URI")
+    (assert-eq (n4-match xml (text-blob "@namespace a 'urn:One';a|rect{fill:red}") 2) 0 "URI is case sensitive")))
+(deftest test-svg-type-and-attribute-names-preserve-case
+  (let [^Blob xml (text-blob "<svg xmlns='http://www.w3.org/2000/svg'><linearGradient viewBox='0 0 2 1'/></svg>")]
+    (assert-eq (n4-match xml (text-blob "linearGradient[viewBox]{fill:red}") 2) 1 "adjusted spelling")
+    (assert-eq (n4-match xml (text-blob "lineargradient{fill:red}") 2) 0 "element case")
+    (assert-eq (n4-match xml (text-blob "[viewbox]{fill:red}") 2) 0 "attribute case")))
+(deftest test-svg-name-verdict-cache-and-buckets-preserve-namespace-and-case
+  (let [^Cells nodes (new-cells) ^Cells attrs (new-cells) ^Cells text (new-cells) ^Cells keys (new-cells)]
+    (xr-read (text-blob "<svg xmlns='http://www.w3.org/2000/svg'><rect/><RECT/><rect xmlns='urn:other'/></svg>") nodes attrs text)
+    (assert-eq (sel-same-name nodes text 2 3) 0 "case-sensitive verdicts")
+    (assert-eq (sel-same-name nodes text 2 4) 0 "namespace-sensitive verdicts")
+    (assert-that (!= (sel-name-hash nodes text 2) (sel-name-hash nodes text 3)) "distinct case hashes")
+    (assert-that (!= (sel-name-hash nodes text 2) (sel-name-hash nodes text 4)) "namespace in hash")
+    (sel-el-keys nodes attrs text 3 keys)
+    (assert-eq (cells-at keys 0) (sel-run-key text (node-at nodes 3 (nf-start)) (node-at nodes 3 (nf-span)) 0) "exact foreign bucket key")))
+(deftest test-svg-css-geometry-and-nested-viewports-stay-vector
+  (let [^Cells asset (new-cells) ^Cells tape (new-cells) ^:mut ^I32 at 0 ^:mut ^I32 curves 0 ^:mut ^I32 fitted 0]
+    (sa-read (text-blob "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><style>svg svg{width:50%;height:40%}rect{width:100%;height:100%;fill:blue}</style><svg x='10' y='20' width='50%' height='40%' viewBox='0 0 10 20'><rect/></svg></svg>") asset)
+    (assert-eq (sg-paint asset 6400 6400 tape) 1 "resolved nested viewport")
+    (while (< at (cells-len tape))
+      (do (if (== (dl-op tape at) (dl-curve)) (set curves (+ curves 1)))
+          (if (== (dl-op tape at) (dl-transform))
+            (if (and (== (dl-arg tape at 0) 131072) (== (dl-arg tape at 4) 15360)) (set fitted 1)))
+          (set at (dl-next tape at))))
+    (assert-eq fitted 1 "50% by 40% viewport fits a 10 by 20 viewBox at scale 2, centered 15px")
+    (assert-eq curves 1 "CSS-sized child contributes one native curve")))
+
+(deftest test-svg-logical-selector-subjects-ignore-implicit-default-namespace
+  (let [^Blob xml (text-blob "<svg xmlns='http://www.w3.org/2000/svg'><rect class='a'/></svg>")]
+    (assert-eq (n4-match xml (text-blob "@namespace 'http://www.w3.org/1999/xhtml';*|rect:is(.a){fill:red}") 2) 1 "is subject exception")
+    (assert-eq (n4-match xml (text-blob "@namespace 'http://www.w3.org/1999/xhtml';*|rect:where(.a){fill:red}") 2) 1 "where subject exception")
+    (assert-eq (n4-match xml (text-blob "@namespace 'http://www.w3.org/1999/xhtml';*|rect:is(*.a){fill:red}") 2) 0 "explicit universal retains default")))
+
+(deftest test-svg-native-rectangles-survive-large-viewbox-scales
+  (let [^Cells asset (new-cells) ^Cells tape (new-cells)]
+    (sa-read (text-blob "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 2 1'><rect width='2' height='1'/></svg>") asset)
+    (assert-eq (sg-paint asset 7680 3840 tape) 1 "native straight paths need no arc approximation budget")
+    (assert-that (> (cells-len tape) 0) "large scale retains native paint")))
+
+(deftest test-svg-malformed-selector-after-a-namespace-is-refused
+  (let [^Blob xml (text-blob "<svg xmlns='http://www.w3.org/2000/svg'><rect/></svg>")]
+    (assert-eq (n4-match xml (text-blob "@namesp\\61 ce s 'http://www.w3.org/2000/sv\\67';s|rect{fill:red}") 2) 1 "escaped namespace keyword and URI share literal identity")
+    (assert-eq (n4-match xml (text-blob "@namespace 'http://www.w3.org/2000/svg';rect,{fill:red}") 2) -1 "trailing comma never reads past the prelude")
+    (assert-eq (n4-match xml (text-blob "@namespace s 'http://www.w3.org/2000/svg';s|{fill:red}") 2) -1 "missing qualified name")))
+
+(deftest test-svg-namespace-uri-grammar-is-complete-and-bounded
+  (let [^Blob xml (text-blob "<svg xmlns='http://www.w3.org/2000/svg'><rect/></svg>")]
+    (assert-eq (n4-match xml (text-blob "@namespace s u\\72 l(http://www.w3.org/2000/svg);s|rect{fill:red}") 2) 1 "escaped URL keyword")
+    (assert-eq (n4-match xml (text-blob "@namespace s URL( 'http://www.w3.org/2000/svg' );s|rect{fill:red}") 2) 1 "quoted URL")
+    (assert-eq (n4-match xml (text-blob "@namespace s url( http://www.w3.org/2000/svg );s|rect{fill:red}") 2) 1 "unquoted URL whitespace")
+    (assert-eq (n4-match xml (text-blob "@namespace s other('http://www.w3.org/2000/svg');s|rect{fill:red}") 2) -1 "only URL functions declare namespaces")
+    (assert-eq (n4-match xml (text-blob "@namespace s 'http://www.w3.org/2000/svg' garbage;s|rect{fill:red}") 2) -1 "whole namespace prelude validated")
+    (assert-eq (n4-match xml (text-blob "[{fill:red}") 2) -1 "truncated attribute")
+    (assert-eq (n4-match xml (text-blob "@namespace s 'http://www.w3.org/2000/svg';[s|]{fill:red}") 2) -1 "truncated attribute local name")))
+(deftest test-svg-stroke-is-a-paint-longhand-with-none-as-its-initial
+  (let [^I32 row (property-row (text-blob "stroke") 0 6)]
+    (assert-eq (is-shorthand row) 0 "SVG2 paint property, not mdn's stroke-* group")
+    (assert-eq (longhands-of row) 0 "no unrelated property assignment")
+    (assert-eq (initial-len row) 4 "none")
+    (assert-eq (initial-char (initial-at row)) 110 "initial paint is none")))
+
+(deftest test-svg-image-boundaries-clip-and-inline-visible-can-overflow
+  (let [^Cells asset (new-cells) ^Cells tape (new-cells)]
+    (sa-read (text-blob "<svg xmlns='http://www.w3.org/2000/svg' width='80' height='40' overflow='visible'><rect x='-10' y='-10' width='100' height='60'/></svg>") asset)
+    (assert-eq (sg-paint asset 5120 2560 tape) 1 "image viewport")
+    (assert-eq (dl-op tape 0) (dl-curve-clip) "an external image keeps its viewport boundary")
+    (sa-context-set asset 1 (text-blob "https://e.test/") (new-cells) (new-cells) (new-cells))
+    (assert-eq (sg-paint asset 5120 2560 tape) 1 "inline viewport")
+    (assert-eq (dl-op tape 0) (dl-transform) "visible inline SVG does not add an outer clip")))

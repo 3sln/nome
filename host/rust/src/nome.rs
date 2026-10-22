@@ -2438,8 +2438,8 @@ impl Document {
             } else if cmd==resolveloop::rs_discover_image() {
                 result=resolveloop::rs_discover_asset(&mut self.imgs[image].info,&url,&mut rows,&mut names,i as i32,&mut svg_sources);
             } else if cmd==resolveloop::rs_build_inline() {
-                let mut info=port::Cells::new(); let mut kind=Vec::new();
-                resolveloop::rs_inline_asset(&mut self.nodes,&mut self.attrs,&mut self.text,&mut rows,i as i32,&base,&mut info,&mut kind);
+                let mut info=port::Cells::new(); let mut kind=Vec::new(); let [_,_,_,cdx,cdb,_,_,_,_,_,_]=&mut self.cw;
+                resolveloop::rs_inline_asset(&mut self.nodes,&mut self.attrs,&mut self.text,&mut rows,i as i32,&base,&mut self.style,&mut self.style_index,&mut self.cnames,&mut self.ctext,&mut self.cdt,cdx,cdb,&mut info,&mut kind);
                 image=self.imgs.len(); self.imgs.push(Image {width:port::cells_at(&info,0),height:port::cells_at(&info,1),kind:String::from_utf8_lossy(&kind).to_string(),info,bytes:Vec::new()}); self.img_by_url.insert(u,image);
             } else if cmd==resolveloop::rs_link_images() {
                 for ix in self.images.values() {resolveloop::rs_link_asset(&mut self.imgs[*ix].info,&mut svg_sources);}

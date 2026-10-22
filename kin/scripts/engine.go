@@ -10328,6 +10328,50 @@ func main() {
 		check("svg3: external references are closed before painting",fmt.Sprint(bytes.Count(deep,[]byte("/Subtype /Form"))),"2")
 	}
 
+    // SVG2 styling/geometry and Selectors4 namespace rules. These are
+    // production assertions: ordinary document cascade through vector paint.
+    {
+        cfg:=nomeapi.NewConfig();cfg.BaseURL="https://svg4.test/"
+        cfg.Resolver("https",func(u string) resources.Outcome {
+            if strings.HasSuffix(u,"theme.css") {return resources.Outcome{Kind:resources.Found,Bytes:[]byte(`@namespace s "http://www.w3.org/2000/svg"; body .sheet s|rect{fill:#00ff00}`)}};return resources.Outcome{Kind:resources.Absent}
+        })
+        eng:=nomeapi.New(cfg);medium:=nomeapi.Medium{Inline:300*64,FirstRoom:200*64,NextRoom:200*64}
+        frame:=`<style>body{margin:0}svg{display:block}@page{size:300px 200px;margin:0}</style>`
+        for _,tc:=range []struct{name,css,markup,colour string}{
+            {"HTML ancestry","body .icon rect{fill:#ff0000}",`<svg class=icon width=80 height=40><rect width=80 height=40 fill=blue /></svg>`,"0.99609375 0 0 rg"},
+            {"inheritance from HTML","body{fill:#00ff00}",`<svg width=80 height=40><rect width=80 height=40 /></svg>`,"0 0.99609375 0 rg"},
+            {"presentation beats inheritance","body{fill:red}",`<svg width=80 height=40 fill=blue><rect width=80 height=40 /></svg>`,"0 0 0.99609375 rg"},
+            {"custom properties","body{--paint:#00ff00} svg rect{fill:var(--paint)}",`<svg width=80 height=40><rect width=80 height=40 /></svg>`,"0 0.99609375 0 rg"},
+            {"layer beats presentation","@layer a{rect{fill:#00ff00}}",`<svg width=80 height=40><rect width=80 height=40 fill=red /></svg>`,"0 0.99609375 0 rg"},
+            {"invalid computed paint unsets","body{fill:#00ff00} rect{fill:var(--missing)}",`<svg width=80 height=40><rect width=80 height=40 fill=red /></svg>`,"0 0.99609375 0 rg"},
+            {"stroke is a paint longhand","rect{fill:none;stroke:blue;stroke-width:2}",`<svg width=80 height=40><rect x=1 y=1 width=78 height=38 /></svg>`,"0 0 0.99609375 RG"},
+            {"inline important","rect{fill:red!important}",`<svg width=80 height=40><rect style="fill:#00ff00!important" width=80 height=40 /></svg>`,"0 0.99609375 0 rg"},
+            {"namespace URI aliases",`@namespace s "http://www.w3.org/2000/svg"; s|rect{fill:#00ff00}`,`<svg width=80 height=40><rect width=80 height=40 /></svg>`,"0 0.99609375 0 rg"},
+            {"default namespace",`@namespace "http://www.w3.org/1999/xhtml"; rect{fill:red} *|rect{stroke:blue}`,`<svg width=80 height=40><rect width=80 height=40 fill="#00ff00" /></svg>`,"0 0.99609375 0 rg"},
+            {"foreign type cache preserves case","linearGradient{fill:red} lineargradient{fill:blue} rect{fill:#00ff00} RECT{fill:red}",`<svg width=80 height=40><rect width=80 height=40 /></svg>`,"0 0.99609375 0 rg"},
+            {"foreign attribute case","[viewbox]{fill:red}[viewBox]{fill:#00ff00}",`<svg width=80 height=40 viewBox="0 0 80 40"><rect width=80 height=40 /></svg>`,"0 0.99609375 0 rg"},
+            {"attribute namespace",`@namespace x "http://www.w3.org/1999/xlink"; [href]{fill:red}[x|href]{fill:#00ff00}`,`<svg width=80 height=40><rect xlink:href="#r" width=80 height=40 /></svg>`,"0 0.99609375 0 rg"},
+            {"any attribute namespace",`[*|href]{fill:#00ff00}`,`<svg width=80 height=40><rect xlink:href="#r" width=80 height=40 /></svg>`,"0 0.99609375 0 rg"},
+        } {
+            pdf:=eng.Render(frame+`<style>`+tc.css+`</style>`+tc.markup,medium)
+            check("svg4: "+tc.name,fmt.Sprint(bytes.Contains(readable(pdf),[]byte(tc.colour))),"true")
+        }
+        overflow:=eng.Render(frame+`<svg width=80 height=40 style="overflow:visible"><rect x=-10 y=-10 width=100 height=60 fill=blue /></svg>`,medium)
+        // Conservative path bounds add one path unit, then outward-round to LU.
+        bounds:=regexp.MustCompile(`/BBox\s*\[([^]]+)\]`).FindAllSubmatch(readable(overflow),-1)
+        expandedBounds:=false
+        for _,b:=range bounds {if strings.Join(strings.Fields(string(b[1]))," ")=="-7.51171875 -7.51171875 67.51171875 37.51171875" {expandedBounds=true}}
+        check("svg4: inline overflow keeps its conservative Form bounds",fmt.Sprint(expandedBounds),"true")
+        linked:=eng.Render(frame+`<link rel=stylesheet href=theme.css><svg class=sheet width=80 height=40><rect width=80 height=40 /></svg>`,medium)
+        check("svg4: linked author sheet",fmt.Sprint(bytes.Contains(readable(linked),[]byte("0 0.99609375 0 rg"))),"true")
+        d:=eng.Expand(frame+`<style>svg{width:120px;height:auto}rect{width:100%;height:100%;fill:blue}</style><svg id=t width=80 height=40 viewBox="0 0 2 1"><rect id="shape4" /></svg>`);d.Resolve(eng)
+        pr:=eng.Project(d,medium);tp:=port.NewCells();pr.DisplayList(eng,d,0,tp)
+        dimensions:="";for i:=int32(0);i<port.CellsLen(tp);i=displaylist.DlNext(tp,i){if displaylist.DlOp(tp,i)==displaylist.DlImage(){dimensions=fmt.Sprintf("%d %d",displaylist.DlImageW(tp,i),displaylist.DlImageH(tp,i))}}
+        check("svg4: CSS width with viewBox auto height",dimensions,"7680 3840")
+        check("svg4: CSS geometry declaration", d.Value(byID(d,"shape4"),"width")+" "+d.Value(byID(d,"shape4"),"height")+" "+d.Value(byID(d,"shape4"),"fill"),"100% 100% blue")
+        check("svg4: CSS geometry reaches paint",fmt.Sprint(bytes.Contains(readable(eng.Emit(pr,d)),[]byte("0 0 0.99609375 rg"))),"true")
+    }
+
 	total := pass + fail
 	fmt.Printf("  engine: %d of %d (%.1f%%)\n", pass, total,
 		100*float64(pass)/float64(total))

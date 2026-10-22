@@ -224,6 +224,10 @@ func NsSvg() int32 {
 	return 2
 }
 
+func NsNone() int32 {
+	return 3
+}
+
 func NodeCount(nodes *port.Cells) int32 {
 	return port.CellsLen(nodes) / NodeStride()
 }

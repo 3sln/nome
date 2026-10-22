@@ -2,7 +2,11 @@
 // source: nome.svginline
 
 use crate::nome::dom::*;
+use crate::nome::propname::*;
+use crate::nome::substitute::*;
 use crate::nome::svgasset::*;
+use crate::nome::svgdata::*;
+use crate::nome::svgstyle::*;
 use crate::nome::tags::*;
 
 pub fn sl_root(nodes: &mut crate::port::Cells, el: i32) -> i32 {
@@ -48,6 +52,8 @@ pub(crate) fn sl_copy(nodes: &mut crate::port::Cells, attrs: &mut crate::port::C
     if el == wanted {
         crate::port::cells_set(selected, 0, made);
     }
+    crate::port::cells_push(selected, made);
+    crate::port::cells_push(selected, el);
     if kind == nk_element() {
         let mut a: i32 = node_at(nodes, el, nf_attrs());
         let mut child: i32 = node_at(nodes, el, nf_first());
@@ -80,7 +86,7 @@ pub(crate) fn sl_scope(nodes: &mut crate::port::Cells, el: i32) -> i32 {
     }
     return at;
 }
-pub fn sl_inline(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, root: i32, base: &[u8], mut out: &mut crate::port::Cells) -> i32 {
+pub fn sl_styled(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, root: i32, base: &[u8], style: &mut crate::port::Cells, index: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(out, 0);
     if sl_root(nodes, root) == 0 {
         return 0;
@@ -108,5 +114,57 @@ pub fn sl_inline(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells,
     if sa_pack(own, oa, ot, crate::port::cells_at(selected, 0), out) == 0 {
         return 0;
     }
+    if crate::port::cells_len(style) > 0 {
+        let ss: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let sv: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let scratch_n: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let scratch_a: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let scratch_t: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let mut pair: i32 = 1;
+        sa_unpack(out, scratch_n, scratch_a, scratch_t, ss, sv);
+        while pair < crate::port::cells_len(selected) {
+            let target: i32 = crate::port::cells_at(selected, pair);
+            let source: i32 = crate::port::cells_at(selected, pair + 1);
+            let mut p: i32 = 0;
+            if node_at(nodes, source, nf_kind()) == nk_element() {
+                while p < ss_stride() {
+                    let word: i32 = ss_prop(p);
+                    let at: i32 = SD_ROWS[(word * 2) as usize];
+                    let n: i32 = SD_ROWS[((word * 2) + 1) as usize];
+                    let name: &mut Vec<u8> = &mut Vec::<u8>::new();
+                    let value: &mut Vec<u8> = &mut Vec::<u8>::new();
+                    let mut k: i32 = 0;
+                    while k < n {
+                        crate::port::bytes_push(name, SD_WORDS[(at + k) as usize]);
+                        k += 1;
+                    }
+                    if p == 12 {
+                        crate::port::bytes_push(name, 45);
+                        crate::port::bytes_push(name, 120);
+                    }
+                    let prop: i32 = property_row(&(name)[..], 0, (name).len() as i32);
+                    if prop >= 0 {
+                        if p != 12 {
+                            crate::port::cells_set(ss, (((target * ss_stride()) + p) * 6) + 5, 0);
+                        }
+                        if p == 12 {
+                            if su_value(style, index, nodes, cnames, ctext, cdt, cdx, cdb, source, prop, 0, value, &mut crate::port::Cells::new()) == 1 {
+                                ss_candidate(ss, sv, target, p, &(value)[..], 20, 0, 0);
+                            }
+                        } else {
+                            su_text(style, index, nodes, cnames, ctext, cdt, cdx, cdb, source, prop, value);
+                            ss_candidate(ss, sv, target, p, &(value)[..], 20, 0, 0);
+                        }
+                    }
+                    p += 1;
+                }
+            }
+            pair += 2;
+        }
+        sa_restyle(out, own, oa, ot, ss, sv);
+    }
     return sa_context_set(out, 1, base, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
+}
+pub fn sl_inline(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, root: i32, base: &[u8], mut out: &mut crate::port::Cells) -> i32 {
+    return sl_styled(nodes, attrs, text, root, base, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut Vec::<u8>::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), out);
 }

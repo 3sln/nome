@@ -12,7 +12,7 @@ use crate::nome::svgpath::*;
 use crate::nome::vectorpath::*;
 
 pub fn ss_stride() -> i32 {
-    return 13;
+    return 22;
 }
 pub fn ss_prop(i: i32) -> i32 {
     if i == 0 {
@@ -54,6 +54,33 @@ pub fn ss_prop(i: i32) -> i32 {
     if i == 12 {
         return sn_overflow();
     }
+    if i == 13 {
+        return sn_x();
+    }
+    if i == 14 {
+        return sn_y();
+    }
+    if i == 15 {
+        return sn_width();
+    }
+    if i == 16 {
+        return sn_height();
+    }
+    if i == 17 {
+        return sn_cx();
+    }
+    if i == 18 {
+        return sn_cy();
+    }
+    if i == 19 {
+        return sn_r();
+    }
+    if i == 20 {
+        return sn_rx();
+    }
+    if i == 21 {
+        return sn_ry();
+    }
     return -1;
 }
 pub fn ss_current() -> i32 {
@@ -75,7 +102,7 @@ pub fn ss_default(p: i32) -> i32 {
     return 0;
 }
 pub(crate) fn ss_inherited(p: i32) -> i32 {
-    if (p == 10) || (p == 12) {
+    if (p == 10) || (p >= 12) {
         return 0;
     }
     return 1;
@@ -224,9 +251,15 @@ pub fn ss_decode(b: &[u8], p: i32, parent: i32, mut dash: &mut crate::port::Cell
         }
         return vp_error();
     }
+    if p >= 13 {
+        if ss_word(b, sn_auto()) == 1 {
+            return -1;
+        }
+        return sv_length(b, 1024, vp_error());
+    }
     return vp_error();
 }
-pub(crate) fn ss_candidate(mut styles: &mut crate::port::Cells, mut values: &mut crate::port::Cells, el: i32, p: i32, b: &[u8], rank: i32, spec: i32, order: i32) -> i32 {
+pub fn ss_candidate(mut styles: &mut crate::port::Cells, mut values: &mut crate::port::Cells, el: i32, p: i32, b: &[u8], rank: i32, spec: i32, order: i32) -> i32 {
     if (crate::port::blob_len(b) > 4096) || ((crate::port::cells_len(values) + crate::port::blob_len(b)) > 1048576) {
         return 0;
     }
@@ -473,4 +506,26 @@ pub fn ss_dashes(styles: &mut crate::port::Cells, values: &mut crate::port::Cell
     }
     ss_decode(&(raw)[..], 8, -1, dash);
     return 0;
+}
+pub fn ss_length(styles: &mut crate::port::Cells, values: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32, word: i32, basis: i32, fallback: i32) -> i32 {
+    let mut p: i32 = 13;
+    let raw: &mut Vec<u8> = &mut Vec::<u8>::new();
+    while p < ss_stride() {
+        if ss_prop(p) == word {
+            let at: i32 = ((el * ss_stride()) + p) * 6;
+            if crate::port::cells_at(styles, at + 5) == 1 {
+                let mut j: i32 = 0;
+                let n: i32 = crate::port::cells_at(styles, at + 1);
+                let from: i32 = crate::port::cells_at(styles, at);
+                while j < n {
+                    crate::port::bytes_push(raw, crate::port::cells_at(values, from + j));
+                    j += 1;
+                }
+                return sv_length(&(raw)[..], basis, fallback);
+            }
+        }
+        p += 1;
+    }
+    sd_attr(nodes, attrs, text, el, word, 0, raw);
+    return sv_length(&(raw)[..], basis, fallback);
 }

@@ -4,6 +4,7 @@
 package xmlread
 
 import (
+	"nome/cssnamespace"
 	"nome/dom"
 	"nome/port"
 	"nome/svgdata"
@@ -336,6 +337,12 @@ func xrText(s *port.Cells, at int32, end int32, entities *port.Cells, text *port
 func xrUri(text *port.Cells, at int32, n int32, uris *port.Cells) int32 {
 	if n == 0 {
 		return 0
+	}
+	if cssnamespace.NqKnown(text, at, n) == 1 {
+		return 7
+	}
+	if cssnamespace.NqKnown(text, at, n) == 3 {
+		return 1
 	}
 	if svgdata.SdIs(text, at, n, svgdata.SnSvgUri()) == 1 {
 		return 2
@@ -819,6 +826,12 @@ func xrParse(s *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cel
 			if (space == -1) || (svgdata.SdIs(text, elementnamestart, stop-begin, svgdata.SnXmlns()) == 1) {
 				return -1
 			}
+			if space == 0 {
+				space = 3
+			}
+			if space == 7 {
+				space = 0
+			}
 			var el int32 = dom.NewElement(nodes, localdest, stop-elementlocal, tags.TagId(text, localdest, stop-elementlocal), space)
 			var a int32 = 0
 			if port.CellsLen(stack) == 0 {
@@ -846,6 +859,11 @@ func xrParse(s *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cel
 					}
 					if ans == -1 {
 						return -1
+					}
+					if ans == 7 {
+						ans = -7
+					} else if ans == 1 {
+						ans = -8
 					}
 					if ans == 4 {
 						ans = 1

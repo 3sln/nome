@@ -6,7 +6,7 @@ package nome;
 
 public final class Svgstyle {
     public static int ssStride() {
-        return 13;
+        return 22;
     }
     public static int ssProp(int i) {
         if (i == 0) {
@@ -48,6 +48,33 @@ public final class Svgstyle {
         if (i == 12) {
             return Svgdata.snOverflow();
         }
+        if (i == 13) {
+            return Svgdata.snX();
+        }
+        if (i == 14) {
+            return Svgdata.snY();
+        }
+        if (i == 15) {
+            return Svgdata.snWidth();
+        }
+        if (i == 16) {
+            return Svgdata.snHeight();
+        }
+        if (i == 17) {
+            return Svgdata.snCx();
+        }
+        if (i == 18) {
+            return Svgdata.snCy();
+        }
+        if (i == 19) {
+            return Svgdata.snR();
+        }
+        if (i == 20) {
+            return Svgdata.snRx();
+        }
+        if (i == 21) {
+            return Svgdata.snRy();
+        }
         return -1;
     }
     public static int ssCurrent() {
@@ -69,7 +96,7 @@ public final class Svgstyle {
         return 0;
     }
     public static int ssInherited(int p) {
-        if ((p == 10) || (p == 12)) {
+        if ((p == 10) || (p >= 12)) {
             return 0;
         }
         return 1;
@@ -217,6 +244,12 @@ public final class Svgstyle {
                 return 1;
             }
             return Vectorpath.vpError();
+        }
+        if (p >= 13) {
+            if (ssWord(b, Svgdata.snAuto()) == 1) {
+                return -1;
+            }
+            return Svgparse.svLength(b, 1024, Vectorpath.vpError());
         }
         return Vectorpath.vpError();
     }
@@ -467,5 +500,27 @@ public final class Svgstyle {
         }
         ssDecode(nome.Port.bytesBlob(raw), 8, -1, dash);
         return 0;
+    }
+    public static int ssLength(nome.Port.Cells styles, nome.Port.Cells values, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el, int word, int basis, int fallback) {
+        int p = 13;
+        nome.Port.Bytes raw = nome.Port.newBytes();
+        while (p < ssStride()) {
+            if (ssProp(p) == word) {
+                int at = ((el * ssStride()) + p) * 6;
+                if (nome.Port.cellsAt(styles, at + 5) == 1) {
+                    int j = 0;
+                    int n = nome.Port.cellsAt(styles, at + 1);
+                    int from = nome.Port.cellsAt(styles, at);
+                    while (j < n) {
+                        nome.Port.bytesPush(raw, nome.Port.cellsAt(values, from + j));
+                        j += 1;
+                    }
+                    return Svgparse.svLength(nome.Port.bytesBlob(raw), basis, fallback);
+                }
+            }
+            p += 1;
+        }
+        Svgdata.sdAttr(nodes, attrs, text, el, word, 0, raw);
+        return Svgparse.svLength(nome.Port.bytesBlob(raw), basis, fallback);
     }
 }

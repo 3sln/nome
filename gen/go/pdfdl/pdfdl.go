@@ -2259,7 +2259,7 @@ func pdVectorForm(images *port.Cells, id int32, xobjects *port.Cells, tape *port
 	pdNForm(out)
 	pdfwrite.PwSpace(out)
 	pdfwrite.PwArrayOpen(out)
-	if pdImageCell(images, id, 7) == -1 {
+	if (pdImageCell(images, id, 7) == -1) || (pdImageCell(images, id, 11) > 0) {
 		pdfwrite.PwLu(out, pdImageCell(images, id, 9))
 		pdfwrite.PwSpace(out)
 		pdfwrite.PwLu(out, h-pdImageCell(images, id, 12))

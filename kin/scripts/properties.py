@@ -105,6 +105,8 @@ def longhands(name):
     but only when it is a SUPERSET of the array, so this can add a longhand
     the array forgot and can never contradict one it has.
     """
+    if name == "stroke":
+        return []  # SVG2: a paint longhand; mdn incorrectly lists stroke-*
     v = raw[name]["initial"]
     mdn = v if isinstance(v, list) else []
     # THE LEGACY `page-break-*` ARE SHORTHANDS of the matching `break-*`, which
@@ -1389,6 +1391,8 @@ for n in order:
     # longhand the first value belongs to. For shape 0 it stays as mdn had it,
     # because there is no order to claim.
     initial = v["initial"] if isinstance(v["initial"], str) else ""
+    if n == "stroke":
+        initial = "none"  # SVG2 painting, not mdn's stale shorthand metadata
     flags = (1 if v.get("inherited") else 0) | (2 if kids else 0)
     slot, must = -1, 0
     if shape == SH_ANY:

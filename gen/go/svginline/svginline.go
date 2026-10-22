@@ -6,7 +6,11 @@ package svginline
 import (
 	"nome/dom"
 	"nome/port"
+	"nome/propname"
+	"nome/substitute"
 	"nome/svgasset"
+	"nome/svgdata"
+	"nome/svgstyle"
 	"nome/tags"
 )
 
@@ -55,6 +59,8 @@ func slCopy(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, wa
 	if el == wanted {
 		port.CellsSet(selected, 0, made)
 	}
+	port.CellsPush(selected, made)
+	port.CellsPush(selected, el)
 	if kind == dom.NkElement() {
 		var a int32 = dom.NodeAt(nodes, el, dom.NfAttrs())
 		var child int32 = dom.NodeAt(nodes, el, dom.NfFirst())
@@ -89,7 +95,7 @@ func slScope(nodes *port.Cells, el int32) int32 {
 	return at
 }
 
-func SlInline(nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32, base []byte, out *port.Cells) int32 {
+func SlStyled(nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32, base []byte, style *port.Cells, index *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, out *port.Cells) int32 {
 	port.CellsDrop(out, 0)
 	if SlRoot(nodes, root) == 0 {
 		return 0
@@ -117,5 +123,58 @@ func SlInline(nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32
 	if svgasset.SaPack(own, oa, ot, port.CellsAt(selected, 0), out) == 0 {
 		return 0
 	}
+	if port.CellsLen(style) > 0 {
+		var ss *port.Cells = port.NewCells()
+		var sv *port.Cells = port.NewCells()
+		var scratchN *port.Cells = port.NewCells()
+		var scratchA *port.Cells = port.NewCells()
+		var scratchT *port.Cells = port.NewCells()
+		var pair int32 = 1
+		svgasset.SaUnpack(out, scratchN, scratchA, scratchT, ss, sv)
+		for pair < port.CellsLen(selected) {
+			var target int32 = port.CellsAt(selected, pair)
+			var source int32 = port.CellsAt(selected, pair+1)
+			var p int32 = 0
+			if dom.NodeAt(nodes, source, dom.NfKind()) == dom.NkElement() {
+				for p < svgstyle.SsStride() {
+					var word int32 = svgstyle.SsProp(p)
+					var at int32 = svgdata.SdRows[word*2]
+					var n int32 = svgdata.SdRows[(word*2)+1]
+					var name *port.Bytes = port.NewBytes()
+					var value *port.Bytes = port.NewBytes()
+					var k int32 = 0
+					for k < n {
+						port.BytesPush(name, svgdata.SdWords[at+k])
+						k += 1
+					}
+					if p == 12 {
+						port.BytesPush(name, 45)
+						port.BytesPush(name, 120)
+					}
+					var prop int32 = propname.PropertyRow(port.BytesBlob(name), 0, port.BytesLen(name))
+					if prop >= 0 {
+						if p != 12 {
+							port.CellsSet(ss, (((target*svgstyle.SsStride())+p)*6)+5, 0)
+						}
+						if p == 12 {
+							if substitute.SuValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, source, prop, 0, value, port.NewCells()) == 1 {
+								svgstyle.SsCandidate(ss, sv, target, p, port.BytesBlob(value), 20, 0, 0)
+							}
+						} else {
+							substitute.SuText(style, index, nodes, cnames, ctext, cdt, cdx, cdb, source, prop, value)
+							svgstyle.SsCandidate(ss, sv, target, p, port.BytesBlob(value), 20, 0, 0)
+						}
+					}
+					p += 1
+				}
+			}
+			pair += 2
+		}
+		svgasset.SaRestyle(out, own, oa, ot, ss, sv)
+	}
 	return svgasset.SaContextSet(out, 1, base, port.NewCells(), port.NewCells(), port.NewCells())
+}
+
+func SlInline(nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32, base []byte, out *port.Cells) int32 {
+	return SlStyled(nodes, attrs, text, root, base, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewBytes(), port.NewCells(), port.NewCells(), out)
 }

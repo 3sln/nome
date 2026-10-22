@@ -8,7 +8,7 @@ import (
 	"nome/port"
 )
 
-var sdWords [841]int32 = [841]int32{
+var SdWords [841]int32 = [841]int32{
 	115, 118, 103, 104, 116, 116, 112, 58, 47, 47, 119, 119, 119, 46, 119, 51,
 	46, 111, 114, 103, 47, 50, 48, 48, 48, 47, 115, 118, 103, 104, 116, 116,
 	112, 58, 47, 47, 119, 119, 119, 46, 119, 51, 46, 111, 114, 103, 47, 49,
@@ -64,7 +64,7 @@ var sdWords [841]int32 = [841]int32{
 	116, 121, 118, 97, 114, 97, 117, 116, 111,
 }
 
-var sdRows [250]int32 = [250]int32{
+var SdRows [250]int32 = [250]int32{
 	0, 3, 3, 26, 29, 28, 57, 36, 93, 29, 122, 3, 125, 5, 130, 3,
 	133, 2, 135, 2, 137, 4, 141, 4, 145, 7, 152, 6, 158, 6, 164, 6,
 	170, 5, 175, 6, 181, 7, 188, 19, 207, 4, 211, 8, 219, 8, 227, 8,
@@ -590,13 +590,13 @@ func SdIs(text *port.Cells, at int32, n int32, word int32) int32 {
 	if n > (port.CellsLen(text) - at) {
 		return 0
 	}
-	if n != sdRows[(word*2)+1] {
+	if n != SdRows[(word*2)+1] {
 		return 0
 	}
-	var start int32 = sdRows[word*2]
+	var start int32 = SdRows[word*2]
 	var i int32 = 0
 	for i < n {
-		if port.CellsAt(text, at+i) != sdWords[start+i] {
+		if port.CellsAt(text, at+i) != SdWords[start+i] {
 			return 0
 		}
 		i += 1
@@ -611,13 +611,13 @@ func SdBlobIs(b []byte, at int32, n int32, word int32) int32 {
 	if n > (port.BlobLen(b) - at) {
 		return 0
 	}
-	if n != sdRows[(word*2)+1] {
+	if n != SdRows[(word*2)+1] {
 		return 0
 	}
-	var start int32 = sdRows[word*2]
+	var start int32 = SdRows[word*2]
 	var i int32 = 0
 	for i < n {
-		if port.BlobU8(b, at+i) != sdWords[start+i] {
+		if port.BlobU8(b, at+i) != SdWords[start+i] {
 			return 0
 		}
 		i += 1
@@ -699,9 +699,9 @@ func SdAttr(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, wo
 }
 
 func SdFoldIs(b []byte, at int32, n int32, word int32) int32 {
-	var start int32 = sdRows[word*2]
+	var start int32 = SdRows[word*2]
 	var i int32 = 0
-	if n != sdRows[(word*2)+1] {
+	if n != SdRows[(word*2)+1] {
 		return 0
 	}
 	if (at < 0) || (n > (port.BlobLen(b) - at)) {
@@ -709,7 +709,7 @@ func SdFoldIs(b []byte, at int32, n int32, word int32) int32 {
 	}
 	for i < n {
 		var a int32 = port.BlobU8(b, at+i)
-		var c int32 = sdWords[start+i]
+		var c int32 = SdWords[start+i]
 		if (a >= 65) && (a <= 90) {
 			a += 32
 		}

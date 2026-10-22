@@ -467,7 +467,7 @@ public final class Document {
                 result=nome.Resolveloop.rsDiscoverAsset(im.info,nome.Port.bytesBlob(url),rows,names,i,svgSources);
             } else if (cmd==nome.Resolveloop.rsBuildInline()) {
                 nome.Port.Cells info=nome.Port.newCells(); nome.Port.Bytes kind=nome.Port.newBytes();
-                nome.Resolveloop.rsInlineAsset(nodes,attrs,text,rows,i,base,info,kind); im=bindImage(info,kind); imgByURL.put(u,im);
+                nome.Resolveloop.rsInlineAsset(nodes,attrs,text,rows,i,base,style,styleIndex,cnames,ctext,cdt,cw[3],cw[4],info,kind); im=bindImage(info,kind); imgByURL.put(u,im);
             } else if (cmd==nome.Resolveloop.rsLinkImages()) {
                 for (nome.Image picture : images.values()) nome.Resolveloop.rsLinkAsset(picture.info,svgSources);
             } else if (cmd==nome.Resolveloop.rsAttachImage()) {

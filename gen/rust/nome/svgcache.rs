@@ -4,7 +4,7 @@
 use crate::nome::svgasset::*;
 
 pub fn sc_parser_version() -> i32 {
-    return 2;
+    return 3;
 }
 pub fn sc_capacity() -> i32 {
     return 1048576;

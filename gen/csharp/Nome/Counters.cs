@@ -997,14 +997,16 @@ public static class Counters {
         // CSS in `out`. Answers how many rules it wrote.
         nome.Port.CellsDrop(@out, 0);
         int n = Dom.NodeCount(nodes);
-        int rules = 0;
+        int rules = Svghints.ShSheet(nodes, attrs, text, @out);
+        int reversed = 0;
         int el = 0;
         while (el < n) {
             if (LhIsOl(nodes, el) == 1) {
                 if (LhAttr(nodes, attrs, text, el, 7) >= 0) {
-                    if (rules == 0) {
+                    if (reversed == 0) {
                         LhPushFrag(@out, 8);
-                        rules = 1;
+                        reversed = 1;
+                        rules += 1;
                     }
                 }
             }

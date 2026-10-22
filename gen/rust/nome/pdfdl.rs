@@ -2153,7 +2153,7 @@ pub(crate) fn pd_vector_form(images: &mut crate::port::Cells, id: i32, xobjects:
     pd_n_form(out);
     pw_space(out);
     pw_array_open(out);
-    if pd_image_cell(images, id, 7) == -1 {
+    if (pd_image_cell(images, id, 7) == -1) || (pd_image_cell(images, id, 11) > 0) {
         pw_lu(out, pd_image_cell(images, id, 9));
         pw_space(out);
         pw_lu(out, h - pd_image_cell(images, id, 12));

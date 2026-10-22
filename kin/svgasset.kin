@@ -5,10 +5,10 @@
   (:require [nome.lang :refer [I32 I64 Blob Bytes Cells new-cells new-bytes bytes-push bytes-blob i32 i64]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop blob-u8 blob-len]]
             [nome.xmlread :refer [xr-read]]
-            [nome.dom :refer [node-at nf-start nf-span nf-ns]]
+            [nome.dom :refer [node-at node-count nf-start nf-span nf-ns]]
             [nome.svgdata :refer [sd-is sd-attr sn-svg sn-width sn-height sn-preserve-aspect-ratio]]
             [nome.svgparse :refer [sv-attr-length sv-viewbox sv-aspect]]
-            [nome.svgstyle :refer [ss-build]]
+            [nome.svgstyle :refer [ss-build ss-stride]]
             [nome.svgindex :refer [sx-build sx-magic]]
             [nome.vectorpath :refer [vp-error vp-div]]
             [kin.lang :refer [defn return let set while if do + - * quot rem < > <= >= == != and or]]))
@@ -92,6 +92,7 @@
   (let [^I32 n (cells-at asset 7) ^I32 a (cells-at asset 8) ^I32 t (cells-at asset 9) ^I32 s (cells-at asset 10) ^I32 v (cells-at asset 11)]
     (sa-copy asset 12 n nodes) (sa-copy asset (+ 12 n) a attrs) (sa-copy asset (+ (+ 12 n) a) t text)
     (sa-copy asset (+ (+ (+ 12 n) a) t) s styles) (sa-copy asset (+ (+ (+ (+ 12 n) a) t) s) v values))
+  (if (!= (cells-len styles) (* (* (node-count nodes) (ss-stride)) 6)) (return -1))
   (return (cells-at asset 6)))
 (defn ^:pub ^I32 sa-encode [^Cells asset ^:mut ^Bytes out]
   (let [^:mut ^I32 i 0]
@@ -109,3 +110,12 @@
                       (+ (* (i64 (blob-u8 b (+ i 2))) (i64 65536)) (* (i64 (blob-u8 b (+ i 3))) (i64 16777216))))]
         (if (> v (i64 2147483647)) (cells-push out (i32 (- v (i64 4294967296)))) (cells-push out (i32 v)))
         (set i (+ i 4))))) (return 1))
+
+(defn ^:pub ^I32 sa-restyle [^:mut ^Cells asset ^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values]
+  (let [^Cells rebuilt (new-cells)]
+    (sa-copy asset 0 7 rebuilt)
+    (cells-push rebuilt (cells-len nodes)) (cells-push rebuilt (cells-len attrs)) (cells-push rebuilt (cells-len text))
+    (cells-push rebuilt (cells-len styles)) (cells-push rebuilt (cells-len values))
+    (sa-copy nodes 0 (cells-len nodes) rebuilt) (sa-copy attrs 0 (cells-len attrs) rebuilt) (sa-copy text 0 (cells-len text) rebuilt)
+    (sa-copy styles 0 (cells-len styles) rebuilt) (sa-copy values 0 (cells-len values) rebuilt)
+    (sx-build nodes attrs text rebuilt) (cells-drop asset 0) (sa-copy rebuilt 0 (cells-len rebuilt) asset)) (return 1))

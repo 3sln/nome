@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Production SVG input: four hosts, stored Chrome oracle and PDF vector proof."""
-import argparse, json, os, re, runpy, shutil, tempfile
+import argparse, hashlib, json, os, re, runpy, shutil, tempfile
 from pathlib import Path
 api=runpy.run_path(str(Path(__file__).with_name('acceptance')),run_name='svg_input_api')
 p=argparse.ArgumentParser(description=__doc__)
@@ -13,7 +13,7 @@ work=Path(temp.name) if temp else args.output.resolve();work.mkdir(parents=True,
 manifest=json.loads((api['CORPUS']/'manifest.json').read_text())
 reference=json.loads(api['REFERENCE'].read_text());api['lint'](manifest)
 assert shutil.which('curl'),'HTTP fixture checks require curl'
-server=api['FixtureServer']()
+server=api['FixtureServer'](['svginput/inline-layout.html'])
 served=[]
 class Recording(server.http.RequestHandlerClass):
     def do_GET(self):
@@ -23,7 +23,7 @@ os.environ['NOME_SVG_HTTP']='1';os.environ['NOME_SVG_CACHE_TEST']='1'
 # Functions loaded through runpy keep their original globals dictionary.
 api['nome_pdf'].__globals__['BASE_URL']=server.origin
 try:
-    for name,forms,invocations in [('invoice-svg-logo',1,1),('invoice-svg-sprites',2,4)]:
+    for name,forms,invocations in [('invoice-svg-logo',1,1),('invoice-svg-sprites',2,4),('invoice-inline-svg',1,1)]:
         start=len(served)
         document=next(d for d in manifest['documents'] if d['id']==name)
         folder=work/name;folder.mkdir(exist_ok=True);first=None
@@ -49,9 +49,30 @@ try:
         (folder/'results.json').write_text(json.dumps(result,indent=2)+'\n')
         assert not result['failures'],result
         asset='/assets/svg/'+('logo.svg' if name=='invoice-svg-logo' else 'sprite.svg')
-        assert served[start:].count(asset)>=16,'missing loopback HTTP or warm/reordered jobs'
+        if name!='invoice-inline-svg':assert served[start:].count(asset)>=16,'missing loopback HTTP or warm/reordered jobs'
         print(f'  PASS {name}: four identical PDFs, {forms} Form(s), {invocations} Do, zero Image XObjects; Chrome whole page + RGB; warm/reordered engine and loopback HTTP',flush=True)
         print('  scores:',result,flush=True)
+    layout=json.loads((api['CORPUS']/'svginput/inline-layout-reference.json').read_text())
+    assert layout['chrome']==manifest['chrome'],'supplementary Chrome version pin'
+    document=layout['spec'];source=api['CORPUS']/(document['id']+'.html')
+    assert hashlib.sha256(source.read_bytes()).hexdigest()==layout['sha256'],'supplementary source changed'
+    folder=work/'inline-layout';folder.mkdir(exist_ok=True);first=None
+    for host in ('go','rust','java','csharp'):
+        pdf=folder/(host+'.pdf');data=api['nome_pdf'](drivers,document,pdf,host)
+        if first is None:first=data
+        else:assert first==data,'inline layout host mismatch '+host
+        api['run'](['qpdf','--check',pdf])
+    qdf=folder/'operators.pdf';api['run'](['qpdf','--qdf','--object-streams=disable',folder/'go.pdf',qdf])
+    assert b'/Subtype /Image' not in qdf.read_bytes(),'inline layout rasterized'
+    actual={'pages':api['page_count'](folder/'go.pdf'),'words':api['pdf_words'](folder/'go.pdf'),
+            'rasters':api['raster'](folder/'go.pdf',folder/'actual',manifest['raster']),
+            'regions':api['regions'](folder/'go.pdf',folder/'actual',document)}
+    result=api['compare'](actual,layout,manifest['raster'],0)
+    failures,scores=api['compare_regions'](actual['regions'],layout['regions'],document)
+    result['failures']+=failures;result['regions']=scores
+    (folder/'results.json').write_text(json.dumps(result,indent=2)+'\n')
+    assert not result['failures'],result
+    print('  PASS inline layout: four identical vector PDFs; pinned Chrome sizing, nested viewports, baseline, vertical-align and visible overflow',result,flush=True)
     synthetic=work/'aliases.html'
     synthetic.write_text('<style>@page{size:300px 200px;margin:0}body{margin:0}img{display:block;width:80px;height:40px}</style>'+''.join('<img src="assets/svg/logo.svg?alias='+str(i)+'">' for i in range(3)))
     expected=None

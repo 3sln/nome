@@ -2138,7 +2138,7 @@ public static class Pdfdl {
         PdNForm(@out);
         Pdfwrite.PwSpace(@out);
         Pdfwrite.PwArrayOpen(@out);
-        if (PdImageCell(images, id, 7) == -1) {
+        if ((PdImageCell(images, id, 7) == -1) || (PdImageCell(images, id, 11) > 0)) {
             Pdfwrite.PwLu(@out, PdImageCell(images, id, 9));
             Pdfwrite.PwSpace(@out);
             Pdfwrite.PwLu(@out, h - PdImageCell(images, id, 12));

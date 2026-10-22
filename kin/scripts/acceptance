@@ -119,9 +119,12 @@ def lint(manifest):
 
 
 class FixtureServer:
-    def __init__(self):
+    def __init__(self, supplementary=()):
         # Serve exactly this corpus and its pinned font link. No arbitrary files.
         inventory=set(fingerprint())
+        for name in supplementary:
+            resource_closure(CORPUS/name)
+            inventory.add(name)
         inventory.update(d['manual_reference'] for d in json.loads((CORPUS/'manifest.json').read_text())['documents'] if 'manual_reference' in d)
         class Handler(SimpleHTTPRequestHandler):
             def __init__(self,*args,**kwargs):super().__init__(*args,directory=str(CORPUS),**kwargs)

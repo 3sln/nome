@@ -226,6 +226,9 @@ func SaUnpack(asset *port.Cells, nodes *port.Cells, attrs *port.Cells, text *por
 	SaCopy(asset, (12+n)+a, t, text)
 	SaCopy(asset, ((12+n)+a)+t, s, styles)
 	SaCopy(asset, (((12+n)+a)+t)+s, v, values)
+	if port.CellsLen(styles) != ((dom.NodeCount(nodes) * svgstyle.SsStride()) * 6) {
+		return -1
+	}
 	return port.CellsAt(asset, 6)
 }
 
@@ -262,5 +265,24 @@ func SaDecode(b []byte, out *port.Cells) int32 {
 		}
 		i += 4
 	}
+	return 1
+}
+
+func SaRestyle(asset *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells) int32 {
+	var rebuilt *port.Cells = port.NewCells()
+	SaCopy(asset, 0, 7, rebuilt)
+	port.CellsPush(rebuilt, port.CellsLen(nodes))
+	port.CellsPush(rebuilt, port.CellsLen(attrs))
+	port.CellsPush(rebuilt, port.CellsLen(text))
+	port.CellsPush(rebuilt, port.CellsLen(styles))
+	port.CellsPush(rebuilt, port.CellsLen(values))
+	SaCopy(nodes, 0, port.CellsLen(nodes), rebuilt)
+	SaCopy(attrs, 0, port.CellsLen(attrs), rebuilt)
+	SaCopy(text, 0, port.CellsLen(text), rebuilt)
+	SaCopy(styles, 0, port.CellsLen(styles), rebuilt)
+	SaCopy(values, 0, port.CellsLen(values), rebuilt)
+	svgindex.SxBuild(nodes, attrs, text, rebuilt)
+	port.CellsDrop(asset, 0)
+	SaCopy(rebuilt, 0, port.CellsLen(rebuilt), asset)
 	return 1
 }

@@ -1945,7 +1945,7 @@
     (let [^I32 obj (pw-open out xref)]
       (pw-dict-open out) (pw-space out) (pd-n-form out) (pw-space out)
       (pw-array-open out)
-      (if (== (pd-image-cell images id 7) -1)
+      (if (or (== (pd-image-cell images id 7) -1) (> (pd-image-cell images id 11) 0))
         (do (pw-lu out (pd-image-cell images id 9)) (pw-space out)
             (pw-lu out (- h (pd-image-cell images id 12))) (pw-space out)
             (pw-lu out (pd-image-cell images id 11)) (pw-space out)

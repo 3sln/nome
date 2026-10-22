@@ -48,6 +48,8 @@ public final class Svginline {
         if (el == wanted) {
             nome.Port.cellsSet(selected, 0, made);
         }
+        nome.Port.cellsPush(selected, made);
+        nome.Port.cellsPush(selected, el);
         if (kind == Dom.nkElement()) {
             int a = Dom.nodeAt(nodes, el, Dom.nfAttrs());
             int child = Dom.nodeAt(nodes, el, Dom.nfFirst());
@@ -80,7 +82,7 @@ public final class Svginline {
         }
         return at;
     }
-    public static int slInline(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int root, byte[] base, nome.Port.Cells out) {
+    public static int slStyled(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int root, byte[] base, nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells out) {
         nome.Port.cellsDrop(out, 0);
         if (slRoot(nodes, root) == 0) {
             return 0;
@@ -108,6 +110,58 @@ public final class Svginline {
         if (Svgasset.saPack(own, oa, ot, nome.Port.cellsAt(selected, 0), out) == 0) {
             return 0;
         }
+        if (nome.Port.cellsLen(style) > 0) {
+            nome.Port.Cells ss = nome.Port.newCells();
+            nome.Port.Cells sv = nome.Port.newCells();
+            nome.Port.Cells scratchN = nome.Port.newCells();
+            nome.Port.Cells scratchA = nome.Port.newCells();
+            nome.Port.Cells scratchT = nome.Port.newCells();
+            int pair = 1;
+            Svgasset.saUnpack(out, scratchN, scratchA, scratchT, ss, sv);
+            while (pair < nome.Port.cellsLen(selected)) {
+                int target = nome.Port.cellsAt(selected, pair);
+                int source = nome.Port.cellsAt(selected, pair + 1);
+                int p = 0;
+                if (Dom.nodeAt(nodes, source, Dom.nfKind()) == Dom.nkElement()) {
+                    while (p < Svgstyle.ssStride()) {
+                        int word = Svgstyle.ssProp(p);
+                        int at = Svgdata.SD_ROWS[word * 2];
+                        int n = Svgdata.SD_ROWS[(word * 2) + 1];
+                        nome.Port.Bytes name = nome.Port.newBytes();
+                        nome.Port.Bytes value = nome.Port.newBytes();
+                        int k = 0;
+                        while (k < n) {
+                            nome.Port.bytesPush(name, Svgdata.SD_WORDS[at + k]);
+                            k += 1;
+                        }
+                        if (p == 12) {
+                            nome.Port.bytesPush(name, 45);
+                            nome.Port.bytesPush(name, 120);
+                        }
+                        int prop = Propname.propertyRow(nome.Port.bytesBlob(name), 0, nome.Port.bytesLen(name));
+                        if (prop >= 0) {
+                            if (p != 12) {
+                                nome.Port.cellsSet(ss, (((target * Svgstyle.ssStride()) + p) * 6) + 5, 0);
+                            }
+                            if (p == 12) {
+                                if (Substitute.suValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, source, prop, 0, value, nome.Port.newCells()) == 1) {
+                                    Svgstyle.ssCandidate(ss, sv, target, p, nome.Port.bytesBlob(value), 20, 0, 0);
+                                }
+                            } else {
+                                Substitute.suText(style, index, nodes, cnames, ctext, cdt, cdx, cdb, source, prop, value);
+                                Svgstyle.ssCandidate(ss, sv, target, p, nome.Port.bytesBlob(value), 20, 0, 0);
+                            }
+                        }
+                        p += 1;
+                    }
+                }
+                pair += 2;
+            }
+            Svgasset.saRestyle(out, own, oa, ot, ss, sv);
+        }
         return Svgasset.saContextSet(out, 1, base, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells());
+    }
+    public static int slInline(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int root, byte[] base, nome.Port.Cells out) {
+        return slStyled(nodes, attrs, text, root, base, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newBytes(), nome.Port.newCells(), nome.Port.newCells(), out);
     }
 }

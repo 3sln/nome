@@ -322,6 +322,12 @@ public final class Xmlread {
         if (n == 0) {
             return 0;
         }
+        if (Cssnamespace.nqKnown(text, at, n) == 1) {
+            return 7;
+        }
+        if (Cssnamespace.nqKnown(text, at, n) == 3) {
+            return 1;
+        }
         if (Svgdata.sdIs(text, at, n, Svgdata.snSvgUri()) == 1) {
             return 2;
         }
@@ -799,6 +805,12 @@ public final class Xmlread {
                 if ((space == -1) || (Svgdata.sdIs(text, elementNameStart, stop - begin, Svgdata.snXmlns()) == 1)) {
                     return -1;
                 }
+                if (space == 0) {
+                    space = 3;
+                }
+                if (space == 7) {
+                    space = 0;
+                }
                 int el = Dom.newElement(nodes, localdest, stop - elementLocal, Tags.tagId(text, localdest, stop - elementLocal), space);
                 int a = 0;
                 if (nome.Port.cellsLen(stack) == 0) {
@@ -826,6 +838,11 @@ public final class Xmlread {
                         }
                         if (ans == -1) {
                             return -1;
+                        }
+                        if (ans == 7) {
+                            ans = -7;
+                        } else if (ans == 1) {
+                            ans = -8;
                         }
                         if (ans == 4) {
                             ans = 1;

@@ -877,10 +877,19 @@ func cwSheetMatch(cel *port.Cells, cmt *port.Cells, kept *port.Cells, rules *por
 			for j < acount {
 				var t int32 = port.CellsAt(ix, astart+j)
 				CwBucketAdd(bt, bl, size, selectors.SelKeyType(), selectors.SelTokenKey(b, toks, port.CellsAt(sels, t+1), 1), o)
+				if port.CellsAt(sels, t+2) != 100 {
+					CwBucketAdd(bt, bl, size, 3, selectors.SelTokenKey(b, toks, port.CellsAt(sels, t+1), 0), o)
+				}
 				j += 1
 			}
 		} else {
 			CwBucketAdd(bt, bl, size, port.CellsAt(skey, 0), port.CellsAt(skey, 1), o)
+			if port.CellsAt(skey, 0) == selectors.SelKeyType() {
+				var typed int32 = port.CellsAt(ix, row+3)
+				if port.CellsAt(sels, typed+2) != 100 {
+					CwBucketAdd(bt, bl, size, 3, selectors.SelTokenKey(b, toks, port.CellsAt(sels, typed+1), 0), o)
+				}
+			}
 		}
 		o += 1
 	}
@@ -891,9 +900,13 @@ func cwSheetMatch(cel *port.Cells, cmt *port.Cells, kept *port.Cells, rules *por
 		var idk int32 = CwElKey(cel, p, 1)
 		var cs int32 = CwElKey(cel, p, 2)
 		var cn int32 = CwElKey(cel, p, 3)
+		var typekind int32 = 3
+		if dom.NodeAt(nodes, el, dom.NfNs()) == dom.NsHtml() {
+			typekind = selectors.SelKeyType()
+		}
 		port.CellsDrop(cur, 0)
 		port.CellsPush(cur, CwBucketHead(bt, size, selectors.SelKeyAny(), -1))
-		port.CellsPush(cur, CwBucketHead(bt, size, selectors.SelKeyType(), CwElKey(cel, p, 0)))
+		port.CellsPush(cur, CwBucketHead(bt, size, typekind, CwElKey(cel, p, 0)))
 		if idk >= 0 {
 			port.CellsPush(cur, CwBucketHead(bt, size, selectors.SelKeyId(), idk))
 		}
