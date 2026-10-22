@@ -40,7 +40,6 @@ import (
 	"nome/computed"
 	"nome/csstokens"
 	"nome/display"
-	"nome/marker"
 	"nome/docurl"
 	"nome/dom"
 	"nome/expand"
@@ -48,6 +47,7 @@ import (
 	"nome/graphemes"
 	"nome/linebreak"
 	"nome/logical"
+	"nome/marker"
 	nomeapi "nome/nome"
 	"nome/normalize"
 	"nome/port"
@@ -62,12 +62,13 @@ import (
 	"nome/tokens"
 	"nome/tree"
 	"nome/url"
+	"nome/vectorref"
 	"nome/wm"
 	"nome/words"
 )
 
 type opts struct {
-	stage  string
+	stage string
 	// pseudo names a PSEUDO-ELEMENT, and `--stage=winner` then answers what
 	// the cascade decided for it rather than for the element. A corpus case
 	// carries the name (`"pseudo": "before"`) and nothing else changes: same
@@ -361,6 +362,18 @@ func main() {
 	src, err := os.ReadFile(o.input)
 	if err != nil {
 		die(err.Error())
+	}
+
+	if o.stage == "vector" {
+		out := port.NewCells()
+		if vectorref.VrPdf(src, out) != 1 {
+			die("vector fixture refused")
+		}
+		fmt.Print(port.CellsLen(out))
+		for i := int32(0); i < port.CellsLen(out); i++ {
+			fmt.Printf(" %d", port.CellsAt(out, i))
+		}
+		return
 	}
 
 	var cfg *nomeapi.Config

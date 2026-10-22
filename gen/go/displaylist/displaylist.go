@@ -180,7 +180,7 @@ func DlClips(tape *port.Cells) int32 {
 	var at int32 = 0
 	var depth int32 = 0
 	for at < n {
-		if DlOp(tape, at) == DlClipPush() {
+		if (DlOp(tape, at) == DlClipPush()) || (DlOp(tape, at) == DlCurveClip()) {
 			depth += 1
 		}
 		if DlOp(tape, at) == DlClipPop() {
@@ -586,7 +586,7 @@ func Probe(tape *port.Cells, path *port.Cells, edges *port.Cells) int32 {
 			acc = (acc * 31) + (DlImageX(tape, at) + 1)
 			acc = (acc * 31) + (DlImageH(tape, at) + 1)
 		}
-		if DlOp(tape, at) == DlClipPush() {
+		if (DlOp(tape, at) == DlClipPush()) || (DlOp(tape, at) == DlCurveClip()) {
 			acc = (acc * 31) + (DlClipRule(tape, at) + 1)
 			acc = (acc * 31) + (DlClipPathLen(tape, at) + 1)
 		}
@@ -632,7 +632,7 @@ func DlPruneEmptyClips(tape *port.Cells, out *port.Cells) int32 {
 		var keep int32 = 0
 		for at < n {
 			var skip int32 = 0
-			if DlOp(out, at) == DlClipPush() {
+			if (DlOp(out, at) == DlClipPush()) || (DlOp(out, at) == DlCurveClip()) {
 				var nx int32 = DlNext(out, at)
 				if nx < n {
 					if DlOp(out, nx) == DlClipPop() {
@@ -783,4 +783,77 @@ func DlPutOwner(tape *port.Cells, owner int32) int32 {
 	port.CellsPush(tape, 1)
 	port.CellsPush(tape, owner)
 	return 0
+}
+
+func DlCurve() int32 {
+	return 10
+}
+
+func DlStroke() int32 {
+	return 11
+}
+
+func DlCurveClip() int32 {
+	return 12
+}
+
+func DlTransform() int32 {
+	return 13
+}
+
+func DlUntransform() int32 {
+	return 14
+}
+
+func DlPutCurve(tape *port.Cells, rule int32, space int32, colour int32, path *port.Cells) int32 {
+	port.CellsPush(tape, DlCurve())
+	port.CellsPush(tape, 3+port.CellsLen(path))
+	port.CellsPush(tape, rule)
+	port.CellsPush(tape, space)
+	port.CellsPush(tape, colour)
+	dlCopy(path, tape)
+	return 1
+}
+
+func DlPutStroke(tape *port.Cells, space int32, colour int32, width int32, linecap int32, join int32, miter int32, offset int32, dash *port.Cells, path *port.Cells) int32 {
+	// space, colour, width, linecap, join, Q16 miter, offset, dash count,
+	// dash lengths, path. All distances use vectorpath's 1/1024 px.
+	port.CellsPush(tape, DlStroke())
+	port.CellsPush(tape, (8+port.CellsLen(dash))+port.CellsLen(path))
+	port.CellsPush(tape, space)
+	port.CellsPush(tape, colour)
+	port.CellsPush(tape, width)
+	port.CellsPush(tape, linecap)
+	port.CellsPush(tape, join)
+	port.CellsPush(tape, miter)
+	port.CellsPush(tape, offset)
+	port.CellsPush(tape, port.CellsLen(dash))
+	dlCopy(dash, tape)
+	dlCopy(path, tape)
+	return 1
+}
+
+func DlPutCurveClip(tape *port.Cells, rule int32, path *port.Cells) int32 {
+	port.CellsPush(tape, DlCurveClip())
+	port.CellsPush(tape, 1+port.CellsLen(path))
+	port.CellsPush(tape, rule)
+	dlCopy(path, tape)
+	return 1
+}
+
+func DlPutTransform(tape *port.Cells, matrix *port.Cells) int32 {
+	if port.CellsLen(matrix) != 6 {
+		return 0
+	}
+	// a,b,c,d are Q16; e,f are vectorpath distances. Scoped q/Q.
+	port.CellsPush(tape, DlTransform())
+	port.CellsPush(tape, 6)
+	dlCopy(matrix, tape)
+	return 1
+}
+
+func DlPutUntransform(tape *port.Cells) int32 {
+	port.CellsPush(tape, DlUntransform())
+	port.CellsPush(tape, 0)
+	return 1
 }

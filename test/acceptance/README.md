@@ -100,6 +100,9 @@ Each new graphic also has a fixed 288-dpi RGB region, with no averaging,
 alignment or rescaling. RGB MAE and ink-normalized differences catch damaged
 thin bars and equal-luminance colour substitutions. The reference stores
 compressed region pixels alongside the original whole-page gray ink grids.
+Page, coordinates, size, DPI and thresholds are pinned with each region;
+`--verify` rejects changed descriptors before rendering, even when pixels or
+dimensions happen to match.
 
 All repo Chrome launches disable `MacAppCodeSignClone` to prevent macOS
 update-preservation bundle clones. Acceptance and warm benchmark modes reuse

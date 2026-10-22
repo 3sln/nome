@@ -339,6 +339,14 @@ fn main() {
         Err(e) => die(&format!("{}", e)),
     };
 
+    if o.stage == "vector" {
+        let mut out = port::Cells::new();
+        if nome::vectorref::vr_pdf(src.as_bytes(), &mut out) != 1 { die("vector fixture refused"); }
+        print!("{}", port::cells_len(&out));
+        for i in 0..port::cells_len(&out) { print!(" {}", port::cells_at(&out, i)); }
+        return;
+    }
+
     // `Config::default()` IS HOW AN EMBEDDER GETS NO USER-AGENT SHEET, which
     // the Rust half says in as many words; the Go half spells the same thing
     // as a composite literal.

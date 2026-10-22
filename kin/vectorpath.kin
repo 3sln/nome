@@ -1,0 +1,165 @@
+;; D1147: backend-neutral curves. Coordinates are signed 1/1024 CSS px;
+;; ratios are Q16. Geometry is quantized once, after parsing/arc conversion.
+;; A path is a length-prefixed tape: move(1,2,x,y), line(2,2,x,y),
+;; cubic(3,6,x1,y1,x2,y2,x,y), close(4,0). Subpaths remain explicit.
+;; Bounds are control-hull bounds, conservatively expanded for strokes.
+(ns nome.vectorpath
+  (:require [nome.lang :refer [I32 I64 Cells i32 i64]]
+            [nome.port :refer [cells-at cells-len cells-push cells-drop]]
+            [kin.lang :refer [defn return let set while if do comment
+                              + - * quot rem < > <= >= == != and or]]))
+(defn ^:pub ^I32 vp-one [] (return 1024))
+(defn ^:pub ^I32 vp-limit [] (return 134217728))
+(defn ^:pub ^I32 vp-error [] (return 2147483647))
+(defn ^:pub ^I32 vp-abs [^I32 n]
+  (if (< n -134217728) (return (vp-error)))
+  (if (< n 0) (return (- 0 n))) (return n))
+(defn ^:pub ^I32 vp-narrow [^I64 n]
+  (if (or (> n (i64 134217728)) (< n (i64 -134217728)))
+    (return (vp-error)))
+  (return (i32 n)))
+(defn ^:pub ^I32 vp-div [^I64 n ^I64 d]
+  (comment "Checked half-away rounding; callers bound products below 2^62.")
+  (if (<= d (i64 0)) (return (vp-error)))
+  (if (or (> n (i64 4611686018427387903))
+          (< n (i64 -4611686018427387903))) (return (vp-error)))
+  (if (< n (i64 0))
+    (return (vp-narrow (- (i64 0) (quot (+ (- (i64 0) n) (quot d (i64 2))) d)))))
+  (return (vp-narrow (quot (+ n (quot d (i64 2))) d))))
+(defn ^:pub ^I32 vp-add [^I32 a ^I32 b]
+  (if (or (== a (vp-error)) (== b (vp-error))) (return (vp-error)))
+  (return (vp-narrow (+ (i64 a) (i64 b)))))
+(defn ^:pub ^I32 vp-mul [^I32 a ^I32 b ^I32 d]
+  (if (or (== a (vp-error)) (== b (vp-error))) (return (vp-error)))
+  (return (vp-div (* (i64 a) (i64 b)) (i64 d))))
+(defn ^:pub ^I32 vp-move [^:mut ^Cells p ^I32 x ^I32 y]
+  (cells-push p 1) (cells-push p 2) (cells-push p x) (cells-push p y)
+  (return 1))
+(defn ^:pub ^I32 vp-line [^:mut ^Cells p ^I32 x ^I32 y]
+  (cells-push p 2) (cells-push p 2) (cells-push p x) (cells-push p y)
+  (return 1))
+(defn ^:pub ^I32 vp-cubic [^:mut ^Cells p ^I32 a ^I32 b ^I32 c ^I32 d ^I32 x ^I32 y]
+  (cells-push p 3) (cells-push p 6)
+  (cells-push p a) (cells-push p b) (cells-push p c) (cells-push p d)
+  (cells-push p x) (cells-push p y) (return 1))
+(defn ^:pub ^I32 vp-close [^:mut ^Cells p]
+  (cells-push p 4) (cells-push p 0) (return 1))
+(defn ^:pub ^I32 vp-valid [^Cells p ^I32 from ^I32 count]
+  (if (or (< from 0) (> from (cells-len p))) (return 0))
+  (if (or (< count 0) (> count (- (cells-len p) from))) (return 0))
+  (let [^I32 end (+ from count) ^:mut ^I32 at from ^:mut ^I32 have 0]
+    (while (< at end)
+      (do (if (> (+ at 2) end) (return 0))
+          (let [^I32 op (cells-at p at) ^I32 n (cells-at p (+ at 1))]
+            (if (== op 1) (set have 1))
+            (if (== have 0) (return 0))
+            (if (or (< op 1) (> op 4)) (return 0))
+            (if (or (and (<= op 2) (!= n 2))
+                    (or (and (== op 3) (!= n 6)) (and (== op 4) (!= n 0)))) (return 0))
+            (if (> (+ (+ at 2) n) end) (return 0))
+            (let [^:mut ^I32 i 0]
+              (while (< i n)
+                (do (let [^I32 v (cells-at p (+ (+ at 2) i))]
+                      (if (or (> v (vp-limit)) (< v (- 0 (vp-limit)))) (return 0)))
+                    (set i (+ i 1)))))
+            (set at (+ (+ at 2) n)))))
+    (return 1)))
+(defn ^:pub ^I32 vp-quadratic [^:mut ^Cells p ^I32 x ^I32 y ^I32 qx ^I32 qy ^I32 ex ^I32 ey]
+  (let [^I32 a (vp-div (+ (i64 x) (* (i64 2) (i64 qx))) (i64 3))
+        ^I32 b (vp-div (+ (i64 y) (* (i64 2) (i64 qy))) (i64 3))
+        ^I32 c (vp-div (+ (i64 ex) (* (i64 2) (i64 qx))) (i64 3))
+        ^I32 d (vp-div (+ (i64 ey) (* (i64 2) (i64 qy))) (i64 3))]
+    (if (or (or (== a (vp-error)) (== b (vp-error)))
+            (or (== c (vp-error)) (== d (vp-error)))) (return 0))
+    (return (vp-cubic p a b c d ex ey))))
+(defn ^:pub ^I32 vp-transform [^Cells m ^I32 offset ^I32 x ^I32 y ^I32 axis]
+  (comment "Q16 matrix, translations at path precision. Input/product guards")
+  (comment "make both multiply-adds <2^56, before any I64 operation.")
+  (if (or (> (vp-abs x) (vp-limit)) (> (vp-abs y) (vp-limit))) (return (vp-error)))
+  (let [^I32 a (cells-at m (+ offset axis))
+        ^I32 c (cells-at m (+ (+ offset axis) 2))
+        ^I32 e (cells-at m (+ (+ offset axis) 4))]
+    (if (or (> (vp-abs a) (vp-limit)) (or (> (vp-abs c) (vp-limit)) (> (vp-abs e) (vp-limit)))) (return (vp-error)))
+    (let [^I32 part (vp-div (+ (* (i64 a) (i64 x)) (* (i64 c) (i64 y))) (i64 65536))]
+      (return (vp-add part e)))))
+(defn ^:pub ^I32 vp-stroke-pad [^I32 width ^I32 linecap ^I32 join ^I32 miter]
+  (comment "Conservative hull expansion; square caps need sqrt(2)*halfwidth.")
+  (if (or (< width 0) (> width (vp-limit))) (return (vp-error)))
+  (if (or (or (< linecap 0) (> linecap 2)) (or (or (< join 0) (> join 2)) (< miter 65536))) (return (vp-error)))
+  (let [^:mut ^I32 factor 65536]
+    (if (== linecap 2) (set factor 92682))
+    (if (and (== join 0) (> miter factor)) (set factor miter))
+    (if (> factor (vp-limit)) (return (vp-error)))
+    (return (vp-narrow (quot (+ (* (i64 width) (i64 factor)) (i64 131071)) (i64 131072))))))
+(defn ^:pub ^I32 vp-dash-period [^Cells dash]
+  (let [^:mut ^I64 sum (i64 0) ^:mut ^I32 i 0 ^I32 n (cells-len dash)]
+    (while (< i n)
+      (do (let [^I32 v (cells-at dash i)]
+            (if (or (< v 0) (> v (vp-limit))) (return (vp-error)))
+            (set sum (+ sum (i64 v)))
+            (if (> sum (i64 134217728)) (return (vp-error))))
+          (set i (+ i 1))))
+    (if (== (rem n 2) 1) (set sum (* sum (i64 2))))
+    (return (vp-narrow sum))))
+(defn ^:pub ^I32 vp-dash-phase [^I32 offset ^I32 period]
+  (if (<= period 0) (return 0))
+  (let [^I32 phase (rem offset period)]
+    (if (< phase 0) (return (+ phase period))) (return phase)))
+(defn ^:pub ^I32 vp-compose [^Cells left ^Cells right ^:mut ^Cells out]
+  (comment "Composition left(right(p)), retaining the CTM for native strokes.")
+  (cells-drop out 0)
+  (if (or (!= (cells-len left) 6) (!= (cells-len right) 6)) (return 0))
+  (let [^:mut ^I32 i 0]
+    (while (< i 6)
+      (do (if (or (> (vp-abs (cells-at left i)) (vp-limit))
+                  (> (vp-abs (cells-at right i)) (vp-limit))) (return 0))
+          (set i (+ i 1)))))
+  (let [^:mut ^I32 col 0]
+    (while (< col 2)
+      (do (let [^:mut ^I32 row 0]
+            (while (< row 2)
+              (do (let [^I32 a (cells-at left row) ^I32 c (cells-at left (+ row 2))
+                        ^I32 b (cells-at right (* col 2)) ^I32 d (cells-at right (+ (* col 2) 1))
+                        ^I32 value (vp-div (+ (* (i64 a) (i64 b)) (* (i64 c) (i64 d))) (i64 65536))]
+                    (if (== value (vp-error)) (do (cells-drop out 0) (return 0)))
+                    (cells-push out value))
+                  (set row (+ row 1)))))
+          (set col (+ col 1)))))
+  (let [^I32 x (cells-at right 4) ^I32 y (cells-at right 5)
+        ^I32 ex (vp-transform left 0 x y 0) ^I32 ey (vp-transform left 0 x y 1)]
+    (if (or (== ex (vp-error)) (== ey (vp-error))) (do (cells-drop out 0) (return 0)))
+    (cells-push out ex) (cells-push out ey))
+  (return 1))
+(defn ^:pub ^I32 vp-bounds [^Cells p ^I32 pad ^:mut ^Cells out]
+  (cells-drop out 0)
+  (let [^I32 n (cells-len p)]
+    (if (or (== n 0) (or (< pad 0) (== (vp-valid p 0 n) 0))) (return 0))
+    (let [^:mut ^I32 minx (vp-limit) ^:mut ^I32 miny (vp-limit)
+          ^:mut ^I32 maxx (- 0 (vp-limit)) ^:mut ^I32 maxy (- 0 (vp-limit))
+          ^:mut ^I32 at 0]
+      (while (< at n)
+        (do (let [^I32 commandcells (cells-at p (+ at 1)) ^:mut ^I32 i 0]
+              (while (< i commandcells)
+                (do (let [^I32 x (cells-at p (+ at 2 i)) ^I32 y (cells-at p (+ at 3 i))]
+                      (if (< x minx) (set minx x)) (if (> x maxx) (set maxx x))
+                      (if (< y miny) (set miny y)) (if (> y maxy) (set maxy y)))
+                    (set i (+ i 2))))
+              (set at (+ at 2 commandcells)))))
+      (let [^I32 x0 (vp-add minx (- 0 pad)) ^I32 y0 (vp-add miny (- 0 pad))
+            ^I32 x1 (vp-add maxx pad) ^I32 y1 (vp-add maxy pad)]
+        (if (or (or (== x0 (vp-error)) (== y0 (vp-error))) (or (== x1 (vp-error)) (== y1 (vp-error)))) (return 0))
+        (cells-push out x0) (cells-push out y0) (cells-push out x1) (cells-push out y1)))
+    (return 1)))
+(defn ^:pub ^I32 vp-local-tolerance [^Cells m ^I32 wanted]
+  (comment "An output L-infinity error budget, pulled through the CTM's")
+  (comment "maximum absolute row sum. Floor rather than round a budget up.")
+  (if (or (!= (cells-len m) 6) (or (< wanted 1) (> wanted (vp-limit)))) (return 0))
+  (let [^I32 a (vp-abs (cells-at m 0)) ^I32 b (vp-abs (cells-at m 1))
+        ^I32 c (vp-abs (cells-at m 2)) ^I32 d (vp-abs (cells-at m 3))]
+    (if (or (or (> a (vp-limit)) (> b (vp-limit))) (or (> c (vp-limit)) (> d (vp-limit)))) (return 0))
+    (let [^:mut ^I32 norm (+ a c)]
+      (if (> (+ b d) norm) (set norm (+ b d)))
+      (if (== norm 0) (return wanted))
+      (let [^I64 answer (quot (* (i64 wanted) (i64 65536)) (i64 norm))]
+        (if (> answer (i64 134217728)) (return (vp-limit)))
+        (return (i32 answer))))))

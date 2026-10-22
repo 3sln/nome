@@ -224,7 +224,7 @@ def regions(pdf, target, document):
         assert m, 'unexpected RGB raster'
         w,h=map(int,m.groups());pixels=data[m.end():]
         assert len(pixels)==w*h*3 and w==round(region['width']*scale) and h==round(region['height']*scale), 'truncated region'
-        result.append({'width':w,'height':h,'rgb':base64.b64encode(zlib.compress(pixels)).decode()})
+        result.append({'width':w,'height':h,'spec':dict(region),'rgb':base64.b64encode(zlib.compress(pixels)).decode()})
     return result
 
 
@@ -233,6 +233,8 @@ def compare_regions(actual,expected,document):
     specs=document.get('regions',[])
     if len(actual)!=len(specs) or len(expected)!=len(specs):return ['region inventory'],scores
     for a,b,spec in zip(actual,expected,specs):
+        if a.get('spec')!=spec or b.get('spec')!=spec:
+            failures.append('region settings');continue
         aa=zlib.decompress(base64.b64decode(a['rgb']));bb=zlib.decompress(base64.b64decode(b['rgb']))
         assert len(aa)==a['width']*a['height']*3 and len(bb)==b['width']*b['height']*3, 'malformed region'
         if (a['width'],a['height'])!=(b['width'],b['height']):failures.append('region size');continue
@@ -303,10 +305,12 @@ def comparator_controls(manifest):
     represented['words'].pop()
     assert 'text' in compare(represented,source,settings,0,permitted)['failures'], 'text allowance hid a missing body word'
     def patch(rgb):
-        return [{'width':8,'height':8,'rgb':base64.b64encode(zlib.compress(rgb)).decode()}]
-    spec={'regions':[{'max_mae':0.025,'max_ink_diff':0.2}]}
+        return [{'width':8,'height':8,'spec':dict(spec['regions'][0]),'rgb':base64.b64encode(zlib.compress(rgb)).decode()}]
+    spec={'regions':[{'x':0,'max_mae':0.025,'max_ink_diff':0.2}]}
     bars=bytes([0,0,0]+[255,255,255]*7)*8
     assert not compare_regions(patch(bars),patch(bars),spec)[0], 'identical RGB rejected'
+    stale=patch(bars);stale[0]['spec']['x']=1
+    assert 'region settings' in compare_regions(stale,patch(bars),spec)[0], 'stale graphic-region coordinates accepted'
     assert compare_regions(patch(bytes([255])*192),patch(bars),spec)[0], 'thin bars disappeared'
     assert compare_regions(patch(bytes([255,0,0])*64),patch(bytes([0,130,0])*64),spec)[0], 'equal-luminance colour damage hidden'
     broken_pin=copy.deepcopy(manifest);broken_pin['fonts'][0]['sha256']='0'*64
@@ -327,7 +331,7 @@ class Chrome:
         binary=next((shutil.which(p) for p in candidates if p and shutil.which(p)),None)
         if not binary: raise RuntimeError('Chrome missing; set NOME_CHROME, or use --verify/--self')
         if not shutil.which('node'): raise RuntimeError('Node with built-in WebSocket required')
-        self.version=run([binary,'--version']).decode().strip()
+        self.version=run([binary,'--disable-features=MacAppCodeSignClone','--version']).decode().strip()
         (work/'chrome-profile/DevToolsActivePort').unlink(missing_ok=True)
         self.log=(work/'chrome.log').open('wb')
         self.process=subprocess.Popen([binary,'--disable-features=MacAppCodeSignClone','--headless=new','--disable-gpu','--no-sandbox',
@@ -394,6 +398,9 @@ def main():
         assert references['raster']==manifest['raster'],'raster settings changed: regenerate explicitly'
         assert references['chrome']==manifest['chrome'],'Chrome version pin changed: regenerate explicitly'
         assert set(references['documents'])=={d['id'] for d in manifest['documents']}, 'incomplete reference inventory'
+        for doc in manifest['documents']:
+            region_refs=references['documents'][doc['id']].get('regions',[])
+            assert [r.get('spec') for r in region_refs]==doc.get('regions',[]), 'region settings changed: regenerate Chrome reference explicitly'
         for reference in references['documents'].values():
             assert reference['pages']==len(reference['rasters']) and reference['words'], 'incomplete reference document'
             for page in reference['rasters']:

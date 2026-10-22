@@ -127,7 +127,7 @@ echo "  === 2 & 3. per-process nome and Chrome (CDP, full job), interleaved one 
 if [ -z "$CHROME" ]; then
   echo "  SKIP no headless Chrome/Chromium found -- per-process/Chrome arms skipped"
 else
-  echo "  chrome: $("$CHROME" --version 2>/dev/null || echo "$CHROME")"
+  echo "  chrome: $("$CHROME" --disable-features=MacAppCodeSignClone --version 2>/dev/null || echo "$CHROME")"
   command -v node > /dev/null 2>&1 || { echo "  SKIP node not on PATH (needs it for the CDP arm)"; exit 0; }
   port=$((9400 + ($$ % 300)))
   udata=$(mktemp -d "$work/udata.XXXXXX")

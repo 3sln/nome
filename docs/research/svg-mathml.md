@@ -206,3 +206,178 @@ Three restored comparator mutations turn assertions RED: suppressing RGB
 comparison loses thin bars; replacing recursive fingerprinting with a shallow
 glob loses the nested SVG; disabling checksum validation accepts a damaged
 font pin. Original whole-page/page-count/text negative controls remain.
+
+## Slice 1 contract and numerical method (D1147)
+
+`vectorpath` owns the curve tape and checked arithmetic, control-hull/stroke
+bounds, affine composition/error budgets and dash periods. `svgpath` owns the
+complete command grammar and pen/control history. `svggeom` owns elliptical
+geometry. `pdfdl` consumes the resolved commands directly; `vectorref` is an
+explicit geometry-fixture producer, not an SVG/HTML rendering entry point.
+No production SVG caller is activated by this slice, and the twelve missing
+production documents must continue to fail. Native engine hosts are unchanged;
+the test drivers only read a path Blob, call kin and print the returned bytes.
+
+The path grammar covers absolute/relative M/L/H/V/C/S/Q/T/A/Z, implicit repeats,
+moveto-to-lineto, sign/decimal compact separators, exponents, adjacent arc flags,
+subpath closure and correct independent smooth-control histories. Number
+conversion retains eighteen fractional decimal digits: half a unit at either
+supported binary scale has at most seventeen decimal places, so discarded
+later digits cannot change half-away rounding. This accepts long mantissas
+without wide overflowing significands. Source input is bounded to 1 MiB and
+32768 path cells; geometry/radii/control coordinates are bounded to +/-131072px
+at 1/1024px. Angles use Q16 degrees within the decoder's admitted numeric range.
+The helper reports malformed or unrepresentable paths transactionally. SVG's
+production valid-prefix/error-reporting policy must be supplied when Slice 2
+activates an element caller; this helper alone does not claim that policy.
+
+### Arc construction and bounds
+
+The method follows [SVG's endpoint/radius normalization](https://www.w3.org/TR/SVG11/implnote.html#ArcImplementationNotes),
+with signed sweep selection and absolute radii. A zero radius becomes a line;
+coincident endpoints add nothing. Radius correction preserves the midpoint
+center and the direction pair. The half-chord stays in Q28 rather than first
+rounding to a path unit: near a diameter, losing half a unit can shift a center
+by the square root of the radius. A dedicated law pins that case.
+
+Rotation is reduced to +/-90 degrees, then evaluated by a Q28 Taylor recurrence
+through degree 19, with exact quadrant values. Intermediate products stay below
+2^62; normalized coordinates, roots and division ranges are checked before any
+narrowing. Interval bounds propagate the rotation/division uncertainty through
+center normalization. In particular, a radius-correction decision whose input
+interval crosses lambda=1 includes the possible uncorrected center offset.
+Near-coincident, highly eccentric, extreme-scale or overflow cases that cannot
+meet the supplied budget return refusal, never a fabricated passing bound.
+
+Directions are bisected on the unit circle using integer square roots. For a
+segment of at most 90 degrees, tangent-aligned cubic controls use
+`k = 4/3 tan(theta/4)`. With `c=cos(theta/2)`, its exact squared radial excess is
+
+```
+16 (1-c)^3 / (1+c) * t^2 (1-t)^2 (t-1/2)^2.
+```
+
+Consequently `R*(1-c)^3` is a conservative absolute distance bound for that
+segment. Products in this bound round upward. Add the propagated numerical
+bound before testing the caller's tolerance. Splitting is deterministic and
+bounded to depth 16 and the path-cell cap. The first primitive controls retain
+tangents and the final endpoint is set to the authored fixed-point endpoint.
+Quadratic conversion is exact algebraically, followed by one final half-away
+rounding of each control coordinate. Local tolerance must be obtained from the
+output tolerance and the transform's maximum absolute row sum, rounded down;
+nonuniform scales and reflections are covered by laws. These approximation
+bounds describe the parsed fixed-point input; source coordinate/angle
+quantization is a separate admission error, not hidden inside the cubic bound.
+
+The first native stroke contract is opaque sRGB. Width zero paints nothing;
+invalid cap/join/miter/dash values and nonopaque strokes are refused. The SVG
+producer will normalize zero-only dashes to solid; PDF receives real odd/even
+arrays and a resolved native phase; producers use `vp-dash-phase` for signed
+SVG offsets before building a command. Stroke alpha and paint servers remain part of their
+planned paint slices. Control-hull bounds, expanded by cap/miter reach, are
+conservative; they deliberately do not claim exact painted extents.
+
+### Independent geometry reference
+
+`bb vectorpath` renders `test/vectorpath/geometry.path` directly through kin in
+all four test drivers, requires byte identity, checks the PDF with qpdf and
+requires native curve/fill/stroke/clip/transform operators and no image XObject.
+An independently authored SVG/HTML sheet contains the same authored path data,
+with evenodd holes, rotated/radius-corrected arcs, smooth curves, zero-length
+round-capped segments, odd dash arrays, nonuniform transforms and curved clips.
+Chrome prints that sheet; nome does not parse its SVG. Compressed independent
+whole-page and 288-dpi RGB observations are pinned in
+`test/vectorpath/chrome-reference.json`; regeneration is explicit. The shared
+CDP print helper permits zero declared fonts for this font-free sheet; the
+acceptance corpus still requires and validates its pinned font faces.
+
+Twenty new laws take the native suites from 899 to 919 each, covering grammar,
+long-number half boundaries, exact quadratic controls, arc endpoints/tangents
+and sampled radial error, rotated ellipse equations, fractional half-chords,
+precision/range refusal, composition/reflection, transformed error budgets,
+conservative stroke bounds, dash periodicity, display scopes and literal PDF
+operators. Four compiled source mutants make Go assertions RED: an incorrect
+quadratic control, reversed arc cross product, changed PDF line cap, and
+implicit moveto operands staying moveto. All sources restore in finally; the
+final source tree is re-emitted and the full unit/engine suites rerun.
+
+The independent geometry comparison passes with unchanged fixed thresholds:
+whole-page MAE 0.0009965278 / ink difference 0.013138867, RGB region MAE
+0.0005205690 / ink difference 0.0077850062. All four native files are identical.
+No original engine expectation or acceptance allowance changes. The published
+fill-rule enum is `ra-nonzero=0`, `ra-evenodd=1`; the new semantic fixtures use
+those values. The original SVG/MathML production references are not regenerated
+by this primitive gate.
+
+The RGB references also pin the complete region descriptors (page, position,
+size, DPI and thresholds). Verification rejects a descriptor change before
+rendering, even when dimensions or sampled pixels happen to match. A negative
+control moves only a stored region's coordinate metadata and requires refusal;
+a comparator source mutation disabling that check must turn the control RED.
+This closes a stale-region hole discovered during the Slice 1 reference audit;
+explicit regeneration adds the descriptors without changing reference pixels.
+
+The stale-region comparator mutation is assertion RED and restored, in addition
+to the four compiled geometry/parser/PDF mutants. The final re-emission is
+current. The unchanged-PDF audit compares the frozen D1144 four-host drivers
+to the final Slice 1 drivers for all 402 tracked HTML inputs (including all 36
+acceptance documents), seven generated books (3/6/12/24/48/96/192 chapters) and
+200 generated invoices/letters: **609 inputs in each of Go/Rust/Java/C#**,
+zero before/after differences and zero cross-host differences. Sources and
+resource roots are identical for each pair. Every acceptance metric, threshold
+and raw text edit is exactly equal to Slice 0: 24 PASS / 12 expected FAIL.
+
+A live refresh exposed a CDP cleanup race: closing a tab through that tab's own
+WebSocket can destroy the reply before delivery, leaving a written PDF followed
+by the timeout guard. The harness refused that incomplete reference. Cleanup
+now uses the browser's independent `/json/close/<target>` HTTP endpoint; the
+print readiness check also requires the expected document URL and complete
+state. A repeated full live run captures all 36 references successfully, with
+identical pixels/words/sizes/fingerprints; only pinned region descriptors are
+added to the stored observations. No timeout or comparator tolerance is raised.
+
+### SVG-free whole-document cost
+The frozen D1144 and final Go library trees compile the same existing
+`smalldocsgo.go` and `benchdoc.go` harness sources, same compiler/flags and
+fonts. One warm-up precedes seven interleaved pairs, with AB/BA order alternating.
+CPU is child user+system time, including GC and process startup. Book CPU also
+includes the stage harness's common diagnostic extra Expand; this is a
+paired process comparison, not isolated Emit timing. The machine is loaded.
+| Workload | Before CPU min / median (s) | After CPU min / median (s) |
+|---|---:|---:|
+| 200 small invoices/letters, 7 pairs | 2.4073 / 2.4706 | 2.4211 / 2.4782 |
+| 48-chapter book, 7 pairs | 4.2970 / 4.3753 | 4.3877 / 4.4699 |
+| 48-chapter book, 11-pair repeat | 4.3562 / 4.5135 | 4.3147 / 4.4950 |
+
+The initial small median is +0.3%; the initial book +2.2% prompted the
+11-pair repeat, whose book median is -0.4%. Ranges overlap; the book slowdown
+is not reproduced. Small runs produce the same 211 pages / 4412487 bytes,
+and the book the same 18922 elements / 2901953 PDF bytes. This measures the
+SVG-free path only. SVG cold/warm asset and symbol reuse costs require the
+production input/cache slices and remain unclaimed.
+
+The two embedded warm-CDP clients in `chromebench` use the same independent
+HTTP target-close channel; `smalldocscdp.mjs` already used it. Process-model
+benchmarks retain their cold/warm distinction and every browser launch retains
+the clone-prevention feature flag.
+
+The direct entrypoints also complete: `bb bench-doc 48 3` gives best total
+4319.0 ms (18922 elements, 2901953 PDF bytes);
+`bench/path10x/smalldocs.sh 200` completes both one-process arms and all 200
+interleaved Chrome/Go/Rust jobs. Both native one-process arms produce 211 pages
+and 4412487 bytes; Rust reports 1.2420 CPU-s, Go 4.6146 wall-s / 3.990 CPU-s.
+These standalone numbers are informational under load (17.19 to 13.80), not
+paired before/after evidence; the interleaved measurements above are the
+comparison. Chrome reuses one browser and finishes without a clone cleanup step.
+
+`chromebench "3" 2` completes both fresh-process and warm-CDP modes with the
+new target-close path; all embedded Node clients pass syntax checking. The live corpus and geometry initially left zero clone children. A later
+inspection finds one clone born at 18:19:49, before the 18:28 small-document
+and 18:34 cold/warm benchmark runs; a separate default-profile Chrome is also
+running. Neither benchmark leaves a newer clone. That existing directory and
+all unrelated processes are preserved; no cleanup infers ownership merely
+from a before/after directory difference.
+
+Version queries also pass `MacAppCodeSignClone` explicitly disabled, including
+acceptance and both benchmark entrypoints; the reported pinned version is
+unchanged. Final comparator controls pass after the cleanup/version changes.

@@ -1,0 +1,291 @@
+(ns nome.vectorpathtest
+  (:require [nome.lang :refer [I32 I64 Cells Blob i32 i64]]
+            [nome.port :refer [cells-at cells-len cells-push cells-drop blob-u8 blob-len]]
+            [nome.test :refer [deftest assert-eq assert-that new-cells text-blob]]
+            [nome.vectorpath :refer [vp-one vp-limit vp-error vp-div vp-add vp-mul vp-valid
+                                      vp-move vp-line vp-cubic vp-close vp-quadratic
+                                      vp-transform vp-compose vp-local-tolerance vp-stroke-pad vp-bounds
+                                      vp-dash-period vp-dash-phase]]
+            [nome.svggeom :refer [vg-arc vg-sin vg-cos vg-one vg-error-bound]]
+            [nome.svgpath :refer [sp-parse sp-number]]
+            [nome.displaylist :refer [dl-put-curve dl-put-stroke dl-put-curve-clip
+                                      dl-put-transform dl-put-untransform dl-put-unclip
+                                      dl-walkable dl-count dl-next dl-op dl-len dl-arg
+                                      dl-clips dl-prune-empty-clips]]
+            [nome.pdfdl :refer [pd-ops]]
+            [kin.lang :refer [defn return let set while if do comment
+                              + - * quot rem < > <= >= == != and or]]))
+(defn ^I32 vt-abs [^I32 x] (if (< x 0) (return (- 0 x))) (return x))
+(defn ^I32 vt-same [^Cells a ^Cells b]
+  (if (!= (cells-len a) (cells-len b)) (return 0))
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len a))
+      (do (if (!= (cells-at a i) (cells-at b i)) (return 0)) (set i (+ i 1)))))
+  (return 1))
+(defn ^I32 vt-matrix [^:mut ^Cells m ^I32 a ^I32 b ^I32 c ^I32 d ^I32 e ^I32 f]
+  (cells-push m a) (cells-push m b) (cells-push m c) (cells-push m d)
+  (cells-push m e) (cells-push m f) (return 0))
+(defn ^I32 vt-evaluate [^I32 a ^I32 b ^I32 c ^I32 d ^I32 tick]
+  (let [^I64 u (i64 (- 256 tick)) ^I64 v (i64 tick)]
+    (return (vp-div (+ (+ (* (* (* u u) u) (i64 a))
+                           (* (* (* (i64 3) u) (* u v)) (i64 b)))
+                        (+ (* (* (* (i64 3) u) (* v v)) (i64 c))
+                           (* (* (* v v) v) (i64 d)))) (i64 16777216)))))
+(deftest test-vector-number-rounding-and-refusal
+  (assert-eq (vp-div (i64 1) (i64 2)) 1 "positive halfway")
+  (assert-eq (vp-div (i64 -1) (i64 2)) -1 "negative halfway")
+  (assert-eq (vg-error-bound 1 -2147483648 0) (vp-error) "invalid bound domain refused before products")
+  (assert-eq (vp-add 134217728 1) (vp-error) "checked narrowing")
+  (assert-eq (vp-mul 134217728 134217728 1) (vp-error) "wide product refused before narrowing")
+  (assert-eq (vp-div (i64 4611686018427387904) (i64 1)) (vp-error) "I64 guard precedes rounding addition")
+  (let [^Cells cursor (new-cells)]
+    (cells-push cursor 0)
+    (assert-eq (sp-number (text-blob "-.00048828125") cursor 1024 0) -1 "decimal negative halfway")
+    (cells-drop cursor 0) (cells-push cursor 0)
+    (assert-eq (sp-number (text-blob "1.23456789012345e-3") cursor 65536 0) 81 "long exponent rational never overflows")
+    (cells-drop cursor 0) (cells-push cursor 0)
+    (assert-eq (sp-number (text-blob "0.00048828124999999999999999999") cursor 1024 0) 0 "arbitrarily long mantissa below half")
+    (cells-drop cursor 0) (cells-push cursor 0)
+    (assert-eq (sp-number (text-blob "0.00048828125000000000000000001") cursor 1024 0) 1 "arbitrarily long mantissa above half")))
+(deftest test-vector-path-validation-is-bounded
+  (let [^Cells p (new-cells)]
+    (vp-line p 0 0)
+    (assert-eq (vp-valid p 0 4) 0 "path begins at moveto")
+    (cells-drop p 0) (vp-move p 0 0) (vp-close p)
+    (assert-eq (vp-valid p 0 6) 1 "closed subpath")
+    (assert-eq (vp-valid p 0 2147483647) 0 "count cannot overflow a cursor")
+    (assert-eq (vp-valid p 2147483647 6) 0 "start cannot overflow a cursor")
+    (cells-push p 3) (cells-push p 6) (cells-push p 0)
+    (assert-eq (vp-valid p 0 9) 0 "truncated cubic refused")))
+(deftest test-vector-quadratic-conversion-is-exact-before-quantization
+  (let [^Cells p (new-cells)]
+    (vp-move p 0 0)
+    (assert-eq (vp-quadratic p 0 0 3072 6144 9216 0) 1 "quadratic admitted")
+    (assert-eq (cells-at p 6) 2048 "first control is two thirds toward Q")
+    (assert-eq (cells-at p 7) 4096 "in both axes")
+    (assert-eq (cells-at p 8) 5120 "second control from endpoint toward Q")
+    (assert-eq (cells-at p 9) 4096 "and y")
+    (assert-eq (cells-at p 10) 9216 "endpoint retained")))
+(deftest test-vector-path-compact-numbers-and-implicit-repeats
+  (let [^Cells p (new-cells) ^Cells q (new-cells)]
+    (assert-eq (sp-parse (text-blob "M.5-.5 1e1+2.5e-1h5v-2l1,2z") p 16) 1 "compact grammar")
+    (assert-eq (sp-parse (text-blob "M.5 -.5L10 .25 15 .25 15 -1.75 16 .25Z") q 16) 1 "explicit grammar")
+    (assert-eq (vt-same p q) 1 "relative and absolute tapes agree")
+    (assert-eq (cells-len p) 22 "five points and close")
+    (assert-eq (cells-at p 2) 512 "leading dot")
+    (assert-eq (cells-at p 3) -512 "sign starts the next number")
+    (assert-eq (cells-at p 18) 16384 "implicit moveto pairs are lines")
+    (assert-eq (cells-at p 19) 256 "exponent coordinate retained")))
+(deftest test-vector-path-smooth-cubic-and-quadratic-controls
+  (let [^Cells p (new-cells)]
+    (assert-eq (sp-parse (text-blob "M0 0C3 0 3 3 6 3S9 6 12 3Q15 0 18 3T24 3L25 4T26 4") p 16) 1 "C S Q T all parse")
+    (assert-eq (cells-at p 14) 9216 "S reflects prior C second control")
+    (assert-eq (cells-at p 15) 3072 "reflection y")
+    (assert-eq (cells-at p 22) 14336 "Q first cubic control")
+    (assert-eq (cells-at p 23) 1024 "Q y")
+    (assert-eq (cells-at p 30) 20480 "T reflects the quadratic control, not cubic control")
+    (assert-eq (cells-at p 31) 5120 "reflected Q y")
+    (assert-eq (cells-at p 42) 25600 "T after L starts with current point")
+    (assert-eq (cells-at p 43) 4096 "smooth history resets")))
+(deftest test-vector-path-relative-curves-and-close-origin
+  (let [^Cells p (new-cells) ^Cells q (new-cells)]
+    (assert-eq (sp-parse (text-blob "m10 20c3 0 3 3 6 3s3 3 6 0q3 -3 6 0t6 0zh2v3") p 16) 1 "all relative curves")
+    (assert-eq (sp-parse (text-blob "M10 20C13 20 13 23 16 23S19 26 22 23Q25 20 28 23T34 23ZL12 20 12 23") q 16) 1 "explicit counterpart")
+    (assert-eq (vt-same p q) 1 "z resets relative pen to subpath origin")))
+(deftest test-vector-path-malformed-input-is-transactional
+  (let [^Cells p (new-cells)]
+    (assert-eq (sp-parse (text-blob "L1 2") p 16) 0 "initial M mandatory")
+    (assert-eq (sp-parse (text-blob "M,1 2") p 16) 0 "no comma before first operand")
+    (assert-eq (sp-parse (text-blob "M0 0C1 2 3") p 16) 0 "missing cubic operands")
+    (assert-eq (cells-len p) 0 "no partial path escapes")
+    (assert-eq (sp-parse (text-blob "M0 0L1e 2") p 16) 0 "exponent needs digits")
+    (assert-eq (sp-parse (text-blob "M0 0L1 2,") p 16) 0 "trailing comma")
+    (assert-eq (sp-parse (text-blob "M0 0A10 10 0 2 0 5 5") p 16) 0 "arc flag is one binary digit")
+    (assert-eq (sp-parse (text-blob "M0 0L1e100 0") p 16) 0 "bounded coordinates")
+    (assert-eq (sp-parse (text-blob "M131072 0l1 0") p 16) 0 "relative overflow rejected")))
+(deftest test-vector-arc-quarter-endpoints-tangents-and-error
+  (let [^Cells p (new-cells)]
+    (vp-move p 102400 0)
+    (assert-eq (vg-arc p 102400 0 102400 102400 0 0 1 0 102400 16) 1 "quarter arc")
+    (let [^I32 count (cells-len p)]
+      (assert-eq (vp-valid p 0 count) 1 "only native curves"))
+    (assert-that (<= (vt-abs (- (cells-at p 6) 102400)) 2) "start tangent vertical")
+    (assert-that (> (cells-at p 7) 0) "correct sweep")
+    (let [^I32 end (cells-len p)]
+      (assert-eq (cells-at p (- end 2)) 0 "exact endpoint x")
+      (assert-eq (cells-at p (- end 1)) 102400 "exact endpoint y")
+      (assert-that (<= (vt-abs (- (cells-at p (- end 3)) 102400)) 2) "end tangent horizontal"))
+    (let [^:mut ^I32 at 4 ^:mut ^I32 x 102400 ^:mut ^I32 y 0]
+      (while (< at (cells-len p))
+        (do (let [^I32 a (cells-at p (+ at 2)) ^I32 b (cells-at p (+ at 3))
+                  ^I32 c (cells-at p (+ at 4)) ^I32 d (cells-at p (+ at 5))
+                  ^I32 ex (cells-at p (+ at 6)) ^I32 ey (cells-at p (+ at 7))
+                  ^:mut ^I32 tick 0]
+              (while (<= tick 256)
+                (do (let [^I32 sx (vt-evaluate x a c ex tick) ^I32 sy (vt-evaluate y b d ey tick)
+                          ^I64 square (+ (* (i64 sx) (i64 sx)) (* (i64 sy) (i64 sy)))]
+                      (assert-that (<= square (i64 10489037056)) "sample radius <=100px+16 path units")
+                      (assert-that (>= square (i64 10482483456)) "sample radius >=100px-16 path units"))
+                    (set tick (+ tick 16))))
+              (set x ex) (set y ey))
+            (set at (+ at 8)))))))
+(deftest test-vector-arc-subdivision-is-deterministic-and-tolerance-aware
+  (let [^Cells p (new-cells) ^Cells q (new-cells) ^Cells repeat (new-cells)]
+    (assert-eq (vg-arc p 102400 0 102400 102400 0 0 1 0 102400 16) 1 "tight arc")
+    (assert-eq (vg-arc q 102400 0 102400 102400 0 0 1 0 102400 64) 1 "loose arc")
+    (assert-eq (vg-arc repeat 102400 0 102400 102400 0 0 1 0 102400 16) 1 "same input")
+    (assert-eq (vt-same p repeat) 1 "same subdivision and rounding")
+    (assert-that (> (cells-len p) (cells-len q)) "tighter bound subdivides")
+    (assert-eq (vg-arc p 102400 0 102400 102400 0 0 1 0 102400 2147483647) 0 "invalid tolerance cannot swallow an error sentinel")
+    (assert-eq (vg-arc p 102400 0 102400 102400 0 0 1 0 102400 1) 0 "impossible precision is refused")
+    (assert-eq (vt-same p repeat) 1 "failed append rolls back")))
+(deftest test-vector-arc-flags-degeneracies-and-compact-flags
+  (let [^Cells p (new-cells) ^Cells q (new-cells)]
+    (assert-eq (sp-parse (text-blob "M100 0A100 100 0 010 100") p 16) 1 "adjacent flags and x")
+    (assert-eq (sp-parse (text-blob "M100 0a100 100 0 0 1-100 100") q 16) 1 "relative arc")
+    (assert-eq (vt-same p q) 1 "flag grammar retains endpoint")
+    (cells-drop p 0)
+    (assert-eq (vg-arc p 0 0 0 1000 0 0 1 2000 3000 16) 1 "zero radius is a line")
+    (assert-eq (cells-at p 0) 2 "line opcode")
+    (assert-eq (vg-arc p 2000 3000 1000 1000 0 1 1 2000 3000 16) 1 "coincident arc is omitted")
+    (assert-eq (cells-len p) 4 "no spurious full ellipse")
+    (cells-drop p 0)
+    (assert-eq (vg-arc p 0 0 51200 51200 0 0 1 204800 0 16) 1 "radii corrected to contain endpoints")
+    (assert-that (< (cells-at p 3) 0) "positive half-circle sweeps above chord")
+    (assert-eq (vg-arc q -2147483648 0 1 1 0 0 0 0 0 16) 0 "I32 minimum never negated")))
+(deftest test-vector-trig-retains-small-angle-precision
+  (assert-eq (vg-sin 0) 0 "sin zero")
+  (assert-that (<= (vt-abs (- (vg-sin 5898240) (vg-one))) 8) "sin ninety Q28")
+  (assert-that (> (vg-sin 64) 4500) "1/1024 degree remains visible")
+  (assert-that (< (vg-sin 64) 4600) "independent pi/184320 times Q28")
+  (assert-that (<= (vt-abs (+ (vg-sin 123456) (vg-sin -123456))) 1) "odd symmetry")
+  (assert-that (<= (vt-abs (- (vg-cos 0) (vg-one))) 8) "cos zero"))
+(deftest test-vector-transform-composition-and-reflection
+  (let [^Cells a (new-cells) ^Cells b (new-cells) ^Cells c (new-cells)]
+    (vt-matrix a 131072 0 0 -196608 4096 5120)
+    (vt-matrix b 0 65536 65536 0 2048 -1024)
+    (assert-eq (vp-compose a b c) 1 "left after right")
+    (assert-eq (vp-local-tolerance a 48) 16 "output error budget includes the reflected 3x scale")
+    (let [^I32 bx (vp-transform b 0 7168 -9216 0) ^I32 by (vp-transform b 0 7168 -9216 1)]
+      (assert-eq (vp-transform a 0 bx by 0) -10240 "independent x arithmetic")
+      (assert-eq (vp-transform c 0 7168 -9216 0) -10240 "composed x")
+      (assert-eq (vp-transform a 0 bx by 1) -13312 "reflection changes y sign")
+      (assert-eq (vp-transform c 0 7168 -9216 1) -13312 "composed y"))
+    (assert-eq (vp-transform a 0 -2147483648 0 0) (vp-error) "input guard before multiply")))
+(deftest test-vector-stroke-hull-is-conservative-for-caps-and-miters
+  (let [^Cells p (new-cells) ^Cells bounds (new-cells)]
+    (vp-move p 0 0) (vp-cubic p 102400 102400 -102400 102400 0 0)
+    (assert-eq (vp-stroke-pad 10240 0 0 262144) 20480 "miter reach = halfwidth times limit")
+    (assert-eq (vp-bounds p 20480 bounds) 1 "control hull plus stroke")
+    (assert-eq (cells-at bounds 0) -122880 "left expanded")
+    (assert-eq (cells-at bounds 3) 122880 "bottom expanded")
+    (assert-eq (vp-stroke-pad 10240 2 2 65536) 7241 "ceil square-linecap diagonal")
+    (assert-eq (vp-stroke-pad 10240 1 1 65536) 5120 "round stroke radius")
+    (assert-eq (vp-stroke-pad 134217728 0 0 134217728) (vp-error) "miter overflow refused")))
+(deftest test-vector-dash-period-and-negative-offset-laws
+  (let [^Cells dash (new-cells)]
+    (cells-push dash 3072) (cells-push dash 1024) (cells-push dash 2048)
+    (assert-eq (vp-dash-period dash) 12288 "odd list repeats twice")
+    (assert-eq (vp-dash-phase -1 12288) 12287 "negative offset wraps positively")
+    (assert-eq (vp-dash-phase 12300 12288) 12 "one period is invisible")
+    (assert-eq (vp-dash-phase 24588 12288) 12 "two periods are invisible")
+    (cells-drop dash 0) (cells-push dash 0) (cells-push dash 0)
+    (assert-eq (vp-dash-period dash) 0 "all zero means undashed to the producer")
+    (cells-push dash -1)
+    (assert-eq (vp-dash-period dash) (vp-error) "negative dash invalid")))
+(deftest test-vector-display-contract-is-length-prefixed-and-scoped
+  (let [^Cells p (new-cells) ^Cells dash (new-cells) ^Cells matrix (new-cells)
+        ^Cells tape (new-cells) ^Cells pruned (new-cells)]
+    (vp-move p 0 0) (vp-cubic p 1000 2000 3000 4000 5000 6000) (vp-close p)
+    (assert-eq (dl-put-transform tape matrix) 0 "truncated matrix is refused without a tape write")
+    (vt-matrix matrix 65536 0 0 65536 10 20)
+    (cells-push dash 1024) (cells-push dash 2048)
+    (dl-put-transform tape matrix)
+    (dl-put-curve-clip tape 2 p) (dl-put-unclip tape)
+    (dl-put-curve tape 2 0 -65536 p)
+    (dl-put-stroke tape 0 -16776961 4096 1 2 262144 512 dash p)
+    (dl-put-untransform tape)
+    (assert-eq (dl-walkable tape) 1 "new commands walk by length")
+    (assert-eq (dl-count tape) 6 "all scopes explicit")
+    (assert-eq (dl-clips tape) 0 "curved clip balances")
+    (let [^I32 clip (dl-next tape 0) ^I32 pop (dl-next tape clip)
+          ^I32 fill (dl-next tape pop) ^I32 stroke (dl-next tape fill)]
+      (assert-eq (dl-op tape clip) 12 "curved clip opcode")
+      (assert-eq (dl-len tape fill) 17 "rule space colour then fourteen path cells")
+      (assert-eq (dl-arg tape stroke 7) 2 "dash count")
+      (assert-eq (dl-arg tape stroke 8) 1024 "first dash")
+      (assert-eq (dl-arg tape stroke 10) 1 "path begins after counted dash array"))
+    (assert-eq (dl-prune-empty-clips tape pruned) 1 "empty curved scope pruned")
+    (assert-eq (dl-count pruned) 4 "paint and CTM commands survive")))
+
+(defn ^I32 vt-find [^Cells out ^Blob want]
+  (let [^I32 n (cells-len out) ^I32 m (blob-len want) ^:mut ^I32 at 0]
+    (while (<= (+ at m) n)
+      (do (let [^:mut ^I32 i 0 ^:mut ^I32 same 1]
+            (while (< i m)
+              (do (if (!= (cells-at out (+ at i)) (blob-u8 want i)) (set same 0))
+                  (set i (+ i 1))))
+            (if (== same 1) (return at)))
+          (set at (+ at 1)))))
+  (return -1))
+(defn ^I32 vt-ops [^Cells tape ^:mut ^Cells out]
+  (return (pd-ops tape 1280 (new-cells) 0 0 (new-cells) out (new-cells) (new-cells) 0 (new-cells))))
+(deftest test-vector-pdf-keeps-cubics-and-both-fill-rules
+  (let [^Cells p (new-cells) ^Cells tape (new-cells) ^Cells out (new-cells)]
+    (vp-move p 2048 4096) (vp-cubic p 3072 8192 5120 6144 8192 9216) (vp-close p)
+    (dl-put-curve tape 1 0 -16777216 p)
+    (assert-eq (vt-ops tape out) 1 "one native curve command")
+    (assert-that (>= (vt-find out (text-blob "1.5 12 m\n2.25 9 3.75 10.5 6 8.25 c\nh\nf*\n")) 0) "m c h f* in PDF points, no polygon approximation")
+    (cells-drop tape 0) (dl-put-curve tape 0 0 -16777216 p)
+    (vt-ops tape out)
+    (assert-that (>= (vt-find out (text-blob "h\nf\n")) 0) "nonzero fill native f")))
+(deftest test-vector-pdf-strokes-carry-caps-joins-miter-and-dash
+  (let [^Cells p (new-cells) ^Cells dash (new-cells) ^Cells tape (new-cells) ^Cells out (new-cells)]
+    (vp-move p 2048 4096) (vp-line p 8192 9216)
+    (cells-push dash 2048) (cells-push dash 1024)
+    (dl-put-stroke tape 0 -65536 4096 1 2 262144 512 dash p)
+    (assert-eq (vt-ops tape out) 1 "one native stroke")
+    (assert-that (>= (vt-find out (text-blob "0.99609375 0 0 RG\n")) 0) "stroking colour")
+    (assert-that (>= (vt-find out (text-blob "3 w\n1 J\n2 j\n4 M\n[1.5 0.75 ] 0.375 d\n")) 0) "stroke parameters remain local under CTM")
+    (assert-that (>= (vt-find out (text-blob "1.5 12 m\n6 8.25 l\nS\nQ\n")) 0) "native line stroke and restored graphics state")))
+(deftest test-vector-pdf-transforms-and-curved-clips-are-scoped
+  (let [^Cells p (new-cells) ^Cells m (new-cells) ^Cells tape (new-cells) ^Cells out (new-cells)]
+    (vp-move p 0 0) (vp-cubic p 1000 2000 3000 4000 5000 6000) (vp-close p)
+    (vt-matrix m 131072 0 0 32768 1024 2048)
+    (dl-put-transform tape m) (dl-put-curve-clip tape 1 p)
+    (dl-put-curve tape 0 0 -16777216 p) (dl-put-unclip tape) (dl-put-untransform tape)
+    (assert-eq (vt-ops tape out) 5 "each scoped command consumed")
+    (assert-that (>= (vt-find out (text-blob "q\n1 0 0 -1 0 15 cm\n2 0 0 0.5 0.75 1.5 cm\n1 0 0 -1 0 15 cm\n")) 0) "CTM conjugated around page flip")
+    (assert-that (>= (vt-find out (text-blob "h\nW*\nn\n")) 0) "native curved evenodd clip")
+    (assert-that (>= (vt-find out (text-blob "f\nQ\nQ\n")) 0) "clip and transform both restore")))
+
+(deftest test-vector-near-diameter-retains-the-fractional-half-chord
+  (let [^Cells p (new-cells)]
+    (assert-eq (vg-arc p 0 0 102400 102400 0 0 1 204799 0 64) 1 "diameter minus one path unit")
+    (assert-that (> (cells-at p 2) 20) "tangent sees the approximately 320-unit center offset")
+    (assert-that (< (cells-at p 3) 0) "sweep retained")
+    (assert-eq (vg-arc p 0 0 134217728 134217728 0 0 1 1 0 16) 0 "ill-conditioned tiny chord explicitly refused")))
+
+(deftest test-vector-rotated-ellipse-retains-tangents-and-equation
+  (let [^Cells p (new-cells)]
+    (assert-eq (vg-arc p 81920 61440 102400 51200 2416306 0 1 -30720 40960 16) 1 "ellipse rotated atan(3/4)")
+    (let [^I32 dx (- (cells-at p 2) 81920) ^I32 dy (- (cells-at p 3) 61440)]
+      (assert-that (< dx 0) "start tangent points left")
+      (assert-that (> dy 0) "start tangent points down")
+      (assert-that (<= (vt-abs (+ (* 4 dx) (* 3 dy))) 12) "rotated tangent follows (-3,4)"))
+    (let [^:mut ^I32 at 0 ^:mut ^I32 x 81920 ^:mut ^I32 y 61440]
+      (while (< at (cells-len p))
+        (do (let [^I32 a (cells-at p (+ at 2)) ^I32 b (cells-at p (+ at 3))
+                  ^I32 c (cells-at p (+ at 4)) ^I32 d (cells-at p (+ at 5))
+                  ^I32 ex (cells-at p (+ at 6)) ^I32 ey (cells-at p (+ at 7))
+                  ^:mut ^I32 tick 0]
+              (while (<= tick 256)
+                (do (let [^I32 sx (vt-evaluate x a c ex tick) ^I32 sy (vt-evaluate y b d ey tick)
+                          ^I64 u (quot (+ (* (i64 4) (i64 sx)) (* (i64 3) (i64 sy))) (i64 5))
+                          ^I64 v (quot (+ (* (i64 -3) (i64 sx)) (* (i64 4) (i64 sy))) (i64 5))
+                          ^I64 equation (+ (* u u) (* (i64 4) (* v v)))]
+                      (assert-that (<= equation (i64 10498871296)) "ellipse normalized radius upper")
+                      (assert-that (>= equation (i64 10472656896)) "ellipse normalized radius lower"))
+                    (set tick (+ tick 16))))
+              (set x ex) (set y ey))
+            (set at (+ at 8)))))))

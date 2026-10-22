@@ -11481,7 +11481,7 @@ is worth looking at.
           host writes the natural size into both. PROMOTED to P5.17 Slice 2 (D1145); formerly PARKED (D929): the only images
           production resolution accepts are PNG and JPEG, both with a size.
           The case is an SVG with a `viewBox` and no `width`, and nome decodes no SVG
-          image. It lands with whatever reads one; see the parking lot.
+          image. It is tracked in P5.17 Slice 2 (D1145), independently of SVG output.
         - [x] **One resource id per FILE and not per element.** Two elements
           given one image get two ids, so a writer would embed it twice.
           `SameImage` is the question (SPEC §5.3 rule 7); the fold belongs with
@@ -11604,12 +11604,18 @@ is worth looking at.
     tape-to-surface walker exists, which is a backend and not a leaf of this
     item. See D919 and the parking lot.
 - [ ] **P5.15 — SVG backend.** One SVG per page over the display list.
+- [x] **P5.16 — Slides as pages.** `@page` at 16:9, verified end to end: no new
+  backend, just a corpus test proving the claim. Done in D959: three sections
+  with `break-after: page` under `@page { size: 1280px 720px }` are three
+  `/MediaBox [0 0 960 540]` pages -- which needed P3.15b first, because the
+  claim was false until then.
+
 - [ ] **P5.17 — SVG input + MathML (D1145).** Production vector input and
   mathematical layout in kin; separate from P5.15 SVG output. See
   [research/design](docs/research/svg-mathml.md) for dependencies, risks,
   bounds and licence requirements. Estimates are engineer-weeks.
   - [x] **Slice 0 (D1146).** Oracle/resource/font harness; 36 registered documents, original 24 passing and 12 expected SVG/MathML failures (0.5–1 weeks).
-  - [ ] **Slice 1.** Curve/stroke display contract, complete path grammar/arcs and PDF operators; geometry reference sheet (1.5–3 weeks).
+  - [x] **Slice 1 (D1147).** Curve/stroke display contract, complete path grammar/arcs and PDF operators; independent geometry reference sheet and laws (1.5–3 weeks).
   - [ ] **Slice 2.** XML SVG, basic styles/viewports, independent intrinsic dimensions/ratio, external `<img>` Form; `invoice-svg-logo` (2–3 weeks).
   - [ ] **Slice 3.** Minimal inline root, external/local `<use>`, symbols and cache; `invoice-svg-sprites` (2–3 weeks).
   - [ ] **Slice 4.** Full inline cascade, namespace selectors and nested SVG; `invoice-inline-svg` (1.5–3 weeks).
@@ -11622,12 +11628,6 @@ is worth looking at.
   - [ ] **Slice 11.** Fractions, roots, scripts, limits/accents; `report-math-formulas` (3–5 weeks).
   - [ ] **Slice 12.** Stretch assemblies, matrices, remaining Core/tagging; `report-math-matrices` (4–7 weeks).
   - [ ] **Later.** Alpha/luminance masks and advanced text/vector effects; `svg-masks` (2–5 weeks).
-
-- [x] **P5.16 — Slides as pages.** `@page` at 16:9, verified end to end: no new
-  backend, just a corpus test proving the claim. Done in D959: three sections
-  with `break-after: page` under `@page { size: 1280px 720px }` are three
-  `/MediaBox [0 0 960 540]` pages -- which needed P3.15b first, because the
-  claim was false until then.
 
 ---
 
@@ -15870,3 +15870,5 @@ Ideas raised and deliberately not scheduled. Kept so they are not re-derived.
 | [x] | D1145 | SVG INPUT AND MATHML HAVE A PROMOTED IMPLEMENTATION TRACK | Documentation-only: preserve the complete SVG/MathML design in docs/research/svg-mathml.md, including ordered slices, estimates, integer geometry constraints, risks and fixture/font licence requirements. P5.17 is separate from P5.15 SVG output; the ratio-only natural-image case moves out of the parking lot into Slice 2. External logos and same-origin sprite use are early production milestones; MathML shares fonts/shaping/PDF but has its own layout subsystem. Runtime implementation and acceptance claims remain open. Gate: harnesses (exit 0, no FAIL). |
 
 | [x] | D1146 | SVG AND MATHML HAVE PINNED ORACLES WITHOUT HIDING UNSUPPORTED PAINT | P5.17 Slice 0: 12 original SVG/MathML documents join the 24 existing documents; Chrome references record all 36. The original 24 reference page/word/raster values are exactly unchanged under isolated loopback HTTP; the 12 new documents fail whole-page and 288-dpi RGB region checks, with text differences where applicable. No tolerances or expected-failure exclusions. A pinned font allowlist adds unmodified STIX Two Math 2.13 with SHA-256, upstream revision and OFL/authors/trademark notices. Asset fingerprints recurse; namespace bindings are distinguished from resource attributes, fragments are stripped, data images accepted, and CDP admits only the fixture origin/data. Nome receives identical base URLs and bytes. Acceptance already reused one Chrome; every direct repo Chrome launch, including cold/warm benchmarks, now disables MacAppCodeSignClone. The inspected clone container has zero children after a full run; no pre-existing clones/processes removed. Three comparator mutations assertion RED: lost thin bars, missing nested fingerprint, ignored font pin; restored. Sequential gates green: engine1425/1425, unit899 laws x3, limits, identity, driver, check, harnesses, acceptance-check36/36. Stored verify exits1 with exactly24PASS/12FAIL, matching the live run; detailed scores in svg-mathml.md. No kin/generated/host changes and no runtime PDF byte changes. Post-commit drift required. Disk33–34GiB. |
+
+| [x] | D1147 | CURVE PATHS AND STROKES ARE RESOLVED VECTOR COMMANDS | P5.17 Slice 1, dormant until SVG input callers: vectorpath owns a length-prefixed move/line/cubic/close tape, checked I64 narrowing/half-away arithmetic, conservative stroke hulls, matrix composition/output error budgets and dash periodicity. Svgpath parses every absolute/relative SVG path command, implicit repeats, compact signs/decimals/exponents and flags; long mantissas round exactly at the supported scales without overflowing significands. Svggeom normalizes/corrects elliptical arcs in Q28 with deterministic bounded subdivision, tangent controls and propagated numerical/approximation bounds; impossible precision is refused transactionally. Keep the half-chord unrounded until normalization and include center uncertainty across the radius-correction boundary. PDF native m/l/c/h, f/f*, W/W*, scoped CTMs and opaque strokes preserve caps/joins/miter/dash; zero width paints nothing. Existing polygon bytes unchanged; stroke alpha and production SVG/XML/styling remain later work. Twenty new laws take unit899 to919 in Go/Rust/C#; engine1425 unchanged. Four compiled mutants assertion RED: quadratic control, arc tangent, native cap, implicit moveto repeat. A fifth comparator mutant rejects stale region coordinates; all restored/re-emitted, final unit/engine rerun. Four identical native geometry PDFs pass qpdf, operator/no-image inspection and pinned Chrome: whole-page MAE0.000996528/ink0.013138867, 288-dpi RGB MAE0.000520569/ink0.007785006. Full independent references now pin region descriptors; refreshed 36-document/geometry pixels, words, dimensions, settings and hashes are identical. Browser HTTP target-close avoids a proven own-WebSocket cleanup race; no timeout increase. Self36/36; stored verify24PASS/12expectedFAIL with every score, threshold and raw edit identical to Slice0. All609 pre-existing HTML/render/acceptance/book/small inputs are byte-identical before/after in all four hosts, with zero cross-host differences. Native engine hosts unchanged; test-driver additions are fixture I/O only. 31 sequential required/affected gates green: unit, engine, limits, identity, driver, check, harnesses, vectorpath, paint, pdfwrite, pdffont, pdfimage, pdfpage, transform, clip, background, roles, conform, settings, embedders, hosts, values, ua, cascade, computed, linebox, positioned, tables, acceptance-check, repeat, taskport; post-commit drift before push. Method, bounds, measured CPU cost and remaining slices in svg-mathml.md. Disk always above10GiB. |

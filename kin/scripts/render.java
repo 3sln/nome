@@ -18,6 +18,15 @@ public class Render {
             else if (!a.startsWith("--")) file = a;
             else { System.err.println("render: unknown argument " + a); System.exit(2); }
         }
+        if (stage.equals("vector")) {
+            nome.Port.Cells output = nome.Port.newCells();
+            if (nome.Vectorref.vrPdf(Files.readAllBytes(Path.of(file)), output) != 1) throw new IllegalArgumentException("vector fixture refused");
+            StringBuilder text = new StringBuilder();
+            text.append(nome.Port.cellsLen(output));
+            for (int i=0; i<nome.Port.cellsLen(output); i++) text.append(' ').append(nome.Port.cellsAt(output,i));
+            System.out.print(text);
+            return;
+        }
         if (!stage.equals("render") && !stage.equals("bundle")) {
             System.err.println("render: this arm has only --stage=render and --stage=bundle");
             System.exit(2);

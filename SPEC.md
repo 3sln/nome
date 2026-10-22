@@ -1467,6 +1467,42 @@ cannot express — is a **display-list-to-display-list pass**, not something
 tangled into a writer. That keeps writers thin and makes such a pass testable on
 its own.
 
+**Resolved vector extension (D1147; production SVG input remains separate).**
+Existing polygon/glyph/image commands retain their operand layouts and bytes.
+The additional outer opcodes are 10 curve fill, 11 stroke, 12 curved clip,
+13 scoped affine transform and 14 restore transform. Like every command, each
+carries its operand count after the opcode. Curve fill carries rule/space/ARGB
+and a path; curved clip carries rule/path and uses the existing clip pop.
+Stroke carries space/ARGB, width, cap, join, Q16 miter limit, resolved dash phase,
+counted dash lengths and path. Fill rules remain the existing nonzero=0 and
+evenodd=1. Stroke caps are butt=0/round=1/square=2, joins miter=0/round=1/bevel=2.
+The first native stroke slice admits opaque sRGB, suppresses width zero, and
+refuses invalid/negative or all-zero explicit dash lists. Producers normalize
+an all-zero list to undashed and resolve signed SVG offsets with
+`vp-dash-phase` before building a stroke command. Stroke alpha/paint servers join the later paint
+integration; silently treating a translucent stroke as opaque is forbidden.
+
+A curve path is itself a length-prefixed tape: move `(1,2,x,y)`, line
+`(2,2,x,y)`, cubic `(3,6,x1,y1,x2,y2,x,y)`, close `(4,0)`. Coordinates use
+1/1024 CSS px with magnitude at most 134217728 (131072px); distances in the
+vector commands use that precision. Transform a/b/c/d are Q16 ratios, e/f are
+path distances. The PDF consumer preserves the CTM for native stroking and
+conjugates it by the page-axis flip; it must not transform only vertices and
+then apply an untransformed stroke. Curved clips preserve their native path.
+PDF operators are `m/l/c/h`, `f/f*`, `W/W* n`, and native stroke parameters/`S`.
+
+SVG path geometry uses checked I64 ranges and half-away-from-zero rounding.
+Quadratics convert algebraically to cubics before coordinate rounding. Arcs
+normalize endpoints/radii in Q28, subdivide deterministically and retain
+explicit approximation and numerical-error bounds; impossible precision,
+coordinate/control overflow, bounded input/command growth and recursion limits
+refuse transactionally. The error budget is relative to the parsed fixed-point
+input. Input coordinate/angle quantization is separate. Pull an output error
+budget through the affine maximum absolute row sum before converting arcs;
+round a budget down. Control-hull bounds plus cap/join/miter reach are
+conservative stroke bounds, not exact painted bounds. See
+[the derivation and limits](docs/research/svg-mathml.md).
+
 **Slides come for free as pages.** Set `@page` to a 16:9 box and every page is a
 slide, with paged media already supplying per-slide geometry, backgrounds, and
 `:first`/named pages for title-versus-body. Any page backend then emits slides

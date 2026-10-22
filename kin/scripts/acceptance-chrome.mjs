@@ -41,13 +41,19 @@ try {
   const ready=await call('Runtime.evaluate',{awaitPromise:true,returnByValue:true,expression:`(async()=>{
     await document.fonts.ready;
     await Promise.all([...document.images].map(image=>image.decode()));
-    return [...document.fonts].length>0 && [...document.fonts].every(face=>face.status==='loaded');
+    return document.URL===${JSON.stringify(url)} && document.readyState==='complete' &&
+      [...document.fonts].every(face=>face.status==='loaded');
   })()`});
   if(ready.exceptionDetails || ready.result.value!==true) throw new Error('Font/image load failed');
   const pdf=await call('Page.printToPDF',{preferCSSPageSize:true,printBackground:true,displayHeaderFooter:false,
     scale:1,marginTop:0,marginBottom:0,marginLeft:0,marginRight:0});
   writeFileSync(output,Buffer.from(pdf.data,'base64'));
 } finally {
-  await call('Target.closeTarget',{targetId:info.id});
-  ws.close(); clearTimeout(timer);
+  // Closing this target through its own socket can destroy the response before
+  // delivery. The independent browser HTTP control channel survives tab close.
+  try {
+    const closed=await fetch(`${endpoint}/json/close/${encodeURIComponent(info.id)}`);
+    await closed.text();
+    if(!closed.ok && closed.status!==404) throw new Error('Chrome target close failed');
+  } finally { ws.close(); clearTimeout(timer); }
 }

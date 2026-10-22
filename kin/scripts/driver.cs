@@ -1490,6 +1490,13 @@ static class Driver {
             else if (!a.StartsWith("--")) file = a;
             else Die("unknown argument " + a);
         }
+        if (stage == "vector") {
+            var output = nome.Port.NewCells();
+            if (nome.Vectorref.VrPdf(System.IO.File.ReadAllBytes(file), output) != 1) Die("vector fixture refused");
+            Console.Write(nome.Port.CellsLen(output));
+            for (int i=0; i<nome.Port.CellsLen(output); i++) Console.Write(" " + nome.Port.CellsAt(output,i));
+            return 0;
+        }
         if (stage == "render") {
             try { return Render(file, baseUrl, root); }
             catch (ArgumentException ex) {

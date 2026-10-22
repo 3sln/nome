@@ -1,0 +1,213 @@
+;; D1147. Elliptical arcs without floating point or angle inversion.
+;; Rotation uses Q28 Taylor sine through degree 19, reduced to +/-90 degrees.
+;; Subdivision bisects normalized unit-circle directions with integer sqrt.
+;; The cubic is the tangent-intersection construction k=4/3 tan(sweep/4).
+(ns nome.svggeom
+  (:require [nome.lang :refer [I32 I64 Cells i32 i64]]
+            [nome.port :refer [cells-at cells-len cells-set cells-drop]]
+            [nome.lu :refer [lu-root]]
+            [nome.vectorpath :refer [vp-limit vp-error vp-narrow vp-div vp-add
+                                      vp-line vp-cubic]]
+            [kin.lang :refer [defn return let set while if do comment
+                              + - * quot rem < > <= >= == != and or]]))
+(defn ^:pub ^I32 vg-one [] (return 268435456))
+(defn ^I32 vg-abs [^I32 n]
+  (if (< n 0) (return (- 0 n))) (return n))
+(defn ^I32 vg-round [^I64 n ^I64 d]
+  (if (<= d (i64 0)) (return (vp-error)))
+  (if (or (> n (i64 4611686018427387903)) (< n (i64 -4611686018427387903))) (return (vp-error)))
+  (let [^:mut ^I64 mag n ^:mut ^I32 sign 1]
+    (if (< mag (i64 0)) (do (set mag (- (i64 0) mag)) (set sign -1)))
+    (let [^I64 q (quot (+ mag (quot d (i64 2))) d)]
+      (if (> q (i64 1073741824)) (return (vp-error)))
+      (return (* sign (i32 q))))))
+(defn ^I32 vg-product [^I32 a ^I32 b]
+  (return (vg-round (* (i64 a) (i64 b)) (i64 268435456))))
+(defn ^:pub ^I32 vg-sin [^I32 angle]
+  (comment "Angle in Q16 degrees. Every Taylor product is bounded below 2^60.")
+  (let [^:mut ^I32 a (rem angle 23592960)]
+    (if (< a -11796480) (set a (+ a 23592960)))
+    (if (> a 11796480) (set a (- a 23592960)))
+    (if (> a 5898240) (set a (- 11796480 a)))
+    (if (< a -5898240) (set a (- -11796480 a)))
+    (if (== a 5898240) (return (vg-one)))
+    (if (== a -5898240) (return (- 0 (vg-one))))
+    (let [^I32 x (vg-round (* (i64 a) (i64 843314857)) (i64 11796480))
+          ^I32 xx (vg-product x x)
+          ^:mut ^I32 term x ^:mut ^I32 sum x ^:mut ^I32 j 2]
+      (while (<= j 18)
+        (do (let [^I64 denom (* (i64 268435456) (* (i64 j) (i64 (+ j 1))))]
+              (set term (- 0 (vg-round (* (i64 term) (i64 xx)) denom)))
+            (set sum (+ sum term))
+            (set j (+ j 2)))))
+      (return sum))))
+(defn ^:pub ^I32 vg-cos [^I32 angle]
+  (let [^I32 reduced (rem angle 23592960)]
+    (return (vg-sin (+ reduced 5898240)))))
+(defn ^I32 vg-map [^I32 center ^I32 rx ^I32 ry ^I32 cosine ^I32 sine ^I32 u ^I32 v]
+  (let [^I32 x (vp-div (* (i64 rx) (i64 u)) (i64 268435456))
+        ^I32 y (vp-div (* (i64 ry) (i64 v)) (i64 268435456))]
+    (if (or (== x (vp-error)) (== y (vp-error))) (return (vp-error)))
+    (let [^I32 part (vp-div (- (* (i64 cosine) (i64 x)) (* (i64 sine) (i64 y))) (i64 268435456))]
+      (return (vp-add center part)))))
+(defn ^:pub ^I32 vg-error-bound [^I32 radius ^I32 halfcos ^I32 numeric]
+  (if (or (or (< radius 0) (> radius (vp-limit)))
+          (or (or (< halfcos 0) (> halfcos (vg-one)))
+              (or (< numeric 0) (> numeric (vp-limit))))) (return (vp-error)))
+  (comment "Exact-arithmetic squared radial excess is")
+  (comment "16*(1-c)^3/(1+c)*t^2*(1-t)^2*(t-1/2)^2.")
+  (comment "For c>=0 its distance error is <=R*(1-c)^3; round UP at")
+  (comment "each multiplication and include center/trig/control quantization.")
+  (let [^I64 d (- (i64 268435456) (i64 halfcos))
+        ^I64 square (quot (+ (* d d) (i64 268435455)) (i64 268435456))
+        ^I64 cube (quot (+ (* square d) (i64 268435455)) (i64 268435456))]
+    (return (vp-narrow (+ (i64 numeric) (quot (+ (* (i64 radius) cube) (i64 268435455)) (i64 268435456)))))))
+(defn ^I32 vg-section [^:mut ^Cells p ^I32 cx ^I32 cy ^I32 rx ^I32 ry
+                       ^I32 co ^I32 si ^I32 ax ^I32 ay ^I32 bx ^I32 by
+                       ^I32 sweep ^I32 large ^I32 radius ^I32 numeric
+                       ^I32 tolerance ^I32 depth]
+  (if (> depth 16) (return 0))
+  (if (> (cells-len p) 32768) (return 0))
+  (let [^:mut ^I32 dot (vg-round (+ (* (i64 ax) (i64 bx)) (* (i64 ay) (i64 by))) (i64 268435456))
+        ^:mut ^I32 sx (+ ax bx) ^:mut ^I32 sy (+ ay by)]
+    (if (> dot (vg-one)) (set dot (vg-one)))
+    (if (< dot (- 0 (vg-one))) (set dot (- 0 (vg-one))))
+    (let [^I32 norm (lu-root (+ (* (i64 sx) (i64 sx)) (* (i64 sy) (i64 sy))))]
+      (if (== norm 0)
+        (do (set sx (* (- 0 ay) sweep)) (set sy (* ax sweep)))
+        (do (set sx (vg-round (* (i64 sx) (i64 268435456)) (i64 norm)))
+            (set sy (vg-round (* (i64 sy) (i64 268435456)) (i64 norm)))
+            (if (== large 1) (do (set sx (- 0 sx)) (set sy (- 0 sy)))))))
+    (let [^I32 c (lu-root (* (quot (+ (i64 268435456) (i64 dot)) (i64 2)) (i64 268435456)))
+          ^I32 bound (vg-error-bound radius c numeric)]
+      (if (or (== large 1) (or (< dot 0) (> bound tolerance)))
+        (do (if (== (vg-section p cx cy rx ry co si ax ay sx sy sweep 0 radius numeric tolerance (+ depth 1)) 0) (return 0))
+            (return (vg-section p cx cy rx ry co si sx sy bx by sweep 0 radius numeric tolerance (+ depth 1)))))
+      (let [^I64 cross (- (* (i64 ax) (i64 by)) (* (i64 ay) (i64 bx)))
+            ^I32 sinhalf (lu-root (* (quot (- (i64 268435456) (i64 dot)) (i64 2)) (i64 268435456)))
+            ^I32 k (vg-round (* (i64 4) (* (i64 sinhalf) (i64 268435456))) (* (i64 3) (+ (i64 268435456) (i64 c))))
+            ^:mut ^I32 signedk k]
+        (if (< cross (i64 0)) (set signedk (- 0 signedk)))
+        (let [^I32 au (- ax (vg-product signedk ay))
+              ^I32 av (+ ay (vg-product signedk ax))
+              ^I32 bu (+ bx (vg-product signedk by))
+              ^I32 bv (- by (vg-product signedk bx))
+              ^I32 x1 (vg-map cx rx ry co si au av)
+              ^I32 y1 (vg-map cy rx ry si (- 0 co) au av)
+              ^I32 x2 (vg-map cx rx ry co si bu bv)
+              ^I32 y2 (vg-map cy rx ry si (- 0 co) bu bv)
+              ^I32 ex (vg-map cx rx ry co si bx by)
+              ^I32 ey (vg-map cy rx ry si (- 0 co) bx by)]
+          (if (or (== x1 (vp-error)) (== y1 (vp-error))) (return 0))
+          (if (or (== x2 (vp-error)) (== y2 (vp-error))) (return 0))
+          (if (or (== ex (vp-error)) (== ey (vp-error))) (return 0))
+          (return (vp-cubic p x1 y1 x2 y2 ex ey)))))))
+(defn ^I64 vg-mag [^I64 n]
+  (if (< n (i64 0)) (return (- (i64 0) n))) (return n))
+(defn ^I32 vg-rounding-bound [^I32 radius ^I32 u ^I32 v ^I32 du ^I32 dv]
+  (comment "Interval propagation through center normalization. Bounds are")
+  (comment "in Q28 until the last multiply by radius; near-singular arcs")
+  (comment "are refused rather than silently claiming an impossible error.")
+  (if (or (> du 1048576) (> dv 1048576)) (return (vp-error)))
+  (let [^I64 square (+ (* (i64 u) (i64 u)) (* (i64 v) (i64 v)))
+        ^I32 norm (lu-root square) ^I32 en (+ du dv 2)
+        ^I64 es (+ (* (i64 2) (+ (* (vg-mag (i64 u)) (i64 du)) (* (vg-mag (i64 v)) (i64 dv))))
+                    (+ (* (i64 du) (i64 du)) (* (i64 dv) (i64 dv))))
+        ^I64 remaining (- (i64 72057594037927936) square)
+        ^I32 lower (lu-root (- remaining es))
+        ^I32 upper (lu-root (+ remaining es))
+        ^I32 factor (lu-root remaining)
+        ^:mut ^I32 ef (+ (- upper factor) 1)]
+    (if (>= en norm) (return (vp-error)))
+    (if (> (+ (- factor lower) 1) ef) (set ef (+ (- factor lower) 1)))
+    (let [^I64 den (i64 (- norm en))
+          ^I64 numerator (+ (* (i64 (+ du dv en)) (i64 268435456))
+                            (* (i64 ef) (i64 (+ norm en))))
+          ^I64 eq (+ (i64 4) (quot (+ numerator (- den (i64 1))) den))]
+      (if (> eq (i64 1073741824)) (return (vp-error)))
+      (return (vp-narrow (+ (i64 8)
+                           (* (i64 4) (quot (+ (* (i64 radius) eq) (i64 268435455)) (i64 268435456)))))))))
+(defn ^I32 vg-corrected-bound [^I32 radius ^I32 norm ^I32 du ^I32 dv ^I32 originalone]
+  (comment "A radius correction normally has an exact midpoint center. If")
+  (comment "the input interval crosses lambda=1, also bound the possible")
+  (comment "uncorrected center; otherwise a near-diameter arc understates error.")
+  (let [^I32 en (+ du dv 2) ^I32 low (- norm en)]
+    (if (or (<= low 0) (<= originalone 0)) (return (vp-error)))
+    (let [^I32 possible (lu-root (- (* (i64 originalone) (i64 originalone)) (* (i64 low) (i64 low))))
+          ^I64 base (+ (i64 8) (quot (+ (* (i64 radius) (i64 64)) (i64 268435455)) (i64 268435456)))
+          ^I64 angular (quot (+ (* (i64 8) (* (i64 radius) (i64 en))) (- (i64 low) (i64 1))) (i64 low))
+          ^I64 critical (quot (+ (* (i64 4) (* (i64 radius) (i64 possible))) (- (i64 originalone) (i64 1))) (i64 originalone))]
+      (return (vp-narrow (+ base angular critical))))))
+(defn ^I32 vg-arc-core [^:mut ^Cells p ^I32 x ^I32 y ^I32 radiusx ^I32 radiusy
+                        ^I32 rotation ^I32 large ^I32 sweepflag ^I32 ex ^I32 ey ^I32 tolerance]
+  (if (or (< tolerance 1) (or (< large 0) (or (> large 1) (or (< sweepflag 0) (> sweepflag 1))))) (return 0))
+  (if (and (== x ex) (== y ey)) (return 1))
+  (if (or (== radiusx 0) (== radiusy 0)) (return (vp-line p ex ey)))
+  (let [^:mut ^I32 co (vg-cos rotation) ^:mut ^I32 si (vg-sin rotation)
+        ^:mut ^I32 rx (vg-abs radiusx) ^:mut ^I32 ry (vg-abs radiusy)
+        ^:mut ^I32 corrected 0 ^:mut ^I32 trigerror 16
+        ^:mut ^I32 originalone (vg-one)]
+    (if (or (== rx ry) (== (rem rotation 5898240) 0)) (set trigerror 0))
+    (if (== rx ry) (do (set co (vg-one)) (set si 0)))
+    (let [^I64 dx (- (i64 x) (i64 ex)) ^I64 dy (- (i64 y) (i64 ey))
+          ^I64 nx (+ (* (i64 co) dx) (* (i64 si) dy))
+          ^I64 ny (- (* (i64 co) dy) (* (i64 si) dx))]
+      (comment "Do not round the half-chord to a path unit. Near a diameter")
+      (comment "that loses the center by sqrt(radius). Divide only in Q28.")
+      (while (or (> (vg-mag nx) (* (i64 536870912) (i64 rx)))
+                 (> (vg-mag ny) (* (i64 536870912) (i64 ry))))
+        (do (if (or (> rx 67108864) (> ry 67108864)) (return 0))
+            (set rx (* rx 2)) (set ry (* ry 2)) (set originalone (quot originalone 2)) (set corrected 1)))
+      (let [^:mut ^I32 u (vg-round nx (* (i64 2) (i64 rx)))
+            ^:mut ^I32 v (vg-round ny (* (i64 2) (i64 ry)))
+            ^I64 square (+ (* (i64 u) (i64 u)) (* (i64 v) (i64 v)))
+            ^I32 norm (lu-root square)
+            ^I64 chord (+ (vg-mag dx) (vg-mag dy))
+            ^I64 ddu (+ (i64 1) (quot (+ (* (i64 trigerror) chord) (- (* (i64 2) (i64 rx)) (i64 1))) (* (i64 2) (i64 rx))))
+            ^I64 ddv (+ (i64 1) (quot (+ (* (i64 trigerror) chord) (- (* (i64 2) (i64 ry)) (i64 1))) (* (i64 2) (i64 ry))))
+            ^:mut ^I32 du 0 ^:mut ^I32 dv 0 ^:mut ^I32 factor 0]
+        (if (or (> ddu (i64 1048576)) (> ddv (i64 1048576))) (return 0))
+        (set du (i32 ddu)) (set dv (i32 ddv))
+        (if (and (== trigerror 0) (== (rem nx (* (i64 2) (i64 rx))) (i64 0))) (set du 0))
+        (if (and (== trigerror 0) (== (rem ny (* (i64 2) (i64 ry))) (i64 0))) (set dv 0))
+        (if (== norm 0) (return 0))
+        (if (> square (i64 72057594037927936)) (set corrected 1))
+        (if (== corrected 1)
+          (do (set rx (vp-div (* (i64 rx) (i64 norm)) (i64 268435456)))
+              (set ry (vp-div (* (i64 ry) (i64 norm)) (i64 268435456)))
+              (if (or (or (== rx (vp-error)) (== ry (vp-error))) (or (== rx 0) (== ry 0))) (return 0))
+              (set u (vg-round (* (i64 u) (i64 268435456)) (i64 norm)))
+              (set v (vg-round (* (i64 v) (i64 268435456)) (i64 norm))))
+          (set factor (lu-root (- (i64 72057594037927936) square))))
+        (let [^:mut ^I32 radius rx ^:mut ^I32 direction 1 ^:mut ^I32 sweep -1
+              ^:mut ^I32 numeric 0]
+          (if (> ry radius) (set radius ry))
+          (if (== large sweepflag) (set direction -1))
+          (if (== sweepflag 1) (set sweep 1))
+          (if (== corrected 1)
+            (set numeric (vg-corrected-bound radius norm du dv originalone))
+            (set numeric (vg-rounding-bound radius u v du dv)))
+          (if (> numeric tolerance) (return 0))
+          (let [^I32 cu (* direction (vg-round (* (i64 v) (i64 factor)) (i64 norm)))
+                ^I32 cv (* (- 0 direction) (vg-round (* (i64 u) (i64 factor)) (i64 norm)))
+                ^I32 mx (vp-div (+ (i64 x) (i64 ex)) (i64 2))
+                ^I32 my (vp-div (+ (i64 y) (i64 ey)) (i64 2))
+                ^I32 cx (vg-map mx rx ry co si cu cv)
+                ^I32 cy (vg-map my rx ry si (- 0 co) cu cv)
+                ^I32 au (- u cu) ^I32 av (- v cv)
+                ^I32 bu (- (- 0 u) cu) ^I32 bv (- (- 0 v) cv)]
+            (if (or (== cx (vp-error)) (== cy (vp-error))) (return 0))
+            (return (vg-section p cx cy rx ry co si au av bu bv sweep large radius numeric tolerance 0))))))))
+(defn ^:pub ^I32 vg-arc [^:mut ^Cells p ^I32 x ^I32 y ^I32 rx ^I32 ry
+                        ^I32 rotation ^I32 large ^I32 sweep ^I32 ex ^I32 ey ^I32 tolerance]
+  (if (or (< tolerance 1) (> tolerance (vp-limit))) (return 0))
+  (let [^I32 mark (cells-len p)]
+    (if (or (== (vp-narrow (i64 x)) (vp-error)) (== (vp-narrow (i64 y)) (vp-error))) (return 0))
+    (if (or (== (vp-narrow (i64 ex)) (vp-error)) (== (vp-narrow (i64 ey)) (vp-error))) (return 0))
+    (if (or (== (vp-narrow (i64 rx)) (vp-error)) (== (vp-narrow (i64 ry)) (vp-error))) (return 0))
+    (if (== (vg-arc-core p x y rx ry rotation large sweep ex ey tolerance) 0)
+      (do (cells-drop p mark) (return 0)))
+    (let [^I32 end (cells-len p)]
+      (if (> end mark)
+        (do (cells-set p (- end 2) ex) (cells-set p (- end 1) ey))))
+    (return 1)))

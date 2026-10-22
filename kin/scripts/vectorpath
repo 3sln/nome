@@ -1,0 +1,71 @@
+#!/usr/bin/env python3
+"""Native curve/stroke geometry: four hosts, independent Chrome print reference."""
+import argparse, hashlib, json, runpy, tempfile, threading
+from pathlib import Path
+from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
+api=runpy.run_path(str(Path(__file__).with_name('acceptance')),run_name='vector_reference_api')
+repo=api['REPO'];corpus=repo/'test/vectorpath';reference=corpus/'chrome-reference.json'
+p=argparse.ArgumentParser(description=__doc__)
+p.add_argument('--regenerate',action='store_true',help='explicitly capture pinned Chrome; full fixture only')
+p.add_argument('--drivers',type=Path)
+p.add_argument('--output',type=Path)
+args=p.parse_args();api['disk_check']()
+settings={'dpi':96,'tile':4,'max_mae':0.004,'max_ink_diff':0.04,'max_size_delta_px':0}
+document={'regions':[{'page':1,'x':0,'y':0,'width':640,'height':480,'dpi':288,'max_mae':0.004,'max_ink_diff':0.04}]}
+fingerprints={name:hashlib.sha256((corpus/name).read_bytes()).hexdigest() for name in ('geometry.path','geometry.html')}
+pin=json.loads((api['CORPUS']/'manifest.json').read_text())['chrome']
+drivers=args.drivers.resolve() if args.drivers else api['build_drivers'](True)
+temp=tempfile.TemporaryDirectory(prefix='nome-vector-reference-') if not args.output else None
+work=Path(temp.name) if temp else args.output.resolve();work.mkdir(parents=True,exist_ok=True)
+def measure(pdf,prefix):
+    return {'pages':api['page_count'](pdf),'words':api['pdf_words'](pdf),
+            'rasters':api['raster'](pdf,work/prefix,settings),
+            'regions':api['regions'](pdf,work/prefix,document)}
+try:
+    first=None
+    for host in ('go','rust','java','csharp'):
+        binary=drivers/('render-java' if host=='java' else 'driver-'+host)
+        stream=api['run']([binary,'--stage=vector',corpus/'geometry.path']).split()
+        data=bytes(map(int,stream[1:]));assert int(stream[0])==len(data) and data.startswith(b'%PDF-')
+        pdf=work/(host+'.pdf');pdf.write_bytes(data)
+        if first is None:first=data
+        else:assert data==first,host+' geometry PDF differs'
+    pdf=work/'go.pdf'
+    assert b'/Subtype /Image' not in first, 'geometry was rasterized'
+    for operator in (b' c\n',b' l\n',b' m\n',b'h\n',b'f\n',b'f*\n',b'S\n',b'W*\n',b' cm\n',b' d\n'):
+        assert operator in first,'missing native operator '+str(operator)
+    api['run'](['qpdf','--check',pdf])
+    actual=measure(pdf,'actual')
+    if args.regenerate:
+        class Handler(SimpleHTTPRequestHandler):
+            def __init__(self,*a,**kw):super().__init__(*a,directory=str(corpus),**kw)
+            def log_message(self,*a):pass
+            def do_GET(self):
+                if self.path!='/geometry.html':self.send_error(404);return
+                super().do_GET()
+        server=ThreadingHTTPServer(('127.0.0.1',0),Handler)
+        thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
+        chrome=None
+        try:
+            chrome=api['Chrome'](work,'http://127.0.0.1:'+str(server.server_port))
+            assert chrome.version==pin,'Chrome pin differs'
+            chrome.render({'id':'geometry'},work/'chrome.pdf')
+            expected=measure(work/'chrome.pdf','expected')
+        finally:
+            if chrome:chrome.close()
+            server.shutdown();server.server_close();thread.join()
+        reference.write_text(json.dumps({'schema':1,'chrome':pin,'fingerprints':fingerprints,
+            'raster':settings,'document':document,'expected':expected},sort_keys=True,separators=(',',':'))+'\n')
+    stored=json.loads(reference.read_text())
+    assert stored['fingerprints']==fingerprints and stored['chrome']==pin, 'stale geometry reference'
+    assert stored['raster']==settings and stored['document']==document, 'geometry thresholds changed'
+    expected=stored['expected']
+    result=api['compare'](actual,expected,settings,0)
+    failures,scores=api['compare_regions'](actual['regions'],expected['regions'],document)
+    result['failures']+=failures;result['regions']=scores
+    (work/'results.json').write_text(json.dumps(result,indent=2)+'\n')
+    assert not result['failures'],result
+    print('  PASS vectorpath: four identical native PDFs, qpdf, Chrome whole-page and 288-dpi RGB geometry')
+    print('  scores:',result)
+finally:
+    if temp:temp.cleanup()

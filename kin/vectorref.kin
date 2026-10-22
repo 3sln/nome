@@ -1,0 +1,46 @@
+;; D1147 geometry reference producer. Deliberately not an SVG/HTML caller:
+;; its input is one path-data Blob; styles and page geometry are fixture facts.
+(ns nome.vectorref
+  (:require [nome.lang :refer [I32 Blob Cells new-cells]]
+            [nome.port :refer [cells-push cells-len cells-drop]]
+            [nome.svgpath :refer [sp-parse]]
+            [nome.displaylist :refer [dl-put-curve dl-put-stroke dl-put-curve-clip
+                                      dl-put-unclip dl-put-transform dl-put-untransform]]
+            [nome.pdfdl :refer [pd-ops pd-file]]
+            [kin.lang :refer [defn return let if comment + < ==]]))
+(defn ^I32 vr-matrix [^:mut ^Cells m ^I32 a ^I32 b ^I32 c ^I32 d ^I32 e ^I32 f]
+  (cells-drop m 0) (cells-push m a) (cells-push m b) (cells-push m c)
+  (cells-push m d) (cells-push m e) (cells-push m f) (return 0))
+(defn ^:pub ^I32 vr-pdf [^Blob source ^:mut ^Cells out]
+  (let [^Cells path (new-cells) ^Cells tape (new-cells)
+        ^Cells dash (new-cells) ^Cells matrix (new-cells)
+        ^Cells streams (new-cells) ^Cells index (new-cells) ^Cells sizes (new-cells)
+        ^Cells patterns (new-cells) ^Cells forms (new-cells) ^Cells gbytes (new-cells)]
+    (cells-drop out 0)
+    (if (== (sp-parse source path 16) 0) (return 0))
+    (dl-put-curve tape 1 0 -15573556 path)
+    (vr-matrix matrix 58982 6554 0 39322 20480 148480)
+    (dl-put-transform tape matrix)
+    (cells-push dash 4096) (cells-push dash 2048) (cells-push dash 1024)
+    (dl-put-stroke tape 0 -2870968 3072 1 1 262144 512 dash path)
+    (dl-put-untransform tape)
+    (vr-matrix matrix 49152 9830 -9830 49152 81920 266240)
+    (dl-put-transform tape matrix) (dl-put-curve-clip tape 1 path)
+    (dl-put-curve tape 0 0 -2870968 path)
+    (cells-drop dash 0)
+    (dl-put-stroke tape 0 -15573556 10240 2 0 262144 0 dash path)
+    (dl-put-unclip tape) (dl-put-untransform tape)
+    (if (== (pd-ops tape 30720 (new-cells) 0 0 patterns streams forms gbytes 0 (new-cells)) 0) (return 0))
+    (cells-push index 0) (cells-push index (cells-len streams))
+    (cells-push sizes 40960) (cells-push sizes 30720)
+    (let [^I32 catalog (pd-file streams index sizes source
+                          (new-cells) (new-cells) (new-cells) (new-cells)
+                          (new-cells) (new-cells) (new-cells) (new-cells)
+                          (new-cells) (new-cells) out (new-cells) (new-cells)
+                          (new-cells) (new-cells) (new-cells) (new-cells)
+                          (new-cells) 0 (new-cells) (new-cells) (new-cells)
+                          (new-cells) (new-cells) (new-cells) (new-cells)
+                          patterns (new-cells) forms gbytes (new-cells)
+                          (new-cells) (new-cells) (new-cells))]
+      (if (< catalog 0) (return 0)))
+    (return 1)))

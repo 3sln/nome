@@ -72,7 +72,7 @@ public static class Pdfdl {
         // negative word as for a positive one, where `quot` alone does not.
         return (v - PdLow(v)) / 256;
     }
-    internal static int PdRgb(nome.Port.Cells @out, int word) {
+    internal static int PdColour(nome.Port.Cells @out, int word, int stroke) {
         // `r g b rg` from a `0xAARRGGBB` word. The ALPHA IS NOT WRITTEN:
         // transparency in PDF is an `/ExtGState` with a `/ca` entry, which
         // is a resource and so the assembler's, and P5.7's transparency
@@ -93,8 +93,15 @@ public static class Pdfdl {
         PdSp(@out);
         PdChannel(@out, blue);
         PdSp(@out);
-        PdOp2(@out, 114, 103);
+        if (stroke == 1) {
+            PdOp2(@out, 82, 71);
+        } else {
+            PdOp2(@out, 114, 103);
+        }
         return 0;
+    }
+    internal static int PdRgb(nome.Port.Cells @out, int word) {
+        return PdColour(@out, word, 0);
     }
     public static int PdAlpha(int word) {
         // The alpha byte of a `0xAARRGGBB` word, from nought to 255 --
@@ -866,6 +873,200 @@ public static class Pdfdl {
         }
         return -1;
     }
+    internal static int PdVectorNumber(nome.Port.Cells @out, int v) {
+        Pdfwrite.PwReal(@out, v * 3, 12);
+        return 0;
+    }
+    internal static int PdVectorPath(nome.Port.Cells tape, int from, int count, int height, nome.Port.Cells @out) {
+        int at = from;
+        int end = from + count;
+        while (at < end) {
+            int op = nome.Port.CellsAt(tape, at);
+            int n = nome.Port.CellsAt(tape, at + 1);
+            int i = 0;
+            while (i < n) {
+                PdVectorNumber(@out, nome.Port.CellsAt(tape, (at + 2) + i));
+                PdSp(@out);
+                PdVectorNumber(@out, (height * 16) - nome.Port.CellsAt(tape, (at + 3) + i));
+                PdSp(@out);
+                i += 2;
+            }
+            if (op == 1) {
+                PdOp1(@out, 109);
+            }
+            if (op == 2) {
+                PdOp1(@out, 108);
+            }
+            if (op == 3) {
+                PdOp1(@out, 99);
+            }
+            if (op == 4) {
+                PdOp1(@out, 104);
+            }
+            at = (at + 2) + n;
+        }
+        return 1;
+    }
+    internal static int PdVectorStroke(nome.Port.Cells tape, int at, int from, int height, nome.Port.Cells @out) {
+        int width = Displaylist.DlArg(tape, at, 2);
+        int linecap = Displaylist.DlArg(tape, at, 3);
+        int join = Displaylist.DlArg(tape, at, 4);
+        int miter = Displaylist.DlArg(tape, at, 5);
+        int offset = Displaylist.DlArg(tape, at, 6);
+        int ndash = Displaylist.DlArg(tape, at, 7);
+        if (((width < 0) || (width > 134217728)) || (((linecap < 0) || (linecap > 2)) || (((join < 0) || (join > 2)) || (miter < 65536)))) {
+            return 0;
+        }
+        int i = 0;
+        long total = (long) 0;
+        while (i < ndash) {
+            int dash = Displaylist.DlArg(tape, at, 8 + i);
+            if ((dash < 0) || (dash > 134217728)) {
+                return 0;
+            }
+            total += (long) dash;
+            i += 1;
+        }
+        if (total > ((long) 134217728)) {
+            return 0;
+        }
+        if ((ndash > 0) && (total == ((long) 0))) {
+            return 0;
+        }
+        if (width == 0) {
+            return 1;
+        }
+        if (PdAlpha(Displaylist.DlArg(tape, at, 1)) != 255) {
+            return 0;
+        }
+        PdOp1(@out, 113);
+        PdColour(@out, Displaylist.DlArg(tape, at, 1), 1);
+        PdVectorNumber(@out, width);
+        PdSp(@out);
+        PdOp1(@out, 119);
+        Pdfwrite.PwInt(@out, linecap);
+        PdSp(@out);
+        PdOp1(@out, 74);
+        Pdfwrite.PwInt(@out, join);
+        PdSp(@out);
+        PdOp1(@out, 106);
+        Pdfwrite.PwReal(@out, miter, 16);
+        PdSp(@out);
+        PdOp1(@out, 77);
+        nome.Port.CellsPush(@out, 91);
+        int di = 0;
+        while (di < ndash) {
+            PdVectorNumber(@out, Displaylist.DlArg(tape, at, 8 + di));
+            PdSp(@out);
+            di += 1;
+        }
+        nome.Port.CellsPush(@out, 93);
+        PdSp(@out);
+        PdVectorNumber(@out, offset);
+        PdSp(@out);
+        PdOp1(@out, 100);
+        int count = (at + 2 + Displaylist.DlLen(tape, at)) - from;
+        PdVectorPath(tape, from, count, height, @out);
+        PdOp1(@out, 83);
+        PdOp1(@out, 81);
+        return 1;
+    }
+    internal static int PdVector(nome.Port.Cells tape, int at, int height, nome.Port.Cells @out) {
+        int op = Displaylist.DlOp(tape, at);
+        int oplen = Displaylist.DlLen(tape, at);
+        int from = at + 5;
+        if (op == Displaylist.DlCurveClip()) {
+            from = at + 3;
+        }
+        if (op == Displaylist.DlStroke()) {
+            if (oplen < 8) {
+                return 0;
+            }
+            int dash = Displaylist.DlArg(tape, at, 7);
+            if ((dash < 0) || (dash > (oplen - 8))) {
+                return 0;
+            }
+            from = at + 10 + dash;
+        }
+        int count = (at + 2 + oplen) - from;
+        if (Vectorpath.VpValid(tape, from, count) == 0) {
+            return 0;
+        }
+        if ((height < 0) || (height > 4194304)) {
+            return 0;
+        }
+        if (op == Displaylist.DlStroke()) {
+            return PdVectorStroke(tape, at, from, height, @out);
+        }
+        if (op == Displaylist.DlCurveClip()) {
+            PdOp1(@out, 113);
+            PdVectorPath(tape, from, count, height, @out);
+            if (Displaylist.DlArg(tape, at, 0) == Raster.RaEvenodd()) {
+                PdOp2(@out, 87, 42);
+            } else {
+                PdOp1(@out, 87);
+            }
+            PdOp1(@out, 110);
+            return 1;
+        }
+        int opened = PdTranslucentOpen(@out, Displaylist.DlArg(tape, at, 2));
+        PdRgb(@out, Displaylist.DlArg(tape, at, 2));
+        PdVectorPath(tape, from, count, height, @out);
+        if (Displaylist.DlArg(tape, at, 0) == Raster.RaEvenodd()) {
+            PdOp2(@out, 102, 42);
+        } else {
+            PdOp1(@out, 102);
+        }
+        PdTranslucentClose(@out, opened);
+        return 1;
+    }
+    internal static int PdVectorTransform(nome.Port.Cells tape, int at, int height, nome.Port.Cells @out) {
+        if (Displaylist.DlLen(tape, at) != 6) {
+            return 0;
+        }
+        int i = 0;
+        while (i < 6) {
+            int v = Displaylist.DlArg(tape, at, i);
+            if ((v > 134217728) || (v < -134217728)) {
+                return 0;
+            }
+            i += 1;
+        }
+        PdOp1(@out, 113);
+        // Conjugate the local CTM by the page flip. Curves and existing
+        // commands share one space; native stroking keeps nonuniform scale.
+        int pass = 0;
+        while (pass < 3) {
+            if (pass == 1) {
+                int mi = 0;
+                while (mi < 6) {
+                    if (mi < 4) {
+                        Pdfwrite.PwReal(@out, Displaylist.DlArg(tape, at, mi), 16);
+                    } else {
+                        PdVectorNumber(@out, Displaylist.DlArg(tape, at, mi));
+                    }
+                    PdSp(@out);
+                    mi += 1;
+                }
+            } else {
+                Pdfwrite.PwInt(@out, 1);
+                PdSp(@out);
+                Pdfwrite.PwInt(@out, 0);
+                PdSp(@out);
+                Pdfwrite.PwInt(@out, 0);
+                PdSp(@out);
+                Pdfwrite.PwInt(@out, -1);
+                PdSp(@out);
+                Pdfwrite.PwInt(@out, 0);
+                PdSp(@out);
+                Pdfwrite.PwLu(@out, height);
+                PdSp(@out);
+            }
+            PdOp2(@out, 99, 109);
+            pass += 1;
+        }
+        return 1;
+    }
     public static int PdTaggedOps(nome.Port.Cells tape, int height, nome.Port.Cells images, int tbase, int page, nome.Port.Cells patterns, nome.Port.Cells @out, nome.Port.Cells forms, nome.Port.Cells gbytes, int left, nome.Port.Cells widths, nome.Port.Cells tags) {
         // One page's display list as a content stream's operators. Answers
         // how many commands it turned into operators -- which is not how
@@ -901,13 +1102,24 @@ public static class Pdfdl {
             int op = Displaylist.DlOp(tape, at);
             int markOpen = 0;
             if (nome.Port.CellsLen(tags) > 0) {
-                if (((op == Displaylist.DlGlyphs()) || (op == Displaylist.DlImage())) || ((op == Displaylist.DlFill()) || (op == Displaylist.DlTile()))) {
+                if (((op == Displaylist.DlGlyphs()) || (op == Displaylist.DlImage())) || (((op == Displaylist.DlFill()) || (op == Displaylist.DlTile())) || ((op == Displaylist.DlCurve()) || (op == Displaylist.DlStroke())))) {
                     if ((owner >= 0) && ((op == Displaylist.DlGlyphs()) || (op == Displaylist.DlImage()))) {
                         int fm = PdOpenForm(forms);
                         markOpen = Tagged.StBegin(tags, @out, owner, page, fm);
                     } else {
                         markOpen = Tagged.StArtifact(@out, pagination);
                     }
+                }
+            }
+            int vectorOp = Displaylist.DlOp(tape, at);
+            if ((vectorOp >= 10) && (vectorOp <= 14)) {
+                if (vectorOp == Displaylist.DlTransform()) {
+                    wrote += PdVectorTransform(tape, at, height, @out);
+                } else if (vectorOp == Displaylist.DlUntransform()) {
+                    PdOp1(@out, 81);
+                    wrote += 1;
+                } else {
+                    wrote += PdVector(tape, at, height, @out);
                 }
             }
             if (Displaylist.DlOp(tape, at) == Displaylist.DlFill()) {

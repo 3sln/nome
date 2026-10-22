@@ -159,7 +159,7 @@ pub fn dl_clips(tape: &mut crate::port::Cells) -> i32 {
     let mut at: i32 = 0;
     let mut depth: i32 = 0;
     while at < n {
-        if dl_op(tape, at) == dl_clip_push() {
+        if (dl_op(tape, at) == dl_clip_push()) || (dl_op(tape, at) == dl_curve_clip()) {
             depth += 1;
         }
         if dl_op(tape, at) == dl_clip_pop() {
@@ -520,7 +520,7 @@ pub fn probe(mut tape: &mut crate::port::Cells, mut path: &mut crate::port::Cell
             acc = (acc * 31) + (dl_image_x(tape, at) + 1);
             acc = (acc * 31) + (dl_image_h(tape, at) + 1);
         }
-        if dl_op(tape, at) == dl_clip_push() {
+        if (dl_op(tape, at) == dl_clip_push()) || (dl_op(tape, at) == dl_curve_clip()) {
             acc = (acc * 31) + (dl_clip_rule(tape, at) + 1);
             acc = (acc * 31) + (dl_clip_path_len(tape, at) + 1);
         }
@@ -565,7 +565,7 @@ pub fn dl_prune_empty_clips(tape: &mut crate::port::Cells, mut out: &mut crate::
         let mut keep: i32 = 0;
         while at < n {
             let mut skip: i32 = 0;
-            if dl_op(out, at) == dl_clip_push() {
+            if (dl_op(out, at) == dl_clip_push()) || (dl_op(out, at) == dl_curve_clip()) {
                 let nx: i32 = dl_next(out, at);
                 if nx < n {
                     if dl_op(out, nx) == dl_clip_pop() {
@@ -710,4 +710,67 @@ pub fn dl_put_owner(mut tape: &mut crate::port::Cells, owner: i32) -> i32 {
     crate::port::cells_push(tape, 1);
     crate::port::cells_push(tape, owner);
     return 0;
+}
+pub fn dl_curve() -> i32 {
+    return 10;
+}
+pub fn dl_stroke() -> i32 {
+    return 11;
+}
+pub fn dl_curve_clip() -> i32 {
+    return 12;
+}
+pub fn dl_transform() -> i32 {
+    return 13;
+}
+pub fn dl_untransform() -> i32 {
+    return 14;
+}
+pub fn dl_put_curve(mut tape: &mut crate::port::Cells, rule: i32, space: i32, colour: i32, path: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_push(tape, dl_curve());
+    crate::port::cells_push(tape, 3 + crate::port::cells_len(path));
+    crate::port::cells_push(tape, rule);
+    crate::port::cells_push(tape, space);
+    crate::port::cells_push(tape, colour);
+    dl_copy(path, tape);
+    return 1;
+}
+pub fn dl_put_stroke(mut tape: &mut crate::port::Cells, space: i32, colour: i32, width: i32, linecap: i32, join: i32, miter: i32, offset: i32, dash: &mut crate::port::Cells, path: &mut crate::port::Cells) -> i32 {
+    // space, colour, width, linecap, join, Q16 miter, offset, dash count,
+    // dash lengths, path. All distances use vectorpath's 1/1024 px.
+    crate::port::cells_push(tape, dl_stroke());
+    crate::port::cells_push(tape, (8 + crate::port::cells_len(dash)) + crate::port::cells_len(path));
+    crate::port::cells_push(tape, space);
+    crate::port::cells_push(tape, colour);
+    crate::port::cells_push(tape, width);
+    crate::port::cells_push(tape, linecap);
+    crate::port::cells_push(tape, join);
+    crate::port::cells_push(tape, miter);
+    crate::port::cells_push(tape, offset);
+    crate::port::cells_push(tape, crate::port::cells_len(dash));
+    dl_copy(dash, tape);
+    dl_copy(path, tape);
+    return 1;
+}
+pub fn dl_put_curve_clip(mut tape: &mut crate::port::Cells, rule: i32, path: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_push(tape, dl_curve_clip());
+    crate::port::cells_push(tape, 1 + crate::port::cells_len(path));
+    crate::port::cells_push(tape, rule);
+    dl_copy(path, tape);
+    return 1;
+}
+pub fn dl_put_transform(mut tape: &mut crate::port::Cells, matrix: &mut crate::port::Cells) -> i32 {
+    if crate::port::cells_len(matrix) != 6 {
+        return 0;
+    }
+    // a,b,c,d are Q16; e,f are vectorpath distances. Scoped q/Q.
+    crate::port::cells_push(tape, dl_transform());
+    crate::port::cells_push(tape, 6);
+    dl_copy(matrix, tape);
+    return 1;
+}
+pub fn dl_put_untransform(mut tape: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_push(tape, dl_untransform());
+    crate::port::cells_push(tape, 0);
+    return 1;
 }

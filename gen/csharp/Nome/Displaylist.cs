@@ -162,7 +162,7 @@ public static class Displaylist {
         int at = 0;
         int depth = 0;
         while (at < n) {
-            if (DlOp(tape, at) == DlClipPush()) {
+            if ((DlOp(tape, at) == DlClipPush()) || (DlOp(tape, at) == DlCurveClip())) {
                 depth += 1;
             }
             if (DlOp(tape, at) == DlClipPop()) {
@@ -523,7 +523,7 @@ public static class Displaylist {
                 acc = (acc * 31) + (DlImageX(tape, at) + 1);
                 acc = (acc * 31) + (DlImageH(tape, at) + 1);
             }
-            if (DlOp(tape, at) == DlClipPush()) {
+            if ((DlOp(tape, at) == DlClipPush()) || (DlOp(tape, at) == DlCurveClip())) {
                 acc = (acc * 31) + (DlClipRule(tape, at) + 1);
                 acc = (acc * 31) + (DlClipPathLen(tape, at) + 1);
             }
@@ -568,7 +568,7 @@ public static class Displaylist {
             int keep = 0;
             while (at < n) {
                 int skip = 0;
-                if (DlOp(@out, at) == DlClipPush()) {
+                if ((DlOp(@out, at) == DlClipPush()) || (DlOp(@out, at) == DlCurveClip())) {
                     int nx = DlNext(@out, at);
                     if (nx < n) {
                         if (DlOp(@out, nx) == DlClipPop()) {
@@ -713,5 +713,68 @@ public static class Displaylist {
         nome.Port.CellsPush(tape, 1);
         nome.Port.CellsPush(tape, owner);
         return 0;
+    }
+    public static int DlCurve() {
+        return 10;
+    }
+    public static int DlStroke() {
+        return 11;
+    }
+    public static int DlCurveClip() {
+        return 12;
+    }
+    public static int DlTransform() {
+        return 13;
+    }
+    public static int DlUntransform() {
+        return 14;
+    }
+    public static int DlPutCurve(nome.Port.Cells tape, int rule, int space, int colour, nome.Port.Cells path) {
+        nome.Port.CellsPush(tape, DlCurve());
+        nome.Port.CellsPush(tape, 3 + nome.Port.CellsLen(path));
+        nome.Port.CellsPush(tape, rule);
+        nome.Port.CellsPush(tape, space);
+        nome.Port.CellsPush(tape, colour);
+        DlCopy(path, tape);
+        return 1;
+    }
+    public static int DlPutStroke(nome.Port.Cells tape, int space, int colour, int width, int linecap, int join, int miter, int offset, nome.Port.Cells dash, nome.Port.Cells path) {
+        // space, colour, width, linecap, join, Q16 miter, offset, dash count,
+        // dash lengths, path. All distances use vectorpath's 1/1024 px.
+        nome.Port.CellsPush(tape, DlStroke());
+        nome.Port.CellsPush(tape, (8 + nome.Port.CellsLen(dash)) + nome.Port.CellsLen(path));
+        nome.Port.CellsPush(tape, space);
+        nome.Port.CellsPush(tape, colour);
+        nome.Port.CellsPush(tape, width);
+        nome.Port.CellsPush(tape, linecap);
+        nome.Port.CellsPush(tape, join);
+        nome.Port.CellsPush(tape, miter);
+        nome.Port.CellsPush(tape, offset);
+        nome.Port.CellsPush(tape, nome.Port.CellsLen(dash));
+        DlCopy(dash, tape);
+        DlCopy(path, tape);
+        return 1;
+    }
+    public static int DlPutCurveClip(nome.Port.Cells tape, int rule, nome.Port.Cells path) {
+        nome.Port.CellsPush(tape, DlCurveClip());
+        nome.Port.CellsPush(tape, 1 + nome.Port.CellsLen(path));
+        nome.Port.CellsPush(tape, rule);
+        DlCopy(path, tape);
+        return 1;
+    }
+    public static int DlPutTransform(nome.Port.Cells tape, nome.Port.Cells matrix) {
+        if (nome.Port.CellsLen(matrix) != 6) {
+            return 0;
+        }
+        // a,b,c,d are Q16; e,f are vectorpath distances. Scoped q/Q.
+        nome.Port.CellsPush(tape, DlTransform());
+        nome.Port.CellsPush(tape, 6);
+        DlCopy(matrix, tape);
+        return 1;
+    }
+    public static int DlPutUntransform(nome.Port.Cells tape) {
+        nome.Port.CellsPush(tape, DlUntransform());
+        nome.Port.CellsPush(tape, 0);
+        return 1;
     }
 }

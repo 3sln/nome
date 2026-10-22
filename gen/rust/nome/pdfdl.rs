@@ -18,6 +18,7 @@ use crate::nome::pngread::*;
 use crate::nome::raster::*;
 use crate::nome::settings::*;
 use crate::nome::tagged::*;
+use crate::nome::vectorpath::*;
 
 pub(crate) fn pd_sp(mut out: &mut crate::port::Cells) -> i32 {
     crate::port::cells_push(out, 32);
@@ -86,7 +87,7 @@ pub(crate) fn pd_shifted(v: i32) -> i32 {
     // negative word as for a positive one, where `quot` alone does not.
     return (v - pd_low(v)) / 256;
 }
-pub(crate) fn pd_rgb(mut out: &mut crate::port::Cells, word: i32) -> i32 {
+pub(crate) fn pd_colour(mut out: &mut crate::port::Cells, word: i32, stroke: i32) -> i32 {
     // `r g b rg` from a `0xAARRGGBB` word. The ALPHA IS NOT WRITTEN:
     // transparency in PDF is an `/ExtGState` with a `/ca` entry, which
     // is a resource and so the assembler's, and P5.7's transparency
@@ -107,8 +108,15 @@ pub(crate) fn pd_rgb(mut out: &mut crate::port::Cells, word: i32) -> i32 {
     pd_sp(out);
     pd_channel(out, blue);
     pd_sp(out);
-    pd_op2(out, 114, 103);
+    if stroke == 1 {
+        pd_op2(out, 82, 71);
+    } else {
+        pd_op2(out, 114, 103);
+    }
     return 0;
+}
+pub(crate) fn pd_rgb(mut out: &mut crate::port::Cells, word: i32) -> i32 {
+    return pd_colour(out, word, 0);
 }
 pub fn pd_alpha(word: i32) -> i32 {
     // The alpha byte of a `0xAARRGGBB` word, from nought to 255 --
@@ -880,6 +888,200 @@ pub(crate) fn pd_open_form(forms: &mut crate::port::Cells) -> i32 {
     }
     return -1;
 }
+pub(crate) fn pd_vector_number(mut out: &mut crate::port::Cells, v: i32) -> i32 {
+    pw_real(out, v * 3, 12);
+    return 0;
+}
+pub(crate) fn pd_vector_path(tape: &mut crate::port::Cells, from: i32, count: i32, height: i32, mut out: &mut crate::port::Cells) -> i32 {
+    let mut at: i32 = from;
+    let end: i32 = from + count;
+    while at < end {
+        let op: i32 = crate::port::cells_at(tape, at);
+        let n: i32 = crate::port::cells_at(tape, at + 1);
+        let mut i: i32 = 0;
+        while i < n {
+            pd_vector_number(out, crate::port::cells_at(tape, (at + 2) + i));
+            pd_sp(out);
+            pd_vector_number(out, (height * 16) - crate::port::cells_at(tape, (at + 3) + i));
+            pd_sp(out);
+            i += 2;
+        }
+        if op == 1 {
+            pd_op1(out, 109);
+        }
+        if op == 2 {
+            pd_op1(out, 108);
+        }
+        if op == 3 {
+            pd_op1(out, 99);
+        }
+        if op == 4 {
+            pd_op1(out, 104);
+        }
+        at = (at + 2) + n;
+    }
+    return 1;
+}
+pub(crate) fn pd_vector_stroke(tape: &mut crate::port::Cells, at: i32, from: i32, height: i32, mut out: &mut crate::port::Cells) -> i32 {
+    let width: i32 = dl_arg(tape, at, 2);
+    let linecap: i32 = dl_arg(tape, at, 3);
+    let join: i32 = dl_arg(tape, at, 4);
+    let miter: i32 = dl_arg(tape, at, 5);
+    let offset: i32 = dl_arg(tape, at, 6);
+    let ndash: i32 = dl_arg(tape, at, 7);
+    if ((width < 0) || (width > 134217728)) || (((linecap < 0) || (linecap > 2)) || (((join < 0) || (join > 2)) || (miter < 65536))) {
+        return 0;
+    }
+    let mut i: i32 = 0;
+    let mut total: i64 = 0 as i64;
+    while i < ndash {
+        let dash: i32 = dl_arg(tape, at, 8 + i);
+        if (dash < 0) || (dash > 134217728) {
+            return 0;
+        }
+        total += dash as i64;
+        i += 1;
+    }
+    if total > (134217728 as i64) {
+        return 0;
+    }
+    if (ndash > 0) && (total == (0 as i64)) {
+        return 0;
+    }
+    if width == 0 {
+        return 1;
+    }
+    if pd_alpha(dl_arg(tape, at, 1)) != 255 {
+        return 0;
+    }
+    pd_op1(out, 113);
+    pd_colour(out, dl_arg(tape, at, 1), 1);
+    pd_vector_number(out, width);
+    pd_sp(out);
+    pd_op1(out, 119);
+    pw_int(out, linecap);
+    pd_sp(out);
+    pd_op1(out, 74);
+    pw_int(out, join);
+    pd_sp(out);
+    pd_op1(out, 106);
+    pw_real(out, miter, 16);
+    pd_sp(out);
+    pd_op1(out, 77);
+    crate::port::cells_push(out, 91);
+    let mut di: i32 = 0;
+    while di < ndash {
+        pd_vector_number(out, dl_arg(tape, at, 8 + di));
+        pd_sp(out);
+        di += 1;
+    }
+    crate::port::cells_push(out, 93);
+    pd_sp(out);
+    pd_vector_number(out, offset);
+    pd_sp(out);
+    pd_op1(out, 100);
+    let count: i32 = (at + 2 + dl_len(tape, at)) - from;
+    pd_vector_path(tape, from, count, height, out);
+    pd_op1(out, 83);
+    pd_op1(out, 81);
+    return 1;
+}
+pub(crate) fn pd_vector(tape: &mut crate::port::Cells, at: i32, height: i32, mut out: &mut crate::port::Cells) -> i32 {
+    let op: i32 = dl_op(tape, at);
+    let oplen: i32 = dl_len(tape, at);
+    let mut from: i32 = at + 5;
+    if op == dl_curve_clip() {
+        from = at + 3;
+    }
+    if op == dl_stroke() {
+        if oplen < 8 {
+            return 0;
+        }
+        let dash: i32 = dl_arg(tape, at, 7);
+        if (dash < 0) || (dash > (oplen - 8)) {
+            return 0;
+        }
+        from = at + 10 + dash;
+    }
+    let count: i32 = (at + 2 + oplen) - from;
+    if vp_valid(tape, from, count) == 0 {
+        return 0;
+    }
+    if (height < 0) || (height > 4194304) {
+        return 0;
+    }
+    if op == dl_stroke() {
+        return pd_vector_stroke(tape, at, from, height, out);
+    }
+    if op == dl_curve_clip() {
+        pd_op1(out, 113);
+        pd_vector_path(tape, from, count, height, out);
+        if dl_arg(tape, at, 0) == ra_evenodd() {
+            pd_op2(out, 87, 42);
+        } else {
+            pd_op1(out, 87);
+        }
+        pd_op1(out, 110);
+        return 1;
+    }
+    let opened: i32 = pd_translucent_open(out, dl_arg(tape, at, 2));
+    pd_rgb(out, dl_arg(tape, at, 2));
+    pd_vector_path(tape, from, count, height, out);
+    if dl_arg(tape, at, 0) == ra_evenodd() {
+        pd_op2(out, 102, 42);
+    } else {
+        pd_op1(out, 102);
+    }
+    pd_translucent_close(out, opened);
+    return 1;
+}
+pub(crate) fn pd_vector_transform(tape: &mut crate::port::Cells, at: i32, height: i32, mut out: &mut crate::port::Cells) -> i32 {
+    if dl_len(tape, at) != 6 {
+        return 0;
+    }
+    let mut i: i32 = 0;
+    while i < 6 {
+        let v: i32 = dl_arg(tape, at, i);
+        if (v > 134217728) || (v < -134217728) {
+            return 0;
+        }
+        i += 1;
+    }
+    pd_op1(out, 113);
+    // Conjugate the local CTM by the page flip. Curves and existing
+    // commands share one space; native stroking keeps nonuniform scale.
+    let mut pass: i32 = 0;
+    while pass < 3 {
+        if pass == 1 {
+            let mut mi: i32 = 0;
+            while mi < 6 {
+                if mi < 4 {
+                    pw_real(out, dl_arg(tape, at, mi), 16);
+                } else {
+                    pd_vector_number(out, dl_arg(tape, at, mi));
+                }
+                pd_sp(out);
+                mi += 1;
+            }
+        } else {
+            pw_int(out, 1);
+            pd_sp(out);
+            pw_int(out, 0);
+            pd_sp(out);
+            pw_int(out, 0);
+            pd_sp(out);
+            pw_int(out, -1);
+            pd_sp(out);
+            pw_int(out, 0);
+            pd_sp(out);
+            pw_lu(out, height);
+            pd_sp(out);
+        }
+        pd_op2(out, 99, 109);
+        pass += 1;
+    }
+    return 1;
+}
 pub fn pd_tagged_ops(tape: &mut crate::port::Cells, height: i32, images: &mut crate::port::Cells, tbase: i32, page: i32, mut patterns: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut forms: &mut crate::port::Cells, mut gbytes: &mut crate::port::Cells, left: i32, widths: &mut crate::port::Cells, mut tags: &mut crate::port::Cells) -> i32 {
     // One page's display list as a content stream's operators. Answers
     // how many commands it turned into operators -- which is not how
@@ -915,13 +1117,24 @@ pub fn pd_tagged_ops(tape: &mut crate::port::Cells, height: i32, images: &mut cr
         let op: i32 = dl_op(tape, at);
         let mut mark_open: i32 = 0;
         if crate::port::cells_len(tags) > 0 {
-            if ((op == dl_glyphs()) || (op == dl_image())) || ((op == dl_fill()) || (op == dl_tile())) {
+            if ((op == dl_glyphs()) || (op == dl_image())) || (((op == dl_fill()) || (op == dl_tile())) || ((op == dl_curve()) || (op == dl_stroke()))) {
                 if (owner >= 0) && ((op == dl_glyphs()) || (op == dl_image())) {
                     let fm: i32 = pd_open_form(forms);
                     mark_open = st_begin(tags, out, owner, page, fm);
                 } else {
                     mark_open = st_artifact(out, pagination);
                 }
+            }
+        }
+        let vector_op: i32 = dl_op(tape, at);
+        if (vector_op >= 10) && (vector_op <= 14) {
+            if vector_op == dl_transform() {
+                wrote += pd_vector_transform(tape, at, height, out);
+            } else if vector_op == dl_untransform() {
+                pd_op1(out, 81);
+                wrote += 1;
+            } else {
+                wrote += pd_vector(tape, at, height, out);
             }
         }
         if dl_op(tape, at) == dl_fill() {

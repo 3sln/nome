@@ -1,0 +1,186 @@
+;; D1147. SVG 1.1 path grammar, all absolute/relative commands. Parsing is
+;; integer-only; decimal/exponent conversion rounds half away from zero.
+;; Refusal is transactional. No SVG document caller until Slice 2.
+(ns nome.svgpath
+  (:require [nome.lang :refer [I32 I64 Blob Cells i32 i64 new-cells]]
+            [nome.port :refer [blob-len blob-u8 cells-at cells-set cells-push cells-len cells-drop]]
+            [nome.vectorpath :refer [vp-error vp-limit vp-narrow vp-div vp-add vp-move vp-line vp-cubic vp-close vp-quadratic]]
+            [nome.svggeom :refer [vg-arc]]
+            [kin.lang :refer [defn return let set while if do comment
+                              + - * quot rem < > <= >= == != and or]]))
+(defn ^I32 sp-char [^Blob b ^I32 at]
+  (if (>= at (blob-len b)) (return 0)) (return (blob-u8 b at)))
+(defn ^I32 sp-space [^I32 c]
+  (if (or (== c 32) (or (== c 9) (or (== c 10) (== c 13)))) (return 1)) (return 0))
+(defn ^I32 sp-digit [^I32 c]
+  (if (and (>= c 48) (<= c 57)) (return 1)) (return 0))
+(defn ^I32 sp-gap [^Blob b ^I32 from ^I32 comma]
+  (let [^:mut ^I32 at from]
+    (while (== (sp-space (sp-char b at)) 1) (set at (+ at 1)))
+    (if (and (== comma 1) (== (sp-char b at) 44))
+      (do (set at (+ at 1))
+          (while (== (sp-space (sp-char b at)) 1) (set at (+ at 1)))))
+    (return at)))
+(defn ^I32 sp-upper [^I32 c]
+  (if (and (>= c 97) (<= c 122)) (return (- c 32))) (return c))
+(defn ^I32 sp-command [^I32 c]
+  (let [^I32 u (sp-upper c)]
+    (if (or (or (== u 77) (== u 76))
+            (or (or (== u 72) (== u 86))
+                (or (or (== u 67) (== u 83))
+                    (or (or (== u 81) (== u 84)) (or (== u 65) (== u 90)))))) (return 1))
+    (return 0)))
+(defn ^I32 sp-arity [^I32 u]
+  (if (== u 65) (return 7))
+  (if (== u 67) (return 6))
+  (if (or (== u 83) (== u 81)) (return 4))
+  (if (or (== u 72) (== u 86)) (return 1))
+  (return 2))
+(defn ^:pub ^I32 sp-number [^Blob b ^:mut ^Cells cursor ^I32 scale ^I32 comma]
+  (comment "Retain eighteen decimal fractional places. A half-unit at either")
+  (comment "supported binary scale has at most seventeen decimal places, so")
+  (comment "discarded later digits cannot change half-away rounding.")
+  (if (> (blob-len b) 1048576) (return (vp-error)))
+  (if (and (!= scale 1024) (!= scale 65536)) (return (vp-error)))
+  (let [^:mut ^I32 at (sp-gap b (cells-at cursor 0) comma)
+        ^:mut ^I32 sign 1 ^:mut ^I32 before 0 ^:mut ^I32 count 0
+        ^:mut ^I32 exponent 0]
+    (if (== (sp-char b at) 45) (do (set sign -1) (set at (+ at 1)))
+      (if (== (sp-char b at) 43) (set at (+ at 1))))
+    (let [^I32 start at]
+      (while (== (sp-digit (sp-char b at)) 1)
+        (do (set before (+ before 1)) (set count (+ count 1)) (set at (+ at 1))))
+      (if (== (sp-char b at) 46)
+        (do (set at (+ at 1))
+            (while (== (sp-digit (sp-char b at)) 1)
+              (do (set count (+ count 1)) (set at (+ at 1))))))
+      (if (== count 0) (return (vp-error)))
+      (let [^I32 mantissaend at]
+        (if (or (== (sp-char b at) 101) (== (sp-char b at) 69))
+          (let [^:mut ^I32 esign 1 ^:mut ^I32 ecount 0]
+            (set at (+ at 1))
+            (if (== (sp-char b at) 45) (do (set esign -1) (set at (+ at 1)))
+              (if (== (sp-char b at) 43) (set at (+ at 1))))
+            (while (== (sp-digit (sp-char b at)) 1)
+              (do (if (> exponent 1000000) (return (vp-error)))
+                  (set exponent (+ (* exponent 10) (- (sp-char b at) 48)))
+                  (set ecount (+ ecount 1)) (set at (+ at 1))))
+            (if (== ecount 0) (return (vp-error)))
+            (set exponent (* exponent esign))))
+        (let [^I32 integers (+ before exponent)
+              ^:mut ^I32 scan start ^:mut ^I32 digitindex 0
+              ^:mut ^I64 whole (i64 0) ^:mut ^I64 fraction (i64 0)
+              ^:mut ^I32 used 0]
+          (if (< integers 0) (set used (- 0 integers)))
+          (while (< scan mantissaend)
+            (do (let [^I32 digit (- (sp-char b scan) 48)]
+                  (if (>= digit 0)
+                    (do (if (< digitindex integers)
+                          (do (set whole (+ (* whole (i64 10)) (i64 digit)))
+                              (if (> whole (quot (i64 134217728) (i64 scale))) (return (vp-error))))
+                          (if (< used 18)
+                            (do (set fraction (+ (* fraction (i64 10)) (i64 digit)))
+                                (set used (+ used 1)))))
+                        (set digitindex (+ digitindex 1)))))
+                (set scan (+ scan 1))))
+          (if (> whole (i64 0))
+            (while (< digitindex integers)
+              (do (set whole (* whole (i64 10)))
+                  (if (> whole (quot (i64 134217728) (i64 scale))) (return (vp-error)))
+                  (set digitindex (+ digitindex 1)))))
+          (while (< used 18)
+            (do (set fraction (* fraction (i64 10))) (set used (+ used 1))))
+          (let [^:mut ^I64 rest fraction ^:mut ^I32 fracvalue 0 ^:mut ^I32 unit scale]
+            (while (> unit 1)
+              (do (set rest (* rest (i64 2))) (set fracvalue (* fracvalue 2))
+                  (if (>= rest (i64 1000000000000000000))
+                    (do (set rest (- rest (i64 1000000000000000000))) (set fracvalue (+ fracvalue 1))))
+                  (set unit (quot unit 2))))
+            (if (>= rest (i64 500000000000000000)) (set fracvalue (+ fracvalue 1)))
+            (let [^I32 value (vp-narrow (+ (* whole (i64 scale)) (i64 fracvalue)))]
+              (if (== value (vp-error)) (return value))
+              (cells-set cursor 0 at) (return (* sign value)))))))))
+(defn ^I32 sp-flag [^Blob b ^:mut ^Cells cursor ^I32 comma]
+  (let [^I32 at (sp-gap b (cells-at cursor 0) comma) ^I32 c (sp-char b at)]
+    (if (or (== c 48) (== c 49))
+      (do (cells-set cursor 0 (+ at 1)) (return (- c 48))))
+    (return (vp-error))))
+(defn ^I32 sp-reflect [^I32 x ^I32 control]
+  (return (vp-narrow (- (* (i64 2) (i64 x)) (i64 control)))))
+(defn ^I32 sp-core [^Blob b ^:mut ^Cells p ^I32 tolerance]
+  (let [^Cells cursor (new-cells) ^Cells args (new-cells)
+        ^:mut ^I32 command 0 ^:mut ^I32 last 0 ^:mut ^I32 x 0 ^:mut ^I32 y 0
+        ^:mut ^I32 startx 0 ^:mut ^I32 starty 0 ^:mut ^I32 controlx 0 ^:mut ^I32 controly 0
+        ^:mut ^I32 first 1]
+    (cells-push cursor 0)
+    (if (> (blob-len b) 1048576) (return 0))
+    (while (< (cells-at cursor 0) (blob-len b))
+      (do (let [^I32 at (sp-gap b (cells-at cursor 0) 0) ^I32 c (sp-char b at)
+                ^:mut ^I32 comma 1]
+            (cells-set cursor 0 at)
+            (if (== c 0) (return 1))
+            (if (== (sp-command c) 1)
+              (do (set command c) (cells-set cursor 0 (+ at 1)) (set comma 0)))
+            (if (== command 0) (return 0))
+            (let [^I32 u (sp-upper command) ^:mut ^I32 relative 0]
+              (if (> command 90) (set relative 1))
+              (if (and (== first 1) (!= u 77)) (return 0))
+              (set first 0)
+              (if (== u 90)
+                (do (vp-close p) (set x startx) (set y starty) (set last 90) (set command 0))
+                (let [^I32 n (sp-arity u) ^:mut ^I32 i 0]
+                  (cells-drop args 0)
+                  (while (< i n)
+                    (do (let [^:mut ^I32 value 0]
+                          (if (and (== u 65) (or (== i 3) (== i 4)))
+                            (set value (sp-flag b cursor comma))
+                            (let [^:mut ^I32 scale 1024]
+                              (if (and (== u 65) (== i 2)) (set scale 65536))
+                              (set value (sp-number b cursor scale comma))))
+                          (if (== value (vp-error)) (return 0))
+                          (cells-push args value))
+                        (set comma 1) (set i (+ i 1))))
+                  (let [^:mut ^I32 ex x ^:mut ^I32 ey y
+                        ^I32 v0 (cells-at args 0)]
+                    (if (== u 72)
+                      (do (set ex v0) (if (== relative 1) (set ex (vp-add x ex))))
+                      (if (== u 86)
+                        (do (set ey v0) (if (== relative 1) (set ey (vp-add y ey))))
+                        (do (set ex (cells-at args (- n 2))) (set ey (cells-at args (- n 1)))
+                            (if (== relative 1) (do (set ex (vp-add x ex)) (set ey (vp-add y ey)))))))
+                    (if (or (== ex (vp-error)) (== ey (vp-error))) (return 0))
+                    (if (== u 77)
+                      (do (vp-move p ex ey) (set startx ex) (set starty ey)
+                          (if (== relative 1) (set command 108) (set command 76))))
+                    (if (or (== u 76) (or (== u 72) (== u 86))) (vp-line p ex ey))
+                    (if (or (== u 67) (== u 83))
+                      (let [^:mut ^I32 a x ^:mut ^I32 bb y ^:mut ^I32 cc (cells-at args (- n 4)) ^:mut ^I32 dd (cells-at args (- n 3))]
+                        (if (== u 67)
+                          (do (set a v0) (set bb (cells-at args 1))
+                              (if (== relative 1) (do (set a (vp-add x a)) (set bb (vp-add y bb)))))
+                          (if (or (== last 67) (== last 83))
+                            (do (set a (sp-reflect x controlx)) (set bb (sp-reflect y controly)))))
+                        (if (== relative 1) (do (set cc (vp-add x cc)) (set dd (vp-add y dd))))
+                        (if (or (or (== a (vp-error)) (== bb (vp-error))) (or (== cc (vp-error)) (== dd (vp-error)))) (return 0))
+                        (vp-cubic p a bb cc dd ex ey) (set controlx cc) (set controly dd)))
+                    (if (or (== u 81) (== u 84))
+                      (let [^:mut ^I32 qx x ^:mut ^I32 qy y]
+                        (if (== u 81)
+                          (do (set qx v0) (set qy (cells-at args 1))
+                              (if (== relative 1) (do (set qx (vp-add x qx)) (set qy (vp-add y qy)))))
+                          (if (or (== last 81) (== last 84))
+                            (do (set qx (sp-reflect x controlx)) (set qy (sp-reflect y controly)))))
+                        (if (or (== qx (vp-error)) (== qy (vp-error))) (return 0))
+                        (if (== (vp-quadratic p x y qx qy ex ey) 0) (return 0))
+                        (set controlx qx) (set controly qy)))
+                    (if (== u 65)
+                      (let [^I32 ry (cells-at args 1) ^I32 rotation (cells-at args 2)
+                            ^I32 large (cells-at args 3) ^I32 sweep (cells-at args 4)]
+                        (if (== (vg-arc p x y v0 ry rotation large sweep ex ey tolerance) 0) (return 0))))
+                    (set x ex) (set y ey) (set last u)))))
+            (if (> (cells-len p) 32768) (return 0)))))
+    (return 1)))
+(defn ^:pub ^I32 sp-parse [^Blob b ^:mut ^Cells p ^I32 tolerance]
+  (cells-drop p 0)
+  (if (== (sp-core b p tolerance) 0) (do (cells-drop p 0) (return 0)))
+  (return 1))

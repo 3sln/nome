@@ -172,6 +172,8 @@
          :task (shell "kin/scripts/gates")}
   driver {:doc "One CLI, built twice: do the two arms answer the same bytes?"
           :task (apply shell "kin/scripts/driver" *command-line-args*)}
+  vectorpath {:doc "Native curve/stroke geometry, four-host identity and pinned Chrome regions."
+              :task (apply shell "kin/scripts/vectorpath" *command-line-args*)}
   acceptance {:doc "Real documents against offline Chrome; --verify uses committed metrics. Not in gates."
               :task (apply shell "kin/scripts/acceptance" *command-line-args*)}
   acceptance-check {:doc "Real documents render twice; selected documents agree in four hosts. No Chrome."

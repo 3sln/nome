@@ -26,17 +26,17 @@
 ;;     mean if the fragment tree is not to be a second input.
 ;;
 ;; WHAT IS NOT HERE, and each is its own roadmap item rather than an
-;; oversight: stroking (P5.8's borders are fills of a path until a border
-;; style needs otherwise), transforms (P5.9), filters and masks (P5.10), and
-;; the colour SPACES of P5.7 -- a colour here is an opaque word and a space
+;; oversight: filters and masks (P5.10), and the colour SPACES of P5.7 -- a colour here is an opaque word and a space
 ;; id, because a display list that hard-coded sRGB would have to be revisited
 ;; the first time an ICC profile arrived.
 (ns nome.displaylist
   (:require [nome.lang :refer [I32 Cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
                                cells-set]]
-            [kin.lang :refer [defn return let set while if comment do
-                              + - * < > <= >= == != quot]]))
+            [kin.lang :refer [defn declarefn return let set while if comment do
+                              + - * < > <= >= == != quot or]]))
+
+(declarefn dl-curve-clip)
 
 ;; The opcodes, numbered from one so that a zero in a tape is never a
 ;; command -- a tape is built by pushing, and an accidental zero is far more
@@ -207,7 +207,7 @@
         ^:mut ^I32 at 0
         ^:mut ^I32 depth 0]
     (while (< at n)
-      (do (if (== (dl-op tape at) (dl-clip-push))
+      (do (if (or (== (dl-op tape at) (dl-clip-push)) (== (dl-op tape at) (dl-curve-clip)))
             (set depth (+ depth 1)))
           (if (== (dl-op tape at) (dl-clip-pop))
             (do (set depth (- depth 1))
@@ -557,7 +557,7 @@
               (do (set acc (+ (* acc 31) (+ (dl-image-id tape at) 1)))
                   (set acc (+ (* acc 31) (+ (dl-image-x tape at) 1)))
                   (set acc (+ (* acc 31) (+ (dl-image-h tape at) 1)))))
-            (if (== (dl-op tape at) (dl-clip-push))
+            (if (or (== (dl-op tape at) (dl-clip-push)) (== (dl-op tape at) (dl-curve-clip)))
               (do (set acc (+ (* acc 31) (+ (dl-clip-rule tape at) 1)))
                   (set acc (+ (* acc 31)
                               (+ (dl-clip-path-len tape at) 1)))))
@@ -626,7 +626,7 @@
                 ^:mut ^I32 keep 0]
             (while (< at n)
               (do (let [^:mut ^I32 skip 0]
-                    (if (== (dl-op out at) (dl-clip-push))
+                    (if (or (== (dl-op out at) (dl-clip-push)) (== (dl-op out at) (dl-curve-clip)))
                       (let [^I32 nx (dl-next out at)]
                         (if (< nx n)
                           (if (== (dl-op out nx) (dl-clip-pop))
@@ -779,3 +779,37 @@
 (defn ^:pub ^I32 dl-put-owner [^:mut ^Cells tape ^I32 owner]
   (cells-push tape (dl-owner)) (cells-push tape 1) (cells-push tape owner)
   (return 0))
+
+;; D1147: resolved curve paths retain native cubics and stroke CTMs. The
+;; nested path tape is nome.vectorpath's length-prefixed m/l/c/h contract.
+;; Existing polygon opcodes and operand layouts are deliberately unchanged.
+(defn ^:pub ^I32 dl-curve [] (return 10))
+(defn ^:pub ^I32 dl-stroke [] (return 11))
+(defn ^:pub ^I32 dl-curve-clip [] (return 12))
+(defn ^:pub ^I32 dl-transform [] (return 13))
+(defn ^:pub ^I32 dl-untransform [] (return 14))
+(defn ^:pub ^I32 dl-put-curve [^:mut ^Cells tape ^I32 rule ^I32 space ^I32 colour ^Cells path]
+  (cells-push tape (dl-curve)) (cells-push tape (+ 3 (cells-len path)))
+  (cells-push tape rule) (cells-push tape space) (cells-push tape colour)
+  (dl-copy path tape) (return 1))
+(defn ^:pub ^I32 dl-put-stroke [^:mut ^Cells tape ^I32 space ^I32 colour
+                               ^I32 width ^I32 linecap ^I32 join ^I32 miter
+                               ^I32 offset ^Cells dash ^Cells path]
+  (comment "space, colour, width, linecap, join, Q16 miter, offset, dash count,")
+  (comment "dash lengths, path. All distances use vectorpath's 1/1024 px.")
+  (cells-push tape (dl-stroke))
+  (cells-push tape (+ (+ 8 (cells-len dash)) (cells-len path)))
+  (cells-push tape space) (cells-push tape colour) (cells-push tape width)
+  (cells-push tape linecap) (cells-push tape join) (cells-push tape miter)
+  (cells-push tape offset) (cells-push tape (cells-len dash))
+  (dl-copy dash tape) (dl-copy path tape) (return 1))
+(defn ^:pub ^I32 dl-put-curve-clip [^:mut ^Cells tape ^I32 rule ^Cells path]
+  (cells-push tape (dl-curve-clip)) (cells-push tape (+ 1 (cells-len path)))
+  (cells-push tape rule) (dl-copy path tape) (return 1))
+(defn ^:pub ^I32 dl-put-transform [^:mut ^Cells tape ^Cells matrix]
+  (if (!= (cells-len matrix) 6) (return 0))
+  (comment "a,b,c,d are Q16; e,f are vectorpath distances. Scoped q/Q.")
+  (cells-push tape (dl-transform)) (cells-push tape 6)
+  (dl-copy matrix tape) (return 1))
+(defn ^:pub ^I32 dl-put-untransform [^:mut ^Cells tape]
+  (cells-push tape (dl-untransform)) (cells-push tape 0) (return 1))

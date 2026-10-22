@@ -79,7 +79,7 @@ find_chrome() {
 }
 CHROME=$(find_chrome)
 if [ -z "$CHROME" ]; then echo "  SKIP no headless Chrome/Chromium found"; exit 0; fi
-echo "  chrome: $("$CHROME" --version 2>/dev/null || echo "$CHROME")"
+echo "  chrome: $("$CHROME" --disable-features=MacAppCodeSignClone --version 2>/dev/null || echo "$CHROME")"
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/nome-chromebench.XXXXXX")
 trap 'chmod -R u+w "$work" 2>/dev/null; rm -rf "$work"' EXIT
@@ -286,7 +286,10 @@ function call(ws, method, params) {
   const res = await call(ws, 'Page.printToPDF', { preferCSSPageSize: true, printBackground: true });
   const t2 = performance.now();
   const cpuEnd = cpuTreeSeconds(rootPid);
-  await call(ws, 'Target.closeTarget', { targetId: info.id }).catch(() => {});
+  // The browser HTTP channel survives destruction of the target socket.
+  const closed = await fetch(`${base}/json/close/${encodeURIComponent(info.id)}`);
+  await closed.text();
+  if (!closed.ok && closed.status !== 404) throw new Error('Chrome target close failed');
   ws.close();
   const data = Buffer.from(res.data, 'base64');
   writeFileSync(outpdf, data);
@@ -580,7 +583,10 @@ async function once() {
   const t1 = performance.now();
   const res = await call(ws, 'Page.printToPDF', { preferCSSPageSize: true, printBackground: true });
   const t2 = performance.now();
-  await call(ws, 'Target.closeTarget', { targetId: info.id }).catch(() => {});
+  // The browser HTTP channel survives destruction of the target socket.
+  const closed = await fetch(`${base}/json/close/${encodeURIComponent(info.id)}`);
+  await closed.text();
+  if (!closed.ok && closed.status !== 404) throw new Error('Chrome target close failed');
   ws.close();
   return { nav: t1 - t0, print: t2 - t1, data: res.data };
 }

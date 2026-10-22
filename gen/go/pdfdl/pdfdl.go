@@ -22,6 +22,7 @@ import (
 	"nome/raster"
 	"nome/settings"
 	"nome/tagged"
+	"nome/vectorpath"
 )
 
 func pdSp(out *port.Cells) int32 {
@@ -99,7 +100,7 @@ func pdShifted(v int32) int32 {
 	return (v - pdLow(v)) / 256
 }
 
-func pdRgb(out *port.Cells, word int32) int32 {
+func pdColour(out *port.Cells, word int32, stroke int32) int32 {
 	// `r g b rg` from a `0xAARRGGBB` word. The ALPHA IS NOT WRITTEN:
 	// transparency in PDF is an `/ExtGState` with a `/ca` entry, which
 	// is a resource and so the assembler's, and P5.7's transparency
@@ -120,8 +121,16 @@ func pdRgb(out *port.Cells, word int32) int32 {
 	pdSp(out)
 	pdChannel(out, blue)
 	pdSp(out)
-	pdOp2(out, 114, 103)
+	if stroke == 1 {
+		pdOp2(out, 82, 71)
+	} else {
+		pdOp2(out, 114, 103)
+	}
 	return 0
+}
+
+func pdRgb(out *port.Cells, word int32) int32 {
+	return pdColour(out, word, 0)
 }
 
 func PdAlpha(word int32) int32 {
@@ -941,6 +950,205 @@ func pdOpenForm(forms *port.Cells) int32 {
 	return -1
 }
 
+func pdVectorNumber(out *port.Cells, v int32) int32 {
+	pdfwrite.PwReal(out, v*3, 12)
+	return 0
+}
+
+func pdVectorPath(tape *port.Cells, from int32, count int32, height int32, out *port.Cells) int32 {
+	var at int32 = from
+	var end int32 = from + count
+	for at < end {
+		var op int32 = port.CellsAt(tape, at)
+		var n int32 = port.CellsAt(tape, at+1)
+		var i int32 = 0
+		for i < n {
+			pdVectorNumber(out, port.CellsAt(tape, (at+2)+i))
+			pdSp(out)
+			pdVectorNumber(out, (height*16)-port.CellsAt(tape, (at+3)+i))
+			pdSp(out)
+			i += 2
+		}
+		if op == 1 {
+			pdOp1(out, 109)
+		}
+		if op == 2 {
+			pdOp1(out, 108)
+		}
+		if op == 3 {
+			pdOp1(out, 99)
+		}
+		if op == 4 {
+			pdOp1(out, 104)
+		}
+		at = (at + 2) + n
+	}
+	return 1
+}
+
+func pdVectorStroke(tape *port.Cells, at int32, from int32, height int32, out *port.Cells) int32 {
+	var width int32 = displaylist.DlArg(tape, at, 2)
+	var linecap int32 = displaylist.DlArg(tape, at, 3)
+	var join int32 = displaylist.DlArg(tape, at, 4)
+	var miter int32 = displaylist.DlArg(tape, at, 5)
+	var offset int32 = displaylist.DlArg(tape, at, 6)
+	var ndash int32 = displaylist.DlArg(tape, at, 7)
+	if ((width < 0) || (width > 134217728)) || (((linecap < 0) || (linecap > 2)) || (((join < 0) || (join > 2)) || (miter < 65536))) {
+		return 0
+	}
+	var i int32 = 0
+	var total int64 = int64(0)
+	for i < ndash {
+		var dash int32 = displaylist.DlArg(tape, at, 8+i)
+		if (dash < 0) || (dash > 134217728) {
+			return 0
+		}
+		total += int64(dash)
+		i += 1
+	}
+	if total > int64(134217728) {
+		return 0
+	}
+	if (ndash > 0) && (total == int64(0)) {
+		return 0
+	}
+	if width == 0 {
+		return 1
+	}
+	if PdAlpha(displaylist.DlArg(tape, at, 1)) != 255 {
+		return 0
+	}
+	pdOp1(out, 113)
+	pdColour(out, displaylist.DlArg(tape, at, 1), 1)
+	pdVectorNumber(out, width)
+	pdSp(out)
+	pdOp1(out, 119)
+	pdfwrite.PwInt(out, linecap)
+	pdSp(out)
+	pdOp1(out, 74)
+	pdfwrite.PwInt(out, join)
+	pdSp(out)
+	pdOp1(out, 106)
+	pdfwrite.PwReal(out, miter, 16)
+	pdSp(out)
+	pdOp1(out, 77)
+	port.CellsPush(out, 91)
+	var di int32 = 0
+	for di < ndash {
+		pdVectorNumber(out, displaylist.DlArg(tape, at, 8+di))
+		pdSp(out)
+		di += 1
+	}
+	port.CellsPush(out, 93)
+	pdSp(out)
+	pdVectorNumber(out, offset)
+	pdSp(out)
+	pdOp1(out, 100)
+	var count int32 = (at + 2 + displaylist.DlLen(tape, at)) - from
+	pdVectorPath(tape, from, count, height, out)
+	pdOp1(out, 83)
+	pdOp1(out, 81)
+	return 1
+}
+
+func pdVector(tape *port.Cells, at int32, height int32, out *port.Cells) int32 {
+	var op int32 = displaylist.DlOp(tape, at)
+	var oplen int32 = displaylist.DlLen(tape, at)
+	var from int32 = at + 5
+	if op == displaylist.DlCurveClip() {
+		from = at + 3
+	}
+	if op == displaylist.DlStroke() {
+		if oplen < 8 {
+			return 0
+		}
+		var dash int32 = displaylist.DlArg(tape, at, 7)
+		if (dash < 0) || (dash > (oplen - 8)) {
+			return 0
+		}
+		from = at + 10 + dash
+	}
+	var count int32 = (at + 2 + oplen) - from
+	if vectorpath.VpValid(tape, from, count) == 0 {
+		return 0
+	}
+	if (height < 0) || (height > 4194304) {
+		return 0
+	}
+	if op == displaylist.DlStroke() {
+		return pdVectorStroke(tape, at, from, height, out)
+	}
+	if op == displaylist.DlCurveClip() {
+		pdOp1(out, 113)
+		pdVectorPath(tape, from, count, height, out)
+		if displaylist.DlArg(tape, at, 0) == raster.RaEvenodd() {
+			pdOp2(out, 87, 42)
+		} else {
+			pdOp1(out, 87)
+		}
+		pdOp1(out, 110)
+		return 1
+	}
+	var opened int32 = pdTranslucentOpen(out, displaylist.DlArg(tape, at, 2))
+	pdRgb(out, displaylist.DlArg(tape, at, 2))
+	pdVectorPath(tape, from, count, height, out)
+	if displaylist.DlArg(tape, at, 0) == raster.RaEvenodd() {
+		pdOp2(out, 102, 42)
+	} else {
+		pdOp1(out, 102)
+	}
+	pdTranslucentClose(out, opened)
+	return 1
+}
+
+func pdVectorTransform(tape *port.Cells, at int32, height int32, out *port.Cells) int32 {
+	if displaylist.DlLen(tape, at) != 6 {
+		return 0
+	}
+	var i int32 = 0
+	for i < 6 {
+		var v int32 = displaylist.DlArg(tape, at, i)
+		if (v > 134217728) || (v < -134217728) {
+			return 0
+		}
+		i += 1
+	}
+	pdOp1(out, 113)
+	// Conjugate the local CTM by the page flip. Curves and existing
+	// commands share one space; native stroking keeps nonuniform scale.
+	var pass int32 = 0
+	for pass < 3 {
+		if pass == 1 {
+			var mi int32 = 0
+			for mi < 6 {
+				if mi < 4 {
+					pdfwrite.PwReal(out, displaylist.DlArg(tape, at, mi), 16)
+				} else {
+					pdVectorNumber(out, displaylist.DlArg(tape, at, mi))
+				}
+				pdSp(out)
+				mi += 1
+			}
+		} else {
+			pdfwrite.PwInt(out, 1)
+			pdSp(out)
+			pdfwrite.PwInt(out, 0)
+			pdSp(out)
+			pdfwrite.PwInt(out, 0)
+			pdSp(out)
+			pdfwrite.PwInt(out, -1)
+			pdSp(out)
+			pdfwrite.PwInt(out, 0)
+			pdSp(out)
+			pdfwrite.PwLu(out, height)
+			pdSp(out)
+		}
+		pdOp2(out, 99, 109)
+		pass += 1
+	}
+	return 1
+}
+
 func PdTaggedOps(tape *port.Cells, height int32, images *port.Cells, tbase int32, page int32, patterns *port.Cells, out *port.Cells, forms *port.Cells, gbytes *port.Cells, left int32, widths *port.Cells, tags *port.Cells) int32 {
 	// One page's display list as a content stream's operators. Answers
 	// how many commands it turned into operators -- which is not how
@@ -976,13 +1184,24 @@ func PdTaggedOps(tape *port.Cells, height int32, images *port.Cells, tbase int32
 		var op int32 = displaylist.DlOp(tape, at)
 		var markOpen int32 = 0
 		if port.CellsLen(tags) > 0 {
-			if ((op == displaylist.DlGlyphs()) || (op == displaylist.DlImage())) || ((op == displaylist.DlFill()) || (op == displaylist.DlTile())) {
+			if ((op == displaylist.DlGlyphs()) || (op == displaylist.DlImage())) || (((op == displaylist.DlFill()) || (op == displaylist.DlTile())) || ((op == displaylist.DlCurve()) || (op == displaylist.DlStroke()))) {
 				if (owner >= 0) && ((op == displaylist.DlGlyphs()) || (op == displaylist.DlImage())) {
 					var fm int32 = pdOpenForm(forms)
 					markOpen = tagged.StBegin(tags, out, owner, page, fm)
 				} else {
 					markOpen = tagged.StArtifact(out, pagination)
 				}
+			}
+		}
+		var vectorOp int32 = displaylist.DlOp(tape, at)
+		if (vectorOp >= 10) && (vectorOp <= 14) {
+			if vectorOp == displaylist.DlTransform() {
+				wrote += pdVectorTransform(tape, at, height, out)
+			} else if vectorOp == displaylist.DlUntransform() {
+				pdOp1(out, 81)
+				wrote += 1
+			} else {
+				wrote += pdVector(tape, at, height, out)
 			}
 		}
 		if displaylist.DlOp(tape, at) == displaylist.DlFill() {
