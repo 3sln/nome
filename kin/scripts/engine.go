@@ -10496,6 +10496,23 @@ func main() {
         check("svg5: generated SVG keeps its ancestor overflow clip",fmt.Sprint(clipped),"true")
     }
 
+    {
+        cfg:=nomeapi.NewConfig();cfg.BaseURL="https://svg6.test/"
+        cfg.Resolver("https",func(u string)resources.Outcome{if strings.HasSuffix(u,"a.ttf"){return resources.Outcome{Kind:resources.Found,Bytes:realFont}};return resources.Outcome{Kind:resources.Absent}})
+        eng:=nomeapi.New(cfg); medium:=nomeapi.Medium{Inline:120*64,FirstRoom:80*64,NextRoom:80*64}
+        frame:=`<style>`+fontCSS+`@page{size:120px 80px;margin:0}body{margin:0;font:16px A}</style>`
+        svg:=func(defs,body string)string{return frame+`<svg width="120" height="80" viewBox="0 0 120 80"><defs>`+defs+`</defs>`+body+`</svg>`}
+        linear:=eng.Render(svg(`<linearGradient id="g"><stop stop-color="red"/><stop offset=".4" stop-color="green"/><stop offset="1" stop-color="blue"/></linearGradient>`,`<rect id="gradrect" width="120" height="80" fill="url(#g)"/>`),medium)
+        check("svg6: axial PDF shading",fmt.Sprint(bytes.Contains(linear,[]byte("/ShadingType 2"))),"true")
+        check("svg6: multistop stitching",fmt.Sprint(bytes.Contains(linear,[]byte("/FunctionType 3"))),"true")
+        check("svg6: pad extends",fmt.Sprint(bytes.Contains(linear,[]byte("/Extend [true true]"))),"true")
+        radial:=eng.Render(svg(`<radialGradient id="g" fx=".2"><stop stop-color="white"/><stop offset="1" stop-color="blue"/></radialGradient>`,`<rect id="gradrect" width="120" height="80" fill="url(#g)"/>`),medium)
+        check("svg6: radial PDF shading",fmt.Sprint(bytes.Contains(radial,[]byte("/ShadingType 3"))),"true")
+        alpha:=eng.Render(svg(`<linearGradient id="g"><stop stop-color="red" stop-opacity="0"/><stop offset="1" stop-color="blue"/></linearGradient>`,`<rect id="gradrect" width="120" height="80" fill="url(#g)"/>`),medium)
+        check("svg6: alpha shading soft mask",fmt.Sprint(bytes.Contains(alpha,[]byte("/SMask"))),"true")
+        check("svg6: gradient stays vector",fmt.Sprint(len(imagesOf(alpha))),"0")
+    }
+
 	total := pass + fail
 	fmt.Printf("  engine: %d of %d (%.1f%%)\n", pass, total,
 		100*float64(pass)/float64(total))

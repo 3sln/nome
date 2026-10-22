@@ -83,7 +83,7 @@ pub fn sb_paint_bounds(tape: &mut crate::port::Cells, w: i32, h: i32, mut out: &
             }
             crate::port::cells_drop(stack, crate::port::cells_len(stack) - 6);
         }
-        if (op == dl_curve()) || (op == dl_stroke()) {
+        if (op == 17) || ((op == dl_curve()) || (op == dl_stroke())) {
             let mut from: i32 = at + 5;
             let mut pad: i32 = 0;
             let path: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -92,10 +92,22 @@ pub fn sb_paint_bounds(tape: &mut crate::port::Cells, w: i32, h: i32, mut out: &
                 from = at + 10 + dl_arg(tape, at, 7);
                 pad = vp_stroke_pad(dl_arg(tape, at, 2), dl_arg(tape, at, 3), dl_arg(tape, at, 4), dl_arg(tape, at, 5));
             }
+            if op == 17 {
+                from = at + 4;
+                if dl_arg(tape, at, 0) == 2 {
+                    let record: i32 = from + dl_arg(tape, at, 1);
+                    let mut style: i32 = 0;
+                    style = record + 17 + (crate::port::cells_at(tape, record + 14) * 3);
+                    pad = vp_stroke_pad(crate::port::cells_at(tape, style), crate::port::cells_at(tape, style + 1), crate::port::cells_at(tape, style + 2), crate::port::cells_at(tape, style + 3));
+                }
+            }
             if pad == vp_error() {
                 return 0;
             }
-            let count: i32 = (at + 2 + dl_len(tape, at)) - from;
+            let mut count: i32 = (at + 2 + dl_len(tape, at)) - from;
+            if op == 17 {
+                count = dl_arg(tape, at, 1);
+            }
             sa_copy(tape, from, count, path);
             if vp_bounds(path, pad, bounds) == 0 {
                 return 0;

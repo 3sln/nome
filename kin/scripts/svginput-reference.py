@@ -5,7 +5,7 @@ from pathlib import Path
 
 parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--record',action='store_true',required=True)
-parser.add_argument('--fixture',default='inline-layout',choices=['inline-layout','consumer-layout','nested-images'])
+parser.add_argument('--fixture',default='inline-layout',choices=['inline-layout','consumer-layout','nested-images','gradients'])
 args=parser.parse_args()
 api=runpy.run_path(str(Path(__file__).with_name('acceptance')),run_name='svg_reference_api')
 api['disk_check']()

@@ -821,4 +821,7 @@ public final class Displaylist {
         }
         return 0;
     }
+    public static int dlGradient() {
+        return 17;
+    }
 }

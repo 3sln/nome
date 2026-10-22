@@ -1,7 +1,8 @@
 ;; Viewport-dependent SVG geometry produces only resolved vector commands.
 ;; Source trees/styles are immutable; source nodes and instances stay distinct.
 (ns nome.svgpaint
-  (:require [nome.lang :refer [I32 I64 i64 Blob Bytes Cells new-cells new-bytes bytes-blob bytes-len bytes-push]]
+  (:require [nome.svggradient :refer [gr-resolve]]
+            [nome.lang :refer [I32 I64 i64 Blob Bytes Cells new-cells new-bytes bytes-blob bytes-len bytes-push]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set blob-u8 blob-len]]
             [nome.dom :refer [node-at node-count nf-kind nk-element nf-start nf-span nf-first nf-next nf-ns]]
             [nome.svgdata :refer [sd-is sd-attr sn-svg sn-g sn-defs sn-symbol sn-use sn-image sn-preserve-aspect-ratio sn-rect sn-circle sn-ellipse sn-line sn-polyline sn-polygon sn-path
@@ -228,13 +229,29 @@
             (let [^:mut ^I32 fill (cells-at computed 1) ^:mut ^I32 stroke (cells-at computed 2)]
               (if (== fill (ss-current)) (set fill (cells-at computed 0)))
               (if (== stroke (ss-current)) (set stroke (cells-at computed 0)))
-              (if (!= fill 0) (dl-put-curve tape (cells-at computed 4) 0 fill path))
+              (if (> fill 0)
+                (let [^Cells gradient (new-cells)]
+                  (if (== (gr-resolve nodes attrs text styles values fill vw vh path gradient) 1)
+                    (do (cells-push tape 17) (cells-push tape (+ 2 (cells-len path) (cells-len gradient)))
+                        (cells-push tape (cells-at computed 4)) (cells-push tape (cells-len path))
+                        (sa-copy path 0 (cells-len path) tape) (sa-copy gradient 0 (cells-len gradient) tape))))
+                (if (!= fill 0) (dl-put-curve tape (cells-at computed 4) 0 fill path)))
               (if (!= stroke 0)
                 (do (ss-resolved-dashes computed dash)
                     (let [^I32 period (vp-dash-period dash)]
                       (if (!= period (vp-error))
-                        (dl-put-stroke tape 0 stroke (cells-at computed 3) (cells-at computed 5) (cells-at computed 6) (cells-at computed 7)
-                          (vp-dash-phase (cells-at computed 9) period) dash path))))))))))
+                        (if (> stroke 0)
+                          (let [^Cells gradient-stroke (new-cells)]
+                            (if (and (> (cells-at computed 3) 0) (== (gr-resolve nodes attrs text styles values stroke vw vh path gradient-stroke) 1))
+                              (do (cells-push gradient-stroke (cells-at computed 3)) (cells-push gradient-stroke (cells-at computed 5))
+                                  (cells-push gradient-stroke (cells-at computed 6)) (cells-push gradient-stroke (cells-at computed 7))
+                                  (cells-push gradient-stroke (vp-dash-phase (cells-at computed 9) period)) (cells-push gradient-stroke (cells-len dash))
+                                  (sa-copy dash 0 (cells-len dash) gradient-stroke)
+                                  (cells-push tape 17) (cells-push tape (+ 2 (cells-len path) (cells-len gradient-stroke)))
+                                  (cells-push tape 2) (cells-push tape (cells-len path)) (sa-copy path 0 (cells-len path) tape)
+                                  (sa-copy gradient-stroke 0 (cells-len gradient-stroke) tape))))
+                          (dl-put-stroke tape 0 stroke (cells-at computed 3) (cells-at computed 5) (cells-at computed 6) (cells-at computed 7)
+                          (vp-dash-phase (cells-at computed 9) period) dash path)))))))))))
     (dl-put-untransform tape)) (return 1))
 (defn ^I32 sg-root [^Cells asset ^I32 width ^I32 height ^Cells catalog ^Cells edges ^Cells variants ^:mut ^Cells active
                     ^I32 source ^Cells upstream ^I32 mode ^I32 depth ^:mut ^Cells tape]

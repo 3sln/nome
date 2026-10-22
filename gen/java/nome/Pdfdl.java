@@ -1131,6 +1131,9 @@ public final class Pdfdl {
                     wrote += pdVector(tape, at, height, out);
                 }
             }
+            if (Displaylist.dlOp(tape, at) == 17) {
+                wrote += Pdfgradient.pgPaint(tape, at, height, out);
+            }
             if (Displaylist.dlOp(tape, at) == Displaylist.dlFill()) {
                 int opened = pdTranslucentOpen(out, Displaylist.dlFillColour(tape, at));
                 pdRgb(out, Displaylist.dlFillColour(tape, at));
@@ -2132,6 +2135,8 @@ public final class Pdfdl {
             return -1;
         }
         pdOps(tape, h, images, 0, 0, nome.Port.newCells(), body, nome.Port.newCells(), nome.Port.newCells(), 0, nome.Port.newCells());
+        nome.Port.Cells masks = nome.Port.newCells();
+        Pdfgradient.pgMasks(tape, out, xref, masks);
         int obj = Pdfwrite.pwOpen(out, xref);
         Pdfwrite.pwDictOpen(out);
         Pdfwrite.pwSpace(out);
@@ -2182,6 +2187,7 @@ public final class Pdfdl {
         Pdfwrite.pwSpace(out);
         pdNResources(out);
         Pdfwrite.pwDictOpen(out);
+        Pdfgradient.pgResources(tape, masks, out);
         int at = 0;
         nome.Port.Cells named = nome.Port.newCells();
         while (at < nome.Port.cellsLen(tape)) {
@@ -3125,7 +3131,13 @@ public final class Pdfdl {
                 transparency = 1;
             }
             while (im < (nome.Port.cellsLen(images) / pdImageStride())) {
-                if (pdImageCell(images, im, 11) > 0) {
+                if (pdImageCell(images, im, 6) == pdKindVector()) {
+                    nome.Port.Cells vectorTape = nome.Port.newCells();
+                    pdCopy(vectorTape, imgbytes, pdImageCell(images, im, 0), pdImageCell(images, im, 1));
+                    if (Pdfgradient.pgTransparent(vectorTape) == 1) {
+                        transparency = 1;
+                    }
+                } else if (pdImageCell(images, im, 11) > 0) {
                     transparency = 1;
                 }
                 if ((pdImageCell(images, im, 6) == pdKindJpeg()) && (pdImageCell(images, im, 4) == 4)) {

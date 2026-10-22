@@ -1,0 +1,175 @@
+;; SVG paint servers resolve during projection. The tape contains geometry and
+;; stops only; PDF emission never visits the source tree or resolves a URL.
+(ns nome.svggradient
+  (:require [nome.lang :refer [I32 I64 i64 Blob Bytes Cells new-cells new-bytes bytes-push bytes-blob bytes-len]]
+            [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop blob-u8 blob-len]]
+            [nome.dom :refer [node-at node-count nf-first nf-next nf-start nf-span nf-parent]]
+            [nome.svgdata :refer [sd-attr sd-is sd-blob-is sn-id sn-href sn-linear-gradient sn-radial-gradient sn-gradient-units sn-user-space-on-use sn-gradient-transform sn-spread-method sn-repeat sn-reflect sn-stop sn-offset sn-x1 sn-y1 sn-x2 sn-y2 sn-cx sn-cy sn-r sn-fx sn-fy sn-fr]]
+            [nome.lu :refer [lu-hypot]]
+            [nome.svgstyle :refer [ss-compute ss-current ss-scalar]]
+            [nome.svgparse :refer [sv-length sv-transform sv-matrix sv-diagonal]]
+            [nome.vectorpath :refer [vp-bounds vp-error vp-div vp-transform]]
+            [kin.lang :refer [defn comment return let set while if do + - * quot rem < > <= >= == != and or]]))
+(defn ^:pub ^I32 gr-find [^Cells nodes ^Cells attrs ^Cells text ^Blob raw]
+  (let [^:mut ^I32 start 0 ^:mut ^I32 end (blob-len raw) ^:mut ^I32 el 0]
+    (while (and (< start end) (!= (blob-u8 raw start) 35)) (set start (+ start 1)))
+    (if (== start end) (return -1)) (set start (+ start 1))
+    (while (and (> end start) (or (or (== (blob-u8 raw (- end 1)) 41) (== (blob-u8 raw (- end 1)) 39)) (or (== (blob-u8 raw (- end 1)) 34) (== (blob-u8 raw (- end 1)) 32)))) (set end (- end 1)))
+    (while (< el (node-count nodes))
+      (let [^Bytes name (new-bytes) ^:mut ^I32 i 0]
+        (sd-attr nodes attrs text el (sn-id) 0 name)
+        (if (== (bytes-len name) (- end start))
+          (do (while (and (< i (bytes-len name)) (== (blob-u8 (bytes-blob name) i) (blob-u8 raw (+ start i)))) (set i (+ i 1)))
+              (if (== i (bytes-len name)) (return el)))) (set el (+ el 1))))) (return -1))
+(defn ^I32 gr-chain [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^:mut ^Cells out]
+  (let [^:mut ^I32 current el ^:mut ^I32 depth 0]
+    (while (and (>= current 0) (< depth 64))
+      (let [^Bytes href (new-bytes) ^:mut ^I32 i 0]
+        (while (< i (cells-len out)) (do (if (== (cells-at out i) current) (return 0)) (set i (+ i 1))))
+        (cells-push out current)
+        (if (== (sd-attr nodes attrs text current (sn-href) 0 href) 0) (sd-attr nodes attrs text current (sn-href) 1 href))
+        (set current (gr-find nodes attrs text (bytes-blob href))) (set depth (+ depth 1)))))
+  (return 1))
+(defn ^I32 gr-attr [^Cells nodes ^Cells attrs ^Cells text ^Cells chain ^I32 word ^:mut ^Bytes out]
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len chain))
+      (do (if (== (sd-attr nodes attrs text (cells-at chain i) word 0 out) 1) (return 1)) (set i (+ i 1))))) (return 0))
+(defn ^I32 gr-length [^Cells nodes ^Cells attrs ^Cells text ^Cells chain ^I32 word ^I32 basis ^I32 fallback]
+  (let [^Bytes raw (new-bytes)] (gr-attr nodes attrs text chain word raw) (return (sv-length (bytes-blob raw) basis fallback))))
+(defn ^I32 gr-stop [^:mut ^Cells stops ^I32 offset ^I32 color ^I32 alpha]
+  (let [^:mut ^I32 t offset ^:mut ^I32 a alpha ^:mut ^I32 rgb (rem color 16777216) ^I32 n (cells-len stops)]
+    (if (< rgb 0) (set rgb (+ rgb 16777216)))
+    (let [^:mut ^I32 ca (quot (- color rgb) 16777216)]
+      (if (< ca 0) (set ca (+ ca 256)))
+      (set a (vp-div (* (i64 a) (i64 ca)) (i64 255))))
+    (if (< t 0) (set t 0)) (if (> t 65536) (set t 65536))
+    (if (< a 0) (set a 0)) (if (> a 65536) (set a 65536))
+    (if (>= n 3) (if (< t (cells-at stops (- n 3))) (set t (cells-at stops (- n 3)))))
+    (cells-push stops t) (cells-push stops (+ -16777216 rgb)) (cells-push stops a)) (return 0))
+(defn ^:pub ^I32 gr-spread [^I32 t ^I32 method]
+  (let [^:mut ^I32 v (rem t 65536) ^:mut ^I32 period (quot t 65536)]
+    (if (< v 0) (do (set v (+ v 65536)) (set period (- period 1))))
+    (if (and (== method 2) (!= (rem period 2) 0)) (set v (- 65536 v))) (return v)))
+(defn ^I32 gr-domain [^Cells record ^Cells bounds ^:mut ^Cells domain]
+  (let [^I32 a (cells-at record 8) ^I32 b (cells-at record 9) ^I32 c (cells-at record 10) ^I32 d (cells-at record 11)
+        ^:mut ^I64 det (- (* (i64 a) (i64 d)) (* (i64 b) (i64 c)))
+        ^Cells inv (new-cells) ^:mut ^I32 sign 1 ^:mut ^I32 corner 0 ^:mut ^I32 n 1]
+    (if (== det (i64 0)) (return 0))
+    (if (< det (i64 0)) (do (set det (- (i64 0) det)) (set sign -1)))
+    (cells-push inv (vp-div (* (* (i64 d) (i64 sign)) (i64 4294967296)) det))
+    (cells-push inv (vp-div (* (* (i64 (- 0 b)) (i64 sign)) (i64 4294967296)) det))
+    (cells-push inv (vp-div (* (* (i64 (- 0 c)) (i64 sign)) (i64 4294967296)) det))
+    (cells-push inv (vp-div (* (* (i64 a) (i64 sign)) (i64 4294967296)) det))
+    (cells-push inv 0) (cells-push inv 0)
+    (while (< corner 4)
+      (let [^:mut ^I32 x (cells-at bounds 0) ^:mut ^I32 y (cells-at bounds 1)]
+        (if (>= corner 2) (set x (cells-at bounds 2))) (if (== (rem corner 2) 1) (set y (cells-at bounds 3)))
+        (set x (- x (cells-at record 12))) (set y (- y (cells-at record 13)))
+        (let [^I32 gx (vp-transform inv 0 x y 0) ^I32 gy (vp-transform inv 0 x y 1) ^:mut ^I32 t 0]
+          (if (or (== gx (vp-error)) (== gy (vp-error))) (return 0))
+          (if (== (cells-at record 0) 2)
+            (let [^I32 dx (- (cells-at record 4) (cells-at record 2)) ^I32 dy (- (cells-at record 5) (cells-at record 3))
+                  ^I64 den (+ (* (i64 dx) (i64 dx)) (* (i64 dy) (i64 dy)))
+                  ^I64 dot (+ (* (i64 (- gx (cells-at record 2))) (i64 dx)) (* (i64 (- gy (cells-at record 3))) (i64 dy)))]
+              (if (== den (i64 0)) (return 0))
+              (if (or (> dot (i64 4503599627370495)) (< dot (i64 -4503599627370495))) (return 0))
+              (set t (vp-div (* dot (i64 1024)) den)))
+            (let [^I32 delta (lu-hypot (- (cells-at record 5) (cells-at record 2)) (- (cells-at record 6) (cells-at record 3)))
+                  ^I32 step (- (cells-at record 7) (+ delta (cells-at record 4)))
+                  ^I32 distance (lu-hypot (- gx (cells-at record 2)) (- gy (cells-at record 3)))]
+              (if (<= step 0) (return 0)) (set t (vp-div (* (i64 distance) (i64 1024)) (i64 step)))))
+          (if (< t 0) (set t (- 0 t)))
+          (if (> (+ 2 (quot t 1024)) n) (set n (+ 2 (quot t 1024)))))
+        (set corner (+ corner 1))))
+    (if (> n 128) (return 0))
+    (if (== (cells-at record 0) 2) (cells-push domain (- 0 n)) (cells-push domain 0))
+    (cells-push domain n)
+    (let [^:mut ^I32 field 0 ^:mut ^I32 half 2]
+      (if (== (cells-at record 0) 3) (set half 3))
+      (while (< field half)
+        (let [^I64 low (+ (i64 (cells-at record (+ 2 field))) (* (i64 (cells-at domain 0)) (- (i64 (cells-at record (+ 2 half field))) (i64 (cells-at record (+ 2 field))))))
+              ^I64 high (+ (i64 (cells-at record (+ 2 field))) (* (i64 n) (- (i64 (cells-at record (+ 2 half field))) (i64 (cells-at record (+ 2 field))))))]
+          (if (or (or (< low (i64 -134217728)) (> low (i64 134217728))) (or (< high (i64 -134217728)) (> high (i64 134217728)))) (return 0))
+          (set field (+ field 1)))))) (return 1))
+(defn ^:pub ^I32 gr-resolve [^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^I32 key ^I32 vw ^I32 vh ^Cells path ^:mut ^Cells out]
+  (cells-drop out 0)
+  (let [^I32 at (- key 1) ^Bytes raw (new-bytes) ^Cells chain (new-cells) ^Cells bounds (new-cells)
+        ^Cells matrix (new-cells) ^Cells stops (new-cells) ^:mut ^I32 i 0 ^:mut ^I32 radial 0 ^:mut ^I32 user 0 ^:mut ^I32 spread 0]
+    (if (or (< at 0) (>= (+ at 1) (cells-len styles))) (return 0))
+    (while (< i (cells-at styles (+ at 1))) (do (bytes-push raw (cells-at values (+ (cells-at styles at) i))) (set i (+ i 1))))
+    (let [^I32 el (gr-find nodes attrs text (bytes-blob raw))]
+      (if (< el 0) (return 0))
+      (if (== (sd-is text (node-at nodes el (nf-start)) (node-at nodes el (nf-span)) (sn-radial-gradient)) 1) (set radial 1)
+        (if (== (sd-is text (node-at nodes el (nf-start)) (node-at nodes el (nf-span)) (sn-linear-gradient)) 0) (return 0)))
+      (if (== (gr-chain nodes attrs text el chain) 0) (return 0)))
+    (let [^Bytes units (new-bytes) ^Bytes method (new-bytes) ^Bytes transform (new-bytes)]
+      (gr-attr nodes attrs text chain (sn-gradient-units) units)
+      (if (== (sd-blob-is (bytes-blob units) 0 (bytes-len units) (sn-user-space-on-use)) 1) (set user 1))
+      (gr-attr nodes attrs text chain (sn-spread-method) method)
+      (if (== (sd-blob-is (bytes-blob method) 0 (bytes-len method) (sn-repeat)) 1) (set spread 1))
+      (if (== (sd-blob-is (bytes-blob method) 0 (bytes-len method) (sn-reflect)) 1) (set spread 2))
+      (gr-attr nodes attrs text chain (sn-gradient-transform) transform)
+      (if (== (sv-transform (bytes-blob transform) matrix) 0) (return 0)))
+    (if (== (vp-bounds path 0 bounds) 0) (return 0))
+    (let [^:mut ^I32 bx 1024 ^:mut ^I32 by 1024]
+      (if (== user 1) (do (set bx vw) (set by vh)))
+      (cells-push out (+ 2 radial)) (cells-push out spread)
+      (if (== radial 0)
+        (do (cells-push out (gr-length nodes attrs text chain (sn-x1) bx 0))
+            (cells-push out (gr-length nodes attrs text chain (sn-y1) by 0))
+            (cells-push out (gr-length nodes attrs text chain (sn-x2) bx bx))
+            (cells-push out (gr-length nodes attrs text chain (sn-y2) by 0))
+            (cells-push out 0) (cells-push out 0))
+        (let [^I32 cx (gr-length nodes attrs text chain (sn-cx) bx (quot bx 2))
+              ^I32 cy (gr-length nodes attrs text chain (sn-cy) by (quot by 2))
+              ^I32 radius (gr-length nodes attrs text chain (sn-r) (sv-diagonal bx by) (quot (sv-diagonal bx by) 2))]
+          (if (<= radius 0) (return 0))
+          (cells-push out (gr-length nodes attrs text chain (sn-fx) bx cx))
+          (cells-push out (gr-length nodes attrs text chain (sn-fy) by cy))
+          (cells-push out (gr-length nodes attrs text chain (sn-fr) (sv-diagonal bx by) 0))
+          (cells-push out cx) (cells-push out cy) (cells-push out radius))))
+    (if (== radial 1)
+      (let [^I32 dx (- (cells-at out 2) (cells-at out 5)) ^I32 dy (- (cells-at out 3) (cells-at out 6))
+            ^I32 distance (lu-hypot (- (cells-at out 2) (cells-at out 5)) (- (cells-at out 3) (cells-at out 6)))
+            ^I32 radius (cells-at out 7) ^:mut ^I32 inner (cells-at out 4)]
+        (if (< inner 0) (set inner 0)) (if (>= inner radius) (set inner (- radius 1))) (cells-set out 4 inner)
+        (let [^I32 limit (- radius inner)]
+          (if (and (> distance 0) (>= distance limit))
+            (do (cells-set out 2 (+ (cells-at out 5) (vp-div (* (i64 dx) (i64 (- limit 1))) (i64 distance))))
+                (cells-set out 3 (+ (cells-at out 6) (vp-div (* (i64 dy) (i64 (- limit 1))) (i64 distance)))))))))
+    (if (== user 0)
+      (let [^I32 w (- (cells-at bounds 2) (cells-at bounds 0)) ^I32 h (- (cells-at bounds 3) (cells-at bounds 1))]
+        (if (or (<= w 0) (<= h 0)) (return 0))
+        (set i 0)
+        (while (< i 6)
+          (let [^:mut ^I32 v (cells-at matrix i) ^:mut ^I32 scale w]
+            (if (== (rem i 2) 1) (set scale h))
+            (set v (vp-div (* (i64 v) (i64 scale)) (i64 1024)))
+            (if (== i 4) (set v (+ v (cells-at bounds 0))))
+            (if (== i 5) (set v (+ v (cells-at bounds 1))))
+            (if (== v (vp-error)) (return 0)) (cells-set matrix i v) (set i (+ i 1))))))
+    (set i 0) (while (< i 6) (do (cells-push out (cells-at matrix i)) (set i (+ i 1))))
+    (set i 0)
+    (while (and (< i (cells-len chain)) (== (cells-len stops) 0))
+      (let [^:mut ^I32 child (node-at nodes (cells-at chain i) (nf-first))]
+        (while (>= child 0)
+          (do (if (== (sd-is text (node-at nodes child (nf-start)) (node-at nodes child (nf-span)) (sn-stop)) 1)
+                (let [^Bytes offset (new-bytes) ^Cells computed (new-cells) ^Cells inherited (new-cells)]
+                  (ss-compute styles values (cells-at chain i) (new-cells) inherited (new-cells))
+                  (ss-compute styles values child inherited computed (new-cells))
+                  (sd-attr nodes attrs text child (sn-offset) 0 offset)
+                  (let [^:mut ^I32 color (cells-at computed 22)]
+                    (if (== color (ss-current)) (set color (cells-at computed 0)))
+                    (gr-stop stops (ss-scalar (bytes-blob offset) 0) color (cells-at computed 23)))))
+              (set child (node-at nodes child (nf-next))))) (set i (+ i 1))))
+    (if (== (cells-len stops) 0) (return 0))
+    (if (> (cells-len stops) 768) (return 0))
+    (comment "Pad endpoints are explicit; a single stop is a constant function.")
+    (cells-push out (+ 2 (quot (cells-len stops) 3)))
+    (cells-push out 0) (cells-push out (cells-at stops 1)) (cells-push out (cells-at stops 2))
+    (set i 0) (while (< i (cells-len stops)) (do (cells-push out (cells-at stops i)) (set i (+ i 1))))
+    (cells-push out 65536) (cells-push out (cells-at stops (- (cells-len stops) 2))) (cells-push out (cells-at stops (- (cells-len stops) 1)))
+    (let [^Cells domain (new-cells)]
+      (if (== spread 0) (do (cells-push domain 0) (cells-push domain 1))
+        (if (== (gr-domain out bounds domain) 0) (return 0)))
+      (cells-push out (cells-at domain 0)) (cells-push out (cells-at domain 1)))) (return 1))

@@ -1,0 +1,67 @@
+(ns nome.svggradienttest
+ (:require [nome.lang :refer [I32 Cells new-cells]]
+           [nome.port :refer [cells-at cells-len cells-push]]
+           [nome.test :refer [deftest assert-eq assert-that text-blob]]
+           [nome.svgasset :refer [sa-read]]
+           [nome.svgpaint :refer [sg-paint]]
+           [nome.svggradient :refer [gr-spread]]
+           [nome.pdfgradient :refer [pg-record pg-alpha pg-paint pg-resources]]
+           [nome.displaylist :refer [dl-next dl-op]]
+           [kin.lang :refer [defn return let set while if do + - * quot rem < > <= >= == != and or]]))
+(defn ^I32 gt-gradient [^Cells tape]
+ (let [^:mut ^I32 at 0]
+  (while (< at (cells-len tape))
+   (do (if (== (dl-op tape at) 17) (return at)) (set at (dl-next tape at))))) (return -1))
+(deftest test-svg-gradient-spread-is-periodic-in-both-directions
+ (let [^:mut ^I32 i -200000]
+  (while (< i 200000)
+   (do (assert-eq (gr-spread i 1) (gr-spread (+ i 65536) 1) "repeat modulo including negative periods")
+       (assert-eq (gr-spread i 2) (gr-spread (+ i 131072) 2) "reflect has a double period")
+       (assert-eq (+ (gr-spread i 2) (gr-spread (+ i 65536) 2)) 65536 "adjacent reflected periods complement")
+       (set i (+ i 7919)))))
+ (assert-eq (gr-spread -16384 1) 49152 "negative quarter wraps to three quarters")
+ (assert-eq (gr-spread -16384 2) 16384 "negative reflected quarter"))
+(deftest test-svg-gradient-stops-and-object-bounds-resolve-before-emission
+ (let [^Cells asset (new-cells) ^Cells tape (new-cells)]
+  (sa-read (text-blob "<svg xmlns='http://www.w3.org/2000/svg'><defs><linearGradient id='g'><stop stop-color='red'/><stop offset='.4' stop-color='green'/><stop offset='1' stop-color='blue'/></linearGradient></defs><rect x='10' y='20' width='80' height='40' fill='url(#g)'/></svg>") asset)
+  (assert-eq (sg-paint asset 7680 5120 tape) 1 "production projection")
+  (let [^I32 at (gt-gradient tape)]
+   (assert-that (>= at 0) "paint server is a resolved command")
+   (if (>= at 0)
+    (let [^I32 r (pg-record tape at)]
+     (assert-eq (cells-at tape (+ r 8)) 5242880 "bbox x scale is eighty")
+     (assert-eq (cells-at tape (+ r 11)) 2621440 "bbox y scale is forty")
+     (assert-eq (cells-at tape (+ r 12)) 10240 "bbox origin x")
+     (assert-eq (cells-at tape (+ r 13)) 20480 "bbox origin y")
+     (assert-eq (cells-at tape (+ r 21)) 26214 "middle stop rounds 0.4 to Q16")
+     (assert-eq (pg-alpha tape r) 0 "opaque stops need no mask"))))))
+(deftest test-svg-gradient-href-inherits-stops-and-attributes
+ (let [^Cells asset (new-cells) ^Cells tape (new-cells)]
+  (sa-read (text-blob "<svg xmlns='http://www.w3.org/2000/svg'><defs><linearGradient id='base' x2='0' y2='100%'><stop stop-color='red'/><stop offset='1' stop-color='blue' stop-opacity='.25'/></linearGradient><linearGradient id='g' href='#base' gradientTransform='translate(.1 .2)'/></defs><rect width='80' height='40' fill='url(#g)'/></svg>") asset)
+  (assert-eq (sg-paint asset 7680 5120 tape) 1 "inherited paint")
+  (let [^I32 at (gt-gradient tape)]
+   (assert-that (>= at 0) "href yields painting")
+   (if (>= at 0)
+    (let [^I32 r (pg-record tape at)]
+     (assert-eq (cells-at tape (+ r 4)) 0 "inherited x2")
+     (assert-eq (cells-at tape (+ r 5)) 1024 "inherited y2 percentage")
+     (assert-eq (pg-alpha tape r) 1 "inherited transparent stop")
+     (assert-eq (cells-at tape (+ r 23)) 16384 "stop alpha quarter"))))))
+(deftest test-svg-gradient-href-cycle-does-not-paint-a-partial-server
+ (let [^Cells asset (new-cells) ^Cells tape (new-cells)]
+  (sa-read (text-blob "<svg xmlns='http://www.w3.org/2000/svg'><defs><linearGradient id='a' href='#b'/><linearGradient id='b' href='#a'/></defs><rect width='80' height='40' fill='url(#a)'/></svg>") asset)
+  (assert-eq (sg-paint asset 7680 5120 tape) 1 "cycle is bounded")
+  (assert-eq (gt-gradient tape) -1 "cyclic definition has no partial shading")))
+(deftest test-svg-gradient-user-space-focal-circle-is-retained
+ (let [^Cells asset (new-cells) ^Cells tape (new-cells)]
+  (sa-read (text-blob "<svg xmlns='http://www.w3.org/2000/svg'><defs><radialGradient id='g' gradientUnits='userSpaceOnUse' cx='60' cy='40' r='30' fx='50' fy='35'><stop stop-color='red'/><stop offset='1' stop-color='blue'/></radialGradient></defs><rect width='120' height='80' fill='url(#g)'/></svg>") asset)
+  (sg-paint asset 7680 5120 tape)
+  (let [^I32 at (gt-gradient tape)]
+   (assert-that (>= at 0) "radial paint command")
+   (if (>= at 0)
+    (let [^I32 r (pg-record tape at)]
+     (assert-eq (cells-at tape r) 3 "radial shading type")
+     (assert-eq (cells-at tape (+ r 2)) 51200 "focal x")
+     (assert-eq (cells-at tape (+ r 3)) 35840 "focal y")
+     (assert-eq (cells-at tape (+ r 7)) 30720 "ending radius")
+     (assert-eq (cells-at tape (+ r 8)) 65536 "user-space matrix"))))))

@@ -12,7 +12,7 @@ use crate::nome::svgpath::*;
 use crate::nome::vectorpath::*;
 
 pub fn ss_stride() -> i32 {
-    return 22;
+    return 24;
 }
 pub fn ss_prop(i: i32) -> i32 {
     if i == 0 {
@@ -81,13 +81,22 @@ pub fn ss_prop(i: i32) -> i32 {
     if i == 21 {
         return sn_ry();
     }
+    if i == 22 {
+        return sn_stop_color();
+    }
+    if i == 23 {
+        return sn_stop_opacity();
+    }
     return -1;
 }
 pub fn ss_current() -> i32 {
     return 2147483646;
 }
 pub fn ss_default(p: i32) -> i32 {
-    if (p == 0) || (p == 1) {
+    if p == 23 {
+        return 65536;
+    }
+    if (p == 22) || ((p == 0) || (p == 1)) {
         return -16777216;
     }
     if p == 3 {
@@ -110,6 +119,22 @@ pub(crate) fn ss_inherited(p: i32) -> i32 {
 pub fn ss_word(b: &[u8], word: i32) -> i32 {
     return sd_fold_is(b, 0, crate::port::blob_len(b), word);
 }
+pub fn ss_scalar(b: &[u8], fallback: i32) -> i32 {
+    let cursor: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(cursor, 0);
+    let v: i32 = sp_number(b, cursor, 65536, 0);
+    let end: i32 = sv_gap(b, crate::port::cells_at(cursor, 0));
+    if v == vp_error() {
+        return fallback;
+    }
+    if end == crate::port::blob_len(b) {
+        return v;
+    }
+    if ((end + 1) == crate::port::blob_len(b)) && (crate::port::blob_u8(b, end) == 37) {
+        return vp_div(v as i64, 100 as i64);
+    }
+    return fallback;
+}
 pub fn ss_decode(b: &[u8], p: i32, parent: i32, mut dash: &mut crate::port::Cells) -> i32 {
     // One scalar or a dash sequence. vp-error is invalid, never paint.
     if ss_word(b, sn_inherit()) == 1 {
@@ -124,7 +149,15 @@ pub fn ss_decode(b: &[u8], p: i32, parent: i32, mut dash: &mut crate::port::Cell
         }
         return ss_default(p);
     }
-    if p <= 2 {
+    if ((p == 1) || (p == 2)) && (crate::port::blob_len(b) >= 5) {
+        if (crate::port::blob_u8(b, 0) == 117) && (crate::port::blob_u8(b, 3) == 40) {
+            return 1;
+        }
+    }
+    if p == 23 {
+        return ss_scalar(b, vp_error());
+    }
+    if (p <= 2) || (p == 22) {
         if ss_word(b, sn_none()) == 1 {
             if p > 0 {
                 return 0;
@@ -144,7 +177,15 @@ pub fn ss_decode(b: &[u8], p: i32, parent: i32, mut dash: &mut crate::port::Cell
             return vp_error();
         }
         if crate::port::cells_at(rgba, 3) != alpha_one() {
-            return vp_error();
+            if p == 22 {
+                let mut a: i32 = vp_div((crate::port::cells_at(rgba, 3) as i64) * (255 as i64), alpha_one() as i64);
+                if a >= 128 {
+                    a -= 256;
+                }
+                return (a * 16777216) + ((crate::port::cells_at(rgba, 0) * 65536) + ((crate::port::cells_at(rgba, 1) * 256) + crate::port::cells_at(rgba, 2)));
+            } else {
+                return vp_error();
+            }
         }
         return -16777216 + ((crate::port::cells_at(rgba, 0) * 65536) + ((crate::port::cells_at(rgba, 1) * 256) + crate::port::cells_at(rgba, 2)));
     }
@@ -251,7 +292,7 @@ pub fn ss_decode(b: &[u8], p: i32, parent: i32, mut dash: &mut crate::port::Cell
         }
         return vp_error();
     }
-    if p >= 13 {
+    if (p >= 13) && (p <= 21) {
         if ss_word(b, sn_auto()) == 1 {
             return -1;
         }
@@ -456,8 +497,12 @@ pub fn ss_compute(styles: &mut crate::port::Cells, values: &mut crate::port::Cel
             let decoded: i32 = ss_decode(&(raw)[..], p, v, dash);
             if decoded != vp_error() {
                 v = decoded;
-                if (p == 8) && (v == 1) {
-                    v = at;
+                if ((p == 8) || ((p == 1) || (p == 2))) && (v == 1) {
+                    if p == 8 {
+                        v = at;
+                    } else {
+                        v = at + 1;
+                    }
                 }
             }
         }

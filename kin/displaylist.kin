@@ -835,3 +835,9 @@
     (cells-push tape (dl-embedded-image)) (cells-push tape (+ n 3))
     (cells-push tape w) (cells-push tape h) (cells-push tape (cells-at source 6))
     (while (< i n) (do (cells-push tape (cells-at source (+ 12 i))) (set i (+ i 1))))) (return 0))
+
+;; Resolved paint server: rule (0/1 fill, 2 stroke), path cell count,
+;; native path, then shading type/spread, six coordinates, affine matrix,
+;; stop count, (Q16 offset, opaque sRGB, Q16 alpha) rows, bounded integer
+;; domain; strokes append width/cap/join/miter/phase/dash-count/dashes.
+(defn ^:pub ^I32 dl-gradient [] (return 17))

@@ -11,6 +11,7 @@ import (
 	"nome/svgasset"
 	"nome/svgdata"
 	"nome/svggeom"
+	"nome/svggradient"
 	"nome/svgpaintbounds"
 	"nome/svgparse"
 	"nome/svgpath"
@@ -511,14 +512,43 @@ func sgWalk(asset *port.Cells, catalog *port.Cells, edges *port.Cells, variants 
 				if stroke == svgstyle.SsCurrent() {
 					stroke = port.CellsAt(computed, 0)
 				}
-				if fill != 0 {
+				if fill > 0 {
+					var gradient *port.Cells = port.NewCells()
+					if svggradient.GrResolve(nodes, attrs, text, styles, values, fill, vw, vh, path, gradient) == 1 {
+						port.CellsPush(tape, 17)
+						port.CellsPush(tape, 2+port.CellsLen(path)+port.CellsLen(gradient))
+						port.CellsPush(tape, port.CellsAt(computed, 4))
+						port.CellsPush(tape, port.CellsLen(path))
+						svgasset.SaCopy(path, 0, port.CellsLen(path), tape)
+						svgasset.SaCopy(gradient, 0, port.CellsLen(gradient), tape)
+					}
+				} else if fill != 0 {
 					displaylist.DlPutCurve(tape, port.CellsAt(computed, 4), 0, fill, path)
 				}
 				if stroke != 0 {
 					svgstyle.SsResolvedDashes(computed, dash)
 					var period int32 = vectorpath.VpDashPeriod(dash)
 					if period != vectorpath.VpError() {
-						displaylist.DlPutStroke(tape, 0, stroke, port.CellsAt(computed, 3), port.CellsAt(computed, 5), port.CellsAt(computed, 6), port.CellsAt(computed, 7), vectorpath.VpDashPhase(port.CellsAt(computed, 9), period), dash, path)
+						if stroke > 0 {
+							var gradientStroke *port.Cells = port.NewCells()
+							if (port.CellsAt(computed, 3) > 0) && (svggradient.GrResolve(nodes, attrs, text, styles, values, stroke, vw, vh, path, gradientStroke) == 1) {
+								port.CellsPush(gradientStroke, port.CellsAt(computed, 3))
+								port.CellsPush(gradientStroke, port.CellsAt(computed, 5))
+								port.CellsPush(gradientStroke, port.CellsAt(computed, 6))
+								port.CellsPush(gradientStroke, port.CellsAt(computed, 7))
+								port.CellsPush(gradientStroke, vectorpath.VpDashPhase(port.CellsAt(computed, 9), period))
+								port.CellsPush(gradientStroke, port.CellsLen(dash))
+								svgasset.SaCopy(dash, 0, port.CellsLen(dash), gradientStroke)
+								port.CellsPush(tape, 17)
+								port.CellsPush(tape, 2+port.CellsLen(path)+port.CellsLen(gradientStroke))
+								port.CellsPush(tape, 2)
+								port.CellsPush(tape, port.CellsLen(path))
+								svgasset.SaCopy(path, 0, port.CellsLen(path), tape)
+								svgasset.SaCopy(gradientStroke, 0, port.CellsLen(gradientStroke), tape)
+							}
+						} else {
+							displaylist.DlPutStroke(tape, 0, stroke, port.CellsAt(computed, 3), port.CellsAt(computed, 5), port.CellsAt(computed, 6), port.CellsAt(computed, 7), vectorpath.VpDashPhase(port.CellsAt(computed, 9), period), dash, path)
+						}
 					}
 				}
 			}

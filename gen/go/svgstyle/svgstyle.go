@@ -17,7 +17,7 @@ import (
 )
 
 func SsStride() int32 {
-	return 22
+	return 24
 }
 
 func SsProp(i int32) int32 {
@@ -87,6 +87,12 @@ func SsProp(i int32) int32 {
 	if i == 21 {
 		return svgdata.SnRy()
 	}
+	if i == 22 {
+		return svgdata.SnStopColor()
+	}
+	if i == 23 {
+		return svgdata.SnStopOpacity()
+	}
 	return -1
 }
 
@@ -95,7 +101,10 @@ func SsCurrent() int32 {
 }
 
 func SsDefault(p int32) int32 {
-	if (p == 0) || (p == 1) {
+	if p == 23 {
+		return 65536
+	}
+	if (p == 22) || ((p == 0) || (p == 1)) {
 		return -16777216
 	}
 	if p == 3 {
@@ -121,6 +130,23 @@ func SsWord(b []byte, word int32) int32 {
 	return svgdata.SdFoldIs(b, 0, port.BlobLen(b), word)
 }
 
+func SsScalar(b []byte, fallback int32) int32 {
+	var cursor *port.Cells = port.NewCells()
+	port.CellsPush(cursor, 0)
+	var v int32 = svgpath.SpNumber(b, cursor, 65536, 0)
+	var end int32 = svgparse.SvGap(b, port.CellsAt(cursor, 0))
+	if v == vectorpath.VpError() {
+		return fallback
+	}
+	if end == port.BlobLen(b) {
+		return v
+	}
+	if ((end + 1) == port.BlobLen(b)) && (port.BlobU8(b, end) == 37) {
+		return vectorpath.VpDiv(int64(v), int64(100))
+	}
+	return fallback
+}
+
 func SsDecode(b []byte, p int32, parent int32, dash *port.Cells) int32 {
 	// One scalar or a dash sequence. vp-error is invalid, never paint.
 	if SsWord(b, svgdata.SnInherit()) == 1 {
@@ -135,7 +161,15 @@ func SsDecode(b []byte, p int32, parent int32, dash *port.Cells) int32 {
 		}
 		return SsDefault(p)
 	}
-	if p <= 2 {
+	if ((p == 1) || (p == 2)) && (port.BlobLen(b) >= 5) {
+		if (port.BlobU8(b, 0) == 117) && (port.BlobU8(b, 3) == 40) {
+			return 1
+		}
+	}
+	if p == 23 {
+		return SsScalar(b, vectorpath.VpError())
+	}
+	if (p <= 2) || (p == 22) {
 		if SsWord(b, svgdata.SnNone()) == 1 {
 			if p > 0 {
 				return 0
@@ -155,7 +189,15 @@ func SsDecode(b []byte, p int32, parent int32, dash *port.Cells) int32 {
 			return vectorpath.VpError()
 		}
 		if port.CellsAt(rgba, 3) != cssvalues.AlphaOne() {
-			return vectorpath.VpError()
+			if p == 22 {
+				var a int32 = vectorpath.VpDiv(int64(port.CellsAt(rgba, 3))*int64(255), int64(cssvalues.AlphaOne()))
+				if a >= 128 {
+					a -= 256
+				}
+				return (a * 16777216) + ((port.CellsAt(rgba, 0) * 65536) + ((port.CellsAt(rgba, 1) * 256) + port.CellsAt(rgba, 2)))
+			} else {
+				return vectorpath.VpError()
+			}
 		}
 		return -16777216 + ((port.CellsAt(rgba, 0) * 65536) + ((port.CellsAt(rgba, 1) * 256) + port.CellsAt(rgba, 2)))
 	}
@@ -262,7 +304,7 @@ func SsDecode(b []byte, p int32, parent int32, dash *port.Cells) int32 {
 		}
 		return vectorpath.VpError()
 	}
-	if p >= 13 {
+	if (p >= 13) && (p <= 21) {
 		if SsWord(b, svgdata.SnAuto()) == 1 {
 			return -1
 		}
@@ -473,8 +515,12 @@ func SsCompute(styles *port.Cells, values *port.Cells, el int32, parent *port.Ce
 			var decoded int32 = SsDecode(port.BytesBlob(raw), p, v, dash)
 			if decoded != vectorpath.VpError() {
 				v = decoded
-				if (p == 8) && (v == 1) {
-					v = at
+				if ((p == 8) || ((p == 1) || (p == 2))) && (v == 1) {
+					if p == 8 {
+						v = at
+					} else {
+						v = at + 1
+					}
 				}
 			}
 		}

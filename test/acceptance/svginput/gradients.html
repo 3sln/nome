@@ -1,0 +1,20 @@
+<!doctype html><meta charset="utf-8"><base href="/svginput/"><style>@page{size:640px 480px;margin:0}@font-face{font-family:Acceptance;src:url(../fonts/LiberationSansBold.ttf)}body{margin:0;font:16px Acceptance}svg{display:block}</style><svg width="640" height="480" viewBox="0 0 640 480" aria-label="Gradient probes"><defs>
+<linearGradient id="base"><stop stop-color="#ef2030"/><stop offset=".4" stop-color="#10c040"/><stop offset="1" stop-color="#2040ef"/></linearGradient>
+<linearGradient id="pad" href="#base" x1="20%" x2="80%"/>
+<linearGradient id="repeat" href="#base" gradientUnits="userSpaceOnUse" x1="0" x2="28" spreadMethod="repeat" gradientTransform="rotate(15)"/>
+<linearGradient id="reflect" href="#repeat" spreadMethod="reflect"/>
+<radialGradient id="focal" cx="55%" cy="55%" r="65%" fx="25%" fy="30%"><stop stop-color="white"/><stop offset=".5" stop-color="#dd33aa"/><stop offset="1" stop-color="#113388"/></radialGradient>
+<radialGradient id="radrepeat" href="#focal" r="25%" fx="50%" fy="50%" cx="50%" cy="50%" spreadMethod="reflect"/>
+<linearGradient id="alpha"><stop stop-color="red" stop-opacity="0"/><stop offset=".5" stop-color="rgba(0,200,80,.5)"/><stop offset="1" stop-color="blue"/></linearGradient>
+<linearGradient id="stroke" href="#base" gradientUnits="userSpaceOnUse" x1="20" x2="620"/>
+</defs><rect width="640" height="480" fill="#eee"/>
+<rect x="16" y="16" width="192" height="132" fill="url(#pad)"/>
+<rect x="224" y="16" width="192" height="132" fill="url(#repeat)"/>
+<rect x="432" y="16" width="192" height="132" fill="url(#reflect)"/>
+<rect x="16" y="164" width="192" height="132" fill="url(#focal)"/>
+<rect x="224" y="164" width="192" height="132" fill="url(#radrepeat)"/>
+<rect x="432" y="164" width="192" height="132" fill="url(#alpha)"/>
+<path d="M24 334 C180 294 420 420 610 330" fill="none" stroke="url(#stroke)" stroke-width="24" stroke-linecap="round" stroke-dasharray="42 10"/>
+<path d="M24 420 H610" fill="none" stroke="url(#alpha)" stroke-width="30"/>
+</svg>
+<span style="position:absolute;left:16px;top:456px">Gradient probes</span>

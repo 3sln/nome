@@ -910,3 +910,7 @@ func DlPutEmbeddedImage(tape *port.Cells, w int32, h int32, source *port.Cells) 
 	}
 	return 0
 }
+
+func DlGradient() int32 {
+	return 17
+}

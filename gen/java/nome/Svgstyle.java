@@ -6,7 +6,7 @@ package nome;
 
 public final class Svgstyle {
     public static int ssStride() {
-        return 22;
+        return 24;
     }
     public static int ssProp(int i) {
         if (i == 0) {
@@ -75,13 +75,22 @@ public final class Svgstyle {
         if (i == 21) {
             return Svgdata.snRy();
         }
+        if (i == 22) {
+            return Svgdata.snStopColor();
+        }
+        if (i == 23) {
+            return Svgdata.snStopOpacity();
+        }
         return -1;
     }
     public static int ssCurrent() {
         return 2147483646;
     }
     public static int ssDefault(int p) {
-        if ((p == 0) || (p == 1)) {
+        if (p == 23) {
+            return 65536;
+        }
+        if ((p == 22) || ((p == 0) || (p == 1))) {
             return -16777216;
         }
         if (p == 3) {
@@ -104,6 +113,22 @@ public final class Svgstyle {
     public static int ssWord(byte[] b, int word) {
         return Svgdata.sdFoldIs(b, 0, nome.Port.blobLen(b), word);
     }
+    public static int ssScalar(byte[] b, int fallback) {
+        nome.Port.Cells cursor = nome.Port.newCells();
+        nome.Port.cellsPush(cursor, 0);
+        int v = Svgpath.spNumber(b, cursor, 65536, 0);
+        int end = Svgparse.svGap(b, nome.Port.cellsAt(cursor, 0));
+        if (v == Vectorpath.vpError()) {
+            return fallback;
+        }
+        if (end == nome.Port.blobLen(b)) {
+            return v;
+        }
+        if (((end + 1) == nome.Port.blobLen(b)) && (nome.Port.blobU8(b, end) == 37)) {
+            return Vectorpath.vpDiv((long) v, (long) 100);
+        }
+        return fallback;
+    }
     public static int ssDecode(byte[] b, int p, int parent, nome.Port.Cells dash) {
         // One scalar or a dash sequence. vp-error is invalid, never paint.
         if (ssWord(b, Svgdata.snInherit()) == 1) {
@@ -118,7 +143,15 @@ public final class Svgstyle {
             }
             return ssDefault(p);
         }
-        if (p <= 2) {
+        if (((p == 1) || (p == 2)) && (nome.Port.blobLen(b) >= 5)) {
+            if ((nome.Port.blobU8(b, 0) == 117) && (nome.Port.blobU8(b, 3) == 40)) {
+                return 1;
+            }
+        }
+        if (p == 23) {
+            return ssScalar(b, Vectorpath.vpError());
+        }
+        if ((p <= 2) || (p == 22)) {
             if (ssWord(b, Svgdata.snNone()) == 1) {
                 if (p > 0) {
                     return 0;
@@ -138,7 +171,15 @@ public final class Svgstyle {
                 return Vectorpath.vpError();
             }
             if (nome.Port.cellsAt(rgba, 3) != Cssvalues.alphaOne()) {
-                return Vectorpath.vpError();
+                if (p == 22) {
+                    int a = Vectorpath.vpDiv(((long) nome.Port.cellsAt(rgba, 3)) * ((long) 255), (long) Cssvalues.alphaOne());
+                    if (a >= 128) {
+                        a -= 256;
+                    }
+                    return (a * 16777216) + ((nome.Port.cellsAt(rgba, 0) * 65536) + ((nome.Port.cellsAt(rgba, 1) * 256) + nome.Port.cellsAt(rgba, 2)));
+                } else {
+                    return Vectorpath.vpError();
+                }
             }
             return -16777216 + ((nome.Port.cellsAt(rgba, 0) * 65536) + ((nome.Port.cellsAt(rgba, 1) * 256) + nome.Port.cellsAt(rgba, 2)));
         }
@@ -245,7 +286,7 @@ public final class Svgstyle {
             }
             return Vectorpath.vpError();
         }
-        if (p >= 13) {
+        if ((p >= 13) && (p <= 21)) {
             if (ssWord(b, Svgdata.snAuto()) == 1) {
                 return -1;
             }
@@ -450,8 +491,12 @@ public final class Svgstyle {
                 int decoded = ssDecode(nome.Port.bytesBlob(raw), p, v, dash);
                 if (decoded != Vectorpath.vpError()) {
                     v = decoded;
-                    if ((p == 8) && (v == 1)) {
-                        v = at;
+                    if (((p == 8) || ((p == 1) || (p == 2))) && (v == 1)) {
+                        if (p == 8) {
+                            v = at;
+                        } else {
+                            v = at + 1;
+                        }
                     }
                 }
             }

@@ -27,7 +27,8 @@
 ;; and not with the operators. A law asserts that each of the three writes
 ;; NOTHING, so landing them fails a law rather than needing this paragraph read.
 (ns nome.pdfdl
-  (:require [nome.lang :refer [I32 I64 Cells Blob i64 i32 new-cells]]
+  (:require [nome.pdfgradient :refer [pg-paint pg-masks pg-resources pg-transparent]]
+            [nome.lang :refer [I32 I64 Cells Blob i64 i32 new-cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
                                cells-set blob-u8]]
             [nome.displaylist :refer [dl-op dl-len dl-next dl-fill dl-glyphs
@@ -1135,6 +1136,7 @@
                 (if (== vector-op (dl-untransform))
                   (do (pd-op1 out 81) (set wrote (+ wrote 1)))
                   (set wrote (+ wrote (pd-vector tape at height out)))))))
+          (if (== (dl-op tape at) 17) (set wrote (+ wrote (pg-paint tape at height out))))
           (if (== (dl-op tape at) (dl-fill))
             (do (let [^I32 opened (pd-translucent-open
                                     out (dl-fill-colour tape at))]
@@ -1942,6 +1944,8 @@
   (let [^Cells body (new-cells) ^I32 w (pd-image-cell images id 2) ^I32 h (pd-image-cell images id 3)]
     (if (or (<= w 0) (<= h 0)) (return -1))
     (pd-ops tape h images 0 0 (new-cells) body (new-cells) (new-cells) 0 (new-cells))
+    (let [^Cells masks (new-cells)]
+      (pg-masks tape out xref masks)
     (let [^I32 obj (pw-open out xref)]
       (pw-dict-open out) (pw-space out) (pd-n-form out) (pw-space out)
       (pw-array-open out)
@@ -1962,6 +1966,7 @@
       (pd-form-scale out h)
       (pw-space out) (pw-int out 0) (pw-space out) (pw-int out 0) (pw-array-close out) (pw-space out)
       (pd-n-resources out) (pw-dict-open out)
+      (pg-resources tape masks out)
       (let [^:mut ^I32 at 0 ^Cells named (new-cells)]
         (while (< at (cells-len tape))
           (do (if (== (dl-op tape at) (dl-image))
@@ -1975,7 +1980,7 @@
         (if (> (cells-len named) 0) (do (pw-space out) (pw-dict-close out))))
       (pw-dict-close out) (pw-space out)
       (pd-n-length out) (pw-space out) (pw-int out (cells-len body)) (pw-space out) (pw-dict-close out) (pw-line out)
-      (pw-stream out body) (pw-close out) (return obj))))
+      (pw-stream out body) (pw-close out) (return obj)))))
 
 (defn ^I32 pd-xobject [^Cells images ^I32 id ^Cells xobjects ^Cells body ^Cells palette
                        ^Cells mask ^:mut ^Cells none ^:mut ^Cells out
@@ -2840,7 +2845,11 @@
             (do (if (< (cells-at alphas a) 255) (set transparency 1)) (set a (+ a 1))))
           (if (> (cells-len forms) 0) (set transparency 1))
           (while (< im (quot (cells-len images) (pd-image-stride)))
-            (do (if (> (pd-image-cell images im 11) 0) (set transparency 1))
+            (do (if (== (pd-image-cell images im 6) (pd-kind-vector))
+                  (let [^Cells vector-tape (new-cells)]
+                    (pd-copy vector-tape imgbytes (pd-image-cell images im 0) (pd-image-cell images im 1))
+                    (if (== (pg-transparent vector-tape) 1) (set transparency 1)))
+                  (if (> (pd-image-cell images im 11) 0) (set transparency 1)))
                 (if (and (== (pd-image-cell images im 6) (pd-kind-jpeg))
                          (== (pd-image-cell images im 4) 4)) (set cmyk 1))
                 (set im (+ im 1))))

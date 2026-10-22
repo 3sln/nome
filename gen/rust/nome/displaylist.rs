@@ -818,3 +818,6 @@ pub fn dl_put_embedded_image(mut tape: &mut crate::port::Cells, w: i32, h: i32, 
     }
     return 0;
 }
+pub fn dl_gradient() -> i32 {
+    return 17;
+}

@@ -58,7 +58,23 @@ public final class Svgdata {
         120, 109, 108, 45, 115, 116, 121, 108, 101, 115, 104, 101, 101, 116, 117, 114,
         108, 102, 105, 108, 108, 45, 111, 112, 97, 99, 105, 116, 121, 115, 116, 114,
         111, 107, 101, 45, 111, 112, 97, 99, 105, 116, 121, 111, 112, 97, 99, 105,
-        116, 121, 118, 97, 114, 97, 117, 116, 111, 105, 109, 97, 103, 101
+        116, 121, 118, 97, 114, 97, 117, 116, 111, 105, 109, 97, 103, 101, 108, 105,
+        110, 101, 97, 114, 71, 114, 97, 100, 105, 101, 110, 116, 114, 97, 100, 105,
+        97, 108, 71, 114, 97, 100, 105, 101, 110, 116, 103, 114, 97, 100, 105, 101,
+        110, 116, 85, 110, 105, 116, 115, 111, 98, 106, 101, 99, 116, 66, 111, 117,
+        110, 100, 105, 110, 103, 66, 111, 120, 117, 115, 101, 114, 83, 112, 97, 99,
+        101, 79, 110, 85, 115, 101, 103, 114, 97, 100, 105, 101, 110, 116, 84, 114,
+        97, 110, 115, 102, 111, 114, 109, 115, 112, 114, 101, 97, 100, 77, 101, 116,
+        104, 111, 100, 112, 97, 100, 114, 101, 112, 101, 97, 116, 114, 101, 102, 108,
+        101, 99, 116, 115, 116, 111, 112, 111, 102, 102, 115, 101, 116, 115, 116, 111,
+        112, 45, 99, 111, 108, 111, 114, 115, 116, 111, 112, 45, 111, 112, 97, 99,
+        105, 116, 121, 102, 120, 102, 121, 102, 114, 99, 111, 108, 111, 114, 45, 105,
+        110, 116, 101, 114, 112, 111, 108, 97, 116, 105, 111, 110, 115, 82, 71, 66,
+        108, 105, 110, 101, 97, 114, 82, 71, 66, 99, 108, 105, 112, 80, 97, 116,
+        104, 85, 110, 105, 116, 115, 99, 108, 105, 112, 45, 114, 117, 108, 101, 99,
+        108, 105, 112, 45, 112, 97, 116, 104, 97, 114, 105, 97, 45, 108, 97, 98,
+        101, 108, 114, 111, 108, 101, 112, 114, 101, 115, 101, 110, 116, 97, 116, 105,
+        111, 110, 105, 109, 103
     };
     public static final int[] SD_ROWS = {
         0, 3, 3, 26, 29, 28, 57, 36, 93, 29, 122, 3, 125, 5, 130, 3,
@@ -76,7 +92,11 @@ public final class Svgdata {
         668, 2, 670, 2, 672, 2, 674, 2, 676, 1, 677, 5, 682, 4, 686, 6,
         692, 13, 705, 8, 713, 4, 717, 6, 723, 9, 732, 7, 739, 8, 747, 5,
         752, 5, 757, 6, 763, 6, 769, 10, 779, 3, 782, 2, 784, 14, 798, 3,
-        801, 12, 813, 14, 827, 7, 834, 3, 837, 4, 841, 5
+        801, 12, 813, 14, 827, 7, 834, 3, 837, 4, 841, 5, 846, 14, 860, 14,
+        874, 13, 887, 17, 904, 14, 918, 17, 935, 12, 947, 3, 950, 6, 956, 7,
+        963, 4, 967, 6, 973, 10, 983, 12, 995, 2, 997, 2, 999, 2, 1001, 19,
+        1020, 4, 1024, 9, 1033, 13, 1046, 9, 1055, 9, 1064, 10, 1074, 4, 1078, 12,
+        1090, 3
     };
     public static int snSvg() {
         return 0;
@@ -587,5 +607,86 @@ public final class Svgdata {
     }
     public static int snImage() {
         return 125;
+    }
+    public static int snLinearGradient() {
+        return 126;
+    }
+    public static int snRadialGradient() {
+        return 127;
+    }
+    public static int snGradientUnits() {
+        return 128;
+    }
+    public static int snObjectBoundingBox() {
+        return 129;
+    }
+    public static int snUserSpaceOnUse() {
+        return 130;
+    }
+    public static int snGradientTransform() {
+        return 131;
+    }
+    public static int snSpreadMethod() {
+        return 132;
+    }
+    public static int snPad() {
+        return 133;
+    }
+    public static int snRepeat() {
+        return 134;
+    }
+    public static int snReflect() {
+        return 135;
+    }
+    public static int snStop() {
+        return 136;
+    }
+    public static int snOffset() {
+        return 137;
+    }
+    public static int snStopColor() {
+        return 138;
+    }
+    public static int snStopOpacity() {
+        return 139;
+    }
+    public static int snFx() {
+        return 140;
+    }
+    public static int snFy() {
+        return 141;
+    }
+    public static int snFr() {
+        return 142;
+    }
+    public static int snColorInterpolation() {
+        return 143;
+    }
+    public static int snSRgb() {
+        return 144;
+    }
+    public static int snLinearRgb() {
+        return 145;
+    }
+    public static int snClipPathUnits() {
+        return 146;
+    }
+    public static int snClipRule() {
+        return 147;
+    }
+    public static int snClipReference() {
+        return 148;
+    }
+    public static int snAriaLabel() {
+        return 149;
+    }
+    public static int snRole() {
+        return 150;
+    }
+    public static int snPresentation() {
+        return 151;
+    }
+    public static int snImg() {
+        return 152;
     }
 }

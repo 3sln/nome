@@ -920,3 +920,112 @@ unit, engine, limits, identity, driver, check, harnesses, vectorpath, paint, pdf
 drift are additional checks. Native hosts shrink **31 lines** overall; every
 new loading, layout, painting, caching and codec decision stays in kin.
 Disk remains above 10 GiB (33 GiB at final validation).
+
+
+## Slice 6: SVG shadings and matching alpha (D1152)
+
+`svggradient` resolves local paint servers during projection. Linear and radial
+geometry, objectBoundingBox/userSpaceOnUse, gradientTransform, SVG 2/XLink href
+precedence and inherited attributes/stops become a display-list resource record.
+Offsets clamp monotonically, coincident stops retain hard transitions, and
+explicit endpoint stops supply padding and single-stop constant functions.
+`pdfgradient` emits native Type 2/3 shadings with Type 3 stitching functions and
+Type 2 interpolation pieces. No source parsing, selectors, URLs or fetching
+occur in the PDF writer. Definition chains are bounded to 64 and stop lists to
+256 authored stops. The source cache revision is five.
+
+Repeat and reflect use a finite integer function domain covering the inverse
+transformed geometric bounding box. Axial domains cover both directions;
+radial domains start at zero. Odd reflected periods reverse Encode. The
+coverage calculation includes two extra periods for rounding and refuses more
+than 128 periods in either direction or unrepresentable coordinates/matrices;
+checked I64 intermediates precede narrowing. `/Extend [true true]` supplies pad
+outside the admitted coverage, rather than pretending that Extend repeats a
+function. Radial focal circles retain fx/fy/fr and are constrained inside the
+ending circle. Curves, native strokes and their original CTMs remain vector.
+
+Stop colors use sRGB interpolation; separate matching gray shadings supply
+stop alpha, including stop-color alpha multiplied by stop-opacity. SVG uses
+straight color interpolation, as specified by the
+[SVG paint-server rules](https://www.w3.org/TR/SVG/latest/pservers.html).
+A gray luminosity soft mask here carries that scalar alpha; this does not
+implement general SVG luminance masks. Gradient strokes use a vector stroke
+mask, with the native width, cap, join, miter and dash geometry, optionally
+composed with the gradient alpha mask. Mask resources belong to the invoking
+Form. PDF/A transparency inspection recognizes these vector masks and no
+longer mistakes a vector Form's bounds for PNG alpha metadata.
+
+The production CSS background path still has no gradient consumer. ROADMAP
+P5.8's checked gradient entries are geometry/oracle APIs, not connected paint.
+The new PDF backend is reusable, but CSS gradient stop-list/direction parsing,
+background-layer integration and CSS's premultiplied interpolation require a
+separate adapter. That consumer stays explicitly open. `linearRGB` also remains
+open: calibrated color-space emission and its independent profile/color checks
+are not added in this slice. The supported interpolation is sRGB.
+
+Six font-backed production assertions initially pass only **1/6** against the
+frozen D1151 library, then pass **6/6**. Engine is **1539/1539** (1533 + 6);
+five new laws take unit **966 -> 971** in Go, Rust and C#. They cover spread
+periodicity/reflection at negative positions, offsets/bounding boxes, template
+inheritance/alpha, cyclic definitions and user-space focal geometry. Three
+compiled source mutations are assertion RED: reflected spread mapping, stop
+offsets and alpha-mask detection. All restore in finally; exact restored-tree
+unit and engine gates pass after re-emission.
+
+The main gradient report is one Form/one Do/zero Image XObjects, identical in
+all four hosts and qpdf-valid. Unchanged Chrome thresholds pass whole-page
+MAE/ink **0.002196078 / 0.010220416** and 288-dpi RGB region
+**0.000005990 / 0.000012215**, with exact text. The new independent
+`svginput/gradients` reference covers inherited multistops, pad, transformed
+repeat/reflect, focal and repeating radial gradients, color/stop alpha and
+solid/transparent gradient strokes. Its four identical native PDFs contain no
+Image XObjects; whole-page MAE/ink is **0.002636029 / 0.008085114**, RGB region
+**0.0020989995 / 0.0063189013**. Both axial and radial shadings, stitching,
+soft masks and native stroke/path operators are required. Existing logo,
+sprite, consumer/nested, HTTP/cache/reordered/Task and barcode proofs remain
+green. Original corpus references, tolerances and text allowances are unchanged.
+
+acceptance-check is **36/36**; stored verification is **30 PASS / 6 remaining
+FAIL**, retaining all 29 Slice 5 passes and adding report-svg-gradients.
+Compositing, chart text, patterns and the three MathML documents remain visible
+failures. No pending-slice exclusion is introduced.
+
+The audit now contains **613 pre-existing inputs in each of four hosts**:
+406 tracked HTML documents, 200 generated small documents and seven books
+through 192 chapters. This includes the two Slice 5 supplemental HTML files
+that were new at that prior slice. All **611 unaffected inputs** are byte-identical;
+zero cross-host differences. Exactly report-svg-gradients and
+svg-patterns-diagram change, because both contain SVG gradients. The new
+supplement has separate four-host/Chrome validation above.
+
+SVG-free CPU compares the frozen D1151 and final libraries in one process with
+one shared allocator, a warm-up and eleven alternating whole-render pairs.
+Totals remain 200 small documents / 211 pages / 4,412,487 bytes, and book48 /
+385 pages / 2,901,953 bytes.
+
+| Workload | Before min / median CPU-s | After min / median CPU-s | Median change |
+|---|---:|---:|---:|
+| Small documents | 2.493958 / 2.535476 | 2.480129 / 2.515968 | -0.8% |
+| Book48 | 4.095417 / 4.229818 | 4.160324 / 4.242027 | +0.3% |
+
+Ranges overlap and no SVG-free small-document regression is measured. Both
+standalone benchmark entrypoints also complete: `bb bench-doc 48 3` reports
+best total **4205.5 ms** (18922 elements / 2901953 bytes).
+`bench/path10x/smalldocs.sh 200` completes both native one-process batches and
+all 200 interleaved Chrome/Go/Rust jobs. Native batches retain 211 pages /
+4412487 bytes; Rust reports **1.3235 CPU-s**, Go **3.020 child user+system CPU-s**.
+These standalone times are informational under load; the alternating controls
+above establish the comparison. All runtime changes are kin, with no native
+host changes. Free disk starts at 29 GiB and remains above 21 GiB through this
+validation, above the 10 GiB stop threshold.
+
+Forty-nine required/affected gates pass sequentially, exit zero/no FAIL: unit,
+engine, limits, identity, driver, check, harnesses, vectorpath, paint, pdfwrite,
+pdffont, pdfimage, pdfpage, transform, clip, background, roles, conform, settings,
+embedders, hosts, values, ua, cascade, computed, linebox, positioned, tables,
+objectfit, bidi, shape, script, floats, exclusion, pagecol, multicol,
+fragmentainer, repeat, taskport, acceptance-check, boxtree, logical, absolute,
+selectors, cssparse, counters, props, gradient, softmask. The compiler probe's
+manual Rust/Java/C# copy lists include pdfgradient; all harnesses compile.
+The vector proof is additional, as is post-commit drift before push. Disk is
+checked throughout and stays above the 10 GiB stop threshold.

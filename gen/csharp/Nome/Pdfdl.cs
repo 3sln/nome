@@ -1131,6 +1131,9 @@ public static class Pdfdl {
                     wrote += PdVector(tape, at, height, @out);
                 }
             }
+            if (Displaylist.DlOp(tape, at) == 17) {
+                wrote += Pdfgradient.PgPaint(tape, at, height, @out);
+            }
             if (Displaylist.DlOp(tape, at) == Displaylist.DlFill()) {
                 int opened = PdTranslucentOpen(@out, Displaylist.DlFillColour(tape, at));
                 PdRgb(@out, Displaylist.DlFillColour(tape, at));
@@ -2132,6 +2135,8 @@ public static class Pdfdl {
             return -1;
         }
         PdOps(tape, h, images, 0, 0, nome.Port.NewCells(), body, nome.Port.NewCells(), nome.Port.NewCells(), 0, nome.Port.NewCells());
+        nome.Port.Cells masks = nome.Port.NewCells();
+        Pdfgradient.PgMasks(tape, @out, xref, masks);
         int obj = Pdfwrite.PwOpen(@out, xref);
         Pdfwrite.PwDictOpen(@out);
         Pdfwrite.PwSpace(@out);
@@ -2182,6 +2187,7 @@ public static class Pdfdl {
         Pdfwrite.PwSpace(@out);
         PdNResources(@out);
         Pdfwrite.PwDictOpen(@out);
+        Pdfgradient.PgResources(tape, masks, @out);
         int at = 0;
         nome.Port.Cells named = nome.Port.NewCells();
         while (at < nome.Port.CellsLen(tape)) {
@@ -3125,7 +3131,13 @@ public static class Pdfdl {
                 transparency = 1;
             }
             while (im < (nome.Port.CellsLen(images) / PdImageStride())) {
-                if (PdImageCell(images, im, 11) > 0) {
+                if (PdImageCell(images, im, 6) == PdKindVector()) {
+                    nome.Port.Cells vectorTape = nome.Port.NewCells();
+                    PdCopy(vectorTape, imgbytes, PdImageCell(images, im, 0), PdImageCell(images, im, 1));
+                    if (Pdfgradient.PgTransparent(vectorTape) == 1) {
+                        transparency = 1;
+                    }
+                } else if (PdImageCell(images, im, 11) > 0) {
                     transparency = 1;
                 }
                 if ((PdImageCell(images, im, 6) == PdKindJpeg()) && (PdImageCell(images, im, 4) == 4)) {

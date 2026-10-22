@@ -6,7 +6,7 @@
   (:require [nome.lang :refer [I32 I64 i64 Blob Bytes Cells new-cells new-bytes bytes-push bytes-len bytes-blob]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set blob-len blob-u8]]
             [nome.dom :refer [node-at node-put node-count attr-at nf-start nf-span nf-kind nk-element nf-first nf-last nf-next nf-parent nf-prev nf-ns nf-attrs af-name af-name-span af-value af-value-span af-next af-ns]]
-            [nome.svgdata :refer [sd-is sd-blob-is sd-fold-is sd-text sd-attr sd-white sn-style sn-auto sn-inherit sn-initial sn-unset sn-none sn-current-color sn-nonzero sn-evenodd sn-butt sn-round sn-square sn-miter sn-bevel sn-hidden sn-collapse sn-visible sn-color sn-fill sn-stroke sn-stroke-width sn-fill-rule sn-stroke-linecap sn-stroke-linejoin sn-stroke-miterlimit sn-stroke-dasharray sn-stroke-dashoffset sn-display sn-visibility sn-overflow sn-x sn-y sn-width sn-height sn-cx sn-cy sn-r sn-rx sn-ry]]
+            [nome.svgdata :refer [sd-is sd-blob-is sd-fold-is sd-text sd-attr sd-white sn-style sn-auto sn-inherit sn-initial sn-unset sn-none sn-current-color sn-nonzero sn-evenodd sn-butt sn-round sn-square sn-miter sn-bevel sn-hidden sn-collapse sn-visible sn-color sn-fill sn-stroke sn-stroke-width sn-fill-rule sn-stroke-linecap sn-stroke-linejoin sn-stroke-miterlimit sn-stroke-dasharray sn-stroke-dashoffset sn-display sn-visibility sn-overflow sn-x sn-y sn-width sn-height sn-cx sn-cy sn-r sn-rx sn-ry sn-stop-color sn-stop-opacity]]
             [nome.svgparse :refer [sv-length sv-numbers sv-gap]]
             [nome.svgpath :refer [sp-number]]
             [nome.vectorpath :refer [vp-error vp-div]]
@@ -15,7 +15,7 @@
             [nome.sheet :refer [build build-style rule-count rule-at rk-style rf-kind rf-sel rf-sel-len rf-first-decl decl-at df-name df-value df-value-end df-next df-important]]
             [nome.selectors :refer [selector-count selector-at sel-member-spec]]
             [kin.lang :refer [defn declarefn defdata return let set while if do comment + - * quot rem < > <= >= == != and or]]))
-(defn ^:pub ^I32 ss-stride [] (return 22))
+(defn ^:pub ^I32 ss-stride [] (return 24))
 (defn ^:pub ^I32 ss-prop [^I32 i]
   (if (== i 0) (return (sn-color)))
   (if (== i 1) (return (sn-fill)))
@@ -39,30 +39,49 @@
   (if (== i 19) (return (sn-r)))
   (if (== i 20) (return (sn-rx)))
   (if (== i 21) (return (sn-ry)))
+  (if (== i 22) (return (sn-stop-color)))
+  (if (== i 23) (return (sn-stop-opacity)))
   (return -1))
 (defn ^:pub ^I32 ss-current [] (return 2147483646))
 (defn ^:pub ^I32 ss-default [^I32 p]
-  (if (or (== p 0) (== p 1)) (return -16777216))
+  (if (== p 23) (return 65536))
+  (if (or (== p 22) (or (== p 0) (== p 1))) (return -16777216))
   (if (== p 3) (return 1024)) (if (== p 7) (return 262144))
   (if (== p 8) (return -1)) (return 0))
 (defn ^I32 ss-inherited [^I32 p]
   (if (or (== p 10) (>= p 12)) (return 0)) (return 1))
 (defn ^:pub ^I32 ss-word [^Blob b ^I32 word]
   (return (sd-fold-is b 0 (blob-len b) word)))
+(defn ^:pub ^I32 ss-scalar [^Blob b ^I32 fallback]
+  (let [^Cells cursor (new-cells)]
+    (cells-push cursor 0)
+    (let [^I32 v (sp-number b cursor 65536 0) ^I32 end (sv-gap b (cells-at cursor 0))]
+      (if (== v (vp-error)) (return fallback))
+      (if (== end (blob-len b)) (return v))
+      (if (and (== (+ end 1) (blob-len b)) (== (blob-u8 b end) 37)) (return (vp-div (i64 v) (i64 100))))))
+  (return fallback))
 (defn ^:pub ^I32 ss-decode [^Blob b ^I32 p ^I32 parent ^:mut ^Cells dash]
   (comment "One scalar or a dash sequence. vp-error is invalid, never paint.")
   (if (== (ss-word b (sn-inherit)) 1) (return parent))
   (if (== (ss-word b (sn-initial)) 1) (return (ss-default p)))
   (if (== (ss-word b (sn-unset)) 1)
     (do (if (== (ss-inherited p) 1) (return parent)) (return (ss-default p))))
-  (if (<= p 2)
+  (if (and (or (== p 1) (== p 2)) (>= (blob-len b) 5))
+    (if (and (== (blob-u8 b 0) 117) (== (blob-u8 b 3) 40)) (return 1)))
+  (if (== p 23) (return (ss-scalar b (vp-error))))
+  (if (or (<= p 2) (== p 22))
     (do (if (== (ss-word b (sn-none)) 1) (if (> p 0) (return 0)))
         (if (== (ss-word b (sn-current-color)) 1) (do (if (== p 0) (return parent)) (return (ss-current))))
         (let [^Cells tokens (new-cells) ^Cells rgba (new-cells)]
           (css-tokenize tokens b)
           (parse-color rgba (new-cells) (new-cells) (new-cells) (new-cells) b tokens)
           (if (!= (cells-len rgba) 4) (return (vp-error)))
-          (if (!= (cells-at rgba 3) (alpha-one)) (return (vp-error)))
+          (if (!= (cells-at rgba 3) (alpha-one))
+            (if (== p 22)
+              (let [^:mut ^I32 a (vp-div (* (i64 (cells-at rgba 3)) (i64 255)) (i64 (alpha-one)))]
+                (if (>= a 128) (set a (- a 256)))
+                (return (+ (* a 16777216) (+ (* (cells-at rgba 0) 65536) (+ (* (cells-at rgba 1) 256) (cells-at rgba 2))))))
+              (return (vp-error))))
           (return (+ -16777216 (+ (* (cells-at rgba 0) 65536) (+ (* (cells-at rgba 1) 256) (cells-at rgba 2))))))))
   (if (== p 3) (let [^I32 v (sv-length b -1 -1)] (if (>= v 0) (return v)) (return (vp-error))))
   (if (== p 4) (do (if (== (ss-word b (sn-nonzero)) 1) (return 0)) (if (== (ss-word b (sn-evenodd)) 1) (return 1)) (return (vp-error))))
@@ -90,7 +109,7 @@
   (if (== p 12)
     (do (if (or (== (ss-word b (sn-hidden)) 1) (== (ss-word b (sn-auto)) 1)) (return 0))
         (if (== (ss-word b (sn-visible)) 1) (return 1)) (return (vp-error))))
-  (if (>= p 13)
+  (if (and (>= p 13) (<= p 21))
     (do (if (== (ss-word b (sn-auto)) 1) (return -1))
         (return (sv-length b 1024 (vp-error)))))
   (return (vp-error)))
@@ -189,7 +208,7 @@
               (if (and (== (ss-word (bytes-blob raw) (sn-inherit)) 0) (== (ss-word (bytes-blob raw) (sn-unset)) 0)) (set inherit-dash 0)))
             (let [^I32 decoded (ss-decode (bytes-blob raw) p v dash)]
               (if (!= decoded (vp-error))
-                (do (set v decoded) (if (and (== p 8) (== v 1)) (set v at)))))))
+                (do (set v decoded) (if (and (or (== p 8) (or (== p 1) (== p 2))) (== v 1)) (if (== p 8) (set v at) (set v (+ at 1)))))))))
         (cells-push out v) (set p (+ p 1))))
     (comment "Carry resolved dash numbers across source-asset boundaries.")
     (if (and (== inherit-dash 1) (> (cells-len parent) (ss-stride)))

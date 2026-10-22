@@ -7,6 +7,7 @@ use crate::nome::dom::*;
 use crate::nome::svgasset::*;
 use crate::nome::svgdata::*;
 use crate::nome::svggeom::*;
+use crate::nome::svggradient::*;
 use crate::nome::svgpaintbounds::*;
 use crate::nome::svgparse::*;
 use crate::nome::svgpath::*;
@@ -500,14 +501,43 @@ pub(crate) fn sg_walk(asset: &mut crate::port::Cells, catalog: &mut crate::port:
                 if stroke == ss_current() {
                     stroke = crate::port::cells_at(computed, 0);
                 }
-                if fill != 0 {
+                if fill > 0 {
+                    let gradient: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                    if gr_resolve(nodes, attrs, text, styles, values, fill, vw, vh, path, gradient) == 1 {
+                        crate::port::cells_push(tape, 17);
+                        crate::port::cells_push(tape, 2 + crate::port::cells_len(path) + crate::port::cells_len(gradient));
+                        crate::port::cells_push(tape, crate::port::cells_at(computed, 4));
+                        crate::port::cells_push(tape, crate::port::cells_len(path));
+                        sa_copy(path, 0, crate::port::cells_len(path), tape);
+                        sa_copy(gradient, 0, crate::port::cells_len(gradient), tape);
+                    }
+                } else if fill != 0 {
                     dl_put_curve(tape, crate::port::cells_at(computed, 4), 0, fill, path);
                 }
                 if stroke != 0 {
                     ss_resolved_dashes(computed, dash);
                     let period: i32 = vp_dash_period(dash);
                     if period != vp_error() {
-                        dl_put_stroke(tape, 0, stroke, crate::port::cells_at(computed, 3), crate::port::cells_at(computed, 5), crate::port::cells_at(computed, 6), crate::port::cells_at(computed, 7), vp_dash_phase(crate::port::cells_at(computed, 9), period), dash, path);
+                        if stroke > 0 {
+                            let gradient_stroke: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                            if (crate::port::cells_at(computed, 3) > 0) && (gr_resolve(nodes, attrs, text, styles, values, stroke, vw, vh, path, gradient_stroke) == 1) {
+                                crate::port::cells_push(gradient_stroke, crate::port::cells_at(computed, 3));
+                                crate::port::cells_push(gradient_stroke, crate::port::cells_at(computed, 5));
+                                crate::port::cells_push(gradient_stroke, crate::port::cells_at(computed, 6));
+                                crate::port::cells_push(gradient_stroke, crate::port::cells_at(computed, 7));
+                                crate::port::cells_push(gradient_stroke, vp_dash_phase(crate::port::cells_at(computed, 9), period));
+                                crate::port::cells_push(gradient_stroke, crate::port::cells_len(dash));
+                                sa_copy(dash, 0, crate::port::cells_len(dash), gradient_stroke);
+                                crate::port::cells_push(tape, 17);
+                                crate::port::cells_push(tape, 2 + crate::port::cells_len(path) + crate::port::cells_len(gradient_stroke));
+                                crate::port::cells_push(tape, 2);
+                                crate::port::cells_push(tape, crate::port::cells_len(path));
+                                sa_copy(path, 0, crate::port::cells_len(path), tape);
+                                sa_copy(gradient_stroke, 0, crate::port::cells_len(gradient_stroke), tape);
+                            }
+                        } else {
+                            dl_put_stroke(tape, 0, stroke, crate::port::cells_at(computed, 3), crate::port::cells_at(computed, 5), crate::port::cells_at(computed, 6), crate::port::cells_at(computed, 7), vp_dash_phase(crate::port::cells_at(computed, 9), period), dash, path);
+                        }
                     }
                 }
             }

@@ -11,6 +11,7 @@ use crate::nome::displaylist::*;
 use crate::nome::fontsubset::*;
 use crate::nome::link::*;
 use crate::nome::pdffont::*;
+use crate::nome::pdfgradient::*;
 use crate::nome::pdfimage::*;
 use crate::nome::pdfprofile::*;
 use crate::nome::pdfwrite::*;
@@ -1146,6 +1147,9 @@ pub fn pd_tagged_ops(tape: &mut crate::port::Cells, height: i32, images: &mut cr
                 wrote += pd_vector(tape, at, height, out);
             }
         }
+        if dl_op(tape, at) == 17 {
+            wrote += pg_paint(tape, at, height, out);
+        }
         if dl_op(tape, at) == dl_fill() {
             let opened: i32 = pd_translucent_open(out, dl_fill_colour(tape, at));
             pd_rgb(out, dl_fill_colour(tape, at));
@@ -2147,6 +2151,8 @@ pub(crate) fn pd_vector_form(images: &mut crate::port::Cells, id: i32, xobjects:
         return -1;
     }
     pd_ops(tape, h, images, 0, 0, &mut crate::port::Cells::new(), body, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, &mut crate::port::Cells::new());
+    let masks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    pg_masks(tape, out, xref, masks);
     let obj: i32 = pw_open(out, xref);
     pw_dict_open(out);
     pw_space(out);
@@ -2197,6 +2203,7 @@ pub(crate) fn pd_vector_form(images: &mut crate::port::Cells, id: i32, xobjects:
     pw_space(out);
     pd_n_resources(out);
     pw_dict_open(out);
+    pg_resources(tape, masks, out);
     let mut at: i32 = 0;
     let named: &mut crate::port::Cells = &mut crate::port::Cells::new();
     while at < crate::port::cells_len(tape) {
@@ -3140,7 +3147,13 @@ pub fn pd_document_body(streams: &mut crate::port::Cells, index: &mut crate::por
             transparency = 1;
         }
         while im < (crate::port::cells_len(images) / pd_image_stride()) {
-            if pd_image_cell(images, im, 11) > 0 {
+            if pd_image_cell(images, im, 6) == pd_kind_vector() {
+                let vector_tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                pd_copy(vector_tape, imgbytes, pd_image_cell(images, im, 0), pd_image_cell(images, im, 1));
+                if pg_transparent(vector_tape) == 1 {
+                    transparency = 1;
+                }
+            } else if pd_image_cell(images, im, 11) > 0 {
                 transparency = 1;
             }
             if (pd_image_cell(images, im, 6) == pd_kind_jpeg()) && (pd_image_cell(images, im, 4) == 4) {

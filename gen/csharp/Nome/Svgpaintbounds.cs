@@ -83,7 +83,7 @@ public static class Svgpaintbounds {
                 }
                 nome.Port.CellsDrop(stack, nome.Port.CellsLen(stack) - 6);
             }
-            if ((op == Displaylist.DlCurve()) || (op == Displaylist.DlStroke())) {
+            if ((op == 17) || ((op == Displaylist.DlCurve()) || (op == Displaylist.DlStroke()))) {
                 int from = at + 5;
                 int pad = 0;
                 nome.Port.Cells path = nome.Port.NewCells();
@@ -92,10 +92,22 @@ public static class Svgpaintbounds {
                     from = at + 10 + Displaylist.DlArg(tape, at, 7);
                     pad = Vectorpath.VpStrokePad(Displaylist.DlArg(tape, at, 2), Displaylist.DlArg(tape, at, 3), Displaylist.DlArg(tape, at, 4), Displaylist.DlArg(tape, at, 5));
                 }
+                if (op == 17) {
+                    from = at + 4;
+                    if (Displaylist.DlArg(tape, at, 0) == 2) {
+                        int record = from + Displaylist.DlArg(tape, at, 1);
+                        int style = 0;
+                        style = record + 17 + (nome.Port.CellsAt(tape, record + 14) * 3);
+                        pad = Vectorpath.VpStrokePad(nome.Port.CellsAt(tape, style), nome.Port.CellsAt(tape, style + 1), nome.Port.CellsAt(tape, style + 2), nome.Port.CellsAt(tape, style + 3));
+                    }
+                }
                 if (pad == Vectorpath.VpError()) {
                     return 0;
                 }
                 int count = (at + 2 + Displaylist.DlLen(tape, at)) - from;
+                if (op == 17) {
+                    count = Displaylist.DlArg(tape, at, 1);
+                }
                 Svgasset.SaCopy(tape, from, count, path);
                 if (Vectorpath.VpBounds(path, pad, bounds) == 0) {
                     return 0;

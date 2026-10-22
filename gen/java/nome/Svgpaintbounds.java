@@ -83,7 +83,7 @@ public final class Svgpaintbounds {
                 }
                 nome.Port.cellsDrop(stack, nome.Port.cellsLen(stack) - 6);
             }
-            if ((op == Displaylist.dlCurve()) || (op == Displaylist.dlStroke())) {
+            if ((op == 17) || ((op == Displaylist.dlCurve()) || (op == Displaylist.dlStroke()))) {
                 int from = at + 5;
                 int pad = 0;
                 nome.Port.Cells path = nome.Port.newCells();
@@ -92,10 +92,22 @@ public final class Svgpaintbounds {
                     from = at + 10 + Displaylist.dlArg(tape, at, 7);
                     pad = Vectorpath.vpStrokePad(Displaylist.dlArg(tape, at, 2), Displaylist.dlArg(tape, at, 3), Displaylist.dlArg(tape, at, 4), Displaylist.dlArg(tape, at, 5));
                 }
+                if (op == 17) {
+                    from = at + 4;
+                    if (Displaylist.dlArg(tape, at, 0) == 2) {
+                        int record = from + Displaylist.dlArg(tape, at, 1);
+                        int style = 0;
+                        style = record + 17 + (nome.Port.cellsAt(tape, record + 14) * 3);
+                        pad = Vectorpath.vpStrokePad(nome.Port.cellsAt(tape, style), nome.Port.cellsAt(tape, style + 1), nome.Port.cellsAt(tape, style + 2), nome.Port.cellsAt(tape, style + 3));
+                    }
+                }
                 if (pad == Vectorpath.vpError()) {
                     return 0;
                 }
                 int count = (at + 2 + Displaylist.dlLen(tape, at)) - from;
+                if (op == 17) {
+                    count = Displaylist.dlArg(tape, at, 1);
+                }
                 Svgasset.saCopy(tape, from, count, path);
                 if (Vectorpath.vpBounds(path, pad, bounds) == 0) {
                     return 0;

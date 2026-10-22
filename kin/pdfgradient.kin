@@ -1,0 +1,152 @@
+;; Native axial/radial shadings and matching vector alpha masks.
+(ns nome.pdfgradient
+ (:require [nome.lang :refer [I32 I64 i64 Cells new-cells]]
+           [nome.port :refer [cells-at cells-len cells-push cells-set]]
+           [nome.pdfwrite :refer [pw-int pw-real pw-open pw-close pw-stream pw-ref]]
+           [nome.vectorpath :refer [vp-div]]
+           [kin.lang :refer [defn defdata return let set while if do + - * quot rem < > <= >= == != and or]]))
+(defdata pg-bytes :emitter kin.lang/flat-array :data [47 71 32 60 60 32 47 70 117 110 99 116 105 111 110 84 121 112 101 32 51 32 47 68 111 109 97 105 110 32 91 48 32 49 93 32 47 70 117 110 99 116 105 111 110 115 32 91 60 60 32 47 70 117 110 99 116 105 111 110 84 121 112 101 32 50 32 47 68 111 109 97 105 110 32 91 48 32 49 93 32 47 67 48 32 91 93 32 47 67 49 32 91 93 32 47 78 32 49 32 62 62 32 93 32 47 66 111 117 110 100 115 32 91 93 32 47 69 110 99 111 100 101 32 91 48 32 49 32 93 32 62 62 60 60 32 47 83 104 97 100 105 110 103 84 121 112 101 32 32 47 67 111 108 111 114 83 112 97 99 101 32 47 68 101 118 105 99 101 71 114 97 121 32 47 67 111 108 111 114 83 112 97 99 101 32 47 68 101 118 105 99 101 82 71 66 32 47 67 111 111 114 100 115 32 91 93 32 47 68 111 109 97 105 110 32 91 48 32 49 93 32 47 69 120 116 101 110 100 32 91 116 114 117 101 32 116 114 117 101 93 32 47 70 117 110 99 116 105 111 110 32 32 62 62 99 109 10 109 10 108 10 99 10 104 10 113 10 49 32 48 32 48 32 45 49 32 48 32 32 99 109 10 87 42 32 110 10 87 32 110 10 47 77 32 103 115 10 32 115 104 10 81 10 60 60 32 47 84 121 112 101 32 47 88 79 98 106 101 99 116 32 47 83 117 98 116 121 112 101 32 47 70 111 114 109 32 47 66 66 111 120 32 91 45 49 48 48 48 48 48 48 32 45 49 48 48 48 48 48 48 32 49 48 48 48 48 48 48 32 49 48 48 48 48 48 48 93 32 47 71 114 111 117 112 32 60 60 32 47 83 32 47 84 114 97 110 115 112 97 114 101 110 99 121 32 47 67 83 32 47 68 101 118 105 99 101 71 114 97 121 32 47 73 32 116 114 117 101 32 62 62 32 47 82 101 115 111 117 114 99 101 115 32 60 60 32 47 83 104 97 100 105 110 103 32 60 60 32 32 62 62 32 62 62 32 47 76 101 110 103 116 104 32 32 62 62 10 32 47 83 104 97 100 105 110 103 32 60 60 32 32 62 62 32 32 47 69 120 116 71 83 116 97 116 101 32 60 60 32 32 60 60 32 47 83 77 97 115 107 32 60 60 32 47 83 32 47 76 117 109 105 110 111 115 105 116 121 32 47 71 32 32 62 62 32 62 62 32 60 60 32 47 70 117 110 99 116 105 111 110 84 121 112 101 32 51 32 47 68 111 109 97 105 110 32 91 32 93 32 47 70 117 110 99 116 105 111 110 115 32 91 32 93 32 47 66 111 117 110 100 115 32 91 32 93 32 47 69 110 99 111 100 101 32 91 49 32 48 32 48 32 49 32 93 32 62 62 60 60 32 47 83 104 97 100 105 110 103 84 121 112 101 32 32 47 67 111 108 111 114 83 112 97 99 101 32 47 68 101 118 105 99 101 71 114 97 121 32 47 67 111 108 111 114 83 112 97 99 101 32 47 68 101 118 105 99 101 82 71 66 32 47 67 111 111 114 100 115 32 91 32 93 32 47 68 111 109 97 105 110 32 91 32 93 32 47 69 120 116 101 110 100 32 91 116 114 117 101 32 116 114 117 101 93 32 47 70 117 110 99 116 105 111 110 32 32 62 62 49 32 71 10 32 119 10 32 74 10 32 106 10 32 77 10 91 32 93 32 32 100 10 83 10 47 73 110 110 101 114 32 103 115 10 60 60 32 47 84 121 112 101 32 47 88 79 98 106 101 99 116 32 47 83 117 98 116 121 112 101 32 47 70 111 114 109 32 47 66 66 111 120 32 91 45 49 48 48 48 48 48 48 32 45 49 48 48 48 48 48 48 32 49 48 48 48 48 48 48 32 49 48 48 48 48 48 48 93 32 47 71 114 111 117 112 32 60 60 32 47 83 32 47 84 114 97 110 115 112 97 114 101 110 99 121 32 47 67 83 32 47 68 101 118 105 99 101 71 114 97 121 32 47 73 32 116 114 117 101 32 62 62 32 47 82 101 115 111 117 114 99 101 115 32 60 60 32 47 83 104 97 100 105 110 103 32 60 60 32 32 32 62 62 32 47 69 120 116 71 83 116 97 116 101 32 60 60 32 47 73 110 110 101 114 32 60 60 32 47 83 77 97 115 107 32 60 60 32 47 83 32 47 76 117 109 105 110 111 115 105 116 121 32 47 71 32 32 62 62 32 62 62 32 62 62 32 32 62 62 32 47 76 101 110 103 116 104 32 32 62 62 10] :accessors {^I32 pg-byte [^I32 ignored ^I32 at]})
+(defdata pg-rows :emitter kin.lang/flat-array :data [0 2 2 1 3 45 48 38 86 7 93 10 103 11 114 11 125 4 129 4 133 16 149 24 173 23 196 10 206 46 252 3 255 3 258 2 260 2 262 2 264 2 266 13 279 4 283 5 288 4 292 2 294 4 298 6 304 155 459 15 474 4 478 13 491 4 495 15 510 32 542 7 549 28 577 1 578 14 592 1 593 11 604 1 605 11 616 4 620 4 624 4 628 16 644 24 668 23 691 10 701 1 702 11 713 1 714 32 746 3 749 4 753 3 756 3 759 3 762 4 766 1 767 2 769 3 772 2 774 10 784 143 927 12 939 1 940 4 944 52 996 10 1006 12 1018 4] :accessors {^I32 pg-row [^I32 ignored ^I32 at]})
+(defn ^I32 pg-word [^:mut ^Cells out ^I32 word]
+ (let [^I32 start (pg-row 0 (* word 2)) ^I32 count (pg-row 0 (+ (* word 2) 1)) ^:mut ^I32 i 0]
+  (while (< i count) (do (cells-push out (pg-byte 0 (+ start i))) (set i (+ i 1))))) (return 0))
+(defn ^:pub ^I32 pg-number [^:mut ^Cells out ^I32 v] (pw-real out (* v 3) 12) (return 0))
+(defn ^:pub ^I32 pg-name [^:mut ^Cells out ^I32 at] (pg-word out 0) (pw-int out at) (return 0))
+(defn ^I32 pg-components [^:mut ^Cells out ^I32 color ^I32 alpha ^I32 gray]
+ (if (== gray 1) (pw-real out alpha 16)
+  (let [^:mut ^I32 div 65536 ^:mut ^I32 i 0]
+   (while (< i 3)
+    (do (let [^I32 c (rem (quot (+ color 16777216) div) 256)]
+          (pw-real out (vp-div (* (i64 c) (i64 65536)) (i64 255)) 16) (pg-word out 1))
+        (set div (quot div 256)) (set i (+ i 1)))))) (return 0))
+(defn ^I32 pg-function [^Cells tape ^I32 record ^I32 gray ^:mut ^Cells out]
+ (let [^I32 count (cells-at tape (+ record 14)) ^I32 base (+ record 15) ^:mut ^I32 i 0 ^:mut ^I32 pieces 0]
+  (pg-word out 2)
+  (while (< (+ i 1) count)
+   (do (if (< (cells-at tape (+ base (* i 3))) (cells-at tape (+ base (* (+ i 1) 3))))
+     (do (pg-word out 3)
+      (pg-components out (cells-at tape (+ base (* i 3) 1)) (cells-at tape (+ base (* i 3) 2)) gray)
+      (pg-word out 4)
+      (pg-components out (cells-at tape (+ base (* (+ i 1) 3) 1)) (cells-at tape (+ base (* (+ i 1) 3) 2)) gray)
+      (pg-word out 5) (set pieces (+ pieces 1)))) (set i (+ i 1))))
+  (pg-word out 6) (set i 0)
+  (let [^:mut ^I32 seen 0]
+   (while (< (+ i 1) count)
+    (do (if (< (cells-at tape (+ base (* i 3))) (cells-at tape (+ base (* (+ i 1) 3))))
+      (do (if (> seen 0) (do (pw-real out (cells-at tape (+ base (* i 3))) 16) (pg-word out 1)))
+          (set seen (+ seen 1)))) (set i (+ i 1)))))
+  (pg-word out 7) (set i 0)
+  (while (< i pieces) (do (pg-word out 8) (set i (+ i 1)))) (pg-word out 9)) (return 0))
+(defn ^:pub ^I32 pg-alpha [^Cells tape ^I32 record]
+ (let [^I32 count (cells-at tape (+ record 14)) ^:mut ^I32 i 0]
+  (while (< i count)
+   (do (if (< (cells-at tape (+ record 17 (* i 3))) 65536) (return 1)) (set i (+ i 1))))) (return 0))
+(defn ^I32 pg-domain [^Cells tape ^I32 record ^I32 which]
+ (return (cells-at tape (+ record 15 (* (cells-at tape (+ record 14)) 3) which))))
+(defn ^I32 pg-repeat [^Cells tape ^I32 record ^I32 gray ^I32 low ^I32 high ^:mut ^Cells out]
+ (pg-word out 36) (pw-int out low) (pg-word out 37) (pw-int out high) (pg-word out 38)
+ (let [^:mut ^I32 i low]
+  (while (< i high) (do (pg-function tape record gray out) (pg-word out 39) (set i (+ i 1)))))
+ (pg-word out 40)
+ (let [^:mut ^I32 j (+ low 1)]
+  (while (< j high) (do (pw-int out j) (pg-word out 41) (set j (+ j 1)))))
+ (pg-word out 42)
+ (let [^:mut ^I32 k low]
+  (while (< k high)
+   (do (if (and (== (cells-at tape (+ record 1)) 2) (!= (rem k 2) 0)) (pg-word out 43) (pg-word out 44))
+       (set k (+ k 1))))) (pg-word out 45) (return 0))
+(defn ^I32 pg-shading [^Cells tape ^I32 record ^I32 gray ^:mut ^Cells out]
+ (let [^I32 low (pg-domain tape record 0) ^I32 high (pg-domain tape record 1) ^I32 kind (cells-at tape record)]
+ (pg-word out 46) (pw-int out kind)
+ (if (== gray 1) (pg-word out 47) (pg-word out 48))
+ (pg-word out 49)
+ (let [^:mut ^I32 i 0 ^:mut ^I32 count 4]
+  (if (== kind 3) (set count 6))
+  (while (< i count)
+   (let [^:mut ^I32 first i ^:mut ^I32 next (+ i 2) ^:mut ^I32 t low]
+    (if (== kind 3) (set next (+ i 3)))
+    (if (>= i (quot count 2)) (do (set t high) (set first (- i (quot count 2))) (set next i)))
+    (let [^I32 value (+ (cells-at tape (+ record 2 first)) (* t (- (cells-at tape (+ record 2 next)) (cells-at tape (+ record 2 first)))))]
+      (pg-number out value) (pg-word out 50)) (set i (+ i 1)))))
+ (pg-word out 51) (pw-int out low) (pg-word out 52) (pw-int out high) (pg-word out 53)
+ (if (== (cells-at tape (+ record 1)) 0) (pg-function tape record gray out)
+   (pg-repeat tape record gray low high out)) (pg-word out 54)) (return 0))
+(defn ^:pub ^I32 pg-record [^Cells tape ^I32 at]
+ (return (+ at 4 (cells-at tape (+ at 3)))))
+(defn ^I32 pg-matrix [^Cells tape ^I32 record ^:mut ^Cells out]
+ (let [^:mut ^I32 i 0]
+  (while (< i 6)
+   (do (if (< i 4) (pw-real out (cells-at tape (+ record 8 i)) 16)
+         (pg-number out (cells-at tape (+ record 8 i)))) (pg-word out 1) (set i (+ i 1))))) (pg-word out 16) (return 0))
+(defn ^I32 pg-path [^Cells tape ^I32 from ^I32 count ^:mut ^Cells out]
+ (let [^:mut ^I32 at from ^I32 end (+ from count)]
+  (while (< at end)
+   (let [^I32 op (cells-at tape at) ^I32 n (cells-at tape (+ at 1)) ^:mut ^I32 i 0]
+    (while (< i n) (do (pg-number out (cells-at tape (+ at 2 i))) (pg-word out 1) (set i (+ i 1))))
+    (if (== op 1) (pg-word out 17)) (if (== op 2) (pg-word out 18)) (if (== op 3) (pg-word out 19)) (if (== op 4) (pg-word out 20))
+    (set at (+ at 2 n))))) (return 0))
+(defn ^:pub ^I32 pg-paint [^Cells tape ^I32 at ^I32 height ^:mut ^Cells out]
+ (let [^I32 record (pg-record tape at)]
+  (pg-word out 21) (pw-real out (* height 3) 8) (pg-word out 22)
+  (if (!= (cells-at tape (+ at 2)) 2)
+    (do (pg-path tape (+ at 4) (cells-at tape (+ at 3)) out)
+  (if (== (cells-at tape (+ at 2)) 1) (pg-word out 23) (pg-word out 24))))
+  (if (or (== (pg-alpha tape record) 1) (== (cells-at tape (+ at 2)) 2)) (do (pg-word out 25) (pw-int out at) (pg-word out 26)))
+  (pg-matrix tape record out)
+  (pg-name out at) (pg-word out 27)) (return 1))
+(defn ^I32 pg-stroke [^Cells tape ^I32 at ^I32 record ^:mut ^Cells out]
+ (let [^I32 style (+ record 17 (* (cells-at tape (+ record 14)) 3)) ^:mut ^I32 i 0 ^I32 count (cells-at tape (+ style 5))]
+  (pg-word out 55) (pg-number out (cells-at tape style)) (pg-word out 56)
+  (pw-int out (cells-at tape (+ style 1))) (pg-word out 57)
+  (pw-int out (cells-at tape (+ style 2))) (pg-word out 58)
+  (pw-real out (cells-at tape (+ style 3)) 16) (pg-word out 59)
+  (while (< i count) (do (pg-number out (cells-at tape (+ style 6 i))) (pg-word out 60) (set i (+ i 1))))
+  (pg-word out 61) (pg-number out (cells-at tape (+ style 4))) (pg-word out 62)
+  (pg-path tape (+ at 4) (cells-at tape (+ at 3)) out) (pg-word out 63)) (return 0))
+(defn ^I32 pg-mask-object [^Cells tape ^I32 at ^I32 stroke ^I32 inner ^:mut ^Cells out ^:mut ^Cells xref]
+ (let [^I32 record (pg-record tape at) ^Cells body (new-cells)]
+  (if (== stroke 1)
+    (do (if (>= inner 0) (pg-word body 64)) (pg-stroke tape at record body))
+    (do (pg-matrix tape record body) (pg-name body at)
+        (cells-push body 32) (cells-push body 115) (cells-push body 104) (cells-push body 10)))
+  (let [^I32 obj (pw-open out xref)]
+   (pg-word out 65)
+   (if (== stroke 0)
+     (do (pg-word out 66) (pg-name out at) (pg-word out 67) (pg-shading tape record 1 out) (pg-word out 68)))
+   (if (>= inner 0)
+     (do (pg-word out 69) (pw-ref out inner) (pg-word out 70)))
+   (pg-word out 71) (pw-int out (cells-len body)) (pg-word out 72)
+   (pw-stream out body) (pw-close out) (return obj))))
+(defn ^:pub ^I32 pg-masks [^Cells tape ^:mut ^Cells out ^:mut ^Cells xref ^:mut ^Cells masks]
+ (let [^:mut ^I32 at 0]
+  (while (< at (cells-len tape))
+   (do (if (== (cells-at tape at) 17)
+     (let [^I32 record (pg-record tape at) ^:mut ^I32 obj -1]
+      (if (== (pg-alpha tape record) 1) (set obj (pg-mask-object tape at 0 -1 out xref)))
+      (if (== (cells-at tape (+ at 2)) 2) (set obj (pg-mask-object tape at 1 obj out xref)))
+      (if (>= obj 0) (do (cells-push masks at) (cells-push masks obj)))))
+    (set at (+ at 2 (cells-at tape (+ at 1))))))) (return 0))
+(defn ^:pub ^I32 pg-resources [^Cells tape ^Cells masks ^:mut ^Cells out]
+ (let [^:mut ^I32 at 0 ^:mut ^I32 found 0]
+  (while (< at (cells-len tape))
+   (do (if (== (cells-at tape at) 17)
+     (do (if (== found 0) (pg-word out 31)) (set found 1)
+         (pg-name out at) (pg-word out 1) (let [^I32 record (pg-record tape at)] (pg-shading tape record 0 out))))
+     (set at (+ at 2 (cells-at tape (+ at 1))))))
+  (if (== found 1) (pg-word out 32))
+  (if (> (cells-len masks) 0)
+   (do (pg-word out 33) (set at 0)
+    (while (< at (cells-len masks))
+     (do (pg-word out 25) (pw-int out (cells-at masks at)) (pg-word out 34)
+      (pw-ref out (cells-at masks (+ at 1))) (pg-word out 35) (set at (+ at 2)))) (pg-word out 32)))) (return 0))
+
+(defn ^:pub ^I32 pg-transparent [^Cells tape]
+ (let [^:mut ^I32 at 0]
+  (while (< at (cells-len tape))
+   (let [^I32 op (cells-at tape at)]
+    (if (== op 17)
+     (let [^I32 record (pg-record tape at)]
+      (if (or (== (pg-alpha tape record) 1) (== (cells-at tape (+ at 2)) 2)) (return 1))))
+    (if (== op 7) (if (< (cells-at tape (+ at 2)) 255) (return 1)))
+    (if (== op 10) (if (or (< (cells-at tape (+ at 4)) -16777216) (>= (cells-at tape (+ at 4)) 0)) (return 1)))
+    (set at (+ at 2 (cells-at tape (+ at 1))))))) (return 0))

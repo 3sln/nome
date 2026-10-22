@@ -14,6 +14,7 @@ import (
 	"nome/fontsubset"
 	"nome/link"
 	"nome/pdffont"
+	"nome/pdfgradient"
 	"nome/pdfimage"
 	"nome/pdfprofile"
 	"nome/pdfwrite"
@@ -1215,6 +1216,9 @@ func PdTaggedOps(tape *port.Cells, height int32, images *port.Cells, tbase int32
 				wrote += pdVector(tape, at, height, out)
 			}
 		}
+		if displaylist.DlOp(tape, at) == 17 {
+			wrote += pdfgradient.PgPaint(tape, at, height, out)
+		}
 		if displaylist.DlOp(tape, at) == displaylist.DlFill() {
 			var opened int32 = pdTranslucentOpen(out, displaylist.DlFillColour(tape, at))
 			pdRgb(out, displaylist.DlFillColour(tape, at))
@@ -2253,6 +2257,8 @@ func pdVectorForm(images *port.Cells, id int32, xobjects *port.Cells, tape *port
 		return -1
 	}
 	PdOps(tape, h, images, 0, 0, port.NewCells(), body, port.NewCells(), port.NewCells(), 0, port.NewCells())
+	var masks *port.Cells = port.NewCells()
+	pdfgradient.PgMasks(tape, out, xref, masks)
 	var obj int32 = pdfwrite.PwOpen(out, xref)
 	pdfwrite.PwDictOpen(out)
 	pdfwrite.PwSpace(out)
@@ -2303,6 +2309,7 @@ func pdVectorForm(images *port.Cells, id int32, xobjects *port.Cells, tape *port
 	pdfwrite.PwSpace(out)
 	pdNResources(out)
 	pdfwrite.PwDictOpen(out)
+	pdfgradient.PgResources(tape, masks, out)
 	var at int32 = 0
 	var named *port.Cells = port.NewCells()
 	for at < port.CellsLen(tape) {
@@ -3264,7 +3271,13 @@ func PdDocumentBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, f
 			transparency = 1
 		}
 		for im < (port.CellsLen(images) / PdImageStride()) {
-			if pdImageCell(images, im, 11) > 0 {
+			if pdImageCell(images, im, 6) == PdKindVector() {
+				var vectorTape *port.Cells = port.NewCells()
+				pdCopy(vectorTape, imgbytes, pdImageCell(images, im, 0), pdImageCell(images, im, 1))
+				if pdfgradient.PgTransparent(vectorTape) == 1 {
+					transparency = 1
+				}
+			} else if pdImageCell(images, im, 11) > 0 {
 				transparency = 1
 			}
 			if (pdImageCell(images, im, 6) == PdKindJpeg()) && (pdImageCell(images, im, 4) == 4) {

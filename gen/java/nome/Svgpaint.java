@@ -491,14 +491,43 @@ public final class Svgpaint {
                     if (stroke == Svgstyle.ssCurrent()) {
                         stroke = nome.Port.cellsAt(computed, 0);
                     }
-                    if (fill != 0) {
+                    if (fill > 0) {
+                        nome.Port.Cells gradient = nome.Port.newCells();
+                        if (Svggradient.grResolve(nodes, attrs, text, styles, values, fill, vw, vh, path, gradient) == 1) {
+                            nome.Port.cellsPush(tape, 17);
+                            nome.Port.cellsPush(tape, 2 + nome.Port.cellsLen(path) + nome.Port.cellsLen(gradient));
+                            nome.Port.cellsPush(tape, nome.Port.cellsAt(computed, 4));
+                            nome.Port.cellsPush(tape, nome.Port.cellsLen(path));
+                            Svgasset.saCopy(path, 0, nome.Port.cellsLen(path), tape);
+                            Svgasset.saCopy(gradient, 0, nome.Port.cellsLen(gradient), tape);
+                        }
+                    } else if (fill != 0) {
                         Displaylist.dlPutCurve(tape, nome.Port.cellsAt(computed, 4), 0, fill, path);
                     }
                     if (stroke != 0) {
                         Svgstyle.ssResolvedDashes(computed, dash);
                         int period = Vectorpath.vpDashPeriod(dash);
                         if (period != Vectorpath.vpError()) {
-                            Displaylist.dlPutStroke(tape, 0, stroke, nome.Port.cellsAt(computed, 3), nome.Port.cellsAt(computed, 5), nome.Port.cellsAt(computed, 6), nome.Port.cellsAt(computed, 7), Vectorpath.vpDashPhase(nome.Port.cellsAt(computed, 9), period), dash, path);
+                            if (stroke > 0) {
+                                nome.Port.Cells gradientStroke = nome.Port.newCells();
+                                if ((nome.Port.cellsAt(computed, 3) > 0) && (Svggradient.grResolve(nodes, attrs, text, styles, values, stroke, vw, vh, path, gradientStroke) == 1)) {
+                                    nome.Port.cellsPush(gradientStroke, nome.Port.cellsAt(computed, 3));
+                                    nome.Port.cellsPush(gradientStroke, nome.Port.cellsAt(computed, 5));
+                                    nome.Port.cellsPush(gradientStroke, nome.Port.cellsAt(computed, 6));
+                                    nome.Port.cellsPush(gradientStroke, nome.Port.cellsAt(computed, 7));
+                                    nome.Port.cellsPush(gradientStroke, Vectorpath.vpDashPhase(nome.Port.cellsAt(computed, 9), period));
+                                    nome.Port.cellsPush(gradientStroke, nome.Port.cellsLen(dash));
+                                    Svgasset.saCopy(dash, 0, nome.Port.cellsLen(dash), gradientStroke);
+                                    nome.Port.cellsPush(tape, 17);
+                                    nome.Port.cellsPush(tape, 2 + nome.Port.cellsLen(path) + nome.Port.cellsLen(gradientStroke));
+                                    nome.Port.cellsPush(tape, 2);
+                                    nome.Port.cellsPush(tape, nome.Port.cellsLen(path));
+                                    Svgasset.saCopy(path, 0, nome.Port.cellsLen(path), tape);
+                                    Svgasset.saCopy(gradientStroke, 0, nome.Port.cellsLen(gradientStroke), tape);
+                                }
+                            } else {
+                                Displaylist.dlPutStroke(tape, 0, stroke, nome.Port.cellsAt(computed, 3), nome.Port.cellsAt(computed, 5), nome.Port.cellsAt(computed, 6), nome.Port.cellsAt(computed, 7), Vectorpath.vpDashPhase(nome.Port.cellsAt(computed, 9), period), dash, path);
+                            }
                         }
                     }
                 }
