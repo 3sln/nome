@@ -191,6 +191,8 @@ fn test_resolve_absent_object_preserves_prior_success_and_no_sheet_fonts() {
     rs_apply(st, rows, names, pending, 0, 0);
     rs_next(st, 0, rows, names, pending, url);
     rs_apply(st, rows, names, pending, 0, 0);
+    crate::port::assert_eq(rs_next(st, 0, rows, names, pending, url), rs_link_images(), "SVG source closure precedes CSS planning");
+    rs_apply(st, rows, names, pending, 0, 0);
     rs_next(st, 0, rows, names, pending, url);
     rs_apply(st, rows, names, pending, 0, 0);
     crate::port::assert_eq(rs_next(st, 0, rows, names, pending, url), rs_plan_objects(), "objects follow CSS");

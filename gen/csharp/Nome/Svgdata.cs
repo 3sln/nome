@@ -560,4 +560,29 @@ public static class Svgdata {
         SdText(text, Dom.AttrAt(attrs, a, Dom.AfValue()), Dom.AttrAt(attrs, a, Dom.AfValueSpan()), @out);
         return 1;
     }
+    public static int SdFoldIs(byte[] b, int at, int n, int word) {
+        int start = SdRows[word * 2];
+        int i = 0;
+        if (n != SdRows[(word * 2) + 1]) {
+            return 0;
+        }
+        if ((at < 0) || (n > (nome.Port.BlobLen(b) - at))) {
+            return 0;
+        }
+        while (i < n) {
+            int a = nome.Port.BlobU8(b, at + i);
+            int c = SdWords[start + i];
+            if ((a >= 65) && (a <= 90)) {
+                a += 32;
+            }
+            if ((c >= 65) && (c <= 90)) {
+                c += 32;
+            }
+            if (a != c) {
+                return 0;
+            }
+            i += 1;
+        }
+        return 1;
+    }
 }

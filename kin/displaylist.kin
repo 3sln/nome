@@ -813,3 +813,16 @@
   (dl-copy matrix tape) (return 1))
 (defn ^:pub ^I32 dl-put-untransform [^:mut ^Cells tape]
   (cells-push tape (dl-untransform)) (cells-push tape 0) (return 1))
+
+;; A fully resolved reusable vector instance. Payload is a used LU viewport,
+;; conservative LU painted bounds, then nested resolved commands. No URLs,
+;; selectors or source DOM identities cross this display boundary.
+(defn ^:pub ^I32 dl-instance [] (return 15))
+(defn ^:pub ^I32 dl-put-instance [^:mut ^Cells tape ^I32 w ^I32 h ^Cells bounds ^Cells commands]
+  (cells-push tape (dl-instance)) (cells-push tape (+ 6 (cells-len commands)))
+  (cells-push tape w) (cells-push tape h) (dl-copy bounds tape) (dl-copy commands tape) (return 0))
+(defn ^:pub ^I32 dl-instance-width [^Cells tape ^I32 at] (return (dl-arg tape at 0)))
+(defn ^:pub ^I32 dl-instance-height [^Cells tape ^I32 at] (return (dl-arg tape at 1)))
+(defn ^:pub ^I32 dl-instance-bound [^Cells tape ^I32 at ^I32 field] (return (dl-arg tape at (+ field 2))))
+(defn ^:pub ^I32 dl-instance-commands-at [^Cells tape ^I32 at] (return (+ at 8)))
+(defn ^:pub ^I32 dl-instance-commands-len [^Cells tape ^I32 at] (return (- (dl-len tape at) 6)))

@@ -948,6 +948,9 @@ public static class Layoutfill {
         // computing to `none` irrespective of CSS rules, written after
         // the cascade's answer because overriding it is the point.
         nome.Port.CellsSet(disp, @base + Display.DpReplaced(), Tags.UnEffective(un, cn, rep));
+        if (Svginline.SlRoot(nodes, el) == 1) {
+            nome.Port.CellsSet(disp, @base + Display.DpReplaced(), Tags.UnReplaced());
+        }
         if (Tags.UnForcesNone(cn, rep) == 1) {
             nome.Port.CellsSet(disp, @base + Display.DpOuter(), Display.OtNone());
         }

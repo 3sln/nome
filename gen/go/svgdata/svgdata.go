@@ -697,3 +697,29 @@ func SdAttr(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, wo
 	SdText(text, dom.AttrAt(attrs, a, dom.AfValue()), dom.AttrAt(attrs, a, dom.AfValueSpan()), out)
 	return 1
 }
+
+func SdFoldIs(b []byte, at int32, n int32, word int32) int32 {
+	var start int32 = sdRows[word*2]
+	var i int32 = 0
+	if n != sdRows[(word*2)+1] {
+		return 0
+	}
+	if (at < 0) || (n > (port.BlobLen(b) - at)) {
+		return 0
+	}
+	for i < n {
+		var a int32 = port.BlobU8(b, at+i)
+		var c int32 = sdWords[start+i]
+		if (a >= 65) && (a <= 90) {
+			a += 32
+		}
+		if (c >= 65) && (c <= 90) {
+			c += 32
+		}
+		if a != c {
+			return 0
+		}
+		i += 1
+	}
+	return 1
+}

@@ -25,6 +25,7 @@ import (
 	"nome/replacedsize"
 	"nome/round"
 	"nome/sizing"
+	"nome/svginline"
 	"nome/tags"
 	"nome/usedlen"
 	"nome/usedtext"
@@ -1000,6 +1001,9 @@ func loDisplayOne(nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []by
 	// computing to `none` irrespective of CSS rules, written after
 	// the cascade's answer because overriding it is the point.
 	port.CellsSet(disp, base+display.DpReplaced(), tags.UnEffective(un, cn, rep))
+	if svginline.SlRoot(nodes, el) == 1 {
+		port.CellsSet(disp, base+display.DpReplaced(), tags.UnReplaced())
+	}
 	if tags.UnForcesNone(cn, rep) == 1 {
 		port.CellsSet(disp, base+display.DpOuter(), display.OtNone())
 	}

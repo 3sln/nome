@@ -1459,6 +1459,13 @@ static class Driver {
             if (!u.StartsWith(baseUrl)) return nome.Resources.Outcome.Absent();
             string rel = u.Substring(baseUrl.Length);
             if (rel == "" || rel.Contains("..")) return nome.Resources.Outcome.Absent();
+            if (System.Environment.GetEnvironmentVariable("NOME_SVG_HTTP")=="1") {
+                using var reply=new System.Diagnostics.Process();
+                reply.StartInfo=new System.Diagnostics.ProcessStartInfo("curl") {UseShellExecute=false,RedirectStandardOutput=true,RedirectStandardError=true};
+                foreach (string arg in new[]{"--silent","--fail","--max-time","10","--",u}) reply.StartInfo.ArgumentList.Add(arg);
+                reply.Start(); using var body=new System.IO.MemoryStream(); reply.StandardOutput.BaseStream.CopyTo(body); reply.WaitForExit();
+                return reply.ExitCode==0?nome.Resources.Outcome.Found(body.ToArray()):nome.Resources.Outcome.Absent();
+            }
             string path = System.IO.Path.Combine(root, rel.Replace('/', System.IO.Path.DirectorySeparatorChar));
             if (!System.IO.File.Exists(path)) return nome.Resources.Outcome.Absent();
             return nome.Resources.Outcome.Found(System.IO.File.ReadAllBytes(path));
@@ -1468,8 +1475,14 @@ static class Driver {
 
     static int Render(string file, string baseUrl, string root) {
         var eng = Make(baseUrl, root);
-        byte[] pdf = eng.Render(System.IO.File.ReadAllText(file),
-            new nome.Medium(40800, 52800, 52800, nome.Wm.WmHorizontalTb(), nome.Wm.WmLtr()));
+        string html=System.IO.File.ReadAllText(file);
+        var medium=new nome.Medium(40800,52800,52800,nome.Wm.WmHorizontalTb(),nome.Wm.WmLtr());
+        byte[] pdf=eng.Render(html,medium);
+        if (System.Environment.GetEnvironmentVariable("NOME_SVG_CACHE_TEST")=="1") {
+            if (!System.Linq.Enumerable.SequenceEqual(pdf,eng.Render(html,medium))) throw new ArgumentException("warm SVG cache changed PDF");
+            eng.Render(html+"<svg width='8' height='8'><rect width='8' height='8' fill='red'/></svg>",medium);
+            if (!System.Linq.Enumerable.SequenceEqual(pdf,eng.Render(html,medium))) throw new ArgumentException("reordered SVG documents changed PDF");
+        }
         var sb = new StringBuilder();
         sb.Append(pdf.Length);
         foreach (byte c in pdf) {

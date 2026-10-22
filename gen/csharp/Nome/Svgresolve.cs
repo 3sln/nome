@@ -27,8 +27,50 @@ public static class Svgresolve {
         }
         return 1;
     }
+    internal static int SrUrlEqual(byte[] a, byte[] b) {
+        if (nome.Port.BlobLen(a) != nome.Port.BlobLen(b)) {
+            return 0;
+        }
+        int i = 0;
+        while (i < nome.Port.BlobLen(a)) {
+            if (nome.Port.BlobU8(a, i) != nome.Port.BlobU8(b, i)) {
+                return 0;
+            }
+            i += 1;
+        }
+        return 1;
+    }
+    internal static int SrDependencies(nome.Port.Cells rows) {
+        int at = 0;
+        int n = 0;
+        while ((at + 6) < nome.Port.CellsLen(rows)) {
+            if (nome.Port.CellsAt(rows, at + 1) == -2) {
+                n += 1;
+            }
+            at += 7;
+        }
+        return n;
+    }
+    internal static int SrWanted(nome.Port.Cells rows, nome.Port.Bytes names, byte[] url) {
+        int at = 0;
+        while ((at + 6) < nome.Port.CellsLen(rows)) {
+            int n = nome.Port.CellsAt(rows, at + 6);
+            int start = nome.Port.CellsAt(rows, at + 5);
+            int i = 0;
+            if ((nome.Port.CellsAt(rows, at + 1) == -2) && (n == nome.Port.BlobLen(url))) {
+                while ((i < n) && (nome.Port.BytesAt(names, start + i) == nome.Port.BlobU8(url, i))) {
+                    i += 1;
+                }
+                if (i == n) {
+                    return 1;
+                }
+            }
+            at += 7;
+        }
+        return 0;
+    }
     public static int SrDiscover(nome.Port.Cells asset, int mode, byte[] @base, int owner, nome.Port.Cells rows, nome.Port.Bytes names) {
-        if (nome.Port.CellsLen(asset) < 12) {
+        if ((mode == 0) || (nome.Port.CellsLen(asset) < 12)) {
             return 0;
         }
         nome.Port.Cells nodes = nome.Port.NewCells();
@@ -46,12 +88,16 @@ public static class Svgresolve {
                 if (Svgdata.SdIs(text, Dom.NodeAt(nodes, el, Dom.NfStart()), Dom.NodeAt(nodes, el, Dom.NfSpan()), Svgdata.SnUse()) == 1) {
                     nome.Port.Bytes href = nome.Port.NewBytes();
                     nome.Port.Bytes url = nome.Port.NewBytes();
+                    nome.Port.Bytes own = nome.Port.NewBytes();
+                    SrFetch(@base, @base, own);
                     SrHref(nodes, attrs, text, el, href);
                     if ((mode == 1) && (nome.Port.BytesLen(href) > 0)) {
                         if (nome.Port.BlobU8(nome.Port.BytesBlob(href), 0) != 35) {
                             if (SrFetch(@base, nome.Port.BytesBlob(href), url) == 1) {
-                                Resolveplan.RpWant(rows, names, nome.Port.BytesBlob(url), owner, -2, el, 0, 1000000);
-                                count += 1;
+                                if (((SrWanted(rows, names, nome.Port.BytesBlob(url)) == 0) && (SrDependencies(rows) < 64)) && (SrUrlEqual(nome.Port.BytesBlob(url), nome.Port.BytesBlob(own)) == 0)) {
+                                    Resolveplan.RpWant(rows, names, nome.Port.BytesBlob(url), owner, -2, el, 0, 1000000);
+                                    count += 1;
+                                }
                             }
                         }
                     }
@@ -60,5 +106,206 @@ public static class Svgresolve {
             el += 1;
         }
         return count;
+    }
+    internal static int SrCatalogAdd(nome.Port.Cells asset, byte[] url, nome.Port.Cells catalog) {
+        if (nome.Port.CellsLen(asset) < 12) {
+            return 0;
+        }
+        if (Svgref.SfCatalogFind(catalog, url, nome.Port.NewCells()) > 0) {
+            return 0;
+        }
+        int n = Svgasset.SaSourceSize(asset);
+        int at = 0;
+        int count = 0;
+        if (n < 12) {
+            return 0;
+        }
+        while ((at + 1) < nome.Port.CellsLen(catalog)) {
+            at = at + 2 + nome.Port.CellsAt(catalog, at) + nome.Port.CellsAt(catalog, at + 1);
+            count += 1;
+        }
+        if ((count >= 64) || ((nome.Port.CellsLen(catalog) + n + nome.Port.BlobLen(url) + 2) > 4194304)) {
+            return 0;
+        }
+        nome.Port.CellsPush(catalog, nome.Port.BlobLen(url));
+        nome.Port.CellsPush(catalog, n);
+        int i = 0;
+        while (i < nome.Port.BlobLen(url)) {
+            nome.Port.CellsPush(catalog, nome.Port.BlobU8(url, i));
+            i += 1;
+        }
+        Svgasset.SaCopy(asset, 0, n, catalog);
+        return 1;
+    }
+    internal static int SrAncestor(nome.Port.Cells nodes, int target, int el) {
+        int at = el;
+        while (at >= 0) {
+            if (at == target) {
+                return 1;
+            }
+            at = Dom.NodeAt(nodes, at, Dom.NfParent());
+        }
+        return 0;
+    }
+    internal static int SrBind(nome.Port.Cells asset, int source, int mode, byte[] @base, nome.Port.Cells catalog, nome.Port.Cells edges, nome.Port.Cells variants) {
+        nome.Port.Cells nodes = nome.Port.NewCells();
+        nome.Port.Cells attrs = nome.Port.NewCells();
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells styles = nome.Port.NewCells();
+        nome.Port.Cells values = nome.Port.NewCells();
+        int el = 0;
+        if (Svgasset.SaUnpack(asset, nodes, attrs, text, styles, values) < 0) {
+            return 0;
+        }
+        while (el < Dom.NodeCount(nodes)) {
+            if (((Dom.NodeAt(nodes, el, Dom.NfKind()) == Dom.NkElement()) && (Dom.NodeAt(nodes, el, Dom.NfNs()) == 2)) && (Svgdata.SdIs(text, Dom.NodeAt(nodes, el, Dom.NfStart()), Dom.NodeAt(nodes, el, Dom.NfSpan()), Svgdata.SnUse()) == 1)) {
+                nome.Port.Bytes href = nome.Port.NewBytes();
+                nome.Port.Bytes fragment = nome.Port.NewBytes();
+                nome.Port.Bytes url = nome.Port.NewBytes();
+                nome.Port.Bytes own = nome.Port.NewBytes();
+                nome.Port.Cells targetAsset = nome.Port.NewCells();
+                int targetSource = source;
+                int target = -1;
+                SrHref(nodes, attrs, text, el, href);
+                if (nome.Port.BytesLen(href) > 0) {
+                    Svgref.SfFragment(nome.Port.BytesBlob(href), fragment);
+                    if (nome.Port.BlobU8(nome.Port.BytesBlob(href), 0) == 35) {
+                        int sourceSize = Svgasset.SaSourceSize(asset);
+                        Svgasset.SaCopy(asset, 0, sourceSize, targetAsset);
+                    } else {
+                        SrFetch(@base, @base, own);
+                        if (SrFetch(@base, nome.Port.BytesBlob(href), url) == 1) {
+                            if (SrUrlEqual(nome.Port.BytesBlob(url), nome.Port.BytesBlob(own)) == 1) {
+                                int sourceSize = Svgasset.SaSourceSize(asset);
+                                Svgasset.SaCopy(asset, 0, sourceSize, targetAsset);
+                            } else if (mode == 1) {
+                                targetSource = Svgref.SfCatalogFind(catalog, nome.Port.BytesBlob(url), targetAsset);
+                            }
+                        }
+                    }
+                    if (nome.Port.CellsLen(targetAsset) >= 12) {
+                        nome.Port.Cells tn = nome.Port.NewCells();
+                        nome.Port.Cells ta = nome.Port.NewCells();
+                        nome.Port.Cells tt = nome.Port.NewCells();
+                        nome.Port.Cells ts = nome.Port.NewCells();
+                        nome.Port.Cells tv = nome.Port.NewCells();
+                        if (Svgasset.SaUnpack(targetAsset, tn, ta, tt, ts, tv) >= 0) {
+                            target = Svgref.SfTarget(targetAsset, tn, ta, tt, nome.Port.BytesBlob(fragment));
+                            if ((targetSource == source) && (target >= 0)) {
+                                if (SrAncestor(nodes, target, el) == 1) {
+                                    target = -1;
+                                }
+                            }
+                            if (target >= 0) {
+                                nome.Port.Cells vs = nome.Port.NewCells();
+                                nome.Port.Cells vv = nome.Port.NewCells();
+                                if (Svgref.SfVariant(variants, targetSource, target, vs, vv) == 0) {
+                                    Svgstyle.SsShadow(tn, ta, tt, target, vs, vv);
+                                    if ((nome.Port.CellsLen(variants) + 4 + nome.Port.CellsLen(vs) + nome.Port.CellsLen(vv)) > 4194304) {
+                                        return 0;
+                                    }
+                                    nome.Port.CellsPush(variants, targetSource);
+                                    nome.Port.CellsPush(variants, target);
+                                    nome.Port.CellsPush(variants, nome.Port.CellsLen(vs));
+                                    nome.Port.CellsPush(variants, nome.Port.CellsLen(vv));
+                                    Svgasset.SaCopy(vs, 0, nome.Port.CellsLen(vs), variants);
+                                    Svgasset.SaCopy(vv, 0, nome.Port.CellsLen(vv), variants);
+                                }
+                            }
+                        }
+                    }
+                }
+                if (nome.Port.CellsLen(edges) > 262140) {
+                    return 0;
+                }
+                nome.Port.CellsPush(edges, source);
+                nome.Port.CellsPush(edges, el);
+                nome.Port.CellsPush(edges, targetSource);
+                nome.Port.CellsPush(edges, target);
+            }
+            el += 1;
+        }
+        return 1;
+    }
+    public static int SrLink(nome.Port.Cells info, nome.Port.Cells discovered) {
+        if (nome.Port.CellsLen(info) < 12) {
+            return 0;
+        }
+        nome.Port.Bytes @base = nome.Port.NewBytes();
+        nome.Port.Cells prior = nome.Port.NewCells();
+        nome.Port.Cells oldEdges = nome.Port.NewCells();
+        nome.Port.Cells oldVariants = nome.Port.NewCells();
+        nome.Port.Cells catalog = nome.Port.NewCells();
+        nome.Port.Cells edges = nome.Port.NewCells();
+        nome.Port.Cells variants = nome.Port.NewCells();
+        int mode = Svgref.SfContext(info, @base, prior, oldEdges, oldVariants);
+        int at = 0;
+        int source = 1;
+        if (mode == 1) {
+            Svgasset.SaCopy(discovered, 0, nome.Port.CellsLen(discovered), catalog);
+        }
+        if (SrBind(info, 0, mode, nome.Port.BytesBlob(@base), catalog, edges, variants) == 0) {
+            return 0;
+        }
+        while ((at + 1) < nome.Port.CellsLen(catalog)) {
+            int u = nome.Port.CellsAt(catalog, at);
+            int n = nome.Port.CellsAt(catalog, at + 1);
+            nome.Port.Cells asset = nome.Port.NewCells();
+            nome.Port.Bytes origin = nome.Port.NewBytes();
+            Svgasset.SaCopy(catalog, at + 2 + u, n, asset);
+            Svgref.SfCopyBytes(catalog, at + 2, u, origin);
+            if (SrBind(asset, source, 1, nome.Port.BytesBlob(origin), catalog, edges, variants) == 0) {
+                return 0;
+            }
+            at = at + 2 + u + n;
+            source += 1;
+        }
+        return Svgasset.SaContextSet(info, mode, nome.Port.BytesBlob(@base), catalog, edges, variants);
+    }
+    public static int SrFinish(nome.Port.Cells info, nome.Port.Cells discovered) {
+        int at = Svgasset.SaContextAt(info);
+        if (at < 0) {
+            return 0;
+        }
+        if (nome.Port.CellsAt(info, at + 1) == 1) {
+            return SrLink(info, discovered);
+        }
+        return 0;
+    }
+    public static int SrInline(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int root, byte[] @base, nome.Port.Cells info, nome.Port.Bytes kind) {
+        if (Svginline.SlInline(nodes, attrs, text, root, @base, info) == 1) {
+            nome.Port.BytesPush(kind, 115);
+            nome.Port.BytesPush(kind, 118);
+            nome.Port.BytesPush(kind, 103);
+        } else {
+            nome.Port.CellsDrop(info, 0);
+            int i = 0;
+            while (i < 6) {
+                nome.Port.CellsPush(info, 0);
+                i += 1;
+            }
+        }
+        return 0;
+    }
+    public static int SrStep(nome.Port.Cells info, byte[] @base, int prop, int owner, nome.Port.Cells rows, nome.Port.Bytes names, nome.Port.Cells catalog) {
+        if (nome.Port.CellsLen(info) < 12) {
+            return 0;
+        }
+        if ((prop != -3) && (prop != -2)) {
+            Svgasset.SaContextSet(info, 0, @base, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
+            SrLink(info, nome.Port.NewCells());
+            return 0;
+        }
+        if (prop == -3) {
+            nome.Port.Bytes origin = nome.Port.NewBytes();
+            Svgref.SfContext(info, origin, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
+            return SrDiscover(info, 1, nome.Port.BytesBlob(origin), owner, rows, names);
+        }
+        if (prop == -2) {
+            if (SrCatalogAdd(info, @base, catalog) == 0) {
+                return 0;
+            }
+        }
+        return SrDiscover(info, 1, @base, owner, rows, names);
     }
 }

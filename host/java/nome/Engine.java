@@ -17,6 +17,7 @@ package nome;
 /// next slices, and `bb embedders` prints which of SPEC §8.1's names have
 /// arrived.
 public final class Engine {
+    final nome.Port.Cells svgCache=nome.Port.newCells();
     /// A Config is what an embedder holds and hands to an engine. It carries
     /// nothing yet; it exists so that the shape is the same one the Go and
     /// Rust halves have, where the registry and the resolvers hang off it.

@@ -10253,6 +10253,81 @@ func main() {
 		}
 	}
 
+	// D1149: inline instances resolve their source graph before projection.
+	{
+		cfg:=nomeapi.NewConfig();cfg.BaseURL="https://svg.test/invoice/"
+		calls:=map[string]int{}
+        pendingSVG:=false
+		assets:=map[string]string{
+			"assets/sprite.svg":`<svg xmlns="http://www.w3.org/2000/svg"><defs><symbol id="p" viewBox="0 0 10 10"><path fill="currentColor" d="M0 0H10V10H0Z"/></symbol></defs></svg>`,
+			"assets/nested/deep.svg":`<svg xmlns="http://www.w3.org/2000/svg"><g id="relay"><use href="../sprite.svg#p" width="100" height="100"/></g></svg>`,
+			"assets/private.svg":`<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><defs><rect id="r" width="10" height="10"/></defs><use href="#r"/><use href="sprite.svg#p"/></svg>`,
+		}
+		cfg.Resolver("https",func(u string)resources.Outcome{
+			key:=strings.TrimPrefix(u,cfg.BaseURL);calls[key]++
+            if pendingSVG && key=="assets/sprite.svg" {return resources.Outcome{Kind:resources.Deferred}}
+			if b,ok:=assets[key];ok{return resources.Outcome{Kind:resources.Found,Bytes:[]byte(b)}}
+			return resources.Outcome{Kind:resources.Absent}
+		})
+		eng:=nomeapi.New(cfg);medium:=nomeapi.Medium{Inline:400*64,FirstRoom:200*64,NextRoom:200*64}
+		frame:=`<style>body{margin:0}svg,img{display:block}@page{size:400px 200px;margin:0}</style>`
+		markup:=frame+`<svg id="s" xmlns:xlink="http://www.w3.org/1999/xlink" width="300" height="120" viewBox="0 0 300 120" color="blue"><use href="assets/sprite.svg#p" width="90" height="100"/><use xlink:href="assets/sprite.svg#p" x="100" width="90" height="100"/><use href="assets/sprite.svg#p" x="200" width="90" height="100"/></svg>`
+		doc:=eng.Expand(markup);doc.Resolve(eng)
+		w,h,ok:=doc.ImageOf(byID(doc,"s"));check("svg3: inline root has intrinsic metadata",fmt.Sprintf("%d %d %v",w,h,ok),"300 120 true")
+		check("svg3: one canonical external fetch without fragments",fmt.Sprint(calls),"map[assets/sprite.svg:1]")
+		beforeProjection:=fmt.Sprint(calls)
+        pdf:=eng.Emit(eng.Project(doc,medium),doc);plain:=readable(pdf)
+        check("svg3: projection and emission perform no resource fetch",fmt.Sprint(fmt.Sprint(calls)==beforeProjection),"true")
+		check("svg3: one outer Form and one equivalent symbol Form",fmt.Sprint(bytes.Count(pdf,[]byte("/Subtype /Form"))),"2")
+		check("svg3: outer occurrence plus three symbol invocations",fmt.Sprint(bytes.Count(plain,[]byte(" Do\n"))),"4")
+		check("svg3: instances remain vector",fmt.Sprint(len(imagesOf(pdf))),"0")
+		warm:=eng.Render(markup,medium);check("svg3: a warm engine produces identical document-local resources",fmt.Sprint(bytes.Equal(pdf,warm)),"true")
+		// Existing PDF RGB channels are Q8: channel 255 is 255/256.
+		red:=eng.Render(strings.Replace(markup,`color="blue"`,`color="red"`,1),medium)
+		check("svg3: inherited context paint changes the symbol variant",fmt.Sprint(bytes.Contains(readable(red),[]byte("0.99609375 0 0 rg"))),"true")
+		check("svg3: reordered documents cannot poison parsed sources",fmt.Sprint(bytes.Equal(pdf,eng.Render(markup,medium))),"true")
+
+        saved:=assets["assets/sprite.svg"]
+        assets["assets/sprite.svg"]=strings.Replace(saved,"currentColor","yellow",1)
+        revised:=eng.Render(markup,medium)
+        check("svg3: changed bytes invalidate a cached resource version",fmt.Sprint(bytes.Contains(readable(revised),[]byte("0.99609375 0.99609375 0 rg"))),"true")
+        assets["assets/sprite.svg"]=saved
+        check("svg3: an earlier version remains an immutable cache entry",fmt.Sprint(bytes.Equal(pdf,eng.Render(markup,medium))),"true")
+        pendingSVG=true
+        suspended:=eng.Expand(markup);suspended.Resolve(eng)
+        check("svg3: deferred external use remains retryable",fmt.Sprint(suspended.Deferred()),"1")
+        pendingSVG=false;suspended.Resolve(eng)
+        check("svg3: completed closure clears deferral",fmt.Sprint(suspended.Deferred()),"0")
+        retried:=eng.Emit(eng.Project(suspended,medium),suspended)
+        check("svg3: retry closes the same immutable graph",fmt.Sprint(bytes.Equal(pdf,retried)),"true")
+
+		local:=eng.Render(frame+`<svg width="200" height="100"><defs fill="green"><symbol id="p" viewBox="0 0 10 10"><rect width="10" height="10"/></symbol></defs><use href="#p" width="100" height="100" fill="red"/><use href="#p" x="100" width="100" height="100" fill="blue"/></svg>`,medium)
+		check("svg3: different inherited paints need separate symbol Forms",fmt.Sprint(bytes.Count(local,[]byte("/Subtype /Form"))),"3")
+		lp:=readable(local)
+		check("svg3: instances inherit use paint rather than defs ancestors",fmt.Sprint(bytes.Contains(lp,[]byte("0.99609375 0 0 rg"))&&bytes.Contains(lp,[]byte("0 0 0.99609375 rg"))),"true")
+		cycle:=eng.Render(frame+`<svg width="100" height="100"><defs><g id="a"><use href="#b"/><rect width="10" height="10"/></g><g id="b"><use href="#a"/></g></defs><use href="#a"/></svg>`,medium)
+		check("svg3: cyclic branches terminate and preserve valid siblings",fmt.Sprint(bytes.Count(readable(cycle),[]byte("\nf\n"))),"1")
+		ancestor:=eng.Render(frame+`<svg width="100" height="100"><g id="a"><rect width="10" height="10"/><use href="#a"/></g></svg>`,medium)
+		check("svg3: an ancestor reference paints no duplicate prefix",fmt.Sprint(bytes.Count(readable(ancestor),[]byte("\nf\n"))),"1")
+		calls=map[string]int{}
+		private:=eng.Render(frame+`<img src="assets/private.svg">`,medium)
+		check("svg3: SVG-as-image cannot fetch external use sources",fmt.Sprint(calls),"map[assets/private.svg:1]")
+		check("svg3: local image references remain usable in secure static mode",fmt.Sprint(bytes.Count(readable(private),[]byte("\nf\n"))),"1")
+
+        calls=map[string]int{}
+        mixed:=eng.Render(frame+`<img src="assets/private.svg"><svg width="100" height="100" color="blue"><use href="assets/private.svg"/></svg>`,medium)
+        check("svg3: one URL can serve image and external use processing modes",fmt.Sprint(calls),"map[assets/private.svg:1 assets/sprite.svg:1]")
+        check("svg3: instance loading cannot broaden image processing mode",fmt.Sprint(bytes.Count(readable(mixed),[]byte("\nf\n"))),"3")
+        assets["assets/clone.svg"]=assets["assets/private.svg"]
+        aliases:=eng.Render(frame+`<img src="assets/private.svg"><img src="assets/clone.svg">`,medium)
+        check("svg3: equivalent closed image variants share a Form across aliases",fmt.Sprint(bytes.Count(aliases,[]byte("/Subtype /Form"))),"1")
+
+		calls=map[string]int{}
+		deep:=eng.Render(frame+`<svg width="100" height="100"><use href="assets/nested/deep.svg#relay"/></svg>`,medium)
+		check("svg3: external closure uses the originating asset base",fmt.Sprint(calls),"map[assets/nested/deep.svg:1 assets/sprite.svg:1]")
+		check("svg3: external references are closed before painting",fmt.Sprint(bytes.Count(deep,[]byte("/Subtype /Form"))),"2")
+	}
+
 	total := pass + fail
 	fmt.Printf("  engine: %d of %d (%.1f%%)\n", pass, total,
 		100*float64(pass)/float64(total))

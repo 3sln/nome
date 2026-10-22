@@ -13,6 +13,7 @@ import (
 	"nome/selectors"
 	"nome/sheet"
 	"nome/substitute"
+	"nome/svginline"
 	"nome/svgresolve"
 	"nome/tags"
 )
@@ -125,8 +126,35 @@ func RsDiscoverImage() int32 {
 	return 26
 }
 
-func RsDiscoverAsset(info *port.Cells, base []byte) int32 {
-	return svgresolve.SrDiscover(info, 0, base, 0, port.NewCells(), port.NewBytes())
+func RsBuildInline() int32 {
+	return 27
+}
+
+func RsLinkImages() int32 {
+	return 28
+}
+
+func RsStaticMode() int32 {
+	return 0
+}
+
+func RsDecodeMode(rows *port.Cells, i int32) int32 {
+	if port.CellsAt(rows, (i*7)+1) == -2 {
+		return 1
+	}
+	return 0
+}
+
+func RsDiscoverAsset(info *port.Cells, base []byte, rows *port.Cells, names *port.Bytes, i int32, catalog *port.Cells) int32 {
+	return svgresolve.SrStep(info, base, port.CellsAt(rows, (i*7)+1), port.CellsAt(rows, i*7), rows, names, catalog)
+}
+
+func RsInlineAsset(nodes *port.Cells, attrs *port.Cells, text *port.Cells, rows *port.Cells, i int32, base []byte, info *port.Cells, kind *port.Bytes) int32 {
+	return svgresolve.SrInline(nodes, attrs, text, port.CellsAt(rows, i*7), base, info, kind)
+}
+
+func RsLinkAsset(info *port.Cells, catalog *port.Cells) int32 {
+	return svgresolve.SrFinish(info, catalog)
 }
 
 func RsWantStride() int32 {
@@ -327,6 +355,31 @@ func RsImported(st *port.Cells, cache *port.Cells, n int32) int32 {
 	return 0
 }
 
+func rsInlineKey(el int32, out *port.Bytes) int32 {
+	// NUL cannot be a serialized URL; inline handles cannot alias fetches.
+	var digits *port.Bytes = port.NewBytes()
+	var value int32 = el
+	var k int32 = 0
+	port.BytesPush(out, 0)
+	port.BytesPush(out, 115)
+	port.BytesPush(out, 118)
+	port.BytesPush(out, 103)
+	port.BytesPush(out, 58)
+	if value == 0 {
+		port.BytesPush(out, 48)
+	}
+	for value > 0 {
+		port.BytesPush(digits, 48+(value%10))
+		value = value / 10
+	}
+	k = port.BytesLen(digits)
+	for k > 0 {
+		k -= 1
+		port.BytesPush(out, port.BytesAt(digits, k))
+	}
+	return 0
+}
+
 func RsImagePlan(nodes *port.Cells, attrs *port.Cells, text *port.Cells, els *port.Cells, medium *port.Cells, ctx *port.Cells, viewport int32, dpr int32, base []byte, rows *port.Cells, names *port.Bytes) int32 {
 	port.CellsDrop(rows, 0)
 	port.BytesDrop(names, 0)
@@ -342,6 +395,11 @@ func RsImagePlan(nodes *port.Cells, attrs *port.Cells, text *port.Cells, els *po
 					resolveplan.RpWant(rows, names, port.BytesBlob(url), el, -1, 0, 0, den)
 				}
 			}
+		}
+		if svginline.SlRoot(nodes, el) == 1 {
+			var key *port.Bytes = port.NewBytes()
+			rsInlineKey(el, key)
+			resolveplan.RpWant(rows, names, port.BytesBlob(key), el, -3, 0, 0, 1000000)
 		}
 		i += 1
 	}
@@ -465,17 +523,23 @@ func RsNext(st *port.Cells, sheets int32, rows *port.Cells, names *port.Bytes, p
 		if (phase == 2) || (phase == 3) || (phase == 6) {
 			if i < n {
 				rsUrlOf(rows, names, i, 7, url)
+				if (phase == 2) && (port.CellsAt(rows, (i*7)+1) == -3) {
+					return rsCommand(st, RsBuildInline())
+				}
 				return rsCommand(st, RsLookupImage())
 			}
 			if phase == 2 {
 				return rsCommand(st, RsBatchImages())
 			}
 			if phase == 3 {
-				rsPhase(st, 5)
+				rsPhase(st, 4)
 			}
 			if phase == 6 {
 				rsNextCss(st)
 			}
+		}
+		if phase == 4 {
+			return rsCommand(st, RsLinkImages())
 		}
 		if phase == 5 {
 			var pseudo int32 = port.CellsAt(st, 7)
@@ -547,18 +611,28 @@ func RsApply(st *port.Cells, rows *port.Cells, names *port.Bytes, pending *port.
 	if cmd == RsPlanImages() {
 		rsPhase(st, 2)
 	}
+	if cmd == RsBuildInline() {
+		rsAdvance(st)
+	}
+	if cmd == RsLinkImages() {
+		rsPhase(st, 5)
+	}
 	if cmd == RsLookupImage() {
 		if result == 1 {
 			if phase == 2 {
 				rsAdvance(st)
 			} else if phase == 3 {
-				rsCommand(st, RsAttachImage())
+				if port.CellsAt(rows, (i*7)+1) == -2 {
+					rsCommand(st, RsDiscoverImage())
+				} else {
+					rsCommand(st, RsAttachImage())
+				}
 			} else if port.CellsAt(rows, (i*7)+4) >= 0 {
 				rsCommand(st, RsAttachCssDensity())
 			} else {
 				rsCommand(st, RsAttachCss())
 			}
-		} else if phase == 3 {
+		} else if (phase == 3) && (port.CellsAt(rows, (i*7)+1) != -2) {
 			rsAdvance(st)
 		} else {
 			var duplicate int32 = 0
@@ -601,7 +675,10 @@ func RsApply(st *port.Cells, rows *port.Cells, names *port.Bytes, pending *port.
 		rsPhase(st, 6)
 	}
 	if cmd == RsDecodeImage() {
-		if port.CellsAt(rows, (i*7)+4) >= 0 {
+		if phase == 3 {
+			rsCount(st)
+			rsCommand(st, RsDiscoverImage())
+		} else if port.CellsAt(rows, (i*7)+4) >= 0 {
 			rsCommand(st, RsAttachCssDensity())
 		} else {
 			rsCommand(st, RsAttachCss())

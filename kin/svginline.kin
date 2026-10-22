@@ -1,0 +1,59 @@
+;; Normalize the document's SVG source trees once per inline root. Only source
+;; nodes are copied; use instances never become DOM clones. IDs span SVG roots
+;; in the same HTML document. The full HTML cascade belongs to Slice 4.
+(ns nome.svginline
+  (:require [nome.lang :refer [I32 Blob Cells new-cells]]
+            [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop]]
+            [nome.dom :refer [node-count node-at node-put new-node append-child add-attr attr-at attr-put
+                              nf-kind nf-start nf-span nf-parent nf-first nf-next nf-ns nf-tag nf-attrs
+                              nk-document nk-element nk-text af-name af-name-span af-value af-value-span af-ns af-next]]
+            [nome.tags :refer [tag-svg]]
+            [nome.svgasset :refer [sa-pack sa-context-set]]
+            [kin.lang :refer [defn declarefn return let set while if do + - < > <= >= == != and or]]))
+(defn ^:pub ^I32 sl-root [^Cells nodes ^I32 el]
+  (if (!= (node-at nodes el (nf-tag)) (tag-svg)) (return 0))
+  (if (or (!= (node-at nodes el (nf-kind)) (nk-element)) (!= (node-at nodes el (nf-ns)) 2)) (return 0))
+  (let [^:mut ^I32 parent (node-at nodes el (nf-parent))]
+    (while (>= parent 0)
+      (do (if (== (node-at nodes parent (nf-ns)) 2) (return 0)) (set parent (node-at nodes parent (nf-parent)))))) (return 1))
+(defn ^I32 sl-text [^Cells src ^I32 at ^I32 n ^:mut ^Cells out]
+  (let [^I32 start (cells-len out) ^:mut ^I32 i 0]
+    (while (< i n) (do (cells-push out (cells-at src (+ at i))) (set i (+ i 1)))) (return start)))
+(declarefn sl-copy)
+(defn ^I32 sl-copy [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^I32 wanted ^I32 depth
+                     ^:mut ^Cells own ^:mut ^Cells oa ^:mut ^Cells ot ^:mut ^Cells selected]
+  (if (or (> depth 128) (>= (node-count own) 8192)) (return -2))
+  (let [^I32 kind (node-at nodes el (nf-kind))]
+    (if (and (!= kind (nk-element)) (!= kind (nk-text))) (return -1))
+    (if (and (== kind (nk-element)) (!= (node-at nodes el (nf-ns)) 2)) (return -1))
+    (let [^I32 start (sl-text text (node-at nodes el (nf-start)) (node-at nodes el (nf-span)) ot)
+          ^I32 made (new-node own kind start (node-at nodes el (nf-span)))]
+      (node-put own made (nf-ns) (node-at nodes el (nf-ns))) (node-put own made (nf-tag) (node-at nodes el (nf-tag)))
+      (if (== el wanted) (cells-set selected 0 made))
+      (if (== kind (nk-element))
+        (let [^:mut ^I32 a (node-at nodes el (nf-attrs)) ^:mut ^I32 child (node-at nodes el (nf-first))]
+          (while (>= a 0)
+            (let [^I32 name (sl-text text (attr-at attrs a (af-name)) (attr-at attrs a (af-name-span)) ot)
+                  ^I32 value (sl-text text (attr-at attrs a (af-value)) (attr-at attrs a (af-value-span)) ot)
+                  ^I32 attr (add-attr own oa made name (attr-at attrs a (af-name-span)) value (attr-at attrs a (af-value-span)))]
+              (attr-put oa attr (af-ns) (attr-at attrs a (af-ns))) (set a (attr-at attrs a (af-next)))))
+          (while (>= child 0)
+            (let [^I32 copied (sl-copy nodes attrs text child wanted (+ depth 1) own oa ot selected)]
+              (if (== copied -2) (return -2)) (if (>= copied 0) (append-child own made copied))
+              (set child (node-at nodes child (nf-next))))))) (return made))))
+(defn ^I32 sl-scope [^Cells nodes ^I32 el]
+  (let [^:mut ^I32 at el ^:mut ^I32 parent (node-at nodes el (nf-parent))]
+    (while (>= parent 0) (do (set at parent) (set parent (node-at nodes parent (nf-parent))))) (return at)))
+(defn ^:pub ^I32 sl-inline [^Cells nodes ^Cells attrs ^Cells text ^I32 root ^Blob base ^:mut ^Cells out]
+  (cells-drop out 0)
+  (if (== (sl-root nodes root) 0) (return 0))
+  (let [^Cells own (new-cells) ^Cells oa (new-cells) ^Cells ot (new-cells) ^Cells selected (new-cells) ^:mut ^I32 el 0]
+    (new-node own (nk-document) 0 0) (cells-push selected -1)
+    (while (< el (node-count nodes))
+      (do (if (and (== (sl-root nodes el) 1) (== (sl-scope nodes el) (sl-scope nodes root)))
+            (let [^I32 copied (sl-copy nodes attrs text el root 0 own oa ot selected)]
+              (if (< copied 0) (return 0)) (append-child own 0 copied)))
+          (set el (+ el 1))))
+    (if (< (cells-at selected 0) 0) (return 0))
+    (if (== (sa-pack own oa ot (cells-at selected 0) out) 0) (return 0))
+    (return (sa-context-set out 1 base (new-cells) (new-cells) (new-cells)))))

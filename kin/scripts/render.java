@@ -39,6 +39,13 @@ public class Render {
             if (!u.startsWith(b)) return nome.Resources.Outcome.absent();
             String rel = u.substring(b.length());
             if (rel.isEmpty() || rel.contains("..")) return nome.Resources.Outcome.absent();
+            if ("1".equals(System.getenv("NOME_SVG_HTTP"))) {
+                try {
+                    Process reply=new ProcessBuilder("curl","--silent","--fail","--max-time","10","--",u).redirectError(ProcessBuilder.Redirect.INHERIT).start();
+                    byte[] body=reply.getInputStream().readAllBytes();
+                    return reply.waitFor()==0?nome.Resources.Outcome.found(body):nome.Resources.Outcome.absent();
+                } catch (Exception ex) {return nome.Resources.Outcome.absent();}
+            }
             Path p = Path.of(r, rel.split("/"));
             if (!Files.isRegularFile(p)) return nome.Resources.Outcome.absent();
             try {
@@ -56,8 +63,14 @@ public class Render {
             System.out.print(d.marshal());
             return;
         }
-        byte[] pdf = eng.render(Files.readString(Path.of(file)),
-            new nome.Medium(40800, 52800, 52800, nome.Wm.wmHorizontalTb(), nome.Wm.wmLtr()));
+        String html=Files.readString(Path.of(file));
+        nome.Medium medium=new nome.Medium(40800,52800,52800,nome.Wm.wmHorizontalTb(),nome.Wm.wmLtr());
+        byte[] pdf=eng.render(html,medium);
+        if ("1".equals(System.getenv("NOME_SVG_CACHE_TEST"))) {
+            if (!java.util.Arrays.equals(pdf,eng.render(html,medium))) throw new IllegalStateException("warm SVG cache changed PDF");
+            eng.render(html+"<svg width='8' height='8'><rect width='8' height='8' fill='red'/></svg>",medium);
+            if (!java.util.Arrays.equals(pdf,eng.render(html,medium))) throw new IllegalStateException("reordered SVG documents changed PDF");
+        }
         StringBuilder sb = new StringBuilder();
         sb.append(pdf.length);
         for (byte c : pdf) {

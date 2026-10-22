@@ -2124,27 +2124,37 @@ public static class Pdfdl {
         }
         return 0;
     }
-    internal static int PdVectorForm(nome.Port.Cells images, int id, nome.Port.Cells tape, nome.Port.Cells @out, nome.Port.Cells xref) {
+    internal static int PdVectorForm(nome.Port.Cells images, int id, nome.Port.Cells xobjects, nome.Port.Cells tape, nome.Port.Cells @out, nome.Port.Cells xref) {
         nome.Port.Cells body = nome.Port.NewCells();
         int w = PdImageCell(images, id, 2);
         int h = PdImageCell(images, id, 3);
         if ((w <= 0) || (h <= 0)) {
             return -1;
         }
-        PdOps(tape, h, nome.Port.NewCells(), 0, 0, nome.Port.NewCells(), body, nome.Port.NewCells(), nome.Port.NewCells(), 0, nome.Port.NewCells());
+        PdOps(tape, h, images, 0, 0, nome.Port.NewCells(), body, nome.Port.NewCells(), nome.Port.NewCells(), 0, nome.Port.NewCells());
         int obj = Pdfwrite.PwOpen(@out, xref);
         Pdfwrite.PwDictOpen(@out);
         Pdfwrite.PwSpace(@out);
         PdNForm(@out);
         Pdfwrite.PwSpace(@out);
         Pdfwrite.PwArrayOpen(@out);
-        Pdfwrite.PwInt(@out, 0);
-        Pdfwrite.PwSpace(@out);
-        Pdfwrite.PwInt(@out, 0);
-        Pdfwrite.PwSpace(@out);
-        Pdfwrite.PwLu(@out, w);
-        Pdfwrite.PwSpace(@out);
-        Pdfwrite.PwLu(@out, h);
+        if (PdImageCell(images, id, 7) == -1) {
+            Pdfwrite.PwLu(@out, PdImageCell(images, id, 9));
+            Pdfwrite.PwSpace(@out);
+            Pdfwrite.PwLu(@out, h - PdImageCell(images, id, 12));
+            Pdfwrite.PwSpace(@out);
+            Pdfwrite.PwLu(@out, PdImageCell(images, id, 11));
+            Pdfwrite.PwSpace(@out);
+            Pdfwrite.PwLu(@out, h - PdImageCell(images, id, 10));
+        } else {
+            Pdfwrite.PwInt(@out, 0);
+            Pdfwrite.PwSpace(@out);
+            Pdfwrite.PwInt(@out, 0);
+            Pdfwrite.PwSpace(@out);
+            Pdfwrite.PwLu(@out, w);
+            Pdfwrite.PwSpace(@out);
+            Pdfwrite.PwLu(@out, h);
+        }
         Pdfwrite.PwArrayClose(@out);
         Pdfwrite.PwSpace(@out);
         // Map the viewport's point rectangle onto an image's unit square.
@@ -2172,6 +2182,42 @@ public static class Pdfdl {
         Pdfwrite.PwSpace(@out);
         PdNResources(@out);
         Pdfwrite.PwDictOpen(@out);
+        int at = 0;
+        nome.Port.Cells named = nome.Port.NewCells();
+        while (at < nome.Port.CellsLen(tape)) {
+            if (Displaylist.DlOp(tape, at) == Displaylist.DlImage()) {
+                int picture = Displaylist.DlImageId(tape, at);
+                int @object = PdXobjectOf(xobjects, picture);
+                int seen = 0;
+                int j = 0;
+                if (@object < 0) {
+                    return -1;
+                }
+                while (j < nome.Port.CellsLen(named)) {
+                    if (nome.Port.CellsAt(named, j) == picture) {
+                        seen = 1;
+                    }
+                    j += 1;
+                }
+                if (seen == 0) {
+                    if (nome.Port.CellsLen(named) == 0) {
+                        PdNXobject(@out);
+                        Pdfwrite.PwSpace(@out);
+                        Pdfwrite.PwDictOpen(@out);
+                    }
+                    Pdfwrite.PwSpace(@out);
+                    PdImageName(@out, picture);
+                    Pdfwrite.PwSpace(@out);
+                    Pdfwrite.PwRef(@out, @object);
+                    nome.Port.CellsPush(named, picture);
+                }
+            }
+            at = Displaylist.DlNext(tape, at);
+        }
+        if (nome.Port.CellsLen(named) > 0) {
+            Pdfwrite.PwSpace(@out);
+            Pdfwrite.PwDictClose(@out);
+        }
         Pdfwrite.PwDictClose(@out);
         Pdfwrite.PwSpace(@out);
         PdNLength(@out);
@@ -2184,7 +2230,7 @@ public static class Pdfdl {
         Pdfwrite.PwClose(@out);
         return obj;
     }
-    internal static int PdXobject(nome.Port.Cells images, int id, nome.Port.Cells body, nome.Port.Cells palette, nome.Port.Cells mask, nome.Port.Cells none, nome.Port.Cells @out, nome.Port.Cells xref) {
+    internal static int PdXobject(nome.Port.Cells images, int id, nome.Port.Cells xobjects, nome.Port.Cells body, nome.Port.Cells palette, nome.Port.Cells mask, nome.Port.Cells none, nome.Port.Cells @out, nome.Port.Cells xref) {
         // One image's XObject by the writer its kind names. Answers the
         // object number, or -1 for one the writer refuses.
         // 
@@ -2199,7 +2245,7 @@ public static class Pdfdl {
         // naming it with `/SMask`. `none` is an arena this empties to be
         // the mask's absent palette.
         if (PdImageCell(images, id, 6) == PdKindVector()) {
-            return PdVectorForm(images, id, body, @out, xref);
+            return PdVectorForm(images, id, xobjects, body, @out, xref);
         }
         if (PdImageCell(images, id, 6) != PdKindJpeg()) {
             int smask = -1;
@@ -3006,12 +3052,14 @@ public static class Pdfdl {
                     int at = PdImageCell(images, id, 0);
                     int many = PdImageCell(images, id, 1);
                     PdCopy(buf, imgbytes, at, many);
-                    PdCopy(pbuf, imgbytes, PdImageCell(images, id, 8), PdImageCell(images, id, 9));
-                    // THE MASK'S BYTES IN `zout`, which is free until the
-                    // content streams below compress into it; `ztmp` is
-                    // the empty palette a mask has.
-                    PdCopy(zout, imgbytes, PdImageCell(images, id, 10), PdImageCell(images, id, 11));
-                    int obj = PdXobject(images, id, buf, pbuf, zout, ztmp, @out, xref);
+                    if (PdImageCell(images, id, 6) == PdKindVector()) {
+                        nome.Port.CellsDrop(pbuf, 0);
+                        nome.Port.CellsDrop(zout, 0);
+                    } else {
+                        PdCopy(pbuf, imgbytes, PdImageCell(images, id, 8), PdImageCell(images, id, 9));
+                        PdCopy(zout, imgbytes, PdImageCell(images, id, 10), PdImageCell(images, id, 11));
+                    }
+                    int obj = PdXobject(images, id, xobjects, buf, pbuf, zout, ztmp, @out, xref);
                     // A PICTURE `pi-jpeg` REFUSES IS NOT NAMED, which
                     // is a component count with no colour space -- and
                     // `pd-ops` asked `pd-drawable`, which cannot see

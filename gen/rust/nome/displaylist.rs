@@ -774,3 +774,30 @@ pub fn dl_put_untransform(mut tape: &mut crate::port::Cells) -> i32 {
     crate::port::cells_push(tape, 0);
     return 1;
 }
+pub fn dl_instance() -> i32 {
+    return 15;
+}
+pub fn dl_put_instance(mut tape: &mut crate::port::Cells, w: i32, h: i32, bounds: &mut crate::port::Cells, commands: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_push(tape, dl_instance());
+    crate::port::cells_push(tape, 6 + crate::port::cells_len(commands));
+    crate::port::cells_push(tape, w);
+    crate::port::cells_push(tape, h);
+    dl_copy(bounds, tape);
+    dl_copy(commands, tape);
+    return 0;
+}
+pub fn dl_instance_width(tape: &mut crate::port::Cells, at: i32) -> i32 {
+    return dl_arg(tape, at, 0);
+}
+pub fn dl_instance_height(tape: &mut crate::port::Cells, at: i32) -> i32 {
+    return dl_arg(tape, at, 1);
+}
+pub fn dl_instance_bound(tape: &mut crate::port::Cells, at: i32, field: i32) -> i32 {
+    return dl_arg(tape, at, field + 2);
+}
+pub fn dl_instance_commands_at(tape: &mut crate::port::Cells, at: i32) -> i32 {
+    return at + 8;
+}
+pub fn dl_instance_commands_len(tape: &mut crate::port::Cells, at: i32) -> i32 {
+    return dl_len(tape, at) - 6;
+}

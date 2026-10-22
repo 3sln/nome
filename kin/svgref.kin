@@ -1,0 +1,74 @@
+;; Source-document reference lookup. A catalog entry is URL length, source
+;; length, URL bytes, immutable source cells. Fragment identity stays separate.
+(ns nome.svgref
+  (:require [nome.lang :refer [I32 Blob Cells Bytes new-bytes bytes-blob bytes-len bytes-push bytes-drop]]
+            [nome.port :refer [cells-at cells-len cells-push blob-u8 blob-len]]
+            [nome.svgasset :refer [sa-copy sa-body-size sa-source-size sa-context-at]]
+            [nome.svgindex :refer [sx-find]]
+            [nome.svgdata :refer [sd-attr sn-href]]
+            [kin.lang :refer [defn return let set while if do + - * < > <= >= == != and or]]))
+(defn ^:pub ^I32 sf-href [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^:mut ^Bytes out]
+  (if (== (sd-attr nodes attrs text el (sn-href) 0 out) 1) (return 1))
+  (return (sd-attr nodes attrs text el (sn-href) 1 out)))
+(defn ^:pub ^I32 sf-equal [^Cells data ^I32 at ^I32 n ^Blob b]
+  (if (!= n (blob-len b)) (return 0))
+  (if (or (< at 0) (> n (- (cells-len data) at))) (return 0))
+  (let [^:mut ^I32 i 0] (while (< i n) (do (if (!= (cells-at data (+ at i)) (blob-u8 b i)) (return 0)) (set i (+ i 1))))) (return 1))
+(defn ^:pub ^I32 sf-copy-bytes [^Cells data ^I32 at ^I32 n ^:mut ^Bytes out]
+  (let [^:mut ^I32 i 0] (while (< i n) (do (bytes-push out (cells-at data (+ at i))) (set i (+ i 1))))) (return 0))
+(defn ^I32 sf-hex [^I32 c]
+  (if (and (>= c 48) (<= c 57)) (return (- c 48)))
+  (if (and (>= c 65) (<= c 70)) (return (- c 55)))
+  (if (and (>= c 97) (<= c 102)) (return (- c 87))) (return -1))
+(defn ^:pub ^I32 sf-fragment [^Blob href ^:mut ^Bytes out]
+  (bytes-drop out 0)
+  (let [^:mut ^I32 at 0]
+    (while (and (< at (blob-len href)) (!= (blob-u8 href at) 35)) (set at (+ at 1)))
+    (if (>= at (blob-len href)) (return 0)) (set at (+ at 1))
+    (while (< at (blob-len href))
+      (let [^:mut ^I32 c (blob-u8 href at)]
+        (if (and (== c 37) (< (+ at 2) (blob-len href)))
+          (let [^I32 a (sf-hex (blob-u8 href (+ at 1))) ^I32 b (sf-hex (blob-u8 href (+ at 2)))]
+            (if (and (>= a 0) (>= b 0)) (do (set c (+ (* a 16) b)) (set at (+ at 2))))))
+        (bytes-push out c) (set at (+ at 1))))) (return 1))
+(defn ^:pub ^I32 sf-catalog-find [^Cells catalog ^Blob url ^:mut ^Cells asset]
+  (let [^:mut ^I32 at 0 ^:mut ^I32 source 1]
+    (while (< (+ at 1) (cells-len catalog))
+      (let [^I32 u (cells-at catalog at) ^I32 n (cells-at catalog (+ at 1))]
+        (if (or (or (< u 0) (< n 12)) (> (+ u n) (- (- (cells-len catalog) at) 2))) (return -1))
+        (if (== (sf-equal catalog (+ at 2) u url) 1)
+          (do (sa-copy catalog (+ (+ at 2) u) n asset) (return source)))
+        (set at (+ (+ at 2) (+ u n))) (set source (+ source 1))))) (return -1))
+(defn ^:pub ^I32 sf-context [^Cells asset ^:mut ^Bytes base ^:mut ^Cells catalog ^:mut ^Cells edges ^:mut ^Cells variants]
+  (let [^I32 at (sa-context-at asset)]
+    (if (< at 0) (return 0))
+    (let [^I32 n (cells-at asset (+ at 2)) ^I32 c (+ at 3 n) ^I32 e (+ c 1 (cells-at asset c))
+          ^I32 v (+ e 1 (cells-at asset e))]
+      (sf-copy-bytes asset (+ at 3) n base)
+      (sa-copy asset (+ c 1) (cells-at asset c) catalog)
+      (sa-copy asset (+ e 1) (cells-at asset e) edges)
+      (sa-copy asset (+ v 1) (cells-at asset v) variants)
+      (return (cells-at asset (+ at 1))))))
+(defn ^:pub ^I32 sf-source [^Cells catalog ^I32 source ^:mut ^Cells asset]
+  (let [^:mut ^I32 at 0 ^:mut ^I32 id 1]
+    (while (< (+ at 1) (cells-len catalog))
+      (let [^I32 u (cells-at catalog at) ^I32 n (cells-at catalog (+ at 1))]
+        (if (or (or (< u 0) (< n 12)) (> (+ u n) (- (- (cells-len catalog) at) 2))) (return 0))
+        (if (== id source) (do (sa-copy catalog (+ at 2 u) n asset) (return 1)))
+        (set at (+ at 2 u n)) (set id (+ id 1))))) (return 0))
+(defn ^:pub ^I32 sf-edge [^Cells edges ^I32 source ^I32 el]
+  (let [^:mut ^I32 at 0]
+    (while (< (+ at 3) (cells-len edges))
+      (do (if (and (== (cells-at edges at) source) (== (cells-at edges (+ at 1)) el)) (return at))
+          (set at (+ at 4))))) (return -1))
+(defn ^:pub ^I32 sf-variant [^Cells variants ^I32 source ^I32 el ^:mut ^Cells styles ^:mut ^Cells values]
+  (let [^:mut ^I32 at 0]
+    (while (< (+ at 3) (cells-len variants))
+      (let [^I32 s (cells-at variants (+ at 2)) ^I32 v (cells-at variants (+ at 3))]
+        (if (or (or (< s 0) (< v 0)) (> (+ s v) (- (- (cells-len variants) at) 4))) (return 0))
+        (if (and (== (cells-at variants at) source) (== (cells-at variants (+ at 1)) el))
+          (do (sa-copy variants (+ at 4) s styles) (sa-copy variants (+ at 4 s) v values) (return 1)))
+        (set at (+ at 4 s v))))) (return 0))
+(defn ^:pub ^I32 sf-target [^Cells asset ^Cells nodes ^Cells attrs ^Cells text ^Blob fragment]
+  (if (== (blob-len fragment) 0) (return (cells-at asset 6)))
+  (let [^I32 at (sa-body-size asset)] (return (sx-find asset at nodes attrs text fragment))))

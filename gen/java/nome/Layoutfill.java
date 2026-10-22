@@ -948,6 +948,9 @@ public final class Layoutfill {
         // computing to `none` irrespective of CSS rules, written after
         // the cascade's answer because overriding it is the point.
         nome.Port.cellsSet(disp, base + Display.dpReplaced(), Tags.unEffective(un, cn, rep));
+        if (Svginline.slRoot(nodes, el) == 1) {
+            nome.Port.cellsSet(disp, base + Display.dpReplaced(), Tags.unReplaced());
+        }
         if (Tags.unForcesNone(cn, rep) == 1) {
             nome.Port.cellsSet(disp, base + Display.dpOuter(), Display.otNone());
         }

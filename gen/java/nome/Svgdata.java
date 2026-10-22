@@ -560,4 +560,29 @@ public final class Svgdata {
         sdText(text, Dom.attrAt(attrs, a, Dom.afValue()), Dom.attrAt(attrs, a, Dom.afValueSpan()), out);
         return 1;
     }
+    public static int sdFoldIs(byte[] b, int at, int n, int word) {
+        int start = SD_ROWS[word * 2];
+        int i = 0;
+        if (n != SD_ROWS[(word * 2) + 1]) {
+            return 0;
+        }
+        if ((at < 0) || (n > (nome.Port.blobLen(b) - at))) {
+            return 0;
+        }
+        while (i < n) {
+            int a = nome.Port.blobU8(b, at + i);
+            int c = SD_WORDS[start + i];
+            if ((a >= 65) && (a <= 90)) {
+                a += 32;
+            }
+            if ((c >= 65) && (c <= 90)) {
+                c += 32;
+            }
+            if (a != c) {
+                return 0;
+            }
+            i += 1;
+        }
+        return 1;
+    }
 }

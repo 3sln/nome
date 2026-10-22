@@ -1467,10 +1467,14 @@ cannot express — is a **display-list-to-display-list pass**, not something
 tangled into a writer. That keeps writers thin and makes such a pass testable on
 its own.
 
-**Resolved vector extension (D1147; production SVG input remains separate).**
+**Resolved vector extension (D1147–D1149).**
 Existing polygon/glyph/image commands retain their operand layouts and bytes.
 The additional outer opcodes are 10 curve fill, 11 stroke, 12 curved clip,
-13 scoped affine transform and 14 restore transform. Like every command, each
+13 scoped affine transform, 14 restore transform and 15 resolved SVG instance.
+An instance carries used LU width/height, four conservative paint-bound
+coordinates and an embedded resolved command tape. The PDF resource pass
+registers child Forms before parents and replaces instances with image commands;
+no SVG source interpretation happens there. Like every command, each
 carries its operand count after the opcode. Curve fill carries rule/space/ARGB
 and a path; curved clip carries rule/path and uses the existing clip pop.
 Stroke carries space/ARGB, width, cap, join, Q16 miter limit, resolved dash phase,
@@ -1522,6 +1526,27 @@ emission consumes those tapes and assigns one Form per equivalent asset/size
 variant in that PDF. Forms contain no occurrence-specific MCIDs. Unit-square
 normalization uses a positive rational rounded to fifteen decimal places;
 admitted viewport extents are bounded before conversion to path units.
+**SVG instances and parsed sharing (D1149).** Minimal inline SVG roots become
+atomic replaced content. Their isolated SVG source contains local definitions;
+full HTML-to-SVG cascade integration remains a later slice. Resolve indexes IDs,
+closes local and external use references, strips fetch fragments, resolves each
+external source against its own base and rejects cyclic/ancestor branches.
+Symbols and defs do not paint directly. Instance inheritance comes from use;
+selector matching uses a source topology bounded at the referenced root, with
+no access to outside ancestors or siblings. Symbol/SVG target viewports use
+use dimensions when specified and source dimensions otherwise. Geometry and
+conservative overflow/stroke bounds resolve in projection. Equivalent resolved
+symbol commands, viewport and bounds share a document-local Form, including
+across URL aliases. Each Form names only the child resources it invokes.
+
+An engine-owned synchronized arena caches successful immutable SVG parses under
+exact identity, fetched bytes/version, base, processing mode and parser revision.
+The kin FIFO budget is 1048576 cells; oversize entries bypass caching. Resource
+fetch/outcome policy remains document-local, so new bytes are checked each run
+and deferred fetches can retry. Cached source arenas never contain document-local
+PDF object numbers. Closed SVG graphs and their image-header codec are kin data
+and survive asset/bundle encoding without XML reparsing.
+
 The remaining SVG input slices and precise limits are tracked in
 [the SVG design and results](docs/research/svg-mathml.md).
 
@@ -1949,7 +1974,7 @@ still never calls out (§6, D510):
 | The writing-mode table | `wmd`, each node's writing mode and direction AS THE CASCADE FOLDED LOGICAL PROPERTIES WITH THEM (D561) -- decided mid-cascade from a winning declaration's own keyword, before any node has a computed-text row. The host filled it (D1050) until the cascade's loop was kin's; since D1104 it is `nome.cascadeloop`'s own arena, a by-product of the pass, and the host hands it on (`cw-wm-grow` out to every node) | the positioned rows and the layout facts |
 | The stylesheets, one call each (D1104) | the cascade's loop is kin's (`nome.cascadeloop`, HK.6): the host calls `cw-begin` once, `cw-sheet` with each stylesheet's own arenas -- its bytes, tokens, rules, declarations, selectors, layer owners, the conditions' marks, its origin, context and tree, its origin's layer order -- in the cascade's order, `cw-inline` with each `style` attribute's, and `cw-cascade`; then `cw-pseudo` for a pseudo-element's arena. A SHEET'S INDEX IN THE CASCADE IS THE ORDER OF THE CALLS, so the host's loop decides nothing. Everything the loop reads out of a sheet after the match -- each declaration's property, rank, CSS-wide keyword and `writing-mode`/`direction` keyword -- is recorded when the sheet is handed in, which is how a winner that "names a SHEET" (D208) needs no sheet afterwards. No list of `Cells` (D1054): each call takes one sheet. The match is over a RANGE of the document-order element list and every result is an arena kin owns, so a range per task stays possible (SPEC 6) | the element cascade, every pseudo-element's, the writing-mode table, the property order -- and, because each declaration's TEXT is kept as its sheet is handed in (`cw-sheet-texts`, D1106; a bundle read back hands its sheets in for their texts alone), `var()` substitution and every computed value (`nome.substitute`): D215's "a token is an offset into ONE blob" answered by keeping the texts, and `Bytes` to splice them. The host keeps building the `style` attributes' sheets (their bytes are the attribute's plus the shorthand lexicon) |
 | Emission picture binding (D1123) | `ef-picture-keys` requests `(element, property, item)` keys in replaced/running then background resource order. Hosts hand in a `Blobs` of immutable `(kind text, encoded bytes, parsed SVG bytes)` triples at those keys (empty triples for missing records; the third blob is empty for rasters). `ef-svg-request`/`ef-svg-project` bind SVG variants during projection. `ef-image-rows` reads the existing raster codecs and collision-checks all three blobs to share stream spans; `si-variants` binds the already resolved vector tapes at emission. The face table, DOM, computed-text table (including the three `bookmark-*` slots), placements, link rows, geometry and document base are the other inputs to `ef-emit`; the host only copies its output arena to public bytes | image rows and deduplication, font embedding and `NomeN` names, URI resolution and first-box `#id` indexing, outline values and labels, and the entire PDF writer sequence, including `pd-document-body` |
-| Suspended resolve program (D1125, HK.7) | `nome.resolveloop`'s per-call `Cells` state, parsed-sheet index/cache text, resource-plan rows/names, decode submissions and current URL (`Bytes`). `rs-next` requests one named operation; hosts bind the requested sheet/DOM/style arenas or return a native storage/fetch result, and `rs-apply` resumes. The native primitives are byte fetch (the existing registry), sheet arena binding and native clone/mark/splice, a cascade call, image/face URL-handle lookup and storage, ordered immutable image tasks, and image/object/face attachment. Facts are loaded/scanned flags, missing/invalid/valid handles and §5.3 outcome codes; none is a callback from kin | the whole resolve order: stylesheet fetch/cache/import closure and re-cascade, IMG srcset/picture/sizes, computed/pseudo CSS URL and image-set choice, object settlement, ordered font candidates and fallbacks, counts and deferrals. An SVG dependency-policy step runs after attachment; SVG-as-image uses secure-static mode and cannot request external assets. Pure header decoding and WOFF unwrapping use existing kin codecs; `rp-font-raw` directs native storage to reuse fetched sfnt bytes, while a decoded WOFF program uses the returned byte arena. `rr-charge` validates one resource and returns the next I64 total; hosts store it before `rr-budget` checks the total, preserving accounting on a named breach. `rr-cacheable` owns the registry's retry/cache predicate |
+| Suspended resolve program (D1125, HK.7) | `nome.resolveloop`'s per-call `Cells` state, parsed-sheet index/cache text, resource-plan rows/names, decode submissions and current URL (`Bytes`). `rs-next` requests one named operation; hosts bind the requested sheet/DOM/style arenas or return a native storage/fetch result, and `rs-apply` resumes. The native primitives are byte fetch (the existing registry), sheet arena binding and native clone/mark/splice, a cascade call, image/face URL-handle lookup and storage, ordered immutable image tasks, and image/object/face attachment. Facts are loaded/scanned flags, missing/invalid/valid handles and §5.3 outcome codes; none is a callback from kin | the whole resolve order: stylesheet fetch/cache/import closure and re-cascade, IMG srcset/picture/sizes, computed/pseudo CSS URL and image-set choice, object settlement, ordered font candidates and fallbacks, counts and deferrals. SVG discovery after attachment and a closure/link command before CSS images keep reference resolution in Stage 1; inline SVG can request external use sources, while SVG-as-image remains secure-static. Engine-owned synchronized parsed arenas use kin cache keys/eviction; native hosts supply storage only. Pure header decoding and WOFF unwrapping use existing kin codecs; `rp-font-raw` directs native storage to reuse fetched sfnt bytes, while a decoded WOFF program uses the returned byte arena. `rr-charge` validates one resource and returns the next I64 total; hosts store it before `rr-budget` checks the total, preserving accounting on a named breach. `rr-cacheable` owns the registry's retry/cache predicate |
 | The resolve-state table | a `Cells` the host fills (D1052), `res`: one cell a node, 1 when the resolve phase gave it an image plus 2 times its `<object>` state (0 no answer yet, 1 arrived, 2 settled as nothing), with a flag for whether the phase has run, and the list of image nodes the content pass made | the display arena, and HTML §15.4's replaced-element chain (`lo-represents`), which is otherwise names and attributes kin reads off the DOM |
 
 Sheet preparation is also kin's (`nome.resolvesheet/rb-build`): native

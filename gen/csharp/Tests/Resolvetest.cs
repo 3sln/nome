@@ -187,6 +187,8 @@ public static class Resolvetest {
         Resolveloop.RsApply(st, rows, names, pending, 0, 0);
         Resolveloop.RsNext(st, 0, rows, names, pending, url);
         Resolveloop.RsApply(st, rows, names, pending, 0, 0);
+        nome.Port.AssertEq(Resolveloop.RsNext(st, 0, rows, names, pending, url), Resolveloop.RsLinkImages(), "SVG source closure precedes CSS planning");
+        Resolveloop.RsApply(st, rows, names, pending, 0, 0);
         Resolveloop.RsNext(st, 0, rows, names, pending, url);
         Resolveloop.RsApply(st, rows, names, pending, 0, 0);
         nome.Port.AssertEq(Resolveloop.RsNext(st, 0, rows, names, pending, url), Resolveloop.RsPlanObjects(), "objects follow CSS");

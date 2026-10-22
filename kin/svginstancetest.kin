@@ -1,0 +1,181 @@
+(ns nome.svginstancetest
+  (:require [nome.lang :refer [I32 Blob Cells Bytes new-bytes bytes-blob bytes-len bytes-push]]
+            [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop blob-len blob-u8]]
+            [nome.test :refer [deftest assert-eq assert-that new-cells text-blob]]
+            [nome.svgasset :refer [sa-read sa-unpack sa-source-size sa-context-set sa-copy sa-encode sa-decode]]
+            [nome.svgcache :refer [sc-read sc-read-version sc-parser-version sc-capacity]]
+            [nome.svgref :refer [sf-target sf-fragment sf-href]]
+            [nome.svgresolve :refer [sr-link sr-step]]
+            [nome.svgpaint :refer [sg-paint]]
+            [nome.resolveplan :refer [rp-image-head rp-image-unhead]]
+            [nome.displaylist :refer [dl-op dl-next dl-arg dl-instance dl-curve dl-stroke dl-transform
+                                      dl-instance-width dl-instance-height dl-instance-bound dl-instance-commands-at dl-instance-commands-len]]
+            [kin.lang :refer [defn declarefn return let set while if do + - * quot < > <= >= == != and or]]))
+(defn ^I32 st-same [^Cells a ^Cells b]
+  (if (!= (cells-len a) (cells-len b)) (return 0))
+  (let [^:mut ^I32 i 0] (while (< i (cells-len a)) (do (if (!= (cells-at a i) (cells-at b i)) (return 0)) (set i (+ i 1))))) (return 1))
+(defn ^I32 st-prepare [^Blob xml ^I32 mode ^Blob base ^Cells catalog ^:mut ^Cells asset]
+  (if (== (sa-read xml asset) 0) (return 0))
+  (sa-context-set asset mode base (new-cells) (new-cells) (new-cells)) (return (sr-link asset catalog)))
+(defn ^I32 st-draw [^Blob xml ^I32 w ^I32 h ^:mut ^Cells tape]
+  (let [^Cells asset (new-cells)]
+    (if (== (st-prepare xml 0 (text-blob "https://e.test/a.svg") (new-cells) asset) 0) (return 0))
+    (return (sg-paint asset w h tape))))
+(declarefn st-colours)
+(defn ^I32 st-colours [^Cells tape ^:mut ^Cells out]
+  (let [^:mut ^I32 at 0]
+    (while (< at (cells-len tape))
+      (do (if (== (dl-op tape at) (dl-curve)) (cells-push out (dl-arg tape at 2)))
+          (if (== (dl-op tape at) (dl-instance))
+            (let [^Cells child (new-cells)]
+              (let [^I32 start (dl-instance-commands-at tape at) ^I32 count (dl-instance-commands-len tape at)] (sa-copy tape start count child)) (st-colours child out)))
+          (set at (dl-next tape at))))) (return 0))
+(defn ^I32 st-first-instance [^Cells tape]
+  (let [^:mut ^I32 at 0] (while (< at (cells-len tape))
+    (do (if (== (dl-op tape at) (dl-instance)) (return at)) (set at (dl-next tape at))))) (return -1))
+(defn ^I32 st-next-instance [^Cells tape ^I32 first]
+  (let [^:mut ^I32 at (dl-next tape first)] (while (< at (cells-len tape))
+    (do (if (== (dl-op tape at) (dl-instance)) (return at)) (set at (dl-next tape at))))) (return -1))
+(deftest test-svg-cache-exact-identity-version-base-and-mode
+  (let [^Cells cache (new-cells) ^Cells out (new-cells)
+        ^Blob a (text-blob "<svg xmlns='http://www.w3.org/2000/svg' width='10'/>")
+        ^Blob b (text-blob "<svg xmlns='http://www.w3.org/2000/svg' width='20'/>")
+        ^Blob key (text-blob "https://e.test/a.svg") ^Blob base (text-blob "https://e.test/a.svg")]
+    (assert-eq (sc-read cache key base 0 a out) 1 "first parse")
+    (cells-set out 0 999)
+    (assert-eq (sc-read cache key base 0 a out) 2 "parsed hit")
+    (assert-eq (cells-at out 0) 10 "returned metadata never aliases the immutable entry")
+    (assert-eq (sc-read cache key base 1 a out) 1 "processing mode is part of the key")
+    (assert-eq (sc-read cache key (text-blob "https://e.test/other.svg") 0 a out) 1 "originating base is part of the key")
+    (assert-eq (sc-read cache (text-blob "https://e.test/b.svg") base 0 a out) 1 "resource identity is part of the key")
+    (assert-eq (sc-read cache key base 0 b out) 1 "actual encoded bytes identify a resource version")
+    (assert-eq (cells-at out 0) 20 "new version has new metadata")
+    (assert-eq (sc-read-version cache (+ (sc-parser-version) 1) key base 0 a out) 1 "parser revision is part of the key")
+    (assert-eq (sc-read cache key base 0 a out) 2 "an older immutable version still hits")
+    (assert-eq (cells-at out 0) 10 "no cross-version mutation")
+    (let [^I32 before (cells-len cache)]
+      (assert-eq (sc-read cache key base 0 (text-blob "<svg><g></svg>") out) 0 "malformed XML is refused")
+      (assert-eq (cells-len cache) before "refusals do not become successful cached sources"))))
+(deftest test-svg-cache-evicts-with-a-bounded-cell-budget
+  (let [^Cells cache (new-cells) ^Cells out (new-cells) ^Bytes input (new-bytes)
+        ^Blob prefix (text-blob "<svg xmlns='http://www.w3.org/2000/svg'><!--") ^Blob suffix (text-blob "--></svg>") ^:mut ^I32 i 0]
+    (while (< i (blob-len prefix)) (do (bytes-push input (blob-u8 prefix i)) (set i (+ i 1))))
+    (set i 0) (while (< i 65536) (do (bytes-push input 120) (set i (+ i 1))))
+    (set i 0) (while (< i (blob-len suffix)) (do (bytes-push input (blob-u8 suffix i)) (set i (+ i 1))))
+    (set i 0)
+    (while (< i 24)
+      (let [^Bytes identity (new-bytes)] (bytes-push identity (+ 65 i))
+        (assert-eq (sc-read cache (bytes-blob identity) (text-blob "https://e.test/a.svg") 0 (bytes-blob input) out) 1 "distinct encoded source identity")
+        (set i (+ i 1))))
+    (assert-that (<= (cells-len cache) (sc-capacity)) "logical cache storage remains bounded")
+    (assert-eq (sc-read cache (text-blob "A") (text-blob "https://e.test/a.svg") 0 (bytes-blob input) out) 1 "oldest entry was evicted")
+    (assert-eq (sc-read cache (text-blob "X") (text-blob "https://e.test/a.svg") 0 (bytes-blob input) out) 2 "recent entry survives eviction")))
+(deftest test-svg-fragment-index-is-exact-and-percent-decoded
+  (let [^Cells asset (new-cells) ^Cells nodes (new-cells) ^Cells attrs (new-cells) ^Cells text (new-cells) ^Bytes fragment (new-bytes)]
+    (sa-read (text-blob "<svg xmlns='http://www.w3.org/2000/svg'><rect id='parcel'/><rect id='parcel'/><rect id='é'/></svg>") asset)
+    (sa-unpack asset nodes attrs text (new-cells) (new-cells))
+    (sf-fragment (text-blob "sprite.svg#p%61rcel") fragment)
+    (assert-eq (sf-target asset nodes attrs text (bytes-blob fragment)) 2 "first source ID wins")
+    (assert-eq (sf-target asset nodes attrs text (text-blob "Parcel")) -1 "fragment IDs are case sensitive")
+    (sf-fragment (text-blob "sprite.svg#%C3%A9") fragment)
+    (assert-eq (sf-target asset nodes attrs text (bytes-blob fragment)) 4 "UTF-8 percent bytes match Unicode IDs")))
+(deftest test-svg-empty-href-still-overrides-xlink
+  (let [^Cells asset (new-cells) ^Cells nodes (new-cells) ^Cells attrs (new-cells) ^Cells text (new-cells) ^Bytes href (new-bytes)]
+    (sa-read (text-blob "<svg xmlns='http://www.w3.org/2000/svg' xmlns:x='http://www.w3.org/1999/xlink'><use href='' x:href='#p'/></svg>") asset)
+    (sa-unpack asset nodes attrs text (new-cells) (new-cells))
+    (assert-eq (sf-href nodes attrs text 2 href) 1 "explicit SVG 2 attribute is present")
+    (assert-eq (bytes-len href) 0 "empty href does not fall back to XLink")))
+(deftest test-svg-symbol-instances-inherit-use-paint
+  (let [^Cells tape (new-cells) ^Cells colours (new-cells)]
+    (assert-eq (st-draw (text-blob "<svg xmlns='http://www.w3.org/2000/svg'><defs fill='green'><symbol id='p' viewBox='0 0 10 10'><rect width='10' height='10'/></symbol></defs><use href='#p' width='100' height='100' fill='red'/><use href='#p' x='100' width='100' height='100' color='blue' fill='CURRENTCOLOR'/></svg>") 12800 6400 tape) 1 "resolved local graph")
+    (st-colours tape colours)
+    (assert-eq (cells-len colours) 2 "defs and symbol do not paint directly")
+    (assert-eq (cells-at colours 0) -65536 "first instance inherits red")
+    (assert-eq (cells-at colours 1) -16776961 "case-insensitive CSS currentColor uses blue context")))
+(deftest test-svg-shadow-selectors-cannot-see-outside-ancestors
+  (let [^Cells tape (new-cells) ^Cells colours (new-cells)]
+    (st-draw (text-blob "<svg xmlns='http://www.w3.org/2000/svg'><style>.outside rect{FILL:red} rect{stroke:blue;stroke-width:2}</style><defs><g class='outside'><rect id='p' width='10' height='10'/></g></defs><use href='#p' fill='yellow'/></svg>") 6400 6400 tape)
+    (st-colours tape colours)
+    (assert-eq (cells-len colours) 1 "one referenced shape")
+    (assert-eq (cells-at colours 0) -256 "outside ancestor rule stops matching; use fill inherits")))
+(deftest test-svg-shadow-root-has-its-own-sibling-index
+  (let [^Cells tape (new-cells) ^Cells colours (new-cells)]
+    (st-draw (text-blob "<svg xmlns='http://www.w3.org/2000/svg'><style>rect:nth-child(2){fill:red} rect:first-child{fill:blue}</style><defs><g><rect/><rect id='p' width='10' height='10'/></g></defs><use href='#p' fill='yellow'/></svg>") 6400 6400 tape)
+    (st-colours tape colours)
+    (assert-eq (cells-at colours 0) -16776961 "the instance root is first, not its source's second sibling")))
+(deftest test-svg-use-viewport-overrides-and-source-defaults
+  (let [^Cells tape (new-cells)]
+    (st-draw (text-blob "<svg xmlns='http://www.w3.org/2000/svg'><defs><symbol id='p' width='40' height='80' viewBox='0 0 10 20'><rect width='100%' height='100%'/></symbol></defs><use href='#p'/><use href='#p' x='80' width='60' height='30'/></svg>") 12800 6400 tape)
+    (let [^I32 first (st-first-instance tape) ^:mut ^I32 second -1 ^Cells child (new-cells) ^:mut ^I32 at 0 ^:mut ^I32 aligned 0]
+      (assert-that (>= first 0) "first symbol instance") (set second (st-next-instance tape first))
+      (assert-that (>= second 0) "second symbol instance")
+      (assert-eq (dl-instance-width tape first) 2560 "auto use width uses source width")
+      (assert-eq (dl-instance-height tape first) 5120 "auto use height uses source height")
+      (assert-eq (dl-instance-width tape second) 3840 "use width overrides source")
+      (assert-eq (dl-instance-height tape second) 1920 "use height overrides source")
+      (let [^I32 start (dl-instance-commands-at tape second) ^I32 count (dl-instance-commands-len tape second)] (sa-copy tape start count child))
+      (while (< at (cells-len child))
+        (do (if (== (dl-op child at) (dl-transform))
+              (if (and (== (dl-arg child at 0) 98304) (== (dl-arg child at 4) 23040)) (set aligned 1)))
+            (set at (dl-next child at))))
+      (assert-eq aligned 1 "10x20 meets a 60x30 viewport at scale 1.5 with x offset 22.5"))))
+(deftest test-svg-use-zero-size-only-disables-viewport-targets
+  (let [^Cells tape (new-cells) ^Cells colours (new-cells)]
+    (st-draw (text-blob "<svg xmlns='http://www.w3.org/2000/svg'><defs><symbol id='s' viewBox='0 0 10 10'><rect width='10' height='10'/></symbol><rect id='r' width='10' height='10'/></defs><use href='#s' width='0'/><use href='#r' width='0' height='0'/></svg>") 6400 6400 tape)
+    (st-colours tape colours)
+    (assert-eq (cells-len colours) 1 "width/height do not affect an ordinary shape target")
+    (assert-eq (st-first-instance tape) -1 "zero symbol width disables the viewport instance")))
+(deftest test-svg-cycle-detection-keeps-valid-branches
+  (let [^Cells tape (new-cells) ^Cells colours (new-cells)]
+    (st-draw (text-blob "<svg xmlns='http://www.w3.org/2000/svg'><defs><g id='a'><use href='#b'/><rect width='10' height='10'/></g><g id='b'><use href='#a'/></g></defs><use href='#a'/></svg>") 6400 6400 tape)
+    (st-colours tape colours) (assert-eq (cells-len colours) 1 "cyclic instance is empty; sibling remains")
+    (cells-drop colours 0)
+    (st-draw (text-blob "<svg xmlns='http://www.w3.org/2000/svg'><g id='a'><rect width='10' height='10'/><use href='#a'/></g></svg>") 6400 6400 tape)
+    (st-colours tape colours) (assert-eq (cells-len colours) 1 "an ancestor reference never paints a duplicate prefix")))
+(deftest test-svg-absolute-self-reference-remains-secure-static
+  (let [^Cells tape (new-cells) ^Cells colours (new-cells)]
+    (st-draw (text-blob "<svg xmlns='http://www.w3.org/2000/svg'><defs><rect id='p' width='10' height='10'/></defs><use href='https://e.test/a.svg#p'/><use href='https://e.test/other.svg#p'/></svg>") 6400 6400 tape)
+    (st-colours tape colours) (assert-eq (cells-len colours) 1 "canonical self URL is local; an external URL is not loaded")))
+(deftest test-svg-closed-graph-roundtrip-is-not-xml-reparsing
+  (let [^Cells asset (new-cells) ^Cells restored (new-cells) ^Cells before (new-cells) ^Cells after (new-cells)
+        ^Cells head (new-cells) ^Bytes kind (new-bytes) ^Bytes encoded (new-bytes)]
+    (st-prepare (text-blob "<svg xmlns='http://www.w3.org/2000/svg'><defs><symbol id='p' viewBox='0 0 10 10'><rect width='10' height='10'/></symbol></defs><use href='#p' width='100' height='100'/></svg>") 0 (text-blob "https://e.test/a.svg") (new-cells) asset)
+    (sg-paint asset 6400 6400 before)
+    (sa-encode asset encoded) (assert-eq (sa-decode (bytes-blob encoded) restored) 1 "closed graph integer codec")
+    (sg-paint restored 6400 6400 after) (assert-eq (st-same before after) 1 "identical resolved instance tapes")
+    (cells-drop restored 0)
+    (rp-image-head asset (text-blob "svg") head)
+    (assert-eq (rp-image-unhead head restored kind) 1 "bundle header decoded in kin")
+    (assert-eq (bytes-len kind) 3 "SVG kind retained")
+    (assert-eq (st-same asset restored) 1 "source, graph and style variants survive the bundle header")))
+(deftest test-svg-symbol-bounds-include-overflow-and-native-stroke
+  (let [^Cells tape (new-cells)]
+    (st-draw (text-blob "<svg xmlns='http://www.w3.org/2000/svg'><defs><symbol id='p' viewBox='0 0 10 10' overflow='visible' transform='translate(-20 -10)'><rect x='-5' y='-5' width='20' height='20' stroke='red' stroke-width='2'/></symbol></defs><use href='#p' width='10' height='10'/></svg>") 6400 6400 tape)
+    (let [^I32 at (st-first-instance tape)]
+      (assert-that (>= at 0) "resolved viewport instance")
+      (assert-that (<= (dl-instance-bound tape at 0) -1664) "painted bounds contain transformed x=-26 stroke edge")
+      (assert-that (<= (dl-instance-bound tape at 1) -1024) "painted bounds contain transformed y=-16 stroke edge")
+      (assert-that (>= (dl-instance-bound tape at 2) 640) "nominal viewport also retained"))))
+(declarefn st-dashes)
+(defn ^I32 st-dashes [^Cells tape ^:mut ^Cells out]
+  (let [^:mut ^I32 at 0]
+    (while (< at (cells-len tape))
+      (do (if (== (dl-op tape at) (dl-stroke))
+            (let [^I32 n (dl-arg tape at 7) ^:mut ^I32 i 0]
+              (while (< i n) (do (cells-push out (dl-arg tape at (+ i 8))) (set i (+ i 1))))))
+          (if (== (dl-op tape at) (dl-instance))
+            (let [^Cells child (new-cells)]
+              (let [^I32 start (dl-instance-commands-at tape at) ^I32 count (dl-instance-commands-len tape at)] (sa-copy tape start count child)) (st-dashes child out)))
+          (set at (dl-next tape at))))) (return 0))
+(deftest test-svg-external-instances-inherit-resolved-dashes
+  (let [^Cells definition (new-cells) ^Cells catalog (new-cells) ^Cells asset (new-cells) ^Cells tape (new-cells)
+        ^Cells dash (new-cells) ^Cells rows (new-cells) ^Bytes names (new-bytes)]
+    (sa-read (text-blob "<svg xmlns='http://www.w3.org/2000/svg'><symbol id='p' viewBox='0 0 10 10'><path fill='none' d='M0 0L10 10'/></symbol></svg>") definition)
+    (sr-step definition (text-blob "https://e.test/parts/p.svg") -2 0 rows names catalog)
+    (st-prepare (text-blob "<svg xmlns='http://www.w3.org/2000/svg'><use href='parts/p.svg#p' width='100' height='100' stroke='red' stroke-dasharray='1 2 3'/></svg>") 1 (text-blob "https://e.test/invoice.svg") catalog asset)
+    (assert-eq (sg-paint asset 6400 6400 tape) 1 "external source graph")
+    (st-dashes tape dash)
+    (assert-eq (cells-len dash) 3 "dash inheritance crosses source arenas as numbers, never source offsets")
+    (assert-eq (cells-at dash 0) 1024 "one source unit")
+    (assert-eq (cells-at dash 1) 2048 "two source units")
+    (assert-eq (cells-at dash 2) 3072 "three source units")))

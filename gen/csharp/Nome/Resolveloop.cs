@@ -86,8 +86,29 @@ public static class Resolveloop {
     public static int RsDiscoverImage() {
         return 26;
     }
-    public static int RsDiscoverAsset(nome.Port.Cells info, byte[] @base) {
-        return Svgresolve.SrDiscover(info, 0, @base, 0, nome.Port.NewCells(), nome.Port.NewBytes());
+    public static int RsBuildInline() {
+        return 27;
+    }
+    public static int RsLinkImages() {
+        return 28;
+    }
+    public static int RsStaticMode() {
+        return 0;
+    }
+    public static int RsDecodeMode(nome.Port.Cells rows, int i) {
+        if (nome.Port.CellsAt(rows, (i * 7) + 1) == -2) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int RsDiscoverAsset(nome.Port.Cells info, byte[] @base, nome.Port.Cells rows, nome.Port.Bytes names, int i, nome.Port.Cells catalog) {
+        return Svgresolve.SrStep(info, @base, nome.Port.CellsAt(rows, (i * 7) + 1), nome.Port.CellsAt(rows, i * 7), rows, names, catalog);
+    }
+    public static int RsInlineAsset(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells rows, int i, byte[] @base, nome.Port.Cells info, nome.Port.Bytes kind) {
+        return Svgresolve.SrInline(nodes, attrs, text, nome.Port.CellsAt(rows, i * 7), @base, info, kind);
+    }
+    public static int RsLinkAsset(nome.Port.Cells info, nome.Port.Cells catalog) {
+        return Svgresolve.SrFinish(info, catalog);
     }
     public static int RsWantStride() {
         return 7;
@@ -266,6 +287,30 @@ public static class Resolveloop {
         }
         return 0;
     }
+    internal static int RsInlineKey(int el, nome.Port.Bytes @out) {
+        // NUL cannot be a serialized URL; inline handles cannot alias fetches.
+        nome.Port.Bytes digits = nome.Port.NewBytes();
+        int value = el;
+        int k = 0;
+        nome.Port.BytesPush(@out, 0);
+        nome.Port.BytesPush(@out, 115);
+        nome.Port.BytesPush(@out, 118);
+        nome.Port.BytesPush(@out, 103);
+        nome.Port.BytesPush(@out, 58);
+        if (value == 0) {
+            nome.Port.BytesPush(@out, 48);
+        }
+        while (value > 0) {
+            nome.Port.BytesPush(digits, 48 + (value % 10));
+            value = value / 10;
+        }
+        k = nome.Port.BytesLen(digits);
+        while (k > 0) {
+            k -= 1;
+            nome.Port.BytesPush(@out, nome.Port.BytesAt(digits, k));
+        }
+        return 0;
+    }
     public static int RsImagePlan(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells els, nome.Port.Cells medium, nome.Port.Cells ctx, int viewport, int dpr, byte[] @base, nome.Port.Cells rows, nome.Port.Bytes names) {
         nome.Port.CellsDrop(rows, 0);
         nome.Port.BytesDrop(names, 0);
@@ -281,6 +326,11 @@ public static class Resolveloop {
                         Resolveplan.RpWant(rows, names, nome.Port.BytesBlob(url), el, -1, 0, 0, den);
                     }
                 }
+            }
+            if (Svginline.SlRoot(nodes, el) == 1) {
+                nome.Port.Bytes key = nome.Port.NewBytes();
+                RsInlineKey(el, key);
+                Resolveplan.RpWant(rows, names, nome.Port.BytesBlob(key), el, -3, 0, 0, 1000000);
             }
             i += 1;
         }
@@ -400,17 +450,23 @@ public static class Resolveloop {
             if ((phase == 2) || (phase == 3) || (phase == 6)) {
                 if (i < n) {
                     RsUrlOf(rows, names, i, 7, url);
+                    if ((phase == 2) && (nome.Port.CellsAt(rows, (i * 7) + 1) == -3)) {
+                        return RsCommand(st, RsBuildInline());
+                    }
                     return RsCommand(st, RsLookupImage());
                 }
                 if (phase == 2) {
                     return RsCommand(st, RsBatchImages());
                 }
                 if (phase == 3) {
-                    RsPhase(st, 5);
+                    RsPhase(st, 4);
                 }
                 if (phase == 6) {
                     RsNextCss(st);
                 }
+            }
+            if (phase == 4) {
+                return RsCommand(st, RsLinkImages());
             }
             if (phase == 5) {
                 int pseudo = nome.Port.CellsAt(st, 7);
@@ -481,18 +537,28 @@ public static class Resolveloop {
         if (cmd == RsPlanImages()) {
             RsPhase(st, 2);
         }
+        if (cmd == RsBuildInline()) {
+            RsAdvance(st);
+        }
+        if (cmd == RsLinkImages()) {
+            RsPhase(st, 5);
+        }
         if (cmd == RsLookupImage()) {
             if (result == 1) {
                 if (phase == 2) {
                     RsAdvance(st);
                 } else if (phase == 3) {
-                    RsCommand(st, RsAttachImage());
+                    if (nome.Port.CellsAt(rows, (i * 7) + 1) == -2) {
+                        RsCommand(st, RsDiscoverImage());
+                    } else {
+                        RsCommand(st, RsAttachImage());
+                    }
                 } else if (nome.Port.CellsAt(rows, (i * 7) + 4) >= 0) {
                     RsCommand(st, RsAttachCssDensity());
                 } else {
                     RsCommand(st, RsAttachCss());
                 }
-            } else if (phase == 3) {
+            } else if ((phase == 3) && (nome.Port.CellsAt(rows, (i * 7) + 1) != -2)) {
                 RsAdvance(st);
             } else {
                 int duplicate = 0;
@@ -535,7 +601,10 @@ public static class Resolveloop {
             RsPhase(st, 6);
         }
         if (cmd == RsDecodeImage()) {
-            if (nome.Port.CellsAt(rows, (i * 7) + 4) >= 0) {
+            if (phase == 3) {
+                RsCount(st);
+                RsCommand(st, RsDiscoverImage());
+            } else if (nome.Port.CellsAt(rows, (i * 7) + 4) >= 0) {
                 RsCommand(st, RsAttachCssDensity());
             } else {
                 RsCommand(st, RsAttachCss());

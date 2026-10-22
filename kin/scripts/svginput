@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Production SVG input: four hosts, stored Chrome oracle and PDF vector proof."""
-import argparse, json, re, runpy, tempfile
+import argparse, json, os, re, runpy, shutil, tempfile
 from pathlib import Path
 api=runpy.run_path(str(Path(__file__).with_name('acceptance')),run_name='svg_input_api')
 p=argparse.ArgumentParser(description=__doc__)
@@ -12,11 +12,19 @@ temp=tempfile.TemporaryDirectory(prefix='nome-svg-input-') if not args.output el
 work=Path(temp.name) if temp else args.output.resolve();work.mkdir(parents=True,exist_ok=True)
 manifest=json.loads((api['CORPUS']/'manifest.json').read_text())
 reference=json.loads(api['REFERENCE'].read_text());api['lint'](manifest)
+assert shutil.which('curl'),'HTTP fixture checks require curl'
 server=api['FixtureServer']()
+served=[]
+class Recording(server.http.RequestHandlerClass):
+    def do_GET(self):
+        served.append(self.path.split('?',1)[0]);super().do_GET()
+server.http.RequestHandlerClass=Recording
+os.environ['NOME_SVG_HTTP']='1';os.environ['NOME_SVG_CACHE_TEST']='1'
 # Functions loaded through runpy keep their original globals dictionary.
 api['nome_pdf'].__globals__['BASE_URL']=server.origin
 try:
-    for name,forms,invocations in [('invoice-svg-logo',1,1)]:
+    for name,forms,invocations in [('invoice-svg-logo',1,1),('invoice-svg-sprites',2,4)]:
+        start=len(served)
         document=next(d for d in manifest['documents'] if d['id']==name)
         folder=work/name;folder.mkdir(exist_ok=True);first=None
         for host in ('go','rust','java','csharp'):
@@ -30,7 +38,7 @@ try:
         assert len(re.findall(rb'\sDo\s',plain))==invocations,'wrong Form invocation count'
         for operator in (rb'\sm\s',rb'\sl\s',rb'\sf\s'):
             assert re.search(operator,plain),'missing native PDF path operator'
-        assert re.search(rb'\sc\s',plain),'missing native cubic'
+        if name=='invoice-svg-logo':assert re.search(rb'\sc\s',plain),'missing native cubic'
         actual={'pages':api['page_count'](folder/'go.pdf'),'words':api['pdf_words'](folder/'go.pdf'),
                 'rasters':api['raster'](folder/'go.pdf',folder/'actual',manifest['raster']),
                 'regions':api['regions'](folder/'go.pdf',folder/'actual',document)}
@@ -40,8 +48,26 @@ try:
         result['failures']+=failures;result['regions']=scores
         (folder/'results.json').write_text(json.dumps(result,indent=2)+'\n')
         assert not result['failures'],result
-        print(f'  PASS {name}: four identical PDFs, {forms} Form(s), {invocations} Do, zero Image XObjects; Chrome whole page + RGB',flush=True)
+        asset='/assets/svg/'+('logo.svg' if name=='invoice-svg-logo' else 'sprite.svg')
+        assert served[start:].count(asset)>=16,'missing loopback HTTP or warm/reordered jobs'
+        print(f'  PASS {name}: four identical PDFs, {forms} Form(s), {invocations} Do, zero Image XObjects; Chrome whole page + RGB; warm/reordered engine and loopback HTTP',flush=True)
         print('  scores:',result,flush=True)
+    synthetic=work/'aliases.html'
+    synthetic.write_text('<style>@page{size:300px 200px;margin:0}body{margin:0}img{display:block;width:80px;height:40px}</style>'+''.join('<img src="assets/svg/logo.svg?alias='+str(i)+'">' for i in range(3)))
+    expected=None
+    for mode in ('serial','parallel'):
+        os.environ['NOME_TASKS']=mode
+        for host in ('go','rust','java','csharp'):
+            binary=drivers/('render-java' if host=='java' else 'driver-'+host)
+            stream=api['run']([binary,'--stage=render','--base='+server.origin+'/', '--root='+str(api['CORPUS']),synthetic]).split()
+            pdf=bytes(map(int,stream[1:]));assert len(pdf)==int(stream[0])
+            if expected is None:expected=pdf
+            else:assert pdf==expected,'SVG cache/Task mismatch in '+host+' '+mode
+    aliases=work/'aliases.pdf';aliases.write_bytes(expected)
+    qdf=work/'aliases-operators.pdf';api['run'](['qpdf','--check',aliases]);api['run'](['qpdf','--qdf','--object-streams=disable',aliases,qdf]);plain=qdf.read_bytes()
+    assert b'/Subtype /Image' not in plain and len(re.findall(rb'/Subtype\s+/Form\b',plain))==1
+    assert len(re.findall(rb'\sDo\s',plain))==3
+    print('  PASS aliases: four hosts x serial/parallel, warm/reordered engines, one Form/three Do, actual HTTP bytes',flush=True)
 finally:
     server.close()
     if temp:temp.cleanup()

@@ -17,6 +17,7 @@ use crate::nome::sheet::*;
 use crate::nome::srcset::*;
 use crate::nome::supports::*;
 use crate::nome::svgasset::*;
+use crate::nome::svgcache::*;
 use crate::nome::tags::*;
 use crate::nome::woff::*;
 
@@ -545,6 +546,24 @@ pub fn rp_image(b: &[u8], mut info: &mut crate::port::Cells, mut kind: &mut Vec<
     }
     return 0;
 }
+pub fn rp_image_cached(b: &[u8], identity: &[u8], base: &[u8], mode: i32, mut cache: &mut crate::port::Cells, mut info: &mut crate::port::Cells, mut kind: &mut Vec<u8>) -> i32 {
+    if (pr_signature(b) == 1) || (jg_start(b) >= 0) {
+        return rp_image(b, info, kind);
+    }
+    let result: i32 = sc_read(cache, identity, base, mode, b, info);
+    if result > 0 {
+        crate::port::bytes_push(kind, 115);
+        crate::port::bytes_push(kind, 118);
+        crate::port::bytes_push(kind, 103);
+        return result;
+    }
+    let mut i: i32 = 0;
+    while i < 6 {
+        crate::port::cells_push(info, 0);
+        i += 1;
+    }
+    return 0;
+}
 pub fn rp_vector(info: &mut crate::port::Cells, mut out: &mut Vec<u8>) -> i32 {
     if crate::port::cells_len(info) >= 12 {
         sa_encode(info, out);
@@ -592,14 +611,34 @@ pub fn rp_natural(info: &mut crate::port::Cells, kind: &[u8], density: i32, el: 
     }
     return 0;
 }
-pub fn rp_image_head(info: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+pub fn rp_image_head(info: &mut crate::port::Cells, kind: &[u8], mut out: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_push(out, crate::port::cells_at(info, 0));
+    crate::port::cells_push(out, crate::port::cells_at(info, 1));
+    crate::port::cells_push(out, crate::port::blob_len(kind));
+    let mut i: i32 = 0;
+    while i < crate::port::blob_len(kind) {
+        crate::port::cells_push(out, crate::port::blob_u8(kind, i));
+        i += 1;
+    }
     if crate::port::cells_len(info) >= 12 {
         sa_copy(info, 0, crate::port::cells_len(info), out);
     }
     return 0;
 }
-pub fn rp_image_unhead(head: &mut crate::port::Cells, mut info: &mut crate::port::Cells) -> i32 {
-    let start: i32 = 3 + crate::port::cells_at(head, 2);
+pub fn rp_image_unhead(head: &mut crate::port::Cells, mut info: &mut crate::port::Cells, mut kind: &mut Vec<u8>) -> i32 {
+    if crate::port::cells_len(head) < 3 {
+        return 0;
+    }
+    let n: i32 = crate::port::cells_at(head, 2);
+    if (n < 0) || (n > (crate::port::cells_len(head) - 3)) {
+        return 0;
+    }
+    let start: i32 = 3 + n;
+    let mut i: i32 = 0;
+    while i < n {
+        crate::port::bytes_push(kind, crate::port::cells_at(head, i + 3));
+        i += 1;
+    }
     if start < crate::port::cells_len(head) {
         sa_copy(head, start, crate::port::cells_len(head) - start, info);
     } else {
@@ -610,7 +649,10 @@ pub fn rp_image_unhead(head: &mut crate::port::Cells, mut info: &mut crate::port
         crate::port::cells_push(info, crate::port::cells_at(head, 0));
         crate::port::cells_push(info, crate::port::cells_at(head, 1));
     }
-    return 0;
+    if crate::port::cells_len(info) < 2 {
+        return 0;
+    }
+    return 1;
 }
 pub fn rp_font_raw() -> i32 {
     return 2;

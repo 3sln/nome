@@ -13,6 +13,98 @@ public final class Svgasset {
         }
         return 0;
     }
+    public static int saBodySize(nome.Port.Cells asset) {
+        if (nome.Port.cellsLen(asset) < 12) {
+            return -1;
+        }
+        int at = 12;
+        int i = 7;
+        while (i < 12) {
+            int n = nome.Port.cellsAt(asset, i);
+            if ((n < 0) || (n > (nome.Port.cellsLen(asset) - at))) {
+                return -1;
+            }
+            at += n;
+            i += 1;
+        }
+        return at;
+    }
+    public static int saSourceSize(nome.Port.Cells asset) {
+        int at = saBodySize(asset);
+        if (at < 0) {
+            return -1;
+        }
+        if (at == nome.Port.cellsLen(asset)) {
+            return at;
+        }
+        if (nome.Port.cellsAt(asset, at) == -92831) {
+            return at;
+        }
+        if (((at + 1) >= nome.Port.cellsLen(asset)) || (nome.Port.cellsAt(asset, at) != Svgindex.sxMagic())) {
+            return -1;
+        }
+        int n = nome.Port.cellsAt(asset, at + 1);
+        if ((n < 0) || (n > (((nome.Port.cellsLen(asset) - at) - 2) / 2))) {
+            return -1;
+        }
+        return at + 2 + (n * 2);
+    }
+    public static int saContextAt(nome.Port.Cells asset) {
+        int at = saSourceSize(asset);
+        if ((at < 0) || ((at + 3) >= nome.Port.cellsLen(asset))) {
+            return -1;
+        }
+        if (nome.Port.cellsAt(asset, at) != -92831) {
+            return -1;
+        }
+        if ((nome.Port.cellsAt(asset, at + 1) < 0) || (nome.Port.cellsAt(asset, at + 1) > 1)) {
+            return -1;
+        }
+        int n = nome.Port.cellsAt(asset, at + 2);
+        int count = 0;
+        int pos = 0;
+        if ((n < 0) || (n > ((nome.Port.cellsLen(asset) - at) - 4))) {
+            return -1;
+        }
+        pos = at + 3 + n;
+        while (count < 3) {
+            if (pos >= nome.Port.cellsLen(asset)) {
+                return -1;
+            }
+            int size = nome.Port.cellsAt(asset, pos);
+            if ((size < 0) || (size > ((nome.Port.cellsLen(asset) - pos) - 1))) {
+                return -1;
+            }
+            pos = pos + 1 + size;
+            count += 1;
+        }
+        if (pos != nome.Port.cellsLen(asset)) {
+            return -1;
+        }
+        return at;
+    }
+    public static int saContextSet(nome.Port.Cells asset, int mode, byte[] base, nome.Port.Cells catalog, nome.Port.Cells edges, nome.Port.Cells variants) {
+        int at = saSourceSize(asset);
+        if ((at < 0) || ((nome.Port.blobLen(base) > 4096) || ((at + 6 + nome.Port.blobLen(base) + nome.Port.cellsLen(catalog) + nome.Port.cellsLen(edges) + nome.Port.cellsLen(variants)) > 16777216))) {
+            return 0;
+        }
+        nome.Port.cellsDrop(asset, at);
+        nome.Port.cellsPush(asset, -92831);
+        nome.Port.cellsPush(asset, mode);
+        nome.Port.cellsPush(asset, nome.Port.blobLen(base));
+        int i = 0;
+        while (i < nome.Port.blobLen(base)) {
+            nome.Port.cellsPush(asset, nome.Port.blobU8(base, i));
+            i += 1;
+        }
+        nome.Port.cellsPush(asset, nome.Port.cellsLen(catalog));
+        saCopy(catalog, 0, nome.Port.cellsLen(catalog), asset);
+        nome.Port.cellsPush(asset, nome.Port.cellsLen(edges));
+        saCopy(edges, 0, nome.Port.cellsLen(edges), asset);
+        nome.Port.cellsPush(asset, nome.Port.cellsLen(variants));
+        saCopy(variants, 0, nome.Port.cellsLen(variants), asset);
+        return 1;
+    }
     public static int saPack(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int root, nome.Port.Cells out) {
         nome.Port.cellsDrop(out, 0);
         nome.Port.Cells styles = nome.Port.newCells();
@@ -71,6 +163,11 @@ public final class Svgasset {
         saCopy(text, 0, nome.Port.cellsLen(text), out);
         saCopy(styles, 0, nome.Port.cellsLen(styles), out);
         saCopy(values, 0, nome.Port.cellsLen(values), out);
+        Svgindex.sxBuild(nodes, attrs, text, out);
+        if (nome.Port.cellsLen(out) > 4194304) {
+            nome.Port.cellsDrop(out, 0);
+            return 0;
+        }
         return 1;
     }
     public static int saRead(byte[] b, nome.Port.Cells out) {
@@ -91,16 +188,11 @@ public final class Svgasset {
         if (nome.Port.cellsLen(asset) < 12) {
             return -1;
         }
-        int i = 7;
-        int at = 12;
-        while (i < 12) {
-            if ((nome.Port.cellsAt(asset, i) < 0) || (nome.Port.cellsAt(asset, i) > (nome.Port.cellsLen(asset) - at))) {
-                return -1;
-            }
-            at += nome.Port.cellsAt(asset, i);
-            i += 1;
+        int end = saSourceSize(asset);
+        if (end < 0) {
+            return -1;
         }
-        if (at != nome.Port.cellsLen(asset)) {
+        if ((end != nome.Port.cellsLen(asset)) && (saContextAt(asset) < 0)) {
             return -1;
         }
         nome.Port.cellsDrop(nodes, 0);
@@ -139,7 +231,7 @@ public final class Svgasset {
     }
     public static int saDecode(byte[] b, nome.Port.Cells out) {
         nome.Port.cellsDrop(out, 0);
-        if ((nome.Port.blobLen(b) > 16777216) || ((nome.Port.blobLen(b) % 4) != 0)) {
+        if ((nome.Port.blobLen(b) > 67108864) || ((nome.Port.blobLen(b) % 4) != 0)) {
             return 0;
         }
         int i = 0;

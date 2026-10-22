@@ -90,6 +90,7 @@
                                   dp-caption-side lp-inside lp-outside cp-top
                                   cp-bottom]]
             [nome.replacedsize :refer [nr-put]]
+            [nome.svginline :refer [sl-root]]
             [nome.background :refer [bg-fit]]
             [nome.sizing :refer [sz-is-auto sz-auto sz-replaced sz-replaced-height]]
             [nome.wm :refer [wm-physical wm-ltr wm-rtl lg-inline-start
@@ -929,6 +930,7 @@
     (comment "computing to `none` irrespective of CSS rules, written after")
     (comment "the cascade's answer because overriding it is the point.")
     (cells-set disp (+ base (dp-replaced)) (un-effective un cn rep))
+    (if (== (sl-root nodes el) 1) (cells-set disp (+ base (dp-replaced)) (un-replaced)))
     (if (== (un-forces-none cn rep) 1)
       (cells-set disp (+ base (dp-outer)) (ot-none)))
     (comment "A RUNNING ELEMENT GENERATES NO BOX WHERE IT IS (D1111).")

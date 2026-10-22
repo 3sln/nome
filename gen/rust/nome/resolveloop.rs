@@ -9,6 +9,7 @@ use crate::nome::resolveplan::*;
 use crate::nome::selectors::*;
 use crate::nome::sheet::*;
 use crate::nome::substitute::*;
+use crate::nome::svginline::*;
 use crate::nome::svgresolve::*;
 use crate::nome::tags::*;
 
@@ -93,8 +94,29 @@ pub fn rs_append_face() -> i32 {
 pub fn rs_discover_image() -> i32 {
     return 26;
 }
-pub fn rs_discover_asset(info: &mut crate::port::Cells, base: &[u8]) -> i32 {
-    return sr_discover(info, 0, base, 0, &mut crate::port::Cells::new(), &mut Vec::<u8>::new());
+pub fn rs_build_inline() -> i32 {
+    return 27;
+}
+pub fn rs_link_images() -> i32 {
+    return 28;
+}
+pub fn rs_static_mode() -> i32 {
+    return 0;
+}
+pub fn rs_decode_mode(rows: &mut crate::port::Cells, i: i32) -> i32 {
+    if crate::port::cells_at(rows, (i * 7) + 1) == -2 {
+        return 1;
+    }
+    return 0;
+}
+pub fn rs_discover_asset(mut info: &mut crate::port::Cells, base: &[u8], mut rows: &mut crate::port::Cells, mut names: &mut Vec<u8>, i: i32, mut catalog: &mut crate::port::Cells) -> i32 {
+    return sr_step(info, base, crate::port::cells_at(rows, (i * 7) + 1), crate::port::cells_at(rows, i * 7), rows, names, catalog);
+}
+pub fn rs_inline_asset(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, rows: &mut crate::port::Cells, i: i32, base: &[u8], mut info: &mut crate::port::Cells, mut kind: &mut Vec<u8>) -> i32 {
+    return sr_inline(nodes, attrs, text, crate::port::cells_at(rows, i * 7), base, info, kind);
+}
+pub fn rs_link_asset(mut info: &mut crate::port::Cells, catalog: &mut crate::port::Cells) -> i32 {
+    return sr_finish(info, catalog);
 }
 pub fn rs_want_stride() -> i32 {
     return 7;
@@ -273,6 +295,30 @@ pub fn rs_imported(mut st: &mut crate::port::Cells, mut cache: &mut crate::port:
     }
     return 0;
 }
+pub(crate) fn rs_inline_key(el: i32, mut out: &mut Vec<u8>) -> i32 {
+    // NUL cannot be a serialized URL; inline handles cannot alias fetches.
+    let digits: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let mut value: i32 = el;
+    let mut k: i32 = 0;
+    crate::port::bytes_push(out, 0);
+    crate::port::bytes_push(out, 115);
+    crate::port::bytes_push(out, 118);
+    crate::port::bytes_push(out, 103);
+    crate::port::bytes_push(out, 58);
+    if value == 0 {
+        crate::port::bytes_push(out, 48);
+    }
+    while value > 0 {
+        crate::port::bytes_push(digits, 48 + (value % 10));
+        value = value / 10;
+    }
+    k = (digits).len() as i32;
+    while k > 0 {
+        k -= 1;
+        crate::port::bytes_push(out, (digits)[(k) as usize] as i32);
+    }
+    return 0;
+}
 pub fn rs_image_plan(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, els: &mut crate::port::Cells, medium: &mut crate::port::Cells, ctx: &mut crate::port::Cells, viewport: i32, dpr: i32, base: &[u8], mut rows: &mut crate::port::Cells, mut names: &mut Vec<u8>) -> i32 {
     crate::port::cells_drop(rows, 0);
     crate::port::bytes_drop(names, 0);
@@ -288,6 +334,11 @@ pub fn rs_image_plan(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Ce
                     rp_want(rows, names, &(url)[..], el, -1, 0, 0, den);
                 }
             }
+        }
+        if sl_root(nodes, el) == 1 {
+            let key: &mut Vec<u8> = &mut Vec::<u8>::new();
+            rs_inline_key(el, key);
+            rp_want(rows, names, &(key)[..], el, -3, 0, 0, 1000000);
         }
         i += 1;
     }
@@ -407,17 +458,23 @@ pub fn rs_next(mut st: &mut crate::port::Cells, sheets: i32, mut rows: &mut crat
         if (phase == 2) || (phase == 3) || (phase == 6) {
             if i < n {
                 rs_url_of(rows, names, i, 7, url);
+                if (phase == 2) && (crate::port::cells_at(rows, (i * 7) + 1) == -3) {
+                    return rs_command(st, rs_build_inline());
+                }
                 return rs_command(st, rs_lookup_image());
             }
             if phase == 2 {
                 return rs_command(st, rs_batch_images());
             }
             if phase == 3 {
-                rs_phase(st, 5);
+                rs_phase(st, 4);
             }
             if phase == 6 {
                 rs_next_css(st);
             }
+        }
+        if phase == 4 {
+            return rs_command(st, rs_link_images());
         }
         if phase == 5 {
             let pseudo: i32 = crate::port::cells_at(st, 7);
@@ -488,18 +545,28 @@ pub fn rs_apply(mut st: &mut crate::port::Cells, rows: &mut crate::port::Cells, 
     if cmd == rs_plan_images() {
         rs_phase(st, 2);
     }
+    if cmd == rs_build_inline() {
+        rs_advance(st);
+    }
+    if cmd == rs_link_images() {
+        rs_phase(st, 5);
+    }
     if cmd == rs_lookup_image() {
         if result == 1 {
             if phase == 2 {
                 rs_advance(st);
             } else if phase == 3 {
-                rs_command(st, rs_attach_image());
+                if crate::port::cells_at(rows, (i * 7) + 1) == -2 {
+                    rs_command(st, rs_discover_image());
+                } else {
+                    rs_command(st, rs_attach_image());
+                }
             } else if crate::port::cells_at(rows, (i * 7) + 4) >= 0 {
                 rs_command(st, rs_attach_css_density());
             } else {
                 rs_command(st, rs_attach_css());
             }
-        } else if phase == 3 {
+        } else if (phase == 3) && (crate::port::cells_at(rows, (i * 7) + 1) != -2) {
             rs_advance(st);
         } else {
             let mut duplicate: i32 = 0;
@@ -542,7 +609,10 @@ pub fn rs_apply(mut st: &mut crate::port::Cells, rows: &mut crate::port::Cells, 
         rs_phase(st, 6);
     }
     if cmd == rs_decode_image() {
-        if crate::port::cells_at(rows, (i * 7) + 4) >= 0 {
+        if phase == 3 {
+            rs_count(st);
+            rs_command(st, rs_discover_image());
+        } else if crate::port::cells_at(rows, (i * 7) + 4) >= 0 {
             rs_command(st, rs_attach_css_density());
         } else {
             rs_command(st, rs_attach_css());

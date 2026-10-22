@@ -29,6 +29,7 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"sync"
 
 	"nome/annot"
 	"nome/conform"
@@ -677,11 +678,12 @@ func (c *Config) Expander(name string, fn Expander, token ...string) *Config {
 	return c
 }
 
-// An Engine holds the ports and the registry. It is a value: its registry
-// does not change after construction.
+// Engine keeps an immutable registry and synchronized parsed-asset storage.
 type Engine struct {
-	cfg    *Config
-	byName map[string]Expander
+	svgMu    sync.Mutex
+	svgCache *port.Cells
+	cfg      *Config
+	byName   map[string]Expander
 }
 
 // New builds an engine from a config. The config is copied, so that an
@@ -817,10 +819,7 @@ func (c *Config) SettingOf(kind int32) int32 {
 // can see it. Per process, and the last engine built wins, which 5.5 says
 // plainly: an embedder that wants two configurations at once wants two threads.
 func New(cfg *Config) *Engine {
-	// THE NIL CHECK COMES FIRST, and it did not: the settings loop was added above
-	// it and `New(nil)` -- a documented entry point, and the first line of
-	// `bb engine` -- panicked on the range. A default is only a default if nothing
-	// reads the argument before it is supplied.
+	// Default the config before installing its settings.
 	if cfg == nil {
 		cfg = NewConfig()
 	}
@@ -830,7 +829,7 @@ func New(cfg *Config) *Engine {
 	copied := *cfg
 	copied.expanders = append([]registration(nil), cfg.expanders...)
 	copied.resolvers = append([]schemeResolver(nil), cfg.resolvers...)
-	e := &Engine{cfg: &copied, byName: map[string]Expander{}}
+	e := &Engine{cfg: &copied, byName: map[string]Expander{}, svgCache: port.NewCells()}
 	for _, r := range copied.expanders {
 		e.byName[r.name] = r.fn
 	}

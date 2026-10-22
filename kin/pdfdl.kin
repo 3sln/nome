@@ -1938,14 +1938,21 @@
       (do (cells-push out 46) (set k 0)
           (while (< k count) (do (cells-push out (+ 48 (cells-at digits k))) (set k (+ k 1))))))) (return 0))
 
-(defn ^I32 pd-vector-form [^Cells images ^I32 id ^Cells tape ^:mut ^Cells out ^:mut ^Cells xref]
+(defn ^I32 pd-vector-form [^Cells images ^I32 id ^Cells xobjects ^Cells tape ^:mut ^Cells out ^:mut ^Cells xref]
   (let [^Cells body (new-cells) ^I32 w (pd-image-cell images id 2) ^I32 h (pd-image-cell images id 3)]
     (if (or (<= w 0) (<= h 0)) (return -1))
-    (pd-ops tape h (new-cells) 0 0 (new-cells) body (new-cells) (new-cells) 0 (new-cells))
+    (pd-ops tape h images 0 0 (new-cells) body (new-cells) (new-cells) 0 (new-cells))
     (let [^I32 obj (pw-open out xref)]
       (pw-dict-open out) (pw-space out) (pd-n-form out) (pw-space out)
-      (pw-array-open out) (pw-int out 0) (pw-space out) (pw-int out 0) (pw-space out)
-      (pw-lu out w) (pw-space out) (pw-lu out h) (pw-array-close out) (pw-space out)
+      (pw-array-open out)
+      (if (== (pd-image-cell images id 7) -1)
+        (do (pw-lu out (pd-image-cell images id 9)) (pw-space out)
+            (pw-lu out (- h (pd-image-cell images id 12))) (pw-space out)
+            (pw-lu out (pd-image-cell images id 11)) (pw-space out)
+            (pw-lu out (- h (pd-image-cell images id 10))))
+        (do (pw-int out 0) (pw-space out) (pw-int out 0) (pw-space out)
+            (pw-lu out w) (pw-space out) (pw-lu out h)))
+      (pw-array-close out) (pw-space out)
       (comment "Map the viewport's point rectangle onto an image's unit square.")
       (cells-push out 47) (cells-push out 77) (cells-push out 97) (cells-push out 116)
       (cells-push out 114) (cells-push out 105) (cells-push out 120) (pw-space out)
@@ -1954,11 +1961,23 @@
       (pw-space out) (pw-int out 0) (pw-space out) (pw-int out 0) (pw-space out)
       (pd-form-scale out h)
       (pw-space out) (pw-int out 0) (pw-space out) (pw-int out 0) (pw-array-close out) (pw-space out)
-      (pd-n-resources out) (pw-dict-open out) (pw-dict-close out) (pw-space out)
+      (pd-n-resources out) (pw-dict-open out)
+      (let [^:mut ^I32 at 0 ^Cells named (new-cells)]
+        (while (< at (cells-len tape))
+          (do (if (== (dl-op tape at) (dl-image))
+                (let [^I32 picture (dl-image-id tape at) ^I32 object (pd-xobject-of xobjects picture) ^:mut ^I32 seen 0 ^:mut ^I32 j 0]
+                  (if (< object 0) (return -1))
+                  (while (< j (cells-len named)) (do (if (== (cells-at named j) picture) (set seen 1)) (set j (+ j 1))))
+                  (if (== seen 0)
+                    (do (if (== (cells-len named) 0) (do (pd-n-xobject out) (pw-space out) (pw-dict-open out)))
+                        (pw-space out) (pd-image-name out picture) (pw-space out) (pw-ref out object) (cells-push named picture)))))
+              (set at (dl-next tape at))))
+        (if (> (cells-len named) 0) (do (pw-space out) (pw-dict-close out))))
+      (pw-dict-close out) (pw-space out)
       (pd-n-length out) (pw-space out) (pw-int out (cells-len body)) (pw-space out) (pw-dict-close out) (pw-line out)
       (pw-stream out body) (pw-close out) (return obj))))
 
-(defn ^I32 pd-xobject [^Cells images ^I32 id ^Cells body ^Cells palette
+(defn ^I32 pd-xobject [^Cells images ^I32 id ^Cells xobjects ^Cells body ^Cells palette
                        ^Cells mask ^:mut ^Cells none ^:mut ^Cells out
                        ^:mut ^Cells xref]
   (comment "One image's XObject by the writer its kind names. Answers the")
@@ -1974,7 +1993,7 @@
   (comment "which is what §11.6.5.3 requires of one -- and then the colour,")
   (comment "naming it with `/SMask`. `none` is an arena this empties to be")
   (comment "the mask's absent palette.")
-  (if (== (pd-image-cell images id 6) (pd-kind-vector)) (return (pd-vector-form images id body out xref)))
+  (if (== (pd-image-cell images id 6) (pd-kind-vector)) (return (pd-vector-form images id xobjects body out xref)))
   (if (!= (pd-image-cell images id 6) (pd-kind-jpeg))
     (let [^:mut ^I32 smask -1
           ^:mut ^I32 predictor (pi-png-predictor)]
@@ -2739,14 +2758,11 @@
               (let [^I32 at (pd-image-cell images id 0)
                     ^I32 many (pd-image-cell images id 1)]
                 (pd-copy buf imgbytes at many)
-                (pd-copy pbuf imgbytes (pd-image-cell images id 8)
-                         (pd-image-cell images id 9))
-                (comment "THE MASK'S BYTES IN `zout`, which is free until the")
-                (comment "content streams below compress into it; `ztmp` is")
-                (comment "the empty palette a mask has.")
-                (pd-copy zout imgbytes (pd-image-cell images id 10)
-                         (pd-image-cell images id 11))
-                (let [^I32 obj (pd-xobject images id buf pbuf zout ztmp out
+                (if (== (pd-image-cell images id 6) (pd-kind-vector))
+                  (do (cells-drop pbuf 0) (cells-drop zout 0))
+                  (do (pd-copy pbuf imgbytes (pd-image-cell images id 8) (pd-image-cell images id 9))
+                      (pd-copy zout imgbytes (pd-image-cell images id 10) (pd-image-cell images id 11))))
+                (let [^I32 obj (pd-xobject images id xobjects buf pbuf zout ztmp out
                                            xref)]
                   (comment "A PICTURE `pi-jpeg` REFUSES IS NOT NAMED, which")
                   (comment "is a component count with no colour space -- and")

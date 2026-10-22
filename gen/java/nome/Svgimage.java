@@ -57,6 +57,121 @@ public final class Svgimage {
         }
         return 0;
     }
+    public static int siSymbol(nome.Port.Cells commands, int w, int h, nome.Port.Cells bounds, nome.Port.Cells data, nome.Port.Cells rows) {
+        int stride = Pdfdl.pdImageStride();
+        int id = 0;
+        while (id < (nome.Port.cellsLen(rows) / stride)) {
+            int at = id * stride;
+            int same = 1;
+            int k = 0;
+            if ((nome.Port.cellsAt(rows, at + 6) == Pdfdl.pdKindVector()) && (nome.Port.cellsAt(rows, at + 7) == -1)) {
+                if (((nome.Port.cellsAt(rows, at + 2) == w) && (nome.Port.cellsAt(rows, at + 3) == h)) && (nome.Port.cellsAt(rows, at + 1) == nome.Port.cellsLen(commands))) {
+                    while (k < 4) {
+                        if (nome.Port.cellsAt(rows, at + 9 + k) != nome.Port.cellsAt(bounds, k)) {
+                            same = 0;
+                        }
+                        k += 1;
+                    }
+                    k = 0;
+                    while ((same == 1) && (k < nome.Port.cellsLen(commands))) {
+                        if (nome.Port.cellsAt(data, nome.Port.cellsAt(rows, at) + k) != nome.Port.cellsAt(commands, k)) {
+                            same = 0;
+                        }
+                        k += 1;
+                    }
+                    if (same == 1) {
+                        return id;
+                    }
+                }
+            }
+            id += 1;
+        }
+        int offset = nome.Port.cellsLen(data);
+        int j = 13;
+        Svgasset.saCopy(commands, 0, nome.Port.cellsLen(commands), data);
+        nome.Port.cellsPush(rows, offset);
+        nome.Port.cellsPush(rows, nome.Port.cellsLen(commands));
+        nome.Port.cellsPush(rows, w);
+        nome.Port.cellsPush(rows, h);
+        nome.Port.cellsPush(rows, 0);
+        nome.Port.cellsPush(rows, 0);
+        nome.Port.cellsPush(rows, Pdfdl.pdKindVector());
+        nome.Port.cellsPush(rows, -1);
+        nome.Port.cellsPush(rows, 0);
+        Svgasset.saCopy(bounds, 0, 4, rows);
+        while (j < stride) {
+            nome.Port.cellsPush(rows, 0);
+            j += 1;
+        }
+        return id;
+    }
+    public static int siExpand(nome.Port.Cells source, int depth, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells out) {
+        if (depth > 64) {
+            return 0;
+        }
+        int at = 0;
+        while (at < nome.Port.cellsLen(source)) {
+            if (Displaylist.dlOp(source, at) == Displaylist.dlInstance()) {
+                nome.Port.Cells child = nome.Port.newCells();
+                nome.Port.Cells resolved = nome.Port.newCells();
+                nome.Port.Cells bounds = nome.Port.newCells();
+                int w = Displaylist.dlArg(source, at, 0);
+                int h = Displaylist.dlArg(source, at, 1);
+                int n = Displaylist.dlLen(source, at) - 6;
+                if (n < 0) {
+                    return 0;
+                }
+                Svgasset.saCopy(source, at + 4, 4, bounds);
+                Svgasset.saCopy(source, at + 8, n, child);
+                if (siExpand(child, depth + 1, data, rows, resolved) == 0) {
+                    return 0;
+                }
+                int id = siSymbol(resolved, w, h, bounds, data, rows);
+                Displaylist.dlPutImage(out, id, 0, 0, w, h);
+            } else {
+                int next = Displaylist.dlNext(source, at);
+                Svgasset.saCopy(source, at, next - at, out);
+            }
+            at = Displaylist.dlNext(source, at);
+        }
+        return 1;
+    }
+    public static int siParent(nome.Port.Cells commands, int w, int h, int source, int count, nome.Port.Cells data, nome.Port.Cells rows) {
+        int stride = Pdfdl.pdImageStride();
+        int id = 0;
+        while (id < (nome.Port.cellsLen(rows) / stride)) {
+            int at = id * stride;
+            int i = 0;
+            if ((nome.Port.cellsAt(rows, at + 6) == Pdfdl.pdKindVector()) && (nome.Port.cellsAt(rows, at + 7) >= 0)) {
+                if (((nome.Port.cellsAt(rows, at + 2) == w) && (nome.Port.cellsAt(rows, at + 3) == h)) && (nome.Port.cellsAt(rows, at + 1) == nome.Port.cellsLen(commands))) {
+                    while ((i < nome.Port.cellsLen(commands)) && (nome.Port.cellsAt(data, nome.Port.cellsAt(rows, at) + i) == nome.Port.cellsAt(commands, i))) {
+                        i += 1;
+                    }
+                    if (i == nome.Port.cellsLen(commands)) {
+                        return id;
+                    }
+                }
+            }
+            id += 1;
+        }
+        int offset = nome.Port.cellsLen(data);
+        int j = 9;
+        Svgasset.saCopy(commands, 0, nome.Port.cellsLen(commands), data);
+        nome.Port.cellsPush(rows, offset);
+        nome.Port.cellsPush(rows, nome.Port.cellsLen(commands));
+        nome.Port.cellsPush(rows, w);
+        nome.Port.cellsPush(rows, h);
+        nome.Port.cellsPush(rows, 0);
+        nome.Port.cellsPush(rows, 0);
+        nome.Port.cellsPush(rows, Pdfdl.pdKindVector());
+        nome.Port.cellsPush(rows, source);
+        nome.Port.cellsPush(rows, count);
+        while (j < stride) {
+            nome.Port.cellsPush(rows, 0);
+            j += 1;
+        }
+        return id;
+    }
     public static int siVariants(nome.Port.Cells tape, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells prepared) {
         int at = 0;
         int stride = Pdfdl.pdImageStride();
@@ -83,25 +198,12 @@ public final class Svgimage {
                         }
                         if (variant < 0) {
                             nome.Port.Cells resolved = nome.Port.newCells();
-                            int offset = nome.Port.cellsLen(data);
+                            nome.Port.Cells expanded = nome.Port.newCells();
                             int ready = siPrepared(prepared, id, w, h);
                             if (ready >= 0) {
                                 Svgasset.saCopy(prepared, ready + 4, nome.Port.cellsAt(prepared, ready + 3), resolved);
-                                variant = nome.Port.cellsLen(rows) / stride;
-                                Svgasset.saCopy(resolved, 0, nome.Port.cellsLen(resolved), data);
-                                nome.Port.cellsPush(rows, offset);
-                                nome.Port.cellsPush(rows, nome.Port.cellsLen(resolved));
-                                nome.Port.cellsPush(rows, w);
-                                nome.Port.cellsPush(rows, h);
-                                nome.Port.cellsPush(rows, 0);
-                                nome.Port.cellsPush(rows, 0);
-                                nome.Port.cellsPush(rows, Pdfdl.pdKindVector());
-                                nome.Port.cellsPush(rows, source);
-                                nome.Port.cellsPush(rows, count);
-                                i = 9;
-                                while (i < stride) {
-                                    nome.Port.cellsPush(rows, 0);
-                                    i += 1;
+                                if (siExpand(resolved, 0, data, rows, expanded) == 1) {
+                                    variant = siParent(expanded, w, h, source, count, data, rows);
                                 }
                             }
                         }

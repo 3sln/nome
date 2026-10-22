@@ -857,3 +857,37 @@ func DlPutUntransform(tape *port.Cells) int32 {
 	port.CellsPush(tape, 0)
 	return 1
 }
+
+func DlInstance() int32 {
+	return 15
+}
+
+func DlPutInstance(tape *port.Cells, w int32, h int32, bounds *port.Cells, commands *port.Cells) int32 {
+	port.CellsPush(tape, DlInstance())
+	port.CellsPush(tape, 6+port.CellsLen(commands))
+	port.CellsPush(tape, w)
+	port.CellsPush(tape, h)
+	dlCopy(bounds, tape)
+	dlCopy(commands, tape)
+	return 0
+}
+
+func DlInstanceWidth(tape *port.Cells, at int32) int32 {
+	return DlArg(tape, at, 0)
+}
+
+func DlInstanceHeight(tape *port.Cells, at int32) int32 {
+	return DlArg(tape, at, 1)
+}
+
+func DlInstanceBound(tape *port.Cells, at int32, field int32) int32 {
+	return DlArg(tape, at, field+2)
+}
+
+func DlInstanceCommandsAt(tape *port.Cells, at int32) int32 {
+	return at + 8
+}
+
+func DlInstanceCommandsLen(tape *port.Cells, at int32) int32 {
+	return DlLen(tape, at) - 6
+}

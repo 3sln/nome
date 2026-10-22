@@ -701,6 +701,7 @@ impl Config {
 /// Holds the ports and the registry. A value: its registry does not change
 /// after construction.
 pub struct Engine {
+    svg_cache:std::sync::Mutex<port::Cells>,
     cfg: Config,
     by_name: HashMap<String, Expander>,
 }
@@ -724,7 +725,7 @@ impl Engine {
         for r in cfg.expanders.iter() {
             by_name.insert(r.name.clone(), r.f.clone());
         }
-        Engine { cfg, by_name }
+        Engine { cfg, by_name,svg_cache:std::sync::Mutex::new(port::Cells::new()) }
     }
 }
 
@@ -785,8 +786,9 @@ pub struct Sheet {
     pub url: String,
 }
 
-fn decode_image(bytes:&[u8]) -> Image {
-    let mut info=port::Cells::new(); let mut kind=Vec::new(); resolveplan::rp_image(bytes,&mut info,&mut kind);
+fn decode_image(cache:&std::sync::Mutex<port::Cells>,bytes:&[u8],identity:&[u8],mode:i32) -> Image {
+    let mut info=port::Cells::new(); let mut kind=Vec::new(); let mut state=cache.lock().unwrap_or_else(|poison|poison.into_inner());
+    resolveplan::rp_image_cached(bytes,identity,identity,mode,&mut state,&mut info,&mut kind); drop(state);
     Image {kind:String::from_utf8_lossy(&kind).to_string(),width:port::cells_at(&info,0),height:port::cells_at(&info,1),info,bytes:bytes.to_vec()}
 }
 fn rs_field(text:&Vec<u8>,rows:&port::Cells,k:i32) -> String {
@@ -2375,6 +2377,7 @@ impl Document {
         let base=self.base_url().into_bytes();
         let mut st=port::Cells::new(); let mut cache=port::Cells::new();
         let mut rows=port::Cells::new(); let mut pending=port::Cells::new();
+        let mut svg_sources=port::Cells::new();
         let mut cached=Vec::new(); let mut names=Vec::new(); let mut url=Vec::new();
         let mut raw:Vec<Vec<u8>>=Vec::new(); let mut fetched=Vec::new(); let mut image=0usize;
         resolveloop::rs_begin(&mut st); self.deferred=0;
@@ -2424,15 +2427,22 @@ impl Document {
                 let hit=self.img_by_url.get(&u).copied(); result=hit.is_some() as i32; image=hit.unwrap_or(0);
             } else if cmd==resolveloop::rs_batch_images() {
                 let n=(port::cells_len(&pending)/resolveloop::rs_task_stride()) as usize;
-                let decoded=port::task_run(n,|j|decode_image(&raw[port::cells_at(&pending,j as i32*resolveloop::rs_task_stride()+2) as usize]));
+                let svg_cache=&e.svg_cache;
+                let decoded=port::task_run(n,|j| {let b=j as i32*resolveloop::rs_task_stride(); decode_image(svg_cache,&raw[port::cells_at(&pending,b+2) as usize],rs_field(&names,&pending,b).as_bytes(),resolveloop::rs_static_mode())});
                 for j in 0..n {
                     let b=j as i32*resolveloop::rs_task_stride(); let ix=self.imgs.len();
                     self.imgs.push(decoded[j].clone()); self.img_by_url.insert(rs_field(&names,&pending,b),ix);
                 }
             } else if cmd==resolveloop::rs_decode_image() {
-                image=self.imgs.len(); self.imgs.push(decode_image(&fetched)); self.img_by_url.insert(u,image);
+                image=self.imgs.len(); self.imgs.push(decode_image(&e.svg_cache,&fetched,&url,resolveloop::rs_decode_mode(&mut rows,i as i32))); self.img_by_url.insert(u,image);
             } else if cmd==resolveloop::rs_discover_image() {
-                result=resolveloop::rs_discover_asset(&mut self.imgs[image].info,&url);
+                result=resolveloop::rs_discover_asset(&mut self.imgs[image].info,&url,&mut rows,&mut names,i as i32,&mut svg_sources);
+            } else if cmd==resolveloop::rs_build_inline() {
+                let mut info=port::Cells::new(); let mut kind=Vec::new();
+                resolveloop::rs_inline_asset(&mut self.nodes,&mut self.attrs,&mut self.text,&mut rows,i as i32,&base,&mut info,&mut kind);
+                image=self.imgs.len(); self.imgs.push(Image {width:port::cells_at(&info,0),height:port::cells_at(&info,1),kind:String::from_utf8_lossy(&kind).to_string(),info,bytes:Vec::new()}); self.img_by_url.insert(u,image);
+            } else if cmd==resolveloop::rs_link_images() {
+                for ix in self.images.values() {resolveloop::rs_link_asset(&mut self.imgs[*ix].info,&mut svg_sources);}
             } else if cmd==resolveloop::rs_attach_image() {
                 let b=i as i32*resolveloop::rs_want_stride(); self.images.insert(port::cells_at(&rows,b),image); self.img_density.insert(port::cells_at(&rows,b),port::cells_at(&rows,b+4));
             } else if cmd==resolveloop::rs_attach_css() || cmd==resolveloop::rs_attach_css_density() {
@@ -3464,16 +3474,9 @@ impl Document {
 /// because the gate compares the two byte for byte. D572.
 /// What was read out of an image: its intrinsic size and its kind. Carried
 /// rather than re-derived -- see `sc-image`.
-fn image_head(im: &Image) -> port::Cells {
-    let mut c = port::Cells::new();
-    port::cells_push(&mut c, im.width);
-    port::cells_push(&mut c, im.height);
-    port::cells_push(&mut c, im.kind.len() as i32);
-    for by in im.kind.as_bytes() {
-        port::cells_push(&mut c, *by as i32);
-    }
-    let mut info=im.info.clone(); resolveplan::rp_image_head(&mut info,&mut c);
-    c
+fn image_head(im:&Image) -> port::Cells {
+    let mut c=port::Cells::new(); let mut info=im.info.clone();
+    resolveplan::rp_image_head(&mut info,im.kind.as_bytes(),&mut c); c
 }
 
 fn face_head(f: &Face) -> port::Cells {
@@ -3494,26 +3497,10 @@ fn face_head(f: &Face) -> port::Cells {
 }
 
 /// One image's head read back, or `None` if the section is not one.
-fn image_from_head(c: &mut port::Cells) -> Option<Image> {
-    if port::cells_len(c) < 3 {
-        return None;
-    }
-    let n = port::cells_at(c, 2);
-    if n < 0 || 3 + n > port::cells_len(c) {
-        return None;
-    }
-    let mut b: Vec<u8> = Vec::new();
-    for i in 0..n {
-        b.push(port::cells_at(c, 3 + i) as u8);
-    }
-    let mut info=port::Cells::new(); resolveplan::rp_image_unhead(c,&mut info);
-    Some(Image {
-        info,
-        width: port::cells_at(c, 0),
-        height: port::cells_at(c, 1),
-        bytes: Vec::new(),
-        kind: String::from_utf8_lossy(&b).to_string(),
-    })
+fn image_from_head(c:&mut port::Cells) -> Option<Image> {
+    let mut info=port::Cells::new(); let mut kind=Vec::new();
+    if resolveplan::rp_image_unhead(c,&mut info,&mut kind)==0 {return None;}
+    Some(Image {width:port::cells_at(&info,0),height:port::cells_at(&info,1),info,kind:String::from_utf8_lossy(&kind).to_string(),bytes:Vec::new()})
 }
 
 /// One face's head read back, or `None` if the section is not one.

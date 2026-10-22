@@ -1,0 +1,53 @@
+;; Conservative bounds for already resolved SVG commands, during projection.
+;; Control hulls, native stroke reach and instance bounds stay distinct from
+;; geometric viewports. Clip intersections may tighten, never enlarge, these.
+(ns nome.svgpaintbounds
+  (:require [nome.lang :refer [I32 Cells new-cells]]
+            [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop]]
+            [nome.svgasset :refer [sa-copy]]
+            [nome.vectorpath :refer [vp-transform vp-compose vp-error vp-stroke-pad vp-bounds]]
+            [nome.displaylist :refer [dl-op dl-len dl-next dl-arg dl-curve dl-stroke dl-transform dl-untransform dl-instance]]
+            [kin.lang :refer [defn return let set while if do + - * quot rem < > <= >= == != and or]]))
+(defn ^I32 sb-floor [^I32 v]
+  (if (< v 0) (return (- 0 (quot (+ (- 0 v) 15) 16)))) (return (quot v 16)))
+(defn ^I32 sb-ceil [^I32 v] (return (- 0 (sb-floor (- 0 v)))))
+(defn ^I32 sb-union [^Cells matrix ^Cells bounds ^:mut ^Cells out]
+  (let [^:mut ^I32 corner 0]
+    (while (< corner 4)
+      (let [^:mut ^I32 x (cells-at bounds 0) ^:mut ^I32 y (cells-at bounds 1)]
+        (if (>= corner 2) (set x (cells-at bounds 2))) (if (== (rem corner 2) 1) (set y (cells-at bounds 3)))
+        (let [^I32 tx (vp-transform matrix 0 x y 0) ^I32 ty (vp-transform matrix 0 x y 1)]
+          (if (or (== tx (vp-error)) (== ty (vp-error))) (return 0))
+          (let [^I32 left (sb-floor (- tx 1)) ^I32 top (sb-floor (- ty 1))
+                ^I32 right (sb-ceil (+ tx 1)) ^I32 bottom (sb-ceil (+ ty 1))]
+            (if (< left (cells-at out 0)) (cells-set out 0 left)) (if (< top (cells-at out 1)) (cells-set out 1 top))
+            (if (> right (cells-at out 2)) (cells-set out 2 right)) (if (> bottom (cells-at out 3)) (cells-set out 3 bottom))))
+        (set corner (+ corner 1))))) (return 1))
+(defn ^:pub ^I32 sb-paint-bounds [^Cells tape ^I32 w ^I32 h ^:mut ^Cells out]
+  (cells-drop out 0) (cells-push out 0) (cells-push out 0) (cells-push out w) (cells-push out h)
+  (let [^Cells stack (new-cells) ^:mut ^I32 at 0]
+    (cells-push stack 65536) (cells-push stack 0) (cells-push stack 0) (cells-push stack 65536) (cells-push stack 0) (cells-push stack 0)
+    (while (< at (cells-len tape))
+      (let [^I32 op (dl-op tape at) ^Cells matrix (new-cells)]
+        (sa-copy stack (- (cells-len stack) 6) 6 matrix)
+        (if (== op (dl-transform))
+          (let [^Cells local (new-cells) ^Cells total (new-cells)]
+            (sa-copy tape (+ at 2) 6 local)
+            (if (== (vp-compose matrix local total) 0) (return 0)) (sa-copy total 0 6 stack)))
+        (if (== op (dl-untransform))
+          (do (if (<= (cells-len stack) 6) (return 0)) (cells-drop stack (- (cells-len stack) 6))))
+        (if (or (== op (dl-curve)) (== op (dl-stroke)))
+          (let [^:mut ^I32 from (+ at 5) ^:mut ^I32 pad 0 ^Cells path (new-cells) ^Cells bounds (new-cells)]
+            (if (== op (dl-stroke))
+              (do (set from (+ at 10 (dl-arg tape at 7)))
+                  (set pad (vp-stroke-pad (dl-arg tape at 2) (dl-arg tape at 3) (dl-arg tape at 4) (dl-arg tape at 5)))))
+            (if (== pad (vp-error)) (return 0))
+            (let [^I32 count (- (+ at 2 (dl-len tape at)) from)] (sa-copy tape from count path))
+            (if (== (vp-bounds path pad bounds) 0) (return 0))
+            (if (== (sb-union matrix bounds out) 0) (return 0))))
+        (if (== op (dl-instance))
+          (let [^Cells child (new-cells) ^:mut ^I32 i 2]
+            (while (< i 6) (do (cells-push child (* (dl-arg tape at i) 16)) (set i (+ i 1))))
+            (if (== (sb-union matrix child out) 0) (return 0))))
+        (set at (dl-next tape at))))
+    (if (!= (cells-len stack) 6) (return 0))) (return 1))

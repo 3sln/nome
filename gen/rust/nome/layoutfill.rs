@@ -21,6 +21,7 @@ use crate::nome::positioned::*;
 use crate::nome::replacedsize::*;
 use crate::nome::round::*;
 use crate::nome::sizing::*;
+use crate::nome::svginline::*;
 use crate::nome::tags::*;
 use crate::nome::usedlen::*;
 use crate::nome::usedtext::*;
@@ -969,6 +970,9 @@ pub(crate) fn lo_display_one(nodes: &mut crate::port::Cells, attrs: &mut crate::
     // computing to `none` irrespective of CSS rules, written after
     // the cascade's answer because overriding it is the point.
     crate::port::cells_set(disp, base + dp_replaced(), un_effective(un, cn, rep));
+    if sl_root(nodes, el) == 1 {
+        crate::port::cells_set(disp, base + dp_replaced(), un_replaced());
+    }
     if un_forces_none(cn, rep) == 1 {
         crate::port::cells_set(disp, base + dp_outer(), ot_none());
     }

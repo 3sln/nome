@@ -1,0 +1,38 @@
+;; Immutable per-source fragment index. Hashes select candidates only; names
+;; are always checked exactly. Duplicate IDs retain source order.
+(ns nome.svgindex
+  (:require [nome.lang :refer [I32 Blob Cells Bytes new-bytes bytes-blob bytes-len]]
+            [nome.port :refer [cells-at cells-len cells-push cells-set blob-u8 blob-len]]
+            [nome.dom :refer [node-count node-at nf-kind nk-element nf-ns]]
+            [nome.svgdata :refer [sd-attr sn-id]]
+            [kin.lang :refer [defn return let set while if do + - * quot rem < > <= >= == != and or]]))
+(defn ^:pub ^I32 sx-magic [] (return -92830))
+(defn ^:pub ^I32 sx-hash [^Blob b]
+  (let [^:mut ^I32 h 1 ^:mut ^I32 i 0]
+    (while (< i (blob-len b)) (do (set h (rem (+ (* h 31) (blob-u8 b i)) 16777213)) (set i (+ i 1)))) (return h)))
+(defn ^I32 sx-equal [^Blob a ^Blob b]
+  (if (!= (blob-len a) (blob-len b)) (return 0))
+  (let [^:mut ^I32 i 0] (while (< i (blob-len a)) (do (if (!= (blob-u8 a i) (blob-u8 b i)) (return 0)) (set i (+ i 1))))) (return 1))
+(defn ^:pub ^I32 sx-build [^Cells nodes ^Cells attrs ^Cells text ^:mut ^Cells out]
+  (let [^I32 at (cells-len out) ^:mut ^I32 el 0 ^:mut ^I32 count 0]
+    (cells-push out (sx-magic)) (cells-push out 0)
+    (while (< el (node-count nodes))
+      (do (if (and (== (node-at nodes el (nf-kind)) (nk-element)) (== (node-at nodes el (nf-ns)) 2))
+            (let [^Bytes id (new-bytes)]
+              (if (== (sd-attr nodes attrs text el (sn-id) 0 id) 1)
+                (if (> (bytes-len id) 0)
+                  (do (cells-push out (sx-hash (bytes-blob id))) (cells-push out el) (set count (+ count 1)))))))
+          (set el (+ el 1))))
+    (cells-set out (+ at 1) count)) (return 0))
+(defn ^:pub ^I32 sx-find [^Cells asset ^I32 at ^Cells nodes ^Cells attrs ^Cells text ^Blob id]
+  (if (or (or (< at 0) (>= (+ at 1) (cells-len asset))) (== (blob-len id) 0)) (return -1))
+  (if (!= (cells-at asset at) (sx-magic)) (return -1))
+  (let [^I32 count (cells-at asset (+ at 1)) ^I32 hash (sx-hash id) ^:mut ^I32 i 0]
+    (if (or (< count 0) (> count (quot (- (- (cells-len asset) at) 2) 2))) (return -1))
+    (while (< i count)
+      (do (if (== (cells-at asset (+ at 2 (* i 2))) hash)
+            (let [^I32 el (cells-at asset (+ at 3 (* i 2))) ^Bytes name (new-bytes)]
+              (if (and (>= el 0) (< el (node-count nodes)))
+                (do (sd-attr nodes attrs text el (sn-id) 0 name)
+                    (if (== (sx-equal (bytes-blob name) id) 1) (return el))))))
+          (set i (+ i 1))))) (return -1))

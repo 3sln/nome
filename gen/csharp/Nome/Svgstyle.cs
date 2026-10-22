@@ -75,7 +75,7 @@ public static class Svgstyle {
         return 1;
     }
     public static int SsWord(byte[] b, int word) {
-        return Svgdata.SdBlobIs(b, 0, nome.Port.BlobLen(b), word);
+        return Svgdata.SdFoldIs(b, 0, nome.Port.BlobLen(b), word);
     }
     public static int SsDecode(byte[] b, int p, int parent, nome.Port.Cells dash) {
         // One scalar or a dash sequence. vp-error is invalid, never paint.
@@ -221,6 +221,9 @@ public static class Svgstyle {
         return Vectorpath.VpError();
     }
     internal static int SsCandidate(nome.Port.Cells styles, nome.Port.Cells values, int el, int p, byte[] b, int rank, int spec, int order) {
+        if ((nome.Port.BlobLen(b) > 4096) || ((nome.Port.CellsLen(values) + nome.Port.BlobLen(b)) > 1048576)) {
+            return 0;
+        }
         if (SsDecode(b, p, SsDefault(p), nome.Port.NewCells()) == Vectorpath.VpError()) {
             return 0;
         }
@@ -256,7 +259,7 @@ public static class Svgstyle {
         if (name < 0) {
             return 0;
         }
-        if (Svgdata.SdBlobIs(source, nome.Port.CellsAt(toks, name + 1), nome.Port.CellsAt(toks, name + 2), SsProp(p)) == 0) {
+        if (Svgdata.SdFoldIs(source, nome.Port.CellsAt(toks, name + 1), nome.Port.CellsAt(toks, name + 2), SsProp(p)) == 0) {
             return 0;
         }
         int from = Sheet.DeclAt(decls, d, Sheet.DfValue());
@@ -370,9 +373,27 @@ public static class Svgstyle {
         }
         return 1;
     }
+    public static int SsShadow(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int root, nome.Port.Cells styles, nome.Port.Cells values) {
+        // A selector topology view keeps source IDs and immutable attributes.
+        // Only the instance boundary changes: ancestors and siblings outside
+        // the referenced subtree cannot match. No use-instance DOM is cloned.
+        nome.Port.Cells view = nome.Port.NewCells();
+        int i = 0;
+        while (i < nome.Port.CellsLen(nodes)) {
+            nome.Port.CellsPush(view, nome.Port.CellsAt(nodes, i));
+            i += 1;
+        }
+        Dom.NodePut(view, root, Dom.NfParent(), 0);
+        Dom.NodePut(view, root, Dom.NfPrev(), -1);
+        Dom.NodePut(view, root, Dom.NfNext(), -1);
+        Dom.NodePut(view, 0, Dom.NfFirst(), root);
+        Dom.NodePut(view, 0, Dom.NfLast(), root);
+        return SsBuild(view, attrs, text, -1, styles, values);
+    }
     public static int SsCompute(nome.Port.Cells styles, nome.Port.Cells values, int el, nome.Port.Cells parent, nome.Port.Cells @out, nome.Port.Cells dash) {
         nome.Port.CellsDrop(@out, 0);
         int p = 0;
+        int inheritDash = 1;
         while (p < SsStride()) {
             int at = ((el * SsStride()) + p) * 6;
             int v = SsDefault(p);
@@ -388,6 +409,11 @@ public static class Svgstyle {
                     nome.Port.BytesPush(raw, nome.Port.CellsAt(values, start + i));
                     i += 1;
                 }
+                if (p == 8) {
+                    if ((SsWord(nome.Port.BytesBlob(raw), Svgdata.SnInherit()) == 0) && (SsWord(nome.Port.BytesBlob(raw), Svgdata.SnUnset()) == 0)) {
+                        inheritDash = 0;
+                    }
+                }
                 int decoded = SsDecode(nome.Port.BytesBlob(raw), p, v, dash);
                 if (decoded != Vectorpath.VpError()) {
                     v = decoded;
@@ -399,7 +425,32 @@ public static class Svgstyle {
             nome.Port.CellsPush(@out, v);
             p += 1;
         }
+        // Carry resolved dash numbers across source-asset boundaries.
+        if ((inheritDash == 1) && (nome.Port.CellsLen(parent) > SsStride())) {
+            int j = SsStride();
+            while (j < nome.Port.CellsLen(parent)) {
+                nome.Port.CellsPush(@out, nome.Port.CellsAt(parent, j));
+                j += 1;
+            }
+        } else {
+            SsDashes(styles, values, nome.Port.CellsAt(@out, 8), dash);
+            nome.Port.CellsPush(@out, nome.Port.CellsLen(dash));
+            int k = 0;
+            while (k < nome.Port.CellsLen(dash)) {
+                nome.Port.CellsPush(@out, nome.Port.CellsAt(dash, k));
+                k += 1;
+            }
+        }
         return 1;
+    }
+    public static int SsResolvedDashes(nome.Port.Cells computed, nome.Port.Cells dash) {
+        nome.Port.CellsDrop(dash, 0);
+        int i = SsStride() + 1;
+        while (i < nome.Port.CellsLen(computed)) {
+            nome.Port.CellsPush(dash, nome.Port.CellsAt(computed, i));
+            i += 1;
+        }
+        return 0;
     }
     public static int SsDashes(nome.Port.Cells styles, nome.Port.Cells values, int key, nome.Port.Cells dash) {
         nome.Port.CellsDrop(dash, 0);

@@ -2139,27 +2139,37 @@ pub(crate) fn pd_form_scale(mut out: &mut crate::port::Cells, size: i32) -> i32 
     }
     return 0;
 }
-pub(crate) fn pd_vector_form(images: &mut crate::port::Cells, id: i32, tape: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells) -> i32 {
+pub(crate) fn pd_vector_form(images: &mut crate::port::Cells, id: i32, xobjects: &mut crate::port::Cells, tape: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells) -> i32 {
     let body: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let w: i32 = pd_image_cell(images, id, 2);
     let h: i32 = pd_image_cell(images, id, 3);
     if (w <= 0) || (h <= 0) {
         return -1;
     }
-    pd_ops(tape, h, &mut crate::port::Cells::new(), 0, 0, &mut crate::port::Cells::new(), body, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, &mut crate::port::Cells::new());
+    pd_ops(tape, h, images, 0, 0, &mut crate::port::Cells::new(), body, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, &mut crate::port::Cells::new());
     let obj: i32 = pw_open(out, xref);
     pw_dict_open(out);
     pw_space(out);
     pd_n_form(out);
     pw_space(out);
     pw_array_open(out);
-    pw_int(out, 0);
-    pw_space(out);
-    pw_int(out, 0);
-    pw_space(out);
-    pw_lu(out, w);
-    pw_space(out);
-    pw_lu(out, h);
+    if pd_image_cell(images, id, 7) == -1 {
+        pw_lu(out, pd_image_cell(images, id, 9));
+        pw_space(out);
+        pw_lu(out, h - pd_image_cell(images, id, 12));
+        pw_space(out);
+        pw_lu(out, pd_image_cell(images, id, 11));
+        pw_space(out);
+        pw_lu(out, h - pd_image_cell(images, id, 10));
+    } else {
+        pw_int(out, 0);
+        pw_space(out);
+        pw_int(out, 0);
+        pw_space(out);
+        pw_lu(out, w);
+        pw_space(out);
+        pw_lu(out, h);
+    }
     pw_array_close(out);
     pw_space(out);
     // Map the viewport's point rectangle onto an image's unit square.
@@ -2187,6 +2197,42 @@ pub(crate) fn pd_vector_form(images: &mut crate::port::Cells, id: i32, tape: &mu
     pw_space(out);
     pd_n_resources(out);
     pw_dict_open(out);
+    let mut at: i32 = 0;
+    let named: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    while at < crate::port::cells_len(tape) {
+        if dl_op(tape, at) == dl_image() {
+            let picture: i32 = dl_image_id(tape, at);
+            let object: i32 = pd_xobject_of(xobjects, picture);
+            let mut seen: i32 = 0;
+            let mut j: i32 = 0;
+            if object < 0 {
+                return -1;
+            }
+            while j < crate::port::cells_len(named) {
+                if crate::port::cells_at(named, j) == picture {
+                    seen = 1;
+                }
+                j += 1;
+            }
+            if seen == 0 {
+                if crate::port::cells_len(named) == 0 {
+                    pd_n_xobject(out);
+                    pw_space(out);
+                    pw_dict_open(out);
+                }
+                pw_space(out);
+                pd_image_name(out, picture);
+                pw_space(out);
+                pw_ref(out, object);
+                crate::port::cells_push(named, picture);
+            }
+        }
+        at = dl_next(tape, at);
+    }
+    if crate::port::cells_len(named) > 0 {
+        pw_space(out);
+        pw_dict_close(out);
+    }
     pw_dict_close(out);
     pw_space(out);
     pd_n_length(out);
@@ -2199,7 +2245,7 @@ pub(crate) fn pd_vector_form(images: &mut crate::port::Cells, id: i32, tape: &mu
     pw_close(out);
     return obj;
 }
-pub(crate) fn pd_xobject(images: &mut crate::port::Cells, id: i32, body: &mut crate::port::Cells, palette: &mut crate::port::Cells, mask: &mut crate::port::Cells, mut none: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells) -> i32 {
+pub(crate) fn pd_xobject(images: &mut crate::port::Cells, id: i32, xobjects: &mut crate::port::Cells, body: &mut crate::port::Cells, palette: &mut crate::port::Cells, mask: &mut crate::port::Cells, mut none: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells) -> i32 {
     // One image's XObject by the writer its kind names. Answers the
     // object number, or -1 for one the writer refuses.
     // 
@@ -2214,7 +2260,7 @@ pub(crate) fn pd_xobject(images: &mut crate::port::Cells, id: i32, body: &mut cr
     // naming it with `/SMask`. `none` is an arena this empties to be
     // the mask's absent palette.
     if pd_image_cell(images, id, 6) == pd_kind_vector() {
-        return pd_vector_form(images, id, body, out, xref);
+        return pd_vector_form(images, id, xobjects, body, out, xref);
     }
     if pd_image_cell(images, id, 6) != pd_kind_jpeg() {
         let mut smask: i32 = -1;
@@ -3021,12 +3067,14 @@ pub(crate) fn pd_profile_body(streams: &mut crate::port::Cells, index: &mut crat
                 let at: i32 = pd_image_cell(images, id, 0);
                 let many: i32 = pd_image_cell(images, id, 1);
                 pd_copy(buf, imgbytes, at, many);
-                pd_copy(pbuf, imgbytes, pd_image_cell(images, id, 8), pd_image_cell(images, id, 9));
-                // THE MASK'S BYTES IN `zout`, which is free until the
-                // content streams below compress into it; `ztmp` is
-                // the empty palette a mask has.
-                pd_copy(zout, imgbytes, pd_image_cell(images, id, 10), pd_image_cell(images, id, 11));
-                let obj: i32 = pd_xobject(images, id, buf, pbuf, zout, ztmp, out, xref);
+                if pd_image_cell(images, id, 6) == pd_kind_vector() {
+                    crate::port::cells_drop(pbuf, 0);
+                    crate::port::cells_drop(zout, 0);
+                } else {
+                    pd_copy(pbuf, imgbytes, pd_image_cell(images, id, 8), pd_image_cell(images, id, 9));
+                    pd_copy(zout, imgbytes, pd_image_cell(images, id, 10), pd_image_cell(images, id, 11));
+                }
+                let obj: i32 = pd_xobject(images, id, xobjects, buf, pbuf, zout, ztmp, out, xref);
                 // A PICTURE `pi-jpeg` REFUSES IS NOT NAMED, which
                 // is a component count with no colour space -- and
                 // `pd-ops` asked `pd-drawable`, which cannot see

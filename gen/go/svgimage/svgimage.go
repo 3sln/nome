@@ -66,6 +66,124 @@ func SiProject(tape *port.Cells, pictures [][]byte, prepared *port.Cells) int32 
 	return 0
 }
 
+func siSymbol(commands *port.Cells, w int32, h int32, bounds *port.Cells, data *port.Cells, rows *port.Cells) int32 {
+	var stride int32 = pdfdl.PdImageStride()
+	var id int32 = 0
+	for id < (port.CellsLen(rows) / stride) {
+		var at int32 = id * stride
+		var same int32 = 1
+		var k int32 = 0
+		if (port.CellsAt(rows, at+6) == pdfdl.PdKindVector()) && (port.CellsAt(rows, at+7) == -1) {
+			if ((port.CellsAt(rows, at+2) == w) && (port.CellsAt(rows, at+3) == h)) && (port.CellsAt(rows, at+1) == port.CellsLen(commands)) {
+				for k < 4 {
+					if port.CellsAt(rows, at+9+k) != port.CellsAt(bounds, k) {
+						same = 0
+					}
+					k += 1
+				}
+				k = 0
+				for (same == 1) && (k < port.CellsLen(commands)) {
+					if port.CellsAt(data, port.CellsAt(rows, at)+k) != port.CellsAt(commands, k) {
+						same = 0
+					}
+					k += 1
+				}
+				if same == 1 {
+					return id
+				}
+			}
+		}
+		id += 1
+	}
+	var offset int32 = port.CellsLen(data)
+	var j int32 = 13
+	svgasset.SaCopy(commands, 0, port.CellsLen(commands), data)
+	port.CellsPush(rows, offset)
+	port.CellsPush(rows, port.CellsLen(commands))
+	port.CellsPush(rows, w)
+	port.CellsPush(rows, h)
+	port.CellsPush(rows, 0)
+	port.CellsPush(rows, 0)
+	port.CellsPush(rows, pdfdl.PdKindVector())
+	port.CellsPush(rows, -1)
+	port.CellsPush(rows, 0)
+	svgasset.SaCopy(bounds, 0, 4, rows)
+	for j < stride {
+		port.CellsPush(rows, 0)
+		j += 1
+	}
+	return id
+}
+
+func siExpand(source *port.Cells, depth int32, data *port.Cells, rows *port.Cells, out *port.Cells) int32 {
+	if depth > 64 {
+		return 0
+	}
+	var at int32 = 0
+	for at < port.CellsLen(source) {
+		if displaylist.DlOp(source, at) == displaylist.DlInstance() {
+			var child *port.Cells = port.NewCells()
+			var resolved *port.Cells = port.NewCells()
+			var bounds *port.Cells = port.NewCells()
+			var w int32 = displaylist.DlArg(source, at, 0)
+			var h int32 = displaylist.DlArg(source, at, 1)
+			var n int32 = displaylist.DlLen(source, at) - 6
+			if n < 0 {
+				return 0
+			}
+			svgasset.SaCopy(source, at+4, 4, bounds)
+			svgasset.SaCopy(source, at+8, n, child)
+			if siExpand(child, depth+1, data, rows, resolved) == 0 {
+				return 0
+			}
+			var id int32 = siSymbol(resolved, w, h, bounds, data, rows)
+			displaylist.DlPutImage(out, id, 0, 0, w, h)
+		} else {
+			var next int32 = displaylist.DlNext(source, at)
+			svgasset.SaCopy(source, at, next-at, out)
+		}
+		at = displaylist.DlNext(source, at)
+	}
+	return 1
+}
+
+func siParent(commands *port.Cells, w int32, h int32, source int32, count int32, data *port.Cells, rows *port.Cells) int32 {
+	var stride int32 = pdfdl.PdImageStride()
+	var id int32 = 0
+	for id < (port.CellsLen(rows) / stride) {
+		var at int32 = id * stride
+		var i int32 = 0
+		if (port.CellsAt(rows, at+6) == pdfdl.PdKindVector()) && (port.CellsAt(rows, at+7) >= 0) {
+			if ((port.CellsAt(rows, at+2) == w) && (port.CellsAt(rows, at+3) == h)) && (port.CellsAt(rows, at+1) == port.CellsLen(commands)) {
+				for (i < port.CellsLen(commands)) && (port.CellsAt(data, port.CellsAt(rows, at)+i) == port.CellsAt(commands, i)) {
+					i += 1
+				}
+				if i == port.CellsLen(commands) {
+					return id
+				}
+			}
+		}
+		id += 1
+	}
+	var offset int32 = port.CellsLen(data)
+	var j int32 = 9
+	svgasset.SaCopy(commands, 0, port.CellsLen(commands), data)
+	port.CellsPush(rows, offset)
+	port.CellsPush(rows, port.CellsLen(commands))
+	port.CellsPush(rows, w)
+	port.CellsPush(rows, h)
+	port.CellsPush(rows, 0)
+	port.CellsPush(rows, 0)
+	port.CellsPush(rows, pdfdl.PdKindVector())
+	port.CellsPush(rows, source)
+	port.CellsPush(rows, count)
+	for j < stride {
+		port.CellsPush(rows, 0)
+		j += 1
+	}
+	return id
+}
+
 func SiVariants(tape *port.Cells, data *port.Cells, rows *port.Cells, prepared *port.Cells) int32 {
 	var at int32 = 0
 	var stride int32 = pdfdl.PdImageStride()
@@ -92,25 +210,12 @@ func SiVariants(tape *port.Cells, data *port.Cells, rows *port.Cells, prepared *
 					}
 					if variant < 0 {
 						var resolved *port.Cells = port.NewCells()
-						var offset int32 = port.CellsLen(data)
+						var expanded *port.Cells = port.NewCells()
 						var ready int32 = siPrepared(prepared, id, w, h)
 						if ready >= 0 {
 							svgasset.SaCopy(prepared, ready+4, port.CellsAt(prepared, ready+3), resolved)
-							variant = port.CellsLen(rows) / stride
-							svgasset.SaCopy(resolved, 0, port.CellsLen(resolved), data)
-							port.CellsPush(rows, offset)
-							port.CellsPush(rows, port.CellsLen(resolved))
-							port.CellsPush(rows, w)
-							port.CellsPush(rows, h)
-							port.CellsPush(rows, 0)
-							port.CellsPush(rows, 0)
-							port.CellsPush(rows, pdfdl.PdKindVector())
-							port.CellsPush(rows, source)
-							port.CellsPush(rows, count)
-							i = 9
-							for i < stride {
-								port.CellsPush(rows, 0)
-								i += 1
+							if siExpand(resolved, 0, data, rows, expanded) == 1 {
+								variant = siParent(expanded, w, h, source, count, data, rows)
 							}
 						}
 					}

@@ -4,7 +4,7 @@
             [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop blob-len blob-u8]]
             [nome.resourcepolicy :refer [rr-cacheable]]
             [nome.resolveplan :refer [rp-ref rp-url rp-value rp-source rp-want rp-font rp-font-raw rp-density rp-trim]]
-            [nome.resolveloop :refer [rs-begin rs-next rs-apply rs-sheet-input rs-cache-sheet rs-imported rs-at rs-result rs-loaded rs-deferred rs-fetch-sheet rs-build-sheet rs-clone-sheet rs-mark-sheet rs-cascade rs-plan-images rs-lookup-image rs-fetch-image rs-batch-images rs-attach-image rs-discover-image rs-plan-css rs-plan-objects rs-lookup-object rs-fetch-object rs-store-object rs-plan-fonts rs-font-plan rs-lookup-face rs-fetch-face rs-decode-face rs-append-face]]
+            [nome.resolveloop :refer [rs-begin rs-next rs-apply rs-sheet-input rs-cache-sheet rs-imported rs-at rs-result rs-loaded rs-deferred rs-fetch-sheet rs-build-sheet rs-clone-sheet rs-mark-sheet rs-cascade rs-plan-images rs-lookup-image rs-fetch-image rs-batch-images rs-attach-image rs-discover-image rs-link-images rs-plan-css rs-plan-objects rs-lookup-object rs-fetch-object rs-store-object rs-plan-fonts rs-font-plan rs-lookup-face rs-fetch-face rs-decode-face rs-append-face]]
             [nome.tree :refer [build]]
             [nome.dom :refer [node-count node-at nf-tag]]
             [nome.tags :refer [tag-img]]
@@ -128,6 +128,8 @@
     (rs-begin st)
     (rs-next st 0 rows names pending url) (rs-apply st rows names pending 0 0)
     (rs-next st 0 rows names pending url) (rs-apply st rows names pending 0 0)
+    (assert-eq (rs-next st 0 rows names pending url) (rs-link-images) "SVG source closure precedes CSS planning")
+    (rs-apply st rows names pending 0 0)
     (rs-next st 0 rows names pending url) (rs-apply st rows names pending 0 0)
     (assert-eq (rs-next st 0 rows names pending url) (rs-plan-objects) "objects follow CSS")
     (rp-want rows names (text-blob "https://e.test/object") 7 0 0 0 0)

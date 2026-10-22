@@ -558,3 +558,28 @@ pub fn sd_attr(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, t
     sd_text(text, attr_at(attrs, a, af_value()), attr_at(attrs, a, af_value_span()), out);
     return 1;
 }
+pub fn sd_fold_is(b: &[u8], at: i32, n: i32, word: i32) -> i32 {
+    let start: i32 = SD_ROWS[(word * 2) as usize];
+    let mut i: i32 = 0;
+    if n != SD_ROWS[((word * 2) + 1) as usize] {
+        return 0;
+    }
+    if (at < 0) || (n > (crate::port::blob_len(b) - at)) {
+        return 0;
+    }
+    while i < n {
+        let mut a: i32 = crate::port::blob_u8(b, at + i);
+        let mut c: i32 = SD_WORDS[(start + i) as usize];
+        if (a >= 65) && (a <= 90) {
+            a += 32;
+        }
+        if (c >= 65) && (c <= 90) {
+            c += 32;
+        }
+        if a != c {
+            return 0;
+        }
+        i += 1;
+    }
+    return 1;
+}

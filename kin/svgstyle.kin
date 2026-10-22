@@ -5,8 +5,8 @@
 (ns nome.svgstyle
   (:require [nome.lang :refer [I32 I64 i64 Blob Bytes Cells new-cells new-bytes bytes-push bytes-len bytes-blob]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set blob-len blob-u8]]
-            [nome.dom :refer [node-at node-count attr-at nf-start nf-span nf-kind nk-element nf-first nf-next nf-parent nf-ns nf-attrs af-name af-name-span af-value af-value-span af-next af-ns]]
-            [nome.svgdata :refer [sd-is sd-blob-is sd-text sd-attr sd-white sn-style sn-auto sn-inherit sn-initial sn-unset sn-none sn-current-color sn-nonzero sn-evenodd sn-butt sn-round sn-square sn-miter sn-bevel sn-hidden sn-collapse sn-visible sn-color sn-fill sn-stroke sn-stroke-width sn-fill-rule sn-stroke-linecap sn-stroke-linejoin sn-stroke-miterlimit sn-stroke-dasharray sn-stroke-dashoffset sn-display sn-visibility sn-overflow]]
+            [nome.dom :refer [node-at node-put node-count attr-at nf-start nf-span nf-kind nk-element nf-first nf-last nf-next nf-parent nf-prev nf-ns nf-attrs af-name af-name-span af-value af-value-span af-next af-ns]]
+            [nome.svgdata :refer [sd-is sd-blob-is sd-fold-is sd-text sd-attr sd-white sn-style sn-auto sn-inherit sn-initial sn-unset sn-none sn-current-color sn-nonzero sn-evenodd sn-butt sn-round sn-square sn-miter sn-bevel sn-hidden sn-collapse sn-visible sn-color sn-fill sn-stroke sn-stroke-width sn-fill-rule sn-stroke-linecap sn-stroke-linejoin sn-stroke-miterlimit sn-stroke-dasharray sn-stroke-dashoffset sn-display sn-visibility sn-overflow]]
             [nome.svgparse :refer [sv-length sv-numbers sv-gap]]
             [nome.svgpath :refer [sp-number]]
             [nome.vectorpath :refer [vp-error vp-div]]
@@ -14,7 +14,7 @@
             [nome.cssvalues :refer [parse-color alpha-one]]
             [nome.sheet :refer [build build-style rule-count rule-at rk-style rf-kind rf-sel rf-sel-len rf-first-decl decl-at df-name df-value df-value-end df-next df-important]]
             [nome.selectors :refer [selector-count selector-at sel-member-spec]]
-            [kin.lang :refer [defn defdata return let set while if do comment + - * quot rem < > <= >= == != and or]]))
+            [kin.lang :refer [defn declarefn defdata return let set while if do comment + - * quot rem < > <= >= == != and or]]))
 (defn ^:pub ^I32 ss-stride [] (return 13))
 (defn ^:pub ^I32 ss-prop [^I32 i]
   (if (== i 0) (return (sn-color)))
@@ -39,7 +39,7 @@
 (defn ^I32 ss-inherited [^I32 p]
   (if (or (== p 10) (== p 12)) (return 0)) (return 1))
 (defn ^:pub ^I32 ss-word [^Blob b ^I32 word]
-  (return (sd-blob-is b 0 (blob-len b) word)))
+  (return (sd-fold-is b 0 (blob-len b) word)))
 (defn ^:pub ^I32 ss-decode [^Blob b ^I32 p ^I32 parent ^:mut ^Cells dash]
   (comment "One scalar or a dash sequence. vp-error is invalid, never paint.")
   (if (== (ss-word b (sn-inherit)) 1) (return parent))
@@ -85,6 +85,7 @@
 ;; Candidate rows are dense only over the SVG asset's nodes: six cells per
 ;; supported property: raw text start/length, rank, specificity, order, present.
 (defn ^I32 ss-candidate [^:mut ^Cells styles ^:mut ^Cells values ^I32 el ^I32 p ^Blob b ^I32 rank ^I32 spec ^I32 order]
+  (if (or (> (blob-len b) 4096) (> (+ (cells-len values) (blob-len b)) 1048576)) (return 0))
   (if (== (ss-decode b p (ss-default p) (new-cells)) (vp-error)) (return 0))
   (let [^I32 at (* (+ (* el (ss-stride)) p) 6)]
     (if (== (cells-at styles (+ at 5)) 1)
@@ -98,7 +99,7 @@
 (defn ^I32 ss-declaration [^Cells decls ^Cells toks ^Blob source ^I32 d ^I32 el ^I32 p ^I32 rank ^I32 spec ^I32 order ^:mut ^Cells styles ^:mut ^Cells values]
   (let [^I32 name (decl-at decls d (df-name))]
     (if (< name 0) (return 0))
-    (if (== (sd-blob-is source (cells-at toks (+ name 1)) (cells-at toks (+ name 2)) (ss-prop p)) 0) (return 0)))
+    (if (== (sd-fold-is source (cells-at toks (+ name 1)) (cells-at toks (+ name 2)) (ss-prop p)) 0) (return 0)))
   (let [^:mut ^I32 from (decl-at decls d (df-value)) ^:mut ^I32 to (decl-at decls d (df-value-end)) ^Bytes value (new-bytes)]
     (while (and (< from to) (or (== (cells-at toks from) (ct-whitespace)) (== (cells-at toks from) (ct-comment)))) (set from (+ from 3)))
     (while (and (> to from) (or (== (cells-at toks (- to 3)) (ct-whitespace)) (== (cells-at toks (- to 3)) (ct-comment)))) (set to (- to 3)))
@@ -153,19 +154,41 @@
                       (build-style ir id (new-cells) (new-cells) (new-cells) (new-cells) (bytes-blob inline) it)
                       (ss-decls ir id it (bytes-blob inline) 0 el 1 0 0 styles values))))))
           (set el (+ el 1))))) (return 1))
+(declarefn ss-dashes)
+(defn ^:pub ^I32 ss-shadow [^Cells nodes ^Cells attrs ^Cells text ^I32 root ^:mut ^Cells styles ^:mut ^Cells values]
+  (comment "A selector topology view keeps source IDs and immutable attributes.")
+  (comment "Only the instance boundary changes: ancestors and siblings outside")
+  (comment "the referenced subtree cannot match. No use-instance DOM is cloned.")
+  (let [^Cells view (new-cells) ^:mut ^I32 i 0]
+    (while (< i (cells-len nodes)) (do (cells-push view (cells-at nodes i)) (set i (+ i 1))))
+    (node-put view root (nf-parent) 0) (node-put view root (nf-prev) -1) (node-put view root (nf-next) -1)
+    (node-put view 0 (nf-first) root) (node-put view 0 (nf-last) root)
+    (return (ss-build view attrs text -1 styles values))))
 (defn ^:pub ^I32 ss-compute [^Cells styles ^Cells values ^I32 el ^Cells parent ^:mut ^Cells out ^:mut ^Cells dash]
   (cells-drop out 0)
-  (let [^:mut ^I32 p 0]
+  (let [^:mut ^I32 p 0 ^:mut ^I32 inherit-dash 1]
     (while (< p (ss-stride))
       (let [^I32 at (* (+ (* el (ss-stride)) p) 6) ^:mut ^I32 v (ss-default p)]
         (if (and (== (ss-inherited p) 1) (>= (cells-len parent) (ss-stride))) (set v (cells-at parent p)))
         (if (== (cells-at styles (+ at 5)) 1)
           (let [^Bytes raw (new-bytes) ^I32 start (cells-at styles at) ^I32 n (cells-at styles (+ at 1)) ^:mut ^I32 i 0]
             (while (< i n) (do (bytes-push raw (cells-at values (+ start i))) (set i (+ i 1))))
+            (if (== p 8)
+              (if (and (== (ss-word (bytes-blob raw) (sn-inherit)) 0) (== (ss-word (bytes-blob raw) (sn-unset)) 0)) (set inherit-dash 0)))
             (let [^I32 decoded (ss-decode (bytes-blob raw) p v dash)]
               (if (!= decoded (vp-error))
                 (do (set v decoded) (if (and (== p 8) (== v 1)) (set v at)))))))
-        (cells-push out v) (set p (+ p 1))))) (return 1))
+        (cells-push out v) (set p (+ p 1))))
+    (comment "Carry resolved dash numbers across source-asset boundaries.")
+    (if (and (== inherit-dash 1) (> (cells-len parent) (ss-stride)))
+      (let [^:mut ^I32 j (ss-stride)]
+        (while (< j (cells-len parent)) (do (cells-push out (cells-at parent j)) (set j (+ j 1)))))
+      (do (ss-dashes styles values (cells-at out 8) dash) (cells-push out (cells-len dash))
+          (let [^:mut ^I32 k 0] (while (< k (cells-len dash)) (do (cells-push out (cells-at dash k)) (set k (+ k 1)))))))) (return 1))
+(defn ^:pub ^I32 ss-resolved-dashes [^Cells computed ^:mut ^Cells dash]
+  (cells-drop dash 0)
+  (let [^:mut ^I32 i (+ (ss-stride) 1)]
+    (while (< i (cells-len computed)) (do (cells-push dash (cells-at computed i)) (set i (+ i 1))))) (return 0))
 
 (defn ^:pub ^I32 ss-dashes [^Cells styles ^Cells values ^I32 key ^:mut ^Cells dash]
   (cells-drop dash 0)

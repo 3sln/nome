@@ -2245,27 +2245,37 @@ func pdFormScale(out *port.Cells, size int32) int32 {
 	return 0
 }
 
-func pdVectorForm(images *port.Cells, id int32, tape *port.Cells, out *port.Cells, xref *port.Cells) int32 {
+func pdVectorForm(images *port.Cells, id int32, xobjects *port.Cells, tape *port.Cells, out *port.Cells, xref *port.Cells) int32 {
 	var body *port.Cells = port.NewCells()
 	var w int32 = pdImageCell(images, id, 2)
 	var h int32 = pdImageCell(images, id, 3)
 	if (w <= 0) || (h <= 0) {
 		return -1
 	}
-	PdOps(tape, h, port.NewCells(), 0, 0, port.NewCells(), body, port.NewCells(), port.NewCells(), 0, port.NewCells())
+	PdOps(tape, h, images, 0, 0, port.NewCells(), body, port.NewCells(), port.NewCells(), 0, port.NewCells())
 	var obj int32 = pdfwrite.PwOpen(out, xref)
 	pdfwrite.PwDictOpen(out)
 	pdfwrite.PwSpace(out)
 	pdNForm(out)
 	pdfwrite.PwSpace(out)
 	pdfwrite.PwArrayOpen(out)
-	pdfwrite.PwInt(out, 0)
-	pdfwrite.PwSpace(out)
-	pdfwrite.PwInt(out, 0)
-	pdfwrite.PwSpace(out)
-	pdfwrite.PwLu(out, w)
-	pdfwrite.PwSpace(out)
-	pdfwrite.PwLu(out, h)
+	if pdImageCell(images, id, 7) == -1 {
+		pdfwrite.PwLu(out, pdImageCell(images, id, 9))
+		pdfwrite.PwSpace(out)
+		pdfwrite.PwLu(out, h-pdImageCell(images, id, 12))
+		pdfwrite.PwSpace(out)
+		pdfwrite.PwLu(out, pdImageCell(images, id, 11))
+		pdfwrite.PwSpace(out)
+		pdfwrite.PwLu(out, h-pdImageCell(images, id, 10))
+	} else {
+		pdfwrite.PwInt(out, 0)
+		pdfwrite.PwSpace(out)
+		pdfwrite.PwInt(out, 0)
+		pdfwrite.PwSpace(out)
+		pdfwrite.PwLu(out, w)
+		pdfwrite.PwSpace(out)
+		pdfwrite.PwLu(out, h)
+	}
 	pdfwrite.PwArrayClose(out)
 	pdfwrite.PwSpace(out)
 	// Map the viewport's point rectangle onto an image's unit square.
@@ -2293,6 +2303,42 @@ func pdVectorForm(images *port.Cells, id int32, tape *port.Cells, out *port.Cell
 	pdfwrite.PwSpace(out)
 	pdNResources(out)
 	pdfwrite.PwDictOpen(out)
+	var at int32 = 0
+	var named *port.Cells = port.NewCells()
+	for at < port.CellsLen(tape) {
+		if displaylist.DlOp(tape, at) == displaylist.DlImage() {
+			var picture int32 = displaylist.DlImageId(tape, at)
+			var object int32 = pdXobjectOf(xobjects, picture)
+			var seen int32 = 0
+			var j int32 = 0
+			if object < 0 {
+				return -1
+			}
+			for j < port.CellsLen(named) {
+				if port.CellsAt(named, j) == picture {
+					seen = 1
+				}
+				j += 1
+			}
+			if seen == 0 {
+				if port.CellsLen(named) == 0 {
+					pdNXobject(out)
+					pdfwrite.PwSpace(out)
+					pdfwrite.PwDictOpen(out)
+				}
+				pdfwrite.PwSpace(out)
+				pdImageName(out, picture)
+				pdfwrite.PwSpace(out)
+				pdfwrite.PwRef(out, object)
+				port.CellsPush(named, picture)
+			}
+		}
+		at = displaylist.DlNext(tape, at)
+	}
+	if port.CellsLen(named) > 0 {
+		pdfwrite.PwSpace(out)
+		pdfwrite.PwDictClose(out)
+	}
 	pdfwrite.PwDictClose(out)
 	pdfwrite.PwSpace(out)
 	pdNLength(out)
@@ -2306,7 +2352,7 @@ func pdVectorForm(images *port.Cells, id int32, tape *port.Cells, out *port.Cell
 	return obj
 }
 
-func pdXobject(images *port.Cells, id int32, body *port.Cells, palette *port.Cells, mask *port.Cells, none *port.Cells, out *port.Cells, xref *port.Cells) int32 {
+func pdXobject(images *port.Cells, id int32, xobjects *port.Cells, body *port.Cells, palette *port.Cells, mask *port.Cells, none *port.Cells, out *port.Cells, xref *port.Cells) int32 {
 	// One image's XObject by the writer its kind names. Answers the
 	// object number, or -1 for one the writer refuses.
 	//
@@ -2321,7 +2367,7 @@ func pdXobject(images *port.Cells, id int32, body *port.Cells, palette *port.Cel
 	// naming it with `/SMask`. `none` is an arena this empties to be
 	// the mask's absent palette.
 	if pdImageCell(images, id, 6) == PdKindVector() {
-		return pdVectorForm(images, id, body, out, xref)
+		return pdVectorForm(images, id, xobjects, body, out, xref)
 	}
 	if pdImageCell(images, id, 6) != PdKindJpeg() {
 		var smask int32 = -1
@@ -3143,12 +3189,14 @@ func pdProfileBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fo
 				var at int32 = pdImageCell(images, id, 0)
 				var many int32 = pdImageCell(images, id, 1)
 				pdCopy(buf, imgbytes, at, many)
-				pdCopy(pbuf, imgbytes, pdImageCell(images, id, 8), pdImageCell(images, id, 9))
-				// THE MASK'S BYTES IN `zout`, which is free until the
-				// content streams below compress into it; `ztmp` is
-				// the empty palette a mask has.
-				pdCopy(zout, imgbytes, pdImageCell(images, id, 10), pdImageCell(images, id, 11))
-				var obj int32 = pdXobject(images, id, buf, pbuf, zout, ztmp, out, xref)
+				if pdImageCell(images, id, 6) == PdKindVector() {
+					port.CellsDrop(pbuf, 0)
+					port.CellsDrop(zout, 0)
+				} else {
+					pdCopy(pbuf, imgbytes, pdImageCell(images, id, 8), pdImageCell(images, id, 9))
+					pdCopy(zout, imgbytes, pdImageCell(images, id, 10), pdImageCell(images, id, 11))
+				}
+				var obj int32 = pdXobject(images, id, xobjects, buf, pbuf, zout, ztmp, out, xref)
 				// A PICTURE `pi-jpeg` REFUSES IS NOT NAMED, which
 				// is a component count with no colour space -- and
 				// `pd-ops` asked `pd-drawable`, which cannot see

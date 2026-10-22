@@ -1,10 +1,11 @@
 ;; HK.7. A suspended resolve is data. The host executes one named storage,
 ;; arena-binding or I/O primitive and feeds its result back with rs-apply.
 (ns nome.resolveloop
-  (:require [nome.lang :refer [I32 Blob Blobs Cells Bytes new-cells new-bytes bytes-at bytes-len bytes-drop bytes-blob blobs-at blobs-len]]
+  (:require [nome.lang :refer [I32 Blob Blobs Cells Bytes new-cells new-bytes bytes-at bytes-len bytes-drop bytes-push bytes-blob blobs-at blobs-len]]
             [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop blob-len blob-u8]]
             [nome.resolveplan :refer [rp-copy rp-url rp-source rp-want rp-value rp-imports rp-attr]]
-            [nome.svgresolve :refer [sr-discover]]
+            [nome.svgresolve :refer [sr-discover sr-step sr-inline sr-finish]]
+            [nome.svginline :refer [sl-root]]
             [nome.resolvefont :refer [rf-fonts]]
             [nome.dom :refer [node-at nf-kind nf-tag nk-element]]
             [nome.tags :refer [tag-img tag-object]]
@@ -45,8 +46,16 @@
 (defn ^:pub ^I32 rs-append-face [] (return 25))
 
 (defn ^:pub ^I32 rs-discover-image [] (return 26))
-(defn ^:pub ^I32 rs-discover-asset [^Cells info ^Blob base]
-  (return (sr-discover info 0 base 0 (new-cells) (new-bytes))))
+(defn ^:pub ^I32 rs-build-inline [] (return 27))
+(defn ^:pub ^I32 rs-link-images [] (return 28))
+(defn ^:pub ^I32 rs-static-mode [] (return 0))
+(defn ^:pub ^I32 rs-decode-mode [^Cells rows ^I32 i]
+  (if (== (cells-at rows (+ (* i 7) 1)) -2) (return 1)) (return 0))
+(defn ^:pub ^I32 rs-discover-asset [^:mut ^Cells info ^Blob base ^:mut ^Cells rows ^:mut ^Bytes names ^I32 i ^:mut ^Cells catalog]
+  (return (sr-step info base (cells-at rows (+ (* i 7) 1)) (cells-at rows (* i 7)) rows names catalog)))
+(defn ^:pub ^I32 rs-inline-asset [^Cells nodes ^Cells attrs ^Cells text ^Cells rows ^I32 i ^Blob base ^:mut ^Cells info ^:mut ^Bytes kind]
+  (return (sr-inline nodes attrs text (cells-at rows (* i 7)) base info kind)))
+(defn ^:pub ^I32 rs-link-asset [^:mut ^Cells info ^Cells catalog] (return (sr-finish info catalog)))
 
 (defn ^:pub ^I32 rs-want-stride [] (return 7))
 (defn ^:pub ^I32 rs-face-stride [] (return 9))
@@ -131,6 +140,14 @@
     (rs-advance st))
   (return 0))
 
+(defn ^I32 rs-inline-key [^I32 el ^:mut ^Bytes out]
+  (comment "NUL cannot be a serialized URL; inline handles cannot alias fetches.")
+  (let [^Bytes digits (new-bytes) ^:mut ^I32 value el ^:mut ^I32 k 0]
+    (bytes-push out 0) (bytes-push out 115) (bytes-push out 118) (bytes-push out 103) (bytes-push out 58)
+    (if (== value 0) (bytes-push out 48))
+    (while (> value 0) (do (bytes-push digits (+ 48 (rem value 10))) (set value (quot value 10))))
+    (set k (bytes-len digits))
+    (while (> k 0) (do (set k (- k 1)) (bytes-push out (bytes-at digits k))))) (return 0))
 (defn ^:pub ^I32 rs-image-plan [^Cells nodes ^Cells attrs ^Cells text ^Cells els ^Cells medium ^Cells ctx ^I32 viewport ^I32 dpr ^Blob base ^:mut ^Cells rows ^:mut ^Bytes names]
   (cells-drop rows 0) (bytes-drop names 0)
   (let [^:mut ^I32 i 0]
@@ -139,9 +156,10 @@
             (if (== (node-at nodes el (nf-tag)) (tag-img))
               (let [^Bytes ref (new-bytes) ^Bytes url (new-bytes) ^I32 den (rp-source nodes attrs text el medium ctx viewport dpr ref)]
                 (if (> (bytes-len ref) 0)
-                  (if (== (rp-url base (bytes-blob ref) url) 1) (rp-want rows names (bytes-blob url) el -1 0 0 den))))))
-          (set i (+ i 1)))))
-  (return 0))
+                  (if (== (rp-url base (bytes-blob ref) url) 1) (rp-want rows names (bytes-blob url) el -1 0 0 den)))))
+            (if (== (sl-root nodes el) 1)
+              (let [^Bytes key (new-bytes)] (rs-inline-key el key) (rp-want rows names (bytes-blob key) el -3 0 0 1000000))))
+          (set i (+ i 1))))) (return 0))
 
 (defn ^:pub ^I32 rs-css-plan [^Cells st ^Cells style ^Cells index ^Cells nodes ^Cells els ^Cells cnames ^Cells ctext ^Bytes cdt ^Cells cdx ^Cells cdb ^Cells arena ^Blobs bases ^Blob base ^I32 dpr ^:mut ^Cells rows ^:mut ^Bytes names]
   (cells-drop rows 0) (bytes-drop names 0)
@@ -201,10 +219,14 @@
             (if (> (cells-at st 5) 0) (return (rs-command st (rs-cascade))))))
       (if (== phase 1) (return (rs-command st (rs-plan-images))))
       (if (or (== phase 2) (== phase 3) (== phase 6))
-        (do (if (< i n) (do (rs-url-of rows names i 7 url) (return (rs-command st (rs-lookup-image)))))
+        (do (if (< i n)
+              (do (rs-url-of rows names i 7 url)
+                  (if (and (== phase 2) (== (cells-at rows (+ (* i 7) 1)) -3)) (return (rs-command st (rs-build-inline))))
+                  (return (rs-command st (rs-lookup-image)))))
             (if (== phase 2) (return (rs-command st (rs-batch-images))))
-            (if (== phase 3) (rs-phase st 5))
+            (if (== phase 3) (rs-phase st 4))
             (if (== phase 6) (rs-next-css st))))
+      (if (== phase 4) (return (rs-command st (rs-link-images))))
       (if (== phase 5)
         (let [^I32 pseudo (cells-at st 7) ^:mut ^I32 flag 1]
           (if (== pseudo 2) (set flag 2)) (if (== pseudo 3) (set flag 4))
@@ -234,12 +256,14 @@
       (do (rs-count st) (cells-set st 5 (+ (cells-at st 5) 1))))
     (if (== cmd (rs-mark-sheet)) (rs-advance st))
     (if (== cmd (rs-plan-images)) (rs-phase st 2))
+    (if (== cmd (rs-build-inline)) (rs-advance st))
+    (if (== cmd (rs-link-images)) (rs-phase st 5))
     (if (== cmd (rs-lookup-image))
       (if (== result 1)
         (if (== phase 2) (rs-advance st)
-          (if (== phase 3) (rs-command st (rs-attach-image))
+          (if (== phase 3) (if (== (cells-at rows (+ (* i 7) 1)) -2) (rs-command st (rs-discover-image)) (rs-command st (rs-attach-image)))
             (if (>= (cells-at rows (+ (* i 7) 4)) 0) (rs-command st (rs-attach-css-density)) (rs-command st (rs-attach-css)))))
-        (if (== phase 3) (rs-advance st)
+        (if (and (== phase 3) (!= (cells-at rows (+ (* i 7) 1)) -2)) (rs-advance st)
           (let [^:mut ^I32 duplicate 0 ^:mut ^I32 p 0 ^Bytes url (new-bytes)]
             (rs-url-of rows names i 7 url)
             (while (< p (cells-len pending))
@@ -255,7 +279,8 @@
     (if (== cmd (rs-batch-images)) (do (cells-drop pending 0) (rs-phase st 3)))
     (if (== cmd (rs-plan-css)) (rs-phase st 6))
     (if (== cmd (rs-decode-image))
-      (if (>= (cells-at rows (+ (* i 7) 4)) 0) (rs-command st (rs-attach-css-density)) (rs-command st (rs-attach-css))))
+      (if (== phase 3) (do (rs-count st) (rs-command st (rs-discover-image)))
+        (if (>= (cells-at rows (+ (* i 7) 4)) 0) (rs-command st (rs-attach-css-density)) (rs-command st (rs-attach-css)))))
     (if (or (== cmd (rs-attach-image)) (== cmd (rs-attach-css)) (== cmd (rs-attach-css-density))) (do (rs-count st) (rs-command st (rs-discover-image))))
     (if (== cmd (rs-discover-image)) (rs-advance st))
     (if (== cmd (rs-plan-objects)) (rs-phase st 8))

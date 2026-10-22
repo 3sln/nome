@@ -1,0 +1,41 @@
+;; Engine-owned bounded FIFO of immutable parsed assets. Exact versioned keys;
+;; no PDF object numbers or viewport-dependent paint is cached across documents.
+(ns nome.svgcache
+  (:require [nome.lang :refer [I32 Blob Cells]]
+            [nome.port :refer [blob-len blob-u8 cells-at cells-len cells-push cells-set cells-drop]]
+            [nome.svgasset :refer [sa-read sa-copy]]
+            [kin.lang :refer [defn return let set while if do + - * < > <= >= == != and or]]))
+(defn ^:pub ^I32 sc-parser-version [] (return 2))
+(defn ^:pub ^I32 sc-capacity [] (return 1048576))
+(defn ^I32 sc-equal [^Cells cache ^I32 at ^Blob b]
+  (let [^:mut ^I32 i 0]
+    (while (< i (blob-len b))
+      (do (if (!= (cells-at cache (+ at i)) (blob-u8 b i)) (return 0)) (set i (+ i 1))))) (return 1))
+(defn ^I32 sc-bytes [^:mut ^Cells cache ^Blob b]
+  (let [^:mut ^I32 i 0] (while (< i (blob-len b)) (do (cells-push cache (blob-u8 b i)) (set i (+ i 1))))) (return 0))
+(defn ^:pub ^I32 sc-read-version [^:mut ^Cells cache ^I32 version ^Blob identity ^Blob base ^I32 mode ^Blob input ^:mut ^Cells out]
+  (cells-drop out 0)
+  (let [^:mut ^I32 at 0]
+    (while (< at (cells-len cache))
+      (let [^I32 n (cells-at cache at) ^I32 u (cells-at cache (+ at 3)) ^I32 b (cells-at cache (+ at 4))
+            ^I32 src (cells-at cache (+ at 5)) ^I32 parsed (cells-at cache (+ at 6))]
+        (if (or (< n 7) (> n (- (cells-len cache) at))) (do (cells-drop cache 0) (return 0)))
+        (if (and (== (cells-at cache (+ at 1)) version) (== (cells-at cache (+ at 2)) mode))
+          (if (and (== u (blob-len identity)) (and (== b (blob-len base)) (== src (blob-len input))))
+            (if (and (== (sc-equal cache (+ at 7) identity) 1)
+                     (and (== (sc-equal cache (+ (+ at 7) u) base) 1) (== (sc-equal cache (+ (+ (+ at 7) u) b) input) 1)))
+              (do (sa-copy cache (+ (+ (+ (+ at 7) u) b) src) parsed out) (return 2)))))
+        (set at (+ at n)))))
+  (if (== (sa-read input out) 0) (return 0))
+  (let [^I32 size (+ 7 (+ (+ (blob-len identity) (blob-len base)) (+ (blob-len input) (cells-len out))))]
+    (if (> size (sc-capacity)) (return 1))
+    (while (> (+ size (cells-len cache)) (sc-capacity))
+      (let [^I32 remove (cells-at cache 0) ^:mut ^I32 i remove ^I32 old (cells-len cache)]
+        (while (< i old) (do (let [^I32 v (cells-at cache i)] (cells-set cache (- i remove) v)) (set i (+ i 1))))
+        (cells-drop cache (- old remove))))
+    (cells-push cache size) (cells-push cache version) (cells-push cache mode)
+    (cells-push cache (blob-len identity)) (cells-push cache (blob-len base)) (cells-push cache (blob-len input)) (cells-push cache (cells-len out))
+    (sc-bytes cache identity) (sc-bytes cache base) (sc-bytes cache input) (sa-copy out 0 (cells-len out) cache)) (return 1))
+
+(defn ^:pub ^I32 sc-read [^:mut ^Cells cache ^Blob identity ^Blob base ^I32 mode ^Blob input ^:mut ^Cells out]
+  (return (sc-read-version cache (sc-parser-version) identity base mode input out)))

@@ -530,6 +530,24 @@ public static class Resolveplan {
         }
         return 0;
     }
+    public static int RpImageCached(byte[] b, byte[] identity, byte[] @base, int mode, nome.Port.Cells cache, nome.Port.Cells info, nome.Port.Bytes kind) {
+        if ((Pngread.PrSignature(b) == 1) || (Jpeg.JgStart(b) >= 0)) {
+            return RpImage(b, info, kind);
+        }
+        int result = Svgcache.ScRead(cache, identity, @base, mode, b, info);
+        if (result > 0) {
+            nome.Port.BytesPush(kind, 115);
+            nome.Port.BytesPush(kind, 118);
+            nome.Port.BytesPush(kind, 103);
+            return result;
+        }
+        int i = 0;
+        while (i < 6) {
+            nome.Port.CellsPush(info, 0);
+            i += 1;
+        }
+        return 0;
+    }
     public static int RpVector(nome.Port.Cells info, nome.Port.Bytes @out) {
         if (nome.Port.CellsLen(info) >= 12) {
             Svgasset.SaEncode(info, @out);
@@ -577,14 +595,34 @@ public static class Resolveplan {
         }
         return 0;
     }
-    public static int RpImageHead(nome.Port.Cells info, nome.Port.Cells @out) {
+    public static int RpImageHead(nome.Port.Cells info, byte[] kind, nome.Port.Cells @out) {
+        nome.Port.CellsPush(@out, nome.Port.CellsAt(info, 0));
+        nome.Port.CellsPush(@out, nome.Port.CellsAt(info, 1));
+        nome.Port.CellsPush(@out, nome.Port.BlobLen(kind));
+        int i = 0;
+        while (i < nome.Port.BlobLen(kind)) {
+            nome.Port.CellsPush(@out, nome.Port.BlobU8(kind, i));
+            i += 1;
+        }
         if (nome.Port.CellsLen(info) >= 12) {
             Svgasset.SaCopy(info, 0, nome.Port.CellsLen(info), @out);
         }
         return 0;
     }
-    public static int RpImageUnhead(nome.Port.Cells head, nome.Port.Cells info) {
-        int start = 3 + nome.Port.CellsAt(head, 2);
+    public static int RpImageUnhead(nome.Port.Cells head, nome.Port.Cells info, nome.Port.Bytes kind) {
+        if (nome.Port.CellsLen(head) < 3) {
+            return 0;
+        }
+        int n = nome.Port.CellsAt(head, 2);
+        if ((n < 0) || (n > (nome.Port.CellsLen(head) - 3))) {
+            return 0;
+        }
+        int start = 3 + n;
+        int i = 0;
+        while (i < n) {
+            nome.Port.BytesPush(kind, nome.Port.CellsAt(head, i + 3));
+            i += 1;
+        }
         if (start < nome.Port.CellsLen(head)) {
             Svgasset.SaCopy(head, start, nome.Port.CellsLen(head) - start, info);
         } else {
@@ -595,7 +633,10 @@ public static class Resolveplan {
             nome.Port.CellsPush(info, nome.Port.CellsAt(head, 0));
             nome.Port.CellsPush(info, nome.Port.CellsAt(head, 1));
         }
-        return 0;
+        if (nome.Port.CellsLen(info) < 2) {
+            return 0;
+        }
+        return 1;
     }
     public static int RpFontRaw() {
         return 2;

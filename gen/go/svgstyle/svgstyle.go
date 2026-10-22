@@ -91,7 +91,7 @@ func ssInherited(p int32) int32 {
 }
 
 func SsWord(b []byte, word int32) int32 {
-	return svgdata.SdBlobIs(b, 0, port.BlobLen(b), word)
+	return svgdata.SdFoldIs(b, 0, port.BlobLen(b), word)
 }
 
 func SsDecode(b []byte, p int32, parent int32, dash *port.Cells) int32 {
@@ -239,6 +239,9 @@ func SsDecode(b []byte, p int32, parent int32, dash *port.Cells) int32 {
 }
 
 func ssCandidate(styles *port.Cells, values *port.Cells, el int32, p int32, b []byte, rank int32, spec int32, order int32) int32 {
+	if (port.BlobLen(b) > 4096) || ((port.CellsLen(values) + port.BlobLen(b)) > 1048576) {
+		return 0
+	}
 	if SsDecode(b, p, SsDefault(p), port.NewCells()) == vectorpath.VpError() {
 		return 0
 	}
@@ -275,7 +278,7 @@ func ssDeclaration(decls *port.Cells, toks *port.Cells, source []byte, d int32, 
 	if name < 0 {
 		return 0
 	}
-	if svgdata.SdBlobIs(source, port.CellsAt(toks, name+1), port.CellsAt(toks, name+2), SsProp(p)) == 0 {
+	if svgdata.SdFoldIs(source, port.CellsAt(toks, name+1), port.CellsAt(toks, name+2), SsProp(p)) == 0 {
 		return 0
 	}
 	var from int32 = sheet.DeclAt(decls, d, sheet.DfValue())
@@ -392,9 +395,28 @@ func SsBuild(nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32,
 	return 1
 }
 
+func SsShadow(nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32, styles *port.Cells, values *port.Cells) int32 {
+	// A selector topology view keeps source IDs and immutable attributes.
+	// Only the instance boundary changes: ancestors and siblings outside
+	// the referenced subtree cannot match. No use-instance DOM is cloned.
+	var view *port.Cells = port.NewCells()
+	var i int32 = 0
+	for i < port.CellsLen(nodes) {
+		port.CellsPush(view, port.CellsAt(nodes, i))
+		i += 1
+	}
+	dom.NodePut(view, root, dom.NfParent(), 0)
+	dom.NodePut(view, root, dom.NfPrev(), -1)
+	dom.NodePut(view, root, dom.NfNext(), -1)
+	dom.NodePut(view, 0, dom.NfFirst(), root)
+	dom.NodePut(view, 0, dom.NfLast(), root)
+	return SsBuild(view, attrs, text, -1, styles, values)
+}
+
 func SsCompute(styles *port.Cells, values *port.Cells, el int32, parent *port.Cells, out *port.Cells, dash *port.Cells) int32 {
 	port.CellsDrop(out, 0)
 	var p int32 = 0
+	var inheritDash int32 = 1
 	for p < SsStride() {
 		var at int32 = ((el * SsStride()) + p) * 6
 		var v int32 = SsDefault(p)
@@ -410,6 +432,11 @@ func SsCompute(styles *port.Cells, values *port.Cells, el int32, parent *port.Ce
 				port.BytesPush(raw, port.CellsAt(values, start+i))
 				i += 1
 			}
+			if p == 8 {
+				if (SsWord(port.BytesBlob(raw), svgdata.SnInherit()) == 0) && (SsWord(port.BytesBlob(raw), svgdata.SnUnset()) == 0) {
+					inheritDash = 0
+				}
+			}
 			var decoded int32 = SsDecode(port.BytesBlob(raw), p, v, dash)
 			if decoded != vectorpath.VpError() {
 				v = decoded
@@ -421,7 +448,33 @@ func SsCompute(styles *port.Cells, values *port.Cells, el int32, parent *port.Ce
 		port.CellsPush(out, v)
 		p += 1
 	}
+	// Carry resolved dash numbers across source-asset boundaries.
+	if (inheritDash == 1) && (port.CellsLen(parent) > SsStride()) {
+		var j int32 = SsStride()
+		for j < port.CellsLen(parent) {
+			port.CellsPush(out, port.CellsAt(parent, j))
+			j += 1
+		}
+	} else {
+		SsDashes(styles, values, port.CellsAt(out, 8), dash)
+		port.CellsPush(out, port.CellsLen(dash))
+		var k int32 = 0
+		for k < port.CellsLen(dash) {
+			port.CellsPush(out, port.CellsAt(dash, k))
+			k += 1
+		}
+	}
 	return 1
+}
+
+func SsResolvedDashes(computed *port.Cells, dash *port.Cells) int32 {
+	port.CellsDrop(dash, 0)
+	var i int32 = SsStride() + 1
+	for i < port.CellsLen(computed) {
+		port.CellsPush(dash, port.CellsAt(computed, i))
+		i += 1
+	}
+	return 0
 }
 
 func SsDashes(styles *port.Cells, values *port.Cells, key int32, dash *port.Cells) int32 {

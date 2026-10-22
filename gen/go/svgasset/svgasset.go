@@ -7,6 +7,7 @@ import (
 	"nome/dom"
 	"nome/port"
 	"nome/svgdata"
+	"nome/svgindex"
 	"nome/svgparse"
 	"nome/svgstyle"
 	"nome/vectorpath"
@@ -20,6 +21,102 @@ func SaCopy(src *port.Cells, at int32, n int32, out *port.Cells) int32 {
 		i += 1
 	}
 	return 0
+}
+
+func SaBodySize(asset *port.Cells) int32 {
+	if port.CellsLen(asset) < 12 {
+		return -1
+	}
+	var at int32 = 12
+	var i int32 = 7
+	for i < 12 {
+		var n int32 = port.CellsAt(asset, i)
+		if (n < 0) || (n > (port.CellsLen(asset) - at)) {
+			return -1
+		}
+		at += n
+		i += 1
+	}
+	return at
+}
+
+func SaSourceSize(asset *port.Cells) int32 {
+	var at int32 = SaBodySize(asset)
+	if at < 0 {
+		return -1
+	}
+	if at == port.CellsLen(asset) {
+		return at
+	}
+	if port.CellsAt(asset, at) == -92831 {
+		return at
+	}
+	if ((at + 1) >= port.CellsLen(asset)) || (port.CellsAt(asset, at) != svgindex.SxMagic()) {
+		return -1
+	}
+	var n int32 = port.CellsAt(asset, at+1)
+	if (n < 0) || (n > (((port.CellsLen(asset) - at) - 2) / 2)) {
+		return -1
+	}
+	return at + 2 + (n * 2)
+}
+
+func SaContextAt(asset *port.Cells) int32 {
+	var at int32 = SaSourceSize(asset)
+	if (at < 0) || ((at + 3) >= port.CellsLen(asset)) {
+		return -1
+	}
+	if port.CellsAt(asset, at) != -92831 {
+		return -1
+	}
+	if (port.CellsAt(asset, at+1) < 0) || (port.CellsAt(asset, at+1) > 1) {
+		return -1
+	}
+	var n int32 = port.CellsAt(asset, at+2)
+	var count int32 = 0
+	var pos int32 = 0
+	if (n < 0) || (n > ((port.CellsLen(asset) - at) - 4)) {
+		return -1
+	}
+	pos = at + 3 + n
+	for count < 3 {
+		if pos >= port.CellsLen(asset) {
+			return -1
+		}
+		var size int32 = port.CellsAt(asset, pos)
+		if (size < 0) || (size > ((port.CellsLen(asset) - pos) - 1)) {
+			return -1
+		}
+		pos = pos + 1 + size
+		count += 1
+	}
+	if pos != port.CellsLen(asset) {
+		return -1
+	}
+	return at
+}
+
+func SaContextSet(asset *port.Cells, mode int32, base []byte, catalog *port.Cells, edges *port.Cells, variants *port.Cells) int32 {
+	var at int32 = SaSourceSize(asset)
+	if (at < 0) || ((port.BlobLen(base) > 4096) || ((at + 6 + port.BlobLen(base) + port.CellsLen(catalog) + port.CellsLen(edges) + port.CellsLen(variants)) > 16777216)) {
+		return 0
+	}
+	port.CellsDrop(asset, at)
+	port.CellsPush(asset, -92831)
+	port.CellsPush(asset, mode)
+	port.CellsPush(asset, port.BlobLen(base))
+	var i int32 = 0
+	for i < port.BlobLen(base) {
+		port.CellsPush(asset, port.BlobU8(base, i))
+		i += 1
+	}
+	port.CellsPush(asset, port.CellsLen(catalog))
+	SaCopy(catalog, 0, port.CellsLen(catalog), asset)
+	port.CellsPush(asset, port.CellsLen(edges))
+	SaCopy(edges, 0, port.CellsLen(edges), asset)
+	port.CellsPush(asset, port.CellsLen(variants))
+	SaCopy(variants, 0, port.CellsLen(variants), asset)
+	return 1
 }
 
 func SaPack(nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32, out *port.Cells) int32 {
@@ -80,6 +177,11 @@ func SaPack(nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32, 
 	SaCopy(text, 0, port.CellsLen(text), out)
 	SaCopy(styles, 0, port.CellsLen(styles), out)
 	SaCopy(values, 0, port.CellsLen(values), out)
+	svgindex.SxBuild(nodes, attrs, text, out)
+	if port.CellsLen(out) > 4194304 {
+		port.CellsDrop(out, 0)
+		return 0
+	}
 	return 1
 }
 
@@ -102,16 +204,11 @@ func SaUnpack(asset *port.Cells, nodes *port.Cells, attrs *port.Cells, text *por
 	if port.CellsLen(asset) < 12 {
 		return -1
 	}
-	var i int32 = 7
-	var at int32 = 12
-	for i < 12 {
-		if (port.CellsAt(asset, i) < 0) || (port.CellsAt(asset, i) > (port.CellsLen(asset) - at)) {
-			return -1
-		}
-		at += port.CellsAt(asset, i)
-		i += 1
+	var end int32 = SaSourceSize(asset)
+	if end < 0 {
+		return -1
 	}
-	if at != port.CellsLen(asset) {
+	if (end != port.CellsLen(asset)) && (SaContextAt(asset) < 0) {
 		return -1
 	}
 	port.CellsDrop(nodes, 0)
@@ -152,7 +249,7 @@ func SaEncode(asset *port.Cells, out *port.Bytes) int32 {
 
 func SaDecode(b []byte, out *port.Cells) int32 {
 	port.CellsDrop(out, 0)
-	if (port.BlobLen(b) > 16777216) || ((port.BlobLen(b) % 4) != 0) {
+	if (port.BlobLen(b) > 67108864) || ((port.BlobLen(b) % 4) != 0) {
 		return 0
 	}
 	var i int32 = 0

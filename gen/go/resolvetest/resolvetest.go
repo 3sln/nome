@@ -198,6 +198,8 @@ func TestResolveAbsentObjectPreservesPriorSuccessAndNoSheetFonts(t *testing.T) {
 	resolveloop.RsApply(st, rows, names, pending, 0, 0)
 	resolveloop.RsNext(st, 0, rows, names, pending, url)
 	resolveloop.RsApply(st, rows, names, pending, 0, 0)
+	port.AssertEq(t, resolveloop.RsNext(st, 0, rows, names, pending, url), resolveloop.RsLinkImages(), "SVG source closure precedes CSS planning")
+	resolveloop.RsApply(st, rows, names, pending, 0, 0)
 	resolveloop.RsNext(st, 0, rows, names, pending, url)
 	resolveloop.RsApply(st, rows, names, pending, 0, 0)
 	port.AssertEq(t, resolveloop.RsNext(st, 0, rows, names, pending, url), resolveloop.RsPlanObjects(), "objects follow CSS")

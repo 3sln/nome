@@ -519,3 +519,170 @@ positioned harness module lists now include newly reached dependencies. Final
 unit/engine and harness checks run again after documentation and restoration.
 Each native host shrinks overall (201 additions / 237 removals together); all
 new runtime policy is kin. Disk remains above 60 GiB throughout.
+
+## Slice 3 implementation and evidence (D1149)
+
+Minimal inline SVG roots are atomic replaced elements. `svginline` normalizes
+SVG nodes from the HTML foreign-content tree into the shared source arenas,
+including local definitions in other SVG roots in the same document tree.
+Templates outside that tree do not participate. This boundary deliberately
+retains isolated SVG styling; full inheritance/cascade from HTML and geometry
+CSS remain Slice 4. Local presentation attributes, embedded SVG styles and
+style attributes already work through the shared style machinery.
+
+`svgindex` stores source-order IDs with exact UTF-8 collision checks; fragment
+percent escapes decode before lookup. `svgref` reads immutable closed graphs.
+`svgresolve` resolves all reference URLs and target IDs in Stage 1, discovers
+fragmentless canonical external URLs through D1125, and closes transitive
+external references against each source's own base. Absolute references to the
+current source remain local. Image mode never requests external references,
+even when another inline use of the same URL enables those dependencies.
+Missing/deferred resources preserve existing resolve outcomes and retry rules.
+Ancestor references are rejected during linking; an active (source, element)
+stack suppresses cyclic branches during geometry without suppressing valid
+siblings. SVG 2 href takes precedence over XLink even when empty.
+
+`svgstyle/ss-shadow` builds a selector topology view once per referenced source
+root. It preserves source IDs/attributes while bounding parent and sibling
+matching at that root. Inherited paint comes from the use instance, rather
+than defs ancestors. Computed dash numbers cross source boundaries as values,
+never as offsets into another source's arena. Symbol/SVG viewports use explicit
+use dimensions or source defaults, x/y and target transforms; dimensions on an
+ordinary referenced shape do not create a viewport. The implementation follows
+[SVG 2 structure and use](https://www.w3.org/TR/SVG2/struct.html).
+
+Projection resolves nested instance tapes and conservative paint bounds,
+including transformed overflow and native stroke reach. Display-list opcode 15
+carries used viewport, bounds and child commands. Emission registers children
+before parents, rewrites these resolved instances to resource invocations and
+shares equivalent symbol variants by commands, viewport and bounds. Equivalent
+whole-image variants also share across URL aliases. Form resources name only
+the children invoked there; no PDF object IDs enter the parsed cache.
+
+`svgcache` is an engine-owned, synchronized, immutable parsed-asset FIFO with a
+1048576-cell logical budget. Exact keys include canonical resource identity,
+actual fetched bytes as version, originating base URL, processing mode and
+parser revision. Oversize entries bypass it; unsuccessful XML parses never
+enter it. Each document still fetches through its own registry before consulting
+the parsed cache, so changed bytes and deferred responses remain observable.
+Native hosts only bind storage/synchronization and requested I/O. The complete
+image-header bundle codec moves into kin; native hosts shrink overall by 43
+lines (97 added, 140 removed). Closed asset graph/header round trips repaint
+identical commands without XML reparsing. The generic Document replay gap
+recorded under Slice 2 remains outside this claim.
+
+Bounds are explicit: 64 external sources, a 4194304-cell source catalog,
+4194304-cell scoped-style variants, 262144 cells of bound reference edges and
+64 active use references; source trees retain the XML/node/depth limits above.
+Encoded closed assets admit at most 16777216 cells. Exhaustion refuses the
+bounded operation instead of allowing unbounded graph growth.
+
+Fourteen new unit laws take the suites from 931 to **945 each** in Go/Rust/C#.
+The engine suite is **1470/1470**, including 25 new production assertions;
+the initial 16 checks against the frozen Slice 2 library passed 4/16. New laws
+cover every cache-key field, immutable hits and eviction, exact/escaped IDs,
+href precedence, use inheritance, selector ancestry/sibling boundaries,
+viewport defaults/overrides, zero dimensions, cycles, absolute self references,
+closed-graph/header round trips, stroke/overflow bounds and cross-source dashes.
+Five compiled mutants fail assertions: ignored cache processing mode, leaked
+selector ancestors, admitted ancestor cycles, disabled symbol Form reuse and
+disabled equivalent-image reuse across aliases. All restore in finally, then
+exact-source unit/engine gates pass after re-emission.
+
+The loopback-HTTP SVG gate produces identical qpdf-valid PDFs in all four hosts.
+The sprite invoice has **two Forms and four Do operators** (outer SVG plus one
+shared symbol, invoked three times); the logo remains **one Form and one Do**.
+Neither has an Image XObject. Each driver repeats the document, renders another
+SVG document in the same engine, then repeats the original, requiring exact
+PDF equality. HTTP request recording verifies real resource fetches in those
+jobs. A three-URL-alias case additionally requires one Form/three Do with
+identical bytes across all four hosts in both serial and parallel Task modes.
+
+Unchanged Chrome thresholds pass sprite whole-page MAE **0.0021411356** / ink
+**0.0151973789**, and 288-dpi RGB-region MAE **0.0009350575** / ink
+**0.0031849858**, with exact text. Logo scores and bytes remain exactly Slice 2.
+References, thresholds and exact-edit allowances are unchanged.
+
+Acceptance self is **36/36**. Full stored verification is **28 PASS / 8 remaining
+FAIL**, retaining every Slice 2 pass and adding `invoice-svg-sprites` and
+`invoice-inline-svg`. Passing the latter fixture does not complete Slice 4's
+full HTML/SVG cascade and geometry-CSS scope. Remaining failures are visible:
+
+| Document | Whole-page MAE / ink | Text diff | RGB-region MAE / ink |
+|---|---:|---:|---:|
+| svg-image-contexts | 0.25468709 / 1.46830357 | 0 | 0.45594723 / 1.93835487 |
+| report-svg-gradients | 0.20954779 / 0.49750459 | 0 | 0.50962589 / 0.50962589 |
+| svg-compositing-tagged | 0.14931250 / 0.61502648 | 0 | 0.31085766 / 0.66894727 |
+| report-svg-chart | 0.00311949 / 0.16422934 | 0.14285714 | 0.00474694 / 0.20995451 |
+| svg-patterns-diagram | 0.26416340 / 0.63411680 | 0 | 0.67899028 / 0.68979577 |
+| report-math-inline | 0.00793811 / 0.50738260 | 0.21428571 | 0.01712339 / 1.14975075 |
+| report-math-formulas | 0.01772917 / 0.76744618 | 0.35714286 | 0.04019318 / 1.16586315 |
+| report-math-matrices | 0.01317729 / 0.64028741 | 0.53846154 | 0.02548911 / 1.00000000 |
+
+All have one page in both engines. Later gradient/compositing/pattern/text/
+MathML slices remain open; no unsupported-paint exclusion is added.
+
+The full **610-input audit in each of four hosts** compares frozen Slice 2
+against final Slice 3, including all 403 tracked HTML files, 200 generated small
+documents and seven books through 192 chapters. All **603 unaffected inputs
+are byte-identical**, including every SVG-free input. Exactly seven inputs
+change: invoice-inline-svg, invoice-svg-sprites, report-svg-chart,
+report-svg-gradients, svg-compositing-tagged, svg-patterns-diagram and the inline
+vectorpath/geometry sheet. Every changed input contains inline SVG. **Zero
+cross-host differences** occur across all 610 inputs. The Slice 2 audit above
+independently compares its 610-input inventory against Slice 1.
+
+Performance compiles the same existing Go harness sources against frozen Slice
+2 and final Slice 3, with one warm-up per arm and seven interleaved AB/BA pairs.
+Samples are whole-process child user+system CPU, including startup and GC. The
+book retains the common diagnostic extra Expand. Every output total is stable:
+small batch 211 pages / 4412487 bytes, book 18922 elements / 2901953 bytes.
+
+| SVG-free workload | Slice 2 CPU min / median (s) | Slice 3 CPU min / median (s) |
+|---|---:|---:|
+| 200 small documents, 7 pairs | 2.4995 / 2.5637 | 2.5040 / 2.5681 |
+| 48-chapter book, 7 pairs | 4.1772 / 4.3725 | 4.2332 / 4.4279 |
+
+Small median CPU is +0.2%, within the observed noise. The initial book median
+is +1.3%; this prompted the longer interleaved repeat below rather than
+treating the loaded machine's first set as conclusive.
+
+The reproducible cache benchmark is now `bench/path10x/svglogos.py`, using
+`svglogos.go` against `--build /tmp/nome-svg-s3-final/build/go` (or any frozen
+four-host driver build's Go directory), with `--output` selecting its JSON.
+It checks free disk before building and sampling, uses fixed clock/entropy,
+and verifies the SHA-256 of every cold/warm PDF. Each pair renders 100
+independent invoices, cold with a new engine per job or warm with one engine
+per batch. Each document still resolves/fetches independently; only parsed
+assets persist. Successful immutable hits and actual-byte invalidation have
+separate unit/engine assertions.
+
+Seven interleaved pairs produce cold CPU min/median **0.7507 / 1.0450 s** and
+warm **0.7458 / 0.9463 s**. Scheduling/load spread is substantial; these numbers
+do not establish a precise isolated cache speedup. Every measured PDF retains
+Slice 2 SHA-256 `abfc4702cad117a833fe9d28e5ea7fa49a4c9eed44974d519e14e30f8356f494`,
+with 1652400 bytes per 100-invoice batch. The benchmark source hash is
+`631404fa37700e5f722f6849d799ab79e39c7feb90b838fd102458ecc6427be3`.
+`bb bench-doc 48 3` completes with best total **4821.1 ms**; its absolute wall
+time is informational, separate from the paired CPU comparison.
+
+`bench/path10x/smalldocs.sh 200` completes both one-process native batches and
+all 200 interleaved browser/Go/Rust jobs. Both native batches retain 211 pages
+and 4412487 bytes. Rust reports 1.2911 CPU-s; Go reports 3.130 user+system CPU-s
+and 6.7445 in-harness wall seconds. System load averages start at 77.38 and end
+at 34.77. These standalone absolute times are informational; they do not replace
+the paired regression comparison. Chrome clone prevention and own-target cleanup
+remain enabled.
+
+The 11-pair book repeat gives Slice 2 CPU min/median **4.2500 / 4.4145 s**
+and Slice 3 **4.3262 / 4.3942 s**, a **-0.5% median** change with overlapping
+ranges. The initial +1.3% does not repeat; no repeatable SVG-free regression is
+observed. Both the initial result and the longer repeat are retained here.
+
+The same forty-four required/affected gates listed under Slice 2 pass
+sequentially with exit zero and no FAIL, including fresh unit/engine after
+mutation restoration, acceptance-check36/36, svginput and all layout/PDF/task
+gates. All 129 harnesses compile. Documentation/roadmap checks run again after
+the final evidence update. Post-commit drift is gate forty-five before push.
+Each native host shrinks, all runtime policy remains kin, and free disk stays
+well above the 10 GiB stop threshold (about 51 GiB at final validation).

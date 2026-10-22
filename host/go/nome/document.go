@@ -806,6 +806,7 @@ func (d *Document) Resolve(e *Engine) int {
 		res.Resolver(r.scheme, r.fn)
 	}
 	st, cache, rows, pending := port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()
+	svgSources := port.NewCells()
 	cached, names, url := port.NewBytes(), port.NewBytes(), port.NewBytes()
 	base := []byte(d.baseURL())
 	var raw [][]byte
@@ -889,7 +890,10 @@ func (d *Document) Resolve(e *Engine) int {
 			result = rsFlag(im != nil)
 		case resolveloop.RsBatchImages():
 			n := int(port.CellsLen(pending) / resolveloop.RsTaskStride())
-			decoded := port.TaskRun(n, func(j int) any { return decodeImage(raw[port.CellsAt(pending, int32(j)*resolveloop.RsTaskStride()+2)]) })
+			decoded := port.TaskRun(n, func(j int) any {
+				b := int32(j) * resolveloop.RsTaskStride()
+				return e.decodeImage(raw[port.CellsAt(pending, b+2)], []byte(text(port.CellsAt(pending, b), port.CellsAt(pending, b+1))), resolveloop.RsStaticMode())
+			})
 			for j := 0; j < n; j++ {
 				b := int32(j) * resolveloop.RsTaskStride()
 				picture := decoded[j].(*Image)
@@ -897,11 +901,22 @@ func (d *Document) Resolve(e *Engine) int {
 				d.imgByURL[text(port.CellsAt(pending, b), port.CellsAt(pending, b+1))] = picture
 			}
 		case resolveloop.RsDecodeImage():
-			im = decodeImage(fetched.Bytes)
+			im = e.decodeImage(fetched.Bytes, url.V, resolveloop.RsDecodeMode(rows, i))
 			im.Bytes = fetched.Bytes
 			d.imgByURL[string(url.V)] = im
 		case resolveloop.RsDiscoverImage():
-			result = resolveloop.RsDiscoverAsset(im.Info, url.V)
+			result = resolveloop.RsDiscoverAsset(im.Info, url.V, rows, names, i, svgSources)
+		case resolveloop.RsBuildInline():
+			info, kind := port.NewCells(), port.NewBytes()
+			resolveloop.RsInlineAsset(d.Nodes, d.Attrs, d.Text, rows, i, base, info, kind)
+			im = &Image{Width: port.CellsAt(info, 0), Height: port.CellsAt(info, 1), Kind: string(kind.V), Info: info}
+			d.imgByURL[string(url.V)] = im
+		case resolveloop.RsLinkImages():
+			for _, picture := range d.images {
+				if picture != nil {
+					resolveloop.RsLinkAsset(picture.Info, svgSources)
+				}
+			}
 		case resolveloop.RsAttachImage():
 			b := i * resolveloop.RsWantStride()
 			el := port.CellsAt(rows, b)
@@ -1145,9 +1160,11 @@ func (d *Document) FaceBytes(i int) []byte {
 }
 
 // Immutable image task: kin reads the header; the native result owns its fields.
-func decodeImage(b []byte) *Image {
+func (e *Engine) decodeImage(b, identity []byte, mode int32) *Image {
 	info, kind := port.NewCells(), port.NewBytes()
-	resolveplan.RpImage(b, info, kind)
+	e.svgMu.Lock()
+	defer e.svgMu.Unlock()
+	resolveplan.RpImageCached(b, identity, identity, mode, e.svgCache, info, kind)
 	return &Image{Width: port.CellsAt(info, 0), Height: port.CellsAt(info, 1), Kind: string(kind.V), Info: info}
 }
 
@@ -2091,32 +2108,15 @@ func sortedImgKeys(m map[imgKey]*Image) []imgKey {
 // kind. Carried rather than re-derived -- see `sc-image`.
 func imageHead(im *Image) *port.Cells {
 	c := port.NewCells()
-	port.CellsPush(c, im.Width)
-	port.CellsPush(c, im.Height)
-	port.CellsPush(c, int32(len(im.Kind)))
-	for _, by := range []byte(im.Kind) {
-		port.CellsPush(c, int32(by))
-	}
-	resolveplan.RpImageHead(im.Info, c)
+	resolveplan.RpImageHead(im.Info, []byte(im.Kind), c)
 	return c
 }
-
 func imageFromHead(c *port.Cells) *Image {
-	if port.CellsLen(c) < 3 {
+	info, kind := port.NewCells(), port.NewBytes()
+	if resolveplan.RpImageUnhead(c, info, kind) == 0 {
 		return nil
 	}
-	n := port.CellsAt(c, 2)
-	if n < 0 || 3+n > port.CellsLen(c) {
-		return nil
-	}
-	b := make([]byte, 0, n)
-	for i := int32(0); i < n; i++ {
-		b = append(b, byte(port.CellsAt(c, 3+i)))
-	}
-	info := port.NewCells()
-	resolveplan.RpImageUnhead(c, info)
-	return &Image{Info: info, Width: port.CellsAt(c, 0), Height: port.CellsAt(c, 1),
-		Kind: string(b)}
+	return &Image{Info: info, Width: port.CellsAt(info, 0), Height: port.CellsAt(info, 1), Kind: string(kind.V)}
 }
 
 // faceHead is a face's family and container as one arena: each string a

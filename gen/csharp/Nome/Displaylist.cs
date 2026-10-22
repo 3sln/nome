@@ -777,4 +777,31 @@ public static class Displaylist {
         nome.Port.CellsPush(tape, 0);
         return 1;
     }
+    public static int DlInstance() {
+        return 15;
+    }
+    public static int DlPutInstance(nome.Port.Cells tape, int w, int h, nome.Port.Cells bounds, nome.Port.Cells commands) {
+        nome.Port.CellsPush(tape, DlInstance());
+        nome.Port.CellsPush(tape, 6 + nome.Port.CellsLen(commands));
+        nome.Port.CellsPush(tape, w);
+        nome.Port.CellsPush(tape, h);
+        DlCopy(bounds, tape);
+        DlCopy(commands, tape);
+        return 0;
+    }
+    public static int DlInstanceWidth(nome.Port.Cells tape, int at) {
+        return DlArg(tape, at, 0);
+    }
+    public static int DlInstanceHeight(nome.Port.Cells tape, int at) {
+        return DlArg(tape, at, 1);
+    }
+    public static int DlInstanceBound(nome.Port.Cells tape, int at, int field) {
+        return DlArg(tape, at, field + 2);
+    }
+    public static int DlInstanceCommandsAt(nome.Port.Cells tape, int at) {
+        return at + 8;
+    }
+    public static int DlInstanceCommandsLen(nome.Port.Cells tape, int at) {
+        return DlLen(tape, at) - 6;
+    }
 }

@@ -528,7 +528,7 @@ public sealed class Document {
         nome.Resources res = new nome.Resources(BaseURL());
         res.ChargeFrom(resBytes);
         for (int j=0;j<Cfg.ResolverScheme.Count;j++) res.Resolver(Cfg.ResolverScheme[j],Cfg.ResolverFn[j]);
-        nome.Port.Cells st=nome.Port.NewCells(), cache=nome.Port.NewCells(), rows=nome.Port.NewCells(), pending=nome.Port.NewCells();
+        nome.Port.Cells st=nome.Port.NewCells(), cache=nome.Port.NewCells(), rows=nome.Port.NewCells(), pending=nome.Port.NewCells(), svgSources=nome.Port.NewCells();
         nome.Port.Bytes cached=nome.Port.NewBytes(), names=nome.Port.NewBytes(), url=nome.Port.NewBytes();
         byte[] baseData=Utf8(BaseURL());
         System.Collections.Generic.List<byte[]> raw=new System.Collections.Generic.List<byte[]>();
@@ -577,12 +577,17 @@ public sealed class Document {
                 imgByURL.TryGetValue(u,out im); result=im==null?0:1;
             } else if (cmd==nome.Resolveloop.RsBatchImages()) {
                 int n=nome.Port.CellsLen(pending)/nome.Resolveloop.RsTaskStride();
-                System.Collections.Generic.IList<object> decoded=nome.Port.TaskRun(n,j=>DecodeImage(raw[nome.Port.CellsAt(pending,j*nome.Resolveloop.RsTaskStride()+2)]));
+                System.Collections.Generic.IList<object> decoded=nome.Port.TaskRun(n,j=>DecodeImage(e,raw[nome.Port.CellsAt(pending,j*nome.Resolveloop.RsTaskStride()+2)],Utf8(RsField(names,pending,j*nome.Resolveloop.RsTaskStride())),nome.Resolveloop.RsStaticMode()));
                 for(int j=0;j<n;j++) { int b=j*nome.Resolveloop.RsTaskStride(); nome.Image picture=(nome.Image)decoded[j]; picture.Bytes=raw[nome.Port.CellsAt(pending,b+2)]; imgByURL[RsField(names,pending,b)]=picture; }
             } else if (cmd==nome.Resolveloop.RsDecodeImage()) {
-                im=DecodeImage(fetched.Bytes); im.Bytes=fetched.Bytes; imgByURL[u]=im;
+                im=DecodeImage(e,fetched.Bytes,nome.Port.BytesBlob(url),nome.Resolveloop.RsDecodeMode(rows,i)); im.Bytes=fetched.Bytes; imgByURL[u]=im;
             } else if (cmd==nome.Resolveloop.RsDiscoverImage()) {
-                result=nome.Resolveloop.RsDiscoverAsset(im.Info,nome.Port.BytesBlob(url));
+                result=nome.Resolveloop.RsDiscoverAsset(im.Info,nome.Port.BytesBlob(url),rows,names,i,svgSources);
+            } else if (cmd==nome.Resolveloop.RsBuildInline()) {
+                nome.Port.Cells info=nome.Port.NewCells(); nome.Port.Bytes kind=nome.Port.NewBytes();
+                nome.Resolveloop.RsInlineAsset(Nodes,Attrs,Text,rows,i,baseData,info,kind); im=BindImage(info,kind); imgByURL[u]=im;
+            } else if (cmd==nome.Resolveloop.RsLinkImages()) {
+                foreach (nome.Image picture in images.Values) nome.Resolveloop.RsLinkAsset(picture.Info,svgSources);
             } else if (cmd==nome.Resolveloop.RsAttachImage()) {
                 int b=i*nome.Resolveloop.RsWantStride(); images[nome.Port.CellsAt(rows,b)]=im; imgDensity[nome.Port.CellsAt(rows,b)]=nome.Port.CellsAt(rows,b+4);
             } else if (cmd==nome.Resolveloop.RsAttachCss() || cmd==nome.Resolveloop.RsAttachCssDensity()) {
@@ -651,9 +656,13 @@ public sealed class Document {
         return el + ":" + prop + ":" + n + ":" + code;
     }
 
-    private static nome.Image DecodeImage(byte[] b) {
-        var info=nome.Port.NewCells(); var kind=nome.Port.NewBytes(); nome.Resolveplan.RpImage(b,info,kind);
+    private static nome.Image BindImage(nome.Port.Cells info,nome.Port.Bytes kind) {
         return new nome.Image { Info=info, Width=nome.Port.CellsAt(info,0), Height=nome.Port.CellsAt(info,1), Kind=RsString(kind,0,nome.Port.BytesLen(kind)) };
+    }
+    private static nome.Image DecodeImage(nome.Engine e,byte[] b,byte[] identity,int mode) {
+        var info=nome.Port.NewCells(); var kind=nome.Port.NewBytes();
+        lock(e.SvgCache) {nome.Resolveplan.RpImageCached(b,identity,identity,mode,e.SvgCache,info,kind);}
+        return BindImage(info,kind);
     }
 
     public int[] ImageOf(int el) {
@@ -1986,36 +1995,12 @@ public sealed class Document {
     }
 
     private static nome.Port.Cells ImageHead(nome.Image im) {
-        var c = nome.Port.NewCells();
-        nome.Port.CellsPush(c, im.Width);
-        nome.Port.CellsPush(c, im.Height);
-        byte[] b = System.Text.Encoding.UTF8.GetBytes(im.Kind);
-        nome.Port.CellsPush(c, b.Length);
-        for (int i = 0; i < b.Length; i++) {
-            nome.Port.CellsPush(c, b[i] & 0xff);
-        }
-        nome.Resolveplan.RpImageHead(im.Info,c);
-        return c;
+        var c=nome.Port.NewCells(); nome.Resolveplan.RpImageHead(im.Info,Utf8(im.Kind),c); return c;
     }
-
     private static nome.Image ImageFromHead(nome.Port.Cells c) {
-        if (nome.Port.CellsLen(c) < 3) {
-            return null;
-        }
-        int n = nome.Port.CellsAt(c, 2);
-        if (n < 0 || 3 + n > nome.Port.CellsLen(c)) {
-            return null;
-        }
-        var b = new byte[n];
-        for (int i = 0; i < n; i++) {
-            b[i] = (byte) nome.Port.CellsAt(c, 3 + i);
-        }
-        var im = new nome.Image();
-        im.Width = nome.Port.CellsAt(c, 0);
-        im.Height = nome.Port.CellsAt(c, 1);
-        im.Kind = System.Text.Encoding.UTF8.GetString(b);
-        nome.Resolveplan.RpImageUnhead(c,im.Info);
-        return im;
+        var info=nome.Port.NewCells(); var kind=nome.Port.NewBytes();
+        if (nome.Resolveplan.RpImageUnhead(c,info,kind)==0) return null;
+        return BindImage(info,kind);
     }
 
     // A bundle read back, or null when the text is not one.

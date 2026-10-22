@@ -376,6 +376,11 @@ fn main() {
                 Some(r) if !r.is_empty() && !r.contains("..") => r,
                 _ => return Outcome::Absent,
             };
+            if std::env::var("NOME_SVG_HTTP").as_deref()==Ok("1") {
+                return match std::process::Command::new("curl").args(["--silent","--fail","--max-time","10","--",u]).output() {
+                    Ok(reply) if reply.status.success()=>Outcome::Found(reply.stdout),_=>Outcome::Absent,
+                };
+            }
             match std::fs::read(std::path::Path::new(&root).join(rel)) {
                 Ok(b) => Outcome::Found(b),
                 Err(_) => Outcome::Absent,
@@ -396,6 +401,12 @@ fn main() {
             mode: nome::wm::wm_horizontal_tb(), dir: nome::wm::wm_ltr(),
         });
         let pdf = eng.emit(&mut p, &mut d);
+        if std::env::var("NOME_SVG_CACHE_TEST").as_deref()==Ok("1") {
+            let render=|html:&str|eng.render(html,nome_api::Medium {inline:40800,first_room:52800,next_room:52800,mode:nome::wm::wm_horizontal_tb(),dir:nome::wm::wm_ltr()});
+            assert_eq!(pdf,render(&src),"warm SVG cache changed PDF");
+            render(&format!("{}{}",src,r#"<svg width="8" height="8"><rect width="8" height="8" fill="red"/></svg>"#));
+            assert_eq!(pdf,render(&src),"reordered SVG documents changed PDF");
+        }
         let mut out = pdf.len().to_string();
         for c in &pdf {
             out.push(' ');

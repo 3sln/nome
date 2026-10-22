@@ -10,6 +10,7 @@
 namespace nome;
 
 public sealed class Engine {
+    internal readonly nome.Port.Cells SvgCache=nome.Port.NewCells();
     // A Config is what an embedder holds and hands to an engine. It carries the
     // medium's numbers; the registry and the resolvers hang off it in the other
     // three hosts and arrive here with their slices.

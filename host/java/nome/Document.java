@@ -410,7 +410,7 @@ public final class Document {
         nome.Resources res = new nome.Resources(baseURL());
         res.chargeFrom(resBytes);
         for (int j=0;j<cfg.resolverScheme.size();j++) res.resolver(cfg.resolverScheme.get(j),cfg.resolverFn.get(j));
-        nome.Port.Cells st=nome.Port.newCells(), cache=nome.Port.newCells(), rows=nome.Port.newCells(), pending=nome.Port.newCells();
+        nome.Port.Cells st=nome.Port.newCells(), cache=nome.Port.newCells(), rows=nome.Port.newCells(), pending=nome.Port.newCells(), svgSources=nome.Port.newCells();
         nome.Port.Bytes cached=nome.Port.newBytes(), names=nome.Port.newBytes(), url=nome.Port.newBytes();
         byte[] base=utf8(baseURL());
         java.util.List<byte[]> raw=new java.util.ArrayList<>();
@@ -459,12 +459,17 @@ public final class Document {
                 im=imgByURL.get(u); result=im==null?0:1;
             } else if (cmd==nome.Resolveloop.rsBatchImages()) {
                 int n=nome.Port.cellsLen(pending)/nome.Resolveloop.rsTaskStride();
-                java.util.List<Object> decoded=nome.Port.taskRun(n,j->decodeImage(raw.get(nome.Port.cellsAt(pending,j*nome.Resolveloop.rsTaskStride()+2))));
+                java.util.List<Object> decoded=nome.Port.taskRun(n,j->decodeImage(e,raw.get(nome.Port.cellsAt(pending,j*nome.Resolveloop.rsTaskStride()+2)),utf8(rsField(names,pending,j*nome.Resolveloop.rsTaskStride())),nome.Resolveloop.rsStaticMode()));
                 for(int j=0;j<n;j++) { int b=j*nome.Resolveloop.rsTaskStride(); nome.Image picture=(nome.Image)decoded.get(j); picture.bytes=raw.get(nome.Port.cellsAt(pending,b+2)); imgByURL.put(rsField(names,pending,b),picture); }
             } else if (cmd==nome.Resolveloop.rsDecodeImage()) {
-                im=decodeImage(fetched.bytes); im.bytes=fetched.bytes; imgByURL.put(u,im);
+                im=decodeImage(e,fetched.bytes,nome.Port.bytesBlob(url),nome.Resolveloop.rsDecodeMode(rows,i)); im.bytes=fetched.bytes; imgByURL.put(u,im);
             } else if (cmd==nome.Resolveloop.rsDiscoverImage()) {
-                result=nome.Resolveloop.rsDiscoverAsset(im.info,nome.Port.bytesBlob(url));
+                result=nome.Resolveloop.rsDiscoverAsset(im.info,nome.Port.bytesBlob(url),rows,names,i,svgSources);
+            } else if (cmd==nome.Resolveloop.rsBuildInline()) {
+                nome.Port.Cells info=nome.Port.newCells(); nome.Port.Bytes kind=nome.Port.newBytes();
+                nome.Resolveloop.rsInlineAsset(nodes,attrs,text,rows,i,base,info,kind); im=bindImage(info,kind); imgByURL.put(u,im);
+            } else if (cmd==nome.Resolveloop.rsLinkImages()) {
+                for (nome.Image picture : images.values()) nome.Resolveloop.rsLinkAsset(picture.info,svgSources);
             } else if (cmd==nome.Resolveloop.rsAttachImage()) {
                 int b=i*nome.Resolveloop.rsWantStride(); images.put(nome.Port.cellsAt(rows,b),im); imgDensity.put(nome.Port.cellsAt(rows,b),nome.Port.cellsAt(rows,b+4));
             } else if (cmd==nome.Resolveloop.rsAttachCss() || cmd==nome.Resolveloop.rsAttachCssDensity()) {
@@ -945,10 +950,13 @@ public final class Document {
     /// Every `<img>`'s picture, fetched -- HTML's `select an image source` for
     /// the reference and this phase for the bytes.
 
-    private static nome.Image decodeImage(byte[] b) {
+    private static nome.Image bindImage(nome.Port.Cells info,nome.Port.Bytes kind) {
+        nome.Image im=new nome.Image(); im.info=info; im.width=nome.Port.cellsAt(info,0); im.height=nome.Port.cellsAt(info,1); im.kind=rsString(kind,0,nome.Port.bytesLen(kind)); return im;
+    }
+    private static nome.Image decodeImage(nome.Engine e,byte[] b,byte[] identity,int mode) {
         nome.Port.Cells info=nome.Port.newCells(); nome.Port.Bytes kind=nome.Port.newBytes();
-        nome.Resolveplan.rpImage(b,info,kind); nome.Image im=new nome.Image();
-        im.info=info; im.width=nome.Port.cellsAt(info,0); im.height=nome.Port.cellsAt(info,1); im.kind=rsString(kind,0,nome.Port.bytesLen(kind)); return im;
+        synchronized(e.svgCache) {nome.Resolveplan.rpImageCached(b,identity,identity,mode,e.svgCache,info,kind);}
+        return bindImage(info,kind);
     }
 
     public int[] imageOf(int el) {
@@ -2044,36 +2052,12 @@ public final class Document {
     }
 
     private static nome.Port.Cells imageHead(nome.Image im) {
-        nome.Port.Cells c = nome.Port.newCells();
-        nome.Port.cellsPush(c, im.width);
-        nome.Port.cellsPush(c, im.height);
-        byte[] b = im.kind.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        nome.Port.cellsPush(c, b.length);
-        for (int i = 0; i < b.length; i++) {
-            nome.Port.cellsPush(c, b[i] & 0xff);
-        }
-        nome.Resolveplan.rpImageHead(im.info,c);
-        return c;
+        nome.Port.Cells c=nome.Port.newCells(); nome.Resolveplan.rpImageHead(im.info,utf8(im.kind),c); return c;
     }
-
     private static nome.Image imageFromHead(nome.Port.Cells c) {
-        if (nome.Port.cellsLen(c) < 3) {
-            return null;
-        }
-        int n = nome.Port.cellsAt(c, 2);
-        if (n < 0 || 3 + n > nome.Port.cellsLen(c)) {
-            return null;
-        }
-        byte[] b = new byte[n];
-        for (int i = 0; i < n; i++) {
-            b[i] = (byte) nome.Port.cellsAt(c, 3 + i);
-        }
-        nome.Image im = new nome.Image();
-        im.width = nome.Port.cellsAt(c, 0);
-        im.height = nome.Port.cellsAt(c, 1);
-        im.kind = new String(b, java.nio.charset.StandardCharsets.UTF_8);
-        nome.Resolveplan.rpImageUnhead(c,im.info);
-        return im;
+        nome.Port.Cells info=nome.Port.newCells(); nome.Port.Bytes kind=nome.Port.newBytes();
+        if (nome.Resolveplan.rpImageUnhead(c,info,kind)==0) return null;
+        return bindImage(info,kind);
     }
 
     /// A bundle read back, or null when the text is not one.

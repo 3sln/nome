@@ -21,6 +21,7 @@ import (
 	"nome/srcset"
 	"nome/supports"
 	"nome/svgasset"
+	"nome/svgcache"
 	"nome/tags"
 	"nome/woff"
 )
@@ -573,6 +574,25 @@ func RpImage(b []byte, info *port.Cells, kind *port.Bytes) int32 {
 	return 0
 }
 
+func RpImageCached(b []byte, identity []byte, base []byte, mode int32, cache *port.Cells, info *port.Cells, kind *port.Bytes) int32 {
+	if (pngread.PrSignature(b) == 1) || (jpeg.JgStart(b) >= 0) {
+		return RpImage(b, info, kind)
+	}
+	var result int32 = svgcache.ScRead(cache, identity, base, mode, b, info)
+	if result > 0 {
+		port.BytesPush(kind, 115)
+		port.BytesPush(kind, 118)
+		port.BytesPush(kind, 103)
+		return result
+	}
+	var i int32 = 0
+	for i < 6 {
+		port.CellsPush(info, 0)
+		i += 1
+	}
+	return 0
+}
+
 func RpVector(info *port.Cells, out *port.Bytes) int32 {
 	if port.CellsLen(info) >= 12 {
 		svgasset.SaEncode(info, out)
@@ -623,15 +643,35 @@ func RpNatural(info *port.Cells, kind []byte, density int32, el int32, out *port
 	return 0
 }
 
-func RpImageHead(info *port.Cells, out *port.Cells) int32 {
+func RpImageHead(info *port.Cells, kind []byte, out *port.Cells) int32 {
+	port.CellsPush(out, port.CellsAt(info, 0))
+	port.CellsPush(out, port.CellsAt(info, 1))
+	port.CellsPush(out, port.BlobLen(kind))
+	var i int32 = 0
+	for i < port.BlobLen(kind) {
+		port.CellsPush(out, port.BlobU8(kind, i))
+		i += 1
+	}
 	if port.CellsLen(info) >= 12 {
 		svgasset.SaCopy(info, 0, port.CellsLen(info), out)
 	}
 	return 0
 }
 
-func RpImageUnhead(head *port.Cells, info *port.Cells) int32 {
-	var start int32 = 3 + port.CellsAt(head, 2)
+func RpImageUnhead(head *port.Cells, info *port.Cells, kind *port.Bytes) int32 {
+	if port.CellsLen(head) < 3 {
+		return 0
+	}
+	var n int32 = port.CellsAt(head, 2)
+	if (n < 0) || (n > (port.CellsLen(head) - 3)) {
+		return 0
+	}
+	var start int32 = 3 + n
+	var i int32 = 0
+	for i < n {
+		port.BytesPush(kind, port.CellsAt(head, i+3))
+		i += 1
+	}
 	if start < port.CellsLen(head) {
 		svgasset.SaCopy(head, start, port.CellsLen(head)-start, info)
 	} else {
@@ -642,7 +682,10 @@ func RpImageUnhead(head *port.Cells, info *port.Cells) int32 {
 		port.CellsPush(info, port.CellsAt(head, 0))
 		port.CellsPush(info, port.CellsAt(head, 1))
 	}
-	return 0
+	if port.CellsLen(info) < 2 {
+		return 0
+	}
+	return 1
 }
 
 func RpFontRaw() int32 {

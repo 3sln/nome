@@ -81,7 +81,7 @@ pub(crate) fn ss_inherited(p: i32) -> i32 {
     return 1;
 }
 pub fn ss_word(b: &[u8], word: i32) -> i32 {
-    return sd_blob_is(b, 0, crate::port::blob_len(b), word);
+    return sd_fold_is(b, 0, crate::port::blob_len(b), word);
 }
 pub fn ss_decode(b: &[u8], p: i32, parent: i32, mut dash: &mut crate::port::Cells) -> i32 {
     // One scalar or a dash sequence. vp-error is invalid, never paint.
@@ -227,6 +227,9 @@ pub fn ss_decode(b: &[u8], p: i32, parent: i32, mut dash: &mut crate::port::Cell
     return vp_error();
 }
 pub(crate) fn ss_candidate(mut styles: &mut crate::port::Cells, mut values: &mut crate::port::Cells, el: i32, p: i32, b: &[u8], rank: i32, spec: i32, order: i32) -> i32 {
+    if (crate::port::blob_len(b) > 4096) || ((crate::port::cells_len(values) + crate::port::blob_len(b)) > 1048576) {
+        return 0;
+    }
     if ss_decode(b, p, ss_default(p), &mut crate::port::Cells::new()) == vp_error() {
         return 0;
     }
@@ -262,7 +265,7 @@ pub(crate) fn ss_declaration(decls: &mut crate::port::Cells, toks: &mut crate::p
     if name < 0 {
         return 0;
     }
-    if sd_blob_is(source, crate::port::cells_at(toks, name + 1), crate::port::cells_at(toks, name + 2), ss_prop(p)) == 0 {
+    if sd_fold_is(source, crate::port::cells_at(toks, name + 1), crate::port::cells_at(toks, name + 2), ss_prop(p)) == 0 {
         return 0;
     }
     let mut from: i32 = decl_at(decls, d, df_value());
@@ -376,9 +379,27 @@ pub fn ss_build(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, 
     }
     return 1;
 }
+pub fn ss_shadow(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, root: i32, mut styles: &mut crate::port::Cells, mut values: &mut crate::port::Cells) -> i32 {
+    // A selector topology view keeps source IDs and immutable attributes.
+    // Only the instance boundary changes: ancestors and siblings outside
+    // the referenced subtree cannot match. No use-instance DOM is cloned.
+    let view: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(nodes) {
+        crate::port::cells_push(view, crate::port::cells_at(nodes, i));
+        i += 1;
+    }
+    node_put(view, root, nf_parent(), 0);
+    node_put(view, root, nf_prev(), -1);
+    node_put(view, root, nf_next(), -1);
+    node_put(view, 0, nf_first(), root);
+    node_put(view, 0, nf_last(), root);
+    return ss_build(view, attrs, text, -1, styles, values);
+}
 pub fn ss_compute(styles: &mut crate::port::Cells, values: &mut crate::port::Cells, el: i32, parent: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut dash: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(out, 0);
     let mut p: i32 = 0;
+    let mut inherit_dash: i32 = 1;
     while p < ss_stride() {
         let at: i32 = ((el * ss_stride()) + p) * 6;
         let mut v: i32 = ss_default(p);
@@ -394,6 +415,11 @@ pub fn ss_compute(styles: &mut crate::port::Cells, values: &mut crate::port::Cel
                 crate::port::bytes_push(raw, crate::port::cells_at(values, start + i));
                 i += 1;
             }
+            if p == 8 {
+                if (ss_word(&(raw)[..], sn_inherit()) == 0) && (ss_word(&(raw)[..], sn_unset()) == 0) {
+                    inherit_dash = 0;
+                }
+            }
             let decoded: i32 = ss_decode(&(raw)[..], p, v, dash);
             if decoded != vp_error() {
                 v = decoded;
@@ -405,7 +431,32 @@ pub fn ss_compute(styles: &mut crate::port::Cells, values: &mut crate::port::Cel
         crate::port::cells_push(out, v);
         p += 1;
     }
+    // Carry resolved dash numbers across source-asset boundaries.
+    if (inherit_dash == 1) && (crate::port::cells_len(parent) > ss_stride()) {
+        let mut j: i32 = ss_stride();
+        while j < crate::port::cells_len(parent) {
+            crate::port::cells_push(out, crate::port::cells_at(parent, j));
+            j += 1;
+        }
+    } else {
+        ss_dashes(styles, values, crate::port::cells_at(out, 8), dash);
+        crate::port::cells_push(out, crate::port::cells_len(dash));
+        let mut k: i32 = 0;
+        while k < crate::port::cells_len(dash) {
+            crate::port::cells_push(out, crate::port::cells_at(dash, k));
+            k += 1;
+        }
+    }
     return 1;
+}
+pub fn ss_resolved_dashes(computed: &mut crate::port::Cells, mut dash: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_drop(dash, 0);
+    let mut i: i32 = ss_stride() + 1;
+    while i < crate::port::cells_len(computed) {
+        crate::port::cells_push(dash, crate::port::cells_at(computed, i));
+        i += 1;
+    }
+    return 0;
 }
 pub fn ss_dashes(styles: &mut crate::port::Cells, values: &mut crate::port::Cells, key: i32, mut dash: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(dash, 0);

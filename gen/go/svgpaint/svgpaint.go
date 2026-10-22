@@ -10,8 +10,10 @@ import (
 	"nome/svgasset"
 	"nome/svgdata"
 	"nome/svggeom"
+	"nome/svgpaintbounds"
 	"nome/svgparse"
 	"nome/svgpath"
+	"nome/svgref"
 	"nome/svgstyle"
 	"nome/vectorpath"
 )
@@ -143,10 +145,10 @@ func SgShape(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, v
 	return 1
 }
 
-func sgChildren(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, el int32, vw int32, vh int32, parent *port.Cells, matrix *port.Cells, depth int32, tape *port.Cells) int32 {
+func sgChildren(asset *port.Cells, catalog *port.Cells, edges *port.Cells, variants *port.Cells, active *port.Cells, source int32, nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, el int32, vw int32, vh int32, parent *port.Cells, matrix *port.Cells, depth int32, tape *port.Cells) int32 {
 	var child int32 = dom.NodeAt(nodes, el, dom.NfFirst())
 	for child >= 0 {
-		if sgWalk(nodes, attrs, text, styles, values, child, vw, vh, parent, matrix, depth+1, tape) == 0 {
+		if sgWalk(asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, child, vw, vh, parent, matrix, depth+1, tape) == 0 {
 			return 0
 		}
 		child = dom.NodeAt(nodes, child, dom.NfNext())
@@ -154,7 +156,140 @@ func sgChildren(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *
 	return 1
 }
 
-func sgWalk(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, el int32, vw int32, vh int32, parent *port.Cells, matrix *port.Cells, depth int32, tape *port.Cells) int32 {
+func sgUse(asset *port.Cells, catalog *port.Cells, edges *port.Cells, variants *port.Cells, active *port.Cells, source int32, nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, vw int32, vh int32, computed *port.Cells, total *port.Cells, depth int32, tape *port.Cells) int32 {
+	var edge int32 = svgref.SfEdge(edges, source, el)
+	if edge < 0 {
+		return 1
+	}
+	var targetSource int32 = port.CellsAt(edges, edge+2)
+	var target int32 = port.CellsAt(edges, edge+3)
+	var referenced *port.Cells = port.NewCells()
+	var rn *port.Cells = port.NewCells()
+	var ra *port.Cells = port.NewCells()
+	var rt *port.Cells = port.NewCells()
+	var rs *port.Cells = port.NewCells()
+	var rv *port.Cells = port.NewCells()
+	var i int32 = 0
+	if target < 0 {
+		return 1
+	}
+	if port.CellsLen(active) >= 128 {
+		return 1
+	}
+	for (i + 1) < port.CellsLen(active) {
+		if (port.CellsAt(active, i) == targetSource) && (port.CellsAt(active, i+1) == target) {
+			return 1
+		}
+		i += 2
+	}
+	if targetSource == source {
+		var sourceSize int32 = svgasset.SaSourceSize(asset)
+		svgasset.SaCopy(asset, 0, sourceSize, referenced)
+	} else if svgref.SfSource(catalog, targetSource, referenced) == 0 {
+		return 1
+	}
+	if svgasset.SaUnpack(referenced, rn, ra, rt, port.NewCells(), port.NewCells()) < 0 {
+		return 1
+	}
+	if (target >= dom.NodeCount(rn)) || (svgref.SfVariant(variants, targetSource, target, rs, rv) == 0) {
+		return 1
+	}
+	var x int32 = svgparse.SvAttrLength(nodes, attrs, text, el, svgdata.SnX(), vw, 0)
+	var y int32 = svgparse.SvAttrLength(nodes, attrs, text, el, svgdata.SnY(), vh, 0)
+	var translation *port.Cells = port.NewCells()
+	var moved *port.Cells = port.NewCells()
+	var mark int32 = port.CellsLen(active)
+	svgparse.SvMatrix(translation, 65536, 0, 0, 65536, x, y)
+	if vectorpath.VpCompose(total, translation, moved) == 0 {
+		return 0
+	}
+	port.CellsPush(active, targetSource)
+	port.CellsPush(active, target)
+	displaylist.DlPutTransform(tape, translation)
+	if (sgName(rn, rt, target, svgdata.SnSymbol()) == 1) || (sgName(rn, rt, target, svgdata.SnSvg()) == 1) {
+		var dw int32 = svgparse.SvAttrLength(rn, ra, rt, target, svgdata.SnWidth(), vw, vw)
+		var dh int32 = svgparse.SvAttrLength(rn, ra, rt, target, svgdata.SnHeight(), vh, vh)
+		var w int32 = 0
+		var h int32 = 0
+		if dw < 0 {
+			dw = vw
+		}
+		if dh < 0 {
+			dh = vh
+		}
+		w = svgparse.SvAttrLength(nodes, attrs, text, el, svgdata.SnWidth(), vw, dw)
+		h = svgparse.SvAttrLength(nodes, attrs, text, el, svgdata.SnHeight(), vh, dh)
+		if w < 0 {
+			w = dw
+		}
+		if h < 0 {
+			h = dh
+		}
+		if (w > 0) && (h > 0) {
+			var wl int32 = vectorpath.VpDiv(int64(w), int64(16))
+			var hl int32 = vectorpath.VpDiv(int64(h), int64(16))
+			var child *port.Cells = port.NewCells()
+			var paint *port.Cells = port.NewCells()
+			var clip *port.Cells = port.NewCells()
+			var viewport *port.Cells = port.NewCells()
+			var bases *port.Cells = port.NewCells()
+			var fitted *port.Cells = port.NewCells()
+			var sourceTransform *port.Cells = port.NewCells()
+			var transformed *port.Cells = port.NewCells()
+			var position *port.Cells = port.NewCells()
+			var positioned *port.Cells = port.NewCells()
+			var bounds *port.Cells = port.NewCells()
+			var t *port.Bytes = port.NewBytes()
+			svgstyle.SsCompute(rs, rv, target, computed, paint, port.NewCells())
+			if (port.CellsAt(paint, 10) == 0) && ((wl > 0) && (hl > 0)) {
+				svgdata.SdAttr(rn, ra, rt, target, svgdata.SnTransform(), 0, t)
+				if svgparse.SvTransform(port.BytesBlob(t), sourceTransform) == 0 {
+					return 0
+				}
+				if vectorpath.VpCompose(moved, sourceTransform, transformed) == 0 {
+					return 0
+				}
+				svgparse.SvMatrix(position, 65536, 0, 0, 65536, svgparse.SvAttrLength(rn, ra, rt, target, svgdata.SnX(), vw, 0), svgparse.SvAttrLength(rn, ra, rt, target, svgdata.SnY(), vh, 0))
+				if vectorpath.VpCompose(transformed, position, positioned) == 0 {
+					return 0
+				}
+				displaylist.DlPutTransform(child, sourceTransform)
+				displaylist.DlPutTransform(child, position)
+				if port.CellsAt(paint, 12) == 0 {
+					sgRect(clip, 0, 0, wl*16, hl*16, 0, 0, 16)
+					displaylist.DlPutCurveClip(child, 0, clip)
+				}
+				if svgparse.SvViewport(rn, ra, rt, target, wl*16, hl*16, viewport, bases) == 0 {
+					return 0
+				}
+				if vectorpath.VpCompose(positioned, viewport, fitted) == 0 {
+					return 0
+				}
+				displaylist.DlPutTransform(child, viewport)
+				if sgChildren(referenced, catalog, edges, variants, active, targetSource, rn, ra, rt, rs, rv, target, port.CellsAt(bases, 0), port.CellsAt(bases, 1), paint, fitted, depth+1, child) == 0 {
+					return 0
+				}
+				displaylist.DlPutUntransform(child)
+				if port.CellsAt(paint, 12) == 0 {
+					displaylist.DlPutUnclip(child)
+				}
+				displaylist.DlPutUntransform(child)
+				displaylist.DlPutUntransform(child)
+				if svgpaintbounds.SbPaintBounds(child, wl, hl, bounds) == 0 {
+					return 0
+				}
+				displaylist.DlPutInstance(tape, wl, hl, bounds, child)
+			}
+		}
+	} else if sgWalk(referenced, catalog, edges, variants, active, targetSource, rn, ra, rt, rs, rv, target, vw, vh, computed, moved, depth+1, tape) == 0 {
+		return 0
+	}
+	displaylist.DlPutUntransform(tape)
+	port.CellsDrop(active, mark)
+	return 1
+}
+
+func sgWalk(asset *port.Cells, catalog *port.Cells, edges *port.Cells, variants *port.Cells, active *port.Cells, source int32, nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, el int32, vw int32, vh int32, parent *port.Cells, matrix *port.Cells, depth int32, tape *port.Cells) int32 {
 	if (depth > 128) || (port.CellsLen(tape) > 1048576) {
 		return 0
 	}
@@ -186,6 +321,13 @@ func sgWalk(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port
 		return 0
 	}
 	displaylist.DlPutTransform(tape, local)
+	if sgName(nodes, text, el, svgdata.SnUse()) == 1 {
+		if sgUse(asset, catalog, edges, variants, active, source, nodes, attrs, text, el, vw, vh, computed, total, depth, tape) == 0 {
+			return 0
+		}
+		displaylist.DlPutUntransform(tape)
+		return 1
+	}
 	if sgName(nodes, text, el, svgdata.SnSvg()) == 1 {
 		var w int32 = svgparse.SvAttrLength(nodes, attrs, text, el, svgdata.SnWidth(), vw, vw)
 		var h int32 = svgparse.SvAttrLength(nodes, attrs, text, el, svgdata.SnHeight(), vh, vh)
@@ -214,7 +356,7 @@ func sgWalk(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port
 				return 0
 			}
 			displaylist.DlPutTransform(tape, viewport)
-			if sgChildren(nodes, attrs, text, styles, values, el, port.CellsAt(bases, 0), port.CellsAt(bases, 1), computed, fitted, depth, tape) == 0 {
+			if sgChildren(asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, el, port.CellsAt(bases, 0), port.CellsAt(bases, 1), computed, fitted, depth, tape) == 0 {
 				return 0
 			}
 			displaylist.DlPutUntransform(tape)
@@ -227,7 +369,7 @@ func sgWalk(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port
 		return 1
 	}
 	if sgName(nodes, text, el, svgdata.SnG()) == 1 {
-		if sgChildren(nodes, attrs, text, styles, values, el, vw, vh, computed, total, depth, tape) == 0 {
+		if sgChildren(asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, el, vw, vh, computed, total, depth, tape) == 0 {
 			return 0
 		}
 		displaylist.DlPutUntransform(tape)
@@ -249,7 +391,7 @@ func sgWalk(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port
 					displaylist.DlPutCurve(tape, port.CellsAt(computed, 4), 0, fill, path)
 				}
 				if stroke != 0 {
-					svgstyle.SsDashes(styles, values, port.CellsAt(computed, 8), dash)
+					svgstyle.SsResolvedDashes(computed, dash)
 					var period int32 = vectorpath.VpDashPeriod(dash)
 					if period != vectorpath.VpError() {
 						displaylist.DlPutStroke(tape, 0, stroke, port.CellsAt(computed, 3), port.CellsAt(computed, 5), port.CellsAt(computed, 6), port.CellsAt(computed, 7), vectorpath.VpDashPhase(port.CellsAt(computed, 9), period), dash, path)
@@ -277,10 +419,21 @@ func SgPaint(asset *port.Cells, width int32, height int32, tape *port.Cells) int
 	var bases *port.Cells = port.NewCells()
 	var computed *port.Cells = port.NewCells()
 	var clip *port.Cells = port.NewCells()
+	var catalog *port.Cells = port.NewCells()
+	var edges *port.Cells = port.NewCells()
+	var variants *port.Cells = port.NewCells()
+	var active *port.Cells = port.NewCells()
+	var base *port.Bytes = port.NewBytes()
+	var transform *port.Bytes = port.NewBytes()
+	var local *port.Cells = port.NewCells()
+	var total *port.Cells = port.NewCells()
 	var root int32 = svgasset.SaUnpack(asset, nodes, attrs, text, styles, values)
 	if root < 0 {
 		return 0
 	}
+	svgref.SfContext(asset, base, catalog, edges, variants)
+	port.CellsPush(active, 0)
+	port.CellsPush(active, root)
 	svgparse.SvMatrix(identity, 65536, 0, 0, 65536, 0, 0)
 	svgstyle.SsCompute(styles, values, root, port.NewCells(), computed, port.NewCells())
 	if port.CellsAt(computed, 10) == 1 {
@@ -291,12 +444,25 @@ func SgPaint(asset *port.Cells, width int32, height int32, tape *port.Cells) int
 	}
 	sgRect(clip, 0, 0, width*16, height*16, 0, 0, 16)
 	displaylist.DlPutCurveClip(tape, 0, clip)
+	svgdata.SdAttr(nodes, attrs, text, root, svgdata.SnTransform(), 0, transform)
+	if svgparse.SvTransform(port.BytesBlob(transform), local) == 0 {
+		return 0
+	}
+	if vectorpath.VpCompose(local, viewport, total) == 0 {
+		return 0
+	}
+	if port.BytesLen(transform) > 0 {
+		displaylist.DlPutTransform(tape, local)
+	}
 	displaylist.DlPutTransform(tape, viewport)
-	if sgChildren(nodes, attrs, text, styles, values, root, port.CellsAt(bases, 0), port.CellsAt(bases, 1), computed, viewport, 0, tape) == 0 {
+	if sgChildren(asset, catalog, edges, variants, active, 0, nodes, attrs, text, styles, values, root, port.CellsAt(bases, 0), port.CellsAt(bases, 1), computed, total, 0, tape) == 0 {
 		port.CellsDrop(tape, 0)
 		return 0
 	}
 	displaylist.DlPutUntransform(tape)
+	if port.BytesLen(transform) > 0 {
+		displaylist.DlPutUntransform(tape)
+	}
 	displaylist.DlPutUnclip(tape)
 	return 1
 }

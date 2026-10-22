@@ -3,6 +3,7 @@
 
 use crate::nome::dom::*;
 use crate::nome::svgdata::*;
+use crate::nome::svgindex::*;
 use crate::nome::svgparse::*;
 use crate::nome::svgstyle::*;
 use crate::nome::vectorpath::*;
@@ -15,6 +16,98 @@ pub fn sa_copy(src: &mut crate::port::Cells, at: i32, n: i32, mut out: &mut crat
         i += 1;
     }
     return 0;
+}
+pub fn sa_body_size(asset: &mut crate::port::Cells) -> i32 {
+    if crate::port::cells_len(asset) < 12 {
+        return -1;
+    }
+    let mut at: i32 = 12;
+    let mut i: i32 = 7;
+    while i < 12 {
+        let n: i32 = crate::port::cells_at(asset, i);
+        if (n < 0) || (n > (crate::port::cells_len(asset) - at)) {
+            return -1;
+        }
+        at += n;
+        i += 1;
+    }
+    return at;
+}
+pub fn sa_source_size(asset: &mut crate::port::Cells) -> i32 {
+    let at: i32 = sa_body_size(asset);
+    if at < 0 {
+        return -1;
+    }
+    if at == crate::port::cells_len(asset) {
+        return at;
+    }
+    if crate::port::cells_at(asset, at) == -92831 {
+        return at;
+    }
+    if ((at + 1) >= crate::port::cells_len(asset)) || (crate::port::cells_at(asset, at) != sx_magic()) {
+        return -1;
+    }
+    let n: i32 = crate::port::cells_at(asset, at + 1);
+    if (n < 0) || (n > (((crate::port::cells_len(asset) - at) - 2) / 2)) {
+        return -1;
+    }
+    return at + 2 + (n * 2);
+}
+pub fn sa_context_at(asset: &mut crate::port::Cells) -> i32 {
+    let at: i32 = sa_source_size(asset);
+    if (at < 0) || ((at + 3) >= crate::port::cells_len(asset)) {
+        return -1;
+    }
+    if crate::port::cells_at(asset, at) != -92831 {
+        return -1;
+    }
+    if (crate::port::cells_at(asset, at + 1) < 0) || (crate::port::cells_at(asset, at + 1) > 1) {
+        return -1;
+    }
+    let n: i32 = crate::port::cells_at(asset, at + 2);
+    let mut count: i32 = 0;
+    let mut pos: i32 = 0;
+    if (n < 0) || (n > ((crate::port::cells_len(asset) - at) - 4)) {
+        return -1;
+    }
+    pos = at + 3 + n;
+    while count < 3 {
+        if pos >= crate::port::cells_len(asset) {
+            return -1;
+        }
+        let size: i32 = crate::port::cells_at(asset, pos);
+        if (size < 0) || (size > ((crate::port::cells_len(asset) - pos) - 1)) {
+            return -1;
+        }
+        pos = pos + 1 + size;
+        count += 1;
+    }
+    if pos != crate::port::cells_len(asset) {
+        return -1;
+    }
+    return at;
+}
+pub fn sa_context_set(mut asset: &mut crate::port::Cells, mode: i32, base: &[u8], catalog: &mut crate::port::Cells, edges: &mut crate::port::Cells, variants: &mut crate::port::Cells) -> i32 {
+    let at: i32 = sa_source_size(asset);
+    if (at < 0) || ((crate::port::blob_len(base) > 4096) || ((at + 6 + crate::port::blob_len(base) + crate::port::cells_len(catalog) + crate::port::cells_len(edges) + crate::port::cells_len(variants)) > 16777216)) {
+        return 0;
+    }
+    crate::port::cells_drop(asset, at);
+    crate::port::cells_push(asset, -92831);
+    crate::port::cells_push(asset, mode);
+    crate::port::cells_push(asset, crate::port::blob_len(base));
+    let mut i: i32 = 0;
+    while i < crate::port::blob_len(base) {
+        crate::port::cells_push(asset, crate::port::blob_u8(base, i));
+        i += 1;
+    }
+    crate::port::cells_push(asset, crate::port::cells_len(catalog));
+    sa_copy(catalog, 0, crate::port::cells_len(catalog), asset);
+    crate::port::cells_push(asset, crate::port::cells_len(edges));
+    sa_copy(edges, 0, crate::port::cells_len(edges), asset);
+    crate::port::cells_push(asset, crate::port::cells_len(variants));
+    sa_copy(variants, 0, crate::port::cells_len(variants), asset);
+    return 1;
 }
 pub fn sa_pack(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, root: i32, mut out: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(out, 0);
@@ -74,6 +167,11 @@ pub fn sa_pack(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, t
     sa_copy(text, 0, crate::port::cells_len(text), out);
     sa_copy(styles, 0, crate::port::cells_len(styles), out);
     sa_copy(values, 0, crate::port::cells_len(values), out);
+    sx_build(nodes, attrs, text, out);
+    if crate::port::cells_len(out) > 4194304 {
+        crate::port::cells_drop(out, 0);
+        return 0;
+    }
     return 1;
 }
 pub fn sa_read(b: &[u8], mut out: &mut crate::port::Cells) -> i32 {
@@ -94,16 +192,11 @@ pub fn sa_unpack(asset: &mut crate::port::Cells, mut nodes: &mut crate::port::Ce
     if crate::port::cells_len(asset) < 12 {
         return -1;
     }
-    let mut i: i32 = 7;
-    let mut at: i32 = 12;
-    while i < 12 {
-        if (crate::port::cells_at(asset, i) < 0) || (crate::port::cells_at(asset, i) > (crate::port::cells_len(asset) - at)) {
-            return -1;
-        }
-        at += crate::port::cells_at(asset, i);
-        i += 1;
+    let end: i32 = sa_source_size(asset);
+    if end < 0 {
+        return -1;
     }
-    if at != crate::port::cells_len(asset) {
+    if (end != crate::port::cells_len(asset)) && (sa_context_at(asset) < 0) {
         return -1;
     }
     crate::port::cells_drop(nodes, 0);
@@ -142,7 +235,7 @@ pub fn sa_encode(asset: &mut crate::port::Cells, mut out: &mut Vec<u8>) -> i32 {
 }
 pub fn sa_decode(b: &[u8], mut out: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(out, 0);
-    if (crate::port::blob_len(b) > 16777216) || ((crate::port::blob_len(b) % 4) != 0) {
+    if (crate::port::blob_len(b) > 67108864) || ((crate::port::blob_len(b) % 4) != 0) {
         return 0;
     }
     let mut i: i32 = 0;

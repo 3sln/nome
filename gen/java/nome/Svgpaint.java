@@ -129,17 +129,149 @@ public final class Svgpaint {
         }
         return 1;
     }
-    public static int sgChildren(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells styles, nome.Port.Cells values, int el, int vw, int vh, nome.Port.Cells parent, nome.Port.Cells matrix, int depth, nome.Port.Cells tape) {
+    public static int sgChildren(nome.Port.Cells asset, nome.Port.Cells catalog, nome.Port.Cells edges, nome.Port.Cells variants, nome.Port.Cells active, int source, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells styles, nome.Port.Cells values, int el, int vw, int vh, nome.Port.Cells parent, nome.Port.Cells matrix, int depth, nome.Port.Cells tape) {
         int child = Dom.nodeAt(nodes, el, Dom.nfFirst());
         while (child >= 0) {
-            if (sgWalk(nodes, attrs, text, styles, values, child, vw, vh, parent, matrix, depth + 1, tape) == 0) {
+            if (sgWalk(asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, child, vw, vh, parent, matrix, depth + 1, tape) == 0) {
                 return 0;
             }
             child = Dom.nodeAt(nodes, child, Dom.nfNext());
         }
         return 1;
     }
-    public static int sgWalk(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells styles, nome.Port.Cells values, int el, int vw, int vh, nome.Port.Cells parent, nome.Port.Cells matrix, int depth, nome.Port.Cells tape) {
+    public static int sgUse(nome.Port.Cells asset, nome.Port.Cells catalog, nome.Port.Cells edges, nome.Port.Cells variants, nome.Port.Cells active, int source, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el, int vw, int vh, nome.Port.Cells computed, nome.Port.Cells total, int depth, nome.Port.Cells tape) {
+        int edge = Svgref.sfEdge(edges, source, el);
+        if (edge < 0) {
+            return 1;
+        }
+        int targetSource = nome.Port.cellsAt(edges, edge + 2);
+        int target = nome.Port.cellsAt(edges, edge + 3);
+        nome.Port.Cells referenced = nome.Port.newCells();
+        nome.Port.Cells rn = nome.Port.newCells();
+        nome.Port.Cells ra = nome.Port.newCells();
+        nome.Port.Cells rt = nome.Port.newCells();
+        nome.Port.Cells rs = nome.Port.newCells();
+        nome.Port.Cells rv = nome.Port.newCells();
+        int i = 0;
+        if (target < 0) {
+            return 1;
+        }
+        if (nome.Port.cellsLen(active) >= 128) {
+            return 1;
+        }
+        while ((i + 1) < nome.Port.cellsLen(active)) {
+            if ((nome.Port.cellsAt(active, i) == targetSource) && (nome.Port.cellsAt(active, i + 1) == target)) {
+                return 1;
+            }
+            i += 2;
+        }
+        if (targetSource == source) {
+            int sourceSize = Svgasset.saSourceSize(asset);
+            Svgasset.saCopy(asset, 0, sourceSize, referenced);
+        } else if (Svgref.sfSource(catalog, targetSource, referenced) == 0) {
+            return 1;
+        }
+        if (Svgasset.saUnpack(referenced, rn, ra, rt, nome.Port.newCells(), nome.Port.newCells()) < 0) {
+            return 1;
+        }
+        if ((target >= Dom.nodeCount(rn)) || (Svgref.sfVariant(variants, targetSource, target, rs, rv) == 0)) {
+            return 1;
+        }
+        int x = Svgparse.svAttrLength(nodes, attrs, text, el, Svgdata.snX(), vw, 0);
+        int y = Svgparse.svAttrLength(nodes, attrs, text, el, Svgdata.snY(), vh, 0);
+        nome.Port.Cells translation = nome.Port.newCells();
+        nome.Port.Cells moved = nome.Port.newCells();
+        int mark = nome.Port.cellsLen(active);
+        Svgparse.svMatrix(translation, 65536, 0, 0, 65536, x, y);
+        if (Vectorpath.vpCompose(total, translation, moved) == 0) {
+            return 0;
+        }
+        nome.Port.cellsPush(active, targetSource);
+        nome.Port.cellsPush(active, target);
+        Displaylist.dlPutTransform(tape, translation);
+        if ((sgName(rn, rt, target, Svgdata.snSymbol()) == 1) || (sgName(rn, rt, target, Svgdata.snSvg()) == 1)) {
+            int dw = Svgparse.svAttrLength(rn, ra, rt, target, Svgdata.snWidth(), vw, vw);
+            int dh = Svgparse.svAttrLength(rn, ra, rt, target, Svgdata.snHeight(), vh, vh);
+            int w = 0;
+            int h = 0;
+            if (dw < 0) {
+                dw = vw;
+            }
+            if (dh < 0) {
+                dh = vh;
+            }
+            w = Svgparse.svAttrLength(nodes, attrs, text, el, Svgdata.snWidth(), vw, dw);
+            h = Svgparse.svAttrLength(nodes, attrs, text, el, Svgdata.snHeight(), vh, dh);
+            if (w < 0) {
+                w = dw;
+            }
+            if (h < 0) {
+                h = dh;
+            }
+            if ((w > 0) && (h > 0)) {
+                int wl = Vectorpath.vpDiv((long) w, (long) 16);
+                int hl = Vectorpath.vpDiv((long) h, (long) 16);
+                nome.Port.Cells child = nome.Port.newCells();
+                nome.Port.Cells paint = nome.Port.newCells();
+                nome.Port.Cells clip = nome.Port.newCells();
+                nome.Port.Cells viewport = nome.Port.newCells();
+                nome.Port.Cells bases = nome.Port.newCells();
+                nome.Port.Cells fitted = nome.Port.newCells();
+                nome.Port.Cells sourceTransform = nome.Port.newCells();
+                nome.Port.Cells transformed = nome.Port.newCells();
+                nome.Port.Cells position = nome.Port.newCells();
+                nome.Port.Cells positioned = nome.Port.newCells();
+                nome.Port.Cells bounds = nome.Port.newCells();
+                nome.Port.Bytes t = nome.Port.newBytes();
+                Svgstyle.ssCompute(rs, rv, target, computed, paint, nome.Port.newCells());
+                if ((nome.Port.cellsAt(paint, 10) == 0) && ((wl > 0) && (hl > 0))) {
+                    Svgdata.sdAttr(rn, ra, rt, target, Svgdata.snTransform(), 0, t);
+                    if (Svgparse.svTransform(nome.Port.bytesBlob(t), sourceTransform) == 0) {
+                        return 0;
+                    }
+                    if (Vectorpath.vpCompose(moved, sourceTransform, transformed) == 0) {
+                        return 0;
+                    }
+                    Svgparse.svMatrix(position, 65536, 0, 0, 65536, Svgparse.svAttrLength(rn, ra, rt, target, Svgdata.snX(), vw, 0), Svgparse.svAttrLength(rn, ra, rt, target, Svgdata.snY(), vh, 0));
+                    if (Vectorpath.vpCompose(transformed, position, positioned) == 0) {
+                        return 0;
+                    }
+                    Displaylist.dlPutTransform(child, sourceTransform);
+                    Displaylist.dlPutTransform(child, position);
+                    if (nome.Port.cellsAt(paint, 12) == 0) {
+                        sgRect(clip, 0, 0, wl * 16, hl * 16, 0, 0, 16);
+                        Displaylist.dlPutCurveClip(child, 0, clip);
+                    }
+                    if (Svgparse.svViewport(rn, ra, rt, target, wl * 16, hl * 16, viewport, bases) == 0) {
+                        return 0;
+                    }
+                    if (Vectorpath.vpCompose(positioned, viewport, fitted) == 0) {
+                        return 0;
+                    }
+                    Displaylist.dlPutTransform(child, viewport);
+                    if (sgChildren(referenced, catalog, edges, variants, active, targetSource, rn, ra, rt, rs, rv, target, nome.Port.cellsAt(bases, 0), nome.Port.cellsAt(bases, 1), paint, fitted, depth + 1, child) == 0) {
+                        return 0;
+                    }
+                    Displaylist.dlPutUntransform(child);
+                    if (nome.Port.cellsAt(paint, 12) == 0) {
+                        Displaylist.dlPutUnclip(child);
+                    }
+                    Displaylist.dlPutUntransform(child);
+                    Displaylist.dlPutUntransform(child);
+                    if (Svgpaintbounds.sbPaintBounds(child, wl, hl, bounds) == 0) {
+                        return 0;
+                    }
+                    Displaylist.dlPutInstance(tape, wl, hl, bounds, child);
+                }
+            }
+        } else if (sgWalk(referenced, catalog, edges, variants, active, targetSource, rn, ra, rt, rs, rv, target, vw, vh, computed, moved, depth + 1, tape) == 0) {
+            return 0;
+        }
+        Displaylist.dlPutUntransform(tape);
+        nome.Port.cellsDrop(active, mark);
+        return 1;
+    }
+    public static int sgWalk(nome.Port.Cells asset, nome.Port.Cells catalog, nome.Port.Cells edges, nome.Port.Cells variants, nome.Port.Cells active, int source, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells styles, nome.Port.Cells values, int el, int vw, int vh, nome.Port.Cells parent, nome.Port.Cells matrix, int depth, nome.Port.Cells tape) {
         if ((depth > 128) || (nome.Port.cellsLen(tape) > 1048576)) {
             return 0;
         }
@@ -171,6 +303,13 @@ public final class Svgpaint {
             return 0;
         }
         Displaylist.dlPutTransform(tape, local);
+        if (sgName(nodes, text, el, Svgdata.snUse()) == 1) {
+            if (sgUse(asset, catalog, edges, variants, active, source, nodes, attrs, text, el, vw, vh, computed, total, depth, tape) == 0) {
+                return 0;
+            }
+            Displaylist.dlPutUntransform(tape);
+            return 1;
+        }
         if (sgName(nodes, text, el, Svgdata.snSvg()) == 1) {
             int w = Svgparse.svAttrLength(nodes, attrs, text, el, Svgdata.snWidth(), vw, vw);
             int h = Svgparse.svAttrLength(nodes, attrs, text, el, Svgdata.snHeight(), vh, vh);
@@ -199,7 +338,7 @@ public final class Svgpaint {
                     return 0;
                 }
                 Displaylist.dlPutTransform(tape, viewport);
-                if (sgChildren(nodes, attrs, text, styles, values, el, nome.Port.cellsAt(bases, 0), nome.Port.cellsAt(bases, 1), computed, fitted, depth, tape) == 0) {
+                if (sgChildren(asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, el, nome.Port.cellsAt(bases, 0), nome.Port.cellsAt(bases, 1), computed, fitted, depth, tape) == 0) {
                     return 0;
                 }
                 Displaylist.dlPutUntransform(tape);
@@ -212,7 +351,7 @@ public final class Svgpaint {
             return 1;
         }
         if (sgName(nodes, text, el, Svgdata.snG()) == 1) {
-            if (sgChildren(nodes, attrs, text, styles, values, el, vw, vh, computed, total, depth, tape) == 0) {
+            if (sgChildren(asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, el, vw, vh, computed, total, depth, tape) == 0) {
                 return 0;
             }
             Displaylist.dlPutUntransform(tape);
@@ -234,7 +373,7 @@ public final class Svgpaint {
                         Displaylist.dlPutCurve(tape, nome.Port.cellsAt(computed, 4), 0, fill, path);
                     }
                     if (stroke != 0) {
-                        Svgstyle.ssDashes(styles, values, nome.Port.cellsAt(computed, 8), dash);
+                        Svgstyle.ssResolvedDashes(computed, dash);
                         int period = Vectorpath.vpDashPeriod(dash);
                         if (period != Vectorpath.vpError()) {
                             Displaylist.dlPutStroke(tape, 0, stroke, nome.Port.cellsAt(computed, 3), nome.Port.cellsAt(computed, 5), nome.Port.cellsAt(computed, 6), nome.Port.cellsAt(computed, 7), Vectorpath.vpDashPhase(nome.Port.cellsAt(computed, 9), period), dash, path);
@@ -261,10 +400,21 @@ public final class Svgpaint {
         nome.Port.Cells bases = nome.Port.newCells();
         nome.Port.Cells computed = nome.Port.newCells();
         nome.Port.Cells clip = nome.Port.newCells();
+        nome.Port.Cells catalog = nome.Port.newCells();
+        nome.Port.Cells edges = nome.Port.newCells();
+        nome.Port.Cells variants = nome.Port.newCells();
+        nome.Port.Cells active = nome.Port.newCells();
+        nome.Port.Bytes base = nome.Port.newBytes();
+        nome.Port.Bytes transform = nome.Port.newBytes();
+        nome.Port.Cells local = nome.Port.newCells();
+        nome.Port.Cells total = nome.Port.newCells();
         int root = Svgasset.saUnpack(asset, nodes, attrs, text, styles, values);
         if (root < 0) {
             return 0;
         }
+        Svgref.sfContext(asset, base, catalog, edges, variants);
+        nome.Port.cellsPush(active, 0);
+        nome.Port.cellsPush(active, root);
         Svgparse.svMatrix(identity, 65536, 0, 0, 65536, 0, 0);
         Svgstyle.ssCompute(styles, values, root, nome.Port.newCells(), computed, nome.Port.newCells());
         if (nome.Port.cellsAt(computed, 10) == 1) {
@@ -275,12 +425,25 @@ public final class Svgpaint {
         }
         sgRect(clip, 0, 0, width * 16, height * 16, 0, 0, 16);
         Displaylist.dlPutCurveClip(tape, 0, clip);
+        Svgdata.sdAttr(nodes, attrs, text, root, Svgdata.snTransform(), 0, transform);
+        if (Svgparse.svTransform(nome.Port.bytesBlob(transform), local) == 0) {
+            return 0;
+        }
+        if (Vectorpath.vpCompose(local, viewport, total) == 0) {
+            return 0;
+        }
+        if (nome.Port.bytesLen(transform) > 0) {
+            Displaylist.dlPutTransform(tape, local);
+        }
         Displaylist.dlPutTransform(tape, viewport);
-        if (sgChildren(nodes, attrs, text, styles, values, root, nome.Port.cellsAt(bases, 0), nome.Port.cellsAt(bases, 1), computed, viewport, 0, tape) == 0) {
+        if (sgChildren(asset, catalog, edges, variants, active, 0, nodes, attrs, text, styles, values, root, nome.Port.cellsAt(bases, 0), nome.Port.cellsAt(bases, 1), computed, total, 0, tape) == 0) {
             nome.Port.cellsDrop(tape, 0);
             return 0;
         }
         Displaylist.dlPutUntransform(tape);
+        if (nome.Port.bytesLen(transform) > 0) {
+            Displaylist.dlPutUntransform(tape);
+        }
         Displaylist.dlPutUnclip(tape);
         return 1;
     }

@@ -26,8 +26,10 @@ package main
 // observable from outside.
 
 import (
+	"bytes"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -173,6 +175,13 @@ func rootResolver(base, root string) func(string) resources.Outcome {
 		rel, ok := strings.CutPrefix(u, base)
 		if !ok || rel == "" || strings.Contains(rel, "..") {
 			return resources.Outcome{Kind: resources.Absent}
+		}
+		if os.Getenv("NOME_SVG_HTTP") == "1" {
+			b, err := exec.Command("curl", "--silent", "--fail", "--max-time", "10", "--", u).Output()
+			if err != nil {
+				return resources.Outcome{Kind: resources.Absent}
+			}
+			return resources.Outcome{Kind: resources.Found, Bytes: b}
 		}
 		b, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
 		if err != nil {
@@ -418,6 +427,16 @@ func main() {
 	if o.stage == "render" {
 		pdf := eng.Emit(eng.Project(d, nomeapi.Medium{Inline: 40800, FirstRoom: 52800,
 			NextRoom: 52800, Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()}), d)
+		if os.Getenv("NOME_SVG_CACHE_TEST") == "1" {
+			medium := nomeapi.Medium{Inline: 40800, FirstRoom: 52800, NextRoom: 52800, Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()}
+			if !bytes.Equal(pdf, eng.Render(string(src), medium)) {
+				die("warm SVG cache changed PDF")
+			}
+			eng.Render(string(src)+`<svg width="8" height="8"><rect width="8" height="8" fill="red"/></svg>`, medium)
+			if !bytes.Equal(pdf, eng.Render(string(src), medium)) {
+				die("reordered SVG documents changed PDF")
+			}
+		}
 		var sb strings.Builder
 		sb.WriteString(strconv.Itoa(len(pdf)))
 		for _, c := range pdf {
