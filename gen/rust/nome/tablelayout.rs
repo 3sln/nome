@@ -83,10 +83,13 @@ pub(crate) fn tl_cell_borders(model: &mut crate::port::Cells, grid: i32, b: i32,
 pub fn tl_prepare(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells) -> i32 {
     let count: i32 = tg_build(boxes, kids, nodes, attrs, text, t, rows, sizes, root, vw, vh, model);
     let n: i32 = bx_count(boxes);
+    let members: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let objects: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut b: i32 = 0;
     if count == 0 {
         return 0;
     }
+    te_grid_index(boxes, model, members);
     while b < n {
         if bx_at(boxes, b, bf_inner()) == it_table() {
             if td_at(model, b, td_collapse()) == 1 {
@@ -94,7 +97,8 @@ pub fn tl_prepare(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells,
                 if af_at(facts, b, af_dir()) != 0 {
                     ltr = 0;
                 }
-                te_build(boxes, t, rows, lens, b, ltr, model);
+                te_object_list(members, b, objects);
+                te_build_objects(boxes, objects, t, rows, lens, b, ltr, model);
             }
         }
         b += 1;
@@ -277,7 +281,7 @@ pub(crate) fn tl_place_widths(boxes: &mut crate::port::Cells, kids: &mut crate::
     }
     return 0;
 }
-pub(crate) fn tl_auto_hints(boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, grid: i32, mut cols: &mut crate::port::Cells, mut pcts: &mut crate::port::Cells, mut kinds: &mut crate::port::Cells) -> i32 {
+pub(crate) fn tl_auto_hints(boxes: &mut crate::port::Cells, objects: &mut crate::port::Cells, model: &mut crate::port::Cells, grid: i32, mut cols: &mut crate::port::Cells, mut pcts: &mut crate::port::Cells, mut kinds: &mut crate::port::Cells) -> i32 {
     let n: i32 = td_at(model, grid, td_ncols());
     let mut i: i32 = 0;
     while i < n {
@@ -286,8 +290,10 @@ pub(crate) fn tl_auto_hints(boxes: &mut crate::port::Cells, model: &mut crate::p
         i += 1;
     }
     let mut b: i32 = 0;
-    let count: i32 = bx_count(boxes);
-    while b < count {
+    let mut object: i32 = 0;
+    let count: i32 = crate::port::cells_len(objects);
+    while object < count {
+        b = crate::port::cells_at(objects, object);
         if td_base(model, b) >= 0 {
             if td_at(model, b, td_grid()) == grid {
                 if (bx_at(boxes, b, bf_inner()) == it_table_cell()) && (td_at(model, b, td_cs()) == 1) {
@@ -307,7 +313,7 @@ pub(crate) fn tl_auto_hints(boxes: &mut crate::port::Cells, model: &mut crate::p
                 }
             }
         }
-        b += 1;
+        object += 1;
     }
     let mut c: i32 = 0;
     let mut left: i32 = 6400;
@@ -341,7 +347,7 @@ pub(crate) fn tl_auto_hints(boxes: &mut crate::port::Cells, model: &mut crate::p
     }
     return 0;
 }
-pub(crate) fn tl_one_width(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, intr: &mut crate::port::Cells, grid: i32, cb: i32, mut model: &mut crate::port::Cells) -> i32 {
+pub(crate) fn tl_one_width(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, intr: &mut crate::port::Cells, objects: &mut crate::port::Cells, grid: i32, cb: i32, mut model: &mut crate::port::Cells) -> i32 {
     let mut want: i32 = tl_want(model, grid, cb, 0);
     let outer_edges: i32 = bm_at(model, grid, bm_edges_inline_start()) + bm_at(model, grid, bm_edges_inline_end());
     let inner_room: i32 = cb - outer_edges;
@@ -387,7 +393,7 @@ pub(crate) fn tl_one_width(boxes: &mut crate::port::Cells, kids: &mut crate::por
     } else {
         let pcts: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let kinds: &mut crate::port::Cells = &mut crate::port::Cells::new();
-        tl_auto_hints(boxes, model, grid, cols, pcts, kinds);
+        tl_auto_hints(boxes, objects, model, grid, cols, pcts, kinds);
         used = ta_browser(cols, cells, pcts, kinds, sx, want, capmin, inner_room, result);
     }
     tl_set(model, grid, bm_inline_size(), used);
@@ -399,8 +405,10 @@ pub(crate) fn tl_one_width(boxes: &mut crate::port::Cells, kids: &mut crate::por
     }
     tl_place_widths(boxes, kids, result, grid, used, model);
     let mut b: i32 = 0;
-    let n: i32 = bx_count(boxes);
-    while b < n {
+    let mut object: i32 = 0;
+    let n: i32 = crate::port::cells_len(objects);
+    while object < n {
+        b = crate::port::cells_at(objects, object);
         if td_base(model, b) >= 0 {
             if td_at(model, b, td_grid()) == grid {
                 if (bx_at(boxes, b, bf_inner()) == it_table_column()) || (bx_at(boxes, b, bf_inner()) == it_table_column_group()) {
@@ -408,20 +416,25 @@ pub(crate) fn tl_one_width(boxes: &mut crate::port::Cells, kids: &mut crate::por
                 }
             }
         }
-        b += 1;
+        object += 1;
     }
     return 0;
 }
 pub fn tl_widths(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, intr: &mut crate::port::Cells, rootbox: i32, avail: i32, dir: i32, mut model: &mut crate::port::Cells) -> i32 {
     let n: i32 = bx_count(boxes);
     let widths: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let availables: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let members: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let objects: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut b: i32 = 0;
     let mut changed: i32 = 0;
     while b < n {
         crate::port::cells_push(widths, 0);
+        crate::port::cells_push(availables, 0);
         b += 1;
     }
-    bl_content_inline(model, boxes, kids, rootbox, avail, dir, widths);
+    bl_content_inline_cache(model, boxes, kids, rootbox, avail, dir, widths, availables);
+    te_grid_index(boxes, model, members);
     b = 0;
     while b < n {
         if bx_at(boxes, b, bf_inner()) == it_table() {
@@ -430,9 +443,18 @@ pub fn tl_widths(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, 
             if wrap >= 0 {
                 cb = crate::port::cells_at(widths, wrap);
             }
-            tl_one_width(boxes, kids, intr, b, cb, model);
+            te_object_list(members, b, objects);
+            tl_one_width(boxes, kids, intr, objects, b, cb, model);
             changed += 1;
-            bl_content_inline(model, boxes, kids, rootbox, avail, dir, widths);
+            // Only the solved table/wrapper and its descendants changed.
+            // The cached incoming width includes any multicol ancestor;
+            // refresh it before solving a later nested table.
+            let mut changed_root: i32 = b;
+            if wrap >= 0 {
+                changed_root = wrap;
+            }
+            let incoming: i32 = crate::port::cells_at(availables, changed_root);
+            bl_content_inline_cache(model, boxes, kids, changed_root, incoming, dir, widths, availables);
         }
         b += 1;
     }

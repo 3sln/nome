@@ -10,10 +10,11 @@
                                  it-table-header-group it-table-footer-group]]
            [nome.tablegrid :refer [tg-build tg-group tg-scope]]
            [nome.tagged :refer [st-table-span]]
-           [nome.tableedges :refer [te-build]]
+           [nome.tableedges :refer [te-build-objects te-grid-index te-object-list]]
+           [nome.tableindex :refer [ti-index ti-lo ti-hi]]
            [nome.tabledata :refer [td-set td-at td-base td-grid td-row td-col td-rs td-cs
                                    td-group td-collapse td-hide td-nrows td-ncols
-                                   td-rows td-edges td-nedges]]
+                                   td-rows td-edges td-nedges td-stride]]
            [nome.blocklayout :refer [bm-push]]
            [nome.sizing :refer [sz-auto]]
            [nome.usedtext :refer [ut-word us-direction]]
@@ -34,8 +35,8 @@
   (if (== (tg-group kind) 1) (return 3))
   (if (== kind (it-table-row)) (return 4))
   (return 5))
-(defn ^I32 tp-order [^Cells boxes ^Cells model ^:mut ^Cells steps]
-  (let [^Cells out (new-cells) ^I32 n (pa-steps steps) ^I32 nb (bx-count boxes)
+(defn ^I32 tp-order [^Cells boxes ^Cells model ^Cells members ^:mut ^Cells steps]
+  (let [^Cells out (new-cells) ^I32 n (pa-steps steps)
         ^:mut ^I32 i 0]
     (while (< i n)
       (do
@@ -48,9 +49,10 @@
                     (let [^:mut ^I32 layer 0]
                       (while (< layer 7)
                         (do
-                          (let [^:mut ^I32 q 0]
-                            (while (< q nb)
+                          (let [^:mut ^I32 member (ti-lo members b) ^I32 end (ti-hi members b)]
+                            (while (< member end)
                               (do
+                                (let [^I32 q (cells-at members member)]
                                 (if (>= (td-base model q) 0)
                                   (if (== (td-at model q (td-grid)) b)
                                     (if (== layer 6)
@@ -58,7 +60,7 @@
                                       (if (== (tp-layer (bx-at boxes q (bf-inner))) layer)
                                         (do (cells-push out q) (cells-push out (pa-bg-color))
                                             (cells-push out q) (cells-push out (pa-bg-image)))))))
-                                (set q (+ q 1)))))
+                                (set member (+ member 1))))))
                           (set layer (+ layer 1)))))))))
           (if (== keep 1) (do (cells-push out b) (cells-push out phase))))
         (set i (+ i 1))))
@@ -99,17 +101,30 @@
       (if (and (>= col first-col) (< col (+ first-col (td-at model donor (td-cs)))))
         (return 1))))
   (return 0))
+(defn ^:pub ^I32 tp-placement-index [^Cells model ^Cells placed ^I32 n
+                                       ^:mut ^Cells by-box ^:mut ^Cells by-grid]
+  (let [^Cells boxes (new-cells) ^Cells grids (new-cells) ^I32 np (rd-fp-count placed)
+        ^:mut ^I32 p 0]
+    (while (< p np)
+      (do (let [^I32 b (rd-fp-at placed p (rd-fp-box)) ^:mut ^I32 grid -1]
+            (cells-push boxes b)
+            (if (>= (td-base model b) 0) (set grid (td-at model b (td-grid))))
+            (cells-push grids grid))
+          (set p (+ p 1))))
+    (ti-index boxes n by-box) (ti-index grids n by-grid))
+  (return 0))
 (defn ^I32 tp-clips [^Cells boxes ^Cells kids ^Cells nodes ^Cells text ^Cells imgs
-                       ^Cells placed ^Cells frags ^Cells model ^I32 donor ^:mut ^Cells colours]
-  (let [^I32 ref (cells-len colours) ^I32 n (rd-fp-count placed) ^:mut ^I32 p 0
+                       ^Cells placed ^Cells frags ^Cells model ^Cells by-box ^Cells by-grid ^I32 donor ^:mut ^Cells colours]
+  (let [^I32 ref (cells-len colours) ^I32 end (ti-hi by-box donor) ^:mut ^I32 member (ti-lo by-box donor) ^:mut ^I32 p 0
         ^:mut ^I32 count 0 ^I32 grid (td-at model donor (td-grid))]
     (cells-push colours 0)
-    (while (< p n)
-      (do
+    (while (< member end)
+      (do (set p (cells-at by-box member))
         (if (== (rd-fp-at placed p (rd-fp-box)) donor)
-          (let [^I32 page (rd-fp-at placed p (rd-fp-page)) ^:mut ^I32 q 0]
-            (while (< q n)
-              (do
+          (let [^I32 page (rd-fp-at placed p (rd-fp-page)) ^:mut ^I32 q 0
+                ^:mut ^I32 inner (ti-lo by-grid grid) ^I32 inner-end (ti-hi by-grid grid)]
+            (while (< inner inner-end)
+              (do (set q (cells-at by-grid inner))
                 (let [^I32 cell (rd-fp-at placed q (rd-fp-box)) ^:mut ^I32 take 0]
                   (if (and (>= (td-base model cell) 0) (== (rd-fp-at placed q (rd-fp-page)) page))
                     (if (and (== (td-at model cell (td-grid)) grid)
@@ -126,26 +141,26 @@
                       (cells-push colours page) (cells-push colours left) (cells-push colours top)
                       (cells-push colours width) (cells-push colours height)
                       (set count (+ count 1)))))
-                (set q (+ q 1))))))
-        (set p (+ p 1))))
+                (set inner (+ inner 1))))))
+        (set member (+ member 1))))
     (cells-set colours ref count)
     (cells-set colours (+ (* donor (bg-stride)) 3) (- -1 ref)))
   (return 0))
-(defn ^I32 tp-x-lines [^Cells boxes ^Cells model ^Cells placed ^Cells frags
+(defn ^I32 tp-x-lines [^Cells boxes ^Cells model ^Cells placed ^Cells frags ^Cells by-grid
                          ^I32 grid ^I32 page ^I32 ltr ^:mut ^Cells xs]
-  (let [^I32 np (rd-fp-count placed) ^I32 nc (td-at model grid (td-ncols))
-        ^Cells origins (new-cells) ^:mut ^I32 p 0]
-    (while (< p np)
-      (do (if (== (rd-fp-at placed p (rd-fp-box)) grid)
+  (let [^I32 np (ti-hi by-grid grid) ^I32 nc (td-at model grid (td-ncols))
+        ^Cells origins (new-cells) ^:mut ^I32 p 0 ^:mut ^I32 member (ti-lo by-grid grid)]
+    (while (< member np)
+      (do (set p (cells-at by-grid member)) (if (== (rd-fp-at placed p (rd-fp-box)) grid)
             (let [^I32 pg (rd-fp-at placed p (rd-fp-page))]
               (while (<= (cells-len origins) pg) (cells-push origins -2147483647))
               (cells-set origins pg (rd-fp-at placed p (rd-fp-inline)))))
-          (set p (+ p 1))))
+          (set member (+ member 1))))
     (if (>= page (cells-len origins)) (return 0))
     (let [^I32 origin (cells-at origins page)]
-      (set p 0)
-      (while (< p np)
-        (do
+      (set member (ti-lo by-grid grid))
+      (while (< member np)
+        (do (set p (cells-at by-grid member))
           (let [^I32 b (rd-fp-at placed p (rd-fp-box)) ^I32 pg (rd-fp-at placed p (rd-fp-page))]
             (if (>= (td-base model b) 0)
               (if (and (== (td-at model b (td-grid)) grid) (< pg (cells-len origins)))
@@ -159,7 +174,7 @@
                       (if (== ltr 1)
                         (do (cells-set xs c x) (cells-set xs (+ c cs) (+ x w)))
                         (do (cells-set xs c (+ x w)) (cells-set xs (+ c cs) x)))))))))
-          (set p (+ p 1)))))
+          (set member (+ member 1)))))
     (comment "An unobservable interior boundary has only spanning constraints;")
     (comment "their equal distribution and start-side remainders are the solver's.")
     (let [^:mut ^I32 i 0]
@@ -183,15 +198,16 @@
           (set i (+ i 1))))))
   (return 0))
 
-(defn ^I32 tp-lines [^Cells boxes ^Cells model ^Cells source-model ^Cells placed ^Cells frags
+(defn ^I32 tp-lines [^Cells boxes ^Cells model ^Cells source-model ^Cells placed ^Cells frags ^Cells by-grid
                        ^I32 grid ^I32 page ^I32 ltr ^:mut ^Cells xs ^:mut ^Cells ys]
   (let [^I32 nc (td-at model grid (td-ncols)) ^I32 nr (td-at model grid (td-nrows))
-        ^I32 n (rd-fp-count placed) ^:mut ^I32 i 0 ^:mut ^I32 p 0]
+        ^I32 n (ti-hi by-grid grid) ^:mut ^I32 member (ti-lo by-grid grid)
+        ^:mut ^I32 i 0 ^:mut ^I32 p 0]
     (while (<= i nc) (do (cells-push xs -2147483647) (set i (+ i 1))))
     (set i 0)
     (while (<= i nr) (do (cells-push ys -2147483647) (set i (+ i 1))))
-    (while (< p n)
-      (do
+    (while (< member n)
+      (do (set p (cells-at by-grid member))
         (let [^I32 b (rd-fp-at placed p (rd-fp-box))]
           (if (and (== (rd-fp-at placed p (rd-fp-page)) page) (>= (td-base model b) 0))
             (if (== (td-at model b (td-grid)) grid)
@@ -206,32 +222,44 @@
                   (if (== ltr 1)
                     (do (cells-set xs c x) (cells-set xs (+ c (td-at model b (td-cs))) (+ x w)))
                     (do (cells-set xs c (+ x w)) (cells-set xs (+ c (td-at model b (td-cs))) x))))))))
-        (set p (+ p 1)))))
-  (tp-x-lines boxes source-model placed frags grid page ltr xs)
+        (set member (+ member 1)))))
+  (tp-x-lines boxes source-model placed frags by-grid grid page ltr xs)
   (return 0))
 ;; The border topology of one printed fragment: only its visible rows,
 ;; in physical layout order. A repeated header meets this page's first body
 ;; row, never an invisible predecessor from the original unbroken grid.
-(defn ^I32 tp-page-model [^Cells boxes ^Cells model ^Cells placed ^I32 grid ^I32 page
+(defn ^:pub ^I32 tp-page-model [^Cells boxes ^Cells model ^Cells objects ^Cells placed ^Cells by-grid ^I32 grid ^I32 page
                             ^:mut ^Cells out]
-  (let [^I32 nr (td-at model grid (td-nrows)) ^I32 nb (bx-count boxes)
-        ^I32 np (rd-fp-count placed) ^Cells row-map (new-cells) ^Cells visible (new-cells)
+  (let [^I32 nr (td-at model grid (td-nrows)) ^I32 nb (cells-len objects)
+        ^I32 np (ti-hi by-grid grid) ^:mut ^I32 member (ti-lo by-grid grid) ^Cells row-map (new-cells) ^Cells visible (new-cells)
         ^:mut ^I32 i 0 ^:mut ^I32 p 0 ^:mut ^I32 b 0]
-    (while (< i (cells-len model))
-      (do (cells-push out (cells-at model i)) (set i (+ i 1))))
+    (comment "One reusable full model per emission; each fragment restores only")
+    (comment "this grid's records. Drop the previous fragment's appended rows/edges.")
+    (if (== (cells-len out) 0)
+      (while (< i (cells-len model))
+        (do (cells-push out (cells-at model i)) (set i (+ i 1)))))
+    (cells-drop out (cells-len model))
+    (let [^:mut ^I32 object 0]
+      (while (< object nb)
+        (do (let [^I32 base (td-base model (cells-at objects object)) ^:mut ^I32 field 0]
+              (while (< field (td-stride))
+                (do (cells-set out (+ base field) (cells-at model (+ base field)))
+                    (set field (+ field 1)))))
+            (set object (+ object 1)))))
     (set i 0)
     (while (< i nr) (do (cells-push row-map -1) (set i (+ i 1))))
-    (while (< p np)
-      (do (let [^I32 rb (rd-fp-at placed p (rd-fp-box))]
+    (while (< member np)
+      (do (set p (cells-at by-grid member)) (let [^I32 rb (rd-fp-at placed p (rd-fp-box))]
             (if (== (rd-fp-at placed p (rd-fp-page)) page)
               (if (>= (td-base model rb) 0)
                 (if (and (== (td-at model rb (td-grid)) grid)
                          (== (bx-at boxes rb (bf-inner)) (it-table-row)))
                   (let [^I32 row (td-at model rb (td-row)) ^I32 next-row (cells-len visible)]
                     (cells-set row-map row next-row) (cells-push visible rb))))))
-          (set p (+ p 1))))
-    (while (< b nb)
-      (do
+          (set member (+ member 1))))
+    (let [^:mut ^I32 object-at 0]
+    (while (< object-at nb)
+      (do (set b (cells-at objects object-at))
         (if (>= (td-base model b) 0)
           (if (== (td-at model b (td-grid)) grid)
             (let [^I32 kind (bx-at boxes b (bf-inner))]
@@ -248,7 +276,7 @@
                         (set j (+ j 1))))
                   (if (== count 0) (td-set out b (td-grid) -1)
                     (do (td-set out b (td-row) start) (td-set out b (td-rs) count))))))))
-        (set b (+ b 1))))
+        (set object-at (+ object-at 1)))))
     (let [^I32 visible-count (cells-len visible) ^I32 row-base (cells-len out) ^:mut ^I32 q 0]
       (td-set out grid (td-nrows) visible-count) (td-set out grid (td-rs) visible-count)
       (td-set out grid (td-rows) row-base)
@@ -292,14 +320,17 @@
     (while (< b n)
       (do (if (== (bx-at boxes b (bf-inner)) (it-table)) (set has 1)) (set b (+ b 1))))
     (if (== has 0) (return 0))
-    (let [^Cells model (new-cells) ^Cells original (new-cells) ^:mut ^I32 q 0]
+    (let [^Cells model (new-cells) ^Cells original (new-cells) ^Cells members (new-cells)
+          ^Cells by-box (new-cells) ^Cells by-grid (new-cells) ^Cells fragment-model (new-cells) ^:mut ^I32 q 0]
       (set b 0)
       (while (< b n)
         (do (bm-push model 0 0 0 0 0 0 0 0 (sz-auto) (sz-auto)) (set b (+ b 1))))
       (while (< q (cells-len borders))
         (do (cells-push original (cells-at borders q)) (set q (+ q 1))))
       (tg-build boxes kids nodes attrs text t rows sizes root vw vh model)
-      (tp-order boxes model steps)
+      (te-grid-index boxes model members)
+      (tp-placement-index model placed n by-box by-grid)
+      (tp-order boxes model members steps)
       (set b 0)
       (while (< b n)
         (do
@@ -318,26 +349,28 @@
                   (st-table-span tags cel (td-at model b (td-rs)) (td-at model b (td-cs)) scope)))
               (if (and (== kind (it-table)) (== collapse 1))
                 (let [^I32 el (bx-at boxes b (bf-el)) ^:mut ^I32 ltr 1
-                      ^Cells segments (new-cells) ^I32 pn (rd-fp-count placed)
+                      ^Cells segments (new-cells) ^Cells objects (new-cells)
+                      ^I32 pn (ti-hi by-box b) ^:mut ^I32 placement (ti-lo by-box b)
                       ^:mut ^I32 p 0 ^:mut ^I32 count 0]
                   (if (== (ut-word t rows el (us-direction) (kwt-direction)) 1) (set ltr 0))
-                  (while (< p pn)
-                    (do
+                  (te-object-list members b objects)
+                  (while (< placement pn)
+                    (do (set p (cells-at by-box placement))
                       (if (== (rd-fp-at placed p (rd-fp-box)) b)
                         (let [^I32 page (rd-fp-at placed p (rd-fp-page))
-                              ^Cells fragment-model (new-cells) ^Cells xs (new-cells) ^Cells ys (new-cells)]
-                          (tp-page-model boxes model placed b page fragment-model)
-                          (te-build boxes t rows lens b ltr fragment-model)
-                          (tp-lines boxes fragment-model model placed frags b page ltr xs ys)
+                              ^Cells xs (new-cells) ^Cells ys (new-cells)]
+                          (tp-page-model boxes model objects placed by-grid b page fragment-model)
+                          (te-build-objects boxes objects t rows lens b ltr fragment-model)
+                          (tp-lines boxes fragment-model model placed frags by-grid b page ltr xs ys)
                           (set count (+ count (tp-page-edges fragment-model xs ys b page original segments)))))
-                      (set p (+ p 1))))
+                      (set placement (+ placement 1))))
                   (let [^I32 ref (cells-len borders) ^:mut ^I32 j 0]
                     (cells-push borders count)
                     (while (< j (cells-len segments))
                       (do (cells-push borders (cells-at segments j)) (set j (+ j 1))))
                     (cells-set borders (+ (* b (bs-stride)) (* (bs-rule) (bs-side-stride))) (- -1 ref)))))
               (if (and (!= kind (it-table)) (!= kind (it-table-cell)))
-                (tp-clips boxes kids nodes text imgs placed frags model b colours))
+                (tp-clips boxes kids nodes text imgs placed frags model by-box by-grid b colours))
               (let [^:mut ^I32 silence collapse]
                 (if (and (!= kind (it-table)) (!= kind (it-table-cell))) (set silence 1))
                 (if (and (== kind (it-table-cell)) (and (== collapse 0) (== (td-at model b (td-hide)) 1)))

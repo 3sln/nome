@@ -23,10 +23,9 @@ public final class Tablepaint {
         }
         return 5;
     }
-    public static int tpOrder(nome.Port.Cells boxes, nome.Port.Cells model, nome.Port.Cells steps) {
+    public static int tpOrder(nome.Port.Cells boxes, nome.Port.Cells model, nome.Port.Cells members, nome.Port.Cells steps) {
         nome.Port.Cells out = nome.Port.newCells();
         int n = Paint.paSteps(steps);
-        int nb = Boxtree.bxCount(boxes);
         int i = 0;
         while (i < n) {
             int b = Paint.paBoxAt(steps, i);
@@ -39,8 +38,10 @@ public final class Tablepaint {
                     if ((Boxtree.bxAt(boxes, b, Boxtree.bfInner()) == Display.itTable()) && (phase == Paint.paBgColor())) {
                         int layer = 0;
                         while (layer < 7) {
-                            int q = 0;
-                            while (q < nb) {
+                            int member = Tableindex.tiLo(members, b);
+                            int end = Tableindex.tiHi(members, b);
+                            while (member < end) {
+                                int q = nome.Port.cellsAt(members, member);
                                 if (Tabledata.tdBase(model, q) >= 0) {
                                     if (Tabledata.tdAt(model, q, Tabledata.tdGrid()) == b) {
                                         if (layer == 6) {
@@ -54,7 +55,7 @@ public final class Tablepaint {
                                         }
                                     }
                                 }
-                                q += 1;
+                                member += 1;
                             }
                             layer += 1;
                         }
@@ -129,18 +130,42 @@ public final class Tablepaint {
         }
         return 0;
     }
-    public static int tpClips(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells imgs, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells model, int donor, nome.Port.Cells colours) {
+    public static int tpPlacementIndex(nome.Port.Cells model, nome.Port.Cells placed, int n, nome.Port.Cells byBox, nome.Port.Cells byGrid) {
+        nome.Port.Cells boxes = nome.Port.newCells();
+        nome.Port.Cells grids = nome.Port.newCells();
+        int np = Round.rdFpCount(placed);
+        int p = 0;
+        while (p < np) {
+            int b = Round.rdFpAt(placed, p, Round.rdFpBox());
+            int grid = -1;
+            nome.Port.cellsPush(boxes, b);
+            if (Tabledata.tdBase(model, b) >= 0) {
+                grid = Tabledata.tdAt(model, b, Tabledata.tdGrid());
+            }
+            nome.Port.cellsPush(grids, grid);
+            p += 1;
+        }
+        Tableindex.tiIndex(boxes, n, byBox);
+        Tableindex.tiIndex(grids, n, byGrid);
+        return 0;
+    }
+    public static int tpClips(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells imgs, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells model, nome.Port.Cells byBox, nome.Port.Cells byGrid, int donor, nome.Port.Cells colours) {
         int ref = nome.Port.cellsLen(colours);
-        int n = Round.rdFpCount(placed);
+        int end = Tableindex.tiHi(byBox, donor);
+        int member = Tableindex.tiLo(byBox, donor);
         int p = 0;
         int count = 0;
         int grid = Tabledata.tdAt(model, donor, Tabledata.tdGrid());
         nome.Port.cellsPush(colours, 0);
-        while (p < n) {
+        while (member < end) {
+            p = nome.Port.cellsAt(byBox, member);
             if (Round.rdFpAt(placed, p, Round.rdFpBox()) == donor) {
                 int page = Round.rdFpAt(placed, p, Round.rdFpPage());
                 int q = 0;
-                while (q < n) {
+                int inner = Tableindex.tiLo(byGrid, grid);
+                int innerEnd = Tableindex.tiHi(byGrid, grid);
+                while (inner < innerEnd) {
+                    q = nome.Port.cellsAt(byGrid, inner);
                     int cell = Round.rdFpAt(placed, q, Round.rdFpBox());
                     int take = 0;
                     if ((Tabledata.tdBase(model, cell) >= 0) && (Round.rdFpAt(placed, q, Round.rdFpPage()) == page)) {
@@ -167,21 +192,23 @@ public final class Tablepaint {
                         nome.Port.cellsPush(colours, height);
                         count += 1;
                     }
-                    q += 1;
+                    inner += 1;
                 }
             }
-            p += 1;
+            member += 1;
         }
         nome.Port.cellsSet(colours, ref, count);
         nome.Port.cellsSet(colours, (donor * Dlbuild.bgStride()) + 3, -1 - ref);
         return 0;
     }
-    public static int tpXLines(nome.Port.Cells boxes, nome.Port.Cells model, nome.Port.Cells placed, nome.Port.Cells frags, int grid, int page, int ltr, nome.Port.Cells xs) {
-        int np = Round.rdFpCount(placed);
+    public static int tpXLines(nome.Port.Cells boxes, nome.Port.Cells model, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells byGrid, int grid, int page, int ltr, nome.Port.Cells xs) {
+        int np = Tableindex.tiHi(byGrid, grid);
         int nc = Tabledata.tdAt(model, grid, Tabledata.tdNcols());
         nome.Port.Cells origins = nome.Port.newCells();
         int p = 0;
-        while (p < np) {
+        int member = Tableindex.tiLo(byGrid, grid);
+        while (member < np) {
+            p = nome.Port.cellsAt(byGrid, member);
             if (Round.rdFpAt(placed, p, Round.rdFpBox()) == grid) {
                 int pg = Round.rdFpAt(placed, p, Round.rdFpPage());
                 while (nome.Port.cellsLen(origins) <= pg) {
@@ -189,14 +216,15 @@ public final class Tablepaint {
                 }
                 nome.Port.cellsSet(origins, pg, Round.rdFpAt(placed, p, Round.rdFpInline()));
             }
-            p += 1;
+            member += 1;
         }
         if (page >= nome.Port.cellsLen(origins)) {
             return 0;
         }
         int origin = nome.Port.cellsAt(origins, page);
-        p = 0;
-        while (p < np) {
+        member = Tableindex.tiLo(byGrid, grid);
+        while (member < np) {
+            p = nome.Port.cellsAt(byGrid, member);
             int b = Round.rdFpAt(placed, p, Round.rdFpBox());
             int pg = Round.rdFpAt(placed, p, Round.rdFpPage());
             if (Tabledata.tdBase(model, b) >= 0) {
@@ -218,7 +246,7 @@ public final class Tablepaint {
                     }
                 }
             }
-            p += 1;
+            member += 1;
         }
         // An unobservable interior boundary has only spanning constraints;
         // their equal distribution and start-side remainders are the solver's.
@@ -257,10 +285,11 @@ public final class Tablepaint {
         }
         return 0;
     }
-    public static int tpLines(nome.Port.Cells boxes, nome.Port.Cells model, nome.Port.Cells sourceModel, nome.Port.Cells placed, nome.Port.Cells frags, int grid, int page, int ltr, nome.Port.Cells xs, nome.Port.Cells ys) {
+    public static int tpLines(nome.Port.Cells boxes, nome.Port.Cells model, nome.Port.Cells sourceModel, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells byGrid, int grid, int page, int ltr, nome.Port.Cells xs, nome.Port.Cells ys) {
         int nc = Tabledata.tdAt(model, grid, Tabledata.tdNcols());
         int nr = Tabledata.tdAt(model, grid, Tabledata.tdNrows());
-        int n = Round.rdFpCount(placed);
+        int n = Tableindex.tiHi(byGrid, grid);
+        int member = Tableindex.tiLo(byGrid, grid);
         int i = 0;
         int p = 0;
         while (i <= nc) {
@@ -272,7 +301,8 @@ public final class Tablepaint {
             nome.Port.cellsPush(ys, -2147483647);
             i += 1;
         }
-        while (p < n) {
+        while (member < n) {
+            p = nome.Port.cellsAt(byGrid, member);
             int b = Round.rdFpAt(placed, p, Round.rdFpBox());
             if ((Round.rdFpAt(placed, p, Round.rdFpPage()) == page) && (Tabledata.tdBase(model, b) >= 0)) {
                 if (Tabledata.tdAt(model, b, Tabledata.tdGrid()) == grid) {
@@ -298,30 +328,47 @@ public final class Tablepaint {
                     }
                 }
             }
-            p += 1;
+            member += 1;
         }
-        tpXLines(boxes, sourceModel, placed, frags, grid, page, ltr, xs);
+        tpXLines(boxes, sourceModel, placed, frags, byGrid, grid, page, ltr, xs);
         return 0;
     }
-    public static int tpPageModel(nome.Port.Cells boxes, nome.Port.Cells model, nome.Port.Cells placed, int grid, int page, nome.Port.Cells out) {
+    public static int tpPageModel(nome.Port.Cells boxes, nome.Port.Cells model, nome.Port.Cells objects, nome.Port.Cells placed, nome.Port.Cells byGrid, int grid, int page, nome.Port.Cells out) {
         int nr = Tabledata.tdAt(model, grid, Tabledata.tdNrows());
-        int nb = Boxtree.bxCount(boxes);
-        int np = Round.rdFpCount(placed);
+        int nb = nome.Port.cellsLen(objects);
+        int np = Tableindex.tiHi(byGrid, grid);
+        int member = Tableindex.tiLo(byGrid, grid);
         nome.Port.Cells rowMap = nome.Port.newCells();
         nome.Port.Cells visible = nome.Port.newCells();
         int i = 0;
         int p = 0;
         int b = 0;
-        while (i < nome.Port.cellsLen(model)) {
-            nome.Port.cellsPush(out, nome.Port.cellsAt(model, i));
-            i += 1;
+        // One reusable full model per emission; each fragment restores only
+        // this grid's records. Drop the previous fragment's appended rows/edges.
+        if (nome.Port.cellsLen(out) == 0) {
+            while (i < nome.Port.cellsLen(model)) {
+                nome.Port.cellsPush(out, nome.Port.cellsAt(model, i));
+                i += 1;
+            }
+        }
+        nome.Port.cellsDrop(out, nome.Port.cellsLen(model));
+        int object = 0;
+        while (object < nb) {
+            int base = Tabledata.tdBase(model, nome.Port.cellsAt(objects, object));
+            int field = 0;
+            while (field < Tabledata.tdStride()) {
+                nome.Port.cellsSet(out, base + field, nome.Port.cellsAt(model, base + field));
+                field += 1;
+            }
+            object += 1;
         }
         i = 0;
         while (i < nr) {
             nome.Port.cellsPush(rowMap, -1);
             i += 1;
         }
-        while (p < np) {
+        while (member < np) {
+            p = nome.Port.cellsAt(byGrid, member);
             int rb = Round.rdFpAt(placed, p, Round.rdFpBox());
             if (Round.rdFpAt(placed, p, Round.rdFpPage()) == page) {
                 if (Tabledata.tdBase(model, rb) >= 0) {
@@ -333,9 +380,11 @@ public final class Tablepaint {
                     }
                 }
             }
-            p += 1;
+            member += 1;
         }
-        while (b < nb) {
+        int objectAt = 0;
+        while (objectAt < nb) {
+            b = nome.Port.cellsAt(objects, objectAt);
             if (Tabledata.tdBase(model, b) >= 0) {
                 if (Tabledata.tdAt(model, b, Tabledata.tdGrid()) == grid) {
                     int kind = Boxtree.bxAt(boxes, b, Boxtree.bfInner());
@@ -371,7 +420,7 @@ public final class Tablepaint {
                     }
                 }
             }
-            b += 1;
+            objectAt += 1;
         }
         int visibleCount = nome.Port.cellsLen(visible);
         int rowBase = nome.Port.cellsLen(out);
@@ -452,6 +501,10 @@ public final class Tablepaint {
         }
         nome.Port.Cells model = nome.Port.newCells();
         nome.Port.Cells original = nome.Port.newCells();
+        nome.Port.Cells members = nome.Port.newCells();
+        nome.Port.Cells byBox = nome.Port.newCells();
+        nome.Port.Cells byGrid = nome.Port.newCells();
+        nome.Port.Cells fragmentModel = nome.Port.newCells();
         int q = 0;
         b = 0;
         while (b < n) {
@@ -463,7 +516,9 @@ public final class Tablepaint {
             q += 1;
         }
         Tablegrid.tgBuild(boxes, kids, nodes, attrs, text, t, rows, sizes, root, vw, vh, model);
-        tpOrder(boxes, model, steps);
+        Tableedges.teGridIndex(boxes, model, members);
+        tpPlacementIndex(model, placed, n, byBox, byGrid);
+        tpOrder(boxes, model, members, steps);
         b = 0;
         while (b < n) {
             if (Tabledata.tdBase(model, b) >= 0) {
@@ -488,24 +543,27 @@ public final class Tablepaint {
                     int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
                     int ltr = 1;
                     nome.Port.Cells segments = nome.Port.newCells();
-                    int pn = Round.rdFpCount(placed);
+                    nome.Port.Cells objects = nome.Port.newCells();
+                    int pn = Tableindex.tiHi(byBox, b);
+                    int placement = Tableindex.tiLo(byBox, b);
                     int p = 0;
                     int count = 0;
                     if (Usedtext.utWord(t, rows, el, Usedtext.usDirection(), Kwtable.kwtDirection()) == 1) {
                         ltr = 0;
                     }
-                    while (p < pn) {
+                    Tableedges.teObjectList(members, b, objects);
+                    while (placement < pn) {
+                        p = nome.Port.cellsAt(byBox, placement);
                         if (Round.rdFpAt(placed, p, Round.rdFpBox()) == b) {
                             int page = Round.rdFpAt(placed, p, Round.rdFpPage());
-                            nome.Port.Cells fragmentModel = nome.Port.newCells();
                             nome.Port.Cells xs = nome.Port.newCells();
                             nome.Port.Cells ys = nome.Port.newCells();
-                            tpPageModel(boxes, model, placed, b, page, fragmentModel);
-                            Tableedges.teBuild(boxes, t, rows, lens, b, ltr, fragmentModel);
-                            tpLines(boxes, fragmentModel, model, placed, frags, b, page, ltr, xs, ys);
+                            tpPageModel(boxes, model, objects, placed, byGrid, b, page, fragmentModel);
+                            Tableedges.teBuildObjects(boxes, objects, t, rows, lens, b, ltr, fragmentModel);
+                            tpLines(boxes, fragmentModel, model, placed, frags, byGrid, b, page, ltr, xs, ys);
                             count += tpPageEdges(fragmentModel, xs, ys, b, page, original, segments);
                         }
-                        p += 1;
+                        placement += 1;
                     }
                     int ref = nome.Port.cellsLen(borders);
                     int j = 0;
@@ -517,7 +575,7 @@ public final class Tablepaint {
                     nome.Port.cellsSet(borders, (b * Dlbuild.bsStride()) + (Dlbuild.bsRule() * Dlbuild.bsSideStride()), -1 - ref);
                 }
                 if ((kind != Display.itTable()) && (kind != Display.itTableCell())) {
-                    tpClips(boxes, kids, nodes, text, imgs, placed, frags, model, b, colours);
+                    tpClips(boxes, kids, nodes, text, imgs, placed, frags, model, byBox, byGrid, b, colours);
                 }
                 int silence = collapse;
                 if ((kind != Display.itTable()) && (kind != Display.itTableCell())) {

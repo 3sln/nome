@@ -6,6 +6,7 @@ use crate::nome::display::*;
 use crate::nome::tableborder::*;
 use crate::nome::tabledata::*;
 use crate::nome::tablegrid::*;
+use crate::nome::tableindex::*;
 use crate::nome::usedlen::*;
 use crate::nome::usedtext::*;
 
@@ -69,6 +70,31 @@ pub fn te_style(rank: i32) -> i32 {
     }
     return 9;
 }
+pub fn te_grid_index(boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    let keys: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let n: i32 = bx_count(boxes);
+    let mut b: i32 = 0;
+    while b < n {
+        let mut grid: i32 = -1;
+        if td_base(model, b) >= 0 {
+            grid = td_at(model, b, td_grid());
+        }
+        crate::port::cells_push(keys, grid);
+        b += 1;
+    }
+    ti_index(keys, n, out);
+    return 0;
+}
+pub fn te_object_list(ix: &mut crate::port::Cells, grid: i32, mut out: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_drop(out, 0);
+    let mut at: i32 = ti_lo(ix, grid);
+    let end: i32 = ti_hi(ix, grid);
+    while at < end {
+        crate::port::cells_push(out, crate::port::cells_at(ix, at));
+        at += 1;
+    }
+    return crate::port::cells_len(out);
+}
 pub fn te_objects(boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, grid: i32, mut out: &mut crate::port::Cells) -> i32 {
     let n: i32 = bx_count(boxes);
     let mut b: i32 = 0;
@@ -82,13 +108,13 @@ pub fn te_objects(boxes: &mut crate::port::Cells, model: &mut crate::port::Cells
     }
     return crate::port::cells_len(out);
 }
-pub fn te_edge(boxes: &mut crate::port::Cells, objects: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, model: &mut crate::port::Cells, grid: i32, axis: i32, r: i32, c: i32, ltr: i32, mut out: &mut crate::port::Cells) -> i32 {
+pub fn te_edge_range(boxes: &mut crate::port::Cells, objects: &mut crate::port::Cells, from: i32, to: i32, t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, model: &mut crate::port::Cells, grid: i32, axis: i32, r: i32, c: i32, ltr: i32, mut out: &mut crate::port::Cells) -> i32 {
     let candidates: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let sources: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let nr: i32 = td_at(model, grid, td_nrows());
     let nc: i32 = td_at(model, grid, td_ncols());
-    let n: i32 = crate::port::cells_len(objects);
-    let mut object_index: i32 = 0;
+    let n: i32 = to;
+    let mut object_index: i32 = from;
     let mut b: i32 = 0;
     let mut covered: i32 = 0;
     crate::port::cells_drop(out, 0);
@@ -203,14 +229,106 @@ pub fn te_edge(boxes: &mut crate::port::Cells, objects: &mut crate::port::Cells,
     crate::port::cells_push(out, winning_side);
     return 0;
 }
-pub fn te_build(boxes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, grid: i32, ltr: i32, mut model: &mut crate::port::Cells) -> i32 {
+pub fn te_edge(boxes: &mut crate::port::Cells, objects: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, model: &mut crate::port::Cells, grid: i32, axis: i32, r: i32, c: i32, ltr: i32, mut out: &mut crate::port::Cells) -> i32 {
+    let n: i32 = crate::port::cells_len(objects);
+    return te_edge_range(boxes, objects, 0, n, t, rows, lens, model, grid, axis, r, c, ltr, out);
+}
+pub fn te_key(nr: i32, nc: i32, axis: i32, r: i32, c: i32) -> i32 {
+    if axis == 0 {
+        return (r * nc) + c;
+    }
+    return ((nr + 1) * nc) + ((r * (nc + 1)) + c);
+}
+pub(crate) fn te_incidence(nr: i32, nc: i32, axis: i32, r: i32, c: i32, r#box: i32, mut keys: &mut crate::port::Cells, mut values: &mut crate::port::Cells) -> i32 {
+    if (r < 0) || (c < 0) {
+        return 0;
+    }
+    if axis == 0 {
+        if (r > nr) || (c >= nc) {
+            return 0;
+        }
+    } else if (r >= nr) || (c > nc) {
+        return 0;
+    }
+    crate::port::cells_push(keys, te_key(nr, nc, axis, r, c));
+    crate::port::cells_push(values, r#box);
+    return 0;
+}
+pub fn te_index(boxes: &mut crate::port::Cells, objects: &mut crate::port::Cells, model: &mut crate::port::Cells, grid: i32, mut out: &mut crate::port::Cells) -> i32 {
+    let nr: i32 = td_at(model, grid, td_nrows());
+    let nc: i32 = td_at(model, grid, td_ncols());
+    let keys: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let values: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(objects) {
+        let b: i32 = crate::port::cells_at(objects, i);
+        if td_at(model, b, td_grid()) == grid {
+            let kind: i32 = bx_at(boxes, b, bf_inner());
+            let mut rr: i32 = td_at(model, b, td_row());
+            let mut cc: i32 = td_at(model, b, td_col());
+            let mut rs: i32 = td_at(model, b, td_rs());
+            let mut cs: i32 = td_at(model, b, td_cs());
+            if kind == it_table() {
+                rr = 0;
+                cc = 0;
+                rs = nr;
+                cs = nc;
+            }
+            if (kind == it_table_row()) || (tg_group(kind) == 1) {
+                cc = 0;
+                cs = nc;
+            }
+            if (kind == it_table_column()) || (kind == it_table_column_group()) {
+                rr = 0;
+                rs = nr;
+            }
+            let mut r: i32 = rr;
+            while r <= (rr + rs) {
+                let mut c: i32 = cc;
+                while c < (cc + cs) {
+                    te_incidence(nr, nc, 0, r, c, b, keys, values);
+                    c += 1;
+                }
+                if (kind != it_table_cell()) && (r < (rr + rs)) {
+                    r = rr + rs;
+                } else {
+                    r += 1;
+                }
+            }
+            let mut vertical_col: i32 = cc;
+            while vertical_col <= (cc + cs) {
+                let mut vertical_row: i32 = rr;
+                while vertical_row < (rr + rs) {
+                    te_incidence(nr, nc, 1, vertical_row, vertical_col, b, keys, values);
+                    vertical_row += 1;
+                }
+                if (kind != it_table_cell()) && (vertical_col < (cc + cs)) {
+                    vertical_col = cc + cs;
+                } else {
+                    vertical_col += 1;
+                }
+            }
+        }
+        i += 1;
+    }
+    let count: i32 = ((nr + 1) * nc) + (nr * (nc + 1));
+    ti_index(keys, count, out);
+    i = count + 2;
+    while i < crate::port::cells_len(out) {
+        let member: i32 = crate::port::cells_at(out, i);
+        crate::port::cells_set(out, i, crate::port::cells_at(values, member));
+        i += 1;
+    }
+    return 0;
+}
+pub fn te_build_objects(boxes: &mut crate::port::Cells, objects: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, grid: i32, ltr: i32, mut model: &mut crate::port::Cells) -> i32 {
     let nr: i32 = td_at(model, grid, td_nrows());
     let nc: i32 = td_at(model, grid, td_ncols());
     let edge: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let all: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let objects: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ix: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut axis: i32 = 0;
-    te_objects(boxes, model, grid, objects);
+    te_index(boxes, objects, model, grid, ix);
     while axis < 2 {
         let mut r: i32 = 0;
         let mut rend: i32 = nr;
@@ -223,7 +341,10 @@ pub fn te_build(boxes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port
         while r < rend {
             let mut c: i32 = 0;
             while c < cend {
-                te_edge(boxes, objects, t, rows, lens, model, grid, axis, r, c, ltr, edge);
+                let key: i32 = te_key(nr, nc, axis, r, c);
+                let lo: i32 = ti_lo(ix, key);
+                let hi: i32 = ti_hi(ix, key);
+                te_edge_range(boxes, ix, lo, hi, t, rows, lens, model, grid, axis, r, c, ltr, edge);
                 let mut q: i32 = 0;
                 while q < 7 {
                     crate::port::cells_push(all, crate::port::cells_at(edge, q));
@@ -244,4 +365,9 @@ pub fn te_build(boxes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port
         copy_index += 1;
     }
     return crate::port::cells_len(all);
+}
+pub fn te_build(boxes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, grid: i32, ltr: i32, mut model: &mut crate::port::Cells) -> i32 {
+    let objects: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    te_objects(boxes, model, grid, objects);
+    return te_build_objects(boxes, objects, t, rows, lens, grid, ltr, model);
 }

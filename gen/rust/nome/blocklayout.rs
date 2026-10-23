@@ -830,7 +830,10 @@ pub fn bl_mc_width(model: &mut crate::port::Cells, r#box: i32, u: i32) -> i32 {
     // (`mu-width`), over `bl-mc-columns`' N.
     return mu_width(u, bm_at(model, r#box, bm_mc_gap()), bl_mc_columns(model, r#box, u));
 }
-pub fn bl_content_inline(mut model: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, r#box: i32, avail: i32, dir: i32, mut out: &mut crate::port::Cells) -> i32 {
+pub fn bl_content_inline_cache(mut model: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, r#box: i32, avail: i32, dir: i32, mut out: &mut crate::port::Cells, mut availables: &mut crate::port::Cells) -> i32 {
+    if r#box < crate::port::cells_len(availables) {
+        crate::port::cells_set(availables, r#box, avail);
+    }
     // Every box's USED CONTENT inline size, into `out` (which the
     // caller has sized to the box count), for `box` and everything
     // under it -- given `avail`, the content width of the box it sits
@@ -887,10 +890,13 @@ pub fn bl_content_inline(mut model: &mut crate::port::Cells, boxes: &mut crate::
     while k < n {
         // BOUND FIRST: Rust refuses `f(boxes, g(boxes))`.
         let kid: i32 = bx_kid(boxes, kids, r#box, k);
-        bl_content_inline(model, boxes, kids, kid, kidavail, dir, out);
+        bl_content_inline_cache(model, boxes, kids, kid, kidavail, dir, out, availables);
         k += 1;
     }
     return content;
+}
+pub fn bl_content_inline(mut model: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, r#box: i32, avail: i32, dir: i32, mut out: &mut crate::port::Cells) -> i32 {
+    return bl_content_inline_cache(model, boxes, kids, r#box, avail, dir, out, &mut crate::port::Cells::new());
 }
 pub fn bl_margin(v: i32) -> i32 {
     // A block-axis margin's used value. 10.6.3's first sentence: an

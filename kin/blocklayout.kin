@@ -968,9 +968,10 @@
   (return (mu-width u (bm-at model box (bm-mc-gap))
                     (bl-mc-columns model box u))))
 
-(defn ^:pub ^I32 bl-content-inline [^:mut ^Cells model ^Cells boxes
+(defn ^:pub ^I32 bl-content-inline-cache [^:mut ^Cells model ^Cells boxes
                                     ^Cells kids ^I32 box ^I32 avail ^I32 dir
-                                    ^:mut ^Cells out]
+                                    ^:mut ^Cells out ^:mut ^Cells availables]
+  (if (< box (cells-len availables)) (cells-set availables box avail))
   (comment "Every box's USED CONTENT inline size, into `out` (which the")
   (comment "caller has sized to the box count), for `box` and everything")
   (comment "under it -- given `avail`, the content width of the box it sits")
@@ -1024,9 +1025,15 @@
         (while (< k n)
           (do (comment "BOUND FIRST: Rust refuses `f(boxes, g(boxes))`.")
               (let [^I32 kid (bx-kid boxes kids box k)]
-                (bl-content-inline model boxes kids kid kidavail dir out))
+                (bl-content-inline-cache model boxes kids kid kidavail dir out availables))
               (set k (+ k 1))))))
     (return content)))
+
+;; Callers that only need content widths need not retain containing widths.
+(defn ^:pub ^I32 bl-content-inline [^:mut ^Cells model ^Cells boxes
+                                    ^Cells kids ^I32 box ^I32 avail ^I32 dir
+                                    ^:mut ^Cells out]
+  (return (bl-content-inline-cache model boxes kids box avail dir out (new-cells))))
 
 (defn ^:pub ^I32 bl-margin [^I32 v]
   (comment "A block-axis margin's used value. 10.6.3's first sentence: an")

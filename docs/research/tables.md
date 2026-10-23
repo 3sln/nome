@@ -264,3 +264,18 @@ are within 0.2pt horizontally except for their separately tracked list markers.
 The nine documents without another layout gap have explicit residual raster
 allowances documented in `acceptance.md`; the other three remain red for the
 list/image groups. Chrome references and authored acceptance inputs are intact.
+
+
+## Performance follow-up (D1159, 2026-10-23)
+
+The earlier remaining collector/painting costs are now addressed by stable
+per-grid object and placement lists, spatial edge incidences, a reusable
+fragment model, and local width refresh. Every post-feature PDF remains
+byte-identical across the complete 726-input, four-host audit. The full-driver
+48-chapter Go median CPU is 4.150 → 2.230 seconds; 192 chapters is
+48.710 → 9.690. Rust is 2.555 → 1.325 and 31.040 → 5.810. These are ten
+interleaved nome/Chrome repetitions per size. Named timers, index laws,
+mutations and bounds are recorded in
+[path-to-10x.md §12](path-to-10x.md#12-2026-10-23-table-regression-recovery-without-changing-a-pdf-d1159).
+Large single-table clipping/width reductions and dense rows×columns edge
+storage remain bounds; no million-node sparse-table scaling claim is added.

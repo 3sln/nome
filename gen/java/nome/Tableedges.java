@@ -65,6 +65,31 @@ public final class Tableedges {
         }
         return 9;
     }
+    public static int teGridIndex(nome.Port.Cells boxes, nome.Port.Cells model, nome.Port.Cells out) {
+        nome.Port.Cells keys = nome.Port.newCells();
+        int n = Boxtree.bxCount(boxes);
+        int b = 0;
+        while (b < n) {
+            int grid = -1;
+            if (Tabledata.tdBase(model, b) >= 0) {
+                grid = Tabledata.tdAt(model, b, Tabledata.tdGrid());
+            }
+            nome.Port.cellsPush(keys, grid);
+            b += 1;
+        }
+        Tableindex.tiIndex(keys, n, out);
+        return 0;
+    }
+    public static int teObjectList(nome.Port.Cells ix, int grid, nome.Port.Cells out) {
+        nome.Port.cellsDrop(out, 0);
+        int at = Tableindex.tiLo(ix, grid);
+        int end = Tableindex.tiHi(ix, grid);
+        while (at < end) {
+            nome.Port.cellsPush(out, nome.Port.cellsAt(ix, at));
+            at += 1;
+        }
+        return nome.Port.cellsLen(out);
+    }
     public static int teObjects(nome.Port.Cells boxes, nome.Port.Cells model, int grid, nome.Port.Cells out) {
         int n = Boxtree.bxCount(boxes);
         int b = 0;
@@ -78,13 +103,13 @@ public final class Tableedges {
         }
         return nome.Port.cellsLen(out);
     }
-    public static int teEdge(nome.Port.Cells boxes, nome.Port.Cells objects, byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, nome.Port.Cells model, int grid, int axis, int r, int c, int ltr, nome.Port.Cells out) {
+    public static int teEdgeRange(nome.Port.Cells boxes, nome.Port.Cells objects, int from, int to, byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, nome.Port.Cells model, int grid, int axis, int r, int c, int ltr, nome.Port.Cells out) {
         nome.Port.Cells candidates = nome.Port.newCells();
         nome.Port.Cells sources = nome.Port.newCells();
         int nr = Tabledata.tdAt(model, grid, Tabledata.tdNrows());
         int nc = Tabledata.tdAt(model, grid, Tabledata.tdNcols());
-        int n = nome.Port.cellsLen(objects);
-        int objectIndex = 0;
+        int n = to;
+        int objectIndex = from;
         int b = 0;
         int covered = 0;
         nome.Port.cellsDrop(out, 0);
@@ -199,14 +224,106 @@ public final class Tableedges {
         nome.Port.cellsPush(out, winningSide);
         return 0;
     }
-    public static int teBuild(nome.Port.Cells boxes, byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, int grid, int ltr, nome.Port.Cells model) {
+    public static int teEdge(nome.Port.Cells boxes, nome.Port.Cells objects, byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, nome.Port.Cells model, int grid, int axis, int r, int c, int ltr, nome.Port.Cells out) {
+        int n = nome.Port.cellsLen(objects);
+        return teEdgeRange(boxes, objects, 0, n, t, rows, lens, model, grid, axis, r, c, ltr, out);
+    }
+    public static int teKey(int nr, int nc, int axis, int r, int c) {
+        if (axis == 0) {
+            return (r * nc) + c;
+        }
+        return ((nr + 1) * nc) + ((r * (nc + 1)) + c);
+    }
+    public static int teIncidence(int nr, int nc, int axis, int r, int c, int box, nome.Port.Cells keys, nome.Port.Cells values) {
+        if ((r < 0) || (c < 0)) {
+            return 0;
+        }
+        if (axis == 0) {
+            if ((r > nr) || (c >= nc)) {
+                return 0;
+            }
+        } else if ((r >= nr) || (c > nc)) {
+            return 0;
+        }
+        nome.Port.cellsPush(keys, teKey(nr, nc, axis, r, c));
+        nome.Port.cellsPush(values, box);
+        return 0;
+    }
+    public static int teIndex(nome.Port.Cells boxes, nome.Port.Cells objects, nome.Port.Cells model, int grid, nome.Port.Cells out) {
+        int nr = Tabledata.tdAt(model, grid, Tabledata.tdNrows());
+        int nc = Tabledata.tdAt(model, grid, Tabledata.tdNcols());
+        nome.Port.Cells keys = nome.Port.newCells();
+        nome.Port.Cells values = nome.Port.newCells();
+        int i = 0;
+        while (i < nome.Port.cellsLen(objects)) {
+            int b = nome.Port.cellsAt(objects, i);
+            if (Tabledata.tdAt(model, b, Tabledata.tdGrid()) == grid) {
+                int kind = Boxtree.bxAt(boxes, b, Boxtree.bfInner());
+                int rr = Tabledata.tdAt(model, b, Tabledata.tdRow());
+                int cc = Tabledata.tdAt(model, b, Tabledata.tdCol());
+                int rs = Tabledata.tdAt(model, b, Tabledata.tdRs());
+                int cs = Tabledata.tdAt(model, b, Tabledata.tdCs());
+                if (kind == Display.itTable()) {
+                    rr = 0;
+                    cc = 0;
+                    rs = nr;
+                    cs = nc;
+                }
+                if ((kind == Display.itTableRow()) || (Tablegrid.tgGroup(kind) == 1)) {
+                    cc = 0;
+                    cs = nc;
+                }
+                if ((kind == Display.itTableColumn()) || (kind == Display.itTableColumnGroup())) {
+                    rr = 0;
+                    rs = nr;
+                }
+                int r = rr;
+                while (r <= (rr + rs)) {
+                    int c = cc;
+                    while (c < (cc + cs)) {
+                        teIncidence(nr, nc, 0, r, c, b, keys, values);
+                        c += 1;
+                    }
+                    if ((kind != Display.itTableCell()) && (r < (rr + rs))) {
+                        r = rr + rs;
+                    } else {
+                        r += 1;
+                    }
+                }
+                int verticalCol = cc;
+                while (verticalCol <= (cc + cs)) {
+                    int verticalRow = rr;
+                    while (verticalRow < (rr + rs)) {
+                        teIncidence(nr, nc, 1, verticalRow, verticalCol, b, keys, values);
+                        verticalRow += 1;
+                    }
+                    if ((kind != Display.itTableCell()) && (verticalCol < (cc + cs))) {
+                        verticalCol = cc + cs;
+                    } else {
+                        verticalCol += 1;
+                    }
+                }
+            }
+            i += 1;
+        }
+        int count = ((nr + 1) * nc) + (nr * (nc + 1));
+        Tableindex.tiIndex(keys, count, out);
+        i = count + 2;
+        while (i < nome.Port.cellsLen(out)) {
+            int member = nome.Port.cellsAt(out, i);
+            nome.Port.cellsSet(out, i, nome.Port.cellsAt(values, member));
+            i += 1;
+        }
+        return 0;
+    }
+    public static int teBuildObjects(nome.Port.Cells boxes, nome.Port.Cells objects, byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, int grid, int ltr, nome.Port.Cells model) {
         int nr = Tabledata.tdAt(model, grid, Tabledata.tdNrows());
         int nc = Tabledata.tdAt(model, grid, Tabledata.tdNcols());
         nome.Port.Cells edge = nome.Port.newCells();
         nome.Port.Cells all = nome.Port.newCells();
-        nome.Port.Cells objects = nome.Port.newCells();
+        nome.Port.Cells ix = nome.Port.newCells();
         int axis = 0;
-        teObjects(boxes, model, grid, objects);
+        teIndex(boxes, objects, model, grid, ix);
         while (axis < 2) {
             int r = 0;
             int rend = nr;
@@ -219,7 +336,10 @@ public final class Tableedges {
             while (r < rend) {
                 int c = 0;
                 while (c < cend) {
-                    teEdge(boxes, objects, t, rows, lens, model, grid, axis, r, c, ltr, edge);
+                    int key = teKey(nr, nc, axis, r, c);
+                    int lo = Tableindex.tiLo(ix, key);
+                    int hi = Tableindex.tiHi(ix, key);
+                    teEdgeRange(boxes, ix, lo, hi, t, rows, lens, model, grid, axis, r, c, ltr, edge);
                     int q = 0;
                     while (q < 7) {
                         nome.Port.cellsPush(all, nome.Port.cellsAt(edge, q));
@@ -240,5 +360,10 @@ public final class Tableedges {
             copyIndex += 1;
         }
         return nome.Port.cellsLen(all);
+    }
+    public static int teBuild(nome.Port.Cells boxes, byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, int grid, int ltr, nome.Port.Cells model) {
+        nome.Port.Cells objects = nome.Port.newCells();
+        teObjects(boxes, model, grid, objects);
+        return teBuildObjects(boxes, objects, t, rows, lens, grid, ltr, model);
     }
 }

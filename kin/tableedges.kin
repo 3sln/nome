@@ -2,11 +2,12 @@
 ;; pass can use the very same winner's colour as the layout pass's width.
 (ns nome.tableedges
  (:require [nome.lang :refer [I32 Blob Cells new-cells]]
-           [nome.port :refer [cells-at cells-len cells-push cells-drop]]
+           [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set]]
            [nome.boxtree :refer [bx-count bx-at bf-inner bf-el]]
            [nome.display :refer [it-table it-table-cell it-table-row
                                  it-table-column it-table-column-group]]
            [nome.tablegrid :refer [tg-group]]
+           [nome.tableindex :refer [ti-index ti-lo ti-hi]]
            [nome.tabledata :refer [td-at td-base td-set td-grid td-row td-col
                                    td-rs td-cs td-nrows td-ncols td-collapse
                                    td-edges td-nedges]]
@@ -27,6 +28,21 @@
   (if (== rank 7) (return 4)) (if (== rank 8) (return 5))
   (if (== rank 2) (return 6)) (if (== rank 4) (return 7))
   (if (== rank 1) (return 8)) (return 9))
+(defn ^:pub ^I32 te-grid-index [^Cells boxes ^Cells model ^:mut ^Cells out]
+  (let [^Cells keys (new-cells) ^I32 n (bx-count boxes) ^:mut ^I32 b 0]
+    (while (< b n)
+      (do (let [^:mut ^I32 grid -1]
+            (if (>= (td-base model b) 0) (set grid (td-at model b (td-grid))))
+            (cells-push keys grid))
+          (set b (+ b 1))))
+    (ti-index keys n out))
+  (return 0))
+(defn ^:pub ^I32 te-object-list [^Cells ix ^I32 grid ^:mut ^Cells out]
+  (cells-drop out 0)
+  (let [^:mut ^I32 at (ti-lo ix grid) ^I32 end (ti-hi ix grid)]
+    (while (< at end)
+      (do (cells-push out (cells-at ix at)) (set at (+ at 1)))))
+  (return (cells-len out)))
 ;; Gather this grid's objects once. Edge conflicts retain global source
 ;; indices and their original order, without rescanning unrelated tables.
 (defn ^:pub ^I32 te-objects [^Cells boxes ^Cells model ^I32 grid ^:mut ^Cells out]
@@ -36,12 +52,12 @@
             (if (== (td-at model b (td-grid)) grid) (cells-push out b)))
           (set b (+ b 1)))))
   (return (cells-len out)))
-(defn ^:pub ^I32 te-edge [^Cells boxes ^Cells objects ^Blob t ^Cells rows ^Cells lens
+(defn ^:pub ^I32 te-edge-range [^Cells boxes ^Cells objects ^I32 from ^I32 to ^Blob t ^Cells rows ^Cells lens
                            ^Cells model ^I32 grid ^I32 axis ^I32 r ^I32 c
                            ^I32 ltr ^:mut ^Cells out]
   (let [^Cells candidates (new-cells) ^Cells sources (new-cells)
         ^I32 nr (td-at model grid (td-nrows)) ^I32 nc (td-at model grid (td-ncols))
-        ^I32 n (cells-len objects) ^:mut ^I32 object-index 0 ^:mut ^I32 b 0 ^:mut ^I32 covered 0]
+        ^I32 n to ^:mut ^I32 object-index from ^:mut ^I32 b 0 ^:mut ^I32 covered 0]
     (cells-drop out 0)
     (while (< object-index n)
       (do (set b (cells-at objects object-index))
@@ -96,18 +112,72 @@
       (cells-push out axis) (cells-push out r) (cells-push out c)
       (cells-push out width) (cells-push out winning-style) (cells-push out box) (cells-push out winning-side)))
   (return 0))
-(defn ^:pub ^I32 te-build [^Cells boxes ^Blob t ^Cells rows ^Cells lens
+(defn ^:pub ^I32 te-edge [^Cells boxes ^Cells objects ^Blob t ^Cells rows ^Cells lens
+                           ^Cells model ^I32 grid ^I32 axis ^I32 r ^I32 c
+                           ^I32 ltr ^:mut ^Cells out]
+  (let [^I32 n (cells-len objects)]
+    (return (te-edge-range boxes objects 0 n t rows lens model grid axis r c ltr out))))
+;; Edge incidences, grouped stably in object/source order. A spanning cell
+;; also contributes to its interior edges, where it suppresses all borders.
+(defn ^:pub ^I32 te-key [^I32 nr ^I32 nc ^I32 axis ^I32 r ^I32 c]
+  (if (== axis 0) (return (+ (* r nc) c)))
+  (return (+ (* (+ nr 1) nc) (+ (* r (+ nc 1)) c))))
+(defn ^I32 te-incidence [^I32 nr ^I32 nc ^I32 axis ^I32 r ^I32 c ^I32 box
+                         ^:mut ^Cells keys ^:mut ^Cells values]
+  (if (or (< r 0) (< c 0)) (return 0))
+  (if (== axis 0)
+    (if (or (> r nr) (>= c nc)) (return 0))
+    (if (or (>= r nr) (> c nc)) (return 0)))
+  (cells-push keys (te-key nr nc axis r c)) (cells-push values box)
+  (return 0))
+(defn ^:pub ^I32 te-index [^Cells boxes ^Cells objects ^Cells model ^I32 grid ^:mut ^Cells out]
+  (let [^I32 nr (td-at model grid (td-nrows)) ^I32 nc (td-at model grid (td-ncols))
+        ^Cells keys (new-cells) ^Cells values (new-cells) ^:mut ^I32 i 0]
+    (while (< i (cells-len objects))
+      (do (let [^I32 b (cells-at objects i)]
+            (if (== (td-at model b (td-grid)) grid)
+              (let [^I32 kind (bx-at boxes b (bf-inner))
+                    ^:mut ^I32 rr (td-at model b (td-row)) ^:mut ^I32 cc (td-at model b (td-col))
+                    ^:mut ^I32 rs (td-at model b (td-rs)) ^:mut ^I32 cs (td-at model b (td-cs))]
+                (if (== kind (it-table)) (do (set rr 0) (set cc 0) (set rs nr) (set cs nc)))
+                (if (or (== kind (it-table-row)) (== (tg-group kind) 1)) (do (set cc 0) (set cs nc)))
+                (if (or (== kind (it-table-column)) (== kind (it-table-column-group))) (do (set rr 0) (set rs nr)))
+                (let [^:mut ^I32 r rr]
+                  (while (<= r (+ rr rs))
+                    (do (let [^:mut ^I32 c cc]
+                          (while (< c (+ cc cs))
+                            (do (te-incidence nr nc 0 r c b keys values) (set c (+ c 1)))))
+                        (if (and (!= kind (it-table-cell)) (< r (+ rr rs)))
+                          (set r (+ rr rs)) (set r (+ r 1))))))
+                (let [^:mut ^I32 vertical-col cc]
+                  (while (<= vertical-col (+ cc cs))
+                    (do (let [^:mut ^I32 vertical-row rr]
+                          (while (< vertical-row (+ rr rs))
+                            (do (te-incidence nr nc 1 vertical-row vertical-col b keys values) (set vertical-row (+ vertical-row 1)))))
+                        (if (and (!= kind (it-table-cell)) (< vertical-col (+ cc cs)))
+                          (set vertical-col (+ cc cs)) (set vertical-col (+ vertical-col 1)))))))))
+          (set i (+ i 1))))
+    (let [^I32 count (+ (* (+ nr 1) nc) (* nr (+ nc 1)))]
+      (ti-index keys count out)
+      (set i (+ count 2))
+      (while (< i (cells-len out))
+        (do (let [^I32 member (cells-at out i)] (cells-set out i (cells-at values member)))
+            (set i (+ i 1))))))
+  (return 0))
+(defn ^:pub ^I32 te-build-objects [^Cells boxes ^Cells objects ^Blob t ^Cells rows ^Cells lens
                             ^I32 grid ^I32 ltr ^:mut ^Cells model]
   (let [^I32 nr (td-at model grid (td-nrows)) ^I32 nc (td-at model grid (td-ncols))
-        ^Cells edge (new-cells) ^Cells all (new-cells) ^Cells objects (new-cells) ^:mut ^I32 axis 0]
-    (te-objects boxes model grid objects)
+        ^Cells edge (new-cells) ^Cells all (new-cells) ^Cells ix (new-cells) ^:mut ^I32 axis 0]
+    (te-index boxes objects model grid ix)
     (while (< axis 2)
       (do (let [^:mut ^I32 r 0 ^:mut ^I32 rend nr ^:mut ^I32 cend nc]
             (if (== axis 0) (set rend (+ rend 1)) (set cend (+ cend 1)))
             (while (< r rend)
               (do (let [^:mut ^I32 c 0]
                     (while (< c cend)
-                      (do (te-edge boxes objects t rows lens model grid axis r c ltr edge)
+                      (do (let [^I32 key (te-key nr nc axis r c)
+                                    ^I32 lo (ti-lo ix key) ^I32 hi (ti-hi ix key)]
+                                (te-edge-range boxes ix lo hi t rows lens model grid axis r c ltr edge))
                           (let [^:mut ^I32 q 0]
                             (while (< q 7) (do (cells-push all (cells-at edge q)) (set q (+ q 1)))))
                           (set c (+ c 1)))))
@@ -118,3 +188,9 @@
     (let [^:mut ^I32 copy-index 0]
       (while (< copy-index (cells-len all)) (do (cells-push model (cells-at all copy-index)) (set copy-index (+ copy-index 1)))))
     (return (cells-len all))))
+
+(defn ^:pub ^I32 te-build [^Cells boxes ^Blob t ^Cells rows ^Cells lens
+                            ^I32 grid ^I32 ltr ^:mut ^Cells model]
+  (let [^Cells objects (new-cells)]
+    (te-objects boxes model grid objects)
+    (return (te-build-objects boxes objects t rows lens grid ltr model))))

@@ -944,7 +944,10 @@ func BlMcWidth(model *port.Cells, box int32, u int32) int32 {
 	return multicol.MuWidth(u, BmAt(model, box, BmMcGap()), BlMcColumns(model, box, u))
 }
 
-func BlContentInline(model *port.Cells, boxes *port.Cells, kids *port.Cells, box int32, avail int32, dir int32, out *port.Cells) int32 {
+func BlContentInlineCache(model *port.Cells, boxes *port.Cells, kids *port.Cells, box int32, avail int32, dir int32, out *port.Cells, availables *port.Cells) int32 {
+	if box < port.CellsLen(availables) {
+		port.CellsSet(availables, box, avail)
+	}
 	// Every box's USED CONTENT inline size, into `out` (which the
 	// caller has sized to the box count), for `box` and everything
 	// under it -- given `avail`, the content width of the box it sits
@@ -1001,10 +1004,14 @@ func BlContentInline(model *port.Cells, boxes *port.Cells, kids *port.Cells, box
 	for k < n {
 		// BOUND FIRST: Rust refuses `f(boxes, g(boxes))`.
 		var kid int32 = boxtree.BxKid(boxes, kids, box, k)
-		BlContentInline(model, boxes, kids, kid, kidavail, dir, out)
+		BlContentInlineCache(model, boxes, kids, kid, kidavail, dir, out, availables)
 		k += 1
 	}
 	return content
+}
+
+func BlContentInline(model *port.Cells, boxes *port.Cells, kids *port.Cells, box int32, avail int32, dir int32, out *port.Cells) int32 {
+	return BlContentInlineCache(model, boxes, kids, box, avail, dir, out, port.NewCells())
 }
 
 func BlMargin(v int32) int32 {

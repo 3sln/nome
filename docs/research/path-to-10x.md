@@ -771,3 +771,155 @@ per-document CPU median was 80 ms in every mode. Rust per-process medians
 round to zero at the timer's 10 ms resolution; use its one-process CPU
 measurements. The final book/profile checks and CPU experiments use the same
 restored, emitted source as the committed implementation.
+
+
+## 12. 2026-10-23: table regression recovery without changing a PDF (D1159)
+
+The re-baseline at D1158 (`057828f8`) found Rust at **2.555 / 31.040
+CPU seconds** for 48 / 192 chapters through the complete driver. D1109's
+API figures were 1.286 / 5.735 seconds. Production tables intentionally
+changed the layout since then, but unrelated-document scans and copying
+were not necessary costs of those features. The contemporary Chrome
+comparison and both measurement windows are in
+[chrome-baseline.md §9](chrome-baseline.md#9-2026-10-23-post-feature-baseline-and-table-recovery-d1159).
+
+### Named-function timers and the causes
+
+`bench/path10x/profile.py` inserts timers around named generated kin
+functions in a throwaway Go source copy. CPU is process user+system via
+`getrusage`, wall is monotonic; recursive functions time only their outermost
+activation. Counts and inclusive seconds locate work; they cannot be summed,
+and the uninstrumented interleaved runs establish the speedup. This follows
+D1084's measuring rule, rather than relying on inlined arena-read attribution.
+
+48-chapter book, same 385 pages / 2,901,953 bytes, diagnostic CPU seconds:
+
+| Function | Before | Final | Removed work |
+|---|---:|---:|---|
+| `tp-paint-inputs` | 1.637400 | 0.030782 | per-fragment model copies and unrelated table/placement scans |
+| `tp-page-model` | 1.098951 | 0.007108 | copy the full model once, restore only this grid's records, truncate scratch tails |
+| `tp-order` | 0.315652 | 0.002353 | seven full-document scans per grid become stable member lists |
+| `tl-widths` | 0.469922 | 0.005541 | refresh only the solved table/wrapper subtree; index its hints and column objects |
+| `tl-prepare` | 0.044021 | 0.009334 | collect table membership once and index edge incidences |
+| `te-build` / final `te-build-objects` | 0.143752 | 0.009555 | resolve only objects incident to each edge, retaining original source order |
+
+The large-book probe after the first changes exposed more scans: at 192
+chapters `tp-clips` still cost 2.948272 CPU seconds, `tl-one-width` 2.992678,
+and `te-objects` 1.344084. The final indexes reduce `tp-clips` to **0.003243**
+and `tl-one-width` to **0.003158**; production no longer calls the global
+`te-objects` scan. `tp-paint-inputs` is now **0.137946** and `tl-widths`
+**0.023881** CPU seconds, respectively 4.48× and 4.31× their 48-chapter
+figures for 4× the input, rather than a document-wide quadratic multiplier.
+
+For 100 distinct invoices, edge construction falls **0.058177 → 0.019445**
+CPU seconds and table painting **0.054509 → 0.033799**. This is a smaller
+whole-job gain than on books; ordinary text/style/font work already dominates
+this batch. Raw counts/timers are in
+[data/d1159/profiles.json](data/d1159/profiles.json).
+
+### What is indexed and why the bytes stay identical
+
+`tableindex.kin` builds stable counting lists: every list is exactly the
+old filtered scan, in input order. Callers derive keys for table objects,
+box placements and table placements. `tableedges` builds separate horizontal
+and vertical edge incidences; spanning cells enter their interior edges too,
+so suppression and source/direction tie breaks remain unchanged. The old
+full-scan collector and single-edge entrypoint remain available as references.
+
+A scratch fragment model starts as one copy of the source model. Before each
+page, only that grid's 24-field records are restored and previous appended
+rows/edges are dropped. Repeated groups still meet the actual visible body
+rows on each page. Width refresh retains each subtree's incoming containing
+width, including multicol ancestors, and visits descendants before solving
+later nested tables. Percentage-edge consumption retains its previous
+first-walk semantics; it is not reinterpreted as part of this optimization.
+
+Five new laws cover stable lists against brute-force scans (empty/invalid
+keys and rebuilds), all six border origins and spanning interiors, fresh versus
+reused fragment models, local versus full width walks with multicol and
+percentages, and production object/placement indexes with unrelated boxes.
+Existing **34 production-table engine assertions** passed before changing
+runtime code and retain their original expectations.
+
+Five compiled Go mutants are assertion RED: overwrite stable members with
+zero; omit record restoration; omit spanning interiors; replace incoming
+width with zero; omit a placement's grid membership. Every run takes
+`.mutation-lock`, restores bytes in `finally`, and the final source is
+re-emitted. Full unit and engine checks run afterward on the exact tree.
+
+All **726 inputs** produce complete byte-identical PDFs in Go, Rust, Java and
+C#, each compared with the frozen pre-change Go driver: 419 tracked HTML
+files (including acceptance/render/manual-reference sources), 200 deterministic
+small documents, seven books (3/6/12/24/48/96/192), and 100 distinct invoices
+with the acceptance logo embedded as SVG. Java's temporary read-only batch
+adapter calls the production `Render.main` with a fresh Config/Engine per
+input and hashes its complete native integer stream as PDF bytes. No runtime
+host source changes. The inventory and PDF hashes are in
+[data/d1159/pdf-identity.json](data/d1159/pdf-identity.json).
+
+### Uninstrumented progress
+
+Full-driver ten-repetition medians, same sitting:
+
+| Host | 12 chapters before / after | 48 chapters before / after | 192 chapters before / after | 48 / 192 CPU reduction |
+|---|---:|---:|---:|---:|
+| Rust | 0.350 / 0.315 | 2.555 / 1.325 | 31.040 / 5.810 | 48.1% / 81.3% |
+| Go | 0.650 / 0.560 | 4.150 / 2.230 | 48.710 / 9.690 | 46.3% / 80.1% |
+
+`bb bench-doc 12/48/192 3` and `smalldocs.sh 200` also complete before and
+after. The 192-chapter Go best total drops **50.8567 → 9.2007 seconds**;
+projection **15.8887 → 5.7482**, emission **34.1429 → 2.6278**. These
+best-of-three wall figures are entrypoint observations, not substitutes for
+paired CPU evidence. Raw entrypoint output is in
+[data/d1159/entrypoints.json](data/d1159/entrypoints.json).
+
+The remaining table-local limits are explicit: very large single tables can
+still make clipping and `tl-cell-borders` width reductions quadratic within
+that table; dense edge storage depends on rows×columns for wide sparse grids.
+These changes remove unrelated-document multipliers, not every pathological
+table bound. At book size, the normal text pass, shaping/style/font preparation,
+and non-table emission now dominate again. The staged path's historical
+0.8-second book target is not met, and no new 10×-on-books claim is made.
+
+
+### Final local validation
+
+The restored final tree passes **43 sequential foreground checks**, each under
+`kin/scripts/cap 900` with exit zero and no `FAIL`: engine, unit, limits,
+identity, driver, check, harnesses, tablefix, tableauto, tableborder, tablepage,
+tables, boxtree, linebox, positioned, floats, exclusion, pagecol, multicol,
+fragmentainer, paint, background, border, computed, values, ua, cascade, bidi,
+shape, script, embedders, hosts, repeat, taskport, logical, absolute, footnote,
+conform, roles, pdfwrite, pdfpage, acceptance-check and acceptance --verify.
+Engine is **1733/1733**; unit is **1095 laws in each Go/Rust/C#**; acceptance
+self and stored verification are **36/36**, with every reference and threshold
+unchanged. The first identity attempt used an ASCII shell locale and Java
+replaced non-ASCII diagnostic text; the installed `en_US.UTF-8` locale passes
+without a host or expectation change. Final gates use that locale.
+
+[Gate outcomes](data/d1159/gates.json) and
+[assertion-RED mutation names](data/d1159/mutations.json) retain the evidence.
+Post-commit drift and another native measurement precede push. Only task-owned
+temporary artifacts are removed, and the disk floor remains above 10 GiB.
+
+
+The ten-round paired API control confirms 48-chapter median CPU
+**2.522769 → 1.282751 Rust / 4.171168 → 2.207507 Go**. The 200-document
+mixed batch is +1.6% Rust / −1.0% Go (overlapping ranges); invoice-only is
+−0.9% / −3.3%, SVG invoices −3.1% / −4.5%, and the report essentially
+unchanged. Rust's current mixed rate is 158.1 docs/CPU-s, **12.6× Chrome**;
+it does not recover D1109's historical 15.1×. The report is only 1.84× in
+Rust and 0.91× in Go. Full min/median wall+CPU, page/document rates and load
+ranges are retained in [chrome-baseline.md §9](chrome-baseline.md#9-2026-10-23-post-feature-baseline-and-table-recovery-d1159)
+and [api-batches.json](data/d1159/api-batches.json). The useful win here is
+removing the book regression while retaining real tables and every later
+feature, with a much smaller invoice gain.
+
+
+The supplementary 192-chapter API control (three measured alternating rounds
+after warm-up; the driver comparison remains ten) records **30.980790 →
+5.388342 Rust CPU seconds**, Go **48.212712 → 9.164264**.
+Contemporaneous Chrome is 5.690000, so Rust is 1.06× per document in this
+API window. Rust is -6.0% against D1109's historical 5.735-second
+API figure; its baseline book regression is recovered at this size too.
+See [api-book192.json](data/d1159/api-book192.json) for every sample and load.

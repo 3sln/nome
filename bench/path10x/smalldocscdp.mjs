@@ -40,12 +40,14 @@ for (let i = start; i < start + n; i++) {
   await call(ws, 'Page.navigate', { url }); await loaded;
   const t1 = performance.now();
   const out = await call(ws, 'Page.printToPDF', { preferCSSPageSize: true, printBackground: true });
-  const c2 = cpuTree(rootPid), t2 = performance.now();
+  const t2 = performance.now(), c2 = cpuTree(rootPid);
   // Closing a target may close its own WebSocket before the reply arrives.
   // Use the browser's HTTP endpoint after the measured window instead.
   ws.close();
   await fetch(`${base}/json/close/${info.id}`).catch(() => {});
-  const bytes = Buffer.from(out.data, 'base64').length;
-  console.log(JSON.stringify({ doc: i, full_cpu: +(c2 - c0).toFixed(3), wall_ms: Math.round(t2 - t0), bytes }));
+  const pdf = Buffer.from(out.data, 'base64');
+  const bytes = pdf.length;
+  const pages = [...pdf.toString('latin1').matchAll(/\/Type\s*\/Page\b/g)].length;
+  console.log(JSON.stringify({ doc: i, full_cpu: +(c2 - c0).toFixed(3), wall_ms: t2 - t0, bytes, pages }));
 }
 process.exit(0);

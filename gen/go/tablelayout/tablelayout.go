@@ -91,10 +91,13 @@ func tlCellBorders(model *port.Cells, grid int32, b int32, side int32) int32 {
 func TlPrepare(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, root int32, vw int32, vh int32, facts *port.Cells, model *port.Cells) int32 {
 	var count int32 = tablegrid.TgBuild(boxes, kids, nodes, attrs, text, t, rows, sizes, root, vw, vh, model)
 	var n int32 = boxtree.BxCount(boxes)
+	var members *port.Cells = port.NewCells()
+	var objects *port.Cells = port.NewCells()
 	var b int32 = 0
 	if count == 0 {
 		return 0
 	}
+	tableedges.TeGridIndex(boxes, model, members)
 	for b < n {
 		if boxtree.BxAt(boxes, b, boxtree.BfInner()) == display.ItTable() {
 			if tabledata.TdAt(model, b, tabledata.TdCollapse()) == 1 {
@@ -102,7 +105,8 @@ func TlPrepare(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 				if adjoin.AfAt(facts, b, adjoin.AfDir()) != 0 {
 					ltr = 0
 				}
-				tableedges.TeBuild(boxes, t, rows, lens, b, ltr, model)
+				tableedges.TeObjectList(members, b, objects)
+				tableedges.TeBuildObjects(boxes, objects, t, rows, lens, b, ltr, model)
 			}
 		}
 		b += 1
@@ -291,7 +295,7 @@ func tlPlaceWidths(boxes *port.Cells, kids *port.Cells, result *port.Cells, grid
 	return 0
 }
 
-func tlAutoHints(boxes *port.Cells, model *port.Cells, grid int32, cols *port.Cells, pcts *port.Cells, kinds *port.Cells) int32 {
+func tlAutoHints(boxes *port.Cells, objects *port.Cells, model *port.Cells, grid int32, cols *port.Cells, pcts *port.Cells, kinds *port.Cells) int32 {
 	var n int32 = tabledata.TdAt(model, grid, tabledata.TdNcols())
 	var i int32 = 0
 	for i < n {
@@ -300,8 +304,10 @@ func tlAutoHints(boxes *port.Cells, model *port.Cells, grid int32, cols *port.Ce
 		i += 1
 	}
 	var b int32 = 0
-	var count int32 = boxtree.BxCount(boxes)
-	for b < count {
+	var object int32 = 0
+	var count int32 = port.CellsLen(objects)
+	for object < count {
+		b = port.CellsAt(objects, object)
 		if tabledata.TdBase(model, b) >= 0 {
 			if tabledata.TdAt(model, b, tabledata.TdGrid()) == grid {
 				if (boxtree.BxAt(boxes, b, boxtree.BfInner()) == display.ItTableCell()) && (tabledata.TdAt(model, b, tabledata.TdCs()) == 1) {
@@ -321,7 +327,7 @@ func tlAutoHints(boxes *port.Cells, model *port.Cells, grid int32, cols *port.Ce
 				}
 			}
 		}
-		b += 1
+		object += 1
 	}
 	var c int32 = 0
 	var left int32 = 6400
@@ -356,7 +362,7 @@ func tlAutoHints(boxes *port.Cells, model *port.Cells, grid int32, cols *port.Ce
 	return 0
 }
 
-func tlOneWidth(boxes *port.Cells, kids *port.Cells, intr *port.Cells, grid int32, cb int32, model *port.Cells) int32 {
+func tlOneWidth(boxes *port.Cells, kids *port.Cells, intr *port.Cells, objects *port.Cells, grid int32, cb int32, model *port.Cells) int32 {
 	var want int32 = tlWant(model, grid, cb, 0)
 	var outerEdges int32 = blocklayout.BmAt(model, grid, blocklayout.BmEdgesInlineStart()) + blocklayout.BmAt(model, grid, blocklayout.BmEdgesInlineEnd())
 	var innerRoom int32 = cb - outerEdges
@@ -402,7 +408,7 @@ func tlOneWidth(boxes *port.Cells, kids *port.Cells, intr *port.Cells, grid int3
 	} else {
 		var pcts *port.Cells = port.NewCells()
 		var kinds *port.Cells = port.NewCells()
-		tlAutoHints(boxes, model, grid, cols, pcts, kinds)
+		tlAutoHints(boxes, objects, model, grid, cols, pcts, kinds)
 		used = tableauto.TaBrowser(cols, cells, pcts, kinds, sx, want, capmin, innerRoom, result)
 	}
 	tlSet(model, grid, blocklayout.BmInlineSize(), used)
@@ -414,8 +420,10 @@ func tlOneWidth(boxes *port.Cells, kids *port.Cells, intr *port.Cells, grid int3
 	}
 	tlPlaceWidths(boxes, kids, result, grid, used, model)
 	var b int32 = 0
-	var n int32 = boxtree.BxCount(boxes)
-	for b < n {
+	var object int32 = 0
+	var n int32 = port.CellsLen(objects)
+	for object < n {
+		b = port.CellsAt(objects, object)
 		if tabledata.TdBase(model, b) >= 0 {
 			if tabledata.TdAt(model, b, tabledata.TdGrid()) == grid {
 				if (boxtree.BxAt(boxes, b, boxtree.BfInner()) == display.ItTableColumn()) || (boxtree.BxAt(boxes, b, boxtree.BfInner()) == display.ItTableColumnGroup()) {
@@ -423,7 +431,7 @@ func tlOneWidth(boxes *port.Cells, kids *port.Cells, intr *port.Cells, grid int3
 				}
 			}
 		}
-		b += 1
+		object += 1
 	}
 	return 0
 }
@@ -431,13 +439,18 @@ func tlOneWidth(boxes *port.Cells, kids *port.Cells, intr *port.Cells, grid int3
 func TlWidths(boxes *port.Cells, kids *port.Cells, facts *port.Cells, intr *port.Cells, rootbox int32, avail int32, dir int32, model *port.Cells) int32 {
 	var n int32 = boxtree.BxCount(boxes)
 	var widths *port.Cells = port.NewCells()
+	var availables *port.Cells = port.NewCells()
+	var members *port.Cells = port.NewCells()
+	var objects *port.Cells = port.NewCells()
 	var b int32 = 0
 	var changed int32 = 0
 	for b < n {
 		port.CellsPush(widths, 0)
+		port.CellsPush(availables, 0)
 		b += 1
 	}
-	blocklayout.BlContentInline(model, boxes, kids, rootbox, avail, dir, widths)
+	blocklayout.BlContentInlineCache(model, boxes, kids, rootbox, avail, dir, widths, availables)
+	tableedges.TeGridIndex(boxes, model, members)
 	b = 0
 	for b < n {
 		if boxtree.BxAt(boxes, b, boxtree.BfInner()) == display.ItTable() {
@@ -446,9 +459,18 @@ func TlWidths(boxes *port.Cells, kids *port.Cells, facts *port.Cells, intr *port
 			if wrap >= 0 {
 				cb = port.CellsAt(widths, wrap)
 			}
-			tlOneWidth(boxes, kids, intr, b, cb, model)
+			tableedges.TeObjectList(members, b, objects)
+			tlOneWidth(boxes, kids, intr, objects, b, cb, model)
 			changed += 1
-			blocklayout.BlContentInline(model, boxes, kids, rootbox, avail, dir, widths)
+			// Only the solved table/wrapper and its descendants changed.
+			// The cached incoming width includes any multicol ancestor;
+			// refresh it before solving a later nested table.
+			var changedRoot int32 = b
+			if wrap >= 0 {
+				changedRoot = wrap
+			}
+			var incoming int32 = port.CellsAt(availables, changedRoot)
+			blocklayout.BlContentInlineCache(model, boxes, kids, changedRoot, incoming, dir, widths, availables)
 		}
 		b += 1
 	}

@@ -179,6 +179,7 @@ build_nome_arms() {
   # per-rep loop below pays no compile cost and the comparison is of the
   # engines, not of a JIT or a cold cache.
   echo "  building nome's four drivers once (go/rust/csharp/java; Rust -O, C# Release)..." >&2
+  if [ -n "${NOME_BENCH_BIN:-}" ]; then NOME_BIN="$NOME_BENCH_BIN"; return; fi
   kin/scripts/driver build "$work/nomebin" 1>&2
   NOME_BIN="$work/nomebin"
 }
@@ -380,7 +381,7 @@ interleave_main() {
       cout="$work/il-$n-chrome-$i.pdf"
       out=$(node "$work/cdp1.mjs" "http://127.0.0.1:$port" "$curl_url" "$cdppid" "$cout" 2>"$work/il-cdp-$n-$i.err") || {
         echo "  $n rep $i: chrome node error, see $work/il-cdp-$n-$i.err"; i=$((i + 1)); continue; }
-      pr=$(echo "$out" | python3 -c "import sys,json; print(json.load(sys.stdin)['print_ms']/1000)")
+      pr=$(echo "$out" | python3 -c "import sys,json; v=json.load(sys.stdin); print((v['nav_ms']+v['print_ms'])/1000)")
       ccpu=$(echo "$out" | python3 -c "import sys,json; print(json.load(sys.stdin)['cpu_s'])")
       cpages=$(page_count "$cout")
       echo "$pr $ccpu $cpages" >> "$logchrome"
@@ -438,6 +439,10 @@ print(f'{min(vals):.2f} - {max(vals):.2f}' if vals else '-')
     echo
   done
 
+  if [ -n "${NOME_BENCH_RAW:-}" ]; then
+    mkdir -p "$NOME_BENCH_RAW"
+    cp "$work"/log-*.tsv "$summary" "$NOME_BENCH_RAW/"
+  fi
   echo "  summary: $summary"
   echo
   echo "  load average at end: $(uptime | sed 's/.*load average[s]*: //')"

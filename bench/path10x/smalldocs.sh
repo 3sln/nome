@@ -67,23 +67,26 @@ PYEOF
 done
 
 echo "  building nome's drivers once (go/rust; Rust with the driver's release flags)..."
-kin/scripts/driver build "$work/nomebin" > /dev/null
+if [ -n "${NOME_BENCH_BIN:-}" ]; then
+  nomebin="$NOME_BENCH_BIN"
+else
+  kin/scripts/driver build "$work/nomebin" > /dev/null
+  nomebin="$work/nomebin"
+fi
 rflags=$(kin/scripts/driver rustflags)
-GO_BIN="$work/nomebin/driver-go"
-RUST_BIN="$work/nomebin/driver-rust"
+GO_BIN="$nomebin/driver-go"
+RUST_BIN="$nomebin/driver-rust"
 
 echo "  building the one-process harnesses (smalldocs.rs, smalldocsgo.go)..."
 mkdir -p "$work/rs"
-cp -r "$work/nomebin/build/rust/nome" "$work/nomebin/build/rust/"*.rs "$work/rs/" 2>/dev/null
+cp -r "$nomebin/build/rust/nome" "$nomebin/build/rust/"*.rs "$work/rs/" 2>/dev/null
 rm -f "$work/rs/main.rs"
 cp bench/path10x/smalldocs.rs "$work/rs/main.rs"
 (cd "$work/rs" && rustc --edition 2021 $rflags -o "$work/smalldocs-rust" main.rs 2> "$work/rustc.log") \
   || { echo "  SKIP rust one-process harness did not build:"; tail -20 "$work/rustc.log"; RUST_BIN=; }
 
 mkdir -p "$work/go"
-./kin/scripts/emit > /dev/null
-for m in $(ls gen/go); do mkdir -p "$work/go/$m"; cp "gen/go/$m/$m.go" "$work/go/$m/"; done
-for h in host/go/*/; do m=$(basename "$h"); mkdir -p "$work/go/$m"; cp "$h"*.go "$work/go/$m/"; done
+cp -R "$nomebin/build/go/." "$work/go/"
 printf 'module nome\n\ngo 1.21\n' > "$work/go/go.mod"
 cp bench/path10x/smalldocsgo.go "$work/go/main.go"
 (cd "$work/go" && go build -o "$work/smalldocs-go" .) \

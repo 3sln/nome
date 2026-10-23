@@ -490,3 +490,194 @@ toolchain is absent). Builds nome's drivers once (`kin/scripts/driver
 build`) and the two one-process harnesses, generates `n` documents into a
 scratch directory, and keeps one Chrome warm over CDP for the per-document
 interleave. Not a gate, not wired into `bb.edn`.
+
+
+## 9. 2026-10-23: post-feature baseline and table recovery (D1159)
+
+Frozen baseline: D1158 `057828f8`. This sitting uses the same M1 Pro
+(10 cores, 32 GiB), macOS 14.6.1, Go 1.21.3, Rust 1.92.0 and **Chrome
+156.0.8078.48**. Earlier D1109 measurements used Chrome 155. All runtime
+changes are kin; native engine hosts are unchanged.
+
+### Full-driver book comparison
+
+`kin/scripts/chromebench interleave "12 48 192" 10` ran before and after,
+with prebuilt frozen drivers, a warm browser, and Chrome → Go → Rust in
+every repetition. CPU includes navigate/load/parse/style/layout/print over
+Chrome's whole process tree; nome includes the complete driver render and
+integer PDF serialization. Every PDF is written and counted. The same
+vendored font and 637.5×825px content box are retained. Chrome's `ps` CPU
+counter and the driver's process timer have 10ms resolution.
+
+The script had correctly measured Chrome's full-job CPU since section 8,
+but still printed **print-only wall time**. D1159 reports navigate+print
+wall time too. `NOME_BENCH_BIN` reuses a specified frozen build;
+`NOME_BENCH_RAW` preserves the individual rows before scratch cleanup.
+No engine timing excludes a failed job or substitutes nome's pages for Chrome's.
+
+Frozen D1158 baseline, min / median seconds over ten repetitions:
+
+| Chapters | Engine | Pages | Wall min / median | CPU min / median | Pages/CPU-s | Docs/CPU-s |
+|---|---|---:|---:|---:|---:|---:|
+| 12 | chrome | 96 | 0.411 / 0.424 | 0.340 / 0.345 | 278.26 | 2.8986 |
+| 12 | go | 97 | 0.630 / 0.640 | 0.640 / 0.650 | 149.23 | 1.5385 |
+| 12 | rust | 97 | 0.350 / 0.355 | 0.340 / 0.350 | 277.14 | 2.8571 |
+| 48 | chrome | 384 | 1.422 / 1.440 | 1.070 / 1.095 | 350.68 | 0.9132 |
+| 48 | go | 385 | 4.000 / 4.065 | 4.060 / 4.150 | 92.77 | 0.2410 |
+| 48 | rust | 385 | 2.490 / 2.590 | 2.470 / 2.555 | 150.68 | 0.3914 |
+| 192 | chrome | 1536 | 6.389 / 6.614 | 5.260 / 5.595 | 274.53 | 0.1787 |
+| 192 | go | 1537 | 47.380 / 48.195 | 47.930 / 48.710 | 31.55 | 0.0205 |
+| 192 | rust | 1537 | 28.150 / 31.235 | 28.090 / 31.040 | 49.52 | 0.0322 |
+
+Final values are min / median seconds over ten repetitions. “Before CPU”
+is the D1158 median from the same sitting. Rates use the final median;
+**documents/CPU-second** is the primary comparison because page counts differ.
+
+| Chapters | Engine | Pages | Wall min / median | CPU min / median | Pages/CPU-s | Docs/CPU-s | Before CPU | CPU change |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| 12 | chrome | 96 | 0.424 / 0.438 | 0.360 / 0.370 | 259.46 | 2.7027 | 0.345 | +7.2% |
+| 12 | go | 97 | 0.540 / 0.550 | 0.540 / 0.560 | 173.21 | 1.7857 | 0.650 | -13.8% |
+| 12 | rust | 97 | 0.310 / 0.330 | 0.300 / 0.315 | 307.94 | 3.1746 | 0.350 | -10.0% |
+| 48 | chrome | 384 | 1.442 / 1.493 | 1.040 / 1.115 | 344.39 | 0.8969 | 1.095 | +1.8% |
+| 48 | go | 385 | 2.150 / 2.195 | 2.180 / 2.230 | 172.65 | 0.4484 | 4.150 | -46.3% |
+| 48 | rust | 385 | 1.300 / 1.335 | 1.290 / 1.325 | 290.57 | 0.7547 | 2.555 | -48.1% |
+| 192 | chrome | 1536 | 6.673 / 6.986 | 5.570 / 5.750 | 267.13 | 0.1739 | 5.595 | +2.8% |
+| 192 | go | 1537 | 9.240 / 9.575 | 9.390 / 9.690 | 158.62 | 0.1032 | 48.710 | -80.1% |
+| 192 | rust | 1537 | 5.770 / 5.835 | 5.730 / 5.810 | 264.54 | 0.1721 | 31.040 | -81.3% |
+
+Before 1-minute load ranges: 12: 3.10–3.41, 48: 2.36–3.07, 192: 2.38–8.01.
+
+After 1-minute load ranges: 12: 6.07–7.14, 48: 4.56–5.91, 192: 4.27–5.37.
+
+The 48→192 step is now **4.35× CPU for Go / 4.38× for Rust**, versus
+11.74× / 12.15× before, for four times the chapters. At 192 chapters Rust
+is **0.99× Chrome in documents/CPU-second**, versus 0.18× before. At 48 it
+is 0.84× versus 0.43×. These ratios use the contemporaneous Chrome medians,
+not a Chrome figure borrowed from a quieter run.
+
+### Comparison with D1109
+
+D1109's Rust **in-process thread CPU** was 0.291 / 1.286 / 5.735 seconds
+at 12 / 48 / 192 chapters, with 109 / 433 / 1729 pages; its small-document
+rate was 186.8 docs/CPU-s, 15.1× its contemporary Chrome. The frozen
+post-feature driver now produces 97 / 385 / 1537 pages, because production
+tables lay out as grids rather than stacked cells. Chrome still produces
+96 / 384 / 1536. D1129's **+83.4% Go book CPU** included necessary new
+layout/painting work; it was not a comparison of identical output semantics.
+
+The full-driver figures above add serialization to D1109's API window.
+The paired API measurements below provide the closer window comparison;
+D1109 remains historical evidence, not an interleaved pair against today's
+machine load or Chrome version. All performance changes in D1159 itself
+preserve the **post-feature** PDFs exactly.
+
+Raw book samples and method metadata are in
+[data/d1159/chromebench.json](data/d1159/chromebench.json) and
+[data/d1159/method.json](data/d1159/method.json).
+
+
+### Paired API batches and the closer D1109 window
+
+`python3 bench/path10x/rebaseline.py --before <frozen-driver-dir> --after <new-driver-dir>
+--output <results-dir>` prepares the inputs, builds both native API harnesses
+with the driver's release flags, and keeps its own Chrome warm. One warm-up
+round precedes **ten measured forward/reverse alternating rounds** across
+before Go, before Rust, after Go, after Rust and Chrome. Builds are untimed.
+Every native document uses a fresh Config/Engine in one process per batch;
+CPU is high-resolution reaped child user+system, including startup/GC. The
+Rust harness also retains its thread-CPU reading. Chrome sums full-job
+whole-tree CPU across every job in the batch and counts its own PDF pages.
+Both sides produce PDF bytes in memory, without the driver's integer stream.
+
+Mixed: seeds 0–199 (100 invoices/100 letters). Invoices: 100 even seeds
+0–198. SVG invoices: those same invoices with a 48×36px data-URL SVG logo,
+using the unmodified acceptance logo. Report: ten copies of the 150-row,
+13-page `table-report.html`, preserving its 600×760px page and 32px margins
+in both engines. Book batches contain one document. Fonts and every other
+source byte are matched; only Chrome's book/smalldoc copies need the existing
+matching `@page` rule. The workload generator was checked against all 826
+prepared native/Chrome HTML files, byte for byte.
+
+Values below are min / median seconds; each rate divides the batch's own
+page/document count by its median CPU. The final column gives the 1-minute
+load range, not a claim that CPU time removes contention/cache noise.
+
+| Workload | Engine | Docs / pages | CPU min / median | Wall min / median | Pages/CPU-s | Docs/CPU-s | Load range |
+|---|---|---:|---:|---:|---:|---:|---:|
+| mixed | before-go | 200 / 211 | 2.260034 / 2.523861 | 2.094268 / 2.270373 | 83.60 | 79.2437 | 5.01–24.14 |
+| mixed | before-rust | 200 / 211 | 1.159571 / 1.245486 | 1.170017 / 1.253933 | 169.41 | 160.5799 | 4.85–24.08 |
+| mixed | after-go | 200 / 211 | 2.208482 / 2.499757 | 2.040160 / 2.233408 | 84.41 | 80.0078 | 4.85–24.23 |
+| mixed | after-rust | 200 / 211 | 1.186336 / 1.265133 | 1.204252 / 1.284799 | 166.78 | 158.0862 | 4.86–24.23 |
+| mixed | chrome | 200 / 215 | 15.230000 / 15.890000 | 10.474414 / 11.154976 | 13.53 | 12.5865 | 4.86–18.86 |
+| invoices | before-go | 100 / 111 | 1.514216 / 1.606694 | 1.392694 / 1.456870 | 69.09 | 62.2396 | 5.57–9.52 |
+| invoices | before-rust | 100 / 111 | 0.753630 / 0.778049 | 0.756742 / 0.788453 | 142.66 | 128.5265 | 5.36–9.65 |
+| invoices | after-go | 100 / 111 | 1.502546 / 1.552983 | 1.370538 / 1.412732 | 71.48 | 64.3922 | 5.36–9.65 |
+| invoices | after-rust | 100 / 111 | 0.756784 / 0.771380 | 0.759057 / 0.781597 | 143.90 | 129.6378 | 5.36–9.65 |
+| invoices | chrome | 100 / 115 | 8.120000 / 8.420000 | 5.541801 / 5.844210 | 13.66 | 11.8765 | 5.36–9.65 |
+| svg-invoices | before-go | 100 / 111 | 1.724902 / 1.834049 | 1.562376 / 1.672038 | 60.52 | 54.5242 | 6.46–21.91 |
+| svg-invoices | before-rust | 100 / 111 | 0.820497 / 0.875609 | 0.825015 / 0.899978 | 126.77 | 114.2062 | 7.20–21.91 |
+| svg-invoices | after-go | 100 / 111 | 1.646354 / 1.751450 | 1.508731 / 1.588865 | 63.38 | 57.0955 | 7.22–21.52 |
+| svg-invoices | after-rust | 100 / 111 | 0.826104 / 0.848256 | 0.829964 / 0.864976 | 130.86 | 117.8889 | 7.22–21.52 |
+| svg-invoices | chrome | 100 / 115 | 8.200000 / 8.690000 | 5.654525 / 6.039570 | 13.23 | 11.5075 | 7.17–22.42 |
+| report | before-go | 10 / 130 | 1.262238 / 1.310723 | 1.228519 / 1.274250 | 99.18 | 7.6294 | 5.16–6.94 |
+| report | before-rust | 10 / 130 | 0.620818 / 0.643378 | 0.623261 / 0.649288 | 202.06 | 15.5430 | 5.08–6.94 |
+| report | after-go | 10 / 130 | 1.280787 / 1.307468 | 1.243641 / 1.273972 | 99.43 | 7.6484 | 5.08–6.94 |
+| report | after-rust | 10 / 130 | 0.627503 / 0.645418 | 0.629784 / 0.652180 | 201.42 | 15.4938 | 5.08–6.94 |
+| report | chrome | 10 / 130 | 1.140000 / 1.190000 | 0.954044 / 0.971958 | 109.24 | 8.4034 | 5.08–6.94 |
+| book12 | before-go | 1 / 97 | 0.655729 / 0.682807 | 0.641283 / 0.689924 | 142.06 | 1.4645 | 4.75–6.74 |
+| book12 | before-rust | 1 / 97 | 0.342683 / 0.362709 | 0.346916 / 0.373589 | 267.43 | 2.7570 | 4.75–6.74 |
+| book12 | after-go | 1 / 97 | 0.543578 / 0.582421 | 0.535098 / 0.590035 | 166.55 | 1.7170 | 4.75–6.74 |
+| book12 | after-rust | 1 / 97 | 0.301154 / 0.324026 | 0.302950 / 0.335627 | 299.36 | 3.0862 | 4.75–6.19 |
+| book12 | chrome | 1 / 96 | 0.350000 / 0.375000 | 0.410403 / 0.459301 | 256.00 | 2.6667 | 4.75–6.19 |
+| book48 | before-go | 1 / 385 | 4.101667 / 4.171168 | 4.018633 / 4.224293 | 92.30 | 0.2397 | 6.83–11.32 |
+| book48 | before-rust | 1 / 385 | 2.457237 / 2.522769 | 2.475868 / 2.532487 | 152.61 | 0.3964 | 7.17–11.32 |
+| book48 | after-go | 1 / 385 | 2.140494 / 2.207507 | 2.099660 / 2.180383 | 174.40 | 0.4530 | 7.17–11.87 |
+| book48 | after-rust | 1 / 385 | 1.215910 / 1.282751 | 1.220848 / 1.317005 | 300.14 | 0.7796 | 7.17–11.87 |
+| book48 | chrome | 1 / 384 | 1.090000 / 1.170000 | 1.459994 / 1.547523 | 328.21 | 0.8547 | 7.44–11.62 |
+
+The current mixed batch is **158.1 Rust docs/CPU-s (12.6× Chrome)**,
+versus D1109's historical 186.8 (15.1×). This sitting does **not** re-establish
+the 15.1× claim. Its same-sitting before/after median changes are +1.6% Rust
+CPU and −1.0% Go, with overlapping ranges. Pure invoices improve **0.9% Rust /
+3.3% Go**, SVG invoices **3.1% / 4.5%**. Rust is **10.9× / 10.2× Chrome** on
+those two invoice batches. The table-heavy report is **1.84× Chrome** in Rust
+and **0.91×** in Go, with essentially unchanged before/after CPU. Short,
+table-heavy reports therefore do not inherit an invoice's 10× multiplier.
+
+At 48 chapters the paired API median is **1.282751 Rust CPU seconds**,
+essentially D1109's 1.286, versus 2.522769 in the frozen post-feature build.
+Go falls 4.171168 → 2.207507. These paired reductions are **49.2% / 47.1%**,
+consistent with the complete-driver result while using D1109's closer window.
+At 12 chapters Rust is 0.324026, above D1109's 0.291; the historical
+comparison remains subject to the changed layout, version and load caveats.
+
+Raw API samples, both timing instruments, input commands and totals are in
+[data/d1159/api-batches.json](data/d1159/api-batches.json).
+
+
+### Large-book API cross-check
+
+The primary 192-chapter driver table above has ten repetitions. A supplementary
+API control uses one warm-up plus **three alternating measured rounds** to
+cross-check D1109's API window without another ten expensive pre-change
+quadratic renders. Same page counts and PDF bytes as every other book audit.
+
+| Engine | CPU min / median | Wall min / median | Pages/CPU-s | Docs/CPU-s | Load range |
+|---|---:|---:|---:|---:|---:|
+| before-go | 48.081677 / 48.212712 | 47.227536 / 47.667447 | 31.88 | 0.0207 | 3.07–5.43 |
+| before-rust | 30.590186 / 30.980790 | 30.670555 / 31.047074 | 49.61 | 0.0323 | 2.67–4.25 |
+| after-go | 9.153206 / 9.164264 | 9.025396 / 9.046400 | 167.72 | 0.1091 | 2.75–3.83 |
+| after-rust | 5.370226 / 5.388342 | 5.396557 / 5.412357 | 285.25 | 0.1856 | 2.55–3.60 |
+| chrome | 5.640000 / 5.690000 | 6.626767 / 6.735370 | 269.95 | 0.1757 | 2.51–3.59 |
+
+Rust is **5.388342 CPU seconds**, -6.0% against D1109's
+historical 5.735-second figure, and **1.06×** contemporaneous Chrome per
+document in this API window. Go is 9.164264 CPU seconds. The three-round
+cross-check supplements the ten-round driver result; it does not replace its
+sample count or use the more favorable window as that table's denominator.
+Raw samples are in [api-book192.json](data/d1159/api-book192.json).
+
+All 43 final local checks pass, including **36/36 acceptance self-check and
+36/36 stored verification**. All **726 PDFs** match the frozen Go driver in
+all four current hosts; references/thresholds and native host code are unchanged.
+Only owned scratch directories/logs are removed after post-commit verification.

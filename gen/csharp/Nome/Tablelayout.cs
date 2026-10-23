@@ -74,10 +74,13 @@ public static class Tablelayout {
     public static int TlPrepare(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, int root, int vw, int vh, nome.Port.Cells facts, nome.Port.Cells model) {
         int count = Tablegrid.TgBuild(boxes, kids, nodes, attrs, text, t, rows, sizes, root, vw, vh, model);
         int n = Boxtree.BxCount(boxes);
+        nome.Port.Cells members = nome.Port.NewCells();
+        nome.Port.Cells objects = nome.Port.NewCells();
         int b = 0;
         if (count == 0) {
             return 0;
         }
+        Tableedges.TeGridIndex(boxes, model, members);
         while (b < n) {
             if (Boxtree.BxAt(boxes, b, Boxtree.BfInner()) == Display.ItTable()) {
                 if (Tabledata.TdAt(model, b, Tabledata.TdCollapse()) == 1) {
@@ -85,7 +88,8 @@ public static class Tablelayout {
                     if (Adjoin.AfAt(facts, b, Adjoin.AfDir()) != 0) {
                         ltr = 0;
                     }
-                    Tableedges.TeBuild(boxes, t, rows, lens, b, ltr, model);
+                    Tableedges.TeObjectList(members, b, objects);
+                    Tableedges.TeBuildObjects(boxes, objects, t, rows, lens, b, ltr, model);
                 }
             }
             b += 1;
@@ -268,7 +272,7 @@ public static class Tablelayout {
         }
         return 0;
     }
-    internal static int TlAutoHints(nome.Port.Cells boxes, nome.Port.Cells model, int grid, nome.Port.Cells cols, nome.Port.Cells pcts, nome.Port.Cells kinds) {
+    internal static int TlAutoHints(nome.Port.Cells boxes, nome.Port.Cells objects, nome.Port.Cells model, int grid, nome.Port.Cells cols, nome.Port.Cells pcts, nome.Port.Cells kinds) {
         int n = Tabledata.TdAt(model, grid, Tabledata.TdNcols());
         int i = 0;
         while (i < n) {
@@ -277,8 +281,10 @@ public static class Tablelayout {
             i += 1;
         }
         int b = 0;
-        int count = Boxtree.BxCount(boxes);
-        while (b < count) {
+        int @object = 0;
+        int count = nome.Port.CellsLen(objects);
+        while (@object < count) {
+            b = nome.Port.CellsAt(objects, @object);
             if (Tabledata.TdBase(model, b) >= 0) {
                 if (Tabledata.TdAt(model, b, Tabledata.TdGrid()) == grid) {
                     if ((Boxtree.BxAt(boxes, b, Boxtree.BfInner()) == Display.ItTableCell()) && (Tabledata.TdAt(model, b, Tabledata.TdCs()) == 1)) {
@@ -298,7 +304,7 @@ public static class Tablelayout {
                     }
                 }
             }
-            b += 1;
+            @object += 1;
         }
         int c = 0;
         int left = 6400;
@@ -332,7 +338,7 @@ public static class Tablelayout {
         }
         return 0;
     }
-    internal static int TlOneWidth(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells intr, int grid, int cb, nome.Port.Cells model) {
+    internal static int TlOneWidth(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells intr, nome.Port.Cells objects, int grid, int cb, nome.Port.Cells model) {
         int want = TlWant(model, grid, cb, 0);
         int outerEdges = Blocklayout.BmAt(model, grid, Blocklayout.BmEdgesInlineStart()) + Blocklayout.BmAt(model, grid, Blocklayout.BmEdgesInlineEnd());
         int innerRoom = cb - outerEdges;
@@ -378,7 +384,7 @@ public static class Tablelayout {
         } else {
             nome.Port.Cells pcts = nome.Port.NewCells();
             nome.Port.Cells kinds = nome.Port.NewCells();
-            TlAutoHints(boxes, model, grid, cols, pcts, kinds);
+            TlAutoHints(boxes, objects, model, grid, cols, pcts, kinds);
             used = Tableauto.TaBrowser(cols, cells, pcts, kinds, sx, want, capmin, innerRoom, result);
         }
         TlSet(model, grid, Blocklayout.BmInlineSize(), used);
@@ -390,8 +396,10 @@ public static class Tablelayout {
         }
         TlPlaceWidths(boxes, kids, result, grid, used, model);
         int b = 0;
-        int n = Boxtree.BxCount(boxes);
-        while (b < n) {
+        int @object = 0;
+        int n = nome.Port.CellsLen(objects);
+        while (@object < n) {
+            b = nome.Port.CellsAt(objects, @object);
             if (Tabledata.TdBase(model, b) >= 0) {
                 if (Tabledata.TdAt(model, b, Tabledata.TdGrid()) == grid) {
                     if ((Boxtree.BxAt(boxes, b, Boxtree.BfInner()) == Display.ItTableColumn()) || (Boxtree.BxAt(boxes, b, Boxtree.BfInner()) == Display.ItTableColumnGroup())) {
@@ -399,20 +407,25 @@ public static class Tablelayout {
                     }
                 }
             }
-            b += 1;
+            @object += 1;
         }
         return 0;
     }
     public static int TlWidths(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells intr, int rootbox, int avail, int dir, nome.Port.Cells model) {
         int n = Boxtree.BxCount(boxes);
         nome.Port.Cells widths = nome.Port.NewCells();
+        nome.Port.Cells availables = nome.Port.NewCells();
+        nome.Port.Cells members = nome.Port.NewCells();
+        nome.Port.Cells objects = nome.Port.NewCells();
         int b = 0;
         int changed = 0;
         while (b < n) {
             nome.Port.CellsPush(widths, 0);
+            nome.Port.CellsPush(availables, 0);
             b += 1;
         }
-        Blocklayout.BlContentInline(model, boxes, kids, rootbox, avail, dir, widths);
+        Blocklayout.BlContentInlineCache(model, boxes, kids, rootbox, avail, dir, widths, availables);
+        Tableedges.TeGridIndex(boxes, model, members);
         b = 0;
         while (b < n) {
             if (Boxtree.BxAt(boxes, b, Boxtree.BfInner()) == Display.ItTable()) {
@@ -421,9 +434,18 @@ public static class Tablelayout {
                 if (wrap >= 0) {
                     cb = nome.Port.CellsAt(widths, wrap);
                 }
-                TlOneWidth(boxes, kids, intr, b, cb, model);
+                Tableedges.TeObjectList(members, b, objects);
+                TlOneWidth(boxes, kids, intr, objects, b, cb, model);
                 changed += 1;
-                Blocklayout.BlContentInline(model, boxes, kids, rootbox, avail, dir, widths);
+                // Only the solved table/wrapper and its descendants changed.
+                // The cached incoming width includes any multicol ancestor;
+                // refresh it before solving a later nested table.
+                int changedRoot = b;
+                if (wrap >= 0) {
+                    changedRoot = wrap;
+                }
+                int incoming = nome.Port.CellsAt(availables, changedRoot);
+                Blocklayout.BlContentInlineCache(model, boxes, kids, changedRoot, incoming, dir, widths, availables);
             }
             b += 1;
         }

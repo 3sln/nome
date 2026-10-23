@@ -813,7 +813,10 @@ public final class Blocklayout {
         // (`mu-width`), over `bl-mc-columns`' N.
         return Multicol.muWidth(u, bmAt(model, box, bmMcGap()), blMcColumns(model, box, u));
     }
-    public static int blContentInline(nome.Port.Cells model, nome.Port.Cells boxes, nome.Port.Cells kids, int box, int avail, int dir, nome.Port.Cells out) {
+    public static int blContentInlineCache(nome.Port.Cells model, nome.Port.Cells boxes, nome.Port.Cells kids, int box, int avail, int dir, nome.Port.Cells out, nome.Port.Cells availables) {
+        if (box < nome.Port.cellsLen(availables)) {
+            nome.Port.cellsSet(availables, box, avail);
+        }
         // Every box's USED CONTENT inline size, into `out` (which the
         // caller has sized to the box count), for `box` and everything
         // under it -- given `avail`, the content width of the box it sits
@@ -870,10 +873,13 @@ public final class Blocklayout {
         while (k < n) {
             // BOUND FIRST: Rust refuses `f(boxes, g(boxes))`.
             int kid = Boxtree.bxKid(boxes, kids, box, k);
-            blContentInline(model, boxes, kids, kid, kidavail, dir, out);
+            blContentInlineCache(model, boxes, kids, kid, kidavail, dir, out, availables);
             k += 1;
         }
         return content;
+    }
+    public static int blContentInline(nome.Port.Cells model, nome.Port.Cells boxes, nome.Port.Cells kids, int box, int avail, int dir, nome.Port.Cells out) {
+        return blContentInlineCache(model, boxes, kids, box, avail, dir, out, nome.Port.newCells());
     }
     public static int blMargin(int v) {
         // A block-axis margin's used value. 10.6.3's first sentence: an

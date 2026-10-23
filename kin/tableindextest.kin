@@ -1,0 +1,242 @@
+(ns nome.tableindextest
+ (:require [nome.lang :refer [I32 Cells]]
+           [nome.test :refer [deftest assert-eq new-cells]]
+           [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set]]
+           [nome.tableindex :refer [ti-index ti-lo ti-hi]]
+           [nome.tablepaint :refer [tp-page-model tp-placement-index]]
+           [nome.tableedges :refer [te-index te-key te-grid-index te-object-list te-objects]]
+           [nome.tabledata :refer [td-new td-set td-at td-grid td-row td-col td-rs td-cs td-nrows td-ncols td-stride td-base]]
+           [nome.blocklayout :refer [bm-push bm-set-multicol bm-set-edge-pct bm-set-pct bm-stride bm-inline-size bl-content-inline bl-content-inline-cache]]
+           [nome.boxtree :refer [bf-first bf-count box-stride]]
+           [nome.round :refer [rd-fp-at rd-fp-box]]
+           [nome.sizing :refer [sz-auto]]
+           [nome.display :refer [it-table it-table-row it-table-cell it-table-row-group it-table-column it-table-column-group it-flow]]
+           [kin.lang :refer [defn return let set while if do + - * < <= >= == != and quot]]))
+
+(defn ^I32 ti-law [^Cells keys ^I32 n ^:mut ^Cells ix]
+  (ti-index keys n ix)
+  (let [^:mut ^I32 key -1]
+    (while (<= key n)
+      (do (let [^:mut ^I32 cursor (ti-lo ix key) ^I32 end (ti-hi ix key) ^:mut ^I32 i 0]
+            (while (< i (cells-len keys))
+              (do (if (and (and (>= key 0) (< key n)) (== (cells-at keys i) key))
+                    (do (if (>= cursor end) (return 0))
+                        (if (!= (cells-at ix cursor) i) (return 0))
+                        (set cursor (+ cursor 1))))
+                  (set i (+ i 1))))
+            (if (!= cursor end) (return 0)))
+          (set key (+ key 1)))))
+  (return 1))
+(deftest test-stable-table-lists-are-the-filtered-scan-including-empty-and-invalid-keys
+  (let [^Cells keys (new-cells) ^Cells ix (new-cells) ^:mut ^I32 trial 0 ^:mut ^I32 holds 0]
+    (while (< trial 140)
+      (do (cells-drop keys 0)
+          (let [^I32 n (- trial (* (quot trial 9) 9)) ^:mut ^I32 i 0 ^:mut ^I32 state (+ trial 1)]
+            (while (< i trial)
+              (do (set state (+ (* state 75) 74))
+                  (set state (- state (* (quot state 65537) 65537)))
+                  (cells-push keys (- (- state (* (quot state (+ n 2)) (+ n 2))) 1))
+                  (set i (+ i 1))))
+            (set holds (+ holds (ti-law keys n ix))))
+          (set trial (+ trial 1))))
+    (assert-eq holds 140 "each list is the full scan in source order; rebuild discards old members")))
+
+(defn ^I32 ti-box [^:mut ^Cells boxes ^I32 kind]
+  (cells-push boxes -1) (cells-push boxes 0) (cells-push boxes kind)
+  (cells-push boxes 0) (cells-push boxes 0) (cells-push boxes 0) (cells-push boxes -1)
+  (return 0))
+(defn ^I32 ti-place [^:mut ^Cells placed ^I32 page ^I32 box]
+  (cells-push placed page) (cells-push placed box) (cells-push placed 0)
+  (cells-push placed 0) (cells-push placed 0) (return 0))
+(deftest test-fragment-model-reuse-restores-absent-rows-and-discards-old-edge-tails
+  (let [^Cells boxes (new-cells) ^Cells model (new-cells) ^Cells placed (new-cells)
+        ^Cells objects (new-cells) ^Cells reused (new-cells) ^Cells by-box (new-cells)
+        ^Cells by-grid (new-cells) ^:mut ^I32 b 0]
+    (ti-box boxes (it-table)) (ti-box boxes (it-table-row)) (ti-box boxes (it-table-row))
+    (ti-box boxes (it-table-cell)) (ti-box boxes (it-table-cell))
+    (while (< b 5) (do (bm-push model 0 0 0 0 0 0 0 0 0 0) (set b (+ b 1))))
+    (set b 0)
+    (while (< b 5) (do (td-new model b 0) (cells-push objects b) (set b (+ b 1))))
+    (td-set model 0 (td-nrows) 2) (td-set model 0 (td-rs) 2) (td-set model 0 (td-ncols) 1)
+    (td-set model 2 (td-row) 1) (td-set model 4 (td-row) 1)
+    (ti-place placed 0 1) (ti-place placed 0 3)
+    (ti-place placed 1 2) (ti-place placed 1 4)
+    (tp-placement-index model placed 5 by-box by-grid)
+    (let [^:mut ^I32 turn 0]
+      (while (< turn 6)
+        (do (let [^I32 page (- turn (* (quot turn 2) 2)) ^Cells fresh (new-cells)]
+              (tp-page-model boxes model objects placed by-grid 0 page reused)
+              (tp-page-model boxes model objects placed by-grid 0 page fresh)
+              (assert-eq (cells-len reused) (cells-len fresh) "scratch tails never accumulate")
+              (let [^:mut ^I32 at 0 ^:mut ^I32 same 1]
+                (while (< at (cells-len fresh))
+                  (do (if (!= (cells-at fresh at) (cells-at reused at)) (set same 0))
+                      (set at (+ at 1))))
+                (assert-eq same 1 "revisited rows and grid metadata equal a fresh copy"))
+              (cells-push reused -999) (cells-push reused -998))
+            (set turn (+ turn 1)))))
+    (assert-eq (td-at model 2 (td-row)) 1 "the source topology is immutable")
+    (assert-eq (td-at model 1 (td-grid)) 0 "invisible rows never disable source records")))
+
+;; Independent full-scan predicate, including spanning-cell suppression. The
+;; fixture's object kinds are fixed; its sizes/positions vary in every trial.
+(defn ^I32 ti-incident [^Cells model ^I32 nr ^I32 nc ^I32 b ^I32 axis ^I32 r ^I32 c]
+  (if (!= (td-at model b (td-grid)) 0) (return 0))
+  (let [^:mut ^I32 rr (td-at model b (td-row)) ^:mut ^I32 cc (td-at model b (td-col))
+        ^:mut ^I32 rs (td-at model b (td-rs)) ^:mut ^I32 cs (td-at model b (td-cs))]
+    (if (== b 0) (do (set rr 0) (set cc 0) (set rs nr) (set cs nc)))
+    (if (and (>= b 1) (<= b 2)) (do (set cc 0) (set cs nc)))
+    (if (and (>= b 3) (<= b 4)) (do (set rr 0) (set rs nr)))
+    (if (== axis 0)
+      (if (and (>= c cc) (< c (+ cc cs)))
+        (if (and (>= r rr) (<= r (+ rr rs)))
+          (if (and (!= r rr) (!= r (+ rr rs)))
+            (if (>= b 5) (return 1))
+            (return 1))))
+      (if (and (>= r rr) (< r (+ rr rs)))
+        (if (and (>= c cc) (<= c (+ cc cs)))
+          (if (and (!= c cc) (!= c (+ cc cs)))
+            (if (>= b 5) (return 1))
+            (return 1))))))
+  (return 0))
+(deftest test-spatial-edge-members-are-the-scan-with-spans-and-all-six-origins
+  (let [^Cells boxes (new-cells) ^Cells model (new-cells) ^Cells objects (new-cells)
+        ^Cells ix (new-cells) ^:mut ^I32 b 0 ^:mut ^I32 trial 0 ^:mut ^I32 same 1]
+    (ti-box boxes (it-table)) (ti-box boxes (it-table-row-group)) (ti-box boxes (it-table-row))
+    (ti-box boxes (it-table-column)) (ti-box boxes (it-table-column-group))
+    (while (< b 4) (do (ti-box boxes (it-table-cell)) (set b (+ b 1))))
+    (set b 0)
+    (while (< b 9) (do (bm-push model 0 0 0 0 0 0 0 0 0 0) (set b (+ b 1))))
+    (set b 0)
+    (while (< b 9) (do (td-new model b 0) (cells-push objects b) (set b (+ b 1))))
+    (td-set model 8 (td-grid) 8)
+    (while (< trial 90)
+      (do (let [^I32 nr (+ 1 (- trial (* (quot trial 5) 5)))
+                ^I32 nc (+ 1 (- trial (* (quot trial 7) 7)))]
+            (td-set model 0 (td-nrows) nr) (td-set model 0 (td-ncols) nc)
+            (set b 1)
+            (while (< b 9)
+              (do (let [^I32 rr (- (+ trial b) (* (quot (+ trial b) nr) nr))
+                        ^I32 cc (- (+ trial b) (* (quot (+ trial b) nc) nc))]
+                    (td-set model b (td-row) rr) (td-set model b (td-col) cc)
+                    (td-set model b (td-rs) (- nr rr)) (td-set model b (td-cs) (- nc cc)))
+                  (set b (+ b 1))))
+            (te-index boxes objects model 0 ix)
+            (let [^:mut ^I32 axis 0]
+              (while (< axis 2)
+                (do (let [^:mut ^I32 r 0 ^:mut ^I32 rend nr ^:mut ^I32 cend nc]
+                      (if (== axis 0) (set rend (+ nr 1)) (set cend (+ nc 1)))
+                      (while (< r rend)
+                        (do (let [^:mut ^I32 c 0]
+                              (while (< c cend)
+                                (do (let [^I32 key (te-key nr nc axis r c)
+                                          ^:mut ^I32 cursor (ti-lo ix key) ^I32 end (ti-hi ix key)]
+                                      (set b 0)
+                                      (while (< b 9)
+                                        (do (if (== (ti-incident model nr nc b axis r c) 1)
+                                              (if (>= cursor end) (set same 0)
+                                                (do (if (!= (cells-at ix cursor) b) (set same 0))
+                                                    (set cursor (+ cursor 1)))))
+                                            (set b (+ b 1))))
+                                      (if (!= cursor end) (set same 0)))
+                                    (set c (+ c 1)))))
+                            (set r (+ r 1)))))
+                    (set axis (+ axis 1))))))
+          (set trial (+ trial 1))))
+    (assert-eq same 1 "only incident objects, in original order, with every covered interior edge")))
+
+(deftest test-local-width-refresh-is-the-full-walk-under-multicol-and-percentages
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells) ^Cells full (new-cells)
+        ^Cells cached (new-cells) ^Cells widths (new-cells) ^Cells expected (new-cells)
+        ^Cells incoming (new-cells) ^:mut ^I32 b 0]
+    ;; 0 -> [1,2]; multicol 1 -> [3,4]; wrapper 3 -> table 5 -> cell 6.
+    (while (< b 7)
+      (do (ti-box boxes (it-flow))
+          (bm-push full 0 0 0 0 0 0 0 0 0 (sz-auto))
+          (cells-push widths 0) (cells-push expected 0) (cells-push incoming 0)
+          (set b (+ b 1))))
+    (cells-set boxes (bf-count) 2)
+    (cells-set boxes (+ (box-stride) (bf-first)) 2) (cells-set boxes (+ (box-stride) (bf-count)) 2)
+    (cells-set boxes (+ (* 3 (box-stride)) (bf-first)) 4) (cells-set boxes (+ (* 3 (box-stride)) (bf-count)) 1)
+    (cells-set boxes (+ (* 5 (box-stride)) (bf-first)) 5) (cells-set boxes (+ (* 5 (box-stride)) (bf-count)) 1)
+    (cells-push kids 1) (cells-push kids 2) (cells-push kids 3)
+    (cells-push kids 4) (cells-push kids 5) (cells-push kids 6)
+    (bm-set-multicol full 1 -1 2 640 0)
+    (bm-set-edge-pct full 6 6 640)
+    (bm-set-pct full 6 3200)
+    (set b 0)
+    (while (< b (cells-len full)) (do (cells-push cached (cells-at full b)) (set b (+ b 1))))
+    (bl-content-inline-cache cached boxes kids 0 12800 0 widths incoming)
+    (bl-content-inline full boxes kids 0 12800 0 expected)
+    (let [^:mut ^I32 turn 1 ^:mut ^I32 same 1]
+      (while (< turn 12)
+        (do (let [^I32 at (+ (* 3 (bm-stride)) (bm-inline-size)) ^I32 w (+ 640 (* turn 100))]
+              (cells-set cached at w) (cells-set full at w)
+              (let [^I32 avail (cells-at incoming 3)]
+                (bl-content-inline-cache cached boxes kids 3 avail 0 widths incoming))
+              (bl-content-inline full boxes kids 0 12800 0 expected)
+              (set b 0)
+              (while (< b 7)
+                (do (if (!= (cells-at widths b) (cells-at expected b)) (set same 0))
+                    (set b (+ b 1))))
+              (set b 0)
+              (while (< b (cells-len full))
+                (do (if (!= (cells-at full b) (cells-at cached b)) (set same 0))
+                    (set b (+ b 1)))))
+            (set turn (+ turn 1))))
+      (assert-eq same 1 "the same widths and resolved model, including nested percentage edges"))
+    (assert-eq (cells-at incoming 3) 6080 "two columns, (12800 - 640)/2, not the outer width")))
+
+(deftest test-grid-and-placement-lists-match-full-scans-with-unrelated-boxes
+  (let [^Cells boxes (new-cells) ^Cells model (new-cells) ^Cells placed (new-cells)
+        ^Cells by-box (new-cells) ^Cells by-grid (new-cells) ^Cells members (new-cells)
+        ^Cells brute (new-cells) ^Cells selected (new-cells) ^:mut ^I32 b 0 ^:mut ^I32 same 1]
+    (while (< b 9)
+      (do (ti-box boxes (it-table-cell)) (bm-push model 0 0 0 0 0 0 0 0 0 0)
+          (set b (+ b 1))))
+    (set b 0)
+    (while (< b 9)
+      (do (if (and (!= b 4) (!= b 8))
+            (let [^:mut ^I32 grid 0] (if (>= b 5) (set grid 5)) (td-new model b grid)))
+          (set b (+ b 1))))
+    (let [^:mut ^I32 placement-seed 0]
+      (while (< placement-seed 40)
+        (do (let [^I32 box (- (* placement-seed 7) (* (quot (* placement-seed 7) 9) 9))]
+              (ti-place placed (- placement-seed (* (quot placement-seed 3) 3)) box))
+            (set placement-seed (+ placement-seed 1)))))
+    (te-grid-index boxes model members)
+    (tp-placement-index model placed 9 by-box by-grid)
+    (set b 0)
+    (while (< b 9)
+      (do (cells-drop brute 0)
+          (te-objects boxes model b brute) (te-object-list members b selected)
+          (if (!= (cells-len brute) (cells-len selected)) (set same 0))
+          (let [^:mut ^I32 i 0]
+            (while (< i (cells-len brute))
+              (do (if (>= i (cells-len selected)) (set same 0)
+                    (if (!= (cells-at brute i) (cells-at selected i)) (set same 0)))
+                  (set i (+ i 1)))))
+          (let [^:mut ^I32 kind 0]
+            (while (< kind 2)
+              (do (let [^Cells ix (new-cells) ^:mut ^I32 at 0 ^:mut ^I32 p 0]
+                    (if (== kind 0)
+                      (do (set at (ti-lo by-box b))
+                          (while (< at (ti-hi by-box b))
+                            (do (cells-push ix (cells-at by-box at)) (set at (+ at 1)))))
+                      (do (set at (ti-lo by-grid b))
+                          (while (< at (ti-hi by-grid b))
+                            (do (cells-push ix (cells-at by-grid at)) (set at (+ at 1))))))
+                    (set at 0)
+                    (while (< p 40)
+                      (do (let [^I32 box (rd-fp-at placed p (rd-fp-box)) ^:mut ^I32 want box]
+                            (if (== kind 1)
+                              (do (set want -1)
+                                  (if (>= (td-base model box) 0) (set want (td-at model box (td-grid))))))
+                            (if (== want b)
+                              (if (>= at (cells-len ix)) (set same 0)
+                                (do (if (!= (cells-at ix at) p) (set same 0)) (set at (+ at 1))))))
+                          (set p (+ p 1))))
+                    (if (!= at (cells-len ix)) (set same 0)))
+                  (set kind (+ kind 1)))))
+          (set b (+ b 1))))
+    (assert-eq same 1 "metadata-free boxes and unrelated tables never enter a grid's source-ordered lists")))

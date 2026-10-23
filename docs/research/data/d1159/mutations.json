@@ -1,0 +1,35 @@
+{
+  "stable-member": {
+    "assertion_red": true,
+    "failing_laws": [
+      "TestStableTableListsAreTheFilteredScanIncludingEmptyAndInvalidKeys",
+      "TestSpatialEdgeMembersAreTheScanWithSpansAndAllSixOrigins",
+      "TestGridAndPlacementListsMatchFullScansWithUnrelatedBoxes",
+      "TestProductionGridAssignsRowsAndSharesTheSpecifiedAutoTableWidth"
+    ]
+  },
+  "restore-record": {
+    "assertion_red": true,
+    "failing_laws": [
+      "TestFragmentModelReuseRestoresAbsentRowsAndDiscardsOldEdgeTails"
+    ]
+  },
+  "span-interior": {
+    "assertion_red": true,
+    "failing_laws": [
+      "TestSpatialEdgeMembersAreTheScanWithSpansAndAllSixOrigins"
+    ]
+  },
+  "incoming-width": {
+    "assertion_red": true,
+    "failing_laws": [
+      "TestLocalWidthRefreshIsTheFullWalkUnderMulticolAndPercentages"
+    ]
+  },
+  "placement-grid": {
+    "assertion_red": true,
+    "failing_laws": [
+      "TestGridAndPlacementListsMatchFullScansWithUnrelatedBoxes"
+    ]
+  }
+}

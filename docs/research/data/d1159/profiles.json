@@ -1,0 +1,627 @@
+{
+  "book48-before": {
+    "summary": "go-oneprocess docs 1 pages 385 bytes 2901953 wall-s 4.2424 docs/wall-s 0.2 pages/wall-s 90.8",
+    "timers": {
+      "blocklayout.bl-layout": {
+        "calls": 21462,
+        "cpu": 0.258587,
+        "wall": 0.258891
+      },
+      "dlbuild.db-index": {
+        "calls": 2,
+        "cpu": 0.003825,
+        "wall": 0.003823
+      },
+      "emitloop.ep-table-paint-inputs": {
+        "calls": 1,
+        "cpu": 1.763134,
+        "wall": 1.715093
+      },
+      "emitloop.ep-tagged-paint-inputs": {
+        "calls": 1,
+        "cpu": 0.123969,
+        "wall": 0.123123
+      },
+      "tableedges.te-build": {
+        "calls": 289,
+        "cpu": 0.143752,
+        "wall": 0.143565
+      },
+      "tableedges.te-objects": {
+        "calls": 289,
+        "cpu": 0.129451,
+        "wall": 0.129719
+      },
+      "tablegrid.tg-build": {
+        "calls": 2,
+        "cpu": 0.002183,
+        "wall": 0.002178
+      },
+      "tablelayout.tl-prepare": {
+        "calls": 1,
+        "cpu": 0.044021,
+        "wall": 0.044031
+      },
+      "tablelayout.tl-widths": {
+        "calls": 1,
+        "cpu": 0.469922,
+        "wall": 0.470237
+      },
+      "tablelayout.tl-one-width": {
+        "calls": 144,
+        "cpu": 0.091244,
+        "wall": 0.091144
+      },
+      "tablepaint.tp-paint-inputs": {
+        "calls": 1,
+        "cpu": 1.6374,
+        "wall": 1.59021
+      },
+      "tablepaint.tp-clips": {
+        "calls": 864,
+        "cpu": 0.063678,
+        "wall": 0.063538
+      },
+      "tablepaint.tp-lines": {
+        "calls": 145,
+        "cpu": 0.038387,
+        "wall": 0.038311
+      },
+      "tablepaint.tp-order": {
+        "calls": 1,
+        "cpu": 0.315652,
+        "wall": 0.315696
+      },
+      "tablepaint.tp-page-edges": {
+        "calls": 145,
+        "cpu": 0.000507,
+        "wall": 0.000502
+      },
+      "tablepaint.tp-page-model": {
+        "calls": 145,
+        "cpu": 1.098951,
+        "wall": 1.054124
+      },
+      "tablepaint.tp-xlines": {
+        "calls": 145,
+        "cpu": 0.035313,
+        "wall": 0.035306
+      },
+      "textpass.tp-text-pass-inc": {
+        "calls": 7,
+        "cpu": 0.787676,
+        "wall": 0.778185
+      }
+    }
+  },
+  "book48-after": {
+    "summary": "go-oneprocess docs 1 pages 385 bytes 2901953 wall-s 2.2356 docs/wall-s 0.4 pages/wall-s 172.2",
+    "timers": {
+      "blocklayout.bl-layout": {
+        "calls": 21462,
+        "cpu": 0.265848,
+        "wall": 0.265663
+      },
+      "dlbuild.db-index": {
+        "calls": 2,
+        "cpu": 0.003732,
+        "wall": 0.00373
+      },
+      "emitloop.ep-table-paint-inputs": {
+        "calls": 1,
+        "cpu": 0.146111,
+        "wall": 0.145272
+      },
+      "emitloop.ep-tagged-paint-inputs": {
+        "calls": 1,
+        "cpu": 0.1135,
+        "wall": 0.111589
+      },
+      "tableedges.te-build-objects": {
+        "calls": 289,
+        "cpu": 0.009555,
+        "wall": 0.009731
+      },
+      "tableedges.te-grid-index": {
+        "calls": 3,
+        "cpu": 0.003001,
+        "wall": 0.002978
+      },
+      "tableedges.te-index": {
+        "calls": 289,
+        "cpu": 0.001217,
+        "wall": 0.00122
+      },
+      "tableedges.te-object-list": {
+        "calls": 432,
+        "cpu": 0.000277,
+        "wall": 0.000267
+      },
+      "tablegrid.tg-build": {
+        "calls": 2,
+        "cpu": 0.002395,
+        "wall": 0.002392
+      },
+      "tablelayout.tl-prepare": {
+        "calls": 1,
+        "cpu": 0.009334,
+        "wall": 0.009512
+      },
+      "tablelayout.tl-widths": {
+        "calls": 1,
+        "cpu": 0.005541,
+        "wall": 0.005534
+      },
+      "tablelayout.tl-one-width": {
+        "calls": 144,
+        "cpu": 0.000719,
+        "wall": 0.000719
+      },
+      "tablepaint.tp-page-model": {
+        "calls": 145,
+        "cpu": 0.007108,
+        "wall": 0.006763
+      },
+      "tablepaint.tp-paint-inputs": {
+        "calls": 1,
+        "cpu": 0.030782,
+        "wall": 0.031861
+      },
+      "tablepaint.tp-placement-index": {
+        "calls": 1,
+        "cpu": 0.000901,
+        "wall": 0.000903
+      },
+      "tablepaint.tp-clips": {
+        "calls": 864,
+        "cpu": 0.00089,
+        "wall": 0.000815
+      },
+      "tablepaint.tp-lines": {
+        "calls": 145,
+        "cpu": 0.000468,
+        "wall": 0.000462
+      },
+      "tablepaint.tp-order": {
+        "calls": 1,
+        "cpu": 0.002353,
+        "wall": 0.00238
+      },
+      "tablepaint.tp-page-edges": {
+        "calls": 145,
+        "cpu": 0.000297,
+        "wall": 0.000293
+      },
+      "tablepaint.tp-xlines": {
+        "calls": 145,
+        "cpu": 0.000201,
+        "wall": 0.000207
+      },
+      "textpass.tp-text-pass-inc": {
+        "calls": 7,
+        "cpu": 0.822566,
+        "wall": 0.810754
+      }
+    }
+  },
+  "book192-mid": {
+    "summary": "go-oneprocess docs 1 pages 1537 bytes 11511338 wall-s 22.7416 docs/wall-s 0.0 pages/wall-s 67.6",
+    "timers": {
+      "blocklayout.bl-layout": {
+        "calls": 100039,
+        "cpu": 1.427591,
+        "wall": 1.805972
+      },
+      "dlbuild.db-index": {
+        "calls": 2,
+        "cpu": 0.015417,
+        "wall": 0.016322
+      },
+      "emitloop.ep-table-paint-inputs": {
+        "calls": 1,
+        "cpu": 4.267717,
+        "wall": 4.485084
+      },
+      "emitloop.ep-tagged-paint-inputs": {
+        "calls": 1,
+        "cpu": 0.452272,
+        "wall": 0.466246
+      },
+      "tableedges.te-build": {
+        "calls": 576,
+        "cpu": 1.373351,
+        "wall": 1.456634
+      },
+      "tableedges.te-build-objects": {
+        "calls": 1155,
+        "cpu": 0.051097,
+        "wall": 0.052917
+      },
+      "tableedges.te-index": {
+        "calls": 1155,
+        "cpu": 0.010299,
+        "wall": 0.010934
+      },
+      "tableedges.te-objects": {
+        "calls": 576,
+        "cpu": 1.344084,
+        "wall": 1.428624
+      },
+      "tablegrid.tg-build": {
+        "calls": 2,
+        "cpu": 0.010397,
+        "wall": 0.010164
+      },
+      "tablelayout.tl-prepare": {
+        "calls": 1,
+        "cpu": 1.387037,
+        "wall": 1.47149
+      },
+      "tablelayout.tl-widths": {
+        "calls": 1,
+        "cpu": 3.014931,
+        "wall": 3.345318
+      },
+      "tablelayout.tl-one-width": {
+        "calls": 576,
+        "cpu": 2.992678,
+        "wall": 3.316726
+      },
+      "tablepaint.tp-page-model": {
+        "calls": 579,
+        "cpu": 0.061382,
+        "wall": 0.063529
+      },
+      "tablepaint.tp-paint-inputs": {
+        "calls": 1,
+        "cpu": 3.807939,
+        "wall": 4.010601
+      },
+      "tablepaint.tp-clips": {
+        "calls": 3456,
+        "cpu": 2.948272,
+        "wall": 3.119773
+      },
+      "tablepaint.tp-lines": {
+        "calls": 579,
+        "cpu": 0.63915,
+        "wall": 0.678807
+      },
+      "tablepaint.tp-order": {
+        "calls": 1,
+        "cpu": 0.011615,
+        "wall": 0.011955
+      },
+      "tablepaint.tp-page-edges": {
+        "calls": 579,
+        "cpu": 0.003256,
+        "wall": 0.003241
+      },
+      "tablepaint.tp-xlines": {
+        "calls": 579,
+        "cpu": 0.592533,
+        "wall": 0.630326
+      },
+      "textpass.tp-text-pass-inc": {
+        "calls": 8,
+        "cpu": 4.440936,
+        "wall": 6.390561
+      }
+    }
+  },
+  "book192-after": {
+    "summary": "go-oneprocess docs 1 pages 1537 bytes 11511338 wall-s 9.7131 docs/wall-s 0.1 pages/wall-s 158.2",
+    "timers": {
+      "blocklayout.bl-layout": {
+        "calls": 100039,
+        "cpu": 1.291075,
+        "wall": 1.276994
+      },
+      "dlbuild.db-index": {
+        "calls": 2,
+        "cpu": 0.015114,
+        "wall": 0.015116
+      },
+      "emitloop.ep-table-paint-inputs": {
+        "calls": 1,
+        "cpu": 0.620355,
+        "wall": 0.611591
+      },
+      "emitloop.ep-tagged-paint-inputs": {
+        "calls": 1,
+        "cpu": 0.474974,
+        "wall": 0.475333
+      },
+      "tableedges.te-build-objects": {
+        "calls": 1155,
+        "cpu": 0.042278,
+        "wall": 0.042315
+      },
+      "tableedges.te-grid-index": {
+        "calls": 3,
+        "cpu": 0.014165,
+        "wall": 0.013194
+      },
+      "tableedges.te-index": {
+        "calls": 1155,
+        "cpu": 0.005803,
+        "wall": 0.005807
+      },
+      "tableedges.te-object-list": {
+        "calls": 1728,
+        "cpu": 0.001266,
+        "wall": 0.001215
+      },
+      "tablegrid.tg-build": {
+        "calls": 2,
+        "cpu": 0.009426,
+        "wall": 0.009412
+      },
+      "tablelayout.tl-prepare": {
+        "calls": 1,
+        "cpu": 0.04134,
+        "wall": 0.041415
+      },
+      "tablelayout.tl-widths": {
+        "calls": 1,
+        "cpu": 0.023881,
+        "wall": 0.023894
+      },
+      "tablelayout.tl-one-width": {
+        "calls": 576,
+        "cpu": 0.003158,
+        "wall": 0.003161
+      },
+      "tablepaint.tp-page-model": {
+        "calls": 579,
+        "cpu": 0.027095,
+        "wall": 0.025249
+      },
+      "tablepaint.tp-paint-inputs": {
+        "calls": 1,
+        "cpu": 0.137946,
+        "wall": 0.128811
+      },
+      "tablepaint.tp-placement-index": {
+        "calls": 1,
+        "cpu": 0.00403,
+        "wall": 0.004064
+      },
+      "tablepaint.tp-clips": {
+        "calls": 3456,
+        "cpu": 0.003243,
+        "wall": 0.0034
+      },
+      "tablepaint.tp-lines": {
+        "calls": 579,
+        "cpu": 0.003015,
+        "wall": 0.002986
+      },
+      "tablepaint.tp-order": {
+        "calls": 1,
+        "cpu": 0.011419,
+        "wall": 0.011254
+      },
+      "tablepaint.tp-page-edges": {
+        "calls": 579,
+        "cpu": 0.001243,
+        "wall": 0.001226
+      },
+      "tablepaint.tp-xlines": {
+        "calls": 579,
+        "cpu": 0.00192,
+        "wall": 0.001925
+      },
+      "textpass.tp-text-pass-inc": {
+        "calls": 8,
+        "cpu": 3.502753,
+        "wall": 3.461682
+      }
+    }
+  },
+  "invoices-before": {
+    "summary": "go-oneprocess docs 100 pages 111 bytes 2396467 wall-s 1.4154 docs/wall-s 70.7 pages/wall-s 78.4",
+    "timers": {
+      "blocklayout.bl-layout": {
+        "calls": 7666,
+        "cpu": 0.028197,
+        "wall": 0.026952
+      },
+      "dlbuild.db-index": {
+        "calls": 200,
+        "cpu": 0.001969,
+        "wall": 0.001697
+      },
+      "emitloop.ep-table-paint-inputs": {
+        "calls": 100,
+        "cpu": 0.091034,
+        "wall": 0.082699
+      },
+      "emitloop.ep-tagged-paint-inputs": {
+        "calls": 100,
+        "cpu": 0.035404,
+        "wall": 0.032959
+      },
+      "tableedges.te-build": {
+        "calls": 200,
+        "cpu": 0.058177,
+        "wall": 0.057072
+      },
+      "tableedges.te-objects": {
+        "calls": 200,
+        "cpu": 0.00055,
+        "wall": 0.000431
+      },
+      "tablegrid.tg-build": {
+        "calls": 200,
+        "cpu": 0.004676,
+        "wall": 0.003824
+      },
+      "tablelayout.tl-prepare": {
+        "calls": 100,
+        "cpu": 0.039402,
+        "wall": 0.03845
+      },
+      "tablelayout.tl-widths": {
+        "calls": 100,
+        "cpu": 0.003883,
+        "wall": 0.00372
+      },
+      "tablelayout.tl-one-width": {
+        "calls": 100,
+        "cpu": 0.001004,
+        "wall": 0.000976
+      },
+      "tablepaint.tp-paint-inputs": {
+        "calls": 100,
+        "cpu": 0.054509,
+        "wall": 0.048757
+      },
+      "tablepaint.tp-clips": {
+        "calls": 1611,
+        "cpu": 0.00466,
+        "wall": 0.004146
+      },
+      "tablepaint.tp-lines": {
+        "calls": 100,
+        "cpu": 0.000759,
+        "wall": 0.000635
+      },
+      "tablepaint.tp-order": {
+        "calls": 100,
+        "cpu": 0.00193,
+        "wall": 0.001579
+      },
+      "tablepaint.tp-page-edges": {
+        "calls": 100,
+        "cpu": 0.000437,
+        "wall": 0.00042
+      },
+      "tablepaint.tp-page-model": {
+        "calls": 100,
+        "cpu": 0.004282,
+        "wall": 0.003343
+      },
+      "tablepaint.tp-xlines": {
+        "calls": 100,
+        "cpu": 0.000259,
+        "wall": 0.000225
+      },
+      "textpass.tp-text-pass-inc": {
+        "calls": 200,
+        "cpu": 0.21458,
+        "wall": 0.20152
+      }
+    }
+  },
+  "invoices-after": {
+    "summary": "go-oneprocess docs 100 pages 111 bytes 2396467 wall-s 1.3727 docs/wall-s 72.8 pages/wall-s 80.9",
+    "timers": {
+      "blocklayout.bl-layout": {
+        "calls": 7666,
+        "cpu": 0.02916,
+        "wall": 0.027358
+      },
+      "dlbuild.db-index": {
+        "calls": 200,
+        "cpu": 0.001913,
+        "wall": 0.001624
+      },
+      "emitloop.ep-table-paint-inputs": {
+        "calls": 100,
+        "cpu": 0.069765,
+        "wall": 0.061948
+      },
+      "emitloop.ep-tagged-paint-inputs": {
+        "calls": 100,
+        "cpu": 0.034926,
+        "wall": 0.032423
+      },
+      "tableedges.te-build-objects": {
+        "calls": 200,
+        "cpu": 0.019445,
+        "wall": 0.017681
+      },
+      "tableedges.te-grid-index": {
+        "calls": 300,
+        "cpu": 0.001651,
+        "wall": 0.001523
+      },
+      "tableedges.te-index": {
+        "calls": 200,
+        "cpu": 0.002578,
+        "wall": 0.002208
+      },
+      "tableedges.te-object-list": {
+        "calls": 300,
+        "cpu": 0.000279,
+        "wall": 0.000252
+      },
+      "tablegrid.tg-build": {
+        "calls": 200,
+        "cpu": 0.004275,
+        "wall": 0.00351
+      },
+      "tablelayout.tl-prepare": {
+        "calls": 100,
+        "cpu": 0.021896,
+        "wall": 0.020199
+      },
+      "tablelayout.tl-widths": {
+        "calls": 100,
+        "cpu": 0.004342,
+        "wall": 0.00409
+      },
+      "tablelayout.tl-one-width": {
+        "calls": 100,
+        "cpu": 0.000933,
+        "wall": 0.000889
+      },
+      "tablepaint.tp-page-model": {
+        "calls": 100,
+        "cpu": 0.004671,
+        "wall": 0.003626
+      },
+      "tablepaint.tp-paint-inputs": {
+        "calls": 100,
+        "cpu": 0.033799,
+        "wall": 0.028579
+      },
+      "tablepaint.tp-placement-index": {
+        "calls": 100,
+        "cpu": 0.000887,
+        "wall": 0.00065
+      },
+      "tablepaint.tp-clips": {
+        "calls": 1611,
+        "cpu": 0.004335,
+        "wall": 0.003986
+      },
+      "tablepaint.tp-lines": {
+        "calls": 100,
+        "cpu": 0.000544,
+        "wall": 0.000542
+      },
+      "tablepaint.tp-order": {
+        "calls": 100,
+        "cpu": 0.001467,
+        "wall": 0.001137
+      },
+      "tablepaint.tp-page-edges": {
+        "calls": 100,
+        "cpu": 0.000522,
+        "wall": 0.000468
+      },
+      "tablepaint.tp-xlines": {
+        "calls": 100,
+        "cpu": 0.000227,
+        "wall": 0.000213
+      },
+      "textpass.tp-text-pass-inc": {
+        "calls": 200,
+        "cpu": 0.216403,
+        "wall": 0.201013
+      }
+    }
+  }
+}
