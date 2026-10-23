@@ -600,7 +600,7 @@ func TpParaFaces(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cell
 	return psize
 }
 
-func TpParaShapePrecise(faces [][]byte, memo *port.Cells, cps *port.Cells, levels *port.Cells, scripts *port.Cells, chface *port.Cells, csizes *port.Cells, psize int32, buf *port.Cells, pd *port.Cells, wc *port.Cells, precision *port.Cells) int32 {
+func TpParaShapeConfig(faces [][]byte, memo *port.Cells, cps *port.Cells, levels *port.Cells, scripts *port.Cells, chface *port.Cells, csizes *port.Cells, psize int32, buf *port.Cells, pd *port.Cells, wc *port.Cells, precision *port.Cells, suppressLigatures int32) int32 {
 	// THE SHAPER, ONCE PER RUN OF ONE FACE (D898), ONE LEVEL (bidi
 	// S3: an odd level shaped right to left in logical order, its
 	// paired brackets mirrored first) AND ONE SCRIPT (script S2, with
@@ -622,6 +622,19 @@ func TpParaShapePrecise(faces [][]byte, memo *port.Cells, cps *port.Cells, level
 	var n int32 = port.CellsLen(cps)
 	var start int32 = 0
 	shape.ShDefaultFeatures(want)
+	if suppressLigatures == 1 {
+		var feature int32 = 0
+		var kept int32 = 0
+		for feature < port.CellsLen(want) {
+			var tag int32 = port.CellsAt(want, feature)
+			if (tag != 1818847073) && (tag != 1668049255) {
+				port.CellsSet(want, kept, tag)
+				kept += 1
+			}
+			feature += 1
+		}
+		port.CellsDrop(want, kept)
+	}
 	for start < n {
 		var f int32 = port.CellsAt(chface, start)
 		var end int32 = start
@@ -665,6 +678,10 @@ func TpParaShapePrecise(faces [][]byte, memo *port.Cells, cps *port.Cells, level
 		start = end
 	}
 	return port.CellsLen(buf)
+}
+
+func TpParaShapePrecise(faces [][]byte, memo *port.Cells, cps *port.Cells, levels *port.Cells, scripts *port.Cells, chface *port.Cells, csizes *port.Cells, psize int32, buf *port.Cells, pd *port.Cells, wc *port.Cells, precision *port.Cells) int32 {
+	return TpParaShapeConfig(faces, memo, cps, levels, scripts, chface, csizes, psize, buf, pd, wc, precision, 0)
 }
 
 func TpParaShapeX(faces [][]byte, memo *port.Cells, cps *port.Cells, levels *port.Cells, scripts *port.Cells, chface *port.Cells, csizes *port.Cells, psize int32, buf *port.Cells, pd *port.Cells, wc *port.Cells) int32 {

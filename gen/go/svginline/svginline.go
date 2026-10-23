@@ -5,6 +5,7 @@ package svginline
 
 import (
 	"nome/dom"
+	"nome/pdfwrite"
 	"nome/port"
 	"nome/propname"
 	"nome/substitute"
@@ -12,6 +13,7 @@ import (
 	"nome/svgdata"
 	"nome/svgstyle"
 	"nome/tags"
+	"nome/vectorpath"
 )
 
 func SlRoot(nodes *port.Cells, el int32) int32 {
@@ -95,6 +97,32 @@ func slScope(nodes *port.Cells, el int32) int32 {
 	return at
 }
 
+func slFontScalar(nodes *port.Cells, style *port.Cells, index *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, el int32, prop int32, slot int32) int32 {
+	var chain *port.Cells = port.NewCells()
+	var node int32 = el
+	var result int32 = svgstyle.SsDefault(slot)
+	for node >= 0 {
+		port.CellsPush(chain, node)
+		node = dom.NodeAt(nodes, node, dom.NfParent())
+	}
+	var i int32 = port.CellsLen(chain) - 1
+	for i >= 0 {
+		var at int32 = port.CellsAt(chain, i)
+		var raw *port.Bytes = port.NewBytes()
+		var info *port.Cells = port.NewCells()
+		if substitute.SuValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, at, prop, 0, raw, info) == 1 {
+			if port.CellsAt(info, 0) == at {
+				var decoded int32 = svgstyle.SsDecode(port.BytesBlob(raw), slot, result, port.NewCells())
+				if decoded != vectorpath.VpError() {
+					result = decoded
+				}
+			}
+		}
+		i -= 1
+	}
+	return result
+}
+
 func SlStyled(nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32, base []byte, style *port.Cells, index *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, out *port.Cells) int32 {
 	port.CellsDrop(out, 0)
 	if SlRoot(nodes, root) == 0 {
@@ -156,9 +184,31 @@ func SlStyled(nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32
 						if p != 12 {
 							port.CellsSet(ss, (((target*svgstyle.SsStride())+p)*6)+5, 0)
 						}
-						if p == 12 {
-							if substitute.SuValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, source, prop, 0, value, port.NewCells()) == 1 {
-								svgstyle.SsCandidate(ss, sv, target, p, port.BytesBlob(value), 20, 0, 0)
+						if ((p == 12) || (p == 41)) || ((p == 33) || (p == 34)) {
+							var writer *port.Cells = port.NewCells()
+							if substitute.SuValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, source, prop, 0, value, writer) == 1 {
+								if ((p == 33) || (p == 34)) && (SlRoot(nodes, source) == 1) {
+									var scalar int32 = slFontScalar(nodes, style, index, cnames, ctext, cdt, cdx, cdb, source, prop, p)
+									var digits *port.Cells = port.NewCells()
+									var digit int32 = 0
+									port.BytesDrop(value, 0)
+									if p == 33 {
+										pdfwrite.PwReal(digits, scalar, 10)
+									} else {
+										pdfwrite.PwInt(digits, scalar/1000000)
+									}
+									for digit < port.CellsLen(digits) {
+										port.BytesPush(value, port.CellsAt(digits, digit))
+										digit += 1
+									}
+									if p == 33 {
+										port.BytesPush(value, 112)
+										port.BytesPush(value, 120)
+									}
+									svgstyle.SsCandidate(ss, sv, target, p, port.BytesBlob(value), 20, 0, 0)
+								} else if ((p == 12) || (p == 41)) || (port.CellsAt(writer, 0) == source) {
+									svgstyle.SsCandidate(ss, sv, target, p, port.BytesBlob(value), 20, 0, 0)
+								}
 							}
 						} else {
 							substitute.SuText(style, index, nodes, cnames, ctext, cdt, cdx, cdb, source, prop, value)

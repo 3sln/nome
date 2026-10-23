@@ -1486,6 +1486,14 @@ an all-zero list to undashed and resolve signed SVG offsets with
 `vp-dash-phase` before building a stroke command. Stroke alpha/paint servers join the later paint
 integration; silently treating a translucent stroke as opaque is forbidden.
 
+Resolved SVG text also carries scoped native text/stroke state (25/26),
+and single-glyph command 29: the existing font/size/space/color header,
+`gid,x,y`, then a counted logical Unicode sequence. The sequence becomes
+ActualText inside the glyph text object. Font closure includes these commands
+inside resolved Forms and masks; shared Forms carry no occurrence MCIDs.
+The geometry scope (23/24) accepts optional paint reach after its four rectangle
+operands; clip geometry uses the rectangle, while overflow bounds include reach.
+
 A curve path is itself a length-prefixed tape: move `(1,2,x,y)`, line
 `(2,2,x,y)`, cubic `(3,6,x1,y1,x2,y2,x,y)`, close `(4,0)`. Coordinates use
 1/1024 CSS px with magnitude at most 134217728 (131072px); distances in the

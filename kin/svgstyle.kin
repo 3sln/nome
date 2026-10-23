@@ -3,20 +3,24 @@
 ;; style attributes use the inline tier. Source declarations remain independent
 ;; of instance inheritance (the same source can be used with different paint).
 (ns nome.svgstyle
-  (:require [nome.lang :refer [I32 I64 i64 Blob Bytes Cells new-cells new-bytes bytes-push bytes-len bytes-blob]]
+  (:require [nome.shorthand :refer [syn-base syn-text-len syn-byte-at sh-expand]]
+            [nome.propname :refer [property-row]]
+            [nome.svgtextstyle :refer [sx-prop sx-default sx-decode]]
+            [nome.lang :refer [I32 I64 i64 Blob Bytes Cells new-cells new-bytes bytes-push bytes-drop bytes-len bytes-blob]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set blob-len blob-u8]]
             [nome.dom :refer [node-at node-put node-count attr-at nf-start nf-span nf-kind nk-element nf-first nf-last nf-next nf-parent nf-prev nf-ns nf-attrs af-name af-name-span af-value af-value-span af-next af-ns]]
-            [nome.svgdata :refer [sd-is sd-blob-is sd-fold-is sd-text sd-attr sd-white sn-style sn-auto sn-inherit sn-initial sn-unset sn-none sn-current-color sn-nonzero sn-evenodd sn-butt sn-round sn-square sn-miter sn-bevel sn-hidden sn-collapse sn-visible sn-color sn-fill sn-stroke sn-stroke-width sn-fill-rule sn-stroke-linecap sn-stroke-linejoin sn-stroke-miterlimit sn-stroke-dasharray sn-stroke-dashoffset sn-display sn-visibility sn-overflow sn-x sn-y sn-width sn-height sn-cx sn-cy sn-r sn-rx sn-ry sn-stop-color sn-stop-opacity sn-fill-opacity sn-stroke-opacity sn-opacity sn-clip-reference sn-clip-rule]]
+            [nome.svgdata :refer [sd-row sd-byte sd-is sd-blob-is sd-fold-is sd-text sd-attr sd-white sn-style sn-white-space sn-auto sn-inherit sn-initial sn-unset sn-none sn-current-color sn-nonzero sn-evenodd sn-butt sn-round sn-square sn-miter sn-bevel sn-hidden sn-collapse sn-visible sn-color sn-fill sn-stroke sn-stroke-width sn-fill-rule sn-stroke-linecap sn-stroke-linejoin sn-stroke-miterlimit sn-stroke-dasharray sn-stroke-dashoffset sn-display sn-visibility sn-overflow sn-x sn-y sn-width sn-height sn-cx sn-cy sn-r sn-rx sn-ry sn-stop-color sn-stop-opacity sn-fill-opacity sn-stroke-opacity sn-opacity sn-clip-reference sn-clip-rule]]
             [nome.svgparse :refer [sv-length sv-numbers sv-gap]]
             [nome.svgpath :refer [sp-number]]
             [nome.vectorpath :refer [vp-error vp-div]]
             [nome.csstokens :refer [css-tokenize ct-whitespace ct-comment ct-ident]]
             [nome.cssvalues :refer [parse-color alpha-one]]
-            [nome.sheet :refer [build build-style rule-count rule-at rk-style rf-kind rf-sel rf-sel-len rf-first-decl decl-at df-name df-value df-value-end df-next df-important]]
+            [nome.sheet :refer [build build-style rule-count rule-at rk-style rf-kind rf-sel rf-sel-len rf-first-decl decl-at df-name df-prop df-value df-value-end df-next df-important]]
             [nome.selectors :refer [selector-count selector-at sel-member-spec]]
             [kin.lang :refer [defn declarefn defdata return let set while if do comment + - * quot rem < > <= >= == != and or]]))
-(defn ^:pub ^I32 ss-stride [] (return 32))
+(defn ^:pub ^I32 ss-stride [] (return 45))
 (defn ^:pub ^I32 ss-prop [^I32 i]
+  (if (>= i 32) (return (sx-prop i)))
   (if (== i 0) (return (sn-color)))
   (if (== i 1) (return (sn-fill)))
   (if (== i 2) (return (sn-stroke)))
@@ -52,11 +56,13 @@
   (return -1))
 (defn ^:pub ^I32 ss-current [] (return 2147483646))
 (defn ^:pub ^I32 ss-default [^I32 p]
+  (if (>= p 32) (return (sx-default p)))
   (if (or (>= p 29) (or (== p 23) (and (>= p 24) (<= p 26)))) (return 65536))
   (if (or (== p 22) (or (== p 0) (== p 1))) (return -16777216))
   (if (== p 3) (return 1024)) (if (== p 7) (return 262144))
   (if (== p 8) (return -1)) (return 0))
 (defn ^I32 ss-inherited [^I32 p]
+  (if (or (== p 40) (== p 42)) (return 0))
   (if (or (== p 10) (or (and (>= p 12) (<= p 23)) (or (== p 26) (== p 27)))) (return 0)) (return 1))
 (defn ^:pub ^I32 ss-word [^Blob b ^I32 word]
   (return (sd-fold-is b 0 (blob-len b) word)))
@@ -71,9 +77,10 @@
 (defn ^:pub ^I32 ss-decode [^Blob b ^I32 p ^I32 parent ^:mut ^Cells dash]
   (comment "One scalar or a dash sequence. vp-error is invalid, never paint.")
   (if (== (ss-word b (sn-inherit)) 1) (return parent))
-  (if (== (ss-word b (sn-initial)) 1) (return (ss-default p)))
+  (if (== (ss-word b (sn-initial)) 1) (do (if (== p 41) (return 2)) (return (ss-default p))))
   (if (== (ss-word b (sn-unset)) 1)
     (do (if (== (ss-inherited p) 1) (return parent)) (return (ss-default p))))
+  (if (>= p 32) (return (sx-decode b p parent)))
   (if (>= p 29)
     (do (if (and (< p 31) (== (ss-word b (sn-none)) 1)) (return 65536))
         (if (== (ss-word b (sn-current-color)) 1) (do (if (== p 31) (return parent)) (return (ss-current))))
@@ -150,23 +157,34 @@
     (cells-set styles (+ at 2) rank) (cells-set styles (+ at 3) spec) (cells-set styles (+ at 4) order) (cells-set styles (+ at 5) 1)
     (let [^:mut ^I32 i 0] (while (< i (blob-len b)) (do (cells-push values (blob-u8 b i)) (set i (+ i 1)))))) (return 1))
 (defn ^I32 ss-declaration [^Cells decls ^Cells toks ^Blob source ^I32 d ^I32 el ^I32 p ^I32 rank ^I32 spec ^I32 order ^:mut ^Cells styles ^:mut ^Cells values]
-  (let [^I32 name (decl-at decls d (df-name))]
-    (if (< name 0) (return 0))
-    (if (== (sd-fold-is source (cells-at toks (+ name 1)) (cells-at toks (+ name 2)) (ss-prop p)) 0) (return 0)))
+  (let [^I32 name (decl-at decls d (df-name)) ^I32 declared (decl-at decls d (df-prop))]
+    (if (< declared 0)
+     (do (if (< name 0) (return 0))
+      (if (== (sd-fold-is source (cells-at toks (+ name 1)) (cells-at toks (+ name 2)) (ss-prop p)) 0) (return 0)))
+     (let [^Bytes property (new-bytes) ^I32 word (ss-prop p) ^I32 start-name (sd-row 0 (* word 2)) ^I32 length-name (sd-row 0 (+ (* word 2) 1)) ^:mut ^I32 ni 0]
+      (while (< ni length-name) (do (bytes-push property (sd-byte 0 (+ start-name ni))) (set ni (+ ni 1))))
+      (if (!= declared (property-row (bytes-blob property) 0 length-name)) (return 0)))))
   (let [^:mut ^I32 from (decl-at decls d (df-value)) ^:mut ^I32 to (decl-at decls d (df-value-end)) ^Bytes value (new-bytes)]
     (while (and (< from to) (or (== (cells-at toks from) (ct-whitespace)) (== (cells-at toks from) (ct-comment)))) (set from (+ from 3)))
     (while (and (> to from) (or (== (cells-at toks (- to 3)) (ct-whitespace)) (== (cells-at toks (- to 3)) (ct-comment)))) (set to (- to 3)))
-    (if (<= to from) (return 0))
+    (if (<= to from)
+     (do (bytes-push value 105) (bytes-push value 110) (bytes-push value 105) (bytes-push value 116) (bytes-push value 105) (bytes-push value 97) (bytes-push value 108)
+      (return (ss-candidate styles values el p (bytes-blob value) (+ rank (* (decl-at decls d (df-important)) 4)) spec order))))
     (let [^I32 start (cells-at toks (+ from 1)) ^I32 end (+ (cells-at toks (- to 2)) (cells-at toks (- to 1))) ^:mut ^I32 k start]
       (while (< k end) (do (bytes-push value (blob-u8 source k)) (set k (+ k 1))))
-      (ss-candidate styles values el p (bytes-blob value) (+ rank (* (decl-at decls d (df-important)) 4)) spec (+ order d)))) (return 0))
+      (ss-candidate styles values el p (bytes-blob value) (+ rank (* (decl-at decls d (df-important)) 4)) spec order))) (return 0))
 (defn ^I32 ss-decls [^Cells rules ^Cells decls ^Cells toks ^Blob source ^I32 r ^I32 el ^I32 rank ^I32 spec ^I32 order ^:mut ^Cells styles ^:mut ^Cells values]
-  (let [^:mut ^I32 d (rule-at rules r (rf-first-decl))]
+  (let [^:mut ^I32 d (rule-at rules r (rf-first-decl)) ^:mut ^I32 position 0]
     (while (>= d 0)
       (do (let [^:mut ^I32 p 0]
             (while (< p (ss-stride))
-              (do (ss-declaration decls toks source d el p rank spec order styles values) (set p (+ p 1)))))
-          (set d (decl-at decls d (df-next)))))) (return 0))
+              (do (ss-declaration decls toks source d el p rank spec (+ order position) styles values) (set p (+ p 1)))))
+          (set position (+ position 1)) (set d (decl-at decls d (df-next)))))) (return 0))
+(defn ^I32 ss-expand [^:mut ^Bytes source ^:mut ^Cells rules ^:mut ^Cells decls ^:mut ^Cells toks]
+ (if (< (syn-base (bytes-blob source)) 0)
+  (let [^:mut ^I32 i 0] (while (< i (syn-text-len 0)) (do (bytes-push source (syn-byte-at 0 i)) (set i (+ i 1))))))
+ (sh-expand rules decls (new-cells) toks (bytes-blob source) (new-cells) (new-cells) (new-cells)
+            (new-cells) (new-cells) (new-cells) (new-cells) (new-cells)) (return 0))
 (defn ^:pub ^I32 ss-build [^Cells nodes ^Cells attrs ^Cells text ^I32 root ^:mut ^Cells styles ^:mut ^Cells values]
   (let [^Bytes source (new-bytes) ^Cells rules (new-cells) ^Cells decls (new-cells) ^Cells sels (new-cells) ^Cells toks (new-cells)
         ^:mut ^I32 el 0 ^:mut ^I32 i 0]
@@ -182,11 +200,13 @@
                 (let [^:mut ^I32 p 0]
                   (while (< p (ss-stride))
                     (let [^Bytes value (new-bytes)]
-                      (if (== (sd-attr nodes attrs text el (ss-prop p) 0 value) 1)
-                        (ss-candidate styles values el p (bytes-blob value) 0 0 0)) (set p (+ p 1)))))))
+                      (let [^:mut ^I32 found (sd-attr nodes attrs text el (ss-prop p) 0 value)]
+                       (if (and (== p 41) (== found 0)) (set found (sd-attr nodes attrs text el (sn-white-space) 0 value)))
+                       (if (== found 1) (ss-candidate styles values el p (bytes-blob value) 0 0 0))) (set p (+ p 1)))))))
           (set el (+ el 1))))
     (css-tokenize toks (bytes-blob source))
     (build rules decls sels (new-cells) (new-cells) (new-cells) (bytes-blob source) toks)
+    (ss-expand source rules decls toks)
     (set el 0)
     (while (< el (node-count nodes))
       (do (if (and (== (node-at nodes el (nf-kind)) (nk-element)) (== (node-at nodes el (nf-ns)) 2))
@@ -205,9 +225,18 @@
                 (if (== (sd-attr nodes attrs text el (sn-style) 0 inline) 1)
                   (do (css-tokenize it (bytes-blob inline))
                       (build-style ir id (new-cells) (new-cells) (new-cells) (new-cells) (bytes-blob inline) it)
+                      (ss-expand inline ir id it)
                       (ss-decls ir id it (bytes-blob inline) 0 el 1 0 0 styles values))))))
           (set el (+ el 1))))) (return 1))
 (declarefn ss-dashes)
+;; The computed tail owns the resolved family bytes, after its counted dashes.
+;; Raw candidate offsets must never cross a use/source boundary.
+(defn ^:pub ^I32 ss-family [^Cells computed ^:mut ^Bytes out]
+ (if (<= (cells-len computed) (ss-stride)) (return 0))
+ (let [^I32 at (+ (ss-stride) 1 (cells-at computed (ss-stride)))]
+  (if (>= at (cells-len computed)) (return 0))
+  (let [^:mut ^I32 i 0 ^I32 n (cells-at computed at)]
+   (while (< i n) (do (bytes-push out (cells-at computed (+ at 1 i))) (set i (+ i 1)))))) (return 0))
 (defn ^:pub ^I32 ss-shadow [^Cells nodes ^Cells attrs ^Cells text ^I32 root ^:mut ^Cells styles ^:mut ^Cells values]
   (comment "A selector topology view keeps source IDs and immutable attributes.")
   (comment "Only the instance boundary changes: ancestors and siblings outside")
@@ -219,7 +248,8 @@
     (return (ss-build view attrs text -1 styles values))))
 (defn ^:pub ^I32 ss-compute [^Cells styles ^Cells values ^I32 el ^Cells parent ^:mut ^Cells out ^:mut ^Cells dash]
   (cells-drop out 0)
-  (let [^:mut ^I32 p 0 ^:mut ^I32 inherit-dash 1]
+  (let [^:mut ^I32 p 0 ^:mut ^I32 inherit-dash 1 ^Bytes family (new-bytes)]
+    (ss-family parent family)
     (while (< p (ss-stride))
       (let [^I32 at (* (+ (* el (ss-stride)) p) 6) ^:mut ^I32 v (ss-default p)]
         (if (and (== (ss-inherited p) 1) (>= (cells-len parent) (ss-stride))) (set v (cells-at parent p)))
@@ -228,20 +258,31 @@
             (while (< i n) (do (bytes-push raw (cells-at values (+ start i))) (set i (+ i 1))))
             (if (== p 8)
               (if (and (== (ss-word (bytes-blob raw) (sn-inherit)) 0) (== (ss-word (bytes-blob raw) (sn-unset)) 0)) (set inherit-dash 0)))
-            (let [^I32 decoded (ss-decode (bytes-blob raw) p v dash)]
+            (if (== p 32)
+              (if (and (== (ss-word (bytes-blob raw) (sn-inherit)) 0) (== (ss-word (bytes-blob raw) (sn-unset)) 0))
+                (do (bytes-drop family 0)
+                    (if (== (ss-word (bytes-blob raw) (sn-initial)) 0)
+                      (let [^:mut ^I32 fi 0] (while (< fi n) (do (bytes-push family (cells-at values (+ start fi))) (set fi (+ fi 1)))))))))
+            (let [^:mut ^I32 context v]
+              (if (and (or (== p 43) (== p 44))
+                       (and (== (ss-word (bytes-blob raw) (sn-inherit)) 0) (== (ss-word (bytes-blob raw) (sn-unset)) 0)))
+                (set context (cells-at out 33)))
+             (let [^I32 decoded (ss-decode (bytes-blob raw) p context dash)]
               (if (!= decoded (vp-error))
-                (do (set v decoded) (if (and (or (or (== p 8) (== p 27)) (or (== p 1) (== p 2))) (== v 1)) (if (== p 8) (set v at) (set v (+ at 1)))))))))
+                (do (set v decoded) (if (and (or (or (== p 8) (== p 27)) (or (== p 1) (== p 2))) (== v 1)) (if (== p 8) (set v at) (set v (+ at 1))))))))))
         (cells-push out v) (set p (+ p 1))))
     (comment "Carry resolved dash numbers across source-asset boundaries.")
     (if (and (== inherit-dash 1) (> (cells-len parent) (ss-stride)))
       (let [^:mut ^I32 j (ss-stride)]
-        (while (< j (cells-len parent)) (do (cells-push out (cells-at parent j)) (set j (+ j 1)))))
+        (while (< j (+ (ss-stride) 1 (cells-at parent (ss-stride)))) (do (cells-push out (cells-at parent j)) (set j (+ j 1)))))
       (do (ss-dashes styles values (cells-at out 8) dash) (cells-push out (cells-len dash))
-          (let [^:mut ^I32 k 0] (while (< k (cells-len dash)) (do (cells-push out (cells-at dash k)) (set k (+ k 1)))))))) (return 1))
+          (let [^:mut ^I32 k 0] (while (< k (cells-len dash)) (do (cells-push out (cells-at dash k)) (set k (+ k 1)))))))
+    (cells-push out (bytes-len family))
+    (let [^:mut ^I32 fb 0] (while (< fb (bytes-len family)) (do (cells-push out (blob-u8 (bytes-blob family) fb)) (set fb (+ fb 1)))))) (return 1))
 (defn ^:pub ^I32 ss-resolved-dashes [^Cells computed ^:mut ^Cells dash]
   (cells-drop dash 0)
   (let [^:mut ^I32 i (+ (ss-stride) 1)]
-    (while (< i (cells-len computed)) (do (cells-push dash (cells-at computed i)) (set i (+ i 1))))) (return 0))
+    (while (< i (+ (ss-stride) 1 (cells-at computed (ss-stride)))) (do (cells-push dash (cells-at computed i)) (set i (+ i 1))))) (return 0))
 
 (defn ^:pub ^I32 ss-dashes [^Cells styles ^Cells values ^I32 key ^:mut ^Cells dash]
   (cells-drop dash 0)

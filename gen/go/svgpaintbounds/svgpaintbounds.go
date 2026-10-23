@@ -124,6 +124,23 @@ func SbPaintBounds(tape *port.Cells, w int32, h int32, out *port.Cells) int32 {
 				return 0
 			}
 		}
+		if op == 23 {
+			var hint *port.Cells = port.NewCells()
+			port.CellsPush(hint, displaylist.DlArg(tape, at, 0))
+			port.CellsPush(hint, displaylist.DlArg(tape, at, 1))
+			port.CellsPush(hint, displaylist.DlArg(tape, at, 0)+displaylist.DlArg(tape, at, 2))
+			port.CellsPush(hint, displaylist.DlArg(tape, at, 1)+displaylist.DlArg(tape, at, 3))
+			if displaylist.DlLen(tape, at) >= 5 {
+				var pad int32 = displaylist.DlArg(tape, at, 4)
+				port.CellsSet(hint, 0, port.CellsAt(hint, 0)-pad)
+				port.CellsSet(hint, 1, port.CellsAt(hint, 1)-pad)
+				port.CellsSet(hint, 2, port.CellsAt(hint, 2)+pad)
+				port.CellsSet(hint, 3, port.CellsAt(hint, 3)+pad)
+			}
+			if sbUnion(matrix, hint, out) == 0 {
+				return 0
+			}
+		}
 		if op == 20 {
 			var content *port.Cells = port.NewCells()
 			var localBounds *port.Cells = port.NewCells()

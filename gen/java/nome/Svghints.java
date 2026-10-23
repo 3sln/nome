@@ -59,6 +59,9 @@ public final class Svghints {
                 while (p < Svgstyle.ssStride()) {
                     int word = Svgstyle.ssProp(p);
                     nome.Port.Bytes value = nome.Port.newBytes();
+                    if (p == 41) {
+                        word = Svgdata.snWhiteSpace();
+                    }
                     if (Svgdata.sdAttr(nodes, attrs, text, el, word, 0, value) == 1) {
                         if (Svgstyle.ssDecode(nome.Port.bytesBlob(value), p, 0, nome.Port.newCells()) != Vectorpath.vpError()) {
                             if (header == 0) {
@@ -84,7 +87,7 @@ public final class Svghints {
                                 nome.Port.cellsPush(out, nome.Port.blobU8(nome.Port.bytesBlob(value), j));
                                 j += 1;
                             }
-                            if ((p >= 13) && (p <= 21)) {
+                            if (((p >= 13) && (p <= 21)) || ((p == 33) || ((p == 43) || (p == 44)))) {
                                 nome.Port.cellsPush(cursor, 0);
                                 Svgpath.spNumber(nome.Port.bytesBlob(value), cursor, 1024, 0);
                                 if (nome.Port.cellsAt(cursor, 0) == nome.Port.bytesLen(value)) {

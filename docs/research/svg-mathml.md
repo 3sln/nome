@@ -1205,3 +1205,169 @@ GiB**. Disk is checked before each long step. Only task-created obsolete builds
 and inputs under `/tmp` are removed after use; frozen comparison builds are
 retained until the byte audit and CPU comparison finish. Final validation stays
 above the **10 GiB** stop threshold.
+
+
+## Slice 8: positioned native text and font closure (D1154)
+
+Horizontal SVG `<text>/<tspan>` now shares nome's existing font descriptors,
+selection/fallback and unicode-range coverage, UAX9 bidi/script itemization,
+shaping and the D1097 word cache. Font size, family, weight, style, stretch and
+spacing arrive through the SVG cascade. Relative sizes resolve once at each
+inheritance boundary. Optional ligatures are suppressed across text style
+boundaries or nondefault letter spacing while required shaping remains enabled;
+the cache's existing feature context distinguishes those plans. Scoped bidi
+controls use a virtual stream and do not consume source positioning indices.
+
+Legacy xml:space and CSS white-space-collapse expansion are distinct. CSS wins
+when authored; preserved breaks use the basic 1.2em line progression and
+preserved tabs use eight-space stops. Position lists count addressable Unicode
+characters across descendant tspans; child values override their covered
+indices, final rotation repeats, and x/y or a preserved break start a chunk.
+dx/dy/rotate retain the chunk. Relative offsets on absorbed ligature characters
+accumulate at the next typographic character. Direction-aware anchoring uses
+chunk extents and preserves initial dx, including backward motion. Basic
+baseline fallbacks use ascent, descent and x-height. These choices follow the
+[SVG text model](https://www.w3.org/TR/SVG2/text.html).
+
+The sparse SVG computed record grows to 45 slots, followed by counted dash data
+and a resolved UTF-8 family tail. SVG-free dense style tables do not grow.
+Text object boxes use full glyph cells, including hidden glyphs, and retain the
+shaped advance without a second conversion through font units; display:none
+and foreign-namespace subtrees do not consume positioning indices. Object
+geometry stays separate from conservative paint reach for font overhang and
+stroke joins, following [SVG bounding boxes](https://www.w3.org/TR/SVG2/coords.html#BoundingBoxes).
+Text clip silhouettes ignore descendant fill/stroke properties. Text is bounded
+to 16384 characters/list entries, 128 levels and the existing 1-Mi-cell tape
+admission; unsupported/unrepresentable geometry follows the SVG refusal path.
+
+Solid fill/stroke remain PDF text render modes 0/1. Gradient fill uses native
+text masks; gradient stroke obtains curves from the existing TrueType/CFF
+readers for the shading backend's vector stroke mask. Unsupported outline
+forms retain the native font-mask route. Invisible native text preserves
+extraction for paint effects; there is no raster fallback. Single-glyph command
+29 carries a counted logical Unicode sequence. ActualText sits inside BT/ET,
+after the font is selected and before graphics-state restore. Whole-scope
+ActualText had produced zero-size extraction boxes and incorrect word grouping;
+per-glyph scopes preserve font and geometry. Additional paint passes carry empty
+ActualText. Forms, nested instances and masks contribute glyphs to subset closure
+and name embedded fonts, including fonts used only inside SVG. Logical emission
+order and Figure occurrence ownership remain separate from visual positions;
+cached Forms carry no occurrence MCIDs.
+
+All runtime policy remains kin. Native hosts only forward existing font tables,
+with zero net host line growth. The vocabulary adds only an empty-Blobs
+primitive; the separate kin compiler and other projects are unchanged. Parsed
+SVG cache revision is seven. `textPath`, SVG fonts and SVG 2 flowed text remain
+parked; this is a bounded static text slice, not complete SVG 2 text conformance.
+
+### Correctness and independent proof
+
+The first five production assertions scored **1/5** before implementation.
+The final SVG text block is **39/39**, and the whole engine is **1601/1601**.
+Unit laws grow from 986 to **1019 in Go/Rust/C#**. They cover list parsing and
+inheritance, physical/relative units, rotation repetition, chunk boundaries,
+anchor directions/extents, whitespace, font inheritance, bidi scopes,
+semantic glyph payloads and exact quadratic contour conversion. Final review
+confirmed two more assertion-RED production cases before fixing hidden-glyph
+object bounds and foreign-namespace tspan exclusion.
+
+Four compiled mutations are assertion RED under `.mutation-lock`: middle
+anchor divisor, repeated rotation index, collapsed whitespace, and replacing
+glyph quadratics with lines. Each source is restored in finally. No mutant
+text/lock remains; emission and exact-tree unit/engine verification follow the
+mutations. A runtime hash snapshot also verifies that the source/generated/host
+tree stays unchanged throughout the final proof and comparison sequence.
+
+`report-svg-chart` produces **four identical, qpdf-valid PDFs**, **one Form /
+one Do / zero Image XObjects**, native text operators, embedded fonts and
+ToUnicode. `pdftotext -layout` extracts **Jan, Jun and Dec**, with exact whole
+page words. Pinned Chrome whole-page MAE/ink is
+**0.0016603349673 / 0.08720138166**; the 288-dpi RGB region is
+**0.00092700676885 / 0.04092825492**.
+
+The nine-region supplementary sheet also produces four identical vector PDFs
+and exact words. Whole-page MAE/ink is **0.0018133169935 / 0.05114821344**.
+Worst panel MAE/ink is **0.009748073315 / 0.1067721193**, within the unchanged
+0.012/0.12 allowances. Gradient stroke is **0.000668556775 / 0.01440449734**.
+The existing SVG, consumer, nested-image, gradient, compositing, HTTP alias,
+warm/reordered-engine and serial/parallel Task proofs remain green.
+
+Chrome 155 print paints gradient-stroked text as a rectangle. The supplementary
+oracle therefore normalizes only Paint's paint operation to equivalent vector
+glyph paths, derived independently from the pinned font with **FontTools 4.55.3**
+and **HarfBuzz at 2304 LU (36px)**. Its shared user-space gradient field uses
+pinned Chrome getBBox **x=20, width=88.015625**. An earlier white text-mask
+normalization itself rasterized at 300 dpi in Chrome and is replaced by these
+vector paths. Words still come from a separate print of the original text
+source, through `word_source`; the original fixture is not converted to paths.
+The solid-stroke panel uses **1152 dpi**, retaining its original limits; native
+TrueType text versus Chrome Type 3 contour sampling falls from 288-dpi ink
+0.3199579623 to **0.004230345894** (MAE **0.000230964482**). The full layout
+still has its 288-dpi check. Original 36-document references and thresholds are
+unchanged; no exclusion, coordinate shift or comparator allowance is added.
+
+`svgprofile` validates **40 PDFs** across four hosts under UA, PDF/A-2a,
+combined 2a+UA and 2b, plus shared/decorative/embedding ownership. New text cases
+check exact logical label extraction, native text/ToUnicode, ParentTree ownership
+and absence of cached MCIDs. The existing eight named PDF/A-1 transparency and
+opaque CIDSet refusals stay distinct. These use the existing D1117–D1122 checker.
+
+Acceptance-check/self stays **36/36**. Stored `bb acceptance --verify` reports
+**32 PASS / 4 remaining FAIL**, preserving all 31 D1153 passes and adding the
+chart. SVG patterns and the three MathML reports remain visible failures.
+
+### Unaffected bytes and performance
+
+The frozen D1153 comparison uses **616 inputs per host**: **409 pre-existing
+tracked HTML documents, 200 generated small documents and seven books through
+192 chapters**. All **615 unaffected inputs are byte-identical in every host**;
+only `test/acceptance/report-svg-chart.html` changes. There are **zero
+cross-host differences**, both before and after. The new supplementary sources
+have the separate four-host/Chrome proof above. Acceptance resources use their
+own root/origin; other render documents and generated books/small documents use
+the existing test resource root.
+
+SVG-free CPU uses the existing `bench/path10x/svgfree.py` control: frozen Go
+libraries in one process with a shared allocator, warm-up, and **eleven
+alternating AB/BA whole-render pairs**. Every sample keeps **211 pages /
+4412487 bytes** for 200 small documents and **385 pages / 2901953 bytes** for
+book48.
+
+| Workload | Before min / median CPU-s | After min / median CPU-s | Median change |
+|---|---:|---:|---:|
+| Small documents | 2.757624 / 2.974701 | 2.720592 / 2.852533 | -4.1% |
+| Book48 | 4.221898 / 4.302771 | 4.203235 / 4.285864 | -0.4% |
+
+Ranges overlap under machine load. No smalldocs regression is measured; these
+samples are evidence for that conclusion rather than a claimed causal speedup.
+
+Both standalone entrypoints complete. `bb bench-doc 48 3` reports best total
+**4069.1 ms**, **18922 elements / 2901953 bytes**.
+`bench/path10x/smalldocs.sh 200` completes both one-process native batches and
+all **200 interleaved Chrome/Go/Rust full jobs**. Native totals stay **211 pages /
+4412487 bytes**; Rust reports **1.2343 CPU-s**, Go **2.630 user+system CPU-s**
+(**2.3380 s** harness wall time). These loaded-machine standalone results are
+informational; the alternating controls above establish the before/after
+comparison. Chrome runs with MacAppCodeSignClone disabled and an owned temporary
+profile, which is removed with the benchmark's own trap.
+
+All **61 required/affected gates** pass sequentially, exit zero/no FAIL: unit,
+engine, limits, identity, driver, check, harnesses, vectorpath, paint, pdfwrite,
+pdffont, pdfimage, pdfpage, transform, clip, background, roles, conform, settings,
+embedders, hosts, values, ua, cascade, computed, linebox, positioned, tables,
+objectfit, bidi, shape, script, floats, exclusion, pagecol, multicol,
+fragmentainer, repeat, taskport, acceptance-check, boxtree, logical, absolute,
+selectors, cssparse, counters, props, gradient, softmask, fontmatch, fontpick,
+fontrun, metrics, wspace, lines, linebreak, outline, cff, glyphpath, fontsubset
+and cffsubset. SVG vector/text and profile proofs are additional; post-commit
+drift precedes push. The compiler probe and counters harness copy the new
+text-style/font/shorthand dependencies. Java's tree diagnostic requires the
+installed macOS `en_US.UTF-8` locale rather than unavailable `C.UTF-8`; expected
+output is unchanged. Display-list contract laws run in unit; there is no
+standalone displaylist task.
+
+Disk checks precede long steps and each gate; work stays above the **10 GiB**
+stop floor after the user restores capacity. Only task-owned temporary inputs,
+proof PDFs, frozen drivers, comparison libraries and tool packages are removed
+after use. The bounded nome Go cache is retained under its existing policy;
+other projects' files/processes are untouched.

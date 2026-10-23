@@ -320,6 +320,9 @@ public final class Displaylist {
         return dlArg(tape, at, 3);
     }
     public static int dlGlyphCount(nome.Port.Cells tape, int at) {
+        if (dlOp(tape, at) == 29) {
+            return 1;
+        }
         return (dlLen(tape, at) - 4) / 3;
     }
     public static int dlGlyphId(nome.Port.Cells tape, int at, int i) {
@@ -844,5 +847,19 @@ public final class Displaylist {
     }
     public static int dlImageGeometryEnd() {
         return 24;
+    }
+    public static int dlPutTextGlyph(nome.Port.Cells tape, int font, int size, int colour, int gid, int x, int y, nome.Port.Cells actual) {
+        nome.Port.cellsPush(tape, 29);
+        nome.Port.cellsPush(tape, 8 + nome.Port.cellsLen(actual));
+        nome.Port.cellsPush(tape, font);
+        nome.Port.cellsPush(tape, size);
+        nome.Port.cellsPush(tape, 0);
+        nome.Port.cellsPush(tape, colour);
+        nome.Port.cellsPush(tape, gid);
+        nome.Port.cellsPush(tape, x);
+        nome.Port.cellsPush(tape, y);
+        nome.Port.cellsPush(tape, nome.Port.cellsLen(actual));
+        dlCopy(actual, tape);
+        return 0;
     }
 }

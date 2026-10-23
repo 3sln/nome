@@ -1,0 +1,62 @@
+;; Glyph curves for paint effects that need a path. Ordinary SVG text and
+;; solid strokes stay native PDF glyphs; this adapter never rasterizes.
+(ns nome.svgtextpath
+ (:require [nome.lang :refer [I32 I64 i64 Blob Cells new-cells]]
+           [nome.port :refer [cells-at cells-len cells-drop]]
+           [nome.outline :refer [og-outline og-x og-y og-on-curve]]
+           [nome.cff :refer [cz-open cz-glyph cz-segments cz-seg-op cz-seg-num cz-move-op cz-line-op cz-curve-op]]
+           [nome.vectorpath :refer [vp-div vp-move vp-line vp-cubic vp-quadratic vp-close]]
+           [nome.metrics :refer [units-per-em]]
+           [kin.lang :refer [defn return let set while if do + - * quot rem < > <= >= == != and or]]))
+(defn ^I32 sxp-scale [^I32 v ^I32 size ^I32 upem]
+ (return (vp-div (* (i64 v) (i64 size) (i64 16)) (i64 upem))))
+(defn ^I32 sxp-x [^Cells pts ^I32 i ^I32 size ^I32 upem] (return (sxp-scale (og-x pts i) size upem)))
+(defn ^I32 sxp-y [^Cells pts ^I32 i ^I32 size ^I32 upem] (return (- 0 (sxp-scale (og-y pts i) size upem))))
+(defn ^I32 sxp-mid [^I32 a ^I32 b] (return (vp-div (+ (i64 a) (i64 b)) (i64 2))))
+(defn ^:pub ^I32 sxp-truetype [^Cells pts ^Cells ends ^I32 size ^I32 upem ^:mut ^Cells path]
+ (cells-drop path 0)
+ (let [^:mut ^I32 contour 0 ^:mut ^I32 from 0]
+  (while (< contour (cells-len ends))
+   (let [^I32 last (cells-at ends contour) ^I32 n (+ 1 (- last from)) ^:mut ^I32 first -1 ^:mut ^I32 j 0]
+    (if (or (<= n 0) (> n 32768)) (return 0))
+    (while (< j n)
+     (do (if (and (< first 0) (== (og-on-curve pts (+ from j)) 1)) (set first j)) (set j (+ j 1))))
+    (let [^:mut ^I32 base first ^:mut ^I32 sx 0 ^:mut ^I32 sy 0]
+     (if (< first 0)
+      (do (set base (- n 1)) (set sx (sxp-mid (sxp-x pts last size upem) (sxp-x pts from size upem)))
+          (set sy (sxp-mid (sxp-y pts last size upem) (sxp-y pts from size upem))))
+      (do (set sx (sxp-x pts (+ from first) size upem)) (set sy (sxp-y pts (+ from first) size upem))))
+     (vp-move path sx sy)
+     (let [^:mut ^I32 cx sx ^:mut ^I32 cy sy ^:mut ^I32 i 0]
+      (while (< i n)
+       (let [^I32 p (+ from (rem (+ base 1 i) n))]
+        (if (== (og-on-curve pts p) 1)
+         (do (set cx (sxp-x pts p size upem)) (set cy (sxp-y pts p size upem)) (vp-line path cx cy) (set i (+ i 1)))
+         (let [^I32 q (+ from (rem (+ base 2 i) n)) ^I32 ax (sxp-x pts p size upem) ^I32 ay (sxp-y pts p size upem)
+               ^:mut ^I32 ex 0 ^:mut ^I32 ey 0]
+          (if (== (og-on-curve pts q) 1)
+           (do (set ex (sxp-x pts q size upem)) (set ey (sxp-y pts q size upem)) (set i (+ i 2)))
+           (do (set ex (sxp-mid ax (sxp-x pts q size upem))) (set ey (sxp-mid ay (sxp-y pts q size upem))) (set i (+ i 1))))
+          (vp-quadratic path cx cy ax ay ex ey)
+          (set cx ex) (set cy ey)))))
+      (vp-close path)))
+    (set from (+ last 1)) (set contour (+ contour 1))))) (return 1))
+(defn ^:pub ^I32 sxp-glyph [^Blob font ^I32 gid ^I32 size ^:mut ^Cells path]
+ (let [^I32 upem (units-per-em font) ^Cells pts (new-cells) ^Cells ends (new-cells)]
+  (if (<= upem 0) (return 0))
+  (let [^I32 status (og-outline font gid pts ends (new-cells) (new-cells) (new-cells))]
+   (if (== status 0) (return (sxp-truetype pts ends size upem path)))
+   (if (!= status 1) (return 0)))
+  (let [^Cells state (new-cells) ^Cells segs (new-cells) ^:mut ^I32 i 0 ^:mut ^I32 open 0]
+   (if (!= (cz-open font state) 0) (return 0))
+   (if (!= (cz-glyph font state gid segs (new-cells) (new-cells) (new-cells)) 0) (return 0))
+   (while (< i (cz-segments segs))
+    (let [^I32 op (cz-seg-op segs i) ^I32 ex (sxp-scale (cz-seg-num segs i 4) size upem)
+          ^I32 ey (- 0 (sxp-scale (cz-seg-num segs i 5) size upem))]
+     (if (== op (cz-move-op)) (do (if (== open 1) (vp-close path)) (vp-move path ex ey) (set open 1)))
+     (if (== op (cz-line-op)) (vp-line path ex ey))
+     (if (== op (cz-curve-op))
+      (vp-cubic path (sxp-scale (cz-seg-num segs i 0) size upem) (- 0 (sxp-scale (cz-seg-num segs i 1) size upem))
+                     (sxp-scale (cz-seg-num segs i 2) size upem) (- 0 (sxp-scale (cz-seg-num segs i 3) size upem)) ex ey))
+     (set i (+ i 1))))
+   (if (== open 1) (vp-close path)))) (return 1))

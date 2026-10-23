@@ -859,10 +859,10 @@ impl Projection {
         let mut paint=self.paint_inputs(e,d);
         let (pictures,bgbase)=d.emission_pictures(e);
         let pb:Vec<&[u8]>=pictures.iter().flat_map(|(kind,bytes,vector)|[kind.as_slice(),bytes.as_slice(),vector.as_slice()]).collect();
-        let pages=self.pages;
+        let pages=self.pages; let (fdesc,mut fspan)=d.face_table(); let fb:Vec<&[u8]>=d.faces.iter().map(|f|f.sfnt.as_slice()).collect();
         emitfile::ef_svg_project(&mut paint.steps,&mut paint.colours,&mut paint.borders,&mut paint.radii,
             &mut paint.images,&mut paint.lattice,&mut paint.index,&mut self.placed,&mut self.windows,&mut self.frags,
-            &mut self.texts,&mut self.runs,self.mode,&mut self.geo,pages,&pb,bgbase,&mut paint.tags,&mut self.svg);
+            &mut self.texts,&mut self.runs,self.mode,&mut self.geo,pages,&pb,bgbase,&mut paint.tags,&fb,&fdesc,&mut fspan,&mut self.uni,&mut self.svg);
     }
 
     /// One cell of a page's geometry row: the first page's, else a left or a

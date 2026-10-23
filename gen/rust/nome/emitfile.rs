@@ -17,9 +17,12 @@ use crate::nome::pdfdl::*;
 use crate::nome::pdfwrite::*;
 use crate::nome::props::*;
 use crate::nome::round::*;
+use crate::nome::shape::*;
 use crate::nome::stringset::*;
 use crate::nome::svgalternative::*;
 use crate::nome::svgimage::*;
+use crate::nome::svgtext::*;
+use crate::nome::textfaces::*;
 use crate::nome::url::*;
 use crate::nome::usedtext::*;
 
@@ -437,13 +440,25 @@ pub fn ef_svg_request(imgs: &mut crate::port::Cells, cimg: &mut crate::port::Cel
     }
     return pf_cimg_vector(cimg);
 }
-pub fn ef_svg_project(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, paintimages: &mut crate::port::Cells, lattice: &mut crate::port::Cells, paintindex: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mode: i32, geo: &mut crate::port::Cells, pages: i32, pictures: &[&[u8]], bgbase: i32, tags: &mut crate::port::Cells, mut prepared: &mut crate::port::Cells) -> i32 {
+pub fn ef_svg_project(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, paintimages: &mut crate::port::Cells, lattice: &mut crate::port::Cells, paintindex: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mode: i32, geo: &mut crate::port::Cells, pages: i32, pictures: &[&[u8]], bgbase: i32, tags: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut prepared: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(prepared, 0);
     let mut page: i32 = 0;
+    let ff: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fnm: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ftx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cover: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ranges: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let memo: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fontdata: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let wc: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pd: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    tf_face_set(faces, fdesc, fspan, 0, ff, fnm, ftx, cover, ranges, memo);
+    st_font_pack(ff, fnm, ftx, cover, ranges, fontdata);
+    sh_pos_digest_start(pd, (faces).len() as i32);
     while page < pages {
         let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
         ep_tagged_page_tape(steps, placed, windows, frags, colours, borders, radii, texts, runs, paintimages, lattice, page, mode, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), tape, paintindex, geo, tags);
-        si_project(tape, pictures, bgbase, prepared);
+        si_project(faces, fontdata, uni, wc, pd, tape, pictures, bgbase, prepared);
         page += 1;
     }
     sl_prepare(pictures, prepared);

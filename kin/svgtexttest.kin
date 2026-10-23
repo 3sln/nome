@@ -1,0 +1,183 @@
+(ns nome.svgtexttest
+ (:require [nome.lang :refer [I32 Blob Cells new-cells]]
+           [nome.port :refer [cells-at cells-len cells-push cells-set]]
+           [nome.test :refer [deftest assert-eq text-blob]]
+           [nome.svgtext :refer [st-anchor st-anchor-bounds st-chunk st-list st-baseline st-position-lists st-whitespace st-content st-bidi-levels]]
+           [nome.svgtextstyle :refer [sx-decode]]
+           [nome.svgtextpath :refer [sxp-truetype]]
+           [nome.svgstyle :refer [ss-build ss-source-compute ss-stride]]
+           [nome.svgasset :refer [sa-copy]]
+           [nome.dom :refer [node-at node-count nf-start nf-span nf-kind nk-element]]
+           [nome.svgdata :refer [sd-is sn-text]]
+           [nome.xmlread :refer [xr-read]]
+           [nome.vectorpath :refer [vp-error]]
+           [nome.displaylist :refer [dl-put-text-glyph dl-glyph-count dl-glyph-id dl-next dl-arg]]
+           [kin.lang :refer [defn return let set while if do + - * < > == !=]]))
+(deftest test-svg-text-anchor-start-ltr
+ (assert-eq (st-anchor 0 0 101) 0 "LTR start at initial position"))
+(deftest test-svg-text-anchor-end-ltr
+ (assert-eq (st-anchor 2 0 101) -101 "LTR end shifts the full advance"))
+(deftest test-svg-text-anchor-start-rtl
+ (assert-eq (st-anchor 0 1 101) -101 "RTL start is right edge"))
+(deftest test-svg-text-anchor-end-rtl
+ (assert-eq (st-anchor 2 1 101) 0 "RTL end is left edge"))
+(deftest test-svg-text-anchor-middle-ltr
+ (assert-eq (st-anchor 1 0 101) -51 "half-away negative rounding"))
+(deftest test-svg-text-anchor-middle-rtl
+ (assert-eq (st-anchor 1 1 101) -51 "middle independent of direction"))
+(deftest test-svg-text-baseline-middle
+ (assert-eq (st-baseline 1 1000 800 -200 500) 250 "middle uses half x-height"))
+(deftest test-svg-text-baseline-central
+ (assert-eq (st-baseline 2 1000 800 -200 500) 300 "central bisects ascent and descent"))
+(deftest test-svg-text-baseline-hanging
+ (assert-eq (st-baseline 3 1000 800 -200 500) 640 "hanging fallback is eighty percent ascent"))
+(deftest test-svg-text-baseline-bottom
+ (assert-eq (st-baseline 5 1000 800 -200 500) -200 "after edge uses descent"))
+(deftest test-svg-text-font-size-em
+ (assert-eq (sx-decode (text-blob "1.5em") 33 20480) 30720 "em relative to inherited font size"))
+(deftest test-svg-text-font-size-percent
+ (assert-eq (sx-decode (text-blob "75%") 33 20480) 15360 "percentage relative to inherited font size"))
+(deftest test-svg-text-font-weight-bolder
+ (assert-eq (sx-decode (text-blob "bolder") 34 400000000) 700000000 "CSS bolder mapping"))
+(deftest test-svg-text-position-lists-resolve-percent-and-em
+ (let [^Cells list (new-cells)]
+  (assert-eq (st-list (text-blob "10,20% -1.5em 3px") 200000 20480 0 list) 1 "SVG comma/space list")
+  (assert-eq (cells-at list 0) 10240 "user coordinates")
+  (assert-eq (cells-at list 1) 40000 "viewport percentage")
+  (assert-eq (cells-at list 2) -30720 "font relative coordinate")
+  (assert-eq (cells-at list 3) 3072 "px suffix")))
+(deftest test-svg-text-rotation-list-retains-fractional-degrees
+ (let [^Cells list (new-cells)]
+  (assert-eq (st-list (text-blob "-15.5,90") 0 0 1 list) 1 "angles")
+  (assert-eq (cells-at list 0) -1015808 "Q16 degrees")
+  (assert-eq (cells-at list 1) 5898240 "right angle")))
+(deftest test-svg-text-invalid-list-is-transactional
+ (let [^Cells list (new-cells)]
+  (assert-eq (st-list (text-blob "10,bad") 100 100 0 list) 0 "invalid suffix")
+  (assert-eq (cells-len list) 0 "no partial coordinates")))
+(deftest test-svg-text-only-absolute-positions-start-chunks
+ (let [^Cells positions (new-cells) ^:mut ^I32 i 0]
+  (while (< i 3) (do (cells-push positions (vp-error)) (cells-push positions (vp-error)) (cells-push positions 123) (cells-push positions 456) (cells-push positions 789) (set i (+ i 1))))
+  (assert-eq (st-chunk positions 0) 1 "first character")
+  (assert-eq (st-chunk positions 1) 0 "relative offsets and rotation stay in chunk")
+  (cells-set positions 11 200)
+  (assert-eq (st-chunk positions 2) 1 "absolute y starts a new chunk")))
+(deftest test-svg-text-descendant-lists-consume-parent-indices
+ (let [^Cells nodes (new-cells) ^Cells attrs (new-cells) ^Cells text (new-cells) ^Cells styles (new-cells) ^Cells values (new-cells)
+       ^Cells who (new-cells) ^Cells offsets (new-cells) ^Cells computed (new-cells) ^Cells positions (new-cells) ^:mut ^I32 i 0
+       ^I32 root (xr-read (text-blob "<svg xmlns='http://www.w3.org/2000/svg'><text x='10 20 30 40' rotate='5 10'>A<tspan x='80'>BC</tspan>D</text></svg>") nodes attrs text)]
+  (ss-build nodes attrs text root styles values)
+  (while (< i 7) (do (cells-push offsets -1) (set i (+ i 1))))
+  (let [^Cells paint (new-cells)]
+   (ss-source-compute nodes styles values 2 paint) (cells-set offsets 2 0) (cells-push computed (cells-len paint)) (sa-copy paint 0 (cells-len paint) computed))
+  (let [^Cells span (new-cells)]
+   (ss-source-compute nodes styles values 4 span) (cells-set offsets 4 (cells-len computed)) (cells-push computed (cells-len span)) (sa-copy span 0 (cells-len span) computed))
+  (cells-push who 2) (cells-push who 4) (cells-push who 4) (cells-push who 2)
+  (st-position-lists nodes attrs text who offsets computed 200000 100000 positions)
+  (assert-eq (cells-at positions 0) 10240 "parent first x")
+  (assert-eq (cells-at positions 5) 81920 "child overrides second x")
+  (assert-eq (cells-at positions 10) 30720 "child exhaustion retains parent third x")
+  (assert-eq (cells-at positions 15) 40960 "parent advances through descendants")
+  (assert-eq (cells-at positions 19) 655360 "last rotate repeats")))
+
+(defn ^I32 t8-content [^Blob xml ^:mut ^Cells cps ^:mut ^Cells positions]
+ (let [^Cells nodes (new-cells) ^Cells attrs (new-cells) ^Cells text (new-cells) ^Cells styles (new-cells) ^Cells values (new-cells)
+       ^Cells parent (new-cells) ^:mut ^I32 el 0 ^I32 root (xr-read xml nodes attrs text)]
+  (ss-build nodes attrs text root styles values)
+  (while (< el (node-count nodes))
+   (do (if (== (node-at nodes el (nf-kind)) (nk-element))
+     (if (== (sd-is text (node-at nodes el (nf-start)) (node-at nodes el (nf-span)) (sn-text)) 1)
+      (do (ss-source-compute nodes styles values el parent)
+       (return (st-content nodes attrs text styles values el parent 204800 102400 (new-cells) (new-cells) cps (new-cells) positions)))))
+    (set el (+ el 1))))) (return 0))
+(deftest test-svg-text-whitespace-collapses-across-tspans
+ (let [^Cells cps (new-cells)]
+  (t8-content (text-blob "<svg xmlns='http://www.w3.org/2000/svg'><text> A <tspan> B </tspan> C </text></svg>") cps (new-cells))
+  (assert-eq (cells-len cps) 5 "collapsed and trimmed across element boundaries")
+  (assert-eq (cells-at cps 1) 32 "one shared space") (assert-eq (cells-at cps 3) 32 "one trailing span space")))
+(deftest test-svg-text-legacy-xml-space-inherits-from-svg
+ (let [^Cells cps (new-cells)]
+  (t8-content (text-blob "<svg xmlns='http://www.w3.org/2000/svg' xml:space='preserve'><text> A  B </text></svg>") cps (new-cells))
+  (assert-eq (cells-len cps) 6 "preserved leading, doubled and trailing spaces")
+  (assert-eq (cells-at cps 0) 32 "leading space retained")))
+(deftest test-svg-text-css-white-space-overrides-xml-space
+ (let [^Cells cps (new-cells)]
+  (t8-content (text-blob "<svg xmlns='http://www.w3.org/2000/svg' xml:space='preserve'><text style='white-space:normal'> A  B </text></svg>") cps (new-cells))
+  (assert-eq (cells-len cps) 3 "CSS wins over legacy preservation")))
+(deftest test-svg-text-preserved-line-break-is-addressable
+ (let [^Cells cps (new-cells)]
+  (t8-content (text-blob "<svg xmlns='http://www.w3.org/2000/svg'><text style='white-space:pre'>A&#10;B</text></svg>") cps (new-cells))
+  (assert-eq (cells-len cps) 3 "forced break retained") (assert-eq (cells-at cps 1) 10 "line feed")))
+(deftest test-svg-text-pre-line-trims-adjacent-collapsible-spaces
+ (let [^Cells cps (new-cells)]
+  (t8-content (text-blob "<svg xmlns='http://www.w3.org/2000/svg'><text style='white-space:pre-line'>A  &#10;  B</text></svg>") cps (new-cells))
+  (assert-eq (cells-len cps) 3 "space on either side of a break is discarded") (assert-eq (cells-at cps 1) 10 "break survives")))
+(deftest test-svg-text-font-shorthand-preserves-later-longhand-order
+ (let [^Cells nodes (new-cells) ^Cells attrs (new-cells) ^Cells text (new-cells) ^Cells styles (new-cells) ^Cells values (new-cells) ^Cells paint (new-cells)
+       ^I32 root (xr-read (text-blob "<svg xmlns='http://www.w3.org/2000/svg'><text style='font:italic bold 20px serif;font-size:30px'>A</text></svg>") nodes attrs text)]
+  (ss-build nodes attrs text root styles values) (ss-source-compute nodes styles values 2 paint)
+  (assert-eq (cells-at paint 33) 30720 "following longhand wins") (assert-eq (cells-at paint 34) 700000000 "shorthand weight") (assert-eq (cells-at paint 35) 1 "shorthand style")))
+(deftest test-svg-text-em-spacing-resolves-against-font-size
+ (let [^Cells nodes (new-cells) ^Cells attrs (new-cells) ^Cells text (new-cells) ^Cells styles (new-cells) ^Cells values (new-cells) ^Cells paint (new-cells)
+       ^I32 root (xr-read (text-blob "<svg xmlns='http://www.w3.org/2000/svg'><text font-size='20' letter-spacing='.1em'>A</text></svg>") nodes attrs text)]
+  (ss-build nodes attrs text root styles values) (ss-source-compute nodes styles values 2 paint)
+  (assert-eq (cells-at paint 43) 2048 "one tenth of twenty pixels")))
+
+(deftest test-svg-text-position-physical-units
+ (let [^Cells list (new-cells)]
+  (assert-eq (st-list (text-blob "3pt 1in 1pc") 204800 20480 0 list) 1 "CSS absolute units")
+  (assert-eq (cells-at list 0) 4096 "three points is four pixels")
+  (assert-eq (cells-at list 1) 98304 "one inch is ninety-six pixels")
+  (assert-eq (cells-at list 2) 16384 "one pica is sixteen pixels")))
+(deftest test-svg-text-nested-bidi-override-keeps-source-indices
+ (let [^Cells nodes (new-cells) ^Cells attrs (new-cells) ^Cells text (new-cells) ^Cells styles (new-cells) ^Cells values (new-cells)
+       ^Cells paint (new-cells) ^Cells offsets (new-cells) ^Cells computed (new-cells) ^Cells cps (new-cells) ^Cells who (new-cells) ^Cells levels (new-cells)
+       ^I32 root (xr-read (text-blob "<svg xmlns='http://www.w3.org/2000/svg'><text>A<tspan direction='rtl' unicode-bidi='bidi-override'>BC</tspan>D</text></svg>") nodes attrs text)]
+  (ss-build nodes attrs text root styles values) (ss-source-compute nodes styles values 2 paint)
+  (st-content nodes attrs text styles values 2 paint 204800 102400 offsets computed cps who (new-cells))
+  (assert-eq (st-bidi-levels nodes who 0 offsets computed cps 2 paint levels) 1 "UAX9 with scoped controls")
+  (assert-eq (cells-len levels) 4 "virtual controls never consume source indices")
+  (assert-eq (cells-at levels 0) 0 "outer LTR") (assert-eq (cells-at levels 1) 1 "nested RTL override")
+  (assert-eq (cells-at levels 2) 1 "nested scope") (assert-eq (cells-at levels 3) 0 "outer scope restored")))
+
+(deftest test-svg-text-logical-glyph-command-count-is-independent-of-unicode-count
+ (let [^Cells tape (new-cells) ^Cells actual (new-cells)]
+  (cells-push actual 102) (cells-push actual 105)
+  (dl-put-text-glyph tape 2 1280 -1 42 640 1280 actual)
+  (assert-eq (dl-glyph-count tape 0) 1 "one ligature, two source characters")
+  (assert-eq (dl-glyph-id tape 0 0) 42 "shaped glyph survives semantic payload")
+  (assert-eq (dl-arg tape 0 7) 2 "counted logical text")
+  (assert-eq (dl-next tape 0) (cells-len tape) "ordinary length-prefixed walk")))
+
+(deftest test-svg-text-pre-preserves-tabs-for-tab-stop-layout
+ (let [^Cells cps (new-cells)]
+  (t8-content (text-blob "<svg xmlns='http://www.w3.org/2000/svg'><text style='white-space:pre'>A&#9;B</text></svg>") cps (new-cells))
+  (assert-eq (cells-at cps 1) 9 "preserved tab retains its addressable character")))
+
+(deftest test-svg-text-effect-curves-handle-all-off-curve-contours
+ (let [^Cells pts (new-cells) ^Cells ends (new-cells) ^Cells path (new-cells)]
+  (cells-push pts 0) (cells-push pts 0) (cells-push pts 0)
+  (cells-push pts 6) (cells-push pts 6) (cells-push pts 0)
+  (cells-push pts 12) (cells-push pts 0) (cells-push pts 0) (cells-push ends 2)
+  (assert-eq (sxp-truetype pts ends 1 16 path) 1 "closed off-curve contour")
+  (assert-eq (cells-len path) 30 "three exact quadratic-to-cubic segments and close")
+  (assert-eq (cells-at path 2) 6 "start at last/first midpoint")
+  (assert-eq (cells-at path 6) 2 "first cubic control is two thirds toward off-curve point")
+  (assert-eq (cells-at path 10) 3 "implied endpoint between first two off-curve points")
+  (assert-eq (cells-at path 11) -3 "font Y turns over")
+  (assert-eq (cells-at path 28) 4 "explicit closed contour")))
+
+(deftest test-svg-text-anchor-retains-initial-relative-offset
+ (assert-eq (st-anchor-bounds 2 0 10 10 110) -100 "LTR end retains initial dx")
+ (assert-eq (st-anchor-bounds 1 0 10 10 110) -50 "middle pins the shifted initial position")
+ (assert-eq (st-anchor-bounds 0 1 10 10 110) -100 "RTL start pins the right edge"))
+(deftest test-svg-text-anchor-uses-extents-with-backward-relative-motion
+ (assert-eq (st-anchor-bounds 0 0 0 -80 20) 80 "start uses minimum position")
+ (assert-eq (st-anchor-bounds 2 0 0 -80 20) -20 "end uses maximum position")
+ (assert-eq (st-anchor-bounds 1 0 0 -80 20) 30 "middle bisects the extent"))
+
+(deftest test-svg-text-foreign-namespace-tspan-is-not-addressable
+ (let [^Cells cps (new-cells)]
+  (t8-content (text-blob "<svg xmlns='http://www.w3.org/2000/svg'><text>A<tspan xmlns='urn:other'>X</tspan>B</text></svg>") cps (new-cells))
+  (assert-eq (cells-len cps) 2 "foreign namespace subtree is not SVG text")
+  (assert-eq (cells-at cps 1) 66 "foreign characters do not consume position indices")))

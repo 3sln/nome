@@ -4,17 +4,23 @@
 use crate::nome::csstokens::*;
 use crate::nome::cssvalues::*;
 use crate::nome::dom::*;
+use crate::nome::propname::*;
 use crate::nome::selectors::*;
 use crate::nome::sheet::*;
+use crate::nome::shorthand::*;
 use crate::nome::svgdata::*;
 use crate::nome::svgparse::*;
 use crate::nome::svgpath::*;
+use crate::nome::svgtextstyle::*;
 use crate::nome::vectorpath::*;
 
 pub fn ss_stride() -> i32 {
-    return 32;
+    return 45;
 }
 pub fn ss_prop(i: i32) -> i32 {
+    if i >= 32 {
+        return sx_prop(i);
+    }
     if i == 0 {
         return sn_color();
     }
@@ -117,6 +123,9 @@ pub fn ss_current() -> i32 {
     return 2147483646;
 }
 pub fn ss_default(p: i32) -> i32 {
+    if p >= 32 {
+        return sx_default(p);
+    }
     if (p >= 29) || ((p == 23) || ((p >= 24) && (p <= 26))) {
         return 65536;
     }
@@ -135,6 +144,9 @@ pub fn ss_default(p: i32) -> i32 {
     return 0;
 }
 pub(crate) fn ss_inherited(p: i32) -> i32 {
+    if (p == 40) || (p == 42) {
+        return 0;
+    }
     if (p == 10) || (((p >= 12) && (p <= 23)) || ((p == 26) || (p == 27))) {
         return 0;
     }
@@ -165,6 +177,9 @@ pub fn ss_decode(b: &[u8], p: i32, parent: i32, mut dash: &mut crate::port::Cell
         return parent;
     }
     if ss_word(b, sn_initial()) == 1 {
+        if p == 41 {
+            return 2;
+        }
         return ss_default(p);
     }
     if ss_word(b, sn_unset()) == 1 {
@@ -172,6 +187,9 @@ pub fn ss_decode(b: &[u8], p: i32, parent: i32, mut dash: &mut crate::port::Cell
             return parent;
         }
         return ss_default(p);
+    }
+    if p >= 32 {
+        return sx_decode(b, p, parent);
     }
     if p >= 29 {
         if (p < 31) && (ss_word(b, sn_none()) == 1) {
@@ -400,11 +418,27 @@ pub fn ss_candidate(mut styles: &mut crate::port::Cells, mut values: &mut crate:
 }
 pub(crate) fn ss_declaration(decls: &mut crate::port::Cells, toks: &mut crate::port::Cells, source: &[u8], d: i32, el: i32, p: i32, rank: i32, spec: i32, order: i32, mut styles: &mut crate::port::Cells, mut values: &mut crate::port::Cells) -> i32 {
     let name: i32 = decl_at(decls, d, df_name());
-    if name < 0 {
-        return 0;
-    }
-    if sd_fold_is(source, crate::port::cells_at(toks, name + 1), crate::port::cells_at(toks, name + 2), ss_prop(p)) == 0 {
-        return 0;
+    let declared: i32 = decl_at(decls, d, df_prop());
+    if declared < 0 {
+        if name < 0 {
+            return 0;
+        }
+        if sd_fold_is(source, crate::port::cells_at(toks, name + 1), crate::port::cells_at(toks, name + 2), ss_prop(p)) == 0 {
+            return 0;
+        }
+    } else {
+        let property: &mut Vec<u8> = &mut Vec::<u8>::new();
+        let word: i32 = ss_prop(p);
+        let start_name: i32 = SD_ROWS[(word * 2) as usize];
+        let length_name: i32 = SD_ROWS[((word * 2) + 1) as usize];
+        let mut ni: i32 = 0;
+        while ni < length_name {
+            crate::port::bytes_push(property, SD_WORDS[(start_name + ni) as usize]);
+            ni += 1;
+        }
+        if declared != property_row(&(property)[..], 0, length_name) {
+            return 0;
+        }
     }
     let mut from: i32 = decl_at(decls, d, df_value());
     let mut to: i32 = decl_at(decls, d, df_value_end());
@@ -416,7 +450,14 @@ pub(crate) fn ss_declaration(decls: &mut crate::port::Cells, toks: &mut crate::p
         to -= 3;
     }
     if to <= from {
-        return 0;
+        crate::port::bytes_push(value, 105);
+        crate::port::bytes_push(value, 110);
+        crate::port::bytes_push(value, 105);
+        crate::port::bytes_push(value, 116);
+        crate::port::bytes_push(value, 105);
+        crate::port::bytes_push(value, 97);
+        crate::port::bytes_push(value, 108);
+        return ss_candidate(styles, values, el, p, &(value)[..], rank + (decl_at(decls, d, df_important()) * 4), spec, order);
     }
     let start: i32 = crate::port::cells_at(toks, from + 1);
     let end: i32 = crate::port::cells_at(toks, to - 2) + crate::port::cells_at(toks, to - 1);
@@ -425,19 +466,32 @@ pub(crate) fn ss_declaration(decls: &mut crate::port::Cells, toks: &mut crate::p
         crate::port::bytes_push(value, crate::port::blob_u8(source, k));
         k += 1;
     }
-    ss_candidate(styles, values, el, p, &(value)[..], rank + (decl_at(decls, d, df_important()) * 4), spec, order + d);
+    ss_candidate(styles, values, el, p, &(value)[..], rank + (decl_at(decls, d, df_important()) * 4), spec, order);
     return 0;
 }
 pub(crate) fn ss_decls(rules: &mut crate::port::Cells, decls: &mut crate::port::Cells, toks: &mut crate::port::Cells, source: &[u8], r: i32, el: i32, rank: i32, spec: i32, order: i32, mut styles: &mut crate::port::Cells, mut values: &mut crate::port::Cells) -> i32 {
     let mut d: i32 = rule_at(rules, r, rf_first_decl());
+    let mut position: i32 = 0;
     while d >= 0 {
         let mut p: i32 = 0;
         while p < ss_stride() {
-            ss_declaration(decls, toks, source, d, el, p, rank, spec, order, styles, values);
+            ss_declaration(decls, toks, source, d, el, p, rank, spec, order + position, styles, values);
             p += 1;
         }
+        position += 1;
         d = decl_at(decls, d, df_next());
     }
+    return 0;
+}
+pub(crate) fn ss_expand(mut source: &mut Vec<u8>, mut rules: &mut crate::port::Cells, mut decls: &mut crate::port::Cells, mut toks: &mut crate::port::Cells) -> i32 {
+    if syn_base(&(source)[..]) < 0 {
+        let mut i: i32 = 0;
+        while i < 84 {
+            crate::port::bytes_push(source, SYN_TEXT[(i) as usize]);
+            i += 1;
+        }
+    }
+    sh_expand(rules, decls, &mut crate::port::Cells::new(), toks, &(source)[..], &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
     return 0;
 }
 pub fn ss_build(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, root: i32, mut styles: &mut crate::port::Cells, mut values: &mut crate::port::Cells) -> i32 {
@@ -467,7 +521,11 @@ pub fn ss_build(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, 
             let mut p: i32 = 0;
             while p < ss_stride() {
                 let value: &mut Vec<u8> = &mut Vec::<u8>::new();
-                if sd_attr(nodes, attrs, text, el, ss_prop(p), 0, value) == 1 {
+                let mut found: i32 = sd_attr(nodes, attrs, text, el, ss_prop(p), 0, value);
+                if (p == 41) && (found == 0) {
+                    found = sd_attr(nodes, attrs, text, el, sn_white_space(), 0, value);
+                }
+                if found == 1 {
                     ss_candidate(styles, values, el, p, &(value)[..], 0, 0, 0);
                 }
                 p += 1;
@@ -477,6 +535,7 @@ pub fn ss_build(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, 
     }
     css_tokenize(toks, &(source)[..]);
     build(rules, decls, sels, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &(source)[..], toks);
+    ss_expand(source, rules, decls, toks);
     el = 0;
     while el < node_count(nodes) {
         if (node_at(nodes, el, nf_kind()) == nk_element()) && (node_at(nodes, el, nf_ns()) == 2) {
@@ -510,12 +569,29 @@ pub fn ss_build(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, 
             if sd_attr(nodes, attrs, text, el, sn_style(), 0, inline) == 1 {
                 css_tokenize(it, &(inline)[..]);
                 build_style(ir, id, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &(inline)[..], it);
+                ss_expand(inline, ir, id, it);
                 ss_decls(ir, id, it, &(inline)[..], 0, el, 1, 0, 0, styles, values);
             }
         }
         el += 1;
     }
     return 1;
+}
+pub fn ss_family(computed: &mut crate::port::Cells, mut out: &mut Vec<u8>) -> i32 {
+    if crate::port::cells_len(computed) <= ss_stride() {
+        return 0;
+    }
+    let at: i32 = ss_stride() + 1 + crate::port::cells_at(computed, ss_stride());
+    if at >= crate::port::cells_len(computed) {
+        return 0;
+    }
+    let mut i: i32 = 0;
+    let n: i32 = crate::port::cells_at(computed, at);
+    while i < n {
+        crate::port::bytes_push(out, crate::port::cells_at(computed, at + 1 + i));
+        i += 1;
+    }
+    return 0;
 }
 pub fn ss_shadow(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, root: i32, mut styles: &mut crate::port::Cells, mut values: &mut crate::port::Cells) -> i32 {
     // A selector topology view keeps source IDs and immutable attributes.
@@ -538,6 +614,8 @@ pub fn ss_compute(styles: &mut crate::port::Cells, values: &mut crate::port::Cel
     crate::port::cells_drop(out, 0);
     let mut p: i32 = 0;
     let mut inherit_dash: i32 = 1;
+    let family: &mut Vec<u8> = &mut Vec::<u8>::new();
+    ss_family(parent, family);
     while p < ss_stride() {
         let at: i32 = ((el * ss_stride()) + p) * 6;
         let mut v: i32 = ss_default(p);
@@ -558,7 +636,23 @@ pub fn ss_compute(styles: &mut crate::port::Cells, values: &mut crate::port::Cel
                     inherit_dash = 0;
                 }
             }
-            let decoded: i32 = ss_decode(&(raw)[..], p, v, dash);
+            if p == 32 {
+                if (ss_word(&(raw)[..], sn_inherit()) == 0) && (ss_word(&(raw)[..], sn_unset()) == 0) {
+                    crate::port::bytes_drop(family, 0);
+                    if ss_word(&(raw)[..], sn_initial()) == 0 {
+                        let mut fi: i32 = 0;
+                        while fi < n {
+                            crate::port::bytes_push(family, crate::port::cells_at(values, start + fi));
+                            fi += 1;
+                        }
+                    }
+                }
+            }
+            let mut context: i32 = v;
+            if ((p == 43) || (p == 44)) && ((ss_word(&(raw)[..], sn_inherit()) == 0) && (ss_word(&(raw)[..], sn_unset()) == 0)) {
+                context = crate::port::cells_at(out, 33);
+            }
+            let decoded: i32 = ss_decode(&(raw)[..], p, context, dash);
             if decoded != vp_error() {
                 v = decoded;
                 if (((p == 8) || (p == 27)) || ((p == 1) || (p == 2))) && (v == 1) {
@@ -576,7 +670,7 @@ pub fn ss_compute(styles: &mut crate::port::Cells, values: &mut crate::port::Cel
     // Carry resolved dash numbers across source-asset boundaries.
     if (inherit_dash == 1) && (crate::port::cells_len(parent) > ss_stride()) {
         let mut j: i32 = ss_stride();
-        while j < crate::port::cells_len(parent) {
+        while j < (ss_stride() + 1 + crate::port::cells_at(parent, ss_stride())) {
             crate::port::cells_push(out, crate::port::cells_at(parent, j));
             j += 1;
         }
@@ -589,12 +683,18 @@ pub fn ss_compute(styles: &mut crate::port::Cells, values: &mut crate::port::Cel
             k += 1;
         }
     }
+    crate::port::cells_push(out, (family).len() as i32);
+    let mut fb: i32 = 0;
+    while fb < ((family).len() as i32) {
+        crate::port::cells_push(out, crate::port::blob_u8(&(family)[..], fb));
+        fb += 1;
+    }
     return 1;
 }
 pub fn ss_resolved_dashes(computed: &mut crate::port::Cells, mut dash: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(dash, 0);
     let mut i: i32 = ss_stride() + 1;
-    while i < crate::port::cells_len(computed) {
+    while i < (ss_stride() + 1 + crate::port::cells_at(computed, ss_stride())) {
         crate::port::cells_push(dash, crate::port::cells_at(computed, i));
         i += 1;
     }

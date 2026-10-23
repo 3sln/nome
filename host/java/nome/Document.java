@@ -658,7 +658,7 @@ public final class Document {
 
     /** SPEC 5.6's face table (D1054): every face's descriptor text
      * concatenated, with a start and a length a face into it. */
-    private byte[] faceTable(nome.Port.Cells fspan) {
+    byte[] faceTable(nome.Port.Cells fspan) {
         java.io.ByteArrayOutputStream fdesc = new java.io.ByteArrayOutputStream();
         for (nome.Face f : faces) {
             byte[] d = f.descr.getBytes(java.nio.charset.StandardCharsets.UTF_8);

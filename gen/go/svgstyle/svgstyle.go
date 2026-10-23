@@ -8,19 +8,25 @@ import (
 	"nome/cssvalues"
 	"nome/dom"
 	"nome/port"
+	"nome/propname"
 	"nome/selectors"
 	"nome/sheet"
+	"nome/shorthand"
 	"nome/svgdata"
 	"nome/svgparse"
 	"nome/svgpath"
+	"nome/svgtextstyle"
 	"nome/vectorpath"
 )
 
 func SsStride() int32 {
-	return 32
+	return 45
 }
 
 func SsProp(i int32) int32 {
+	if i >= 32 {
+		return svgtextstyle.SxProp(i)
+	}
 	if i == 0 {
 		return svgdata.SnColor()
 	}
@@ -125,6 +131,9 @@ func SsCurrent() int32 {
 }
 
 func SsDefault(p int32) int32 {
+	if p >= 32 {
+		return svgtextstyle.SxDefault(p)
+	}
 	if (p >= 29) || ((p == 23) || ((p >= 24) && (p <= 26))) {
 		return 65536
 	}
@@ -144,6 +153,9 @@ func SsDefault(p int32) int32 {
 }
 
 func ssInherited(p int32) int32 {
+	if (p == 40) || (p == 42) {
+		return 0
+	}
 	if (p == 10) || (((p >= 12) && (p <= 23)) || ((p == 26) || (p == 27))) {
 		return 0
 	}
@@ -177,6 +189,9 @@ func SsDecode(b []byte, p int32, parent int32, dash *port.Cells) int32 {
 		return parent
 	}
 	if SsWord(b, svgdata.SnInitial()) == 1 {
+		if p == 41 {
+			return 2
+		}
 		return SsDefault(p)
 	}
 	if SsWord(b, svgdata.SnUnset()) == 1 {
@@ -184,6 +199,9 @@ func SsDecode(b []byte, p int32, parent int32, dash *port.Cells) int32 {
 			return parent
 		}
 		return SsDefault(p)
+	}
+	if p >= 32 {
+		return svgtextstyle.SxDecode(b, p, parent)
 	}
 	if p >= 29 {
 		if (p < 31) && (SsWord(b, svgdata.SnNone()) == 1) {
@@ -414,11 +432,27 @@ func SsCandidate(styles *port.Cells, values *port.Cells, el int32, p int32, b []
 
 func ssDeclaration(decls *port.Cells, toks *port.Cells, source []byte, d int32, el int32, p int32, rank int32, spec int32, order int32, styles *port.Cells, values *port.Cells) int32 {
 	var name int32 = sheet.DeclAt(decls, d, sheet.DfName())
-	if name < 0 {
-		return 0
-	}
-	if svgdata.SdFoldIs(source, port.CellsAt(toks, name+1), port.CellsAt(toks, name+2), SsProp(p)) == 0 {
-		return 0
+	var declared int32 = sheet.DeclAt(decls, d, sheet.DfProp())
+	if declared < 0 {
+		if name < 0 {
+			return 0
+		}
+		if svgdata.SdFoldIs(source, port.CellsAt(toks, name+1), port.CellsAt(toks, name+2), SsProp(p)) == 0 {
+			return 0
+		}
+	} else {
+		var property *port.Bytes = port.NewBytes()
+		var word int32 = SsProp(p)
+		var startName int32 = svgdata.SdRows[word*2]
+		var lengthName int32 = svgdata.SdRows[(word*2)+1]
+		var ni int32 = 0
+		for ni < lengthName {
+			port.BytesPush(property, svgdata.SdWords[startName+ni])
+			ni += 1
+		}
+		if declared != propname.PropertyRow(port.BytesBlob(property), 0, lengthName) {
+			return 0
+		}
 	}
 	var from int32 = sheet.DeclAt(decls, d, sheet.DfValue())
 	var to int32 = sheet.DeclAt(decls, d, sheet.DfValueEnd())
@@ -430,7 +464,14 @@ func ssDeclaration(decls *port.Cells, toks *port.Cells, source []byte, d int32, 
 		to -= 3
 	}
 	if to <= from {
-		return 0
+		port.BytesPush(value, 105)
+		port.BytesPush(value, 110)
+		port.BytesPush(value, 105)
+		port.BytesPush(value, 116)
+		port.BytesPush(value, 105)
+		port.BytesPush(value, 97)
+		port.BytesPush(value, 108)
+		return SsCandidate(styles, values, el, p, port.BytesBlob(value), rank+(sheet.DeclAt(decls, d, sheet.DfImportant())*4), spec, order)
 	}
 	var start int32 = port.CellsAt(toks, from+1)
 	var end int32 = port.CellsAt(toks, to-2) + port.CellsAt(toks, to-1)
@@ -439,20 +480,34 @@ func ssDeclaration(decls *port.Cells, toks *port.Cells, source []byte, d int32, 
 		port.BytesPush(value, port.BlobU8(source, k))
 		k += 1
 	}
-	SsCandidate(styles, values, el, p, port.BytesBlob(value), rank+(sheet.DeclAt(decls, d, sheet.DfImportant())*4), spec, order+d)
+	SsCandidate(styles, values, el, p, port.BytesBlob(value), rank+(sheet.DeclAt(decls, d, sheet.DfImportant())*4), spec, order)
 	return 0
 }
 
 func ssDecls(rules *port.Cells, decls *port.Cells, toks *port.Cells, source []byte, r int32, el int32, rank int32, spec int32, order int32, styles *port.Cells, values *port.Cells) int32 {
 	var d int32 = sheet.RuleAt(rules, r, sheet.RfFirstDecl())
+	var position int32 = 0
 	for d >= 0 {
 		var p int32 = 0
 		for p < SsStride() {
-			ssDeclaration(decls, toks, source, d, el, p, rank, spec, order, styles, values)
+			ssDeclaration(decls, toks, source, d, el, p, rank, spec, order+position, styles, values)
 			p += 1
 		}
+		position += 1
 		d = sheet.DeclAt(decls, d, sheet.DfNext())
 	}
+	return 0
+}
+
+func ssExpand(source *port.Bytes, rules *port.Cells, decls *port.Cells, toks *port.Cells) int32 {
+	if shorthand.SynBase(port.BytesBlob(source)) < 0 {
+		var i int32 = 0
+		for i < 84 {
+			port.BytesPush(source, shorthand.SynText[i])
+			i += 1
+		}
+	}
+	shorthand.ShExpand(rules, decls, port.NewCells(), toks, port.BytesBlob(source), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
 	return 0
 }
 
@@ -483,7 +538,11 @@ func SsBuild(nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32,
 			var p int32 = 0
 			for p < SsStride() {
 				var value *port.Bytes = port.NewBytes()
-				if svgdata.SdAttr(nodes, attrs, text, el, SsProp(p), 0, value) == 1 {
+				var found int32 = svgdata.SdAttr(nodes, attrs, text, el, SsProp(p), 0, value)
+				if (p == 41) && (found == 0) {
+					found = svgdata.SdAttr(nodes, attrs, text, el, svgdata.SnWhiteSpace(), 0, value)
+				}
+				if found == 1 {
 					SsCandidate(styles, values, el, p, port.BytesBlob(value), 0, 0, 0)
 				}
 				p += 1
@@ -493,6 +552,7 @@ func SsBuild(nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32,
 	}
 	csstokens.CssTokenize(toks, port.BytesBlob(source))
 	sheet.Build(rules, decls, sels, port.NewCells(), port.NewCells(), port.NewCells(), port.BytesBlob(source), toks)
+	ssExpand(source, rules, decls, toks)
 	el = 0
 	for el < dom.NodeCount(nodes) {
 		if (dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement()) && (dom.NodeAt(nodes, el, dom.NfNs()) == 2) {
@@ -526,12 +586,30 @@ func SsBuild(nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32,
 			if svgdata.SdAttr(nodes, attrs, text, el, svgdata.SnStyle(), 0, inline) == 1 {
 				csstokens.CssTokenize(it, port.BytesBlob(inline))
 				sheet.BuildStyle(ir, id, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.BytesBlob(inline), it)
+				ssExpand(inline, ir, id, it)
 				ssDecls(ir, id, it, port.BytesBlob(inline), 0, el, 1, 0, 0, styles, values)
 			}
 		}
 		el += 1
 	}
 	return 1
+}
+
+func SsFamily(computed *port.Cells, out *port.Bytes) int32 {
+	if port.CellsLen(computed) <= SsStride() {
+		return 0
+	}
+	var at int32 = SsStride() + 1 + port.CellsAt(computed, SsStride())
+	if at >= port.CellsLen(computed) {
+		return 0
+	}
+	var i int32 = 0
+	var n int32 = port.CellsAt(computed, at)
+	for i < n {
+		port.BytesPush(out, port.CellsAt(computed, at+1+i))
+		i += 1
+	}
+	return 0
 }
 
 func SsShadow(nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32, styles *port.Cells, values *port.Cells) int32 {
@@ -556,6 +634,8 @@ func SsCompute(styles *port.Cells, values *port.Cells, el int32, parent *port.Ce
 	port.CellsDrop(out, 0)
 	var p int32 = 0
 	var inheritDash int32 = 1
+	var family *port.Bytes = port.NewBytes()
+	SsFamily(parent, family)
 	for p < SsStride() {
 		var at int32 = ((el * SsStride()) + p) * 6
 		var v int32 = SsDefault(p)
@@ -576,7 +656,23 @@ func SsCompute(styles *port.Cells, values *port.Cells, el int32, parent *port.Ce
 					inheritDash = 0
 				}
 			}
-			var decoded int32 = SsDecode(port.BytesBlob(raw), p, v, dash)
+			if p == 32 {
+				if (SsWord(port.BytesBlob(raw), svgdata.SnInherit()) == 0) && (SsWord(port.BytesBlob(raw), svgdata.SnUnset()) == 0) {
+					port.BytesDrop(family, 0)
+					if SsWord(port.BytesBlob(raw), svgdata.SnInitial()) == 0 {
+						var fi int32 = 0
+						for fi < n {
+							port.BytesPush(family, port.CellsAt(values, start+fi))
+							fi += 1
+						}
+					}
+				}
+			}
+			var context int32 = v
+			if ((p == 43) || (p == 44)) && ((SsWord(port.BytesBlob(raw), svgdata.SnInherit()) == 0) && (SsWord(port.BytesBlob(raw), svgdata.SnUnset()) == 0)) {
+				context = port.CellsAt(out, 33)
+			}
+			var decoded int32 = SsDecode(port.BytesBlob(raw), p, context, dash)
 			if decoded != vectorpath.VpError() {
 				v = decoded
 				if (((p == 8) || (p == 27)) || ((p == 1) || (p == 2))) && (v == 1) {
@@ -594,7 +690,7 @@ func SsCompute(styles *port.Cells, values *port.Cells, el int32, parent *port.Ce
 	// Carry resolved dash numbers across source-asset boundaries.
 	if (inheritDash == 1) && (port.CellsLen(parent) > SsStride()) {
 		var j int32 = SsStride()
-		for j < port.CellsLen(parent) {
+		for j < (SsStride() + 1 + port.CellsAt(parent, SsStride())) {
 			port.CellsPush(out, port.CellsAt(parent, j))
 			j += 1
 		}
@@ -607,13 +703,19 @@ func SsCompute(styles *port.Cells, values *port.Cells, el int32, parent *port.Ce
 			k += 1
 		}
 	}
+	port.CellsPush(out, port.BytesLen(family))
+	var fb int32 = 0
+	for fb < port.BytesLen(family) {
+		port.CellsPush(out, port.BlobU8(port.BytesBlob(family), fb))
+		fb += 1
+	}
 	return 1
 }
 
 func SsResolvedDashes(computed *port.Cells, dash *port.Cells) int32 {
 	port.CellsDrop(dash, 0)
 	var i int32 = SsStride() + 1
-	for i < port.CellsLen(computed) {
+	for i < (SsStride() + 1 + port.CellsAt(computed, SsStride())) {
 		port.CellsPush(dash, port.CellsAt(computed, i))
 		i += 1
 	}

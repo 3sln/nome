@@ -59,6 +59,9 @@ public static class Svghints {
                 while (p < Svgstyle.SsStride()) {
                     int word = Svgstyle.SsProp(p);
                     nome.Port.Bytes value = nome.Port.NewBytes();
+                    if (p == 41) {
+                        word = Svgdata.SnWhiteSpace();
+                    }
                     if (Svgdata.SdAttr(nodes, attrs, text, el, word, 0, value) == 1) {
                         if (Svgstyle.SsDecode(nome.Port.BytesBlob(value), p, 0, nome.Port.NewCells()) != Vectorpath.VpError()) {
                             if (header == 0) {
@@ -84,7 +87,7 @@ public static class Svghints {
                                 nome.Port.CellsPush(@out, nome.Port.BlobU8(nome.Port.BytesBlob(value), j));
                                 j += 1;
                             }
-                            if ((p >= 13) && (p <= 21)) {
+                            if (((p >= 13) && (p <= 21)) || ((p == 33) || ((p == 43) || (p == 44)))) {
                                 nome.Port.CellsPush(cursor, 0);
                                 Svgpath.SpNumber(nome.Port.BytesBlob(value), cursor, 1024, 0);
                                 if (nome.Port.CellsAt(cursor, 0) == nome.Port.BytesLen(value)) {

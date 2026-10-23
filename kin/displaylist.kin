@@ -372,6 +372,7 @@
   (return (dl-arg tape at 3)))
 
 (defn ^:pub ^I32 dl-glyph-count [^Cells tape ^I32 at]
+  (if (== (dl-op tape at) 29) (return 1))
   (return (quot (- (dl-len tape at) 4) 3)))
 
 (defn ^:pub ^I32 dl-glyph-id [^Cells tape ^I32 at ^I32 i]
@@ -851,3 +852,12 @@
 (defn ^:pub ^I32 dl-isolated-marker [] (return 22)) ;; inert group identity
 (defn ^:pub ^I32 dl-image-geometry [] (return 23)) ;; local image viewport
 (defn ^:pub ^I32 dl-image-geometry-end [] (return 24))
+
+;; SVG text state scopes 25/26 carry native Tr/stroke state. Opcode 29 has
+;; the glyph header/triple followed by a counted logical Unicode sequence.
+;; Its ActualText belongs inside that glyph's text object, before ET/Q, so
+;; extraction retains the font and geometry even across scoped paint effects.
+(defn ^:pub ^I32 dl-put-text-glyph [^:mut ^Cells tape ^I32 font ^I32 size ^I32 colour ^I32 gid ^I32 x ^I32 y ^Cells actual]
+ (cells-push tape 29) (cells-push tape (+ 8 (cells-len actual)))
+ (cells-push tape font) (cells-push tape size) (cells-push tape 0) (cells-push tape colour)
+ (cells-push tape gid) (cells-push tape x) (cells-push tape y) (cells-push tape (cells-len actual)) (dl-copy actual tape) (return 0))

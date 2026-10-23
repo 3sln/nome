@@ -2,18 +2,20 @@
 ;; nodes are copied; use instances never become DOM clones. IDs span SVG roots
 ;; in the same HTML document. The full HTML cascade belongs to Slice 4.
 (ns nome.svginline
-  (:require [nome.lang :refer [I32 Blob Bytes Cells new-cells new-bytes bytes-blob bytes-len bytes-push]]
-            [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop]]
+  (:require [nome.lang :refer [I32 Blob Bytes Cells new-cells new-bytes bytes-blob bytes-len bytes-push bytes-drop]]
+            [nome.port :refer [blob-u8 cells-at cells-len cells-push cells-set cells-drop]]
             [nome.dom :refer [node-count node-at node-put new-node append-child add-attr attr-at attr-put
                               nf-kind nf-start nf-span nf-parent nf-first nf-next nf-ns nf-tag nf-attrs
                               nk-document nk-element nk-text af-name af-name-span af-value af-value-span af-ns af-next]]
-            [nome.svgstyle :refer [ss-stride ss-prop ss-candidate]]
+            [nome.svgstyle :refer [ss-stride ss-prop ss-candidate ss-decode ss-default]]
+            [nome.pdfwrite :refer [pw-int pw-real]]
+            [nome.vectorpath :refer [vp-error]]
             [nome.svgdata :refer [sd-row sd-byte]]
             [nome.propname :refer [property-row]]
             [nome.substitute :refer [su-value su-text]]
             [nome.tags :refer [tag-svg]]
             [nome.svgasset :refer [sa-pack sa-context-set sa-unpack sa-restyle]]
-            [kin.lang :refer [defn declarefn return let set while if do + - * < > <= >= == != and or]]))
+            [kin.lang :refer [defn declarefn return let set while if do + - * quot < > <= >= == != and or]]))
 (defn ^:pub ^I32 sl-root [^Cells nodes ^I32 el]
   (if (!= (node-at nodes el (nf-tag)) (tag-svg)) (return 0))
   (if (or (!= (node-at nodes el (nf-kind)) (nk-element)) (!= (node-at nodes el (nf-ns)) 2)) (return 0))
@@ -49,6 +51,16 @@
 (defn ^I32 sl-scope [^Cells nodes ^I32 el]
   (let [^:mut ^I32 at el ^:mut ^I32 parent (node-at nodes el (nf-parent))]
     (while (>= parent 0) (do (set at parent) (set parent (node-at nodes parent (nf-parent))))) (return at)))
+(defn ^I32 sl-font-scalar [^Cells nodes ^Cells style ^Cells index ^Cells cnames ^Cells ctext ^Bytes cdt ^Cells cdx ^Cells cdb ^I32 el ^I32 prop ^I32 slot]
+ (let [^Cells chain (new-cells) ^:mut ^I32 node el ^:mut ^I32 result (ss-default slot)]
+  (while (>= node 0) (do (cells-push chain node) (set node (node-at nodes node (nf-parent)))))
+  (let [^:mut ^I32 i (- (cells-len chain) 1)]
+   (while (>= i 0)
+    (let [^I32 at (cells-at chain i) ^Bytes raw (new-bytes) ^Cells info (new-cells)]
+     (if (== (su-value style index nodes cnames ctext cdt cdx cdb at prop 0 raw info) 1)
+      (if (== (cells-at info 0) at)
+       (let [^I32 decoded (ss-decode (bytes-blob raw) slot result (new-cells))]
+        (if (!= decoded (vp-error)) (set result decoded))))) (set i (- i 1))))) (return result)))
 (defn ^:pub ^I32 sl-styled [^Cells nodes ^Cells attrs ^Cells text ^I32 root ^Blob base
                              ^Cells style ^Cells index ^Cells cnames ^Cells ctext ^Bytes cdt ^Cells cdx ^Cells cdb ^:mut ^Cells out]
   (cells-drop out 0)
@@ -77,9 +89,18 @@
                   (let [^I32 prop (property-row (bytes-blob name) 0 (bytes-len name))]
                     (if (>= prop 0)
                       (do (if (!= p 12) (cells-set ss (+ (* (+ (* target (ss-stride)) p) 6) 5) 0))
-                          (if (== p 12)
-                            (do (if (== (su-value style index nodes cnames ctext cdt cdx cdb source prop 0 value (new-cells)) 1)
-                                  (ss-candidate ss sv target p (bytes-blob value) 20 0 0)))
+                          (if (or (or (== p 12) (== p 41)) (or (== p 33) (== p 34)))
+                            (let [^Cells writer (new-cells)]
+                             (if (== (su-value style index nodes cnames ctext cdt cdx cdb source prop 0 value writer) 1)
+                              (if (and (or (== p 33) (== p 34)) (== (sl-root nodes source) 1))
+                               (let [^I32 scalar (sl-font-scalar nodes style index cnames ctext cdt cdx cdb source prop p) ^Cells digits (new-cells) ^:mut ^I32 digit 0]
+                                (bytes-drop value 0)
+                                (if (== p 33) (pw-real digits scalar 10) (pw-int digits (quot scalar 1000000)))
+                                (while (< digit (cells-len digits)) (do (bytes-push value (cells-at digits digit)) (set digit (+ digit 1))))
+                                (if (== p 33) (do (bytes-push value 112) (bytes-push value 120)))
+                                (ss-candidate ss sv target p (bytes-blob value) 20 0 0))
+                               (if (or (or (== p 12) (== p 41)) (== (cells-at writer 0) source))
+                                (ss-candidate ss sv target p (bytes-blob value) 20 0 0)))))
                             (do (su-text style index nodes cnames ctext cdt cdx cdb source prop value)
                                 (ss-candidate ss sv target p (bytes-blob value) 20 0 0)))))) (set p (+ p 1)))))
             (set pair (+ pair 2))))

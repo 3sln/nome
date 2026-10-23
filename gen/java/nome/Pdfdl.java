@@ -324,6 +324,37 @@ public final class Pdfdl {
         nome.Port.cellsPush(out, 60);
         return 0;
     }
+    public static int pdActual(nome.Port.Cells tape, int from, int count, nome.Port.Cells out) {
+        nome.Port.cellsPush(out, 47);
+        nome.Port.cellsPush(out, 83);
+        nome.Port.cellsPush(out, 112);
+        nome.Port.cellsPush(out, 97);
+        nome.Port.cellsPush(out, 110);
+        pdSp(out);
+        Pdfwrite.pwDictOpen(out);
+        pdSp(out);
+        nome.Port.cellsPush(out, 47);
+        nome.Port.cellsPush(out, 65);
+        nome.Port.cellsPush(out, 99);
+        nome.Port.cellsPush(out, 116);
+        nome.Port.cellsPush(out, 117);
+        nome.Port.cellsPush(out, 97);
+        nome.Port.cellsPush(out, 108);
+        nome.Port.cellsPush(out, 84);
+        nome.Port.cellsPush(out, 101);
+        nome.Port.cellsPush(out, 120);
+        nome.Port.cellsPush(out, 116);
+        pdSp(out);
+        Tagged.stString(out, tape, from, count);
+        pdSp(out);
+        Pdfwrite.pwDictClose(out);
+        pdSp(out);
+        nome.Port.cellsPush(out, 66);
+        nome.Port.cellsPush(out, 68);
+        nome.Port.cellsPush(out, 67);
+        pdNl(out);
+        return 0;
+    }
     public static int pdText(nome.Port.Cells tape, int at, int height, int left, nome.Port.Cells widths, nome.Port.Cells out) {
         // One glyph run as a text object. Answers 1, or nought for a run
         // with no glyphs on it. `left` is how far `pd-shift` moves the page
@@ -353,6 +384,10 @@ public final class Pdfdl {
         Pdfwrite.pwLu(out, size);
         pdSp(out);
         pdOp2(out, 84, 102);
+        if (Displaylist.dlOp(tape, at) == 29) {
+            int actualCount = Displaylist.dlArg(tape, at, 7);
+            pdActual(tape, at + 10, actualCount, out);
+        }
         // `x0`: the x this segment's `Tm` put the pen at; `q`: the pen's
         // offset from it in adjustment units; `pw`: the previous glyph's
         // width, -1 when the next glyph cannot join.
@@ -414,6 +449,9 @@ public final class Pdfdl {
             i += 1;
         }
         pdSegmentClose(out);
+        if (Displaylist.dlOp(tape, at) == 29) {
+            Tagged.stEmc(out);
+        }
         nome.Port.cellsPush(out, 69);
         nome.Port.cellsPush(out, 84);
         pdNl(out);
@@ -1029,6 +1067,47 @@ public final class Pdfdl {
         pdTranslucentClose(out, opened);
         return 1;
     }
+    public static int pdSvgText(nome.Port.Cells tape, int at, nome.Port.Cells out) {
+        int op = Displaylist.dlOp(tape, at);
+        if (op == 25) {
+            pdOp1(out, 113);
+            pdColour(out, Displaylist.dlArg(tape, at, 1), 1);
+            pdVectorNumber(out, Displaylist.dlArg(tape, at, 2));
+            pdSp(out);
+            pdOp1(out, 119);
+            Pdfwrite.pwInt(out, Displaylist.dlArg(tape, at, 3));
+            pdSp(out);
+            pdOp1(out, 74);
+            Pdfwrite.pwInt(out, Displaylist.dlArg(tape, at, 4));
+            pdSp(out);
+            pdOp1(out, 106);
+            Pdfwrite.pwReal(out, Displaylist.dlArg(tape, at, 5), 16);
+            pdSp(out);
+            pdOp1(out, 77);
+            nome.Port.cellsPush(out, 91);
+            int i = 0;
+            int count = Displaylist.dlArg(tape, at, 7);
+            while (i < count) {
+                pdVectorNumber(out, Displaylist.dlArg(tape, at, 8 + i));
+                pdSp(out);
+                i += 1;
+            }
+            nome.Port.cellsPush(out, 93);
+            pdSp(out);
+            pdVectorNumber(out, Displaylist.dlArg(tape, at, 6));
+            pdSp(out);
+            pdOp1(out, 100);
+            pdOp2(out, 66, 84);
+            Pdfwrite.pwInt(out, Displaylist.dlArg(tape, at, 0));
+            pdSp(out);
+            pdOp2(out, 84, 114);
+            pdOp2(out, 69, 84);
+        }
+        if (op == 26) {
+            pdOp1(out, 81);
+        }
+        return 0;
+    }
     public static int pdVectorTransform(nome.Port.Cells tape, int at, int height, nome.Port.Cells out) {
         if (Displaylist.dlLen(tape, at) != 6) {
             return 0;
@@ -1111,8 +1190,8 @@ public final class Pdfdl {
             int op = Displaylist.dlOp(tape, at);
             int markOpen = 0;
             if (nome.Port.cellsLen(tags) > 0) {
-                if (((op == Displaylist.dlGlyphs()) || (op == Displaylist.dlImage())) || (((op == Displaylist.dlFill()) || (op == Displaylist.dlTile())) || ((op == Displaylist.dlCurve()) || (op == Displaylist.dlStroke())))) {
-                    if ((owner >= 0) && ((op == Displaylist.dlGlyphs()) || (op == Displaylist.dlImage()))) {
+                if ((((op == Displaylist.dlGlyphs()) || (op == 29)) || (op == Displaylist.dlImage())) || (((op == Displaylist.dlFill()) || (op == Displaylist.dlTile())) || ((op == Displaylist.dlCurve()) || (op == Displaylist.dlStroke())))) {
+                    if ((owner >= 0) && (((op == Displaylist.dlGlyphs()) || (op == 29)) || (op == Displaylist.dlImage()))) {
                         int fm = pdOpenForm(forms);
                         markOpen = Tagged.stBegin(tags, out, owner, page, fm);
                     } else {
@@ -1130,6 +1209,9 @@ public final class Pdfdl {
                 } else {
                     wrote += pdVector(tape, at, height, out);
                 }
+            }
+            if ((Displaylist.dlOp(tape, at) >= 25) && (Displaylist.dlOp(tape, at) <= 26)) {
+                pdSvgText(tape, at, out);
             }
             if (Displaylist.dlOp(tape, at) == 18) {
                 Pdfsvgstate.psOpen(out, 0, Displaylist.dlArg(tape, at, 0));
@@ -1179,7 +1261,7 @@ public final class Pdfdl {
                 pdTranslucentClose(out, opened);
                 wrote += 1;
             }
-            if (Displaylist.dlOp(tape, at) == Displaylist.dlGlyphs()) {
+            if ((Displaylist.dlOp(tape, at) == Displaylist.dlGlyphs()) || (Displaylist.dlOp(tape, at) == 29)) {
                 wrote += pdText(tape, at, height, left, widths, out);
             }
             if (Displaylist.dlOp(tape, at) == Displaylist.dlImage()) {
@@ -2155,7 +2237,7 @@ public final class Pdfdl {
         }
         return 0;
     }
-    public static int pdVectorForm(nome.Port.Cells images, int id, nome.Port.Cells xobjects, nome.Port.Cells tape, nome.Port.Cells out, nome.Port.Cells xref) {
+    public static int pdVectorForm(nome.Port.Cells fonts, nome.Port.Cells images, int id, nome.Port.Cells xobjects, nome.Port.Cells tape, nome.Port.Cells out, nome.Port.Cells xref) {
         nome.Port.Cells body = nome.Port.newCells();
         int w = pdImageCell(images, id, 2);
         int h = pdImageCell(images, id, 3);
@@ -2221,6 +2303,31 @@ public final class Pdfdl {
         pdNResources(out);
         Pdfwrite.pwDictOpen(out);
         Pdfgradient.pgResources(tape, masks, extra, out);
+        int ft = 0;
+        int hasText = 0;
+        while (ft < nome.Port.cellsLen(tape)) {
+            if ((Displaylist.dlOp(tape, ft) == Displaylist.dlGlyphs()) || (Displaylist.dlOp(tape, ft) == 29)) {
+                hasText = 1;
+            }
+            ft = Displaylist.dlNext(tape, ft);
+        }
+        if (hasText == 1) {
+            pdNFont(out);
+            Pdfwrite.pwSpace(out);
+            Pdfwrite.pwDictOpen(out);
+            int f = 0;
+            while (f < nome.Port.cellsLen(fonts)) {
+                if (nome.Port.cellsAt(fonts, f) >= 0) {
+                    pdFontName(out, f);
+                    Pdfwrite.pwSpace(out);
+                    Pdfwrite.pwRef(out, nome.Port.cellsAt(fonts, f));
+                    Pdfwrite.pwSpace(out);
+                }
+                f += 1;
+            }
+            Pdfwrite.pwDictClose(out);
+            Pdfwrite.pwSpace(out);
+        }
         int at = 0;
         nome.Port.Cells named = nome.Port.newCells();
         while (at < nome.Port.cellsLen(tape)) {
@@ -2269,7 +2376,7 @@ public final class Pdfdl {
         Pdfwrite.pwClose(out);
         return obj;
     }
-    public static int pdXobject(nome.Port.Cells images, int id, nome.Port.Cells xobjects, nome.Port.Cells body, nome.Port.Cells palette, nome.Port.Cells mask, nome.Port.Cells none, nome.Port.Cells out, nome.Port.Cells xref) {
+    public static int pdXobject(nome.Port.Cells fonts, nome.Port.Cells images, int id, nome.Port.Cells xobjects, nome.Port.Cells body, nome.Port.Cells palette, nome.Port.Cells mask, nome.Port.Cells none, nome.Port.Cells out, nome.Port.Cells xref) {
         // One image's XObject by the writer its kind names. Answers the
         // object number, or -1 for one the writer refuses.
         // 
@@ -2284,7 +2391,7 @@ public final class Pdfdl {
         // naming it with `/SMask`. `none` is an arena this empties to be
         // the mask's absent palette.
         if (pdImageCell(images, id, 6) == pdKindVector()) {
-            return pdVectorForm(images, id, xobjects, body, out, xref);
+            return pdVectorForm(fonts, images, id, xobjects, body, out, xref);
         }
         if (pdImageCell(images, id, 6) != pdKindJpeg()) {
             int smask = -1;
@@ -3098,7 +3205,7 @@ public final class Pdfdl {
                         pdCopy(pbuf, imgbytes, pdImageCell(images, id, 8), pdImageCell(images, id, 9));
                         pdCopy(zout, imgbytes, pdImageCell(images, id, 10), pdImageCell(images, id, 11));
                     }
-                    int obj = pdXobject(images, id, xobjects, buf, pbuf, zout, ztmp, out, xref);
+                    int obj = pdXobject(fonts, images, id, xobjects, buf, pbuf, zout, ztmp, out, xref);
                     // A PICTURE `pi-jpeg` REFUSES IS NOT NAMED, which
                     // is a component count with no colour space -- and
                     // `pd-ops` asked `pd-drawable`, which cannot see

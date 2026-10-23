@@ -578,7 +578,7 @@ pub fn tp_para_faces(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Ce
     }
     return psize;
 }
-pub fn tp_para_shape_precise(faces: &[&[u8]], memo: &mut crate::port::Cells, cps: &mut crate::port::Cells, levels: &mut crate::port::Cells, scripts: &mut crate::port::Cells, chface: &mut crate::port::Cells, csizes: &mut crate::port::Cells, psize: i32, mut buf: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, mut precision: &mut crate::port::Cells) -> i32 {
+pub fn tp_para_shape_config(faces: &[&[u8]], memo: &mut crate::port::Cells, cps: &mut crate::port::Cells, levels: &mut crate::port::Cells, scripts: &mut crate::port::Cells, chface: &mut crate::port::Cells, csizes: &mut crate::port::Cells, psize: i32, mut buf: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, mut precision: &mut crate::port::Cells, suppress_ligatures: i32) -> i32 {
     // THE SHAPER, ONCE PER RUN OF ONE FACE (D898), ONE LEVEL (bidi
     // S3: an odd level shaped right to left in logical order, its
     // paired brackets mirrored first) AND ONE SCRIPT (script S2, with
@@ -600,6 +600,19 @@ pub fn tp_para_shape_precise(faces: &[&[u8]], memo: &mut crate::port::Cells, cps
     let n: i32 = crate::port::cells_len(cps);
     let mut start: i32 = 0;
     sh_default_features(want);
+    if suppress_ligatures == 1 {
+        let mut feature: i32 = 0;
+        let mut kept: i32 = 0;
+        while feature < crate::port::cells_len(want) {
+            let tag: i32 = crate::port::cells_at(want, feature);
+            if (tag != 1818847073) && (tag != 1668049255) {
+                crate::port::cells_set(want, kept, tag);
+                kept += 1;
+            }
+            feature += 1;
+        }
+        crate::port::cells_drop(want, kept);
+    }
     while start < n {
         let f: i32 = crate::port::cells_at(chface, start);
         let mut end: i32 = start;
@@ -643,6 +656,9 @@ pub fn tp_para_shape_precise(faces: &[&[u8]], memo: &mut crate::port::Cells, cps
         start = end;
     }
     return crate::port::cells_len(buf);
+}
+pub fn tp_para_shape_precise(faces: &[&[u8]], memo: &mut crate::port::Cells, cps: &mut crate::port::Cells, levels: &mut crate::port::Cells, scripts: &mut crate::port::Cells, chface: &mut crate::port::Cells, csizes: &mut crate::port::Cells, psize: i32, mut buf: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, mut precision: &mut crate::port::Cells) -> i32 {
+    return tp_para_shape_config(faces, memo, cps, levels, scripts, chface, csizes, psize, buf, pd, wc, precision, 0);
 }
 pub fn tp_para_shape_x(faces: &[&[u8]], memo: &mut crate::port::Cells, cps: &mut crate::port::Cells, levels: &mut crate::port::Cells, scripts: &mut crate::port::Cells, chface: &mut crate::port::Cells, csizes: &mut crate::port::Cells, psize: i32, mut buf: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, mut wc: &mut crate::port::Cells) -> i32 {
     let none: &mut crate::port::Cells = &mut crate::port::Cells::new();

@@ -6,7 +6,7 @@
             [nome.port :refer [cells-at cells-len cells-push blob-u8 blob-len]]
             [nome.dom :refer [node-count node-at nf-kind nf-ns nk-element]]
             [nome.svgstyle :refer [ss-prop ss-stride ss-decode]]
-            [nome.svgdata :refer [sd-attr sd-row sd-byte sd-text]]
+            [nome.svgdata :refer [sn-white-space sd-attr sd-row sd-byte sd-text]]
             [nome.svgparse :refer [sv-length]]
             [nome.vectorpath :refer [vp-error]]
             [nome.svgpath :refer [sp-number]]
@@ -28,7 +28,8 @@
       (do (if (and (== (node-at nodes el (nf-kind)) (nk-element)) (== (node-at nodes el (nf-ns)) 2))
             (let [^:mut ^I32 p 0]
               (while (< p (ss-stride))
-                (let [^I32 word (ss-prop p) ^Bytes value (new-bytes)]
+                (let [^:mut ^I32 word (ss-prop p) ^Bytes value (new-bytes)]
+                  (if (== p 41) (set word (sn-white-space)))
                   (if (== (sd-attr nodes attrs text el word 0 value) 1)
                     (if (!= (ss-decode (bytes-blob value) p 0 (new-cells)) (vp-error))
                       (do (if (== header 0) (do (sh-frag out 0) (set header 1)))
@@ -40,7 +41,7 @@
                           (sh-frag out 3) (sh-name out word) (sh-frag out 4)
                           (let [^:mut ^I32 j 0 ^Cells cursor (new-cells)]
                             (while (< j (blob-len (bytes-blob value))) (do (cells-push out (blob-u8 (bytes-blob value) j)) (set j (+ j 1))))
-                            (if (and (>= p 13) (<= p 21))
+                            (if (or (and (>= p 13) (<= p 21)) (or (== p 33) (or (== p 43) (== p 44))))
                               (do (cells-push cursor 0) (sp-number (bytes-blob value) cursor 1024 0)
                                   (if (== (cells-at cursor 0) (bytes-len value)) (sh-frag out 6)))))
                           (sh-frag out 5) (set count (+ count 1)))))

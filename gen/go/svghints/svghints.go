@@ -71,6 +71,9 @@ func ShSheet(nodes *port.Cells, attrs *port.Cells, text *port.Cells, out *port.C
 			for p < svgstyle.SsStride() {
 				var word int32 = svgstyle.SsProp(p)
 				var value *port.Bytes = port.NewBytes()
+				if p == 41 {
+					word = svgdata.SnWhiteSpace()
+				}
 				if svgdata.SdAttr(nodes, attrs, text, el, word, 0, value) == 1 {
 					if svgstyle.SsDecode(port.BytesBlob(value), p, 0, port.NewCells()) != vectorpath.VpError() {
 						if header == 0 {
@@ -96,7 +99,7 @@ func ShSheet(nodes *port.Cells, attrs *port.Cells, text *port.Cells, out *port.C
 							port.CellsPush(out, port.BlobU8(port.BytesBlob(value), j))
 							j += 1
 						}
-						if (p >= 13) && (p <= 21) {
+						if ((p >= 13) && (p <= 21)) || ((p == 33) || ((p == 43) || (p == 44))) {
 							port.CellsPush(cursor, 0)
 							svgpath.SpNumber(port.BytesBlob(value), cursor, 1024, 0)
 							if port.CellsAt(cursor, 0) == port.BytesLen(value) {

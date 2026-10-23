@@ -627,10 +627,10 @@
           (set i (+ i 1))))
     (return psize)))
 
-(defn ^:pub ^I32 tp-para-shape-precise [^Blobs faces ^Cells memo ^Cells cps
+(defn ^:pub ^I32 tp-para-shape-config [^Blobs faces ^Cells memo ^Cells cps
                                   ^Cells levels ^Cells scripts ^Cells chface
                                   ^Cells csizes ^I32 psize ^:mut ^Cells buf
-                                  ^:mut ^Cells pd ^:mut ^Cells wc ^:mut ^Cells precision]
+                                  ^:mut ^Cells pd ^:mut ^Cells wc ^:mut ^Cells precision ^I32 suppress-ligatures]
   (comment "THE SHAPER, ONCE PER RUN OF ONE FACE (D898), ONE LEVEL (bidi")
   (comment "S3: an odd level shaped right to left in logical order, its")
   (comment "paired brackets mirrored first) AND ONE SCRIPT (script S2, with")
@@ -651,6 +651,13 @@
         ^I32 n (cells-len cps)
         ^:mut ^I32 start 0]
     (sh-default-features want)
+    (if (== suppress-ligatures 1)
+     (let [^:mut ^I32 feature 0 ^:mut ^I32 kept 0]
+      (while (< feature (cells-len want))
+       (let [^I32 tag (cells-at want feature)]
+        (if (and (!= tag 1818847073) (!= tag 1668049255))
+         (do (cells-set want kept tag) (set kept (+ kept 1)))) (set feature (+ feature 1))))
+      (cells-drop want kept)))
     (while (< start n)
       (do (let [^I32 f (cells-at chface start)
                 ^:mut ^I32 end start
@@ -687,6 +694,10 @@
             (set start end))))
     (return (cells-len buf))))
 
+
+(defn ^:pub ^I32 tp-para-shape-precise [^Blobs faces ^Cells memo ^Cells cps ^Cells levels ^Cells scripts ^Cells chface
+                                         ^Cells csizes ^I32 psize ^:mut ^Cells buf ^:mut ^Cells pd ^:mut ^Cells wc ^:mut ^Cells precision]
+ (return (tp-para-shape-config faces memo cps levels scripts chface csizes psize buf pd wc precision 0)))
 
 (defn ^:pub ^I32 tp-para-shape-x [^Blobs faces ^Cells memo ^Cells cps
                                   ^Cells levels ^Cells scripts ^Cells chface

@@ -419,13 +419,25 @@ public static class Emitfile {
         }
         return Paintfill.PfCimgVector(cimg);
     }
-    public static int EfSvgProject(nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells paintimages, nome.Port.Cells lattice, nome.Port.Cells paintindex, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells texts, nome.Port.Cells runs, int mode, nome.Port.Cells geo, int pages, byte[][] pictures, int bgbase, nome.Port.Cells tags, nome.Port.Cells prepared) {
+    public static int EfSvgProject(nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells paintimages, nome.Port.Cells lattice, nome.Port.Cells paintindex, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells texts, nome.Port.Cells runs, int mode, nome.Port.Cells geo, int pages, byte[][] pictures, int bgbase, nome.Port.Cells tags, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells uni, nome.Port.Cells prepared) {
         nome.Port.CellsDrop(prepared, 0);
         int page = 0;
+        nome.Port.Cells ff = nome.Port.NewCells();
+        nome.Port.Cells fnm = nome.Port.NewCells();
+        nome.Port.Cells ftx = nome.Port.NewCells();
+        nome.Port.Cells cover = nome.Port.NewCells();
+        nome.Port.Cells ranges = nome.Port.NewCells();
+        nome.Port.Cells memo = nome.Port.NewCells();
+        nome.Port.Cells fontdata = nome.Port.NewCells();
+        nome.Port.Cells wc = nome.Port.NewCells();
+        nome.Port.Cells pd = nome.Port.NewCells();
+        Textfaces.TfFaceSet(faces, fdesc, fspan, 0, ff, fnm, ftx, cover, ranges, memo);
+        Svgtext.StFontPack(ff, fnm, ftx, cover, ranges, fontdata);
+        Shape.ShPosDigestStart(pd, (faces).Length);
         while (page < pages) {
             nome.Port.Cells tape = nome.Port.NewCells();
             Emitloop.EpTaggedPageTape(steps, placed, windows, frags, colours, borders, radii, texts, runs, paintimages, lattice, page, mode, nome.Port.NewCells(), nome.Port.NewCells(), tape, paintindex, geo, tags);
-            Svgimage.SiProject(tape, pictures, bgbase, prepared);
+            Svgimage.SiProject(faces, fontdata, uni, wc, pd, tape, pictures, bgbase, prepared);
             page += 1;
         }
         Svgalternative.SlPrepare(pictures, prepared);

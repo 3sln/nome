@@ -30,7 +30,7 @@ public static class Svgimage {
         }
         return -1;
     }
-    public static int SiProject(nome.Port.Cells tape, byte[][] pictures, int bgbase, nome.Port.Cells prepared) {
+    public static int SiProject(byte[][] faces, nome.Port.Cells fontdata, nome.Port.Cells uni, nome.Port.Cells wc, nome.Port.Cells pd, nome.Port.Cells tape, byte[][] pictures, int bgbase, nome.Port.Cells prepared) {
         int at = 0;
         while (at < nome.Port.CellsLen(tape)) {
             if ((Displaylist.DlOp(tape, at) == Displaylist.DlImage()) || (Displaylist.DlOp(tape, at) == Displaylist.DlTile())) {
@@ -50,7 +50,7 @@ public static class Svgimage {
                         nome.Port.Cells bounds = nome.Port.NewCells();
                         int valid = 1;
                         if (Svgasset.SaDecode(encoded, asset) == 1) {
-                            if (Svgpaint.SgPaint(asset, w, h, resolved) == 1) {
+                            if (Svgpaint.SgPaintText(faces, fontdata, uni, wc, pd, asset, w, h, resolved) == 1) {
                                 nome.Port.CellsPush(bounds, 0);
                                 nome.Port.CellsPush(bounds, 0);
                                 nome.Port.CellsPush(bounds, w);

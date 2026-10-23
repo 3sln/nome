@@ -1,0 +1,499 @@
+;; Positioned SVG text shares font selection, script/bidi itemization and the
+;; D1097 shaper. Source characters, glyph clusters and text chunks stay distinct.
+(ns nome.svgtext
+ (:require [nome.lang :refer [I32 I64 i64 Blob Blobs Bytes Cells new-cells new-bytes bytes-blob bytes-push bytes-len blobs-at blobs-len]]
+           [nome.port :refer [cells-at cells-push cells-len cells-set cells-drop blob-len blob-u8]]
+           [nome.dom :refer [node-at node-count nf-kind nf-ns nf-first nf-next nf-parent nf-start nf-span nk-text nk-element]]
+           [nome.svgdata :refer [sd-is sd-blob-is sd-attr sd-white sn-text sn-tspan sn-x sn-y sn-dx sn-dy sn-rotate sn-space sn-preserve sn-default]]
+           [nome.svgstyle :refer [ss-stride ss-compute ss-family ss-current ss-resolved-dashes]]
+           [nome.svgtextstyle :refer [sx-decode sx-number]]
+           [nome.svgtextpath :refer [sxp-glyph]]
+           [nome.svgasset :refer [sa-copy]]
+           [nome.svgpath :refer [sp-number]]
+           [nome.svgparse :refer [sv-gap sv-matrix sv-transform]]
+           [nome.vectorpath :refer [vp-error vp-div vp-add vp-move vp-line vp-close vp-transform vp-cubic vp-stroke-pad]]
+           [nome.fontpick :refer [fp-choose-drawing]]
+           [nome.fontmatch :refer [fm-covers]]
+           [nome.cmap :refer [glyph-for]]
+           [nome.csstokens :refer [css-tokenize]]
+           [nome.metrics :refer [units-per-em hhea-ascender hhea-descender x-height advance bbox-x-min bbox-x-max bbox-y-min bbox-y-max]]
+           [nome.textfaces :refer [tf-memo-init]]
+           [nome.textpass :refer [tp-script-runs tp-para-shape-config]]
+           [nome.para :refer [pa-bidi-levels pa-unicode-faced pa-span]]
+           [nome.bidi :refer [bd-reorder]]
+           [nome.shape :refer [sh-default-features sh-buffer-len sh-glyph-at sh-cluster-at sh-hidden-at sh-advance-at sh-x-offset-at sh-y-offset-at]]
+           [nome.svggradient :refer [gr-resolve]]
+           [nome.displaylist :refer [dl-put-text-glyph dl-put-stroke dl-put-transform dl-put-untransform]]
+           [nome.pdfwrite :refer [pw-int pw-real]]
+           [kin.lang :refer [defn declarefn return let set while if do comment + - * quot rem < > <= >= == != and or]]))
+(defn ^:pub ^I32 st-font-pack [^Cells ff ^Cells fnm ^Cells ftx ^Cells cover ^Cells ranges ^:mut ^Cells out]
+ (cells-drop out 0)
+ (cells-push out (cells-len ff)) (sa-copy ff 0 (cells-len ff) out)
+ (cells-push out (cells-len fnm)) (sa-copy fnm 0 (cells-len fnm) out)
+ (cells-push out (cells-len ftx)) (sa-copy ftx 0 (cells-len ftx) out)
+ (cells-push out (cells-len cover)) (sa-copy cover 0 (cells-len cover) out)
+ (cells-push out (cells-len ranges)) (sa-copy ranges 0 (cells-len ranges) out) (return 0))
+(defn ^I32 st-part [^Cells packed ^I32 at ^:mut ^Cells out]
+ (let [^I32 n (cells-at packed at)] (sa-copy packed (+ at 1) n out) (return (+ at 1 n))))
+(defn ^:pub ^I32 st-anchor [^I32 anchor ^I32 rtl ^I32 width]
+ (if (== anchor 1) (return (vp-div (- (i64 0) (i64 width)) (i64 2))))
+ (if (or (and (== anchor 0) (== rtl 1)) (and (== anchor 2) (== rtl 0))) (return (- 0 width))) (return 0))
+(defn ^:pub ^I32 st-anchor-bounds [^I32 anchor ^I32 rtl ^I32 initial ^I32 left ^I32 right]
+ (return (+ initial (- 0 left) (st-anchor anchor rtl (- right left)))))
+(defn ^:pub ^I32 st-chunk [^Cells positions ^I32 i]
+ (if (== i 0) (return 1))
+ (if (or (!= (cells-at positions (* i 5)) (vp-error)) (!= (cells-at positions (+ (* i 5) 1)) (vp-error))) (return 1)) (return 0))
+(defn ^:pub ^I32 st-list [^Blob b ^I32 basis ^I32 size ^I32 rotate ^:mut ^Cells out]
+ (cells-drop out 0)
+ (let [^Cells cursor (new-cells) ^:mut ^I32 comma 0]
+  (cells-push cursor 0)
+  (while (< (sv-gap b (cells-at cursor 0)) (blob-len b))
+   (let [^I32 number (sx-number b cursor comma) ^:mut ^I32 end (cells-at cursor 0)
+         ^I32 start (cells-at cursor 0) ]
+    (if (or (== number (vp-error)) (>= (cells-len out) 16384)) (do (cells-drop out 0) (return 0)))
+    (while (and (< end (blob-len b)) (or (== (blob-u8 b end) 37) (and (>= (blob-u8 b end) 65) (<= (blob-u8 b end) 122)))) (set end (+ end 1)))
+    (if (== rotate 1)
+     (do (if (!= end start) (do (cells-drop out 0) (return 0))) (cells-push out number))
+     (let [^I32 whole (vp-div (* (i64 number) (i64 1024)) (i64 65536)) ^:mut ^I32 length whole]
+      (if (> end start)
+       (if (== (blob-u8 b start) 37)
+        (set length (vp-div (* (i64 number) (i64 basis)) (i64 6553600)))
+        (if (and (== (- end start) 2) (and (== (blob-u8 b start) 101) (== (blob-u8 b (+ start 1)) 109)))
+         (set length (vp-div (* (i64 number) (i64 size)) (i64 65536)))
+         (if (and (== (- end start) 2) (and (== (blob-u8 b start) 112) (== (blob-u8 b (+ start 1)) 120)))
+          (set length whole)
+          (let [^Cells decimal (new-cells) ^Bytes dimension (new-bytes) ^:mut ^I32 di 0 ^:mut ^I32 suffix start]
+           (pw-real decimal number 16)
+           (while (< di (cells-len decimal)) (do (bytes-push dimension (cells-at decimal di)) (set di (+ di 1))))
+           (while (< suffix end) (do (bytes-push dimension (blob-u8 b suffix)) (set suffix (+ suffix 1))))
+           (set length (sx-decode (bytes-blob dimension) 43 size)))))))
+      (if (or (== length (vp-error)) (or (< length -134217728) (> length 134217728))) (do (cells-drop out 0) (return 0)))
+      (cells-push out length)))
+    (cells-set cursor 0 end) (set comma 1)))) (return 1))
+(defn ^I32 st-descendant [^Cells nodes ^I32 el ^I32 ancestor]
+ (let [^:mut ^I32 at el ^:mut ^I32 depth 0]
+  (while (and (>= at 0) (< depth 129))
+   (do (if (== at ancestor) (return 1)) (set at (node-at nodes at (nf-parent))) (set depth (+ depth 1))))) (return 0))
+(defn ^I32 st-xml-space [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^I32 fallback]
+ (let [^:mut ^I32 at el ^:mut ^I32 depth 0]
+  (while (and (>= at 0) (< depth 129))
+   (let [^Bytes space (new-bytes)]
+    (if (== (sd-attr nodes attrs text at (sn-space) 2 space) 1)
+     (do (if (== (sd-blob-is (bytes-blob space) 0 (bytes-len space) (sn-preserve)) 1) (return 1))
+         (if (== (sd-blob-is (bytes-blob space) 0 (bytes-len space) (sn-default)) 1) (return 0))))
+    (set at (node-at nodes at (nf-parent))) (set depth (+ depth 1))))) (return fallback))
+(declarefn st-gather)
+(defn ^I32 st-gather [^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^I32 el ^Cells parent ^I32 xmlspace ^I32 depth
+                      ^:mut ^Cells raw ^:mut ^Cells owners ^:mut ^Cells offsets ^:mut ^Cells computed ^:mut ^Cells spaces]
+ (if (> depth 128) (return 0))
+ (if (== (node-at nodes el (nf-kind)) (nk-text))
+  (let [^:mut ^I32 i 0 ^I32 n (node-at nodes el (nf-span))]
+   (if (> (+ (cells-len raw) n) 16384) (return 0))
+   (while (< i n)
+    (do (cells-push raw (cells-at text (+ (node-at nodes el (nf-start)) i)))
+        (cells-push owners (node-at nodes el (nf-parent))) (cells-push spaces xmlspace) (set i (+ i 1)))) (return 1)))
+ (if (!= (node-at nodes el (nf-kind)) (nk-element)) (return 1))
+ (if (!= (node-at nodes el (nf-ns)) 2) (return 1))
+ (if (and (!= (sd-is text (node-at nodes el (nf-start)) (node-at nodes el (nf-span)) (sn-text)) 1)
+          (!= (sd-is text (node-at nodes el (nf-start)) (node-at nodes el (nf-span)) (sn-tspan)) 1)) (return 1))
+ (let [^Cells paint (new-cells) ^:mut ^I32 preserve xmlspace ^:mut ^I32 child (node-at nodes el (nf-first))]
+  (if (== depth 0) (sa-copy parent 0 (cells-len parent) paint) (ss-compute styles values el parent paint (new-cells)))
+  (if (== (cells-at paint 10) 1) (return 1))
+  (set preserve (st-xml-space nodes attrs text el xmlspace))
+  (cells-set offsets el (cells-len computed)) (cells-push computed (cells-len paint)) (sa-copy paint 0 (cells-len paint) computed)
+  (while (>= child 0)
+   (do (if (== (st-gather nodes attrs text styles values child paint preserve (+ depth 1) raw owners offsets computed spaces) 0) (return 0))
+       (set child (node-at nodes child (nf-next)))))) (return 1))
+(defn ^I32 st-style [^Cells offsets ^Cells computed ^I32 el ^:mut ^Cells out]
+ (cells-drop out 0)
+ (let [^I32 at (cells-at offsets el)] (if (< at 0) (return 0)) (sa-copy computed (+ at 1) (cells-at computed at) out)) (return 1))
+(defn ^:pub ^I32 st-whitespace [^Cells raw ^Cells owners ^Cells offsets ^Cells computed ^Cells spaces ^:mut ^Cells cps ^:mut ^Cells who]
+ (let [^:mut ^I32 i 0 ^:mut ^I32 pending -1 ^:mut ^I32 last -1 ^:mut ^I32 mode 0]
+  (while (< i (cells-len raw))
+   (let [^I32 el (cells-at owners i) ^:mut ^I32 cp (cells-at raw i)]
+    (if (!= el last)
+     (let [^Cells paint (new-cells)] (st-style offsets computed el paint) (set mode (cells-at paint 41)) (set last el)))
+    (let [^:mut ^I32 policy mode]
+     (if (and (== policy 0) (== (cells-at spaces i) 1)) (set policy 1))
+     (if (== cp 13)
+      (do (set cp 10) (if (and (< (+ i 1) (cells-len raw)) (== (cells-at raw (+ i 1)) 10)) (set i (+ i 1)))))
+     (if (and (== cp 9) (!= policy 3)) (set cp 32))
+     (if (and (== policy 0) (== cp 10)) (set cp -1))
+     (if (and (or (== policy 1) (== policy 2)) (== cp 10)) (set cp 32))
+     (if (>= cp 0)
+      (if (and (== cp 32) (or (== policy 0) (or (== policy 2) (== policy 4))))
+       (if (> (cells-len cps) 0) (if (!= (cells-at cps (- (cells-len cps) 1)) 10) (set pending el)))
+       (do (if (== cp 10) (set pending -1)) (if (>= pending 0) (do (cells-push cps 32) (cells-push who pending) (set pending -1)))
+           (cells-push cps cp) (cells-push who el))))) (set i (+ i 1))))) (return (cells-len cps)))
+(defn ^:pub ^I32 st-position-lists [^Cells nodes ^Cells attrs ^Cells text ^Cells who ^Cells offsets ^Cells computed ^I32 vw ^I32 vh ^:mut ^Cells positions]
+ (let [^:mut ^I32 i 0 ^:mut ^I32 el 0]
+  (while (< i (cells-len who))
+   (do (cells-push positions (vp-error)) (cells-push positions (vp-error))
+       (cells-push positions 0) (cells-push positions 0) (cells-push positions 0) (set i (+ i 1))))
+  (while (< el (node-count nodes))
+   (do (if (>= (cells-at offsets el) 0)
+     (let [^Cells paint (new-cells) ^:mut ^I32 p 0]
+      (st-style offsets computed el paint)
+      (while (< p 5)
+       (let [^Bytes raw (new-bytes) ^Cells list (new-cells) ^:mut ^I32 word (sn-x) ^:mut ^I32 basis vw ^:mut ^I32 rotation 0 ^:mut ^I32 index 0 ^:mut ^I32 c 0]
+        (if (== p 1) (do (set word (sn-y)) (set basis vh)))
+        (if (== p 2) (set word (sn-dx))) (if (== p 3) (do (set word (sn-dy)) (set basis vh)))
+        (if (== p 4) (do (set word (sn-rotate)) (set rotation 1)))
+        (sd-attr nodes attrs text el word 0 raw)
+        (st-list (bytes-blob raw) basis (cells-at paint 33) rotation list)
+        (while (< c (cells-len who))
+         (do (if (== (st-descendant nodes (cells-at who c) el) 1)
+           (do (if (or (< index (cells-len list)) (and (== p 4) (> (cells-len list) 0)))
+             (let [^:mut ^I32 li index] (if (>= li (cells-len list)) (set li (- (cells-len list) 1)))
+              (cells-set positions (+ (* c 5) p) (cells-at list li)))) (set index (+ index 1)))) (set c (+ c 1))))
+        (set p (+ p 1))))))) (set el (+ el 1)))) (return 1))
+(defn ^I32 st-face [^Blobs faces ^Cells ff ^Cells fnm ^Cells ftx ^Cells declarations ^Cells ranges ^Cells paint ^I32 cp]
+ (let [^Bytes family (new-bytes) ^Cells descriptor (new-cells) ^Cells toks (new-cells) ^Cells has (new-cells)
+       ^:mut ^I32 i 0]
+  (ss-family paint family)
+  (while (< i (bytes-len family)) (do (cells-push descriptor (blob-u8 (bytes-blob family) i)) (set i (+ i 1))))
+  (cells-push descriptor 59) (pw-int descriptor (quot (cells-at paint 34) 1000000)) (cells-push descriptor 59)
+  (if (== (cells-at paint 35) 1)
+   (do (cells-push descriptor 105) (cells-push descriptor 116) (cells-push descriptor 97) (cells-push descriptor 108) (cells-push descriptor 105) (cells-push descriptor 99))
+   (if (== (cells-at paint 35) 2)
+    (do (cells-push descriptor 111) (cells-push descriptor 98) (cells-push descriptor 108) (cells-push descriptor 105) (cells-push descriptor 113) (cells-push descriptor 117) (cells-push descriptor 101))
+    (do (cells-push descriptor 110) (cells-push descriptor 111) (cells-push descriptor 114) (cells-push descriptor 109) (cells-push descriptor 97) (cells-push descriptor 108))))
+  (cells-push descriptor 59) (pw-int descriptor (quot (cells-at paint 36) 10000)) (cells-push descriptor 37)
+  (let [^Bytes bytes (new-bytes) ^:mut ^I32 k 0 ^:mut ^I32 f 0]
+   (while (< k (cells-len descriptor)) (do (bytes-push bytes (cells-at descriptor k)) (set k (+ k 1))))
+   (while (< f (blobs-len faces))
+    (do (let [^I32 declared (fm-covers declarations ranges f cp)]
+      (if (and (== declared 1) (!= (glyph-for (blobs-at faces f) cp) 0)) (cells-push has 1) (cells-push has 0))) (set f (+ f 1))))
+   (css-tokenize toks (bytes-blob bytes))
+   (return (fp-choose-drawing (bytes-blob bytes) toks ff fnm ftx has cp 400000000
+             (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells))))))
+(defn ^:pub ^I32 st-baseline [^I32 kind ^I32 size ^I32 ascent ^I32 descent ^I32 xheight]
+ (if (== kind 1) (return (vp-div (i64 xheight) (i64 2))))
+ (if (or (== kind 2) (== kind 7)) (return (vp-div (i64 (+ ascent descent)) (i64 2))))
+ (if (== kind 3) (return (vp-div (* (i64 ascent) (i64 4)) (i64 5))))
+ (if (== kind 4) (return ascent)) (if (or (== kind 5) (== kind 6)) (return descent)) (return 0))
+(defn ^I32 st-style-open [^Cells paint ^I32 mode ^I32 stroke ^:mut ^Cells tape]
+ (let [^Cells dash (new-cells)]
+  (ss-resolved-dashes paint dash)
+  (cells-push tape 25) (cells-push tape (+ 8 (cells-len dash)))
+  (cells-push tape mode) (cells-push tape stroke) (cells-push tape (cells-at paint 3))
+  (cells-push tape (cells-at paint 5)) (cells-push tape (cells-at paint 6)) (cells-push tape (cells-at paint 7))
+  (cells-push tape (cells-at paint 9)) (cells-push tape (cells-len dash)) (sa-copy dash 0 (cells-len dash) tape)) (return 0))
+(defn ^I32 st-style-close [^:mut ^Cells tape] (cells-push tape 26) (cells-push tape 0) (return 0))
+(defn ^I32 st-alpha [^Cells paint ^I32 slot ^:mut ^Cells tape]
+ (let [^:mut ^I32 intrinsic (cells-at paint (+ slot 5))]
+  (if (== intrinsic (ss-current)) (set intrinsic (cells-at paint 31)))
+  (let [^I32 alpha (vp-div (* (i64 (cells-at paint slot)) (i64 intrinsic)) (i64 65536))]
+   (if (< alpha 65536)
+    (do (cells-push tape 18) (cells-push tape 1) (cells-push tape (vp-div (* (i64 alpha) (i64 255)) (i64 65536))) (return 1))))) (return 0))
+(defn ^I32 st-rotation [^I32 angle ^I32 x ^I32 y ^:mut ^Cells local]
+ (let [^Bytes transform (new-bytes) ^Cells digits (new-cells) ^:mut ^I32 i 0]
+  (bytes-push transform 114) (bytes-push transform 111) (bytes-push transform 116) (bytes-push transform 97) (bytes-push transform 116) (bytes-push transform 101) (bytes-push transform 40)
+  (pw-real digits angle 16)
+  (while (< i (cells-len digits)) (do (bytes-push transform (cells-at digits i)) (set i (+ i 1))))
+  (bytes-push transform 41)
+  (if (== (sv-transform (bytes-blob transform) local) 0) (return 0))
+  (cells-set local 4 (* x 16)) (cells-set local 5 (* y 16))) (return 1))
+(defn ^I32 st-show [^I32 face ^I32 size ^I32 gid ^I32 x ^I32 y ^I32 angle ^I32 colour ^Cells actual ^:mut ^Cells tape]
+ (let [^Cells run (new-cells) ^Cells local (new-cells)]
+  (cells-push run gid)
+  (if (!= angle 0)
+   (do (if (== (st-rotation angle x y local) 0) (return 0)) (dl-put-transform tape local)
+       (cells-push run 0) (cells-push run 0))
+   (do (cells-push run x) (cells-push run y)))
+  (let [^I32 rx (cells-at run 1) ^I32 ry (cells-at run 2)]
+   (dl-put-text-glyph tape face size colour gid rx ry actual))
+  (if (!= angle 0) (dl-put-untransform tape))) (return 1))
+(defn ^I32 st-glyph-box [^Blob font ^I32 gid ^I32 size ^I32 advance ^I32 x ^I32 y ^I32 angle ^:mut ^Cells out]
+ (let [^Cells box (new-cells) ^Cells m (new-cells) ^I32 upem (units-per-em font) ^:mut ^I32 i 0]
+  ;; SVG2 8.10 requires the full glyph cell for text object boxes.
+  (if (<= upem 0) (return 0))
+  (cells-push box 0) (cells-push box (vp-div (* (- (i64 0) (i64 (hhea-descender font))) (i64 size) (i64 16)) (i64 upem)))
+  ;; Keep the shaped advance in LU until this single conversion; converting
+  ;; back through font units introduces an avoidable second rounding.
+  (cells-push box (* advance 16)) (cells-push box (vp-div (* (- (i64 0) (i64 (hhea-ascender font))) (i64 size) (i64 16)) (i64 upem)))
+  (if (== (st-rotation angle x y m) 0) (return 0))
+  (while (< i 4)
+   (let [^:mut ^I32 bx (cells-at box 0) ^:mut ^I32 by (cells-at box 1)]
+    (if (>= i 2) (set bx (cells-at box 2))) (if (== (rem i 2) 1) (set by (cells-at box 3)))
+    (let [^I32 tx (vp-transform m 0 bx by 0) ^I32 ty (vp-transform m 0 bx by 1)]
+     (if (or (== tx (vp-error)) (== ty (vp-error))) (return 0))
+     (if (< tx (cells-at out 0)) (cells-set out 0 tx)) (if (< ty (cells-at out 1)) (cells-set out 1 ty))
+     (if (> tx (cells-at out 2)) (cells-set out 2 tx)) (if (> ty (cells-at out 3)) (cells-set out 3 ty)))
+    (set i (+ i 1))))) (return 1))
+(defn ^I32 st-paint-pad [^Blob font ^I32 size ^Cells paint]
+ (let [^Cells extents (new-cells) ^I32 upem (units-per-em font) ^:mut ^I32 maximum 0 ^:mut ^I32 i 0
+       ^:mut ^I32 stroke 0]
+  (if (<= upem 0) (return (vp-error)))
+  (cells-push extents (bbox-x-min font)) (cells-push extents (bbox-x-max font))
+  (cells-push extents (bbox-y-min font)) (cells-push extents (bbox-y-max font))
+  (while (< i 4)
+   (let [^:mut ^I32 v (cells-at extents i)] (if (< v 0) (set v (- 0 v)))
+    (if (> v maximum) (set maximum v)) (set i (+ i 1))))
+  (if (!= (cells-at paint 2) 0)
+   (set stroke (vp-stroke-pad (cells-at paint 3) (cells-at paint 5) (cells-at paint 6) (cells-at paint 7))))
+  (if (== stroke (vp-error)) (return (vp-error)))
+  (return (vp-add (vp-div (* (i64 maximum) (i64 size) (i64 32)) (i64 upem)) stroke))))
+(defn ^I32 st-paint-glyph [^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^Cells paint ^I32 vw ^I32 vh ^Cells bounds
+                         ^Blob font ^I32 face ^I32 size ^I32 gid ^I32 x ^I32 y ^I32 angle ^I32 pad ^Cells actual ^:mut ^Cells tape]
+ (let [^Cells box (new-cells) ^Cells paint-box (new-cells) ^:mut ^I32 part 0]
+  (vp-move box (cells-at bounds 0) (cells-at bounds 1)) (vp-line box (cells-at bounds 2) (cells-at bounds 1))
+  (vp-line box (cells-at bounds 2) (cells-at bounds 3)) (vp-line box (cells-at bounds 0) (cells-at bounds 3)) (vp-close box)
+  ;; Resolve object-unit gradients with the full glyph cell, but paint beyond
+  ;; that cell: italic overhangs and stroke joins remain part of the mask.
+  (do
+   (vp-move paint-box (- (cells-at bounds 0) pad) (- (cells-at bounds 1) pad))
+   (vp-line paint-box (+ (cells-at bounds 2) pad) (- (cells-at bounds 1) pad))
+   (vp-line paint-box (+ (cells-at bounds 2) pad) (+ (cells-at bounds 3) pad))
+   (vp-line paint-box (- (cells-at bounds 0) pad) (+ (cells-at bounds 3) pad)) (vp-close paint-box))
+  (while (< part 2)
+   (let [^:mut ^I32 colour (cells-at paint (+ part 1))]
+    (if (== colour (ss-current)) (set colour (cells-at paint 0)))
+    (if (and (!= colour 0) (or (== part 0) (> (cells-at paint 3) 0)))
+     (let [^I32 opened (st-alpha paint (+ part 24) tape)]
+      (if (> colour 0)
+       (let [^Cells gradient (new-cells) ^Cells mask (new-cells) ^Cells content (new-cells)]
+        (if (== (gr-resolve nodes attrs text styles values colour vw vh box gradient) 1)
+         (do
+          ;; Invisible native text retains extraction even when a renderer treats
+          ;; soft-mask streams as painting resources rather than page content.
+          (st-style-open paint 3 -16777216 tape)
+          (if (and (== part 1) (!= (cells-at paint 1) 0))
+           (st-show face size gid x y angle -16777216 (new-cells) tape)
+           (st-show face size gid x y angle -16777216 actual tape)) (st-style-close tape)
+          (let [^Cells glyph-path (new-cells) ^Cells rotation (new-cells) ^Cells positioned-path (new-cells) ^:mut ^I32 curved 0]
+           (if (== part 1)
+            (if (== (sxp-glyph font gid size glyph-path) 1)
+             (do (st-rotation angle x y rotation)
+              (let [^:mut ^I32 command 0]
+               (while (< command (cells-len glyph-path))
+                (let [^I32 count (cells-at glyph-path (+ command 1)) ^:mut ^I32 coord 0]
+                 (cells-push positioned-path (cells-at glyph-path command)) (cells-push positioned-path count)
+                 (while (< coord count)
+                  (let [^I32 px (cells-at glyph-path (+ command 2 coord)) ^I32 py (cells-at glyph-path (+ command 3 coord))]
+                   (cells-push positioned-path (vp-transform rotation 0 px py 0)) (cells-push positioned-path (vp-transform rotation 0 px py 1))
+                   (set coord (+ coord 2)))) (set command (+ command 2 count)))))
+              (let [^Cells dashes (new-cells)]
+               (ss-resolved-dashes paint dashes)
+               (dl-put-stroke mask 0 -1 (cells-at paint 3) (cells-at paint 5) (cells-at paint 6) (cells-at paint 7)
+                              (cells-at paint 9) dashes positioned-path))
+              (set curved 1))))
+           (if (== curved 0)
+            (do (st-style-open paint part -1 mask) (st-show face size gid x y angle -1 (new-cells) mask) (st-style-close mask))))
+          (cells-push content 17) (cells-push content (+ 2 (cells-len paint-box) (cells-len gradient)))
+          (cells-push content 0) (cells-push content (cells-len paint-box)) (sa-copy paint-box 0 (cells-len paint-box) content) (sa-copy gradient 0 (cells-len gradient) content)
+          (cells-push tape 20) (cells-push tape (+ 3 (cells-len mask) (cells-len content)))
+          (cells-push tape (vp-div (i64 vw) (i64 16))) (cells-push tape (vp-div (i64 vh) (i64 16))) (cells-push tape (cells-len mask))
+          (sa-copy mask 0 (cells-len mask) tape) (sa-copy content 0 (cells-len content) tape))))
+       (do (st-style-open paint part colour tape)
+        (if (and (== part 1) (!= (cells-at paint 1) 0))
+         (st-show face size gid x y angle colour (new-cells) tape)
+         (st-show face size gid x y angle colour actual tape)) (st-style-close tape)))
+      (if (== opened 1) (do (cells-push tape 19) (cells-push tape 0))))) (set part (+ part 1))))) (return 0))
+(defn ^I32 st-render [^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^Cells offsets ^Cells computed ^Cells cps
+                     ^Cells glyphs ^Blobs faces ^I32 vw ^I32 vh ^:mut ^Cells tape]
+ (let [^:mut ^I32 at 0 ^:mut ^I32 last-character -1 ^Cells boxes (new-cells) ^:mut ^I32 el 0]
+  ;; A paint server's object box belongs to its text content element, across
+  ;; chunks and descendant tspans, rather than restarting at each glyph.
+  (while (< el (node-count nodes))
+   (do (cells-push boxes 134217728) (cells-push boxes 134217728) (cells-push boxes -134217728) (cells-push boxes -134217728) (set el (+ el 1))))
+  (while (< at (cells-len glyphs))
+   (let [^Cells box (new-cells) ^I32 key (cells-at glyphs at) ^I32 face (- (quot key 65536) 1)
+         ^:mut ^I32 ancestor (cells-at glyphs (+ at 5))]
+    (cells-push box 134217728) (cells-push box 134217728) (cells-push box -134217728) (cells-push box -134217728)
+    (if (== (st-glyph-box (blobs-at faces face) (rem key 65536) (cells-at glyphs (+ at 1)) (cells-at glyphs (+ at 6))
+                 (cells-at glyphs (+ at 2)) (cells-at glyphs (+ at 3)) (cells-at glyphs (+ at 4)) box) 0) (return 0))
+    (while (>= ancestor 0)
+     (do (let [^:mut ^I32 f 0]
+      (while (< f 4)
+       (do (if (or (and (< f 2) (< (cells-at box f) (cells-at boxes (+ (* ancestor 4) f))))
+                   (and (>= f 2) (> (cells-at box f) (cells-at boxes (+ (* ancestor 4) f)))))
+            (cells-set boxes (+ (* ancestor 4) f) (cells-at box f))) (set f (+ f 1)))))
+      (set ancestor (node-at nodes ancestor (nf-parent))))) (set at (+ at 9))))
+  (set at 0)
+  (while (< at (cells-len glyphs))
+   (do (if (> (cells-len tape) 1048576) (return 0))
+   (let [^I32 key (cells-at glyphs at) ^I32 face (- (quot key 65536) 1) ^I32 owner (cells-at glyphs (+ at 5))
+         ^Cells paint (new-cells) ^Cells box (new-cells) ^Cells actual (new-cells) ^:mut ^I32 paint-owner owner ^:mut ^I32 pad 0]
+    (st-style offsets computed owner paint)
+    (if (== (cells-at paint 11) 0)
+     (do
+    ;; An inherited paint reference uses the ancestor text element's object box.
+    (while (and (> paint-owner 0) (and (== (cells-at styles (+ (* (+ (* paint-owner (ss-stride)) 1) 6) 5)) 0)
+                                     (>= (cells-at offsets (node-at nodes paint-owner (nf-parent))) 0)))
+     (set paint-owner (node-at nodes paint-owner (nf-parent))))
+    (sa-copy boxes (* paint-owner 4) 4 box)
+    (set pad (st-paint-pad (blobs-at faces face) (cells-at glyphs (+ at 1)) paint))
+    (if (== pad (vp-error)) (return 0))
+    (cells-push tape 23) (cells-push tape 5) (cells-push tape (cells-at box 0)) (cells-push tape (cells-at box 1))
+    (cells-push tape (- (cells-at box 2) (cells-at box 0))) (cells-push tape (- (cells-at box 3) (cells-at box 1))) (cells-push tape pad)
+    (let [^I32 character (cells-at glyphs (+ at 7)) ^I32 limit (cells-at glyphs (+ at 8))]
+     (if (!= character last-character) (sa-copy cps character (- limit character) actual))
+     (set last-character character))
+    (st-paint-glyph nodes attrs text styles values paint vw vh box (blobs-at faces face) face (cells-at glyphs (+ at 1)) (rem key 65536)
+                    (cells-at glyphs (+ at 2)) (cells-at glyphs (+ at 3)) (cells-at glyphs (+ at 4)) pad actual tape)
+    (cells-push tape 24) (cells-push tape 0))) (set at (+ at 9)))))
+  ) (return 1))
+(defn ^I32 st-bidi-open [^Cells paint ^:mut ^Cells vtext]
+ (let [^I32 kind (cells-at paint 42) ^I32 rtl (cells-at paint 38)]
+  (if (or (== kind 4) (== kind 5)) (cells-push vtext (+ 8294 rtl)))
+  (if (or (== kind 1) (== kind 5)) (cells-push vtext (+ 8237 rtl)))
+  (if (== kind 3) (cells-push vtext (+ 8234 rtl)))) (return 0))
+(defn ^I32 st-bidi-close [^Cells paint ^:mut ^Cells vtext]
+ (let [^I32 kind (cells-at paint 42)]
+  (if (or (== kind 3) (or (== kind 1) (== kind 5))) (cells-push vtext 8236))
+  (if (or (== kind 4) (== kind 5)) (cells-push vtext 8297))) (return 0))
+(defn ^:pub ^I32 st-bidi-levels [^Cells nodes ^Cells who ^I32 start ^Cells offsets ^Cells computed ^Cells chunk ^I32 root ^Cells parent ^:mut ^Cells levels]
+ (let [^Cells vtext (new-cells) ^Cells char-map (new-cells) ^Cells live (new-cells) ^Cells all-levels (new-cells)
+       ^:mut ^I32 i 0 ^:mut ^I32 plaintext 0]
+  (if (== (cells-at parent 42) 2) (set plaintext 1))
+  (st-bidi-open parent vtext)
+  (while (< i (cells-len chunk))
+   (let [^Cells reverse (new-cells) ^Cells chain (new-cells) ^:mut ^I32 el (cells-at who (+ start i)) ^:mut ^I32 common 0]
+    (while (and (>= el 0) (!= el root))
+     (do (if (>= (cells-at offsets el) 0) (cells-push reverse el)) (set el (node-at nodes el (nf-parent)))))
+    (let [^:mut ^I32 r (- (cells-len reverse) 1)]
+     (while (>= r 0) (do (cells-push chain (cells-at reverse r)) (set r (- r 1)))))
+    (while (and (< common (cells-len live)) (and (< common (cells-len chain)) (== (cells-at live common) (cells-at chain common)))) (set common (+ common 1)))
+    (let [^:mut ^I32 closing (- (cells-len live) 1)]
+     (while (>= closing common)
+      (let [^Cells paint (new-cells)] (st-style offsets computed (cells-at live closing) paint) (st-bidi-close paint vtext) (set closing (- closing 1)))))
+    (cells-drop live common)
+    (while (< common (cells-len chain))
+     (let [^Cells paint (new-cells) ^I32 opening (cells-at chain common)]
+      (st-style offsets computed opening paint) (st-bidi-open paint vtext) (cells-push live opening) (set common (+ common 1))))
+    (if (> (cells-len vtext) 131072) (return 0))
+    (cells-push char-map (cells-len vtext)) (cells-push vtext (cells-at chunk i)) (set i (+ i 1))))
+  (let [^:mut ^I32 closing-last (- (cells-len live) 1)]
+   (while (>= closing-last 0)
+    (let [^Cells paint-last (new-cells)] (st-style offsets computed (cells-at live closing-last) paint-last) (st-bidi-close paint-last vtext) (set closing-last (- closing-last 1)))))
+  (st-bidi-close parent vtext)
+  (pa-bidi-levels vtext (cells-at parent 38) plaintext 0 (new-cells) all-levels (new-cells) (new-cells) (new-cells) (new-cells)
+                  (new-cells) (new-cells) (new-cells) (new-cells) (new-cells))
+  (set i 0)
+  (while (< i (cells-len char-map)) (do (cells-push levels (cells-at all-levels (cells-at char-map i))) (set i (+ i 1))))) (return 1))
+(defn ^:pub ^I32 st-content [^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^I32 root ^Cells parent ^I32 vw ^I32 vh
+                            ^:mut ^Cells offsets ^:mut ^Cells computed ^:mut ^Cells cps ^:mut ^Cells who ^:mut ^Cells positions]
+ (let [^Cells raw (new-cells) ^Cells owners (new-cells) ^Cells spaces (new-cells) ^:mut ^I32 i 0]
+  (while (< i (node-count nodes)) (do (cells-push offsets -1) (set i (+ i 1))))
+  (if (== (st-gather nodes attrs text styles values root parent 0 0 raw owners offsets computed spaces) 0) (return 0))
+  (st-whitespace raw owners offsets computed spaces cps who)
+  (st-position-lists nodes attrs text who offsets computed vw vh positions)) (return 1))
+(defn ^:pub ^I32 st-layout-mode [^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^I32 root ^Cells parent ^I32 vw ^I32 vh
+                           ^Blobs faces ^Cells fontdata ^:mut ^Cells uni ^:mut ^Cells wc ^:mut ^Cells pd ^I32 silhouette ^:mut ^Cells tape]
+ (if (or (== (blobs-len faces) 0) (== (cells-len fontdata) 0)) (return 1))
+ (let [^Cells offsets (new-cells) ^Cells computed (new-cells)
+       ^Cells cps (new-cells) ^Cells who (new-cells) ^Cells positions (new-cells)
+       ^Cells ff (new-cells) ^Cells fnm (new-cells) ^Cells ftx (new-cells) ^Cells cover (new-cells) ^Cells ranges (new-cells)
+       ^Cells glyphs (new-cells) ^Cells memo (new-cells) ^:mut ^I32 fi 0 ^:mut ^I32 cursor 0 ^:mut ^I32 start 0 ^:mut ^I32 x 0 ^:mut ^I32 y 0 ^:mut ^I32 line-origin 0]
+  (if (== (st-content nodes attrs text styles values root parent vw vh offsets computed cps who positions) 0) (return 0))
+  (if (== silhouette 1)
+   (let [^:mut ^I32 style-at 0]
+    (while (< style-at (cells-len computed))
+     (do (cells-set computed (+ style-at 2) -1) (cells-set computed (+ style-at 3) 0)
+         (cells-set computed (+ style-at 25) 65536) (cells-set computed (+ style-at 30) 65536)
+         (set style-at (+ style-at 1 (cells-at computed style-at)))))))
+  (set cursor (st-part fontdata cursor ff)) (set cursor (st-part fontdata cursor fnm)) (set cursor (st-part fontdata cursor ftx))
+  (set cursor (st-part fontdata cursor cover)) (st-part fontdata cursor ranges)
+  (tf-memo-init memo 0 (blobs-len faces)) (set fi 0)
+  (while (< fi (blobs-len faces)) (do (cells-set memo (+ 2 fi) (units-per-em (blobs-at faces fi))) (set fi (+ fi 1))))
+  (while (< start (cells-len cps))
+   (if (== (cells-at cps start) 10)
+    (let [^Cells break-style (new-cells)]
+     (st-style offsets computed (cells-at who start) break-style)
+     (set x line-origin) (set y (+ y (vp-div (* (i64 (cells-at break-style 33)) (i64 6)) (i64 80))))
+     (set start (+ start 1)))
+   (let [^:mut ^I32 end (+ start 1) ^Cells chunk (new-cells) ^Cells chface (new-cells) ^Cells sizes (new-cells)
+         ^Cells paint (new-cells) ^Cells levels (new-cells) ^Cells scripts (new-cells) ^Cells buf (new-cells)
+         ^:mut ^I32 suppress-ligatures 0 ^Cells glevels (new-cells) ^Cells order (new-cells) ^Cells gx (new-cells) ^Cells gy (new-cells)
+         ^:mut ^I32 c start ^:mut ^I32 g 0 ^:mut ^I32 width 0 ^:mut ^I32 pen 0 ^:mut ^I32 shift 0 ^:mut ^I32 last-cluster -1 ^:mut ^I32 cluster-origin 0 ^:mut ^I32 minimum 134217728 ^:mut ^I32 maximum -134217728]
+    (while (and (< end (cells-len cps)) (and (!= (cells-at cps end) 10) (== (st-chunk positions end) 0))) (set end (+ end 1)))
+    (while (< c end)
+     (do (st-style offsets computed (cells-at who c) paint)
+      (let [^:mut ^I32 cp (cells-at cps c) ^:mut ^I32 face 0]
+       (if (== cp 9) (set cp 32)) (set face (st-face faces ff fnm ftx cover ranges paint cp))
+       (if (< face 0) (set face 0)) (cells-push chunk cp) (cells-push chface face)
+       (cells-push sizes (vp-div (i64 (cells-at paint 33)) (i64 16)))) (set c (+ c 1))))
+    (st-style offsets computed (cells-at who start) paint)
+    (if (== (st-bidi-levels nodes who start offsets computed chunk root parent levels) 0) (return 0))
+    (tp-script-runs chunk scripts)
+    (let [^:mut ^I32 pc start]
+     (while (< pc end)
+      (do (st-style offsets computed (cells-at who pc) paint)
+       (if (or (!= (cells-at who pc) (cells-at who start))
+                (or (!= (cells-at paint 43) 0) (!= (cells-at sizes (- pc start)) (cells-at sizes 0)))) (set suppress-ligatures 1))
+       (set pc (+ pc 1)))))
+    (let [^I32 psize (cells-at sizes 0)]
+     (tp-para-shape-config faces memo chunk levels scripts chface sizes psize buf pd wc (new-cells) suppress-ligatures))
+    (pa-unicode-faced chunk buf uni)
+    (while (< g (sh-buffer-len buf))
+     (do (if (== (cells-at sizes (sh-cluster-at buf g)) 0)
+       (do (cells-set buf (+ (* g 12) 3) 0) (cells-set buf (+ (* g 12) 4) 0) (cells-set buf (+ (* g 12) 5) 0)))
+      (cells-push glevels (cells-at levels (sh-cluster-at buf g))) (cells-push gx 0) (cells-push gy 0) (set g (+ g 1))))
+    (bd-reorder glevels order 0 (sh-buffer-len buf))
+    (set g 0)
+    (while (< g (cells-len order))
+     (let [^I32 gi (cells-at order g) ^I32 cl (sh-cluster-at buf gi) ^I32 character (+ start cl)]
+      (st-style offsets computed (cells-at who character) paint)
+      (if (!= cl last-cluster)
+       (do (set pen (vp-add pen (vp-div (i64 (cells-at positions (+ (* character 5) 2))) (i64 16))))
+           (set shift (vp-add shift (vp-div (i64 (cells-at positions (+ (* character 5) 3))) (i64 16)))) (set last-cluster cl) (set cluster-origin pen)))
+      (if (== (cells-at cps character) 9)
+       (let [^I32 tab-key (sh-glyph-at buf gi) ^I32 tab-face (- (quot tab-key 65536) 1)
+             ^Blob tab-font (blobs-at faces tab-face) ^I32 tab-upem (units-per-em tab-font)
+             ^I32 tab-width (* 8 (vp-div (* (i64 (advance tab-font (glyph-for tab-font 32))) (i64 (cells-at sizes cl))) (i64 tab-upem)))]
+        (if (> tab-width 0)
+         (let [^:mut ^I32 phase (rem pen tab-width)] (if (< phase 0) (set phase (+ phase tab-width)))
+          (cells-set buf (+ (* gi 12) 3) (- tab-width phase))))))
+      (cells-set gx gi (+ pen (sh-x-offset-at buf gi))) (cells-set gy gi (- shift (sh-y-offset-at buf gi)))
+      (set pen (vp-add pen (sh-advance-at buf gi)))
+      (let [^:mut ^I32 cluster-end 0]
+       (if (== (+ g 1) (cells-len order)) (set cluster-end 1)
+        (if (!= (sh-cluster-at buf (cells-at order (+ g 1))) cl) (set cluster-end 1)))
+       (if (== cluster-end 1)
+        (let [^:mut ^I32 absorbed (+ cl 1) ^I32 span-end (pa-span buf gi (cells-len chunk))]
+         (set pen (vp-add pen (vp-div (i64 (cells-at paint 43)) (i64 16))))
+         (if (== (cells-at cps character) 32) (set pen (vp-add pen (vp-div (i64 (cells-at paint 44)) (i64 16)))))
+         (if (< cluster-origin minimum) (set minimum cluster-origin)) (if (< pen minimum) (set minimum pen))
+         (if (> cluster-origin maximum) (set maximum cluster-origin)) (if (> pen maximum) (set maximum pen))
+         ;; Offsets for middle characters of a ligature accumulate at the
+         ;; next typographic character (SVG2 text positioning rules).
+         (while (< absorbed span-end)
+          (do (set pen (vp-add pen (vp-div (i64 (cells-at positions (+ (* (+ start absorbed) 5) 2))) (i64 16))))
+              (set shift (vp-add shift (vp-div (i64 (cells-at positions (+ (* (+ start absorbed) 5) 3))) (i64 16))))
+              (set absorbed (+ absorbed 1)))))))
+      (set g (+ g 1))))
+    (set width pen)
+    (if (!= (cells-at positions (* start 5)) (vp-error)) (do (set x (vp-div (i64 (cells-at positions (* start 5))) (i64 16))) (set line-origin x)))
+    (if (!= (cells-at positions (+ (* start 5) 1)) (vp-error)) (set y (vp-div (i64 (cells-at positions (+ (* start 5) 1))) (i64 16))))
+    (st-style offsets computed (cells-at who start) paint)
+    (let [^:mut ^I32 anchor 0 ^I32 initial (vp-div (i64 (cells-at positions (+ (* start 5) 2))) (i64 16))]
+     (if (>= maximum minimum) (set anchor (st-anchor-bounds (cells-at paint 37) (cells-at paint 38) initial minimum maximum)))
+     (set g 0)
+     (while (< g (sh-buffer-len buf))
+      (let [^I32 cluster (sh-cluster-at buf g) ^I32 character (+ start cluster) ^I32 size (cells-at sizes cluster)
+            ^I32 key (sh-glyph-at buf g) ^I32 face (- (quot key 65536) 1)
+            ^:mut ^I32 baseline 0 ^:mut ^I32 kind 0]
+       (st-style offsets computed (cells-at who character) paint)
+       (set kind (cells-at paint 40)) (if (== kind 0) (set kind (cells-at paint 39)))
+       (let [^Blob font (blobs-at faces face) ^I32 upem (units-per-em font)]
+        (if (> upem 0)
+         (set baseline (st-baseline kind size
+          (vp-div (* (i64 (hhea-ascender font)) (i64 size)) (i64 upem))
+          (vp-div (* (i64 (hhea-descender font)) (i64 size)) (i64 upem))
+          (vp-div (* (i64 (x-height font)) (i64 size)) (i64 upem))))))
+       (if (and (> size 0) (== (sh-hidden-at buf g) 0))
+        (do (cells-push glyphs key) (cells-push glyphs size)
+         (cells-push glyphs (+ x anchor (cells-at gx g))) (cells-push glyphs (+ y baseline (cells-at gy g)))
+         (cells-push glyphs (cells-at positions (+ (* character 5) 4))) (cells-push glyphs (cells-at who character))
+         (cells-push glyphs (sh-advance-at buf g)) (cells-push glyphs character)
+         (let [^I32 chunk-characters (cells-len chunk)]
+          (cells-push glyphs (+ start (pa-span buf g chunk-characters))))))
+       (set g (+ g 1))))
+     )
+    (set x (+ x width)) (set y (+ y shift)) (set start end))))
+  (return (st-render nodes attrs text styles values offsets computed cps glyphs faces vw vh tape))))
+
+(defn ^:pub ^I32 st-layout [^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^I32 root ^Cells parent ^I32 vw ^I32 vh
+                           ^Blobs faces ^Cells fontdata ^:mut ^Cells uni ^:mut ^Cells wc ^:mut ^Cells pd ^:mut ^Cells tape]
+ (return (st-layout-mode nodes attrs text styles values root parent vw vh faces fontdata uni wc pd 0 tape)))

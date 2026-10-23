@@ -75,7 +75,39 @@ public static class Svgdata {
         108, 105, 112, 45, 112, 97, 116, 104, 97, 114, 105, 97, 45, 108, 97, 98,
         101, 108, 114, 111, 108, 101, 112, 114, 101, 115, 101, 110, 116, 97, 116, 105,
         111, 110, 105, 109, 103, 97, 114, 105, 97, 45, 104, 105, 100, 100, 101, 110,
-        116, 114, 117, 101
+        116, 114, 117, 101, 116, 101, 120, 116, 116, 115, 112, 97, 110, 116, 101, 120,
+        116, 80, 97, 116, 104, 100, 120, 100, 121, 116, 101, 120, 116, 45, 97, 110,
+        99, 104, 111, 114, 115, 116, 97, 114, 116, 109, 105, 100, 100, 108, 101, 101,
+        110, 100, 100, 105, 114, 101, 99, 116, 105, 111, 110, 108, 116, 114, 114, 116,
+        108, 100, 111, 109, 105, 110, 97, 110, 116, 45, 98, 97, 115, 101, 108, 105,
+        110, 101, 97, 108, 105, 103, 110, 109, 101, 110, 116, 45, 98, 97, 115, 101,
+        108, 105, 110, 101, 97, 108, 112, 104, 97, 98, 101, 116, 105, 99, 97, 117,
+        116, 111, 98, 97, 115, 101, 108, 105, 110, 101, 99, 101, 110, 116, 114, 97,
+        108, 104, 97, 110, 103, 105, 110, 103, 116, 101, 120, 116, 45, 98, 101, 102,
+        111, 114, 101, 45, 101, 100, 103, 101, 116, 101, 120, 116, 45, 97, 102, 116,
+        101, 114, 45, 101, 100, 103, 101, 116, 101, 120, 116, 45, 116, 111, 112, 116,
+        101, 120, 116, 45, 98, 111, 116, 116, 111, 109, 105, 100, 101, 111, 103, 114,
+        97, 112, 104, 105, 99, 109, 97, 116, 104, 101, 109, 97, 116, 105, 99, 97,
+        108, 102, 111, 110, 116, 45, 102, 97, 109, 105, 108, 121, 102, 111, 110, 116,
+        45, 115, 105, 122, 101, 102, 111, 110, 116, 45, 119, 101, 105, 103, 104, 116,
+        102, 111, 110, 116, 45, 115, 116, 121, 108, 101, 102, 111, 110, 116, 45, 115,
+        116, 114, 101, 116, 99, 104, 110, 111, 114, 109, 97, 108, 98, 111, 108, 100,
+        98, 111, 108, 100, 101, 114, 108, 105, 103, 104, 116, 101, 114, 105, 116, 97,
+        108, 105, 99, 111, 98, 108, 105, 113, 117, 101, 99, 111, 110, 100, 101, 110,
+        115, 101, 100, 101, 120, 112, 97, 110, 100, 101, 100, 119, 104, 105, 116, 101,
+        45, 115, 112, 97, 99, 101, 112, 114, 101, 112, 114, 101, 45, 119, 114, 97,
+        112, 112, 114, 101, 45, 108, 105, 110, 101, 98, 114, 101, 97, 107, 45, 115,
+        112, 97, 99, 101, 115, 110, 111, 119, 114, 97, 112, 115, 112, 97, 99, 101,
+        100, 101, 102, 97, 117, 108, 116, 112, 114, 101, 115, 101, 114, 118, 101, 117,
+        110, 105, 99, 111, 100, 101, 45, 98, 105, 100, 105, 98, 105, 100, 105, 45,
+        111, 118, 101, 114, 114, 105, 100, 101, 101, 109, 98, 101, 100, 105, 115, 111,
+        108, 97, 116, 101, 105, 115, 111, 108, 97, 116, 101, 45, 111, 118, 101, 114,
+        114, 105, 100, 101, 112, 108, 97, 105, 110, 116, 101, 120, 116, 108, 101, 116,
+        116, 101, 114, 45, 115, 112, 97, 99, 105, 110, 103, 119, 111, 114, 100, 45,
+        115, 112, 97, 99, 105, 110, 103, 119, 104, 105, 116, 101, 45, 115, 112, 97,
+        99, 101, 45, 99, 111, 108, 108, 97, 112, 115, 101, 112, 114, 101, 115, 101,
+        114, 118, 101, 45, 98, 114, 101, 97, 107, 115, 112, 114, 101, 115, 101, 114,
+        118, 101, 45, 115, 112, 97, 99, 101, 115
     };
     public static readonly int[] SdRows = new int[] {
         0, 3, 3, 26, 29, 28, 57, 36, 93, 29, 122, 3, 125, 5, 130, 3,
@@ -97,7 +129,14 @@ public static class Svgdata {
         874, 13, 887, 17, 904, 14, 918, 17, 935, 12, 947, 3, 950, 6, 956, 7,
         963, 4, 967, 6, 973, 10, 983, 12, 995, 2, 997, 2, 999, 2, 1001, 19,
         1020, 4, 1024, 9, 1033, 13, 1046, 9, 1055, 9, 1064, 10, 1074, 4, 1078, 12,
-        1090, 3, 1093, 11, 1104, 4
+        1090, 3, 1093, 11, 1104, 4, 1108, 4, 1112, 5, 1117, 8, 1125, 2, 1127, 2,
+        1129, 11, 1140, 5, 1145, 6, 1151, 3, 1154, 9, 1163, 3, 1166, 3, 1169, 17,
+        1186, 18, 1204, 10, 1214, 4, 1218, 8, 1226, 7, 1233, 7, 1240, 16, 1256, 15,
+        1271, 8, 1279, 11, 1290, 11, 1301, 12, 1313, 11, 1324, 9, 1333, 11, 1344, 10,
+        1354, 12, 1366, 6, 1372, 4, 1376, 6, 1382, 7, 1389, 6, 1395, 7, 1402, 9,
+        1411, 8, 1419, 11, 1430, 3, 1433, 8, 1441, 8, 1449, 12, 1461, 6, 1467, 5,
+        1472, 7, 1479, 8, 1487, 12, 1499, 13, 1512, 5, 1517, 7, 1524, 16, 1540, 9,
+        1549, 14, 1563, 12, 1575, 20, 1595, 15, 1610, 15
     };
     public static int SnSvg() {
         return 0;
@@ -695,5 +734,176 @@ public static class Svgdata {
     }
     public static int SnTrue() {
         return 154;
+    }
+    public static int SnText() {
+        return 155;
+    }
+    public static int SnTspan() {
+        return 156;
+    }
+    public static int SnTextPath() {
+        return 157;
+    }
+    public static int SnDx() {
+        return 158;
+    }
+    public static int SnDy() {
+        return 159;
+    }
+    public static int SnTextAnchor() {
+        return 160;
+    }
+    public static int SnStart() {
+        return 161;
+    }
+    public static int SnMiddle() {
+        return 162;
+    }
+    public static int SnEnd() {
+        return 163;
+    }
+    public static int SnDirection() {
+        return 164;
+    }
+    public static int SnLtr() {
+        return 165;
+    }
+    public static int SnRtl() {
+        return 166;
+    }
+    public static int SnDominantBaseline() {
+        return 167;
+    }
+    public static int SnAlignmentBaseline() {
+        return 168;
+    }
+    public static int SnAlphabetic() {
+        return 169;
+    }
+    public static int SnBaseline() {
+        return 171;
+    }
+    public static int SnCentral() {
+        return 172;
+    }
+    public static int SnHanging() {
+        return 173;
+    }
+    public static int SnTextBeforeEdge() {
+        return 174;
+    }
+    public static int SnTextAfterEdge() {
+        return 175;
+    }
+    public static int SnTextTop() {
+        return 176;
+    }
+    public static int SnTextBottom() {
+        return 177;
+    }
+    public static int SnIdeographic() {
+        return 178;
+    }
+    public static int SnMathematical() {
+        return 179;
+    }
+    public static int SnFontFamily() {
+        return 180;
+    }
+    public static int SnFontSize() {
+        return 181;
+    }
+    public static int SnFontWeight() {
+        return 182;
+    }
+    public static int SnFontStyle() {
+        return 183;
+    }
+    public static int SnFontStretch() {
+        return 184;
+    }
+    public static int SnNormal() {
+        return 185;
+    }
+    public static int SnBold() {
+        return 186;
+    }
+    public static int SnBolder() {
+        return 187;
+    }
+    public static int SnLighter() {
+        return 188;
+    }
+    public static int SnItalic() {
+        return 189;
+    }
+    public static int SnOblique() {
+        return 190;
+    }
+    public static int SnCondensed() {
+        return 191;
+    }
+    public static int SnExpanded() {
+        return 192;
+    }
+    public static int SnWhiteSpace() {
+        return 193;
+    }
+    public static int SnPre() {
+        return 194;
+    }
+    public static int SnPreWrap() {
+        return 195;
+    }
+    public static int SnPreLine() {
+        return 196;
+    }
+    public static int SnBreakSpaces() {
+        return 197;
+    }
+    public static int SnNowrap() {
+        return 198;
+    }
+    public static int SnSpace() {
+        return 199;
+    }
+    public static int SnDefault() {
+        return 200;
+    }
+    public static int SnPreserve() {
+        return 201;
+    }
+    public static int SnUnicodeBidi() {
+        return 202;
+    }
+    public static int SnBidiOverride() {
+        return 203;
+    }
+    public static int SnEmbed() {
+        return 204;
+    }
+    public static int SnIsolate() {
+        return 205;
+    }
+    public static int SnIsolateOverride() {
+        return 206;
+    }
+    public static int SnPlaintext() {
+        return 207;
+    }
+    public static int SnLetterSpacing() {
+        return 208;
+    }
+    public static int SnWordSpacing() {
+        return 209;
+    }
+    public static int SnWhiteSpaceCollapse() {
+        return 210;
+    }
+    public static int SnPreserveBreaks() {
+        return 211;
+    }
+    public static int SnPreserveSpaces() {
+        return 212;
     }
 }

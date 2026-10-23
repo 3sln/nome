@@ -2735,15 +2735,15 @@ func (e *Engine) Project(d *Document, m Medium) *Projection {
 		settled:   port.CellsAt(info, projloop.PjInfoSettled()) == 1,
 	}
 	if emitfile.EfSvgRequest(imgs, d.cssImageTable()) == 1 {
-		p.prepareSVG(e, d)
+		p.prepareSVG(e, d, faces, fdesc, fspan)
 	}
 	return p
 }
 
-func (p *Projection) prepareSVG(e *Engine, d *Document) {
+func (p *Projection) prepareSVG(e *Engine, d *Document, faces [][]byte, fdesc []byte, fspan *port.Cells) {
 	paint := p.paintInputs(e, d)
 	pictures, bgbase := d.emissionPictures(e)
 	emitfile.EfSvgProject(paint.steps, paint.colours, paint.borders, paint.radii,
 		paint.images, paint.lattice, paint.index, p.placed, p.windows, p.frags,
-		p.texts, p.runs, p.mode, p.geo, p.Pages(), pictures, bgbase, paint.tags, p.svg)
+		p.texts, p.runs, p.mode, p.geo, p.Pages(), pictures, bgbase, paint.tags, faces, fdesc, fspan, p.uni, p.svg)
 }

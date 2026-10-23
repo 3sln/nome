@@ -2,7 +2,10 @@
 ;; at the keys ef-picture-keys requests and the existing SPEC 5.6 tables.
 ;; Codecs, URL parsing, resource ordering and the whole PDF sequence are kin's.
 (ns nome.emitfile
-  (:require [nome.svgalternative :refer [sl-prepare sl-apply]]
+  (:require [nome.svgtext :refer [st-font-pack]]
+            [nome.textfaces :refer [tf-face-set]]
+            [nome.shape :refer [sh-pos-digest-start]]
+            [nome.svgalternative :refer [sl-prepare sl-apply]]
             [nome.lang :refer [I32 I64 Blob Blobs Cells Bytes new-cells new-bytes
                               bytes-push bytes-blob blobs-at blobs-len i32 i64]]
             [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop blob-len blob-u8]]
@@ -319,14 +322,18 @@
   (if (== (pf-has-vector imgs) 1) (return 1)) (return (pf-cimg-vector cimg)))
 (defn ^:pub ^I32 ef-svg-project [^Cells steps ^Cells colours ^Cells borders ^Cells radii
                                  ^Cells paintimages ^Cells lattice ^Cells paintindex ^Cells placed ^Cells windows ^Cells frags
-                                 ^Cells texts ^Cells runs ^I32 mode ^Cells geo ^I32 pages ^Blobs pictures ^I32 bgbase ^Cells tags ^:mut ^Cells prepared]
+                                 ^Cells texts ^Cells runs ^I32 mode ^Cells geo ^I32 pages ^Blobs pictures ^I32 bgbase ^Cells tags ^Blobs faces ^Blob fdesc ^Cells fspan ^:mut ^Cells uni ^:mut ^Cells prepared]
   (cells-drop prepared 0)
-  (let [^:mut ^I32 page 0]
+  (let [^:mut ^I32 page 0 ^Cells ff (new-cells) ^Cells fnm (new-cells) ^Cells ftx (new-cells)
+        ^Cells cover (new-cells) ^Cells ranges (new-cells) ^Cells memo (new-cells) ^Cells fontdata (new-cells)
+        ^Cells wc (new-cells) ^Cells pd (new-cells)]
+    (tf-face-set faces fdesc fspan 0 ff fnm ftx cover ranges memo)
+    (st-font-pack ff fnm ftx cover ranges fontdata) (sh-pos-digest-start pd (blobs-len faces))
     (while (< page pages)
       (let [^Cells tape (new-cells)]
         (ep-tagged-page-tape steps placed windows frags colours borders radii texts runs paintimages lattice page mode
                             (new-cells) (new-cells) tape paintindex geo tags)
-        (si-project tape pictures bgbase prepared) (set page (+ page 1)))))
+        (si-project faces fontdata uni wc pd tape pictures bgbase prepared) (set page (+ page 1)))))
   (sl-prepare pictures prepared) (return 0))
 
 (defn ^:pub ^I32 ef-emit [^Cells steps ^Cells colours ^Cells borders ^Cells radii

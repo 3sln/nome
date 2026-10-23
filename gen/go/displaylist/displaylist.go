@@ -362,6 +362,9 @@ func DlGlyphColour(tape *port.Cells, at int32) int32 {
 }
 
 func DlGlyphCount(tape *port.Cells, at int32) int32 {
+	if DlOp(tape, at) == 29 {
+		return 1
+	}
 	return (DlLen(tape, at) - 4) / 3
 }
 
@@ -941,4 +944,19 @@ func DlImageGeometry() int32 {
 
 func DlImageGeometryEnd() int32 {
 	return 24
+}
+
+func DlPutTextGlyph(tape *port.Cells, font int32, size int32, colour int32, gid int32, x int32, y int32, actual *port.Cells) int32 {
+	port.CellsPush(tape, 29)
+	port.CellsPush(tape, 8+port.CellsLen(actual))
+	port.CellsPush(tape, font)
+	port.CellsPush(tape, size)
+	port.CellsPush(tape, 0)
+	port.CellsPush(tape, colour)
+	port.CellsPush(tape, gid)
+	port.CellsPush(tape, x)
+	port.CellsPush(tape, y)
+	port.CellsPush(tape, port.CellsLen(actual))
+	dlCopy(actual, tape)
+	return 0
 }

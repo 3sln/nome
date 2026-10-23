@@ -846,7 +846,7 @@ public sealed class Document {
 
     /// <summary>SPEC 5.6's face table (D1054): every face's descriptor text
     /// concatenated, with a start and a length a face into it.</summary>
-    private byte[] FaceTable(nome.Port.Cells fspan) {
+    internal byte[] FaceTable(nome.Port.Cells fspan) {
         var fdesc = new System.Collections.Generic.List<byte>();
         foreach (var f in faces) {
             byte[] d = System.Text.Encoding.UTF8.GetBytes(f.Descr);

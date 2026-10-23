@@ -1,0 +1,20 @@
+<!doctype html><meta charset="utf-8"><base href="/svginput/"><html lang="en"><title>SVG text probes</title><style>
+@page{size:640px 480px;margin:0}@font-face{font-family:Acceptance;src:url(../fonts/LiberationSansBold.ttf)}
+body{margin:0;font:16px Acceptance}svg{display:block;font-family:Acceptance;font-size:24px} .label{fill:#1248aa}
+</style><svg width="640" height="480" aria-label="Text layout probes">
+<defs><linearGradient id="textgrad"><stop stop-color="#ef2030"/><stop offset="1" stop-color="#2040ef"/></linearGradient>
+<clipPath id="letters"><text x="330" y="440" font-size="44">CLIP</text></clipPath></defs>
+<text x="20" y="40" class="label">Positioned text</text>
+<text x="20" y="85">A<tspan dx="8" fill="#b02030">BC</tspan><tspan x="180" y="85">New chunk</tspan></text>
+<text x="30 80 130 180" y="130" rotate="0 10 -10 0">LIST</text>
+<text x="310" y="180" text-anchor="middle">Centered label</text>
+<text x="610" y="220" text-anchor="end">End label</text>
+<text x="20" y="270" dominant-baseline="middle">Middle baseline</text>
+<text x="330" y="270" dominant-baseline="hanging">Hanging baseline</text>
+<text x="20" y="325" xml:space="preserve"> A  B C </text>
+<text x="330" y="325" style="white-space:normal">  D   E F  </text>
+<text x="20" y="380" fill="url(#textgrad)" font-size="36">Gradient</text>
+<text x="330" y="380" fill="none" stroke="#1248aa" stroke-width="1.5" font-size="36">Stroke</text>
+<text x="20" y="440" font-size="36" fill="none" stroke="url(#textgrad)" stroke-width="1.5">Paint</text>
+<rect x="320" y="395" width="200" height="60" fill="#1248aa" clip-path="url(#letters)"/>
+</svg>

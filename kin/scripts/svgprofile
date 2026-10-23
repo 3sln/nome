@@ -34,6 +34,18 @@ for name,part,level,ua in [('ua',0,0,1),('2a',2,2,0),('2a-ua',2,2,1),('2b',2,0,0
  pdf=render(main,'compositing-'+name,profile(part,level,ua),complete=name!='2b')
  text=qdf(pdf);assert b'/Subtype /Image' not in text and b'/S /Transparency' in text
 frame='<html lang="en"><head><title>SVG ownership</title><style>@page{size:640px 240px;margin:0}@font-face{font-family:Acceptance;src:url(fonts/LiberationSansBold.ttf)}body{margin:0;font:16px Acceptance}</style></head><body>'
+text_source=work/'text.html'
+text_source.write_text(frame+'<svg width="600" height="200" aria-label="Chart"><text x="20" y="50" font-family="Acceptance" font-size="24">Axis <tspan>labels</tspan></text><text x="20" y="100" font-family="Acceptance" font-size="24">Jan Jun Dec</text></svg></body></html>')
+for name,part,level,ua in [('ua',0,0,1),('2a',2,2,0),('2a-ua',2,2,1),('2b',2,0,0)]:
+ pdf=render(text_source,'text-'+name,profile(part,level,ua),complete=name!='2b')
+ raw=qdf(pdf)
+ assert b'/ToUnicode' in raw and b' Tf' in raw and b'/ActualText' in raw and b'/Subtype /Image' not in raw
+ words=run(['pdftotext','-layout',pdf,'-']).stdout.decode().split()
+ assert words==['Axis','labels','Jan','Jun','Dec'],words
+ # Occurrence ownership stays in the page; cached text Forms have no MCIDs.
+ for stream in re.finditer(rb'(?s)(\d+ \d+ obj\s*<<.*?endobj)',raw):
+  obj=stream.group(1)
+  if b'/Subtype /Form' in obj:assert b'/MCID' not in obj
 shape='<rect width="80" height="40" fill="blue"/>'
 shared=work/'shared.html';shared.write_text(frame+'<svg width="80" height="40" aria-label="First">'+shape+'</svg><svg width="80" height="40" aria-label="Second">'+shape+'</svg><svg width="80" height="40" role="presentation">'+shape+'</svg><svg width="80" height="40"><title>Title fallback 🧭</title>'+shape+'</svg><p>Ownership probes</p></body></html>')
 pdf=render(shared,'shared',profile(2,2,1));raw=qdf(pdf)

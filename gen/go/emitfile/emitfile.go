@@ -21,9 +21,12 @@ import (
 	"nome/port"
 	"nome/props"
 	"nome/round"
+	"nome/shape"
 	"nome/stringset"
 	"nome/svgalternative"
 	"nome/svgimage"
+	"nome/svgtext"
+	"nome/textfaces"
 	"nome/url"
 	"nome/usedtext"
 )
@@ -458,13 +461,25 @@ func EfSvgRequest(imgs *port.Cells, cimg *port.Cells) int32 {
 	return paintfill.PfCimgVector(cimg)
 }
 
-func EfSvgProject(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, paintimages *port.Cells, lattice *port.Cells, paintindex *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, pages int32, pictures [][]byte, bgbase int32, tags *port.Cells, prepared *port.Cells) int32 {
+func EfSvgProject(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, paintimages *port.Cells, lattice *port.Cells, paintindex *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, pages int32, pictures [][]byte, bgbase int32, tags *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, uni *port.Cells, prepared *port.Cells) int32 {
 	port.CellsDrop(prepared, 0)
 	var page int32 = 0
+	var ff *port.Cells = port.NewCells()
+	var fnm *port.Cells = port.NewCells()
+	var ftx *port.Cells = port.NewCells()
+	var cover *port.Cells = port.NewCells()
+	var ranges *port.Cells = port.NewCells()
+	var memo *port.Cells = port.NewCells()
+	var fontdata *port.Cells = port.NewCells()
+	var wc *port.Cells = port.NewCells()
+	var pd *port.Cells = port.NewCells()
+	textfaces.TfFaceSet(faces, fdesc, fspan, 0, ff, fnm, ftx, cover, ranges, memo)
+	svgtext.StFontPack(ff, fnm, ftx, cover, ranges, fontdata)
+	shape.ShPosDigestStart(pd, int32(len(faces)))
 	for page < pages {
 		var tape *port.Cells = port.NewCells()
 		emitloop.EpTaggedPageTape(steps, placed, windows, frags, colours, borders, radii, texts, runs, paintimages, lattice, page, mode, port.NewCells(), port.NewCells(), tape, paintindex, geo, tags)
-		svgimage.SiProject(tape, pictures, bgbase, prepared)
+		svgimage.SiProject(faces, fontdata, uni, wc, pd, tape, pictures, bgbase, prepared)
 		page += 1
 	}
 	svgalternative.SlPrepare(pictures, prepared)

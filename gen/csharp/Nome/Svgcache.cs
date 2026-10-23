@@ -6,7 +6,7 @@ namespace nome;
 
 public static class Svgcache {
     public static int ScParserVersion() {
-        return 6;
+        return 7;
     }
     public static int ScCapacity() {
         return 1048576;

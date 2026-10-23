@@ -461,6 +461,13 @@
   (cells-push out 91) (cells-push out 60)
   (return 0))
 
+(defn ^I32 pd-actual [^Cells tape ^I32 from ^I32 count ^:mut ^Cells out]
+ (cells-push out 47) (cells-push out 83) (cells-push out 112) (cells-push out 97) (cells-push out 110) (pd-sp out)
+ (pw-dict-open out) (pd-sp out)
+ (cells-push out 47) (cells-push out 65) (cells-push out 99) (cells-push out 116) (cells-push out 117) (cells-push out 97) (cells-push out 108)
+ (cells-push out 84) (cells-push out 101) (cells-push out 120) (cells-push out 116) (pd-sp out)
+ (st-string out tape from count) (pd-sp out) (pw-dict-close out) (pd-sp out)
+ (cells-push out 66) (cells-push out 68) (cells-push out 67) (pd-nl out) (return 0))
 (defn ^I32 pd-text [^Cells tape ^I32 at ^I32 height ^I32 left
                     ^Cells widths ^:mut ^Cells out]
   (comment "One glyph run as a text object. Answers 1, or nought for a run")
@@ -489,6 +496,8 @@
     (pw-lu out size)
     (pd-sp out)
     (pd-op2 out 84 102)
+    (if (== (dl-op tape at) 29)
+     (let [^I32 actual-count (dl-arg tape at 7)] (pd-actual tape (+ at 10) actual-count out)))
     (comment "`x0`: the x this segment's `Tm` put the pen at; `q`: the pen's")
     (comment "offset from it in adjustment units; `pw`: the previous glyph's")
     (comment "width, -1 when the next glyph cannot join.")
@@ -539,6 +548,7 @@
               (set py y))
             (set i (+ i 1))))
       (pd-segment-close out))
+    (if (== (dl-op tape at) 29) (st-emc out))
     (cells-push out 69) (cells-push out 84)
     (pd-nl out)
     (pd-translucent-close out opened))
@@ -1063,6 +1073,23 @@
         (if (== (dl-arg tape at 0) (ra-evenodd)) (pd-op2 out 102 42) (pd-op1 out 102))
         (pd-translucent-close out opened))
       (return 1))))
+;; Resolved SVG text state scopes; glyph geometry still uses pd-text.
+(defn ^I32 pd-svg-text [^Cells tape ^I32 at ^:mut ^Cells out]
+ (let [^I32 op (dl-op tape at)]
+  (if (== op 25)
+   (do (pd-op1 out 113) (pd-colour out (dl-arg tape at 1) 1)
+    (pd-vector-number out (dl-arg tape at 2)) (pd-sp out) (pd-op1 out 119)
+    (pw-int out (dl-arg tape at 3)) (pd-sp out) (pd-op1 out 74)
+    (pw-int out (dl-arg tape at 4)) (pd-sp out) (pd-op1 out 106)
+    (pw-real out (dl-arg tape at 5) 16) (pd-sp out) (pd-op1 out 77)
+    (cells-push out 91)
+    (let [^:mut ^I32 i 0 ^I32 count (dl-arg tape at 7)]
+     (while (< i count) (do (pd-vector-number out (dl-arg tape at (+ 8 i))) (pd-sp out) (set i (+ i 1)))))
+    (cells-push out 93) (pd-sp out) (pd-vector-number out (dl-arg tape at 6)) (pd-sp out) (pd-op1 out 100)
+    (pd-op2 out 66 84) (pw-int out (dl-arg tape at 0)) (pd-sp out) (pd-op2 out 84 114) (pd-op2 out 69 84)))
+  (if (== op 26) (pd-op1 out 81))
+) (return 0))
+
 (defn ^I32 pd-vector-transform [^Cells tape ^I32 at ^I32 height ^:mut ^Cells out]
   (if (!= (dl-len tape at) 6) (return 0))
   (let [^:mut ^I32 i 0]
@@ -1122,11 +1149,11 @@
           (let [^I32 op (dl-op tape at)
                 ^:mut ^I32 mark-open 0]
             (if (> (cells-len tags) 0)
-              (if (or (or (== op (dl-glyphs)) (== op (dl-image)))
+              (if (or (or (or (== op (dl-glyphs)) (== op 29)) (== op (dl-image)))
                       (or (or (== op (dl-fill)) (== op (dl-tile)))
                           (or (== op (dl-curve)) (== op (dl-stroke)))))
                 (if (and (>= owner 0)
-                         (or (== op (dl-glyphs)) (== op (dl-image))))
+                         (or (or (== op (dl-glyphs)) (== op 29)) (== op (dl-image))))
                   (let [^I32 fm (pd-open-form forms)]
                     (set mark-open (st-begin tags out owner page fm)))
                   (set mark-open (st-artifact out pagination)))))
@@ -1137,6 +1164,7 @@
                 (if (== vector-op (dl-untransform))
                   (do (pd-op1 out 81) (set wrote (+ wrote 1)))
                   (set wrote (+ wrote (pd-vector tape at height out)))))))
+          (if (and (>= (dl-op tape at) 25) (<= (dl-op tape at) 26)) (pd-svg-text tape at out))
           (if (== (dl-op tape at) 18) (ps-open out 0 (dl-arg tape at 0)))
           (if (== (dl-op tape at) 19) (ps-close out))
           (if (== (dl-op tape at) 21)
@@ -1163,7 +1191,7 @@
                     (pd-op1 out 102))
                   (pd-translucent-close out opened))
                 (set wrote (+ wrote 1))))
-          (if (== (dl-op tape at) (dl-glyphs))
+          (if (or (== (dl-op tape at) (dl-glyphs)) (== (dl-op tape at) 29))
             (set wrote (+ wrote (pd-text tape at height left widths out))))
           (if (== (dl-op tape at) (dl-image))
             (set wrote (+ wrote (pd-image tape at height images out))))
@@ -1951,7 +1979,7 @@
       (do (cells-push out 46) (set k 0)
           (while (< k count) (do (cells-push out (+ 48 (cells-at digits k))) (set k (+ k 1))))))) (return 0))
 
-(defn ^I32 pd-vector-form [^Cells images ^I32 id ^Cells xobjects ^Cells tape ^:mut ^Cells out ^:mut ^Cells xref]
+(defn ^I32 pd-vector-form [^Cells fonts ^Cells images ^I32 id ^Cells xobjects ^Cells tape ^:mut ^Cells out ^:mut ^Cells xref]
   (let [^Cells body (new-cells) ^I32 w (pd-image-cell images id 2) ^I32 h (pd-image-cell images id 3)]
     (if (or (<= w 0) (<= h 0)) (return -1))
     (pd-ops tape h images 0 0 (new-cells) body (new-cells) (new-cells) 0 (new-cells))
@@ -1980,6 +2008,14 @@
       (if (== (pd-image-cell images id 7) -2) (ps-group out))
       (pd-n-resources out) (pw-dict-open out)
       (pg-resources tape masks extra out)
+      (let [^:mut ^I32 ft 0 ^:mut ^I32 has-text 0]
+       (while (< ft (cells-len tape)) (do (if (or (== (dl-op tape ft) (dl-glyphs)) (== (dl-op tape ft) 29)) (set has-text 1)) (set ft (dl-next tape ft))))
+       (if (== has-text 1)
+        (do (pd-n-font out) (pw-space out) (pw-dict-open out)
+         (let [^:mut ^I32 f 0]
+          (while (< f (cells-len fonts))
+           (do (if (>= (cells-at fonts f) 0) (do (pd-font-name out f) (pw-space out) (pw-ref out (cells-at fonts f)) (pw-space out))) (set f (+ f 1)))))
+         (pw-dict-close out) (pw-space out))))
       (let [^:mut ^I32 at 0 ^Cells named (new-cells)]
         (while (< at (cells-len tape))
           (do (if (or (== (dl-op tape at) (dl-image)) (== (dl-op tape at) 21))
@@ -1995,7 +2031,7 @@
       (pd-n-length out) (pw-space out) (pw-int out (cells-len body)) (pw-space out) (pw-dict-close out) (pw-line out)
       (pw-stream out body) (pw-close out) (return obj)))))
 
-(defn ^I32 pd-xobject [^Cells images ^I32 id ^Cells xobjects ^Cells body ^Cells palette
+(defn ^I32 pd-xobject [^Cells fonts ^Cells images ^I32 id ^Cells xobjects ^Cells body ^Cells palette
                        ^Cells mask ^:mut ^Cells none ^:mut ^Cells out
                        ^:mut ^Cells xref]
   (comment "One image's XObject by the writer its kind names. Answers the")
@@ -2011,7 +2047,7 @@
   (comment "which is what §11.6.5.3 requires of one -- and then the colour,")
   (comment "naming it with `/SMask`. `none` is an arena this empties to be")
   (comment "the mask's absent palette.")
-  (if (== (pd-image-cell images id 6) (pd-kind-vector)) (return (pd-vector-form images id xobjects body out xref)))
+  (if (== (pd-image-cell images id 6) (pd-kind-vector)) (return (pd-vector-form fonts images id xobjects body out xref)))
   (if (!= (pd-image-cell images id 6) (pd-kind-jpeg))
     (let [^:mut ^I32 smask -1
           ^:mut ^I32 predictor (pi-png-predictor)]
@@ -2780,7 +2816,7 @@
                   (do (cells-drop pbuf 0) (cells-drop zout 0))
                   (do (pd-copy pbuf imgbytes (pd-image-cell images id 8) (pd-image-cell images id 9))
                       (pd-copy zout imgbytes (pd-image-cell images id 10) (pd-image-cell images id 11))))
-                (let [^I32 obj (pd-xobject images id xobjects buf pbuf zout ztmp out
+                (let [^I32 obj (pd-xobject fonts images id xobjects buf pbuf zout ztmp out
                                            xref)]
                   (comment "A PICTURE `pi-jpeg` REFUSES IS NOT NAMED, which")
                   (comment "is a component count with no colour space -- and")

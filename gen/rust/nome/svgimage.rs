@@ -34,7 +34,7 @@ pub(crate) fn si_prepared(prepared: &mut crate::port::Cells, id: i32, w: i32, h:
     }
     return -1;
 }
-pub fn si_project(tape: &mut crate::port::Cells, pictures: &[&[u8]], bgbase: i32, mut prepared: &mut crate::port::Cells) -> i32 {
+pub fn si_project(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, tape: &mut crate::port::Cells, pictures: &[&[u8]], bgbase: i32, mut prepared: &mut crate::port::Cells) -> i32 {
     let mut at: i32 = 0;
     while at < crate::port::cells_len(tape) {
         if (dl_op(tape, at) == dl_image()) || (dl_op(tape, at) == dl_tile()) {
@@ -54,7 +54,7 @@ pub fn si_project(tape: &mut crate::port::Cells, pictures: &[&[u8]], bgbase: i32
                     let bounds: &mut crate::port::Cells = &mut crate::port::Cells::new();
                     let mut valid: i32 = 1;
                     if sa_decode(encoded, asset) == 1 {
-                        if sg_paint(asset, w, h, resolved) == 1 {
+                        if sg_paint_text(faces, fontdata, uni, wc, pd, asset, w, h, resolved) == 1 {
                             crate::port::cells_push(bounds, 0);
                             crate::port::cells_push(bounds, 0);
                             crate::port::cells_push(bounds, w);

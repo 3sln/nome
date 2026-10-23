@@ -365,7 +365,7 @@ func EpPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii 
 					EpNoteAlpha(alphas, aseen, ga)
 				}
 			}
-			if op == displaylist.DlGlyphs() {
+			if (op == displaylist.DlGlyphs()) || (op == 29) {
 				var gf int32 = displaylist.DlGlyphFont(tape, at)
 				var ng int32 = displaylist.DlGlyphCount(tape, at)
 				var g int32 = 0
@@ -403,6 +403,36 @@ func EpPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii 
 		port.CellsPush(psizes, EpPageGeo(geo, prog, pg, pagectx.PcxGeoBoxWidth()))
 		port.CellsPush(psizes, EpPageGeo(geo, prog, pg, pagectx.PcxGeoBoxHeight()))
 		pg += 1
+	}
+	if svg == 1 {
+		var image int32 = 0
+		for image < (port.CellsLen(imgrows) / pdfdl.PdImageStride()) {
+			if port.CellsAt(imgrows, (image*pdfdl.PdImageStride())+6) == pdfdl.PdKindVector() {
+				var first int32 = port.CellsAt(imgrows, image*pdfdl.PdImageStride())
+				var end int32 = first + port.CellsAt(imgrows, (image*pdfdl.PdImageStride())+1)
+				var a int32 = first
+				for a < end {
+					if (displaylist.DlOp(imgbytes, a) == displaylist.DlGlyphs()) || (displaylist.DlOp(imgbytes, a) == 29) {
+						var f int32 = displaylist.DlGlyphFont(imgbytes, a)
+						var count int32 = displaylist.DlGlyphCount(imgbytes, a)
+						var g int32 = 0
+						for g < count {
+							var id int32 = displaylist.DlGlyphId(imgbytes, a, g)
+							if (f >= 0) && ((f < nfaces) && ((id >= 0) && (id < gspan))) {
+								if port.CellsAt(kseen, (f*gspan)+id) == 0 {
+									port.CellsSet(kseen, (f*gspan)+id, pdffont.PfWidth((faces)[f], id)+1)
+									port.CellsPush(pairs, f)
+									port.CellsPush(pairs, id)
+								}
+							}
+							g += 1
+						}
+					}
+					a = displaylist.DlNext(imgbytes, a)
+				}
+			}
+			image += 1
+		}
 	}
 	EpGroupKeeps(pairs, nfaces, keeps, kspan)
 	return pages

@@ -330,7 +330,7 @@ public final class Emitloop {
                         epNoteAlpha(alphas, aseen, ga);
                     }
                 }
-                if (op == Displaylist.dlGlyphs()) {
+                if ((op == Displaylist.dlGlyphs()) || (op == 29)) {
                     int gf = Displaylist.dlGlyphFont(tape, at);
                     int ng = Displaylist.dlGlyphCount(tape, at);
                     int g = 0;
@@ -368,6 +368,36 @@ public final class Emitloop {
             nome.Port.cellsPush(psizes, epPageGeo(geo, prog, pg, Pagectx.pcxGeoBoxWidth()));
             nome.Port.cellsPush(psizes, epPageGeo(geo, prog, pg, Pagectx.pcxGeoBoxHeight()));
             pg += 1;
+        }
+        if (svg == 1) {
+            int image = 0;
+            while (image < (nome.Port.cellsLen(imgrows) / Pdfdl.pdImageStride())) {
+                if (nome.Port.cellsAt(imgrows, (image * Pdfdl.pdImageStride()) + 6) == Pdfdl.pdKindVector()) {
+                    int first = nome.Port.cellsAt(imgrows, image * Pdfdl.pdImageStride());
+                    int end = first + nome.Port.cellsAt(imgrows, (image * Pdfdl.pdImageStride()) + 1);
+                    int a = first;
+                    while (a < end) {
+                        if ((Displaylist.dlOp(imgbytes, a) == Displaylist.dlGlyphs()) || (Displaylist.dlOp(imgbytes, a) == 29)) {
+                            int f = Displaylist.dlGlyphFont(imgbytes, a);
+                            int count = Displaylist.dlGlyphCount(imgbytes, a);
+                            int g = 0;
+                            while (g < count) {
+                                int id = Displaylist.dlGlyphId(imgbytes, a, g);
+                                if ((f >= 0) && ((f < nfaces) && ((id >= 0) && (id < gspan)))) {
+                                    if (nome.Port.cellsAt(kseen, (f * gspan) + id) == 0) {
+                                        nome.Port.cellsSet(kseen, (f * gspan) + id, Pdffont.pfWidth((faces)[f], id) + 1);
+                                        nome.Port.cellsPush(pairs, f);
+                                        nome.Port.cellsPush(pairs, id);
+                                    }
+                                }
+                                g += 1;
+                            }
+                        }
+                        a = Displaylist.dlNext(imgbytes, a);
+                    }
+                }
+                image += 1;
+            }
         }
         epGroupKeeps(pairs, nfaces, keeps, kspan);
         return pages;

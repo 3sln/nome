@@ -317,6 +317,9 @@ pub fn dl_glyph_colour(tape: &mut crate::port::Cells, at: i32) -> i32 {
     return dl_arg(tape, at, 3);
 }
 pub fn dl_glyph_count(tape: &mut crate::port::Cells, at: i32) -> i32 {
+    if dl_op(tape, at) == 29 {
+        return 1;
+    }
     return (dl_len(tape, at) - 4) / 3;
 }
 pub fn dl_glyph_id(tape: &mut crate::port::Cells, at: i32, i: i32) -> i32 {
@@ -841,4 +844,18 @@ pub fn dl_image_geometry() -> i32 {
 }
 pub fn dl_image_geometry_end() -> i32 {
     return 24;
+}
+pub fn dl_put_text_glyph(mut tape: &mut crate::port::Cells, font: i32, size: i32, colour: i32, gid: i32, x: i32, y: i32, actual: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_push(tape, 29);
+    crate::port::cells_push(tape, 8 + crate::port::cells_len(actual));
+    crate::port::cells_push(tape, font);
+    crate::port::cells_push(tape, size);
+    crate::port::cells_push(tape, 0);
+    crate::port::cells_push(tape, colour);
+    crate::port::cells_push(tape, gid);
+    crate::port::cells_push(tape, x);
+    crate::port::cells_push(tape, y);
+    crate::port::cells_push(tape, crate::port::cells_len(actual));
+    dl_copy(actual, tape);
+    return 0;
 }

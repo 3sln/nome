@@ -13,7 +13,7 @@ work=Path(temp.name) if temp else args.output.resolve();work.mkdir(parents=True,
 manifest=json.loads((api['CORPUS']/'manifest.json').read_text())
 reference=json.loads(api['REFERENCE'].read_text());api['lint'](manifest)
 assert shutil.which('curl'),'HTTP fixture checks require curl'
-server=api['FixtureServer'](['svginput/inline-layout.html','svginput/consumer-layout.html','svginput/nested-images.html','svginput/gradients.html','svginput/compositing.html','svginput/compositing-oracle.html'])
+server=api['FixtureServer'](['svginput/inline-layout.html','svginput/consumer-layout.html','svginput/nested-images.html','svginput/gradients.html','svginput/compositing.html','svginput/compositing-oracle.html','svginput/text.html','svginput/text-oracle.html'])
 served=[]
 class Recording(server.http.RequestHandlerClass):
     def do_GET(self):
@@ -23,7 +23,7 @@ os.environ['NOME_SVG_HTTP']='1';os.environ['NOME_SVG_CACHE_TEST']='1'
 # Functions loaded through runpy keep their original globals dictionary.
 api['nome_pdf'].__globals__['BASE_URL']=server.origin
 try:
-    for name,forms,invocations in [('invoice-svg-logo',1,1),('invoice-svg-sprites',2,4),('invoice-inline-svg',1,1),('shipping-svg-code',1,1),('svg-image-contexts',None,None),('report-svg-gradients',1,1),('svg-compositing-tagged',None,None)]:
+    for name,forms,invocations in [('invoice-svg-logo',1,1),('invoice-svg-sprites',2,4),('invoice-inline-svg',1,1),('shipping-svg-code',1,1),('svg-image-contexts',None,None),('report-svg-gradients',1,1),('svg-compositing-tagged',None,None),('report-svg-chart',1,1)]:
         start=len(served)
         document=next(d for d in manifest['documents'] if d['id']==name)
         folder=work/name;folder.mkdir(exist_ok=True);first=None
@@ -39,8 +39,12 @@ try:
         elif name=='svg-image-contexts':assert actual_forms>=2 and b'/PatternType 1' in plain,'vector image consumers or tiling pattern missing'
         else:assert actual_forms>=2 and b'/S /Transparency' in plain and b'/SMask' in plain and b'/S /Alpha' in plain,'SVG opacity or clip union missing'
         if invocations is not None:assert actual_do==invocations,'wrong Form invocation count'
-        for operator in ((rb'\sm\s',rb'\sl\s') if name=='report-svg-gradients' else (rb'\sm\s',rb'\sl\s',rb'\sf\s')):
+        for operator in ((rb'\sm\s',rb'\sl\s') if name in ('report-svg-gradients','report-svg-chart') else (rb'\sm\s',rb'\sl\s',rb'\sf\s')):
             assert re.search(operator,plain),'missing native PDF path operator'
+        if name=='report-svg-chart':
+            assert b'/ToUnicode' in plain and b' Tf' in plain and b' Tm' in plain,'missing native embedded SVG text'
+            labels=api['run'](['pdftotext','-layout',folder/'go.pdf','-']).decode()
+            assert all(label in labels for label in ('Jan','Jun','Dec')),'chart labels are not searchable'
         if name=='invoice-svg-logo':assert re.search(rb'\sc\s',plain),'missing native cubic'
         actual={'pages':api['page_count'](folder/'go.pdf'),'words':api['pdf_words'](folder/'go.pdf'),
                 'rasters':api['raster'](folder/'go.pdf',folder/'actual',manifest['raster']),
@@ -52,7 +56,7 @@ try:
         (folder/'results.json').write_text(json.dumps(result,indent=2)+'\n')
         assert not result['failures'],result
         asset='/assets/svg/'+{'invoice-svg-logo':'logo.svg','invoice-svg-sprites':'sprite.svg','shipping-svg-code':'barcode.svg','svg-image-contexts':'logo.svg'}.get(name,'sprite.svg')
-        if name not in ('invoice-inline-svg','report-svg-gradients','svg-compositing-tagged'):assert served[start:].count(asset)>=16,'missing loopback HTTP or warm/reordered jobs'
+        if name not in ('invoice-inline-svg','report-svg-gradients','svg-compositing-tagged','report-svg-chart'):assert served[start:].count(asset)>=16,'missing loopback HTTP or warm/reordered jobs'
         print(f'  PASS {name}: four identical PDFs, {actual_forms} Form(s), {actual_do} Do, zero Image XObjects; Chrome whole page + RGB; warm/reordered engine and loopback HTTP',flush=True)
         print('  scores:',result,flush=True)
     layout=json.loads((api['CORPUS']/'svginput/inline-layout-reference.json').read_text())
@@ -76,7 +80,7 @@ try:
     (folder/'results.json').write_text(json.dumps(result,indent=2)+'\n')
     assert not result['failures'],result
     print('  PASS inline layout: four identical vector PDFs; pinned Chrome sizing, nested viewports, baseline, vertical-align and visible overflow',result,flush=True)
-    for extra in ('consumer-layout','nested-images','gradients','compositing'):
+    for extra in ('consumer-layout','nested-images','gradients','compositing','text'):
         layout=json.loads((api['CORPUS']/('svginput/'+extra+'-reference.json')).read_text())
         assert layout['chrome']==manifest['chrome'],'supplementary Chrome pin'
         document=layout['spec']

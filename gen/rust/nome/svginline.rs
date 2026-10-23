@@ -2,12 +2,14 @@
 // source: nome.svginline
 
 use crate::nome::dom::*;
+use crate::nome::pdfwrite::*;
 use crate::nome::propname::*;
 use crate::nome::substitute::*;
 use crate::nome::svgasset::*;
 use crate::nome::svgdata::*;
 use crate::nome::svgstyle::*;
 use crate::nome::tags::*;
+use crate::nome::vectorpath::*;
 
 pub fn sl_root(nodes: &mut crate::port::Cells, el: i32) -> i32 {
     if node_at(nodes, el, nf_tag()) != tag_svg() {
@@ -86,6 +88,31 @@ pub(crate) fn sl_scope(nodes: &mut crate::port::Cells, el: i32) -> i32 {
     }
     return at;
 }
+pub(crate) fn sl_font_scalar(nodes: &mut crate::port::Cells, style: &mut crate::port::Cells, index: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, el: i32, prop: i32, slot: i32) -> i32 {
+    let chain: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut node: i32 = el;
+    let mut result: i32 = ss_default(slot);
+    while node >= 0 {
+        crate::port::cells_push(chain, node);
+        node = node_at(nodes, node, nf_parent());
+    }
+    let mut i: i32 = crate::port::cells_len(chain) - 1;
+    while i >= 0 {
+        let at: i32 = crate::port::cells_at(chain, i);
+        let raw: &mut Vec<u8> = &mut Vec::<u8>::new();
+        let info: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        if su_value(style, index, nodes, cnames, ctext, cdt, cdx, cdb, at, prop, 0, raw, info) == 1 {
+            if crate::port::cells_at(info, 0) == at {
+                let decoded: i32 = ss_decode(&(raw)[..], slot, result, &mut crate::port::Cells::new());
+                if decoded != vp_error() {
+                    result = decoded;
+                }
+            }
+        }
+        i -= 1;
+    }
+    return result;
+}
 pub fn sl_styled(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, root: i32, base: &[u8], style: &mut crate::port::Cells, index: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(out, 0);
     if sl_root(nodes, root) == 0 {
@@ -147,9 +174,31 @@ pub fn sl_styled(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells,
                         if p != 12 {
                             crate::port::cells_set(ss, (((target * ss_stride()) + p) * 6) + 5, 0);
                         }
-                        if p == 12 {
-                            if su_value(style, index, nodes, cnames, ctext, cdt, cdx, cdb, source, prop, 0, value, &mut crate::port::Cells::new()) == 1 {
-                                ss_candidate(ss, sv, target, p, &(value)[..], 20, 0, 0);
+                        if ((p == 12) || (p == 41)) || ((p == 33) || (p == 34)) {
+                            let writer: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                            if su_value(style, index, nodes, cnames, ctext, cdt, cdx, cdb, source, prop, 0, value, writer) == 1 {
+                                if ((p == 33) || (p == 34)) && (sl_root(nodes, source) == 1) {
+                                    let scalar: i32 = sl_font_scalar(nodes, style, index, cnames, ctext, cdt, cdx, cdb, source, prop, p);
+                                    let digits: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                                    let mut digit: i32 = 0;
+                                    crate::port::bytes_drop(value, 0);
+                                    if p == 33 {
+                                        pw_real(digits, scalar, 10);
+                                    } else {
+                                        pw_int(digits, scalar / 1000000);
+                                    }
+                                    while digit < crate::port::cells_len(digits) {
+                                        crate::port::bytes_push(value, crate::port::cells_at(digits, digit));
+                                        digit += 1;
+                                    }
+                                    if p == 33 {
+                                        crate::port::bytes_push(value, 112);
+                                        crate::port::bytes_push(value, 120);
+                                    }
+                                    ss_candidate(ss, sv, target, p, &(value)[..], 20, 0, 0);
+                                } else if ((p == 12) || (p == 41)) || (crate::port::cells_at(writer, 0) == source) {
+                                    ss_candidate(ss, sv, target, p, &(value)[..], 20, 0, 0);
+                                }
                             }
                         } else {
                             su_text(style, index, nodes, cnames, ctext, cdt, cdx, cdb, source, prop, value);

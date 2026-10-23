@@ -332,6 +332,7 @@
            ;; TWO READS OF A `Blobs` (D1054): how many, and which -- a blob
            ;; out of the list by a shared borrow, which every target spells
            ;; as an index.
+           'new-blobs (kl/call {:rust "&[]" :go "[][]byte{}" :java "new byte[0][]" :csharp "new byte[0][]"} {:tag Blobs})
            'blobs-len (kl/call {:rust "(({0}).len() as i32)"
                                 :go "int32(len({0}))"
                                 :java "({0}).length"

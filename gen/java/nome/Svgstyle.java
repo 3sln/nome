@@ -6,9 +6,12 @@ package nome;
 
 public final class Svgstyle {
     public static int ssStride() {
-        return 32;
+        return 45;
     }
     public static int ssProp(int i) {
+        if (i >= 32) {
+            return Svgtextstyle.sxProp(i);
+        }
         if (i == 0) {
             return Svgdata.snColor();
         }
@@ -111,6 +114,9 @@ public final class Svgstyle {
         return 2147483646;
     }
     public static int ssDefault(int p) {
+        if (p >= 32) {
+            return Svgtextstyle.sxDefault(p);
+        }
         if ((p >= 29) || ((p == 23) || ((p >= 24) && (p <= 26)))) {
             return 65536;
         }
@@ -129,6 +135,9 @@ public final class Svgstyle {
         return 0;
     }
     public static int ssInherited(int p) {
+        if ((p == 40) || (p == 42)) {
+            return 0;
+        }
         if ((p == 10) || (((p >= 12) && (p <= 23)) || ((p == 26) || (p == 27)))) {
             return 0;
         }
@@ -159,6 +168,9 @@ public final class Svgstyle {
             return parent;
         }
         if (ssWord(b, Svgdata.snInitial()) == 1) {
+            if (p == 41) {
+                return 2;
+            }
             return ssDefault(p);
         }
         if (ssWord(b, Svgdata.snUnset()) == 1) {
@@ -166,6 +178,9 @@ public final class Svgstyle {
                 return parent;
             }
             return ssDefault(p);
+        }
+        if (p >= 32) {
+            return Svgtextstyle.sxDecode(b, p, parent);
         }
         if (p >= 29) {
             if ((p < 31) && (ssWord(b, Svgdata.snNone()) == 1)) {
@@ -394,11 +409,27 @@ public final class Svgstyle {
     }
     public static int ssDeclaration(nome.Port.Cells decls, nome.Port.Cells toks, byte[] source, int d, int el, int p, int rank, int spec, int order, nome.Port.Cells styles, nome.Port.Cells values) {
         int name = Sheet.declAt(decls, d, Sheet.dfName());
-        if (name < 0) {
-            return 0;
-        }
-        if (Svgdata.sdFoldIs(source, nome.Port.cellsAt(toks, name + 1), nome.Port.cellsAt(toks, name + 2), ssProp(p)) == 0) {
-            return 0;
+        int declared = Sheet.declAt(decls, d, Sheet.dfProp());
+        if (declared < 0) {
+            if (name < 0) {
+                return 0;
+            }
+            if (Svgdata.sdFoldIs(source, nome.Port.cellsAt(toks, name + 1), nome.Port.cellsAt(toks, name + 2), ssProp(p)) == 0) {
+                return 0;
+            }
+        } else {
+            nome.Port.Bytes property = nome.Port.newBytes();
+            int word = ssProp(p);
+            int startName = Svgdata.SD_ROWS[word * 2];
+            int lengthName = Svgdata.SD_ROWS[(word * 2) + 1];
+            int ni = 0;
+            while (ni < lengthName) {
+                nome.Port.bytesPush(property, Svgdata.SD_WORDS[startName + ni]);
+                ni += 1;
+            }
+            if (declared != Propname.propertyRow(nome.Port.bytesBlob(property), 0, lengthName)) {
+                return 0;
+            }
         }
         int from = Sheet.declAt(decls, d, Sheet.dfValue());
         int to = Sheet.declAt(decls, d, Sheet.dfValueEnd());
@@ -410,7 +441,14 @@ public final class Svgstyle {
             to -= 3;
         }
         if (to <= from) {
-            return 0;
+            nome.Port.bytesPush(value, 105);
+            nome.Port.bytesPush(value, 110);
+            nome.Port.bytesPush(value, 105);
+            nome.Port.bytesPush(value, 116);
+            nome.Port.bytesPush(value, 105);
+            nome.Port.bytesPush(value, 97);
+            nome.Port.bytesPush(value, 108);
+            return ssCandidate(styles, values, el, p, nome.Port.bytesBlob(value), rank + (Sheet.declAt(decls, d, Sheet.dfImportant()) * 4), spec, order);
         }
         int start = nome.Port.cellsAt(toks, from + 1);
         int end = nome.Port.cellsAt(toks, to - 2) + nome.Port.cellsAt(toks, to - 1);
@@ -419,19 +457,32 @@ public final class Svgstyle {
             nome.Port.bytesPush(value, nome.Port.blobU8(source, k));
             k += 1;
         }
-        ssCandidate(styles, values, el, p, nome.Port.bytesBlob(value), rank + (Sheet.declAt(decls, d, Sheet.dfImportant()) * 4), spec, order + d);
+        ssCandidate(styles, values, el, p, nome.Port.bytesBlob(value), rank + (Sheet.declAt(decls, d, Sheet.dfImportant()) * 4), spec, order);
         return 0;
     }
     public static int ssDecls(nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells toks, byte[] source, int r, int el, int rank, int spec, int order, nome.Port.Cells styles, nome.Port.Cells values) {
         int d = Sheet.ruleAt(rules, r, Sheet.rfFirstDecl());
+        int position = 0;
         while (d >= 0) {
             int p = 0;
             while (p < ssStride()) {
-                ssDeclaration(decls, toks, source, d, el, p, rank, spec, order, styles, values);
+                ssDeclaration(decls, toks, source, d, el, p, rank, spec, order + position, styles, values);
                 p += 1;
             }
+            position += 1;
             d = Sheet.declAt(decls, d, Sheet.dfNext());
         }
+        return 0;
+    }
+    public static int ssExpand(nome.Port.Bytes source, nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells toks) {
+        if (Shorthand.synBase(nome.Port.bytesBlob(source)) < 0) {
+            int i = 0;
+            while (i < 84) {
+                nome.Port.bytesPush(source, Shorthand.SYN_TEXT[i]);
+                i += 1;
+            }
+        }
+        Shorthand.shExpand(rules, decls, nome.Port.newCells(), toks, nome.Port.bytesBlob(source), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells());
         return 0;
     }
     public static int ssBuild(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int root, nome.Port.Cells styles, nome.Port.Cells values) {
@@ -461,7 +512,11 @@ public final class Svgstyle {
                 int p = 0;
                 while (p < ssStride()) {
                     nome.Port.Bytes value = nome.Port.newBytes();
-                    if (Svgdata.sdAttr(nodes, attrs, text, el, ssProp(p), 0, value) == 1) {
+                    int found = Svgdata.sdAttr(nodes, attrs, text, el, ssProp(p), 0, value);
+                    if ((p == 41) && (found == 0)) {
+                        found = Svgdata.sdAttr(nodes, attrs, text, el, Svgdata.snWhiteSpace(), 0, value);
+                    }
+                    if (found == 1) {
                         ssCandidate(styles, values, el, p, nome.Port.bytesBlob(value), 0, 0, 0);
                     }
                     p += 1;
@@ -471,6 +526,7 @@ public final class Svgstyle {
         }
         Csstokens.cssTokenize(toks, nome.Port.bytesBlob(source));
         Sheet.build(rules, decls, sels, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.bytesBlob(source), toks);
+        ssExpand(source, rules, decls, toks);
         el = 0;
         while (el < Dom.nodeCount(nodes)) {
             if ((Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkElement()) && (Dom.nodeAt(nodes, el, Dom.nfNs()) == 2)) {
@@ -504,12 +560,29 @@ public final class Svgstyle {
                 if (Svgdata.sdAttr(nodes, attrs, text, el, Svgdata.snStyle(), 0, inline) == 1) {
                     Csstokens.cssTokenize(it, nome.Port.bytesBlob(inline));
                     Sheet.buildStyle(ir, id, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.bytesBlob(inline), it);
+                    ssExpand(inline, ir, id, it);
                     ssDecls(ir, id, it, nome.Port.bytesBlob(inline), 0, el, 1, 0, 0, styles, values);
                 }
             }
             el += 1;
         }
         return 1;
+    }
+    public static int ssFamily(nome.Port.Cells computed, nome.Port.Bytes out) {
+        if (nome.Port.cellsLen(computed) <= ssStride()) {
+            return 0;
+        }
+        int at = ssStride() + 1 + nome.Port.cellsAt(computed, ssStride());
+        if (at >= nome.Port.cellsLen(computed)) {
+            return 0;
+        }
+        int i = 0;
+        int n = nome.Port.cellsAt(computed, at);
+        while (i < n) {
+            nome.Port.bytesPush(out, nome.Port.cellsAt(computed, at + 1 + i));
+            i += 1;
+        }
+        return 0;
     }
     public static int ssShadow(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int root, nome.Port.Cells styles, nome.Port.Cells values) {
         // A selector topology view keeps source IDs and immutable attributes.
@@ -532,6 +605,8 @@ public final class Svgstyle {
         nome.Port.cellsDrop(out, 0);
         int p = 0;
         int inheritDash = 1;
+        nome.Port.Bytes family = nome.Port.newBytes();
+        ssFamily(parent, family);
         while (p < ssStride()) {
             int at = ((el * ssStride()) + p) * 6;
             int v = ssDefault(p);
@@ -552,7 +627,23 @@ public final class Svgstyle {
                         inheritDash = 0;
                     }
                 }
-                int decoded = ssDecode(nome.Port.bytesBlob(raw), p, v, dash);
+                if (p == 32) {
+                    if ((ssWord(nome.Port.bytesBlob(raw), Svgdata.snInherit()) == 0) && (ssWord(nome.Port.bytesBlob(raw), Svgdata.snUnset()) == 0)) {
+                        nome.Port.bytesDrop(family, 0);
+                        if (ssWord(nome.Port.bytesBlob(raw), Svgdata.snInitial()) == 0) {
+                            int fi = 0;
+                            while (fi < n) {
+                                nome.Port.bytesPush(family, nome.Port.cellsAt(values, start + fi));
+                                fi += 1;
+                            }
+                        }
+                    }
+                }
+                int context = v;
+                if (((p == 43) || (p == 44)) && ((ssWord(nome.Port.bytesBlob(raw), Svgdata.snInherit()) == 0) && (ssWord(nome.Port.bytesBlob(raw), Svgdata.snUnset()) == 0))) {
+                    context = nome.Port.cellsAt(out, 33);
+                }
+                int decoded = ssDecode(nome.Port.bytesBlob(raw), p, context, dash);
                 if (decoded != Vectorpath.vpError()) {
                     v = decoded;
                     if ((((p == 8) || (p == 27)) || ((p == 1) || (p == 2))) && (v == 1)) {
@@ -570,7 +661,7 @@ public final class Svgstyle {
         // Carry resolved dash numbers across source-asset boundaries.
         if ((inheritDash == 1) && (nome.Port.cellsLen(parent) > ssStride())) {
             int j = ssStride();
-            while (j < nome.Port.cellsLen(parent)) {
+            while (j < (ssStride() + 1 + nome.Port.cellsAt(parent, ssStride()))) {
                 nome.Port.cellsPush(out, nome.Port.cellsAt(parent, j));
                 j += 1;
             }
@@ -583,12 +674,18 @@ public final class Svgstyle {
                 k += 1;
             }
         }
+        nome.Port.cellsPush(out, nome.Port.bytesLen(family));
+        int fb = 0;
+        while (fb < nome.Port.bytesLen(family)) {
+            nome.Port.cellsPush(out, nome.Port.blobU8(nome.Port.bytesBlob(family), fb));
+            fb += 1;
+        }
         return 1;
     }
     public static int ssResolvedDashes(nome.Port.Cells computed, nome.Port.Cells dash) {
         nome.Port.cellsDrop(dash, 0);
         int i = ssStride() + 1;
-        while (i < nome.Port.cellsLen(computed)) {
+        while (i < (ssStride() + 1 + nome.Port.cellsAt(computed, ssStride()))) {
             nome.Port.cellsPush(dash, nome.Port.cellsAt(computed, i));
             i += 1;
         }

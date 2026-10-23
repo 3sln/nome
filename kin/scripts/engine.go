@@ -10,6 +10,7 @@ package main
 import (
 	"bytes"
 	"compress/zlib"
+ "encoding/hex"
 	"fmt"
 	"hash/crc32"
 	"io"
@@ -27,6 +28,7 @@ import (
 	"nome/blocklayout"
 	"nome/boxtree"
 	"nome/cascade"
+ "nome/cmap"
 	"nome/display"
 	"nome/displaylist"
 	"nome/dom"
@@ -10499,7 +10501,7 @@ func main() {
 
     {
         cfg:=nomeapi.NewConfig();cfg.BaseURL="https://svg6.test/"
-        cfg.Resolver("https",func(u string)resources.Outcome{if strings.HasSuffix(u,"a.ttf"){return resources.Outcome{Kind:resources.Found,Bytes:realFont}};return resources.Outcome{Kind:resources.Absent}})
+        cfg.Resolver("https",func(u string)resources.Outcome{if strings.HasSuffix(u,"ar.ttf"){return resources.Outcome{Kind:resources.Found,Bytes:arabic}};if strings.HasSuffix(u,"a.ttf"){return resources.Outcome{Kind:resources.Found,Bytes:realFont}};return resources.Outcome{Kind:resources.Absent}})
         eng:=nomeapi.New(cfg); medium:=nomeapi.Medium{Inline:120*64,FirstRoom:80*64,NextRoom:80*64}
         frame:=`<style>`+fontCSS+`@page{size:120px 80px;margin:0}body{margin:0;font:16px A}</style>`
         svg:=func(defs,body string)string{return frame+`<svg width="120" height="80" viewBox="0 0 120 80"><defs>`+defs+`</defs>`+body+`</svg>`}
@@ -10519,7 +10521,7 @@ func main() {
         render:=func(body,profile string,ua bool)(pdf []byte,refusal string){
             defer func(){if x:=recover();x!=nil{refusal=fmt.Sprint(x)}}()
             cfg:=nomeapi.NewConfig();cfg.BaseURL="https://svg7.test/"
-            cfg.Resolver("https",func(u string)resources.Outcome{if strings.HasSuffix(u,"a.ttf"){return resources.Outcome{Kind:resources.Found,Bytes:realFont}};return resources.Outcome{Kind:resources.Absent}})
+            cfg.Resolver("https",func(u string)resources.Outcome{if strings.HasSuffix(u,"ar.ttf"){return resources.Outcome{Kind:resources.Found,Bytes:arabic}};if strings.HasSuffix(u,"a.ttf"){return resources.Outcome{Kind:resources.Found,Bytes:realFont}};return resources.Outcome{Kind:resources.Absent}})
             cfg.Setting("conformance",profile);if ua {cfg.Setting("pdf-ua","yes")}else{cfg.Setting("pdf-ua","no")}
             pdf=nomeapi.New(cfg).Render(frame+body+`</body></html>`,nomeapi.Medium{Inline:640*64,FirstRoom:480*64,NextRoom:480*64});return
         }
@@ -10558,6 +10560,72 @@ func main() {
         arch,why:=render(group,"PDF/A-2b",false)
         check("svg7: PDF A2 SVG profile refusal",why,"")
         check("svg7: PDF A2 permits SVG groups",fmt.Sprint(why==""&&bytes.Contains(arch,[]byte("/S /Transparency"))),"true")
+    }
+
+    {
+        cfg:=nomeapi.NewConfig();cfg.BaseURL="https://svg8.test/"
+        cfg.Resolver("https",func(u string)resources.Outcome{if strings.HasSuffix(u,"ar.ttf"){return resources.Outcome{Kind:resources.Found,Bytes:arabic}};if strings.HasSuffix(u,"a.ttf"){return resources.Outcome{Kind:resources.Found,Bytes:realFont}};return resources.Outcome{Kind:resources.Absent}})
+        eng:=nomeapi.New(cfg)
+        frame:=`<style>`+fontCSS+`@page{size:300px 120px;margin:0}body{margin:0;font:16px A}svg{vertical-align:top}</style>`
+        source:=frame+`<svg width="300" height="120" aria-label="Chart"><g font-family="A" font-size="20"><text x="20" y="40">Jan</text><text x="120" y="40">Jun</text><text x="220" y="40">Dec</text></g></svg>`
+        pdf:=eng.Render(source,nomeapi.Medium{Inline:300*64,FirstRoom:120*64,NextRoom:120*64})
+        plain:=inflated(pdf)
+        check("svg8: chart labels emitted as text",fmt.Sprint(bytes.Count(plain,[]byte(" Tf"))>=3),"true")
+        check("svg8: fonts used only by SVG are embedded",fmt.Sprint(bytes.Contains(plain,[]byte("/FontFile2"))),"true")
+        check("svg8: SVG text has ToUnicode",fmt.Sprint(bytes.Contains(plain,[]byte("/ToUnicode"))),"true")
+        check("svg8: SVG Form names fonts",fmt.Sprint(bytes.Contains(plain,[]byte("/Font <<"))),"true")
+        check("svg8: text stays vector",fmt.Sprint(len(imagesOf(pdf))),"0")
+        render8:=func(body string)[]byte{return inflated(eng.Render(frame+`<svg width="300" height="120" font-family="A" font-size="20" aria-label="Labels">`+body+`</svg>`,nomeapi.Medium{Inline:300*64,FirstRoom:120*64,NextRoom:120*64}))}
+        origins8:=func(raw []byte)[][2]float64{var points [][2]float64;for _,m:=range regexp.MustCompile(`1 0 0 1 ([0-9.-]+) ([0-9.-]+) Tm`).FindAllSubmatch(raw,-1){x,_:=strconv.ParseFloat(string(m[1]),64);y,_:=strconv.ParseFloat(string(m[2]),64);points=append(points,[2]float64{x,y})};return points}
+        coords8:=func(raw []byte)string{return fmt.Sprint(origins8(raw))}
+        check("svg8: x y positioning list starts independent chunks",coords8(render8(`<text x="10 40" y="40">II</text>`)),"[[7.5 60] [30 60]]")
+        check("svg8: child absolute positions advance parent list indices",coords8(render8(`<text x="10 20 30" y="40">I<tspan x="80">I</tspan>I</text>`)),"[[7.5 60] [60 60] [22.5 60]]")
+        check("svg8: font size inherits once across tspan",fmt.Sprint(bytes.Count(render8(`<g font-size="20"><text x="20" y="40" font-size="150%">I<tspan>I</tspan></text></g>`),[]byte("22.5 Tf"))),"2")
+        check("svg8: font shorthand reaches positioned text",fmt.Sprint(bytes.Contains(render8(`<text x="20" y="40" style="font:italic bold 18px A">I</text>`),[]byte("13.5 Tf"))),"true")
+        check("svg8: solid stroked glyph uses PDF render mode",fmt.Sprint(bytes.Contains(render8(`<text x="20" y="40" fill="none" stroke="blue" stroke-width="2">Stroke</text>`),[]byte("1 Tr"))),"true")
+        gradient8:=render8(`<defs><linearGradient id="g"><stop stop-color="red"/><stop offset="1" stop-color="blue"/></linearGradient></defs><text x="20" y="40" fill="url(#g)">Fill</text><text x="20" y="80" fill="none" stroke="url(#g)" stroke-width="2">Stroke</text>`)
+        check("svg8: gradient glyph paint retains native text",fmt.Sprint(bytes.Contains(gradient8,[]byte("/ShadingType 2"))&&bytes.Contains(gradient8,[]byte(" Tf"))&&bytes.Contains(gradient8,[]byte("/ToUnicode"))),"true")
+        check("svg8: gradient stroke keeps native semantic text and a vector mask",fmt.Sprint(bytes.Contains(gradient8,[]byte("3 Tr"))&&bytes.Contains(gradient8,[]byte("/S /Alpha"))),"true")
+        check("svg8: no rasterization for text effects",fmt.Sprint(bytes.Contains(gradient8,[]byte("/Subtype /Image"))),"false")
+        actual8:=func(raw []byte)string{var result string;for _,m:=range regexp.MustCompile(`/ActualText <([0-9A-Fa-f]*)>`).FindAllSubmatch(raw,-1){wide,_:=hex.DecodeString(string(m[1]));var units []uint16;for i:=2;i+1<len(wide);i+=2{units=append(units,uint16(wide[i])<<8|uint16(wide[i+1]))};result+=string(utf16.Decode(units))};return result}
+        normalized8:=render8(`<text x="20" y="40"> A <tspan> B </tspan> C </text>`)
+        check("svg8: collapsed text keeps logical ActualText",actual8(normalized8),"A B C")
+        preserved8:=render8(`<g xml:space="preserve"><text x="20" y="40"> A  B </text></g>`)
+        check("svg8: xml space inherits through g",actual8(preserved8)," A  B ")
+        normal8:=render8(`<g xml:space="preserve"><text x="20" y="40" style="white-space:normal"> A  B </text></g>`)
+        check("svg8: CSS whitespace overrides xml space",actual8(normal8),"A B")
+        check("svg8: preserved newline starts a new baseline",coords8(render8(`<text x="20" y="40" style="white-space:pre">I&#10;I</text>`)),"[[15 60] [15 42]]")
+        check("svg8: zero size text paints no glyphs",fmt.Sprint(bytes.Contains(render8(`<text x="20" y="40" font-size="0">Invisible</text>`),[]byte(" Tf"))),"false")
+        mixed8:=render8(`<style>@font-face{font-family:B;src:url(ar.ttf)}</style><text x="20" y="40" font-family="A,B">AببZ</text>`)
+        check("svg8: mixed scripts use fallback font inside SVG only",fmt.Sprint(bytes.Count(mixed8,[]byte("/Subtype /Type0"))),"2")
+        check("svg8: fallback shaping retains logical Unicode",actual8(mixed8),"AببZ")
+        // Noto Arabic's two behs join as initial14/final11 and two dot214
+        // marks (the existing script S2 HarfBuzz oracle above).
+        check("svg8: Arabic uses joined contextual forms",fmt.Sprint(bytes.Contains(mixed8,[]byte("<000E>"))&&bytes.Contains(mixed8,[]byte("<000B>"))),"true")
+        clipped8:=render8(`<defs><clipPath id="c"><text x="20" y="40"><tspan fill="none" stroke="red">Clip</tspan></text></clipPath></defs><rect width="300" height="120" fill="blue" clip-path="url(#c)"/>`)
+        check("svg8: text clip ignores descendant paint properties",fmt.Sprint(bytes.Contains(clipped8,[]byte(" Tf"))&&bytes.Contains(clipped8,[]byte("/S /Alpha"))),"true")
+        check("svg8: fill plus gradient stroke has one logical text",actual8(render8(`<defs><linearGradient id="g"><stop stop-color="red"/><stop offset="1" stop-color="blue"/></linearGradient></defs><text x="20" y="40" fill="blue" stroke="url(#g)">Both</text>`)),"Both")
+        // Liberation Sans Bold's actual hmtx I advance and UPEM, scaled with
+        // the common half-away LU rule; two advances determine the chunk.
+        iu:=int64(metrics.Advance(realFont,cmap.GlyphFor(realFont,'I')));em:=int64(metrics.UnitsPerEm(realFont));iw:=float64((iu*20*64+em/2)/em)*3/256
+        hidden8:=render8(`<defs><linearGradient id="g"><stop stop-color="red"/><stop offset="1" stop-color="blue"/></linearGradient></defs><text x="20" y="40" fill="url(#g)"><tspan visibility="hidden">I</tspan>I</text>`)
+        cellWidth8:=strconv.FormatFloat(float64(2*((iu*20*64+em/2)/em))/64,'f',-1,64)
+        check("svg8: hidden glyphs contribute full advance cells to gradient bounds",fmt.Sprint(regexp.MustCompile(`(?m)^`+regexp.QuoteMeta(cellWidth8)+` 0 0 [0-9.-]+ [0-9.-]+ [0-9.-]+ cm$`).Match(hidden8)),"true")
+        check("svg8: hidden glyphs do not paint searchable text",actual8(hidden8),"I")
+        foreignSource8:=`<svg xmlns="http://www.w3.org/2000/svg" width="300" height="120"><text font-family="A" font-size="20" x="20" y="40">I<tspan xmlns="urn:other">X</tspan>I</text></svg>`
+        foreign8:=inflated(eng.Render(frame+`<style>img{display:block}</style><img width="300" height="120" src="data:image/svg+xml,`+neturl.PathEscape(foreignSource8)+`">`,nomeapi.Medium{Inline:300*64,FirstRoom:120*64,NextRoom:120*64}))
+        check("svg8: foreign namespace tspan is not SVG text",actual8(foreign8),"II")
+        tabPoints8:=origins8(render8(`<text x="20" y="40" style="white-space:pre">I&#9;I</text>`))
+        space8:=float64((int64(metrics.Advance(realFont,cmap.GlyphFor(realFont,' ')))*20*64+em/2)/em)*8*3/256
+        tabGot8:="missing";if len(tabPoints8)==3{tabGot8=fmt.Sprintf("%.6f",tabPoints8[2][0])}
+        check("svg8: preserved tab advances to eight space stop",tabGot8,fmt.Sprintf("%.6f",15+space8))
+        for _,tc:=range []struct{anchor,dir string;shift float64}{{"start","ltr",0},{"middle","ltr",-iw},{"end","ltr",-2*iw},{"start","rtl",-2*iw},{"middle","rtl",-iw},{"end","rtl",0}}{
+            points:=origins8(render8(`<text x="100" y="40" text-anchor="`+tc.anchor+`" direction="`+tc.dir+`">II</text>`));got:="missing";if len(points)>0{got=fmt.Sprintf("%.6f",points[0][0])}
+            check("svg8: direction aware anchor "+tc.anchor+" "+tc.dir,got,fmt.Sprintf("%.6f",75+tc.shift))
+            dxPoints:=origins8(render8(`<text x="100" dx="10" y="40" text-anchor="`+tc.anchor+`" direction="`+tc.dir+`">II</text>`));dxGot:="missing";if len(dxPoints)>0{dxGot=fmt.Sprintf("%.6f",dxPoints[0][0])}
+            check("svg8: anchoring retains initial dx "+tc.anchor+" "+tc.dir,dxGot,fmt.Sprintf("%.6f",82.5+tc.shift))
+        }
+
     }
 
 	total := pass + fail

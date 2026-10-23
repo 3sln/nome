@@ -116,6 +116,23 @@ pub fn sb_paint_bounds(tape: &mut crate::port::Cells, w: i32, h: i32, mut out: &
                 return 0;
             }
         }
+        if op == 23 {
+            let hint: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            crate::port::cells_push(hint, dl_arg(tape, at, 0));
+            crate::port::cells_push(hint, dl_arg(tape, at, 1));
+            crate::port::cells_push(hint, dl_arg(tape, at, 0) + dl_arg(tape, at, 2));
+            crate::port::cells_push(hint, dl_arg(tape, at, 1) + dl_arg(tape, at, 3));
+            if dl_len(tape, at) >= 5 {
+                let pad: i32 = dl_arg(tape, at, 4);
+                crate::port::cells_set(hint, 0, crate::port::cells_at(hint, 0) - pad);
+                crate::port::cells_set(hint, 1, crate::port::cells_at(hint, 1) - pad);
+                crate::port::cells_set(hint, 2, crate::port::cells_at(hint, 2) + pad);
+                crate::port::cells_set(hint, 3, crate::port::cells_at(hint, 3) + pad);
+            }
+            if sb_union(matrix, hint, out) == 0 {
+                return 0;
+            }
+        }
         if op == 20 {
             let content: &mut crate::port::Cells = &mut crate::port::Cells::new();
             let local_bounds: &mut crate::port::Cells = &mut crate::port::Cells::new();

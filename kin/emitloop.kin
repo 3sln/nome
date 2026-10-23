@@ -37,7 +37,7 @@
                                       dl-group dl-group-alpha dl-glyphs
                                       dl-glyph-colour dl-glyph-font
                                       dl-glyph-count dl-glyph-id dl-owner dl-arg]]
-            [nome.pdfdl :refer [pd-tagged-ops pd-shift pd-alpha pd-width-span pd-annot-stride]]
+            [nome.pdfdl :refer [pd-image-stride pd-kind-vector pd-tagged-ops pd-shift pd-alpha pd-width-span pd-annot-stride]]
             [nome.pdffont :refer [pf-width]]
             [nome.tagged :refer [st-build st-owner st-annotation st-enabled]]
             [nome.para :refer [pa-uni-face]]
@@ -379,7 +379,7 @@
                     (if (< ga 0)
                       (ep-note-alpha alphas aseen (+ ga 256))
                       (ep-note-alpha alphas aseen ga))))
-                (if (== op (dl-glyphs))
+                (if (or (== op (dl-glyphs)) (== op 29))
                   (let [^I32 gf (dl-glyph-font tape at)
                         ^I32 ng (dl-glyph-count tape at)
                         ^:mut ^I32 g 0]
@@ -413,6 +413,24 @@
         (cells-push psizes (ep-page-geo geo prog pg (pcx-geo-box-width)))
         (cells-push psizes (ep-page-geo geo prog pg (pcx-geo-box-height)))
         (set pg (+ pg 1))))
+    ;; SVG Forms are prepared before emission and can be the only users of a
+    ;; face. Scan every resolved Form, including masks and nested instances.
+    (if (== svg 1)
+     (let [^:mut ^I32 image 0]
+      (while (< image (quot (cells-len imgrows) (pd-image-stride)))
+       (do (if (== (cells-at imgrows (+ (* image (pd-image-stride)) 6)) (pd-kind-vector))
+         (let [^I32 first (cells-at imgrows (* image (pd-image-stride)))
+               ^I32 end (+ first (cells-at imgrows (+ (* image (pd-image-stride)) 1))) ^:mut ^I32 a first]
+          (while (< a end)
+           (do (if (or (== (dl-op imgbytes a) (dl-glyphs)) (== (dl-op imgbytes a) 29))
+             (let [^I32 f (dl-glyph-font imgbytes a) ^I32 count (dl-glyph-count imgbytes a) ^:mut ^I32 g 0]
+              (while (< g count)
+               (let [^I32 id (dl-glyph-id imgbytes a g)]
+                (if (and (>= f 0) (and (< f nfaces) (and (>= id 0) (< id gspan))))
+                 (if (== (cells-at kseen (+ (* f gspan) id)) 0)
+                  (do (cells-set kseen (+ (* f gspan) id) (+ (pf-width (blobs-at faces f) id) 1))
+                      (cells-push pairs f) (cells-push pairs id)))) (set g (+ g 1))))))
+               (set a (dl-next imgbytes a)))))) (set image (+ image 1))))))
     (ep-group-keeps pairs nfaces keeps kspan)
     (return pages)))
 

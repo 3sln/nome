@@ -82,6 +82,31 @@ public final class Svginline {
         }
         return at;
     }
+    public static int slFontScalar(nome.Port.Cells nodes, nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, int el, int prop, int slot) {
+        nome.Port.Cells chain = nome.Port.newCells();
+        int node = el;
+        int result = Svgstyle.ssDefault(slot);
+        while (node >= 0) {
+            nome.Port.cellsPush(chain, node);
+            node = Dom.nodeAt(nodes, node, Dom.nfParent());
+        }
+        int i = nome.Port.cellsLen(chain) - 1;
+        while (i >= 0) {
+            int at = nome.Port.cellsAt(chain, i);
+            nome.Port.Bytes raw = nome.Port.newBytes();
+            nome.Port.Cells info = nome.Port.newCells();
+            if (Substitute.suValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, at, prop, 0, raw, info) == 1) {
+                if (nome.Port.cellsAt(info, 0) == at) {
+                    int decoded = Svgstyle.ssDecode(nome.Port.bytesBlob(raw), slot, result, nome.Port.newCells());
+                    if (decoded != Vectorpath.vpError()) {
+                        result = decoded;
+                    }
+                }
+            }
+            i -= 1;
+        }
+        return result;
+    }
     public static int slStyled(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int root, byte[] base, nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells out) {
         nome.Port.cellsDrop(out, 0);
         if (slRoot(nodes, root) == 0) {
@@ -143,9 +168,31 @@ public final class Svginline {
                             if (p != 12) {
                                 nome.Port.cellsSet(ss, (((target * Svgstyle.ssStride()) + p) * 6) + 5, 0);
                             }
-                            if (p == 12) {
-                                if (Substitute.suValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, source, prop, 0, value, nome.Port.newCells()) == 1) {
-                                    Svgstyle.ssCandidate(ss, sv, target, p, nome.Port.bytesBlob(value), 20, 0, 0);
+                            if (((p == 12) || (p == 41)) || ((p == 33) || (p == 34))) {
+                                nome.Port.Cells writer = nome.Port.newCells();
+                                if (Substitute.suValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, source, prop, 0, value, writer) == 1) {
+                                    if (((p == 33) || (p == 34)) && (slRoot(nodes, source) == 1)) {
+                                        int scalar = slFontScalar(nodes, style, index, cnames, ctext, cdt, cdx, cdb, source, prop, p);
+                                        nome.Port.Cells digits = nome.Port.newCells();
+                                        int digit = 0;
+                                        nome.Port.bytesDrop(value, 0);
+                                        if (p == 33) {
+                                            Pdfwrite.pwReal(digits, scalar, 10);
+                                        } else {
+                                            Pdfwrite.pwInt(digits, scalar / 1000000);
+                                        }
+                                        while (digit < nome.Port.cellsLen(digits)) {
+                                            nome.Port.bytesPush(value, nome.Port.cellsAt(digits, digit));
+                                            digit += 1;
+                                        }
+                                        if (p == 33) {
+                                            nome.Port.bytesPush(value, 112);
+                                            nome.Port.bytesPush(value, 120);
+                                        }
+                                        Svgstyle.ssCandidate(ss, sv, target, p, nome.Port.bytesBlob(value), 20, 0, 0);
+                                    } else if (((p == 12) || (p == 41)) || (nome.Port.cellsAt(writer, 0) == source)) {
+                                        Svgstyle.ssCandidate(ss, sv, target, p, nome.Port.bytesBlob(value), 20, 0, 0);
+                                    }
                                 }
                             } else {
                                 Substitute.suText(style, index, nodes, cnames, ctext, cdt, cdx, cdb, source, prop, value);

@@ -59,8 +59,11 @@ pub fn sh_sheet(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, 
         if (node_at(nodes, el, nf_kind()) == nk_element()) && (node_at(nodes, el, nf_ns()) == 2) {
             let mut p: i32 = 0;
             while p < ss_stride() {
-                let word: i32 = ss_prop(p);
+                let mut word: i32 = ss_prop(p);
                 let value: &mut Vec<u8> = &mut Vec::<u8>::new();
+                if p == 41 {
+                    word = sn_white_space();
+                }
                 if sd_attr(nodes, attrs, text, el, word, 0, value) == 1 {
                     if ss_decode(&(value)[..], p, 0, &mut crate::port::Cells::new()) != vp_error() {
                         if header == 0 {
@@ -86,7 +89,7 @@ pub fn sh_sheet(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, 
                             crate::port::cells_push(out, crate::port::blob_u8(&(value)[..], j));
                             j += 1;
                         }
-                        if (p >= 13) && (p <= 21) {
+                        if ((p >= 13) && (p <= 21)) || ((p == 33) || ((p == 43) || (p == 44))) {
                             crate::port::cells_push(cursor, 0);
                             sp_number(&(value)[..], cursor, 1024, 0);
                             if crate::port::cells_at(cursor, 0) == ((value).len() as i32) {

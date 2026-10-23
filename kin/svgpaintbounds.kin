@@ -53,6 +53,17 @@
               (if (== op 17) (set count (dl-arg tape at 1))) (sa-copy tape from count path))
             (if (== (vp-bounds path pad bounds) 0) (return 0))
             (if (== (sb-union matrix bounds out) 0) (return 0))))
+        (if (== op 23)
+          (let [^Cells hint (new-cells)]
+            (cells-push hint (dl-arg tape at 0)) (cells-push hint (dl-arg tape at 1))
+            (cells-push hint (+ (dl-arg tape at 0) (dl-arg tape at 2))) (cells-push hint (+ (dl-arg tape at 1) (dl-arg tape at 3)))
+            ;; Optional text paint reach does not alter the geometric hint
+            ;; consumed by object-unit clipping.
+            (if (>= (dl-len tape at) 5)
+             (let [^I32 pad (dl-arg tape at 4)]
+              (cells-set hint 0 (- (cells-at hint 0) pad)) (cells-set hint 1 (- (cells-at hint 1) pad))
+              (cells-set hint 2 (+ (cells-at hint 2) pad)) (cells-set hint 3 (+ (cells-at hint 3) pad))))
+            (if (== (sb-union matrix hint out) 0) (return 0))))
         (if (== op 20)
           (let [^Cells content (new-cells) ^Cells local-bounds (new-cells) ^Cells path-bounds (new-cells)
                 ^I32 mask-count (dl-arg tape at 2) ^I32 total (dl-len tape at) ^:mut ^I32 field 0]

@@ -549,7 +549,7 @@ public static class Textpass {
         }
         return psize;
     }
-    public static int TpParaShapePrecise(byte[][] faces, nome.Port.Cells memo, nome.Port.Cells cps, nome.Port.Cells levels, nome.Port.Cells scripts, nome.Port.Cells chface, nome.Port.Cells csizes, int psize, nome.Port.Cells buf, nome.Port.Cells pd, nome.Port.Cells wc, nome.Port.Cells precision) {
+    public static int TpParaShapeConfig(byte[][] faces, nome.Port.Cells memo, nome.Port.Cells cps, nome.Port.Cells levels, nome.Port.Cells scripts, nome.Port.Cells chface, nome.Port.Cells csizes, int psize, nome.Port.Cells buf, nome.Port.Cells pd, nome.Port.Cells wc, nome.Port.Cells precision, int suppressLigatures) {
         // THE SHAPER, ONCE PER RUN OF ONE FACE (D898), ONE LEVEL (bidi
         // S3: an odd level shaped right to left in logical order, its
         // paired brackets mirrored first) AND ONE SCRIPT (script S2, with
@@ -571,6 +571,19 @@ public static class Textpass {
         int n = nome.Port.CellsLen(cps);
         int start = 0;
         Shape.ShDefaultFeatures(want);
+        if (suppressLigatures == 1) {
+            int feature = 0;
+            int kept = 0;
+            while (feature < nome.Port.CellsLen(want)) {
+                int tag = nome.Port.CellsAt(want, feature);
+                if ((tag != 1818847073) && (tag != 1668049255)) {
+                    nome.Port.CellsSet(want, kept, tag);
+                    kept += 1;
+                }
+                feature += 1;
+            }
+            nome.Port.CellsDrop(want, kept);
+        }
         while (start < n) {
             int f = nome.Port.CellsAt(chface, start);
             int end = start;
@@ -614,6 +627,9 @@ public static class Textpass {
             start = end;
         }
         return nome.Port.CellsLen(buf);
+    }
+    public static int TpParaShapePrecise(byte[][] faces, nome.Port.Cells memo, nome.Port.Cells cps, nome.Port.Cells levels, nome.Port.Cells scripts, nome.Port.Cells chface, nome.Port.Cells csizes, int psize, nome.Port.Cells buf, nome.Port.Cells pd, nome.Port.Cells wc, nome.Port.Cells precision) {
+        return TpParaShapeConfig(faces, memo, cps, levels, scripts, chface, csizes, psize, buf, pd, wc, precision, 0);
     }
     public static int TpParaShapeX(byte[][] faces, nome.Port.Cells memo, nome.Port.Cells cps, nome.Port.Cells levels, nome.Port.Cells scripts, nome.Port.Cells chface, nome.Port.Cells csizes, int psize, nome.Port.Cells buf, nome.Port.Cells pd, nome.Port.Cells wc) {
         nome.Port.Cells none = nome.Port.NewCells();

@@ -343,7 +343,7 @@ pub fn ep_pages(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells
                     ep_note_alpha(alphas, aseen, ga);
                 }
             }
-            if op == dl_glyphs() {
+            if (op == dl_glyphs()) || (op == 29) {
                 let gf: i32 = dl_glyph_font(tape, at);
                 let ng: i32 = dl_glyph_count(tape, at);
                 let mut g: i32 = 0;
@@ -381,6 +381,36 @@ pub fn ep_pages(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells
         crate::port::cells_push(psizes, ep_page_geo(geo, prog, pg, pcx_geo_box_width()));
         crate::port::cells_push(psizes, ep_page_geo(geo, prog, pg, pcx_geo_box_height()));
         pg += 1;
+    }
+    if svg == 1 {
+        let mut image: i32 = 0;
+        while image < (crate::port::cells_len(imgrows) / pd_image_stride()) {
+            if crate::port::cells_at(imgrows, (image * pd_image_stride()) + 6) == pd_kind_vector() {
+                let first: i32 = crate::port::cells_at(imgrows, image * pd_image_stride());
+                let end: i32 = first + crate::port::cells_at(imgrows, (image * pd_image_stride()) + 1);
+                let mut a: i32 = first;
+                while a < end {
+                    if (dl_op(imgbytes, a) == dl_glyphs()) || (dl_op(imgbytes, a) == 29) {
+                        let f: i32 = dl_glyph_font(imgbytes, a);
+                        let count: i32 = dl_glyph_count(imgbytes, a);
+                        let mut g: i32 = 0;
+                        while g < count {
+                            let id: i32 = dl_glyph_id(imgbytes, a, g);
+                            if (f >= 0) && ((f < nfaces) && ((id >= 0) && (id < gspan))) {
+                                if crate::port::cells_at(kseen, (f * gspan) + id) == 0 {
+                                    crate::port::cells_set(kseen, (f * gspan) + id, pf_width((faces)[(f) as usize], id) + 1);
+                                    crate::port::cells_push(pairs, f);
+                                    crate::port::cells_push(pairs, id);
+                                }
+                            }
+                            g += 1;
+                        }
+                    }
+                    a = dl_next(imgbytes, a);
+                }
+            }
+            image += 1;
+        }
     }
     ep_group_keeps(pairs, nfaces, keeps, kspan);
     return pages;

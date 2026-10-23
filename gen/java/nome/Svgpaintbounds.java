@@ -116,6 +116,23 @@ public final class Svgpaintbounds {
                     return 0;
                 }
             }
+            if (op == 23) {
+                nome.Port.Cells hint = nome.Port.newCells();
+                nome.Port.cellsPush(hint, Displaylist.dlArg(tape, at, 0));
+                nome.Port.cellsPush(hint, Displaylist.dlArg(tape, at, 1));
+                nome.Port.cellsPush(hint, Displaylist.dlArg(tape, at, 0) + Displaylist.dlArg(tape, at, 2));
+                nome.Port.cellsPush(hint, Displaylist.dlArg(tape, at, 1) + Displaylist.dlArg(tape, at, 3));
+                if (Displaylist.dlLen(tape, at) >= 5) {
+                    int pad = Displaylist.dlArg(tape, at, 4);
+                    nome.Port.cellsSet(hint, 0, nome.Port.cellsAt(hint, 0) - pad);
+                    nome.Port.cellsSet(hint, 1, nome.Port.cellsAt(hint, 1) - pad);
+                    nome.Port.cellsSet(hint, 2, nome.Port.cellsAt(hint, 2) + pad);
+                    nome.Port.cellsSet(hint, 3, nome.Port.cellsAt(hint, 3) + pad);
+                }
+                if (sbUnion(matrix, hint, out) == 0) {
+                    return 0;
+                }
+            }
             if (op == 20) {
                 nome.Port.Cells content = nome.Port.newCells();
                 nome.Port.Cells localBounds = nome.Port.newCells();

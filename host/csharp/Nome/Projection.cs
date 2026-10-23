@@ -136,9 +136,9 @@ public sealed class Projection {
     }
 
     internal void PrepareSVG(nome.Engine e,nome.Document d) {
-        var paint=PaintInputsOf(e,d); var keys=nome.Port.NewCells(); var pictures=d.EmissionPictures(e,keys);
+        var paint=PaintInputsOf(e,d); var keys=nome.Port.NewCells(); var pictures=d.EmissionPictures(e,keys); var fspan=nome.Port.NewCells(); var fdesc=d.FaceTable(fspan);
         nome.Emitfile.EfSvgProject(paint.Steps,paint.Colours,paint.Borders,paint.Radii,
-            paint.Images,paint.Lattice,paint.Index,placed,windows,frags,texts,runs,mode,geo,pages,pictures,nome.Emitfile.EfBgBase(keys),paint.Tags,svg);
+            paint.Images,paint.Lattice,paint.Index,placed,windows,frags,texts,runs,mode,geo,pages,pictures,nome.Emitfile.EfBgBase(keys),paint.Tags,d.FaceBlobs(),fdesc,fspan,uni,svg);
     }
 
     /// <summary>One page's display list over inputs built once.</summary>

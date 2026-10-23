@@ -7,7 +7,7 @@
             [nome.imagecodec :refer [ic-image-row]]
             [nome.svgasset :refer [sa-copy sa-decode]]
             [nome.svgpaintbounds :refer [sb-paint-bounds]]
-            [nome.svgpaint :refer [sg-paint]]
+            [nome.svgpaint :refer [sg-paint-text]]
             [nome.pdfdl :refer [pd-image-stride pd-kind-svg-source pd-kind-vector]]
             [nome.displaylist :refer [dl-op dl-image dl-image-id dl-image-w dl-image-h dl-next dl-instance dl-arg dl-len dl-put-image dl-curve-clip dl-tile dl-tile-id dl-tile-tw dl-tile-th dl-embedded-image]]
             [kin.lang :refer [defn declarefn return let set while if do + - * quot < > <= >= == != and or]]))
@@ -21,7 +21,7 @@
         (if (or (< count 0) (> count (- (- end at) 8))) (return -1))
         (if (and (== (cells-at prepared at) id) (and (== (cells-at prepared (+ at 1)) w) (== (cells-at prepared (+ at 2)) h))) (return at))
         (set at (+ (+ at 8) count))))) (return -1))
-(defn ^:pub ^I32 si-project [^Cells tape ^Blobs pictures ^I32 bgbase ^:mut ^Cells prepared]
+(defn ^:pub ^I32 si-project [^Blobs faces ^Cells fontdata ^:mut ^Cells uni ^:mut ^Cells wc ^:mut ^Cells pd ^Cells tape ^Blobs pictures ^I32 bgbase ^:mut ^Cells prepared]
   (let [^:mut ^I32 at 0]
     (while (< at (cells-len tape))
       (do (if (or (== (dl-op tape at) (dl-image)) (== (dl-op tape at) (dl-tile)))
@@ -33,7 +33,7 @@
                   (if (and (> (blob-len encoded) 0) (< (si-prepared prepared id w h) 0))
                     (let [^Cells asset (new-cells) ^Cells resolved (new-cells) ^Cells bounds (new-cells) ^:mut ^I32 valid 1]
                       (if (== (sa-decode encoded asset) 1)
-                        (if (== (sg-paint asset w h resolved) 1)
+                        (if (== (sg-paint-text faces fontdata uni wc pd asset w h resolved) 1)
                           (do (cells-push bounds 0) (cells-push bounds 0) (cells-push bounds w) (cells-push bounds h)
                               (if (> (cells-len resolved) 0)
                                 (if (!= (dl-op resolved 0) (dl-curve-clip))

@@ -330,7 +330,7 @@ public static class Emitloop {
                         EpNoteAlpha(alphas, aseen, ga);
                     }
                 }
-                if (op == Displaylist.DlGlyphs()) {
+                if ((op == Displaylist.DlGlyphs()) || (op == 29)) {
                     int gf = Displaylist.DlGlyphFont(tape, at);
                     int ng = Displaylist.DlGlyphCount(tape, at);
                     int g = 0;
@@ -368,6 +368,36 @@ public static class Emitloop {
             nome.Port.CellsPush(psizes, EpPageGeo(geo, prog, pg, Pagectx.PcxGeoBoxWidth()));
             nome.Port.CellsPush(psizes, EpPageGeo(geo, prog, pg, Pagectx.PcxGeoBoxHeight()));
             pg += 1;
+        }
+        if (svg == 1) {
+            int image = 0;
+            while (image < (nome.Port.CellsLen(imgrows) / Pdfdl.PdImageStride())) {
+                if (nome.Port.CellsAt(imgrows, (image * Pdfdl.PdImageStride()) + 6) == Pdfdl.PdKindVector()) {
+                    int first = nome.Port.CellsAt(imgrows, image * Pdfdl.PdImageStride());
+                    int end = first + nome.Port.CellsAt(imgrows, (image * Pdfdl.PdImageStride()) + 1);
+                    int a = first;
+                    while (a < end) {
+                        if ((Displaylist.DlOp(imgbytes, a) == Displaylist.DlGlyphs()) || (Displaylist.DlOp(imgbytes, a) == 29)) {
+                            int f = Displaylist.DlGlyphFont(imgbytes, a);
+                            int count = Displaylist.DlGlyphCount(imgbytes, a);
+                            int g = 0;
+                            while (g < count) {
+                                int id = Displaylist.DlGlyphId(imgbytes, a, g);
+                                if ((f >= 0) && ((f < nfaces) && ((id >= 0) && (id < gspan)))) {
+                                    if (nome.Port.CellsAt(kseen, (f * gspan) + id) == 0) {
+                                        nome.Port.CellsSet(kseen, (f * gspan) + id, Pdffont.PfWidth((faces)[f], id) + 1);
+                                        nome.Port.CellsPush(pairs, f);
+                                        nome.Port.CellsPush(pairs, id);
+                                    }
+                                }
+                                g += 1;
+                            }
+                        }
+                        a = Displaylist.DlNext(imgbytes, a);
+                    }
+                }
+                image += 1;
+            }
         }
         EpGroupKeeps(pairs, nfaces, keeps, kspan);
         return pages;

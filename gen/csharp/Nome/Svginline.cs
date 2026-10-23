@@ -82,6 +82,31 @@ public static class Svginline {
         }
         return at;
     }
+    internal static int SlFontScalar(nome.Port.Cells nodes, nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, int el, int prop, int slot) {
+        nome.Port.Cells chain = nome.Port.NewCells();
+        int node = el;
+        int result = Svgstyle.SsDefault(slot);
+        while (node >= 0) {
+            nome.Port.CellsPush(chain, node);
+            node = Dom.NodeAt(nodes, node, Dom.NfParent());
+        }
+        int i = nome.Port.CellsLen(chain) - 1;
+        while (i >= 0) {
+            int at = nome.Port.CellsAt(chain, i);
+            nome.Port.Bytes raw = nome.Port.NewBytes();
+            nome.Port.Cells info = nome.Port.NewCells();
+            if (Substitute.SuValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, at, prop, 0, raw, info) == 1) {
+                if (nome.Port.CellsAt(info, 0) == at) {
+                    int decoded = Svgstyle.SsDecode(nome.Port.BytesBlob(raw), slot, result, nome.Port.NewCells());
+                    if (decoded != Vectorpath.VpError()) {
+                        result = decoded;
+                    }
+                }
+            }
+            i -= 1;
+        }
+        return result;
+    }
     public static int SlStyled(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int root, byte[] @base, nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells @out) {
         nome.Port.CellsDrop(@out, 0);
         if (SlRoot(nodes, root) == 0) {
@@ -143,9 +168,31 @@ public static class Svginline {
                             if (p != 12) {
                                 nome.Port.CellsSet(ss, (((target * Svgstyle.SsStride()) + p) * 6) + 5, 0);
                             }
-                            if (p == 12) {
-                                if (Substitute.SuValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, source, prop, 0, value, nome.Port.NewCells()) == 1) {
-                                    Svgstyle.SsCandidate(ss, sv, target, p, nome.Port.BytesBlob(value), 20, 0, 0);
+                            if (((p == 12) || (p == 41)) || ((p == 33) || (p == 34))) {
+                                nome.Port.Cells writer = nome.Port.NewCells();
+                                if (Substitute.SuValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, source, prop, 0, value, writer) == 1) {
+                                    if (((p == 33) || (p == 34)) && (SlRoot(nodes, source) == 1)) {
+                                        int scalar = SlFontScalar(nodes, style, index, cnames, ctext, cdt, cdx, cdb, source, prop, p);
+                                        nome.Port.Cells digits = nome.Port.NewCells();
+                                        int digit = 0;
+                                        nome.Port.BytesDrop(value, 0);
+                                        if (p == 33) {
+                                            Pdfwrite.PwReal(digits, scalar, 10);
+                                        } else {
+                                            Pdfwrite.PwInt(digits, scalar / 1000000);
+                                        }
+                                        while (digit < nome.Port.CellsLen(digits)) {
+                                            nome.Port.BytesPush(value, nome.Port.CellsAt(digits, digit));
+                                            digit += 1;
+                                        }
+                                        if (p == 33) {
+                                            nome.Port.BytesPush(value, 112);
+                                            nome.Port.BytesPush(value, 120);
+                                        }
+                                        Svgstyle.SsCandidate(ss, sv, target, p, nome.Port.BytesBlob(value), 20, 0, 0);
+                                    } else if (((p == 12) || (p == 41)) || (nome.Port.CellsAt(writer, 0) == source)) {
+                                        Svgstyle.SsCandidate(ss, sv, target, p, nome.Port.BytesBlob(value), 20, 0, 0);
+                                    }
                                 }
                             } else {
                                 Substitute.SuText(style, index, nodes, cnames, ctext, cdt, cdx, cdb, source, prop, value);

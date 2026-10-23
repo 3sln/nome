@@ -324,6 +324,37 @@ public static class Pdfdl {
         nome.Port.CellsPush(@out, 60);
         return 0;
     }
+    internal static int PdActual(nome.Port.Cells tape, int from, int count, nome.Port.Cells @out) {
+        nome.Port.CellsPush(@out, 47);
+        nome.Port.CellsPush(@out, 83);
+        nome.Port.CellsPush(@out, 112);
+        nome.Port.CellsPush(@out, 97);
+        nome.Port.CellsPush(@out, 110);
+        PdSp(@out);
+        Pdfwrite.PwDictOpen(@out);
+        PdSp(@out);
+        nome.Port.CellsPush(@out, 47);
+        nome.Port.CellsPush(@out, 65);
+        nome.Port.CellsPush(@out, 99);
+        nome.Port.CellsPush(@out, 116);
+        nome.Port.CellsPush(@out, 117);
+        nome.Port.CellsPush(@out, 97);
+        nome.Port.CellsPush(@out, 108);
+        nome.Port.CellsPush(@out, 84);
+        nome.Port.CellsPush(@out, 101);
+        nome.Port.CellsPush(@out, 120);
+        nome.Port.CellsPush(@out, 116);
+        PdSp(@out);
+        Tagged.StString(@out, tape, from, count);
+        PdSp(@out);
+        Pdfwrite.PwDictClose(@out);
+        PdSp(@out);
+        nome.Port.CellsPush(@out, 66);
+        nome.Port.CellsPush(@out, 68);
+        nome.Port.CellsPush(@out, 67);
+        PdNl(@out);
+        return 0;
+    }
     internal static int PdText(nome.Port.Cells tape, int at, int height, int left, nome.Port.Cells widths, nome.Port.Cells @out) {
         // One glyph run as a text object. Answers 1, or nought for a run
         // with no glyphs on it. `left` is how far `pd-shift` moves the page
@@ -353,6 +384,10 @@ public static class Pdfdl {
         Pdfwrite.PwLu(@out, size);
         PdSp(@out);
         PdOp2(@out, 84, 102);
+        if (Displaylist.DlOp(tape, at) == 29) {
+            int actualCount = Displaylist.DlArg(tape, at, 7);
+            PdActual(tape, at + 10, actualCount, @out);
+        }
         // `x0`: the x this segment's `Tm` put the pen at; `q`: the pen's
         // offset from it in adjustment units; `pw`: the previous glyph's
         // width, -1 when the next glyph cannot join.
@@ -414,6 +449,9 @@ public static class Pdfdl {
             i += 1;
         }
         PdSegmentClose(@out);
+        if (Displaylist.DlOp(tape, at) == 29) {
+            Tagged.StEmc(@out);
+        }
         nome.Port.CellsPush(@out, 69);
         nome.Port.CellsPush(@out, 84);
         PdNl(@out);
@@ -1029,6 +1067,47 @@ public static class Pdfdl {
         PdTranslucentClose(@out, opened);
         return 1;
     }
+    internal static int PdSvgText(nome.Port.Cells tape, int at, nome.Port.Cells @out) {
+        int op = Displaylist.DlOp(tape, at);
+        if (op == 25) {
+            PdOp1(@out, 113);
+            PdColour(@out, Displaylist.DlArg(tape, at, 1), 1);
+            PdVectorNumber(@out, Displaylist.DlArg(tape, at, 2));
+            PdSp(@out);
+            PdOp1(@out, 119);
+            Pdfwrite.PwInt(@out, Displaylist.DlArg(tape, at, 3));
+            PdSp(@out);
+            PdOp1(@out, 74);
+            Pdfwrite.PwInt(@out, Displaylist.DlArg(tape, at, 4));
+            PdSp(@out);
+            PdOp1(@out, 106);
+            Pdfwrite.PwReal(@out, Displaylist.DlArg(tape, at, 5), 16);
+            PdSp(@out);
+            PdOp1(@out, 77);
+            nome.Port.CellsPush(@out, 91);
+            int i = 0;
+            int count = Displaylist.DlArg(tape, at, 7);
+            while (i < count) {
+                PdVectorNumber(@out, Displaylist.DlArg(tape, at, 8 + i));
+                PdSp(@out);
+                i += 1;
+            }
+            nome.Port.CellsPush(@out, 93);
+            PdSp(@out);
+            PdVectorNumber(@out, Displaylist.DlArg(tape, at, 6));
+            PdSp(@out);
+            PdOp1(@out, 100);
+            PdOp2(@out, 66, 84);
+            Pdfwrite.PwInt(@out, Displaylist.DlArg(tape, at, 0));
+            PdSp(@out);
+            PdOp2(@out, 84, 114);
+            PdOp2(@out, 69, 84);
+        }
+        if (op == 26) {
+            PdOp1(@out, 81);
+        }
+        return 0;
+    }
     internal static int PdVectorTransform(nome.Port.Cells tape, int at, int height, nome.Port.Cells @out) {
         if (Displaylist.DlLen(tape, at) != 6) {
             return 0;
@@ -1111,8 +1190,8 @@ public static class Pdfdl {
             int op = Displaylist.DlOp(tape, at);
             int markOpen = 0;
             if (nome.Port.CellsLen(tags) > 0) {
-                if (((op == Displaylist.DlGlyphs()) || (op == Displaylist.DlImage())) || (((op == Displaylist.DlFill()) || (op == Displaylist.DlTile())) || ((op == Displaylist.DlCurve()) || (op == Displaylist.DlStroke())))) {
-                    if ((owner >= 0) && ((op == Displaylist.DlGlyphs()) || (op == Displaylist.DlImage()))) {
+                if ((((op == Displaylist.DlGlyphs()) || (op == 29)) || (op == Displaylist.DlImage())) || (((op == Displaylist.DlFill()) || (op == Displaylist.DlTile())) || ((op == Displaylist.DlCurve()) || (op == Displaylist.DlStroke())))) {
+                    if ((owner >= 0) && (((op == Displaylist.DlGlyphs()) || (op == 29)) || (op == Displaylist.DlImage()))) {
                         int fm = PdOpenForm(forms);
                         markOpen = Tagged.StBegin(tags, @out, owner, page, fm);
                     } else {
@@ -1130,6 +1209,9 @@ public static class Pdfdl {
                 } else {
                     wrote += PdVector(tape, at, height, @out);
                 }
+            }
+            if ((Displaylist.DlOp(tape, at) >= 25) && (Displaylist.DlOp(tape, at) <= 26)) {
+                PdSvgText(tape, at, @out);
             }
             if (Displaylist.DlOp(tape, at) == 18) {
                 Pdfsvgstate.PsOpen(@out, 0, Displaylist.DlArg(tape, at, 0));
@@ -1179,7 +1261,7 @@ public static class Pdfdl {
                 PdTranslucentClose(@out, opened);
                 wrote += 1;
             }
-            if (Displaylist.DlOp(tape, at) == Displaylist.DlGlyphs()) {
+            if ((Displaylist.DlOp(tape, at) == Displaylist.DlGlyphs()) || (Displaylist.DlOp(tape, at) == 29)) {
                 wrote += PdText(tape, at, height, left, widths, @out);
             }
             if (Displaylist.DlOp(tape, at) == Displaylist.DlImage()) {
@@ -2155,7 +2237,7 @@ public static class Pdfdl {
         }
         return 0;
     }
-    internal static int PdVectorForm(nome.Port.Cells images, int id, nome.Port.Cells xobjects, nome.Port.Cells tape, nome.Port.Cells @out, nome.Port.Cells xref) {
+    internal static int PdVectorForm(nome.Port.Cells fonts, nome.Port.Cells images, int id, nome.Port.Cells xobjects, nome.Port.Cells tape, nome.Port.Cells @out, nome.Port.Cells xref) {
         nome.Port.Cells body = nome.Port.NewCells();
         int w = PdImageCell(images, id, 2);
         int h = PdImageCell(images, id, 3);
@@ -2221,6 +2303,31 @@ public static class Pdfdl {
         PdNResources(@out);
         Pdfwrite.PwDictOpen(@out);
         Pdfgradient.PgResources(tape, masks, extra, @out);
+        int ft = 0;
+        int hasText = 0;
+        while (ft < nome.Port.CellsLen(tape)) {
+            if ((Displaylist.DlOp(tape, ft) == Displaylist.DlGlyphs()) || (Displaylist.DlOp(tape, ft) == 29)) {
+                hasText = 1;
+            }
+            ft = Displaylist.DlNext(tape, ft);
+        }
+        if (hasText == 1) {
+            PdNFont(@out);
+            Pdfwrite.PwSpace(@out);
+            Pdfwrite.PwDictOpen(@out);
+            int f = 0;
+            while (f < nome.Port.CellsLen(fonts)) {
+                if (nome.Port.CellsAt(fonts, f) >= 0) {
+                    PdFontName(@out, f);
+                    Pdfwrite.PwSpace(@out);
+                    Pdfwrite.PwRef(@out, nome.Port.CellsAt(fonts, f));
+                    Pdfwrite.PwSpace(@out);
+                }
+                f += 1;
+            }
+            Pdfwrite.PwDictClose(@out);
+            Pdfwrite.PwSpace(@out);
+        }
         int at = 0;
         nome.Port.Cells named = nome.Port.NewCells();
         while (at < nome.Port.CellsLen(tape)) {
@@ -2269,7 +2376,7 @@ public static class Pdfdl {
         Pdfwrite.PwClose(@out);
         return obj;
     }
-    internal static int PdXobject(nome.Port.Cells images, int id, nome.Port.Cells xobjects, nome.Port.Cells body, nome.Port.Cells palette, nome.Port.Cells mask, nome.Port.Cells none, nome.Port.Cells @out, nome.Port.Cells xref) {
+    internal static int PdXobject(nome.Port.Cells fonts, nome.Port.Cells images, int id, nome.Port.Cells xobjects, nome.Port.Cells body, nome.Port.Cells palette, nome.Port.Cells mask, nome.Port.Cells none, nome.Port.Cells @out, nome.Port.Cells xref) {
         // One image's XObject by the writer its kind names. Answers the
         // object number, or -1 for one the writer refuses.
         // 
@@ -2284,7 +2391,7 @@ public static class Pdfdl {
         // naming it with `/SMask`. `none` is an arena this empties to be
         // the mask's absent palette.
         if (PdImageCell(images, id, 6) == PdKindVector()) {
-            return PdVectorForm(images, id, xobjects, body, @out, xref);
+            return PdVectorForm(fonts, images, id, xobjects, body, @out, xref);
         }
         if (PdImageCell(images, id, 6) != PdKindJpeg()) {
             int smask = -1;
@@ -3098,7 +3205,7 @@ public static class Pdfdl {
                         PdCopy(pbuf, imgbytes, PdImageCell(images, id, 8), PdImageCell(images, id, 9));
                         PdCopy(zout, imgbytes, PdImageCell(images, id, 10), PdImageCell(images, id, 11));
                     }
-                    int obj = PdXobject(images, id, xobjects, buf, pbuf, zout, ztmp, @out, xref);
+                    int obj = PdXobject(fonts, images, id, xobjects, buf, pbuf, zout, ztmp, @out, xref);
                     // A PICTURE `pi-jpeg` REFUSES IS NOT NAMED, which
                     // is a component count with no colour space -- and
                     // `pd-ops` asked `pd-drawable`, which cannot see

@@ -341,6 +341,37 @@ pub(crate) fn pd_segment_open(mut out: &mut crate::port::Cells, x: i32, y: i32) 
     crate::port::cells_push(out, 60);
     return 0;
 }
+pub(crate) fn pd_actual(tape: &mut crate::port::Cells, from: i32, count: i32, mut out: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_push(out, 47);
+    crate::port::cells_push(out, 83);
+    crate::port::cells_push(out, 112);
+    crate::port::cells_push(out, 97);
+    crate::port::cells_push(out, 110);
+    pd_sp(out);
+    pw_dict_open(out);
+    pd_sp(out);
+    crate::port::cells_push(out, 47);
+    crate::port::cells_push(out, 65);
+    crate::port::cells_push(out, 99);
+    crate::port::cells_push(out, 116);
+    crate::port::cells_push(out, 117);
+    crate::port::cells_push(out, 97);
+    crate::port::cells_push(out, 108);
+    crate::port::cells_push(out, 84);
+    crate::port::cells_push(out, 101);
+    crate::port::cells_push(out, 120);
+    crate::port::cells_push(out, 116);
+    pd_sp(out);
+    st_string(out, tape, from, count);
+    pd_sp(out);
+    pw_dict_close(out);
+    pd_sp(out);
+    crate::port::cells_push(out, 66);
+    crate::port::cells_push(out, 68);
+    crate::port::cells_push(out, 67);
+    pd_nl(out);
+    return 0;
+}
 pub(crate) fn pd_text(tape: &mut crate::port::Cells, at: i32, height: i32, left: i32, widths: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     // One glyph run as a text object. Answers 1, or nought for a run
     // with no glyphs on it. `left` is how far `pd-shift` moves the page
@@ -370,6 +401,10 @@ pub(crate) fn pd_text(tape: &mut crate::port::Cells, at: i32, height: i32, left:
     pw_lu(out, size);
     pd_sp(out);
     pd_op2(out, 84, 102);
+    if dl_op(tape, at) == 29 {
+        let actual_count: i32 = dl_arg(tape, at, 7);
+        pd_actual(tape, at + 10, actual_count, out);
+    }
     // `x0`: the x this segment's `Tm` put the pen at; `q`: the pen's
     // offset from it in adjustment units; `pw`: the previous glyph's
     // width, -1 when the next glyph cannot join.
@@ -431,6 +466,9 @@ pub(crate) fn pd_text(tape: &mut crate::port::Cells, at: i32, height: i32, left:
         i += 1;
     }
     pd_segment_close(out);
+    if dl_op(tape, at) == 29 {
+        st_emc(out);
+    }
     crate::port::cells_push(out, 69);
     crate::port::cells_push(out, 84);
     pd_nl(out);
@@ -1046,6 +1084,47 @@ pub(crate) fn pd_vector(tape: &mut crate::port::Cells, at: i32, height: i32, mut
     pd_translucent_close(out, opened);
     return 1;
 }
+pub(crate) fn pd_svg_text(tape: &mut crate::port::Cells, at: i32, mut out: &mut crate::port::Cells) -> i32 {
+    let op: i32 = dl_op(tape, at);
+    if op == 25 {
+        pd_op1(out, 113);
+        pd_colour(out, dl_arg(tape, at, 1), 1);
+        pd_vector_number(out, dl_arg(tape, at, 2));
+        pd_sp(out);
+        pd_op1(out, 119);
+        pw_int(out, dl_arg(tape, at, 3));
+        pd_sp(out);
+        pd_op1(out, 74);
+        pw_int(out, dl_arg(tape, at, 4));
+        pd_sp(out);
+        pd_op1(out, 106);
+        pw_real(out, dl_arg(tape, at, 5), 16);
+        pd_sp(out);
+        pd_op1(out, 77);
+        crate::port::cells_push(out, 91);
+        let mut i: i32 = 0;
+        let count: i32 = dl_arg(tape, at, 7);
+        while i < count {
+            pd_vector_number(out, dl_arg(tape, at, 8 + i));
+            pd_sp(out);
+            i += 1;
+        }
+        crate::port::cells_push(out, 93);
+        pd_sp(out);
+        pd_vector_number(out, dl_arg(tape, at, 6));
+        pd_sp(out);
+        pd_op1(out, 100);
+        pd_op2(out, 66, 84);
+        pw_int(out, dl_arg(tape, at, 0));
+        pd_sp(out);
+        pd_op2(out, 84, 114);
+        pd_op2(out, 69, 84);
+    }
+    if op == 26 {
+        pd_op1(out, 81);
+    }
+    return 0;
+}
 pub(crate) fn pd_vector_transform(tape: &mut crate::port::Cells, at: i32, height: i32, mut out: &mut crate::port::Cells) -> i32 {
     if dl_len(tape, at) != 6 {
         return 0;
@@ -1128,8 +1207,8 @@ pub fn pd_tagged_ops(tape: &mut crate::port::Cells, height: i32, images: &mut cr
         let op: i32 = dl_op(tape, at);
         let mut mark_open: i32 = 0;
         if crate::port::cells_len(tags) > 0 {
-            if ((op == dl_glyphs()) || (op == dl_image())) || (((op == dl_fill()) || (op == dl_tile())) || ((op == dl_curve()) || (op == dl_stroke()))) {
-                if (owner >= 0) && ((op == dl_glyphs()) || (op == dl_image())) {
+            if (((op == dl_glyphs()) || (op == 29)) || (op == dl_image())) || (((op == dl_fill()) || (op == dl_tile())) || ((op == dl_curve()) || (op == dl_stroke()))) {
+                if (owner >= 0) && (((op == dl_glyphs()) || (op == 29)) || (op == dl_image())) {
                     let fm: i32 = pd_open_form(forms);
                     mark_open = st_begin(tags, out, owner, page, fm);
                 } else {
@@ -1147,6 +1226,9 @@ pub fn pd_tagged_ops(tape: &mut crate::port::Cells, height: i32, images: &mut cr
             } else {
                 wrote += pd_vector(tape, at, height, out);
             }
+        }
+        if (dl_op(tape, at) >= 25) && (dl_op(tape, at) <= 26) {
+            pd_svg_text(tape, at, out);
         }
         if dl_op(tape, at) == 18 {
             ps_open(out, 0, dl_arg(tape, at, 0));
@@ -1196,7 +1278,7 @@ pub fn pd_tagged_ops(tape: &mut crate::port::Cells, height: i32, images: &mut cr
             pd_translucent_close(out, opened);
             wrote += 1;
         }
-        if dl_op(tape, at) == dl_glyphs() {
+        if (dl_op(tape, at) == dl_glyphs()) || (dl_op(tape, at) == 29) {
             wrote += pd_text(tape, at, height, left, widths, out);
         }
         if dl_op(tape, at) == dl_image() {
@@ -2172,7 +2254,7 @@ pub(crate) fn pd_form_scale(mut out: &mut crate::port::Cells, size: i32) -> i32 
     }
     return 0;
 }
-pub(crate) fn pd_vector_form(images: &mut crate::port::Cells, id: i32, xobjects: &mut crate::port::Cells, tape: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells) -> i32 {
+pub(crate) fn pd_vector_form(fonts: &mut crate::port::Cells, images: &mut crate::port::Cells, id: i32, xobjects: &mut crate::port::Cells, tape: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells) -> i32 {
     let body: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let w: i32 = pd_image_cell(images, id, 2);
     let h: i32 = pd_image_cell(images, id, 3);
@@ -2238,6 +2320,31 @@ pub(crate) fn pd_vector_form(images: &mut crate::port::Cells, id: i32, xobjects:
     pd_n_resources(out);
     pw_dict_open(out);
     pg_resources(tape, masks, extra, out);
+    let mut ft: i32 = 0;
+    let mut has_text: i32 = 0;
+    while ft < crate::port::cells_len(tape) {
+        if (dl_op(tape, ft) == dl_glyphs()) || (dl_op(tape, ft) == 29) {
+            has_text = 1;
+        }
+        ft = dl_next(tape, ft);
+    }
+    if has_text == 1 {
+        pd_n_font(out);
+        pw_space(out);
+        pw_dict_open(out);
+        let mut f: i32 = 0;
+        while f < crate::port::cells_len(fonts) {
+            if crate::port::cells_at(fonts, f) >= 0 {
+                pd_font_name(out, f);
+                pw_space(out);
+                pw_ref(out, crate::port::cells_at(fonts, f));
+                pw_space(out);
+            }
+            f += 1;
+        }
+        pw_dict_close(out);
+        pw_space(out);
+    }
     let mut at: i32 = 0;
     let named: &mut crate::port::Cells = &mut crate::port::Cells::new();
     while at < crate::port::cells_len(tape) {
@@ -2286,7 +2393,7 @@ pub(crate) fn pd_vector_form(images: &mut crate::port::Cells, id: i32, xobjects:
     pw_close(out);
     return obj;
 }
-pub(crate) fn pd_xobject(images: &mut crate::port::Cells, id: i32, xobjects: &mut crate::port::Cells, body: &mut crate::port::Cells, palette: &mut crate::port::Cells, mask: &mut crate::port::Cells, mut none: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells) -> i32 {
+pub(crate) fn pd_xobject(fonts: &mut crate::port::Cells, images: &mut crate::port::Cells, id: i32, xobjects: &mut crate::port::Cells, body: &mut crate::port::Cells, palette: &mut crate::port::Cells, mask: &mut crate::port::Cells, mut none: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells) -> i32 {
     // One image's XObject by the writer its kind names. Answers the
     // object number, or -1 for one the writer refuses.
     // 
@@ -2301,7 +2408,7 @@ pub(crate) fn pd_xobject(images: &mut crate::port::Cells, id: i32, xobjects: &mu
     // naming it with `/SMask`. `none` is an arena this empties to be
     // the mask's absent palette.
     if pd_image_cell(images, id, 6) == pd_kind_vector() {
-        return pd_vector_form(images, id, xobjects, body, out, xref);
+        return pd_vector_form(fonts, images, id, xobjects, body, out, xref);
     }
     if pd_image_cell(images, id, 6) != pd_kind_jpeg() {
         let mut smask: i32 = -1;
@@ -3115,7 +3222,7 @@ pub(crate) fn pd_profile_body(streams: &mut crate::port::Cells, index: &mut crat
                     pd_copy(pbuf, imgbytes, pd_image_cell(images, id, 8), pd_image_cell(images, id, 9));
                     pd_copy(zout, imgbytes, pd_image_cell(images, id, 10), pd_image_cell(images, id, 11));
                 }
-                let obj: i32 = pd_xobject(images, id, xobjects, buf, pbuf, zout, ztmp, out, xref);
+                let obj: i32 = pd_xobject(fonts, images, id, xobjects, buf, pbuf, zout, ztmp, out, xref);
                 // A PICTURE `pi-jpeg` REFUSES IS NOT NAMED, which
                 // is a component count with no colour space -- and
                 // `pd-ops` asked `pd-drawable`, which cannot see

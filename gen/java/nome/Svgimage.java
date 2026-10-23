@@ -30,7 +30,7 @@ public final class Svgimage {
         }
         return -1;
     }
-    public static int siProject(nome.Port.Cells tape, byte[][] pictures, int bgbase, nome.Port.Cells prepared) {
+    public static int siProject(byte[][] faces, nome.Port.Cells fontdata, nome.Port.Cells uni, nome.Port.Cells wc, nome.Port.Cells pd, nome.Port.Cells tape, byte[][] pictures, int bgbase, nome.Port.Cells prepared) {
         int at = 0;
         while (at < nome.Port.cellsLen(tape)) {
             if ((Displaylist.dlOp(tape, at) == Displaylist.dlImage()) || (Displaylist.dlOp(tape, at) == Displaylist.dlTile())) {
@@ -50,7 +50,7 @@ public final class Svgimage {
                         nome.Port.Cells bounds = nome.Port.newCells();
                         int valid = 1;
                         if (Svgasset.saDecode(encoded, asset) == 1) {
-                            if (Svgpaint.sgPaint(asset, w, h, resolved) == 1) {
+                            if (Svgpaint.sgPaintText(faces, fontdata, uni, wc, pd, asset, w, h, resolved) == 1) {
                                 nome.Port.cellsPush(bounds, 0);
                                 nome.Port.cellsPush(bounds, 0);
                                 nome.Port.cellsPush(bounds, w);

@@ -374,6 +374,38 @@ func pdSegmentOpen(out *port.Cells, x int32, y int32) int32 {
 	return 0
 }
 
+func pdActual(tape *port.Cells, from int32, count int32, out *port.Cells) int32 {
+	port.CellsPush(out, 47)
+	port.CellsPush(out, 83)
+	port.CellsPush(out, 112)
+	port.CellsPush(out, 97)
+	port.CellsPush(out, 110)
+	pdSp(out)
+	pdfwrite.PwDictOpen(out)
+	pdSp(out)
+	port.CellsPush(out, 47)
+	port.CellsPush(out, 65)
+	port.CellsPush(out, 99)
+	port.CellsPush(out, 116)
+	port.CellsPush(out, 117)
+	port.CellsPush(out, 97)
+	port.CellsPush(out, 108)
+	port.CellsPush(out, 84)
+	port.CellsPush(out, 101)
+	port.CellsPush(out, 120)
+	port.CellsPush(out, 116)
+	pdSp(out)
+	tagged.StString(out, tape, from, count)
+	pdSp(out)
+	pdfwrite.PwDictClose(out)
+	pdSp(out)
+	port.CellsPush(out, 66)
+	port.CellsPush(out, 68)
+	port.CellsPush(out, 67)
+	pdNl(out)
+	return 0
+}
+
 func pdText(tape *port.Cells, at int32, height int32, left int32, widths *port.Cells, out *port.Cells) int32 {
 	// One glyph run as a text object. Answers 1, or nought for a run
 	// with no glyphs on it. `left` is how far `pd-shift` moves the page
@@ -403,6 +435,10 @@ func pdText(tape *port.Cells, at int32, height int32, left int32, widths *port.C
 	pdfwrite.PwLu(out, size)
 	pdSp(out)
 	pdOp2(out, 84, 102)
+	if displaylist.DlOp(tape, at) == 29 {
+		var actualCount int32 = displaylist.DlArg(tape, at, 7)
+		pdActual(tape, at+10, actualCount, out)
+	}
 	// `x0`: the x this segment's `Tm` put the pen at; `q`: the pen's
 	// offset from it in adjustment units; `pw`: the previous glyph's
 	// width, -1 when the next glyph cannot join.
@@ -464,6 +500,9 @@ func pdText(tape *port.Cells, at int32, height int32, left int32, widths *port.C
 		i += 1
 	}
 	pdSegmentClose(out)
+	if displaylist.DlOp(tape, at) == 29 {
+		tagged.StEmc(out)
+	}
 	port.CellsPush(out, 69)
 	port.CellsPush(out, 84)
 	pdNl(out)
@@ -1114,6 +1153,48 @@ func pdVector(tape *port.Cells, at int32, height int32, out *port.Cells) int32 {
 	return 1
 }
 
+func pdSvgText(tape *port.Cells, at int32, out *port.Cells) int32 {
+	var op int32 = displaylist.DlOp(tape, at)
+	if op == 25 {
+		pdOp1(out, 113)
+		pdColour(out, displaylist.DlArg(tape, at, 1), 1)
+		pdVectorNumber(out, displaylist.DlArg(tape, at, 2))
+		pdSp(out)
+		pdOp1(out, 119)
+		pdfwrite.PwInt(out, displaylist.DlArg(tape, at, 3))
+		pdSp(out)
+		pdOp1(out, 74)
+		pdfwrite.PwInt(out, displaylist.DlArg(tape, at, 4))
+		pdSp(out)
+		pdOp1(out, 106)
+		pdfwrite.PwReal(out, displaylist.DlArg(tape, at, 5), 16)
+		pdSp(out)
+		pdOp1(out, 77)
+		port.CellsPush(out, 91)
+		var i int32 = 0
+		var count int32 = displaylist.DlArg(tape, at, 7)
+		for i < count {
+			pdVectorNumber(out, displaylist.DlArg(tape, at, 8+i))
+			pdSp(out)
+			i += 1
+		}
+		port.CellsPush(out, 93)
+		pdSp(out)
+		pdVectorNumber(out, displaylist.DlArg(tape, at, 6))
+		pdSp(out)
+		pdOp1(out, 100)
+		pdOp2(out, 66, 84)
+		pdfwrite.PwInt(out, displaylist.DlArg(tape, at, 0))
+		pdSp(out)
+		pdOp2(out, 84, 114)
+		pdOp2(out, 69, 84)
+	}
+	if op == 26 {
+		pdOp1(out, 81)
+	}
+	return 0
+}
+
 func pdVectorTransform(tape *port.Cells, at int32, height int32, out *port.Cells) int32 {
 	if displaylist.DlLen(tape, at) != 6 {
 		return 0
@@ -1197,8 +1278,8 @@ func PdTaggedOps(tape *port.Cells, height int32, images *port.Cells, tbase int32
 		var op int32 = displaylist.DlOp(tape, at)
 		var markOpen int32 = 0
 		if port.CellsLen(tags) > 0 {
-			if ((op == displaylist.DlGlyphs()) || (op == displaylist.DlImage())) || (((op == displaylist.DlFill()) || (op == displaylist.DlTile())) || ((op == displaylist.DlCurve()) || (op == displaylist.DlStroke()))) {
-				if (owner >= 0) && ((op == displaylist.DlGlyphs()) || (op == displaylist.DlImage())) {
+			if (((op == displaylist.DlGlyphs()) || (op == 29)) || (op == displaylist.DlImage())) || (((op == displaylist.DlFill()) || (op == displaylist.DlTile())) || ((op == displaylist.DlCurve()) || (op == displaylist.DlStroke()))) {
+				if (owner >= 0) && (((op == displaylist.DlGlyphs()) || (op == 29)) || (op == displaylist.DlImage())) {
 					var fm int32 = pdOpenForm(forms)
 					markOpen = tagged.StBegin(tags, out, owner, page, fm)
 				} else {
@@ -1216,6 +1297,9 @@ func PdTaggedOps(tape *port.Cells, height int32, images *port.Cells, tbase int32
 			} else {
 				wrote += pdVector(tape, at, height, out)
 			}
+		}
+		if (displaylist.DlOp(tape, at) >= 25) && (displaylist.DlOp(tape, at) <= 26) {
+			pdSvgText(tape, at, out)
 		}
 		if displaylist.DlOp(tape, at) == 18 {
 			pdfsvgstate.PsOpen(out, 0, displaylist.DlArg(tape, at, 0))
@@ -1265,7 +1349,7 @@ func PdTaggedOps(tape *port.Cells, height int32, images *port.Cells, tbase int32
 			pdTranslucentClose(out, opened)
 			wrote += 1
 		}
-		if displaylist.DlOp(tape, at) == displaylist.DlGlyphs() {
+		if (displaylist.DlOp(tape, at) == displaylist.DlGlyphs()) || (displaylist.DlOp(tape, at) == 29) {
 			wrote += pdText(tape, at, height, left, widths, out)
 		}
 		if displaylist.DlOp(tape, at) == displaylist.DlImage() {
@@ -2278,7 +2362,7 @@ func pdFormScale(out *port.Cells, size int32) int32 {
 	return 0
 }
 
-func pdVectorForm(images *port.Cells, id int32, xobjects *port.Cells, tape *port.Cells, out *port.Cells, xref *port.Cells) int32 {
+func pdVectorForm(fonts *port.Cells, images *port.Cells, id int32, xobjects *port.Cells, tape *port.Cells, out *port.Cells, xref *port.Cells) int32 {
 	var body *port.Cells = port.NewCells()
 	var w int32 = pdImageCell(images, id, 2)
 	var h int32 = pdImageCell(images, id, 3)
@@ -2344,6 +2428,31 @@ func pdVectorForm(images *port.Cells, id int32, xobjects *port.Cells, tape *port
 	pdNResources(out)
 	pdfwrite.PwDictOpen(out)
 	pdfgradient.PgResources(tape, masks, extra, out)
+	var ft int32 = 0
+	var hasText int32 = 0
+	for ft < port.CellsLen(tape) {
+		if (displaylist.DlOp(tape, ft) == displaylist.DlGlyphs()) || (displaylist.DlOp(tape, ft) == 29) {
+			hasText = 1
+		}
+		ft = displaylist.DlNext(tape, ft)
+	}
+	if hasText == 1 {
+		pdNFont(out)
+		pdfwrite.PwSpace(out)
+		pdfwrite.PwDictOpen(out)
+		var f int32 = 0
+		for f < port.CellsLen(fonts) {
+			if port.CellsAt(fonts, f) >= 0 {
+				pdFontName(out, f)
+				pdfwrite.PwSpace(out)
+				pdfwrite.PwRef(out, port.CellsAt(fonts, f))
+				pdfwrite.PwSpace(out)
+			}
+			f += 1
+		}
+		pdfwrite.PwDictClose(out)
+		pdfwrite.PwSpace(out)
+	}
 	var at int32 = 0
 	var named *port.Cells = port.NewCells()
 	for at < port.CellsLen(tape) {
@@ -2393,7 +2502,7 @@ func pdVectorForm(images *port.Cells, id int32, xobjects *port.Cells, tape *port
 	return obj
 }
 
-func pdXobject(images *port.Cells, id int32, xobjects *port.Cells, body *port.Cells, palette *port.Cells, mask *port.Cells, none *port.Cells, out *port.Cells, xref *port.Cells) int32 {
+func pdXobject(fonts *port.Cells, images *port.Cells, id int32, xobjects *port.Cells, body *port.Cells, palette *port.Cells, mask *port.Cells, none *port.Cells, out *port.Cells, xref *port.Cells) int32 {
 	// One image's XObject by the writer its kind names. Answers the
 	// object number, or -1 for one the writer refuses.
 	//
@@ -2408,7 +2517,7 @@ func pdXobject(images *port.Cells, id int32, xobjects *port.Cells, body *port.Ce
 	// naming it with `/SMask`. `none` is an arena this empties to be
 	// the mask's absent palette.
 	if pdImageCell(images, id, 6) == PdKindVector() {
-		return pdVectorForm(images, id, xobjects, body, out, xref)
+		return pdVectorForm(fonts, images, id, xobjects, body, out, xref)
 	}
 	if pdImageCell(images, id, 6) != PdKindJpeg() {
 		var smask int32 = -1
@@ -3237,7 +3346,7 @@ func pdProfileBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fo
 					pdCopy(pbuf, imgbytes, pdImageCell(images, id, 8), pdImageCell(images, id, 9))
 					pdCopy(zout, imgbytes, pdImageCell(images, id, 10), pdImageCell(images, id, 11))
 				}
-				var obj int32 = pdXobject(images, id, xobjects, buf, pbuf, zout, ztmp, out, xref)
+				var obj int32 = pdXobject(fonts, images, id, xobjects, buf, pbuf, zout, ztmp, out, xref)
 				// A PICTURE `pi-jpeg` REFUSES IS NOT NAMED, which
 				// is a component count with no colour space -- and
 				// `pd-ops` asked `pd-drawable`, which cannot see

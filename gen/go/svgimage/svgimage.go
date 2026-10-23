@@ -41,7 +41,7 @@ func siPrepared(prepared *port.Cells, id int32, w int32, h int32) int32 {
 	return -1
 }
 
-func SiProject(tape *port.Cells, pictures [][]byte, bgbase int32, prepared *port.Cells) int32 {
+func SiProject(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells, pd *port.Cells, tape *port.Cells, pictures [][]byte, bgbase int32, prepared *port.Cells) int32 {
 	var at int32 = 0
 	for at < port.CellsLen(tape) {
 		if (displaylist.DlOp(tape, at) == displaylist.DlImage()) || (displaylist.DlOp(tape, at) == displaylist.DlTile()) {
@@ -61,7 +61,7 @@ func SiProject(tape *port.Cells, pictures [][]byte, bgbase int32, prepared *port
 					var bounds *port.Cells = port.NewCells()
 					var valid int32 = 1
 					if svgasset.SaDecode(encoded, asset) == 1 {
-						if svgpaint.SgPaint(asset, w, h, resolved) == 1 {
+						if svgpaint.SgPaintText(faces, fontdata, uni, wc, pd, asset, w, h, resolved) == 1 {
 							port.CellsPush(bounds, 0)
 							port.CellsPush(bounds, 0)
 							port.CellsPush(bounds, w)

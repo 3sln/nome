@@ -185,7 +185,7 @@ public final class Svgclip {
         Svgparse.svMatrix(identity, 65536, 0, 0, 65536, 0, 0);
         return scTapeBounds(tape, identity, 0, bounds);
     }
-    public static int scNode(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells styles, nome.Port.Cells values, int el, nome.Port.Cells parent, int vw, int vh, int tolerance, int depth, nome.Port.Cells out) {
+    public static int scNode(byte[][] faces, nome.Port.Cells fontdata, nome.Port.Cells uni, nome.Port.Cells wc, nome.Port.Cells pd, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells styles, nome.Port.Cells values, int el, nome.Port.Cells parent, int vw, int vh, int tolerance, int depth, nome.Port.Cells out) {
         if ((depth > 64) || (nome.Port.cellsLen(out) > 1048576)) {
             return 0;
         }
@@ -231,15 +231,23 @@ public final class Svgclip {
                             return 0;
                         }
                         Displaylist.dlPutTransform(body, viewport);
-                        if (scNode(nodes, attrs, text, rs, rv, target, computed, nome.Port.cellsAt(bases, 0), nome.Port.cellsAt(bases, 1), Vectorpath.vpLocalTolerance(viewport, localTolerance), depth + 1, body) == 0) {
+                        if (scNode(faces, fontdata, uni, wc, pd, nodes, attrs, text, rs, rv, target, computed, nome.Port.cellsAt(bases, 0), nome.Port.cellsAt(bases, 1), Vectorpath.vpLocalTolerance(viewport, localTolerance), depth + 1, body) == 0) {
                             return 0;
                         }
                         Displaylist.dlPutUntransform(body);
                     }
-                } else if (scNode(nodes, attrs, text, rs, rv, target, computed, vw, vh, localTolerance, depth + 1, body) == 0) {
+                } else if (scNode(faces, fontdata, uni, wc, pd, nodes, attrs, text, rs, rv, target, computed, vw, vh, localTolerance, depth + 1, body) == 0) {
                     return 0;
                 }
                 Displaylist.dlPutUntransform(body);
+            }
+        } else if (Svgdata.sdIs(text, Dom.nodeAt(nodes, el, Dom.nfStart()), Dom.nodeAt(nodes, el, Dom.nfSpan()), Svgdata.snText()) == 1) {
+            nome.Port.cellsSet(computed, 1, -1);
+            nome.Port.cellsSet(computed, 2, 0);
+            nome.Port.cellsSet(computed, 24, 65536);
+            nome.Port.cellsSet(computed, 29, 65536);
+            if (Svgtext.stLayoutMode(nodes, attrs, text, styles, values, el, computed, vw, vh, faces, fontdata, uni, wc, pd, 1, body) == 0) {
+                return 0;
             }
         } else {
             if (Svgshape.shShape(styles, values, nodes, attrs, text, el, vw, vh, localTolerance, path) == 0) {
@@ -250,13 +258,13 @@ public final class Svgclip {
             }
             int child = Dom.nodeAt(nodes, el, Dom.nfFirst());
             while (child >= 0) {
-                if (scNode(nodes, attrs, text, styles, values, child, computed, vw, vh, localTolerance, depth + 1, body) == 0) {
+                if (scNode(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, child, computed, vw, vh, localTolerance, depth + 1, body) == 0) {
                     return 0;
                 }
                 child = Dom.nodeAt(nodes, child, Dom.nfNext());
             }
         }
-        if (scWrap(nodes, attrs, text, styles, values, el, computed, vw, vh, localTolerance, depth + 1, body, effect) == 0) {
+        if (scWrapText(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, el, computed, vw, vh, localTolerance, depth + 1, body, effect) == 0) {
             return 0;
         }
         Displaylist.dlPutTransform(out, local);
@@ -264,7 +272,7 @@ public final class Svgclip {
         Displaylist.dlPutUntransform(out);
         return 1;
     }
-    public static int scResource(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells styles, nome.Port.Cells values, int el, nome.Port.Cells computed, int vw, int vh, int tolerance, int depth, nome.Port.Cells content, nome.Port.Cells referenceBox, nome.Port.Cells out) {
+    public static int scResource(byte[][] faces, nome.Port.Cells fontdata, nome.Port.Cells uni, nome.Port.Cells wc, nome.Port.Cells pd, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells styles, nome.Port.Cells values, int el, nome.Port.Cells computed, int vw, int vh, int tolerance, int depth, nome.Port.Cells content, nome.Port.Cells referenceBox, nome.Port.Cells out) {
         if ((depth > 64) || (nome.Port.cellsLen(content) > 1048576)) {
             return 0;
         }
@@ -327,7 +335,7 @@ public final class Svgclip {
         Svgstyle.ssSourceCompute(nodes, styles, values, clip, paint);
         child = Dom.nodeAt(nodes, clip, Dom.nfFirst());
         while (child >= 0) {
-            if (scNode(nodes, attrs, text, styles, values, child, paint, cw, ch, clipTolerance, depth + 1, clipContent) == 0) {
+            if (scNode(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, child, paint, cw, ch, clipTolerance, depth + 1, clipContent) == 0) {
                 return 0;
             }
             child = Dom.nodeAt(nodes, child, Dom.nfNext());
@@ -340,7 +348,7 @@ public final class Svgclip {
         Svgasset.saCopy(clipContent, 0, nome.Port.cellsLen(clipContent), mask);
         Displaylist.dlPutUntransform(mask);
         Displaylist.dlPutUntransform(mask);
-        if (scResource(nodes, attrs, text, styles, values, clip, paint, cw, ch, tolerance, depth + 1, mask, referenceBox, clipEffects) == 0) {
+        if (scResource(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, clip, paint, cw, ch, tolerance, depth + 1, mask, referenceBox, clipEffects) == 0) {
             return 0;
         }
         if ((nome.Port.cellsLen(out) + nome.Port.cellsLen(clipEffects) + nome.Port.cellsLen(content)) > 1048576) {
@@ -355,7 +363,7 @@ public final class Svgclip {
         Svgasset.saCopy(content, 0, nome.Port.cellsLen(content), out);
         return 1;
     }
-    public static int scWrap(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells styles, nome.Port.Cells values, int el, nome.Port.Cells computed, int vw, int vh, int tolerance, int depth, nome.Port.Cells content, nome.Port.Cells out) {
+    public static int scWrapText(byte[][] faces, nome.Port.Cells fontdata, nome.Port.Cells uni, nome.Port.Cells wc, nome.Port.Cells pd, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells styles, nome.Port.Cells values, int el, nome.Port.Cells computed, int vw, int vh, int tolerance, int depth, nome.Port.Cells content, nome.Port.Cells out) {
         if (nome.Port.cellsAt(computed, 27) <= 0) {
             Svgasset.saCopy(content, 0, nome.Port.cellsLen(content), out);
             return 1;
@@ -368,6 +376,14 @@ public final class Svgclip {
         } else {
             scBounds(content, box);
         }
-        return scResource(nodes, attrs, text, styles, values, el, computed, vw, vh, tolerance, depth, content, box, out);
+        return scResource(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, el, computed, vw, vh, tolerance, depth, content, box, out);
+    }
+    public static int scWrap(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells styles, nome.Port.Cells values, int el, nome.Port.Cells computed, int vw, int vh, int tolerance, int depth, nome.Port.Cells content, nome.Port.Cells out) {
+        byte[][] faces = new byte[0][];
+        nome.Port.Cells fontdata = nome.Port.newCells();
+        nome.Port.Cells uni = nome.Port.newCells();
+        nome.Port.Cells wc = nome.Port.newCells();
+        nome.Port.Cells pd = nome.Port.newCells();
+        return scWrapText(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, el, computed, vw, vh, tolerance, depth, content, out);
     }
 }

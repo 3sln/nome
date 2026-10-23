@@ -6,7 +6,7 @@ package nome;
 
 public final class Svgcache {
     public static int scParserVersion() {
-        return 6;
+        return 7;
     }
     public static int scCapacity() {
         return 1048576;
