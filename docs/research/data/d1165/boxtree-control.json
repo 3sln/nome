@@ -1,0 +1,13 @@
+{
+  "base_commit": "5f4f5db058bd1e890f91d006abdc5e1e650b82a3",
+  "case": "gradient plus text plus URL image",
+  "all_four_streams_identical": true,
+  "streams_sha256": {
+    "before-go": "6a958d461317bf979ad93fa0cc0634fed7776e80c925187e04b8e497c6cb4055",
+    "before-rust": "6a958d461317bf979ad93fa0cc0634fed7776e80c925187e04b8e497c6cb4055",
+    "after-go": "6a958d461317bf979ad93fa0cc0634fed7776e80c925187e04b8e497c6cb4055",
+    "after-rust": "6a958d461317bf979ad93fa0cc0634fed7776e80c925187e04b8e497c6cb4055"
+  },
+  "observed_tree": "html[body[div[img[]|'a'|img[]]]]",
+  "reason": "D1160 implements gradient images in generated/replacement content; the fixture still described the former unsupported-gradient boundary."
+}

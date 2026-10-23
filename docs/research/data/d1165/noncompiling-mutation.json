@@ -1,0 +1,5 @@
+{
+  "name": "whole-copy-minimum-initial-attempt",
+  "counted": false,
+  "reason": "Replacing the freeze comparison with minimum<0 made floorShare unused; Go rejected it before assertions. Corrected mutant retains the variable and is independently rerun."
+}

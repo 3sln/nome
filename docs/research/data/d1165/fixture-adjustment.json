@@ -1,0 +1,10 @@
+{
+  "chrome": "Google Chrome 156.0.8078.48",
+  "primary_chrome_pixels_and_words_unchanged": true,
+  "manual_chrome_pixels_and_words_unchanged": true,
+  "changes": [
+    "Omit redundant clear:both from already separated float containers",
+    "Explicit display:block on manual flex children, matching Chrome blockification"
+  ],
+  "reason": "Avoid pre-existing parent-clear and implicit-flex-blockification gaps while preserving the independently defined Chrome layout and all comparison limits"
+}

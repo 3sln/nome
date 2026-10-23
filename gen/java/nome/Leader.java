@@ -325,6 +325,79 @@ public final class Leader {
         }
         return 1;
     }
+    public static int ldShares(nome.Port.Cells widths, int gap, nome.Port.Cells out) {
+        // Share the available leader space equally, respecting one whole
+        // pattern per leader. Freeze oversized minima, then share the rest.
+        // Start-side leaders receive any indivisible LayoutUnit remainder.
+        nome.Port.cellsDrop(out, 0);
+        int n = nome.Port.cellsLen(widths);
+        int i = 0;
+        int budget = gap;
+        int live = 0;
+        int fits = 1;
+        int room = gap;
+        int changed = 1;
+        if (gap < 0) {
+            fits = 0;
+        }
+        while (i < n) {
+            int minimum = nome.Port.cellsAt(widths, i);
+            nome.Port.cellsPush(out, 0);
+            if (minimum > 0) {
+                live += 1;
+                if (minimum > budget) {
+                    fits = 0;
+                } else {
+                    budget -= minimum;
+                }
+            }
+            i += 1;
+        }
+        if (fits == 0) {
+            return 0;
+        }
+        i = 0;
+        while (i < n) {
+            if (nome.Port.cellsAt(widths, i) > 0) {
+                nome.Port.cellsSet(out, i, -1);
+            }
+            i += 1;
+        }
+        while ((live > 0) && (changed > 0)) {
+            changed = 0;
+            i = 0;
+            while (i < n) {
+                if ((live > 0) && (nome.Port.cellsAt(out, i) < 0)) {
+                    int floorShare = room / live;
+                    int minimum = nome.Port.cellsAt(widths, i);
+                    if (minimum > floorShare) {
+                        nome.Port.cellsSet(out, i, minimum);
+                        room -= minimum;
+                        live -= 1;
+                        changed = 1;
+                    }
+                }
+                i += 1;
+            }
+        }
+        if (live > 0) {
+            int equal = room / live;
+            int extra = room % live;
+            i = 0;
+            while (i < n) {
+                if (nome.Port.cellsAt(out, i) < 0) {
+                    int share = equal;
+                    if (extra > 0) {
+                        share += 1;
+                        extra -= 1;
+                    }
+                    nome.Port.cellsSet(out, i, share);
+                }
+                i += 1;
+            }
+        }
+        return 1;
+    }
     public static int ldLineGap(int line, int before, int after, int width) {
         // The gap the leader actually gets: the one beside the before
         // content, or -- when the fallback applies -- the whole line less

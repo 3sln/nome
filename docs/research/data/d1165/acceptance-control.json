@@ -1,0 +1,103 @@
+{
+  "before": {
+    "failures": [
+      "raster",
+      "text"
+    ],
+    "per_page": [
+      {
+        "mae": 0.012554110105580694,
+        "ink_diff": 0.6141975593332902
+      }
+    ],
+    "text_diff": 0.18518518518518523,
+    "text_edits": [
+      {
+        "kind": "insert",
+        "nome_at": 13,
+        "chrome_at": 13,
+        "nome": [],
+        "chrome": [
+          "27",
+          "West",
+          "Relay",
+          "39"
+        ]
+      },
+      {
+        "kind": "delete",
+        "nome_at": 14,
+        "chrome_at": 18,
+        "nome": [
+          "27"
+        ],
+        "chrome": []
+      },
+      {
+        "kind": "delete",
+        "nome_at": 17,
+        "chrome_at": 20,
+        "nome": [
+          "West",
+          "Relay"
+        ],
+        "chrome": []
+      },
+      {
+        "kind": "replace",
+        "nome_at": 21,
+        "chrome_at": 22,
+        "nome": [
+          "39"
+        ],
+        "chrome": [
+          "7"
+        ]
+      },
+      {
+        "kind": "delete",
+        "nome_at": 24,
+        "chrome_at": 25,
+        "nome": [
+          "7"
+        ],
+        "chrome": []
+      }
+    ],
+    "region_failures": [
+      "region colour/ink"
+    ],
+    "regions": [
+      {
+        "mae": 0.03309994286385578,
+        "ink_diff": 0.41754404026063385
+      },
+      {
+        "mae": 0.05231116593333048,
+        "ink_diff": 0.8222896833446416
+      }
+    ]
+  },
+  "after": {
+    "failures": [],
+    "per_page": [
+      {
+        "mae": 0.0045884238310708895,
+        "ink_diff": 0.22367332683859345
+      }
+    ],
+    "text_diff": 0.0,
+    "text_edits": [],
+    "region_failures": [],
+    "regions": [
+      {
+        "mae": 0.015031113389437111,
+        "ink_diff": 0.18887932469991628
+      },
+      {
+        "mae": 0.012480560488538189,
+        "ink_diff": 0.22749012312033387
+      }
+    ]
+  }
+}

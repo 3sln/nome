@@ -77,9 +77,40 @@ public static class Leaderlayout {
         }
         return 0;
     }
-    public static int LyLayout(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells cps, nome.Port.Cells owner, nome.Port.Cells levels, nome.Port.Cells letters, nome.Port.Cells buf, int avail, int indent) {
-        // css-content-3 2.5.2-3: measure complete pattern boxes, fill the
-        // line, anchor at its end, and break before a leader that cannot fit.
+    internal static int LyEnd(nome.Port.Cells owner, int from, int n) {
+        int end = from + 1;
+        while ((end < n) && (nome.Port.CellsAt(owner, end) == nome.Port.CellsAt(owner, from))) {
+            end += 1;
+        }
+        return end;
+    }
+    internal static int LyRoom(nome.Port.Cells fitted, nome.Port.Cells spots, nome.Port.Cells flts, int line, int avail, int indent, int height) {
+        int room = avail;
+        if (Floats.FlN(flts) > 0) {
+            room = Para.PaBandAvail(flts, spots, line, height, avail);
+        }
+        if (Lines.LnLineStart(fitted, line) == 0) {
+            room -= indent;
+        }
+        if (room < 0) {
+            room = 0;
+        }
+        return room;
+    }
+    internal static int LyNextRoom(nome.Port.Cells fitted, nome.Port.Cells spots, nome.Port.Cells flts, int line, int avail, int height) {
+        if (Floats.FlN(flts) == 0) {
+            return avail;
+        }
+        int top = Lines.LnSpotTop(spots, line) + height;
+        if ((line + 1) < Lines.LnLineCount(fitted)) {
+            top = Lines.LnSpotTop(spots, line + 1);
+        }
+        return Floats.FlBandWidth(flts, top, top + height, avail);
+    }
+    public static int LyLayoutBands(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells cps, nome.Port.Cells owner, nome.Port.Cells levels, nome.Port.Cells letters, nome.Port.Cells buf, int avail, int indent, nome.Port.Cells flts, int height) {
+        // Content3 2.5.2-3: whole copies, end-anchored within each share.
+        // Fit minimum patterns first against the actual float bands; then
+        // share that line's free room among its leaders exactly once.
         int n = nome.Port.CellsLen(cps);
         int i = 0;
         int found = 0;
@@ -98,41 +129,92 @@ public static class Leaderlayout {
         nome.Port.Cells ns = nome.Port.NewCells();
         nome.Port.Cells nb = nome.Port.NewCells();
         nome.Port.Cells fitted = nome.Port.NewCells();
+        nome.Port.Cells spots = nome.Port.NewCells();
         int from = 0;
-        int lineStart = 0;
-        Lines.LnFit(cps, buf, avail - indent, fitted);
+        if (Floats.FlN(flts) > 0) {
+            Para.PaLinesBand(cps, buf, avail, fitted, indent, flts, spots, 0, height);
+        } else {
+            Lines.LnFitTi(cps, buf, avail, fitted, 0, 0, indent);
+        }
         i = 0;
         while (i < n) {
             if (LyLeader(boxes, nodes, owner, i) == 0) {
                 i += 1;
             } else {
-                int end = i + 1;
-                int stop = n;
-                int l = 0;
-                int copies = 0;
-                int pad = 0;
-                while ((end < n) && (nome.Port.CellsAt(owner, end) == nome.Port.CellsAt(owner, i))) {
-                    end += 1;
-                }
-                while (l < Lines.LnLineCount(fitted)) {
-                    if (Lines.LnLineStart(fitted, l) <= i) {
-                        lineStart = Lines.LnLineStart(fitted, l);
+                int line = 0;
+                int scan = 0;
+                int hardStop = n;
+                int hardLeaders = 0;
+                int q = i;
+                while (scan < Lines.LnLineCount(fitted)) {
+                    if (Lines.LnLineStart(fitted, scan) <= i) {
+                        line = scan;
                     }
-                    l += 1;
+                    scan += 1;
                 }
-                l = end;
-                while (l < stop) {
-                    if (nome.Port.CellsAt(cps, l) == 10) {
-                        stop = l;
+                scan = i;
+                while (scan < hardStop) {
+                    if (nome.Port.CellsAt(cps, scan) == 10) {
+                        hardStop = scan;
                     }
-                    l += 1;
+                    scan += 1;
                 }
-                int width = Shape.ShSliceWidth(buf, i, end);
+                while (q < hardStop) {
+                    if (LyLeader(boxes, nodes, owner, q) == 1) {
+                        hardLeaders += 1;
+                        q = LyEnd(owner, q, n);
+                    } else {
+                        q += 1;
+                    }
+                }
+                int stop = hardStop;
+                nome.Port.Cells starts = nome.Port.NewCells();
+                nome.Port.Cells ends = nome.Port.NewCells();
+                nome.Port.Cells widths = nome.Port.NewCells();
+                nome.Port.Cells shares = nome.Port.NewCells();
+                int minima = 0;
+                if (hardLeaders > 1) {
+                    if (Lines.LnLineEnd(fitted, line) < stop) {
+                        stop = Lines.LnLineEnd(fitted, line);
+                    }
+                }
+                q = i;
+                while (q < stop) {
+                    if (LyLeader(boxes, nodes, owner, q) == 0) {
+                        q += 1;
+                    } else {
+                        int end = LyEnd(owner, q, n);
+                        int width = Shape.ShSliceWidth(buf, q, end);
+                        nome.Port.CellsPush(starts, q);
+                        nome.Port.CellsPush(ends, end);
+                        nome.Port.CellsPush(widths, width);
+                        minima += width;
+                        q = end;
+                        if (end > stop) {
+                            stop = end;
+                        }
+                    }
+                }
+                int count = nome.Port.CellsLen(widths);
+                int firstEnd = nome.Port.CellsAt(ends, 0);
+                int firstWidth = nome.Port.CellsAt(widths, 0);
+                int lineStart = Lines.LnLineStart(fitted, line);
                 int before = Shape.ShSliceWidth(buf, lineStart, i);
-                int after = Lines.LnWidth(cps, buf, end, stop);
-                int gap = Leader.LdGap(avail - indent, before, after);
+                int after = Lines.LnWidth(cps, buf, firstEnd, stop) - (minima - firstWidth);
+                int room = LyRoom(fitted, spots, flts, line, avail, indent, height);
+                int nextRoom = LyNextRoom(fitted, spots, flts, line, avail, height);
+                int gap = 0;
+                int fits = 0;
+                int nextGap = 0;
+                int k = 0;
+                if (after < 0) {
+                    after = 0;
+                }
+                gap = Leader.LdGap(room, before, after);
+                fits = Leader.LdShares(widths, gap, shares);
+                nextGap = Leader.LdGap(nextRoom, 0, after);
                 LyPiece(cps, owner, levels, letters, buf, from, i, 0, nc, no, nl, ns, nb);
-                if (Leader.LdBreaks(avail - indent, before, after, width) == 1) {
+                if ((fits == 0) && ((before > 0) && (nextGap >= minima))) {
                     nome.Port.CellsPush(nc, 10);
                     nome.Port.CellsPush(no, nome.Port.CellsAt(owner, i));
                     if (nome.Port.CellsLen(levels) == 0) {
@@ -141,19 +223,30 @@ public static class Leaderlayout {
                         nome.Port.CellsPush(nl, nome.Port.CellsAt(levels, i));
                     }
                     nome.Port.CellsPush(ns, 0);
-                    gap = Leader.LdGap(avail, 0, after);
+                    fits = Leader.LdShares(widths, nextGap, shares);
                 }
-                if ((before > 0) || (after > 0)) {
-                    copies = Leader.LdCopies(gap, width);
-                    pad = Leader.LdStart(gap, width);
+                from = i;
+                while (k < count) {
+                    int start = nome.Port.CellsAt(starts, k);
+                    int end = nome.Port.CellsAt(ends, k);
+                    int width = nome.Port.CellsAt(widths, k);
+                    int copies = 0;
+                    int pad = 0;
+                    LyPiece(cps, owner, levels, letters, buf, from, start, 0, nc, no, nl, ns, nb);
+                    if ((fits == 1) && ((before > 0) || (after > 0))) {
+                        int share = nome.Port.CellsAt(shares, k);
+                        copies = Leader.LdCopies(share, width);
+                        pad = Leader.LdStart(share, width);
+                    }
+                    while (copies > 0) {
+                        LyPiece(cps, owner, levels, letters, buf, start, end, pad, nc, no, nl, ns, nb);
+                        pad = 0;
+                        copies -= 1;
+                    }
+                    from = end;
+                    k += 1;
                 }
-                while (copies > 0) {
-                    LyPiece(cps, owner, levels, letters, buf, i, end, pad, nc, no, nl, ns, nb);
-                    pad = 0;
-                    copies -= 1;
-                }
-                from = end;
-                i = end;
+                i = stop;
             }
         }
         LyPiece(cps, owner, levels, letters, buf, from, n, 0, nc, no, nl, ns, nb);
@@ -163,5 +256,8 @@ public static class Leaderlayout {
         LyCopy(ns, letters);
         LyCopy(nb, buf);
         return 1;
+    }
+    public static int LyLayout(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells cps, nome.Port.Cells owner, nome.Port.Cells levels, nome.Port.Cells letters, nome.Port.Cells buf, int avail, int indent) {
+        return LyLayoutBands(boxes, nodes, cps, owner, levels, letters, buf, avail, indent, nome.Port.NewCells(), 1);
     }
 }

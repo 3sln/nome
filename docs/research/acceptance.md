@@ -675,3 +675,14 @@ positioning, content clipping, percentage corner radii and a nested calc/RTL
 control. Chrome156 prints the identical offline source and bundled font;
 all 46 earlier reference records and limits remain unchanged. See
 [resolved padding](resolved-padding.md) for arithmetic and final measurements.
+
+## D1165: multiple leaders and per-line float widths
+
+`leaders-dispatch` adds a dispatch index with two/three stretchable leaders,
+left/right float bands and widening below a float within one paragraph.
+Chrome's unsupported `leader()` result is retained; an independently authored
+flex/explicit-line Chrome156 reference checks the intended positions and two
+RGB regions. The self gate compares native production and independent flex
+outputs too. All 47 earlier primary records and six manual records remain
+unchanged. See [leader layout](leaders.md) for the specification policy,
+arithmetic, negative controls and final measurements.

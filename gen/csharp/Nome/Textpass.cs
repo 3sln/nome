@@ -1195,6 +1195,9 @@ public static class Textpass {
         nome.Port.Cells lx = nome.Port.NewCells();
         nome.Port.Cells painted = nome.Port.NewCells();
         int avail = nome.Port.CellsAt(widths, b);
+        nome.Port.Cells flts = nome.Port.NewCells();
+        int frtl = Usedtext.UtRtl(t, rows, el);
+        int floatCount = Round.RdParaFlts(bands, b, frtl, avail, flts);
         int ipct = Usedlen.UlPctOf(t, rows, el, Usedlen.UlTextIndent());
         int indent = 0;
         int tabw = 0;
@@ -1216,14 +1219,14 @@ public static class Textpass {
         // THE LINE INDEX (D1082): every width and opportunity the
         // three fits below ask, once, now the advances are final.
         Markerlayout.MlPosition(boxes, bparents, owner, b, Usedtext.UtRtl(t, rows, el), cps, levels, buf, precision);
-        Leaderlayout.LyLayout(boxes, nodes, cps, owner, levels, letters, buf, avail, indent);
+        if (Leaderlayout.LyLayoutBands(boxes, nodes, cps, owner, levels, letters, buf, avail, indent, flts, lh) == 1) {
+            nome.Port.CellsDrop(precision, 0);
+        }
         Lines.LnIndex(cps, buf, lx, 0);
         TpParaIntrinsic(boxes, kids, facts, model, intr, cps, buf, lx, owner, b);
         Lines.LnRefine(cps, buf, precision, lx, painted);
         int count = 0;
-        nome.Port.Cells flts = nome.Port.NewCells();
         nome.Port.Cells spots = nome.Port.NewCells();
-        int frtl = Usedtext.UtRtl(t, rows, el);
         int banded = 0;
         nome.Port.Cells hflags = nome.Port.NewCells();
         int hglyph = -1;
@@ -1233,7 +1236,7 @@ public static class Textpass {
         // this paragraph, mirrored by its OWN direction (D1018),
         // each line its own room and start, `lh` the height a
         // line is assumed to be when its band is asked.
-        if (Round.RdParaFlts(bands, b, frtl, avail, flts) > 0) {
+        if (floatCount > 0) {
             banded = 1;
             count = Para.PaLinesBandX(cps, buf, lx, avail, @out, indent, flts, spots, 0, lh);
         }

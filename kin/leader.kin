@@ -39,11 +39,11 @@
 ;; it.
 (ns nome.leader
   (:require [nome.lang :refer [I32 Blob Cells]]
-            [nome.port :refer [cells-len cells-at cells-push cells-drop]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop cells-set]]
             [nome.csstokens :refer [ct-ident ct-string ct-whitespace ct-comment
                                     name-cp name-next]]
             [kin.lang :refer [defn return let set while if comment do
-                              + - * < > <= >= == != quot rem]]))
+                              + - * < > <= >= == != quot rem and]]))
 
 ;; ------------------------------------------------------- the three keywords
 ;;
@@ -308,6 +308,48 @@
   (if (== (ld-fits (ld-gap line 0 after) width) 0)
     (return 0))
   (return 1))
+
+(defn ^:pub ^I32 ld-shares [^Cells widths ^I32 gap ^:mut ^Cells out]
+  (comment "Share the available leader space equally, respecting one whole")
+  (comment "pattern per leader. Freeze oversized minima, then share the rest.")
+  (comment "Start-side leaders receive any indivisible LayoutUnit remainder.")
+  (cells-drop out 0)
+  (let [^I32 n (cells-len widths) ^:mut ^I32 i 0 ^:mut ^I32 budget gap
+        ^:mut ^I32 live 0 ^:mut ^I32 fits 1 ^:mut ^I32 room gap
+        ^:mut ^I32 changed 1]
+    (if (< gap 0) (set fits 0))
+    (while (< i n)
+      (let [^I32 minimum (cells-at widths i)]
+        (cells-push out 0)
+        (if (> minimum 0)
+          (do (set live (+ live 1))
+              (if (> minimum budget) (set fits 0)
+                (set budget (- budget minimum)))))
+        (set i (+ i 1))))
+    (if (== fits 0) (return 0))
+    (set i 0)
+    (while (< i n)
+      (do (if (> (cells-at widths i) 0) (cells-set out i -1))
+          (set i (+ i 1))))
+    (while (and (> live 0) (> changed 0))
+      (do (set changed 0) (set i 0)
+          (while (< i n)
+            (do (if (and (> live 0) (< (cells-at out i) 0))
+                  (let [^I32 floor-share (quot room live) ^I32 minimum (cells-at widths i)]
+                    (if (> minimum floor-share)
+                      (do (cells-set out i minimum) (set room (- room minimum))
+                          (set live (- live 1)) (set changed 1)))))
+                (set i (+ i 1))))))
+    (if (> live 0)
+      (let [^I32 equal (quot room live) ^:mut ^I32 extra (rem room live)]
+        (set i 0)
+        (while (< i n)
+          (do (if (< (cells-at out i) 0)
+                (let [^:mut ^I32 share equal]
+                  (if (> extra 0) (do (set share (+ share 1)) (set extra (- extra 1))))
+                  (cells-set out i share)))
+              (set i (+ i 1))))))
+    (return 1)))
 
 (defn ^:pub ^I32 ld-line-gap [^I32 line ^I32 before ^I32 after ^I32 width]
   (comment "The gap the leader actually gets: the one beside the before")

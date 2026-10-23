@@ -1260,6 +1260,9 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	var lx *port.Cells = port.NewCells()
 	var painted *port.Cells = port.NewCells()
 	var avail int32 = port.CellsAt(widths, b)
+	var flts *port.Cells = port.NewCells()
+	var frtl int32 = usedtext.UtRtl(t, rows, el)
+	var floatCount int32 = round.RdParaFlts(bands, b, frtl, avail, flts)
 	var ipct int32 = usedlen.UlPctOf(t, rows, el, usedlen.UlTextIndent())
 	var indent int32 = 0
 	var tabw int32 = 0
@@ -1281,14 +1284,14 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	// THE LINE INDEX (D1082): every width and opportunity the
 	// three fits below ask, once, now the advances are final.
 	markerlayout.MlPosition(boxes, bparents, owner, b, usedtext.UtRtl(t, rows, el), cps, levels, buf, precision)
-	leaderlayout.LyLayout(boxes, nodes, cps, owner, levels, letters, buf, avail, indent)
+	if leaderlayout.LyLayoutBands(boxes, nodes, cps, owner, levels, letters, buf, avail, indent, flts, lh) == 1 {
+		port.CellsDrop(precision, 0)
+	}
 	lines.LnIndex(cps, buf, lx, 0)
 	TpParaIntrinsic(boxes, kids, facts, model, intr, cps, buf, lx, owner, b)
 	lines.LnRefine(cps, buf, precision, lx, painted)
 	var count int32 = 0
-	var flts *port.Cells = port.NewCells()
 	var spots *port.Cells = port.NewCells()
-	var frtl int32 = usedtext.UtRtl(t, rows, el)
 	var banded int32 = 0
 	var hflags *port.Cells = port.NewCells()
 	var hglyph int32 = -1
@@ -1298,7 +1301,7 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	// this paragraph, mirrored by its OWN direction (D1018),
 	// each line its own room and start, `lh` the height a
 	// line is assumed to be when its band is asked.
-	if round.RdParaFlts(bands, b, frtl, avail, flts) > 0 {
+	if floatCount > 0 {
 		banded = 1
 		count = para.PaLinesBandX(cps, buf, lx, avail, out, indent, flts, spots, 0, lh)
 	}

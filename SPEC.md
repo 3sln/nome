@@ -2139,7 +2139,17 @@ attachment keys are kin data (`gn-image-keys`); the host attaches the fetched
 image records to those nodes. `gn-picture-list` supplies the shared image
 order, including running subtrees, for painting and PDF resource embedding.
 Running clones remap their generated slots and image ids in kin; leader
-patterns are expanded by the text stage at the paragraph's current width.
+patterns are expanded by the text stage against each line's actual available
+width (D1165), including float exclusions and first-line indentation. Leaders
+on the same fitted line share the available gap equally, with start-side
+LayoutUnit remainders; a pattern requiring more than that share retains one
+whole copy and the remaining room is shared again. Only complete copies are
+drawn, with slack before the first copy so each share is end-anchored. A leader
+cannot occupy a line by itself. Hard breaks form separate groups; later lines
+can regain the full paragraph width below a float. Expansion invalidates the
+original glyph-fraction vector before final fitting. The existing single-leader
+fallback retains its following content when one copy needs a new line.
+See [leader layout evidence](docs/research/leaders.md).
 
 **The order of the migration is the ROADMAP's track HK**: decoding first,
 because every later item goes through it; then the arena builders, the text

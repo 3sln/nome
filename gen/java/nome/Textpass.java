@@ -1195,6 +1195,9 @@ public final class Textpass {
         nome.Port.Cells lx = nome.Port.newCells();
         nome.Port.Cells painted = nome.Port.newCells();
         int avail = nome.Port.cellsAt(widths, b);
+        nome.Port.Cells flts = nome.Port.newCells();
+        int frtl = Usedtext.utRtl(t, rows, el);
+        int floatCount = Round.rdParaFlts(bands, b, frtl, avail, flts);
         int ipct = Usedlen.ulPctOf(t, rows, el, Usedlen.ulTextIndent());
         int indent = 0;
         int tabw = 0;
@@ -1216,14 +1219,14 @@ public final class Textpass {
         // THE LINE INDEX (D1082): every width and opportunity the
         // three fits below ask, once, now the advances are final.
         Markerlayout.mlPosition(boxes, bparents, owner, b, Usedtext.utRtl(t, rows, el), cps, levels, buf, precision);
-        Leaderlayout.lyLayout(boxes, nodes, cps, owner, levels, letters, buf, avail, indent);
+        if (Leaderlayout.lyLayoutBands(boxes, nodes, cps, owner, levels, letters, buf, avail, indent, flts, lh) == 1) {
+            nome.Port.cellsDrop(precision, 0);
+        }
         Lines.lnIndex(cps, buf, lx, 0);
         tpParaIntrinsic(boxes, kids, facts, model, intr, cps, buf, lx, owner, b);
         Lines.lnRefine(cps, buf, precision, lx, painted);
         int count = 0;
-        nome.Port.Cells flts = nome.Port.newCells();
         nome.Port.Cells spots = nome.Port.newCells();
-        int frtl = Usedtext.utRtl(t, rows, el);
         int banded = 0;
         nome.Port.Cells hflags = nome.Port.newCells();
         int hglyph = -1;
@@ -1233,7 +1236,7 @@ public final class Textpass {
         // this paragraph, mirrored by its OWN direction (D1018),
         // each line its own room and start, `lh` the height a
         // line is assumed to be when its band is asked.
-        if (Round.rdParaFlts(bands, b, frtl, avail, flts) > 0) {
+        if (floatCount > 0) {
             banded = 1;
             count = Para.paLinesBandX(cps, buf, lx, avail, out, indent, flts, spots, 0, lh);
         }

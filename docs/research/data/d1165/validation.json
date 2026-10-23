@@ -1,0 +1,30 @@
+{
+  "engine": 1863,
+  "unit_laws_per_target": 1150,
+  "unit_targets": [
+    "go",
+    "rust",
+    "csharp"
+  ],
+  "compiled_assertion_red_mutants": 4,
+  "noncompiling_mutation_attempts_not_counted": 1,
+  "required_affected_gates": 59,
+  "acceptance": 48,
+  "prior_primary_references": 47,
+  "prior_manual_references": 6,
+  "prior_result_records_unchanged": true,
+  "prior_inputs": 742,
+  "four_host_pdf_comparisons": 2968,
+  "changed_prior_pdfs": 0,
+  "host_changes": [],
+  "disk_free_gib": 165.92790985107422,
+  "kin_sha256": {
+    "kin/textpass.kin": "c76d06df6df0eab835a3131b0142dca4836f7eb1c3658d69d58ec91667e49ff5",
+    "kin/leader.kin": "f1425a4d91dc427f4a18e5538608e2e1417081fd17d6e280d9f0ec684302d193",
+    "kin/leaderlayout.kin": "96db2ab880427a85495f3c81944c58874da828af5a2274c67dc6ba7bb585eb95",
+    "kin/leadersharetest.kin": "310443cda9c0a535c6f4d5a5ee1d960f91018c1c40a3048884db1a47e8eac057"
+  },
+  "standard_smalldocs_100_completed": true,
+  "standard_bench_doc_48_runs_3_completed": true,
+  "bench_doc_best_total_ms": 2088.6
+}

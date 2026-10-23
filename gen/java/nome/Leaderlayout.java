@@ -77,9 +77,40 @@ public final class Leaderlayout {
         }
         return 0;
     }
-    public static int lyLayout(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells cps, nome.Port.Cells owner, nome.Port.Cells levels, nome.Port.Cells letters, nome.Port.Cells buf, int avail, int indent) {
-        // css-content-3 2.5.2-3: measure complete pattern boxes, fill the
-        // line, anchor at its end, and break before a leader that cannot fit.
+    public static int lyEnd(nome.Port.Cells owner, int from, int n) {
+        int end = from + 1;
+        while ((end < n) && (nome.Port.cellsAt(owner, end) == nome.Port.cellsAt(owner, from))) {
+            end += 1;
+        }
+        return end;
+    }
+    public static int lyRoom(nome.Port.Cells fitted, nome.Port.Cells spots, nome.Port.Cells flts, int line, int avail, int indent, int height) {
+        int room = avail;
+        if (Floats.flN(flts) > 0) {
+            room = Para.paBandAvail(flts, spots, line, height, avail);
+        }
+        if (Lines.lnLineStart(fitted, line) == 0) {
+            room -= indent;
+        }
+        if (room < 0) {
+            room = 0;
+        }
+        return room;
+    }
+    public static int lyNextRoom(nome.Port.Cells fitted, nome.Port.Cells spots, nome.Port.Cells flts, int line, int avail, int height) {
+        if (Floats.flN(flts) == 0) {
+            return avail;
+        }
+        int top = Lines.lnSpotTop(spots, line) + height;
+        if ((line + 1) < Lines.lnLineCount(fitted)) {
+            top = Lines.lnSpotTop(spots, line + 1);
+        }
+        return Floats.flBandWidth(flts, top, top + height, avail);
+    }
+    public static int lyLayoutBands(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells cps, nome.Port.Cells owner, nome.Port.Cells levels, nome.Port.Cells letters, nome.Port.Cells buf, int avail, int indent, nome.Port.Cells flts, int height) {
+        // Content3 2.5.2-3: whole copies, end-anchored within each share.
+        // Fit minimum patterns first against the actual float bands; then
+        // share that line's free room among its leaders exactly once.
         int n = nome.Port.cellsLen(cps);
         int i = 0;
         int found = 0;
@@ -98,41 +129,92 @@ public final class Leaderlayout {
         nome.Port.Cells ns = nome.Port.newCells();
         nome.Port.Cells nb = nome.Port.newCells();
         nome.Port.Cells fitted = nome.Port.newCells();
+        nome.Port.Cells spots = nome.Port.newCells();
         int from = 0;
-        int lineStart = 0;
-        Lines.lnFit(cps, buf, avail - indent, fitted);
+        if (Floats.flN(flts) > 0) {
+            Para.paLinesBand(cps, buf, avail, fitted, indent, flts, spots, 0, height);
+        } else {
+            Lines.lnFitTi(cps, buf, avail, fitted, 0, 0, indent);
+        }
         i = 0;
         while (i < n) {
             if (lyLeader(boxes, nodes, owner, i) == 0) {
                 i += 1;
             } else {
-                int end = i + 1;
-                int stop = n;
-                int l = 0;
-                int copies = 0;
-                int pad = 0;
-                while ((end < n) && (nome.Port.cellsAt(owner, end) == nome.Port.cellsAt(owner, i))) {
-                    end += 1;
-                }
-                while (l < Lines.lnLineCount(fitted)) {
-                    if (Lines.lnLineStart(fitted, l) <= i) {
-                        lineStart = Lines.lnLineStart(fitted, l);
+                int line = 0;
+                int scan = 0;
+                int hardStop = n;
+                int hardLeaders = 0;
+                int q = i;
+                while (scan < Lines.lnLineCount(fitted)) {
+                    if (Lines.lnLineStart(fitted, scan) <= i) {
+                        line = scan;
                     }
-                    l += 1;
+                    scan += 1;
                 }
-                l = end;
-                while (l < stop) {
-                    if (nome.Port.cellsAt(cps, l) == 10) {
-                        stop = l;
+                scan = i;
+                while (scan < hardStop) {
+                    if (nome.Port.cellsAt(cps, scan) == 10) {
+                        hardStop = scan;
                     }
-                    l += 1;
+                    scan += 1;
                 }
-                int width = Shape.shSliceWidth(buf, i, end);
+                while (q < hardStop) {
+                    if (lyLeader(boxes, nodes, owner, q) == 1) {
+                        hardLeaders += 1;
+                        q = lyEnd(owner, q, n);
+                    } else {
+                        q += 1;
+                    }
+                }
+                int stop = hardStop;
+                nome.Port.Cells starts = nome.Port.newCells();
+                nome.Port.Cells ends = nome.Port.newCells();
+                nome.Port.Cells widths = nome.Port.newCells();
+                nome.Port.Cells shares = nome.Port.newCells();
+                int minima = 0;
+                if (hardLeaders > 1) {
+                    if (Lines.lnLineEnd(fitted, line) < stop) {
+                        stop = Lines.lnLineEnd(fitted, line);
+                    }
+                }
+                q = i;
+                while (q < stop) {
+                    if (lyLeader(boxes, nodes, owner, q) == 0) {
+                        q += 1;
+                    } else {
+                        int end = lyEnd(owner, q, n);
+                        int width = Shape.shSliceWidth(buf, q, end);
+                        nome.Port.cellsPush(starts, q);
+                        nome.Port.cellsPush(ends, end);
+                        nome.Port.cellsPush(widths, width);
+                        minima += width;
+                        q = end;
+                        if (end > stop) {
+                            stop = end;
+                        }
+                    }
+                }
+                int count = nome.Port.cellsLen(widths);
+                int firstEnd = nome.Port.cellsAt(ends, 0);
+                int firstWidth = nome.Port.cellsAt(widths, 0);
+                int lineStart = Lines.lnLineStart(fitted, line);
                 int before = Shape.shSliceWidth(buf, lineStart, i);
-                int after = Lines.lnWidth(cps, buf, end, stop);
-                int gap = Leader.ldGap(avail - indent, before, after);
+                int after = Lines.lnWidth(cps, buf, firstEnd, stop) - (minima - firstWidth);
+                int room = lyRoom(fitted, spots, flts, line, avail, indent, height);
+                int nextRoom = lyNextRoom(fitted, spots, flts, line, avail, height);
+                int gap = 0;
+                int fits = 0;
+                int nextGap = 0;
+                int k = 0;
+                if (after < 0) {
+                    after = 0;
+                }
+                gap = Leader.ldGap(room, before, after);
+                fits = Leader.ldShares(widths, gap, shares);
+                nextGap = Leader.ldGap(nextRoom, 0, after);
                 lyPiece(cps, owner, levels, letters, buf, from, i, 0, nc, no, nl, ns, nb);
-                if (Leader.ldBreaks(avail - indent, before, after, width) == 1) {
+                if ((fits == 0) && ((before > 0) && (nextGap >= minima))) {
                     nome.Port.cellsPush(nc, 10);
                     nome.Port.cellsPush(no, nome.Port.cellsAt(owner, i));
                     if (nome.Port.cellsLen(levels) == 0) {
@@ -141,19 +223,30 @@ public final class Leaderlayout {
                         nome.Port.cellsPush(nl, nome.Port.cellsAt(levels, i));
                     }
                     nome.Port.cellsPush(ns, 0);
-                    gap = Leader.ldGap(avail, 0, after);
+                    fits = Leader.ldShares(widths, nextGap, shares);
                 }
-                if ((before > 0) || (after > 0)) {
-                    copies = Leader.ldCopies(gap, width);
-                    pad = Leader.ldStart(gap, width);
+                from = i;
+                while (k < count) {
+                    int start = nome.Port.cellsAt(starts, k);
+                    int end = nome.Port.cellsAt(ends, k);
+                    int width = nome.Port.cellsAt(widths, k);
+                    int copies = 0;
+                    int pad = 0;
+                    lyPiece(cps, owner, levels, letters, buf, from, start, 0, nc, no, nl, ns, nb);
+                    if ((fits == 1) && ((before > 0) || (after > 0))) {
+                        int share = nome.Port.cellsAt(shares, k);
+                        copies = Leader.ldCopies(share, width);
+                        pad = Leader.ldStart(share, width);
+                    }
+                    while (copies > 0) {
+                        lyPiece(cps, owner, levels, letters, buf, start, end, pad, nc, no, nl, ns, nb);
+                        pad = 0;
+                        copies -= 1;
+                    }
+                    from = end;
+                    k += 1;
                 }
-                while (copies > 0) {
-                    lyPiece(cps, owner, levels, letters, buf, i, end, pad, nc, no, nl, ns, nb);
-                    pad = 0;
-                    copies -= 1;
-                }
-                from = end;
-                i = end;
+                i = stop;
             }
         }
         lyPiece(cps, owner, levels, letters, buf, from, n, 0, nc, no, nl, ns, nb);
@@ -163,5 +256,8 @@ public final class Leaderlayout {
         lyCopy(ns, letters);
         lyCopy(nb, buf);
         return 1;
+    }
+    public static int lyLayout(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells cps, nome.Port.Cells owner, nome.Port.Cells levels, nome.Port.Cells letters, nome.Port.Cells buf, int avail, int indent) {
+        return lyLayoutBands(boxes, nodes, cps, owner, levels, letters, buf, avail, indent, nome.Port.newCells(), 1);
     }
 }

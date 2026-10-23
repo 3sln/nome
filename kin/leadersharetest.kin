@@ -1,0 +1,67 @@
+;; D1165: stretchable leaders conserve their line's room, while each
+;; nonempty pattern retains its minimum whole copy (Content3 2.5.2-3).
+(ns nome.leadersharetest
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.test :refer [deftest assert-eq assert-that new-cells]]
+            [nome.port :refer [cells-at cells-push cells-drop]]
+            [nome.leader :refer [ld-shares ld-copies ld-start]]
+            [kin.lang :refer [defn return let set while if do + - * < > <= >= == and quot]]))
+
+(deftest test-different-patterns-share-the-same-available-gap
+  (let [^Cells widths (new-cells) ^Cells shares (new-cells)]
+    (cells-push widths 569) (cells-push widths 1139)
+    (assert-eq (ld-shares widths 15671 shares) 1 "both whole patterns fit")
+    (assert-eq (cells-at shares 0) 7836 "start-side gets the indivisible unit")
+    (assert-eq (cells-at shares 1) 7835 "equal room despite different pattern advances")
+    (assert-eq (ld-copies 7836 569) 13 "only complete dot copies")
+    (assert-eq (ld-start 7836 569) 439 "13*569+439 is exactly the first share")
+    (assert-eq (ld-copies 7835 1139) 6 "only complete underscore copies")
+    (assert-eq (ld-start 7835 1139) 1001 "slack precedes the first copy")))
+
+(deftest test-long-pattern-minimum-is-frozen-before-equal-sharing
+  (let [^Cells widths (new-cells) ^Cells shares (new-cells)]
+    (cells-push widths 1000) (cells-push widths 100)
+    (assert-eq (ld-shares widths 1150 shares) 1 "combined minima fit")
+    (assert-eq (cells-at shares 0) 1000 "a full long pattern cannot be halved")
+    (assert-eq (cells-at shares 1) 150 "the shorter pattern gets the remaining room")))
+
+(deftest test-three-leaders-conserve-indivisible-room
+  (let [^Cells widths (new-cells) ^Cells shares (new-cells)]
+    (cells-push widths 569) (cells-push widths 569) (cells-push widths 569)
+    (assert-eq (ld-shares widths 14420 shares) 1 "three minima fit")
+    (assert-eq (cells-at shares 0) 4807 "first remainder unit")
+    (assert-eq (cells-at shares 1) 4807 "second remainder unit")
+    (assert-eq (cells-at shares 2) 4806 "sum remains 14420")))
+
+(deftest test-empty-patterns-take-no-room-and-insufficient-room-refuses
+  (let [^Cells widths (new-cells) ^Cells shares (new-cells)]
+    (cells-push widths 0) (cells-push widths 60) (cells-push widths 0)
+    (assert-eq (ld-shares widths 100 shares) 1 "zero-width patterns are not participants")
+    (assert-eq (cells-at shares 0) 0 "empty first pattern")
+    (assert-eq (cells-at shares 1) 100 "all room to the one nonempty pattern")
+    (assert-eq (cells-at shares 2) 0 "empty last pattern")
+    (assert-eq (ld-shares widths 59 shares) 0 "cannot fit one full copy")
+    (assert-eq (cells-at shares 1) 0 "refusal exposes no stale allocation")
+    (assert-eq (ld-shares widths -1 shares) 0 "negative available room refuses")))
+
+(deftest test-leader-sharing-conserves-room-and-minima-exhaustively
+  (let [^Cells widths (new-cells) ^Cells shares (new-cells)
+        ^:mut ^I32 a 1]
+    (while (<= a 12)
+      (let [^:mut ^I32 b 1]
+        (while (<= b 12)
+          (let [^:mut ^I32 extra 0]
+            (while (< extra 12)
+              (let [^I32 gap (+ a b extra) ^I32 half (quot gap 2)]
+                (cells-drop widths 0) (cells-push widths a) (cells-push widths b)
+                (assert-eq (ld-shares widths gap shares) 1 "all minima fit by construction")
+                (let [^I32 sa (cells-at shares 0) ^I32 sb (cells-at shares 1)]
+                  (assert-eq (+ sa sb) gap "room is neither lost nor spent twice")
+                  (assert-that (>= sa a) "first whole-copy minimum")
+                  (assert-that (>= sb b) "second whole-copy minimum")
+                  (if (and (<= a half) (<= b half))
+                    (do (assert-that (>= sa sb) "remainder belongs at the start")
+                        (assert-that (<= (- sa sb) 1) "unconstrained shares differ by at most one"))))
+                (set extra (+ extra 1))))
+            (set b (+ b 1))))
+        (set a (+ a 1))))))

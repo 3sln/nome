@@ -1470,6 +1470,74 @@
           "max_ink_diff": 0.08
         }
       ]
+    },
+    {
+      "id": "leaders-dispatch",
+      "title": "Dispatch route index",
+      "category": "report",
+      "features": [
+        "multiple leaders",
+        "left and right float bands",
+        "per-line width",
+        "three leaders"
+      ],
+      "required_text": [
+        "Dispatch route index",
+        "Station routing and pickup windows.",
+        "North",
+        "Depot",
+        "14",
+        "South",
+        "Store",
+        "27",
+        "West",
+        "Relay",
+        "39",
+        "East",
+        "Hub",
+        "42",
+        "Local",
+        "Gate",
+        "7",
+        "Window",
+        "Desk",
+        "Route",
+        "6"
+      ],
+      "identity": true,
+      "nome_pages": 1,
+      "page_footer": false,
+      "oracle_gap": "gcpm-generated-navigation",
+      "manual_reference": "manual/leaders-dispatch.html",
+      "regions": [
+        {
+          "page": 1,
+          "x": 28,
+          "y": 116,
+          "width": 408,
+          "height": 80,
+          "dpi": 288,
+          "max_mae": 0.017,
+          "max_ink_diff": 0.25
+        },
+        {
+          "page": 1,
+          "x": 28,
+          "y": 204,
+          "width": 408,
+          "height": 56,
+          "dpi": 288,
+          "max_mae": 0.017,
+          "max_ink_diff": 0.25
+        }
+      ],
+      "exception": {
+        "reason": "D1165: independent Chrome156 flex reference has exact words/pages and word origins within0.135pt x /0.414pt y. Bound the measured font-baseline raster residual; frozen original leader allocation still fails. No position registration or text allowances.",
+        "issue": "ROADMAP D1165; docs/research/leaders.md",
+        "raster": {
+          "max_ink_diff": 0.25
+        }
+      }
     }
   ],
   "oracle_gaps": {

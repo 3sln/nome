@@ -350,6 +350,80 @@ func LdBreaks(line int32, before int32, after int32, width int32) int32 {
 	return 1
 }
 
+func LdShares(widths *port.Cells, gap int32, out *port.Cells) int32 {
+	// Share the available leader space equally, respecting one whole
+	// pattern per leader. Freeze oversized minima, then share the rest.
+	// Start-side leaders receive any indivisible LayoutUnit remainder.
+	port.CellsDrop(out, 0)
+	var n int32 = port.CellsLen(widths)
+	var i int32 = 0
+	var budget int32 = gap
+	var live int32 = 0
+	var fits int32 = 1
+	var room int32 = gap
+	var changed int32 = 1
+	if gap < 0 {
+		fits = 0
+	}
+	for i < n {
+		var minimum int32 = port.CellsAt(widths, i)
+		port.CellsPush(out, 0)
+		if minimum > 0 {
+			live += 1
+			if minimum > budget {
+				fits = 0
+			} else {
+				budget -= minimum
+			}
+		}
+		i += 1
+	}
+	if fits == 0 {
+		return 0
+	}
+	i = 0
+	for i < n {
+		if port.CellsAt(widths, i) > 0 {
+			port.CellsSet(out, i, -1)
+		}
+		i += 1
+	}
+	for (live > 0) && (changed > 0) {
+		changed = 0
+		i = 0
+		for i < n {
+			if (live > 0) && (port.CellsAt(out, i) < 0) {
+				var floorShare int32 = room / live
+				var minimum int32 = port.CellsAt(widths, i)
+				if minimum > floorShare {
+					port.CellsSet(out, i, minimum)
+					room -= minimum
+					live -= 1
+					changed = 1
+				}
+			}
+			i += 1
+		}
+	}
+	if live > 0 {
+		var equal int32 = room / live
+		var extra int32 = room % live
+		i = 0
+		for i < n {
+			if port.CellsAt(out, i) < 0 {
+				var share int32 = equal
+				if extra > 0 {
+					share += 1
+					extra -= 1
+				}
+				port.CellsSet(out, i, share)
+			}
+			i += 1
+		}
+	}
+	return 1
+}
+
 func LdLineGap(line int32, before int32, after int32, width int32) int32 {
 	// The gap the leader actually gets: the one beside the before
 	// content, or -- when the fallback applies -- the whole line less

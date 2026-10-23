@@ -787,13 +787,13 @@
    "want": "html[body[div[img[]]]]"
   },
   {
-   "name": "and an image that names no url takes no other image's place",
+   "name": "a gradient image keeps the following URL image's place",
    "html": "<div>x</div>",
    "css": "div { content: linear-gradient(red, blue) \"a\" url(pic.png) }",
    "content": {
-    "div": "a|<img>"
+    "div": "<img>|a|<img>"
    },
-   "want": "html[body[div['a'|img[]]]]"
+   "want": "html[body[div[img[]|'a'|img[]]]]"
   },
   {
    "name": "`contents` on a pseudo-element puts the descendants in its box",

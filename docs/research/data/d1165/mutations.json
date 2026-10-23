@@ -1,0 +1,44 @@
+[
+  {
+    "name": "room-spent-twice",
+    "gate": [
+      "unit",
+      "go"
+    ],
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "tail": "t.go:43: equal room despite different pattern advances\n                  want 7835\n                  got  15671\n    --- FAIL: TestDifferentPatternsShareTheSameAvailableGap (0.00s)\n    === RUN   TestLongPatternMinimumIsFrozenBeforeEqualSharing\n        assert.go:43: a full long pattern cannot be halved\n                  want 1000\n                  got  1150\n        assert.go:43: the shorter pattern gets the remaining room\n                  want 150\n                  got  1150\n    --- FAIL: TestLongPatternMinimumIsFrozenBeforeEqualSharing (0.00s)\n    === RUN   TestThreeLeadersConserveIndivisibleRoom\n        assert.go:43: first remainder unit\n                  want 4807\n                  got  9614\n        assert.go:43: second remainder unit\n                  want 4807\n                  got  9613\n        assert.go:43: sum remains 14420\n                  want 4806\n                  got  9613\n    --- FAIL: TestThreeLeadersConserveIndivisibleRoom (0.00s)\n    === RUN   TestEmptyPatternsTakeNoRoomAndInsufficientRoomRefuses\n        assert.go:43: all room to the one nonempty pattern\n                  want 100\n                  got  200\n    --- FAIL: TestEmptyPatternsTakeNoRoomAndInsufficientRoomRefuses (0.00s)\n    === RUN   TestLeaderSharingConservesRoomAndMinimaExhaustively\n        assert.go:43: room is neither lost nor spent twice\n                  want 2\n                  got  4\n        assert.go:43: room is neither lost nor spent twice\n                  want 3\n                  got  6\n        assert.go:43: room is neither lost nor spent twice\n                  want 4\n                  got  8\n        assert.go:43: room is neither lost nor spent twice\n                  want 5\n                  got  10\n        assert.go:43: room is neither lost nor spent twice\n                  want 6\n                  got  12\n        assert.go:43: room is neither lost nor spent twice\n                  want 7\n                  got  14\n        assert.go:43: room is neither lost nor spent twice\n                  want 8\n                  got  16\n        assert.go:43: room is neither lost nor spent twice\n                  want 9\n                  got  18\n        assert.go:43: room is neither lost nor spent twice\n                  want 10\n                  got  20\n        assert.go:43: room is neither lost nor spent twice\n                  want 11\n                  got  22\n        assert.go:43: room is neither lost nor spent twice\n                  want 12\n                  got  24\n        assert.go:43: room is neither lost nor spent twice\n                  want 13\n                  got  26\n        assert.go:43: room is neither lost nor spent twice\n                  want 3\n                  got  6\n        assert.go:43: room is neither lost nor spent twice\n                  want 4\n                  got  8\n        assert.go:43: room is neither lost nor spent twice\n                  want 5\nkin/scripts/unit: line 83: printf: write error: Broken pipe\nError while executing task: unit\n"
+  },
+  {
+    "name": "float-band-handoff",
+    "gate": [
+      "engine",
+      "leader-bands",
+      "-v"
+    ],
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "tail": "    leader-bands: left float narrows a line\n      want \"68@6400,2560 69@12175,2560 68@18061,2560\"\n      got  \"68@6400,2560 69@15375,2560 68@0,5120\"\n    leader-bands: right float narrows a line\n      want \"68@0,2560 69@5775,2560 68@11661,2560\"\n      got  \"68@0,2560 69@8975,2560 68@0,5120\"\n    leader-bands: a later line widens below the float\n      want \"68@6400,2560 69@12175,2560 68@18061,2560 68@0,5120 69@8975,5120 68@18061,5120\"\n      got  \"68@6400,2560 69@15375,2560 68@0,5120 68@0,7680 69@8975,7680 68@18061,7680\"\n    leader-bands: indent narrows only the first band\n      want \"68@8320,2560 69@13135,2560 68@18061,2560 68@0,5120 69@8975,5120 68@18061,5120\"\n      got  \"68@8320,2560 69@16335,2560 68@0,5120 68@0,7680 69@8975,7680 68@18061,7680\"\n    leader-bands: a single leader uses its actual band\n      want \"68@6400,2560 69@17949,2560\"\n      got  \"68@6400,2560 69@0,5120\"\n  engine: 0 of 5 (0.0%)\nexit status 1\nError while executing task: engine\n"
+  },
+  {
+    "name": "whole-copy-minimum",
+    "gate": [
+      "unit",
+      "go"
+    ],
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "tail": "PatternMinimumIsFrozenBeforeEqualSharing (0.00s)\n    === RUN   TestThreeLeadersConserveIndivisibleRoom\n    --- PASS: TestThreeLeadersConserveIndivisibleRoom (0.00s)\n    === RUN   TestEmptyPatternsTakeNoRoomAndInsufficientRoomRefuses\n    --- PASS: TestEmptyPatternsTakeNoRoomAndInsufficientRoomRefuses (0.00s)\n    === RUN   TestLeaderSharingConservesRoomAndMinimaExhaustively\n        assert.go:105: second whole-copy minimum\n                  does not hold\n        assert.go:105: second whole-copy minimum\n                  does not hold\n        assert.go:105: second whole-copy minimum\n                  does not hold\n        assert.go:105: second whole-copy minimum\n                  does not hold\n        assert.go:105: second whole-copy minimum\n                  does not hold\n        assert.go:105: second whole-copy minimum\n                  does not hold\n        assert.go:105: second whole-copy minimum\n                  does not hold\n        assert.go:105: second whole-copy minimum\n                  does not hold\n        assert.go:105: second whole-copy minimum\n                  does not hold\n        assert.go:105: second whole-copy minimum\n                  does not hold\n        assert.go:105: second whole-copy minimum\n                  does not hold\n        assert.go:105: second whole-copy minimum\n                  does not hold\n        assert.go:105: second whole-copy minimum\n                  does not hold\n        assert.go:105: second whole-copy minimum\n                  does not hold\n        assert.go:105: second whole-copy minimum\n                  does not hold\n        assert.go:105: second whole-copy minimum\n                  does not hold\n        assert.go:105: second whole-copy minimum\n                  does not hold\n        assert.go:105: second whole-copy minimum\n                  does not hold\n        assert.go:105: second whole-copy minimum\n                  does not hold\n        assert.go:105: second whole-copy minimum\n                  does not hold\n        assert.go:105: second whole-copy minimum\n                  does not hold\n        assert.go:105: second whole-copy minimum\n                  does not hold\n        assert.go:105: second whole-copy minimum\n                  does not hold\n        assert.go:105: second whole-copy minimum\n                  does not hold\n        assert.go:105: second whole-copy minimum\n                  does not hold\n        assert.go:105: second whole-copy minimum\n                  does not hold\n        assert.go:105: second whole-copy minimum\n                  does not hold\n        assert.go:105: second whole-copy minimum\n                  does not hold\n        assert.go:105: second whole-copy minimum\n                  does not hold\n        assert.go:105: second whole-copy minimum\n                  does not hold\n        assert.go:105: second whole-copy minimum\n                  does not hold\n        assert.go:105: second whole-copy minimum\n                  does not hold\nError while executing task: unit\n"
+  },
+  {
+    "name": "end-anchoring",
+    "gate": [
+      "engine",
+      "leaders:",
+      "-v"
+    ],
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "tail": "    leaders: two share one gap\n      want \"68@0,2560 69@8975,2560 68@18061,2560\"\n      got  \"68@0,2560 69@8536,2560 68@17184,2560\"\n    leaders: three conserve rounded room\n      want \"68@0,2560 69@5946,2560 68@12004,2560 69@17949,2560\"\n      got  \"68@0,2560 69@5691,2560 68@11494,2560 69@17185,2560\"\n    leaders: mixed patterns keep equal room and full copies\n      want \"68@0,2560 69@8975,2560 68@18061,2560 / 13,6\"\n      got  \"68@0,2560 69@8536,2560 68@16621,2560 / 13,6\"\n  engine: 1 of 4 (25.0%)\nexit status 1\nError while executing task: engine\n"
+  }
+]

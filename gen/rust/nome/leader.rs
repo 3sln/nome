@@ -323,6 +323,79 @@ pub fn ld_breaks(line: i32, before: i32, after: i32, width: i32) -> i32 {
     }
     return 1;
 }
+pub fn ld_shares(widths: &mut crate::port::Cells, gap: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // Share the available leader space equally, respecting one whole
+    // pattern per leader. Freeze oversized minima, then share the rest.
+    // Start-side leaders receive any indivisible LayoutUnit remainder.
+    crate::port::cells_drop(out, 0);
+    let n: i32 = crate::port::cells_len(widths);
+    let mut i: i32 = 0;
+    let mut budget: i32 = gap;
+    let mut live: i32 = 0;
+    let mut fits: i32 = 1;
+    let mut room: i32 = gap;
+    let mut changed: i32 = 1;
+    if gap < 0 {
+        fits = 0;
+    }
+    while i < n {
+        let minimum: i32 = crate::port::cells_at(widths, i);
+        crate::port::cells_push(out, 0);
+        if minimum > 0 {
+            live += 1;
+            if minimum > budget {
+                fits = 0;
+            } else {
+                budget -= minimum;
+            }
+        }
+        i += 1;
+    }
+    if fits == 0 {
+        return 0;
+    }
+    i = 0;
+    while i < n {
+        if crate::port::cells_at(widths, i) > 0 {
+            crate::port::cells_set(out, i, -1);
+        }
+        i += 1;
+    }
+    while (live > 0) && (changed > 0) {
+        changed = 0;
+        i = 0;
+        while i < n {
+            if (live > 0) && (crate::port::cells_at(out, i) < 0) {
+                let floor_share: i32 = room / live;
+                let minimum: i32 = crate::port::cells_at(widths, i);
+                if minimum > floor_share {
+                    crate::port::cells_set(out, i, minimum);
+                    room -= minimum;
+                    live -= 1;
+                    changed = 1;
+                }
+            }
+            i += 1;
+        }
+    }
+    if live > 0 {
+        let equal: i32 = room / live;
+        let mut extra: i32 = room % live;
+        i = 0;
+        while i < n {
+            if crate::port::cells_at(out, i) < 0 {
+                let mut share: i32 = equal;
+                if extra > 0 {
+                    share += 1;
+                    extra -= 1;
+                }
+                crate::port::cells_set(out, i, share);
+            }
+            i += 1;
+        }
+    }
+    return 1;
+}
 pub fn ld_line_gap(line: i32, before: i32, after: i32, width: i32) -> i32 {
     // The gap the leader actually gets: the one beside the before
     // content, or -- when the fallback applies -- the whole line less

@@ -10037,6 +10037,33 @@ func main() {
 			check("leader: one full copy requires a break before the leader",
 				leaderInk(`dotted`, ``, strings.Repeat("a", 16)), strings.Join(expected, " "))
 		}
+        // D1165: 300px=19200 LU; a=1139,b=1251,space/dot=569.
+        // a+b+a=3529, leaving15671 ->7836/7835, so b starts at8975.
+        leaderSummary := func(css,body string) string {
+            raw:=mbody(css,body,0);var result []string
+            for _,glyph:=range strings.Fields(raw) {if !strings.HasPrefix(glyph,"3@") {result=append(result,glyph)}}
+            return strings.Join(result," ")
+        }
+        entryCSS:=`.entry::after{content:"a" leader(space) "b" leader(space) "a"}`
+        entryBody:=`<p>c</p><p class="lead"><span class="entry"></span></p>`
+        check("leaders: two share one gap",leaderSummary(entryCSS,entryBody),"68@0,2560 69@8975,2560 68@18061,2560")
+        check("leaders: three conserve rounded room",leaderSummary(`.entry::after{content:"a" leader(space) "b" leader(space) "a" leader(space) "b"}`,entryBody),"68@0,2560 69@5946,2560 68@12004,2560 69@17949,2560")
+        {
+            raw:=leaderSummary(`.entry::after{content:"a" leader(dotted) "b" leader(solid) "a"}`,entryBody)
+            var labels []string;dots,solids:=0,0
+            for _,glyph:=range strings.Fields(raw) {if strings.HasPrefix(glyph,"17@") {dots++} else if strings.HasPrefix(glyph,"66@") {solids++} else {labels=append(labels,glyph)}}
+            check("leaders: mixed patterns keep equal room and full copies",strings.Join(labels," ")+fmt.Sprintf(" / %d,%d",dots,solids),"68@0,2560 69@8975,2560 68@18061,2560 / 13,6")
+        }
+        check("leaders: cannot be alone on a line",leaderSummary(`.entry::after{content:leader(dotted) leader(solid)}`,entryBody),"")
+        floatCSS:=`.rail{float:left;width:100px;height:40px}`
+        floatBody:=`<p>c</p><div class="rail"></div><p class="lead"><span class="entry"></span></p>`
+        check("leader-bands: left float narrows a line",leaderSummary(entryCSS+floatCSS,floatBody),"68@6400,2560 69@12175,2560 68@18061,2560")
+        check("leader-bands: right float narrows a line",leaderSummary(entryCSS+`.rail{float:right;width:100px;height:40px}`,floatBody),"68@0,2560 69@5775,2560 68@11661,2560")
+        twoBandBody:=`<p>c</p><div class="rail"></div><p class="lead"><span class="entry"></span><br><span class="entry"></span></p>`
+        check("leader-bands: a later line widens below the float",leaderSummary(entryCSS+floatCSS,twoBandBody),"68@6400,2560 69@12175,2560 68@18061,2560 68@0,5120 69@8975,5120 68@18061,5120")
+        check("leader-bands: indent narrows only the first band",leaderSummary(entryCSS+floatCSS+`.lead{text-indent:10%}`,twoBandBody),"68@8320,2560 69@13135,2560 68@18061,2560 68@0,5120 69@8975,5120 68@18061,5120")
+        check("leader-bands: a single leader uses its actual band",leaderSummary(floatCSS+`.lead::after{content:leader(space) "b"}`,`<p>c</p><div class="rail"></div><p class="lead">a</p>`),"68@6400,2560 69@17949,2560")
+
 		imagesIn := func(css, body string) string {
 			d, pr := projectBody(hd+`@page{@top-left{content:element(hd)}}`+css, body+cs(1))
 			tape := port.NewCells()

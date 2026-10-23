@@ -3,8 +3,10 @@
 
 use crate::nome::boxtree::*;
 use crate::nome::dom::*;
+use crate::nome::floats::*;
 use crate::nome::leader::*;
 use crate::nome::lines::*;
+use crate::nome::para::*;
 use crate::nome::shape::*;
 
 pub(crate) fn ly_leader(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, owner: &mut crate::port::Cells, i: i32) -> i32 {
@@ -79,9 +81,40 @@ pub(crate) fn ly_piece(cps: &mut crate::port::Cells, own: &mut crate::port::Cell
     }
     return 0;
 }
-pub fn ly_layout(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, mut cps: &mut crate::port::Cells, mut owner: &mut crate::port::Cells, mut levels: &mut crate::port::Cells, mut letters: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, avail: i32, indent: i32) -> i32 {
-    // css-content-3 2.5.2-3: measure complete pattern boxes, fill the
-    // line, anchor at its end, and break before a leader that cannot fit.
+pub(crate) fn ly_end(owner: &mut crate::port::Cells, from: i32, n: i32) -> i32 {
+    let mut end: i32 = from + 1;
+    while (end < n) && (crate::port::cells_at(owner, end) == crate::port::cells_at(owner, from)) {
+        end += 1;
+    }
+    return end;
+}
+pub(crate) fn ly_room(fitted: &mut crate::port::Cells, spots: &mut crate::port::Cells, flts: &mut crate::port::Cells, line: i32, avail: i32, indent: i32, height: i32) -> i32 {
+    let mut room: i32 = avail;
+    if fl_n(flts) > 0 {
+        room = pa_band_avail(flts, spots, line, height, avail);
+    }
+    if ln_line_start(fitted, line) == 0 {
+        room -= indent;
+    }
+    if room < 0 {
+        room = 0;
+    }
+    return room;
+}
+pub(crate) fn ly_next_room(fitted: &mut crate::port::Cells, spots: &mut crate::port::Cells, flts: &mut crate::port::Cells, line: i32, avail: i32, height: i32) -> i32 {
+    if fl_n(flts) == 0 {
+        return avail;
+    }
+    let mut top: i32 = ln_spot_top(spots, line) + height;
+    if (line + 1) < ln_line_count(fitted) {
+        top = ln_spot_top(spots, line + 1);
+    }
+    return fl_band_width(flts, top, top + height, avail);
+}
+pub fn ly_layout_bands(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, mut cps: &mut crate::port::Cells, mut owner: &mut crate::port::Cells, mut levels: &mut crate::port::Cells, mut letters: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, avail: i32, indent: i32, flts: &mut crate::port::Cells, height: i32) -> i32 {
+    // Content3 2.5.2-3: whole copies, end-anchored within each share.
+    // Fit minimum patterns first against the actual float bands; then
+    // share that line's free room among its leaders exactly once.
     let n: i32 = crate::port::cells_len(cps);
     let mut i: i32 = 0;
     let mut found: i32 = 0;
@@ -100,41 +133,92 @@ pub fn ly_layout(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells,
     let ns: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let nb: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let fitted: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let spots: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut from: i32 = 0;
-    let mut line_start: i32 = 0;
-    ln_fit(cps, buf, avail - indent, fitted);
+    if fl_n(flts) > 0 {
+        pa_lines_band(cps, buf, avail, fitted, indent, flts, spots, 0, height);
+    } else {
+        ln_fit_ti(cps, buf, avail, fitted, 0, 0, indent);
+    }
     i = 0;
     while i < n {
         if ly_leader(boxes, nodes, owner, i) == 0 {
             i += 1;
         } else {
-            let mut end: i32 = i + 1;
-            let mut stop: i32 = n;
-            let mut l: i32 = 0;
-            let mut copies: i32 = 0;
-            let mut pad: i32 = 0;
-            while (end < n) && (crate::port::cells_at(owner, end) == crate::port::cells_at(owner, i)) {
-                end += 1;
-            }
-            while l < ln_line_count(fitted) {
-                if ln_line_start(fitted, l) <= i {
-                    line_start = ln_line_start(fitted, l);
+            let mut line: i32 = 0;
+            let mut scan: i32 = 0;
+            let mut hard_stop: i32 = n;
+            let mut hard_leaders: i32 = 0;
+            let mut q: i32 = i;
+            while scan < ln_line_count(fitted) {
+                if ln_line_start(fitted, scan) <= i {
+                    line = scan;
                 }
-                l += 1;
+                scan += 1;
             }
-            l = end;
-            while l < stop {
-                if crate::port::cells_at(cps, l) == 10 {
-                    stop = l;
+            scan = i;
+            while scan < hard_stop {
+                if crate::port::cells_at(cps, scan) == 10 {
+                    hard_stop = scan;
                 }
-                l += 1;
+                scan += 1;
             }
-            let width: i32 = sh_slice_width(buf, i, end);
+            while q < hard_stop {
+                if ly_leader(boxes, nodes, owner, q) == 1 {
+                    hard_leaders += 1;
+                    q = ly_end(owner, q, n);
+                } else {
+                    q += 1;
+                }
+            }
+            let mut stop: i32 = hard_stop;
+            let starts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let ends: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let widths: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let shares: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let mut minima: i32 = 0;
+            if hard_leaders > 1 {
+                if ln_line_end(fitted, line) < stop {
+                    stop = ln_line_end(fitted, line);
+                }
+            }
+            q = i;
+            while q < stop {
+                if ly_leader(boxes, nodes, owner, q) == 0 {
+                    q += 1;
+                } else {
+                    let end: i32 = ly_end(owner, q, n);
+                    let width: i32 = sh_slice_width(buf, q, end);
+                    crate::port::cells_push(starts, q);
+                    crate::port::cells_push(ends, end);
+                    crate::port::cells_push(widths, width);
+                    minima += width;
+                    q = end;
+                    if end > stop {
+                        stop = end;
+                    }
+                }
+            }
+            let count: i32 = crate::port::cells_len(widths);
+            let first_end: i32 = crate::port::cells_at(ends, 0);
+            let first_width: i32 = crate::port::cells_at(widths, 0);
+            let line_start: i32 = ln_line_start(fitted, line);
             let before: i32 = sh_slice_width(buf, line_start, i);
-            let after: i32 = ln_width(cps, buf, end, stop);
-            let mut gap: i32 = ld_gap(avail - indent, before, after);
+            let mut after: i32 = ln_width(cps, buf, first_end, stop) - (minima - first_width);
+            let room: i32 = ly_room(fitted, spots, flts, line, avail, indent, height);
+            let next_room: i32 = ly_next_room(fitted, spots, flts, line, avail, height);
+            let mut gap: i32 = 0;
+            let mut fits: i32 = 0;
+            let mut next_gap: i32 = 0;
+            let mut k: i32 = 0;
+            if after < 0 {
+                after = 0;
+            }
+            gap = ld_gap(room, before, after);
+            fits = ld_shares(widths, gap, shares);
+            next_gap = ld_gap(next_room, 0, after);
             ly_piece(cps, owner, levels, letters, buf, from, i, 0, nc, no, nl, ns, nb);
-            if ld_breaks(avail - indent, before, after, width) == 1 {
+            if (fits == 0) && ((before > 0) && (next_gap >= minima)) {
                 crate::port::cells_push(nc, 10);
                 crate::port::cells_push(no, crate::port::cells_at(owner, i));
                 if crate::port::cells_len(levels) == 0 {
@@ -143,19 +227,30 @@ pub fn ly_layout(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells,
                     crate::port::cells_push(nl, crate::port::cells_at(levels, i));
                 }
                 crate::port::cells_push(ns, 0);
-                gap = ld_gap(avail, 0, after);
+                fits = ld_shares(widths, next_gap, shares);
             }
-            if (before > 0) || (after > 0) {
-                copies = ld_copies(gap, width);
-                pad = ld_start(gap, width);
+            from = i;
+            while k < count {
+                let start: i32 = crate::port::cells_at(starts, k);
+                let end: i32 = crate::port::cells_at(ends, k);
+                let width: i32 = crate::port::cells_at(widths, k);
+                let mut copies: i32 = 0;
+                let mut pad: i32 = 0;
+                ly_piece(cps, owner, levels, letters, buf, from, start, 0, nc, no, nl, ns, nb);
+                if (fits == 1) && ((before > 0) || (after > 0)) {
+                    let share: i32 = crate::port::cells_at(shares, k);
+                    copies = ld_copies(share, width);
+                    pad = ld_start(share, width);
+                }
+                while copies > 0 {
+                    ly_piece(cps, owner, levels, letters, buf, start, end, pad, nc, no, nl, ns, nb);
+                    pad = 0;
+                    copies -= 1;
+                }
+                from = end;
+                k += 1;
             }
-            while copies > 0 {
-                ly_piece(cps, owner, levels, letters, buf, i, end, pad, nc, no, nl, ns, nb);
-                pad = 0;
-                copies -= 1;
-            }
-            from = end;
-            i = end;
+            i = stop;
         }
     }
     ly_piece(cps, owner, levels, letters, buf, from, n, 0, nc, no, nl, ns, nb);
@@ -165,4 +260,7 @@ pub fn ly_layout(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells,
     ly_copy(ns, letters);
     ly_copy(nb, buf);
     return 1;
+}
+pub fn ly_layout(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, mut cps: &mut crate::port::Cells, mut owner: &mut crate::port::Cells, mut levels: &mut crate::port::Cells, mut letters: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, avail: i32, indent: i32) -> i32 {
+    return ly_layout_bands(boxes, nodes, cps, owner, levels, letters, buf, avail, indent, &mut crate::port::Cells::new(), 1);
 }

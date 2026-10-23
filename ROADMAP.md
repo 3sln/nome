@@ -11961,9 +11961,11 @@ have it.
     requires another line. The ordinary text and paint paths draw the result.
     Space, dotted, solid, escaped strings, an empty pattern and the fallback
     break have engine rows; `report.html` uses leaders with page references.
-  - [ ] **Float bands and multiple leaders on one line.** The current layout
-    caller uses the paragraph width. Sharing its gap across several leaders
-    and resolving against a float's per-line band remain separate work.
+  - [x] **Float bands and multiple leaders on one line (D1165).** The text
+    caller fits minimum patterns against each line's float band, shares the
+    free room once, retains whole-copy minima and anchors copies at each
+    share's end. Hard breaks and first-line indentation keep their own widths;
+    later lines widen when a float ends. No host logic.
   - [x] **The parse** (D728), `leader(<leader-type>)`. THE GRAMMAR HAD IT
     ALREADY -- `<content-list>` contains `<leader()>` and css-content-3 defines
     it, so `content: leader(dotted)` and `content: leader('.')` were both valid
@@ -15257,6 +15259,14 @@ issues if nome ever needs them.
   fragment and completes atomic inline snapshots before paint. Paint uses the placed fragment's padding for background origin,
   clip and replaced-content insets. Percentage radii already use the painted
   border-box dimensions. Box-shadow production painting remains a separate leaf.
+- **Parent clearance must exclude its own descendant floats.** The D1165
+  dispatch fixture reproduced `clear:both` on an otherwise separated container
+  shifting it by its own 48px/24px float height. Omitting the redundant clear
+  leaves Chrome pixels identical; the production fix remains separate.
+- **Inline flex children still need implicit blockification coverage.** D1165's
+  independent reference needed explicit `display:block` on its span items;
+  Chrome already blockifies them. Explicit and implicit Chrome pixels agree.
+  The general production implicit-blockification path remains separate.
 - **No backend rasterises the display list.** P5.14b's last leaf was
   `su-group` for the raster backend, but the tape's only consumer is
   `nome.pdfdl`: `nome.raster` and `nome.surface` are exercised by their own
@@ -15932,3 +15942,6 @@ Ideas raised and deliberately not scheduled. Kept so they are not re-derived.
 
 
 | [x] | D1164 | LAYOUT HANDS RESOLVED PHYSICAL PADDING TO BACKGROUND PAINT | CSS2.2 8.4 and Backgrounds3 2.7/2.8. Every block/flex/grid/table fragment snapshots four resolved physical padding and border widths; projection completes only unknown synthetic-inline edges. Paint reads each placed fragment's padding for origin, clip and replaced content; ordinary matching-length inputs retain their existing path. Percentage radii already use painted border-box dimensions and now share the corrected inner insets; shadow geometry has no production paint caller. Runtime logic stays kin; native hosts unchanged. Engine1848→1854 with no historical engine expectation changes; unit1140→1145 per Go/Rust/C#. Four compiling assertion-RED mutants restore in finally, emit and exact-tree full engine/unit pass. Fifty-one required/affected gates green sequentially, including acceptance-check/verify47/47; all46 earlier references, thresholds, contracts and result records unchanged. One new Chrome156 card sheet passes default whole-page limits, exact text/pages and four RGB regions; the frozen old driver fails every region without tolerance changes. All741 prior inputs remain byte-identical in four hosts:2964 comparisons, zero changes or host differences. Eleven paired100-doc CPU batches have overlapping ranges: Go median1.156756→1.130927s, Rust0.603834→0.587642s; no reproduced cost increase and no speedup claim. Both standard benchmark entrypoints complete. One intentional fragment-schema probe hash changes because it includes eight new unknown-edge cells per record; fixture constructors and one stride law follow the schema. Arithmetic, original RED observations, controls, hashes, gates and raw measurements are in docs/research/resolved-padding.md and data/d1164. Disk floor honored. Post-commit drift precedes push; task temporaries are removed after the second slice. |
+
+
+| [x] | D1165 | LEADERS SHARE THEIR LINE'S ROOM AND FOLLOW FLOAT BANDS | Content3 2.5.2–2.5.3 constraints extended to multiple leaders: equal gap shares, frozen whole-copy minima, logical-start LayoutUnit remainders and complete end-anchored pattern copies. The text caller fits source minima against the same per-line float bands used by final fitting, applies indentation only on the first source line, widens below a float and rejects leader-only lines. Original single-leader fallback remains; obsolete shape fractions are dropped after expansion. All runtime logic stays kin; no host changes. Nine new production rows were assertion RED, then engine1854→1863 with zero historical engine expectation changes; unit1145→1150 per Go/Rust/C#, including1728 conservation/minimum/fairness cases. Four compiled assertion-RED mutants restore in finally and exact-tree engine/unit pass; an initial unused-variable mutant is recorded and not counted. Fifty-nine required/affected gates green sequentially; acceptance-check/verify48/48 preserve all47 prior primary references, six manual references, thresholds and result records. Chrome156's unsupported leader rendering remains recorded; new dispatch index uses an independently authored flex/explicit-line reference with exact text/pages, measured word origins≤0.135ptx/0.414pty, bounded new-document font-raster allowances and two RGB regions. Chrome pixels/words are identical before/after omitting redundant clear and spelling manual flex block children; discovered parent-clear and implicit-blockification gaps are parked separately. Frozen D1164 still fails raster/text/regions under the final bounds. A pre-D1160 gradient fixture is corrected only after frozen/current driver streams prove identical and Images3 confirms its admitted image. All742 prior inputs remain byte-identical in four hosts:2968 comparisons, zero changes or host differences. Eleven paired100-doc CPU batches overlap: Go median1.207318→1.197532s, Rust0.612919→0.609572s; no reproduced cost increase or speedup claim. Both benchmark entrypoints complete. Arithmetic, oracle controls, source/binary hashes, gate/mutation history and raw measurements are in docs/research/leaders.md and data/d1165. Disk floor honored; post-commit drift precedes push and owned task temporaries are removed. |

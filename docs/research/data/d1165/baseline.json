@@ -1,0 +1,40 @@
+{
+  "commit": "5f4f5db058bd1e890f91d006abdc5e1e650b82a3",
+  "date": "2026-10-23",
+  "binaries": {
+    "driver-go": "9624f6bc0edfb8b4aa12c06d95cc0eacadc4f00ab1a4bf4c2178d7000da143ce",
+    "driver-rust": "d9f39d13c0cf546aeb2debdb4f7e0743ba81864a475c69a0f7bfb6515f6bddd5"
+  },
+  "compiled_artifacts": {
+    "build/csbin/cs.dll": "7fbc81ab76ed13e651b51736d5b0bd7c9786d72da145d744c2ab9769f4d420ac",
+    "build/javabin/Driver$Between.class": "e8523868a8f6d8019e481dd5d0bc65ab7740931b4953047e24cccb9a727b93ce",
+    "build/javabin/Driver$TWalk.class": "b00d32e2776107770be3e780fd304ec00b9c9dc17f62a44e6d4ce7952ce5956b",
+    "build/javabin/Driver$AnnotWorld.class": "b90052a2cbeb041293af10d16a1f9db7e92b35100d1edf7f4c56ce6777262f6c",
+    "build/javabin/Driver$1Text.class": "1547b759d6a38c074263863ef081c22ea25d309c47dc1bf6838379baf3eae792",
+    "build/javabin/Driver.class": "4f30c12e492d7ac9d7956e28cba662687b14104e7b565f1b21dc3178a157a466",
+    "build/javabin/Driver$Answer.class": "af9fb537b6622705dede191af69f76d403f81d68537893cf08db18580df11349",
+    "build/javabin/Render.class": "af4f15f4e0327748a7fe5df120f56400813bab4605821387c53e10d8bec3a605",
+    "build/javabin/Driver$Count.class": "a9e4c397ab4f6dfd9cf0574857dd48b0b858ec312f4918dba42a63fddfd13b8e",
+    "build/javabin/Driver$Visit.class": "107e2b37f1e99150fedbab6c03134aefd44e03c0ff60ea56de9cbe0b7fc0a360"
+  },
+  "after_compiled_artifacts": {
+    "driver-go": "2cad3b241d91ebf0691b48628979cf18a114c77021ae493c5ef3598643f9aee9",
+    "driver-rust": "42efd5bb8d8c1e5b951bad6cb98815b1eb231371f0671774070fb4031a1a8d30",
+    "build/csbin/cs.dll": "0352f7fcb1d69198beb72bd93130d54312893d9acedaad174c52b004aa596316",
+    "build/javabin/Driver$Between.class": "e8523868a8f6d8019e481dd5d0bc65ab7740931b4953047e24cccb9a727b93ce",
+    "build/javabin/Driver$TWalk.class": "b00d32e2776107770be3e780fd304ec00b9c9dc17f62a44e6d4ce7952ce5956b",
+    "build/javabin/Driver$AnnotWorld.class": "b90052a2cbeb041293af10d16a1f9db7e92b35100d1edf7f4c56ce6777262f6c",
+    "build/javabin/Driver$1Text.class": "1547b759d6a38c074263863ef081c22ea25d309c47dc1bf6838379baf3eae792",
+    "build/javabin/Driver.class": "4f30c12e492d7ac9d7956e28cba662687b14104e7b565f1b21dc3178a157a466",
+    "build/javabin/Driver$Answer.class": "af9fb537b6622705dede191af69f76d403f81d68537893cf08db18580df11349",
+    "build/javabin/Render.class": "af4f15f4e0327748a7fe5df120f56400813bab4605821387c53e10d8bec3a605",
+    "build/javabin/Driver$Count.class": "a9e4c397ab4f6dfd9cf0574857dd48b0b858ec312f4918dba42a63fddfd13b8e",
+    "build/javabin/Driver$Visit.class": "107e2b37f1e99150fedbab6c03134aefd44e03c0ff60ea56de9cbe0b7fc0a360"
+  },
+  "toolchains": {
+    "go": "go version go1.21.3 darwin/arm64",
+    "rust": "rustc 1.92.0 (ded5c06cf 2025-12-08) (Homebrew)",
+    "dotnet": "10.0.400",
+    "java": "javac 25"
+  }
+}

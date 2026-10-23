@@ -6,8 +6,10 @@ package leaderlayout
 import (
 	"nome/boxtree"
 	"nome/dom"
+	"nome/floats"
 	"nome/leader"
 	"nome/lines"
+	"nome/para"
 	"nome/port"
 	"nome/shape"
 )
@@ -87,9 +89,43 @@ func lyPiece(cps *port.Cells, own *port.Cells, lev *port.Cells, letters *port.Ce
 	return 0
 }
 
-func LyLayout(boxes *port.Cells, nodes *port.Cells, cps *port.Cells, owner *port.Cells, levels *port.Cells, letters *port.Cells, buf *port.Cells, avail int32, indent int32) int32 {
-	// css-content-3 2.5.2-3: measure complete pattern boxes, fill the
-	// line, anchor at its end, and break before a leader that cannot fit.
+func lyEnd(owner *port.Cells, from int32, n int32) int32 {
+	var end int32 = from + 1
+	for (end < n) && (port.CellsAt(owner, end) == port.CellsAt(owner, from)) {
+		end += 1
+	}
+	return end
+}
+
+func lyRoom(fitted *port.Cells, spots *port.Cells, flts *port.Cells, line int32, avail int32, indent int32, height int32) int32 {
+	var room int32 = avail
+	if floats.FlN(flts) > 0 {
+		room = para.PaBandAvail(flts, spots, line, height, avail)
+	}
+	if lines.LnLineStart(fitted, line) == 0 {
+		room -= indent
+	}
+	if room < 0 {
+		room = 0
+	}
+	return room
+}
+
+func lyNextRoom(fitted *port.Cells, spots *port.Cells, flts *port.Cells, line int32, avail int32, height int32) int32 {
+	if floats.FlN(flts) == 0 {
+		return avail
+	}
+	var top int32 = lines.LnSpotTop(spots, line) + height
+	if (line + 1) < lines.LnLineCount(fitted) {
+		top = lines.LnSpotTop(spots, line+1)
+	}
+	return floats.FlBandWidth(flts, top, top+height, avail)
+}
+
+func LyLayoutBands(boxes *port.Cells, nodes *port.Cells, cps *port.Cells, owner *port.Cells, levels *port.Cells, letters *port.Cells, buf *port.Cells, avail int32, indent int32, flts *port.Cells, height int32) int32 {
+	// Content3 2.5.2-3: whole copies, end-anchored within each share.
+	// Fit minimum patterns first against the actual float bands; then
+	// share that line's free room among its leaders exactly once.
 	var n int32 = port.CellsLen(cps)
 	var i int32 = 0
 	var found int32 = 0
@@ -108,41 +144,92 @@ func LyLayout(boxes *port.Cells, nodes *port.Cells, cps *port.Cells, owner *port
 	var ns *port.Cells = port.NewCells()
 	var nb *port.Cells = port.NewCells()
 	var fitted *port.Cells = port.NewCells()
+	var spots *port.Cells = port.NewCells()
 	var from int32 = 0
-	var lineStart int32 = 0
-	lines.LnFit(cps, buf, avail-indent, fitted)
+	if floats.FlN(flts) > 0 {
+		para.PaLinesBand(cps, buf, avail, fitted, indent, flts, spots, 0, height)
+	} else {
+		lines.LnFitTi(cps, buf, avail, fitted, 0, 0, indent)
+	}
 	i = 0
 	for i < n {
 		if lyLeader(boxes, nodes, owner, i) == 0 {
 			i += 1
 		} else {
-			var end int32 = i + 1
-			var stop int32 = n
-			var l int32 = 0
-			var copies int32 = 0
-			var pad int32 = 0
-			for (end < n) && (port.CellsAt(owner, end) == port.CellsAt(owner, i)) {
-				end += 1
-			}
-			for l < lines.LnLineCount(fitted) {
-				if lines.LnLineStart(fitted, l) <= i {
-					lineStart = lines.LnLineStart(fitted, l)
+			var line int32 = 0
+			var scan int32 = 0
+			var hardStop int32 = n
+			var hardLeaders int32 = 0
+			var q int32 = i
+			for scan < lines.LnLineCount(fitted) {
+				if lines.LnLineStart(fitted, scan) <= i {
+					line = scan
 				}
-				l += 1
+				scan += 1
 			}
-			l = end
-			for l < stop {
-				if port.CellsAt(cps, l) == 10 {
-					stop = l
+			scan = i
+			for scan < hardStop {
+				if port.CellsAt(cps, scan) == 10 {
+					hardStop = scan
 				}
-				l += 1
+				scan += 1
 			}
-			var width int32 = shape.ShSliceWidth(buf, i, end)
+			for q < hardStop {
+				if lyLeader(boxes, nodes, owner, q) == 1 {
+					hardLeaders += 1
+					q = lyEnd(owner, q, n)
+				} else {
+					q += 1
+				}
+			}
+			var stop int32 = hardStop
+			var starts *port.Cells = port.NewCells()
+			var ends *port.Cells = port.NewCells()
+			var widths *port.Cells = port.NewCells()
+			var shares *port.Cells = port.NewCells()
+			var minima int32 = 0
+			if hardLeaders > 1 {
+				if lines.LnLineEnd(fitted, line) < stop {
+					stop = lines.LnLineEnd(fitted, line)
+				}
+			}
+			q = i
+			for q < stop {
+				if lyLeader(boxes, nodes, owner, q) == 0 {
+					q += 1
+				} else {
+					var end int32 = lyEnd(owner, q, n)
+					var width int32 = shape.ShSliceWidth(buf, q, end)
+					port.CellsPush(starts, q)
+					port.CellsPush(ends, end)
+					port.CellsPush(widths, width)
+					minima += width
+					q = end
+					if end > stop {
+						stop = end
+					}
+				}
+			}
+			var count int32 = port.CellsLen(widths)
+			var firstEnd int32 = port.CellsAt(ends, 0)
+			var firstWidth int32 = port.CellsAt(widths, 0)
+			var lineStart int32 = lines.LnLineStart(fitted, line)
 			var before int32 = shape.ShSliceWidth(buf, lineStart, i)
-			var after int32 = lines.LnWidth(cps, buf, end, stop)
-			var gap int32 = leader.LdGap(avail-indent, before, after)
+			var after int32 = lines.LnWidth(cps, buf, firstEnd, stop) - (minima - firstWidth)
+			var room int32 = lyRoom(fitted, spots, flts, line, avail, indent, height)
+			var nextRoom int32 = lyNextRoom(fitted, spots, flts, line, avail, height)
+			var gap int32 = 0
+			var fits int32 = 0
+			var nextGap int32 = 0
+			var k int32 = 0
+			if after < 0 {
+				after = 0
+			}
+			gap = leader.LdGap(room, before, after)
+			fits = leader.LdShares(widths, gap, shares)
+			nextGap = leader.LdGap(nextRoom, 0, after)
 			lyPiece(cps, owner, levels, letters, buf, from, i, 0, nc, no, nl, ns, nb)
-			if leader.LdBreaks(avail-indent, before, after, width) == 1 {
+			if (fits == 0) && ((before > 0) && (nextGap >= minima)) {
 				port.CellsPush(nc, 10)
 				port.CellsPush(no, port.CellsAt(owner, i))
 				if port.CellsLen(levels) == 0 {
@@ -151,19 +238,30 @@ func LyLayout(boxes *port.Cells, nodes *port.Cells, cps *port.Cells, owner *port
 					port.CellsPush(nl, port.CellsAt(levels, i))
 				}
 				port.CellsPush(ns, 0)
-				gap = leader.LdGap(avail, 0, after)
+				fits = leader.LdShares(widths, nextGap, shares)
 			}
-			if (before > 0) || (after > 0) {
-				copies = leader.LdCopies(gap, width)
-				pad = leader.LdStart(gap, width)
+			from = i
+			for k < count {
+				var start int32 = port.CellsAt(starts, k)
+				var end int32 = port.CellsAt(ends, k)
+				var width int32 = port.CellsAt(widths, k)
+				var copies int32 = 0
+				var pad int32 = 0
+				lyPiece(cps, owner, levels, letters, buf, from, start, 0, nc, no, nl, ns, nb)
+				if (fits == 1) && ((before > 0) || (after > 0)) {
+					var share int32 = port.CellsAt(shares, k)
+					copies = leader.LdCopies(share, width)
+					pad = leader.LdStart(share, width)
+				}
+				for copies > 0 {
+					lyPiece(cps, owner, levels, letters, buf, start, end, pad, nc, no, nl, ns, nb)
+					pad = 0
+					copies -= 1
+				}
+				from = end
+				k += 1
 			}
-			for copies > 0 {
-				lyPiece(cps, owner, levels, letters, buf, i, end, pad, nc, no, nl, ns, nb)
-				pad = 0
-				copies -= 1
-			}
-			from = end
-			i = end
+			i = stop
 		}
 	}
 	lyPiece(cps, owner, levels, letters, buf, from, n, 0, nc, no, nl, ns, nb)
@@ -173,4 +271,8 @@ func LyLayout(boxes *port.Cells, nodes *port.Cells, cps *port.Cells, owner *port
 	lyCopy(ns, letters)
 	lyCopy(nb, buf)
 	return 1
+}
+
+func LyLayout(boxes *port.Cells, nodes *port.Cells, cps *port.Cells, owner *port.Cells, levels *port.Cells, letters *port.Cells, buf *port.Cells, avail int32, indent int32) int32 {
+	return LyLayoutBands(boxes, nodes, cps, owner, levels, letters, buf, avail, indent, port.NewCells(), 1)
 }

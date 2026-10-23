@@ -90,7 +90,7 @@
                                 sh-default-features sh-shape-logical
                                 sh-append sh-face-unit sh-buffer-len
                                 sh-cluster-at]]
-            [nome.leaderlayout :refer [ly-layout]]
+            [nome.leaderlayout :refer [ly-layout-bands]]
             [nome.markerlayout :refer [ml-position]]
             [nome.lines :refer [ln-index ln-refine ln-width-x ln-hy-manual ln-hy-auto ln-hyphens
                                 ln-spot-top ln-spot-inline ln-line-end
@@ -1264,6 +1264,9 @@
                 ^Cells lx (new-cells)
                 ^Cells painted (new-cells)
                 ^I32 avail (cells-at widths b)
+                ^Cells flts (new-cells)
+                ^I32 frtl (ut-rtl t rows el)
+                ^I32 float-count (rd-para-flts bands b frtl avail flts)
                 ^I32 ipct (ul-pct-of t rows el (ul-text-indent))
                 ^:mut ^I32 indent 0
                 ^:mut ^I32 tabw 0
@@ -1282,14 +1285,13 @@
             (comment "THE LINE INDEX (D1082): every width and opportunity the")
             (comment "three fits below ask, once, now the advances are final.")
             (ml-position boxes bparents owner b (ut-rtl t rows el) cps levels buf precision)
-            (ly-layout boxes nodes cps owner levels letters buf avail indent)
+            (if (== (ly-layout-bands boxes nodes cps owner levels letters buf avail indent flts lh) 1)
+              (cells-drop precision 0))
             (ln-index cps buf lx 0)
             (tp-para-intrinsic boxes kids facts model intr cps buf lx owner b)
             (ln-refine cps buf precision lx painted)
             (let [^:mut ^I32 count 0
-                  ^Cells flts (new-cells)
                   ^Cells spots (new-cells)
-                  ^I32 frtl (ut-rtl t rows el)
                   ^:mut ^I32 banded 0
                   ^Cells hflags (new-cells)
                   ^:mut ^I32 hglyph -1
@@ -1299,7 +1301,7 @@
               (comment "this paragraph, mirrored by its OWN direction (D1018),")
               (comment "each line its own room and start, `lh` the height a")
               (comment "line is assumed to be when its band is asked.")
-              (if (> (rd-para-flts bands b frtl avail flts) 0)
+              (if (> float-count 0)
                 (do (set banded 1)
                     (set count (pa-lines-band-x cps buf lx avail out indent
                                                 flts spots 0 lh))))

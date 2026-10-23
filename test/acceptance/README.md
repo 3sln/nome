@@ -116,3 +116,10 @@ clipping, content-relative backgrounds, percentage radius inner curves and
 nested calc/RTL padding. The additional offline Chrome156 reference preserves
 all 46 earlier records and thresholds. Arithmetic and provenance are in
 `docs/research/resolved-padding.md` and `data/d1164/reference.json`.
+
+D1165 adds `leaders-dispatch`: two/three leaders share per-line gaps beside
+left/right floats and regain width below them. Chrome's unsupported leader
+render remains recorded; an independently positioned flex source supplies
+Chrome156 reference pixels, including two RGB regions. All 47 earlier primary
+and six manual reference records are preserved. See
+`docs/research/leaders.md` and `data/d1165/reference.json`.

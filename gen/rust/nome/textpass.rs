@@ -1226,6 +1226,9 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     let lx: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let painted: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let avail: i32 = crate::port::cells_at(widths, b);
+    let flts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frtl: i32 = ut_rtl(t, rows, el);
+    let float_count: i32 = rd_para_flts(bands, b, frtl, avail, flts);
     let ipct: i32 = ul_pct_of(t, rows, el, ul_text_indent());
     let mut indent: i32 = 0;
     let mut tabw: i32 = 0;
@@ -1247,14 +1250,14 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     // THE LINE INDEX (D1082): every width and opportunity the
     // three fits below ask, once, now the advances are final.
     ml_position(boxes, bparents, owner, b, ut_rtl(t, rows, el), cps, levels, buf, precision);
-    ly_layout(boxes, nodes, cps, owner, levels, letters, buf, avail, indent);
+    if ly_layout_bands(boxes, nodes, cps, owner, levels, letters, buf, avail, indent, flts, lh) == 1 {
+        crate::port::cells_drop(precision, 0);
+    }
     ln_index(cps, buf, lx, 0);
     tp_para_intrinsic(boxes, kids, facts, model, intr, cps, buf, lx, owner, b);
     ln_refine(cps, buf, precision, lx, painted);
     let mut count: i32 = 0;
-    let flts: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let spots: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let frtl: i32 = ut_rtl(t, rows, el);
     let mut banded: i32 = 0;
     let hflags: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut hglyph: i32 = -1;
@@ -1264,7 +1267,7 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     // this paragraph, mirrored by its OWN direction (D1018),
     // each line its own room and start, `lh` the height a
     // line is assumed to be when its band is asked.
-    if rd_para_flts(bands, b, frtl, avail, flts) > 0 {
+    if float_count > 0 {
         banded = 1;
         count = pa_lines_band_x(cps, buf, lx, avail, out, indent, flts, spots, 0, lh);
     }
