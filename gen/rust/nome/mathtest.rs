@@ -269,3 +269,231 @@ fn test_math_many_sparse_rows_do_not_invent_dom_nodes() {
     crate::port::assert_eq(ut_dense_len(rows), 750, "large sparse footer cannot count as another dense node");
     crate::port::assert_eq(ut_node_count(rows), 2, "host cache guards see only real dense nodes");
 }
+pub(crate) fn mt_layout_font(mut out: &mut Vec<u8>) -> &[u8] {
+    let end: i32 = 27436 + 16;
+    let mut i: i32 = 0;
+    while i < 28 {
+        let mut b: i32 = FIXTURE_BYTES[(i) as usize];
+        if i == 5 {
+            b = 2;
+        }
+        if i == 23 {
+            b = 44;
+        }
+        crate::port::bytes_push(out, b);
+        i += 1;
+    }
+    crate::port::bytes_push(out, 104);
+    crate::port::bytes_push(out, 101);
+    crate::port::bytes_push(out, 97);
+    crate::port::bytes_push(out, 100);
+    crate::port::bytes_push(out, 0);
+    crate::port::bytes_push(out, 0);
+    crate::port::bytes_push(out, 0);
+    crate::port::bytes_push(out, 0);
+    crate::port::bytes_push(out, 0);
+    crate::port::bytes_push(out, 0);
+    crate::port::bytes_push(out, end / 256);
+    crate::port::bytes_push(out, end % 256);
+    crate::port::bytes_push(out, 0);
+    crate::port::bytes_push(out, 0);
+    crate::port::bytes_push(out, 0);
+    crate::port::bytes_push(out, 54);
+    i = 28;
+    while i < 27436 {
+        crate::port::bytes_push(out, FIXTURE_BYTES[(i) as usize]);
+        i += 1;
+    }
+    i = 0;
+    while i < 54 {
+        let mut b: i32 = 0;
+        if i == 18 {
+            b = 3;
+        }
+        if i == 19 {
+            b = 232;
+        }
+        crate::port::bytes_push(out, b);
+        i += 1;
+    }
+    return &(out)[..];
+}
+#[test]
+fn test_math_layout_constants_use_font_units() {
+    let storage: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let font: &[u8] = mt_layout_font(storage);
+    let ctx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    om_open(font, ctx);
+    crate::port::assert_eq(ml_constant(font, ctx, 5, 10000), 2580, "STIX axis times 10");
+    crate::port::assert_eq(ml_constant(font, ctx, 38, 2048), 139, "68 design units rounds to LU");
+    crate::port::assert_eq(ml_constant(font, ctx, 55, 10000), 5500, "degree percent is dimensionless");
+}
+#[test]
+fn test_math_fraction_display_shifts() {
+    let storage: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let font: &[u8] = mt_layout_font(storage);
+    let ctx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let shifts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    om_open(font, ctx);
+    ml_fraction_shifts(font, ctx, 10000, 0, 680, 300, 6440, shifts);
+    crate::port::assert_eq(crate::port::cells_at(shifts, 0), 6400, "display numerator shift dominates axis+half-rule+gap+descent");
+    crate::port::assert_eq(crate::port::cells_at(shifts, 1), 6400, "display denominator shift dominates ink clearance");
+}
+#[test]
+fn test_math_fraction_compact_ink_clearance() {
+    let storage: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let font: &[u8] = mt_layout_font(storage);
+    let ctx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let shifts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    om_open(font, ctx);
+    ml_fraction_shifts(font, ctx, 10000, 1, 680, 5000, 9000, shifts);
+    crate::port::assert_eq(crate::port::cells_at(shifts, 0), 8600, "2580 axis+340 half rule+680 gap+5000 ink");
+    crate::port::assert_eq(crate::port::cells_at(shifts, 1), 7440, "340+680+9000-2580");
+}
+#[test]
+fn test_math_fraction_no_rule_uses_stack_constants() {
+    let storage: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let font: &[u8] = mt_layout_font(storage);
+    let ctx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let shifts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    om_open(font, ctx);
+    ml_fraction_shifts(font, ctx, 10000, 0, 0, 100, 200, shifts);
+    crate::port::assert_eq(crate::port::cells_at(shifts, 0), 7800, "StackTopDisplayStyleShiftUp");
+    crate::port::assert_eq(crate::port::cells_at(shifts, 1), 6900, "StackBottomDisplayStyleShiftDown");
+}
+#[test]
+fn test_math_fraction_no_rule_enforces_stack_gap() {
+    let storage: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let font: &[u8] = mt_layout_font(storage);
+    let ctx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let shifts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    om_open(font, ctx);
+    ml_fraction_shifts(font, ctx, 10000, 1, 0, 6000, 7001, shifts);
+    crate::port::assert_eq(crate::port::cells_at(shifts, 0), 7675, "missing 5951 splits 2975 upward");
+    crate::port::assert_eq(crate::port::cells_at(shifts, 1), 6826, "remaining 2976 downward; odd LU retained");
+    crate::port::assert_eq((crate::port::cells_at(shifts, 0) + crate::port::cells_at(shifts, 1)) - 13001, 1500, "exact StackGapMin");
+}
+#[test]
+fn test_math_fraction_thick_rules_increase_clearance() {
+    let storage: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let font: &[u8] = mt_layout_font(storage);
+    let ctx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let shifts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    om_open(font, ctx);
+    ml_fraction_shifts(font, ctx, 10000, 1, 10001, 1000, 4000, shifts);
+    crate::port::assert_eq(crate::port::cells_at(shifts, 0), 9261, "odd rule upper half 5001");
+    crate::port::assert_eq(crate::port::cells_at(shifts, 1), 7100, "odd rule lower half 5000");
+}
+#[test]
+fn test_math_script_shifts_from_stix() {
+    let storage: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let font: &[u8] = mt_layout_font(storage);
+    let ctx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let shifts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    om_open(font, ctx);
+    ml_script_shifts(font, ctx, 10000, 0, 4790, 100, 4000, 0, 1, 1, shifts);
+    crate::port::assert_eq(crate::port::cells_at(shifts, 0), 2100, "SubscriptShiftDown dominates");
+    crate::port::assert_eq(crate::port::cells_at(shifts, 1), 3600, "SuperscriptShiftUp dominates");
+}
+#[test]
+fn test_math_script_cramped_is_independent_of_compact_style() {
+    let storage: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let font: &[u8] = mt_layout_font(storage);
+    let ctx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let shifts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    om_open(font, ctx);
+    ml_script_shifts(font, ctx, 10000, 1, 4790, 100, 0, 0, 0, 1, shifts);
+    crate::port::assert_eq(crate::port::cells_at(shifts, 1), 2520, "cramped superscript constant, not normal 3600");
+}
+#[test]
+fn test_math_script_base_and_script_ink_constrain_shifts() {
+    let storage: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let font: &[u8] = mt_layout_font(storage);
+    let ctx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let shifts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    om_open(font, ctx);
+    ml_script_shifts(font, ctx, 10000, 0, 10000, 3000, 8000, 3000, 1, 0, shifts);
+    crate::port::assert_eq(crate::port::cells_at(shifts, 0), 4600, "baseline drop 1600+base descent3000");
+    crate::port::assert_eq(crate::port::cells_at(shifts, 1), 0, "absent superscript has no shift");
+}
+#[test]
+fn test_math_paired_scripts_enforce_gap_in_two_stages() {
+    let storage: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let font: &[u8] = mt_layout_font(storage);
+    let ctx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let shifts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    om_open(font, ctx);
+    ml_script_shifts(font, ctx, 10000, 0, 4790, 100, 8000, 1000, 1, 1, shifts);
+    crate::port::assert_eq(crate::port::cells_at(shifts, 1), 4800, "raise super1200 to bottom max3800");
+    crate::port::assert_eq(crate::port::cells_at(shifts, 0), 5700, "remaining1380 lowers sub");
+    crate::port::assert_eq((crate::port::cells_at(shifts, 0) + crate::port::cells_at(shifts, 1)) - 9000, 1500, "SubSuperscriptGapMin holds");
+}
+#[test]
+fn test_math_empty_scripts_still_obey_constants() {
+    let storage: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let font: &[u8] = mt_layout_font(storage);
+    let ctx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let shifts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    om_open(font, ctx);
+    ml_script_shifts(font, ctx, 10000, 0, 0, 0, 0, 0, 1, 1, shifts);
+    crate::port::assert_eq(crate::port::cells_at(shifts, 0), 2100, "empty sub is positioned");
+    crate::port::assert_eq(crate::port::cells_at(shifts, 1), 3600, "empty super is positioned");
+}
+#[test]
+fn test_math_size_variants_use_measured_thresholds() {
+    let storage: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let font: &[u8] = mt_layout_font(storage);
+    let ctx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    om_open(font, ctx);
+    crate::port::assert_eq(ml_variant(font, ctx, 1646, 10000, 10310, 0), 1646, "sum first variant at threshold");
+    crate::port::assert_eq(ml_variant(font, ctx, 1646, 10000, 10311, 0), 1647, "next real glyph beyond threshold");
+    crate::port::assert_eq(ml_variant(font, ctx, 1646, 10000, 18000, 0), 1647, "largest size fallback, never scale outlines");
+    crate::port::assert_eq(ml_variant(font, ctx, 732, 10000, 2831, 1), 1395, "horizontal accents use their own axis");
+}
+#[test]
+fn test_math_radical_target_includes_style_rule_and_base_ink() {
+    let storage: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let font: &[u8] = mt_layout_font(storage);
+    let ctx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    om_open(font, ctx);
+    crate::port::assert_eq(ml_radical_target(font, ctx, 10000, 1, 4790, 100), 6420, "4790+100+680 rule+850 compact gap");
+    crate::port::assert_eq(ml_radical_target(font, ctx, 10000, 0, 4790, 100), 7270, "display gap1700");
+}
+#[test]
+fn test_math_largeop_limits_use_limit_constants() {
+    let storage: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let font: &[u8] = mt_layout_font(storage);
+    let ctx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    om_open(font, ctx);
+    crate::port::assert_eq(ml_limit_shift(font, ctx, 10000, 68, 0, 0, 4790, 6440), 7790, "1350 lower gap+6440 ink exceeds minimum6700");
+    crate::port::assert_eq(ml_limit_shift(font, ctx, 10000, 68, 1, 0, 4790, 200), 3000, "upper baseline rise dominates1350+200");
+}
+#[test]
+fn test_math_accents_use_accent_base_and_underbar_gaps() {
+    let storage: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let font: &[u8] = mt_layout_font(storage);
+    let ctx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    om_open(font, ctx);
+    crate::port::assert_eq(ml_limit_shift(font, ctx, 10000, 0, 1, 1, 4790, 200), 210, "accent base4800 minus4790 plus200 descent");
+    crate::port::assert_eq(ml_limit_shift(font, ctx, 10000, 0, 1, 0, 4790, 200), 1950, "nonaccent overbar gap1750+200");
+    crate::port::assert_eq(ml_limit_shift(font, ctx, 10000, 0, 0, 1, 4790, 6440), 6440, "accentunder touches base without1750 gap");
+    crate::port::assert_eq(ml_limit_shift(font, ctx, 10000, 0, 0, 0, 4790, 6440), 8190, "nonaccent underbar gap1750+6440");
+}
+#[test]
+fn test_math_inline_stretch_limits_use_stretch_stack_constants() {
+    let storage: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let font: &[u8] = mt_layout_font(storage);
+    let ctx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    om_open(font, ctx);
+    crate::port::assert_eq(ml_limit_shift(font, ctx, 10000, 321, 1, 0, 4790, 200), 8000, "StretchStackTopShiftUp");
+    crate::port::assert_eq(ml_limit_shift(font, ctx, 10000, 321, 0, 0, 4790, 6440), 7120, "680 gap+6440 ascent dominates5900");
+}
+#[test]
+fn test_math_accent_clearance_keeps_signed_ink_metrics() {
+    let storage: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let font: &[u8] = mt_layout_font(storage);
+    let ctx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    om_open(font, ctx);
+    crate::port::assert_eq(ml_limit_shift(font, ctx, 10000, 0, 1, 1, 4790, -5210), -5200, "combining circumflex has negative descent; baseline can move down");
+    crate::port::assert_eq(ml_limit_shift(font, ctx, 10000, 0, 0, 1, 4790, -770), -770, "under-accent negative ascent preserves touching ink");
+}

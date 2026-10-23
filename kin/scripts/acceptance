@@ -127,6 +127,7 @@ class FixtureServer:
             inventory.add(name)
             inventory.update(str(path.relative_to(CORPUS.resolve())) for path in closure if path.is_relative_to(CORPUS.resolve()))
         inventory.update(d['manual_reference'] for d in json.loads((CORPUS/'manifest.json').read_text())['documents'] if 'manual_reference' in d)
+        inventory.update(d['manual_word_source'] for d in json.loads((CORPUS/'manifest.json').read_text())['documents'] if 'manual_word_source' in d)
         class Handler(SimpleHTTPRequestHandler):
             def __init__(self,*args,**kwargs):super().__init__(*args,directory=str(CORPUS),**kwargs)
             def log_message(self,*args):pass
@@ -396,6 +397,10 @@ def main():
                 assert source.is_relative_to(CORPUS/'manual') and source.is_file(), 'missing independent reference'
                 assert ref['sha256']==hashlib.sha256(source.read_bytes()).hexdigest(), 'manual reference changed: regenerate explicitly'
                 assert ref['source']==d['manual_reference'], 'wrong independent reference'
+                if 'manual_word_source' in d:
+                    word_source=CORPUS/d['manual_word_source']
+                    assert word_source.is_relative_to(CORPUS/'manual') and word_source.is_file(), 'missing independent word source'
+                    assert ref['word_source']==d['manual_word_source'] and ref['word_source_sha256']==hashlib.sha256(word_source.read_bytes()).hexdigest(), 'independent word source changed: regenerate explicitly'
                 if 'source_sha256' in ref:
                     assert ref['source_sha256']==hashlib.sha256((CORPUS/(d['id']+'.html')).read_bytes()).hexdigest(), 'normalization source changed'
                     normalizer=Path(ref.get('normalizer_source','kin/scripts/svgpattern-oracle.mjs'))
@@ -455,8 +460,12 @@ def main():
                     if 'manual_reference' in d:
                         manual_pdf=folder/'manual-nome.pdf'
                         nome_pdf(drivers,{'id':d['manual_reference'][:-5]},manual_pdf)
+                        word_pdf=manual_pdf
+                        if 'manual_word_source' in d:
+                            word_pdf=folder/'manual-words.pdf'
+                            nome_pdf(drivers,{'id':d['manual_word_source'][:-5]},word_pdf)
                         actual={'pages':pages,'words':words,'rasters':raster(pdf,folder/'self-production',manifest['raster'])}
-                        manual={'pages':page_count(manual_pdf),'words':pdf_words(manual_pdf),'rasters':raster(manual_pdf,folder/'self-manual',manifest['raster'])}
+                        manual={'pages':page_count(manual_pdf),'words':pdf_words(word_pdf),'rasters':raster(manual_pdf,folder/'self-manual',manifest['raster'])}
                         checks += ['manual '+f for f in compare(actual,manual,manifest['raster'],0)['failures']]
                     result={'id':name,'nome_pages':pages,'failures':checks}
                 else:

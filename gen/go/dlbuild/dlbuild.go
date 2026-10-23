@@ -604,6 +604,46 @@ func dbStrokes(texts *port.Cells, runs *port.Cells, windows *port.Cells, p int32
 	return wrote
 }
 
+func dbMath(runs *port.Cells, start int32, x int32, y int32, space int32, quad *port.Cells, tape *port.Cells) int32 {
+	var count int32 = port.CellsAt(runs, start)
+	var i int32 = 0
+	var wrote int32 = 0
+	for i < count {
+		var r int32 = (start + 1) + (i * 8)
+		var key int32 = port.CellsAt(runs, r+1)
+		var size int32 = port.CellsAt(runs, r+2)
+		var colour int32 = port.CellsAt(runs, r+7)
+		var end int32 = i + 1
+		if key < 0 {
+			dbRect(quad, x+port.CellsAt(runs, r+3), y+port.CellsAt(runs, r+4), port.CellsAt(runs, r+5), size)
+			displaylist.DlPutFill(tape, raster.RaNonzero(), space, colour, quad)
+		} else {
+			var gathering int32 = 1
+			for (end < count) && (gathering == 1) {
+				var e int32 = (start + 1) + (end * 8)
+				if (port.CellsAt(runs, e+1) >= 0) && ((port.CellsAt(runs, e) == port.CellsAt(runs, r)) && ((port.CellsAt(runs, e+2) == size) && ((port.CellsAt(runs, e+6) == port.CellsAt(runs, r+6)) && (port.CellsAt(runs, e+7) == colour)))) {
+					end += 1
+				} else {
+					gathering = 0
+				}
+			}
+			port.CellsDrop(quad, 0)
+			var g int32 = i
+			for g < end {
+				var at int32 = (start + 1) + (g * 8)
+				port.CellsPush(quad, port.CellsAt(runs, at+1)%65536)
+				port.CellsPush(quad, x+port.CellsAt(runs, at+3))
+				port.CellsPush(quad, y+port.CellsAt(runs, at+4))
+				g += 1
+			}
+			displaylist.DlPutGlyphs(tape, port.CellsAt(runs, r+6), size, space, colour, quad)
+		}
+		wrote += 1
+		i = end
+	}
+	return wrote
+}
+
 func dbGlyphs(texts *port.Cells, runs *port.Cells, windows *port.Cells, p int32, box int32, x int32, y0 int32, quad *port.Cells, tape *port.Cells) int32 {
 	x += round.RdLwInline(windows, p)
 	// One box's text, as one glyph run per line. Answers how many
@@ -629,6 +669,9 @@ func dbGlyphs(texts *port.Cells, runs *port.Cells, windows *port.Cells, p int32,
 	var y int32 = y0 + round.RdLwAt(windows, p, round.RdLwShift())
 	if space == BgNone() {
 		return 0
+	}
+	if TxFont(texts, box) == -1157 {
+		return dbMath(runs, TxRunsAt(texts, box), x, y, space, quad, tape)
 	}
 	var lines int32 = TxLines(texts, box)
 	var font int32 = TxFont(texts, box)

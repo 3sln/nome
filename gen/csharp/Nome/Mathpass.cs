@@ -47,10 +47,6 @@ public static class Mathpass {
         int ascent = Mathlayout.MlAt(math, 0, 2);
         int descent = Mathlayout.MlAt(math, 0, 3);
         int mode = Mathlayout.MlAt(math, 0, 9);
-        nome.Port.Cells mapping = nome.Port.NewCells();
-        nome.Port.Cells col = nome.Port.NewCells();
-        int colour = 0;
-        int i = 0;
         int dx = Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineStart());
         int dy = Blocklayout.BmAt(model, box, Blocklayout.BmEdgesBlockStart()) + ascent;
         if (Boxtree.BxAt(boxes, box, Boxtree.BfOuter()) == Display.OtInline()) {
@@ -69,63 +65,32 @@ public static class Mathpass {
         nome.Port.CellsPush(heights, ascent + descent);
         nome.Port.CellsPush(wrote, box);
         nome.Port.CellsSet(texts, (box * Dlbuild.TxStride()) + 9, -1156000 - mode);
-        while (i < Dom.NodeCount(nodes)) {
-            nome.Port.CellsPush(mapping, -1);
-            i += 1;
-        }
-        i = 0;
-        while (i < Boxtree.BxCount(boxes)) {
-            int node = Boxtree.BxAt(boxes, i, Boxtree.BfEl());
-            if (node >= 0) {
-                if (Dom.NodeAt(nodes, node, Dom.NfKind()) == Dom.NkText()) {
-                    int p = Dom.NodeAt(nodes, node, Dom.NfParent());
-                    int depth = 0;
-                    while ((p >= 0) && (depth < 128)) {
-                        if (nome.Port.CellsAt(mapping, p) < 0) {
-                            nome.Port.CellsSet(mapping, p, i);
-                        }
-                        p = Dom.NodeAt(nodes, p, Dom.NfParent());
-                        depth += 1;
-                    }
-                }
+        int at = nome.Port.CellsLen(runs);
+        int g = 0;
+        int count = 0;
+        nome.Port.CellsPush(runs, 0);
+        while (g < nome.Port.CellsLen(glyphs)) {
+            int node = nome.Port.CellsAt(glyphs, g);
+            nome.Port.Cells paint = nome.Port.NewCells();
+            if ((Paintfill.PfHidden(t, rows, nodes, node) == 0) && (Paintfill.PfColour(t, rows, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), paint, node, Usedtext.UsColor()) == 1)) {
+                int word = nome.Port.CellsAt(paint, 0);
+                count += 1;
+                nome.Port.CellsPush(runs, node);
+                nome.Port.CellsPush(runs, nome.Port.CellsAt(glyphs, g + 1));
+                nome.Port.CellsPush(runs, nome.Port.CellsAt(glyphs, g + 2));
+                nome.Port.CellsPush(runs, dx + nome.Port.CellsAt(glyphs, g + 3));
+                nome.Port.CellsPush(runs, dy + nome.Port.CellsAt(glyphs, g + 4));
+                nome.Port.CellsPush(runs, nome.Port.CellsAt(glyphs, g + 5));
+                nome.Port.CellsPush(runs, nome.Port.CellsAt(glyphs, g + 6));
+                nome.Port.CellsPush(runs, word);
             }
-            i += 1;
+            g += 7;
         }
-        if (Paintfill.PfColour(t, rows, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), col, el, Usedtext.UsColor()) == 1) {
-            colour = nome.Port.CellsAt(col, 0);
-        }
-        i = 0;
-        while (i < nome.Port.CellsLen(glyphs)) {
-            int node = nome.Port.CellsAt(glyphs, i);
-            int tb = nome.Port.CellsAt(mapping, node);
-            int first = i;
-            int end = i + 7;
-            while ((end < nome.Port.CellsLen(glyphs)) && (nome.Port.CellsAt(glyphs, end) == node)) {
-                end += 7;
-            }
-            if (tb >= 0) {
-                int at = nome.Port.CellsLen(runs);
-                int count = (end - first) / 7;
-                int row = tb * Dlbuild.TxStride();
-                int g = first;
-                nome.Port.CellsPush(runs, count);
-                while (g < end) {
-                    nome.Port.CellsPush(runs, nome.Port.CellsAt(glyphs, g + 1));
-                    nome.Port.CellsPush(runs, dx + nome.Port.CellsAt(glyphs, g + 3));
-                    nome.Port.CellsPush(runs, dy + nome.Port.CellsAt(glyphs, g + 4));
-                    g += 7;
-                }
-                nome.Port.CellsPush(wrote, tb);
-                nome.Port.CellsSet(texts, row, at);
-                nome.Port.CellsSet(texts, row + 1, 1);
-                nome.Port.CellsSet(texts, row + 2, nome.Port.CellsAt(glyphs, first + 6));
-                nome.Port.CellsSet(texts, row + 3, nome.Port.CellsAt(glyphs, first + 2));
-                nome.Port.CellsSet(texts, row + 4, Displaylist.DlSrgb());
-                nome.Port.CellsSet(texts, row + 5, colour);
-                nome.Port.CellsSet(texts, row + 6, box);
-            }
-            i = end;
-        }
+        nome.Port.CellsSet(runs, at, count);
+        nome.Port.CellsSet(texts, box * Dlbuild.TxStride(), at);
+        nome.Port.CellsSet(texts, (box * Dlbuild.TxStride()) + 1, 1);
+        nome.Port.CellsSet(texts, (box * Dlbuild.TxStride()) + 2, -1157);
+        nome.Port.CellsSet(texts, (box * Dlbuild.TxStride()) + 4, Displaylist.DlSrgb());
         return 1;
     }
 }

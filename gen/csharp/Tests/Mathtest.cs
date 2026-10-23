@@ -266,4 +266,232 @@ public static class Mathtest {
         nome.Port.AssertEq(Usedtext.UtDenseLen(rows), 750, "large sparse footer cannot count as another dense node");
         nome.Port.AssertEq(Usedtext.UtNodeCount(rows), 2, "host cache guards see only real dense nodes");
     }
+    internal static byte[] MtLayoutFont(nome.Port.Bytes @out) {
+        int end = 27436 + 16;
+        int i = 0;
+        while (i < 28) {
+            int b = Stixmathfixture.FixtureBytes[i];
+            if (i == 5) {
+                b = 2;
+            }
+            if (i == 23) {
+                b = 44;
+            }
+            nome.Port.BytesPush(@out, b);
+            i += 1;
+        }
+        nome.Port.BytesPush(@out, 104);
+        nome.Port.BytesPush(@out, 101);
+        nome.Port.BytesPush(@out, 97);
+        nome.Port.BytesPush(@out, 100);
+        nome.Port.BytesPush(@out, 0);
+        nome.Port.BytesPush(@out, 0);
+        nome.Port.BytesPush(@out, 0);
+        nome.Port.BytesPush(@out, 0);
+        nome.Port.BytesPush(@out, 0);
+        nome.Port.BytesPush(@out, 0);
+        nome.Port.BytesPush(@out, end / 256);
+        nome.Port.BytesPush(@out, end % 256);
+        nome.Port.BytesPush(@out, 0);
+        nome.Port.BytesPush(@out, 0);
+        nome.Port.BytesPush(@out, 0);
+        nome.Port.BytesPush(@out, 54);
+        i = 28;
+        while (i < 27436) {
+            nome.Port.BytesPush(@out, Stixmathfixture.FixtureBytes[i]);
+            i += 1;
+        }
+        i = 0;
+        while (i < 54) {
+            int b = 0;
+            if (i == 18) {
+                b = 3;
+            }
+            if (i == 19) {
+                b = 232;
+            }
+            nome.Port.BytesPush(@out, b);
+            i += 1;
+        }
+        return nome.Port.BytesBlob(@out);
+    }
+    [Xunit.Fact]
+    public static void TestMathLayoutConstantsUseFontUnits() {
+        nome.Port.Bytes storage = nome.Port.NewBytes();
+        byte[] font = MtLayoutFont(storage);
+        nome.Port.Cells ctx = nome.Port.NewCells();
+        Otmath.OmOpen(font, ctx);
+        nome.Port.AssertEq(Mathlayout.MlConstant(font, ctx, 5, 10000), 2580, "STIX axis times 10");
+        nome.Port.AssertEq(Mathlayout.MlConstant(font, ctx, 38, 2048), 139, "68 design units rounds to LU");
+        nome.Port.AssertEq(Mathlayout.MlConstant(font, ctx, 55, 10000), 5500, "degree percent is dimensionless");
+    }
+    [Xunit.Fact]
+    public static void TestMathFractionDisplayShifts() {
+        nome.Port.Bytes storage = nome.Port.NewBytes();
+        byte[] font = MtLayoutFont(storage);
+        nome.Port.Cells ctx = nome.Port.NewCells();
+        nome.Port.Cells shifts = nome.Port.NewCells();
+        Otmath.OmOpen(font, ctx);
+        Mathlayout.MlFractionShifts(font, ctx, 10000, 0, 680, 300, 6440, shifts);
+        nome.Port.AssertEq(nome.Port.CellsAt(shifts, 0), 6400, "display numerator shift dominates axis+half-rule+gap+descent");
+        nome.Port.AssertEq(nome.Port.CellsAt(shifts, 1), 6400, "display denominator shift dominates ink clearance");
+    }
+    [Xunit.Fact]
+    public static void TestMathFractionCompactInkClearance() {
+        nome.Port.Bytes storage = nome.Port.NewBytes();
+        byte[] font = MtLayoutFont(storage);
+        nome.Port.Cells ctx = nome.Port.NewCells();
+        nome.Port.Cells shifts = nome.Port.NewCells();
+        Otmath.OmOpen(font, ctx);
+        Mathlayout.MlFractionShifts(font, ctx, 10000, 1, 680, 5000, 9000, shifts);
+        nome.Port.AssertEq(nome.Port.CellsAt(shifts, 0), 8600, "2580 axis+340 half rule+680 gap+5000 ink");
+        nome.Port.AssertEq(nome.Port.CellsAt(shifts, 1), 7440, "340+680+9000-2580");
+    }
+    [Xunit.Fact]
+    public static void TestMathFractionNoRuleUsesStackConstants() {
+        nome.Port.Bytes storage = nome.Port.NewBytes();
+        byte[] font = MtLayoutFont(storage);
+        nome.Port.Cells ctx = nome.Port.NewCells();
+        nome.Port.Cells shifts = nome.Port.NewCells();
+        Otmath.OmOpen(font, ctx);
+        Mathlayout.MlFractionShifts(font, ctx, 10000, 0, 0, 100, 200, shifts);
+        nome.Port.AssertEq(nome.Port.CellsAt(shifts, 0), 7800, "StackTopDisplayStyleShiftUp");
+        nome.Port.AssertEq(nome.Port.CellsAt(shifts, 1), 6900, "StackBottomDisplayStyleShiftDown");
+    }
+    [Xunit.Fact]
+    public static void TestMathFractionNoRuleEnforcesStackGap() {
+        nome.Port.Bytes storage = nome.Port.NewBytes();
+        byte[] font = MtLayoutFont(storage);
+        nome.Port.Cells ctx = nome.Port.NewCells();
+        nome.Port.Cells shifts = nome.Port.NewCells();
+        Otmath.OmOpen(font, ctx);
+        Mathlayout.MlFractionShifts(font, ctx, 10000, 1, 0, 6000, 7001, shifts);
+        nome.Port.AssertEq(nome.Port.CellsAt(shifts, 0), 7675, "missing 5951 splits 2975 upward");
+        nome.Port.AssertEq(nome.Port.CellsAt(shifts, 1), 6826, "remaining 2976 downward; odd LU retained");
+        nome.Port.AssertEq((nome.Port.CellsAt(shifts, 0) + nome.Port.CellsAt(shifts, 1)) - 13001, 1500, "exact StackGapMin");
+    }
+    [Xunit.Fact]
+    public static void TestMathFractionThickRulesIncreaseClearance() {
+        nome.Port.Bytes storage = nome.Port.NewBytes();
+        byte[] font = MtLayoutFont(storage);
+        nome.Port.Cells ctx = nome.Port.NewCells();
+        nome.Port.Cells shifts = nome.Port.NewCells();
+        Otmath.OmOpen(font, ctx);
+        Mathlayout.MlFractionShifts(font, ctx, 10000, 1, 10001, 1000, 4000, shifts);
+        nome.Port.AssertEq(nome.Port.CellsAt(shifts, 0), 9261, "odd rule upper half 5001");
+        nome.Port.AssertEq(nome.Port.CellsAt(shifts, 1), 7100, "odd rule lower half 5000");
+    }
+    [Xunit.Fact]
+    public static void TestMathScriptShiftsFromStix() {
+        nome.Port.Bytes storage = nome.Port.NewBytes();
+        byte[] font = MtLayoutFont(storage);
+        nome.Port.Cells ctx = nome.Port.NewCells();
+        nome.Port.Cells shifts = nome.Port.NewCells();
+        Otmath.OmOpen(font, ctx);
+        Mathlayout.MlScriptShifts(font, ctx, 10000, 0, 4790, 100, 4000, 0, 1, 1, shifts);
+        nome.Port.AssertEq(nome.Port.CellsAt(shifts, 0), 2100, "SubscriptShiftDown dominates");
+        nome.Port.AssertEq(nome.Port.CellsAt(shifts, 1), 3600, "SuperscriptShiftUp dominates");
+    }
+    [Xunit.Fact]
+    public static void TestMathScriptCrampedIsIndependentOfCompactStyle() {
+        nome.Port.Bytes storage = nome.Port.NewBytes();
+        byte[] font = MtLayoutFont(storage);
+        nome.Port.Cells ctx = nome.Port.NewCells();
+        nome.Port.Cells shifts = nome.Port.NewCells();
+        Otmath.OmOpen(font, ctx);
+        Mathlayout.MlScriptShifts(font, ctx, 10000, 1, 4790, 100, 0, 0, 0, 1, shifts);
+        nome.Port.AssertEq(nome.Port.CellsAt(shifts, 1), 2520, "cramped superscript constant, not normal 3600");
+    }
+    [Xunit.Fact]
+    public static void TestMathScriptBaseAndScriptInkConstrainShifts() {
+        nome.Port.Bytes storage = nome.Port.NewBytes();
+        byte[] font = MtLayoutFont(storage);
+        nome.Port.Cells ctx = nome.Port.NewCells();
+        nome.Port.Cells shifts = nome.Port.NewCells();
+        Otmath.OmOpen(font, ctx);
+        Mathlayout.MlScriptShifts(font, ctx, 10000, 0, 10000, 3000, 8000, 3000, 1, 0, shifts);
+        nome.Port.AssertEq(nome.Port.CellsAt(shifts, 0), 4600, "baseline drop 1600+base descent3000");
+        nome.Port.AssertEq(nome.Port.CellsAt(shifts, 1), 0, "absent superscript has no shift");
+    }
+    [Xunit.Fact]
+    public static void TestMathPairedScriptsEnforceGapInTwoStages() {
+        nome.Port.Bytes storage = nome.Port.NewBytes();
+        byte[] font = MtLayoutFont(storage);
+        nome.Port.Cells ctx = nome.Port.NewCells();
+        nome.Port.Cells shifts = nome.Port.NewCells();
+        Otmath.OmOpen(font, ctx);
+        Mathlayout.MlScriptShifts(font, ctx, 10000, 0, 4790, 100, 8000, 1000, 1, 1, shifts);
+        nome.Port.AssertEq(nome.Port.CellsAt(shifts, 1), 4800, "raise super1200 to bottom max3800");
+        nome.Port.AssertEq(nome.Port.CellsAt(shifts, 0), 5700, "remaining1380 lowers sub");
+        nome.Port.AssertEq((nome.Port.CellsAt(shifts, 0) + nome.Port.CellsAt(shifts, 1)) - 9000, 1500, "SubSuperscriptGapMin holds");
+    }
+    [Xunit.Fact]
+    public static void TestMathEmptyScriptsStillObeyConstants() {
+        nome.Port.Bytes storage = nome.Port.NewBytes();
+        byte[] font = MtLayoutFont(storage);
+        nome.Port.Cells ctx = nome.Port.NewCells();
+        nome.Port.Cells shifts = nome.Port.NewCells();
+        Otmath.OmOpen(font, ctx);
+        Mathlayout.MlScriptShifts(font, ctx, 10000, 0, 0, 0, 0, 0, 1, 1, shifts);
+        nome.Port.AssertEq(nome.Port.CellsAt(shifts, 0), 2100, "empty sub is positioned");
+        nome.Port.AssertEq(nome.Port.CellsAt(shifts, 1), 3600, "empty super is positioned");
+    }
+    [Xunit.Fact]
+    public static void TestMathSizeVariantsUseMeasuredThresholds() {
+        nome.Port.Bytes storage = nome.Port.NewBytes();
+        byte[] font = MtLayoutFont(storage);
+        nome.Port.Cells ctx = nome.Port.NewCells();
+        Otmath.OmOpen(font, ctx);
+        nome.Port.AssertEq(Mathlayout.MlVariant(font, ctx, 1646, 10000, 10310, 0), 1646, "sum first variant at threshold");
+        nome.Port.AssertEq(Mathlayout.MlVariant(font, ctx, 1646, 10000, 10311, 0), 1647, "next real glyph beyond threshold");
+        nome.Port.AssertEq(Mathlayout.MlVariant(font, ctx, 1646, 10000, 18000, 0), 1647, "largest size fallback, never scale outlines");
+        nome.Port.AssertEq(Mathlayout.MlVariant(font, ctx, 732, 10000, 2831, 1), 1395, "horizontal accents use their own axis");
+    }
+    [Xunit.Fact]
+    public static void TestMathRadicalTargetIncludesStyleRuleAndBaseInk() {
+        nome.Port.Bytes storage = nome.Port.NewBytes();
+        byte[] font = MtLayoutFont(storage);
+        nome.Port.Cells ctx = nome.Port.NewCells();
+        Otmath.OmOpen(font, ctx);
+        nome.Port.AssertEq(Mathlayout.MlRadicalTarget(font, ctx, 10000, 1, 4790, 100), 6420, "4790+100+680 rule+850 compact gap");
+        nome.Port.AssertEq(Mathlayout.MlRadicalTarget(font, ctx, 10000, 0, 4790, 100), 7270, "display gap1700");
+    }
+    [Xunit.Fact]
+    public static void TestMathLargeopLimitsUseLimitConstants() {
+        nome.Port.Bytes storage = nome.Port.NewBytes();
+        byte[] font = MtLayoutFont(storage);
+        nome.Port.Cells ctx = nome.Port.NewCells();
+        Otmath.OmOpen(font, ctx);
+        nome.Port.AssertEq(Mathlayout.MlLimitShift(font, ctx, 10000, 68, 0, 0, 4790, 6440), 7790, "1350 lower gap+6440 ink exceeds minimum6700");
+        nome.Port.AssertEq(Mathlayout.MlLimitShift(font, ctx, 10000, 68, 1, 0, 4790, 200), 3000, "upper baseline rise dominates1350+200");
+    }
+    [Xunit.Fact]
+    public static void TestMathAccentsUseAccentBaseAndUnderbarGaps() {
+        nome.Port.Bytes storage = nome.Port.NewBytes();
+        byte[] font = MtLayoutFont(storage);
+        nome.Port.Cells ctx = nome.Port.NewCells();
+        Otmath.OmOpen(font, ctx);
+        nome.Port.AssertEq(Mathlayout.MlLimitShift(font, ctx, 10000, 0, 1, 1, 4790, 200), 210, "accent base4800 minus4790 plus200 descent");
+        nome.Port.AssertEq(Mathlayout.MlLimitShift(font, ctx, 10000, 0, 1, 0, 4790, 200), 1950, "nonaccent overbar gap1750+200");
+        nome.Port.AssertEq(Mathlayout.MlLimitShift(font, ctx, 10000, 0, 0, 1, 4790, 6440), 6440, "accentunder touches base without1750 gap");
+        nome.Port.AssertEq(Mathlayout.MlLimitShift(font, ctx, 10000, 0, 0, 0, 4790, 6440), 8190, "nonaccent underbar gap1750+6440");
+    }
+    [Xunit.Fact]
+    public static void TestMathInlineStretchLimitsUseStretchStackConstants() {
+        nome.Port.Bytes storage = nome.Port.NewBytes();
+        byte[] font = MtLayoutFont(storage);
+        nome.Port.Cells ctx = nome.Port.NewCells();
+        Otmath.OmOpen(font, ctx);
+        nome.Port.AssertEq(Mathlayout.MlLimitShift(font, ctx, 10000, 321, 1, 0, 4790, 200), 8000, "StretchStackTopShiftUp");
+        nome.Port.AssertEq(Mathlayout.MlLimitShift(font, ctx, 10000, 321, 0, 0, 4790, 6440), 7120, "680 gap+6440 ascent dominates5900");
+    }
+    [Xunit.Fact]
+    public static void TestMathAccentClearanceKeepsSignedInkMetrics() {
+        nome.Port.Bytes storage = nome.Port.NewBytes();
+        byte[] font = MtLayoutFont(storage);
+        nome.Port.Cells ctx = nome.Port.NewCells();
+        Otmath.OmOpen(font, ctx);
+        nome.Port.AssertEq(Mathlayout.MlLimitShift(font, ctx, 10000, 0, 1, 1, 4790, -5210), -5200, "combining circumflex has negative descent; baseline can move down");
+        nome.Port.AssertEq(Mathlayout.MlLimitShift(font, ctx, 10000, 0, 0, 1, 4790, -770), -770, "under-accent negative ascent preserves touching ink");
+    }
 }

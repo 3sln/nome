@@ -47,10 +47,6 @@ public final class Mathpass {
         int ascent = Mathlayout.mlAt(math, 0, 2);
         int descent = Mathlayout.mlAt(math, 0, 3);
         int mode = Mathlayout.mlAt(math, 0, 9);
-        nome.Port.Cells mapping = nome.Port.newCells();
-        nome.Port.Cells col = nome.Port.newCells();
-        int colour = 0;
-        int i = 0;
         int dx = Blocklayout.bmAt(model, box, Blocklayout.bmEdgesInlineStart());
         int dy = Blocklayout.bmAt(model, box, Blocklayout.bmEdgesBlockStart()) + ascent;
         if (Boxtree.bxAt(boxes, box, Boxtree.bfOuter()) == Display.otInline()) {
@@ -69,63 +65,32 @@ public final class Mathpass {
         nome.Port.cellsPush(heights, ascent + descent);
         nome.Port.cellsPush(wrote, box);
         nome.Port.cellsSet(texts, (box * Dlbuild.txStride()) + 9, -1156000 - mode);
-        while (i < Dom.nodeCount(nodes)) {
-            nome.Port.cellsPush(mapping, -1);
-            i += 1;
-        }
-        i = 0;
-        while (i < Boxtree.bxCount(boxes)) {
-            int node = Boxtree.bxAt(boxes, i, Boxtree.bfEl());
-            if (node >= 0) {
-                if (Dom.nodeAt(nodes, node, Dom.nfKind()) == Dom.nkText()) {
-                    int p = Dom.nodeAt(nodes, node, Dom.nfParent());
-                    int depth = 0;
-                    while ((p >= 0) && (depth < 128)) {
-                        if (nome.Port.cellsAt(mapping, p) < 0) {
-                            nome.Port.cellsSet(mapping, p, i);
-                        }
-                        p = Dom.nodeAt(nodes, p, Dom.nfParent());
-                        depth += 1;
-                    }
-                }
+        int at = nome.Port.cellsLen(runs);
+        int g = 0;
+        int count = 0;
+        nome.Port.cellsPush(runs, 0);
+        while (g < nome.Port.cellsLen(glyphs)) {
+            int node = nome.Port.cellsAt(glyphs, g);
+            nome.Port.Cells paint = nome.Port.newCells();
+            if ((Paintfill.pfHidden(t, rows, nodes, node) == 0) && (Paintfill.pfColour(t, rows, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), paint, node, Usedtext.usColor()) == 1)) {
+                int word = nome.Port.cellsAt(paint, 0);
+                count += 1;
+                nome.Port.cellsPush(runs, node);
+                nome.Port.cellsPush(runs, nome.Port.cellsAt(glyphs, g + 1));
+                nome.Port.cellsPush(runs, nome.Port.cellsAt(glyphs, g + 2));
+                nome.Port.cellsPush(runs, dx + nome.Port.cellsAt(glyphs, g + 3));
+                nome.Port.cellsPush(runs, dy + nome.Port.cellsAt(glyphs, g + 4));
+                nome.Port.cellsPush(runs, nome.Port.cellsAt(glyphs, g + 5));
+                nome.Port.cellsPush(runs, nome.Port.cellsAt(glyphs, g + 6));
+                nome.Port.cellsPush(runs, word);
             }
-            i += 1;
+            g += 7;
         }
-        if (Paintfill.pfColour(t, rows, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), col, el, Usedtext.usColor()) == 1) {
-            colour = nome.Port.cellsAt(col, 0);
-        }
-        i = 0;
-        while (i < nome.Port.cellsLen(glyphs)) {
-            int node = nome.Port.cellsAt(glyphs, i);
-            int tb = nome.Port.cellsAt(mapping, node);
-            int first = i;
-            int end = i + 7;
-            while ((end < nome.Port.cellsLen(glyphs)) && (nome.Port.cellsAt(glyphs, end) == node)) {
-                end += 7;
-            }
-            if (tb >= 0) {
-                int at = nome.Port.cellsLen(runs);
-                int count = (end - first) / 7;
-                int row = tb * Dlbuild.txStride();
-                int g = first;
-                nome.Port.cellsPush(runs, count);
-                while (g < end) {
-                    nome.Port.cellsPush(runs, nome.Port.cellsAt(glyphs, g + 1));
-                    nome.Port.cellsPush(runs, dx + nome.Port.cellsAt(glyphs, g + 3));
-                    nome.Port.cellsPush(runs, dy + nome.Port.cellsAt(glyphs, g + 4));
-                    g += 7;
-                }
-                nome.Port.cellsPush(wrote, tb);
-                nome.Port.cellsSet(texts, row, at);
-                nome.Port.cellsSet(texts, row + 1, 1);
-                nome.Port.cellsSet(texts, row + 2, nome.Port.cellsAt(glyphs, first + 6));
-                nome.Port.cellsSet(texts, row + 3, nome.Port.cellsAt(glyphs, first + 2));
-                nome.Port.cellsSet(texts, row + 4, Displaylist.dlSrgb());
-                nome.Port.cellsSet(texts, row + 5, colour);
-                nome.Port.cellsSet(texts, row + 6, box);
-            }
-            i = end;
-        }
+        nome.Port.cellsSet(runs, at, count);
+        nome.Port.cellsSet(texts, box * Dlbuild.txStride(), at);
+        nome.Port.cellsSet(texts, (box * Dlbuild.txStride()) + 1, 1);
+        nome.Port.cellsSet(texts, (box * Dlbuild.txStride()) + 2, -1157);
+        nome.Port.cellsSet(texts, (box * Dlbuild.txStride()) + 4, Displaylist.dlSrgb());
         return 1;
     }
 }

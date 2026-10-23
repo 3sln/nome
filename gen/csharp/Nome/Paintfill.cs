@@ -632,7 +632,7 @@ public static class Paintfill {
                     kind = Paint.PaInline();
                 }
             }
-            if (PfImageWidth(imgs, el) >= 0) {
+            if ((PfImageWidth(imgs, el) >= 0) || (Mathdata.MdMath(nodes, el) == 1)) {
                 if (kind == Paint.PaInline()) {
                     kind = Paint.PaInlineReplaced();
                 } else {

@@ -24,6 +24,7 @@
                                   bf-count]]
             [nome.dom :refer [node-at node-count nf-kind nf-parent nk-text
                               nk-element]]
+            [nome.mathdata :refer [md-math]]
             [nome.imagemeta :refer [im-css-magic im-bg-magic im-prefix im-open im-close im-find im-copy]]
             [nome.props :refer [prop-background-image]]
             [nome.usedtext :refer [ut-word ut-colour-word ut-border-style
@@ -648,7 +649,7 @@
             (if (== (bx-at boxes b (bf-outer)) (ot-inline))
               (if (== (ut-floats t rows nodes el) 0)
                 (set kind (pa-inline))))
-            (if (>= (pf-image-width imgs el) 0)
+            (if (or (>= (pf-image-width imgs el) 0) (== (md-math nodes el) 1))
               (if (== kind (pa-inline))
                 (set kind (pa-inline-replaced))
                 (set kind (pa-replaced))))

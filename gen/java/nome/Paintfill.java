@@ -632,7 +632,7 @@ public final class Paintfill {
                     kind = Paint.paInline();
                 }
             }
-            if (pfImageWidth(imgs, el) >= 0) {
+            if ((pfImageWidth(imgs, el) >= 0) || (Mathdata.mdMath(nodes, el) == 1)) {
                 if (kind == Paint.paInline()) {
                     kind = Paint.paInlineReplaced();
                 } else {

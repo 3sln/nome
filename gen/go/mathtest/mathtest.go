@@ -274,3 +274,232 @@ func TestMathManySparseRowsDoNotInventDomNodes(t *testing.T) {
 	port.AssertEq(t, usedtext.UtDenseLen(rows), 750, "large sparse footer cannot count as another dense node")
 	port.AssertEq(t, usedtext.UtNodeCount(rows), 2, "host cache guards see only real dense nodes")
 }
+
+func mtLayoutFont(out *port.Bytes) []byte {
+	var end int32 = 27436 + 16
+	var i int32 = 0
+	for i < 28 {
+		var b int32 = stixmathfixture.FixtureBytes[i]
+		if i == 5 {
+			b = 2
+		}
+		if i == 23 {
+			b = 44
+		}
+		port.BytesPush(out, b)
+		i += 1
+	}
+	port.BytesPush(out, 104)
+	port.BytesPush(out, 101)
+	port.BytesPush(out, 97)
+	port.BytesPush(out, 100)
+	port.BytesPush(out, 0)
+	port.BytesPush(out, 0)
+	port.BytesPush(out, 0)
+	port.BytesPush(out, 0)
+	port.BytesPush(out, 0)
+	port.BytesPush(out, 0)
+	port.BytesPush(out, end/256)
+	port.BytesPush(out, end%256)
+	port.BytesPush(out, 0)
+	port.BytesPush(out, 0)
+	port.BytesPush(out, 0)
+	port.BytesPush(out, 54)
+	i = 28
+	for i < 27436 {
+		port.BytesPush(out, stixmathfixture.FixtureBytes[i])
+		i += 1
+	}
+	i = 0
+	for i < 54 {
+		var b int32 = 0
+		if i == 18 {
+			b = 3
+		}
+		if i == 19 {
+			b = 232
+		}
+		port.BytesPush(out, b)
+		i += 1
+	}
+	return port.BytesBlob(out)
+}
+
+func TestMathLayoutConstantsUseFontUnits(t *testing.T) {
+	var storage *port.Bytes = port.NewBytes()
+	var font []byte = mtLayoutFont(storage)
+	var ctx *port.Cells = port.NewCells()
+	otmath.OmOpen(font, ctx)
+	port.AssertEq(t, mathlayout.MlConstant(font, ctx, 5, 10000), 2580, "STIX axis times 10")
+	port.AssertEq(t, mathlayout.MlConstant(font, ctx, 38, 2048), 139, "68 design units rounds to LU")
+	port.AssertEq(t, mathlayout.MlConstant(font, ctx, 55, 10000), 5500, "degree percent is dimensionless")
+}
+
+func TestMathFractionDisplayShifts(t *testing.T) {
+	var storage *port.Bytes = port.NewBytes()
+	var font []byte = mtLayoutFont(storage)
+	var ctx *port.Cells = port.NewCells()
+	var shifts *port.Cells = port.NewCells()
+	otmath.OmOpen(font, ctx)
+	mathlayout.MlFractionShifts(font, ctx, 10000, 0, 680, 300, 6440, shifts)
+	port.AssertEq(t, port.CellsAt(shifts, 0), 6400, "display numerator shift dominates axis+half-rule+gap+descent")
+	port.AssertEq(t, port.CellsAt(shifts, 1), 6400, "display denominator shift dominates ink clearance")
+}
+
+func TestMathFractionCompactInkClearance(t *testing.T) {
+	var storage *port.Bytes = port.NewBytes()
+	var font []byte = mtLayoutFont(storage)
+	var ctx *port.Cells = port.NewCells()
+	var shifts *port.Cells = port.NewCells()
+	otmath.OmOpen(font, ctx)
+	mathlayout.MlFractionShifts(font, ctx, 10000, 1, 680, 5000, 9000, shifts)
+	port.AssertEq(t, port.CellsAt(shifts, 0), 8600, "2580 axis+340 half rule+680 gap+5000 ink")
+	port.AssertEq(t, port.CellsAt(shifts, 1), 7440, "340+680+9000-2580")
+}
+
+func TestMathFractionNoRuleUsesStackConstants(t *testing.T) {
+	var storage *port.Bytes = port.NewBytes()
+	var font []byte = mtLayoutFont(storage)
+	var ctx *port.Cells = port.NewCells()
+	var shifts *port.Cells = port.NewCells()
+	otmath.OmOpen(font, ctx)
+	mathlayout.MlFractionShifts(font, ctx, 10000, 0, 0, 100, 200, shifts)
+	port.AssertEq(t, port.CellsAt(shifts, 0), 7800, "StackTopDisplayStyleShiftUp")
+	port.AssertEq(t, port.CellsAt(shifts, 1), 6900, "StackBottomDisplayStyleShiftDown")
+}
+
+func TestMathFractionNoRuleEnforcesStackGap(t *testing.T) {
+	var storage *port.Bytes = port.NewBytes()
+	var font []byte = mtLayoutFont(storage)
+	var ctx *port.Cells = port.NewCells()
+	var shifts *port.Cells = port.NewCells()
+	otmath.OmOpen(font, ctx)
+	mathlayout.MlFractionShifts(font, ctx, 10000, 1, 0, 6000, 7001, shifts)
+	port.AssertEq(t, port.CellsAt(shifts, 0), 7675, "missing 5951 splits 2975 upward")
+	port.AssertEq(t, port.CellsAt(shifts, 1), 6826, "remaining 2976 downward; odd LU retained")
+	port.AssertEq(t, (port.CellsAt(shifts, 0)+port.CellsAt(shifts, 1))-13001, 1500, "exact StackGapMin")
+}
+
+func TestMathFractionThickRulesIncreaseClearance(t *testing.T) {
+	var storage *port.Bytes = port.NewBytes()
+	var font []byte = mtLayoutFont(storage)
+	var ctx *port.Cells = port.NewCells()
+	var shifts *port.Cells = port.NewCells()
+	otmath.OmOpen(font, ctx)
+	mathlayout.MlFractionShifts(font, ctx, 10000, 1, 10001, 1000, 4000, shifts)
+	port.AssertEq(t, port.CellsAt(shifts, 0), 9261, "odd rule upper half 5001")
+	port.AssertEq(t, port.CellsAt(shifts, 1), 7100, "odd rule lower half 5000")
+}
+
+func TestMathScriptShiftsFromStix(t *testing.T) {
+	var storage *port.Bytes = port.NewBytes()
+	var font []byte = mtLayoutFont(storage)
+	var ctx *port.Cells = port.NewCells()
+	var shifts *port.Cells = port.NewCells()
+	otmath.OmOpen(font, ctx)
+	mathlayout.MlScriptShifts(font, ctx, 10000, 0, 4790, 100, 4000, 0, 1, 1, shifts)
+	port.AssertEq(t, port.CellsAt(shifts, 0), 2100, "SubscriptShiftDown dominates")
+	port.AssertEq(t, port.CellsAt(shifts, 1), 3600, "SuperscriptShiftUp dominates")
+}
+
+func TestMathScriptCrampedIsIndependentOfCompactStyle(t *testing.T) {
+	var storage *port.Bytes = port.NewBytes()
+	var font []byte = mtLayoutFont(storage)
+	var ctx *port.Cells = port.NewCells()
+	var shifts *port.Cells = port.NewCells()
+	otmath.OmOpen(font, ctx)
+	mathlayout.MlScriptShifts(font, ctx, 10000, 1, 4790, 100, 0, 0, 0, 1, shifts)
+	port.AssertEq(t, port.CellsAt(shifts, 1), 2520, "cramped superscript constant, not normal 3600")
+}
+
+func TestMathScriptBaseAndScriptInkConstrainShifts(t *testing.T) {
+	var storage *port.Bytes = port.NewBytes()
+	var font []byte = mtLayoutFont(storage)
+	var ctx *port.Cells = port.NewCells()
+	var shifts *port.Cells = port.NewCells()
+	otmath.OmOpen(font, ctx)
+	mathlayout.MlScriptShifts(font, ctx, 10000, 0, 10000, 3000, 8000, 3000, 1, 0, shifts)
+	port.AssertEq(t, port.CellsAt(shifts, 0), 4600, "baseline drop 1600+base descent3000")
+	port.AssertEq(t, port.CellsAt(shifts, 1), 0, "absent superscript has no shift")
+}
+
+func TestMathPairedScriptsEnforceGapInTwoStages(t *testing.T) {
+	var storage *port.Bytes = port.NewBytes()
+	var font []byte = mtLayoutFont(storage)
+	var ctx *port.Cells = port.NewCells()
+	var shifts *port.Cells = port.NewCells()
+	otmath.OmOpen(font, ctx)
+	mathlayout.MlScriptShifts(font, ctx, 10000, 0, 4790, 100, 8000, 1000, 1, 1, shifts)
+	port.AssertEq(t, port.CellsAt(shifts, 1), 4800, "raise super1200 to bottom max3800")
+	port.AssertEq(t, port.CellsAt(shifts, 0), 5700, "remaining1380 lowers sub")
+	port.AssertEq(t, (port.CellsAt(shifts, 0)+port.CellsAt(shifts, 1))-9000, 1500, "SubSuperscriptGapMin holds")
+}
+
+func TestMathEmptyScriptsStillObeyConstants(t *testing.T) {
+	var storage *port.Bytes = port.NewBytes()
+	var font []byte = mtLayoutFont(storage)
+	var ctx *port.Cells = port.NewCells()
+	var shifts *port.Cells = port.NewCells()
+	otmath.OmOpen(font, ctx)
+	mathlayout.MlScriptShifts(font, ctx, 10000, 0, 0, 0, 0, 0, 1, 1, shifts)
+	port.AssertEq(t, port.CellsAt(shifts, 0), 2100, "empty sub is positioned")
+	port.AssertEq(t, port.CellsAt(shifts, 1), 3600, "empty super is positioned")
+}
+
+func TestMathSizeVariantsUseMeasuredThresholds(t *testing.T) {
+	var storage *port.Bytes = port.NewBytes()
+	var font []byte = mtLayoutFont(storage)
+	var ctx *port.Cells = port.NewCells()
+	otmath.OmOpen(font, ctx)
+	port.AssertEq(t, mathlayout.MlVariant(font, ctx, 1646, 10000, 10310, 0), 1646, "sum first variant at threshold")
+	port.AssertEq(t, mathlayout.MlVariant(font, ctx, 1646, 10000, 10311, 0), 1647, "next real glyph beyond threshold")
+	port.AssertEq(t, mathlayout.MlVariant(font, ctx, 1646, 10000, 18000, 0), 1647, "largest size fallback, never scale outlines")
+	port.AssertEq(t, mathlayout.MlVariant(font, ctx, 732, 10000, 2831, 1), 1395, "horizontal accents use their own axis")
+}
+
+func TestMathRadicalTargetIncludesStyleRuleAndBaseInk(t *testing.T) {
+	var storage *port.Bytes = port.NewBytes()
+	var font []byte = mtLayoutFont(storage)
+	var ctx *port.Cells = port.NewCells()
+	otmath.OmOpen(font, ctx)
+	port.AssertEq(t, mathlayout.MlRadicalTarget(font, ctx, 10000, 1, 4790, 100), 6420, "4790+100+680 rule+850 compact gap")
+	port.AssertEq(t, mathlayout.MlRadicalTarget(font, ctx, 10000, 0, 4790, 100), 7270, "display gap1700")
+}
+
+func TestMathLargeopLimitsUseLimitConstants(t *testing.T) {
+	var storage *port.Bytes = port.NewBytes()
+	var font []byte = mtLayoutFont(storage)
+	var ctx *port.Cells = port.NewCells()
+	otmath.OmOpen(font, ctx)
+	port.AssertEq(t, mathlayout.MlLimitShift(font, ctx, 10000, 68, 0, 0, 4790, 6440), 7790, "1350 lower gap+6440 ink exceeds minimum6700")
+	port.AssertEq(t, mathlayout.MlLimitShift(font, ctx, 10000, 68, 1, 0, 4790, 200), 3000, "upper baseline rise dominates1350+200")
+}
+
+func TestMathAccentsUseAccentBaseAndUnderbarGaps(t *testing.T) {
+	var storage *port.Bytes = port.NewBytes()
+	var font []byte = mtLayoutFont(storage)
+	var ctx *port.Cells = port.NewCells()
+	otmath.OmOpen(font, ctx)
+	port.AssertEq(t, mathlayout.MlLimitShift(font, ctx, 10000, 0, 1, 1, 4790, 200), 210, "accent base4800 minus4790 plus200 descent")
+	port.AssertEq(t, mathlayout.MlLimitShift(font, ctx, 10000, 0, 1, 0, 4790, 200), 1950, "nonaccent overbar gap1750+200")
+	port.AssertEq(t, mathlayout.MlLimitShift(font, ctx, 10000, 0, 0, 1, 4790, 6440), 6440, "accentunder touches base without1750 gap")
+	port.AssertEq(t, mathlayout.MlLimitShift(font, ctx, 10000, 0, 0, 0, 4790, 6440), 8190, "nonaccent underbar gap1750+6440")
+}
+
+func TestMathInlineStretchLimitsUseStretchStackConstants(t *testing.T) {
+	var storage *port.Bytes = port.NewBytes()
+	var font []byte = mtLayoutFont(storage)
+	var ctx *port.Cells = port.NewCells()
+	otmath.OmOpen(font, ctx)
+	port.AssertEq(t, mathlayout.MlLimitShift(font, ctx, 10000, 321, 1, 0, 4790, 200), 8000, "StretchStackTopShiftUp")
+	port.AssertEq(t, mathlayout.MlLimitShift(font, ctx, 10000, 321, 0, 0, 4790, 6440), 7120, "680 gap+6440 ascent dominates5900")
+}
+
+func TestMathAccentClearanceKeepsSignedInkMetrics(t *testing.T) {
+	var storage *port.Bytes = port.NewBytes()
+	var font []byte = mtLayoutFont(storage)
+	var ctx *port.Cells = port.NewCells()
+	otmath.OmOpen(font, ctx)
+	port.AssertEq(t, mathlayout.MlLimitShift(font, ctx, 10000, 0, 1, 1, 4790, -5210), -5200, "combining circumflex has negative descent; baseline can move down")
+	port.AssertEq(t, mathlayout.MlLimitShift(font, ctx, 10000, 0, 0, 1, 4790, -770), -770, "under-accent negative ascent preserves touching ink")
+}

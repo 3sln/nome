@@ -637,6 +637,35 @@
           (set k (+ k 1))))
     (return wrote)))
 
+;; Slice 11 resolved atomic mathematics. Eight cells per paint record:
+;; node, faced key (-1 rule), size/rule-height, x, y, Unicode/rule-width,
+;; face, colour. Layout, font selection and rule geometry are already done.
+(defn ^I32 db-math [^Cells runs ^I32 start ^I32 x ^I32 y ^I32 space ^:mut ^Cells quad ^:mut ^Cells tape]
+ (let [^I32 count (cells-at runs start) ^:mut ^I32 i 0 ^:mut ^I32 wrote 0]
+  (while (< i count)
+   (let [^I32 r (+ (+ start 1) (* i 8)) ^I32 key (cells-at runs (+ r 1)) ^I32 size (cells-at runs (+ r 2))
+         ^I32 colour (cells-at runs (+ r 7)) ^:mut ^I32 end (+ i 1)]
+    (if (< key 0)
+     (do (db-rect quad (+ x (cells-at runs (+ r 3))) (+ y (cells-at runs (+ r 4))) (cells-at runs (+ r 5)) size)
+         (dl-put-fill tape (ra-nonzero) space colour quad))
+     (do
+      (let [^:mut ^I32 gathering 1]
+       (while (and (< end count) (== gathering 1))
+        (let [^I32 e (+ (+ start 1) (* end 8))]
+         (if (and (>= (cells-at runs (+ e 1)) 0)
+                  (and (== (cells-at runs e) (cells-at runs r))
+                       (and (== (cells-at runs (+ e 2)) size)
+                            (and (== (cells-at runs (+ e 6)) (cells-at runs (+ r 6))) (== (cells-at runs (+ e 7)) colour)))))
+          (set end (+ end 1)) (set gathering 0)))))
+      (cells-drop quad 0)
+      (let [^:mut ^I32 g i]
+       (while (< g end)
+        (let [^I32 at (+ (+ start 1) (* g 8))]
+         (cells-push quad (rem (cells-at runs (+ at 1)) 65536))
+         (cells-push quad (+ x (cells-at runs (+ at 3)))) (cells-push quad (+ y (cells-at runs (+ at 4)))) (set g (+ g 1)))))
+      (dl-put-glyphs tape (cells-at runs (+ r 6)) size space colour quad)))
+    (set wrote (+ wrote 1)) (set i end))) (return wrote)))
+
 (defn ^I32 db-glyphs [^Cells texts ^Cells runs ^Cells windows ^I32 p
                       ^I32 box ^:mut ^I32 x ^I32 y0
                       ^:mut ^Cells quad ^:mut ^Cells tape]
@@ -664,6 +693,8 @@
         ^I32 y (+ y0 (rd-lw-at windows p (rd-lw-shift)))]
     (if (== space (bg-none))
       (return 0))
+    (if (== (tx-font texts box) -1157)
+     (return (db-math runs (tx-runs-at texts box) x y space quad tape)))
     (let [^I32 lines (tx-lines texts box)
           ^I32 font (tx-font texts box)
           ^I32 size (tx-size texts box)

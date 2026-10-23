@@ -546,6 +546,45 @@ pub(crate) fn db_strokes(texts: &mut crate::port::Cells, runs: &mut crate::port:
     }
     return wrote;
 }
+pub(crate) fn db_math(runs: &mut crate::port::Cells, start: i32, x: i32, y: i32, space: i32, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
+    let count: i32 = crate::port::cells_at(runs, start);
+    let mut i: i32 = 0;
+    let mut wrote: i32 = 0;
+    while i < count {
+        let r: i32 = (start + 1) + (i * 8);
+        let key: i32 = crate::port::cells_at(runs, r + 1);
+        let size: i32 = crate::port::cells_at(runs, r + 2);
+        let colour: i32 = crate::port::cells_at(runs, r + 7);
+        let mut end: i32 = i + 1;
+        if key < 0 {
+            db_rect(quad, x + crate::port::cells_at(runs, r + 3), y + crate::port::cells_at(runs, r + 4), crate::port::cells_at(runs, r + 5), size);
+            dl_put_fill(tape, ra_nonzero(), space, colour, quad);
+        } else {
+            let mut gathering: i32 = 1;
+            while (end < count) && (gathering == 1) {
+                let e: i32 = (start + 1) + (end * 8);
+                if (crate::port::cells_at(runs, e + 1) >= 0) && ((crate::port::cells_at(runs, e) == crate::port::cells_at(runs, r)) && ((crate::port::cells_at(runs, e + 2) == size) && ((crate::port::cells_at(runs, e + 6) == crate::port::cells_at(runs, r + 6)) && (crate::port::cells_at(runs, e + 7) == colour)))) {
+                    end += 1;
+                } else {
+                    gathering = 0;
+                }
+            }
+            crate::port::cells_drop(quad, 0);
+            let mut g: i32 = i;
+            while g < end {
+                let at: i32 = (start + 1) + (g * 8);
+                crate::port::cells_push(quad, crate::port::cells_at(runs, at + 1) % 65536);
+                crate::port::cells_push(quad, x + crate::port::cells_at(runs, at + 3));
+                crate::port::cells_push(quad, y + crate::port::cells_at(runs, at + 4));
+                g += 1;
+            }
+            dl_put_glyphs(tape, crate::port::cells_at(runs, r + 6), size, space, colour, quad);
+        }
+        wrote += 1;
+        i = end;
+    }
+    return wrote;
+}
 pub(crate) fn db_glyphs(texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, windows: &mut crate::port::Cells, p: i32, r#box: i32, mut x: i32, y0: i32, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
     x += rd_lw_inline(windows, p);
     // One box's text, as one glyph run per line. Answers how many
@@ -571,6 +610,9 @@ pub(crate) fn db_glyphs(texts: &mut crate::port::Cells, runs: &mut crate::port::
     let y: i32 = y0 + rd_lw_at(windows, p, rd_lw_shift());
     if space == bg_none() {
         return 0;
+    }
+    if tx_font(texts, r#box) == -1157 {
+        return db_math(runs, tx_runs_at(texts, r#box), x, y, space, quad, tape);
     }
     let lines: i32 = tx_lines(texts, r#box);
     let font: i32 = tx_font(texts, r#box);

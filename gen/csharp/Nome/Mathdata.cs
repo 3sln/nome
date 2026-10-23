@@ -21,7 +21,14 @@ public static class Mathdata {
         121, 108, 101, 109, 97, 116, 104, 45, 100, 101, 112, 116, 104, 99, 111, 109,
         112, 97, 99, 116, 109, 97, 116, 104, 45, 97, 117, 116, 111, 116, 101, 120,
         116, 45, 116, 114, 97, 110, 115, 102, 111, 114, 109, 97, 100, 100, 97, 117,
-        116, 111, 45, 97, 100, 100, 97, 108, 116, 116, 101, 120, 116
+        116, 111, 45, 97, 100, 100, 97, 108, 116, 116, 101, 120, 116, 109, 102, 114,
+        97, 99, 109, 115, 113, 114, 116, 109, 114, 111, 111, 116, 109, 115, 117, 98,
+        109, 115, 117, 112, 109, 115, 117, 98, 115, 117, 112, 109, 117, 110, 100, 101,
+        114, 109, 111, 118, 101, 114, 109, 117, 110, 100, 101, 114, 111, 118, 101, 114,
+        108, 105, 110, 101, 116, 104, 105, 99, 107, 110, 101, 115, 115, 97, 99, 99,
+        101, 110, 116, 97, 99, 99, 101, 110, 116, 117, 110, 100, 101, 114, 109, 97,
+        116, 104, 45, 115, 104, 105, 102, 116, 109, 115, 116, 121, 108, 101, 109, 112,
+        97, 100, 100, 101, 100
     };
     public static readonly int[] MathNames = new int[] {
         0, 4,
@@ -61,7 +68,22 @@ public static class Mathdata {
         221, 14,
         235, 3,
         238, 8,
-        246, 7
+        246, 7,
+        253, 5,
+        258, 5,
+        263, 5,
+        268, 4,
+        272, 4,
+        276, 7,
+        283, 6,
+        289, 5,
+        294, 10,
+        304, 13,
+        317, 6,
+        323, 11,
+        334, 10,
+        344, 6,
+        350, 7
     };
     public static int MnMath() {
         return 0;
@@ -176,6 +198,51 @@ public static class Mathdata {
     }
     public static int MnAlttext() {
         return 37;
+    }
+    public static int MnMfrac() {
+        return 38;
+    }
+    public static int MnMsqrt() {
+        return 39;
+    }
+    public static int MnMroot() {
+        return 40;
+    }
+    public static int MnMsub() {
+        return 41;
+    }
+    public static int MnMsup() {
+        return 42;
+    }
+    public static int MnMsubsup() {
+        return 43;
+    }
+    public static int MnMunder() {
+        return 44;
+    }
+    public static int MnMover() {
+        return 45;
+    }
+    public static int MnMunderover() {
+        return 46;
+    }
+    public static int MnLinethickness() {
+        return 47;
+    }
+    public static int MnAccent() {
+        return 48;
+    }
+    public static int MnAccentunder() {
+        return 49;
+    }
+    public static int MnMathShift() {
+        return 50;
+    }
+    public static int MnMstyle() {
+        return 51;
+    }
+    public static int MnMpadded() {
+        return 52;
     }
     internal static int MdFold(int cp) {
         if ((cp >= 65) && (cp <= 90)) {

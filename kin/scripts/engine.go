@@ -10754,6 +10754,58 @@ func main() {
         }{g:=points(tc.body);got:=int32(-99999);if len(g[1196])==1{got=g[1196][0][0]};check("math10: "+tc.name,fmt.Sprint(got),fmt.Sprint(tc.want))}
         multi:=points(`<math><mi style="text-transform:math-auto">xy</mi></math>`)
         check("math10: math-auto leaves multi-character identifiers upright",fmt.Sprint(len(multi[279])==1&&len(multi[280])==1&&len(multi[3354])==0),"true")
+        // D1157 Slice 11: these production assertions run RED on D1156.
+        for _,body:=range []string{
+            `<mfrac><mn>1</mn><mn>2</mn></mfrac>`,
+            `<msqrt><mi>x</mi></msqrt>`, `<mroot><mi>x</mi><mn>3</mn></mroot>`,
+            `<msub><mi>x</mi><mn>2</mn></msub>`, `<msup><mi>x</mi><mn>2</mn></msup>`,
+            `<msubsup><mi>x</mi><mn>1</mn><mn>2</mn></msubsup>`,
+            `<munder><mo>∑</mo><mi>i</mi></munder>`, `<mover><mi>x</mi><mo>→</mo></mover>`,
+            `<munderover><mo>∑</mo><mi>i</mi><mn>8</mn></munderover>`,
+        } { check("math11: full construction coverage "+body,fmt.Sprint(meta(eng,frame,`<math id=q>`+body+`</math>`)[0]),"0") }
+        n2:=cmap.GlyphFor(mathFont,'2');n3:=cmap.GlyphFor(mathFont,'3')
+        sup11:=points(`<math><msup><mi>x</mi><mn>2</mn></msup></math>`)
+        check("math11: superscript rises and scales to 70 percent",fmt.Sprint(len(sup11[n2])==1&&sup11[n2][0][1]<sup11[3354][0][1]&&sup11[n2][0][2]==1434),"true")
+        sub11:=points(`<math><msub><mi>x</mi><mn>2</mn></msub></math>`)
+        check("math11: subscript lowers and scales to 70 percent",fmt.Sprint(len(sub11[n2])==1&&sub11[n2][0][1]>sub11[3354][0][1]&&sub11[n2][0][2]==1434),"true")
+        root11:=points(`<math><mroot><mi>x</mi><mn>3</mn></mroot></math>`)
+        check("math11: root degree uses 55 percent",fmt.Sprint(len(root11[n3])==1&&root11[n3][0][2]==1126),"true")
+        check("math11: linethickness changes native rule paint",fmt.Sprint(!bytes.Equal(render(`<math><mfrac><mn>1</mn><mn>2</mn></mfrac></math>`),render(`<math><mfrac linethickness=0><mn>1</mn><mn>2</mn></mfrac></math>`))),"true")
+        check("math11: display fractions preserve child size",fmt.Sprint(points(`<math display=block><mfrac><mn>2</mn><mn>3</mn></mfrac></math>`)[n2][0][2]),"2048")
+        check("math11: compact fractions scale child size",fmt.Sprint(points(`<math><mfrac><mn>2</mn><mn>3</mn></mfrac></math>`)[n2][0][2]),"1434")
+        accent11:=points(`<math><mover accent=true><mi>x</mi><mo>→</mo></mover></math>`)
+        arrow11:=cmap.GlyphFor(mathFont,'→')
+        check("math11: explicit accents preserve size and rise",fmt.Sprint(len(accent11[arrow11])==1&&accent11[arrow11][0][2]==2048&&accent11[arrow11][0][1]<accent11[3354][0][1]),"true")
+        // Independent STIX arithmetic at 2048 LU: one/two widths1014,
+        // ascents1309/1319, compact widths710 and ascents916/923.
+        check("math11: compact fraction exact box constants",fmt.Sprint(meta(eng,frame,`<math id=q><mfrac><mn>1</mn><mn>2</mn></mfrac></math>`)),"[0 838 3312 2114]")
+        check("math11: superscript exact box constants",fmt.Sprint(meta(eng,frame,`<math id=q><msup><mi>x</mi><mn>2</mn></msup></math>`)),"[0 1957 1680 1660]")
+        check("math11: subscript exact box constants",fmt.Sprint(meta(eng,frame,`<math id=q><msub><mi>x</mi><mn>2</mn></msub></math>`)),"[0 1937 1411 981]")
+        ak11:=points(`<math><msup><mi mathvariant=normal>A</mi><mn>2</mn></msup></math>`)
+        akDelta11:=int32(-999);if len(ak11[n2])==1&&len(ak11[3])==1{akDelta11=ak11[n2][0][0]-ak11[3][0][0]}
+        check("math11: top-right math kern reaches script placement",fmt.Sprint(akDelta11),"1335")
+        check("math11: Core ignores legacy fraction alignments",fmt.Sprint(bytes.Equal(render(`<math><mfrac><mn>1</mn><mn>234</mn></mfrac></math>`),render(`<math><mfrac numalign=left denomalign=right><mn>1</mn><mn>234</mn></mfrac></math>`))),"true")
+        check("math11: invalid fraction child count falls back without unsupported mode",fmt.Sprint(meta(eng,frame,`<math id=q><mfrac><mi>x</mi></mfrac></math>`)[0]),"0")
+        check("math11: negative fraction rule equals zero",fmt.Sprint(bytes.Equal(render(`<math><mfrac linethickness=-1px><mn>1</mn><mn>2</mn></mfrac></math>`),render(`<math><mfrac linethickness=0><mn>1</mn><mn>2</mn></mfrac></math>`))),"true")
+        check("math11: percentage fraction rule equals absolute length",fmt.Sprint(bytes.Equal(render(`<math><mfrac linethickness=200%><mn>1</mn><mn>2</mn></mfrac></math>`),render(`<math><mfrac linethickness=4.34375px><mn>1</mn><mn>2</mn></mfrac></math>`))),"true")
+        check("math11: compact movable limits use script placement",fmt.Sprint(points(`<math><munderover><mo>∑</mo><mi>i</mi><mn>8</mn></munderover></math>`)),fmt.Sprint(points(`<math><msubsup><mo>∑</mo><mi>i</mi><mn>8</mn></msubsup></math>`)))
+        wrapped11:=points(`<math><msub><mrow><mo>∫</mo></mrow><mn>2</mn></msub></math>`)
+        check("math11: embellished operator keeps largeop italic correction",fmt.Sprint(wrapped11),fmt.Sprint(points(`<math><msub><mo>∫</mo><mn>2</mn></msub></math>`)))
+        check("math11: empty square root still paints its native radical",fmt.Sprint(len(points(`<math><msqrt/></math>`)[1657])),"1")
+        hidden11:=points(`<math><msup><mi style="visibility:hidden">x</mi><mn>2</mn></msup></math>`)
+        check("math11: hidden math token keeps layout but does not paint",fmt.Sprint(len(hidden11[3354])==0&&len(hidden11[n2])==1),"true")
+        deep11:=points(`<math><msup><mi>x</mi><msup><mi>y</mi><mn>2</mn></msup></msup></math>`)
+        check("math11: nested scripts use STIX scriptscript ratio",fmt.Sprint(deep11[n2][0][2]),"1127")
+        overridden11:=points(`<math><msup><mi>x</mi><mn scriptlevel=0>2</mn></msup></math>`)
+        check("math11: explicit scriptlevel overrides automatic increment",fmt.Sprint(overridden11[n2][0][2]),"2048")
+        under11:=points(`<math><munder accentunder=true><mi>x</mi><mo stretchy=false>_</mo></munder></math>`)
+        underscore11:=cmap.GlyphFor(mathFont,'_')
+        check("math11: accentunder preserves parent font size",fmt.Sprint(under11[underscore11][0][2]),"2048")
+        check("math11: indexed root exact kern and raise geometry",fmt.Sprint(meta(eng,frame,`<math id=q><mroot><mi>x</mi><mn>3</mn></mroot></math>`)),"[0 2924 2591 1454]")
+        check("math11: wide root index keeps negative after-degree kern",fmt.Sprint(meta(eng,frame,`<math id=q><mroot><mi>x</mi><mn>333</mn></mroot></math>`)),"[0 3909 2591 1454]")
+        mark11:=points(`<math><mover accent=true><mi>x</mi><mo stretchy=false>̂</mo></mover></math>`)
+        markDelta11:=int32(-9999);if len(mark11[732])==1{markDelta11=mark11[732][0][1]-mark11[3354][0][1]}
+        check("math11: accent clearance preserves negative ink descent",fmt.Sprint(markDelta11),"84")
         cfg.Setting("pdf-ua","yes");tagEng:=nomeapi.New(cfg)
         tagged:=inflated(tagEng.Render(`<html lang=en><title>Math</title>`+frame+`<math aria-label="calibration" alttext="ignored"><mi>x</mi></math>`,nomeapi.Medium{Inline:400*64,FirstRoom:240*64,NextRoom:240*64}))
         check("math10: math owns a Formula structure",fmt.Sprint(bytes.Contains(tagged,[]byte("/S /Formula"))),"true")

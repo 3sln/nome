@@ -15,6 +15,7 @@ import (
 	"nome/imagemeta"
 	"nome/kwtable"
 	"nome/lu"
+	"nome/mathdata"
 	"nome/objectfit"
 	"nome/paint"
 	"nome/port"
@@ -675,7 +676,7 @@ func PfPaintBoxes(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []by
 				kind = paint.PaInline()
 			}
 		}
-		if PfImageWidth(imgs, el) >= 0 {
+		if (PfImageWidth(imgs, el) >= 0) || (mathdata.MdMath(nodes, el) == 1) {
 			if kind == paint.PaInline() {
 				kind = paint.PaInlineReplaced()
 			} else {

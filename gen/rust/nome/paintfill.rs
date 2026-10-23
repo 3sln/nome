@@ -12,6 +12,7 @@ use crate::nome::dom::*;
 use crate::nome::imagemeta::*;
 use crate::nome::kwtable::*;
 use crate::nome::lu::*;
+use crate::nome::mathdata::*;
 use crate::nome::objectfit::*;
 use crate::nome::paint::*;
 use crate::nome::props::*;
@@ -645,7 +646,7 @@ pub fn pf_paint_boxes(boxes: &mut crate::port::Cells, kids: &mut crate::port::Ce
                 kind = pa_inline();
             }
         }
-        if pf_image_width(imgs, el) >= 0 {
+        if (pf_image_width(imgs, el) >= 0) || (md_math(nodes, el) == 1) {
             if kind == pa_inline() {
                 kind = pa_inline_replaced();
             } else {

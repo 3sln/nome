@@ -12,13 +12,13 @@ public static class Mathlayout {
         return Metrics.UnitsPerEm(font);
     }
     public static int MlBoxStride() {
-        return 10;
+        return 16;
     }
     public static int MlGlyphStride() {
         return 7;
     }
     public static int MlAt(nome.Port.Cells boxes, int row, int field) {
-        return nome.Port.CellsAt(boxes, (row * 10) + field);
+        return nome.Port.CellsAt(boxes, (row * 16) + field);
     }
     public static int MlRootOf(nome.Port.Cells nodes, int el) {
         int at = el;
@@ -458,7 +458,7 @@ public static class Mathlayout {
         if ((Mathdata.MdKind(nodes, text, el, Mathdata.MnMspace()) == 1) || (Mathdata.MdKind(nodes, text, el, Mathdata.MnMtext()) == 1)) {
             return 1;
         }
-        if ((Mathdata.MdKind(nodes, text, el, Mathdata.MnMrow()) == 0) && (Mathdata.MdMath(nodes, el) == 0)) {
+        if ((Mathdata.MdKind(nodes, text, el, Mathdata.MnMrow()) == 0) && ((Mathdata.MdKind(nodes, text, el, Mathdata.MnMstyle()) == 0) && (Mathdata.MdMath(nodes, el) == 0))) {
             return 0;
         }
         int c = Dom.NodeAt(nodes, el, Dom.NfFirst());
@@ -472,8 +472,683 @@ public static class Mathlayout {
         }
         return 1;
     }
-    internal static int MlWalk(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, byte[][] faces, nome.Port.Cells ff, nome.Port.Cells fnm, nome.Port.Cells ftx, nome.Port.Cells cover, nome.Port.Cells ranges, nome.Port.Cells memo, int el, int root, int size, int depth, int compact, int position, int count, int level, nome.Port.Cells boxes, nome.Port.Cells glyphs, nome.Port.Cells unicode) {
-        if ((level > 128) || (nome.Port.CellsLen(boxes) >= 163840)) {
+    public static int MlMax(int a, int b) {
+        if (a > b) {
+            return a;
+        }
+        return b;
+    }
+    public static int MlMin(int a, int b) {
+        if (a < b) {
+            return a;
+        }
+        return b;
+    }
+    internal static int MlMove(nome.Port.Cells glyphs, int start, int end, int x, int y) {
+        int i = start;
+        while (i < end) {
+            int gx = Lu.LuAdd(nome.Port.CellsAt(glyphs, i + 3), x);
+            int gy = Lu.LuAdd(nome.Port.CellsAt(glyphs, i + 4), y);
+            nome.Port.CellsSet(glyphs, i + 3, gx);
+            nome.Port.CellsSet(glyphs, i + 4, gy);
+            i += 7;
+        }
+        return 0;
+    }
+    internal static int MlMoveBox(nome.Port.Cells boxes, int row, nome.Port.Cells glyphs, int x, int y) {
+        return MlMove(glyphs, MlAt(boxes, row, 10), MlAt(boxes, row, 11), x, y);
+    }
+    internal static int MlRule(nome.Port.Cells glyphs, int el, int x, int y, int width, int height) {
+        if ((width <= 0) || (height <= 0)) {
+            return 0;
+        }
+        nome.Port.CellsPush(glyphs, el);
+        nome.Port.CellsPush(glyphs, -1);
+        nome.Port.CellsPush(glyphs, height);
+        nome.Port.CellsPush(glyphs, x);
+        nome.Port.CellsPush(glyphs, y);
+        nome.Port.CellsPush(glyphs, width);
+        nome.Port.CellsPush(glyphs, -1);
+        return 0;
+    }
+    public static int MlVariant(byte[] font, nome.Port.Cells ctx, int glyph, int size, int target, int horizontal) {
+        nome.Port.Cells variants = nome.Port.NewCells();
+        int em = MlEm(font);
+        int selected = glyph;
+        int i = 0;
+        int extent = MlAscent(font, glyph, em, size) + MlDescender(font, glyph, em, size);
+        if (horizontal == 1) {
+            extent = Lu.LuScale(Metrics.Advance(font, glyph), size, em);
+        }
+        if (extent >= target) {
+            return glyph;
+        }
+        Otmath.OmVariants(font, ctx, glyph, horizontal, variants);
+        while (i < nome.Port.CellsLen(variants)) {
+            selected = nome.Port.CellsAt(variants, i);
+            if (Lu.LuScale(nome.Port.CellsAt(variants, i + 1), size, em) >= target) {
+                return selected;
+            }
+            i += 2;
+        }
+        return selected;
+    }
+    internal static int MlAccent(byte[] font, nome.Port.Cells ctx, int glyph, int size) {
+        int raw = Otmath.OmAccent(font, ctx, glyph, 2147483647);
+        int em = MlEm(font);
+        if (raw == 2147483647) {
+            return Lu.LuScale(Metrics.Advance(font, glyph), size, em * 2);
+        }
+        return Lu.LuScale(raw, size, em);
+    }
+    internal static int MlStripSpace(nome.Port.Cells boxes, int row, nome.Port.Cells glyphs) {
+        int l = MlAt(boxes, row, 7);
+        int r = MlAt(boxes, row, 8);
+        int w = (MlAt(boxes, row, 1) - l) - r;
+        int anchor = MlAt(boxes, row, 12) - l;
+        MlMoveBox(boxes, row, glyphs, 0 - l, 0);
+        nome.Port.CellsSet(boxes, (row * 16) + 1, w);
+        nome.Port.CellsSet(boxes, (row * 16) + 12, anchor);
+        nome.Port.CellsSet(boxes, (row * 16) + 7, 0);
+        nome.Port.CellsSet(boxes, (row * 16) + 8, 0);
+        return 0;
+    }
+    public static int MlFractionShifts(byte[] font, nome.Port.Cells ctx, int size, int compact, int rule, int numDescent, int denAscent, nome.Port.Cells @out) {
+        int up = 0;
+        int down = 0;
+        if (rule > 0) {
+            int axis = MlConstant(font, ctx, 5, size);
+            int nshift = 33;
+            int dshift = 35;
+            int ngap = 37;
+            int dgap = 40;
+            if (compact == 1) {
+                nshift = 32;
+                dshift = 34;
+                ngap = 36;
+                dgap = 39;
+            }
+            up = MlMax(MlConstant(font, ctx, nshift, size), ((axis + ((rule + 1) / 2)) + MlConstant(font, ctx, ngap, size)) + numDescent);
+            down = MlMax(MlConstant(font, ctx, dshift, size), (((rule / 2) + MlConstant(font, ctx, dgap, size)) + denAscent) - axis);
+        } else {
+            int top = 23;
+            int bottom = 25;
+            int gap = 27;
+            if (compact == 1) {
+                top = 22;
+                bottom = 24;
+                gap = 26;
+            }
+            up = MlConstant(font, ctx, top, size);
+            down = MlConstant(font, ctx, bottom, size);
+            int missing = MlConstant(font, ctx, gap, size) - ((up + down) - (numDescent + denAscent));
+            if (missing > 0) {
+                up += missing / 2;
+                down += missing - (missing / 2);
+            }
+        }
+        nome.Port.CellsPush(@out, up);
+        nome.Port.CellsPush(@out, down);
+        return 0;
+    }
+    public static int MlScriptShifts(byte[] font, nome.Port.Cells ctx, int size, int cramped, int ba, int bd, int subA, int supD, int haveSub, int haveSup, nome.Port.Cells @out) {
+        int drop = MlConstant(font, ctx, 10, size);
+        int subtop = MlConstant(font, ctx, 9, size);
+        int superIndex = 11;
+        int sub = 0;
+        int sup = 0;
+        if (cramped == 1) {
+            superIndex = 12;
+        }
+        if (haveSub == 1) {
+            sub = MlMax(MlConstant(font, ctx, 8, size), MlMax(subA - subtop, drop + bd));
+        }
+        if (haveSup == 1) {
+            sup = MlMax(MlConstant(font, ctx, superIndex, size), MlMax(MlConstant(font, ctx, 13, size) + supD, ba - MlConstant(font, ctx, 14, size)));
+        }
+        if ((haveSub == 1) && (haveSup == 1)) {
+            int gap = (sub + sup) - (subA + supD);
+            int missing = MlConstant(font, ctx, 15, size) - gap;
+            if (missing > 0) {
+                int raise = MlMax(0, MlMin(missing, MlConstant(font, ctx, 16, size) - (sup - supD)));
+                sup += raise;
+                sub += missing - raise;
+            }
+        }
+        nome.Port.CellsPush(@out, sub);
+        nome.Port.CellsPush(@out, sup);
+        return 0;
+    }
+    public static int MlRadicalTarget(byte[] font, nome.Port.Cells ctx, int size, int compact, int a, int d) {
+        int index = 50;
+        int rule = MlConstant(font, ctx, 51, size);
+        if (compact == 1) {
+            index = 49;
+        }
+        return (a + d) + (rule + MlConstant(font, ctx, index, size));
+    }
+    public static int MlLimitShift(byte[] font, nome.Port.Cells ctx, int size, int flags, int over, int accent, int baseAscent, int scriptInk) {
+        int minimum = 21;
+        int gap = 20;
+        if (over == 1) {
+            minimum = 19;
+            gap = 18;
+        }
+        if ((flags & 68) == 68) {
+            return MlMax(MlConstant(font, ctx, minimum, size), MlConstant(font, ctx, gap, size) + scriptInk);
+        }
+        if ((flags & 321) == 321) {
+            minimum = 29;
+            gap = 30;
+            if (over == 1) {
+                minimum = 28;
+                gap = 31;
+            }
+            return MlMax(MlConstant(font, ctx, minimum, size), MlConstant(font, ctx, gap, size) + scriptInk);
+        }
+        if (over == 1) {
+            if (accent == 1) {
+                return MlMax(0, MlConstant(font, ctx, 6, size) - baseAscent) + scriptInk;
+            }
+            return MlConstant(font, ctx, 43, size) + scriptInk;
+        }
+        if (accent == 1) {
+            return scriptInk;
+        }
+        return MlConstant(font, ctx, 46, size) + scriptInk;
+    }
+    internal static int MlGlyphKern(byte[][] faces, nome.Port.Cells glyphs, int g, int corner, int height) {
+        if (g < 0) {
+            return 0;
+        }
+        byte[] font = (faces)[nome.Port.CellsAt(glyphs, g + 6)];
+        nome.Port.Cells ctx = nome.Port.NewCells();
+        int size = nome.Port.CellsAt(glyphs, g + 2);
+        int em = MlEm(font);
+        if (size <= 0) {
+            return 0;
+        }
+        Otmath.OmOpen(font, ctx);
+        return Lu.LuScale(Otmath.OmKern(font, ctx, nome.Port.CellsAt(glyphs, g + 1) % 65536, corner, Lu.LuScale(height, em, size)), size, em);
+    }
+    public static int MlScriptKern(byte[][] faces, nome.Port.Cells boxes, nome.Port.Cells glyphs, int @base, int script, int shift, int superscript) {
+        int bg = MlAt(boxes, @base, 13);
+        int sg = MlAt(boxes, script, 13);
+        int bc = 2;
+        int sc = 1;
+        int h1 = 0 - MlAt(boxes, @base, 3);
+        int h2 = MlAt(boxes, script, 2) - shift;
+        int s1 = shift + h1;
+        int s2 = MlAt(boxes, script, 2);
+        if ((bg < 0) || (sg < 0)) {
+            return 0;
+        }
+        if (superscript == 1) {
+            bc = 0;
+            sc = 3;
+            h1 = MlAt(boxes, @base, 2);
+            h2 = shift - MlAt(boxes, script, 3);
+            s1 = h1 - shift;
+            s2 = 0 - MlAt(boxes, script, 3);
+        }
+        return MlMin(MlGlyphKern(faces, glyphs, bg, bc, h1) + MlGlyphKern(faces, glyphs, sg, sc, s1), MlGlyphKern(faces, glyphs, bg, bc, h2) + MlGlyphKern(faces, glyphs, sg, sc, s2));
+    }
+    internal static int MlSchema(nome.Port.Cells nodes, nome.Port.Cells text, int el) {
+        if (Mathdata.MdKind(nodes, text, el, Mathdata.MnMfrac()) == 1) {
+            return 1;
+        }
+        if (Mathdata.MdKind(nodes, text, el, Mathdata.MnMsqrt()) == 1) {
+            return 2;
+        }
+        if (Mathdata.MdKind(nodes, text, el, Mathdata.MnMroot()) == 1) {
+            return 3;
+        }
+        if (Mathdata.MdKind(nodes, text, el, Mathdata.MnMsub()) == 1) {
+            return 4;
+        }
+        if (Mathdata.MdKind(nodes, text, el, Mathdata.MnMsup()) == 1) {
+            return 5;
+        }
+        if (Mathdata.MdKind(nodes, text, el, Mathdata.MnMsubsup()) == 1) {
+            return 6;
+        }
+        if (Mathdata.MdKind(nodes, text, el, Mathdata.MnMunder()) == 1) {
+            return 7;
+        }
+        if (Mathdata.MdKind(nodes, text, el, Mathdata.MnMover()) == 1) {
+            return 8;
+        }
+        if (Mathdata.MdKind(nodes, text, el, Mathdata.MnMunderover()) == 1) {
+            return 9;
+        }
+        return 0;
+    }
+    internal static int MlCore(nome.Port.Cells nodes, nome.Port.Cells text, int el, int depth) {
+        if (depth > 128) {
+            return -1;
+        }
+        if (Mathdata.MdKind(nodes, text, el, Mathdata.MnMo()) == 1) {
+            return el;
+        }
+        int schema = MlSchema(nodes, text, el);
+        int c = Dom.NodeAt(nodes, el, Dom.NfFirst());
+        int core = -1;
+        if ((schema == 1) || (schema >= 4)) {
+            while (c >= 0) {
+                if (Dom.NodeAt(nodes, c, Dom.NfKind()) == Dom.NkElement()) {
+                    return MlCore(nodes, text, c, depth + 1);
+                }
+                c = Dom.NodeAt(nodes, c, Dom.NfNext());
+            }
+            return -1;
+        }
+        if ((Mathdata.MdKind(nodes, text, el, Mathdata.MnMrow()) == 0) && ((Mathdata.MdKind(nodes, text, el, Mathdata.MnMstyle()) == 0) && (Mathdata.MdMath(nodes, el) == 0))) {
+            return -1;
+        }
+        while (c >= 0) {
+            if (Dom.NodeAt(nodes, c, Dom.NfKind()) == Dom.NkElement()) {
+                if (MlSpaceLike(nodes, text, c, 0) == 0) {
+                    if (core >= 0) {
+                        return -1;
+                    }
+                    core = MlCore(nodes, text, c, depth + 1);
+                    if (core < 0) {
+                        return -1;
+                    }
+                }
+            }
+            c = Dom.NodeAt(nodes, c, Dom.NfNext());
+        }
+        return core;
+    }
+    internal static int MlPutBox(nome.Port.Cells boxes, int row, int w, int a, int d, int ic, int flags, int l, int r, int mode) {
+        nome.Port.CellsSet(boxes, (row * 16) + 1, w);
+        nome.Port.CellsSet(boxes, (row * 16) + 2, a);
+        nome.Port.CellsSet(boxes, (row * 16) + 3, d);
+        nome.Port.CellsSet(boxes, (row * 16) + 5, ic);
+        nome.Port.CellsSet(boxes, (row * 16) + 6, flags);
+        nome.Port.CellsSet(boxes, (row * 16) + 7, l);
+        nome.Port.CellsSet(boxes, (row * 16) + 8, r);
+        nome.Port.CellsSet(boxes, (row * 16) + 9, mode);
+        return 0;
+    }
+    internal static int MlRow(nome.Port.Cells nodes, nome.Port.Cells text, int el, int row, nome.Port.Cells children, nome.Port.Cells boxes, nome.Port.Cells glyphs, int initialMode) {
+        int w = 0;
+        int a = 0;
+        int d = 0;
+        int ic = 0;
+        int fl = 0;
+        int l = 0;
+        int r = 0;
+        int mode = initialMode;
+        int i = 0;
+        int core = MlCore(nodes, text, el, 0);
+        while (i < nome.Port.CellsLen(children)) {
+            int cb = nome.Port.CellsAt(children, i);
+            int cf = MlAt(boxes, cb, 6);
+            int slanted = 0;
+            if ((MlAt(boxes, cb, 5) != 0) && ((cf & 64) == 0)) {
+                slanted = 1;
+            }
+            if (slanted == 0) {
+                w = Lu.LuAdd(w, ic);
+            }
+            MlMoveBox(boxes, cb, glyphs, w, 0);
+            if ((core >= 0) && ((cf & 64) != 0)) {
+                fl |= cf;
+                l = MlAt(boxes, cb, 7);
+                r = MlAt(boxes, cb, 8);
+                int anchor = w + MlAt(boxes, cb, 12);
+                nome.Port.CellsSet(boxes, (row * 16) + 12, anchor);
+            }
+            fl |= cf & 128;
+            w = Lu.LuAdd(w, MlAt(boxes, cb, 1));
+            a = MlMax(a, MlAt(boxes, cb, 2));
+            d = MlMax(d, MlAt(boxes, cb, 3));
+            if (slanted == 1) {
+                ic = MlAt(boxes, cb, 5);
+            } else {
+                ic = 0;
+            }
+            mode |= MlAt(boxes, cb, 9);
+            i += 1;
+        }
+        MlPutBox(boxes, row, w, a, d, ic, fl, l, r, mode);
+        return 0;
+    }
+    internal static int MlUnicode(nome.Port.Cells unicode, int key, int cp) {
+        int i = 0;
+        while (i < nome.Port.CellsLen(unicode)) {
+            if (nome.Port.CellsAt(unicode, i) == key) {
+                return 0;
+            }
+            i += 2;
+        }
+        nome.Port.CellsPush(unicode, key);
+        nome.Port.CellsPush(unicode, cp);
+        return 0;
+    }
+    internal static int MlStretchInline(byte[][] faces, nome.Port.Cells boxes, int row, nome.Port.Cells glyphs, nome.Port.Cells unicode, int target) {
+        int g = MlAt(boxes, row, 13);
+        int flags = MlAt(boxes, row, 6);
+        if ((g < 0) || ((flags & 257) == 0)) {
+            return 0;
+        }
+        if ((flags & 257) != 257) {
+            return 0;
+        }
+        int f = nome.Port.CellsAt(glyphs, g + 6);
+        byte[] font = (faces)[f];
+        nome.Port.Cells ctx = nome.Port.NewCells();
+        int old = nome.Port.CellsAt(glyphs, g + 1) % 65536;
+        int size = nome.Port.CellsAt(glyphs, g + 2);
+        int em = MlEm(font);
+        Otmath.OmOpen(font, ctx);
+        int selected = MlVariant(font, ctx, old, size, target, 1);
+        int key = selected + ((f + 1) * 65536);
+        int width = Lu.LuScale(Metrics.Advance(font, selected), size, em);
+        int left = MlAt(boxes, row, 7);
+        int right = MlAt(boxes, row, 8);
+        nome.Port.CellsSet(glyphs, g + 1, key);
+        MlUnicode(unicode, key, nome.Port.CellsAt(glyphs, g + 5));
+        nome.Port.CellsSet(boxes, (row * 16) + 1, (width + left) + right);
+        nome.Port.CellsSet(boxes, (row * 16) + 2, MlAscent(font, selected, em, size));
+        nome.Port.CellsSet(boxes, (row * 16) + 3, MlDescender(font, selected, em, size));
+        nome.Port.CellsSet(boxes, (row * 16) + 12, left + MlAccent(font, ctx, selected, size));
+        nome.Port.CellsSet(boxes, (row * 16) + 5, Lu.LuScale(Otmath.OmItalic(font, ctx, selected), size, em));
+        if (width < target) {
+            int degraded = MlAt(boxes, row, 9) | 4;
+            nome.Port.CellsSet(boxes, (row * 16) + 9, degraded);
+        }
+        return 0;
+    }
+    internal static int MlCoreItalic(byte[][] faces, nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells boxes, nome.Port.Cells glyphs, int @base) {
+        int core = MlCore(nodes, text, MlAt(boxes, @base, 0), 0);
+        int at = MlAt(boxes, @base, 10);
+        if (core < 0) {
+            return MlAt(boxes, @base, 5);
+        }
+        while (at < MlAt(boxes, @base, 11)) {
+            if ((nome.Port.CellsAt(glyphs, at) == core) && (nome.Port.CellsAt(glyphs, at + 1) >= 0)) {
+                byte[] f = (faces)[nome.Port.CellsAt(glyphs, at + 6)];
+                nome.Port.Cells context = nome.Port.NewCells();
+                Otmath.OmOpen(f, context);
+                return Lu.LuScale(Otmath.OmItalic(f, context, nome.Port.CellsAt(glyphs, at + 1) % 65536), nome.Port.CellsAt(glyphs, at + 2), MlEm(f));
+            }
+            at += 7;
+        }
+        return 0;
+    }
+    internal static int MlCompose(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el, int row, int schema, nome.Port.Cells children, byte[] font, nome.Port.Cells ctx, int size, int compact, int cramped, int face, byte[][] faces, nome.Port.Cells boxes, nome.Port.Cells glyphs, nome.Port.Cells unicode, int initialMode) {
+        int n = nome.Port.CellsLen(children);
+        int expected = 2;
+        if ((schema == 6) || (schema == 9)) {
+            expected = 3;
+        }
+        if ((schema == 0) || ((schema != 2) && (n != expected))) {
+            return MlRow(nodes, text, el, row, children, boxes, glyphs, initialMode);
+        }
+        int @base = row;
+        int sub = -1;
+        int sup = -1;
+        int w = 0;
+        int a = 0;
+        int d = 0;
+        int ic = 0;
+        int fl = 128;
+        int l = 0;
+        int r = 0;
+        int mode = initialMode;
+        int bx = 0;
+        int sx = 0;
+        int sy = 0;
+        int tx = 0;
+        int ty = 0;
+        int i = 0;
+        while (i < n) {
+            mode |= MlAt(boxes, nome.Port.CellsAt(children, i), 9);
+            i += 1;
+        }
+        if (schema == 2) {
+            MlRow(nodes, text, el, row, children, boxes, glyphs, mode);
+            mode = MlAt(boxes, row, 9);
+        } else {
+            @base = nome.Port.CellsAt(children, 0);
+        }
+        if ((schema == 4) || ((schema == 6) || ((schema == 7) || (schema == 9)))) {
+            sub = nome.Port.CellsAt(children, 1);
+        }
+        if ((schema == 5) || (schema == 8)) {
+            sup = nome.Port.CellsAt(children, 1);
+        }
+        if ((schema == 6) || (schema == 9)) {
+            sup = nome.Port.CellsAt(children, 2);
+        }
+        if (MlCore(nodes, text, el, 0) >= 0) {
+            fl |= MlAt(boxes, @base, 6);
+            l = MlAt(boxes, @base, 7);
+            r = MlAt(boxes, @base, 8);
+            MlStripSpace(boxes, @base, glyphs);
+        }
+        w = MlAt(boxes, @base, 1);
+        a = MlAt(boxes, @base, 2);
+        d = MlAt(boxes, @base, 3);
+        if (schema == 1) {
+            int den = nome.Port.CellsAt(children, 1);
+            nome.Port.Cells shifts = nome.Port.NewCells();
+            int defaultRule = MlConstant(font, ctx, 38, size);
+            int rule = 0;
+            int axis = MlConstant(font, ctx, 5, size);
+            rule = MlLengthAttr(nodes, attrs, text, el, Mathdata.MnLinethickness(), defaultRule, defaultRule, font);
+            nome.Port.Bytes rawRule = nome.Port.NewBytes();
+            if (MlAttrText(nodes, attrs, text, el, Mathdata.MnLinethickness(), rawRule) == 1) {
+                byte[] rb = nome.Port.BytesBlob(rawRule);
+                int rn = nome.Port.BlobLen(rb);
+                if (rn > 0) {
+                    if (nome.Port.BlobU8(rb, rn - 1) != 37) {
+                        rule = MlFontLength(rb, size, defaultRule, font);
+                    }
+                }
+            }
+            if (rule < 0) {
+                rule = 0;
+            }
+            w = MlMax(w + MlAt(boxes, @base, 5), MlAt(boxes, den, 1) + MlAt(boxes, den, 5));
+            MlFractionShifts(font, ctx, size, compact, rule, d, MlAt(boxes, den, 2), shifts);
+            int up = nome.Port.CellsAt(shifts, 0);
+            int down = nome.Port.CellsAt(shifts, 1);
+            bx = 64 + ((w - (MlAt(boxes, @base, 1) + MlAt(boxes, @base, 5))) / 2);
+            sx = 64 + ((w - (MlAt(boxes, den, 1) + MlAt(boxes, den, 5))) / 2);
+            MlMoveBox(boxes, @base, glyphs, bx, 0 - up);
+            MlMoveBox(boxes, den, glyphs, sx, down);
+            a = MlMax(up + a, MlAt(boxes, den, 2) - down);
+            d = MlMax(0, MlMax(d - up, MlAt(boxes, den, 3) + down));
+            if (rule > 0) {
+                a = MlMax(a, axis + ((rule + 1) / 2));
+                d = MlMax(d, (rule / 2) - axis);
+                MlRule(glyphs, el, 64, 0 - (axis + ((rule + 1) / 2)), w, rule);
+            }
+            w += 128;
+        }
+        if ((schema == 2) || (schema == 3)) {
+            w += MlAt(boxes, @base, 5);
+            int em = MlEm(font);
+            int radical = Cmap.GlyphFor(font, 8730);
+            int gapIndex = 50;
+            int rule = MlConstant(font, ctx, 51, size);
+            int extra = MlConstant(font, ctx, 52, size);
+            if (compact == 1) {
+                gapIndex = 49;
+            }
+            int gap = MlConstant(font, ctx, gapIndex, size);
+            int target = MlRadicalTarget(font, ctx, size, compact, a, d);
+            int selected = MlVariant(font, ctx, radical, size, target, 0);
+            int ga = MlAscent(font, selected, em, size);
+            int gd = MlDescender(font, selected, em, size);
+            int rw = Lu.LuScale(Metrics.Advance(font, selected), size, em);
+            int offset = 0;
+            int radicalTop = 0;
+            a = MlMax(a, (a + gap) + (rule + extra));
+            d = MlMax(d, ((ga + gd) + extra) - a);
+            radicalTop = a - extra;
+            if (radical == 0) {
+                mode |= 2;
+            }
+            if ((ga + gd) < target) {
+                mode |= 4;
+            }
+            if (schema == 3) {
+                int degree = nome.Port.CellsAt(children, 1);
+                int before = MlMax(0, MlConstant(font, ctx, 53, size));
+                int after = MlMax(0 - MlAt(boxes, degree, 1), MlConstant(font, ctx, 54, size));
+                int raise = Lu.LuScale(a + d, MlConstant(font, ctx, 55, size), 10000);
+                int degreeY = (d - raise) - MlAt(boxes, degree, 3);
+                offset = (before + MlAt(boxes, degree, 1)) + after;
+                MlMoveBox(boxes, degree, glyphs, before, degreeY);
+                a = MlMax(a, MlAt(boxes, degree, 2) - degreeY);
+                d = MlMax(d, MlAt(boxes, degree, 3) + degreeY);
+            }
+            MlMoveBox(boxes, @base, glyphs, offset + rw, 0);
+            MlRule(glyphs, el, offset + rw, 0 - radicalTop, w, rule);
+            int key = selected + ((face + 1) * 65536);
+            nome.Port.CellsPush(glyphs, el);
+            nome.Port.CellsPush(glyphs, key);
+            nome.Port.CellsPush(glyphs, size);
+            nome.Port.CellsPush(glyphs, offset);
+            nome.Port.CellsPush(glyphs, ga - radicalTop);
+            nome.Port.CellsPush(glyphs, 8730);
+            nome.Port.CellsPush(glyphs, face);
+            MlUnicode(unicode, key, 8730);
+            w = (w + rw) + offset;
+        }
+        if (schema >= 4) {
+            int baseFlags = MlAt(boxes, @base, 6);
+            int baseItalic = MlCoreItalic(faces, nodes, text, boxes, glyphs, @base);
+            int limits = 0;
+            int subA = 0;
+            int supD = 0;
+            int haveSub = 0;
+            int haveSup = 0;
+            if (sub >= 0) {
+                haveSub = 1;
+                subA = MlAt(boxes, sub, 2);
+                MlStripSpace(boxes, sub, glyphs);
+            }
+            if (sup >= 0) {
+                haveSup = 1;
+                supD = MlAt(boxes, sup, 3);
+                MlStripSpace(boxes, sup, glyphs);
+            }
+            if (schema >= 7) {
+                if ((compact == 0) || ((baseFlags & 8) == 0)) {
+                    limits = 1;
+                }
+            }
+            if (limits == 0) {
+                nome.Port.Cells shifts = nome.Port.NewCells();
+                int subIc = 0;
+                int supIc = baseItalic;
+                if ((baseFlags & 68) != 0) {
+                    if ((baseFlags & 68) == 68) {
+                        subIc = supIc;
+                        supIc = 0;
+                    }
+                }
+                MlScriptShifts(font, ctx, size, cramped, a, d, subA, supD, haveSub, haveSup, shifts);
+                sy = nome.Port.CellsAt(shifts, 0);
+                ty = 0 - nome.Port.CellsAt(shifts, 1);
+                if (sub >= 0) {
+                    sx = (w - subIc) + MlScriptKern(faces, boxes, glyphs, @base, sub, sy, 0);
+                    w = MlMax(w, sx + MlAt(boxes, sub, 1));
+                }
+                if (sup >= 0) {
+                    tx = (MlAt(boxes, @base, 1) + supIc) + MlScriptKern(faces, boxes, glyphs, @base, sup, 0 - ty, 1);
+                    w = MlMax(w, tx + MlAt(boxes, sup, 1));
+                }
+                w += MlConstant(font, ctx, 17, size);
+            } else {
+                int largeIc = 0;
+                int minX = 0;
+                int maxX = w;
+                int overExtra = 0;
+                int underExtra = 0;
+                if ((baseFlags & 68) == 68) {
+                    largeIc = baseItalic;
+                }
+                if (sub >= 0) {
+                    MlStretchInline(faces, boxes, sub, glyphs, unicode, w);
+                }
+                if (sup >= 0) {
+                    MlStretchInline(faces, boxes, sup, glyphs, unicode, w);
+                }
+                if (sub >= 0) {
+                    int sw = MlAt(boxes, sub, 1);
+                    int shift = 0;
+                    sx = ((w - sw) - largeIc) / 2;
+                    int accent = Mathdata.MdAttrIs(nodes, attrs, text, el, Mathdata.MnAccentunder(), Mathdata.MnTrue());
+                    int ink = MlAt(boxes, sub, 2);
+                    shift = MlLimitShift(font, ctx, size, baseFlags, 0, accent, a, ink);
+                    if (((baseFlags & 68) != 68) && ((baseFlags & 321) != 321)) {
+                        underExtra = MlConstant(font, ctx, 48, size);
+                    }
+                    sy = d + shift;
+                    minX = MlMin(minX, sx);
+                    maxX = MlMax(maxX, sx + sw);
+                }
+                if (sup >= 0) {
+                    int tw = MlAt(boxes, sup, 1);
+                    int shift = 0;
+                    tx = (MlAt(boxes, @base, 12) - MlAt(boxes, sup, 12)) + (largeIc / 2);
+                    int accentOver = Mathdata.MdAttrIs(nodes, attrs, text, el, Mathdata.MnAccent(), Mathdata.MnTrue());
+                    int overInk = MlAt(boxes, sup, 3);
+                    shift = MlLimitShift(font, ctx, size, baseFlags, 1, accentOver, a, overInk);
+                    if (((baseFlags & 68) != 68) && ((baseFlags & 321) != 321)) {
+                        overExtra = MlConstant(font, ctx, 45, size);
+                    }
+                    ty = 0 - (a + shift);
+                    minX = MlMin(minX, tx);
+                    maxX = MlMax(maxX, tx + tw);
+                }
+                bx = 0 - minX;
+                sx += bx;
+                tx += bx;
+                w = maxX - minX;
+                if (sub >= 0) {
+                    d = MlMax(d, (sy + MlAt(boxes, sub, 3)) + underExtra);
+                }
+                if (sup >= 0) {
+                    a = MlMax(a, (MlAt(boxes, sup, 2) - ty) + overExtra);
+                }
+            }
+            MlMoveBox(boxes, @base, glyphs, bx, 0);
+            if (sub >= 0) {
+                MlMoveBox(boxes, sub, glyphs, sx, sy);
+                a = MlMax(a, MlAt(boxes, sub, 2) - sy);
+                d = MlMax(d, MlAt(boxes, sub, 3) + sy);
+            }
+            if (sup >= 0) {
+                MlMoveBox(boxes, sup, glyphs, tx, ty);
+                a = MlMax(a, MlAt(boxes, sup, 2) - ty);
+                d = MlMax(d, MlAt(boxes, sup, 3) + ty);
+            }
+        }
+        if (sub >= 0) {
+            mode |= MlAt(boxes, sub, 9);
+        }
+        if (sup >= 0) {
+            mode |= MlAt(boxes, sup, 9);
+        }
+        if ((w > 1200000000) || ((a > 1200000000) || (d > 1200000000))) {
+            return -1;
+        }
+        int end = nome.Port.CellsLen(glyphs);
+        MlMove(glyphs, MlAt(boxes, row, 10), end, l, 0);
+        MlPutBox(boxes, row, (w + l) + r, a, d, ic, fl, l, r, mode);
+        nome.Port.CellsSet(boxes, (row * 16) + 12, ((w + l) + r) / 2);
+        return 0;
+    }
+    internal static int MlWalk(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, byte[][] faces, nome.Port.Cells ff, nome.Port.Cells fnm, nome.Port.Cells ftx, nome.Port.Cells cover, nome.Port.Cells ranges, nome.Port.Cells memo, int el, int root, int size, int depth, int compact, int position, int count, int level, int increment, int cramped, int inheritSize, nome.Port.Cells boxes, nome.Port.Cells glyphs, nome.Port.Cells unicode) {
+        if ((level > 128) || (nome.Port.CellsLen(boxes) >= 262144)) {
             return -1;
         }
         if (Dom.NodeAt(nodes, el, Dom.NfNs()) != Dom.NsMathml()) {
@@ -482,14 +1157,14 @@ public static class Mathlayout {
         if (Dom.NodeAt(nodes, el, Dom.NfKind()) != Dom.NkElement()) {
             return -1;
         }
-        int row = nome.Port.CellsLen(boxes) / 10;
+        int row = nome.Port.CellsLen(boxes) / 16;
         int preferred = Textfaces.TfFaceOf(t, rows, nodes, ff, fnm, ftx, memo, el);
         int face = MlFont(faces, preferred);
         byte[] font = (faces)[face];
         nome.Port.Cells ctx = nome.Port.NewCells();
         int mode = 0;
         int usedSize = size;
-        int usedDepth = depth;
+        int usedDepth = depth + increment;
         int usedStyle = compact;
         int width = 0;
         int asc = 0;
@@ -502,11 +1177,13 @@ public static class Mathlayout {
         if (Otmath.OmOpen(font, ctx) == 0) {
             mode = 1;
         }
-        while (i < 10) {
+        while (i < 16) {
             nome.Port.CellsPush(boxes, 0);
             i += 1;
         }
-        nome.Port.CellsSet(boxes, row * 10, el);
+        nome.Port.CellsSet(boxes, row * 16, el);
+        nome.Port.CellsSet(boxes, (row * 16) + 10, nome.Port.CellsLen(glyphs));
+        nome.Port.CellsSet(boxes, (row * 16) + 13, -1);
         if (Mathdata.MdAttrIs(nodes, attrs, text, el, Mathdata.MnDisplaystyle(), Mathdata.MnTrue()) == 1) {
             usedStyle = 0;
         }
@@ -554,6 +1231,9 @@ public static class Mathlayout {
             usedDepth = 16;
         }
         usedSize = MlScaleDepth(size, depth, usedDepth, font, ctx);
+        if (inheritSize == 1) {
+            usedSize = size;
+        }
         int cssSize = Usedlen.UlFontSize(sizes, el, root);
         int parent = Dom.NodeAt(nodes, el, Dom.NfParent());
         if ((cssSize > 0) && (parent >= 0)) {
@@ -569,6 +1249,7 @@ public static class Mathlayout {
             nome.Port.Cells original = nome.Port.NewCells();
             int auto = 0;
             int c = 0;
+            int haveInk = 0;
             if (MlText(nodes, text, el, 0, cps) == 0) {
                 return -1;
             }
@@ -619,13 +1300,25 @@ public static class Mathlayout {
                     @explicit = 1;
                 }
                 int op = Mathoperators.MoLookupForm(cp, second, MlForm(nodes, attrs, text, el, position, count), @explicit);
-                flags = Mathoperators.MoValue(op, 5) | 64;
+                flags = (Mathoperators.MoValue(op, 5) | 64) | (256 * Mathoperators.MoValue(op, 6));
                 if (usedDepth == 0) {
                     left = Lu.LuScale(usedSize, Mathoperators.MoValue(op, 3), 18);
                     right = Lu.LuScale(usedSize, Mathoperators.MoValue(op, 4), 18);
                 }
                 left = MlOperatorSpace(nodes, attrs, text, el, Mathdata.MnLspace(), usedSize, left, font);
                 right = MlOperatorSpace(nodes, attrs, text, el, Mathdata.MnRspace(), usedSize, right, font);
+                if (Mathdata.MdAttrIs(nodes, attrs, text, el, Mathdata.MnStretchy(), Mathdata.MnTrue()) == 1) {
+                    flags |= 1;
+                }
+                if (Mathdata.MdAttrIs(nodes, attrs, text, el, Mathdata.MnStretchy(), Mathdata.MnFalse()) == 1) {
+                    flags -= flags & 1;
+                }
+                if (Mathdata.MdAttrIs(nodes, attrs, text, el, Mathdata.MnSymmetric(), Mathdata.MnTrue()) == 1) {
+                    flags |= 2;
+                }
+                if (Mathdata.MdAttrIs(nodes, attrs, text, el, Mathdata.MnSymmetric(), Mathdata.MnFalse()) == 1) {
+                    flags -= flags & 2;
+                }
                 if (Mathdata.MdAttrIs(nodes, attrs, text, el, Mathdata.MnLargeop(), Mathdata.MnTrue()) == 1) {
                     flags |= 4;
                 }
@@ -702,15 +1395,29 @@ public static class Mathlayout {
                     int g = Shape.ShGlyphAt(buf, k);
                     int x = Lu.LuAdd(width, Lu.LuScale(Shape.ShXOffsetAt(buf, k), usedSize, em));
                     int y = 0 - Lu.LuScale(Shape.ShYOffsetAt(buf, k), usedSize, em);
+                    int adv = Shape.ShAdvanceAt(buf, k);
+                    if (((flags & 4) == 4) && ((usedStyle == 0) && (nome.Port.CellsLen(cps) == 1))) {
+                        int displayMinimum = MlConstant(actual, ctx, 3, usedSize);
+                        g = MlVariant(actual, ctx, g, usedSize, displayMinimum, 0);
+                        adv = Metrics.Advance(actual, g);
+                        nome.Port.CellsSet(buf, k * 12, g);
+                        y = ((MlAscent(actual, g, em, usedSize) - MlDescender(actual, g, em, usedSize)) / 2) - MlConstant(actual, ctx, 5, usedSize);
+                    }
                     int top = MlAscent(actual, g, em, usedSize) - y;
                     int bottom = MlDescender(actual, g, em, usedSize) + y;
-                    if (top > asc) {
-                        asc = top;
-                    }
-                    if (bottom > desc) {
-                        desc = bottom;
-                    }
                     if (Shape.ShHiddenAt(buf, k) == 0) {
+                        if (haveInk == 0) {
+                            asc = top;
+                            desc = bottom;
+                            haveInk = 1;
+                        } else {
+                            if (top > asc) {
+                                asc = top;
+                            }
+                            if (bottom > desc) {
+                                desc = bottom;
+                            }
+                        }
                         nome.Port.CellsPush(glyphs, el);
                         nome.Port.CellsPush(glyphs, g + ((f + 1) * 65536));
                         nome.Port.CellsPush(glyphs, usedSize);
@@ -719,7 +1426,7 @@ public static class Mathlayout {
                         nome.Port.CellsPush(glyphs, nome.Port.CellsAt(cps, c + Shape.ShClusterAt(buf, k)));
                         nome.Port.CellsPush(glyphs, f);
                     }
-                    width = Lu.LuAdd(width, Lu.LuScale(Shape.ShAdvanceAt(buf, k), usedSize, em));
+                    width = Lu.LuAdd(width, Lu.LuScale(adv, usedSize, em));
                     if (f == face) {
                         italic = Lu.LuScale(Otmath.OmItalic(actual, ctx, g), usedSize, em);
                     }
@@ -752,80 +1459,121 @@ public static class Mathlayout {
             int child = Dom.NodeAt(nodes, el, Dom.NfFirst());
             int children = 0;
             int nth = 0;
-            int previousItalic = 0;
+            int elements = 0;
+            nome.Port.Cells childBoxes = nome.Port.NewCells();
+            int schema = MlSchema(nodes, text, el);
             while (child >= 0) {
                 if ((Dom.NodeAt(nodes, child, Dom.NfKind()) == Dom.NkElement()) && (Dom.NodeAt(nodes, child, Dom.NfNs()) == Dom.NsMathml())) {
+                    elements += 1;
                     if (MlSpaceLike(nodes, text, child, 0) == 0) {
                         children += 1;
                     }
                 }
                 child = Dom.NodeAt(nodes, child, Dom.NfNext());
             }
-            if ((Mathdata.MdKind(nodes, text, el, Mathdata.MnMrow()) == 0) && (Mathdata.MdMath(nodes, el) == 0)) {
+            if ((schema == 0) && ((Mathdata.MdKind(nodes, text, el, Mathdata.MnMrow()) == 0) && ((Mathdata.MdKind(nodes, text, el, Mathdata.MnMstyle()) == 0) && (Mathdata.MdMath(nodes, el) == 0)))) {
                 mode |= 4;
             }
             child = Dom.NodeAt(nodes, el, Dom.NfFirst());
+            i = 0;
             while (child >= 0) {
                 if (Dom.NodeAt(nodes, child, Dom.NfKind()) == Dom.NkElement()) {
-                    int start = nome.Port.CellsLen(glyphs);
                     int childPosition = nth;
                     int childCount = children;
-                    if (children == 1) {
+                    int addDepth = 0;
+                    int childStyle = usedStyle;
+                    int childCramped = cramped;
+                    int childInheritSize = 0;
+                    if ((children == 1) || (((schema == 1) || (schema >= 4)) && (i == 0))) {
                         childPosition = position;
                         childCount = count;
                     }
-                    int cb = MlWalk(nodes, attrs, text, t, rows, sizes, faces, ff, fnm, ftx, cover, ranges, memo, child, root, usedSize, usedDepth, usedStyle, childPosition, childCount, level + 1, boxes, glyphs, unicode);
-                    int move = start;
-                    int slanted = 0;
+                    if (schema == 1) {
+                        addDepth = usedStyle;
+                        childStyle = 1;
+                        if (i == 1) {
+                            childCramped = 1;
+                        }
+                    }
+                    if ((schema == 2) || (schema == 3)) {
+                        childCramped = 1;
+                    }
+                    if ((schema == 3) && (i > 0)) {
+                        addDepth = 2;
+                        childStyle = 1;
+                    }
+                    if ((schema >= 4) && (i > 0)) {
+                        addDepth = 1;
+                        childStyle = 1;
+                        if ((schema == 4) || ((schema == 6) && (i == 1))) {
+                            childCramped = 1;
+                        }
+                        if (((schema == 7) || (schema == 9)) && (i == 1)) {
+                            if (Mathdata.MdAttrIs(nodes, attrs, text, el, Mathdata.MnAccentunder(), Mathdata.MnTrue()) == 1) {
+                                childInheritSize = 1;
+                            }
+                        }
+                        if (((schema == 8) && (i == 1)) || ((schema == 9) && (i == 2))) {
+                            if (Mathdata.MdAttrIs(nodes, attrs, text, el, Mathdata.MnAccent(), Mathdata.MnTrue()) == 1) {
+                                childInheritSize = 1;
+                            }
+                        }
+                    }
+                    if (((schema == 8) || (schema == 9)) && (i == 0)) {
+                        if (Mathdata.MdAttrIs(nodes, attrs, text, el, Mathdata.MnAccent(), Mathdata.MnTrue()) == 1) {
+                            childCramped = 1;
+                        }
+                    }
+                    int cb = MlWalk(nodes, attrs, text, t, rows, sizes, faces, ff, fnm, ftx, cover, ranges, memo, child, root, usedSize, usedDepth, childStyle, childPosition, childCount, level + 1, addDepth, childCramped, childInheritSize, boxes, glyphs, unicode);
                     if (cb < 0) {
                         return -1;
                     }
-                    if (cb >= 0) {
-                        if ((MlAt(boxes, cb, 5) != 0) && ((MlAt(boxes, cb, 6) & 64) == 0)) {
-                            slanted = 1;
-                        }
-                        if (slanted == 0) {
-                            width = Lu.LuAdd(width, previousItalic);
-                        }
-                        while (move < nome.Port.CellsLen(glyphs)) {
-                            int moved = Lu.LuAdd(nome.Port.CellsAt(glyphs, move + 3), width);
-                            nome.Port.CellsSet(glyphs, move + 3, moved);
-                            move += 7;
-                        }
-                        width = Lu.LuAdd(width, MlAt(boxes, cb, 1));
-                        if (MlAt(boxes, cb, 2) > asc) {
-                            asc = MlAt(boxes, cb, 2);
-                        }
-                        if (MlAt(boxes, cb, 3) > desc) {
-                            desc = MlAt(boxes, cb, 3);
-                        }
-                        if (slanted == 1) {
-                            previousItalic = MlAt(boxes, cb, 5);
-                        } else {
-                            previousItalic = 0;
-                        }
-                        italic = previousItalic;
-                        if ((children == 1) && ((MlAt(boxes, cb, 6) & 64) != 0)) {
-                            flags = MlAt(boxes, cb, 6);
-                        }
-                        mode |= MlAt(boxes, cb, 9);
-                        if (MlSpaceLike(nodes, text, child, 0) == 0) {
-                            nth += 1;
-                        }
+                    nome.Port.CellsPush(childBoxes, cb);
+                    if (MlSpaceLike(nodes, text, child, 0) == 0) {
+                        nth += 1;
                     }
+                    i += 1;
                 }
                 child = Dom.NodeAt(nodes, child, Dom.NfNext());
             }
+            nome.Port.CellsSet(boxes, (row * 16) + 11, nome.Port.CellsLen(glyphs));
+            if (MlCompose(nodes, attrs, text, el, row, schema, childBoxes, font, ctx, usedSize, usedStyle, cramped, face, faces, boxes, glyphs, unicode, mode) < 0) {
+                return -1;
+            }
+            width = MlAt(boxes, row, 1);
+            asc = MlAt(boxes, row, 2);
+            desc = MlAt(boxes, row, 3);
+            italic = MlAt(boxes, row, 5);
+            flags = MlAt(boxes, row, 6);
+            left = MlAt(boxes, row, 7);
+            right = MlAt(boxes, row, 8);
+            mode = MlAt(boxes, row, 9);
         }
-        nome.Port.CellsSet(boxes, (row * 10) + 1, width);
-        nome.Port.CellsSet(boxes, (row * 10) + 2, asc);
-        nome.Port.CellsSet(boxes, (row * 10) + 3, desc);
-        nome.Port.CellsSet(boxes, (row * 10) + 4, asc);
-        nome.Port.CellsSet(boxes, (row * 10) + 5, italic);
-        nome.Port.CellsSet(boxes, (row * 10) + 6, flags);
-        nome.Port.CellsSet(boxes, (row * 10) + 7, left);
-        nome.Port.CellsSet(boxes, (row * 10) + 8, right);
-        nome.Port.CellsSet(boxes, (row * 10) + 9, mode);
+        nome.Port.CellsSet(boxes, (row * 16) + 1, width);
+        nome.Port.CellsSet(boxes, (row * 16) + 2, asc);
+        nome.Port.CellsSet(boxes, (row * 16) + 3, desc);
+        nome.Port.CellsSet(boxes, (row * 16) + 4, asc);
+        nome.Port.CellsSet(boxes, (row * 16) + 5, italic);
+        nome.Port.CellsSet(boxes, (row * 16) + 6, flags);
+        nome.Port.CellsSet(boxes, (row * 16) + 7, left);
+        nome.Port.CellsSet(boxes, (row * 16) + 8, right);
+        nome.Port.CellsSet(boxes, (row * 16) + 9, mode);
+        nome.Port.CellsSet(boxes, (row * 16) + 11, nome.Port.CellsLen(glyphs));
+        nome.Port.CellsSet(boxes, (row * 16) + 14, usedSize);
+        nome.Port.CellsSet(boxes, (row * 16) + 15, cramped);
+        if (nome.Port.CellsLen(glyphs) == (MlAt(boxes, row, 10) + 7)) {
+            int single = MlAt(boxes, row, 10);
+            if (nome.Port.CellsAt(glyphs, single + 1) >= 0) {
+                byte[] sf = (faces)[nome.Port.CellsAt(glyphs, single + 6)];
+                nome.Port.Cells sc = nome.Port.NewCells();
+                int sg = nome.Port.CellsAt(glyphs, single + 1) % 65536;
+                Otmath.OmOpen(sf, sc);
+                nome.Port.CellsSet(boxes, (row * 16) + 13, single);
+                nome.Port.CellsSet(boxes, (row * 16) + 12, nome.Port.CellsAt(glyphs, single + 3) + MlAccent(sf, sc, sg, nome.Port.CellsAt(glyphs, single + 2)));
+            }
+        } else if (MlCore(nodes, text, el, 0) == -1) {
+            nome.Port.CellsSet(boxes, (row * 16) + 12, width / 2);
+        }
         return row;
     }
     public static int MlLayout(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, byte[][] faces, nome.Port.Cells ff, nome.Port.Cells fnm, nome.Port.Cells ftx, nome.Port.Cells cover, nome.Port.Cells ranges, nome.Port.Cells memo, int el, int root, int size, nome.Port.Cells boxes, nome.Port.Cells glyphs, nome.Port.Cells unicode) {
@@ -838,6 +1586,10 @@ public static class Mathlayout {
         if (Mathdata.MdAttrIs(nodes, attrs, text, el, Mathdata.MnDisplay(), Mathdata.MnBlock()) == 1) {
             compact = 0;
         }
-        return MlWalk(nodes, attrs, text, t, rows, sizes, faces, ff, fnm, ftx, cover, ranges, memo, el, root, size, 0, compact, 0, 1, 0, boxes, glyphs, unicode);
+        int result = MlWalk(nodes, attrs, text, t, rows, sizes, faces, ff, fnm, ftx, cover, ranges, memo, el, root, size, 0, compact, 0, 1, 0, 0, 0, 0, boxes, glyphs, unicode);
+        if (nome.Port.CellsLen(glyphs) > 114688) {
+            return -1;
+        }
+        return result;
     }
 }

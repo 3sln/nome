@@ -1,6 +1,6 @@
 // CDP controls one shared browser; fixture requests are restricted to one origin.
 import {writeFileSync} from 'node:fs';
-const [endpoint, url, output] = process.argv.slice(2);
+const [endpoint, url, output, mathMetricsOutput] = process.argv.slice(2);
 const origin=new URL(url).origin;
 if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(origin)) throw new Error('Expected isolated fixture origin');
 const timer = setTimeout(() => { console.error('Chrome document timeout'); process.exit(1); }, 60000);
@@ -45,6 +45,16 @@ try {
       [...document.fonts].every(face=>face.status==='loaded');
   })()`});
   if(ready.exceptionDetails || ready.result.value!==true) throw new Error('Font/image load failed');
+  if (mathMetricsOutput) {
+    const metrics=await call('Runtime.evaluate',{returnByValue:true,expression:`
+      [...document.querySelectorAll('math, math *')].map(e=>{
+        const s=getComputedStyle(e),r=e.getBoundingClientRect();
+        return {tag:e.tagName,text:e.textContent,size:s.fontSize,style:s.mathStyle,
+          depth:s.mathDepth,shift:s.mathShift,rect:{x:r.x,y:r.y,width:r.width,height:r.height}};
+      })`});
+    if(metrics.exceptionDetails) throw new Error('Math metric observation failed');
+    writeFileSync(mathMetricsOutput,JSON.stringify(metrics.result.value,null,2)+'\n');
+  }
   const pdf=await call('Page.printToPDF',{preferCSSPageSize:true,printBackground:true,displayHeaderFooter:false,
     scale:1,marginTop:0,marginBottom:0,marginLeft:0,marginRight:0});
   writeFileSync(output,Buffer.from(pdf.data,'base64'));

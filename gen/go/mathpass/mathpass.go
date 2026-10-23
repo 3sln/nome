@@ -9,7 +9,6 @@ import (
 	"nome/display"
 	"nome/displaylist"
 	"nome/dlbuild"
-	"nome/dom"
 	"nome/mathdata"
 	"nome/mathlayout"
 	"nome/paintfill"
@@ -62,10 +61,6 @@ func MpParagraph(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *
 	var ascent int32 = mathlayout.MlAt(math, 0, 2)
 	var descent int32 = mathlayout.MlAt(math, 0, 3)
 	var mode int32 = mathlayout.MlAt(math, 0, 9)
-	var mapping *port.Cells = port.NewCells()
-	var col *port.Cells = port.NewCells()
-	var colour int32 = 0
-	var i int32 = 0
 	var dx int32 = blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineStart())
 	var dy int32 = blocklayout.BmAt(model, box, blocklayout.BmEdgesBlockStart()) + ascent
 	if boxtree.BxAt(boxes, box, boxtree.BfOuter()) == display.OtInline() {
@@ -84,62 +79,31 @@ func MpParagraph(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *
 	port.CellsPush(heights, ascent+descent)
 	port.CellsPush(wrote, box)
 	port.CellsSet(texts, (box*dlbuild.TxStride())+9, -1156000-mode)
-	for i < dom.NodeCount(nodes) {
-		port.CellsPush(mapping, -1)
-		i += 1
-	}
-	i = 0
-	for i < boxtree.BxCount(boxes) {
-		var node int32 = boxtree.BxAt(boxes, i, boxtree.BfEl())
-		if node >= 0 {
-			if dom.NodeAt(nodes, node, dom.NfKind()) == dom.NkText() {
-				var p int32 = dom.NodeAt(nodes, node, dom.NfParent())
-				var depth int32 = 0
-				for (p >= 0) && (depth < 128) {
-					if port.CellsAt(mapping, p) < 0 {
-						port.CellsSet(mapping, p, i)
-					}
-					p = dom.NodeAt(nodes, p, dom.NfParent())
-					depth += 1
-				}
-			}
+	var at int32 = port.CellsLen(runs)
+	var g int32 = 0
+	var count int32 = 0
+	port.CellsPush(runs, 0)
+	for g < port.CellsLen(glyphs) {
+		var node int32 = port.CellsAt(glyphs, g)
+		var paint *port.Cells = port.NewCells()
+		if (paintfill.PfHidden(t, rows, nodes, node) == 0) && (paintfill.PfColour(t, rows, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), paint, node, usedtext.UsColor()) == 1) {
+			var word int32 = port.CellsAt(paint, 0)
+			count += 1
+			port.CellsPush(runs, node)
+			port.CellsPush(runs, port.CellsAt(glyphs, g+1))
+			port.CellsPush(runs, port.CellsAt(glyphs, g+2))
+			port.CellsPush(runs, dx+port.CellsAt(glyphs, g+3))
+			port.CellsPush(runs, dy+port.CellsAt(glyphs, g+4))
+			port.CellsPush(runs, port.CellsAt(glyphs, g+5))
+			port.CellsPush(runs, port.CellsAt(glyphs, g+6))
+			port.CellsPush(runs, word)
 		}
-		i += 1
+		g += 7
 	}
-	if paintfill.PfColour(t, rows, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), col, el, usedtext.UsColor()) == 1 {
-		colour = port.CellsAt(col, 0)
-	}
-	i = 0
-	for i < port.CellsLen(glyphs) {
-		var node int32 = port.CellsAt(glyphs, i)
-		var tb int32 = port.CellsAt(mapping, node)
-		var first int32 = i
-		var end int32 = i + 7
-		for (end < port.CellsLen(glyphs)) && (port.CellsAt(glyphs, end) == node) {
-			end += 7
-		}
-		if tb >= 0 {
-			var at int32 = port.CellsLen(runs)
-			var count int32 = (end - first) / 7
-			var row int32 = tb * dlbuild.TxStride()
-			var g int32 = first
-			port.CellsPush(runs, count)
-			for g < end {
-				port.CellsPush(runs, port.CellsAt(glyphs, g+1))
-				port.CellsPush(runs, dx+port.CellsAt(glyphs, g+3))
-				port.CellsPush(runs, dy+port.CellsAt(glyphs, g+4))
-				g += 7
-			}
-			port.CellsPush(wrote, tb)
-			port.CellsSet(texts, row, at)
-			port.CellsSet(texts, row+1, 1)
-			port.CellsSet(texts, row+2, port.CellsAt(glyphs, first+6))
-			port.CellsSet(texts, row+3, port.CellsAt(glyphs, first+2))
-			port.CellsSet(texts, row+4, displaylist.DlSrgb())
-			port.CellsSet(texts, row+5, colour)
-			port.CellsSet(texts, row+6, box)
-		}
-		i = end
-	}
+	port.CellsSet(runs, at, count)
+	port.CellsSet(texts, box*dlbuild.TxStride(), at)
+	port.CellsSet(texts, (box*dlbuild.TxStride())+1, 1)
+	port.CellsSet(texts, (box*dlbuild.TxStride())+2, -1157)
+	port.CellsSet(texts, (box*dlbuild.TxStride())+4, displaylist.DlSrgb())
 	return 1
 }

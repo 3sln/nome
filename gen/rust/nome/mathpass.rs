@@ -6,7 +6,6 @@ use crate::nome::boxtree::*;
 use crate::nome::display::*;
 use crate::nome::displaylist::*;
 use crate::nome::dlbuild::*;
-use crate::nome::dom::*;
 use crate::nome::mathdata::*;
 use crate::nome::mathlayout::*;
 use crate::nome::paintfill::*;
@@ -55,10 +54,6 @@ pub fn mp_paragraph(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cel
     let ascent: i32 = ml_at(math, 0, 2);
     let descent: i32 = ml_at(math, 0, 3);
     let mode: i32 = ml_at(math, 0, 9);
-    let mapping: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let col: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let mut colour: i32 = 0;
-    let mut i: i32 = 0;
     let mut dx: i32 = bm_at(model, r#box, bm_edges_inline_start());
     let dy: i32 = bm_at(model, r#box, bm_edges_block_start()) + ascent;
     if bx_at(boxes, r#box, bf_outer()) == ot_inline() {
@@ -77,62 +72,31 @@ pub fn mp_paragraph(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cel
     crate::port::cells_push(heights, ascent + descent);
     crate::port::cells_push(wrote, r#box);
     crate::port::cells_set(texts, (r#box * tx_stride()) + 9, -1156000 - mode);
-    while i < node_count(nodes) {
-        crate::port::cells_push(mapping, -1);
-        i += 1;
-    }
-    i = 0;
-    while i < bx_count(boxes) {
-        let node: i32 = bx_at(boxes, i, bf_el());
-        if node >= 0 {
-            if node_at(nodes, node, nf_kind()) == nk_text() {
-                let mut p: i32 = node_at(nodes, node, nf_parent());
-                let mut depth: i32 = 0;
-                while (p >= 0) && (depth < 128) {
-                    if crate::port::cells_at(mapping, p) < 0 {
-                        crate::port::cells_set(mapping, p, i);
-                    }
-                    p = node_at(nodes, p, nf_parent());
-                    depth += 1;
-                }
-            }
+    let at: i32 = crate::port::cells_len(runs);
+    let mut g: i32 = 0;
+    let mut count: i32 = 0;
+    crate::port::cells_push(runs, 0);
+    while g < crate::port::cells_len(glyphs) {
+        let node: i32 = crate::port::cells_at(glyphs, g);
+        let paint: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        if (pf_hidden(t, rows, nodes, node) == 0) && (pf_colour(t, rows, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), paint, node, us_color()) == 1) {
+            let word: i32 = crate::port::cells_at(paint, 0);
+            count += 1;
+            crate::port::cells_push(runs, node);
+            crate::port::cells_push(runs, crate::port::cells_at(glyphs, g + 1));
+            crate::port::cells_push(runs, crate::port::cells_at(glyphs, g + 2));
+            crate::port::cells_push(runs, dx + crate::port::cells_at(glyphs, g + 3));
+            crate::port::cells_push(runs, dy + crate::port::cells_at(glyphs, g + 4));
+            crate::port::cells_push(runs, crate::port::cells_at(glyphs, g + 5));
+            crate::port::cells_push(runs, crate::port::cells_at(glyphs, g + 6));
+            crate::port::cells_push(runs, word);
         }
-        i += 1;
+        g += 7;
     }
-    if pf_colour(t, rows, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), col, el, us_color()) == 1 {
-        colour = crate::port::cells_at(col, 0);
-    }
-    i = 0;
-    while i < crate::port::cells_len(glyphs) {
-        let node: i32 = crate::port::cells_at(glyphs, i);
-        let tb: i32 = crate::port::cells_at(mapping, node);
-        let first: i32 = i;
-        let mut end: i32 = i + 7;
-        while (end < crate::port::cells_len(glyphs)) && (crate::port::cells_at(glyphs, end) == node) {
-            end += 7;
-        }
-        if tb >= 0 {
-            let at: i32 = crate::port::cells_len(runs);
-            let count: i32 = (end - first) / 7;
-            let row: i32 = tb * tx_stride();
-            let mut g: i32 = first;
-            crate::port::cells_push(runs, count);
-            while g < end {
-                crate::port::cells_push(runs, crate::port::cells_at(glyphs, g + 1));
-                crate::port::cells_push(runs, dx + crate::port::cells_at(glyphs, g + 3));
-                crate::port::cells_push(runs, dy + crate::port::cells_at(glyphs, g + 4));
-                g += 7;
-            }
-            crate::port::cells_push(wrote, tb);
-            crate::port::cells_set(texts, row, at);
-            crate::port::cells_set(texts, row + 1, 1);
-            crate::port::cells_set(texts, row + 2, crate::port::cells_at(glyphs, first + 6));
-            crate::port::cells_set(texts, row + 3, crate::port::cells_at(glyphs, first + 2));
-            crate::port::cells_set(texts, row + 4, dl_srgb());
-            crate::port::cells_set(texts, row + 5, colour);
-            crate::port::cells_set(texts, row + 6, r#box);
-        }
-        i = end;
-    }
+    crate::port::cells_set(runs, at, count);
+    crate::port::cells_set(texts, r#box * tx_stride(), at);
+    crate::port::cells_set(texts, (r#box * tx_stride()) + 1, 1);
+    crate::port::cells_set(texts, (r#box * tx_stride()) + 2, -1157);
+    crate::port::cells_set(texts, (r#box * tx_stride()) + 4, dl_srgb());
     return 1;
 }

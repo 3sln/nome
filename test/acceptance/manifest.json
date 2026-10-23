@@ -1019,7 +1019,10 @@
           "max_mae": 0.025,
           "max_ink_diff": 0.2
         }
-      ]
+      ],
+      "manual_reference": "manual/report-math-formulas.html",
+      "manual_word_source": "manual/report-math-formulas-words.html",
+      "oracle_gap": "mathml-construction-metrics"
     },
     {
       "id": "report-math-matrices",
@@ -1064,6 +1067,10 @@
     },
     "svg-pattern-rasterization": {
       "reason": "Chrome 155 print rasterizes SVG patterns at 72 dpi. A vector expansion of the same cells is checked against live browser pixels before printing; original metrics remain recorded.",
+      "spec": "docs/research/svg-mathml.md"
+    },
+    "mathml-construction-metrics": {
+      "reason": "Chrome 155 differs from STIX MATH constants, italic corrections and accent attachment. Independent FontTools/HarfBuzz construction arithmetic supplies glyph/rule geometry and a separately pinned native text source for unmapped size variants; original Chrome scores remain recorded.",
       "spec": "docs/research/svg-mathml.md"
     }
   },

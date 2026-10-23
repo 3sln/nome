@@ -533,6 +533,45 @@ public static class Dlbuild {
         }
         return wrote;
     }
+    internal static int DbMath(nome.Port.Cells runs, int start, int x, int y, int space, nome.Port.Cells quad, nome.Port.Cells tape) {
+        int count = nome.Port.CellsAt(runs, start);
+        int i = 0;
+        int wrote = 0;
+        while (i < count) {
+            int r = (start + 1) + (i * 8);
+            int key = nome.Port.CellsAt(runs, r + 1);
+            int size = nome.Port.CellsAt(runs, r + 2);
+            int colour = nome.Port.CellsAt(runs, r + 7);
+            int end = i + 1;
+            if (key < 0) {
+                DbRect(quad, x + nome.Port.CellsAt(runs, r + 3), y + nome.Port.CellsAt(runs, r + 4), nome.Port.CellsAt(runs, r + 5), size);
+                Displaylist.DlPutFill(tape, Raster.RaNonzero(), space, colour, quad);
+            } else {
+                int gathering = 1;
+                while ((end < count) && (gathering == 1)) {
+                    int e = (start + 1) + (end * 8);
+                    if ((nome.Port.CellsAt(runs, e + 1) >= 0) && ((nome.Port.CellsAt(runs, e) == nome.Port.CellsAt(runs, r)) && ((nome.Port.CellsAt(runs, e + 2) == size) && ((nome.Port.CellsAt(runs, e + 6) == nome.Port.CellsAt(runs, r + 6)) && (nome.Port.CellsAt(runs, e + 7) == colour))))) {
+                        end += 1;
+                    } else {
+                        gathering = 0;
+                    }
+                }
+                nome.Port.CellsDrop(quad, 0);
+                int g = i;
+                while (g < end) {
+                    int at = (start + 1) + (g * 8);
+                    nome.Port.CellsPush(quad, nome.Port.CellsAt(runs, at + 1) % 65536);
+                    nome.Port.CellsPush(quad, x + nome.Port.CellsAt(runs, at + 3));
+                    nome.Port.CellsPush(quad, y + nome.Port.CellsAt(runs, at + 4));
+                    g += 1;
+                }
+                Displaylist.DlPutGlyphs(tape, nome.Port.CellsAt(runs, r + 6), size, space, colour, quad);
+            }
+            wrote += 1;
+            i = end;
+        }
+        return wrote;
+    }
     internal static int DbGlyphs(nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells windows, int p, int box, int x, int y0, nome.Port.Cells quad, nome.Port.Cells tape) {
         x += Round.RdLwInline(windows, p);
         // One box's text, as one glyph run per line. Answers how many
@@ -558,6 +597,9 @@ public static class Dlbuild {
         int y = y0 + Round.RdLwAt(windows, p, Round.RdLwShift());
         if (space == BgNone()) {
             return 0;
+        }
+        if (TxFont(texts, box) == -1157) {
+            return DbMath(runs, TxRunsAt(texts, box), x, y, space, quad, tape);
         }
         int lines = TxLines(texts, box);
         int font = TxFont(texts, box);

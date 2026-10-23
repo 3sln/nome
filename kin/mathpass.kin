@@ -2,14 +2,13 @@
 (ns nome.mathpass
  (:require [nome.lang :refer [I32 Blob Blobs Cells new-cells]]
            [nome.port :refer [cells-at cells-len cells-push cells-set]]
-           [nome.dom :refer [node-at node-count nf-kind nk-text nf-parent]]
-           [nome.boxtree :refer [bx-at bx-count bf-el bf-outer]]
+           [nome.boxtree :refer [bx-at bf-el bf-outer]]
            [nome.display :refer [ot-inline]]
            [nome.mathdata :refer [md-math]]
            [nome.mathlayout :refer [ml-layout ml-at]]
            [nome.usedlen :refer [ul-font-size]]
            [nome.usedtext :refer [us-color]]
-           [nome.paintfill :refer [pf-colour]]
+           [nome.paintfill :refer [pf-colour pf-hidden]]
            [nome.blocklayout :refer [bm-at bm-stride bm-inline-size bm-block-size bm-set-baselines bm-edges-inline-start bm-edges-block-start]]
            [nome.dlbuild :refer [tx-stride]]
            [nome.displaylist :refer [dl-srgb]]
@@ -37,8 +36,7 @@
         (if (== (bx-at boxes box (bf-outer)) (ot-inline)) (cells-set model (+ (* box (bm-stride)) (bm-inline-size)) 0))
         (cells-set model (+ (* box (bm-stride)) (bm-block-size)) 0) (return 1)))
    (let [^I32 width (+ (ml-at math 0 1) (ml-at math 0 5)) ^I32 ascent (ml-at math 0 2) ^I32 descent (ml-at math 0 3)
-         ^I32 mode (ml-at math 0 9) ^Cells mapping (new-cells) ^Cells col (new-cells)
-         ^:mut ^I32 colour 0 ^:mut ^I32 i 0 ^:mut ^I32 dx (bm-at model box (bm-edges-inline-start))
+         ^I32 mode (ml-at math 0 9) ^:mut ^I32 dx (bm-at model box (bm-edges-inline-start))
          ^I32 dy (+ (bm-at model box (bm-edges-block-start)) ascent)]
     (if (== (bx-at boxes box (bf-outer)) (ot-inline))
      (cells-set model (+ (* box (bm-stride)) (bm-inline-size)) width)
@@ -51,32 +49,21 @@
     ;; ml-layout mode bits (1 no MATH, 2 missing glyph, 4 future construction).
     (cells-push wrote box)
     (cells-set texts (+ (* box (tx-stride)) 9) (- -1156000 mode))
-    (while (< i (node-count nodes)) (do (cells-push mapping -1) (set i (+ i 1))))
-    (set i 0)
-    (while (< i (bx-count boxes))
-     (let [^I32 node (bx-at boxes i (bf-el))]
-      (if (>= node 0)
-       (if (== (node-at nodes node (nf-kind)) (nk-text))
-        (let [^:mut ^I32 p (node-at nodes node (nf-parent)) ^:mut ^I32 depth 0]
-         (while (and (>= p 0) (< depth 128))
-          (do (if (< (cells-at mapping p) 0) (cells-set mapping p i))
-              (set p (node-at nodes p (nf-parent))) (set depth (+ depth 1)))))))
-      (set i (+ i 1))))
-    (if (== (pf-colour t rows (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) col el (us-color)) 1) (set colour (cells-at col 0)))
-    (set i 0)
-    (while (< i (cells-len glyphs))
-     (let [^I32 node (cells-at glyphs i) ^I32 tb (cells-at mapping node) ^I32 first i ^:mut ^I32 end (+ i 7)]
-      (while (and (< end (cells-len glyphs)) (== (cells-at glyphs end) node)) (set end (+ end 7)))
-      (if (>= tb 0)
-       (let [^I32 at (cells-len runs) ^I32 count (quot (- end first) 7) ^I32 row (* tb (tx-stride)) ^:mut ^I32 g first]
-        (cells-push runs count)
-        (while (< g end)
-         (do (cells-push runs (cells-at glyphs (+ g 1))) (cells-push runs (+ dx (cells-at glyphs (+ g 3))))
-             (cells-push runs (+ dy (cells-at glyphs (+ g 4))))
-             (set g (+ g 7))))
-        (cells-push wrote tb)
-        (cells-set texts row at) (cells-set texts (+ row 1) 1) (cells-set texts (+ row 2) (cells-at glyphs (+ first 6)))
-        (cells-set texts (+ row 3) (cells-at glyphs (+ first 2))) (cells-set texts (+ row 4) (dl-srgb))
-        (cells-set texts (+ row 5) colour) (cells-set texts (+ row 6) box)))
-      (set i end)))
-    (return 1)))))
+    ;; Resolved constructions carry several font sizes plus native rules.
+    ;; One atomic Formula owns this paint; no descendant box is repainted.
+    (let [^I32 at (cells-len runs) ^:mut ^I32 g 0 ^:mut ^I32 count 0]
+     (cells-push runs 0)
+     (while (< g (cells-len glyphs))
+      (let [^I32 node (cells-at glyphs g) ^Cells paint (new-cells)]
+       (if (and (== (pf-hidden t rows nodes node) 0)
+                (== (pf-colour t rows (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) paint node (us-color)) 1))
+        (let [^I32 word (cells-at paint 0)]
+         (set count (+ count 1))
+         (cells-push runs node) (cells-push runs (cells-at glyphs (+ g 1))) (cells-push runs (cells-at glyphs (+ g 2)))
+         (cells-push runs (+ dx (cells-at glyphs (+ g 3)))) (cells-push runs (+ dy (cells-at glyphs (+ g 4))))
+         (cells-push runs (cells-at glyphs (+ g 5))) (cells-push runs (cells-at glyphs (+ g 6))) (cells-push runs word)))
+       (set g (+ g 7))))
+     (cells-set runs at count)
+     (cells-set texts (* box (tx-stride)) at) (cells-set texts (+ (* box (tx-stride)) 1) 1)
+     (cells-set texts (+ (* box (tx-stride)) 2) -1157) (cells-set texts (+ (* box (tx-stride)) 4) (dl-srgb))
+     (return 1))))))

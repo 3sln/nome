@@ -172,7 +172,7 @@
          :task (shell "kin/scripts/gates")}
   driver {:doc "One CLI, built twice: do the two arms answer the same bytes?"
           :task (apply shell "kin/scripts/driver" *command-line-args*)}
-  mathml {:doc "MathML foundations: pinned STIX, four-host native text, Chrome and Formula ownership."
+  mathml {:doc "MathML constructions: pinned STIX, four-host native text/rules, Chrome and Formula ownership."
           :task (apply shell "kin/scripts/mathml" *command-line-args*)}
   svginput {:doc "Production SVG images, four-host identity, native Forms and pinned Chrome regions."
             :task (apply shell "kin/scripts/svginput" *command-line-args*)}

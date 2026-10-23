@@ -1806,3 +1806,161 @@ floor throughout. Task-owned downloads, browser package/profiles, frozen
 builds, audit/benchmark outputs and temporary helper sources are removed after
 recording evidence; bounded nome caches keep their existing policy. Other
 projects' files and processes remain untouched.
+
+## Slice 11: native fractions, radicals, scripts and limits (D1157)
+
+`mathlayout` now composes fractions, square/indexed roots, sub/sup pairs and
+under/over limits directly in kin. Mathematical boxes retain their glyph
+interval, accent attachment, single-glyph identity, used size and cramped
+shift. Resolved rules use the same translation intervals as glyphs, so nested
+fractions and radicals move with their containing boxes. `mathpass` prepares
+one atomic Formula paint record with each glyph's face, size and color;
+`dlbuild` emits native embedded text and filled rules. Math roots receive an
+atomic paint-content step, including empty square roots, without relying on a
+descendant text box. Visibility and transparent colors suppress paint while
+preserving layout. Native hosts are unchanged.
+
+Fractions use the numerator/denominator shifts and minimum gaps for their
+normal or compact style, with the rule centered on AxisHeight. Percentage
+`linethickness` resolves against FractionRuleThickness; absolute and font
+relative lengths resolve against the fraction, invalid values retain the
+font default, and negative lengths become zero. Zero rules use the Stack
+constants and divide any missing gap between the two shifts without losing an
+odd LU. The Core 1px inline padding is retained. Core does not define
+`numalign` or `denomalign`; both remain centered and the legacy attributes
+have no effect. Fraction children become compact; their depth increases only
+when the parent was already compact. Denominators and radical bases use
+cramped superscript shifts, independently of compact/display style.
+[MathML Core fractions](https://www.w3.org/TR/mathml-core/#fractions-mfrac).
+
+Radicals choose the smallest sufficient real MATH vertical variant, falling
+back to the largest available size. Target height includes the base's ink,
+style-specific radical gap and rule thickness. Extra ascender, base alignment,
+overbar position and surd baseline use the font constants and glyph bounds.
+Indexed roots apply the clamped before/after degree kerns, an additional two
+math depths and RadicalDegreeBottomRaisePercent. The containing box can grow
+for a degree without moving the radical's overbar. An insufficient largest
+variant retains the observable unsupported-construction bit; extender
+assemblies remain Slice 12. Glyph outlines are never arbitrarily scaled.
+
+Scripts use the sub/super shift, ink clearance, baseline drop, paired-script
+gap and SpaceAfterScript constants. The two-stage paired-gap adjustment raises
+the superscript to its permitted bottom before moving the subscript. Automatic
+depth increases use STIX's 70% first and 55% second script scales; authored
+`scriptlevel` and `math-depth` override the automatic increment. Math kerns
+sample both contact heights in each participating glyph's own scale, then
+use the smaller sum of the corresponding corners, as specified by
+[OpenType MathKernInfo](https://learn.microsoft.com/en-us/typography/opentype/spec/math#mathkerninfo-table).
+Compound expressions retain the permitted zero-kern fallback.
+
+Compact movable limits use the same placement as sub/sup; display limits use
+UpperLimit/LowerLimit constants and large-operator italic corrections. Operator
+identity propagates through rows, fractions and scripted bases, including a
+wrapped integral's correction. Display large operators select MATH size
+variants. Non-operator under/over expressions use Underbar/Overbar gaps;
+`accent` and `accentunder` preserve parent font size, and accents use the font's
+top-accent attachments. Missing attachments use half the glyph advance with
+one final LU rounding. Simple horizontal accents select actual variants;
+compound horizontal stretch and assemblies remain Slice 12, with an observable
+coverage bit when the largest simple variant cannot cover its target. Invalid
+construction arities use row layout. Broader MathML CSS interactions and the
+remaining Core elements retain Slice 10's explicit conformance limits.
+
+### Independent construction oracle
+
+The original formula source, Chrome observations and tolerances are preserved.
+A live print-media DOM observation on pinned Chrome for Testing 155.0.8059.85
+shows an `msqrt` width of **198.484375px**, containing a **135.46875px** base and
+a **41.28125px** selected radical advance, leaving **21.734375px** unused on its
+right. The font independently gives advance **794** for the selected radical
+and **1212** for every assembly piece: `(1212 - 794) * 52 / 1000 = 21.736px`.
+Chrome reserves the preferred assembly width while painting the base radical.
+Core's used radical width is the selected glyph's advance; this distinction,
+plus the already recorded identifier corrections and accent attachment,
+accounts for the visible difference. Chrome still corroborates the display
+operator, script scaling and large-limit vertical layout; its complete DOM
+observations are retained in the new reference's proof metadata.
+
+`mathml-formulas-oracle.py` independently combines FontTools 4.55.3 glyph
+bounds/MATH data, HarfBuzz 14.3.1 token shaping, exact fractional arithmetic and
+the pinned Core dictionary. It imports no kin and reads no nome output. Only
+the fixed report vocabulary is admitted. Its positioned SVG is a browser
+reference artifact; production continues to receive the original MathML.
+The enlarged summation has no Unicode cmap entry, so its reference paint uses
+an independently obtained font outline. A separate native-text source at the
+same independently calculated origins provides the word-extraction reference.
+Both sources, the normalizer, font, dictionary and optional Chrome metric
+observer are fingerprinted. No text edit allowance is added.
+
+Regeneration is explicit:
+`kin/scripts/mathml-formulas-reference --regenerate`, with `NOME_CHROME` pointing
+to renderer 155.0.8059.85 and the pinned FontTools package on Python's path.
+Every earlier manual-reference JSON value and the complete original Chrome
+reference remain unchanged. The reference formula has advance **22736 LU**,
+ascent **5681 LU** and descent **3596 LU** at 52px. The new acceptance word-source
+path is also used by self-checking, and rejects a changed source checksum.
+
+### Slice 11 verification and measurements
+
+The resumed implementation was reviewed before integration. The final native
+engine is **1690/1690**, adding 34 production assertions; unit is **1079 laws
+in each Go/Rust/C#**, adding 17 laws over D1156. The laws derive fraction,
+radical, script, accent and limit dimensions from the pinned STIX constants.
+Three targeted compiled mutations were rerun under `.mutation-lock`: doubling
+the radical rule contribution, removing script math kerning, and disabling
+automatic script depth. Each failed its intended assertions. Sources were
+restored in `finally`, re-emitted, and complete unit and engine gates passed
+on the restored tree. No mutation lock or mutant source remains.
+
+All **64 core/affected/proof gates** pass, sequentially in the foreground under
+the brief's 900-second cap, with exit zero and no FAIL output. These are the
+same 64 gates listed for Slice 10, including the extended `mathml` proof.
+It checks eight native report PDFs (inline and constructions across four
+hosts) and twelve Formula profile PDFs (UA, PDF/A-2a, combined 2a+UA), with
+qpdf validity, native embedded text/rules, extraction and complete ParentTree
+ownership. Native hosts are unchanged. Post-commit drift precedes push.
+
+Acceptance self-check is **36/36**. Stored `bb acceptance --verify` reports
+**35 PASS / 1 remaining FAIL**, retaining every D1156 pass and adding
+`report-math-formulas`. Its independent reference passes with whole-page MAE
+**0.00245**, ink difference **0.1075**, and exact text. The original Chrome
+reference, all earlier manual-reference JSON entries, sources and thresholds
+are unchanged. Matrix output remains an explicit Slice 12 failure: whole-page
+MAE **0.01962**, ink difference **0.9532**, text difference **0.4762**.
+
+Frozen D1156 and final Slice 11 drivers compare **622 inputs per host**:
+415 previously tracked HTML documents, 200 generated small documents and seven
+books (3/6/12/24/48/96/192 chapters). All **620 unaffected PDFs are byte-identical
+in every host**. Only the original formula and matrix reports change; there
+are zero before/after cross-host differences. Java uses the same temporary
+read-only batch adapter described in Slice 10, invoking the production CLI
+entrypoint with a fresh Config/Engine per document. Go/Rust/C# use their frozen
+CLI drivers. The frozen final drivers include the final signed-ink and accent
+attachment fixes, rather than the earlier unfinished agent's stale build.
+
+The existing shared-process `svgfree.py` control compares D1156 and Slice 11
+Go libraries with one shared allocator, warm-up, and eleven alternating CPU
+pairs. All samples retain 211 pages / 4,412,487 bytes for 200 small documents
+and 385 pages / 2,901,953 bytes for book48.
+
+| Workload | Before min / median CPU-s (range) | After min / median CPU-s (range) | Median delta |
+|---|---|---|---|
+| Small | 2.462281 / 3.165297 (2.462281–3.213128) | 2.618431 / 3.200857 (2.618431–3.272413) | +1.12% |
+| Book48 | 4.127694 / 4.409481 (4.127694–4.678899) | 4.129711 / 4.289278 (4.129711–4.562250) | -2.73% |
+
+The small median increases 1.12% with overlapping ranges; the predeclared
+repeat trigger of +5% is not reached. These are loaded-machine observations,
+not a claimed speedup or proof of exactly zero cost. `bb bench-doc 48 3`
+completes with best total **4184.8 ms**, 18,922 elements / 2,901,953 bytes;
+its 11.96 CPU-second profile attributes 40.97% to Project and 42.47% to Emit.
+
+`bench/path10x/smalldocs.sh 200` also completes both native one-process arms
+and all 200 interleaved Chrome/Go/Rust jobs on the pinned Chrome for Testing
+155.0.8059.85. Native totals remain 211 pages / 4,412,487 bytes. Rust uses
+1.3170 CPU-s; Go uses 3.6948 harness wall-s / 3.090 child user+system CPU-s.
+Interleaved CPU totals are Chrome 14.570 s, Go 1.310 s, Rust 0.130 s;
+median/document is 70/10/0 ms. These per-process counters are quantized; zero
+Rust median does not mean zero work. Load averages fall from 12.24/11.18/9.68
+to 9.23/10.44/9.53. Disk remains above the 10 GiB stop floor throughout.
+Task-owned frozen drivers, measurements and supporting tools are retained only
+until the dependent Slice 12 comparison and then cleaned up.

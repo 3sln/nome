@@ -12,13 +12,13 @@ public final class Mathlayout {
         return Metrics.unitsPerEm(font);
     }
     public static int mlBoxStride() {
-        return 10;
+        return 16;
     }
     public static int mlGlyphStride() {
         return 7;
     }
     public static int mlAt(nome.Port.Cells boxes, int row, int field) {
-        return nome.Port.cellsAt(boxes, (row * 10) + field);
+        return nome.Port.cellsAt(boxes, (row * 16) + field);
     }
     public static int mlRootOf(nome.Port.Cells nodes, int el) {
         int at = el;
@@ -458,7 +458,7 @@ public final class Mathlayout {
         if ((Mathdata.mdKind(nodes, text, el, Mathdata.mnMspace()) == 1) || (Mathdata.mdKind(nodes, text, el, Mathdata.mnMtext()) == 1)) {
             return 1;
         }
-        if ((Mathdata.mdKind(nodes, text, el, Mathdata.mnMrow()) == 0) && (Mathdata.mdMath(nodes, el) == 0)) {
+        if ((Mathdata.mdKind(nodes, text, el, Mathdata.mnMrow()) == 0) && ((Mathdata.mdKind(nodes, text, el, Mathdata.mnMstyle()) == 0) && (Mathdata.mdMath(nodes, el) == 0))) {
             return 0;
         }
         int c = Dom.nodeAt(nodes, el, Dom.nfFirst());
@@ -472,8 +472,683 @@ public final class Mathlayout {
         }
         return 1;
     }
-    public static int mlWalk(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, byte[][] faces, nome.Port.Cells ff, nome.Port.Cells fnm, nome.Port.Cells ftx, nome.Port.Cells cover, nome.Port.Cells ranges, nome.Port.Cells memo, int el, int root, int size, int depth, int compact, int position, int count, int level, nome.Port.Cells boxes, nome.Port.Cells glyphs, nome.Port.Cells unicode) {
-        if ((level > 128) || (nome.Port.cellsLen(boxes) >= 163840)) {
+    public static int mlMax(int a, int b) {
+        if (a > b) {
+            return a;
+        }
+        return b;
+    }
+    public static int mlMin(int a, int b) {
+        if (a < b) {
+            return a;
+        }
+        return b;
+    }
+    public static int mlMove(nome.Port.Cells glyphs, int start, int end, int x, int y) {
+        int i = start;
+        while (i < end) {
+            int gx = Lu.luAdd(nome.Port.cellsAt(glyphs, i + 3), x);
+            int gy = Lu.luAdd(nome.Port.cellsAt(glyphs, i + 4), y);
+            nome.Port.cellsSet(glyphs, i + 3, gx);
+            nome.Port.cellsSet(glyphs, i + 4, gy);
+            i += 7;
+        }
+        return 0;
+    }
+    public static int mlMoveBox(nome.Port.Cells boxes, int row, nome.Port.Cells glyphs, int x, int y) {
+        return mlMove(glyphs, mlAt(boxes, row, 10), mlAt(boxes, row, 11), x, y);
+    }
+    public static int mlRule(nome.Port.Cells glyphs, int el, int x, int y, int width, int height) {
+        if ((width <= 0) || (height <= 0)) {
+            return 0;
+        }
+        nome.Port.cellsPush(glyphs, el);
+        nome.Port.cellsPush(glyphs, -1);
+        nome.Port.cellsPush(glyphs, height);
+        nome.Port.cellsPush(glyphs, x);
+        nome.Port.cellsPush(glyphs, y);
+        nome.Port.cellsPush(glyphs, width);
+        nome.Port.cellsPush(glyphs, -1);
+        return 0;
+    }
+    public static int mlVariant(byte[] font, nome.Port.Cells ctx, int glyph, int size, int target, int horizontal) {
+        nome.Port.Cells variants = nome.Port.newCells();
+        int em = mlEm(font);
+        int selected = glyph;
+        int i = 0;
+        int extent = mlAscent(font, glyph, em, size) + mlDescender(font, glyph, em, size);
+        if (horizontal == 1) {
+            extent = Lu.luScale(Metrics.advance(font, glyph), size, em);
+        }
+        if (extent >= target) {
+            return glyph;
+        }
+        Otmath.omVariants(font, ctx, glyph, horizontal, variants);
+        while (i < nome.Port.cellsLen(variants)) {
+            selected = nome.Port.cellsAt(variants, i);
+            if (Lu.luScale(nome.Port.cellsAt(variants, i + 1), size, em) >= target) {
+                return selected;
+            }
+            i += 2;
+        }
+        return selected;
+    }
+    public static int mlAccent(byte[] font, nome.Port.Cells ctx, int glyph, int size) {
+        int raw = Otmath.omAccent(font, ctx, glyph, 2147483647);
+        int em = mlEm(font);
+        if (raw == 2147483647) {
+            return Lu.luScale(Metrics.advance(font, glyph), size, em * 2);
+        }
+        return Lu.luScale(raw, size, em);
+    }
+    public static int mlStripSpace(nome.Port.Cells boxes, int row, nome.Port.Cells glyphs) {
+        int l = mlAt(boxes, row, 7);
+        int r = mlAt(boxes, row, 8);
+        int w = (mlAt(boxes, row, 1) - l) - r;
+        int anchor = mlAt(boxes, row, 12) - l;
+        mlMoveBox(boxes, row, glyphs, 0 - l, 0);
+        nome.Port.cellsSet(boxes, (row * 16) + 1, w);
+        nome.Port.cellsSet(boxes, (row * 16) + 12, anchor);
+        nome.Port.cellsSet(boxes, (row * 16) + 7, 0);
+        nome.Port.cellsSet(boxes, (row * 16) + 8, 0);
+        return 0;
+    }
+    public static int mlFractionShifts(byte[] font, nome.Port.Cells ctx, int size, int compact, int rule, int numDescent, int denAscent, nome.Port.Cells out) {
+        int up = 0;
+        int down = 0;
+        if (rule > 0) {
+            int axis = mlConstant(font, ctx, 5, size);
+            int nshift = 33;
+            int dshift = 35;
+            int ngap = 37;
+            int dgap = 40;
+            if (compact == 1) {
+                nshift = 32;
+                dshift = 34;
+                ngap = 36;
+                dgap = 39;
+            }
+            up = mlMax(mlConstant(font, ctx, nshift, size), ((axis + ((rule + 1) / 2)) + mlConstant(font, ctx, ngap, size)) + numDescent);
+            down = mlMax(mlConstant(font, ctx, dshift, size), (((rule / 2) + mlConstant(font, ctx, dgap, size)) + denAscent) - axis);
+        } else {
+            int top = 23;
+            int bottom = 25;
+            int gap = 27;
+            if (compact == 1) {
+                top = 22;
+                bottom = 24;
+                gap = 26;
+            }
+            up = mlConstant(font, ctx, top, size);
+            down = mlConstant(font, ctx, bottom, size);
+            int missing = mlConstant(font, ctx, gap, size) - ((up + down) - (numDescent + denAscent));
+            if (missing > 0) {
+                up += missing / 2;
+                down += missing - (missing / 2);
+            }
+        }
+        nome.Port.cellsPush(out, up);
+        nome.Port.cellsPush(out, down);
+        return 0;
+    }
+    public static int mlScriptShifts(byte[] font, nome.Port.Cells ctx, int size, int cramped, int ba, int bd, int subA, int supD, int haveSub, int haveSup, nome.Port.Cells out) {
+        int drop = mlConstant(font, ctx, 10, size);
+        int subtop = mlConstant(font, ctx, 9, size);
+        int superIndex = 11;
+        int sub = 0;
+        int sup = 0;
+        if (cramped == 1) {
+            superIndex = 12;
+        }
+        if (haveSub == 1) {
+            sub = mlMax(mlConstant(font, ctx, 8, size), mlMax(subA - subtop, drop + bd));
+        }
+        if (haveSup == 1) {
+            sup = mlMax(mlConstant(font, ctx, superIndex, size), mlMax(mlConstant(font, ctx, 13, size) + supD, ba - mlConstant(font, ctx, 14, size)));
+        }
+        if ((haveSub == 1) && (haveSup == 1)) {
+            int gap = (sub + sup) - (subA + supD);
+            int missing = mlConstant(font, ctx, 15, size) - gap;
+            if (missing > 0) {
+                int raise = mlMax(0, mlMin(missing, mlConstant(font, ctx, 16, size) - (sup - supD)));
+                sup += raise;
+                sub += missing - raise;
+            }
+        }
+        nome.Port.cellsPush(out, sub);
+        nome.Port.cellsPush(out, sup);
+        return 0;
+    }
+    public static int mlRadicalTarget(byte[] font, nome.Port.Cells ctx, int size, int compact, int a, int d) {
+        int index = 50;
+        int rule = mlConstant(font, ctx, 51, size);
+        if (compact == 1) {
+            index = 49;
+        }
+        return (a + d) + (rule + mlConstant(font, ctx, index, size));
+    }
+    public static int mlLimitShift(byte[] font, nome.Port.Cells ctx, int size, int flags, int over, int accent, int baseAscent, int scriptInk) {
+        int minimum = 21;
+        int gap = 20;
+        if (over == 1) {
+            minimum = 19;
+            gap = 18;
+        }
+        if ((flags & 68) == 68) {
+            return mlMax(mlConstant(font, ctx, minimum, size), mlConstant(font, ctx, gap, size) + scriptInk);
+        }
+        if ((flags & 321) == 321) {
+            minimum = 29;
+            gap = 30;
+            if (over == 1) {
+                minimum = 28;
+                gap = 31;
+            }
+            return mlMax(mlConstant(font, ctx, minimum, size), mlConstant(font, ctx, gap, size) + scriptInk);
+        }
+        if (over == 1) {
+            if (accent == 1) {
+                return mlMax(0, mlConstant(font, ctx, 6, size) - baseAscent) + scriptInk;
+            }
+            return mlConstant(font, ctx, 43, size) + scriptInk;
+        }
+        if (accent == 1) {
+            return scriptInk;
+        }
+        return mlConstant(font, ctx, 46, size) + scriptInk;
+    }
+    public static int mlGlyphKern(byte[][] faces, nome.Port.Cells glyphs, int g, int corner, int height) {
+        if (g < 0) {
+            return 0;
+        }
+        byte[] font = (faces)[nome.Port.cellsAt(glyphs, g + 6)];
+        nome.Port.Cells ctx = nome.Port.newCells();
+        int size = nome.Port.cellsAt(glyphs, g + 2);
+        int em = mlEm(font);
+        if (size <= 0) {
+            return 0;
+        }
+        Otmath.omOpen(font, ctx);
+        return Lu.luScale(Otmath.omKern(font, ctx, nome.Port.cellsAt(glyphs, g + 1) % 65536, corner, Lu.luScale(height, em, size)), size, em);
+    }
+    public static int mlScriptKern(byte[][] faces, nome.Port.Cells boxes, nome.Port.Cells glyphs, int base, int script, int shift, int superscript) {
+        int bg = mlAt(boxes, base, 13);
+        int sg = mlAt(boxes, script, 13);
+        int bc = 2;
+        int sc = 1;
+        int h1 = 0 - mlAt(boxes, base, 3);
+        int h2 = mlAt(boxes, script, 2) - shift;
+        int s1 = shift + h1;
+        int s2 = mlAt(boxes, script, 2);
+        if ((bg < 0) || (sg < 0)) {
+            return 0;
+        }
+        if (superscript == 1) {
+            bc = 0;
+            sc = 3;
+            h1 = mlAt(boxes, base, 2);
+            h2 = shift - mlAt(boxes, script, 3);
+            s1 = h1 - shift;
+            s2 = 0 - mlAt(boxes, script, 3);
+        }
+        return mlMin(mlGlyphKern(faces, glyphs, bg, bc, h1) + mlGlyphKern(faces, glyphs, sg, sc, s1), mlGlyphKern(faces, glyphs, bg, bc, h2) + mlGlyphKern(faces, glyphs, sg, sc, s2));
+    }
+    public static int mlSchema(nome.Port.Cells nodes, nome.Port.Cells text, int el) {
+        if (Mathdata.mdKind(nodes, text, el, Mathdata.mnMfrac()) == 1) {
+            return 1;
+        }
+        if (Mathdata.mdKind(nodes, text, el, Mathdata.mnMsqrt()) == 1) {
+            return 2;
+        }
+        if (Mathdata.mdKind(nodes, text, el, Mathdata.mnMroot()) == 1) {
+            return 3;
+        }
+        if (Mathdata.mdKind(nodes, text, el, Mathdata.mnMsub()) == 1) {
+            return 4;
+        }
+        if (Mathdata.mdKind(nodes, text, el, Mathdata.mnMsup()) == 1) {
+            return 5;
+        }
+        if (Mathdata.mdKind(nodes, text, el, Mathdata.mnMsubsup()) == 1) {
+            return 6;
+        }
+        if (Mathdata.mdKind(nodes, text, el, Mathdata.mnMunder()) == 1) {
+            return 7;
+        }
+        if (Mathdata.mdKind(nodes, text, el, Mathdata.mnMover()) == 1) {
+            return 8;
+        }
+        if (Mathdata.mdKind(nodes, text, el, Mathdata.mnMunderover()) == 1) {
+            return 9;
+        }
+        return 0;
+    }
+    public static int mlCore(nome.Port.Cells nodes, nome.Port.Cells text, int el, int depth) {
+        if (depth > 128) {
+            return -1;
+        }
+        if (Mathdata.mdKind(nodes, text, el, Mathdata.mnMo()) == 1) {
+            return el;
+        }
+        int schema = mlSchema(nodes, text, el);
+        int c = Dom.nodeAt(nodes, el, Dom.nfFirst());
+        int core = -1;
+        if ((schema == 1) || (schema >= 4)) {
+            while (c >= 0) {
+                if (Dom.nodeAt(nodes, c, Dom.nfKind()) == Dom.nkElement()) {
+                    return mlCore(nodes, text, c, depth + 1);
+                }
+                c = Dom.nodeAt(nodes, c, Dom.nfNext());
+            }
+            return -1;
+        }
+        if ((Mathdata.mdKind(nodes, text, el, Mathdata.mnMrow()) == 0) && ((Mathdata.mdKind(nodes, text, el, Mathdata.mnMstyle()) == 0) && (Mathdata.mdMath(nodes, el) == 0))) {
+            return -1;
+        }
+        while (c >= 0) {
+            if (Dom.nodeAt(nodes, c, Dom.nfKind()) == Dom.nkElement()) {
+                if (mlSpaceLike(nodes, text, c, 0) == 0) {
+                    if (core >= 0) {
+                        return -1;
+                    }
+                    core = mlCore(nodes, text, c, depth + 1);
+                    if (core < 0) {
+                        return -1;
+                    }
+                }
+            }
+            c = Dom.nodeAt(nodes, c, Dom.nfNext());
+        }
+        return core;
+    }
+    public static int mlPutBox(nome.Port.Cells boxes, int row, int w, int a, int d, int ic, int flags, int l, int r, int mode) {
+        nome.Port.cellsSet(boxes, (row * 16) + 1, w);
+        nome.Port.cellsSet(boxes, (row * 16) + 2, a);
+        nome.Port.cellsSet(boxes, (row * 16) + 3, d);
+        nome.Port.cellsSet(boxes, (row * 16) + 5, ic);
+        nome.Port.cellsSet(boxes, (row * 16) + 6, flags);
+        nome.Port.cellsSet(boxes, (row * 16) + 7, l);
+        nome.Port.cellsSet(boxes, (row * 16) + 8, r);
+        nome.Port.cellsSet(boxes, (row * 16) + 9, mode);
+        return 0;
+    }
+    public static int mlRow(nome.Port.Cells nodes, nome.Port.Cells text, int el, int row, nome.Port.Cells children, nome.Port.Cells boxes, nome.Port.Cells glyphs, int initialMode) {
+        int w = 0;
+        int a = 0;
+        int d = 0;
+        int ic = 0;
+        int fl = 0;
+        int l = 0;
+        int r = 0;
+        int mode = initialMode;
+        int i = 0;
+        int core = mlCore(nodes, text, el, 0);
+        while (i < nome.Port.cellsLen(children)) {
+            int cb = nome.Port.cellsAt(children, i);
+            int cf = mlAt(boxes, cb, 6);
+            int slanted = 0;
+            if ((mlAt(boxes, cb, 5) != 0) && ((cf & 64) == 0)) {
+                slanted = 1;
+            }
+            if (slanted == 0) {
+                w = Lu.luAdd(w, ic);
+            }
+            mlMoveBox(boxes, cb, glyphs, w, 0);
+            if ((core >= 0) && ((cf & 64) != 0)) {
+                fl |= cf;
+                l = mlAt(boxes, cb, 7);
+                r = mlAt(boxes, cb, 8);
+                int anchor = w + mlAt(boxes, cb, 12);
+                nome.Port.cellsSet(boxes, (row * 16) + 12, anchor);
+            }
+            fl |= cf & 128;
+            w = Lu.luAdd(w, mlAt(boxes, cb, 1));
+            a = mlMax(a, mlAt(boxes, cb, 2));
+            d = mlMax(d, mlAt(boxes, cb, 3));
+            if (slanted == 1) {
+                ic = mlAt(boxes, cb, 5);
+            } else {
+                ic = 0;
+            }
+            mode |= mlAt(boxes, cb, 9);
+            i += 1;
+        }
+        mlPutBox(boxes, row, w, a, d, ic, fl, l, r, mode);
+        return 0;
+    }
+    public static int mlUnicode(nome.Port.Cells unicode, int key, int cp) {
+        int i = 0;
+        while (i < nome.Port.cellsLen(unicode)) {
+            if (nome.Port.cellsAt(unicode, i) == key) {
+                return 0;
+            }
+            i += 2;
+        }
+        nome.Port.cellsPush(unicode, key);
+        nome.Port.cellsPush(unicode, cp);
+        return 0;
+    }
+    public static int mlStretchInline(byte[][] faces, nome.Port.Cells boxes, int row, nome.Port.Cells glyphs, nome.Port.Cells unicode, int target) {
+        int g = mlAt(boxes, row, 13);
+        int flags = mlAt(boxes, row, 6);
+        if ((g < 0) || ((flags & 257) == 0)) {
+            return 0;
+        }
+        if ((flags & 257) != 257) {
+            return 0;
+        }
+        int f = nome.Port.cellsAt(glyphs, g + 6);
+        byte[] font = (faces)[f];
+        nome.Port.Cells ctx = nome.Port.newCells();
+        int old = nome.Port.cellsAt(glyphs, g + 1) % 65536;
+        int size = nome.Port.cellsAt(glyphs, g + 2);
+        int em = mlEm(font);
+        Otmath.omOpen(font, ctx);
+        int selected = mlVariant(font, ctx, old, size, target, 1);
+        int key = selected + ((f + 1) * 65536);
+        int width = Lu.luScale(Metrics.advance(font, selected), size, em);
+        int left = mlAt(boxes, row, 7);
+        int right = mlAt(boxes, row, 8);
+        nome.Port.cellsSet(glyphs, g + 1, key);
+        mlUnicode(unicode, key, nome.Port.cellsAt(glyphs, g + 5));
+        nome.Port.cellsSet(boxes, (row * 16) + 1, (width + left) + right);
+        nome.Port.cellsSet(boxes, (row * 16) + 2, mlAscent(font, selected, em, size));
+        nome.Port.cellsSet(boxes, (row * 16) + 3, mlDescender(font, selected, em, size));
+        nome.Port.cellsSet(boxes, (row * 16) + 12, left + mlAccent(font, ctx, selected, size));
+        nome.Port.cellsSet(boxes, (row * 16) + 5, Lu.luScale(Otmath.omItalic(font, ctx, selected), size, em));
+        if (width < target) {
+            int degraded = mlAt(boxes, row, 9) | 4;
+            nome.Port.cellsSet(boxes, (row * 16) + 9, degraded);
+        }
+        return 0;
+    }
+    public static int mlCoreItalic(byte[][] faces, nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells boxes, nome.Port.Cells glyphs, int base) {
+        int core = mlCore(nodes, text, mlAt(boxes, base, 0), 0);
+        int at = mlAt(boxes, base, 10);
+        if (core < 0) {
+            return mlAt(boxes, base, 5);
+        }
+        while (at < mlAt(boxes, base, 11)) {
+            if ((nome.Port.cellsAt(glyphs, at) == core) && (nome.Port.cellsAt(glyphs, at + 1) >= 0)) {
+                byte[] f = (faces)[nome.Port.cellsAt(glyphs, at + 6)];
+                nome.Port.Cells context = nome.Port.newCells();
+                Otmath.omOpen(f, context);
+                return Lu.luScale(Otmath.omItalic(f, context, nome.Port.cellsAt(glyphs, at + 1) % 65536), nome.Port.cellsAt(glyphs, at + 2), mlEm(f));
+            }
+            at += 7;
+        }
+        return 0;
+    }
+    public static int mlCompose(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el, int row, int schema, nome.Port.Cells children, byte[] font, nome.Port.Cells ctx, int size, int compact, int cramped, int face, byte[][] faces, nome.Port.Cells boxes, nome.Port.Cells glyphs, nome.Port.Cells unicode, int initialMode) {
+        int n = nome.Port.cellsLen(children);
+        int expected = 2;
+        if ((schema == 6) || (schema == 9)) {
+            expected = 3;
+        }
+        if ((schema == 0) || ((schema != 2) && (n != expected))) {
+            return mlRow(nodes, text, el, row, children, boxes, glyphs, initialMode);
+        }
+        int base = row;
+        int sub = -1;
+        int sup = -1;
+        int w = 0;
+        int a = 0;
+        int d = 0;
+        int ic = 0;
+        int fl = 128;
+        int l = 0;
+        int r = 0;
+        int mode = initialMode;
+        int bx = 0;
+        int sx = 0;
+        int sy = 0;
+        int tx = 0;
+        int ty = 0;
+        int i = 0;
+        while (i < n) {
+            mode |= mlAt(boxes, nome.Port.cellsAt(children, i), 9);
+            i += 1;
+        }
+        if (schema == 2) {
+            mlRow(nodes, text, el, row, children, boxes, glyphs, mode);
+            mode = mlAt(boxes, row, 9);
+        } else {
+            base = nome.Port.cellsAt(children, 0);
+        }
+        if ((schema == 4) || ((schema == 6) || ((schema == 7) || (schema == 9)))) {
+            sub = nome.Port.cellsAt(children, 1);
+        }
+        if ((schema == 5) || (schema == 8)) {
+            sup = nome.Port.cellsAt(children, 1);
+        }
+        if ((schema == 6) || (schema == 9)) {
+            sup = nome.Port.cellsAt(children, 2);
+        }
+        if (mlCore(nodes, text, el, 0) >= 0) {
+            fl |= mlAt(boxes, base, 6);
+            l = mlAt(boxes, base, 7);
+            r = mlAt(boxes, base, 8);
+            mlStripSpace(boxes, base, glyphs);
+        }
+        w = mlAt(boxes, base, 1);
+        a = mlAt(boxes, base, 2);
+        d = mlAt(boxes, base, 3);
+        if (schema == 1) {
+            int den = nome.Port.cellsAt(children, 1);
+            nome.Port.Cells shifts = nome.Port.newCells();
+            int defaultRule = mlConstant(font, ctx, 38, size);
+            int rule = 0;
+            int axis = mlConstant(font, ctx, 5, size);
+            rule = mlLengthAttr(nodes, attrs, text, el, Mathdata.mnLinethickness(), defaultRule, defaultRule, font);
+            nome.Port.Bytes rawRule = nome.Port.newBytes();
+            if (mlAttrText(nodes, attrs, text, el, Mathdata.mnLinethickness(), rawRule) == 1) {
+                byte[] rb = nome.Port.bytesBlob(rawRule);
+                int rn = nome.Port.blobLen(rb);
+                if (rn > 0) {
+                    if (nome.Port.blobU8(rb, rn - 1) != 37) {
+                        rule = mlFontLength(rb, size, defaultRule, font);
+                    }
+                }
+            }
+            if (rule < 0) {
+                rule = 0;
+            }
+            w = mlMax(w + mlAt(boxes, base, 5), mlAt(boxes, den, 1) + mlAt(boxes, den, 5));
+            mlFractionShifts(font, ctx, size, compact, rule, d, mlAt(boxes, den, 2), shifts);
+            int up = nome.Port.cellsAt(shifts, 0);
+            int down = nome.Port.cellsAt(shifts, 1);
+            bx = 64 + ((w - (mlAt(boxes, base, 1) + mlAt(boxes, base, 5))) / 2);
+            sx = 64 + ((w - (mlAt(boxes, den, 1) + mlAt(boxes, den, 5))) / 2);
+            mlMoveBox(boxes, base, glyphs, bx, 0 - up);
+            mlMoveBox(boxes, den, glyphs, sx, down);
+            a = mlMax(up + a, mlAt(boxes, den, 2) - down);
+            d = mlMax(0, mlMax(d - up, mlAt(boxes, den, 3) + down));
+            if (rule > 0) {
+                a = mlMax(a, axis + ((rule + 1) / 2));
+                d = mlMax(d, (rule / 2) - axis);
+                mlRule(glyphs, el, 64, 0 - (axis + ((rule + 1) / 2)), w, rule);
+            }
+            w += 128;
+        }
+        if ((schema == 2) || (schema == 3)) {
+            w += mlAt(boxes, base, 5);
+            int em = mlEm(font);
+            int radical = Cmap.glyphFor(font, 8730);
+            int gapIndex = 50;
+            int rule = mlConstant(font, ctx, 51, size);
+            int extra = mlConstant(font, ctx, 52, size);
+            if (compact == 1) {
+                gapIndex = 49;
+            }
+            int gap = mlConstant(font, ctx, gapIndex, size);
+            int target = mlRadicalTarget(font, ctx, size, compact, a, d);
+            int selected = mlVariant(font, ctx, radical, size, target, 0);
+            int ga = mlAscent(font, selected, em, size);
+            int gd = mlDescender(font, selected, em, size);
+            int rw = Lu.luScale(Metrics.advance(font, selected), size, em);
+            int offset = 0;
+            int radicalTop = 0;
+            a = mlMax(a, (a + gap) + (rule + extra));
+            d = mlMax(d, ((ga + gd) + extra) - a);
+            radicalTop = a - extra;
+            if (radical == 0) {
+                mode |= 2;
+            }
+            if ((ga + gd) < target) {
+                mode |= 4;
+            }
+            if (schema == 3) {
+                int degree = nome.Port.cellsAt(children, 1);
+                int before = mlMax(0, mlConstant(font, ctx, 53, size));
+                int after = mlMax(0 - mlAt(boxes, degree, 1), mlConstant(font, ctx, 54, size));
+                int raise = Lu.luScale(a + d, mlConstant(font, ctx, 55, size), 10000);
+                int degreeY = (d - raise) - mlAt(boxes, degree, 3);
+                offset = (before + mlAt(boxes, degree, 1)) + after;
+                mlMoveBox(boxes, degree, glyphs, before, degreeY);
+                a = mlMax(a, mlAt(boxes, degree, 2) - degreeY);
+                d = mlMax(d, mlAt(boxes, degree, 3) + degreeY);
+            }
+            mlMoveBox(boxes, base, glyphs, offset + rw, 0);
+            mlRule(glyphs, el, offset + rw, 0 - radicalTop, w, rule);
+            int key = selected + ((face + 1) * 65536);
+            nome.Port.cellsPush(glyphs, el);
+            nome.Port.cellsPush(glyphs, key);
+            nome.Port.cellsPush(glyphs, size);
+            nome.Port.cellsPush(glyphs, offset);
+            nome.Port.cellsPush(glyphs, ga - radicalTop);
+            nome.Port.cellsPush(glyphs, 8730);
+            nome.Port.cellsPush(glyphs, face);
+            mlUnicode(unicode, key, 8730);
+            w = (w + rw) + offset;
+        }
+        if (schema >= 4) {
+            int baseFlags = mlAt(boxes, base, 6);
+            int baseItalic = mlCoreItalic(faces, nodes, text, boxes, glyphs, base);
+            int limits = 0;
+            int subA = 0;
+            int supD = 0;
+            int haveSub = 0;
+            int haveSup = 0;
+            if (sub >= 0) {
+                haveSub = 1;
+                subA = mlAt(boxes, sub, 2);
+                mlStripSpace(boxes, sub, glyphs);
+            }
+            if (sup >= 0) {
+                haveSup = 1;
+                supD = mlAt(boxes, sup, 3);
+                mlStripSpace(boxes, sup, glyphs);
+            }
+            if (schema >= 7) {
+                if ((compact == 0) || ((baseFlags & 8) == 0)) {
+                    limits = 1;
+                }
+            }
+            if (limits == 0) {
+                nome.Port.Cells shifts = nome.Port.newCells();
+                int subIc = 0;
+                int supIc = baseItalic;
+                if ((baseFlags & 68) != 0) {
+                    if ((baseFlags & 68) == 68) {
+                        subIc = supIc;
+                        supIc = 0;
+                    }
+                }
+                mlScriptShifts(font, ctx, size, cramped, a, d, subA, supD, haveSub, haveSup, shifts);
+                sy = nome.Port.cellsAt(shifts, 0);
+                ty = 0 - nome.Port.cellsAt(shifts, 1);
+                if (sub >= 0) {
+                    sx = (w - subIc) + mlScriptKern(faces, boxes, glyphs, base, sub, sy, 0);
+                    w = mlMax(w, sx + mlAt(boxes, sub, 1));
+                }
+                if (sup >= 0) {
+                    tx = (mlAt(boxes, base, 1) + supIc) + mlScriptKern(faces, boxes, glyphs, base, sup, 0 - ty, 1);
+                    w = mlMax(w, tx + mlAt(boxes, sup, 1));
+                }
+                w += mlConstant(font, ctx, 17, size);
+            } else {
+                int largeIc = 0;
+                int minX = 0;
+                int maxX = w;
+                int overExtra = 0;
+                int underExtra = 0;
+                if ((baseFlags & 68) == 68) {
+                    largeIc = baseItalic;
+                }
+                if (sub >= 0) {
+                    mlStretchInline(faces, boxes, sub, glyphs, unicode, w);
+                }
+                if (sup >= 0) {
+                    mlStretchInline(faces, boxes, sup, glyphs, unicode, w);
+                }
+                if (sub >= 0) {
+                    int sw = mlAt(boxes, sub, 1);
+                    int shift = 0;
+                    sx = ((w - sw) - largeIc) / 2;
+                    int accent = Mathdata.mdAttrIs(nodes, attrs, text, el, Mathdata.mnAccentunder(), Mathdata.mnTrue());
+                    int ink = mlAt(boxes, sub, 2);
+                    shift = mlLimitShift(font, ctx, size, baseFlags, 0, accent, a, ink);
+                    if (((baseFlags & 68) != 68) && ((baseFlags & 321) != 321)) {
+                        underExtra = mlConstant(font, ctx, 48, size);
+                    }
+                    sy = d + shift;
+                    minX = mlMin(minX, sx);
+                    maxX = mlMax(maxX, sx + sw);
+                }
+                if (sup >= 0) {
+                    int tw = mlAt(boxes, sup, 1);
+                    int shift = 0;
+                    tx = (mlAt(boxes, base, 12) - mlAt(boxes, sup, 12)) + (largeIc / 2);
+                    int accentOver = Mathdata.mdAttrIs(nodes, attrs, text, el, Mathdata.mnAccent(), Mathdata.mnTrue());
+                    int overInk = mlAt(boxes, sup, 3);
+                    shift = mlLimitShift(font, ctx, size, baseFlags, 1, accentOver, a, overInk);
+                    if (((baseFlags & 68) != 68) && ((baseFlags & 321) != 321)) {
+                        overExtra = mlConstant(font, ctx, 45, size);
+                    }
+                    ty = 0 - (a + shift);
+                    minX = mlMin(minX, tx);
+                    maxX = mlMax(maxX, tx + tw);
+                }
+                bx = 0 - minX;
+                sx += bx;
+                tx += bx;
+                w = maxX - minX;
+                if (sub >= 0) {
+                    d = mlMax(d, (sy + mlAt(boxes, sub, 3)) + underExtra);
+                }
+                if (sup >= 0) {
+                    a = mlMax(a, (mlAt(boxes, sup, 2) - ty) + overExtra);
+                }
+            }
+            mlMoveBox(boxes, base, glyphs, bx, 0);
+            if (sub >= 0) {
+                mlMoveBox(boxes, sub, glyphs, sx, sy);
+                a = mlMax(a, mlAt(boxes, sub, 2) - sy);
+                d = mlMax(d, mlAt(boxes, sub, 3) + sy);
+            }
+            if (sup >= 0) {
+                mlMoveBox(boxes, sup, glyphs, tx, ty);
+                a = mlMax(a, mlAt(boxes, sup, 2) - ty);
+                d = mlMax(d, mlAt(boxes, sup, 3) + ty);
+            }
+        }
+        if (sub >= 0) {
+            mode |= mlAt(boxes, sub, 9);
+        }
+        if (sup >= 0) {
+            mode |= mlAt(boxes, sup, 9);
+        }
+        if ((w > 1200000000) || ((a > 1200000000) || (d > 1200000000))) {
+            return -1;
+        }
+        int end = nome.Port.cellsLen(glyphs);
+        mlMove(glyphs, mlAt(boxes, row, 10), end, l, 0);
+        mlPutBox(boxes, row, (w + l) + r, a, d, ic, fl, l, r, mode);
+        nome.Port.cellsSet(boxes, (row * 16) + 12, ((w + l) + r) / 2);
+        return 0;
+    }
+    public static int mlWalk(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, byte[][] faces, nome.Port.Cells ff, nome.Port.Cells fnm, nome.Port.Cells ftx, nome.Port.Cells cover, nome.Port.Cells ranges, nome.Port.Cells memo, int el, int root, int size, int depth, int compact, int position, int count, int level, int increment, int cramped, int inheritSize, nome.Port.Cells boxes, nome.Port.Cells glyphs, nome.Port.Cells unicode) {
+        if ((level > 128) || (nome.Port.cellsLen(boxes) >= 262144)) {
             return -1;
         }
         if (Dom.nodeAt(nodes, el, Dom.nfNs()) != Dom.nsMathml()) {
@@ -482,14 +1157,14 @@ public final class Mathlayout {
         if (Dom.nodeAt(nodes, el, Dom.nfKind()) != Dom.nkElement()) {
             return -1;
         }
-        int row = nome.Port.cellsLen(boxes) / 10;
+        int row = nome.Port.cellsLen(boxes) / 16;
         int preferred = Textfaces.tfFaceOf(t, rows, nodes, ff, fnm, ftx, memo, el);
         int face = mlFont(faces, preferred);
         byte[] font = (faces)[face];
         nome.Port.Cells ctx = nome.Port.newCells();
         int mode = 0;
         int usedSize = size;
-        int usedDepth = depth;
+        int usedDepth = depth + increment;
         int usedStyle = compact;
         int width = 0;
         int asc = 0;
@@ -502,11 +1177,13 @@ public final class Mathlayout {
         if (Otmath.omOpen(font, ctx) == 0) {
             mode = 1;
         }
-        while (i < 10) {
+        while (i < 16) {
             nome.Port.cellsPush(boxes, 0);
             i += 1;
         }
-        nome.Port.cellsSet(boxes, row * 10, el);
+        nome.Port.cellsSet(boxes, row * 16, el);
+        nome.Port.cellsSet(boxes, (row * 16) + 10, nome.Port.cellsLen(glyphs));
+        nome.Port.cellsSet(boxes, (row * 16) + 13, -1);
         if (Mathdata.mdAttrIs(nodes, attrs, text, el, Mathdata.mnDisplaystyle(), Mathdata.mnTrue()) == 1) {
             usedStyle = 0;
         }
@@ -554,6 +1231,9 @@ public final class Mathlayout {
             usedDepth = 16;
         }
         usedSize = mlScaleDepth(size, depth, usedDepth, font, ctx);
+        if (inheritSize == 1) {
+            usedSize = size;
+        }
         int cssSize = Usedlen.ulFontSize(sizes, el, root);
         int parent = Dom.nodeAt(nodes, el, Dom.nfParent());
         if ((cssSize > 0) && (parent >= 0)) {
@@ -569,6 +1249,7 @@ public final class Mathlayout {
             nome.Port.Cells original = nome.Port.newCells();
             int auto = 0;
             int c = 0;
+            int haveInk = 0;
             if (mlText(nodes, text, el, 0, cps) == 0) {
                 return -1;
             }
@@ -619,13 +1300,25 @@ public final class Mathlayout {
                     explicit = 1;
                 }
                 int op = Mathoperators.moLookupForm(cp, second, mlForm(nodes, attrs, text, el, position, count), explicit);
-                flags = Mathoperators.moValue(op, 5) | 64;
+                flags = (Mathoperators.moValue(op, 5) | 64) | (256 * Mathoperators.moValue(op, 6));
                 if (usedDepth == 0) {
                     left = Lu.luScale(usedSize, Mathoperators.moValue(op, 3), 18);
                     right = Lu.luScale(usedSize, Mathoperators.moValue(op, 4), 18);
                 }
                 left = mlOperatorSpace(nodes, attrs, text, el, Mathdata.mnLspace(), usedSize, left, font);
                 right = mlOperatorSpace(nodes, attrs, text, el, Mathdata.mnRspace(), usedSize, right, font);
+                if (Mathdata.mdAttrIs(nodes, attrs, text, el, Mathdata.mnStretchy(), Mathdata.mnTrue()) == 1) {
+                    flags |= 1;
+                }
+                if (Mathdata.mdAttrIs(nodes, attrs, text, el, Mathdata.mnStretchy(), Mathdata.mnFalse()) == 1) {
+                    flags -= flags & 1;
+                }
+                if (Mathdata.mdAttrIs(nodes, attrs, text, el, Mathdata.mnSymmetric(), Mathdata.mnTrue()) == 1) {
+                    flags |= 2;
+                }
+                if (Mathdata.mdAttrIs(nodes, attrs, text, el, Mathdata.mnSymmetric(), Mathdata.mnFalse()) == 1) {
+                    flags -= flags & 2;
+                }
                 if (Mathdata.mdAttrIs(nodes, attrs, text, el, Mathdata.mnLargeop(), Mathdata.mnTrue()) == 1) {
                     flags |= 4;
                 }
@@ -702,15 +1395,29 @@ public final class Mathlayout {
                     int g = Shape.shGlyphAt(buf, k);
                     int x = Lu.luAdd(width, Lu.luScale(Shape.shXOffsetAt(buf, k), usedSize, em));
                     int y = 0 - Lu.luScale(Shape.shYOffsetAt(buf, k), usedSize, em);
+                    int adv = Shape.shAdvanceAt(buf, k);
+                    if (((flags & 4) == 4) && ((usedStyle == 0) && (nome.Port.cellsLen(cps) == 1))) {
+                        int displayMinimum = mlConstant(actual, ctx, 3, usedSize);
+                        g = mlVariant(actual, ctx, g, usedSize, displayMinimum, 0);
+                        adv = Metrics.advance(actual, g);
+                        nome.Port.cellsSet(buf, k * 12, g);
+                        y = ((mlAscent(actual, g, em, usedSize) - mlDescender(actual, g, em, usedSize)) / 2) - mlConstant(actual, ctx, 5, usedSize);
+                    }
                     int top = mlAscent(actual, g, em, usedSize) - y;
                     int bottom = mlDescender(actual, g, em, usedSize) + y;
-                    if (top > asc) {
-                        asc = top;
-                    }
-                    if (bottom > desc) {
-                        desc = bottom;
-                    }
                     if (Shape.shHiddenAt(buf, k) == 0) {
+                        if (haveInk == 0) {
+                            asc = top;
+                            desc = bottom;
+                            haveInk = 1;
+                        } else {
+                            if (top > asc) {
+                                asc = top;
+                            }
+                            if (bottom > desc) {
+                                desc = bottom;
+                            }
+                        }
                         nome.Port.cellsPush(glyphs, el);
                         nome.Port.cellsPush(glyphs, g + ((f + 1) * 65536));
                         nome.Port.cellsPush(glyphs, usedSize);
@@ -719,7 +1426,7 @@ public final class Mathlayout {
                         nome.Port.cellsPush(glyphs, nome.Port.cellsAt(cps, c + Shape.shClusterAt(buf, k)));
                         nome.Port.cellsPush(glyphs, f);
                     }
-                    width = Lu.luAdd(width, Lu.luScale(Shape.shAdvanceAt(buf, k), usedSize, em));
+                    width = Lu.luAdd(width, Lu.luScale(adv, usedSize, em));
                     if (f == face) {
                         italic = Lu.luScale(Otmath.omItalic(actual, ctx, g), usedSize, em);
                     }
@@ -752,80 +1459,121 @@ public final class Mathlayout {
             int child = Dom.nodeAt(nodes, el, Dom.nfFirst());
             int children = 0;
             int nth = 0;
-            int previousItalic = 0;
+            int elements = 0;
+            nome.Port.Cells childBoxes = nome.Port.newCells();
+            int schema = mlSchema(nodes, text, el);
             while (child >= 0) {
                 if ((Dom.nodeAt(nodes, child, Dom.nfKind()) == Dom.nkElement()) && (Dom.nodeAt(nodes, child, Dom.nfNs()) == Dom.nsMathml())) {
+                    elements += 1;
                     if (mlSpaceLike(nodes, text, child, 0) == 0) {
                         children += 1;
                     }
                 }
                 child = Dom.nodeAt(nodes, child, Dom.nfNext());
             }
-            if ((Mathdata.mdKind(nodes, text, el, Mathdata.mnMrow()) == 0) && (Mathdata.mdMath(nodes, el) == 0)) {
+            if ((schema == 0) && ((Mathdata.mdKind(nodes, text, el, Mathdata.mnMrow()) == 0) && ((Mathdata.mdKind(nodes, text, el, Mathdata.mnMstyle()) == 0) && (Mathdata.mdMath(nodes, el) == 0)))) {
                 mode |= 4;
             }
             child = Dom.nodeAt(nodes, el, Dom.nfFirst());
+            i = 0;
             while (child >= 0) {
                 if (Dom.nodeAt(nodes, child, Dom.nfKind()) == Dom.nkElement()) {
-                    int start = nome.Port.cellsLen(glyphs);
                     int childPosition = nth;
                     int childCount = children;
-                    if (children == 1) {
+                    int addDepth = 0;
+                    int childStyle = usedStyle;
+                    int childCramped = cramped;
+                    int childInheritSize = 0;
+                    if ((children == 1) || (((schema == 1) || (schema >= 4)) && (i == 0))) {
                         childPosition = position;
                         childCount = count;
                     }
-                    int cb = mlWalk(nodes, attrs, text, t, rows, sizes, faces, ff, fnm, ftx, cover, ranges, memo, child, root, usedSize, usedDepth, usedStyle, childPosition, childCount, level + 1, boxes, glyphs, unicode);
-                    int move = start;
-                    int slanted = 0;
+                    if (schema == 1) {
+                        addDepth = usedStyle;
+                        childStyle = 1;
+                        if (i == 1) {
+                            childCramped = 1;
+                        }
+                    }
+                    if ((schema == 2) || (schema == 3)) {
+                        childCramped = 1;
+                    }
+                    if ((schema == 3) && (i > 0)) {
+                        addDepth = 2;
+                        childStyle = 1;
+                    }
+                    if ((schema >= 4) && (i > 0)) {
+                        addDepth = 1;
+                        childStyle = 1;
+                        if ((schema == 4) || ((schema == 6) && (i == 1))) {
+                            childCramped = 1;
+                        }
+                        if (((schema == 7) || (schema == 9)) && (i == 1)) {
+                            if (Mathdata.mdAttrIs(nodes, attrs, text, el, Mathdata.mnAccentunder(), Mathdata.mnTrue()) == 1) {
+                                childInheritSize = 1;
+                            }
+                        }
+                        if (((schema == 8) && (i == 1)) || ((schema == 9) && (i == 2))) {
+                            if (Mathdata.mdAttrIs(nodes, attrs, text, el, Mathdata.mnAccent(), Mathdata.mnTrue()) == 1) {
+                                childInheritSize = 1;
+                            }
+                        }
+                    }
+                    if (((schema == 8) || (schema == 9)) && (i == 0)) {
+                        if (Mathdata.mdAttrIs(nodes, attrs, text, el, Mathdata.mnAccent(), Mathdata.mnTrue()) == 1) {
+                            childCramped = 1;
+                        }
+                    }
+                    int cb = mlWalk(nodes, attrs, text, t, rows, sizes, faces, ff, fnm, ftx, cover, ranges, memo, child, root, usedSize, usedDepth, childStyle, childPosition, childCount, level + 1, addDepth, childCramped, childInheritSize, boxes, glyphs, unicode);
                     if (cb < 0) {
                         return -1;
                     }
-                    if (cb >= 0) {
-                        if ((mlAt(boxes, cb, 5) != 0) && ((mlAt(boxes, cb, 6) & 64) == 0)) {
-                            slanted = 1;
-                        }
-                        if (slanted == 0) {
-                            width = Lu.luAdd(width, previousItalic);
-                        }
-                        while (move < nome.Port.cellsLen(glyphs)) {
-                            int moved = Lu.luAdd(nome.Port.cellsAt(glyphs, move + 3), width);
-                            nome.Port.cellsSet(glyphs, move + 3, moved);
-                            move += 7;
-                        }
-                        width = Lu.luAdd(width, mlAt(boxes, cb, 1));
-                        if (mlAt(boxes, cb, 2) > asc) {
-                            asc = mlAt(boxes, cb, 2);
-                        }
-                        if (mlAt(boxes, cb, 3) > desc) {
-                            desc = mlAt(boxes, cb, 3);
-                        }
-                        if (slanted == 1) {
-                            previousItalic = mlAt(boxes, cb, 5);
-                        } else {
-                            previousItalic = 0;
-                        }
-                        italic = previousItalic;
-                        if ((children == 1) && ((mlAt(boxes, cb, 6) & 64) != 0)) {
-                            flags = mlAt(boxes, cb, 6);
-                        }
-                        mode |= mlAt(boxes, cb, 9);
-                        if (mlSpaceLike(nodes, text, child, 0) == 0) {
-                            nth += 1;
-                        }
+                    nome.Port.cellsPush(childBoxes, cb);
+                    if (mlSpaceLike(nodes, text, child, 0) == 0) {
+                        nth += 1;
                     }
+                    i += 1;
                 }
                 child = Dom.nodeAt(nodes, child, Dom.nfNext());
             }
+            nome.Port.cellsSet(boxes, (row * 16) + 11, nome.Port.cellsLen(glyphs));
+            if (mlCompose(nodes, attrs, text, el, row, schema, childBoxes, font, ctx, usedSize, usedStyle, cramped, face, faces, boxes, glyphs, unicode, mode) < 0) {
+                return -1;
+            }
+            width = mlAt(boxes, row, 1);
+            asc = mlAt(boxes, row, 2);
+            desc = mlAt(boxes, row, 3);
+            italic = mlAt(boxes, row, 5);
+            flags = mlAt(boxes, row, 6);
+            left = mlAt(boxes, row, 7);
+            right = mlAt(boxes, row, 8);
+            mode = mlAt(boxes, row, 9);
         }
-        nome.Port.cellsSet(boxes, (row * 10) + 1, width);
-        nome.Port.cellsSet(boxes, (row * 10) + 2, asc);
-        nome.Port.cellsSet(boxes, (row * 10) + 3, desc);
-        nome.Port.cellsSet(boxes, (row * 10) + 4, asc);
-        nome.Port.cellsSet(boxes, (row * 10) + 5, italic);
-        nome.Port.cellsSet(boxes, (row * 10) + 6, flags);
-        nome.Port.cellsSet(boxes, (row * 10) + 7, left);
-        nome.Port.cellsSet(boxes, (row * 10) + 8, right);
-        nome.Port.cellsSet(boxes, (row * 10) + 9, mode);
+        nome.Port.cellsSet(boxes, (row * 16) + 1, width);
+        nome.Port.cellsSet(boxes, (row * 16) + 2, asc);
+        nome.Port.cellsSet(boxes, (row * 16) + 3, desc);
+        nome.Port.cellsSet(boxes, (row * 16) + 4, asc);
+        nome.Port.cellsSet(boxes, (row * 16) + 5, italic);
+        nome.Port.cellsSet(boxes, (row * 16) + 6, flags);
+        nome.Port.cellsSet(boxes, (row * 16) + 7, left);
+        nome.Port.cellsSet(boxes, (row * 16) + 8, right);
+        nome.Port.cellsSet(boxes, (row * 16) + 9, mode);
+        nome.Port.cellsSet(boxes, (row * 16) + 11, nome.Port.cellsLen(glyphs));
+        nome.Port.cellsSet(boxes, (row * 16) + 14, usedSize);
+        nome.Port.cellsSet(boxes, (row * 16) + 15, cramped);
+        if (nome.Port.cellsLen(glyphs) == (mlAt(boxes, row, 10) + 7)) {
+            int single = mlAt(boxes, row, 10);
+            if (nome.Port.cellsAt(glyphs, single + 1) >= 0) {
+                byte[] sf = (faces)[nome.Port.cellsAt(glyphs, single + 6)];
+                nome.Port.Cells sc = nome.Port.newCells();
+                int sg = nome.Port.cellsAt(glyphs, single + 1) % 65536;
+                Otmath.omOpen(sf, sc);
+                nome.Port.cellsSet(boxes, (row * 16) + 13, single);
+                nome.Port.cellsSet(boxes, (row * 16) + 12, nome.Port.cellsAt(glyphs, single + 3) + mlAccent(sf, sc, sg, nome.Port.cellsAt(glyphs, single + 2)));
+            }
+        } else if (mlCore(nodes, text, el, 0) == -1) {
+            nome.Port.cellsSet(boxes, (row * 16) + 12, width / 2);
+        }
         return row;
     }
     public static int mlLayout(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, byte[][] faces, nome.Port.Cells ff, nome.Port.Cells fnm, nome.Port.Cells ftx, nome.Port.Cells cover, nome.Port.Cells ranges, nome.Port.Cells memo, int el, int root, int size, nome.Port.Cells boxes, nome.Port.Cells glyphs, nome.Port.Cells unicode) {
@@ -838,6 +1586,10 @@ public final class Mathlayout {
         if (Mathdata.mdAttrIs(nodes, attrs, text, el, Mathdata.mnDisplay(), Mathdata.mnBlock()) == 1) {
             compact = 0;
         }
-        return mlWalk(nodes, attrs, text, t, rows, sizes, faces, ff, fnm, ftx, cover, ranges, memo, el, root, size, 0, compact, 0, 1, 0, boxes, glyphs, unicode);
+        int result = mlWalk(nodes, attrs, text, t, rows, sizes, faces, ff, fnm, ftx, cover, ranges, memo, el, root, size, 0, compact, 0, 1, 0, 0, 0, 0, boxes, glyphs, unicode);
+        if (nome.Port.cellsLen(glyphs) > 114688) {
+            return -1;
+        }
+        return result;
     }
 }
