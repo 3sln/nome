@@ -1,0 +1,128 @@
+;; MathML Core 5.3: real size variants followed by equal-overlap assemblies.
+;; The output is w/ascent/descent/italic followed by glyph/x/y triples in LU.
+;; Vertical parts are listed bottom to top; their bottoms, not baselines,
+;; coincide with the assembly coordinate. No outline is scaled.
+(ns nome.mathstretch
+ (:require [nome.lang :refer [I32 I64 i32 i64 Blob Cells new-cells]]
+           [nome.port :refer [blob-i16 blob-len cells-at cells-len cells-push cells-drop]]
+           [nome.metrics :refer [units-per-em advance hhea-ascender hhea-descender]]
+           [nome.cmap :refer [table-offset]]
+           [nome.outline :refer [og-y-max og-glyph-start og-glyph-end]]
+           [nome.otmath :refer [om-variants om-assembly om-overlap om-italic]]
+           [nome.lu :refer [lu-scale]]
+           [kin.lang :refer [defn return let set while if do + - * quot rem bit-and < > <= >= == != and or]]))
+(defn ^:pub ^I32 ms-ascent [^Blob font ^I32 glyph]
+ (if (< (table-offset font 1735162214) 0) (return (hhea-ascender font)))
+ (return (og-y-max font glyph)))
+(defn ^:pub ^I32 ms-descent [^Blob font ^I32 glyph]
+ (let [^I32 table (table-offset font 1735162214) ^I32 start (og-glyph-start font glyph) ^I32 end (og-glyph-end font glyph)]
+  (if (and (>= table 0) (and (>= start 0) (>= (- end start) 10)))
+   (if (<= (+ (+ table start) 10) (blob-len font)) (return (- 0 (blob-i16 font (+ (+ table start) 4)))))))
+ (return (- 0 (hhea-descender font))))
+(defn ^I32 ms-max [^I32 a ^I32 b] (if (> a b) (return a)) (return b))
+(defn ^I32 ms-min [^I32 a ^I32 b] (if (< a b) (return a)) (return b))
+(defn ^I32 ms-outside [^I64 value]
+ (if (or (> value (i64 1200000000)) (< value (i64 -1200000000))) (return 1)) (return 0))
+(defn ^:pub ^I32 ms-target [^I32 axis ^I32 ascent ^I32 descent ^I32 symmetric ^I32 minimum ^I32 maximum ^:mut ^Cells out]
+ (cells-drop out 0)
+ (if (> minimum 1200000000) (return -1))
+ (let [^:mut ^I64 aa (i64 ascent) ^:mut ^I64 dd (i64 descent) ^I64 ax (i64 axis)
+       ^I32 lo (ms-max 0 minimum) ^I32 hi (ms-max (ms-max 0 minimum) maximum)]
+  (if (== symmetric 1)
+   (let [^:mut ^I64 half (- aa ax)]
+    (if (> (+ dd ax) half) (set half (+ dd ax))) (set aa (+ half ax)) (set dd (- half ax))))
+  (if (or (== (ms-outside aa) 1) (or (== (ms-outside dd) 1) (== (ms-outside (+ aa dd)) 1))) (return -1))
+  (let [^I64 total (+ aa dd) ^:mut ^I64 wanted (+ aa dd)]
+   (if (< total (i64 lo)) (set wanted (i64 lo))) (if (> total (i64 hi)) (set wanted (i64 hi)))
+   (if (<= total (i64 0)) (do (set aa (+ (quot (i64 lo) (i64 2)) ax)) (set dd (- (i64 lo) aa)))
+    (if (!= wanted total)
+     (let [^I64 numerator (* (- aa ax) wanted) ^:mut ^I64 scaled (i64 0)]
+      (if (>= numerator (i64 0)) (set scaled (quot (+ numerator (quot total (i64 2))) total))
+       (set scaled (- (i64 0) (quot (+ (- (i64 0) numerator) (quot total (i64 2))) total))))
+      (set aa (+ scaled ax)) (if (< aa (i64 0)) (set aa (i64 0))) (set dd (- wanted aa)))))
+   (if (or (== (ms-outside aa) 1) (== (ms-outside dd) 1)) (return -1))
+   (cells-push out (i32 aa)) (cells-push out (i32 dd)))) (return 0))
+;; Shape in font units with 1/64 design-unit guard precision, then convert
+;; each absolute origin once. Repetitions and cell growth are bounded.
+(defn ^:pub ^I32 ms-assemble [^Cells parts ^I32 minimum ^I32 target ^:mut ^Cells out]
+ (cells-drop out 0)
+ (if (< (cells-len parts) 3) (return 0))
+ (if (or (or (< minimum 0) (> minimum 65535)) (or (< target 0) (> target 16000000))) (return -1))
+ (let [^I32 count (cells-at parts 2) ^:mut ^I32 ext 0 ^:mut ^I32 fixed 0
+       ^:mut ^I32 ext-sum 0 ^:mut ^I32 fixed-sum 0 ^:mut ^I32 i 0
+       ^:mut ^I32 connectors 65535]
+  (if (or (<= count 0) (or (> count 1024) (!= (cells-len parts) (+ 3 (* count 5))))) (return 0))
+  (while (< i count)
+   (let [^I32 p (+ 3 (* i 5)) ^I32 start (cells-at parts (+ p 1)) ^I32 end (cells-at parts (+ p 2))
+         ^I32 full (cells-at parts (+ p 3)) ^I32 extender (bit-and (cells-at parts (+ p 4)) 1)]
+    ;; OpenType permits zero unused outer connectors. Only connectors at
+    ;; real joins constrain the overlap (Core's shaping step skips r=0).
+    (if (or (> i 0) (== extender 1)) (set connectors (ms-min connectors start)))
+    (if (or (< i (- count 1)) (== extender 1)) (set connectors (ms-min connectors end)))
+    (if (or (or (< full 0) (> full 65535)) (or (or (< start 0) (< end 0)) (or (> start full) (> end full)))) (return 0))
+    (if (== extender 1) (do (set ext (+ ext 1)) (set ext-sum (+ ext-sum full)))
+     (do (set fixed (+ fixed 1)) (set fixed-sum (+ fixed-sum full))))
+    (set i (+ i 1))))
+  (let [^I32 growth (- ext-sum (* minimum ext)) ^:mut ^I32 repeat 0]
+   (if (or (<= growth 0) (or (<= ext 0) (< connectors minimum))) (return 0))
+   (let [^I32 need (+ (- target fixed-sum) (* minimum (- fixed 1)))]
+    (if (> need 0) (set repeat (quot (+ need (- growth 1)) growth))))
+   (if (> repeat 4096) (return -1))
+   (let [^I32 total (+ fixed (* repeat ext))]
+    (if (or (<= total 0) (> total 4096)) (return -1))
+   (let [^I32 sum (+ fixed-sum (* repeat ext-sum)) ^:mut ^I32 overlap 0
+         ^:mut ^I32 cursor 0 ^:mut ^I32 part 0]
+    (if (> sum 16000000) (return -1))
+    (if (> total 1) (set overlap (ms-min (* connectors 64) (quot (* (- sum target) 64) (- total 1)))))
+    (cells-push out (- (* sum 64) (* overlap (- total 1))))
+    (while (< part count)
+     (let [^I32 record (+ 3 (* part 5)) ^:mut ^I32 n 1]
+      (if (== (bit-and (cells-at parts (+ record 4)) 1) 1) (set n repeat))
+      (while (> n 0)
+       (do (cells-push out (cells-at parts record)) (cells-push out cursor)
+           (set cursor (+ cursor (- (* (cells-at parts (+ record 3)) 64) overlap)))
+           (set n (- n 1)))) (set part (+ part 1))))) (return 1)))))
+(defn ^:pub ^I32 ms-shape [^Blob font ^Cells ctx ^I32 glyph ^I32 size ^I32 target ^I32 horizontal ^:mut ^Cells out]
+ (cells-drop out 0)
+ (let [^I32 em (units-per-em font) ^Cells variants (new-cells) ^Cells parts (new-cells) ^Cells assembly (new-cells)
+       ^:mut ^I32 selected glyph ^:mut ^I32 found 0 ^:mut ^I32 i 0
+       ^:mut ^I32 extent (+ (ms-ascent font glyph) (ms-descent font glyph))]
+  (if (or (<= em 0) (or (< target 0) (> target 1200000000))) (return -1))
+  (if (== horizontal 1) (set extent (advance font glyph)))
+  (if (>= (lu-scale extent size em) target) (set found 1))
+  (om-variants font ctx glyph horizontal variants)
+  (while (and (== found 0) (< i (cells-len variants)))
+   (do (set selected (cells-at variants i))
+       (if (>= (lu-scale (cells-at variants (+ i 1)) size em) target) (set found 1))
+       (set i (+ i 2))))
+  (if (== found 0)
+   (do (om-assembly font ctx glyph horizontal parts)
+    ;; Ceiling in design units guarantees the requested LU extent.
+    (let [^I64 numerator (* (i64 target) (i64 em)) ^I64 divisor (i64 (ms-max 1 size))]
+     (if (> (quot numerator divisor) (i64 16000000)) (return -1))
+     (let [^I32 design-target (i32 (quot (+ numerator (- divisor (i64 1))) divisor))
+           ^I32 status (ms-assemble parts (om-overlap font ctx) design-target assembly)]
+      (if (< status 0) (return -1))
+      (if (== status 1)
+       (let [^:mut ^I32 w 0 ^:mut ^I32 a 0 ^:mut ^I32 d 0 ^:mut ^I32 at 3
+             ^I32 span (lu-scale (cells-at assembly 0) size (* em 64))]
+        (while (< at (cells-len parts))
+         (let [^I32 g (cells-at parts at)]
+          (set w (ms-max w (lu-scale (advance font g) size em)))
+          (set a (ms-max a (lu-scale (ms-ascent font g) size em)))
+          (set d (ms-max d (lu-scale (ms-descent font g) size em))) (set at (+ at 5))))
+        (if (== horizontal 1) (set w span) (do (set a span) (set d 0)))
+        (cells-push out w) (cells-push out a) (cells-push out d)
+        (cells-push out (lu-scale (cells-at parts 0) size em))
+        (set at 1)
+        (while (< at (cells-len assembly))
+         (let [^I32 g2 (cells-at assembly at) ^I32 origin (lu-scale (cells-at assembly (+ at 1)) size (* em 64))]
+          (cells-push out g2)
+          (if (== horizontal 1) (do (cells-push out origin) (cells-push out 0))
+           (do (cells-push out 0) (cells-push out (- 0 (+ origin (lu-scale (ms-descent font g2) size em))))))
+          (set at (+ at 2)))) (return 1)))))))
+  (cells-push out (lu-scale (advance font selected) size em))
+  (cells-push out (lu-scale (ms-ascent font selected) size em))
+  (cells-push out (lu-scale (ms-descent font selected) size em))
+  (cells-push out (lu-scale (om-italic font ctx selected) size em))
+  (cells-push out selected) (cells-push out 0) (cells-push out 0)) (return found))

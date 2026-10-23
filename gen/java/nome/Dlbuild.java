@@ -546,11 +546,18 @@ public final class Dlbuild {
             if (key < 0) {
                 dbRect(quad, x + nome.Port.cellsAt(runs, r + 3), y + nome.Port.cellsAt(runs, r + 4), nome.Port.cellsAt(runs, r + 5), size);
                 Displaylist.dlPutFill(tape, Raster.raNonzero(), space, colour, quad);
+            } else if (nome.Port.cellsAt(runs, r + 5) < 0) {
+                nome.Port.Cells actual = nome.Port.newCells();
+                int semantic = nome.Port.cellsAt(runs, r + 5);
+                if (semantic < -1) {
+                    nome.Port.cellsPush(actual, -2 - semantic);
+                }
+                Displaylist.dlPutTextGlyph(tape, nome.Port.cellsAt(runs, r + 6), size, colour, key % 65536, x + nome.Port.cellsAt(runs, r + 3), y + nome.Port.cellsAt(runs, r + 4), actual);
             } else {
                 int gathering = 1;
                 while ((end < count) && (gathering == 1)) {
                     int e = (start + 1) + (end * 8);
-                    if ((nome.Port.cellsAt(runs, e + 1) >= 0) && ((nome.Port.cellsAt(runs, e) == nome.Port.cellsAt(runs, r)) && ((nome.Port.cellsAt(runs, e + 2) == size) && ((nome.Port.cellsAt(runs, e + 6) == nome.Port.cellsAt(runs, r + 6)) && (nome.Port.cellsAt(runs, e + 7) == colour))))) {
+                    if (((nome.Port.cellsAt(runs, e + 1) >= 0) && (nome.Port.cellsAt(runs, e + 5) >= 0)) && ((nome.Port.cellsAt(runs, e) == nome.Port.cellsAt(runs, r)) && ((nome.Port.cellsAt(runs, e + 2) == size) && ((nome.Port.cellsAt(runs, e + 6) == nome.Port.cellsAt(runs, r + 6)) && (nome.Port.cellsAt(runs, e + 7) == colour))))) {
                         end += 1;
                     } else {
                         gathering = 0;

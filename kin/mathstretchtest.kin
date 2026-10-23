@@ -1,0 +1,84 @@
+(ns nome.mathstretchtest
+ (:require [nome.lang :refer [I32 Blob Bytes Cells new-cells new-bytes]]
+           [nome.port :refer [cells-at cells-len cells-push cells-set]]
+           [nome.mathstretch :refer [ms-assemble ms-target]]
+           [nome.stixmathfixture :refer [sm-font]]
+           [nome.otmath :refer [om-open om-assembly om-overlap]]
+           [nome.test :refer [deftest assert-eq]]
+           [kin.lang :refer [defn return let]]))
+;; Bottom/extender/top: 1000+500r+1000 - overlap*(r+1).
+(defn ^I32 mst-parts [^:mut ^Cells p]
+  (cells-push p 80) (cells-push p -1) (cells-push p 3)
+  (cells-push p 10) (cells-push p 0) (cells-push p 400) (cells-push p 1000) (cells-push p 0)
+  (cells-push p 11) (cells-push p 300) (cells-push p 300) (cells-push p 500) (cells-push p 1)
+  (cells-push p 12) (cells-push p 400) (cells-push p 0) (cells-push p 1000) (cells-push p 0)
+  (return 0))
+(deftest test-math-assembly-repeats-minimally-and-overlaps-equally
+ (let [^Cells out (new-cells) ^Cells p (new-cells)]
+  (mst-parts p)
+  (assert-eq (ms-assemble p 100 3000 out) 1 "valid construction")
+  (assert-eq (cells-len out) 11 "two fixed plus three extenders")
+  (assert-eq (cells-at out 0) 192000 "3000 design units in guard precision")
+  (assert-eq (cells-at out 2) 0 "bottom at zero")
+  (assert-eq (cells-at out 4) 56000 "1000 minus 125 overlap")
+  (assert-eq (cells-at out 10) 128000 "top bottom at 2000 units")))
+(deftest test-math-assembly-zero-repetitions-skip-extenders
+ (let [^Cells out (new-cells) ^Cells p (new-cells)]
+  (mst-parts p)
+  (assert-eq (ms-assemble p 100 1700 out) 1 "fixed pieces suffice")
+  (assert-eq (cells-len out) 5 "no extender is painted")
+  (assert-eq (cells-at out 0) 108800 "1700 units")
+  (assert-eq (cells-at out 3) 12 "top follows bottom")))
+(deftest test-math-assembly-connector-cap-can-exceed-target
+ (let [^Cells out (new-cells) ^Cells p (new-cells)]
+  (mst-parts p)
+  (assert-eq (ms-assemble p 100 1000 out) 1 "fixed pieces cannot overlap arbitrarily")
+  (assert-eq (cells-at out 0) 108800 "300 connector cap gives 1700 units")))
+(deftest test-math-assembly-refuses-unbounded-expansion
+ (let [^Cells out (new-cells) ^Cells p (new-cells)]
+  (mst-parts p)
+  (assert-eq (ms-assemble p 100 16000000 out) -1 "4096 selected glyph admission bound")))
+(deftest test-math-symmetric-target-uses-math-axis
+ (let [^Cells out (new-cells) ^Cells p (new-cells)]
+  (mst-parts p)
+  (ms-target 258 1200 500 1 1000 9000 out)
+  (assert-eq (cells-at out 0) 1200 "max(1200-258,500+258)+258")
+  (assert-eq (cells-at out 1) 684 "equal distances from axis")))
+(deftest test-math-stretch-minimum-preserves-axis-symmetry
+ (let [^Cells out (new-cells) ^Cells p (new-cells)]
+  (mst-parts p)
+  (ms-target 258 0 0 1 1000 9000 out)
+  (assert-eq (cells-at out 0) 758 "500+258")
+  (assert-eq (cells-at out 1) 242 "500-258")))
+(deftest test-math-stretch-maximum-cannot-underflow-minimum
+ (let [^Cells out (new-cells) ^Cells p (new-cells)]
+  (mst-parts p)
+  (ms-target 258 5000 3000 1 1000 500 out)
+  (assert-eq (cells-at out 0) 758 "maxsize clamped to minsize")
+  (assert-eq (cells-at out 1) 242 "clamp preserves symmetric center")))
+
+(deftest test-math-real-stix-parenthesis-assembly
+ (let [^Bytes bytes (new-bytes) ^Blob font (sm-font bytes) ^Cells ctx (new-cells) ^Cells parts (new-cells) ^Cells out (new-cells)]
+  (om-open font ctx) (om-assembly font ctx 1064 0 parts)
+  (assert-eq (ms-assemble parts (om-overlap font ctx) 10000 out) 1 "real font construction")
+  (assert-eq (cells-len out) 19 "two fixed plus seven extenders")
+  (assert-eq (cells-at out 0) 640000 "target 10000 units, overlap 163.75 units")
+  (assert-eq (cells-at out 1) 4862 "bottom")
+  (assert-eq (cells-at out 3) 4861 "extender")
+  (assert-eq (cells-at out 17) 4860 "top")))
+(deftest test-math-real-stix-horizontal-assembly
+ (let [^Bytes bytes (new-bytes) ^Blob font (sm-font bytes) ^Cells ctx (new-cells) ^Cells parts (new-cells) ^Cells out (new-cells)]
+  (om-open font ctx) (om-assembly font ctx 1506 1 parts)
+  (assert-eq (ms-assemble parts (om-overlap font ctx) 6000 out) 1 "left arrow has valid joined connectors")
+  (assert-eq (cells-at out 0) 384008 "7670*64-12*floor(1670*64/12); equal overlap rounds down")
+  (assert-eq (cells-len out) 27 "one head and twelve extenders")))
+(deftest test-math-invalid-assembly-connectors-fall-back
+ (let [^Cells p (new-cells) ^Cells out (new-cells)]
+  (mst-parts p) (cells-set p 9 0)
+  (assert-eq (ms-assemble p 100 3000 out) 0 "insufficient joined connector invalidates construction")
+  (assert-eq (cells-len out) 0 "no partially selected parts")))
+(deftest test-math-symmetric-target-refuses-overflow-before-narrowing
+ (let [^Cells out (new-cells)]
+  (cells-push out 42)
+  (assert-eq (ms-target 258 1200000000 1200000000 1 0 1200000000 out) -1 "target sum is evaluated wide")
+  (assert-eq (cells-len out) 0 "refusal leaves no stale target")))

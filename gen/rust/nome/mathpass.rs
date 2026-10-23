@@ -79,7 +79,11 @@ pub fn mp_paragraph(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cel
     while g < crate::port::cells_len(glyphs) {
         let node: i32 = crate::port::cells_at(glyphs, g);
         let paint: &mut crate::port::Cells = &mut crate::port::Cells::new();
-        if (pf_hidden(t, rows, nodes, node) == 0) && (pf_colour(t, rows, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), paint, node, us_color()) == 1) {
+        let mut colour_slot: i32 = us_color();
+        if crate::port::cells_at(glyphs, g + 1) == -3 {
+            colour_slot = crate::port::cells_at(glyphs, g + 6);
+        }
+        if ((crate::port::cells_at(glyphs, g + 1) >= 0) || ((crate::port::cells_at(glyphs, g + 2) > 0) && (crate::port::cells_at(glyphs, g + 5) > 0))) && ((pf_hidden(t, rows, nodes, node) == 0) && (pf_colour(t, rows, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), paint, node, colour_slot) == 1)) {
             let word: i32 = crate::port::cells_at(paint, 0);
             count += 1;
             crate::port::cells_push(runs, node);

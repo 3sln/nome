@@ -21,6 +21,16 @@ ROLES = set('Document Part Art Sect Div BlockQuote Caption TOC TOCI Index NonStr
 
 # Inserted into tagged.py after the storage commit.
 
+def replacement_text(props):
+    # ISO 32000-1 14.9.4 permits a replacement-text marked-content span
+    # inside an already classified paint scope, without a second MCID.
+    match = re.fullmatch(r'\s*/ActualText\s*<([0-9a-fA-F]*)>\s*', props)
+    assert match, 'invalid replacement-text properties'
+    value = bytes.fromhex(match[1])
+    assert value.startswith(b'\xfe\xff') and len(value) % 2 == 0, 'invalid replacement-text encoding'
+    value[2:].decode('utf-16-be', errors='strict')
+
+
 def validate_shared_paint(data, objs, obj):
     """Follow Form occurrences with inherited paint ownership, including sh.
 
@@ -58,7 +68,12 @@ def validate_shared_paint(data, objs, obj):
         base = len(stack)
         for token in tokens.finditer(content):
             if token.group(1):
-                stack.append('artifact' if token.group(1) == '/Artifact' else 'content')
+                if token.group(1) == '/Span' and '/MCID' not in token.group(2):
+                    replacement_text(token.group(2))
+                    assert stack, 'replacement text without paint owner'
+                    stack.append(stack[-1])
+                else:
+                    stack.append('artifact' if token.group(1) == '/Artifact' else 'content')
             elif token.group(3):
                 assert token.group(3) == '/Artifact', 'unknown unstructured paint mark'
                 stack.append('artifact')
@@ -396,6 +411,10 @@ def validate(path, complete=False, fixture=False, structure=False, profile=False
                             assert (y > height / 2) == (subtype[1] == 'Header'), 'pagination subtype disagrees with placement'
                     stack.append('artifact')
                     artifacts += 1
+                elif role == '/Span' and '/MCID' not in props:
+                    replacement_text(props)
+                    assert stack, 'replacement text without paint owner'
+                    stack.append(stack[-1])
                 else:
                     mcid = re.search(r'/MCID\s+(\d+)', props)
                     assert mcid, 'structure mark without MCID'

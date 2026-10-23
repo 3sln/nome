@@ -559,11 +559,18 @@ pub(crate) fn db_math(runs: &mut crate::port::Cells, start: i32, x: i32, y: i32,
         if key < 0 {
             db_rect(quad, x + crate::port::cells_at(runs, r + 3), y + crate::port::cells_at(runs, r + 4), crate::port::cells_at(runs, r + 5), size);
             dl_put_fill(tape, ra_nonzero(), space, colour, quad);
+        } else if crate::port::cells_at(runs, r + 5) < 0 {
+            let actual: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let semantic: i32 = crate::port::cells_at(runs, r + 5);
+            if semantic < -1 {
+                crate::port::cells_push(actual, -2 - semantic);
+            }
+            dl_put_text_glyph(tape, crate::port::cells_at(runs, r + 6), size, colour, key % 65536, x + crate::port::cells_at(runs, r + 3), y + crate::port::cells_at(runs, r + 4), actual);
         } else {
             let mut gathering: i32 = 1;
             while (end < count) && (gathering == 1) {
                 let e: i32 = (start + 1) + (end * 8);
-                if (crate::port::cells_at(runs, e + 1) >= 0) && ((crate::port::cells_at(runs, e) == crate::port::cells_at(runs, r)) && ((crate::port::cells_at(runs, e + 2) == size) && ((crate::port::cells_at(runs, e + 6) == crate::port::cells_at(runs, r + 6)) && (crate::port::cells_at(runs, e + 7) == colour)))) {
+                if ((crate::port::cells_at(runs, e + 1) >= 0) && (crate::port::cells_at(runs, e + 5) >= 0)) && ((crate::port::cells_at(runs, e) == crate::port::cells_at(runs, r)) && ((crate::port::cells_at(runs, e + 2) == size) && ((crate::port::cells_at(runs, e + 6) == crate::port::cells_at(runs, r + 6)) && (crate::port::cells_at(runs, e + 7) == colour)))) {
                     end += 1;
                 } else {
                     gathering = 0;

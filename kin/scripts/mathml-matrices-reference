@@ -1,0 +1,34 @@
+#!/usr/bin/env python3
+"""Explicitly capture Slice 12 STIX glyph/rule and text-source references only.
+Keep the original Chrome reference and every earlier manual entry unchanged.
+"""
+import argparse,hashlib,json,runpy,tempfile
+from pathlib import Path
+p=argparse.ArgumentParser(description=__doc__);p.add_argument('--regenerate',action='store_true',required=True);p.parse_args()
+repo=Path(__file__).resolve().parents[2];api=runpy.run_path(str(Path(__file__).with_name('acceptance')),run_name='math_matrix_reference_api')
+api['disk_check']();oracle=runpy.run_path(str(Path(__file__).with_name('mathml-matrices-oracle.py')),run_name='math_matrix_oracle')['oracle']()
+manifest=json.loads((api['CORPUS']/'manifest.json').read_text());doc=next(d for d in manifest['documents'] if d['id']=='report-math-matrices')
+original=api['CORPUS']/(doc['id']+'.html');normalized,proof=oracle(original);words,_=oracle(original,text_only=True)
+source=api['CORPUS']/doc['manual_reference'];source.write_text(normalized);word_source=api['CORPUS']/doc['manual_word_source'];word_source.write_text(words)
+manual=json.loads(api['MANUAL_REFERENCE'].read_text());server=api['FixtureServer']();chrome=None
+with tempfile.TemporaryDirectory(prefix='nome-math-matrix-reference-') as folder:
+ work=Path(folder)
+ try:
+  chrome=api['Chrome'](work,server.origin)
+  assert chrome.version.rsplit(' ',1)[-1]==manifest['chrome'].rsplit(' ',1)[-1], 'renderer version differs from pin'
+  pdf=work/'math.pdf';word_pdf=work/'words.pdf'
+  chrome.render({'id':doc['manual_reference'][:-5]},pdf);chrome.render({'id':doc['manual_word_source'][:-5]},word_pdf)
+  api['run'](['node','kin/scripts/acceptance-chrome.mjs',chrome.endpoint,server.origin+'/'+doc['id']+'.html',work/'original.pdf',work/'metrics.json'])
+  proof['chrome_metrics']=json.loads((work/'metrics.json').read_text())
+  proof['chrome_metric_observer_sha256']=hashlib.sha256((repo/'kin/scripts/acceptance-chrome.mjs').read_bytes()).hexdigest()
+  expected={'pages':api['page_count'](pdf),'words':api['pdf_words'](word_pdf),'rasters':api['raster'](pdf,work/'math',manifest['raster']),'regions':api['regions'](pdf,work/'math',doc)}
+  manual['documents'][doc['id']]={'source':doc['manual_reference'],'sha256':hashlib.sha256(source.read_bytes()).hexdigest(),
+   'word_source':doc['manual_word_source'],'word_source_sha256':hashlib.sha256(word_source.read_bytes()).hexdigest(),
+   'renderer':chrome.version,'source_sha256':hashlib.sha256(original.read_bytes()).hexdigest(),
+   'normalizer_source':'kin/scripts/mathml-matrices-oracle.py','normalizer_sha256':hashlib.sha256((repo/'kin/scripts/mathml-matrices-oracle.py').read_bytes()).hexdigest(),
+   'proof':proof,'expected':expected}
+ finally:
+  if chrome:chrome.close()
+  server.close()
+api['MANUAL_REFERENCE'].write_text(json.dumps(manual,sort_keys=True,separators=(',',':'))+'\n')
+print('Saved Slice 12 STIX glyph/rule reference and independent text source; previous entries preserved')

@@ -1964,3 +1964,203 @@ Rust median does not mean zero work. Load averages fall from 12.24/11.18/9.68
 to 9.23/10.44/9.53. Disk remains above the 10 GiB stop floor throughout.
 Task-owned frozen drivers, measurements and supporting tools are retained only
 until the dependent Slice 12 comparison and then cleaned up.
+
+## Slice 12 constructions and Core boxes (D1158)
+
+`mathstretch` selects the natural glyph, then MATH size variants in font order,
+then a real glyph assembly. It never scales an outline to fabricate a fence.
+For fixed advance sum F, extender advance sum E, fixed/extender counts n/m,
+minimum overlap o and target T, the repetition count is
+`max(0, ceil((T - F + o*(n-1))/(E-o*m)))`. Every extender gets that count.
+The shared overlap is the smaller of the actual joined connectors and
+`(F+r*E-T)/(n+r*m-1)`. Overlap rounds downward at 1/64 design-unit precision,
+so the assembled extent covers the target; absolute part origins round once
+into LU. Horizontal and vertical assemblies share this arithmetic. Vertical
+parts align their ink bottoms, and their baselines include each part's actual
+outline descent. Assembly metrics include all parts, including extenders with
+zero repetitions. Radicals use this same path.
+
+The block stretch target follows [MathML Core 3.2.4.3 and 3.3.1.1](https://w3c.github.io/mathml-core/#layout-of-operators):
+non-stretchy row children establish the target, embellished children inherit
+it, and all-stretchy rows start at (0,0). Symmetric targets use
+`max(ascent-axis, descent+axis)` on each side of the MATH axis. `minsize` and
+`maxsize` constrain that block target, including percentage bases from the
+natural glyph's height and axis-preserving rescaling. Core's inline constraint
+algorithm sizes under/over operators to their siblings. Targets, connector
+validation, repetitions, glyph counts and traversal work have explicit bounds.
+
+The STIX font has zero unused outer connectors. These do not take part in a
+join, as permitted by [OpenType MATH](https://learn.microsoft.com/en-us/typography/opentype/spec/math#glyphassembly-table),
+so the construction validator checks actual joins. In particular, the real
+parentheses, radical and left-arrow assemblies pass. STIX's right-arrow head
+has a zero connector at an actual join; that construction uses the observable
+last-variant fallback rather than repairing the vendored font. The font and
+operator dictionary bytes remain unchanged.
+
+`mathmatrix` allocates a bounded occupied-column grid for `columnspan` and
+`rowspan` (including rowspan=0). Shared `tableauto` resolves column widths;
+row baselines and span deficits determine row heights. Cells honor CSS text
+and vertical alignment, padding and two-axis border spacing, with the table
+centered on the math axis. Core's table/cell/phantom/error defaults are actual
+namespace-qualified kin UA rules, so author CSS wins. Solid CSS frames and
+backgrounds become native rules; legacy MathML `frame`, `columnspacing` and
+`rowspacing` attributes remain ignored, as required by Core. The 0.5ex cell
+padding retains 1/16-LU guard precision before its final rounding. Rounding the
+x-height to LU first incorrectly added one LU per cell edge at 40px.
+
+`mmultiscripts` validates paired post/prescripts and the single `mprescripts`
+marker, shares font-constant script shifts and scales, and falls back to a row
+for invalid child lists. Core tensor placement uses advance and italic
+corrections; the separate `msubsup` MathKern attachment is not applied to
+tensors. `mpadded` declares independent width/ascent/descent and offsets the
+inner row; unsupported percentages and legacy pseudo-units follow Core's
+fallback. `mphantom` preserves geometry and uses inherited CSS visibility,
+including visible descendants. `merror` uses overridable UA border/background
+colors. `ms`, annotation elements, `maction`, `semantics`, unknown rows and
+empty/invalid structures use the appropriate text/row behavior. UA rules hide
+non-first action/semantic children and respect authored display overrides.
+
+Admission remains atomic: depth 128, 16384 boxes/paint records, 65536 traversal
+visits, 4096 selected assembly parts, 1024 font construction records, matrices
+up to 256 rows/columns, and checked 1,200,000,000-LU target/aggregate bounds.
+Span parsing is bounded by the grid. Record, target and traversal excesses
+report mode 8. Signed operator advances remain valid; treating every
+negative advance as an overflow regressed the existing negative-lspace law.
+Every assembly glyph reaches native subset closure. Only the first part
+contributes the operator's ActualText; subsequent parts contribute empty
+ActualText, preserving logical text without repeated fence characters.
+
+### Slice 12 independent oracle
+
+The original Chrome matrix reference and all earlier manual JSON entries and
+sources are preserved. The new matrix normalizer reads only the authored
+report, FontTools 4.55.3 and the pinned STIX font. Its table/compact-fraction
+arithmetic and real outlines supply a separate positioned SVG reference;
+a separately pinned native text source supplies searchable fence text for
+unencoded assembly glyphs. Neither source reads nome or kin output. The
+regeneration command records live Chrome 155 descendant rectangles, style,
+depth and sizes using the unchanged D1157 metric observer.
+
+At 40px the independent oracle derives column widths of 3063 LU each, row
+ascents 3257/3259/3259 and descents 2126 each. The axis-centered table plus
+assembled parentheses produces width 11667, ascent 8738 and descent 7418 LU.
+The production assertion pins that exact box. Chrome instead reserves a
+25.3125px width for each fence, consistent with the largest variant's
+633-unit advance. The assembly parts each have a 484-unit advance, giving
+19.359375px after LU rounding. Chrome's cells are 47.875px wide versus the
+independent 47.859375px. Its table is 252.265625px tall; the independently
+calculated table height is 252.390625px, before the small assembly coverage
+rounding. The stored original Chrome scores remain reported separately.
+
+The first visual comparison also exposed degenerate zero-width border fills:
+PDF rasterization painted their boundaries as faint hairlines. A newly failing
+production assertion found eight such paths in a one-cell table. Paint
+preparation now omits zero-area rules; this changes no admitted dimensions.
+
+The matrix oracle keeps its SVG viewport at the authored 576px containing-block
+origin and performs centering inside the vector coordinate system. Chrome
+rounds the paint origin of a centered replaced SVG to whole CSS pixels;
+centering the viewport itself had introduced an avoidable fractional shift.
+The footer also exposes an unrelated font-baseline quantization: pinned
+Liberation Sans Bold has hhea ascent 1854/UPEM 2048, so its 16px ascent is
+14.484375px (927 LU); Chrome's ordinary HTML baseline uses 15px. The independent
+oracle positions this original footer text using that font metric in SVG.
+The source records the footer font checksum, containing width and center;
+there are no fitted translations, changed thresholds or nome measurements.
+Final matrix comparison: whole-page MAE 0.00276, ink difference 0.1322, exact text;
+the 288dpi math region has MAE 0.00109025 and ink difference 0.0417564. The final
+original Chrome comparison remains visible: MAE 0.0104477, ink difference 0.501082,
+text difference 0.0689655.
+
+The extended `mathml` proof checks all three reports in Go/Rust/Java/C#,
+then twelve UA/PDF/A-2a/combined profile PDFs with eight Formula owners each.
+It independently reads each embedded TrueType program and compares the real
+selected parenthesis, left-arrow and radical assembly glyph records with the
+pinned font. All eleven required part glyphs retain nonempty, unmodified
+outlines. qpdf validates every PDF; no raster MathML is introduced. ActualText
+metadata inherits its outer Formula MCID rather than inventing a second
+structure owner. The tagged-PDF checker now accepts these nested replacement
+text spans only under an existing owner, validates their UTF-16 and exact
+properties, and rejects corrupt owner/encoding/property controls.
+
+### Slice 12 laws, mutations and gates
+
+The initial 28 production checks pass only 2/28 on D1157. The final expanded
+suite adds 43 production assertions and passes 1733/1733 overall. Eleven new
+assembly/target laws bring the unit count to 1090 in each Go/Rust/C#. They pin
+minimal repetition, connector-limited overlap, zero extender repetitions,
+real STIX parenthesis/arrow construction, axis symmetry, min/max clamping and
+wide overflow refusal. Independent production arithmetic also pins tensor
+advance 1470 LU and the matrix's exact dimensions and 0.4em cell origin 819 LU.
+
+Three compiled mutations produce assertion failures: an extra extender,
+displaced cell padding and an incorrect tensor rise. The padding mutant first
+survived because box-size and relative-column checks missed a shared absolute
+displacement; adding the independently calculated 819-LU first glyph origin
+turns it RED. Mutations take `.mutation-lock`, restore source bytes in
+`finally`, release the lock and re-emit. Full unit and engine checks pass on
+the restored final tree. Rust arena-borrow bindings and a C# local-name
+collision were corrected in kin before all-target verification.
+
+All 64 required/affected/proof gates pass sequentially in the foreground,
+using the same gate set listed for Slice 10, including `acceptance-check`,
+`svginput`, `svgprofile` and the expanded `mathml` proof. The replacement-text
+negative controls additionally verify that their byte edits actually change
+the PDF stream; PDF hex strings use uppercase in the original stream, unlike
+qpdf's normalized lowercase QDF output. All three corruptions are rejected.
+Post-commit drift precedes push. Native engine hosts are unchanged.
+
+### Slice 12 byte audit
+
+Frozen final D1157 and Slice 12 drivers compare **624 inputs per host**:
+417 previously tracked HTML documents, 200 generated small documents and
+seven books (3/6/12/24/48/96/192 chapters). All **623 unaffected PDFs are
+byte-identical in every host**, including the inline and formula reports.
+Only the original matrix report changes. Before and after maps agree across
+all four hosts, with zero cross-host differences. Java uses the temporary
+read-only production-CLI batch adapter described in Slice 10, with a fresh
+Config/Engine for each document; Go/Rust/C# use their frozen native CLI drivers.
+The two new independent matrix reference HTML sources are outside this
+pre-existing inventory and are checked by the acceptance and MathML proofs.
+
+### Slice 12 performance controls
+
+The shared-process `svgfree.py` control compares final D1157 and Slice 12
+libraries with one allocator, warm-up and eleven alternating CPU pairs.
+Every sample retains 211 pages / 4,412,487 bytes for 200 small documents and
+385 pages / 2,901,953 bytes for book48.
+
+| Workload | Before min / median CPU-s (range) | After min / median CPU-s (range) | Median delta |
+|---|---|---|---|
+| Small | 2.235689 / 3.091958 (2.235689–3.289529) | 2.265973 / 3.095726 (2.265973–3.263104) | +0.12% |
+| Book48 | 4.149958 / 4.271955 (4.149958–4.678650) | 4.125774 / 4.206524 (4.125774–4.833021) | -1.53% |
+
+Ranges overlap broadly; the small-document median changes by 0.003768 CPU-s,
+with no measurable regression. The predeclared +5% small-median repeat trigger
+is not reached. Loaded-machine variance limits the precision of these results.
+`bb bench-doc 48 3` completes with best total **4019.7ms**, 18,922 elements and
+2,901,953 bytes. Its 11.10 CPU-second profile attributes 39.91% to Project and
+40.72% to Emit.
+
+`bench/path10x/smalldocs.sh 200` completes both native one-process arms and all
+200 interleaved Chrome/Go/Rust jobs on pinned Chrome for Testing 155.0.8059.85.
+Native output remains 211 pages / 4,412,487 bytes. Rust uses 1.1755 CPU-s; Go uses
+2.1166 harness wall-s and 2.300 child user+system CPU-s. Interleaved totals are
+Chrome 12.880 CPU-s, Go 1.090 CPU-s and Rust 0.070 CPU-s, with median/document
+60/10/0ms respectively. These counters are quantized; the zero Rust median
+reflects their resolution. Load averages fall from 8.14/9.58/8.12 to 6.35/8.77/7.94.
+
+### Slice 12 acceptance and completion
+
+`acceptance-check` passes **36/36**. Stored `bb acceptance --verify` passes
+**36/36**, retains all 35 D1157 passes and adds the matrix report. Every original
+Chrome reference and threshold is unchanged, as are all earlier manual-reference
+JSON entries and sources. The independent matrix font-metric oracle and its
+Chrome observations are additive. The earlier inline/formula PDFs remain
+byte-identical, with their existing scores unchanged.
+
+The Slice 12 source, generated targets, tests and oracle artifacts are committed
+together as D1158. All runtime changes stay in kin; native hosts have zero line
+growth. Disk remains above 10 GiB throughout validation. Task-owned frozen drivers,
+measurements, browser/tool installations and temporary logs are removed after
+the final commit, drift check and push.

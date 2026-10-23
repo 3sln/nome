@@ -72,7 +72,11 @@ public final class Mathpass {
         while (g < nome.Port.cellsLen(glyphs)) {
             int node = nome.Port.cellsAt(glyphs, g);
             nome.Port.Cells paint = nome.Port.newCells();
-            if ((Paintfill.pfHidden(t, rows, nodes, node) == 0) && (Paintfill.pfColour(t, rows, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), paint, node, Usedtext.usColor()) == 1)) {
+            int colourSlot = Usedtext.usColor();
+            if (nome.Port.cellsAt(glyphs, g + 1) == -3) {
+                colourSlot = nome.Port.cellsAt(glyphs, g + 6);
+            }
+            if (((nome.Port.cellsAt(glyphs, g + 1) >= 0) || ((nome.Port.cellsAt(glyphs, g + 2) > 0) && (nome.Port.cellsAt(glyphs, g + 5) > 0))) && ((Paintfill.pfHidden(t, rows, nodes, node) == 0) && (Paintfill.pfColour(t, rows, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), paint, node, colourSlot) == 1))) {
                 int word = nome.Port.cellsAt(paint, 0);
                 count += 1;
                 nome.Port.cellsPush(runs, node);

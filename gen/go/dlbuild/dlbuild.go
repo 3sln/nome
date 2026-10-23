@@ -617,11 +617,18 @@ func dbMath(runs *port.Cells, start int32, x int32, y int32, space int32, quad *
 		if key < 0 {
 			dbRect(quad, x+port.CellsAt(runs, r+3), y+port.CellsAt(runs, r+4), port.CellsAt(runs, r+5), size)
 			displaylist.DlPutFill(tape, raster.RaNonzero(), space, colour, quad)
+		} else if port.CellsAt(runs, r+5) < 0 {
+			var actual *port.Cells = port.NewCells()
+			var semantic int32 = port.CellsAt(runs, r+5)
+			if semantic < -1 {
+				port.CellsPush(actual, -2-semantic)
+			}
+			displaylist.DlPutTextGlyph(tape, port.CellsAt(runs, r+6), size, colour, key%65536, x+port.CellsAt(runs, r+3), y+port.CellsAt(runs, r+4), actual)
 		} else {
 			var gathering int32 = 1
 			for (end < count) && (gathering == 1) {
 				var e int32 = (start + 1) + (end * 8)
-				if (port.CellsAt(runs, e+1) >= 0) && ((port.CellsAt(runs, e) == port.CellsAt(runs, r)) && ((port.CellsAt(runs, e+2) == size) && ((port.CellsAt(runs, e+6) == port.CellsAt(runs, r+6)) && (port.CellsAt(runs, e+7) == colour)))) {
+				if ((port.CellsAt(runs, e+1) >= 0) && (port.CellsAt(runs, e+5) >= 0)) && ((port.CellsAt(runs, e) == port.CellsAt(runs, r)) && ((port.CellsAt(runs, e+2) == size) && ((port.CellsAt(runs, e+6) == port.CellsAt(runs, r+6)) && (port.CellsAt(runs, e+7) == colour)))) {
 					end += 1
 				} else {
 					gathering = 0

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Production MathML constructions: four hosts, pinned Chrome and Formula ownership."""
-import argparse, hashlib, json, os, re, runpy, tempfile, subprocess
+import argparse, hashlib, json, os, re, runpy, tempfile, subprocess, struct, base64
 from pathlib import Path
 api=runpy.run_path(str(Path(__file__).with_name('acceptance')),run_name='mathml_api')
 p=argparse.ArgumentParser(description=__doc__)
@@ -8,15 +8,57 @@ p.add_argument('--drivers',type=Path);p.add_argument('--output',type=Path);a=p.p
 api['disk_check']();drivers=a.drivers.resolve() if a.drivers else api['build_drivers'](True)
 temporary=tempfile.TemporaryDirectory(prefix='nome-mathml-') if not a.output else None
 work=Path(temporary.name) if temporary else a.output.resolve();work.mkdir(parents=True,exist_ok=True)
+def assert_assembly_closure(raw):
+    original=(api['REPO']/'test/fonts/STIXTwoMath-Regular.ttf').read_bytes()
+    def glyph(data,gid):
+        tables={data[at:at+4]:struct.unpack_from('>II',data,at+8) for at in range(12,12+16*struct.unpack_from('>H',data,4)[0],16)}
+        if gid>=struct.unpack_from('>H',data,tables[b'maxp'][0]+4)[0]:return b''
+        head=tables[b'head'][0];loca=tables[b'loca'][0];glyf=tables[b'glyf'][0]
+        if struct.unpack_from('>h',data,head+50)[0]:lo,hi=struct.unpack_from('>II',data,loca+4*gid)
+        else:lo,hi=(v*2 for v in struct.unpack_from('>HH',data,loca+2*gid))
+        return data[glyf+lo:glyf+hi]
+    programs=[]
+    for ref in re.findall(rb'/FontFile2\s+(\d+) 0 R',raw):
+        obj=re.search(rb'(?m)^'+ref+rb' 0 obj\b(.*?)endobj',raw,re.S).group(1)
+        programs.append(re.search(rb'stream\r?\n(.*?)\r?\nendstream',obj,re.S).group(1))
+    expected=(4860,4861,4862,4863,4864,4865,1507,4814,1661,1664,1662)
+    for gid in expected:
+        assert any(glyph(font,gid)==glyph(original,gid) and len(glyph(font,gid))>0 for font in programs),('assembly subset dropped or changed glyph',gid)
+
+def reject_corrupt_replacement_text(pdf):
+    original=json.loads(api['run'](['qpdf','--json','--json-stream-data=inline',pdf]))
+    for name,expected in [('owner','replacement text without paint owner'),('utf16','UnicodeDecodeError'),('properties','invalid replacement-text properties')]:
+        graph=json.loads(json.dumps(original));changed=False
+        for value in graph['qpdf'][1].values():
+            if 'stream' not in value or 'data' not in value['stream']:continue
+            content=base64.b64decode(value['stream']['data'])
+            if b'/ActualText' not in content:continue
+            before=content
+            if name=='owner':
+                match=re.search(rb'/Formula <</MCID \d+>> BDC(?:(?!EMC).)*?(?=/Span << /ActualText)',content,re.S)
+                assert match,'missing assembly Formula owner'
+                part=re.sub(rb'/Formula <</MCID \d+>> BDC',b'/Span << /ActualText <feff> >> BDC',match[0],count=1)
+                content=content[:match.start()]+part+content[match.end():]
+            elif name=='utf16':content=re.sub(rb'/ActualText\s*<feff0028>',b'/ActualText <feffd800>',content,count=1,flags=re.I)
+            else:content=re.sub(rb'/ActualText\s*<feff0028>',b'/ActualText <feff0028> /Bogus 1',content,count=1,flags=re.I)
+            assert content!=before,('negative control made no change',name)
+            value['stream']['data']=base64.b64encode(content).decode();changed=True;break
+        assert changed,'missing replacement text negative control'
+        source=work/('bad-'+name+'.json');source.write_text(json.dumps(graph));bad=source.with_suffix('.pdf')
+        api['run'](['qpdf','--json-input',source,bad])
+        result=subprocess.run(['python3','kin/scripts/tagged.py','--complete','--profile',bad],stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
+        assert result.returncode!=0 and expected in result.stdout.decode(),('corrupt replacement text accepted',name,result.stdout.decode())
+    print('PASS rejected owner/UTF16/property corruptions of replacement text',flush=True)
+
 try:
     print(api['run'](['python3','kin/scripts/mathfixture.py','--verify']).decode().strip(),flush=True)
     references=json.loads(api['MANUAL_REFERENCE'].read_text())['documents']
     manifest=json.loads((api['CORPUS']/'manifest.json').read_text())
-    for document_id in ('report-math-inline','report-math-formulas'):
+    for document_id in ('report-math-inline','report-math-formulas','report-math-matrices'):
         reference=references[document_id]
         assert reference['proof']['operator_data_sha256']==hashlib.sha256((api['REPO']/'test/math/operators.json').read_bytes()).hexdigest(),'stale operator data for font oracle'
         assert reference['proof']['font_sha256']==hashlib.sha256((api['REPO']/'test/fonts/STIXTwoMath-Regular.ttf').read_bytes()).hexdigest(),'stale math font oracle'
-        if document_id=='report-math-formulas':
+        if document_id in ('report-math-formulas','report-math-matrices'):
             assert reference['proof']['chrome_metric_observer_sha256']==hashlib.sha256((api['REPO']/'kin/scripts/acceptance-chrome.mjs').read_bytes()).hexdigest(),'stale Chrome metric observer'
         result=subprocess.run(['kin/scripts/acceptance','--verify','--doc',document_id,'--drivers',str(drivers),'--output',str(work/document_id)],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=180)
         print(result.stdout.decode().strip(),flush=True);assert result.returncode==0,'MathML differs from pinned Chrome/STIX reference'
@@ -34,11 +76,16 @@ try:
         print('PASS four identical native MathML reports',document_id,hashlib.sha256(first).hexdigest(),flush=True)
     source=work/'formula.html'
     source.write_text('''<!doctype html><html lang="en"><head><title>Math foundations</title><style>
-@page{size:400px 240px;margin:0}@font-face{font-family:M;src:url(fonts/STIXTwoMath-Regular.ttf)}
+@page{size:400px 900px;margin:0}@font-face{font-family:M;src:url(fonts/STIXTwoMath-Regular.ttf)}
 body{margin:0;font:32px M}math{font:32px M}</style></head><body>
 <p><math aria-label="calibration sum" alttext="ignored"><mi>x</mi><mo>+</mo><mi>y</mi><mo>=</mo><mn>12</mn></math></p>
 <math display="block" alttext="office text"><mtext>office</mtext><mspace width=".5em"/><mn>24</mn></math>
 <math display="block" alttext="nested constructors" style="font-size:18px"><mfrac><mroot><msubsup><mi>x</mi><mn>1</mn><mn>2</mn></msubsup><mn>3</mn></mroot><munder accentunder="true"><mi>v</mi><mo stretchy="false">_</mo></munder></mfrac></math>
+<math display="block" alttext="matrix" style="font-size:18px"><mrow><mo>(</mo><mtable style="border:1px solid blue;border-spacing:2px"><mtr><mtd><mn>1</mn></mtd><mtd><mfrac><mn>2</mn><mn>3</mn></mfrac></mtd></mtr><mtr><mtd><mn>4</mn></mtd><mtd><mn>5</mn></mtd></mtr></mtable><mo>)</mo></mrow></math>
+<math display="block" alttext="tensor" style="font-size:18px"><merror><mmultiscripts><mi>x</mi><mn>1</mn><mn>2</mn><mprescripts/><mn>3</mn><mn>4</mn></mmultiscripts><mpadded width="2em" voffset=".5em"><mphantom><mn>8</mn></mphantom></mpadded></merror></math>
+<math display="block" alttext="assembled fences" style="font-size:18px"><mo>(</mo><mspace width="1em" height="6em" depth="2em"/><mo>)</mo></math>
+<math display="block" alttext="assembled arrow" style="font-size:18px"><mover accent="true"><mspace width="8em" height="1em"/><mo>←</mo></mover></math>
+<math display="block" alttext="assembled radical" style="font-size:18px"><msqrt><mspace width="2em" height="8em" depth="2em"/></msqrt></math>
 </body></html>''')
     for name,part,level,ua in [('ua',0,0,1),('2a',2,2,0),('2a-ua',2,2,1)]:
         first=None
@@ -51,8 +98,10 @@ body{margin:0;font:32px M}math{font:32px M}</style></head><body>
             else:assert data==first,(host,name,'Formula bytes differ')
             api['run'](['qpdf','--check',pdf]);api['run'](['python3','kin/scripts/tagged.py','--complete','--profile',pdf])
             qdf=pdf.with_suffix('.qdf');api['run'](['qpdf','--qdf','--object-streams=disable',pdf,qdf]);raw=qdf.read_bytes()
-            assert len(re.findall(rb'/S\s+/Formula\b',raw))==3,'Formula ownership missing'
+            assert len(re.findall(rb'/S\s+/Formula\b',raw))==8,'Formula ownership missing'
             assert b'/Alt' in raw and b'/Subtype /Image' not in raw,'authored alternatives and native text required'
+            assert_assembly_closure(raw)
+            if name=='ua' and host=='go':reject_corrupt_replacement_text(pdf)
             words=api['pdf_words'](pdf);assert 'office' in words and '24' in words,('mtext Unicode extraction',words)
         print('PASS four identical Formula PDFs',name,flush=True)
     print('PASS MathML constructions proof',flush=True)

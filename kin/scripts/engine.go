@@ -10719,7 +10719,7 @@ func main() {
         check("math10: explicit mrow equals inferred row metrics",fmt.Sprint(meta(eng,frame,`<math id=q><mrow><mi>x</mi><mo>+</mo><mi>y</mi></mrow></math>`)),"[0 4625 1594 1143]")
         points:=func(body string)map[int32][][3]int32{
             d:=eng.Expand(frame+body);d.Resolve(eng);pr:=eng.Project(d,nomeapi.Medium{Inline:400*64,FirstRoom:240*64,NextRoom:240*64});tape:=port.NewCells();pr.DisplayList(eng,d,0,tape)
-            out:=map[int32][][3]int32{};for at:=int32(0);at<port.CellsLen(tape);at=displaylist.DlNext(tape,at){if displaylist.DlOp(tape,at)==displaylist.DlGlyphs(){for i:=int32(0);i<displaylist.DlGlyphCount(tape,at);i++{g:=displaylist.DlGlyphId(tape,at,i);out[g]=append(out[g],[3]int32{displaylist.DlGlyphX(tape,at,i),displaylist.DlGlyphY(tape,at,i),displaylist.DlGlyphSize(tape,at)})}}};return out
+            out:=map[int32][][3]int32{};for at:=int32(0);at<port.CellsLen(tape);at=displaylist.DlNext(tape,at){if displaylist.DlOp(tape,at)==displaylist.DlGlyphs()||displaylist.DlOp(tape,at)==29{for i:=int32(0);i<displaylist.DlGlyphCount(tape,at);i++{g:=displaylist.DlGlyphId(tape,at,i);out[g]=append(out[g],[3]int32{displaylist.DlGlyphX(tape,at,i),displaylist.DlGlyphY(tape,at,i),displaylist.DlGlyphSize(tape,at)})}}};return out
         }
         row:=points(`<math><mi>x</mi><mo>+</mo><mi>y</mi></math>`)
         positions:="missing";if len(row[3354])==1&&len(row[1196])==1&&len(row[3355])==1{positions=fmt.Sprint(row[1196][0][0]-row[3354][0][0],row[3355][0][0]-row[3354][0][0])}
@@ -10806,6 +10806,73 @@ func main() {
         mark11:=points(`<math><mover accent=true><mi>x</mi><mo stretchy=false>̂</mo></mover></math>`)
         markDelta11:=int32(-9999);if len(mark11[732])==1{markDelta11=mark11[732][0][1]-mark11[3354][0][1]}
         check("math11: accent clearance preserves negative ink descent",fmt.Sprint(markDelta11),"84")
+        // D1158 Slice 12: independent STIX/Core expectations, initially RED.
+        matrix12:=`<mrow><mo>(</mo><mtable><mtr><mtd><mfrac><mn>1</mn><mn>2</mn></mfrac></mtd><mtd><mfrac><mn>2</mn><mn>3</mn></mfrac></mtd><mtd><mfrac><mn>3</mn><mn>4</mn></mfrac></mtd></mtr><mtr><mtd><mfrac><mn>2</mn><mn>2</mn></mfrac></mtd><mtd><mfrac><mn>3</mn><mn>3</mn></mfrac></mtd><mtd><mfrac><mn>4</mn><mn>4</mn></mfrac></mtd></mtr><mtr><mtd><mfrac><mn>3</mn><mn>2</mn></mfrac></mtd><mtd><mfrac><mn>4</mn><mn>3</mn></mfrac></mtd><mtd><mfrac><mn>5</mn><mn>4</mn></mfrac></mtd></mtr></mtable><mo>)</mo></mrow>`
+        // FontTools independently derives columns 3063 LU each, rows from
+        // compact fraction constants + 0.5ex/0.4em padding, then assemblies.
+        check("math12: matrix exact independent STIX box",fmt.Sprint(meta(eng,frame,`<math id=q style="font-size:40px">`+matrix12+`</math>`)),"[0 11667 16156 8738]")
+        for _,body:=range []string{`<mtable><mtr><mtd><mn>1</mn></mtd></mtr></mtable>`,`<mmultiscripts><mi>x</mi><mn>1</mn><mn>2</mn></mmultiscripts>`,`<mpadded width="2em" height="1em" depth=".25em"><mi>x</mi></mpadded>`,`<mphantom><mi>x</mi></mphantom>`,`<merror><mtext>error</mtext></merror>`,`<ms>string</ms>`,`<semantics><mi>x</mi><annotation>metadata</annotation></semantics>`,`<maction selection=2><mi>x</mi><mi>y</mi></maction>`,`<unknown><mi>x</mi></unknown>`} {
+            check("math12: Core box coverage "+body,fmt.Sprint(meta(eng,frame,`<math id=q>`+body+`</math>`)[0]),"0")
+        }
+        tensorA12:=points(`<math><mmultiscripts><mi mathvariant=normal>A</mi><none/><mn>2</mn></mmultiscripts></math>`)
+        // Core 3.4.3 positions tensors by advance + italic correction;
+        // unlike msubsup it does not add the MathKern attachment correction.
+        check("math12: tensor placement follows Core advance arithmetic",fmt.Sprint(tensorA12[n2][0][0]-tensorA12[3][0][0]),"1470")
+        check("math12: one tensor pair matches sub/sup geometry",fmt.Sprint(points(`<math><mmultiscripts><mi>x</mi><mn>1</mn><mn>2</mn></mmultiscripts></math>`)),fmt.Sprint(points(`<math><msubsup><mi>x</mi><mn>1</mn><mn>2</mn></msubsup></math>`)))
+        tensor12:=points(`<math><mmultiscripts><mi>x</mi><mn>1</mn><mn>2</mn><mprescripts/><mn>3</mn><mn>4</mn></mmultiscripts></math>`)
+        n4_12:=cmap.GlyphFor(mathFont,'4')
+        check("math12: tensor prescripts precede the base",fmt.Sprint(len(tensor12[n3])==1&&len(tensor12[n4_12])==1&&tensor12[n3][0][0]<tensor12[3354][0][0]&&tensor12[n4_12][0][0]<tensor12[3354][0][0]&&tensor12[n3][0][2]==1434),"true")
+        check("math12: invalid odd tensor scripts fall back to row",fmt.Sprint(points(`<math><mmultiscripts><mi>x</mi><mn>2</mn></mmultiscripts></math>`)),fmt.Sprint(points(`<math><mrow><mi>x</mi><mn scriptlevel=1>2</mn></mrow></math>`)))
+        check("math12: phantom preserves the visible box metrics",fmt.Sprint(meta(eng,frame,`<math id=q><mphantom><mi>x</mi></mphantom></math>`)),fmt.Sprint(meta(eng,frame,`<math id=q><mrow><mi>x</mi></mrow></math>`)))
+        hidden12:=points(`<math><mphantom><mi>x</mi><mi style="visibility:visible">y</mi></mphantom><mn>2</mn></math>`)
+        check("math12: phantom hides paint and allows visible descendants",fmt.Sprint(len(hidden12[3354])==0&&len(hidden12[3355])==1&&len(hidden12[n2])==1),"true")
+        check("math12: padded width ascent and descent",fmt.Sprint(meta(eng,frame,`<math id=q><mpadded width="2em" height="1em" depth=".25em"><mi>x</mi></mpadded></math>`)),"[0 4096 2560 2048]")
+        pad12:=points(`<math><mpadded width="2em" height="1em" depth=".25em" lspace="1em" voffset=".5em"><mi>x</mi></mpadded><mi>y</mi></math>`)
+        check("math12: padded offsets leave declared geometry independent",fmt.Sprint(pad12[3354][0][0]==2048&&pad12[3354][0][1]-pad12[3355][0][1]==-1024),"true")
+        check("math12: unsupported legacy padded pseudo-units are ignored",fmt.Sprint(meta(eng,frame,`<math id=q><mpadded width="+1width"><mi>x</mi></mpadded></math>`)),fmt.Sprint(meta(eng,frame,`<math id=q><mpadded><mi>x</mi></mpadded></math>`)))
+        choice12:=points(`<math><maction selection=2><mi>x</mi><mi>y</mi></maction></math>`)
+        check("math12: maction renders its first child",fmt.Sprint(len(choice12[3354])==1&&len(choice12[3355])==0),"true")
+        semantic12:=points(`<math><semantics><mi>x</mi><annotation><mi>y</mi></annotation></semantics></math>`)
+        check("math12: semantics suppresses annotation paint",fmt.Sprint(len(semantic12[3354])==1&&len(semantic12[3355])==0),"true")
+        error12:=render(`<math><merror><mtext>error</mtext></merror></math>`)
+        check("math12: error boxes paint red frame and light yellow background",fmt.Sprint(bytes.Contains(error12,[]byte("0.99609375 0 0 rg"))&&bytes.Contains(error12,[]byte("0.99609375 0.99609375 0.875 rg"))),"true")
+        brackets12:=points(`<math><mrow><mo>(</mo><mspace width="1em" height="6em" depth="2em"/><mo>)</mo></mrow></math>`)
+        check("math12: vertical assemblies include bottom extenders and top",fmt.Sprint(len(brackets12[4862])==1&&len(brackets12[4861])>1&&len(brackets12[4860])==1&&len(brackets12[4865])==1&&len(brackets12[4864])>1&&len(brackets12[4863])==1),"true")
+        arrow12:=points(`<math><mover accent=true><mspace width="8em" height="1em"/><mo>←</mo></mover></math>`)
+        check("math12: horizontal assemblies repeat real font extenders",fmt.Sprint(len(arrow12[4814])>1),"true")
+        radical12:=points(`<math><msqrt><mspace width="2em" height="8em" depth="2em"/></msqrt></math>`)
+        check("math12: tall radicals use all assembly parts",fmt.Sprint(len(radical12[1661])==1&&len(radical12[1664])>1&&len(radical12[1662])==1),"true")
+        large12:=points(`<math><mo minsize="6em">(</mo></math>`)
+        capped12:=points(`<math><mo minsize="1em" maxsize="1em">(</mo></math>`)
+        check("math12: minsize selects assemblies while maxsize limits the target",fmt.Sprint(len(large12[4861])>0&&len(capped12[4861])==0&&len(capped12[1301])==1),"true")
+        col12:=points(`<math><mtable><mtr><mtd><mn>111</mn></mtd></mtr><mtr><mtd><mn>1</mn></mtd></mtr></mtable></math>`)
+        check("math12: first matrix glyph includes exact Core cell padding",fmt.Sprint(col12[cmap.GlyphFor(mathFont,'1')][0][0]),"819")
+        right12:=points(`<math><mtable><mtr><mtd><mn>111</mn></mtd></mtr><mtr><mtd style="text-align:right"><mn>1</mn></mtd></mtr></mtable></math>`)
+        n1_12:=cmap.GlyphFor(mathFont,'1')
+        check("math12: columns center by default and honor CSS alignment",fmt.Sprint(len(col12[n1_12])==4&&len(right12[n1_12])==4&&col12[n1_12][3][0]==col12[n1_12][1][0]&&right12[n1_12][3][0]==right12[n1_12][2][0]),"true")
+        span12:=points(`<math><mtable><mtr><mtd rowspan=2><mn>1</mn></mtd><mtd><mn>2</mn></mtd></mtr><mtr><mtd><mn>3</mn></mtd></mtr></mtable></math>`)
+        check("math12: rowspan reserves grid positions",fmt.Sprint(len(span12[n2])==1&&len(span12[n3])==1&&span12[n2][0][0]==span12[n3][0][0]),"true")
+        check("math12: Core ignores legacy table frame and spacing attributes",fmt.Sprint(bytes.Equal(render(`<math><mtable><mtr><mtd><mn>1</mn></mtd></mtr></mtable></math>`),render(`<math><mtable frame=solid columnspacing=4em rowspacing=3em><mtr><mtd><mn>1</mn></mtd></mtr></mtable></math>`))),"true")
+        check("math12: authored semantics display overrides the UA rule",fmt.Sprint(len(points(`<math><semantics><mi>x</mi><annotation style="display:inline">24</annotation></semantics></math>`)[n2])),"1")
+        check("math12: author can reveal an entire phantom",fmt.Sprint(len(points(`<math><mphantom style="visibility:visible"><mi>x</mi></mphantom></math>`)[3354])),"1")
+        check("math12: zero-width CSS borders emit no PDF fill paths",fmt.Sprint(bytes.Count(render(`<math><mtable><mtr><mtd><mn>1</mn></mtd></mtr></mtable></math>`),[]byte("\nh\nf\n"))),"0")
+        check("math12: authored zero cell padding removes the UA padding",fmt.Sprint(meta(eng,frame,`<math id=q><mtable><mtr><mtd style="padding:0"><mn>1</mn></mtd></mtr></mtable></math>`)),"[0 1014 1309 1182]")
+        // A 2px frame adds 4px to each dimension and axis-centers the table.
+        plainTable12:=meta(eng,frame,`<math id=q><mtable><mtr><mtd><mn>1</mn></mtd></mtr></mtable></math>`)
+        framedTable12:=meta(eng,frame,`<math id=q><mtable style="border:2px solid blue"><mtr><mtd><mn>1</mn></mtd></mtr></mtable></math>`)
+        check("math12: CSS table frames contribute border box geometry",fmt.Sprint(framedTable12[1]-plainTable12[1],framedTable12[2]-plainTable12[2]),"256 256")
+        check("math12: merror author colors override UA paint",fmt.Sprint(!bytes.Contains(render(`<math><merror style="border:0;background:transparent"><mi>x</mi></merror></math>`),[]byte("0.99609375 0.99609375 0.875 rg"))),"true")
+        spacing12:=meta(eng,frame,`<math id=q><mtable style="border-spacing:2px 3px"><mtr><mtd><mn>1</mn></mtd></mtr></mtable></math>`)
+        check("math12: CSS table spacing includes both outer edges",fmt.Sprint(spacing12[1]-plainTable12[1],spacing12[2]-plainTable12[2]),"256 384")
+        check("math12: embellished fence shares the row stretch constraint",fmt.Sprint(points(`<math><mrow><mo>(</mo></mrow><mspace width="1em" height="6em" depth="2em"/><mo>)</mo></math>`)),fmt.Sprint(brackets12))
+        nonstretch12:=points(`<math><mo stretchy=false>(</mo><mspace height="8em"/></math>`)
+        check("math12: stretchy false keeps the original glyph",fmt.Sprint(len(nonstretch12[1064])==1&&len(nonstretch12[4861])==0),"true")
+        percent12:=points(`<math><mo minsize="200%">(</mo></math>`)
+        exactPercent12:=points(`<math><mo minsize="59.71875px">(</mo></math>`)
+        check("math12: stretch percentage resolves against natural operator extent",fmt.Sprint(percent12),fmt.Sprint(exactPercent12))
+        check("math12: malformed duplicate tensor markers fall back safely",fmt.Sprint(meta(eng,frame,`<math id=q><mmultiscripts><mi>x</mi><mprescripts/><mprescripts/></mmultiscripts></math>`)[0]),"0")
+        check("math12: empty tables have zero content width",fmt.Sprint(meta(eng,frame,`<math id=q><mtable/></math>`)[1]),"0")
+        check("math12: table aggregate overflow refuses atomically",fmt.Sprint(meta(eng,frame,`<math id=q><mtable><mtr>`+strings.Repeat(`<mtd style="padding:100000px"><mn>1</mn></mtd>`,100)+`</mtr></mtable></math>`)[:2]),"[8 0]")
         cfg.Setting("pdf-ua","yes");tagEng:=nomeapi.New(cfg)
         tagged:=inflated(tagEng.Render(`<html lang=en><title>Math</title>`+frame+`<math aria-label="calibration" alttext="ignored"><mi>x</mi></math>`,nomeapi.Medium{Inline:400*64,FirstRoom:240*64,NextRoom:240*64}))
         check("math10: math owns a Formula structure",fmt.Sprint(bytes.Contains(tagged,[]byte("/S /Formula"))),"true")

@@ -24,7 +24,7 @@
   (:require [nome.lang :refer [I32 I64 Cells i64 i32 new-cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
                                cells-set]]
-            [nome.displaylist :refer [dl-op dl-tile dl-next dl-put-fill dl-put-glyphs
+            [nome.displaylist :refer [dl-op dl-tile dl-next dl-put-fill dl-put-glyphs dl-put-text-glyph
                                       dl-put-image dl-put-tile dl-put-group
                                       dl-put-ungroup dl-put-clip
                                       dl-put-unclip dl-put-owner]]
@@ -648,11 +648,16 @@
     (if (< key 0)
      (do (db-rect quad (+ x (cells-at runs (+ r 3))) (+ y (cells-at runs (+ r 4))) (cells-at runs (+ r 5)) size)
          (dl-put-fill tape (ra-nonzero) space colour quad))
+     (if (< (cells-at runs (+ r 5)) 0)
+      (let [^Cells actual (new-cells) ^I32 semantic (cells-at runs (+ r 5))]
+       (if (< semantic -1) (cells-push actual (- -2 semantic)))
+       (dl-put-text-glyph tape (cells-at runs (+ r 6)) size colour (rem key 65536)
+                          (+ x (cells-at runs (+ r 3))) (+ y (cells-at runs (+ r 4))) actual))
      (do
       (let [^:mut ^I32 gathering 1]
        (while (and (< end count) (== gathering 1))
         (let [^I32 e (+ (+ start 1) (* end 8))]
-         (if (and (>= (cells-at runs (+ e 1)) 0)
+         (if (and (and (>= (cells-at runs (+ e 1)) 0) (>= (cells-at runs (+ e 5)) 0))
                   (and (== (cells-at runs e) (cells-at runs r))
                        (and (== (cells-at runs (+ e 2)) size)
                             (and (== (cells-at runs (+ e 6)) (cells-at runs (+ r 6))) (== (cells-at runs (+ e 7)) colour)))))
@@ -663,7 +668,7 @@
         (let [^I32 at (+ (+ start 1) (* g 8))]
          (cells-push quad (rem (cells-at runs (+ at 1)) 65536))
          (cells-push quad (+ x (cells-at runs (+ at 3)))) (cells-push quad (+ y (cells-at runs (+ at 4)))) (set g (+ g 1)))))
-      (dl-put-glyphs tape (cells-at runs (+ r 6)) size space colour quad)))
+      (dl-put-glyphs tape (cells-at runs (+ r 6)) size space colour quad))))
     (set wrote (+ wrote 1)) (set i end))) (return wrote)))
 
 (defn ^I32 db-glyphs [^Cells texts ^Cells runs ^Cells windows ^I32 p

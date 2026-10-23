@@ -1,0 +1,163 @@
+;; MathML Core 3.5: CSS inline table geometry, centered on the math axis.
+;; Cell content is measured by mathlayout, column spans use tableauto's shared
+;; CSS algorithm, and this module resolves cell origins before PDF emission.
+;; A table row's immediate cell glyphs arrive at their own origins.
+(ns nome.mathmatrix
+ (:require [nome.lang :refer [I32 I64 i64 Blob Cells Bytes new-cells new-bytes bytes-push bytes-blob]]
+           [nome.port :refer [blob-len blob-u8 cells-at cells-len cells-set cells-push]]
+           [nome.dom :refer [node-at nf-parent attr-at af-value af-value-span]]
+           [nome.mathdata :refer [md-attr mn-columnspan mn-rowspan]]
+           [nome.usedtext :refer [ut-at ut-writer ut-text-align ut-word us-padding-top us-border-spacing us-text-align us-vertical-align us-width us-border-top-width us-border-top-style ut-border-style]]
+           [nome.kwtable :refer [kwt-vertical-align]]
+           [nome.svgtextstyle :refer [sx-decode]]
+           [nome.vectorpath :refer [vp-error]]
+           [nome.metrics :refer [x-height units-per-em]]
+           [nome.tableauto :refer [ta-layout]]
+           [nome.lu :refer [lu-scale]]
+           [kin.lang :refer [defn return let set while if do + - * quot < > <= >= == != and or]]))
+(defn ^I32 mx-at [^Cells boxes ^I32 box ^I32 field] (return (cells-at boxes (+ (* box 16) field))))
+(defn ^I32 mx-max [^I32 a ^I32 b] (if (> a b) (return a)) (return b))
+(defn ^:pub ^I32 mx-span [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^I32 name ^I32 fallback ^I32 limit]
+ (let [^I32 a (md-attr nodes attrs text el name) ^:mut ^I32 value 0 ^:mut ^I32 digits 0]
+  (if (< a 0) (return fallback))
+  (let [^I32 start (attr-at attrs a (af-value)) ^I32 end (+ start (attr-at attrs a (af-value-span))) ^:mut ^I32 at start]
+   (while (and (< at end) (<= (cells-at text at) 32)) (set at (+ at 1)))
+   (if (< at end) (if (== (cells-at text at) 43) (set at (+ at 1))))
+   (while (< at end)
+    (let [^I32 cp (cells-at text at)]
+     (if (or (< cp 48) (> cp 57)) (if (== digits 0) (return fallback) (return value)))
+     (set value (+ (* value 10) (- cp 48))) (set digits (+ digits 1))
+     (if (> value limit) (return limit)) (set at (+ at 1))))))
+  (if (== digits 0) (return fallback)) (return value))
+(defn ^:pub ^I32 mx-writer [^Cells rows ^I32 el ^I32 slot]
+ (let [^I32 r (ut-at rows el slot)]
+  (if (< r 0) (return -1)) (return (cells-at rows (+ r 2)))))
+(defn ^:pub ^I32 mx-length [^Blob t ^Cells rows ^I32 el ^I32 slot ^I32 size ^I32 ex ^I32 fallback ^I32 part]
+ (let [^I32 r (ut-at rows el slot)]
+  (if (or (< r 0) (< (mx-writer rows el slot) 0)) (return fallback))
+  (let [^I32 from (cells-at rows r) ^I32 end (+ from (cells-at rows (+ r 1)))
+        ^:mut ^I32 start from ^:mut ^I32 stop from ^Bytes raw (new-bytes) ^:mut ^I32 basis (* size 16) ^:mut ^I32 is-ex 0]
+   (while (and (< start end) (<= (blob-u8 t start) 32)) (set start (+ start 1)))
+   (set stop start)
+   (while (and (< stop end) (> (blob-u8 t stop) 32)) (set stop (+ stop 1)))
+   (if (== part 1)
+    (let [^:mut ^I32 second stop]
+     (while (and (< second end) (<= (blob-u8 t second) 32)) (set second (+ second 1)))
+     (if (< second end)
+      (do (set start second) (set stop second)
+          (while (and (< stop end) (> (blob-u8 t stop) 32)) (set stop (+ stop 1)))))))
+   (if (and (>= (- stop start) 2) (and (== (blob-u8 t (- stop 2)) 101) (== (blob-u8 t (- stop 1)) 120))) (do (set basis ex) (set is-ex 1)))
+   (while (< start stop)
+    (do (let [^:mut ^I32 cp (blob-u8 t start)]
+          (if (and (== is-ex 1) (== start (- stop 1))) (set cp 109))
+          (bytes-push raw cp)) (set start (+ start 1))))
+   (let [^I32 value (sx-decode (bytes-blob raw) 43 basis)]
+    (if (== value (vp-error)) (return fallback)) (return (mx-max 0 (lu-scale value 1 16)))))))
+(defn ^:pub ^I32 mx-border [^Blob t ^Cells rows ^I32 el ^I32 side ^I32 size ^I32 ex]
+ (if (<= (ut-border-style t rows el (+ (us-border-top-style) side)) 1) (return 0))
+ (let [^I32 r (ut-at rows el (+ (us-border-top-width) side)) ^:mut ^I32 fallback 192]
+  (if (>= r 0)
+   (let [^I32 start (cells-at rows r) ^I32 n (cells-at rows (+ r 1))]
+    (if (and (> n 0) (== (blob-u8 t start) 116))
+     (do (if (== n 4) (set fallback 64)) (if (== n 5) (set fallback 320))))))
+  (return (mx-length t rows el (+ (us-border-top-width) side) size ex fallback 0))))
+(defn ^I32 mx-move [^Cells boxes ^I32 box ^:mut ^Cells glyphs ^I32 x ^I32 y]
+ (let [^:mut ^I32 at (mx-at boxes box 10)]
+  (while (< at (mx-at boxes box 11))
+   (do (let [^I32 gx (+ x (cells-at glyphs (+ at 3))) ^I32 gy (+ y (cells-at glyphs (+ at 4)))]
+         (cells-set glyphs (+ at 3) gx) (cells-set glyphs (+ at 4) gy)) (set at (+ at 7))))) (return 0))
+;; Grid records: box / row / column / rowspan / columnspan.
+(defn ^I32 mx-grid [^Cells nodes ^Cells attrs ^Cells text ^Cells row-boxes ^Cells boxes ^:mut ^Cells grid]
+ (let [^Cells occupied (new-cells) ^:mut ^I32 at 0 ^:mut ^I32 nr 0 ^:mut ^I32 columns 0
+       ^I32 total (cells-len row-boxes)]
+  (if (> total 256) (return -1))
+  (while (< at 256) (do (cells-push occupied 0) (set at (+ at 1))))
+  (while (< nr total)
+   (let [^I32 rb (cells-at row-boxes nr) ^I32 node (mx-at boxes rb 0) ^:mut ^I32 cb (+ rb 1)
+         ^:mut ^I32 end (quot (cells-len boxes) 16) ^:mut ^I32 column 0]
+    (if (< (+ nr 1) total) (set end (cells-at row-boxes (+ nr 1))))
+    (while (< cb end)
+     (do (if (== (node-at nodes (mx-at boxes cb 0) (nf-parent)) node)
+      (let [^I32 cell-node (mx-at boxes cb 0) ^:mut ^I32 span (mx-span nodes attrs text cell-node (mn-columnspan) 1 256)
+            ^:mut ^I32 rspan (mx-span nodes attrs text cell-node (mn-rowspan) 1 65534) ^:mut ^I32 open 0]
+       (if (== span 0) (set span 1)) (if (== rspan 0) (set rspan (- total nr)))
+       (if (> rspan (- total nr)) (set rspan (- total nr)))
+       (while (== open 0)
+        (do (if (> (+ column span) 256) (return -1)) (set open 1)
+            (let [^:mut ^I32 c column]
+             (while (< c (+ column span))
+              (do (if (> (cells-at occupied c) nr) (set open 0)) (set c (+ c 1)))))
+            (if (== open 0) (set column (+ column 1)))))
+       (let [^:mut ^I32 c2 column]
+        (while (< c2 (+ column span)) (do (cells-set occupied c2 (+ nr rspan)) (set c2 (+ c2 1)))))
+       (cells-push grid cb) (cells-push grid nr) (cells-push grid column) (cells-push grid rspan) (cells-push grid span)
+       (set column (+ column span)) (set columns (mx-max columns column)))) (set cb (+ cb 1))))
+    (set nr (+ nr 1)))) (return columns)))
+(defn ^:pub ^I32 mx-layout [^Cells nodes ^Cells attrs ^Cells text ^Blob t ^Cells rows
+                           ^Blob font ^I32 size ^I32 axis ^I32 table ^Cells row-boxes ^:mut ^Cells boxes ^:mut ^Cells glyphs]
+ (let [^Cells grid (new-cells) ^Cells cols (new-cells) ^Cells cells (new-cells) ^Cells mins (new-cells) ^Cells maxs (new-cells)
+       ^Cells widths (new-cells) ^Cells ascents (new-cells) ^Cells descents (new-cells) ^Cells xs (new-cells) ^Cells ys (new-cells)
+       ^I32 count (cells-len row-boxes) ^I32 columns (mx-grid nodes attrs text row-boxes boxes grid)
+       ^I32 el (mx-at boxes table 0) ^I32 ex (lu-scale (x-height font) (* size 16) (units-per-em font))
+       ^I32 sx (mx-length t rows el (us-border-spacing) size ex 0 0)
+       ^I32 sy (mx-length t rows el (us-border-spacing) size ex 0 1)
+       ^:mut ^I32 i 0 ^:mut ^I32 height sy
+       ^:mut ^I64 admitted-width (* (i64 sx) (i64 (+ columns 1)))
+       ^:mut ^I64 admitted-height (* (i64 sy) (i64 (+ count 1)))]
+  (if (< columns 0) (return -1))
+  (while (< i columns) (do (cells-push cols -1) (set i (+ i 1))))
+  (set i 0)
+  (while (< i count) (do (cells-push ascents 0) (cells-push descents 0) (set i (+ i 1))))
+  (set i 0)
+  (while (< i (cells-len grid))
+   (let [^I32 cb (cells-at grid i) ^I32 row (cells-at grid (+ i 1)) ^I32 span (cells-at grid (+ i 4))
+         ^I32 cell-width (+ (mx-at boxes cb 1) (mx-at boxes cb 5))]
+    (set admitted-width (+ admitted-width (i64 cell-width)))
+    (set admitted-height (+ admitted-height (+ (i64 (mx-at boxes cb 2)) (i64 (mx-at boxes cb 3)))))
+    (if (or (> admitted-width (i64 1200000000)) (> admitted-height (i64 1200000000))) (return -1))
+    (cells-push cells (cells-at grid (+ i 2))) (cells-push cells span)
+    (cells-push cells cell-width) (cells-push cells cell-width) (cells-push cells -1)
+    (if (== (cells-at grid (+ i 3)) 1)
+     (do (let [^I32 a (mx-max (cells-at ascents row) (mx-at boxes cb 2)) ^I32 d (mx-max (cells-at descents row) (mx-at boxes cb 3))]
+           (cells-set ascents row a) (cells-set descents row d))))
+    (set i (+ i 5))))
+  (let [^I32 want (mx-length t rows el (us-width) size ex -1 0)
+        ^I32 width (ta-layout cols cells sx want 0 1200000000 mins maxs widths)]
+   (set i 0)
+   (while (< i (cells-len grid))
+    (let [^I32 box (cells-at grid i) ^I32 row2 (cells-at grid (+ i 1)) ^I32 rowspan (cells-at grid (+ i 3))
+          ^:mut ^I32 available (* sy (- rowspan 1)) ^:mut ^I32 r row2]
+     (while (< r (+ row2 rowspan)) (do (set available (+ available (+ (cells-at ascents r) (cells-at descents r)))) (set r (+ r 1))))
+     (let [^I32 missing (- (+ (mx-at boxes box 2) (mx-at boxes box 3)) available)]
+      (if (> missing 0)
+       (do (set r row2)
+        (while (< r (+ row2 rowspan))
+         (let [^I32 share (- (lu-scale missing (+ (- r row2) 1) rowspan) (lu-scale missing (- r row2) rowspan))
+               ^I32 new-d (+ (cells-at descents r) share)]
+          (cells-set descents r new-d) (set r (+ r 1)))))))) (set i (+ i 5))))
+   (set i 0)
+   (while (< i count)
+    (do (cells-push ys height) (set height (+ height (+ (+ (cells-at ascents i) (cells-at descents i)) sy))) (set i (+ i 1))))
+   (let [^I32 ascent (+ (quot height 2) axis) ^:mut ^I32 x sx]
+    (set i 0)
+    (while (< i columns) (do (cells-push xs x) (set x (+ x (+ (cells-at widths i) sx))) (set i (+ i 1))))
+    (set i 0)
+    (while (< i (cells-len grid))
+     (let [^I32 cb2 (cells-at grid i) ^I32 row3 (cells-at grid (+ i 1)) ^I32 column (cells-at grid (+ i 2))
+           ^I32 span2 (cells-at grid (+ i 4)) ^I32 ce (mx-at boxes cb2 0)
+           ^:mut ^I32 room (* sx (- span2 1)) ^:mut ^I32 c column ^:mut ^I32 align 2
+           ^:mut ^I32 dx (cells-at xs column) ^:mut ^I32 dy (- (+ (cells-at ys row3) (cells-at ascents row3)) ascent)]
+      (while (< c (+ column span2)) (do (set room (+ room (cells-at widths c))) (set c (+ c 1))))
+      (if (== (mx-writer rows ce (us-text-align)) ce) (set align (ut-text-align t rows ce)))
+      (let [^I32 extra (- room (+ (mx-at boxes cb2 1) (mx-at boxes cb2 5)))]
+       (if (== align 2) (set dx (+ dx (quot extra 2)))) (if (== align 1) (set dx (+ dx extra))))
+      (let [^I32 valign (ut-word t rows ce (us-vertical-align) (kwt-vertical-align))
+            ^I32 rs (cells-at grid (+ i 3)) ^:mut ^I32 rh (* sy (- rs 1)) ^:mut ^I32 rr row3]
+       (while (< rr (+ row3 rs)) (do (set rh (+ rh (+ (cells-at ascents rr) (cells-at descents rr)))) (set rr (+ rr 1))))
+       (if (== valign 6) (set dy (- (+ (cells-at ys row3) (mx-at boxes cb2 2)) ascent)))
+       (if (== valign 7) (set dy (- (- (+ (cells-at ys row3) rh) (mx-at boxes cb2 3)) ascent)))
+       (if (== valign 4)
+        (set dy (- (+ (+ (cells-at ys row3) (quot (- rh (+ (mx-at boxes cb2 2) (mx-at boxes cb2 3))) 2)) (mx-at boxes cb2 2)) ascent))))
+      (mx-move boxes cb2 glyphs dx dy) (set i (+ i 5))))
+    (cells-set boxes (+ (* table 16) 1) width) (cells-set boxes (+ (* table 16) 2) ascent)
+    (cells-set boxes (+ (* table 16) 3) (- height ascent)))) (return 0))

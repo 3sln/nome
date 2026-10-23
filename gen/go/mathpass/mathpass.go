@@ -86,7 +86,11 @@ func MpParagraph(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *
 	for g < port.CellsLen(glyphs) {
 		var node int32 = port.CellsAt(glyphs, g)
 		var paint *port.Cells = port.NewCells()
-		if (paintfill.PfHidden(t, rows, nodes, node) == 0) && (paintfill.PfColour(t, rows, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), paint, node, usedtext.UsColor()) == 1) {
+		var colourSlot int32 = usedtext.UsColor()
+		if port.CellsAt(glyphs, g+1) == -3 {
+			colourSlot = port.CellsAt(glyphs, g+6)
+		}
+		if ((port.CellsAt(glyphs, g+1) >= 0) || ((port.CellsAt(glyphs, g+2) > 0) && (port.CellsAt(glyphs, g+5) > 0))) && ((paintfill.PfHidden(t, rows, nodes, node) == 0) && (paintfill.PfColour(t, rows, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), paint, node, colourSlot) == 1)) {
 			var word int32 = port.CellsAt(paint, 0)
 			count += 1
 			port.CellsPush(runs, node)

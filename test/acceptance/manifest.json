@@ -1049,7 +1049,10 @@
           "max_mae": 0.025,
           "max_ink_diff": 0.2
         }
-      ]
+      ],
+      "manual_reference": "manual/report-math-matrices.html",
+      "manual_word_source": "manual/report-math-matrices-words.html",
+      "oracle_gap": "mathml-matrix-metrics"
     }
   ],
   "oracle_gaps": {
@@ -1071,6 +1074,10 @@
     },
     "mathml-construction-metrics": {
       "reason": "Chrome 155 differs from STIX MATH constants, italic corrections and accent attachment. Independent FontTools/HarfBuzz construction arithmetic supplies glyph/rule geometry and a separately pinned native text source for unmapped size variants; original Chrome scores remain recorded.",
+      "spec": "docs/research/svg-mathml.md"
+    },
+    "mathml-matrix-metrics": {
+      "reason": "Chrome 155 matrix fraction and assembled-fence geometry differs from the pinned STIX MATH constants and outline metrics. Independent FontTools/Core table and assembly arithmetic supplies glyph/rule geometry and a separate text source; original Chrome scores remain recorded.",
       "spec": "docs/research/svg-mathml.md"
     }
   },

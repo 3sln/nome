@@ -28,7 +28,16 @@ public static class Mathdata {
         108, 105, 110, 101, 116, 104, 105, 99, 107, 110, 101, 115, 115, 97, 99, 99,
         101, 110, 116, 97, 99, 99, 101, 110, 116, 117, 110, 100, 101, 114, 109, 97,
         116, 104, 45, 115, 104, 105, 102, 116, 109, 115, 116, 121, 108, 101, 109, 112,
-        97, 100, 100, 101, 100
+        97, 100, 100, 101, 100, 109, 105, 110, 115, 105, 122, 101, 109, 97, 120, 115,
+        105, 122, 101, 109, 116, 97, 98, 108, 101, 109, 116, 114, 109, 116, 100, 109,
+        109, 117, 108, 116, 105, 115, 99, 114, 105, 112, 116, 115, 109, 112, 114, 101,
+        115, 99, 114, 105, 112, 116, 115, 109, 112, 104, 97, 110, 116, 111, 109, 109,
+        101, 114, 114, 111, 114, 109, 115, 109, 97, 99, 116, 105, 111, 110, 115, 101,
+        109, 97, 110, 116, 105, 99, 115, 97, 110, 110, 111, 116, 97, 116, 105, 111,
+        110, 97, 110, 110, 111, 116, 97, 116, 105, 111, 110, 45, 120, 109, 108, 118,
+        111, 102, 102, 115, 101, 116, 99, 111, 108, 117, 109, 110, 115, 112, 97, 110,
+        114, 111, 119, 115, 112, 97, 110, 105, 110, 102, 105, 110, 105, 116, 121, 110,
+        111, 110, 101
     };
     public static readonly int[] MathNames = new int[] {
         0, 4,
@@ -83,7 +92,26 @@ public static class Mathdata {
         323, 11,
         334, 10,
         344, 6,
-        350, 7
+        350, 7,
+        357, 7,
+        364, 7,
+        371, 6,
+        377, 3,
+        380, 3,
+        383, 13,
+        396, 11,
+        407, 8,
+        415, 6,
+        421, 2,
+        423, 7,
+        430, 9,
+        439, 10,
+        449, 14,
+        463, 7,
+        470, 10,
+        480, 7,
+        487, 8,
+        495, 4
     };
     public static int MnMath() {
         return 0;
@@ -243,6 +271,63 @@ public static class Mathdata {
     }
     public static int MnMpadded() {
         return 52;
+    }
+    public static int MnMinsize() {
+        return 53;
+    }
+    public static int MnMaxsize() {
+        return 54;
+    }
+    public static int MnMtable() {
+        return 55;
+    }
+    public static int MnMtr() {
+        return 56;
+    }
+    public static int MnMtd() {
+        return 57;
+    }
+    public static int MnMmultiscripts() {
+        return 58;
+    }
+    public static int MnMprescripts() {
+        return 59;
+    }
+    public static int MnMphantom() {
+        return 60;
+    }
+    public static int MnMerror() {
+        return 61;
+    }
+    public static int MnMs() {
+        return 62;
+    }
+    public static int MnMaction() {
+        return 63;
+    }
+    public static int MnSemantics() {
+        return 64;
+    }
+    public static int MnAnnotation() {
+        return 65;
+    }
+    public static int MnAnnotationXml() {
+        return 66;
+    }
+    public static int MnVoffset() {
+        return 67;
+    }
+    public static int MnColumnspan() {
+        return 68;
+    }
+    public static int MnRowspan() {
+        return 69;
+    }
+    public static int MnInfinity() {
+        return 70;
+    }
+    public static int MnNone() {
+        return 71;
     }
     internal static int MdFold(int cp) {
         if ((cp >= 65) && (cp <= 90)) {

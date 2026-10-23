@@ -72,7 +72,11 @@ public static class Mathpass {
         while (g < nome.Port.CellsLen(glyphs)) {
             int node = nome.Port.CellsAt(glyphs, g);
             nome.Port.Cells paint = nome.Port.NewCells();
-            if ((Paintfill.PfHidden(t, rows, nodes, node) == 0) && (Paintfill.PfColour(t, rows, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), paint, node, Usedtext.UsColor()) == 1)) {
+            int colourSlot = Usedtext.UsColor();
+            if (nome.Port.CellsAt(glyphs, g + 1) == -3) {
+                colourSlot = nome.Port.CellsAt(glyphs, g + 6);
+            }
+            if (((nome.Port.CellsAt(glyphs, g + 1) >= 0) || ((nome.Port.CellsAt(glyphs, g + 2) > 0) && (nome.Port.CellsAt(glyphs, g + 5) > 0))) && ((Paintfill.PfHidden(t, rows, nodes, node) == 0) && (Paintfill.PfColour(t, rows, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), paint, node, colourSlot) == 1))) {
                 int word = nome.Port.CellsAt(paint, 0);
                 count += 1;
                 nome.Port.CellsPush(runs, node);
