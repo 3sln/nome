@@ -1,0 +1,33 @@
+[
+  {
+    "name": "smalldocs-paired",
+    "command": [
+      "python3",
+      "/tmp/nome-d1163/bench.py",
+      "/tmp/nome-d1163/before",
+      "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/bbef0f42019721d625da2dd9419ca88f74f4d301"
+    ],
+    "exit": 0,
+    "wall_seconds": 64.61334074987099
+  },
+  {
+    "name": "bench-doc",
+    "command": [
+      "bb",
+      "bench-doc",
+      "48",
+      "3"
+    ],
+    "exit": 0,
+    "wall_seconds": 12.521340500097722
+  },
+  {
+    "name": "smalldocs-entrypoint",
+    "command": [
+      "bench/path10x/smalldocs.sh",
+      "100"
+    ],
+    "exit": 0,
+    "wall_seconds": 81.44996837503277
+  }
+]

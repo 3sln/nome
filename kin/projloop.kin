@@ -23,7 +23,8 @@
 ;; And the page-margin boxes' tape (D1110), from the cascade's `@page`
 ;; candidates and kept texts, appended to the page geometry rows `geo`.
 (ns nome.projloop
-  (:require [nome.lang :refer [I32 Blob Blobs Bytes Cells new-cells new-bytes bytes-blob]]
+  (:require [nome.inlinerect :refer [ir-image-place]]
+            [nome.lang :refer [I32 Blob Blobs Bytes Cells new-cells new-bytes bytes-blob]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop]]
             [nome.boxtree :refer [bx-count bx-at bf-el]]
             [nome.paintfill :refer [pf-has-vector]]
@@ -401,6 +402,7 @@
             (rd-inline-blocks-from frags links results struts kidbuf cands (new-cells) boxes kids facts model flts brk
                                   lines intr heights placed atomics windows mode dir oof-start))
           (rd-place-atomics-from frags placed atomics boxes model windows oof-start)))
+      (ir-image-place tstat frags placed windows mode)
       (comment "AND LAST, 9.4.3's SHIFT (D940), a percentage offset (D966)")
       (comment "against the containing block's laid-out size.")
       (rd-rel-percent rel relpct boxes kids frags model placed (new-cells))

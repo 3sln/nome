@@ -1370,7 +1370,7 @@ public final class Textpass {
             nome.Port.cellsSet(auto, b, 1);
             nome.Port.cellsSet(model, (b * Blocklayout.bmStride()) + Blocklayout.bmBlockSize(), total);
         }
-        if (traced > 0) {
+        if ((traced > 0) || ((nome.Port.cellsLen(rects) > 0) && (nome.Port.cellsAt(rects, 0) == Inlinerect.irImageMarker()))) {
             int irx = Blocklayout.bmAt(model, b, Blocklayout.bmEdgesInlineStart());
             int iry = Blocklayout.bmAt(model, b, Blocklayout.bmEdgesBlockStart());
             Inlinerect.irBuild(boxes, nodes, model, up, cps, owner, buf, out, levels, lmetrics, lbs, bstart, bavail, cum, b, Usedtext.utTextAlign(t, rows, el), Usedtext.utRtl(t, rows, el), indent, irx, iry, rects);
@@ -1959,11 +1959,16 @@ public final class Textpass {
         int cursor = -2;
         int previous = -1;
         int cursorActive = Textcursor.tcxStateLoad(tstat, consumed);
+        int imageInline = Inlinerect.irImageNeeded(boxes, nodes, t, rows);
         int nnodes = Dom.nodeCount(nodes);
         int keep = reuse;
         int measured = 0;
         int hasMath = 0;
         int b = 0;
+        if ((imageInline == 1) && (cursorActive == 0)) {
+            keep = -1;
+            nome.Port.cellsPush(rects, Inlinerect.irImageMarker());
+        }
         nome.Port.cellsDrop(links, 0);
         nome.Port.cellsDrop(intr, 0);
         while (b < n) {
@@ -2098,6 +2103,8 @@ public final class Textpass {
         }
         if (cursorActive == 1) {
             Textcursor.tcxStateFinish(tstat, trace, rects);
+        } else if (imageInline == 1) {
+            Inlinerect.irImageFinish(rects, boxes, t, rows, tstat);
         }
         if (hasMath == 1) {
             nome.Port.cellsPush(texts, -1156010);

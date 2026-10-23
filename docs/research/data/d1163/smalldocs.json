@@ -1,0 +1,604 @@
+{
+  "documents_per_batch": 100,
+  "interleaved_pairs": 11,
+  "samples": [
+    {
+      "run": 0,
+      "language": "go",
+      "variant": "before",
+      "wall_seconds": 1.2847620828542858,
+      "cpu_seconds": 1.1129350000000073,
+      "load": [
+        3.8916015625,
+        3.37841796875,
+        3.0810546875
+      ],
+      "stderr": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.0239 docs/wall-s 97.7 pages/wall-s 104.5"
+    },
+    {
+      "run": 0,
+      "language": "go",
+      "variant": "after",
+      "wall_seconds": 1.3084096249658614,
+      "cpu_seconds": 1.1521590000000117,
+      "load": [
+        3.8916015625,
+        3.37841796875,
+        3.0810546875
+      ],
+      "stderr": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.0513 docs/wall-s 95.1 pages/wall-s 101.8"
+    },
+    {
+      "run": 0,
+      "language": "rust",
+      "variant": "before",
+      "wall_seconds": 0.8473225829657167,
+      "cpu_seconds": 0.6501899999999949,
+      "load": [
+        3.8916015625,
+        3.37841796875,
+        3.0810546875
+      ],
+      "stderr": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.6483 docs/cpu-s 154.3 pages/cpu-s 165.1"
+    },
+    {
+      "run": 0,
+      "language": "rust",
+      "variant": "after",
+      "wall_seconds": 0.84813924995251,
+      "cpu_seconds": 0.6403379999999856,
+      "load": [
+        3.8916015625,
+        3.37841796875,
+        3.0810546875
+      ],
+      "stderr": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.6385 docs/cpu-s 156.6 pages/cpu-s 167.6"
+    },
+    {
+      "run": 1,
+      "language": "go",
+      "variant": "after",
+      "wall_seconds": 1.0672807078808546,
+      "cpu_seconds": 1.163334000000006,
+      "load": [
+        3.81982421875,
+        3.3720703125,
+        3.08056640625
+      ],
+      "stderr": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.0625 docs/wall-s 94.1 pages/wall-s 100.7"
+    },
+    {
+      "run": 1,
+      "language": "go",
+      "variant": "before",
+      "wall_seconds": 1.0345979579724371,
+      "cpu_seconds": 1.1233070000000112,
+      "load": [
+        3.81982421875,
+        3.3720703125,
+        3.08056640625
+      ],
+      "stderr": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.0293 docs/wall-s 97.2 pages/wall-s 104.0"
+    },
+    {
+      "run": 1,
+      "language": "rust",
+      "variant": "after",
+      "wall_seconds": 0.6238611249718815,
+      "cpu_seconds": 0.6207639999999941,
+      "load": [
+        3.81982421875,
+        3.3720703125,
+        3.08056640625
+      ],
+      "stderr": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.6190 docs/cpu-s 161.6 pages/cpu-s 172.9"
+    },
+    {
+      "run": 1,
+      "language": "rust",
+      "variant": "before",
+      "wall_seconds": 0.6221016249619424,
+      "cpu_seconds": 0.6188980000000015,
+      "load": [
+        3.81982421875,
+        3.3720703125,
+        3.08056640625
+      ],
+      "stderr": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.6172 docs/cpu-s 162.0 pages/cpu-s 173.4"
+    },
+    {
+      "run": 2,
+      "language": "go",
+      "variant": "before",
+      "wall_seconds": 1.027408333029598,
+      "cpu_seconds": 1.1146190000000047,
+      "load": [
+        3.81982421875,
+        3.3720703125,
+        3.08056640625
+      ],
+      "stderr": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.0227 docs/wall-s 97.8 pages/wall-s 104.6"
+    },
+    {
+      "run": 2,
+      "language": "go",
+      "variant": "after",
+      "wall_seconds": 1.0311613748781383,
+      "cpu_seconds": 1.1128549999999962,
+      "load": [
+        3.81982421875,
+        3.3720703125,
+        3.08056640625
+      ],
+      "stderr": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.0266 docs/wall-s 97.4 pages/wall-s 104.2"
+    },
+    {
+      "run": 2,
+      "language": "rust",
+      "variant": "before",
+      "wall_seconds": 0.623405541991815,
+      "cpu_seconds": 0.6201399999999921,
+      "load": [
+        3.9140625,
+        3.39892578125,
+        3.091796875
+      ],
+      "stderr": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.6186 docs/cpu-s 161.7 pages/cpu-s 173.0"
+    },
+    {
+      "run": 2,
+      "language": "rust",
+      "variant": "after",
+      "wall_seconds": 0.6273635840043426,
+      "cpu_seconds": 0.6243259999999964,
+      "load": [
+        3.9140625,
+        3.39892578125,
+        3.091796875
+      ],
+      "stderr": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.6227 docs/cpu-s 160.6 pages/cpu-s 171.8"
+    },
+    {
+      "run": 3,
+      "language": "go",
+      "variant": "after",
+      "wall_seconds": 1.029346875147894,
+      "cpu_seconds": 1.1114230000000163,
+      "load": [
+        3.9140625,
+        3.39892578125,
+        3.091796875
+      ],
+      "stderr": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.0252 docs/wall-s 97.5 pages/wall-s 104.4"
+    },
+    {
+      "run": 3,
+      "language": "go",
+      "variant": "before",
+      "wall_seconds": 1.0265357920434326,
+      "cpu_seconds": 1.1139319999999913,
+      "load": [
+        3.9140625,
+        3.39892578125,
+        3.091796875
+      ],
+      "stderr": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.0221 docs/wall-s 97.8 pages/wall-s 104.7"
+    },
+    {
+      "run": 3,
+      "language": "rust",
+      "variant": "after",
+      "wall_seconds": 0.6378051249776036,
+      "cpu_seconds": 0.6350020000000001,
+      "load": [
+        3.9140625,
+        3.39892578125,
+        3.091796875
+      ],
+      "stderr": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.6333 docs/cpu-s 157.9 pages/cpu-s 169.0"
+    },
+    {
+      "run": 3,
+      "language": "rust",
+      "variant": "before",
+      "wall_seconds": 0.6216891249641776,
+      "cpu_seconds": 0.6190040000000039,
+      "load": [
+        3.9140625,
+        3.39892578125,
+        3.091796875
+      ],
+      "stderr": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.6174 docs/cpu-s 162.0 pages/cpu-s 173.3"
+    },
+    {
+      "run": 4,
+      "language": "go",
+      "variant": "before",
+      "wall_seconds": 1.081689208978787,
+      "cpu_seconds": 1.1890240000000034,
+      "load": [
+        4.1611328125,
+        3.45849609375,
+        3.1142578125
+      ],
+      "stderr": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.0740 docs/wall-s 93.1 pages/wall-s 99.6"
+    },
+    {
+      "run": 4,
+      "language": "go",
+      "variant": "after",
+      "wall_seconds": 1.0448010000400245,
+      "cpu_seconds": 1.1358019999999982,
+      "load": [
+        4.1611328125,
+        3.45849609375,
+        3.1142578125
+      ],
+      "stderr": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.0407 docs/wall-s 96.1 pages/wall-s 102.8"
+    },
+    {
+      "run": 4,
+      "language": "rust",
+      "variant": "before",
+      "wall_seconds": 0.6228075409308076,
+      "cpu_seconds": 0.6200449999999904,
+      "load": [
+        4.1611328125,
+        3.45849609375,
+        3.1142578125
+      ],
+      "stderr": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.6185 docs/cpu-s 161.7 pages/cpu-s 173.0"
+    },
+    {
+      "run": 4,
+      "language": "rust",
+      "variant": "after",
+      "wall_seconds": 0.6254320829175413,
+      "cpu_seconds": 0.6224279999999993,
+      "load": [
+        4.1611328125,
+        3.45849609375,
+        3.1142578125
+      ],
+      "stderr": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.6210 docs/cpu-s 161.0 pages/cpu-s 172.3"
+    },
+    {
+      "run": 5,
+      "language": "go",
+      "variant": "after",
+      "wall_seconds": 1.0346287081483752,
+      "cpu_seconds": 1.1172830000000005,
+      "load": [
+        4.1611328125,
+        3.45849609375,
+        3.1142578125
+      ],
+      "stderr": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.0300 docs/wall-s 97.1 pages/wall-s 103.9"
+    },
+    {
+      "run": 5,
+      "language": "go",
+      "variant": "before",
+      "wall_seconds": 1.1742047499865294,
+      "cpu_seconds": 1.2663730000000015,
+      "load": [
+        4.1611328125,
+        3.45849609375,
+        3.1142578125
+      ],
+      "stderr": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.1700 docs/wall-s 85.5 pages/wall-s 91.5"
+    },
+    {
+      "run": 5,
+      "language": "rust",
+      "variant": "after",
+      "wall_seconds": 0.6877668329980224,
+      "cpu_seconds": 0.6820980000000105,
+      "load": [
+        4.38818359375,
+        3.51708984375,
+        3.13671875
+      ],
+      "stderr": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.6801 docs/cpu-s 147.0 pages/cpu-s 157.3"
+    },
+    {
+      "run": 5,
+      "language": "rust",
+      "variant": "before",
+      "wall_seconds": 0.665099292062223,
+      "cpu_seconds": 0.6615529999999978,
+      "load": [
+        4.38818359375,
+        3.51708984375,
+        3.13671875
+      ],
+      "stderr": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.6594 docs/cpu-s 151.7 pages/cpu-s 162.3"
+    },
+    {
+      "run": 6,
+      "language": "go",
+      "variant": "before",
+      "wall_seconds": 1.028949833009392,
+      "cpu_seconds": 1.1179630000000031,
+      "load": [
+        4.38818359375,
+        3.51708984375,
+        3.13671875
+      ],
+      "stderr": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.0244 docs/wall-s 97.6 pages/wall-s 104.4"
+    },
+    {
+      "run": 6,
+      "language": "go",
+      "variant": "after",
+      "wall_seconds": 1.0281790001317859,
+      "cpu_seconds": 1.1099519999999927,
+      "load": [
+        4.38818359375,
+        3.51708984375,
+        3.13671875
+      ],
+      "stderr": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.0237 docs/wall-s 97.7 pages/wall-s 104.5"
+    },
+    {
+      "run": 6,
+      "language": "rust",
+      "variant": "before",
+      "wall_seconds": 0.6420859999489039,
+      "cpu_seconds": 0.6390600000000006,
+      "load": [
+        4.38818359375,
+        3.51708984375,
+        3.13671875
+      ],
+      "stderr": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.6375 docs/cpu-s 156.9 pages/cpu-s 167.8"
+    },
+    {
+      "run": 6,
+      "language": "rust",
+      "variant": "after",
+      "wall_seconds": 0.6280574998818338,
+      "cpu_seconds": 0.6246599999999916,
+      "load": [
+        4.38818359375,
+        3.51708984375,
+        3.13671875
+      ],
+      "stderr": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.6229 docs/cpu-s 160.5 pages/cpu-s 171.8"
+    },
+    {
+      "run": 7,
+      "language": "go",
+      "variant": "after",
+      "wall_seconds": 1.032293749973178,
+      "cpu_seconds": 1.113997000000012,
+      "load": [
+        4.27685546875,
+        3.50830078125,
+        3.1357421875
+      ],
+      "stderr": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.0273 docs/wall-s 97.3 pages/wall-s 104.2"
+    },
+    {
+      "run": 7,
+      "language": "go",
+      "variant": "before",
+      "wall_seconds": 1.0494534999597818,
+      "cpu_seconds": 1.1452219999999897,
+      "load": [
+        4.27685546875,
+        3.50830078125,
+        3.1357421875
+      ],
+      "stderr": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.0443 docs/wall-s 95.8 pages/wall-s 102.5"
+    },
+    {
+      "run": 7,
+      "language": "rust",
+      "variant": "after",
+      "wall_seconds": 0.6245159581303596,
+      "cpu_seconds": 0.6224860000000092,
+      "load": [
+        4.27685546875,
+        3.50830078125,
+        3.1357421875
+      ],
+      "stderr": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.6206 docs/cpu-s 161.1 pages/cpu-s 172.4"
+    },
+    {
+      "run": 7,
+      "language": "rust",
+      "variant": "before",
+      "wall_seconds": 0.6295892500784248,
+      "cpu_seconds": 0.6272599999999926,
+      "load": [
+        4.27685546875,
+        3.50830078125,
+        3.1357421875
+      ],
+      "stderr": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.6248 docs/cpu-s 160.1 pages/cpu-s 171.3"
+    },
+    {
+      "run": 8,
+      "language": "go",
+      "variant": "before",
+      "wall_seconds": 1.0248941669706255,
+      "cpu_seconds": 1.108183000000011,
+      "load": [
+        4.27685546875,
+        3.50830078125,
+        3.1357421875
+      ],
+      "stderr": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.0202 docs/wall-s 98.0 pages/wall-s 104.9"
+    },
+    {
+      "run": 8,
+      "language": "go",
+      "variant": "after",
+      "wall_seconds": 1.0297086669597775,
+      "cpu_seconds": 1.1162769999999966,
+      "load": [
+        4.27685546875,
+        3.50830078125,
+        3.1357421875
+      ],
+      "stderr": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.0250 docs/wall-s 97.6 pages/wall-s 104.4"
+    },
+    {
+      "run": 8,
+      "language": "rust",
+      "variant": "before",
+      "wall_seconds": 0.6269644999410957,
+      "cpu_seconds": 0.6236049999999977,
+      "load": [
+        4.01416015625,
+        3.46630859375,
+        3.123046875
+      ],
+      "stderr": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.6218 docs/cpu-s 160.8 pages/cpu-s 172.1"
+    },
+    {
+      "run": 8,
+      "language": "rust",
+      "variant": "after",
+      "wall_seconds": 0.6259349170140922,
+      "cpu_seconds": 0.6225549999999913,
+      "load": [
+        4.01416015625,
+        3.46630859375,
+        3.123046875
+      ],
+      "stderr": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.6208 docs/cpu-s 161.1 pages/cpu-s 172.4"
+    },
+    {
+      "run": 9,
+      "language": "go",
+      "variant": "after",
+      "wall_seconds": 1.0322475000284612,
+      "cpu_seconds": 1.1181640000000073,
+      "load": [
+        4.01416015625,
+        3.46630859375,
+        3.123046875
+      ],
+      "stderr": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.0273 docs/wall-s 97.3 pages/wall-s 104.2"
+    },
+    {
+      "run": 9,
+      "language": "go",
+      "variant": "before",
+      "wall_seconds": 1.1016598751302809,
+      "cpu_seconds": 1.2094430000000074,
+      "load": [
+        4.01416015625,
+        3.46630859375,
+        3.123046875
+      ],
+      "stderr": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.0970 docs/wall-s 91.2 pages/wall-s 97.5"
+    },
+    {
+      "run": 9,
+      "language": "rust",
+      "variant": "after",
+      "wall_seconds": 0.6685408749617636,
+      "cpu_seconds": 0.6653429999999787,
+      "load": [
+        4.01416015625,
+        3.46630859375,
+        3.123046875
+      ],
+      "stderr": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.6630 docs/cpu-s 150.8 pages/cpu-s 161.4"
+    },
+    {
+      "run": 9,
+      "language": "rust",
+      "variant": "before",
+      "wall_seconds": 0.6835129158571362,
+      "cpu_seconds": 0.6778970000000157,
+      "load": [
+        4.01416015625,
+        3.46630859375,
+        3.123046875
+      ],
+      "stderr": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.6760 docs/cpu-s 147.9 pages/cpu-s 158.3"
+    },
+    {
+      "run": 10,
+      "language": "go",
+      "variant": "before",
+      "wall_seconds": 1.1670939170289785,
+      "cpu_seconds": 1.3017129999999923,
+      "load": [
+        4.0126953125,
+        3.47509765625,
+        3.1279296875
+      ],
+      "stderr": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.1613 docs/wall-s 86.1 pages/wall-s 92.1"
+    },
+    {
+      "run": 10,
+      "language": "go",
+      "variant": "after",
+      "wall_seconds": 1.2152944169938564,
+      "cpu_seconds": 1.3036010000000005,
+      "load": [
+        4.0126953125,
+        3.47509765625,
+        3.1279296875
+      ],
+      "stderr": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.1969 docs/wall-s 83.6 pages/wall-s 89.4"
+    },
+    {
+      "run": 10,
+      "language": "rust",
+      "variant": "before",
+      "wall_seconds": 1.1386011249851435,
+      "cpu_seconds": 0.6999260000000049,
+      "load": [
+        4.0126953125,
+        3.47509765625,
+        3.1279296875
+      ],
+      "stderr": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.6982 docs/cpu-s 143.2 pages/cpu-s 153.2"
+    },
+    {
+      "run": 10,
+      "language": "rust",
+      "variant": "after",
+      "wall_seconds": 0.8572277079802006,
+      "cpu_seconds": 0.6783619999999928,
+      "load": [
+        4.0126953125,
+        3.47509765625,
+        3.1279296875
+      ],
+      "stderr": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.6767 docs/cpu-s 147.8 pages/cpu-s 158.1"
+    }
+  ],
+  "cpu_seconds": {
+    "go": {
+      "before": {
+        "min": 1.108183000000011,
+        "median": 1.1233070000000112,
+        "max": 1.3017129999999923
+      },
+      "after": {
+        "min": 1.1099519999999927,
+        "median": 1.1172830000000005,
+        "max": 1.3036010000000005
+      }
+    },
+    "rust": {
+      "before": {
+        "min": 0.6188980000000015,
+        "median": 0.6272599999999926,
+        "max": 0.6999260000000049
+      },
+      "after": {
+        "min": 0.6207639999999941,
+        "median": 0.6246599999999916,
+        "max": 0.6820980000000105
+      }
+    }
+  }
+}

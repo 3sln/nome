@@ -43,8 +43,13 @@ pub fn ef_picture_keys(boxes: &mut crate::port::Cells, nodes: &mut crate::port::
     i = 0;
     while i < nb {
         crate::port::cells_push(keys, crate::port::cells_at(bg, i * 2));
-        crate::port::cells_push(keys, prop_background_image());
-        crate::port::cells_push(keys, crate::port::cells_at(bg, (i * 2) + 1));
+        if crate::port::cells_at(bg, (i * 2) + 1) < 0 {
+            crate::port::cells_push(keys, prop_border_image_source());
+            crate::port::cells_push(keys, 0);
+        } else {
+            crate::port::cells_push(keys, prop_background_image());
+            crate::port::cells_push(keys, crate::port::cells_at(bg, (i * 2) + 1));
+        }
         i += 1;
     }
     return n;

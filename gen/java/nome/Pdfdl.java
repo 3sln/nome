@@ -758,7 +758,7 @@ public final class Pdfdl {
         return 0;
     }
     public static int pdPatternStride() {
-        return 8;
+        return 12;
     }
     public static int pdLoneStep(int area, int cell, int off) {
         // A step for an axis that DOES NOT REPEAT (a step of nought on the
@@ -817,6 +817,23 @@ public final class Pdfdl {
         // content stream's horizontal page-area translation does not apply.
         nome.Port.cellsPush(patterns, ox + left);
         nome.Port.cellsPush(patterns, height - (oy + th));
+        if (Displaylist.dlOp(tape, at) == Displaylist.dlCropTile()) {
+            int iw = Displaylist.dlArg(tape, at, 11);
+            int ih = Displaylist.dlArg(tape, at, 12);
+            int cx = Displaylist.dlArg(tape, at, 13);
+            int cy = Displaylist.dlArg(tape, at, 14);
+            int cw = Displaylist.dlArg(tape, at, 15);
+            int ch = Displaylist.dlArg(tape, at, 16);
+            nome.Port.cellsPush(patterns, Borderimage.beScale(iw, tw, cw));
+            nome.Port.cellsPush(patterns, Borderimage.beScale(ih, th, ch));
+            nome.Port.cellsPush(patterns, 0 - Borderimage.beScale(cx, tw, cw));
+            nome.Port.cellsPush(patterns, th - Borderimage.beScale(ih - cy, th, ch));
+        } else {
+            nome.Port.cellsPush(patterns, tw);
+            nome.Port.cellsPush(patterns, th);
+            nome.Port.cellsPush(patterns, 0);
+            nome.Port.cellsPush(patterns, 0);
+        }
         pdOp1(out, 113);
         pdNPattern(out);
         pdSp(out);
@@ -1201,7 +1218,7 @@ public final class Pdfdl {
             int op = Displaylist.dlOp(tape, at);
             int markOpen = 0;
             if (nome.Port.cellsLen(tags) > 0) {
-                if ((((op == Displaylist.dlGlyphs()) || (op == 29)) || (op == Displaylist.dlImage())) || (((op == Displaylist.dlFill()) || (op == Displaylist.dlTile())) || ((op == Displaylist.dlCurve()) || (op == Displaylist.dlStroke())))) {
+                if ((((op == Displaylist.dlGlyphs()) || (op == 29)) || (op == Displaylist.dlImage())) || (((op == Displaylist.dlFill()) || ((op == Displaylist.dlTile()) || (op == Displaylist.dlCropTile()))) || ((op == Displaylist.dlCurve()) || (op == Displaylist.dlStroke())))) {
                     if ((owner >= 0) && (((op == Displaylist.dlGlyphs()) || (op == 29)) || (op == Displaylist.dlImage()))) {
                         int fm = pdOpenForm(forms);
                         markOpen = Tagged.stBegin(tags, out, owner, page, fm);
@@ -1281,7 +1298,7 @@ public final class Pdfdl {
             if (Displaylist.dlOp(tape, at) == Displaylist.dlImage()) {
                 wrote += pdImage(tape, at, height, images, out);
             }
-            if (Displaylist.dlOp(tape, at) == Displaylist.dlTile()) {
+            if ((Displaylist.dlOp(tape, at) == Displaylist.dlTile()) || (Displaylist.dlOp(tape, at) == Displaylist.dlCropTile())) {
                 wrote += pdTile(tape, at, height, images, tbase, page, left, patterns, out);
             }
             // A CLIP IS `q`, ITS PATH, AND `W n` -- 8.5.4's clipping path
@@ -2119,17 +2136,17 @@ public final class Pdfdl {
         }
         nome.Port.cellsDrop(body, 0);
         pdOp1(body, 113);
-        Pdfwrite.pwLu(body, tw);
+        Pdfwrite.pwLu(body, nome.Port.cellsAt(patterns, at + 8));
         pdSp(body);
         Pdfwrite.pwInt(body, 0);
         pdSp(body);
         Pdfwrite.pwInt(body, 0);
         pdSp(body);
-        Pdfwrite.pwLu(body, th);
+        Pdfwrite.pwLu(body, nome.Port.cellsAt(patterns, at + 9));
         pdSp(body);
-        Pdfwrite.pwInt(body, 0);
+        Pdfwrite.pwLu(body, nome.Port.cellsAt(patterns, at + 10));
         pdSp(body);
-        Pdfwrite.pwInt(body, 0);
+        Pdfwrite.pwLu(body, nome.Port.cellsAt(patterns, at + 11));
         pdSp(body);
         pdOp2(body, 99, 109);
         pdImageName(body, id);

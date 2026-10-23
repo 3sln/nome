@@ -27,14 +27,15 @@
 ;; and not with the operators. A law asserts that each of the three writes
 ;; NOTHING, so landing them fails a law rather than needing this paragraph read.
 (ns nome.pdfdl
-  (:require [nome.pdfpattern :refer [pp-paint pp-objects pp-resources]]
+  (:require [nome.borderimage :refer [be-scale]]
+            [nome.pdfpattern :refer [pp-paint pp-objects pp-resources]]
             [nome.pdfsvgstate :refer [ps-resources ps-open ps-close ps-group]]
             [nome.pdfgradient :refer [pg-paint pg-masks pg-resources pg-transparent]]
             [nome.lang :refer [I32 I64 Cells Blob i64 i32 new-cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
                                cells-set blob-u8]]
             [nome.displaylist :refer [dl-op dl-len dl-next dl-fill dl-glyphs
-                                      dl-image dl-tile dl-clip-push
+                                      dl-image dl-tile dl-crop-tile dl-clip-push
                                       dl-clip-pop dl-fill-rule dl-fill-colour
                                       dl-fill-path-at dl-glyph-font
                                       dl-glyph-size dl-glyph-colour
@@ -826,7 +827,7 @@
 ;; like everything else. So `pd-ops` records each tile as a row the file
 ;; writes as its own pattern object, and the page names it.
 
-(defn ^:pub ^I32 pd-pattern-stride [] (return 8))
+(defn ^:pub ^I32 pd-pattern-stride [] (return 12))
 
 (defn ^I32 pd-lone-step [^I32 area ^I32 cell ^I32 off]
   (comment "A step for an axis that DOES NOT REPEAT (a step of nought on the")
@@ -881,6 +882,15 @@
       (comment "content stream's horizontal page-area translation does not apply.")
       (cells-push patterns (+ ox left))
       (cells-push patterns (- height (+ oy th)))
+      ;; Full source matrix, clipped by the pattern BBox to one slice.
+      (if (== (dl-op tape at) (dl-crop-tile))
+        (let [^I32 iw (dl-arg tape at 11) ^I32 ih (dl-arg tape at 12)
+              ^I32 cx (dl-arg tape at 13) ^I32 cy (dl-arg tape at 14)
+              ^I32 cw (dl-arg tape at 15) ^I32 ch (dl-arg tape at 16)]
+          (cells-push patterns (be-scale iw tw cw)) (cells-push patterns (be-scale ih th ch))
+          (cells-push patterns (- 0 (be-scale cx tw cw)))
+          (cells-push patterns (- th (be-scale (- ih cy) th ch))))
+        (do (cells-push patterns tw) (cells-push patterns th) (cells-push patterns 0) (cells-push patterns 0)))
       (pd-op1 out 113)
       (pd-n-pattern out)
       (pd-sp out)
@@ -1158,7 +1168,7 @@
                 ^:mut ^I32 mark-open 0]
             (if (> (cells-len tags) 0)
               (if (or (or (or (== op (dl-glyphs)) (== op 29)) (== op (dl-image)))
-                      (or (or (== op (dl-fill)) (== op (dl-tile)))
+                      (or (or (== op (dl-fill)) (or (== op (dl-tile)) (== op (dl-crop-tile))))
                           (or (== op (dl-curve)) (== op (dl-stroke)))))
                 (if (and (>= owner 0)
                          (or (or (== op (dl-glyphs)) (== op 29)) (== op (dl-image))))
@@ -1204,7 +1214,7 @@
             (set wrote (+ wrote (pd-text tape at height left widths out))))
           (if (== (dl-op tape at) (dl-image))
             (set wrote (+ wrote (pd-image tape at height images out))))
-          (if (== (dl-op tape at) (dl-tile))
+          (if (or (== (dl-op tape at) (dl-tile)) (== (dl-op tape at) (dl-crop-tile)))
             (set wrote (+ wrote (pd-tile tape at height images tbase page left
                                          patterns out))))
           (comment "A CLIP IS `q`, ITS PATH, AND `W n` -- 8.5.4's clipping path")
@@ -1885,17 +1895,17 @@
       (return -1))
     (cells-drop body 0)
     (pd-op1 body 113)
-    (pw-lu body tw)
+    (pw-lu body (cells-at patterns (+ at 8)))
     (pd-sp body)
     (pw-int body 0)
     (pd-sp body)
     (pw-int body 0)
     (pd-sp body)
-    (pw-lu body th)
+    (pw-lu body (cells-at patterns (+ at 9)))
     (pd-sp body)
-    (pw-int body 0)
+    (pw-lu body (cells-at patterns (+ at 10)))
     (pd-sp body)
-    (pw-int body 0)
+    (pw-lu body (cells-at patterns (+ at 11)))
     (pd-sp body)
     (pd-op2 body 99 109)
     (pd-image-name body id)

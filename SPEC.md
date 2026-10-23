@@ -1573,9 +1573,22 @@ stitching functions and gray soft masks; conics use bounded sector subdivision
 in one Type 4 mesh, with a matching gray mesh for alpha. Background lattices,
 list images and generated/replacement content share these assets. Explicit
 `in srgb` is supported; other Images 4 interpolation methods are not admitted.
-Border-image has no production paint consumer. Numerical bounds, intrinsic-free
+Border-image sources also share this vector pipeline (D1163). Numerical bounds, intrinsic-free
 consumer sizing and independent Chrome discrepancies are recorded in
 [the gradient implementation record](docs/research/css-gradients.md).
+
+Border images (D1163; CSS Backgrounds 3 §5, formerly §6) resolve raster/SVG
+URLs and gradients in kin. Number/percentage cuts and optional center fill,
+width multipliers/lengths/percentages/auto, outsets and stretch/repeat/round/space
+produce nine cropped lattices. SVG/gradient slices share native vector Forms;
+raster slices tile original image XObjects. Border-image ignores border-radius,
+preserves ordinary-border fallback, and follows slice/clone decoration across
+page and shaped inline fragments. Its PDF drawing is artifact content. The
+border shorthand resets all five image subproperties, including CSS-wide
+reset-only expansion. Collapsed-table image borders follow the specification's
+recommendation to retain ordinary collapsed edges. Geometry, bounds and
+independent references are recorded in
+[the border-image implementation record](docs/research/border-images.md).
 
 The remaining SVG input slices and precise limits are tracked in
 [the SVG design and results](docs/research/svg-mathml.md).

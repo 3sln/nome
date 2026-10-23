@@ -171,3 +171,8 @@ restoration, emission and complete unit/engine checks precede the commit;
 post-commit drift precedes push. Temporary builds and logs belong to this task
 and are removed after their evidence is recorded. The 10GiB disk floor applies
 to every stage.
+
+
+D1163 adds the border-image consumer left open by D1160. Gradient slices keep
+the full resolved source viewport and reuse its vector Form/shadings through
+cropped PDF lattices. See [border-images.md](border-images.md).

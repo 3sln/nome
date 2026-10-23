@@ -2164,3 +2164,8 @@ together as D1158. All runtime changes stay in kin; native hosts have zero line
 growth. Disk remains above 10 GiB throughout validation. Task-owned frozen drivers,
 measurements, browser/tool installations and temporary logs are removed after
 the final commit, drift check and push.
+
+
+D1163 supplies the border-image painter explicitly absent in D1151: source
+viewports remain complete reusable SVG Forms, with nine cropped vector
+lattices. See [border-images.md](border-images.md) for geometry and evidence.

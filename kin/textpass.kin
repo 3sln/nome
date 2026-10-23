@@ -23,7 +23,7 @@
 (ns nome.textpass
   (:require [nome.mathpass :refer [mp-paragraph]]
             [nome.mathdata :refer [md-math]]
-            [nome.inlinerect :refer [ir-build]]
+            [nome.inlinerect :refer [ir-build ir-image-needed ir-image-marker ir-image-finish]]
             [nome.textcursor :refer [tcx-filter tcx-trace tcx-state-begin tcx-state-load
                                      tcx-state-finish tcx-state-read]]
             [nome.lang :refer [I32 Blob Blobs Cells blobs-len blobs-at
@@ -1452,7 +1452,7 @@
               (== (cells-at auto b) 1))
         (do (cells-set auto b 1)
             (cells-set model (+ (* b (bm-stride)) (bm-block-size)) total))))
-    (if (> traced 0)
+    (if (or (> traced 0) (and (> (cells-len rects) 0) (== (cells-at rects 0) (ir-image-marker))))
       (let [^I32 irx (bm-at model b (bm-edges-inline-start))
             ^I32 iry (bm-at model b (bm-edges-block-start))]
         (ir-build boxes nodes model up cps owner buf out levels lmetrics lbs bstart bavail cum
@@ -2064,11 +2064,14 @@
         ^Cells blist (new-cells)
         ^Cells consumed (new-cells) ^Cells trace (new-cells) ^Cells rects (new-cells) ^Cells box-order (new-cells) ^:mut ^I32 cursor -2 ^:mut ^I32 previous -1
         ^I32 cursor-active (tcx-state-load tstat consumed)
+        ^I32 image-inline (ir-image-needed boxes nodes t rows)
         ^I32 nnodes (node-count nodes)
         ^:mut ^I32 keep reuse
         ^:mut ^I32 measured 0
         ^:mut ^I32 has-math 0
         ^:mut ^I32 b 0]
+    (if (and (== image-inline 1) (== cursor-active 0))
+      (do (set keep -1) (cells-push rects (ir-image-marker))))
     (cells-drop links 0)
     (cells-drop intr 0)
     (while (< b n)
@@ -2215,7 +2218,8 @@
     (if (>= keep 0)
       (do (tc-snap tsnap model facts auto)
           (tc-compact tc tdata tstat n)))
-    (if (== cursor-active 1) (tcx-state-finish tstat trace rects))
+    (if (== cursor-active 1) (tcx-state-finish tstat trace rects)
+      (if (== image-inline 1) (ir-image-finish rects boxes t rows tstat)))
     (if (== has-math 1) (cells-push texts -1156010))
     (return measured)))
 

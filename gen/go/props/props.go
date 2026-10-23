@@ -1722,3 +1722,27 @@ func PropFootnotePolicy() int32 {
 func PropPage() int32 {
 	return 354
 }
+
+func PropBorderImageSource() int32 {
+	return 67
+}
+
+func PropBorderImageSlice() int32 {
+	return 66
+}
+
+func PropBorderImageWidth() int32 {
+	return 68
+}
+
+func PropBorderImageOutset() int32 {
+	return 64
+}
+
+func PropBorderImageRepeat() int32 {
+	return 65
+}
+
+func PropBorder() int32 {
+	return 40
+}

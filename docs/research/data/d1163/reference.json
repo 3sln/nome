@@ -1,0 +1,12 @@
+{
+  "date": "2026-10-23",
+  "chrome": "Google Chrome 156.0.8078.48",
+  "prior_documents_preserved": 43,
+  "appended": [
+    "borderimage-gradients",
+    "borderimage-raster",
+    "borderimage-vector"
+  ],
+  "regions": 12,
+  "prior_reference_records_unchanged": true
+}

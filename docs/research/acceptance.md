@@ -654,3 +654,15 @@ is rejected by that same bound. No earlier exception is broadened.
 `data/d1162/chrome-alpha.json` and `acceptance-control.json` retain the plane,
 geometry and negative-control evidence. Full results accompany the final
 sequential `acceptance-check` and `acceptance --verify` records.
+
+
+D1163 appends three original border-image parcel-frame documents to the prior
+43 documents. SVG, original raster and gradient sources cover nine-slice fill,
+widths/outsets, all four repeat modes and square border-image corners. Twelve
+288-dpi RGB regions accompany whole-page/text checks. All prior references,
+manifest contracts and thresholds remain unchanged. See
+[border-images.md](border-images.md) and `data/d1163/` for measured bounds,
+negative controls, native-resource checks and final validation. The gradient
+space/round region retains Chrome's original observation and records a spec
+oracle gap: an independent exact-rational clipped-gradient reference checks
+whole tiles and equal end gaps where Chrome paints partial tiles.

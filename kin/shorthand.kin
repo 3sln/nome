@@ -29,7 +29,8 @@
 ;; the rule. So this file searches the orderings and the matcher decides each
 ;; one; there is no second opinion about what a `<line-style>` is.
 (ns nome.shorthand
-  (:require [nome.lang :refer [I32 Blob Cells]]
+  (:require [nome.props :refer [prop-border prop-border-image-source prop-border-image-slice prop-border-image-width prop-border-image-outset prop-border-image-repeat]]
+            [nome.lang :refer [I32 Blob Cells]]
             [nome.port :refer [cells-len cells-at cells-drop cells-push
                                cells-set blob-u8 blob-len]]
             [nome.sheet :refer [rule-count rule-at rf-first-decl decl-at
@@ -55,7 +56,7 @@
             [nome.csstokens :refer [ct-delim ct-comma ct-ident ct-string
                                     ct-lbracket name-cp name-next]]
             [nome.values :refer [values-of value-start value-end match-node
-                                 math-context wide-keyword]]
+                                 math-context wide-keyword decl-wide]]
             [kin.lang :refer [defn defdata declarefn return let set while if
                               comment do
                               + - * < > <= >= == != quot bit-and bit-or]]))
@@ -1570,6 +1571,16 @@
         (return -1))
       (if (>= from to)
         (return (spread-empty rules decls d prop n)))
+      (if (== prop (prop-border))
+        (if (>= (decl-wide b toks from to prop) 0)
+          (let [^I32 name-wide (decl-at decls d (df-name))
+                ^I32 importance-wide (decl-at decls d (df-important))
+                ^:mut ^I32 wide-side (- n 1) ^:mut ^I32 wide-head -1]
+            (while (>= wide-side 0)
+              (let [^I32 wide-property (longhand-at prop wide-side)]
+                (set wide-head (insert-decl rules decls d name-wide from to importance-wide wide-property))
+                (set wide-side (- wide-side 1))))
+            (drop-decl rules decls d) (return wide-head))))
       (let [^I32 shape (shape-of prop)]
         (if (== shape 0)
           (return -1))
@@ -2437,12 +2448,32 @@
       (do (let [^:mut ^I32 d (rule-at rules r (rf-first-decl))]
             (while (>= d 0)
               (do (let [^I32 nx (decl-at decls d (df-next))
+                        ^I32 reset-border (decl-at decls d (df-prop))
+                        ^I32 reset-name (decl-at decls d (df-name))
+                        ^I32 reset-importance (decl-at decls d (df-important))
+                        ^I32 reset-empty (decl-at decls d (df-value))
+                        ^I32 reset-limit (decl-at decls d (df-value-end))
                         ^I32 hit (one-decl rules decls vals toks b work accs
                                            flags mprog mops mstack mctx got
                                            d)]
                     (if (< hit 0)
                       (set d nx)
-                      (do (set done (+ done 1))
+                      (do (if (== reset-border (prop-border))
+                            (let [^:mut ^I32 image-side 0 ^:mut ^I32 reset-end reset-empty]
+                              (if (< reset-empty reset-limit)
+                                (if (>= (decl-wide b toks reset-empty reset-limit reset-border) 0) (set reset-end reset-limit)))
+                              ;; Backgrounds 3 §3.4: border resets these five
+                              ;; reset-only subproperties even though they
+                              ;; are absent from its value grammar.
+                              (while (< image-side 5)
+                                (let [^:mut ^I32 image-prop (prop-border-image-source)]
+                                  (if (== image-side 1) (set image-prop (prop-border-image-slice)))
+                                  (if (== image-side 2) (set image-prop (prop-border-image-width)))
+                                  (if (== image-side 3) (set image-prop (prop-border-image-outset)))
+                                  (if (== image-side 4) (set image-prop (prop-border-image-repeat)))
+                                  (insert-decl rules decls hit reset-name reset-empty reset-end reset-importance image-prop)
+                                  (set image-side (+ image-side 1))))))
+                          (set done (+ done 1))
                           (set d hit)))))))
           (set r (+ r 1))))
     (return done)))

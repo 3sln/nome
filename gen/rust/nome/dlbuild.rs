@@ -3,6 +3,7 @@
 
 use crate::nome::background::*;
 use crate::nome::border::*;
+use crate::nome::borderimage::*;
 use crate::nome::clip::*;
 use crate::nome::displaylist::*;
 use crate::nome::fragment::*;
@@ -1606,6 +1607,124 @@ pub fn db_index(order: &mut crate::port::Cells, placed: &mut crate::port::Cells,
 pub fn db_owned_marker() -> i32 {
     return -1144;
 }
+pub(crate) fn db_image_border(lattice: &mut crate::port::Cells, record: i32, placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, p: i32, r#box: i32, x: i32, y: i32, w: i32, h: i32, mut path: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
+    if crate::port::cells_at(lattice, record + 1) < 0 {
+        return 0;
+    }
+    let flags: i32 = crate::port::cells_at(lattice, record + 6);
+    if (flags % 2) == 1 {
+        return be_paint(lattice, record, x, y, w, h, tape);
+    }
+    let mut q: i32 = 0;
+    let mut offset: i32 = 0;
+    let mut total: i32 = 0;
+    let mut widest: i32 = 0;
+    let inline: i32 = (flags / 2) % 2;
+    let rtl: i32 = flags / 4;
+    let fmode: i32 = fr_at(frags, rd_fp_at(placed, p, rd_fp_frag()), ff_mode());
+    let mut horizontal: i32 = 0;
+    let mut reverse: i32 = 0;
+    let mut own: i32 = h;
+    let mut cross: i32 = w;
+    if inline == 1 {
+        if fmode == 0 {
+            horizontal = 1;
+        }
+        reverse = rtl;
+        if fmode == 4 {
+            reverse = 1 - reverse;
+        }
+    } else {
+        if fmode != 0 {
+            horizontal = 1;
+        }
+        if (fmode == 1) || (fmode == 2) {
+            reverse = 1;
+        }
+    }
+    if horizontal == 1 {
+        own = w;
+        cross = h;
+    }
+    while q < rd_fp_count(placed) {
+        if rd_fp_at(placed, q, rd_fp_box()) == r#box {
+            let piecefrag: i32 = rd_fp_at(placed, q, rd_fp_frag());
+            let pmode: i32 = fr_at(frags, piecefrag, ff_mode());
+            let fw: i32 = gm_width(fr_at(frags, piecefrag, ff_inline_size()), fr_at(frags, piecefrag, ff_block_size()), pmode);
+            let fh: i32 = gm_height(fr_at(frags, piecefrag, ff_inline_size()), fr_at(frags, piecefrag, ff_block_size()), pmode);
+            let mut along: i32 = fh;
+            let mut across: i32 = fw;
+            let mut earlier: i32 = 0;
+            if horizontal == 1 {
+                along = fw;
+                across = fh;
+            }
+            if q < p {
+                earlier = 1;
+            }
+            if (inline == 1) && (reverse == 1) {
+                if rd_fp_at(placed, q, rd_fp_page()) == rd_fp_at(placed, p, rd_fp_page()) {
+                    if (horizontal == 1) && (rd_fp_at(placed, q, rd_fp_block()) == y) {
+                        earlier = 0;
+                        if rd_fp_at(placed, q, rd_fp_inline()) > x {
+                            earlier = 1;
+                        }
+                    }
+                }
+            }
+            if earlier == 1 {
+                offset = lu_add(offset, along);
+            }
+            total = lu_add(total, along);
+            if across > widest {
+                widest = across;
+            }
+        }
+        q += 1;
+    }
+    if total <= own {
+        return be_paint(lattice, record, x, y, w, h, tape);
+    }
+    if reverse == 1 {
+        offset = lu_sub(lu_sub(total, offset), own);
+    }
+    let mut top: i32 = be_used(lattice, record + 34, 0, crate::port::cells_at(lattice, record + 46), 0);
+    let mut right: i32 = be_used(lattice, record + 37, 0, crate::port::cells_at(lattice, record + 47), 0);
+    let mut bottom: i32 = be_used(lattice, record + 40, 0, crate::port::cells_at(lattice, record + 48), 0);
+    let mut left: i32 = be_used(lattice, record + 43, 0, crate::port::cells_at(lattice, record + 49), 0);
+    let mut vx: i32 = x;
+    let mut vy: i32 = lu_sub(y, offset);
+    let mut vw: i32 = cross;
+    let mut vh: i32 = total;
+    let mut source_w: i32 = widest;
+    let mut source_h: i32 = total;
+    if horizontal == 1 {
+        vx = lu_sub(x, offset);
+        vy = y;
+        vw = total;
+        vh = cross;
+        source_w = total;
+        source_h = widest;
+        if offset > 0 {
+            left = 0;
+        }
+        if lu_add(offset, own) < total {
+            right = 0;
+        }
+    } else {
+        if offset > 0 {
+            top = 0;
+        }
+        if lu_add(offset, own) < total {
+            bottom = 0;
+        }
+    }
+    db_rect(path, lu_sub(x, left), lu_sub(y, top), lu_add(w, lu_add(left, right)), lu_add(h, lu_add(top, bottom)));
+    dl_put_clip(tape, ra_nonzero(), path);
+    let wrote: i32 = be_paint_sized(lattice, record, vx, vy, vw, vh, source_w, source_h, tape);
+    dl_put_unclip(tape);
+    return wrote + 2;
+}
 pub fn db_page_ix(order: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, images: &mut crate::port::Cells, lattice: &mut crate::port::Cells, page: i32, mode: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells, ix: &mut crate::port::Cells) -> i32 {
     // One page's display list, in PAINT ORDER. Answers how many
     // commands it wrote.
@@ -1679,9 +1798,17 @@ pub fn db_page_ix(order: &mut crate::port::Cells, placed: &mut crate::port::Cell
                     }
                 }
                 if phase == pa_border() {
-                    let n: i32 = db_bands(borders, radii, r#box, x, y, w, h, path, quad, tape);
-                    let nt: i32 = db_table_borders(borders, r#box, page, path, quad, tape);
-                    let nr: i32 = db_rules(borders, windows, p, r#box, x, y, path, tape);
+                    let record: i32 = be_find(lattice, r#box);
+                    let mut n: i32 = 0;
+                    let mut nt: i32 = 0;
+                    let mut nr: i32 = 0;
+                    if record >= 0 {
+                        n = db_image_border(lattice, record, placed, frags, p, r#box, x, y, w, h, path, tape);
+                    } else {
+                        n = db_bands(borders, radii, r#box, x, y, w, h, path, quad, tape);
+                    }
+                    nt = db_table_borders(borders, r#box, page, path, quad, tape);
+                    nr = db_rules(borders, windows, p, r#box, x, y, path, tape);
                     wrote = ((wrote + n) + nt) + nr;
                 }
                 if phase == pa_bg_image() {

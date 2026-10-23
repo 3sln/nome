@@ -227,6 +227,31 @@ pub fn dl_put_tile(mut tape: &mut crate::port::Cells, image: i32, x: i32, y: i32
     crate::port::cells_push(tape, oy);
     return 0;
 }
+pub fn dl_crop_tile() -> i32 {
+    return 32;
+}
+pub fn dl_put_crop_tile(mut tape: &mut crate::port::Cells, id: i32, x: i32, y: i32, w: i32, h: i32, tw: i32, th: i32, sx: i32, sy: i32, ox: i32, oy: i32, iw: i32, ih: i32, cx: i32, cy: i32, cw: i32, ch: i32) -> i32 {
+    crate::port::cells_push(tape, dl_crop_tile());
+    crate::port::cells_push(tape, 17);
+    crate::port::cells_push(tape, id);
+    crate::port::cells_push(tape, x);
+    crate::port::cells_push(tape, y);
+    crate::port::cells_push(tape, w);
+    crate::port::cells_push(tape, h);
+    crate::port::cells_push(tape, tw);
+    crate::port::cells_push(tape, th);
+    crate::port::cells_push(tape, sx);
+    crate::port::cells_push(tape, sy);
+    crate::port::cells_push(tape, ox);
+    crate::port::cells_push(tape, oy);
+    crate::port::cells_push(tape, iw);
+    crate::port::cells_push(tape, ih);
+    crate::port::cells_push(tape, cx);
+    crate::port::cells_push(tape, cy);
+    crate::port::cells_push(tape, cw);
+    crate::port::cells_push(tape, ch);
+    return 0;
+}
 pub fn dl_put_clip(mut tape: &mut crate::port::Cells, rule: i32, path: &mut crate::port::Cells) -> i32 {
     crate::port::cells_push(tape, dl_clip_push());
     crate::port::cells_push(tape, 1 + dl_path_cells(path));

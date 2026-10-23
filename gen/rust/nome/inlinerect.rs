@@ -9,6 +9,7 @@ use crate::nome::fragment::*;
 use crate::nome::lines::*;
 use crate::nome::para::*;
 use crate::nome::round::*;
+use crate::nome::usedtext::*;
 
 pub(crate) fn ir_under(up: &mut crate::port::Cells, r#box: i32, ancestor: i32) -> i32 {
     let mut b: i32 = r#box;
@@ -105,4 +106,61 @@ pub fn ir_place(rects: &mut crate::port::Cells, mut frags: &mut crate::port::Cel
         at += 7;
     }
     return rd_fp_count(placed);
+}
+pub fn ir_image_needed(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells) -> i32 {
+    if ut_dense_len(rows) == crate::port::cells_len(rows) {
+        return 0;
+    }
+    let mut b: i32 = 0;
+    while b < bx_count(boxes) {
+        let el: i32 = bx_at(boxes, b, bf_el());
+        if (el >= 0) && (bx_at(boxes, b, bf_outer()) == ot_inline()) {
+            if (node_at(nodes, el, nf_kind()) == nk_element()) && (pa_atomic_box(boxes, b) == 0) {
+                if ut_has_byte(t, rows, el, us_border_image_source(), 40) == 1 {
+                    return 1;
+                }
+            }
+        }
+        b += 1;
+    }
+    return 0;
+}
+pub fn ir_image_marker() -> i32 {
+    return -1163002;
+}
+pub fn ir_image_finish(rects: &mut crate::port::Cells, boxes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, mut stats: &mut crate::port::Cells) -> i32 {
+    while crate::port::cells_len(stats) < 4 {
+        crate::port::cells_push(stats, 0);
+    }
+    crate::port::cells_drop(stats, 4);
+    let mut at: i32 = 1;
+    while (at + 6) < crate::port::cells_len(rects) {
+        let r#box: i32 = crate::port::cells_at(rects, at);
+        let el: i32 = bx_at(boxes, r#box, bf_el());
+        let mut k: i32 = 0;
+        if ut_has_byte(t, rows, el, us_border_image_source(), 40) == 1 {
+            while k < 7 {
+                crate::port::cells_push(stats, crate::port::cells_at(rects, at + k));
+                k += 1;
+            }
+        }
+        at += 7;
+    }
+    crate::port::cells_push(stats, ir_image_marker());
+    return 0;
+}
+pub fn ir_image_place(stats: &mut crate::port::Cells, mut frags: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, mode: i32) -> i32 {
+    let n: i32 = crate::port::cells_len(stats);
+    if n > 4 {
+        if crate::port::cells_at(stats, n - 1) == ir_image_marker() {
+            let rects: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let mut at: i32 = 4;
+            while at < (n - 1) {
+                crate::port::cells_push(rects, crate::port::cells_at(stats, at));
+                at += 1;
+            }
+            ir_place(rects, frags, placed, windows, mode);
+        }
+    }
+    return 0;
 }

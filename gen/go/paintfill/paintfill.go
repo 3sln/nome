@@ -5,6 +5,8 @@ package paintfill
 
 import (
 	"nome/border"
+	"nome/borderimage"
+	"nome/borderimagevalue"
 	"nome/boxtree"
 	"nome/clip"
 	"nome/csstokens"
@@ -555,9 +557,11 @@ func PfLayerTables(nodes *port.Cells, t []byte, rows *port.Cells, cimg *port.Cel
 	var head *port.Cells = port.NewCells()
 	var next *port.Cells = port.NewCells()
 	var row int32 = props.PropBackgroundImage()
+	var borderHead *port.Cells = port.NewCells()
 	var i int32 = 0
 	for i < n {
 		port.CellsPush(head, -1)
+		port.CellsPush(borderHead, -1)
 		i += 1
 	}
 	var r int32 = 0
@@ -570,6 +574,22 @@ func PfLayerTables(nodes *port.Cells, t []byte, rows *port.Cells, cimg *port.Cel
 				if port.CellsAt(cimg, at+3) == 0 {
 					port.CellsSet(next, r, port.CellsAt(head, ce))
 					port.CellsSet(head, ce, r)
+				}
+			}
+		}
+		if (ce >= 0) && (ce < n) {
+			if (port.CellsAt(cimg, at+1) == props.PropBorderImageSource()) && (port.CellsAt(cimg, at+3) == 0) {
+				if port.CellsAt(cimg, at+4) >= 0 {
+					var intrinsic int32 = imagemeta.ImFind(cimg, imagemeta.ImCssMagic(), r)
+					var drawable int32 = 1
+					if intrinsic >= 0 {
+						if (port.CellsAt(cimg, intrinsic) == 0) || (port.CellsAt(cimg, intrinsic+1) == 0) {
+							drawable = 0
+						}
+					}
+					if drawable == 1 {
+						port.CellsSet(borderHead, ce, r)
+					}
 				}
 			}
 		}
@@ -620,6 +640,22 @@ func PfLayerTables(nodes *port.Cells, t []byte, rows *port.Cells, cimg *port.Cel
 					count += last
 				}
 			}
+		}
+		var br int32 = port.CellsAt(borderHead, el)
+		if br >= 0 {
+			var bm *port.Cells = port.NewCells()
+			var layer int32 = imagemeta.ImOpen(bgl, imagemeta.ImBgMagic(), bm) / 3
+			var intrinsic int32 = imagemeta.ImFind(cimg, imagemeta.ImCssMagic(), br)
+			port.CellsPush(bgl, -1)
+			port.CellsPush(bgl, port.CellsAt(cimg, (br*6)+4))
+			port.CellsPush(bgl, port.CellsAt(cimg, (br*6)+5))
+			if intrinsic >= 0 {
+				port.CellsPush(bm, layer)
+				imagemeta.ImCopy(cimg, intrinsic, 4, bm)
+			}
+			imagemeta.ImClose(bgl, imagemeta.ImBgMagic(), bm)
+			port.CellsPush(bgn, -1)
+			count += 1
 		}
 		port.CellsPush(bgx, count)
 		el += 1
@@ -832,10 +868,19 @@ func PfLattices(boxes *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells
 	port.CellsDrop(under, 0)
 	var n int32 = boxtree.BxCount(boxes)
 	var next int32 = 0
+	var borderMeta *port.Cells = port.NewCells()
 	var b int32 = 0
 	for b < n {
 		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
 		var cnt int32 = PfLayerCount(bgx, el)
+		var borderRow int32 = -1
+		if cnt > 0 {
+			var last int32 = port.CellsAt(bgx, el*2) + (cnt - 1)
+			if port.CellsAt(bgl, last*3) < 0 {
+				borderRow = last
+				cnt -= 1
+			}
+		}
 		if cnt == 0 {
 			var c int32 = 1
 			port.CellsPush(out, -1)
@@ -901,12 +946,39 @@ func PfLattices(boxes *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells
 				j += 1
 			}
 		}
+		if borderRow >= 0 {
+			borderimagevalue.BeRead(t, rows, sizes, el, b, next, pfBgNatural(bgl, borderRow, 0), pfBgNatural(bgl, borderRow, 1), pfBgNatural(bgl, borderRow, 2), pfBgNatural(bgl, borderRow, 3), root, vw, vh, borderMeta)
+			if boxtree.BxAt(boxes, b, boxtree.BfOuter()) == display.OtInline() {
+				var flag int32 = port.CellsLen(borderMeta) - 40
+				port.CellsSet(borderMeta, flag, 2+port.CellsAt(borderMeta, flag))
+				if usedtext.UtRtl(t, rows, el) == 1 {
+					port.CellsSet(borderMeta, flag, 4+port.CellsAt(borderMeta, flag))
+				}
+			}
+			var edge int32 = 0
+			for edge < 4 {
+				port.CellsPush(borderMeta, 0)
+				edge += 1
+			}
+			next += 1
+		}
 		b += 1
 	}
 	var c3 int32 = 0
 	for c3 < port.CellsLen(under) {
 		port.CellsPush(out, port.CellsAt(under, c3))
 		c3 += 1
+	}
+	if port.CellsLen(borderMeta) > 0 {
+		var prefix int32 = port.CellsLen(out)
+		var m int32 = 0
+		for m < port.CellsLen(borderMeta) {
+			port.CellsPush(out, port.CellsAt(borderMeta, m))
+			m += 1
+		}
+		port.CellsPush(out, prefix)
+		port.CellsPush(out, port.CellsLen(borderMeta)/borderimage.BeStride())
+		port.CellsPush(out, borderimage.BeMagic())
 	}
 	return n
 }

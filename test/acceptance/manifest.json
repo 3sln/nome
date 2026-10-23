@@ -1224,6 +1224,191 @@
           "max_ink_diff": 0.18
         }
       }
+    },
+    {
+      "id": "borderimage-vector",
+      "title": "Vector parcel frames",
+      "category": "label",
+      "features": [
+        "border-image",
+        "nine slice",
+        "stretch repeat round space",
+        "square corners",
+        "vector"
+      ],
+      "required_text": [
+        "Vector parcel frames",
+        "Border image inspection complete."
+      ],
+      "identity": true,
+      "nome_pages": 1,
+      "regions": [
+        {
+          "page": 1,
+          "x": 24,
+          "y": 76,
+          "width": 270,
+          "height": 156,
+          "dpi": 288,
+          "max_mae": 0.012,
+          "max_ink_diff": 0.08
+        },
+        {
+          "page": 1,
+          "x": 344,
+          "y": 76,
+          "width": 270,
+          "height": 156,
+          "dpi": 288,
+          "max_mae": 0.012,
+          "max_ink_diff": 0.08
+        },
+        {
+          "page": 1,
+          "x": 24,
+          "y": 244,
+          "width": 270,
+          "height": 156,
+          "dpi": 288,
+          "max_mae": 0.012,
+          "max_ink_diff": 0.08
+        },
+        {
+          "page": 1,
+          "x": 344,
+          "y": 244,
+          "width": 270,
+          "height": 156,
+          "dpi": 288,
+          "max_mae": 0.012,
+          "max_ink_diff": 0.08
+        }
+      ],
+      "page_footer": false
+    },
+    {
+      "id": "borderimage-raster",
+      "title": "Raster parcel frames",
+      "category": "label",
+      "features": [
+        "border-image",
+        "nine slice",
+        "stretch repeat round space",
+        "square corners",
+        "raster"
+      ],
+      "required_text": [
+        "Raster parcel frames",
+        "Border image inspection complete."
+      ],
+      "identity": true,
+      "nome_pages": 1,
+      "regions": [
+        {
+          "page": 1,
+          "x": 24,
+          "y": 76,
+          "width": 270,
+          "height": 156,
+          "dpi": 288,
+          "max_mae": 0.012,
+          "max_ink_diff": 0.08
+        },
+        {
+          "page": 1,
+          "x": 344,
+          "y": 76,
+          "width": 270,
+          "height": 156,
+          "dpi": 288,
+          "max_mae": 0.012,
+          "max_ink_diff": 0.08
+        },
+        {
+          "page": 1,
+          "x": 24,
+          "y": 244,
+          "width": 270,
+          "height": 156,
+          "dpi": 288,
+          "max_mae": 0.012,
+          "max_ink_diff": 0.08
+        },
+        {
+          "page": 1,
+          "x": 344,
+          "y": 244,
+          "width": 270,
+          "height": 156,
+          "dpi": 288,
+          "max_mae": 0.012,
+          "max_ink_diff": 0.08
+        }
+      ],
+      "page_footer": false
+    },
+    {
+      "id": "borderimage-gradients",
+      "title": "Gradient parcel frames",
+      "category": "label",
+      "features": [
+        "border-image",
+        "nine slice",
+        "stretch repeat round space",
+        "square corners",
+        "vector"
+      ],
+      "required_text": [
+        "Gradient parcel frames",
+        "Border image inspection complete."
+      ],
+      "identity": true,
+      "nome_pages": 1,
+      "regions": [
+        {
+          "page": 1,
+          "x": 24,
+          "y": 76,
+          "width": 270,
+          "height": 156,
+          "dpi": 288,
+          "max_mae": 0.012,
+          "max_ink_diff": 0.08
+        },
+        {
+          "page": 1,
+          "x": 344,
+          "y": 76,
+          "width": 270,
+          "height": 156,
+          "dpi": 288,
+          "max_mae": 0.012,
+          "max_ink_diff": 0.08
+        },
+        {
+          "page": 1,
+          "x": 24,
+          "y": 244,
+          "width": 270,
+          "height": 156,
+          "dpi": 288,
+          "max_mae": 0.012,
+          "max_ink_diff": 0.08
+        },
+        {
+          "page": 1,
+          "x": 344,
+          "y": 244,
+          "width": 270,
+          "height": 156,
+          "dpi": 288,
+          "max_mae": 0.012,
+          "max_ink_diff": 0.08
+        }
+      ],
+      "manual_reference": "manual/borderimage-gradients.html",
+      "oracle_gap": "borderimage-gradient-space",
+      "page_footer": false
     }
   ],
   "oracle_gaps": {
@@ -1250,6 +1435,10 @@
     "mathml-matrix-metrics": {
       "reason": "Chrome 155 matrix fraction and assembled-fence geometry differs from the pinned STIX MATH constants and outline metrics. Independent FontTools/Core table and assembly arithmetic supplies glyph/rule geometry and a separate text source; original Chrome scores remain recorded.",
       "spec": "docs/research/svg-mathml.md"
+    },
+    "borderimage-gradient-space": {
+      "reason": "Chrome156 prints partial repeating-gradient border tiles into space gaps. Backgrounds3 §5.6 requires complete tiles only and n+1 equal end/interior gaps. Exact authored Fraction geometry is independently expanded into clipped, transformed SVG gradient rectangles, then printed by Chrome. The original border-image reference and scores remain recorded.",
+      "spec": "docs/research/border-images.md"
     }
   },
   "chrome": "Google Chrome 155.0.8059.85",

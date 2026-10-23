@@ -339,6 +339,7 @@ public static class Projloop {
             }
             Round.RdPlaceAtomicsFrom(frags, placed, atomics, boxes, model, windows, oofStart);
         }
+        Inlinerect.IrImagePlace(tstat, frags, placed, windows, mode);
         // AND LAST, 9.4.3's SHIFT (D940), a percentage offset (D966)
         // against the containing block's laid-out size.
         Round.RdRelPercent(rel, relpct, boxes, kids, frags, model, placed, nome.Port.NewCells());

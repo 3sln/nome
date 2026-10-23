@@ -534,6 +534,26 @@ func UsMathTransform() int32 {
 	return 127
 }
 
+func UsBorderImageSource() int32 {
+	return 128
+}
+
+func UsBorderImageSlice() int32 {
+	return 129
+}
+
+func UsBorderImageWidth() int32 {
+	return 130
+}
+
+func UsBorderImageOutset() int32 {
+	return 131
+}
+
+func UsBorderImageRepeat() int32 {
+	return 132
+}
+
 func UtSlotCount() int32 {
 	return 125
 }

@@ -3464,6 +3464,11 @@ func AbsFontSize(b []byte, toks *port.Cells, from int32, to int32, parent int32,
 	return fsMul(parent, 5, 6)
 }
 
+func MathWideValue(stack *port.Cells) int64 {
+	// The evaluator's resolved value before narrowing its numeric scale.
+	return stV64(stack, 1)
+}
+
 func MathValue(stack *port.Cells) int32 {
 	// The answer a successful `eval-math` left behind, NARROWED AND
 	// CLAMPED TO ITS SORT -- which is the one place a calculation's

@@ -1,0 +1,44 @@
+[
+  {
+    "name": "missing-center",
+    "gate": [
+      "engine",
+      "borderimage",
+      "-v"
+    ],
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "tail": "    borderimage: fill adds center\n      want \"9\"\n      got  \"8\"\n    borderimage: zero slices can still fill\n      want \"1\"\n      got  \"0\"\n  engine: 40 of 42 (95.2%)\nexit status 1\nError while executing task: engine\n"
+  },
+  {
+    "name": "repeat-phase",
+    "gate": [
+      "unit",
+      "go"
+    ],
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "tail": "  FAIL go\n    --- PASS: TestBorderImageLengthPercentageWidthRetainsBothTerms (0.00s)\n    === RUN   TestBorderImageNumberLengthAndAutoHaveDistinctBases\n    --- PASS: TestBorderImageNumberLengthAndAutoHaveDistinctBases (0.00s)\n    === RUN   TestBorderImageRepeatCentersOneTile\n        assert.go:43: one tile centered: (100-30)/2\n                  want 2240\n                  got  0\n    --- FAIL: TestBorderImageRepeatCentersOneTile (0.00s)\n    === RUN   TestBorderImageSpaceEqualizesEndGapsAndCanBeEmpty\n    --- PASS: TestBorderImageSpaceEqualizesEndGapsAndCanBeEmpty (0.00s)\n    === RUN   TestBorderImageRoundChoosesNearestPositiveCount\n    --- PASS: TestBorderImageRoundChoosesNearestPositiveCount (0.00s)\n    === RUN   TestBorderImageNineSlicesKeepTheFullVectorViewport\n    --- PASS: TestBorderImageNineSlicesKeepTheFullVectorViewport (0.00s)\n    === RUN   TestBorderImageOverlappingSourceCutsLeaveOnlyCorners\n    --- PASS: TestBorderImageOverlappingSourceCutsLeaveOnlyCorners (0.00s)\n    --\n    --- PASS: TestBorderImageSpaceDiscardsTheNextPartialLatticeCell (0.00s)\n    === RUN   TestBorderImageNumericProductsNarrowOnlyAfterWideRounding\n    --- PASS: TestBorderImageNumericProductsNarrowOnlyAfterWideRounding (0.00s)\n    === RUN   TestBorderImageRepeatCenteringKeepsNegativeHalfAwayRounding\n        assert.go:43: a larger tile is centered with half-away rounding\n                  want -2\n                  got  0\n    --- FAIL: TestBorderImageRepeatCenteringKeepsNegativeHalfAwayRounding (0.00s)\n    === RUN   TestBorderImageLargeSourceNumbersConvertBeforeNarrowing\n    --- PASS: TestBorderImageLargeSourceNumbersConvertBeforeNarrowing (0.00s)\n    === RUN   TestBorderImageLargeNumericMultipliersStayWide\n    --- PASS: TestBorderImageLargeNumericMultipliersStayWide (0.00s)\n    FAIL\n    FAIL\tnome/borderimagetest\t0.191s\n    === RUN   TestForcesAndAvoidsAgreeWithTheProse\n    --- PASS: TestForcesAndAvoidsAgreeWithTheProse (0.00s)\n    === RUN   TestClassAExhaustively\n    --- PASS: TestClassAExhaustively (0.00s)\n    === RUN   TestClassBExhaustively\n    --- PASS: TestClassBExhaustively (0.00s)\n    === RUN   TestClassCExhaustively\n    --- PASS: TestClassCExhaustively (0.00s)\n    --\n    === RUN   TestEmptyText\n    --- PASS: TestEmptyText (0.00s)\n    PASS\n    ok  \tnome/wordstest\t(cached)\n    FAIL\nError while executing task: unit\n"
+  },
+  {
+    "name": "overlap-factor",
+    "gate": [
+      "unit",
+      "go"
+    ],
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "tail": "  FAIL go\n    --- PASS: TestBorderImageNineSlicesKeepTheFullVectorViewport (0.00s)\n    === RUN   TestBorderImageOverlappingSourceCutsLeaveOnlyCorners\n    --- PASS: TestBorderImageOverlappingSourceCutsLeaveOnlyCorners (0.00s)\n    === RUN   TestBorderImageWidthOverlapShrinksAllFourSidesTogether\n        assert.go:43: 100px widths shrink by 80/(100+100) to 40px\n                  want 2560\n                  got  4480\n        assert.go:43: same reduction applies vertically\n                  want 2560\n                  got  4480\n    --- FAIL: TestBorderImageWidthOverlapShrinksAllFourSidesTogether (0.00s)\n    === RUN   TestBorderImageOutsetsExpandPaintingWithoutChangingBorderWidth\n    --- PASS: TestBorderImageOutsetsExpandPaintingWithoutChangingBorderWidth (0.00s)\n    === RUN   TestBorderImageSpaceDiscardsTheNextPartialLatticeCell\n    --- PASS: TestBorderImageSpaceDiscardsTheNextPartialLatticeCell (0.00s)\n    === RUN   TestBorderImageNumericProductsNarrowOnlyAfterWideRounding\n    --- PASS: TestBorderImageNumericProductsNarrowOnlyAfterWideRounding (0.00s)\n    === RUN   TestBorderImageRepeatCenteringKeepsNegativeHalfAwayRounding\n    --- PASS: TestBorderImageRepeatCenteringKeepsNegativeHalfAwayRounding (0.00s)\n    === RUN   TestBorderImageLargeSourceNumbersConvertBeforeNarrowing\n    --- PASS: TestBorderImageLargeSourceNumbersConvertBeforeNarrowing (0.00s)\n    === RUN   TestBorderImageLargeNumericMultipliersStayWide\n    --- PASS: TestBorderImageLargeNumericMultipliersStayWide (0.00s)\n    FAIL\n    FAIL\tnome/borderimagetest\t0.186s\n    === RUN   TestForcesAndAvoidsAgreeWithTheProse\n    --- PASS: TestForcesAndAvoidsAgreeWithTheProse (0.00s)\n    === RUN   TestClassAExhaustively\n    --- PASS: TestClassAExhaustively (0.00s)\n    === RUN   TestClassBExhaustively\n    --- PASS: TestClassBExhaustively (0.00s)\n    === RUN   TestClassCExhaustively\n    --- PASS: TestClassCExhaustively (0.00s)\n    --\n    === RUN   TestEmptyText\n    --- PASS: TestEmptyText (0.00s)\n    PASS\n    ok  \tnome/wordstest\t(cached)\n    FAIL\nError while executing task: unit\n"
+  },
+  {
+    "name": "inline-placement",
+    "gate": [
+      "engine",
+      "borderimage",
+      "-v"
+    ],
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "tail": "    borderimage: wrapping inline has slice placements\n      want \"true\"\n      got  \"false\"\n  engine: 41 of 42 (97.6%)\nexit status 1\nError while executing task: engine\n"
+  }
+]

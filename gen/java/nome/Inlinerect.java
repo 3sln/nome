@@ -101,4 +101,61 @@ public final class Inlinerect {
         }
         return Round.rdFpCount(placed);
     }
+    public static int irImageNeeded(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows) {
+        if (Usedtext.utDenseLen(rows) == nome.Port.cellsLen(rows)) {
+            return 0;
+        }
+        int b = 0;
+        while (b < Boxtree.bxCount(boxes)) {
+            int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
+            if ((el >= 0) && (Boxtree.bxAt(boxes, b, Boxtree.bfOuter()) == Display.otInline())) {
+                if ((Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkElement()) && (Para.paAtomicBox(boxes, b) == 0)) {
+                    if (Usedtext.utHasByte(t, rows, el, Usedtext.usBorderImageSource(), 40) == 1) {
+                        return 1;
+                    }
+                }
+            }
+            b += 1;
+        }
+        return 0;
+    }
+    public static int irImageMarker() {
+        return -1163002;
+    }
+    public static int irImageFinish(nome.Port.Cells rects, nome.Port.Cells boxes, byte[] t, nome.Port.Cells rows, nome.Port.Cells stats) {
+        while (nome.Port.cellsLen(stats) < 4) {
+            nome.Port.cellsPush(stats, 0);
+        }
+        nome.Port.cellsDrop(stats, 4);
+        int at = 1;
+        while ((at + 6) < nome.Port.cellsLen(rects)) {
+            int box = nome.Port.cellsAt(rects, at);
+            int el = Boxtree.bxAt(boxes, box, Boxtree.bfEl());
+            int k = 0;
+            if (Usedtext.utHasByte(t, rows, el, Usedtext.usBorderImageSource(), 40) == 1) {
+                while (k < 7) {
+                    nome.Port.cellsPush(stats, nome.Port.cellsAt(rects, at + k));
+                    k += 1;
+                }
+            }
+            at += 7;
+        }
+        nome.Port.cellsPush(stats, irImageMarker());
+        return 0;
+    }
+    public static int irImagePlace(nome.Port.Cells stats, nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells windows, int mode) {
+        int n = nome.Port.cellsLen(stats);
+        if (n > 4) {
+            if (nome.Port.cellsAt(stats, n - 1) == irImageMarker()) {
+                nome.Port.Cells rects = nome.Port.newCells();
+                int at = 4;
+                while (at < (n - 1)) {
+                    nome.Port.cellsPush(rects, nome.Port.cellsAt(stats, at));
+                    at += 1;
+                }
+                irPlace(rects, frags, placed, windows, mode);
+            }
+        }
+        return 0;
+    }
 }

@@ -512,9 +512,11 @@ public static class Paintfill {
         nome.Port.Cells head = nome.Port.NewCells();
         nome.Port.Cells next = nome.Port.NewCells();
         int row = Props.PropBackgroundImage();
+        nome.Port.Cells borderHead = nome.Port.NewCells();
         int i = 0;
         while (i < n) {
             nome.Port.CellsPush(head, -1);
+            nome.Port.CellsPush(borderHead, -1);
             i += 1;
         }
         int r = 0;
@@ -527,6 +529,22 @@ public static class Paintfill {
                     if (nome.Port.CellsAt(cimg, at + 3) == 0) {
                         nome.Port.CellsSet(next, r, nome.Port.CellsAt(head, ce));
                         nome.Port.CellsSet(head, ce, r);
+                    }
+                }
+            }
+            if ((ce >= 0) && (ce < n)) {
+                if ((nome.Port.CellsAt(cimg, at + 1) == Props.PropBorderImageSource()) && (nome.Port.CellsAt(cimg, at + 3) == 0)) {
+                    if (nome.Port.CellsAt(cimg, at + 4) >= 0) {
+                        int intrinsic = Imagemeta.ImFind(cimg, Imagemeta.ImCssMagic(), r);
+                        int drawable = 1;
+                        if (intrinsic >= 0) {
+                            if ((nome.Port.CellsAt(cimg, intrinsic) == 0) || (nome.Port.CellsAt(cimg, intrinsic + 1) == 0)) {
+                                drawable = 0;
+                            }
+                        }
+                        if (drawable == 1) {
+                            nome.Port.CellsSet(borderHead, ce, r);
+                        }
                     }
                 }
             }
@@ -577,6 +595,22 @@ public static class Paintfill {
                         count += last;
                     }
                 }
+            }
+            int br = nome.Port.CellsAt(borderHead, el);
+            if (br >= 0) {
+                nome.Port.Cells bm = nome.Port.NewCells();
+                int layer = Imagemeta.ImOpen(bgl, Imagemeta.ImBgMagic(), bm) / 3;
+                int intrinsic = Imagemeta.ImFind(cimg, Imagemeta.ImCssMagic(), br);
+                nome.Port.CellsPush(bgl, -1);
+                nome.Port.CellsPush(bgl, nome.Port.CellsAt(cimg, (br * 6) + 4));
+                nome.Port.CellsPush(bgl, nome.Port.CellsAt(cimg, (br * 6) + 5));
+                if (intrinsic >= 0) {
+                    nome.Port.CellsPush(bm, layer);
+                    Imagemeta.ImCopy(cimg, intrinsic, 4, bm);
+                }
+                Imagemeta.ImClose(bgl, Imagemeta.ImBgMagic(), bm);
+                nome.Port.CellsPush(bgn, -1);
+                count += 1;
             }
             nome.Port.CellsPush(bgx, count);
             el += 1;
@@ -783,10 +817,19 @@ public static class Paintfill {
         nome.Port.CellsDrop(under, 0);
         int n = Boxtree.BxCount(boxes);
         int next = 0;
+        nome.Port.Cells borderMeta = nome.Port.NewCells();
         int b = 0;
         while (b < n) {
             int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
             int cnt = PfLayerCount(bgx, el);
+            int borderRow = -1;
+            if (cnt > 0) {
+                int last = nome.Port.CellsAt(bgx, el * 2) + (cnt - 1);
+                if (nome.Port.CellsAt(bgl, last * 3) < 0) {
+                    borderRow = last;
+                    cnt -= 1;
+                }
+            }
             if (cnt == 0) {
                 int c = 1;
                 nome.Port.CellsPush(@out, -1);
@@ -852,12 +895,39 @@ public static class Paintfill {
                     j += 1;
                 }
             }
+            if (borderRow >= 0) {
+                Borderimagevalue.BeRead(t, rows, sizes, el, b, next, PfBgNatural(bgl, borderRow, 0), PfBgNatural(bgl, borderRow, 1), PfBgNatural(bgl, borderRow, 2), PfBgNatural(bgl, borderRow, 3), root, vw, vh, borderMeta);
+                if (Boxtree.BxAt(boxes, b, Boxtree.BfOuter()) == Display.OtInline()) {
+                    int flag = nome.Port.CellsLen(borderMeta) - 40;
+                    nome.Port.CellsSet(borderMeta, flag, 2 + nome.Port.CellsAt(borderMeta, flag));
+                    if (Usedtext.UtRtl(t, rows, el) == 1) {
+                        nome.Port.CellsSet(borderMeta, flag, 4 + nome.Port.CellsAt(borderMeta, flag));
+                    }
+                }
+                int edge = 0;
+                while (edge < 4) {
+                    nome.Port.CellsPush(borderMeta, 0);
+                    edge += 1;
+                }
+                next += 1;
+            }
             b += 1;
         }
         int c3 = 0;
         while (c3 < nome.Port.CellsLen(under)) {
             nome.Port.CellsPush(@out, nome.Port.CellsAt(under, c3));
             c3 += 1;
+        }
+        if (nome.Port.CellsLen(borderMeta) > 0) {
+            int prefix = nome.Port.CellsLen(@out);
+            int m = 0;
+            while (m < nome.Port.CellsLen(borderMeta)) {
+                nome.Port.CellsPush(@out, nome.Port.CellsAt(borderMeta, m));
+                m += 1;
+            }
+            nome.Port.CellsPush(@out, prefix);
+            nome.Port.CellsPush(@out, nome.Port.CellsLen(borderMeta) / Borderimage.BeStride());
+            nome.Port.CellsPush(@out, Borderimage.BeMagic());
         }
         return n;
     }

@@ -1370,7 +1370,7 @@ public static class Textpass {
             nome.Port.CellsSet(auto, b, 1);
             nome.Port.CellsSet(model, (b * Blocklayout.BmStride()) + Blocklayout.BmBlockSize(), total);
         }
-        if (traced > 0) {
+        if ((traced > 0) || ((nome.Port.CellsLen(rects) > 0) && (nome.Port.CellsAt(rects, 0) == Inlinerect.IrImageMarker()))) {
             int irx = Blocklayout.BmAt(model, b, Blocklayout.BmEdgesInlineStart());
             int iry = Blocklayout.BmAt(model, b, Blocklayout.BmEdgesBlockStart());
             Inlinerect.IrBuild(boxes, nodes, model, up, cps, owner, buf, @out, levels, lmetrics, lbs, bstart, bavail, cum, b, Usedtext.UtTextAlign(t, rows, el), Usedtext.UtRtl(t, rows, el), indent, irx, iry, rects);
@@ -1959,11 +1959,16 @@ public static class Textpass {
         int cursor = -2;
         int previous = -1;
         int cursorActive = Textcursor.TcxStateLoad(tstat, consumed);
+        int imageInline = Inlinerect.IrImageNeeded(boxes, nodes, t, rows);
         int nnodes = Dom.NodeCount(nodes);
         int keep = reuse;
         int measured = 0;
         int hasMath = 0;
         int b = 0;
+        if ((imageInline == 1) && (cursorActive == 0)) {
+            keep = -1;
+            nome.Port.CellsPush(rects, Inlinerect.IrImageMarker());
+        }
         nome.Port.CellsDrop(links, 0);
         nome.Port.CellsDrop(intr, 0);
         while (b < n) {
@@ -2098,6 +2103,8 @@ public static class Textpass {
         }
         if (cursorActive == 1) {
             Textcursor.TcxStateFinish(tstat, trace, rects);
+        } else if (imageInline == 1) {
+            Inlinerect.IrImageFinish(rects, boxes, t, rows, tstat);
         }
         if (hasMath == 1) {
             nome.Port.CellsPush(texts, -1156010);

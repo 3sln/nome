@@ -401,6 +401,21 @@ pub fn us_math_depth() -> i32 {
 pub fn us_math_transform() -> i32 {
     return 127;
 }
+pub fn us_border_image_source() -> i32 {
+    return 128;
+}
+pub fn us_border_image_slice() -> i32 {
+    return 129;
+}
+pub fn us_border_image_width() -> i32 {
+    return 130;
+}
+pub fn us_border_image_outset() -> i32 {
+    return 131;
+}
+pub fn us_border_image_repeat() -> i32 {
+    return 132;
+}
 pub fn ut_slot_count() -> i32 {
     return 125;
 }

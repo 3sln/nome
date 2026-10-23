@@ -1593,6 +1593,124 @@ public static class Dlbuild {
     public static int DbOwnedMarker() {
         return -1144;
     }
+    internal static int DbImageBorder(nome.Port.Cells lattice, int record, nome.Port.Cells placed, nome.Port.Cells frags, int p, int box, int x, int y, int w, int h, nome.Port.Cells path, nome.Port.Cells tape) {
+        if (nome.Port.CellsAt(lattice, record + 1) < 0) {
+            return 0;
+        }
+        int flags = nome.Port.CellsAt(lattice, record + 6);
+        if ((flags % 2) == 1) {
+            return Borderimage.BePaint(lattice, record, x, y, w, h, tape);
+        }
+        int q = 0;
+        int offset = 0;
+        int total = 0;
+        int widest = 0;
+        int inline = (flags / 2) % 2;
+        int rtl = flags / 4;
+        int fmode = Fragment.FrAt(frags, Round.RdFpAt(placed, p, Round.RdFpFrag()), Fragment.FfMode());
+        int horizontal = 0;
+        int reverse = 0;
+        int own = h;
+        int cross = w;
+        if (inline == 1) {
+            if (fmode == 0) {
+                horizontal = 1;
+            }
+            reverse = rtl;
+            if (fmode == 4) {
+                reverse = 1 - reverse;
+            }
+        } else {
+            if (fmode != 0) {
+                horizontal = 1;
+            }
+            if ((fmode == 1) || (fmode == 2)) {
+                reverse = 1;
+            }
+        }
+        if (horizontal == 1) {
+            own = w;
+            cross = h;
+        }
+        while (q < Round.RdFpCount(placed)) {
+            if (Round.RdFpAt(placed, q, Round.RdFpBox()) == box) {
+                int piecefrag = Round.RdFpAt(placed, q, Round.RdFpFrag());
+                int pmode = Fragment.FrAt(frags, piecefrag, Fragment.FfMode());
+                int fw = Geom.GmWidth(Fragment.FrAt(frags, piecefrag, Fragment.FfInlineSize()), Fragment.FrAt(frags, piecefrag, Fragment.FfBlockSize()), pmode);
+                int fh = Geom.GmHeight(Fragment.FrAt(frags, piecefrag, Fragment.FfInlineSize()), Fragment.FrAt(frags, piecefrag, Fragment.FfBlockSize()), pmode);
+                int along = fh;
+                int across = fw;
+                int earlier = 0;
+                if (horizontal == 1) {
+                    along = fw;
+                    across = fh;
+                }
+                if (q < p) {
+                    earlier = 1;
+                }
+                if ((inline == 1) && (reverse == 1)) {
+                    if (Round.RdFpAt(placed, q, Round.RdFpPage()) == Round.RdFpAt(placed, p, Round.RdFpPage())) {
+                        if ((horizontal == 1) && (Round.RdFpAt(placed, q, Round.RdFpBlock()) == y)) {
+                            earlier = 0;
+                            if (Round.RdFpAt(placed, q, Round.RdFpInline()) > x) {
+                                earlier = 1;
+                            }
+                        }
+                    }
+                }
+                if (earlier == 1) {
+                    offset = Lu.LuAdd(offset, along);
+                }
+                total = Lu.LuAdd(total, along);
+                if (across > widest) {
+                    widest = across;
+                }
+            }
+            q += 1;
+        }
+        if (total <= own) {
+            return Borderimage.BePaint(lattice, record, x, y, w, h, tape);
+        }
+        if (reverse == 1) {
+            offset = Lu.LuSub(Lu.LuSub(total, offset), own);
+        }
+        int top = Borderimage.BeUsed(lattice, record + 34, 0, nome.Port.CellsAt(lattice, record + 46), 0);
+        int right = Borderimage.BeUsed(lattice, record + 37, 0, nome.Port.CellsAt(lattice, record + 47), 0);
+        int bottom = Borderimage.BeUsed(lattice, record + 40, 0, nome.Port.CellsAt(lattice, record + 48), 0);
+        int left = Borderimage.BeUsed(lattice, record + 43, 0, nome.Port.CellsAt(lattice, record + 49), 0);
+        int vx = x;
+        int vy = Lu.LuSub(y, offset);
+        int vw = cross;
+        int vh = total;
+        int sourceW = widest;
+        int sourceH = total;
+        if (horizontal == 1) {
+            vx = Lu.LuSub(x, offset);
+            vy = y;
+            vw = total;
+            vh = cross;
+            sourceW = total;
+            sourceH = widest;
+            if (offset > 0) {
+                left = 0;
+            }
+            if (Lu.LuAdd(offset, own) < total) {
+                right = 0;
+            }
+        } else {
+            if (offset > 0) {
+                top = 0;
+            }
+            if (Lu.LuAdd(offset, own) < total) {
+                bottom = 0;
+            }
+        }
+        DbRect(path, Lu.LuSub(x, left), Lu.LuSub(y, top), Lu.LuAdd(w, Lu.LuAdd(left, right)), Lu.LuAdd(h, Lu.LuAdd(top, bottom)));
+        Displaylist.DlPutClip(tape, Raster.RaNonzero(), path);
+        int wrote = Borderimage.BePaintSized(lattice, record, vx, vy, vw, vh, sourceW, sourceH, tape);
+        Displaylist.DlPutUnclip(tape);
+        return wrote + 2;
+    }
     public static int DbPageIx(nome.Port.Cells order, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells images, nome.Port.Cells lattice, int page, int mode, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape, nome.Port.Cells ix) {
         // One page's display list, in PAINT ORDER. Answers how many
         // commands it wrote.
@@ -1666,9 +1784,17 @@ public static class Dlbuild {
                         }
                     }
                     if (phase == Paint.PaBorder()) {
-                        int n = DbBands(borders, radii, box, x, y, w, h, path, quad, tape);
-                        int nt = DbTableBorders(borders, box, page, path, quad, tape);
-                        int nr = DbRules(borders, windows, p, box, x, y, path, tape);
+                        int record = Borderimage.BeFind(lattice, box);
+                        int n = 0;
+                        int nt = 0;
+                        int nr = 0;
+                        if (record >= 0) {
+                            n = DbImageBorder(lattice, record, placed, frags, p, box, x, y, w, h, path, tape);
+                        } else {
+                            n = DbBands(borders, radii, box, x, y, w, h, path, quad, tape);
+                        }
+                        nt = DbTableBorders(borders, box, page, path, quad, tape);
+                        nr = DbRules(borders, windows, p, box, x, y, path, tape);
                         wrote = ((wrote + n) + nt) + nr;
                     }
                     if (phase == Paint.PaBgImage()) {

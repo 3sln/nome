@@ -2,6 +2,7 @@
 // source: nome.pdfdl
 
 use crate::nome::bookmark::*;
+use crate::nome::borderimage::*;
 use crate::nome::cff::*;
 use crate::nome::cffsubset::*;
 use crate::nome::cmap::*;
@@ -776,7 +777,7 @@ pub(crate) fn pd_n_steps(mut out: &mut crate::port::Cells, which: i32) -> i32 {
     return 0;
 }
 pub fn pd_pattern_stride() -> i32 {
-    return 8;
+    return 12;
 }
 pub(crate) fn pd_lone_step(area: i32, cell: i32, off: i32) -> i32 {
     // A step for an axis that DOES NOT REPEAT (a step of nought on the
@@ -835,6 +836,23 @@ pub(crate) fn pd_tile(tape: &mut crate::port::Cells, at: i32, height: i32, image
     // content stream's horizontal page-area translation does not apply.
     crate::port::cells_push(patterns, ox + left);
     crate::port::cells_push(patterns, height - (oy + th));
+    if dl_op(tape, at) == dl_crop_tile() {
+        let iw: i32 = dl_arg(tape, at, 11);
+        let ih: i32 = dl_arg(tape, at, 12);
+        let cx: i32 = dl_arg(tape, at, 13);
+        let cy: i32 = dl_arg(tape, at, 14);
+        let cw: i32 = dl_arg(tape, at, 15);
+        let ch: i32 = dl_arg(tape, at, 16);
+        crate::port::cells_push(patterns, be_scale(iw, tw, cw));
+        crate::port::cells_push(patterns, be_scale(ih, th, ch));
+        crate::port::cells_push(patterns, 0 - be_scale(cx, tw, cw));
+        crate::port::cells_push(patterns, th - be_scale(ih - cy, th, ch));
+    } else {
+        crate::port::cells_push(patterns, tw);
+        crate::port::cells_push(patterns, th);
+        crate::port::cells_push(patterns, 0);
+        crate::port::cells_push(patterns, 0);
+    }
     pd_op1(out, 113);
     pd_n_pattern(out);
     pd_sp(out);
@@ -1219,7 +1237,7 @@ pub fn pd_tagged_ops(tape: &mut crate::port::Cells, height: i32, images: &mut cr
         let op: i32 = dl_op(tape, at);
         let mut mark_open: i32 = 0;
         if crate::port::cells_len(tags) > 0 {
-            if (((op == dl_glyphs()) || (op == 29)) || (op == dl_image())) || (((op == dl_fill()) || (op == dl_tile())) || ((op == dl_curve()) || (op == dl_stroke()))) {
+            if (((op == dl_glyphs()) || (op == 29)) || (op == dl_image())) || (((op == dl_fill()) || ((op == dl_tile()) || (op == dl_crop_tile()))) || ((op == dl_curve()) || (op == dl_stroke()))) {
                 if (owner >= 0) && (((op == dl_glyphs()) || (op == 29)) || (op == dl_image())) {
                     let fm: i32 = pd_open_form(forms);
                     mark_open = st_begin(tags, out, owner, page, fm);
@@ -1299,7 +1317,7 @@ pub fn pd_tagged_ops(tape: &mut crate::port::Cells, height: i32, images: &mut cr
         if dl_op(tape, at) == dl_image() {
             wrote += pd_image(tape, at, height, images, out);
         }
-        if dl_op(tape, at) == dl_tile() {
+        if (dl_op(tape, at) == dl_tile()) || (dl_op(tape, at) == dl_crop_tile()) {
             wrote += pd_tile(tape, at, height, images, tbase, page, left, patterns, out);
         }
         // A CLIP IS `q`, ITS PATH, AND `W n` -- 8.5.4's clipping path
@@ -2137,17 +2155,17 @@ pub(crate) fn pd_pattern_object(patterns: &mut crate::port::Cells, k: i32, xobje
     }
     crate::port::cells_drop(body, 0);
     pd_op1(body, 113);
-    pw_lu(body, tw);
+    pw_lu(body, crate::port::cells_at(patterns, at + 8));
     pd_sp(body);
     pw_int(body, 0);
     pd_sp(body);
     pw_int(body, 0);
     pd_sp(body);
-    pw_lu(body, th);
+    pw_lu(body, crate::port::cells_at(patterns, at + 9));
     pd_sp(body);
-    pw_int(body, 0);
+    pw_lu(body, crate::port::cells_at(patterns, at + 10));
     pd_sp(body);
-    pw_int(body, 0);
+    pw_lu(body, crate::port::cells_at(patterns, at + 11));
     pd_sp(body);
     pd_op2(body, 99, 109);
     pd_image_name(body, id);

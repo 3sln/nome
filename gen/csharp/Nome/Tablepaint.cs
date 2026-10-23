@@ -89,8 +89,8 @@ public static class Tablepaint {
         }
         if (el >= 0) {
             if (Dom.NodeAt(nodes, el, Dom.NfKind()) == Dom.NkText()) {
-                int i = Dom.NodeAt(nodes, el, Dom.NfData());
-                int end = i + Dom.NodeAt(nodes, el, Dom.NfDataSpan());
+                int i = Dom.NodeAt(nodes, el, Dom.NfStart());
+                int end = i + Dom.NodeAt(nodes, el, Dom.NfSpan());
                 while (i < end) {
                     if (Kwtable.KwSpace(nome.Port.CellsAt(text, i)) == 0) {
                         return 0;
@@ -486,7 +486,7 @@ public static class Tablepaint {
         }
         return count;
     }
-    public static int TpPaintInputs(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells imgs, int root, int vw, int vh, nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells tags) {
+    public static int TpPaintInputs(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells imgs, int root, int vw, int vh, nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells tags, nome.Port.Cells lattice) {
         int n = Boxtree.BxCount(boxes);
         int b = 0;
         int has = 0;
@@ -525,6 +525,12 @@ public static class Tablepaint {
                 int grid = Tabledata.TdAt(model, b, Tabledata.TdGrid());
                 int kind = Boxtree.BxAt(boxes, b, Boxtree.BfInner());
                 int collapse = Tabledata.TdAt(model, grid, Tabledata.TdCollapse());
+                int image = Borderimage.BeFind(lattice, b);
+                if (image >= 0) {
+                    if ((collapse == 1) || ((kind == Display.ItTableCell()) && ((Tabledata.TdAt(model, b, Tabledata.TdHide()) == 1) && (TpEmpty(boxes, kids, nodes, text, imgs, b) == 1)))) {
+                        nome.Port.CellsSet(lattice, image + 1, -1);
+                    }
+                }
                 if (kind == Display.ItTableCell()) {
                     int cel = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
                     int rowGroup = Tabledata.TdAt(model, b, Tabledata.TdGroup());

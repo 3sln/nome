@@ -11025,6 +11025,82 @@ func main() {
 
     }
 
+    // D1163: CSS Backgrounds 3 border images (spec checked 2026-10-23).
+    {
+        cfg:=nomeapi.NewConfig();cfg.BaseURL="https://borderimage.test/";cfg.Setting("pdf-ua","no");cfg.Setting("conformance","none")
+        cfg.Resolver("https",func(u string)resources.Outcome{
+          if strings.HasSuffix(u,"a.ttf"){return resources.Outcome{Kind:resources.Found,Bytes:realFont}}
+          if strings.HasSuffix(u,"zero.svg"){return resources.Outcome{Kind:resources.Found,Bytes:[]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="0" height="60"><rect width="60" height="60" fill="red"/></svg>`)}}
+          if strings.HasSuffix(u,"frame.svg"){return resources.Outcome{Kind:resources.Found,Bytes:[]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="60" height="60"><rect width="60" height="60" fill="red"/><rect x="20" y="20" width="20" height="20" fill="blue"/></svg>`)}}
+          if strings.HasSuffix(u,"frame.png"){b,e:=os.ReadFile(filepath.Join(os.Args[1],"..","acceptance","assets","borderimage","frame.png"));if e==nil{return resources.Outcome{Kind:resources.Found,Bytes:b}}}
+          return resources.Outcome{Kind:resources.Absent}
+        })
+        eng:=nomeapi.New(cfg)
+        borderPDF:=func(css string)[]byte{return inflated(eng.Render(`<html lang=en><title>Border images</title><style>`+fontCSS+`body{margin:0;font:16px A}div{width:120px;height:60px;border:10px solid black;`+css+`}</style><div></div>`,nomeapi.Medium{Inline:240*64,FirstRoom:200*64,NextRoom:200*64}))}
+        for _,source:=range []string{"url(frame.svg)","linear-gradient(to right,red,blue)","radial-gradient(red,blue)","conic-gradient(red,blue)"}{
+          pdf:=borderPDF("border-image-source:"+source+";border-image-slice:20")
+          check("borderimage: vector source "+source,fmt.Sprint(bytes.Contains(pdf,[]byte("/Subtype /Form"))&&bytes.Contains(pdf,[]byte("/PatternType 1"))),"true")
+          check("borderimage: no rasterization "+source,fmt.Sprint(bytes.Contains(pdf,[]byte("/Subtype /Image"))),"false")
+        }
+        base:="border-image-source:url(frame.svg);border-image-slice:20;"
+        check("borderimage: eight regions omit center",fmt.Sprint(bytes.Count(borderPDF(base),[]byte("/PatternType 1"))),"8")
+        check("borderimage: fill adds center",fmt.Sprint(bytes.Count(borderPDF(base+"border-image-slice:20 fill"),[]byte("/PatternType 1"))),"9")
+        check("borderimage: radius leaves border image square",fmt.Sprint(bytes.Equal(borderPDF(base),borderPDF(base+"border-radius:30px"))),"true")
+        check("borderimage: unavailable source retains ordinary border",fmt.Sprint(bytes.Equal(borderPDF("border-image-source:url(absent.svg)"),borderPDF(""))),"true")
+        check("borderimage: zero-sized source retains ordinary border",fmt.Sprint(bytes.Equal(borderPDF("border-image-source:url(zero.svg)"),borderPDF(""))),"true")
+        check("borderimage: shorthand reaches painter",fmt.Sprint(bytes.Contains(borderPDF("border-image:url(frame.svg) 20 / 10px / 3px round space"),[]byte("/PatternType 1"))),"true")
+
+        // §5.2/5.3: 60px source, cuts20, 120x60 content +10px
+        // borders => 140x80 border area, 120x60 middle region.
+        borderTiles:=func(css,body string,room int32)[][][]int32{
+          d:=eng.Expand(`<html lang=en><title>Border geometry</title><style>`+fontCSS+`body{margin:0;font:16px A}div{width:120px;border:10px solid black;`+css+`}</style>`+body);d.Resolve(eng)
+          pr:=eng.Project(d,nomeapi.Medium{Inline:240*64,FirstRoom:room,NextRoom:room});pages:=[][][]int32{}
+          for pg:=int32(0);pg<pr.Pages();pg++{tape:=port.NewCells();pr.DisplayList(eng,d,pg,tape);tiles:=[][]int32{}
+            for at:=int32(0);at<port.CellsLen(tape);at=displaylist.DlNext(tape,at){if displaylist.DlOp(tape,at)==displaylist.DlCropTile(){args:=[]int32{};for k:=int32(0);k<17;k++{args=append(args,displaylist.DlArg(tape,at,k))};tiles=append(tiles,args)}};pages=append(pages,tiles)
+          };return pages
+        }
+        corner:=func(css string)string{pages:=borderTiles(base+"height:60px;"+css,`<div></div>`,200*64);if len(pages)==0||len(pages[0])==0{return "missing"};v:=pages[0][0];return fmt.Sprint(v[1:7])}
+        check("borderimage: border-box corner geometry",corner(""),"[0 0 640 640 640 640]")
+        check("borderimage: four numeric width multipliers",corner("border-image-width:1 2 3 4"),"[0 0 2560 640 2560 640]")
+        check("borderimage: percentages refer to expanded image area",corner("border-image-width:10%;border-image-outset:10px"),"[-640 -640 1024 640 1024 640]")
+        check("borderimage: auto uses natural slice dimensions",corner("border-image-width:auto"),"[0 0 1280 1280 1280 1280]")
+        check("borderimage: lengths independent of border multipliers",corner("border-image-width:3px 5px"),"[0 0 320 192 320 192]")
+        check("borderimage: width overlap reduces all sides",corner("border-image-width:100px"),"[0 0 2560 2560 2560 2560]")
+        check("borderimage: numeric outset multiplies computed border",corner("border-image-outset:2"),"[-1280 -1280 640 640 640 640]")
+        check("borderimage: equivalent number and percentage cuts",fmt.Sprint(bytes.Equal(borderPDF(base),borderPDF(base+"border-image-slice:33.333333%"))),"true")
+        check("borderimage: cuts may overlap without shrinking",fmt.Sprint(bytes.Count(borderPDF(base+"border-image-slice:70% fill"),[]byte("/PatternType 1"))),"4")
+        check("borderimage: raster slices tile original XObject",fmt.Sprint(bytes.Count(borderPDF("border-image:url(frame.png) 20"),[]byte("/Subtype /Image"))),"1")
+        check("borderimage: raster slicing creates no vector Form",fmt.Sprint(bytes.Count(borderPDF("border-image:url(frame.png) 20"),[]byte("/Subtype /Form"))),"0")
+        check("borderimage: gradient auto width falls back to border",fmt.Sprint(borderTiles("height:60px;border-image:linear-gradient(red,blue) 25% / auto",`<div></div>`,200*64)[0][0][3:5]),"[640 640]")
+        check("borderimage: border shorthand resets image",fmt.Sprint(bytes.Equal(borderPDF(base+"border:10px solid black"),borderPDF(""))),"true")
+        inheritedBorder:=eng.Expand(`<style>.parent{border-image:url(frame.svg) 20}.child{border:inherit}</style><div class=parent id=parent><div class=child id=child></div></div>`);inheritedBorder.Resolve(eng)
+        check("borderimage: inherited border preserves computed source",inheritedBorder.Value(byID(inheritedBorder,"parent"),"border-image-source")+" | "+inheritedBorder.Value(byID(inheritedBorder,"child"),"border-image-source"),"url(frame.svg) | url(frame.svg)")
+        inheritedWidth,inheritedHeight,inheritedOK:=inheritedBorder.ImageIn(byID(inheritedBorder,"child"),"border-image-source",0)
+        check("borderimage: CSS-wide border includes reset-only image source",fmt.Sprintf("%d %d %v",inheritedWidth,inheritedHeight,inheritedOK),"60 60 true")
+        check("borderimage: hidden source emits no slices",fmt.Sprint(len(borderTiles(base+"height:60px;visibility:hidden;border-image-width:12px",`<div></div>`,200*64)[0])),"0")
+        check("borderimage: zero slices can still fill",fmt.Sprint(bytes.Count(borderPDF(base+"border-image-slice:0 fill;border-image-width:0"),[]byte("/PatternType 1"))),"1")
+        check("borderimage: alpha gradient retains vector mask",fmt.Sprint(bytes.Contains(borderPDF("border-image:linear-gradient(red,transparent) 25%"),[]byte("/SMask"))),"true")
+        check("borderimage: image-set candidate reaches slices",fmt.Sprint(bytes.Count(borderPDF("border-image-source:image-set(url(frame.svg) 1x);border-image-slice:20"),[]byte("/PatternType 1"))),"8")
+        check("borderimage: wrapping inline has slice placements",fmt.Sprint(len(borderTiles("",`<p style="margin:0;width:120px"><span style="border:4px solid;border-image:linear-gradient(red,blue) 25%;line-height:30px">Border image inline wraps across three text lines</span></p>`,200*64)[0])>0),"true")
+        tableBorderPDF:=func(mode,cellstyle,content string)[]byte{return inflated(eng.Render(`<html lang=en><title>Table border images</title><style>`+fontCSS+`body{font:16px A;margin:0}table{border-collapse:`+mode+`}td{width:80px;height:40px;border:10px solid black;border-image:url(frame.svg) 20 / 12px;`+cellstyle+`}</style><table><tr><td>`+content+`</td></tr></table>`,nomeapi.Medium{Inline:240*64,FirstRoom:200*64,NextRoom:200*64}))}
+        check("borderimage: separated table cell uses image",fmt.Sprint(bytes.Count(tableBorderPDF("separate","","Frame"),[]byte("/PatternType 1"))),"8")
+        check("borderimage: collapsed table cell retains conflict edges",fmt.Sprint(bytes.Count(tableBorderPDF("collapse","","Frame"),[]byte("/PatternType 1"))),"0")
+        check("borderimage: collapse applicability follows owning table",fmt.Sprint(bytes.Count(tableBorderPDF("separate","border-collapse:collapse","Frame"),[]byte("/PatternType 1"))),"8")
+        check("borderimage: empty-cells hide suppresses image decoration",fmt.Sprint(bytes.Count(tableBorderPDF("separate","empty-cells:hide",""),[]byte("/PatternType 1"))),"0")
+        check("borderimage: nonempty hidden-cell mode keeps image",fmt.Sprint(bytes.Count(tableBorderPDF("separate","empty-cells:hide","Frame"),[]byte("/PatternType 1"))),"8")
+        // Page fragments: slice uses one source viewport; clone makes each
+        // fragment's own decoration. Four 30px child blocks force two pages.
+        for _,decoration:=range []string{"slice","clone"}{
+          pages:=borderTiles("border-image:linear-gradient(red,blue) 25% / 10px;box-decoration-break:"+decoration,`<div><p style="height:30px;margin:0"></p><p style="height:30px;margin:0"></p><p style="height:30px;margin:0"></p><p style="height:30px;margin:0"></p></div>`,100*64)
+          viewports:=[]int32{};for _,page:=range pages{if len(page)>0{viewports=append(viewports,page[0][12])}}
+          want:="[8960 8960]";if decoration=="clone"{want="[5120 5120]"}
+          check("borderimage: page decoration "+decoration,fmt.Sprint(viewports),want)
+        }
+        tagCfg:=nomeapi.NewConfig();tagCfg.BaseURL="https://borderimage.test/";tagCfg.Setting("pdf-ua","yes");tagCfg.Resolver("https",func(u string)resources.Outcome{return resources.Outcome{Kind:resources.Found,Bytes:realFont}})
+        tagPDF:=inflated(nomeapi.New(tagCfg).Render(`<html lang=en><title>Artifact frames</title><style>`+fontCSS+`body{font:16px A}div{width:100px;height:60px;border:10px solid;border-image:linear-gradient(red,blue) 25%}</style><div></div>`,nomeapi.Medium{Inline:240*64,FirstRoom:200*64,NextRoom:200*64}))
+        check("borderimage: decorative tiles are tagged artifacts",fmt.Sprint(bytes.Count(tagPDF,[]byte("/Artifact BMC"))>=8&&!bytes.Contains(tagPDF,[]byte("/S /Figure"))),"true")
+    }
+
 	total := pass + fail
 	fmt.Printf("  engine: %d of %d (%.1f%%)\n", pass, total,
 		100*float64(pass)/float64(total))

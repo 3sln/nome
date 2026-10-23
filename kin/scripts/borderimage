@@ -1,0 +1,56 @@
+#!/usr/bin/env python3
+"""Four-host native nine-slice PDF resources and pinned Chrome RGB regions."""
+import os,argparse,base64,hashlib,json,re,runpy,tempfile,zlib
+from pathlib import Path
+ROOT=Path(__file__).resolve().parents[2]
+a=runpy.run_path(str(ROOT/'kin/scripts/acceptance'),run_name='borderimage_pdf_api')
+p=argparse.ArgumentParser(description=__doc__);p.add_argument('--drivers',type=Path);p.add_argument('--output',type=Path);args=p.parse_args()
+a['disk_check']();drivers=args.drivers.resolve() if args.drivers else a['build_drivers'](True)
+tmp=tempfile.TemporaryDirectory(prefix='nome-borderimage-proof-') if not args.output else None
+work=Path(tmp.name) if tmp else args.output.resolve();work.mkdir(parents=True,exist_ok=True)
+manifest=json.loads((a['CORPUS']/'manifest.json').read_text());a['lint'](manifest);reference=json.loads(a['REFERENCE'].read_text());manual=json.loads((a['CORPUS']/'manual-reference.json').read_text());proof=[]
+docs=[d for d in manifest['documents'] if d['id'].startswith('borderimage-')]
+supp=json.loads((a['CORPUS']/'borderimageinput/coordinates-reference.json').read_text())
+source=a['CORPUS']/'borderimageinput/coordinates.html'
+assert hashlib.sha256(source.read_bytes()).hexdigest()==supp['sha256'],'stale source coordinate reference'
+docs.append(dict(id='borderimageinput/coordinates',regions=supp['regions'],supplement=supp))
+try:
+ for d in docs:
+  a['disk_check']();folder=work/d['id'];folder.mkdir(parents=True,exist_ok=True);first=None
+  for host in ('go','rust','java','csharp'):
+   pdf=folder/(host+'.pdf');data=a['nome_pdf'](drivers,d,pdf,host);a['run'](['qpdf','--check',pdf])
+   if first is None:first=data
+   else:assert first==data,host+' differs: '+d['id']
+  qdf=folder/'operators.pdf';a['run'](['qpdf','--qdf','--object-streams=disable',folder/'go.pdf',qdf]);plain=qdf.read_bytes()
+  images=plain.count(b'/Subtype /Image');forms=plain.count(b'/Subtype /Form');patterns=plain.count(b'/PatternType 1')
+  assert patterns>=(24 if 'supplement' in d else 32),'missing border regions: '+d['id']
+  assert b'/S /Figure' not in plain,'border image acquired semantic ownership'
+  if d['id']=='borderimage-raster':assert images==1 and forms==0,'raster slices must tile one original image XObject'
+  else:
+   assert images==0,'vector source rasterized: '+d['id']
+   if d['id']=='borderimage-vector':assert forms==1,'four borders should share one source SVG Form'
+   elif d['id']=='borderimage-gradients':assert b'/ShadingType 2' in plain and b'/ShadingType 3' in plain and b'/ShadingType 4' in plain,'missing gradient shading type'
+  actual=a['regions'](folder/'go.pdf',folder/'nome',d);expected=d['supplement']['regions_data'] if 'supplement' in d else reference['documents'][d['id']]['regions'];original_scores=None
+  if 'manual_reference' in d:
+   _,original_scores=a['compare_regions'](actual,expected,d)
+   expected=manual['documents'][d['id']]['expected']['regions']
+   print('Original Chrome border-image regions:',original_scores,flush=True)
+  failures,scores=a['compare_regions'](actual,expected,d)
+  assert not failures,(d['id'],failures,scores)
+  result=dict(id=d['id'],hosts=4,sha256=hashlib.sha256(first).hexdigest(),bytes=len(first),image_xobjects=images,vector_forms=forms,patterns=patterns,regions=scores,original_chrome_regions=original_scores)
+  proof.append(result);print('PASS',d['id'],'four identical qpdf-valid PDFs;',images,'images;',forms,'Forms;',patterns,'slice patterns;',scores,flush=True)
+ # Walk page -> tiling Pattern -> source Form with complete paint ownership.
+ for d in docs[:3]:
+  first=None;env=dict(os.environ,NOME_SETTING_PROFILE_PART='2',NOME_SETTING_PROFILE_LEVEL='2',NOME_SETTING_PROFILE_UA='1',LC_ALL='en_US.UTF-8')
+  for host in ('go','rust','java','csharp'):
+   binary=drivers/('render-java' if host=='java' else 'driver-'+host)
+   stream=a['run']([binary,'--stage=render','--base=https://borderimage.test/','--root='+str(a['CORPUS']),a['CORPUS']/(d['id']+'.html')],env=env)
+   cells=stream.split();data=bytes(map(int,cells[1:]));assert len(data)==int(cells[0]);pdf=work/(d['id']+'-tagged-'+host+'.pdf');pdf.write_bytes(data)
+   if first is None:first=data
+   else:assert first==data,'tagged host mismatch: '+host
+   a['run'](['qpdf','--check',pdf]);a['run'](['python3','kin/scripts/tagged.py','--complete','--profile',pdf])
+  proof.append(dict(id=d['id']+'-PDF-A-2a-UA',hosts=4,bytes=len(first),sha256=hashlib.sha256(first).hexdigest(),complete_classified_paint=True))
+  print('PASS',d['id'],'four identical PDF/A-2a + UA PDFs; complete Pattern/Form artifact ownership',flush=True)
+ (work/'results.json').write_text(json.dumps(proof,indent=2)+'\n')
+finally:
+ if tmp:tmp.cleanup()

@@ -13,6 +13,7 @@ import (
 	"nome/footnote"
 	"nome/footpara"
 	"nome/footpayload"
+	"nome/inlinerect"
 	"nome/intrinsic"
 	"nome/layoutbreak"
 	"nome/layoutfill"
@@ -371,6 +372,7 @@ func PjProject(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 		}
 		round.RdPlaceAtomicsFrom(frags, placed, atomics, boxes, model, windows, oofStart)
 	}
+	inlinerect.IrImagePlace(tstat, frags, placed, windows, mode)
 	// AND LAST, 9.4.3's SHIFT (D940), a percentage offset (D966)
 	// against the containing block's laid-out size.
 	round.RdRelPercent(rel, relpct, boxes, kids, frags, model, placed, port.NewCells())

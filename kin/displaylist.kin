@@ -280,6 +280,15 @@
   (cells-push tape ox) (cells-push tape oy)
   (return 0))
 
+(defn ^:pub ^I32 dl-crop-tile [] (return 32))
+(defn ^:pub ^I32 dl-put-crop-tile [^:mut ^Cells tape ^I32 id ^I32 x ^I32 y ^I32 w ^I32 h ^I32 tw ^I32 th ^I32 sx ^I32 sy ^I32 ox ^I32 oy ^I32 iw ^I32 ih ^I32 cx ^I32 cy ^I32 cw ^I32 ch]
+  ;; First eleven operands match dl-tile; six append the source viewport
+  ;; and crop. Vector preparation sees the full source, never a slice viewport.
+  (cells-push tape (dl-crop-tile)) (cells-push tape 17)
+  (cells-push tape id) (cells-push tape x) (cells-push tape y) (cells-push tape w) (cells-push tape h)
+  (cells-push tape tw) (cells-push tape th) (cells-push tape sx) (cells-push tape sy) (cells-push tape ox) (cells-push tape oy)
+  (cells-push tape iw) (cells-push tape ih) (cells-push tape cx) (cells-push tape cy) (cells-push tape cw) (cells-push tape ch) (return 0))
+
 (defn ^:pub ^I32 dl-put-clip [^:mut ^Cells tape ^I32 rule ^Cells path]
   (cells-push tape (dl-clip-push))
   (cells-push tape (+ 1 (dl-path-cells path)))

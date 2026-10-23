@@ -2,6 +2,8 @@
 // source: nome.paintfill
 
 use crate::nome::border::*;
+use crate::nome::borderimage::*;
+use crate::nome::borderimagevalue::*;
 use crate::nome::boxtree::*;
 use crate::nome::clip::*;
 use crate::nome::csstokens::*;
@@ -528,9 +530,11 @@ pub fn pf_layer_tables(nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crat
     let head: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let next: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let row: i32 = prop_background_image();
+    let border_head: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut i: i32 = 0;
     while i < n {
         crate::port::cells_push(head, -1);
+        crate::port::cells_push(border_head, -1);
         i += 1;
     }
     let mut r: i32 = 0;
@@ -543,6 +547,22 @@ pub fn pf_layer_tables(nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crat
                 if crate::port::cells_at(cimg, at + 3) == 0 {
                     crate::port::cells_set(next, r, crate::port::cells_at(head, ce));
                     crate::port::cells_set(head, ce, r);
+                }
+            }
+        }
+        if (ce >= 0) && (ce < n) {
+            if (crate::port::cells_at(cimg, at + 1) == prop_border_image_source()) && (crate::port::cells_at(cimg, at + 3) == 0) {
+                if crate::port::cells_at(cimg, at + 4) >= 0 {
+                    let intrinsic: i32 = im_find(cimg, im_css_magic(), r);
+                    let mut drawable: i32 = 1;
+                    if intrinsic >= 0 {
+                        if (crate::port::cells_at(cimg, intrinsic) == 0) || (crate::port::cells_at(cimg, intrinsic + 1) == 0) {
+                            drawable = 0;
+                        }
+                    }
+                    if drawable == 1 {
+                        crate::port::cells_set(border_head, ce, r);
+                    }
                 }
             }
         }
@@ -593,6 +613,22 @@ pub fn pf_layer_tables(nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crat
                     count += last;
                 }
             }
+        }
+        let br: i32 = crate::port::cells_at(border_head, el);
+        if br >= 0 {
+            let bm: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let layer: i32 = im_open(bgl, im_bg_magic(), bm) / 3;
+            let intrinsic: i32 = im_find(cimg, im_css_magic(), br);
+            crate::port::cells_push(bgl, -1);
+            crate::port::cells_push(bgl, crate::port::cells_at(cimg, (br * 6) + 4));
+            crate::port::cells_push(bgl, crate::port::cells_at(cimg, (br * 6) + 5));
+            if intrinsic >= 0 {
+                crate::port::cells_push(bm, layer);
+                im_copy(cimg, intrinsic, 4, bm);
+            }
+            im_close(bgl, im_bg_magic(), bm);
+            crate::port::cells_push(bgn, -1);
+            count += 1;
         }
         crate::port::cells_push(bgx, count);
         el += 1;
@@ -799,10 +835,19 @@ pub fn pf_lattices(boxes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::p
     crate::port::cells_drop(under, 0);
     let n: i32 = bx_count(boxes);
     let mut next: i32 = 0;
+    let border_meta: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut b: i32 = 0;
     while b < n {
         let el: i32 = bx_at(boxes, b, bf_el());
-        let cnt: i32 = pf_layer_count(bgx, el);
+        let mut cnt: i32 = pf_layer_count(bgx, el);
+        let mut border_row: i32 = -1;
+        if cnt > 0 {
+            let last: i32 = crate::port::cells_at(bgx, el * 2) + (cnt - 1);
+            if crate::port::cells_at(bgl, last * 3) < 0 {
+                border_row = last;
+                cnt -= 1;
+            }
+        }
         if cnt == 0 {
             let mut c: i32 = 1;
             crate::port::cells_push(out, -1);
@@ -868,12 +913,39 @@ pub fn pf_lattices(boxes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::p
                 j += 1;
             }
         }
+        if border_row >= 0 {
+            be_read(t, rows, sizes, el, b, next, pf_bg_natural(bgl, border_row, 0), pf_bg_natural(bgl, border_row, 1), pf_bg_natural(bgl, border_row, 2), pf_bg_natural(bgl, border_row, 3), root, vw, vh, border_meta);
+            if bx_at(boxes, b, bf_outer()) == ot_inline() {
+                let flag: i32 = crate::port::cells_len(border_meta) - 40;
+                crate::port::cells_set(border_meta, flag, 2 + crate::port::cells_at(border_meta, flag));
+                if ut_rtl(t, rows, el) == 1 {
+                    crate::port::cells_set(border_meta, flag, 4 + crate::port::cells_at(border_meta, flag));
+                }
+            }
+            let mut edge: i32 = 0;
+            while edge < 4 {
+                crate::port::cells_push(border_meta, 0);
+                edge += 1;
+            }
+            next += 1;
+        }
         b += 1;
     }
     let mut c3: i32 = 0;
     while c3 < crate::port::cells_len(under) {
         crate::port::cells_push(out, crate::port::cells_at(under, c3));
         c3 += 1;
+    }
+    if crate::port::cells_len(border_meta) > 0 {
+        let prefix: i32 = crate::port::cells_len(out);
+        let mut m: i32 = 0;
+        while m < crate::port::cells_len(border_meta) {
+            crate::port::cells_push(out, crate::port::cells_at(border_meta, m));
+            m += 1;
+        }
+        crate::port::cells_push(out, prefix);
+        crate::port::cells_push(out, crate::port::cells_len(border_meta) / be_stride());
+        crate::port::cells_push(out, be_magic());
     }
     return n;
 }

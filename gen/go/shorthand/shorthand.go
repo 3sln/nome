@@ -8,6 +8,7 @@ import (
 	"nome/grammar"
 	"nome/port"
 	"nome/propname"
+	"nome/props"
 	"nome/sheet"
 	"nome/values"
 )
@@ -1532,6 +1533,21 @@ func oneDecl(rules *port.Cells, decls *port.Cells, vals *port.Cells, toks *port.
 	if from >= to {
 		return spreadEmpty(rules, decls, d, prop, n)
 	}
+	if prop == props.PropBorder() {
+		if values.DeclWide(b, toks, from, to, prop) >= 0 {
+			var nameWide int32 = sheet.DeclAt(decls, d, sheet.DfName())
+			var importanceWide int32 = sheet.DeclAt(decls, d, sheet.DfImportant())
+			var wideSide int32 = n - 1
+			var wideHead int32 = -1
+			for wideSide >= 0 {
+				var wideProperty int32 = propname.LonghandAt(prop, wideSide)
+				wideHead = sheet.InsertDecl(rules, decls, d, nameWide, from, to, importanceWide, wideProperty)
+				wideSide -= 1
+			}
+			sheet.DropDecl(rules, decls, d)
+			return wideHead
+		}
+	}
 	var shape int32 = propname.ShapeOf(prop)
 	if shape == 0 {
 		return -1
@@ -2286,10 +2302,41 @@ func ShExpand(rules *port.Cells, decls *port.Cells, vals *port.Cells, toks *port
 		var d int32 = sheet.RuleAt(rules, r, sheet.RfFirstDecl())
 		for d >= 0 {
 			var nx int32 = sheet.DeclAt(decls, d, sheet.DfNext())
+			var resetBorder int32 = sheet.DeclAt(decls, d, sheet.DfProp())
+			var resetName int32 = sheet.DeclAt(decls, d, sheet.DfName())
+			var resetImportance int32 = sheet.DeclAt(decls, d, sheet.DfImportant())
+			var resetEmpty int32 = sheet.DeclAt(decls, d, sheet.DfValue())
+			var resetLimit int32 = sheet.DeclAt(decls, d, sheet.DfValueEnd())
 			var hit int32 = oneDecl(rules, decls, vals, toks, b, work, accs, flags, mprog, mops, mstack, mctx, got, d)
 			if hit < 0 {
 				d = nx
 			} else {
+				if resetBorder == props.PropBorder() {
+					var imageSide int32 = 0
+					var resetEnd int32 = resetEmpty
+					if resetEmpty < resetLimit {
+						if values.DeclWide(b, toks, resetEmpty, resetLimit, resetBorder) >= 0 {
+							resetEnd = resetLimit
+						}
+					}
+					for imageSide < 5 {
+						var imageProp int32 = props.PropBorderImageSource()
+						if imageSide == 1 {
+							imageProp = props.PropBorderImageSlice()
+						}
+						if imageSide == 2 {
+							imageProp = props.PropBorderImageWidth()
+						}
+						if imageSide == 3 {
+							imageProp = props.PropBorderImageOutset()
+						}
+						if imageSide == 4 {
+							imageProp = props.PropBorderImageRepeat()
+						}
+						sheet.InsertDecl(rules, decls, hit, resetName, resetEmpty, resetEnd, resetImportance, imageProp)
+						imageSide += 1
+					}
+				}
 				done += 1
 				d = hit
 			}

@@ -33,14 +33,18 @@ public final class Svgimage {
     public static int siProject(byte[][] faces, nome.Port.Cells fontdata, nome.Port.Cells uni, nome.Port.Cells wc, nome.Port.Cells pd, nome.Port.Cells tape, byte[][] pictures, int bgbase, nome.Port.Cells prepared) {
         int at = 0;
         while (at < nome.Port.cellsLen(tape)) {
-            if ((Displaylist.dlOp(tape, at) == Displaylist.dlImage()) || (Displaylist.dlOp(tape, at) == Displaylist.dlTile())) {
+            if ((Displaylist.dlOp(tape, at) == Displaylist.dlImage()) || ((Displaylist.dlOp(tape, at) == Displaylist.dlTile()) || (Displaylist.dlOp(tape, at) == Displaylist.dlCropTile()))) {
                 int id = Displaylist.dlImageId(tape, at);
                 int w = Displaylist.dlImageW(tape, at);
                 int h = Displaylist.dlImageH(tape, at);
-                if (Displaylist.dlOp(tape, at) == Displaylist.dlTile()) {
+                if ((Displaylist.dlOp(tape, at) == Displaylist.dlTile()) || (Displaylist.dlOp(tape, at) == Displaylist.dlCropTile())) {
                     id = Displaylist.dlTileId(tape, at) + bgbase;
                     w = Displaylist.dlTileTw(tape, at);
                     h = Displaylist.dlTileTh(tape, at);
+                    if (Displaylist.dlOp(tape, at) == Displaylist.dlCropTile()) {
+                        w = Displaylist.dlArg(tape, at, 11);
+                        h = Displaylist.dlArg(tape, at, 12);
+                    }
                 }
                 if ((id >= 0) && (((id * 3) + 2) < (pictures).length)) {
                     byte[] encoded = (pictures)[(id * 3) + 2];
@@ -427,9 +431,9 @@ public final class Svgimage {
         int at = 0;
         int stride = Pdfdl.pdImageStride();
         while (at < nome.Port.cellsLen(tape)) {
-            if ((Displaylist.dlOp(tape, at) == Displaylist.dlImage()) || (Displaylist.dlOp(tape, at) == Displaylist.dlTile())) {
+            if ((Displaylist.dlOp(tape, at) == Displaylist.dlImage()) || ((Displaylist.dlOp(tape, at) == Displaylist.dlTile()) || (Displaylist.dlOp(tape, at) == Displaylist.dlCropTile()))) {
                 int id = Displaylist.dlImageId(tape, at);
-                if (Displaylist.dlOp(tape, at) == Displaylist.dlTile()) {
+                if ((Displaylist.dlOp(tape, at) == Displaylist.dlTile()) || (Displaylist.dlOp(tape, at) == Displaylist.dlCropTile())) {
                     id = Displaylist.dlTileId(tape, at) + bgbase;
                 }
                 int base = id * stride;
@@ -440,9 +444,13 @@ public final class Svgimage {
                     int h = Displaylist.dlImageH(tape, at);
                     int variant = -1;
                     int i = 0;
-                    if (Displaylist.dlOp(tape, at) == Displaylist.dlTile()) {
+                    if ((Displaylist.dlOp(tape, at) == Displaylist.dlTile()) || (Displaylist.dlOp(tape, at) == Displaylist.dlCropTile())) {
                         w = Displaylist.dlTileTw(tape, at);
                         h = Displaylist.dlTileTh(tape, at);
+                        if (Displaylist.dlOp(tape, at) == Displaylist.dlCropTile()) {
+                            w = Displaylist.dlArg(tape, at, 11);
+                            h = Displaylist.dlArg(tape, at, 12);
+                        }
                     }
                     if ((w > 0) && (h > 0)) {
                         while (i < (nome.Port.cellsLen(rows) / stride)) {
@@ -468,7 +476,7 @@ public final class Svgimage {
                             }
                         }
                     }
-                    if (Displaylist.dlOp(tape, at) == Displaylist.dlTile()) {
+                    if ((Displaylist.dlOp(tape, at) == Displaylist.dlTile()) || (Displaylist.dlOp(tape, at) == Displaylist.dlCropTile())) {
                         variant -= bgbase;
                     }
                     nome.Port.cellsSet(tape, at + 2, variant);

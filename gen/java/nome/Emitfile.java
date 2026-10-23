@@ -22,8 +22,13 @@ public final class Emitfile {
         i = 0;
         while (i < nb) {
             nome.Port.cellsPush(keys, nome.Port.cellsAt(bg, i * 2));
-            nome.Port.cellsPush(keys, Props.propBackgroundImage());
-            nome.Port.cellsPush(keys, nome.Port.cellsAt(bg, (i * 2) + 1));
+            if (nome.Port.cellsAt(bg, (i * 2) + 1) < 0) {
+                nome.Port.cellsPush(keys, Props.propBorderImageSource());
+                nome.Port.cellsPush(keys, 0);
+            } else {
+                nome.Port.cellsPush(keys, Props.propBackgroundImage());
+                nome.Port.cellsPush(keys, nome.Port.cellsAt(bg, (i * 2) + 1));
+            }
             i += 1;
         }
         return n;

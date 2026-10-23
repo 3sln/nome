@@ -21,7 +21,9 @@
 ;; them, so the glyphs and alphas are read off each tape as it is made --
 ;; the same tapes, read in the same order, so the same lists.
 (ns nome.emitloop
-  (:require [nome.svgconsumerclip :refer [vc-build]]
+  (:require [nome.boxtree :refer [bx-at bf-el]]
+            [nome.borderimage :refer [be-prefix be-stride]]
+            [nome.svgconsumerclip :refer [vc-build]]
             [nome.svgimage :refer [si-variants si-needed]]
             [nome.lang :refer [I32 Blob Blobs Cells new-cells blobs-len
                               blobs-at]]
@@ -30,9 +32,9 @@
             [nome.tablepaint :refer [tp-paint-inputs]]
             [nome.paint :refer [pa-count pa-order pa-group-marks]]
             [nome.paintfill :refer [pf-paint-boxes pf-backgrounds pf-borders
-                                    pf-radii pf-images pf-lattices]]
+                                    pf-radii pf-images pf-lattices pf-hidden]]
             [nome.footpayload :refer [fpd-after fpd-page-geo fpd-page-name fpd-body]]
-            [nome.dlbuild :refer [bg-opacity db-index db-page-ix db-owned-marker]]
+            [nome.dlbuild :refer [bs-width bg-opacity db-index db-page-ix db-owned-marker]]
             [nome.displaylist :refer [dl-op dl-next dl-fill dl-fill-colour
                                       dl-group dl-group-alpha dl-glyphs
                                       dl-glyph-colour dl-glyph-font
@@ -128,6 +130,13 @@
                  (new-cells) (new-cells) (new-cells) (new-cells) (new-cells)
                  (new-cells) (new-cells) (new-cells) (new-cells) root vw vh
                  lattice)
+    (let [^:mut ^I32 ba (be-prefix lattice)]
+      (while (< (+ ba (be-stride)) (cells-len lattice))
+        (let [^I32 owner (cells-at lattice ba) ^:mut ^I32 side 0]
+          (if (== (pf-hidden t rows nodes (bx-at boxes owner (bf-el))) 1) (cells-set lattice (+ ba 1) -1))
+          (while (< side 4)
+            (do (cells-set lattice (+ ba 46 side) (bs-width borders owner side)) (set side (+ side 1))))
+          (set ba (+ ba (be-stride))))))
     (if (> (cells-len text) 0) (st-build boxes kids nodes attrs text tags))
     (db-index steps placed texts index)
     (return (cells-len steps))))
@@ -142,7 +151,7 @@
   (ep-tagged-paint-inputs boxes kids nodes t rows sizes lens imgs bgx bgl placed texts
                          steps colours borders radii images lattice index root vw vh attrs text tags)
   (if (> (tp-paint-inputs boxes kids nodes attrs text t rows sizes lens placed frags imgs
-                         root vw vh steps colours borders tags) 0)
+                         root vw vh steps colours borders tags lattice) 0)
     (db-index steps placed texts index))
   (vc-build boxes kids t rows imgs borders placed frags images)
   (return (cells-len steps)))

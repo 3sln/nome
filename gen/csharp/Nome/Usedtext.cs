@@ -389,6 +389,21 @@ public static class Usedtext {
     public static int UsMathTransform() {
         return 127;
     }
+    public static int UsBorderImageSource() {
+        return 128;
+    }
+    public static int UsBorderImageSlice() {
+        return 129;
+    }
+    public static int UsBorderImageWidth() {
+        return 130;
+    }
+    public static int UsBorderImageOutset() {
+        return 131;
+    }
+    public static int UsBorderImageRepeat() {
+        return 132;
+    }
     public static int UtSlotCount() {
         return 125;
     }

@@ -33,14 +33,18 @@ public static class Svgimage {
     public static int SiProject(byte[][] faces, nome.Port.Cells fontdata, nome.Port.Cells uni, nome.Port.Cells wc, nome.Port.Cells pd, nome.Port.Cells tape, byte[][] pictures, int bgbase, nome.Port.Cells prepared) {
         int at = 0;
         while (at < nome.Port.CellsLen(tape)) {
-            if ((Displaylist.DlOp(tape, at) == Displaylist.DlImage()) || (Displaylist.DlOp(tape, at) == Displaylist.DlTile())) {
+            if ((Displaylist.DlOp(tape, at) == Displaylist.DlImage()) || ((Displaylist.DlOp(tape, at) == Displaylist.DlTile()) || (Displaylist.DlOp(tape, at) == Displaylist.DlCropTile()))) {
                 int id = Displaylist.DlImageId(tape, at);
                 int w = Displaylist.DlImageW(tape, at);
                 int h = Displaylist.DlImageH(tape, at);
-                if (Displaylist.DlOp(tape, at) == Displaylist.DlTile()) {
+                if ((Displaylist.DlOp(tape, at) == Displaylist.DlTile()) || (Displaylist.DlOp(tape, at) == Displaylist.DlCropTile())) {
                     id = Displaylist.DlTileId(tape, at) + bgbase;
                     w = Displaylist.DlTileTw(tape, at);
                     h = Displaylist.DlTileTh(tape, at);
+                    if (Displaylist.DlOp(tape, at) == Displaylist.DlCropTile()) {
+                        w = Displaylist.DlArg(tape, at, 11);
+                        h = Displaylist.DlArg(tape, at, 12);
+                    }
                 }
                 if ((id >= 0) && (((id * 3) + 2) < (pictures).Length)) {
                     byte[] encoded = (pictures)[(id * 3) + 2];
@@ -427,9 +431,9 @@ public static class Svgimage {
         int at = 0;
         int stride = Pdfdl.PdImageStride();
         while (at < nome.Port.CellsLen(tape)) {
-            if ((Displaylist.DlOp(tape, at) == Displaylist.DlImage()) || (Displaylist.DlOp(tape, at) == Displaylist.DlTile())) {
+            if ((Displaylist.DlOp(tape, at) == Displaylist.DlImage()) || ((Displaylist.DlOp(tape, at) == Displaylist.DlTile()) || (Displaylist.DlOp(tape, at) == Displaylist.DlCropTile()))) {
                 int id = Displaylist.DlImageId(tape, at);
-                if (Displaylist.DlOp(tape, at) == Displaylist.DlTile()) {
+                if ((Displaylist.DlOp(tape, at) == Displaylist.DlTile()) || (Displaylist.DlOp(tape, at) == Displaylist.DlCropTile())) {
                     id = Displaylist.DlTileId(tape, at) + bgbase;
                 }
                 int @base = id * stride;
@@ -440,9 +444,13 @@ public static class Svgimage {
                     int h = Displaylist.DlImageH(tape, at);
                     int variant = -1;
                     int i = 0;
-                    if (Displaylist.DlOp(tape, at) == Displaylist.DlTile()) {
+                    if ((Displaylist.DlOp(tape, at) == Displaylist.DlTile()) || (Displaylist.DlOp(tape, at) == Displaylist.DlCropTile())) {
                         w = Displaylist.DlTileTw(tape, at);
                         h = Displaylist.DlTileTh(tape, at);
+                        if (Displaylist.DlOp(tape, at) == Displaylist.DlCropTile()) {
+                            w = Displaylist.DlArg(tape, at, 11);
+                            h = Displaylist.DlArg(tape, at, 12);
+                        }
                     }
                     if ((w > 0) && (h > 0)) {
                         while (i < (nome.Port.CellsLen(rows) / stride)) {
@@ -468,7 +476,7 @@ public static class Svgimage {
                             }
                         }
                     }
-                    if (Displaylist.DlOp(tape, at) == Displaylist.DlTile()) {
+                    if ((Displaylist.DlOp(tape, at) == Displaylist.DlTile()) || (Displaylist.DlOp(tape, at) == Displaylist.DlCropTile())) {
                         variant -= bgbase;
                     }
                     nome.Port.CellsSet(tape, at + 2, variant);

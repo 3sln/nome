@@ -253,6 +253,33 @@ func DlPutTile(tape *port.Cells, image int32, x int32, y int32, w int32, h int32
 	return 0
 }
 
+func DlCropTile() int32 {
+	return 32
+}
+
+func DlPutCropTile(tape *port.Cells, id int32, x int32, y int32, w int32, h int32, tw int32, th int32, sx int32, sy int32, ox int32, oy int32, iw int32, ih int32, cx int32, cy int32, cw int32, ch int32) int32 {
+	port.CellsPush(tape, DlCropTile())
+	port.CellsPush(tape, 17)
+	port.CellsPush(tape, id)
+	port.CellsPush(tape, x)
+	port.CellsPush(tape, y)
+	port.CellsPush(tape, w)
+	port.CellsPush(tape, h)
+	port.CellsPush(tape, tw)
+	port.CellsPush(tape, th)
+	port.CellsPush(tape, sx)
+	port.CellsPush(tape, sy)
+	port.CellsPush(tape, ox)
+	port.CellsPush(tape, oy)
+	port.CellsPush(tape, iw)
+	port.CellsPush(tape, ih)
+	port.CellsPush(tape, cx)
+	port.CellsPush(tape, cy)
+	port.CellsPush(tape, cw)
+	port.CellsPush(tape, ch)
+	return 0
+}
+
 func DlPutClip(tape *port.Cells, rule int32, path *port.Cells) int32 {
 	port.CellsPush(tape, DlClipPush())
 	port.CellsPush(tape, 1+dlPathCells(path))

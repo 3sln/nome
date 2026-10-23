@@ -2204,4 +2204,22 @@ public final class Props {
     public static int propPage() {
         return 354;
     }
+    public static int propBorderImageSource() {
+        return 67;
+    }
+    public static int propBorderImageSlice() {
+        return 66;
+    }
+    public static int propBorderImageWidth() {
+        return 68;
+    }
+    public static int propBorderImageOutset() {
+        return 64;
+    }
+    public static int propBorderImageRepeat() {
+        return 65;
+    }
+    public static int propBorder() {
+        return 40;
+    }
 }

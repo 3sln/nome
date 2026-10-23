@@ -1,8 +1,9 @@
 ;; Inline visual pieces for independently reflowed footer painting. Geometry
 ;; comes from shaped advances and the bidi visual order, never glyph decoding.
 (ns nome.inlinerect
-  (:require [nome.lang :refer [I32 Cells new-cells]]
+  (:require [nome.lang :refer [I32 Blob Cells new-cells]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop]]
+            [nome.usedtext :refer [ut-dense-len ut-has-byte us-border-image-source]]
             [nome.boxtree :refer [bx-count bx-at bf-el bf-outer]]
             [nome.dom :refer [node-at nf-kind nk-element]]
             [nome.display :refer [ot-inline]]
@@ -101,3 +102,33 @@
                   (set p (+ p 1)))))
           (set at (+ at 7))))
     (return (rd-fp-count placed))))
+
+;; Only image-decorated inlines request ordinary-flow visual rectangles.
+;; Footer cursor calls already collect their complete independent geometry.
+(defn ^:pub ^I32 ir-image-needed [^Cells boxes ^Cells nodes ^Blob t ^Cells rows]
+  (if (== (ut-dense-len rows) (cells-len rows)) (return 0))
+  (let [^:mut ^I32 b 0]
+    (while (< b (bx-count boxes))
+      (let [^I32 el (bx-at boxes b (bf-el))]
+        (if (and (>= el 0) (== (bx-at boxes b (bf-outer)) (ot-inline)))
+          (if (and (== (node-at nodes el (nf-kind)) (nk-element)) (== (pa-atomic-box boxes b) 0))
+            (if (== (ut-has-byte t rows el (us-border-image-source) 40) 1) (return 1))))
+        (set b (+ b 1))))) (return 0))
+(defn ^:pub ^I32 ir-image-marker [] (return -1163002))
+(defn ^:pub ^I32 ir-image-finish [^Cells rects ^Cells boxes ^Blob t ^Cells rows ^:mut ^Cells stats]
+  (while (< (cells-len stats) 4) (cells-push stats 0))
+  (cells-drop stats 4)
+  (let [^:mut ^I32 at 1]
+    (while (< (+ at 6) (cells-len rects))
+      (let [^I32 box (cells-at rects at) ^I32 el (bx-at boxes box (bf-el)) ^:mut ^I32 k 0]
+        (if (== (ut-has-byte t rows el (us-border-image-source) 40) 1)
+          (while (< k 7) (do (cells-push stats (cells-at rects (+ at k))) (set k (+ k 1)))))
+        (set at (+ at 7)))))
+  (cells-push stats (ir-image-marker)) (return 0))
+(defn ^:pub ^I32 ir-image-place [^Cells stats ^:mut ^Cells frags ^:mut ^Cells placed ^Cells windows ^I32 mode]
+  (let [^I32 n (cells-len stats)]
+    (if (> n 4)
+      (if (== (cells-at stats (- n 1)) (ir-image-marker))
+        (let [^Cells rects (new-cells) ^:mut ^I32 at 4]
+          (while (< at (- n 1)) (do (cells-push rects (cells-at stats at)) (set at (+ at 1))))
+          (ir-place rects frags placed windows mode))))) (return 0))

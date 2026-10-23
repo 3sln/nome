@@ -82,7 +82,8 @@
          [bookmark-state "closed"]
          [table-word "collapse" "separate" "fixed" "hide" "colspan" "rowspan" "span" "scope" "row" "col" "rowgroup" "colgroup"]
          [footnote-word "auto" "line" "block" "inline" "compact"]
-         [footnote-atomic "inline-block" "inline-table" "inline-flex" "inline-grid"]]
+         [footnote-atomic "inline-block" "inline-table" "inline-flex" "inline-grid"]
+         [border-image-word "stretch" "repeat" "round" "space" "auto" "fill"]]
   :accessors {^I32 kw-words-at [^I32 rt ^I32 i]})
 
 (defn ^:pub ^I32 kwt-white-space-collapse [] (return 0))
@@ -288,3 +289,5 @@
 (defn ^:pub ^I32 kwt-footnote-word [] (return 45))
 
 (defn ^:pub ^I32 kwt-footnote-atomic [] (return 46))
+
+(defn ^:pub ^I32 kwt-border-image-word [] (return 47))

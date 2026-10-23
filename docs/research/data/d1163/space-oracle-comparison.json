@@ -1,0 +1,45 @@
+{
+  "failures": [],
+  "method": "Independent exact-rational SVG clipped full-source repeating-gradient rectangles, printed by Chrome156",
+  "scores": [
+    {
+      "mae": 0.0029652457514960542,
+      "ink_diff": 0.03018711793501873
+    },
+    {
+      "mae": 0.0012056020044400582,
+      "ink_diff": 0.00502133824595874
+    },
+    {
+      "mae": 0.0035482430459433606,
+      "ink_diff": 0.024639292686595152
+    },
+    {
+      "mae": 0.006378445648598154,
+      "ink_diff": 0.06352568886852102
+    }
+  ],
+  "original_chrome_scores": [
+    {
+      "mae": 0.0029652457514960542,
+      "ink_diff": 0.03018711793501873
+    },
+    {
+      "mae": 0.0012056020044400582,
+      "ink_diff": 0.00502133824595874
+    },
+    {
+      "mae": 0.0035482430459433606,
+      "ink_diff": 0.024639292686595152
+    },
+    {
+      "mae": 0.03526441380956026,
+      "ink_diff": 0.31757172519159255
+    }
+  ],
+  "initial_html_oracle_nome_self": {
+    "mae": 0.09612459150326798,
+    "ink_diff": 0.5459483036631966,
+    "result": "rejected: transformed overflow clipping exceeds existing nome support; replaced by explicit SVG clips"
+  }
+}

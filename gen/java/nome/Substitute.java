@@ -468,6 +468,24 @@ public final class Substitute {
             int start = nome.Port.cellsLen(rows);
             int node = 0;
             int count = 0;
+            nome.Port.Cells borderNodes = nome.Port.newCells();
+            int sr = 0;
+            while (sr < Dom.nodeCount(nodes)) {
+                nome.Port.cellsPush(borderNodes, 0);
+                sr += 1;
+            }
+            sr = 0;
+            while (sr < Computed.svCount(style)) {
+                if (Computed.svAt(style, sr, Computed.vfProp()) == Props.propBorderImageSource()) {
+                    int owner = Computed.svAt(style, sr, Computed.vfEl());
+                    if ((owner >= 0) && (owner < Dom.nodeCount(nodes))) {
+                        if (Cascadeloop.cwTextLen(cdx, cdb, Computed.svAt(style, sr, Computed.vfSheet()), Computed.svAt(style, sr, Computed.vfDecl())) > 0) {
+                            nome.Port.cellsSet(borderNodes, owner, 1);
+                        }
+                    }
+                }
+                sr += 1;
+            }
             while (node < Dom.nodeCount(nodes)) {
                 if ((Dom.nodeAt(nodes, node, Dom.nfKind()) == Dom.nkElement()) && (Dom.nodeAt(nodes, node, Dom.nfNs()) == Dom.nsMathml())) {
                     int field = 0;
@@ -492,6 +510,37 @@ public final class Substitute {
                         nome.Port.cellsPush(rows, writer);
                         count += 1;
                         field += 1;
+                    }
+                }
+                if (nome.Port.cellsAt(borderNodes, node) == 1) {
+                    int bs = 0;
+                    while (bs < 5) {
+                        int bp = Props.propBorderImageSource();
+                        int bw = node;
+                        if (bs == 1) {
+                            bp = Props.propBorderImageSlice();
+                        }
+                        if (bs == 2) {
+                            bp = Props.propBorderImageWidth();
+                        }
+                        if (bs == 3) {
+                            bp = Props.propBorderImageOutset();
+                        }
+                        if (bs == 4) {
+                            bp = Props.propBorderImageRepeat();
+                        }
+                        if (suValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, node, bp, 0, v, info) == 1) {
+                            bw = nome.Port.cellsAt(info, 0);
+                        } else {
+                            suInitialText(bp, v);
+                        }
+                        nome.Port.cellsPush(rows, node);
+                        nome.Port.cellsPush(rows, 128 + bs);
+                        nome.Port.cellsPush(rows, suIntern(table, seen, v));
+                        nome.Port.cellsPush(rows, nome.Port.bytesLen(v));
+                        nome.Port.cellsPush(rows, bw);
+                        count += 1;
+                        bs += 1;
                     }
                 }
                 node += 1;

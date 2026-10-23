@@ -309,6 +309,11 @@
 (defn ^:pub ^I32 us-math-style [] (return 125))
 (defn ^:pub ^I32 us-math-depth [] (return 126))
 (defn ^:pub ^I32 us-math-transform [] (return 127))
+(defn ^:pub ^I32 us-border-image-source [] (return 128))
+(defn ^:pub ^I32 us-border-image-slice [] (return 129))
+(defn ^:pub ^I32 us-border-image-width [] (return 130))
+(defn ^:pub ^I32 us-border-image-outset [] (return 131))
+(defn ^:pub ^I32 us-border-image-repeat [] (return 132))
 (defn ^:pub ^I32 ut-slot-count [] (return 125))
 
 (defn ^:pub ^I32 ut-stride []

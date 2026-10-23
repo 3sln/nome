@@ -1401,7 +1401,7 @@ pub fn tp_para_lines(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Ce
         crate::port::cells_set(auto, b, 1);
         crate::port::cells_set(model, (b * bm_stride()) + bm_block_size(), total);
     }
-    if traced > 0 {
+    if (traced > 0) || ((crate::port::cells_len(rects) > 0) && (crate::port::cells_at(rects, 0) == ir_image_marker())) {
         let irx: i32 = bm_at(model, b, bm_edges_inline_start());
         let iry: i32 = bm_at(model, b, bm_edges_block_start());
         ir_build(boxes, nodes, model, up, cps, owner, buf, out, levels, lmetrics, lbs, bstart, bavail, cum, b, ut_text_align(t, rows, el), ut_rtl(t, rows, el), indent, irx, iry, rects);
@@ -1990,11 +1990,16 @@ pub fn tp_text_pass_inc(boxes: &mut crate::port::Cells, kids: &mut crate::port::
     let mut cursor: i32 = -2;
     let mut previous: i32 = -1;
     let cursor_active: i32 = tcx_state_load(tstat, consumed);
+    let image_inline: i32 = ir_image_needed(boxes, nodes, t, rows);
     let nnodes: i32 = node_count(nodes);
     let mut keep: i32 = reuse;
     let mut measured: i32 = 0;
     let mut has_math: i32 = 0;
     let mut b: i32 = 0;
+    if (image_inline == 1) && (cursor_active == 0) {
+        keep = -1;
+        crate::port::cells_push(rects, ir_image_marker());
+    }
     crate::port::cells_drop(links, 0);
     crate::port::cells_drop(intr, 0);
     while b < n {
@@ -2129,6 +2134,8 @@ pub fn tp_text_pass_inc(boxes: &mut crate::port::Cells, kids: &mut crate::port::
     }
     if cursor_active == 1 {
         tcx_state_finish(tstat, trace, rects);
+    } else if image_inline == 1 {
+        ir_image_finish(rects, boxes, t, rows, tstat);
     }
     if has_math == 1 {
         crate::port::cells_push(texts, -1156010);

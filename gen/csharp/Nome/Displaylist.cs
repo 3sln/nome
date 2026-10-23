@@ -230,6 +230,31 @@ public static class Displaylist {
         nome.Port.CellsPush(tape, oy);
         return 0;
     }
+    public static int DlCropTile() {
+        return 32;
+    }
+    public static int DlPutCropTile(nome.Port.Cells tape, int id, int x, int y, int w, int h, int tw, int th, int sx, int sy, int ox, int oy, int iw, int ih, int cx, int cy, int cw, int ch) {
+        nome.Port.CellsPush(tape, DlCropTile());
+        nome.Port.CellsPush(tape, 17);
+        nome.Port.CellsPush(tape, id);
+        nome.Port.CellsPush(tape, x);
+        nome.Port.CellsPush(tape, y);
+        nome.Port.CellsPush(tape, w);
+        nome.Port.CellsPush(tape, h);
+        nome.Port.CellsPush(tape, tw);
+        nome.Port.CellsPush(tape, th);
+        nome.Port.CellsPush(tape, sx);
+        nome.Port.CellsPush(tape, sy);
+        nome.Port.CellsPush(tape, ox);
+        nome.Port.CellsPush(tape, oy);
+        nome.Port.CellsPush(tape, iw);
+        nome.Port.CellsPush(tape, ih);
+        nome.Port.CellsPush(tape, cx);
+        nome.Port.CellsPush(tape, cy);
+        nome.Port.CellsPush(tape, cw);
+        nome.Port.CellsPush(tape, ch);
+        return 0;
+    }
     public static int DlPutClip(nome.Port.Cells tape, int rule, nome.Port.Cells path) {
         nome.Port.CellsPush(tape, DlClipPush());
         nome.Port.CellsPush(tape, 1 + DlPathCells(path));

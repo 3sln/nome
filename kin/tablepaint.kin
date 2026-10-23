@@ -1,10 +1,11 @@
 ;; CSS 2.1 17.5.1's six background layers and 17.6.2's single shared edges.
 ;; Geometry comes from the actual fragments, never from guessed row heights.
 (ns nome.tablepaint
- (:require [nome.lang :refer [I32 Blob Cells new-cells]]
+ (:require [nome.borderimage :refer [be-find]]
+           [nome.lang :refer [I32 Blob Cells new-cells]]
            [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop]]
            [nome.boxtree :refer [bx-at bx-kid bx-count bf-inner bf-count bf-el]]
-           [nome.dom :refer [node-at nf-kind nf-data nf-data-span nk-text]]
+           [nome.dom :refer [node-at nf-kind nf-start nf-span nk-text]]
            [nome.display :refer [it-table it-table-cell it-table-row it-table-column
                                  it-table-column-group it-table-row-group
                                  it-table-header-group it-table-footer-group]]
@@ -77,8 +78,8 @@
         (if (>= (cells-at imgs (* el 2)) 0) (return 0))))
     (if (>= el 0)
       (if (== (node-at nodes el (nf-kind)) (nk-text))
-        (let [^:mut ^I32 i (node-at nodes el (nf-data))
-              ^I32 end (+ i (node-at nodes el (nf-data-span)))]
+        (let [^:mut ^I32 i (node-at nodes el (nf-start))
+              ^I32 end (+ i (node-at nodes el (nf-span)))]
           (while (< i end)
             (do (if (== (kw-space (cells-at text i)) 0) (return 0))
                 (set i (+ i 1)))))))
@@ -315,7 +316,7 @@
 (defn ^:pub ^I32 tp-paint-inputs [^Cells boxes ^Cells kids ^Cells nodes ^Cells attrs
                                    ^Cells text ^Blob t ^Cells rows ^Cells sizes ^Cells lens
                                    ^Cells placed ^Cells frags ^Cells imgs ^I32 root ^I32 vw ^I32 vh
-                                   ^:mut ^Cells steps ^:mut ^Cells colours ^:mut ^Cells borders ^:mut ^Cells tags]
+                                   ^:mut ^Cells steps ^:mut ^Cells colours ^:mut ^Cells borders ^:mut ^Cells tags ^:mut ^Cells lattice]
   (let [^I32 n (bx-count boxes) ^:mut ^I32 b 0 ^:mut ^I32 has 0]
     (while (< b n)
       (do (if (== (bx-at boxes b (bf-inner)) (it-table)) (set has 1)) (set b (+ b 1))))
@@ -337,6 +338,12 @@
           (if (>= (td-base model b) 0)
             (let [^I32 grid (td-at model b (td-grid)) ^I32 kind (bx-at boxes b (bf-inner))
                   ^I32 collapse (td-at model grid (td-collapse))]
+              (let [^I32 image (be-find lattice b)]
+                (if (>= image 0)
+                  (if (or (== collapse 1)
+                          (and (== kind (it-table-cell))
+                               (and (== (td-at model b (td-hide)) 1) (== (tp-empty boxes kids nodes text imgs b) 1))))
+                    (cells-set lattice (+ image 1) -1))))
               (if (== kind (it-table-cell))
                 (let [^I32 cel (bx-at boxes b (bf-el))
                       ^I32 row-group (td-at model b (td-group))

@@ -1,0 +1,78 @@
+;; CSS Backgrounds 3 border images, checked 2026-10-23 (current TR §5,
+;; older editions §6). Sparse computed geometry, then nine cropped lattices.
+(ns nome.borderimagevalue
+ (:require [nome.borderimage :refer [be-scale be-wide]]
+           [nome.lang :refer [I32 I64 Blob Cells i64 i32 new-cells]]
+           [nome.port :refer [cells-at cells-len cells-push cells-drop blob-u8]]
+           [nome.usedtext :refer [ut-from ut-to ut-writer ut-box-decoration-break us-border-image-slice us-border-image-width us-border-image-outset us-border-image-repeat]]
+           [nome.usedlen :refer [ul-font-size]]
+           [nome.kwtable :refer [kw-space kw-trim-left kw-index kwt-border-image-word]]
+           [nome.csstokens :refer [css-tokenize-range]]
+           [nome.cssvalues :refer [ctx-fill abs-length abs-length-split math-value math-wide-value one ev-number ev-percent ev-length]]
+           [kin.lang :refer [defn return let set while if do + - * quot rem < > <= >= == != and or]]))
+(defn ^I32 be-end [^Blob t ^I32 from ^I32 to]
+ (let [^:mut ^I32 at from ^:mut ^I32 depth 0]
+  (while (< at to)
+   (let [^I32 c (blob-u8 t at)]
+    (if (and (== depth 0) (== (kw-space c) 1)) (return at))
+    (if (== c 40) (set depth (+ depth 1))) (if (== c 41) (set depth (- depth 1)))
+    (set at (+ at 1)))) (return at)))
+(defn ^I32 be-repeat [^Blob t ^I32 from ^I32 to]
+ (if (== (kw-index t from to (kwt-border-image-word)) 1) (return 1))
+ (if (== (kw-index t from to (kwt-border-image-word)) 2) (return 2))
+ (if (== (kw-index t from to (kwt-border-image-word)) 3) (return 3)) (return 0))
+(defn ^:pub ^I32 be-values [^Blob t ^I32 from ^I32 to ^I32 mode ^I32 em ^I32 root ^I32 vw ^I32 vh ^:mut ^Cells out]
+ ;; Triples: 0 number, 1 length, 2 percent+length, 3 auto. Slice numbers are
+ ;; layout units; width/outset numbers are millionths (kind 4 is wide).
+ ;; Percentages are at 64ths of one percent. Defaults are explicit.
+ (let [^Cells words (new-cells) ^:mut ^I32 at from ^:mut ^I32 fill 0]
+  (while (and (>= at 0) (< at to))
+   (let [^I32 start (kw-trim-left t at to) ^I32 end (be-end t start to)]
+    (if (== (kw-index t start end (kwt-border-image-word)) 5) (set fill 1)
+     (if (< (cells-len words) 12)
+      (let [^Cells toks (new-cells) ^Cells prog (new-cells) ^Cells ops (new-cells) ^Cells stack (new-cells) ^Cells ctx (new-cells) ^Cells split (new-cells)
+            ^:mut ^I32 kind 0 ^:mut ^I32 value 0 ^:mut ^I32 add 0]
+       (if (== (kw-index t start end (kwt-border-image-word)) 4) (set kind 3)
+        (do (css-tokenize-range toks t start end) (ctx-fill ctx em root 0 0 0 0 vw vh 0)
+         (let [^I32 sort (abs-length prog ops stack ctx t toks 0 (cells-len toks))]
+          (if (or (or (== sort (ev-number)) (== sort (ev-length))) (== sort (ev-percent))) (set value (math-value stack)))
+          (if (== sort (ev-number))
+            (let [^I64 wide-number (math-wide-value stack)]
+              (if (== mode 0) (set value (be-wide wide-number (i64 64) (i64 1000000)))
+                (if (> wide-number (i64 2147483647))
+                  (do (set kind 4) (set value (i32 (quot wide-number (i64 1000000000))))
+                      (set add (i32 (rem wide-number (i64 1000000000)))))))))
+          (if (== sort (ev-length)) (set kind 1))
+          (if (== sort (ev-percent)) (do (set kind 2) (set value (be-wide (math-wide-value stack) (i64 6400) (i64 1000000)))))
+          (if (and (== mode 1) (!= sort (ev-number)))
+           (if (== (abs-length-split prog ops stack ctx t toks 0 (cells-len toks) split) 1)
+            (do (set kind 2) (set value (cells-at split 0)) (set add (cells-at split 1))))))))
+       (cells-push words kind) (cells-push words value) (cells-push words add))))
+    (set at (+ end 1))))
+  (if (== (cells-len words) 0)
+   (do (cells-push words 0) (cells-push words 0) (cells-push words 0)
+    (if (== mode 0) (do (cells-drop words 0) (cells-push words 2) (cells-push words 6400) (cells-push words 0)))
+    (if (== mode 1) (do (cells-drop words 0) (cells-push words 0) (cells-push words (one)) (cells-push words 0)))))
+  (let [^I32 n (quot (cells-len words) 3) ^:mut ^I32 side 0]
+   (while (< side 4)
+    (let [^:mut ^I32 which side ^:mut ^I32 f 0]
+     (if (>= which n) (set which (rem which 2))) (if (>= which n) (set which 0))
+     (while (< f 3) (do (cells-push out (cells-at words (+ (* which 3) f))) (set f (+ f 1))))
+     (set side (+ side 1))))) (return fill)))
+(defn ^:pub ^I32 be-read [^Blob t ^Cells rows ^Cells sizes ^I32 el ^I32 box ^I32 id ^I32 nw ^I32 nh ^I32 rw ^I32 rh ^I32 root ^I32 vw ^I32 vh ^:mut ^Cells out]
+ (let [^Cells slices (new-cells) ^Cells widths (new-cells) ^Cells outsets (new-cells)
+       ^I32 fill (be-values t (ut-from t rows el (us-border-image-slice)) (ut-to t rows el (us-border-image-slice)) 0 root root vw vh slices)
+       ^I32 emw (ul-font-size sizes (ut-writer rows el (us-border-image-width)) root)
+       ^I32 emo (ul-font-size sizes (ut-writer rows el (us-border-image-outset)) root)
+       ^I32 rf (ut-from t rows el (us-border-image-repeat)) ^I32 rt (ut-to t rows el (us-border-image-repeat))
+       ^:mut ^I32 rx 0 ^:mut ^I32 ry 0]
+  (be-values t (ut-from t rows el (us-border-image-width)) (ut-to t rows el (us-border-image-width)) 1 emw root vw vh widths)
+  (be-values t (ut-from t rows el (us-border-image-outset)) (ut-to t rows el (us-border-image-outset)) 2 emo root vw vh outsets)
+  (if (>= rf 0) (let [^I32 e (be-end t rf rt) ^I32 second (kw-trim-left t e rt)]
+    (set rx (be-repeat t rf e)) (set ry rx) (if (< second rt) (set ry (be-repeat t second rt)))))
+  (cells-push out box) (cells-push out id) (cells-push out nw) (cells-push out nh) (cells-push out rw) (cells-push out rh)
+  (cells-push out (ut-box-decoration-break t rows el)) (cells-push out fill) (cells-push out rx) (cells-push out ry)
+  (let [^:mut ^I32 i 0] (while (< i 12) (do (cells-push out (cells-at slices i)) (set i (+ i 1)))))
+  (let [^:mut ^I32 j 0] (while (< j 12) (do (cells-push out (cells-at widths j)) (set j (+ j 1)))))
+  (let [^:mut ^I32 k 0] (while (< k 12) (do (cells-push out (cells-at outsets k)) (set k (+ k 1)))))
+  ) (return 0))

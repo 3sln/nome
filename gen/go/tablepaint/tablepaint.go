@@ -5,6 +5,7 @@ package tablepaint
 
 import (
 	"nome/blocklayout"
+	"nome/borderimage"
 	"nome/boxtree"
 	"nome/display"
 	"nome/dlbuild"
@@ -110,8 +111,8 @@ func tpEmpty(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *port.
 	}
 	if el >= 0 {
 		if dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkText() {
-			var i int32 = dom.NodeAt(nodes, el, dom.NfData())
-			var end int32 = i + dom.NodeAt(nodes, el, dom.NfDataSpan())
+			var i int32 = dom.NodeAt(nodes, el, dom.NfStart())
+			var end int32 = i + dom.NodeAt(nodes, el, dom.NfSpan())
 			for i < end {
 				if kwtable.KwSpace(port.CellsAt(text, i)) == 0 {
 					return 0
@@ -516,7 +517,7 @@ func tpPageEdges(model *port.Cells, xs *port.Cells, ys *port.Cells, grid int32, 
 	return count
 }
 
-func TpPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, placed *port.Cells, frags *port.Cells, imgs *port.Cells, root int32, vw int32, vh int32, steps *port.Cells, colours *port.Cells, borders *port.Cells, tags *port.Cells) int32 {
+func TpPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, placed *port.Cells, frags *port.Cells, imgs *port.Cells, root int32, vw int32, vh int32, steps *port.Cells, colours *port.Cells, borders *port.Cells, tags *port.Cells, lattice *port.Cells) int32 {
 	var n int32 = boxtree.BxCount(boxes)
 	var b int32 = 0
 	var has int32 = 0
@@ -555,6 +556,12 @@ func TpPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs
 			var grid int32 = tabledata.TdAt(model, b, tabledata.TdGrid())
 			var kind int32 = boxtree.BxAt(boxes, b, boxtree.BfInner())
 			var collapse int32 = tabledata.TdAt(model, grid, tabledata.TdCollapse())
+			var image int32 = borderimage.BeFind(lattice, b)
+			if image >= 0 {
+				if (collapse == 1) || ((kind == display.ItTableCell()) && ((tabledata.TdAt(model, b, tabledata.TdHide()) == 1) && (tpEmpty(boxes, kids, nodes, text, imgs, b) == 1))) {
+					port.CellsSet(lattice, image+1, -1)
+				}
+			}
 			if kind == display.ItTableCell() {
 				var cel int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
 				var rowGroup int32 = tabledata.TdAt(model, b, tabledata.TdGroup())

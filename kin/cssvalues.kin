@@ -2670,6 +2670,10 @@
       (if (== id 8) (return (fs-mul parent 6 5)))
       (return (fs-mul parent 5 6)))))
 
+(defn ^:pub ^I64 math-wide-value [^Cells stack]
+  (comment "The evaluator's resolved value before narrowing its numeric scale.")
+  (return (st-v64 stack 1)))
+
 (defn ^:pub ^I32 math-value [^Cells stack]
   (comment "The answer a successful `eval-math` left behind, NARROWED AND")
   (comment "CLAMPED TO ITS SORT -- which is the one place a calculation's")

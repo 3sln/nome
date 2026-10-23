@@ -1571,3 +1571,21 @@ pub fn prop_footnote_policy() -> i32 {
 pub fn prop_page() -> i32 {
     return 354;
 }
+pub fn prop_border_image_source() -> i32 {
+    return 67;
+}
+pub fn prop_border_image_slice() -> i32 {
+    return 66;
+}
+pub fn prop_border_image_width() -> i32 {
+    return 68;
+}
+pub fn prop_border_image_outset() -> i32 {
+    return 64;
+}
+pub fn prop_border_image_repeat() -> i32 {
+    return 65;
+}
+pub fn prop_border() -> i32 {
+    return 40;
+}

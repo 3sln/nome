@@ -19,6 +19,8 @@
 (ns nome.paintfill
   (:require [nome.csstokens :refer [css-tokenize-range]]
             [nome.gradientname :refer [cg-kind]]
+            [nome.borderimagevalue :refer [be-read]]
+            [nome.borderimage :refer [be-magic be-stride]]
             [nome.lang :refer [I32 I64 Blob Cells i64 i32 new-cells]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop
                                cells-set blob-u8 blob-len]]
@@ -28,10 +30,10 @@
                               nk-element]]
             [nome.mathdata :refer [md-math]]
             [nome.imagemeta :refer [im-css-magic im-bg-magic im-prefix im-open im-close im-find im-copy]]
-            [nome.props :refer [prop-background-image]]
+            [nome.props :refer [prop-background-image prop-border-image-source]]
             [nome.usedtext :refer [ut-word ut-colour-word ut-border-style
                                    ut-box-code-last ut-box-code ut-at
-                                   ut-floats ut-bg-repeat-half ut-integer
+                                   ut-rtl ut-floats ut-bg-repeat-half ut-integer
                                    us-position
                                    us-float us-z-index us-object-fit
                                    us-object-position us-background-position
@@ -538,9 +540,10 @@
         ^Cells head (new-cells)
         ^Cells next (new-cells)
         ^I32 row (prop-background-image)
+        ^Cells border-head (new-cells)
         ^:mut ^I32 i 0]
     (while (< i n)
-      (do (cells-push head -1)
+      (do (cells-push head -1) (cells-push border-head -1)
           (set i (+ i 1))))
     (let [^:mut ^I32 r 0]
       (while (< r nr)
@@ -552,6 +555,15 @@
               (if (== (cells-at cimg (+ at 3)) 0)
                 (do (cells-set next r (cells-at head ce))
                     (cells-set head ce r)))))
+          (if (and (>= ce 0) (< ce n))
+            (if (and (== (cells-at cimg (+ at 1)) (prop-border-image-source)) (== (cells-at cimg (+ at 3)) 0))
+              (if (>= (cells-at cimg (+ at 4)) 0)
+                (let [^I32 intrinsic (im-find cimg (im-css-magic) r) ^:mut ^I32 drawable 1]
+                  ;; A known zero natural vector dimension is an unavailable
+                  ;; border image, so the ordinary border remains the fallback.
+                  (if (>= intrinsic 0)
+                    (if (or (== (cells-at cimg intrinsic) 0) (== (cells-at cimg (+ intrinsic 1)) 0)) (set drawable 0)))
+                  (if (== drawable 1) (cells-set border-head ce r))))))
           (set r (+ r 1)))))
     (let [^:mut ^I32 el 0]
       (while (< el n)
@@ -594,6 +606,13 @@
                                                    k m bgl bgn)]
                       (if (> last 0)
                         (set count (+ count last)))))))
+              (let [^I32 br (cells-at border-head el)]
+                (if (>= br 0)
+                  (let [^Cells bm (new-cells) ^I32 layer (quot (im-open bgl (im-bg-magic) bm) 3)
+                        ^I32 intrinsic (im-find cimg (im-css-magic) br)]
+                    (cells-push bgl -1) (cells-push bgl (cells-at cimg (+ (* br 6) 4))) (cells-push bgl (cells-at cimg (+ (* br 6) 5)))
+                    (if (>= intrinsic 0) (do (cells-push bm layer) (im-copy cimg intrinsic 4 bm)))
+                    (im-close bgl (im-bg-magic) bm) (cells-push bgn -1) (set count (+ count 1)))))
               (cells-push bgx count))
             (set el (+ el 1)))))
     (return (cells-len bgn))))
@@ -785,10 +804,15 @@
   (cells-drop under 0)
   (let [^I32 n (bx-count boxes)
         ^:mut ^I32 next 0
+        ^Cells border-meta (new-cells)
         ^:mut ^I32 b 0]
     (while (< b n)
       (do (let [^I32 el (bx-at boxes b (bf-el))
-                ^I32 cnt (pf-layer-count bgx el)]
+                ^:mut ^I32 cnt (pf-layer-count bgx el)
+                ^:mut ^I32 border-row -1]
+            (if (> cnt 0)
+              (let [^I32 last (+ (cells-at bgx (* el 2)) (- cnt 1))]
+                (if (< (cells-at bgl (* last 3)) 0) (do (set border-row last) (set cnt (- cnt 1))))))
             (if (== cnt 0)
               (let [^:mut ^I32 c 1]
                 (cells-push out -1)
@@ -855,9 +879,23 @@
                                   (set c2 (+ c2 1))))
                             (cells-drop under from))))
                       (set j (+ j 1)))))))
+            (if (>= border-row 0)
+              (do (be-read t rows sizes el b next (pf-bg-natural bgl border-row 0) (pf-bg-natural bgl border-row 1)
+                           (pf-bg-natural bgl border-row 2) (pf-bg-natural bgl border-row 3) root vw vh border-meta)
+                  (if (== (bx-at boxes b (bf-outer)) (ot-inline))
+                    (let [^I32 flag (- (cells-len border-meta) 40)]
+                      (cells-set border-meta flag (+ 2 (cells-at border-meta flag)))
+                      (if (== (ut-rtl t rows el) 1) (cells-set border-meta flag (+ 4 (cells-at border-meta flag))))))
+                  (let [^:mut ^I32 edge 0] (while (< edge 4)
+                    (do (cells-push border-meta 0) (set edge (+ edge 1)))))
+                  (set next (+ next 1))))
           (set b (+ b 1))))
     (let [^:mut ^I32 c3 0]
       (while (< c3 (cells-len under))
         (do (cells-push out (cells-at under c3))
             (set c3 (+ c3 1)))))
+    (if (> (cells-len border-meta) 0)
+      (let [^I32 prefix (cells-len out) ^:mut ^I32 m 0]
+        (while (< m (cells-len border-meta)) (do (cells-push out (cells-at border-meta m)) (set m (+ m 1))))
+        (cells-push out prefix) (cells-push out (quot (cells-len border-meta) (be-stride))) (cells-push out (be-magic))))
     (return n)))

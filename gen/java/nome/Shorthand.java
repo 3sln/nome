@@ -1473,6 +1473,21 @@ public final class Shorthand {
         if (from >= to) {
             return spreadEmpty(rules, decls, d, prop, n);
         }
+        if (prop == Props.propBorder()) {
+            if (Values.declWide(b, toks, from, to, prop) >= 0) {
+                int nameWide = Sheet.declAt(decls, d, Sheet.dfName());
+                int importanceWide = Sheet.declAt(decls, d, Sheet.dfImportant());
+                int wideSide = n - 1;
+                int wideHead = -1;
+                while (wideSide >= 0) {
+                    int wideProperty = Propname.longhandAt(prop, wideSide);
+                    wideHead = Sheet.insertDecl(rules, decls, d, nameWide, from, to, importanceWide, wideProperty);
+                    wideSide -= 1;
+                }
+                Sheet.dropDecl(rules, decls, d);
+                return wideHead;
+            }
+        }
         int shape = Propname.shapeOf(prop);
         if (shape == 0) {
             return -1;
@@ -2217,10 +2232,41 @@ public final class Shorthand {
             int d = Sheet.ruleAt(rules, r, Sheet.rfFirstDecl());
             while (d >= 0) {
                 int nx = Sheet.declAt(decls, d, Sheet.dfNext());
+                int resetBorder = Sheet.declAt(decls, d, Sheet.dfProp());
+                int resetName = Sheet.declAt(decls, d, Sheet.dfName());
+                int resetImportance = Sheet.declAt(decls, d, Sheet.dfImportant());
+                int resetEmpty = Sheet.declAt(decls, d, Sheet.dfValue());
+                int resetLimit = Sheet.declAt(decls, d, Sheet.dfValueEnd());
                 int hit = oneDecl(rules, decls, vals, toks, b, work, accs, flags, mprog, mops, mstack, mctx, got, d);
                 if (hit < 0) {
                     d = nx;
                 } else {
+                    if (resetBorder == Props.propBorder()) {
+                        int imageSide = 0;
+                        int resetEnd = resetEmpty;
+                        if (resetEmpty < resetLimit) {
+                            if (Values.declWide(b, toks, resetEmpty, resetLimit, resetBorder) >= 0) {
+                                resetEnd = resetLimit;
+                            }
+                        }
+                        while (imageSide < 5) {
+                            int imageProp = Props.propBorderImageSource();
+                            if (imageSide == 1) {
+                                imageProp = Props.propBorderImageSlice();
+                            }
+                            if (imageSide == 2) {
+                                imageProp = Props.propBorderImageWidth();
+                            }
+                            if (imageSide == 3) {
+                                imageProp = Props.propBorderImageOutset();
+                            }
+                            if (imageSide == 4) {
+                                imageProp = Props.propBorderImageRepeat();
+                            }
+                            Sheet.insertDecl(rules, decls, hit, resetName, resetEmpty, resetEnd, resetImportance, imageProp);
+                            imageSide += 1;
+                        }
+                    }
                     done += 1;
                     d = hit;
                 }

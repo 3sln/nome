@@ -475,6 +475,24 @@ pub fn su_fill(style: &mut crate::port::Cells, index: &mut crate::port::Cells, n
         let start: i32 = crate::port::cells_len(rows);
         let mut node: i32 = 0;
         let mut count: i32 = 0;
+        let border_nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let mut sr: i32 = 0;
+        while sr < node_count(nodes) {
+            crate::port::cells_push(border_nodes, 0);
+            sr += 1;
+        }
+        sr = 0;
+        while sr < sv_count(style) {
+            if sv_at(style, sr, vf_prop()) == prop_border_image_source() {
+                let owner: i32 = sv_at(style, sr, vf_el());
+                if (owner >= 0) && (owner < node_count(nodes)) {
+                    if cw_text_len(cdx, cdb, sv_at(style, sr, vf_sheet()), sv_at(style, sr, vf_decl())) > 0 {
+                        crate::port::cells_set(border_nodes, owner, 1);
+                    }
+                }
+            }
+            sr += 1;
+        }
         while node < node_count(nodes) {
             if (node_at(nodes, node, nf_kind()) == nk_element()) && (node_at(nodes, node, nf_ns()) == ns_mathml()) {
                 let mut field: i32 = 0;
@@ -499,6 +517,37 @@ pub fn su_fill(style: &mut crate::port::Cells, index: &mut crate::port::Cells, n
                     crate::port::cells_push(rows, writer);
                     count += 1;
                     field += 1;
+                }
+            }
+            if crate::port::cells_at(border_nodes, node) == 1 {
+                let mut bs: i32 = 0;
+                while bs < 5 {
+                    let mut bp: i32 = prop_border_image_source();
+                    let mut bw: i32 = node;
+                    if bs == 1 {
+                        bp = prop_border_image_slice();
+                    }
+                    if bs == 2 {
+                        bp = prop_border_image_width();
+                    }
+                    if bs == 3 {
+                        bp = prop_border_image_outset();
+                    }
+                    if bs == 4 {
+                        bp = prop_border_image_repeat();
+                    }
+                    if su_value(style, index, nodes, cnames, ctext, cdt, cdx, cdb, node, bp, 0, v, info) == 1 {
+                        bw = crate::port::cells_at(info, 0);
+                    } else {
+                        su_initial_text(bp, v);
+                    }
+                    crate::port::cells_push(rows, node);
+                    crate::port::cells_push(rows, 128 + bs);
+                    crate::port::cells_push(rows, su_intern(table, seen, v));
+                    crate::port::cells_push(rows, (v).len() as i32);
+                    crate::port::cells_push(rows, bw);
+                    count += 1;
+                    bs += 1;
                 }
             }
             node += 1;

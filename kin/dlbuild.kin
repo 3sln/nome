@@ -21,7 +21,8 @@
 ;; division the box model and the adjoining facts already use: the host reads the
 ;; declarations, kin does the arithmetic.
 (ns nome.dlbuild
-  (:require [nome.lang :refer [I32 I64 Cells i64 i32 new-cells]]
+  (:require [nome.borderimage :refer [be-find be-paint be-paint-sized be-used]]
+            [nome.lang :refer [I32 I64 Cells i64 i32 new-cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
                                cells-set]]
             [nome.displaylist :refer [dl-op dl-tile dl-next dl-put-fill dl-put-glyphs dl-put-text-glyph
@@ -1647,6 +1648,55 @@
 
 (defn ^:pub ^I32 db-owned-marker [] (return -1144))
 
+(defn ^I32 db-image-border [^Cells lattice ^I32 record ^Cells placed ^Cells frags ^I32 p ^I32 box ^I32 x ^I32 y ^I32 w ^I32 h ^:mut ^Cells path ^:mut ^Cells tape]
+  (if (< (cells-at lattice (+ record 1)) 0) (return 0))
+  (let [^I32 flags (cells-at lattice (+ record 6))]
+    (if (== (rem flags 2) 1) (return (be-paint lattice record x y w h tape)))
+    (let [^:mut ^I32 q 0 ^:mut ^I32 offset 0 ^:mut ^I32 total 0 ^:mut ^I32 widest 0
+          ^I32 inline (rem (quot flags 2) 2) ^I32 rtl (quot flags 4)
+          ^I32 fmode (fr-at frags (rd-fp-at placed p (rd-fp-frag)) (ff-mode))
+          ^:mut ^I32 horizontal 0 ^:mut ^I32 reverse 0 ^:mut ^I32 own h ^:mut ^I32 cross w]
+      (if (== inline 1)
+        (do (if (== fmode 0) (set horizontal 1)) (set reverse rtl)
+            (if (== fmode 4) (set reverse (- 1 reverse))))
+        (do (if (!= fmode 0) (set horizontal 1))
+            (if (or (== fmode 1) (== fmode 2)) (set reverse 1))))
+      (if (== horizontal 1) (do (set own w) (set cross h)))
+      (while (< q (rd-fp-count placed))
+        (do (if (== (rd-fp-at placed q (rd-fp-box)) box)
+          (let [^I32 piecefrag (rd-fp-at placed q (rd-fp-frag)) ^I32 pmode (fr-at frags piecefrag (ff-mode))
+                ^I32 fw (gm-width (fr-at frags piecefrag (ff-inline-size)) (fr-at frags piecefrag (ff-block-size)) pmode)
+                ^I32 fh (gm-height (fr-at frags piecefrag (ff-inline-size)) (fr-at frags piecefrag (ff-block-size)) pmode)
+                ^:mut ^I32 along fh ^:mut ^I32 across fw ^:mut ^I32 earlier 0]
+            (if (== horizontal 1) (do (set along fw) (set across fh)))
+            (if (< q p) (set earlier 1))
+            ;; Same-line bidi pieces are joined in visual order, then lines
+            ;; follow the inline base direction. Rects are already shaped.
+            (if (and (== inline 1) (== reverse 1))
+              (if (== (rd-fp-at placed q (rd-fp-page)) (rd-fp-at placed p (rd-fp-page)))
+                (if (and (== horizontal 1) (== (rd-fp-at placed q (rd-fp-block)) y))
+                  (do (set earlier 0) (if (> (rd-fp-at placed q (rd-fp-inline)) x) (set earlier 1))))))
+            (if (== earlier 1) (set offset (lu-add offset along)))
+            (set total (lu-add total along)) (if (> across widest) (set widest across))))
+          (set q (+ q 1))))
+      (if (<= total own) (return (be-paint lattice record x y w h tape)))
+      (if (== reverse 1) (set offset (lu-sub (lu-sub total offset) own)))
+      (let [^:mut ^I32 top (be-used lattice (+ record 34) 0 (cells-at lattice (+ record 46)) 0)
+            ^:mut ^I32 right (be-used lattice (+ record 37) 0 (cells-at lattice (+ record 47)) 0)
+            ^:mut ^I32 bottom (be-used lattice (+ record 40) 0 (cells-at lattice (+ record 48)) 0)
+            ^:mut ^I32 left (be-used lattice (+ record 43) 0 (cells-at lattice (+ record 49)) 0)
+            ^:mut ^I32 vx x ^:mut ^I32 vy (lu-sub y offset) ^:mut ^I32 vw cross ^:mut ^I32 vh total
+            ^:mut ^I32 source-w widest ^:mut ^I32 source-h total]
+        (if (== horizontal 1)
+          (do (set vx (lu-sub x offset)) (set vy y) (set vw total) (set vh cross)
+              (set source-w total) (set source-h widest)
+              (if (> offset 0) (set left 0)) (if (< (lu-add offset own) total) (set right 0)))
+          (do (if (> offset 0) (set top 0)) (if (< (lu-add offset own) total) (set bottom 0))))
+        (db-rect path (lu-sub x left) (lu-sub y top) (lu-add w (lu-add left right)) (lu-add h (lu-add top bottom)))
+        (dl-put-clip tape (ra-nonzero) path)
+        (let [^I32 wrote (be-paint-sized lattice record vx vy vw vh source-w source-h tape)]
+          (dl-put-unclip tape) (return (+ wrote 2)))))))
+
 (defn ^:pub ^I32 db-page-ix [^Cells order ^Cells placed ^Cells windows
                              ^Cells frags
                              ^Cells colours ^Cells borders ^Cells radii
@@ -1717,11 +1767,14 @@
                                 (dl-put-fill tape (ra-nonzero) space (bg-colour colours box) path)
                                 (set wrote (+ wrote 1)))))))
                     (if (== phase (pa-border))
-                      (let [^I32 n (db-bands borders radii box x y w h path
-                                             quad tape)
-                            ^I32 nt (db-table-borders borders box page path quad tape)
-                            ^I32 nr (db-rules borders windows p box x y path
-                                              tape)]
+                      (let [^I32 record (be-find lattice box)
+                            ^:mut ^I32 n 0
+                            ^:mut ^I32 nt 0 ^:mut ^I32 nr 0]
+                        (if (>= record 0)
+                          (set n (db-image-border lattice record placed frags p box x y w h path tape))
+                          (set n (db-bands borders radii box x y w h path quad tape)))
+                        (set nt (db-table-borders borders box page path quad tape))
+                        (set nr (db-rules borders windows p box x y path tape))
                         (set wrote (+ (+ (+ wrote n) nt) nr))))
                     (if (== phase (pa-bg-image))
                       (if (< (bg-clip-of colours box) 0)

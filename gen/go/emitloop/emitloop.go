@@ -4,6 +4,8 @@
 package emitloop
 
 import (
+	"nome/borderimage"
+	"nome/boxtree"
 	"nome/displaylist"
 	"nome/dlbuild"
 	"nome/footpayload"
@@ -103,6 +105,19 @@ func EpTaggedPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells,
 	paintfill.PfRadii(boxes, nodes, t, rows, sizes, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), root, vw, vh, radii)
 	paintfill.PfImages(boxes, nodes, t, rows, sizes, imgs, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), root, vw, vh, images)
 	paintfill.PfLattices(boxes, t, rows, sizes, bgx, bgl, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), root, vw, vh, lattice)
+	var ba int32 = borderimage.BePrefix(lattice)
+	for (ba + borderimage.BeStride()) < port.CellsLen(lattice) {
+		var owner int32 = port.CellsAt(lattice, ba)
+		var side int32 = 0
+		if paintfill.PfHidden(t, rows, nodes, boxtree.BxAt(boxes, owner, boxtree.BfEl())) == 1 {
+			port.CellsSet(lattice, ba+1, -1)
+		}
+		for side < 4 {
+			port.CellsSet(lattice, ba+46+side, dlbuild.BsWidth(borders, owner, side))
+			side += 1
+		}
+		ba += borderimage.BeStride()
+	}
 	if port.CellsLen(text) > 0 {
 		tagged.StBuild(boxes, kids, nodes, attrs, text, tags)
 	}
@@ -112,7 +127,7 @@ func EpTaggedPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells,
 
 func EpTablePaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, imgs *port.Cells, bgx *port.Cells, bgl *port.Cells, placed *port.Cells, texts *port.Cells, steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, images *port.Cells, lattice *port.Cells, index *port.Cells, root int32, vw int32, vh int32, attrs *port.Cells, text *port.Cells, tags *port.Cells, frags *port.Cells) int32 {
 	EpTaggedPaintInputs(boxes, kids, nodes, t, rows, sizes, lens, imgs, bgx, bgl, placed, texts, steps, colours, borders, radii, images, lattice, index, root, vw, vh, attrs, text, tags)
-	if tablepaint.TpPaintInputs(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, placed, frags, imgs, root, vw, vh, steps, colours, borders, tags) > 0 {
+	if tablepaint.TpPaintInputs(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, placed, frags, imgs, root, vw, vh, steps, colours, borders, tags, lattice) > 0 {
 		dlbuild.DbIndex(steps, placed, texts, index)
 	}
 	svgconsumerclip.VcBuild(boxes, kids, t, rows, imgs, borders, placed, frags, images)

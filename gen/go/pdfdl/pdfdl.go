@@ -5,6 +5,7 @@ package pdfdl
 
 import (
 	"nome/bookmark"
+	"nome/borderimage"
 	"nome/cff"
 	"nome/cffsubset"
 	"nome/cmap"
@@ -830,7 +831,7 @@ func pdNSteps(out *port.Cells, which int32) int32 {
 }
 
 func PdPatternStride() int32 {
-	return 8
+	return 12
 }
 
 func pdLoneStep(area int32, cell int32, off int32) int32 {
@@ -891,6 +892,23 @@ func pdTile(tape *port.Cells, at int32, height int32, images *port.Cells, tbase 
 	// content stream's horizontal page-area translation does not apply.
 	port.CellsPush(patterns, ox+left)
 	port.CellsPush(patterns, height-(oy+th))
+	if displaylist.DlOp(tape, at) == displaylist.DlCropTile() {
+		var iw int32 = displaylist.DlArg(tape, at, 11)
+		var ih int32 = displaylist.DlArg(tape, at, 12)
+		var cx int32 = displaylist.DlArg(tape, at, 13)
+		var cy int32 = displaylist.DlArg(tape, at, 14)
+		var cw int32 = displaylist.DlArg(tape, at, 15)
+		var ch int32 = displaylist.DlArg(tape, at, 16)
+		port.CellsPush(patterns, borderimage.BeScale(iw, tw, cw))
+		port.CellsPush(patterns, borderimage.BeScale(ih, th, ch))
+		port.CellsPush(patterns, 0-borderimage.BeScale(cx, tw, cw))
+		port.CellsPush(patterns, th-borderimage.BeScale(ih-cy, th, ch))
+	} else {
+		port.CellsPush(patterns, tw)
+		port.CellsPush(patterns, th)
+		port.CellsPush(patterns, 0)
+		port.CellsPush(patterns, 0)
+	}
 	pdOp1(out, 113)
 	pdNPattern(out)
 	pdSp(out)
@@ -1292,7 +1310,7 @@ func PdTaggedOps(tape *port.Cells, height int32, images *port.Cells, tbase int32
 		var op int32 = displaylist.DlOp(tape, at)
 		var markOpen int32 = 0
 		if port.CellsLen(tags) > 0 {
-			if (((op == displaylist.DlGlyphs()) || (op == 29)) || (op == displaylist.DlImage())) || (((op == displaylist.DlFill()) || (op == displaylist.DlTile())) || ((op == displaylist.DlCurve()) || (op == displaylist.DlStroke()))) {
+			if (((op == displaylist.DlGlyphs()) || (op == 29)) || (op == displaylist.DlImage())) || (((op == displaylist.DlFill()) || ((op == displaylist.DlTile()) || (op == displaylist.DlCropTile()))) || ((op == displaylist.DlCurve()) || (op == displaylist.DlStroke()))) {
 				if (owner >= 0) && (((op == displaylist.DlGlyphs()) || (op == 29)) || (op == displaylist.DlImage())) {
 					var fm int32 = pdOpenForm(forms)
 					markOpen = tagged.StBegin(tags, out, owner, page, fm)
@@ -1372,7 +1390,7 @@ func PdTaggedOps(tape *port.Cells, height int32, images *port.Cells, tbase int32
 		if displaylist.DlOp(tape, at) == displaylist.DlImage() {
 			wrote += pdImage(tape, at, height, images, out)
 		}
-		if displaylist.DlOp(tape, at) == displaylist.DlTile() {
+		if (displaylist.DlOp(tape, at) == displaylist.DlTile()) || (displaylist.DlOp(tape, at) == displaylist.DlCropTile()) {
 			wrote += pdTile(tape, at, height, images, tbase, page, left, patterns, out)
 		}
 		// A CLIP IS `q`, ITS PATH, AND `W n` -- 8.5.4's clipping path
@@ -2245,17 +2263,17 @@ func pdPatternObject(patterns *port.Cells, k int32, xobjects *port.Cells, body *
 	}
 	port.CellsDrop(body, 0)
 	pdOp1(body, 113)
-	pdfwrite.PwLu(body, tw)
+	pdfwrite.PwLu(body, port.CellsAt(patterns, at+8))
 	pdSp(body)
 	pdfwrite.PwInt(body, 0)
 	pdSp(body)
 	pdfwrite.PwInt(body, 0)
 	pdSp(body)
-	pdfwrite.PwLu(body, th)
+	pdfwrite.PwLu(body, port.CellsAt(patterns, at+9))
 	pdSp(body)
-	pdfwrite.PwInt(body, 0)
+	pdfwrite.PwLu(body, port.CellsAt(patterns, at+10))
 	pdSp(body)
-	pdfwrite.PwInt(body, 0)
+	pdfwrite.PwLu(body, port.CellsAt(patterns, at+11))
 	pdSp(body)
 	pdOp2(body, 99, 109)
 	pdImageName(body, id)

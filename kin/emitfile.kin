@@ -14,7 +14,7 @@
             [nome.boxtree :refer [bx-count bx-at bf-el]]
             [nome.generated :refer [gn-picture-list]]
             [nome.paintfill :refer [pf-bg-pictures pf-has-vector pf-cimg-vector]]
-            [nome.props :refer [prop-background-image]]
+            [nome.props :refer [prop-background-image prop-border-image-source]]
             [nome.usedtext :refer [ut-at ut-integer ut-from ut-to us-bookmark-level us-bookmark-state us-bookmark-label]]
             [nome.kwtable :refer [kw-index kwt-image-kind kwt-bookmark-state]]
             [nome.docurl :refer [href-of]]
@@ -51,8 +51,9 @@
     (set i 0)
     (while (< i nb)
       (do (cells-push keys (cells-at bg (* i 2)))
-          (cells-push keys (prop-background-image))
-          (cells-push keys (cells-at bg (+ (* i 2) 1)))
+          (if (< (cells-at bg (+ (* i 2) 1)) 0)
+            (do (cells-push keys (prop-border-image-source)) (cells-push keys 0))
+            (do (cells-push keys (prop-background-image)) (cells-push keys (cells-at bg (+ (* i 2) 1)))))
           (set i (+ i 1))))
     (return n)))
 

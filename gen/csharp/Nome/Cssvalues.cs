@@ -3233,6 +3233,10 @@ public static class Cssvalues {
         }
         return FsMul(parent, 5, 6);
     }
+    public static long MathWideValue(nome.Port.Cells stack) {
+        // The evaluator's resolved value before narrowing its numeric scale.
+        return StV64(stack, 1);
+    }
     public static int MathValue(nome.Port.Cells stack) {
         // The answer a successful `eval-math` left behind, NARROWED AND
         // CLAMPED TO ITS SORT -- which is the one place a calculation's

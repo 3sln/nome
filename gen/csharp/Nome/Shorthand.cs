@@ -1473,6 +1473,21 @@ public static class Shorthand {
         if (from >= to) {
             return SpreadEmpty(rules, decls, d, prop, n);
         }
+        if (prop == Props.PropBorder()) {
+            if (Values.DeclWide(b, toks, from, to, prop) >= 0) {
+                int nameWide = Sheet.DeclAt(decls, d, Sheet.DfName());
+                int importanceWide = Sheet.DeclAt(decls, d, Sheet.DfImportant());
+                int wideSide = n - 1;
+                int wideHead = -1;
+                while (wideSide >= 0) {
+                    int wideProperty = Propname.LonghandAt(prop, wideSide);
+                    wideHead = Sheet.InsertDecl(rules, decls, d, nameWide, from, to, importanceWide, wideProperty);
+                    wideSide -= 1;
+                }
+                Sheet.DropDecl(rules, decls, d);
+                return wideHead;
+            }
+        }
         int shape = Propname.ShapeOf(prop);
         if (shape == 0) {
             return -1;
@@ -2217,10 +2232,41 @@ public static class Shorthand {
             int d = Sheet.RuleAt(rules, r, Sheet.RfFirstDecl());
             while (d >= 0) {
                 int nx = Sheet.DeclAt(decls, d, Sheet.DfNext());
+                int resetBorder = Sheet.DeclAt(decls, d, Sheet.DfProp());
+                int resetName = Sheet.DeclAt(decls, d, Sheet.DfName());
+                int resetImportance = Sheet.DeclAt(decls, d, Sheet.DfImportant());
+                int resetEmpty = Sheet.DeclAt(decls, d, Sheet.DfValue());
+                int resetLimit = Sheet.DeclAt(decls, d, Sheet.DfValueEnd());
                 int hit = OneDecl(rules, decls, vals, toks, b, work, accs, flags, mprog, mops, mstack, mctx, got, d);
                 if (hit < 0) {
                     d = nx;
                 } else {
+                    if (resetBorder == Props.PropBorder()) {
+                        int imageSide = 0;
+                        int resetEnd = resetEmpty;
+                        if (resetEmpty < resetLimit) {
+                            if (Values.DeclWide(b, toks, resetEmpty, resetLimit, resetBorder) >= 0) {
+                                resetEnd = resetLimit;
+                            }
+                        }
+                        while (imageSide < 5) {
+                            int imageProp = Props.PropBorderImageSource();
+                            if (imageSide == 1) {
+                                imageProp = Props.PropBorderImageSlice();
+                            }
+                            if (imageSide == 2) {
+                                imageProp = Props.PropBorderImageWidth();
+                            }
+                            if (imageSide == 3) {
+                                imageProp = Props.PropBorderImageOutset();
+                            }
+                            if (imageSide == 4) {
+                                imageProp = Props.PropBorderImageRepeat();
+                            }
+                            Sheet.InsertDecl(rules, decls, hit, resetName, resetEmpty, resetEnd, resetImportance, imageProp);
+                            imageSide += 1;
+                        }
+                    }
                     done += 1;
                     d = hit;
                 }

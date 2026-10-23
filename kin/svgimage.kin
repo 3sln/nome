@@ -10,7 +10,7 @@
             [nome.svgpaintbounds :refer [sb-paint-bounds]]
             [nome.svgpaint :refer [sg-paint-text]]
             [nome.pdfdl :refer [pd-image-stride pd-kind-svg-source pd-kind-vector pd-kind-vector-pattern pd-vector-kind]]
-            [nome.displaylist :refer [dl-op dl-image dl-image-id dl-image-w dl-image-h dl-next dl-instance dl-arg dl-len dl-put-image dl-curve-clip dl-tile dl-tile-id dl-tile-tw dl-tile-th dl-embedded-image]]
+            [nome.displaylist :refer [dl-crop-tile dl-op dl-image dl-image-id dl-image-w dl-image-h dl-next dl-instance dl-arg dl-len dl-put-image dl-curve-clip dl-tile dl-tile-id dl-tile-tw dl-tile-th dl-embedded-image]]
             [kin.lang :refer [defn declarefn return let set while if do + - * quot < > <= >= == != and or]]))
 (defn ^:pub ^I32 si-needed [^Cells rows]
   (let [^:mut ^I32 at 6] (while (< at (cells-len rows))
@@ -25,10 +25,11 @@
 (defn ^:pub ^I32 si-project [^Blobs faces ^Cells fontdata ^:mut ^Cells uni ^:mut ^Cells wc ^:mut ^Cells pd ^Cells tape ^Blobs pictures ^I32 bgbase ^:mut ^Cells prepared]
   (let [^:mut ^I32 at 0]
     (while (< at (cells-len tape))
-      (do (if (or (== (dl-op tape at) (dl-image)) (== (dl-op tape at) (dl-tile)))
+      (do (if (or (== (dl-op tape at) (dl-image)) (or (== (dl-op tape at) (dl-tile)) (== (dl-op tape at) (dl-crop-tile))))
             (let [^:mut ^I32 id (dl-image-id tape at) ^:mut ^I32 w (dl-image-w tape at) ^:mut ^I32 h (dl-image-h tape at)]
-              (if (== (dl-op tape at) (dl-tile))
-                (do (set id (+ (dl-tile-id tape at) bgbase)) (set w (dl-tile-tw tape at)) (set h (dl-tile-th tape at))))
+              (if (or (== (dl-op tape at) (dl-tile)) (== (dl-op tape at) (dl-crop-tile)))
+                (do (set id (+ (dl-tile-id tape at) bgbase)) (set w (dl-tile-tw tape at)) (set h (dl-tile-th tape at))
+                    (if (== (dl-op tape at) (dl-crop-tile)) (do (set w (dl-arg tape at 11)) (set h (dl-arg tape at 12))))))
               (if (and (>= id 0) (< (+ (* id 3) 2) (blobs-len pictures)))
                 (let [^Blob encoded (blobs-at pictures (+ (* id 3) 2))]
                   (if (and (> (blob-len encoded) 0) (< (si-prepared prepared id w h) 0))
@@ -191,15 +192,16 @@
 (defn ^:pub ^I32 si-variants [^:mut ^Cells tape ^:mut ^Cells data ^:mut ^Cells rows ^Cells prepared ^I32 bgbase]
   (let [^:mut ^I32 at 0 ^I32 stride (pd-image-stride)]
     (while (< at (cells-len tape))
-      (do (if (or (== (dl-op tape at) (dl-image)) (== (dl-op tape at) (dl-tile)))
+      (do (if (or (== (dl-op tape at) (dl-image)) (or (== (dl-op tape at) (dl-tile)) (== (dl-op tape at) (dl-crop-tile))))
             (let [^:mut ^I32 id (dl-image-id tape at)]
-              (if (== (dl-op tape at) (dl-tile)) (set id (+ (dl-tile-id tape at) bgbase)))
+              (if (or (== (dl-op tape at) (dl-tile)) (== (dl-op tape at) (dl-crop-tile))) (set id (+ (dl-tile-id tape at) bgbase)))
               (let [^I32 base (* id stride)]
               (if (== (cells-at rows (+ base 6)) (pd-kind-svg-source))
                 (let [^I32 source (cells-at rows base) ^I32 count (cells-at rows (+ base 1))
                       ^:mut ^I32 w (dl-image-w tape at) ^:mut ^I32 h (dl-image-h tape at)
                       ^:mut ^I32 variant -1 ^:mut ^I32 i 0]
-                  (if (== (dl-op tape at) (dl-tile)) (do (set w (dl-tile-tw tape at)) (set h (dl-tile-th tape at))))
+                  (if (or (== (dl-op tape at) (dl-tile)) (== (dl-op tape at) (dl-crop-tile))) (do (set w (dl-tile-tw tape at)) (set h (dl-tile-th tape at))
+                    (if (== (dl-op tape at) (dl-crop-tile)) (do (set w (dl-arg tape at 11)) (set h (dl-arg tape at 12))))))
                   (if (and (> w 0) (> h 0))
                     (do (while (< i (quot (cells-len rows) stride))
                           (let [^I32 v (* i stride)]
@@ -214,6 +216,6 @@
                                   (sa-copy prepared (+ ready 8) (cells-at prepared (+ ready 3)) resolved)
                                   (if (== (si-expand resolved w h 0 data rows expanded) 1)
                                     (set variant (si-parent expanded w h source count bounds data rows)))))))))
-                  (if (== (dl-op tape at) (dl-tile)) (set variant (- variant bgbase)))
+                  (if (or (== (dl-op tape at) (dl-tile)) (== (dl-op tape at) (dl-crop-tile))) (set variant (- variant bgbase)))
                   (cells-set tape (+ at 2) variant))))))
           (set at (dl-next tape at))))) (return 0))

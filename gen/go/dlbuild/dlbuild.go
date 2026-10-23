@@ -6,6 +6,7 @@ package dlbuild
 import (
 	"nome/background"
 	"nome/border"
+	"nome/borderimage"
 	"nome/clip"
 	"nome/displaylist"
 	"nome/fragment"
@@ -1701,6 +1702,125 @@ func DbOwnedMarker() int32 {
 	return -1144
 }
 
+func dbImageBorder(lattice *port.Cells, record int32, placed *port.Cells, frags *port.Cells, p int32, box int32, x int32, y int32, w int32, h int32, path *port.Cells, tape *port.Cells) int32 {
+	if port.CellsAt(lattice, record+1) < 0 {
+		return 0
+	}
+	var flags int32 = port.CellsAt(lattice, record+6)
+	if (flags % 2) == 1 {
+		return borderimage.BePaint(lattice, record, x, y, w, h, tape)
+	}
+	var q int32 = 0
+	var offset int32 = 0
+	var total int32 = 0
+	var widest int32 = 0
+	var inline int32 = (flags / 2) % 2
+	var rtl int32 = flags / 4
+	var fmode int32 = fragment.FrAt(frags, round.RdFpAt(placed, p, round.RdFpFrag()), fragment.FfMode())
+	var horizontal int32 = 0
+	var reverse int32 = 0
+	var own int32 = h
+	var cross int32 = w
+	if inline == 1 {
+		if fmode == 0 {
+			horizontal = 1
+		}
+		reverse = rtl
+		if fmode == 4 {
+			reverse = 1 - reverse
+		}
+	} else {
+		if fmode != 0 {
+			horizontal = 1
+		}
+		if (fmode == 1) || (fmode == 2) {
+			reverse = 1
+		}
+	}
+	if horizontal == 1 {
+		own = w
+		cross = h
+	}
+	for q < round.RdFpCount(placed) {
+		if round.RdFpAt(placed, q, round.RdFpBox()) == box {
+			var piecefrag int32 = round.RdFpAt(placed, q, round.RdFpFrag())
+			var pmode int32 = fragment.FrAt(frags, piecefrag, fragment.FfMode())
+			var fw int32 = geom.GmWidth(fragment.FrAt(frags, piecefrag, fragment.FfInlineSize()), fragment.FrAt(frags, piecefrag, fragment.FfBlockSize()), pmode)
+			var fh int32 = geom.GmHeight(fragment.FrAt(frags, piecefrag, fragment.FfInlineSize()), fragment.FrAt(frags, piecefrag, fragment.FfBlockSize()), pmode)
+			var along int32 = fh
+			var across int32 = fw
+			var earlier int32 = 0
+			if horizontal == 1 {
+				along = fw
+				across = fh
+			}
+			if q < p {
+				earlier = 1
+			}
+			if (inline == 1) && (reverse == 1) {
+				if round.RdFpAt(placed, q, round.RdFpPage()) == round.RdFpAt(placed, p, round.RdFpPage()) {
+					if (horizontal == 1) && (round.RdFpAt(placed, q, round.RdFpBlock()) == y) {
+						earlier = 0
+						if round.RdFpAt(placed, q, round.RdFpInline()) > x {
+							earlier = 1
+						}
+					}
+				}
+			}
+			if earlier == 1 {
+				offset = lu.LuAdd(offset, along)
+			}
+			total = lu.LuAdd(total, along)
+			if across > widest {
+				widest = across
+			}
+		}
+		q += 1
+	}
+	if total <= own {
+		return borderimage.BePaint(lattice, record, x, y, w, h, tape)
+	}
+	if reverse == 1 {
+		offset = lu.LuSub(lu.LuSub(total, offset), own)
+	}
+	var top int32 = borderimage.BeUsed(lattice, record+34, 0, port.CellsAt(lattice, record+46), 0)
+	var right int32 = borderimage.BeUsed(lattice, record+37, 0, port.CellsAt(lattice, record+47), 0)
+	var bottom int32 = borderimage.BeUsed(lattice, record+40, 0, port.CellsAt(lattice, record+48), 0)
+	var left int32 = borderimage.BeUsed(lattice, record+43, 0, port.CellsAt(lattice, record+49), 0)
+	var vx int32 = x
+	var vy int32 = lu.LuSub(y, offset)
+	var vw int32 = cross
+	var vh int32 = total
+	var sourceW int32 = widest
+	var sourceH int32 = total
+	if horizontal == 1 {
+		vx = lu.LuSub(x, offset)
+		vy = y
+		vw = total
+		vh = cross
+		sourceW = total
+		sourceH = widest
+		if offset > 0 {
+			left = 0
+		}
+		if lu.LuAdd(offset, own) < total {
+			right = 0
+		}
+	} else {
+		if offset > 0 {
+			top = 0
+		}
+		if lu.LuAdd(offset, own) < total {
+			bottom = 0
+		}
+	}
+	dbRect(path, lu.LuSub(x, left), lu.LuSub(y, top), lu.LuAdd(w, lu.LuAdd(left, right)), lu.LuAdd(h, lu.LuAdd(top, bottom)))
+	displaylist.DlPutClip(tape, raster.RaNonzero(), path)
+	var wrote int32 = borderimage.BePaintSized(lattice, record, vx, vy, vw, vh, sourceW, sourceH, tape)
+	displaylist.DlPutUnclip(tape)
+	return wrote + 2
+}
+
 func DbPageIx(order *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, texts *port.Cells, runs *port.Cells, images *port.Cells, lattice *port.Cells, page int32, mode int32, path *port.Cells, quad *port.Cells, tape *port.Cells, ix *port.Cells) int32 {
 	// One page's display list, in PAINT ORDER. Answers how many
 	// commands it wrote.
@@ -1774,9 +1894,17 @@ func DbPageIx(order *port.Cells, placed *port.Cells, windows *port.Cells, frags 
 					}
 				}
 				if phase == paint.PaBorder() {
-					var n int32 = dbBands(borders, radii, box, x, y, w, h, path, quad, tape)
-					var nt int32 = dbTableBorders(borders, box, page, path, quad, tape)
-					var nr int32 = dbRules(borders, windows, p, box, x, y, path, tape)
+					var record int32 = borderimage.BeFind(lattice, box)
+					var n int32 = 0
+					var nt int32 = 0
+					var nr int32 = 0
+					if record >= 0 {
+						n = dbImageBorder(lattice, record, placed, frags, p, box, x, y, w, h, path, tape)
+					} else {
+						n = dbBands(borders, radii, box, x, y, w, h, path, quad, tape)
+					}
+					nt = dbTableBorders(borders, box, page, path, quad, tape)
+					nr = dbRules(borders, windows, p, box, x, y, path, tape)
 					wrote = ((wrote + n) + nt) + nr
 				}
 				if phase == paint.PaBgImage() {

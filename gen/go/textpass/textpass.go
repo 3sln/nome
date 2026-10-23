@@ -1436,7 +1436,7 @@ func TpParaLines(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *
 		port.CellsSet(auto, b, 1)
 		port.CellsSet(model, (b*blocklayout.BmStride())+blocklayout.BmBlockSize(), total)
 	}
-	if traced > 0 {
+	if (traced > 0) || ((port.CellsLen(rects) > 0) && (port.CellsAt(rects, 0) == inlinerect.IrImageMarker())) {
 		var irx int32 = blocklayout.BmAt(model, b, blocklayout.BmEdgesInlineStart())
 		var iry int32 = blocklayout.BmAt(model, b, blocklayout.BmEdgesBlockStart())
 		inlinerect.IrBuild(boxes, nodes, model, up, cps, owner, buf, out, levels, lmetrics, lbs, bstart, bavail, cum, b, usedtext.UtTextAlign(t, rows, el), usedtext.UtRtl(t, rows, el), indent, irx, iry, rects)
@@ -2070,11 +2070,16 @@ func TpTextPassInc(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs
 	var cursor int32 = -2
 	var previous int32 = -1
 	var cursorActive int32 = textcursor.TcxStateLoad(tstat, consumed)
+	var imageInline int32 = inlinerect.IrImageNeeded(boxes, nodes, t, rows)
 	var nnodes int32 = dom.NodeCount(nodes)
 	var keep int32 = reuse
 	var measured int32 = 0
 	var hasMath int32 = 0
 	var b int32 = 0
+	if (imageInline == 1) && (cursorActive == 0) {
+		keep = -1
+		port.CellsPush(rects, inlinerect.IrImageMarker())
+	}
 	port.CellsDrop(links, 0)
 	port.CellsDrop(intr, 0)
 	for b < n {
@@ -2209,6 +2214,8 @@ func TpTextPassInc(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs
 	}
 	if cursorActive == 1 {
 		textcursor.TcxStateFinish(tstat, trace, rects)
+	} else if imageInline == 1 {
+		inlinerect.IrImageFinish(rects, boxes, t, rows, tstat)
 	}
 	if hasMath == 1 {
 		port.CellsPush(texts, -1156010)

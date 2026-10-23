@@ -758,7 +758,7 @@ public static class Pdfdl {
         return 0;
     }
     public static int PdPatternStride() {
-        return 8;
+        return 12;
     }
     internal static int PdLoneStep(int area, int cell, int off) {
         // A step for an axis that DOES NOT REPEAT (a step of nought on the
@@ -817,6 +817,23 @@ public static class Pdfdl {
         // content stream's horizontal page-area translation does not apply.
         nome.Port.CellsPush(patterns, ox + left);
         nome.Port.CellsPush(patterns, height - (oy + th));
+        if (Displaylist.DlOp(tape, at) == Displaylist.DlCropTile()) {
+            int iw = Displaylist.DlArg(tape, at, 11);
+            int ih = Displaylist.DlArg(tape, at, 12);
+            int cx = Displaylist.DlArg(tape, at, 13);
+            int cy = Displaylist.DlArg(tape, at, 14);
+            int cw = Displaylist.DlArg(tape, at, 15);
+            int ch = Displaylist.DlArg(tape, at, 16);
+            nome.Port.CellsPush(patterns, Borderimage.BeScale(iw, tw, cw));
+            nome.Port.CellsPush(patterns, Borderimage.BeScale(ih, th, ch));
+            nome.Port.CellsPush(patterns, 0 - Borderimage.BeScale(cx, tw, cw));
+            nome.Port.CellsPush(patterns, th - Borderimage.BeScale(ih - cy, th, ch));
+        } else {
+            nome.Port.CellsPush(patterns, tw);
+            nome.Port.CellsPush(patterns, th);
+            nome.Port.CellsPush(patterns, 0);
+            nome.Port.CellsPush(patterns, 0);
+        }
         PdOp1(@out, 113);
         PdNPattern(@out);
         PdSp(@out);
@@ -1201,7 +1218,7 @@ public static class Pdfdl {
             int op = Displaylist.DlOp(tape, at);
             int markOpen = 0;
             if (nome.Port.CellsLen(tags) > 0) {
-                if ((((op == Displaylist.DlGlyphs()) || (op == 29)) || (op == Displaylist.DlImage())) || (((op == Displaylist.DlFill()) || (op == Displaylist.DlTile())) || ((op == Displaylist.DlCurve()) || (op == Displaylist.DlStroke())))) {
+                if ((((op == Displaylist.DlGlyphs()) || (op == 29)) || (op == Displaylist.DlImage())) || (((op == Displaylist.DlFill()) || ((op == Displaylist.DlTile()) || (op == Displaylist.DlCropTile()))) || ((op == Displaylist.DlCurve()) || (op == Displaylist.DlStroke())))) {
                     if ((owner >= 0) && (((op == Displaylist.DlGlyphs()) || (op == 29)) || (op == Displaylist.DlImage()))) {
                         int fm = PdOpenForm(forms);
                         markOpen = Tagged.StBegin(tags, @out, owner, page, fm);
@@ -1281,7 +1298,7 @@ public static class Pdfdl {
             if (Displaylist.DlOp(tape, at) == Displaylist.DlImage()) {
                 wrote += PdImage(tape, at, height, images, @out);
             }
-            if (Displaylist.DlOp(tape, at) == Displaylist.DlTile()) {
+            if ((Displaylist.DlOp(tape, at) == Displaylist.DlTile()) || (Displaylist.DlOp(tape, at) == Displaylist.DlCropTile())) {
                 wrote += PdTile(tape, at, height, images, tbase, page, left, patterns, @out);
             }
             // A CLIP IS `q`, ITS PATH, AND `W n` -- 8.5.4's clipping path
@@ -2119,17 +2136,17 @@ public static class Pdfdl {
         }
         nome.Port.CellsDrop(body, 0);
         PdOp1(body, 113);
-        Pdfwrite.PwLu(body, tw);
+        Pdfwrite.PwLu(body, nome.Port.CellsAt(patterns, at + 8));
         PdSp(body);
         Pdfwrite.PwInt(body, 0);
         PdSp(body);
         Pdfwrite.PwInt(body, 0);
         PdSp(body);
-        Pdfwrite.PwLu(body, th);
+        Pdfwrite.PwLu(body, nome.Port.CellsAt(patterns, at + 9));
         PdSp(body);
-        Pdfwrite.PwInt(body, 0);
+        Pdfwrite.PwLu(body, nome.Port.CellsAt(patterns, at + 10));
         PdSp(body);
-        Pdfwrite.PwInt(body, 0);
+        Pdfwrite.PwLu(body, nome.Port.CellsAt(patterns, at + 11));
         PdSp(body);
         PdOp2(body, 99, 109);
         PdImageName(body, id);

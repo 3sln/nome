@@ -22,8 +22,13 @@ public static class Emitfile {
         i = 0;
         while (i < nb) {
             nome.Port.CellsPush(keys, nome.Port.CellsAt(bg, i * 2));
-            nome.Port.CellsPush(keys, Props.PropBackgroundImage());
-            nome.Port.CellsPush(keys, nome.Port.CellsAt(bg, (i * 2) + 1));
+            if (nome.Port.CellsAt(bg, (i * 2) + 1) < 0) {
+                nome.Port.CellsPush(keys, Props.PropBorderImageSource());
+                nome.Port.CellsPush(keys, 0);
+            } else {
+                nome.Port.CellsPush(keys, Props.PropBackgroundImage());
+                nome.Port.CellsPush(keys, nome.Port.CellsAt(bg, (i * 2) + 1));
+            }
             i += 1;
         }
         return n;

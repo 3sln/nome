@@ -512,9 +512,11 @@ public final class Paintfill {
         nome.Port.Cells head = nome.Port.newCells();
         nome.Port.Cells next = nome.Port.newCells();
         int row = Props.propBackgroundImage();
+        nome.Port.Cells borderHead = nome.Port.newCells();
         int i = 0;
         while (i < n) {
             nome.Port.cellsPush(head, -1);
+            nome.Port.cellsPush(borderHead, -1);
             i += 1;
         }
         int r = 0;
@@ -527,6 +529,22 @@ public final class Paintfill {
                     if (nome.Port.cellsAt(cimg, at + 3) == 0) {
                         nome.Port.cellsSet(next, r, nome.Port.cellsAt(head, ce));
                         nome.Port.cellsSet(head, ce, r);
+                    }
+                }
+            }
+            if ((ce >= 0) && (ce < n)) {
+                if ((nome.Port.cellsAt(cimg, at + 1) == Props.propBorderImageSource()) && (nome.Port.cellsAt(cimg, at + 3) == 0)) {
+                    if (nome.Port.cellsAt(cimg, at + 4) >= 0) {
+                        int intrinsic = Imagemeta.imFind(cimg, Imagemeta.imCssMagic(), r);
+                        int drawable = 1;
+                        if (intrinsic >= 0) {
+                            if ((nome.Port.cellsAt(cimg, intrinsic) == 0) || (nome.Port.cellsAt(cimg, intrinsic + 1) == 0)) {
+                                drawable = 0;
+                            }
+                        }
+                        if (drawable == 1) {
+                            nome.Port.cellsSet(borderHead, ce, r);
+                        }
                     }
                 }
             }
@@ -577,6 +595,22 @@ public final class Paintfill {
                         count += last;
                     }
                 }
+            }
+            int br = nome.Port.cellsAt(borderHead, el);
+            if (br >= 0) {
+                nome.Port.Cells bm = nome.Port.newCells();
+                int layer = Imagemeta.imOpen(bgl, Imagemeta.imBgMagic(), bm) / 3;
+                int intrinsic = Imagemeta.imFind(cimg, Imagemeta.imCssMagic(), br);
+                nome.Port.cellsPush(bgl, -1);
+                nome.Port.cellsPush(bgl, nome.Port.cellsAt(cimg, (br * 6) + 4));
+                nome.Port.cellsPush(bgl, nome.Port.cellsAt(cimg, (br * 6) + 5));
+                if (intrinsic >= 0) {
+                    nome.Port.cellsPush(bm, layer);
+                    Imagemeta.imCopy(cimg, intrinsic, 4, bm);
+                }
+                Imagemeta.imClose(bgl, Imagemeta.imBgMagic(), bm);
+                nome.Port.cellsPush(bgn, -1);
+                count += 1;
             }
             nome.Port.cellsPush(bgx, count);
             el += 1;
@@ -783,10 +817,19 @@ public final class Paintfill {
         nome.Port.cellsDrop(under, 0);
         int n = Boxtree.bxCount(boxes);
         int next = 0;
+        nome.Port.Cells borderMeta = nome.Port.newCells();
         int b = 0;
         while (b < n) {
             int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
             int cnt = pfLayerCount(bgx, el);
+            int borderRow = -1;
+            if (cnt > 0) {
+                int last = nome.Port.cellsAt(bgx, el * 2) + (cnt - 1);
+                if (nome.Port.cellsAt(bgl, last * 3) < 0) {
+                    borderRow = last;
+                    cnt -= 1;
+                }
+            }
             if (cnt == 0) {
                 int c = 1;
                 nome.Port.cellsPush(out, -1);
@@ -852,12 +895,39 @@ public final class Paintfill {
                     j += 1;
                 }
             }
+            if (borderRow >= 0) {
+                Borderimagevalue.beRead(t, rows, sizes, el, b, next, pfBgNatural(bgl, borderRow, 0), pfBgNatural(bgl, borderRow, 1), pfBgNatural(bgl, borderRow, 2), pfBgNatural(bgl, borderRow, 3), root, vw, vh, borderMeta);
+                if (Boxtree.bxAt(boxes, b, Boxtree.bfOuter()) == Display.otInline()) {
+                    int flag = nome.Port.cellsLen(borderMeta) - 40;
+                    nome.Port.cellsSet(borderMeta, flag, 2 + nome.Port.cellsAt(borderMeta, flag));
+                    if (Usedtext.utRtl(t, rows, el) == 1) {
+                        nome.Port.cellsSet(borderMeta, flag, 4 + nome.Port.cellsAt(borderMeta, flag));
+                    }
+                }
+                int edge = 0;
+                while (edge < 4) {
+                    nome.Port.cellsPush(borderMeta, 0);
+                    edge += 1;
+                }
+                next += 1;
+            }
             b += 1;
         }
         int c3 = 0;
         while (c3 < nome.Port.cellsLen(under)) {
             nome.Port.cellsPush(out, nome.Port.cellsAt(under, c3));
             c3 += 1;
+        }
+        if (nome.Port.cellsLen(borderMeta) > 0) {
+            int prefix = nome.Port.cellsLen(out);
+            int m = 0;
+            while (m < nome.Port.cellsLen(borderMeta)) {
+                nome.Port.cellsPush(out, nome.Port.cellsAt(borderMeta, m));
+                m += 1;
+            }
+            nome.Port.cellsPush(out, prefix);
+            nome.Port.cellsPush(out, nome.Port.cellsLen(borderMeta) / Borderimage.beStride());
+            nome.Port.cellsPush(out, Borderimage.beMagic());
         }
         return n;
     }

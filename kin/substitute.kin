@@ -34,7 +34,7 @@
             [nome.port :refer [cells-len cells-at cells-push cells-set
                                cells-drop]]
             [nome.dom :refer [node-at nf-parent node-count nf-kind nk-element nf-ns ns-mathml]]
-            [nome.props :refer [prop-math-style prop-math-depth prop-text-transform]]
+            [nome.props :refer [prop-math-style prop-math-depth prop-text-transform prop-border-image-source prop-border-image-slice prop-border-image-width prop-border-image-outset prop-border-image-repeat]]
             [nome.csstokens :refer [css-tokenize]]
             [nome.computed :refer [cv-specified sv-at sv-find vf-el vf-sheet
                                    vf-decl vf-prop vf-wide vf-overall
@@ -532,7 +532,19 @@
           (set resolved (+ resolved 1))
           (set el (sy-fill style nodes rows byel share classes buckets))))
     (if (== (cells-len rows) (* (* (node-count nodes) slots) 3))
-      (let [^I32 start (cells-len rows) ^:mut ^I32 node 0 ^:mut ^I32 count 0]
+      (let [^I32 start (cells-len rows) ^:mut ^I32 node 0 ^:mut ^I32 count 0
+            ^Cells border-nodes (new-cells) ^:mut ^I32 sr 0]
+        ;; Sparse extension: only nodes with a border image declaration pay
+        ;; for these five computed values. Dense HTML tables stay unchanged.
+        (while (< sr (node-count nodes)) (do (cells-push border-nodes 0) (set sr (+ sr 1))))
+        (set sr 0)
+        (while (< sr (sv-count style))
+          (do (if (== (sv-at style sr (vf-prop)) (prop-border-image-source))
+                (let [^I32 owner (sv-at style sr (vf-el))]
+                  (if (and (>= owner 0) (< owner (node-count nodes)))
+                    (if (> (cw-text-len cdx cdb (sv-at style sr (vf-sheet)) (sv-at style sr (vf-decl))) 0)
+                      (cells-set border-nodes owner 1)))))
+              (set sr (+ sr 1))))
         (while (< node (node-count nodes))
           (do (if (and (== (node-at nodes node (nf-kind)) (nk-element))
                        (== (node-at nodes node (nf-ns)) (ns-mathml)))
@@ -546,6 +558,19 @@
                       (cells-push rows node) (cells-push rows (+ 125 field))
                       (cells-push rows (su-intern table seen v)) (cells-push rows (bytes-len v))
                       (cells-push rows writer) (set count (+ count 1)) (set field (+ field 1))))))
+              (if (== (cells-at border-nodes node) 1)
+                (let [^:mut ^I32 bs 0]
+                  (while (< bs 5)
+                    (let [^:mut ^I32 bp (prop-border-image-source) ^:mut ^I32 bw node]
+                      (if (== bs 1) (set bp (prop-border-image-slice)))
+                      (if (== bs 2) (set bp (prop-border-image-width)))
+                      (if (== bs 3) (set bp (prop-border-image-outset)))
+                      (if (== bs 4) (set bp (prop-border-image-repeat)))
+                      (if (== (su-value style index nodes cnames ctext cdt cdx cdb node bp 0 v info) 1)
+                        (set bw (cells-at info 0)) (su-initial-text bp v))
+                      (cells-push rows node) (cells-push rows (+ 128 bs))
+                      (cells-push rows (su-intern table seen v)) (cells-push rows (bytes-len v))
+                      (cells-push rows bw) (set count (+ count 1)) (set bs (+ bs 1))))))
               (set node (+ node 1))))
         (if (> count 0) (do (cells-push rows start) (cells-push rows count) (cells-push rows -1156001)))))
     (return resolved)))

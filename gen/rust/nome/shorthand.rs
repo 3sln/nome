@@ -4,6 +4,7 @@
 use crate::nome::csstokens::*;
 use crate::nome::grammar::*;
 use crate::nome::propname::*;
+use crate::nome::props::*;
 use crate::nome::sheet::*;
 use crate::nome::values::*;
 
@@ -1475,6 +1476,21 @@ pub(crate) fn one_decl(mut rules: &mut crate::port::Cells, mut decls: &mut crate
     if from >= to {
         return spread_empty(rules, decls, d, prop, n);
     }
+    if prop == prop_border() {
+        if decl_wide(b, toks, from, to, prop) >= 0 {
+            let name_wide: i32 = decl_at(decls, d, df_name());
+            let importance_wide: i32 = decl_at(decls, d, df_important());
+            let mut wide_side: i32 = n - 1;
+            let mut wide_head: i32 = -1;
+            while wide_side >= 0 {
+                let wide_property: i32 = longhand_at(prop, wide_side);
+                wide_head = insert_decl(rules, decls, d, name_wide, from, to, importance_wide, wide_property);
+                wide_side -= 1;
+            }
+            drop_decl(rules, decls, d);
+            return wide_head;
+        }
+    }
     let shape: i32 = shape_of(prop);
     if shape == 0 {
         return -1;
@@ -2219,10 +2235,41 @@ pub fn sh_expand(mut rules: &mut crate::port::Cells, mut decls: &mut crate::port
         let mut d: i32 = rule_at(rules, r, rf_first_decl());
         while d >= 0 {
             let nx: i32 = decl_at(decls, d, df_next());
+            let reset_border: i32 = decl_at(decls, d, df_prop());
+            let reset_name: i32 = decl_at(decls, d, df_name());
+            let reset_importance: i32 = decl_at(decls, d, df_important());
+            let reset_empty: i32 = decl_at(decls, d, df_value());
+            let reset_limit: i32 = decl_at(decls, d, df_value_end());
             let hit: i32 = one_decl(rules, decls, vals, toks, b, work, accs, flags, mprog, mops, mstack, mctx, got, d);
             if hit < 0 {
                 d = nx;
             } else {
+                if reset_border == prop_border() {
+                    let mut image_side: i32 = 0;
+                    let mut reset_end: i32 = reset_empty;
+                    if reset_empty < reset_limit {
+                        if decl_wide(b, toks, reset_empty, reset_limit, reset_border) >= 0 {
+                            reset_end = reset_limit;
+                        }
+                    }
+                    while image_side < 5 {
+                        let mut image_prop: i32 = prop_border_image_source();
+                        if image_side == 1 {
+                            image_prop = prop_border_image_slice();
+                        }
+                        if image_side == 2 {
+                            image_prop = prop_border_image_width();
+                        }
+                        if image_side == 3 {
+                            image_prop = prop_border_image_outset();
+                        }
+                        if image_side == 4 {
+                            image_prop = prop_border_image_repeat();
+                        }
+                        insert_decl(rules, decls, hit, reset_name, reset_empty, reset_end, reset_importance, image_prop);
+                        image_side += 1;
+                    }
+                }
                 done += 1;
                 d = hit;
             }

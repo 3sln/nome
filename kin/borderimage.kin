@@ -1,0 +1,131 @@
+;; CSS Backgrounds 3 §5: resolved nine-slice geometry; no style or codec policy.
+(ns nome.borderimage
+ (:require [nome.lang :refer [I32 I64 Cells i64 i32 new-cells]]
+           [nome.port :refer [cells-at cells-len cells-push]]
+           [nome.background :refer [bg-size bg-auto bg-rounded]]
+           [nome.displaylist :refer [dl-put-crop-tile]]
+           [nome.lu :refer [lu-add lu-sub lu-limit]]
+           [kin.lang :refer [defn return let set while if do + - * quot rem < > <= >= == != and or]]))
+(defn ^:pub ^I32 be-wide [^I64 a ^I64 num ^I64 den]
+  ;; Wide products: numeric multipliers are at 1e6, and opposite used
+  ;; widths can sum past I32. Narrow only after half-away rounding/clamping.
+  (if (<= den (i64 0)) (return 0))
+  (let [^I64 product (* a num) ^:mut ^I64 result (i64 0)]
+    (if (< product (i64 0))
+      (set result (- (i64 0) (quot (+ (- (i64 0) product) (quot den (i64 2))) den)))
+      (set result (quot (+ product (quot den (i64 2))) den)))
+    (if (> result (i64 (lu-limit))) (return (lu-limit)))
+    (if (< result (- (i64 0) (i64 (lu-limit)))) (return (- 0 (lu-limit))))
+    (return (i32 result))))
+(defn ^:pub ^I32 be-scale [^I32 a ^I32 num ^I32 den]
+  (return (be-wide (i64 a) (i64 num) (i64 den))))
+(defn ^:pub ^I32 be-stride [] (return 50))
+(defn ^:pub ^I32 be-magic [] (return -1163001))
+(defn ^:pub ^I32 be-prefix [^Cells data]
+ (let [^I32 n (cells-len data)]
+  (if (>= n 3) (if (== (cells-at data (- n 1)) (be-magic)) (return (cells-at data (- n 3))))))
+ (return (cells-len data)))
+(defn ^:pub ^I32 be-find [^Cells data ^I32 box]
+ (let [^:mut ^I32 at (be-prefix data)]
+  (while (< (+ at (be-stride)) (cells-len data))
+   (do (if (== (cells-at data at) box) (return at)) (set at (+ at (be-stride)))))) (return -1))
+(defn ^:pub ^I32 be-used [^Cells data ^I32 at ^I32 basis ^I32 border ^I32 automatic]
+ (let [^I32 kind (cells-at data at) ^I32 v (cells-at data (+ at 1)) ^:mut ^I32 result 0]
+  (if (== kind 0) (set result (be-scale border v 1000000)))
+  (if (== kind 1) (set result v))
+  (if (== kind 2) (set result (lu-add (be-scale basis v 6400) (cells-at data (+ at 2)))))
+  (if (== kind 4)
+    (let [^I64 number (+ (* (i64 v) (i64 1000000000)) (i64 (cells-at data (+ at 2))))]
+      (if (> border 0)
+        (if (> number (quot (* (i64 (lu-limit)) (i64 1000000)) (i64 border)))
+          (set result (lu-limit))
+          (set result (be-wide (i64 border) number (i64 1000000)))))))
+  (if (== kind 3) (set result automatic)) (if (< result 0) (set result 0)) (return result)))
+(defn ^:pub ^I32 be-slice [^Cells data ^I32 at ^I32 basis]
+ (let [^I32 v (cells-at data (+ at 1)) ^:mut ^I32 result v]
+  (if (== (cells-at data at) 2) (set result (be-scale basis v 6400)))
+  (if (> result basis) (set result basis)) (if (< result 0) (set result 0)) (return result)))
+(defn ^:pub ^I32 be-axis [^I32 area ^I32 tile ^I32 mode ^:mut ^Cells out]
+ ;; [tile step offset]. Space has n+1 equal gaps, including both ends;
+ ;; when n=0 the entire region is empty, unlike background-repeat:space.
+ (let [^:mut ^I32 size tile ^:mut ^I32 step tile ^:mut ^I32 offset 0]
+  (if (or (<= area 0) (<= tile 0)) (do (cells-push out 0) (cells-push out 0) (cells-push out 0) (return 0)))
+  (if (== mode 0) (do (set size area) (set step 0)))
+  (if (== mode 1) (set offset (be-scale (- area tile) 1 2)))
+  (if (== mode 2) (do (set size (bg-rounded tile area)) (set step size)))
+  (if (== mode 3)
+   (let [^I32 n (quot area tile)]
+    (if (== n 0) (set size 0)
+     (do (set offset (quot (- area (* n tile)) (+ n 1))) (set step (+ tile offset))))))
+  (cells-push out size) (cells-push out step) (cells-push out offset)) (return 0))
+(defn ^I32 be-piece [^I32 id ^I32 iw ^I32 ih ^I32 cx ^I32 cy ^I32 cw ^I32 ch ^I32 x ^I32 y ^I32 w ^I32 h ^I32 tw ^I32 th ^I32 rx ^I32 ry ^:mut ^Cells tape]
+ (if (or (or (<= cw 0) (<= ch 0)) (or (<= w 0) (<= h 0))) (return 0))
+ (let [^Cells axes (new-cells)]
+  (be-axis w tw rx axes) (be-axis h th ry axes)
+  (if (or (<= (cells-at axes 0) 0) (<= (cells-at axes 3) 0)) (return 0))
+  (let [^:mut ^I32 px x ^:mut ^I32 py y ^:mut ^I32 pw w ^:mut ^I32 ph h
+        ^I32 ox (lu-add x (cells-at axes 2)) ^I32 oy (lu-add y (cells-at axes 5))]
+    (if (== rx 3) (do (set px ox) (set pw (+ (* (- (quot w tw) 1) (cells-at axes 1)) tw))))
+    (if (== ry 3) (do (set py oy) (set ph (+ (* (- (quot h th) 1) (cells-at axes 4)) th))))
+    (dl-put-crop-tile tape id px py pw ph (cells-at axes 0) (cells-at axes 3) (cells-at axes 1) (cells-at axes 4) ox oy iw ih cx cy cw ch))) (return 1))
+(defn ^:pub ^I32 be-paint-sized [^Cells data ^I32 at ^I32 bx ^I32 by ^I32 bw ^I32 bh ^I32 source-width ^I32 source-height ^:mut ^Cells tape]
+ (let [^Cells natural (new-cells) ^Cells slice (new-cells) ^Cells used (new-cells) ^Cells outset (new-cells)
+       ^:mut ^I32 i 0]
+  (while (< i 4)
+   (let [^I32 border (cells-at data (+ at 46 i)) ^I32 o (be-used data (+ at 34 (* i 3)) 0 border 0)]
+    (cells-push outset o) (set i (+ i 1))))
+  (let [^I32 x (lu-sub bx (cells-at outset 3)) ^I32 y (lu-sub by (cells-at outset 0))
+        ^I32 w (lu-add bw (lu-add (cells-at outset 1) (cells-at outset 3)))
+        ^I32 h (lu-add bh (lu-add (cells-at outset 0) (cells-at outset 2)))]
+   (let [^:mut ^I32 default-width w ^:mut ^I32 default-height h]
+    (if (> source-width 0) (set default-width (lu-add source-width (lu-add (cells-at outset 1) (cells-at outset 3)))))
+    (if (> source-height 0) (set default-height (lu-add source-height (lu-add (cells-at outset 0) (cells-at outset 2)))))
+   (cells-push natural (bg-size (cells-at data (+ at 2)) (cells-at data (+ at 3)) (cells-at data (+ at 4)) (cells-at data (+ at 5)) default-width default-height (bg-auto) 0 (bg-auto) 0 0))
+   (cells-push natural (bg-size (cells-at data (+ at 2)) (cells-at data (+ at 3)) (cells-at data (+ at 4)) (cells-at data (+ at 5)) default-width default-height (bg-auto) 0 (bg-auto) 0 1)))
+   (let [^I32 iw (cells-at natural 0) ^I32 ih (cells-at natural 1) ^:mut ^I32 side 0]
+    (if (or (<= iw 0) (<= ih 0)) (return 0))
+    (while (< side 4)
+     (let [^:mut ^I32 source ih ^:mut ^I32 basis h ^:mut ^I32 intrinsic (cells-at data (+ at 3))
+           ^I32 border (cells-at data (+ at 46 side))]
+      (if (== (rem side 2) 1) (do (set source iw) (set basis w) (set intrinsic (cells-at data (+ at 2)))))
+      (let [^I32 cut (be-slice data (+ at 10 (* side 3)) source) ^:mut ^I32 automatic border]
+       (if (>= intrinsic 0) (set automatic cut))
+       (cells-push slice cut) (cells-push used (be-used data (+ at 22 (* side 3)) basis border automatic)))
+      (set side (+ side 1))))
+    (let [^I64 hs (+ (i64 (cells-at used 1)) (i64 (cells-at used 3))) ^I64 vs (+ (i64 (cells-at used 0)) (i64 (cells-at used 2)))
+          ^:mut ^I64 numerator (i64 1) ^:mut ^I64 denominator (i64 1)]
+     ;; A single factor shrinks all four widths, not each axis separately.
+     (if (> hs (i64 w)) (do (set numerator (i64 w)) (set denominator hs)))
+     (if (> vs (i64 h)) (if (< (* (i64 h) denominator) (* numerator vs)) (do (set numerator (i64 h)) (set denominator vs))))
+     (let [^I32 top (be-wide (i64 (cells-at used 0)) numerator denominator) ^I32 right (be-wide (i64 (cells-at used 1)) numerator denominator)
+           ^I32 bottom (be-wide (i64 (cells-at used 2)) numerator denominator) ^I32 left (be-wide (i64 (cells-at used 3)) numerator denominator)
+           ^I32 st (cells-at slice 0) ^I32 sr (cells-at slice 1) ^I32 sb (cells-at slice 2) ^I32 sl (cells-at slice 3)
+           ^:mut ^I32 scw (- iw sl sr) ^:mut ^I32 sch (- ih st sb)
+           ^I32 dw (lu-sub (lu-sub w left) right) ^I32 dh (lu-sub (lu-sub h top) bottom)
+           ^:mut ^I32 tx 1 ^:mut ^I32 sx 1 ^:mut ^I32 ty 1 ^:mut ^I32 sy 1
+           ^:mut ^I32 row 0 ^:mut ^I32 count 0 ^I32 id (cells-at data (+ at 1))]
+      (if (< scw 0) (set scw 0)) (if (< sch 0) (set sch 0))
+      (if (and (> top 0) (> st 0)) (do (set tx top) (set sx st))
+       (if (and (> bottom 0) (> sb 0)) (do (set tx bottom) (set sx sb))))
+      (if (and (> left 0) (> sl 0)) (do (set ty left) (set sy sl))
+       (if (and (> right 0) (> sr 0)) (do (set ty right) (set sy sr))))
+      (while (< row 3)
+       (let [^:mut ^I32 col 0]
+        (while (< col 3)
+         (do (if (or (!= row 1) (or (!= col 1) (== (cells-at data (+ at 7)) 1)))
+           (let [^:mut ^I32 cx 0 ^:mut ^I32 cy 0 ^:mut ^I32 cw sl ^:mut ^I32 ch st
+                 ^:mut ^I32 dx x ^:mut ^I32 dy y ^:mut ^I32 pw left ^:mut ^I32 ph top
+                 ^:mut ^I32 rx 0 ^:mut ^I32 ry 0 ^:mut ^I32 tw 0 ^:mut ^I32 th 0]
+            (if (== col 1) (do (set cx sl) (set cw scw) (set dx (lu-add x left)) (set pw dw) (set rx (cells-at data (+ at 8)))))
+            (if (== col 2) (do (set cx (- iw sr)) (set cw sr) (set dx (lu-add x (- w right))) (set pw right)))
+            (if (== row 1) (do (set cy st) (set ch sch) (set dy (lu-add y top)) (set ph dh) (set ry (cells-at data (+ at 9)))))
+            (if (== row 2) (do (set cy (- ih sb)) (set ch sb) (set dy (lu-add y (- h bottom))) (set ph bottom)))
+            (set tw pw) (set th ph)
+            (if (== col 1) (if (== row 1) (set tw (be-scale cw tx sx)) (if (> ch 0) (set tw (be-scale cw ph ch)))))
+            (if (== row 1) (if (== col 1) (set th (be-scale ch ty sy)) (if (> cw 0) (set th (be-scale ch pw cw)))))
+            (set count (+ count (be-piece id iw ih cx cy cw ch dx dy pw ph tw th rx ry tape)))))
+           (set col (+ col 1))))) (set row (+ row 1))))
+      (return count))))))
+
+(defn ^:pub ^I32 be-paint [^Cells data ^I32 at ^I32 x ^I32 y ^I32 w ^I32 h ^:mut ^Cells tape]
+ (return (be-paint-sized data at x y w h 0 0 tape)))

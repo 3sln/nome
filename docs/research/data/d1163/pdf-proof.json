@@ -1,0 +1,148 @@
+[
+  {
+    "id": "borderimage-vector",
+    "hosts": 4,
+    "sha256": "d238bab28722ef8ebf1b4e7cce68d27fe79e881ee20d883cec0a5ea94b7bb974",
+    "bytes": 24443,
+    "image_xobjects": 0,
+    "vector_forms": 1,
+    "patterns": 33,
+    "regions": [
+      {
+        "mae": 0.0017879786010989108,
+        "ink_diff": 0.016671983837686456
+      },
+      {
+        "mae": 0.006347934903974604,
+        "ink_diff": 0.05879795283852748
+      },
+      {
+        "mae": 0.0053633599336818895,
+        "ink_diff": 0.04966995519767831
+      },
+      {
+        "mae": 0.007213760042372969,
+        "ink_diff": 0.041394019305309004
+      }
+    ],
+    "original_chrome_regions": null
+  },
+  {
+    "id": "borderimage-raster",
+    "hosts": 4,
+    "sha256": "0944d832545196f74f2da4e757aaeeafed1ef6a8e0e3ce6cef1bf8627bf21817",
+    "bytes": 24786,
+    "image_xobjects": 1,
+    "vector_forms": 0,
+    "patterns": 33,
+    "regions": [
+      {
+        "mae": 0.006962542957459443,
+        "ink_diff": 0.06439080589385535
+      },
+      {
+        "mae": 0.009451116945670322,
+        "ink_diff": 0.05453313548139143
+      },
+      {
+        "mae": 0.007055682108937979,
+        "ink_diff": 0.04193561464342776
+      },
+      {
+        "mae": 0.00592478453165938,
+        "ink_diff": 0.023170194329365776
+      }
+    ],
+    "original_chrome_regions": null
+  },
+  {
+    "id": "borderimage-gradients",
+    "hosts": 4,
+    "sha256": "47dcd7f2f2efe274e8fa800833d7c81708e83597e33c6b7d0dc36fdc2da78b90",
+    "bytes": 50127,
+    "image_xobjects": 0,
+    "vector_forms": 4,
+    "patterns": 33,
+    "regions": [
+      {
+        "mae": 0.0029652457514960542,
+        "ink_diff": 0.03018711793501873
+      },
+      {
+        "mae": 0.0012056020044400582,
+        "ink_diff": 0.00502133824595874
+      },
+      {
+        "mae": 0.0035482430459433606,
+        "ink_diff": 0.024639292686595152
+      },
+      {
+        "mae": 0.006378445648598154,
+        "ink_diff": 0.06352568886852102
+      }
+    ],
+    "original_chrome_regions": [
+      {
+        "mae": 0.0029652457514960542,
+        "ink_diff": 0.03018711793501873
+      },
+      {
+        "mae": 0.0012056020044400582,
+        "ink_diff": 0.00502133824595874
+      },
+      {
+        "mae": 0.0035482430459433606,
+        "ink_diff": 0.024639292686595152
+      },
+      {
+        "mae": 0.03526441380956026,
+        "ink_diff": 0.31757172519159255
+      }
+    ]
+  },
+  {
+    "id": "borderimageinput/coordinates",
+    "hosts": 4,
+    "sha256": "488dede2f8a5a7f0a8e51a4c1b50d750f61b3dd6d26a4b9835752ed7c2a0a2ab",
+    "bytes": 21366,
+    "image_xobjects": 0,
+    "vector_forms": 1,
+    "patterns": 24,
+    "regions": [
+      {
+        "mae": 0.0023087932703945778,
+        "ink_diff": 0.015390887100548175
+      },
+      {
+        "mae": 0.0023087932703945778,
+        "ink_diff": 0.015390887100548175
+      },
+      {
+        "mae": 0.0025215444202372306,
+        "ink_diff": 0.014699278596371651
+      }
+    ],
+    "original_chrome_regions": null
+  },
+  {
+    "id": "borderimage-vector-PDF-A-2a-UA",
+    "hosts": 4,
+    "bytes": 29408,
+    "sha256": "8af025c93ead7fb4df8461d802799971a13b88c21f19b18e399739771cf4ad31",
+    "complete_classified_paint": true
+  },
+  {
+    "id": "borderimage-raster-PDF-A-2a-UA",
+    "hosts": 4,
+    "bytes": 29753,
+    "sha256": "5aaae588db98816614d628cdf29cfd950145894c7e739f39f0a3b18389af0c05",
+    "complete_classified_paint": true
+  },
+  {
+    "id": "borderimage-gradients-PDF-A-2a-UA",
+    "hosts": 4,
+    "bytes": 55039,
+    "sha256": "4051b0698da1a9b08054a6eaa7b64d24a557c3a6a73fd775086df611b50b0da0",
+    "complete_classified_paint": true
+  }
+]

@@ -2,6 +2,7 @@
 // source: nome.tablepaint
 
 use crate::nome::blocklayout::*;
+use crate::nome::borderimage::*;
 use crate::nome::boxtree::*;
 use crate::nome::display::*;
 use crate::nome::dlbuild::*;
@@ -103,8 +104,8 @@ pub(crate) fn tp_empty(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
     }
     if el >= 0 {
         if node_at(nodes, el, nf_kind()) == nk_text() {
-            let mut i: i32 = node_at(nodes, el, nf_data());
-            let end: i32 = i + node_at(nodes, el, nf_data_span());
+            let mut i: i32 = node_at(nodes, el, nf_start());
+            let end: i32 = i + node_at(nodes, el, nf_span());
             while i < end {
                 if kw_space(crate::port::cells_at(text, i)) == 0 {
                     return 0;
@@ -500,7 +501,7 @@ pub(crate) fn tp_page_edges(model: &mut crate::port::Cells, xs: &mut crate::port
     }
     return count;
 }
-pub fn tp_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, imgs: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, mut steps: &mut crate::port::Cells, mut colours: &mut crate::port::Cells, mut borders: &mut crate::port::Cells, mut tags: &mut crate::port::Cells) -> i32 {
+pub fn tp_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, imgs: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, mut steps: &mut crate::port::Cells, mut colours: &mut crate::port::Cells, mut borders: &mut crate::port::Cells, mut tags: &mut crate::port::Cells, mut lattice: &mut crate::port::Cells) -> i32 {
     let n: i32 = bx_count(boxes);
     let mut b: i32 = 0;
     let mut has: i32 = 0;
@@ -539,6 +540,12 @@ pub fn tp_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
             let grid: i32 = td_at(model, b, td_grid());
             let kind: i32 = bx_at(boxes, b, bf_inner());
             let collapse: i32 = td_at(model, grid, td_collapse());
+            let image: i32 = be_find(lattice, b);
+            if image >= 0 {
+                if (collapse == 1) || ((kind == it_table_cell()) && ((td_at(model, b, td_hide()) == 1) && (tp_empty(boxes, kids, nodes, text, imgs, b) == 1))) {
+                    crate::port::cells_set(lattice, image + 1, -1);
+                }
+            }
             if kind == it_table_cell() {
                 let cel: i32 = bx_at(boxes, b, bf_el());
                 let row_group: i32 = td_at(model, b, td_group());

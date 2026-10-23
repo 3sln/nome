@@ -80,6 +80,19 @@ public final class Emitloop {
         Paintfill.pfRadii(boxes, nodes, t, rows, sizes, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), root, vw, vh, radii);
         Paintfill.pfImages(boxes, nodes, t, rows, sizes, imgs, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), root, vw, vh, images);
         Paintfill.pfLattices(boxes, t, rows, sizes, bgx, bgl, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), root, vw, vh, lattice);
+        int ba = Borderimage.bePrefix(lattice);
+        while ((ba + Borderimage.beStride()) < nome.Port.cellsLen(lattice)) {
+            int owner = nome.Port.cellsAt(lattice, ba);
+            int side = 0;
+            if (Paintfill.pfHidden(t, rows, nodes, Boxtree.bxAt(boxes, owner, Boxtree.bfEl())) == 1) {
+                nome.Port.cellsSet(lattice, ba + 1, -1);
+            }
+            while (side < 4) {
+                nome.Port.cellsSet(lattice, ba + 46 + side, Dlbuild.bsWidth(borders, owner, side));
+                side += 1;
+            }
+            ba += Borderimage.beStride();
+        }
         if (nome.Port.cellsLen(text) > 0) {
             Tagged.stBuild(boxes, kids, nodes, attrs, text, tags);
         }
@@ -88,7 +101,7 @@ public final class Emitloop {
     }
     public static int epTablePaintInputs(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells imgs, nome.Port.Cells bgx, nome.Port.Cells bgl, nome.Port.Cells placed, nome.Port.Cells texts, nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells images, nome.Port.Cells lattice, nome.Port.Cells index, int root, int vw, int vh, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells tags, nome.Port.Cells frags) {
         epTaggedPaintInputs(boxes, kids, nodes, t, rows, sizes, lens, imgs, bgx, bgl, placed, texts, steps, colours, borders, radii, images, lattice, index, root, vw, vh, attrs, text, tags);
-        if (Tablepaint.tpPaintInputs(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, placed, frags, imgs, root, vw, vh, steps, colours, borders, tags) > 0) {
+        if (Tablepaint.tpPaintInputs(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, placed, frags, imgs, root, vw, vh, steps, colours, borders, tags, lattice) > 0) {
             Dlbuild.dbIndex(steps, placed, texts, index);
         }
         Svgconsumerclip.vcBuild(boxes, kids, t, rows, imgs, borders, placed, frags, images);

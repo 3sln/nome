@@ -89,8 +89,8 @@ public final class Tablepaint {
         }
         if (el >= 0) {
             if (Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkText()) {
-                int i = Dom.nodeAt(nodes, el, Dom.nfData());
-                int end = i + Dom.nodeAt(nodes, el, Dom.nfDataSpan());
+                int i = Dom.nodeAt(nodes, el, Dom.nfStart());
+                int end = i + Dom.nodeAt(nodes, el, Dom.nfSpan());
                 while (i < end) {
                     if (Kwtable.kwSpace(nome.Port.cellsAt(text, i)) == 0) {
                         return 0;
@@ -486,7 +486,7 @@ public final class Tablepaint {
         }
         return count;
     }
-    public static int tpPaintInputs(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells imgs, int root, int vw, int vh, nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells tags) {
+    public static int tpPaintInputs(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells imgs, int root, int vw, int vh, nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells tags, nome.Port.Cells lattice) {
         int n = Boxtree.bxCount(boxes);
         int b = 0;
         int has = 0;
@@ -525,6 +525,12 @@ public final class Tablepaint {
                 int grid = Tabledata.tdAt(model, b, Tabledata.tdGrid());
                 int kind = Boxtree.bxAt(boxes, b, Boxtree.bfInner());
                 int collapse = Tabledata.tdAt(model, grid, Tabledata.tdCollapse());
+                int image = Borderimage.beFind(lattice, b);
+                if (image >= 0) {
+                    if ((collapse == 1) || ((kind == Display.itTableCell()) && ((Tabledata.tdAt(model, b, Tabledata.tdHide()) == 1) && (tpEmpty(boxes, kids, nodes, text, imgs, b) == 1)))) {
+                        nome.Port.cellsSet(lattice, image + 1, -1);
+                    }
+                }
                 if (kind == Display.itTableCell()) {
                     int cel = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
                     int rowGroup = Tabledata.tdAt(model, b, Tabledata.tdGroup());

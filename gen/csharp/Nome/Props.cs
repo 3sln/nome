@@ -1574,4 +1574,22 @@ public static class Props {
     public static int PropPage() {
         return 354;
     }
+    public static int PropBorderImageSource() {
+        return 67;
+    }
+    public static int PropBorderImageSlice() {
+        return 66;
+    }
+    public static int PropBorderImageWidth() {
+        return 68;
+    }
+    public static int PropBorderImageOutset() {
+        return 64;
+    }
+    public static int PropBorderImageRepeat() {
+        return 65;
+    }
+    public static int PropBorder() {
+        return 40;
+    }
 }

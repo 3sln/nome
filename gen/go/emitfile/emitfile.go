@@ -48,8 +48,13 @@ func EfPictureKeys(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Ce
 	i = 0
 	for i < nb {
 		port.CellsPush(keys, port.CellsAt(bg, i*2))
-		port.CellsPush(keys, props.PropBackgroundImage())
-		port.CellsPush(keys, port.CellsAt(bg, (i*2)+1))
+		if port.CellsAt(bg, (i*2)+1) < 0 {
+			port.CellsPush(keys, props.PropBorderImageSource())
+			port.CellsPush(keys, 0)
+		} else {
+			port.CellsPush(keys, props.PropBackgroundImage())
+			port.CellsPush(keys, port.CellsAt(bg, (i*2)+1))
+		}
 		i += 1
 	}
 	return n

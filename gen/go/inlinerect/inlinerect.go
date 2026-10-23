@@ -13,6 +13,7 @@ import (
 	"nome/para"
 	"nome/port"
 	"nome/round"
+	"nome/usedtext"
 )
 
 func irUnder(up *port.Cells, box int32, ancestor int32) int32 {
@@ -112,4 +113,65 @@ func IrPlace(rects *port.Cells, frags *port.Cells, placed *port.Cells, windows *
 		at += 7
 	}
 	return round.RdFpCount(placed)
+}
+
+func IrImageNeeded(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells) int32 {
+	if usedtext.UtDenseLen(rows) == port.CellsLen(rows) {
+		return 0
+	}
+	var b int32 = 0
+	for b < boxtree.BxCount(boxes) {
+		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
+		if (el >= 0) && (boxtree.BxAt(boxes, b, boxtree.BfOuter()) == display.OtInline()) {
+			if (dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement()) && (para.PaAtomicBox(boxes, b) == 0) {
+				if usedtext.UtHasByte(t, rows, el, usedtext.UsBorderImageSource(), 40) == 1 {
+					return 1
+				}
+			}
+		}
+		b += 1
+	}
+	return 0
+}
+
+func IrImageMarker() int32 {
+	return -1163002
+}
+
+func IrImageFinish(rects *port.Cells, boxes *port.Cells, t []byte, rows *port.Cells, stats *port.Cells) int32 {
+	for port.CellsLen(stats) < 4 {
+		port.CellsPush(stats, 0)
+	}
+	port.CellsDrop(stats, 4)
+	var at int32 = 1
+	for (at + 6) < port.CellsLen(rects) {
+		var box int32 = port.CellsAt(rects, at)
+		var el int32 = boxtree.BxAt(boxes, box, boxtree.BfEl())
+		var k int32 = 0
+		if usedtext.UtHasByte(t, rows, el, usedtext.UsBorderImageSource(), 40) == 1 {
+			for k < 7 {
+				port.CellsPush(stats, port.CellsAt(rects, at+k))
+				k += 1
+			}
+		}
+		at += 7
+	}
+	port.CellsPush(stats, IrImageMarker())
+	return 0
+}
+
+func IrImagePlace(stats *port.Cells, frags *port.Cells, placed *port.Cells, windows *port.Cells, mode int32) int32 {
+	var n int32 = port.CellsLen(stats)
+	if n > 4 {
+		if port.CellsAt(stats, n-1) == IrImageMarker() {
+			var rects *port.Cells = port.NewCells()
+			var at int32 = 4
+			for at < (n - 1) {
+				port.CellsPush(rects, port.CellsAt(stats, at))
+				at += 1
+			}
+			IrPlace(rects, frags, placed, windows, mode)
+		}
+	}
+	return 0
 }

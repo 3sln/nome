@@ -45,14 +45,18 @@ func siPrepared(prepared *port.Cells, id int32, w int32, h int32) int32 {
 func SiProject(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells, pd *port.Cells, tape *port.Cells, pictures [][]byte, bgbase int32, prepared *port.Cells) int32 {
 	var at int32 = 0
 	for at < port.CellsLen(tape) {
-		if (displaylist.DlOp(tape, at) == displaylist.DlImage()) || (displaylist.DlOp(tape, at) == displaylist.DlTile()) {
+		if (displaylist.DlOp(tape, at) == displaylist.DlImage()) || ((displaylist.DlOp(tape, at) == displaylist.DlTile()) || (displaylist.DlOp(tape, at) == displaylist.DlCropTile())) {
 			var id int32 = displaylist.DlImageId(tape, at)
 			var w int32 = displaylist.DlImageW(tape, at)
 			var h int32 = displaylist.DlImageH(tape, at)
-			if displaylist.DlOp(tape, at) == displaylist.DlTile() {
+			if (displaylist.DlOp(tape, at) == displaylist.DlTile()) || (displaylist.DlOp(tape, at) == displaylist.DlCropTile()) {
 				id = displaylist.DlTileId(tape, at) + bgbase
 				w = displaylist.DlTileTw(tape, at)
 				h = displaylist.DlTileTh(tape, at)
+				if displaylist.DlOp(tape, at) == displaylist.DlCropTile() {
+					w = displaylist.DlArg(tape, at, 11)
+					h = displaylist.DlArg(tape, at, 12)
+				}
 			}
 			if (id >= 0) && (((id * 3) + 2) < int32(len(pictures))) {
 				var encoded []byte = (pictures)[(id*3)+2]
@@ -446,9 +450,9 @@ func SiVariants(tape *port.Cells, data *port.Cells, rows *port.Cells, prepared *
 	var at int32 = 0
 	var stride int32 = pdfdl.PdImageStride()
 	for at < port.CellsLen(tape) {
-		if (displaylist.DlOp(tape, at) == displaylist.DlImage()) || (displaylist.DlOp(tape, at) == displaylist.DlTile()) {
+		if (displaylist.DlOp(tape, at) == displaylist.DlImage()) || ((displaylist.DlOp(tape, at) == displaylist.DlTile()) || (displaylist.DlOp(tape, at) == displaylist.DlCropTile())) {
 			var id int32 = displaylist.DlImageId(tape, at)
-			if displaylist.DlOp(tape, at) == displaylist.DlTile() {
+			if (displaylist.DlOp(tape, at) == displaylist.DlTile()) || (displaylist.DlOp(tape, at) == displaylist.DlCropTile()) {
 				id = displaylist.DlTileId(tape, at) + bgbase
 			}
 			var base int32 = id * stride
@@ -459,9 +463,13 @@ func SiVariants(tape *port.Cells, data *port.Cells, rows *port.Cells, prepared *
 				var h int32 = displaylist.DlImageH(tape, at)
 				var variant int32 = -1
 				var i int32 = 0
-				if displaylist.DlOp(tape, at) == displaylist.DlTile() {
+				if (displaylist.DlOp(tape, at) == displaylist.DlTile()) || (displaylist.DlOp(tape, at) == displaylist.DlCropTile()) {
 					w = displaylist.DlTileTw(tape, at)
 					h = displaylist.DlTileTh(tape, at)
+					if displaylist.DlOp(tape, at) == displaylist.DlCropTile() {
+						w = displaylist.DlArg(tape, at, 11)
+						h = displaylist.DlArg(tape, at, 12)
+					}
 				}
 				if (w > 0) && (h > 0) {
 					for i < (port.CellsLen(rows) / stride) {
@@ -487,7 +495,7 @@ func SiVariants(tape *port.Cells, data *port.Cells, rows *port.Cells, prepared *
 						}
 					}
 				}
-				if displaylist.DlOp(tape, at) == displaylist.DlTile() {
+				if (displaylist.DlOp(tape, at) == displaylist.DlTile()) || (displaylist.DlOp(tape, at) == displaylist.DlCropTile()) {
 					variant -= bgbase
 				}
 				port.CellsSet(tape, at+2, variant)

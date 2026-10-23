@@ -502,6 +502,24 @@ func SuFill(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *por
 		var start int32 = port.CellsLen(rows)
 		var node int32 = 0
 		var count int32 = 0
+		var borderNodes *port.Cells = port.NewCells()
+		var sr int32 = 0
+		for sr < dom.NodeCount(nodes) {
+			port.CellsPush(borderNodes, 0)
+			sr += 1
+		}
+		sr = 0
+		for sr < computed.SvCount(style) {
+			if computed.SvAt(style, sr, computed.VfProp()) == props.PropBorderImageSource() {
+				var owner int32 = computed.SvAt(style, sr, computed.VfEl())
+				if (owner >= 0) && (owner < dom.NodeCount(nodes)) {
+					if cascadeloop.CwTextLen(cdx, cdb, computed.SvAt(style, sr, computed.VfSheet()), computed.SvAt(style, sr, computed.VfDecl())) > 0 {
+						port.CellsSet(borderNodes, owner, 1)
+					}
+				}
+			}
+			sr += 1
+		}
 		for node < dom.NodeCount(nodes) {
 			if (dom.NodeAt(nodes, node, dom.NfKind()) == dom.NkElement()) && (dom.NodeAt(nodes, node, dom.NfNs()) == dom.NsMathml()) {
 				var field int32 = 0
@@ -526,6 +544,37 @@ func SuFill(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *por
 					port.CellsPush(rows, writer)
 					count += 1
 					field += 1
+				}
+			}
+			if port.CellsAt(borderNodes, node) == 1 {
+				var bs int32 = 0
+				for bs < 5 {
+					var bp int32 = props.PropBorderImageSource()
+					var bw int32 = node
+					if bs == 1 {
+						bp = props.PropBorderImageSlice()
+					}
+					if bs == 2 {
+						bp = props.PropBorderImageWidth()
+					}
+					if bs == 3 {
+						bp = props.PropBorderImageOutset()
+					}
+					if bs == 4 {
+						bp = props.PropBorderImageRepeat()
+					}
+					if SuValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, node, bp, 0, v, info) == 1 {
+						bw = port.CellsAt(info, 0)
+					} else {
+						SuInitialText(bp, v)
+					}
+					port.CellsPush(rows, node)
+					port.CellsPush(rows, 128+bs)
+					port.CellsPush(rows, SuIntern(table, seen, v))
+					port.CellsPush(rows, port.BytesLen(v))
+					port.CellsPush(rows, bw)
+					count += 1
+					bs += 1
 				}
 			}
 			node += 1

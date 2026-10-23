@@ -1,0 +1,27 @@
+    borderimage: vector source url(frame.svg)
+      want "true"
+      got  "false"
+    borderimage: vector source linear-gradient(to right,red,blue)
+      want "true"
+      got  "false"
+    borderimage: vector source radial-gradient(red,blue)
+      want "true"
+      got  "false"
+    borderimage: vector source conic-gradient(red,blue)
+      want "true"
+      got  "false"
+    borderimage: eight regions omit center
+      want "8"
+      got  "0"
+    borderimage: fill adds center
+      want "9"
+      got  "0"
+    borderimage: radius leaves border image square
+      want "true"
+      got  "false"
+    borderimage: shorthand reaches painter
+      want "true"
+      got  "false"
+  engine: 5 of 13 (38.5%)
+exit status 1
+Error while executing task: engine

@@ -38,14 +38,18 @@ pub(crate) fn si_prepared(prepared: &mut crate::port::Cells, id: i32, w: i32, h:
 pub fn si_project(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, tape: &mut crate::port::Cells, pictures: &[&[u8]], bgbase: i32, mut prepared: &mut crate::port::Cells) -> i32 {
     let mut at: i32 = 0;
     while at < crate::port::cells_len(tape) {
-        if (dl_op(tape, at) == dl_image()) || (dl_op(tape, at) == dl_tile()) {
+        if (dl_op(tape, at) == dl_image()) || ((dl_op(tape, at) == dl_tile()) || (dl_op(tape, at) == dl_crop_tile())) {
             let mut id: i32 = dl_image_id(tape, at);
             let mut w: i32 = dl_image_w(tape, at);
             let mut h: i32 = dl_image_h(tape, at);
-            if dl_op(tape, at) == dl_tile() {
+            if (dl_op(tape, at) == dl_tile()) || (dl_op(tape, at) == dl_crop_tile()) {
                 id = dl_tile_id(tape, at) + bgbase;
                 w = dl_tile_tw(tape, at);
                 h = dl_tile_th(tape, at);
+                if dl_op(tape, at) == dl_crop_tile() {
+                    w = dl_arg(tape, at, 11);
+                    h = dl_arg(tape, at, 12);
+                }
             }
             if (id >= 0) && (((id * 3) + 2) < ((pictures).len() as i32)) {
                 let encoded: &[u8] = (pictures)[((id * 3) + 2) as usize];
@@ -432,9 +436,9 @@ pub fn si_variants(mut tape: &mut crate::port::Cells, mut data: &mut crate::port
     let mut at: i32 = 0;
     let stride: i32 = pd_image_stride();
     while at < crate::port::cells_len(tape) {
-        if (dl_op(tape, at) == dl_image()) || (dl_op(tape, at) == dl_tile()) {
+        if (dl_op(tape, at) == dl_image()) || ((dl_op(tape, at) == dl_tile()) || (dl_op(tape, at) == dl_crop_tile())) {
             let mut id: i32 = dl_image_id(tape, at);
-            if dl_op(tape, at) == dl_tile() {
+            if (dl_op(tape, at) == dl_tile()) || (dl_op(tape, at) == dl_crop_tile()) {
                 id = dl_tile_id(tape, at) + bgbase;
             }
             let base: i32 = id * stride;
@@ -445,9 +449,13 @@ pub fn si_variants(mut tape: &mut crate::port::Cells, mut data: &mut crate::port
                 let mut h: i32 = dl_image_h(tape, at);
                 let mut variant: i32 = -1;
                 let mut i: i32 = 0;
-                if dl_op(tape, at) == dl_tile() {
+                if (dl_op(tape, at) == dl_tile()) || (dl_op(tape, at) == dl_crop_tile()) {
                     w = dl_tile_tw(tape, at);
                     h = dl_tile_th(tape, at);
+                    if dl_op(tape, at) == dl_crop_tile() {
+                        w = dl_arg(tape, at, 11);
+                        h = dl_arg(tape, at, 12);
+                    }
                 }
                 if (w > 0) && (h > 0) {
                     while i < (crate::port::cells_len(rows) / stride) {
@@ -473,7 +481,7 @@ pub fn si_variants(mut tape: &mut crate::port::Cells, mut data: &mut crate::port
                         }
                     }
                 }
-                if dl_op(tape, at) == dl_tile() {
+                if (dl_op(tape, at) == dl_tile()) || (dl_op(tape, at) == dl_crop_tile()) {
                     variant -= bgbase;
                 }
                 crate::port::cells_set(tape, at + 2, variant);

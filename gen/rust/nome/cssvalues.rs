@@ -3236,6 +3236,10 @@ pub fn abs_font_size(b: &[u8], toks: &mut crate::port::Cells, from: i32, to: i32
     }
     return fs_mul(parent, 5, 6);
 }
+pub fn math_wide_value(stack: &mut crate::port::Cells) -> i64 {
+    // The evaluator's resolved value before narrowing its numeric scale.
+    return st_v64(stack, 1);
+}
 pub fn math_value(stack: &mut crate::port::Cells) -> i32 {
     // The answer a successful `eval-math` left behind, NARROWED AND
     // CLAMPED TO ITS SORT -- which is the one place a calculation's
