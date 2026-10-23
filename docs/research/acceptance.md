@@ -622,3 +622,35 @@ in each native test host. Self/stored acceptance remain24/24 and all595 ordinary
 PDFs remain byte-identical to the initial driver. The final width controls also
 cover percentage border-box dimensions, clamps, fixed-height visible overflow
 and oversized-word progress; none is inferred from the fixed manual report.
+
+## D1162: WebP image proofs
+
+Three new documents cover VP8L natural sizing and object fitting, VP8 with
+compressed filtered ALPH and backgrounds, and an offset animated first frame.
+Their Chrome 156.0.8078.48 print records are appended; all previous 40 Chrome
+records, authored contracts, thresholds and manual references remain identical.
+The original Chrome155 pin is retained for that original corpus.
+
+The decoder's 69-image oracle has no numerical tolerance: all 1,691,533 pixels,
+including invisible RGB and every alpha value, match libwebp 1.6.0 exactly.
+Lossy reconstruction explicitly selects `dwebp -nofancy`; default fancy chroma
+interpolation is a separate policy. The full atlas has four byte-identical,
+qpdf-valid PDFs and 56 unique pixel-exact RGB/mask planes.
+
+The new sheets exposed a shared PDF background error: a pattern's default-page
+matrix omitted the left margin applied to ordinary stream operations. New
+WebP and PNG engine rows reproduce 24pt instead of 48pt. Passing the existing
+page offset into pattern collection fixes both without host changes. The
+lossy sheet then measures MAE 0.00987/ink 0.1446 under the original thresholds.
+
+The animation sheet's remaining difference is independently observable in
+Chrome's image XObjects: alpha is exact, but 578 straight RGB samples change
+through premultiplication, with the largest errors at very low alpha; opaque
+RGB is exact. Nome's planes match libwebp exactly. All 71 word origins agree
+within 0.138pt horizontally and0.414pt vertically. This sheet alone has a 0.18
+ink bound, retaining default 0.012 MAE and exact page/text checks. Its measured
+MAE/ink is 0.00720/0.1737; the original misplaced background scores 0.2529 and
+is rejected by that same bound. No earlier exception is broadened.
+`data/d1162/chrome-alpha.json` and `acceptance-control.json` retain the plane,
+geometry and negative-control evidence. Full results accompany the final
+sequential `acceptance-check` and `acceptance --verify` records.

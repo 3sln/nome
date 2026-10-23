@@ -839,7 +839,7 @@
     (return (+ (+ (+ area cell) d) 1))))
 
 (defn ^I32 pd-tile [^Cells tape ^I32 at ^I32 height ^Cells images
-                    ^I32 tbase ^I32 page ^:mut ^Cells patterns
+                    ^I32 tbase ^I32 page ^I32 left ^:mut ^Cells patterns
                     ^:mut ^Cells out]
   (comment "One tile as `q /Pattern cs /P3 scn x y w h re f Q`, and its row")
   (comment "in `patterns`: page, picture, cell width and height, the two")
@@ -877,7 +877,9 @@
       (cells-push patterns th)
       (cells-push patterns sx)
       (cells-push patterns sy)
-      (cells-push patterns ox)
+      (comment "8.7.3.1: pattern matrices use default page coordinates; the")
+      (comment "content stream's horizontal page-area translation does not apply.")
+      (cells-push patterns (+ ox left))
       (cells-push patterns (- height (+ oy th)))
       (pd-op1 out 113)
       (pd-n-pattern out)
@@ -1203,7 +1205,7 @@
           (if (== (dl-op tape at) (dl-image))
             (set wrote (+ wrote (pd-image tape at height images out))))
           (if (== (dl-op tape at) (dl-tile))
-            (set wrote (+ wrote (pd-tile tape at height images tbase page
+            (set wrote (+ wrote (pd-tile tape at height images tbase page left
                                          patterns out))))
           (comment "A CLIP IS `q`, ITS PATH, AND `W n` -- 8.5.4's clipping path")
           (comment "operator, which INTERSECTS the current clip with the path, and")

@@ -1,0 +1,134 @@
+;; WebP bounded bit reader and canonical prefix trees. See test/webp/LICENSE.go-image.
+
+;; Arena arguments follow scalar expressions so Rust can evaluate indices
+;; and samples before borrowing the arena for a write or decoder call.
+;; Reader cells: byte position, bit position, sticky fault, exclusive end.
+;; Prefix trees: singleton, 16 counts, 16 offsets, canonical symbols.
+(ns
+ nome.webpbits
+ (:require
+  [nome.lang :refer [I32 Blob Cells]]
+  [nome.port :refer [blob-len blob-u8 cells-len cells-at cells-set cells-push cells-drop]]
+  [kin.lang :refer [defn return let set while if do + - * quot rem < > <= >= == != and or]]))
+(defn ^:pub ^I32 wb-at [^I32 index ^Cells arena] (return (cells-at arena index)))
+(defn
+ ^:pub ^I32 wb-set
+ [^I32 index ^I32 value ^:mut ^Cells arena]
+ (cells-set arena index value)
+ (return 0))
+(defn
+ ^:pub ^I32 wb-push
+ [^I32 value ^:mut ^Cells arena]
+ (cells-push arena value)
+ (return 0))
+(defn
+ ^:pub ^I32 wb-drop
+ [^I32 size ^:mut ^Cells arena]
+ (cells-drop arena size)
+ (return 0))
+(defn
+ ^:pub ^I32 wb-fail
+ [^I32 e ^:mut ^Cells st]
+ (if (== (wb-at 2 st) 0) (wb-set 2 e st))
+ (return 0))
+(defn
+ ^:pub ^I32 wb-pow
+ [^I32 n]
+ (let
+  [^:mut ^I32 v 1 ^:mut ^I32 i 0]
+  (while (< i n) (do (set v (* v 2)) (set i (+ i 1))))
+  (return v)))
+(defn
+ ^:pub ^I32 wb-bits
+ [^Blob src ^I32 n ^:mut ^Cells st]
+ (if (!= (wb-at 2 st) 0) (return 0))
+ (let
+  [^:mut ^I32 value 0 ^:mut ^I32 scale 1 ^:mut ^I32 i 0]
+  (while
+   (< i n)
+   (do
+    (let
+     [^I32 at (wb-at 0 st) ^I32 bit (wb-at 1 st)]
+     (if (>= at (wb-at 3 st)) (do (wb-fail 2 st) (return 0)))
+     (set value (+ value (* scale (rem (quot (blob-u8 src at) (wb-pow bit)) 2))))
+     (if (== bit 7) (do (wb-set 0 (+ at 1) st) (wb-set 1 0 st)) (wb-set 1 (+ bit 1) st)))
+    (set scale (* scale 2))
+    (set i (+ i 1))))
+  (return value)))
+(defn
+ ^:pub ^I32 wb-zero
+ [^I32 n ^:mut ^Cells a]
+ (wb-drop 0 a)
+ (let [^:mut ^I32 i 0] (while (< i n) (do (wb-push 0 a) (set i (+ i 1)))))
+ (return 0))
+(defn
+ ^:pub ^I32 wb-build
+ [^Cells lens ^:mut ^Cells trees ^:mut ^Cells st]
+ (let
+  [^I32 root
+   (cells-len trees)
+   ^I32 n
+   (cells-len lens)
+   ^:mut ^I32 k
+   0
+   ^:mut ^I32 used
+   0
+   ^:mut ^I32 only
+   0
+   ^:mut ^I32 space
+   32768]
+  (while (< k 33) (do (wb-push 0 trees) (set k (+ k 1))))
+  (wb-set root -1 trees)
+  (set k 0)
+  (while
+   (< k n)
+   (do
+    (let
+     [^I32 span (wb-at k lens)]
+     (if (or (< span 0) (> span 15)) (do (wb-fail 1 st) (return root)))
+     (if
+      (> span 0)
+      (let
+       [^I32 count (wb-at (+ root 1 span) trees)]
+       (wb-set (+ root 1 span) (+ count 1) trees)
+       (set space (- space (wb-pow (- 15 span))))
+       (set only k)
+       (set used (+ used 1)))))
+    (set k (+ k 1))))
+  (if (== used 1) (do (wb-set root only trees) (return root)))
+  (if (!= space 0) (do (wb-fail 1 st) (return root)))
+  (set k 1)
+  (while
+   (<= k 15)
+   (do
+    (let [^I32 offset (cells-len trees)] (wb-set (+ root 17 k) offset trees))
+    (let
+     [^:mut ^I32 j 0]
+     (while (< j n) (do (if (== (wb-at j lens) k) (wb-push j trees)) (set j (+ j 1)))))
+    (set k (+ k 1))))
+  (return root)))
+(defn
+ ^:pub ^I32 wb-symbol
+ [^Blob src ^I32 root ^:mut ^Cells st ^Cells trees]
+ (if (!= (wb-at 2 st) 0) (return 0))
+ (let
+  [^I32 single
+   (wb-at root trees)
+   ^:mut ^I32 code
+   0
+   ^:mut ^I32 first
+   0
+   ^:mut ^I32 span
+   1]
+  (if (>= single 0) (return single))
+  (while
+   (<= span 15)
+   (do
+    (set code (+ (* code 2) (wb-bits src 1 st)))
+    (let
+     [^I32 count (wb-at (+ root 1 span) trees)]
+     (if (< (- code first) count) (return (wb-at (+ (wb-at (+ root 17 span) trees) (- code first)) trees)))
+     (set first (* (+ first count) 2)))
+    (set span (+ span 1))))
+  (wb-fail 1 st)
+  (return 0)))

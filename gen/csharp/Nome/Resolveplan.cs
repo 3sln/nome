@@ -179,6 +179,9 @@ public static class Resolveplan {
         nome.Port.BytesDrop(clean, 0);
         RpCopy(clean, nome.Port.BytesBlob(folded), 0, nome.Port.BytesLen(folded));
         n = nome.Port.BytesLen(clean);
+        if ((n == 10) && (nome.Port.BytesAt(clean, 0) == 105) && (nome.Port.BytesAt(clean, 1) == 109) && (nome.Port.BytesAt(clean, 2) == 97) && (nome.Port.BytesAt(clean, 3) == 103) && (nome.Port.BytesAt(clean, 4) == 101) && (nome.Port.BytesAt(clean, 5) == 47) && (nome.Port.BytesAt(clean, 6) == 119) && (nome.Port.BytesAt(clean, 7) == 101) && (nome.Port.BytesAt(clean, 8) == 98) && (nome.Port.BytesAt(clean, 9) == 112)) {
+            return 1;
+        }
         while (i < 2) {
             if (n == RpWordLen(1, i)) {
                 int k = 0;
@@ -515,6 +518,26 @@ public static class Resolveplan {
         return (int) (((((long) px) * ((long) Srcset.SsOne())) + (((long) den) / 2)) / ((long) den));
     }
     public static int RpImage(byte[] b, nome.Port.Cells info, nome.Port.Bytes kind) {
+        if (Webp.WpSignature(b) == 1) {
+            nome.Port.Cells webpinfo = nome.Port.NewCells();
+            int ww = 0;
+            int wh = 0;
+            if (Webp.WpInfo(b, webpinfo) == 0) {
+                ww = nome.Port.CellsAt(webpinfo, 0);
+                wh = nome.Port.CellsAt(webpinfo, 1);
+                nome.Port.BytesPush(kind, 119);
+                nome.Port.BytesPush(kind, 101);
+                nome.Port.BytesPush(kind, 98);
+                nome.Port.BytesPush(kind, 112);
+            }
+            nome.Port.CellsPush(info, ww);
+            nome.Port.CellsPush(info, wh);
+            nome.Port.CellsPush(info, Lu.LuFromPx(ww));
+            nome.Port.CellsPush(info, Lu.LuFromPx(wh));
+            nome.Port.CellsPush(info, ww);
+            nome.Port.CellsPush(info, wh);
+            return 0;
+        }
         if (Cssgradient.CgRead(b, info) == 1) {
             nome.Port.BytesPush(kind, 99);
             nome.Port.BytesPush(kind, 103);
@@ -557,7 +580,7 @@ public static class Resolveplan {
             nome.Port.BytesPush(kind, 103);
             return 1;
         }
-        if ((Pngread.PrSignature(b) == 1) || (Jpeg.JgStart(b) >= 0)) {
+        if ((Webp.WpSignature(b) == 1) || (Pngread.PrSignature(b) == 1) || (Jpeg.JgStart(b) >= 0)) {
             return RpImage(b, info, kind);
         }
         int result = Svgcache.ScRead(cache, identity, @base, mode, b, info);

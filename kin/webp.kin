@@ -1,0 +1,331 @@
+;; WebP RIFF/VP8X container, ALPH and the first ANMF canvas.
+;; https://developers.google.com/speed/webp/docs/riff_container
+
+;; info slots: canvas W/H, frame x/y/W/H, codec (1 VP8L, 2 VP8), payload
+;; start/end, ALPH start/end (-1 absent), ANIM RGBA hint, animated, no-blend.
+;; The canvas starts transparent, as in libwebp's first-frame decoder.
+;; RIFF metadata is skipped without changing pixel samples.
+(ns
+ nome.webp
+ (:require
+  [nome.lang :refer [I32 I64 Blob Cells new-cells i32 i64]]
+  [nome.port :refer [blob-len blob-u8 cells-len cells-at cells-set cells-push cells-drop]]
+  [nome.webplossless :refer [wl-decode]]
+  [nome.webpvp8 :refer [vv-decode]]
+  [kin.lang :refer [defn return let set while if do + - * quot rem < > <= >= == != and or bit-and]]
+  [nome.webpbits :refer [wb-at wb-set wb-push wb-drop]]))
+(defn
+ ^I32 wp-le
+ [^Blob src ^I32 at ^I32 count]
+ (let
+  [^:mut ^I32 v 0 ^:mut ^I32 scale 1 ^:mut ^I32 i 0]
+  (while
+   (< i count)
+   (do
+    (set v (+ v (* (blob-u8 src (+ at i)) scale)))
+    (if (< i (- count 1)) (set scale (* scale 256)))
+    (set i (+ i 1))))
+  (return v)))
+(defn
+ ^I32 wp-tag
+ [^Blob src ^I32 at ^I32 a ^I32 b ^I32 c ^I32 d]
+ (if (> (+ at 4) (blob-len src)) (return 0))
+ (if
+  (and
+   (== (blob-u8 src at) a)
+   (== (blob-u8 src (+ at 1)) b)
+   (== (blob-u8 src (+ at 2)) c)
+   (== (blob-u8 src (+ at 3)) d))
+  (return 1))
+ (return 0))
+(defn
+ ^:pub ^I32 wp-signature
+ [^Blob src]
+ (if (< (blob-len src) 20) (return 0))
+ (if (and (== (wp-tag src 0 82 73 70 70) 1) (== (wp-tag src 8 87 69 66 80) 1)) (return 1))
+ (return 0))
+(defn
+ ^I32 wp-span
+ [^Blob src ^I32 at ^I32 end]
+ (if (or (< at 0) (> at (- end 8)) (> end (blob-len src))) (return -1))
+ (if (> (blob-u8 src (+ at 7)) 127) (return -1))
+ (let
+  [^I32 n (wp-le src (+ at 4) 4)]
+  (if (> n (- end at 8)) (return -1))
+  (if (> (rem n 2) (- end at 8 n)) (return -1))
+  (return n)))
+(defn
+ ^:pub ^I32 wp-info
+ [^Blob src ^:mut ^Cells info]
+ (wb-drop 0 info)
+ (if (== (wp-signature src) 0) (return 1))
+ (if (> (blob-u8 src 7) 127) (return 1))
+ (let
+  [^I32 size
+   (wp-le src 4 4)
+   ^:mut ^I32 p
+   12
+   ^:mut ^I32 end
+   0
+   ^:mut ^I32 extended
+   0
+   ^:mut ^I32 animated
+   0
+   ^:mut ^I32 found
+   0
+   ^:mut ^I32 canvasw
+   0
+   ^:mut ^I32 canvash
+   0
+   ^:mut ^I32 frames
+   0
+   ^:mut ^I32 i
+   0
+   ^:mut ^I32 frameend
+   0
+   ^:mut ^I32 afterframe
+   0]
+  (if (or (< size 12) (> size (- (blob-len src) 8))) (return 1))
+  (set end (+ size 8))
+  (while (< i 17) (do (wb-push 0 info) (set i (+ i 1))))
+  (wb-set 9 -1 info)
+  (while
+   (< p end)
+   (do
+    (let
+     [^I32 span (wp-span src p end) ^:mut ^I32 advance 0]
+     (if (< span 0) (do (wb-drop 0 info) (return 1)))
+     (set advance (+ p 8 span (rem span 2)))
+     (if (and (> frameend 0) (> advance frameend)) (do (wb-drop 0 info) (return 1)))
+     (if
+      (== (wp-tag src p 86 80 56 88) 1)
+      (do
+       (if (or (!= p 12) (< span 10) (!= extended 0)) (do (wb-drop 0 info) (return 1)))
+       (let [^I32 flags (blob-u8 src (+ p 8))] (set animated (quot (bit-and flags 2) 2)))
+       (set extended 1)
+       (set canvasw (+ 1 (wp-le src (+ p 12) 3)))
+       (set canvash (+ 1 (wp-le src (+ p 15) 3)))
+       (wb-set 0 canvasw info)
+       (wb-set 1 canvash info)
+       (wb-set 15 animated info)))
+     (if
+      (and (== animated 1) (== (wp-tag src p 65 78 73 77) 1))
+      (do
+       (if (!= span 6) (do (wb-drop 0 info) (return 1)))
+       (wb-set 11 (blob-u8 src (+ p 10)) info)
+       (wb-set 12 (blob-u8 src (+ p 9)) info)
+       (wb-set 13 (blob-u8 src (+ p 8)) info)
+       (wb-set 14 (blob-u8 src (+ p 11)) info)))
+     (if
+      (and (== animated 1) (== (wp-tag src p 65 78 77 70) 1))
+      (do
+       (if (or (< span 16) (> frameend 0)) (do (wb-drop 0 info) (return 1)))
+       (set frames (+ frames 1))
+       (if
+        (== frames 1)
+        (let
+         [^I32 x
+          (* 2 (wp-le src (+ p 8) 3))
+          ^I32 y
+          (* 2 (wp-le src (+ p 11) 3))
+          ^I32 w
+          (+ 1 (wp-le src (+ p 14) 3))
+          ^I32 h
+          (+ 1 (wp-le src (+ p 17) 3))
+          ^I32 flags
+          (blob-u8 src (+ p 23))]
+         (if (or (> x (- canvasw w)) (> y (- canvash h))) (do (wb-drop 0 info) (return 1)))
+         (wb-set 2 x info)
+         (wb-set 3 y info)
+         (wb-set 4 w info)
+         (wb-set 5 h info)
+         (wb-set 16 (quot (bit-and flags 2) 2) info)
+         (set frameend (+ p 8 span))
+         (set afterframe advance)
+         (set advance (+ p 24))))))
+     (if
+      (and (== found 0) (or (== animated 0) (and (== frames 1) (> frameend 0))))
+      (do
+       (if
+        (== (wp-tag src p 65 76 80 72) 1)
+        (do
+         (if (or (< span 1) (>= (wb-at 9 info) 0)) (do (wb-drop 0 info) (return 1)))
+         (wb-set 9 (+ p 8) info)
+         (wb-set 10 (+ p 8 span) info)))
+       (if
+        (or (== (wp-tag src p 86 80 56 76) 1) (== (wp-tag src p 86 80 56 32) 1))
+        (let
+         [^:mut ^I32 w
+          0
+          ^:mut ^I32 h
+          0
+          ^:mut ^I32 codec
+          2
+          ^:mut ^I32 start
+          (+ p 8)]
+         (if
+          (== (wp-tag src p 86 80 56 76) 1)
+          (do
+           (if
+            (or (< span 5) (!= (blob-u8 src start) 47) (!= (bit-and (blob-u8 src (+ start 4)) 224) 0))
+            (do (wb-drop 0 info) (return 1)))
+           (set codec 1)
+           (set w (+ 1 (bit-and (wp-le src (+ start 1) 2) 16383)))
+           (set h (+ 1 (bit-and (quot (wp-le src (+ start 2) 3) 64) 16383)))
+           (set start (+ start 5)))
+          (do
+           (if (< span 10) (do (wb-drop 0 info) (return 1)))
+           (set w (bit-and (wp-le src (+ start 6) 2) 16383))
+           (set h (bit-and (wp-le src (+ start 8) 2) 16383))))
+         (if
+          (== animated 1)
+          (if (or (!= w (wb-at 4 info)) (!= h (wb-at 5 info))) (do (wb-drop 0 info) (return 1)))
+          (do
+           (wb-set 4 w info)
+           (wb-set 5 h info)
+           (if
+            (== extended 1)
+            (if (or (!= w canvasw) (!= h canvash)) (do (wb-drop 0 info) (return 1)))
+            (do (wb-set 0 w info) (wb-set 1 h info)))))
+         (wb-set 6 codec info)
+         (wb-set 7 start info)
+         (wb-set 8 (+ p 8 span) info)
+         (set found 1)))))
+     (set p advance)
+     (if (and (> frameend 0) (== p frameend)) (do (set p afterframe) (set frameend 0))))))
+  (if
+   (or
+    (== found 0)
+    (<= (wb-at 0 info) 0)
+    (<= (wb-at 1 info) 0)
+    (> (wb-at 0 info) (quot 4194304 (wb-at 1 info))))
+   (do (wb-drop 0 info) (return 3)))
+  (return 0)))
+(defn
+ ^:pub ^I32 wp-unfilter
+ [^I32 w ^I32 filter ^:mut ^Cells alpha]
+ (let
+  [^:mut ^I32 i 0]
+  (while
+   (< i (cells-len alpha))
+   (do
+    (let
+     [^I32 x (rem i w) ^I32 y (quot i w) ^:mut ^I32 pred 0]
+     (if
+      (> filter 0)
+      (if
+       (== y 0)
+       (if (> x 0) (set pred (wb-at (- i 1) alpha)))
+       (if
+        (== x 0)
+        (set pred (wb-at (- i w) alpha))
+        (if
+         (== filter 1)
+         (set pred (wb-at (- i 1) alpha))
+         (if
+          (== filter 2)
+          (set pred (wb-at (- i w) alpha))
+          (do
+           (set pred (- (+ (wb-at (- i 1) alpha) (wb-at (- i w) alpha)) (wb-at (- i w 1) alpha)))
+           (if (< pred 0) (set pred 0))
+           (if (> pred 255) (set pred 255))))))))
+     (wb-set i (rem (+ (wb-at i alpha) pred) 256) alpha))
+    (set i (+ i 1)))))
+ (return 0))
+(defn
+ ^I32 wp-alpha
+ [^Blob src ^I32 at ^I32 end ^I32 w ^I32 h ^:mut ^Cells alpha]
+ (if (or (< at 0) (>= at end) (> end (blob-len src))) (return 1))
+ (let
+  [^I32 flags
+   (blob-u8 src at)
+   ^I32 compression
+   (bit-and flags 3)
+   ^I32 filter
+   (rem (quot flags 4) 4)
+   ^:mut ^I32 i
+   0
+   ^I32 n
+   (* w h)]
+  (if (> compression 1) (return 1))
+  (if
+   (== compression 0)
+   (do
+    (if (!= n (- end at 1)) (return 1))
+    (while (< i n) (do (wb-push (blob-u8 src (+ at 1 i)) alpha) (set i (+ i 1)))))
+   (let
+    [^Cells rgba (new-cells) ^I32 fault (wl-decode src (+ at 1) end w h rgba)]
+    (if (!= fault 0) (return fault))
+    (while (< i n) (do (wb-push (wb-at (+ (* i 4) 1) rgba) alpha) (set i (+ i 1))))))
+  (wp-unfilter w filter alpha))
+ (return 0))
+(defn
+ ^:pub ^I32 wp-decode
+ [^Blob src ^:mut ^Cells pix ^:mut ^Cells info]
+ (wb-drop 0 pix)
+ (let [^I32 header (wp-info src info)] (if (!= header 0) (return header)))
+ (let
+  [^I32 w
+   (wb-at 4 info)
+   ^I32 h
+   (wb-at 5 info)
+   ^I32 at
+   (wb-at 7 info)
+   ^I32 end
+   (wb-at 8 info)
+   ^:mut ^I32 fault
+   0
+   ^Cells frame
+   (new-cells)
+   ^Cells alpha
+   (new-cells)]
+  (if
+   (== (wb-at 6 info) 1)
+   (set fault (wl-decode src at end w h frame))
+   (set fault (vv-decode src at end frame)))
+  (if (!= fault 0) (return fault))
+  (if
+   (>= (wb-at 9 info) 0)
+   (do
+    (if (!= (wb-at 6 info) 2) (return 1))
+    (set fault (wp-alpha src (wb-at 9 info) (wb-at 10 info) w h alpha))
+    (if (!= fault 0) (return fault))
+    (let
+     [^:mut ^I32 i 0]
+     (while (< i (* w h)) (do (wb-set (+ (* i 4) 3) (wb-at i alpha) frame) (set i (+ i 1)))))))
+  (if
+   (== (wb-at 15 info) 0)
+   (let
+    [^:mut ^I32 i 0]
+    (while (< i (cells-len frame)) (do (wb-push (wb-at i frame) pix) (set i (+ i 1)))))
+   (let
+    [^I32 cw
+     (wb-at 0 info)
+     ^I32 ch
+     (wb-at 1 info)
+     ^I32 left
+     (wb-at 2 info)
+     ^I32 top
+     (wb-at 3 info)
+     ^:mut ^I32 fillpos
+     0
+     ^:mut ^I32 framepos
+     0]
+    (while (< fillpos (* cw ch 4)) (do (wb-push 0 pix) (set fillpos (+ fillpos 1))))
+    (while
+     (< framepos (* w h 4))
+     (do
+      (let
+       [^I32 pixel
+        (quot framepos 4)
+        ^I32 channel
+        (rem framepos 4)
+        ^I32 x
+        (rem pixel w)
+        ^I32 y
+        (quot pixel w)
+        ^I32 value
+        (wb-at framepos frame)]
+       (wb-set (+ (* (+ (* (+ top y) cw) left x) 4) channel) value pix))
+      (set framepos (+ framepos 1))))))
+  (return 0)))

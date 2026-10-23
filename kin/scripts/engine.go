@@ -10720,6 +10720,51 @@ func main() {
 
     }
 
+
+    // D1162, WebP container dimensions and PDF route: RIFF/VP8L spec.
+    {
+        cfg:=nomeapi.NewConfig();cfg.BaseURL="https://webp.test/"
+        cfg.Resolver("https",func(u string)resources.Outcome{
+            if strings.HasSuffix(u,"a.ttf"){return resources.Outcome{Kind:resources.Found,Bytes:realFont}}
+            b,e:=os.ReadFile(filepath.Join(os.Args[1],"..","webp",filepath.Base(u)));if e!=nil{return resources.Outcome{Kind:resources.Absent}};return resources.Outcome{Kind:resources.Found,Bytes:b}
+        })
+        eng:=nomeapi.New(cfg)
+        for _,name:=range []string{"lossless","lossless-fast","lossy"}{
+            d:=eng.Expand(`<img id=w src="`+name+`.webp" alt="WebP sample">`);d.Resolve(eng)
+            w,h,ok:=d.ImageOf(byID(d,"w"));check("webp: intrinsic dimensions "+name,fmt.Sprintf("%d %d %v",w,h,ok),"17 11 true")
+            pdf:=inflated(eng.Render(`<style>@page{size:200px 200px;margin:0}body{margin:0}</style><img src="`+name+`.webp">`,nomeapi.Medium{Inline:200*64,FirstRoom:200*64,NextRoom:200*64}))
+            check("webp: image XObject "+name,fmt.Sprint(bytes.Contains(pdf,[]byte("/Subtype /Image"))),"true")
+            check("webp: alpha soft mask "+name,fmt.Sprint(bytes.Contains(pdf,[]byte("/SMask"))),"true")
+        }
+        for _,name:=range []string{"animated-offset-blend0","animated-offset-blend2"}{
+            d:=eng.Expand(`<img id=w src="`+name+`.webp">`);d.Resolve(eng)
+            w,h,ok:=d.ImageOf(byID(d,"w"));check("webp: animated first canvas "+name,fmt.Sprintf("%d %d %v",w,h,ok),"23 19 true")
+        }
+        renderWebp:=func(css,body string)[]byte{return inflated(eng.Render(`<html lang=en><title>WebP</title><style>`+fontCSS+`body{font:16px A;margin:0}`+css+`</style>`+body,nomeapi.Medium{Inline:240*64,FirstRoom:200*64,NextRoom:200*64}))}
+        check("webp: background uses the common image painter",fmt.Sprint(bytes.Contains(renderWebp(`div{width:100px;height:100px;background:url(lossless.webp) no-repeat}`,`<div></div>`),[]byte("/Subtype /Image"))),"true")
+        typed:=eng.Expand(`<style>div{width:100px;height:100px;background-image:image-set("lossless.webp" type("image/webp") 1x)}</style><div></div>`);typed.Resolve(eng)
+        check("webp: image-set MIME type is admitted",fmt.Sprint(bytes.Contains(inflated(eng.Emit(eng.Project(typed,nomeapi.Medium{Inline:240*64,FirstRoom:200*64,NextRoom:200*64}),typed)),[]byte("/Subtype /Image"))),"true")
+        geometry:=eng.Expand(`<style>body{margin:0}img{display:block;width:100px;height:100px;object-fit:contain;object-position:right bottom}</style><img src=lossless.webp>`);geometry.Resolve(eng)
+        projected:=eng.Project(geometry,nomeapi.Medium{Inline:240*64,FirstRoom:200*64,NextRoom:200*64});tape:=port.NewCells();projected.DisplayList(eng,geometry,0,tape)
+        dims:="missing";for at:=int32(0);at<port.CellsLen(tape);at=displaylist.DlNext(tape,at){if displaylist.DlOp(tape,at)==displaylist.DlImage(){dims=fmt.Sprintf("%d %d %d %d",displaylist.DlImageX(tape,at),displaylist.DlImageY(tape,at),displaylist.DlImageW(tape,at),displaylist.DlImageH(tape,at))}}
+        check("webp: contain keeps 17:11 ratio and bottom alignment",dims,"0 2259 6400 4141")
+
+        // ISO32000-1 8.7.3.1: a tiling pattern's Matrix maps to default page
+        // coordinates. CSS 100px box, 68px tile, right edge: 32px+32px=64px=48pt.
+        for _,source:=range []string{"lossless.webp","rgba.png"}{
+            backgroundPDF:=renderWebp(`@page{size:200px 200px;margin:32px}div{width:100px;height:100px;background:url(`+source+`) no-repeat right bottom;background-size:68px 44px}`,`<div></div>`)
+            matrix:=regexp.MustCompile(`/Matrix\s*\[\s*1\s+0\s+0\s+1\s+([-0-9.]+)`).FindSubmatch(backgroundPDF)
+            got:="missing";if len(matrix)>1{got=string(matrix[1])}
+            check("webp: background page offset "+source,got,"48")
+        }
+        check("webp: opaque pixels need no soft mask",fmt.Sprint(bytes.Contains(renderWebp(``, `<img src=lossless-opaque-m6.webp>`),[]byte("/SMask"))),"false")
+        cfg.Setting("pdf-ua","yes");taggedEng:=nomeapi.New(cfg)
+        taggedWebp:=inflated(taggedEng.Render(`<html lang=en><title>WebP alternatives</title><style>`+fontCSS+`body{font:16px A}</style><img src=lossless.webp alt="WebP proof">`,nomeapi.Medium{Inline:240*64,FirstRoom:200*64,NextRoom:200*64}))
+        check("webp: tagged Figure retains its authored alternative",fmt.Sprint(bytes.Contains(taggedWebp,[]byte("/S /Figure"))&&bytes.Contains(taggedWebp,[]byte("/Alt "+pdfWideText("WebP proof")))),"true")
+        cfg.Setting("pdf-ua","no");nomeapi.New(cfg)
+
+    }
+
     // D1156: MathML foundations, production callers before implementation.
     {
         mathFont,err:=os.ReadFile(filepath.Join(os.Args[1],"..","fonts","STIXTwoMath-Regular.ttf"));if err!=nil{panic(err)}

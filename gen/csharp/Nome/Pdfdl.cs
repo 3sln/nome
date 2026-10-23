@@ -771,7 +771,7 @@ public static class Pdfdl {
         }
         return ((area + cell) + d) + 1;
     }
-    internal static int PdTile(nome.Port.Cells tape, int at, int height, nome.Port.Cells images, int tbase, int page, nome.Port.Cells patterns, nome.Port.Cells @out) {
+    internal static int PdTile(nome.Port.Cells tape, int at, int height, nome.Port.Cells images, int tbase, int page, int left, nome.Port.Cells patterns, nome.Port.Cells @out) {
         // One tile as `q /Pattern cs /P3 scn x y w h re f Q`, and its row
         // in `patterns`: page, picture, cell width and height, the two
         // steps, and the first cell's lower-left corner flipped. Answers 1,
@@ -813,7 +813,9 @@ public static class Pdfdl {
         nome.Port.CellsPush(patterns, th);
         nome.Port.CellsPush(patterns, sx);
         nome.Port.CellsPush(patterns, sy);
-        nome.Port.CellsPush(patterns, ox);
+        // 8.7.3.1: pattern matrices use default page coordinates; the
+        // content stream's horizontal page-area translation does not apply.
+        nome.Port.CellsPush(patterns, ox + left);
         nome.Port.CellsPush(patterns, height - (oy + th));
         PdOp1(@out, 113);
         PdNPattern(@out);
@@ -1280,7 +1282,7 @@ public static class Pdfdl {
                 wrote += PdImage(tape, at, height, images, @out);
             }
             if (Displaylist.DlOp(tape, at) == Displaylist.DlTile()) {
-                wrote += PdTile(tape, at, height, images, tbase, page, patterns, @out);
+                wrote += PdTile(tape, at, height, images, tbase, page, left, patterns, @out);
             }
             // A CLIP IS `q`, ITS PATH, AND `W n` -- 8.5.4's clipping path
             // operator, which INTERSECTS the current clip with the path, and

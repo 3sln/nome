@@ -789,7 +789,7 @@ pub(crate) fn pd_lone_step(area: i32, cell: i32, off: i32) -> i32 {
     }
     return ((area + cell) + d) + 1;
 }
-pub(crate) fn pd_tile(tape: &mut crate::port::Cells, at: i32, height: i32, images: &mut crate::port::Cells, tbase: i32, page: i32, mut patterns: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+pub(crate) fn pd_tile(tape: &mut crate::port::Cells, at: i32, height: i32, images: &mut crate::port::Cells, tbase: i32, page: i32, left: i32, mut patterns: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     // One tile as `q /Pattern cs /P3 scn x y w h re f Q`, and its row
     // in `patterns`: page, picture, cell width and height, the two
     // steps, and the first cell's lower-left corner flipped. Answers 1,
@@ -831,7 +831,9 @@ pub(crate) fn pd_tile(tape: &mut crate::port::Cells, at: i32, height: i32, image
     crate::port::cells_push(patterns, th);
     crate::port::cells_push(patterns, sx);
     crate::port::cells_push(patterns, sy);
-    crate::port::cells_push(patterns, ox);
+    // 8.7.3.1: pattern matrices use default page coordinates; the
+    // content stream's horizontal page-area translation does not apply.
+    crate::port::cells_push(patterns, ox + left);
     crate::port::cells_push(patterns, height - (oy + th));
     pd_op1(out, 113);
     pd_n_pattern(out);
@@ -1298,7 +1300,7 @@ pub fn pd_tagged_ops(tape: &mut crate::port::Cells, height: i32, images: &mut cr
             wrote += pd_image(tape, at, height, images, out);
         }
         if dl_op(tape, at) == dl_tile() {
-            wrote += pd_tile(tape, at, height, images, tbase, page, patterns, out);
+            wrote += pd_tile(tape, at, height, images, tbase, page, left, patterns, out);
         }
         // A CLIP IS `q`, ITS PATH, AND `W n` -- 8.5.4's clipping path
         // operator, which INTERSECTS the current clip with the path, and

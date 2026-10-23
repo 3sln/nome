@@ -1,0 +1,84 @@
+{
+  "webp-lossless": {
+    "before": {
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.008421465428276573,
+          "ink_diff": 0.11818855944477273
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": []
+    },
+    "after": {
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.008421465428276573,
+          "ink_diff": 0.11818855944477273
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": []
+    }
+  },
+  "webp-lossy": {
+    "before": {
+      "failures": [
+        "raster"
+      ],
+      "per_page": [
+        {
+          "mae": 0.011548538011695907,
+          "ink_diff": 0.16908181417096949
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": []
+    },
+    "after": {
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.00987423460612315,
+          "ink_diff": 0.14456838597770663
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": []
+    }
+  },
+  "webp-first-frame": {
+    "before": {
+      "failures": [
+        "raster"
+      ],
+      "per_page": [
+        {
+          "mae": 0.010404815961472308,
+          "ink_diff": 0.2528768305203209
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": []
+    },
+    "after": {
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.007196284829721363,
+          "ink_diff": 0.17371447172186552
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": []
+    }
+  },
+  "earlier_corpus": {
+    "documents": 40,
+    "reference_records_unchanged": true,
+    "manifest_entries_unchanged": true,
+    "raster_settings_unchanged": true
+  }
+}

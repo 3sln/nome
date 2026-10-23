@@ -652,6 +652,34 @@ func TestATilePictureIsRebasedAndAnUndrawableOneSkipped(t *testing.T) {
 	port.AssertEq(t, port.CellsAt(patterns, 1), 1, "and the row names picture 1")
 }
 
+func TestBackgroundPatternMatrixIncludesThePageAreaTranslation(t *testing.T) {
+	var tape *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var images *port.Cells = port.NewCells()
+	var patterns *port.Cells = port.NewCells()
+	port.CellsPush(images, 0)
+	port.CellsPush(images, 4)
+	port.CellsPush(images, 10)
+	port.CellsPush(images, 20)
+	port.CellsPush(images, 3)
+	port.CellsPush(images, 0)
+	port.CellsPush(images, pdfdl.PdKindJpeg())
+	port.CellsPush(images, 8)
+	port.CellsPush(images, 0)
+	port.CellsPush(images, 0)
+	port.CellsPush(images, 0)
+	port.CellsPush(images, 0)
+	port.CellsPush(images, 0)
+	displaylist.DlPutTile(tape, 0, 1000, 2000, 3000, 4000, 500, 600, 0, 0, 900, 2300)
+	pdfdl.PdOps(tape, 9000, images, 0, 0, patterns, out, port.NewCells(), port.NewCells(), 2048, port.NewCells())
+	port.AssertEq(t, port.CellsAt(patterns, 6), 2948, "900 content units plus 2048 page-margin units")
+	port.AssertEq(t, port.CellsAt(patterns, 7), 6100, "vertical positioning already uses the page height")
+	port.CellsDrop(patterns, 0)
+	port.CellsDrop(out, 0)
+	pdfdl.PdOps(tape, 9000, images, 0, 0, patterns, out, port.NewCells(), port.NewCells(), 0, port.NewCells())
+	port.AssertEq(t, port.CellsAt(patterns, 6), 900, "zero-margin pattern coordinates remain identical")
+}
+
 func TestALoneAxisStepsPastItsArea(t *testing.T) {
 	var tape *port.Cells = port.NewCells()
 	var out *port.Cells = port.NewCells()

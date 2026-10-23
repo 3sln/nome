@@ -1347,13 +1347,21 @@ are additions rather than rewrites.
   written beside it. Other supported raster formats are decoded and
   re-encoded as `FlateDecode`. A re-encoded JPEG is both slower and
   worse-looking, and a document engine that does it will be noticed.
-  Current integration: PNG, JPEG and the static SVG image subset reach pages through resource resolution
-  and emission (`rp-image`, `ef-image-row`). PNG and GIF have pixel decoders
-  (`nome.pngread`, `nome.gif`); JPEG and packaged JPEG 2000 have header readers
+  Current integration: PNG, JPEG, WebP and the static SVG image subset reach pages through resource resolution
+  and emission (`rp-image`, `ic-image-row`). PNG, GIF and WebP have pixel decoders
+  (`nome.pngread`, `nome.gif`, `nome.webp`); JPEG and packaged JPEG 2000 have header readers
   for pass-through (`nome.jpeg`, `nome.jp2`). GIF palette/alpha emission and
   JPEG 2000 pass-through are tested in the image harness, but neither format
   is connected to the production resolver/emitter. GIF animation is not
-  composited. BMP, TIFF and WebP image decoding remain unimplemented. SVG stays vector through document-local Form XObjects; it has no raster decoder.
+  composited. WebP implements RIFF/VP8X, VP8L transforms/cache/backreferences,
+  VP8 key frames and ALPH filtering/compression in kin; decoded RGB uses
+  `FlateDecode` and nonopaque alpha uses an eight-bit `SMask`. Animated WebP
+  prints its first frame on a transparent canvas at the ANMF offset; the ANIM
+  background is a hint and later frames/timing/disposal are not played.
+  VP8 selects nearest 4:2:0 chroma and libwebp's fixed-point BT.601 rounding
+  (pixel-exact against `dwebp -nofancy`). Decode admission limits and independent
+  Chrome/libwebp evidence are in `docs/research/webp.md` (D1162).
+  BMP and TIFF image decoding remain unimplemented. SVG stays vector through document-local Form XObjects; it has no raster decoder.
 * **Colour**: device and ICC-based spaces, transparency groups, blend modes,
   soft masks.
 * **Structure**: link annotations from `<a href>`, outlines from headings,
@@ -1767,7 +1775,7 @@ the primitives that let it move.
 Font file parsing (`sfnt`, `glyf`, `CFF`, `CFF2`, `GSUB`, `GPOS`, `cmap`,
 `kern`, variable-font axes), shaping, Unicode property tables, segmentation,
 bidi, line breaking, all of CSS parsing and cascade, all of layout, the whole
-box model IR, paint-order resolution, PNG/GIF pixel decoding, JPEG/JP2
+box model IR, paint-order resolution, PNG/GIF/WebP pixel decoding, JPEG/JP2
 header reading, Brotli and WOFF2 reconstruction, PDF image encoding, and the
 PDF object model and writer.
 
@@ -1828,7 +1836,8 @@ allocation. Metadata/private content is ignored after its ranges are checked.
 `Image` is deliberately thin. Hosts retain encoded bytes and attach resource
 handles and immutable parsed SVG arenas at kin-requested keys. Kin reads independent intrinsic dimensions, ratio and density for
 layout, passes JPEG bytes through, and decodes PNG only when its PDF route
-requires pixels. The GIF decoder and JP2 reader are also kin's, with their
+requires pixels. WebP is decoded entirely in kin before its RGB/SMask planes
+are emitted. The GIF decoder and JP2 reader are also kin's, with their
 production callers still open (§2.3). No host codec decides these routes.
 
 ### 5.3 Resource resolution is scheme-dispatched

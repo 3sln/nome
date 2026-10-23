@@ -1,0 +1,625 @@
+;; VP8L lossless bitstream, sections 3--6. All samples are straight RGBA.
+;; Algorithms cross-checked with Go Authors' BSD decoder; LICENSE.go-image.
+
+;; Nested transform/meta images cannot recursively request entropy maps.
+;; The reader has a sticky fault; refusal clears the public pixel arena.
+;; Limits: 4,194,304 pixels, 4096 entropy groups, 4,194,304 tree cells.
+;; Cache hashes multiply in I64 and explicitly reduce modulo2^32 before
+;; dividing; no signed I32 value ever represents the divisor2^31.
+(ns
+ nome.webplossless
+ (:require
+  [nome.lang :refer [I32 I64 Blob Cells new-cells i32 i64]]
+  [nome.port :refer [blob-len blob-u8 cells-len cells-at cells-set cells-push cells-drop]]
+  [nome.webpbits :refer [wb-bits wb-fail wb-pow wb-zero wb-build wb-symbol wb-at wb-set wb-push wb-drop]]
+  [kin.lang :refer [defn defdata return let set while if do + - * quot rem < > <= >= == != and or bit-and]]))
+(defdata
+ wl-distance
+ :emitter
+ kin.lang/flat-array
+ :data
+ [24
+  7
+  23
+  25
+  40
+  6
+  39
+  41
+  22
+  26
+  38
+  42
+  56
+  5
+  55
+  57
+  21
+  27
+  54
+  58
+  37
+  43
+  72
+  4
+  71
+  73
+  20
+  28
+  53
+  59
+  70
+  74
+  36
+  44
+  88
+  69
+  75
+  52
+  60
+  3
+  87
+  89
+  19
+  29
+  86
+  90
+  35
+  45
+  68
+  76
+  85
+  91
+  51
+  61
+  104
+  2
+  103
+  105
+  18
+  30
+  102
+  106
+  34
+  46
+  84
+  92
+  67
+  77
+  101
+  107
+  50
+  62
+  120
+  1
+  119
+  121
+  83
+  93
+  17
+  31
+  100
+  108
+  66
+  78
+  118
+  122
+  33
+  47
+  117
+  123
+  49
+  63
+  99
+  109
+  82
+  94
+  0
+  116
+  124
+  65
+  79
+  16
+  32
+  98
+  110
+  48
+  115
+  125
+  81
+  95
+  64
+  114
+  126
+  97
+  111
+  80
+  113
+  127
+  96
+  112]
+ :accessors
+ {^I32 wl-dist-at [^I32 rt ^I32 i]})
+(defdata
+ wl-order
+ :emitter
+ kin.lang/flat-array
+ :data
+ [17 18 0 1 2 3 4 5 16 6 7 8 9 10 11 12 13 14 15]
+ :accessors
+ {^I32 wl-order-at [^I32 rt ^I32 i]})
+(defn
+ ^I32 wl-tree
+ [^Blob src ^I32 alphabet ^:mut ^Cells st ^:mut ^Cells trees]
+ (let
+  [^Cells lens (new-cells)]
+  (wb-zero alphabet lens)
+  (if
+   (== (wb-bits src 1 st) 1)
+   (let
+    [^I32 n
+     (+ 1 (wb-bits src 1 st))
+     ^I32 width
+     (+ 1 (* 7 (wb-bits src 1 st)))
+     ^I32 first
+     (wb-bits src width st)]
+    (if (>= first alphabet) (do (wb-fail 1 st) (return 0)))
+    (wb-set first 1 lens)
+    (if
+     (== n 2)
+     (let
+      [^I32 second (wb-bits src 8 st)]
+      (if (or (>= second alphabet) (== second first)) (do (wb-fail 1 st) (return 0)))
+      (wb-set second 1 lens))))
+   (let
+    [^Cells cl
+     (new-cells)
+     ^Cells ct
+     (new-cells)
+     ^I32 count
+     (+ 4 (wb-bits src 4 st))
+     ^:mut ^I32 i
+     0]
+    (wb-zero 19 cl)
+    (while (< i count) (do (wb-set (wl-order-at 0 i) (wb-bits src 3 st) cl) (set i (+ i 1))))
+    (let
+     [^I32 root
+      (wb-build cl ct st)
+      ^:mut ^I32 maxsym
+      alphabet
+      ^:mut ^I32 symbol
+      0
+      ^:mut ^I32 prev
+      8]
+     (if
+      (== (wb-bits src 1 st) 1)
+      (let
+       [^I32 bits (+ 2 (* 2 (wb-bits src 3 st)))]
+       (set maxsym (+ 2 (wb-bits src bits st)))
+       (if (> maxsym alphabet) (do (wb-fail 1 st) (return 0)))))
+     (while
+      (and (< symbol alphabet) (> maxsym 0) (== (wb-at 2 st) 0))
+      (do
+       (set maxsym (- maxsym 1))
+       (let
+        [^I32 code (wb-symbol src root st ct)]
+        (if
+         (< code 16)
+         (do (wb-set symbol code lens) (set symbol (+ symbol 1)) (if (> code 0) (set prev code)))
+         (let
+          [^:mut ^I32 extra 2 ^:mut ^I32 offset 3 ^:mut ^I32 value 0]
+          (if (== code 16) (set value prev))
+          (if (== code 17) (set extra 3))
+          (if (== code 18) (do (set extra 7) (set offset 11)))
+          (let
+           [^I32 repeat (+ offset (wb-bits src extra st)) ^:mut ^I32 j 0]
+           (if (> repeat (- alphabet symbol)) (do (wb-fail 1 st) (return 0)))
+           (while
+            (< j repeat)
+            (do (wb-set symbol value lens) (set symbol (+ symbol 1)) (set j (+ j 1)))))))))))))
+  (return (wb-build lens trees st))))
+(defn
+ ^:pub ^I32 wl-param
+ [^Blob src ^I32 symbol ^:mut ^Cells st]
+ (if (< symbol 4) (return (+ symbol 1)))
+ (let [^I32 n (quot (- symbol 2) 2)] (return (+ (* (+ 2 (rem symbol 2)) (wb-pow n)) (wb-bits src n st) 1))))
+(defn
+ ^:pub ^I32 wl-distance-map
+ [^I32 w ^I32 code]
+ (if (> code 120) (return (- code 120)))
+ (if (<= code 0) (return 1))
+ (let
+  [^I32 v (wl-dist-at 0 (- code 1)) ^I32 distance (+ (* (quot v 16) w) (- 8 (rem v 16)))]
+  (if (< distance 1) (return 1))
+  (return distance)))
+(defn ^I32 wl-tiles [^I32 n ^I32 bits] (return (quot (+ n (- (wb-pow bits) 1)) (wb-pow bits))))
+(defn
+ ^I32 wl-copy
+ [^Cells src ^:mut ^Cells dst]
+ (wb-drop 0 dst)
+ (let
+  [^:mut ^I32 i 0]
+  (while (< i (cells-len src)) (do (wb-push (wb-at i src) dst) (set i (+ i 1)))))
+ (return 0))
+(defn
+ ^I32 wl-pixels
+ [^Blob src ^I32 w ^I32 h ^I32 top ^:mut ^Cells st ^:mut ^Cells pix]
+ (if (or (<= w 0) (<= h 0) (> w (quot 4194304 h))) (do (wb-fail 3 st) (return 0)))
+ (let
+  [^:mut ^I32 cachebits
+   0
+   ^Cells cache
+   (new-cells)
+   ^Cells meta
+   (new-cells)
+   ^Cells trees
+   (new-cells)
+   ^Cells roots
+   (new-cells)
+   ^:mut ^I32 metabits
+   0
+   ^:mut ^I32 groups
+   1
+   ^:mut ^I32 g
+   0
+   ^:mut ^I32 i
+   0]
+  (if
+   (== (wb-bits src 1 st) 1)
+   (do
+    (set cachebits (wb-bits src 4 st))
+    (if (or (< cachebits 1) (> cachebits 11)) (do (wb-fail 1 st) (return 0)))
+    (wb-zero (* 4 (wb-pow cachebits)) cache)))
+  (if
+   (== top 1)
+   (if
+    (== (wb-bits src 1 st) 1)
+    (do
+     (set metabits (+ 2 (wb-bits src 3 st)))
+     (wl-pixels src (wl-tiles w metabits) (wl-tiles h metabits) 0 st meta)
+     (while
+      (< i (cells-len meta))
+      (do
+       (let
+        [^I32 index (+ (* (wb-at i meta) 256) (wb-at (+ i 1) meta))]
+        (if (>= index groups) (set groups (+ index 1))))
+       (set i (+ i 4)))))))
+  (if (> groups 4096) (do (wb-fail 3 st) (return 0)))
+  (while
+   (and (< g groups) (== (wb-at 2 st) 0))
+   (do
+    (set i 0)
+    (while
+     (and (< i 5) (== (wb-at 2 st) 0))
+     (do
+      (let
+       [^:mut ^I32 size 256]
+       (if (== i 0) (do (set size 280) (if (> cachebits 0) (set size (+ size (wb-pow cachebits))))))
+       (if (== i 4) (set size 40))
+       (wb-push (wl-tree src size st trees) roots))
+      (set i (+ i 1))))
+    (if (> (cells-len trees) 4194304) (do (wb-fail 3 st) (return 0)))
+    (set g (+ g 1))))
+  (if (!= (wb-at 2 st) 0) (return 0))
+  (wb-drop 0 pix)
+  (let
+   [^I32 total (* w h 4) ^:mut ^I32 cached 0]
+   (while
+    (and (< (cells-len pix) total) (== (wb-at 2 st) 0))
+    (do
+     (let
+      [^I32 p (cells-len pix) ^I32 pos (quot p 4) ^:mut ^I32 group 0]
+      (if
+       (> metabits 0)
+       (let
+        [^I32 tile
+         (*
+          4
+          (+
+           (* (quot (quot pos w) (wb-pow metabits)) (wl-tiles w metabits))
+           (quot (rem pos w) (wb-pow metabits))))]
+        (set group (+ (* (wb-at tile meta) 256) (wb-at (+ tile 1) meta)))))
+      (let
+       [^I32 base (* group 5) ^I32 green (wb-symbol src (wb-at base roots) st trees)]
+       (if
+        (< green 256)
+        (let
+         [^I32 red
+          (wb-symbol src (wb-at (+ base 1) roots) st trees)
+          ^I32 blue
+          (wb-symbol src (wb-at (+ base 2) roots) st trees)
+          ^I32 alpha
+          (wb-symbol src (wb-at (+ base 3) roots) st trees)]
+         (wb-push red pix)
+         (wb-push green pix)
+         (wb-push blue pix)
+         (wb-push alpha pix))
+        (if
+         (< green 280)
+         (let
+          [^I32 length
+           (wl-param src (- green 256) st)
+           ^I32 dsym
+           (wb-symbol src (wb-at (+ base 4) roots) st trees)
+           ^I32 distance
+           (wl-distance-map w (wl-param src dsym st))
+           ^:mut ^I32 q
+           (- p (* 4 distance))
+           ^:mut ^I32 n
+           0]
+          (if (or (< q 0) (> length (quot (- total p) 4))) (do (wb-fail 1 st) (return 0)))
+          (while
+           (< n (* 4 length))
+           (do (let [^I32 v (wb-at q pix)] (wb-push v pix)) (set q (+ q 1)) (set n (+ n 1)))))
+         (do
+          (while
+           (< cached p)
+           (do
+            (let
+             [^I64 argb
+              (+
+               (* (i64 (wb-at (+ cached 3) pix)) 16777216)
+               (* (i64 (wb-at cached pix)) 65536)
+               (* (i64 (wb-at (+ cached 1) pix)) 256)
+               (i64 (wb-at (+ cached 2) pix)))
+              ^I64 hash
+              (rem (* argb 506832829) 4294967296)
+              ^I32 slot
+              (* 4 (i32 (quot hash (quot 4294967296 (i64 (wb-pow cachebits))))))
+              ^:mut ^I32 c
+              0]
+             (while (< c 4) (do (wb-set (+ slot c) (wb-at (+ cached c) pix) cache) (set c (+ c 1)))))
+            (set cached (+ cached 4))))
+          (let
+           [^I32 slot-1 (* (- green 280) 4) ^:mut ^I32 c-2 0]
+           (if (or (< slot-1 0) (>= slot-1 (cells-len cache))) (do (wb-fail 1 st) (return 0)))
+           (while (< c-2 4) (do (wb-push (wb-at (+ slot-1 c-2) cache) pix) (set c-2 (+ c-2 1))))))))))))
+   (return 0))))
+(defn ^I32 wl-clamp [^I32 v] (if (< v 0) (return 0)) (if (> v 255) (return 255)) (return v))
+(defn ^I32 wl-abs [^I32 v] (if (< v 0) (return (- 0 v))) (return v))
+(defn ^I32 wl-signed [^I32 v] (if (> v 127) (return (- v 256))) (return v))
+(defn
+ ^:pub ^I32 wl-predict
+ [^I32 mode ^I32 l ^I32 t ^I32 tl ^I32 tr]
+ (if (== mode 1) (return l))
+ (if (== mode 2) (return t))
+ (if (== mode 3) (return tr))
+ (if (== mode 4) (return tl))
+ (if (== mode 5) (return (quot (+ (quot (+ l tr) 2) t) 2)))
+ (if (== mode 6) (return (quot (+ l tl) 2)))
+ (if (== mode 7) (return (quot (+ l t) 2)))
+ (if (== mode 8) (return (quot (+ tl t) 2)))
+ (if (== mode 9) (return (quot (+ t tr) 2)))
+ (if (== mode 10) (return (quot (+ (quot (+ l tl) 2) (quot (+ t tr) 2)) 2)))
+ (if (== mode 12) (return (wl-clamp (- (+ l t) tl))))
+ (if (== mode 13) (let [^I32 avg (quot (+ l t) 2)] (return (wl-clamp (+ avg (quot (- avg tl) 2))))))
+ (return 0))
+(defn
+ ^I32 wl-inverse
+ [^I32 kind ^I32 w ^I32 h ^I32 bits ^Cells data ^:mut ^Cells pix]
+ (let
+  [^:mut ^I32 p 0 ^:mut ^I32 y 0]
+  (if
+   (== kind 3)
+   (let
+    [^Cells expanded
+     (new-cells)
+     ^I32 packed
+     (wb-pow bits)
+     ^I32 bpp
+     (quot 8 packed)
+     ^I32 mask
+     (- (wb-pow bpp) 1)
+     ^I32 stride
+     (* 4 (wl-tiles w bits))]
+    (while
+     (< y h)
+     (do
+      (let
+       [^:mut ^I32 x 0]
+       (while
+        (< x w)
+        (do
+         (let
+          [^I32 packedat
+           (+ (* y stride) (* 4 (quot x packed)) 1)
+           ^I32 index
+           (rem (quot (wb-at packedat pix) (wb-pow (* (rem x packed) bpp))) (+ mask 1))
+           ^:mut ^I32 c
+           0]
+          (while (< c 4) (do (wb-push (wb-at (+ (* index 4) c) data) expanded) (set c (+ c 1)))))
+         (set x (+ x 1)))))
+      (set y (+ y 1))))
+    (wl-copy expanded pix)
+    (return 0)))
+  (while
+   (< y h)
+   (do
+    (let
+     [^:mut ^I32 x-1 0]
+     (while
+      (< x-1 w)
+      (do
+       (let
+        [^I32 tile (* 4 (+ (* (quot y (wb-pow bits)) (wl-tiles w bits)) (quot x-1 (wb-pow bits))))]
+        (if
+         (== kind 2)
+         (do
+          (wb-set p (rem (+ (wb-at p pix) (wb-at (+ p 1) pix)) 256) pix)
+          (wb-set (+ p 2) (rem (+ (wb-at (+ p 2) pix) (wb-at (+ p 1) pix)) 256) pix)))
+        (if
+         (== kind 1)
+         (let
+          [^I32 green
+           (wl-signed (wb-at (+ p 1) pix))
+           ^I32 gr
+           (wl-signed (wb-at (+ tile 2) data))
+           ^I32 gb
+           (wl-signed (wb-at (+ tile 1) data))
+           ^I32 rb
+           (wl-signed (wb-at tile data))
+           ^I32 r
+           (rem (+ 65536 (wb-at p pix) (quot (+ (* gr green) 65536) 32)) 256)
+           ^I32 b
+           (rem
+            (+
+             65536
+             (wb-at (+ p 2) pix)
+             (quot (+ (* gb green) 65536) 32)
+             (quot (+ (* rb (wl-signed r)) 65536) 32))
+            256)]
+          (wb-set p r pix)
+          (wb-set (+ p 2) b pix)))
+        (if
+         (== kind 0)
+         (let
+          [^:mut ^I32 mode
+           (bit-and (wb-at (+ tile 1) data) 15)
+           ^:mut ^I32 chooseleft
+           0
+           ^:mut ^I32 c-2
+           0]
+          (if (== y 0) (if (== x-1 0) (set mode 0) (set mode 1)))
+          (if (and (> y 0) (== x-1 0)) (set mode 2))
+          (if (> mode 13) (do (wb-zero 0 pix) (return 1)))
+          (if
+           (== mode 11)
+           (let
+            [^:mut ^I32 dl 0 ^:mut ^I32 dt 0]
+            (while
+             (< c-2 4)
+             (do
+              (set
+               dl
+               (+ dl (wl-abs (- (wb-at (+ (- p (* w 4) 4) c-2) pix) (wb-at (+ (- p (* w 4)) c-2) pix)))))
+              (set dt (+ dt (wl-abs (- (wb-at (+ (- p (* w 4) 4) c-2) pix) (wb-at (+ (- p 4) c-2) pix)))))
+              (set c-2 (+ c-2 1))))
+            (if (< dl dt) (set chooseleft 1))
+            (set c-2 0)))
+          (while
+           (< c-2 4)
+           (do
+            (let
+             [^:mut ^I32 pred 0]
+             (if
+              (== mode 0)
+              (if (== c-2 3) (set pred 255))
+              (let
+               [^:mut ^I32 l
+                0
+                ^:mut ^I32 t
+                0
+                ^:mut ^I32 tl
+                0
+                ^:mut ^I32 tr
+                0]
+               (if (> x-1 0) (set l (wb-at (+ (- p 4) c-2) pix)))
+               (if
+                (> y 0)
+                (do
+                 (set t (wb-at (+ (- p (* w 4)) c-2) pix))
+                 (set tr (wb-at (+ (- p (* w 4)) 4 c-2) pix))
+                 (if (> x-1 0) (set tl (wb-at (+ (- p (* w 4) 4) c-2) pix)))))
+               (if
+                (== mode 11)
+                (if (== chooseleft 1) (set pred l) (set pred t))
+                (set pred (wl-predict mode l t tl tr)))))
+             (wb-set (+ p c-2) (rem (+ (wb-at (+ p c-2) pix) pred) 256) pix))
+            (set c-2 (+ c-2 1))))))))
+      (set p (+ p 4))
+      (set x-1 (+ x-1 1)))))
+   (set y (+ y 1))))
+ (return 0))
+(defn
+ ^:pub ^I32 wl-decode
+ [^Blob src ^I32 at ^I32 end ^I32 w ^I32 h ^:mut ^Cells pix]
+ (wb-drop 0 pix)
+ (if (or (< at 0) (> end (blob-len src)) (> at end) (<= w 0) (<= h 0) (> w (quot 4194304 h))) (return 3))
+ (let
+  [^Cells st
+   (new-cells)
+   ^Cells desc
+   (new-cells)
+   ^Cells data
+   (new-cells)
+   ^:mut ^I32 width
+   w
+   ^:mut ^I32 seen
+   0
+   ^:mut ^I32 more
+   1]
+  (wb-push at st)
+  (wb-push 0 st)
+  (wb-push 0 st)
+  (wb-push end st)
+  (while
+   (and (== more 1) (== (wb-at 2 st) 0))
+   (do
+    (set more (wb-bits src 1 st))
+    (if
+     (== more 1)
+     (let
+      [^I32 kind
+       (wb-bits src 2 st)
+       ^:mut ^I32 bits
+       0
+       ^Cells sub
+       (new-cells)
+       ^I32 offset
+       (cells-len data)
+       ^I32 oldwidth
+       width]
+      (if (!= (bit-and seen (wb-pow kind)) 0) (do (wb-fail 1 st) (set more 0)))
+      (set seen (+ seen (wb-pow kind)))
+      (if
+       (< kind 2)
+       (do
+        (set bits (+ 2 (wb-bits src 3 st)))
+        (wl-pixels src (wl-tiles width bits) (wl-tiles h bits) 0 st sub)))
+      (if
+       (== kind 3)
+       (let
+        [^I32 colours (+ 1 (wb-bits src 8 st)) ^:mut ^I32 i 4]
+        (if (<= colours 16) (set bits 1))
+        (if (<= colours 4) (set bits 2))
+        (if (<= colours 2) (set bits 3))
+        (wl-pixels src colours 1 0 st sub)
+        (if
+         (== (wb-at 2 st) 0)
+         (do
+          (while
+           (< i (cells-len sub))
+           (do (wb-set i (rem (+ (wb-at i sub) (wb-at (- i 4) sub)) 256) sub) (set i (+ i 1))))
+          (while (< (cells-len sub) 1024) (wb-push 0 sub))))
+        (set width (wl-tiles width bits))))
+      (wb-push kind desc)
+      (wb-push oldwidth desc)
+      (wb-push bits desc)
+      (wb-push offset desc)
+      (let
+       [^:mut ^I32 j 0]
+       (while (< j (cells-len sub)) (do (wb-push (wb-at j sub) data) (set j (+ j 1)))))))))
+  (if (== (wb-at 2 st) 0) (wl-pixels src width h 1 st pix))
+  (let
+   [^:mut ^I32 d (- (cells-len desc) 4)]
+   (while
+    (and (>= d 0) (== (wb-at 2 st) 0))
+    (do
+     (let
+      [^Cells transform
+       (new-cells)
+       ^I32 start
+       (wb-at (+ d 3) desc)
+       ^:mut ^I32 enddata
+       (cells-len data)
+       ^:mut ^I32 j-1
+       0]
+      (if (< (+ d 4) (cells-len desc)) (set enddata (wb-at (+ d 7) desc)))
+      (while
+       (< j-1 (- enddata start))
+       (do (wb-push (wb-at (+ start j-1) data) transform) (set j-1 (+ j-1 1))))
+      (if
+       (!= (wl-inverse (wb-at d desc) (wb-at (+ d 1) desc) h (wb-at (+ d 2) desc) transform pix) 0)
+       (wb-fail 1 st)))
+     (set d (- d 4)))))
+  (let [^I32 fault (wb-at 2 st)] (if (!= fault 0) (wb-drop 0 pix)) (return fault))))

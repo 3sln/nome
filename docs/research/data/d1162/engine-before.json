@@ -1,0 +1,7 @@
+{
+  "date": "2026-10-23",
+  "rows": {
+    "webp-before": "    webp: intrinsic dimensions lossless\n      want \"17 11 true\"\n      got  \"0 0 false\"\n    webp: image XObject lossless\n      want \"true\"\n      got  \"false\"\n    webp: alpha soft mask lossless\n      want \"true\"\n      got  \"false\"\n    webp: intrinsic dimensions lossless-fast\n      want \"17 11 true\"\n      got  \"0 0 false\"\n    webp: image XObject lossless-fast\n      want \"true\"\n      got  \"false\"\n    webp: alpha soft mask lossless-fast\n      want \"true\"\n      got  \"false\"\n    webp: intrinsic dimensions lossy\n      want \"17 11 true\"\n      got  \"0 0 false\"\n    webp: image XObject lossy\n      want \"true\"\n      got  \"false\"\n    webp: alpha soft mask lossy\n      want \"true\"\n      got  \"false\"\n  engine: 0 of 9 (0.0%)\nexit status 1\nError while executing task: engine\n",
+    "background-before": "    webp: background page offset lossless.webp\n      want \"48\"\n      got  \"24\"\n    webp: background page offset rgba.png\n      want \"48\"\n      got  \"24\"\n  engine: 16 of 18 (88.9%)\nexit status 1\nError while executing task: engine\n"
+  }
+}

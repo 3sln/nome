@@ -26,6 +26,7 @@ import (
 	"nome/svgasset"
 	"nome/svgcache"
 	"nome/tags"
+	"nome/webp"
 	"nome/woff"
 	"nome/woff2"
 )
@@ -216,6 +217,9 @@ func rpReads(b []byte) int32 {
 	port.BytesDrop(clean, 0)
 	RpCopy(clean, port.BytesBlob(folded), 0, port.BytesLen(folded))
 	n = port.BytesLen(clean)
+	if (n == 10) && (port.BytesAt(clean, 0) == 105) && (port.BytesAt(clean, 1) == 109) && (port.BytesAt(clean, 2) == 97) && (port.BytesAt(clean, 3) == 103) && (port.BytesAt(clean, 4) == 101) && (port.BytesAt(clean, 5) == 47) && (port.BytesAt(clean, 6) == 119) && (port.BytesAt(clean, 7) == 101) && (port.BytesAt(clean, 8) == 98) && (port.BytesAt(clean, 9) == 112) {
+		return 1
+	}
 	for i < 2 {
 		if n == rpWordLen(1, i) {
 			var k int32 = 0
@@ -562,6 +566,26 @@ func RpDensity(px int32, den int32) int32 {
 }
 
 func RpImage(b []byte, info *port.Cells, kind *port.Bytes) int32 {
+	if webp.WpSignature(b) == 1 {
+		var webpinfo *port.Cells = port.NewCells()
+		var ww int32 = 0
+		var wh int32 = 0
+		if webp.WpInfo(b, webpinfo) == 0 {
+			ww = port.CellsAt(webpinfo, 0)
+			wh = port.CellsAt(webpinfo, 1)
+			port.BytesPush(kind, 119)
+			port.BytesPush(kind, 101)
+			port.BytesPush(kind, 98)
+			port.BytesPush(kind, 112)
+		}
+		port.CellsPush(info, ww)
+		port.CellsPush(info, wh)
+		port.CellsPush(info, lu.LuFromPx(ww))
+		port.CellsPush(info, lu.LuFromPx(wh))
+		port.CellsPush(info, ww)
+		port.CellsPush(info, wh)
+		return 0
+	}
 	if cssgradient.CgRead(b, info) == 1 {
 		port.BytesPush(kind, 99)
 		port.BytesPush(kind, 103)
@@ -605,7 +629,7 @@ func RpImageCached(b []byte, identity []byte, base []byte, mode int32, cache *po
 		port.BytesPush(kind, 103)
 		return 1
 	}
-	if (pngread.PrSignature(b) == 1) || (jpeg.JgStart(b) >= 0) {
+	if (webp.WpSignature(b) == 1) || (pngread.PrSignature(b) == 1) || (jpeg.JgStart(b) >= 0) {
 		return RpImage(b, info, kind)
 	}
 	var result int32 = svgcache.ScRead(cache, identity, base, mode, b, info)

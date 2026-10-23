@@ -23,6 +23,52 @@ public final class Imagecodec {
             Svgasset.saCopy(asset, 0, nome.Port.cellsLen(asset), data);
             return 1;
         }
+        if (Webp.wpSignature(b) == 1) {
+            nome.Port.Cells rgba = nome.Port.newCells();
+            nome.Port.Cells imageinfo = nome.Port.newCells();
+            nome.Port.Cells rgb = nome.Port.newCells();
+            nome.Port.Cells alpha = nome.Port.newCells();
+            nome.Port.Cells rgbz = nome.Port.newCells();
+            nome.Port.Cells alphaz = nome.Port.newCells();
+            nome.Port.Cells tmp = nome.Port.newCells();
+            nome.Port.Cells state = nome.Port.newCells();
+            nome.Port.Cells head = nome.Port.newCells();
+            nome.Port.Cells prev = nome.Port.newCells();
+            nome.Port.Cells best = nome.Port.newCells();
+            nome.Port.Cells tokens = nome.Port.newCells();
+            int i1 = 0;
+            int hasalpha = 0;
+            if (Webp.wpDecode(b, rgba, imageinfo) != 0) {
+                return 0;
+            }
+            while (i1 < nome.Port.cellsLen(rgba)) {
+                nome.Port.cellsPush(rgb, nome.Port.cellsAt(rgba, i1));
+                nome.Port.cellsPush(rgb, nome.Port.cellsAt(rgba, i1 + 1));
+                nome.Port.cellsPush(rgb, nome.Port.cellsAt(rgba, i1 + 2));
+                nome.Port.cellsPush(alpha, nome.Port.cellsAt(rgba, i1 + 3));
+                if (nome.Port.cellsAt(rgba, i1 + 3) != 255) {
+                    hasalpha = 1;
+                }
+                i1 += 4;
+            }
+            Deflate.dzZlib(rgb, rgbz, tmp, state, head, prev, best, tokens);
+            nome.Port.cellsSet(row, 0, nome.Port.cellsLen(data));
+            nome.Port.cellsSet(row, 1, nome.Port.cellsLen(rgbz));
+            nome.Port.cellsSet(row, 2, nome.Port.cellsAt(imageinfo, 0));
+            nome.Port.cellsSet(row, 3, nome.Port.cellsAt(imageinfo, 1));
+            nome.Port.cellsSet(row, 4, 3);
+            nome.Port.cellsSet(row, 6, Pdfdl.pdKindDecoded());
+            nome.Port.cellsSet(row, 7, 8);
+            Svgasset.saCopy(rgbz, 0, nome.Port.cellsLen(rgbz), data);
+            if (hasalpha == 1) {
+                Deflate.dzZlib(alpha, alphaz, tmp, state, head, prev, best, tokens);
+                nome.Port.cellsSet(row, 10, nome.Port.cellsLen(data));
+                nome.Port.cellsSet(row, 11, nome.Port.cellsLen(alphaz));
+                nome.Port.cellsSet(row, 12, 8);
+                Svgasset.saCopy(alphaz, 0, nome.Port.cellsLen(alphaz), data);
+            }
+            return 1;
+        }
         int k = Kwtable.kwIndex(kind, 0, nome.Port.blobLen(kind), Kwtable.kwtImageKind());
         if (k == 0) {
             nome.Port.cellsSet(row, 0, nome.Port.cellsLen(data));

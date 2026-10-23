@@ -1,0 +1,25 @@
+{
+  "nome": {
+    "rgb_equal": true,
+    "alpha_equal": true,
+    "max_visible_rgb_error": 0,
+    "rgb_changed_samples": 0,
+    "max_alpha_error": 0,
+    "alpha_changed_samples": 0,
+    "pdf_sha256": "bf87d235b9d83b270d2baa0810bf6f79040c8d4f477b840ae553935b570b422d"
+  },
+  "chrome": {
+    "rgb_equal": false,
+    "alpha_equal": true,
+    "max_visible_rgb_error": 239,
+    "rgb_changed_samples": 578,
+    "max_alpha_error": 0,
+    "alpha_changed_samples": 0,
+    "pdf_sha256": "5acee9a15f7455c608dfc0f1f7aa5320a03163e91e0c3787ba366b7b11021af1"
+  },
+  "word_origins": {
+    "count": 71,
+    "max_x_pt": 0.13767899999999145,
+    "max_y_pt": 0.41344799999998827
+  }
+}

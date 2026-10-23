@@ -23,6 +23,52 @@ public static class Imagecodec {
             Svgasset.SaCopy(asset, 0, nome.Port.CellsLen(asset), data);
             return 1;
         }
+        if (Webp.WpSignature(b) == 1) {
+            nome.Port.Cells rgba = nome.Port.NewCells();
+            nome.Port.Cells imageinfo = nome.Port.NewCells();
+            nome.Port.Cells rgb = nome.Port.NewCells();
+            nome.Port.Cells alpha = nome.Port.NewCells();
+            nome.Port.Cells rgbz = nome.Port.NewCells();
+            nome.Port.Cells alphaz = nome.Port.NewCells();
+            nome.Port.Cells tmp = nome.Port.NewCells();
+            nome.Port.Cells state = nome.Port.NewCells();
+            nome.Port.Cells head = nome.Port.NewCells();
+            nome.Port.Cells prev = nome.Port.NewCells();
+            nome.Port.Cells best = nome.Port.NewCells();
+            nome.Port.Cells tokens = nome.Port.NewCells();
+            int i1 = 0;
+            int hasalpha = 0;
+            if (Webp.WpDecode(b, rgba, imageinfo) != 0) {
+                return 0;
+            }
+            while (i1 < nome.Port.CellsLen(rgba)) {
+                nome.Port.CellsPush(rgb, nome.Port.CellsAt(rgba, i1));
+                nome.Port.CellsPush(rgb, nome.Port.CellsAt(rgba, i1 + 1));
+                nome.Port.CellsPush(rgb, nome.Port.CellsAt(rgba, i1 + 2));
+                nome.Port.CellsPush(alpha, nome.Port.CellsAt(rgba, i1 + 3));
+                if (nome.Port.CellsAt(rgba, i1 + 3) != 255) {
+                    hasalpha = 1;
+                }
+                i1 += 4;
+            }
+            Deflate.DzZlib(rgb, rgbz, tmp, state, head, prev, best, tokens);
+            nome.Port.CellsSet(row, 0, nome.Port.CellsLen(data));
+            nome.Port.CellsSet(row, 1, nome.Port.CellsLen(rgbz));
+            nome.Port.CellsSet(row, 2, nome.Port.CellsAt(imageinfo, 0));
+            nome.Port.CellsSet(row, 3, nome.Port.CellsAt(imageinfo, 1));
+            nome.Port.CellsSet(row, 4, 3);
+            nome.Port.CellsSet(row, 6, Pdfdl.PdKindDecoded());
+            nome.Port.CellsSet(row, 7, 8);
+            Svgasset.SaCopy(rgbz, 0, nome.Port.CellsLen(rgbz), data);
+            if (hasalpha == 1) {
+                Deflate.DzZlib(alpha, alphaz, tmp, state, head, prev, best, tokens);
+                nome.Port.CellsSet(row, 10, nome.Port.CellsLen(data));
+                nome.Port.CellsSet(row, 11, nome.Port.CellsLen(alphaz));
+                nome.Port.CellsSet(row, 12, 8);
+                Svgasset.SaCopy(alphaz, 0, nome.Port.CellsLen(alphaz), data);
+            }
+            return 1;
+        }
         int k = Kwtable.KwIndex(kind, 0, nome.Port.BlobLen(kind), Kwtable.KwtImageKind());
         if (k == 0) {
             nome.Port.CellsSet(row, 0, nome.Port.CellsLen(data));

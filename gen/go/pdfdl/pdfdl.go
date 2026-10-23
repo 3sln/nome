@@ -845,7 +845,7 @@ func pdLoneStep(area int32, cell int32, off int32) int32 {
 	return ((area + cell) + d) + 1
 }
 
-func pdTile(tape *port.Cells, at int32, height int32, images *port.Cells, tbase int32, page int32, patterns *port.Cells, out *port.Cells) int32 {
+func pdTile(tape *port.Cells, at int32, height int32, images *port.Cells, tbase int32, page int32, left int32, patterns *port.Cells, out *port.Cells) int32 {
 	// One tile as `q /Pattern cs /P3 scn x y w h re f Q`, and its row
 	// in `patterns`: page, picture, cell width and height, the two
 	// steps, and the first cell's lower-left corner flipped. Answers 1,
@@ -887,7 +887,9 @@ func pdTile(tape *port.Cells, at int32, height int32, images *port.Cells, tbase 
 	port.CellsPush(patterns, th)
 	port.CellsPush(patterns, sx)
 	port.CellsPush(patterns, sy)
-	port.CellsPush(patterns, ox)
+	// 8.7.3.1: pattern matrices use default page coordinates; the
+	// content stream's horizontal page-area translation does not apply.
+	port.CellsPush(patterns, ox+left)
 	port.CellsPush(patterns, height-(oy+th))
 	pdOp1(out, 113)
 	pdNPattern(out)
@@ -1371,7 +1373,7 @@ func PdTaggedOps(tape *port.Cells, height int32, images *port.Cells, tbase int32
 			wrote += pdImage(tape, at, height, images, out)
 		}
 		if displaylist.DlOp(tape, at) == displaylist.DlTile() {
-			wrote += pdTile(tape, at, height, images, tbase, page, patterns, out)
+			wrote += pdTile(tape, at, height, images, tbase, page, left, patterns, out)
 		}
 		// A CLIP IS `q`, ITS PATH, AND `W n` -- 8.5.4's clipping path
 		// operator, which INTERSECTS the current clip with the path, and

@@ -1,0 +1,1024 @@
+{
+  "docs_per_batch": 100,
+  "runs": 11,
+  "before": "/private/tmp/nome-webp-before",
+  "after": "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/6c4cb3e2e1999d02f8d643fb8b2e9f91d471212f",
+  "samples": [
+    {
+      "run": 0,
+      "lang": "go",
+      "variant": "before",
+      "wall_seconds": 1.2706745830364525,
+      "cpu_seconds": 1.1033490000000086,
+      "load_before": [
+        1.63623046875,
+        2.2529296875,
+        2.39208984375
+      ],
+      "stderr": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.0204 docs/wall-s 98.0 pages/wall-s 104.9"
+    },
+    {
+      "run": 0,
+      "lang": "go",
+      "variant": "after",
+      "wall_seconds": 1.3028413751162589,
+      "cpu_seconds": 1.1495709999999995,
+      "load_before": [
+        1.5849609375,
+        2.23193359375,
+        2.3837890625
+      ],
+      "stderr": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.0509 docs/wall-s 95.2 pages/wall-s 101.8"
+    },
+    {
+      "run": 0,
+      "lang": "rust",
+      "variant": "before",
+      "wall_seconds": 0.8048800409305841,
+      "cpu_seconds": 0.5971240000000089,
+      "load_before": [
+        1.5849609375,
+        2.23193359375,
+        2.3837890625
+      ],
+      "stderr": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.5953 docs/cpu-s 168.0 pages/cpu-s 179.7"
+    },
+    {
+      "run": 0,
+      "lang": "rust",
+      "variant": "after",
+      "wall_seconds": 0.8163837920874357,
+      "cpu_seconds": 0.6121460000000023,
+      "load_before": [
+        1.5849609375,
+        2.23193359375,
+        2.3837890625
+      ],
+      "stderr": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.6103 docs/cpu-s 163.9 pages/cpu-s 175.3"
+    },
+    {
+      "run": 1,
+      "lang": "go",
+      "variant": "after",
+      "wall_seconds": 1.1044327919371426,
+      "cpu_seconds": 1.2209430000000046,
+      "load_before": [
+        1.5849609375,
+        2.23193359375,
+        2.3837890625
+      ],
+      "stderr": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.0988 docs/wall-s 91.0 pages/wall-s 97.4"
+    },
+    {
+      "run": 1,
+      "lang": "go",
+      "variant": "before",
+      "wall_seconds": 1.0777219170704484,
+      "cpu_seconds": 1.1804079999999915,
+      "load_before": [
+        1.5849609375,
+        2.23193359375,
+        2.3837890625
+      ],
+      "stderr": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.0724 docs/wall-s 93.3 pages/wall-s 99.8"
+    },
+    {
+      "run": 1,
+      "lang": "rust",
+      "variant": "after",
+      "wall_seconds": 0.5840623748954386,
+      "cpu_seconds": 0.5804770000000099,
+      "load_before": [
+        1.6181640625,
+        2.22802734375,
+        2.38134765625
+      ],
+      "stderr": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.5787 docs/cpu-s 172.8 pages/cpu-s 184.9"
+    },
+    {
+      "run": 1,
+      "lang": "rust",
+      "variant": "before",
+      "wall_seconds": 0.572269249940291,
+      "cpu_seconds": 0.5699389999999949,
+      "load_before": [
+        1.6181640625,
+        2.22802734375,
+        2.38134765625
+      ],
+      "stderr": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.5681 docs/cpu-s 176.0 pages/cpu-s 188.3"
+    },
+    {
+      "run": 2,
+      "lang": "go",
+      "variant": "before",
+      "wall_seconds": 1.037490958115086,
+      "cpu_seconds": 1.1262970000000063,
+      "load_before": [
+        1.6181640625,
+        2.22802734375,
+        2.38134765625
+      ],
+      "stderr": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.0328 docs/wall-s 96.8 pages/wall-s 103.6"
+    },
+    {
+      "run": 2,
+      "lang": "go",
+      "variant": "after",
+      "wall_seconds": 1.0383511669933796,
+      "cpu_seconds": 1.1333419999999896,
+      "load_before": [
+        1.6181640625,
+        2.22802734375,
+        2.38134765625
+      ],
+      "stderr": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.0333 docs/wall-s 96.8 pages/wall-s 103.6"
+    },
+    {
+      "run": 2,
+      "lang": "rust",
+      "variant": "before",
+      "wall_seconds": 0.58141208300367,
+      "cpu_seconds": 0.5793590000000082,
+      "load_before": [
+        1.6181640625,
+        2.22802734375,
+        2.38134765625
+      ],
+      "stderr": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.5772 docs/cpu-s 173.3 pages/cpu-s 185.4"
+    },
+    {
+      "run": 2,
+      "lang": "rust",
+      "variant": "after",
+      "wall_seconds": 0.5817249589599669,
+      "cpu_seconds": 0.5789779999999913,
+      "load_before": [
+        1.6181640625,
+        2.22802734375,
+        2.38134765625
+      ],
+      "stderr": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.5772 docs/cpu-s 173.2 pages/cpu-s 185.4"
+    },
+    {
+      "run": 3,
+      "lang": "go",
+      "variant": "after",
+      "wall_seconds": 1.019447792088613,
+      "cpu_seconds": 1.1041639999999928,
+      "load_before": [
+        1.6181640625,
+        2.22802734375,
+        2.38134765625
+      ],
+      "stderr": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.0152 docs/wall-s 98.5 pages/wall-s 105.4"
+    },
+    {
+      "run": 3,
+      "lang": "go",
+      "variant": "before",
+      "wall_seconds": 1.0349807920865715,
+      "cpu_seconds": 1.1178299999999934,
+      "load_before": [
+        1.6484375,
+        2.22412109375,
+        2.37890625
+      ],
+      "stderr": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.0293 docs/wall-s 97.2 pages/wall-s 104.0"
+    },
+    {
+      "run": 3,
+      "lang": "rust",
+      "variant": "after",
+      "wall_seconds": 0.588394874939695,
+      "cpu_seconds": 0.5854530000000113,
+      "load_before": [
+        1.6484375,
+        2.22412109375,
+        2.37890625
+      ],
+      "stderr": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.5833 docs/cpu-s 171.5 pages/cpu-s 183.5"
+    },
+    {
+      "run": 3,
+      "lang": "rust",
+      "variant": "before",
+      "wall_seconds": 0.5768742919899523,
+      "cpu_seconds": 0.5736529999999935,
+      "load_before": [
+        1.6484375,
+        2.22412109375,
+        2.37890625
+      ],
+      "stderr": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.5719 docs/cpu-s 174.9 pages/cpu-s 187.1"
+    },
+    {
+      "run": 4,
+      "lang": "go",
+      "variant": "before",
+      "wall_seconds": 1.0414663329720497,
+      "cpu_seconds": 1.1336390000000027,
+      "load_before": [
+        1.6484375,
+        2.22412109375,
+        2.37890625
+      ],
+      "stderr": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.0366 docs/wall-s 96.5 pages/wall-s 103.2"
+    },
+    {
+      "run": 4,
+      "lang": "go",
+      "variant": "after",
+      "wall_seconds": 1.0219156669918448,
+      "cpu_seconds": 1.106982999999996,
+      "load_before": [
+        1.6484375,
+        2.22412109375,
+        2.37890625
+      ],
+      "stderr": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.0176 docs/wall-s 98.3 pages/wall-s 105.2"
+    },
+    {
+      "run": 4,
+      "lang": "rust",
+      "variant": "before",
+      "wall_seconds": 0.5778625409584492,
+      "cpu_seconds": 0.5748579999999901,
+      "load_before": [
+        1.6484375,
+        2.22412109375,
+        2.37890625
+      ],
+      "stderr": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.5731 docs/cpu-s 174.5 pages/cpu-s 186.7"
+    },
+    {
+      "run": 4,
+      "lang": "rust",
+      "variant": "after",
+      "wall_seconds": 0.5774036250077188,
+      "cpu_seconds": 0.574790000000017,
+      "load_before": [
+        1.67626953125,
+        2.22021484375,
+        2.37646484375
+      ],
+      "stderr": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.5729 docs/cpu-s 174.6 pages/cpu-s 186.8"
+    },
+    {
+      "run": 5,
+      "lang": "go",
+      "variant": "after",
+      "wall_seconds": 1.0405013340059668,
+      "cpu_seconds": 1.1385199999999926,
+      "load_before": [
+        1.67626953125,
+        2.22021484375,
+        2.37646484375
+      ],
+      "stderr": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.0364 docs/wall-s 96.5 pages/wall-s 103.2"
+    },
+    {
+      "run": 5,
+      "lang": "go",
+      "variant": "before",
+      "wall_seconds": 1.0211341669782996,
+      "cpu_seconds": 1.1028839999999978,
+      "load_before": [
+        1.67626953125,
+        2.22021484375,
+        2.37646484375
+      ],
+      "stderr": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.0169 docs/wall-s 98.3 pages/wall-s 105.2"
+    },
+    {
+      "run": 5,
+      "lang": "rust",
+      "variant": "after",
+      "wall_seconds": 0.6029827499296516,
+      "cpu_seconds": 0.5995229999999907,
+      "load_before": [
+        1.67626953125,
+        2.22021484375,
+        2.37646484375
+      ],
+      "stderr": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.5979 docs/cpu-s 167.3 pages/cpu-s 179.0"
+    },
+    {
+      "run": 5,
+      "lang": "rust",
+      "variant": "before",
+      "wall_seconds": 0.5813250420615077,
+      "cpu_seconds": 0.5789750000000087,
+      "load_before": [
+        1.67626953125,
+        2.22021484375,
+        2.37646484375
+      ],
+      "stderr": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.5775 docs/cpu-s 173.2 pages/cpu-s 185.3"
+    },
+    {
+      "run": 6,
+      "lang": "go",
+      "variant": "before",
+      "wall_seconds": 1.026029041968286,
+      "cpu_seconds": 1.1075529999999985,
+      "load_before": [
+        1.67626953125,
+        2.22021484375,
+        2.37646484375
+      ],
+      "stderr": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.0212 docs/wall-s 97.9 pages/wall-s 104.8"
+    },
+    {
+      "run": 6,
+      "lang": "go",
+      "variant": "after",
+      "wall_seconds": 1.0548315420746803,
+      "cpu_seconds": 1.1596670000000007,
+      "load_before": [
+        1.7021484375,
+        2.21630859375,
+        2.3740234375
+      ],
+      "stderr": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.0503 docs/wall-s 95.2 pages/wall-s 101.9"
+    },
+    {
+      "run": 6,
+      "lang": "rust",
+      "variant": "before",
+      "wall_seconds": 0.5903904160950333,
+      "cpu_seconds": 0.5868190000000038,
+      "load_before": [
+        1.7021484375,
+        2.21630859375,
+        2.3740234375
+      ],
+      "stderr": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.5852 docs/cpu-s 170.9 pages/cpu-s 182.8"
+    },
+    {
+      "run": 6,
+      "lang": "rust",
+      "variant": "after",
+      "wall_seconds": 0.5851208339445293,
+      "cpu_seconds": 0.5820999999999863,
+      "load_before": [
+        1.7021484375,
+        2.21630859375,
+        2.3740234375
+      ],
+      "stderr": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.5802 docs/cpu-s 172.4 pages/cpu-s 184.4"
+    },
+    {
+      "run": 7,
+      "lang": "go",
+      "variant": "after",
+      "wall_seconds": 1.0361520829610527,
+      "cpu_seconds": 1.1248479999999974,
+      "load_before": [
+        1.7021484375,
+        2.21630859375,
+        2.3740234375
+      ],
+      "stderr": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.0311 docs/wall-s 97.0 pages/wall-s 103.8"
+    },
+    {
+      "run": 7,
+      "lang": "go",
+      "variant": "before",
+      "wall_seconds": 1.0197824579663575,
+      "cpu_seconds": 1.1013310000000098,
+      "load_before": [
+        1.7021484375,
+        2.21630859375,
+        2.3740234375
+      ],
+      "stderr": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.0145 docs/wall-s 98.6 pages/wall-s 105.5"
+    },
+    {
+      "run": 7,
+      "lang": "rust",
+      "variant": "after",
+      "wall_seconds": 0.5821794159710407,
+      "cpu_seconds": 0.5791049999999984,
+      "load_before": [
+        1.7021484375,
+        2.21630859375,
+        2.3740234375
+      ],
+      "stderr": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.5775 docs/cpu-s 173.2 pages/cpu-s 185.3"
+    },
+    {
+      "run": 7,
+      "lang": "rust",
+      "variant": "before",
+      "wall_seconds": 0.582724625011906,
+      "cpu_seconds": 0.5794460000000097,
+      "load_before": [
+        1.7255859375,
+        2.21240234375,
+        2.37158203125
+      ],
+      "stderr": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.5773 docs/cpu-s 173.2 pages/cpu-s 185.3"
+    },
+    {
+      "run": 8,
+      "lang": "go",
+      "variant": "before",
+      "wall_seconds": 1.0732948328368366,
+      "cpu_seconds": 1.1721199999999996,
+      "load_before": [
+        1.7255859375,
+        2.21240234375,
+        2.37158203125
+      ],
+      "stderr": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.0686 docs/wall-s 93.6 pages/wall-s 100.1"
+    },
+    {
+      "run": 8,
+      "lang": "go",
+      "variant": "after",
+      "wall_seconds": 1.1086162910796702,
+      "cpu_seconds": 1.2193599999999982,
+      "load_before": [
+        1.7255859375,
+        2.21240234375,
+        2.37158203125
+      ],
+      "stderr": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.1038 docs/wall-s 90.6 pages/wall-s 96.9"
+    },
+    {
+      "run": 8,
+      "lang": "rust",
+      "variant": "before",
+      "wall_seconds": 0.6125918340403587,
+      "cpu_seconds": 0.6089609999999874,
+      "load_before": [
+        1.7255859375,
+        2.21240234375,
+        2.37158203125
+      ],
+      "stderr": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.6073 docs/cpu-s 164.7 pages/cpu-s 176.2"
+    },
+    {
+      "run": 8,
+      "lang": "rust",
+      "variant": "after",
+      "wall_seconds": 0.6404730419162661,
+      "cpu_seconds": 0.6366310000000048,
+      "load_before": [
+        1.7255859375,
+        2.21240234375,
+        2.37158203125
+      ],
+      "stderr": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.6339 docs/cpu-s 157.7 pages/cpu-s 168.8"
+    },
+    {
+      "run": 9,
+      "lang": "go",
+      "variant": "after",
+      "wall_seconds": 1.5275113750249147,
+      "cpu_seconds": 1.2747570000000046,
+      "load_before": [
+        1.7255859375,
+        2.21240234375,
+        2.37158203125
+      ],
+      "stderr": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.5195 docs/wall-s 65.8 pages/wall-s 70.4"
+    },
+    {
+      "run": 9,
+      "lang": "go",
+      "variant": "before",
+      "wall_seconds": 1.2532866660039872,
+      "cpu_seconds": 1.2516829999999866,
+      "load_before": [
+        1.82763671875,
+        2.22509765625,
+        2.375
+      ],
+      "stderr": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.2484 docs/wall-s 80.1 pages/wall-s 85.7"
+    },
+    {
+      "run": 9,
+      "lang": "rust",
+      "variant": "after",
+      "wall_seconds": 0.7971900410484523,
+      "cpu_seconds": 0.6505730000000076,
+      "load_before": [
+        1.82763671875,
+        2.22509765625,
+        2.375
+      ],
+      "stderr": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.6489 docs/cpu-s 154.1 pages/cpu-s 164.9"
+    },
+    {
+      "run": 9,
+      "lang": "rust",
+      "variant": "before",
+      "wall_seconds": 0.6901944158598781,
+      "cpu_seconds": 0.6287959999999977,
+      "load_before": [
+        1.82763671875,
+        2.22509765625,
+        2.375
+      ],
+      "stderr": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.6261 docs/cpu-s 159.7 pages/cpu-s 170.9"
+    },
+    {
+      "run": 10,
+      "lang": "go",
+      "variant": "before",
+      "wall_seconds": 1.2829377499874681,
+      "cpu_seconds": 1.285466000000011,
+      "load_before": [
+        1.82763671875,
+        2.22509765625,
+        2.375
+      ],
+      "stderr": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.2784 docs/wall-s 78.2 pages/wall-s 83.7"
+    },
+    {
+      "run": 10,
+      "lang": "go",
+      "variant": "after",
+      "wall_seconds": 1.1165867089293897,
+      "cpu_seconds": 1.2297210000000005,
+      "load_before": [
+        1.82763671875,
+        2.22509765625,
+        2.375
+      ],
+      "stderr": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.1126 docs/wall-s 89.9 pages/wall-s 96.2"
+    },
+    {
+      "run": 10,
+      "lang": "rust",
+      "variant": "before",
+      "wall_seconds": 0.5779347498901188,
+      "cpu_seconds": 0.5758500000000035,
+      "load_before": [
+        2.32177734375,
+        2.32080078125,
+        2.40771484375
+      ],
+      "stderr": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.5744 docs/cpu-s 174.1 pages/cpu-s 186.3"
+    },
+    {
+      "run": 10,
+      "lang": "rust",
+      "variant": "after",
+      "wall_seconds": 0.5754092501010746,
+      "cpu_seconds": 0.5729350000000037,
+      "load_before": [
+        2.32177734375,
+        2.32080078125,
+        2.40771484375
+      ],
+      "stderr": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.5714 docs/cpu-s 175.0 pages/cpu-s 187.3"
+    }
+  ],
+  "identity": [
+    {
+      "id": 0,
+      "sha256_integer_stream": "71f00cdedcdec78fd64fef80b678d9c99cc336c9e4233cf82f5743b7771a32c7"
+    },
+    {
+      "id": 1,
+      "sha256_integer_stream": "50943cdc67227d233fa7f42fa978783bf134613143fe921ff7313ebadb852259"
+    },
+    {
+      "id": 2,
+      "sha256_integer_stream": "bde020c8281be82176bb3c82ae101ad2368a560b2e80ec3fe28511fb240314d2"
+    },
+    {
+      "id": 3,
+      "sha256_integer_stream": "70e2c8f29f40698297a9a5bdf6a57a92515d200896fcb17e291e0b51a95e8010"
+    },
+    {
+      "id": 4,
+      "sha256_integer_stream": "7df082b8b80ab1cd9e7f12ced44ba92b674b8f0b2bc080df6157f3fffe46460d"
+    },
+    {
+      "id": 5,
+      "sha256_integer_stream": "3ffe73a48b32a05dc40fc6fde6a1505c249e0958620387581c7010f3cee0b352"
+    },
+    {
+      "id": 6,
+      "sha256_integer_stream": "dd67f9287847de6eb5a4ed60ab71a5adbf471fe83195ba586f0868b3c34140ef"
+    },
+    {
+      "id": 7,
+      "sha256_integer_stream": "95461965f39f8085720a16253dd24aee2677848fa825ed57b1aaf744bc673549"
+    },
+    {
+      "id": 8,
+      "sha256_integer_stream": "734cecd0d4d776e15518a1ac284d623ced598dd6f26e2ec927d154d296b18b25"
+    },
+    {
+      "id": 9,
+      "sha256_integer_stream": "0c5d0317aa88f29c95d7f3966785833fea6ce7423234eb29d93ae03102aba5a2"
+    },
+    {
+      "id": 10,
+      "sha256_integer_stream": "263cf52b7ef6f2d7f693924322eb42baa95ec17db610978aefcf5dc176948391"
+    },
+    {
+      "id": 11,
+      "sha256_integer_stream": "e632055dd8daae24dad747541cf5826d44337ece39a6cd58df585b689870e81e"
+    },
+    {
+      "id": 12,
+      "sha256_integer_stream": "d1eb4d15c3324816d4f4ee9119761f9e56efdcf987985469b6915dfbb3106ccc"
+    },
+    {
+      "id": 13,
+      "sha256_integer_stream": "dc5dec25a8b7203944f7f0de39227ad52ecce10266c6c151a69d2982abab74ce"
+    },
+    {
+      "id": 14,
+      "sha256_integer_stream": "f45cec3043248819627c8fb82c87d1800aeacbec611844466a3b161e3fd7b8c0"
+    },
+    {
+      "id": 15,
+      "sha256_integer_stream": "7cb0b73a2d8a683e031e82d040050808a5e60d5cc01cc5ec0067ff4a30d0af9d"
+    },
+    {
+      "id": 16,
+      "sha256_integer_stream": "583ad470db33afbf84c6615ed8bc0b11389f14afae2468aa600516dc36bf6d04"
+    },
+    {
+      "id": 17,
+      "sha256_integer_stream": "f8e5a0c4da823e8685ea5575bcc701ea6d3537d148cd5622e503a334547abd16"
+    },
+    {
+      "id": 18,
+      "sha256_integer_stream": "2e7113a730b972248bd42dc0e101f85ee999d68c0a7b3e0f84ad63e38a6eddd0"
+    },
+    {
+      "id": 19,
+      "sha256_integer_stream": "c88cb2245a57fb79d8271128dd7a37a2eb19a72fae65bbcce3bc8118951e0bb4"
+    },
+    {
+      "id": 20,
+      "sha256_integer_stream": "03e29144056fd292d5826ce6a2eceedff7b00df75d5ca5a2f6b7030c30fe9d1e"
+    },
+    {
+      "id": 21,
+      "sha256_integer_stream": "3bbd881d09d4e888faf729dc573bceb9528ab09e8b66797a9446d78d3da096b5"
+    },
+    {
+      "id": 22,
+      "sha256_integer_stream": "fdc9e2f94410759949cb5b56fbe3d1ac790b7b490cb7866f71f6f6f357730baf"
+    },
+    {
+      "id": 23,
+      "sha256_integer_stream": "d28fcfd08c212385139853458a257c042ab1269d9df522e2af43958c7ee0db52"
+    },
+    {
+      "id": 24,
+      "sha256_integer_stream": "4a5a111e0991b39178b37fb6ab476bc83e50b462ec7a89e28deefa3d5748d5d7"
+    },
+    {
+      "id": 25,
+      "sha256_integer_stream": "e6ec28316dde1cd5f6c46036e76ea9ecafdb480543d745fdeb82684b99d0397d"
+    },
+    {
+      "id": 26,
+      "sha256_integer_stream": "fd16d7c2abc890727577229bb79d8d95d2aab801e6173ea599e3eb2266415360"
+    },
+    {
+      "id": 27,
+      "sha256_integer_stream": "677a612686268b72697cf742620dcd77599ea1ac9a06dd3a2afff0bf2ede34ed"
+    },
+    {
+      "id": 28,
+      "sha256_integer_stream": "57e8d3c137fc604bb495183f50e5434985d50edb85003a7b16d9bc6f47fc3d15"
+    },
+    {
+      "id": 29,
+      "sha256_integer_stream": "547d909c74041abeeeb8c7675f0a680e6637b1b1b6cc33f4f86c798e1519c97b"
+    },
+    {
+      "id": 30,
+      "sha256_integer_stream": "2f111cbbb521e04db2b024f9f76a7b609bad8a92380c6dc473e3a61564ae454f"
+    },
+    {
+      "id": 31,
+      "sha256_integer_stream": "4da4ebcdd5cd9f68c7a2533e8499acfdd58f0d842e93ed89622e9a4a17cf9e05"
+    },
+    {
+      "id": 32,
+      "sha256_integer_stream": "11f6faab3c840124a275cae7cb8fd21796d4b9fcd981868bff20acf4b6fcd305"
+    },
+    {
+      "id": 33,
+      "sha256_integer_stream": "47d532173bf4e8e95e2351ed863dfcd82579e3db859c12b40fa3dd51104cb1b2"
+    },
+    {
+      "id": 34,
+      "sha256_integer_stream": "eb96ab4cc22e2758e028d94521e7fa5ad25608f5a2eb25036475e640a07464f2"
+    },
+    {
+      "id": 35,
+      "sha256_integer_stream": "39fd3fb414fa17408f883c3bed07c9e741b4c93b85c8ba9a7b8ce8f0045ee2b1"
+    },
+    {
+      "id": 36,
+      "sha256_integer_stream": "7ee918f54cdb17bb953db8a4fbfc3e3b547ee559b8bf49ffe4a606f85eb5b112"
+    },
+    {
+      "id": 37,
+      "sha256_integer_stream": "7596304e719e1662158fc5e597bf3c22ad1e667ce0b8489594d7f7657840ee1c"
+    },
+    {
+      "id": 38,
+      "sha256_integer_stream": "183d9964cf7cbd5b780079679b46d5baf8a30b38269b5cfa2683fbeb20e158f3"
+    },
+    {
+      "id": 39,
+      "sha256_integer_stream": "caa03dbfcc00c8b59c7052083afefb2d2b2cc0a23269c3487360face8c83a161"
+    },
+    {
+      "id": 40,
+      "sha256_integer_stream": "88a2090242e8f17961e904d26c7f7a63a2d679462f00b11970ee7c10c628b59a"
+    },
+    {
+      "id": 41,
+      "sha256_integer_stream": "e25ede827e84588dd5567f05412eff1a04c0f8d008a8658de7e42f3ce5c823b5"
+    },
+    {
+      "id": 42,
+      "sha256_integer_stream": "ff2b7fa4b5180ea7c2902fc9feab927d24ee7cd9512765fe605e0227d3987942"
+    },
+    {
+      "id": 43,
+      "sha256_integer_stream": "ec13df9e558d3e4d4398875672d25995ba7115eedc277d9603141606953ce94a"
+    },
+    {
+      "id": 44,
+      "sha256_integer_stream": "9e9f8bcf9593c12905b231c7ac2b022297a2ee310d061bf8c5088782fcbdff57"
+    },
+    {
+      "id": 45,
+      "sha256_integer_stream": "9e29e643868319930c430a597e399bbf8e9dde7f4f9984bf0be1ff4a07f40173"
+    },
+    {
+      "id": 46,
+      "sha256_integer_stream": "821d2074b3bc1df80c1a5931d36a78813373c2014fc76e2714ccd589d01ca741"
+    },
+    {
+      "id": 47,
+      "sha256_integer_stream": "640dc411b421ab5af5a2f8f35fea06f2be6a7f7b2bc75106a434af39178c7b94"
+    },
+    {
+      "id": 48,
+      "sha256_integer_stream": "0af70e3acb768b6f91bc3512329f9f0e45a01bcda41b58cf634a8a4f5d776294"
+    },
+    {
+      "id": 49,
+      "sha256_integer_stream": "9707242d9a222bba0af00f7ce76978f8f0142cd4128f778d5727daf03a472e61"
+    },
+    {
+      "id": 50,
+      "sha256_integer_stream": "7071f46b3d3e9a42a7e89ba93b915673b02f1ab6253c68332e3c2fa9013cf4af"
+    },
+    {
+      "id": 51,
+      "sha256_integer_stream": "3a5ad085794e23f553d73c05ffb0fc895d0948c774f309b3475493df98419439"
+    },
+    {
+      "id": 52,
+      "sha256_integer_stream": "e21fd34db308c286e3e7790baabd3cda149fa1cf0e4fb24661b43f53467fea2d"
+    },
+    {
+      "id": 53,
+      "sha256_integer_stream": "db6ce07c119e1885a950943c77ec136d57833789b7ab26e664a55908a1152f27"
+    },
+    {
+      "id": 54,
+      "sha256_integer_stream": "5bfbe14a106ac26d13da0cc9418f3e3576c7b3afc6d0bd0573e492e912e52418"
+    },
+    {
+      "id": 55,
+      "sha256_integer_stream": "9cdaceb5af26a4bca0285611b5bcac9e1f4f7ae8217c965761b6613377306a43"
+    },
+    {
+      "id": 56,
+      "sha256_integer_stream": "802c45de13ad9f9aff0364f508c6413b1464d3fcf2d2f9dbed099cf71644b8b1"
+    },
+    {
+      "id": 57,
+      "sha256_integer_stream": "7b45a392414047f09f8ad9730e9efd2ba44824ead810cb7684b2ec95310232dc"
+    },
+    {
+      "id": 58,
+      "sha256_integer_stream": "419acdb55c657f2c21ecc7598ca8cd14878d3cbbf97aae135e6bc08a1233bc91"
+    },
+    {
+      "id": 59,
+      "sha256_integer_stream": "6b9de4896daa66ece050d1461c807128746f65e8c13be6c116906561ff71314b"
+    },
+    {
+      "id": 60,
+      "sha256_integer_stream": "24c0d2cbbef413178289590667077e7456ad926a5de43343bb7656ecf26a326b"
+    },
+    {
+      "id": 61,
+      "sha256_integer_stream": "b1990945d5bdcbf8fc3cd7800f57da7bca5becea35089c4c239a625e8b9329bf"
+    },
+    {
+      "id": 62,
+      "sha256_integer_stream": "ec3321cf78b82928dc03fed2c5894f80ad642cb5e12aea2666db3e002cd0129e"
+    },
+    {
+      "id": 63,
+      "sha256_integer_stream": "9197c64df61c2f8350d2b8eb9fcf7bfa8d961410a9d34527a6f3b762ed2838a5"
+    },
+    {
+      "id": 64,
+      "sha256_integer_stream": "f725e2344634cc20fafba1efdc2e694bc479fc2ccb70dfcc1e733478cb8e56b4"
+    },
+    {
+      "id": 65,
+      "sha256_integer_stream": "2a3525585d1047a639762641243108b0a2338bad01799a05f3f1206701ed4841"
+    },
+    {
+      "id": 66,
+      "sha256_integer_stream": "3cbfb6ea5242066188e4b898f1243e1934000e70e427510cf433054e5e51332c"
+    },
+    {
+      "id": 67,
+      "sha256_integer_stream": "fe3bf2fda5d36c59291224677fcbc48958eafb6fc05c88587595581cde88793e"
+    },
+    {
+      "id": 68,
+      "sha256_integer_stream": "60ee482423a112cdf8f9e2b698ef46facc7d5b4c5b86029e92ddc58cb7803cc6"
+    },
+    {
+      "id": 69,
+      "sha256_integer_stream": "f935393ed916757a367474b325ed8d3ae2a943fa395e670b61f70456113717f6"
+    },
+    {
+      "id": 70,
+      "sha256_integer_stream": "35d25e2931b1762c3a2a4d65c839c8b1e760bbc7ffeeea59c0e7203469d65c53"
+    },
+    {
+      "id": 71,
+      "sha256_integer_stream": "8386be179633affdb005463316acb544b54f0c18fbdd1f22a58a95289aa48a22"
+    },
+    {
+      "id": 72,
+      "sha256_integer_stream": "65d70db36dfdbf2029d85e4f3db6f0e060ae17acfcd534d0480b101434959568"
+    },
+    {
+      "id": 73,
+      "sha256_integer_stream": "9a148ff97c57d7d702ff6f96f2e33ba5d9e03a35cff7f11813e59bb0b61a4aa5"
+    },
+    {
+      "id": 74,
+      "sha256_integer_stream": "bab21150be83de0376f398311112125fce1cc2f35e0bd9425b3f5c348f18f7b5"
+    },
+    {
+      "id": 75,
+      "sha256_integer_stream": "16295774c67636579e58f008162b42558d62cfc869d74860a71b30d2aaf8ae90"
+    },
+    {
+      "id": 76,
+      "sha256_integer_stream": "91206d99bfb856f97de7145d22bfc3e76b101acf279b424917c20f17af7587d1"
+    },
+    {
+      "id": 77,
+      "sha256_integer_stream": "3e223e04a101254fc08a23f5b931e814434dfae34dbbb4a72f49bef038d3e55b"
+    },
+    {
+      "id": 78,
+      "sha256_integer_stream": "4170e77346a426f475d912369aecfe47662b9906d6082ecbf37dff8c1d9549ff"
+    },
+    {
+      "id": 79,
+      "sha256_integer_stream": "d5d3b210b0229ed309737860744947e65d528fb57b55ce8b3f80b77fc85603ff"
+    },
+    {
+      "id": 80,
+      "sha256_integer_stream": "46ee7066eb812d195d0eed55d5c25b04198ea3bd020692c2a8137843e468cedb"
+    },
+    {
+      "id": 81,
+      "sha256_integer_stream": "592da8bce1b55c2de00753b23b634e73f23e531570e9d756fadff4bfbfeeca0d"
+    },
+    {
+      "id": 82,
+      "sha256_integer_stream": "42579b1d46f960d46eb04cb8dbad46f7af08942709faa04ef87855990b481ce2"
+    },
+    {
+      "id": 83,
+      "sha256_integer_stream": "8ce566e8402d4da0a0d849c15c264d394faa1691967574958bfbb4eec0d225f5"
+    },
+    {
+      "id": 84,
+      "sha256_integer_stream": "04d091434f7672f8f1e56a41767fbe6ece21d53b9608b9386440330af727c741"
+    },
+    {
+      "id": 85,
+      "sha256_integer_stream": "0c3354230a2e40d164c2c0e240152eeaaebc01e3420e1aef0d53a0db9edde12f"
+    },
+    {
+      "id": 86,
+      "sha256_integer_stream": "af95d3aed34ba7989b3c384440ed0a26d19ebb3c9f9d10fb8a3b9dbdc9e5ec16"
+    },
+    {
+      "id": 87,
+      "sha256_integer_stream": "0b75bf65243996a48d525eb69d96a12b26e8538a565c1c41d25215beb72936bd"
+    },
+    {
+      "id": 88,
+      "sha256_integer_stream": "9bec0e8dcbd38a1755fc2950636b628a18dd44a7d708e5ad56c25f58b6160417"
+    },
+    {
+      "id": 89,
+      "sha256_integer_stream": "16154eff47f2a2bebd60340d0d9463d82ac18551aa2f4ddc4b70cff68428c2d7"
+    },
+    {
+      "id": 90,
+      "sha256_integer_stream": "9a9d3cb691c2fd72f0477260ae4a853697aa1aea907d2187e36d3648c56d55f3"
+    },
+    {
+      "id": 91,
+      "sha256_integer_stream": "f751a74d6091bbd3344c59d47a9ca5ca07d48ae60ba3c011195a6dc5badfc2c9"
+    },
+    {
+      "id": 92,
+      "sha256_integer_stream": "f6e1ae2966e0b1666b810f13d0bfb883979fdb10ae0f954670d669adf30f74ec"
+    },
+    {
+      "id": 93,
+      "sha256_integer_stream": "56dbc0be3cf2aa67adf958a2ea878e7e4757e69fee91ea2e077ef8e35172ad73"
+    },
+    {
+      "id": 94,
+      "sha256_integer_stream": "1630aae53390d7f41cca75e6e90730dedb8d9b66a235511e718d7a1b16b7b638"
+    },
+    {
+      "id": 95,
+      "sha256_integer_stream": "573d96f83da20adf4d2b33acbf28436cde2d7abadac4dfae5ae3ed863788572a"
+    },
+    {
+      "id": 96,
+      "sha256_integer_stream": "ea9833bdea2253b7ab101b9c2aea660b5440795d1c5a150bb06655a728d9a293"
+    },
+    {
+      "id": 97,
+      "sha256_integer_stream": "f8d5a5d633ecf8cdb9bcc3a27fe55459b8e582337d068e8133af6707c15cce49"
+    },
+    {
+      "id": 98,
+      "sha256_integer_stream": "c3620807af5a07e0301294718a68cd0131c82d4b30010be02a3d572a223cf5f7"
+    },
+    {
+      "id": 99,
+      "sha256_integer_stream": "0c1da3d1979881107569c35d29e67989265c4a0abb8305fd322fa27e562db8c5"
+    }
+  ],
+  "summary": {
+    "go-before": {
+      "cpu_seconds": {
+        "min": 1.1013310000000098,
+        "median": 1.1262970000000063
+      },
+      "wall_seconds": {
+        "min": 1.0197824579663575,
+        "median": 1.0414663329720497
+      }
+    },
+    "go-after": {
+      "cpu_seconds": {
+        "min": 1.1041639999999928,
+        "median": 1.1495709999999995
+      },
+      "wall_seconds": {
+        "min": 1.019447792088613,
+        "median": 1.0548315420746803
+      }
+    },
+    "rust-before": {
+      "cpu_seconds": {
+        "min": 0.5699389999999949,
+        "median": 0.5793590000000082
+      },
+      "wall_seconds": {
+        "min": 0.572269249940291,
+        "median": 0.58141208300367
+      }
+    },
+    "rust-after": {
+      "cpu_seconds": {
+        "min": 0.5729350000000037,
+        "median": 0.5820999999999863
+      },
+      "wall_seconds": {
+        "min": 0.5754092501010746,
+        "median": 0.5851208339445293
+      }
+    }
+  }
+}

@@ -1,0 +1,14 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/../.."
+repo=$(pwd)
+work=$(mktemp -d "${TMPDIR:-/tmp}/nome-webp.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+kin/scripts/emit >/dev/null
+for m in $(ls gen/go); do mkdir -p "$work/$m"; cp "gen/go/$m/$m.go" "$work/$m/"; done
+mkdir -p "$work/port"
+cp host/go/port/*.go "$work/port/"
+printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
+cp kin/scripts/webp.go "$work/main.go"
+cd "$work"
+go run . "$repo" "$@"

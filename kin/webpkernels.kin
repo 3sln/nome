@@ -1,0 +1,1017 @@
+;; RFC6386 chapters 12 and 14: intra prediction and inverse DCT/WHT.
+;; Derived from golang.org/x/image v0.18.0/vp8 (Go Authors, BSD).
+;; See test/webp/LICENSE.go-image. ybr [26][32] starts at 0, coeff[400] at 832.
+(ns
+ nome.webpkernels
+ (:require
+  [nome.lang :refer [I32 Cells new-cells]]
+  [nome.port :refer [cells-at cells-set cells-push cells-drop]]
+  [nome.webpbits :refer [wb-pow wb-zero wb-at wb-set wb-push wb-drop]]
+  [kin.lang
+   :refer
+   [defn return let set while if do + - * quot rem < > <= >= == != and or bit-and bit-or bit-xor]]))
+(defn
+ ^:pub ^I32 vk-shr
+ [^I32 v ^I32 bits]
+ (let
+  [^I32 scale (wb-pow bits)]
+  (if (< v 0) (return (- 0 (quot (+ (- 0 v) (- scale 1)) scale))))
+  (return (quot v scale))))
+(defn ^I32 vk-clip [^I32 v ^I32 lo ^I32 hi] (if (< v lo) (return lo)) (if (> v hi) (return hi)) (return v))
+(defn
+ ^:pub ^I32 vk-clip8
+ [^:mut ^I32 v1-i]
+ (if (< v1-i 0) (do (return 0)))
+ (if (> v1-i 255) (do (return 255)))
+ (return v1-i))
+(defn
+ ^:pub ^I32 vk-check-top-left-pred
+ [^:mut ^I32 v1-mbx ^:mut ^I32 v2-mby ^:mut ^I32 v3-p]
+ (if (!= v3-p 0) (do (return v3-p)))
+ (if (== v1-mbx 0) (do (if (== v2-mby 0) (do (return 12))) (return 11)))
+ (if (== v2-mby 0) (do (return 10)))
+ (return 0))
+(defn
+ ^:pub ^I32 vk-pred-func4-d-c
+ [^:mut ^I32 v1-y ^:mut ^I32 v2-x ^:mut ^Cells s]
+ (let
+  [^:mut ^I32 v3-sum 4]
+  (let
+   [^:mut ^I32 v4-i 0]
+   (while
+    (< v4-i 4)
+    (do
+     (set v3-sum (+ v3-sum (wb-at (+ (+ 0 (* (- v1-y 1) 32)) (* (+ v2-x v4-i) 1)) s)))
+     (set v4-i (+ v4-i 1)))))
+  (let
+   [^:mut ^I32 v5-j 0]
+   (while
+    (< v5-j 4)
+    (do
+     (set v3-sum (+ v3-sum (wb-at (+ (+ 0 (* (+ v1-y v5-j) 32)) (* (- v2-x 1) 1)) s)))
+     (set v5-j (+ v5-j 1)))))
+  (let
+   [^:mut ^I32 v6-avg (quot v3-sum 8)]
+   (let
+    [^:mut ^I32 v7-j 0]
+    (while
+     (< v7-j 4)
+     (do
+      (let
+       [^:mut ^I32 v8-i 0]
+       (while
+        (< v8-i 4)
+        (do (wb-set (+ (+ 0 (* (+ v1-y v7-j) 32)) (* (+ v2-x v8-i) 1)) v6-avg s) (set v8-i (+ v8-i 1)))))
+      (set v7-j (+ v7-j 1)))))))
+ (return 0))
+(defn
+ ^:pub ^I32 vk-pred-func4-t-m
+ [^:mut ^I32 v1-y ^:mut ^I32 v2-x ^:mut ^Cells s]
+ (let
+  [^:mut ^I32 v3-delta0 (- 0 (wb-at (+ (+ 0 (* (- v1-y 1) 32)) (* (- v2-x 1) 1)) s))]
+  (let
+   [^:mut ^I32 v4-j 0]
+   (while
+    (< v4-j 4)
+    (do
+     (let
+      [^:mut ^I32 v5-delta1
+       (+ v3-delta0 (wb-at (+ (+ 0 (* (+ v1-y v4-j) 32)) (* (- v2-x 1) 1)) s))]
+      (let
+       [^:mut ^I32 v6-i 0]
+       (while
+        (< v6-i 4)
+        (do
+         (let
+          [^:mut ^I32 v7-delta2
+           (+ v5-delta1 (wb-at (+ (+ 0 (* (- v1-y 1) 32)) (* (+ v2-x v6-i) 1)) s))]
+          (wb-set (+ (+ 0 (* (+ v1-y v4-j) 32)) (* (+ v2-x v6-i) 1)) (vk-clip v7-delta2 0 255) s)
+          (set v6-i (+ v6-i 1))))))
+      (set v4-j (+ v4-j 1)))))))
+ (return 0))
+(defn
+ ^:pub ^I32 vk-pred-func4-v-e
+ [^:mut ^I32 v1-y ^:mut ^I32 v2-x ^:mut ^Cells s]
+ (let
+  [^:mut ^I32 v3-a (wb-at (+ (+ 0 (* (- v1-y 1) 32)) (* (- v2-x 1) 1)) s)]
+  (let
+   [^:mut ^I32 v4-b (wb-at (+ (+ 0 (* (- v1-y 1) 32)) (* (+ v2-x 0) 1)) s)]
+   (let
+    [^:mut ^I32 v5-c (wb-at (+ (+ 0 (* (- v1-y 1) 32)) (* (+ v2-x 1) 1)) s)]
+    (let
+     [^:mut ^I32 v6-d (wb-at (+ (+ 0 (* (- v1-y 1) 32)) (* (+ v2-x 2) 1)) s)]
+     (let
+      [^:mut ^I32 v7-e (wb-at (+ (+ 0 (* (- v1-y 1) 32)) (* (+ v2-x 3) 1)) s)]
+      (let
+       [^:mut ^I32 v8-f (wb-at (+ (+ 0 (* (- v1-y 1) 32)) (* (+ v2-x 4) 1)) s)]
+       (let
+        [^:mut ^I32 v9-abc (quot (+ (+ (+ v3-a (* 2 v4-b)) v5-c) 2) 4)]
+        (let
+         [^:mut ^I32 v10-bcd (quot (+ (+ (+ v4-b (* 2 v5-c)) v6-d) 2) 4)]
+         (let
+          [^:mut ^I32 v11-cde (quot (+ (+ (+ v5-c (* 2 v6-d)) v7-e) 2) 4)]
+          (let
+           [^:mut ^I32 v12-def (quot (+ (+ (+ v6-d (* 2 v7-e)) v8-f) 2) 4)]
+           (let
+            [^:mut ^I32 v13-j 0]
+            (while
+             (< v13-j 4)
+             (do
+              (wb-set (+ (+ 0 (* (+ v1-y v13-j) 32)) (* (+ v2-x 0) 1)) v9-abc s)
+              (wb-set (+ (+ 0 (* (+ v1-y v13-j) 32)) (* (+ v2-x 1) 1)) v10-bcd s)
+              (wb-set (+ (+ 0 (* (+ v1-y v13-j) 32)) (* (+ v2-x 2) 1)) v11-cde s)
+              (wb-set (+ (+ 0 (* (+ v1-y v13-j) 32)) (* (+ v2-x 3) 1)) v12-def s)
+              (set v13-j (+ v13-j 1)))))))))))))))
+ (return 0))
+(defn
+ ^:pub ^I32 vk-pred-func4-h-e
+ [^:mut ^I32 v1-y ^:mut ^I32 v2-x ^:mut ^Cells s]
+ (let
+  [^:mut ^I32 v3-s (wb-at (+ (+ 0 (* (+ v1-y 3) 32)) (* (- v2-x 1) 1)) s)]
+  (let
+   [^:mut ^I32 v4-r (wb-at (+ (+ 0 (* (+ v1-y 2) 32)) (* (- v2-x 1) 1)) s)]
+   (let
+    [^:mut ^I32 v5-q (wb-at (+ (+ 0 (* (+ v1-y 1) 32)) (* (- v2-x 1) 1)) s)]
+    (let
+     [^:mut ^I32 v6-p (wb-at (+ (+ 0 (* (+ v1-y 0) 32)) (* (- v2-x 1) 1)) s)]
+     (let
+      [^:mut ^I32 v7-a (wb-at (+ (+ 0 (* (- v1-y 1) 32)) (* (- v2-x 1) 1)) s)]
+      (let
+       [^:mut ^I32 v8-ssr (quot (+ (+ (+ v3-s (* 2 v3-s)) v4-r) 2) 4)]
+       (let
+        [^:mut ^I32 v9-srq (quot (+ (+ (+ v3-s (* 2 v4-r)) v5-q) 2) 4)]
+        (let
+         [^:mut ^I32 v10-rqp (quot (+ (+ (+ v4-r (* 2 v5-q)) v6-p) 2) 4)]
+         (let
+          [^:mut ^I32 v11-apq (quot (+ (+ (+ v7-a (* 2 v6-p)) v5-q) 2) 4)]
+          (let
+           [^:mut ^I32 v12-i 0]
+           (while
+            (< v12-i 4)
+            (do
+             (wb-set (+ (+ 0 (* (+ v1-y 0) 32)) (* (+ v2-x v12-i) 1)) v11-apq s)
+             (wb-set (+ (+ 0 (* (+ v1-y 1) 32)) (* (+ v2-x v12-i) 1)) v10-rqp s)
+             (wb-set (+ (+ 0 (* (+ v1-y 2) 32)) (* (+ v2-x v12-i) 1)) v9-srq s)
+             (wb-set (+ (+ 0 (* (+ v1-y 3) 32)) (* (+ v2-x v12-i) 1)) v8-ssr s)
+             (set v12-i (+ v12-i 1))))))))))))))
+ (return 0))
+(defn
+ ^:pub ^I32 vk-pred-func4-r-d
+ [^:mut ^I32 v1-y ^:mut ^I32 v2-x ^:mut ^Cells s]
+ (let
+  [^:mut ^I32 v3-s (wb-at (+ (+ 0 (* (+ v1-y 3) 32)) (* (- v2-x 1) 1)) s)]
+  (let
+   [^:mut ^I32 v4-r (wb-at (+ (+ 0 (* (+ v1-y 2) 32)) (* (- v2-x 1) 1)) s)]
+   (let
+    [^:mut ^I32 v5-q (wb-at (+ (+ 0 (* (+ v1-y 1) 32)) (* (- v2-x 1) 1)) s)]
+    (let
+     [^:mut ^I32 v6-p (wb-at (+ (+ 0 (* (+ v1-y 0) 32)) (* (- v2-x 1) 1)) s)]
+     (let
+      [^:mut ^I32 v7-a (wb-at (+ (+ 0 (* (- v1-y 1) 32)) (* (- v2-x 1) 1)) s)]
+      (let
+       [^:mut ^I32 v8-b (wb-at (+ (+ 0 (* (- v1-y 1) 32)) (* (+ v2-x 0) 1)) s)]
+       (let
+        [^:mut ^I32 v9-c (wb-at (+ (+ 0 (* (- v1-y 1) 32)) (* (+ v2-x 1) 1)) s)]
+        (let
+         [^:mut ^I32 v10-d (wb-at (+ (+ 0 (* (- v1-y 1) 32)) (* (+ v2-x 2) 1)) s)]
+         (let
+          [^:mut ^I32 v11-e (wb-at (+ (+ 0 (* (- v1-y 1) 32)) (* (+ v2-x 3) 1)) s)]
+          (let
+           [^:mut ^I32 v12-srq (quot (+ (+ (+ v3-s (* 2 v4-r)) v5-q) 2) 4)]
+           (let
+            [^:mut ^I32 v13-rqp (quot (+ (+ (+ v4-r (* 2 v5-q)) v6-p) 2) 4)]
+            (let
+             [^:mut ^I32 v14-qpa (quot (+ (+ (+ v5-q (* 2 v6-p)) v7-a) 2) 4)]
+             (let
+              [^:mut ^I32 v15-pab (quot (+ (+ (+ v6-p (* 2 v7-a)) v8-b) 2) 4)]
+              (let
+               [^:mut ^I32 v16-abc (quot (+ (+ (+ v7-a (* 2 v8-b)) v9-c) 2) 4)]
+               (let
+                [^:mut ^I32 v17-bcd (quot (+ (+ (+ v8-b (* 2 v9-c)) v10-d) 2) 4)]
+                (let
+                 [^:mut ^I32 v18-cde (quot (+ (+ (+ v9-c (* 2 v10-d)) v11-e) 2) 4)]
+                 (wb-set (+ (+ 0 (* (+ v1-y 0) 32)) (* (+ v2-x 0) 1)) v15-pab s)
+                 (wb-set (+ (+ 0 (* (+ v1-y 0) 32)) (* (+ v2-x 1) 1)) v16-abc s)
+                 (wb-set (+ (+ 0 (* (+ v1-y 0) 32)) (* (+ v2-x 2) 1)) v17-bcd s)
+                 (wb-set (+ (+ 0 (* (+ v1-y 0) 32)) (* (+ v2-x 3) 1)) v18-cde s)
+                 (wb-set (+ (+ 0 (* (+ v1-y 1) 32)) (* (+ v2-x 0) 1)) v14-qpa s)
+                 (wb-set (+ (+ 0 (* (+ v1-y 1) 32)) (* (+ v2-x 1) 1)) v15-pab s)
+                 (wb-set (+ (+ 0 (* (+ v1-y 1) 32)) (* (+ v2-x 2) 1)) v16-abc s)
+                 (wb-set (+ (+ 0 (* (+ v1-y 1) 32)) (* (+ v2-x 3) 1)) v17-bcd s)
+                 (wb-set (+ (+ 0 (* (+ v1-y 2) 32)) (* (+ v2-x 0) 1)) v13-rqp s)
+                 (wb-set (+ (+ 0 (* (+ v1-y 2) 32)) (* (+ v2-x 1) 1)) v14-qpa s)
+                 (wb-set (+ (+ 0 (* (+ v1-y 2) 32)) (* (+ v2-x 2) 1)) v15-pab s)
+                 (wb-set (+ (+ 0 (* (+ v1-y 2) 32)) (* (+ v2-x 3) 1)) v16-abc s)
+                 (wb-set (+ (+ 0 (* (+ v1-y 3) 32)) (* (+ v2-x 0) 1)) v12-srq s)
+                 (wb-set (+ (+ 0 (* (+ v1-y 3) 32)) (* (+ v2-x 1) 1)) v13-rqp s)
+                 (wb-set (+ (+ 0 (* (+ v1-y 3) 32)) (* (+ v2-x 2) 1)) v14-qpa s)
+                 (wb-set (+ (+ 0 (* (+ v1-y 3) 32)) (* (+ v2-x 3) 1)) v15-pab s)))))))))))))))))
+ (return 0))
+(defn
+ ^:pub ^I32 vk-pred-func4-v-r
+ [^:mut ^I32 v1-y ^:mut ^I32 v2-x ^:mut ^Cells s]
+ (let
+  [^:mut ^I32 v3-r (wb-at (+ (+ 0 (* (+ v1-y 2) 32)) (* (- v2-x 1) 1)) s)]
+  (let
+   [^:mut ^I32 v4-q (wb-at (+ (+ 0 (* (+ v1-y 1) 32)) (* (- v2-x 1) 1)) s)]
+   (let
+    [^:mut ^I32 v5-p (wb-at (+ (+ 0 (* (+ v1-y 0) 32)) (* (- v2-x 1) 1)) s)]
+    (let
+     [^:mut ^I32 v6-a (wb-at (+ (+ 0 (* (- v1-y 1) 32)) (* (- v2-x 1) 1)) s)]
+     (let
+      [^:mut ^I32 v7-b (wb-at (+ (+ 0 (* (- v1-y 1) 32)) (* (+ v2-x 0) 1)) s)]
+      (let
+       [^:mut ^I32 v8-c (wb-at (+ (+ 0 (* (- v1-y 1) 32)) (* (+ v2-x 1) 1)) s)]
+       (let
+        [^:mut ^I32 v9-d (wb-at (+ (+ 0 (* (- v1-y 1) 32)) (* (+ v2-x 2) 1)) s)]
+        (let
+         [^:mut ^I32 v10-e (wb-at (+ (+ 0 (* (- v1-y 1) 32)) (* (+ v2-x 3) 1)) s)]
+         (let
+          [^:mut ^I32 v11-ab (quot (+ (+ v6-a v7-b) 1) 2)]
+          (let
+           [^:mut ^I32 v12-bc (quot (+ (+ v7-b v8-c) 1) 2)]
+           (let
+            [^:mut ^I32 v13-cd (quot (+ (+ v8-c v9-d) 1) 2)]
+            (let
+             [^:mut ^I32 v14-de (quot (+ (+ v9-d v10-e) 1) 2)]
+             (let
+              [^:mut ^I32 v15-rqp (quot (+ (+ (+ v3-r (* 2 v4-q)) v5-p) 2) 4)]
+              (let
+               [^:mut ^I32 v16-qpa (quot (+ (+ (+ v4-q (* 2 v5-p)) v6-a) 2) 4)]
+               (let
+                [^:mut ^I32 v17-pab (quot (+ (+ (+ v5-p (* 2 v6-a)) v7-b) 2) 4)]
+                (let
+                 [^:mut ^I32 v18-abc (quot (+ (+ (+ v6-a (* 2 v7-b)) v8-c) 2) 4)]
+                 (let
+                  [^:mut ^I32 v19-bcd (quot (+ (+ (+ v7-b (* 2 v8-c)) v9-d) 2) 4)]
+                  (let
+                   [^:mut ^I32 v20-cde (quot (+ (+ (+ v8-c (* 2 v9-d)) v10-e) 2) 4)]
+                   (wb-set (+ (+ 0 (* (+ v1-y 0) 32)) (* (+ v2-x 0) 1)) v11-ab s)
+                   (wb-set (+ (+ 0 (* (+ v1-y 0) 32)) (* (+ v2-x 1) 1)) v12-bc s)
+                   (wb-set (+ (+ 0 (* (+ v1-y 0) 32)) (* (+ v2-x 2) 1)) v13-cd s)
+                   (wb-set (+ (+ 0 (* (+ v1-y 0) 32)) (* (+ v2-x 3) 1)) v14-de s)
+                   (wb-set (+ (+ 0 (* (+ v1-y 1) 32)) (* (+ v2-x 0) 1)) v17-pab s)
+                   (wb-set (+ (+ 0 (* (+ v1-y 1) 32)) (* (+ v2-x 1) 1)) v18-abc s)
+                   (wb-set (+ (+ 0 (* (+ v1-y 1) 32)) (* (+ v2-x 2) 1)) v19-bcd s)
+                   (wb-set (+ (+ 0 (* (+ v1-y 1) 32)) (* (+ v2-x 3) 1)) v20-cde s)
+                   (wb-set (+ (+ 0 (* (+ v1-y 2) 32)) (* (+ v2-x 0) 1)) v16-qpa s)
+                   (wb-set (+ (+ 0 (* (+ v1-y 2) 32)) (* (+ v2-x 1) 1)) v11-ab s)
+                   (wb-set (+ (+ 0 (* (+ v1-y 2) 32)) (* (+ v2-x 2) 1)) v12-bc s)
+                   (wb-set (+ (+ 0 (* (+ v1-y 2) 32)) (* (+ v2-x 3) 1)) v13-cd s)
+                   (wb-set (+ (+ 0 (* (+ v1-y 3) 32)) (* (+ v2-x 0) 1)) v15-rqp s)
+                   (wb-set (+ (+ 0 (* (+ v1-y 3) 32)) (* (+ v2-x 1) 1)) v17-pab s)
+                   (wb-set (+ (+ 0 (* (+ v1-y 3) 32)) (* (+ v2-x 2) 1)) v18-abc s)
+                   (wb-set (+ (+ 0 (* (+ v1-y 3) 32)) (* (+ v2-x 3) 1)) v19-bcd s)))))))))))))))))))
+ (return 0))
+(defn
+ ^:pub ^I32 vk-pred-func4-l-d
+ [^:mut ^I32 v1-y ^:mut ^I32 v2-x ^:mut ^Cells s]
+ (let
+  [^:mut ^I32 v3-a (wb-at (+ (+ 0 (* (- v1-y 1) 32)) (* (+ v2-x 0) 1)) s)]
+  (let
+   [^:mut ^I32 v4-b (wb-at (+ (+ 0 (* (- v1-y 1) 32)) (* (+ v2-x 1) 1)) s)]
+   (let
+    [^:mut ^I32 v5-c (wb-at (+ (+ 0 (* (- v1-y 1) 32)) (* (+ v2-x 2) 1)) s)]
+    (let
+     [^:mut ^I32 v6-d (wb-at (+ (+ 0 (* (- v1-y 1) 32)) (* (+ v2-x 3) 1)) s)]
+     (let
+      [^:mut ^I32 v7-e (wb-at (+ (+ 0 (* (- v1-y 1) 32)) (* (+ v2-x 4) 1)) s)]
+      (let
+       [^:mut ^I32 v8-f (wb-at (+ (+ 0 (* (- v1-y 1) 32)) (* (+ v2-x 5) 1)) s)]
+       (let
+        [^:mut ^I32 v9-g (wb-at (+ (+ 0 (* (- v1-y 1) 32)) (* (+ v2-x 6) 1)) s)]
+        (let
+         [^:mut ^I32 v10-h (wb-at (+ (+ 0 (* (- v1-y 1) 32)) (* (+ v2-x 7) 1)) s)]
+         (let
+          [^:mut ^I32 v11-abc (quot (+ (+ (+ v3-a (* 2 v4-b)) v5-c) 2) 4)]
+          (let
+           [^:mut ^I32 v12-bcd (quot (+ (+ (+ v4-b (* 2 v5-c)) v6-d) 2) 4)]
+           (let
+            [^:mut ^I32 v13-cde (quot (+ (+ (+ v5-c (* 2 v6-d)) v7-e) 2) 4)]
+            (let
+             [^:mut ^I32 v14-def (quot (+ (+ (+ v6-d (* 2 v7-e)) v8-f) 2) 4)]
+             (let
+              [^:mut ^I32 v15-efg (quot (+ (+ (+ v7-e (* 2 v8-f)) v9-g) 2) 4)]
+              (let
+               [^:mut ^I32 v16-fgh (quot (+ (+ (+ v8-f (* 2 v9-g)) v10-h) 2) 4)]
+               (let
+                [^:mut ^I32 v17-ghh (quot (+ (+ (+ v9-g (* 2 v10-h)) v10-h) 2) 4)]
+                (wb-set (+ (+ 0 (* (+ v1-y 0) 32)) (* (+ v2-x 0) 1)) v11-abc s)
+                (wb-set (+ (+ 0 (* (+ v1-y 0) 32)) (* (+ v2-x 1) 1)) v12-bcd s)
+                (wb-set (+ (+ 0 (* (+ v1-y 0) 32)) (* (+ v2-x 2) 1)) v13-cde s)
+                (wb-set (+ (+ 0 (* (+ v1-y 0) 32)) (* (+ v2-x 3) 1)) v14-def s)
+                (wb-set (+ (+ 0 (* (+ v1-y 1) 32)) (* (+ v2-x 0) 1)) v12-bcd s)
+                (wb-set (+ (+ 0 (* (+ v1-y 1) 32)) (* (+ v2-x 1) 1)) v13-cde s)
+                (wb-set (+ (+ 0 (* (+ v1-y 1) 32)) (* (+ v2-x 2) 1)) v14-def s)
+                (wb-set (+ (+ 0 (* (+ v1-y 1) 32)) (* (+ v2-x 3) 1)) v15-efg s)
+                (wb-set (+ (+ 0 (* (+ v1-y 2) 32)) (* (+ v2-x 0) 1)) v13-cde s)
+                (wb-set (+ (+ 0 (* (+ v1-y 2) 32)) (* (+ v2-x 1) 1)) v14-def s)
+                (wb-set (+ (+ 0 (* (+ v1-y 2) 32)) (* (+ v2-x 2) 1)) v15-efg s)
+                (wb-set (+ (+ 0 (* (+ v1-y 2) 32)) (* (+ v2-x 3) 1)) v16-fgh s)
+                (wb-set (+ (+ 0 (* (+ v1-y 3) 32)) (* (+ v2-x 0) 1)) v14-def s)
+                (wb-set (+ (+ 0 (* (+ v1-y 3) 32)) (* (+ v2-x 1) 1)) v15-efg s)
+                (wb-set (+ (+ 0 (* (+ v1-y 3) 32)) (* (+ v2-x 2) 1)) v16-fgh s)
+                (wb-set (+ (+ 0 (* (+ v1-y 3) 32)) (* (+ v2-x 3) 1)) v17-ghh s))))))))))))))))
+ (return 0))
+(defn
+ ^:pub ^I32 vk-pred-func4-v-l
+ [^:mut ^I32 v1-y ^:mut ^I32 v2-x ^:mut ^Cells s]
+ (let
+  [^:mut ^I32 v3-a (wb-at (+ (+ 0 (* (- v1-y 1) 32)) (* (+ v2-x 0) 1)) s)]
+  (let
+   [^:mut ^I32 v4-b (wb-at (+ (+ 0 (* (- v1-y 1) 32)) (* (+ v2-x 1) 1)) s)]
+   (let
+    [^:mut ^I32 v5-c (wb-at (+ (+ 0 (* (- v1-y 1) 32)) (* (+ v2-x 2) 1)) s)]
+    (let
+     [^:mut ^I32 v6-d (wb-at (+ (+ 0 (* (- v1-y 1) 32)) (* (+ v2-x 3) 1)) s)]
+     (let
+      [^:mut ^I32 v7-e (wb-at (+ (+ 0 (* (- v1-y 1) 32)) (* (+ v2-x 4) 1)) s)]
+      (let
+       [^:mut ^I32 v8-f (wb-at (+ (+ 0 (* (- v1-y 1) 32)) (* (+ v2-x 5) 1)) s)]
+       (let
+        [^:mut ^I32 v9-g (wb-at (+ (+ 0 (* (- v1-y 1) 32)) (* (+ v2-x 6) 1)) s)]
+        (let
+         [^:mut ^I32 v10-h (wb-at (+ (+ 0 (* (- v1-y 1) 32)) (* (+ v2-x 7) 1)) s)]
+         (let
+          [^:mut ^I32 v11-ab (quot (+ (+ v3-a v4-b) 1) 2)]
+          (let
+           [^:mut ^I32 v12-bc (quot (+ (+ v4-b v5-c) 1) 2)]
+           (let
+            [^:mut ^I32 v13-cd (quot (+ (+ v5-c v6-d) 1) 2)]
+            (let
+             [^:mut ^I32 v14-de (quot (+ (+ v6-d v7-e) 1) 2)]
+             (let
+              [^:mut ^I32 v15-abc (quot (+ (+ (+ v3-a (* 2 v4-b)) v5-c) 2) 4)]
+              (let
+               [^:mut ^I32 v16-bcd (quot (+ (+ (+ v4-b (* 2 v5-c)) v6-d) 2) 4)]
+               (let
+                [^:mut ^I32 v17-cde (quot (+ (+ (+ v5-c (* 2 v6-d)) v7-e) 2) 4)]
+                (let
+                 [^:mut ^I32 v18-def (quot (+ (+ (+ v6-d (* 2 v7-e)) v8-f) 2) 4)]
+                 (let
+                  [^:mut ^I32 v19-efg (quot (+ (+ (+ v7-e (* 2 v8-f)) v9-g) 2) 4)]
+                  (let
+                   [^:mut ^I32 v20-fgh (quot (+ (+ (+ v8-f (* 2 v9-g)) v10-h) 2) 4)]
+                   (wb-set (+ (+ 0 (* (+ v1-y 0) 32)) (* (+ v2-x 0) 1)) v11-ab s)
+                   (wb-set (+ (+ 0 (* (+ v1-y 0) 32)) (* (+ v2-x 1) 1)) v12-bc s)
+                   (wb-set (+ (+ 0 (* (+ v1-y 0) 32)) (* (+ v2-x 2) 1)) v13-cd s)
+                   (wb-set (+ (+ 0 (* (+ v1-y 0) 32)) (* (+ v2-x 3) 1)) v14-de s)
+                   (wb-set (+ (+ 0 (* (+ v1-y 1) 32)) (* (+ v2-x 0) 1)) v15-abc s)
+                   (wb-set (+ (+ 0 (* (+ v1-y 1) 32)) (* (+ v2-x 1) 1)) v16-bcd s)
+                   (wb-set (+ (+ 0 (* (+ v1-y 1) 32)) (* (+ v2-x 2) 1)) v17-cde s)
+                   (wb-set (+ (+ 0 (* (+ v1-y 1) 32)) (* (+ v2-x 3) 1)) v18-def s)
+                   (wb-set (+ (+ 0 (* (+ v1-y 2) 32)) (* (+ v2-x 0) 1)) v12-bc s)
+                   (wb-set (+ (+ 0 (* (+ v1-y 2) 32)) (* (+ v2-x 1) 1)) v13-cd s)
+                   (wb-set (+ (+ 0 (* (+ v1-y 2) 32)) (* (+ v2-x 2) 1)) v14-de s)
+                   (wb-set (+ (+ 0 (* (+ v1-y 2) 32)) (* (+ v2-x 3) 1)) v19-efg s)
+                   (wb-set (+ (+ 0 (* (+ v1-y 3) 32)) (* (+ v2-x 0) 1)) v16-bcd s)
+                   (wb-set (+ (+ 0 (* (+ v1-y 3) 32)) (* (+ v2-x 1) 1)) v17-cde s)
+                   (wb-set (+ (+ 0 (* (+ v1-y 3) 32)) (* (+ v2-x 2) 1)) v18-def s)
+                   (wb-set (+ (+ 0 (* (+ v1-y 3) 32)) (* (+ v2-x 3) 1)) v20-fgh s)))))))))))))))))))
+ (return 0))
+(defn
+ ^:pub ^I32 vk-pred-func4-h-d
+ [^:mut ^I32 v1-y ^:mut ^I32 v2-x ^:mut ^Cells s]
+ (let
+  [^:mut ^I32 v3-s (wb-at (+ (+ 0 (* (+ v1-y 3) 32)) (* (- v2-x 1) 1)) s)]
+  (let
+   [^:mut ^I32 v4-r (wb-at (+ (+ 0 (* (+ v1-y 2) 32)) (* (- v2-x 1) 1)) s)]
+   (let
+    [^:mut ^I32 v5-q (wb-at (+ (+ 0 (* (+ v1-y 1) 32)) (* (- v2-x 1) 1)) s)]
+    (let
+     [^:mut ^I32 v6-p (wb-at (+ (+ 0 (* (+ v1-y 0) 32)) (* (- v2-x 1) 1)) s)]
+     (let
+      [^:mut ^I32 v7-a (wb-at (+ (+ 0 (* (- v1-y 1) 32)) (* (- v2-x 1) 1)) s)]
+      (let
+       [^:mut ^I32 v8-b (wb-at (+ (+ 0 (* (- v1-y 1) 32)) (* (+ v2-x 0) 1)) s)]
+       (let
+        [^:mut ^I32 v9-c (wb-at (+ (+ 0 (* (- v1-y 1) 32)) (* (+ v2-x 1) 1)) s)]
+        (let
+         [^:mut ^I32 v10-d (wb-at (+ (+ 0 (* (- v1-y 1) 32)) (* (+ v2-x 2) 1)) s)]
+         (let
+          [^:mut ^I32 v11-sr (quot (+ (+ v3-s v4-r) 1) 2)]
+          (let
+           [^:mut ^I32 v12-rq (quot (+ (+ v4-r v5-q) 1) 2)]
+           (let
+            [^:mut ^I32 v13-qp (quot (+ (+ v5-q v6-p) 1) 2)]
+            (let
+             [^:mut ^I32 v14-pa (quot (+ (+ v6-p v7-a) 1) 2)]
+             (let
+              [^:mut ^I32 v15-srq (quot (+ (+ (+ v3-s (* 2 v4-r)) v5-q) 2) 4)]
+              (let
+               [^:mut ^I32 v16-rqp (quot (+ (+ (+ v4-r (* 2 v5-q)) v6-p) 2) 4)]
+               (let
+                [^:mut ^I32 v17-qpa (quot (+ (+ (+ v5-q (* 2 v6-p)) v7-a) 2) 4)]
+                (let
+                 [^:mut ^I32 v18-pab (quot (+ (+ (+ v6-p (* 2 v7-a)) v8-b) 2) 4)]
+                 (let
+                  [^:mut ^I32 v19-abc (quot (+ (+ (+ v7-a (* 2 v8-b)) v9-c) 2) 4)]
+                  (let
+                   [^:mut ^I32 v20-bcd (quot (+ (+ (+ v8-b (* 2 v9-c)) v10-d) 2) 4)]
+                   (wb-set (+ (+ 0 (* (+ v1-y 0) 32)) (* (+ v2-x 0) 1)) v14-pa s)
+                   (wb-set (+ (+ 0 (* (+ v1-y 0) 32)) (* (+ v2-x 1) 1)) v18-pab s)
+                   (wb-set (+ (+ 0 (* (+ v1-y 0) 32)) (* (+ v2-x 2) 1)) v19-abc s)
+                   (wb-set (+ (+ 0 (* (+ v1-y 0) 32)) (* (+ v2-x 3) 1)) v20-bcd s)
+                   (wb-set (+ (+ 0 (* (+ v1-y 1) 32)) (* (+ v2-x 0) 1)) v13-qp s)
+                   (wb-set (+ (+ 0 (* (+ v1-y 1) 32)) (* (+ v2-x 1) 1)) v17-qpa s)
+                   (wb-set (+ (+ 0 (* (+ v1-y 1) 32)) (* (+ v2-x 2) 1)) v14-pa s)
+                   (wb-set (+ (+ 0 (* (+ v1-y 1) 32)) (* (+ v2-x 3) 1)) v18-pab s)
+                   (wb-set (+ (+ 0 (* (+ v1-y 2) 32)) (* (+ v2-x 0) 1)) v12-rq s)
+                   (wb-set (+ (+ 0 (* (+ v1-y 2) 32)) (* (+ v2-x 1) 1)) v16-rqp s)
+                   (wb-set (+ (+ 0 (* (+ v1-y 2) 32)) (* (+ v2-x 2) 1)) v13-qp s)
+                   (wb-set (+ (+ 0 (* (+ v1-y 2) 32)) (* (+ v2-x 3) 1)) v17-qpa s)
+                   (wb-set (+ (+ 0 (* (+ v1-y 3) 32)) (* (+ v2-x 0) 1)) v11-sr s)
+                   (wb-set (+ (+ 0 (* (+ v1-y 3) 32)) (* (+ v2-x 1) 1)) v15-srq s)
+                   (wb-set (+ (+ 0 (* (+ v1-y 3) 32)) (* (+ v2-x 2) 1)) v12-rq s)
+                   (wb-set (+ (+ 0 (* (+ v1-y 3) 32)) (* (+ v2-x 3) 1)) v16-rqp s)))))))))))))))))))
+ (return 0))
+(defn
+ ^:pub ^I32 vk-pred-func4-h-u
+ [^:mut ^I32 v1-y ^:mut ^I32 v2-x ^:mut ^Cells s]
+ (let
+  [^:mut ^I32 v3-s (wb-at (+ (+ 0 (* (+ v1-y 3) 32)) (* (- v2-x 1) 1)) s)]
+  (let
+   [^:mut ^I32 v4-r (wb-at (+ (+ 0 (* (+ v1-y 2) 32)) (* (- v2-x 1) 1)) s)]
+   (let
+    [^:mut ^I32 v5-q (wb-at (+ (+ 0 (* (+ v1-y 1) 32)) (* (- v2-x 1) 1)) s)]
+    (let
+     [^:mut ^I32 v6-p (wb-at (+ (+ 0 (* (+ v1-y 0) 32)) (* (- v2-x 1) 1)) s)]
+     (let
+      [^:mut ^I32 v7-pq (quot (+ (+ v6-p v5-q) 1) 2)]
+      (let
+       [^:mut ^I32 v8-qr (quot (+ (+ v5-q v4-r) 1) 2)]
+       (let
+        [^:mut ^I32 v9-rs (quot (+ (+ v4-r v3-s) 1) 2)]
+        (let
+         [^:mut ^I32 v10-pqr (quot (+ (+ (+ v6-p (* 2 v5-q)) v4-r) 2) 4)]
+         (let
+          [^:mut ^I32 v11-qrs (quot (+ (+ (+ v5-q (* 2 v4-r)) v3-s) 2) 4)]
+          (let
+           [^:mut ^I32 v12-rss (quot (+ (+ (+ v4-r (* 2 v3-s)) v3-s) 2) 4)]
+           (let
+            [^:mut ^I32 v13-sss v3-s]
+            (wb-set (+ (+ 0 (* (+ v1-y 0) 32)) (* (+ v2-x 0) 1)) v7-pq s)
+            (wb-set (+ (+ 0 (* (+ v1-y 0) 32)) (* (+ v2-x 1) 1)) v10-pqr s)
+            (wb-set (+ (+ 0 (* (+ v1-y 0) 32)) (* (+ v2-x 2) 1)) v8-qr s)
+            (wb-set (+ (+ 0 (* (+ v1-y 0) 32)) (* (+ v2-x 3) 1)) v11-qrs s)
+            (wb-set (+ (+ 0 (* (+ v1-y 1) 32)) (* (+ v2-x 0) 1)) v8-qr s)
+            (wb-set (+ (+ 0 (* (+ v1-y 1) 32)) (* (+ v2-x 1) 1)) v11-qrs s)
+            (wb-set (+ (+ 0 (* (+ v1-y 1) 32)) (* (+ v2-x 2) 1)) v9-rs s)
+            (wb-set (+ (+ 0 (* (+ v1-y 1) 32)) (* (+ v2-x 3) 1)) v12-rss s)
+            (wb-set (+ (+ 0 (* (+ v1-y 2) 32)) (* (+ v2-x 0) 1)) v9-rs s)
+            (wb-set (+ (+ 0 (* (+ v1-y 2) 32)) (* (+ v2-x 1) 1)) v12-rss s)
+            (wb-set (+ (+ 0 (* (+ v1-y 2) 32)) (* (+ v2-x 2) 1)) v13-sss s)
+            (wb-set (+ (+ 0 (* (+ v1-y 2) 32)) (* (+ v2-x 3) 1)) v13-sss s)
+            (wb-set (+ (+ 0 (* (+ v1-y 3) 32)) (* (+ v2-x 0) 1)) v13-sss s)
+            (wb-set (+ (+ 0 (* (+ v1-y 3) 32)) (* (+ v2-x 1) 1)) v13-sss s)
+            (wb-set (+ (+ 0 (* (+ v1-y 3) 32)) (* (+ v2-x 2) 1)) v13-sss s)
+            (wb-set (+ (+ 0 (* (+ v1-y 3) 32)) (* (+ v2-x 3) 1)) v13-sss s))))))))))))
+ (return 0))
+(defn
+ ^:pub ^I32 vk-pred-func8-d-c
+ [^:mut ^I32 v1-y ^:mut ^I32 v2-x ^:mut ^Cells s]
+ (let
+  [^:mut ^I32 v3-sum 8]
+  (let
+   [^:mut ^I32 v4-i 0]
+   (while
+    (< v4-i 8)
+    (do
+     (set v3-sum (+ v3-sum (wb-at (+ (+ 0 (* (- v1-y 1) 32)) (* (+ v2-x v4-i) 1)) s)))
+     (set v4-i (+ v4-i 1)))))
+  (let
+   [^:mut ^I32 v5-j 0]
+   (while
+    (< v5-j 8)
+    (do
+     (set v3-sum (+ v3-sum (wb-at (+ (+ 0 (* (+ v1-y v5-j) 32)) (* (- v2-x 1) 1)) s)))
+     (set v5-j (+ v5-j 1)))))
+  (let
+   [^:mut ^I32 v6-avg (quot v3-sum 16)]
+   (let
+    [^:mut ^I32 v7-j 0]
+    (while
+     (< v7-j 8)
+     (do
+      (let
+       [^:mut ^I32 v8-i 0]
+       (while
+        (< v8-i 8)
+        (do (wb-set (+ (+ 0 (* (+ v1-y v7-j) 32)) (* (+ v2-x v8-i) 1)) v6-avg s) (set v8-i (+ v8-i 1)))))
+      (set v7-j (+ v7-j 1)))))))
+ (return 0))
+(defn
+ ^:pub ^I32 vk-pred-func8-t-m
+ [^:mut ^I32 v1-y ^:mut ^I32 v2-x ^:mut ^Cells s]
+ (let
+  [^:mut ^I32 v3-delta0 (- 0 (wb-at (+ (+ 0 (* (- v1-y 1) 32)) (* (- v2-x 1) 1)) s))]
+  (let
+   [^:mut ^I32 v4-j 0]
+   (while
+    (< v4-j 8)
+    (do
+     (let
+      [^:mut ^I32 v5-delta1
+       (+ v3-delta0 (wb-at (+ (+ 0 (* (+ v1-y v4-j) 32)) (* (- v2-x 1) 1)) s))]
+      (let
+       [^:mut ^I32 v6-i 0]
+       (while
+        (< v6-i 8)
+        (do
+         (let
+          [^:mut ^I32 v7-delta2
+           (+ v5-delta1 (wb-at (+ (+ 0 (* (- v1-y 1) 32)) (* (+ v2-x v6-i) 1)) s))]
+          (wb-set (+ (+ 0 (* (+ v1-y v4-j) 32)) (* (+ v2-x v6-i) 1)) (vk-clip v7-delta2 0 255) s)
+          (set v6-i (+ v6-i 1))))))
+      (set v4-j (+ v4-j 1)))))))
+ (return 0))
+(defn
+ ^:pub ^I32 vk-pred-func8-v-e
+ [^:mut ^I32 v1-y ^:mut ^I32 v2-x ^:mut ^Cells s]
+ (let
+  [^:mut ^I32 v3-j 0]
+  (while
+   (< v3-j 8)
+   (do
+    (let
+     [^:mut ^I32 v4-i 0]
+     (while
+      (< v4-i 8)
+      (do
+       (wb-set
+        (+ (+ 0 (* (+ v1-y v3-j) 32)) (* (+ v2-x v4-i) 1))
+        (wb-at (+ (+ 0 (* (- v1-y 1) 32)) (* (+ v2-x v4-i) 1)) s)
+        s)
+       (set v4-i (+ v4-i 1)))))
+    (set v3-j (+ v3-j 1)))))
+ (return 0))
+(defn
+ ^:pub ^I32 vk-pred-func8-h-e
+ [^:mut ^I32 v1-y ^:mut ^I32 v2-x ^:mut ^Cells s]
+ (let
+  [^:mut ^I32 v3-j 0]
+  (while
+   (< v3-j 8)
+   (do
+    (let
+     [^:mut ^I32 v4-i 0]
+     (while
+      (< v4-i 8)
+      (do
+       (wb-set
+        (+ (+ 0 (* (+ v1-y v3-j) 32)) (* (+ v2-x v4-i) 1))
+        (wb-at (+ (+ 0 (* (+ v1-y v3-j) 32)) (* (- v2-x 1) 1)) s)
+        s)
+       (set v4-i (+ v4-i 1)))))
+    (set v3-j (+ v3-j 1)))))
+ (return 0))
+(defn
+ ^:pub ^I32 vk-pred-func8-d-c-top
+ [^:mut ^I32 v1-y ^:mut ^I32 v2-x ^:mut ^Cells s]
+ (let
+  [^:mut ^I32 v3-sum 4]
+  (let
+   [^:mut ^I32 v4-j 0]
+   (while
+    (< v4-j 8)
+    (do
+     (set v3-sum (+ v3-sum (wb-at (+ (+ 0 (* (+ v1-y v4-j) 32)) (* (- v2-x 1) 1)) s)))
+     (set v4-j (+ v4-j 1)))))
+  (let
+   [^:mut ^I32 v5-avg (quot v3-sum 8)]
+   (let
+    [^:mut ^I32 v6-j 0]
+    (while
+     (< v6-j 8)
+     (do
+      (let
+       [^:mut ^I32 v7-i 0]
+       (while
+        (< v7-i 8)
+        (do (wb-set (+ (+ 0 (* (+ v1-y v6-j) 32)) (* (+ v2-x v7-i) 1)) v5-avg s) (set v7-i (+ v7-i 1)))))
+      (set v6-j (+ v6-j 1)))))))
+ (return 0))
+(defn
+ ^:pub ^I32 vk-pred-func8-d-c-left
+ [^:mut ^I32 v1-y ^:mut ^I32 v2-x ^:mut ^Cells s]
+ (let
+  [^:mut ^I32 v3-sum 4]
+  (let
+   [^:mut ^I32 v4-i 0]
+   (while
+    (< v4-i 8)
+    (do
+     (set v3-sum (+ v3-sum (wb-at (+ (+ 0 (* (- v1-y 1) 32)) (* (+ v2-x v4-i) 1)) s)))
+     (set v4-i (+ v4-i 1)))))
+  (let
+   [^:mut ^I32 v5-avg (quot v3-sum 8)]
+   (let
+    [^:mut ^I32 v6-j 0]
+    (while
+     (< v6-j 8)
+     (do
+      (let
+       [^:mut ^I32 v7-i 0]
+       (while
+        (< v7-i 8)
+        (do (wb-set (+ (+ 0 (* (+ v1-y v6-j) 32)) (* (+ v2-x v7-i) 1)) v5-avg s) (set v7-i (+ v7-i 1)))))
+      (set v6-j (+ v6-j 1)))))))
+ (return 0))
+(defn
+ ^:pub ^I32 vk-pred-func8-d-c-top-left
+ [^:mut ^I32 v1-y ^:mut ^I32 v2-x ^:mut ^Cells s]
+ (let
+  [^:mut ^I32 v3-j 0]
+  (while
+   (< v3-j 8)
+   (do
+    (let
+     [^:mut ^I32 v4-i 0]
+     (while
+      (< v4-i 8)
+      (do (wb-set (+ (+ 0 (* (+ v1-y v3-j) 32)) (* (+ v2-x v4-i) 1)) 128 s) (set v4-i (+ v4-i 1)))))
+    (set v3-j (+ v3-j 1)))))
+ (return 0))
+(defn
+ ^:pub ^I32 vk-pred-func16-d-c
+ [^:mut ^I32 v1-y ^:mut ^I32 v2-x ^:mut ^Cells s]
+ (let
+  [^:mut ^I32 v3-sum 16]
+  (let
+   [^:mut ^I32 v4-i 0]
+   (while
+    (< v4-i 16)
+    (do
+     (set v3-sum (+ v3-sum (wb-at (+ (+ 0 (* (- v1-y 1) 32)) (* (+ v2-x v4-i) 1)) s)))
+     (set v4-i (+ v4-i 1)))))
+  (let
+   [^:mut ^I32 v5-j 0]
+   (while
+    (< v5-j 16)
+    (do
+     (set v3-sum (+ v3-sum (wb-at (+ (+ 0 (* (+ v1-y v5-j) 32)) (* (- v2-x 1) 1)) s)))
+     (set v5-j (+ v5-j 1)))))
+  (let
+   [^:mut ^I32 v6-avg (quot v3-sum 32)]
+   (let
+    [^:mut ^I32 v7-j 0]
+    (while
+     (< v7-j 16)
+     (do
+      (let
+       [^:mut ^I32 v8-i 0]
+       (while
+        (< v8-i 16)
+        (do (wb-set (+ (+ 0 (* (+ v1-y v7-j) 32)) (* (+ v2-x v8-i) 1)) v6-avg s) (set v8-i (+ v8-i 1)))))
+      (set v7-j (+ v7-j 1)))))))
+ (return 0))
+(defn
+ ^:pub ^I32 vk-pred-func16-t-m
+ [^:mut ^I32 v1-y ^:mut ^I32 v2-x ^:mut ^Cells s]
+ (let
+  [^:mut ^I32 v3-delta0 (- 0 (wb-at (+ (+ 0 (* (- v1-y 1) 32)) (* (- v2-x 1) 1)) s))]
+  (let
+   [^:mut ^I32 v4-j 0]
+   (while
+    (< v4-j 16)
+    (do
+     (let
+      [^:mut ^I32 v5-delta1
+       (+ v3-delta0 (wb-at (+ (+ 0 (* (+ v1-y v4-j) 32)) (* (- v2-x 1) 1)) s))]
+      (let
+       [^:mut ^I32 v6-i 0]
+       (while
+        (< v6-i 16)
+        (do
+         (let
+          [^:mut ^I32 v7-delta2
+           (+ v5-delta1 (wb-at (+ (+ 0 (* (- v1-y 1) 32)) (* (+ v2-x v6-i) 1)) s))]
+          (wb-set (+ (+ 0 (* (+ v1-y v4-j) 32)) (* (+ v2-x v6-i) 1)) (vk-clip v7-delta2 0 255) s)
+          (set v6-i (+ v6-i 1))))))
+      (set v4-j (+ v4-j 1)))))))
+ (return 0))
+(defn
+ ^:pub ^I32 vk-pred-func16-v-e
+ [^:mut ^I32 v1-y ^:mut ^I32 v2-x ^:mut ^Cells s]
+ (let
+  [^:mut ^I32 v3-j 0]
+  (while
+   (< v3-j 16)
+   (do
+    (let
+     [^:mut ^I32 v4-i 0]
+     (while
+      (< v4-i 16)
+      (do
+       (wb-set
+        (+ (+ 0 (* (+ v1-y v3-j) 32)) (* (+ v2-x v4-i) 1))
+        (wb-at (+ (+ 0 (* (- v1-y 1) 32)) (* (+ v2-x v4-i) 1)) s)
+        s)
+       (set v4-i (+ v4-i 1)))))
+    (set v3-j (+ v3-j 1)))))
+ (return 0))
+(defn
+ ^:pub ^I32 vk-pred-func16-h-e
+ [^:mut ^I32 v1-y ^:mut ^I32 v2-x ^:mut ^Cells s]
+ (let
+  [^:mut ^I32 v3-j 0]
+  (while
+   (< v3-j 16)
+   (do
+    (let
+     [^:mut ^I32 v4-i 0]
+     (while
+      (< v4-i 16)
+      (do
+       (wb-set
+        (+ (+ 0 (* (+ v1-y v3-j) 32)) (* (+ v2-x v4-i) 1))
+        (wb-at (+ (+ 0 (* (+ v1-y v3-j) 32)) (* (- v2-x 1) 1)) s)
+        s)
+       (set v4-i (+ v4-i 1)))))
+    (set v3-j (+ v3-j 1)))))
+ (return 0))
+(defn
+ ^:pub ^I32 vk-pred-func16-d-c-top
+ [^:mut ^I32 v1-y ^:mut ^I32 v2-x ^:mut ^Cells s]
+ (let
+  [^:mut ^I32 v3-sum 8]
+  (let
+   [^:mut ^I32 v4-j 0]
+   (while
+    (< v4-j 16)
+    (do
+     (set v3-sum (+ v3-sum (wb-at (+ (+ 0 (* (+ v1-y v4-j) 32)) (* (- v2-x 1) 1)) s)))
+     (set v4-j (+ v4-j 1)))))
+  (let
+   [^:mut ^I32 v5-avg (quot v3-sum 16)]
+   (let
+    [^:mut ^I32 v6-j 0]
+    (while
+     (< v6-j 16)
+     (do
+      (let
+       [^:mut ^I32 v7-i 0]
+       (while
+        (< v7-i 16)
+        (do (wb-set (+ (+ 0 (* (+ v1-y v6-j) 32)) (* (+ v2-x v7-i) 1)) v5-avg s) (set v7-i (+ v7-i 1)))))
+      (set v6-j (+ v6-j 1)))))))
+ (return 0))
+(defn
+ ^:pub ^I32 vk-pred-func16-d-c-left
+ [^:mut ^I32 v1-y ^:mut ^I32 v2-x ^:mut ^Cells s]
+ (let
+  [^:mut ^I32 v3-sum 8]
+  (let
+   [^:mut ^I32 v4-i 0]
+   (while
+    (< v4-i 16)
+    (do
+     (set v3-sum (+ v3-sum (wb-at (+ (+ 0 (* (- v1-y 1) 32)) (* (+ v2-x v4-i) 1)) s)))
+     (set v4-i (+ v4-i 1)))))
+  (let
+   [^:mut ^I32 v5-avg (quot v3-sum 16)]
+   (let
+    [^:mut ^I32 v6-j 0]
+    (while
+     (< v6-j 16)
+     (do
+      (let
+       [^:mut ^I32 v7-i 0]
+       (while
+        (< v7-i 16)
+        (do (wb-set (+ (+ 0 (* (+ v1-y v6-j) 32)) (* (+ v2-x v7-i) 1)) v5-avg s) (set v7-i (+ v7-i 1)))))
+      (set v6-j (+ v6-j 1)))))))
+ (return 0))
+(defn
+ ^:pub ^I32 vk-pred-func16-d-c-top-left
+ [^:mut ^I32 v1-y ^:mut ^I32 v2-x ^:mut ^Cells s]
+ (let
+  [^:mut ^I32 v3-j 0]
+  (while
+   (< v3-j 16)
+   (do
+    (let
+     [^:mut ^I32 v4-i 0]
+     (while
+      (< v4-i 16)
+      (do (wb-set (+ (+ 0 (* (+ v1-y v3-j) 32)) (* (+ v2-x v4-i) 1)) 128 s) (set v4-i (+ v4-i 1)))))
+    (set v3-j (+ v3-j 1)))))
+ (return 0))
+(defn
+ ^:pub ^I32 vk-inverse-d-c-t4
+ [^:mut ^I32 v1-y
+  ^:mut ^I32 v2-x
+  ^:mut ^I32 v3-coeffbase
+  ^:mut ^Cells s]
+ (let
+  [^:mut ^I32 v4-c1 85627 ^:mut ^I32 v5-c2 35468]
+  (let
+   [^Cells v6-m (new-cells)]
+   (wb-zero 16 v6-m)
+   (let
+    [^:mut ^I32 v7-i 0]
+    (while
+     (< v7-i 4)
+     (do
+      (let
+       [^:mut ^I32 v8-a
+        (+ (wb-at (+ 832 (* (+ v3-coeffbase 0) 1)) s) (wb-at (+ 832 (* (+ v3-coeffbase 8) 1)) s))]
+       (let
+        [^:mut ^I32 v9-b
+         (- (wb-at (+ 832 (* (+ v3-coeffbase 0) 1)) s) (wb-at (+ 832 (* (+ v3-coeffbase 8) 1)) s))]
+        (let
+         [^:mut ^I32 v10-c
+          (-
+           (vk-shr (* (wb-at (+ 832 (* (+ v3-coeffbase 4) 1)) s) v5-c2) 16)
+           (vk-shr (* (wb-at (+ 832 (* (+ v3-coeffbase 12) 1)) s) v4-c1) 16))]
+         (let
+          [^:mut ^I32 v11-d
+           (+
+            (vk-shr (* (wb-at (+ 832 (* (+ v3-coeffbase 4) 1)) s) v4-c1) 16)
+            (vk-shr (* (wb-at (+ 832 (* (+ v3-coeffbase 12) 1)) s) v5-c2) 16))]
+          (wb-set (+ (+ 0 (* v7-i 4)) (* 0 1)) (+ v8-a v11-d) v6-m)
+          (wb-set (+ (+ 0 (* v7-i 4)) (* 1 1)) (+ v9-b v10-c) v6-m)
+          (wb-set (+ (+ 0 (* v7-i 4)) (* 2 1)) (- v9-b v10-c) v6-m)
+          (wb-set (+ (+ 0 (* v7-i 4)) (* 3 1)) (- v8-a v11-d) v6-m)
+          (set v3-coeffbase (+ v3-coeffbase 1))
+          (set v7-i (+ v7-i 1)))))))))
+   (let
+    [^:mut ^I32 v12-j 0]
+    (while
+     (< v12-j 4)
+     (do
+      (let
+       [^:mut ^I32 v13-dc (+ (wb-at (+ (+ 0 (* 0 4)) (* v12-j 1)) v6-m) 4)]
+       (let
+        [^:mut ^I32 v14-a (+ v13-dc (wb-at (+ (+ 0 (* 2 4)) (* v12-j 1)) v6-m))]
+        (let
+         [^:mut ^I32 v15-b (- v13-dc (wb-at (+ (+ 0 (* 2 4)) (* v12-j 1)) v6-m))]
+         (let
+          [^:mut ^I32 v16-c
+           (-
+            (vk-shr (* (wb-at (+ (+ 0 (* 1 4)) (* v12-j 1)) v6-m) v5-c2) 16)
+            (vk-shr (* (wb-at (+ (+ 0 (* 3 4)) (* v12-j 1)) v6-m) v4-c1) 16))]
+          (let
+           [^:mut ^I32 v17-d
+            (+
+             (vk-shr (* (wb-at (+ (+ 0 (* 1 4)) (* v12-j 1)) v6-m) v4-c1) 16)
+             (vk-shr (* (wb-at (+ (+ 0 (* 3 4)) (* v12-j 1)) v6-m) v5-c2) 16))]
+           (wb-set
+            (+ (+ 0 (* (+ v1-y v12-j) 32)) (* (+ v2-x 0) 1))
+            (vk-clip8
+             (+ (wb-at (+ (+ 0 (* (+ v1-y v12-j) 32)) (* (+ v2-x 0) 1)) s) (vk-shr (+ v14-a v17-d) 3)))
+            s)
+           (wb-set
+            (+ (+ 0 (* (+ v1-y v12-j) 32)) (* (+ v2-x 1) 1))
+            (vk-clip8
+             (+ (wb-at (+ (+ 0 (* (+ v1-y v12-j) 32)) (* (+ v2-x 1) 1)) s) (vk-shr (+ v15-b v16-c) 3)))
+            s)
+           (wb-set
+            (+ (+ 0 (* (+ v1-y v12-j) 32)) (* (+ v2-x 2) 1))
+            (vk-clip8
+             (+ (wb-at (+ (+ 0 (* (+ v1-y v12-j) 32)) (* (+ v2-x 2) 1)) s) (vk-shr (- v15-b v16-c) 3)))
+            s)
+           (wb-set
+            (+ (+ 0 (* (+ v1-y v12-j) 32)) (* (+ v2-x 3) 1))
+            (vk-clip8
+             (+ (wb-at (+ (+ 0 (* (+ v1-y v12-j) 32)) (* (+ v2-x 3) 1)) s) (vk-shr (- v14-a v17-d) 3)))
+            s)
+           (set v12-j (+ v12-j 1))))))))))))
+ (return 0))
+(defn
+ ^:pub ^I32 vk-inverse-d-c-t4-d-c-only
+ [^:mut ^I32 v1-y
+  ^:mut ^I32 v2-x
+  ^:mut ^I32 v3-coeffbase
+  ^:mut ^Cells s]
+ (let
+  [^:mut ^I32 v4-dc (vk-shr (+ (wb-at (+ 832 (* (+ v3-coeffbase 0) 1)) s) 4) 3)]
+  (let
+   [^:mut ^I32 v5-j 0]
+   (while
+    (< v5-j 4)
+    (do
+     (let
+      [^:mut ^I32 v6-i 0]
+      (while
+       (< v6-i 4)
+       (do
+        (wb-set
+         (+ (+ 0 (* (+ v1-y v5-j) 32)) (* (+ v2-x v6-i) 1))
+         (vk-clip8 (+ (wb-at (+ (+ 0 (* (+ v1-y v5-j) 32)) (* (+ v2-x v6-i) 1)) s) v4-dc))
+         s)
+        (set v6-i (+ v6-i 1)))))
+     (set v5-j (+ v5-j 1))))))
+ (return 0))
+(defn
+ ^:pub ^I32 vk-inverse-d-c-t8
+ [^:mut ^I32 v1-y
+  ^:mut ^I32 v2-x
+  ^:mut ^I32 v3-coeffbase
+  ^:mut ^Cells s]
+ (vk-inverse-d-c-t4 (+ v1-y 0) (+ v2-x 0) (+ v3-coeffbase (* 0 16)) s)
+ (vk-inverse-d-c-t4 (+ v1-y 0) (+ v2-x 4) (+ v3-coeffbase (* 1 16)) s)
+ (vk-inverse-d-c-t4 (+ v1-y 4) (+ v2-x 0) (+ v3-coeffbase (* 2 16)) s)
+ (vk-inverse-d-c-t4 (+ v1-y 4) (+ v2-x 4) (+ v3-coeffbase (* 3 16)) s)
+ (return 0))
+(defn
+ ^:pub ^I32 vk-inverse-d-c-t8-d-c-only
+ [^:mut ^I32 v1-y
+  ^:mut ^I32 v2-x
+  ^:mut ^I32 v3-coeffbase
+  ^:mut ^Cells s]
+ (vk-inverse-d-c-t4-d-c-only (+ v1-y 0) (+ v2-x 0) (+ v3-coeffbase (* 0 16)) s)
+ (vk-inverse-d-c-t4-d-c-only (+ v1-y 0) (+ v2-x 4) (+ v3-coeffbase (* 1 16)) s)
+ (vk-inverse-d-c-t4-d-c-only (+ v1-y 4) (+ v2-x 0) (+ v3-coeffbase (* 2 16)) s)
+ (vk-inverse-d-c-t4-d-c-only (+ v1-y 4) (+ v2-x 4) (+ v3-coeffbase (* 3 16)) s)
+ (return 0))
+(defn
+ ^:pub ^I32 vk-inverse-w-h-t16
+ [^:mut ^Cells s]
+ (let
+  [^Cells v1-m (new-cells)]
+  (wb-zero 16 v1-m)
+  (let
+   [^:mut ^I32 v2-i 0]
+   (while
+    (< v2-i 4)
+    (do
+     (let
+      [^:mut ^I32 v3-a0
+       (+ (wb-at (+ 832 (* (+ (+ 384 0) v2-i) 1)) s) (wb-at (+ 832 (* (+ (+ 384 12) v2-i) 1)) s))]
+      (let
+       [^:mut ^I32 v4-a1
+        (+ (wb-at (+ 832 (* (+ (+ 384 4) v2-i) 1)) s) (wb-at (+ 832 (* (+ (+ 384 8) v2-i) 1)) s))]
+       (let
+        [^:mut ^I32 v5-a2
+         (- (wb-at (+ 832 (* (+ (+ 384 4) v2-i) 1)) s) (wb-at (+ 832 (* (+ (+ 384 8) v2-i) 1)) s))]
+        (let
+         [^:mut ^I32 v6-a3
+          (- (wb-at (+ 832 (* (+ (+ 384 0) v2-i) 1)) s) (wb-at (+ 832 (* (+ (+ 384 12) v2-i) 1)) s))]
+         (wb-set (+ 0 (* (+ 0 v2-i) 1)) (+ v3-a0 v4-a1) v1-m)
+         (wb-set (+ 0 (* (+ 8 v2-i) 1)) (- v3-a0 v4-a1) v1-m)
+         (wb-set (+ 0 (* (+ 4 v2-i) 1)) (+ v6-a3 v5-a2) v1-m)
+         (wb-set (+ 0 (* (+ 12 v2-i) 1)) (- v6-a3 v5-a2) v1-m)
+         (set v2-i (+ v2-i 1)))))))))
+  (let
+   [^:mut ^I32 v7-out 0]
+   (let
+    [^:mut ^I32 v8-i 0]
+    (while
+     (< v8-i 4)
+     (do
+      (let
+       [^:mut ^I32 v9-dc (+ (wb-at (+ 0 (* (+ 0 (* v8-i 4)) 1)) v1-m) 3)]
+       (let
+        [^:mut ^I32 v10-a0 (+ v9-dc (wb-at (+ 0 (* (+ 3 (* v8-i 4)) 1)) v1-m))]
+        (let
+         [^:mut ^I32 v11-a1
+          (+ (wb-at (+ 0 (* (+ 1 (* v8-i 4)) 1)) v1-m) (wb-at (+ 0 (* (+ 2 (* v8-i 4)) 1)) v1-m))]
+         (let
+          [^:mut ^I32 v12-a2
+           (- (wb-at (+ 0 (* (+ 1 (* v8-i 4)) 1)) v1-m) (wb-at (+ 0 (* (+ 2 (* v8-i 4)) 1)) v1-m))]
+          (let
+           [^:mut ^I32 v13-a3 (- v9-dc (wb-at (+ 0 (* (+ 3 (* v8-i 4)) 1)) v1-m))]
+           (wb-set (+ 832 (* (+ v7-out 0) 1)) (vk-shr (+ v10-a0 v11-a1) 3) s)
+           (wb-set (+ 832 (* (+ v7-out 16) 1)) (vk-shr (+ v13-a3 v12-a2) 3) s)
+           (wb-set (+ 832 (* (+ v7-out 32) 1)) (vk-shr (- v10-a0 v11-a1) 3) s)
+           (wb-set (+ 832 (* (+ v7-out 48) 1)) (vk-shr (- v13-a3 v12-a2) 3) s)
+           (set v7-out (+ v7-out 64))
+           (set v8-i (+ v8-i 1))))))))))))
+ (return 0))
+(defn
+ ^:pub ^I32 vk-predict4
+ [^I32 mode ^I32 y ^I32 x ^:mut ^Cells s]
+ (if (== mode 0) (return (vk-pred-func4-d-c y x s)))
+ (if (== mode 1) (return (vk-pred-func4-t-m y x s)))
+ (if (== mode 2) (return (vk-pred-func4-v-e y x s)))
+ (if (== mode 3) (return (vk-pred-func4-h-e y x s)))
+ (if (== mode 4) (return (vk-pred-func4-r-d y x s)))
+ (if (== mode 5) (return (vk-pred-func4-v-r y x s)))
+ (if (== mode 6) (return (vk-pred-func4-l-d y x s)))
+ (if (== mode 7) (return (vk-pred-func4-v-l y x s)))
+ (if (== mode 8) (return (vk-pred-func4-h-d y x s)))
+ (if (== mode 9) (return (vk-pred-func4-h-u y x s)))
+ (return 0))
+(defn
+ ^:pub ^I32 vk-predict8
+ [^I32 mode ^I32 y ^I32 x ^:mut ^Cells s]
+ (if (== mode 0) (return (vk-pred-func8-d-c y x s)))
+ (if (== mode 1) (return (vk-pred-func8-t-m y x s)))
+ (if (== mode 2) (return (vk-pred-func8-v-e y x s)))
+ (if (== mode 3) (return (vk-pred-func8-h-e y x s)))
+ (if (== mode 10) (return (vk-pred-func8-d-c-top y x s)))
+ (if (== mode 11) (return (vk-pred-func8-d-c-left y x s)))
+ (if (== mode 12) (return (vk-pred-func8-d-c-top-left y x s)))
+ (return 0))
+(defn
+ ^:pub ^I32 vk-predict16
+ [^I32 mode ^I32 y ^I32 x ^:mut ^Cells s]
+ (if (== mode 0) (return (vk-pred-func16-d-c y x s)))
+ (if (== mode 1) (return (vk-pred-func16-t-m y x s)))
+ (if (== mode 2) (return (vk-pred-func16-v-e y x s)))
+ (if (== mode 3) (return (vk-pred-func16-h-e y x s)))
+ (if (== mode 10) (return (vk-pred-func16-d-c-top y x s)))
+ (if (== mode 11) (return (vk-pred-func16-d-c-left y x s)))
+ (if (== mode 12) (return (vk-pred-func16-d-c-top-left y x s)))
+ (return 0))

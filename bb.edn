@@ -369,6 +369,10 @@
   jp2 {:doc "JPEG 2000's packaging, and the JPXDecode dictionary"
        :task (apply shell "kin/scripts/jp2" (concat *command-line-args* ["" ""]))}
 
+  webp-proof {:doc "Four-host WebP PDF pixels and soft masks against libwebp."
+              :task (apply shell "kin/scripts/webp-proof" *command-line-args*)}
+  webp {:doc "WebP RIFF/VP8L/VP8 and alpha against libwebp reference pixels."
+        :task (apply shell "kin/scripts/webp" *command-line-args*)}
   gif {:doc "GIF, against Go's image/gif and ImageMagick"
        :task (apply shell "kin/scripts/gif" (concat *command-line-args* ["" ""]))}
 

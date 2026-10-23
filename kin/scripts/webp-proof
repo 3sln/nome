@@ -1,0 +1,55 @@
+#!/usr/bin/env python3
+"""Four native hosts, exact WebP planes in real PDF image XObjects."""
+import argparse,base64,hashlib,json,runpy,tempfile
+from pathlib import Path
+ROOT=Path(__file__).resolve().parents[2]
+a=runpy.run_path(str(ROOT/'kin/scripts/acceptance'),run_name='webp_pdf_api')
+p=argparse.ArgumentParser();p.add_argument('--drivers',type=Path);p.add_argument('--output',type=Path);args=p.parse_args()
+a['disk_check']();drivers=args.drivers.resolve() if args.drivers else a['build_drivers'](True)
+tmp=tempfile.TemporaryDirectory(prefix='nome-webp-proof-') if not args.output else None
+work=Path(tmp.name) if tmp else args.output.resolve();work.mkdir(parents=True,exist_ok=True)
+files=sorted((ROOT/'test/webp').glob('*.webp'))
+with tempfile.TemporaryDirectory(prefix='nome-webp-gallery-') as gallery:
+ source=Path(gallery)/'gallery.html'
+ source.write_text('<!doctype html><html lang=en><title>WebP pixel atlas</title><style>@font-face{font-family:F;src:url(fonts/LiberationSansBold.ttf)}@page{size:600px 760px;margin:24px}body{font:10px F;margin:0}figure{height:110px;margin:0}img{width:120px;height:80px;object-fit:contain;display:block}</style>'+''.join('<figure><img src="webp/'+f.name+'" alt="'+f.stem+'"><figcaption>'+f.stem+'</figcaption></figure>' for f in files))
+ first=None
+ for host in ('go','rust','java','csharp'):
+  a['disk_check']();binary=drivers/('render-java' if host=='java' else 'driver-'+host)
+  stream=a['run']([binary,'--stage=render','--base=https://webp.invalid/','--root='+str(ROOT/'test'),source]);cells=stream.split();pdf=bytes(map(int,cells[1:]));assert int(cells[0])==len(pdf)
+  (work/(host+'.pdf')).write_bytes(pdf);a['run'](['qpdf','--check',work/(host+'.pdf')])
+  if first is None:first=pdf
+  else:assert first==pdf,host+' differs'
+ original=json.loads(a['run'](['qpdf','--json',work/'go.pdf']))
+ for item in original['qpdf'][1].values():
+  dictionary=item.get('stream',{}).get('dict',{})
+  if dictionary.get('/Subtype')=='/Image':assert dictionary['/Filter']=='/FlateDecode', 'WebP image did not use FlateDecode'
+ data=json.loads(a['run'](['qpdf','--json','--json-stream-data=inline','--decode-level=all',work/'go.pdf']))
+ actual=set();image_count=0;smasks=0
+ for item in data['qpdf'][1].values():
+  s=item.get('stream');d=s.get('dict',{}) if s else {}
+  if d.get('/Subtype')!='/Image':continue
+  image_count+=1;smasks+=int('/SMask' in d)
+  assert d['/BitsPerComponent']==8 and '/DecodeParms' not in d
+  rgb=base64.b64decode(s['data']);channels=3 if d['/ColorSpace']=='/DeviceRGB' else 1
+  assert len(rgb)==d['/Width']*d['/Height']*channels
+  actual.add((d['/Width'],d['/Height'],channels,hashlib.sha256(rgb).hexdigest()))
+ # Independently decoded reference planes, including all invisible RGB samples.
+ expected=set()
+ import struct,zlib
+ for f in files:
+  if f.name.startswith('animated-'):
+   # The dimensions are from the independent libwebp demux reference metadata.
+   w,h=(23,19) if 'offset' in f.name else (17,11);rgba=f.with_suffix('.rgba').read_bytes()
+  else:
+   pam=a['run'](['dwebp',f,'-quiet','-nofancy','-pam','-o','-']);header,rgba=pam.split(b'ENDHDR\n',1)
+   props={line.split()[0]:line.split()[1] for line in header.splitlines()[1:] if len(line.split())==2}
+   w,h=int(props[b'WIDTH']),int(props[b'HEIGHT']);depth=int(props[b'DEPTH'])
+   if depth==3:rgba=b''.join(rgba[i:i+3]+b'\xff' for i in range(0,len(rgba),3))
+   assert len(rgba)==w*h*4
+  rgb=bytes(v for i,v in enumerate(rgba) if i%4!=3);alpha=rgba[3::4]
+  expected.add((w,h,3,hashlib.sha256(rgb).hexdigest()))
+  if any(v!=255 for v in alpha):expected.add((w,h,1,hashlib.sha256(alpha).hexdigest()))
+ assert actual==expected,{'missing':sorted(expected-actual),'extra':sorted(actual-expected)}
+ result={'fixtures':len(files),'hosts':4,'bytes':len(first),'sha256':hashlib.sha256(first).hexdigest(),'image_objects':image_count,'smask_owners':smasks,'unique_reference_planes':len(expected),'all_planes_pixel_exact':True}
+ (work/'results.json').write_text(json.dumps(result,indent=2)+'\n')
+ print('PASS WebP atlas: four identical qpdf-valid PDFs;',len(files),'fixtures;',len(expected),'pixel-exact Flate RGB/SMask planes')

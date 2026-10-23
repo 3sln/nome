@@ -551,6 +551,23 @@
 ;; display list is `no-repeat`, and a pattern repeats in both axes whatever it is
 ;; told -- so the step is the area, the cell, and the first cell's distance from the
 ;; area's corner, and one more, and no neighbour can reach the area.
+(deftest test-background-pattern-matrix-includes-the-page-area-translation
+  (let [^Cells tape (new-cells) ^Cells out (new-cells) ^Cells images (new-cells)
+        ^Cells patterns (new-cells)]
+    (cells-push images 0) (cells-push images 4)
+    (cells-push images 10) (cells-push images 20)
+    (cells-push images 3) (cells-push images 0)
+    (cells-push images (pd-kind-jpeg)) (cells-push images 8)
+    (cells-push images 0) (cells-push images 0)
+    (cells-push images 0) (cells-push images 0) (cells-push images 0)
+    (dl-put-tile tape 0 1000 2000 3000 4000 500 600 0 0 900 2300)
+    (pd-ops tape 9000 images 0 0 patterns out (new-cells) (new-cells) 2048 (new-cells))
+    (assert-eq (cells-at patterns 6) 2948 "900 content units plus 2048 page-margin units")
+    (assert-eq (cells-at patterns 7) 6100 "vertical positioning already uses the page height")
+    (cells-drop patterns 0) (cells-drop out 0)
+    (pd-ops tape 9000 images 0 0 patterns out (new-cells) (new-cells) 0 (new-cells))
+    (assert-eq (cells-at patterns 6) 900 "zero-margin pattern coordinates remain identical")))
+
 (deftest test-a-lone-axis-steps-past-its-area
   (let [^Cells tape (new-cells) ^Cells out (new-cells) ^Cells images (new-cells)
         ^Cells patterns (new-cells)]

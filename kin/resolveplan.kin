@@ -19,6 +19,7 @@
             [nome.supports :refer [supports-condition decl-value]]
             [nome.layers :refer [ly-anon ly-path]]
             [nome.cascadeloop :refer [cw-text-of]]
+            [nome.webp :refer [wp-signature wp-info]]
             [nome.pngread :refer [pr-signature pr-width pr-height]]
             [nome.imagemeta :refer [im-css-magic im-open im-close]]
             [nome.svgasset :refer [sa-read sa-encode sa-copy]]
@@ -132,6 +133,10 @@
           (ef-utf8 folded (cells-at mapped 0)) (set f (+ f 1))))
       (bytes-drop clean 0) (rp-copy clean (bytes-blob folded) 0 (bytes-len folded))
       (set n (bytes-len clean)))
+    (if (and (== n 10) (== (bytes-at clean 0) 105) (== (bytes-at clean 1) 109)
+             (== (bytes-at clean 2) 97) (== (bytes-at clean 3) 103) (== (bytes-at clean 4) 101)
+             (== (bytes-at clean 5) 47) (== (bytes-at clean 6) 119) (== (bytes-at clean 7) 101)
+             (== (bytes-at clean 8) 98) (== (bytes-at clean 9) 112)) (return 1))
     (while (< i 2)
       (do (if (== n (rp-word-len 1 i))
             (let [^:mut ^I32 k 0 ^:mut ^I32 same 1]
@@ -309,6 +314,13 @@
   (return (i32 (quot (+ (* (i64 px) (i64 (ss-one))) (quot (i64 den) 2)) (i64 den)))))
 
 (defn ^:pub ^I32 rp-image [^Blob b ^:mut ^Cells info ^:mut ^Bytes kind]
+  (if (== (wp-signature b) 1)
+    (let [^Cells webpinfo (new-cells) ^:mut ^I32 ww 0 ^:mut ^I32 wh 0]
+      (if (== (wp-info b webpinfo) 0)
+        (do (set ww (cells-at webpinfo 0)) (set wh (cells-at webpinfo 1))
+            (bytes-push kind 119) (bytes-push kind 101) (bytes-push kind 98) (bytes-push kind 112)))
+      (cells-push info ww) (cells-push info wh) (cells-push info (lu-from-px ww)) (cells-push info (lu-from-px wh))
+      (cells-push info ww) (cells-push info wh) (return 0)))
   (if (== (cg-read b info) 1) (do (bytes-push kind 99) (bytes-push kind 103) (return 0)))
   (if (== (pr-signature b) 1)
     (do (cells-push info (pr-width b)) (cells-push info (pr-height b))
@@ -326,7 +338,7 @@
 
 (defn ^:pub ^I32 rp-image-cached [^Blob b ^Blob identity ^Blob base ^I32 mode ^:mut ^Cells cache ^:mut ^Cells info ^:mut ^Bytes kind]
   (if (== (cg-read b info) 1) (do (bytes-push kind 99) (bytes-push kind 103) (return 1)))
-  (if (or (== (pr-signature b) 1) (>= (jg-start b) 0)) (return (rp-image b info kind)))
+  (if (or (== (wp-signature b) 1) (== (pr-signature b) 1) (>= (jg-start b) 0)) (return (rp-image b info kind)))
   (let [^I32 result (sc-read cache identity base mode b info)]
     (if (> result 0)
       (do (bytes-push kind 115) (bytes-push kind 118) (bytes-push kind 103) (return result))))

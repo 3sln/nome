@@ -22,6 +22,7 @@ use crate::nome::supports::*;
 use crate::nome::svgasset::*;
 use crate::nome::svgcache::*;
 use crate::nome::tags::*;
+use crate::nome::webp::*;
 use crate::nome::woff::*;
 use crate::nome::woff2::*;
 
@@ -199,6 +200,9 @@ pub(crate) fn rp_reads(b: &[u8]) -> i32 {
     crate::port::bytes_drop(clean, 0);
     rp_copy(clean, &(folded)[..], 0, (folded).len() as i32);
     n = (clean).len() as i32;
+    if (n == 10) && (((clean)[(0) as usize] as i32) == 105) && (((clean)[(1) as usize] as i32) == 109) && (((clean)[(2) as usize] as i32) == 97) && (((clean)[(3) as usize] as i32) == 103) && (((clean)[(4) as usize] as i32) == 101) && (((clean)[(5) as usize] as i32) == 47) && (((clean)[(6) as usize] as i32) == 119) && (((clean)[(7) as usize] as i32) == 101) && (((clean)[(8) as usize] as i32) == 98) && (((clean)[(9) as usize] as i32) == 112) {
+        return 1;
+    }
     while i < 2 {
         if n == rp_word_len(1, i) {
             let mut k: i32 = 0;
@@ -535,6 +539,26 @@ pub fn rp_density(px: i32, den: i32) -> i32 {
     return ((((px as i64) * (ss_one() as i64)) + ((den as i64) / 2)) / (den as i64)) as i32;
 }
 pub fn rp_image(b: &[u8], mut info: &mut crate::port::Cells, mut kind: &mut Vec<u8>) -> i32 {
+    if wp_signature(b) == 1 {
+        let webpinfo: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let mut ww: i32 = 0;
+        let mut wh: i32 = 0;
+        if wp_info(b, webpinfo) == 0 {
+            ww = crate::port::cells_at(webpinfo, 0);
+            wh = crate::port::cells_at(webpinfo, 1);
+            crate::port::bytes_push(kind, 119);
+            crate::port::bytes_push(kind, 101);
+            crate::port::bytes_push(kind, 98);
+            crate::port::bytes_push(kind, 112);
+        }
+        crate::port::cells_push(info, ww);
+        crate::port::cells_push(info, wh);
+        crate::port::cells_push(info, lu_from_px(ww));
+        crate::port::cells_push(info, lu_from_px(wh));
+        crate::port::cells_push(info, ww);
+        crate::port::cells_push(info, wh);
+        return 0;
+    }
     if cg_read(b, info) == 1 {
         crate::port::bytes_push(kind, 99);
         crate::port::bytes_push(kind, 103);
@@ -577,7 +601,7 @@ pub fn rp_image_cached(b: &[u8], identity: &[u8], base: &[u8], mode: i32, mut ca
         crate::port::bytes_push(kind, 103);
         return 1;
     }
-    if (pr_signature(b) == 1) || (jg_start(b) >= 0) {
+    if (wp_signature(b) == 1) || (pr_signature(b) == 1) || (jg_start(b) >= 0) {
         return rp_image(b, info, kind);
     }
     let result: i32 = sc_read(cache, identity, base, mode, b, info);

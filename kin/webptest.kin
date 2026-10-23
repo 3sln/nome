@@ -1,0 +1,134 @@
+(ns
+ nome.webptest
+ (:require
+  [nome.lang :refer [I32 Cells Bytes new-cells new-bytes bytes-push bytes-blob]]
+  [nome.port :refer [cells-at cells-len cells-push cells-set]]
+  [nome.webp :refer [wp-decode wp-info wp-unfilter]]
+  [nome.webplossless :refer [wl-predict wl-distance-map]]
+  [nome.webpvp8 :refer [vv-rgb]]
+  [nome.webpkernels :refer [vk-inverse-d-c-t4 vk-inverse-w-h-t16]]
+  [nome.test :refer [deftest assert-eq text-blob]]
+  [kin.lang :refer [defn return let set while if do + - * < > == rem]]
+  [nome.webpbits :refer [wb-at wb-set wb-push wb-drop]]))
+(defn
+ ^I32 wt-solid
+ [^:mut ^Bytes b]
+ (bytes-push b 82)
+ (bytes-push b 73)
+ (bytes-push b 70)
+ (bytes-push b 70)
+ (bytes-push b 30)
+ (bytes-push b 0)
+ (bytes-push b 0)
+ (bytes-push b 0)
+ (bytes-push b 87)
+ (bytes-push b 69)
+ (bytes-push b 66)
+ (bytes-push b 80)
+ (bytes-push b 86)
+ (bytes-push b 80)
+ (bytes-push b 56)
+ (bytes-push b 76)
+ (bytes-push b 17)
+ (bytes-push b 0)
+ (bytes-push b 0)
+ (bytes-push b 0)
+ (bytes-push b 47)
+ (bytes-push b 0)
+ (bytes-push b 0)
+ (bytes-push b 0)
+ (bytes-push b 0)
+ (bytes-push b 7)
+ (bytes-push b 208)
+ (bytes-push b 163)
+ (bytes-push b 54)
+ (bytes-push b 52)
+ (bytes-push b 185)
+ (bytes-push b 255)
+ (bytes-push b 129)
+ (bytes-push b 136)
+ (bytes-push b 232)
+ (bytes-push b 127)
+ (bytes-push b 0)
+ (bytes-push b 0)
+ (return 0))
+(deftest
+ test-webp-lossless-solid-is-straight-rgba
+ (let
+  [^Bytes src (new-bytes) ^Cells out (new-cells) ^Cells info (new-cells)]
+  (wt-solid src)
+  (assert-eq (wp-decode (bytes-blob src) out info) 0 "RIFF VP8L singleton")
+  (assert-eq (wb-at 0 info) 1 "intrinsic width")
+  (assert-eq (wb-at 1 info) 1 "intrinsic height")
+  (assert-eq (cells-len out) 4 "four straight samples")
+  (assert-eq (wb-at 0 out) 13 "red")
+  (assert-eq (wb-at 1 out) 71 "green")
+  (assert-eq (wb-at 2 out) 201 "blue")
+  (assert-eq (wb-at 3 out) 255 "alpha")))
+(deftest
+ test-webp-refusal-clears-reused-output
+ (let
+  [^Cells out (new-cells) ^Cells info (new-cells)]
+  (wb-push 77 out)
+  (wb-push 99 info)
+  (assert-eq (wp-decode (text-blob "RIFF") out info) 1 "short container")
+  (assert-eq (cells-len out) 0 "atomic pixels")
+  (assert-eq (cells-len info) 0 "atomic header")))
+(deftest
+ test-webp-lossless-predictors-clamp-and-round-as-specified
+ (assert-eq (wl-predict 5 11 22 33 44) 24 "nested averages round twice")
+ (assert-eq (wl-predict 10 11 22 33 44) 27 "average of averages")
+ (assert-eq (wl-predict 12 240 250 3 0) 255 "full clamps upper")
+ (assert-eq (wl-predict 12 1 2 250 0) 0 "full clamps lower")
+ (assert-eq (wl-predict 13 2 3 6 0) 0 "half truncates signed difference toward zero"))
+(deftest
+ test-webp-distance-codes-have-two-dimensional-and-linear-forms
+ (assert-eq (wl-distance-map 17 1) 17 "above")
+ (assert-eq (wl-distance-map 17 2) 1 "left")
+ (assert-eq (wl-distance-map 17 3) 18 "above left")
+ (assert-eq (wl-distance-map 1 4) 1 "distance cannot be nonpositive")
+ (assert-eq (wl-distance-map 17 121) 1 "linear codes start after 120"))
+(deftest
+ test-webp-alpha-filters-reset-at-first-row-and-column
+ (let
+  [^Cells a (new-cells)]
+  (wb-push 10 a)
+  (wb-push 20 a)
+  (wb-push 30 a)
+  (wb-push 40 a)
+  (wb-push 50 a)
+  (wb-push 60 a)
+  (wp-unfilter 3 3 a)
+  (assert-eq (wb-at 0 a) 10 "first pixel has zero predictor")
+  (assert-eq (wb-at 2 a) 60 "first row horizontal")
+  (assert-eq (wb-at 3 a) 50 "first column vertical")
+  (assert-eq (wb-at 4 a) 120 "interior gradient")
+  (assert-eq (wb-at 5 a) 210 "gradient has reconstructed neighbors")))
+(deftest
+ test-webp-yuv-studio-range-fixed-point-rounding
+ (assert-eq (vv-rgb 16 128 128 0) 0 "black")
+ (assert-eq (vv-rgb 235 128 128 2) 255 "white")
+ (assert-eq (vv-rgb 81 90 240 0) 254 "BT601 red")
+ (assert-eq (vv-rgb 81 90 240 1) 0 "BT601 green")
+ (assert-eq (vv-rgb 81 90 240 2) 0 "BT601 blue"))
+(deftest
+ test-webp-dct-dc-normalization-is-one-eighth
+ (let
+  [^Cells s (new-cells) ^:mut ^I32 i 0]
+  (while (< i 1232) (do (cells-push s 0) (set i (+ i 1))))
+  (cells-set s 832 8)
+  (vk-inverse-d-c-t4 1 8 0 s)
+  (assert-eq (cells-at s 40) 1 "DC eight reconstructs constant one")
+  (assert-eq (cells-at s 139) 1 "bottom right is the same constant")
+  (assert-eq (cells-at s 39) 0 "left border is untouched")
+  (assert-eq (cells-at s 140) 0 "right border is untouched")))
+(deftest
+ test-webp-wht-dc-is-shared-by-sixteen-luma-blocks
+ (let
+  [^Cells s (new-cells) ^:mut ^I32 i 0]
+  (while (< i 1232) (do (cells-push s 0) (set i (+ i 1))))
+  (cells-set s 1216 8)
+  (vk-inverse-w-h-t16 s)
+  (assert-eq (cells-at s 832) 1 "first DC")
+  (assert-eq (cells-at s 1072) 1 "last DC")
+  (assert-eq (cells-at s 833) 0 "AC stays zero")))

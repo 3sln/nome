@@ -639,6 +639,34 @@ public static class Pdfdltest {
         nome.Port.AssertEq(nome.Port.CellsAt(patterns, 1), 1, "and the row names picture 1");
     }
     [Xunit.Fact]
+    public static void TestBackgroundPatternMatrixIncludesThePageAreaTranslation() {
+        nome.Port.Cells tape = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.Cells images = nome.Port.NewCells();
+        nome.Port.Cells patterns = nome.Port.NewCells();
+        nome.Port.CellsPush(images, 0);
+        nome.Port.CellsPush(images, 4);
+        nome.Port.CellsPush(images, 10);
+        nome.Port.CellsPush(images, 20);
+        nome.Port.CellsPush(images, 3);
+        nome.Port.CellsPush(images, 0);
+        nome.Port.CellsPush(images, Pdfdl.PdKindJpeg());
+        nome.Port.CellsPush(images, 8);
+        nome.Port.CellsPush(images, 0);
+        nome.Port.CellsPush(images, 0);
+        nome.Port.CellsPush(images, 0);
+        nome.Port.CellsPush(images, 0);
+        nome.Port.CellsPush(images, 0);
+        Displaylist.DlPutTile(tape, 0, 1000, 2000, 3000, 4000, 500, 600, 0, 0, 900, 2300);
+        Pdfdl.PdOps(tape, 9000, images, 0, 0, patterns, @out, nome.Port.NewCells(), nome.Port.NewCells(), 2048, nome.Port.NewCells());
+        nome.Port.AssertEq(nome.Port.CellsAt(patterns, 6), 2948, "900 content units plus 2048 page-margin units");
+        nome.Port.AssertEq(nome.Port.CellsAt(patterns, 7), 6100, "vertical positioning already uses the page height");
+        nome.Port.CellsDrop(patterns, 0);
+        nome.Port.CellsDrop(@out, 0);
+        Pdfdl.PdOps(tape, 9000, images, 0, 0, patterns, @out, nome.Port.NewCells(), nome.Port.NewCells(), 0, nome.Port.NewCells());
+        nome.Port.AssertEq(nome.Port.CellsAt(patterns, 6), 900, "zero-margin pattern coordinates remain identical");
+    }
+    [Xunit.Fact]
     public static void TestALoneAxisStepsPastItsArea() {
         nome.Port.Cells tape = nome.Port.NewCells();
         nome.Port.Cells @out = nome.Port.NewCells();

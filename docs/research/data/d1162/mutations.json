@@ -1,0 +1,40 @@
+[
+  {
+    "name": "subtract-green",
+    "gate": [
+      "webp"
+    ],
+    "exit": 1,
+    "assertion_red": true,
+    "tail": "tatus=0 pixels=1449 max-sample-error=0 mismatches=0\n  lossy-palette16-q100.webp status=0 pixels=1449 max-sample-error=0 mismatches=0\n  lossy-palette16-q80.webp status=0 pixels=1449 max-sample-error=0 mismatches=0\n  lossy-palette2-q0.webp status=0 pixels=1273 max-sample-error=0 mismatches=0\n  lossy-palette2-q100.webp status=0 pixels=1273 max-sample-error=0 mismatches=0\n  lossy-palette2-q80.webp status=0 pixels=1273 max-sample-error=0 mismatches=0\n  lossy-palette256-q0.webp status=0 pixels=2847 max-sample-error=0 mismatches=0\n  lossy-palette256-q100.webp status=0 pixels=2847 max-sample-error=0 mismatches=0\n  lossy-palette256-q80.webp status=0 pixels=2847 max-sample-error=0 mismatches=0\n  lossy-palette4-q0.webp status=0 pixels=1235 max-sample-error=0 mismatches=0\n  lossy-palette4-q100.webp status=0 pixels=1235 max-sample-error=0 mismatches=0\n  lossy-palette4-q80.webp status=0 pixels=1235 max-sample-error=0 mismatches=0\n  lossy-ref-blue-purple-pink-large.no-filter.lossy.webp status=0 pixels=240000 max-sample-error=0 mismatches=0\n  lossy-ref-blue-purple-pink-large.normal-filter.lossy.webp status=0 pixels=240000 max-sample-error=0 mismatches=0\n  lossy-ref-blue-purple-pink-large.simple-filter.lossy.webp status=0 pixels=240000 max-sample-error=0 mismatches=0\n  lossy-ref-blue-purple-pink.lossy.webp status=0 pixels=15000 max-sample-error=0 mismatches=0\n  lossy-ref-yellow_rose.lossy-with-alpha.webp status=0 pixels=120400 max-sample-error=0 mismatches=0\n  lossy-ref-yellow_rose.lossy.webp status=0 pixels=120400 max-sample-error=0 mismatches=0\n  lossy-repeats-q0.webp status=0 pixels=10449 max-sample-error=0 mismatches=0\n  lossy-repeats-q100.webp status=0 pixels=10449 max-sample-error=0 mismatches=0\n  lossy-repeats-q80.webp status=0 pixels=10449 max-sample-error=0 mismatches=0\n  lossy-solid-q0.webp status=0 pixels=1 max-sample-error=0 mismatches=0\n  lossy-solid-q100.webp status=0 pixels=1 max-sample-error=0 mismatches=0\n  lossy-solid-q80.webp status=0 pixels=1 max-sample-error=0 mismatches=0\n  lossy.webp status=0 pixels=187 max-sample-error=0 mismatches=0\nwebp: 175/183; 69 reference images; 1691533 pixels, every RGBA sample exact\nexit status 1\nError while executing task: webp\n"
+  },
+  {
+    "name": "inverse-dct",
+    "gate": [
+      "webp"
+    ],
+    "exit": 1,
+    "assertion_red": true,
+    "tail": "mal-filter.lossy.webp status=0 pixels=240000 max-sample-error=229 mismatches=688057\npixel 19 0 c0 got12 want9\npixel 19 0 c1 got12 want9\npixel 19 0 c2 got12 want9\nFAIL pixel exact lossy-ref-blue-purple-pink-large.simple-filter.lossy.webp\n  lossy-ref-blue-purple-pink-large.simple-filter.lossy.webp status=0 pixels=240000 max-sample-error=225 mismatches=688118\npixel 4 0 c0 got12 want7\npixel 4 0 c1 got15 want9\npixel 4 0 c2 got12 want6\nFAIL pixel exact lossy-ref-blue-purple-pink.lossy.webp\n  lossy-ref-blue-purple-pink.lossy.webp status=0 pixels=15000 max-sample-error=222 mismatches=43126\npixel 62 0 c0 got85 want82\npixel 62 0 c1 got87 want89\npixel 63 0 c0 got85 want82\nFAIL pixel exact lossy-ref-yellow_rose.lossy-with-alpha.webp\n  lossy-ref-yellow_rose.lossy-with-alpha.webp status=0 pixels=120400 max-sample-error=163 mismatches=348322\npixel 334 0 c2 got255 want253\npixel 335 0 c2 got255 want253\npixel 336 0 c2 got253 want251\nFAIL pixel exact lossy-ref-yellow_rose.lossy.webp\n  lossy-ref-yellow_rose.lossy.webp status=0 pixels=120400 max-sample-error=216 mismatches=220592\npixel 0 0 c0 got57 want3\npixel 0 0 c1 got57 want3\npixel 0 0 c2 got57 want3\nFAIL pixel exact lossy-repeats-q0.webp\n  lossy-repeats-q0.webp status=0 pixels=10449 max-sample-error=188 mismatches=26800\npixel 0 0 c0 got58 want0\npixel 0 0 c1 got37 want2\npixel 0 0 c2 got108 want4\nFAIL pixel exact lossy-repeats-q100.webp\n  lossy-repeats-q100.webp status=0 pixels=10449 max-sample-error=221 mismatches=30748\npixel 0 0 c0 got60 want0\npixel 0 0 c1 got39 want5\npixel 0 0 c2 got110 want13\nFAIL pixel exact lossy-repeats-q80.webp\n  lossy-repeats-q80.webp status=0 pixels=10449 max-sample-error=243 mismatches=30963\n  lossy-solid-q0.webp status=0 pixels=1 max-sample-error=0 mismatches=0\n  lossy-solid-q100.webp status=0 pixels=1 max-sample-error=0 mismatches=0\n  lossy-solid-q80.webp status=0 pixels=1 max-sample-error=0 mismatches=0\npixel 0 0 c0 got121 want129\npixel 0 0 c1 got86 want112\npixel 0 0 c2 got91 want104\nFAIL pixel exact lossy.webp\n  lossy.webp status=0 pixels=187 max-sample-error=151 mismatches=557\nwebp: 149/183; 69 reference images; 1691533 pixels, every RGBA sample exact\nexit status 1\nError while executing task: webp\n"
+  },
+  {
+    "name": "alpha-gradient",
+    "gate": [
+      "webp"
+    ],
+    "exit": 1,
+    "assertion_red": true,
+    "tail": "tatus=0 pixels=1449 max-sample-error=0 mismatches=0\n  lossy-palette16-q100.webp status=0 pixels=1449 max-sample-error=0 mismatches=0\n  lossy-palette16-q80.webp status=0 pixels=1449 max-sample-error=0 mismatches=0\n  lossy-palette2-q0.webp status=0 pixels=1273 max-sample-error=0 mismatches=0\n  lossy-palette2-q100.webp status=0 pixels=1273 max-sample-error=0 mismatches=0\n  lossy-palette2-q80.webp status=0 pixels=1273 max-sample-error=0 mismatches=0\n  lossy-palette256-q0.webp status=0 pixels=2847 max-sample-error=0 mismatches=0\n  lossy-palette256-q100.webp status=0 pixels=2847 max-sample-error=0 mismatches=0\n  lossy-palette256-q80.webp status=0 pixels=2847 max-sample-error=0 mismatches=0\n  lossy-palette4-q0.webp status=0 pixels=1235 max-sample-error=0 mismatches=0\n  lossy-palette4-q100.webp status=0 pixels=1235 max-sample-error=0 mismatches=0\n  lossy-palette4-q80.webp status=0 pixels=1235 max-sample-error=0 mismatches=0\n  lossy-ref-blue-purple-pink-large.no-filter.lossy.webp status=0 pixels=240000 max-sample-error=0 mismatches=0\n  lossy-ref-blue-purple-pink-large.normal-filter.lossy.webp status=0 pixels=240000 max-sample-error=0 mismatches=0\n  lossy-ref-blue-purple-pink-large.simple-filter.lossy.webp status=0 pixels=240000 max-sample-error=0 mismatches=0\n  lossy-ref-blue-purple-pink.lossy.webp status=0 pixels=15000 max-sample-error=0 mismatches=0\n  lossy-ref-yellow_rose.lossy-with-alpha.webp status=0 pixels=120400 max-sample-error=0 mismatches=0\n  lossy-ref-yellow_rose.lossy.webp status=0 pixels=120400 max-sample-error=0 mismatches=0\n  lossy-repeats-q0.webp status=0 pixels=10449 max-sample-error=0 mismatches=0\n  lossy-repeats-q100.webp status=0 pixels=10449 max-sample-error=0 mismatches=0\n  lossy-repeats-q80.webp status=0 pixels=10449 max-sample-error=0 mismatches=0\n  lossy-solid-q0.webp status=0 pixels=1 max-sample-error=0 mismatches=0\n  lossy-solid-q100.webp status=0 pixels=1 max-sample-error=0 mismatches=0\n  lossy-solid-q80.webp status=0 pixels=1 max-sample-error=0 mismatches=0\n  lossy.webp status=0 pixels=187 max-sample-error=0 mismatches=0\nwebp: 181/183; 69 reference images; 1691533 pixels, every RGBA sample exact\nexit status 1\nError while executing task: webp\n"
+  },
+  {
+    "name": "background-page-offset",
+    "gate": [
+      "engine",
+      "webp",
+      "-v"
+    ],
+    "exit": 1,
+    "assertion_red": true,
+    "tail": "    webp: background page offset lossless.webp\n      want \"48\"\n      got  \"24\"\n    webp: background page offset rgba.png\n      want \"48\"\n      got  \"24\"\n  engine: 16 of 18 (88.9%)\nexit status 1\nError while executing task: engine\n"
+  }
+]

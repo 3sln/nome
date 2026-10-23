@@ -179,6 +179,9 @@ public final class Resolveplan {
         nome.Port.bytesDrop(clean, 0);
         rpCopy(clean, nome.Port.bytesBlob(folded), 0, nome.Port.bytesLen(folded));
         n = nome.Port.bytesLen(clean);
+        if ((n == 10) && (nome.Port.bytesAt(clean, 0) == 105) && (nome.Port.bytesAt(clean, 1) == 109) && (nome.Port.bytesAt(clean, 2) == 97) && (nome.Port.bytesAt(clean, 3) == 103) && (nome.Port.bytesAt(clean, 4) == 101) && (nome.Port.bytesAt(clean, 5) == 47) && (nome.Port.bytesAt(clean, 6) == 119) && (nome.Port.bytesAt(clean, 7) == 101) && (nome.Port.bytesAt(clean, 8) == 98) && (nome.Port.bytesAt(clean, 9) == 112)) {
+            return 1;
+        }
         while (i < 2) {
             if (n == rpWordLen(1, i)) {
                 int k = 0;
@@ -515,6 +518,26 @@ public final class Resolveplan {
         return (int) (((((long) px) * ((long) Srcset.ssOne())) + (((long) den) / 2)) / ((long) den));
     }
     public static int rpImage(byte[] b, nome.Port.Cells info, nome.Port.Bytes kind) {
+        if (Webp.wpSignature(b) == 1) {
+            nome.Port.Cells webpinfo = nome.Port.newCells();
+            int ww = 0;
+            int wh = 0;
+            if (Webp.wpInfo(b, webpinfo) == 0) {
+                ww = nome.Port.cellsAt(webpinfo, 0);
+                wh = nome.Port.cellsAt(webpinfo, 1);
+                nome.Port.bytesPush(kind, 119);
+                nome.Port.bytesPush(kind, 101);
+                nome.Port.bytesPush(kind, 98);
+                nome.Port.bytesPush(kind, 112);
+            }
+            nome.Port.cellsPush(info, ww);
+            nome.Port.cellsPush(info, wh);
+            nome.Port.cellsPush(info, Lu.luFromPx(ww));
+            nome.Port.cellsPush(info, Lu.luFromPx(wh));
+            nome.Port.cellsPush(info, ww);
+            nome.Port.cellsPush(info, wh);
+            return 0;
+        }
         if (Cssgradient.cgRead(b, info) == 1) {
             nome.Port.bytesPush(kind, 99);
             nome.Port.bytesPush(kind, 103);
@@ -557,7 +580,7 @@ public final class Resolveplan {
             nome.Port.bytesPush(kind, 103);
             return 1;
         }
-        if ((Pngread.prSignature(b) == 1) || (Jpeg.jgStart(b) >= 0)) {
+        if ((Webp.wpSignature(b) == 1) || (Pngread.prSignature(b) == 1) || (Jpeg.jgStart(b) >= 0)) {
             return rpImage(b, info, kind);
         }
         int result = Svgcache.scRead(cache, identity, base, mode, b, info);

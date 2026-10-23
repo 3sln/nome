@@ -1161,6 +1161,69 @@
           "max_ink_diff": 0.32
         }
       }
+    },
+    {
+      "id": "webp-lossless",
+      "title": "WebP field report",
+      "category": "report",
+      "features": [
+        "VP8L",
+        "intrinsic dimensions",
+        "object-fit",
+        "SMask"
+      ],
+      "required_text": [
+        "WebP field report",
+        "Inspection complete."
+      ],
+      "identity": true,
+      "nome_pages": 1,
+      "page_footer": true
+    },
+    {
+      "id": "webp-lossy",
+      "title": "WebP production proof",
+      "category": "report",
+      "features": [
+        "VP8",
+        "ALPH gradient",
+        "compressed alpha",
+        "background image",
+        "object-fit cover"
+      ],
+      "required_text": [
+        "WebP production proof",
+        "Inspection complete."
+      ],
+      "identity": true,
+      "nome_pages": 1,
+      "page_footer": true
+    },
+    {
+      "id": "webp-first-frame",
+      "title": "WebP still frame record",
+      "category": "report",
+      "features": [
+        "VP8X",
+        "ANIM",
+        "ANMF first frame",
+        "canvas offsets",
+        "background image"
+      ],
+      "required_text": [
+        "WebP still frame record",
+        "Inspection complete."
+      ],
+      "identity": true,
+      "nome_pages": 1,
+      "page_footer": true,
+      "exception": {
+        "reason": "D1162: every PDF RGB/alpha sample equals libwebp first-frame output. Chrome156 keeps the exact alpha plane but quantizes 578 straight RGB samples through premultiplication; low-alpha RGB differences reach 239 while opaque RGB is exact. All 71 word origins agree within 0.138pt x / 0.414pt y. Measured MAE 0.00720 and ink 0.1737; retain the default MAE/page/text checks and bound only this sheet at 0.18 ink. The original missing-page-offset rendering scores 0.2529 ink and fails this bound. See docs/research/data/d1162/chrome-alpha.json and acceptance-control.json.",
+        "issue": "ROADMAP D1162",
+        "raster": {
+          "max_ink_diff": 0.18
+        }
+      }
     }
   ],
   "oracle_gaps": {

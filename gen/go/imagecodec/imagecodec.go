@@ -4,12 +4,14 @@
 package imagecodec
 
 import (
+	"nome/deflate"
 	"nome/jpeg"
 	"nome/kwtable"
 	"nome/pdfdl"
 	"nome/pngread"
 	"nome/port"
 	"nome/svgasset"
+	"nome/webp"
 )
 
 func IcImageRow(kind []byte, b []byte, vector []byte, data *port.Cells, row *port.Cells) int32 {
@@ -28,6 +30,52 @@ func IcImageRow(kind []byte, b []byte, vector []byte, data *port.Cells, row *por
 		port.CellsSet(row, 1, port.CellsLen(asset))
 		port.CellsSet(row, 6, pdfdl.PdKindSvgSource())
 		svgasset.SaCopy(asset, 0, port.CellsLen(asset), data)
+		return 1
+	}
+	if webp.WpSignature(b) == 1 {
+		var rgba *port.Cells = port.NewCells()
+		var imageinfo *port.Cells = port.NewCells()
+		var rgb *port.Cells = port.NewCells()
+		var alpha *port.Cells = port.NewCells()
+		var rgbz *port.Cells = port.NewCells()
+		var alphaz *port.Cells = port.NewCells()
+		var tmp *port.Cells = port.NewCells()
+		var state *port.Cells = port.NewCells()
+		var head *port.Cells = port.NewCells()
+		var prev *port.Cells = port.NewCells()
+		var best *port.Cells = port.NewCells()
+		var tokens *port.Cells = port.NewCells()
+		var i1 int32 = 0
+		var hasalpha int32 = 0
+		if webp.WpDecode(b, rgba, imageinfo) != 0 {
+			return 0
+		}
+		for i1 < port.CellsLen(rgba) {
+			port.CellsPush(rgb, port.CellsAt(rgba, i1))
+			port.CellsPush(rgb, port.CellsAt(rgba, i1+1))
+			port.CellsPush(rgb, port.CellsAt(rgba, i1+2))
+			port.CellsPush(alpha, port.CellsAt(rgba, i1+3))
+			if port.CellsAt(rgba, i1+3) != 255 {
+				hasalpha = 1
+			}
+			i1 += 4
+		}
+		deflate.DzZlib(rgb, rgbz, tmp, state, head, prev, best, tokens)
+		port.CellsSet(row, 0, port.CellsLen(data))
+		port.CellsSet(row, 1, port.CellsLen(rgbz))
+		port.CellsSet(row, 2, port.CellsAt(imageinfo, 0))
+		port.CellsSet(row, 3, port.CellsAt(imageinfo, 1))
+		port.CellsSet(row, 4, 3)
+		port.CellsSet(row, 6, pdfdl.PdKindDecoded())
+		port.CellsSet(row, 7, 8)
+		svgasset.SaCopy(rgbz, 0, port.CellsLen(rgbz), data)
+		if hasalpha == 1 {
+			deflate.DzZlib(alpha, alphaz, tmp, state, head, prev, best, tokens)
+			port.CellsSet(row, 10, port.CellsLen(data))
+			port.CellsSet(row, 11, port.CellsLen(alphaz))
+			port.CellsSet(row, 12, 8)
+			svgasset.SaCopy(alphaz, 0, port.CellsLen(alphaz), data)
+		}
 		return 1
 	}
 	var k int32 = kwtable.KwIndex(kind, 0, port.BlobLen(kind), kwtable.KwtImageKind())

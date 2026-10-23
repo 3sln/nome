@@ -1,0 +1,262 @@
+[
+  {
+    "gate": "unit",
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 28.67640941706486,
+    "tail": "  ok   go     1124 laws\n  ok   rust   1124 laws\n  ok   csharp 1124 laws\n  ok   one law, three languages\n"
+  },
+  {
+    "gate": "engine",
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 9.096583832986653,
+    "tail": "  engine: 1806 of 1806 (100.0%)\n"
+  },
+  {
+    "gate": "webp",
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 2.3569399169646204,
+    "tail": "or=0 mismatches=0\n  lossy-palette2-q80.webp status=0 pixels=1273 max-sample-error=0 mismatches=0\n  lossy-palette256-q0.webp status=0 pixels=2847 max-sample-error=0 mismatches=0\n  lossy-palette256-q100.webp status=0 pixels=2847 max-sample-error=0 mismatches=0\n  lossy-palette256-q80.webp status=0 pixels=2847 max-sample-error=0 mismatches=0\n  lossy-palette4-q0.webp status=0 pixels=1235 max-sample-error=0 mismatches=0\n  lossy-palette4-q100.webp status=0 pixels=1235 max-sample-error=0 mismatches=0\n  lossy-palette4-q80.webp status=0 pixels=1235 max-sample-error=0 mismatches=0\n  lossy-ref-blue-purple-pink-large.no-filter.lossy.webp status=0 pixels=240000 max-sample-error=0 mismatches=0\n  lossy-ref-blue-purple-pink-large.normal-filter.lossy.webp status=0 pixels=240000 max-sample-error=0 mismatches=0\n  lossy-ref-blue-purple-pink-large.simple-filter.lossy.webp status=0 pixels=240000 max-sample-error=0 mismatches=0\n  lossy-ref-blue-purple-pink.lossy.webp status=0 pixels=15000 max-sample-error=0 mismatches=0\n  lossy-ref-yellow_rose.lossy-with-alpha.webp status=0 pixels=120400 max-sample-error=0 mismatches=0\n  lossy-ref-yellow_rose.lossy.webp status=0 pixels=120400 max-sample-error=0 mismatches=0\n  lossy-repeats-q0.webp status=0 pixels=10449 max-sample-error=0 mismatches=0\n  lossy-repeats-q100.webp status=0 pixels=10449 max-sample-error=0 mismatches=0\n  lossy-repeats-q80.webp status=0 pixels=10449 max-sample-error=0 mismatches=0\n  lossy-solid-q0.webp status=0 pixels=1 max-sample-error=0 mismatches=0\n  lossy-solid-q100.webp status=0 pixels=1 max-sample-error=0 mismatches=0\n  lossy-solid-q80.webp status=0 pixels=1 max-sample-error=0 mismatches=0\n  lossy.webp status=0 pixels=187 max-sample-error=0 mismatches=0\nwebp: 183/183; 69 reference images; 1691533 pixels, every RGBA sample exact\n"
+  },
+  {
+    "gate": "limits",
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 33.75155308400281,
+    "tail": "ut why the document needs that much -- a limit is a bound on nome, not a statement about the document.\n  ok   PAGES is quiet at its default -- no breach\n  ok   BYTES breaches when it is 10 -- the bytes limit is 10 and this document reached 100. Raise it with NOME_LIMIT_BYTES, or find out why the document needs that much -- a limit is a bound on nome, not a statement about the document.\n  ok   BYTES is quiet at its default -- no breach\n  ok   RESOURCE breaches when it is 10 -- the resource limit is 10 and this document reached 100. Raise it with NOME_LIMIT_RESOURCE, or find out why the document needs that much -- a limit is a bound on nome, not a statement about the document.\n  ok   RESOURCE is quiet at its default -- no breach\n  ok   BYTES breaches when it is 10 -- the bytes limit is 10 and this document reached 12. Raise it with NOME_LIMIT_BYTES, or find out why the document needs that much -- a limit is a bound on nome, not a statement about the document.\n  ok   BYTES is quiet at its default -- no breach\n  ok   DEPTH breaches when it is 1 -- the depth limit is 1 and this document reached 2. Raise it with NOME_LIMIT_DEPTH, or find out why the document needs that much -- a limit is a bound on nome, not a statement about the document.\n  ok   DEPTH is quiet at its default -- no breach\n  ok   EXPANSIONS breaches when it is 1 -- the expansions limit is 1 and this document reached 2. Raise it with NOME_LIMIT_EXPANSIONS, or find out why the document needs that much -- a limit is a bound on nome, not a statement about the document.\n  ok   EXPANSIONS is quiet at its default -- no breach\n  ok   every WIRED bound of SPEC 5.5 is configurable and named alike\n    1 of SPEC 5.5's 8 bounds counts nothing yet -- the wall-clock\n    budget per stage, which needs stage boundaries (P2.20)\n"
+  },
+  {
+    "gate": "identity",
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 24.036737999878824,
+    "tail": "  ok   go and java agree on the tree -- 43 lines\n  ok   go and java agree on an expanded Document -- 396890 bytes over two documents\n  ok   a bundle read back and written again is the same bytes, in both arms\n  ok   java reads go's RESOLVED bundle and writes it back -- 201316 bytes\n  ok   go and csharp agree on the tree -- 43 lines\n  ok   go and csharp agree on an expanded Document -- 396890 bytes over two documents\n  ok   and a bundle read back and written again is the same bytes\n  ok   csharp reads go's RESOLVED bundle and writes it back -- 201316 bytes\n  ok   4 arms answer one display list -- 252 cells over 3 pages\n  ok   a RESOLVED bundle survives a round trip in both arms\n  ok   java agrees with go on a RESOLVED Document -- 205584 bytes\n  ok   cs agrees with go on a RESOLVED Document -- 205584 bytes\n  ok   rust and go agree on a 205584 byte Document\n"
+  },
+  {
+    "gate": "driver",
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 39.21151954191737,
+    "tail": "ree on 59801 integers\n  ok   --stage=render PDF/A-2a-ua report.html: go and csharp agree on 59801 integers\n  ok   --stage=render PDF/A-2a-ua report.html: go and java agree on 59801 integers\n  ok profile: PDF/A-2A, PDF/UA-1, XMP/Info/ICC/fonts/rules\n  ok shared paint: 0 Form occurrences, no cached MCIDs: /Users/raystubbs/Projects/@3sln/nome/.cache/driver/6c4cb3e2e1999d02f8d643fb8b2e9f91d471212f/go.txt\n  ok tagged: 183 elements, 156 MCIDs, 111 artifacts, 8 OBJRs: /Users/raystubbs/Projects/@3sln/nome/.cache/driver/6c4cb3e2e1999d02f8d643fb8b2e9f91d471212f/go.txt\n  ok   --stage=render PDF/A-2a-ua root-break.html: go and rust agree on 19982 integers\n  ok   --stage=render PDF/A-2a-ua root-break.html: go and csharp agree on 19982 integers\n  ok   --stage=render PDF/A-2a-ua root-break.html: go and java agree on 19982 integers\n  ok profile: PDF/A-2A, PDF/UA-1, XMP/Info/ICC/fonts/rules\n  ok shared paint: 0 Form occurrences, no cached MCIDs: /Users/raystubbs/Projects/@3sln/nome/.cache/driver/6c4cb3e2e1999d02f8d643fb8b2e9f91d471212f/go.txt\n  ok tagged: 26 elements, 10 MCIDs, 5 artifacts, 2 OBJRs: /Users/raystubbs/Projects/@3sln/nome/.cache/driver/6c4cb3e2e1999d02f8d643fb8b2e9f91d471212f/go.txt\n  ok   go named profile refusal: CIDSet\n  ok   rust named profile refusal: CIDSet\n  ok   csharp named profile refusal: CIDSet\n  ok   java named profile refusal: CIDSet\n  ok   go named profile refusal: language\n  ok   rust named profile refusal: language\n  ok   csharp named profile refusal: language\n  ok   java named profile refusal: language\n  ok   consume cascade : go and rust agree on 54779 integers\n  ok   consume identity: go and rust agree on 56208 integers\n  ok   consume text    : go and rust agree on 53169 integers\n  ok   one CLI, built twice, answers the same bytes where the hosts agree\n"
+  },
+  {
+    "gate": "check",
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 16.82758270902559,
+    "tail": "973338023 265110570 425140819 161482206 1 1 37629 2320\n  csharp  6 21 6 88 2 99577 749 559866760 497719067 2067684852 1705079068 22153296 -911012704 -2056127912 -872549423 -554404325 -98693395 -420740585 -967319435 1247512446 -532768772 -791304620 361930670 -338428400 1018720325 -333656018 -1703660848 1944511885 321712348 -1779845328 -542198123 1725650709 1555584548 775677115 -482958441 -376577291 -1811524877 2127206309 1294240360 1209697884 -699960360 1237076860 1447654505 235916868 1820135983 -1966554817 -1832613707 -1144132419 -522771258 642010567 -642720383 -664219215 -759304309 -698250122 173521400 1836356681 928147860 307170624 -111128555 1924147976 723217137 1232592770 260399328 -249278363 1224314918 -995809533 -1426479168 678219422 2027595992 2296 -152 5 1700000000 586868382 315 952767 328805632 147169987 1356364675 -1943304200 366908691 1272530174 -1806316257 56408833 -1441332407 1692839837 2055899160 -55125186 1551616166 -1137427753 -261291881 -1102518436 1107857330 1903891276 -772167077 -1074336037 -1707633006 1951952030 -1994302052 939977654 1431268432 -22627756 -1559307973 -1045474369 1315304251 1978439130 1806895858 1257747686 1534715330 -1247393682 -1390637147 1448494699 -1768444114 2048284761 1356108733 -316047004 317612823 -1198230587 1416346584 -2049063578 844157739 -565197372 -1200463589 1771743751 -129366721 1520684008 730270502 204739326 -573988717 1922336116 66358734 -1854438598 2002578316 -1171882252 1204667078 1448146727 1624994248 705157657 2172128 3422823 -1015209627 1018947 2880 67276608 -1201464716 120108 -1960967737 333301 33 -215244400 1121630396 1781385445 -88171897 -492544784 -1248031100 -1801694630 -544673820 713 -588552269 -1563775001 -1973338023 265110570 425140819 161482206 1 1 37629 2320\n  ok   one source, four languages, one answer\n"
+  },
+  {
+    "gate": "harnesses",
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 29.60332933301106,
+    "tail": "  ok   every gate's module list is closed under what it imports\n  132 harnesses compile, and 9 shared files compile with them\n  ok   every harness still fits the modules it imports\n  ok   every open roadmap item names only things that exist\n  ok   every program on a foreign runtime is capped\n"
+  },
+  {
+    "gate": "values",
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 0.6029577502049506,
+    "tail": "  declaration validity: 1767 of 1767 (100.0%)\n    20 of 20 at-rule bodies keep what the rule they are in says\n    19 of 19 values a spec added to a property with `New values:`\n    15 of 15 draft properties a nome module implements\n    13 of 13 values using an arbitrary substitution function\n    1831 of 1831 agree through a stylesheet -- built, checked, pruned\n    131 answered `cannot say` -- an unchecked terminal or a substitution\n    42 excluded, see exclusions.txt -- each names a reason\n    883 assertions are built by a JavaScript loop and are not extracted\n"
+  },
+  {
+    "gate": "ua",
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 1.7403235831297934,
+    "tail": "  sheet: 10979 bytes, 142 rules (138 style, 10 unparsed), 208 declarations\n  ua: 25 of 25 (100.0%)\n"
+  },
+  {
+    "gate": "cascade",
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 1.6838455419056118,
+    "tail": "  83 pages cascaded\n  cascade: 690 of 690 (100.0%)\n  2674 element collects compared over shared indexes\n  ok   the indexed collect is the full walk's on every element case\n  262 case documents cascaded both ways\n  ok   nome.cascadeloop is the full walk on every case, element and pseudo-elements\n"
+  },
+  {
+    "gate": "computed",
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 1.710828582989052,
+    "tail": "    12 cases name a pseudo-element, which wants a Document -- `bb driverdocs computed` asks those\n  computed: 179 of 179 (100.0%)\n  121 case documents cascaded both ways\n  549606 computed values resolved both ways\n  ok   nome.substitute is the Go resolver on every case, element and pseudo-elements\n  ok   nome.cascadeloop is the full walk on every case, element and pseudo-elements\n"
+  },
+  {
+    "gate": "objectfit",
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 0.48710100003518164,
+    "tail": "  22 elements against Chrome, worst difference 32 units\n  objectfit: 29 of 29 (100.0%)\n"
+  },
+  {
+    "gate": "background",
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 0.49819299997761846,
+    "tail": "  32 layers printed against Chrome, worst difference 2 units; 21 drawn, worst 64\n  background: 72 of 72 (100.0%)\n"
+  },
+  {
+    "gate": "srcset",
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 0.5005593749228865,
+    "tail": "  srcset: 37 of 37 (100.0%)\n"
+  },
+  {
+    "gate": "imageset",
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 1.5825979160144925,
+    "tail": "  imageset: 25 of 25 (100.0%)\n"
+  },
+  {
+    "gate": "pdfimage",
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 5.299405583878979,
+    "tail": "  5 PNGs: map[deinterlace:6 deinterlace+unweave+mask:1 through:22 through+mask:5 unweave+mask:8]\n  15 GIFs drawn\n  12 images, 12 of them rendered\n  pdfimage: 791 of 791 (100.0%)\n"
+  },
+  {
+    "gate": "pngread",
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 0.5746356248855591,
+    "tail": "  42 images, 28792 samples\n  pngread: 378 of 378 (100.0%)\n"
+  },
+  {
+    "gate": "jpeg",
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 0.5214812918566167,
+    "tail": "  13 images\n  jpeg: 221 of 221 (100.0%)\n"
+  },
+  {
+    "gate": "gif",
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 0.6919068328570575,
+    "tail": "  15 pictures, 36288 pixels\n  gif: 222 of 222 (100.0%)\n"
+  },
+  {
+    "gate": "jp2",
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 0.9159927500877529,
+    "tail": "  6 pages drawn\n  jp2: 125 of 125 (100.0%)\n"
+  },
+  {
+    "gate": "embedders",
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 30.141890541883186,
+    "tail": "  ok   every host source is text\n  ok   the Go embedder API compiles\n  ok   the Rust embedder API compiles\n  ok   and the same bytes in C# too\n  ok   the four built-in sheets are the same bytes in Go and Java -- user-agent=10979 quirks=578 hints=7527 encoding=519 \n  ok   the tree answers the same in Go and C# -- 183 cases, 120357 answers\n  ok   the cascade answers the same in Go and Java -- 183 cases, 120357 answers\n  ok   the Java embedder API compiles\n  ok   the C# embedder API compiles\n  ok   the embedder APIs agree -- 61 names shared by Go and Rust, 14 differences, every one listed; Java has 68 of the 68 in Go and C# has 68, and the 0 and 0 they do not are listed\n"
+  },
+  {
+    "gate": "hosts",
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 0.9733738747891039,
+    "tail": "  ok   the four host trees agree about what they expose\n  ok   every call matches the arity the host declares\n"
+  },
+  {
+    "gate": "pdfwrite",
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 0.49193124985322356,
+    "tail": "  4 objects, 416 bytes\n  pdfwrite: 55 of 55 (100.0%)\n"
+  },
+  {
+    "gate": "pdffont",
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 0.7574231668841094,
+    "tail": "  4 fonts embedded, 4 programs opened by hb-subset\n  pdffont: 203 of 203 (100.0%)\n"
+  },
+  {
+    "gate": "roles",
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 0.5045271669514477,
+    "tail": "  21 of 45 elements agree with Chrome, 24 differ\n    divergence div: nome \"Div\", Chrome has Document\n    divergence span: nome \"Span\", Chrome has Document P\n    divergence dl: nome \"L\", Chrome has Document\n    divergence dt: nome \"Lbl\", Chrome has Document\n    divergence dd: nome \"LBody\", Chrome has Document\n    divergence table: nome \"Table\", Chrome has Document\n    divergence thead: nome \"THead\", Chrome has Document Table TR TH\n    divergence tbody: nome \"TBody\", Chrome has Document\n    divergence tfoot: nome \"TFoot\", Chrome has Document Table TR TD\n    divergence tr: nome \"TR\", Chrome has Document\n    divergence th: nome \"TH\", Chrome has Document\n    divergence td: nome \"TD\", Chrome has Document\n    divergence strong: nome \"Span\", Chrome has Document P Strong\n    divergence em: nome \"Span\", Chrome has Document P Em\n    divergence pre: nome \"Code\", Chrome has Document\n    divergence sub: nome \"Span\", Chrome has Document P\n    divergence sup: nome \"Span\", Chrome has Document P\n    divergence section: nome \"Sect\", Chrome has Document\n    divergence nav: nome \"Sect\", Chrome has Document\n    divergence aside: nome \"Sect\", Chrome has Document Aside\n    divergence header: nome \"Sect\", Chrome has Document\n    divergence footer: nome \"Sect\", Chrome has Document\n    divergence main: nome \"Sect\", Chrome has Document\n    divergence abbr: nome \"Span\", Chrome has Document P\n  roles: 84 of 84 (100.0%)\n"
+  },
+  {
+    "gate": "conform",
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 0.47995220799930394,
+    "tail": "  20 claims, 10 features, 10 obligations\n  conform: 11004 of 11004 (100.0%)\n"
+  },
+  {
+    "gate": "settings",
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 58.6585600420367,
+    "tail": ",0,0,1,0 PDF/A-3u=0,3,1,0,0,1,0 none=0,0,0,0,0,1,0 yes=0,0,0,1,0,1,0 no=0,0,0,0,0,1,0 simplex=0,0,0,0,0,1,0 flip-short-edge=0,0,0,0,0,1,1 flip-long-edge=0,0,0,0,0,1,2 cut=0,0,0,0,0,1,0 fold=0,0,0,0,1,1,0 on=1,0,0,0,0,1,0 off=0,0,0,0,0,1,0 1=0,0,0,0,0,1,0 4=0,0,0,0,0,4,0 64=0,0,0,0,0,64,0\n  ok   an embedder's claim reaches the port as the poke's does -- 23\n  ok   an unknown claim is refused -- `PDF/A-4z` is not a conformance claim nome knows. Say one of: none, PDF/A-1b, PDF/A-1a, PDF/A-2b, PDF/A-2u, PDF/A-2a, PDF/A-3b, PDF/A-3u, PDF/A-3a. A spelling nome does not recognise is an error rather than a default, because the alternative is a document that looks finished.\n  ok   an unknown duplex value is refused -- `flip-sideways` is not a duplex setting nome knows. Say one of: simplex, flip-short-edge, flip-long-edge. A spelling nome does not recognise is an error rather than a default, because the alternative is a document that looks finished.\n  ok   n-up beyond the grid is refused -- `65` is not a number of page boxes nome will put on one side of a sheet -- it takes 1 to 64. Beyond that a page box is a thumbnail, and a caller that wants thumbnails wants an image.\n  ok   a setting nome does not have is refused -- `paper` is not a setting nome has. It has: conformance, pdf-ua, duplex, imposition, extensions, n-up.\n  ok   every range is its owning module's -- 0..1 0..3 0..2 0..1 0..1 1..64 0..2\n  ok   PDF/A-3u and PDF/UA-1 is one claim -- 23\n  ok   no profile claimed is the empty claim -- 0\n  ok   the extensions flag is on when it is set -- 1\n  ok   the extensions flag is off by default -- 0\n  ok   every setting is wired, configurable, defaulted and named alike\n    7 settings, and the three items that wanted them: P6.6's sheeting,\n    P6.7's profile and P6.8's extensions flag\n"
+  },
+  {
+    "gate": "paint",
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 0.6240075000096112,
+    "tail": "  17 trees, 2187 swept\n  paint: 69 of 69 (100.0%)\n"
+  },
+  {
+    "gate": "svginput",
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 58.44728054199368,
+    "tail": ".051148213442105385}], 'text_diff': 0.0, 'text_edits': [], 'regions': [{'mae': 0.001830256452652286, 'ink_diff': 0.049310354534333044}, {'mae': 1.3294272344046099e-06, 'ink_diff': 4.12960967680173e-05}, {'mae': 0.0009336587858737459, 'ink_diff': 0.01785998120195404}, {'mae': 0.003619214498664963, 'ink_diff': 0.04546305096254876}, {'mae': 0.0, 'ink_diff': 0.0}, {'mae': 0.009748073315271027, 'ink_diff': 0.10677211927394174}, {'mae': 0.00023096448200143524, 'ink_diff': 0.004230345894172392}, {'mae': 0.0006685567745616766, 'ink_diff': 0.014404497340915052}, {'mae': 0.00013319877526627935, 'ink_diff': 0.001977000895431056}]}\n  PASS patterns-markers: four identical PDFs, 1 original raster image XObjects; vector SVG Forms; pinned whole-page and independent RGB regions {'failures': [], 'per_page': [{'mae': 0.008118137254901962, 'ink_diff': 0.03988641727921696}], 'text_diff': 0.0, 'text_edits': [], 'regions': [{'mae': 0.006580204306214134, 'ink_diff': 0.02342907323760207}, {'mae': 0.004055265925587737, 'ink_diff': 0.013202628215979447}, {'mae': 0.005810501681155396, 'ink_diff': 0.02204666410606845}, {'mae': 0.0058908361734535866, 'ink_diff': 0.03056561633728813}, {'mae': 0.005788169664311803, 'ink_diff': 0.022177035993920905}, {'mae': 0.00571097058189425, 'ink_diff': 0.015710190757221146}, {'mae': 0.006405894081091496, 'ink_diff': 0.01799678467473584}, {'mae': 0.010996634755084405, 'ink_diff': 0.04168829813440677}, {'mae': 0.0037568461026385863, 'ink_diff': 0.036595070379990886}, {'mae': 0.0037514840267988095, 'ink_diff': 0.03514473756477545}, {'mae': 0.0037947032480385038, 'ink_diff': 0.039850480671276174}, {'mae': 0.006066343340168311, 'ink_diff': 0.044590925621892534}]}\n  PASS aliases: four hosts x serial/parallel, warm/reordered engines, one Form/three Do, actual HTTP bytes\n"
+  },
+  {
+    "gate": "cssgradient",
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 7.040490959072486,
+    "tail": "diff': 0.7509803921568627})]\n  PASS gradientinput/matrix four identical native PDFs; 24 Chrome RGB regions; [{'mae': 0.0015596159374243524, 'ink_diff': 0.0023394067621315905}, {'mae': 0.0017126603727910918, 'ink_diff': 0.0025688040084234985}, {'mae': 6.808278867102396e-06, 'ink_diff': 1.4562187823098543e-05}, {'mae': 0.004571759259259259, 'ink_diff': 0.006857603872529245}, {'mae': 0.0028084150326797386, 'ink_diff': 0.007068379070743765}, {'mae': 0.0029752178649237473, 'ink_diff': 0.007482748583072208}, {'mae': 0.005596878025901719, 'ink_diff': 0.008395317038852579}, {'mae': 0.00261437908496732, 'ink_diff': 0.007782101167315175}, {'mae': 6.303961913983701e-08, 'ink_diff': 9.455932141205057e-08}, {'mae': 4.2441423585895264e-05, 'ink_diff': 6.366189308059522e-05}, {'mae': 8.510348583877995e-07, 'ink_diff': 1.276551985806633e-06}, {'mae': 0.000894563715403857, 'ink_diff': 0.0013418366278327865}, {'mae': 0.010342815752844348, 'ink_diff': 0.015514217027696776}, {'mae': 0.0035186351418139273, 'ink_diff': 0.005277909667405288}, {'mae': 0.006413966049382716, 'ink_diff': 0.009620949074074073}, {'mae': 0.0017458822520777858, 'ink_diff': 0.0026188009673914128}, {'mae': 0.004783525099854757, 'ink_diff': 0.007175230148122139}, {'mae': 0.0, 'ink_diff': 0.0}, {'mae': 0.0030985233599612684, 'ink_diff': 0.004647700659029429}, {'mae': 0.00225480109739369, 'ink_diff': 0.003382201006452545}, {'mae': 0.006273860495844428, 'ink_diff': 0.02567417193394897}, {'mae': 0.0011829542130638263, 'ink_diff': 0.007071844212720425}, {'mae': 0.001736111111111111, 'ink_diff': 0.0026040868845929963}, {'mae': 0.0, 'ink_diff': 0.0}]\n  PASS gradientinput/contexts four identical native PDFs; 2 Chrome RGB regions; [{'mae': 0.0, 'ink_diff': 0.0}, {'mae': 3.703577624465424e-05, 'ink_diff': 5.555319421647279e-05}]\n"
+  },
+  {
+    "gate": "acceptance-check",
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 21.584518499905244,
+    "tail": "      0.00000  0.0000   0.0000     PASS\nstatement-account                 1/-        0.00000  0.0000   0.0000     PASS\nresume                            1/-        0.00000  0.0000   0.0000     PASS\npacking-list                      1/-        0.00000  0.0000   0.0000     PASS\ninvoice-svg-logo                  1/-        0.00000  0.0000   0.0000     PASS\ninvoice-svg-sprites               1/-        0.00000  0.0000   0.0000     PASS\ninvoice-inline-svg                1/-        0.00000  0.0000   0.0000     PASS\nsvg-image-contexts                1/-        0.00000  0.0000   0.0000     PASS\nshipping-svg-code                 1/-        0.00000  0.0000   0.0000     PASS\nreport-svg-gradients              1/-        0.00000  0.0000   0.0000     PASS\nsvg-compositing-tagged            1/-        0.00000  0.0000   0.0000     PASS\nreport-svg-chart                  1/-        0.00000  0.0000   0.0000     PASS\nsvg-patterns-diagram              1/-        0.00000  0.0000   0.0000     PASS\nreport-math-inline                1/-        0.00000  0.0000   0.0000     PASS\nreport-math-formulas              1/-        0.00000  0.0000   0.0000     PASS\nreport-math-matrices              1/-        0.00000  0.0000   0.0000     PASS\ninvoice-gradient-header           1/-        0.00000  0.0000   0.0000     PASS\nreport-gradient-cover             1/-        0.00000  0.0000   0.0000     PASS\nlabel-gradient-stripes            1/-        0.00000  0.0000   0.0000     PASS\nletter-woff2                      1/-        0.00000  0.0000   0.0000     PASS\nwebp-lossless                     1/-        0.00000  0.0000   0.0000     PASS\nwebp-lossy                        1/-        0.00000  0.0000   0.0000     PASS\nwebp-first-frame                  1/-        0.00000  0.0000   0.0000     PASS\n43 PASS; 43 documents\n"
+  },
+  {
+    "gate": "acceptance-verify",
+    "args": [
+      "acceptance",
+      "--verify",
+      "--output",
+      "/tmp/nome-webp-work/final-acceptance"
+    ],
+    "green": true,
+    "exit": 0,
+    "wall_seconds": 13.859309500083327,
+    "tail": "d                      1/1        0.00480  0.2874   0.0000     PASS\nproduct-card                      1/1        0.00255  0.1390   0.0000     PASS\ncertificate                       1/1        0.00306  0.2319   0.0000     PASS\ncertificate-landscape             1/1        0.00406  0.2464   0.0000     PASS\nstatement-bank                    3/3        0.01328  0.2846   0.0000     PASS\nstatement-account                 1/1        0.00999  0.2006   0.0000     PASS\nresume                            1/1        0.00914  0.2998   0.0222     PASS\npacking-list                      1/1        0.00546  0.2183   0.0000     PASS\ninvoice-svg-logo                  1/1        0.00268  0.0114   0.0000     PASS\ninvoice-svg-sprites               1/1        0.00214  0.0152   0.0000     PASS\ninvoice-inline-svg                1/1        0.00265  0.0113   0.0000     PASS\nsvg-image-contexts                1/1        0.00508  0.0290   0.0000     PASS\nshipping-svg-code                 1/1        0.00112  0.0073   0.0000     PASS\nreport-svg-gradients              1/1        0.00220  0.0102   0.0000     PASS\nsvg-compositing-tagged            1/1        0.00274  0.0286   0.0000     PASS\nreport-svg-chart                  1/1        0.00166  0.0872   0.0000     PASS\nsvg-patterns-diagram              1/1        0.00492  0.0313   0.0000     PASS\nreport-math-inline                1/1        0.00139  0.0890   0.0000     PASS\nreport-math-formulas              1/1        0.00245  0.1075   0.0000     PASS\nreport-math-matrices              1/1        0.00276  0.1322   0.0000     PASS\ninvoice-gradient-header           1/1        0.00494  0.0407   0.0000     PASS\nreport-gradient-cover             1/1        0.00213  0.0061   0.0000     PASS\nlabel-gradient-stripes            1/1        0.00345  0.0629   0.0000     PASS\nletter-woff2                      1/1        0.00959  0.2980   0.0000     PASS\nwebp-lossless                     1/1        0.00842  0.1182   0.0000     PASS\nwebp-lossy                        1/1        0.00987  0.1446   0.0000     PASS\nwebp-first-frame                  1/1        0.00720  0.1737   0.0000     PASS\n43 PASS; 43 documents\nArtifacts: /private/tmp/nome-webp-work/final-acceptance\n"
+  },
+  {
+    "gate": "webp-proof",
+    "args": [
+      "webp-proof",
+      "--output",
+      "/tmp/nome-webp-work/final-proof"
+    ],
+    "green": true,
+    "exit": 0,
+    "wall_seconds": 4.841191624989733,
+    "tail": "ok   cached go rust csharp java in /Users/raystubbs/Projects/@3sln/nome/.cache/driver/6c4cb3e2e1999d02f8d643fb8b2e9f91d471212f\nPASS WebP atlas: four identical qpdf-valid PDFs; 69 fixtures; 56 pixel-exact Flate RGB/SMask planes\n"
+  },
+  {
+    "gate": "webp-measure",
+    "args": [
+      "webp",
+      "--measure"
+    ],
+    "green": true,
+    "exit": 0,
+    "wall_seconds": 2.83294575009495,
+    "tail": "-sample-error=0 mismatches=0\n  lossy-palette16-q100.webp status=0 pixels=1449 max-sample-error=0 mismatches=0\n  lossy-palette16-q80.webp status=0 pixels=1449 max-sample-error=0 mismatches=0\n  lossy-palette2-q0.webp status=0 pixels=1273 max-sample-error=0 mismatches=0\n  lossy-palette2-q100.webp status=0 pixels=1273 max-sample-error=0 mismatches=0\n  lossy-palette2-q80.webp status=0 pixels=1273 max-sample-error=0 mismatches=0\n  lossy-palette256-q0.webp status=0 pixels=2847 max-sample-error=0 mismatches=0\n  lossy-palette256-q100.webp status=0 pixels=2847 max-sample-error=0 mismatches=0\n  lossy-palette256-q80.webp status=0 pixels=2847 max-sample-error=0 mismatches=0\n  lossy-palette4-q0.webp status=0 pixels=1235 max-sample-error=0 mismatches=0\n  lossy-palette4-q100.webp status=0 pixels=1235 max-sample-error=0 mismatches=0\n  lossy-palette4-q80.webp status=0 pixels=1235 max-sample-error=0 mismatches=0\n  lossy-ref-blue-purple-pink-large.no-filter.lossy.webp status=0 pixels=240000 max-sample-error=0 mismatches=0\n  lossy-ref-blue-purple-pink-large.normal-filter.lossy.webp status=0 pixels=240000 max-sample-error=0 mismatches=0\n  lossy-ref-blue-purple-pink-large.simple-filter.lossy.webp status=0 pixels=240000 max-sample-error=0 mismatches=0\n  lossy-ref-blue-purple-pink.lossy.webp status=0 pixels=15000 max-sample-error=0 mismatches=0\n  lossy-ref-yellow_rose.lossy-with-alpha.webp status=0 pixels=120400 max-sample-error=0 mismatches=0\n  lossy-ref-yellow_rose.lossy.webp status=0 pixels=120400 max-sample-error=0 mismatches=0\n  lossy-repeats-q0.webp status=0 pixels=10449 max-sample-error=0 mismatches=0\n  lossy-repeats-q100.webp status=0 pixels=10449 max-sample-error=0 mismatches=0\n  lossy-repeats-q80.webp status=0 pixels=10449 max-sample-error=0 mismatches=0\n  lossy-solid-q0.webp status=0 pixels=1 max-sample-error=0 mismatches=0\n  lossy-solid-q100.webp status=0 pixels=1 max-sample-error=0 mismatches=0\n  lossy-solid-q80.webp status=0 pixels=1 max-sample-error=0 mismatches=0\n  lossy.webp status=0 pixels=187 max-sample-error=0 mismatches=0\nwebp: 183/183; 69 reference images; 1691533 pixels, every RGBA sample exact\n  decode min/median wall+CPU recorded (11 rotated rounds plus warmup)\n"
+  }
+]
