@@ -1,0 +1,15 @@
+    resolved-padding: percentage edges reach content origin and clip
+      want "2880 2880 19840 2560 2880 2880"
+      got  "320 320 24960 7680 320 320"
+    resolved-padding: asymmetric percentages use the containing width
+      want "5440 1600 7680 2560 5440 1600"
+      got  "320 320 15360 7680 320 320"
+    resolved-padding: calc retains its length and percentage
+      want "2752 2752 7680 2560 2752 2752"
+      got  "192 192 12800 7680 192 192"
+    resolved-padding: RTL keeps physical edges
+      want "5120 1280 7680 2560 5120 1280"
+      got  "0 0 15360 7680 0 0"
+  engine: 1 of 5 (20.0%)
+exit status 1
+Error while executing task: engine

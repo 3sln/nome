@@ -1409,6 +1409,67 @@
       "manual_reference": "manual/borderimage-gradients.html",
       "oracle_gap": "borderimage-gradient-space",
       "page_footer": false
+    },
+    {
+      "id": "background-percentage-padding",
+      "title": "Padded dispatch cards",
+      "category": "report",
+      "features": [
+        "percentage padding",
+        "content origin and clip",
+        "percentage radius",
+        "calc padding",
+        "RTL"
+      ],
+      "required_text": [
+        "Padded dispatch cards",
+        "All four card areas inspected."
+      ],
+      "identity": true,
+      "nome_pages": 1,
+      "page_footer": false,
+      "regions": [
+        {
+          "page": 1,
+          "x": 36,
+          "y": 84,
+          "width": 340,
+          "height": 128,
+          "dpi": 288,
+          "max_mae": 0.012,
+          "max_ink_diff": 0.08
+        },
+        {
+          "page": 1,
+          "x": 36,
+          "y": 248,
+          "width": 340,
+          "height": 128,
+          "dpi": 288,
+          "max_mae": 0.012,
+          "max_ink_diff": 0.08
+        },
+        {
+          "page": 1,
+          "x": 36,
+          "y": 412,
+          "width": 340,
+          "height": 128,
+          "dpi": 288,
+          "max_mae": 0.012,
+          "max_ink_diff": 0.08
+        },
+        {
+          "page": 1,
+          "x": 36,
+          "y": 576,
+          "width": 200,
+          "height": 76,
+          "dpi": 288,
+          "max_mae": 0.012,
+          "max_ink_diff": 0.08
+        }
+      ]
     }
   ],
   "oracle_gaps": {

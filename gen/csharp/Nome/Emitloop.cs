@@ -104,6 +104,7 @@ public static class Emitloop {
         if (Tablepaint.TpPaintInputs(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, placed, frags, imgs, root, vw, vh, steps, colours, borders, tags, lattice) > 0) {
             Dlbuild.DbIndex(steps, placed, texts, index);
         }
+        Dlbuild.DbResolvedEdges(frags, colours);
         Svgconsumerclip.VcBuild(boxes, kids, t, rows, imgs, borders, placed, frags, images);
         return nome.Port.CellsLen(steps);
     }

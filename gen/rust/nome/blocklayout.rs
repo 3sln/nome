@@ -748,6 +748,41 @@ pub fn bm_padding_at(model: &mut crate::port::Cells, r#box: i32, edge: i32, bord
     }
     return e - b;
 }
+pub fn bm_fragment_edges(model: &mut crate::port::Cells, mut frags: &mut crate::port::Cells, frag: i32, r#box: i32, mode: i32, dir: i32) -> i32 {
+    // Snapshot resolved edges at layout, before another fragmentainer
+    // can change percentage bases. Paint consumes physical sides.
+    let mut side: i32 = 0;
+    let row: i32 = frag * fr_stride();
+    while side < 4 {
+        let physical: i32 = wm_physical(lg_block_start() + side, mode, dir);
+        let border: i32 = bm_at(model, r#box, bm_border_block_start() + side);
+        let padding: i32 = bm_padding_at(model, r#box, bm_edges_block_start() + side, bm_border_block_start() + side);
+        crate::port::cells_set(frags, row + ff_padding() + physical, padding);
+        crate::port::cells_set(frags, row + ff_border() + physical, border);
+        side += 1;
+    }
+    return frag;
+}
+pub fn bm_complete_fragment_edges(model: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut frags: &mut crate::port::Cells, mode: i32) -> i32 {
+    // Atomic inline placements are synthesized after block layout.
+    // Their box model is already resolved by the content-width walk.
+    // Complete only missing snapshots; retain fragmentainer-local edges.
+    let mut f: i32 = 0;
+    while f < fr_count(frags) {
+        let r#box: i32 = fr_at(frags, f, ff_box());
+        if (r#box >= 0) && (r#box < bm_count(model)) {
+            if fr_at(frags, f, ff_padding()) < 0 {
+                bm_fragment_edges(model, frags, f, r#box, mode, af_at(facts, r#box, af_dir()));
+            }
+        }
+        f += 1;
+    }
+    return 0;
+}
+pub(crate) fn bl_fragment(model: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut frags: &mut crate::port::Cells, r#box: i32, inline_size: i32, block_size: i32, mode: i32, first: i32, count: i32, baseline_first: i32, baseline_last: i32, brk: i32) -> i32 {
+    let frag: i32 = fr_push(frags, r#box, inline_size, block_size, mode, first, count, baseline_first, baseline_last, brk);
+    return bm_fragment_edges(model, frags, frag, r#box, mode, af_at(facts, r#box, af_dir()));
+}
 pub fn bm_padding_block_start(model: &mut crate::port::Cells, r#box: i32) -> i32 {
     return bm_padding_at(model, r#box, bm_edges_block_start(), bm_border_block_start());
 }
@@ -2532,7 +2567,7 @@ pub(crate) fn bl_flex_row(mut frags: &mut crate::port::Cells, mut links: &mut cr
     }
     let span: i32 = bl_flush(links, kidbuf, kmark, frags, facts, r#box, isize);
     let ebe: i32 = bl_edge_end(model, brk, r#box, lout);
-    let frag: i32 = fr_push(frags, r#box, isize, ebs + (content + ebe), mode, span, linked, fr_no_baseline(), fr_no_baseline(), lout);
+    let frag: i32 = bl_fragment(model, facts, frags, r#box, isize, ebs + (content + ebe), mode, span, linked, fr_no_baseline(), fr_no_baseline(), lout);
     br_set(results, frag, bl_margin(bm_at(model, r#box, bm_margin_block_start())), bl_margin(bm_at(model, r#box, bm_margin_block_end())), 0);
     return frag;
 }
@@ -2820,7 +2855,7 @@ pub(crate) fn bl_flex_col(mut frags: &mut crate::port::Cells, mut links: &mut cr
         content = tallest;
     }
     let span: i32 = bl_flush(links, kidbuf, kmark, frags, facts, r#box, isize);
-    let frag: i32 = fr_push(frags, r#box, isize, ebs + (content + ebe), mode, span, count, fr_no_baseline(), fr_no_baseline(), fr_complete());
+    let frag: i32 = bl_fragment(model, facts, frags, r#box, isize, ebs + (content + ebe), mode, span, count, fr_no_baseline(), fr_no_baseline(), fr_complete());
     br_set(results, frag, bl_margin(bm_at(model, r#box, bm_margin_block_start())), bl_margin(bm_at(model, r#box, bm_margin_block_end())), 0);
     return frag;
 }
@@ -3425,7 +3460,7 @@ pub fn bl_grid(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::
     }
     let span: i32 = bl_flush(links, kidbuf, ibase, frags, facts, r#box, isize);
     let ebe: i32 = bl_edge_end(model, brk, r#box, out);
-    let frag: i32 = fr_push(frags, r#box, isize, ebs + (content + ebe), mode, span, linked, fr_no_baseline(), fr_no_baseline(), out);
+    let frag: i32 = bl_fragment(model, facts, frags, r#box, isize, ebs + (content + ebe), mode, span, linked, fr_no_baseline(), fr_no_baseline(), out);
     crate::port::cells_drop(kidbuf, kmark);
     br_set(results, frag, bl_margin(bm_at(model, r#box, bm_margin_block_start())), bl_margin(bm_at(model, r#box, bm_margin_block_end())), 0);
     return frag;
@@ -3930,7 +3965,7 @@ pub fn bl_multicol(mut frags: &mut crate::port::Cells, mut links: &mut crate::po
     }
     let span: i32 = bl_flush(links, kidbuf, kmark, frags, facts, r#box, isize);
     let ebe: i32 = bl_edge_end(model, brk, r#box, out);
-    let frag: i32 = fr_push(frags, r#box, isize, ebs + (content + ebe), mode, span, count, fr_no_baseline(), fr_no_baseline(), out);
+    let frag: i32 = bl_fragment(model, facts, frags, r#box, isize, ebs + (content + ebe), mode, span, count, fr_no_baseline(), fr_no_baseline(), out);
     crate::port::cells_drop(kidbuf, kmark);
     br_set(results, frag, bl_margin(bm_at(model, r#box, bm_margin_block_start())), bl_margin(bm_at(model, r#box, bm_margin_block_end())), 0);
     return frag;
@@ -4363,7 +4398,7 @@ pub(crate) fn bl_table(mut frags: &mut crate::port::Cells, mut links: &mut crate
                 ci += 1;
             }
             let span: i32 = bl_flush(links, kidbuf, mark, frags, facts, rb, isize);
-            let rf: i32 = fr_push(frags, rb, isize, rheight, mode, span, ncell, crate::port::cells_at(rbases, r), crate::port::cells_at(rbases, r), fr_complete());
+            let rf: i32 = bl_fragment(model, facts, frags, rb, isize, rheight, mode, span, ncell, crate::port::cells_at(rbases, r), crate::port::cells_at(rbases, r), fr_complete());
             br_set(results, rf, 0, 0, 0);
             crate::port::cells_set(rowfrags, r, rf);
             cursor += rheight + sy;
@@ -4404,7 +4439,7 @@ pub(crate) fn bl_table(mut frags: &mut crate::port::Cells, mut links: &mut crate
                     fr_attach(links, gf, 0, gy);
                     j += 1;
                 }
-                let g: i32 = fr_push(frags, group, isize, gh, mode, first, ng, fr_no_baseline(), fr_no_baseline(), fr_complete());
+                let g: i32 = bl_fragment(model, facts, frags, group, isize, gh, mode, first, ng, fr_no_baseline(), fr_no_baseline(), fr_complete());
                 br_set(results, g, 0, 0, 0);
                 bl_buffer(kidbuf, g, eis, top);
                 attached += 1;
@@ -4418,7 +4453,7 @@ pub(crate) fn bl_table(mut frags: &mut crate::port::Cells, mut links: &mut crate
         outgoing = stop;
     }
     let table_span: i32 = bl_flush(links, kidbuf, grid_mark, frags, facts, r#box, isize);
-    let table_fragment: i32 = fr_push(frags, r#box, isize, cursor + ebe, mode, table_span, attached, fr_no_baseline(), fr_no_baseline(), outgoing);
+    let table_fragment: i32 = bl_fragment(model, facts, frags, r#box, isize, cursor + ebe, mode, table_span, attached, fr_no_baseline(), fr_no_baseline(), outgoing);
     br_set(results, table_fragment, 0, 0, 0);
     return table_fragment;
 }
@@ -4912,7 +4947,7 @@ pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port
     let raw_size: i32 = bl_para_size(boxes, kids, facts, model, lines, heights, r#box, content, lastborder, lastbottom, top_edge, end_edge, escaping, parafrom, paralines);
     let bsize: i32 = bl_cut_size(cut, lastborder, bl_contain(facts, model, flts, r#box, raw_size, top_edge, end_edge, emark_q / 5));
     let through: i32 = aj_through(boxes, kids, facts, r#box) * (1 - kidclear);
-    let frag: i32 = fr_push(frags, r#box, isize, bsize, mode, span, attached + floated, fr_no_baseline(), fr_no_baseline(), bl_cut_token(cut, bl_final_stop(boxes, lines, r#box, stopped, pending)));
+    let frag: i32 = bl_fragment(model, facts, frags, r#box, isize, bsize, mode, span, attached + floated, fr_no_baseline(), fr_no_baseline(), bl_cut_token(cut, bl_final_stop(boxes, lines, r#box, stopped, pending)));
     // AND ITS BASELINES (D968), which a flex line aligns on.
     bl_baselines(frags, links, model, lines, frag, r#box, top_edge, bl_whole_para(parafrom, stopped));
     let above: i32 = st_value(struts, ostart);

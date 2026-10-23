@@ -1,0 +1,70 @@
+;; D1164: layout snapshots resolved edges; a later percentage basis cannot
+;; alter the earlier fragment. CSS2.2 8.4 and Writing Modes4 6.4.
+(ns nome.fragmentedgestest
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.test :refer [deftest assert-eq new-cells]]
+            [nome.port :refer [cells-set]]
+            [nome.adjoin :refer [af-push]]
+            [nome.blocklayout :refer [bm-push-bordered bm-set-edge-pct bm-resolve-edges
+                                      bm-fragment-edges bm-complete-fragment-edges bm-stride bm-edges-block-start]]
+            [nome.fragment :refer [fr-push fr-at ff-padding ff-border]]
+            [nome.wm :refer [wm-horizontal-tb wm-vertical-rl wm-ltr wm-rtl]]
+            [kin.lang :refer [defn return let + *]]))
+
+(defn ^I32 fixture [^:mut ^Cells model]
+  ;; logical BS/BE/IS/IE padding 10/20/30/40; borders 1/2/3/4.
+  (return (bm-push-bordered model 0 0 0 0 11 22 33 44 6400 6400 1 2 3 4)))
+
+(deftest test-resolved-edges-are-physical-in-ltr-and-rtl
+  (let [^Cells model (new-cells) ^Cells frags (new-cells)]
+    (fixture model)
+    (fr-push frags 0 6400 6400 0 0 0 -1 -1 -1)
+    (fr-push frags 0 6400 6400 0 0 0 -1 -1 -1)
+    (bm-fragment-edges model frags 0 0 (wm-horizontal-tb) (wm-ltr))
+    (bm-fragment-edges model frags 1 0 (wm-horizontal-tb) (wm-rtl))
+    (assert-eq (fr-at frags 0 (ff-padding)) 10 "top is block start")
+    (assert-eq (fr-at frags 0 (+ (ff-padding) 1)) 40 "right is inline end")
+    (assert-eq (fr-at frags 0 (+ (ff-padding) 2)) 20 "bottom is block end")
+    (assert-eq (fr-at frags 0 (+ (ff-padding) 3)) 30 "left is inline start")
+    (assert-eq (fr-at frags 1 (+ (ff-padding) 1)) 30 "RTL right is inline start")
+    (assert-eq (fr-at frags 1 (+ (ff-border) 3)) 4 "RTL left border is inline end")))
+
+(deftest test-resolved-edges-rotate-in-vertical-writing
+  (let [^Cells model (new-cells) ^Cells frags (new-cells)]
+    (fixture model)
+    (fr-push frags 0 6400 6400 0 0 0 -1 -1 -1)
+    (bm-fragment-edges model frags 0 0 (wm-vertical-rl) (wm-ltr))
+    (assert-eq (fr-at frags 0 (ff-padding)) 30 "vertical top is inline start")
+    (assert-eq (fr-at frags 0 (+ (ff-padding) 1)) 10 "vertical right is block start")
+    (assert-eq (fr-at frags 0 (+ (ff-padding) 2)) 40 "vertical bottom is inline end")
+    (assert-eq (fr-at frags 0 (+ (ff-padding) 3)) 20 "vertical left is block end")
+    (assert-eq (fr-at frags 0 (+ (ff-border) 1)) 1 "borders follow the same map")))
+
+(deftest test-fragment-edges-survive-later-percentage-resolution
+  (let [^Cells model (new-cells) ^Cells frags (new-cells)]
+    (fixture model)
+    (bm-set-edge-pct model 0 4 640)
+    (bm-resolve-edges model 0 25600)
+    (fr-push frags 0 6400 6400 0 0 0 -1 -1 -1)
+    (bm-fragment-edges model frags 0 0 0 0)
+    (cells-set model (bm-edges-block-start) 11)
+    (bm-set-edge-pct model 0 4 640)
+    (bm-resolve-edges model 0 12800)
+    (fr-push frags 0 6400 6400 0 0 0 -1 -1 -1)
+    (bm-fragment-edges model frags 1 0 0 0)
+    (assert-eq (fr-at frags 0 (ff-padding)) 2570 "first fragment retains 10 + 10% of 400px")
+    (assert-eq (fr-at frags 1 (ff-padding)) 1290 "next fragment records its 200px basis")
+    (assert-eq (fr-at frags 0 (ff-border)) 1 "padding excludes the border")))
+
+(deftest test-completing-synthetic-edges-preserves-layout-snapshots
+  (let [^Cells model (new-cells) ^Cells facts (new-cells) ^Cells frags (new-cells)]
+    (fixture model)
+    (af-push facts 1 1 0 0 0 1 0 1 0 0 0 0)
+    (fr-push frags 0 6400 6400 0 0 0 -1 -1 -1)
+    (bm-fragment-edges model frags 0 0 0 0)
+    (cells-set model (bm-edges-block-start) 111)
+    (fr-push frags 0 6400 6400 0 0 0 -1 -1 -1)
+    (bm-complete-fragment-edges model facts frags 0)
+    (assert-eq (fr-at frags 0 (ff-padding)) 10 "keep earlier fragmentainer-local padding")
+    (assert-eq (fr-at frags 1 (ff-padding)) 110 "complete the synthetic inline placement")
+    (assert-eq (fr-at frags 1 (ff-border)) 1 "retain the separate physical border")))

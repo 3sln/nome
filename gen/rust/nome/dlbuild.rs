@@ -1725,7 +1725,41 @@ pub(crate) fn db_image_border(lattice: &mut crate::port::Cells, record: i32, pla
     dl_put_unclip(tape);
     return wrote + 2;
 }
-pub fn db_page_ix(order: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, images: &mut crate::port::Cells, lattice: &mut crate::port::Cells, page: i32, mode: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells, ix: &mut crate::port::Cells) -> i32 {
+pub fn db_resolved_marker() -> i32 {
+    return -1164001;
+}
+pub fn db_resolved_edges(frags: &mut crate::port::Cells, mut colours: &mut crate::port::Cells) -> i32 {
+    // Enable per-fragment padding only when layout differs from the
+    // computed-length inputs. Ordinary pages need no copy or extra walk.
+    let mut f: i32 = 0;
+    while f < fr_count(frags) {
+        let r#box: i32 = fr_at(frags, f, ff_box());
+        let mut side: i32 = 0;
+        if r#box >= 0 {
+            while side < 4 {
+                let padding: i32 = fr_at(frags, f, ff_padding() + side);
+                if (padding >= 0) && (padding != bg_pad(colours, r#box, side)) {
+                    crate::port::cells_push(colours, db_resolved_marker());
+                    return 1;
+                }
+                side += 1;
+            }
+        }
+        f += 1;
+    }
+    return 0;
+}
+pub(crate) fn db_fragment_padding(frags: &mut crate::port::Cells, f: i32, r#box: i32, mut colours: &mut crate::port::Cells) -> i32 {
+    let mut side: i32 = 0;
+    if fr_at(frags, f, ff_padding()) >= 0 {
+        while side < 4 {
+            crate::port::cells_set(colours, (r#box * bg_stride()) + 4 + side, fr_at(frags, f, ff_padding() + side));
+            side += 1;
+        }
+    }
+    return 0;
+}
+pub(crate) fn db_page_draw(order: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, mut colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, images: &mut crate::port::Cells, lattice: &mut crate::port::Cells, page: i32, mode: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells, ix: &mut crate::port::Cells, resolved: i32) -> i32 {
     // One page's display list, in PAINT ORDER. Answers how many
     // commands it wrote.
     // 
@@ -1777,6 +1811,9 @@ pub fn db_page_ix(order: &mut crate::port::Cells, placed: &mut crate::port::Cell
                 let fmode: i32 = fr_at(frags, f, ff_mode());
                 let w: i32 = gm_width(isize, bsize, fmode);
                 let h: i32 = gm_height(isize, bsize, fmode);
+                if (resolved == 1) && (target == r#box) {
+                    db_fragment_padding(frags, f, r#box, colours);
+                }
                 if tagged == 1 {
                     if rd_lw_repeated(windows, p) == 1 {
                         dl_put_owner(tape, -1);
@@ -1877,6 +1914,21 @@ pub fn db_page_ix(order: &mut crate::port::Cells, placed: &mut crate::port::Cell
     }
     return wrote;
 }
+pub fn db_page_ix(order: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, mut colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, images: &mut crate::port::Cells, lattice: &mut crate::port::Cells, page: i32, mode: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells, ix: &mut crate::port::Cells) -> i32 {
+    let n: i32 = crate::port::cells_len(colours);
+    if n > 0 {
+        if crate::port::cells_at(colours, n - 1) == db_resolved_marker() {
+            let local: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let mut c: i32 = 0;
+            while c < n {
+                crate::port::cells_push(local, crate::port::cells_at(colours, c));
+                c += 1;
+            }
+            return db_page_draw(order, placed, windows, frags, local, borders, radii, texts, runs, images, lattice, page, mode, path, quad, tape, ix, 1);
+        }
+    }
+    return db_page_draw(order, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, tape, ix, 0);
+}
 pub fn db_page(order: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, images: &mut crate::port::Cells, lattice: &mut crate::port::Cells, page: i32, mode: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
     // `db-page-ix` with the index built for this one call. A host that
     // paints every page builds the index ONCE and calls `db-page-ix`.
@@ -1920,19 +1972,10 @@ pub fn probe(mut order: &mut crate::port::Cells, mut placed: &mut crate::port::C
     crate::port::cells_drop(runs, 0);
     crate::port::cells_drop(images, 0);
     crate::port::cells_drop(lattice, 0);
-    // THREE FRAGMENTS, nine cells each -- the row `nome.fragment`
-    // describes, of which this module reads two.
+    // Three synthetic fragments have no resolved edge snapshot.
     let mut f: i32 = 0;
     while f < 3 {
-        crate::port::cells_push(frags, 0);
-        crate::port::cells_push(frags, 6400 + (f * 128));
-        crate::port::cells_push(frags, 3200 + (f * 64));
-        crate::port::cells_push(frags, 0);
-        crate::port::cells_push(frags, 0);
-        crate::port::cells_push(frags, 0);
-        crate::port::cells_push(frags, -1);
-        crate::port::cells_push(frags, -1);
-        crate::port::cells_push(frags, -1);
+        fr_push(frags, 0, 6400 + (f * 128), 3200 + (f * 64), 0, 0, 0, -1, -1, -1);
         f += 1;
     }
     // ONE ORDER FOR EVERY PAGE, which is the claim: three background

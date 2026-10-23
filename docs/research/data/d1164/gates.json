@@ -1,0 +1,954 @@
+[
+  {
+    "gate": [
+      "engine"
+    ],
+    "exit": 0,
+    "seconds": 9.175627874908969,
+    "fail_text": false,
+    "tail": "  engine: 1853 of 1853 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "unit"
+    ],
+    "exit": 1,
+    "seconds": 18.582868083147332,
+    "fail_text": true,
+    "tail": "xt fragment\");\n         |                            --------------------- ----  ^^^^^^^^^^^^^^^^^^^^^^^^ mutable borrow occurs here\n         |                            |                     |\n         |                            |                     immutable borrow occurs here\n         |                            immutable borrow later used by call\n    \n    error[E0502]: cannot borrow `*tape` as mutable because it is also borrowed as immutable\n        --> src/nome/dlbuildtest.rs:1653:56\n         |\n    1653 |     crate::port::assert_eq(crate::port::cells_at(tape, dl_fill_path_at(tape, 0) + 2), 128, \"revisiting a page is deterministic\");\n         |                            --------------------- ----  ^^^^^^^^^^^^^^^^^^^^^^^^ mutable borrow occurs here\n         |                            |                     |\n         |                            |                     immutable borrow occurs here\n         |                            immutable borrow later used by call\n    \n    For more information about this error, try `rustc --explain E0502`.\n    error: could not compile `nome` (lib test) due to 3 previous errors\n  ok   csharp 1144 laws\nError while executing task: unit\n"
+  },
+  {
+    "gate": [
+      "unit"
+    ],
+    "exit": 0,
+    "seconds": 59.673222249839455,
+    "fail_text": false,
+    "tail": "  ok   go     1144 laws\n  ok   rust   1144 laws\n  ok   csharp 1144 laws\n  ok   one law, three languages\n"
+  },
+  {
+    "gate": [
+      "engine"
+    ],
+    "exit": 0,
+    "seconds": 9.10548383416608,
+    "fail_text": false,
+    "tail": "  engine: 1853 of 1853 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "limits"
+    ],
+    "exit": 0,
+    "seconds": 32.45865041716024,
+    "fail_text": false,
+    "tail": " needs that much -- a limit is a bound on nome, not a statement about the document.\n  ok   RESOURCE is quiet at its default -- no breach\n  ok   BYTES breaches when it is 10 -- the bytes limit is 10 and this document reached 12. Raise it with NOME_LIMIT_BYTES, or find out why the document needs that much -- a limit is a bound on nome, not a statement about the document.\n  ok   BYTES is quiet at its default -- no breach\n  ok   DEPTH breaches when it is 1 -- the depth limit is 1 and this document reached 2. Raise it with NOME_LIMIT_DEPTH, or find out why the document needs that much -- a limit is a bound on nome, not a statement about the document.\n  ok   DEPTH is quiet at its default -- no breach\n  ok   EXPANSIONS breaches when it is 1 -- the expansions limit is 1 and this document reached 2. Raise it with NOME_LIMIT_EXPANSIONS, or find out why the document needs that much -- a limit is a bound on nome, not a statement about the document.\n  ok   EXPANSIONS is quiet at its default -- no breach\n  ok   every WIRED bound of SPEC 5.5 is configurable and named alike\n    1 of SPEC 5.5's 8 bounds counts nothing yet -- the wall-clock\n    budget per stage, which needs stage boundaries (P2.20)\n"
+  },
+  {
+    "gate": [
+      "identity"
+    ],
+    "exit": 0,
+    "seconds": 23.783770042005926,
+    "fail_text": false,
+    "tail": "  ok   go and java agree on the tree -- 43 lines\n  ok   go and java agree on an expanded Document -- 398050 bytes over two documents\n  ok   a bundle read back and written again is the same bytes, in both arms\n  ok   java reads go's RESOLVED bundle and writes it back -- 201896 bytes\n  ok   go and csharp agree on the tree -- 43 lines\n  ok   go and csharp agree on an expanded Document -- 398050 bytes over two documents\n  ok   and a bundle read back and written again is the same bytes\n  ok   csharp reads go's RESOLVED bundle and writes it back -- 201896 bytes\n  ok   4 arms answer one display list -- 252 cells over 3 pages\n  ok   a RESOLVED bundle survives a round trip in both arms\n  ok   java agrees with go on a RESOLVED Document -- 206164 bytes\n  ok   cs agrees with go on a RESOLVED Document -- 206164 bytes\n  ok   rust and go agree on a 206164 byte Document\n"
+  },
+  {
+    "gate": [
+      "driver"
+    ],
+    "exit": 0,
+    "seconds": 89.43785041710362,
+    "fail_text": false,
+    "tail": "oot-break.html: go and rust agree on 19982 integers\n  ok   --stage=render PDF/A-2a-ua root-break.html: go and csharp agree on 19982 integers\n  ok   --stage=render PDF/A-2a-ua root-break.html: go and java agree on 19982 integers\n  ok profile: PDF/A-2A, PDF/UA-1, XMP/Info/ICC/fonts/rules\n  ok shared paint: 0 Form occurrences, no cached MCIDs: /Users/raystubbs/Projects/@3sln/nome/.cache/driver/d5c2bc3916325f7744ff3ce7e9ff14e599e2188e/go.txt\n  ok tagged: 26 elements, 10 MCIDs, 5 artifacts, 2 OBJRs: /Users/raystubbs/Projects/@3sln/nome/.cache/driver/d5c2bc3916325f7744ff3ce7e9ff14e599e2188e/go.txt\n  ok   go named profile refusal: CIDSet\n  ok   rust named profile refusal: CIDSet\n  ok   csharp named profile refusal: CIDSet\n  ok   java named profile refusal: CIDSet\n  ok   go named profile refusal: language\n  ok   rust named profile refusal: language\n  ok   csharp named profile refusal: language\n  ok   java named profile refusal: language\n  ok   consume cascade : go and rust agree on 54779 integers\n  ok   consume identity: go and rust agree on 56208 integers\n  ok   consume text    : go and rust agree on 53169 integers\n  ok   one CLI, built twice, answers the same bytes where the hosts agree\n"
+  },
+  {
+    "gate": [
+      "check"
+    ],
+    "exit": 1,
+    "seconds": 16.58423970802687,
+    "fail_text": true,
+    "tail": " -698250122 173521400 1836356681 928147860 307170624 -111128555 1924147976 723217137 1232592770 260399328 -249278363 1224314918 -995809533 -1426479168 678219422 2027595992 2296 -152 5 1700000000 586868382 315 952767 328805632 147169987 1356364675 -1943304200 366908691 1272530174 -1806316257 56408833 -1441332407 1692839837 2055899160 -55125186 1551616166 -1137427753 -261291881 -1102518436 1107857330 1903891276 -772167077 -1074336037 -1707633006 1951952030 -1994302052 939977654 1431268432 -22627756 -1559307973 -1045474369 1315304251 1978439130 1806895858 1257747686 1534715330 -1247393682 -1390637147 1448494699 -1768444114 2048284761 1356108733 -316047004 317612823 -1198230587 1416346584 -2049063578 844157739 -565197372 -1200463589 1771743751 -129366721 1520684008 730270502 204739326 -573988717 1922336116 66358734 -1854438598 2002578316 -1171882252 1204667078 1448146727 1624994248 705157657 2172128 3422823 -1015209627 1018947 2880 67276608 -1201464716 120108 -1960967737 333301 33 -215244400 1121630396 1781385445 -88171897 -492544784 -1248031100 -1801694630 -544673820 713 -588552269 -1563775001 -1973338023 265110570 425140819 161482206 1 1 37629 2320`\nError while executing task: check\n"
+  },
+  {
+    "gate": [
+      "check"
+    ],
+    "exit": 0,
+    "seconds": 15.834535290952772,
+    "fail_text": false,
+    "tail": " 173521400 1836356681 928147860 307170624 -111128555 1924147976 723217137 1232592770 260399328 -249278363 1224314918 -995809533 -1426479168 678219422 2027595992 2296 -152 5 1700000000 586868382 315 952767 328805632 147169987 1356364675 -1943304200 366908691 1272530174 -1806316257 56408833 -1441332407 1692839837 2055899160 -55125186 1551616166 -1137427753 -261291881 -1102518436 1107857330 1903891276 -772167077 -1074336037 -1707633006 1951952030 -1994302052 939977654 1431268432 -22627756 -1559307973 -1045474369 1315304251 1978439130 1806895858 1257747686 1534715330 -1247393682 -1390637147 1448494699 -1768444114 2048284761 1356108733 -316047004 317612823 -1198230587 1416346584 -2049063578 844157739 -565197372 -1200463589 1771743751 -129366721 1520684008 730270502 204739326 -573988717 1922336116 66358734 -1854438598 2002578316 -1199071628 1204667078 1448146727 1624994248 705157657 2172128 3422823 -1015209627 1018947 2880 67276608 -1201464716 120108 -1960967737 333301 33 -215244400 1121630396 1781385445 -88171897 -492544784 -1248031100 -1801694630 -544673820 713 -588552269 -1563775001 -1973338023 265110570 425140819 161482206 1 1 37629 2320\n  ok   one source, four languages, one answer\n"
+  },
+  {
+    "gate": [
+      "harnesses"
+    ],
+    "exit": 0,
+    "seconds": 30.133343917084858,
+    "fail_text": false,
+    "tail": "  ok   every gate's module list is closed under what it imports\n  132 harnesses compile, and 9 shared files compile with them\n  ok   every harness still fits the modules it imports\n  ok   every open roadmap item names only things that exist\n  ok   every program on a foreign runtime is capped\n"
+  },
+  {
+    "gate": [
+      "values"
+    ],
+    "exit": 0,
+    "seconds": 23.32120779203251,
+    "fail_text": false,
+    "tail": "  declaration validity: 1767 of 1767 (100.0%)\n    20 of 20 at-rule bodies keep what the rule they are in says\n    19 of 19 values a spec added to a property with `New values:`\n    15 of 15 draft properties a nome module implements\n    13 of 13 values using an arbitrary substitution function\n    1831 of 1831 agree through a stylesheet -- built, checked, pruned\n    131 answered `cannot say` -- an unchecked terminal or a substitution\n    42 excluded, see exclusions.txt -- each names a reason\n    883 assertions are built by a JavaScript loop and are not extracted\n"
+  },
+  {
+    "gate": [
+      "ua"
+    ],
+    "exit": 0,
+    "seconds": 1.9268474581185728,
+    "fail_text": false,
+    "tail": "  sheet: 10979 bytes, 142 rules (138 style, 10 unparsed), 208 declarations\n  ua: 25 of 25 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "cascade"
+    ],
+    "exit": 0,
+    "seconds": 1.9065959169529378,
+    "fail_text": false,
+    "tail": "  83 pages cascaded\n  cascade: 690 of 690 (100.0%)\n  2674 element collects compared over shared indexes\n  ok   the indexed collect is the full walk's on every element case\n  262 case documents cascaded both ways\n  ok   nome.cascadeloop is the full walk on every case, element and pseudo-elements\n"
+  },
+  {
+    "gate": [
+      "computed"
+    ],
+    "exit": 0,
+    "seconds": 1.9012567079626024,
+    "fail_text": false,
+    "tail": "    12 cases name a pseudo-element, which wants a Document -- `bb driverdocs computed` asks those\n  computed: 179 of 179 (100.0%)\n  121 case documents cascaded both ways\n  549606 computed values resolved both ways\n  ok   nome.substitute is the Go resolver on every case, element and pseudo-elements\n  ok   nome.cascadeloop is the full walk on every case, element and pseudo-elements\n"
+  },
+  {
+    "gate": [
+      "linebox"
+    ],
+    "exit": 0,
+    "seconds": 0.49512587510980666,
+    "fail_text": false,
+    "tail": "  35 line boxes\n  linebox: 264 of 264 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "positioned"
+    ],
+    "exit": 0,
+    "seconds": 0.642494416097179,
+    "fail_text": false,
+    "tail": "  24 inline boxes, 14 block boxes\n  positioned: 173 of 173 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "tables"
+    ],
+    "exit": 0,
+    "seconds": 1.8254272919148207,
+    "fail_text": false,
+    "tail": "  ok   kin/profilewords.kin is what its source says\n  ok   kin/entities.kin is what its source says\n  ok   kin/tags.kin is what its source says\n  ok   kin/colornames.kin is what its source says\n  ok   kin/mediafeatures.kin is what its source says\n  ok   kin/props.kin is what its source says\n  ok   kin/grammar.kin is what its source says\n  ok   kin/uasheet.kin is what its source says\n  ok   test/selectors/specificity.json is what its source says\n  ok   kin/wmtable.kin is what its source says\n  ok   test/wm/mapping.json is what its source says\n  ok   kin/csdefs.kin is what its source says\n  ok   kin/cxtable.kin is what its source says\n  ok   kin/idnatable.kin is what its source says\n  ok   test/punycode/punycode.json is what its source says\n  ok   test/idna/idna.json is what its source says\n  ok   kin/logicaltable.kin is what its source says\n  ok   kin/mirrortable.kin is what its source says\n  ok   kin/casetable.kin is what its source says\n  ok   both property tables hold 508 properties, in the same order\n  ok   every one of 52 logical properties names its own row of the property table\n  ok   every generated table matches its source data\n"
+  },
+  {
+    "gate": [
+      "paint"
+    ],
+    "exit": 0,
+    "seconds": 0.5318221249617636,
+    "fail_text": false,
+    "tail": "  17 trees, 2187 swept\n  paint: 69 of 69 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "background"
+    ],
+    "exit": 0,
+    "seconds": 0.4806252499110997,
+    "fail_text": false,
+    "tail": "  32 layers printed against Chrome, worst difference 2 units; 21 drawn, worst 64\n  background: 72 of 72 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "border"
+    ],
+    "exit": 0,
+    "seconds": 0.48715312499552965,
+    "fail_text": false,
+    "tail": "  14 bands against Chrome\n  8 runs and 47 marks against Chrome\n  17280 transitions on the corner's own ellipse, worst 0.64 units off\n  border: 60 of 60 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "radius"
+    ],
+    "exit": 0,
+    "seconds": 0.4785728328861296,
+    "fail_text": false,
+    "tail": "  22 boxes against Chrome, worst difference 0 units\n  arcs within 0.00573 of the ellipse\n  radius: 34 of 34 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "shadow"
+    ],
+    "exit": 0,
+    "seconds": 0.5015789170283824,
+    "fail_text": false,
+    "tail": "  19 shadows against Chrome, worst difference 1 units\n  shadow: 27 of 27 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "objectfit"
+    ],
+    "exit": 0,
+    "seconds": 0.48413395904935896,
+    "fail_text": false,
+    "tail": "  22 elements against Chrome, worst difference 32 units\n  objectfit: 29 of 29 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "fragmentainer"
+    ],
+    "exit": 0,
+    "seconds": 0.47581874998286366,
+    "fail_text": false,
+    "tail": "  14 flows filled\n  fragmentainer: 98 of 98 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "breakprop"
+    ],
+    "exit": 0,
+    "seconds": 0.48575445893220603,
+    "fail_text": false,
+    "tail": "  15 trees propagated\n  breakprop: 60 of 60 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "earlybreak"
+    ],
+    "exit": 0,
+    "seconds": 0.4789624579716474,
+    "fail_text": false,
+    "tail": "  20 retreats over 12 break values\n  earlybreak: 81 of 81 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "floats"
+    ],
+    "exit": 0,
+    "seconds": 0.47321791597642004,
+    "fail_text": false,
+    "tail": "  15 containers of floats\n  floats: 519 of 519 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "exclusion"
+    ],
+    "exit": 0,
+    "seconds": 1.931215540971607,
+    "fail_text": false,
+    "tail": "  exclusion: 16340 of 16340 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "pagecol"
+    ],
+    "exit": 0,
+    "seconds": 0.4788360840175301,
+    "fail_text": false,
+    "tail": "  13 containers fragmented, 10 of them nested\n  pagecol: 118 of 118 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "multicol"
+    ],
+    "exit": 0,
+    "seconds": 0.4787420828361064,
+    "fail_text": false,
+    "tail": "  11 containers sized, 8 flows balanced\n  multicol: 65 of 65 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "flexline"
+    ],
+    "exit": 0,
+    "seconds": 0.4771950840950012,
+    "fail_text": false,
+    "tail": "  16 flex lines, 9 containers collected\n  flexline: 57 of 57 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "flexmain"
+    ],
+    "exit": 0,
+    "seconds": 0.47921958402730525,
+    "fail_text": false,
+    "tail": "  21 cases, 59 items, 4104 shapes swept\n  flexmain: 22 of 22 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "flexcross"
+    ],
+    "exit": 0,
+    "seconds": 0.4777951668947935,
+    "fail_text": false,
+    "tail": "  13 lines, 17 containers of lines\n  flexcross: 44 of 44 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "gridplace"
+    ],
+    "exit": 0,
+    "seconds": 0.4763031250331551,
+    "fail_text": false,
+    "tail": "  15 grids\n  gridplace: 60 of 60 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "gridtrack"
+    ],
+    "exit": 0,
+    "seconds": 0.4806548331398517,
+    "fail_text": false,
+    "tail": "  67 track lists\n  gridtrack: 320 of 320 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "tablefix"
+    ],
+    "exit": 0,
+    "seconds": 0.48798862495459616,
+    "fail_text": false,
+    "tail": "  15 tables laid out\n  tablefix: 60 of 60 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "tableauto"
+    ],
+    "exit": 0,
+    "seconds": 0.47529800003394485,
+    "fail_text": false,
+    "tail": "  18 tables laid out\n  tableauto: 72 of 72 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "tableborder"
+    ],
+    "exit": 0,
+    "seconds": 0.47612387500703335,
+    "fail_text": false,
+    "tail": "  25 edges resolved\n  tableborder: 128 of 128 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "tablepage"
+    ],
+    "exit": 0,
+    "seconds": 0.47871925006620586,
+    "fail_text": false,
+    "tail": "  14 tables paginated\n  tablepage: 112 of 112 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "lines"
+    ],
+    "exit": 0,
+    "seconds": 1.5957820829935372,
+    "fail_text": false,
+    "tail": "  22 paragraphs broken into lines\n  14 paragraphs beside floats\n  lines: 1884 of 1884 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "bidi"
+    ],
+    "exit": 0,
+    "seconds": 1.7338173747994006,
+    "fail_text": false,
+    "tail": "  1114112 code points against DerivedBidiClass.txt and 130 brackets\n  770241 cases from BidiTest.txt\n  91707 cases from BidiCharacterTest.txt\n  1114112 code points against UnicodeData.txt's Bidi_Mirrored\n  bidi: 5157962 of 5157962 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "shape"
+    ],
+    "exit": 0,
+    "seconds": 2.2469823339488357,
+    "fail_text": false,
+    "tail": "  1114112 code points against DerivedCoreProperties.txt and DerivedGeneralCategory.txt\n  32 lookups reached, all runnable\n  20 subtable kinds in the corpus fonts, all implemented\n  16 cut verdicts against the fonts' lookups, 4 against a one-ligature font\n  8312 runs shaped a word at a time against whole, 3673 of them wholly from the cache\n  8312 appended a word at a time into a paragraph against whole (D1104)\n  1300 ASCII coverage questions through the memo against the cmap (D1104), covered by face map[0:190 1:32 2:128]\n  1039 cases against hb-shape\n  809 safe cuts sliced and reshaped, 1196 the flag held back\n  327 right-to-left runs stored logical and reordered\n  1039 shaped again through the lookup digests (D1086)\n  shape: 1133774 of 1133774 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "script"
+    ],
+    "exit": 0,
+    "seconds": 0.6032326661515981,
+    "fail_text": false,
+    "tail": "  1114112 code points against Scripts.txt, ScriptExtensions.txt and EastAsianWidth.txt\n  15 OpenType script tags against the registry's own special cases\n  110 cases from runs.txt\n  script: 3342462 of 3342462 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "wspace"
+    ],
+    "exit": 0,
+    "seconds": 0.48083829204551876,
+    "fail_text": false,
+    "tail": "  32 runs, six values, both phases\n  wspace: 1179 of 1179 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "pagebox"
+    ],
+    "exit": 0,
+    "seconds": 0.4817805828060955,
+    "fail_text": false,
+    "tail": "  23 page edges\n  15 fixed dimensions\n  pagebox: 162 of 162 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "running"
+    ],
+    "exit": 0,
+    "seconds": 0.4750201250426471,
+    "fail_text": false,
+    "tail": "  7 shapes, 6 pages, four keywords\n  running: 196 of 196 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "leader"
+    ],
+    "exit": 0,
+    "seconds": 0.5446823751553893,
+    "fail_text": false,
+    "tail": "  41 line widths, three string widths, eight rules\n  leader: 14878 of 14878 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "marker"
+    ],
+    "exit": 0,
+    "seconds": 0.4538725831080228,
+    "fail_text": false,
+    "tail": "  marker: 36 of 36 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "embedders"
+    ],
+    "exit": 0,
+    "seconds": 33.451328333932906,
+    "fail_text": false,
+    "tail": "  ok   every host source is text\n  ok   the Go embedder API compiles\n  ok   the Rust embedder API compiles\n  ok   and the same bytes in C# too\n  ok   the four built-in sheets are the same bytes in Go and Java -- user-agent=10979 quirks=578 hints=7527 encoding=519 \n  ok   the tree answers the same in Go and C# -- 183 cases, 120357 answers\n  ok   the cascade answers the same in Go and Java -- 183 cases, 120357 answers\n  ok   the Java embedder API compiles\n  ok   the C# embedder API compiles\n  ok   the embedder APIs agree -- 61 names shared by Go and Rust, 14 differences, every one listed; Java has 68 of the 68 in Go and C# has 68, and the 0 and 0 they do not are listed\n"
+  },
+  {
+    "gate": [
+      "hosts"
+    ],
+    "exit": 0,
+    "seconds": 0.9812745419330895,
+    "fail_text": false,
+    "tail": "  ok   the four host trees agree about what they expose\n  ok   every call matches the arity the host declares\n"
+  },
+  {
+    "gate": [
+      "cssgradient"
+    ],
+    "exit": 0,
+    "seconds": 7.4562220829539,
+    "fail_text": false,
+    "tail": ", 'ink_diff': 0.007782101167315175}, {'mae': 6.303961913983701e-08, 'ink_diff': 9.455932141205057e-08}, {'mae': 4.2441423585895264e-05, 'ink_diff': 6.366189308059522e-05}, {'mae': 8.510348583877995e-07, 'ink_diff': 1.276551985806633e-06}, {'mae': 0.000894563715403857, 'ink_diff': 0.0013418366278327865}, {'mae': 0.010342815752844348, 'ink_diff': 0.015514217027696776}, {'mae': 0.0035186351418139273, 'ink_diff': 0.005277909667405288}, {'mae': 0.006413966049382716, 'ink_diff': 0.009620949074074073}, {'mae': 0.0017458822520777858, 'ink_diff': 0.0026188009673914128}, {'mae': 0.004783525099854757, 'ink_diff': 0.007175230148122139}, {'mae': 0.0, 'ink_diff': 0.0}, {'mae': 0.0030985233599612684, 'ink_diff': 0.004647700659029429}, {'mae': 0.00225480109739369, 'ink_diff': 0.003382201006452545}, {'mae': 0.006273860495844428, 'ink_diff': 0.02567417193394897}, {'mae': 0.0011829542130638263, 'ink_diff': 0.007071844212720425}, {'mae': 0.001736111111111111, 'ink_diff': 0.0026040868845929963}, {'mae': 0.0, 'ink_diff': 0.0}]\n  PASS gradientinput/contexts four identical native PDFs; 2 Chrome RGB regions; [{'mae': 0.0, 'ink_diff': 0.0}, {'mae': 3.703577624465424e-05, 'ink_diff': 5.555319421647279e-05}]\n"
+  },
+  {
+    "gate": [
+      "borderimage"
+    ],
+    "exit": 0,
+    "seconds": 6.970488124992698,
+    "fail_text": false,
+    "tail": "960542, 'ink_diff': 0.03018711793501873}, {'mae': 0.0012056020044400582, 'ink_diff': 0.00502133824595874}, {'mae': 0.0035482430459433606, 'ink_diff': 0.024639292686595152}, {'mae': 0.03526441380956026, 'ink_diff': 0.31757172519159255}]\nPASS borderimage-gradients four identical qpdf-valid PDFs; 0 images; 4 Forms; 33 slice patterns; [{'mae': 0.0029652457514960542, 'ink_diff': 0.03018711793501873}, {'mae': 0.0012056020044400582, 'ink_diff': 0.00502133824595874}, {'mae': 0.0035482430459433606, 'ink_diff': 0.024639292686595152}, {'mae': 0.006378445648598154, 'ink_diff': 0.06352568886852102}]\nPASS borderimageinput/coordinates four identical qpdf-valid PDFs; 0 images; 1 Forms; 24 slice patterns; [{'mae': 0.0023087932703945778, 'ink_diff': 0.015390887100548175}, {'mae': 0.0023087932703945778, 'ink_diff': 0.015390887100548175}, {'mae': 0.0025215444202372306, 'ink_diff': 0.014699278596371651}]\nPASS borderimage-vector four identical PDF/A-2a + UA PDFs; complete Pattern/Form artifact ownership\nPASS borderimage-raster four identical PDF/A-2a + UA PDFs; complete Pattern/Form artifact ownership\nPASS borderimage-gradients four identical PDF/A-2a + UA PDFs; complete Pattern/Form artifact ownership\n"
+  },
+  {
+    "gate": [
+      "acceptance-check"
+    ],
+    "exit": 0,
+    "seconds": 22.613452083896846,
+    "fail_text": false,
+    "tail": "terns-diagram              1/-        0.00000  0.0000   0.0000     PASS\nreport-math-inline                1/-        0.00000  0.0000   0.0000     PASS\nreport-math-formulas              1/-        0.00000  0.0000   0.0000     PASS\nreport-math-matrices              1/-        0.00000  0.0000   0.0000     PASS\ninvoice-gradient-header           1/-        0.00000  0.0000   0.0000     PASS\nreport-gradient-cover             1/-        0.00000  0.0000   0.0000     PASS\nlabel-gradient-stripes            1/-        0.00000  0.0000   0.0000     PASS\nletter-woff2                      1/-        0.00000  0.0000   0.0000     PASS\nwebp-lossless                     1/-        0.00000  0.0000   0.0000     PASS\nwebp-lossy                        1/-        0.00000  0.0000   0.0000     PASS\nwebp-first-frame                  1/-        0.00000  0.0000   0.0000     PASS\nborderimage-vector                1/-        0.00000  0.0000   0.0000     PASS\nborderimage-raster                1/-        0.00000  0.0000   0.0000     PASS\nborderimage-gradients             1/-        0.00000  0.0000   0.0000     PASS\nbackground-percentage-padding     1/-        0.00000  0.0000   0.0000     PASS\n47 PASS; 47 documents\n"
+  },
+  {
+    "gate": [
+      "unit"
+    ],
+    "exit": 0,
+    "seconds": 28.68134233308956,
+    "fail_text": false,
+    "tail": "  ok   go     1145 laws\n  ok   rust   1145 laws\n  ok   csharp 1145 laws\n  ok   one law, three languages\n"
+  },
+  {
+    "gate": [
+      "engine"
+    ],
+    "exit": 0,
+    "seconds": 9.333686084020883,
+    "fail_text": false,
+    "tail": "  engine: 1854 of 1854 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "limits"
+    ],
+    "exit": 0,
+    "seconds": 32.36655925004743,
+    "fail_text": false,
+    "tail": " needs that much -- a limit is a bound on nome, not a statement about the document.\n  ok   RESOURCE is quiet at its default -- no breach\n  ok   BYTES breaches when it is 10 -- the bytes limit is 10 and this document reached 12. Raise it with NOME_LIMIT_BYTES, or find out why the document needs that much -- a limit is a bound on nome, not a statement about the document.\n  ok   BYTES is quiet at its default -- no breach\n  ok   DEPTH breaches when it is 1 -- the depth limit is 1 and this document reached 2. Raise it with NOME_LIMIT_DEPTH, or find out why the document needs that much -- a limit is a bound on nome, not a statement about the document.\n  ok   DEPTH is quiet at its default -- no breach\n  ok   EXPANSIONS breaches when it is 1 -- the expansions limit is 1 and this document reached 2. Raise it with NOME_LIMIT_EXPANSIONS, or find out why the document needs that much -- a limit is a bound on nome, not a statement about the document.\n  ok   EXPANSIONS is quiet at its default -- no breach\n  ok   every WIRED bound of SPEC 5.5 is configurable and named alike\n    1 of SPEC 5.5's 8 bounds counts nothing yet -- the wall-clock\n    budget per stage, which needs stage boundaries (P2.20)\n"
+  },
+  {
+    "gate": [
+      "identity"
+    ],
+    "exit": 0,
+    "seconds": 23.86084487498738,
+    "fail_text": false,
+    "tail": "  ok   go and java agree on the tree -- 43 lines\n  ok   go and java agree on an expanded Document -- 398050 bytes over two documents\n  ok   a bundle read back and written again is the same bytes, in both arms\n  ok   java reads go's RESOLVED bundle and writes it back -- 201896 bytes\n  ok   go and csharp agree on the tree -- 43 lines\n  ok   go and csharp agree on an expanded Document -- 398050 bytes over two documents\n  ok   and a bundle read back and written again is the same bytes\n  ok   csharp reads go's RESOLVED bundle and writes it back -- 201896 bytes\n  ok   4 arms answer one display list -- 252 cells over 3 pages\n  ok   a RESOLVED bundle survives a round trip in both arms\n  ok   java agrees with go on a RESOLVED Document -- 206164 bytes\n  ok   cs agrees with go on a RESOLVED Document -- 206164 bytes\n  ok   rust and go agree on a 206164 byte Document\n"
+  },
+  {
+    "gate": [
+      "driver"
+    ],
+    "exit": 0,
+    "seconds": 86.00042879092507,
+    "fail_text": false,
+    "tail": "oot-break.html: go and rust agree on 19982 integers\n  ok   --stage=render PDF/A-2a-ua root-break.html: go and csharp agree on 19982 integers\n  ok   --stage=render PDF/A-2a-ua root-break.html: go and java agree on 19982 integers\n  ok profile: PDF/A-2A, PDF/UA-1, XMP/Info/ICC/fonts/rules\n  ok shared paint: 0 Form occurrences, no cached MCIDs: /Users/raystubbs/Projects/@3sln/nome/.cache/driver/5b5a5f3f8f8a3982cbff9cfaa25898a08284f8ae/go.txt\n  ok tagged: 26 elements, 10 MCIDs, 5 artifacts, 2 OBJRs: /Users/raystubbs/Projects/@3sln/nome/.cache/driver/5b5a5f3f8f8a3982cbff9cfaa25898a08284f8ae/go.txt\n  ok   go named profile refusal: CIDSet\n  ok   rust named profile refusal: CIDSet\n  ok   csharp named profile refusal: CIDSet\n  ok   java named profile refusal: CIDSet\n  ok   go named profile refusal: language\n  ok   rust named profile refusal: language\n  ok   csharp named profile refusal: language\n  ok   java named profile refusal: language\n  ok   consume cascade : go and rust agree on 54779 integers\n  ok   consume identity: go and rust agree on 56208 integers\n  ok   consume text    : go and rust agree on 53169 integers\n  ok   one CLI, built twice, answers the same bytes where the hosts agree\n"
+  },
+  {
+    "gate": [
+      "check"
+    ],
+    "exit": 0,
+    "seconds": 16.25454479199834,
+    "fail_text": false,
+    "tail": " 173521400 1836356681 928147860 307170624 -111128555 1924147976 723217137 1232592770 260399328 -249278363 1224314918 -995809533 -1426479168 678219422 2027595992 2296 -152 5 1700000000 586868382 315 952767 328805632 147169987 1356364675 -1943304200 366908691 1272530174 -1806316257 56408833 -1441332407 1692839837 2055899160 -55125186 1551616166 -1137427753 -261291881 -1102518436 1107857330 1903891276 -772167077 -1074336037 -1707633006 1951952030 -1994302052 939977654 1431268432 -22627756 -1559307973 -1045474369 1315304251 1978439130 1806895858 1257747686 1534715330 -1247393682 -1390637147 1448494699 -1768444114 2048284761 1356108733 -316047004 317612823 -1198230587 1416346584 -2049063578 844157739 -565197372 -1200463589 1771743751 -129366721 1520684008 730270502 204739326 -573988717 1922336116 66358734 -1854438598 2002578316 -1199071628 1204667078 1448146727 1624994248 705157657 2172128 3422823 -1015209627 1018947 2880 67276608 -1201464716 120108 -1960967737 333301 33 -215244400 1121630396 1781385445 -88171897 -492544784 -1248031100 -1801694630 -544673820 713 -588552269 -1563775001 -1973338023 265110570 425140819 161482206 1 1 37629 2320\n  ok   one source, four languages, one answer\n"
+  },
+  {
+    "gate": [
+      "harnesses"
+    ],
+    "exit": 0,
+    "seconds": 30.07468770793639,
+    "fail_text": false,
+    "tail": "  ok   every gate's module list is closed under what it imports\n  132 harnesses compile, and 9 shared files compile with them\n  ok   every harness still fits the modules it imports\n  ok   every open roadmap item names only things that exist\n  ok   every program on a foreign runtime is capped\n"
+  },
+  {
+    "gate": [
+      "values"
+    ],
+    "exit": 0,
+    "seconds": 0.5863831250462681,
+    "fail_text": false,
+    "tail": "  declaration validity: 1767 of 1767 (100.0%)\n    20 of 20 at-rule bodies keep what the rule they are in says\n    19 of 19 values a spec added to a property with `New values:`\n    15 of 15 draft properties a nome module implements\n    13 of 13 values using an arbitrary substitution function\n    1831 of 1831 agree through a stylesheet -- built, checked, pruned\n    131 answered `cannot say` -- an unchecked terminal or a substitution\n    42 excluded, see exclusions.txt -- each names a reason\n    883 assertions are built by a JavaScript loop and are not extracted\n"
+  },
+  {
+    "gate": [
+      "ua"
+    ],
+    "exit": 0,
+    "seconds": 1.8363485001027584,
+    "fail_text": false,
+    "tail": "  sheet: 10979 bytes, 142 rules (138 style, 10 unparsed), 208 declarations\n  ua: 25 of 25 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "cascade"
+    ],
+    "exit": 0,
+    "seconds": 1.9194965830538422,
+    "fail_text": false,
+    "tail": "  83 pages cascaded\n  cascade: 690 of 690 (100.0%)\n  2674 element collects compared over shared indexes\n  ok   the indexed collect is the full walk's on every element case\n  262 case documents cascaded both ways\n  ok   nome.cascadeloop is the full walk on every case, element and pseudo-elements\n"
+  },
+  {
+    "gate": [
+      "computed"
+    ],
+    "exit": 0,
+    "seconds": 1.855040333000943,
+    "fail_text": false,
+    "tail": "    12 cases name a pseudo-element, which wants a Document -- `bb driverdocs computed` asks those\n  computed: 179 of 179 (100.0%)\n  121 case documents cascaded both ways\n  549606 computed values resolved both ways\n  ok   nome.substitute is the Go resolver on every case, element and pseudo-elements\n  ok   nome.cascadeloop is the full walk on every case, element and pseudo-elements\n"
+  },
+  {
+    "gate": [
+      "linebox"
+    ],
+    "exit": 0,
+    "seconds": 0.47588649997487664,
+    "fail_text": false,
+    "tail": "  35 line boxes\n  linebox: 264 of 264 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "positioned"
+    ],
+    "exit": 0,
+    "seconds": 0.6131891671102494,
+    "fail_text": false,
+    "tail": "  24 inline boxes, 14 block boxes\n  positioned: 173 of 173 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "tables"
+    ],
+    "exit": 0,
+    "seconds": 1.6438958328217268,
+    "fail_text": false,
+    "tail": "  ok   kin/profilewords.kin is what its source says\n  ok   kin/entities.kin is what its source says\n  ok   kin/tags.kin is what its source says\n  ok   kin/colornames.kin is what its source says\n  ok   kin/mediafeatures.kin is what its source says\n  ok   kin/props.kin is what its source says\n  ok   kin/grammar.kin is what its source says\n  ok   kin/uasheet.kin is what its source says\n  ok   test/selectors/specificity.json is what its source says\n  ok   kin/wmtable.kin is what its source says\n  ok   test/wm/mapping.json is what its source says\n  ok   kin/csdefs.kin is what its source says\n  ok   kin/cxtable.kin is what its source says\n  ok   kin/idnatable.kin is what its source says\n  ok   test/punycode/punycode.json is what its source says\n  ok   test/idna/idna.json is what its source says\n  ok   kin/logicaltable.kin is what its source says\n  ok   kin/mirrortable.kin is what its source says\n  ok   kin/casetable.kin is what its source says\n  ok   both property tables hold 508 properties, in the same order\n  ok   every one of 52 logical properties names its own row of the property table\n  ok   every generated table matches its source data\n"
+  },
+  {
+    "gate": [
+      "paint"
+    ],
+    "exit": 0,
+    "seconds": 0.5289712909143418,
+    "fail_text": false,
+    "tail": "  17 trees, 2187 swept\n  paint: 69 of 69 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "background"
+    ],
+    "exit": 0,
+    "seconds": 0.48050516680814326,
+    "fail_text": false,
+    "tail": "  32 layers printed against Chrome, worst difference 2 units; 21 drawn, worst 64\n  background: 72 of 72 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "border"
+    ],
+    "exit": 0,
+    "seconds": 0.48252979200333357,
+    "fail_text": false,
+    "tail": "  14 bands against Chrome\n  8 runs and 47 marks against Chrome\n  17280 transitions on the corner's own ellipse, worst 0.64 units off\n  border: 60 of 60 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "radius"
+    ],
+    "exit": 0,
+    "seconds": 0.5002357908524573,
+    "fail_text": false,
+    "tail": "  22 boxes against Chrome, worst difference 0 units\n  arcs within 0.00573 of the ellipse\n  radius: 34 of 34 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "shadow"
+    ],
+    "exit": 0,
+    "seconds": 0.48739583301357925,
+    "fail_text": false,
+    "tail": "  19 shadows against Chrome, worst difference 1 units\n  shadow: 27 of 27 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "objectfit"
+    ],
+    "exit": 0,
+    "seconds": 0.4897641248535365,
+    "fail_text": false,
+    "tail": "  22 elements against Chrome, worst difference 32 units\n  objectfit: 29 of 29 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "fragmentainer"
+    ],
+    "exit": 0,
+    "seconds": 0.49135595792904496,
+    "fail_text": false,
+    "tail": "  14 flows filled\n  fragmentainer: 98 of 98 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "breakprop"
+    ],
+    "exit": 0,
+    "seconds": 0.4891993331257254,
+    "fail_text": false,
+    "tail": "  15 trees propagated\n  breakprop: 60 of 60 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "earlybreak"
+    ],
+    "exit": 0,
+    "seconds": 0.4818839579820633,
+    "fail_text": false,
+    "tail": "  20 retreats over 12 break values\n  earlybreak: 81 of 81 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "floats"
+    ],
+    "exit": 0,
+    "seconds": 0.48898512520827353,
+    "fail_text": false,
+    "tail": "  15 containers of floats\n  floats: 519 of 519 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "exclusion"
+    ],
+    "exit": 0,
+    "seconds": 2.0099063750822097,
+    "fail_text": false,
+    "tail": "  exclusion: 16340 of 16340 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "pagecol"
+    ],
+    "exit": 0,
+    "seconds": 0.5037952500861138,
+    "fail_text": false,
+    "tail": "  13 containers fragmented, 10 of them nested\n  pagecol: 118 of 118 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "multicol"
+    ],
+    "exit": 0,
+    "seconds": 0.4837075830437243,
+    "fail_text": false,
+    "tail": "  11 containers sized, 8 flows balanced\n  multicol: 65 of 65 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "flexline"
+    ],
+    "exit": 0,
+    "seconds": 0.48134183301590383,
+    "fail_text": false,
+    "tail": "  16 flex lines, 9 containers collected\n  flexline: 57 of 57 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "flexmain"
+    ],
+    "exit": 0,
+    "seconds": 0.4734467500820756,
+    "fail_text": false,
+    "tail": "  21 cases, 59 items, 4104 shapes swept\n  flexmain: 22 of 22 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "flexcross"
+    ],
+    "exit": 0,
+    "seconds": 0.48315274994820356,
+    "fail_text": false,
+    "tail": "  13 lines, 17 containers of lines\n  flexcross: 44 of 44 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "gridplace"
+    ],
+    "exit": 0,
+    "seconds": 0.4747612909413874,
+    "fail_text": false,
+    "tail": "  15 grids\n  gridplace: 60 of 60 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "gridtrack"
+    ],
+    "exit": 0,
+    "seconds": 0.5013997501228005,
+    "fail_text": false,
+    "tail": "  67 track lists\n  gridtrack: 320 of 320 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "tablefix"
+    ],
+    "exit": 0,
+    "seconds": 0.47811558307148516,
+    "fail_text": false,
+    "tail": "  15 tables laid out\n  tablefix: 60 of 60 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "tableauto"
+    ],
+    "exit": 0,
+    "seconds": 0.4722529579885304,
+    "fail_text": false,
+    "tail": "  18 tables laid out\n  tableauto: 72 of 72 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "tableborder"
+    ],
+    "exit": 0,
+    "seconds": 0.4811499170027673,
+    "fail_text": false,
+    "tail": "  25 edges resolved\n  tableborder: 128 of 128 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "tablepage"
+    ],
+    "exit": 0,
+    "seconds": 0.49946820898912847,
+    "fail_text": false,
+    "tail": "  14 tables paginated\n  tablepage: 112 of 112 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "lines"
+    ],
+    "exit": 0,
+    "seconds": 1.6126156668178737,
+    "fail_text": false,
+    "tail": "  22 paragraphs broken into lines\n  14 paragraphs beside floats\n  lines: 1884 of 1884 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "bidi"
+    ],
+    "exit": 0,
+    "seconds": 1.703262333991006,
+    "fail_text": false,
+    "tail": "  1114112 code points against DerivedBidiClass.txt and 130 brackets\n  770241 cases from BidiTest.txt\n  91707 cases from BidiCharacterTest.txt\n  1114112 code points against UnicodeData.txt's Bidi_Mirrored\n  bidi: 5157962 of 5157962 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "shape"
+    ],
+    "exit": 0,
+    "seconds": 2.3323165830224752,
+    "fail_text": false,
+    "tail": "  1114112 code points against DerivedCoreProperties.txt and DerivedGeneralCategory.txt\n  32 lookups reached, all runnable\n  20 subtable kinds in the corpus fonts, all implemented\n  16 cut verdicts against the fonts' lookups, 4 against a one-ligature font\n  8312 runs shaped a word at a time against whole, 3673 of them wholly from the cache\n  8312 appended a word at a time into a paragraph against whole (D1104)\n  1300 ASCII coverage questions through the memo against the cmap (D1104), covered by face map[0:190 1:32 2:128]\n  1039 cases against hb-shape\n  809 safe cuts sliced and reshaped, 1196 the flag held back\n  327 right-to-left runs stored logical and reordered\n  1039 shaped again through the lookup digests (D1086)\n  shape: 1133774 of 1133774 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "script"
+    ],
+    "exit": 0,
+    "seconds": 0.602964207995683,
+    "fail_text": false,
+    "tail": "  1114112 code points against Scripts.txt, ScriptExtensions.txt and EastAsianWidth.txt\n  15 OpenType script tags against the registry's own special cases\n  110 cases from runs.txt\n  script: 3342462 of 3342462 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "wspace"
+    ],
+    "exit": 0,
+    "seconds": 0.5101814169902354,
+    "fail_text": false,
+    "tail": "  32 runs, six values, both phases\n  wspace: 1179 of 1179 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "pagebox"
+    ],
+    "exit": 0,
+    "seconds": 0.491962666856125,
+    "fail_text": false,
+    "tail": "  23 page edges\n  15 fixed dimensions\n  pagebox: 162 of 162 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "running"
+    ],
+    "exit": 0,
+    "seconds": 0.4784849160350859,
+    "fail_text": false,
+    "tail": "  7 shapes, 6 pages, four keywords\n  running: 196 of 196 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "leader"
+    ],
+    "exit": 0,
+    "seconds": 0.5123268750030547,
+    "fail_text": false,
+    "tail": "  41 line widths, three string widths, eight rules\n  leader: 14878 of 14878 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "marker"
+    ],
+    "exit": 0,
+    "seconds": 0.47368941688910127,
+    "fail_text": false,
+    "tail": "  marker: 36 of 36 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "embedders"
+    ],
+    "exit": 0,
+    "seconds": 30.429171790834516,
+    "fail_text": false,
+    "tail": "  ok   every host source is text\n  ok   the Go embedder API compiles\n  ok   the Rust embedder API compiles\n  ok   and the same bytes in C# too\n  ok   the four built-in sheets are the same bytes in Go and Java -- user-agent=10979 quirks=578 hints=7527 encoding=519 \n  ok   the tree answers the same in Go and C# -- 183 cases, 120357 answers\n  ok   the cascade answers the same in Go and Java -- 183 cases, 120357 answers\n  ok   the Java embedder API compiles\n  ok   the C# embedder API compiles\n  ok   the embedder APIs agree -- 61 names shared by Go and Rust, 14 differences, every one listed; Java has 68 of the 68 in Go and C# has 68, and the 0 and 0 they do not are listed\n"
+  },
+  {
+    "gate": [
+      "hosts"
+    ],
+    "exit": 0,
+    "seconds": 0.9883650408592075,
+    "fail_text": false,
+    "tail": "  ok   the four host trees agree about what they expose\n  ok   every call matches the arity the host declares\n"
+  },
+  {
+    "gate": [
+      "cssgradient"
+    ],
+    "exit": 0,
+    "seconds": 7.168624790851027,
+    "fail_text": false,
+    "tail": ", 'ink_diff': 0.007782101167315175}, {'mae': 6.303961913983701e-08, 'ink_diff': 9.455932141205057e-08}, {'mae': 4.2441423585895264e-05, 'ink_diff': 6.366189308059522e-05}, {'mae': 8.510348583877995e-07, 'ink_diff': 1.276551985806633e-06}, {'mae': 0.000894563715403857, 'ink_diff': 0.0013418366278327865}, {'mae': 0.010342815752844348, 'ink_diff': 0.015514217027696776}, {'mae': 0.0035186351418139273, 'ink_diff': 0.005277909667405288}, {'mae': 0.006413966049382716, 'ink_diff': 0.009620949074074073}, {'mae': 0.0017458822520777858, 'ink_diff': 0.0026188009673914128}, {'mae': 0.004783525099854757, 'ink_diff': 0.007175230148122139}, {'mae': 0.0, 'ink_diff': 0.0}, {'mae': 0.0030985233599612684, 'ink_diff': 0.004647700659029429}, {'mae': 0.00225480109739369, 'ink_diff': 0.003382201006452545}, {'mae': 0.006273860495844428, 'ink_diff': 0.02567417193394897}, {'mae': 0.0011829542130638263, 'ink_diff': 0.007071844212720425}, {'mae': 0.001736111111111111, 'ink_diff': 0.0026040868845929963}, {'mae': 0.0, 'ink_diff': 0.0}]\n  PASS gradientinput/contexts four identical native PDFs; 2 Chrome RGB regions; [{'mae': 0.0, 'ink_diff': 0.0}, {'mae': 3.703577624465424e-05, 'ink_diff': 5.555319421647279e-05}]\n"
+  },
+  {
+    "gate": [
+      "borderimage"
+    ],
+    "exit": 0,
+    "seconds": 6.998026458080858,
+    "fail_text": false,
+    "tail": "960542, 'ink_diff': 0.03018711793501873}, {'mae': 0.0012056020044400582, 'ink_diff': 0.00502133824595874}, {'mae': 0.0035482430459433606, 'ink_diff': 0.024639292686595152}, {'mae': 0.03526441380956026, 'ink_diff': 0.31757172519159255}]\nPASS borderimage-gradients four identical qpdf-valid PDFs; 0 images; 4 Forms; 33 slice patterns; [{'mae': 0.0029652457514960542, 'ink_diff': 0.03018711793501873}, {'mae': 0.0012056020044400582, 'ink_diff': 0.00502133824595874}, {'mae': 0.0035482430459433606, 'ink_diff': 0.024639292686595152}, {'mae': 0.006378445648598154, 'ink_diff': 0.06352568886852102}]\nPASS borderimageinput/coordinates four identical qpdf-valid PDFs; 0 images; 1 Forms; 24 slice patterns; [{'mae': 0.0023087932703945778, 'ink_diff': 0.015390887100548175}, {'mae': 0.0023087932703945778, 'ink_diff': 0.015390887100548175}, {'mae': 0.0025215444202372306, 'ink_diff': 0.014699278596371651}]\nPASS borderimage-vector four identical PDF/A-2a + UA PDFs; complete Pattern/Form artifact ownership\nPASS borderimage-raster four identical PDF/A-2a + UA PDFs; complete Pattern/Form artifact ownership\nPASS borderimage-gradients four identical PDF/A-2a + UA PDFs; complete Pattern/Form artifact ownership\n"
+  },
+  {
+    "gate": [
+      "acceptance-check"
+    ],
+    "exit": 0,
+    "seconds": 23.59505616594106,
+    "fail_text": false,
+    "tail": "terns-diagram              1/-        0.00000  0.0000   0.0000     PASS\nreport-math-inline                1/-        0.00000  0.0000   0.0000     PASS\nreport-math-formulas              1/-        0.00000  0.0000   0.0000     PASS\nreport-math-matrices              1/-        0.00000  0.0000   0.0000     PASS\ninvoice-gradient-header           1/-        0.00000  0.0000   0.0000     PASS\nreport-gradient-cover             1/-        0.00000  0.0000   0.0000     PASS\nlabel-gradient-stripes            1/-        0.00000  0.0000   0.0000     PASS\nletter-woff2                      1/-        0.00000  0.0000   0.0000     PASS\nwebp-lossless                     1/-        0.00000  0.0000   0.0000     PASS\nwebp-lossy                        1/-        0.00000  0.0000   0.0000     PASS\nwebp-first-frame                  1/-        0.00000  0.0000   0.0000     PASS\nborderimage-vector                1/-        0.00000  0.0000   0.0000     PASS\nborderimage-raster                1/-        0.00000  0.0000   0.0000     PASS\nborderimage-gradients             1/-        0.00000  0.0000   0.0000     PASS\nbackground-percentage-padding     1/-        0.00000  0.0000   0.0000     PASS\n47 PASS; 47 documents\n"
+  },
+  {
+    "gate": [
+      "acceptance",
+      "--verify",
+      "--drivers",
+      "/tmp/nome-d1164/after",
+      "--output",
+      "/tmp/nome-d1164/acceptance"
+    ],
+    "exit": 0,
+    "seconds": 14.771693375194445,
+    "fail_text": false,
+    "tail": " 0.0313   0.0000     PASS\nreport-math-inline                1/1        0.00139  0.0890   0.0000     PASS\nreport-math-formulas              1/1        0.00245  0.1075   0.0000     PASS\nreport-math-matrices              1/1        0.00276  0.1322   0.0000     PASS\ninvoice-gradient-header           1/1        0.00494  0.0407   0.0000     PASS\nreport-gradient-cover             1/1        0.00213  0.0061   0.0000     PASS\nlabel-gradient-stripes            1/1        0.00345  0.0629   0.0000     PASS\nletter-woff2                      1/1        0.00959  0.2980   0.0000     PASS\nwebp-lossless                     1/1        0.00842  0.1182   0.0000     PASS\nwebp-lossy                        1/1        0.00987  0.1446   0.0000     PASS\nwebp-first-frame                  1/1        0.00720  0.1737   0.0000     PASS\nborderimage-vector                1/1        0.00614  0.0814   0.0000     PASS\nborderimage-raster                1/1        0.00764  0.0735   0.0000     PASS\nborderimage-gradients             1/1        0.00397  0.0471   0.0000     PASS\nbackground-percentage-padding     1/1        0.00175  0.0403   0.0000     PASS\n47 PASS; 47 documents\nArtifacts: /private/tmp/nome-d1164/acceptance\n"
+  },
+  {
+    "gate": [
+      "bench-doc",
+      "48",
+      "3"
+    ],
+    "exit": 0,
+    "seconds": 9.354508792050183,
+    "fail_text": false,
+    "tail": "go  elements 18922  pdf 2901953 bytes  best of 3\n  expand       189.6 ms\n  resolve        4.8 ms\n  project     1334.7 ms\n  emit         572.8 ms\n  total       2126.8 ms\n  profile: cumulative share of  s sampled\n  Expand                                  0.63s  10.55%\n  Resolve                                     -       -\n  Project                                 3.18s  53.27%\n    text pass                                 -       -\n    paragraph bands                           -       -\n  Emit                                    1.53s  25.63%\n    paint order                           0.03s    0.5%\n    display list pages                        -       -\n  cascade, every pass                         -       -\n    of which collect (cc-collect-as)          -       -\n    of which pseudo-element passes            -       -\n"
+  }
+]

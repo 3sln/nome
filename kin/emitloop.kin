@@ -34,7 +34,7 @@
             [nome.paintfill :refer [pf-paint-boxes pf-backgrounds pf-borders
                                     pf-radii pf-images pf-lattices pf-hidden]]
             [nome.footpayload :refer [fpd-after fpd-page-geo fpd-page-name fpd-body]]
-            [nome.dlbuild :refer [bs-width bg-opacity db-index db-page-ix db-owned-marker]]
+            [nome.dlbuild :refer [bs-width bg-opacity db-resolved-edges db-index db-page-ix db-owned-marker]]
             [nome.displaylist :refer [dl-op dl-next dl-fill dl-fill-colour
                                       dl-group dl-group-alpha dl-glyphs
                                       dl-glyph-colour dl-glyph-font
@@ -153,6 +153,7 @@
   (if (> (tp-paint-inputs boxes kids nodes attrs text t rows sizes lens placed frags imgs
                          root vw vh steps colours borders tags lattice) 0)
     (db-index steps placed texts index))
+  (db-resolved-edges frags colours)
   (vc-build boxes kids t rows imgs borders placed frags images)
   (return (cells-len steps)))
 

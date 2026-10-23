@@ -363,6 +363,7 @@ pub fn pj_project(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells,
     // against the containing block's laid-out size.
     rd_rel_percent(rel, relpct, boxes, kids, frags, model, placed, &mut crate::port::Cells::new());
     rd_place_shift(boxes, kids, rel, &mut crate::port::Cells::new(), placed);
+    bm_complete_fragment_edges(model, facts, frags, mode);
     if tables > 0 {
         rd_table_repeat_windows(boxes, kids, model, frags, placed, windows);
     }

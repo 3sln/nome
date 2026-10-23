@@ -731,6 +731,41 @@ public static class Blocklayout {
         }
         return e - b;
     }
+    public static int BmFragmentEdges(nome.Port.Cells model, nome.Port.Cells frags, int frag, int box, int mode, int dir) {
+        // Snapshot resolved edges at layout, before another fragmentainer
+        // can change percentage bases. Paint consumes physical sides.
+        int side = 0;
+        int row = frag * Fragment.FrStride();
+        while (side < 4) {
+            int physical = Wm.WmPhysical(Wm.LgBlockStart() + side, mode, dir);
+            int border = BmAt(model, box, BmBorderBlockStart() + side);
+            int padding = BmPaddingAt(model, box, BmEdgesBlockStart() + side, BmBorderBlockStart() + side);
+            nome.Port.CellsSet(frags, row + Fragment.FfPadding() + physical, padding);
+            nome.Port.CellsSet(frags, row + Fragment.FfBorder() + physical, border);
+            side += 1;
+        }
+        return frag;
+    }
+    public static int BmCompleteFragmentEdges(nome.Port.Cells model, nome.Port.Cells facts, nome.Port.Cells frags, int mode) {
+        // Atomic inline placements are synthesized after block layout.
+        // Their box model is already resolved by the content-width walk.
+        // Complete only missing snapshots; retain fragmentainer-local edges.
+        int f = 0;
+        while (f < Fragment.FrCount(frags)) {
+            int box = Fragment.FrAt(frags, f, Fragment.FfBox());
+            if ((box >= 0) && (box < BmCount(model))) {
+                if (Fragment.FrAt(frags, f, Fragment.FfPadding()) < 0) {
+                    BmFragmentEdges(model, frags, f, box, mode, Adjoin.AfAt(facts, box, Adjoin.AfDir()));
+                }
+            }
+            f += 1;
+        }
+        return 0;
+    }
+    internal static int BlFragment(nome.Port.Cells model, nome.Port.Cells facts, nome.Port.Cells frags, int box, int inlineSize, int blockSize, int mode, int first, int count, int baselineFirst, int baselineLast, int brk) {
+        int frag = Fragment.FrPush(frags, box, inlineSize, blockSize, mode, first, count, baselineFirst, baselineLast, brk);
+        return BmFragmentEdges(model, frags, frag, box, mode, Adjoin.AfAt(facts, box, Adjoin.AfDir()));
+    }
     public static int BmPaddingBlockStart(nome.Port.Cells model, int box) {
         return BmPaddingAt(model, box, BmEdgesBlockStart(), BmBorderBlockStart());
     }
@@ -2515,7 +2550,7 @@ public static class Blocklayout {
         }
         int span = BlFlush(links, kidbuf, kmark, frags, facts, box, isize);
         int ebe = BlEdgeEnd(model, brk, box, lout);
-        int frag = Fragment.FrPush(frags, box, isize, ebs + (content + ebe), mode, span, linked, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), lout);
+        int frag = BlFragment(model, facts, frags, box, isize, ebs + (content + ebe), mode, span, linked, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), lout);
         BrSet(results, frag, BlMargin(BmAt(model, box, BmMarginBlockStart())), BlMargin(BmAt(model, box, BmMarginBlockEnd())), 0);
         return frag;
     }
@@ -2803,7 +2838,7 @@ public static class Blocklayout {
             content = tallest;
         }
         int span = BlFlush(links, kidbuf, kmark, frags, facts, box, isize);
-        int frag = Fragment.FrPush(frags, box, isize, ebs + (content + ebe), mode, span, count, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), Fragment.FrComplete());
+        int frag = BlFragment(model, facts, frags, box, isize, ebs + (content + ebe), mode, span, count, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), Fragment.FrComplete());
         BrSet(results, frag, BlMargin(BmAt(model, box, BmMarginBlockStart())), BlMargin(BmAt(model, box, BmMarginBlockEnd())), 0);
         return frag;
     }
@@ -3408,7 +3443,7 @@ public static class Blocklayout {
         }
         int span = BlFlush(links, kidbuf, ibase, frags, facts, box, isize);
         int ebe = BlEdgeEnd(model, brk, box, @out);
-        int frag = Fragment.FrPush(frags, box, isize, ebs + (content + ebe), mode, span, linked, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), @out);
+        int frag = BlFragment(model, facts, frags, box, isize, ebs + (content + ebe), mode, span, linked, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), @out);
         nome.Port.CellsDrop(kidbuf, kmark);
         BrSet(results, frag, BlMargin(BmAt(model, box, BmMarginBlockStart())), BlMargin(BmAt(model, box, BmMarginBlockEnd())), 0);
         return frag;
@@ -3913,7 +3948,7 @@ public static class Blocklayout {
         }
         int span = BlFlush(links, kidbuf, kmark, frags, facts, box, isize);
         int ebe = BlEdgeEnd(model, brk, box, @out);
-        int frag = Fragment.FrPush(frags, box, isize, ebs + (content + ebe), mode, span, count, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), @out);
+        int frag = BlFragment(model, facts, frags, box, isize, ebs + (content + ebe), mode, span, count, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), @out);
         nome.Port.CellsDrop(kidbuf, kmark);
         BrSet(results, frag, BlMargin(BmAt(model, box, BmMarginBlockStart())), BlMargin(BmAt(model, box, BmMarginBlockEnd())), 0);
         return frag;
@@ -4346,7 +4381,7 @@ public static class Blocklayout {
                     ci += 1;
                 }
                 int span = BlFlush(links, kidbuf, mark, frags, facts, rb, isize);
-                int rf = Fragment.FrPush(frags, rb, isize, rheight, mode, span, ncell, nome.Port.CellsAt(rbases, r), nome.Port.CellsAt(rbases, r), Fragment.FrComplete());
+                int rf = BlFragment(model, facts, frags, rb, isize, rheight, mode, span, ncell, nome.Port.CellsAt(rbases, r), nome.Port.CellsAt(rbases, r), Fragment.FrComplete());
                 BrSet(results, rf, 0, 0, 0);
                 nome.Port.CellsSet(rowfrags, r, rf);
                 cursor += rheight + sy;
@@ -4387,7 +4422,7 @@ public static class Blocklayout {
                         Fragment.FrAttach(links, gf, 0, gy);
                         j += 1;
                     }
-                    int g = Fragment.FrPush(frags, group, isize, gh, mode, first, ng, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), Fragment.FrComplete());
+                    int g = BlFragment(model, facts, frags, group, isize, gh, mode, first, ng, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), Fragment.FrComplete());
                     BrSet(results, g, 0, 0, 0);
                     BlBuffer(kidbuf, g, eis, top);
                     attached += 1;
@@ -4401,7 +4436,7 @@ public static class Blocklayout {
             outgoing = stop;
         }
         int tableSpan = BlFlush(links, kidbuf, gridMark, frags, facts, box, isize);
-        int tableFragment = Fragment.FrPush(frags, box, isize, cursor + ebe, mode, tableSpan, attached, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), outgoing);
+        int tableFragment = BlFragment(model, facts, frags, box, isize, cursor + ebe, mode, tableSpan, attached, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), outgoing);
         BrSet(results, tableFragment, 0, 0, 0);
         return tableFragment;
     }
@@ -4895,7 +4930,7 @@ public static class Blocklayout {
         int rawSize = BlParaSize(boxes, kids, facts, model, lines, heights, box, content, lastborder, lastbottom, topEdge, endEdge, escaping, parafrom, paralines);
         int bsize = BlCutSize(cut, lastborder, BlContain(facts, model, flts, box, rawSize, topEdge, endEdge, emarkQ / 5));
         int through = Adjoin.AjThrough(boxes, kids, facts, box) * (1 - kidclear);
-        int frag = Fragment.FrPush(frags, box, isize, bsize, mode, span, attached + floated, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), BlCutToken(cut, BlFinalStop(boxes, lines, box, stopped, pending)));
+        int frag = BlFragment(model, facts, frags, box, isize, bsize, mode, span, attached + floated, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), BlCutToken(cut, BlFinalStop(boxes, lines, box, stopped, pending)));
         // AND ITS BASELINES (D968), which a flex line aligns on.
         BlBaselines(frags, links, model, lines, frag, box, topEdge, BlWholePara(parafrom, stopped));
         int above = Strut.StValue(struts, ostart);

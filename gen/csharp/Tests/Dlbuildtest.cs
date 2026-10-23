@@ -21,16 +21,7 @@ public static class Dlbuildtest {
     internal static int PushFrag(nome.Port.Cells frags, int isize, int bsize) {
         // A fragment row: box, inline size, block size, mode, and the five
         // cells after them that this module never reads.
-        nome.Port.CellsPush(frags, 0);
-        nome.Port.CellsPush(frags, isize);
-        nome.Port.CellsPush(frags, bsize);
-        nome.Port.CellsPush(frags, 0);
-        nome.Port.CellsPush(frags, 0);
-        nome.Port.CellsPush(frags, 0);
-        nome.Port.CellsPush(frags, -1);
-        nome.Port.CellsPush(frags, -1);
-        nome.Port.CellsPush(frags, -1);
-        return 0;
+        return Fragment.FrPush(frags, 0, isize, bsize, 0, 0, 0, -1, -1, -1);
     }
     internal static int PushBg(nome.Port.Cells colours, int space, int colour) {
         nome.Port.CellsPush(colours, space);
@@ -1623,5 +1614,39 @@ public static class Dlbuildtest {
         int second = Displaylist.DlNext(tape, 0);
         int at = Displaylist.DlFillPathAt(tape, second);
         nome.Port.AssertEq(Displaylist.DlArg(tape, 0, at), 6400, "the second at the second column");
+    }
+    [Xunit.Fact]
+    public static void TestPaddingPaintIsPerFragmentAndRepeatable() {
+        nome.Port.Cells order = nome.Port.NewCells();
+        nome.Port.Cells placed = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells colours = nome.Port.NewCells();
+        nome.Port.Cells path = nome.Port.NewCells();
+        nome.Port.Cells quad = nome.Port.NewCells();
+        nome.Port.Cells tape = nome.Port.NewCells();
+        int side = 0;
+        PushFrag(frags, 6400, 3200);
+        PushFrag(frags, 6400, 3200);
+        while (side < 4) {
+            nome.Port.CellsSet(frags, Fragment.FfPadding() + side, 128);
+            nome.Port.CellsSet(frags, Fragment.FrStride() + Fragment.FfPadding() + side, 256);
+            side += 1;
+        }
+        PushStep(order, 0, Paint.PaBgColor());
+        PushPlace(placed, 0, 0, 0, 0, 0);
+        PushPlace(placed, 1, 0, 1, 0, 0);
+        PushBg(colours, 1, 99);
+        nome.Port.CellsSet(colours, 3, Clip.CpContent());
+        nome.Port.AssertEq(Dlbuild.DbResolvedEdges(frags, colours), 1, "layout differs from unresolved input");
+        Dlbuild.DbPage(order, placed, nome.Port.NewCells(), frags, colours, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), 0, 0, path, quad, tape);
+        int firstPath = Displaylist.DlFillPathAt(tape, 0);
+        nome.Port.AssertEq(nome.Port.CellsAt(tape, firstPath + 2), 128, "first page uses first fragment");
+        Dlbuild.DbPage(order, placed, nome.Port.NewCells(), frags, colours, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), 1, 0, path, quad, tape);
+        int secondPath = Displaylist.DlFillPathAt(tape, 0);
+        nome.Port.AssertEq(nome.Port.CellsAt(tape, secondPath + 2), 256, "next page uses next fragment");
+        Dlbuild.DbPage(order, placed, nome.Port.NewCells(), frags, colours, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), 0, 0, path, quad, tape);
+        int repeatPath = Displaylist.DlFillPathAt(tape, 0);
+        nome.Port.AssertEq(nome.Port.CellsAt(tape, repeatPath + 2), 128, "revisiting a page is deterministic");
+        nome.Port.AssertEq(nome.Port.CellsAt(colours, 4), 0, "paint never changes shared inputs");
     }
 }

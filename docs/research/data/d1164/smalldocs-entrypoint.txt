@@ -1,0 +1,18 @@
+  generating 100 documents (smalldoc.py: invoices and letters, mixed)...
+  building nome's drivers once (go/rust; Rust with the driver's release flags)...
+  building the one-process harnesses (smalldocs.rs, smalldocsgo.go)...
+
+  === 1. nome, one process, 100 documents back to back ===
+  rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.5887 docs/cpu-s 169.9 pages/cpu-s 181.8
+  go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.0519 docs/wall-s 95.1 pages/wall-s 101.7
+  go-oneprocess   /usr/bin/time: real 1.30s  cpu(user+sys) 1.140s
+
+  === 2 & 3. per-process nome and Chrome (CDP, full job), interleaved one document at a time ===
+  chrome: Google Chrome 156.0.8078.48 
+  load average at start: 2.61 3.02 3.16
+  load average at end: 3.94 3.36 3.28
+
+  === summary: 100 small documents (invoices/letters), per-process + Chrome full job ===
+  chrome-cdp     n=  100  total_cpu=   8.260s  median/doc=  80.00ms  docs/cpu-s=    12.1
+  nome-go        n=  100  total_cpu=   0.510s  median/doc=  10.00ms  docs/cpu-s=   196.1
+  nome-rust      n=  100  total_cpu=   0.010s  median/doc=   0.00ms  docs/cpu-s= 10000.0

@@ -110,3 +110,9 @@ one browser per run; the cold-process benchmark intentionally measures fresh
 processes and also disables cloning. Existing clone directories are never
 removed: they may belong to another session. See the research note for the
 upstream mechanism and observed check.
+
+D1164 adds `background-percentage-padding`: four RGB regions check content
+clipping, content-relative backgrounds, percentage radius inner curves and
+nested calc/RTL padding. The additional offline Chrome156 reference preserves
+all 46 earlier records and thresholds. Arithmetic and provenance are in
+`docs/research/resolved-padding.md` and `data/d1164/reference.json`.

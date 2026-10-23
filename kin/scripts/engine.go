@@ -2296,6 +2296,22 @@ func main() {
 	check("and background-clip and -origin step both areas in by the border and the padding",
 		fmt.Sprint(displaylist.DlTileX(clipTape, 0), displaylist.DlTileOx(clipTape, 0),
 			displaylist.DlTileW(clipTape, 0)), "960 960 23680")
+	// D1164: CSS2.2 8.4 resolves all four percentages against the 400px
+	// containing block, not the child's width or height. Backgrounds3 2.7/2.8.
+	paddingArea := func(css string) string {
+		t := areaDoc(css + `;background-origin:content-box;background-clip:content-box`)
+		for at := int32(0); at < port.CellsLen(t); at = displaylist.DlNext(t, at) {
+			if displaylist.DlOp(t, at) == displaylist.DlTile() {
+				return fmt.Sprint(displaylist.DlTileX(t,at), " ",displaylist.DlTileY(t,at), " ",displaylist.DlTileW(t,at), " ",displaylist.DlTileH(t,at), " ",displaylist.DlTileOx(t,at), " ",displaylist.DlTileOy(t,at))
+			}
+		}
+		return "no tile"
+	}
+	check("resolved-padding: percentage edges reach content origin and clip", paddingArea(`border:5px solid black;padding:10%`), "2880 2880 19840 2560 2880 2880")
+	check("resolved-padding: asymmetric percentages use the containing width", paddingArea(`width:120px;border:5px solid black;padding:5% 10% 15% 20%`), "5440 1600 7680 2560 5440 1600")
+	check("resolved-padding: calc retains its length and percentage", paddingArea(`width:120px;padding:calc(10% + 3px)`), "2752 2752 7680 2560 2752 2752")
+	check("resolved-padding: RTL keeps physical edges", paddingArea(`width:120px;direction:rtl;padding:5% 10% 15% 20%`), "5120 1280 7680 2560 5120 1280")
+	check("resolved-padding: percentage zero retains absolute borders", paddingArea(`width:120px;border:5px solid black;padding:0%`), "320 320 7680 2560 320 320")
 	colourClip, _ := dl(`<html><head><style>body{margin:0;display:contents}`+
 		`div{height:40px;border:5px solid #000;padding:10px;background:#00f;`+
 		`background-clip:padding-box}</style></head><body><div></div></body></html>`, 0)
@@ -2309,6 +2325,17 @@ func main() {
 		return dlImg(`<html><head><style>body{margin:0;display:contents}`+
 			`img{display:block;`+css+`}</style></head><body><img src="p.png"></body></html>`, 0)
 	}
+	// Inline replaced boxes get synthetic placements after block layout.
+	paddingInline := func(value string) string {
+		tape:=dlText(`<html><head><style>`+fontCSS+`html{font:16px A;line-height:20px}body{margin:0;display:contents}img{width:120px;height:40px;padding:`+value+`;background:blue;background-clip:content-box}</style></head><body>a<img></body></html>`,0)
+        hasFill:=false
+        for at:=int32(0);at<port.CellsLen(tape);at=displaylist.DlNext(tape,at) { if displaylist.DlOp(tape,at)==displaylist.DlFill() {hasFill=true} }
+        if !hasFill {return ""}
+		var cells []string
+		for k:=int32(0);k<port.CellsLen(tape);k++ { cells=append(cells,fmt.Sprint(port.CellsAt(tape,k))) }
+		return strings.Join(cells," ")
+	}
+	check("resolved-padding: inline replaced placement retains resolved edges",fmt.Sprint(len(paddingInline("10%"))>20 && paddingInline("10%")==paddingInline("40px")),"true")
 	// HTML 15.4.3 and 2.3.4.4: dimension hints use the author-origin hint
 	// sheet; loaded natural dimensions remain the ratio for auto sizing.
 	imageHint := func(attrs, css string) string {

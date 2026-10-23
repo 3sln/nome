@@ -1821,7 +1821,44 @@ func dbImageBorder(lattice *port.Cells, record int32, placed *port.Cells, frags 
 	return wrote + 2
 }
 
-func DbPageIx(order *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, texts *port.Cells, runs *port.Cells, images *port.Cells, lattice *port.Cells, page int32, mode int32, path *port.Cells, quad *port.Cells, tape *port.Cells, ix *port.Cells) int32 {
+func DbResolvedMarker() int32 {
+	return -1164001
+}
+
+func DbResolvedEdges(frags *port.Cells, colours *port.Cells) int32 {
+	// Enable per-fragment padding only when layout differs from the
+	// computed-length inputs. Ordinary pages need no copy or extra walk.
+	var f int32 = 0
+	for f < fragment.FrCount(frags) {
+		var box int32 = fragment.FrAt(frags, f, fragment.FfBox())
+		var side int32 = 0
+		if box >= 0 {
+			for side < 4 {
+				var padding int32 = fragment.FrAt(frags, f, fragment.FfPadding()+side)
+				if (padding >= 0) && (padding != BgPad(colours, box, side)) {
+					port.CellsPush(colours, DbResolvedMarker())
+					return 1
+				}
+				side += 1
+			}
+		}
+		f += 1
+	}
+	return 0
+}
+
+func dbFragmentPadding(frags *port.Cells, f int32, box int32, colours *port.Cells) int32 {
+	var side int32 = 0
+	if fragment.FrAt(frags, f, fragment.FfPadding()) >= 0 {
+		for side < 4 {
+			port.CellsSet(colours, (box*BgStride())+4+side, fragment.FrAt(frags, f, fragment.FfPadding()+side))
+			side += 1
+		}
+	}
+	return 0
+}
+
+func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, texts *port.Cells, runs *port.Cells, images *port.Cells, lattice *port.Cells, page int32, mode int32, path *port.Cells, quad *port.Cells, tape *port.Cells, ix *port.Cells, resolved int32) int32 {
 	// One page's display list, in PAINT ORDER. Answers how many
 	// commands it wrote.
 	//
@@ -1873,6 +1910,9 @@ func DbPageIx(order *port.Cells, placed *port.Cells, windows *port.Cells, frags 
 				var fmode int32 = fragment.FrAt(frags, f, fragment.FfMode())
 				var w int32 = geom.GmWidth(isize, bsize, fmode)
 				var h int32 = geom.GmHeight(isize, bsize, fmode)
+				if (resolved == 1) && (target == box) {
+					dbFragmentPadding(frags, f, box, colours)
+				}
 				if tagged == 1 {
 					if round.RdLwRepeated(windows, p) == 1 {
 						displaylist.DlPutOwner(tape, -1)
@@ -1974,6 +2014,22 @@ func DbPageIx(order *port.Cells, placed *port.Cells, windows *port.Cells, frags 
 	return wrote
 }
 
+func DbPageIx(order *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, texts *port.Cells, runs *port.Cells, images *port.Cells, lattice *port.Cells, page int32, mode int32, path *port.Cells, quad *port.Cells, tape *port.Cells, ix *port.Cells) int32 {
+	var n int32 = port.CellsLen(colours)
+	if n > 0 {
+		if port.CellsAt(colours, n-1) == DbResolvedMarker() {
+			var local *port.Cells = port.NewCells()
+			var c int32 = 0
+			for c < n {
+				port.CellsPush(local, port.CellsAt(colours, c))
+				c += 1
+			}
+			return dbPageDraw(order, placed, windows, frags, local, borders, radii, texts, runs, images, lattice, page, mode, path, quad, tape, ix, 1)
+		}
+	}
+	return dbPageDraw(order, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, tape, ix, 0)
+}
+
 func DbPage(order *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, texts *port.Cells, runs *port.Cells, images *port.Cells, lattice *port.Cells, page int32, mode int32, path *port.Cells, quad *port.Cells, tape *port.Cells) int32 {
 	// `db-page-ix` with the index built for this one call. A host that
 	// paints every page builds the index ONCE and calls `db-page-ix`.
@@ -2018,19 +2074,10 @@ func Probe(order *port.Cells, placed *port.Cells, windows *port.Cells, frags *po
 	port.CellsDrop(runs, 0)
 	port.CellsDrop(images, 0)
 	port.CellsDrop(lattice, 0)
-	// THREE FRAGMENTS, nine cells each -- the row `nome.fragment`
-	// describes, of which this module reads two.
+	// Three synthetic fragments have no resolved edge snapshot.
 	var f int32 = 0
 	for f < 3 {
-		port.CellsPush(frags, 0)
-		port.CellsPush(frags, 6400+(f*128))
-		port.CellsPush(frags, 3200+(f*64))
-		port.CellsPush(frags, 0)
-		port.CellsPush(frags, 0)
-		port.CellsPush(frags, 0)
-		port.CellsPush(frags, -1)
-		port.CellsPush(frags, -1)
-		port.CellsPush(frags, -1)
+		fragment.FrPush(frags, 0, 6400+(f*128), 3200+(f*64), 0, 0, 0, -1, -1, -1)
 		f += 1
 	}
 	// ONE ORDER FOR EVERY PAGE, which is the claim: three background

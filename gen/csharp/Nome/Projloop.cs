@@ -344,6 +344,7 @@ public static class Projloop {
         // against the containing block's laid-out size.
         Round.RdRelPercent(rel, relpct, boxes, kids, frags, model, placed, nome.Port.NewCells());
         Round.RdPlaceShift(boxes, kids, rel, nome.Port.NewCells(), placed);
+        Blocklayout.BmCompleteFragmentEdges(model, facts, frags, mode);
         if (tables > 0) {
             Round.RdTableRepeatWindows(boxes, kids, model, frags, placed, windows);
         }

@@ -10,7 +10,7 @@
             [nome.test :refer [deftest assert-eq assert-that new-cells]]
             [nome.port :refer [cells-push cells-len cells-at cells-drop
                                cells-set]]
-            [nome.dlbuild :refer [db-page db-dark bg-stride bg-none bg-space
+            [nome.dlbuild :refer [db-page db-resolved-edges db-dark bg-stride bg-none bg-space
                                   bg-colour bs-stride bs-side-stride
                                   bs-width bs-style bs-space bs-colour
                                   bs-paints bs-runs tx-stride tx-runs-at tx-lines
@@ -45,7 +45,7 @@
                                  bd-outset bd-dotted bd-turn]]
             [nome.radius :refer [rd-length rd-percent]]
             [nome.clip :refer [cp-border cp-padding cp-content]]
-            [nome.fragment :refer [ff-mode]]
+            [nome.fragment :refer [ff-mode fr-push fr-stride ff-padding]]
             [nome.background :refer [bg-auto bg-length bg-repeat bg-no-repeat]]
             [nome.round :refer [rd-fp-stride]]
             [nome.wm :refer [wm-horizontal-tb wm-vertical-rl]]
@@ -74,16 +74,7 @@
 (defn ^I32 push-frag [^:mut ^Cells frags ^I32 isize ^I32 bsize]
   (comment "A fragment row: box, inline size, block size, mode, and the five")
   (comment "cells after them that this module never reads.")
-  (cells-push frags 0)
-  (cells-push frags isize)
-  (cells-push frags bsize)
-  (cells-push frags 0)
-  (cells-push frags 0)
-  (cells-push frags 0)
-  (cells-push frags -1)
-  (cells-push frags -1)
-  (cells-push frags -1)
-  (return 0))
+  (return (fr-push frags 0 isize bsize 0 0 0 -1 -1 -1)))
 
 (defn ^I32 push-bg [^:mut ^Cells colours ^I32 space ^I32 colour]
   (cells-push colours space)
@@ -1612,3 +1603,32 @@
     (let [^I32 second (dl-next tape 0)
           ^I32 at (dl-fill-path-at tape second)]
       (assert-eq (dl-arg tape 0 at) 6400 "the second at the second column"))))
+
+;; D1164: two fragments of one box can have different resolved bases.
+(deftest test-padding-paint-is-per-fragment-and-repeatable
+  (let [^Cells order (new-cells) ^Cells placed (new-cells)
+        ^Cells frags (new-cells) ^Cells colours (new-cells)
+        ^Cells path (new-cells) ^Cells quad (new-cells) ^Cells tape (new-cells)
+        ^:mut ^I32 side 0]
+    (push-frag frags 6400 3200) (push-frag frags 6400 3200)
+    (while (< side 4)
+      (do (cells-set frags (+ (ff-padding) side) 128)
+          (cells-set frags (+ (fr-stride) (ff-padding) side) 256)
+          (set side (+ side 1))))
+    (push-step order 0 (pa-bg-color))
+    (push-place placed 0 0 0 0 0) (push-place placed 1 0 1 0 0)
+    (push-bg colours 1 99) (cells-set colours 3 (cp-content))
+    (assert-eq (db-resolved-edges frags colours) 1 "layout differs from unresolved input")
+    (db-page order placed (new-cells) frags colours (new-cells) (new-cells)
+             (new-cells) (new-cells) (new-cells) (new-cells) 0 0 path quad tape)
+    (let [^I32 first-path (dl-fill-path-at tape 0)]
+    (assert-eq (cells-at tape (+ first-path 2)) 128 "first page uses first fragment"))
+    (db-page order placed (new-cells) frags colours (new-cells) (new-cells)
+             (new-cells) (new-cells) (new-cells) (new-cells) 1 0 path quad tape)
+    (let [^I32 second-path (dl-fill-path-at tape 0)]
+    (assert-eq (cells-at tape (+ second-path 2)) 256 "next page uses next fragment"))
+    (db-page order placed (new-cells) frags colours (new-cells) (new-cells)
+             (new-cells) (new-cells) (new-cells) (new-cells) 0 0 path quad tape)
+    (let [^I32 repeat-path (dl-fill-path-at tape 0)]
+    (assert-eq (cells-at tape (+ repeat-path 2)) 128 "revisiting a page is deterministic"))
+    (assert-eq (cells-at colours 4) 0 "paint never changes shared inputs")))

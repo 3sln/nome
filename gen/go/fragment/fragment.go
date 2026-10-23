@@ -9,7 +9,7 @@ import (
 )
 
 func FrStride() int32 {
-	return 9
+	return 17
 }
 
 func FlStride() int32 {
@@ -50,6 +50,14 @@ func FfBaselineLast() int32 {
 
 func FfBreak() int32 {
 	return 8
+}
+
+func FfPadding() int32 {
+	return 9
+}
+
+func FfBorder() int32 {
+	return 13
 }
 
 func FlFrag() int32 {
@@ -128,6 +136,11 @@ func FrPush(frags *port.Cells, box int32, inlineSize int32, blockSize int32, mod
 	port.CellsPush(frags, clampLen(baselineFirst))
 	port.CellsPush(frags, clampLen(baselineLast))
 	port.CellsPush(frags, brk)
+	var edge int32 = 0
+	for edge < 8 {
+		port.CellsPush(frags, -1)
+		edge += 1
+	}
 	return row
 }
 

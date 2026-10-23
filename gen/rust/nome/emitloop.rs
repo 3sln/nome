@@ -119,6 +119,7 @@ pub fn ep_table_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::p
     if tp_paint_inputs(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, placed, frags, imgs, root, vw, vh, steps, colours, borders, tags, lattice) > 0 {
         db_index(steps, placed, texts, index);
     }
+    db_resolved_edges(frags, colours);
     vc_build(boxes, kids, t, rows, imgs, borders, placed, frags, images);
     return crate::port::cells_len(steps);
 }

@@ -1577,6 +1577,21 @@ Border-image sources also share this vector pipeline (D1163). Numerical bounds, 
 consumer sizing and independent Chrome discrepancies are recorded in
 [the gradient implementation record](docs/research/css-gradients.md).
 
+Resolved decoration edges (D1164) belong to layout. Each production block,
+flex/grid and table fragment snapshots its padding and border widths on the
+four physical sides, after percentage resolution against its containing
+inline size. The fragment arena has seventeen cells per row: nine geometry
+cells, four padding widths and four border widths. Synthetic fragments use
+-1 for unknown edges; projection completes atomic inline snapshots from their
+already-resolved box models without replacing any earlier snapshot. Paint reads each placed fragment's padding for background
+origin/clip and replaced-content insets; it does not resolve percentages from
+computed text. Pages whose padding already agrees with computed lengths keep
+the existing paint-input path. Percentage corner radii continue to resolve
+against that fragment's physical border-box width/height, then subtract the
+same border/padding insets for inner curves. This does not add production
+box-shadow painting; its independent geometry module remains separately gated.
+See [resolved padding evidence](docs/research/resolved-padding.md).
+
 Border images (D1163; CSS Backgrounds 3 §5, formerly §6) resolve raster/SVG
 URLs and gradients in kin. Number/percentage cuts and optional center fill,
 width multipliers/lengths/percentages/auto, outsets and stretch/repeat/round/space

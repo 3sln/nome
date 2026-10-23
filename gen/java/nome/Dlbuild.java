@@ -1711,7 +1711,41 @@ public final class Dlbuild {
         Displaylist.dlPutUnclip(tape);
         return wrote + 2;
     }
-    public static int dbPageIx(nome.Port.Cells order, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells images, nome.Port.Cells lattice, int page, int mode, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape, nome.Port.Cells ix) {
+    public static int dbResolvedMarker() {
+        return -1164001;
+    }
+    public static int dbResolvedEdges(nome.Port.Cells frags, nome.Port.Cells colours) {
+        // Enable per-fragment padding only when layout differs from the
+        // computed-length inputs. Ordinary pages need no copy or extra walk.
+        int f = 0;
+        while (f < Fragment.frCount(frags)) {
+            int box = Fragment.frAt(frags, f, Fragment.ffBox());
+            int side = 0;
+            if (box >= 0) {
+                while (side < 4) {
+                    int padding = Fragment.frAt(frags, f, Fragment.ffPadding() + side);
+                    if ((padding >= 0) && (padding != bgPad(colours, box, side))) {
+                        nome.Port.cellsPush(colours, dbResolvedMarker());
+                        return 1;
+                    }
+                    side += 1;
+                }
+            }
+            f += 1;
+        }
+        return 0;
+    }
+    public static int dbFragmentPadding(nome.Port.Cells frags, int f, int box, nome.Port.Cells colours) {
+        int side = 0;
+        if (Fragment.frAt(frags, f, Fragment.ffPadding()) >= 0) {
+            while (side < 4) {
+                nome.Port.cellsSet(colours, (box * bgStride()) + 4 + side, Fragment.frAt(frags, f, Fragment.ffPadding() + side));
+                side += 1;
+            }
+        }
+        return 0;
+    }
+    public static int dbPageDraw(nome.Port.Cells order, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells images, nome.Port.Cells lattice, int page, int mode, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape, nome.Port.Cells ix, int resolved) {
         // One page's display list, in PAINT ORDER. Answers how many
         // commands it wrote.
         // 
@@ -1763,6 +1797,9 @@ public final class Dlbuild {
                     int fmode = Fragment.frAt(frags, f, Fragment.ffMode());
                     int w = Geom.gmWidth(isize, bsize, fmode);
                     int h = Geom.gmHeight(isize, bsize, fmode);
+                    if ((resolved == 1) && (target == box)) {
+                        dbFragmentPadding(frags, f, box, colours);
+                    }
                     if (tagged == 1) {
                         if (Round.rdLwRepeated(windows, p) == 1) {
                             Displaylist.dlPutOwner(tape, -1);
@@ -1863,6 +1900,21 @@ public final class Dlbuild {
         }
         return wrote;
     }
+    public static int dbPageIx(nome.Port.Cells order, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells images, nome.Port.Cells lattice, int page, int mode, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape, nome.Port.Cells ix) {
+        int n = nome.Port.cellsLen(colours);
+        if (n > 0) {
+            if (nome.Port.cellsAt(colours, n - 1) == dbResolvedMarker()) {
+                nome.Port.Cells local = nome.Port.newCells();
+                int c = 0;
+                while (c < n) {
+                    nome.Port.cellsPush(local, nome.Port.cellsAt(colours, c));
+                    c += 1;
+                }
+                return dbPageDraw(order, placed, windows, frags, local, borders, radii, texts, runs, images, lattice, page, mode, path, quad, tape, ix, 1);
+            }
+        }
+        return dbPageDraw(order, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, tape, ix, 0);
+    }
     public static int dbPage(nome.Port.Cells order, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells images, nome.Port.Cells lattice, int page, int mode, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
         // `db-page-ix` with the index built for this one call. A host that
         // paints every page builds the index ONCE and calls `db-page-ix`.
@@ -1906,19 +1958,10 @@ public final class Dlbuild {
         nome.Port.cellsDrop(runs, 0);
         nome.Port.cellsDrop(images, 0);
         nome.Port.cellsDrop(lattice, 0);
-        // THREE FRAGMENTS, nine cells each -- the row `nome.fragment`
-        // describes, of which this module reads two.
+        // Three synthetic fragments have no resolved edge snapshot.
         int f = 0;
         while (f < 3) {
-            nome.Port.cellsPush(frags, 0);
-            nome.Port.cellsPush(frags, 6400 + (f * 128));
-            nome.Port.cellsPush(frags, 3200 + (f * 64));
-            nome.Port.cellsPush(frags, 0);
-            nome.Port.cellsPush(frags, 0);
-            nome.Port.cellsPush(frags, 0);
-            nome.Port.cellsPush(frags, -1);
-            nome.Port.cellsPush(frags, -1);
-            nome.Port.cellsPush(frags, -1);
+            Fragment.frPush(frags, 0, 6400 + (f * 128), 3200 + (f * 64), 0, 0, 0, -1, -1, -1);
             f += 1;
         }
         // ONE ORDER FOR EVERY PAGE, which is the claim: three background

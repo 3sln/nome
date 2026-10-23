@@ -6,7 +6,7 @@ namespace nome;
 
 public static class Fragment {
     public static int FrStride() {
-        return 9;
+        return 17;
     }
     public static int FlStride() {
         return 3;
@@ -37,6 +37,12 @@ public static class Fragment {
     }
     public static int FfBreak() {
         return 8;
+    }
+    public static int FfPadding() {
+        return 9;
+    }
+    public static int FfBorder() {
+        return 13;
     }
     public static int FlFrag() {
         return 0;
@@ -106,6 +112,11 @@ public static class Fragment {
         nome.Port.CellsPush(frags, ClampLen(baselineFirst));
         nome.Port.CellsPush(frags, ClampLen(baselineLast));
         nome.Port.CellsPush(frags, brk);
+        int edge = 0;
+        while (edge < 8) {
+            nome.Port.CellsPush(frags, -1);
+            edge += 1;
+        }
         return row;
     }
     internal static int ClampLen(int v) {

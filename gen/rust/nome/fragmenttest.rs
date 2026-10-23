@@ -169,7 +169,7 @@ fn test_the_arena_is_an_output_not_a_stack() {
     crate::port::assert_eq(extra, n, "and the row is the count before it");
     fr_attach(lk, extra, 0, 0);
     crate::port::assert_eq(fl_count(lk), l + 1, "attaching adds one link");
-    crate::port::assert_eq(fr_stride(), 9, "the stride is nine");
+    crate::port::assert_eq(fr_stride(), 17, "nine geometry cells and eight resolved physical edges");
     crate::port::assert_eq(fl_stride(), 3, "and a link is three");
     fr_reset(fr, lk);
     crate::port::assert_eq(fr_count(fr), 0, "reset empties the fragments");

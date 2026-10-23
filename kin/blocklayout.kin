@@ -68,7 +68,7 @@
             [nome.sizing :refer [sz-inline sz-auto sz-is-auto sz-size
                                  sz-margin-start sz-margin-end sz-no-max
                                  sz-inline-mm]]
-            [nome.wm :refer [wm-ltr wm-rtl]]
+            [nome.wm :refer [wm-ltr wm-rtl wm-physical lg-block-start]]
             [nome.strut :refer [st-push st-append st-value st-reset st-collapse
                                 st-drop-to st-count st-with st-collapse]]
             [nome.breaks :refer [bk-auto bk-class-a bk-class-b bk-must bk-no
@@ -76,7 +76,7 @@
                                  bk-type-column bk-forces]]
             [nome.earlybreak :refer [eb-class-a eb-forced eb-best
                                      eb-offset]]
-            [nome.fragment :refer [fr-push fr-attach fr-complete
+            [nome.fragment :refer [fr-push ff-padding ff-border fr-attach fr-complete
                                    fr-no-baseline fr-count fl-count fr-at
                                    fr-child fr-child-block ff-block-size
                                    ff-inline-size ff-break ff-box fr-stride
@@ -862,6 +862,43 @@
     (if (>= b e)
       (return 0))
     (return (- e b))))
+
+(defn ^:pub ^I32 bm-fragment-edges [^Cells model ^:mut ^Cells frags
+                                     ^I32 frag ^I32 box ^I32 mode ^I32 dir]
+  (comment "Snapshot resolved edges at layout, before another fragmentainer")
+  (comment "can change percentage bases. Paint consumes physical sides.")
+  (let [^:mut ^I32 side 0 ^I32 row (* frag (fr-stride))]
+    (while (< side 4)
+      (let [^I32 physical (wm-physical (+ (lg-block-start) side) mode dir)
+            ^I32 border (bm-at model box (+ (bm-border-block-start) side))
+            ^I32 padding (bm-padding-at model box (+ (bm-edges-block-start) side)
+                                                   (+ (bm-border-block-start) side))]
+        (cells-set frags (+ row (ff-padding) physical) padding)
+        (cells-set frags (+ row (ff-border) physical) border)
+        (set side (+ side 1)))))
+  (return frag))
+
+(defn ^:pub ^I32 bm-complete-fragment-edges [^Cells model ^Cells facts
+                                             ^:mut ^Cells frags ^I32 mode]
+  (comment "Atomic inline placements are synthesized after block layout.")
+  (comment "Their box model is already resolved by the content-width walk.")
+  (comment "Complete only missing snapshots; retain fragmentainer-local edges.")
+  (let [^:mut ^I32 f 0]
+    (while (< f (fr-count frags))
+      (let [^I32 box (fr-at frags f (ff-box))]
+        (if (and (>= box 0) (< box (bm-count model)))
+          (if (< (fr-at frags f (ff-padding)) 0)
+            (bm-fragment-edges model frags f box mode (af-at facts box (af-dir)))))
+        (set f (+ f 1)))))
+  (return 0))
+
+(defn ^I32 bl-fragment [^Cells model ^Cells facts ^:mut ^Cells frags
+                        ^I32 box ^I32 inline-size ^I32 block-size ^I32 mode
+                        ^I32 first ^I32 count ^I32 baseline-first
+                        ^I32 baseline-last ^I32 brk]
+  (let [^I32 frag (fr-push frags box inline-size block-size mode first count
+                                baseline-first baseline-last brk)]
+    (return (bm-fragment-edges model frags frag box mode (af-at facts box (af-dir))))))
 
 (defn ^:pub ^I32 bm-padding-block-start [^Cells model ^I32 box]
   (return (bm-padding-at model box (bm-edges-block-start)
@@ -2976,7 +3013,7 @@
                   (set r (+ r 1))))))
         (let [^I32 span (bl-flush links kidbuf kmark frags facts box isize)
               ^I32 ebe (bl-edge-end model brk box lout)
-              ^I32 frag (fr-push frags box isize (+ ebs (+ content ebe)) mode span
+              ^I32 frag (bl-fragment model facts frags box isize (+ ebs (+ content ebe)) mode span
                                  linked (fr-no-baseline) (fr-no-baseline)
                                  lout)]
           (br-set results frag
@@ -3277,7 +3314,7 @@
       (if (== definite 0)
         (set content tallest))
       (let [^I32 span (bl-flush links kidbuf kmark frags facts box isize)
-            ^I32 frag (fr-push frags box isize (+ ebs (+ content ebe)) mode span
+            ^I32 frag (bl-fragment model facts frags box isize (+ ebs (+ content ebe)) mode span
                                count (fr-no-baseline) (fr-no-baseline)
                                (fr-complete))]
         (br-set results frag
@@ -3869,7 +3906,7 @@
               (set content (bm-at model box (bm-block-size)))))))
       (let [^I32 span (bl-flush links kidbuf ibase frags facts box isize)
             ^I32 ebe (bl-edge-end model brk box out)
-            ^I32 frag (fr-push frags box isize (+ ebs (+ content ebe)) mode span
+            ^I32 frag (bl-fragment model facts frags box isize (+ ebs (+ content ebe)) mode span
                                linked (fr-no-baseline) (fr-no-baseline)
                                out)]
         (cells-drop kidbuf kmark)
@@ -4396,7 +4433,7 @@
             (set content hcap))))
       (let [^I32 span (bl-flush links kidbuf kmark frags facts box isize)
             ^I32 ebe (bl-edge-end model brk box out)
-            ^I32 frag (fr-push frags box isize (+ ebs (+ content ebe)) mode
+            ^I32 frag (bl-fragment model facts frags box isize (+ ebs (+ content ebe)) mode
                                span count (fr-no-baseline) (fr-no-baseline)
                                out)]
         (cells-drop kidbuf kmark)
@@ -4762,7 +4799,7 @@
                     (set ncell (+ ncell 1)))))
               (set ci (+ ci 1))))
           (let [^I32 span (bl-flush links kidbuf mark frags facts rb isize)
-                ^I32 rf (fr-push frags rb isize rheight mode span ncell
+                ^I32 rf (bl-fragment model facts frags rb isize rheight mode span ncell
                                 (cells-at rbases r) (cells-at rbases r) (fr-complete))]
             (br-set results rf 0 0 0) (cells-set rowfrags r rf))
           (set cursor (+ cursor (+ rheight sy)))))
@@ -4788,7 +4825,7 @@
                               ^I32 gy (- (cells-at rowtops (+ ri j)) top)]
                           (fr-attach links gf 0 gy))
                         (set j (+ j 1))))
-                  (let [^I32 g (fr-push frags group isize gh mode first ng
+                  (let [^I32 g (bl-fragment model facts frags group isize gh mode first ng
                                       (fr-no-baseline) (fr-no-baseline) (fr-complete))]
                     (br-set results g 0 0 0) (bl-buffer kidbuf g eis top)
                     (set attached (+ attached 1))))))))
@@ -4798,7 +4835,7 @@
       (let [^:mut ^I32 outgoing (fr-complete)]
         (if (< stop body-end) (set outgoing stop))
         (let [^I32 table-span (bl-flush links kidbuf grid-mark frags facts box isize)
-            ^I32 table-fragment (fr-push frags box isize (+ cursor ebe) mode table-span attached
+            ^I32 table-fragment (bl-fragment model facts frags box isize (+ cursor ebe) mode table-span attached
                             (fr-no-baseline) (fr-no-baseline) outgoing)]
         (br-set results table-fragment 0 0 0) (return table-fragment))))))
 
@@ -5756,7 +5793,7 @@
           ;; of 8.3.1's separators, between this box's top margin and that
           ;; child's, so the box's own two margins are not adjoining.
           ^I32 through (* (aj-through boxes kids facts box) (- 1 kidclear))
-          ^I32 frag (fr-push frags box isize bsize mode span
+          ^I32 frag (bl-fragment model facts frags box isize bsize mode span
                              (+ attached floated)
                              (fr-no-baseline) (fr-no-baseline)
                              (bl-cut-token cut

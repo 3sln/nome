@@ -377,6 +377,7 @@ func PjProject(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 	// against the containing block's laid-out size.
 	round.RdRelPercent(rel, relpct, boxes, kids, frags, model, placed, port.NewCells())
 	round.RdPlaceShift(boxes, kids, rel, port.NewCells(), placed)
+	blocklayout.BmCompleteFragmentEdges(model, facts, frags, mode)
 	if tables > 0 {
 		round.RdTableRepeatWindows(boxes, kids, model, frags, placed, windows)
 	}

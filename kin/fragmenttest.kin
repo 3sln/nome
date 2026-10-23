@@ -263,7 +263,7 @@
       (assert-eq extra n "and the row is the count before it")
       (fr-attach lk extra 0 0)
       (assert-eq (fl-count lk) (+ l 1) "attaching adds one link"))
-    (assert-eq (fr-stride) 9 "the stride is nine")
+    (assert-eq (fr-stride) 17 "nine geometry cells and eight resolved physical edges")
     (assert-eq (fl-stride) 3 "and a link is three")
     (fr-reset fr lk)
     (assert-eq (fr-count fr) 0 "reset empties the fragments")

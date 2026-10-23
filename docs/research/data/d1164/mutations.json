@@ -1,0 +1,44 @@
+[
+  {
+    "name": "inline-handoff",
+    "gate": [
+      "engine",
+      "resolved-padding: inline",
+      "-v"
+    ],
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "tail": "    resolved-padding: inline replaced placement retains resolved edges\n      want \"true\"\n      got  \"false\"\n  engine: 0 of 1 (0.0%)\nexit status 1\nError while executing task: engine\n"
+  },
+  {
+    "name": "paint-handoff",
+    "gate": [
+      "engine",
+      "resolved-padding",
+      "-v"
+    ],
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "tail": "    resolved-padding: percentage edges reach content origin and clip\n      want \"2880 2880 19840 2560 2880 2880\"\n      got  \"320 320 24960 7680 320 320\"\n    resolved-padding: asymmetric percentages use the containing width\n      want \"5440 1600 7680 2560 5440 1600\"\n      got  \"320 320 15360 7680 320 320\"\n    resolved-padding: calc retains its length and percentage\n      want \"2752 2752 7680 2560 2752 2752\"\n      got  \"192 192 12800 7680 192 192\"\n    resolved-padding: RTL keeps physical edges\n      want \"5120 1280 7680 2560 5120 1280\"\n      got  \"0 0 15360 7680 0 0\"\n    resolved-padding: inline replaced placement retains resolved edges\n      want \"true\"\n      got  \"false\"\n  engine: 1 of 6 (16.7%)\nexit status 1\nError while executing task: engine\n"
+  },
+  {
+    "name": "physical-direction",
+    "gate": [
+      "unit",
+      "go"
+    ],
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "tail": "  FAIL go\n    --- PASS: TestLegacyTapesDoNotInventAcceptedPageFrames (0.00s)\n    PASS\n    ok  \tnome/footpayloadtest\t(cached)\n    === RUN   TestResolvedEdgesArePhysicalInLtrAndRtl\n        assert.go:43: RTL right is inline start\n                  want 30\n                  got  40\n        assert.go:43: RTL left border is inline end\n                  want 4\n                  got  3\n    --- FAIL: TestResolvedEdgesArePhysicalInLtrAndRtl (0.00s)\n    === RUN   TestResolvedEdgesRotateInVerticalWriting\n    --- PASS: TestResolvedEdgesRotateInVerticalWriting (0.00s)\n    === RUN   TestFragmentEdgesSurviveLaterPercentageResolution\n    --- PASS: TestFragmentEdgesSurviveLaterPercentageResolution (0.00s)\n    === RUN   TestCompletingSyntheticEdgesPreservesLayoutSnapshots\n    --- PASS: TestCompletingSyntheticEdgesPreservesLayoutSnapshots (0.00s)\n    FAIL\n    FAIL\tnome/fragmentedgestest\t0.276s\n    === RUN   TestEveryFieldRoundTrips\n    --- PASS: TestEveryFieldRoundTrips (0.00s)\n    === RUN   TestAFragmentOfNoBoxSaysSo\n    --- PASS: TestAFragmentOfNoBoxSaysSo (0.00s)\n    === RUN   TestTheTwoSentinelsAreNotEachOther\n    --- PASS: TestTheTwoSentinelsAreNotEachOther (0.00s)\n    === RUN   TestABaselineOfZeroIsABaseline\n    --- PASS: TestABaselineOfZeroIsABaseline (0.00s)\n    --\n    === RUN   TestEmptyText\n    --- PASS: TestEmptyText (0.00s)\n    PASS\n    ok  \tnome/wordstest\t(cached)\n    FAIL\nError while executing task: unit\n"
+  },
+  {
+    "name": "padding-includes-border",
+    "gate": [
+      "unit",
+      "go"
+    ],
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "tail": "  FAIL go\n    --- PASS: TestLegacyTapesDoNotInventAcceptedPageFrames (0.00s)\n    PASS\n    ok  \tnome/footpayloadtest\t(cached)\n    === RUN   TestResolvedEdgesArePhysicalInLtrAndRtl\n        assert.go:43: top is block start\n                  want 10\n                  got  11\n        assert.go:43: right is inline end\n                  want 40\n                  got  44\n        assert.go:43: bottom is block end\n                  want 20\n                  got  22\n        assert.go:43: left is inline start\n                  want 30\n                  got  33\n        assert.go:43: RTL right is inline start\n                  want 30\n                  got  33\n    --- FAIL: TestResolvedEdgesArePhysicalInLtrAndRtl (0.00s)\n    === RUN   TestResolvedEdgesRotateInVerticalWriting\n        assert.go:43: vertical top is inline start\n                  want 30\n                  got  33\n        assert.go:43: vertical right is block start\n                  want 10\n                  got  11\n        assert.go:43: vertical bottom is inline end\n                  want 40\n                  got  44\n        assert.go:43: vertical left is block end\n                  want 20\n                  got  22\n    --- FAIL: TestResolvedEdgesRotateInVerticalWriting (0.00s)\n    === RUN   TestFragmentEdgesSurviveLaterPercentageResolution\n        assert.go:43: first fragment retains 10 + 10% of 400px\n                  want 2570\n                  got  2571\n        assert.go:43: next fragment records its 200px basis\n                  want 1290\n                  got  1291\n    --- FAIL: TestFragmentEdgesSurviveLaterPercentageResolution (0.00s)\n    === RUN   TestCompletingSyntheticEdgesPreservesLayoutSnapshots\n        assert.go:43: keep earlier fragmentainer-local padding\n                  want 10\n                  got  11\n        assert.go:43: complete the synthetic inline placement\n                  want 110\n                  got  111\n    --- FAIL: TestCompletingSyntheticEdgesPreservesLayoutSnapshots (0.00s)\n    FAIL\n    FAIL\tnome/fragmentedgestest\t0.184s\n    === RUN   TestEveryFieldRoundTrips\n    --- PASS: TestEveryFieldRoundTrips (0.00s)\n    === RUN   TestAFragmentOfNoBoxSaysSo\n    --- PASS: TestAFragmentOfNoBoxSaysSo (0.00s)\n    === RUN   TestTheTwoSentinelsAreNotEachOther\n    --- PASS: TestTheTwoSentinelsAreNotEachOther (0.00s)\n    === RUN   TestABaselineOfZeroIsABaseline\n    --- PASS: TestABaselineOfZeroIsABaseline (0.00s)\n    --\n    === RUN   TestEmptyText\n    --- PASS: TestEmptyText (0.00s)\n    PASS\n    ok  \tnome/wordstest\t(cached)\n    FAIL\nError while executing task: unit\n"
+  }
+]

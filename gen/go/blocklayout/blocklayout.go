@@ -848,6 +848,44 @@ func BmPaddingAt(model *port.Cells, box int32, edge int32, border int32) int32 {
 	return e - b
 }
 
+func BmFragmentEdges(model *port.Cells, frags *port.Cells, frag int32, box int32, mode int32, dir int32) int32 {
+	// Snapshot resolved edges at layout, before another fragmentainer
+	// can change percentage bases. Paint consumes physical sides.
+	var side int32 = 0
+	var row int32 = frag * fragment.FrStride()
+	for side < 4 {
+		var physical int32 = wm.WmPhysical(wm.LgBlockStart()+side, mode, dir)
+		var border int32 = BmAt(model, box, BmBorderBlockStart()+side)
+		var padding int32 = BmPaddingAt(model, box, BmEdgesBlockStart()+side, BmBorderBlockStart()+side)
+		port.CellsSet(frags, row+fragment.FfPadding()+physical, padding)
+		port.CellsSet(frags, row+fragment.FfBorder()+physical, border)
+		side += 1
+	}
+	return frag
+}
+
+func BmCompleteFragmentEdges(model *port.Cells, facts *port.Cells, frags *port.Cells, mode int32) int32 {
+	// Atomic inline placements are synthesized after block layout.
+	// Their box model is already resolved by the content-width walk.
+	// Complete only missing snapshots; retain fragmentainer-local edges.
+	var f int32 = 0
+	for f < fragment.FrCount(frags) {
+		var box int32 = fragment.FrAt(frags, f, fragment.FfBox())
+		if (box >= 0) && (box < BmCount(model)) {
+			if fragment.FrAt(frags, f, fragment.FfPadding()) < 0 {
+				BmFragmentEdges(model, frags, f, box, mode, adjoin.AfAt(facts, box, adjoin.AfDir()))
+			}
+		}
+		f += 1
+	}
+	return 0
+}
+
+func blFragment(model *port.Cells, facts *port.Cells, frags *port.Cells, box int32, inlineSize int32, blockSize int32, mode int32, first int32, count int32, baselineFirst int32, baselineLast int32, brk int32) int32 {
+	var frag int32 = fragment.FrPush(frags, box, inlineSize, blockSize, mode, first, count, baselineFirst, baselineLast, brk)
+	return BmFragmentEdges(model, frags, frag, box, mode, adjoin.AfAt(facts, box, adjoin.AfDir()))
+}
+
 func BmPaddingBlockStart(model *port.Cells, box int32) int32 {
 	return BmPaddingAt(model, box, BmEdgesBlockStart(), BmBorderBlockStart())
 }
@@ -2726,7 +2764,7 @@ func blFlexRow(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 	}
 	var span int32 = blFlush(links, kidbuf, kmark, frags, facts, box, isize)
 	var ebe int32 = BlEdgeEnd(model, brk, box, lout)
-	var frag int32 = fragment.FrPush(frags, box, isize, ebs+(content+ebe), mode, span, linked, fragment.FrNoBaseline(), fragment.FrNoBaseline(), lout)
+	var frag int32 = blFragment(model, facts, frags, box, isize, ebs+(content+ebe), mode, span, linked, fragment.FrNoBaseline(), fragment.FrNoBaseline(), lout)
 	brSet(results, frag, BlMargin(BmAt(model, box, BmMarginBlockStart())), BlMargin(BmAt(model, box, BmMarginBlockEnd())), 0)
 	return frag
 }
@@ -3019,7 +3057,7 @@ func blFlexCol(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 		content = tallest
 	}
 	var span int32 = blFlush(links, kidbuf, kmark, frags, facts, box, isize)
-	var frag int32 = fragment.FrPush(frags, box, isize, ebs+(content+ebe), mode, span, count, fragment.FrNoBaseline(), fragment.FrNoBaseline(), fragment.FrComplete())
+	var frag int32 = blFragment(model, facts, frags, box, isize, ebs+(content+ebe), mode, span, count, fragment.FrNoBaseline(), fragment.FrNoBaseline(), fragment.FrComplete())
 	brSet(results, frag, BlMargin(BmAt(model, box, BmMarginBlockStart())), BlMargin(BmAt(model, box, BmMarginBlockEnd())), 0)
 	return frag
 }
@@ -3638,7 +3676,7 @@ func BlGrid(frags *port.Cells, links *port.Cells, results *port.Cells, struts *p
 	}
 	var span int32 = blFlush(links, kidbuf, ibase, frags, facts, box, isize)
 	var ebe int32 = BlEdgeEnd(model, brk, box, out)
-	var frag int32 = fragment.FrPush(frags, box, isize, ebs+(content+ebe), mode, span, linked, fragment.FrNoBaseline(), fragment.FrNoBaseline(), out)
+	var frag int32 = blFragment(model, facts, frags, box, isize, ebs+(content+ebe), mode, span, linked, fragment.FrNoBaseline(), fragment.FrNoBaseline(), out)
 	port.CellsDrop(kidbuf, kmark)
 	brSet(results, frag, BlMargin(BmAt(model, box, BmMarginBlockStart())), BlMargin(BmAt(model, box, BmMarginBlockEnd())), 0)
 	return frag
@@ -4156,7 +4194,7 @@ func BlMulticol(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 	}
 	var span int32 = blFlush(links, kidbuf, kmark, frags, facts, box, isize)
 	var ebe int32 = BlEdgeEnd(model, brk, box, out)
-	var frag int32 = fragment.FrPush(frags, box, isize, ebs+(content+ebe), mode, span, count, fragment.FrNoBaseline(), fragment.FrNoBaseline(), out)
+	var frag int32 = blFragment(model, facts, frags, box, isize, ebs+(content+ebe), mode, span, count, fragment.FrNoBaseline(), fragment.FrNoBaseline(), out)
 	port.CellsDrop(kidbuf, kmark)
 	brSet(results, frag, BlMargin(BmAt(model, box, BmMarginBlockStart())), BlMargin(BmAt(model, box, BmMarginBlockEnd())), 0)
 	return frag
@@ -4609,7 +4647,7 @@ func blTable(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 				ci += 1
 			}
 			var span int32 = blFlush(links, kidbuf, mark, frags, facts, rb, isize)
-			var rf int32 = fragment.FrPush(frags, rb, isize, rheight, mode, span, ncell, port.CellsAt(rbases, r), port.CellsAt(rbases, r), fragment.FrComplete())
+			var rf int32 = blFragment(model, facts, frags, rb, isize, rheight, mode, span, ncell, port.CellsAt(rbases, r), port.CellsAt(rbases, r), fragment.FrComplete())
 			brSet(results, rf, 0, 0, 0)
 			port.CellsSet(rowfrags, r, rf)
 			cursor += rheight + sy
@@ -4650,7 +4688,7 @@ func blTable(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 					fragment.FrAttach(links, gf, 0, gy)
 					j += 1
 				}
-				var g int32 = fragment.FrPush(frags, group, isize, gh, mode, first, ng, fragment.FrNoBaseline(), fragment.FrNoBaseline(), fragment.FrComplete())
+				var g int32 = blFragment(model, facts, frags, group, isize, gh, mode, first, ng, fragment.FrNoBaseline(), fragment.FrNoBaseline(), fragment.FrComplete())
 				brSet(results, g, 0, 0, 0)
 				blBuffer(kidbuf, g, eis, top)
 				attached += 1
@@ -4664,7 +4702,7 @@ func blTable(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 		outgoing = stop
 	}
 	var tableSpan int32 = blFlush(links, kidbuf, gridMark, frags, facts, box, isize)
-	var tableFragment int32 = fragment.FrPush(frags, box, isize, cursor+ebe, mode, tableSpan, attached, fragment.FrNoBaseline(), fragment.FrNoBaseline(), outgoing)
+	var tableFragment int32 = blFragment(model, facts, frags, box, isize, cursor+ebe, mode, tableSpan, attached, fragment.FrNoBaseline(), fragment.FrNoBaseline(), outgoing)
 	brSet(results, tableFragment, 0, 0, 0)
 	return tableFragment
 }
@@ -5159,7 +5197,7 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 	var rawSize int32 = blParaSize(boxes, kids, facts, model, lines, heights, box, content, lastborder, lastbottom, topEdge, endEdge, escaping, parafrom, paralines)
 	var bsize int32 = BlCutSize(cut, lastborder, blContain(facts, model, flts, box, rawSize, topEdge, endEdge, emarkQ/5))
 	var through int32 = adjoin.AjThrough(boxes, kids, facts, box) * (1 - kidclear)
-	var frag int32 = fragment.FrPush(frags, box, isize, bsize, mode, span, attached+floated, fragment.FrNoBaseline(), fragment.FrNoBaseline(), BlCutToken(cut, blFinalStop(boxes, lines, box, stopped, pending)))
+	var frag int32 = blFragment(model, facts, frags, box, isize, bsize, mode, span, attached+floated, fragment.FrNoBaseline(), fragment.FrNoBaseline(), BlCutToken(cut, blFinalStop(boxes, lines, box, stopped, pending)))
 	// AND ITS BASELINES (D968), which a flex line aligns on.
 	BlBaselines(frags, links, model, lines, frag, box, topEdge, blWholePara(parafrom, stopped))
 	var above int32 = strut.StValue(struts, ostart)

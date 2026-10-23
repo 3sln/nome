@@ -28,16 +28,7 @@ pub(crate) fn push_place(mut placed: &mut crate::port::Cells, page: i32, r#box: 
 pub(crate) fn push_frag(mut frags: &mut crate::port::Cells, isize: i32, bsize: i32) -> i32 {
     // A fragment row: box, inline size, block size, mode, and the five
     // cells after them that this module never reads.
-    crate::port::cells_push(frags, 0);
-    crate::port::cells_push(frags, isize);
-    crate::port::cells_push(frags, bsize);
-    crate::port::cells_push(frags, 0);
-    crate::port::cells_push(frags, 0);
-    crate::port::cells_push(frags, 0);
-    crate::port::cells_push(frags, -1);
-    crate::port::cells_push(frags, -1);
-    crate::port::cells_push(frags, -1);
-    return 0;
+    return fr_push(frags, 0, isize, bsize, 0, 0, 0, -1, -1, -1);
 }
 pub(crate) fn push_bg(mut colours: &mut crate::port::Cells, space: i32, colour: i32) -> i32 {
     crate::port::cells_push(colours, space);
@@ -1630,4 +1621,38 @@ fn test_a_box_placed_twice_on_a_page_is_painted_at_both() {
     let second: i32 = dl_next(tape, 0);
     let at: i32 = dl_fill_path_at(tape, second);
     crate::port::assert_eq(dl_arg(tape, 0, at), 6400, "the second at the second column");
+}
+#[test]
+fn test_padding_paint_is_per_fragment_and_repeatable() {
+    let order: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let placed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let colours: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let path: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let quad: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut side: i32 = 0;
+    push_frag(frags, 6400, 3200);
+    push_frag(frags, 6400, 3200);
+    while side < 4 {
+        crate::port::cells_set(frags, ff_padding() + side, 128);
+        crate::port::cells_set(frags, fr_stride() + ff_padding() + side, 256);
+        side += 1;
+    }
+    push_step(order, 0, pa_bg_color());
+    push_place(placed, 0, 0, 0, 0, 0);
+    push_place(placed, 1, 0, 1, 0, 0);
+    push_bg(colours, 1, 99);
+    crate::port::cells_set(colours, 3, cp_content());
+    crate::port::assert_eq(db_resolved_edges(frags, colours), 1, "layout differs from unresolved input");
+    db_page(order, placed, &mut crate::port::Cells::new(), frags, colours, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, 0, path, quad, tape);
+    let first_path: i32 = dl_fill_path_at(tape, 0);
+    crate::port::assert_eq(crate::port::cells_at(tape, first_path + 2), 128, "first page uses first fragment");
+    db_page(order, placed, &mut crate::port::Cells::new(), frags, colours, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 1, 0, path, quad, tape);
+    let second_path: i32 = dl_fill_path_at(tape, 0);
+    crate::port::assert_eq(crate::port::cells_at(tape, second_path + 2), 256, "next page uses next fragment");
+    db_page(order, placed, &mut crate::port::Cells::new(), frags, colours, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, 0, path, quad, tape);
+    let repeat_path: i32 = dl_fill_path_at(tape, 0);
+    crate::port::assert_eq(crate::port::cells_at(tape, repeat_path + 2), 128, "revisiting a page is deterministic");
+    crate::port::assert_eq(crate::port::cells_at(colours, 4), 0, "paint never changes shared inputs");
 }

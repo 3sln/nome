@@ -36,16 +36,7 @@ func pushPlace(placed *port.Cells, page int32, box int32, frag int32, inlineAt i
 func pushFrag(frags *port.Cells, isize int32, bsize int32) int32 {
 	// A fragment row: box, inline size, block size, mode, and the five
 	// cells after them that this module never reads.
-	port.CellsPush(frags, 0)
-	port.CellsPush(frags, isize)
-	port.CellsPush(frags, bsize)
-	port.CellsPush(frags, 0)
-	port.CellsPush(frags, 0)
-	port.CellsPush(frags, 0)
-	port.CellsPush(frags, -1)
-	port.CellsPush(frags, -1)
-	port.CellsPush(frags, -1)
-	return 0
+	return fragment.FrPush(frags, 0, isize, bsize, 0, 0, 0, -1, -1, -1)
 }
 
 func pushBg(colours *port.Cells, space int32, colour int32) int32 {
@@ -1652,4 +1643,38 @@ func TestABoxPlacedTwiceOnAPageIsPaintedAtBoth(t *testing.T) {
 	var second int32 = displaylist.DlNext(tape, 0)
 	var at int32 = displaylist.DlFillPathAt(tape, second)
 	port.AssertEq(t, displaylist.DlArg(tape, 0, at), 6400, "the second at the second column")
+}
+
+func TestPaddingPaintIsPerFragmentAndRepeatable(t *testing.T) {
+	var order *port.Cells = port.NewCells()
+	var placed *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var colours *port.Cells = port.NewCells()
+	var path *port.Cells = port.NewCells()
+	var quad *port.Cells = port.NewCells()
+	var tape *port.Cells = port.NewCells()
+	var side int32 = 0
+	pushFrag(frags, 6400, 3200)
+	pushFrag(frags, 6400, 3200)
+	for side < 4 {
+		port.CellsSet(frags, fragment.FfPadding()+side, 128)
+		port.CellsSet(frags, fragment.FrStride()+fragment.FfPadding()+side, 256)
+		side += 1
+	}
+	pushStep(order, 0, paint.PaBgColor())
+	pushPlace(placed, 0, 0, 0, 0, 0)
+	pushPlace(placed, 1, 0, 1, 0, 0)
+	pushBg(colours, 1, 99)
+	port.CellsSet(colours, 3, clip.CpContent())
+	port.AssertEq(t, dlbuild.DbResolvedEdges(frags, colours), 1, "layout differs from unresolved input")
+	dlbuild.DbPage(order, placed, port.NewCells(), frags, colours, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0, 0, path, quad, tape)
+	var firstPath int32 = displaylist.DlFillPathAt(tape, 0)
+	port.AssertEq(t, port.CellsAt(tape, firstPath+2), 128, "first page uses first fragment")
+	dlbuild.DbPage(order, placed, port.NewCells(), frags, colours, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 1, 0, path, quad, tape)
+	var secondPath int32 = displaylist.DlFillPathAt(tape, 0)
+	port.AssertEq(t, port.CellsAt(tape, secondPath+2), 256, "next page uses next fragment")
+	dlbuild.DbPage(order, placed, port.NewCells(), frags, colours, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0, 0, path, quad, tape)
+	var repeatPath int32 = displaylist.DlFillPathAt(tape, 0)
+	port.AssertEq(t, port.CellsAt(tape, repeatPath+2), 128, "revisiting a page is deterministic")
+	port.AssertEq(t, port.CellsAt(colours, 4), 0, "paint never changes shared inputs")
 }

@@ -1,0 +1,29 @@
+{
+  "engine": 1854,
+  "unit_laws_per_target": 1145,
+  "unit_targets": [
+    "go",
+    "rust",
+    "csharp"
+  ],
+  "compiled_assertion_red_mutants": 4,
+  "required_affected_gates": 51,
+  "acceptance": 47,
+  "prior_acceptance": 46,
+  "prior_results_unchanged": true,
+  "prior_inputs": 741,
+  "four_host_pdf_comparisons": 2964,
+  "changed_prior_pdfs": 0,
+  "host_changes": [],
+  "disk_free_gib": 165.84871673583984,
+  "kin_sha256": {
+    "kin/emitloop.kin": "1372a9ce1d980b47a81897eccfd737aed785fa9c62938e33b8f81ece105ab758",
+    "kin/blocklayout.kin": "d29656c0aa5c62f32f8eacc8eec941220c443c808f0d3f96fd2a0fcccc8def51",
+    "kin/dlbuildtest.kin": "4b058eb88b69e704c4b91567243d986677f85665cddfebe3f4051ca494c01011",
+    "kin/fragmenttest.kin": "3491b46f4904c6a07ed8df1fccf3dd8f074401b69f129f790d643f4c420d1125",
+    "kin/fragment.kin": "2d9a7d6be805a560cd23a24be47fec719709465e8f0fdcc1c0ffaad2399aad92",
+    "kin/dlbuild.kin": "f729846ddf7b9456ec82679fe574a9451ea212af65a0d87a6169055b096a84dc",
+    "kin/projloop.kin": "b1027428c3341900efbb5e15a3934f3350d1d71a536da778df2acb8e4d82af90",
+    "kin/fragmentedgestest.kin": "8c12d57b6d8b1757f4ac28b57cec7292d335d861d9d093bc920fb970f65d9a15"
+  }
+}

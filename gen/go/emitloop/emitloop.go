@@ -130,6 +130,7 @@ func EpTablePaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, 
 	if tablepaint.TpPaintInputs(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, placed, frags, imgs, root, vw, vh, steps, colours, borders, tags, lattice) > 0 {
 		dlbuild.DbIndex(steps, placed, texts, index)
 	}
+	dlbuild.DbResolvedEdges(frags, colours)
 	svgconsumerclip.VcBuild(boxes, kids, t, rows, imgs, borders, placed, frags, images)
 	return port.CellsLen(steps)
 }

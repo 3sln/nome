@@ -731,6 +731,41 @@ public final class Blocklayout {
         }
         return e - b;
     }
+    public static int bmFragmentEdges(nome.Port.Cells model, nome.Port.Cells frags, int frag, int box, int mode, int dir) {
+        // Snapshot resolved edges at layout, before another fragmentainer
+        // can change percentage bases. Paint consumes physical sides.
+        int side = 0;
+        int row = frag * Fragment.frStride();
+        while (side < 4) {
+            int physical = Wm.wmPhysical(Wm.lgBlockStart() + side, mode, dir);
+            int border = bmAt(model, box, bmBorderBlockStart() + side);
+            int padding = bmPaddingAt(model, box, bmEdgesBlockStart() + side, bmBorderBlockStart() + side);
+            nome.Port.cellsSet(frags, row + Fragment.ffPadding() + physical, padding);
+            nome.Port.cellsSet(frags, row + Fragment.ffBorder() + physical, border);
+            side += 1;
+        }
+        return frag;
+    }
+    public static int bmCompleteFragmentEdges(nome.Port.Cells model, nome.Port.Cells facts, nome.Port.Cells frags, int mode) {
+        // Atomic inline placements are synthesized after block layout.
+        // Their box model is already resolved by the content-width walk.
+        // Complete only missing snapshots; retain fragmentainer-local edges.
+        int f = 0;
+        while (f < Fragment.frCount(frags)) {
+            int box = Fragment.frAt(frags, f, Fragment.ffBox());
+            if ((box >= 0) && (box < bmCount(model))) {
+                if (Fragment.frAt(frags, f, Fragment.ffPadding()) < 0) {
+                    bmFragmentEdges(model, frags, f, box, mode, Adjoin.afAt(facts, box, Adjoin.afDir()));
+                }
+            }
+            f += 1;
+        }
+        return 0;
+    }
+    public static int blFragment(nome.Port.Cells model, nome.Port.Cells facts, nome.Port.Cells frags, int box, int inlineSize, int blockSize, int mode, int first, int count, int baselineFirst, int baselineLast, int brk) {
+        int frag = Fragment.frPush(frags, box, inlineSize, blockSize, mode, first, count, baselineFirst, baselineLast, brk);
+        return bmFragmentEdges(model, frags, frag, box, mode, Adjoin.afAt(facts, box, Adjoin.afDir()));
+    }
     public static int bmPaddingBlockStart(nome.Port.Cells model, int box) {
         return bmPaddingAt(model, box, bmEdgesBlockStart(), bmBorderBlockStart());
     }
@@ -2515,7 +2550,7 @@ public final class Blocklayout {
         }
         int span = blFlush(links, kidbuf, kmark, frags, facts, box, isize);
         int ebe = blEdgeEnd(model, brk, box, lout);
-        int frag = Fragment.frPush(frags, box, isize, ebs + (content + ebe), mode, span, linked, Fragment.frNoBaseline(), Fragment.frNoBaseline(), lout);
+        int frag = blFragment(model, facts, frags, box, isize, ebs + (content + ebe), mode, span, linked, Fragment.frNoBaseline(), Fragment.frNoBaseline(), lout);
         brSet(results, frag, blMargin(bmAt(model, box, bmMarginBlockStart())), blMargin(bmAt(model, box, bmMarginBlockEnd())), 0);
         return frag;
     }
@@ -2803,7 +2838,7 @@ public final class Blocklayout {
             content = tallest;
         }
         int span = blFlush(links, kidbuf, kmark, frags, facts, box, isize);
-        int frag = Fragment.frPush(frags, box, isize, ebs + (content + ebe), mode, span, count, Fragment.frNoBaseline(), Fragment.frNoBaseline(), Fragment.frComplete());
+        int frag = blFragment(model, facts, frags, box, isize, ebs + (content + ebe), mode, span, count, Fragment.frNoBaseline(), Fragment.frNoBaseline(), Fragment.frComplete());
         brSet(results, frag, blMargin(bmAt(model, box, bmMarginBlockStart())), blMargin(bmAt(model, box, bmMarginBlockEnd())), 0);
         return frag;
     }
@@ -3408,7 +3443,7 @@ public final class Blocklayout {
         }
         int span = blFlush(links, kidbuf, ibase, frags, facts, box, isize);
         int ebe = blEdgeEnd(model, brk, box, out);
-        int frag = Fragment.frPush(frags, box, isize, ebs + (content + ebe), mode, span, linked, Fragment.frNoBaseline(), Fragment.frNoBaseline(), out);
+        int frag = blFragment(model, facts, frags, box, isize, ebs + (content + ebe), mode, span, linked, Fragment.frNoBaseline(), Fragment.frNoBaseline(), out);
         nome.Port.cellsDrop(kidbuf, kmark);
         brSet(results, frag, blMargin(bmAt(model, box, bmMarginBlockStart())), blMargin(bmAt(model, box, bmMarginBlockEnd())), 0);
         return frag;
@@ -3913,7 +3948,7 @@ public final class Blocklayout {
         }
         int span = blFlush(links, kidbuf, kmark, frags, facts, box, isize);
         int ebe = blEdgeEnd(model, brk, box, out);
-        int frag = Fragment.frPush(frags, box, isize, ebs + (content + ebe), mode, span, count, Fragment.frNoBaseline(), Fragment.frNoBaseline(), out);
+        int frag = blFragment(model, facts, frags, box, isize, ebs + (content + ebe), mode, span, count, Fragment.frNoBaseline(), Fragment.frNoBaseline(), out);
         nome.Port.cellsDrop(kidbuf, kmark);
         brSet(results, frag, blMargin(bmAt(model, box, bmMarginBlockStart())), blMargin(bmAt(model, box, bmMarginBlockEnd())), 0);
         return frag;
@@ -4346,7 +4381,7 @@ public final class Blocklayout {
                     ci += 1;
                 }
                 int span = blFlush(links, kidbuf, mark, frags, facts, rb, isize);
-                int rf = Fragment.frPush(frags, rb, isize, rheight, mode, span, ncell, nome.Port.cellsAt(rbases, r), nome.Port.cellsAt(rbases, r), Fragment.frComplete());
+                int rf = blFragment(model, facts, frags, rb, isize, rheight, mode, span, ncell, nome.Port.cellsAt(rbases, r), nome.Port.cellsAt(rbases, r), Fragment.frComplete());
                 brSet(results, rf, 0, 0, 0);
                 nome.Port.cellsSet(rowfrags, r, rf);
                 cursor += rheight + sy;
@@ -4387,7 +4422,7 @@ public final class Blocklayout {
                         Fragment.frAttach(links, gf, 0, gy);
                         j += 1;
                     }
-                    int g = Fragment.frPush(frags, group, isize, gh, mode, first, ng, Fragment.frNoBaseline(), Fragment.frNoBaseline(), Fragment.frComplete());
+                    int g = blFragment(model, facts, frags, group, isize, gh, mode, first, ng, Fragment.frNoBaseline(), Fragment.frNoBaseline(), Fragment.frComplete());
                     brSet(results, g, 0, 0, 0);
                     blBuffer(kidbuf, g, eis, top);
                     attached += 1;
@@ -4401,7 +4436,7 @@ public final class Blocklayout {
             outgoing = stop;
         }
         int tableSpan = blFlush(links, kidbuf, gridMark, frags, facts, box, isize);
-        int tableFragment = Fragment.frPush(frags, box, isize, cursor + ebe, mode, tableSpan, attached, Fragment.frNoBaseline(), Fragment.frNoBaseline(), outgoing);
+        int tableFragment = blFragment(model, facts, frags, box, isize, cursor + ebe, mode, tableSpan, attached, Fragment.frNoBaseline(), Fragment.frNoBaseline(), outgoing);
         brSet(results, tableFragment, 0, 0, 0);
         return tableFragment;
     }
@@ -4895,7 +4930,7 @@ public final class Blocklayout {
         int rawSize = blParaSize(boxes, kids, facts, model, lines, heights, box, content, lastborder, lastbottom, topEdge, endEdge, escaping, parafrom, paralines);
         int bsize = blCutSize(cut, lastborder, blContain(facts, model, flts, box, rawSize, topEdge, endEdge, emarkQ / 5));
         int through = Adjoin.ajThrough(boxes, kids, facts, box) * (1 - kidclear);
-        int frag = Fragment.frPush(frags, box, isize, bsize, mode, span, attached + floated, Fragment.frNoBaseline(), Fragment.frNoBaseline(), blCutToken(cut, blFinalStop(boxes, lines, box, stopped, pending)));
+        int frag = blFragment(model, facts, frags, box, isize, bsize, mode, span, attached + floated, Fragment.frNoBaseline(), Fragment.frNoBaseline(), blCutToken(cut, blFinalStop(boxes, lines, box, stopped, pending)));
         // AND ITS BASELINES (D968), which a flex line aligns on.
         blBaselines(frags, links, model, lines, frag, box, topEdge, blWholePara(parafrom, stopped));
         int above = Strut.stValue(struts, ostart);

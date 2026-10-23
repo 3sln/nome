@@ -37,7 +37,7 @@
             [nome.footpara :refer [fp-tapes]]
             [nome.footpayload :refer [fpd-marker fpd-frame-view fpd-frames]]
             [nome.footnote :refer [fn-record-count]]
-            [nome.blocklayout :refer [bm-resolve-blocks]]
+            [nome.blocklayout :refer [bm-resolve-blocks bm-complete-fragment-edges]]
             [nome.tablelayout :refer [tl-prepare tl-widths]]
             [nome.layoutfill :refer [lo-positioned-rows lo-grid-columns]]
             [nome.settle :refer [se-running se-settled se-cycling se-push
@@ -407,6 +407,7 @@
       (comment "against the containing block's laid-out size.")
       (rd-rel-percent rel relpct boxes kids frags model placed (new-cells))
       (rd-place-shift boxes kids rel (new-cells) placed))
+    (bm-complete-fragment-edges model facts frags mode)
     (if (> tables 0) (rd-table-repeat-windows boxes kids model frags placed windows))
     (let [^:mut ^I32 u 0]
       (while (< u (cells-len funi))

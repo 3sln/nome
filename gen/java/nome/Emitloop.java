@@ -104,6 +104,7 @@ public final class Emitloop {
         if (Tablepaint.tpPaintInputs(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, placed, frags, imgs, root, vw, vh, steps, colours, borders, tags, lattice) > 0) {
             Dlbuild.dbIndex(steps, placed, texts, index);
         }
+        Dlbuild.dbResolvedEdges(frags, colours);
         Svgconsumerclip.vcBuild(boxes, kids, t, rows, imgs, borders, placed, frags, images);
         return nome.Port.cellsLen(steps);
     }

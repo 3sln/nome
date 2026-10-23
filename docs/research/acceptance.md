@@ -666,3 +666,12 @@ negative controls, native-resource checks and final validation. The gradient
 space/round region retains Chrome's original observation and records a spec
 oracle gap: an independent exact-rational clipped-gradient reference checks
 whole tiles and equal end gaps where Chrome paints partial tiles.
+
+## D1164: resolved padding in background areas
+
+`background-percentage-padding` adds four fixed RGB regions and exact text/page
+contracts. It covers asymmetric percentage edges, content-origin image
+positioning, content clipping, percentage corner radii and a nested calc/RTL
+control. Chrome156 prints the identical offline source and bundled font;
+all 46 earlier reference records and limits remain unchanged. See
+[resolved padding](resolved-padding.md) for arithmetic and final measurements.
