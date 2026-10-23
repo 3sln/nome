@@ -39,7 +39,7 @@ pub fn gr_find(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, t
     }
     return -1;
 }
-pub(crate) fn gr_chain(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32, mut out: &mut crate::port::Cells) -> i32 {
+pub fn gr_chain(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32, mut out: &mut crate::port::Cells) -> i32 {
     let mut current: i32 = el;
     let mut depth: i32 = 0;
     while (current >= 0) && (depth < 64) {
@@ -60,7 +60,7 @@ pub(crate) fn gr_chain(nodes: &mut crate::port::Cells, attrs: &mut crate::port::
     }
     return 1;
 }
-pub(crate) fn gr_attr(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, chain: &mut crate::port::Cells, word: i32, mut out: &mut Vec<u8>) -> i32 {
+pub fn gr_attr(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, chain: &mut crate::port::Cells, word: i32, mut out: &mut Vec<u8>) -> i32 {
     let mut i: i32 = 0;
     while i < crate::port::cells_len(chain) {
         if sd_attr(nodes, attrs, text, crate::port::cells_at(chain, i), word, 0, out) == 1 {
@@ -70,7 +70,7 @@ pub(crate) fn gr_attr(nodes: &mut crate::port::Cells, attrs: &mut crate::port::C
     }
     return 0;
 }
-pub(crate) fn gr_length(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, chain: &mut crate::port::Cells, word: i32, basis: i32, fallback: i32) -> i32 {
+pub fn gr_length(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, chain: &mut crate::port::Cells, word: i32, basis: i32, fallback: i32) -> i32 {
     let raw: &mut Vec<u8> = &mut Vec::<u8>::new();
     gr_attr(nodes, attrs, text, chain, word, raw);
     return sv_length(&(raw)[..], basis, fallback);

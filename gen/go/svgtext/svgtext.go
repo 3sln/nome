@@ -20,6 +20,8 @@ import (
 	"nome/svgdata"
 	"nome/svggradient"
 	"nome/svgparse"
+	"nome/svgpattern"
+	"nome/svgshape"
 	"nome/svgstyle"
 	"nome/svgtextpath"
 	"nome/svgtextstyle"
@@ -610,13 +612,21 @@ func stPaintGlyph(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles
 		if colour == svgstyle.SsCurrent() {
 			colour = port.CellsAt(paint, 0)
 		}
+		if colour == 2147483645 {
+			colour = port.CellsAt(paint, 48)
+		}
+		if colour == 2147483644 {
+			colour = port.CellsAt(paint, 49)
+		}
 		if (colour != 0) && ((part == 0) || (port.CellsAt(paint, 3) > 0)) {
 			var opened int32 = stAlpha(paint, part+24, tape)
 			if colour > 0 {
 				var gradient *port.Cells = port.NewCells()
 				var mask *port.Cells = port.NewCells()
 				var content *port.Cells = port.NewCells()
-				if svggradient.GrResolve(nodes, attrs, text, styles, values, colour, vw, vh, box, gradient) == 1 {
+				var isGradient int32 = svggradient.GrResolve(nodes, attrs, text, styles, values, colour, vw, vh, box, gradient)
+				var patternEl int32 = svgpattern.PnKey(nodes, attrs, text, styles, values, colour)
+				if (isGradient == 1) || ((patternEl >= 0) && (svgshape.SgName(nodes, text, patternEl, svgdata.SnPattern()) == 1)) {
 					stStyleOpen(paint, 3, -16777216, tape)
 					if (part == 1) && (port.CellsAt(paint, 1) != 0) {
 						stShow(face, size, gid, x, y, angle, -16777216, port.NewCells(), tape)
@@ -657,12 +667,22 @@ func stPaintGlyph(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles
 						stShow(face, size, gid, x, y, angle, -1, port.NewCells(), mask)
 						stStyleClose(mask)
 					}
-					port.CellsPush(content, 17)
-					port.CellsPush(content, 2+port.CellsLen(paintBox)+port.CellsLen(gradient))
-					port.CellsPush(content, 0)
-					port.CellsPush(content, port.CellsLen(paintBox))
-					svgasset.SaCopy(paintBox, 0, port.CellsLen(paintBox), content)
-					svgasset.SaCopy(gradient, 0, port.CellsLen(gradient), content)
+					if isGradient == 1 {
+						port.CellsPush(content, 17)
+						port.CellsPush(content, 2+port.CellsLen(paintBox)+port.CellsLen(gradient))
+						port.CellsPush(content, 0)
+						port.CellsPush(content, port.CellsLen(paintBox))
+						svgasset.SaCopy(paintBox, 0, port.CellsLen(paintBox), content)
+						svgasset.SaCopy(gradient, 0, port.CellsLen(gradient), content)
+					} else {
+						port.CellsPush(content, 32)
+						port.CellsPush(content, 3+port.CellsLen(box)+port.CellsLen(paintBox))
+						port.CellsPush(content, colour)
+						port.CellsPush(content, port.CellsLen(box))
+						svgasset.SaCopy(box, 0, port.CellsLen(box), content)
+						port.CellsPush(content, port.CellsLen(paintBox))
+						svgasset.SaCopy(paintBox, 0, port.CellsLen(paintBox), content)
+					}
 					port.CellsPush(tape, 20)
 					port.CellsPush(tape, 3+port.CellsLen(mask)+port.CellsLen(content))
 					port.CellsPush(tape, vectorpath.VpDiv(int64(vw), int64(16)))

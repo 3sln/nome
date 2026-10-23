@@ -67,15 +67,22 @@ func ShSheet(nodes *port.Cells, attrs *port.Cells, text *port.Cells, out *port.C
 	var header int32 = 0
 	for el < dom.NodeCount(nodes) {
 		if (dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement()) && (dom.NodeAt(nodes, el, dom.NfNs()) == 2) {
-			var p int32 = 0
+			var p int32 = -1
 			for p < svgstyle.SsStride() {
-				var word int32 = svgstyle.SsProp(p)
+				var word int32 = svgdata.SnMarker()
 				var value *port.Bytes = port.NewBytes()
+				var decodedProp int32 = p
+				if p >= 0 {
+					word = svgstyle.SsProp(p)
+				} else {
+					decodedProp = 45
+				}
 				if p == 41 {
 					word = svgdata.SnWhiteSpace()
 				}
-				if svgdata.SdAttr(nodes, attrs, text, el, word, 0, value) == 1 {
-					if svgstyle.SsDecode(port.BytesBlob(value), p, 0, port.NewCells()) != vectorpath.VpError() {
+				var found int32 = svgdata.SdAttr(nodes, attrs, text, el, word, 0, value)
+				if found == 1 {
+					if svgstyle.SsDecode(port.BytesBlob(value), decodedProp, 0, port.NewCells()) != vectorpath.VpError() {
 						if header == 0 {
 							shFrag(out, 0)
 							header = 1

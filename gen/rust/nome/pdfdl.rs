@@ -13,6 +13,7 @@ use crate::nome::link::*;
 use crate::nome::pdffont::*;
 use crate::nome::pdfgradient::*;
 use crate::nome::pdfimage::*;
+use crate::nome::pdfpattern::*;
 use crate::nome::pdfprofile::*;
 use crate::nome::pdfsvgstate::*;
 use crate::nome::pdfwrite::*;
@@ -491,6 +492,15 @@ pub fn pd_kind_svg_source() -> i32 {
 }
 pub fn pd_kind_vector() -> i32 {
     return 4;
+}
+pub fn pd_kind_vector_pattern() -> i32 {
+    return 5;
+}
+pub fn pd_vector_kind(kind: i32) -> i32 {
+    if (kind == 4) || (kind == 5) {
+        return 1;
+    }
+    return 0;
 }
 pub fn pd_kind_jpeg() -> i32 {
     return 0;
@@ -1257,6 +1267,9 @@ pub fn pd_tagged_ops(tape: &mut crate::port::Cells, height: i32, images: &mut cr
             pd_op2(out, 68, 111);
             ps_close(out);
             pd_op1(out, 81);
+        }
+        if dl_op(tape, at) == 31 {
+            wrote += pp_paint(tape, at, height, out);
         }
         if dl_op(tape, at) == 17 {
             wrote += pg_paint(tape, at, height, out);
@@ -2212,7 +2225,7 @@ pub(crate) fn pd_pattern_object(patterns: &mut crate::port::Cells, k: i32, xobje
     pw_close(out);
     return n;
 }
-pub(crate) fn pd_form_scale(mut out: &mut crate::port::Cells, size: i32) -> i32 {
+pub(crate) fn pd_form_scale(mut out: &mut crate::port::Cells, size: i32, nearest: i32) -> i32 {
     // 256/(3*size): inverse viewport extent in PDF points. Fifteen
     // decimal places, rounded half away; each remainder is below 3*size.
     let den: i64 = (size as i64) * (3 as i64);
@@ -2227,7 +2240,7 @@ pub(crate) fn pd_form_scale(mut out: &mut crate::port::Cells, size: i32) -> i32 
         remainder = remainder % den;
         k += 1;
     }
-    if (remainder * (2 as i64)) >= den {
+    if (nearest == 1) && ((remainder * (2 as i64)) >= den) {
         k = 14;
         while (k >= 0) && (crate::port::cells_at(digits, k) == 9) {
             crate::port::cells_set(digits, k, 0);
@@ -2258,12 +2271,20 @@ pub(crate) fn pd_vector_form(fonts: &mut crate::port::Cells, images: &mut crate:
     let body: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let w: i32 = pd_image_cell(images, id, 2);
     let h: i32 = pd_image_cell(images, id, 3);
+    let mut nearest: i32 = 1;
+    if pd_image_cell(images, id, 6) == pd_kind_vector_pattern() {
+        nearest = 0;
+    }
     if (w <= 0) || (h <= 0) {
         return -1;
     }
     pd_ops(tape, h, images, 0, 0, &mut crate::port::Cells::new(), body, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, &mut crate::port::Cells::new());
     let masks: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let extra: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pattern_refs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    if pp_objects(tape, xobjects, h, out, xref, pattern_refs) == 0 {
+        return -1;
+    }
     pg_masks(tape, out, xref, masks);
     ps_resources(tape, xobjects, extra);
     let obj: i32 = pw_open(out, xref);
@@ -2301,13 +2322,13 @@ pub(crate) fn pd_vector_form(fonts: &mut crate::port::Cells, images: &mut crate:
     crate::port::cells_push(out, 120);
     pw_space(out);
     pw_array_open(out);
-    pd_form_scale(out, w);
+    pd_form_scale(out, w, nearest);
     pw_space(out);
     pw_int(out, 0);
     pw_space(out);
     pw_int(out, 0);
     pw_space(out);
-    pd_form_scale(out, h);
+    pd_form_scale(out, h, nearest);
     pw_space(out);
     pw_int(out, 0);
     pw_space(out);
@@ -2320,6 +2341,7 @@ pub(crate) fn pd_vector_form(fonts: &mut crate::port::Cells, images: &mut crate:
     pd_n_resources(out);
     pw_dict_open(out);
     pg_resources(tape, masks, extra, out);
+    pp_resources(pattern_refs, out);
     let mut ft: i32 = 0;
     let mut has_text: i32 = 0;
     while ft < crate::port::cells_len(tape) {
@@ -2407,7 +2429,7 @@ pub(crate) fn pd_xobject(fonts: &mut crate::port::Cells, images: &mut crate::por
     // which is what §11.6.5.3 requires of one -- and then the colour,
     // naming it with `/SMask`. `none` is an arena this empties to be
     // the mask's absent palette.
-    if pd_image_cell(images, id, 6) == pd_kind_vector() {
+    if pd_vector_kind(pd_image_cell(images, id, 6)) == 1 {
         return pd_vector_form(fonts, images, id, xobjects, body, out, xref);
     }
     if pd_image_cell(images, id, 6) != pd_kind_jpeg() {
@@ -3215,7 +3237,7 @@ pub(crate) fn pd_profile_body(streams: &mut crate::port::Cells, index: &mut crat
                 let at: i32 = pd_image_cell(images, id, 0);
                 let many: i32 = pd_image_cell(images, id, 1);
                 pd_copy(buf, imgbytes, at, many);
-                if pd_image_cell(images, id, 6) == pd_kind_vector() {
+                if pd_vector_kind(pd_image_cell(images, id, 6)) == 1 {
                     crate::port::cells_drop(pbuf, 0);
                     crate::port::cells_drop(zout, 0);
                 } else {
@@ -3288,7 +3310,7 @@ pub fn pd_document_body(streams: &mut crate::port::Cells, index: &mut crate::por
             transparency = 1;
         }
         while im < (crate::port::cells_len(images) / pd_image_stride()) {
-            if pd_image_cell(images, im, 6) == pd_kind_vector() {
+            if pd_vector_kind(pd_image_cell(images, im, 6)) == 1 {
                 let vector_tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
                 if pd_image_cell(images, im, 7) == -2 {
                     transparency = 1;

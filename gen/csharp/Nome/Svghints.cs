@@ -55,15 +55,22 @@ public static class Svghints {
         int header = 0;
         while (el < Dom.NodeCount(nodes)) {
             if ((Dom.NodeAt(nodes, el, Dom.NfKind()) == Dom.NkElement()) && (Dom.NodeAt(nodes, el, Dom.NfNs()) == 2)) {
-                int p = 0;
+                int p = -1;
                 while (p < Svgstyle.SsStride()) {
-                    int word = Svgstyle.SsProp(p);
+                    int word = Svgdata.SnMarker();
                     nome.Port.Bytes value = nome.Port.NewBytes();
+                    int decodedProp = p;
+                    if (p >= 0) {
+                        word = Svgstyle.SsProp(p);
+                    } else {
+                        decodedProp = 45;
+                    }
                     if (p == 41) {
                         word = Svgdata.SnWhiteSpace();
                     }
-                    if (Svgdata.SdAttr(nodes, attrs, text, el, word, 0, value) == 1) {
-                        if (Svgstyle.SsDecode(nome.Port.BytesBlob(value), p, 0, nome.Port.NewCells()) != Vectorpath.VpError()) {
+                    int found = Svgdata.SdAttr(nodes, attrs, text, el, word, 0, value);
+                    if (found == 1) {
+                        if (Svgstyle.SsDecode(nome.Port.BytesBlob(value), decodedProp, 0, nome.Port.NewCells()) != Vectorpath.VpError()) {
                             if (header == 0) {
                                 ShFrag(@out, 0);
                                 header = 1;

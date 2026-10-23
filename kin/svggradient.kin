@@ -22,7 +22,7 @@
         (if (== (bytes-len name) (- end start))
           (do (while (and (< i (bytes-len name)) (== (blob-u8 (bytes-blob name) i) (blob-u8 raw (+ start i)))) (set i (+ i 1)))
               (if (== i (bytes-len name)) (return el)))) (set el (+ el 1))))) (return -1))
-(defn ^I32 gr-chain [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^:mut ^Cells out]
+(defn ^:pub ^I32 gr-chain [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^:mut ^Cells out]
   (let [^:mut ^I32 current el ^:mut ^I32 depth 0]
     (while (and (>= current 0) (< depth 64))
       (let [^Bytes href (new-bytes) ^:mut ^I32 i 0]
@@ -31,11 +31,11 @@
         (if (== (sd-attr nodes attrs text current (sn-href) 0 href) 0) (sd-attr nodes attrs text current (sn-href) 1 href))
         (set current (gr-find nodes attrs text (bytes-blob href))) (set depth (+ depth 1)))))
   (return 1))
-(defn ^I32 gr-attr [^Cells nodes ^Cells attrs ^Cells text ^Cells chain ^I32 word ^:mut ^Bytes out]
+(defn ^:pub ^I32 gr-attr [^Cells nodes ^Cells attrs ^Cells text ^Cells chain ^I32 word ^:mut ^Bytes out]
   (let [^:mut ^I32 i 0]
     (while (< i (cells-len chain))
       (do (if (== (sd-attr nodes attrs text (cells-at chain i) word 0 out) 1) (return 1)) (set i (+ i 1))))) (return 0))
-(defn ^I32 gr-length [^Cells nodes ^Cells attrs ^Cells text ^Cells chain ^I32 word ^I32 basis ^I32 fallback]
+(defn ^:pub ^I32 gr-length [^Cells nodes ^Cells attrs ^Cells text ^Cells chain ^I32 word ^I32 basis ^I32 fallback]
   (let [^Bytes raw (new-bytes)] (gr-attr nodes attrs text chain word raw) (return (sv-length (bytes-blob raw) basis fallback))))
 (defn ^I32 gr-stop [^:mut ^Cells stops ^I32 offset ^I32 color ^I32 alpha]
   (let [^:mut ^I32 t offset ^:mut ^I32 a alpha ^:mut ^I32 rgb (rem color 16777216) ^I32 n (cells-len stops)]

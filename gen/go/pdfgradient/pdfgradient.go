@@ -284,7 +284,7 @@ func pgMatrix(tape *port.Cells, record int32, out *port.Cells) int32 {
 	return 0
 }
 
-func pgPath(tape *port.Cells, from int32, count int32, out *port.Cells) int32 {
+func PgPath(tape *port.Cells, from int32, count int32, out *port.Cells) int32 {
 	var at int32 = from
 	var end int32 = from + count
 	for at < end {
@@ -319,7 +319,7 @@ func PgPaint(tape *port.Cells, at int32, height int32, out *port.Cells) int32 {
 	pdfwrite.PwReal(out, height*3, 8)
 	pgWord(out, 22)
 	if port.CellsAt(tape, at+2) != 2 {
-		pgPath(tape, at+4, port.CellsAt(tape, at+3), out)
+		PgPath(tape, at+4, port.CellsAt(tape, at+3), out)
 		if port.CellsAt(tape, at+2) == 1 {
 			pgWord(out, 23)
 		} else {
@@ -358,7 +358,7 @@ func pgStroke(tape *port.Cells, at int32, record int32, out *port.Cells) int32 {
 	pgWord(out, 61)
 	PgNumber(out, port.CellsAt(tape, style+4))
 	pgWord(out, 62)
-	pgPath(tape, at+4, port.CellsAt(tape, at+3), out)
+	PgPath(tape, at+4, port.CellsAt(tape, at+3), out)
 	pgWord(out, 63)
 	return 0
 }

@@ -861,3 +861,15 @@
  (cells-push tape 29) (cells-push tape (+ 8 (cells-len actual)))
  (cells-push tape font) (cells-push tape size) (cells-push tape 0) (cells-push tape colour)
  (cells-push tape gid) (cells-push tape x) (cells-push tape y) (cells-push tape (cells-len actual)) (dl-copy actual tape) (return 0))
+
+;; Resolved SVG tiling pattern: fill rule (2=stroke), path count/path, cell
+;; width/height at 1/1024px, six cell-to-user coefficients (Q16 linear),
+;; nominal Form canvas width/height in LU, child count/child commands. Stroke
+;; appends width/cap/join/Q16 miter/phase/dash count/dashes. No source handles.
+;; svgimage replaces the counted child by its document-local Form id (31).
+(defn ^:pub ^I32 dl-svg-pattern [] (return 30))
+(defn ^:pub ^I32 dl-pattern-form [] (return 31))
+
+;; Text paint walker intermediate: key, object-path count/path, paint-path
+;; count/path. Resolved to command 30 before display emission; never reaches PDF.
+(defn ^:pub ^I32 dl-text-pattern [] (return 32))

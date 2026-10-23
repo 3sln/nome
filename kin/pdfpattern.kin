@@ -1,0 +1,81 @@
+;; Vector PDF tiling patterns. Input contains resolved cell geometry/Form IDs.
+(ns nome.pdfpattern
+ (:require [nome.lang :refer [I32 Cells new-cells]]
+           [nome.port :refer [cells-at cells-len cells-push cells-drop]]
+           [nome.pdfwrite :refer [pw-int pw-real pw-ref pw-open pw-close pw-stream]]
+           [nome.pdfgradient :refer [pg-number pg-path]]
+           [nome.vectorpath :refer [vp-compose]]
+           [kin.lang :refer [defn defdata return let set while if do + - * quot < > <= >= == != and or]]))
+(defdata pp-bytes :emitter kin.lang/flat-array :data [47 86 32 113 10 49 32 48 32 48 32 45 49 32 48 32 32 99 109 10 47 80 97 116 116 101 114 110 32 99 115 10 47 80 97 116 116 101 114 110 32 67 83 10 32 115 99 110 10 32 83 67 78 10 102 10 81 10 102 42 10 81 10 83 10 81 10 32 119 10 32 74 10 32 106 10 32 77 10 91 93 32 32 100 10 60 60 32 47 84 121 112 101 32 47 80 97 116 116 101 114 110 32 47 80 97 116 116 101 114 110 84 121 112 101 32 49 32 47 80 97 105 110 116 84 121 112 101 32 49 32 47 84 105 108 105 110 103 84 121 112 101 32 49 32 47 66 66 111 120 32 91 48 32 48 32 93 32 47 88 83 116 101 112 32 32 47 89 83 116 101 112 32 32 47 77 97 116 114 105 120 32 91 93 32 47 82 101 115 111 117 114 99 101 115 32 60 60 32 47 88 79 98 106 101 99 116 32 60 60 32 47 67 101 108 108 32 32 62 62 32 62 62 32 47 76 101 110 103 116 104 32 32 62 62 10 113 10 32 48 32 48 32 32 48 32 32 99 109 10 47 67 101 108 108 32 68 111 10 81 10 32 47 80 97 116 116 101 114 110 32 60 60 32 32 62 62 32] :accessors {^I32 pp-byte [^I32 ignored ^I32 at]})
+(defdata pp-rows :emitter kin.lang/flat-array :data [0 2 2 1 3 13 16 28 44 5 49 5 54 4 58 5 63 4 67 3 70 3 73 3 76 4 80 2 82 3 85 71 156 9 165 8 173 10 183 34 217 15 232 4 236 2 238 5 243 3 246 15 261 13 274 4] :accessors {^I32 pp-row [^I32 ignored ^I32 at]})
+(defn ^I32 pp-copy [^Cells from ^I32 at ^I32 count ^:mut ^Cells out]
+ (let [^:mut ^I32 i 0] (while (< i count) (do (cells-push out (cells-at from (+ at i))) (set i (+ i 1))))) (return 0))
+(defn ^I32 pp-word [^:mut ^Cells out ^I32 word]
+ (let [^I32 from (pp-row 0 (* word 2)) ^I32 n (pp-row 0 (+ (* word 2) 1)) ^:mut ^I32 i 0]
+  (while (< i n) (do (cells-push out (pp-byte 0 (+ from i))) (set i (+ i 1))))) (return 0))
+(defn ^I32 pp-name [^:mut ^Cells out ^I32 at] (pp-word out 0) (pw-int out at) (return 0))
+(defn ^:pub ^I32 pp-paint [^Cells tape ^I32 at ^I32 height ^:mut ^Cells out]
+ (let [^I32 rule (cells-at tape (+ at 2)) ^I32 n (cells-at tape (+ at 3)) ^I32 record (+ at 4 n)]
+  (pp-word out 2) (pw-real out (* height 3) 8) (pp-word out 3)
+  (pp-name out at) (pp-word out 4) (pp-name out at) (pp-word out 5)
+  (if (== rule 2)
+   (let [^I32 style (+ record 11) ^:mut ^I32 i 0 ^I32 dashes (cells-at tape (+ style 5))]
+    (pg-number out (cells-at tape style)) (pp-word out 9)
+    (pw-int out (cells-at tape (+ style 1))) (pp-word out 10)
+    (pw-int out (cells-at tape (+ style 2))) (pp-word out 11)
+    (pw-real out (cells-at tape (+ style 3)) 16) (pp-word out 12)
+    (while (< i dashes) (do (pg-number out (cells-at tape (+ style 6 i))) (pp-word out 1) (set i (+ i 1))))
+    (pp-word out 13) (pg-number out (cells-at tape (+ style 4))) (pp-word out 14)))
+  (pg-path tape (+ at 4) n out)
+  (if (== rule 2) (pp-word out 8) (if (== rule 1) (pp-word out 7) (pp-word out 6)))) (return 1))
+(defn ^I32 pp-object [^Cells record ^Cells objects ^I32 height ^:mut ^Cells out ^:mut ^Cells xref]
+ (let [^Cells body (new-cells) ^:mut ^I32 i 0 ^:mut ^I32 object -1 ^I32 id (cells-at record 10)]
+  (while (< (+ i 1) (cells-len objects))
+   (do (if (== (cells-at objects i) id) (set object (cells-at objects (+ i 1)))) (set i (+ i 2))))
+  (if (< object 0) (return -1))
+  (pp-word body 22) (pw-real body (* (cells-at record 8) 3) 8) (pp-word body 23)
+  (pw-real body (- 0 (* (cells-at record 9) 3)) 8) (pp-word body 24)
+  (pw-real body (* (cells-at record 9) 3) 8) (pp-word body 25)
+  (let [^I32 obj (pw-open out xref)]
+   (pp-word out 15) (pg-number out (cells-at record 0)) (pp-word out 1) (pg-number out (cells-at record 1))
+   (pp-word out 16) (pg-number out (cells-at record 0)) (pp-word out 17) (pg-number out (cells-at record 1))
+   (pp-word out 18)
+   (set i 0)
+   (while (< i 4)
+    (let [^:mut ^I32 v (cells-at record (+ i 2))]
+     (if (or (== i 1) (== i 3)) (set v (- 0 v)))
+     (pw-real out v 16) (pp-word out 1) (set i (+ i 1))))
+   (pg-number out (cells-at record 6)) (pp-word out 1) (pg-number out (- (* height 16) (cells-at record 7)))
+   (pp-word out 19) (pw-ref out object) (pp-word out 20) (pw-int out (cells-len body)) (pp-word out 21)
+   (pw-stream out body) (pw-close out) (return obj))))
+(defn ^:pub ^I32 pp-objects [^Cells tape ^Cells objects ^I32 height ^:mut ^Cells out ^:mut ^Cells xref ^:mut ^Cells refs]
+ (let [^Cells stack (new-cells) ^Cells seen (new-cells) ^:mut ^I32 at 0]
+  (cells-push stack 65536) (cells-push stack 0) (cells-push stack 0) (cells-push stack 65536) (cells-push stack 0) (cells-push stack 0)
+  (while (< at (cells-len tape))
+   (let [^I32 op (cells-at tape at) ^Cells matrix (new-cells)]
+    (pp-copy stack (- (cells-len stack) 6) 6 matrix)
+    (if (== op 13)
+     (let [^Cells local (new-cells) ^Cells total (new-cells)]
+      (pp-copy tape (+ at 2) 6 local) (if (== (vp-compose matrix local total) 0) (return 0)) (pp-copy total 0 6 stack)))
+    (if (== op 14) (do (if (<= (cells-len stack) 6) (return 0)) (cells-drop stack (- (cells-len stack) 6))))
+    (if (== op 31)
+     (let [^I32 start (+ at 4 (cells-at tape (+ at 3))) ^Cells record (new-cells) ^Cells local-pattern (new-cells) ^Cells total-pattern (new-cells)
+           ^:mut ^I32 prior 0 ^:mut ^I32 obj -1]
+      (pp-copy tape (+ start 2) 6 local-pattern)
+      (if (== (vp-compose matrix local-pattern total-pattern) 0) (return 0))
+      (pp-copy tape start 2 record) (pp-copy total-pattern 0 6 record) (pp-copy tape (+ start 8) 3 record)
+      (while (< prior (cells-len seen))
+       (let [^:mut ^I32 k 0]
+        (while (and (< k 11) (== (cells-at record k) (cells-at seen (+ prior k)))) (set k (+ k 1)))
+        (if (== k 11) (set obj (cells-at seen (+ prior 11)))) (set prior (+ prior 12))))
+      (if (< obj 0)
+       (do (set obj (pp-object record objects height out xref)) (if (< obj 0) (return 0))
+        (pp-copy record 0 11 seen) (cells-push seen obj)))
+      (cells-push refs at) (cells-push refs obj)))
+    (set at (+ at 2 (cells-at tape (+ at 1))))))) (return 1))
+(defn ^:pub ^I32 pp-resources [^Cells refs ^:mut ^Cells out]
+ (if (> (cells-len refs) 0)
+  (let [^:mut ^I32 at 0]
+   (pp-word out 26)
+   (while (< at (cells-len refs)) (do (pp-name out (cells-at refs at)) (pp-word out 1) (pw-ref out (cells-at refs (+ at 1))) (pp-word out 1) (set at (+ at 2))))
+   (pp-word out 27))) (return 0))

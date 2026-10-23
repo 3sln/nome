@@ -27,7 +27,8 @@
 ;; and not with the operators. A law asserts that each of the three writes
 ;; NOTHING, so landing them fails a law rather than needing this paragraph read.
 (ns nome.pdfdl
-  (:require [nome.pdfsvgstate :refer [ps-resources ps-open ps-close ps-group]]
+  (:require [nome.pdfpattern :refer [pp-paint pp-objects pp-resources]]
+            [nome.pdfsvgstate :refer [ps-resources ps-open ps-close ps-group]]
             [nome.pdfgradient :refer [pg-paint pg-masks pg-resources pg-transparent]]
             [nome.lang :refer [I32 I64 Cells Blob i64 i32 new-cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
@@ -599,6 +600,11 @@
 
 (defn ^:pub ^I32 pd-kind-svg-source [] (return 3))
 (defn ^:pub ^I32 pd-kind-vector [] (return 4))
+;; Pattern-bearing vector Forms round reciprocal normalization downward, so
+;; constant-spacing renderers cannot ceil an exact tile period up one pixel.
+(defn ^:pub ^I32 pd-kind-vector-pattern [] (return 5))
+(defn ^:pub ^I32 pd-vector-kind [^I32 kind]
+ (if (or (== kind 4) (== kind 5)) (return 1)) (return 0))
 (defn ^:pub ^I32 pd-kind-jpeg [] (return 0))
 (defn ^:pub ^I32 pd-kind-samples [] (return 1))
 (defn ^:pub ^I32 pd-kind-decoded []
@@ -1175,6 +1181,7 @@
                 (ps-open out 1 at)
                 (pd-image-name out (dl-arg tape at 0)) (pd-sp out) (pd-op2 out 68 111)
                 (ps-close out) (pd-op1 out 81)))
+          (if (== (dl-op tape at) 31) (set wrote (+ wrote (pp-paint tape at height out))))
           (if (== (dl-op tape at) 17) (set wrote (+ wrote (pg-paint tape at height out))))
           (if (== (dl-op tape at) (dl-fill))
             (do (let [^I32 opened (pd-translucent-open
@@ -1960,7 +1967,7 @@
       (pw-close out)
       (return n))))
 
-(defn ^I32 pd-form-scale [^:mut ^Cells out ^I32 size]
+(defn ^I32 pd-form-scale [^:mut ^Cells out ^I32 size ^I32 nearest]
   (comment "256/(3*size): inverse viewport extent in PDF points. Fifteen")
   (comment "decimal places, rounded half away; each remainder is below 3*size.")
   (let [^I64 den (* (i64 size) (i64 3)) ^:mut ^I32 whole (i32 (quot (i64 256) den))
@@ -1968,7 +1975,7 @@
     (while (< k 15)
       (do (set remainder (* remainder (i64 10))) (cells-push digits (i32 (quot remainder den)))
           (set remainder (rem remainder den)) (set k (+ k 1))))
-    (if (>= (* remainder (i64 2)) den)
+    (if (and (== nearest 1) (>= (* remainder (i64 2)) den))
       (do (set k 14)
           (while (and (>= k 0) (== (cells-at digits k) 9)) (do (cells-set digits k 0) (set k (- k 1))))
           (if (< k 0) (set whole (+ whole 1))
@@ -1980,10 +1987,12 @@
           (while (< k count) (do (cells-push out (+ 48 (cells-at digits k))) (set k (+ k 1))))))) (return 0))
 
 (defn ^I32 pd-vector-form [^Cells fonts ^Cells images ^I32 id ^Cells xobjects ^Cells tape ^:mut ^Cells out ^:mut ^Cells xref]
-  (let [^Cells body (new-cells) ^I32 w (pd-image-cell images id 2) ^I32 h (pd-image-cell images id 3)]
+  (let [^Cells body (new-cells) ^I32 w (pd-image-cell images id 2) ^I32 h (pd-image-cell images id 3) ^:mut ^I32 nearest 1]
+    (if (== (pd-image-cell images id 6) (pd-kind-vector-pattern)) (set nearest 0))
     (if (or (<= w 0) (<= h 0)) (return -1))
     (pd-ops tape h images 0 0 (new-cells) body (new-cells) (new-cells) 0 (new-cells))
-    (let [^Cells masks (new-cells) ^Cells extra (new-cells)]
+    (let [^Cells masks (new-cells) ^Cells extra (new-cells) ^Cells pattern-refs (new-cells)]
+      (if (== (pp-objects tape xobjects h out xref pattern-refs) 0) (return -1))
       (pg-masks tape out xref masks)
       (ps-resources tape xobjects extra)
     (let [^I32 obj (pw-open out xref)]
@@ -2001,13 +2010,14 @@
       (cells-push out 47) (cells-push out 77) (cells-push out 97) (cells-push out 116)
       (cells-push out 114) (cells-push out 105) (cells-push out 120) (pw-space out)
       (pw-array-open out)
-      (pd-form-scale out w)
+      (pd-form-scale out w nearest)
       (pw-space out) (pw-int out 0) (pw-space out) (pw-int out 0) (pw-space out)
-      (pd-form-scale out h)
+      (pd-form-scale out h nearest)
       (pw-space out) (pw-int out 0) (pw-space out) (pw-int out 0) (pw-array-close out) (pw-space out)
       (if (== (pd-image-cell images id 7) -2) (ps-group out))
       (pd-n-resources out) (pw-dict-open out)
       (pg-resources tape masks extra out)
+      (pp-resources pattern-refs out)
       (let [^:mut ^I32 ft 0 ^:mut ^I32 has-text 0]
        (while (< ft (cells-len tape)) (do (if (or (== (dl-op tape ft) (dl-glyphs)) (== (dl-op tape ft) 29)) (set has-text 1)) (set ft (dl-next tape ft))))
        (if (== has-text 1)
@@ -2047,7 +2057,7 @@
   (comment "which is what §11.6.5.3 requires of one -- and then the colour,")
   (comment "naming it with `/SMask`. `none` is an arena this empties to be")
   (comment "the mask's absent palette.")
-  (if (== (pd-image-cell images id 6) (pd-kind-vector)) (return (pd-vector-form fonts images id xobjects body out xref)))
+  (if (== (pd-vector-kind (pd-image-cell images id 6)) 1) (return (pd-vector-form fonts images id xobjects body out xref)))
   (if (!= (pd-image-cell images id 6) (pd-kind-jpeg))
     (let [^:mut ^I32 smask -1
           ^:mut ^I32 predictor (pi-png-predictor)]
@@ -2812,7 +2822,7 @@
               (let [^I32 at (pd-image-cell images id 0)
                     ^I32 many (pd-image-cell images id 1)]
                 (pd-copy buf imgbytes at many)
-                (if (== (pd-image-cell images id 6) (pd-kind-vector))
+                (if (== (pd-vector-kind (pd-image-cell images id 6)) 1)
                   (do (cells-drop pbuf 0) (cells-drop zout 0))
                   (do (pd-copy pbuf imgbytes (pd-image-cell images id 8) (pd-image-cell images id 9))
                       (pd-copy zout imgbytes (pd-image-cell images id 10) (pd-image-cell images id 11))))
@@ -2894,7 +2904,7 @@
             (do (if (< (cells-at alphas a) 255) (set transparency 1)) (set a (+ a 1))))
           (if (> (cells-len forms) 0) (set transparency 1))
           (while (< im (quot (cells-len images) (pd-image-stride)))
-            (do (if (== (pd-image-cell images im 6) (pd-kind-vector))
+            (do (if (== (pd-vector-kind (pd-image-cell images im 6)) 1)
                   (let [^Cells vector-tape (new-cells)]
                     (if (== (pd-image-cell images im 7) -2) (set transparency 1))
                     (pd-copy vector-tape imgbytes (pd-image-cell images im 0) (pd-image-cell images im 1))

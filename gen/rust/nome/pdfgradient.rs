@@ -266,7 +266,7 @@ pub(crate) fn pg_matrix(tape: &mut crate::port::Cells, record: i32, mut out: &mu
     pg_word(out, 16);
     return 0;
 }
-pub(crate) fn pg_path(tape: &mut crate::port::Cells, from: i32, count: i32, mut out: &mut crate::port::Cells) -> i32 {
+pub fn pg_path(tape: &mut crate::port::Cells, from: i32, count: i32, mut out: &mut crate::port::Cells) -> i32 {
     let mut at: i32 = from;
     let end: i32 = from + count;
     while at < end {

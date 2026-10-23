@@ -45,7 +45,7 @@ func GrFind(nodes *port.Cells, attrs *port.Cells, text *port.Cells, raw []byte) 
 	return -1
 }
 
-func grChain(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, out *port.Cells) int32 {
+func GrChain(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, out *port.Cells) int32 {
 	var current int32 = el
 	var depth int32 = 0
 	for (current >= 0) && (depth < 64) {
@@ -67,7 +67,7 @@ func grChain(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, o
 	return 1
 }
 
-func grAttr(nodes *port.Cells, attrs *port.Cells, text *port.Cells, chain *port.Cells, word int32, out *port.Bytes) int32 {
+func GrAttr(nodes *port.Cells, attrs *port.Cells, text *port.Cells, chain *port.Cells, word int32, out *port.Bytes) int32 {
 	var i int32 = 0
 	for i < port.CellsLen(chain) {
 		if svgdata.SdAttr(nodes, attrs, text, port.CellsAt(chain, i), word, 0, out) == 1 {
@@ -78,9 +78,9 @@ func grAttr(nodes *port.Cells, attrs *port.Cells, text *port.Cells, chain *port.
 	return 0
 }
 
-func grLength(nodes *port.Cells, attrs *port.Cells, text *port.Cells, chain *port.Cells, word int32, basis int32, fallback int32) int32 {
+func GrLength(nodes *port.Cells, attrs *port.Cells, text *port.Cells, chain *port.Cells, word int32, basis int32, fallback int32) int32 {
 	var raw *port.Bytes = port.NewBytes()
-	grAttr(nodes, attrs, text, chain, word, raw)
+	GrAttr(nodes, attrs, text, chain, word, raw)
 	return svgparse.SvLength(port.BytesBlob(raw), basis, fallback)
 }
 
@@ -255,24 +255,24 @@ func GrResolve(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *p
 	} else if svgdata.SdIs(text, dom.NodeAt(nodes, el, dom.NfStart()), dom.NodeAt(nodes, el, dom.NfSpan()), svgdata.SnLinearGradient()) == 0 {
 		return 0
 	}
-	if grChain(nodes, attrs, text, el, chain) == 0 {
+	if GrChain(nodes, attrs, text, el, chain) == 0 {
 		return 0
 	}
 	var units *port.Bytes = port.NewBytes()
 	var method *port.Bytes = port.NewBytes()
 	var transform *port.Bytes = port.NewBytes()
-	grAttr(nodes, attrs, text, chain, svgdata.SnGradientUnits(), units)
+	GrAttr(nodes, attrs, text, chain, svgdata.SnGradientUnits(), units)
 	if svgdata.SdBlobIs(port.BytesBlob(units), 0, port.BytesLen(units), svgdata.SnUserSpaceOnUse()) == 1 {
 		user = 1
 	}
-	grAttr(nodes, attrs, text, chain, svgdata.SnSpreadMethod(), method)
+	GrAttr(nodes, attrs, text, chain, svgdata.SnSpreadMethod(), method)
 	if svgdata.SdBlobIs(port.BytesBlob(method), 0, port.BytesLen(method), svgdata.SnRepeat()) == 1 {
 		spread = 1
 	}
 	if svgdata.SdBlobIs(port.BytesBlob(method), 0, port.BytesLen(method), svgdata.SnReflect()) == 1 {
 		spread = 2
 	}
-	grAttr(nodes, attrs, text, chain, svgdata.SnGradientTransform(), transform)
+	GrAttr(nodes, attrs, text, chain, svgdata.SnGradientTransform(), transform)
 	if svgparse.SvTransform(port.BytesBlob(transform), matrix) == 0 {
 		return 0
 	}
@@ -288,22 +288,22 @@ func GrResolve(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *p
 	port.CellsPush(out, 2+radial)
 	port.CellsPush(out, spread)
 	if radial == 0 {
-		port.CellsPush(out, grLength(nodes, attrs, text, chain, svgdata.SnX1(), bx, 0))
-		port.CellsPush(out, grLength(nodes, attrs, text, chain, svgdata.SnY1(), by, 0))
-		port.CellsPush(out, grLength(nodes, attrs, text, chain, svgdata.SnX2(), bx, bx))
-		port.CellsPush(out, grLength(nodes, attrs, text, chain, svgdata.SnY2(), by, 0))
+		port.CellsPush(out, GrLength(nodes, attrs, text, chain, svgdata.SnX1(), bx, 0))
+		port.CellsPush(out, GrLength(nodes, attrs, text, chain, svgdata.SnY1(), by, 0))
+		port.CellsPush(out, GrLength(nodes, attrs, text, chain, svgdata.SnX2(), bx, bx))
+		port.CellsPush(out, GrLength(nodes, attrs, text, chain, svgdata.SnY2(), by, 0))
 		port.CellsPush(out, 0)
 		port.CellsPush(out, 0)
 	} else {
-		var cx int32 = grLength(nodes, attrs, text, chain, svgdata.SnCx(), bx, bx/2)
-		var cy int32 = grLength(nodes, attrs, text, chain, svgdata.SnCy(), by, by/2)
-		var radius int32 = grLength(nodes, attrs, text, chain, svgdata.SnR(), svgparse.SvDiagonal(bx, by), svgparse.SvDiagonal(bx, by)/2)
+		var cx int32 = GrLength(nodes, attrs, text, chain, svgdata.SnCx(), bx, bx/2)
+		var cy int32 = GrLength(nodes, attrs, text, chain, svgdata.SnCy(), by, by/2)
+		var radius int32 = GrLength(nodes, attrs, text, chain, svgdata.SnR(), svgparse.SvDiagonal(bx, by), svgparse.SvDiagonal(bx, by)/2)
 		if radius <= 0 {
 			return 0
 		}
-		port.CellsPush(out, grLength(nodes, attrs, text, chain, svgdata.SnFx(), bx, cx))
-		port.CellsPush(out, grLength(nodes, attrs, text, chain, svgdata.SnFy(), by, cy))
-		port.CellsPush(out, grLength(nodes, attrs, text, chain, svgdata.SnFr(), svgparse.SvDiagonal(bx, by), 0))
+		port.CellsPush(out, GrLength(nodes, attrs, text, chain, svgdata.SnFx(), bx, cx))
+		port.CellsPush(out, GrLength(nodes, attrs, text, chain, svgdata.SnFy(), by, cy))
+		port.CellsPush(out, GrLength(nodes, attrs, text, chain, svgdata.SnFr(), svgparse.SvDiagonal(bx, by), 0))
 		port.CellsPush(out, cx)
 		port.CellsPush(out, cy)
 		port.CellsPush(out, radius)

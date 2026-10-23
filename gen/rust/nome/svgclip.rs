@@ -116,7 +116,7 @@ pub(crate) fn sc_tape_bounds(tape: &mut crate::port::Cells, upstream: &mut crate
             skip -= 1;
         }
         if skip == 0 {
-            if (op == 10) || ((op == 11) || (op == 17)) {
+            if (op == 30) || ((op == 10) || ((op == 11) || (op == 17))) {
                 let path: &mut crate::port::Cells = &mut crate::port::Cells::new();
                 let r#box: &mut crate::port::Cells = &mut crate::port::Cells::new();
                 let mut start: i32 = at + 5;
@@ -125,11 +125,11 @@ pub(crate) fn sc_tape_bounds(tape: &mut crate::port::Cells, upstream: &mut crate
                 if op == 11 {
                     start = at + 10 + dl_arg(tape, at, 7);
                 }
-                if op == 17 {
+                if (op == 30) || (op == 17) {
                     start = at + 4;
                 }
                 n = (at + 2 + dl_len(tape, at)) - start;
-                if op == 17 {
+                if (op == 30) || (op == 17) {
                     n = dl_arg(tape, at, 1);
                 }
                 while p < n {

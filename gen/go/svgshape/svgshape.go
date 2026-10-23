@@ -140,3 +140,18 @@ func ShShape(styles *port.Cells, values *port.Cells, nodes *port.Cells, attrs *p
 	}
 	return 1
 }
+
+func ShResourceEllipse(styles *port.Cells, values *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, vw int32, vh int32, tolerance int32, path *port.Cells) int32 {
+	if (SgName(nodes, text, el, svgdata.SnCircle()) == 0) && (SgName(nodes, text, el, svgdata.SnEllipse()) == 0) {
+		return 0
+	}
+	var cx int32 = svgstyle.SsLength(styles, values, nodes, attrs, text, el, svgdata.SnCx(), vw, 0)
+	var cy int32 = svgstyle.SsLength(styles, values, nodes, attrs, text, el, svgdata.SnCy(), vh, 0)
+	var rx int32 = svgstyle.SsLength(styles, values, nodes, attrs, text, el, svgdata.SnRx(), vw, 0)
+	var ry int32 = svgstyle.SsLength(styles, values, nodes, attrs, text, el, svgdata.SnRy(), vh, 0)
+	if SgName(nodes, text, el, svgdata.SnCircle()) == 1 {
+		rx = svgstyle.SsLength(styles, values, nodes, attrs, text, el, svgdata.SnR(), svgparse.SvDiagonal(vw, vh), 0)
+		ry = rx
+	}
+	return svggeom.VgEllipse(path, cx, cy, rx, ry, tolerance)
+}

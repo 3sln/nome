@@ -78,7 +78,7 @@
   (while (< i 6)
    (do (if (< i 4) (pw-real out (cells-at tape (+ record 8 i)) 16)
          (pg-number out (cells-at tape (+ record 8 i)))) (pg-word out 1) (set i (+ i 1))))) (pg-word out 16) (return 0))
-(defn ^I32 pg-path [^Cells tape ^I32 from ^I32 count ^:mut ^Cells out]
+(defn ^:pub ^I32 pg-path [^Cells tape ^I32 from ^I32 count ^:mut ^Cells out]
  (let [^:mut ^I32 at from ^I32 end (+ from count)]
   (while (< at end)
    (let [^I32 op (cells-at tape at) ^I32 n (cells-at tape (+ at 1)) ^:mut ^I32 i 0]

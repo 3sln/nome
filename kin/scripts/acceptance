@@ -396,6 +396,9 @@ def main():
                 assert source.is_relative_to(CORPUS/'manual') and source.is_file(), 'missing independent reference'
                 assert ref['sha256']==hashlib.sha256(source.read_bytes()).hexdigest(), 'manual reference changed: regenerate explicitly'
                 assert ref['source']==d['manual_reference'], 'wrong independent reference'
+                if 'source_sha256' in ref:
+                    assert ref['source_sha256']==hashlib.sha256((CORPUS/(d['id']+'.html')).read_bytes()).hexdigest(), 'normalization source changed'
+                    assert ref['normalizer_sha256']==hashlib.sha256((REPO/'kin/scripts/svgpattern-oracle.mjs').read_bytes()).hexdigest(), 'normalizer changed: regenerate explicitly'
     if args.verify:
         references=json.loads(REFERENCE.read_text())
         assert references['fingerprints']==fingerprint(),'inputs changed: regenerate Chrome reference explicitly'

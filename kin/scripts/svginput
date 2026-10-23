@@ -13,7 +13,7 @@ work=Path(temp.name) if temp else args.output.resolve();work.mkdir(parents=True,
 manifest=json.loads((api['CORPUS']/'manifest.json').read_text())
 reference=json.loads(api['REFERENCE'].read_text());api['lint'](manifest)
 assert shutil.which('curl'),'HTTP fixture checks require curl'
-server=api['FixtureServer'](['svginput/inline-layout.html','svginput/consumer-layout.html','svginput/nested-images.html','svginput/gradients.html','svginput/compositing.html','svginput/compositing-oracle.html','svginput/text.html','svginput/text-oracle.html'])
+server=api['FixtureServer'](['svginput/inline-layout.html','svginput/consumer-layout.html','svginput/nested-images.html','svginput/gradients.html','svginput/compositing.html','svginput/compositing-oracle.html','svginput/text.html','svginput/text-oracle.html','svginput/patterns-markers.html'])
 served=[]
 class Recording(server.http.RequestHandlerClass):
     def do_GET(self):
@@ -23,7 +23,7 @@ os.environ['NOME_SVG_HTTP']='1';os.environ['NOME_SVG_CACHE_TEST']='1'
 # Functions loaded through runpy keep their original globals dictionary.
 api['nome_pdf'].__globals__['BASE_URL']=server.origin
 try:
-    for name,forms,invocations in [('invoice-svg-logo',1,1),('invoice-svg-sprites',2,4),('invoice-inline-svg',1,1),('shipping-svg-code',1,1),('svg-image-contexts',None,None),('report-svg-gradients',1,1),('svg-compositing-tagged',None,None),('report-svg-chart',1,1)]:
+    for name,forms,invocations in [('invoice-svg-logo',1,1),('invoice-svg-sprites',2,4),('invoice-inline-svg',1,1),('shipping-svg-code',1,1),('svg-image-contexts',None,None),('report-svg-gradients',1,1),('svg-compositing-tagged',None,None),('report-svg-chart',1,1),('svg-patterns-diagram',None,None)]:
         start=len(served)
         document=next(d for d in manifest['documents'] if d['id']==name)
         folder=work/name;folder.mkdir(exist_ok=True);first=None
@@ -37,6 +37,7 @@ try:
         actual_forms=len(re.findall(rb'/Subtype\s+/Form\b',plain));actual_do=len(re.findall(rb'\sDo\s',plain))
         if forms is not None:assert actual_forms==forms,'wrong SVG Form reuse count'
         elif name=='svg-image-contexts':assert actual_forms>=2 and b'/PatternType 1' in plain,'vector image consumers or tiling pattern missing'
+        elif name=='svg-patterns-diagram':assert actual_forms==3 and b'/PatternType 1' in plain and re.search(rb'\sc\s',plain),'pattern cell or marker Form missing'
         else:assert actual_forms>=2 and b'/S /Transparency' in plain and b'/SMask' in plain and b'/S /Alpha' in plain,'SVG opacity or clip union missing'
         if invocations is not None:assert actual_do==invocations,'wrong Form invocation count'
         for operator in ((rb'\sm\s',rb'\sl\s') if name in ('report-svg-gradients','report-svg-chart') else (rb'\sm\s',rb'\sl\s',rb'\sf\s')):
@@ -50,13 +51,22 @@ try:
                 'rasters':api['raster'](folder/'go.pdf',folder/'actual',manifest['raster']),
                 'regions':api['regions'](folder/'go.pdf',folder/'actual',document)}
         expected=reference['documents'][name]
+        if 'manual_reference' in document:
+            original_expected=expected
+            manual=json.loads(api['MANUAL_REFERENCE'].read_text())['documents'][name]
+            assert hashlib.sha256((api['CORPUS']/manual['source']).read_bytes()).hexdigest()==manual['sha256']
+            assert hashlib.sha256((api['CORPUS']/(name+'.html')).read_bytes()).hexdigest()==manual['source_sha256']
+            assert hashlib.sha256(Path('kin/scripts/svgpattern-oracle.mjs').read_bytes()).hexdigest()==manual['normalizer_sha256']
+            expected=manual['expected']
         result=api['compare'](actual,expected,manifest['raster'],manifest['max_text_diff'])
         failures,scores=api['compare_regions'](actual['regions'],expected['regions'],document)
         result['failures']+=failures;result['regions']=scores
+        if 'manual_reference' in document:
+            result['original_chrome_regions']=api['compare_regions'](actual['regions'],original_expected['regions'],document)[1]
         (folder/'results.json').write_text(json.dumps(result,indent=2)+'\n')
         assert not result['failures'],result
         asset='/assets/svg/'+{'invoice-svg-logo':'logo.svg','invoice-svg-sprites':'sprite.svg','shipping-svg-code':'barcode.svg','svg-image-contexts':'logo.svg'}.get(name,'sprite.svg')
-        if name not in ('invoice-inline-svg','report-svg-gradients','svg-compositing-tagged','report-svg-chart'):assert served[start:].count(asset)>=16,'missing loopback HTTP or warm/reordered jobs'
+        if name not in ('invoice-inline-svg','report-svg-gradients','svg-compositing-tagged','report-svg-chart','svg-patterns-diagram'):assert served[start:].count(asset)>=16,'missing loopback HTTP or warm/reordered jobs'
         print(f'  PASS {name}: four identical PDFs, {actual_forms} Form(s), {actual_do} Do, zero Image XObjects; Chrome whole page + RGB; warm/reordered engine and loopback HTTP',flush=True)
         print('  scores:',result,flush=True)
     layout=json.loads((api['CORPUS']/'svginput/inline-layout-reference.json').read_text())
@@ -80,10 +90,11 @@ try:
     (folder/'results.json').write_text(json.dumps(result,indent=2)+'\n')
     assert not result['failures'],result
     print('  PASS inline layout: four identical vector PDFs; pinned Chrome sizing, nested viewports, baseline, vertical-align and visible overflow',result,flush=True)
-    for extra in ('consumer-layout','nested-images','gradients','compositing','text'):
+    for extra in ('consumer-layout','nested-images','gradients','compositing','text','patterns-markers'):
         layout=json.loads((api['CORPUS']/('svginput/'+extra+'-reference.json')).read_text())
-        assert layout['chrome']==manifest['chrome'],'supplementary Chrome pin'
+        assert (layout['chrome'].split()[-1]==manifest['chrome'].split()[-1] if extra=='patterns-markers' else layout['chrome']==manifest['chrome']),'supplementary Chrome pin'
         document=layout['spec']
+        if extra=='patterns-markers':assert hashlib.sha256(Path('kin/scripts/svgpattern-oracle.mjs').read_bytes()).hexdigest()==layout['normalizer_sha256'],'normalizer changed: regenerate explicitly'
         assert hashlib.sha256((api['CORPUS']/(document['id']+'.html')).read_bytes()).hexdigest()==layout['sha256']
         for path,digest in layout['resources'].items():
             assert hashlib.sha256((api['CORPUS']/path).read_bytes()).hexdigest()==digest,'supplementary resource changed '+path
@@ -95,7 +106,9 @@ try:
             api['run'](['qpdf','--check',pdf])
         qdf=folder/'operators.pdf';api['run'](['qpdf','--qdf','--object-streams=disable',folder/'go.pdf',qdf]);plain=qdf.read_bytes()
         image_count=len(re.findall(rb'/Subtype\s+/Image\b',plain))
-        assert image_count==(2 if extra=='nested-images' else 0),'unexpected rasterization or raster duplication'
+        assert image_count==(2 if extra=='nested-images' else (1 if extra=='patterns-markers' else 0)),'unexpected rasterization or raster duplication'
+        if extra=='patterns-markers':
+            assert b'/PatternType 1' in plain and b'/ShadingType 2' in plain and b'/Cell Do' in plain,'nested vector pattern resources missing'
         if extra=='compositing':
             assert b'/I true' in plain and b'/CS /DeviceRGB' in plain and b'/SMask' in plain and b'/S /Alpha' in plain and b'/CA' in plain
         if extra=='gradients':
@@ -103,14 +116,14 @@ try:
             assert b'/SMask' in plain and b'/Image' not in plain, 'gradient alpha or vector proof missing'
         if extra=='consumer-layout':assert b'/PatternType 1' in plain,'background lattice lost'
         actual={'pages':api['page_count'](folder/'go.pdf'),'words':api['pdf_words'](folder/'go.pdf'),
-                'rasters':api['raster'](folder/'go.pdf',folder/'actual',manifest['raster']),
+                'rasters':api['raster'](folder/'go.pdf',folder/'actual',document.get('raster',manifest['raster'])),
                 'regions':api['regions'](folder/'go.pdf',folder/'actual',document)}
-        result=api['compare'](actual,layout,manifest['raster'],0)
+        result=api['compare'](actual,layout,document.get('raster',manifest['raster']),0)
         failures,scores=api['compare_regions'](actual['regions'],layout['regions'],document)
         result['failures']+=failures;result['regions']=scores
         (folder/'results.json').write_text(json.dumps(result,indent=2)+'\n')
         assert not result['failures'],result
-        print('  PASS '+extra+': four identical PDFs, '+str(image_count)+' original raster image XObjects; vector SVG Forms; pinned whole-page and 288-dpi RGB',result,flush=True)
+        print('  PASS '+extra+': four identical PDFs, '+str(image_count)+' original raster image XObjects; vector SVG Forms; pinned whole-page and independent RGB regions',result,flush=True)
     synthetic=work/'aliases.html'
     synthetic.write_text('<style>@page{size:300px 200px;margin:0}body{margin:0}img{display:block;width:80px;height:40px}</style>'+''.join('<img src="assets/svg/logo.svg?alias='+str(i)+'">' for i in range(3)))
     expected=None

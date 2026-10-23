@@ -46,6 +46,15 @@ for name,part,level,ua in [('ua',0,0,1),('2a',2,2,0),('2a-ua',2,2,1),('2b',2,0,0
  for stream in re.finditer(rb'(?s)(\d+ \d+ obj\s*<<.*?endobj)',raw):
   obj=stream.group(1)
   if b'/Subtype /Form' in obj:assert b'/MCID' not in obj
+pattern_source=work/'patterns.html'
+pattern_source.write_text(frame+'<svg width="600" height="160" aria-label="Patterned route"><defs><linearGradient id="g"><stop stop-color="red" stop-opacity=".4"/><stop offset="1" stop-color="blue"/></linearGradient><pattern id="p" width="24" height="24" patternUnits="userSpaceOnUse"><rect width="12" height="12" fill="url(#g)"/></pattern><marker id="a" viewBox="0 0 10 10" markerWidth="5" markerHeight="5" refX="9" refY="5" orient="auto"><path d="M0 0L10 5 0 10Z" fill="context-stroke"/></marker></defs><rect width="600" height="160" fill="url(#p)"/><text x="20" y="80" font-family="Acceptance" font-size="40" fill="url(#p)">Tile</text><path d="M20 140Q300 0 560 140" fill="none" stroke="blue" stroke-width="6" marker-end="url(#a)"/></svg><p>Pattern ownership</p></body></html>')
+for name,part,level,ua in [('ua',0,0,1),('2a',2,2,0),('2a-ua',2,2,1),('2b',2,0,0)]:
+ pdf=render(pattern_source,'patterns-'+name,profile(part,level,ua),complete=name!='2b')
+ raw=qdf(pdf)
+ assert b'/PatternType 1' in raw and b'/ShadingType 2' in raw and b'/SMask' in raw and b'/Subtype /Image' not in raw
+ for stream in re.finditer(rb'(?s)(\d+ \d+ obj\s*<<.*?endobj)',raw):
+  obj=stream.group(1)
+  if b'/Subtype /Form' in obj or b'/PatternType 1' in obj:assert b'/MCID' not in obj
 shape='<rect width="80" height="40" fill="blue"/>'
 shared=work/'shared.html';shared.write_text(frame+'<svg width="80" height="40" aria-label="First">'+shape+'</svg><svg width="80" height="40" aria-label="Second">'+shape+'</svg><svg width="80" height="40" role="presentation">'+shape+'</svg><svg width="80" height="40"><title>Title fallback 🧭</title>'+shape+'</svg><p>Ownership probes</p></body></html>')
 pdf=render(shared,'shared',profile(2,2,1));raw=qdf(pdf)
@@ -57,7 +66,7 @@ decorative='data:image/svg+xml,'+urllib.parse.quote('<svg xmlns="http://www.w3.o
 external=work/'external.html';external.write_text(frame+'<img alt="Embedding" src="'+normal+'"><img src="'+normal+'"><img src="'+decorative+'"><p>Ownership probes</p></body></html>')
 pdf=render(external,'external',profile(2,2,1));raw=qdf(pdf);assert len(re.findall(rb'/S /Figure\b',raw))==2
 opaque=work/'opaque.html';opaque.write_text(frame+'<svg width="80" height="40" aria-label="Opaque">'+shape+'</svg><p>Ownership probes</p></body></html>')
-for label,source,want in [('transparency',main,'PDF/A-1 forbids transparency'),('opaque',opaque,'CIDSet inventory')]:
+for label,source,want in [('transparency',main,'PDF/A-1 forbids transparency'),('patterns',pattern_source,'PDF/A-1 forbids transparency'),('opaque',opaque,'CIDSet inventory')]:
  for host in hosts:
   binary=a.drivers/('render-java' if host=='java' else 'driver-'+host);r=run([binary,'--stage=render','--base=https://svg-profile.test/','--root='+str(corpus),source],profile(1,0,0),ok=False)
   assert r.returncode!=0 and want in (r.stdout+r.stderr).decode(errors='replace'),(label,host,r.returncode,r.stderr[-1000:])

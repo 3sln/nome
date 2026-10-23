@@ -1,0 +1,42 @@
+#!/usr/bin/env python3
+"""Explicit vector-pattern reference capture; preserves original Chrome metrics."""
+import runpy,json,tempfile,hashlib,os
+from pathlib import Path
+import argparse
+p=argparse.ArgumentParser(description=__doc__);p.add_argument('--regenerate',action='store_true',required=True);p.parse_args()
+api=runpy.run_path('kin/scripts/acceptance',run_name='s9_norm');api['disk_check']();root=api['CORPUS'];m=json.loads((root/'manifest.json').read_text());main=next(d for d in m['documents'] if d['id']=='svg-patterns-diagram')
+names=['user-space','object-content','user-transform','object-transform','viewbox-meet','viewbox-slice','viewbox-none','nested-paint','vertices','curves-arcs','close-and-angle','clip-context']
+spec={'id':'svginput/patterns-markers','regions':[{'id':n,'page':1,'x':(i%4)*200+4,'y':(i//4)*144+4,'width':192,'height':136,'dpi':(2304 if i==2 else (1152 if i<8 else 288)),'max_mae':.012,'max_ink_diff':.12} for i,n in enumerate(names)]}
+spec['raster']={'dpi':576,'tile':24,'max_mae':.012,'max_ink_diff':.15,'max_size_delta_px':1}
+pairs=[(main,640,480,'manual/svg-patterns-diagram.html'),(spec,800,480,'svginput/patterns-markers-oracle.html')]
+proof={}
+with tempfile.TemporaryDirectory(prefix='nome-s9-normalize-') as td:
+ work=Path(td);server=api['FixtureServer'](['svginput/patterns-markers.html']);c=api['Chrome'](work,server.origin)
+ try:
+  assert c.version.split()[-1]==m['chrome'].split()[-1]
+  for d,w,h,dest in pairs:
+   api['disk_check']()
+   limits={'width':w,'height':h,'regions':d['regions']}
+   result=api['run'](['node','kin/scripts/svgpattern-oracle.mjs',c.endpoint,server.origin+'/'+d['id']+'.html',root/dest,json.dumps(limits)]).decode()
+
+   if dest.startswith('manual/'):
+    path=root/dest;html=path.read_text().replace('url(fonts/','url(../fonts/').replace('url(assets/','url(../assets/');path.write_text(html)
+   proof[d['id']]=json.loads(result);print(d['id'],result,flush=True)
+ finally:c.close();server.close()
+with tempfile.TemporaryDirectory(prefix='nome-s9-oracle-print-') as td:
+ work=Path(td);server=api['FixtureServer'](['svginput/patterns-markers.html','svginput/patterns-markers-oracle.html']);c=api['Chrome'](work,server.origin)
+ try:
+  for d,w,h,dest in pairs:
+   api['disk_check']()
+   pdf=work/(d['id'].split('/')[-1]+'.pdf');source=root/dest;c.render({'id':dest[:-5]},pdf)
+   expected={'pages':api['page_count'](pdf),'words':api['pdf_words'](pdf),'rasters':api['raster'](pdf,work/('raster-'+str(w)),d.get('raster',m['raster'])),'regions':api['regions'](pdf,work/('raster-'+str(w)),d)}
+   if d is main:
+    path=root/'manual-reference.json';refs=json.loads(path.read_text());refs['documents'][d['id']]={'source':dest,'sha256':hashlib.sha256(source.read_bytes()).hexdigest(),'renderer':c.version,'source_sha256':hashlib.sha256((root/(d['id']+'.html')).read_bytes()).hexdigest(),'normalizer_sha256':hashlib.sha256(Path('kin/scripts/svgpattern-oracle.mjs').read_bytes()).hexdigest(),'proof':proof[d['id']],'expected':expected};path.write_text(json.dumps(refs,separators=(',',':'))+'\n')
+   else:
+    source=root/(d['id']+'.html');resources=api['resource_closure'](source)|api['resource_closure'](root/dest)
+    result={'chrome':c.version,'sha256':hashlib.sha256(source.read_bytes()).hexdigest(),'spec':d,'word_source':d['id'],'oracle':dest,'proof':proof[d['id']],'normalizer_sha256':hashlib.sha256(Path('kin/scripts/svgpattern-oracle.mjs').read_bytes()).hexdigest(),'resources':{os.path.relpath(p,root):hashlib.sha256(p.read_bytes()).hexdigest() for p in resources},**expected}
+    (root/(d['id']+'-reference.json')).write_text(json.dumps(result,separators=(',',':'))+'\n')
+ finally:c.close();server.close()
+main['manual_reference']='manual/svg-patterns-diagram.html';main['oracle_gap']='svg-pattern-rasterization'
+m['oracle_gaps']['svg-pattern-rasterization']={'reason':'Chrome 155 print rasterizes SVG patterns at 72 dpi. A vector expansion of the same cells is checked against live browser pixels before printing; original metrics remain recorded.','spec':'docs/research/svg-mathml.md'}
+(root/'manifest.json').write_text(json.dumps(m,indent=2)+'\n')

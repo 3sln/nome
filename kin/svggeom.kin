@@ -3,11 +3,11 @@
 ;; Subdivision bisects normalized unit-circle directions with integer sqrt.
 ;; The cubic is the tangent-intersection construction k=4/3 tan(sweep/4).
 (ns nome.svggeom
-  (:require [nome.lang :refer [I32 I64 Cells i32 i64]]
-            [nome.port :refer [cells-at cells-len cells-set cells-drop]]
+  (:require [nome.lang :refer [I32 I64 Cells i32 i64 new-cells]]
+            [nome.port :refer [cells-at cells-len cells-set cells-drop cells-push]]
             [nome.lu :refer [lu-root]]
             [nome.vectorpath :refer [vp-limit vp-error vp-narrow vp-div vp-add
-                                      vp-line vp-cubic]]
+                                      vp-line vp-cubic vp-move vp-close]]
             [kin.lang :refer [defn return let set while if do comment
                               + - * quot rem < > <= >= == != and or]]))
 (defn ^:pub ^I32 vg-one [] (return 268435456))
@@ -211,3 +211,66 @@
       (if (> end mark)
         (do (cells-set p (- end 2) ex) (cells-set p (- end 1) ey))))
     (return 1)))
+
+;; Exact-center axis ellipses for resource viewports whose local output budget
+;; is smaller than the general endpoint-arc center bound. Endpoint directions
+;; start cardinal/exact. Half-angle sine/cosine are |a-b|/2 and |a+b|/2, avoiding
+;; the cancellation in sqrt(1-dot) for tiny subdivisions. At depth <=16,
+;; direction normalization and tangent-control arithmetic stay within 4096
+;; Q28 units; final axis mapping contributes <3/4 of a path unit in Euclidean
+;; distance. Convex cubic control interpolation preserves that numerical bound.
+(defn ^I32 vg-section-stable [^:mut ^Cells p ^I32 cx ^I32 cy ^I32 rx ^I32 ry
+                       ^I32 co ^I32 si ^I32 ax ^I32 ay ^I32 bx ^I32 by
+                       ^I32 sweep ^I32 large ^I32 radius ^I32 numeric
+                       ^I32 tolerance ^I32 depth]
+  (if (> depth 16) (return 0))
+  (if (> (cells-len p) 32768) (return 0))
+  (let [^:mut ^I32 dot (vg-round (+ (* (i64 ax) (i64 bx)) (* (i64 ay) (i64 by))) (i64 268435456))
+        ^:mut ^I32 sx (+ ax bx) ^:mut ^I32 sy (+ ay by)]
+    (if (> dot (vg-one)) (set dot (vg-one)))
+    (if (< dot (- 0 (vg-one))) (set dot (- 0 (vg-one))))
+    (let [^I32 norm (lu-root (+ (* (i64 sx) (i64 sx)) (* (i64 sy) (i64 sy))))]
+      (if (== norm 0)
+        (do (set sx (* (- 0 ay) sweep)) (set sy (* ax sweep)))
+        (do (set sx (vg-round (* (i64 sx) (i64 268435456)) (i64 norm)))
+            (set sy (vg-round (* (i64 sy) (i64 268435456)) (i64 norm)))
+            (if (== large 1) (do (set sx (- 0 sx)) (set sy (- 0 sy)))))))
+    (let [^:mut ^I32 c (quot (lu-root (+ (* (i64 (+ ax bx)) (i64 (+ ax bx))) (* (i64 (+ ay by)) (i64 (+ ay by))))) 2)]
+      (if (> c (vg-one)) (set c (vg-one)))
+      (let [^I32 bound (vg-error-bound radius c numeric)]
+      (if (or (== large 1) (or (< dot 0) (> bound tolerance)))
+        (do (if (== (vg-section-stable p cx cy rx ry co si ax ay sx sy sweep 0 radius numeric tolerance (+ depth 1)) 0) (return 0))
+            (return (vg-section-stable p cx cy rx ry co si sx sy bx by sweep 0 radius numeric tolerance (+ depth 1)))))
+      (let [^I64 cross (- (* (i64 ax) (i64 by)) (* (i64 ay) (i64 bx)))
+            ^I32 sinhalf (quot (lu-root (+ (* (i64 (- ax bx)) (i64 (- ax bx))) (* (i64 (- ay by)) (i64 (- ay by))))) 2)
+            ^I32 k (vg-round (* (i64 4) (* (i64 sinhalf) (i64 268435456))) (* (i64 3) (+ (i64 268435456) (i64 c))))
+            ^:mut ^I32 signedk k]
+        (if (< cross (i64 0)) (set signedk (- 0 signedk)))
+        (let [^I32 au (- ax (vg-product signedk ay))
+              ^I32 av (+ ay (vg-product signedk ax))
+              ^I32 bu (+ bx (vg-product signedk by))
+              ^I32 bv (- by (vg-product signedk bx))
+              ^I32 x1 (vg-map cx rx ry co si au av)
+              ^I32 y1 (vg-map cy rx ry si (- 0 co) au av)
+              ^I32 x2 (vg-map cx rx ry co si bu bv)
+              ^I32 y2 (vg-map cy rx ry si (- 0 co) bu bv)
+              ^I32 ex (vg-map cx rx ry co si bx by)
+              ^I32 ey (vg-map cy rx ry si (- 0 co) bx by)]
+          (if (or (== x1 (vp-error)) (== y1 (vp-error))) (return 0))
+          (if (or (== x2 (vp-error)) (== y2 (vp-error))) (return 0))
+          (if (or (== ex (vp-error)) (== ey (vp-error))) (return 0))
+          (return (vp-cubic p x1 y1 x2 y2 ex ey))))))))
+
+(defn ^:pub ^I32 vg-ellipse [^:mut ^Cells out ^I32 cx ^I32 cy ^I32 rx ^I32 ry ^I32 tolerance]
+ (if (or (or (<= rx 0) (<= ry 0)) (or (< tolerance 1) (> tolerance (vp-limit)))) (return 0))
+ (let [^Cells path (new-cells) ^:mut ^I32 radius rx ^:mut ^I32 i 0]
+  (if (> ry radius) (set radius ry))
+  (let [^I32 numeric (vp-narrow (quot (+ (+ (* (i64 radius) (i64 4096)) (i64 201326592)) (i64 268435455)) (i64 268435456)))]
+   (if (> numeric tolerance) (return 0))
+   (if (or (== (vp-narrow (+ (i64 cx) (i64 rx))) (vp-error)) (== (vp-narrow (- (i64 cx) (i64 rx))) (vp-error))) (return 0))
+   (if (or (== (vp-narrow (+ (i64 cy) (i64 ry))) (vp-error)) (== (vp-narrow (- (i64 cy) (i64 ry))) (vp-error))) (return 0))
+   (vp-move path (+ cx rx) cy)
+   (if (== (vg-section-stable path cx cy rx ry (vg-one) 0 (vg-one) 0 (- 0 (vg-one)) 0 1 0 radius numeric tolerance 0) 0) (return 0))
+   (if (== (vg-section-stable path cx cy rx ry (vg-one) 0 (- 0 (vg-one)) 0 (vg-one) 0 1 0 radius numeric tolerance 0) 0) (return 0))
+   (vp-close path) (cells-drop out 0)
+   (while (< i (cells-len path)) (do (cells-push out (cells-at path i)) (set i (+ i 1)))))) (return 1))

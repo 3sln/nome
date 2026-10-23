@@ -267,7 +267,7 @@ public static class Pdfgradient {
         PgWord(@out, 16);
         return 0;
     }
-    internal static int PgPath(nome.Port.Cells tape, int from, int count, nome.Port.Cells @out) {
+    public static int PgPath(nome.Port.Cells tape, int from, int count, nome.Port.Cells @out) {
         int at = from;
         int end = from + count;
         while (at < end) {

@@ -55,15 +55,22 @@ public final class Svghints {
         int header = 0;
         while (el < Dom.nodeCount(nodes)) {
             if ((Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkElement()) && (Dom.nodeAt(nodes, el, Dom.nfNs()) == 2)) {
-                int p = 0;
+                int p = -1;
                 while (p < Svgstyle.ssStride()) {
-                    int word = Svgstyle.ssProp(p);
+                    int word = Svgdata.snMarker();
                     nome.Port.Bytes value = nome.Port.newBytes();
+                    int decodedProp = p;
+                    if (p >= 0) {
+                        word = Svgstyle.ssProp(p);
+                    } else {
+                        decodedProp = 45;
+                    }
                     if (p == 41) {
                         word = Svgdata.snWhiteSpace();
                     }
-                    if (Svgdata.sdAttr(nodes, attrs, text, el, word, 0, value) == 1) {
-                        if (Svgstyle.ssDecode(nome.Port.bytesBlob(value), p, 0, nome.Port.newCells()) != Vectorpath.vpError()) {
+                    int found = Svgdata.sdAttr(nodes, attrs, text, el, word, 0, value);
+                    if (found == 1) {
+                        if (Svgstyle.ssDecode(nome.Port.bytesBlob(value), decodedProp, 0, nome.Port.newCells()) != Vectorpath.vpError()) {
                             if (header == 0) {
                                 shFrag(out, 0);
                                 header = 1;

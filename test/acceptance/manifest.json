@@ -961,7 +961,9 @@
           "max_mae": 0.025,
           "max_ink_diff": 0.2
         }
-      ]
+      ],
+      "manual_reference": "manual/svg-patterns-diagram.html",
+      "oracle_gap": "svg-pattern-rasterization"
     },
     {
       "id": "report-math-inline",
@@ -1053,6 +1055,10 @@
     "gcpm-footnotes": {
       "reason": "Chrome 155 does not implement float:footnote or footnote pseudo-elements. Nome production integration is separately triaged.",
       "spec": "test/running/css-gcpm-3.html"
+    },
+    "svg-pattern-rasterization": {
+      "reason": "Chrome 155 print rasterizes SVG patterns at 72 dpi. A vector expansion of the same cells is checked against live browser pixels before printing; original metrics remain recorded.",
+      "spec": "docs/research/svg-mathml.md"
     }
   },
   "chrome": "Google Chrome 155.0.8059.85",

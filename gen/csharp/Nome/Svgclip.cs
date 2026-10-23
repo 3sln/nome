@@ -108,7 +108,7 @@ public static class Svgclip {
                 skip -= 1;
             }
             if (skip == 0) {
-                if ((op == 10) || ((op == 11) || (op == 17))) {
+                if ((op == 30) || ((op == 10) || ((op == 11) || (op == 17)))) {
                     nome.Port.Cells path = nome.Port.NewCells();
                     nome.Port.Cells box = nome.Port.NewCells();
                     int start = at + 5;
@@ -117,11 +117,11 @@ public static class Svgclip {
                     if (op == 11) {
                         start = at + 10 + Displaylist.DlArg(tape, at, 7);
                     }
-                    if (op == 17) {
+                    if ((op == 30) || (op == 17)) {
                         start = at + 4;
                     }
                     n = (at + 2 + Displaylist.DlLen(tape, at)) - start;
-                    if (op == 17) {
+                    if ((op == 30) || (op == 17)) {
                         n = Displaylist.DlArg(tape, at, 1);
                     }
                     while (p < n) {

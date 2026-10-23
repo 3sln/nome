@@ -1,0 +1,91 @@
+;; Projection-time pattern templates and cell maps. Coordinates are 1/1024px;
+;; linear coefficients Q16. Pattern transform operates after the units map.
+(ns nome.svgpattern
+ (:require [nome.lang :refer [I32 I64 i64 Blob Bytes Cells new-bytes new-cells bytes-blob bytes-len bytes-push]]
+           [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop]]
+           [nome.dom :refer [node-at nf-first nf-next nf-kind nf-ns nk-element]]
+           [nome.svgdata :refer [sd-blob-is sd-keyword sd-attr sn-pattern sn-pattern-units sn-pattern-content-units sn-pattern-transform sn-user-space-on-use sn-object-bounding-box sn-view-box sn-preserve-aspect-ratio sn-x sn-y sn-width sn-height sn-title sn-desc]]
+           [nome.svgshape :refer [sg-name]]
+           [nome.svggradient :refer [gr-find gr-chain gr-attr gr-length]]
+           [nome.svgparse :refer [sv-transform sv-matrix sv-numbers sv-aspect]]
+           [nome.vectorbounds :refer [vb-bounds]]
+           [nome.vectorpath :refer [vp-error vp-div vp-mul vp-add vp-compose]]
+           [kin.lang :refer [defn return let set while if do + - * quot rem < > <= >= == != and or]]))
+(defn ^:pub ^I32 pn-fit [^Cells box ^I32 align ^I32 w ^I32 h ^:mut ^Cells matrix]
+ (if (or (<= (cells-at box 2) 0) (<= (cells-at box 3) 0)) (return 0))
+ (let [^I32 bw (cells-at box 2) ^I32 bh (cells-at box 3)
+       ^:mut ^I32 sx (vp-div (* (i64 w) (i64 65536)) (i64 bw))
+       ^:mut ^I32 sy (vp-div (* (i64 h) (i64 65536)) (i64 bh)) ^:mut ^I32 x 0 ^:mut ^I32 y 0]
+  (if (or (<= bw 0) (<= bh 0)) (return 0))
+  (if (!= align 9)
+   (do (if (< align 16) (if (< sx sy) (set sy sx) (set sx sy)) (if (> sx sy) (set sy sx) (set sx sy)))
+    (set x (vp-div (* (i64 (- w (vp-mul bw sx 65536))) (i64 (rem (rem align 16) 3))) (i64 2)))
+    (set y (vp-div (* (i64 (- h (vp-mul bh sy 65536))) (i64 (quot (rem align 16) 3))) (i64 2)))))
+  (set x (vp-add x (- 0 (vp-mul (cells-at box 0) sx 65536))))
+  (set y (vp-add y (- 0 (vp-mul (cells-at box 1) sy 65536))))
+  (if (or (or (== sx (vp-error)) (== sy (vp-error))) (or (== x (vp-error)) (== y (vp-error)))) (return 0))
+  (sv-matrix matrix sx 0 0 sy x y)) (return 1))
+(defn ^:pub ^I32 pn-key [^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^I32 key]
+ (let [^I32 at (- key 1) ^Bytes raw (new-bytes) ^:mut ^I32 i 0]
+  (if (or (< at 0) (>= (+ at 1) (cells-len styles))) (return -1))
+  (while (< i (cells-at styles (+ at 1))) (do (bytes-push raw (cells-at values (+ (cells-at styles at) i))) (set i (+ i 1))))
+  (return (gr-find nodes attrs text (bytes-blob raw)))))
+;; out: width,height,cell-to-user[6],content-to-cell[6],percentage bases[2],
+;; referencing definition, inherited content owner. No PDF identities.
+(defn ^:pub ^I32 pn-resolve [^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^I32 key ^I32 vw ^I32 vh ^Cells path ^:mut ^Cells out]
+ (cells-drop out 0)
+ (let [^I32 el (pn-key nodes attrs text styles values key) ^Cells chain (new-cells) ^Cells bounds (new-cells)
+       ^Bytes units (new-bytes) ^Bytes content-units (new-bytes) ^Bytes raw-transform (new-bytes)
+       ^Cells transform (new-cells) ^Cells position (new-cells) ^Cells matrix (new-cells) ^Cells content (new-cells)
+       ^Bytes raw-box (new-bytes) ^Cells box (new-cells) ^:mut ^I32 bx 1024 ^:mut ^I32 by 1024
+       ^:mut ^I32 user 0 ^:mut ^I32 object-content 0 ^:mut ^I32 owner -1 ^:mut ^I32 i 0]
+  (if (< el 0) (return 0)) (if (== (sg-name nodes text el (sn-pattern)) 0) (return 0))
+  (if (== (gr-chain nodes attrs text el chain) 0) (return 0))
+  (while (< i (cells-len chain))
+   (do (if (== (sg-name nodes text (cells-at chain i) (sn-pattern)) 0) (return 0)) (set i (+ i 1))))
+  (if (== (vb-bounds path bounds) 0) (return 0))
+  (gr-attr nodes attrs text chain (sn-pattern-units) units)
+  (if (== (sd-keyword (bytes-blob units) (sn-user-space-on-use)) 1) (do (set user 1) (set bx vw) (set by vh)))
+  (gr-attr nodes attrs text chain (sn-pattern-content-units) content-units)
+  (if (== (sd-keyword (bytes-blob content-units) (sn-object-bounding-box)) 1) (set object-content 1))
+  (gr-attr nodes attrs text chain (sn-pattern-transform) raw-transform)
+  (if (== (sv-transform (bytes-blob raw-transform) transform) 0) (return 0))
+  (if (== (* (i64 (cells-at transform 0)) (i64 (cells-at transform 3))) (* (i64 (cells-at transform 1)) (i64 (cells-at transform 2)))) (return 0))
+  (let [^:mut ^I32 x (gr-length nodes attrs text chain (sn-x) bx 0) ^:mut ^I32 y (gr-length nodes attrs text chain (sn-y) by 0)
+        ^:mut ^I32 w (gr-length nodes attrs text chain (sn-width) bx 0) ^:mut ^I32 h (gr-length nodes attrs text chain (sn-height) by 0)
+        ^I32 bw (- (cells-at bounds 2) (cells-at bounds 0)) ^I32 bh (- (cells-at bounds 3) (cells-at bounds 1))
+        ^:mut ^I32 cvw vw ^:mut ^I32 cvh vh]
+   (if (== user 0)
+    (do (if (or (<= bw 0) (<= bh 0)) (return 0))
+     (set x (vp-add (cells-at bounds 0) (vp-mul x bw 1024))) (set y (vp-add (cells-at bounds 1) (vp-mul y bh 1024)))
+     (set w (vp-mul w bw 1024)) (set h (vp-mul h bh 1024))))
+   (if (or (or (<= w 0) (<= h 0)) (or (== w (vp-error)) (== h (vp-error)))) (return 0))
+   (if (or (== x (vp-error)) (== y (vp-error))) (return 0))
+   ;; patternUnits resolves the tile rectangle first. patternTransform then
+   ;; acts in user space, outside that rectangle (Blink BuildPattern order).
+   (sv-matrix position 65536 0 0 65536 x y)
+   (if (== (vp-compose transform position matrix) 0) (return 0))
+   (sv-matrix content 65536 0 0 65536 0 0)
+   (if (== object-content 1)
+    (do (if (or (<= bw 0) (<= bh 0)) (return 0))
+     (sv-matrix content (vp-mul bw 65536 1024) 0 0 (vp-mul bh 65536 1024) 0 0)))
+   (gr-attr nodes attrs text chain (sn-view-box) raw-box)
+   (if (> (bytes-len raw-box) 0)
+    (let [^Bytes aspect (new-bytes)]
+     (if (== (sv-numbers (bytes-blob raw-box) 1024 4 box) 0) (return 0))
+     (if (!= (cells-len box) 4) (return 0))
+     (gr-attr nodes attrs text chain (sn-preserve-aspect-ratio) aspect)
+     (if (== (pn-fit box (sv-aspect (bytes-blob aspect)) w h content) 0) (return 0))
+     (set cvw (cells-at box 2)) (set cvh (cells-at box 3))))
+   (cells-push out w) (cells-push out h)
+   (set i 0) (while (< i 6) (do (cells-push out (cells-at matrix i)) (set i (+ i 1))))
+   (set i 0) (while (< i 6) (do (cells-push out (cells-at content i)) (set i (+ i 1))))
+   (cells-push out cvw) (cells-push out cvh))
+  (set i 0)
+  (while (and (< i (cells-len chain)) (< owner 0))
+   (let [^:mut ^I32 child (node-at nodes (cells-at chain i) (nf-first))]
+    (while (>= child 0)
+     (do (if (and (== (node-at nodes child (nf-kind)) (nk-element)) (== (node-at nodes child (nf-ns)) 2))
+       (if (and (== (sg-name nodes text child (sn-title)) 0) (== (sg-name nodes text child (sn-desc)) 0)) (set owner (cells-at chain i))))
+      (set child (node-at nodes child (nf-next))))) (set i (+ i 1))))
+  (if (< owner 0) (return 0)) (cells-push out el) (cells-push out owner)) (return 1))

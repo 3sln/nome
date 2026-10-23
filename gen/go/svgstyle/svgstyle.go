@@ -20,10 +20,25 @@ import (
 )
 
 func SsStride() int32 {
-	return 45
+	return 50
 }
 
 func SsProp(i int32) int32 {
+	if i == 45 {
+		return svgdata.SnMarkerStart()
+	}
+	if i == 46 {
+		return svgdata.SnMarkerMid()
+	}
+	if i == 47 {
+		return svgdata.SnMarkerEnd()
+	}
+	if i == 48 {
+		return svgdata.SnContextFill()
+	}
+	if i == 49 {
+		return svgdata.SnContextStroke()
+	}
 	if i >= 32 {
 		return svgtextstyle.SxProp(i)
 	}
@@ -131,6 +146,9 @@ func SsCurrent() int32 {
 }
 
 func SsDefault(p int32) int32 {
+	if p >= 45 {
+		return 0
+	}
 	if p >= 32 {
 		return svgtextstyle.SxDefault(p)
 	}
@@ -199,6 +217,28 @@ func SsDecode(b []byte, p int32, parent int32, dash *port.Cells) int32 {
 			return parent
 		}
 		return SsDefault(p)
+	}
+	if p >= 45 {
+		if SsWord(b, svgdata.SnNone()) == 1 {
+			return 0
+		}
+		if (port.BlobLen(b) >= 5) && ((port.BlobU8(b, 0) == 117) && (port.BlobU8(b, 3) == 40)) {
+			return 1
+		}
+		return vectorpath.VpError()
+	}
+	if (p == 1) || (p == 2) {
+		if SsWord(b, svgdata.SnContextFill()) == 1 {
+			return 2147483645
+		}
+		if SsWord(b, svgdata.SnContextStroke()) == 1 {
+			return 2147483644
+		}
+	}
+	if (p == 29) || (p == 30) {
+		if (SsWord(b, svgdata.SnContextFill()) == 1) || (SsWord(b, svgdata.SnContextStroke()) == 1) {
+			return 65536
+		}
 	}
 	if p >= 32 {
 		return svgtextstyle.SxDecode(b, p, parent)
@@ -539,6 +579,9 @@ func SsBuild(nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32,
 			for p < SsStride() {
 				var value *port.Bytes = port.NewBytes()
 				var found int32 = svgdata.SdAttr(nodes, attrs, text, el, SsProp(p), 0, value)
+				if ((p >= 45) && (p <= 47)) && (found == 0) {
+					found = svgdata.SdAttr(nodes, attrs, text, el, svgdata.SnMarker(), 0, value)
+				}
 				if (p == 41) && (found == 0) {
 					found = svgdata.SdAttr(nodes, attrs, text, el, svgdata.SnWhiteSpace(), 0, value)
 				}
@@ -675,7 +718,7 @@ func SsCompute(styles *port.Cells, values *port.Cells, el int32, parent *port.Ce
 			var decoded int32 = SsDecode(port.BytesBlob(raw), p, context, dash)
 			if decoded != vectorpath.VpError() {
 				v = decoded
-				if (((p == 8) || (p == 27)) || ((p == 1) || (p == 2))) && (v == 1) {
+				if (((p >= 45) && (p <= 47)) || (((p == 8) || (p == 27)) || ((p == 1) || (p == 2)))) && (v == 1) {
 					if p == 8 {
 						v = at
 					} else {

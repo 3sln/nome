@@ -5,7 +5,7 @@
             [nome.port :refer [blob-len blob-u8 cells-at cells-len cells-push cells-set cells-drop]]
             [nome.svgasset :refer [sa-read sa-copy]]
             [kin.lang :refer [defn return let set while if do + - * < > <= >= == != and or]]))
-(defn ^:pub ^I32 sc-parser-version [] (return 7))
+(defn ^:pub ^I32 sc-parser-version [] (return 8))
 (defn ^:pub ^I32 sc-capacity [] (return 1048576))
 (defn ^I32 sc-equal [^Cells cache ^I32 at ^Blob b]
   (let [^:mut ^I32 i 0]

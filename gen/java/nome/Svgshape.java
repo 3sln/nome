@@ -129,4 +129,18 @@ public final class Svgshape {
         }
         return 1;
     }
+    public static int shResourceEllipse(nome.Port.Cells styles, nome.Port.Cells values, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el, int vw, int vh, int tolerance, nome.Port.Cells path) {
+        if ((sgName(nodes, text, el, Svgdata.snCircle()) == 0) && (sgName(nodes, text, el, Svgdata.snEllipse()) == 0)) {
+            return 0;
+        }
+        int cx = Svgstyle.ssLength(styles, values, nodes, attrs, text, el, Svgdata.snCx(), vw, 0);
+        int cy = Svgstyle.ssLength(styles, values, nodes, attrs, text, el, Svgdata.snCy(), vh, 0);
+        int rx = Svgstyle.ssLength(styles, values, nodes, attrs, text, el, Svgdata.snRx(), vw, 0);
+        int ry = Svgstyle.ssLength(styles, values, nodes, attrs, text, el, Svgdata.snRy(), vh, 0);
+        if (sgName(nodes, text, el, Svgdata.snCircle()) == 1) {
+            rx = Svgstyle.ssLength(styles, values, nodes, attrs, text, el, Svgdata.snR(), Svgparse.svDiagonal(vw, vh), 0);
+            ry = rx;
+        }
+        return Svggeom.vgEllipse(path, cx, cy, rx, ry, tolerance);
+    }
 }

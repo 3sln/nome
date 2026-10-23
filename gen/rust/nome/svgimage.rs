@@ -83,14 +83,34 @@ pub fn si_project(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut uni: &
     }
     return 0;
 }
+pub(crate) fn si_vector_kind(commands: &mut crate::port::Cells, rows: &mut crate::port::Cells) -> i32 {
+    let mut at: i32 = 0;
+    while at < crate::port::cells_len(commands) {
+        let op: i32 = dl_op(commands, at);
+        if op == 31 {
+            return pd_kind_vector_pattern();
+        }
+        if (op == dl_image()) || (op == 21) {
+            let id: i32 = dl_arg(commands, at, 0);
+            if (id >= 0) && (((id * pd_image_stride()) + 6) < crate::port::cells_len(rows)) {
+                if crate::port::cells_at(rows, (id * pd_image_stride()) + 6) == pd_kind_vector_pattern() {
+                    return pd_kind_vector_pattern();
+                }
+            }
+        }
+        at = dl_next(commands, at);
+    }
+    return pd_kind_vector();
+}
 pub(crate) fn si_symbol(commands: &mut crate::port::Cells, w: i32, h: i32, bounds: &mut crate::port::Cells, mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells) -> i32 {
     let stride: i32 = pd_image_stride();
     let mut id: i32 = 0;
+    let kind: i32 = si_vector_kind(commands, rows);
     while id < (crate::port::cells_len(rows) / stride) {
         let at: i32 = id * stride;
         let mut same: i32 = 1;
         let mut k: i32 = 0;
-        if (crate::port::cells_at(rows, at + 6) == pd_kind_vector()) && ((crate::port::cells_at(rows, at + 7) == -1) || (crate::port::cells_at(rows, at + 7) == -2)) {
+        if (crate::port::cells_at(rows, at + 6) == kind) && ((crate::port::cells_at(rows, at + 7) == -1) || (crate::port::cells_at(rows, at + 7) == -2)) {
             if ((crate::port::cells_at(rows, at + 2) == w) && (crate::port::cells_at(rows, at + 3) == h)) && (crate::port::cells_at(rows, at + 1) == crate::port::cells_len(commands)) {
                 while k < 4 {
                     if crate::port::cells_at(rows, at + 9 + k) != crate::port::cells_at(bounds, k) {
@@ -121,7 +141,7 @@ pub(crate) fn si_symbol(commands: &mut crate::port::Cells, w: i32, h: i32, bound
     crate::port::cells_push(rows, h);
     crate::port::cells_push(rows, 0);
     crate::port::cells_push(rows, 0);
-    crate::port::cells_push(rows, pd_kind_vector());
+    crate::port::cells_push(rows, kind);
     crate::port::cells_push(rows, -1);
     crate::port::cells_push(rows, 0);
     sa_copy(bounds, 0, 4, rows);
@@ -310,6 +330,33 @@ pub(crate) fn si_expand(source: &mut crate::port::Cells, canvas_w: i32, canvas_h
             crate::port::cells_push(out, mw);
             crate::port::cells_push(out, mh);
         }
+        if dl_op(source, at) == 30 {
+            let record: i32 = at + 4 + dl_arg(source, at, 1);
+            let child: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let resolved: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let bounds: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let w: i32 = crate::port::cells_at(source, record + 8);
+            let h: i32 = crate::port::cells_at(source, record + 9);
+            let count: i32 = crate::port::cells_at(source, record + 10);
+            let pattern_end: i32 = dl_next(source, at);
+            if (count < 0) || ((record + 11 + count) > dl_next(source, at)) {
+                return 0;
+            }
+            sa_copy(source, record + 11, count, child);
+            crate::port::cells_push(bounds, 0);
+            crate::port::cells_push(bounds, 0);
+            crate::port::cells_push(bounds, w);
+            crate::port::cells_push(bounds, h);
+            if si_expand(child, w, h, depth + 1, data, rows, resolved) == 0 {
+                return 0;
+            }
+            let id: i32 = si_symbol(resolved, w, h, bounds, data, rows);
+            crate::port::cells_push(out, 31);
+            crate::port::cells_push(out, dl_len(source, at) - count);
+            sa_copy(source, at + 2, (record + 10) - (at + 2), out);
+            crate::port::cells_push(out, id);
+            sa_copy(source, record + 11 + count, pattern_end - (record + 11 + count), out);
+        }
         if dl_op(source, at) == dl_embedded_image() {
             let raster: i32 = si_raster(source, at, data, rows);
             if raster >= 0 {
@@ -333,7 +380,7 @@ pub(crate) fn si_expand(source: &mut crate::port::Cells, canvas_w: i32, canvas_h
             }
             let id: i32 = si_symbol(resolved, w, h, bounds, data, rows);
             dl_put_image(out, id, 0, 0, w, h);
-        } else if ((dl_op(source, at) != 23) && (dl_op(source, at) != 24)) && ((dl_op(source, at) != 8) && ((dl_op(source, at) != 20) && (dl_op(source, at) != dl_embedded_image()))) {
+        } else if ((dl_op(source, at) != 30) && ((dl_op(source, at) != 23) && (dl_op(source, at) != 24))) && ((dl_op(source, at) != 8) && ((dl_op(source, at) != 20) && (dl_op(source, at) != dl_embedded_image()))) {
             let next: i32 = dl_next(source, at);
             sa_copy(source, at, next - at, out);
         }
@@ -344,10 +391,11 @@ pub(crate) fn si_expand(source: &mut crate::port::Cells, canvas_w: i32, canvas_h
 pub(crate) fn si_parent(commands: &mut crate::port::Cells, w: i32, h: i32, source: i32, count: i32, bounds: &mut crate::port::Cells, mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells) -> i32 {
     let stride: i32 = pd_image_stride();
     let mut id: i32 = 0;
+    let kind: i32 = si_vector_kind(commands, rows);
     while id < (crate::port::cells_len(rows) / stride) {
         let at: i32 = id * stride;
         let mut i: i32 = 0;
-        if (crate::port::cells_at(rows, at + 6) == pd_kind_vector()) && (crate::port::cells_at(rows, at + 7) >= 0) {
+        if (crate::port::cells_at(rows, at + 6) == kind) && (crate::port::cells_at(rows, at + 7) >= 0) {
             if ((crate::port::cells_at(rows, at + 2) == w) && (crate::port::cells_at(rows, at + 3) == h)) && (crate::port::cells_at(rows, at + 1) == crate::port::cells_len(commands)) {
                 while (i < crate::port::cells_len(commands)) && (crate::port::cells_at(data, crate::port::cells_at(rows, at) + i) == crate::port::cells_at(commands, i)) {
                     i += 1;
@@ -367,7 +415,7 @@ pub(crate) fn si_parent(commands: &mut crate::port::Cells, w: i32, h: i32, sourc
     crate::port::cells_push(rows, h);
     crate::port::cells_push(rows, 0);
     crate::port::cells_push(rows, 0);
-    crate::port::cells_push(rows, pd_kind_vector());
+    crate::port::cells_push(rows, kind);
     crate::port::cells_push(rows, source);
     crate::port::cells_push(rows, count);
     sa_copy(bounds, 0, 4, rows);
@@ -397,7 +445,7 @@ pub fn si_variants(mut tape: &mut crate::port::Cells, mut data: &mut crate::port
                 if (w > 0) && (h > 0) {
                     while i < (crate::port::cells_len(rows) / stride) {
                         let v: i32 = i * stride;
-                        if (crate::port::cells_at(rows, v + 6) == pd_kind_vector()) && ((crate::port::cells_at(rows, v + 7) == source) && (crate::port::cells_at(rows, v + 8) == count)) {
+                        if (pd_vector_kind(crate::port::cells_at(rows, v + 6)) == 1) && ((crate::port::cells_at(rows, v + 7) == source) && (crate::port::cells_at(rows, v + 8) == count)) {
                             if (crate::port::cells_at(rows, v + 2) == w) && (crate::port::cells_at(rows, v + 3) == h) {
                                 variant = i;
                             }

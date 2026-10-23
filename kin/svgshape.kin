@@ -14,7 +14,7 @@
             [nome.svgparse :refer [sv-attr-length sv-numbers sv-diagonal sv-viewport sv-viewport-fit sv-aspect sv-matrix sv-transform]]
             [nome.background :refer [bg-size bg-auto bg-length]]
             [nome.svgpath :refer [sp-prefix]]
-            [nome.svggeom :refer [vg-arc]]
+            [nome.svggeom :refer [vg-arc vg-ellipse]]
             [nome.vectorpath :refer [vp-move vp-line vp-close vp-cubic vp-error vp-div vp-mul vp-compose vp-local-tolerance vp-dash-period vp-dash-phase]]
             [nome.displaylist :refer [dl-put-curve dl-put-stroke dl-put-transform dl-put-untransform dl-put-curve-clip dl-put-unclip dl-put-instance dl-put-embedded-image]]
             [kin.lang :refer [defn declarefn return let set while if do comment + - * quot rem < > <= >= == != and or]]))
@@ -64,3 +64,13 @@
       (while (< (+ i 1) (cells-len pairs)) (do (vp-line path (cells-at pairs i) (cells-at pairs (+ i 1))) (set i (+ i 2))))
       (if (== (sg-name nodes text el (sn-polygon)) 1) (vp-close path)) (return 1)))
   (return 1))
+
+;; Called only after legacy geometry refuses, inside a pattern/marker resource.
+;; Existing SVG tapes and the general endpoint arc admission remain unchanged.
+(defn ^:pub ^I32 sh-resource-ellipse [^Cells styles ^Cells values ^Cells nodes ^Cells attrs ^Cells text ^I32 el ^I32 vw ^I32 vh ^I32 tolerance ^:mut ^Cells path]
+ (if (and (== (sg-name nodes text el (sn-circle)) 0) (== (sg-name nodes text el (sn-ellipse)) 0)) (return 0))
+ (let [^I32 cx (ss-length styles values nodes attrs text el (sn-cx) vw 0) ^I32 cy (ss-length styles values nodes attrs text el (sn-cy) vh 0)
+       ^:mut ^I32 rx (ss-length styles values nodes attrs text el (sn-rx) vw 0) ^:mut ^I32 ry (ss-length styles values nodes attrs text el (sn-ry) vh 0)]
+  (if (== (sg-name nodes text el (sn-circle)) 1)
+   (do (set rx (ss-length styles values nodes attrs text el (sn-r) (sv-diagonal vw vh) 0)) (set ry rx)))
+  (return (vg-ellipse path cx cy rx ry tolerance))))

@@ -196,7 +196,7 @@ pub(crate) fn sp_flag(b: &[u8], mut cursor: &mut crate::port::Cells, comma: i32)
 pub(crate) fn sp_reflect(x: i32, control: i32) -> i32 {
     return vp_narrow(((2 as i64) * (x as i64)) - (control as i64));
 }
-pub(crate) fn sp_core(b: &[u8], mut p: &mut crate::port::Cells, tolerance: i32) -> i32 {
+pub(crate) fn sp_core(b: &[u8], mut p: &mut crate::port::Cells, tolerance: i32, mut ends: &mut crate::port::Cells) -> i32 {
     let cursor: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let args: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut command: i32 = 0;
@@ -365,6 +365,7 @@ pub(crate) fn sp_core(b: &[u8], mut p: &mut crate::port::Cells, tolerance: i32) 
             y = ey;
             last = u;
         }
+        crate::port::cells_push(ends, crate::port::cells_len(p));
         if crate::port::cells_len(p) > 32768 {
             return 0;
         }
@@ -373,7 +374,7 @@ pub(crate) fn sp_core(b: &[u8], mut p: &mut crate::port::Cells, tolerance: i32) 
 }
 pub fn sp_parse(b: &[u8], mut p: &mut crate::port::Cells, tolerance: i32) -> i32 {
     crate::port::cells_drop(p, 0);
-    if sp_core(b, p, tolerance) == 0 {
+    if sp_core(b, p, tolerance, &mut crate::port::Cells::new()) == 0 {
         crate::port::cells_drop(p, 0);
         return 0;
     }
@@ -381,5 +382,10 @@ pub fn sp_parse(b: &[u8], mut p: &mut crate::port::Cells, tolerance: i32) -> i32
 }
 pub fn sp_prefix(b: &[u8], mut p: &mut crate::port::Cells, tolerance: i32) -> i32 {
     crate::port::cells_drop(p, 0);
-    return sp_core(b, p, tolerance);
+    return sp_core(b, p, tolerance, &mut crate::port::Cells::new());
+}
+pub fn sp_marker_path(b: &[u8], mut p: &mut crate::port::Cells, tolerance: i32, mut ends: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_drop(p, 0);
+    crate::port::cells_drop(ends, 0);
+    return sp_core(b, p, tolerance, ends);
 }

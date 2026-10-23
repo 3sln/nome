@@ -862,4 +862,13 @@ public final class Displaylist {
         dlCopy(actual, tape);
         return 0;
     }
+    public static int dlSvgPattern() {
+        return 30;
+    }
+    public static int dlPatternForm() {
+        return 31;
+    }
+    public static int dlTextPattern() {
+        return 32;
+    }
 }

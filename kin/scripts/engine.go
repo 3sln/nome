@@ -10628,6 +10628,60 @@ func main() {
 
     }
 
+    {
+        cfg:=nomeapi.NewConfig();cfg.BaseURL="https://svg9.test/"
+        cfg.Resolver("https",func(u string)resources.Outcome{if strings.HasSuffix(u,"a.ttf"){return resources.Outcome{Kind:resources.Found,Bytes:realFont}};return resources.Outcome{Kind:resources.Absent}})
+        eng:=nomeapi.New(cfg)
+        frame9:=`<style>`+fontCSS+`@page{size:240px 160px;margin:0}body{margin:0;font:16px A}svg{vertical-align:top}</style>`
+        render9:=func(defs,body string)[]byte{return inflated(eng.Render(frame9+`<svg width="240" height="160"><defs>`+defs+`</defs>`+body+`</svg>`,nomeapi.Medium{Inline:240*64,FirstRoom:160*64,NextRoom:160*64}))}
+        pattern9:=`<pattern id="p" width="20" height="20" patternUnits="userSpaceOnUse"><rect width="10" height="10" fill="blue"/></pattern>`
+        patterned9:=render9(pattern9,`<rect width="240" height="160" fill="url(#p)"/>`)
+        check("svg9: SVG paint uses native tiling patterns",fmt.Sprint(bytes.Contains(patterned9,[]byte("/PatternType 1"))),"true")
+        check("svg9: pattern cell is a reusable vector Form",fmt.Sprint(bytes.Count(patterned9,[]byte("/Subtype /Form"))),"2")
+        inherited9:=render9(pattern9+`<pattern id="q" href="#p" patternTransform="rotate(20)"/>`,`<rect width="240" height="160" fill="url(#q)"/>`)
+        check("svg9: inherited pattern paints",fmt.Sprint(bytes.Contains(inherited9,[]byte("/PatternType 1"))),"true")
+        gradient9:=render9(`<linearGradient id="g"><stop stop-color="red"/><stop offset="1" stop-color="blue"/></linearGradient><pattern id="p" width="20" height="20" patternUnits="userSpaceOnUse"><rect width="20" height="20" fill="url(#g)"/></pattern>`,`<rect width="240" height="160" fill="url(#p)"/>`)
+        check("svg9: pattern cell retains shading resources",fmt.Sprint(bytes.Contains(gradient9,[]byte("/ShadingType 2"))),"true")
+        arrow9:=`<marker id="a" markerWidth="10" markerHeight="10" refX="5" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L10 5 0 10Z" fill="red"/></marker>`
+        marked9:=render9(arrow9,`<path d="M20 80L100 80L200 120" fill="none" stroke="blue" marker-start="url(#a)" marker-mid="url(#a)" marker-end="url(#a)"/>`)
+        check("svg9: marker instances reuse one Form",fmt.Sprint(bytes.Count(marked9,[]byte("/Subtype /Form"))),"2")
+        check("svg9: start mid end each invoke the marker",fmt.Sprint(len(regexp.MustCompile(`\sDo\s`).FindAll(marked9,-1))),"4")
+        shorthand9:=render9(arrow9,`<path d="M20 80L100 80L200 120" fill="none" stroke="blue" style="marker:url(#a)"/>`)
+        check("svg9: marker shorthand matches longhands",fmt.Sprint(bytes.Equal(marked9,shorthand9)),"true")
+        check("svg9: patterns and markers stay vector",fmt.Sprint(bytes.Contains(patterned9,[]byte("/Subtype /Image"))||bytes.Contains(marked9,[]byte("/Subtype /Image"))),"false")
+        repeated9:=render9(pattern9,`<rect width="200" height="120" fill="url(#p)"/><rect width="200" height="120" fill="url(#p)"/>`)
+        check("svg9: equivalent pattern resources reuse one PDF object",fmt.Sprint(bytes.Count(repeated9,[]byte("/PatternType 1"))),"1")
+        check("svg9: equivalent pattern content reuses one Form",fmt.Sprint(bytes.Count(repeated9,[]byte("/Subtype /Form"))),"2")
+        stroked9:=render9(pattern9,`<path d="M20 20H220V140H20Z" fill="none" stroke="url(#p)" stroke-width="12" stroke-dasharray="20 10"/>`)
+        check("svg9: patterns support native dashed strokes",fmt.Sprint(bytes.Contains(stroked9,[]byte("/PatternType 1"))&&bytes.Contains(stroked9,[]byte("15 7.5 ] 0 d"))&&bytes.Contains(stroked9,[]byte("S\nQ"))),"true")
+        empty9:=render9(pattern9+`<pattern id="q" href="" xlink:href="#p"/>`,`<rect width="200" height="120" fill="url(#q)"/>`)
+        check("svg9: empty SVG2 href wins over XLink",fmt.Sprint(bytes.Contains(empty9,[]byte("/PatternType 1"))),"false")
+        cycle9:=render9(`<pattern id="p" href="#p" width="20" height="20"/>`,`<rect width="200" height="120" fill="url(#p)"/>`)
+        check("svg9: template cycles do not paint",fmt.Sprint(bytes.Contains(cycle9,[]byte("/PatternType 1"))),"false")
+        inheritedMarker9:=render9(arrow9,`<g marker-start="url(#a)" marker-mid="url(#a)" marker-end="url(#a)"><path d="M20 80L100 80L200 120" fill="none" stroke="blue"/></g>`)
+        check("svg9: marker properties inherit",fmt.Sprint(len(regexp.MustCompile(`\sDo\s`).FindAll(inheritedMarker9,-1))),"4")
+        override9:=render9(arrow9,`<path d="M20 80L100 80L200 120" fill="none" stroke="blue" style="marker:url(#a);marker-mid:none"/>`)
+        check("svg9: longhand overrides marker shorthand",fmt.Sprint(len(regexp.MustCompile(`\sDo\s`).FindAll(override9,-1))),"3")
+        attribute9:=render9(arrow9,`<path d="M20 80L100 80L200 120" fill="none" stroke="blue" marker="url(#a)" marker-start="none"/>`)
+        check("svg9: explicit presentation longhand overrides shorthand",fmt.Sprint(len(regexp.MustCompile(`\sDo\s`).FindAll(attribute9,-1))),"3")
+        zero9:=render9(strings.ReplaceAll(arrow9,`markerWidth="10"`,`markerWidth="0"`),`<path d="M20 80H200" stroke="blue" marker-end="url(#a)"/>`)
+        check("svg9: zero marker viewport paints nothing",fmt.Sprint(bytes.Count(zero9,[]byte("/Subtype /Form"))),"1")
+        strokeUnits9:=render9(strings.ReplaceAll(arrow9,`userSpaceOnUse`,`strokeWidth`),`<path d="M20 80H200" stroke-width="0" marker-end="url(#a)"/>`)
+        check("svg9: zero stroke width suppresses strokeWidth marker",fmt.Sprint(bytes.Count(strokeUnits9,[]byte("/Subtype /Form"))),"1")
+        userUnits9:=render9(arrow9,`<path d="M20 80H200" stroke-width="0" marker-end="url(#a)"/>`)
+        check("svg9: user space marker survives zero stroke width",fmt.Sprint(bytes.Count(userUnits9,[]byte("/Subtype /Form"))),"2")
+        textPattern9:=render9(`<pattern id="p" width="80" height="40" patternUnits="userSpaceOnUse"><text font-family="A" x="0" y="30">Tile</text></pattern>`,`<rect width="200" height="120" fill="url(#p)"/>`)
+        check("svg9: pattern text enters native font subset closure",fmt.Sprint(bytes.Contains(textPattern9,[]byte("/ToUnicode"))&&bytes.Contains(textPattern9,[]byte(" Tf"))&&bytes.Contains(textPattern9,[]byte("/FontFile2"))),"true")
+        patternText9:=render9(pattern9,`<text font-family="A" font-size="40" x="20" y="80" fill="url(#p)">Tile</text>`)
+        check("svg9: patterned text retains native mask and semantic glyphs",fmt.Sprint(bytes.Contains(patternText9,[]byte("/PatternType 1"))&&bytes.Contains(patternText9,[]byte("3 Tr"))&&bytes.Contains(patternText9,[]byte("/ToUnicode"))&&bytes.Contains(patternText9,[]byte("/Subtype /Image"))==false),"true")
+        patternTextStroke9:=render9(pattern9,`<text font-family="A" font-size="40" x="20" y="80" fill="none" stroke="url(#p)" stroke-width="3">Tile</text>`)
+        check("svg9: patterned glyph strokes remain vector",fmt.Sprint(bytes.Contains(patternTextStroke9,[]byte("/PatternType 1"))&&bytes.Contains(patternTextStroke9,[]byte("3 Tr"))&&bytes.Contains(patternTextStroke9,[]byte("S\n"))&&bytes.Contains(patternTextStroke9,[]byte("/Subtype /Image"))==false),"true")
+        circleResource9:=render9(`<pattern id="p" width="32" height="24" patternUnits="userSpaceOnUse" viewBox="0 0 20 10" preserveAspectRatio="none"><circle cx="15" cy="5" r="4" fill="yellow"/></pattern>`,`<rect width="240" height="160" fill="url(#p)"/>`)
+        check("svg9: enlarged pattern viewport retains small circles",fmt.Sprint(bytes.Contains(circleResource9,[]byte(" c\n"))&&bytes.Contains(circleResource9,[]byte("0.99609375 0.99609375 0 rg"))),"true")
+
+
+    }
+
 	total := pass + fail
 	fmt.Printf("  engine: %d of %d (%.1f%%)\n", pass, total,
 		100*float64(pass)/float64(total))

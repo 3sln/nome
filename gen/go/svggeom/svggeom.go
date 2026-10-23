@@ -366,3 +366,107 @@ func VgArc(p *port.Cells, x int32, y int32, rx int32, ry int32, rotation int32, 
 	}
 	return 1
 }
+
+func vgSectionStable(p *port.Cells, cx int32, cy int32, rx int32, ry int32, co int32, si int32, ax int32, ay int32, bx int32, by int32, sweep int32, large int32, radius int32, numeric int32, tolerance int32, depth int32) int32 {
+	if depth > 16 {
+		return 0
+	}
+	if port.CellsLen(p) > 32768 {
+		return 0
+	}
+	var dot int32 = vgRound((int64(ax)*int64(bx))+(int64(ay)*int64(by)), int64(268435456))
+	var sx int32 = ax + bx
+	var sy int32 = ay + by
+	if dot > VgOne() {
+		dot = VgOne()
+	}
+	if dot < (0 - VgOne()) {
+		dot = 0 - VgOne()
+	}
+	var norm int32 = lu.LuRoot((int64(sx) * int64(sx)) + (int64(sy) * int64(sy)))
+	if norm == 0 {
+		sx = (0 - ay) * sweep
+		sy = ax * sweep
+	} else {
+		sx = vgRound(int64(sx)*int64(268435456), int64(norm))
+		sy = vgRound(int64(sy)*int64(268435456), int64(norm))
+		if large == 1 {
+			sx = 0 - sx
+			sy = 0 - sy
+		}
+	}
+	var c int32 = lu.LuRoot((int64(ax+bx)*int64(ax+bx))+(int64(ay+by)*int64(ay+by))) / 2
+	if c > VgOne() {
+		c = VgOne()
+	}
+	var bound int32 = VgErrorBound(radius, c, numeric)
+	if (large == 1) || ((dot < 0) || (bound > tolerance)) {
+		if vgSectionStable(p, cx, cy, rx, ry, co, si, ax, ay, sx, sy, sweep, 0, radius, numeric, tolerance, depth+1) == 0 {
+			return 0
+		}
+		return vgSectionStable(p, cx, cy, rx, ry, co, si, sx, sy, bx, by, sweep, 0, radius, numeric, tolerance, depth+1)
+	}
+	var cross int64 = (int64(ax) * int64(by)) - (int64(ay) * int64(bx))
+	var sinhalf int32 = lu.LuRoot((int64(ax-bx)*int64(ax-bx))+(int64(ay-by)*int64(ay-by))) / 2
+	var k int32 = vgRound(int64(4)*(int64(sinhalf)*int64(268435456)), int64(3)*(int64(268435456)+int64(c)))
+	var signedk int32 = k
+	if cross < int64(0) {
+		signedk = 0 - signedk
+	}
+	var au int32 = ax - vgProduct(signedk, ay)
+	var av int32 = ay + vgProduct(signedk, ax)
+	var bu int32 = bx + vgProduct(signedk, by)
+	var bv int32 = by - vgProduct(signedk, bx)
+	var x1 int32 = vgMap(cx, rx, ry, co, si, au, av)
+	var y1 int32 = vgMap(cy, rx, ry, si, 0-co, au, av)
+	var x2 int32 = vgMap(cx, rx, ry, co, si, bu, bv)
+	var y2 int32 = vgMap(cy, rx, ry, si, 0-co, bu, bv)
+	var ex int32 = vgMap(cx, rx, ry, co, si, bx, by)
+	var ey int32 = vgMap(cy, rx, ry, si, 0-co, bx, by)
+	if (x1 == vectorpath.VpError()) || (y1 == vectorpath.VpError()) {
+		return 0
+	}
+	if (x2 == vectorpath.VpError()) || (y2 == vectorpath.VpError()) {
+		return 0
+	}
+	if (ex == vectorpath.VpError()) || (ey == vectorpath.VpError()) {
+		return 0
+	}
+	return vectorpath.VpCubic(p, x1, y1, x2, y2, ex, ey)
+}
+
+func VgEllipse(out *port.Cells, cx int32, cy int32, rx int32, ry int32, tolerance int32) int32 {
+	if ((rx <= 0) || (ry <= 0)) || ((tolerance < 1) || (tolerance > vectorpath.VpLimit())) {
+		return 0
+	}
+	var path *port.Cells = port.NewCells()
+	var radius int32 = rx
+	var i int32 = 0
+	if ry > radius {
+		radius = ry
+	}
+	var numeric int32 = vectorpath.VpNarrow((((int64(radius) * int64(4096)) + int64(201326592)) + int64(268435455)) / int64(268435456))
+	if numeric > tolerance {
+		return 0
+	}
+	if (vectorpath.VpNarrow(int64(cx)+int64(rx)) == vectorpath.VpError()) || (vectorpath.VpNarrow(int64(cx)-int64(rx)) == vectorpath.VpError()) {
+		return 0
+	}
+	if (vectorpath.VpNarrow(int64(cy)+int64(ry)) == vectorpath.VpError()) || (vectorpath.VpNarrow(int64(cy)-int64(ry)) == vectorpath.VpError()) {
+		return 0
+	}
+	vectorpath.VpMove(path, cx+rx, cy)
+	if vgSectionStable(path, cx, cy, rx, ry, VgOne(), 0, VgOne(), 0, 0-VgOne(), 0, 1, 0, radius, numeric, tolerance, 0) == 0 {
+		return 0
+	}
+	if vgSectionStable(path, cx, cy, rx, ry, VgOne(), 0, 0-VgOne(), 0, VgOne(), 0, 1, 0, radius, numeric, tolerance, 0) == 0 {
+		return 0
+	}
+	vectorpath.VpClose(path)
+	port.CellsDrop(out, 0)
+	for i < port.CellsLen(path) {
+		port.CellsPush(out, port.CellsAt(path, i))
+		i += 1
+	}
+	return 1
+}

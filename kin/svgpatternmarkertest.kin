@@ -1,0 +1,170 @@
+(ns nome.svgpatternmarkertest
+ (:require [nome.lang :refer [I32 I64 Cells i64 new-cells]]
+           [nome.port :refer [cells-at cells-len cells-push]]
+           [nome.test :refer [deftest assert-eq text-blob]]
+           [nome.svgmarker :refer [mk-unit mk-bisect mk-vertices mk-orient mk-angle mk-ref]]
+           [nome.svgpattern :refer [pn-fit pn-resolve]]
+           [nome.svgpath :refer [sp-marker-path]]
+           [nome.svgstyle :refer [ss-build ss-source-compute]]
+           [nome.svggeom :refer [vg-ellipse vg-arc]]
+           [nome.lu :refer [lu-hypot]]
+           [nome.svgshape :refer [sg-rect]]
+           [nome.xmlread :refer [xr-read]]
+           [nome.vectorpath :refer [vp-transform vp-div]]
+           [kin.lang :refer [defn return let set while if do + - * <= < > == or]]))
+(deftest test-svg-marker-normalized-three-four-five
+ (let [^Cells out (new-cells)] (mk-unit 3 4 out)
+  (assert-eq (cells-at out 0) 39322 "cosine three fifths Q16")
+  (assert-eq (cells-at out 1) 52429 "sine four fifths Q16")))
+(deftest test-svg-marker-mid-bisects-normalized-directions
+ (let [^Cells out (new-cells)] (mk-bisect 10000 0 0 10 out)
+  (assert-eq (cells-at out 0) 46341 "length must not bias bisector")
+  (assert-eq (cells-at out 1) 46341 "45 degree turn")))
+(deftest test-svg-marker-bisector-wraps-negative-x
+ (let [^Cells out (new-cells)] (mk-bisect -100 1 -100 -1 out)
+  (assert-eq (cells-at out 0) -65536 "crossing -180 and 180 points west")
+  (assert-eq (cells-at out 1) 0 "not east")))
+(deftest test-svg-marker-half-turn-is-positive
+ (let [^Cells out (new-cells)] (mk-bisect 1 0 -1 0 out)
+  (assert-eq (cells-at out 0) 0 "180 degree cusp")
+  (assert-eq (cells-at out 1) 65536 "positive half-angle")))
+(deftest test-svg-marker-auto-start-reverse-only-reverses-start
+ (let [^Cells a (new-cells) ^Cells b (new-cells)]
+  (mk-orient (text-blob "auto-start-reverse") 0 39322 52429 a)
+  (mk-orient (text-blob "auto-start-reverse") 2 39322 52429 b)
+  (assert-eq (cells-at a 0) -39322 "start is reversed")
+  (assert-eq (cells-at a 1) -52429 "both components reverse")
+  (assert-eq (cells-at b 0) 39322 "end is auto")))
+(deftest test-svg-marker-explicit-angle-overrides-tangent
+ (let [^Cells a (new-cells)] (mk-orient (text-blob "90deg") 1 65536 0 a)
+  (assert-eq (cells-at a 0) 0 "cos ninety")
+  (assert-eq (cells-at a 1) 65536 "sin ninety")))
+(deftest test-svg-marker-cubic-endpoints-use-derivatives
+ (let [^Cells p (new-cells) ^Cells ends (new-cells) ^Cells v (new-cells)]
+  (sp-marker-path (text-blob "M10 20C10 40 30 50 50 50") p 16 ends) (mk-vertices p ends v)
+  (assert-eq (cells-len v) 10 "two marker vertices")
+  (assert-eq (cells-at v 3) 0 "start vertical") (assert-eq (cells-at v 4) 65536 "start down")
+  (assert-eq (cells-at v 8) 65536 "end right") (assert-eq (cells-at v 9) 0 "end horizontal")))
+(deftest test-svg-marker-degenerate-cubic-controls-search-derivatives
+ (let [^Cells p (new-cells) ^Cells ends (new-cells) ^Cells v (new-cells)]
+  (sp-marker-path (text-blob "M0 0C0 0 0 20 20 20") p 16 ends) (mk-vertices p ends v)
+  (assert-eq (cells-at v 3) 0 "first coincident control is ignored") (assert-eq (cells-at v 4) 65536 "second control determines outgoing")
+  (assert-eq (cells-at v 8) 65536 "last control determines incoming")))
+(deftest test-svg-marker-arc-subdivision-is-not-a-mid-vertex
+ (let [^Cells p (new-cells) ^Cells ends (new-cells) ^Cells v (new-cells)]
+  (sp-marker-path (text-blob "M0 0A50 50 0 1 1 100 0L120 0") p 16 ends) (mk-vertices p ends v)
+  (assert-eq (cells-len v) 15 "one mid marker at authored arc endpoint")
+  (assert-eq (cells-at v 3) 0 "arc start tangent vertical") (assert-eq (cells-at v 4) -65536 "arc begins upward")
+  (assert-eq (cells-at v 5) 102400 "arc endpoint, not approximation vertex")))
+(deftest test-svg-marker-closepath-end-uses-closing-segment
+ (let [^Cells p (new-cells) ^Cells ends (new-cells) ^Cells v (new-cells)]
+  (sp-marker-path (text-blob "M0 0L20 0L20 20Z") p 16 ends) (mk-vertices p ends v)
+  (assert-eq (cells-len v) 20 "start, two mid, separate coincident end")
+  (assert-eq (cells-at v 15) 0 "closed end x") (assert-eq (cells-at v 16) 0 "closed end y")
+  (assert-eq (cells-at v 18) 25080 "closed bisector x") (assert-eq (cells-at v 19) -60547 "closed bisector y")))
+(deftest test-svg-marker-subpaths-have-independent-endpoints
+ (let [^Cells p (new-cells) ^Cells ends (new-cells) ^Cells v (new-cells)]
+  (sp-marker-path (text-blob "M0 0L10 0M20 20L20 40") p 16 ends) (mk-vertices p ends v)
+  (assert-eq (cells-len v) 20 "each subpath starts and ends")
+  (assert-eq (cells-at v 12) 1 "subpath boundaries use mid, only path endpoints use start/end") (assert-eq (cells-at v 14) 65536 "second subpath tangent")))
+(deftest test-svg-marker-zero-segment-looks-forward-and-backward
+ (let [^Cells p (new-cells) ^Cells ends (new-cells) ^Cells v (new-cells)]
+  (sp-marker-path (text-blob "M0 0L0 0L0 20L0 20") p 16 ends) (mk-vertices p ends v)
+  (assert-eq (cells-at v 4) 65536 "start searches following segments")
+  (assert-eq (cells-at v 19) 65536 "end searches previous segments")))
+(deftest test-svg-pattern-viewbox-none
+ (let [^Cells box (new-cells) ^Cells m (new-cells)]
+  (cells-push box 10240) (cells-push box 20480) (cells-push box 20480) (cells-push box 10240)
+  (assert-eq (pn-fit box 9 40960 40960 m) 1 "nonuniform fit")
+  (assert-eq (vp-transform m 0 10240 20480 0) 0 "left maps to zero")
+  (assert-eq (vp-transform m 0 30720 30720 1) 40960 "bottom maps to cell height")))
+(deftest test-svg-pattern-viewbox-meet-align
+ (let [^Cells box (new-cells) ^Cells m (new-cells)]
+  (cells-push box 0) (cells-push box 0) (cells-push box 20480) (cells-push box 10240)
+  (pn-fit box 4 40960 40960 m)
+  (assert-eq (cells-at m 0) 131072 "meet uses smaller scale")
+  (assert-eq (cells-at m 5) 10240 "vertical centering")))
+(deftest test-svg-pattern-viewbox-slice-align
+ (let [^Cells box (new-cells) ^Cells m (new-cells)]
+  (cells-push box 0) (cells-push box 0) (cells-push box 20480) (cells-push box 10240)
+  (pn-fit box 24 40960 40960 m)
+  (assert-eq (cells-at m 0) 262144 "slice uses larger scale")
+  (assert-eq (cells-at m 4) -40960 "xMax alignment clips left")))
+(defn ^I32 pm-pattern [^Cells out ^I32 kind]
+ (let [^Cells n (new-cells) ^Cells a (new-cells) ^Cells t (new-cells) ^Cells s (new-cells) ^Cells val (new-cells) ^Cells paint (new-cells) ^Cells p (new-cells)
+       ^I32 root (xr-read (text-blob "<svg xmlns='http://www.w3.org/2000/svg'><defs><pattern id='p' x='.25' y='.5' width='.5' height='.25' patternContentUnits='objectBoundingBox'><rect width='.25' height='.125'/></pattern><pattern id='q' href='#p' patternTransform='translate(.125 .25)'/><pattern id='cycle' href='#cycle'/></defs><rect fill='url(#q)'/><rect fill='url(#cycle)'/></svg>") n a t)]
+  (ss-build n a t root s val) (ss-source-compute n s val (+ 7 kind) paint)
+  (sg-rect p 10240 20480 81920 40960 0 0 16)
+  (return (pn-resolve n a t s val (cells-at paint 1) 204800 102400 p out))))
+(deftest test-svg-pattern-object-cell-mapping
+ (let [^Cells r (new-cells)]
+  (assert-eq (pm-pattern r 0) 1 "inherited pattern")
+  (assert-eq (cells-at r 0) 40960 "half target width") (assert-eq (cells-at r 1) 10240 "quarter target height")
+  (assert-eq (cells-at r 6) 30848 "bbox left plus quarter width plus user-space translation")
+  (assert-eq (cells-at r 7) 41216 "bbox top plus half height plus user-space translation")
+  (assert-eq (cells-at r 8) 5242880 "content bbox width scale")
+  (assert-eq (cells-at r 12) 0 "content origin is the tile origin (SVG2 pservers 14.3.2)")
+  (assert-eq (cells-at r 14) 204800 "object content keeps enclosing percentage viewport without viewBox")))
+(deftest test-svg-pattern-cyclic-inheritance-refused
+ (let [^Cells r (new-cells)] (assert-eq (pm-pattern r 1) 0 "cyclic template cannot recurse")))
+
+(deftest test-svg-marker-angle-units
+ (assert-eq (mk-angle (text-blob ".25turn")) 5898240 "quarter turn")
+ (assert-eq (mk-angle (text-blob "100grad")) 5898240 "one hundred gradians")
+ (assert-eq (mk-angle (text-blob "1rad")) 3754936 "one radian in Q16 degrees"))
+(deftest test-svg-pattern-invalid-viewbox-does-not-divide-by-zero
+ (let [^Cells b (new-cells) ^Cells m (new-cells)]
+  (cells-push b 0) (cells-push b 0) (cells-push b 0) (cells-push b 1024)
+  (assert-eq (pn-fit b 4 20480 20480 m) 0 "zero width refuses")))
+
+(deftest test-svg-marker-orient-whitespace
+ (let [^Cells out (new-cells)] (mk-orient (text-blob "  auto  ") 2 0 65536 out)
+  (assert-eq (cells-at out 1) 65536 "SVG keyword whitespace is insignificant")
+  (assert-eq (mk-angle (text-blob "  90deg  ")) 5898240 "numeric angle whitespace")))
+(deftest test-svg-marker-reference-keywords-and-percentages
+ (assert-eq (mk-ref (text-blob "center") 10240 0) 5120 "center")
+ (assert-eq (mk-ref (text-blob "right") 10240 0) 10240 "right")
+ (assert-eq (mk-ref (text-blob "bottom") 20480 1) 20480 "bottom")
+ (assert-eq (mk-ref (text-blob "25%") 20480 1) 5120 "viewBox percentage basis"))
+(deftest test-svg-marker-tangent-range-refusal
+ (let [^Cells out (new-cells)]
+  (assert-eq (mk-unit 2147483647 2147483647 out) 0 "refuse outside admitted derivative range before squaring")
+  (assert-eq (cells-at out 0) 0 "no overflow direction")))
+
+(deftest test-svg-pattern-singular-transform-refused
+ (let [^Cells n (new-cells) ^Cells a (new-cells) ^Cells text (new-cells) ^Cells s (new-cells) ^Cells v (new-cells) ^Cells paint (new-cells) ^Cells p (new-cells) ^Cells r (new-cells)
+       ^I32 root (xr-read (text-blob "<svg xmlns='http://www.w3.org/2000/svg'><defs><pattern id='p' width='20' height='20' patternUnits='userSpaceOnUse' patternTransform='scale(0)'><rect width='10' height='10'/></pattern></defs><rect fill='url(#p)'/></svg>") n a text)]
+  (ss-build n a text root s v) (ss-source-compute n s v 5 paint) (sg-rect p 0 0 102400 102400 0 0 16)
+  (assert-eq (pn-resolve n a text s v (cells-at paint 1) 204800 102400 p r) 0 "singular paint server never emits an invalid PDF matrix")))
+
+;; Independent Bernstein samples at 1/32 intervals: normalized radial distance,
+;; not the subdivision kernel's own admission formula. Includes every endpoint.
+(defn ^I32 pm-bernstein [^I32 start ^I32 c1 ^I32 c2 ^I32 end ^I32 t]
+ (let [^I64 a (i64 (- 32 t)) ^I64 b (i64 t)
+       ^I64 w0 (* (* a a) a) ^I64 w1 (* (* (i64 3) (* a a)) b)
+       ^I64 w2 (* (* (i64 3) a) (* b b)) ^I64 w3 (* (* b b) b)]
+  (return (vp-div (+ (+ (* w0 (i64 start)) (* w1 (i64 c1))) (+ (* w2 (i64 c2)) (* w3 (i64 end)))) (i64 32768)))))
+(defn ^I32 pm-samples [^Cells p ^I32 xscale ^I32 radius ^I32 error]
+ (let [^:mut ^I32 at 4 ^:mut ^I32 x (cells-at p 2) ^:mut ^I32 y (cells-at p 3)]
+  (while (< (+ at 7) (cells-len p))
+   (do (let [^:mut ^I32 t 0]
+    (while (<= t 32)
+     (do (let [^I32 px (pm-bernstein x (cells-at p (+ at 2)) (cells-at p (+ at 4)) (cells-at p (+ at 6)) t)
+               ^I32 py (pm-bernstein y (cells-at p (+ at 3)) (cells-at p (+ at 5)) (cells-at p (+ at 7)) t)
+               ^I32 distance (lu-hypot (* px xscale) py)]
+          (if (or (< distance (- radius error)) (> distance (+ radius error))) (return 0)))
+         (set t (+ t 1)))))
+       (set x (cells-at p (+ at 6))) (set y (cells-at p (+ at 7))) (set at (+ at 8))))
+  (return 1)))
+(deftest test-svg-resource-circle-precision-under-viewbox
+ (let [^Cells p (new-cells) ^Cells old (new-cells)]
+  (assert-eq (vg-arc old 4096 0 4096 4096 0 0 1 -4096 0 6) 0 "legacy bound remains conservative")
+  (assert-eq (vg-ellipse p 0 0 4096 4096 6) 1 "exact center admits resource viewport")
+  (assert-eq (pm-samples p 1 4096 6) 1 "circle radial error within six path units")
+  (assert-eq (cells-at p 2) 4096 "east cardinal exact")
+  (assert-eq (cells-at p (- (cells-len p) 4)) 4096 "closed endpoint exact")))
+(deftest test-svg-resource-ellipse-precision-under-stroke-width
+ (let [^Cells p (new-cells)]
+  (assert-eq (vg-ellipse p 0 0 4096 8192 2) 1 "eightfold marker fits two-unit local budget")
+  (assert-eq (pm-samples p 2 8192 5) 1 "normalized ellipse includes sample quantization")
+  (assert-eq (vg-ellipse p 0 0 134217728 134217728 2) 0 "cannot claim impossible numeric bound")))

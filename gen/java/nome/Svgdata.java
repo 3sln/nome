@@ -107,7 +107,21 @@ public final class Svgdata {
         115, 112, 97, 99, 105, 110, 103, 119, 104, 105, 116, 101, 45, 115, 112, 97,
         99, 101, 45, 99, 111, 108, 108, 97, 112, 115, 101, 112, 114, 101, 115, 101,
         114, 118, 101, 45, 98, 114, 101, 97, 107, 115, 112, 114, 101, 115, 101, 114,
-        118, 101, 45, 115, 112, 97, 99, 101, 115
+        118, 101, 45, 115, 112, 97, 99, 101, 115, 112, 97, 116, 116, 101, 114, 110,
+        112, 97, 116, 116, 101, 114, 110, 85, 110, 105, 116, 115, 112, 97, 116, 116,
+        101, 114, 110, 67, 111, 110, 116, 101, 110, 116, 85, 110, 105, 116, 115, 112,
+        97, 116, 116, 101, 114, 110, 84, 114, 97, 110, 115, 102, 111, 114, 109, 109,
+        97, 114, 107, 101, 114, 109, 97, 114, 107, 101, 114, 45, 115, 116, 97, 114,
+        116, 109, 97, 114, 107, 101, 114, 45, 109, 105, 100, 109, 97, 114, 107, 101,
+        114, 45, 101, 110, 100, 109, 97, 114, 107, 101, 114, 85, 110, 105, 116, 115,
+        109, 97, 114, 107, 101, 114, 87, 105, 100, 116, 104, 109, 97, 114, 107, 101,
+        114, 72, 101, 105, 103, 104, 116, 114, 101, 102, 88, 114, 101, 102, 89, 111,
+        114, 105, 101, 110, 116, 97, 117, 116, 111, 45, 115, 116, 97, 114, 116, 45,
+        114, 101, 118, 101, 114, 115, 101, 115, 116, 114, 111, 107, 101, 87, 105, 100,
+        116, 104, 99, 111, 110, 116, 101, 120, 116, 45, 102, 105, 108, 108, 99, 111,
+        110, 116, 101, 120, 116, 45, 115, 116, 114, 111, 107, 101, 108, 101, 102, 116,
+        114, 105, 103, 104, 116, 116, 111, 112, 98, 111, 116, 116, 111, 109, 99, 101,
+        110, 116, 101, 114
     };
     public static final int[] SD_ROWS = {
         0, 3, 3, 26, 29, 28, 57, 36, 93, 29, 122, 3, 125, 5, 130, 3,
@@ -136,7 +150,10 @@ public final class Svgdata {
         1354, 12, 1366, 6, 1372, 4, 1376, 6, 1382, 7, 1389, 6, 1395, 7, 1402, 9,
         1411, 8, 1419, 11, 1430, 3, 1433, 8, 1441, 8, 1449, 12, 1461, 6, 1467, 5,
         1472, 7, 1479, 8, 1487, 12, 1499, 13, 1512, 5, 1517, 7, 1524, 16, 1540, 9,
-        1549, 14, 1563, 12, 1575, 20, 1595, 15, 1610, 15
+        1549, 14, 1563, 12, 1575, 20, 1595, 15, 1610, 15, 1625, 7, 1632, 12, 1644, 19,
+        1663, 16, 1679, 6, 1685, 12, 1697, 10, 1707, 10, 1717, 11, 1728, 11, 1739, 12,
+        1751, 4, 1755, 4, 1759, 6, 1765, 18, 1783, 11, 1794, 12, 1806, 14, 1820, 4,
+        1824, 5, 1829, 3, 1832, 6, 1838, 6
     };
     public static int snSvg() {
         return 0;
@@ -905,5 +922,85 @@ public final class Svgdata {
     }
     public static int snPreserveSpaces() {
         return 212;
+    }
+    public static int snPattern() {
+        return 213;
+    }
+    public static int snPatternUnits() {
+        return 214;
+    }
+    public static int snPatternContentUnits() {
+        return 215;
+    }
+    public static int snPatternTransform() {
+        return 216;
+    }
+    public static int snMarker() {
+        return 217;
+    }
+    public static int snMarkerStart() {
+        return 218;
+    }
+    public static int snMarkerMid() {
+        return 219;
+    }
+    public static int snMarkerEnd() {
+        return 220;
+    }
+    public static int snMarkerUnits() {
+        return 221;
+    }
+    public static int snMarkerWidth() {
+        return 222;
+    }
+    public static int snMarkerHeight() {
+        return 223;
+    }
+    public static int snRefX() {
+        return 224;
+    }
+    public static int snRefY() {
+        return 225;
+    }
+    public static int snOrient() {
+        return 226;
+    }
+    public static int snAutoStartReverse() {
+        return 227;
+    }
+    public static int snStrokeWidthUnits() {
+        return 228;
+    }
+    public static int snContextFill() {
+        return 229;
+    }
+    public static int snContextStroke() {
+        return 230;
+    }
+    public static int snLeft() {
+        return 231;
+    }
+    public static int snRight() {
+        return 232;
+    }
+    public static int snTop() {
+        return 233;
+    }
+    public static int snBottom() {
+        return 234;
+    }
+    public static int snCenter() {
+        return 235;
+    }
+    public static int sdKeyword(byte[] b, int word) {
+        int from = 0;
+        int end = nome.Port.blobLen(b);
+        while ((from < end) && (sdWhite(nome.Port.blobU8(b, from)) == 1)) {
+            from += 1;
+        }
+        while ((end > from) && (sdWhite(nome.Port.blobU8(b, end - 1)) == 1)) {
+            end -= 1;
+        }
+        return sdBlobIs(b, from, end - from, word);
     }
 }

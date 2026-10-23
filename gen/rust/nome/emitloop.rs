@@ -385,7 +385,7 @@ pub fn ep_pages(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells
     if svg == 1 {
         let mut image: i32 = 0;
         while image < (crate::port::cells_len(imgrows) / pd_image_stride()) {
-            if crate::port::cells_at(imgrows, (image * pd_image_stride()) + 6) == pd_kind_vector() {
+            if pd_vector_kind(crate::port::cells_at(imgrows, (image * pd_image_stride()) + 6)) == 1 {
                 let first: i32 = crate::port::cells_at(imgrows, image * pd_image_stride());
                 let end: i32 = first + crate::port::cells_at(imgrows, (image * pd_image_stride()) + 1);
                 let mut a: i32 = first;

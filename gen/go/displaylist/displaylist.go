@@ -960,3 +960,15 @@ func DlPutTextGlyph(tape *port.Cells, font int32, size int32, colour int32, gid 
 	dlCopy(actual, tape)
 	return 0
 }
+
+func DlSvgPattern() int32 {
+	return 30
+}
+
+func DlPatternForm() int32 {
+	return 31
+}
+
+func DlTextPattern() int32 {
+	return 32
+}

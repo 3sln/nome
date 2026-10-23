@@ -37,7 +37,7 @@
                                       dl-group dl-group-alpha dl-glyphs
                                       dl-glyph-colour dl-glyph-font
                                       dl-glyph-count dl-glyph-id dl-owner dl-arg]]
-            [nome.pdfdl :refer [pd-image-stride pd-kind-vector pd-tagged-ops pd-shift pd-alpha pd-width-span pd-annot-stride]]
+            [nome.pdfdl :refer [pd-image-stride pd-kind-vector pd-vector-kind pd-tagged-ops pd-shift pd-alpha pd-width-span pd-annot-stride]]
             [nome.pdffont :refer [pf-width]]
             [nome.tagged :refer [st-build st-owner st-annotation st-enabled]]
             [nome.para :refer [pa-uni-face]]
@@ -418,7 +418,7 @@
     (if (== svg 1)
      (let [^:mut ^I32 image 0]
       (while (< image (quot (cells-len imgrows) (pd-image-stride)))
-       (do (if (== (cells-at imgrows (+ (* image (pd-image-stride)) 6)) (pd-kind-vector))
+       (do (if (== (pd-vector-kind (cells-at imgrows (+ (* image (pd-image-stride)) 6))) 1)
          (let [^I32 first (cells-at imgrows (* image (pd-image-stride)))
                ^I32 end (+ first (cells-at imgrows (+ (* image (pd-image-stride)) 1))) ^:mut ^I32 a first]
           (while (< a end)

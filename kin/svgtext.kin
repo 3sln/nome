@@ -4,7 +4,7 @@
  (:require [nome.lang :refer [I32 I64 i64 Blob Blobs Bytes Cells new-cells new-bytes bytes-blob bytes-push bytes-len blobs-at blobs-len]]
            [nome.port :refer [cells-at cells-push cells-len cells-set cells-drop blob-len blob-u8]]
            [nome.dom :refer [node-at node-count nf-kind nf-ns nf-first nf-next nf-parent nf-start nf-span nk-text nk-element]]
-           [nome.svgdata :refer [sd-is sd-blob-is sd-attr sd-white sn-text sn-tspan sn-x sn-y sn-dx sn-dy sn-rotate sn-space sn-preserve sn-default]]
+           [nome.svgdata :refer [sd-is sd-blob-is sd-attr sd-white sn-pattern sn-text sn-tspan sn-x sn-y sn-dx sn-dy sn-rotate sn-space sn-preserve sn-default]]
            [nome.svgstyle :refer [ss-stride ss-compute ss-family ss-current ss-resolved-dashes]]
            [nome.svgtextstyle :refer [sx-decode sx-number]]
            [nome.svgtextpath :refer [sxp-glyph]]
@@ -23,6 +23,8 @@
            [nome.bidi :refer [bd-reorder]]
            [nome.shape :refer [sh-default-features sh-buffer-len sh-glyph-at sh-cluster-at sh-hidden-at sh-advance-at sh-x-offset-at sh-y-offset-at]]
            [nome.svggradient :refer [gr-resolve]]
+           [nome.svgpattern :refer [pn-key]]
+           [nome.svgshape :refer [sg-name]]
            [nome.displaylist :refer [dl-put-text-glyph dl-put-stroke dl-put-transform dl-put-untransform]]
            [nome.pdfwrite :refer [pw-int pw-real]]
            [kin.lang :refer [defn declarefn return let set while if do comment + - * quot rem < > <= >= == != and or]]))
@@ -249,11 +251,15 @@
   (while (< part 2)
    (let [^:mut ^I32 colour (cells-at paint (+ part 1))]
     (if (== colour (ss-current)) (set colour (cells-at paint 0)))
+    (if (== colour 2147483645) (set colour (cells-at paint 48)))
+    (if (== colour 2147483644) (set colour (cells-at paint 49)))
     (if (and (!= colour 0) (or (== part 0) (> (cells-at paint 3) 0)))
      (let [^I32 opened (st-alpha paint (+ part 24) tape)]
       (if (> colour 0)
-       (let [^Cells gradient (new-cells) ^Cells mask (new-cells) ^Cells content (new-cells)]
-        (if (== (gr-resolve nodes attrs text styles values colour vw vh box gradient) 1)
+       (let [^Cells gradient (new-cells) ^Cells mask (new-cells) ^Cells content (new-cells)
+             ^I32 is-gradient (gr-resolve nodes attrs text styles values colour vw vh box gradient)
+             ^I32 pattern-el (pn-key nodes attrs text styles values colour)]
+        (if (or (== is-gradient 1) (and (>= pattern-el 0) (== (sg-name nodes text pattern-el (sn-pattern)) 1)))
          (do
           ;; Invisible native text retains extraction even when a renderer treats
           ;; soft-mask streams as painting resources rather than page content.
@@ -280,8 +286,15 @@
               (set curved 1))))
            (if (== curved 0)
             (do (st-style-open paint part -1 mask) (st-show face size gid x y angle -1 (new-cells) mask) (st-style-close mask))))
-          (cells-push content 17) (cells-push content (+ 2 (cells-len paint-box) (cells-len gradient)))
-          (cells-push content 0) (cells-push content (cells-len paint-box)) (sa-copy paint-box 0 (cells-len paint-box) content) (sa-copy gradient 0 (cells-len gradient) content)
+          (if (== is-gradient 1)
+           (do (cells-push content 17) (cells-push content (+ 2 (cells-len paint-box) (cells-len gradient)))
+            (cells-push content 0) (cells-push content (cells-len paint-box)) (sa-copy paint-box 0 (cells-len paint-box) content) (sa-copy gradient 0 (cells-len gradient) content))
+           (do
+            ;; Projection's paint walker supplies the resolved pattern cell.
+            ;; The object box remains distinct from the paint/overhang box.
+            (cells-push content 32) (cells-push content (+ 3 (cells-len box) (cells-len paint-box)))
+            (cells-push content colour) (cells-push content (cells-len box)) (sa-copy box 0 (cells-len box) content)
+            (cells-push content (cells-len paint-box)) (sa-copy paint-box 0 (cells-len paint-box) content)))
           (cells-push tape 20) (cells-push tape (+ 3 (cells-len mask) (cells-len content)))
           (cells-push tape (vp-div (i64 vw) (i64 16))) (cells-push tape (vp-div (i64 vh) (i64 16))) (cells-push tape (cells-len mask))
           (sa-copy mask 0 (cells-len mask) tape) (sa-copy content 0 (cells-len content) tape))))

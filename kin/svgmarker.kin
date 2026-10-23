@@ -1,0 +1,138 @@
+;; Authored path vertices and marker orientations, integer only. Logical segment
+;; ends hide the cubic subdivision of arcs. Zero derivatives search along the
+;; segment, then adjacent segments within the same subpath (SVG2 directionality).
+(ns nome.svgmarker
+ (:require [nome.lang :refer [I32 I64 i64 Blob Bytes Cells new-cells new-bytes bytes-blob bytes-len bytes-push]]
+           [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop blob-len blob-u8]]
+           [nome.lu :refer [lu-hypot lu-root]]
+           [nome.svggeom :refer [vg-sin vg-cos]]
+           [nome.svgparse :refer [sv-matrix sv-length sv-gap]]
+           [nome.svgpath :refer [sp-number]]
+           [nome.svgdata :refer [sd-blob-is sd-keyword sd-white sn-auto sn-auto-start-reverse sn-left sn-right sn-top sn-bottom sn-center]]
+           [nome.vectorpath :refer [vp-div vp-error vp-compose vp-transform]]
+           [kin.lang :refer [defn return let set while if do + - * quot rem < > <= >= == != and or]]))
+(defn ^I32 mk-vector [^I32 x ^I32 y ^I32 precision ^:mut ^Cells out]
+ (if (or (or (< x -268435456) (> x 268435456)) (or (< y -268435456) (> y 268435456)))
+  (do (cells-push out 0) (cells-push out 0) (return 0)))
+ (let [^I64 square (+ (* (i64 x) (i64 x)) (* (i64 y) (i64 y))) ^I32 length (lu-root square)]
+  (if (== length 0) (do (cells-push out 0) (cells-push out 0) (return 0)))
+  ;; Normalize with guard precision for short derivatives.
+  (let [^:mut ^I32 xx x ^:mut ^I32 yy y ^:mut ^I32 n length]
+   (while (< n 1048576) (do (set xx (* xx 2)) (set yy (* yy 2)) (set n (* n 2))))
+   (let [^I32 exact (lu-hypot xx yy)]
+    (cells-push out (vp-div (* (i64 xx) (i64 precision)) (i64 exact)))
+    (cells-push out (vp-div (* (i64 yy) (i64 precision)) (i64 exact)))))) (return 1))
+(defn ^:pub ^I32 mk-unit [^I32 x ^I32 y ^:mut ^Cells out]
+ (return (mk-vector x y 65536 out)))
+(defn ^:pub ^I32 mk-bisect [^I32 ax ^I32 ay ^I32 bx ^I32 by ^:mut ^Cells out]
+ (let [^Cells a (new-cells) ^Cells b (new-cells)]
+  (mk-vector ax ay 67108864 a) (mk-vector bx by 67108864 b)
+  (if (and (== (cells-at a 0) 0) (== (cells-at a 1) 0)) (do (mk-unit (cells-at b 0) (cells-at b 1) out) (return 1)))
+  (if (and (== (cells-at b 0) 0) (== (cells-at b 1) 0)) (do (mk-unit (cells-at a 0) (cells-at a 1) out) (return 1)))
+  (let [^I32 x (+ (cells-at a 0) (cells-at b 0)) ^I32 y (+ (cells-at a 1) (cells-at b 1))]
+   ;; A 180-degree turn takes the positive half turn from the incoming ray.
+   (if (and (== x 0) (== y 0))
+    (do (mk-unit (- 0 (cells-at a 1)) (cells-at a 0) out))
+    (mk-unit x y out)))) (return 1))
+;; segment rows: start x/y, end x/y, initial tangent x/y, final tangent x/y,
+;; 0=move, 1=segment, 2=close. No synthetic marker vertices.
+(defn ^:pub ^I32 mk-segments [^Cells path ^Cells ends ^:mut ^Cells segments]
+ (cells-drop segments 0)
+ (let [^:mut ^I32 at 0 ^:mut ^I32 boundary 0 ^:mut ^I32 x 0 ^:mut ^I32 y 0 ^:mut ^I32 mx 0 ^:mut ^I32 my 0]
+  (while (< at (cells-len path))
+   (let [^I32 from at ^I32 x0 x ^I32 y0 y ^:mut ^I32 limit (+ at 2 (cells-at path (+ at 1)))
+         ^:mut ^I32 sx 0 ^:mut ^I32 sy 0 ^:mut ^I32 ex 0 ^:mut ^I32 ey 0 ^:mut ^I32 kind 1]
+    (if (> (cells-len ends) 0)
+     (do (while (and (< boundary (cells-len ends)) (<= (cells-at ends boundary) at)) (set boundary (+ boundary 1)))
+      (if (< boundary (cells-len ends)) (set limit (cells-at ends boundary)))))
+    (while (< at limit)
+     (let [^I32 op (cells-at path at) ^I32 n (cells-at path (+ at 1)) ^:mut ^I32 k 0]
+      (if (== op 1) (do (set kind 0) (set x (cells-at path (+ at 2))) (set y (cells-at path (+ at 3))) (set mx x) (set my y)))
+      (if (== op 2)
+       (do (set ex (- (cells-at path (+ at 2)) x)) (set ey (- (cells-at path (+ at 3)) y))
+        (if (and (== sx 0) (== sy 0)) (do (set sx ex) (set sy ey)))
+        (set x (cells-at path (+ at 2))) (set y (cells-at path (+ at 3)))))
+      (if (== op 3)
+       (do
+        (while (and (< k 6) (and (== sx 0) (== sy 0)))
+         (do (set sx (- (cells-at path (+ at 2 k)) x)) (set sy (- (cells-at path (+ at 3 k)) y)) (set k (+ k 2))))
+        (set ex 0) (set ey 0) (set k 2)
+        (while (and (>= k 0) (and (== ex 0) (== ey 0)))
+         (do (set ex (- (cells-at path (+ at 6)) (cells-at path (+ at 2 k))))
+             (set ey (- (cells-at path (+ at 7)) (cells-at path (+ at 3 k)))) (set k (- k 2))))
+        (if (and (== ex 0) (== ey 0)) (do (set ex (- (cells-at path (+ at 6)) x)) (set ey (- (cells-at path (+ at 7)) y))))
+        (set x (cells-at path (+ at 6))) (set y (cells-at path (+ at 7)))))
+      (if (== op 4) (do (set kind 2) (set ex (- mx x)) (set ey (- my y)) (set sx ex) (set sy ey) (set x mx) (set y my)))
+      (set at (+ at 2 n))))
+    (if (<= at from) (return 0))
+    (cells-push segments x0) (cells-push segments y0) (cells-push segments x) (cells-push segments y)
+    (cells-push segments sx) (cells-push segments sy) (cells-push segments ex) (cells-push segments ey) (cells-push segments kind)))) (return 1))
+(defn ^I32 mk-direction [^Cells segments ^I32 from ^I32 first ^I32 end ^I32 incoming ^:mut ^Cells out]
+ (let [^:mut ^I32 row from ^:mut ^I32 x 0 ^:mut ^I32 y 0 ^:mut ^I32 slot 4]
+  (if (== incoming 1) (set slot 6))
+  (while (and (and (>= row first) (< row end)) (and (== x 0) (== y 0)))
+   (do (set x (cells-at segments (+ row slot))) (set y (cells-at segments (+ row slot 1)))
+    (if (== incoming 1) (set row (- row 9)) (set row (+ row 9)))))
+  (cells-push out x) (cells-push out y)) (return 0))
+;; vertex rows x,y,kind(0=start/1=mid/2=end), direction cosine/sine Q16.
+(defn ^:pub ^I32 mk-vertices [^Cells path ^Cells ends ^:mut ^Cells out]
+ (cells-drop out 0)
+ (let [^Cells segments (new-cells) ^:mut ^I32 from 0]
+  (if (== (mk-segments path ends segments) 0) (return 0))
+  (while (< from (cells-len segments))
+   (let [^:mut ^I32 end (+ from 9) ^:mut ^I32 row from]
+    (while (and (< end (cells-len segments)) (!= (cells-at segments (+ end 8)) 0)) (set end (+ end 9)))
+    (while (< row end)
+     (let [^Cells incoming (new-cells) ^Cells outgoing (new-cells) ^Cells direction (new-cells)
+           ^:mut ^I32 kind 1 ^:mut ^I32 local-kind 1 ^:mut ^I32 prior row ^:mut ^I32 next (+ row 9)
+           ^I32 closed (cells-at segments (- end 1))]
+      (if (== row from) (set local-kind 0)) (if (== (+ row 9) end) (set local-kind 2))
+      (if (and (== from 0) (== row from)) (set kind 0))
+      (if (and (== end (cells-len segments)) (== (+ row 9) end)) (set kind 2))
+      (if (== closed 2)
+       (do (if (== row from) (set prior (- end 9)))
+        (if (== (+ row 9) end) (set next (+ from 9)))))
+      (mk-direction segments prior (+ from 9) end 1 incoming)
+      (mk-direction segments next (+ from 9) end 0 outgoing)
+      (if (and (== (cells-at incoming 0) 0) (== (cells-at incoming 1) 0))
+       (do (cells-set incoming 0 (cells-at outgoing 0)) (cells-set incoming 1 (cells-at outgoing 1))))
+      (if (and (== (cells-at outgoing 0) 0) (== (cells-at outgoing 1) 0))
+       (do (cells-set outgoing 0 (cells-at incoming 0)) (cells-set outgoing 1 (cells-at incoming 1))))
+      (if (and (== local-kind 0) (!= closed 2)) (mk-unit (cells-at outgoing 0) (cells-at outgoing 1) direction)
+       (if (and (== local-kind 2) (!= closed 2)) (mk-unit (cells-at incoming 0) (cells-at incoming 1) direction)
+        (mk-bisect (cells-at incoming 0) (cells-at incoming 1) (cells-at outgoing 0) (cells-at outgoing 1) direction)))
+      (if (and (== (cells-at direction 0) 0) (== (cells-at direction 1) 0)) (cells-set direction 0 65536))
+      (cells-push out (cells-at segments (+ row 2))) (cells-push out (cells-at segments (+ row 3))) (cells-push out kind)
+      (cells-push out (cells-at direction 0)) (cells-push out (cells-at direction 1)) (set row (+ row 9))))
+    (set from end)))) (return 1))
+(defn ^I32 mk-suffix [^Blob raw ^I32 from ^I32 n ^I32 a ^I32 b ^I32 c ^I32 d]
+ (if (!= (+ from n) (blob-len raw)) (return 0))
+ (if (or (!= (blob-u8 raw from) a) (or (!= (blob-u8 raw (+ from 1)) b) (!= (blob-u8 raw (+ from 2)) c))) (return 0))
+ (if (== n 4) (if (!= (blob-u8 raw (+ from 3)) d) (return 0))) (return 1))
+(defn ^I32 mk-angle-core [^Blob raw]
+ (let [^Cells cursor (new-cells)]
+  (cells-push cursor 0)
+  (let [^I32 angle (sp-number raw cursor 65536 0) ^I32 tail (cells-at cursor 0)]
+   (if (== angle (vp-error)) (return 0))
+   (if (or (== tail (blob-len raw)) (== (mk-suffix raw tail 3 100 101 103 -1) 1)) (return angle))
+   (if (== (mk-suffix raw tail 4 103 114 97 100) 1) (return (vp-div (* (i64 angle) (i64 9)) (i64 10))))
+   (if (== (mk-suffix raw tail 4 116 117 114 110) 1) (return (vp-div (* (i64 (rem angle 65536)) (i64 360)) (i64 1))))
+   (if (== (mk-suffix raw tail 3 114 97 100 -1) 1) (return (vp-div (rem (* (i64 angle) (i64 1800000000)) (* (i64 23592960) (i64 31415927))) (i64 31415927)))))) (return 0))
+(defn ^:pub ^I32 mk-angle [^Blob raw]
+ (let [^Bytes trimmed (new-bytes) ^:mut ^I32 from (sv-gap raw 0) ^:mut ^I32 end (blob-len raw)]
+  (while (and (> end from) (== (sd-white (blob-u8 raw (- end 1))) 1)) (set end (- end 1)))
+  (while (< from end) (do (bytes-push trimmed (blob-u8 raw from)) (set from (+ from 1))))
+  (return (mk-angle-core (bytes-blob trimmed)))))
+(defn ^:pub ^I32 mk-ref [^Blob raw ^I32 basis ^I32 axis]
+ (if (== (sd-keyword raw (sn-center)) 1) (return (vp-div (i64 basis) (i64 2))))
+ (if (or (and (== axis 0) (== (sd-keyword raw (sn-right)) 1)) (and (== axis 1) (== (sd-keyword raw (sn-bottom)) 1))) (return basis))
+ (if (or (and (== axis 0) (== (sd-keyword raw (sn-left)) 1)) (and (== axis 1) (== (sd-keyword raw (sn-top)) 1))) (return 0))
+ (return (sv-length raw basis 0)))
+(defn ^:pub ^I32 mk-orient [^Blob raw ^I32 kind ^I32 cosine ^I32 sine ^:mut ^Cells out]
+ (let [^:mut ^I32 c cosine ^:mut ^I32 s sine]
+  (if (== (sd-keyword raw (sn-auto-start-reverse)) 1)
+   (if (== kind 0) (do (set c (- 0 c)) (set s (- 0 s))))
+   (if (== (sd-keyword raw (sn-auto)) 0)
+    (let [^I32 angle (mk-angle raw)]
+     (set c (vp-div (i64 (vg-cos angle)) (i64 4096))) (set s (vp-div (i64 (vg-sin angle)) (i64 4096))))))
+  (cells-push out c) (cells-push out s)) (return 1))

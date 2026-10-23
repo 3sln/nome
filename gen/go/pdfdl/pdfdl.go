@@ -16,6 +16,7 @@ import (
 	"nome/pdffont"
 	"nome/pdfgradient"
 	"nome/pdfimage"
+	"nome/pdfpattern"
 	"nome/pdfprofile"
 	"nome/pdfsvgstate"
 	"nome/pdfwrite"
@@ -529,6 +530,17 @@ func PdKindSvgSource() int32 {
 
 func PdKindVector() int32 {
 	return 4
+}
+
+func PdKindVectorPattern() int32 {
+	return 5
+}
+
+func PdVectorKind(kind int32) int32 {
+	if (kind == 4) || (kind == 5) {
+		return 1
+	}
+	return 0
 }
 
 func PdKindJpeg() int32 {
@@ -1328,6 +1340,9 @@ func PdTaggedOps(tape *port.Cells, height int32, images *port.Cells, tbase int32
 			pdOp2(out, 68, 111)
 			pdfsvgstate.PsClose(out)
 			pdOp1(out, 81)
+		}
+		if displaylist.DlOp(tape, at) == 31 {
+			wrote += pdfpattern.PpPaint(tape, at, height, out)
 		}
 		if displaylist.DlOp(tape, at) == 17 {
 			wrote += pdfgradient.PgPaint(tape, at, height, out)
@@ -2319,7 +2334,7 @@ func pdPatternObject(patterns *port.Cells, k int32, xobjects *port.Cells, body *
 	return n
 }
 
-func pdFormScale(out *port.Cells, size int32) int32 {
+func pdFormScale(out *port.Cells, size int32, nearest int32) int32 {
 	// 256/(3*size): inverse viewport extent in PDF points. Fifteen
 	// decimal places, rounded half away; each remainder is below 3*size.
 	var den int64 = int64(size) * int64(3)
@@ -2334,7 +2349,7 @@ func pdFormScale(out *port.Cells, size int32) int32 {
 		remainder = remainder % den
 		k += 1
 	}
-	if (remainder * int64(2)) >= den {
+	if (nearest == 1) && ((remainder * int64(2)) >= den) {
 		k = 14
 		for (k >= 0) && (port.CellsAt(digits, k) == 9) {
 			port.CellsSet(digits, k, 0)
@@ -2366,12 +2381,20 @@ func pdVectorForm(fonts *port.Cells, images *port.Cells, id int32, xobjects *por
 	var body *port.Cells = port.NewCells()
 	var w int32 = pdImageCell(images, id, 2)
 	var h int32 = pdImageCell(images, id, 3)
+	var nearest int32 = 1
+	if pdImageCell(images, id, 6) == PdKindVectorPattern() {
+		nearest = 0
+	}
 	if (w <= 0) || (h <= 0) {
 		return -1
 	}
 	PdOps(tape, h, images, 0, 0, port.NewCells(), body, port.NewCells(), port.NewCells(), 0, port.NewCells())
 	var masks *port.Cells = port.NewCells()
 	var extra *port.Cells = port.NewCells()
+	var patternRefs *port.Cells = port.NewCells()
+	if pdfpattern.PpObjects(tape, xobjects, h, out, xref, patternRefs) == 0 {
+		return -1
+	}
 	pdfgradient.PgMasks(tape, out, xref, masks)
 	pdfsvgstate.PsResources(tape, xobjects, extra)
 	var obj int32 = pdfwrite.PwOpen(out, xref)
@@ -2409,13 +2432,13 @@ func pdVectorForm(fonts *port.Cells, images *port.Cells, id int32, xobjects *por
 	port.CellsPush(out, 120)
 	pdfwrite.PwSpace(out)
 	pdfwrite.PwArrayOpen(out)
-	pdFormScale(out, w)
+	pdFormScale(out, w, nearest)
 	pdfwrite.PwSpace(out)
 	pdfwrite.PwInt(out, 0)
 	pdfwrite.PwSpace(out)
 	pdfwrite.PwInt(out, 0)
 	pdfwrite.PwSpace(out)
-	pdFormScale(out, h)
+	pdFormScale(out, h, nearest)
 	pdfwrite.PwSpace(out)
 	pdfwrite.PwInt(out, 0)
 	pdfwrite.PwSpace(out)
@@ -2428,6 +2451,7 @@ func pdVectorForm(fonts *port.Cells, images *port.Cells, id int32, xobjects *por
 	pdNResources(out)
 	pdfwrite.PwDictOpen(out)
 	pdfgradient.PgResources(tape, masks, extra, out)
+	pdfpattern.PpResources(patternRefs, out)
 	var ft int32 = 0
 	var hasText int32 = 0
 	for ft < port.CellsLen(tape) {
@@ -2516,7 +2540,7 @@ func pdXobject(fonts *port.Cells, images *port.Cells, id int32, xobjects *port.C
 	// which is what §11.6.5.3 requires of one -- and then the colour,
 	// naming it with `/SMask`. `none` is an arena this empties to be
 	// the mask's absent palette.
-	if pdImageCell(images, id, 6) == PdKindVector() {
+	if PdVectorKind(pdImageCell(images, id, 6)) == 1 {
 		return pdVectorForm(fonts, images, id, xobjects, body, out, xref)
 	}
 	if pdImageCell(images, id, 6) != PdKindJpeg() {
@@ -3339,7 +3363,7 @@ func pdProfileBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fo
 				var at int32 = pdImageCell(images, id, 0)
 				var many int32 = pdImageCell(images, id, 1)
 				pdCopy(buf, imgbytes, at, many)
-				if pdImageCell(images, id, 6) == PdKindVector() {
+				if PdVectorKind(pdImageCell(images, id, 6)) == 1 {
 					port.CellsDrop(pbuf, 0)
 					port.CellsDrop(zout, 0)
 				} else {
@@ -3414,7 +3438,7 @@ func PdDocumentBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, f
 			transparency = 1
 		}
 		for im < (port.CellsLen(images) / PdImageStride()) {
-			if pdImageCell(images, im, 6) == PdKindVector() {
+			if PdVectorKind(pdImageCell(images, im, 6)) == 1 {
 				var vectorTape *port.Cells = port.NewCells()
 				if pdImageCell(images, im, 7) == -2 {
 					transparency = 1

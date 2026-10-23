@@ -1371,3 +1371,239 @@ stop floor after the user restores capacity. Only task-owned temporary inputs,
 proof PDFs, frozen drivers, comparison libraries and tool packages are removed
 after use. The bounded nome Go cache is retained under its existing policy;
 other projects' files/processes are untouched.
+
+## Slice 9: vector tiling patterns and authored marker vertices (D1155)
+
+`svgpattern` resolves local pattern templates in projection. SVG2 href wins
+against XLink, including an explicitly empty href; bounded template cycles
+produce no paint. Pattern units resolve the tile rectangle against geometric
+object bounds or the enclosing viewport. Content units independently select
+user coordinates or bounding-box scales; a viewBox overrides content units
+and supplies preserveAspectRatio fitting and percentage bases. Without a
+viewBox, content starts at the tile origin and percentages keep the enclosing
+SVG viewport, including object-unit content. A dedicated side-by-side browser
+control distinguishes fractional coordinates from percentage lengths.
+
+Pattern transforms act after resolving the tile rectangle. This follows
+[Blink's independent BuildPattern implementation](https://github.com/chromium/chromium/blob/main/third_party/blink/renderer/core/layout/svg/layout_svg_resource_pattern.cc)
+and live Chrome pixels: rotating an object-unit tile rotates its physical
+rectangle without introducing a bounding-box aspect-ratio shear. The original
+conjugated matrix and tile-offset content-origin expectations were corrected
+before acceptance, with explicit mapping laws. The content-origin rule is
+also stated in [SVG2 patterns §14.3.2](https://www.w3.org/TR/SVG2/pservers.html#Patterns).
+
+Resolved display command 30 contains path geometry, the cell map, its nominal
+canvas and a nested cell tape. `svgimage` registers/reuses child Forms and
+replaces the cell tape with a document-local resource ID in command 31.
+`pdfpattern` writes colored Type 1 tiling patterns, native fills or dashed
+strokes, and resource dictionaries that name the cell Form. Equivalent cell
+commands share Forms; equivalent cell IDs, transforms and periods share pattern
+objects. Nested patterns, gradient shadings/alpha, SVG and original raster image
+children use their existing vector/resource paths. Patterned text fills and
+strokes use the existing native text/outline masks; intermediate command 32
+keeps the object box separate from the overhang paint box until the projection
+walker supplies a resolved cell. Invisible native glyphs retain extraction.
+No source tree, selector,
+URL or fetching reaches the PDF writer.
+
+Pattern-bearing Forms have a distinct internal image kind propagated through
+nested instances and groups. Only those Forms round their fifteen-place
+reciprocal normalization downward. Nearest rounding can make an exact 60-pixel
+tile interval infinitesimally larger than 60 after normalization; Poppler then
+uses 61 pixels under constant-spacing tiling, accumulating a visible phase
+error. The corrected normalization removes that drift without changing existing
+SVG or SVG-free PDF bytes. The vector kind participates in font closure and
+transparency/profile inspection.
+
+`svgmarker` keeps logical segment boundaries from the path parser separately
+from the cubic tape. Arc subdivision introduces no extra mid markers. Cubic
+and quadratic endpoint derivatives use the first/last noncoincident control,
+zero-length segments search adjacent segments within their subpath, and closed
+vertices bisect closing/outgoing directions. Direction normalization uses guard
+precision; bisectors normalize each input independently at Q26 before returning
+Q16 cosine/sine. The half-turn tie uses the positive half-angle. Start/end
+properties apply only at the whole path's first/final vertices; intermediate
+subpath endpoints use mid while retaining their own open/closed tangents.
+These rules follow [SVG2 marker rendering](https://www.w3.org/TR/SVG2/painting.html#MarkerAlgorithm).
+
+Marker instances apply vertex translation, orientation, strokeWidth/user-space
+scale, reference-point alignment and viewBox fitting. Hidden overflow clips the
+marker viewport; visible overflow retains conservative paint bounds. Ref points
+accept lengths, percentages and SVG2 edge/center keywords. Orientation accepts
+auto, auto-start-reverse and degree/radian/gradian/turn angles. Opaque solid
+context-fill/context-stroke is supported for content; context paint-server
+and context-alpha propagation are not added. Marker paint enlarges painted
+bounds while an explicit geometric hint keeps it out of object bounding boxes.
+Repeated geometry shares Forms without sharing occurrence MCIDs.
+
+All policy stays in kin; native hosts are unchanged. The sparse SVG computed
+record grows from 45 to 50 slots; SVG-free dense tables do not grow. Parser cache
+revision is eight. Source/path numerical bounds remain Slice 1's admission
+contract; singular pattern maps refuse paint. Reference stacks cap at 64 active
+pairs, traversal at 128 levels, and effect/marker tapes at 1 MiCells. Patterns
+retain the local paint-server reference contract of Slice 6. General external
+paint-server templates, non-scaling-stroke,
+context paint servers/alpha and visible pattern overflow remain further work.
+
+### Independent pattern oracle
+
+Chrome 155.0.8059.85's printToPDF rasterizes the original diagram pattern to a
+432×165 RGB image plus alpha at 72 dpi, then repeats that image. The original
+288-dpi observations have several-pixel blurred cell edges. Even a correctly
+spaced vector result differs by RGB MAE about 0.036, beyond the unchanged 0.025
+region allowance. The original reference, source and every allowance are kept.
+
+`svgpattern-oracle.mjs` expands only the bounded authored pattern subset into
+clipped vector cell instances using the browser's own getBBox and floating-point
+DOMMatrix, independently of kin's fixed-point code. Before serialization, it
+compares original and expanded live print-media screenshots at 3× scale, by
+fixed graphic regions. The main diagram is pixel-exact; the supplemental worst
+normalization difference is 0.006187, within the existing 0.012 check. This check
+caught both the content origin and object-transform-order mistakes above, as
+well as duplicate IDs in the initially authored supplemental source; each panel
+now has unique IDs.
+
+The expanded main source is `manual/svg-patterns-diagram.html`. Its pinned Chrome
+print uses the existing explicit manual-reference route, with original renderer
+metrics still reported. The supplement has its own expanded oracle and twelve
+separate RGB regions. Source, oracle and normalizer hashes are verified;
+original acceptance references and all earlier manual entries remain unchanged.
+Regeneration is explicit: `kin/scripts/svgpattern-reference --regenerate` with
+`NOME_CHROME` selecting renderer 155.0.8059.85. The installed browser updated to
+156 during this session, so capture uses the official Chrome for Testing
+155.0.8059.85 mac-arm64 archive, SHA-256
+`b076e45ba9c98f9fb20a5bae06fd3d6954db012f4b51cc965c945e5bb9405afa`.
+Its distinct product label is recorded; the renderer version matches the pin.
+No browser installation or other session's files/processes are changed.
+
+
+### Resource ellipse precision and PDF tile sampling
+
+The new viewBox panels initially lost radius-four circles: the general
+endpoint-arc converter correctly refused its twelve-unit numerical bound after
+the cell transform pulled the sixteen-unit output budget down to six units.
+Pattern/marker resources now retry refused circle/ellipse geometry through an
+exact-center, axis-aligned converter. Existing admitted paths and all geometry
+outside those new resources use their previous converter. Cardinal directions
+are exact. Subdivision computes half-angle sine/cosine from the lengths of the
+direction difference/sum, avoiding cancellation near zero. The analytic cubic
+bound is unchanged; a conservative 4096 Q28-unit direction/control allowance
+and less than 3/4 path unit final mapping error are added before admission.
+Independent Bernstein samples test circle and anisotropic ellipse errors at
+six- and two-unit budgets; impossible numerical budgets still refuse. A
+four-to-three tangent coefficient mutation fails those samples.
+
+Poppler renders a PDF tiling cell into a device-space bitmap before repetition.
+The supplemental dense/skewed cells consequently have large RGB alias errors
+at 288 dpi even against independently expanded vector cells. Changing PDF
+TilingType does not remove this error. At 288/576/1152 dpi, the rotated panel's
+RGB MAE was 0.07493/0.04480/0.01545, while its independent live-browser
+normalization error was 0.006187. This new supplement therefore samples pattern
+regions at 1152 dpi, the rotated/skewed region at 2304 dpi, and marker regions
+at 288 dpi, retaining the fixed 0.012 RGB and 0.12 ink allowances. Whole-page
+sampling uses a correspondingly denser grid with the same physical tile size.
+The original main acceptance source, renderer samples and tolerances are
+unchanged; its original Chrome scores remain separately reported.
+
+
+### Slice 9 proof results
+
+The main diagram is qpdf-valid and byte-identical across Go/Rust/Java/C#:
+three Forms, three invocations, zero Images. Normalized RGB MAE is
+0.002995415 (ink 0.009742216); whole-page MAE is 0.004924020. The original
+Chrome RGB observation remains 0.035976162 (ink 0.117159705), explicitly
+reported rather than discarded. Every earlier SVG proof retains its previous
+scores.
+
+All twelve supplemental regions pass, worst RGB 0.010996635 and worst ink
+0.044590926. They cover fractional versus percentage content units, local href
+inheritance, transformed user/object units, meet/slice/none viewBoxes, nested
+patterns/gradients/vector and raster images, shorthand and authored path
+vertices, curves/arcs, closed paths and explicit angles, marker units, clipping,
+visible overflow and context paint. The only Image is the one original PNG;
+native Type 1 Pattern, axial Shading and shared Cell Form resources are asserted.
+The initial 288-dpi whole-page MAE was 0.012467320. Whole-page sampling at
+576 dpi with 24-pixel tiles (same four CSS-pixel grid) gives 0.008118137,
+ink 0.039886417, within the unchanged 0.012/0.15 allowances.
+
+Fifty-six profile/ownership PDFs pass across all four hosts, with patterns,
+translucent gradient cells, markers and patterned selectable text. Twelve named
+PDF/A-1 transparency/CIDSet refusals are confirmed. Cells and Forms contain no
+cached MCIDs; occurrence ownership and font closure remain valid.
+
+
+Twenty-five new unit laws bring Go/Rust/C# to 1044 laws each; 23 new engine
+assertions bring the full engine gate to 1624/1624. The initial eight production
+probes scored 2/8 on the frozen D1154 engine, establishing the missing native
+paint/resource behavior before implementation. Five compiled assertion RED
+mutations alter normalized tangent bisectors, auto-start reversal, pattern cell
+origin, marker emission and ellipse tangent controls. Sources were restored,
+re-emitted and the complete unit and engine gates rerun on the final tree.
+
+An initial identity run used this shell's unsupported C.UTF-8 locale and
+reproduced the documented Java stdout replacement of non-ASCII characters. Explicit
+LC_ALL/LANG=en_US.UTF-8 makes the unchanged serialization probes agree across
+all four hosts. Subsequent broad gates, byte audits and measurements use that
+locale.
+
+
+All 59 broader required/affected gates pass sequentially, in addition to unit,
+engine, svginput and svgprofile. Acceptance-check/self is 36/36;
+`bb acceptance --verify` is 33 PASS / 3 later MathML FAIL. All 32 previous passes
+are retained; only report-math-inline, report-math-formulas and
+report-math-matrices remain failing. Original Chrome references, corpus sources,
+thresholds and previous manual entries are unchanged. The four-arm `check`
+harness now includes the new PDF pattern module in each explicit module list.
+
+
+The full byte audit compares frozen D1154 (`46725e75`) with this slice on all
+four hosts: 411 pre-existing tracked HTML inputs, 200 generated smalldocs and
+seven books (3, 6, 12, 24, 48, 96 and 192 chapters), 618 inputs per host.
+Exactly 617 unaffected PDFs are byte-identical. Only
+`test/acceptance/svg-patterns-diagram.html` changes. Before/after SHA-256 maps
+agree across Go/Rust/Java/C#, including the largest books: zero host differences.
+Native host line growth is zero.
+
+
+### Slice 9 SVG-free measurements
+
+`bench/path10x/svgfree.py` compares frozen D1154 and Slice 9 Go libraries in one
+process, sharing the runtime allocator and alternating execution order. Eleven
+pairs per workload preserve identical totals: 200 smalldocs yield 211 pages /
+4,412,487 bytes; the 48-chapter book yields 385 pages / 2,901,953 bytes.
+CPU seconds, with min/median and full ranges:
+
+| Workload/control | Before min / median (range) | After min / median (range) | Median delta |
+|---|---|---|---|
+| small, first 11 pairs | 2.356654 / 2.672465 (2.356654–3.150669) | 2.389278 / 3.004878 (2.389278–3.497597) | +12.44% |
+| book, first 11 pairs | 4.063094 / 4.223873 (4.063094–4.289924) | 4.071098 / 4.240890 (4.071098–4.357221) | +0.40% |
+
+| small, repeat 11 pairs | 2.473102 / 2.673578 (2.473102–3.424793) | 2.507562 / 2.758613 (2.507562–3.164353) | +3.18% |
+| book, repeat 11 pairs | 4.129085 / 4.388098 (4.129085–4.476412) | 4.184258 / 4.372784 (4.184258–4.491763) | -0.35% |
+
+The first small-document median rises 12.44%, although its minimum rises only
+1.38% and ranges overlap. A single predeclared repeat follows the standalone
+benchmarks to test that variance. It gives small-document median +3.18%
+(minimum +1.39%) and book median -0.35% (minimum +1.34%), with overlapping
+ranges. The first +12.44% small median does not repeat; both controls record
+the measured costs on this loaded machine.
+
+`bb bench-doc 48 3` completes: best total 4040.0 ms, Expand 190.0 ms,
+Resolve 5.0 ms, Project 1785.6 ms and Emit 2045.2 ms. The 11.04 CPU-second
+profile attributes 41.21% to Project and 42.39% to Emit.
+`bench/path10x/smalldocs.sh 200` completes all arms on Chrome for Testing
+155.0.8059.85. One-process Rust uses 1.2594 CPU seconds; Go uses 2.4769 wall
+seconds (2.720 CPU seconds including startup), with the expected page/byte
+totals. Interleaved full-job per-process CPU totals are Chrome 13.290 s,
+Go 1.130 s and Rust 0.160 s; median/document is 60/10/0 ms respectively.
+Those per-process timer values are quantized; zero Rust median is not zero work.
+Observed load average falls from 9.23/10.21/12.19 to 6.60/9.24/11.66.
+
+
+The 61 core/affected gates (unit, engine and the 59 broader gates) and both SVG
+proof gates are green, each run in the foreground with the brief's 900-second
+cap and no FAIL output. Post-commit drift precedes push. Disk checks remain
+above the 10 GiB stop floor; task-owned frozen builds, browser package,
+references-in-progress, proof outputs and comparison libraries are removed
+after recording results. The bounded nome caches stay under their existing
+policy, and other projects' files/processes are untouched.

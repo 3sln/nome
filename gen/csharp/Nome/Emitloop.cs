@@ -372,7 +372,7 @@ public static class Emitloop {
         if (svg == 1) {
             int image = 0;
             while (image < (nome.Port.CellsLen(imgrows) / Pdfdl.PdImageStride())) {
-                if (nome.Port.CellsAt(imgrows, (image * Pdfdl.PdImageStride()) + 6) == Pdfdl.PdKindVector()) {
+                if (Pdfdl.PdVectorKind(nome.Port.CellsAt(imgrows, (image * Pdfdl.PdImageStride()) + 6)) == 1) {
                     int first = nome.Port.CellsAt(imgrows, image * Pdfdl.PdImageStride());
                     int end = first + nome.Port.CellsAt(imgrows, (image * Pdfdl.PdImageStride()) + 1);
                     int a = first;

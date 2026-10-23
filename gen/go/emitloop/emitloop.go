@@ -407,7 +407,7 @@ func EpPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii 
 	if svg == 1 {
 		var image int32 = 0
 		for image < (port.CellsLen(imgrows) / pdfdl.PdImageStride()) {
-			if port.CellsAt(imgrows, (image*pdfdl.PdImageStride())+6) == pdfdl.PdKindVector() {
+			if pdfdl.PdVectorKind(port.CellsAt(imgrows, (image*pdfdl.PdImageStride())+6)) == 1 {
 				var first int32 = port.CellsAt(imgrows, image*pdfdl.PdImageStride())
 				var end int32 = first + port.CellsAt(imgrows, (image*pdfdl.PdImageStride())+1)
 				var a int32 = first

@@ -57,15 +57,22 @@ pub fn sh_sheet(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, 
     let mut header: i32 = 0;
     while el < node_count(nodes) {
         if (node_at(nodes, el, nf_kind()) == nk_element()) && (node_at(nodes, el, nf_ns()) == 2) {
-            let mut p: i32 = 0;
+            let mut p: i32 = -1;
             while p < ss_stride() {
-                let mut word: i32 = ss_prop(p);
+                let mut word: i32 = sn_marker();
                 let value: &mut Vec<u8> = &mut Vec::<u8>::new();
+                let mut decoded_prop: i32 = p;
+                if p >= 0 {
+                    word = ss_prop(p);
+                } else {
+                    decoded_prop = 45;
+                }
                 if p == 41 {
                     word = sn_white_space();
                 }
-                if sd_attr(nodes, attrs, text, el, word, 0, value) == 1 {
-                    if ss_decode(&(value)[..], p, 0, &mut crate::port::Cells::new()) != vp_error() {
+                let mut found: i32 = sd_attr(nodes, attrs, text, el, word, 0, value);
+                if found == 1 {
+                    if ss_decode(&(value)[..], decoded_prop, 0, &mut crate::port::Cells::new()) != vp_error() {
                         if header == 0 {
                             sh_frag(out, 0);
                             header = 1;

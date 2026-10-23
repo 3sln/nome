@@ -16,6 +16,8 @@ use crate::nome::svgasset::*;
 use crate::nome::svgdata::*;
 use crate::nome::svggradient::*;
 use crate::nome::svgparse::*;
+use crate::nome::svgpattern::*;
+use crate::nome::svgshape::*;
 use crate::nome::svgstyle::*;
 use crate::nome::svgtextpath::*;
 use crate::nome::svgtextstyle::*;
@@ -584,13 +586,21 @@ pub(crate) fn st_paint_glyph(nodes: &mut crate::port::Cells, attrs: &mut crate::
         if colour == ss_current() {
             colour = crate::port::cells_at(paint, 0);
         }
+        if colour == 2147483645 {
+            colour = crate::port::cells_at(paint, 48);
+        }
+        if colour == 2147483644 {
+            colour = crate::port::cells_at(paint, 49);
+        }
         if (colour != 0) && ((part == 0) || (crate::port::cells_at(paint, 3) > 0)) {
             let opened: i32 = st_alpha(paint, part + 24, tape);
             if colour > 0 {
                 let gradient: &mut crate::port::Cells = &mut crate::port::Cells::new();
                 let mask: &mut crate::port::Cells = &mut crate::port::Cells::new();
                 let content: &mut crate::port::Cells = &mut crate::port::Cells::new();
-                if gr_resolve(nodes, attrs, text, styles, values, colour, vw, vh, r#box, gradient) == 1 {
+                let is_gradient: i32 = gr_resolve(nodes, attrs, text, styles, values, colour, vw, vh, r#box, gradient);
+                let pattern_el: i32 = pn_key(nodes, attrs, text, styles, values, colour);
+                if (is_gradient == 1) || ((pattern_el >= 0) && (sg_name(nodes, text, pattern_el, sn_pattern()) == 1)) {
                     st_style_open(paint, 3, -16777216, tape);
                     if (part == 1) && (crate::port::cells_at(paint, 1) != 0) {
                         st_show(face, size, gid, x, y, angle, -16777216, &mut crate::port::Cells::new(), tape);
@@ -631,12 +641,22 @@ pub(crate) fn st_paint_glyph(nodes: &mut crate::port::Cells, attrs: &mut crate::
                         st_show(face, size, gid, x, y, angle, -1, &mut crate::port::Cells::new(), mask);
                         st_style_close(mask);
                     }
-                    crate::port::cells_push(content, 17);
-                    crate::port::cells_push(content, 2 + crate::port::cells_len(paint_box) + crate::port::cells_len(gradient));
-                    crate::port::cells_push(content, 0);
-                    crate::port::cells_push(content, crate::port::cells_len(paint_box));
-                    sa_copy(paint_box, 0, crate::port::cells_len(paint_box), content);
-                    sa_copy(gradient, 0, crate::port::cells_len(gradient), content);
+                    if is_gradient == 1 {
+                        crate::port::cells_push(content, 17);
+                        crate::port::cells_push(content, 2 + crate::port::cells_len(paint_box) + crate::port::cells_len(gradient));
+                        crate::port::cells_push(content, 0);
+                        crate::port::cells_push(content, crate::port::cells_len(paint_box));
+                        sa_copy(paint_box, 0, crate::port::cells_len(paint_box), content);
+                        sa_copy(gradient, 0, crate::port::cells_len(gradient), content);
+                    } else {
+                        crate::port::cells_push(content, 32);
+                        crate::port::cells_push(content, 3 + crate::port::cells_len(r#box) + crate::port::cells_len(paint_box));
+                        crate::port::cells_push(content, colour);
+                        crate::port::cells_push(content, crate::port::cells_len(r#box));
+                        sa_copy(r#box, 0, crate::port::cells_len(r#box), content);
+                        crate::port::cells_push(content, crate::port::cells_len(paint_box));
+                        sa_copy(paint_box, 0, crate::port::cells_len(paint_box), content);
+                    }
                     crate::port::cells_push(tape, 20);
                     crate::port::cells_push(tape, 3 + crate::port::cells_len(mask) + crate::port::cells_len(content));
                     crate::port::cells_push(tape, vp_div(vw as i64, 16 as i64));

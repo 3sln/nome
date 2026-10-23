@@ -348,3 +348,105 @@ pub fn vg_arc(mut p: &mut crate::port::Cells, x: i32, y: i32, rx: i32, ry: i32, 
     }
     return 1;
 }
+pub(crate) fn vg_section_stable(mut p: &mut crate::port::Cells, cx: i32, cy: i32, rx: i32, ry: i32, co: i32, si: i32, ax: i32, ay: i32, bx: i32, by: i32, sweep: i32, large: i32, radius: i32, numeric: i32, tolerance: i32, depth: i32) -> i32 {
+    if depth > 16 {
+        return 0;
+    }
+    if crate::port::cells_len(p) > 32768 {
+        return 0;
+    }
+    let mut dot: i32 = vg_round(((ax as i64) * (bx as i64)) + ((ay as i64) * (by as i64)), 268435456 as i64);
+    let mut sx: i32 = ax + bx;
+    let mut sy: i32 = ay + by;
+    if dot > vg_one() {
+        dot = vg_one();
+    }
+    if dot < (0 - vg_one()) {
+        dot = 0 - vg_one();
+    }
+    let norm: i32 = lu_root(((sx as i64) * (sx as i64)) + ((sy as i64) * (sy as i64)));
+    if norm == 0 {
+        sx = (0 - ay) * sweep;
+        sy = ax * sweep;
+    } else {
+        sx = vg_round((sx as i64) * (268435456 as i64), norm as i64);
+        sy = vg_round((sy as i64) * (268435456 as i64), norm as i64);
+        if large == 1 {
+            sx = 0 - sx;
+            sy = 0 - sy;
+        }
+    }
+    let mut c: i32 = lu_root((((ax + bx) as i64) * ((ax + bx) as i64)) + (((ay + by) as i64) * ((ay + by) as i64))) / 2;
+    if c > vg_one() {
+        c = vg_one();
+    }
+    let bound: i32 = vg_error_bound(radius, c, numeric);
+    if (large == 1) || ((dot < 0) || (bound > tolerance)) {
+        if vg_section_stable(p, cx, cy, rx, ry, co, si, ax, ay, sx, sy, sweep, 0, radius, numeric, tolerance, depth + 1) == 0 {
+            return 0;
+        }
+        return vg_section_stable(p, cx, cy, rx, ry, co, si, sx, sy, bx, by, sweep, 0, radius, numeric, tolerance, depth + 1);
+    }
+    let cross: i64 = ((ax as i64) * (by as i64)) - ((ay as i64) * (bx as i64));
+    let sinhalf: i32 = lu_root((((ax - bx) as i64) * ((ax - bx) as i64)) + (((ay - by) as i64) * ((ay - by) as i64))) / 2;
+    let k: i32 = vg_round((4 as i64) * ((sinhalf as i64) * (268435456 as i64)), (3 as i64) * ((268435456 as i64) + (c as i64)));
+    let mut signedk: i32 = k;
+    if cross < (0 as i64) {
+        signedk = 0 - signedk;
+    }
+    let au: i32 = ax - vg_product(signedk, ay);
+    let av: i32 = ay + vg_product(signedk, ax);
+    let bu: i32 = bx + vg_product(signedk, by);
+    let bv: i32 = by - vg_product(signedk, bx);
+    let x1: i32 = vg_map(cx, rx, ry, co, si, au, av);
+    let y1: i32 = vg_map(cy, rx, ry, si, 0 - co, au, av);
+    let x2: i32 = vg_map(cx, rx, ry, co, si, bu, bv);
+    let y2: i32 = vg_map(cy, rx, ry, si, 0 - co, bu, bv);
+    let ex: i32 = vg_map(cx, rx, ry, co, si, bx, by);
+    let ey: i32 = vg_map(cy, rx, ry, si, 0 - co, bx, by);
+    if (x1 == vp_error()) || (y1 == vp_error()) {
+        return 0;
+    }
+    if (x2 == vp_error()) || (y2 == vp_error()) {
+        return 0;
+    }
+    if (ex == vp_error()) || (ey == vp_error()) {
+        return 0;
+    }
+    return vp_cubic(p, x1, y1, x2, y2, ex, ey);
+}
+pub fn vg_ellipse(mut out: &mut crate::port::Cells, cx: i32, cy: i32, rx: i32, ry: i32, tolerance: i32) -> i32 {
+    if ((rx <= 0) || (ry <= 0)) || ((tolerance < 1) || (tolerance > vp_limit())) {
+        return 0;
+    }
+    let path: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut radius: i32 = rx;
+    let mut i: i32 = 0;
+    if ry > radius {
+        radius = ry;
+    }
+    let numeric: i32 = vp_narrow(((((radius as i64) * (4096 as i64)) + (201326592 as i64)) + (268435455 as i64)) / (268435456 as i64));
+    if numeric > tolerance {
+        return 0;
+    }
+    if (vp_narrow((cx as i64) + (rx as i64)) == vp_error()) || (vp_narrow((cx as i64) - (rx as i64)) == vp_error()) {
+        return 0;
+    }
+    if (vp_narrow((cy as i64) + (ry as i64)) == vp_error()) || (vp_narrow((cy as i64) - (ry as i64)) == vp_error()) {
+        return 0;
+    }
+    vp_move(path, cx + rx, cy);
+    if vg_section_stable(path, cx, cy, rx, ry, vg_one(), 0, vg_one(), 0, 0 - vg_one(), 0, 1, 0, radius, numeric, tolerance, 0) == 0 {
+        return 0;
+    }
+    if vg_section_stable(path, cx, cy, rx, ry, vg_one(), 0, 0 - vg_one(), 0, vg_one(), 0, 1, 0, radius, numeric, tolerance, 0) == 0 {
+        return 0;
+    }
+    vp_close(path);
+    crate::port::cells_drop(out, 0);
+    while i < crate::port::cells_len(path) {
+        crate::port::cells_push(out, crate::port::cells_at(path, i));
+        i += 1;
+    }
+    return 1;
+}

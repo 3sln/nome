@@ -35,7 +35,7 @@ public static class Svggradient {
         }
         return -1;
     }
-    internal static int GrChain(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el, nome.Port.Cells @out) {
+    public static int GrChain(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el, nome.Port.Cells @out) {
         int current = el;
         int depth = 0;
         while ((current >= 0) && (depth < 64)) {
@@ -56,7 +56,7 @@ public static class Svggradient {
         }
         return 1;
     }
-    internal static int GrAttr(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells chain, int word, nome.Port.Bytes @out) {
+    public static int GrAttr(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells chain, int word, nome.Port.Bytes @out) {
         int i = 0;
         while (i < nome.Port.CellsLen(chain)) {
             if (Svgdata.SdAttr(nodes, attrs, text, nome.Port.CellsAt(chain, i), word, 0, @out) == 1) {
@@ -66,7 +66,7 @@ public static class Svggradient {
         }
         return 0;
     }
-    internal static int GrLength(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells chain, int word, int basis, int fallback) {
+    public static int GrLength(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells chain, int word, int basis, int fallback) {
         nome.Port.Bytes raw = nome.Port.NewBytes();
         GrAttr(nodes, attrs, text, chain, word, raw);
         return Svgparse.SvLength(nome.Port.BytesBlob(raw), basis, fallback);

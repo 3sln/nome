@@ -475,6 +475,15 @@ public static class Pdfdl {
     public static int PdKindVector() {
         return 4;
     }
+    public static int PdKindVectorPattern() {
+        return 5;
+    }
+    public static int PdVectorKind(int kind) {
+        if ((kind == 4) || (kind == 5)) {
+            return 1;
+        }
+        return 0;
+    }
     public static int PdKindJpeg() {
         return 0;
     }
@@ -1240,6 +1249,9 @@ public static class Pdfdl {
                 PdOp2(@out, 68, 111);
                 Pdfsvgstate.PsClose(@out);
                 PdOp1(@out, 81);
+            }
+            if (Displaylist.DlOp(tape, at) == 31) {
+                wrote += Pdfpattern.PpPaint(tape, at, height, @out);
             }
             if (Displaylist.DlOp(tape, at) == 17) {
                 wrote += Pdfgradient.PgPaint(tape, at, height, @out);
@@ -2195,7 +2207,7 @@ public static class Pdfdl {
         Pdfwrite.PwClose(@out);
         return n;
     }
-    internal static int PdFormScale(nome.Port.Cells @out, int size) {
+    internal static int PdFormScale(nome.Port.Cells @out, int size, int nearest) {
         // 256/(3*size): inverse viewport extent in PDF points. Fifteen
         // decimal places, rounded half away; each remainder is below 3*size.
         long den = ((long) size) * ((long) 3);
@@ -2210,7 +2222,7 @@ public static class Pdfdl {
             remainder = remainder % den;
             k += 1;
         }
-        if ((remainder * ((long) 2)) >= den) {
+        if ((nearest == 1) && ((remainder * ((long) 2)) >= den)) {
             k = 14;
             while ((k >= 0) && (nome.Port.CellsAt(digits, k) == 9)) {
                 nome.Port.CellsSet(digits, k, 0);
@@ -2241,12 +2253,20 @@ public static class Pdfdl {
         nome.Port.Cells body = nome.Port.NewCells();
         int w = PdImageCell(images, id, 2);
         int h = PdImageCell(images, id, 3);
+        int nearest = 1;
+        if (PdImageCell(images, id, 6) == PdKindVectorPattern()) {
+            nearest = 0;
+        }
         if ((w <= 0) || (h <= 0)) {
             return -1;
         }
         PdOps(tape, h, images, 0, 0, nome.Port.NewCells(), body, nome.Port.NewCells(), nome.Port.NewCells(), 0, nome.Port.NewCells());
         nome.Port.Cells masks = nome.Port.NewCells();
         nome.Port.Cells extra = nome.Port.NewCells();
+        nome.Port.Cells patternRefs = nome.Port.NewCells();
+        if (Pdfpattern.PpObjects(tape, xobjects, h, @out, xref, patternRefs) == 0) {
+            return -1;
+        }
         Pdfgradient.PgMasks(tape, @out, xref, masks);
         Pdfsvgstate.PsResources(tape, xobjects, extra);
         int obj = Pdfwrite.PwOpen(@out, xref);
@@ -2284,13 +2304,13 @@ public static class Pdfdl {
         nome.Port.CellsPush(@out, 120);
         Pdfwrite.PwSpace(@out);
         Pdfwrite.PwArrayOpen(@out);
-        PdFormScale(@out, w);
+        PdFormScale(@out, w, nearest);
         Pdfwrite.PwSpace(@out);
         Pdfwrite.PwInt(@out, 0);
         Pdfwrite.PwSpace(@out);
         Pdfwrite.PwInt(@out, 0);
         Pdfwrite.PwSpace(@out);
-        PdFormScale(@out, h);
+        PdFormScale(@out, h, nearest);
         Pdfwrite.PwSpace(@out);
         Pdfwrite.PwInt(@out, 0);
         Pdfwrite.PwSpace(@out);
@@ -2303,6 +2323,7 @@ public static class Pdfdl {
         PdNResources(@out);
         Pdfwrite.PwDictOpen(@out);
         Pdfgradient.PgResources(tape, masks, extra, @out);
+        Pdfpattern.PpResources(patternRefs, @out);
         int ft = 0;
         int hasText = 0;
         while (ft < nome.Port.CellsLen(tape)) {
@@ -2390,7 +2411,7 @@ public static class Pdfdl {
         // which is what §11.6.5.3 requires of one -- and then the colour,
         // naming it with `/SMask`. `none` is an arena this empties to be
         // the mask's absent palette.
-        if (PdImageCell(images, id, 6) == PdKindVector()) {
+        if (PdVectorKind(PdImageCell(images, id, 6)) == 1) {
             return PdVectorForm(fonts, images, id, xobjects, body, @out, xref);
         }
         if (PdImageCell(images, id, 6) != PdKindJpeg()) {
@@ -3198,7 +3219,7 @@ public static class Pdfdl {
                     int at = PdImageCell(images, id, 0);
                     int many = PdImageCell(images, id, 1);
                     PdCopy(buf, imgbytes, at, many);
-                    if (PdImageCell(images, id, 6) == PdKindVector()) {
+                    if (PdVectorKind(PdImageCell(images, id, 6)) == 1) {
                         nome.Port.CellsDrop(pbuf, 0);
                         nome.Port.CellsDrop(zout, 0);
                     } else {
@@ -3271,7 +3292,7 @@ public static class Pdfdl {
                 transparency = 1;
             }
             while (im < (nome.Port.CellsLen(images) / PdImageStride())) {
-                if (PdImageCell(images, im, 6) == PdKindVector()) {
+                if (PdVectorKind(PdImageCell(images, im, 6)) == 1) {
                     nome.Port.Cells vectorTape = nome.Port.NewCells();
                     if (PdImageCell(images, im, 7) == -2) {
                         transparency = 1;

@@ -8,7 +8,7 @@
             [nome.svgasset :refer [sa-copy sa-decode]]
             [nome.svgpaintbounds :refer [sb-paint-bounds]]
             [nome.svgpaint :refer [sg-paint-text]]
-            [nome.pdfdl :refer [pd-image-stride pd-kind-svg-source pd-kind-vector]]
+            [nome.pdfdl :refer [pd-image-stride pd-kind-svg-source pd-kind-vector pd-kind-vector-pattern pd-vector-kind]]
             [nome.displaylist :refer [dl-op dl-image dl-image-id dl-image-w dl-image-h dl-next dl-instance dl-arg dl-len dl-put-image dl-curve-clip dl-tile dl-tile-id dl-tile-tw dl-tile-th dl-embedded-image]]
             [kin.lang :refer [defn declarefn return let set while if do + - * quot < > <= >= == != and or]]))
 (defn ^:pub ^I32 si-needed [^Cells rows]
@@ -44,11 +44,21 @@
                                     (sa-copy resolved 0 (cells-len resolved) prepared))))))))))))
           (set at (dl-next tape at))))) (return 0))
 (declarefn si-expand)
+(defn ^I32 si-vector-kind [^Cells commands ^Cells rows]
+ (let [^:mut ^I32 at 0]
+  (while (< at (cells-len commands))
+   (let [^I32 op (dl-op commands at)]
+    (if (== op 31) (return (pd-kind-vector-pattern)))
+    (if (or (== op (dl-image)) (== op 21))
+     (let [^I32 id (dl-arg commands at 0)]
+      (if (and (>= id 0) (< (+ (* id (pd-image-stride)) 6) (cells-len rows)))
+       (if (== (cells-at rows (+ (* id (pd-image-stride)) 6)) (pd-kind-vector-pattern)) (return (pd-kind-vector-pattern))))))
+    (set at (dl-next commands at))))) (return (pd-kind-vector)))
 (defn ^I32 si-symbol [^Cells commands ^I32 w ^I32 h ^Cells bounds ^:mut ^Cells data ^:mut ^Cells rows]
-  (let [^I32 stride (pd-image-stride) ^:mut ^I32 id 0]
+  (let [^I32 stride (pd-image-stride) ^:mut ^I32 id 0 ^I32 kind (si-vector-kind commands rows)]
     (while (< id (quot (cells-len rows) stride))
       (let [^I32 at (* id stride) ^:mut ^I32 same 1 ^:mut ^I32 k 0]
-        (if (and (== (cells-at rows (+ at 6)) (pd-kind-vector)) (or (== (cells-at rows (+ at 7)) -1) (== (cells-at rows (+ at 7)) -2)))
+        (if (and (== (cells-at rows (+ at 6)) kind) (or (== (cells-at rows (+ at 7)) -1) (== (cells-at rows (+ at 7)) -2)))
           (if (and (and (== (cells-at rows (+ at 2)) w) (== (cells-at rows (+ at 3)) h)) (== (cells-at rows (+ at 1)) (cells-len commands)))
             (do (while (< k 4)
                   (do (if (!= (cells-at rows (+ at 9 k)) (cells-at bounds k)) (set same 0)) (set k (+ k 1))))
@@ -60,7 +70,7 @@
     (let [^I32 offset (cells-len data) ^:mut ^I32 j 13]
       (sa-copy commands 0 (cells-len commands) data)
       (cells-push rows offset) (cells-push rows (cells-len commands)) (cells-push rows w) (cells-push rows h)
-      (cells-push rows 0) (cells-push rows 0) (cells-push rows (pd-kind-vector)) (cells-push rows -1) (cells-push rows 0)
+      (cells-push rows 0) (cells-push rows 0) (cells-push rows kind) (cells-push rows -1) (cells-push rows 0)
       (sa-copy bounds 0 4 rows)
       (while (< j stride) (do (cells-push rows 0) (set j (+ j 1))))) (return id)))
 (defn ^I32 si-group [^Cells commands ^I32 w ^I32 h ^Cells bounds ^:mut ^Cells data ^:mut ^Cells rows]
@@ -135,6 +145,17 @@
                 (if (or (< mask-id 0) (< child-id 0)) (return 0))
                 (cells-push out 21) (cells-push out 4) (cells-push out child-id) (cells-push out mask-id)
                 (cells-push out mw) (cells-push out mh))))
+          (if (== (dl-op source at) 30)
+           (let [^I32 record (+ at 4 (dl-arg source at 1)) ^Cells child (new-cells) ^Cells resolved (new-cells) ^Cells bounds (new-cells)
+                 ^I32 w (cells-at source (+ record 8)) ^I32 h (cells-at source (+ record 9)) ^I32 count (cells-at source (+ record 10)) ^I32 pattern-end (dl-next source at)]
+            (if (or (< count 0) (> (+ record 11 count) (dl-next source at))) (return 0))
+            (sa-copy source (+ record 11) count child)
+            (cells-push bounds 0) (cells-push bounds 0) (cells-push bounds w) (cells-push bounds h)
+            (if (== (si-expand child w h (+ depth 1) data rows resolved) 0) (return 0))
+            (let [^I32 id (si-symbol resolved w h bounds data rows)]
+             (cells-push out 31) (cells-push out (- (dl-len source at) count))
+             (sa-copy source (+ at 2) (- (+ record 10) (+ at 2)) out) (cells-push out id)
+             (sa-copy source (+ record 11 count) (- pattern-end (+ record 11 count)) out))))
           (if (== (dl-op source at) (dl-embedded-image))
             (let [^I32 raster (si-raster source at data rows)]
               (if (>= raster 0) (dl-put-image out raster 0 0 (dl-arg source at 0) (dl-arg source at 1)))))
@@ -145,15 +166,15 @@
               (sa-copy source (+ at 4) 4 bounds) (sa-copy source (+ at 8) n child)
               (if (== (si-expand child w h (+ depth 1) data rows resolved) 0) (return 0))
               (let [^I32 id (si-symbol resolved w h bounds data rows)] (dl-put-image out id 0 0 w h)))
-            (if (and (and (!= (dl-op source at) 23) (!= (dl-op source at) 24)) (and (!= (dl-op source at) 8) (and (!= (dl-op source at) 20) (!= (dl-op source at) (dl-embedded-image)))))
+            (if (and (and (!= (dl-op source at) 30) (and (!= (dl-op source at) 23) (!= (dl-op source at) 24))) (and (!= (dl-op source at) 8) (and (!= (dl-op source at) 20) (!= (dl-op source at) (dl-embedded-image)))))
               (let [^I32 next (dl-next source at)] (sa-copy source at (- next at) out))))
           (set at (dl-next source at))))) (return 1))
 
 (defn ^I32 si-parent [^Cells commands ^I32 w ^I32 h ^I32 source ^I32 count ^Cells bounds ^:mut ^Cells data ^:mut ^Cells rows]
-  (let [^I32 stride (pd-image-stride) ^:mut ^I32 id 0]
+  (let [^I32 stride (pd-image-stride) ^:mut ^I32 id 0 ^I32 kind (si-vector-kind commands rows)]
     (while (< id (quot (cells-len rows) stride))
       (let [^I32 at (* id stride) ^:mut ^I32 i 0]
-        (if (and (== (cells-at rows (+ at 6)) (pd-kind-vector)) (>= (cells-at rows (+ at 7)) 0))
+        (if (and (== (cells-at rows (+ at 6)) kind) (>= (cells-at rows (+ at 7)) 0))
           (if (and (and (== (cells-at rows (+ at 2)) w) (== (cells-at rows (+ at 3)) h)) (== (cells-at rows (+ at 1)) (cells-len commands)))
             (do (while (and (< i (cells-len commands)) (== (cells-at data (+ (cells-at rows at) i)) (cells-at commands i))) (set i (+ i 1)))
                 (if (== i (cells-len commands)) (return id)))))
@@ -161,7 +182,7 @@
     (let [^I32 offset (cells-len data)]
       (sa-copy commands 0 (cells-len commands) data)
       (cells-push rows offset) (cells-push rows (cells-len commands)) (cells-push rows w) (cells-push rows h)
-      (cells-push rows 0) (cells-push rows 0) (cells-push rows (pd-kind-vector)) (cells-push rows source) (cells-push rows count)
+      (cells-push rows 0) (cells-push rows 0) (cells-push rows kind) (cells-push rows source) (cells-push rows count)
       (sa-copy bounds 0 4 rows)) (return id)))
 
 (defn ^:pub ^I32 si-variants [^:mut ^Cells tape ^:mut ^Cells data ^:mut ^Cells rows ^Cells prepared ^I32 bgbase]
@@ -179,7 +200,7 @@
                   (if (and (> w 0) (> h 0))
                     (do (while (< i (quot (cells-len rows) stride))
                           (let [^I32 v (* i stride)]
-                            (if (and (== (cells-at rows (+ v 6)) (pd-kind-vector))
+                            (if (and (== (pd-vector-kind (cells-at rows (+ v 6))) 1)
                                      (and (== (cells-at rows (+ v 7)) source) (== (cells-at rows (+ v 8)) count)))
                               (if (and (== (cells-at rows (+ v 2)) w) (== (cells-at rows (+ v 3)) h)) (set variant i)))
                             (set i (+ i 1))))

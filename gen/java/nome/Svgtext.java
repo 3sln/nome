@@ -566,13 +566,21 @@ public final class Svgtext {
             if (colour == Svgstyle.ssCurrent()) {
                 colour = nome.Port.cellsAt(paint, 0);
             }
+            if (colour == 2147483645) {
+                colour = nome.Port.cellsAt(paint, 48);
+            }
+            if (colour == 2147483644) {
+                colour = nome.Port.cellsAt(paint, 49);
+            }
             if ((colour != 0) && ((part == 0) || (nome.Port.cellsAt(paint, 3) > 0))) {
                 int opened = stAlpha(paint, part + 24, tape);
                 if (colour > 0) {
                     nome.Port.Cells gradient = nome.Port.newCells();
                     nome.Port.Cells mask = nome.Port.newCells();
                     nome.Port.Cells content = nome.Port.newCells();
-                    if (Svggradient.grResolve(nodes, attrs, text, styles, values, colour, vw, vh, box, gradient) == 1) {
+                    int isGradient = Svggradient.grResolve(nodes, attrs, text, styles, values, colour, vw, vh, box, gradient);
+                    int patternEl = Svgpattern.pnKey(nodes, attrs, text, styles, values, colour);
+                    if ((isGradient == 1) || ((patternEl >= 0) && (Svgshape.sgName(nodes, text, patternEl, Svgdata.snPattern()) == 1))) {
                         stStyleOpen(paint, 3, -16777216, tape);
                         if ((part == 1) && (nome.Port.cellsAt(paint, 1) != 0)) {
                             stShow(face, size, gid, x, y, angle, -16777216, nome.Port.newCells(), tape);
@@ -613,12 +621,22 @@ public final class Svgtext {
                             stShow(face, size, gid, x, y, angle, -1, nome.Port.newCells(), mask);
                             stStyleClose(mask);
                         }
-                        nome.Port.cellsPush(content, 17);
-                        nome.Port.cellsPush(content, 2 + nome.Port.cellsLen(paintBox) + nome.Port.cellsLen(gradient));
-                        nome.Port.cellsPush(content, 0);
-                        nome.Port.cellsPush(content, nome.Port.cellsLen(paintBox));
-                        Svgasset.saCopy(paintBox, 0, nome.Port.cellsLen(paintBox), content);
-                        Svgasset.saCopy(gradient, 0, nome.Port.cellsLen(gradient), content);
+                        if (isGradient == 1) {
+                            nome.Port.cellsPush(content, 17);
+                            nome.Port.cellsPush(content, 2 + nome.Port.cellsLen(paintBox) + nome.Port.cellsLen(gradient));
+                            nome.Port.cellsPush(content, 0);
+                            nome.Port.cellsPush(content, nome.Port.cellsLen(paintBox));
+                            Svgasset.saCopy(paintBox, 0, nome.Port.cellsLen(paintBox), content);
+                            Svgasset.saCopy(gradient, 0, nome.Port.cellsLen(gradient), content);
+                        } else {
+                            nome.Port.cellsPush(content, 32);
+                            nome.Port.cellsPush(content, 3 + nome.Port.cellsLen(box) + nome.Port.cellsLen(paintBox));
+                            nome.Port.cellsPush(content, colour);
+                            nome.Port.cellsPush(content, nome.Port.cellsLen(box));
+                            Svgasset.saCopy(box, 0, nome.Port.cellsLen(box), content);
+                            nome.Port.cellsPush(content, nome.Port.cellsLen(paintBox));
+                            Svgasset.saCopy(paintBox, 0, nome.Port.cellsLen(paintBox), content);
+                        }
                         nome.Port.cellsPush(tape, 20);
                         nome.Port.cellsPush(tape, 3 + nome.Port.cellsLen(mask) + nome.Port.cellsLen(content));
                         nome.Port.cellsPush(tape, Vectorpath.vpDiv((long) vw, (long) 16));

@@ -349,4 +349,106 @@ public static class Svggeom {
         }
         return 1;
     }
+    internal static int VgSectionStable(nome.Port.Cells p, int cx, int cy, int rx, int ry, int co, int si, int ax, int ay, int bx, int by, int sweep, int large, int radius, int numeric, int tolerance, int depth) {
+        if (depth > 16) {
+            return 0;
+        }
+        if (nome.Port.CellsLen(p) > 32768) {
+            return 0;
+        }
+        int dot = VgRound((((long) ax) * ((long) bx)) + (((long) ay) * ((long) by)), (long) 268435456);
+        int sx = ax + bx;
+        int sy = ay + by;
+        if (dot > VgOne()) {
+            dot = VgOne();
+        }
+        if (dot < (0 - VgOne())) {
+            dot = 0 - VgOne();
+        }
+        int norm = Lu.LuRoot((((long) sx) * ((long) sx)) + (((long) sy) * ((long) sy)));
+        if (norm == 0) {
+            sx = (0 - ay) * sweep;
+            sy = ax * sweep;
+        } else {
+            sx = VgRound(((long) sx) * ((long) 268435456), (long) norm);
+            sy = VgRound(((long) sy) * ((long) 268435456), (long) norm);
+            if (large == 1) {
+                sx = 0 - sx;
+                sy = 0 - sy;
+            }
+        }
+        int c = Lu.LuRoot((((long) (ax + bx)) * ((long) (ax + bx))) + (((long) (ay + by)) * ((long) (ay + by)))) / 2;
+        if (c > VgOne()) {
+            c = VgOne();
+        }
+        int bound = VgErrorBound(radius, c, numeric);
+        if ((large == 1) || ((dot < 0) || (bound > tolerance))) {
+            if (VgSectionStable(p, cx, cy, rx, ry, co, si, ax, ay, sx, sy, sweep, 0, radius, numeric, tolerance, depth + 1) == 0) {
+                return 0;
+            }
+            return VgSectionStable(p, cx, cy, rx, ry, co, si, sx, sy, bx, by, sweep, 0, radius, numeric, tolerance, depth + 1);
+        }
+        long cross = (((long) ax) * ((long) by)) - (((long) ay) * ((long) bx));
+        int sinhalf = Lu.LuRoot((((long) (ax - bx)) * ((long) (ax - bx))) + (((long) (ay - by)) * ((long) (ay - by)))) / 2;
+        int k = VgRound(((long) 4) * (((long) sinhalf) * ((long) 268435456)), ((long) 3) * (((long) 268435456) + ((long) c)));
+        int signedk = k;
+        if (cross < ((long) 0)) {
+            signedk = 0 - signedk;
+        }
+        int au = ax - VgProduct(signedk, ay);
+        int av = ay + VgProduct(signedk, ax);
+        int bu = bx + VgProduct(signedk, by);
+        int bv = by - VgProduct(signedk, bx);
+        int x1 = VgMap(cx, rx, ry, co, si, au, av);
+        int y1 = VgMap(cy, rx, ry, si, 0 - co, au, av);
+        int x2 = VgMap(cx, rx, ry, co, si, bu, bv);
+        int y2 = VgMap(cy, rx, ry, si, 0 - co, bu, bv);
+        int ex = VgMap(cx, rx, ry, co, si, bx, by);
+        int ey = VgMap(cy, rx, ry, si, 0 - co, bx, by);
+        if ((x1 == Vectorpath.VpError()) || (y1 == Vectorpath.VpError())) {
+            return 0;
+        }
+        if ((x2 == Vectorpath.VpError()) || (y2 == Vectorpath.VpError())) {
+            return 0;
+        }
+        if ((ex == Vectorpath.VpError()) || (ey == Vectorpath.VpError())) {
+            return 0;
+        }
+        return Vectorpath.VpCubic(p, x1, y1, x2, y2, ex, ey);
+    }
+    public static int VgEllipse(nome.Port.Cells @out, int cx, int cy, int rx, int ry, int tolerance) {
+        if (((rx <= 0) || (ry <= 0)) || ((tolerance < 1) || (tolerance > Vectorpath.VpLimit()))) {
+            return 0;
+        }
+        nome.Port.Cells path = nome.Port.NewCells();
+        int radius = rx;
+        int i = 0;
+        if (ry > radius) {
+            radius = ry;
+        }
+        int numeric = Vectorpath.VpNarrow((((((long) radius) * ((long) 4096)) + ((long) 201326592)) + ((long) 268435455)) / ((long) 268435456));
+        if (numeric > tolerance) {
+            return 0;
+        }
+        if ((Vectorpath.VpNarrow(((long) cx) + ((long) rx)) == Vectorpath.VpError()) || (Vectorpath.VpNarrow(((long) cx) - ((long) rx)) == Vectorpath.VpError())) {
+            return 0;
+        }
+        if ((Vectorpath.VpNarrow(((long) cy) + ((long) ry)) == Vectorpath.VpError()) || (Vectorpath.VpNarrow(((long) cy) - ((long) ry)) == Vectorpath.VpError())) {
+            return 0;
+        }
+        Vectorpath.VpMove(path, cx + rx, cy);
+        if (VgSectionStable(path, cx, cy, rx, ry, VgOne(), 0, VgOne(), 0, 0 - VgOne(), 0, 1, 0, radius, numeric, tolerance, 0) == 0) {
+            return 0;
+        }
+        if (VgSectionStable(path, cx, cy, rx, ry, VgOne(), 0, 0 - VgOne(), 0, VgOne(), 0, 1, 0, radius, numeric, tolerance, 0) == 0) {
+            return 0;
+        }
+        Vectorpath.VpClose(path);
+        nome.Port.CellsDrop(@out, 0);
+        while (i < nome.Port.CellsLen(path)) {
+            nome.Port.CellsPush(@out, nome.Port.CellsAt(path, i));
+            i += 1;
+        }
+        return 1;
+    }
 }

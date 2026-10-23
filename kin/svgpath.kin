@@ -107,7 +107,7 @@
     (return (vp-error))))
 (defn ^I32 sp-reflect [^I32 x ^I32 control]
   (return (vp-narrow (- (* (i64 2) (i64 x)) (i64 control)))))
-(defn ^I32 sp-core [^Blob b ^:mut ^Cells p ^I32 tolerance]
+(defn ^I32 sp-core [^Blob b ^:mut ^Cells p ^I32 tolerance ^:mut ^Cells ends]
   (let [^Cells cursor (new-cells) ^Cells args (new-cells)
         ^:mut ^I32 command 0 ^:mut ^I32 last 0 ^:mut ^I32 x 0 ^:mut ^I32 y 0
         ^:mut ^I32 startx 0 ^:mut ^I32 starty 0 ^:mut ^I32 controlx 0 ^:mut ^I32 controly 0
@@ -178,14 +178,18 @@
                             ^I32 large (cells-at args 3) ^I32 sweep (cells-at args 4)]
                         (if (== (vg-arc p x y v0 ry rotation large sweep ex ey tolerance) 0) (return 0))))
                     (set x ex) (set y ey) (set last u)))))
+            (cells-push ends (cells-len p))
             (if (> (cells-len p) 32768) (return 0)))))
     (return 1)))
 (defn ^:pub ^I32 sp-parse [^Blob b ^:mut ^Cells p ^I32 tolerance]
   (cells-drop p 0)
-  (if (== (sp-core b p tolerance) 0) (do (cells-drop p 0) (return 0)))
+  (if (== (sp-core b p tolerance (new-cells)) 0) (do (cells-drop p 0) (return 0)))
   (return 1))
 
 ;; SVG element policy: render the valid command prefix and report malformed
 ;; suffixes to the caller. Unlike sp-parse this never erases complete commands.
 (defn ^:pub ^I32 sp-prefix [^Blob b ^:mut ^Cells p ^I32 tolerance]
-  (cells-drop p 0) (return (sp-core b p tolerance)))
+  (cells-drop p 0) (return (sp-core b p tolerance (new-cells))))
+
+(defn ^:pub ^I32 sp-marker-path [^Blob b ^:mut ^Cells p ^I32 tolerance ^:mut ^Cells ends]
+  (cells-drop p 0) (cells-drop ends 0) (return (sp-core b p tolerance ends)))

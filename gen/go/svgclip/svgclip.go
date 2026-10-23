@@ -124,7 +124,7 @@ func scTapeBounds(tape *port.Cells, upstream *port.Cells, depth int32, bounds *p
 			skip -= 1
 		}
 		if skip == 0 {
-			if (op == 10) || ((op == 11) || (op == 17)) {
+			if (op == 30) || ((op == 10) || ((op == 11) || (op == 17))) {
 				var path *port.Cells = port.NewCells()
 				var box *port.Cells = port.NewCells()
 				var start int32 = at + 5
@@ -133,11 +133,11 @@ func scTapeBounds(tape *port.Cells, upstream *port.Cells, depth int32, bounds *p
 				if op == 11 {
 					start = at + 10 + displaylist.DlArg(tape, at, 7)
 				}
-				if op == 17 {
+				if (op == 30) || (op == 17) {
 					start = at + 4
 				}
 				n = (at + 2 + displaylist.DlLen(tape, at)) - start
-				if op == 17 {
+				if (op == 30) || (op == 17) {
 					n = displaylist.DlArg(tape, at, 1)
 				}
 				for p < n {

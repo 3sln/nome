@@ -91,7 +91,7 @@ func SbPaintBounds(tape *port.Cells, w int32, h int32, out *port.Cells) int32 {
 			}
 			port.CellsDrop(stack, port.CellsLen(stack)-6)
 		}
-		if (op == 17) || ((op == displaylist.DlCurve()) || (op == displaylist.DlStroke())) {
+		if (op == 30) || ((op == 17) || ((op == displaylist.DlCurve()) || (op == displaylist.DlStroke()))) {
 			var from int32 = at + 5
 			var pad int32 = 0
 			var path *port.Cells = port.NewCells()
@@ -100,12 +100,16 @@ func SbPaintBounds(tape *port.Cells, w int32, h int32, out *port.Cells) int32 {
 				from = at + 10 + displaylist.DlArg(tape, at, 7)
 				pad = vectorpath.VpStrokePad(displaylist.DlArg(tape, at, 2), displaylist.DlArg(tape, at, 3), displaylist.DlArg(tape, at, 4), displaylist.DlArg(tape, at, 5))
 			}
-			if op == 17 {
+			if (op == 30) || (op == 17) {
 				from = at + 4
 				if displaylist.DlArg(tape, at, 0) == 2 {
 					var record int32 = from + displaylist.DlArg(tape, at, 1)
 					var style int32 = 0
-					style = record + 17 + (port.CellsAt(tape, record+14) * 3)
+					if op == 17 {
+						style = record + 17 + (port.CellsAt(tape, record+14) * 3)
+					} else {
+						style = record + 11 + port.CellsAt(tape, record+10)
+					}
 					pad = vectorpath.VpStrokePad(port.CellsAt(tape, style), port.CellsAt(tape, style+1), port.CellsAt(tape, style+2), port.CellsAt(tape, style+3))
 				}
 			}
@@ -113,7 +117,7 @@ func SbPaintBounds(tape *port.Cells, w int32, h int32, out *port.Cells) int32 {
 				return 0
 			}
 			var count int32 = (at + 2 + displaylist.DlLen(tape, at)) - from
-			if op == 17 {
+			if (op == 30) || (op == 17) {
 				count = displaylist.DlArg(tape, at, 1)
 			}
 			svgasset.SaCopy(tape, from, count, path)

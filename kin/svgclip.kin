@@ -58,10 +58,10 @@
     (if (== op 23) (set skip (+ skip 1)))
     (if (== op 24) (set skip (- skip 1)))
     (if (== skip 0)
-     (do (if (or (== op 10) (or (== op 11) (== op 17)))
+     (do (if (or (== op 30) (or (== op 10) (or (== op 11) (== op 17))))
        (let [^Cells path (new-cells) ^Cells box (new-cells) ^:mut ^I32 start (+ at 5) ^:mut ^I32 n 0 ^:mut ^I32 p 0]
-        (if (== op 11) (set start (+ at 10 (dl-arg tape at 7)))) (if (== op 17) (set start (+ at 4)))
-        (set n (- (+ at 2 (dl-len tape at)) start)) (if (== op 17) (set n (dl-arg tape at 1)))
+        (if (== op 11) (set start (+ at 10 (dl-arg tape at 7)))) (if (or (== op 30) (== op 17)) (set start (+ at 4)))
+        (set n (- (+ at 2 (dl-len tape at)) start)) (if (or (== op 30) (== op 17)) (set n (dl-arg tape at 1)))
         (while (< p n)
          (let [^I32 pn (cells-at tape (+ start p 1)) ^:mut ^I32 point 0]
           (cells-push path (cells-at tape (+ start p))) (cells-push path pn)

@@ -211,7 +211,7 @@ func spReflect(x int32, control int32) int32 {
 	return vectorpath.VpNarrow((int64(2) * int64(x)) - int64(control))
 }
 
-func spCore(b []byte, p *port.Cells, tolerance int32) int32 {
+func spCore(b []byte, p *port.Cells, tolerance int32, ends *port.Cells) int32 {
 	var cursor *port.Cells = port.NewCells()
 	var args *port.Cells = port.NewCells()
 	var command int32 = 0
@@ -380,6 +380,7 @@ func spCore(b []byte, p *port.Cells, tolerance int32) int32 {
 			y = ey
 			last = u
 		}
+		port.CellsPush(ends, port.CellsLen(p))
 		if port.CellsLen(p) > 32768 {
 			return 0
 		}
@@ -389,7 +390,7 @@ func spCore(b []byte, p *port.Cells, tolerance int32) int32 {
 
 func SpParse(b []byte, p *port.Cells, tolerance int32) int32 {
 	port.CellsDrop(p, 0)
-	if spCore(b, p, tolerance) == 0 {
+	if spCore(b, p, tolerance, port.NewCells()) == 0 {
 		port.CellsDrop(p, 0)
 		return 0
 	}
@@ -398,5 +399,11 @@ func SpParse(b []byte, p *port.Cells, tolerance int32) int32 {
 
 func SpPrefix(b []byte, p *port.Cells, tolerance int32) int32 {
 	port.CellsDrop(p, 0)
-	return spCore(b, p, tolerance)
+	return spCore(b, p, tolerance, port.NewCells())
+}
+
+func SpMarkerPath(b []byte, p *port.Cells, tolerance int32, ends *port.Cells) int32 {
+	port.CellsDrop(p, 0)
+	port.CellsDrop(ends, 0)
+	return spCore(b, p, tolerance, ends)
 }

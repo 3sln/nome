@@ -6,9 +6,24 @@ namespace nome;
 
 public static class Svgstyle {
     public static int SsStride() {
-        return 45;
+        return 50;
     }
     public static int SsProp(int i) {
+        if (i == 45) {
+            return Svgdata.SnMarkerStart();
+        }
+        if (i == 46) {
+            return Svgdata.SnMarkerMid();
+        }
+        if (i == 47) {
+            return Svgdata.SnMarkerEnd();
+        }
+        if (i == 48) {
+            return Svgdata.SnContextFill();
+        }
+        if (i == 49) {
+            return Svgdata.SnContextStroke();
+        }
         if (i >= 32) {
             return Svgtextstyle.SxProp(i);
         }
@@ -114,6 +129,9 @@ public static class Svgstyle {
         return 2147483646;
     }
     public static int SsDefault(int p) {
+        if (p >= 45) {
+            return 0;
+        }
         if (p >= 32) {
             return Svgtextstyle.SxDefault(p);
         }
@@ -178,6 +196,28 @@ public static class Svgstyle {
                 return parent;
             }
             return SsDefault(p);
+        }
+        if (p >= 45) {
+            if (SsWord(b, Svgdata.SnNone()) == 1) {
+                return 0;
+            }
+            if ((nome.Port.BlobLen(b) >= 5) && ((nome.Port.BlobU8(b, 0) == 117) && (nome.Port.BlobU8(b, 3) == 40))) {
+                return 1;
+            }
+            return Vectorpath.VpError();
+        }
+        if ((p == 1) || (p == 2)) {
+            if (SsWord(b, Svgdata.SnContextFill()) == 1) {
+                return 2147483645;
+            }
+            if (SsWord(b, Svgdata.SnContextStroke()) == 1) {
+                return 2147483644;
+            }
+        }
+        if ((p == 29) || (p == 30)) {
+            if ((SsWord(b, Svgdata.SnContextFill()) == 1) || (SsWord(b, Svgdata.SnContextStroke()) == 1)) {
+                return 65536;
+            }
         }
         if (p >= 32) {
             return Svgtextstyle.SxDecode(b, p, parent);
@@ -513,6 +553,9 @@ public static class Svgstyle {
                 while (p < SsStride()) {
                     nome.Port.Bytes value = nome.Port.NewBytes();
                     int found = Svgdata.SdAttr(nodes, attrs, text, el, SsProp(p), 0, value);
+                    if (((p >= 45) && (p <= 47)) && (found == 0)) {
+                        found = Svgdata.SdAttr(nodes, attrs, text, el, Svgdata.SnMarker(), 0, value);
+                    }
                     if ((p == 41) && (found == 0)) {
                         found = Svgdata.SdAttr(nodes, attrs, text, el, Svgdata.SnWhiteSpace(), 0, value);
                     }
@@ -646,7 +689,7 @@ public static class Svgstyle {
                 int decoded = SsDecode(nome.Port.BytesBlob(raw), p, context, dash);
                 if (decoded != Vectorpath.VpError()) {
                     v = decoded;
-                    if ((((p == 8) || (p == 27)) || ((p == 1) || (p == 2))) && (v == 1)) {
+                    if ((((p >= 45) && (p <= 47)) || (((p == 8) || (p == 27)) || ((p == 1) || (p == 2)))) && (v == 1)) {
                         if (p == 8) {
                             v = at;
                         } else {

@@ -197,7 +197,7 @@ public final class Svgpath {
     public static int spReflect(int x, int control) {
         return Vectorpath.vpNarrow((((long) 2) * ((long) x)) - ((long) control));
     }
-    public static int spCore(byte[] b, nome.Port.Cells p, int tolerance) {
+    public static int spCore(byte[] b, nome.Port.Cells p, int tolerance, nome.Port.Cells ends) {
         nome.Port.Cells cursor = nome.Port.newCells();
         nome.Port.Cells args = nome.Port.newCells();
         int command = 0;
@@ -366,6 +366,7 @@ public final class Svgpath {
                 y = ey;
                 last = u;
             }
+            nome.Port.cellsPush(ends, nome.Port.cellsLen(p));
             if (nome.Port.cellsLen(p) > 32768) {
                 return 0;
             }
@@ -374,7 +375,7 @@ public final class Svgpath {
     }
     public static int spParse(byte[] b, nome.Port.Cells p, int tolerance) {
         nome.Port.cellsDrop(p, 0);
-        if (spCore(b, p, tolerance) == 0) {
+        if (spCore(b, p, tolerance, nome.Port.newCells()) == 0) {
             nome.Port.cellsDrop(p, 0);
             return 0;
         }
@@ -382,6 +383,11 @@ public final class Svgpath {
     }
     public static int spPrefix(byte[] b, nome.Port.Cells p, int tolerance) {
         nome.Port.cellsDrop(p, 0);
-        return spCore(b, p, tolerance);
+        return spCore(b, p, tolerance, nome.Port.newCells());
+    }
+    public static int spMarkerPath(byte[] b, nome.Port.Cells p, int tolerance, nome.Port.Cells ends) {
+        nome.Port.cellsDrop(p, 0);
+        nome.Port.cellsDrop(ends, 0);
+        return spCore(b, p, tolerance, ends);
     }
 }
