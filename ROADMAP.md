@@ -4727,10 +4727,10 @@ live with it.
       SKIPPED rather than guessed at, and a gate row says so.
   - [x] **The pruning itself**, which needed a caller that knows what it can
     decode. `format-code` answers a code and the resolve phase's `decodes`
-    is what matches it — truetype, opentype, woff and an absent `format()`;
-    not woff2, because nothing decodes Brotli yet (P2.21b). D221 named this
+    is what matches it — truetype, opentype, woff, woff2 and an absent
+    `format()` (D1161). D221 named this
     caller before it existed.
-- [~] **P2.21b — WOFF and WOFF2 unwrapping.**
+- [x] **P2.21b — WOFF and WOFF2 unwrapping.**
   - [x] **WOFF 1.0** (W3C Recommendation, vendored at `test/woff/woff1.html`).
     `kin/woff.kin`, `bb woff` — **104 of 104** over five fonts, 310 KB of
     WOFF back into 591 KB of sfnt; thirty-one mutations and six surviving,
@@ -4743,10 +4743,17 @@ live with it.
     program nome had no hand in. THE DIRECTORY IS IN TAG ORDER AND THE
     TABLES ARE NOT, which nothing short of a byte comparison notices. The
     zlib is `nome.inflate`'s `iz-zlib`, not a port. See D371, D372.
-  - [!] **WOFF2**, which is a different container: a Brotli-compressed body
-    and a reversible transform on `glyf` and `loca`. The transform is pure
-    table manipulation and is kin's; the Brotli decode stays a host port
-    (SPEC §5.2), and nothing decodes Brotli yet.
+  - [x] **WOFF2** (D1161), `kin/woff2.kin`, `bb woff2`: bounded Brotli body,
+    UIntBase128/255UInt16 directory fields, null and transformed glyf/loca,
+    triplet coordinates, composite/instruction/overlap streams, hmtx flags
+    1/2/3 with raw or transformed glyf, CFF, metadata/private ranges, and
+    TTC v1/v2 collection directories. Non-transformed table bytes and
+    transformed glyph geometry are compared to pinned source fonts.
+    The former blocker was an unimplemented host Brotli port, superseded
+    by §5.6's existing byte/arena vocabulary and the kin decoder below.
+    Resolver hints/sniffing/fallbacks feed the existing subset/ToUnicode/
+    tagged/profile pipeline; collections select their first member there.
+    Other member selection by URL fragment remains outside the face API.
 - [~] **P2.21c — `@font-face` descriptors** that affect matching:
   `unicode-range`, `font-weight`/`style`/`stretch` ranges, `font-display`
   (degenerate here — there is no progressive paint), and variable-font axes.
@@ -10390,13 +10397,14 @@ is worth looking at.
   - [ ] **Encryption** (§7.6), and the conformance profiles SPEC §2.3 names
     — PDF/A and PDF/UA constrain what the writer may emit and are selected
     on the medium.
-- [~] **P5.4 — Compression** and PDF stream compression. Shared with P2.21b,
+- [x] **P5.4 — Compression** and PDF stream compression. Shared with P2.21b,
   which needs inflate and Brotli for webfonts. SPEC §5.2's `Compression`
   port was amended here: DEFLATE moved out of it and into kin, because
   **compression is not decompression** — every zlib decompresses a stream to
   the same bytes, but two zlibs compress the same input to different bytes,
   and a PDF whose content streams differ by target is what SPEC §7 forbids.
-  Brotli stays a port: nome decodes it and never encodes it.
+  D1161 also implements Brotli decoding in kin: §5.6 already expresses its
+  pure byte logic, so the formerly planned host port is unnecessary.
   - [x] **Inflate** (RFC 1951, vendored at `test/inflate/rfc1951.txt`).
     `kin/inflate.kin`, `bb inflate` — **26 of 26** over 14 streams, 2.5 KB
     in and 208 KB out, eighteen mutations and one equivalent. THE STREAMS
@@ -10438,8 +10446,12 @@ is worth looking at.
     - [x] **The `/ToUnicode` CMap is compressed** — D857. `pd-embed` builds
       it with `pf-cmap` and compresses it; `pf-embed` takes the result as an
       optional argument, so `nome.pdffont` needs no `nome.deflate`.
-  - [ ] **Brotli** (RFC 7932), for WOFF2. A larger format with a static
-    dictionary, and P2.21b's dependency rather than PDF's.
+  - [x] **Brotli** (RFC 7932), `kin/brotli.kin`, `bb brotli` — 5600 checks,
+    45 official MIT corpus streams plus all 5082 selected dictionary-transform
+    cases against Google C, and the RFC dictionary/context/transform CRCs.
+    Canonical prefix codes, context maps/MTF/RLE, block switching, all distance
+    and dictionary modes; atomic refusals and caller/64 MiB memory budgets.
+    Static MIT data and corpus are pinned; hosts add no codec logic. D1161.
 - [x] **P5.5 — Font embedding and subsetting**, `CIDFontType2`/`0`,
   `ToUnicode`. Both halves done: the subsetter and the PDF objects around
   it. What is left under it is `CIDFontType0` (CFF), which is a different
@@ -15900,3 +15912,5 @@ Ideas raised and deliberately not scheduled. Kept so they are not re-derived.
 | [x] | D1159 | TABLE LAYOUT AND PAINTING USE STABLE MEMBERSHIP AND SPATIAL INDEXES | Re-baseline D1158 against Chrome156 with ten interleaved full-driver repetitions at 12/48/192 chapters, paired API batches including SVG invoices and a 150-row report, min/median wall plus CPU and load ranges. Kin indexes table objects, box/grid placements and edge incidences; spanning interiors and source order retain conflict semantics. Fragment models copy once and restore only grid records; solved widths refresh only their subtree with the cached containing width. Native hosts unchanged. Rust driver median CPU48/192 drops2.555/31.040 to1.325/5.810; Go4.150/48.710 to2.230/9.690, restoring near-Chrome book throughput. Small mixed CPU is essentially unchanged; invoice gains are modest, SVG invoices measure10.2x Chrome in Rust, reports1.84x and Go0.91x. D1109's15.1x small-doc claim is not reasserted. All726 inputs match the frozen Go driver byte-for-byte in all four hosts. Five new laws bring unit to1095 in Go/Rust/C#; engine1733/1733. Five compiled assertion-RED mutants restored/re-emitted; exact-tree unit/engine pass. Forty-three sequential foreground checks green, including acceptance-check36/36 and verify36/36 with unchanged references/thresholds, plus post-commit drift before push. Named timers, raw samples, PDF hashes, gates, mutations and remaining single-table/dense-edge bounds are in chrome-baseline.md and path-to-10x.md. Disk floor honored; task-owned temporary artifacts cleaned. |
 
 | [x] | D1160 | CSS GRADIENTS ARE PRODUCTION VECTOR IMAGES | All six linear/radial/conic and repeating forms resolve in kin through background lattices, list markers, generated/replacement content and image-set candidates. Stop fixup, double positions, hints, premultiplied sRGB, radial geometry and conic from/at share D1152 axial/radial shadings and gray masks; conics use one bounded Type 4 triangle mesh with matching gray mesh. Direction angles reduce in wide arithmetic before narrowing. Explicit in srgb is supported; other Images 4 methods remain parked and border-image still lacks a painter. Four native hosts shrink by 70 bytes and five lines. Three Chrome156 acceptance documents and 26 supplementary RGB regions pass; all previous 36 references, thresholds and passes remain unchanged, acceptance-check/verify 39/39. Engine 1779/1779 includes 46 gradient rows; unit 1108 per Go/Rust/C#. Four compiled assertion-RED mutants restored and re-emitted; exact-tree unit/engine pass. All 726 unaffected PDFs match the frozen D1159 driver in four hosts. Eleven paired CPU runs are neutral: smalldocs median 2.241346 to2.232332s, book 2.139909 to2.143153s; smalldocs and bench-doc entry points complete. Seventy-two precommit gates and four-host build green; post-commit drift precedes push. Numerical bounds, Chrome discrepancies, hashes and raw measurements are in docs/research/css-gradients.md and docs/research/data/d1160/. Disk floor honored; task temporaries cleaned. |
+
+| [x] | D1161 | WOFF2 WEB FONTS DECODE ENTIRELY IN KIN | RFC7932 Brotli covers canonical prefixes, block switching, contexts and all dictionary transforms with caller/64MiB budgets; 45 vendored MIT streams, RFC CRCs and 5082 Google-C transform cases give5600/5600. WOFF2 reconstructs null/transformed glyf-loca, triplets, composites, overlap/instructions/bounds, hmtx flags1/2/3 and TTCv1/v2;14 source-pinned fonts plus collections give14783/14783. Resolver hints/sniffing/fallbacks use the existing subset/ToUnicode/tagged/profile pipeline; collections expose their first member, with fragment selection still outside the face API. The old unimplemented host-port blocker is removed under SPEC5.6; hosts unchanged. Four dictionary modules avoid Java constant-pool limits without codegen changes. Engine1788/1788, unit1115 per Go/Rust/C#, four compiling assertion-RED mutants restored and exact-tree unit/engine pass. Twenty-seven sequential final gates green, acceptance-check/verify40/40, previous39 references and thresholds unchanged; new Chrome156 letter has identical TTF/WOFF2 words and rasters in both engines. Eleven paired100-doc batches are neutral: Go median CPU1.160 to1.132s, Rust0.584 to0.591s; all100 PDFs match the frozen driver in four hosts. Go decode median1.56/17.37/67.07ms for subset/Liberation/STIX. Bench-doc and smalldocs entry points complete. Post-commit drift precedes push. Bounds, limitations, locale correction, measurements and gate/mutation records are in docs/research/woff2.md and data/d1161. Disk floor honored; task temporaries cleaned. |

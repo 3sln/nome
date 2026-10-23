@@ -1,0 +1,7 @@
+{
+  "oracle": "Google libbrotlicommon 1.2.1 (MIT), BrotliTransformDictionaryWord",
+  "order": "length 4..24, first and last dictionary word, transform 0..120; one length byte followed by result",
+  "cases": 5082,
+  "crc32": "b29380fc",
+  "bytes": 84834
+}

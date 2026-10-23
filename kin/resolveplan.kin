@@ -26,6 +26,7 @@
             [nome.jpeg :refer [jg-start jg-width jg-height]]
             [nome.lu :refer [lu-from-px]]
             [nome.metrics :refer [units-per-em]]
+            [nome.woff2 :refer [w2-primary]]
             [nome.woff :refer [wo-unwrap wo-ok]]
             [kin.lang :refer [defn defdata return let set while if do comment + - * quot rem < > <= >= == != and or]]))
 
@@ -375,6 +376,12 @@
       (if (!= (wo-unwrap src unwrapped (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells)) (wo-ok)) (return 0))
       (set i 0) (while (< i (cells-len unwrapped)) (do (bytes-push out (cells-at unwrapped i)) (set i (+ i 1))))
       (bytes-push kind 119) (bytes-push kind 111) (bytes-push kind 102) (bytes-push kind 102)
+      (return 1)))
+  (if (and (== (blob-u8 b 0) 119) (== (blob-u8 b 1) 79) (== (blob-u8 b 2) 70) (== (blob-u8 b 3) 50))
+    (let [^Cells decoded (new-cells) ^:mut ^I32 k 0]
+      (if (!= (w2-primary b decoded) 0) (return 0))
+      (while (< k (cells-len decoded)) (do (bytes-push out (cells-at decoded k)) (set k (+ k 1))))
+      (bytes-push kind 119) (bytes-push kind 111) (bytes-push kind 102) (bytes-push kind 102) (bytes-push kind 50)
       (return 1)))
   (if (or (and (== (blob-u8 b 0) 0) (== (blob-u8 b 1) 1) (== (blob-u8 b 2) 0) (== (blob-u8 b 3) 0))
           (and (== (blob-u8 b 0) 79) (== (blob-u8 b 1) 84) (== (blob-u8 b 2) 84) (== (blob-u8 b 3) 79))

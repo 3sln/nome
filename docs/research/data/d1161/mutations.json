@@ -1,0 +1,41 @@
+[
+  {
+    "name": "brotli-distance-history",
+    "gate": [
+      "brotli"
+    ],
+    "exit": 1,
+    "assertion_red": true,
+    "tail": "FAIL alice29.txt.compressed code=1 got=0 want=152089\nFAIL cp1251-utf16le.compressed code=1 got=0 want=1554\nFAIL cp852-utf8.compressed code=0 got=706 want=706\nFAIL lcet10.txt.compressed code=1 got=0 want=426754\nFAIL monkey.compressed code=0 got=843 want=843\nFAIL zerosukkanooa.compressed code=1 got=0 want=262263\nFAIL zerosukkanooa.compressed output cap\nbrotli: 5593/5600; 45 official streams; 2445775 decoded bytes in 156.361ms\nexit status 1\nError while executing task: brotli\n"
+  },
+  {
+    "name": "triplet-vertical-sign",
+    "gate": [
+      "unit",
+      "go"
+    ],
+    "exit": 1,
+    "assertion_red": true,
+    "tail": "  FAIL go\n    --- PASS: TestWoff2Base128RejectsNoncanonicalLeadingZero (0.00s)\n    === RUN   TestWoff2255ushortHasThreeLegalLongEncodings\n    --- PASS: TestWoff2255ushortHasThreeLegalLongEncodings (0.00s)\n    === RUN   TestWoff2TripletRangesAndIndependentSignBits\n        assert.go:43: positive vertical\n                  want 65\n                  got  -65\n    --- FAIL: TestWoff2TripletRangesAndIndependentSignBits (0.00s)\n    === RUN   TestWoff2RefusalClearsOutput\n    --- PASS: TestWoff2RefusalClearsOutput (0.00s)\n    FAIL\n    FAIL\tnome/woff2test\t0.169s\n    === RUN   TestAContextIsEveryInputButTheText\n    --- PASS: TestAContextIsEveryInputButTheText (0.00s)\n    === RUN   TestARightToLeftRunIsNeverCut\n    --- PASS: TestARightToLeftRunIsNeverCut (0.00s)\n    === RUN   TestAUnitKeyIsContextFollowerAndText\n    --- PASS: TestAUnitKeyIsContextFollowerAndText (0.00s)\n    === RUN   TestACollisionIsNotAMatch\n    --- PASS: TestACollisionIsNotAMatch (0.00s)\n    --\n    === RUN   TestEmptyText\n    --- PASS: TestEmptyText (0.00s)\n    PASS\n    ok  \tnome/wordstest\t(cached)\n    FAIL\nError while executing task: unit\n"
+  },
+  {
+    "name": "hmtx-omitted-lsb",
+    "gate": [
+      "woff2"
+    ],
+    "exit": 1,
+    "assertion_red": true,
+    "tail": "  SubsetLatin.woff2: 14252 -> 26516 bytes, 1.834125ms\n  LookupsLatin.woff2: 9324 -> 17156 bytes, 1.238459ms\n  JoinOrderArabic.woff2: 29808 -> 70204 bytes, 4.5625ms\n  NotoSansArabicSubset.woff2: 29828 -> 70264 bytes, 4.116417ms\n  LiberationSansBold.woff2: 145580 -> 403552 bytes, 18.627542ms\n  VerticalLatin.woff2: 14556 -> 26892 bytes, 1.515166ms\n  STIXTwoMath-Regular.woff2: 558940 -> 1511872 bytes, 67.550625ms\n  SubsetLatin-null.woff2: 16116 -> 26524 bytes, 1.595334ms\n  SubsetLatin-hmtx.woff2: 14292 -> 26516 bytes, 1.601916ms\n  SubsetLatin-hmtx-raw.woff2: 16092 -> 26524 bytes, 1.550958ms\n  SubsetLatinCFF.woff2: 8772 -> 11096 bytes, 786.5\u00b5s\nFAIL SubsetLatin-hmtx-flags1.woff2 decode 1\nFAIL SubsetLatin-hmtx-flags3.woff2 decode 1\n  SubsetLatin-extras.woff2: 14323 -> 26516 bytes, 1.515292ms\nwoff2: 14702/14704\nexit status 1\nError while executing task: woff2\n"
+  },
+  {
+    "name": "woff2-format-candidate",
+    "gate": [
+      "engine",
+      "WOFF2",
+      "-v"
+    ],
+    "exit": 1,
+    "assertion_red": true,
+    "tail": "    WOFF2 format hint reaches the kin font pipeline\n      want \"Web 2048 woff2\"\n      got  \"\"\n    WOFF2 rendered font carries /FontFile2\n      want \"true\"\n      got  \"false\"\n    WOFF2 rendered font carries /ToUnicode\n      want \"true\"\n      got  \"false\"\n    WOFF2 rendered font carries /CIDToGIDMap /Identity\n      want \"true\"\n      got  \"false\"\n    WOFF2 program is subset after decoding\n      want \"true\"\n      got  \"false\"\n    WOFF2 participates in tagged/profile output\n      want \"true\"\n      got  \"false\"\n    WOFF2 collection first member enters the face table\n      want \"Collection 2048 woff2\"\n      got  \"\"\n    WOFF2 invalid bytes fall through to the next source\n      want \"Fallback 2048 woff2\"\n      got  \"\"\n  engine: 1 of 9 (11.1%)\nexit status 1\nError while executing task: engine\n"
+  }
+]

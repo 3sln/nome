@@ -1137,6 +1137,30 @@
           "max_ink_diff": 0.15
         }
       ]
+    },
+    {
+      "id": "letter-woff2",
+      "title": "WOFF2 project confirmation",
+      "category": "letter",
+      "features": [
+        "WOFF2",
+        "glyf transform",
+        "subsetting",
+        "ToUnicode"
+      ],
+      "required_text": [
+        "Project confirmation"
+      ],
+      "identity": true,
+      "nome_pages": 1,
+      "page_footer": true,
+      "exception": {
+        "reason": "D1161: TTF and WOFF2 controls have identical page counts, words and page rasters in both nome and Chrome. Inherit the existing letter-business 0.32 ink allowance for Liberation font antialiasing; measured ink 0.2980, MAE 0.00959, exact text. See docs/research/data/d1161/acceptance-control.json.",
+        "issue": "ROADMAP D1161",
+        "raster": {
+          "max_ink_diff": 0.32
+        }
+      }
     }
   ],
   "oracle_gaps": {
@@ -1176,6 +1200,11 @@
       "family": "AcceptanceMath",
       "path": "fonts/STIXTwoMath-Regular.ttf",
       "sha256": "49b22767985171bce579307b21d98f4d35012fa39e316acc4ffcab8644dfb69b"
+    },
+    {
+      "family": "AcceptanceWeb",
+      "path": "fonts/LiberationSansBold.woff2",
+      "sha256": "6ed090d9fbe78aa4d0f27ef89d7c32c92c06a57236471749a34d1b372a6e39bb"
     }
   ]
 }

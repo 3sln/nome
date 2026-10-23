@@ -144,3 +144,11 @@ index runs `rlig` over letters that have not taken their joined forms yet, and
 | file | sha256 |
 | --- | --- |
 | `JoinOrderArabic.ttf` | `2f9c6c352315acf5e883220d0da2b97bf3def742c3b96a7211e2c3c0b3b64750` |
+
+## LiberationSansBold.woff2
+
+Google `woff2_compress` 1.0.2's WOFF2 encoding of `LiberationSansBold.ttf`,
+under the same OFL. Identical to `test/woff2/LiberationSansBold.woff2`; copied
+here so acceptance documents use the existing pinned `fonts/` resource path.
+Source checksum and regeneration command are in `test/woff2/sources.json` and
+`kin/scripts/woff2font.py`.

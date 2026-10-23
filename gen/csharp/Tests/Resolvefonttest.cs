@@ -25,7 +25,7 @@ public static class Resolvefonttest {
     }
     [Xunit.Fact]
     public static void TestResolveFontPlanPrunesHintsAndKeepsSourceOrder() {
-        byte[] src = nome.Port.TextBlob("@font-face{font-family:A;src:local(A),url(no.woff2) format('woff2'),url(a\\.ttf) format('truetype'),url(b.ttf);font-weight:700}");
+        byte[] src = nome.Port.TextBlob("@font-face{font-family:A;src:local(A),url(no.font) format('unknown'),url(a\\.ttf) format('truetype'),url(b.ttf);font-weight:700}");
         nome.Port.Cells toks = nome.Port.NewCells();
         nome.Port.Cells rules = nome.Port.NewCells();
         nome.Port.Cells decls = nome.Port.NewCells();

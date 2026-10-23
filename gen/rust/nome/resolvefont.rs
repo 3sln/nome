@@ -74,7 +74,7 @@ pub fn rf_fonts(src: &[u8], toks: &mut crate::port::Cells, rules: &mut crate::po
                         while i < count {
                             let fmt: i32 = src_at(list, i, sf_format());
                             let t: i32 = src_at(list, i, sf_at());
-                            if (src_at(list, i, sf_ok()) == 1) && (src_at(list, i, sf_kind()) == sk_url()) && ((fmt == fmt_none()) || (fmt == fmt_truetype()) || (fmt == fmt_opentype()) || (fmt == fmt_woff())) && (t >= 0) {
+                            if (src_at(list, i, sf_ok()) == 1) && (src_at(list, i, sf_kind()) == sk_url()) && ((fmt == fmt_none()) || (fmt == fmt_truetype()) || (fmt == fmt_opentype()) || (fmt == fmt_woff()) || (fmt == fmt_woff2())) && (t >= 0) {
                                 if text_span(toks, t) > 0 {
                                     let r#ref: &mut Vec<u8> = &mut Vec::<u8>::new();
                                     let url: &mut Vec<u8> = &mut Vec::<u8>::new();

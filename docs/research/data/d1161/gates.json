@@ -1,0 +1,246 @@
+[
+  {
+    "gate": [
+      "unit"
+    ],
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 24.277,
+    "tail": "  ok   go     1115 laws\n  ok   rust   1115 laws\n  ok   csharp 1115 laws\n  ok   one law, three languages\n"
+  },
+  {
+    "gate": [
+      "engine"
+    ],
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 15.452,
+    "tail": "  engine: 1788 of 1788 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "limits"
+    ],
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 34.4,
+    "tail": "  ok   ROUNDS breaches when it is 1 -- the rounds limit is 1 and this document reached 1. Raise it with NOME_LIMIT_ROUNDS, or find out why the document needs that much -- a limit is a bound on nome, not a statement about the document.\n  ok   ROUNDS is quiet at its default -- no breach\n  ok   NODES breaches when it is 10 -- the nodes limit is 10 and this document reached 11. Raise it with NOME_LIMIT_NODES, or find out why the document needs that much -- a limit is a bound on nome, not a statement about the document.\n  ok   NODES is quiet at its default -- no breach\n  ok   PAGES breaches when it is 2 -- the pages limit is 2 and this document reached 3. Raise it with NOME_LIMIT_PAGES, or find out why the document needs that much -- a limit is a bound on nome, not a statement about the document.\n  ok   PAGES is quiet at its default -- no breach\n  ok   BYTES breaches when it is 10 -- the bytes limit is 10 and this document reached 100. Raise it with NOME_LIMIT_BYTES, or find out why the document needs that much -- a limit is a bound on nome, not a statement about the document.\n  ok   BYTES is quiet at its default -- no breach\n  ok   RESOURCE breaches when it is 10 -- the resource limit is 10 and this document reached 100. Raise it with NOME_LIMIT_RESOURCE, or find out why the document needs that much -- a limit is a bound on nome, not a statement about the document.\n  ok   RESOURCE is quiet at its default -- no breach\n  ok   BYTES breaches when it is 10 -- the bytes limit is 10 and this document reached 12. Raise it with NOME_LIMIT_BYTES, or find out why the document needs that much -- a limit is a bound on nome, not a statement about the document.\n  ok   BYTES is quiet at its default -- no breach\n  ok   DEPTH breaches when it is 1 -- the depth limit is 1 and this document reached 2. Raise it with NOME_LIMIT_DEPTH, or find out why the document needs that much -- a limit is a bound on nome, not a statement about the document.\n  ok   DEPTH is quiet at its default -- no breach\n  ok   EXPANSIONS breaches when it is 1 -- the expansions limit is 1 and this document reached 2. Raise it with NOME_LIMIT_EXPANSIONS, or find out why the document needs that much -- a limit is a bound on nome, not a statement about the document.\n  ok   EXPANSIONS is quiet at its default -- no breach\n  ok   every WIRED bound of SPEC 5.5 is configurable and named alike\n    1 of SPEC 5.5's 8 bounds counts nothing yet -- the wall-clock\n    budget per stage, which needs stage boundaries (P2.20)\n"
+  },
+  {
+    "gate": [
+      "identity"
+    ],
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 25.453,
+    "tail": "  ok   go and java agree on the tree -- 43 lines\n  ok   go and java agree on an expanded Document -- 396890 bytes over two documents\n  ok   a bundle read back and written again is the same bytes, in both arms\n  ok   java reads go's RESOLVED bundle and writes it back -- 201316 bytes\n  ok   go and csharp agree on the tree -- 43 lines\n  ok   go and csharp agree on an expanded Document -- 396890 bytes over two documents\n  ok   and a bundle read back and written again is the same bytes\n  ok   csharp reads go's RESOLVED bundle and writes it back -- 201316 bytes\n  ok   4 arms answer one display list -- 252 cells over 3 pages\n  ok   a RESOLVED bundle survives a round trip in both arms\n  ok   java agrees with go on a RESOLVED Document -- 205584 bytes\n  ok   cs agrees with go on a RESOLVED Document -- 205584 bytes\n  ok   rust and go agree on a 205584 byte Document\n"
+  },
+  {
+    "gate": [
+      "check"
+    ],
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 16.425,
+    "tail": "76 -772167077 -1074336037 -1707633006 1951952030 -1994302052 939977654 1431268432 -22627756 -1559307973 -1045474369 1315304251 1978439130 1806895858 1257747686 1534715330 -1247393682 -1390637147 1448494699 -1768444114 2048284761 1356108733 -316047004 317612823 -1198230587 1416346584 -2049063578 844157739 -565197372 -1200463589 1771743751 -129366721 1520684008 730270502 204739326 -573988717 1922336116 66358734 -1854438598 2002578316 -1171882252 1204667078 1448146727 1624994248 705157657 2172128 3422823 -1015209627 1018947 2880 67276608 -1201464716 120108 -1960967737 333301 33 -215244400 1121630396 1781385445 -88171897 -492544784 -1248031100 -1801694630 -544673820 713 -588552269 -1563775001 -1973338023 265110570 425140819 161482206 1 1 37629 2320\n  csharp  6 21 6 88 2 99577 749 559866760 497719067 2067684852 1705079068 22153296 -911012704 -2056127912 -872549423 -554404325 -98693395 -420740585 -967319435 1247512446 -532768772 -791304620 361930670 -338428400 1018720325 -333656018 -1703660848 1944511885 321712348 -1779845328 -542198123 1725650709 1555584548 775677115 -482958441 -376577291 -1811524877 2127206309 1294240360 1209697884 -699960360 1237076860 1447654505 235916868 1820135983 -1966554817 -1832613707 -1144132419 -522771258 642010567 -642720383 -664219215 -759304309 -698250122 173521400 1836356681 928147860 307170624 -111128555 1924147976 723217137 1232592770 260399328 -249278363 1224314918 -995809533 -1426479168 678219422 2027595992 2296 -152 5 1700000000 586868382 315 952767 328805632 147169987 1356364675 -1943304200 366908691 1272530174 -1806316257 56408833 -1441332407 1692839837 2055899160 -55125186 1551616166 -1137427753 -261291881 -1102518436 1107857330 1903891276 -772167077 -1074336037 -1707633006 1951952030 -1994302052 939977654 1431268432 -22627756 -1559307973 -1045474369 1315304251 1978439130 1806895858 1257747686 1534715330 -1247393682 -1390637147 1448494699 -1768444114 2048284761 1356108733 -316047004 317612823 -1198230587 1416346584 -2049063578 844157739 -565197372 -1200463589 1771743751 -129366721 1520684008 730270502 204739326 -573988717 1922336116 66358734 -1854438598 2002578316 -1171882252 1204667078 1448146727 1624994248 705157657 2172128 3422823 -1015209627 1018947 2880 67276608 -1201464716 120108 -1960967737 333301 33 -215244400 1121630396 1781385445 -88171897 -492544784 -1248031100 -1801694630 -544673820 713 -588552269 -1563775001 -1973338023 265110570 425140819 161482206 1 1 37629 2320\n  ok   one source, four languages, one answer\n"
+  },
+  {
+    "gate": [
+      "harnesses"
+    ],
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 29.661,
+    "tail": "  ok   every gate's module list is closed under what it imports\n  131 harnesses compile, and 9 shared files compile with them\n  ok   every harness still fits the modules it imports\n  ok   every open roadmap item names only things that exist\n  ok   every program on a foreign runtime is capped\n"
+  },
+  {
+    "gate": [
+      "embedders"
+    ],
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 32.309,
+    "tail": "  ok   every host source is text\n  ok   the Go embedder API compiles\n  ok   the Rust embedder API compiles\n  ok   and the same bytes in C# too\n  ok   the four built-in sheets are the same bytes in Go and Java -- user-agent=10979 quirks=578 hints=7527 encoding=519 \n  ok   the tree answers the same in Go and C# -- 183 cases, 120357 answers\n  ok   the cascade answers the same in Go and Java -- 183 cases, 120357 answers\n  ok   the Java embedder API compiles\n  ok   the C# embedder API compiles\n  ok   the embedder APIs agree -- 61 names shared by Go and Rust, 14 differences, every one listed; Java has 68 of the 68 in Go and C# has 68, and the 0 and 0 they do not are listed\n"
+  },
+  {
+    "gate": [
+      "tables"
+    ],
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 1.84,
+    "tail": "  ok   kin/profilewords.kin is what its source says\n  ok   kin/entities.kin is what its source says\n  ok   kin/tags.kin is what its source says\n  ok   kin/colornames.kin is what its source says\n  ok   kin/mediafeatures.kin is what its source says\n  ok   kin/props.kin is what its source says\n  ok   kin/grammar.kin is what its source says\n  ok   kin/uasheet.kin is what its source says\n  ok   test/selectors/specificity.json is what its source says\n  ok   kin/wmtable.kin is what its source says\n  ok   test/wm/mapping.json is what its source says\n  ok   kin/csdefs.kin is what its source says\n  ok   kin/cxtable.kin is what its source says\n  ok   kin/idnatable.kin is what its source says\n  ok   test/punycode/punycode.json is what its source says\n  ok   test/idna/idna.json is what its source says\n  ok   kin/logicaltable.kin is what its source says\n  ok   kin/mirrortable.kin is what its source says\n  ok   kin/casetable.kin is what its source says\n  ok   both property tables hold 508 properties, in the same order\n  ok   every one of 52 logical properties names its own row of the property table\n  ok   every generated table matches its source data\n"
+  },
+  {
+    "gate": [
+      "fontface"
+    ],
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 0.633,
+    "tail": "  fontface: 18 of 18 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "fontmatch"
+    ],
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 1.593,
+    "tail": "  fontmatch: 73 of 73 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "fontpick"
+    ],
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 1.618,
+    "tail": "  fontpick: 24 of 24 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "fontrun"
+    ],
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 1.825,
+    "tail": "  fontrun: 14 of 14 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "metrics"
+    ],
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 0.606,
+    "tail": "  metrics: 69 of 69 (100.0%)\n    the bundled font gives every glyph its own advance and does not set USE_TYPO_METRICS -- both branches are reached on edited copies, not by it\n"
+  },
+  {
+    "gate": [
+      "shape"
+    ],
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 2.125,
+    "tail": "  1114112 code points against DerivedCoreProperties.txt and DerivedGeneralCategory.txt\n  32 lookups reached, all runnable\n  20 subtable kinds in the corpus fonts, all implemented\n  16 cut verdicts against the fonts' lookups, 4 against a one-ligature font\n  8312 runs shaped a word at a time against whole, 3673 of them wholly from the cache\n  8312 appended a word at a time into a paragraph against whole (D1104)\n  1300 ASCII coverage questions through the memo against the cmap (D1104), covered by face map[0:190 1:32 2:128]\n  1039 cases against hb-shape\n  809 safe cuts sliced and reshaped, 1196 the flag held back\n  327 right-to-left runs stored logical and reordered\n  1039 shaped again through the lookup digests (D1086)\n  shape: 1133774 of 1133774 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "script"
+    ],
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 0.599,
+    "tail": "  1114112 code points against Scripts.txt, ScriptExtensions.txt and EastAsianWidth.txt\n  15 OpenType script tags against the registry's own special cases\n  110 cases from runs.txt\n  script: 3342462 of 3342462 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "bidi"
+    ],
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 1.671,
+    "tail": "  1114112 code points against DerivedBidiClass.txt and 130 brackets\n  770241 cases from BidiTest.txt\n  91707 cases from BidiCharacterTest.txt\n  1114112 code points against UnicodeData.txt's Bidi_Mirrored\n  bidi: 5157962 of 5157962 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "fontsubset"
+    ],
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 0.717,
+    "tail": "  34 subsets, 34 of them opened by hb-subset\n  fontsubset: 770 of 770 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "pdffont"
+    ],
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 0.917,
+    "tail": "  4 fonts embedded, 4 programs opened by hb-subset\n  pdffont: 203 of 203 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "outline"
+    ],
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 0.51,
+    "tail": "  3917 glyphs, 117845 points, 419 with every coordinate written out\n  outline: 8270 of 8270 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "cff"
+    ],
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 0.479,
+    "tail": "  155 glyphs, 1897 segments\n  cff: 204 of 204 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "cffsubset"
+    ],
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 0.49,
+    "tail": "  cffsubset: 56 of 56 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "woff"
+    ],
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 0.58,
+    "tail": "  5 fonts, 310212 WOFF bytes in, 590508 sfnt bytes out (52.5%)\n  woff: 104 of 104 (100.0%)\n"
+  },
+  {
+    "gate": [
+      "brotli"
+    ],
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 0.7,
+    "tail": "brotli: 5600/5600; 45 official streams; 2445775 decoded bytes in 196.843583ms\n"
+  },
+  {
+    "gate": [
+      "woff2"
+    ],
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 3.235,
+    "tail": "000455 2.474999999999909 2.5670000000000073 1.7369999999998527 1.5160000000000764 1.5130000000001473 1.6539999999999964]\n  decode SubsetLatin-hmtx-raw.woff2: n=11 wall_ms min=1.513 median=1.566 cpu_ms min=1.513 median=1.737\n  decode raw SubsetLatin-hmtx.woff2: wall_ms=[1.549584 1.627875 1.685791 1.616459 1.528583 1.61225 1.542792 1.677042 1.822792 1.692917 1.674417] cpu_ms=[2.526999999999987 2.3179999999999836 2.120999999999981 2.100999999999999 1.9220000000000255 2.4700000000000273 1.9360000000001492 1.8050000000000637 2.9549999999999272 2.0399999999999636 1.8120000000001255]\n  decode SubsetLatin-hmtx.woff2: n=11 wall_ms min=1.529 median=1.628 cpu_ms min=1.805 median=2.101\n  decode raw SubsetLatin-null.woff2: wall_ms=[1.569916 1.657625 1.6025 1.576791 1.622834 1.634041 1.620458 1.522917 1.665583 1.683 1.738292] cpu_ms=[1.771000000000015 2.342999999999961 2.141999999999939 1.6539999999999964 1.7210000000000036 1.7180000000000746 1.7290000000000418 1.5579999999999927 2.00200000000018 2.1970000000001164 1.97400000000016]\n  decode SubsetLatin-null.woff2: n=11 wall_ms min=1.523 median=1.623 cpu_ms min=1.558 median=1.771\n  decode raw SubsetLatin.woff2: wall_ms=[1.677083 1.562084 1.562417 1.428917 1.631291 1.6235 1.570667 1.505334 1.537791 1.494875 1.629375] cpu_ms=[1.6960000000000264 1.6309999999999718 1.663000000000011 1.4290000000000873 1.7200000000000273 1.7450000000001182 1.6510000000000673 1.5440000000000964 1.7229999999999563 2.106999999999971 2.466000000000122]\n  decode SubsetLatin.woff2: n=11 wall_ms min=1.429 median=1.562 cpu_ms min=1.429 median=1.696\n  decode raw SubsetLatinCFF.woff2: wall_ms=[0.799333 0.720375 0.717125 0.84525 0.7135 0.726375 0.725 0.828875 0.85125 0.954875 0.897042] cpu_ms=[0.8000000000000682 0.7210000000000036 0.7169999999999845 0.9529999999999745 0.7140000000000555 0.7279999999998381 0.7250000000001364 0.849999999999909 0.8899999999998727 1.0790000000001783 1.0639999999998508]\n  decode SubsetLatinCFF.woff2: n=11 wall_ms min=0.714 median=0.799 cpu_ms min=0.714 median=0.800\n  decode raw VerticalLatin.woff2: wall_ms=[1.663584 1.602708 1.659666 1.486083 1.603667 1.721666 1.631334 1.474833 1.497125 1.673 1.47375] cpu_ms=[1.7919999999999163 1.6359999999999673 1.733000000000061 1.4879999999999427 1.67999999999995 1.8040000000000873 1.6909999999998035 1.4869999999998527 1.4980000000000473 1.691000000000031 1.474999999999909]\n  decode VerticalLatin.woff2: n=11 wall_ms min=1.474 median=1.604 cpu_ms min=1.475 median=1.680\nwoff2: 14783/14783\n"
+  },
+  {
+    "gate": [
+      "acceptance-check"
+    ],
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 19.591,
+    "tail": "00  0.0000   0.0000     PASS\nletter-multipage                  2/-        0.00000  0.0000   0.0000     PASS\nreport-quarterly                  1/-        0.00000  0.0000   0.0000     PASS\nreport-toc                        4/-        0.00000  0.0000   0.0000     PASS\nreport-footnotes                  1/-        0.00000  0.0000   0.0000     PASS\nreport-audit                      5/-        0.00000  0.0000   0.0000     PASS\nshipping-label                    1/-        0.00000  0.0000   0.0000     PASS\nshipping-customs                  1/-        0.00000  0.0000   0.0000     PASS\nproduct-grid                      1/-        0.00000  0.0000   0.0000     PASS\nproduct-card                      1/-        0.00000  0.0000   0.0000     PASS\ncertificate                       1/-        0.00000  0.0000   0.0000     PASS\ncertificate-landscape             1/-        0.00000  0.0000   0.0000     PASS\nstatement-bank                    3/-        0.00000  0.0000   0.0000     PASS\nstatement-account                 1/-        0.00000  0.0000   0.0000     PASS\nresume                            1/-        0.00000  0.0000   0.0000     PASS\npacking-list                      1/-        0.00000  0.0000   0.0000     PASS\ninvoice-svg-logo                  1/-        0.00000  0.0000   0.0000     PASS\ninvoice-svg-sprites               1/-        0.00000  0.0000   0.0000     PASS\ninvoice-inline-svg                1/-        0.00000  0.0000   0.0000     PASS\nsvg-image-contexts                1/-        0.00000  0.0000   0.0000     PASS\nshipping-svg-code                 1/-        0.00000  0.0000   0.0000     PASS\nreport-svg-gradients              1/-        0.00000  0.0000   0.0000     PASS\nsvg-compositing-tagged            1/-        0.00000  0.0000   0.0000     PASS\nreport-svg-chart                  1/-        0.00000  0.0000   0.0000     PASS\nsvg-patterns-diagram              1/-        0.00000  0.0000   0.0000     PASS\nreport-math-inline                1/-        0.00000  0.0000   0.0000     PASS\nreport-math-formulas              1/-        0.00000  0.0000   0.0000     PASS\nreport-math-matrices              1/-        0.00000  0.0000   0.0000     PASS\ninvoice-gradient-header           1/-        0.00000  0.0000   0.0000     PASS\nreport-gradient-cover             1/-        0.00000  0.0000   0.0000     PASS\nlabel-gradient-stripes            1/-        0.00000  0.0000   0.0000     PASS\nletter-woff2                      1/-        0.00000  0.0000   0.0000     PASS\n40 PASS; 40 documents\n"
+  },
+  {
+    "gate": [
+      "acceptance",
+      "--verify"
+    ],
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 11.626,
+    "tail": "90  0.2784   0.0000     PASS\nletter-multipage                  2/2        0.01709  0.3062   0.0000     PASS\nreport-quarterly                  1/1        0.01052  0.2162   0.0000     PASS\nreport-toc                        4/4        0.00415  0.4850   0.0327     PASS\nreport-footnotes                  1/1        0.00538  0.2582   0.0000     PASS\nreport-audit                      5/5        0.00737  0.1790   0.0000     PASS\nshipping-label                    1/1        0.00564  0.1481   0.0000     PASS\nshipping-customs                  1/1        0.00795  0.2400   0.0000     PASS\nproduct-grid                      1/1        0.00480  0.2874   0.0000     PASS\nproduct-card                      1/1        0.00255  0.1390   0.0000     PASS\ncertificate                       1/1        0.00306  0.2319   0.0000     PASS\ncertificate-landscape             1/1        0.00406  0.2464   0.0000     PASS\nstatement-bank                    3/3        0.01328  0.2846   0.0000     PASS\nstatement-account                 1/1        0.00999  0.2006   0.0000     PASS\nresume                            1/1        0.00914  0.2998   0.0222     PASS\npacking-list                      1/1        0.00546  0.2183   0.0000     PASS\ninvoice-svg-logo                  1/1        0.00268  0.0114   0.0000     PASS\ninvoice-svg-sprites               1/1        0.00214  0.0152   0.0000     PASS\ninvoice-inline-svg                1/1        0.00265  0.0113   0.0000     PASS\nsvg-image-contexts                1/1        0.00508  0.0290   0.0000     PASS\nshipping-svg-code                 1/1        0.00112  0.0073   0.0000     PASS\nreport-svg-gradients              1/1        0.00220  0.0102   0.0000     PASS\nsvg-compositing-tagged            1/1        0.00274  0.0286   0.0000     PASS\nreport-svg-chart                  1/1        0.00166  0.0872   0.0000     PASS\nsvg-patterns-diagram              1/1        0.00492  0.0313   0.0000     PASS\nreport-math-inline                1/1        0.00139  0.0890   0.0000     PASS\nreport-math-formulas              1/1        0.00245  0.1075   0.0000     PASS\nreport-math-matrices              1/1        0.00276  0.1322   0.0000     PASS\ninvoice-gradient-header           1/1        0.00494  0.0407   0.0000     PASS\nreport-gradient-cover             1/1        0.00213  0.0061   0.0000     PASS\nlabel-gradient-stripes            1/1        0.00345  0.0629   0.0000     PASS\nletter-woff2                      1/1        0.00959  0.2980   0.0000     PASS\n40 PASS; 40 documents\n"
+  },
+  {
+    "gate": [
+      "driver"
+    ],
+    "exit": 0,
+    "green": true,
+    "note": "Confirmed serial rerun after the preliminary overlapping probe; four native hosts built and compared.",
+    "tail": "e9e/go.txt\n  ok   --stage=render PDF/A-2a-ua invoice.html: go and rust agree on 42478 integers\n  ok   --stage=render PDF/A-2a-ua invoice.html: go and csharp agree on 42478 integers\n  ok   --stage=render PDF/A-2a-ua invoice.html: go and java agree on 42478 integers\n  ok profile: PDF/A-2A, PDF/UA-1, XMP/Info/ICC/fonts/rules\n  ok shared paint: 0 Form occurrences, no cached MCIDs: /Users/raystubbs/Projects/@3sln/nome/.cache/driver/3dacbef4069d80c01063375fa9bdb5366886ee9e/go.txt\n  ok tagged: 399 elements, 169 MCIDs, 59 artifacts, 0 OBJRs: /Users/raystubbs/Projects/@3sln/nome/.cache/driver/3dacbef4069d80c01063375fa9bdb5366886ee9e/go.txt\n  ok   --stage=render PDF/A-2a-ua report.html: go and rust agree on 59801 integers\n  ok   --stage=render PDF/A-2a-ua report.html: go and csharp agree on 59801 integers\n  ok   --stage=render PDF/A-2a-ua report.html: go and java agree on 59801 integers\n  ok profile: PDF/A-2A, PDF/UA-1, XMP/Info/ICC/fonts/rules\n  ok shared paint: 0 Form occurrences, no cached MCIDs: /Users/raystubbs/Projects/@3sln/nome/.cache/driver/3dacbef4069d80c01063375fa9bdb5366886ee9e/go.txt\n  ok tagged: 183 elements, 156 MCIDs, 111 artifacts, 8 OBJRs: /Users/raystubbs/Projects/@3sln/nome/.cache/driver/3dacbef4069d80c01063375fa9bdb5366886ee9e/go.txt\n  ok   --stage=render PDF/A-2a-ua root-break.html: go and rust agree on 19982 integers\n  ok   --stage=render PDF/A-2a-ua root-break.html: go and csharp agree on 19982 integers\n  ok   --stage=render PDF/A-2a-ua root-break.html: go and java agree on 19982 integers\n  ok profile: PDF/A-2A, PDF/UA-1, XMP/Info/ICC/fonts/rules\n  ok shared paint: 0 Form occurrences, no cached MCIDs: /Users/raystubbs/Projects/@3sln/nome/.cache/driver/3dacbef4069d80c01063375fa9bdb5366886ee9e/go.txt\n  ok tagged: 26 elements, 10 MCIDs, 5 artifacts, 2 OBJRs: /Users/raystubbs/Projects/@3sln/nome/.cache/driver/3dacbef4069d80c01063375fa9bdb5366886ee9e/go.txt\n  ok   go named profile refusal: CIDSet\n  ok   rust named profile refusal: CIDSet\n  ok   csharp named profile refusal: CIDSet\n  ok   java named profile refusal: CIDSet\n  ok   go named profile refusal: language\n  ok   rust named profile refusal: language\n  ok   csharp named profile refusal: language\n  ok   java named profile refusal: language\n  ok   consume cascade : go and rust agree on 54779 integers\n  ok   consume identity: go and rust agree on 56208 integers\n  ok   consume text    : go and rust agree on 53169 integers\n  ok   one CLI, built twice, answers the same bytes where the hosts agree\n"
+  }
+]

@@ -1,0 +1,16 @@
+{
+  "baseline_commit": "ed189d58 (D1160)",
+  "kin_commit": "aadbca9199c6826a342ec004c56d0c501d32dd8a",
+  "baseline_driver": "0ef0c8fce1f2e7b4c30716c5e5840fe8664f4128",
+  "current_driver": "3dacbef4069d80c01063375fa9bdb5366886ee9e",
+  "native_host_files_changed": false,
+  "gates": "All final gates sequential in the foreground; cap 900; exit 0 and no FAIL required. Initial overlapping acceptance probe and driver were rerun serially.",
+  "locale": "en_US.UTF-8; inherited C/C.UTF-8 made Java stdout ASCII and failed identity. Installed UTF-8 locale passes without host changes.",
+  "disk_floor_gib": 10,
+  "observed_free_gib": 170,
+  "mutations": "Four compiled assertion-RED mutants; restored in finally, emitted and exact-tree unit/engine passed.",
+  "decode": "11 interleaved rounds, rotate sorted fixture order; min/median wall and process user+system CPU. Public Go decoder plus byte copying.",
+  "smalldocs": "11 interleaved before/after pairs per Go/Rust, alternating order; 100 documents per batch. Whole child CPU and wall, load samples. All 100 frozen Go integer PDF streams match all four current native hosts.",
+  "acceptance": "Independent Chrome156 letter reference appended; prior 39 records and thresholds unchanged. TTF/WOFF2 controls have identical page words and rasters in both engines; existing letter ink allowance inherited.",
+  "remaining": "Resolver exposes first TTC member; URL-fragment member selection remains outside the face API. RFC large-window extensions are outside RFC 7932. Decode/final-font resource ceiling 64 MiB."
+}

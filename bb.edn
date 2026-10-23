@@ -302,6 +302,12 @@
   deflate {:doc "DEFLATE compression, RFC 1951, and the RFC 1950 wrapper"
            :task (apply shell "kin/scripts/deflate" (concat *command-line-args* ["" ""]))}
 
+  brotli {:doc "RFC 7932 against the official MIT corpus"
+          :task (shell "kin/scripts/brotli")}
+
+  woff2 {:doc "WOFF 2.0 transforms and collections"
+         :task (shell "kin/scripts/woff2")}
+
   woff {:doc "WOFF unwrapped back to the sfnt it packages"
         :task (apply shell "kin/scripts/woff" (concat *command-line-args* ["" ""]))}
 

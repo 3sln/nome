@@ -1,0 +1,15 @@
+{
+  "kin/brotli.kin": "021bd81da4ea2d0f4e7b055466bb2631d81051b3871ad696739e8a60ae676091",
+  "kin/brotlidata.kin": "60d382029e818d48f1fac9665e527d03fa5f8d1b293b06af4fec58080c23ed2f",
+  "kin/brotlidict0.kin": "776a95a284beb7c2446044b745121a94e0cb8ec1d472d7416741c442a951f8d8",
+  "kin/brotlidict1.kin": "58116c4642077ccdc865279dc32005bf92ed5fb32cc33cbb2fa0fc1a6ed488e0",
+  "kin/brotlidict2.kin": "bc12374c956da09beef96ac9881fa52f87f958cf7d9e41eb4b0c7e652f895ba1",
+  "kin/brotlidict3.kin": "debfa8d87ea4b0c81a89044249e6fc0e21487ae78732aebfb110fb88973b6a11",
+  "kin/woff2.kin": "5e4132652ca23f864c98a491fd449a89f5cb0d1d08bba4caad7de5d873da276b",
+  "kin/resolvefont.kin": "54f95f783a27f2ecedf3093ba82032b78bdb0b80e2562e8f57a04eb4ebd0835f",
+  "kin/resolveplan.kin": "b4ee01c0c2efc41a653d0f59d46547bf70b510e5af929ca2568b338c0d3f6d2e",
+  "kin/brotlitest.kin": "b35d06829fbfa5e41c3ab7ecb2f7b3cdbe1bedcf5d7ebfdae56804dc253a8211",
+  "kin/woff2test.kin": "9978a4a432f3e7944f6e43eceefc23c62f82458b036830fe4a9f4da9d2ae0c97",
+  "kin/scripts/woff2.go": "e89aa345a155dbe71d5b0f40d5096aa264ed470e4d714982f8d406930fb0e318",
+  "kin/scripts/brotli.go": "7b0f7574231a83deb6c24c870f72b51d19600742f083da4910bee176e1b0360e"
+}

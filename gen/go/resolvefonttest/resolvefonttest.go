@@ -32,7 +32,7 @@ func rtCss(src []byte, toks *port.Cells, rules *port.Cells, decls *port.Cells) i
 }
 
 func TestResolveFontPlanPrunesHintsAndKeepsSourceOrder(t *testing.T) {
-	var src []byte = port.TextBlob("@font-face{font-family:A;src:local(A),url(no.woff2) format('woff2'),url(a\\.ttf) format('truetype'),url(b.ttf);font-weight:700}")
+	var src []byte = port.TextBlob("@font-face{font-family:A;src:local(A),url(no.font) format('unknown'),url(a\\.ttf) format('truetype'),url(b.ttf);font-weight:700}")
 	var toks *port.Cells = port.NewCells()
 	var rules *port.Cells = port.NewCells()
 	var decls *port.Cells = port.NewCells()

@@ -25,7 +25,7 @@ pub(crate) fn rt_css(src: &[u8], toks: &mut crate::port::Cells, rules: &mut crat
 }
 #[test]
 fn test_resolve_font_plan_prunes_hints_and_keeps_source_order() {
-    let src: &[u8] = &crate::port::text_blob("@font-face{font-family:A;src:local(A),url(no.woff2) format('woff2'),url(a\\.ttf) format('truetype'),url(b.ttf);font-weight:700}")[..];
+    let src: &[u8] = &crate::port::text_blob("@font-face{font-family:A;src:local(A),url(no.font) format('unknown'),url(a\\.ttf) format('truetype'),url(b.ttf);font-weight:700}")[..];
     let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let rules: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let decls: &mut crate::port::Cells = &mut crate::port::Cells::new();

@@ -741,9 +741,11 @@ downloading a font it cannot use.
 
 Webfont containers are unwrapped here too. **WOFF** is zlib-compressed and
 **WOFF2** is Brotli-compressed with a reversible transform applied to `glyf` and
-`loca`. WOFF's zlib is `nome.inflate`; WOFF2's Brotli is a host port (§5.2).
-Reversing the transform is pure table manipulation and is ported into kin,
-like the rest of font parsing.
+`loca`, with an optional `hmtx` transform. Both containers and codecs are
+kin's: `nome.inflate`, `nome.brotli`, `nome.woff` and `nome.woff2` (D1161).
+WOFF2 collection directories reconstruct TTC; the existing one-face-per-source
+font pipeline selects the first member as a standalone sfnt. Selecting other
+collection members by URL fragment remains outside this interface.
 
 Stage 2 then resolves fallback by lookup in a set it already holds — already
 parsed, because the table holds faces rather than bytes. A face wanted after the
@@ -1730,7 +1732,7 @@ nome. They are not author-supplied and are not a scripting environment.
 
 The rule: **kin code never names a library type.**
 
-Native services — Brotli decompression, system font enumeration, threads —
+Native services — system font enumeration and threads —
 are wrapped in in-project abstractions with kin tags. Each target implements
 them over its own libraries, whose types remain invisible to every kin
 source. Image resource storage is native; the implemented format readers,
@@ -1745,7 +1747,7 @@ That is three things, each with its reason:
    the loop holds the stack, and a host that can block must never see a
    continuation (§2.0.3, D190, D801). kin keeps the ORDER, as a state
    machine the host steps (`xd-next`/`xd-apply`).
-2. **Library types.** Native resource handles, Brotli, system fonts, threads (`Task`),
+2. **Library types.** Native resource handles, system fonts, threads (`Task`),
    clocks and entropy -- the ports in §5.2, for the first rule's reason.
 3. **The embedder's surface.** The public API, `Config`, host strings in
    and out, and the wasm/C/pod bindings (§8).
@@ -1766,7 +1768,8 @@ Font file parsing (`sfnt`, `glyf`, `CFF`, `CFF2`, `GSUB`, `GPOS`, `cmap`,
 `kern`, variable-font axes), shaping, Unicode property tables, segmentation,
 bidi, line breaking, all of CSS parsing and cascade, all of layout, the whole
 box model IR, paint-order resolution, PNG/GIF pixel decoding, JPEG/JP2
-header reading, PDF image encoding, and the PDF object model and writer.
+header reading, Brotli and WOFF2 reconstruction, PDF image encoding, and the
+PDF object model and writer.
 
 Text shaping is on this list deliberately and it is the expensive choice. The
 alternative — each target shaping with its own library — means the same document
@@ -1782,7 +1785,6 @@ ports.
 | `Resource` | URL → `Blob`, dispatched by scheme (§5.3) | I/O, and the policy is the embedder's |
 | `Image` | encoded resource handles and attachment storage | native ownership and lifetimes; implemented codecs and format decisions are kin's |
 | `FontSource` | system font enumeration and matching → font file `Blob` | fontconfig / DirectWrite / CoreText are the platform |
-| `Compression` | **Brotli decode for WOFF2 only** | brotli is everywhere and is not worth beating |
 | `Task` | fork / join (§6) | four unrelated concurrency models |
 | `Clock`, `Entropy` | time and randomness, injectable | determinism (§7) demands they be fakeable |
 | `Provider` | `acquire(key, options)` / `release(thing)` for expanders (§2.0.2) | config, data sources and the like are the embedder's entirely |
@@ -1812,8 +1814,16 @@ by the host is a choice nome does not control. Inflate follows deflate into
 kin rather than being split from it, because the two share §3.2.5's tables
 and a pair that disagreed would be worse than either alone.
 
-Brotli stays a port: nome needs to *decode* it for WOFF2 and never to encode
-it, so the ambiguity above does not arise.
+Brotli decoding is also kin's (D1161). RFC 7932 is deterministic byte and
+integer logic, expressible through §5.6's existing arenas. The former planned
+host port was never implemented; four native codecs would duplicate a boundary
+that §5.6 no longer requires. The decoder accepts the RFC window sizes (10–24), context maps, block switching and the full static dictionary with
+all 121 transforms. Input and decoded output are capped at 64 MiB; callers
+supply a smaller exact output budget for WOFF2. Truncation, invalid codes,
+nonzero padding, trailing bytes and budget overflow fail atomically. WOFF2
+reconstruction separately caps the final sfnt/TTC at 64 MiB, 4095 table entries
+and 4096 collection members; a decoded-size header never causes an unchecked
+allocation. Metadata/private content is ignored after its ranges are checked.
 
 `Image` is deliberately thin. Hosts retain encoded bytes and attach resource
 handles and immutable parsed SVG arenas at kin-requested keys. Kin reads independent intrinsic dimensions, ratio and density for
@@ -1989,12 +1999,12 @@ still never calls out (§6, D510):
 | The computed-text table | `nome.usedtext`'s slots, each a property row: a `Blob` of interned texts and a `Cells` of spans and writers per node and slot. The hosts filled it from their own `Value` (D1034); since D1106 kin fills it (`su-fill`, over style sharing's classes, D1091) and the host holds the arenas | every style read: keywords, lengths, the font-size chain |
 | `Bytes` | an owned, growable byte buffer kin writes and reads, viewed as a `Blob` where it is read (`new-bytes`, `bytes-len`, `bytes-at`, `bytes-push`, `bytes-drop`, `bytes-blob`; D1106) -- a `Vec<u8>` in Rust, a slice in Go, a copied `byte[]` view in Java and C# | substitution and the computed value (D1106), every declaration's text, the computed-text table; generated text and the `style` attribute's base next |
 | `Blobs` | a list of immutable blobs, read by shared borrow (`blobs-len`, `blobs-at`; D1054) -- `&[&[u8]]`, `[][]byte`, `byte[][]` -- so no `&mut` is taken out of a container | sheets (D208), faces (D1054), image bytes |
-| A face table | three things the host fills from its resolve phase (D1054): `faces`, a `Blobs` of every face's sfnt in the order the document declared them; `fdesc`, a `Blob` of every face's `family;weight;style;stretch;range` descriptor text, concatenated; and `fspan`, a `Cells` with a start and a length a face into `fdesc`. NOTHING ELSE: the em square is the face's own `head`, and its `cmap`, `hhea`, `OS/2`, `post`, `GSUB` and `GPOS` were kin's already | the text pass and its face choice (`nome.textfaces`: the face set, `fp-choose` per element and per character, coverage, the line metrics); since D1125 the resolve program chooses font URLs and descriptors and unwraps WOFF in kin; hosts keep the returned program handles and perform the requested I/O (§5.3) |
+| A face table | three things the host fills from its resolve phase (D1054): `faces`, a `Blobs` of every face's sfnt in the order the document declared them; `fdesc`, a `Blob` of every face's `family;weight;style;stretch;range` descriptor text, concatenated; and `fspan`, a `Cells` with a start and a length a face into `fdesc`. NOTHING ELSE: the em square is the face's own `head`, and its `cmap`, `hhea`, `OS/2`, `post`, `GSUB` and `GPOS` were kin's already | the text pass and its face choice (`nome.textfaces`: the face set, `fp-choose` per element and per character, coverage, the line metrics); since D1125 the resolve program chooses font URLs and descriptors and unwraps WOFF/WOFF2 in kin; hosts keep the returned program handles and perform the requested I/O (§5.3) |
 | The image tables | two `Cells` the host fills from its resolve phase: `imgs` (D1048/D1148), legacy two-cell presence/dimension rows plus an optional SVG metadata tail with independent natural LU dimensions (-1 absent) and ratio (0 absent; the negative -1160/0 marker denotes an intrinsic-free CSS gradient), after density, and `cimg` (D1095), every picture a computed value named, by its key -- element, property row, which image, pseudo-element -- with its natural width and height after its density (-1 for bytes no codec reads), in any order. Which `background-image` items are layers (`bgx`/`bgl`) is kin's, read off the computed-text table (`pf-layer-tables`), and so is which pictures the PDF embeds for them (`pf-bg-pictures`) | the paint arenas' replaced kind, the image arena and the lattices; since D1125 kin chooses picture URLs, densities and header readers; hosts store encoded resource handles and perform the requested I/O (§5.3) |
 | The writing-mode table | `wmd`, each node's writing mode and direction AS THE CASCADE FOLDED LOGICAL PROPERTIES WITH THEM (D561) -- decided mid-cascade from a winning declaration's own keyword, before any node has a computed-text row. The host filled it (D1050) until the cascade's loop was kin's; since D1104 it is `nome.cascadeloop`'s own arena, a by-product of the pass, and the host hands it on (`cw-wm-grow` out to every node) | the positioned rows and the layout facts |
 | The stylesheets, one call each (D1104) | the cascade's loop is kin's (`nome.cascadeloop`, HK.6): the host calls `cw-begin` once, `cw-sheet` with each stylesheet's own arenas -- its bytes, tokens, rules, declarations, selectors, layer owners, the conditions' marks, its origin, context and tree, its origin's layer order -- in the cascade's order, `cw-inline` with each `style` attribute's, and `cw-cascade`; then `cw-pseudo` for a pseudo-element's arena. A SHEET'S INDEX IN THE CASCADE IS THE ORDER OF THE CALLS, so the host's loop decides nothing. Everything the loop reads out of a sheet after the match -- each declaration's property, rank, CSS-wide keyword and `writing-mode`/`direction` keyword -- is recorded when the sheet is handed in, which is how a winner that "names a SHEET" (D208) needs no sheet afterwards. No list of `Cells` (D1054): each call takes one sheet. The match is over a RANGE of the document-order element list and every result is an arena kin owns, so a range per task stays possible (SPEC 6) | the element cascade, every pseudo-element's, the writing-mode table, the property order -- and, because each declaration's TEXT is kept as its sheet is handed in (`cw-sheet-texts`, D1106; a bundle read back hands its sheets in for their texts alone), `var()` substitution and every computed value (`nome.substitute`): D215's "a token is an offset into ONE blob" answered by keeping the texts, and `Bytes` to splice them. The host keeps building the `style` attributes' sheets (their bytes are the attribute's plus the shorthand lexicon) |
 | Emission picture binding (D1123) | `ef-picture-keys` requests `(element, property, item)` keys in replaced/running then background resource order. Hosts hand in a `Blobs` of immutable `(kind text, encoded bytes, parsed vector-asset bytes)` triples at those keys (empty triples for missing records; the third blob is empty for rasters). `ef-svg-request`/`ef-svg-project` bind SVG variants during projection. `ef-image-rows` reads the existing raster codecs and collision-checks all three blobs to share stream spans; `si-variants` binds the already resolved vector tapes at emission. The face table, DOM, computed-text table (including the three `bookmark-*` slots), placements, link rows, geometry and document base are the other inputs to `ef-emit`; the host only copies its output arena to public bytes | image rows and deduplication, font embedding and `NomeN` names, URI resolution and first-box `#id` indexing, outline values and labels, and the entire PDF writer sequence, including `pd-document-body` |
-| Suspended resolve program (D1125, HK.7) | `nome.resolveloop`'s per-call `Cells` state, parsed-sheet index/cache text, resource-plan rows/names, decode submissions and current URL (`Bytes`). `rs-next` requests one named operation; hosts bind the requested sheet/DOM/style arenas or return a native storage/fetch result, and `rs-apply` resumes. The native primitives are byte fetch (the existing registry), sheet arena binding and native clone/mark/splice, a cascade call, image/face URL-handle lookup and storage, ordered immutable image tasks, and image/object/face attachment. Facts are loaded/scanned flags, missing/invalid/valid handles and §5.3 outcome codes; none is a callback from kin | the whole resolve order: stylesheet fetch/cache/import closure and re-cascade, IMG srcset/picture/sizes, computed/pseudo CSS URL and image-set choice, object settlement, ordered font candidates and fallbacks, counts and deferrals. SVG discovery after attachment and a closure/link command before CSS images keep reference resolution in Stage 1; inline SVG can request external use sources, while SVG-as-image remains secure-static. Engine-owned synchronized parsed arenas use kin cache keys/eviction; native hosts supply storage only. Pure header decoding and WOFF unwrapping use existing kin codecs; `rp-font-raw` directs native storage to reuse fetched sfnt bytes, while a decoded WOFF program uses the returned byte arena. `rr-charge` validates one resource and returns the next I64 total; hosts store it before `rr-budget` checks the total, preserving accounting on a named breach. `rr-cacheable` owns the registry's retry/cache predicate |
+| Suspended resolve program (D1125, HK.7) | `nome.resolveloop`'s per-call `Cells` state, parsed-sheet index/cache text, resource-plan rows/names, decode submissions and current URL (`Bytes`). `rs-next` requests one named operation; hosts bind the requested sheet/DOM/style arenas or return a native storage/fetch result, and `rs-apply` resumes. The native primitives are byte fetch (the existing registry), sheet arena binding and native clone/mark/splice, a cascade call, image/face URL-handle lookup and storage, ordered immutable image tasks, and image/object/face attachment. Facts are loaded/scanned flags, missing/invalid/valid handles and §5.3 outcome codes; none is a callback from kin | the whole resolve order: stylesheet fetch/cache/import closure and re-cascade, IMG srcset/picture/sizes, computed/pseudo CSS URL and image-set choice, object settlement, ordered font candidates and fallbacks, counts and deferrals. SVG discovery after attachment and a closure/link command before CSS images keep reference resolution in Stage 1; inline SVG can request external use sources, while SVG-as-image remains secure-static. Engine-owned synchronized parsed arenas use kin cache keys/eviction; native hosts supply storage only. Pure header decoding and WOFF/WOFF2 unwrapping use kin codecs; `rp-font-raw` directs native storage to reuse fetched sfnt bytes, while a decoded WOFF/WOFF2 program uses the returned byte arena. `rr-charge` validates one resource and returns the next I64 total; hosts store it before `rr-budget` checks the total, preserving accounting on a named breach. `rr-cacheable` owns the registry's retry/cache predicate |
 | The resolve-state table | a `Cells` the host fills (D1052), `res`: one cell a node, 1 when the resolve phase gave it an image plus 2 times its `<object>` state (0 no answer yet, 1 arrived, 2 settled as nothing), with a flag for whether the phase has run, and the list of image nodes the content pass made | the display arena, and HTML §15.4's replaced-element chain (`lo-represents`), which is otherwise names and attributes kin reads off the DOM |
 
 Sheet preparation is also kin's (`nome.resolvesheet/rb-build`): native

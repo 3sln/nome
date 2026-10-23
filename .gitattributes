@@ -1,0 +1,10 @@
+# Official Brotli vectors are byte oracles, including CRLF and arbitrary data.
+# Never normalize them or treat their upstream whitespace as source code.
+test/brotli/* binary
+test/brotli/README.md text diff merge
+test/brotli/LICENSE text diff merge
+test/brotli/SHA256SUMS text diff merge
+test/brotli/transforms.json text diff merge
+test/brotli/rfc7932.txt text diff merge
+# Preserve the vendored W3C document verbatim.
+test/woff2/woff2.html -text -whitespace

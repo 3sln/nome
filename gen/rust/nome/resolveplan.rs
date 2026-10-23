@@ -23,6 +23,7 @@ use crate::nome::svgasset::*;
 use crate::nome::svgcache::*;
 use crate::nome::tags::*;
 use crate::nome::woff::*;
+use crate::nome::woff2::*;
 
 pub(crate) static RP_WORDS: [i32; 78] = [
     3, 4, 17, 22, 6, 25, 3, 28, 6, 34, 5, 39, 4, 43, 5, 48,
@@ -710,6 +711,23 @@ pub fn rp_font(b: &[u8], mut out: &mut Vec<u8>, mut kind: &mut Vec<u8>) -> i32 {
         crate::port::bytes_push(kind, 111);
         crate::port::bytes_push(kind, 102);
         crate::port::bytes_push(kind, 102);
+        return 1;
+    }
+    if (crate::port::blob_u8(b, 0) == 119) && (crate::port::blob_u8(b, 1) == 79) && (crate::port::blob_u8(b, 2) == 70) && (crate::port::blob_u8(b, 3) == 50) {
+        let decoded: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let mut k: i32 = 0;
+        if w2_primary(b, decoded) != 0 {
+            return 0;
+        }
+        while k < crate::port::cells_len(decoded) {
+            crate::port::bytes_push(out, crate::port::cells_at(decoded, k));
+            k += 1;
+        }
+        crate::port::bytes_push(kind, 119);
+        crate::port::bytes_push(kind, 111);
+        crate::port::bytes_push(kind, 102);
+        crate::port::bytes_push(kind, 102);
+        crate::port::bytes_push(kind, 50);
         return 1;
     }
     if ((crate::port::blob_u8(b, 0) == 0) && (crate::port::blob_u8(b, 1) == 1) && (crate::port::blob_u8(b, 2) == 0) && (crate::port::blob_u8(b, 3) == 0)) || ((crate::port::blob_u8(b, 0) == 79) && (crate::port::blob_u8(b, 1) == 84) && (crate::port::blob_u8(b, 2) == 84) && (crate::port::blob_u8(b, 3) == 79)) || ((crate::port::blob_u8(b, 0) == 116) && (crate::port::blob_u8(b, 1) == 114) && (crate::port::blob_u8(b, 2) == 117) && (crate::port::blob_u8(b, 3) == 101)) {

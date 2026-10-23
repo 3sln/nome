@@ -546,20 +546,20 @@ case a-face-whose-local-name-would-resolve
 <style>@font-face { font-family: Acme; src: local(wof), url(face.ttf) }</style><p>hi</p>
 
 # AND A `format()` THIS BUILD DOES NOT KNOW MAKES THAT SOURCE INVALID, which is
-# CSS Fonts' own rule: woff2 is skipped without being fetched and the next
+# CSS Fonts' own rule: an unknown format is skipped without being fetched and the next
 # source is taken.
 resource-file https://example.org/d/face.ttf ../driver/identity/face.ttf
-case a-face-whose-first-source-is-woff2
-<style>@font-face { font-family: Acme; src: url(gone.woff2) format("woff2"), url(face.ttf) }</style><p>hi</p>
+case a-face-whose-first-source-is-unknown-format
+<style>@font-face { font-family: Acme; src: url(gone.font) format("unknown"), url(face.ttf) }</style><p>hi</p>
 
 # AND THE FORMAT IS WHAT SKIPS IT RATHER THAN THE FETCH FAILING, which needs the
 # skipped source to be one that WOULD have worked: the file here is a real WOFF
-# and the `format()` says woff2, so a host that ignored the hint would answer it
+# and the `format()` says unknown, so a host that ignored the hint would answer it
 # -- and every case that names a missing file would have passed either way.
 resource-file https://example.org/d/w.woff ../woff/SubsetLatin.woff
 resource-file https://example.org/d/face.ttf ../driver/identity/face.ttf
 case a-face-whose-unknown-format-would-resolve
-<style>@font-face { font-family: Acme; src: url(w.woff) format("woff2"), url(face.ttf) }</style><p>hi</p>
+<style>@font-face { font-family: Acme; src: url(w.woff) format("unknown"), url(face.ttf) }</style><p>hi</p>
 
 # AND A SOURCE THAT DOES NOT RESOLVE IS SKIPPED, so a rule whose every source
 # fails is a rule with no face -- which is a different answer from a face with
@@ -1239,3 +1239,16 @@ case a-document-recorded-under-the-same-token
 expander x-a children fresh
 case two-registry-comments-are-refused
 <!--nome:registry x-a--><!--nome:registry x-b--><x-a>x</x-a>
+
+resource-file https://example.org/d/w.woff2 ../woff2/SubsetLatin.woff2
+case a-woff2-face-with-explicit-format
+<style>@font-face{font-family:Web;src:url(w.woff2) format("woff2")}</style><p style="font-family:Web">AV café</p>
+
+resource-file https://example.org/d/w.woff2 ../woff2/SubsetLatin.woff2
+case a-woff2-face-sniffed-without-a-hint
+<style>@font-face{font-family:Web;src:url(w.woff2)}</style><p style="font-family:Web">AV café</p>
+
+resource https://example.org/d/broken.woff2 wOF2not-a-font
+resource-file https://example.org/d/w.woff2 ../woff2/SubsetLatin.woff2
+case a-broken-woff2-falls-back-to-next-source
+<style>@font-face{font-family:Web;src:url(broken.woff2) format("woff2"),url(w.woff2) format("woff2")}</style><p style="font-family:Web">AV café</p>

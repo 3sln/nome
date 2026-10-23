@@ -27,6 +27,7 @@ import (
 	"nome/svgcache"
 	"nome/tags"
 	"nome/woff"
+	"nome/woff2"
 )
 
 var rpWords [78]int32 = [78]int32{
@@ -745,6 +746,23 @@ func RpFont(b []byte, out *port.Bytes, kind *port.Bytes) int32 {
 		port.BytesPush(kind, 111)
 		port.BytesPush(kind, 102)
 		port.BytesPush(kind, 102)
+		return 1
+	}
+	if (port.BlobU8(b, 0) == 119) && (port.BlobU8(b, 1) == 79) && (port.BlobU8(b, 2) == 70) && (port.BlobU8(b, 3) == 50) {
+		var decoded *port.Cells = port.NewCells()
+		var k int32 = 0
+		if woff2.W2Primary(b, decoded) != 0 {
+			return 0
+		}
+		for k < port.CellsLen(decoded) {
+			port.BytesPush(out, port.CellsAt(decoded, k))
+			k += 1
+		}
+		port.BytesPush(kind, 119)
+		port.BytesPush(kind, 111)
+		port.BytesPush(kind, 102)
+		port.BytesPush(kind, 102)
+		port.BytesPush(kind, 50)
 		return 1
 	}
 	if ((port.BlobU8(b, 0) == 0) && (port.BlobU8(b, 1) == 1) && (port.BlobU8(b, 2) == 0) && (port.BlobU8(b, 3) == 0)) || ((port.BlobU8(b, 0) == 79) && (port.BlobU8(b, 1) == 84) && (port.BlobU8(b, 2) == 84) && (port.BlobU8(b, 3) == 79)) || ((port.BlobU8(b, 0) == 116) && (port.BlobU8(b, 1) == 114) && (port.BlobU8(b, 2) == 117) && (port.BlobU8(b, 3) == 101)) {

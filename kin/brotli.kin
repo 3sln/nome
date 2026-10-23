@@ -1,0 +1,308 @@
+;; RFC 7932 decoder. All integers, bounded arenas, no host compression port.
+;; Output is capped by the caller and by 64 MiB; compressed input is immutable.
+;; Prefix tables use canonical counts/symbols rather than platform libraries.
+(ns nome.brotli
+  (:require [nome.lang :refer [I32 Blob Cells Bytes new-cells bytes-at bytes-len bytes-push bytes-drop]]
+            [nome.port :refer [blob-len blob-u8 cells-len cells-at cells-set cells-push cells-drop]]
+            [nome.brotlidata :refer [bd-word bd-context bd-affix bd-affix-at bd-transform bd-sizebits bd-offset bd-clorder bd-blockbase bd-blockbits bd-insertbase bd-insertbits bd-copybase bd-copybits bd-insertrange bd-copyrange bd-shortindex bd-shortdelta]]
+            [kin.lang :refer [defn return let set while if do comment + - * quot rem < > <= >= == != and or bit-and bit-or bit-xor]]))
+
+(defn ^:pub ^I32 br-limit [] (return 67108864))
+;; Reader state: byte offset, bit within byte, sticky fault (1 invalid,
+;; 2 truncated, 3 limit). The first fault always wins.
+(defn ^I32 br-fail [^:mut ^Cells st ^I32 e]
+  (if (== (cells-at st 2) 0) (cells-set st 2 e)) (return 0))
+(defn ^I32 br-pow [^I32 n]
+  (let [^:mut ^I32 v 1 ^:mut ^I32 i 0]
+    (while (< i n) (do (set v (* v 2)) (set i (+ i 1)))) (return v)))
+(defn ^:pub ^I32 br-bits [^Blob src ^:mut ^Cells st ^I32 n]
+  (if (!= (cells-at st 2) 0) (return 0))
+  (let [^:mut ^I32 value 0 ^:mut ^I32 scale 1 ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (let [^I32 at (cells-at st 0) ^I32 bit (cells-at st 1)]
+            (if (>= at (blob-len src)) (do (br-fail st 2) (return 0)))
+            (set value (+ value (* scale (rem (quot (blob-u8 src at) (br-pow bit)) 2))))
+            (if (== bit 7) (do (cells-set st 0 (+ at 1)) (cells-set st 1 0)) (cells-set st 1 (+ bit 1))))
+          (set scale (* scale 2)) (set i (+ i 1)))) (return value)))
+(defn ^I32 br-align [^Blob src ^:mut ^Cells st]
+  (let [^I32 bit (cells-at st 1)]
+    (if (> bit 0) (if (!= (br-bits src st (- 8 bit)) 0) (br-fail st 1)))) (return 0))
+(defn ^I32 br-var [^Blob src ^:mut ^Cells st]
+  (if (== (br-bits src st 1) 0) (return 0))
+  (let [^I32 n (br-bits src st 3)]
+    (if (== n 0) (return 1)) (return (+ (br-pow n) (br-bits src st n)))))
+(defn ^I32 br-zero [^:mut ^Cells a ^I32 n]
+  (cells-drop a 0)
+  (let [^:mut ^I32 i 0] (while (< i n) (do (cells-push a 0) (set i (+ i 1))))) (return 0))
+
+;; Tree layout: singleton (-1 if not), 16 counts, 16 symbol offsets,
+;; symbols in (length,symbol) order. Every table is checked for completeness.
+(defn ^I32 br-build [^Cells lens ^:mut ^Cells trees ^:mut ^Cells st]
+  (let [^I32 root (cells-len trees) ^I32 n (cells-len lens)
+        ^:mut ^I32 k 0 ^:mut ^I32 used 0 ^:mut ^I32 only 0 ^:mut ^I32 space 32768]
+    (while (< k 33) (do (cells-push trees 0) (set k (+ k 1))))
+    (cells-set trees root -1)
+    (set k 0)
+    (while (< k n)
+      (do (let [^I32 span (cells-at lens k)]
+            (if (or (< span 0) (> span 15)) (do (br-fail st 1) (return root)))
+            (if (> span 0)
+              (let [^I32 count (cells-at trees (+ root 1 span))]
+                (cells-set trees (+ root 1 span) (+ count 1))
+                (set space (- space (br-pow (- 15 span))))
+                (set only k) (set used (+ used 1)))))
+          (set k (+ k 1))))
+    (if (== used 1) (do (cells-set trees root only) (return root)))
+    (if (!= space 0) (do (br-fail st 1) (return root)))
+    (set k 1)
+    (while (<= k 15)
+      (do (let [^I32 offset (cells-len trees)] (cells-set trees (+ root 17 k) offset))
+          (let [^:mut ^I32 j 0]
+            (while (< j n) (do (if (== (cells-at lens j) k) (cells-push trees j)) (set j (+ j 1)))))
+          (set k (+ k 1)))) (return root)))
+(defn ^I32 br-symbol [^Blob src ^:mut ^Cells st ^Cells trees ^I32 root]
+  (if (!= (cells-at st 2) 0) (return 0))
+  (let [^I32 single (cells-at trees root) ^:mut ^I32 code 0 ^:mut ^I32 first 0 ^:mut ^I32 span 1]
+    (if (>= single 0) (return single))
+    (while (<= span 15)
+      (do (set code (+ (* code 2) (br-bits src st 1)))
+          (let [^I32 count (cells-at trees (+ root 1 span))]
+            (if (< (- code first) count)
+              (return (cells-at trees (+ (cells-at trees (+ root 17 span)) (- code first)))))
+            (set first (* (+ first count) 2)))
+          (set span (+ span 1)))) (br-fail st 1) (return 0)))
+
+(defn ^I32 br-tree [^Blob src ^:mut ^Cells st ^:mut ^Cells trees ^I32 alphabet]
+  (let [^Cells lens (new-cells) ^I32 skip (br-bits src st 2)]
+    (br-zero lens alphabet)
+    (if (== skip 1)
+      (let [^I32 n (+ 1 (br-bits src st 2)) ^Cells syms (new-cells)
+            ^:mut ^I32 bits 0 ^:mut ^I32 v (- alphabet 1) ^:mut ^I32 i 0]
+        (while (> v 0) (do (set v (quot v 2)) (set bits (+ bits 1))))
+        (while (< i n)
+          (do (let [^I32 sym (br-bits src st bits)]
+                (if (>= sym alphabet) (do (br-fail st 1) (return 0)))
+                (if (!= (cells-at lens sym) 0) (do (br-fail st 1) (return 0)))
+                (cells-push syms sym) (cells-set lens sym 2)) (set i (+ i 1))))
+        (cells-set lens (cells-at syms 0) 1)
+        (if (== n 2) (cells-set lens (cells-at syms 1) 1))
+        (if (== n 4)
+          (if (== (br-bits src st 1) 0) (cells-set lens (cells-at syms 0) 2)
+            (do (cells-set lens (cells-at syms 2) 3) (cells-set lens (cells-at syms 3) 3)))))
+      (let [^Cells cl (new-cells) ^Cells ct (new-cells)
+            ^:mut ^I32 i skip ^:mut ^I32 space 32 ^:mut ^I32 count 0]
+        (br-zero cl 18)
+        (while (and (< i 18) (> space 0))
+          (do (let [^I32 a (br-bits src st 2) ^:mut ^I32 span 0]
+                (if (== a 1) (set span 4))
+                (if (== a 2) (set span 3))
+                (if (== a 3) (if (== (br-bits src st 1) 0) (set span 2)
+                  (if (== (br-bits src st 1) 0) (set span 1) (set span 5))))
+                (cells-set cl (bd-clorder 0 i) span)
+                (if (> span 0) (do (set space (- space (br-pow (- 5 span)))) (set count (+ count 1)))))
+              (set i (+ i 1))))
+        (if (and (!= count 1) (!= space 0)) (do (br-fail st 1) (return 0)))
+        (let [^I32 root (br-build cl ct st) ^:mut ^I32 sym 0 ^:mut ^I32 prev 8
+              ^:mut ^I32 repeat 0 ^:mut ^I32 repeatlen 0 ^:mut ^I32 left 32768]
+          (while (and (< sym alphabet) (> left 0) (== (cells-at st 2) 0))
+            (do (let [^I32 span (br-symbol src st ct root)]
+                  (if (< span 16)
+                    (do (set repeat 0) (cells-set lens sym span) (set sym (+ sym 1))
+                        (if (> span 0) (do (set prev span) (set left (- left (br-pow (- 15 span)))))))
+                    (let [^I32 extra (- span 14) ^:mut ^I32 newlen 0]
+                      (if (== span 16) (set newlen prev))
+                      (if (!= repeatlen newlen) (do (set repeat 0) (set repeatlen newlen)))
+                      (let [^I32 old repeat]
+                        (if (> repeat 0) (set repeat (* (- repeat 2) (br-pow extra))))
+                        (set repeat (+ repeat 3 (br-bits src st extra)))
+                        (let [^I32 delta (- repeat old) ^:mut ^I32 j 0]
+                          (if (> delta (- alphabet sym)) (do (br-fail st 1) (return 0)))
+                          (while (< j delta) (do (cells-set lens sym newlen) (set sym (+ sym 1)) (set j (+ j 1))))
+                          (if (> newlen 0) (set left (- left (* delta (br-pow (- 15 newlen)))))))))))))
+          (if (!= left 0) (do (br-fail st 1) (return 0))))))
+    (return (br-build lens trees st))))
+
+(defn ^I32 br-map [^Blob src ^:mut ^Cells st ^:mut ^Cells cmap ^I32 size]
+  (let [^I32 n (+ 1 (br-var src st)) ^:mut ^I32 rle 0 ^Cells trees (new-cells)]
+    (br-zero cmap size)
+    (if (== n 1) (return n))
+    (if (== (br-bits src st 1) 1) (set rle (+ 1 (br-bits src st 4))))
+    (let [^I32 root (br-tree src st trees (+ n rle)) ^:mut ^I32 i 0]
+      (while (and (< i size) (== (cells-at st 2) 0))
+        (do (let [^I32 code (br-symbol src st trees root)]
+              (if (and (> code 0) (<= code rle))
+                (let [^I32 run (+ (br-pow code) (br-bits src st code))]
+                  (if (> run (- size i)) (do (br-fail st 1) (return n))) (set i (+ i run)))
+                (do (if (> code rle) (cells-set cmap i (- code rle))) (set i (+ i 1)))))))
+      (if (== (br-bits src st 1) 1)
+        (let [^Cells mtf (new-cells) ^:mut ^I32 j 0]
+          (while (< j 256) (do (cells-push mtf j) (set j (+ j 1))))
+          (set j 0)
+          (while (< j size)
+            (do (let [^I32 index (cells-at cmap j) ^I32 value (cells-at mtf index) ^:mut ^I32 k index]
+                  (if (>= value n) (do (br-fail st 1) (return n)))
+                  (cells-set cmap j value)
+                  (while (> k 0) (do (let [^I32 v (cells-at mtf (- k 1))] (cells-set mtf k v)) (set k (- k 1))))
+                  (cells-set mtf 0 value)) (set j (+ j 1))))))) (return n)))
+
+(defn ^I32 br-blocklen [^Blob src ^:mut ^Cells st ^Cells trees ^I32 root]
+  (let [^I32 code (br-symbol src st trees root)]
+    (return (+ (bd-blockbase 0 code) (br-bits src st (bd-blockbits 0 code))))))
+;; Per block category: count, type tree, length tree, remaining, current,
+;; previous, next. RFC previous/next starts (1,0).
+(defn ^I32 br-switch [^Blob src ^:mut ^Cells st ^Cells trees ^:mut ^Cells blocks ^I32 cat]
+  (let [^I32 at (* cat 7) ^I32 remain (cells-at blocks (+ at 3))]
+    (if (== remain 0)
+      (let [^I32 code (br-symbol src st trees (cells-at blocks (+ at 1)))
+            ^I32 n (cells-at blocks at) ^:mut ^I32 kind (- code 2)]
+        (if (== code 0) (set kind (cells-at blocks (+ at 5))))
+        (if (== code 1) (set kind (+ 1 (cells-at blocks (+ at 6)))))
+        (if (>= kind n) (set kind (- kind n)))
+        (if (or (< kind 0) (>= kind n)) (do (br-fail st 1) (return 0)))
+        (let [^I32 last (cells-at blocks (+ at 6))
+              ^I32 span (br-blocklen src st trees (cells-at blocks (+ at 2)))]
+          (cells-set blocks (+ at 5) last) (cells-set blocks (+ at 6) kind)
+          (cells-set blocks (+ at 4) kind) (cells-set blocks (+ at 3) span))))
+    (let [^I32 left (cells-at blocks (+ at 3))]
+      (cells-set blocks (+ at 3) (- left 1)))
+    (return (cells-at blocks (+ at 4)))))
+
+;; RFC's deliberately simple UTF-8 uppercasing operation (not Unicode case
+;; mapping). Build the at-most-37-byte transformed word in a tiny arena first.
+(defn ^I32 br-upper [^:mut ^Cells word ^I32 at]
+  (let [^I32 c (cells-at word at) ^I32 n (cells-len word)]
+    (if (< c 192)
+      (do (if (and (>= c 97) (<= c 122)) (cells-set word at (bit-xor c 32))) (return 1)))
+    (if (< c 224)
+      (do (if (< (+ at 1) n) (let [^I32 v (cells-at word (+ at 1))] (cells-set word (+ at 1) (bit-xor v 32)))) (return 2)))
+    (if (< (+ at 2) n) (let [^I32 v (cells-at word (+ at 2))] (cells-set word (+ at 2) (bit-xor v 5)))) (return 3)))
+(defn ^:pub ^I32 br-dictionary [^I32 span ^I32 id ^:mut ^Cells word]
+  (cells-drop word 0)
+  (if (or (< span 4) (> span 24)) (return 1))
+  (let [^I32 size (br-pow (bd-sizebits 0 span)) ^I32 tr (quot id size)
+        ^I32 offset (+ (bd-offset 0 span) (* (rem id size) span))]
+    (if (or (< id 0) (>= tr 121)) (return 1))
+    (let [^I32 pre (bd-affix-at 0 (bd-transform 0 (* tr 3)))
+          ^I32 op (bd-transform 0 (+ (* tr 3) 1))
+          ^I32 suf (bd-affix-at 0 (bd-transform 0 (+ (* tr 3) 2)))
+          ^:mut ^I32 start 0 ^:mut ^I32 end span ^:mut ^I32 i 0]
+      (while (< i (bd-affix 0 pre)) (do (cells-push word (bd-affix 0 (+ pre 1 i))) (set i (+ i 1))))
+      (if (and (>= op 1) (<= op 9)) (set end (- end op)))
+      (if (>= op 12) (set start (- op 11)))
+      (if (< end start) (set end start))
+      (let [^I32 body (cells-len word)]
+        (set i start)
+        (while (< i end) (do (cells-push word (bd-word 0 (+ offset i))) (set i (+ i 1))))
+        (if (and (== op 10) (< body (cells-len word))) (br-upper word body))
+        (if (== op 11) (do (set i body) (while (< i (cells-len word)) (let [^I32 step (br-upper word i)] (set i (+ i step)))))))
+      (set i 0)
+      (while (< i (bd-affix 0 suf)) (do (cells-push word (bd-affix 0 (+ suf 1 i))) (set i (+ i 1))))) (return 0)))
+
+(defn ^I32 br-compressed [^Blob src ^:mut ^Cells st ^:mut ^Bytes out ^I32 length ^I32 window ^:mut ^Cells distances]
+  (let [^Cells trees (new-cells) ^Cells blocks (new-cells)
+        ^Cells modes (new-cells) ^Cells lm (new-cells) ^Cells dm (new-cells)
+        ^Cells lr (new-cells) ^Cells cr (new-cells) ^Cells dr (new-cells) ^Cells word (new-cells)
+        ^:mut ^I32 cat 0 ^:mut ^I32 steps 0 ^I32 end (+ (bytes-len out) length)]
+    (while (< cat 3)
+      (do (let [^I32 n (+ 1 (br-var src st)) ^:mut ^I32 tr 0 ^:mut ^I32 le 0 ^:mut ^I32 count 268435456]
+            (if (> n 1) (do (set tr (br-tree src st trees (+ n 2))) (set le (br-tree src st trees 26)) (set count (br-blocklen src st trees le))))
+            (cells-push blocks n) (cells-push blocks tr) (cells-push blocks le) (cells-push blocks count)
+            (cells-push blocks 0) (cells-push blocks 1) (cells-push blocks 0)) (set cat (+ cat 1))))
+    (let [^I32 postfix (br-bits src st 2) ^I32 postscale (br-pow postfix)
+          ^I32 direct (+ 16 (* (br-bits src st 4) postscale))
+          ^I32 alphabet (+ direct (* 48 postscale)) ^:mut ^I32 i 0]
+      (while (< i (cells-at blocks 0)) (do (cells-push modes (br-bits src st 2)) (set i (+ i 1))))
+      (let [^I32 nl (br-map src st lm (* (cells-at blocks 0) 64))
+            ^I32 nd (br-map src st dm (* (cells-at blocks 14) 4))]
+        (set i 0) (while (< i nl) (do (let [^I32 root (br-tree src st trees 256)] (cells-push lr root)) (set i (+ i 1))))
+        (set i 0) (while (< i (cells-at blocks 7)) (do (let [^I32 root (br-tree src st trees 704)] (cells-push cr root)) (set i (+ i 1))))
+        (set i 0) (while (< i nd) (do (let [^I32 root (br-tree src st trees alphabet)] (cells-push dr root)) (set i (+ i 1)))))
+      (while (and (< (bytes-len out) end) (== (cells-at st 2) 0))
+        (do (set steps (+ steps 1))
+            (if (> steps (+ length (* (blob-len src) 8) 1024)) (do (br-fail st 1) (return 0)))
+            (let [^I32 cb (br-switch src st trees blocks 1)
+                  ^I32 cmd (br-symbol src st trees (cells-at cr cb))
+                  ^:mut ^I32 rangeidx (quot cmd 64) ^:mut ^I32 dc 0]
+              (if (>= rangeidx 2) (do (set rangeidx (- rangeidx 2)) (set dc -1)))
+              (let [^I32 ic (+ (bd-insertrange 0 rangeidx) (rem (quot cmd 8) 8))
+                    ^I32 cc (+ (bd-copyrange 0 rangeidx) (rem cmd 8))
+                    ^I32 ins (+ (bd-insertbase 0 ic) (br-bits src st (bd-insertbits 0 ic)))
+                    ^I32 copyspan (+ (bd-copybase 0 cc) (br-bits src st (bd-copybits 0 cc)))
+                    ^:mut ^I32 j 0]
+                (if (> ins (- end (bytes-len out))) (do (br-fail st 1) (return 0)))
+                (while (and (< j ins) (== (cells-at st 2) 0))
+                  (do (let [^I32 lb (br-switch src st trees blocks 0) ^I32 mode (cells-at modes lb)
+                            ^I32 literalpos (bytes-len out) ^:mut ^I32 p1 0 ^:mut ^I32 p2 0]
+                        (if (> literalpos 0) (set p1 (bytes-at out (- literalpos 1))))
+                        (if (> literalpos 1) (set p2 (bytes-at out (- literalpos 2))))
+                        (let [^I32 ctx (bit-or (bd-context 0 (+ (* mode 512) p1)) (bd-context 0 (+ (* mode 512) 256 p2)))
+                              ^I32 tree (cells-at lr (cells-at lm (+ (* lb 64) ctx)))
+                              ^I32 literal (br-symbol src st trees tree)] (bytes-push out literal))) (set j (+ j 1))))
+                (if (== (bytes-len out) end) (return 0))
+                (if (< dc 0)
+                  (let [^I32 db (br-switch src st trees blocks 2) ^:mut ^I32 ctx 3]
+                    (if (<= copyspan 4) (set ctx (- copyspan 2)))
+                    (set dc (br-symbol src st trees (cells-at dr (cells-at dm (+ (* db 4) ctx)))))
+                    (if (>= dc direct)
+                      (let [^I32 d (- dc direct) ^I32 low (rem d postscale) ^I32 high (quot d postscale)
+                            ^I32 bits (+ 1 (quot high 2))
+                            ^I32 offset (- (* (+ 2 (rem high 2)) (br-pow bits)) 4)]
+                        (set dc (+ direct (* (+ offset (br-bits src st bits)) postscale) low))))))
+                (let [^I32 pos (bytes-len out) ^:mut ^I32 maxdist pos ^:mut ^I32 dist (- dc 15)]
+                  (if (> maxdist window) (set maxdist window))
+                  (if (< dc 16) (set dist (+ (cells-at distances (bd-shortindex 0 dc)) (bd-shortdelta 0 dc))))
+                  (if (<= dist 0) (do (br-fail st 1) (return 0)))
+                  (if (> dist maxdist)
+                    (do (if (!= (br-dictionary copyspan (- dist maxdist 1) word) 0) (do (br-fail st 1) (return 0)))
+                        (if (> (cells-len word) (- end pos)) (do (br-fail st 1) (return 0)))
+                        (set j 0) (while (< j (cells-len word)) (do (bytes-push out (cells-at word j)) (set j (+ j 1)))))
+                    (do (if (> copyspan (- end pos)) (do (br-fail st 1) (return 0)))
+                        (if (> dc 0) (do (let [^I32 a (cells-at distances 1) ^I32 b (cells-at distances 2) ^I32 c (cells-at distances 3)]
+                          (cells-set distances 0 a) (cells-set distances 1 b) (cells-set distances 2 c) (cells-set distances 3 dist))))
+                        (set j 0) (while (< j copyspan) (do (let [^I32 v (bytes-at out (- (bytes-len out) dist))] (bytes-push out v)) (set j (+ j 1)))))))))))) (return 0)))
+
+(defn ^I32 br-run [^Blob src ^:mut ^Bytes out ^I32 limit]
+  (let [^Cells st (new-cells) ^Cells distances (new-cells) ^:mut ^I32 bits 16 ^:mut ^I32 lastblock 0]
+    (br-zero st 3)
+    (cells-push distances 16) (cells-push distances 15) (cells-push distances 11) (cells-push distances 4)
+    (if (== (br-bits src st 1) 1)
+      (let [^I32 n (br-bits src st 3)]
+        (if (> n 0) (set bits (+ 17 n))
+          (let [^I32 m (br-bits src st 3)]
+            (if (== m 0) (set bits 17) (set bits (+ 8 m)))
+            (if (== bits 9) (br-fail st 1))))))
+    (while (and (== lastblock 0) (== (cells-at st 2) 0))
+      (do (set lastblock (br-bits src st 1))
+          (if (== lastblock 1) (if (== (br-bits src st 1) 1) (set lastblock 2)))
+          (if (!= lastblock 2)
+            (let [^I32 n (+ 4 (br-bits src st 2)) ^:mut ^I32 length 0 ^:mut ^I32 scale 1 ^:mut ^I32 i 0
+                  ^:mut ^I32 metadata 0 ^:mut ^I32 raw 0 ^:mut ^I32 count n ^:mut ^I32 width 4]
+              (if (== n 7)
+                (do (set metadata 1) (if (!= (br-bits src st 1) 0) (br-fail st 1))
+                    (set count (br-bits src st 2)) (set width 8)))
+              (while (< i count)
+                (do (let [^I32 v (br-bits src st width)]
+                      (if (and (or (and (== metadata 1) (> count 1)) (and (== metadata 0) (> count 4))) (== i (- count 1)) (== v 0)) (br-fail st 1))
+                      (set length (+ length (* v scale))))
+                    (set scale (* scale (br-pow width))) (set i (+ i 1))))
+              (if (or (== metadata 0) (> count 0)) (set length (+ length 1)))
+              (if (and (== lastblock 0) (== metadata 0)) (set raw (br-bits src st 1)))
+              (if (== metadata 1)
+                (do (br-align src st)
+                    (let [^I32 at (cells-at st 0)]
+                      (if (> length (- (blob-len src) at)) (br-fail st 2) (cells-set st 0 (+ at length)))))
+                (do (if (> length (- limit (bytes-len out))) (do (br-fail st 3) (return (cells-at st 2))))
+                    (if (== raw 1)
+                      (do (br-align src st) (set i 0)
+                          (while (and (< i length) (== (cells-at st 2) 0))
+                            (do (let [^I32 v (br-bits src st 8)] (bytes-push out v)) (set i (+ i 1)))))
+                      (br-compressed src st out length (- (br-pow bits) 16) distances))))))))
+    (br-align src st)
+    (if (!= (cells-at st 0) (blob-len src)) (br-fail st 1))
+    (return (cells-at st 2))))
+
+(defn ^:pub ^I32 br-decode [^Blob src ^:mut ^Bytes out ^I32 limit]
+  (bytes-drop out 0)
+  (if (or (< limit 0) (> limit (br-limit)) (> (blob-len src) (br-limit))) (return 3))
+  (let [^I32 result (br-run src out limit)]
+    (if (!= result 0) (bytes-drop out 0)) (return result)))

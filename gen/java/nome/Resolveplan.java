@@ -693,6 +693,23 @@ public final class Resolveplan {
             nome.Port.bytesPush(kind, 102);
             return 1;
         }
+        if ((nome.Port.blobU8(b, 0) == 119) && (nome.Port.blobU8(b, 1) == 79) && (nome.Port.blobU8(b, 2) == 70) && (nome.Port.blobU8(b, 3) == 50)) {
+            nome.Port.Cells decoded = nome.Port.newCells();
+            int k = 0;
+            if (Woff2.w2Primary(b, decoded) != 0) {
+                return 0;
+            }
+            while (k < nome.Port.cellsLen(decoded)) {
+                nome.Port.bytesPush(out, nome.Port.cellsAt(decoded, k));
+                k += 1;
+            }
+            nome.Port.bytesPush(kind, 119);
+            nome.Port.bytesPush(kind, 111);
+            nome.Port.bytesPush(kind, 102);
+            nome.Port.bytesPush(kind, 102);
+            nome.Port.bytesPush(kind, 50);
+            return 1;
+        }
         if (((nome.Port.blobU8(b, 0) == 0) && (nome.Port.blobU8(b, 1) == 1) && (nome.Port.blobU8(b, 2) == 0) && (nome.Port.blobU8(b, 3) == 0)) || ((nome.Port.blobU8(b, 0) == 79) && (nome.Port.blobU8(b, 1) == 84) && (nome.Port.blobU8(b, 2) == 84) && (nome.Port.blobU8(b, 3) == 79)) || ((nome.Port.blobU8(b, 0) == 116) && (nome.Port.blobU8(b, 1) == 114) && (nome.Port.blobU8(b, 2) == 117) && (nome.Port.blobU8(b, 3) == 101))) {
             nome.Port.bytesPush(kind, 115);
             nome.Port.bytesPush(kind, 102);

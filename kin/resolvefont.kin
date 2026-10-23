@@ -5,7 +5,7 @@
             [nome.resolveplan :refer [rp-copy rp-ref rp-url rp-trim]]
             [nome.cascadeloop :refer [cw-text-of]]
             [nome.sheet :refer [rule-count rule-at rf-kind rk-at rf-name rf-first-decl at-is-font-face decl-at df-name df-next df-value df-value-end span-word ds-size ds-src ds-family ds-weight ds-style ds-stretch ds-unicode-range]]
-            [nome.fontface :refer [ff-src src-at sf-ok sf-kind sf-format sf-at sk-url fmt-none fmt-truetype fmt-opentype fmt-woff text-at text-span]]
+            [nome.fontface :refer [ff-src src-at sf-ok sf-kind sf-format sf-at sk-url fmt-none fmt-truetype fmt-opentype fmt-woff fmt-woff2 text-at text-span]]
             [kin.lang :refer [defn return let set while if do comment + - * < > <= >= == != and or]]))
 
 (defn ^I32 rp-descriptor [^Blob src ^Cells toks ^Cells rules ^Cells decls ^I32 rule ^I32 which]
@@ -53,7 +53,7 @@
                           (while (< i count)
                             (do (let [^I32 fmt (src-at list i (sf-format)) ^I32 t (src-at list i (sf-at))]
                                   (if (and (== (src-at list i (sf-ok)) 1) (== (src-at list i (sf-kind)) (sk-url))
-                                           (or (== fmt (fmt-none)) (== fmt (fmt-truetype)) (== fmt (fmt-opentype)) (== fmt (fmt-woff))) (>= t 0))
+                                           (or (== fmt (fmt-none)) (== fmt (fmt-truetype)) (== fmt (fmt-opentype)) (== fmt (fmt-woff)) (== fmt (fmt-woff2))) (>= t 0))
                                     (if (> (text-span toks t) 0)
                                       (let [^Bytes ref (new-bytes) ^Bytes url (new-bytes)]
                                         (rp-ref src (text-at toks t) (text-span toks t) ref)

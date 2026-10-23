@@ -1,0 +1,46 @@
+(ns nome.woff2test
+  (:require [nome.lang :refer [I32 Cells Bytes new-cells new-bytes bytes-push bytes-blob]]
+            [nome.port :refer [cells-push cells-at cells-len]]
+            [nome.woff2 :refer [w2-base128 w2-255 w2-triplet w2-unwrap]]
+            [nome.test :refer [deftest assert-eq text-blob]]
+            [kin.lang :refer [defn return let set while do + <]]))
+(defn ^I32 wt-reader [^Cells st ^I32 n]
+  (cells-push st 0) (cells-push st n) (cells-push st 0) (return 0))
+(deftest test-woff2-base128-rejects-noncanonical-leading-zero
+  (let [^Bytes src (new-bytes) ^Cells st (new-cells)]
+    (bytes-push src 128) (bytes-push src 1) (wt-reader st 2)
+    (assert-eq (w2-base128 (bytes-blob src) st) 0 "leading 0x80 is forbidden")
+    (assert-eq (cells-at st 2) 1 "named invalid reader state")))
+(deftest test-woff2-255ushort-has-three-legal-long-encodings
+  (let [^Bytes src (new-bytes) ^Cells a (new-cells) ^Cells b (new-cells) ^Cells c (new-cells)]
+    (bytes-push src 253) (bytes-push src 1) (bytes-push src 250)
+    (bytes-push src 254) (bytes-push src 0) (bytes-push src 255) (bytes-push src 253)
+    (wt-reader a 7) (wt-reader b 7) (wt-reader c 7)
+    (assert-eq (w2-255 (bytes-blob src) a 0) 506 "253 plus big endian u16")
+    (w2-255 (bytes-blob src) b 0)
+    (assert-eq (w2-255 (bytes-blob src) b 0) 506 "254 adds 506")
+    (w2-255 (bytes-blob src) c 0) (w2-255 (bytes-blob src) c 0)
+    (assert-eq (w2-255 (bytes-blob src) c 0) 506 "255 adds 253")))
+(defn ^I32 wt-triplet [^I32 flag ^I32 axis]
+  (let [^Cells st (new-cells) ^Cells point (new-cells) ^:mut ^I32 i 0]
+    (while (< i 4) (do (wt-reader st 4) (set i (+ i 1))))
+    (w2-triplet (text-blob "ABCD") st flag point) (return (cells-at point axis))))
+(deftest test-woff2-triplet-ranges-and-independent-sign-bits
+  (assert-eq (wt-triplet 0 1) -65 "vertical sign is flag bit zero")
+  (assert-eq (wt-triplet 1 1) 65 "positive vertical")
+  (assert-eq (wt-triplet 10 0) -65 "horizontal negative")
+  (assert-eq (wt-triplet 11 0) 65 "horizontal positive")
+  (assert-eq (wt-triplet 20 0) -5 "one byte xy x nibble")
+  (assert-eq (wt-triplet 23 1) 2 "one byte xy y nibble")
+  (assert-eq (wt-triplet 84 0) -66 "two byte x")
+  (assert-eq (wt-triplet 87 1) 67 "two byte y")
+  (assert-eq (wt-triplet 120 0) -1044 "three byte x")
+  (assert-eq (wt-triplet 123 1) 579 "three byte y")
+  (assert-eq (wt-triplet 124 0) -16706 "four byte x")
+  (assert-eq (wt-triplet 127 1) 17220 "four byte y")
+  (assert-eq (wt-triplet 255 2) 0 "top bit marks off-curve"))
+(deftest test-woff2-refusal-clears-output
+  (let [^Cells out (new-cells)]
+    (cells-push out 42)
+    (assert-eq (w2-unwrap (text-blob "wOF2") out) 1 "short header")
+    (assert-eq (cells-len out) 0 "atomic refusal")))

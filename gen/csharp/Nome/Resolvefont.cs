@@ -73,7 +73,7 @@ public static class Resolvefont {
                             while (i < count) {
                                 int fmt = Fontface.SrcAt(list, i, Fontface.SfFormat());
                                 int t = Fontface.SrcAt(list, i, Fontface.SfAt());
-                                if ((Fontface.SrcAt(list, i, Fontface.SfOk()) == 1) && (Fontface.SrcAt(list, i, Fontface.SfKind()) == Fontface.SkUrl()) && ((fmt == Fontface.FmtNone()) || (fmt == Fontface.FmtTruetype()) || (fmt == Fontface.FmtOpentype()) || (fmt == Fontface.FmtWoff())) && (t >= 0)) {
+                                if ((Fontface.SrcAt(list, i, Fontface.SfOk()) == 1) && (Fontface.SrcAt(list, i, Fontface.SfKind()) == Fontface.SkUrl()) && ((fmt == Fontface.FmtNone()) || (fmt == Fontface.FmtTruetype()) || (fmt == Fontface.FmtOpentype()) || (fmt == Fontface.FmtWoff()) || (fmt == Fontface.FmtWoff2())) && (t >= 0)) {
                                     if (Fontface.TextSpan(toks, t) > 0) {
                                         nome.Port.Bytes @ref = nome.Port.NewBytes();
                                         nome.Port.Bytes url = nome.Port.NewBytes();

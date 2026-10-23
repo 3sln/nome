@@ -1,0 +1,10 @@
+[
+  {
+    "source": "test/fonts/SubsetLatin.ttf",
+    "sha256": "bc64c02dcc057cdd95b35963b7b92560c7091df53001e614ae8edf7997e5b9f6"
+  },
+  {
+    "source": "test/fonts/LookupsLatin.ttf",
+    "sha256": "553e60f08f5829a5e7b5a756cb4d33a26481846c29ee671262bfad7c6950ec99"
+  }
+]

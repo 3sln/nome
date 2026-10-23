@@ -1,0 +1,393 @@
+;; W3C WOFF 2.0 (2024), §§3–5. Container and all transforms are kin's.
+;; No native codec or font sanitizer. Output/working data have explicit caps.
+(ns nome.woff2
+  (:require [nome.lang :refer [I32 I64 Blob Cells Bytes new-cells new-bytes bytes-blob bytes-len bytes-push i64 i32]]
+            [nome.port :refer [blob-len blob-u8 cells-at cells-set cells-len cells-push cells-drop]]
+            [nome.brotli :refer [br-decode br-limit]]
+            [nome.woff :refer [wo-search-range wo-entry-selector wo-range-shift wo-pad4]]
+            [nome.fontsubset :refer [sb-sum sb-wrap]]
+            [kin.lang :refer [defn defdata return let set while if do comment + - * quot rem < > <= >= == != and or bit-and bit-or]]))
+
+(defdata ^:pub w2-tags
+  :emitter kin.lang/flat-array
+  :data [1668112752 1751474532 1751672161 1752003704 1835104368 1851878757 1330851634 1886352244 1668707360 1718642541 1735162214 1819239265 1886545264 1128678944 1448038983 1161970772 1161972803 1734439792 1751412088 1801810542 1280594760 1346587732 1447316824 1986553185 1986884728 1111577413 1195656518 1196445523 1196643650 1161974595 1246975046 1296127048 1128416340 1128418371 1129270354 1129333068 1398163232 1935829368 1633906292 1635148146 1650745716 1651273571 1651731566 1668702578 1717859171 1717920116 1718449272 1719034226 1735811442 1752396921 1786082164 1818452338 1836020340 1836020344 1869636196 1886547824 1953653099 1516335206 1399417958 1198285172 1198288739 1181049204 1399417964]
+  :accessors {^I32 w2-tag [^I32 rt ^I32 i]})
+
+;; Each reader has (position,exclusive end,sticky fault), three cells.
+(defn ^I32 w2-cursor [^:mut ^Cells st ^I32 at ^I32 end]
+  (cells-push st at) (cells-push st end) (cells-push st 0) (return 0))
+(defn ^I32 w2-fault [^:mut ^Cells st ^I32 slot]
+  (cells-set st (+ (* slot 3) 2) 1) (return 0))
+(defn ^I32 w2-error [^Cells st]
+  (let [^:mut ^I32 i 2]
+    (while (< i (cells-len st)) (do (if (!= (cells-at st i) 0) (return 1)) (set i (+ i 3))))) (return 0))
+(defn ^I32 w2-read [^Blob src ^:mut ^Cells st ^I32 slot ^I32 width]
+  (let [^I32 at (* slot 3) ^I32 pos (cells-at st at) ^I32 end (cells-at st (+ at 1))
+        ^:mut ^I32 result 0 ^:mut ^I32 i 0]
+    (if (or (> width (- end pos)) (< pos 0)) (do (w2-fault st slot) (return 0)))
+    (while (< i width)
+      (do (let [^I32 v (blob-u8 src (+ pos i))]
+            (if (> result (quot (- 2147483647 v) 256)) (do (w2-fault st slot) (return 0)))
+            (set result (+ (* result 256) v))) (set i (+ i 1))))
+    (cells-set st at (+ pos width)) (return result)))
+(defn ^:pub ^I32 w2-base128 [^Blob src ^:mut ^Cells st]
+  (let [^:mut ^I32 value 0 ^:mut ^I32 i 0]
+    (while (< i 5)
+      (do (let [^I32 b (w2-read src st 0 1) ^I32 v (rem b 128)]
+            (if (and (== i 0) (== b 128)) (do (w2-fault st 0) (return 0)))
+            (if (> value (quot (- 2147483647 v) 128)) (do (w2-fault st 0) (return 0)))
+            (set value (+ (* value 128) v))
+            (if (< b 128) (return value))) (set i (+ i 1)))) (w2-fault st 0) (return 0)))
+(defn ^:pub ^I32 w2-255 [^Blob src ^:mut ^Cells st ^I32 slot]
+  (let [^I32 b (w2-read src st slot 1)]
+    (if (== b 253) (return (w2-read src st slot 2)))
+    (if (== b 254) (return (+ 506 (w2-read src st slot 1))))
+    (if (== b 255) (return (+ 253 (w2-read src st slot 1)))) (return b)))
+(defn ^I32 w2-signed [^I32 v]
+  (if (>= v 32768) (return (- v 65536))) (return v))
+(defn ^I32 w2-get16 [^Blob src ^I32 at]
+  (return (+ (* (blob-u8 src at) 256) (blob-u8 src (+ at 1)))))
+(defn ^I32 w2-put16 [^:mut ^Cells out ^I32 value]
+  (let [^I32 v (rem (+ value 65536) 65536)]
+    (cells-push out (quot v 256)) (cells-push out (rem v 256))) (return 0))
+(defn ^I32 w2-put32 [^:mut ^Cells out ^I64 value]
+  (let [^I64 v (rem (+ value (sb-wrap)) (sb-wrap))]
+    (cells-push out (i32 (quot v (i64 16777216))))
+    (cells-push out (i32 (rem (quot v (i64 65536)) (i64 256))))
+    (cells-push out (i32 (rem (quot v (i64 256)) (i64 256))))
+    (cells-push out (i32 (rem v (i64 256))))) (return 0))
+(defn ^I32 w2-set32 [^:mut ^Cells out ^I32 at ^I64 value]
+  (let [^I64 v (rem (+ value (sb-wrap)) (sb-wrap))]
+    (cells-set out at (i32 (quot v (i64 16777216))))
+    (cells-set out (+ at 1) (i32 (rem (quot v (i64 65536)) (i64 256))))
+    (cells-set out (+ at 2) (i32 (rem (quot v (i64 256)) (i64 256))))
+    (cells-set out (+ at 3) (i32 (rem v (i64 256))))) (return 0))
+(defn ^I32 w2-copy [^Blob src ^I32 at ^I32 span ^:mut ^Cells out]
+  (if (or (< at 0) (< span 0) (> span (- (blob-len src) at))) (return 1))
+  (if (> span (- (br-limit) (cells-len out))) (return 1))
+  (let [^:mut ^I32 i 0] (while (< i span) (do (cells-push out (blob-u8 src (+ at i))) (set i (+ i 1))))) (return 0))
+(defn ^I32 w2-streamcopy [^Blob src ^:mut ^Cells st ^I32 slot ^I32 span ^:mut ^Cells out]
+  (let [^I32 pos (cells-at st (* slot 3)) ^I32 end (cells-at st (+ (* slot 3) 1))]
+    (if (> span (- end pos)) (do (w2-fault st slot) (return 1)))
+    (if (!= (w2-copy src pos span out) 0) (do (w2-fault st slot) (return 1)))
+    (cells-set st (* slot 3) (+ pos span))) (return 0))
+(defn ^I32 w2-pad [^:mut ^Cells out ^I32 width]
+  (while (!= (rem (cells-len out) width) 0) (cells-push out 0)) (return 0))
+
+;; Triplet flags encode unsigned magnitudes with independent sign bits.
+(defn ^I32 w2-sign [^I32 flag ^I32 value]
+  (if (== (rem flag 2) 0) (return (- 0 value))) (return value))
+(defn ^:pub ^I32 w2-triplet [^Blob src ^:mut ^Cells st ^I32 flag ^:mut ^Cells point]
+  (let [^I32 f (rem flag 128) ^I32 a (w2-read src st 3 1) ^:mut ^I32 x 0 ^:mut ^I32 y 0]
+    (if (< f 10) (set y (+ (* (bit-and f 14) 128) a))
+      (if (< f 20) (set x (+ (* (bit-and (- f 10) 14) 128) a))
+        (if (< f 84)
+          (do (set x (+ 1 (bit-and (- f 20) 48) (quot a 16)))
+              (set y (+ 1 (* (bit-and (- f 20) 12) 4) (rem a 16))))
+          (let [^I32 b (w2-read src st 3 1)]
+            (if (< f 120)
+              (do (set x (+ 1 (* (quot (- f 84) 12) 256) a))
+                  (set y (+ 1 (* (quot (rem (- f 84) 12) 4) 256) b)))
+              (let [^I32 c (w2-read src st 3 1)]
+                (if (< f 124)
+                  (do (set x (+ (* a 16) (quot b 16))) (set y (+ (* (rem b 16) 256) c)))
+                  (do (set x (+ (* a 256) b)) (set y (+ (* c 256) (w2-read src st 3 1)))))))))))
+    (cells-push point (w2-sign f x))
+    (if (< f 10) (cells-push point (w2-sign f y)) (cells-push point (w2-sign (quot f 2) y)))
+    (let [^:mut ^I32 on 1] (if (>= flag 128) (set on 0)) (cells-push point on))) (return 0))
+(defn ^I32 w2-abs [^I32 v] (if (< v 0) (return (- 0 v))) (return v))
+(defn ^I32 w2-pointflag [^Cells points ^I32 i ^I32 overlap]
+  (let [^I32 dx (cells-at points (* i 3)) ^I32 dy (cells-at points (+ (* i 3) 1))
+        ^:mut ^I32 flag (cells-at points (+ (* i 3) 2))]
+    (if (and (== i 0) (== overlap 1)) (set flag (+ flag 64)))
+    (if (== dx 0) (set flag (+ flag 16))
+      (if (< (w2-abs dx) 256) (do (set flag (+ flag 2)) (if (> dx 0) (set flag (+ flag 16))))))
+    (if (== dy 0) (set flag (+ flag 32))
+      (if (< (w2-abs dy) 256) (do (set flag (+ flag 4)) (if (> dy 0) (set flag (+ flag 32)))))) (return flag)))
+(defn ^I32 w2-points [^Cells points ^:mut ^Cells out ^I32 overlap]
+  (let [^I32 n (quot (cells-len points) 3) ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (let [^I32 flag (w2-pointflag points i overlap) ^:mut ^I32 run 1]
+            (while (and (< (+ i run) n) (< run 256) (== (w2-pointflag points (+ i run) overlap) flag)) (set run (+ run 1)))
+            (if (> run 1) (do (cells-push out (+ flag 8)) (cells-push out (- run 1))) (cells-push out flag))
+            (set i (+ i run)))))
+    (let [^:mut ^I32 axis 0]
+      (while (< axis 2)
+        (do (set i 0)
+            (while (< i n)
+              (do (let [^I32 v (cells-at points (+ (* i 3) axis)) ^I32 magnitude (w2-abs v)]
+                    (if (> magnitude 0) (if (< magnitude 256) (cells-push out magnitude) (w2-put16 out v))))
+                  (set i (+ i 1)))) (set axis (+ axis 1)))))) (return 0))
+(defn ^I32 w2-bitmap [^Blob src ^I32 at ^I32 i]
+  (let [^:mut ^I32 mask 128 ^:mut ^I32 k (rem i 8)]
+    (while (> k 0) (do (set mask (quot mask 2)) (set k (- k 1))))
+    (if (!= (bit-and (blob-u8 src (+ at (quot i 8))) mask) 0) (return 1))) (return 0))
+
+;; Seven independently bounded substreams. Output flags are RLE encoded;
+;; coordinates use TrueType short/zero deltas. Empty glyphs share loca offsets.
+(defn ^I32 w2-glyf [^Blob src ^I32 from ^I32 span ^I32 locasize ^:mut ^Cells glyf ^:mut ^Cells loca]
+  (if (< span 36) (return 1))
+  (let [^Cells head (new-cells) ^Cells st (new-cells) ^Cells points (new-cells) ^Cells ends (new-cells)
+        ^I32 stop (+ from span) ^:mut ^I32 at (+ from 36) ^:mut ^I32 i 0]
+    (w2-cursor head from stop)
+    (if (!= (w2-read src head 0 2) 0) (return 1))
+    (let [^I32 flags (w2-read src head 0 2) ^I32 n (w2-read src head 0 2) ^I32 format (w2-read src head 0 2)]
+      (if (or (> flags 1) (> format 1) (!= locasize (* (+ format 1) 2 (+ n 1)))) (return 1))
+      (while (< i 7)
+        (do (let [^I32 size (w2-read src head 0 4)]
+              (if (> size (- stop at)) (return 1))
+              (w2-cursor st at (+ at size)) (set at (+ at size))) (set i (+ i 1))))
+      (let [^I32 overlap at ^I32 bitmap (cells-at st 15) ^I32 mapsize (* (quot (+ n 31) 32) 4)]
+        (if (== flags 1) (set at (+ at (quot (+ n 7) 8))))
+        (if (or (!= at stop) (> mapsize (- (cells-at st 16) bitmap))) (return 1))
+        (cells-set st 15 (+ bitmap mapsize))
+        (set i 0)
+        (while (< i n)
+          (do (if (> (cells-len glyf) (- (br-limit) 400000)) (return 1))
+              (if (== format 0)
+                (do (if (> (cells-len glyf) 131070) (return 1)) (w2-put16 loca (quot (cells-len glyf) 2)))
+                (w2-put32 loca (i64 (cells-len glyf))))
+              (let [^I32 contours (w2-read src st 0 2) ^I32 bbox (w2-bitmap src bitmap i)]
+                (if (== contours 0)
+                  (if (== bbox 1) (return 1))
+                  (do (if (and (> contours 32767) (!= contours 65535)) (return 1))
+                      (w2-put16 glyf contours)
+                      (if (== contours 65535)
+                        (do (if (== bbox 0) (return 1))
+                            (w2-streamcopy src st 5 8 glyf)
+                            (let [^:mut ^I32 more 32 ^:mut ^I32 instructions 0 ^:mut ^I32 parts 0]
+                              (while (and (!= more 0) (== (w2-error st) 0))
+                                (do (let [^I32 cf (w2-read src st 4 2) ^I32 gid (w2-read src st 4 2) ^:mut ^I32 size 2]
+                                      (if (>= gid n) (return 1))
+                                      (w2-put16 glyf cf) (w2-put16 glyf gid)
+                                      (if (!= (bit-and cf 1) 0) (set size 4))
+                                      (if (!= (bit-and cf 8) 0) (set size (+ size 2)))
+                                      (if (!= (bit-and cf 64) 0) (set size (+ size 4)))
+                                      (if (!= (bit-and cf 128) 0) (set size (+ size 8)))
+                                      (w2-streamcopy src st 4 size glyf)
+                                      (set more (bit-and cf 32))
+                                      (if (!= (bit-and cf 256) 0) (set instructions 1)))
+                                    (set parts (+ parts 1)) (if (> parts 65536) (return 1))))
+                              (if (== instructions 1)
+                                (let [^I32 il (w2-255 src st 3)] (w2-put16 glyf il) (w2-streamcopy src st 6 il glyf)))))
+                        (let [^:mut ^I32 np 0 ^:mut ^I32 j 0 ^:mut ^I32 x 0 ^:mut ^I32 y 0
+                              ^:mut ^I32 xmin 0 ^:mut ^I32 xmax 0 ^:mut ^I32 ymin 0 ^:mut ^I32 ymax 0]
+                          (cells-drop ends 0) (cells-drop points 0)
+                          (while (< j contours)
+                            (do (let [^I32 count (w2-255 src st 1)]
+                                  (if (== count 0) (return 1)) (set np (+ np count))
+                                  (if (> np 65536) (return 1)) (cells-push ends (- np 1))) (set j (+ j 1))))
+                          (set j 0)
+                          (while (< j np)
+                            (do (let [^I32 flag (w2-read src st 2 1)] (w2-triplet src st flag points))
+                                (set x (+ x (cells-at points (* j 3)))) (set y (+ y (cells-at points (+ (* j 3) 1))))
+                                (if (or (< x -32768) (> x 32767) (< y -32768) (> y 32767)) (return 1))
+                                (if (== j 0) (do (set xmin x) (set xmax x) (set ymin y) (set ymax y)))
+                                (if (< x xmin) (set xmin x)) (if (> x xmax) (set xmax x))
+                                (if (< y ymin) (set ymin y)) (if (> y ymax) (set ymax y)) (set j (+ j 1))))
+                          (if (== bbox 1) (w2-streamcopy src st 5 8 glyf)
+                            (do (w2-put16 glyf xmin) (w2-put16 glyf ymin) (w2-put16 glyf xmax) (w2-put16 glyf ymax)))
+                          (set j 0) (while (< j contours) (do (w2-put16 glyf (cells-at ends j)) (set j (+ j 1))))
+                          (let [^I32 il (w2-255 src st 3) ^:mut ^I32 ov 0]
+                            (w2-put16 glyf il) (w2-streamcopy src st 6 il glyf)
+                            (if (== flags 1) (set ov (w2-bitmap src overlap i))) (w2-points points glyf ov))))
+                      (w2-pad glyf 2))))
+              (if (!= (w2-error st) 0) (return 1)) (set i (+ i 1))))
+        (if (== format 0)
+          (do (if (> (cells-len glyf) 131070) (return 1)) (w2-put16 loca (quot (cells-len glyf) 2)))
+          (w2-put32 loca (i64 (cells-len glyf))))
+        (set i 0)
+        (while (< i 7) (do (if (!= (cells-at st (* i 3)) (cells-at st (+ (* i 3) 1))) (return 1)) (set i (+ i 1)))))) (return 0)))
+
+;; Directory record: tag, original length, transform version (-1 = null),
+;; decompressed offset, encoded length. A collection font holds table indices.
+(defn ^I32 w2-find [^Cells tables ^Cells refs ^I32 tag]
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len refs))
+      (do (let [^I32 idx (cells-at refs i)]
+            (if (== (cells-at tables (* idx 5)) tag) (return idx))) (set i (+ i 1))))) (return -1))
+(defn ^I32 w2-c16 [^Cells src ^I32 at]
+  (return (+ (* (cells-at src at) 256) (cells-at src (+ at 1)))))
+(defn ^I32 w2-loca [^Cells src ^I32 at ^I32 format]
+  (if (== format 0) (return (* 2 (w2-c16 src at))))
+  (if (>= (cells-at src at) 128) (return -1))
+  (return (+ (* (w2-c16 src at) 65536) (w2-c16 src (+ at 2)))))
+(defn ^I32 w2-hmtx [^Blob src ^I32 from ^I32 span ^I32 n ^I32 metrics ^Cells glyf ^Cells loca ^I32 format ^:mut ^Cells out]
+  (if (or (< span 1) (< metrics 1) (> metrics n) (!= (cells-len loca) (* (+ n 1) (* (+ format 1) 2)))) (return 1))
+  (let [^Cells st (new-cells) ^Cells advances (new-cells) ^:mut ^I32 i 0]
+    (w2-cursor st from (+ from span))
+    (let [^I32 flags (w2-read src st 0 1)]
+      (if (or (== flags 0) (> flags 3)) (return 1))
+      (while (< i metrics) (do (let [^I32 v (w2-read src st 0 2)] (cells-push advances v)) (set i (+ i 1))))
+      (set i 0)
+      (while (< i n)
+        (do (let [^I32 offset (w2-loca loca (* i (* (+ format 1) 2)) format)
+                  ^I32 next (w2-loca loca (* (+ i 1) (* (+ format 1) 2)) format) ^:mut ^I32 lsb 0 ^:mut ^I32 omitted (bit-and flags 2)]
+              (if (or (< offset 0) (< next offset) (> next (cells-len glyf))) (return 1))
+              (if (< i metrics) (do (w2-put16 out (cells-at advances i)) (set omitted (bit-and flags 1))))
+              (if (== omitted 0) (set lsb (w2-read src st 0 2))
+                (if (> next offset)
+                  (do (if (< (- next offset) 10) (return 1)) (set lsb (w2-c16 glyf (+ offset 2))))))
+              (w2-put16 out lsb)) (set i (+ i 1))))
+      (if (or (!= (w2-error st) 0) (!= (cells-at st 0) (+ from span))) (return 1)))) (return 0))
+(defn ^I32 w2-append [^Cells src ^:mut ^Cells out]
+  (if (> (cells-len src) (- (br-limit) (cells-len out))) (return 1))
+  (let [^:mut ^I32 i 0] (while (< i (cells-len src)) (do (cells-push out (cells-at src i)) (set i (+ i 1))))) (return 0))
+
+(defn ^I32 w2-font [^Blob plain ^Cells tables ^Cells refs ^I32 flavor ^I32 collection ^:mut ^Cells out]
+  (let [^Cells pool (new-cells) ^Cells place (new-cells) ^Cells sizes (new-cells) ^Cells order (new-cells)
+        ^Cells glyf (new-cells) ^Cells loca (new-cells) ^Cells hmtx (new-cells)
+        ^I32 count (cells-len refs) ^I32 nt (quot (cells-len tables) 5)
+        ^I32 gi (w2-find tables refs 1735162214) ^I32 li (w2-find tables refs 1819239265)
+        ^I32 hi (w2-find tables refs 1751474532) ^I32 mi (w2-find tables refs 1835104368)
+        ^I32 hm (w2-find tables refs 1752003704) ^I32 hh (w2-find tables refs 1751672161)
+        ^:mut ^I32 i 0 ^:mut ^I32 format 0 ^:mut ^I32 glyphs 0]
+    (if (or (< hi 0) (< mi 0)) (return 1))
+    (let [^I32 hoff (cells-at tables (+ (* hi 5) 3)) ^I32 moff (cells-at tables (+ (* mi 5) 3))]
+      (if (or (< (cells-at tables (+ (* hi 5) 1)) 54) (< (cells-at tables (+ (* mi 5) 1)) 6)) (return 1))
+      (set format (w2-get16 plain (+ hoff 50))) (set glyphs (w2-get16 plain (+ moff 4)))
+      (if (> format 1) (return 1)))
+    (if (or (and (< gi 0) (>= li 0)) (and (>= gi 0) (< li 0))) (return 1))
+    (if (>= gi 0)
+      (do (if (<= li gi) (return 1))
+          (if (!= (cells-at tables (+ (* gi 5) 2)) (cells-at tables (+ (* li 5) 2))) (return 1))
+          (let [^I32 goff (cells-at tables (+ (* gi 5) 3)) ^I32 gspan (cells-at tables (+ (* gi 5) 4))
+                ^I32 loff (cells-at tables (+ (* li 5) 3)) ^I32 lspan (cells-at tables (+ (* li 5) 4))]
+            (if (== (cells-at tables (+ (* gi 5) 2)) 0)
+              (do (if (!= (w2-glyf plain goff gspan (cells-at tables (+ (* li 5) 1)) glyf loca) 0) (return 1))
+                  (if (or (!= (w2-get16 plain (+ goff 4)) glyphs) (!= (w2-get16 plain (+ goff 6)) format)) (return 1)))
+              (do (if (!= (w2-copy plain goff gspan glyf) 0) (return 1))
+                  (if (!= (w2-copy plain loff lspan loca) 0) (return 1)))))))
+    (if (>= hm 0)
+      (if (== (cells-at tables (+ (* hm 5) 2)) 1)
+        (do (if (or (< gi 0) (< hh 0) (< (cells-at tables (+ (* hh 5) 1)) 36)) (return 1))
+            (let [^I32 hhoff (cells-at tables (+ (* hh 5) 3)) ^I32 metrics (w2-get16 plain (+ hhoff 34))]
+              (if (!= (w2-hmtx plain (cells-at tables (+ (* hm 5) 3)) (cells-at tables (+ (* hm 5) 4)) glyphs metrics glyf loca format hmtx) 0) (return 1))
+              (if (!= (cells-len hmtx) (cells-at tables (+ (* hm 5) 1))) (return 1))))))
+    (while (< i nt) (do (cells-push place -1) (cells-push sizes 0) (set i (+ i 1))))
+    (set i 0)
+    (while (< i count)
+      (do (let [^I32 idx (cells-at refs i) ^I32 rec (* idx 5) ^I32 tag (cells-at tables rec)
+                ^I32 tablestart (cells-len pool)]
+            (if (!= (cells-at place idx) -1) (return 1))
+            (cells-set place idx tablestart)
+            (if (== idx gi) (if (!= (w2-append glyf pool) 0) (return 1))
+              (if (== idx li) (if (!= (w2-append loca pool) 0) (return 1))
+                (if (and (== idx hm) (== (cells-at tables (+ rec 2)) 1)) (if (!= (w2-append hmtx pool) 0) (return 1))
+                  (if (!= (w2-copy plain (cells-at tables (+ rec 3)) (cells-at tables (+ rec 4)) pool) 0) (return 1)))))
+            (let [^I32 size (- (cells-len pool) tablestart)] (cells-set sizes idx size))
+            (if (== tag 1751474532) (w2-set32 pool (+ tablestart 8) (i64 0)))
+            (w2-pad pool 4)) (set i (+ i 1))))
+    ;; Selection of tags is bounded by 4095 tables; duplicate tags are invalid.
+    (set i 0)
+    (while (< i count)
+      (do (let [^:mut ^I32 pick -1 ^:mut ^I32 j 0 ^:mut ^I32 lasttag -1]
+            (if (> i 0) (set lasttag (cells-at tables (* (cells-at order (- i 1)) 5))))
+            (while (< j count)
+              (do (let [^I32 idx (cells-at refs j) ^I32 tag (cells-at tables (* idx 5))]
+                    (if (> tag lasttag) (if (< pick 0) (set pick idx)
+                      (if (< tag (cells-at tables (* pick 5))) (set pick idx))))) (set j (+ j 1))))
+            (if (< pick 0) (return 1)) (cells-push order pick)) (set i (+ i 1))))
+    (let [^I32 start (cells-len out) ^I32 data (+ start 12 (* count 16))]
+      (if (> (+ 12 (* count 16) (cells-len pool)) (- (br-limit) start)) (return 1))
+      (w2-put32 out (i64 flavor)) (w2-put16 out count)
+      (w2-put16 out (wo-search-range count)) (w2-put16 out (wo-entry-selector count)) (w2-put16 out (wo-range-shift count))
+      (set i 0)
+      (while (< i count)
+        (do (let [^I32 idx (cells-at order i) ^I32 offset (cells-at place idx) ^I32 size (cells-at sizes idx)
+                  ^I64 sum (sb-sum pool offset size)]
+              (w2-put32 out (i64 (cells-at tables (* idx 5)))) (w2-put32 out sum)
+              (w2-put32 out (i64 (+ data offset))) (w2-put32 out (i64 size))) (set i (+ i 1))))
+      (if (!= (w2-append pool out) 0) (return 1))
+      (if (== collection 0)
+        (let [^I64 sum (sb-sum out 0 (cells-len out)) ^I32 head (+ data (cells-at place hi))]
+          (w2-set32 out (+ head 8) (- (i64 2981146554) sum))))) (return 0)))
+
+(defn ^I32 w2-compressed-size [^Blob src ^:mut ^Cells st]
+  (comment "W3C 3.2: decoders MUST NOT reject nonzero reserved or a")
+  (comment "mismatching totalSfntSize. Neither field controls allocation.")
+  (w2-read src st 0 2)
+  (w2-read src st 0 2) (w2-read src st 0 2)
+  (return (w2-read src st 0 4)))
+
+(defn ^I32 w2-run [^Blob src ^:mut ^Cells out ^I32 primary]
+  (if (< (blob-len src) 48) (return 1))
+  (let [^Cells st (new-cells) ^Cells tables (new-cells) ^Cells fonts (new-cells) ^Cells refs (new-cells)
+        ^Bytes decoded (new-bytes) ^:mut ^I32 i 0 ^:mut ^I32 total 0 ^:mut ^I32 collection 0]
+    (w2-cursor st 0 (blob-len src))
+    (if (!= (w2-read src st 0 4) 2001684018) (return 1))
+    (let [^I32 flavor (w2-read src st 0 4) ^I32 length (w2-read src st 0 4) ^I32 nt (w2-read src st 0 2)
+          ^I32 compressed (w2-compressed-size src st)]
+      (if (or (!= length (blob-len src)) (< nt 1) (> nt 4095)) (return 1))
+      (cells-set st 0 28)
+      (let [^I32 meta (w2-read src st 0 4) ^I32 metalen (w2-read src st 0 4) ^I32 metaorig (w2-read src st 0 4)
+            ^I32 privateoffset (w2-read src st 0 4) ^I32 privlen (w2-read src st 0 4)]
+        (while (< i nt)
+          (do (let [^I32 flags (w2-read src st 0 1) ^I32 index (rem flags 64) ^I32 transformversion (quot flags 64)
+                    ^:mut ^I32 tag 0 ^:mut ^I32 transform -1]
+                (if (== index 63) (set tag (w2-read src st 0 4)) (set tag (w2-tag 0 index)))
+                (if (or (== tag 1735162214) (== tag 1819239265))
+                  (do (if (and (!= transformversion 0) (!= transformversion 3)) (return 1)) (if (== transformversion 0) (set transform 0)))
+                  (if (> transformversion 0) (do (if (or (!= tag 1752003704) (!= transformversion 1)) (return 1)) (set transform 1))))
+                (let [^I32 orig (w2-base128 src st) ^:mut ^I32 size orig]
+                  (if (>= transform 0) (set size (w2-base128 src st)))
+                  (if (or (> orig (br-limit)) (> size (- (br-limit) total))) (return 1))
+                  (if (and (== tag 1819239265) (== transform 0) (!= size 0)) (return 1))
+                  (cells-push tables tag) (cells-push tables orig) (cells-push tables transform)
+                  (cells-push tables total) (cells-push tables size) (set total (+ total size)))) (set i (+ i 1))))
+        (let [^:mut ^I32 version 0 ^:mut ^I32 nf 1]
+          (if (== flavor 1953784678)
+            (do (set collection 1) (set version (w2-read src st 0 4)) (set nf (w2-255 src st 0))
+                (if (or (and (!= version 65536) (!= version 131072)) (< nf 1) (> nf 4096)) (return 1))))
+          (set i 0)
+          (while (< i nf)
+            (do (let [^:mut ^I32 count nt ^:mut ^I32 ff flavor ^:mut ^I32 j 0]
+                  (if (== collection 1) (do (set count (w2-255 src st 0)) (set ff (w2-read src st 0 4))))
+                  (if (or (< count 1) (> count nt) (> (+ (cells-len fonts) count 2) 1048576)) (return 1))
+                  (cells-push fonts ff) (cells-push fonts count)
+                  (while (< j count)
+                    (do (let [^:mut ^I32 idx j]
+                          (if (== collection 1) (set idx (w2-255 src st 0)))
+                          (if (>= idx nt) (return 1)) (cells-push fonts idx)) (set j (+ j 1))))) (set i (+ i 1))))
+          (let [^I32 body (cells-at st 0) ^:mut ^I32 end (+ body compressed)]
+            (if (or (!= (w2-error st) 0) (> compressed (- length body)) (== compressed 0)) (return 1))
+            (if (== meta 0) (if (or (!= metalen 0) (!= metaorig 0)) (return 1))
+              (do (if (or (!= meta (wo-pad4 end)) (== metalen 0) (== metaorig 0) (> metalen (- length meta))) (return 1))
+                  (set end (+ meta metalen))))
+            (if (== privateoffset 0) (if (!= privlen 0) (return 1))
+              (do (if (or (!= privateoffset (wo-pad4 end)) (== privlen 0) (> privlen (- length privateoffset))) (return 1)) (set end (+ privateoffset privlen))))
+            (if (or (> end length) (> length (wo-pad4 end))) (return 1))
+            ;; No Blob slicing primitive: the input copy is byte-sized, bounded
+            ;; by fetched bytes. It is discarded after decompression.
+            (let [^Bytes packed (new-bytes) ^:mut ^I32 k 0]
+              (while (< k compressed) (do (bytes-push packed (blob-u8 src (+ body k))) (set k (+ k 1))))
+              (if (!= (br-decode (bytes-blob packed) decoded total) 0) (return 1)))
+            (if (!= (bytes-len decoded) total) (return 1)))
+          (if (and (== collection 1) (== primary 0))
+            (do (w2-put32 out (i64 1953784678)) (w2-put32 out (i64 version)) (w2-put32 out (i64 nf))
+                (set i 0) (while (< i nf) (do (w2-put32 out (i64 0)) (set i (+ i 1))))
+                (if (== version 131072) (do (w2-put32 out (i64 0)) (w2-put32 out (i64 0)) (w2-put32 out (i64 0))))))
+          (let [^:mut ^I32 f 0 ^:mut ^I32 outputcollection collection]
+            (if (== primary 1) (do (set nf 1) (set outputcollection 0)))
+            (set i 0)
+            (while (< i nf)
+              (do (let [^I32 ff (cells-at fonts f) ^I32 count (cells-at fonts (+ f 1)) ^:mut ^I32 j 0]
+                    (cells-drop refs 0)
+                    (while (< j count) (do (cells-push refs (cells-at fonts (+ f 2 j))) (set j (+ j 1))))
+                    (let [^I32 pairg (w2-find tables refs 1735162214) ^I32 pairl (w2-find tables refs 1819239265)]
+                      (if (and (== collection 1) (>= pairg 0) (!= pairl (+ pairg 1))) (return 1)))
+                    (if (== outputcollection 1) (w2-set32 out (+ 12 (* i 4)) (i64 (cells-len out))))
+                    (if (!= (w2-font (bytes-blob decoded) tables refs ff outputcollection out) 0) (return 1))
+                    (set f (+ f 2 count))) (set i (+ i 1)))))))) (return 0)))
+
+(defn ^:pub ^I32 w2-unwrap [^Blob src ^:mut ^Cells out]
+  (cells-drop out 0)
+  (let [^I32 result (w2-run src out 0)]
+    (if (!= result 0) (cells-drop out 0)) (return result)))
+
+;; The existing face table consumes one sfnt per source. Collections expose
+;; their first member here; w2-unwrap retains the full TTC for codec callers.
+(defn ^:pub ^I32 w2-primary [^Blob src ^:mut ^Cells out]
+  (cells-drop out 0)
+  (let [^I32 result (w2-run src out 1)]
+    (if (!= result 0) (cells-drop out 0)) (return result)))

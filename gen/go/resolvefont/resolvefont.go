@@ -81,7 +81,7 @@ func RfFonts(src []byte, toks *port.Cells, rules *port.Cells, decls *port.Cells,
 						for i < count {
 							var fmt int32 = fontface.SrcAt(list, i, fontface.SfFormat())
 							var t int32 = fontface.SrcAt(list, i, fontface.SfAt())
-							if (fontface.SrcAt(list, i, fontface.SfOk()) == 1) && (fontface.SrcAt(list, i, fontface.SfKind()) == fontface.SkUrl()) && ((fmt == fontface.FmtNone()) || (fmt == fontface.FmtTruetype()) || (fmt == fontface.FmtOpentype()) || (fmt == fontface.FmtWoff())) && (t >= 0) {
+							if (fontface.SrcAt(list, i, fontface.SfOk()) == 1) && (fontface.SrcAt(list, i, fontface.SfKind()) == fontface.SkUrl()) && ((fmt == fontface.FmtNone()) || (fmt == fontface.FmtTruetype()) || (fmt == fontface.FmtOpentype()) || (fmt == fontface.FmtWoff()) || (fmt == fontface.FmtWoff2())) && (t >= 0) {
 								if fontface.TextSpan(toks, t) > 0 {
 									var ref *port.Bytes = port.NewBytes()
 									var url *port.Bytes = port.NewBytes()

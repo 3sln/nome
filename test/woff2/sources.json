@@ -1,0 +1,101 @@
+[
+  {
+    "woff2": "SubsetLatin.woff2",
+    "source": "test/fonts/SubsetLatin.ttf",
+    "sha256": "bc64c02dcc057cdd95b35963b7b92560c7091df53001e614ae8edf7997e5b9f6",
+    "encoder": "google woff2_compress 1.0.2"
+  },
+  {
+    "woff2": "LookupsLatin.woff2",
+    "source": "test/fonts/LookupsLatin.ttf",
+    "sha256": "553e60f08f5829a5e7b5a756cb4d33a26481846c29ee671262bfad7c6950ec99",
+    "encoder": "google woff2_compress 1.0.2"
+  },
+  {
+    "woff2": "JoinOrderArabic.woff2",
+    "source": "test/fonts/JoinOrderArabic.ttf",
+    "sha256": "2f9c6c352315acf5e883220d0da2b97bf3def742c3b96a7211e2c3c0b3b64750",
+    "encoder": "google woff2_compress 1.0.2"
+  },
+  {
+    "woff2": "NotoSansArabicSubset.woff2",
+    "source": "test/fonts/NotoSansArabicSubset.ttf",
+    "sha256": "2b567b6812766f95cb824b44e5db904cdc0c925c58e490b3e2e4a62ee9bd3193",
+    "encoder": "google woff2_compress 1.0.2"
+  },
+  {
+    "woff2": "LiberationSansBold.woff2",
+    "source": "test/fonts/LiberationSansBold.ttf",
+    "sha256": "e8e7047c5217563154dc59667124a9735a17680aafdf4762ee5b3f2b5099bfed",
+    "encoder": "google woff2_compress 1.0.2"
+  },
+  {
+    "woff2": "VerticalLatin.woff2",
+    "source": "test/fonts/VerticalLatin.ttf",
+    "sha256": "5eaea0a180998f9d3daef368b267e1655f12b32c07cd0efd312aa010a5a76af1",
+    "encoder": "google woff2_compress 1.0.2"
+  },
+  {
+    "woff2": "STIXTwoMath-Regular.woff2",
+    "source": "test/fonts/STIXTwoMath-Regular.ttf",
+    "sha256": "49b22767985171bce579307b21d98f4d35012fa39e316acc4ffcab8644dfb69b",
+    "encoder": "google woff2_compress 1.0.2"
+  },
+  {
+    "woff2": "SubsetLatin-null.woff2",
+    "source": "test/fonts/SubsetLatin.ttf",
+    "sha256": "bc64c02dcc057cdd95b35963b7b92560c7091df53001e614ae8edf7997e5b9f6",
+    "encoder": "fontTools 4.67.0",
+    "transforms": []
+  },
+  {
+    "woff2": "SubsetLatin-hmtx.woff2",
+    "source": "test/fonts/SubsetLatin.ttf",
+    "sha256": "bc64c02dcc057cdd95b35963b7b92560c7091df53001e614ae8edf7997e5b9f6",
+    "encoder": "fontTools 4.67.0",
+    "transforms": [
+      "glyf",
+      "loca",
+      "hmtx"
+    ]
+  },
+  {
+    "woff2": "SubsetLatin-hmtx-raw.woff2",
+    "source": "test/fonts/SubsetLatin.ttf",
+    "sha256": "bc64c02dcc057cdd95b35963b7b92560c7091df53001e614ae8edf7997e5b9f6",
+    "encoder": "fontTools 4.67.0",
+    "transforms": [
+      "hmtx"
+    ]
+  },
+  {
+    "woff2": "SubsetLatinCFF.woff2",
+    "source": "test/cff/SubsetLatinCFF.otf",
+    "sha256": "8c8379da33296c41e2cc46b009cd5fe1ff88d334ae7fc08baf6a56b311851836",
+    "encoder": "fontTools"
+  },
+  {
+    "woff2": "SubsetLatin-hmtx-flags1.woff2",
+    "source": "test/woff2/SubsetLatin-hmtx-flags1.ttf",
+    "sha256": "9a3f16b6382f8f95b8a38439ab0cbdebaba1359e5e45e655d8ba4ceec4ab4323",
+    "derived_from": "test/fonts/SubsetLatin.ttf",
+    "derived_from_sha256": "bc64c02dcc057cdd95b35963b7b92560c7091df53001e614ae8edf7997e5b9f6",
+    "recipe": "Set every hmtx lsb to the glyph xMin (empty=0); add 1 to last lsb",
+    "encoder": "fontTools"
+  },
+  {
+    "woff2": "SubsetLatin-hmtx-flags3.woff2",
+    "source": "test/woff2/SubsetLatin-hmtx-flags3.ttf",
+    "sha256": "98761264e1c4d67239de5d3dd9cc7bf913a964f75efa4d1f1a2c311ae4b77287",
+    "derived_from": "test/fonts/SubsetLatin.ttf",
+    "derived_from_sha256": "bc64c02dcc057cdd95b35963b7b92560c7091df53001e614ae8edf7997e5b9f6",
+    "recipe": "Set every hmtx lsb to the glyph xMin (empty=0)",
+    "encoder": "fontTools"
+  },
+  {
+    "woff2": "SubsetLatin-extras.woff2",
+    "source": "test/fonts/SubsetLatin.ttf",
+    "sha256": "bc64c02dcc057cdd95b35963b7b92560c7091df53001e614ae8edf7997e5b9f6",
+    "encoder": "fontTools with metadata/private blocks"
+  }
+]

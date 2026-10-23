@@ -73,7 +73,7 @@ public final class Resolvefont {
                             while (i < count) {
                                 int fmt = Fontface.srcAt(list, i, Fontface.sfFormat());
                                 int t = Fontface.srcAt(list, i, Fontface.sfAt());
-                                if ((Fontface.srcAt(list, i, Fontface.sfOk()) == 1) && (Fontface.srcAt(list, i, Fontface.sfKind()) == Fontface.skUrl()) && ((fmt == Fontface.fmtNone()) || (fmt == Fontface.fmtTruetype()) || (fmt == Fontface.fmtOpentype()) || (fmt == Fontface.fmtWoff())) && (t >= 0)) {
+                                if ((Fontface.srcAt(list, i, Fontface.sfOk()) == 1) && (Fontface.srcAt(list, i, Fontface.sfKind()) == Fontface.skUrl()) && ((fmt == Fontface.fmtNone()) || (fmt == Fontface.fmtTruetype()) || (fmt == Fontface.fmtOpentype()) || (fmt == Fontface.fmtWoff()) || (fmt == Fontface.fmtWoff2())) && (t >= 0)) {
                                     if (Fontface.textSpan(toks, t) > 0) {
                                         nome.Port.Bytes ref = nome.Port.newBytes();
                                         nome.Port.Bytes url = nome.Port.newBytes();

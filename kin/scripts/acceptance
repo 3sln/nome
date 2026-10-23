@@ -102,7 +102,7 @@ def lint(manifest):
     pinned_paths={f['path'] for f in manifest['fonts']}
     for d in manifest['documents']:
         html = (CORPUS/(d['id']+'.html')).read_text()
-        assert '@page' in html and '@font-face' in html and 'fonts/LiberationSansBold.ttf' in html
+        assert '@page' in html and '@font-face' in html and any(f['path'] in html for f in manifest['fonts'])
         for family in re.findall(r'font-family\s*[:=]\s*[\'\"]?([^;}\'\"<>]+)',html):
             assert family.strip() in allowed, 'unbundled font family '+family
         for font in re.findall(r'(?<![-\w])font\s*:\s*([^;}]+)',html):

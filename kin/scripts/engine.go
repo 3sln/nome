@@ -6385,6 +6385,17 @@ func main() {
 	cfgF.Resolver("https", func(u string) resources.Outcome {
 		fcalls[u]++
 		switch u {
+		case "https://example.org/f/subset.woff2", "https://example.org/f/LatinCollection.woff2":
+			b, err := os.ReadFile(filepath.Join(os.Args[1], "..", "woff2", func() string {
+				if strings.HasSuffix(u, "LatinCollection.woff2") {
+					return "LatinCollection.woff2"
+				}
+				return "SubsetLatin.woff2"
+			}()))
+			if err != nil {
+				panic(err)
+			}
+			return resources.Outcome{Kind: resources.Found, Bytes: b}
 		case "https://example.org/f/a.ttf", "https://example.org/f/b.ttf":
 			return resources.Outcome{Kind: resources.Found, Bytes: oneSfnt(1000)}
 		case "https://example.org/f/half.ttf":
@@ -6413,17 +6424,51 @@ func main() {
 	d.Resolve(engF)
 	check("the resolve phase fills the font set", faces(d), "Acme 1000 sfnt")
 
+	d = engF.Expand(`<style>@font-face{font-family:Web;src:url(subset.woff2) format("woff2")}</style><p style="font-family:Web">AV café</p>`)
+	d.Resolve(engF)
+	check("WOFF2 format hint reaches the kin font pipeline", faces(d), "Web 2048 woff2")
+	{
+		webHTML := `<html lang="en"><head><title>Web fonts</title><style>@font-face{font-family:Web;src:url(subset.woff2) format("woff2")}body{font:16px Web}</style></head><body><p>AV café</p></body></html>`
+		webPDF := inflated(engF.Render(webHTML, nomeapi.Medium{Inline: 25600, FirstRoom: 25600, NextRoom: 25600}))
+		for _, marker := range []string{"/FontFile2", "/ToUnicode", "/CIDToGIDMap /Identity"} {
+			check("WOFF2 rendered font carries "+marker, fmt.Sprint(bytes.Contains(webPDF, []byte(marker))), "true")
+		}
+		m := regexp.MustCompile(`/Length1 (\d+)`).FindSubmatch(webPDF)
+		size := 0
+		if m != nil {
+			size, _ = strconv.Atoi(string(m[1]))
+		}
+		check("WOFF2 program is subset after decoding", fmt.Sprint(size > 0 && size < 26524), "true")
+		cfgF.Setting("conformance", "PDF/A-2a")
+		cfgF.Setting("pdf-ua", "yes")
+		profiled := nomeapi.New(cfgF).Render(webHTML, nomeapi.Medium{Inline: 25600, FirstRoom: 25600, NextRoom: 25600})
+		p := inflated(profiled)
+		check("WOFF2 participates in tagged/profile output", fmt.Sprint(bytes.Contains(p, []byte("/StructTreeRoot")) && bytes.Contains(p, []byte("/ToUnicode")) && bytes.Contains(p, []byte("/OutputIntent"))), "true")
+		cfgF.Setting("conformance", "none")
+		cfgF.Setting("pdf-ua", "no")
+		nomeapi.New(cfgF)
+	}
+
+	d = engF.Expand(`<style>@font-face{font-family:Collection;src:url(LatinCollection.woff2) format("woff2")}</style><p>AV</p>`)
+	d.Resolve(engF)
+	check("WOFF2 collection first member enters the face table", faces(d), "Collection 2048 woff2")
+	d = engF.Expand(`<style>@font-face{font-family:Sniffed;src:url(subset.woff2)}</style><p>AV</p>`)
+	d.Resolve(engF)
+	check("WOFF2 without a format hint is sniffed", faces(d), "Sniffed 2048 woff2")
+	d = engF.Expand(`<style>@font-face{font-family:Fallback;src:url(notafont) format("woff2"),url(subset.woff2) format("woff2")}</style><p>AV</p>`)
+	d.Resolve(engF)
+	check("WOFF2 invalid bytes fall through to the next source", faces(d), "Fallback 2048 woff2")
+
 	// THE `format()` HINT PRUNES BEFORE THE FETCH, which is the whole of
-	// what it is for -- and `woff2` is what this build cannot decode,
-	// because nothing decodes Brotli yet (P2.21b).
+	// what it is for -- and an unknown format is pruned before I/O.
 	fcalls = map[string]int{}
 	d = engF.Expand(`<html><head><style>` +
 		`@font-face { font-family: Acme;` +
-		` src: url(gone.woff2) format("woff2"), url(a.ttf) format("truetype") }` +
+		` src: url(gone.font) format("unknown"), url(a.ttf) format("truetype") }` +
 		`</style></head><body><p id=t>hi</p></body></html>`)
 	d.Resolve(engF)
 	check("a format this build cannot decode is skipped without fetching",
-		fmt.Sprintf("%d %s", fcalls["https://example.org/f/gone.woff2"],
+		fmt.Sprintf("%d %s", fcalls["https://example.org/f/gone.font"],
 			faces(d)), "0 Acme 1000 sfnt")
 
 	// THE FIRST SOURCE THAT WORKS WINS AND THE REST ARE NOT FETCHED, which

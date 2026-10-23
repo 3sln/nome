@@ -18,7 +18,7 @@
   (return 0))
 
 (deftest test-resolve-font-plan-prunes-hints-and-keeps-source-order
-  (let [^Blob src (text-blob "@font-face{font-family:A;src:local(A),url(no.woff2) format('woff2'),url(a\\.ttf) format('truetype'),url(b.ttf);font-weight:700}")
+  (let [^Blob src (text-blob "@font-face{font-family:A;src:local(A),url(no.font) format('unknown'),url(a\\.ttf) format('truetype'),url(b.ttf);font-weight:700}")
         ^Cells toks (new-cells) ^Cells rules (new-cells) ^Cells decls (new-cells) ^Cells rows (new-cells) ^Bytes names (new-bytes)]
     (rt-css src toks rules decls)
     (rf-fonts src toks rules decls (text-blob "https://e.test/css/a.css") rows names)
