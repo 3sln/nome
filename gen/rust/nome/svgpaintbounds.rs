@@ -137,17 +137,22 @@ pub fn sb_paint_bounds(tape: &mut crate::port::Cells, w: i32, h: i32, mut out: &
                 return 0;
             }
         }
-        if op == 20 {
+        if (op == 20) || (op == 33) {
             let content: &mut crate::port::Cells = &mut crate::port::Cells::new();
             let local_bounds: &mut crate::port::Cells = &mut crate::port::Cells::new();
             let path_bounds: &mut crate::port::Cells = &mut crate::port::Cells::new();
-            let mask_count: i32 = dl_arg(tape, at, 2);
+            let mut header: i32 = 3;
+            let mut mask_count: i32 = dl_arg(tape, at, 2);
             let total: i32 = dl_len(tape, at);
             let mut field: i32 = 0;
-            if (mask_count < 0) || (mask_count > (total - 3)) {
+            if op == 33 {
+                header = 4;
+                mask_count = dl_arg(tape, at, 3);
+            }
+            if (mask_count < 0) || (mask_count > (total - header)) {
                 return 0;
             }
-            sa_copy(tape, at + 5 + mask_count, total - 3 - mask_count, content);
+            sa_copy(tape, at + 2 + header + mask_count, total - header - mask_count, content);
             if sb_paint_bounds(content, dl_arg(tape, at, 0), dl_arg(tape, at, 1), local_bounds) == 0 {
                 return 0;
             }
@@ -159,7 +164,7 @@ pub fn sb_paint_bounds(tape: &mut crate::port::Cells, w: i32, h: i32, mut out: &
                 return 0;
             }
         }
-        if op == dl_embedded_image() {
+        if ((op == 34) || (op == 35)) || (op == dl_embedded_image()) {
             let rect: &mut crate::port::Cells = &mut crate::port::Cells::new();
             crate::port::cells_push(rect, 0);
             crate::port::cells_push(rect, 0);

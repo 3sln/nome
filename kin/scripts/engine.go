@@ -10283,6 +10283,52 @@ func main() {
 		}
 	}
 
+    // D1166 CSS Masking 1 §§7.10/9: source selection, group ownership and
+    // CSS luminance coefficients (2126/7152/722), never PDF RGB luminosity.
+    {
+        maskPDF := func(defs,body string) []byte {
+            return nomeapi.New(nomeapi.NewConfig()).Render(`<style>@page{size:200px 100px;margin:0}body{margin:0}svg{display:block}</style><svg width="200" height="100"><defs>`+defs+`</defs>`+body+`</svg>`,nomeapi.Medium{Inline:12800,FirstRoom:6400,NextRoom:6400})
+        }
+        shape:=`<rect x="10" y="20" width="80" height="40" fill="blue" mask="url(#m)"/>`
+        for _,tc:=range []struct{name,attrs,paint,kind string}{
+            {"default luminance","",`fill="red"`,"Luminosity"},
+            {"alpha ignores black",`mask-type="alpha"`,`fill="black"`,"Alpha"},
+            {"CSS alpha wins presentation",`mask-type="luminance" style="mask-type:alpha"`,`fill="red"`,"Alpha"},
+            {"object content units",`maskContentUnits="objectBoundingBox"`,`fill="white"`,"Luminosity"},
+            {"user region units",`maskUnits="userSpaceOnUse" x="0" y="0" width="120" height="80"`,`fill="white"`,"Luminosity"},
+        } {
+            pdf:=maskPDF(`<mask id="m" `+tc.attrs+`><rect width="100%" height="100%" `+tc.paint+`/></mask>`,shape)
+            check("svg-mask: "+tc.name,fmt.Sprint(bytes.Contains(pdf,[]byte("/S /"+tc.kind))),"true")
+            check("svg-mask: vector "+tc.name,fmt.Sprint(len(imagesOf(pdf))),"0")
+        }
+        defs:=`<mask id="m" mask-type="alpha"><rect width="200" height="100"/></mask><clipPath id="c"><rect width="100" height="80"/></clipPath>`
+        pdf:=maskPDF(defs,`<g opacity=".5" clip-path="url(#c)">`+shape+`</g>`)
+        check("svg-mask: mask nests inside clip and opacity",fmt.Sprint(bytes.Count(pdf,[]byte("/SMask"))),"2")
+        plain:=maskPDF(`<mask id="m"><rect width="200" height="100" fill="lime"/></mask>`,shape)
+        check("svg-mask: CSS green becomes gray 182 of 255",fmt.Sprint(bytes.Contains(readable(plain),[]byte("0.7109375 0.7109375 0.7109375 rg"))),"true")
+        degenerate:=maskPDF(`<mask id="m"><rect width="200" height="100" fill="black"/></mask>`,`<line x1="10" y1="50" x2="190" y2="50" stroke="blue" stroke-width="10" mask="url(#m)"/>`)
+        // SVG2 8.11: objectBoundingBox effects are ignored for zero geometry
+        // dimensions, including stroked horizontal/vertical lines.
+        check("svg-mask: degenerate object bounds ignore the mask effect",fmt.Sprint(bytes.Contains(degenerate,[]byte("/S /Luminosity"))),"false")
+        override:=maskPDF(`<mask id="m" mask-type="alpha"><rect width="200" height="100" fill="red"/></mask>`,strings.Replace(shape,`mask=`,`style="mask-mode:luminance" mask=`,1))
+        check("svg-mask: mask-mode overrides source type",fmt.Sprint(bytes.Contains(override,[]byte("/S /Luminosity"))),"true")
+        rootMask:=nomeapi.New(nomeapi.NewConfig()).Render(`<style>@page{size:200px 100px;margin:0}body{margin:0}svg{display:block}</style><svg width="200" height="100" mask="url(#m)"><defs><mask id="m"><rect width="200" height="100" fill="white"/></mask></defs><rect width="200" height="100" fill="blue"/></svg>`,nomeapi.Medium{Inline:12800,FirstRoom:6400,NextRoom:6400})
+        check("svg-mask: root masks its complete vector occurrence",fmt.Sprint(bytes.Contains(readable(rootMask),[]byte("0.99609375 0.99609375 0.99609375 rg"))&&bytes.Contains(rootMask,[]byte("/S /Luminosity"))),"true")
+        group:=maskPDF(`<mask id="m" maskContentUnits="objectBoundingBox"><rect width="1" height="1" fill="white"/></mask>`,`<g mask="url(#m)"><rect x="10" y="20" width="80" height="40" fill="blue"/></g>`)
+        check("svg-mask: container object bounds retain mask paint",fmt.Sprint(bytes.Contains(readable(group),[]byte("0.99609375 0.99609375 0.99609375 rg"))),"true")
+        for _,name:=range []string{"logo.png","webp/lossless.webp"}{
+            cfg:=nomeapi.NewConfig();cfg.BaseURL="https://mask.test/"
+            cfg.Resolver("https",func(u string)resources.Outcome{
+                data,err:=os.ReadFile(filepath.Join(os.Args[1],"..","acceptance","assets",strings.TrimPrefix(u,cfg.BaseURL)));if err!=nil{return resources.Outcome{Kind:resources.Absent}};return resources.Outcome{Kind:resources.Found,Bytes:data}
+            })
+            raster:=nomeapi.New(cfg).Render(`<style>@page{size:200px 100px;margin:0}body{margin:0}svg{display:block}</style><svg width="200" height="100"><defs><mask id="m"><image href="`+name+`" width="200" height="100"/></mask></defs><rect width="200" height="100" fill="blue" mask="url(#m)"/></svg>`,nomeapi.Medium{Inline:12800,FirstRoom:6400,NextRoom:6400})
+            gray:=true;found:=false
+            for _,im:=range imagesOf(raster){if strings.Contains(im.dict,"/DeviceRGB"){found=true;for px:=0;px+2<len(im.plain);px+=3{if im.plain[px]!=im.plain[px+1]||im.plain[px]!=im.plain[px+2]{gray=false}}}}
+            check("svg-mask: luminance raster gray planes "+name,fmt.Sprint(found&&gray),"true")
+        }
+
+    }
+
 	// D1148 production SVG assertions, independent of the XML/path laws.
 	{
 		cfg := nomeapi.NewConfig()

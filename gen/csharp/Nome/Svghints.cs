@@ -68,6 +68,9 @@ public static class Svghints {
                     if (p == 41) {
                         word = Svgdata.SnWhiteSpace();
                     }
+                    if (p == 50) {
+                        word = Svgdata.SnMask();
+                    }
                     int found = Svgdata.SdAttr(nodes, attrs, text, el, word, 0, value);
                     if (found == 1) {
                         if (Svgstyle.SsDecode(nome.Port.BytesBlob(value), decodedProp, 0, nome.Port.NewCells()) != Vectorpath.VpError()) {

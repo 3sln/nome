@@ -1,0 +1,121 @@
+;; CSS Masking 1 7.10/9. Vector mask geometry and CSS-weighted scalar paint.
+;; Isolated normal source-over commutes with the linear sRGB luminance map.
+(ns nome.svgmask
+ (:require [nome.lang :refer [I32 I64 i64 Blob Cells Bytes new-cells new-bytes bytes-blob bytes-len bytes-push]]
+           [nome.port :refer [blob-u8 blob-len cells-at cells-len cells-push cells-set cells-drop]]
+           [nome.svggradient :refer [gr-find]]
+           [nome.svgdata :refer [sd-white sd-attr sd-keyword sn-mask-units sn-mask-content-units sn-object-bounding-box sn-user-space-on-use sn-x sn-y sn-width sn-height]]
+           [nome.svgparse :refer [sv-matrix sv-attr-length]]
+           [nome.vectorpath :refer [vp-error vp-mul vp-add vp-div]]
+           [nome.pngread :refer [pr-width pr-height pr-read pr-ok pr-sample pr-alpha]]
+           [nome.webp :refer [wp-signature wp-info wp-decode]]
+           [nome.png :refer [pn-encode]]
+           [nome.surface :refer [su-new su-set su-mul]]
+           [nome.mask :refer [ma-luminance-of]]
+           [nome.convert :refer [cv-srgb-to-linear]]
+           [nome.svgasset :refer [sa-copy]]
+           [nome.displaylist :refer [dl-op dl-len dl-next dl-arg]]
+           [kin.lang :refer [defn declarefn return let set while if do + - * quot rem < > <= >= == != and or]]))
+(defn ^:pub ^I32 sm-key [^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^I32 key]
+ (let [^I32 at (- key 1) ^Bytes raw (new-bytes) ^:mut ^I32 i 0 ^:mut ^I32 start 4]
+  (if (or (< at 0) (>= (+ at 1) (cells-len styles))) (return -1))
+  (while (< i (cells-at styles (+ at 1))) (do (bytes-push raw (cells-at values (+ (cells-at styles at) i))) (set i (+ i 1))))
+  (if (< (bytes-len raw) 5) (return -1))
+  (let [^Blob b (bytes-blob raw)]
+   (while (and (< start (blob-len b)) (== (sd-white (blob-u8 b start)) 1)) (set start (+ start 1)))
+   (if (>= start (blob-len b)) (return -1))
+   (if (or (== (blob-u8 b start) 34) (== (blob-u8 b start) 39)) (set start (+ start 1)))
+   (if (or (>= start (blob-len b)) (!= (blob-u8 b start) 35)) (return -1))
+   (return (gr-find nodes attrs text b)))))
+;; box is geometric bounds in the masked element's original user frame.
+;; region[4] and content matrix are independent; mask units establish no viewport.
+;; 1=resolved, 0=empty/unadmitted, 2=ignore effect for SVG2 8.11 zero geometry.
+(defn ^:pub ^I32 sm-region [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^I32 vw ^I32 vh ^Cells box ^:mut ^Cells region ^:mut ^Cells matrix]
+ (let [^Bytes units (new-bytes) ^Bytes content-units (new-bytes) ^:mut ^I32 bx 1024 ^:mut ^I32 by 1024 ^:mut ^I32 user 0
+       ^:mut ^I32 bw 0 ^:mut ^I32 bh 0]
+  (if (== (cells-len box) 4) (do (set bw (- (cells-at box 2) (cells-at box 0))) (set bh (- (cells-at box 3) (cells-at box 1)))))
+  (sd-attr nodes attrs text el (sn-mask-units) 0 units)
+  (if (== (sd-keyword (bytes-blob units) (sn-user-space-on-use)) 1) (do (set user 1) (set bx vw) (set by vh)))
+  (let [^:mut ^I32 x (sv-attr-length nodes attrs text el (sn-x) bx (- 0 (vp-div (i64 bx) (i64 10))))
+        ^:mut ^I32 y (sv-attr-length nodes attrs text el (sn-y) by (- 0 (vp-div (i64 by) (i64 10))))
+        ^:mut ^I32 w (sv-attr-length nodes attrs text el (sn-width) bx (vp-div (* (i64 bx) (i64 6)) (i64 5)))
+        ^:mut ^I32 h (sv-attr-length nodes attrs text el (sn-height) by (vp-div (* (i64 by) (i64 6)) (i64 5)))]
+   (if (== user 0)
+    (do (if (or (<= bw 0) (<= bh 0)) (return 2))
+     (set x (vp-add (cells-at box 0) (vp-mul x bw 1024))) (set y (vp-add (cells-at box 1) (vp-mul y bh 1024)))
+     (set w (vp-mul w bw 1024)) (set h (vp-mul h bh 1024))))
+   (if (or (or (<= w 0) (<= h 0)) (or (== x (vp-error)) (or (== y (vp-error)) (or (== w (vp-error)) (== h (vp-error)))))) (return 0))
+   (cells-push region x) (cells-push region y) (cells-push region w) (cells-push region h))
+  (sv-matrix matrix 65536 0 0 65536 0 0)
+  (sd-attr nodes attrs text el (sn-mask-content-units) 0 content-units)
+  (if (== (sd-keyword (bytes-blob content-units) (sn-object-bounding-box)) 1)
+   (do (if (or (<= bw 0) (<= bh 0)) (return 2))
+    (let [^I32 sx (vp-mul bw 65536 1024) ^I32 sy (vp-mul bh 65536 1024)]
+     (if (or (== sx (vp-error)) (== sy (vp-error))) (return 0))
+     (sv-matrix matrix sx 0 0 sy (cells-at box 0) (cells-at box 1)))))) (return 1))
+(defn ^:pub ^I32 sm-gray [^I32 color ^I32 linear]
+ (let [^I32 rgb (rem (+ (rem color 16777216) 16777216) 16777216)
+       ^I32 r (quot rgb 65536) ^I32 g (rem (quot rgb 256) 256) ^I32 b (rem rgb 256) ^:mut ^I32 gray 0]
+  (if (== linear 0) (set gray (ma-luminance-of r g b))
+   (let [^I32 lr (cv-srgb-to-linear (vp-div (* (i64 r) (i64 16777216)) (i64 255)))
+         ^I32 lg (cv-srgb-to-linear (vp-div (* (i64 g) (i64 16777216)) (i64 255)))
+         ^I32 lb (cv-srgb-to-linear (vp-div (* (i64 b) (i64 16777216)) (i64 255)))]
+    (set gray (vp-div (* (+ (* (i64 lr) (i64 2126)) (+ (* (i64 lg) (i64 7152)) (* (i64 lb) (i64 722)))) (i64 255)) (i64 167772160000)))))
+  (return (+ (- color rgb) (* gray 65793)))))
+;; Convert a copied tape in place. Nested masks retain their own interpretation;
+;; only their color content is converted. Referenced cells are owned by this tape.
+(declarefn sm-gray-range)
+(defn ^:pub ^I32 sm-gray-range [^:mut ^Cells tape ^I32 from ^I32 end ^I32 linear ^I32 depth]
+ (if (> depth 64) (return 0))
+ (let [^:mut ^I32 at from]
+  (while (< at end)
+   (let [^I32 op (dl-op tape at) ^I32 next (dl-next tape at) ^:mut ^I32 color-at -1]
+    (if (or (> next end) (<= next at)) (return 0))
+    (if (or (== op 10) (== op 11)) (set color-at (+ at 4)))
+    (if (or (== op 2) (== op 29)) (set color-at (+ at 5)))
+    (if (== op 25) (set color-at (+ at 3)))
+    (if (>= color-at 0) (let [^I32 color (cells-at tape color-at)] (cells-set tape color-at (sm-gray color linear))))
+    (if (== op 17)
+     (let [^I32 record (+ at 4 (dl-arg tape at 1)) ^:mut ^I32 i 0 ^I32 count (cells-at tape (+ record 14))]
+      (while (< i count)
+       (let [^I32 slot (+ record 16 (* i 3)) ^I32 color (cells-at tape slot)]
+        (cells-set tape slot (sm-gray color linear)) (set i (+ i 1))))))
+    (if (== op 15) (if (== (sm-gray-range tape (+ at 8) next linear (+ depth 1)) 0) (return 0)))
+    (if (== op 30)
+     (let [^I32 record (+ at 4 (dl-arg tape at 1)) ^I32 start (+ record 11) ^I32 count (cells-at tape (+ record 10))]
+      (if (== (sm-gray-range tape start (+ start count) linear (+ depth 1)) 0) (return 0))))
+    (if (== op 20) (let [^I32 start (+ at 5 (dl-arg tape at 2))] (if (== (sm-gray-range tape start next linear (+ depth 1)) 0) (return 0))))
+    (if (== op 33) (let [^I32 start (+ at 6 (dl-arg tape at 3))] (if (== (sm-gray-range tape start next linear (+ depth 1)) 0) (return 0))))
+    ;; A counted raster command keeps its original bytes until svgimage decodes.
+    (if (== op 16) (cells-set tape at (+ 34 linear)))
+    (set at next)))) (return 1))
+
+;; Decode already-admitted PNG/WebP children to CSS-weighted gray. The original
+;; pixel alpha is retained; only existing raster children remain raster images.
+;; JPEG has no kin decoder and is outside the luminance-content admission.
+(defn ^:pub ^I32 sm-image [^Blob encoded ^I32 linear ^:mut ^Bytes out]
+ (let [^Cells rgba (new-cells) ^Cells info (new-cells) ^Cells raw (new-cells)
+       ^Cells buffer (new-cells) ^Cells encoded-png (new-cells) ^:mut ^I32 w 0 ^:mut ^I32 h 0 ^:mut ^I32 is-webp 0]
+  (if (== (wp-signature encoded) 1)
+   (do (if (!= (wp-info encoded info) 0) (return 0))
+    (set w (cells-at info 4)) (set h (cells-at info 5)) (set is-webp 1))
+   (do (set w (pr-width encoded)) (set h (pr-height encoded))))
+  (if (or (or (<= w 0) (<= h 0)) (> (* (i64 w) (i64 h)) (i64 262144))) (return 0))
+  (if (== is-webp 1) (if (!= (wp-decode encoded rgba info) 0) (return 0)))
+  (if (== is-webp 0) (if (!= (pr-read encoded raw (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells)) (pr-ok)) (return 0)))
+  (su-new buffer w h)
+  (let [^:mut ^I32 y 0]
+   (while (< y h)
+    (let [^:mut ^I32 x 0]
+     (while (< x w)
+      (let [^:mut ^I32 r 0 ^:mut ^I32 g 0 ^:mut ^I32 b 0 ^:mut ^I32 a 0]
+       (if (== is-webp 1)
+        (let [^I32 pixel (* (+ (* y w) x) 4)]
+         (set r (cells-at rgba pixel)) (set g (cells-at rgba (+ pixel 1))) (set b (cells-at rgba (+ pixel 2))) (set a (cells-at rgba (+ pixel 3))))
+        (do (set r (pr-sample encoded raw x y 0)) (set g (pr-sample encoded raw x y 1)) (set b (pr-sample encoded raw x y 2)) (set a (pr-alpha encoded raw x y))))
+       (let [^I32 packed (+ -16777216 (+ (* r 65536) (+ (* g 256) b))) ^I32 gray (rem (+ (rem (sm-gray packed linear) 256) 256) 256)
+             ^I32 premul (su-mul gray a)]
+        (su-set buffer x y premul premul premul a))
+       (set x (+ x 1)))) (set y (+ y 1)))))
+  (pn-encode buffer 96 encoded-png (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells))
+  (let [^:mut ^I32 i 0] (while (< i (cells-len encoded-png)) (do (bytes-push out (cells-at encoded-png i)) (set i (+ i 1)))))) (return 1))

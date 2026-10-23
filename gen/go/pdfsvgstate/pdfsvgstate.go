@@ -8,7 +8,7 @@ import (
 	"nome/port"
 )
 
-var psBytes [120]int32 = [120]int32{
+var psBytes [167]int32 = [167]int32{
 	113, 10, 47, 65, 67, 32, 103, 115, 10, 81, 10, 32, 47, 71, 114, 111,
 	117, 112, 32, 60, 60, 32, 47, 83, 32, 47, 84, 114, 97, 110, 115, 112,
 	97, 114, 101, 110, 99, 121, 32, 47, 73, 32, 116, 114, 117, 101, 32, 47,
@@ -16,12 +16,15 @@ var psBytes [120]int32 = [120]int32{
 	32, 47, 65, 32, 60, 60, 32, 47, 99, 97, 32, 32, 47, 67, 65, 32,
 	32, 62, 62, 32, 47, 67, 32, 60, 60, 32, 47, 83, 77, 97, 115, 107,
 	32, 60, 60, 32, 47, 83, 32, 47, 65, 108, 112, 104, 97, 32, 47, 71,
-	32, 32, 62, 62, 32, 62, 62, 32,
+	32, 32, 62, 62, 32, 62, 62, 32, 32, 47, 67, 32, 60, 60, 32, 47,
+	83, 77, 97, 115, 107, 32, 60, 60, 32, 47, 83, 32, 47, 76, 117, 109,
+	105, 110, 111, 115, 105, 116, 121, 32, 47, 66, 67, 32, 91, 48, 32, 48,
+	32, 48, 93, 32, 47, 71, 32,
 }
 
-var psRows [26]int32 = [26]int32{
+var psRows [30]int32 = [30]int32{
 	0, 3, 3, 1, 4, 1, 5, 4, 9, 2, 11, 54, 65, 2, 67, 8,
-	75, 5, 80, 4, 84, 2, 86, 27, 113, 7,
+	75, 5, 80, 4, 84, 2, 86, 27, 113, 7, 120, 3, 123, 44,
 }
 
 func psWord(out *port.Cells, word int32) int32 {
@@ -103,9 +106,15 @@ func PsResources(tape *port.Cells, objects *port.Cells, out *port.Cells) int32 {
 		}
 		if port.CellsAt(tape, at) == 21 {
 			var mask int32 = psObject(objects, port.CellsAt(tape, at+3))
-			psWord(out, 10)
-			pdfwrite.PwInt(out, at)
-			psWord(out, 11)
+			if (port.CellsAt(tape, at+1) == 5) && (port.CellsAt(tape, at+6) == 0) {
+				psWord(out, 13)
+				pdfwrite.PwInt(out, at)
+				psWord(out, 14)
+			} else {
+				psWord(out, 10)
+				pdfwrite.PwInt(out, at)
+				psWord(out, 11)
+			}
 			pdfwrite.PwRef(out, mask)
 			psWord(out, 12)
 		}

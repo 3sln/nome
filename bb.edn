@@ -178,6 +178,8 @@
                :task (apply shell "kin/scripts/borderimage" *command-line-args*)}
   cssgradient {:doc "CSS gradients: four-host native images and pinned Chrome RGB regions."
                :task (apply shell "kin/scripts/cssgradient" *command-line-args*)}
+  svgmask {:doc "SVG alpha/luminance masks: native Forms, four hosts, Chrome and PDF/A profiles."
+           :task (apply shell "kin/scripts/svgmask" *command-line-args*)}
   svginput {:doc "Production SVG images, four-host identity, native Forms and pinned Chrome regions."
             :task (apply shell "kin/scripts/svginput" *command-line-args*)}
   vectorpath {:doc "Native curve/stroke geometry, four-host identity and pinned Chrome regions."

@@ -6,7 +6,7 @@
             [nome.port :refer [cells-at cells-len cells-push blob-u8 blob-len]]
             [nome.dom :refer [node-count node-at nf-kind nf-ns nk-element]]
             [nome.svgstyle :refer [ss-prop ss-stride ss-decode]]
-            [nome.svgdata :refer [sn-white-space sn-marker sd-attr sd-row sd-byte sd-text]]
+            [nome.svgdata :refer [sn-white-space sn-marker sn-mask sd-attr sd-row sd-byte sd-text]]
             [nome.svgparse :refer [sv-length]]
             [nome.vectorpath :refer [vp-error]]
             [nome.svgpath :refer [sp-number]]
@@ -31,6 +31,7 @@
                 (let [^:mut ^I32 word (sn-marker) ^Bytes value (new-bytes) ^:mut ^I32 decoded-prop p]
                   (if (>= p 0) (set word (ss-prop p)) (set decoded-prop 45))
                   (if (== p 41) (set word (sn-white-space)))
+                  (if (== p 50) (set word (sn-mask)))
                   (let [^:mut ^I32 found (sd-attr nodes attrs text el word 0 value)]
                   (if (== found 1)
                     (if (!= (ss-decode (bytes-blob value) decoded-prop 0 (new-cells)) (vp-error))

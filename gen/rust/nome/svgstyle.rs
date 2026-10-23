@@ -15,9 +15,21 @@ use crate::nome::svgtextstyle::*;
 use crate::nome::vectorpath::*;
 
 pub fn ss_stride() -> i32 {
-    return 50;
+    return 54;
 }
 pub fn ss_prop(i: i32) -> i32 {
+    if i == 50 {
+        return sn_mask_image();
+    }
+    if i == 51 {
+        return sn_mask_type();
+    }
+    if i == 52 {
+        return sn_mask_mode();
+    }
+    if i == 53 {
+        return sn_color_interpolation();
+    }
     if i == 45 {
         return sn_marker_start();
     }
@@ -138,6 +150,9 @@ pub fn ss_current() -> i32 {
     return 2147483646;
 }
 pub fn ss_default(p: i32) -> i32 {
+    if p == 52 {
+        return 2;
+    }
     if p >= 45 {
         return 0;
     }
@@ -162,6 +177,9 @@ pub fn ss_default(p: i32) -> i32 {
     return 0;
 }
 pub(crate) fn ss_inherited(p: i32) -> i32 {
+    if (p >= 50) && (p <= 52) {
+        return 0;
+    }
     if (p == 40) || (p == 42) {
         return 0;
     }
@@ -205,6 +223,27 @@ pub fn ss_decode(b: &[u8], p: i32, parent: i32, mut dash: &mut crate::port::Cell
             return parent;
         }
         return ss_default(p);
+    }
+    if (p == 51) || (p == 52) {
+        if ss_word(b, sn_alpha()) == 1 {
+            return 1;
+        }
+        if ss_word(b, sn_luminance()) == 1 {
+            return 0;
+        }
+        if (p == 52) && (ss_word(b, sn_match_source()) == 1) {
+            return 2;
+        }
+        return vp_error();
+    }
+    if p == 53 {
+        if (ss_word(b, sn_s_rgb()) == 1) || (ss_word(b, sn_auto()) == 1) {
+            return 0;
+        }
+        if ss_word(b, sn_linear_rgb()) == 1 {
+            return 1;
+        }
+        return vp_error();
     }
     if p >= 45 {
         if ss_word(b, sn_none()) == 1 {
@@ -562,6 +601,9 @@ pub fn ss_build(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, 
             while p < ss_stride() {
                 let value: &mut Vec<u8> = &mut Vec::<u8>::new();
                 let mut found: i32 = sd_attr(nodes, attrs, text, el, ss_prop(p), 0, value);
+                if (p == 50) && (found == 0) {
+                    found = sd_attr(nodes, attrs, text, el, sn_mask(), 0, value);
+                }
                 if ((p >= 45) && (p <= 47)) && (found == 0) {
                     found = sd_attr(nodes, attrs, text, el, sn_marker(), 0, value);
                 }
@@ -698,7 +740,7 @@ pub fn ss_compute(styles: &mut crate::port::Cells, values: &mut crate::port::Cel
             let decoded: i32 = ss_decode(&(raw)[..], p, context, dash);
             if decoded != vp_error() {
                 v = decoded;
-                if (((p >= 45) && (p <= 47)) || (((p == 8) || (p == 27)) || ((p == 1) || (p == 2)))) && (v == 1) {
+                if (((p == 50) || ((p >= 45) && (p <= 47))) || (((p == 8) || (p == 27)) || ((p == 1) || (p == 2)))) && (v == 1) {
                     if p == 8 {
                         v = at;
                     } else {

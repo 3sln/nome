@@ -13,11 +13,14 @@ public static class Pdfsvgstate {
         32, 47, 65, 32, 60, 60, 32, 47, 99, 97, 32, 32, 47, 67, 65, 32,
         32, 62, 62, 32, 47, 67, 32, 60, 60, 32, 47, 83, 77, 97, 115, 107,
         32, 60, 60, 32, 47, 83, 32, 47, 65, 108, 112, 104, 97, 32, 47, 71,
-        32, 32, 62, 62, 32, 62, 62, 32
+        32, 32, 62, 62, 32, 62, 62, 32, 32, 47, 67, 32, 60, 60, 32, 47,
+        83, 77, 97, 115, 107, 32, 60, 60, 32, 47, 83, 32, 47, 76, 117, 109,
+        105, 110, 111, 115, 105, 116, 121, 32, 47, 66, 67, 32, 91, 48, 32, 48,
+        32, 48, 93, 32, 47, 71, 32
     };
     internal static readonly int[] PsRows = new int[] {
         0, 3, 3, 1, 4, 1, 5, 4, 9, 2, 11, 54, 65, 2, 67, 8,
-        75, 5, 80, 4, 84, 2, 86, 27, 113, 7
+        75, 5, 80, 4, 84, 2, 86, 27, 113, 7, 120, 3, 123, 44
     };
     internal static int PsWord(nome.Port.Cells @out, int word) {
         int from = PsRows[word * 2];
@@ -93,9 +96,15 @@ public static class Pdfsvgstate {
             }
             if (nome.Port.CellsAt(tape, at) == 21) {
                 int mask = PsObject(objects, nome.Port.CellsAt(tape, at + 3));
-                PsWord(@out, 10);
-                Pdfwrite.PwInt(@out, at);
-                PsWord(@out, 11);
+                if ((nome.Port.CellsAt(tape, at + 1) == 5) && (nome.Port.CellsAt(tape, at + 6) == 0)) {
+                    PsWord(@out, 13);
+                    Pdfwrite.PwInt(@out, at);
+                    PsWord(@out, 14);
+                } else {
+                    PsWord(@out, 10);
+                    Pdfwrite.PwInt(@out, at);
+                    PsWord(@out, 11);
+                }
                 Pdfwrite.PwRef(@out, mask);
                 PsWord(@out, 12);
             }

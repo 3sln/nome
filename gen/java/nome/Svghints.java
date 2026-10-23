@@ -68,6 +68,9 @@ public final class Svghints {
                     if (p == 41) {
                         word = Svgdata.snWhiteSpace();
                     }
+                    if (p == 50) {
+                        word = Svgdata.snMask();
+                    }
                     int found = Svgdata.sdAttr(nodes, attrs, text, el, word, 0, value);
                     if (found == 1) {
                         if (Svgstyle.ssDecode(nome.Port.bytesBlob(value), decodedProp, 0, nome.Port.newCells()) != Vectorpath.vpError()) {

@@ -133,7 +133,7 @@ Geometry laws should cover arc endpoints/tangents/error bounds, transform compos
 | 10 | MATH reader/font, operator dictionary, tokens/rows/baseline | 2–3 | `report-math-inline` |
 | 11 | Fractions, roots, scripts, limits/accents | 3–5 | `report-math-formulas` |
 | 12 | Stretch assemblies, matrices, remaining Core/tagging | 4–7 | `report-math-matrices` |
-| Later | Alpha/luminance masks; advanced text/vector effects separately | 2–5 | `svg-masks` |
+| D1166 | Alpha/luminance mask slice; see [mask implementation](svg-masks.md) for scope and evidence | implemented | `svg-masks` |
 
 For every slice: establish failing production assertions, run core and affected gates sequentially, add targeted assertion-failing mutations, preserve unaffected PDFs byte-for-byte, and run stored Chrome verification. Host agreement alone cannot establish correctness.
 
@@ -2169,3 +2169,12 @@ the final commit, drift check and push.
 D1163 supplies the border-image painter explicitly absent in D1151: source
 viewports remain complete reusable SVG Forms, with nine cropped vector
 lattices. See [border-images.md](border-images.md) for geometry and evidence.
+
+
+## Alpha and luminance masks (D1166)
+
+The parked mask slice is implemented in kin. Independent units, mask-type and
+mask-mode, CSS-weighted PDF luminosity, alpha groups, clip/opacity nesting,
+Chrome reference discrepancies, admission bounds and the separate HTML path
+are documented in [SVG masks](svg-masks.md). Advanced text/vector effects
+remain parked.

@@ -683,6 +683,15 @@ left/right float bands and widening below a float within one paragraph.
 Chrome's unsupported `leader()` result is retained; an independently authored
 flex/explicit-line Chrome156 reference checks the intended positions and two
 RGB regions. The self gate compares native production and independent flex
-outputs too. All 47 earlier primary records and six manual records remain
+outputs too. All 47 earlier primary records and seven manual records remain
 unchanged. See [leader layout](leaders.md) for the specification policy,
 arithmetic, negative controls and final measurements.
+
+
+## D1166: SVG masks
+
+`svg-masks` adds twelve Chrome156 regions for alpha/luminance, independent
+units, nested clip/opacity, gradients, CSS, use and text. A PNG/WebP supplement
+checks original raster contents. Original Chrome invalid-reference behavior is
+retained beside a spec-derived empty-mask reference; all earlier 48 primary
+and seven manual records remain unchanged. See [SVG mask evidence](svg-masks.md).

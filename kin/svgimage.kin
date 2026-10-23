@@ -1,7 +1,8 @@
 ;; Document-local SVG image variants. Called on resolved display lists before
 ;; PDF operators; equivalent asset + used viewport shares exactly one Form.
 (ns nome.svgimage
-  (:require [nome.cssgradient :refer [cg-asset cg-paint]]
+  (:require [nome.svgmask :refer [sm-image]]
+            [nome.cssgradient :refer [cg-asset cg-paint]]
             [nome.imagemeta :refer [im-prefix im-svg-alt-magic]]
             [nome.lang :refer [I32 Blob Blobs Cells Bytes new-cells new-bytes bytes-push bytes-blob blobs-at blobs-len]]
             [nome.port :refer [cells-at cells-set cells-push cells-len cells-drop blob-len]]
@@ -89,7 +90,11 @@
       (do (bytes-push kind 106) (bytes-push kind 112) (bytes-push kind 101) (bytes-push kind 103))
       (do (bytes-push kind 112) (bytes-push kind 110) (bytes-push kind 103)))
     (while (< i count) (do (bytes-push raw (cells-at source (+ at 5 i))) (set i (+ i 1))))
-    (ic-image-row (bytes-blob kind) (bytes-blob raw) (bytes-blob (new-bytes)) decoded row)
+    (if (or (== (dl-op source at) 34) (== (dl-op source at) 35))
+     (let [^Bytes converted (new-bytes) ^Blob original (bytes-blob raw)]
+      (if (== (sm-image original (- (dl-op source at) 34) converted) 0) (return -1))
+      (ic-image-row (bytes-blob kind) (bytes-blob converted) (bytes-blob (new-bytes)) decoded row))
+     (ic-image-row (bytes-blob kind) (bytes-blob raw) (bytes-blob (new-bytes)) decoded row))
     (if (or (<= (cells-at row 2) 0) (<= (cells-at row 3) 0)) (return -1))
     (set i 0)
     (while (< i (quot (cells-len rows) stride))
@@ -135,20 +140,21 @@
                 (cells-push out 18) (cells-push out 1) (cells-push out alpha)
                 (dl-put-image out group 0 0 canvas-w canvas-h) (cells-push out 19) (cells-push out 0))
               (set at cursor)))
-          (if (== (dl-op source at) 20)
+          (if (or (== (dl-op source at) 20) (== (dl-op source at) 33))
             (let [^Cells mask (new-cells) ^Cells child (new-cells) ^Cells resolved-mask (new-cells) ^Cells resolved-child (new-cells) ^Cells mask-bounds (new-cells) ^Cells child-bounds (new-cells)
-                  ^I32 mask-count (dl-arg source at 2) ^I32 total (dl-len source at)
+                  ^:mut ^I32 header 3 ^:mut ^I32 mode 1 ^:mut ^I32 mask-count (dl-arg source at 2) ^I32 total (dl-len source at)
                   ^I32 mw (dl-arg source at 0) ^I32 mh (dl-arg source at 1)]
-              (if (or (< mask-count 0) (> mask-count (- total 3))) (return 0))
-              (sa-copy source (+ at 5) mask-count mask) (sa-copy source (+ at 5 mask-count) (- total 3 mask-count) child)
+              (if (== (dl-op source at) 33) (do (set header 4) (set mode (dl-arg source at 2)) (set mask-count (dl-arg source at 3))))
+              (if (or (< mask-count 0) (> mask-count (- total header))) (return 0))
+              (sa-copy source (+ at 2 header) mask-count mask) (sa-copy source (+ at 2 header mask-count) (- total header mask-count) child)
               (if (== (sb-paint-bounds mask mw mh mask-bounds) 0) (return 0))
               (if (== (sb-paint-bounds child mw mh child-bounds) 0) (return 0))
               (if (== (si-expand mask mw mh (+ depth 1) data rows resolved-mask) 0) (return 0))
               (if (== (si-expand child mw mh (+ depth 1) data rows resolved-child) 0) (return 0))
               (let [^I32 mask-id (si-group resolved-mask mw mh mask-bounds data rows) ^I32 child-id (si-group resolved-child mw mh child-bounds data rows)]
                 (if (or (< mask-id 0) (< child-id 0)) (return 0))
-                (cells-push out 21) (cells-push out 4) (cells-push out child-id) (cells-push out mask-id)
-                (cells-push out mw) (cells-push out mh))))
+                (cells-push out 21) (if (== header 4) (cells-push out 5) (cells-push out 4)) (cells-push out child-id) (cells-push out mask-id)
+                (cells-push out mw) (cells-push out mh) (if (== header 4) (cells-push out mode)))))
           (if (== (dl-op source at) 30)
            (let [^I32 record (+ at 4 (dl-arg source at 1)) ^Cells child (new-cells) ^Cells resolved (new-cells) ^Cells bounds (new-cells)
                  ^I32 w (cells-at source (+ record 8)) ^I32 h (cells-at source (+ record 9)) ^I32 count (cells-at source (+ record 10)) ^I32 pattern-end (dl-next source at)]
@@ -160,7 +166,7 @@
              (cells-push out 31) (cells-push out (- (dl-len source at) count))
              (sa-copy source (+ at 2) (- (+ record 10) (+ at 2)) out) (cells-push out id)
              (sa-copy source (+ record 11 count) (- pattern-end (+ record 11 count)) out))))
-          (if (== (dl-op source at) (dl-embedded-image))
+          (if (or (or (== (dl-op source at) 34) (== (dl-op source at) 35)) (== (dl-op source at) (dl-embedded-image)))
             (let [^I32 raster (si-raster source at data rows)]
               (if (>= raster 0) (dl-put-image out raster 0 0 (dl-arg source at 0) (dl-arg source at 1)))))
           (if (== (dl-op source at) (dl-instance))
@@ -170,7 +176,7 @@
               (sa-copy source (+ at 4) 4 bounds) (sa-copy source (+ at 8) n child)
               (if (== (si-expand child w h (+ depth 1) data rows resolved) 0) (return 0))
               (let [^I32 id (si-symbol resolved w h bounds data rows)] (dl-put-image out id 0 0 w h)))
-            (if (and (and (!= (dl-op source at) 30) (and (!= (dl-op source at) 23) (!= (dl-op source at) 24))) (and (!= (dl-op source at) 8) (and (!= (dl-op source at) 20) (!= (dl-op source at) (dl-embedded-image)))))
+            (if (and (and (!= (dl-op source at) 30) (and (!= (dl-op source at) 23) (!= (dl-op source at) 24))) (and (and (!= (dl-op source at) 34) (!= (dl-op source at) 35)) (and (!= (dl-op source at) 33) (and (!= (dl-op source at) 8) (and (!= (dl-op source at) 20) (!= (dl-op source at) (dl-embedded-image)))))))
               (let [^I32 next (dl-next source at)] (sa-copy source at (- next at) out))))
           (set at (dl-next source at))))) (return 1))
 

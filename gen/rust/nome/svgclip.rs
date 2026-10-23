@@ -154,13 +154,17 @@ pub(crate) fn sc_tape_bounds(tape: &mut crate::port::Cells, upstream: &mut crate
                     found = 1;
                 }
             }
-            if (op == 15) || (op == 20) {
+            if (op == 15) || ((op == 20) || (op == 33)) {
                 let child: &mut crate::port::Cells = &mut crate::port::Cells::new();
                 let mut first: i32 = at + 8;
                 let mut count: i32 = dl_len(tape, at) - 6;
                 if op == 20 {
                     first = at + 5 + dl_arg(tape, at, 2);
                     count = dl_len(tape, at) - 3 - dl_arg(tape, at, 2);
+                }
+                if op == 33 {
+                    first = at + 6 + dl_arg(tape, at, 3);
+                    count = dl_len(tape, at) - 4 - dl_arg(tape, at, 3);
                 }
                 sa_copy(tape, first, count, child);
                 if sc_tape_bounds(child, m, depth + 1, bounds) == 1 {

@@ -6,9 +6,21 @@ package nome;
 
 public final class Svgstyle {
     public static int ssStride() {
-        return 50;
+        return 54;
     }
     public static int ssProp(int i) {
+        if (i == 50) {
+            return Svgdata.snMaskImage();
+        }
+        if (i == 51) {
+            return Svgdata.snMaskType();
+        }
+        if (i == 52) {
+            return Svgdata.snMaskMode();
+        }
+        if (i == 53) {
+            return Svgdata.snColorInterpolation();
+        }
         if (i == 45) {
             return Svgdata.snMarkerStart();
         }
@@ -129,6 +141,9 @@ public final class Svgstyle {
         return 2147483646;
     }
     public static int ssDefault(int p) {
+        if (p == 52) {
+            return 2;
+        }
         if (p >= 45) {
             return 0;
         }
@@ -153,6 +168,9 @@ public final class Svgstyle {
         return 0;
     }
     public static int ssInherited(int p) {
+        if ((p >= 50) && (p <= 52)) {
+            return 0;
+        }
         if ((p == 40) || (p == 42)) {
             return 0;
         }
@@ -196,6 +214,27 @@ public final class Svgstyle {
                 return parent;
             }
             return ssDefault(p);
+        }
+        if ((p == 51) || (p == 52)) {
+            if (ssWord(b, Svgdata.snAlpha()) == 1) {
+                return 1;
+            }
+            if (ssWord(b, Svgdata.snLuminance()) == 1) {
+                return 0;
+            }
+            if ((p == 52) && (ssWord(b, Svgdata.snMatchSource()) == 1)) {
+                return 2;
+            }
+            return Vectorpath.vpError();
+        }
+        if (p == 53) {
+            if ((ssWord(b, Svgdata.snSRgb()) == 1) || (ssWord(b, Svgdata.snAuto()) == 1)) {
+                return 0;
+            }
+            if (ssWord(b, Svgdata.snLinearRgb()) == 1) {
+                return 1;
+            }
+            return Vectorpath.vpError();
         }
         if (p >= 45) {
             if (ssWord(b, Svgdata.snNone()) == 1) {
@@ -553,6 +592,9 @@ public final class Svgstyle {
                 while (p < ssStride()) {
                     nome.Port.Bytes value = nome.Port.newBytes();
                     int found = Svgdata.sdAttr(nodes, attrs, text, el, ssProp(p), 0, value);
+                    if ((p == 50) && (found == 0)) {
+                        found = Svgdata.sdAttr(nodes, attrs, text, el, Svgdata.snMask(), 0, value);
+                    }
                     if (((p >= 45) && (p <= 47)) && (found == 0)) {
                         found = Svgdata.sdAttr(nodes, attrs, text, el, Svgdata.snMarker(), 0, value);
                     }
@@ -689,7 +731,7 @@ public final class Svgstyle {
                 int decoded = ssDecode(nome.Port.bytesBlob(raw), p, context, dash);
                 if (decoded != Vectorpath.vpError()) {
                     v = decoded;
-                    if ((((p >= 45) && (p <= 47)) || (((p == 8) || (p == 27)) || ((p == 1) || (p == 2)))) && (v == 1)) {
+                    if ((((p == 50) || ((p >= 45) && (p <= 47))) || (((p == 8) || (p == 27)) || ((p == 1) || (p == 2)))) && (v == 1)) {
                         if (p == 8) {
                             v = at;
                         } else {

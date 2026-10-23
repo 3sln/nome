@@ -3,7 +3,7 @@
 
 use crate::nome::pdfwrite::*;
 
-pub(crate) static PS_BYTES: [i32; 120] = [
+pub(crate) static PS_BYTES: [i32; 167] = [
     113, 10, 47, 65, 67, 32, 103, 115, 10, 81, 10, 32, 47, 71, 114, 111,
     117, 112, 32, 60, 60, 32, 47, 83, 32, 47, 84, 114, 97, 110, 115, 112,
     97, 114, 101, 110, 99, 121, 32, 47, 73, 32, 116, 114, 117, 101, 32, 47,
@@ -11,11 +11,14 @@ pub(crate) static PS_BYTES: [i32; 120] = [
     32, 47, 65, 32, 60, 60, 32, 47, 99, 97, 32, 32, 47, 67, 65, 32,
     32, 62, 62, 32, 47, 67, 32, 60, 60, 32, 47, 83, 77, 97, 115, 107,
     32, 60, 60, 32, 47, 83, 32, 47, 65, 108, 112, 104, 97, 32, 47, 71,
-    32, 32, 62, 62, 32, 62, 62, 32
+    32, 32, 62, 62, 32, 62, 62, 32, 32, 47, 67, 32, 60, 60, 32, 47,
+    83, 77, 97, 115, 107, 32, 60, 60, 32, 47, 83, 32, 47, 76, 117, 109,
+    105, 110, 111, 115, 105, 116, 121, 32, 47, 66, 67, 32, 91, 48, 32, 48,
+    32, 48, 93, 32, 47, 71, 32
 ];
-pub(crate) static PS_ROWS: [i32; 26] = [
+pub(crate) static PS_ROWS: [i32; 30] = [
     0, 3, 3, 1, 4, 1, 5, 4, 9, 2, 11, 54, 65, 2, 67, 8,
-    75, 5, 80, 4, 84, 2, 86, 27, 113, 7
+    75, 5, 80, 4, 84, 2, 86, 27, 113, 7, 120, 3, 123, 44
 ];
 pub(crate) fn ps_word(mut out: &mut crate::port::Cells, word: i32) -> i32 {
     let from: i32 = PS_ROWS[(word * 2) as usize];
@@ -91,9 +94,15 @@ pub fn ps_resources(tape: &mut crate::port::Cells, objects: &mut crate::port::Ce
         }
         if crate::port::cells_at(tape, at) == 21 {
             let mask: i32 = ps_object(objects, crate::port::cells_at(tape, at + 3));
-            ps_word(out, 10);
-            pw_int(out, at);
-            ps_word(out, 11);
+            if (crate::port::cells_at(tape, at + 1) == 5) && (crate::port::cells_at(tape, at + 6) == 0) {
+                ps_word(out, 13);
+                pw_int(out, at);
+                ps_word(out, 14);
+            } else {
+                ps_word(out, 10);
+                pw_int(out, at);
+                ps_word(out, 11);
+            }
             pw_ref(out, mask);
             ps_word(out, 12);
         }

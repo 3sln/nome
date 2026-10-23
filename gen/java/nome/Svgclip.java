@@ -146,13 +146,17 @@ public final class Svgclip {
                         found = 1;
                     }
                 }
-                if ((op == 15) || (op == 20)) {
+                if ((op == 15) || ((op == 20) || (op == 33))) {
                     nome.Port.Cells child = nome.Port.newCells();
                     int first = at + 8;
                     int count = Displaylist.dlLen(tape, at) - 6;
                     if (op == 20) {
                         first = at + 5 + Displaylist.dlArg(tape, at, 2);
                         count = Displaylist.dlLen(tape, at) - 3 - Displaylist.dlArg(tape, at, 2);
+                    }
+                    if (op == 33) {
+                        first = at + 6 + Displaylist.dlArg(tape, at, 3);
+                        count = Displaylist.dlLen(tape, at) - 4 - Displaylist.dlArg(tape, at, 3);
                     }
                     Svgasset.saCopy(tape, first, count, child);
                     if (scTapeBounds(child, m, depth + 1, bounds) == 1) {

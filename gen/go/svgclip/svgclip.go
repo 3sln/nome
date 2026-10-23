@@ -162,13 +162,17 @@ func scTapeBounds(tape *port.Cells, upstream *port.Cells, depth int32, bounds *p
 					found = 1
 				}
 			}
-			if (op == 15) || (op == 20) {
+			if (op == 15) || ((op == 20) || (op == 33)) {
 				var child *port.Cells = port.NewCells()
 				var first int32 = at + 8
 				var count int32 = displaylist.DlLen(tape, at) - 6
 				if op == 20 {
 					first = at + 5 + displaylist.DlArg(tape, at, 2)
 					count = displaylist.DlLen(tape, at) - 3 - displaylist.DlArg(tape, at, 2)
+				}
+				if op == 33 {
+					first = at + 6 + displaylist.DlArg(tape, at, 3)
+					count = displaylist.DlLen(tape, at) - 4 - displaylist.DlArg(tape, at, 3)
 				}
 				svgasset.SaCopy(tape, first, count, child)
 				if scTapeBounds(child, m, depth+1, bounds) == 1 {

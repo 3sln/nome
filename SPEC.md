@@ -1504,6 +1504,25 @@ inside resolved Forms and masks; shared Forms carry no occurrence MCIDs.
 The geometry scope (23/24) accepts optional paint reach after its four rectangle
 operands; clip geometry uses the rectangle, while overflow bounds include reach.
 
+**SVG masks (D1166).** A single local mask reference uses independent
+maskUnits/maskContentUnits, source mask-type and overriding mask-mode.
+Clipping precedes masking; element opacity follows it. SVG mask definitions
+never paint directly. Invalid/empty/cyclic sources mask with transparent black.
+SVG2 8.11 ignores objectBoundingBox effects for zero-width/height geometry,
+including thick stroked lines; this remains distinct from an empty mask region.
+Projection consumes counted mask command 33 into independent isolated Forms
+and a masked-image command with an explicit alpha/luminance mode. Alpha uses
+PDF `/S /Alpha`. Luminance converts supported paint to CSS-weighted gray
+(.2126/.7152/.0722), then uses `/S /Luminosity` over explicit black; unconverted
+colored DeviceRGB would use different PDF coefficients and is forbidden.
+Native eight-bit/channel-256 rounding, linearRGB paint-level approximation,
+normalized-coordinate curve bounds, JPEG luminance-content exclusion and the
+separate HTML mask-image work are specified in
+[SVG mask research](docs/research/svg-masks.md). PNG/WebP luminance children
+retain original alpha and a 262144-pixel conversion budget. PDF/A-2 permits the
+soft masks under the existing profile checks; PDF/A-1 transparency still refuses.
+No source interpretation or policy moves into native hosts.
+
 A curve path is itself a length-prefixed tape: move `(1,2,x,y)`, line
 `(2,2,x,y)`, cubic `(3,6,x1,y1,x2,y2,x,y)`, close `(4,0)`. Coordinates use
 1/1024 CSS px with magnitude at most 134217728 (131072px); distances in the

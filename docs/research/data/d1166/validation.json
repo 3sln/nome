@@ -1,0 +1,127 @@
+{
+  "date": "2026-10-23",
+  "base_commit": "f27dba5a46eb92cd26d3664c5358b234f69e2ad0",
+  "precommit_gates": 69,
+  "postcommit_drift": "required before push",
+  "engine": 1881,
+  "laws_per_language": 1165,
+  "languages": [
+    "Go",
+    "Rust",
+    "C#"
+  ],
+  "compiled_assertion_red_mutants": 4,
+  "frozen_engine": {
+    "passed": 6,
+    "total": 18,
+    "assertion_red": 12
+  },
+  "acceptance": {
+    "passed": 49,
+    "total": 49,
+    "prior_results_unchanged": 48
+  },
+  "mask_proof": {
+    "pdfs": 32,
+    "rgb_regions": 68,
+    "a1_named_refusals": 4
+  },
+  "identity": {
+    "inputs": 744,
+    "comparisons": 2976,
+    "changed": 0,
+    "host_differences": 0,
+    "initial_actual_before_and_after_hosts": 4,
+    "final_actual_after_hosts": 4,
+    "final_baseline_witness": "source SHA + frozen Go output checked against initial actual four-host map"
+  },
+  "measurements": [
+    {
+      "source": "smalldocs.json",
+      "results": [
+        {
+          "host": "go",
+          "arm": "before",
+          "cpu_min": 1.0966860000000023,
+          "cpu_median": 1.128242000000001,
+          "cpu_max": 1.2081519999999992,
+          "wall_min": 1.0198244170751423,
+          "wall_median": 1.0376321251969784,
+          "wall_max": 1.0966470420826226,
+          "load_min": 2.53564453125,
+          "load_max": 2.96337890625,
+          "docs": 100,
+          "pages": 107,
+          "bytes": 2210652
+        },
+        {
+          "host": "go",
+          "arm": "after",
+          "cpu_min": 1.1185339999999977,
+          "cpu_median": 1.1262219999999987,
+          "cpu_max": 1.2174420000000015,
+          "wall_min": 1.0338134160265326,
+          "wall_median": 1.0374750001356006,
+          "wall_max": 1.1001025829464197,
+          "load_min": 2.53564453125,
+          "load_max": 2.96337890625,
+          "docs": 100,
+          "pages": 107,
+          "bytes": 2210652
+        },
+        {
+          "host": "rust",
+          "arm": "before",
+          "cpu_min": 0.5733180000000022,
+          "cpu_median": 0.5986470000000006,
+          "cpu_max": 0.6533660000000011,
+          "wall_min": 0.5757227500434965,
+          "wall_median": 0.6012977918144315,
+          "wall_max": 0.6748017501085997,
+          "load_min": 2.53564453125,
+          "load_max": 2.96337890625,
+          "docs": 100,
+          "pages": 107,
+          "bytes": 2210652
+        },
+        {
+          "host": "rust",
+          "arm": "after",
+          "cpu_min": 0.5785550000000015,
+          "cpu_median": 0.5911689999999967,
+          "cpu_max": 0.6166469999999977,
+          "wall_min": 0.5809366249013692,
+          "wall_median": 0.5945231250952929,
+          "wall_max": 0.62147295800969,
+          "load_min": 2.53564453125,
+          "load_max": 2.96337890625,
+          "docs": 100,
+          "pages": 107,
+          "bytes": 2210652
+        }
+      ]
+    }
+  ],
+  "disk_free_gib": 161.83,
+  "host_source_changes": 0,
+  "source_hashes": {
+    "kin/svgcache.kin": "088073b9b39e4a26f0af7dfc2909e9dd2109603a83b066d83eedede41f0dc0a4",
+    "kin/svgclip.kin": "9892e05347f99d8250376fd0cb9d97f50bf4a2854fc27b53b547aa35a1c045da",
+    "kin/svgdata.kin": "ecea12a2c260c94844095afd50416d4c6bb9bc893a268fa66bc431e93369f3e6",
+    "kin/svghints.kin": "d94cf5b5e594b38791e841e2829f3fcc7ace457a3fa119971f682322b4a60979",
+    "kin/svgimage.kin": "ed3bec53fc9dabc75bc04582b26b17828e885095017ca5095223bfef58c4dacf",
+    "kin/svgmask.kin": "0f933aba3fd542232d1aa5babd436a3abdff069521122058ca1a4c21d8d64f99",
+    "kin/svgmasktest.kin": "1ac13588896a0e8919bf998c0a579a60c373c3d973ff92a2e7ff6028fc84da1f",
+    "kin/svgpaint.kin": "54bc1d7d2ed2e1aa674082443e71acfe65b2cbc95146d86cc42ea8323f7adef1",
+    "kin/svgpaintbounds.kin": "332d7ccca39abb8a959ba82915a1b0fcd574cca5ebd06aa5a0aab2551d92657d",
+    "kin/svgstyle.kin": "e4343282975c5a188d810513ed9dfb46f0f28da57cc7d69dc513e03676c97e4f",
+    "kin/displaylist.kin": "03b2fd146efb37811bd9ecc54917397a2fecbfdb6ea034408414466353bb8f5f",
+    "kin/mask.kin": "264a2829a73ebeb3f09ca6fb718c546bca1bd45be080300af0173ceab65e578b",
+    "kin/pdfsvgstate.kin": "7d88ced3b878cf98ffd2bcc6015d391f4cc571971bbadb57104fab820eb76817",
+    "kin/scripts/engine.go": "ece5477b02b996975cf599093780e571ac705f0ddc9f9e6263de10c3a123c90a",
+    "kin/scripts/svgmask": "08a52d0ca77175b290f7ed2a2b2cfba657b706841b99b9f27236a846a6906dbb",
+    "kin/scripts/svgmask-reference": "41092d4101cda6f089012ded285f91bb465ae6f00eaf483066d177fa814667d6",
+    "bench/path10x/native.sh": "a7f5546fa83cafe8a925b2a6d11f815c1059e4c5fd968af4954d5f37a5217fa0",
+    "bench/path10x/compare.py": "a4ce775adaf2ff71c999102bf8b9a9a35e2402c51dad2e99117bfc55c271006d"
+  }
+}

@@ -185,12 +185,8 @@ pub fn ma_mode_used(mode: i32, source: i32, mask_type: i32) -> i32 {
     //   <mask-reference> ... is of type <image> the ALPHA values of
     //   the mask layer image should be used as the mask values.
     // 
-    // SO FOR NOME IT IS ALWAYS ALPHA. A `<mask-source>` is a
-    // reference to an SVG `mask` element and there is no SVG here,
-    // so every mask layer image is an `<image>` and `match-source`
-    // resolves to `alpha` -- and an engine that read the initial
-    // value as `luminance` would mask a fully opaque black PNG to
-    // nothing where a browser shows all of it.
+    // An ordinary image resolves match-source to alpha. D1166 SVG
+    // mask resources instead consult the definition's own mask-type.
     // 
     // AND `alpha` AND `luminance` ARE NOT A DEFAULT AND AN
     // OVERRIDE: the property `will override the definition of

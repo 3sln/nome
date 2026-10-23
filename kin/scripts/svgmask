@@ -1,0 +1,83 @@
+#!/usr/bin/env python3
+"""D1166: SVG masks remain native Forms, with Chrome and profile checks."""
+from pathlib import Path
+import argparse,hashlib,json,os,re,runpy,subprocess,tempfile
+api=runpy.run_path(str(Path(__file__).with_name('acceptance')),run_name='svgmask_proof_api')
+p=argparse.ArgumentParser(description=__doc__);p.add_argument('--drivers',type=Path);p.add_argument('--output',type=Path);a=p.parse_args()
+api['disk_check']();drivers=a.drivers.resolve() if a.drivers else api['build_drivers'](True)
+temp=tempfile.TemporaryDirectory(prefix='nome-svgmask-proof-') if not a.output else None
+work=Path(temp.name) if temp else a.output.resolve();work.mkdir(parents=True,exist_ok=True)
+manifest=json.loads((api['CORPUS']/'manifest.json').read_text());api['lint'](manifest)
+manual_record=json.loads(api['MANUAL_REFERENCE'].read_text())['documents']['svg-masks']
+assert hashlib.sha256((api['CORPUS']/manual_record['source']).read_bytes()).hexdigest()==manual_record['sha256'],'stale mask reference'
+assert hashlib.sha256(Path(manual_record['normalizer_source']).read_bytes()).hexdigest()==manual_record['normalizer_sha256'],'stale mask normalizer'
+doc=next(d for d in manifest['documents'] if d['id']=='svg-masks');expected=json.loads(api['REFERENCE'].read_text())['documents']['svg-masks'];original_expected=expected;expected=json.loads(api['MANUAL_REFERENCE'].read_text())['documents']['svg-masks']['expected'];results=[]
+def render(label,part,level,ua,fail=False):
+ first=None
+ for host in ('go','rust','java','csharp'):
+  api['disk_check']();binary=drivers/('render-java' if host=='java' else 'driver-'+host)
+  env=dict(os.environ,NOME_SETTING_PROFILE_PART=str(part),NOME_SETTING_PROFILE_LEVEL=str(level),NOME_SETTING_PROFILE_UA=str(ua),LC_ALL='en_US.UTF-8')
+  r=subprocess.run([str(binary),'--stage=render','--base=https://acceptance.invalid/','--root='+str(api['CORPUS']),str(api['CORPUS']/'svg-masks.html')],env=env,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=180)
+  if fail:
+   assert r.returncode and b'PDF/A-1 forbids transparency' in r.stderr+r.stdout,(label,host,r.stderr[-3000:]);continue
+  assert r.returncode==0,(label,host,r.stderr[-3000:])
+  cells=r.stdout.split();data=bytes(map(int,cells[1:]));assert len(data)==int(cells[0])
+  if first is None:first=data
+  else:assert data==first,(label,host,'PDF bytes differ')
+  pdf=work/(label+'-'+host+'.pdf');pdf.write_bytes(data);api['run'](['qpdf','--check',pdf])
+  if part or ua:api['run'](['python3','kin/scripts/tagged.py','--profile',*(['--complete'] if ua or level==2 else []),pdf])
+  qdf=pdf.with_suffix('.qdf');api['run'](['qpdf','--qdf','--object-streams=disable',pdf,qdf]);raw=qdf.read_bytes()
+  assert b'/Subtype /Image' not in raw,'SVG geometry rasterized'
+  assert b'/S /Alpha' in raw and b'/S /Luminosity' in raw and b'/SMask' in raw and b'/S /Transparency' in raw
+  for obj in re.findall(rb'(?s)\d+ \d+ obj\s*<<.*?endobj',raw):
+   if b'/Subtype /Form' in obj:assert b'/MCID' not in obj,'cached occurrence ownership'
+ if fail:print('PASS four named PDF/A-1 transparency refusals',flush=True);return
+ pdf=work/(label+'-go.pdf');regions=api['regions'](pdf,work/(label+'-region'),doc);failures,scores=api['compare_regions'](regions,expected['regions'],doc)
+ assert not failures,(label,failures,scores)
+ _,original_scores=api['compare_regions'](regions,original_expected['regions'],doc)
+ results.append(dict(label=label,hosts=4,bytes=len(first),sha256=hashlib.sha256(first).hexdigest(),regions=scores,original_chrome_regions=original_scores))
+ print('PASS',label,'four identical native PDFs;',len(scores),'Chrome regions; worst RGB',max(x['mae'] for x in scores),flush=True)
+for args in [('normal',0,0,0),('ua',0,0,1),('a2a',2,2,0),('a2a-ua',2,2,1),('a2b',2,0,0)]:render(*args)
+render('a1',1,0,0,True)
+(work/'results.json').write_text(json.dumps(results,indent=2)+'\n')
+supp=json.loads((api['CORPUS']/'svgmaskinput/raster-reference.json').read_text());source=api['CORPUS']/'svgmaskinput/raster.html'
+assert hashlib.sha256(source.read_bytes()).hexdigest()==supp['sha256']
+supp_doc=dict(id='svgmaskinput/raster',regions=supp['regions']);first=None
+for host in ('go','rust','java','csharp'):
+ pdf=work/('raster-'+host+'.pdf');data=api['nome_pdf'](drivers,supp_doc,pdf,host);api['run'](['qpdf','--check',pdf])
+ if first is None:first=data
+ else:assert data==first
+actual=api['regions'](work/'raster-go.pdf',work/'raster-region',supp_doc);failures,scores=api['compare_regions'](actual,supp['regions_data'],supp_doc)
+assert not failures,('raster',failures,scores)
+results.append(dict(label='raster',hosts=4,sha256=hashlib.sha256(first).hexdigest(),regions=scores))
+(work/'results.json').write_text(json.dumps(results,indent=2)+'\n')
+profile_first=None
+for host in ('go','rust','java','csharp'):
+ api['disk_check']();binary=drivers/('render-java' if host=='java' else 'driver-'+host)
+ env=dict(os.environ,NOME_SETTING_PROFILE_PART='2',NOME_SETTING_PROFILE_LEVEL='2',NOME_SETTING_PROFILE_UA='1',LC_ALL='en_US.UTF-8')
+ r=subprocess.run([str(binary),'--stage=render','--base=https://acceptance.invalid/','--root='+str(api['CORPUS']),str(source)],env=env,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=180)
+ assert r.returncode==0,(host,r.stderr[-3000:]);cells=r.stdout.split();data=bytes(map(int,cells[1:]));assert len(data)==int(cells[0])
+ if profile_first is None:profile_first=data
+ else:assert data==profile_first
+ pdf=work/('raster-a2a-ua-'+host+'.pdf');pdf.write_bytes(data);api['run'](['qpdf','--check',pdf]);api['run'](['python3','kin/scripts/tagged.py','--profile','--complete',pdf])
+actual=api['regions'](work/'raster-a2a-ua-go.pdf',work/'raster-profile-region',supp_doc);failures,scores=api['compare_regions'](actual,supp['regions_data'],supp_doc)
+assert not failures,('raster-profile',failures,scores)
+results.append(dict(label='raster-a2a-ua',hosts=4,bytes=len(profile_first),sha256=hashlib.sha256(profile_first).hexdigest(),regions=scores))
+(work/'results.json').write_text(json.dumps(results,indent=2)+'\n')
+degenerate=json.loads((api['CORPUS']/'svgmaskinput/degenerate-reference.json').read_text());source=api['CORPUS']/'svgmaskinput/degenerate.html'
+assert hashlib.sha256(source.read_bytes()).hexdigest()==degenerate['sha256']
+assert hashlib.sha256((api['CORPUS']/'svgmaskinput/degenerate-oracle.html').read_bytes()).hexdigest()==degenerate['oracle_sha256']
+degenerate_doc=dict(id='svgmaskinput/degenerate',regions=degenerate['regions']);first=None
+for host in ('go','rust','java','csharp'):
+ pdf=work/('degenerate-'+host+'.pdf');data=api['nome_pdf'](drivers,degenerate_doc,pdf,host);api['run'](['qpdf','--check',pdf])
+ if first is None:first=data
+ else:assert data==first
+ qdf=pdf.with_suffix('.qdf');api['run'](['qpdf','--qdf','--object-streams=disable',pdf,qdf]);raw=qdf.read_bytes()
+ assert raw.count(b'/S /Luminosity')==1,'only the user-space control retains a mask'
+ assert b'/Subtype /Image' not in raw,'line geometry was rasterized'
+actual=api['regions'](work/'degenerate-go.pdf',work/'degenerate-region',degenerate_doc);failures,scores=api['compare_regions'](actual,degenerate['regions_data'],degenerate_doc)
+assert not failures,('degenerate',failures,scores)
+_,original_scores=api['compare_regions'](actual,degenerate['original_regions'],degenerate_doc)
+results.append(dict(label='degenerate',hosts=4,bytes=len(first),sha256=hashlib.sha256(first).hexdigest(),regions=scores,original_chrome_regions=original_scores))
+(work/'results.json').write_text(json.dumps(results,indent=2)+'\n')
+print('PASS SVG mask proof:32 PDFs,68 region comparisons,four PDF/A-1 refusals',flush=True)

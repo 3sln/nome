@@ -71,9 +71,10 @@
             (if (or (== tx (vp-error)) (== ty (vp-error))) (return 0))
             (cells-push path tx) (cells-push path ty) (set point (+ point 2)))) (set p (+ p 2 pn))))
         (if (== (vb-bounds path box) 1) (do (sc-merge box bounds) (set found 1)))))
-      (if (or (== op 15) (== op 20))
+      (if (or (== op 15) (or (== op 20) (== op 33)))
        (let [^Cells child (new-cells) ^:mut ^I32 first (+ at 8) ^:mut ^I32 count (- (dl-len tape at) 6)]
         (if (== op 20) (do (set first (+ at 5 (dl-arg tape at 2))) (set count (- (dl-len tape at) 3 (dl-arg tape at 2)))))
+        (if (== op 33) (do (set first (+ at 6 (dl-arg tape at 3))) (set count (- (dl-len tape at) 4 (dl-arg tape at 3)))))
         (sa-copy tape first count child)
         (if (== (sc-tape-bounds child m (+ depth 1) bounds) 1) (set found 1))))
       (if (== op 16)

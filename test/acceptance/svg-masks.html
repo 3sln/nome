@@ -1,0 +1,33 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>SVG masks</title><style>
+@page{size:640px 520px;margin:0}@font-face{font-family:Acceptance;src:url(fonts/LiberationSansBold.ttf)}body{margin:0;font:16px Acceptance}h1{position:absolute;left:32px;top:20px;font-size:22px;margin:0}.sheet{position:absolute;left:32px;top:72px}svg .css-mask{mask:url(#alpha)}svg .css-type{mask-type:alpha}
+</style><h1>SVG masks</h1><svg class="sheet" xmlns="http://www.w3.org/2000/svg" width="576" height="400" viewBox="0 0 576 400" aria-label="Alpha and luminance mask samples"><defs>
+<mask id="alpha" maskUnits="userSpaceOnUse" x="8" y="8" width="176" height="84" mask-type="alpha"><rect x="8" y="8" width="88" height="84" fill="black"/><rect x="96" y="8" width="88" height="84" fill="black" opacity=".5"/></mask>
+<mask id="rgb" maskUnits="userSpaceOnUse" x="8" y="8" width="176" height="84"><rect x="8" y="8" width="44" height="84" fill="red"/><rect x="52" y="8" width="44" height="84" fill="lime"/><rect x="96" y="8" width="44" height="84" fill="blue"/><rect x="140" y="8" width="44" height="84" fill="white" opacity=".5"/></mask>
+<mask id="bbox" maskContentUnits="objectBoundingBox" x="25%" y="0" width="50%" height="1"><rect width="1" height="1" fill="white"/><circle cx=".5" cy=".5" r=".25" fill="black"/></mask>
+<mask id="user" maskUnits="userSpaceOnUse" x="40" y="20" width="96" height="52" mask-type="alpha"><circle cx="88" cy="46" r="60"/></mask>
+<clipPath id="clip"><circle cx="96" cy="50" r="42"/></clipPath>
+<mask id="circle" maskContentUnits="objectBoundingBox" mask-type="alpha"><circle cx=".5" cy=".5" r=".5"/></mask>
+<linearGradient id="g"><stop stop-color="red"/><stop offset=".5" stop-color="lime" stop-opacity=".5"/><stop offset="1" stop-color="blue"/></linearGradient>
+<mask id="grad"><rect x="8" y="8" width="176" height="84" fill="url(#g)"/></mask>
+<mask id="nested" mask-type="alpha"><g clip-path="url(#clip)"><rect x="8" y="8" width="176" height="84" mask="url(#alpha)"/></g></mask>
+<mask id="css" class="css-type" mask-type="luminance"><rect x="8" y="8" width="176" height="84" fill="black"/></mask>
+<mask id="empty"/><mask id="zero" width="0"><rect width="200" height="100" fill="white"/></mask>
+<mask id="cycle" mask-type="alpha"><rect width="200" height="100" mask="url(#cycle)"/></mask>
+<g id="source"><rect x="8" y="8" width="176" height="84" fill="white"/><circle cx="96" cy="50" r="30" fill="black"/></g>
+<mask id="use"><use href="#source"/></mask>
+<mask id="text" maskUnits="userSpaceOnUse" x="8" y="8" width="176" height="84" mask-type="alpha"><text x="12" y="70" font-family="Acceptance" font-size="60">Mask</text></mask>
+</defs>
+<rect width="576" height="400" fill="#e8edf2"/>
+<g><rect x="8" y="8" width="176" height="84" fill="#1565c0" mask="url(#alpha)"/></g>
+<g transform="translate(192 0)"><rect x="8" y="8" width="176" height="84" fill="#1565c0" mask="url(#rgb)"/></g>
+<g transform="translate(384 0)"><rect x="8" y="8" width="176" height="84" fill="#1565c0" mask="url(#bbox)"/></g>
+<g transform="translate(0 100)"><rect x="8" y="8" width="176" height="84" fill="#008577" mask="url(#user)"/></g>
+<g transform="translate(192 100)"><g opacity=".5" clip-path="url(#clip)" mask="url(#alpha)"><rect x="8" y="8" width="132" height="84" fill="red"/><rect x="64" y="8" width="120" height="84" fill="blue"/></g></g>
+<g transform="translate(384 100)"><g mask="url(#circle)"><rect x="8" y="8" width="176" height="84" fill="#008577" mask="url(#nested)"/></g></g>
+<g transform="translate(0 200)"><rect x="8" y="8" width="176" height="84" fill="#762fb0" mask="url(#grad)"/></g>
+<g transform="translate(192 200)"><rect class="css-mask" x="8" y="8" width="176" height="84" fill="#762fb0"/></g>
+<g transform="translate(384 200)"><rect x="8" y="8" width="176" height="84" fill="#762fb0" mask="url(#css)"/></g>
+<g transform="translate(0 300)"><rect x="8" y="8" width="176" height="84" fill="#ad4500" mask="url(#use)"/></g>
+<g transform="translate(192 300)"><rect x="8" y="8" width="176" height="84" fill="#ad4500" mask="url(#text)"/></g>
+<g transform="translate(384 300)"><rect x="8" y="8" width="40" height="84" fill="red" mask="url(#missing)"/><rect x="52" y="8" width="40" height="84" fill="red" mask="url(#empty)"/><rect x="96" y="8" width="40" height="84" fill="red" mask="url(#zero)"/><rect x="140" y="8" width="40" height="84" fill="red" mask="url(#cycle)"/></g>
+</svg></html>

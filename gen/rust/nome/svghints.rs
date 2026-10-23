@@ -70,6 +70,9 @@ pub fn sh_sheet(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, 
                 if p == 41 {
                     word = sn_white_space();
                 }
+                if p == 50 {
+                    word = sn_mask();
+                }
                 let mut found: i32 = sd_attr(nodes, attrs, text, el, word, 0, value);
                 if found == 1 {
                     if ss_decode(&(value)[..], decoded_prop, 0, &mut crate::port::Cells::new()) != vp_error() {

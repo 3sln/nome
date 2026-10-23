@@ -1,0 +1,98 @@
+smalldocs after-rust -1 cpu 0.607345 wall 0.853664
+smalldocs after-go -1 cpu 1.134666 wall 1.301505
+smalldocs before-rust -1 cpu 0.58947 wall 0.789752
+smalldocs before-go -1 cpu 1.146587 wall 1.307864
+smalldocs before-go 0 cpu 1.122765 wall 1.036852
+smalldocs before-rust 0 cpu 0.582154 wall 0.585228
+smalldocs after-go 0 cpu 1.121329 wall 1.033813
+smalldocs after-rust 0 cpu 0.581594 wall 0.584652
+smalldocs after-rust 1 cpu 0.580499 wall 0.582963
+smalldocs after-go 1 cpu 1.126222 wall 1.037475
+smalldocs before-rust 1 cpu 0.653366 wall 0.674802
+smalldocs before-go 1 cpu 1.111119 wall 1.023291
+smalldocs before-go 2 cpu 1.108325 wall 1.026892
+smalldocs before-rust 2 cpu 0.576985 wall 0.579481
+smalldocs after-go 2 cpu 1.13564 wall 1.042285
+smalldocs after-rust 2 cpu 0.580797 wall 0.583725
+smalldocs after-rust 3 cpu 0.594716 wall 0.597373
+smalldocs after-go 3 cpu 1.205874 wall 1.099157
+smalldocs before-rust 3 cpu 0.601664 wall 0.604102
+smalldocs before-go 3 cpu 1.127224 wall 1.037632
+smalldocs before-go 4 cpu 1.148637 wall 1.055983
+smalldocs before-rust 4 cpu 0.611716 wall 0.615027
+smalldocs after-go 4 cpu 1.133998 wall 1.042688
+smalldocs after-rust 4 cpu 0.592414 wall 0.59616
+smalldocs after-rust 5 cpu 0.591169 wall 0.594523
+smalldocs after-go 5 cpu 1.121575 wall 1.03496
+smalldocs before-rust 5 cpu 0.581777 wall 0.584611
+smalldocs before-go 5 cpu 1.128242 wall 1.03731
+smalldocs before-go 6 cpu 1.096686 wall 1.019824
+smalldocs before-rust 6 cpu 0.573318 wall 0.575723
+smalldocs after-go 6 cpu 1.125012 wall 1.036837
+smalldocs after-rust 6 cpu 0.578555 wall 0.580937
+smalldocs after-rust 7 cpu 0.593348 wall 0.5962
+smalldocs after-go 7 cpu 1.217442 wall 1.100103
+smalldocs before-rust 7 cpu 0.619299 wall 0.622312
+smalldocs before-go 7 cpu 1.208152 wall 1.096647
+smalldocs before-go 8 cpu 1.139453 wall 1.047018
+smalldocs before-rust 8 cpu 0.598884 wall 0.602178
+smalldocs after-go 8 cpu 1.211845 wall 1.097729
+smalldocs after-rust 8 cpu 0.615779 wall 0.618977
+smalldocs after-rust 9 cpu 0.616647 wall 0.621473
+smalldocs after-go 9 cpu 1.118534 wall 1.035367
+smalldocs before-rust 9 cpu 0.586775 wall 0.589071
+smalldocs before-go 9 cpu 1.128261 wall 1.04085
+smalldocs before-go 10 cpu 1.128547 wall 1.041678
+smalldocs before-rust 10 cpu 0.598647 wall 0.601298
+smalldocs after-go 10 cpu 1.122752 wall 1.037167
+smalldocs after-rust 10 cpu 0.587721 wall 0.591136
+{
+  "before-go": {
+    "cpu_min": 1.0966860000000023,
+    "cpu_median": 1.128242000000001,
+    "wall_min": 1.0198244170751423,
+    "wall_median": 1.0376321251969784,
+    "pages": 107,
+    "docs": 100,
+    "pages_per_cpu": 94.83780961885827,
+    "docs_per_cpu": 88.63346693351241,
+    "load_min": 2.53564453125,
+    "load_max": 2.96337890625
+  },
+  "before-rust": {
+    "cpu_min": 0.5733180000000022,
+    "cpu_median": 0.5986470000000006,
+    "wall_min": 0.5757227500434965,
+    "wall_median": 0.6012977918144315,
+    "pages": 107,
+    "docs": 100,
+    "pages_per_cpu": 178.73638387898026,
+    "docs_per_cpu": 167.04334941960772,
+    "load_min": 2.53564453125,
+    "load_max": 2.96337890625
+  },
+  "after-go": {
+    "cpu_min": 1.1185339999999977,
+    "cpu_median": 1.1262219999999987,
+    "wall_min": 1.0338134160265326,
+    "wall_median": 1.0374750001356006,
+    "pages": 107,
+    "docs": 100,
+    "pages_per_cpu": 95.00791140645461,
+    "docs_per_cpu": 88.79244056678,
+    "load_min": 2.53564453125,
+    "load_max": 2.96337890625
+  },
+  "after-rust": {
+    "cpu_min": 0.5785550000000015,
+    "cpu_median": 0.5911689999999967,
+    "wall_min": 0.5809366249013692,
+    "wall_median": 0.5945231250952929,
+    "pages": 107,
+    "docs": 100,
+    "pages_per_cpu": 180.99731210533807,
+    "docs_per_cpu": 169.15636645358697,
+    "load_min": 2.53564453125,
+    "load_max": 2.96337890625
+  }
+}

@@ -20,17 +20,17 @@
 ;; feColorMatrix's `luminanceToAlpha`, which filter-effects-1 §9.6 writes as
 ;; `0.2126 0.7152 0.0722` -- different numbers for the same pixel, which is
 ;; why `nome.surface`'s `su-luminosity` is the PDF one and this is the CSS
-;; one, and why a CSS luminance mask cannot be handed to a viewer as
-;; `/S /Luminosity`. It is computed here and emitted as an alpha mask.
+;; one. D1166 converts supported SVG paint to equal CSS-weighted gray
+;; before using `/S /Luminosity`; unconverted colored RGB is not equivalent.
 ;;
 ;; AND IT IS NOT LINEARISED, which the note in the decision log had wrong.
 ;; §7.10.1 conditions the conversion: `IF the computed value of
 ;; color-interpolation on the mask element is linearRGB, convert the original
 ;; image color values ... to the linearRGB color space`. `color-interpolation`
-;; is a property of an SVG `mask` element and its initial value is `sRGB`, so
-;; a CSS mask layer image -- which has no mask element at all -- is read as it
-;; is held. The linearisation is a branch nothing in nome can reach, not a
-;; step.
+;; is a property of an SVG `mask` element and its initial value is `sRGB`.
+;; A CSS image layer has no mask element and is read as held. D1166 SVG
+;; resources can reach the linearRGB branch; its paint-level approximation
+;; and eight-bit/PDF channel bounds are documented in svg-masks.md.
 ;;
 ;; THREE PROPERTIES TAKE A KEYWORD LIST THAT LOOKS LIKE ONE LIST AND IS
 ;; THREE. `<geometry-box> = <shape-box> | fill-box | stroke-box | view-box`
@@ -199,12 +199,8 @@
   (comment "  <mask-reference> ... is of type <image> the ALPHA values of")
   (comment "  the mask layer image should be used as the mask values.")
   (comment "")
-  (comment "SO FOR NOME IT IS ALWAYS ALPHA. A `<mask-source>` is a")
-  (comment "reference to an SVG `mask` element and there is no SVG here,")
-  (comment "so every mask layer image is an `<image>` and `match-source`")
-  (comment "resolves to `alpha` -- and an engine that read the initial")
-  (comment "value as `luminance` would mask a fully opaque black PNG to")
-  (comment "nothing where a browser shows all of it.")
+  (comment "An ordinary image resolves match-source to alpha. D1166 SVG")
+  (comment "mask resources instead consult the definition's own mask-type.")
   (comment "")
   (comment "AND `alpha` AND `luminance` ARE NOT A DEFAULT AND AN")
   (comment "OVERRIDE: the property `will override the definition of")

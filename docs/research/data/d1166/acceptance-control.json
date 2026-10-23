@@ -1,0 +1,127 @@
+{
+  "schema": 1,
+  "mode": "verify",
+  "chrome": "Google Chrome 155.0.8059.85",
+  "raster": {
+    "dpi": 96,
+    "tile": 4,
+    "max_mae": 0.012,
+    "max_ink_diff": 0.15,
+    "max_size_delta_px": 1
+  },
+  "passed": 0,
+  "failed": 1,
+  "results": [
+    {
+      "id": "svg-masks",
+      "oracle_gap": "svg-invalid-mask-references",
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.15,
+        "max_size_delta_px": 1
+      },
+      "failures": [
+        "raster",
+        "text",
+        "region colour/ink"
+      ],
+      "per_page": [
+        {
+          "mae": 0.15434747360482653,
+          "ink_diff": 0.4464838792540668
+        }
+      ],
+      "text_diff": 0.19999999999999996,
+      "text_edits": [
+        {
+          "kind": "insert",
+          "nome_at": 2,
+          "chrome_at": 2,
+          "nome": [],
+          "chrome": [
+            "Mask"
+          ]
+        }
+      ],
+      "regions": [
+        {
+          "mae": 0.10081047264584846,
+          "ink_diff": 0.21354011234687548
+        },
+        {
+          "mae": 0.25084079218106997,
+          "ink_diff": 0.531339349352121
+        },
+        {
+          "mae": 0.28113286734446863,
+          "ink_diff": 0.5955050353551669
+        },
+        {
+          "mae": 0.30706074497700314,
+          "ink_diff": 0.5744857294318947
+        },
+        {
+          "mae": 0.02610799443234084,
+          "ink_diff": 0.1621689843455883
+        },
+        {
+          "mae": 0.3334010681433067,
+          "ink_diff": 0.6237663360063334
+        },
+        {
+          "mae": 0.261738758775115,
+          "ink_diff": 0.5882893126776442
+        },
+        {
+          "mae": 0.09374510560396998,
+          "ink_diff": 0.21070338990197743
+        },
+        {
+          "mae": 0.0019143972403776325,
+          "ink_diff": 0.004302837844896254
+        },
+        {
+          "mae": 0.09240183974824498,
+          "ink_diff": 0.1696809990816088
+        },
+        {
+          "mae": 0.381215920781893,
+          "ink_diff": 0.7000412381433739
+        },
+        {
+          "mae": 0.4596078431372549,
+          "ink_diff": 0.9381003201707577
+        }
+      ],
+      "reference": "manual/svg-masks.html",
+      "chrome_inline_fallback": {
+        "failures": [
+          "raster",
+          "text"
+        ],
+        "per_page": [
+          {
+            "mae": 0.13551432880844647,
+            "ink_diff": 0.3920048822814958
+          }
+        ],
+        "text_diff": 0.19999999999999996,
+        "text_edits": [
+          {
+            "kind": "insert",
+            "nome_at": 2,
+            "chrome_at": 2,
+            "nome": [],
+            "chrome": [
+              "Mask"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

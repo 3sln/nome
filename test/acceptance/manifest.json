@@ -1538,6 +1538,146 @@
           "max_ink_diff": 0.25
         }
       }
+    },
+    {
+      "id": "svg-masks",
+      "title": "SVG masks",
+      "category": "svg",
+      "features": [
+        "SVG alpha/luminance masks",
+        "Independent mask units",
+        "Clip and opacity nesting"
+      ],
+      "required_text": [
+        "SVG masks"
+      ],
+      "identity": true,
+      "nome_pages": 1,
+      "page_footer": false,
+      "regions": [
+        {
+          "page": 1,
+          "x": 32,
+          "y": 72,
+          "width": 192,
+          "height": 100,
+          "dpi": 288,
+          "max_mae": 0.02,
+          "max_ink_diff": 0.2
+        },
+        {
+          "page": 1,
+          "x": 224,
+          "y": 72,
+          "width": 192,
+          "height": 100,
+          "dpi": 288,
+          "max_mae": 0.02,
+          "max_ink_diff": 0.2
+        },
+        {
+          "page": 1,
+          "x": 416,
+          "y": 72,
+          "width": 192,
+          "height": 100,
+          "dpi": 288,
+          "max_mae": 0.02,
+          "max_ink_diff": 0.2
+        },
+        {
+          "page": 1,
+          "x": 32,
+          "y": 172,
+          "width": 192,
+          "height": 100,
+          "dpi": 288,
+          "max_mae": 0.02,
+          "max_ink_diff": 0.2
+        },
+        {
+          "page": 1,
+          "x": 224,
+          "y": 172,
+          "width": 192,
+          "height": 100,
+          "dpi": 288,
+          "max_mae": 0.02,
+          "max_ink_diff": 0.2
+        },
+        {
+          "page": 1,
+          "x": 416,
+          "y": 172,
+          "width": 192,
+          "height": 100,
+          "dpi": 288,
+          "max_mae": 0.02,
+          "max_ink_diff": 0.2
+        },
+        {
+          "page": 1,
+          "x": 32,
+          "y": 272,
+          "width": 192,
+          "height": 100,
+          "dpi": 288,
+          "max_mae": 0.02,
+          "max_ink_diff": 0.2
+        },
+        {
+          "page": 1,
+          "x": 224,
+          "y": 272,
+          "width": 192,
+          "height": 100,
+          "dpi": 288,
+          "max_mae": 0.02,
+          "max_ink_diff": 0.2
+        },
+        {
+          "page": 1,
+          "x": 416,
+          "y": 272,
+          "width": 192,
+          "height": 100,
+          "dpi": 288,
+          "max_mae": 0.02,
+          "max_ink_diff": 0.2
+        },
+        {
+          "page": 1,
+          "x": 32,
+          "y": 372,
+          "width": 192,
+          "height": 100,
+          "dpi": 288,
+          "max_mae": 0.02,
+          "max_ink_diff": 0.2
+        },
+        {
+          "page": 1,
+          "x": 224,
+          "y": 372,
+          "width": 192,
+          "height": 100,
+          "dpi": 288,
+          "max_mae": 0.02,
+          "max_ink_diff": 0.2
+        },
+        {
+          "page": 1,
+          "x": 416,
+          "y": 372,
+          "width": 192,
+          "height": 100,
+          "dpi": 288,
+          "max_mae": 0.02,
+          "max_ink_diff": 0.2
+        }
+      ],
+      "manual_reference": "manual/svg-masks.html",
+      "oracle_gap": "svg-invalid-mask-references"
     }
   ],
   "oracle_gaps": {
@@ -1568,6 +1708,10 @@
     "borderimage-gradient-space": {
       "reason": "Chrome156 prints partial repeating-gradient border tiles into space gaps. Backgrounds3 §5.6 requires complete tiles only and n+1 equal end/interior gaps. Exact authored Fraction geometry is independently expanded into clipped, transformed SVG gradient rectangles, then printed by Chrome. The original border-image reference and scores remain recorded.",
       "spec": "docs/research/border-images.md"
+    },
+    "svg-invalid-mask-references": {
+      "reason": "Chrome156 legacy SVG ignores missing, zero-sized and cyclic mask applications. CSS Masking1 7.1 requires transparent black. The additive reference replaces only those applications with an explicitly empty mask; original browser results are retained.",
+      "spec": "docs/research/svg-masks.md"
     }
   },
   "chrome": "Google Chrome 155.0.8059.85",

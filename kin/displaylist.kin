@@ -882,3 +882,6 @@
 ;; Text paint walker intermediate: key, object-path count/path, paint-path
 ;; count/path. Resolved to command 30 before display emission; never reaches PDF.
 (defn ^:pub ^I32 dl-text-pattern [] (return 32))
+
+;; 33: SVG mask w,h,mode (0 luminance/1 alpha),mask count,mask,content.
+;; 34/35: existing embedded raster, CSS sRGB/linearRGB luminance conversion.

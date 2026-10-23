@@ -1,0 +1,39 @@
+#!/usr/bin/env python3
+"""Explicit additive Chrome reference for D1166; preserves every earlier record."""
+from pathlib import Path
+import argparse,copy,hashlib,json,runpy,tempfile
+api=runpy.run_path(str(Path(__file__).with_name('acceptance')),run_name='svgmask_reference_api')
+p=argparse.ArgumentParser(description=__doc__);p.add_argument('--regenerate',action='store_true',required=True);p.parse_args()
+api['disk_check']();root=api['CORPUS'];manifest=json.loads((root/'manifest.json').read_text());api['lint'](manifest)
+doc=next(d for d in manifest['documents'] if d['id']=='svg-masks');reference=json.loads(api['REFERENCE'].read_text());prior=copy.deepcopy(reference['documents']);prior.pop('svg-masks',None)
+with tempfile.TemporaryDirectory(prefix='nome-svgmask-reference-') as temp:
+ work=Path(temp);server=api['FixtureServer'](['svgmaskinput/raster.html','svgmaskinput/degenerate.html','svgmaskinput/degenerate-oracle.html']);browser=api['Chrome'](work,server.origin)
+ try:
+  assert browser.version=='Google Chrome 156.0.8078.48',browser.version
+  pdf=work/'chrome.pdf';browser.render(doc,pdf)
+  assert api['pdf_words'](pdf)==['SVG','masks','Mask'] and api['page_count'](pdf)==1,'wrong main reference response'
+  reference['documents']['svg-masks']=dict(source_chrome=browser.version,pages=api['page_count'](pdf),words=api['pdf_words'](pdf),rasters=api['raster'](pdf,work/'page',manifest['raster']),regions=api['regions'](pdf,work/'region',doc))
+  supp=dict(id='svgmaskinput/raster',regions=[dict(page=1,x=192*i,y=0,width=192,height=128,dpi=288,max_mae=.02,max_ink_diff=.2) for i in range(2)])
+  raster_pdf=work/'raster.pdf';browser.render(supp,raster_pdf)
+  assert not api['pdf_words'](raster_pdf) and api['page_count'](raster_pdf)==1,'wrong supplementary reference response'
+  source=root/'svgmaskinput/raster.html'
+  supplemental=dict(chrome=browser.version,sha256=hashlib.sha256(source.read_bytes()).hexdigest(),regions=supp['regions'],regions_data=api['regions'](raster_pdf,work/'raster',supp))
+  (root/'svgmaskinput/raster-reference.json').write_text(json.dumps(supplemental,ensure_ascii=False,sort_keys=True,separators=(',',':'))+'\n')
+  degenerate=dict(id='svgmaskinput/degenerate',regions=[dict(page=1,x=x,y=y,width=w,height=h,dpi=288,max_mae=.012,max_ink_diff=.15) for x,y,w,h in [(0,10,400,40),(10,50,40,140),(60,50,340,40),(60,110,340,40)]])
+  actual_pdf=work/'degenerate.pdf';oracle_pdf=work/'degenerate-oracle.pdf'
+  browser.render(degenerate,actual_pdf);browser.render(dict(id='svgmaskinput/degenerate-oracle'),oracle_pdf)
+  assert not api['pdf_words'](actual_pdf) and api['page_count'](actual_pdf)==1,'wrong degenerate source response'
+  assert not api['pdf_words'](oracle_pdf) and api['page_count'](oracle_pdf)==1,'wrong degenerate oracle response'
+  degenerate_reference=dict(chrome=browser.version,sha256=hashlib.sha256((root/'svgmaskinput/degenerate.html').read_bytes()).hexdigest(),oracle_sha256=hashlib.sha256((root/'svgmaskinput/degenerate-oracle.html').read_bytes()).hexdigest(),spec='SVG2 8.11; only three objectBoundingBox applications are ignored on zero-area geometry',regions=degenerate['regions'],original_regions=api['regions'](actual_pdf,work/'degenerate-original',degenerate),regions_data=api['regions'](oracle_pdf,work/'degenerate-oracle',degenerate))
+  (root/'svgmaskinput/degenerate-reference.json').write_text(json.dumps(degenerate_reference,ensure_ascii=False,sort_keys=True,separators=(',',':'))+'\n')
+  manual_path=root/'manual/svg-masks.html';manual_pdf=work/'manual.pdf'
+  browser.render(dict(id='manual/svg-masks'),manual_pdf)
+  manual=json.loads(api['MANUAL_REFERENCE'].read_text());prior_manual=copy.deepcopy(manual['documents']);prior_manual.pop('svg-masks',None)
+  manual['documents']['svg-masks']=dict(source_sha256=hashlib.sha256((root/'svg-masks.html').read_bytes()).hexdigest(),normalizer_source='kin/scripts/svgmask-reference',normalizer_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),source='manual/svg-masks.html',sha256=hashlib.sha256(manual_path.read_bytes()).hexdigest(),renderer=browser.version,proof=dict(spec='CSS Masking1 7.1: invalid/empty/nonexistent mask sources are transparent black',changes=['Only missing, zero-width and cyclic applications reference the empty mask; resource paths are adjusted for the manual directory.']),expected=dict(pages=api['page_count'](manual_pdf),words=api['pdf_words'](manual_pdf),rasters=api['raster'](manual_pdf,work/'manual-page',manifest['raster']),regions=api['regions'](manual_pdf,work/'manual-region',doc)))
+  assert all(manual['documents'][key]==value for key,value in prior_manual.items())
+  api['MANUAL_REFERENCE'].write_text(json.dumps(manual,ensure_ascii=False,sort_keys=True,separators=(',',':'))+'\n')
+  reference['fingerprints']=api['fingerprint']()
+  assert all(reference['documents'][key]==value for key,value in prior.items())
+  api['REFERENCE'].write_text(json.dumps(reference,ensure_ascii=False,sort_keys=True,separators=(',',':'))+'\n')
+  print('Appended svg-masks; preserved',len(prior),'earlier reference records;',browser.version)
+ finally:browser.close();server.close()

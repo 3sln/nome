@@ -11,6 +11,7 @@ import (
 	"nome/pdfdl"
 	"nome/port"
 	"nome/svgasset"
+	"nome/svgmask"
 	"nome/svgpaint"
 	"nome/svgpaintbounds"
 )
@@ -204,7 +205,16 @@ func siRaster(source *port.Cells, at int32, data *port.Cells, rows *port.Cells) 
 		port.BytesPush(raw, port.CellsAt(source, at+5+i))
 		i += 1
 	}
-	imagecodec.IcImageRow(port.BytesBlob(kind), port.BytesBlob(raw), port.BytesBlob(port.NewBytes()), decoded, row)
+	if (displaylist.DlOp(source, at) == 34) || (displaylist.DlOp(source, at) == 35) {
+		var converted *port.Bytes = port.NewBytes()
+		var original []byte = port.BytesBlob(raw)
+		if svgmask.SmImage(original, displaylist.DlOp(source, at)-34, converted) == 0 {
+			return -1
+		}
+		imagecodec.IcImageRow(port.BytesBlob(kind), port.BytesBlob(converted), port.BytesBlob(port.NewBytes()), decoded, row)
+	} else {
+		imagecodec.IcImageRow(port.BytesBlob(kind), port.BytesBlob(raw), port.BytesBlob(port.NewBytes()), decoded, row)
+	}
 	if (port.CellsAt(row, 2) <= 0) || (port.CellsAt(row, 3) <= 0) {
 		return -1
 	}
@@ -313,22 +323,29 @@ func siExpand(source *port.Cells, canvasW int32, canvasH int32, depth int32, dat
 			port.CellsPush(out, 0)
 			at = cursor
 		}
-		if displaylist.DlOp(source, at) == 20 {
+		if (displaylist.DlOp(source, at) == 20) || (displaylist.DlOp(source, at) == 33) {
 			var mask *port.Cells = port.NewCells()
 			var child *port.Cells = port.NewCells()
 			var resolvedMask *port.Cells = port.NewCells()
 			var resolvedChild *port.Cells = port.NewCells()
 			var maskBounds *port.Cells = port.NewCells()
 			var childBounds *port.Cells = port.NewCells()
+			var header int32 = 3
+			var mode int32 = 1
 			var maskCount int32 = displaylist.DlArg(source, at, 2)
 			var total int32 = displaylist.DlLen(source, at)
 			var mw int32 = displaylist.DlArg(source, at, 0)
 			var mh int32 = displaylist.DlArg(source, at, 1)
-			if (maskCount < 0) || (maskCount > (total - 3)) {
+			if displaylist.DlOp(source, at) == 33 {
+				header = 4
+				mode = displaylist.DlArg(source, at, 2)
+				maskCount = displaylist.DlArg(source, at, 3)
+			}
+			if (maskCount < 0) || (maskCount > (total - header)) {
 				return 0
 			}
-			svgasset.SaCopy(source, at+5, maskCount, mask)
-			svgasset.SaCopy(source, at+5+maskCount, total-3-maskCount, child)
+			svgasset.SaCopy(source, at+2+header, maskCount, mask)
+			svgasset.SaCopy(source, at+2+header+maskCount, total-header-maskCount, child)
 			if svgpaintbounds.SbPaintBounds(mask, mw, mh, maskBounds) == 0 {
 				return 0
 			}
@@ -347,11 +364,18 @@ func siExpand(source *port.Cells, canvasW int32, canvasH int32, depth int32, dat
 				return 0
 			}
 			port.CellsPush(out, 21)
-			port.CellsPush(out, 4)
+			if header == 4 {
+				port.CellsPush(out, 5)
+			} else {
+				port.CellsPush(out, 4)
+			}
 			port.CellsPush(out, childId)
 			port.CellsPush(out, maskId)
 			port.CellsPush(out, mw)
 			port.CellsPush(out, mh)
+			if header == 4 {
+				port.CellsPush(out, mode)
+			}
 		}
 		if displaylist.DlOp(source, at) == 30 {
 			var record int32 = at + 4 + displaylist.DlArg(source, at, 1)
@@ -380,7 +404,7 @@ func siExpand(source *port.Cells, canvasW int32, canvasH int32, depth int32, dat
 			port.CellsPush(out, id)
 			svgasset.SaCopy(source, record+11+count, patternEnd-(record+11+count), out)
 		}
-		if displaylist.DlOp(source, at) == displaylist.DlEmbeddedImage() {
+		if ((displaylist.DlOp(source, at) == 34) || (displaylist.DlOp(source, at) == 35)) || (displaylist.DlOp(source, at) == displaylist.DlEmbeddedImage()) {
 			var raster int32 = siRaster(source, at, data, rows)
 			if raster >= 0 {
 				displaylist.DlPutImage(out, raster, 0, 0, displaylist.DlArg(source, at, 0), displaylist.DlArg(source, at, 1))
@@ -403,7 +427,7 @@ func siExpand(source *port.Cells, canvasW int32, canvasH int32, depth int32, dat
 			}
 			var id int32 = siSymbol(resolved, w, h, bounds, data, rows)
 			displaylist.DlPutImage(out, id, 0, 0, w, h)
-		} else if ((displaylist.DlOp(source, at) != 30) && ((displaylist.DlOp(source, at) != 23) && (displaylist.DlOp(source, at) != 24))) && ((displaylist.DlOp(source, at) != 8) && ((displaylist.DlOp(source, at) != 20) && (displaylist.DlOp(source, at) != displaylist.DlEmbeddedImage()))) {
+		} else if ((displaylist.DlOp(source, at) != 30) && ((displaylist.DlOp(source, at) != 23) && (displaylist.DlOp(source, at) != 24))) && (((displaylist.DlOp(source, at) != 34) && (displaylist.DlOp(source, at) != 35)) && ((displaylist.DlOp(source, at) != 33) && ((displaylist.DlOp(source, at) != 8) && ((displaylist.DlOp(source, at) != 20) && (displaylist.DlOp(source, at) != displaylist.DlEmbeddedImage()))))) {
 			var next int32 = displaylist.DlNext(source, at)
 			svgasset.SaCopy(source, at, next-at, out)
 		}

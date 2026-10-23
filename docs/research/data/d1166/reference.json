@@ -1,0 +1,16 @@
+{
+  "date": "2026-10-23",
+  "base_commit": "f27dba5a46eb92cd26d3664c5358b234f69e2ad0",
+  "chrome": "Google Chrome 156.0.8078.48",
+  "prior_primary": 48,
+  "prior_manual": 7,
+  "prior_primary_records_unchanged": true,
+  "prior_manual_records_unchanged": true,
+  "source_sha256": "355a48cbe01b260ec5523163f96f5b60b23a4393ae68c0aae8994b91c91bf966",
+  "manual_source_sha256": "59d325a7ddf0625be54bfdfc6a3f003e5c5d1c6ff0495d49be4aaedf201bf3ad",
+  "normalizer_sha256": "41092d4101cda6f089012ded285f91bb465ae6f00eaf483066d177fa814667d6",
+  "supplement_source_sha256": "211854ce1823992fc71cb28e0f82aded717a4fb13e90cd141859782ee08eb43e",
+  "degenerate_source_sha256": "758fc0b11f7e4d4eeeeeaf2add3037c184794141465b833840d19f0eee7ed85c",
+  "degenerate_oracle_sha256": "dbb0f5b33204e0325a4075d6ea7d15573ca4b708f656b38374d71222b9f59170",
+  "prior_contracts_unchanged": true
+}

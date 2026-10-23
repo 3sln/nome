@@ -1,0 +1,6 @@
+    svg-mask: degenerate object bounds ignore the mask effect
+      want "false"
+      got  "true"
+  engine: 0 of 1 (0.0%)
+exit status 1
+Error while executing task: engine

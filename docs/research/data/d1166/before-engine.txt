@@ -1,0 +1,38 @@
+    svg-mask: default luminance
+      want "true"
+      got  "false"
+    svg-mask: alpha ignores black
+      want "true"
+      got  "false"
+    svg-mask: CSS alpha wins presentation
+      want "true"
+      got  "false"
+    svg-mask: object content units
+      want "true"
+      got  "false"
+    svg-mask: user region units
+      want "true"
+      got  "false"
+    svg-mask: mask nests inside clip and opacity
+      want "2"
+      got  "1"
+    svg-mask: CSS green becomes gray 182 of 255
+      want "true"
+      got  "false"
+    svg-mask: mask-mode overrides source type
+      want "true"
+      got  "false"
+    svg-mask: root masks its complete vector occurrence
+      want "true"
+      got  "false"
+    svg-mask: container object bounds retain mask paint
+      want "true"
+      got  "false"
+    svg-mask: luminance raster gray planes logo.png
+      want "true"
+      got  "false"
+    svg-mask: luminance raster gray planes webp/lossless.webp
+      want "true"
+      got  "false"
+  engine: 6 of 18 (33.3%)
+exit status 1

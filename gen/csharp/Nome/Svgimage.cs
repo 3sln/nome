@@ -188,7 +188,16 @@ public static class Svgimage {
             nome.Port.BytesPush(raw, nome.Port.CellsAt(source, at + 5 + i));
             i += 1;
         }
-        Imagecodec.IcImageRow(nome.Port.BytesBlob(kind), nome.Port.BytesBlob(raw), nome.Port.BytesBlob(nome.Port.NewBytes()), decoded, row);
+        if ((Displaylist.DlOp(source, at) == 34) || (Displaylist.DlOp(source, at) == 35)) {
+            nome.Port.Bytes converted = nome.Port.NewBytes();
+            byte[] original = nome.Port.BytesBlob(raw);
+            if (Svgmask.SmImage(original, Displaylist.DlOp(source, at) - 34, converted) == 0) {
+                return -1;
+            }
+            Imagecodec.IcImageRow(nome.Port.BytesBlob(kind), nome.Port.BytesBlob(converted), nome.Port.BytesBlob(nome.Port.NewBytes()), decoded, row);
+        } else {
+            Imagecodec.IcImageRow(nome.Port.BytesBlob(kind), nome.Port.BytesBlob(raw), nome.Port.BytesBlob(nome.Port.NewBytes()), decoded, row);
+        }
         if ((nome.Port.CellsAt(row, 2) <= 0) || (nome.Port.CellsAt(row, 3) <= 0)) {
             return -1;
         }
@@ -296,22 +305,29 @@ public static class Svgimage {
                 nome.Port.CellsPush(@out, 0);
                 at = cursor;
             }
-            if (Displaylist.DlOp(source, at) == 20) {
+            if ((Displaylist.DlOp(source, at) == 20) || (Displaylist.DlOp(source, at) == 33)) {
                 nome.Port.Cells mask = nome.Port.NewCells();
                 nome.Port.Cells child = nome.Port.NewCells();
                 nome.Port.Cells resolvedMask = nome.Port.NewCells();
                 nome.Port.Cells resolvedChild = nome.Port.NewCells();
                 nome.Port.Cells maskBounds = nome.Port.NewCells();
                 nome.Port.Cells childBounds = nome.Port.NewCells();
+                int header = 3;
+                int mode = 1;
                 int maskCount = Displaylist.DlArg(source, at, 2);
                 int total = Displaylist.DlLen(source, at);
                 int mw = Displaylist.DlArg(source, at, 0);
                 int mh = Displaylist.DlArg(source, at, 1);
-                if ((maskCount < 0) || (maskCount > (total - 3))) {
+                if (Displaylist.DlOp(source, at) == 33) {
+                    header = 4;
+                    mode = Displaylist.DlArg(source, at, 2);
+                    maskCount = Displaylist.DlArg(source, at, 3);
+                }
+                if ((maskCount < 0) || (maskCount > (total - header))) {
                     return 0;
                 }
-                Svgasset.SaCopy(source, at + 5, maskCount, mask);
-                Svgasset.SaCopy(source, at + 5 + maskCount, total - 3 - maskCount, child);
+                Svgasset.SaCopy(source, at + 2 + header, maskCount, mask);
+                Svgasset.SaCopy(source, at + 2 + header + maskCount, total - header - maskCount, child);
                 if (Svgpaintbounds.SbPaintBounds(mask, mw, mh, maskBounds) == 0) {
                     return 0;
                 }
@@ -330,11 +346,18 @@ public static class Svgimage {
                     return 0;
                 }
                 nome.Port.CellsPush(@out, 21);
-                nome.Port.CellsPush(@out, 4);
+                if (header == 4) {
+                    nome.Port.CellsPush(@out, 5);
+                } else {
+                    nome.Port.CellsPush(@out, 4);
+                }
                 nome.Port.CellsPush(@out, childId);
                 nome.Port.CellsPush(@out, maskId);
                 nome.Port.CellsPush(@out, mw);
                 nome.Port.CellsPush(@out, mh);
+                if (header == 4) {
+                    nome.Port.CellsPush(@out, mode);
+                }
             }
             if (Displaylist.DlOp(source, at) == 30) {
                 int record = at + 4 + Displaylist.DlArg(source, at, 1);
@@ -363,7 +386,7 @@ public static class Svgimage {
                 nome.Port.CellsPush(@out, id);
                 Svgasset.SaCopy(source, record + 11 + count, patternEnd - (record + 11 + count), @out);
             }
-            if (Displaylist.DlOp(source, at) == Displaylist.DlEmbeddedImage()) {
+            if (((Displaylist.DlOp(source, at) == 34) || (Displaylist.DlOp(source, at) == 35)) || (Displaylist.DlOp(source, at) == Displaylist.DlEmbeddedImage())) {
                 int raster = SiRaster(source, at, data, rows);
                 if (raster >= 0) {
                     Displaylist.DlPutImage(@out, raster, 0, 0, Displaylist.DlArg(source, at, 0), Displaylist.DlArg(source, at, 1));
@@ -386,7 +409,7 @@ public static class Svgimage {
                 }
                 int id = SiSymbol(resolved, w, h, bounds, data, rows);
                 Displaylist.DlPutImage(@out, id, 0, 0, w, h);
-            } else if (((Displaylist.DlOp(source, at) != 30) && ((Displaylist.DlOp(source, at) != 23) && (Displaylist.DlOp(source, at) != 24))) && ((Displaylist.DlOp(source, at) != 8) && ((Displaylist.DlOp(source, at) != 20) && (Displaylist.DlOp(source, at) != Displaylist.DlEmbeddedImage())))) {
+            } else if (((Displaylist.DlOp(source, at) != 30) && ((Displaylist.DlOp(source, at) != 23) && (Displaylist.DlOp(source, at) != 24))) && (((Displaylist.DlOp(source, at) != 34) && (Displaylist.DlOp(source, at) != 35)) && ((Displaylist.DlOp(source, at) != 33) && ((Displaylist.DlOp(source, at) != 8) && ((Displaylist.DlOp(source, at) != 20) && (Displaylist.DlOp(source, at) != Displaylist.DlEmbeddedImage())))))) {
                 int next = Displaylist.DlNext(source, at);
                 Svgasset.SaCopy(source, at, next - at, @out);
             }

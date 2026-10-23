@@ -1,0 +1,63 @@
+[
+  {
+    "name": "mask-type",
+    "path": "kin/svgpaint.kin",
+    "before": "(set mode (cells-at parent 51))",
+    "mutant": "(set mode 1)",
+    "gate": [
+      "engine",
+      "svg-mask",
+      "-v"
+    ],
+    "exit": 1,
+    "seconds": 44.96576870791614,
+    "assertion_red": true,
+    "restored_sha256": "54bc1d7d2ed2e1aa674082443e71acfe65b2cbc95146d86cc42ea8323f7adef1",
+    "tail": "    svg-mask: default luminance\n      want \"true\"\n      got  \"false\"\n    svg-mask: object content units\n      want \"true\"\n      got  \"false\"\n    svg-mask: user region units\n      want \"true\"\n      got  \"false\"\n    svg-mask: CSS green becomes gray 182 of 255\n      want \"true\"\n      got  \"false\"\n    svg-mask: root masks its complete vector occurrence\n      want \"true\"\n      got  \"false\"\n    svg-mask: luminance raster gray planes logo.png\n      want \"true\"\n      got  \"false\"\n    svg-mask: luminance raster gray planes webp/lossless.webp\n      want \"true\"\n      got  \"false\"\n  engine: 11 of 18 (61.1%)\nexit status 1\nError while executing task: engine\n"
+  },
+  {
+    "name": "object-origin",
+    "path": "kin/svgmask.kin",
+    "before": "(sv-matrix matrix sx 0 0 sy (cells-at box 0) (cells-at box 1))",
+    "mutant": "(sv-matrix matrix sx 0 0 sy 0 (cells-at box 1))",
+    "gate": [
+      "unit",
+      "go"
+    ],
+    "exit": 1,
+    "seconds": 39.228308165911585,
+    "assertion_red": true,
+    "restored_sha256": "0f933aba3fd542232d1aa5babd436a3abdff069521122058ca1a4c21d8d64f99",
+    "tail": "  FAIL go\n    --- PASS: TestMaskModeOverridesType (0.00s)\n    === RUN   TestMaskMissingResourceIsTransparent\n    --- PASS: TestMaskMissingResourceIsTransparent (0.00s)\n    === RUN   TestMaskRegionAndContentUnitsAreIndependent\n        assert.go:43: content x origin10\n                  want 10240\n                  got  0\n    --- FAIL: TestMaskRegionAndContentUnitsAreIndependent (0.00s)\n    === RUN   TestMaskCycleTerminatesWithTransparentInnerMask\n    --- PASS: TestMaskCycleTerminatesWithTransparentInnerMask (0.00s)\n    === RUN   TestMaskLinearRgbGrayMidpoint\n    --- PASS: TestMaskLinearRgbGrayMidpoint (0.00s)\n    === RUN   TestMaskPngConvertsStraightRgbAndRetainsAlpha\n    --- PASS: TestMaskPngConvertsStraightRgbAndRetainsAlpha (0.00s)\n    === RUN   TestMaskNormalizedCirclesSurviveBoundingBoxEnlargement\n    --- PASS: TestMaskNormalizedCirclesSurviveBoundingBoxEnlargement (0.00s)\n    === RUN   TestMaskExternalFragmentCannotAliasLocalId\n    --- PASS: TestMaskExternalFragmentCannotAliasLocalId (0.00s)\n    === RUN   TestMaskDegenerateObjectGeometryIgnoresNormalizedEffect\n    --- PASS: TestMaskDegenerateObjectGeometryIgnoresNormalizedEffect (0.00s)\n    FAIL\n    FAIL\tnome/svgmasktest\t1.008s\n    === RUN   TestSvgMarkerNormalizedThreeFourFive\n    --- PASS: TestSvgMarkerNormalizedThreeFourFive (0.00s)\n    === RUN   TestSvgMarkerMidBisectsNormalizedDirections\n    --- PASS: TestSvgMarkerMidBisectsNormalizedDirections (0.00s)\n    === RUN   TestSvgMarkerBisectorWrapsNegativeX\n    --- PASS: TestSvgMarkerBisectorWrapsNegativeX (0.00s)\n    === RUN   TestSvgMarkerHalfTurnIsPositive\n    --- PASS: TestSvgMarkerHalfTurnIsPositive (0.00s)\n    --\n    === RUN   TestEmptyText\n    --- PASS: TestEmptyText (0.00s)\n    PASS\n    ok  \tnome/wordstest\t(cached)\n    FAIL\nError while executing task: unit\n"
+  },
+  {
+    "name": "luminance-weights",
+    "path": "kin/svgmask.kin",
+    "before": "(ma-luminance-of r g b)",
+    "mutant": "(ma-luminance-of g r b)",
+    "gate": [
+      "unit",
+      "go"
+    ],
+    "exit": 1,
+    "seconds": 39.78598349983804,
+    "assertion_red": true,
+    "restored_sha256": "0f933aba3fd542232d1aa5babd436a3abdff069521122058ca1a4c21d8d64f99",
+    "tail": "  FAIL go\n    --- PASS: TestSvgExternalInstancesInheritResolvedDashes (0.00s)\n    PASS\n    ok  \tnome/svginstancetest\t0.847s\n    === RUN   TestMaskCssRedIsNotPdfRgbLuminosity\n        assert.go:43: round(255*.2126)=54, not PDF red77\n                  want -13224394\n                  got  -4802890\n    --- FAIL: TestMaskCssRedIsNotPdfRgbLuminosity (0.00s)\n    === RUN   TestMaskCssGreenIsNotPdfRgbLuminosity\n        assert.go:43: round(255*.7152)=182, not PDF green150\n                  want -4802890\n                  got  -13224394\n    --- FAIL: TestMaskCssGreenIsNotPdfRgbLuminosity (0.00s)\n    === RUN   TestMaskCssBlueIsNotPdfRgbLuminosity\n    --- PASS: TestMaskCssBlueIsNotPdfRgbLuminosity (0.00s)\n    === RUN   TestMaskWhiteAndBlackAreFixed\n    --- PASS: TestMaskWhiteAndBlackAreFixed (0.00s)\n    === RUN   TestMaskGrayPreservesIntrinsicAlpha\n        assert.go:43: 0x80ff0000 retains alpha0x80\n                  want -2143930826\n                  got  -2135509322\n    --- FAIL: TestMaskGrayPreservesIntrinsicAlpha (0.00s)\n    === RUN   TestMaskTypeInitialIsLuminance\n    --- PASS: TestMaskTypeInitialIsLuminance (0.00s)\n    === RUN   TestMaskModeOverridesType\n    --- PASS: TestMaskModeOverridesType (0.00s)\n    === RUN   TestMaskMissingResourceIsTransparent\n    --- PASS: TestMaskMissingResourceIsTransparent (0.00s)\n    === RUN   TestMaskRegionAndContentUnitsAreIndependent\n    --- PASS: TestMaskRegionAndContentUnitsAreIndependent (0.00s)\n    --\n    --- PASS: TestMaskCycleTerminatesWithTransparentInnerMask (0.00s)\n    === RUN   TestMaskLinearRgbGrayMidpoint\n    --- PASS: TestMaskLinearRgbGrayMidpoint (0.00s)\n    === RUN   TestMaskPngConvertsStraightRgbAndRetainsAlpha\n        assert.go:43: CSS red luminance\n                  want 54\n                  got  182\n        assert.go:43: CSS green luminance\n                  want 182\n                  got  54\n    --- FAIL: TestMaskPngConvertsStraightRgbAndRetainsAlpha (0.00s)\n    === RUN   TestMaskNormalizedCirclesSurviveBoundingBoxEnlargement\n    --- PASS: TestMaskNormalizedCirclesSurviveBoundingBoxEnlargement (0.00s)\n    === RUN   TestMaskExternalFragmentCannotAliasLocalId\n    --- PASS: TestMaskExternalFragmentCannotAliasLocalId (0.00s)\n    === RUN   TestMaskDegenerateObjectGeometryIgnoresNormalizedEffect\n    --- PASS: TestMaskDegenerateObjectGeometryIgnoresNormalizedEffect (0.00s)\n    FAIL\n    FAIL\tnome/svgmasktest\t0.987s\n    === RUN   TestSvgMarkerNormalizedThreeFourFive\n    --- PASS: TestSvgMarkerNormalizedThreeFourFive (0.00s)\n    === RUN   TestSvgMarkerMidBisectsNormalizedDirections\n    --- PASS: TestSvgMarkerMidBisectsNormalizedDirections (0.00s)\n    === RUN   TestSvgMarkerBisectorWrapsNegativeX\n    --- PASS: TestSvgMarkerBisectorWrapsNegativeX (0.00s)\n    === RUN   TestSvgMarkerHalfTurnIsPositive\n    --- PASS: TestSvgMarkerHalfTurnIsPositive (0.00s)\n    --\n    === RUN   TestEmptyText\n    --- PASS: TestEmptyText (0.00s)\n    PASS\n    ok  \tnome/wordstest\t(cached)\n    FAIL\nError while executing task: unit\n"
+  },
+  {
+    "name": "degenerate-object",
+    "path": "kin/svgmask.kin",
+    "before": "(do (if (or (<= bw 0) (<= bh 0)) (return 2))\n     (set x",
+    "mutant": "(do (if (or (<= bw 0) (<= bh 0)) (return 0))\n     (set x",
+    "gate": [
+      "unit",
+      "go"
+    ],
+    "exit": 1,
+    "seconds": 40.0329881249927,
+    "assertion_red": true,
+    "restored_sha256": "0f933aba3fd542232d1aa5babd436a3abdff069521122058ca1a4c21d8d64f99",
+    "tail": "  FAIL go\n    --- PASS: TestMaskNormalizedCirclesSurviveBoundingBoxEnlargement (0.00s)\n    === RUN   TestMaskExternalFragmentCannotAliasLocalId\n    --- PASS: TestMaskExternalFragmentCannotAliasLocalId (0.00s)\n    === RUN   TestMaskDegenerateObjectGeometryIgnoresNormalizedEffect\n        assert.go:43: zero-height object ignores normalized region\n                  want 2\n                  got  0\n        assert.go:43: no mask is applied\n                  want -1\n                  got  41\n        assert.go:105: visible stroke remains\n                  does not hold\n    --- FAIL: TestMaskDegenerateObjectGeometryIgnoresNormalizedEffect (0.00s)\n    FAIL\n    FAIL\tnome/svgmasktest\t1.005s\n    === RUN   TestSvgMarkerNormalizedThreeFourFive\n    --- PASS: TestSvgMarkerNormalizedThreeFourFive (0.00s)\n    === RUN   TestSvgMarkerMidBisectsNormalizedDirections\n    --- PASS: TestSvgMarkerMidBisectsNormalizedDirections (0.00s)\n    === RUN   TestSvgMarkerBisectorWrapsNegativeX\n    --- PASS: TestSvgMarkerBisectorWrapsNegativeX (0.00s)\n    === RUN   TestSvgMarkerHalfTurnIsPositive\n    --- PASS: TestSvgMarkerHalfTurnIsPositive (0.00s)\n    --\n    === RUN   TestEmptyText\n    --- PASS: TestEmptyText (0.00s)\n    PASS\n    ok  \tnome/wordstest\t(cached)\n    FAIL\nError while executing task: unit\n"
+  }
+]

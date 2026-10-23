@@ -80,6 +80,9 @@ func ShSheet(nodes *port.Cells, attrs *port.Cells, text *port.Cells, out *port.C
 				if p == 41 {
 					word = svgdata.SnWhiteSpace()
 				}
+				if p == 50 {
+					word = svgdata.SnMask()
+				}
 				var found int32 = svgdata.SdAttr(nodes, attrs, text, el, word, 0, value)
 				if found == 1 {
 					if svgstyle.SsDecode(port.BytesBlob(value), decodedProp, 0, port.NewCells()) != vectorpath.VpError() {

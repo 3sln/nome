@@ -137,17 +137,22 @@ public static class Svgpaintbounds {
                     return 0;
                 }
             }
-            if (op == 20) {
+            if ((op == 20) || (op == 33)) {
                 nome.Port.Cells content = nome.Port.NewCells();
                 nome.Port.Cells localBounds = nome.Port.NewCells();
                 nome.Port.Cells pathBounds = nome.Port.NewCells();
+                int header = 3;
                 int maskCount = Displaylist.DlArg(tape, at, 2);
                 int total = Displaylist.DlLen(tape, at);
                 int field = 0;
-                if ((maskCount < 0) || (maskCount > (total - 3))) {
+                if (op == 33) {
+                    header = 4;
+                    maskCount = Displaylist.DlArg(tape, at, 3);
+                }
+                if ((maskCount < 0) || (maskCount > (total - header))) {
                     return 0;
                 }
-                Svgasset.SaCopy(tape, at + 5 + maskCount, total - 3 - maskCount, content);
+                Svgasset.SaCopy(tape, at + 2 + header + maskCount, total - header - maskCount, content);
                 if (SbPaintBounds(content, Displaylist.DlArg(tape, at, 0), Displaylist.DlArg(tape, at, 1), localBounds) == 0) {
                     return 0;
                 }
@@ -159,7 +164,7 @@ public static class Svgpaintbounds {
                     return 0;
                 }
             }
-            if (op == Displaylist.DlEmbeddedImage()) {
+            if (((op == 34) || (op == 35)) || (op == Displaylist.DlEmbeddedImage())) {
                 nome.Port.Cells rect = nome.Port.NewCells();
                 nome.Port.CellsPush(rect, 0);
                 nome.Port.CellsPush(rect, 0);

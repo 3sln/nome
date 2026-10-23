@@ -188,7 +188,16 @@ public final class Svgimage {
             nome.Port.bytesPush(raw, nome.Port.cellsAt(source, at + 5 + i));
             i += 1;
         }
-        Imagecodec.icImageRow(nome.Port.bytesBlob(kind), nome.Port.bytesBlob(raw), nome.Port.bytesBlob(nome.Port.newBytes()), decoded, row);
+        if ((Displaylist.dlOp(source, at) == 34) || (Displaylist.dlOp(source, at) == 35)) {
+            nome.Port.Bytes converted = nome.Port.newBytes();
+            byte[] original = nome.Port.bytesBlob(raw);
+            if (Svgmask.smImage(original, Displaylist.dlOp(source, at) - 34, converted) == 0) {
+                return -1;
+            }
+            Imagecodec.icImageRow(nome.Port.bytesBlob(kind), nome.Port.bytesBlob(converted), nome.Port.bytesBlob(nome.Port.newBytes()), decoded, row);
+        } else {
+            Imagecodec.icImageRow(nome.Port.bytesBlob(kind), nome.Port.bytesBlob(raw), nome.Port.bytesBlob(nome.Port.newBytes()), decoded, row);
+        }
         if ((nome.Port.cellsAt(row, 2) <= 0) || (nome.Port.cellsAt(row, 3) <= 0)) {
             return -1;
         }
@@ -296,22 +305,29 @@ public final class Svgimage {
                 nome.Port.cellsPush(out, 0);
                 at = cursor;
             }
-            if (Displaylist.dlOp(source, at) == 20) {
+            if ((Displaylist.dlOp(source, at) == 20) || (Displaylist.dlOp(source, at) == 33)) {
                 nome.Port.Cells mask = nome.Port.newCells();
                 nome.Port.Cells child = nome.Port.newCells();
                 nome.Port.Cells resolvedMask = nome.Port.newCells();
                 nome.Port.Cells resolvedChild = nome.Port.newCells();
                 nome.Port.Cells maskBounds = nome.Port.newCells();
                 nome.Port.Cells childBounds = nome.Port.newCells();
+                int header = 3;
+                int mode = 1;
                 int maskCount = Displaylist.dlArg(source, at, 2);
                 int total = Displaylist.dlLen(source, at);
                 int mw = Displaylist.dlArg(source, at, 0);
                 int mh = Displaylist.dlArg(source, at, 1);
-                if ((maskCount < 0) || (maskCount > (total - 3))) {
+                if (Displaylist.dlOp(source, at) == 33) {
+                    header = 4;
+                    mode = Displaylist.dlArg(source, at, 2);
+                    maskCount = Displaylist.dlArg(source, at, 3);
+                }
+                if ((maskCount < 0) || (maskCount > (total - header))) {
                     return 0;
                 }
-                Svgasset.saCopy(source, at + 5, maskCount, mask);
-                Svgasset.saCopy(source, at + 5 + maskCount, total - 3 - maskCount, child);
+                Svgasset.saCopy(source, at + 2 + header, maskCount, mask);
+                Svgasset.saCopy(source, at + 2 + header + maskCount, total - header - maskCount, child);
                 if (Svgpaintbounds.sbPaintBounds(mask, mw, mh, maskBounds) == 0) {
                     return 0;
                 }
@@ -330,11 +346,18 @@ public final class Svgimage {
                     return 0;
                 }
                 nome.Port.cellsPush(out, 21);
-                nome.Port.cellsPush(out, 4);
+                if (header == 4) {
+                    nome.Port.cellsPush(out, 5);
+                } else {
+                    nome.Port.cellsPush(out, 4);
+                }
                 nome.Port.cellsPush(out, childId);
                 nome.Port.cellsPush(out, maskId);
                 nome.Port.cellsPush(out, mw);
                 nome.Port.cellsPush(out, mh);
+                if (header == 4) {
+                    nome.Port.cellsPush(out, mode);
+                }
             }
             if (Displaylist.dlOp(source, at) == 30) {
                 int record = at + 4 + Displaylist.dlArg(source, at, 1);
@@ -363,7 +386,7 @@ public final class Svgimage {
                 nome.Port.cellsPush(out, id);
                 Svgasset.saCopy(source, record + 11 + count, patternEnd - (record + 11 + count), out);
             }
-            if (Displaylist.dlOp(source, at) == Displaylist.dlEmbeddedImage()) {
+            if (((Displaylist.dlOp(source, at) == 34) || (Displaylist.dlOp(source, at) == 35)) || (Displaylist.dlOp(source, at) == Displaylist.dlEmbeddedImage())) {
                 int raster = siRaster(source, at, data, rows);
                 if (raster >= 0) {
                     Displaylist.dlPutImage(out, raster, 0, 0, Displaylist.dlArg(source, at, 0), Displaylist.dlArg(source, at, 1));
@@ -386,7 +409,7 @@ public final class Svgimage {
                 }
                 int id = siSymbol(resolved, w, h, bounds, data, rows);
                 Displaylist.dlPutImage(out, id, 0, 0, w, h);
-            } else if (((Displaylist.dlOp(source, at) != 30) && ((Displaylist.dlOp(source, at) != 23) && (Displaylist.dlOp(source, at) != 24))) && ((Displaylist.dlOp(source, at) != 8) && ((Displaylist.dlOp(source, at) != 20) && (Displaylist.dlOp(source, at) != Displaylist.dlEmbeddedImage())))) {
+            } else if (((Displaylist.dlOp(source, at) != 30) && ((Displaylist.dlOp(source, at) != 23) && (Displaylist.dlOp(source, at) != 24))) && (((Displaylist.dlOp(source, at) != 34) && (Displaylist.dlOp(source, at) != 35)) && ((Displaylist.dlOp(source, at) != 33) && ((Displaylist.dlOp(source, at) != 8) && ((Displaylist.dlOp(source, at) != 20) && (Displaylist.dlOp(source, at) != Displaylist.dlEmbeddedImage())))))) {
                 int next = Displaylist.dlNext(source, at);
                 Svgasset.saCopy(source, at, next - at, out);
             }

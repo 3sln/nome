@@ -145,17 +145,22 @@ func SbPaintBounds(tape *port.Cells, w int32, h int32, out *port.Cells) int32 {
 				return 0
 			}
 		}
-		if op == 20 {
+		if (op == 20) || (op == 33) {
 			var content *port.Cells = port.NewCells()
 			var localBounds *port.Cells = port.NewCells()
 			var pathBounds *port.Cells = port.NewCells()
+			var header int32 = 3
 			var maskCount int32 = displaylist.DlArg(tape, at, 2)
 			var total int32 = displaylist.DlLen(tape, at)
 			var field int32 = 0
-			if (maskCount < 0) || (maskCount > (total - 3)) {
+			if op == 33 {
+				header = 4
+				maskCount = displaylist.DlArg(tape, at, 3)
+			}
+			if (maskCount < 0) || (maskCount > (total - header)) {
 				return 0
 			}
-			svgasset.SaCopy(tape, at+5+maskCount, total-3-maskCount, content)
+			svgasset.SaCopy(tape, at+2+header+maskCount, total-header-maskCount, content)
 			if SbPaintBounds(content, displaylist.DlArg(tape, at, 0), displaylist.DlArg(tape, at, 1), localBounds) == 0 {
 				return 0
 			}
@@ -167,7 +172,7 @@ func SbPaintBounds(tape *port.Cells, w int32, h int32, out *port.Cells) int32 {
 				return 0
 			}
 		}
-		if op == displaylist.DlEmbeddedImage() {
+		if ((op == 34) || (op == 35)) || (op == displaylist.DlEmbeddedImage()) {
 			var rect *port.Cells = port.NewCells()
 			port.CellsPush(rect, 0)
 			port.CellsPush(rect, 0)

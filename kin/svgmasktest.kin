@@ -1,0 +1,105 @@
+(ns nome.svgmasktest
+ (:require [nome.lang :refer [I32 Cells Bytes new-cells new-bytes bytes-push bytes-blob]]
+           [nome.port :refer [cells-at cells-len cells-push]]
+           [nome.test :refer [deftest assert-eq assert-that text-blob]]
+           [nome.svgasset :refer [sa-read sa-unpack sa-copy]]
+           [nome.svgpaint :refer [sg-paint]]
+           [nome.svgmask :refer [sm-gray sm-gray-range sm-region sm-image]]
+           [nome.svgstyle :refer [ss-decode ss-default]]
+           [nome.pngread :refer [pr-read pr-ok pr-sample pr-alpha]]
+           [nome.displaylist :refer [dl-op dl-next dl-arg dl-len]]
+           [kin.lang :refer [defn defdata return let set while if do + - * rem quot < > >= == !=]]))
+(deftest test-mask-css-red-is-not-pdf-rgb-luminosity
+ (assert-eq (sm-gray -65536 0) -13224394 "round(255*.2126)=54, not PDF red77"))
+(deftest test-mask-css-green-is-not-pdf-rgb-luminosity
+ (assert-eq (sm-gray -16711936 0) -4802890 "round(255*.7152)=182, not PDF green150"))
+(deftest test-mask-css-blue-is-not-pdf-rgb-luminosity
+ (assert-eq (sm-gray -16776961 0) -15592942 "round(255*.0722)=18, not PDF blue28"))
+(deftest test-mask-white-and-black-are-fixed
+ (assert-eq (sm-gray -1 0) -1 "white weights sum to one")
+ (assert-eq (sm-gray -16777216 0) -16777216 "black is zero"))
+(deftest test-mask-gray-preserves-intrinsic-alpha
+ (assert-eq (sm-gray -2130771968 0) -2143930826 "0x80ff0000 retains alpha0x80"))
+(deftest test-mask-type-initial-is-luminance
+ (assert-eq (ss-default 51) 0 "mask-type initial luminance"))
+(deftest test-mask-mode-overrides-type
+ (assert-eq (ss-decode (text-blob "alpha") 52 0 (new-cells)) 1 "explicit alpha")
+ (assert-eq (ss-decode (text-blob "luminance") 52 1 (new-cells)) 0 "explicit luminance")
+ (assert-eq (ss-default 52) 2 "match-source consults resource"))
+(defn ^I32 mt-find [^Cells tape ^I32 op]
+ (let [^:mut ^I32 at 0]
+  (while (< at (cells-len tape)) (do (if (== (dl-op tape at) op) (return at)) (set at (dl-next tape at))))) (return -1))
+(deftest test-mask-missing-resource-is-transparent
+ (let [^Cells asset (new-cells) ^Cells tape (new-cells)]
+  (sa-read (text-blob "<svg xmlns='http://www.w3.org/2000/svg'><rect width='80' height='40' mask='url(#missing)'/></svg>") asset)
+  (assert-eq (sg-paint asset 6400 3200 tape) 1 "invalid reference remains admitted transparent paint")
+  (let [^I32 mask (mt-find tape 33)]
+   (assert-that (>= mask 0) "mask command")
+   (if (>= mask 0) (assert-eq (dl-arg tape mask 3) 0 "no mask paints transparent black")))))
+(deftest test-mask-region-and-content-units-are-independent
+ (let [^Cells asset (new-cells) ^Cells nodes (new-cells) ^Cells attrs (new-cells) ^Cells text (new-cells) ^Cells styles (new-cells) ^Cells values (new-cells)
+       ^Cells box (new-cells) ^Cells region (new-cells) ^Cells matrix (new-cells)]
+  (sa-read (text-blob "<svg xmlns='http://www.w3.org/2000/svg'><mask maskUnits='userSpaceOnUse' maskContentUnits='objectBoundingBox' x='5' y='8' width='90' height='70'/></svg>") asset)
+  (sa-unpack asset nodes attrs text styles values)
+  (cells-push box 10240) (cells-push box 20480) (cells-push box 92160) (cells-push box 61440)
+  (assert-eq (sm-region nodes attrs text 2 204800 102400 box region matrix) 1 "independent coordinate systems")
+  (assert-eq (cells-at region 0) 5120 "region user x")
+  (assert-eq (cells-at region 2) 92160 "region user width")
+  (assert-eq (cells-at matrix 0) 5242880 "content x scale80")
+  (assert-eq (cells-at matrix 3) 2621440 "content y scale40")
+  (assert-eq (cells-at matrix 4) 10240 "content x origin10")
+  (assert-eq (cells-at matrix 5) 20480 "content y origin20")))
+(deftest test-mask-cycle-terminates-with-transparent-inner-mask
+ (let [^Cells asset (new-cells) ^Cells tape (new-cells) ^Cells outer (new-cells)]
+  (sa-read (text-blob "<svg xmlns='http://www.w3.org/2000/svg'><defs><mask id='m'><rect width='80' height='40' mask='url(#m)'/></mask></defs><rect width='80' height='40' mask='url(#m)'/></svg>") asset)
+  (assert-eq (sg-paint asset 6400 3200 tape) 1 "branch-local stack terminates mask cycles")
+  (let [^I32 mask (mt-find tape 33)]
+   (assert-that (>= mask 0) "outer mask")
+   (if (>= mask 0) (let [^I32 count (dl-arg tape mask 3)] (sa-copy tape (+ mask 6) count outer)
+    (let [^I32 inner (mt-find outer 33)]
+     (assert-that (>= inner 0) "cycle becomes nested empty mask")
+     (if (>= inner 0) (assert-eq (dl-arg outer inner 3) 0 "cycle paints no mask coverage"))))))))
+(deftest test-mask-linear-rgb-gray-midpoint
+ (assert-eq (sm-gray -8355712 1) -13158601 "sRGB128 decodes to linear55, with documented paint-level approximation"))
+
+(defdata mt-png :emitter kin.lang/flat-array :data [137 80 78 71 13 10 26 10 0 0 0 13 73 72 68 82 0 0 0 3 0 0 0 1 8 6 0 0 0 27 224 20 180 0 0 0 18 73 68 65 84 120 156 99 248 207 192 240 31 12 25 254 55 0 0 35 106 5 124 2 205 207 108 0 0 0 0 73 69 78 68 174 66 96 130] :accessors {^I32 mt-byte [^I32 ignored ^I32 at]})
+(deftest test-mask-png-converts-straight-rgb-and-retains-alpha
+ (let [^Bytes encoded (new-bytes) ^Bytes gray (new-bytes) ^Cells raw (new-cells) ^:mut ^I32 i 0]
+  (while (< i 75) (do (bytes-push encoded (mt-byte 0 i)) (set i (+ i 1))))
+  (assert-eq (sm-image (bytes-blob encoded) 0 gray) 1 "three-pixel original raster is decoded")
+  (assert-eq (pr-read (bytes-blob gray) raw (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells)) (pr-ok) "valid PNG")
+  (assert-eq (pr-sample (bytes-blob gray) raw 0 0 0) 54 "CSS red luminance")
+  (assert-eq (pr-sample (bytes-blob gray) raw 1 0 1) 182 "CSS green luminance")
+  (assert-eq (pr-sample (bytes-blob gray) raw 2 0 2) 18 "CSS blue luminance")
+  (assert-eq (pr-alpha (bytes-blob gray) raw 2 0) 128 "original alpha remains independent")))
+
+(deftest test-mask-normalized-circles-survive-bounding-box-enlargement
+ (let [^Cells asset (new-cells) ^Cells tape (new-cells) ^Cells mask-tape (new-cells)]
+  (sa-read (text-blob "<svg xmlns='http://www.w3.org/2000/svg'><defs><mask id='m' maskContentUnits='objectBoundingBox'><rect width='1' height='1' fill='white'/><circle cx='.5' cy='.5' r='.25' fill='black'/></mask></defs><g mask='url(#m)'><rect x='8' y='8' width='176' height='84'/></g></svg>") asset)
+  (assert-eq (sg-paint asset 36864 25600 tape) 1 "normalized mask admitted")
+  (let [^I32 at (mt-find tape 33)]
+   (assert-that (>= at 0) "mask occurrence")
+   (if (>= at 0)
+    (let [^I32 count (dl-arg tape at 3) ^:mut ^I32 cursor 0 ^:mut ^I32 fills 0]
+     (sa-copy tape (+ at 6) count mask-tape)
+     (while (< cursor (cells-len mask-tape)) (do (if (== (dl-op mask-tape cursor) 10) (set fills (+ fills 1))) (set cursor (dl-next mask-tape cursor))))
+     (assert-eq fills 2 "black circle must cut a hole in the white rectangle"))))))
+(deftest test-mask-external-fragment-cannot-alias-local-id
+ (let [^Cells asset (new-cells) ^Cells tape (new-cells)]
+  (sa-read (text-blob "<svg xmlns='http://www.w3.org/2000/svg'><defs><mask id='m'><rect width='80' height='40' fill='white'/></mask></defs><rect width='80' height='40' mask='url(other.svg#m)'/></svg>") asset)
+  (assert-eq (sg-paint asset 6400 3200 tape) 1 "unsupported external source stays transparent")
+  (let [^I32 at (mt-find tape 33)] (assert-that (>= at 0) "mask command")
+   (if (>= at 0) (assert-eq (dl-arg tape at 3) 0 "same local ID is never used")))))
+
+(deftest test-mask-degenerate-object-geometry-ignores-normalized-effect
+ (let [^Cells asset (new-cells) ^Cells nodes (new-cells) ^Cells attrs (new-cells) ^Cells text (new-cells)
+       ^Cells box (new-cells) ^Cells tape (new-cells)]
+  (sa-read (text-blob "<svg xmlns='http://www.w3.org/2000/svg'><mask id='a'/><mask id='b' maskUnits='userSpaceOnUse' maskContentUnits='objectBoundingBox' width='100' height='80'/></svg>") asset)
+  (sa-unpack asset nodes attrs text (new-cells) (new-cells))
+  (cells-push box 10240) (cells-push box 51200) (cells-push box 194560) (cells-push box 51200)
+  (assert-eq (sm-region nodes attrs text 2 204800 102400 box (new-cells) (new-cells)) 2 "zero-height object ignores normalized region")
+  (assert-eq (sm-region nodes attrs text 3 204800 102400 box (new-cells) (new-cells)) 2 "zero-height object ignores normalized content")
+  (sa-read (text-blob "<svg xmlns='http://www.w3.org/2000/svg'><defs><mask id='m'><rect width='200' height='100' fill='black'/></mask></defs><line x1='10' y1='50' x2='190' y2='50' stroke='blue' stroke-width='10' mask='url(#m)'/></svg>") asset)
+  (assert-eq (sg-paint asset 12800 6400 tape) 1 "degenerate target remains admitted")
+  (assert-eq (mt-find tape 33) -1 "no mask is applied")
+  (assert-that (>= (mt-find tape 11) 0) "visible stroke remains")))

@@ -65,15 +65,16 @@
               (cells-set hint 0 (- (cells-at hint 0) pad)) (cells-set hint 1 (- (cells-at hint 1) pad))
               (cells-set hint 2 (+ (cells-at hint 2) pad)) (cells-set hint 3 (+ (cells-at hint 3) pad))))
             (if (== (sb-union matrix hint out) 0) (return 0))))
-        (if (== op 20)
+        (if (or (== op 20) (== op 33))
           (let [^Cells content (new-cells) ^Cells local-bounds (new-cells) ^Cells path-bounds (new-cells)
-                ^I32 mask-count (dl-arg tape at 2) ^I32 total (dl-len tape at) ^:mut ^I32 field 0]
-            (if (or (< mask-count 0) (> mask-count (- total 3))) (return 0))
-            (sa-copy tape (+ at 5 mask-count) (- total 3 mask-count) content)
+                ^:mut ^I32 header 3 ^:mut ^I32 mask-count (dl-arg tape at 2) ^I32 total (dl-len tape at) ^:mut ^I32 field 0]
+            (if (== op 33) (do (set header 4) (set mask-count (dl-arg tape at 3))))
+            (if (or (< mask-count 0) (> mask-count (- total header))) (return 0))
+            (sa-copy tape (+ at 2 header mask-count) (- total header mask-count) content)
             (if (== (sb-paint-bounds content (dl-arg tape at 0) (dl-arg tape at 1) local-bounds) 0) (return 0))
             (while (< field 4) (do (cells-push path-bounds (* (cells-at local-bounds field) 16)) (set field (+ field 1))))
             (if (== (sb-union matrix path-bounds out) 0) (return 0))))
-        (if (== op (dl-embedded-image))
+        (if (or (or (== op 34) (== op 35)) (== op (dl-embedded-image)))
           (let [^Cells rect (new-cells)]
             (cells-push rect 0) (cells-push rect 0)
             (cells-push rect (* (dl-arg tape at 0) 16)) (cells-push rect (* (dl-arg tape at 1) 16))

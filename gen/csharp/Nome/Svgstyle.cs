@@ -6,9 +6,21 @@ namespace nome;
 
 public static class Svgstyle {
     public static int SsStride() {
-        return 50;
+        return 54;
     }
     public static int SsProp(int i) {
+        if (i == 50) {
+            return Svgdata.SnMaskImage();
+        }
+        if (i == 51) {
+            return Svgdata.SnMaskType();
+        }
+        if (i == 52) {
+            return Svgdata.SnMaskMode();
+        }
+        if (i == 53) {
+            return Svgdata.SnColorInterpolation();
+        }
         if (i == 45) {
             return Svgdata.SnMarkerStart();
         }
@@ -129,6 +141,9 @@ public static class Svgstyle {
         return 2147483646;
     }
     public static int SsDefault(int p) {
+        if (p == 52) {
+            return 2;
+        }
         if (p >= 45) {
             return 0;
         }
@@ -153,6 +168,9 @@ public static class Svgstyle {
         return 0;
     }
     internal static int SsInherited(int p) {
+        if ((p >= 50) && (p <= 52)) {
+            return 0;
+        }
         if ((p == 40) || (p == 42)) {
             return 0;
         }
@@ -196,6 +214,27 @@ public static class Svgstyle {
                 return parent;
             }
             return SsDefault(p);
+        }
+        if ((p == 51) || (p == 52)) {
+            if (SsWord(b, Svgdata.SnAlpha()) == 1) {
+                return 1;
+            }
+            if (SsWord(b, Svgdata.SnLuminance()) == 1) {
+                return 0;
+            }
+            if ((p == 52) && (SsWord(b, Svgdata.SnMatchSource()) == 1)) {
+                return 2;
+            }
+            return Vectorpath.VpError();
+        }
+        if (p == 53) {
+            if ((SsWord(b, Svgdata.SnSRgb()) == 1) || (SsWord(b, Svgdata.SnAuto()) == 1)) {
+                return 0;
+            }
+            if (SsWord(b, Svgdata.SnLinearRgb()) == 1) {
+                return 1;
+            }
+            return Vectorpath.VpError();
         }
         if (p >= 45) {
             if (SsWord(b, Svgdata.SnNone()) == 1) {
@@ -553,6 +592,9 @@ public static class Svgstyle {
                 while (p < SsStride()) {
                     nome.Port.Bytes value = nome.Port.NewBytes();
                     int found = Svgdata.SdAttr(nodes, attrs, text, el, SsProp(p), 0, value);
+                    if ((p == 50) && (found == 0)) {
+                        found = Svgdata.SdAttr(nodes, attrs, text, el, Svgdata.SnMask(), 0, value);
+                    }
                     if (((p >= 45) && (p <= 47)) && (found == 0)) {
                         found = Svgdata.SdAttr(nodes, attrs, text, el, Svgdata.SnMarker(), 0, value);
                     }
@@ -689,7 +731,7 @@ public static class Svgstyle {
                 int decoded = SsDecode(nome.Port.BytesBlob(raw), p, context, dash);
                 if (decoded != Vectorpath.VpError()) {
                     v = decoded;
-                    if ((((p >= 45) && (p <= 47)) || (((p == 8) || (p == 27)) || ((p == 1) || (p == 2)))) && (v == 1)) {
+                    if ((((p == 50) || ((p >= 45) && (p <= 47))) || (((p == 8) || (p == 27)) || ((p == 1) || (p == 2)))) && (v == 1)) {
                         if (p == 8) {
                             v = at;
                         } else {

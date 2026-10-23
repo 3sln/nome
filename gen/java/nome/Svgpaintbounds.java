@@ -137,17 +137,22 @@ public final class Svgpaintbounds {
                     return 0;
                 }
             }
-            if (op == 20) {
+            if ((op == 20) || (op == 33)) {
                 nome.Port.Cells content = nome.Port.newCells();
                 nome.Port.Cells localBounds = nome.Port.newCells();
                 nome.Port.Cells pathBounds = nome.Port.newCells();
+                int header = 3;
                 int maskCount = Displaylist.dlArg(tape, at, 2);
                 int total = Displaylist.dlLen(tape, at);
                 int field = 0;
-                if ((maskCount < 0) || (maskCount > (total - 3))) {
+                if (op == 33) {
+                    header = 4;
+                    maskCount = Displaylist.dlArg(tape, at, 3);
+                }
+                if ((maskCount < 0) || (maskCount > (total - header))) {
                     return 0;
                 }
-                Svgasset.saCopy(tape, at + 5 + maskCount, total - 3 - maskCount, content);
+                Svgasset.saCopy(tape, at + 2 + header + maskCount, total - header - maskCount, content);
                 if (sbPaintBounds(content, Displaylist.dlArg(tape, at, 0), Displaylist.dlArg(tape, at, 1), localBounds) == 0) {
                     return 0;
                 }
@@ -159,7 +164,7 @@ public final class Svgpaintbounds {
                     return 0;
                 }
             }
-            if (op == Displaylist.dlEmbeddedImage()) {
+            if (((op == 34) || (op == 35)) || (op == Displaylist.dlEmbeddedImage())) {
                 nome.Port.Cells rect = nome.Port.newCells();
                 nome.Port.cellsPush(rect, 0);
                 nome.Port.cellsPush(rect, 0);
