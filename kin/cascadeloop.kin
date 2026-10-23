@@ -67,7 +67,8 @@
 ;; and one `Bytes`, `cdt`: every declaration's text, as the hosts' `declText`
 ;; made it (`cw-text-of`) -- what `nome.substitute` reads instead of a sheet.
 (ns nome.cascadeloop
-  (:require [nome.lang :refer [I32 I64 Blob Bytes Cells new-cells new-bytes
+  (:require [nome.gradientname :refer [cg-find]]
+            [nome.lang :refer [I32 I64 Blob Bytes Cells new-cells new-bytes
                               i64 i32 mul64 add64 shr64
                               bytes-len bytes-at bytes-push bytes-drop
                               bytes-blob]]
@@ -465,6 +466,7 @@
               (set nu 1))
             (if (>= (is-find (bytes-blob one) tq 0 nt) 0)
               (set nu 1))
+            (if (>= (cg-find (bytes-blob one) tq nt) 0) (set nu 1))
             (cells-push cdx hv)
             (cells-push cdx nu)))
         (set i (+ i 1))))

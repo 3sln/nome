@@ -1,0 +1,98 @@
+;; Freeze color references and relative lengths when a CSS image is resolved.
+;; Geometry-dependent percentages remain deferred until the image is sized.
+(ns nome.gradientcontext
+ (:require [nome.lang :refer [I32 Blob Bytes Cells new-cells new-bytes bytes-push bytes-blob bytes-len bytes-drop]]
+           [nome.port :refer [cells-at cells-len cells-push blob-u8 blob-len]]
+           [nome.gradientname :refer [cg-find cg-is]]
+           [nome.csstokens :refer [css-tokenize ct-ident ct-dimension ct-unit name-cp name-next]]
+           [nome.cssvalues :refer [abs-font-size abs-length ctx-fill ev-length math-value dim-kind-of ck-rgba parse-color]]
+           [nome.substitute :refer [su-value su-pseudo-text]]
+           [nome.computed :refer [sv-find]]
+           [nome.props :refer [prop-color prop-font-size]]
+           [nome.dom :refer [node-at nf-parent nf-kind nk-element]]
+           [nome.pdfwrite :refer [pw-real pw-int]]
+           [kin.lang :refer [defn return let set while if do + - * quot rem < > <= >= == != and or]]))
+(defn ^I32 gc-copy [^Blob b ^I32 from ^I32 to ^:mut ^Bytes out]
+ (let [^:mut ^I32 i from]
+  (while (< i to) (do (bytes-push out (blob-u8 b i)) (set i (+ i 1))))) (return 0))
+(defn ^I32 gc-current [^Blob b ^Cells toks ^I32 at]
+ (let [^I32 start (cells-at toks (+ at 1)) ^I32 n (cells-at toks (+ at 2)) ^:mut ^I32 i start ^:mut ^I32 index 0]
+  ;; currentcolor, compared against a tiny literal rather than a host string.
+  (let [^Cells name (new-cells)]
+   (cells-push name 99) (cells-push name 117) (cells-push name 114) (cells-push name 114)
+   (cells-push name 101) (cells-push name 110) (cells-push name 116) (cells-push name 99)
+   (cells-push name 111) (cells-push name 108) (cells-push name 111) (cells-push name 114)
+   (while (< i (+ start n))
+    (let [^:mut ^I32 c (name-cp b i (+ start n))]
+     (if (>= index 12) (return 0))
+     (if (and (>= c 65) (<= c 90)) (set c (+ c 32)))
+     (if (!= c (cells-at name index)) (return 0)) (set index (+ index 1)) (set i (name-next b i (+ start n)))))
+   (if (== index 12) (return 1)))) (return 0))
+(defn ^I32 gc-value [^Cells style ^Cells index ^Cells nodes ^Cells cnames ^Cells ctext ^Bytes cdt ^Cells cdx ^Cells cdb
+                     ^Cells arena ^I32 code ^I32 el ^I32 prop ^:mut ^Bytes out ^:mut ^Cells info]
+ (if (!= code 0)
+  (let [^I32 row (sv-find arena (new-cells) el prop 0 1)]
+   (if (>= row 0) (return (su-pseudo-text style index nodes cnames ctext cdt cdx cdb arena code el row 0 out)))))
+ (return (su-value style index nodes cnames ctext cdt cdx cdb el prop 0 out info)))
+(defn ^:pub ^I32 gc-normalize [^Blob source ^Cells style ^Cells index ^Cells nodes ^Cells cnames ^Cells ctext
+                               ^Bytes cdt ^Cells cdx ^Cells cdb ^Cells arena ^I32 code ^I32 el
+                               ^I32 root ^I32 vw ^I32 vh ^:mut ^Bytes out]
+ (let [^Cells toks (new-cells) ^Cells path (new-cells) ^Cells ctx (new-cells) ^Bytes color (new-bytes)
+       ^:mut ^I32 font root ^:mut ^I32 remfont root ^:mut ^I32 parent el ^:mut ^I32 i 0 ^:mut ^I32 first 1]
+  (css-tokenize toks source)
+  (if (< (cg-find source toks (cells-len toks)) 0) (do (gc-copy source 0 (blob-len source) out) (return 0)))
+  (while (>= parent 0)
+   (do (cells-push path parent) (set parent (node-at nodes parent (nf-parent)))))
+  (set i (cells-len path))
+  (while (> i 0)
+   (let [^I32 node (cells-at path (- i 1)) ^Bytes value (new-bytes) ^Cells info (new-cells) ^Cells ft (new-cells)]
+    (if (== (node-at nodes node (nf-kind)) (nk-element))
+     (do
+      (if (== (su-value style index nodes cnames ctext cdt cdx cdb node (prop-font-size) 0 value info) 1)
+       (if (== (cells-at info 0) node)
+        (let [^Blob raw (bytes-blob value) ^:mut ^I32 result 0]
+         (css-tokenize ft raw) (set result (abs-font-size raw ft 0 (cells-len ft) font remfont))
+         (if (>= result 0) (set font result)
+          (let [^Cells stack (new-cells)]
+           (ctx-fill ctx font remfont 0 0 0 0 vw vh 0)
+           (if (== (abs-length (new-cells) (new-cells) stack ctx raw ft 0 (cells-len ft)) (ev-length)) (set font (math-value stack))))))))
+      (if (== first 1) (do (set remfont font) (set first 0)))
+      (bytes-drop value 0)
+      (if (== (su-value style index nodes cnames ctext cdt cdx cdb node (prop-color) 0 value info) 1)
+       (let [^Cells ct (new-cells) ^Cells rgba (new-cells) ^Blob cb (bytes-blob value)]
+        (css-tokenize ct cb)
+        (if (== (parse-color rgba (new-cells) (new-cells) (new-cells) (new-cells) cb ct) (ck-rgba))
+         (do (bytes-drop color 0) (gc-copy cb 0 (blob-len cb) color)))))))
+    (set i (- i 1))))
+  (if (!= code 0)
+   (let [^Bytes pseudo (new-bytes) ^Cells pi (new-cells) ^Cells pt (new-cells)]
+    (if (== (gc-value style index nodes cnames ctext cdt cdx cdb arena code el (prop-color) pseudo pi) 1)
+     (do (css-tokenize pt (bytes-blob pseudo))
+      (if (== (parse-color (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (bytes-blob pseudo) pt) (ck-rgba))
+       (do (bytes-drop color 0) (gc-copy (bytes-blob pseudo) 0 (bytes-len pseudo) color)))))
+    (bytes-drop pseudo 0)
+    (let [^I32 own (sv-find arena (new-cells) el (prop-font-size) 0 1)]
+     (if (>= own 0)
+      (if (== (gc-value style index nodes cnames ctext cdt cdx cdb arena code el (prop-font-size) pseudo pi) 1)
+       (let [^Cells pft (new-cells) ^Blob pf (bytes-blob pseudo)]
+        (css-tokenize pft pf)
+        (let [^I32 size (abs-font-size pf pft 0 (cells-len pft) font remfont)] (if (>= size 0) (set font size)))))))))
+  (if (== (bytes-len color) 0) (do (bytes-push color 98) (bytes-push color 108) (bytes-push color 97) (bytes-push color 99) (bytes-push color 107)))
+  (ctx-fill ctx font remfont 0 0 0 0 vw vh 0)
+  (set i 0)
+  (let [^:mut ^I32 copied 0]
+   (while (< i (cells-len toks))
+    (let [^I32 start (cells-at toks (+ i 1)) ^I32 end (+ start (cells-at toks (+ i 2))) ^I32 k (cells-at toks i)]
+     (if (and (== k (ct-ident)) (== (gc-current source toks i) 1))
+      (do (gc-copy source copied start out) (gc-copy (bytes-blob color) 0 (bytes-len color) out) (set copied end)))
+     (if (== k (ct-dimension))
+      (let [^I32 dim (dim-kind-of source toks i)]
+       (if (and (>= dim 4) (<= dim 21))
+        (let [^Cells stack (new-cells) ^Cells number (new-cells) ^:mut ^I32 next (+ i 3) ^:mut ^I32 j 0]
+         (while (and (< next (cells-len toks)) (>= (cells-at toks next) 25)) (set next (+ next 3)))
+         (if (== (abs-length (new-cells) (new-cells) stack ctx source toks i next) (ev-length))
+          (do (gc-copy source copied start out) (pw-real number (math-value stack) 6)
+           (while (< j (cells-len number)) (do (bytes-push out (cells-at number j)) (set j (+ j 1))))
+           (bytes-push out 112) (bytes-push out 120) (set copied end)))))))
+     (set i (+ i 3))))
+   (gc-copy source copied (blob-len source) out))) (return 1))

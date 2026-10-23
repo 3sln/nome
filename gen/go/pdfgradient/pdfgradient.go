@@ -363,7 +363,96 @@ func pgStroke(tape *port.Cells, at int32, record int32, out *port.Cells) int32 {
 	return 0
 }
 
-func pgMaskObject(tape *port.Cells, at int32, stroke int32, inner int32, out *port.Cells, xref *port.Cells) int32 {
+var pgMeshBytes [255]int32 = [255]int32{
+	60, 60, 32, 47, 83, 104, 97, 100, 105, 110, 103, 84, 121, 112, 101, 32,
+	52, 32, 47, 67, 111, 108, 111, 114, 83, 112, 97, 99, 101, 32, 47, 68,
+	101, 118, 105, 99, 101, 82, 71, 66, 32, 47, 66, 105, 116, 115, 80, 101,
+	114, 67, 111, 111, 114, 100, 105, 110, 97, 116, 101, 32, 51, 50, 32, 47,
+	66, 105, 116, 115, 80, 101, 114, 67, 111, 109, 112, 111, 110, 101, 110, 116,
+	32, 56, 32, 47, 66, 105, 116, 115, 80, 101, 114, 70, 108, 97, 103, 32,
+	56, 32, 47, 68, 101, 99, 111, 100, 101, 32, 91, 60, 60, 32, 47, 83,
+	104, 97, 100, 105, 110, 103, 84, 121, 112, 101, 32, 52, 32, 47, 67, 111,
+	108, 111, 114, 83, 112, 97, 99, 101, 32, 47, 68, 101, 118, 105, 99, 101,
+	71, 114, 97, 121, 32, 47, 66, 105, 116, 115, 80, 101, 114, 67, 111, 111,
+	114, 100, 105, 110, 97, 116, 101, 32, 51, 50, 32, 47, 66, 105, 116, 115,
+	80, 101, 114, 67, 111, 109, 112, 111, 110, 101, 110, 116, 32, 56, 32, 47,
+	66, 105, 116, 115, 80, 101, 114, 70, 108, 97, 103, 32, 56, 32, 47, 68,
+	101, 99, 111, 100, 101, 32, 91, 32, 48, 32, 49, 32, 48, 32, 49, 32,
+	48, 32, 49, 93, 32, 47, 76, 101, 110, 103, 116, 104, 32, 32, 48, 32,
+	49, 93, 32, 47, 76, 101, 110, 103, 116, 104, 32, 32, 62, 62, 10,
+}
+
+var pgMeshRows [10]int32 = [10]int32{0, 107, 107, 108, 215, 22, 237, 14, 251, 4}
+
+func pgMeshWord(out *port.Cells, word int32) int32 {
+	var start int32 = pgMeshRows[word*2]
+	var count int32 = pgMeshRows[(word*2)+1]
+	var i int32 = 0
+	for i < count {
+		port.CellsPush(out, pgMeshBytes[start+i])
+		i += 1
+	}
+	return 0
+}
+
+func pgMeshCoordinate(out *port.Cells, value int32, low int32, high int32) int32 {
+	var code int64 = (int64(value-low) * int64(4294967295)) / int64(high-low)
+	var divisor int64 = int64(16777216)
+	var i int32 = 0
+	for i < 4 {
+		port.CellsPush(out, int32(code/divisor))
+		code = code % divisor
+		divisor = divisor / int64(256)
+		i += 1
+	}
+	return 0
+}
+
+func pgMeshObject(tape *port.Cells, record int32, gray int32, out *port.Cells, xref *port.Cells) int32 {
+	var meta int32 = record + 17 + (port.CellsAt(tape, record+14) * 3)
+	var body *port.Cells = port.NewCells()
+	var i int32 = 0
+	var count int32 = port.CellsAt(tape, meta+4)
+	for i < count {
+		var at int32 = meta + 5 + (i * 4)
+		var ch int32 = 0
+		var divisor int32 = 65536
+		port.CellsPush(body, 0)
+		pgMeshCoordinate(body, port.CellsAt(tape, at), port.CellsAt(tape, meta), port.CellsAt(tape, meta+2))
+		pgMeshCoordinate(body, port.CellsAt(tape, at+1), port.CellsAt(tape, meta+1), port.CellsAt(tape, meta+3))
+		if gray == 1 {
+			port.CellsPush(body, vectorpath.VpDiv(int64(port.CellsAt(tape, at+3))*int64(255), int64(65536)))
+		} else {
+			for ch < 3 {
+				port.CellsPush(body, ((port.CellsAt(tape, at+2)+16777216)/divisor)%256)
+				divisor = divisor / 256
+				ch += 1
+			}
+		}
+		i += 1
+	}
+	var obj int32 = pdfwrite.PwOpen(out, xref)
+	pgMeshWord(out, gray)
+	i = 0
+	for i < 4 {
+		var index int32 = meta + (i / 2) + ((i % 2) * 2)
+		PgNumber(out, port.CellsAt(tape, index))
+		port.CellsPush(out, 32)
+		i += 1
+	}
+	if gray == 1 {
+		pgMeshWord(out, 3)
+	} else {
+		pgMeshWord(out, 2)
+	}
+	pdfwrite.PwInt(out, port.CellsLen(body))
+	pgMeshWord(out, 4)
+	pdfwrite.PwStream(out, body)
+	pdfwrite.PwClose(out)
+	return obj
+}
+
+func pgMaskObject(tape *port.Cells, at int32, stroke int32, inner int32, mesh int32, out *port.Cells, xref *port.Cells) int32 {
 	var record int32 = PgRecord(tape, at)
 	var body *port.Cells = port.NewCells()
 	if stroke == 1 {
@@ -385,7 +474,11 @@ func pgMaskObject(tape *port.Cells, at int32, stroke int32, inner int32, out *po
 		pgWord(out, 66)
 		PgName(out, at)
 		pgWord(out, 67)
-		pgShading(tape, record, 1, out)
+		if mesh >= 0 {
+			pdfwrite.PwRef(out, mesh)
+		} else {
+			pgShading(tape, record, 1, out)
+		}
 		pgWord(out, 68)
 	}
 	if inner >= 0 {
@@ -407,11 +500,20 @@ func PgMasks(tape *port.Cells, out *port.Cells, xref *port.Cells, masks *port.Ce
 		if port.CellsAt(tape, at) == 17 {
 			var record int32 = PgRecord(tape, at)
 			var obj int32 = -1
+			var grayMesh int32 = -1
+			if port.CellsAt(tape, record) == 4 {
+				var colorMesh int32 = pgMeshObject(tape, record, 0, out, xref)
+				port.CellsPush(masks, -1-at)
+				port.CellsPush(masks, colorMesh)
+				if PgAlpha(tape, record) == 1 {
+					grayMesh = pgMeshObject(tape, record, 1, out, xref)
+				}
+			}
 			if PgAlpha(tape, record) == 1 {
-				obj = pgMaskObject(tape, at, 0, -1, out, xref)
+				obj = pgMaskObject(tape, at, 0, -1, grayMesh, out, xref)
 			}
 			if port.CellsAt(tape, at+2) == 2 {
-				obj = pgMaskObject(tape, at, 1, obj, out, xref)
+				obj = pgMaskObject(tape, at, 1, obj, -1, out, xref)
 			}
 			if obj >= 0 {
 				port.CellsPush(masks, at)
@@ -435,7 +537,17 @@ func PgResources(tape *port.Cells, masks *port.Cells, extra *port.Cells, out *po
 			PgName(out, at)
 			pgWord(out, 1)
 			var record int32 = PgRecord(tape, at)
-			pgShading(tape, record, 0, out)
+			if port.CellsAt(tape, record) == 4 {
+				var mi int32 = 0
+				for mi < port.CellsLen(masks) {
+					if port.CellsAt(masks, mi) == (-1 - at) {
+						pdfwrite.PwRef(out, port.CellsAt(masks, mi+1))
+					}
+					mi += 2
+				}
+			} else {
+				pgShading(tape, record, 0, out)
+			}
 		}
 		at = at + 2 + port.CellsAt(tape, at+1)
 	}
@@ -446,11 +558,13 @@ func PgResources(tape *port.Cells, masks *port.Cells, extra *port.Cells, out *po
 		pgWord(out, 33)
 		at = 0
 		for at < port.CellsLen(masks) {
-			pgWord(out, 25)
-			pdfwrite.PwInt(out, port.CellsAt(masks, at))
-			pgWord(out, 34)
-			pdfwrite.PwRef(out, port.CellsAt(masks, at+1))
-			pgWord(out, 35)
+			if port.CellsAt(masks, at) >= 0 {
+				pgWord(out, 25)
+				pdfwrite.PwInt(out, port.CellsAt(masks, at))
+				pgWord(out, 34)
+				pdfwrite.PwRef(out, port.CellsAt(masks, at+1))
+				pgWord(out, 35)
+			}
 			at += 2
 		}
 		var ei int32 = 0

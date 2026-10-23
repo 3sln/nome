@@ -336,7 +336,13 @@ public final class Imageset {
                 int fe = isEnd(toks, p, to);
                 int u = Sheet.urlHere(b, toks, p, to);
                 step = fe - p;
-                if (u >= 0) {
+                if (Gradientname.cgKind(b, toks, p) >= 0) {
+                    if (uat >= 0) {
+                        bad = 1;
+                    }
+                    uat = nome.Port.cellsAt(toks, p + 1);
+                    uspan = (nome.Port.cellsAt(toks, fe - 2) + nome.Port.cellsAt(toks, fe - 1)) - uat;
+                } else if (u >= 0) {
                     if (uat >= 0) {
                         bad = 1;
                     }

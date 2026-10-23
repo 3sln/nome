@@ -9,7 +9,9 @@
 ;; kin's (SPEC §5, second rule). As in `nome.paintfill`, the host hands in
 ;; the arenas and the scratch kin cannot allocate.
 (ns nome.layoutfill
-  (:require [nome.lang :refer [I32 I64 Blob Cells i64 i32 new-cells]]
+  (:require [nome.genalt :refer [ga-image ga-size]]
+            [nome.props :refer [prop-list-style-image prop-content]]
+            [nome.lang :refer [I32 I64 Blob Cells i64 i32 new-cells]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop
                                cells-set blob-u8]]
             [nome.boxtree :refer [bx-count bx-at bf-el bf-inner bf-outer
@@ -530,7 +532,7 @@
           (set p (node-at nodes p (nf-parent))))))
   (return -1))
 
-(defn ^I32 lo-facts-row [^Cells boxes ^Cells nodes ^Cells present ^Blob t ^Cells rows
+(defn ^I32 lo-facts-row [^Cells boxes ^Cells nodes ^Cells source ^Cells present ^Blob t ^Cells rows
                          ^Cells sizes ^Cells lens ^Cells imgs ^Cells wmd
                          ^:mut ^Cells names ^:mut ^Cells text
                          ^:mut ^Cells toks ^I32 b ^I32 el ^I32 isroot
@@ -568,10 +570,23 @@
     (if (>= nwpx 0)
       (if (== (ut-has-byte t rows el (us-width) 37) 0)
         (if (== (ut-has-byte t rows el (us-height) 37) 0)
-          (let [^I32 nw (pf-natural imgs el 0)
-                ^I32 nh (pf-natural imgs el 1)
+          (let [^:mut ^I32 nw (pf-natural imgs el 0)
+                ^:mut ^I32 nh (pf-natural imgs el 1)
                 ^I32 rw (pf-natural imgs el 2) ^I32 rh (pf-natural imgs el 3)
                 ^:mut ^I32 w (sz-replaced wv hv nw nh rw rh 1)]
+            (if (and (== rw -1160) (== (ga-image nodes source el) 1))
+             (let [^I32 key (node-at nodes el (nf-start)) ^I32 owner (cells-at source (+ key 3))]
+              (if (== (cells-at source (+ key 4)) (prop-list-style-image))
+               (do (set nw (ul-font-size sizes owner root)) (set nh nw))
+               (if (and (== (cells-at source (+ key 4)) (prop-content)) (== (cells-at source (+ key 6)) 0))
+                (do (if (== (sz-is-auto wv) 1) (set wv (ul-size t rows lens owner (ul-width))))
+                    (if (== (sz-is-auto hv) 1) (set hv (ul-size t rows lens owner (ul-height)))))))
+              (if (!= (cells-at source (+ key 6)) 0)
+               (let [^I32 font (ul-font-size sizes owner root)
+                     ^I32 pw (ul-size t rows lens owner (ul-width)) ^I32 ph (ul-size t rows lens owner (ul-height))
+                     ^I32 width (ga-size nodes source el 0 font root pw) ^I32 height (ga-size nodes source el 1 font root ph)]
+                (if (>= width 0) (set wv width)) (if (>= height 0) (set hv height))))
+              (set w (sz-replaced wv hv nw nh rw rh 1))))
             (if (and (and (< nw 0) (< nh 0)) (and (> rw 0) (and (== (sz-is-auto wv) 1) (== (sz-is-auto hv) 1))))
               (set w (bg-fit rw rh 19200 9600 0 0)))
             (set hv (sz-replaced-height hv wv w nh rw rh))
@@ -741,7 +756,7 @@
               (af-set facts frow (af-dir) (lo-dir wmd el))))))))
   (return 0))
 
-(defn ^:pub ^I32 lo-layout-facts [^Cells boxes ^Cells nodes ^Blob t
+(defn ^:pub ^I32 lo-layout-facts [^Cells boxes ^Cells nodes ^Cells source ^Blob t
                                   ^Cells rows ^Cells sizes ^Cells lens
                                   ^Cells imgs ^Cells wmd ^:mut ^Cells names
                                   ^:mut ^Cells text ^:mut ^Cells toks
@@ -780,7 +795,7 @@
             (if (< el 0)
               (do (bm-push model 0 0 0 0 0 0 0 0 (sz-auto) (sz-auto))
                   (af-push facts 1 1 0 0 0 1 0 1 0 0 isroot 0))
-              (lo-facts-row boxes nodes present t rows sizes lens imgs wmd names text
+              (lo-facts-row boxes nodes source present t rows sizes lens imgs wmd names text
                             toks b el isroot root facts model)))
           (set b (+ b 1))))
     (if (== (pf-has-vector imgs) 1)

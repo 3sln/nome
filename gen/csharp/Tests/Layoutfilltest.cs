@@ -252,7 +252,7 @@ public static class Layoutfilltest {
             nome.Port.CellsPush(boxes, -1);
             b += 1;
         }
-        nome.Port.AssertEq(Layoutfill.LoLayoutFacts(boxes, nodes, txt, rows, sizes, lens, imgs, wmd, names, text, toks, 0, 1024, facts, model), 4, "four boxes");
+        nome.Port.AssertEq(Layoutfill.LoLayoutFacts(boxes, nodes, nome.Port.NewCells(), txt, rows, sizes, lens, imgs, wmd, names, text, toks, 0, 1024, facts, model), 4, "four boxes");
         nome.Port.AssertEq(Adjoin.AfAt(facts, 0, Adjoin.AfRoot()), 1, "box 0 is the root");
         nome.Port.AssertEq(Adjoin.AfAt(facts, 1, Adjoin.AfFlow()), 0, "a float leaves the flow");
         nome.Port.AssertEq(Blocklayout.BmAt(model, 1, Blocklayout.BmFloat()), 2, "to the END, left being the end of its rtl containing block");

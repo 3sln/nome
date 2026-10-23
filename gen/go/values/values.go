@@ -1534,6 +1534,60 @@ func gather(accs *port.Cells, ab int32, work *port.Cells, got int32) int32 {
 	return 0
 }
 
+var anglePercentName [16]int32 = [16]int32{97, 110, 103, 108, 101, 45, 112, 101, 114, 99, 101, 110, 116, 97, 103, 101}
+
+func anglePercentRef(entry int32) int32 {
+	if grammar.GramEntries[entry*4+1] != 16 {
+		return 0
+	}
+	var start int32 = grammar.GramEntries[entry*4+0]
+	var i int32 = 0
+	for i < 16 {
+		if grammar.GramNameBytes[start+i] != anglePercentName[i] {
+			return 0
+		}
+		i += 1
+	}
+	return 1
+}
+
+func matchAnglePercent(work *port.Cells, accs *port.Cells, count int32, vals *port.Cells, n int32, b []byte, toks *port.Cells, target int32, flags *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, rng int32) int32 {
+	var base int32 = port.CellsLen(work) - count
+	var ab int32 = port.CellsLen(accs)
+	var i int32 = 0
+	for i < count {
+		var p int32 = port.CellsAt(work, base+i)
+		var accepted int32 = 0
+		if p < n {
+			var from int32 = ValueStart(vals, p)
+			var to int32 = ValueEnd(vals, p)
+			if port.CellsAt(toks, from) == csstokens.CtFunction() {
+				port.CellsDrop(mprog, 0)
+				port.CellsDrop(mops, 0)
+				port.CellsDrop(mstack, 0)
+				port.CellsSet(mctx, cssvalues.CxBasisOk(), 0)
+				if cssvalues.ParseMathRange(mprog, mops, b, toks, from, to) == 1 {
+					cssvalues.AnglePercentProgram(mprog)
+					if cssvalues.EvalMath(mstack, mprog, mctx) == cssvalues.EvAngle() {
+						addUnique(accs, ab, p+1)
+						accepted = 1
+					}
+				}
+			}
+		}
+		if accepted == 0 {
+			port.CellsPush(work, p)
+			var got int32 = MatchNode(work, accs, 1, vals, n, b, toks, target, flags, mprog, mops, mstack, mctx, rng)
+			gather(accs, ab, work, got)
+			port.CellsDrop(work, base+count)
+		}
+		i += 1
+	}
+	var total int32 = emitSet(work, base, count, accs, ab)
+	port.CellsDrop(accs, ab)
+	return total
+}
+
 func MatchNode(work *port.Cells, accs *port.Cells, count int32, vals *port.Cells, n int32, b []byte, toks *port.Cells, node int32, flags *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, rng int32) int32 {
 	// The set of positions reachable from the input set by matching
 	// `node`. The input set is the top `count` cells of `work` and is
@@ -1572,6 +1626,9 @@ func MatchNode(work *port.Cells, accs *port.Cells, count int32, vals *port.Cells
 		var down int32 = rng
 		if own >= 0 {
 			down = own
+		}
+		if anglePercentRef(grammar.GramProgram[node+1]) == 1 {
+			return matchAnglePercent(work, accs, count, vals, n, b, toks, target, flags, mprog, mops, mstack, mctx, down)
 		}
 		return MatchNode(work, accs, count, vals, n, b, toks, target, flags, mprog, mops, mstack, mctx, down)
 	}

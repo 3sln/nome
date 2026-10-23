@@ -7,11 +7,13 @@ import (
 	"nome/border"
 	"nome/boxtree"
 	"nome/clip"
+	"nome/csstokens"
 	"nome/cssvalues"
 	"nome/display"
 	"nome/displaylist"
 	"nome/dlbuild"
 	"nome/dom"
+	"nome/gradientname"
 	"nome/imagemeta"
 	"nome/kwtable"
 	"nome/lu"
@@ -478,6 +480,15 @@ func pfNamesPicture(t []byte, from int32, to int32) int32 {
 			}
 		}
 		i += 1
+	}
+	var gt *port.Cells = port.NewCells()
+	csstokens.CssTokenizeRange(gt, t, from, to)
+	var gi int32 = 0
+	for gi < port.CellsLen(gt) {
+		if gradientname.CgKind(t, gt, gi) >= 0 {
+			return 1
+		}
+		gi += 3
 	}
 	return 0
 }

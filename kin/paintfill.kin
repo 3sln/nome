@@ -17,7 +17,9 @@
 ;; a builder that tokenizes a colour or a radius is handed the arenas the
 ;; tokenizer and `abs-length` write into, once per call and not per box.
 (ns nome.paintfill
-  (:require [nome.lang :refer [I32 I64 Blob Cells i64 i32 new-cells]]
+  (:require [nome.csstokens :refer [css-tokenize-range]]
+            [nome.gradientname :refer [cg-kind]]
+            [nome.lang :refer [I32 I64 Blob Cells i64 i32 new-cells]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop
                                cells-set blob-u8 blob-len]]
             [nome.boxtree :refer [bx-count bx-at bx-kid bf-el bf-outer
@@ -475,6 +477,11 @@
                                   (if (== (blob-u8 t (- i 1)) 116)
                                     (return 1)))))))))))))
           (set i (+ i 1)))))
+  (let [^Cells gt (new-cells)]
+    (css-tokenize-range gt t from to)
+    (let [^:mut ^I32 gi 0]
+      (while (< gi (cells-len gt))
+        (do (if (>= (cg-kind t gt gi) 0) (return 1)) (set gi (+ gi 3))))))
   (return 0))
 
 (defn ^I32 pf-cimg-find [^Cells cimg ^Cells head ^Cells next ^I32 el ^I32 m]

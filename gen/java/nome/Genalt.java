@@ -72,4 +72,73 @@ public final class Genalt {
         }
         return span;
     }
+    public static int gaSizeSet(nome.Port.Cells nodes, nome.Port.Cells text, int node, nome.Port.Bytes width, nome.Port.Bytes height) {
+        if (gaImage(nodes, text, node) == 0) {
+            return 0;
+        }
+        int base = Dom.nodeAt(nodes, node, Dom.nfStart());
+        int at = nome.Port.cellsLen(text);
+        if ((base + 11) >= at) {
+            return 0;
+        }
+        if (nome.Port.cellsAt(text, base + 10) != -1161) {
+            return 0;
+        }
+        nome.Port.cellsSet(text, base + 11, at);
+        int axis = 0;
+        while (axis < 2) {
+            byte[] raw = nome.Port.bytesBlob(width);
+            int n = nome.Port.bytesLen(width);
+            int i = 0;
+            if (axis == 1) {
+                raw = nome.Port.bytesBlob(height);
+                n = nome.Port.bytesLen(height);
+            }
+            nome.Port.cellsPush(text, n);
+            while (i < n) {
+                nome.Port.cellsPush(text, nome.Port.blobU8(raw, i));
+                i += 1;
+            }
+            axis += 1;
+        }
+        return 1;
+    }
+    public static int gaSize(nome.Port.Cells nodes, nome.Port.Cells text, int node, int axis, int font, int root, int basis) {
+        int base = Dom.nodeAt(nodes, node, Dom.nfStart());
+        int at = 0;
+        if ((base + 11) >= nome.Port.cellsLen(text)) {
+            return -1;
+        }
+        if (nome.Port.cellsAt(text, base + 10) != -1161) {
+            return -1;
+        }
+        at = nome.Port.cellsAt(text, base + 11);
+        if (at < 0) {
+            return -1;
+        }
+        if (axis == 1) {
+            at = at + 1 + nome.Port.cellsAt(text, at);
+        }
+        nome.Port.Bytes value = nome.Port.newBytes();
+        int n = nome.Port.cellsAt(text, at);
+        int i = 0;
+        nome.Port.Cells toks = nome.Port.newCells();
+        nome.Port.Cells ctx = nome.Port.newCells();
+        nome.Port.Cells stack = nome.Port.newCells();
+        while (i < n) {
+            nome.Port.bytesPush(value, nome.Port.cellsAt(text, at + 1 + i));
+            i += 1;
+        }
+        Cssvalues.ctxFill(ctx, font, root, 0, 0, 0, 0, 0, 0, 0);
+        if (basis >= 0) {
+            nome.Port.cellsSet(ctx, Cssvalues.cxBasis(), basis);
+            nome.Port.cellsSet(ctx, Cssvalues.cxBasisOk(), 1);
+        }
+        byte[] b = nome.Port.bytesBlob(value);
+        Csstokens.cssTokenize(toks, b);
+        if (Cssvalues.absLength(nome.Port.newCells(), nome.Port.newCells(), stack, ctx, b, toks, 0, nome.Port.cellsLen(toks)) == Cssvalues.evLength()) {
+            return Cssvalues.mathValue(stack);
+        }
+        return -1;
+    }
 }

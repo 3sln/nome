@@ -943,7 +943,7 @@ func (d *Document) Resolve(e *Engine) int {
 			if code != 0 {
 				arena = d.pseudoStyleCode(e, code)
 			}
-			resolveloop.RsCssPlan(st, d.style, d.styleIndex, d.Nodes, els, d.cnames, d.ctext, d.cdt, d.cw[3], d.cw[4], arena, bases, base, d.cfg.DevicePixelRatio, rows, names)
+			resolveloop.RsCssPlan(st, d.style, d.styleIndex, d.Nodes, els, d.cnames, d.ctext, d.cdt, d.cw[3], d.cw[4], arena, bases, base, d.cfg.DevicePixelRatio, d.cfg.RootFontSize, d.cfg.ViewportWidth, d.cfg.ViewportHeight, rows, names)
 		case resolveloop.RsPlanObjects():
 			els := port.NewCells()
 			for _, el := range d.Elements() {
@@ -1605,13 +1605,12 @@ func (d *Document) BoxTree(e *Engine) int32 {
 	return d.boxRoot
 }
 
-// LayoutFacts fills `nome.adjoin`'s facts and `nome.blocklayout`'s box model,
-// one row each a box: `lo-layout-facts` (HK.2).
+// LayoutFacts binds inputs to kin.
 func (d *Document) LayoutFacts(e *Engine, facts, model *port.Cells) int32 {
 	d.BoxTree(e)
 	t, r, sz, l := d.lens()
 	names, text := d.gridIdents()
-	return layoutfill.LoLayoutFacts(d.boxes, d.Nodes, t, r, sz, l, d.imageTable(),
+	return layoutfill.LoLayoutFacts(d.boxes, d.Nodes, d.Text, t, r, sz, l, d.imageTable(),
 		d.wmTable(), names, text, port.NewCells(), d.boxRoot, d.cfg.RootFontSize,
 		facts, model)
 }

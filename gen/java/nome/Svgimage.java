@@ -49,8 +49,14 @@ public final class Svgimage {
                         nome.Port.Cells resolved = nome.Port.newCells();
                         nome.Port.Cells bounds = nome.Port.newCells();
                         int valid = 1;
+                        int painted = 0;
                         if (Svgasset.saDecode(encoded, asset) == 1) {
-                            if (Svgpaint.sgPaintText(faces, fontdata, uni, wc, pd, asset, w, h, resolved) == 1) {
+                            if (Cssgradient.cgAsset(asset) == 1) {
+                                painted = Cssgradient.cgPaint(asset, w, h, resolved);
+                            } else {
+                                painted = Svgpaint.sgPaintText(faces, fontdata, uni, wc, pd, asset, w, h, resolved);
+                            }
+                            if (painted == 1) {
                                 nome.Port.cellsPush(bounds, 0);
                                 nome.Port.cellsPush(bounds, 0);
                                 nome.Port.cellsPush(bounds, w);

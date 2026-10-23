@@ -452,7 +452,7 @@ public static class Paintfilltest {
         Put(rows, 2, Usedtext.UsBackgroundImage(), 81, 10);
         Put(rows, 3, Usedtext.UsBackgroundImage(), 91, 4);
         Put(rows, 4, Usedtext.UsBackgroundImage(), 95, 26);
-        CimgRow(cimg, 0, Props.PropBackgroundImage(), 2, 0, 30, 40);
+        CimgRow(cimg, 0, Props.PropBackgroundImage(), 3, 0, 30, 40);
         CimgRow(cimg, 4, Props.PropBackgroundImage(), 1, 0, 7, 8);
         CimgRow(cimg, 0, Props.PropBackgroundImage(), 0, 0, 10, 20);
         CimgRow(cimg, 99, Props.PropBackgroundImage(), 0, 0, 1, 1);
@@ -476,15 +476,15 @@ public static class Paintfilltest {
         nome.Port.AssertEq(Paintfill.PfLayerTables(nodes, txt, rows, cimg, bgx, bgl, bgn), 3, "three layers in all");
         nome.Port.AssertEq(nome.Port.CellsLen(bgx), 10, "two cells a node");
         nome.Port.AssertEq(nome.Port.CellsAt(bgx, 0), 0, "node 0's start");
-        nome.Port.AssertEq(nome.Port.CellsAt(bgx, 1), 2, "node 0: pictures 0 and 2; 1 does not read");
+        nome.Port.AssertEq(nome.Port.CellsAt(bgx, 1), 2, "node 0: pictures 0 and 3; 1 and 2 do not read");
         nome.Port.AssertEq(nome.Port.CellsAt(bgl, 0), 0, "picture 0 is item 0");
         nome.Port.AssertEq(nome.Port.CellsAt(bgl, 1), 10, "its width");
         nome.Port.AssertEq(nome.Port.CellsAt(bgl, 2), 20, "its height");
-        nome.Port.AssertEq(nome.Port.CellsAt(bgl, 3), 4, "picture 2 is item 4: quotes and parens hold commas");
+        nome.Port.AssertEq(nome.Port.CellsAt(bgl, 3), 4, "picture 3 is item 4: quotes and parens hold commas");
         nome.Port.AssertEq(nome.Port.CellsAt(bgl, 4), 30, "its width");
         nome.Port.AssertEq(nome.Port.CellsAt(bgl, 5), 40, "its height");
         nome.Port.AssertEq(nome.Port.CellsAt(bgn, 0), 0, "which picture");
-        nome.Port.AssertEq(nome.Port.CellsAt(bgn, 1), 2, "and the other");
+        nome.Port.AssertEq(nome.Port.CellsAt(bgn, 1), 3, "and the other");
         nome.Port.AssertEq(nome.Port.CellsAt(bgx, 3), 0, "a text node has none");
         nome.Port.AssertEq(nome.Port.CellsAt(bgx, 5), 0, "a url nothing fetched is no layer");
         nome.Port.AssertEq(nome.Port.CellsAt(bgx, 7), 0, "a picture keyed to `none` is no layer");
@@ -555,6 +555,6 @@ public static class Paintfilltest {
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 1), 1, "and its picture");
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 2), 0, "then node 0's top layer");
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 3), 0, "picture 0");
-        nome.Port.AssertEq(nome.Port.CellsAt(@out, 5), 2, "then picture 2");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 5), 3, "then picture 3");
     }
 }

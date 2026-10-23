@@ -478,7 +478,7 @@ public final class Document {
             } else if (cmd==nome.Resolveloop.rsPlanCss()) {
                 byte[][] bases=new byte[sheets.size()][]; for(int j=0;j<bases.length;j++) bases[j]=utf8(sheets.get(j).url);
                 int code=nome.Resolveloop.rsCode(st); nome.Port.Cells arena=code==0?style:pseudoStyleCode(e,code);
-                nome.Resolveloop.rsCssPlan(st,style,styleIndex,nodes,rsElements(),cnames,ctext,cdt,cw[3],cw[4],arena,bases,base,cfg.devicePixelRatio,rows,names);
+                nome.Resolveloop.rsCssPlan(st,style,styleIndex,nodes,rsElements(),cnames,ctext,cdt,cw[3],cw[4],arena,bases,base,cfg.devicePixelRatio,cfg.rootFontSize,cfg.viewportWidth,cfg.viewportHeight,rows,names);
             } else if (cmd==nome.Resolveloop.rsPlanObjects()) {
                 nome.Resolveloop.rsObjectPlan(nodes,attrs,text,rsElements(),base,rows,names);
             } else if (cmd==nome.Resolveloop.rsLookupObject()) {
@@ -627,13 +627,12 @@ public final class Document {
         return out;
     }
 
-    /** {@code nome.adjoin}'s facts and {@code nome.blocklayout}'s box model, one
-     * row each a box: {@code loLayoutFacts} (HK.2). */
+    /** Kin fills layout facts from DOM, styles and images. */
     public int layoutFacts(nome.Engine e, nome.Port.Cells facts,
                            nome.Port.Cells model) {
         boxTree(e);
         used();
-        return nome.Layoutfill.loLayoutFacts(boxes, nodes, utText, utRows, utSizes, utLens,
+        return nome.Layoutfill.loLayoutFacts(boxes, nodes, text, utText, utRows, utSizes, utLens,
             imageTable(), wmTable(), gridNames, gridText, nome.Port.newCells(), boxRoot,
             cfg.rootFontSize, facts, model);
     }

@@ -352,7 +352,7 @@ public final class Resolveloop {
         }
         return 0;
     }
-    public static int rsCssPlan(nome.Port.Cells st, nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells els, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells arena, byte[][] bases, byte[] base, int dpr, nome.Port.Cells rows, nome.Port.Bytes names) {
+    public static int rsCssPlan(nome.Port.Cells st, nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells els, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells arena, byte[][] bases, byte[] base, int dpr, int root, int vw, int vh, nome.Port.Cells rows, nome.Port.Bytes names) {
         nome.Port.cellsDrop(rows, 0);
         nome.Port.bytesDrop(names, 0);
         nome.Port.Cells props = nome.Port.newCells();
@@ -386,6 +386,10 @@ public final class Resolveloop {
                 }
                 if ((valid == 1) && (nome.Port.bytesLen(value) > 0)) {
                     int which = -1;
+                    nome.Port.Bytes normalized = nome.Port.newBytes();
+                    Gradientcontext.gcNormalize(nome.Port.bytesBlob(value), style, index, nodes, cnames, ctext, cdt, cdx, cdb, arena, code, el, root, vw, vh, normalized);
+                    nome.Port.bytesDrop(value, 0);
+                    Resolveplan.rpCopy(value, nome.Port.bytesBlob(normalized), 0, nome.Port.bytesLen(normalized));
                     if (row >= 0) {
                         if (code == 0) {
                             which = Computed.svAt(style, row, Computed.vfSheet());

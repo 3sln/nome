@@ -165,6 +165,13 @@ public static class Generated {
         nome.Port.CellsPush(text, Genalt.GaImageMarker());
         nome.Port.CellsPush(text, -1);
         nome.Port.CellsPush(text, -1);
+        int meta = Imagemeta.ImFind(cimg, Imagemeta.ImCssMagic(), r);
+        if (meta >= 0) {
+            if (nome.Port.CellsAt(cimg, meta + 2) == -1160) {
+                nome.Port.CellsPush(text, -1161);
+                nome.Port.CellsPush(text, -1);
+            }
+        }
         nome.Port.CellsPush(pimg, node);
         return node;
     }
@@ -191,10 +198,12 @@ public static class Generated {
         return nome.Port.CellsLen(pimg);
     }
     internal static int GnUrlBearing(byte[] b, nome.Port.Cells toks, int t, int end) {
-        // Whether an `<image>` item NAMES A URL -- `url()` or
-        // `image-set()` -- which is what decides whether the resolve phase
-        // gave it an index: a gradient is an image with no key and must not
-        // take another item's.
+        // Whether an image item consumes one resource-plan key. D1160
+        // gives gradients an internal data identity beside url/image-set;
+        // all three must advance the same generated-content image index.
+        if (Gradientname.CgKind(b, toks, t) >= 0) {
+            return 1;
+        }
         if (Imageset.IsAt(b, toks, t) == 1) {
             return 1;
         }
@@ -1332,6 +1341,15 @@ public static class Generated {
         int @base = (el * Boxtree.PgStride()) + (slot * Boxtree.PgSize());
         if (later == 0) {
             node = GnContentNode(nodes, text, attrs, cimg, pimg, b, nb, toks, n, el, Props.PropContent(), code, cx, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
+        }
+        if (node >= 0) {
+            if (Dom.NodeAt(nodes, node, Dom.NfNext()) < 0) {
+                nome.Port.Bytes width = nome.Port.NewBytes();
+                nome.Port.Bytes height = nome.Port.NewBytes();
+                GnWinner(pstyle, pidx, cdt, cdx, cdb, el, Props.PropWidth(), width);
+                GnWinner(pstyle, pidx, cdt, cdx, cdb, el, Props.PropHeight(), height);
+                Genalt.GaSizeSet(nodes, text, node, width, height);
+            }
         }
         if (GnWinner(pstyle, pidx, cdt, cdx, cdb, el, Props.PropDisplay(), dv) >= 0) {
             GnTrim(dt, dv);

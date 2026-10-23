@@ -4,6 +4,7 @@
 package svgimage
 
 import (
+	"nome/cssgradient"
 	"nome/displaylist"
 	"nome/imagecodec"
 	"nome/imagemeta"
@@ -60,8 +61,14 @@ func SiProject(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.C
 					var resolved *port.Cells = port.NewCells()
 					var bounds *port.Cells = port.NewCells()
 					var valid int32 = 1
+					var painted int32 = 0
 					if svgasset.SaDecode(encoded, asset) == 1 {
-						if svgpaint.SgPaintText(faces, fontdata, uni, wc, pd, asset, w, h, resolved) == 1 {
+						if cssgradient.CgAsset(asset) == 1 {
+							painted = cssgradient.CgPaint(asset, w, h, resolved)
+						} else {
+							painted = svgpaint.SgPaintText(faces, fontdata, uni, wc, pd, asset, w, h, resolved)
+						}
+						if painted == 1 {
 							port.CellsPush(bounds, 0)
 							port.CellsPush(bounds, 0)
 							port.CellsPush(bounds, w)

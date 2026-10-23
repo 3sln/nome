@@ -5,10 +5,12 @@ package resolveplan
 
 import (
 	"nome/casemap"
+	"nome/cssgradient"
 	"nome/csstokens"
 	"nome/cssvalues"
 	"nome/dom"
 	"nome/emitfile"
+	"nome/gradientname"
 	"nome/imagemeta"
 	"nome/imageset"
 	"nome/jpeg"
@@ -475,6 +477,16 @@ func rpImageSet(src []byte, toks *port.Cells, at int32, end int32, dpr int32, re
 	if span <= 0 {
 		return -1
 	}
+	var selected int32 = srcset.SsAt(options, k, srcset.SfUrlAt())
+	var token int32 = at + 3
+	for token < end {
+		if (port.CellsAt(toks, token+1) == selected) && (gradientname.CgKind(src, toks, token) >= 0) {
+			var finish int32 = gradientname.CgNext(toks, token, end)
+			cssgradient.CgUrl(src, toks, token, finish, ref)
+			return srcset.SsAt(options, k, srcset.SfValue())
+		}
+		token += 3
+	}
 	RpRef(src, srcset.SsAt(options, k, srcset.SfUrlAt()), span, ref)
 	return srcset.SsAt(options, k, srcset.SfValue())
 }
@@ -502,7 +514,13 @@ func RpValue(src []byte, base []byte, dpr int32, el int32, prop int32, code int3
 		var den int32 = -1
 		var candidate int32 = 0
 		var consumes int32 = 0
-		if imageset.IsAt(src, toks, i) == 1 {
+		if gradientname.CgKind(src, toks, i) >= 0 {
+			var next int32 = gradientname.CgNext(toks, i, end)
+			cssgradient.CgUrl(src, toks, i, next, ref)
+			RpWant(rows, text, port.BytesBlob(ref), el, prop, item, code, den)
+			consumes = 1
+			i = next - 3
+		} else if imageset.IsAt(src, toks, i) == 1 {
 			consumes = 1
 			den = rpImageSet(src, toks, i, end, dpr, ref)
 			if den >= 0 {
@@ -543,6 +561,11 @@ func RpDensity(px int32, den int32) int32 {
 }
 
 func RpImage(b []byte, info *port.Cells, kind *port.Bytes) int32 {
+	if cssgradient.CgRead(b, info) == 1 {
+		port.BytesPush(kind, 99)
+		port.BytesPush(kind, 103)
+		return 0
+	}
 	if pngread.PrSignature(b) == 1 {
 		port.CellsPush(info, pngread.PrWidth(b))
 		port.CellsPush(info, pngread.PrHeight(b))
@@ -576,6 +599,11 @@ func RpImage(b []byte, info *port.Cells, kind *port.Bytes) int32 {
 }
 
 func RpImageCached(b []byte, identity []byte, base []byte, mode int32, cache *port.Cells, info *port.Cells, kind *port.Bytes) int32 {
+	if cssgradient.CgRead(b, info) == 1 {
+		port.BytesPush(kind, 99)
+		port.BytesPush(kind, 103)
+		return 1
+	}
 	if (pngread.PrSignature(b) == 1) || (jpeg.JgStart(b) >= 0) {
 		return RpImage(b, info, kind)
 	}

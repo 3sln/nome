@@ -487,7 +487,7 @@ public static class Layoutfill {
         }
         return -1;
     }
-    internal static int LoFactsRow(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells present, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells imgs, nome.Port.Cells wmd, nome.Port.Cells names, nome.Port.Cells text, nome.Port.Cells toks, int b, int el, int isroot, int root, nome.Port.Cells facts, nome.Port.Cells model) {
+    internal static int LoFactsRow(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells source, nome.Port.Cells present, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells imgs, nome.Port.Cells wmd, nome.Port.Cells names, nome.Port.Cells text, nome.Port.Cells toks, int b, int el, int isroot, int root, nome.Port.Cells facts, nome.Port.Cells model) {
         // One element's (or text node's) facts and model row; see
         // `lo-layout-facts`.
         int mode = LoMode(wmd, el);
@@ -517,6 +517,35 @@ public static class Layoutfill {
                     int rw = Paintfill.PfNatural(imgs, el, 2);
                     int rh = Paintfill.PfNatural(imgs, el, 3);
                     int w = Sizing.SzReplaced(wv, hv, nw, nh, rw, rh, 1);
+                    if ((rw == -1160) && (Genalt.GaImage(nodes, source, el) == 1)) {
+                        int key = Dom.NodeAt(nodes, el, Dom.NfStart());
+                        int owner = nome.Port.CellsAt(source, key + 3);
+                        if (nome.Port.CellsAt(source, key + 4) == Props.PropListStyleImage()) {
+                            nw = Usedlen.UlFontSize(sizes, owner, root);
+                            nh = nw;
+                        } else if ((nome.Port.CellsAt(source, key + 4) == Props.PropContent()) && (nome.Port.CellsAt(source, key + 6) == 0)) {
+                            if (Sizing.SzIsAuto(wv) == 1) {
+                                wv = Usedlen.UlSize(t, rows, lens, owner, Usedlen.UlWidth());
+                            }
+                            if (Sizing.SzIsAuto(hv) == 1) {
+                                hv = Usedlen.UlSize(t, rows, lens, owner, Usedlen.UlHeight());
+                            }
+                        }
+                        if (nome.Port.CellsAt(source, key + 6) != 0) {
+                            int font = Usedlen.UlFontSize(sizes, owner, root);
+                            int pw = Usedlen.UlSize(t, rows, lens, owner, Usedlen.UlWidth());
+                            int ph = Usedlen.UlSize(t, rows, lens, owner, Usedlen.UlHeight());
+                            int width = Genalt.GaSize(nodes, source, el, 0, font, root, pw);
+                            int height = Genalt.GaSize(nodes, source, el, 1, font, root, ph);
+                            if (width >= 0) {
+                                wv = width;
+                            }
+                            if (height >= 0) {
+                                hv = height;
+                            }
+                        }
+                        w = Sizing.SzReplaced(wv, hv, nw, nh, rw, rh, 1);
+                    }
                     if (((nw < 0) && (nh < 0)) && ((rw > 0) && ((Sizing.SzIsAuto(wv) == 1) && (Sizing.SzIsAuto(hv) == 1)))) {
                         w = Background.BgFit(rw, rh, 19200, 9600, 0, 0);
                     }
@@ -725,7 +754,7 @@ public static class Layoutfill {
         Adjoin.AfSet(facts, frow, Adjoin.AfDir(), LoDir(wmd, el));
         return 0;
     }
-    public static int LoLayoutFacts(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells imgs, nome.Port.Cells wmd, nome.Port.Cells names, nome.Port.Cells text, nome.Port.Cells toks, int rootBox, int root, nome.Port.Cells facts, nome.Port.Cells model) {
+    public static int LoLayoutFacts(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells source, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells imgs, nome.Port.Cells wmd, nome.Port.Cells names, nome.Port.Cells text, nome.Port.Cells toks, int rootBox, int root, nome.Port.Cells facts, nome.Port.Cells model) {
         // `nome.adjoin`'s facts and `nome.blocklayout`'s box model, one
         // row each a box -- every host's `LayoutFacts`. An anonymous box is
         // an in-flow block with no edges and auto sizes. Otherwise, in the
@@ -769,7 +798,7 @@ public static class Layoutfill {
                 Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, Sizing.SzAuto(), Sizing.SzAuto());
                 Adjoin.AfPush(facts, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, isroot, 0);
             } else {
-                LoFactsRow(boxes, nodes, present, t, rows, sizes, lens, imgs, wmd, names, text, toks, b, el, isroot, root, facts, model);
+                LoFactsRow(boxes, nodes, source, present, t, rows, sizes, lens, imgs, wmd, names, text, toks, b, el, isroot, root, facts, model);
             }
             b += 1;
         }

@@ -1,11 +1,13 @@
 ;; Alternative text for detached generated content. The image's first four
 ;; metadata cells remain D1116's resource attachment key, unchanged.
 (ns nome.genalt
-  (:require [nome.lang :refer [I32 Cells]]
-            [nome.port :refer [cells-at cells-len cells-set]]
+  (:require [nome.csstokens :refer [css-tokenize]]
+            [nome.cssvalues :refer [abs-length ctx-fill ev-length math-value cx-basis cx-basis-ok]]
+            [nome.lang :refer [I32 Blob Bytes Cells new-cells new-bytes bytes-push bytes-blob bytes-len]]
+            [nome.port :refer [cells-at cells-len cells-set cells-push blob-u8]]
             [nome.dom :refer [node-at node-put nf-kind nf-start nf-span
                               nk-text nk-element nf-text-alt-at nf-text-alt-span]]
-            [kin.lang :refer [defn return let if do + < >= == !=]]))
+            [kin.lang :refer [defn return let set while if do + - < >= == !=]]))
 (defn ^:pub ^I32 ga-image-marker [] (return -1119))
 (defn ^:pub ^I32 ga-image [^Cells nodes ^Cells text ^I32 node]
   (if (< node 0) (return 0))
@@ -41,3 +43,34 @@
     (let [^I32 base (node-at nodes node (nf-start))]
       (cells-set text (+ base 8) at) (cells-set text (+ base 9) span)))
   (return span))
+
+;; Optional dimensions of a single generated gradient image. URL-image metadata
+;; is unchanged; gradients reserve this footer because they have no natural size.
+(defn ^:pub ^I32 ga-size-set [^Cells nodes ^:mut ^Cells text ^I32 node ^Bytes width ^Bytes height]
+ (if (== (ga-image nodes text node) 0) (return 0))
+ (let [^I32 base (node-at nodes node (nf-start)) ^I32 at (cells-len text)]
+  (if (>= (+ base 11) at) (return 0))
+  (if (!= (cells-at text (+ base 10)) -1161) (return 0))
+  (cells-set text (+ base 11) at)
+  (let [^:mut ^I32 axis 0]
+   (while (< axis 2)
+    (let [^:mut ^Blob raw (bytes-blob width) ^:mut ^I32 n (bytes-len width) ^:mut ^I32 i 0]
+     (if (== axis 1) (do (set raw (bytes-blob height)) (set n (bytes-len height))))
+     (cells-push text n)
+     (while (< i n) (do (cells-push text (blob-u8 raw i)) (set i (+ i 1))))
+     (set axis (+ axis 1)))))) (return 1))
+(defn ^:pub ^I32 ga-size [^Cells nodes ^Cells text ^I32 node ^I32 axis ^I32 font ^I32 root ^I32 basis]
+ (let [^I32 base (node-at nodes node (nf-start)) ^:mut ^I32 at 0]
+  (if (>= (+ base 11) (cells-len text)) (return -1))
+  (if (!= (cells-at text (+ base 10)) -1161) (return -1))
+  (set at (cells-at text (+ base 11)))
+  (if (< at 0) (return -1))
+  (if (== axis 1) (set at (+ at 1 (cells-at text at))))
+  (let [^Bytes value (new-bytes) ^I32 n (cells-at text at) ^:mut ^I32 i 0
+        ^Cells toks (new-cells) ^Cells ctx (new-cells) ^Cells stack (new-cells)]
+   (while (< i n) (do (bytes-push value (cells-at text (+ at 1 i))) (set i (+ i 1))))
+   (ctx-fill ctx font root 0 0 0 0 0 0 0)
+   (if (>= basis 0) (do (cells-set ctx (cx-basis) basis) (cells-set ctx (cx-basis-ok) 1)))
+   (let [^Blob b (bytes-blob value)]
+    (css-tokenize toks b)
+    (if (== (abs-length (new-cells) (new-cells) stack ctx b toks 0 (cells-len toks)) (ev-length)) (return (math-value stack)))))) (return -1))

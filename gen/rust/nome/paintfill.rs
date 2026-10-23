@@ -4,11 +4,13 @@
 use crate::nome::border::*;
 use crate::nome::boxtree::*;
 use crate::nome::clip::*;
+use crate::nome::csstokens::*;
 use crate::nome::cssvalues::*;
 use crate::nome::display::*;
 use crate::nome::displaylist::*;
 use crate::nome::dlbuild::*;
 use crate::nome::dom::*;
+use crate::nome::gradientname::*;
 use crate::nome::imagemeta::*;
 use crate::nome::kwtable::*;
 use crate::nome::lu::*;
@@ -454,6 +456,15 @@ pub(crate) fn pf_names_picture(t: &[u8], from: i32, to: i32) -> i32 {
             }
         }
         i += 1;
+    }
+    let gt: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    css_tokenize_range(gt, t, from, to);
+    let mut gi: i32 = 0;
+    while gi < crate::port::cells_len(gt) {
+        if cg_kind(t, gt, gi) >= 0 {
+            return 1;
+        }
+        gi += 3;
     }
     return 0;
 }

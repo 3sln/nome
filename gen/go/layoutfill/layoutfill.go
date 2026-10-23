@@ -14,6 +14,7 @@ import (
 	"nome/dom"
 	"nome/flexcross"
 	"nome/flexmain"
+	"nome/genalt"
 	"nome/geom"
 	"nome/gridtemplate"
 	"nome/kwtable"
@@ -23,6 +24,7 @@ import (
 	"nome/paintfill"
 	"nome/port"
 	"nome/positioned"
+	"nome/props"
 	"nome/replacedsize"
 	"nome/round"
 	"nome/sizing"
@@ -535,7 +537,7 @@ func loItemParent(nodes *port.Cells, present *port.Cells, el int32) int32 {
 	return -1
 }
 
-func loFactsRow(boxes *port.Cells, nodes *port.Cells, present *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, imgs *port.Cells, wmd *port.Cells, names *port.Cells, text *port.Cells, toks *port.Cells, b int32, el int32, isroot int32, root int32, facts *port.Cells, model *port.Cells) int32 {
+func loFactsRow(boxes *port.Cells, nodes *port.Cells, source *port.Cells, present *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, imgs *port.Cells, wmd *port.Cells, names *port.Cells, text *port.Cells, toks *port.Cells, b int32, el int32, isroot int32, root int32, facts *port.Cells, model *port.Cells) int32 {
 	// One element's (or text node's) facts and model row; see
 	// `lo-layout-facts`.
 	var mode int32 = LoMode(wmd, el)
@@ -565,6 +567,35 @@ func loFactsRow(boxes *port.Cells, nodes *port.Cells, present *port.Cells, t []b
 				var rw int32 = paintfill.PfNatural(imgs, el, 2)
 				var rh int32 = paintfill.PfNatural(imgs, el, 3)
 				var w int32 = sizing.SzReplaced(wv, hv, nw, nh, rw, rh, 1)
+				if (rw == -1160) && (genalt.GaImage(nodes, source, el) == 1) {
+					var key int32 = dom.NodeAt(nodes, el, dom.NfStart())
+					var owner int32 = port.CellsAt(source, key+3)
+					if port.CellsAt(source, key+4) == props.PropListStyleImage() {
+						nw = usedlen.UlFontSize(sizes, owner, root)
+						nh = nw
+					} else if (port.CellsAt(source, key+4) == props.PropContent()) && (port.CellsAt(source, key+6) == 0) {
+						if sizing.SzIsAuto(wv) == 1 {
+							wv = usedlen.UlSize(t, rows, lens, owner, usedlen.UlWidth())
+						}
+						if sizing.SzIsAuto(hv) == 1 {
+							hv = usedlen.UlSize(t, rows, lens, owner, usedlen.UlHeight())
+						}
+					}
+					if port.CellsAt(source, key+6) != 0 {
+						var font int32 = usedlen.UlFontSize(sizes, owner, root)
+						var pw int32 = usedlen.UlSize(t, rows, lens, owner, usedlen.UlWidth())
+						var ph int32 = usedlen.UlSize(t, rows, lens, owner, usedlen.UlHeight())
+						var width int32 = genalt.GaSize(nodes, source, el, 0, font, root, pw)
+						var height int32 = genalt.GaSize(nodes, source, el, 1, font, root, ph)
+						if width >= 0 {
+							wv = width
+						}
+						if height >= 0 {
+							hv = height
+						}
+					}
+					w = sizing.SzReplaced(wv, hv, nw, nh, rw, rh, 1)
+				}
 				if ((nw < 0) && (nh < 0)) && ((rw > 0) && ((sizing.SzIsAuto(wv) == 1) && (sizing.SzIsAuto(hv) == 1))) {
 					w = background.BgFit(rw, rh, 19200, 9600, 0, 0)
 				}
@@ -774,7 +805,7 @@ func loFactsRow(boxes *port.Cells, nodes *port.Cells, present *port.Cells, t []b
 	return 0
 }
 
-func LoLayoutFacts(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, imgs *port.Cells, wmd *port.Cells, names *port.Cells, text *port.Cells, toks *port.Cells, rootBox int32, root int32, facts *port.Cells, model *port.Cells) int32 {
+func LoLayoutFacts(boxes *port.Cells, nodes *port.Cells, source *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, imgs *port.Cells, wmd *port.Cells, names *port.Cells, text *port.Cells, toks *port.Cells, rootBox int32, root int32, facts *port.Cells, model *port.Cells) int32 {
 	// `nome.adjoin`'s facts and `nome.blocklayout`'s box model, one
 	// row each a box -- every host's `LayoutFacts`. An anonymous box is
 	// an in-flow block with no edges and auto sizes. Otherwise, in the
@@ -818,7 +849,7 @@ func LoLayoutFacts(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Ce
 			blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, sizing.SzAuto(), sizing.SzAuto())
 			adjoin.AfPush(facts, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, isroot, 0)
 		} else {
-			loFactsRow(boxes, nodes, present, t, rows, sizes, lens, imgs, wmd, names, text, toks, b, el, isroot, root, facts, model)
+			loFactsRow(boxes, nodes, source, present, t, rows, sizes, lens, imgs, wmd, names, text, toks, b, el, isroot, root, facts, model)
 		}
 		b += 1
 	}

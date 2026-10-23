@@ -343,7 +343,91 @@ public static class Pdfgradient {
         PgWord(@out, 63);
         return 0;
     }
-    internal static int PgMaskObject(nome.Port.Cells tape, int at, int stroke, int inner, nome.Port.Cells @out, nome.Port.Cells xref) {
+    internal static readonly int[] PgMeshBytes = new int[] {
+        60, 60, 32, 47, 83, 104, 97, 100, 105, 110, 103, 84, 121, 112, 101, 32,
+        52, 32, 47, 67, 111, 108, 111, 114, 83, 112, 97, 99, 101, 32, 47, 68,
+        101, 118, 105, 99, 101, 82, 71, 66, 32, 47, 66, 105, 116, 115, 80, 101,
+        114, 67, 111, 111, 114, 100, 105, 110, 97, 116, 101, 32, 51, 50, 32, 47,
+        66, 105, 116, 115, 80, 101, 114, 67, 111, 109, 112, 111, 110, 101, 110, 116,
+        32, 56, 32, 47, 66, 105, 116, 115, 80, 101, 114, 70, 108, 97, 103, 32,
+        56, 32, 47, 68, 101, 99, 111, 100, 101, 32, 91, 60, 60, 32, 47, 83,
+        104, 97, 100, 105, 110, 103, 84, 121, 112, 101, 32, 52, 32, 47, 67, 111,
+        108, 111, 114, 83, 112, 97, 99, 101, 32, 47, 68, 101, 118, 105, 99, 101,
+        71, 114, 97, 121, 32, 47, 66, 105, 116, 115, 80, 101, 114, 67, 111, 111,
+        114, 100, 105, 110, 97, 116, 101, 32, 51, 50, 32, 47, 66, 105, 116, 115,
+        80, 101, 114, 67, 111, 109, 112, 111, 110, 101, 110, 116, 32, 56, 32, 47,
+        66, 105, 116, 115, 80, 101, 114, 70, 108, 97, 103, 32, 56, 32, 47, 68,
+        101, 99, 111, 100, 101, 32, 91, 32, 48, 32, 49, 32, 48, 32, 49, 32,
+        48, 32, 49, 93, 32, 47, 76, 101, 110, 103, 116, 104, 32, 32, 48, 32,
+        49, 93, 32, 47, 76, 101, 110, 103, 116, 104, 32, 32, 62, 62, 10
+    };
+    internal static readonly int[] PgMeshRows = new int[] {0, 107, 107, 108, 215, 22, 237, 14, 251, 4};
+    internal static int PgMeshWord(nome.Port.Cells @out, int word) {
+        int start = PgMeshRows[word * 2];
+        int count = PgMeshRows[(word * 2) + 1];
+        int i = 0;
+        while (i < count) {
+            nome.Port.CellsPush(@out, PgMeshBytes[start + i]);
+            i += 1;
+        }
+        return 0;
+    }
+    internal static int PgMeshCoordinate(nome.Port.Cells @out, int value, int low, int high) {
+        long code = (((long) (value - low)) * ((long) 4294967295)) / ((long) (high - low));
+        long divisor = (long) 16777216;
+        int i = 0;
+        while (i < 4) {
+            nome.Port.CellsPush(@out, (int) (code / divisor));
+            code = code % divisor;
+            divisor = divisor / ((long) 256);
+            i += 1;
+        }
+        return 0;
+    }
+    internal static int PgMeshObject(nome.Port.Cells tape, int record, int gray, nome.Port.Cells @out, nome.Port.Cells xref) {
+        int meta = record + 17 + (nome.Port.CellsAt(tape, record + 14) * 3);
+        nome.Port.Cells body = nome.Port.NewCells();
+        int i = 0;
+        int count = nome.Port.CellsAt(tape, meta + 4);
+        while (i < count) {
+            int at = meta + 5 + (i * 4);
+            int ch = 0;
+            int divisor = 65536;
+            nome.Port.CellsPush(body, 0);
+            PgMeshCoordinate(body, nome.Port.CellsAt(tape, at), nome.Port.CellsAt(tape, meta), nome.Port.CellsAt(tape, meta + 2));
+            PgMeshCoordinate(body, nome.Port.CellsAt(tape, at + 1), nome.Port.CellsAt(tape, meta + 1), nome.Port.CellsAt(tape, meta + 3));
+            if (gray == 1) {
+                nome.Port.CellsPush(body, Vectorpath.VpDiv(((long) nome.Port.CellsAt(tape, at + 3)) * ((long) 255), (long) 65536));
+            } else {
+                while (ch < 3) {
+                    nome.Port.CellsPush(body, ((nome.Port.CellsAt(tape, at + 2) + 16777216) / divisor) % 256);
+                    divisor = divisor / 256;
+                    ch += 1;
+                }
+            }
+            i += 1;
+        }
+        int obj = Pdfwrite.PwOpen(@out, xref);
+        PgMeshWord(@out, gray);
+        i = 0;
+        while (i < 4) {
+            int index = meta + (i / 2) + ((i % 2) * 2);
+            PgNumber(@out, nome.Port.CellsAt(tape, index));
+            nome.Port.CellsPush(@out, 32);
+            i += 1;
+        }
+        if (gray == 1) {
+            PgMeshWord(@out, 3);
+        } else {
+            PgMeshWord(@out, 2);
+        }
+        Pdfwrite.PwInt(@out, nome.Port.CellsLen(body));
+        PgMeshWord(@out, 4);
+        Pdfwrite.PwStream(@out, body);
+        Pdfwrite.PwClose(@out);
+        return obj;
+    }
+    internal static int PgMaskObject(nome.Port.Cells tape, int at, int stroke, int inner, int mesh, nome.Port.Cells @out, nome.Port.Cells xref) {
         int record = PgRecord(tape, at);
         nome.Port.Cells body = nome.Port.NewCells();
         if (stroke == 1) {
@@ -365,7 +449,11 @@ public static class Pdfgradient {
             PgWord(@out, 66);
             PgName(@out, at);
             PgWord(@out, 67);
-            PgShading(tape, record, 1, @out);
+            if (mesh >= 0) {
+                Pdfwrite.PwRef(@out, mesh);
+            } else {
+                PgShading(tape, record, 1, @out);
+            }
             PgWord(@out, 68);
         }
         if (inner >= 0) {
@@ -386,11 +474,20 @@ public static class Pdfgradient {
             if (nome.Port.CellsAt(tape, at) == 17) {
                 int record = PgRecord(tape, at);
                 int obj = -1;
+                int grayMesh = -1;
+                if (nome.Port.CellsAt(tape, record) == 4) {
+                    int colorMesh = PgMeshObject(tape, record, 0, @out, xref);
+                    nome.Port.CellsPush(masks, -1 - at);
+                    nome.Port.CellsPush(masks, colorMesh);
+                    if (PgAlpha(tape, record) == 1) {
+                        grayMesh = PgMeshObject(tape, record, 1, @out, xref);
+                    }
+                }
                 if (PgAlpha(tape, record) == 1) {
-                    obj = PgMaskObject(tape, at, 0, -1, @out, xref);
+                    obj = PgMaskObject(tape, at, 0, -1, grayMesh, @out, xref);
                 }
                 if (nome.Port.CellsAt(tape, at + 2) == 2) {
-                    obj = PgMaskObject(tape, at, 1, obj, @out, xref);
+                    obj = PgMaskObject(tape, at, 1, obj, -1, @out, xref);
                 }
                 if (obj >= 0) {
                     nome.Port.CellsPush(masks, at);
@@ -413,7 +510,17 @@ public static class Pdfgradient {
                 PgName(@out, at);
                 PgWord(@out, 1);
                 int record = PgRecord(tape, at);
-                PgShading(tape, record, 0, @out);
+                if (nome.Port.CellsAt(tape, record) == 4) {
+                    int mi = 0;
+                    while (mi < nome.Port.CellsLen(masks)) {
+                        if (nome.Port.CellsAt(masks, mi) == (-1 - at)) {
+                            Pdfwrite.PwRef(@out, nome.Port.CellsAt(masks, mi + 1));
+                        }
+                        mi += 2;
+                    }
+                } else {
+                    PgShading(tape, record, 0, @out);
+                }
             }
             at = at + 2 + nome.Port.CellsAt(tape, at + 1);
         }
@@ -424,11 +531,13 @@ public static class Pdfgradient {
             PgWord(@out, 33);
             at = 0;
             while (at < nome.Port.CellsLen(masks)) {
-                PgWord(@out, 25);
-                Pdfwrite.PwInt(@out, nome.Port.CellsAt(masks, at));
-                PgWord(@out, 34);
-                Pdfwrite.PwRef(@out, nome.Port.CellsAt(masks, at + 1));
-                PgWord(@out, 35);
+                if (nome.Port.CellsAt(masks, at) >= 0) {
+                    PgWord(@out, 25);
+                    Pdfwrite.PwInt(@out, nome.Port.CellsAt(masks, at));
+                    PgWord(@out, 34);
+                    Pdfwrite.PwRef(@out, nome.Port.CellsAt(masks, at + 1));
+                    PgWord(@out, 35);
+                }
                 at += 2;
             }
             int ei = 0;

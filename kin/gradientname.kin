@@ -1,0 +1,32 @@
+;; Shared CSS gradient function recognition; no layout or PDF dependencies.
+(ns nome.gradientname
+ (:require [nome.lang :refer [I32 Blob Cells]]
+           [nome.port :refer [cells-at cells-len]]
+           [nome.csstokens :refer [ct-function ct-lparen ct-rparen name-cp name-next]]
+           [kin.lang :refer [defn defdata return let set while if do + - * quot rem < > <= >= == != and or]]))
+(defdata cg-bytes :emitter kin.lang/flat-array :data [108 105 110 101 97 114 45 103 114 97 100 105 101 110 116 114 97 100 105 97 108 45 103 114 97 100 105 101 110 116 99 111 110 105 99 45 103 114 97 100 105 101 110 116 114 101 112 101 97 116 105 110 103 45 108 105 110 101 97 114 45 103 114 97 100 105 101 110 116 114 101 112 101 97 116 105 110 103 45 114 97 100 105 97 108 45 103 114 97 100 105 101 110 116 114 101 112 101 97 116 105 110 103 45 99 111 110 105 99 45 103 114 97 100 105 101 110 116 116 111 108 101 102 116 114 105 103 104 116 116 111 112 98 111 116 116 111 109 99 105 114 99 108 101 101 108 108 105 112 115 101 99 108 111 115 101 115 116 45 115 105 100 101 99 108 111 115 101 115 116 45 99 111 114 110 101 114 102 97 114 116 104 101 115 116 45 115 105 100 101 102 97 114 116 104 101 115 116 45 99 111 114 110 101 114 97 116 102 114 111 109 105 110 115 114 103 98] :accessors {^I32 cg-byte [^I32 ignored ^I32 at]})
+(defdata cg-rows :emitter kin.lang/flat-array :data [0 15 15 15 30 14 44 25 69 25 94 24 118 2 120 4 124 5 129 3 132 6 138 6 144 7 151 12 163 14 177 13 190 15 205 2 207 4 211 2 213 4] :accessors {^I32 cg-row [^I32 ignored ^I32 at]})
+
+(defn ^:pub ^I32 cg-is [^Blob b ^Cells toks ^I32 at ^I32 word]
+ (if (or (< at 0) (>= at (cells-len toks))) (return 0))
+ (let [^I32 start (cells-at toks (+ at 1)) ^:mut ^I32 end (+ start (cells-at toks (+ at 2)))
+       ^I32 n (cg-row 0 (+ (* word 2) 1)) ^:mut ^I32 i start ^:mut ^I32 k 0]
+  (if (== (cells-at toks at) (ct-function)) (set end (- end 1)))
+  (while (< i end)
+   (let [^:mut ^I32 cp (name-cp b i end)]
+    (if (and (>= cp 65) (<= cp 90)) (set cp (+ cp 32)))
+    (if (>= k n) (return 0))
+    (if (!= cp (cg-byte 0 (+ (cg-row 0 (* word 2)) k))) (return 0))
+    (set k (+ k 1)) (set i (name-next b i end)))) (if (== k n) (return 1))) (return 0))
+(defn ^:pub ^I32 cg-kind [^Blob b ^Cells toks ^I32 at]
+ (if (or (< at 0) (>= at (cells-len toks))) (return -1))
+ (if (!= (cells-at toks at) (ct-function)) (return -1))
+ (let [^:mut ^I32 i 0] (while (< i 6) (do (if (== (cg-is b toks at i) 1) (return i)) (set i (+ i 1))))) (return -1))
+(defn ^:pub ^I32 cg-find [^Blob b ^Cells toks ^I32 end]
+ (let [^:mut ^I32 at 0] (while (< at end) (do (if (>= (cg-kind b toks at) 0) (return at)) (set at (+ at 3))))) (return -1))
+(defn ^:pub ^I32 cg-next [^Cells toks ^I32 at ^I32 end]
+ (let [^:mut ^I32 i (+ at 3) ^:mut ^I32 depth 1]
+  (while (< i end)
+   (do (if (or (== (cells-at toks i) (ct-function)) (== (cells-at toks i) (ct-lparen))) (set depth (+ depth 1)))
+    (if (== (cells-at toks i) (ct-rparen)) (set depth (- depth 1)))
+    (if (== depth 0) (return (+ i 3))) (set i (+ i 3))))) (return end))

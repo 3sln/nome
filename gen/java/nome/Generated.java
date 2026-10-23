@@ -165,6 +165,13 @@ public final class Generated {
         nome.Port.cellsPush(text, Genalt.gaImageMarker());
         nome.Port.cellsPush(text, -1);
         nome.Port.cellsPush(text, -1);
+        int meta = Imagemeta.imFind(cimg, Imagemeta.imCssMagic(), r);
+        if (meta >= 0) {
+            if (nome.Port.cellsAt(cimg, meta + 2) == -1160) {
+                nome.Port.cellsPush(text, -1161);
+                nome.Port.cellsPush(text, -1);
+            }
+        }
         nome.Port.cellsPush(pimg, node);
         return node;
     }
@@ -191,10 +198,12 @@ public final class Generated {
         return nome.Port.cellsLen(pimg);
     }
     public static int gnUrlBearing(byte[] b, nome.Port.Cells toks, int t, int end) {
-        // Whether an `<image>` item NAMES A URL -- `url()` or
-        // `image-set()` -- which is what decides whether the resolve phase
-        // gave it an index: a gradient is an image with no key and must not
-        // take another item's.
+        // Whether an image item consumes one resource-plan key. D1160
+        // gives gradients an internal data identity beside url/image-set;
+        // all three must advance the same generated-content image index.
+        if (Gradientname.cgKind(b, toks, t) >= 0) {
+            return 1;
+        }
         if (Imageset.isAt(b, toks, t) == 1) {
             return 1;
         }
@@ -1332,6 +1341,15 @@ public final class Generated {
         int base = (el * Boxtree.pgStride()) + (slot * Boxtree.pgSize());
         if (later == 0) {
             node = gnContentNode(nodes, text, attrs, cimg, pimg, b, nb, toks, n, el, Props.propContent(), code, cx, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells());
+        }
+        if (node >= 0) {
+            if (Dom.nodeAt(nodes, node, Dom.nfNext()) < 0) {
+                nome.Port.Bytes width = nome.Port.newBytes();
+                nome.Port.Bytes height = nome.Port.newBytes();
+                gnWinner(pstyle, pidx, cdt, cdx, cdb, el, Props.propWidth(), width);
+                gnWinner(pstyle, pidx, cdt, cdx, cdb, el, Props.propHeight(), height);
+                Genalt.gaSizeSet(nodes, text, node, width, height);
+            }
         }
         if (gnWinner(pstyle, pidx, cdt, cdx, cdb, el, Props.propDisplay(), dv) >= 0) {
             gnTrim(dt, dv);

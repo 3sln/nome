@@ -1435,6 +1435,57 @@ pub(crate) fn gather(mut accs: &mut crate::port::Cells, ab: i32, work: &mut crat
     }
     return 0;
 }
+pub(crate) static ANGLE_PERCENT_NAME: [i32; 16] = [97, 110, 103, 108, 101, 45, 112, 101, 114, 99, 101, 110, 116, 97, 103, 101];
+pub(crate) fn angle_percent_ref(entry: i32) -> i32 {
+    if GRAM_ENTRIES[(entry * 4 + 1) as usize] != 16 {
+        return 0;
+    }
+    let start: i32 = GRAM_ENTRIES[(entry * 4 + 0) as usize];
+    let mut i: i32 = 0;
+    while i < 16 {
+        if GRAM_NAME_BYTES[(start + i) as usize] != ANGLE_PERCENT_NAME[(i) as usize] {
+            return 0;
+        }
+        i += 1;
+    }
+    return 1;
+}
+pub(crate) fn match_angle_percent(mut work: &mut crate::port::Cells, mut accs: &mut crate::port::Cells, count: i32, mut vals: &mut crate::port::Cells, n: i32, b: &[u8], toks: &mut crate::port::Cells, target: i32, mut flags: &mut crate::port::Cells, mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mctx: &mut crate::port::Cells, rng: i32) -> i32 {
+    let base: i32 = crate::port::cells_len(work) - count;
+    let ab: i32 = crate::port::cells_len(accs);
+    let mut i: i32 = 0;
+    while i < count {
+        let p: i32 = crate::port::cells_at(work, base + i);
+        let mut accepted: i32 = 0;
+        if p < n {
+            let from: i32 = value_start(vals, p);
+            let to: i32 = value_end(vals, p);
+            if crate::port::cells_at(toks, from) == ct_function() {
+                crate::port::cells_drop(mprog, 0);
+                crate::port::cells_drop(mops, 0);
+                crate::port::cells_drop(mstack, 0);
+                crate::port::cells_set(mctx, cx_basis_ok(), 0);
+                if parse_math_range(mprog, mops, b, toks, from, to) == 1 {
+                    angle_percent_program(mprog);
+                    if eval_math(mstack, mprog, mctx) == ev_angle() {
+                        add_unique(accs, ab, p + 1);
+                        accepted = 1;
+                    }
+                }
+            }
+        }
+        if accepted == 0 {
+            crate::port::cells_push(work, p);
+            let got: i32 = match_node(work, accs, 1, vals, n, b, toks, target, flags, mprog, mops, mstack, mctx, rng);
+            gather(accs, ab, work, got);
+            crate::port::cells_drop(work, base + count);
+        }
+        i += 1;
+    }
+    let total: i32 = emit_set(work, base, count, accs, ab);
+    crate::port::cells_drop(accs, ab);
+    return total;
+}
 pub fn match_node(mut work: &mut crate::port::Cells, mut accs: &mut crate::port::Cells, count: i32, mut vals: &mut crate::port::Cells, n: i32, b: &[u8], toks: &mut crate::port::Cells, node: i32, mut flags: &mut crate::port::Cells, mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mctx: &mut crate::port::Cells, rng: i32) -> i32 {
     // The set of positions reachable from the input set by matching
     // `node`. The input set is the top `count` cells of `work` and is
@@ -1473,6 +1524,9 @@ pub fn match_node(mut work: &mut crate::port::Cells, mut accs: &mut crate::port:
         let mut down: i32 = rng;
         if own >= 0 {
             down = own;
+        }
+        if angle_percent_ref(GRAM_PROGRAM[(node + 1) as usize]) == 1 {
+            return match_angle_percent(work, accs, count, vals, n, b, toks, target, flags, mprog, mops, mstack, mctx, down);
         }
         return match_node(work, accs, count, vals, n, b, toks, target, flags, mprog, mops, mstack, mctx, down);
     }

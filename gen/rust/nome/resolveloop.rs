@@ -4,6 +4,7 @@
 use crate::nome::cascade::*;
 use crate::nome::computed::*;
 use crate::nome::dom::*;
+use crate::nome::gradientcontext::*;
 use crate::nome::resolvefont::*;
 use crate::nome::resolveplan::*;
 use crate::nome::selectors::*;
@@ -360,7 +361,7 @@ pub fn rs_image_plan(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Ce
     }
     return 0;
 }
-pub fn rs_css_plan(st: &mut crate::port::Cells, style: &mut crate::port::Cells, index: &mut crate::port::Cells, nodes: &mut crate::port::Cells, els: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, arena: &mut crate::port::Cells, bases: &[&[u8]], base: &[u8], dpr: i32, mut rows: &mut crate::port::Cells, mut names: &mut Vec<u8>) -> i32 {
+pub fn rs_css_plan(st: &mut crate::port::Cells, style: &mut crate::port::Cells, index: &mut crate::port::Cells, nodes: &mut crate::port::Cells, els: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, arena: &mut crate::port::Cells, bases: &[&[u8]], base: &[u8], dpr: i32, root: i32, vw: i32, vh: i32, mut rows: &mut crate::port::Cells, mut names: &mut Vec<u8>) -> i32 {
     crate::port::cells_drop(rows, 0);
     crate::port::bytes_drop(names, 0);
     let props: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -394,6 +395,10 @@ pub fn rs_css_plan(st: &mut crate::port::Cells, style: &mut crate::port::Cells, 
             }
             if (valid == 1) && (((value).len() as i32) > 0) {
                 let mut which: i32 = -1;
+                let normalized: &mut Vec<u8> = &mut Vec::<u8>::new();
+                gc_normalize(&(value)[..], style, index, nodes, cnames, ctext, cdt, cdx, cdb, arena, code, el, root, vw, vh, normalized);
+                crate::port::bytes_drop(value, 0);
+                rp_copy(value, &(normalized)[..], 0, (normalized).len() as i32);
                 if row >= 0 {
                     if code == 0 {
                         which = sv_at(style, row, vf_sheet());

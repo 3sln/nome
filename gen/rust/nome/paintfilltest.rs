@@ -460,7 +460,7 @@ pub(crate) fn layer_fixture(mut nodes: &mut crate::port::Cells, mut rows: &mut c
     put(rows, 2, us_background_image(), 81, 10);
     put(rows, 3, us_background_image(), 91, 4);
     put(rows, 4, us_background_image(), 95, 26);
-    cimg_row(cimg, 0, prop_background_image(), 2, 0, 30, 40);
+    cimg_row(cimg, 0, prop_background_image(), 3, 0, 30, 40);
     cimg_row(cimg, 4, prop_background_image(), 1, 0, 7, 8);
     cimg_row(cimg, 0, prop_background_image(), 0, 0, 10, 20);
     cimg_row(cimg, 99, prop_background_image(), 0, 0, 1, 1);
@@ -484,15 +484,15 @@ fn test_layer_tables() {
     crate::port::assert_eq(pf_layer_tables(nodes, txt, rows, cimg, bgx, bgl, bgn), 3, "three layers in all");
     crate::port::assert_eq(crate::port::cells_len(bgx), 10, "two cells a node");
     crate::port::assert_eq(crate::port::cells_at(bgx, 0), 0, "node 0's start");
-    crate::port::assert_eq(crate::port::cells_at(bgx, 1), 2, "node 0: pictures 0 and 2; 1 does not read");
+    crate::port::assert_eq(crate::port::cells_at(bgx, 1), 2, "node 0: pictures 0 and 3; 1 and 2 do not read");
     crate::port::assert_eq(crate::port::cells_at(bgl, 0), 0, "picture 0 is item 0");
     crate::port::assert_eq(crate::port::cells_at(bgl, 1), 10, "its width");
     crate::port::assert_eq(crate::port::cells_at(bgl, 2), 20, "its height");
-    crate::port::assert_eq(crate::port::cells_at(bgl, 3), 4, "picture 2 is item 4: quotes and parens hold commas");
+    crate::port::assert_eq(crate::port::cells_at(bgl, 3), 4, "picture 3 is item 4: quotes and parens hold commas");
     crate::port::assert_eq(crate::port::cells_at(bgl, 4), 30, "its width");
     crate::port::assert_eq(crate::port::cells_at(bgl, 5), 40, "its height");
     crate::port::assert_eq(crate::port::cells_at(bgn, 0), 0, "which picture");
-    crate::port::assert_eq(crate::port::cells_at(bgn, 1), 2, "and the other");
+    crate::port::assert_eq(crate::port::cells_at(bgn, 1), 3, "and the other");
     crate::port::assert_eq(crate::port::cells_at(bgx, 3), 0, "a text node has none");
     crate::port::assert_eq(crate::port::cells_at(bgx, 5), 0, "a url nothing fetched is no layer");
     crate::port::assert_eq(crate::port::cells_at(bgx, 7), 0, "a picture keyed to `none` is no layer");
@@ -563,5 +563,5 @@ fn test_bg_pictures() {
     crate::port::assert_eq(crate::port::cells_at(out, 1), 1, "and its picture");
     crate::port::assert_eq(crate::port::cells_at(out, 2), 0, "then node 0's top layer");
     crate::port::assert_eq(crate::port::cells_at(out, 3), 0, "picture 0");
-    crate::port::assert_eq(crate::port::cells_at(out, 5), 2, "then picture 2");
+    crate::port::assert_eq(crate::port::cells_at(out, 5), 3, "then picture 3");
 }

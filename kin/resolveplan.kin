@@ -1,7 +1,9 @@
 ;; HK.7's pure resource plans. Native code binds arenas and opaque resources;
 ;; URL choice, source order and decoder selection are engine decisions.
 (ns nome.resolveplan
-  (:require [nome.lang :refer [I32 I64 Blob Blobs Cells Bytes new-cells new-bytes bytes-at bytes-len bytes-drop bytes-push bytes-blob blobs-at blobs-len i32 i64]]
+  (:require [nome.gradientname :refer [cg-kind cg-next]]
+            [nome.cssgradient :refer [cg-url cg-read]]
+            [nome.lang :refer [I32 I64 Blob Blobs Cells Bytes new-cells new-bytes bytes-at bytes-len bytes-drop bytes-push bytes-blob blobs-at blobs-len i32 i64]]
             [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop blob-len blob-u8]]
             [nome.dom :refer [node-at nf-kind nk-element nf-tag nf-parent nf-first nf-next nf-attrs nf-start nf-span utf8-size utf8-cp attr-at af-name af-name-span af-next af-value af-value-span]]
             [nome.tags :refer [tag-source tag-img tag-object]]
@@ -257,6 +259,13 @@
       (if (< picked 0) (return -1))
       (let [^I32 k (cells-at keep picked) ^I32 span (ss-at options k (sf-url-span))]
         (if (<= span 0) (return -1))
+        (let [^I32 selected (ss-at options k (sf-url-at)) ^:mut ^I32 token (+ at 3)]
+          (while (< token end)
+            (do (if (and (== (cells-at toks (+ token 1)) selected) (>= (cg-kind src toks token) 0))
+                  (let [^I32 finish (cg-next toks token end)]
+                      (cg-url src toks token finish ref)
+                      (return (ss-at options k (sf-value)))))
+                (set token (+ token 3)))))
         (rp-ref src (ss-at options k (sf-url-at)) span ref)
         (return (ss-at options k (sf-value)))))))
 
@@ -273,14 +282,18 @@
     (let [^I32 end (cells-len toks)]
       (while (< i end)
         (let [^Bytes ref (new-bytes) ^:mut ^I32 den -1 ^:mut ^I32 candidate 0 ^:mut ^I32 consumes 0]
-          (if (== (is-at src toks i) 1)
+          (if (>= (cg-kind src toks i) 0)
+            (let [^I32 next (cg-next toks i end)]
+              (cg-url src toks i next ref) (rp-want rows text (bytes-blob ref) el prop item code den)
+              (set consumes 1) (set i (- next 3)))
+            (if (== (is-at src toks i) 1)
             (do (set consumes 1) (set den (rp-image-set src toks i end dpr ref))
                 (if (>= den 0) (set candidate 1)) (set i (- (is-end toks i end) 3)))
             (let [^I32 t (url-here src toks i end)]
               (if (>= t 0)
                 (do (set consumes 1) (let [^I32 span (ref-span src toks t)]
                       (if (> span 0) (do (rp-ref src (ref-at src toks t) span ref) (set candidate 1))))
-                    (set i t)))))
+                    (set i t))))))
           (if (== candidate 1)
             (let [^Bytes url (new-bytes)]
               (if (== (rp-url base (bytes-blob ref) url) 1)
@@ -295,6 +308,7 @@
   (return (i32 (quot (+ (* (i64 px) (i64 (ss-one))) (quot (i64 den) 2)) (i64 den)))))
 
 (defn ^:pub ^I32 rp-image [^Blob b ^:mut ^Cells info ^:mut ^Bytes kind]
+  (if (== (cg-read b info) 1) (do (bytes-push kind 99) (bytes-push kind 103) (return 0)))
   (if (== (pr-signature b) 1)
     (do (cells-push info (pr-width b)) (cells-push info (pr-height b))
         (bytes-push kind 112) (bytes-push kind 110) (bytes-push kind 103))
@@ -310,6 +324,7 @@
   (return 0))
 
 (defn ^:pub ^I32 rp-image-cached [^Blob b ^Blob identity ^Blob base ^I32 mode ^:mut ^Cells cache ^:mut ^Cells info ^:mut ^Bytes kind]
+  (if (== (cg-read b info) 1) (do (bytes-push kind 99) (bytes-push kind 103) (return 1)))
   (if (or (== (pr-signature b) 1) (>= (jg-start b) 0)) (return (rp-image b info kind)))
   (let [^I32 result (sc-read cache identity base mode b info)]
     (if (> result 0)

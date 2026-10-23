@@ -2946,6 +2946,35 @@ pub fn eval_math(mut stack: &mut crate::port::Cells, prog: &mut crate::port::Cel
     }
     return crate::port::cells_at(stack, 0);
 }
+pub fn math_angle_64(stack: &mut crate::port::Cells, wrap: i32) -> i32 {
+    let mut wide: i64 = ((crate::port::cells_at(stack, 1) as i64) * v64_split()) + (crate::port::cells_at(stack, 2) as i64);
+    if wrap == 1 {
+        wide = wide % (360000000 as i64);
+    }
+    return i64_i32(round_div64(wide * (64 as i64), 1000000 as i64));
+}
+pub fn angle_percent_program(mut prog: &mut crate::port::Cells) -> i32 {
+    let mut at: i32 = 0;
+    while at < crate::port::cells_len(prog) {
+        let op: i32 = crate::port::cells_at(prog, at);
+        if op == pg_dim() {
+            if crate::port::cells_at(prog, at + 3) == lk_percent() {
+                let wide: i64 = ((crate::port::cells_at(prog, at + 1) as i64) * v64_split()) + (crate::port::cells_at(prog, at + 2) as i64);
+                let degrees: i64 = v64_clamp(wide * (360 as i64));
+                crate::port::cells_set(prog, at + 1, (degrees / v64_split()) as i32);
+                crate::port::cells_set(prog, at + 2, (degrees % v64_split()) as i32);
+                crate::port::cells_set(prog, at + 3, lk_deg());
+            }
+            at += 4;
+        } else {
+            if ((op == pg_min()) || (op == pg_max())) || ((op == pg_hypot()) || (op == pg_log())) {
+                at += 1;
+            }
+            at += 1;
+        }
+    }
+    return 0;
+}
 pub fn abs_length(mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, ctx: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, from: i32, to: i32) -> i32 {
     // One declaration's value made ABSOLUTE against a context.
     // Answers the sort -- any of `ev-length`, `ev-number`,

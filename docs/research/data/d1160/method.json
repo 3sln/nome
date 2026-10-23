@@ -1,0 +1,49 @@
+{
+  "base_commit": "70d7a38fd0cf2a5e711041ef1cacf3efa4892905",
+  "locale": "en_US.UTF-8 (Java identity diagnostics require a UTF-8 stdout locale)",
+  "disk_floor_gib": 10,
+  "hosts": [
+    "Go",
+    "Rust",
+    "Java",
+    "C#"
+  ],
+  "mutations": "Four compiled Go assertion failures (corner geometry, premultiplication, repeating period, wide angle narrowing); exclusive lock and restoration in finally; final full unit and engine after restoration.",
+  "unchanged_acceptance": {
+    "previous_documents": 36,
+    "appended_documents": 3,
+    "previous_manifest_entries_identical": true,
+    "previous_chrome_records_identical": true,
+    "thresholds_unchanged": true
+  },
+  "native_host_delta": {
+    "bytes": -70,
+    "lines": -5
+  },
+  "pdf_rendering": "Type 2/3 axial/radial shadings and Type 4 conic meshes; matching vector gray masks, zero raster images in all five gradient proof documents.",
+  "chrome": "156.0.8078.48 for appended references; original Chrome155 pin and 36 records retained.",
+  "gradient_engine_rows": 46,
+  "unit_laws": 1108,
+  "engine_checks": 1779,
+  "initial_free_gib": 170.75,
+  "decision": "D1160",
+  "date": "2026-10-23",
+  "precommit_gates": 72,
+  "additional_four_host_build": true,
+  "postcommit_drift": "Required after committing and before pushing; reported in the final task result.",
+  "performance": {
+    "pairs": 11,
+    "ordering": "alternating before/after, with one warm-up per arm",
+    "clock": "process user+system CPU, seconds",
+    "small_documents": 200,
+    "book_chapters": 48,
+    "entrypoints": [
+      "bench/path10x/smalldocs.sh 200",
+      "bb bench-doc 12 3"
+    ],
+    "per_process_rust": "below timer resolution; no throughput claim"
+  },
+  "font_sha256": "e8e7047c5217563154dc59667124a9735a17680aafdf4762ee5b3f2b5099bfed",
+  "baseline_go_source_files_verified_against_base_commit": 388,
+  "baseline_go_binary_sha256": "53ccf397b9a5de2a658bb120b9a143856e6208ffe7abfef0c77d4155c93bf201"
+}

@@ -1,7 +1,8 @@
 ;; Document-local SVG image variants. Called on resolved display lists before
 ;; PDF operators; equivalent asset + used viewport shares exactly one Form.
 (ns nome.svgimage
-  (:require [nome.imagemeta :refer [im-prefix im-svg-alt-magic]]
+  (:require [nome.cssgradient :refer [cg-asset cg-paint]]
+            [nome.imagemeta :refer [im-prefix im-svg-alt-magic]]
             [nome.lang :refer [I32 Blob Blobs Cells Bytes new-cells new-bytes bytes-push bytes-blob blobs-at blobs-len]]
             [nome.port :refer [cells-at cells-set cells-push cells-len cells-drop blob-len]]
             [nome.imagecodec :refer [ic-image-row]]
@@ -31,9 +32,11 @@
               (if (and (>= id 0) (< (+ (* id 3) 2) (blobs-len pictures)))
                 (let [^Blob encoded (blobs-at pictures (+ (* id 3) 2))]
                   (if (and (> (blob-len encoded) 0) (< (si-prepared prepared id w h) 0))
-                    (let [^Cells asset (new-cells) ^Cells resolved (new-cells) ^Cells bounds (new-cells) ^:mut ^I32 valid 1]
+                    (let [^Cells asset (new-cells) ^Cells resolved (new-cells) ^Cells bounds (new-cells) ^:mut ^I32 valid 1 ^:mut ^I32 painted 0]
                       (if (== (sa-decode encoded asset) 1)
-                        (if (== (sg-paint-text faces fontdata uni wc pd asset w h resolved) 1)
+                        (do (if (== (cg-asset asset) 1) (set painted (cg-paint asset w h resolved))
+                              (set painted (sg-paint-text faces fontdata uni wc pd asset w h resolved)))
+                        (if (== painted 1)
                           (do (cells-push bounds 0) (cells-push bounds 0) (cells-push bounds w) (cells-push bounds h)
                               (if (> (cells-len resolved) 0)
                                 (if (!= (dl-op resolved 0) (dl-curve-clip))
@@ -41,7 +44,7 @@
                               (if (== valid 1)
                                 (do (cells-push prepared id) (cells-push prepared w) (cells-push prepared h)
                                     (cells-push prepared (cells-len resolved)) (sa-copy bounds 0 4 prepared)
-                                    (sa-copy resolved 0 (cells-len resolved) prepared))))))))))))
+                                    (sa-copy resolved 0 (cells-len resolved) prepared)))))))))))))
           (set at (dl-next tape at))))) (return 0))
 (declarefn si-expand)
 (defn ^I32 si-vector-kind [^Cells commands ^Cells rows]

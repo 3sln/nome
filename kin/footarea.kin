@@ -55,7 +55,7 @@
                   (new-cells) (new-cells) (new-cells) disp)
       (let [^I32 br (bt-build boxes kids (new-cells) (new-cells) (new-cells)
                              nodes (new-cells) (new-cells) disp (new-cells) 0)]
-        (lo-layout-facts boxes nodes at rows sizes lens (new-cells)
+        (lo-layout-facts boxes nodes (new-cells) at rows sizes lens (new-cells)
                          (new-cells) (new-cells) (new-cells) (new-cells)
                          br root facts model)
         (cells-set model (+ (* br (bm-stride)) (bm-block-size)) height)

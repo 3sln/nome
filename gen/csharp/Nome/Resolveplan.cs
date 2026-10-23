@@ -435,6 +435,16 @@ public static class Resolveplan {
         if (span <= 0) {
             return -1;
         }
+        int selected = Srcset.SsAt(options, k, Srcset.SfUrlAt());
+        int token = at + 3;
+        while (token < end) {
+            if ((nome.Port.CellsAt(toks, token + 1) == selected) && (Gradientname.CgKind(src, toks, token) >= 0)) {
+                int finish = Gradientname.CgNext(toks, token, end);
+                Cssgradient.CgUrl(src, toks, token, finish, @ref);
+                return Srcset.SsAt(options, k, Srcset.SfValue());
+            }
+            token += 3;
+        }
         RpRef(src, Srcset.SsAt(options, k, Srcset.SfUrlAt()), span, @ref);
         return Srcset.SsAt(options, k, Srcset.SfValue());
     }
@@ -460,7 +470,13 @@ public static class Resolveplan {
             int den = -1;
             int candidate = 0;
             int consumes = 0;
-            if (Imageset.IsAt(src, toks, i) == 1) {
+            if (Gradientname.CgKind(src, toks, i) >= 0) {
+                int next = Gradientname.CgNext(toks, i, end);
+                Cssgradient.CgUrl(src, toks, i, next, @ref);
+                RpWant(rows, text, nome.Port.BytesBlob(@ref), el, prop, item, code, den);
+                consumes = 1;
+                i = next - 3;
+            } else if (Imageset.IsAt(src, toks, i) == 1) {
                 consumes = 1;
                 den = RpImageSet(src, toks, i, end, dpr, @ref);
                 if (den >= 0) {
@@ -499,6 +515,11 @@ public static class Resolveplan {
         return (int) (((((long) px) * ((long) Srcset.SsOne())) + (((long) den) / 2)) / ((long) den));
     }
     public static int RpImage(byte[] b, nome.Port.Cells info, nome.Port.Bytes kind) {
+        if (Cssgradient.CgRead(b, info) == 1) {
+            nome.Port.BytesPush(kind, 99);
+            nome.Port.BytesPush(kind, 103);
+            return 0;
+        }
         if (Pngread.PrSignature(b) == 1) {
             nome.Port.CellsPush(info, Pngread.PrWidth(b));
             nome.Port.CellsPush(info, Pngread.PrHeight(b));
@@ -531,6 +552,11 @@ public static class Resolveplan {
         return 0;
     }
     public static int RpImageCached(byte[] b, byte[] identity, byte[] @base, int mode, nome.Port.Cells cache, nome.Port.Cells info, nome.Port.Bytes kind) {
+        if (Cssgradient.CgRead(b, info) == 1) {
+            nome.Port.BytesPush(kind, 99);
+            nome.Port.BytesPush(kind, 103);
+            return 1;
+        }
         if ((Pngread.PrSignature(b) == 1) || (Jpeg.JgStart(b) >= 0)) {
             return RpImage(b, info, kind);
         }

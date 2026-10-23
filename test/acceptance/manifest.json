@@ -655,7 +655,7 @@
             "nome_at": 41,
             "chrome_at": 41,
             "nome": [
-              "\u2022"
+              "•"
             ],
             "chrome": []
           },
@@ -664,7 +664,7 @@
             "nome_at": 50,
             "chrome_at": 49,
             "nome": [
-              "\u2022"
+              "•"
             ],
             "chrome": []
           },
@@ -673,7 +673,7 @@
             "nome_at": 59,
             "chrome_at": 57,
             "nome": [
-              "\u2022"
+              "•"
             ],
             "chrome": []
           },
@@ -682,7 +682,7 @@
             "nome_at": 75,
             "chrome_at": 72,
             "nome": [
-              "\u2022"
+              "•"
             ],
             "chrome": []
           },
@@ -691,7 +691,7 @@
             "nome_at": 83,
             "chrome_at": 79,
             "nome": [
-              "\u2022"
+              "•"
             ],
             "chrome": []
           }
@@ -1053,6 +1053,90 @@
       "manual_reference": "manual/report-math-matrices.html",
       "manual_word_source": "manual/report-math-matrices-words.html",
       "oracle_gap": "mathml-matrix-metrics"
+    },
+    {
+      "id": "invoice-gradient-header",
+      "title": "Invoice GR-1160",
+      "category": "invoice",
+      "features": [
+        "CSS gradients",
+        "vector images"
+      ],
+      "required_text": [
+        "Invoice GR-1160"
+      ],
+      "identity": true,
+      "nome_pages": 1,
+      "reference_chrome": "Google Chrome 156.0.8078.48",
+      "page_footer": false,
+      "regions": [
+        {
+          "page": 1,
+          "x": 24,
+          "y": 24,
+          "width": 592,
+          "height": 104,
+          "dpi": 288,
+          "max_mae": 0.015,
+          "max_ink_diff": 0.15
+        }
+      ]
+    },
+    {
+      "id": "report-gradient-cover",
+      "title": "Research outlook 2026",
+      "category": "report",
+      "features": [
+        "CSS gradients",
+        "vector images"
+      ],
+      "required_text": [
+        "Research outlook 2026"
+      ],
+      "identity": true,
+      "nome_pages": 1,
+      "reference_chrome": "Google Chrome 156.0.8078.48",
+      "page_footer": false,
+      "regions": [
+        {
+          "page": 1,
+          "x": 24,
+          "y": 24,
+          "width": 592,
+          "height": 432,
+          "dpi": 288,
+          "max_mae": 0.015,
+          "max_ink_diff": 0.15
+        }
+      ]
+    },
+    {
+      "id": "label-gradient-stripes",
+      "title": "Priority parcel PX-1160",
+      "category": "label",
+      "features": [
+        "CSS gradients",
+        "vector images"
+      ],
+      "required_text": [
+        "Priority parcel PX-1160"
+      ],
+      "identity": true,
+      "nome_pages": 1,
+      "reference_chrome": "Google Chrome 156.0.8078.48",
+      "page_footer": false,
+      "regions": [
+        {
+          "page": 1,
+          "x": 64,
+          "y": 80,
+          "width": 516,
+          "height": 292,
+          "dpi": 288,
+          "max_mae": 0.015,
+          "max_ink_diff": 0.15
+        }
+      ]
     }
   ],
   "oracle_gaps": {

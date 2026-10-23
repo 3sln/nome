@@ -1,0 +1,367 @@
+{
+  "engine": {
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 44.021
+  },
+  "unit": {
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 27.083
+  },
+  "limits": {
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 33.342
+  },
+  "identity": {
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 25.237
+  },
+  "driver": {
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 86.941
+  },
+  "check": {
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 17.673
+  },
+  "harnesses": {
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 31.457
+  },
+  "vectorpath": {
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 2.27
+  },
+  "paint": {
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 0.604
+  },
+  "pdfwrite": {
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 0.475
+  },
+  "pdffont": {
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 0.996
+  },
+  "pdfimage": {
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 5.151
+  },
+  "pdfpage": {
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 0.487
+  },
+  "transform": {
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 0.526
+  },
+  "clip": {
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 0.562
+  },
+  "background": {
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 0.478
+  },
+  "roles": {
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 0.488
+  },
+  "conform": {
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 0.492
+  },
+  "settings": {
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 55.6
+  },
+  "embedders": {
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 31.671
+  },
+  "hosts": {
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 1.004
+  },
+  "values": {
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 0.834
+  },
+  "ua": {
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 1.963
+  },
+  "cascade": {
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 1.904
+  },
+  "computed": {
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 1.826
+  },
+  "linebox": {
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 0.471
+  },
+  "positioned": {
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 0.618
+  },
+  "tables": {
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 1.803
+  },
+  "objectfit": {
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 0.493
+  },
+  "bidi": {
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 1.7
+  },
+  "shape": {
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 2.114
+  },
+  "script": {
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 0.593
+  },
+  "floats": {
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 0.487
+  },
+  "exclusion": {
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 2.105
+  },
+  "pagecol": {
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 0.482
+  },
+  "multicol": {
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 0.486
+  },
+  "fragmentainer": {
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 0.479
+  },
+  "repeat": {
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 69.025
+  },
+  "taskport": {
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 25.285
+  },
+  "boxtree": {
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 2.264
+  },
+  "logical": {
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 1.891
+  },
+  "absolute": {
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 1.787
+  },
+  "selectors": {
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 0.55
+  },
+  "cssparse": {
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 0.53
+  },
+  "counters": {
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 0.578
+  },
+  "props": {
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 0.562
+  },
+  "gradient": {
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 0.508
+  },
+  "softmask": {
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 0.788
+  },
+  "fontmatch": {
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 1.751
+  },
+  "fontpick": {
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 1.688
+  },
+  "fontrun": {
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 1.643
+  },
+  "metrics": {
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 0.556
+  },
+  "wspace": {
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 0.492
+  },
+  "lines": {
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 1.57
+  },
+  "linebreak": {
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 1.032
+  },
+  "outline": {
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 0.524
+  },
+  "cff": {
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 0.477
+  },
+  "glyphpath": {
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 0.521
+  },
+  "fontsubset": {
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 0.73
+  },
+  "cffsubset": {
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 0.485
+  },
+  "contentlist": {
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 0.502
+  },
+  "imageset": {
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 1.57
+  },
+  "color": {
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 0.765
+  },
+  "lengths": {
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 0.591
+  },
+  "mathfn": {
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 0.558
+  },
+  "driver-build": {
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 46.741
+  },
+  "footnote": {
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 0.75
+  },
+  "svginput": {
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 60.741
+  },
+  "svgprofile": {
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 12.767
+  },
+  "mathml": {
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 8.245
+  },
+  "acceptance-check": {
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 18.074
+  },
+  "acceptance-verify": {
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 11.219
+  },
+  "cssgradient": {
+    "exit": 0,
+    "green": true,
+    "wall_seconds": 7.126
+  }
+}

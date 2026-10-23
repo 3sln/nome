@@ -7,6 +7,7 @@ import (
 	"nome/cascade"
 	"nome/computed"
 	"nome/dom"
+	"nome/gradientcontext"
 	"nome/port"
 	"nome/resolvefont"
 	"nome/resolveplan"
@@ -422,7 +423,7 @@ func RsImagePlan(nodes *port.Cells, attrs *port.Cells, text *port.Cells, els *po
 	return 0
 }
 
-func RsCssPlan(st *port.Cells, style *port.Cells, index *port.Cells, nodes *port.Cells, els *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, arena *port.Cells, bases [][]byte, base []byte, dpr int32, rows *port.Cells, names *port.Bytes) int32 {
+func RsCssPlan(st *port.Cells, style *port.Cells, index *port.Cells, nodes *port.Cells, els *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, arena *port.Cells, bases [][]byte, base []byte, dpr int32, root int32, vw int32, vh int32, rows *port.Cells, names *port.Bytes) int32 {
 	port.CellsDrop(rows, 0)
 	port.BytesDrop(names, 0)
 	var props *port.Cells = port.NewCells()
@@ -456,6 +457,10 @@ func RsCssPlan(st *port.Cells, style *port.Cells, index *port.Cells, nodes *port
 			}
 			if (valid == 1) && (port.BytesLen(value) > 0) {
 				var which int32 = -1
+				var normalized *port.Bytes = port.NewBytes()
+				gradientcontext.GcNormalize(port.BytesBlob(value), style, index, nodes, cnames, ctext, cdt, cdx, cdb, arena, code, el, root, vw, vh, normalized)
+				port.BytesDrop(value, 0)
+				resolveplan.RpCopy(value, port.BytesBlob(normalized), 0, port.BytesLen(normalized))
 				if row >= 0 {
 					if code == 0 {
 						which = computed.SvAt(style, row, computed.VfSheet())

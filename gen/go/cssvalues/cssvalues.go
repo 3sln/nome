@@ -3166,6 +3166,37 @@ func EvalMath(stack *port.Cells, prog *port.Cells, ctx *port.Cells) int32 {
 	return port.CellsAt(stack, 0)
 }
 
+func MathAngle64(stack *port.Cells, wrap int32) int32 {
+	var wide int64 = (int64(port.CellsAt(stack, 1)) * v64Split()) + int64(port.CellsAt(stack, 2))
+	if wrap == 1 {
+		wide = wide % int64(360000000)
+	}
+	return i64I32(roundDiv64(wide*int64(64), int64(1000000)))
+}
+
+func AnglePercentProgram(prog *port.Cells) int32 {
+	var at int32 = 0
+	for at < port.CellsLen(prog) {
+		var op int32 = port.CellsAt(prog, at)
+		if op == PgDim() {
+			if port.CellsAt(prog, at+3) == LkPercent() {
+				var wide int64 = (int64(port.CellsAt(prog, at+1)) * v64Split()) + int64(port.CellsAt(prog, at+2))
+				var degrees int64 = v64Clamp(wide * int64(360))
+				port.CellsSet(prog, at+1, int32(degrees/v64Split()))
+				port.CellsSet(prog, at+2, int32(degrees%v64Split()))
+				port.CellsSet(prog, at+3, LkDeg())
+			}
+			at += 4
+		} else {
+			if ((op == PgMin()) || (op == PgMax())) || ((op == PgHypot()) || (op == PgLog())) {
+				at += 1
+			}
+			at += 1
+		}
+	}
+	return 0
+}
+
 func AbsLength(prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, b []byte, toks *port.Cells, from int32, to int32) int32 {
 	// One declaration's value made ABSOLUTE against a context.
 	// Answers the sort -- any of `ev-length`, `ev-number`,

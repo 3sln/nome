@@ -442,7 +442,7 @@ func FpLayout(sourceboxes *port.Cells, nodes *port.Cells, attrs *port.Cells, tex
 		i += 1
 	}
 	var broot int32 = boxtree.BtBuild(boxes, kids, port.NewCells(), port.NewCells(), port.NewCells(), ns, port.NewCells(), txt, disp, pg, area)
-	layoutfill.LoLayoutFacts(boxes, ns, lt, localrows, sizes, lens, imgs, wmd, port.NewCells(), port.NewCells(), port.NewCells(), broot, root, facts, model)
+	layoutfill.LoLayoutFacts(boxes, ns, txt, lt, localrows, sizes, lens, imgs, wmd, port.NewCells(), port.NewCells(), port.NewCells(), broot, root, facts, model)
 	port.CellsSet(model, (broot*blocklayout.BmStride())+blocklayout.BmInlineSize(), avail)
 	port.CellsSet(model, (broot*blocklayout.BmStride())+blocklayout.BmInlinePct(), sizing.SzAuto())
 	port.CellsSet(model, (broot*blocklayout.BmStride())+blocklayout.BmBlockSize(), sizing.SzAuto())

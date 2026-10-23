@@ -1,0 +1,142 @@
+(ns nome.cssgradienttest
+ (:require [nome.lang :refer [I32 Cells new-cells]]
+           [nome.test :refer [deftest assert-eq assert-that text-blob]]
+           [nome.port :refer [cells-at cells-len cells-push]]
+           [nome.cssgradient :refer [cg-read cg-paint cg-corner cg-blend]]
+           [nome.gradient :refer [gd-wrap gd-period]]
+           [nome.pdfgradient :refer [pg-record pg-alpha]]
+           [nome.displaylist :refer [dl-next dl-op]]
+           [kin.lang :refer [defn return let set while if do + - * quot rem < > <= >= == != and or]]))
+(defn ^I32 cgt-paint [^Cells asset ^:mut ^Cells tape]
+ (return (cg-paint asset 12800 6400 tape)))
+(deftest test-css-gradient-direction-is-the-used-image-line
+ (let [^Cells asset (new-cells) ^Cells tape (new-cells)]
+  (cg-read (text-blob "linear-gradient(to right, red, blue)") asset)
+  (assert-eq (cgt-paint asset tape) 1 "valid image at 200 by 100 CSS px")
+  (assert-that (> (cells-len tape) 0) "gradient produces paint")
+  (if (> (cells-len tape) 0)
+   (let [^I32 r (pg-record tape 0)]
+    (assert-eq (cells-at tape r) 2 "native axial shading")
+    (assert-eq (cells-at tape (+ r 2)) 0 "left endpoint")
+    (assert-eq (cells-at tape (+ r 3)) 51200 "100/2 px at path precision")
+    (assert-eq (cells-at tape (+ r 4)) 204800 "right endpoint")
+    (assert-eq (cells-at tape (+ r 5)) 51200 "horizontal line")))))
+(deftest test-css-gradient-corner-is-perpendicular-to-opposite-diagonal
+ (assert-eq (cg-corner 12800 6400 1 -1) 1700 "atan(100/200)=26.565 degrees at 64ths")
+ (assert-eq (cg-corner 12800 6400 -1 1) 13220 "opposite corner adds half a turn")
+ (assert-eq (cg-corner 12800 6400 0 -1) 0 "to top")
+ (assert-eq (cg-corner 12800 6400 1 0) 5760 "to right"))
+(deftest test-css-gradient-backward-stops-clamp-before-unspecified-distribution
+ (let [^Cells asset (new-cells) ^Cells tape (new-cells)]
+  (cg-read (text-blob "linear-gradient(to right, red 40%, green, blue 20%, white)") asset)
+  (assert-eq (cgt-paint asset tape) 1 "backward positions are valid")
+  (if (> (cells-len tape) 0)
+   (let [^I32 r (pg-record tape 0)]
+    (assert-eq (cells-at tape (+ r 14)) 6 "four stops plus two pads")
+    (assert-eq (cells-at tape (+ r 18)) 26214 "red at 40%")
+    (assert-eq (cells-at tape (+ r 21)) 26214 "unpositioned green is squeezed to 40%")
+    (assert-eq (cells-at tape (+ r 24)) 26214 "blue cannot move backwards")
+    (assert-eq (cells-at tape (+ r 27)) 65536 "last unspecified stop at 100%")))))
+(deftest test-css-gradient-double-stops-preserve-hard-transition
+ (let [^Cells asset (new-cells) ^Cells tape (new-cells)]
+  (cg-read (text-blob "linear-gradient(red 0% 50%, blue 50% 100%)") asset)
+  (assert-eq (cgt-paint asset tape) 1 "double positions expand to four stops")
+  (if (> (cells-len tape) 0)
+   (let [^I32 r (pg-record tape 0)]
+    (assert-eq (cells-at tape (+ r 21)) 32768 "red ends at midpoint")
+    (assert-eq (cells-at tape (+ r 24)) 32768 "blue starts at the same midpoint")
+    (assert-that (!= (cells-at tape (+ r 22)) (cells-at tape (+ r 25))) "different colors remain at equal offsets")))))
+(deftest test-css-gradient-radial-shape-size-and-position-use-image-box
+ (let [^Cells asset (new-cells) ^Cells tape (new-cells)]
+  (cg-read (text-blob "radial-gradient(circle closest-side at 25% 75%, red, blue)") asset)
+  (assert-eq (cgt-paint asset tape) 1 "circle at an asymmetric position")
+  (if (> (cells-len tape) 0)
+   (let [^I32 r (pg-record tape 0)]
+    (assert-eq (cells-at tape r) 3 "native radial shading")
+    (assert-eq (cells-at tape (+ r 7)) 25600 "nearest edge is 25px away")
+    (assert-eq (cells-at tape (+ r 12)) 51200 "center x=50px")
+    (assert-eq (cells-at tape (+ r 13)) 76800 "center y=75px")))))
+(deftest test-css-gradient-transparent-interpolation-is-premultiplied
+ (let [^Cells stops (new-cells) ^Cells rgba (new-cells)]
+  ;; Opaque red to transparent blue. Halfway must stay red, at half alpha.
+  (cells-push stops 0) (cells-push stops 255) (cells-push stops 0) (cells-push stops 0) (cells-push stops 65536) (cells-push stops 0)
+  (cells-push stops 100) (cells-push stops 0) (cells-push stops 0) (cells-push stops 255) (cells-push stops 0) (cells-push stops 0)
+  (cg-blend stops 0 6 32768 rgba)
+  (assert-eq (cells-at rgba 0) 255 "red is unpremultiplied after interpolation")
+  (assert-eq (cells-at rgba 2) 0 "hidden transparent blue contributes no blue")
+  (assert-eq (cells-at rgba 3) 32768 "half alpha reaches native mask precision")))
+(deftest test-css-gradient-repetition-is-stop-period-in-both-directions
+ (assert-eq (gd-period 1280 3840) 2560 "20px..60px repeats every 40px")
+ (assert-eq (gd-wrap -1 1280 2560) 2559 "negative ray coordinate wraps forward")
+ (assert-eq (gd-wrap 3840 1280 2560) 1280 "period seam is right-continuous")
+ (let [^Cells asset (new-cells) ^Cells tape (new-cells)]
+  (cg-read (text-blob "repeating-linear-gradient(to right, red 20px 40px, blue 40px 60px)") asset)
+  (assert-eq (cgt-paint asset tape) 1 "repeating stops cover the whole box")
+  (if (> (cells-len tape) 0)
+   (let [^I32 r (pg-record tape 0)]
+    (assert-that (> (cells-at tape (+ r 14)) 15) "more than one authored period")
+    (assert-eq (cells-at tape (+ r 16)) -16776961 "position zero is in previous blue stripe")
+    (assert-eq (cells-at tape (+ r 24)) 6554 "previous blue ends at 20px = 10% of image width")))))
+(deftest test-css-conic-gradient-is-vector-sectors-and-clipped-to-image
+ (let [^Cells asset (new-cells) ^Cells tape (new-cells) ^:mut ^I32 at 0 ^:mut ^I32 count 0]
+  (cg-read (text-blob "conic-gradient(from 45deg at 25% 75%, red, blue)") asset)
+  (assert-eq (cgt-paint asset tape) 1 "from/at cone")
+  (assert-that (> (cells-len tape) 0) "conic paints sectors")
+  (if (> (cells-len tape) 0) (assert-eq (dl-op tape 0) 12 "finite image clip"))
+  (while (< at (cells-len tape))
+   (do (if (== (dl-op tape at) 17)
+     (let [^I32 record (pg-record tape at)]
+      (assert-eq (cells-at tape record) 4 "one native triangle mesh")
+      (set count (quot (cells-at tape (+ record 27)) 3)))) (set at (dl-next tape at))))
+  (assert-that (>= count 360) "angular/color subdivision bounds are enforced")))
+(deftest test-css-conic-constant-channels-never-overflow-a-color-byte
+ (let [^Cells asset (new-cells) ^Cells tape (new-cells) ^:mut ^I32 at 0]
+  (cg-read (text-blob "conic-gradient(white, yellow)") asset)
+  (assert-eq (cgt-paint asset tape) 1 "constant red and green channels")
+  (while (< at (cells-len tape))
+   (do (if (== (dl-op tape at) 17)
+     (let [^I32 record (pg-record tape at) ^:mut ^I32 vertex 0 ^I32 count (cells-at tape (+ record 27))]
+      (while (< vertex count)
+       (let [^I32 color (cells-at tape (+ record 30 (* vertex 4)))]
+        (assert-that (and (>= color -256) (< color 0)) "opaque ff ff prefix survives every sector")
+        (set vertex (+ vertex 1))))))
+    (set at (dl-next tape at))))))
+(deftest test-css-radial-degenerate-shapes-retain-limit-colors-and-axis
+ (let [^Cells a (new-cells) ^Cells tape (new-cells)]
+  (cg-read (text-blob "radial-gradient(circle 0px, red, blue)") a)
+  (assert-eq (cgt-paint a tape) 1 "zero circle is the small-radius limit")
+  (let [^I32 record (pg-record tape 0) ^I32 last (+ record 16 (* (- (cells-at tape (+ record 14)) 1) 3))]
+   (assert-eq (cells-at tape record) 3 "vanishing radius uses a radial limit")
+   (assert-eq (cells-at tape last) -16776961 "outside the vanishing center is last blue")))
+ (let [^Cells ellipse-asset (new-cells) ^Cells ellipse-tape (new-cells)]
+  (cg-read (text-blob "radial-gradient(ellipse 0px 20px, red 10px, blue 50px)") ellipse-asset)
+  (assert-eq (cgt-paint ellipse-asset ellipse-tape) 1 "zero width ellipse is mirrored horizontal lines")
+  (assert-eq (cells-at ellipse-tape 0) 17 "left axial shading")
+  (let [^I32 next (dl-next ellipse-tape 0)] (assert-eq (cells-at ellipse-tape next) 17 "independent right axial shading"))))
+(deftest test-css-conic-percentage-hints-and-zero-circle-absolute-stops
+ (let [^Cells cone-asset (new-cells) ^Cells cone-tape (new-cells)]
+  (cg-read (text-blob "conic-gradient(red, 25%, blue)") cone-asset)
+  (assert-eq (cgt-paint cone-asset cone-tape) 1 "conic percent is an angle basis")
+  (assert-that (> (cells-len cone-tape) 0) "hinted cone paints"))
+ (let [^Cells circle-asset (new-cells) ^Cells circle-tape (new-cells)]
+  (cg-read (text-blob "radial-gradient(circle 0px, red 10px, blue 50px)") circle-asset)
+  (assert-eq (cgt-paint circle-asset circle-tape) 1 "absolute stops survive the zero-circle limit")
+  (let [^I32 record (pg-record circle-tape 0)]
+   (assert-eq (cells-at circle-tape record) 3 "still a radial shading")
+   (assert-eq (cells-at circle-tape (+ record 7)) 51200 "outer absolute blue stop at 50px"))))
+(deftest test-css-gradient-large-stop-percentages-use-wide-products
+ (let [^Cells asset (new-cells) ^Cells tape (new-cells)]
+  (cg-read (text-blob "linear-gradient(to right, red 1000%, blue 2000%)") asset)
+  (assert-eq (cgt-paint asset tape) 1 "positions outside the image remain valid")
+  (let [^I32 record (pg-record tape 0)]
+   (assert-eq (cells-at tape (+ record 4)) 4096000 "2000 percent of 200px is 4000px at path precision"))))
+
+(deftest test-css-gradient-many-turn-directions-reduce-before-narrowing
+ (let [^Cells asset (new-cells) ^Cells tape (new-cells)]
+  (cg-read (text-blob "linear-gradient(3690deg, red, blue)") asset)
+  (assert-eq (cgt-paint asset tape) 1 "ten turns plus 90 degrees is to right")
+  (let [^I32 record (pg-record tape 0)]
+   (assert-eq (cells-at tape (+ record 2)) 0 "left x")
+   (assert-eq (cells-at tape (+ record 3)) 51200 "center y")
+   (assert-eq (cells-at tape (+ record 4)) 204800 "right x")
+   (assert-eq (cells-at tape (+ record 5)) 51200 "horizontal y"))))

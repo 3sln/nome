@@ -174,6 +174,8 @@
           :task (apply shell "kin/scripts/driver" *command-line-args*)}
   mathml {:doc "MathML constructions: pinned STIX, four-host native text/rules, Chrome and Formula ownership."
           :task (apply shell "kin/scripts/mathml" *command-line-args*)}
+  cssgradient {:doc "CSS gradients: four-host native images and pinned Chrome RGB regions."
+               :task (apply shell "kin/scripts/cssgradient" *command-line-args*)}
   svginput {:doc "Production SVG images, four-host identity, native Forms and pinned Chrome regions."
             :task (apply shell "kin/scripts/svginput" *command-line-args*)}
   vectorpath {:doc "Native curve/stroke geometry, four-host identity and pinned Chrome regions."

@@ -2943,6 +2943,35 @@ public static class Cssvalues {
         }
         return nome.Port.CellsAt(stack, 0);
     }
+    public static int MathAngle64(nome.Port.Cells stack, int wrap) {
+        long wide = (((long) nome.Port.CellsAt(stack, 1)) * V64Split()) + ((long) nome.Port.CellsAt(stack, 2));
+        if (wrap == 1) {
+            wide = wide % ((long) 360000000);
+        }
+        return I64I32(RoundDiv64(wide * ((long) 64), (long) 1000000));
+    }
+    public static int AnglePercentProgram(nome.Port.Cells prog) {
+        int at = 0;
+        while (at < nome.Port.CellsLen(prog)) {
+            int op = nome.Port.CellsAt(prog, at);
+            if (op == PgDim()) {
+                if (nome.Port.CellsAt(prog, at + 3) == LkPercent()) {
+                    long wide = (((long) nome.Port.CellsAt(prog, at + 1)) * V64Split()) + ((long) nome.Port.CellsAt(prog, at + 2));
+                    long degrees = V64Clamp(wide * ((long) 360));
+                    nome.Port.CellsSet(prog, at + 1, (int) (degrees / V64Split()));
+                    nome.Port.CellsSet(prog, at + 2, (int) (degrees % V64Split()));
+                    nome.Port.CellsSet(prog, at + 3, LkDeg());
+                }
+                at += 4;
+            } else {
+                if (((op == PgMin()) || (op == PgMax())) || ((op == PgHypot()) || (op == PgLog()))) {
+                    at += 1;
+                }
+                at += 1;
+            }
+        }
+        return 0;
+    }
     public static int AbsLength(nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, byte[] b, nome.Port.Cells toks, int from, int to) {
         // One declaration's value made ABSOLUTE against a context.
         // Answers the sort -- any of `ev-length`, `ev-number`,

@@ -7584,21 +7584,12 @@ func main() {
 		slotImage(`div { content: url(gone.png) url(two.png) }`, oneDiv,
 			boxtree.PgSelf(), true),
 		fmt.Sprintf("%d %s", boxtree.PgText(), replacedRow))
-	// AND AN IMAGE THAT NAMES NO URL IS NOT ONE OF THOSE KEYS: a gradient is an
-	// `<image>` and the resolve phase never counted it, so counting it here
-	// would ask for the picture after this one. It contributes nothing, which is
-	// what every item this build cannot resolve does -- and what it must not do
-	// is take another item's answer.
-	//
-	// AND THE STRING BETWEEN THEM IS WHAT MAKES IT VISIBLE. An index that
-	// counted the gradient would answer the first picture FOR THE GRADIENT and
-	// nothing for the url -- one image node either way, and the same row -- so
-	// what tells the two apart is WHERE it lands: before the string rather than
-	// after it.
-	check("a gradient item takes no image's place",
+	// D1160: a gradient is an <image> and now consumes its own resource key.
+	// The mock resolves both images; the string proves their source order.
+	check("a gradient item has its own image place",
 		slotImage(`div { content: linear-gradient(red, blue) "a" url(pic.png) }`,
 			oneDiv, boxtree.PgSelf(), true),
-		fmt.Sprintf("%d %s %s", boxtree.PgText(), textRow("a"), replacedRow))
+		fmt.Sprintf("%d %s %s %s", boxtree.PgText(), replacedRow, textRow("a"), replacedRow))
 
 	// --- AND `contents` ON A PSEUDO-ELEMENT (D780), which css-content-3 §2's
 	// own example writes: `foo { content: none } foo::after { content:
@@ -10879,6 +10870,69 @@ func main() {
         check("math10: authored formula alternative reaches PDF",fmt.Sprint(bytes.Contains(tagged,[]byte("/Alt "+pdfWideText("calibration")))),"true")
         altOnly:=inflated(tagEng.Render(`<html lang=en><title>Math</title>`+frame+`<math alttext="fallback label"><mi>x</mi></math>`,nomeapi.Medium{Inline:400*64,FirstRoom:240*64,NextRoom:240*64}))
         check("math10: alttext is used without aria-label",fmt.Sprint(bytes.Contains(altOnly,[]byte("/Alt "+pdfWideText("fallback label")))),"true")
+    }
+
+    // D1160: production CSS images, installed before implementing their paint.
+    {
+        cfg:=nomeapi.NewConfig();cfg.BaseURL="https://cssgradient.test/";cfg.Setting("pdf-ua","no");cfg.Setting("conformance","none")
+        cfg.Resolver("https",func(u string)resources.Outcome{return resources.Outcome{Kind:resources.Found,Bytes:realFont}})
+        eng:=nomeapi.New(cfg)
+        renderGradient:=func(css string)[]byte{return inflated(eng.Render(`<html lang=en><title>Gradients</title><style>`+fontCSS+`body{margin:0;font:16px A}div{width:200px;height:100px;`+css+`}</style><div>Gradient</div>`,nomeapi.Medium{Inline:240*64,FirstRoom:160*64,NextRoom:160*64}))}
+        check("cssgradient: linear background is a native shading",fmt.Sprint(bytes.Contains(renderGradient(`background-image:linear-gradient(to right,red,blue)`),[]byte("/ShadingType 2"))),"true")
+        check("cssgradient: radial background is a native shading",fmt.Sprint(bytes.Contains(renderGradient(`background-image:radial-gradient(circle at 25% 75%,red,blue)`),[]byte("/ShadingType 3"))),"true")
+
+        for _,tc:=range []struct{name,css,op string}{
+            {"repeating linear","repeating-linear-gradient(45deg,red 0px 8px,blue 8px 16px)","/ShadingType 2"},
+            {"repeating radial","repeating-radial-gradient(ellipse at 20% 70%,red 0px 8px,blue 8px 16px)","/ShadingType 3"},
+            {"conic","conic-gradient(from 30deg at 30% 60%,red,blue)","/ShadingType 4"},
+            {"repeating conic","repeating-conic-gradient(from -.25turn at right 10px bottom 20px,red 0deg 30deg,blue 30deg 60deg)","/ShadingType 4"},
+            {"explicit radial ellipse","radial-gradient(ellipse 80px 30px at center,red,blue)","/ShadingType 3"},
+            {"outside radial center","radial-gradient(circle farthest-corner at -20px 30px,red,blue)","/ShadingType 3"},
+            {"hint","linear-gradient(to right,red,25%,blue)","/FunctionType 3"},
+            {"double positions","linear-gradient(red 0% 50%,blue 50% 100%)","/ShadingType 2"},
+            {"explicit sRGB","linear-gradient(to right in srgb,red,blue)","/ShadingType 2"},
+        }{ pdf:=renderGradient("background-image:"+tc.css);check("cssgradient: "+tc.name,fmt.Sprint(bytes.Contains(pdf,[]byte(tc.op))),"true");check("cssgradient: "+tc.name+" remains vector",fmt.Sprint(bytes.Contains(pdf,[]byte("/Subtype /Image"))),"false") }
+        right:=renderGradient("background-image:linear-gradient(to right,red,blue)")
+        for _,angle:=range []string{"90deg","100grad",".25turn"}{check("cssgradient: angle unit "+angle,fmt.Sprint(bytes.Equal(right,renderGradient("background-image:linear-gradient("+angle+",red,blue)"))),"true")}
+        alpha:=renderGradient("background-image:linear-gradient(to right,red,transparent)")
+        check("cssgradient: alpha uses vector soft mask",fmt.Sprint(bytes.Contains(alpha,[]byte("/SMask"))&&bytes.Contains(alpha,[]byte("/DeviceGray"))),"true")
+        check("cssgradient: transparent endpoint has red chroma",fmt.Sprint(!bytes.Contains(alpha,[]byte("/C1 [0 0 0 "))),"true")
+        layers:=renderGradient("background-image:linear-gradient(red,transparent),radial-gradient(blue,white);background-size:40px 30px,100% 100%;background-position:right 5px bottom 10px,center;background-repeat:repeat,no-repeat;background-origin:content-box;background-clip:padding-box;border:4px solid black;padding:8px")
+        check("cssgradient: layers share lattice tiling",fmt.Sprint(bytes.Contains(layers,[]byte("/PatternType 1"))&&bytes.Contains(layers,[]byte("/ShadingType 2"))&&bytes.Contains(layers,[]byte("/ShadingType 3"))),"true")
+        contentGradient:=func(body string)[]byte{return inflated(eng.Render(`<html lang=en><title>Images</title><style>`+fontCSS+`body{font:16px A;margin:0}`+body,nomeapi.Medium{Inline:400*64,FirstRoom:300*64,NextRoom:300*64}))}
+        generated:=contentGradient(`p::before{content:linear-gradient(red,blue)}p::after{content:radial-gradient(white,blue)}</style><p>Generated images</p>`)
+        check("cssgradient: before and after images",fmt.Sprint(bytes.Contains(generated,[]byte("/ShadingType 2"))&&bytes.Contains(generated,[]byte("/ShadingType 3"))),"true")
+        marker:=contentGradient(`ul{list-style-image:linear-gradient(to right,red,blue);margin:0 0 0 30px}</style><ul><li>Gradient marker</li></ul>`)
+        check("cssgradient: inherited list style image",fmt.Sprint(bytes.Contains(marker,[]byte("/ShadingType 2"))),"true")
+        replaced:=contentGradient(`.badge{display:block;width:80px;height:40px;content:conic-gradient(red,blue)}</style><span class=badge>Fallback</span><p>Replaced</p>`)
+        check("cssgradient: element content replacement",fmt.Sprint(bytes.Contains(replaced,[]byte("/ShadingType 4"))&&!bytes.Contains(replaced,[]byte("/Subtype /Image"))),"true")
+        check("cssgradient: currentColor resolves on its element",fmt.Sprint(bytes.Equal(renderGradient("color:blue;background-image:linear-gradient(currentColor,red)"),renderGradient("color:blue;background-image:linear-gradient(blue,red)"))),"true")
+        check("cssgradient: em lengths use element font",fmt.Sprint(bytes.Equal(renderGradient("font-size:20px;background-image:linear-gradient(red 1em,blue 3em)"),renderGradient("font-size:20px;background-image:linear-gradient(red 20px,blue 60px)"))),"true")
+        check("cssgradient: sRGB method retains Images 3 output",fmt.Sprint(bytes.Equal(right,renderGradient("background-image:linear-gradient(to right in srgb,red,blue)"))),"true")
+
+        imageSizes:=func(css,body string)string{
+          d:=eng.Expand(`<html lang=en><title>Images</title><style>`+fontCSS+`body{font:16px A;margin:0}`+css+`</style>`+body);d.Resolve(eng)
+          pr:=eng.Project(d,nomeapi.Medium{Inline:400*64,FirstRoom:300*64,NextRoom:300*64});tape:=port.NewCells();pr.DisplayList(eng,d,0,tape);sizes:=[][2]int32{}
+          for at:=int32(0);at<port.CellsLen(tape);at=displaylist.DlNext(tape,at){if displaylist.DlOp(tape,at)==displaylist.DlImage(){sizes=append(sizes,[2]int32{displaylist.DlImageW(tape,at),displaylist.DlImageH(tape,at)})}};return fmt.Sprint(sizes)
+        }
+        check("cssgradient: dimensionless marker uses CSS2 one em default",imageSizes(`ul{list-style-image:linear-gradient(red,blue)}`,`<ul><li>Marker</li></ul>`),"[[1024 1024]]")
+        check("cssgradient: element replacement keeps explicit image size",imageSizes(`.badge{width:80px;height:40px;content:linear-gradient(red,blue)}`,`<div class=badge></div>`),"[[5120 2560]]")
+        check("cssgradient: pseudo replacement keeps its own width and height",imageSizes(`.badge::before{display:block;width:128px;height:72px;content:radial-gradient(red,blue)}`,`<div class=badge></div>`),"[[8192 4608]]")
+        conicAlpha:=renderGradient("background-image:conic-gradient(rgba(255,0,0,.2),transparent,rgba(0,128,255,.8))")
+        check("cssgradient: conic alpha is a gray mesh soft mask",fmt.Sprint(bytes.Contains(conicAlpha,[]byte("/ShadingType 4"))&&bytes.Contains(conicAlpha,[]byte("/SMask"))&&bytes.Contains(conicAlpha,[]byte("/DeviceGray"))),"true")
+        check("cssgradient: background shorthand admits gradients",fmt.Sprint(bytes.Contains(renderGradient("background:linear-gradient(to right,red,blue) center/40px 30px repeat"),[]byte("/ShadingType 2"))),"true")
+
+        check("cssgradient: length percentage calc stop resolves against line",fmt.Sprint(bytes.Equal(renderGradient("background-image:linear-gradient(to right,red calc(50% - 10px),blue)"),renderGradient("background-image:linear-gradient(to right,red 90px,blue)"))),"true")
+        check("cssgradient: radial calc position resolves on both axes",fmt.Sprint(bytes.Equal(renderGradient("background-image:radial-gradient(circle at calc(50% - 10px) calc(50% + 5px),red,blue)"),renderGradient("background-image:radial-gradient(circle at 90px 55px,red,blue)"))),"true")
+        check("cssgradient: conic angle percentage math",fmt.Sprint(bytes.Equal(renderGradient("background-image:conic-gradient(red calc(25% + 45deg),blue)"),renderGradient("background-image:conic-gradient(red 135deg,blue)"))),"true")
+        check("cssgradient: many-turn linear direction",fmt.Sprint(bytes.Equal(renderGradient("background-image:linear-gradient(10000deg,red,blue)"),renderGradient("background-image:linear-gradient(280deg,red,blue)"))),"true")
+        check("cssgradient: many-turn conic origin",fmt.Sprint(bytes.Equal(renderGradient("background-image:conic-gradient(from 10000deg,red,blue)"),renderGradient("background-image:conic-gradient(from 280deg,red,blue)"))),"true")
+
+        check("cssgradient: image-set gradient candidate",fmt.Sprint(bytes.Contains(renderGradient("background-image:image-set(linear-gradient(red,blue) 1x,radial-gradient(white,blue) 2x)"),[]byte("/ShadingType 2"))),"true")
+        check("cssgradient: image-set pseudo candidate",fmt.Sprint(bytes.Contains(contentGradient(`p::before{content:image-set(linear-gradient(red,blue) 1x,radial-gradient(red,blue) 2x)}</style><p>Choice</p>`),[]byte("/ShadingType 2"))),"true")
+        check("cssgradient: length cannot enter angle-percentage math",fmt.Sprint(bytes.Contains(renderGradient("background-image:conic-gradient(red calc(25% + 45px),blue)"),[]byte("/ShadingType 4"))),"false")
+        check("cssgradient: angle direction cannot use percentage math",fmt.Sprint(bytes.Contains(renderGradient("background-image:linear-gradient(calc(25% + 45deg),red,blue)"),[]byte("/ShadingType 2"))),"false")
+
     }
 
 	total := pass + fail

@@ -291,7 +291,7 @@
             (cells-push boxes 0)
             (cells-push boxes -1)
             (set b (+ b 1)))))
-    (assert-eq (lo-layout-facts boxes nodes txt rows sizes lens imgs wmd names
+    (assert-eq (lo-layout-facts boxes nodes (new-cells) txt rows sizes lens imgs wmd names
                                 text toks 0 1024 facts model) 4 "four boxes")
     (assert-eq (af-at facts 0 (af-root)) 1 "box 0 is the root")
     (assert-eq (af-at facts 1 (af-flow)) 0 "a float leaves the flow")

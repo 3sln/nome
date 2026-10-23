@@ -49,8 +49,14 @@ public static class Svgimage {
                         nome.Port.Cells resolved = nome.Port.NewCells();
                         nome.Port.Cells bounds = nome.Port.NewCells();
                         int valid = 1;
+                        int painted = 0;
                         if (Svgasset.SaDecode(encoded, asset) == 1) {
-                            if (Svgpaint.SgPaintText(faces, fontdata, uni, wc, pd, asset, w, h, resolved) == 1) {
+                            if (Cssgradient.CgAsset(asset) == 1) {
+                                painted = Cssgradient.CgPaint(asset, w, h, resolved);
+                            } else {
+                                painted = Svgpaint.SgPaintText(faces, fontdata, uni, wc, pd, asset, w, h, resolved);
+                            }
+                            if (painted == 1) {
                                 nome.Port.CellsPush(bounds, 0);
                                 nome.Port.CellsPush(bounds, 0);
                                 nome.Port.CellsPush(bounds, w);

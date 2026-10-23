@@ -27,9 +27,11 @@
 ;; text arena, and `pimg`, the image nodes the walk made (each an `<img>`
 ;; element `lo-display` makes replaced).
 (ns nome.generated
-  (:require [nome.lang :refer [I32 Blob Bytes Cells new-cells new-bytes
+  (:require [nome.imagemeta :refer [im-find im-css-magic]]
+            [nome.gradientname :refer [cg-kind]]
+            [nome.lang :refer [I32 Blob Bytes Cells new-cells new-bytes
                               bytes-len bytes-at bytes-drop bytes-blob bytes-push]]
-            [nome.genalt :refer [ga-image-marker ga-set-alt]]
+            [nome.genalt :refer [ga-image-marker ga-set-alt ga-size-set]]
             [nome.port :refer [cells-len cells-at cells-push cells-set
                                cells-drop blob-u8]]
             [nome.dom :refer [node-at node-put new-node new-element
@@ -62,7 +64,7 @@
             [nome.marker :refer [mk-content mk-image mk-string mk-space-cp]]
             [nome.selectors :refer [ps-before ps-after ps-marker ps-footnote-call ps-footnote-marker]]
             [nome.propname :refer [inherits row-list-style-image]]
-            [nome.props :refer [prop-content prop-display
+            [nome.props :refer [prop-content prop-display prop-width prop-height
                                 prop-list-style-type prop-counter-reset
                                 prop-counter-increment prop-counter-set
                                 prop-quotes prop-float prop-footnote-policy prop-footnote-display]]
@@ -219,6 +221,9 @@
             (set k (+ k 1))))
       (cells-push text (ga-image-marker))
       (cells-push text -1) (cells-push text -1)
+      (let [^I32 meta (im-find cimg (im-css-magic) r)]
+       (if (>= meta 0)
+        (if (== (cells-at cimg (+ meta 2)) -1160) (do (cells-push text -1161) (cells-push text -1)))))
       (cells-push pimg node)
       (return node))))
 
@@ -242,10 +247,10 @@
     (return (cells-len pimg))))
 
 (defn ^I32 gn-url-bearing [^Blob b ^Cells toks ^I32 t ^I32 end]
-  (comment "Whether an `<image>` item NAMES A URL -- `url()` or")
-  (comment "`image-set()` -- which is what decides whether the resolve phase")
-  (comment "gave it an index: a gradient is an image with no key and must not")
-  (comment "take another item's.")
+  (comment "Whether an image item consumes one resource-plan key. D1160")
+  (comment "gives gradients an internal data identity beside url/image-set;")
+  (comment "all three must advance the same generated-content image index.")
+  (if (>= (cg-kind b toks t) 0) (return 1))
   (if (== (is-at b toks t) 1)
     (return 1))
   (if (>= (url-here b toks t end) 0)
@@ -1277,6 +1282,12 @@
           (if (== later 0)
             (set node (gn-content-node nodes text attrs cimg pimg b nb toks n
                                        el (prop-content) code cx (new-cells) (new-cells) (new-cells))))
+          (if (>= node 0)
+           (if (< (node-at nodes node (nf-next)) 0)
+            (let [^Bytes width (new-bytes) ^Bytes height (new-bytes)]
+             (gn-winner pstyle pidx cdt cdx cdb el (prop-width) width)
+             (gn-winner pstyle pidx cdt cdx cdb el (prop-height) height)
+             (ga-size-set nodes text node width height))))
           (if (>= (gn-winner pstyle pidx cdt cdx cdb el (prop-display) dv) 0)
             (do (gn-trim dt dv)
                 (if (> (bytes-len dt) 0)

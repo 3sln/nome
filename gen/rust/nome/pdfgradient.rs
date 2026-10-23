@@ -342,7 +342,91 @@ pub(crate) fn pg_stroke(tape: &mut crate::port::Cells, at: i32, record: i32, mut
     pg_word(out, 63);
     return 0;
 }
-pub(crate) fn pg_mask_object(tape: &mut crate::port::Cells, at: i32, stroke: i32, inner: i32, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells) -> i32 {
+pub(crate) static PG_MESH_BYTES: [i32; 255] = [
+    60, 60, 32, 47, 83, 104, 97, 100, 105, 110, 103, 84, 121, 112, 101, 32,
+    52, 32, 47, 67, 111, 108, 111, 114, 83, 112, 97, 99, 101, 32, 47, 68,
+    101, 118, 105, 99, 101, 82, 71, 66, 32, 47, 66, 105, 116, 115, 80, 101,
+    114, 67, 111, 111, 114, 100, 105, 110, 97, 116, 101, 32, 51, 50, 32, 47,
+    66, 105, 116, 115, 80, 101, 114, 67, 111, 109, 112, 111, 110, 101, 110, 116,
+    32, 56, 32, 47, 66, 105, 116, 115, 80, 101, 114, 70, 108, 97, 103, 32,
+    56, 32, 47, 68, 101, 99, 111, 100, 101, 32, 91, 60, 60, 32, 47, 83,
+    104, 97, 100, 105, 110, 103, 84, 121, 112, 101, 32, 52, 32, 47, 67, 111,
+    108, 111, 114, 83, 112, 97, 99, 101, 32, 47, 68, 101, 118, 105, 99, 101,
+    71, 114, 97, 121, 32, 47, 66, 105, 116, 115, 80, 101, 114, 67, 111, 111,
+    114, 100, 105, 110, 97, 116, 101, 32, 51, 50, 32, 47, 66, 105, 116, 115,
+    80, 101, 114, 67, 111, 109, 112, 111, 110, 101, 110, 116, 32, 56, 32, 47,
+    66, 105, 116, 115, 80, 101, 114, 70, 108, 97, 103, 32, 56, 32, 47, 68,
+    101, 99, 111, 100, 101, 32, 91, 32, 48, 32, 49, 32, 48, 32, 49, 32,
+    48, 32, 49, 93, 32, 47, 76, 101, 110, 103, 116, 104, 32, 32, 48, 32,
+    49, 93, 32, 47, 76, 101, 110, 103, 116, 104, 32, 32, 62, 62, 10
+];
+pub(crate) static PG_MESH_ROWS: [i32; 10] = [0, 107, 107, 108, 215, 22, 237, 14, 251, 4];
+pub(crate) fn pg_mesh_word(mut out: &mut crate::port::Cells, word: i32) -> i32 {
+    let start: i32 = PG_MESH_ROWS[(word * 2) as usize];
+    let count: i32 = PG_MESH_ROWS[((word * 2) + 1) as usize];
+    let mut i: i32 = 0;
+    while i < count {
+        crate::port::cells_push(out, PG_MESH_BYTES[(start + i) as usize]);
+        i += 1;
+    }
+    return 0;
+}
+pub(crate) fn pg_mesh_coordinate(mut out: &mut crate::port::Cells, value: i32, low: i32, high: i32) -> i32 {
+    let mut code: i64 = (((value - low) as i64) * (4294967295 as i64)) / ((high - low) as i64);
+    let mut divisor: i64 = 16777216 as i64;
+    let mut i: i32 = 0;
+    while i < 4 {
+        crate::port::cells_push(out, (code / divisor) as i32);
+        code = code % divisor;
+        divisor = divisor / (256 as i64);
+        i += 1;
+    }
+    return 0;
+}
+pub(crate) fn pg_mesh_object(tape: &mut crate::port::Cells, record: i32, gray: i32, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells) -> i32 {
+    let meta: i32 = record + 17 + (crate::port::cells_at(tape, record + 14) * 3);
+    let body: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    let count: i32 = crate::port::cells_at(tape, meta + 4);
+    while i < count {
+        let at: i32 = meta + 5 + (i * 4);
+        let mut ch: i32 = 0;
+        let mut divisor: i32 = 65536;
+        crate::port::cells_push(body, 0);
+        pg_mesh_coordinate(body, crate::port::cells_at(tape, at), crate::port::cells_at(tape, meta), crate::port::cells_at(tape, meta + 2));
+        pg_mesh_coordinate(body, crate::port::cells_at(tape, at + 1), crate::port::cells_at(tape, meta + 1), crate::port::cells_at(tape, meta + 3));
+        if gray == 1 {
+            crate::port::cells_push(body, vp_div((crate::port::cells_at(tape, at + 3) as i64) * (255 as i64), 65536 as i64));
+        } else {
+            while ch < 3 {
+                crate::port::cells_push(body, ((crate::port::cells_at(tape, at + 2) + 16777216) / divisor) % 256);
+                divisor = divisor / 256;
+                ch += 1;
+            }
+        }
+        i += 1;
+    }
+    let obj: i32 = pw_open(out, xref);
+    pg_mesh_word(out, gray);
+    i = 0;
+    while i < 4 {
+        let index: i32 = meta + (i / 2) + ((i % 2) * 2);
+        pg_number(out, crate::port::cells_at(tape, index));
+        crate::port::cells_push(out, 32);
+        i += 1;
+    }
+    if gray == 1 {
+        pg_mesh_word(out, 3);
+    } else {
+        pg_mesh_word(out, 2);
+    }
+    pw_int(out, crate::port::cells_len(body));
+    pg_mesh_word(out, 4);
+    pw_stream(out, body);
+    pw_close(out);
+    return obj;
+}
+pub(crate) fn pg_mask_object(tape: &mut crate::port::Cells, at: i32, stroke: i32, inner: i32, mesh: i32, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells) -> i32 {
     let record: i32 = pg_record(tape, at);
     let body: &mut crate::port::Cells = &mut crate::port::Cells::new();
     if stroke == 1 {
@@ -364,7 +448,11 @@ pub(crate) fn pg_mask_object(tape: &mut crate::port::Cells, at: i32, stroke: i32
         pg_word(out, 66);
         pg_name(out, at);
         pg_word(out, 67);
-        pg_shading(tape, record, 1, out);
+        if mesh >= 0 {
+            pw_ref(out, mesh);
+        } else {
+            pg_shading(tape, record, 1, out);
+        }
         pg_word(out, 68);
     }
     if inner >= 0 {
@@ -385,11 +473,20 @@ pub fn pg_masks(tape: &mut crate::port::Cells, mut out: &mut crate::port::Cells,
         if crate::port::cells_at(tape, at) == 17 {
             let record: i32 = pg_record(tape, at);
             let mut obj: i32 = -1;
+            let mut gray_mesh: i32 = -1;
+            if crate::port::cells_at(tape, record) == 4 {
+                let color_mesh: i32 = pg_mesh_object(tape, record, 0, out, xref);
+                crate::port::cells_push(masks, -1 - at);
+                crate::port::cells_push(masks, color_mesh);
+                if pg_alpha(tape, record) == 1 {
+                    gray_mesh = pg_mesh_object(tape, record, 1, out, xref);
+                }
+            }
             if pg_alpha(tape, record) == 1 {
-                obj = pg_mask_object(tape, at, 0, -1, out, xref);
+                obj = pg_mask_object(tape, at, 0, -1, gray_mesh, out, xref);
             }
             if crate::port::cells_at(tape, at + 2) == 2 {
-                obj = pg_mask_object(tape, at, 1, obj, out, xref);
+                obj = pg_mask_object(tape, at, 1, obj, -1, out, xref);
             }
             if obj >= 0 {
                 crate::port::cells_push(masks, at);
@@ -412,7 +509,17 @@ pub fn pg_resources(tape: &mut crate::port::Cells, masks: &mut crate::port::Cell
             pg_name(out, at);
             pg_word(out, 1);
             let record: i32 = pg_record(tape, at);
-            pg_shading(tape, record, 0, out);
+            if crate::port::cells_at(tape, record) == 4 {
+                let mut mi: i32 = 0;
+                while mi < crate::port::cells_len(masks) {
+                    if crate::port::cells_at(masks, mi) == (-1 - at) {
+                        pw_ref(out, crate::port::cells_at(masks, mi + 1));
+                    }
+                    mi += 2;
+                }
+            } else {
+                pg_shading(tape, record, 0, out);
+            }
         }
         at = at + 2 + crate::port::cells_at(tape, at + 1);
     }
@@ -423,11 +530,13 @@ pub fn pg_resources(tape: &mut crate::port::Cells, masks: &mut crate::port::Cell
         pg_word(out, 33);
         at = 0;
         while at < crate::port::cells_len(masks) {
-            pg_word(out, 25);
-            pw_int(out, crate::port::cells_at(masks, at));
-            pg_word(out, 34);
-            pw_ref(out, crate::port::cells_at(masks, at + 1));
-            pg_word(out, 35);
+            if crate::port::cells_at(masks, at) >= 0 {
+                pg_word(out, 25);
+                pw_int(out, crate::port::cells_at(masks, at));
+                pg_word(out, 34);
+                pw_ref(out, crate::port::cells_at(masks, at + 1));
+                pg_word(out, 35);
+            }
             at += 2;
         }
         let mut ei: i32 = 0;

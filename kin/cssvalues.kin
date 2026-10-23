@@ -2426,6 +2426,36 @@
       (return (ev-invalid)))
     (return (cells-at stack 0))))
 
+(defn ^:pub ^I32 math-angle-64 [^Cells stack ^I32 wrap]
+  ;; Reduce direction angles before narrowing; conic stop positions retain
+  ;; their authored turns. The evaluator holds degrees at millionths in i64.
+  (let [^:mut ^I64 wide (+ (* (i64 (cells-at stack 1)) (v64-split))
+                          (i64 (cells-at stack 2)))]
+    (if (== wrap 1) (set wide (rem wide (i64 360000000))))
+    (return (i64-i32 (round-div64 (* wide (i64 64)) (i64 1000000))))))
+
+(defn ^:pub ^I32 angle-percent-program [^:mut ^Cells prog]
+  ;; Only <angle-percentage> supplies this basis: 100% is one turn. Rewrite
+  ;; the parsed literals before evaluation, preserving all math type checks.
+  ;; Ordinary <angle> consumers never call this (rotate percentages stay bad).
+  (let [^:mut ^I32 at 0]
+    (while (< at (cells-len prog))
+      (let [^I32 op (cells-at prog at)]
+        (if (== op (pg-dim))
+          (do (if (== (cells-at prog (+ at 3)) (lk-percent))
+                (let [^I64 wide (+ (* (i64 (cells-at prog (+ at 1))) (v64-split))
+                                  (i64 (cells-at prog (+ at 2))))
+                      ^I64 degrees (v64-clamp (* wide (i64 360)))]
+                  (cells-set prog (+ at 1) (i32 (quot degrees (v64-split))))
+                  (cells-set prog (+ at 2) (i32 (rem degrees (v64-split))))
+                  (cells-set prog (+ at 3) (lk-deg))))
+              (set at (+ at 4)))
+          (do (if (or (or (== op (pg-min)) (== op (pg-max)))
+                      (or (== op (pg-hypot)) (== op (pg-log))))
+                (set at (+ at 1)))
+              (set at (+ at 1)))))))
+  (return 0))
+
 (defn ^:pub ^I32 abs-length [^:mut ^Cells prog ^:mut ^Cells ops
                             ^:mut ^Cells stack ^Cells ctx ^Blob b
                             ^Cells toks ^I32 from ^I32 to]

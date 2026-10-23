@@ -6,6 +6,7 @@ package imageset
 import (
 	"nome/csstokens"
 	"nome/cssvalues"
+	"nome/gradientname"
 	"nome/port"
 	"nome/sheet"
 	"nome/srcset"
@@ -356,7 +357,13 @@ func oneOption(out *port.Cells, types *port.Cells, b []byte, toks *port.Cells, f
 			var fe int32 = IsEnd(toks, p, to)
 			var u int32 = sheet.UrlHere(b, toks, p, to)
 			step = fe - p
-			if u >= 0 {
+			if gradientname.CgKind(b, toks, p) >= 0 {
+				if uat >= 0 {
+					bad = 1
+				}
+				uat = port.CellsAt(toks, p+1)
+				uspan = (port.CellsAt(toks, fe-2) + port.CellsAt(toks, fe-1)) - uat
+			} else if u >= 0 {
 				if uat >= 0 {
 					bad = 1
 				}

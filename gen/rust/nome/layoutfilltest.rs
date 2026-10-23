@@ -264,7 +264,7 @@ fn test_layout_facts() {
         crate::port::cells_push(boxes, -1);
         b += 1;
     }
-    crate::port::assert_eq(lo_layout_facts(boxes, nodes, txt, rows, sizes, lens, imgs, wmd, names, text, toks, 0, 1024, facts, model), 4, "four boxes");
+    crate::port::assert_eq(lo_layout_facts(boxes, nodes, &mut crate::port::Cells::new(), txt, rows, sizes, lens, imgs, wmd, names, text, toks, 0, 1024, facts, model), 4, "four boxes");
     crate::port::assert_eq(af_at(facts, 0, af_root()), 1, "box 0 is the root");
     crate::port::assert_eq(af_at(facts, 1, af_flow()), 0, "a float leaves the flow");
     crate::port::assert_eq(bm_at(model, 1, bm_float()), 2, "to the END, left being the end of its rtl containing block");

@@ -33,12 +33,12 @@
                                   gram-subst gram-subst-count
                                   gram-range prop-grammar-at]]
             [nome.cssvalues :refer [one number-value unit-kind is-length lk-none
-                                    parse-math-range eval-math math-value ctx-size
+                                    parse-math-range angle-percent-program eval-math math-value ctx-size
                                     ev-time ev-resolution ev-flex
                                     cx-basis
                                     ev-number ev-length ev-angle
                                     cx-basis-ok]]
-            [kin.lang :refer [defn declarefn return let set while if comment
+            [kin.lang :refer [defn defdata declarefn return let set while if comment
                               do + - * < > <= >= == != quot rem]]))
 
 (declarefn opens)
@@ -1028,6 +1028,44 @@
           (set i (+ i 1))))
     (return 0)))
 
+(defdata angle-percent-name
+  :emitter kin.lang/flat-array
+  :data [97 110 103 108 101 45 112 101 114 99 101 110 116 97 103 101]
+  :accessors {^I32 angle-percent-byte [^I32 ignored ^I32 i]})
+(defn ^I32 angle-percent-ref [^I32 entry]
+  (if (!= (gram-entry 0 entry 1) 16) (return 0))
+  (let [^I32 start (gram-entry 0 entry 0) ^:mut ^I32 i 0]
+    (while (< i 16)
+      (do (if (!= (gram-name-byte 0 (+ start i)) (angle-percent-byte 0 i)) (return 0))
+          (set i (+ i 1))))) (return 1))
+(defn ^I32 match-angle-percent [^:mut ^Cells work ^:mut ^Cells accs ^I32 count
+                               ^:mut ^Cells vals ^I32 n ^Blob b ^Cells toks
+                               ^I32 target ^:mut ^Cells flags ^:mut ^Cells mprog
+                               ^:mut ^Cells mops ^:mut ^Cells mstack
+                               ^Cells mctx ^I32 rng]
+  (let [^I32 base (- (cells-len work) count) ^I32 ab (cells-len accs)
+        ^:mut ^I32 i 0]
+    (while (< i count)
+      (let [^I32 p (cells-at work (+ base i)) ^:mut ^I32 accepted 0]
+        (if (< p n)
+          (let [^I32 from (value-start vals p) ^I32 to (value-end vals p)]
+            (if (== (cells-at toks from) (ct-function))
+              (do (cells-drop mprog 0) (cells-drop mops 0) (cells-drop mstack 0)
+                  (cells-set mctx (cx-basis-ok) 0)
+                  (if (== (parse-math-range mprog mops b toks from to) 1)
+                    (do (angle-percent-program mprog)
+                        (if (== (eval-math mstack mprog mctx) (ev-angle))
+                          (do (add-unique accs ab (+ p 1)) (set accepted 1)))))))))
+        (if (== accepted 0)
+          (do (cells-push work p)
+              (let [^I32 got (match-node work accs 1 vals n b toks target flags
+                                        mprog mops mstack mctx rng)]
+                (gather accs ab work got))
+              (cells-drop work (+ base count))))
+        (set i (+ i 1))))
+    (let [^I32 total (emit-set work base count accs ab)]
+      (cells-drop accs ab) (return total))))
+
 (defn ^:pub ^I32 match-node [^:mut ^Cells work ^:mut ^Cells accs ^I32 count
                              ^:mut ^Cells vals ^I32 n ^Blob b ^Cells toks
                              ^I32 node ^:mut ^Cells flags ^:mut ^Cells mprog
@@ -1067,6 +1105,9 @@
             ^:mut ^I32 down rng]
         (if (>= own 0)
           (set down own))
+        (if (== (angle-percent-ref (gram-at 0 (+ node 1))) 1)
+          (return (match-angle-percent work accs count vals n b toks target flags
+                                       mprog mops mstack mctx down)))
         (return (match-node work accs count vals n b toks target flags mprog
                             mops mstack mctx down))))
     (if (== op (op-seq))

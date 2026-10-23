@@ -4,6 +4,8 @@
 package genalt
 
 import (
+	"nome/csstokens"
+	"nome/cssvalues"
 	"nome/dom"
 	"nome/port"
 )
@@ -78,4 +80,75 @@ func GaSetAlt(nodes *port.Cells, text *port.Cells, node int32, at int32, span in
 		port.CellsSet(text, base+9, span)
 	}
 	return span
+}
+
+func GaSizeSet(nodes *port.Cells, text *port.Cells, node int32, width *port.Bytes, height *port.Bytes) int32 {
+	if GaImage(nodes, text, node) == 0 {
+		return 0
+	}
+	var base int32 = dom.NodeAt(nodes, node, dom.NfStart())
+	var at int32 = port.CellsLen(text)
+	if (base + 11) >= at {
+		return 0
+	}
+	if port.CellsAt(text, base+10) != -1161 {
+		return 0
+	}
+	port.CellsSet(text, base+11, at)
+	var axis int32 = 0
+	for axis < 2 {
+		var raw []byte = port.BytesBlob(width)
+		var n int32 = port.BytesLen(width)
+		var i int32 = 0
+		if axis == 1 {
+			raw = port.BytesBlob(height)
+			n = port.BytesLen(height)
+		}
+		port.CellsPush(text, n)
+		for i < n {
+			port.CellsPush(text, port.BlobU8(raw, i))
+			i += 1
+		}
+		axis += 1
+	}
+	return 1
+}
+
+func GaSize(nodes *port.Cells, text *port.Cells, node int32, axis int32, font int32, root int32, basis int32) int32 {
+	var base int32 = dom.NodeAt(nodes, node, dom.NfStart())
+	var at int32 = 0
+	if (base + 11) >= port.CellsLen(text) {
+		return -1
+	}
+	if port.CellsAt(text, base+10) != -1161 {
+		return -1
+	}
+	at = port.CellsAt(text, base+11)
+	if at < 0 {
+		return -1
+	}
+	if axis == 1 {
+		at = at + 1 + port.CellsAt(text, at)
+	}
+	var value *port.Bytes = port.NewBytes()
+	var n int32 = port.CellsAt(text, at)
+	var i int32 = 0
+	var toks *port.Cells = port.NewCells()
+	var ctx *port.Cells = port.NewCells()
+	var stack *port.Cells = port.NewCells()
+	for i < n {
+		port.BytesPush(value, port.CellsAt(text, at+1+i))
+		i += 1
+	}
+	cssvalues.CtxFill(ctx, font, root, 0, 0, 0, 0, 0, 0, 0)
+	if basis >= 0 {
+		port.CellsSet(ctx, cssvalues.CxBasis(), basis)
+		port.CellsSet(ctx, cssvalues.CxBasisOk(), 1)
+	}
+	var b []byte = port.BytesBlob(value)
+	csstokens.CssTokenize(toks, b)
+	if cssvalues.AbsLength(port.NewCells(), port.NewCells(), stack, ctx, b, toks, 0, port.CellsLen(toks)) == cssvalues.EvLength() {
+		return cssvalues.MathValue(stack)
+	}
+	return -1
 }

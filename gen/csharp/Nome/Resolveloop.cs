@@ -352,7 +352,7 @@ public static class Resolveloop {
         }
         return 0;
     }
-    public static int RsCssPlan(nome.Port.Cells st, nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells els, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells arena, byte[][] bases, byte[] @base, int dpr, nome.Port.Cells rows, nome.Port.Bytes names) {
+    public static int RsCssPlan(nome.Port.Cells st, nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells els, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells arena, byte[][] bases, byte[] @base, int dpr, int root, int vw, int vh, nome.Port.Cells rows, nome.Port.Bytes names) {
         nome.Port.CellsDrop(rows, 0);
         nome.Port.BytesDrop(names, 0);
         nome.Port.Cells props = nome.Port.NewCells();
@@ -386,6 +386,10 @@ public static class Resolveloop {
                 }
                 if ((valid == 1) && (nome.Port.BytesLen(value) > 0)) {
                     int which = -1;
+                    nome.Port.Bytes normalized = nome.Port.NewBytes();
+                    Gradientcontext.GcNormalize(nome.Port.BytesBlob(value), style, index, nodes, cnames, ctext, cdt, cdx, cdb, arena, code, el, root, vw, vh, normalized);
+                    nome.Port.BytesDrop(value, 0);
+                    Resolveplan.RpCopy(value, nome.Port.BytesBlob(normalized), 0, nome.Port.BytesLen(normalized));
                     if (row >= 0) {
                         if (code == 0) {
                             which = Computed.SvAt(style, row, Computed.VfSheet());

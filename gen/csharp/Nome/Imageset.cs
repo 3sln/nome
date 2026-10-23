@@ -336,7 +336,13 @@ public static class Imageset {
                 int fe = IsEnd(toks, p, to);
                 int u = Sheet.UrlHere(b, toks, p, to);
                 step = fe - p;
-                if (u >= 0) {
+                if (Gradientname.CgKind(b, toks, p) >= 0) {
+                    if (uat >= 0) {
+                        bad = 1;
+                    }
+                    uat = nome.Port.CellsAt(toks, p + 1);
+                    uspan = (nome.Port.CellsAt(toks, fe - 2) + nome.Port.CellsAt(toks, fe - 1)) - uat;
+                } else if (u >= 0) {
                     if (uat >= 0) {
                         bad = 1;
                     }

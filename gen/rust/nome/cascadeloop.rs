@@ -8,6 +8,7 @@ use crate::nome::csstokens::*;
 use crate::nome::cssvalues::*;
 use crate::nome::custom::*;
 use crate::nome::dom::*;
+use crate::nome::gradientname::*;
 use crate::nome::imageset::*;
 use crate::nome::logical::*;
 use crate::nome::pagectx::*;
@@ -405,6 +406,9 @@ pub fn cw_sheet_texts(mut cdt: &mut Vec<u8>, mut cdx: &mut crate::port::Cells, m
             nu = 1;
         }
         if is_find(&(one)[..], tq, 0, nt) >= 0 {
+            nu = 1;
+        }
+        if cg_find(&(one)[..], tq, nt) >= 0 {
             nu = 1;
         }
         crate::port::cells_push(cdx, hv);

@@ -20,7 +20,8 @@
 ;; The spans come out beside the rows and the host drops what it cannot read
 ;; before choosing, which is the same division `<source type>` already makes.
 (ns nome.imageset
-  (:require [nome.lang :refer [I32 Blob Cells]]
+  (:require [nome.gradientname :refer [cg-kind]]
+            [nome.lang :refer [I32 Blob Cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop]]
             [nome.csstokens :refer [ct-function ct-lparen ct-rparen ct-comma
                                     ct-whitespace ct-comment ct-string ct-url
@@ -292,7 +293,11 @@
               (do (let [^I32 fe (is-end toks p to)
                         ^I32 u (url-here b toks p to)]
                     (set step (- fe p))
-                    (if (>= u 0)
+                    (if (>= (cg-kind b toks p) 0)
+                      (do (if (>= uat 0) (set bad 1))
+                          (set uat (cells-at toks (+ p 1)))
+                          (set uspan (- (+ (cells-at toks (- fe 2)) (cells-at toks (- fe 1))) uat)))
+                      (if (>= u 0)
                       (do (if (>= uat 0) (set bad 1))
                           (set uat (ref-at b toks u))
                           (set uspan (ref-span b toks u)))
@@ -306,7 +311,7 @@
                                     (if (>= st 0)
                                       (do (set tat (ref-at b toks st))
                                           (set tspan (ref-span b toks st))))))
-                              (set bad 1))))))))
+                              (set bad 1)))))))))
             (comment "AND ANYTHING ELSE MAKES THE OPTION UNREADABLE -- but")
             (comment "kind 25 and up is not a token of the value at all. It")
             (comment "is a NOTE the tokenizer left about the one in front of")

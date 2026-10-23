@@ -596,7 +596,7 @@ public sealed class Document {
             } else if (cmd==nome.Resolveloop.RsPlanCss()) {
                 byte[][] baseDatas=new byte[Sheets.Count][]; for(int j=0;j<baseDatas.Length;j++) baseDatas[j]=Utf8(Sheets[j].Url);
                 int code=nome.Resolveloop.RsCode(st); nome.Port.Cells arena=code==0?Style:PseudoStyleCode(e,code);
-                nome.Resolveloop.RsCssPlan(st,Style,StyleIndex,Nodes,RsElements(),Cnames,Ctext,cdt,cw[3],cw[4],arena,baseDatas,baseData,Cfg.DevicePixelRatio,rows,names);
+                nome.Resolveloop.RsCssPlan(st,Style,StyleIndex,Nodes,RsElements(),Cnames,Ctext,cdt,cw[3],cw[4],arena,baseDatas,baseData,Cfg.DevicePixelRatio,Cfg.RootFontSize,Cfg.ViewportWidth,Cfg.ViewportHeight,rows,names);
             } else if (cmd==nome.Resolveloop.RsPlanObjects()) {
                 nome.Resolveloop.RsObjectPlan(Nodes,Attrs,Text,RsElements(),baseData,rows,names);
             } else if (cmd==nome.Resolveloop.RsLookupObject()) {
@@ -819,13 +819,12 @@ public sealed class Document {
     /// logical-to-physical mapping is ASKED, not copied: `wm-physical` turns a
     /// logical term plus a mode into a side, because writing 6.4's table out here
     /// would be a fifth copy of a table kin owns.
-    /// <summary>`nome.adjoin`'s facts and `nome.blocklayout`'s box model, one
-    /// row each a box: `LoLayoutFacts` (HK.2).</summary>
+    /// <summary>Kin fills layout facts.</summary>
     public int LayoutFacts(nome.Engine e, nome.Port.Cells facts,
                            nome.Port.Cells model) {
         BoxTree(e);
         Used();
-        return nome.Layoutfill.LoLayoutFacts(boxes, Nodes, utText, utRows, utSizes, utLens,
+        return nome.Layoutfill.LoLayoutFacts(boxes, Nodes, Text, utText, utRows, utSizes, utLens,
             ImageTable(), WmTable(), gridNames, gridText, nome.Port.NewCells(), boxRoot,
             Cfg.RootFontSize, facts, model);
     }

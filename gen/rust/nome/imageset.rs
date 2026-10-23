@@ -3,6 +3,7 @@
 
 use crate::nome::csstokens::*;
 use crate::nome::cssvalues::*;
+use crate::nome::gradientname::*;
 use crate::nome::sheet::*;
 use crate::nome::srcset::*;
 
@@ -337,7 +338,13 @@ pub(crate) fn one_option(mut out: &mut crate::port::Cells, mut types: &mut crate
             let fe: i32 = is_end(toks, p, to);
             let u: i32 = url_here(b, toks, p, to);
             step = fe - p;
-            if u >= 0 {
+            if cg_kind(b, toks, p) >= 0 {
+                if uat >= 0 {
+                    bad = 1;
+                }
+                uat = crate::port::cells_at(toks, p + 1);
+                uspan = (crate::port::cells_at(toks, fe - 2) + crate::port::cells_at(toks, fe - 1)) - uat;
+            } else if u >= 0 {
                 if uat >= 0 {
                     bad = 1;
                 }

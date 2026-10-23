@@ -2,10 +2,12 @@
 // source: nome.resolveplan
 
 use crate::nome::casemap::*;
+use crate::nome::cssgradient::*;
 use crate::nome::csstokens::*;
 use crate::nome::cssvalues::*;
 use crate::nome::dom::*;
 use crate::nome::emitfile::*;
+use crate::nome::gradientname::*;
 use crate::nome::imagemeta::*;
 use crate::nome::imageset::*;
 use crate::nome::jpeg::*;
@@ -452,6 +454,16 @@ pub(crate) fn rp_image_set(src: &[u8], toks: &mut crate::port::Cells, at: i32, e
     if span <= 0 {
         return -1;
     }
+    let selected: i32 = ss_at(options, k, sf_url_at());
+    let mut token: i32 = at + 3;
+    while token < end {
+        if (crate::port::cells_at(toks, token + 1) == selected) && (cg_kind(src, toks, token) >= 0) {
+            let finish: i32 = cg_next(toks, token, end);
+            cg_url(src, toks, token, finish, r#ref);
+            return ss_at(options, k, sf_value());
+        }
+        token += 3;
+    }
     rp_ref(src, ss_at(options, k, sf_url_at()), span, r#ref);
     return ss_at(options, k, sf_value());
 }
@@ -477,7 +489,13 @@ pub fn rp_value(src: &[u8], base: &[u8], dpr: i32, el: i32, prop: i32, code: i32
         let mut den: i32 = -1;
         let mut candidate: i32 = 0;
         let mut consumes: i32 = 0;
-        if is_at(src, toks, i) == 1 {
+        if cg_kind(src, toks, i) >= 0 {
+            let next: i32 = cg_next(toks, i, end);
+            cg_url(src, toks, i, next, r#ref);
+            rp_want(rows, text, &(r#ref)[..], el, prop, item, code, den);
+            consumes = 1;
+            i = next - 3;
+        } else if is_at(src, toks, i) == 1 {
             consumes = 1;
             den = rp_image_set(src, toks, i, end, dpr, r#ref);
             if den >= 0 {
@@ -516,6 +534,11 @@ pub fn rp_density(px: i32, den: i32) -> i32 {
     return ((((px as i64) * (ss_one() as i64)) + ((den as i64) / 2)) / (den as i64)) as i32;
 }
 pub fn rp_image(b: &[u8], mut info: &mut crate::port::Cells, mut kind: &mut Vec<u8>) -> i32 {
+    if cg_read(b, info) == 1 {
+        crate::port::bytes_push(kind, 99);
+        crate::port::bytes_push(kind, 103);
+        return 0;
+    }
     if pr_signature(b) == 1 {
         crate::port::cells_push(info, pr_width(b));
         crate::port::cells_push(info, pr_height(b));
@@ -548,6 +571,11 @@ pub fn rp_image(b: &[u8], mut info: &mut crate::port::Cells, mut kind: &mut Vec<
     return 0;
 }
 pub fn rp_image_cached(b: &[u8], identity: &[u8], base: &[u8], mode: i32, mut cache: &mut crate::port::Cells, mut info: &mut crate::port::Cells, mut kind: &mut Vec<u8>) -> i32 {
+    if cg_read(b, info) == 1 {
+        crate::port::bytes_push(kind, 99);
+        crate::port::bytes_push(kind, 103);
+        return 1;
+    }
     if (pr_signature(b) == 1) || (jg_start(b) >= 0) {
         return rp_image(b, info, kind);
     }

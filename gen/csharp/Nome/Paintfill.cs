@@ -441,6 +441,15 @@ public static class Paintfill {
             }
             i += 1;
         }
+        nome.Port.Cells gt = nome.Port.NewCells();
+        Csstokens.CssTokenizeRange(gt, t, from, to);
+        int gi = 0;
+        while (gi < nome.Port.CellsLen(gt)) {
+            if (Gradientname.CgKind(t, gt, gi) >= 0) {
+                return 1;
+            }
+            gi += 3;
+        }
         return 0;
     }
     internal static int PfCimgFind(nome.Port.Cells cimg, nome.Port.Cells head, nome.Port.Cells next, int el, int m) {

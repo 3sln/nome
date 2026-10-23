@@ -2191,7 +2191,7 @@ func mgBoxes(inst *port.Cells, nodes *port.Cells, text *port.Cells, attrs *port.
 	if mroot < 0 {
 		return 0
 	}
-	layoutfill.LoLayoutFacts(boxes, nodes, tb, mrows, sizes, lens, imgs, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), mroot, root, facts, model)
+	layoutfill.LoLayoutFacts(boxes, nodes, text, tb, mrows, sizes, lens, imgs, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), mroot, root, facts, model)
 	// EACH ROW'S BOX, AND WHAT ITS MODEL SAID BEFORE A PASS WROTE IT.
 	var nb int32 = boxtree.BxCount(boxes)
 	var bi int32 = 0

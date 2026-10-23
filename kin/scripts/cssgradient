@@ -1,0 +1,54 @@
+#!/usr/bin/env python3
+"""D1160: four-host vector CSS images, stored independent Chrome regions."""
+import argparse, base64, copy, hashlib, json, re, runpy, tempfile, zlib
+from pathlib import Path
+api=runpy.run_path(str(Path(__file__).with_name('acceptance')),run_name='css_gradient_api')
+p=argparse.ArgumentParser(description=__doc__);p.add_argument('--drivers',type=Path);p.add_argument('--output',type=Path)
+a=p.parse_args();api['disk_check']()
+drivers=a.drivers.resolve() if a.drivers else api['build_drivers'](True)
+tmp=tempfile.TemporaryDirectory(prefix='nome-css-gradient-') if not a.output else None
+work=Path(tmp.name) if tmp else a.output.resolve();work.mkdir(parents=True,exist_ok=True)
+root=api['CORPUS'];manifest=json.loads((root/'manifest.json').read_text());reference=json.loads(api['REFERENCE'].read_text())
+api['lint'](manifest)
+docs=[d for d in manifest['documents'] if d['id'] in ('invoice-gradient-header','report-gradient-cover','label-gradient-stripes')]
+for extra in ('matrix','contexts'):
+ supp=json.loads((root/('gradientinput/'+extra+'-reference.json')).read_text())
+ source=root/('gradientinput/'+extra+'.html')
+ assert hashlib.sha256(source.read_bytes()).hexdigest()==supp['sha256'],'stale supplementary reference'
+ docs.append(dict(id='gradientinput/'+extra,regions=supp['regions'],supplement=supp))
+proof=[]
+for d in docs:
+ api['disk_check']();folder=work/d['id'].replace('/','-');folder.mkdir(exist_ok=True);first=None
+ for host in ('go','rust','java','csharp'):
+  pdf=folder/(host+'.pdf');data=api['nome_pdf'](drivers,d,pdf,host)
+  if first is None:first=data
+  else:assert data==first,host+' differs for '+d['id']
+  api['run'](['qpdf','--check',pdf])
+ qdf=folder/'operators.pdf';api['run'](['qpdf','--qdf','--object-streams=disable',folder/'go.pdf',qdf]);plain=qdf.read_bytes()
+ assert b'/Subtype /Image' not in plain,'rasterized CSS gradient'
+ assert b'/Subtype /Form' in plain,'no reusable vector image'
+ if d['id'] in ('invoice-gradient-header','label-gradient-stripes','gradientinput/matrix'):assert b'/ShadingType 2' in plain,'missing axial shading'
+ if d['id'] in ('report-gradient-cover','gradientinput/matrix'):assert b'/ShadingType 3' in plain,'missing radial shading'
+ expected=d.get('supplement',reference['documents'].get(d['id']))
+ actual=api['regions'](folder/'go.pdf',folder/'nome',d)
+ expected_regions=copy.deepcopy(expected['regions_data'] if 'supplement' in d else expected['regions'])
+ original_scores=None
+ if 'spec_overrides' in expected:
+  original_failures,original_scores=api['compare_regions'](actual,expected_regions,d)
+  for index,override in expected['spec_overrides'].items():
+   r=expected_regions[int(index)]
+   if 'color' in override:rgb=bytes(override['color'])*(r['width']*r['height'])
+   else:
+    assert override['kind']=='mirrored-radial'
+    scale=r['spec']['dpi']/96;row=bytearray()
+    for x in range(r['width']):
+     weight=max(0,min(1,(abs((x+.5)/scale-override['center_px'])-override['first_px'])/(override['last_px']-override['first_px'])))
+     row.extend((round(255*(1-weight)),0,round(255*weight)))
+    rgb=bytes(row)*r['height']
+   r['rgb']=base64.b64encode(zlib.compress(rgb)).decode()
+  print('  Chrome original coincident-stop scores:',[(i,original_scores[int(i)]) for i in expected['spec_overrides']],flush=True)
+ failures,scores=api['compare_regions'](actual,expected_regions,d)
+ assert not failures,(d['id'],failures,scores)
+ proof.append(dict(id=d['id'],hosts=4,bytes=len(first),sha256=hashlib.sha256(first).hexdigest(),regions=len(actual),scores=scores,chrome=expected.get('chrome',expected.get('source_chrome')),original_chrome_scores=original_scores,spec_overrides=expected.get('spec_overrides',{})))
+ print('  PASS',d['id'],'four identical native PDFs;',len(actual),'Chrome RGB regions;',scores,flush=True)
+(work/'results.json').write_text(json.dumps(proof,indent=2)+'\n')

@@ -467,8 +467,8 @@
 ;;
 ;; Node 0's `background-image` is five items -- a url, `none`, an
 ;; `image-set()` with no `url(` in it whose quoted text has a comma, a gradient whose
-;; comma is in parentheses, and a url -- so pictures 0, 1 and 2 are items 0, 2
-;; and 4. Picture 1 is not one this build reads. Node 2 names a picture
+;; comma is in parentheses, and a url -- so pictures 0, 1, 2 and 3 are items 0, 2, 3
+;; and 4. Pictures 1 and 2 were not resolved in this fixture. Node 2 names a picture
 ;; nothing fetched; node 3 is `none` though a picture is keyed to it; node 4's
 ;; first item is a quoted `(` before a url, which must not open a parenthesis.
 ;; `cimg` holds them OUT OF ORDER, with rows for another property, a
@@ -495,7 +495,7 @@
   (put rows 2 (us-background-image) 81 10)
   (put rows 3 (us-background-image) 91 4)
   (put rows 4 (us-background-image) 95 26)
-  (cimg-row cimg 0 (prop-background-image) 2 0 30 40)
+  (cimg-row cimg 0 (prop-background-image) 3 0 30 40)
   (cimg-row cimg 4 (prop-background-image) 1 0 7 8)
   (cimg-row cimg 0 (prop-background-image) 0 0 10 20)
   (cimg-row cimg 99 (prop-background-image) 0 0 1 1)
@@ -520,15 +520,15 @@
                "three layers in all")
     (assert-eq (cells-len bgx) 10 "two cells a node")
     (assert-eq (cells-at bgx 0) 0 "node 0's start")
-    (assert-eq (cells-at bgx 1) 2 "node 0: pictures 0 and 2; 1 does not read")
+    (assert-eq (cells-at bgx 1) 2 "node 0: pictures 0 and 3; 1 and 2 do not read")
     (assert-eq (cells-at bgl 0) 0 "picture 0 is item 0")
     (assert-eq (cells-at bgl 1) 10 "its width")
     (assert-eq (cells-at bgl 2) 20 "its height")
-    (assert-eq (cells-at bgl 3) 4 "picture 2 is item 4: quotes and parens hold commas")
+    (assert-eq (cells-at bgl 3) 4 "picture 3 is item 4: quotes and parens hold commas")
     (assert-eq (cells-at bgl 4) 30 "its width")
     (assert-eq (cells-at bgl 5) 40 "its height")
     (assert-eq (cells-at bgn 0) 0 "which picture")
-    (assert-eq (cells-at bgn 1) 2 "and the other")
+    (assert-eq (cells-at bgn 1) 3 "and the other")
     (assert-eq (cells-at bgx 3) 0 "a text node has none")
     (assert-eq (cells-at bgx 5) 0 "a url nothing fetched is no layer")
     (assert-eq (cells-at bgx 7) 0 "a picture keyed to `none` is no layer")
@@ -589,4 +589,4 @@
     (assert-eq (cells-at out 1) 1 "and its picture")
     (assert-eq (cells-at out 2) 0 "then node 0's top layer")
     (assert-eq (cells-at out 3) 0 "picture 0")
-    (assert-eq (cells-at out 5) 2 "then picture 2")))
+    (assert-eq (cells-at out 5) 3 "then picture 3")))

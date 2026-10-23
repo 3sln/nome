@@ -11,6 +11,7 @@ use crate::nome::display::*;
 use crate::nome::dom::*;
 use crate::nome::flexcross::*;
 use crate::nome::flexmain::*;
+use crate::nome::genalt::*;
 use crate::nome::geom::*;
 use crate::nome::gridtemplate::*;
 use crate::nome::kwtable::*;
@@ -19,6 +20,7 @@ use crate::nome::multicol::*;
 use crate::nome::pagecol::*;
 use crate::nome::paintfill::*;
 use crate::nome::positioned::*;
+use crate::nome::props::*;
 use crate::nome::replacedsize::*;
 use crate::nome::round::*;
 use crate::nome::sizing::*;
@@ -510,7 +512,7 @@ pub(crate) fn lo_item_parent(nodes: &mut crate::port::Cells, present: &mut crate
     }
     return -1;
 }
-pub(crate) fn lo_facts_row(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, present: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, imgs: &mut crate::port::Cells, wmd: &mut crate::port::Cells, mut names: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, b: i32, el: i32, isroot: i32, root: i32, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells) -> i32 {
+pub(crate) fn lo_facts_row(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, source: &mut crate::port::Cells, present: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, imgs: &mut crate::port::Cells, wmd: &mut crate::port::Cells, mut names: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, b: i32, el: i32, isroot: i32, root: i32, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells) -> i32 {
     // One element's (or text node's) facts and model row; see
     // `lo-layout-facts`.
     let mode: i32 = lo_mode(wmd, el);
@@ -535,11 +537,40 @@ pub(crate) fn lo_facts_row(boxes: &mut crate::port::Cells, nodes: &mut crate::po
     if nwpx >= 0 {
         if ut_has_byte(t, rows, el, us_width(), 37) == 0 {
             if ut_has_byte(t, rows, el, us_height(), 37) == 0 {
-                let nw: i32 = pf_natural(imgs, el, 0);
-                let nh: i32 = pf_natural(imgs, el, 1);
+                let mut nw: i32 = pf_natural(imgs, el, 0);
+                let mut nh: i32 = pf_natural(imgs, el, 1);
                 let rw: i32 = pf_natural(imgs, el, 2);
                 let rh: i32 = pf_natural(imgs, el, 3);
                 let mut w: i32 = sz_replaced(wv, hv, nw, nh, rw, rh, 1);
+                if (rw == -1160) && (ga_image(nodes, source, el) == 1) {
+                    let key: i32 = node_at(nodes, el, nf_start());
+                    let owner: i32 = crate::port::cells_at(source, key + 3);
+                    if crate::port::cells_at(source, key + 4) == prop_list_style_image() {
+                        nw = ul_font_size(sizes, owner, root);
+                        nh = nw;
+                    } else if (crate::port::cells_at(source, key + 4) == prop_content()) && (crate::port::cells_at(source, key + 6) == 0) {
+                        if sz_is_auto(wv) == 1 {
+                            wv = ul_size(t, rows, lens, owner, ul_width());
+                        }
+                        if sz_is_auto(hv) == 1 {
+                            hv = ul_size(t, rows, lens, owner, ul_height());
+                        }
+                    }
+                    if crate::port::cells_at(source, key + 6) != 0 {
+                        let font: i32 = ul_font_size(sizes, owner, root);
+                        let pw: i32 = ul_size(t, rows, lens, owner, ul_width());
+                        let ph: i32 = ul_size(t, rows, lens, owner, ul_height());
+                        let width: i32 = ga_size(nodes, source, el, 0, font, root, pw);
+                        let height: i32 = ga_size(nodes, source, el, 1, font, root, ph);
+                        if width >= 0 {
+                            wv = width;
+                        }
+                        if height >= 0 {
+                            hv = height;
+                        }
+                    }
+                    w = sz_replaced(wv, hv, nw, nh, rw, rh, 1);
+                }
                 if ((nw < 0) && (nh < 0)) && ((rw > 0) && ((sz_is_auto(wv) == 1) && (sz_is_auto(hv) == 1))) {
                     w = bg_fit(rw, rh, 19200, 9600, 0, 0);
                 }
@@ -748,7 +779,7 @@ pub(crate) fn lo_facts_row(boxes: &mut crate::port::Cells, nodes: &mut crate::po
     af_set(facts, frow, af_dir(), lo_dir(wmd, el));
     return 0;
 }
-pub fn lo_layout_facts(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, imgs: &mut crate::port::Cells, wmd: &mut crate::port::Cells, mut names: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, root_box: i32, root: i32, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells) -> i32 {
+pub fn lo_layout_facts(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, source: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, imgs: &mut crate::port::Cells, wmd: &mut crate::port::Cells, mut names: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, root_box: i32, root: i32, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells) -> i32 {
     // `nome.adjoin`'s facts and `nome.blocklayout`'s box model, one
     // row each a box -- every host's `LayoutFacts`. An anonymous box is
     // an in-flow block with no edges and auto sizes. Otherwise, in the
@@ -792,7 +823,7 @@ pub fn lo_layout_facts(boxes: &mut crate::port::Cells, nodes: &mut crate::port::
             bm_push(model, 0, 0, 0, 0, 0, 0, 0, 0, sz_auto(), sz_auto());
             af_push(facts, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, isroot, 0);
         } else {
-            lo_facts_row(boxes, nodes, present, t, rows, sizes, lens, imgs, wmd, names, text, toks, b, el, isroot, root, facts, model);
+            lo_facts_row(boxes, nodes, source, present, t, rows, sizes, lens, imgs, wmd, names, text, toks, b, el, isroot, root, facts, model);
         }
         b += 1;
     }

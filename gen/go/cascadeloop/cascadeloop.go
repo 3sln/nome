@@ -11,6 +11,7 @@ import (
 	"nome/cssvalues"
 	"nome/custom"
 	"nome/dom"
+	"nome/gradientname"
 	"nome/imageset"
 	"nome/logical"
 	"nome/pagectx"
@@ -428,6 +429,9 @@ func CwSheetTexts(cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, decls *port
 			nu = 1
 		}
 		if imageset.IsFind(port.BytesBlob(one), tq, 0, nt) >= 0 {
+			nu = 1
+		}
+		if gradientname.CgFind(port.BytesBlob(one), tq, nt) >= 0 {
 			nu = 1
 		}
 		port.CellsPush(cdx, hv)

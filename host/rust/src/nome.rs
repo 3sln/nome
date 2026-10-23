@@ -2455,7 +2455,7 @@ impl Document {
                 let arena=if code==0 { &mut empty } else { &mut self.pstyle.iter_mut().find(|(c,_)|*c==code).unwrap().1 };
                 let bases:Vec<&[u8]>=self.sheets.iter().map(|s|s.url.as_bytes()).collect();
                 let [_,_,_,cdx,cdb,_,_,_,_,_,_]=&mut self.cw;
-                resolveloop::rs_css_plan(&mut st,&mut self.style,&mut self.style_index,&mut self.nodes,&mut els,&mut self.cnames,&mut self.ctext,&mut self.cdt,cdx,cdb,arena,&bases,&base,self.cfg.device_pixel_ratio,&mut rows,&mut names);
+                resolveloop::rs_css_plan(&mut st,&mut self.style,&mut self.style_index,&mut self.nodes,&mut els,&mut self.cnames,&mut self.ctext,&mut self.cdt,cdx,cdb,arena,&bases,&base,self.cfg.device_pixel_ratio,self.cfg.root_font_size,self.cfg.viewport_width,self.cfg.viewport_height,&mut rows,&mut names);
             } else if cmd==resolveloop::rs_plan_objects() {
                 let mut els=self.rs_elements(); resolveloop::rs_object_plan(&mut self.nodes,&mut self.attrs,&mut self.text,&mut els,&base,&mut rows,&mut names);
             } else if cmd==resolveloop::rs_lookup_object() {
@@ -2925,9 +2925,7 @@ impl Document {
     /// `wm_physical` is asked which side a logical term names in this box's mode.
     /// A host that wrote §6.4's table out would be a fifth copy of a table kin
     /// owns, which is what D593 removed from `bb logical`.
-    ///
-    /// `nome.adjoin`'s facts and `nome.blocklayout`'s box model, one row each
-    /// a box: `lo_layout_facts` (HK.2).
+    /// Layout facts from kin.
     pub fn layout_facts(&mut self, e: &Engine, facts: &mut port::Cells,
                         model: &mut port::Cells) -> i32 {
         self.box_tree(e);
@@ -2935,7 +2933,7 @@ impl Document {
         let mut imgs = self.image_table();
         let mut wmd = self.wm_table();
         let (mut boxes, kids, root) = self.boxes.take().unwrap();
-        let n = layoutfill::lo_layout_facts(&mut boxes, &mut self.nodes, &self.ut_text,
+        let n = layoutfill::lo_layout_facts(&mut boxes, &mut self.nodes, &mut self.text, &self.ut_text,
             &mut self.ut_rows, &mut self.ut_sizes, &mut self.ut_lens, &mut imgs, &mut wmd,
             &mut self.grid_names, &mut self.grid_text, &mut port::Cells::new(), root,
             self.cfg.root_font_size, facts, model);

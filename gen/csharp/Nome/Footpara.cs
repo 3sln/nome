@@ -402,7 +402,7 @@ public static class Footpara {
             i += 1;
         }
         int broot = Boxtree.BtBuild(boxes, kids, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), ns, nome.Port.NewCells(), txt, disp, pg, area);
-        Layoutfill.LoLayoutFacts(boxes, ns, lt, localrows, sizes, lens, imgs, wmd, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), broot, root, facts, model);
+        Layoutfill.LoLayoutFacts(boxes, ns, txt, lt, localrows, sizes, lens, imgs, wmd, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), broot, root, facts, model);
         nome.Port.CellsSet(model, (broot * Blocklayout.BmStride()) + Blocklayout.BmInlineSize(), avail);
         nome.Port.CellsSet(model, (broot * Blocklayout.BmStride()) + Blocklayout.BmInlinePct(), Sizing.SzAuto());
         nome.Port.CellsSet(model, (broot * Blocklayout.BmStride()) + Blocklayout.BmBlockSize(), Sizing.SzAuto());

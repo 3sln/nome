@@ -11,6 +11,8 @@ use crate::nome::csstokens::*;
 use crate::nome::display::*;
 use crate::nome::dom::*;
 use crate::nome::genalt::*;
+use crate::nome::gradientname::*;
+use crate::nome::imagemeta::*;
 use crate::nome::imageset::*;
 use crate::nome::kwtable::*;
 use crate::nome::layoutfill::*;
@@ -187,6 +189,13 @@ pub(crate) fn gn_image_node(mut nodes: &mut crate::port::Cells, mut text: &mut c
     crate::port::cells_push(text, ga_image_marker());
     crate::port::cells_push(text, -1);
     crate::port::cells_push(text, -1);
+    let meta: i32 = im_find(cimg, im_css_magic(), r);
+    if meta >= 0 {
+        if crate::port::cells_at(cimg, meta + 2) == -1160 {
+            crate::port::cells_push(text, -1161);
+            crate::port::cells_push(text, -1);
+        }
+    }
     crate::port::cells_push(pimg, node);
     return node;
 }
@@ -213,10 +222,12 @@ pub fn gn_image_keys(nodes: &mut crate::port::Cells, text: &mut crate::port::Cel
     return crate::port::cells_len(pimg);
 }
 pub(crate) fn gn_url_bearing(b: &[u8], toks: &mut crate::port::Cells, t: i32, end: i32) -> i32 {
-    // Whether an `<image>` item NAMES A URL -- `url()` or
-    // `image-set()` -- which is what decides whether the resolve phase
-    // gave it an index: a gradient is an image with no key and must not
-    // take another item's.
+    // Whether an image item consumes one resource-plan key. D1160
+    // gives gradients an internal data identity beside url/image-set;
+    // all three must advance the same generated-content image index.
+    if cg_kind(b, toks, t) >= 0 {
+        return 1;
+    }
     if is_at(b, toks, t) == 1 {
         return 1;
     }
@@ -1354,6 +1365,15 @@ pub(crate) fn gn_pseudo(pstyle: &mut crate::port::Cells, pidx: &mut crate::port:
     let base: i32 = (el * pg_stride()) + (slot * pg_size());
     if later == 0 {
         node = gn_content_node(nodes, text, attrs, cimg, pimg, b, nb, toks, n, el, prop_content(), code, cx, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
+    }
+    if node >= 0 {
+        if node_at(nodes, node, nf_next()) < 0 {
+            let width: &mut Vec<u8> = &mut Vec::<u8>::new();
+            let height: &mut Vec<u8> = &mut Vec::<u8>::new();
+            gn_winner(pstyle, pidx, cdt, cdx, cdb, el, prop_width(), width);
+            gn_winner(pstyle, pidx, cdt, cdx, cdb, el, prop_height(), height);
+            ga_size_set(nodes, text, node, width, height);
+        }
     }
     if gn_winner(pstyle, pidx, cdt, cdx, cdb, el, prop_display(), dv) >= 0 {
         gn_trim(dt, dv);

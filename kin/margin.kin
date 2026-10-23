@@ -1760,7 +1760,7 @@
                          (new-cells) text disp pgen 0))
     (if (< mroot 0)
       (return 0))
-    (lo-layout-facts boxes nodes tb mrows sizes lens imgs (new-cells)
+    (lo-layout-facts boxes nodes text tb mrows sizes lens imgs (new-cells)
                      (new-cells) (new-cells) (new-cells) mroot root facts
                      model)
     (comment "EACH ROW'S BOX, AND WHAT ITS MODEL SAID BEFORE A PASS WROTE IT.")

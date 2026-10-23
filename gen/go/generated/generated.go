@@ -14,6 +14,8 @@ import (
 	"nome/display"
 	"nome/dom"
 	"nome/genalt"
+	"nome/gradientname"
+	"nome/imagemeta"
 	"nome/imageset"
 	"nome/kwtable"
 	"nome/layoutfill"
@@ -202,6 +204,13 @@ func gnImageNode(nodes *port.Cells, text *port.Cells, cimg *port.Cells, pimg *po
 	port.CellsPush(text, genalt.GaImageMarker())
 	port.CellsPush(text, -1)
 	port.CellsPush(text, -1)
+	var meta int32 = imagemeta.ImFind(cimg, imagemeta.ImCssMagic(), r)
+	if meta >= 0 {
+		if port.CellsAt(cimg, meta+2) == -1160 {
+			port.CellsPush(text, -1161)
+			port.CellsPush(text, -1)
+		}
+	}
 	port.CellsPush(pimg, node)
 	return node
 }
@@ -231,10 +240,12 @@ func GnImageKeys(nodes *port.Cells, text *port.Cells, pimg *port.Cells, keys *po
 }
 
 func gnUrlBearing(b []byte, toks *port.Cells, t int32, end int32) int32 {
-	// Whether an `<image>` item NAMES A URL -- `url()` or
-	// `image-set()` -- which is what decides whether the resolve phase
-	// gave it an index: a gradient is an image with no key and must not
-	// take another item's.
+	// Whether an image item consumes one resource-plan key. D1160
+	// gives gradients an internal data identity beside url/image-set;
+	// all three must advance the same generated-content image index.
+	if gradientname.CgKind(b, toks, t) >= 0 {
+		return 1
+	}
 	if imageset.IsAt(b, toks, t) == 1 {
 		return 1
 	}
@@ -1408,6 +1419,15 @@ func gnPseudo(pstyle *port.Cells, pidx *port.Cells, nodes *port.Cells, cdt *port
 	var base int32 = (el * boxtree.PgStride()) + (slot * boxtree.PgSize())
 	if later == 0 {
 		node = GnContentNode(nodes, text, attrs, cimg, pimg, b, nb, toks, n, el, props.PropContent(), code, cx, port.NewCells(), port.NewCells(), port.NewCells())
+	}
+	if node >= 0 {
+		if dom.NodeAt(nodes, node, dom.NfNext()) < 0 {
+			var width *port.Bytes = port.NewBytes()
+			var height *port.Bytes = port.NewBytes()
+			GnWinner(pstyle, pidx, cdt, cdx, cdb, el, props.PropWidth(), width)
+			GnWinner(pstyle, pidx, cdt, cdx, cdb, el, props.PropHeight(), height)
+			genalt.GaSizeSet(nodes, text, node, width, height)
+		}
 	}
 	if GnWinner(pstyle, pidx, cdt, cdx, cdb, el, props.PropDisplay(), dv) >= 0 {
 		gnTrim(dt, dv)

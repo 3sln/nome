@@ -1433,6 +1433,57 @@ public static class Values {
         }
         return 0;
     }
+    internal static readonly int[] AnglePercentName = new int[] {97, 110, 103, 108, 101, 45, 112, 101, 114, 99, 101, 110, 116, 97, 103, 101};
+    internal static int AnglePercentRef(int entry) {
+        if (Grammar.GramEntries[entry * 4 + 1] != 16) {
+            return 0;
+        }
+        int start = Grammar.GramEntries[entry * 4 + 0];
+        int i = 0;
+        while (i < 16) {
+            if (Grammar.GramNameBytes[start + i] != AnglePercentName[i]) {
+                return 0;
+            }
+            i += 1;
+        }
+        return 1;
+    }
+    internal static int MatchAnglePercent(nome.Port.Cells work, nome.Port.Cells accs, int count, nome.Port.Cells vals, int n, byte[] b, nome.Port.Cells toks, int target, nome.Port.Cells flags, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, int rng) {
+        int @base = nome.Port.CellsLen(work) - count;
+        int ab = nome.Port.CellsLen(accs);
+        int i = 0;
+        while (i < count) {
+            int p = nome.Port.CellsAt(work, @base + i);
+            int accepted = 0;
+            if (p < n) {
+                int from = ValueStart(vals, p);
+                int to = ValueEnd(vals, p);
+                if (nome.Port.CellsAt(toks, from) == Csstokens.CtFunction()) {
+                    nome.Port.CellsDrop(mprog, 0);
+                    nome.Port.CellsDrop(mops, 0);
+                    nome.Port.CellsDrop(mstack, 0);
+                    nome.Port.CellsSet(mctx, Cssvalues.CxBasisOk(), 0);
+                    if (Cssvalues.ParseMathRange(mprog, mops, b, toks, from, to) == 1) {
+                        Cssvalues.AnglePercentProgram(mprog);
+                        if (Cssvalues.EvalMath(mstack, mprog, mctx) == Cssvalues.EvAngle()) {
+                            AddUnique(accs, ab, p + 1);
+                            accepted = 1;
+                        }
+                    }
+                }
+            }
+            if (accepted == 0) {
+                nome.Port.CellsPush(work, p);
+                int got = MatchNode(work, accs, 1, vals, n, b, toks, target, flags, mprog, mops, mstack, mctx, rng);
+                Gather(accs, ab, work, got);
+                nome.Port.CellsDrop(work, @base + count);
+            }
+            i += 1;
+        }
+        int total = EmitSet(work, @base, count, accs, ab);
+        nome.Port.CellsDrop(accs, ab);
+        return total;
+    }
     public static int MatchNode(nome.Port.Cells work, nome.Port.Cells accs, int count, nome.Port.Cells vals, int n, byte[] b, nome.Port.Cells toks, int node, nome.Port.Cells flags, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, int rng) {
         // The set of positions reachable from the input set by matching
         // `node`. The input set is the top `count` cells of `work` and is
@@ -1471,6 +1522,9 @@ public static class Values {
             int down = rng;
             if (own >= 0) {
                 down = own;
+            }
+            if (AnglePercentRef(Grammar.GramProgram[node + 1]) == 1) {
+                return MatchAnglePercent(work, accs, count, vals, n, b, toks, target, flags, mprog, mops, mstack, mctx, down);
             }
             return MatchNode(work, accs, count, vals, n, b, toks, target, flags, mprog, mops, mstack, mctx, down);
         }

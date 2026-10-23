@@ -402,7 +402,7 @@ public final class Footpara {
             i += 1;
         }
         int broot = Boxtree.btBuild(boxes, kids, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), ns, nome.Port.newCells(), txt, disp, pg, area);
-        Layoutfill.loLayoutFacts(boxes, ns, lt, localrows, sizes, lens, imgs, wmd, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), broot, root, facts, model);
+        Layoutfill.loLayoutFacts(boxes, ns, txt, lt, localrows, sizes, lens, imgs, wmd, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), broot, root, facts, model);
         nome.Port.cellsSet(model, (broot * Blocklayout.bmStride()) + Blocklayout.bmInlineSize(), avail);
         nome.Port.cellsSet(model, (broot * Blocklayout.bmStride()) + Blocklayout.bmInlinePct(), Sizing.szAuto());
         nome.Port.cellsSet(model, (broot * Blocklayout.bmStride()) + Blocklayout.bmBlockSize(), Sizing.szAuto());

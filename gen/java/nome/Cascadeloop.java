@@ -392,6 +392,9 @@ public final class Cascadeloop {
             if (Imageset.isFind(nome.Port.bytesBlob(one), tq, 0, nt) >= 0) {
                 nu = 1;
             }
+            if (Gradientname.cgFind(nome.Port.bytesBlob(one), tq, nt) >= 0) {
+                nu = 1;
+            }
             nome.Port.cellsPush(cdx, hv);
             nome.Port.cellsPush(cdx, nu);
             i += 1;

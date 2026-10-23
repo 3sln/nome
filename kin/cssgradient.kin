@@ -1,0 +1,478 @@
+;; CSS Images 3/4: deferred, intrinsic-size-free vector images. Runtime policy
+;; lives here; the four native hosts only transport the existing image arenas.
+(ns nome.cssgradient
+ (:require [nome.kwtable :refer [kw-index kwt-position-keyword]]
+           [nome.gradientname :refer [cg-is cg-kind cg-next]]
+           [nome.lang :refer [I32 I64 i32 i64 Blob Bytes Cells new-cells new-bytes bytes-push bytes-blob]]
+           [nome.port :refer [blob-len blob-u8 cells-at cells-len cells-set cells-push cells-drop]]
+           [nome.csstokens :refer [css-tokenize css-tokenize-range ct-function ct-lparen ct-rparen ct-whitespace ct-comment ct-unit ct-comma ct-ident ct-percentage name-cp name-next]]
+           [nome.cssvalues :refer [parse-color ck-rgba ck-current abs-length ctx-fill cx-basis cx-basis-ok math-value math-angle-64 number-value parse-math-range angle-percent-program eval-math ev-length ev-percent ev-angle ev-number]]
+           [nome.gradient :refer [gd-line gd-length gd-radial gd-stops gd-wrap gd-average gd-hint]]
+           [nome.trig :refer [tg-atan2 tg-sin tg-cos tg-one tg-turn]]
+           [nome.lu :refer [lu-scale lu-min lu-max lu-abs lu-hypot]]
+           [nome.vectorpath :refer [vp-div vp-move vp-line vp-close vp-error]]
+           [nome.svgasset :refer [sa-copy]]
+           [nome.displaylist :refer [dl-put-curve dl-put-curve-clip dl-put-unclip]]
+           [nome.usedlen :refer [ul-bg-position-words ul-bg-position-group ul-bg-position-axis]]
+           [nome.background :refer [bg-offset]]
+           [kin.lang :refer [defn defdata return let set while if do + - * quot rem < > <= >= == != and or]]))
+(defn ^I32 cg-scale [^I32 value ^I32 numerator ^I32 denominator]
+ (if (== denominator 0) (return 0))
+ (return (vp-div (* (i64 value) (i64 numerator)) (i64 denominator))))
+(defn ^I32 cg-skip [^Cells toks ^I32 at ^I32 end]
+ (let [^:mut ^I32 i at]
+  (while (< i end)
+   (let [^I32 k (cells-at toks i)]
+    (if (and (!= k (ct-whitespace)) (!= k (ct-comment)) (< k 25)) (return i))
+    (set i (+ i 3)))) (return end)))
+(defn ^I32 cg-end [^Cells toks ^I32 at ^I32 end]
+ (if (or (== (cells-at toks at) (ct-function)) (== (cells-at toks at) (ct-lparen))) (return (cg-next toks at end)))
+ (let [^:mut ^I32 i (+ at 3)]
+  (while (and (< i end) (>= (cells-at toks i) 25)) (set i (+ i 3))) (return i)))
+(defn ^:pub ^I32 cg-asset [^Cells asset]
+ (if (< (cells-len asset) 12) (return 0)) (if (== (cells-at asset 6) -1160) (return 1)) (return 0))
+(defn ^:pub ^I32 cg-read [^Blob b ^:mut ^Cells info]
+ ;; The resource is an internal data image whose bytes are the CSS function.
+ (if (or (== (blob-len b) 0) (> (blob-len b) 65536)) (return 0))
+ (let [^I32 c (blob-u8 b 0)]
+  (if (and (!= c 108) (!= c 76) (!= c 114) (!= c 82) (!= c 99) (!= c 67) (!= c 92)) (return 0)))
+ (let [^Cells toks (new-cells)]
+  (css-tokenize toks b)
+  (if (< (cg-kind b toks 0) 0) (return 0))
+  (cells-drop info 0)
+  (cells-push info 0) (cells-push info 0) (cells-push info -1) (cells-push info -1)
+  (cells-push info -1160) (cells-push info 0) (cells-push info -1160)
+  (cells-push info 0) (cells-push info 0) (cells-push info (blob-len b)) (cells-push info 0) (cells-push info 0)
+  (let [^:mut ^I32 i 0] (while (< i (blob-len b)) (do (cells-push info (blob-u8 b i)) (set i (+ i 1)))))) (return 1))
+(defn ^I32 cg-finish [^Cells toks ^I32 from ^I32 end]
+ (let [^:mut ^I32 at from ^:mut ^I32 finish 0]
+  (while (< at end)
+   (do (set finish (lu-max finish (+ (cells-at toks (+ at 1)) (cells-at toks (+ at 2))))) (set at (+ at 3)))) (return finish)))
+(defn ^:pub ^I32 cg-url [^Blob b ^Cells toks ^I32 at ^I32 end ^:mut ^Bytes out]
+ ;; Percent encode every byte: stable identity, no URL parser ambiguity.
+ (let [^I32 start (cells-at toks (+ at 1)) ^I32 finish (cg-finish toks at end)]
+  ;; data:image/x-nome-css-gradient,
+  (bytes-push out 100) (bytes-push out 97) (bytes-push out 116) (bytes-push out 97) (bytes-push out 58) (bytes-push out 105) (bytes-push out 109) (bytes-push out 97) (bytes-push out 103) (bytes-push out 101) (bytes-push out 47) (bytes-push out 120) (bytes-push out 45) (bytes-push out 110) (bytes-push out 111) (bytes-push out 109) (bytes-push out 101) (bytes-push out 45) (bytes-push out 99) (bytes-push out 115) (bytes-push out 115) (bytes-push out 45) (bytes-push out 103) (bytes-push out 114) (bytes-push out 97) (bytes-push out 100) (bytes-push out 105) (bytes-push out 101) (bytes-push out 110) (bytes-push out 116) (bytes-push out 44)
+  (let [^:mut ^I32 p start]
+   (while (< p finish)
+    (let [^I32 c (blob-u8 b p) ^I32 hi (quot c 16) ^I32 lo (rem c 16)]
+     (bytes-push out 37)
+     (if (< hi 10) (bytes-push out (+ hi 48)) (bytes-push out (+ hi 55)))
+     (if (< lo 10) (bytes-push out (+ lo 48)) (bytes-push out (+ lo 55)))
+     (set p (+ p 1)))))) (return 0))
+(defn ^I32 cg-value [^Blob b ^Cells toks ^I32 at ^I32 end ^I32 basis ^I32 conic ^Cells ctx]
+ (let [^Cells prog (new-cells) ^Cells ops (new-cells) ^Cells stack (new-cells)
+       ^:mut ^I32 kind 0]
+  (cells-set ctx (cx-basis) basis)
+  (if (== conic 0)
+   (do (cells-set ctx (cx-basis-ok) 1) (set kind (abs-length prog ops stack ctx b toks at end)))
+   (do (cells-set ctx (cx-basis-ok) 0)
+       (if (== (parse-math-range prog ops b toks at end) 1)
+         (do (angle-percent-program prog) (set kind (eval-math stack prog ctx))))))
+  (if (< (cells-len stack) 1) (return (vp-error)))
+  (let [^I32 v (math-value stack)]
+  (if (== kind (ev-percent)) (return (cg-scale basis v 1000000)))
+  (if (!= conic 0)
+   (do (if (== kind (ev-angle))
+        (let [^:mut ^I32 wrap 0]
+         (if (== conic 2) (set wrap 1)) (return (math-angle-64 stack wrap))))
+       (if (and (== kind (ev-number)) (== v 0)) (return 0))))
+  (if (and (== conic 0) (== kind (ev-length))) (return v))
+  (if (and (== kind (ev-number)) (== v 0)) (return 0))) (return (vp-error))))
+(defn ^I32 cg-color [^Blob b ^Cells toks ^I32 from ^I32 to ^:mut ^Cells out]
+ (let [^Bytes raw (new-bytes) ^Cells tt (new-cells) ^:mut ^I32 i (cells-at toks (+ from 1))
+       ^I32 end (cg-finish toks from to)]
+  (while (< i end) (do (bytes-push raw (blob-u8 b i)) (set i (+ i 1))))
+  (let [^Blob bb (bytes-blob raw)] (css-tokenize tt bb)
+   (return (parse-color out (new-cells) (new-cells) (new-cells) (new-cells) bb tt)))))
+(defn ^:pub ^I32 cg-stops [^Blob b ^Cells toks ^Cells parts ^I32 first ^I32 span ^I32 conic ^Cells ctx ^:mut ^Cells out]
+ ;; Authored rows: position-presence, position, r,g,b,a(Q16), hint flag.
+ ;; A double-position color is expanded before fixup; hints participate in it.
+ (let [^Cells raw (new-cells) ^Cells given (new-cells) ^Cells fixed (new-cells)
+       ^:mut ^I32 i first ^:mut ^I32 colors 0 ^:mut ^I32 previous-hint 1]
+  (while (< i (quot (cells-len parts) 2))
+   (let [^I32 from (cg-skip toks (cells-at parts (* i 2)) (cells-at parts (+ (* i 2) 1)))
+         ^I32 end (cells-at parts (+ (* i 2) 1)) ^Cells rgba (new-cells)]
+    (if (>= from end) (return 0))
+    (let [^I32 ce (cg-end toks from end) ^I32 color (cg-color b toks from ce rgba)
+          ^:mut ^I32 pos (cg-skip toks ce end) ^:mut ^I32 count 0]
+     (if (== color (ck-rgba))
+      (do (set colors (+ colors 1)) (set previous-hint 0)
+       (while (or (== count 0) (< pos end))
+        (let [^:mut ^I32 v 0 ^:mut ^I32 has 0 ^:mut ^I32 next pos]
+         (if (< pos end)
+          (do (set has 1) (set next (cg-end toks pos end)) (set v (cg-value b toks pos next span conic ctx))
+           (if (== v (vp-error)) (return 0))))
+         (cells-push given has) (cells-push given v)
+         (sa-copy rgba 0 3 raw) (cells-push raw (cg-scale (cells-at rgba 3) 65536 100000))
+         (cells-push raw 0) (set count (+ count 1)) (if (> count 2) (return 0))
+         (set pos (cg-skip toks next end)))))
+      (do (if (or (== previous-hint 1) (== i (- (quot (cells-len parts) 2) 1))) (return 0))
+       (let [^I32 v (cg-value b toks from end span conic ctx)] (if (== v (vp-error)) (return 0))
+        (cells-push given 1) (cells-push given v))
+       (cells-push raw 0) (cells-push raw 0) (cells-push raw 0) (cells-push raw 0) (cells-push raw 1)
+       (set previous-hint 1))))) (set i (+ i 1)))
+  (if (< colors 2) (return 0))
+  (if (> (cells-len raw) 1280) (return 0))
+  (gd-stops fixed given span)
+  (set i 0)
+  (while (< i (cells-len fixed))
+   (do (cells-push out (cells-at fixed i)) (sa-copy raw (* i 5) 5 out) (set i (+ i 1))))) (return 1))
+(defn ^I32 cg-position-value [^Blob b ^I32 from ^I32 to ^I32 basis]
+ (let [^Cells toks (new-cells) ^Cells ctx (new-cells)]
+  (css-tokenize-range toks b from to) (ctx-fill ctx 1024 1024 0 0 0 0 basis basis 0)
+  (return (cg-value b toks 0 (cells-len toks) basis 0 ctx))))
+(defn ^I32 cg-position [^Blob b ^Cells toks ^I32 from ^I32 end ^I32 w ^I32 h ^:mut ^Cells out]
+ (let [^Cells words (new-cells) ^Cells group (new-cells)
+       ^:mut ^I32 n 0 ^:mut ^I32 axis 0 ^:mut ^I32 wi from]
+  (while (< wi end)
+   (let [^I32 we (cg-end toks wi end)]
+    (cells-push words (cells-at toks (+ wi 1))) (cells-push words (cg-finish toks wi we))
+    (set n (+ n 1)) (set wi (cg-skip toks we end))))
+  (if (<= n 2)
+   (let [^:mut ^I32 x 0 ^:mut ^I32 y 1]
+    (let [^:mut ^I32 ti from ^:mut ^I32 first-vertical 0 ^:mut ^I32 second-horizontal 0]
+     (if (or (== (cg-is b toks ti 9) 1) (== (cg-is b toks ti 10) 1)) (set first-vertical 1))
+     (if (== n 2)
+      (let [^I32 first-end (cg-end toks from end)] (set ti (cg-skip toks first-end end))
+       (if (or (== (cg-is b toks ti 7) 1) (== (cg-is b toks ti 8) 1)) (set second-horizontal 1))))
+     (if (or (== first-vertical 1) (== second-horizontal 1)) (do (set x 1) (set y 0))))
+    (let [^:mut ^I32 a 0]
+     (while (< a 2)
+      (let [^:mut ^I32 word x] (if (== a 1) (set word y))
+       (if (< word n)
+        (do (cells-push group 1) (cells-push group (cells-at words (* word 2))) (cells-push group (cells-at words (+ (* word 2) 1))))
+        (do (cells-push group 0) (cells-push group 0) (cells-push group 0)))
+       (cells-push group 0) (cells-push group 0) (cells-push group 0) (set a (+ a 1))))))
+   (ul-bg-position-group b words n group))
+  (while (< axis 2)
+   (let [^I32 g (* axis 6) ^:mut ^I32 size w]
+    (if (== axis 1) (set size h))
+    (if (== (cells-at group g) 0) (cells-push out (quot size 2))
+     (let [^I32 kf (cells-at group (+ g 1)) ^I32 kt (cells-at group (+ g 2))
+           ^I32 keyword (kw-index b kf kt (kwt-position-keyword)) ^:mut ^I32 value 0 ^:mut ^I32 far 0]
+      (if (== keyword 1) (set value (quot size 2))
+       (do (if (or (== keyword 2) (== keyword 4)) (set far 1))
+        (if (< keyword 0) (set value (cg-position-value b kf kt size))
+         (if (== (cells-at group (+ g 3)) 1)
+          (set value (cg-position-value b (cells-at group (+ g 4)) (cells-at group (+ g 5)) size))))))
+      (if (== value (vp-error)) (return 0))
+      (if (== far 1) (set value (- size value))) (cells-push out value)))
+    (set axis (+ axis 1))))) (return 1))
+(defn ^:pub ^I32 cg-corner [^I32 w ^I32 h ^I32 x ^I32 y]
+ ;; The corner direction is perpendicular to the opposite diagonal.
+ (return (tg-atan2 (* x h) (* y w))))
+(defn ^I32 cg-geometry [^Blob b ^Cells toks ^Cells parts ^I32 kind ^I32 w ^I32 h ^Cells ctx ^:mut ^Cells geo]
+ ;; geo = span, from-angle, cx,cy,rx,ry, x0,y0,x1,y1.
+ (let [^I32 from (cg-skip toks (cells-at parts 0) (cells-at parts 1)) ^I32 end (cells-at parts 1)
+       ^I32 form (rem kind 3) ^:mut ^I32 head 0 ^:mut ^I32 angle 11520
+       ^:mut ^I32 cx (quot w 2) ^:mut ^I32 cy (quot h 2)
+       ^:mut ^I32 shape 1 ^:mut ^I32 size 3 ^:mut ^I32 rx 0 ^:mut ^I32 ry 0
+       ^:mut ^I32 at from ^:mut ^I32 position -1 ^:mut ^I32 pre-end end ^Cells radii (new-cells)]
+  (let [^Cells rgba (new-cells)] (if (>= from end) (set head 1)
+   (let [^I32 color-end (cg-end toks from end)]
+    (if (== (cg-color b toks from color-end rgba) (ck-rgba)) (set head 0) (set head 1)))))
+  (if (== form 2) (set angle 0))
+  (if (and (== head 1) (< from end))
+   (do
+    (while (< at end)
+     (let [^I32 next (cg-end toks at end)]
+      (if (== (cg-is b toks at 17) 1) (do (set position (cg-skip toks next end)) (set pre-end at) (set at end))
+       (set at (cg-skip toks next end)))))
+    (if (>= position 0)
+     (let [^Cells pos (new-cells)]
+      (if (or (== form 0) (>= position end)) (return -1))
+      (if (== (cg-position b toks position end w h pos) 0) (return -1)) (set cx (cells-at pos 0)) (set cy (cells-at pos 1))))
+    (set at from)
+    (if (== form 0)
+     (if (== (cg-is b toks at 6) 1)
+      (let [^:mut ^I32 x 0 ^:mut ^I32 y 0]
+       (set at (cg-skip toks (+ at 3) pre-end))
+       (while (< at pre-end)
+        (do (if (== (cg-is b toks at 7) 1) (set x -1)) (if (== (cg-is b toks at 8) 1) (set x 1))
+         (if (== (cg-is b toks at 9) 1) (set y -1)) (if (== (cg-is b toks at 10) 1) (set y 1))
+         (set at (cg-skip toks (+ at 3) pre-end))))
+       (if (and (== x 0) (== y 0)) (return -1))
+       (set angle (cg-corner w h x y)))
+      (let [^I32 next (cg-end toks at pre-end)]
+       (set angle (cg-value b toks at next (tg-turn) 2 ctx))
+       (if (== angle (vp-error)) (return -1))
+       (set at (cg-skip toks next pre-end))))
+     (while (< at pre-end)
+      (let [^I32 next (cg-end toks at pre-end) ^:mut ^I32 known 0 ^:mut ^I32 word 11]
+       (if (and (== form 2) (== (cg-is b toks at 18) 1))
+        (do (set at (cg-skip toks next pre-end))
+         (let [^I32 ae (cg-end toks at pre-end)]
+          (set angle (cg-value b toks at ae (tg-turn) 2 ctx)) (if (== angle (vp-error)) (return -1))
+          (set at (cg-skip toks ae pre-end))) (set known 1)))
+       (if (== known 0)
+        (do (while (< word 17)
+          (do (if (== (cg-is b toks at word) 1)
+            (do (set known 1) (if (< word 13) (set shape (- word 11)) (set size (- word 13))))) (set word (+ word 1))))
+         (if (== known 0)
+          (let [^:mut ^I32 basis w]
+           (if (> (cells-len radii) 0) (set basis h))
+           (let [^I32 val (cg-value b toks at next basis 0 ctx)]
+           (if (== val (vp-error)) (return -1)) (cells-push radii val) (set size 4))))
+         (set at (cg-skip toks next pre-end)))))))
+    ;; Explicit sRGB is handled without opting into other Images 4 spaces.
+    (if (< at pre-end) (return -1))))
+  (if (== form 0)
+   (let [^Cells line (new-cells)]
+    (gd-line line w h angle) (cells-push geo (gd-length w h angle))
+    (cells-push geo angle) (cells-push geo cx) (cells-push geo cy) (cells-push geo 0) (cells-push geo 0)
+    (sa-copy line 0 4 geo))
+   (do
+    (if (> (cells-len radii) 0)
+     (do (set rx (cells-at radii 0)) (set ry rx)
+      (if (> (cells-len radii) 1) (set ry (cells-at radii 1)) (set shape 0))))
+    (let [^Cells radial (new-cells)]
+     (gd-radial radial w h cx cy shape size rx ry)
+     (cells-push geo (cells-at radial 2)) (cells-push geo angle)
+     (sa-copy radial 0 4 geo) (cells-push geo shape)
+     (if (== form 2) (cells-set geo 0 (tg-turn)))))) (return head)))
+;; Sample premultiplied sRGB, retaining Q16 alpha until the PDF soft mask.
+(defn ^:pub ^I32 cg-blend [^Cells stops ^I32 left ^I32 right ^I32 weight ^:mut ^Cells out]
+ (let [^I32 a0 (cells-at stops (+ left 4)) ^I32 a1 (cells-at stops (+ right 4))
+       ^I32 alpha (+ a0 (cg-scale (- a1 a0) weight 65536)) ^:mut ^I32 ch 0]
+  (while (< ch 3)
+   (let [^:mut ^I32 value 0]
+    (if (> alpha 0)
+     (set value (vp-div (+ (* (* (i64 (cells-at stops (+ left 1 ch))) (i64 a0)) (i64 (- 65536 weight)))
+                          (* (* (i64 (cells-at stops (+ right 1 ch))) (i64 a1)) (i64 weight))) (* (i64 alpha) (i64 65536)))))
+    (if (== alpha 0)
+     (if (> a0 0) (set value (cells-at stops (+ left 1 ch))) (set value (cells-at stops (+ right 1 ch)))))
+    (cells-push out value) (set ch (+ ch 1))))
+  (cells-push out alpha)) (return 0))
+(defn ^I32 cg-weight [^I32 at ^I32 start ^I32 end ^I32 hint]
+ (if (<= end start) (return 65536))
+ (let [^I32 t (cg-scale (- at start) 65536 (- end start))]
+  (if (< hint 0) (return t))
+  (return (gd-hint t (cg-scale (- hint start) 65536 (- end start))))))
+(defn ^I32 cg-sample-row [^:mut ^Cells out ^I32 at ^Cells rgba]
+ (cells-push out at)
+ (cells-push out (+ -16777216 (* (cells-at rgba 0) 65536) (* (cells-at rgba 1) 256) (cells-at rgba 2)))
+ (cells-push out (cells-at rgba 3)) (return 0))
+(defn ^I32 cg-sample [^Cells stops ^:mut ^Cells out]
+ ;; Split by weight instead of distance. Even a near-end hint has no
+ ;; interval with more than 1/256 premultiplied channel/alpha variation,
+ ;; except the documented one-unit position quantization around a step.
+ (let [^:mut ^I32 left 0 ^:mut ^I32 previous -1 ^I32 n (cells-len stops)]
+  (while (< left n)
+   (let [^Cells color (new-cells) ^:mut ^I32 right (+ left 6) ^:mut ^I32 hint -1]
+    (if (< right n)
+     (if (== (cells-at stops (+ right 5)) 1) (do (set hint (cells-at stops right)) (set right (+ right 6)))))
+    (if (and (< right n) (== (cells-at stops (+ left 4)) 0)) (cg-blend stops left right 0 color)
+     (if (and (>= previous 0) (== (cells-at stops (+ left 4)) 0)) (cg-blend stops previous left 65536 color)
+      (cg-blend stops left left 0 color)))
+    (cg-sample-row out (cells-at stops left) color)
+    (if (< right n)
+     (do
+      (if (>= right n) (return 0))
+      (let [^I32 start (cells-at stops left) ^I32 end (cells-at stops right)
+            ^:mut ^I32 steps 1 ^:mut ^I32 step 1]
+       (if (or (>= hint 0) (!= (cells-at stops (+ left 4)) (cells-at stops (+ right 4)))) (set steps 256))
+       (while (< step steps)
+        (let [^I32 weight (* step 256) ^:mut ^I32 lo start ^:mut ^I32 hi end]
+         (while (> (- hi lo) 1)
+          (let [^I32 mid (+ lo (quot (- hi lo) 2))]
+           (if (< (cg-weight mid start end hint) weight) (set lo mid) (set hi mid))))
+         (if (and (> hi start) (< hi end))
+          (let [^Cells rgba (new-cells)] (cg-blend stops left right (cg-weight hi start end hint) rgba) (cg-sample-row out hi rgba)))
+         (set step (+ step 1)))))))
+    (set previous left) (set left right)))) (return 1))
+(defn ^I32 cg-channel [^I32 color ^I32 ch]
+ (let [^:mut ^I32 div 65536] (if (== ch 1) (set div 256)) (if (== ch 2) (set div 1))
+  (return (rem (quot (+ color 16777216) div) 256))))
+(defn ^I32 cg-row-color [^Cells rows ^I32 left ^I32 right ^I32 t ^:mut ^Cells rgba]
+ (let [^:mut ^I32 ch 0]
+  (while (< ch 3)
+   (let [^I32 start (cg-channel (cells-at rows (+ left 1)) ch) ^I32 end (cg-channel (cells-at rows (+ right 1)) ch)]
+    (cells-push rgba (+ start (cg-scale (- end start) t 65536))) (set ch (+ ch 1))))
+  (let [^I32 alpha (cells-at rows (+ left 2))]
+   (cells-push rgba (+ alpha (cg-scale (- (cells-at rows (+ right 2)) alpha) t 65536))))) (return 0))
+(defn ^I32 cg-at-color [^Cells rows ^I32 at ^I32 side ^:mut ^Cells rgba]
+ (let [^:mut ^I32 left 0 ^I32 last (- (cells-len rows) 3)]
+  (while (< left last)
+   (let [^I32 next (+ left 3) ^I32 pos (cells-at rows next)]
+    (if (or (> pos at) (and (== pos at) (== side 0)))
+     (let [^I32 start (cells-at rows left) ^:mut ^I32 t 0]
+      (if (and (> at start) (> pos start)) (set t (cg-scale (- at start) 65536 (- pos start))))
+      (cg-row-color rows left next t rgba) (return 0)))
+    (set left next)))
+  (cg-row-color rows last last 0 rgba)) (return 0))
+(defn ^I32 cg-window [^Cells rows ^I32 shift ^I32 low ^I32 high ^:mut ^Cells out]
+ (let [^:mut ^I32 at 0]
+  (while (< at (cells-len rows))
+   (let [^I32 pos (+ shift (cells-at rows at))]
+    (if (and (>= pos low) (<= pos high))
+     (do (cells-push out pos) (cells-push out (cells-at rows (+ at 1))) (cells-push out (cells-at rows (+ at 2)))))
+    (set at (+ at 3))))) (return 0))
+(defn ^I32 cg-table [^Cells rows ^I32 repeating ^I32 low ^I32 high ^:mut ^Cells out]
+ (let [^I32 first (cells-at rows 0) ^I32 last (cells-at rows (- (cells-len rows) 3))
+       ^I32 period (- last first) ^Cells begin (new-cells) ^Cells finish (new-cells)]
+  (if (and (== repeating 1) (<= period 0)) (return 0))
+  (let [^:mut ^I32 start low ^:mut ^I32 end high]
+   (if (== repeating 1) (do (set start (gd-wrap low first period)) (set end (gd-wrap high first period))))
+   (cg-at-color rows start 1 begin) (cg-at-color rows end 0 finish)
+   (cg-sample-row out low begin)
+   (if (== repeating 0) (cg-window rows 0 low high out)
+    (let [^:mut ^I32 shift (- low start) ^I32 count (+ 2 (quot (- high low) period)) ^:mut ^I32 i 0]
+     (if (> (* (i64 count) (i64 (quot (cells-len rows) 3))) (i64 32768)) (return 0))
+     (while (< i count)
+      (do (cg-window rows shift low high out) (set shift (+ shift period)) (set i (+ i 1))))))
+   (cg-sample-row out high finish))) (return 1))
+(defn ^I32 cg-rect [^:mut ^Cells path ^I32 w ^I32 h]
+ (vp-move path 0 0) (vp-line path w 0) (vp-line path w h) (vp-line path 0 h) (vp-close path) (return 0))
+(defn ^I32 cg-cone [^Cells rows ^Cells geo ^I32 w ^I32 h ^:mut ^Cells tape]
+ ;; Each sector is bounded by exact rays, with its outer chord outside the
+ ;; image box. Split at every stop and to <=1 byte of each sRGB/alpha channel.
+ (let [^I32 cx (* (cells-at geo 2) 16) ^I32 cy (* (cells-at geo 3) 16)
+       ^I32 from (cells-at geo 1) ^I32 radius (vp-div (* (i64 32) (+ (i64 w) (i64 h) (i64 (lu-abs (cells-at geo 2))) (i64 (lu-abs (cells-at geo 3))))) (i64 1))
+       ^:mut ^I32 at 0 ^:mut ^I32 minimum 65536 ^Cells mesh (new-cells)]
+  (if (or (<= radius 0) (> radius 536870911)) (return 0))
+  (while (< (+ at 3) (cells-len rows))
+   (let [^I32 next (+ at 3) ^I32 start (cells-at rows at) ^I32 end (cells-at rows next)
+         ^:mut ^I32 steps (+ 1 (quot (- end start) 64)) ^:mut ^I32 ch 0 ^:mut ^I32 i 0]
+    (while (< ch 4)
+     (let [^:mut ^I32 difference 0]
+      (if (< ch 3)
+       (set difference (lu-abs (- (cg-channel (cells-at rows (+ next 1)) ch) (cg-channel (cells-at rows (+ at 1)) ch))))
+       (set difference (quot (+ (lu-abs (- (cells-at rows (+ next 2)) (cells-at rows (+ at 2)))) 256) 257)))
+      (set steps (lu-max steps difference)) (set ch (+ ch 1))))
+    (if (>= steps (- end start)) (set steps (- end start)))
+    (while (< i steps)
+     (let [^I32 a0 (+ from start (cg-scale (- end start) i steps))
+           ^I32 a1 (+ from start (cg-scale (- end start) (+ i 1) steps))
+           ^Cells rgba (new-cells)]
+      (cg-row-color rows at next (cg-scale (+ (* i 2) 1) 65536 (* steps 2)) rgba)
+      (let [^I32 rgb (+ -16777216 (* (cells-at rgba 0) 65536) (* (cells-at rgba 1) 256) (cells-at rgba 2))
+            ^I32 alpha (cells-at rgba 3) ^:mut ^I32 vertex 0]
+       (set minimum (lu-min minimum alpha))
+       (while (< vertex 3)
+        (let [^:mut ^I32 x cx ^:mut ^I32 y cy ^:mut ^I32 angle a0]
+         (if (== vertex 2) (set angle a1))
+         (if (> vertex 0)
+          (do (set x (+ cx (cg-scale radius (tg-sin angle) (tg-one))))
+              (set y (- cy (cg-scale radius (tg-cos angle) (tg-one))))))
+         (cells-push mesh x) (cells-push mesh y) (cells-push mesh rgb) (cells-push mesh alpha)
+         (set vertex (+ vertex 1)))))
+      (set i (+ i 1))))
+    (set at next)))
+  (let [^Cells record (new-cells) ^Cells box (new-cells) ^:mut ^I32 k 0]
+   (cg-rect box (* w 16) (* h 16))
+   (cells-push record 4) (cells-push record 0)
+   (while (< k 6) (do (cells-push record 0) (set k (+ k 1))))
+   (cells-push record 65536) (cells-push record 0) (cells-push record 0) (cells-push record 65536) (cells-push record 0) (cells-push record 0)
+   (cells-push record 2) (cells-push record 0) (cells-push record -16777216) (cells-push record minimum)
+   (cells-push record 65536) (cells-push record -16777216) (cells-push record minimum)
+   (cells-push record 0) (cells-push record 1)
+   (cells-push record (- cx radius)) (cells-push record (- cy radius)) (cells-push record (+ cx radius)) (cells-push record (+ cy radius))
+   (cells-push record (quot (cells-len mesh) 4)) (sa-copy mesh 0 (cells-len mesh) record)
+   (cells-push tape 17) (cells-push tape (+ 2 (cells-len box) (cells-len record)))
+   (cells-push tape 0) (cells-push tape (cells-len box)) (sa-copy box 0 (cells-len box) tape) (sa-copy record 0 (cells-len record) tape))) (return 1))
+(defn ^I32 cg-shading [^Cells rows ^Cells geo ^I32 form ^I32 low ^I32 high ^Cells path ^:mut ^Cells tape]
+ (let [^Cells record (new-cells) ^:mut ^I32 i 0 ^I32 span (cells-at geo 0)]
+  (if (== form 0) (cells-push record 2) (cells-push record 3)) (cells-push record 0)
+  (if (== form 0)
+   (do (while (< i 4)
+     (let [^I32 axis (rem i 2) ^I32 start (cells-at geo (+ 6 axis)) ^I32 end (cells-at geo (+ 8 axis)) ^:mut ^I32 t low]
+      (if (>= i 2) (set t high))
+      (cells-push record (* 16 (+ start (cg-scale (- end start) t span)))) (set i (+ i 1))))
+    (cells-push record 0) (cells-push record 0))
+   (do (cells-push record 0) (cells-push record 0) (cells-push record (* low 16))
+    (cells-push record 0) (cells-push record 0) (cells-push record (* high 16))))
+  (cells-push record 65536) (cells-push record 0) (cells-push record 0)
+  (if (== form 0) (cells-push record 65536) (cells-push record (cg-scale (cells-at geo 5) 65536 span)))
+  (if (== form 0)
+   (do (cells-push record 0) (cells-push record 0))
+   (do (cells-push record (* (cells-at geo 2) 16)) (cells-push record (* (cells-at geo 3) 16))))
+  (cells-push record (quot (cells-len rows) 3)) (set i 0)
+  (while (< i (cells-len rows))
+   (do (cells-push record (cg-scale (- (cells-at rows i) low) 65536 (- high low)))
+    (cells-push record (cells-at rows (+ i 1))) (cells-push record (cells-at rows (+ i 2))) (set i (+ i 3))))
+  (cells-push record 0) (cells-push record 1)
+  (cells-push tape 17) (cells-push tape (+ 2 (cells-len path) (cells-len record)))
+  (cells-push tape 0) (cells-push tape (cells-len path)) (sa-copy path 0 (cells-len path) tape) (sa-copy record 0 (cells-len record) tape)) (return 1))
+(defn ^I32 cg-average-paint [^Cells stops ^Cells path ^:mut ^Cells tape]
+ (let [^Cells average (new-cells) ^Cells avg (new-cells) ^:mut ^I32 at 0]
+  (while (< at (cells-len stops))
+   (do (if (== (cells-at stops (+ at 5)) 0)
+     (do (sa-copy stops at 4 avg) (cells-push avg (cg-scale (cells-at stops (+ at 4)) 255 65536)))) (set at (+ at 6))))
+  (gd-average average avg)
+  (let [^I32 alpha (cells-at average 3) ^:mut ^I32 color 0 ^:mut ^I32 ch 0]
+   (while (< ch 3)
+    (do (set color (* color 256)) (if (> alpha 0) (set color (+ color (cg-scale (cells-at average ch) 255 alpha)))) (set ch (+ ch 1))))
+   (set color (i32 (+ (* (i64 alpha) (i64 16777216)) (i64 color)))) (dl-put-curve tape 0 1 color path))) (return 1))
+(defn ^I32 cg-mirrored [^Cells stops ^I32 cx ^I32 w ^I32 h ^I32 repeating ^:mut ^Cells tape]
+ (let [^I32 reach (+ 1 (lu-max (lu-abs cx) (lu-abs (- w cx)))) ^Cells sampled (new-cells) ^Cells rows (new-cells)]
+  (cg-sample stops sampled)
+  (if (== (cg-table sampled repeating 0 reach rows) 0)
+   (let [^Cells full (new-cells)] (cg-rect full (* w 16) (* h 16)) (cg-average-paint stops full tape) (return 1)))
+  (let [^:mut ^I32 side 0]
+   (while (< side 2)
+    (let [^Cells geo (new-cells) ^Cells path (new-cells) ^:mut ^I32 left 0 ^:mut ^I32 right (lu-min w cx) ^:mut ^I32 end (- cx 1)]
+     (if (== side 1) (do (set left (lu-max 0 cx)) (set right w) (set end (+ cx 1))))
+     (if (> right left)
+      (do (cells-push geo 1) (cells-push geo 0) (cells-push geo 0) (cells-push geo 0) (cells-push geo 0) (cells-push geo 0)
+       (cells-push geo cx) (cells-push geo 0) (cells-push geo end) (cells-push geo 0)
+       (vp-move path (* left 16) 0) (vp-line path (* right 16) 0) (vp-line path (* right 16) (* h 16))
+       (vp-line path (* left 16) (* h 16)) (vp-close path) (cg-shading rows geo 0 0 reach path tape)))
+     (set side (+ side 1)))))) (return 1))
+(defn ^:pub ^I32 cg-paint [^Cells asset ^I32 w ^I32 h ^:mut ^Cells tape]
+ (if (or (== (cg-asset asset) 0) (or (<= w 0) (<= h 0))) (return 0))
+ (let [^Bytes source (new-bytes) ^Cells toks (new-cells) ^Cells parts (new-cells) ^Cells ctx (new-cells)
+       ^Cells geo (new-cells) ^Cells stops (new-cells) ^Cells sampled (new-cells) ^Cells rows (new-cells) ^Cells path (new-cells)
+       ^:mut ^I32 i 12 ^:mut ^I32 start 3 ^:mut ^I32 depth 0]
+  (while (< i (cells-len asset)) (do (bytes-push source (cells-at asset i)) (set i (+ i 1))))
+  (let [^Blob b (bytes-blob source)]
+   (let [^Cells original (new-cells) ^:mut ^I32 token 0]
+    (css-tokenize original b)
+    (while (< token (cells-len original))
+     (if (== (cg-is b original token 19) 1)
+      (let [^I32 space (cg-skip original (+ token 3) (cells-len original))]
+       (if (== (cg-is b original space 20) 1) (set token (+ space 3)) (return 0)))
+      (do (sa-copy original token 3 toks) (set token (+ token 3))))))
+   (let [^I32 kind (cg-kind b toks 0) ^I32 form (rem kind 3) ^I32 end (- (cg-next toks 0 (cells-len toks)) 3)
+         ^:mut ^I32 repeat 0 ^:mut ^I32 cone 0]
+    (if (== form 2) (set cone 1)) (if (>= kind 3) (set repeat 1)) (if (< kind 0) (return 0))
+    (set i 3)
+    (while (<= i end)
+     (do (if (== i end) (do (cells-push parts start) (cells-push parts i))
+      (let [^I32 k (cells-at toks i)]
+       (if (or (== k (ct-function)) (== k (ct-lparen))) (set depth (+ depth 1)))
+       (if (== k (ct-rparen)) (set depth (- depth 1)))
+       (if (and (== depth 0) (== k (ct-comma)))
+        (do (cells-push parts start) (cells-push parts i) (set start (+ i 3)))))) (set i (+ i 3))))
+    (ctx-fill ctx 1024 1024 1024 1024 1280 1280 w h 0)
+    (let [^I32 first (cg-geometry b toks parts kind w h ctx geo)]
+     (if (< first 0) (return 0))
+     (if (== (cg-stops b toks parts first (cells-at geo 0) cone ctx stops) 0) (return 0)))
+    (cg-rect path (* w 16) (* h 16))
+    (if (and (== form 1) (and (<= (cells-at geo 0) 0) (== (cells-at geo 6) 0)))
+     (do (cells-set geo 0 1) (cells-set geo 4 1) (cells-set geo 5 1)))
+    (let [^I32 span (cells-at geo 0) ^I32 last (- (cells-len stops) 6)]
+     (if (and (== form 1) (and (<= span 0) (== (cells-at geo 6) 1)))
+      (do (cg-mirrored stops (cells-at geo 2) w h repeat tape) (return 1)))
+     (if (and (== form 1) (and (<= (cells-at geo 5) 0) (== repeat 0)))
+      (let [^Cells color (new-cells)]
+       (cg-blend stops last last 0 color)
+       (let [^I32 word (i32 (+ (* (i64 (cg-scale (cells-at color 3) 255 65536)) (i64 16777216))
+                              (i64 (+ (* (cells-at color 0) 65536) (* (cells-at color 1) 256) (cells-at color 2)))))]
+        (dl-put-curve tape 0 1 word path)) (return 1)))
+     (if (or (<= span 0) (and (== form 1) (<= (cells-at geo 5) 0)) (and (== repeat 1) (<= (cells-at stops last) (cells-at stops 0))))
+      (do (cg-average-paint stops path tape) (return 1)))
+     (if (== (cg-sample stops sampled) 0) (return 0))
+     (let [^:mut ^I32 low 0 ^:mut ^I32 high span]
+      (if (and (== form 0) (== repeat 0))
+       (do (set low (lu-min 0 (cells-at stops 0))) (set high (lu-max span (cells-at stops last)))))
+      (if (== form 1)
+       (do (if (<= (cells-at geo 5) 0) (return 0))
+        (if (== repeat 0) (set high (lu-max span (cells-at stops last)))
+         (let [^I32 dx (lu-max (lu-abs (cells-at geo 2)) (lu-abs (- w (cells-at geo 2))))
+               ^I32 dy (lu-max (lu-abs (cells-at geo 3)) (lu-abs (- h (cells-at geo 3))))]
+          (set high (+ 1 (lu-hypot dx (cg-scale dy span (cells-at geo 5)))))))))
+      (if (== (cg-table sampled repeat low high rows) 0) (do (cg-average-paint stops path tape) (return 1)))
+      (if (== form 2)
+       (do (dl-put-curve-clip tape 0 path) (if (== (cg-cone rows geo w h tape) 0) (return 0)) (dl-put-unclip tape))
+       (cg-shading rows geo form low high path tape))))))) (return 1))

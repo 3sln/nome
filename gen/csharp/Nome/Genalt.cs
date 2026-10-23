@@ -72,4 +72,73 @@ public static class Genalt {
         }
         return span;
     }
+    public static int GaSizeSet(nome.Port.Cells nodes, nome.Port.Cells text, int node, nome.Port.Bytes width, nome.Port.Bytes height) {
+        if (GaImage(nodes, text, node) == 0) {
+            return 0;
+        }
+        int @base = Dom.NodeAt(nodes, node, Dom.NfStart());
+        int at = nome.Port.CellsLen(text);
+        if ((@base + 11) >= at) {
+            return 0;
+        }
+        if (nome.Port.CellsAt(text, @base + 10) != -1161) {
+            return 0;
+        }
+        nome.Port.CellsSet(text, @base + 11, at);
+        int axis = 0;
+        while (axis < 2) {
+            byte[] raw = nome.Port.BytesBlob(width);
+            int n = nome.Port.BytesLen(width);
+            int i = 0;
+            if (axis == 1) {
+                raw = nome.Port.BytesBlob(height);
+                n = nome.Port.BytesLen(height);
+            }
+            nome.Port.CellsPush(text, n);
+            while (i < n) {
+                nome.Port.CellsPush(text, nome.Port.BlobU8(raw, i));
+                i += 1;
+            }
+            axis += 1;
+        }
+        return 1;
+    }
+    public static int GaSize(nome.Port.Cells nodes, nome.Port.Cells text, int node, int axis, int font, int root, int basis) {
+        int @base = Dom.NodeAt(nodes, node, Dom.NfStart());
+        int at = 0;
+        if ((@base + 11) >= nome.Port.CellsLen(text)) {
+            return -1;
+        }
+        if (nome.Port.CellsAt(text, @base + 10) != -1161) {
+            return -1;
+        }
+        at = nome.Port.CellsAt(text, @base + 11);
+        if (at < 0) {
+            return -1;
+        }
+        if (axis == 1) {
+            at = at + 1 + nome.Port.CellsAt(text, at);
+        }
+        nome.Port.Bytes value = nome.Port.NewBytes();
+        int n = nome.Port.CellsAt(text, at);
+        int i = 0;
+        nome.Port.Cells toks = nome.Port.NewCells();
+        nome.Port.Cells ctx = nome.Port.NewCells();
+        nome.Port.Cells stack = nome.Port.NewCells();
+        while (i < n) {
+            nome.Port.BytesPush(value, nome.Port.CellsAt(text, at + 1 + i));
+            i += 1;
+        }
+        Cssvalues.CtxFill(ctx, font, root, 0, 0, 0, 0, 0, 0, 0);
+        if (basis >= 0) {
+            nome.Port.CellsSet(ctx, Cssvalues.CxBasis(), basis);
+            nome.Port.CellsSet(ctx, Cssvalues.CxBasisOk(), 1);
+        }
+        byte[] b = nome.Port.BytesBlob(value);
+        Csstokens.CssTokenize(toks, b);
+        if (Cssvalues.AbsLength(nome.Port.NewCells(), nome.Port.NewCells(), stack, ctx, b, toks, 0, nome.Port.CellsLen(toks)) == Cssvalues.EvLength()) {
+            return Cssvalues.MathValue(stack);
+        }
+        return -1;
+    }
 }

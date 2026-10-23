@@ -435,6 +435,16 @@ public final class Resolveplan {
         if (span <= 0) {
             return -1;
         }
+        int selected = Srcset.ssAt(options, k, Srcset.sfUrlAt());
+        int token = at + 3;
+        while (token < end) {
+            if ((nome.Port.cellsAt(toks, token + 1) == selected) && (Gradientname.cgKind(src, toks, token) >= 0)) {
+                int finish = Gradientname.cgNext(toks, token, end);
+                Cssgradient.cgUrl(src, toks, token, finish, ref);
+                return Srcset.ssAt(options, k, Srcset.sfValue());
+            }
+            token += 3;
+        }
         rpRef(src, Srcset.ssAt(options, k, Srcset.sfUrlAt()), span, ref);
         return Srcset.ssAt(options, k, Srcset.sfValue());
     }
@@ -460,7 +470,13 @@ public final class Resolveplan {
             int den = -1;
             int candidate = 0;
             int consumes = 0;
-            if (Imageset.isAt(src, toks, i) == 1) {
+            if (Gradientname.cgKind(src, toks, i) >= 0) {
+                int next = Gradientname.cgNext(toks, i, end);
+                Cssgradient.cgUrl(src, toks, i, next, ref);
+                rpWant(rows, text, nome.Port.bytesBlob(ref), el, prop, item, code, den);
+                consumes = 1;
+                i = next - 3;
+            } else if (Imageset.isAt(src, toks, i) == 1) {
                 consumes = 1;
                 den = rpImageSet(src, toks, i, end, dpr, ref);
                 if (den >= 0) {
@@ -499,6 +515,11 @@ public final class Resolveplan {
         return (int) (((((long) px) * ((long) Srcset.ssOne())) + (((long) den) / 2)) / ((long) den));
     }
     public static int rpImage(byte[] b, nome.Port.Cells info, nome.Port.Bytes kind) {
+        if (Cssgradient.cgRead(b, info) == 1) {
+            nome.Port.bytesPush(kind, 99);
+            nome.Port.bytesPush(kind, 103);
+            return 0;
+        }
         if (Pngread.prSignature(b) == 1) {
             nome.Port.cellsPush(info, Pngread.prWidth(b));
             nome.Port.cellsPush(info, Pngread.prHeight(b));
@@ -531,6 +552,11 @@ public final class Resolveplan {
         return 0;
     }
     public static int rpImageCached(byte[] b, byte[] identity, byte[] base, int mode, nome.Port.Cells cache, nome.Port.Cells info, nome.Port.Bytes kind) {
+        if (Cssgradient.cgRead(b, info) == 1) {
+            nome.Port.bytesPush(kind, 99);
+            nome.Port.bytesPush(kind, 103);
+            return 1;
+        }
         if ((Pngread.prSignature(b) == 1) || (Jpeg.jgStart(b) >= 0)) {
             return rpImage(b, info, kind);
         }

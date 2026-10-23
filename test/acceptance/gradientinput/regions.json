@@ -1,0 +1,270 @@
+{
+  "regions": [
+    {
+      "page": 1,
+      "x": 20,
+      "y": 20,
+      "width": 128,
+      "height": 72,
+      "dpi": 288,
+      "max_mae": 0.015,
+      "max_ink_diff": 0.15
+    },
+    {
+      "page": 1,
+      "x": 168,
+      "y": 20,
+      "width": 128,
+      "height": 72,
+      "dpi": 288,
+      "max_mae": 0.015,
+      "max_ink_diff": 0.15
+    },
+    {
+      "page": 1,
+      "x": 316,
+      "y": 20,
+      "width": 128,
+      "height": 72,
+      "dpi": 288,
+      "max_mae": 0.015,
+      "max_ink_diff": 0.15
+    },
+    {
+      "page": 1,
+      "x": 464,
+      "y": 20,
+      "width": 128,
+      "height": 72,
+      "dpi": 288,
+      "max_mae": 0.015,
+      "max_ink_diff": 0.15
+    },
+    {
+      "page": 1,
+      "x": 20,
+      "y": 110,
+      "width": 128,
+      "height": 72,
+      "dpi": 288,
+      "max_mae": 0.015,
+      "max_ink_diff": 0.15
+    },
+    {
+      "page": 1,
+      "x": 168,
+      "y": 110,
+      "width": 128,
+      "height": 72,
+      "dpi": 288,
+      "max_mae": 0.015,
+      "max_ink_diff": 0.15
+    },
+    {
+      "page": 1,
+      "x": 316,
+      "y": 110,
+      "width": 128,
+      "height": 72,
+      "dpi": 288,
+      "max_mae": 0.015,
+      "max_ink_diff": 0.15
+    },
+    {
+      "page": 1,
+      "x": 464,
+      "y": 110,
+      "width": 128,
+      "height": 72,
+      "dpi": 288,
+      "max_mae": 0.015,
+      "max_ink_diff": 0.15
+    },
+    {
+      "page": 1,
+      "x": 20,
+      "y": 200,
+      "width": 128,
+      "height": 72,
+      "dpi": 288,
+      "max_mae": 0.015,
+      "max_ink_diff": 0.15
+    },
+    {
+      "page": 1,
+      "x": 168,
+      "y": 200,
+      "width": 128,
+      "height": 72,
+      "dpi": 288,
+      "max_mae": 0.015,
+      "max_ink_diff": 0.15
+    },
+    {
+      "page": 1,
+      "x": 316,
+      "y": 200,
+      "width": 128,
+      "height": 72,
+      "dpi": 288,
+      "max_mae": 0.015,
+      "max_ink_diff": 0.15
+    },
+    {
+      "page": 1,
+      "x": 464,
+      "y": 200,
+      "width": 128,
+      "height": 72,
+      "dpi": 288,
+      "max_mae": 0.015,
+      "max_ink_diff": 0.15
+    },
+    {
+      "page": 1,
+      "x": 20,
+      "y": 290,
+      "width": 128,
+      "height": 72,
+      "dpi": 288,
+      "max_mae": 0.015,
+      "max_ink_diff": 0.15
+    },
+    {
+      "page": 1,
+      "x": 168,
+      "y": 290,
+      "width": 128,
+      "height": 72,
+      "dpi": 288,
+      "max_mae": 0.015,
+      "max_ink_diff": 0.15
+    },
+    {
+      "page": 1,
+      "x": 316,
+      "y": 290,
+      "width": 128,
+      "height": 72,
+      "dpi": 288,
+      "max_mae": 0.015,
+      "max_ink_diff": 0.15
+    },
+    {
+      "page": 1,
+      "x": 464,
+      "y": 290,
+      "width": 128,
+      "height": 72,
+      "dpi": 288,
+      "max_mae": 0.015,
+      "max_ink_diff": 0.15
+    },
+    {
+      "page": 1,
+      "x": 20,
+      "y": 380,
+      "width": 128,
+      "height": 72,
+      "dpi": 288,
+      "max_mae": 0.015,
+      "max_ink_diff": 0.15
+    },
+    {
+      "page": 1,
+      "x": 168,
+      "y": 380,
+      "width": 128,
+      "height": 72,
+      "dpi": 288,
+      "max_mae": 0.015,
+      "max_ink_diff": 0.15
+    },
+    {
+      "page": 1,
+      "x": 316,
+      "y": 380,
+      "width": 128,
+      "height": 72,
+      "dpi": 288,
+      "max_mae": 0.015,
+      "max_ink_diff": 0.15
+    },
+    {
+      "page": 1,
+      "x": 464,
+      "y": 380,
+      "width": 128,
+      "height": 72,
+      "dpi": 288,
+      "max_mae": 0.015,
+      "max_ink_diff": 0.15
+    },
+    {
+      "page": 1,
+      "x": 20,
+      "y": 470,
+      "width": 128,
+      "height": 72,
+      "dpi": 288,
+      "max_mae": 0.015,
+      "max_ink_diff": 0.15
+    },
+    {
+      "page": 1,
+      "x": 168,
+      "y": 470,
+      "width": 128,
+      "height": 72,
+      "dpi": 288,
+      "max_mae": 0.015,
+      "max_ink_diff": 0.15
+    },
+    {
+      "page": 1,
+      "x": 316,
+      "y": 470,
+      "width": 128,
+      "height": 72,
+      "dpi": 288,
+      "max_mae": 0.015,
+      "max_ink_diff": 0.15
+    },
+    {
+      "page": 1,
+      "x": 464,
+      "y": 470,
+      "width": 128,
+      "height": 72,
+      "dpi": 288,
+      "max_mae": 0.015,
+      "max_ink_diff": 0.15
+    }
+  ],
+  "paints": [
+    "linear-gradient(to top right,red,blue)",
+    "linear-gradient(200grad,red -30px,blue 100px)",
+    "linear-gradient(to right,red 40%,lime,blue 20%,white)",
+    "linear-gradient(to right,red,25%,blue)",
+    "linear-gradient(to right,rgba(255,0,0,0),blue)",
+    "linear-gradient(to right,rgba(255,0,0,.2),rgba(0,0,255,.8))",
+    "repeating-linear-gradient(135deg,red -20px 0px,blue 0px 20px)",
+    "repeating-linear-gradient(to right,red 0px,white 0px,blue 0px)",
+    "radial-gradient(circle closest-side at 25% 75%,red,blue)",
+    "radial-gradient(ellipse 60% 30% at 30% 40%,red,blue)",
+    "radial-gradient(ellipse closest-corner at -20px 60px,red,blue)",
+    "radial-gradient(circle farthest-side at right 10px bottom 15px,red -20px,blue 90px)",
+    "repeating-radial-gradient(circle at 30% 60%,red -10px 0px,blue 0px 10px)",
+    "conic-gradient(from 30deg at 25% 75%,red,lime,blue,red)",
+    "repeating-conic-gradient(from -.25turn at 30% 60%,red 0deg 30deg,blue 30deg 60deg)",
+    "conic-gradient(red -90deg,lime 90deg,blue 450deg)",
+    "conic-gradient(red,25%,blue)",
+    "repeating-conic-gradient(red 0deg,blue 0deg)",
+    "linear-gradient(in srgb,red,blue)",
+    "radial-gradient(circle 30px at center,red 10px 15px,blue 15px 20px)",
+    "conic-gradient(from 30deg at 25% 75%,rgba(255,0,0,.2),transparent,rgba(0,128,255,.8))",
+    "conic-gradient(white,yellow)",
+    "radial-gradient(ellipse 0px 20px,red 10px,blue 50px)",
+    "radial-gradient(circle 0px,red,blue)"
+  ]
+}
