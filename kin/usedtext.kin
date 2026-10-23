@@ -27,7 +27,8 @@
 ;; empty answer, which every decoder here maps to its property's initial
 ;; value: exactly what `Value` answers for an element the cascade never saw.
 (ns nome.usedtext
-  (:require [nome.lang :refer [I32 I64 Blob Cells i64]]
+  (:require [nome.paintcolor :refer [pc-parse]]
+            [nome.lang :refer [I32 I64 Blob Cells i64]]
             [nome.port :refer [cells-at cells-len cells-drop blob-u8]]
             [nome.props :refer [prop-border-collapse prop-border-spacing prop-table-layout prop-empty-cells
                                 prop-white-space-collapse prop-text-wrap-mode
@@ -115,7 +116,7 @@
                              wm-vertical-lr wm-sideways-lr wm-ltr wm-rtl]]
             [nome.breaks :refer [bk-slice bk-clone]]
             [nome.csstokens :refer [css-tokenize-range]]
-            [nome.cssvalues :refer [parse-color ck-none]]
+            [nome.cssvalues :refer [ck-none]]
             [nome.valuelist :refer [vl-item vl-count]]
             [nome.clip :refer [cp-border cp-padding cp-content]]
             [nome.background :refer [bg-repeat bg-no-repeat bg-space
@@ -836,7 +837,7 @@
       (cells-drop toks 0)
       (css-tokenize-range toks t from to)
       (cells-drop out 0)
-      (return (parse-color out prog ops stack ctx t toks)))))
+      (return (pc-parse out prog ops stack ctx t toks)))))
 
 ;; ------------------------------------------------------------ layer lists
 

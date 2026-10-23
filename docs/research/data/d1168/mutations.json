@@ -1,0 +1,38 @@
+[
+  {
+    "name": "paint-admission",
+    "file": "kin/paintcolor.kin",
+    "mutation": [
+      "(if (== kind (ck-space))",
+      "(if (== kind 2147483647)"
+    ],
+    "exit": 1,
+    "seconds": 83.95579420798458,
+    "log": "    modern paint: lab(50% 0 0)\n      want \"119 119 119 255\"\n      got  \"no paint\"\n    modern paint: lch(60% 40 30)\n      want \"207 119 111 255\"\n      got  \"no paint\"\n    modern paint: oklab(.6 .1 -.05)\n      want \"168 102 156 255\"\n      got  \"no paint\"\n    modern paint: oklch(.65 .15 40)\n      want \"217 106 66 255\"\n      got  \"no paint\"\n    modern paint: color(srgb .2 .4 .6)\n      want \"51 102 153 255\"\n      got  \"no paint\"\n    modern paint: color(srgb-linear .2 .4 .6)\n      want \"124 170 203 255\"\n      got  \"no paint\"\n    modern paint: color(display-p3 .2 .4 .6)\n      want \"27 104 157 255\"\n      got  \"no paint\"\n    modern paint: color(display-p3-linear .2 .4 .6)\n      want \"110 171 207 255\"\n      got  \"no paint\"\n    modern paint: color(a98-rgb .2 .4 .6)\n      want \"0 102 156 255\"\n      got  \"no paint\"\n    modern paint: color(prophoto-rgb .2 .4 .6)\n      want \"0 122 144 255\"\n      got  \"no paint\"\n    modern paint: color(rec2020 .2 .4 .6)\n      want \"0 96 136 255\"\n      got  \"no paint\"\n    modern paint: color(xyz-d50 .2 .4 .6)\n      want \"0 189 201 255\"\n      got  \"no paint\"\n    modern paint: color(xyz-d65 .2 .4 .6)\n      want \"0 188 185 255\"\n      got  \"no paint\"\n    modern paint: color-mix(in srgb,red,blue)\n      want \"128 0 128 255\"\n      got  \"no paint\"\n    modern paint: color(display-p3 1 0 0)\n      want \"255 11 12 255\"\n      got  \"no paint\"\n    modern paint: color(display-p3 0 1 0)\n      want \"0 251 41 255\"\n      got  \"no paint\"\n    modern paint: color(display-p3 1 1 0)\n      want \"254 255 0 255\"\n      got  \"no paint\"\n    modern paint: color(srgb 1.3 .2 -.1)\n      want \"255 142 118 255\"\n      got  \"no paint\"\n    modern paint: oklch(.76 .27 60)\n      want \"255 140 0 255\"\n      got  \"no paint\"\n    modern paint: oklab(1 .2 .1)\n      want \"255 255 255 255\"\n      got  \"no paint\"\n    modern paint: oklab(0 .2 .1)\n      want \"0 0 0 255\"\n      got  \"no paint\"\n    modern paint: color-mix(in oklab,red,blue)\n      want \"140 83 162 255\"\n      got  \"no paint\"\n    modern paint: color(srgb .2 .4 .6 / .25)\n      want \"51 102 153 63\"\n      got  \"no paint\"\n    modern paint: color-mix(in srgb,red 20%,blue 20%)\n      want \"128 0 128 102\"\n      got  \"no paint\"\n    modern paint: currentColor border\n      want \"168 102 156 255\"\n      got  \"no paint\"\n    modern paint: SVG Lab fill\n      want \"true\"\n      got  \"false\"\n    modern paint: SVG P3 stroke\n      want \"true\"\n      got  \"false\"\n    modern paint: SVG alpha fill\n      want \"true\"\n      got  \"false\"\n  engine: 3 of 31 (9.7%)\nexit status 1\nError while executing task: engine\n",
+    "restored_sha256": "dfe8a06c135373fad7daff487bb9c8341e770f5e4d6f08cc0bd037ef3d635622"
+  },
+  {
+    "name": "opaque-alpha",
+    "file": "kin/paintcolor.kin",
+    "mutation": [
+      "^I32 alpha (cells-at out 3)",
+      "^I32 alpha 100000"
+    ],
+    "exit": 1,
+    "seconds": 99.67437966587022,
+    "log": "    modern paint: color(srgb .2 .4 .6 / .25)\n      want \"51 102 153 63\"\n      got  \"51 102 153 255\"\n    modern paint: color-mix(in srgb,red 20%,blue 20%)\n      want \"128 0 128 102\"\n      got  \"128 0 128 255\"\n    modern paint: SVG alpha fill\n      want \"true\"\n      got  \"false\"\n  engine: 28 of 31 (90.3%)\nexit status 1\nError while executing task: engine\n",
+    "restored_sha256": "dfe8a06c135373fad7daff487bb9c8341e770f5e4d6f08cc0bd037ef3d635622"
+  },
+  {
+    "name": "component-clip",
+    "file": "kin/gamut.kin",
+    "mutation": [
+      "(if (< (gm-error light a b out) 335544) (return 1))",
+      "(if (< (gm-error light a b out) 2147483647) (return 1))"
+    ],
+    "exit": 1,
+    "seconds": 101.35950495791622,
+    "log": "    modern paint: color(prophoto-rgb .2 .4 .6)\n      want \"0 122 144 255\"\n      got  \"0 130 176 255\"\n    modern paint: color(rec2020 .2 .4 .6)\n      want \"0 96 136 255\"\n      got  \"0 97 153 255\"\n    modern paint: color(xyz-d50 .2 .4 .6)\n      want \"0 189 201 255\"\n      got  \"0 202 227 255\"\n    modern paint: color(xyz-d65 .2 .4 .6)\n      want \"0 188 185 255\"\n      got  \"0 201 198 255\"\n    modern paint: color(display-p3 1 0 0)\n      want \"255 11 12 255\"\n      got  \"255 0 0 255\"\n    modern paint: color(display-p3 0 1 0)\n      want \"0 251 41 255\"\n      got  \"0 255 0 255\"\n    modern paint: color(display-p3 1 1 0)\n      want \"254 255 0 255\"\n      got  \"255 255 0 255\"\n    modern paint: color(srgb 1.3 .2 -.1)\n      want \"255 142 118 255\"\n      got  \"255 51 0 255\"\n    modern paint: oklch(.76 .27 60)\n      want \"255 140 0 255\"\n      got  \"255 115 0 255\"\n    modern paint: SVG P3 stroke\n      want \"true\"\n      got  \"false\"\n  engine: 21 of 31 (67.7%)\nexit status 1\nError while executing task: engine\n",
+    "restored_sha256": "3483a56075c86bc4b61038ebb61aa8555e4d9b9c83c664414c494804df2ee3df"
+  }
+]

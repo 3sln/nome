@@ -1280,7 +1280,7 @@ public static class Usedtext {
         nome.Port.CellsDrop(toks, 0);
         Csstokens.CssTokenizeRange(toks, t, from, to);
         nome.Port.CellsDrop(@out, 0);
-        return Cssvalues.ParseColor(@out, prog, ops, stack, ctx, t, toks);
+        return Paintcolor.PcParse(@out, prog, ops, stack, ctx, t, toks);
     }
     internal static int UtBgRepeatWord(int w, int axis) {
         // `kwt-bg-repeat`'s index as `nome.background`'s code. `repeat-x`

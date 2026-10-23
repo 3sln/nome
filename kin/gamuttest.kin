@@ -1,0 +1,76 @@
+(ns nome.gamuttest
+  (:require [nome.lang :refer [I32 Blob Cells new-cells]]
+            [nome.port :refer [cells-at cells-len]]
+            [nome.csstokens :refer [css-tokenize]]
+            [nome.cssvalues :refer [ctx-fill ck-rgba]]
+            [nome.paintcolor :refer [pc-parse]]
+            [nome.gamut :refer [gm-srgb]]
+            [nome.convert :refer [cv-one cv-sp-srgb cv-sp-oklab]]
+            [nome.test :refer [deftest assert-eq assert-that text-blob]]
+            [kin.lang :refer [defn return let set while if do + - * quot < > <= >= == and]]))
+(defn ^I32 gm-read [^Blob b ^:mut ^Cells out]
+  (let [^Cells toks (new-cells) ^Cells ctx (new-cells)]
+    (css-tokenize toks b)
+    (ctx-fill ctx 1024 1024 0 0 0 0 0 0 0)
+    (return (pc-parse out (new-cells) (new-cells) (new-cells) ctx b toks))))
+(deftest test-in-gamut-components-are-unchanged
+  (let [^Cells out (new-cells) ^:mut ^I32 r 0]
+    (while (<= r 3)
+      (do (let [^:mut ^I32 g 0]
+            (while (<= g 3)
+              (do (let [^:mut ^I32 b 0]
+                    (while (<= b 3)
+                      (do (let [^I32 rr (quot (* r (cv-one)) 3) ^I32 gg (quot (* g (cv-one)) 3) ^I32 bb (quot (* b (cv-one)) 3)]
+                            (gm-srgb (cv-sp-srgb) rr gg bb out)
+                            (assert-eq (cells-at out 0) rr "relative colorimetric red")
+                            (assert-eq (cells-at out 1) gg "relative colorimetric green")
+                            (assert-eq (cells-at out 2) bb "relative colorimetric blue"))
+                          (set b (+ b 1)))))
+                  (set g (+ g 1)))))
+          (set r (+ r 1))))))
+(deftest test-gamut-range-and-idempotence
+  (let [^Cells mapped (new-cells) ^Cells again (new-cells) ^:mut ^I32 r -1]
+    (while (<= r 3)
+      (do (let [^:mut ^I32 g -1]
+            (while (<= g 3)
+              (do (let [^:mut ^I32 b -1]
+                    (while (<= b 3)
+                      (do (gm-srgb (cv-sp-srgb) (quot (* r (cv-one)) 2) (quot (* g (cv-one)) 2) (quot (* b (cv-one)) 2) mapped)
+                          (let [^I32 rr (cells-at mapped 0) ^I32 gg (cells-at mapped 1) ^I32 bb (cells-at mapped 2)]
+                            (assert-that (and (>= rr 0) (<= rr (cv-one))) "mapped red is representable")
+                            (assert-that (and (>= gg 0) (<= gg (cv-one))) "mapped green is representable")
+                            (assert-that (and (>= bb 0) (<= bb (cv-one))) "mapped blue is representable")
+                            (gm-srgb (cv-sp-srgb) rr gg bb again)
+                            (assert-eq (cells-at again 0) rr "mapping twice preserves red")
+                            (assert-eq (cells-at again 1) gg "mapping twice preserves green")
+                            (assert-eq (cells-at again 2) bb "mapping twice preserves blue"))
+                          (set b (+ b 1)))))
+                  (set g (+ g 1)))))
+          (set r (+ r 1))))))
+(deftest test-lightness-endpoints
+  (let [^Cells out (new-cells) ^:mut ^I32 i 0]
+    (gm-srgb (cv-sp-oklab) (cv-one) 3355443 1677722 out)
+    (while (< i 3) (do (assert-eq (cells-at out i) (cv-one) "L >= 1 is white") (set i (+ i 1))))
+    (gm-srgb (cv-sp-oklab) 0 3355443 1677722 out)
+    (set i 0)
+    (while (< i 3) (do (assert-eq (cells-at out i) 0 "L <= 0 is black") (set i (+ i 1))))))
+(deftest test-local-minde-is-not-component-clipping
+  (let [^Cells out (new-cells)]
+    (assert-eq (gm-read (text-blob "color(display-p3 0 1 0)") out) (ck-rgba) "wide gamut reaches the paint boundary")
+    (assert-eq (cells-at out 0) 0 "mapped P3 green red")
+    (assert-eq (cells-at out 1) 251 "mapped P3 green green")
+    (assert-eq (cells-at out 2) 41 "local MINDE adds blue instead of clipping to pure green")))
+(deftest test-conversion-preserves-straight-alpha
+  (let [^Cells out (new-cells)]
+    (assert-eq (gm-read (text-blob "color(srgb .2 .4 .6 / .25)") out) (ck-rgba) "modern alpha color")
+    (assert-eq (cells-len out) 4 "only paint output becomes RGBA")
+    (assert-eq (cells-at out 0) 51 "red is unpremultiplied")
+    (assert-eq (cells-at out 1) 102 "green is unpremultiplied")
+    (assert-eq (cells-at out 2) 153 "blue is unpremultiplied")
+    (assert-eq (cells-at out 3) 25000 "alpha remains at the existing 100000 scale")))
+(deftest test-color-mix-keeps-its-alpha-multiplier
+  (let [^Cells out (new-cells)]
+    (assert-eq (gm-read (text-blob "color-mix(in srgb,red 20%,blue 20%)") out) (ck-rgba) "mixed color reaches paint")
+    (assert-eq (cells-at out 0) 128 "normalized red weight")
+    (assert-eq (cells-at out 2) 128 "normalized blue weight")
+    (assert-eq (cells-at out 3) 40000 "weights totaling forty percent scale alpha")))

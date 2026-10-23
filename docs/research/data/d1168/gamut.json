@@ -1,0 +1,24 @@
+{
+  "components": 5421,
+  "max_absolute_srgb_error": 0.0001005953599357845,
+  "max_byte_error": 1,
+  "reference": "independent CSSWG sample conversions and local-MINDE doubles",
+  "samples": 1807,
+  "source_quantization": "Q24",
+  "worst_channel": 0,
+  "worst_input": {
+    "Space": 0,
+    "Name": "srgb",
+    "Input": [
+      -8388608,
+      12582912,
+      -8388608
+    ],
+    "Expected": [
+      0.3918854421426201,
+      0.6363455233442618,
+      0
+    ]
+  },
+  "worst_sample": 15
+}

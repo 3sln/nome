@@ -7,6 +7,7 @@ import (
 	"nome/csstokens"
 	"nome/cssvalues"
 	"nome/dom"
+	"nome/paintcolor"
 	"nome/port"
 	"nome/propname"
 	"nome/selectors"
@@ -300,7 +301,7 @@ func SsDecode(b []byte, p int32, parent int32, dash *port.Cells) int32 {
 		var alphaTokens *port.Cells = port.NewCells()
 		var alphaRgba *port.Cells = port.NewCells()
 		csstokens.CssTokenize(alphaTokens, b)
-		cssvalues.ParseColor(alphaRgba, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), b, alphaTokens)
+		paintcolor.PcParse(alphaRgba, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), b, alphaTokens)
 		if port.CellsLen(alphaRgba) != 4 {
 			return vectorpath.VpError()
 		}
@@ -345,7 +346,11 @@ func SsDecode(b []byte, p int32, parent int32, dash *port.Cells) int32 {
 		var tokens *port.Cells = port.NewCells()
 		var rgba *port.Cells = port.NewCells()
 		csstokens.CssTokenize(tokens, b)
-		cssvalues.ParseColor(rgba, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), b, tokens)
+		if p == 22 {
+			cssvalues.ParseColor(rgba, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), b, tokens)
+		} else {
+			paintcolor.PcParse(rgba, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), b, tokens)
+		}
 		if port.CellsLen(rgba) != 4 {
 			return vectorpath.VpError()
 		}

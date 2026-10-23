@@ -1817,6 +1817,16 @@ same rule. Substitution preserves token boundaries, and omitted components reset
 to their initial values. Valid empty custom values remain distinct from the
 guaranteed-invalid initial value; they do not select a fallback. See
 `docs/research/variables-shorthands.md`.
+
+D1168 converts retained modern colors only at the supported paint boundary:
+HTML text/decoration/box colors and SVG solid color/fill/stroke use the Q24
+converter and CSS Color4 binary-search/local-MINDE gamut mapping to sRGB.
+Computed colors retain their source space and unbounded intermediate components.
+The map uses JND335544 and epsilon1678 at 2^24, then the existing 8-bit RGBA and
+PDF number representation; no native host color policy is added. Domain,
+quantization and independently measured precision are recorded in
+`docs/research/modern-colors.md` and the `gamut` gate.
+
 The remaining HK.6 work is constructing `style` attribute sheets;
 §5.6 records the current boundary.
 

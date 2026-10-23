@@ -1,0 +1,18 @@
+go  elements 4740  pdf 705026 bytes  best of 3
+  expand        53.8 ms
+  resolve        1.6 ms
+  project      341.2 ms
+  emit         145.0 ms
+  total        545.6 ms
+  profile: cumulative share of  s sampled
+  Expand                                  0.14s   9.21%
+  Resolve                                     -       -
+  Project                                 0.74s  48.68%
+    text pass                                 -       -
+    paragraph bands                           -       -
+  Emit                                    0.32s  21.05%
+    paint order                               -       -
+    display list pages                        -       -
+  cascade, every pass                         -       -
+    of which collect (cc-collect-as)          -       -
+    of which pseudo-element passes            -       -

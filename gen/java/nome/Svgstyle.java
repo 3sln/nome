@@ -279,7 +279,7 @@ public final class Svgstyle {
             nome.Port.Cells alphaTokens = nome.Port.newCells();
             nome.Port.Cells alphaRgba = nome.Port.newCells();
             Csstokens.cssTokenize(alphaTokens, b);
-            Cssvalues.parseColor(alphaRgba, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), b, alphaTokens);
+            Paintcolor.pcParse(alphaRgba, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), b, alphaTokens);
             if (nome.Port.cellsLen(alphaRgba) != 4) {
                 return Vectorpath.vpError();
             }
@@ -324,7 +324,11 @@ public final class Svgstyle {
             nome.Port.Cells tokens = nome.Port.newCells();
             nome.Port.Cells rgba = nome.Port.newCells();
             Csstokens.cssTokenize(tokens, b);
-            Cssvalues.parseColor(rgba, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), b, tokens);
+            if (p == 22) {
+                Cssvalues.parseColor(rgba, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), b, tokens);
+            } else {
+                Paintcolor.pcParse(rgba, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), b, tokens);
+            }
             if (nome.Port.cellsLen(rgba) != 4) {
                 return Vectorpath.vpError();
             }

@@ -1054,6 +1054,61 @@ func main() {
 			`<table><thead><tr><td></td></tr></thead><tbody><tr><td></td></tr><tr><td></td></tr></tbody></table>`)
 		check("production tables: collapsed edges use the rows adjacent on each page", fmt.Sprint(strings.Count(answer, ":-16711936:") == 2 && strings.Contains(answer, "0:-65536:") && !strings.Contains(answer, "1:-65536:") && !strings.Contains(answer, ":-16776961:")), "true")
 	}
+	// D1168: CSS Color 4 14.2.2; independent floating spec oracle RGB bytes.
+	{
+		for _, tc := range []struct{css,want string}{
+			{"lab(50% 0 0)","119 119 119 255"},
+			{"lch(60% 40 30)","207 119 111 255"},
+			{"oklab(.6 .1 -.05)","168 102 156 255"},
+			{"oklch(.65 .15 40)","217 106 66 255"},
+			{"color(srgb .2 .4 .6)","51 102 153 255"},
+			{"color(srgb-linear .2 .4 .6)","124 170 203 255"},
+			{"color(display-p3 .2 .4 .6)","27 104 157 255"},
+			{"color(display-p3-linear .2 .4 .6)","110 171 207 255"},
+			{"color(a98-rgb .2 .4 .6)","0 102 156 255"},
+			{"color(prophoto-rgb .2 .4 .6)","0 122 144 255"},
+			{"color(rec2020 .2 .4 .6)","0 96 136 255"},
+			{"color(xyz-d50 .2 .4 .6)","0 189 201 255"},
+			{"color(xyz-d65 .2 .4 .6)","0 188 185 255"},
+			{"color-mix(in srgb,red,blue)","128 0 128 255"},
+			{"color(display-p3 1 0 0)","255 11 12 255"},
+			{"color(display-p3 0 1 0)","0 251 41 255"},
+			{"color(display-p3 1 1 0)","254 255 0 255"},
+			{"color(srgb 1.3 .2 -.1)","255 142 118 255"},
+			{"oklch(.76 .27 60)","255 140 0 255"},
+			{"oklab(1 .2 .1)","255 255 255 255"},
+			{"oklab(0 .2 .1)","0 0 0 255"},
+			{"color-mix(in oklab,red,blue)","140 83 162 255"},
+			{"color(srgb .2 .4 .6 / .25)","51 102 153 63"},
+			{"color-mix(in srgb,red 20%,blue 20%)","128 0 128 102"},
+		}{
+			tape,_:=dl(`<html><style>body{margin:0;display:contents}p{margin:0;width:100px;height:40px;background-color:`+tc.css+`}</style><body><p></p></body></html>`,0)
+			got:="no paint"
+			if displaylist.DlCount(tape)==1 {word:=uint32(displaylist.DlFillColour(tape,0));got=fmt.Sprintf("%d %d %d %d",(word>>16)&255,(word>>8)&255,word&255,word>>24)}
+			check("modern paint: "+tc.css,got,tc.want)
+		}
+	}
+
+	// Modern colors also reach currentColor borders and SVG solid paint.
+	{
+		ct,_:=dl(`<html><style>body{margin:0;display:contents}p{margin:0;width:100px;height:40px;color:oklab(.6 .1 -.05);border-top:2px solid currentColor}</style><body><p></p></body></html>`,0)
+		got:="no paint"
+		if displaylist.DlCount(ct)==1 {w:=uint32(displaylist.DlFillColour(ct,0));got=fmt.Sprintf("%d %d %d %d",(w>>16)&255,(w>>8)&255,w&255,w>>24)}
+		check("modern paint: currentColor border",got,"168 102 156 255")
+		modernMedium:=nomeapi.Medium{Inline:12800,FirstRoom:12800,NextRoom:12800,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
+		for _,tc:=range []struct{name,modern,legacy string}{
+			{"SVG Lab fill",`fill="lab(50% 0 0)"`,`fill="rgb(119 119 119)"`},
+			{"SVG P3 stroke",`fill="none" stroke="color(display-p3 0 1 0)" stroke-width="4"`,`fill="none" stroke="rgb(0 251 41)" stroke-width="4"`},
+			{"SVG alpha fill",`fill="color(srgb .2 .4 .6 / .25)"`,`fill="rgb(51 102 153 / .25)"`},
+		}{
+			svgFrame:=func(paint string)string{return `<html><style>body{margin:0}svg{display:block}</style><body><svg xmlns="http://www.w3.org/2000/svg" width="100" height="80"><rect x="4" y="4" width="90" height="70" `+paint+`/></svg></body></html>`}
+			se:=nomeapi.New(nomeapi.NewConfig())
+			modernPDF,legacyPDF:=se.Render(svgFrame(tc.modern),modernMedium),se.Render(svgFrame(tc.legacy),modernMedium)
+			check("modern paint: nonempty "+tc.name,fmt.Sprint(bytes.HasPrefix(legacyPDF,[]byte("%PDF-")) && bytes.Contains(legacyPDF,[]byte("/Subtype /Form"))),"true")
+			check("modern paint: "+tc.name,fmt.Sprint(bytes.Equal(modernPDF,legacyPDF)),"true")
+		}
+	}
+
 	bgHTML := `<html><head><style>body{margin:0;display:contents}` +
 		`p{height:100px;width:200px;margin:0;background-color:#ff0000}` +
 		`</style></head><body><p>a</p></body></html>`

@@ -15,6 +15,7 @@ import (
 	"nome/flexcross"
 	"nome/kwtable"
 	"nome/lines"
+	"nome/paintcolor"
 	"nome/para"
 	"nome/port"
 	"nome/props"
@@ -1459,7 +1460,7 @@ func UtColourWord(t []byte, rows *port.Cells, toks *port.Cells, prog *port.Cells
 	port.CellsDrop(toks, 0)
 	csstokens.CssTokenizeRange(toks, t, from, to)
 	port.CellsDrop(out, 0)
-	return cssvalues.ParseColor(out, prog, ops, stack, ctx, t, toks)
+	return paintcolor.PcParse(out, prog, ops, stack, ctx, t, toks)
 }
 
 func utBgRepeatWord(w int32, axis int32) int32 {

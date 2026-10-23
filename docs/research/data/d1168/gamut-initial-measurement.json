@@ -1,0 +1,24 @@
+{
+  "components": 5421,
+  "max_absolute_srgb_error": 0.000427704339048947,
+  "max_byte_error": 1,
+  "reference": "independent CSSWG sample conversions and local-MINDE doubles",
+  "samples": 1807,
+  "source_quantization": "Q24",
+  "worst_channel": 2,
+  "worst_input": {
+    "Space": 10,
+    "Name": "oklab",
+    "Input": [
+      0,
+      0,
+      -1677722
+    ],
+    "Expected": [
+      0.00005298863068576415,
+      0,
+      0.000427704339048947
+    ]
+  },
+  "worst_sample": 1261
+}

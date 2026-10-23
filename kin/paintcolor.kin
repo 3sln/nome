@@ -1,0 +1,25 @@
+;; A paint boundary only: computed colors retain their original color space.
+(ns nome.paintcolor
+  (:require [nome.lang :refer [I32 Blob Cells new-cells i64 i32]]
+            [nome.port :refer [cells-at cells-drop cells-push]]
+            [nome.cssvalues :refer [parse-color ck-space ck-rgba mix-src-space mix-src-comp]]
+            [nome.gamut :refer [gm-srgb]]
+            [kin.lang :refer [defn return let if do quot + * ==]]))
+(defn ^I32 pc-byte [^I32 c]
+  (return (i32 (quot (+ (* (i64 c) (i64 255)) (i64 8388608)) (i64 16777216)))))
+(defn ^:pub ^I32 pc-rgba [^I32 kind ^:mut ^Cells out]
+  (if (== kind (ck-space))
+    (let [^I32 space (mix-src-space out 0)
+          ^I32 c0 (mix-src-comp out 0 0) ^I32 c1 (mix-src-comp out 0 1) ^I32 c2 (mix-src-comp out 0 2)
+          ^I32 alpha (cells-at out 3) ^Cells mapped (new-cells)]
+      (gm-srgb space c0 c1 c2 mapped)
+      (cells-drop out 0)
+      (cells-push out (pc-byte (cells-at mapped 0)))
+      (cells-push out (pc-byte (cells-at mapped 1)))
+      (cells-push out (pc-byte (cells-at mapped 2)))
+      (cells-push out alpha) (return (ck-rgba))))
+  (return kind))
+(defn ^:pub ^I32 pc-parse [^:mut ^Cells out ^:mut ^Cells prog ^:mut ^Cells ops
+                            ^:mut ^Cells stack ^:mut ^Cells ctx ^Blob b ^Cells toks]
+  (let [^I32 kind (parse-color out prog ops stack ctx b toks)]
+    (return (pc-rgba kind out))))

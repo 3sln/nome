@@ -8,3 +8,6 @@ test/brotli/transforms.json text diff merge
 test/brotli/rfc7932.txt text diff merge
 # Preserve the vendored W3C document verbatim.
 test/woff2/woff2.html -text -whitespace
+
+# Preserve the SHA-pinned CSSWG numerical oracle sample verbatim.
+test/acceptance/moderncolorinput/conversions.js -text -whitespace

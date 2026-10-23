@@ -1,0 +1,87 @@
+    modern paint: lab(50% 0 0)
+      want "119 119 119 255"
+      got  "no paint"
+    modern paint: lch(60% 40 30)
+      want "207 119 111 255"
+      got  "no paint"
+    modern paint: oklab(.6 .1 -.05)
+      want "168 102 156 255"
+      got  "no paint"
+    modern paint: oklch(.65 .15 40)
+      want "217 106 66 255"
+      got  "no paint"
+    modern paint: color(srgb .2 .4 .6)
+      want "51 102 153 255"
+      got  "no paint"
+    modern paint: color(srgb-linear .2 .4 .6)
+      want "124 170 203 255"
+      got  "no paint"
+    modern paint: color(display-p3 .2 .4 .6)
+      want "27 104 157 255"
+      got  "no paint"
+    modern paint: color(display-p3-linear .2 .4 .6)
+      want "110 171 207 255"
+      got  "no paint"
+    modern paint: color(a98-rgb .2 .4 .6)
+      want "0 102 156 255"
+      got  "no paint"
+    modern paint: color(prophoto-rgb .2 .4 .6)
+      want "0 122 144 255"
+      got  "no paint"
+    modern paint: color(rec2020 .2 .4 .6)
+      want "0 96 136 255"
+      got  "no paint"
+    modern paint: color(xyz-d50 .2 .4 .6)
+      want "0 189 201 255"
+      got  "no paint"
+    modern paint: color(xyz-d65 .2 .4 .6)
+      want "0 188 185 255"
+      got  "no paint"
+    modern paint: color-mix(in srgb,red,blue)
+      want "128 0 128 255"
+      got  "no paint"
+    modern paint: color(display-p3 1 0 0)
+      want "255 11 12 255"
+      got  "no paint"
+    modern paint: color(display-p3 0 1 0)
+      want "0 251 41 255"
+      got  "no paint"
+    modern paint: color(display-p3 1 1 0)
+      want "254 255 0 255"
+      got  "no paint"
+    modern paint: color(srgb 1.3 .2 -.1)
+      want "255 142 118 255"
+      got  "no paint"
+    modern paint: oklch(.76 .27 60)
+      want "255 140 0 255"
+      got  "no paint"
+    modern paint: oklab(1 .2 .1)
+      want "255 255 255 255"
+      got  "no paint"
+    modern paint: oklab(0 .2 .1)
+      want "0 0 0 255"
+      got  "no paint"
+    modern paint: color-mix(in oklab,red,blue)
+      want "140 83 162 255"
+      got  "no paint"
+    modern paint: color(srgb .2 .4 .6 / .25)
+      want "51 102 153 63"
+      got  "no paint"
+    modern paint: color-mix(in srgb,red 20%,blue 20%)
+      want "128 0 128 102"
+      got  "no paint"
+    modern paint: currentColor border
+      want "168 102 156 255"
+      got  "no paint"
+    modern paint: SVG Lab fill
+      want "true"
+      got  "false"
+    modern paint: SVG P3 stroke
+      want "true"
+      got  "false"
+    modern paint: SVG alpha fill
+      want "true"
+      got  "false"
+  engine: 3 of 31 (9.7%)
+exit status 1
+Error while executing task: engine

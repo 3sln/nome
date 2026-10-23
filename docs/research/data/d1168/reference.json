@@ -1,0 +1,29 @@
+{
+  "prior_contracts_preserved": 50,
+  "prior_primary_references_preserved": 50,
+  "prior_manual_references_preserved": 8,
+  "source_sha256": {
+    "kin/gamut.kin": "3483a56075c86bc4b61038ebb61aa8555e4d9b9c83c664414c494804df2ee3df",
+    "kin/paintcolor.kin": "dfe8a06c135373fad7daff487bb9c8341e770f5e4d6f08cc0bd037ef3d635622",
+    "kin/gamuttest.kin": "8e9c4e58db959632706ecbbd96de76a84e85d8b8fc569710a6fd73b0ae5d81bb",
+    "kin/usedtext.kin": "7a3a6ca865cfde019cae68ab472495cce8b0a7490d24e0fcb52083e71fa8fe8d",
+    "kin/svgstyle.kin": "5ef9f99a4046fbb7da413bf3408314c3b4523ce7b01a23907157ac8ee8471f6c",
+    "kin/scripts/engine.go": "bd798bb2f21d41d041db5ca0f38e2bb7fa2eaed728c9c3c32e1350a5919e851e",
+    "kin/scripts/moderncolor-reference": "c7afdd9a85e829532090f7758d97adff8639683a35676305dd8a3e838c1e84e6",
+    "kin/scripts/moderncolor-oracle.mjs": "53bc17d88616d6176a85ee388fe00f7e07819652fd6eb2fe3ade56d66438a2d4",
+    "kin/scripts/gamut-oracle.mjs": "f0543889fffd1b2a1302b44ce0dacc0637eeadb239715a543c1fee82a868d42b",
+    "test/acceptance/dispatch-color-palette.html": "d9fbfe540a4dd4d4650408c79b1febf29fd0094e40b926466114c69c94b181d7",
+    "test/acceptance/manual/dispatch-color-palette.html": "04cb6d5509732bc6621144e8f3538b67f646c9dd3fda11be012eb174746b0723",
+    "test/acceptance/moderncolorinput/conversions.js": "73f35687ee3a6fed38f65c9dca4327fa3efabb0c73faa884be83231520855f38",
+    "test/acceptance/moderncolorinput/provenance.json": "5f2606f0f0a88b33b5517121508d0368448f7a93f5d567f3d0342c50f1a24460",
+    "test/acceptance/moderncolorinput/reference.json": "7ff98a531e10012b7fd93943151826ecd6dd5315d024390fe136879df0469f42",
+    "test/acceptance/moderncolorinput/spec-oracle.json": "ba257952439e6f4c4c906a0caeaa72965f2654dcd825d6a019999599c5df3fe6",
+    "bb.edn": "1ec644a03a616d5086f272a88c82a603827502ba8104e6b31794968c99bb9211",
+    "kin/scripts/gamut": "6679579cc7a43c04dbbe0c3effdc232a18aa363c205f791f8ae1329e0e9b0ea1",
+    "kin/scripts/gamut.go": "fe2559f89850b2197d80fb8b57de9946c7b447ea7b66d9a180c4dd51a02125b0",
+    "kin/scripts/check": "dc06290c9f7c8378502d789e8e6ffd8e3fa466ff5fcebc27930dda4520b23a04",
+    "test/acceptance/manifest.json": "56296a90a19ae91b34b69b849a46208a2a48426aa35c0d230a6b50f4eaf2f00c",
+    "kin/scripts/counters": "345cc1279482d5fa48084de5d23e37802f1268cbbcf94c4f36d81f37bc4985b4",
+    ".gitattributes": "ba2ac7eecf673be14251aa70a85191f6f3bd027fe366114bad985acfd810c011"
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "source": "https://raw.githubusercontent.com/w3c/csswg-drafts/main/css-color-4/conversions.js",
+  "source_sha256": "73f35687ee3a6fed38f65c9dca4327fa3efabb0c73faa884be83231520855f38",
+  "contract": "https://www.w3.org/TR/css-color-4/#binsearch",
+  "algorithm": "Binary search with local MINDE; JND .02, epsilon .0001; independent JavaScript double reference",
+  "captured_before_runtime_implementation": true,
+  "baseline_commit": "1711a672",
+  "float_oracle_identity_correction": "Preserve already-Oklab coordinates and the direct Oklch polar conversion instead of round-tripping through XYZ; CSS Color4 same-space identity. All 24 original RGB byte results are unchanged; original floats are retained in docs/research/data/d1168/spec-oracle-initial.json."
+}

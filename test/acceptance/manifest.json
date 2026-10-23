@@ -1742,6 +1742,314 @@
           "max_ink_diff": 0.08
         }
       ]
+    },
+    {
+      "id": "dispatch-color-palette",
+      "title": "Dispatch color palette",
+      "category": "report",
+      "features": [
+        "lab lch oklab oklch",
+        "predefined color spaces",
+        "CSS gamut mapping",
+        "color-mix",
+        "alpha",
+        "SVG solid fills and strokes"
+      ],
+      "required_text": [
+        "Dispatch color palette",
+        "All dispatch colors inspected.",
+        "P3 green",
+        "Oklab mix",
+        "Alpha harbor",
+        "Alpha mix"
+      ],
+      "identity": true,
+      "nome_pages": 1,
+      "page_footer": false,
+      "regions": [
+        {
+          "page": 1,
+          "x": 40,
+          "y": 118,
+          "width": 160,
+          "height": 16,
+          "dpi": 288,
+          "max_mae": 0.012,
+          "max_ink_diff": 0.08
+        },
+        {
+          "page": 1,
+          "x": 240,
+          "y": 118,
+          "width": 160,
+          "height": 16,
+          "dpi": 288,
+          "max_mae": 0.012,
+          "max_ink_diff": 0.08
+        },
+        {
+          "page": 1,
+          "x": 440,
+          "y": 118,
+          "width": 160,
+          "height": 16,
+          "dpi": 288,
+          "max_mae": 0.012,
+          "max_ink_diff": 0.08
+        },
+        {
+          "page": 1,
+          "x": 40,
+          "y": 200,
+          "width": 160,
+          "height": 16,
+          "dpi": 288,
+          "max_mae": 0.012,
+          "max_ink_diff": 0.08
+        },
+        {
+          "page": 1,
+          "x": 240,
+          "y": 200,
+          "width": 160,
+          "height": 16,
+          "dpi": 288,
+          "max_mae": 0.012,
+          "max_ink_diff": 0.08
+        },
+        {
+          "page": 1,
+          "x": 440,
+          "y": 200,
+          "width": 160,
+          "height": 16,
+          "dpi": 288,
+          "max_mae": 0.012,
+          "max_ink_diff": 0.08
+        },
+        {
+          "page": 1,
+          "x": 40,
+          "y": 282,
+          "width": 160,
+          "height": 16,
+          "dpi": 288,
+          "max_mae": 0.012,
+          "max_ink_diff": 0.08
+        },
+        {
+          "page": 1,
+          "x": 240,
+          "y": 282,
+          "width": 160,
+          "height": 16,
+          "dpi": 288,
+          "max_mae": 0.012,
+          "max_ink_diff": 0.08
+        },
+        {
+          "page": 1,
+          "x": 440,
+          "y": 282,
+          "width": 160,
+          "height": 16,
+          "dpi": 288,
+          "max_mae": 0.012,
+          "max_ink_diff": 0.08
+        },
+        {
+          "page": 1,
+          "x": 40,
+          "y": 364,
+          "width": 160,
+          "height": 16,
+          "dpi": 288,
+          "max_mae": 0.012,
+          "max_ink_diff": 0.08
+        },
+        {
+          "page": 1,
+          "x": 240,
+          "y": 364,
+          "width": 160,
+          "height": 16,
+          "dpi": 288,
+          "max_mae": 0.012,
+          "max_ink_diff": 0.08
+        },
+        {
+          "page": 1,
+          "x": 440,
+          "y": 364,
+          "width": 160,
+          "height": 16,
+          "dpi": 288,
+          "max_mae": 0.012,
+          "max_ink_diff": 0.08
+        },
+        {
+          "page": 1,
+          "x": 40,
+          "y": 446,
+          "width": 160,
+          "height": 16,
+          "dpi": 288,
+          "max_mae": 0.012,
+          "max_ink_diff": 0.08
+        },
+        {
+          "page": 1,
+          "x": 240,
+          "y": 446,
+          "width": 160,
+          "height": 16,
+          "dpi": 288,
+          "max_mae": 0.012,
+          "max_ink_diff": 0.08
+        },
+        {
+          "page": 1,
+          "x": 440,
+          "y": 446,
+          "width": 160,
+          "height": 16,
+          "dpi": 288,
+          "max_mae": 0.012,
+          "max_ink_diff": 0.08
+        },
+        {
+          "page": 1,
+          "x": 40,
+          "y": 528,
+          "width": 160,
+          "height": 16,
+          "dpi": 288,
+          "max_mae": 0.012,
+          "max_ink_diff": 0.08
+        },
+        {
+          "page": 1,
+          "x": 240,
+          "y": 528,
+          "width": 160,
+          "height": 16,
+          "dpi": 288,
+          "max_mae": 0.012,
+          "max_ink_diff": 0.08
+        },
+        {
+          "page": 1,
+          "x": 440,
+          "y": 528,
+          "width": 160,
+          "height": 16,
+          "dpi": 288,
+          "max_mae": 0.012,
+          "max_ink_diff": 0.08
+        },
+        {
+          "page": 1,
+          "x": 40,
+          "y": 610,
+          "width": 160,
+          "height": 16,
+          "dpi": 288,
+          "max_mae": 0.012,
+          "max_ink_diff": 0.08
+        },
+        {
+          "page": 1,
+          "x": 232,
+          "y": 610,
+          "width": 16,
+          "height": 16,
+          "dpi": 288,
+          "max_mae": 0.012,
+          "max_ink_diff": 0.08
+        },
+        {
+          "page": 1,
+          "x": 440,
+          "y": 610,
+          "width": 160,
+          "height": 16,
+          "dpi": 288,
+          "max_mae": 0.012,
+          "max_ink_diff": 0.08
+        },
+        {
+          "page": 1,
+          "x": 40,
+          "y": 692,
+          "width": 160,
+          "height": 16,
+          "dpi": 288,
+          "max_mae": 0.012,
+          "max_ink_diff": 0.08
+        },
+        {
+          "page": 1,
+          "x": 240,
+          "y": 692,
+          "width": 160,
+          "height": 16,
+          "dpi": 288,
+          "max_mae": 0.012,
+          "max_ink_diff": 0.08
+        },
+        {
+          "page": 1,
+          "x": 440,
+          "y": 692,
+          "width": 160,
+          "height": 16,
+          "dpi": 288,
+          "max_mae": 0.012,
+          "max_ink_diff": 0.08
+        },
+        {
+          "page": 1,
+          "x": 232,
+          "y": 84,
+          "width": 180,
+          "height": 2,
+          "dpi": 288,
+          "max_mae": 0.012,
+          "max_ink_diff": 0.08
+        },
+        {
+          "page": 1,
+          "x": 40,
+          "y": 68,
+          "width": 160,
+          "height": 8,
+          "dpi": 288,
+          "max_mae": 0.012,
+          "max_ink_diff": 0.08
+        },
+        {
+          "page": 1,
+          "x": 240,
+          "y": 64,
+          "width": 160,
+          "height": 4,
+          "dpi": 288,
+          "max_mae": 0.012,
+          "max_ink_diff": 0.08
+        },
+        {
+          "page": 1,
+          "x": 440,
+          "y": 68,
+          "width": 160,
+          "height": 8,
+          "dpi": 288,
+          "max_mae": 0.012,
+          "max_ink_diff": 0.08
+        }
+      ],
+      "manual_reference": "manual/dispatch-color-palette.html",
+      "oracle_gap": "modern-color-gamut"
     }
   ],
   "oracle_gaps": {
@@ -1776,6 +2084,10 @@
     "svg-invalid-mask-references": {
       "reason": "Chrome156 legacy SVG ignores missing, zero-sized and cyclic mask applications. CSS Masking1 7.1 requires transparent black. The additive reference replaces only those applications with an explicitly empty mask; original browser results are retained.",
       "spec": "docs/research/svg-masks.md"
+    },
+    "modern-color-gamut": {
+      "reason": "Chrome156 print uses component clipping for tested out-of-gamut colors and differs at Oklab lightness endpoints. Preserve original print scores; an independently calculated CSS Color4 binary-search/local-MINDE sRGB sheet supplies the selected algorithm oracle. Geometry, text and thresholds are unchanged.",
+      "spec": "docs/research/modern-colors.md"
     }
   },
   "chrome": "Google Chrome 155.0.8059.85",

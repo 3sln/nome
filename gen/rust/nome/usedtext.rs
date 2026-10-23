@@ -12,6 +12,7 @@ use crate::nome::dom::*;
 use crate::nome::flexcross::*;
 use crate::nome::kwtable::*;
 use crate::nome::lines::*;
+use crate::nome::paintcolor::*;
 use crate::nome::para::*;
 use crate::nome::props::*;
 use crate::nome::valuelist::*;
@@ -1292,7 +1293,7 @@ pub fn ut_colour_word(t: &[u8], rows: &mut crate::port::Cells, mut toks: &mut cr
     crate::port::cells_drop(toks, 0);
     css_tokenize_range(toks, t, from, to);
     crate::port::cells_drop(out, 0);
-    return parse_color(out, prog, ops, stack, ctx, t, toks);
+    return pc_parse(out, prog, ops, stack, ctx, t, toks);
 }
 pub(crate) fn ut_bg_repeat_word(w: i32, axis: i32) -> i32 {
     // `kwt-bg-repeat`'s index as `nome.background`'s code. `repeat-x`

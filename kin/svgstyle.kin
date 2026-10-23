@@ -3,7 +3,8 @@
 ;; style attributes use the inline tier. Source declarations remain independent
 ;; of instance inheritance (the same source can be used with different paint).
 (ns nome.svgstyle
-  (:require [nome.shorthand :refer [syn-base syn-text-len syn-byte-at sh-expand]]
+  (:require [nome.paintcolor :refer [pc-parse]]
+            [nome.shorthand :refer [syn-base syn-text-len syn-byte-at sh-expand]]
             [nome.propname :refer [property-row]]
             [nome.svgtextstyle :refer [sx-prop sx-default sx-decode]]
             [nome.lang :refer [I32 I64 i64 Blob Bytes Cells new-cells new-bytes bytes-push bytes-drop bytes-len bytes-blob]]
@@ -115,7 +116,7 @@
           (if (and (== (blob-u8 b 0) 117) (== (blob-u8 b 3) 40)) (return 65536)))
         (let [^Cells alpha-tokens (new-cells) ^Cells alpha-rgba (new-cells)]
           (css-tokenize alpha-tokens b)
-          (parse-color alpha-rgba (new-cells) (new-cells) (new-cells) (new-cells) b alpha-tokens)
+          (pc-parse alpha-rgba (new-cells) (new-cells) (new-cells) (new-cells) b alpha-tokens)
           (if (!= (cells-len alpha-rgba) 4) (return (vp-error)))
           (return (vp-div (* (i64 (cells-at alpha-rgba 3)) (i64 65536)) (i64 (alpha-one)))))))
   (if (and (or (or (== p 1) (== p 2)) (== p 27)) (>= (blob-len b) 5))
@@ -130,7 +131,9 @@
         (if (== (ss-word b (sn-current-color)) 1) (do (if (== p 0) (return parent)) (return (ss-current))))
         (let [^Cells tokens (new-cells) ^Cells rgba (new-cells)]
           (css-tokenize tokens b)
-          (parse-color rgba (new-cells) (new-cells) (new-cells) (new-cells) b tokens)
+          (if (== p 22)
+            (parse-color rgba (new-cells) (new-cells) (new-cells) (new-cells) b tokens)
+            (pc-parse rgba (new-cells) (new-cells) (new-cells) (new-cells) b tokens))
           (if (!= (cells-len rgba) 4) (return (vp-error)))
           (if (and (== p 22) (!= (cells-at rgba 3) (alpha-one)))
             (if (== p 22)

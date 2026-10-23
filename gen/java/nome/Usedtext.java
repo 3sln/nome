@@ -1280,7 +1280,7 @@ public final class Usedtext {
         nome.Port.cellsDrop(toks, 0);
         Csstokens.cssTokenizeRange(toks, t, from, to);
         nome.Port.cellsDrop(out, 0);
-        return Cssvalues.parseColor(out, prog, ops, stack, ctx, t, toks);
+        return Paintcolor.pcParse(out, prog, ops, stack, ctx, t, toks);
     }
     public static int utBgRepeatWord(int w, int axis) {
         // `kwt-bg-repeat`'s index as `nome.background`'s code. `repeat-x`

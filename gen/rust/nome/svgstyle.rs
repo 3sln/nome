@@ -4,6 +4,7 @@
 use crate::nome::csstokens::*;
 use crate::nome::cssvalues::*;
 use crate::nome::dom::*;
+use crate::nome::paintcolor::*;
 use crate::nome::propname::*;
 use crate::nome::selectors::*;
 use crate::nome::sheet::*;
@@ -288,7 +289,7 @@ pub fn ss_decode(b: &[u8], p: i32, parent: i32, mut dash: &mut crate::port::Cell
         let alpha_tokens: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let alpha_rgba: &mut crate::port::Cells = &mut crate::port::Cells::new();
         css_tokenize(alpha_tokens, b);
-        parse_color(alpha_rgba, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), b, alpha_tokens);
+        pc_parse(alpha_rgba, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), b, alpha_tokens);
         if crate::port::cells_len(alpha_rgba) != 4 {
             return vp_error();
         }
@@ -333,7 +334,11 @@ pub fn ss_decode(b: &[u8], p: i32, parent: i32, mut dash: &mut crate::port::Cell
         let tokens: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let rgba: &mut crate::port::Cells = &mut crate::port::Cells::new();
         css_tokenize(tokens, b);
-        parse_color(rgba, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), b, tokens);
+        if p == 22 {
+            parse_color(rgba, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), b, tokens);
+        } else {
+            pc_parse(rgba, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), b, tokens);
+        }
         if crate::port::cells_len(rgba) != 4 {
             return vp_error();
         }

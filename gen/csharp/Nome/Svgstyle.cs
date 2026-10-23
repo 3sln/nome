@@ -279,7 +279,7 @@ public static class Svgstyle {
             nome.Port.Cells alphaTokens = nome.Port.NewCells();
             nome.Port.Cells alphaRgba = nome.Port.NewCells();
             Csstokens.CssTokenize(alphaTokens, b);
-            Cssvalues.ParseColor(alphaRgba, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), b, alphaTokens);
+            Paintcolor.PcParse(alphaRgba, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), b, alphaTokens);
             if (nome.Port.CellsLen(alphaRgba) != 4) {
                 return Vectorpath.VpError();
             }
@@ -324,7 +324,11 @@ public static class Svgstyle {
             nome.Port.Cells tokens = nome.Port.NewCells();
             nome.Port.Cells rgba = nome.Port.NewCells();
             Csstokens.CssTokenize(tokens, b);
-            Cssvalues.ParseColor(rgba, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), b, tokens);
+            if (p == 22) {
+                Cssvalues.ParseColor(rgba, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), b, tokens);
+            } else {
+                Paintcolor.PcParse(rgba, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), b, tokens);
+            }
             if (nome.Port.CellsLen(rgba) != 4) {
                 return Vectorpath.VpError();
             }

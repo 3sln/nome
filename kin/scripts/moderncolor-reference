@@ -1,0 +1,39 @@
+#!/usr/bin/env python3
+"""D1168 additive Chrome print references and independent Color4 numeric oracle."""
+from pathlib import Path
+import argparse,copy,json,runpy,tempfile,hashlib
+api=runpy.run_path(str(Path(__file__).with_name('acceptance')),run_name='moderncolor_reference_api')
+p=argparse.ArgumentParser(description=__doc__);p.add_argument('--regenerate',action='store_true',required=True);p.parse_args()
+api['disk_check']();root=api['CORPUS'];manifest=json.loads((root/'manifest.json').read_text());api['lint'](manifest)
+doc=next(d for d in manifest['documents'] if d['id']=='dispatch-color-palette');reference=json.loads(api['REFERENCE'].read_text());prior=copy.deepcopy(reference['documents']);prior.pop(doc['id'],None)
+provenance=json.loads((root/'moderncolorinput/provenance.json').read_text());assert hashlib.sha256((root/'moderncolorinput/conversions.js').read_bytes()).hexdigest()==provenance['source_sha256'],'pinned CSSWG sample changed'
+oracle=json.loads(api['run'](['node','kin/scripts/moderncolor-oracle.mjs']));assert oracle==json.loads((root/'moderncolorinput/spec-oracle.json').read_text()),'numeric oracle changed'
+# Verify that the independent sheet changes only colors and its font-relative path.
+expected_manual=(root/'dispatch-color-palette.html').read_text()
+for case in oracle:
+ token='background:'+case['css'];assert expected_manual.count(token)==1
+ rgb='rgb('+' '.join(map(str,case['rgb']))+' / '+str(case.get('alpha',1))+')'
+ expected_manual=expected_manual.replace(token,'background:'+rgb,1)
+expected_manual=expected_manual.replace('color:color(srgb .08 .16 .3)','color:rgb(20 41 77)').replace('solid lab(50% 0 0)','solid rgb(119 119 119)').replace('fill="lab(50% 0 0)"','fill="rgb(119 119 119)"').replace('stroke="color(display-p3 0 1 0)"','stroke="rgb(0 251 41)"').replace('fill="color(srgb .2 .4 .6 / .25)"','fill="rgb(51 102 153 / .25)"').replace('url(fonts/','url(../fonts/')
+assert expected_manual==(root/'manual/dispatch-color-palette.html').read_text(),'independent sheet changes geometry/text or diverges from numeric oracle'
+with tempfile.TemporaryDirectory(prefix='nome-moderncolor-reference-') as temp:
+ work=Path(temp);server=api['FixtureServer'](['manual/dispatch-color-palette.html']);browser=api['Chrome'](work,server.origin)
+ try:
+  assert browser.version=='Google Chrome 156.0.8078.48',browser.version
+  pdf=work/'chrome.pdf';browser.render(doc,pdf);assert api['page_count'](pdf)==1
+  primary=dict(source_chrome=browser.version,pages=1,words=api['pdf_words'](pdf),rasters=api['raster'](pdf,work/'page',manifest['raster']),regions=api['regions'](pdf,work/'region',doc))
+  reference['documents'][doc['id']]=primary
+  manual_pdf=work/'manual.pdf';browser.render(dict(id='manual/dispatch-color-palette'),manual_pdf)
+  assert api['page_count'](manual_pdf)==1 and api['pdf_words'](manual_pdf)==primary['words']
+  expected=dict(pages=1,words=api['pdf_words'](manual_pdf),rasters=api['raster'](manual_pdf,work/'manual-page',manifest['raster']),regions=api['regions'](manual_pdf,work/'manual-region',doc))
+  api['run'](['node','kin/scripts/acceptance-chrome.mjs',browser.endpoint,server.origin+'/dispatch-color-palette.html',work/'observations.pdf','',work/'observations.json'])
+  supplementary=dict(chrome=browser.version,source_sha256=hashlib.sha256((root/'dispatch-color-palette.html').read_bytes()).hexdigest(),manual_sha256=hashlib.sha256((root/'manual/dispatch-color-palette.html').read_bytes()).hexdigest(),primary_vs_spec=api['compare_regions'](primary['regions'],expected['regions'],doc),observations=json.loads((work/'observations.json').read_text()),expected=expected)
+  (root/'moderncolorinput/reference.json').write_text(json.dumps(supplementary,indent=2)+'\n')
+  if 'manual_reference' in doc:
+   manual=json.loads(api['MANUAL_REFERENCE'].read_text());old_manual=copy.deepcopy(manual['documents']);old_manual.pop(doc['id'],None)
+   manual['documents'][doc['id']]=dict(source_sha256=supplementary['source_sha256'],normalizer_source='kin/scripts/moderncolor-reference',normalizer_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),source=doc['manual_reference'],sha256=supplementary['manual_sha256'],renderer=browser.version,proof=dict(spec='CSS Color4 14.2.2 binary search with local MINDE; independent CSSWG sample matrices and floating-point oracle',changes=['Only color declarations become independently calculated sRGB; geometry and text remain authored.']),expected=expected)
+   assert all(manual['documents'][k]==v for k,v in old_manual.items());api['MANUAL_REFERENCE'].write_text(json.dumps(manual,ensure_ascii=False,sort_keys=True,separators=(',',':'))+'\n')
+  reference['fingerprints']=api['fingerprint']();assert all(reference['documents'][k]==v for k,v in prior.items());api['REFERENCE'].write_text(json.dumps(reference,ensure_ascii=False,sort_keys=True,separators=(',',':'))+'\n')
+  print('Appended dispatch-color-palette; preserved',len(prior),'earlier records;',browser.version)
+  print('Original Chrome versus independent numeric regions:',supplementary['primary_vs_spec'])
+ finally:browser.close();server.close()

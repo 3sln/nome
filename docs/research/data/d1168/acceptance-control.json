@@ -1,0 +1,196 @@
+{
+  "schema": 1,
+  "mode": "verify",
+  "chrome": "Google Chrome 155.0.8059.85",
+  "raster": {
+    "dpi": 96,
+    "tile": 4,
+    "max_mae": 0.012,
+    "max_ink_diff": 0.15,
+    "max_size_delta_px": 1
+  },
+  "passed": 0,
+  "failed": 1,
+  "results": [
+    {
+      "id": "dispatch-color-palette",
+      "oracle_gap": "modern-color-gamut",
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.15,
+        "max_size_delta_px": 1
+      },
+      "failures": [
+        "raster",
+        "text",
+        "region colour/ink",
+        "missing text: Dispatch color palette"
+      ],
+      "per_page": [
+        {
+          "mae": 0.2681360939112487,
+          "ink_diff": 1.0047351235864357
+        }
+      ],
+      "text_diff": 0.028037383177570097,
+      "text_edits": [
+        {
+          "kind": "insert",
+          "nome_at": 0,
+          "chrome_at": 0,
+          "nome": [],
+          "chrome": [
+            "Dispatch",
+            "color",
+            "palette"
+          ]
+        }
+      ],
+      "regions": [
+        {
+          "mae": 0.5333333333333333,
+          "ink_diff": 1.0
+        },
+        {
+          "mae": 0.4287581699346405,
+          "ink_diff": 1.0
+        },
+        {
+          "mae": 0.44313725490196076,
+          "ink_diff": 1.0
+        },
+        {
+          "mae": 0.4915032679738562,
+          "ink_diff": 1.0
+        },
+        {
+          "mae": 0.6,
+          "ink_diff": 1.0
+        },
+        {
+          "mae": 0.3503267973856209,
+          "ink_diff": 1.0
+        },
+        {
+          "mae": 0.6235294117647059,
+          "ink_diff": 1.0
+        },
+        {
+          "mae": 0.36209150326797385,
+          "ink_diff": 1.0
+        },
+        {
+          "mae": 0.6627450980392157,
+          "ink_diff": 1.0
+        },
+        {
+          "mae": 0.6522875816993464,
+          "ink_diff": 1.0
+        },
+        {
+          "mae": 0.6967320261437908,
+          "ink_diff": 1.0
+        },
+        {
+          "mae": 0.49019607843137253,
+          "ink_diff": 1.0
+        },
+        {
+          "mae": 0.5124183006535947,
+          "ink_diff": 1.0
+        },
+        {
+          "mae": 0.665359477124183,
+          "ink_diff": 1.0
+        },
+        {
+          "mae": 0.6366013071895424,
+          "ink_diff": 1.0
+        },
+        {
+          "mae": 0.6183006535947713,
+          "ink_diff": 1.0
+        },
+        {
+          "mae": 0.33464052287581697,
+          "ink_diff": 1.0
+        },
+        {
+          "mae": 0.32679738562091504,
+          "ink_diff": 1.0
+        },
+        {
+          "mae": 0.48366013071895425,
+          "ink_diff": 1.0
+        },
+        {
+          "mae": 0.06666666666666667,
+          "ink_diff": 1.0
+        },
+        {
+          "mae": 1.0,
+          "ink_diff": 1.0
+        },
+        {
+          "mae": 0.49673202614379086,
+          "ink_diff": 1.0
+        },
+        {
+          "mae": 0.1503267973856209,
+          "ink_diff": 1.0
+        },
+        {
+          "mae": 0.26666666666666666,
+          "ink_diff": 1.0
+        },
+        {
+          "mae": 0.5333333333333333,
+          "ink_diff": 1.0
+        },
+        {
+          "mae": 0.4666666666666667,
+          "ink_diff": 0.4666666666666667
+        },
+        {
+          "mae": 0.6183006535947713,
+          "ink_diff": 1.0
+        },
+        {
+          "mae": 0.8496732026143791,
+          "ink_diff": 0.8496732026143791
+        }
+      ],
+      "reference": "manual/dispatch-color-palette.html",
+      "chrome_inline_fallback": {
+        "failures": [
+          "raster",
+          "text"
+        ],
+        "per_page": [
+          {
+            "mae": 0.2753828689370485,
+            "ink_diff": 1.0045749597891058
+          }
+        ],
+        "text_diff": 0.028037383177570097,
+        "text_edits": [
+          {
+            "kind": "insert",
+            "nome_at": 0,
+            "chrome_at": 0,
+            "nome": [],
+            "chrome": [
+              "Dispatch",
+              "color",
+              "palette"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

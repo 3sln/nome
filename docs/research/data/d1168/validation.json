@@ -1,0 +1,30 @@
+{
+  "base_commit": "1711a672b9950a7a9b823d8b0bed0a3b161f1211",
+  "source_sha256": "63ff0250f57fba99a626f0a0ec599707a30873c6452699d90e134d2852b41ce0",
+  "engine": 1949,
+  "unit_per_host": 1176,
+  "unit_hosts": [
+    "go",
+    "rust",
+    "csharp"
+  ],
+  "new_engine_rows": 31,
+  "initial_feature_assertion_failures": 28,
+  "nonempty_svg_controls": 3,
+  "green_precommit_gates": 62,
+  "final_assertion_red_mutants": 3,
+  "acceptance": 51,
+  "preserved_prior_acceptance": 50,
+  "preserved_prior_manual_references": 8,
+  "pdf_inputs": 753,
+  "pdf_host_comparisons": 3012,
+  "unaffected_inputs": 753,
+  "intended_changes": [],
+  "host_differences": 0,
+  "gamut_grid_samples": 1807,
+  "gamut_max_absolute_srgb_error": 0.0001005953599357845,
+  "gamut_max_rounded_byte_error": 1,
+  "paired_smalldocs_rounds": 11,
+  "benchmark_entrypoints": 2,
+  "native_host_changes": []
+}

@@ -420,6 +420,8 @@
   cxtable {:doc "Are the colour conversion matrices what a matrix has to be?"
            :task (apply shell "kin/scripts/cxtable" (concat *command-line-args* ["" ""]))}
 
+  gamut {:doc "CSS Color4 local-MINDE precision against independent sample arithmetic."
+         :task (shell "kin/scripts/gamut")}
   convert {:doc "The colour conversions' own arithmetic, at their own scale"
            :task (apply shell "kin/scripts/convert" (concat *command-line-args* ["" ""]))}
 

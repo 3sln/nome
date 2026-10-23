@@ -1,0 +1,48 @@
+[
+  {
+    "command": [
+      "bench/path10x/native.sh",
+      "/tmp/nome-d1168-final",
+      "/tmp/nome-d1168-native-after"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 48.78112274990417,
+    "log": "/tmp/nome-g-modern-native.txt"
+  },
+  {
+    "command": [
+      "python3",
+      "bench/path10x/compare.py",
+      "/tmp/nome-d1168-perf-config.json",
+      "docs/research/data/d1168/smalldocs.json",
+      "11"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 47.74070900003426,
+    "log": "docs/research/data/d1168/smalldocs-paired.txt"
+  },
+  {
+    "command": [
+      "bb",
+      "bench-doc",
+      "12",
+      "3"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 4.735649582929909,
+    "log": "docs/research/data/d1168/bench-doc.txt"
+  },
+  {
+    "command": [
+      "bench/path10x/smalldocs.sh",
+      "100"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 88.17923875013366,
+    "log": "docs/research/data/d1168/smalldocs-entrypoint.txt"
+  }
+]
