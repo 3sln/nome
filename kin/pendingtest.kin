@@ -1,0 +1,49 @@
+(ns nome.pendingtest
+  (:require [nome.lang :refer [I32 Blob Bytes new-bytes]]
+            [nome.port :refer [blob-len blob-u8]]
+            [nome.lang :refer [bytes-push bytes-len bytes-at]]
+            [nome.pending :refer [ps-longhand]]
+            [nome.propname :refer [property-row]]
+            [nome.props :refer [prop-margin-top prop-margin-right prop-margin-bottom prop-margin-left prop-border prop-border-top-color prop-border-top-width prop-background prop-background-image]]
+            [nome.test :refer [deftest assert-eq text-blob]]
+            [kin.lang :refer [defn return let set while if do + < !=]]))
+(defn ^I32 ps-bytes [^Blob text ^:mut ^Bytes out]
+  (let [^:mut ^I32 i 0]
+    (while (< i (blob-len text))
+      (do (bytes-push out (blob-u8 text i)) (set i (+ i 1))))
+    (return (bytes-len out))))
+(defn ^I32 ps-equal [^Bytes text ^Blob want]
+  (if (!= (bytes-len text) (blob-len want)) (return 0))
+  (let [^:mut ^I32 i 0]
+    (while (< i (bytes-len text))
+      (do (if (!= (bytes-at text i) (blob-u8 want i)) (return 0)) (set i (+ i 1))))
+    (return 1)))
+(deftest test-pending-box-distribution
+  (let [^Bytes out (new-bytes) ^Bytes src (new-bytes)]
+    (ps-bytes (text-blob "1px 2px 3px 4px") src)
+    (assert-eq (ps-longhand src (property-row (text-blob "margin") 0 6) (prop-margin-top) out) 1 "accepted whole shorthand")
+    (assert-eq (ps-equal out (text-blob "1px")) 1 "top")
+    (ps-longhand src (property-row (text-blob "margin") 0 6) (prop-margin-right) out)
+    (assert-eq (ps-equal out (text-blob "2px")) 1 "right")
+    (ps-longhand src (property-row (text-blob "margin") 0 6) (prop-margin-bottom) out)
+    (assert-eq (ps-equal out (text-blob "3px")) 1 "bottom")
+    (ps-longhand src (property-row (text-blob "margin") 0 6) (prop-margin-left) out)
+    (assert-eq (ps-equal out (text-blob "4px")) 1 "left")))
+(deftest test-pending-border-components
+  (let [^Bytes out (new-bytes) ^Bytes src (new-bytes)]
+    (ps-bytes (text-blob "1px solid teal") src)
+    (assert-eq (ps-longhand src (prop-border) (prop-border-top-color) out) 1 "recursive border leaves")
+    (assert-eq (ps-equal out (text-blob "teal")) 1 "color selected after substitution")
+    (ps-longhand src (prop-border) (prop-border-top-width) out)
+    (assert-eq (ps-equal out (text-blob "1px")) 1 "width is independent")))
+(deftest test-pending-invalid-whole-value
+  (let [^Bytes bad (new-bytes) ^Bytes injection (new-bytes)]
+    (ps-bytes (text-blob "1px solid 12px") bad)
+    (ps-bytes (text-blob "1px;z:2px") injection)
+    (assert-eq (ps-longhand bad (prop-border) (prop-border-top-width) (new-bytes)) 0 "invalid color invalidates even a valid width")
+    (assert-eq (ps-longhand injection (property-row (text-blob "margin") 0 6) (prop-margin-top) (new-bytes)) 0 "a token sequence cannot inject declarations")))
+(deftest test-pending-omission-resets
+  (let [^Bytes out (new-bytes) ^Bytes src (new-bytes)]
+    (ps-bytes (text-blob "teal") src)
+    (assert-eq (ps-longhand src (prop-background) (prop-background-image) out) 1 "omitted image remains a declaration")
+    (assert-eq (ps-equal out (text-blob "none")) 1 "omitted image initial value")))

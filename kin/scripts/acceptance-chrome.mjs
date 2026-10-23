@@ -1,6 +1,6 @@
 // CDP controls one shared browser; fixture requests are restricted to one origin.
 import {writeFileSync} from 'node:fs';
-const [endpoint, url, output, mathMetricsOutput] = process.argv.slice(2);
+const [endpoint, url, output, mathMetricsOutput, cssMetricsOutput] = process.argv.slice(2);
 const origin=new URL(url).origin;
 if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(origin)) throw new Error('Expected isolated fixture origin');
 const timer = setTimeout(() => { console.error('Chrome document timeout'); process.exit(1); }, 60000);
@@ -54,6 +54,16 @@ try {
       })`});
     if(metrics.exceptionDetails) throw new Error('Math metric observation failed');
     writeFileSync(mathMetricsOutput,JSON.stringify(metrics.result.value,null,2)+'\n');
+  }
+  if (cssMetricsOutput) {
+    const metrics=await call('Runtime.evaluate',{returnByValue:true,expression:`
+      [...document.querySelectorAll('[id]')].map(e=>{
+        const props=['border-image-source','border-top-width','border-top-style','border-top-color','border-left-width','background-color','background-image','margin-top','margin-right','margin-bottom','margin-left','padding-top','padding-right','color'];
+        const read=pseudo=>Object.fromEntries(props.map(p=>[p,getComputedStyle(e,pseudo).getPropertyValue(p)]));
+        return {id:e.id,element:read(null),before:read('::before')};
+      })`});
+    if(metrics.exceptionDetails) throw new Error('CSS metric observation failed');
+    writeFileSync(cssMetricsOutput,JSON.stringify(metrics.result.value,null,2)+'\n');
   }
   const pdf=await call('Page.printToPDF',{preferCSSPageSize:true,printBackground:true,displayHeaderFooter:false,
     scale:1,marginTop:0,marginBottom:0,marginLeft:0,marginRight:0});

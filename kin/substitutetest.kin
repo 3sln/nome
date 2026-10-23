@@ -18,7 +18,7 @@
 ;;     winning text holds a `url()` or a `var()`, once.
 (ns nome.substitutetest
   (:require [nome.lang :refer [I32 Blob Bytes Cells new-cells new-bytes
-                              bytes-len bytes-at bytes-push]]
+                              bytes-len bytes-at bytes-push bytes-drop]]
             [nome.test :refer [deftest assert-eq assert-that text-blob]]
             [nome.port :refer [cells-push cells-len cells-at blob-u8 blob-len]]
             [nome.dom :refer [new-node append-child nk-element]]
@@ -32,7 +32,7 @@
             [nome.cascadeloop :refer [cw-sheet-texts cw-text-at cw-text-len]]
             [nome.substitute :refer [su-text su-value su-pseudo-value
                                      su-initial-text su-intern su-url-props
-                                     su-decl-text]]
+                                     su-decl-text su-token-append]]
             [kin.lang :refer [defn return let set while if do comment
                               + - * < > <= >= == !=]]))
 
@@ -166,8 +166,8 @@
       (sv-index style index)
       (su-text style index nodes cnames ctext cdt cdx cdb div
                (prop-border-top-color) out)
-      (assert-eq (st-same out (text-blob "olive")) 1
-                 "a custom property whose value is nothing takes the fallback")
+      (assert-eq (st-same out (text-blob "currentcolor")) 1
+                 "Variables 1: valid empty is not guaranteed-invalid; the empty color is unset")
       (sv-add pstyle p (prop-color) 2 1 0 3 (wk-inherit) 100)
       (sv-add pstyle p (prop-background-color) 2 1 0 4 -1 100)
       (su-pseudo-value style index nodes cnames ctext cdt cdx cdb pstyle 26 p
@@ -218,3 +218,18 @@
                "a url() and a var(), each once; red names nothing")
     (assert-eq (cells-at plist 0) (prop-background-image) "in the order met")
     (assert-eq (cells-at plist 1) (prop-width) "...")))
+
+(deftest test-token-splices-do-not-retokenize
+  (let [^Bytes left (new-bytes) ^Bytes right (new-bytes)]
+    (bytes-push left 49) (bytes-push right 37)
+    (su-token-append left right 0 1)
+    (assert-eq (st-same left (text-blob "1 %")) 1 "a number and percent delimiter stay distinct")
+    (bytes-drop left 0) (bytes-drop right 0)
+    (bytes-push left 47) (bytes-push right 42)
+    (su-token-append left right 0 1)
+    (assert-eq (st-same left (text-blob "/ *")) 1 "a splice cannot invent a comment")
+    (bytes-drop left 0) (bytes-drop right 0)
+    (bytes-push left 99) (bytes-push left 97) (bytes-push left 108) (bytes-push left 99) (bytes-push left 40)
+    (bytes-push right 50) (bytes-push right 112) (bytes-push right 120)
+    (su-token-append left right 0 3)
+    (assert-eq (st-same left (text-blob "calc(2px")) 1 "nonmerging joins retain original bytes")))

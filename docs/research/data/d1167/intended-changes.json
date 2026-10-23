@@ -1,0 +1,2317 @@
+{
+  "test/background/css-images-3.html": {
+    "variable_shorthands": [
+      [
+        "background",
+        "var(--caniuse-bg, #EEE)"
+      ],
+      [
+        "outline",
+        "var(--text, black) 1px solid"
+      ],
+      [
+        "background",
+        "var(--dfnpanel-bg)"
+      ],
+      [
+        "background-color",
+        "var(--dfnpanel-target-bg)"
+      ],
+      [
+        "outline",
+        "5px solid var(--dfnpanel-target-outline)"
+      ],
+      [
+        "background",
+        "var(--ref-hint-bg)"
+      ],
+      [
+        "background",
+        "var(--selflink-bg)"
+      ]
+    ],
+    "computed_changes": {
+      "background-color": {
+        "changed_elements": 13,
+        "pairs": [
+          {
+            "before": "transparent",
+            "after": "gray",
+            "count": 10
+          },
+          {
+            "before": "transparent",
+            "after": "#EEE",
+            "count": 3
+          }
+        ],
+        "first_examples": [
+          [
+            456,
+            "a",
+            "transparent",
+            "gray"
+          ],
+          [
+            758,
+            "a",
+            "transparent",
+            "gray"
+          ],
+          [
+            769,
+            "a",
+            "transparent",
+            "gray"
+          ],
+          [
+            781,
+            "a",
+            "transparent",
+            "gray"
+          ],
+          [
+            823,
+            "a",
+            "transparent",
+            "gray"
+          ]
+        ]
+      },
+      "background-image": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "border-top-color": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "border-top-width": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "border-top-style": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "margin-top": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "padding-top": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      }
+    }
+  },
+  "test/bookmark/css-content-3.html": {
+    "variable_shorthands": [
+      [
+        "background",
+        "var(--dfnpanel-bg)"
+      ],
+      [
+        "background-color",
+        "var(--dfnpanel-target-bg)"
+      ],
+      [
+        "outline",
+        "5px solid var(--dfnpanel-target-outline)"
+      ],
+      [
+        "background",
+        "var(--ref-hint-bg)"
+      ],
+      [
+        "background",
+        "var(--selflink-bg)"
+      ],
+      [
+        "border-left",
+        ".5em solid var(--wpt-border)"
+      ],
+      [
+        "background",
+        "var(--wpt-bg)"
+      ]
+    ],
+    "computed_changes": {
+      "background-color": {
+        "changed_elements": 6,
+        "pairs": [
+          {
+            "before": "transparent",
+            "after": "hsl(0, 0%, 95%)",
+            "count": 6
+          }
+        ],
+        "first_examples": [
+          [
+            431,
+            "details",
+            "transparent",
+            "hsl(0, 0%, 95%)"
+          ],
+          [
+            511,
+            "details",
+            "transparent",
+            "hsl(0, 0%, 95%)"
+          ],
+          [
+            713,
+            "details",
+            "transparent",
+            "hsl(0, 0%, 95%)"
+          ],
+          [
+            1029,
+            "details",
+            "transparent",
+            "hsl(0, 0%, 95%)"
+          ],
+          [
+            1335,
+            "details",
+            "transparent",
+            "hsl(0, 0%, 95%)"
+          ]
+        ]
+      },
+      "background-image": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "border-top-color": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "border-top-width": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "border-top-style": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "margin-top": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "padding-top": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      }
+    }
+  },
+  "test/bookmark/css-gcpm-3.html": {
+    "variable_shorthands": [
+      [
+        "background",
+        "var(--dfnpanel-bg)"
+      ],
+      [
+        "background",
+        "var(--dfnpanel-bg)"
+      ],
+      [
+        "background",
+        "var(--selflink-bg)"
+      ]
+    ],
+    "computed_changes": {
+      "background-color": {
+        "changed_elements": 14,
+        "pairs": [
+          {
+            "before": "transparent",
+            "after": "gray",
+            "count": 14
+          }
+        ],
+        "first_examples": [
+          [
+            385,
+            "a",
+            "transparent",
+            "gray"
+          ],
+          [
+            387,
+            "a",
+            "transparent",
+            "gray"
+          ],
+          [
+            515,
+            "a",
+            "transparent",
+            "gray"
+          ],
+          [
+            517,
+            "a",
+            "transparent",
+            "gray"
+          ],
+          [
+            637,
+            "a",
+            "transparent",
+            "gray"
+          ]
+        ]
+      },
+      "background-image": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "border-top-color": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "border-top-width": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "border-top-style": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "margin-top": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "padding-top": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      }
+    }
+  },
+  "test/boxtree/css-display-3.html": {
+    "variable_shorthands": [
+      [
+        "background",
+        "var(--dfnpanel-bg)"
+      ],
+      [
+        "background-color",
+        "var(--dfnpanel-target-bg)"
+      ],
+      [
+        "outline",
+        "5px solid var(--dfnpanel-target-outline)"
+      ],
+      [
+        "background",
+        "var(--mdn-bg, #EEE)"
+      ],
+      [
+        "outline",
+        "var(--text, black) 1px solid"
+      ],
+      [
+        "background",
+        "var(--ref-hint-bg)"
+      ],
+      [
+        "background",
+        "var(--selflink-bg)"
+      ],
+      [
+        "border-left",
+        ".5em solid var(--wpt-border)"
+      ],
+      [
+        "background",
+        "var(--wpt-bg)"
+      ]
+    ],
+    "computed_changes": {
+      "background-color": {
+        "changed_elements": 6,
+        "pairs": [
+          {
+            "before": "transparent",
+            "after": "hsl(0, 0%, 95%)",
+            "count": 1
+          },
+          {
+            "before": "transparent",
+            "after": "#EEE",
+            "count": 5
+          }
+        ],
+        "first_examples": [
+          [
+            4419,
+            "details",
+            "transparent",
+            "hsl(0, 0%, 95%)"
+          ],
+          [
+            5361,
+            "details",
+            "transparent",
+            "#EEE"
+          ],
+          [
+            5416,
+            "details",
+            "transparent",
+            "#EEE"
+          ],
+          [
+            5471,
+            "details",
+            "transparent",
+            "#EEE"
+          ],
+          [
+            5526,
+            "details",
+            "transparent",
+            "#EEE"
+          ]
+        ]
+      },
+      "background-image": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "border-top-color": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "border-top-width": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "border-top-style": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "margin-top": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "padding-top": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      }
+    }
+  },
+  "test/clip/css-masking-1.html": {
+    "variable_shorthands": [
+      [
+        "background",
+        "var(--dfnpanel-bg)"
+      ],
+      [
+        "background",
+        "var(--selflink-bg)"
+      ],
+      [
+        "background",
+        "var(--borderedblock-bg, var(--def-bg))"
+      ]
+    ],
+    "computed_changes": {
+      "background-color": {
+        "changed_elements": 251,
+        "pairs": [
+          {
+            "before": "transparent",
+            "after": "gray",
+            "count": 3
+          },
+          {
+            "before": "transparent",
+            "after": "#ddd",
+            "count": 248
+          }
+        ],
+        "first_examples": [
+          [
+            504,
+            "a",
+            "transparent",
+            "gray"
+          ],
+          [
+            509,
+            "a",
+            "transparent",
+            "gray"
+          ],
+          [
+            1347,
+            "a",
+            "transparent",
+            "gray"
+          ],
+          [
+            4569,
+            "aside",
+            "transparent",
+            "#ddd"
+          ],
+          [
+            4575,
+            "aside",
+            "transparent",
+            "#ddd"
+          ]
+        ]
+      },
+      "background-image": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "border-top-color": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "border-top-width": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "border-top-style": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "margin-top": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "padding-top": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      }
+    }
+  },
+  "test/clip/css-shapes-1.html": {
+    "variable_shorthands": [
+      [
+        "background",
+        "var(--dfnpanel-bg)"
+      ],
+      [
+        "background-color",
+        "var(--dfnpanel-target-bg)"
+      ],
+      [
+        "outline",
+        "5px solid var(--dfnpanel-target-outline)"
+      ],
+      [
+        "background",
+        "var(--ref-hint-bg)"
+      ],
+      [
+        "background",
+        "var(--selflink-bg)"
+      ],
+      [
+        "border-left",
+        ".5em solid var(--wpt-border)"
+      ],
+      [
+        "background",
+        "var(--wpt-bg)"
+      ]
+    ],
+    "computed_changes": {
+      "background-color": {
+        "changed_elements": 17,
+        "pairs": [
+          {
+            "before": "transparent",
+            "after": "hsl(0, 0%, 95%)",
+            "count": 17
+          }
+        ],
+        "first_examples": [
+          [
+            558,
+            "details",
+            "transparent",
+            "hsl(0, 0%, 95%)"
+          ],
+          [
+            598,
+            "details",
+            "transparent",
+            "hsl(0, 0%, 95%)"
+          ],
+          [
+            648,
+            "details",
+            "transparent",
+            "hsl(0, 0%, 95%)"
+          ],
+          [
+            688,
+            "details",
+            "transparent",
+            "hsl(0, 0%, 95%)"
+          ],
+          [
+            726,
+            "details",
+            "transparent",
+            "hsl(0, 0%, 95%)"
+          ]
+        ]
+      },
+      "background-image": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "border-top-color": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "border-top-width": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "border-top-style": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "margin-top": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "padding-top": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      }
+    }
+  },
+  "test/counters/css-counter-styles-3.html": {
+    "variable_shorthands": [
+      [
+        "background",
+        "var(--dfnpanel-bg)"
+      ],
+      [
+        "background",
+        "var(--selflink-bg)"
+      ],
+      [
+        "background",
+        "var(--borderedblock-bg, var(--def-bg))"
+      ]
+    ],
+    "computed_changes": {
+      "background-color": {
+        "changed_elements": 153,
+        "pairs": [
+          {
+            "before": "transparent",
+            "after": "gray",
+            "count": 12
+          },
+          {
+            "before": "transparent",
+            "after": "#ddd",
+            "count": 141
+          }
+        ],
+        "first_examples": [
+          [
+            629,
+            "a",
+            "transparent",
+            "gray"
+          ],
+          [
+            660,
+            "a",
+            "transparent",
+            "gray"
+          ],
+          [
+            684,
+            "a",
+            "transparent",
+            "gray"
+          ],
+          [
+            692,
+            "a",
+            "transparent",
+            "gray"
+          ],
+          [
+            742,
+            "a",
+            "transparent",
+            "gray"
+          ]
+        ]
+      },
+      "background-image": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "border-top-color": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "border-top-width": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "border-top-style": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "margin-top": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "padding-top": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      }
+    }
+  },
+  "test/counters/css-lists-3-ed.html": {
+    "variable_shorthands": [
+      [
+        "background",
+        "var(--dfnpanel-bg)"
+      ],
+      [
+        "background-color",
+        "var(--dfnpanel-target-bg)"
+      ],
+      [
+        "outline",
+        "5px solid var(--dfnpanel-target-outline)"
+      ],
+      [
+        "background",
+        "var(--mdn-bg, #EEE)"
+      ],
+      [
+        "outline",
+        "var(--text, black) 1px solid"
+      ],
+      [
+        "background",
+        "var(--ref-hint-bg)"
+      ],
+      [
+        "background",
+        "var(--selflink-bg)"
+      ],
+      [
+        "background-color",
+        "var(--var-bg)"
+      ],
+      [
+        "border-left",
+        ".5em solid var(--wpt-border)"
+      ],
+      [
+        "background",
+        "var(--wpt-bg)"
+      ]
+    ],
+    "computed_changes": {
+      "background-color": {
+        "changed_elements": 9,
+        "pairs": [
+          {
+            "before": "transparent",
+            "after": "hsl(0, 0%, 95%)",
+            "count": 1
+          },
+          {
+            "before": "transparent",
+            "after": "#EEE",
+            "count": 8
+          }
+        ],
+        "first_examples": [
+          [
+            2424,
+            "details",
+            "transparent",
+            "hsl(0, 0%, 95%)"
+          ],
+          [
+            3185,
+            "details",
+            "transparent",
+            "#EEE"
+          ],
+          [
+            3240,
+            "details",
+            "transparent",
+            "#EEE"
+          ],
+          [
+            3295,
+            "details",
+            "transparent",
+            "#EEE"
+          ],
+          [
+            3348,
+            "details",
+            "transparent",
+            "#EEE"
+          ]
+        ]
+      },
+      "background-image": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "border-top-color": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "border-top-width": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "border-top-style": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "margin-top": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "padding-top": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      }
+    }
+  },
+  "test/counters/css-lists-3.html": {
+    "variable_shorthands": [
+      [
+        "background",
+        "var(--dfnpanel-bg)"
+      ],
+      [
+        "background",
+        "var(--selflink-bg)"
+      ]
+    ],
+    "computed_changes": {
+      "background-color": {
+        "changed_elements": 123,
+        "pairs": [
+          {
+            "before": "transparent",
+            "after": "gray",
+            "count": 8
+          },
+          {
+            "before": "transparent",
+            "after": "#ddd",
+            "count": 115
+          }
+        ],
+        "first_examples": [
+          [
+            746,
+            "a",
+            "transparent",
+            "gray"
+          ],
+          [
+            825,
+            "a",
+            "transparent",
+            "gray"
+          ],
+          [
+            844,
+            "a",
+            "transparent",
+            "gray"
+          ],
+          [
+            850,
+            "a",
+            "transparent",
+            "gray"
+          ],
+          [
+            1247,
+            "a",
+            "transparent",
+            "gray"
+          ]
+        ]
+      },
+      "background-image": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "border-top-color": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "border-top-width": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "border-top-style": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "margin-top": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "padding-top": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      }
+    }
+  },
+  "test/firstletter/css-pseudo-4.html": {
+    "variable_shorthands": [
+      [
+        "background",
+        "var(--dfnpanel-bg)"
+      ],
+      [
+        "background-color",
+        "var(--dfnpanel-target-bg)"
+      ],
+      [
+        "outline",
+        "5px solid var(--dfnpanel-target-outline)"
+      ],
+      [
+        "background",
+        "var(--borderedblock-bg, var(--def-bg))"
+      ],
+      [
+        "background-color",
+        "var(--railroad-bg)"
+      ],
+      [
+        "background",
+        "var(--ref-hint-bg)"
+      ],
+      [
+        "background",
+        "var(--selflink-bg)"
+      ],
+      [
+        "background-color",
+        "var(--var-bg)"
+      ],
+      [
+        "border-left",
+        ".5em solid var(--wpt-border)"
+      ],
+      [
+        "background",
+        "var(--wpt-bg)"
+      ]
+    ],
+    "computed_changes": {
+      "background-color": {
+        "changed_elements": 4,
+        "pairs": [
+          {
+            "before": "transparent",
+            "after": "#def",
+            "count": 3
+          },
+          {
+            "before": "transparent",
+            "after": "hsl(0, 0%, 95%)",
+            "count": 1
+          }
+        ],
+        "first_examples": [
+          [
+            4004,
+            "pre",
+            "transparent",
+            "#def"
+          ],
+          [
+            4119,
+            "pre",
+            "transparent",
+            "#def"
+          ],
+          [
+            4465,
+            "details",
+            "transparent",
+            "hsl(0, 0%, 95%)"
+          ],
+          [
+            5262,
+            "pre",
+            "transparent",
+            "#def"
+          ]
+        ]
+      },
+      "background-image": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "border-top-color": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "border-top-width": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "border-top-style": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "margin-top": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "padding-top": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      }
+    }
+  },
+  "test/flex/css-flexbox-1.html": {
+    "variable_shorthands": [
+      [
+        "background",
+        "var(--dfnpanel-bg)"
+      ],
+      [
+        "background-color",
+        "var(--dfnpanel-target-bg)"
+      ],
+      [
+        "outline",
+        "5px solid var(--dfnpanel-target-outline)"
+      ],
+      [
+        "background",
+        "var(--ref-hint-bg)"
+      ],
+      [
+        "background",
+        "var(--selflink-bg)"
+      ],
+      [
+        "border-left",
+        ".5em solid var(--wpt-border)"
+      ],
+      [
+        "background",
+        "var(--wpt-bg)"
+      ]
+    ],
+    "computed_changes": {
+      "background-color": {
+        "changed_elements": 71,
+        "pairs": [
+          {
+            "before": "transparent",
+            "after": "hsl(0, 0%, 95%)",
+            "count": 71
+          }
+        ],
+        "first_examples": [
+          [
+            762,
+            "details",
+            "transparent",
+            "hsl(0, 0%, 95%)"
+          ],
+          [
+            904,
+            "details",
+            "transparent",
+            "hsl(0, 0%, 95%)"
+          ],
+          [
+            936,
+            "details",
+            "transparent",
+            "hsl(0, 0%, 95%)"
+          ],
+          [
+            956,
+            "details",
+            "transparent",
+            "hsl(0, 0%, 95%)"
+          ],
+          [
+            1845,
+            "details",
+            "transparent",
+            "hsl(0, 0%, 95%)"
+          ]
+        ]
+      },
+      "background-image": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "border-top-color": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "border-top-width": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "border-top-style": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "margin-top": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "padding-top": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      }
+    }
+  },
+  "test/gradient/css-images-4.html": {
+    "variable_shorthands": [
+      [
+        "background",
+        "var(--caniuse-bg, #EEE)"
+      ],
+      [
+        "outline",
+        "var(--text, black) 1px solid"
+      ],
+      [
+        "background",
+        "var(--dfnpanel-bg)"
+      ],
+      [
+        "background-color",
+        "var(--dfnpanel-target-bg)"
+      ],
+      [
+        "outline",
+        "5px solid var(--dfnpanel-target-outline)"
+      ],
+      [
+        "background",
+        "var(--borderedblock-bg, var(--def-bg))"
+      ],
+      [
+        "background-color",
+        "var(--railroad-bg)"
+      ],
+      [
+        "background",
+        "var(--ref-hint-bg)"
+      ],
+      [
+        "background",
+        "var(--selflink-bg)"
+      ],
+      [
+        "background-color",
+        "var(--var-bg)"
+      ],
+      [
+        "border-left",
+        ".5em solid var(--wpt-border)"
+      ],
+      [
+        "background",
+        "var(--wpt-bg)"
+      ]
+    ],
+    "computed_changes": {
+      "background-color": {
+        "changed_elements": 18,
+        "pairs": [
+          {
+            "before": "transparent",
+            "after": "hsl(0, 0%, 95%)",
+            "count": 14
+          },
+          {
+            "before": "transparent",
+            "after": "#def",
+            "count": 2
+          },
+          {
+            "before": "transparent",
+            "after": "#EEE",
+            "count": 2
+          }
+        ],
+        "first_examples": [
+          [
+            670,
+            "details",
+            "transparent",
+            "hsl(0, 0%, 95%)"
+          ],
+          [
+            1077,
+            "details",
+            "transparent",
+            "hsl(0, 0%, 95%)"
+          ],
+          [
+            1346,
+            "details",
+            "transparent",
+            "hsl(0, 0%, 95%)"
+          ],
+          [
+            2075,
+            "pre",
+            "transparent",
+            "#def"
+          ],
+          [
+            2089,
+            "details",
+            "transparent",
+            "hsl(0, 0%, 95%)"
+          ]
+        ]
+      },
+      "background-image": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "border-top-color": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "border-top-width": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "border-top-style": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "margin-top": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "padding-top": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      }
+    }
+  },
+  "test/logical/css-logical-1.html": {
+    "variable_shorthands": [
+      [
+        "background",
+        "var(--dfnpanel-bg)"
+      ],
+      [
+        "background-color",
+        "var(--dfnpanel-target-bg)"
+      ],
+      [
+        "outline",
+        "5px solid var(--dfnpanel-target-outline)"
+      ],
+      [
+        "background",
+        "var(--mdn-bg, #EEE)"
+      ],
+      [
+        "outline",
+        "var(--text, black) 1px solid"
+      ],
+      [
+        "background",
+        "var(--ref-hint-bg)"
+      ],
+      [
+        "background",
+        "var(--selflink-bg)"
+      ],
+      [
+        "border-left",
+        ".5em solid var(--wpt-border)"
+      ],
+      [
+        "background",
+        "var(--wpt-bg)"
+      ]
+    ],
+    "computed_changes": {
+      "background-color": {
+        "changed_elements": 34,
+        "pairs": [
+          {
+            "before": "transparent",
+            "after": "hsl(0, 0%, 95%)",
+            "count": 1
+          },
+          {
+            "before": "transparent",
+            "after": "#EEE",
+            "count": 33
+          }
+        ],
+        "first_examples": [
+          [
+            2669,
+            "details",
+            "transparent",
+            "hsl(0, 0%, 95%)"
+          ],
+          [
+            3941,
+            "details",
+            "transparent",
+            "#EEE"
+          ],
+          [
+            4090,
+            "details",
+            "transparent",
+            "#EEE"
+          ],
+          [
+            4192,
+            "details",
+            "transparent",
+            "#EEE"
+          ],
+          [
+            4247,
+            "details",
+            "transparent",
+            "#EEE"
+          ]
+        ]
+      },
+      "background-image": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "border-top-color": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "border-top-width": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "border-top-style": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "margin-top": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "padding-top": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      }
+    }
+  },
+  "test/multicol/css-multicol-1.html": {
+    "variable_shorthands": [
+      [
+        "background",
+        "var(--dfnpanel-bg)"
+      ],
+      [
+        "background-color",
+        "var(--dfnpanel-target-bg)"
+      ],
+      [
+        "outline",
+        "5px solid var(--dfnpanel-target-outline)"
+      ],
+      [
+        "background",
+        "var(--ref-hint-bg)"
+      ],
+      [
+        "background",
+        "var(--selflink-bg)"
+      ],
+      [
+        "border-left",
+        ".5em solid var(--wpt-border)"
+      ],
+      [
+        "background",
+        "var(--wpt-bg)"
+      ]
+    ],
+    "computed_changes": {
+      "background-color": {
+        "changed_elements": 1,
+        "pairs": [
+          {
+            "before": "transparent",
+            "after": "hsl(0, 0%, 95%)",
+            "count": 1
+          }
+        ],
+        "first_examples": [
+          [
+            6023,
+            "details",
+            "transparent",
+            "hsl(0, 0%, 95%)"
+          ]
+        ]
+      },
+      "background-image": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "border-top-color": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "border-top-width": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "border-top-style": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "margin-top": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "padding-top": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      }
+    }
+  },
+  "test/pagebox/css-page-3.html": {
+    "variable_shorthands": [
+      [
+        "background",
+        "var(--dfnpanel-bg)"
+      ],
+      [
+        "background",
+        "var(--dfnpanel-bg)"
+      ],
+      [
+        "background",
+        "var(--selflink-bg)"
+      ]
+    ],
+    "computed_changes": {
+      "background-color": {
+        "changed_elements": 32,
+        "pairs": [
+          {
+            "before": "transparent",
+            "after": "gray",
+            "count": 32
+          }
+        ],
+        "first_examples": [
+          [
+            479,
+            "a",
+            "transparent",
+            "gray"
+          ],
+          [
+            486,
+            "a",
+            "transparent",
+            "gray"
+          ],
+          [
+            493,
+            "a",
+            "transparent",
+            "gray"
+          ],
+          [
+            497,
+            "a",
+            "transparent",
+            "gray"
+          ],
+          [
+            503,
+            "a",
+            "transparent",
+            "gray"
+          ]
+        ]
+      },
+      "background-image": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "border-top-color": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "border-top-width": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "border-top-style": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "margin-top": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "padding-top": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      }
+    }
+  },
+  "test/pagefloats/css-page-floats-3.html": {
+    "variable_shorthands": [
+      [
+        "background",
+        "var(--dfnpanel-bg)"
+      ],
+      [
+        "background-color",
+        "var(--dfnpanel-target-bg)"
+      ],
+      [
+        "outline",
+        "5px solid var(--dfnpanel-target-outline)"
+      ],
+      [
+        "background",
+        "var(--ref-hint-bg)"
+      ],
+      [
+        "background",
+        "var(--selflink-bg)"
+      ],
+      [
+        "border-left",
+        ".5em solid var(--wpt-border)"
+      ],
+      [
+        "background",
+        "var(--wpt-bg)"
+      ]
+    ],
+    "computed_changes": {
+      "background-color": {
+        "changed_elements": 1,
+        "pairs": [
+          {
+            "before": "transparent",
+            "after": "hsl(0, 0%, 95%)",
+            "count": 1
+          }
+        ],
+        "first_examples": [
+          [
+            1166,
+            "details",
+            "transparent",
+            "hsl(0, 0%, 95%)"
+          ]
+        ]
+      },
+      "background-image": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "border-top-color": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "border-top-width": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "border-top-style": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "margin-top": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "padding-top": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      }
+    }
+  },
+  "test/running/css-gcpm-3.html": {
+    "variable_shorthands": [
+      [
+        "background",
+        "var(--dfnpanel-bg)"
+      ],
+      [
+        "background",
+        "var(--dfnpanel-bg)"
+      ],
+      [
+        "background",
+        "var(--selflink-bg)"
+      ]
+    ],
+    "computed_changes": {
+      "background-color": {
+        "changed_elements": 14,
+        "pairs": [
+          {
+            "before": "transparent",
+            "after": "gray",
+            "count": 14
+          }
+        ],
+        "first_examples": [
+          [
+            385,
+            "a",
+            "transparent",
+            "gray"
+          ],
+          [
+            387,
+            "a",
+            "transparent",
+            "gray"
+          ],
+          [
+            515,
+            "a",
+            "transparent",
+            "gray"
+          ],
+          [
+            517,
+            "a",
+            "transparent",
+            "gray"
+          ],
+          [
+            637,
+            "a",
+            "transparent",
+            "gray"
+          ]
+        ]
+      },
+      "background-image": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "border-top-color": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "border-top-width": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "border-top-style": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "margin-top": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "padding-top": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      }
+    }
+  },
+  "test/selectors/selectors-4.html": {
+    "variable_shorthands": [
+      [
+        "background",
+        "var(--caniuse-bg, #EEE)"
+      ],
+      [
+        "outline",
+        "var(--text, black) 1px solid"
+      ],
+      [
+        "background",
+        "var(--dfnpanel-bg)"
+      ],
+      [
+        "background-color",
+        "var(--dfnpanel-target-bg)"
+      ],
+      [
+        "outline",
+        "5px solid var(--dfnpanel-target-outline)"
+      ],
+      [
+        "background",
+        "var(--mdn-bg, #EEE)"
+      ],
+      [
+        "outline",
+        "var(--text, black) 1px solid"
+      ],
+      [
+        "background",
+        "var(--ref-hint-bg)"
+      ],
+      [
+        "background",
+        "var(--selflink-bg)"
+      ],
+      [
+        "background-color",
+        "var(--var-bg)"
+      ],
+      [
+        "border-left",
+        ".5em solid var(--wpt-border)"
+      ],
+      [
+        "background",
+        "var(--wpt-bg)"
+      ]
+    ],
+    "computed_changes": {
+      "background-color": {
+        "changed_elements": 73,
+        "pairs": [
+          {
+            "before": "transparent",
+            "after": "hsl(0, 0%, 95%)",
+            "count": 1
+          },
+          {
+            "before": "transparent",
+            "after": "#EEE",
+            "count": 72
+          }
+        ],
+        "first_examples": [
+          [
+            9984,
+            "details",
+            "transparent",
+            "hsl(0, 0%, 95%)"
+          ],
+          [
+            11018,
+            "details",
+            "transparent",
+            "#EEE"
+          ],
+          [
+            11073,
+            "details",
+            "transparent",
+            "#EEE"
+          ],
+          [
+            11128,
+            "details",
+            "transparent",
+            "#EEE"
+          ],
+          [
+            11183,
+            "details",
+            "transparent",
+            "#EEE"
+          ]
+        ]
+      },
+      "background-image": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "border-top-color": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "border-top-width": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "border-top-style": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "margin-top": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "padding-top": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      }
+    }
+  },
+  "test/surface/compositing-1.html": {
+    "variable_shorthands": [
+      [
+        "background",
+        "var(--dfnpanel-bg)"
+      ],
+      [
+        "background-color",
+        "var(--dfnpanel-target-bg)"
+      ],
+      [
+        "outline",
+        "5px solid var(--dfnpanel-target-outline)"
+      ],
+      [
+        "background",
+        "var(--ref-hint-bg)"
+      ],
+      [
+        "background",
+        "var(--selflink-bg)"
+      ],
+      [
+        "border-left",
+        ".5em solid var(--wpt-border)"
+      ],
+      [
+        "background",
+        "var(--wpt-bg)"
+      ]
+    ],
+    "computed_changes": {
+      "background-color": {
+        "changed_elements": 7,
+        "pairs": [
+          {
+            "before": "transparent",
+            "after": "hsl(0, 0%, 95%)",
+            "count": 7
+          }
+        ],
+        "first_examples": [
+          [
+            653,
+            "details",
+            "transparent",
+            "hsl(0, 0%, 95%)"
+          ],
+          [
+            1105,
+            "details",
+            "transparent",
+            "hsl(0, 0%, 95%)"
+          ],
+          [
+            1204,
+            "details",
+            "transparent",
+            "hsl(0, 0%, 95%)"
+          ],
+          [
+            1329,
+            "details",
+            "transparent",
+            "hsl(0, 0%, 95%)"
+          ],
+          [
+            1542,
+            "details",
+            "transparent",
+            "hsl(0, 0%, 95%)"
+          ]
+        ]
+      },
+      "background-image": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "border-top-color": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "border-top-width": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "border-top-style": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "margin-top": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "padding-top": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      }
+    }
+  },
+  "test/transform/css-transforms-2.html": {
+    "variable_shorthands": [
+      [
+        "background",
+        "var(--dfnpanel-bg)"
+      ],
+      [
+        "background",
+        "var(--selflink-bg)"
+      ]
+    ],
+    "computed_changes": {
+      "background-color": {
+        "changed_elements": 115,
+        "pairs": [
+          {
+            "before": "transparent",
+            "after": "gray",
+            "count": 11
+          },
+          {
+            "before": "transparent",
+            "after": "#ddd",
+            "count": 104
+          }
+        ],
+        "first_examples": [
+          [
+            1075,
+            "a",
+            "transparent",
+            "gray"
+          ],
+          [
+            1077,
+            "a",
+            "transparent",
+            "gray"
+          ],
+          [
+            1404,
+            "a",
+            "transparent",
+            "gray"
+          ],
+          [
+            1491,
+            "a",
+            "transparent",
+            "gray"
+          ],
+          [
+            1500,
+            "a",
+            "transparent",
+            "gray"
+          ]
+        ]
+      },
+      "background-image": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "border-top-color": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "border-top-width": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "border-top-style": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "margin-top": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "padding-top": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      }
+    }
+  },
+  "test/wm/css-writing-modes-4.html": {
+    "variable_shorthands": [
+      [
+        "background",
+        "var(--borderedblock-bg, #eee)"
+      ],
+      [
+        "background",
+        "var(--dfnpanel-bg)"
+      ],
+      [
+        "background-color",
+        "var(--dfnpanel-target-bg)"
+      ],
+      [
+        "outline",
+        "5px solid var(--dfnpanel-target-outline)"
+      ],
+      [
+        "background",
+        "var(--mdn-bg, #EEE)"
+      ],
+      [
+        "outline",
+        "var(--text, black) 1px solid"
+      ],
+      [
+        "background",
+        "var(--ref-hint-bg)"
+      ],
+      [
+        "background",
+        "var(--selflink-bg)"
+      ],
+      [
+        "border-left",
+        ".5em solid var(--wpt-border)"
+      ],
+      [
+        "background",
+        "var(--wpt-bg)"
+      ]
+    ],
+    "computed_changes": {
+      "background-color": {
+        "changed_elements": 6,
+        "pairs": [
+          {
+            "before": "transparent",
+            "after": "hsl(0, 0%, 95%)",
+            "count": 1
+          },
+          {
+            "before": "transparent",
+            "after": "#EEE",
+            "count": 5
+          }
+        ],
+        "first_examples": [
+          [
+            3051,
+            "details",
+            "transparent",
+            "hsl(0, 0%, 95%)"
+          ],
+          [
+            4128,
+            "details",
+            "transparent",
+            "#EEE"
+          ],
+          [
+            4230,
+            "details",
+            "transparent",
+            "#EEE"
+          ],
+          [
+            4285,
+            "details",
+            "transparent",
+            "#EEE"
+          ],
+          [
+            4340,
+            "details",
+            "transparent",
+            "#EEE"
+          ]
+        ]
+      },
+      "background-image": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "border-top-color": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "border-top-width": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "border-top-style": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "margin-top": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "padding-top": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      }
+    }
+  },
+  "test/xref/css-content-3.html": {
+    "variable_shorthands": [
+      [
+        "background",
+        "var(--dfnpanel-bg)"
+      ],
+      [
+        "background-color",
+        "var(--dfnpanel-target-bg)"
+      ],
+      [
+        "outline",
+        "5px solid var(--dfnpanel-target-outline)"
+      ],
+      [
+        "background",
+        "var(--ref-hint-bg)"
+      ],
+      [
+        "background",
+        "var(--selflink-bg)"
+      ],
+      [
+        "border-left",
+        ".5em solid var(--wpt-border)"
+      ],
+      [
+        "background",
+        "var(--wpt-bg)"
+      ]
+    ],
+    "computed_changes": {
+      "background-color": {
+        "changed_elements": 6,
+        "pairs": [
+          {
+            "before": "transparent",
+            "after": "hsl(0, 0%, 95%)",
+            "count": 6
+          }
+        ],
+        "first_examples": [
+          [
+            431,
+            "details",
+            "transparent",
+            "hsl(0, 0%, 95%)"
+          ],
+          [
+            511,
+            "details",
+            "transparent",
+            "hsl(0, 0%, 95%)"
+          ],
+          [
+            713,
+            "details",
+            "transparent",
+            "hsl(0, 0%, 95%)"
+          ],
+          [
+            1029,
+            "details",
+            "transparent",
+            "hsl(0, 0%, 95%)"
+          ],
+          [
+            1335,
+            "details",
+            "transparent",
+            "hsl(0, 0%, 95%)"
+          ]
+        ]
+      },
+      "background-image": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "border-top-color": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "border-top-width": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "border-top-style": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "margin-top": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      },
+      "padding-top": {
+        "changed_elements": 0,
+        "pairs": [],
+        "first_examples": []
+      }
+    }
+  }
+}

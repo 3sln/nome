@@ -101,6 +101,11 @@ public static class Substitute {
         Csstokens.CssTokenize(toks, nome.Port.BytesBlob(src));
         return Values.CheckValue(nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.BytesBlob(src), toks, 0, nome.Port.CellsLen(toks), row);
     }
+    internal static int SuWide(int row, nome.Port.Bytes src) {
+        nome.Port.Cells toks = nome.Port.NewCells();
+        Csstokens.CssTokenize(toks, nome.Port.BytesBlob(src));
+        return Values.DeclWide(nome.Port.BytesBlob(src), toks, 0, nome.Port.CellsLen(toks), row);
+    }
     public static int SuRegisteredOk(nome.Port.Cells cnames, nome.Port.Cells ctext, int row, nome.Port.Bytes src) {
         // A registered custom property's own syntax asked about a value
         // (`registeredOk`): 1 for everything unregistered, the universal
@@ -125,6 +130,52 @@ public static class Substitute {
         nome.Port.CellsPush(info, at);
         nome.Port.CellsPush(info, row);
         return 1;
+    }
+    internal static int SuKinds(nome.Port.Cells toks, nome.Port.Cells kinds) {
+        int t = 0;
+        while (t < nome.Port.CellsLen(toks)) {
+            if (nome.Port.CellsAt(toks, t) != Csstokens.CtWhitespace()) {
+                nome.Port.CellsPush(kinds, nome.Port.CellsAt(toks, t));
+            }
+            t += 3;
+        }
+        return nome.Port.CellsLen(kinds);
+    }
+    public static int SuTokenAppend(nome.Port.Bytes @out, nome.Port.Bytes src, int from, int to) {
+        // Serialize token splices without inventing a token across the join.
+        int boundary = nome.Port.BytesLen(@out);
+        int separate = 0;
+        if ((boundary > 0) && (to > from)) {
+            nome.Port.Bytes candidate = nome.Port.NewBytes();
+            nome.Port.Cells toks = nome.Port.NewCells();
+            nome.Port.Cells expected = nome.Port.NewCells();
+            nome.Port.Cells joined = nome.Port.NewCells();
+            int t = 0;
+            Csstokens.CssTokenize(toks, nome.Port.BytesBlob(@out));
+            SuKinds(toks, expected);
+            nome.Port.CellsDrop(toks, 0);
+            Csstokens.CssTokenizeRange(toks, nome.Port.BytesBlob(src), from, to);
+            SuKinds(toks, expected);
+            SuAppend(candidate, @out);
+            SuCopy(candidate, src, from, to);
+            nome.Port.CellsDrop(toks, 0);
+            Csstokens.CssTokenize(toks, nome.Port.BytesBlob(candidate));
+            SuKinds(toks, joined);
+            if (nome.Port.CellsLen(expected) != nome.Port.CellsLen(joined)) {
+                separate = 1;
+            } else {
+                while (t < nome.Port.CellsLen(expected)) {
+                    if (nome.Port.CellsAt(expected, t) != nome.Port.CellsAt(joined, t)) {
+                        separate = 1;
+                    }
+                    t += 1;
+                }
+            }
+        }
+        if (separate == 1) {
+            nome.Port.BytesPush(@out, 32);
+        }
+        return SuCopy(@out, src, from, to);
     }
     public static int SuSubstitute(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells pstyle, int code, int el, nome.Port.Bytes src, int depth, nome.Port.Bytes @out) {
         // `src` with every `var()` replaced, into `out`: 1, or 0 when the
@@ -173,7 +224,7 @@ public static class Substitute {
                     }
                 }
             }
-            if ((ok == 0) || (SuBlank(rep) == 1)) {
+            if (ok == 0) {
                 int fb = Custom.VarFallback(toks, j, n);
                 // THE FALLBACK: the custom property is missing, or
                 // its value is the guaranteed-invalid one.
@@ -188,8 +239,8 @@ public static class Substitute {
             int curn = nome.Port.BytesLen(cur);
             nome.Port.BytesDrop(next, 0);
             SuCopy(next, cur, 0, from);
-            SuAppend(next, rep);
-            SuCopy(next, cur, to, curn);
+            SuTokenAppend(next, rep, 0, nome.Port.BytesLen(rep));
+            SuTokenAppend(next, cur, to, curn);
             nome.Port.BytesDrop(cur, 0);
             SuAppend(cur, next);
         }
@@ -248,10 +299,44 @@ public static class Substitute {
             return SuAnswer(info, at, r);
         }
         int ok = SuSubstitute(style, index, nodes, cnames, ctext, cdt, cdx, cdb, nome.Port.NewCells(), -1, at, raw, depth, @out);
+        int pendingTag = Cascadeloop.CwTextVar(cdx, cdb, Computed.SvAt(style, r, Computed.VfSheet()), Computed.SvAt(style, r, Computed.VfDecl()));
+        if (ok == 1) {
+            if (pendingTag >= 2) {
+                nome.Port.Bytes expanded = nome.Port.NewBytes();
+                ok = Pending.PsLonghand(@out, pendingTag - 2, row, expanded);
+                nome.Port.BytesDrop(@out, 0);
+                SuAppend(@out, expanded);
+            }
+        }
+        if (ok == 1) {
+            if (Custom.CpIsCustom(row) != 1) {
+                if (SuBlank(@out) == 1) {
+                    ok = 0;
+                }
+            }
+        }
         if (ok == 1) {
             if (Custom.CpIsCustom(row) != 1) {
                 if (SuCheckText(row, @out) == Values.VrInvalid()) {
                     ok = 0;
+                }
+            }
+        }
+        if (ok == 1) {
+            if (Custom.CpIsCustom(row) != 1) {
+                int wide = SuWide(row, @out);
+                if (wide == Values.WkInitial()) {
+                    return 0;
+                }
+                if (wide == Values.WkUnset()) {
+                    ok = 0;
+                }
+                if (wide == Values.WkInherit()) {
+                    int parent = Dom.NodeAt(nodes, at, Dom.NfParent());
+                    if (parent >= 0) {
+                        return SuValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, parent, row, depth + 1, @out, info);
+                    }
+                    return 0;
                 }
             }
         }
@@ -318,8 +403,35 @@ public static class Substitute {
         if (SuSubstitute(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pstyle, code, el, raw, depth, @out) == 0) {
             return SuInheritedInto(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, prop, depth, @out);
         }
+        int pendingTag = Cascadeloop.CwTextVar(cdx, cdb, Computed.SvAt(pstyle, r, Computed.VfSheet()), Computed.SvAt(pstyle, r, Computed.VfDecl()));
+        if (pendingTag >= 2) {
+            nome.Port.Bytes expanded = nome.Port.NewBytes();
+            int ok = Pending.PsLonghand(@out, pendingTag - 2, prop, expanded);
+            if (ok == 0) {
+                return SuInheritedInto(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, prop, depth, @out);
+            }
+            nome.Port.BytesDrop(@out, 0);
+            SuAppend(@out, expanded);
+        }
+        if (Custom.CpIsCustom(prop) != 1) {
+            if (SuBlank(@out) == 1) {
+                return SuInheritedInto(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, prop, depth, @out);
+            }
+        }
         if (Custom.CpIsCustom(prop) != 1) {
             if (SuCheckText(prop, @out) == Values.VrInvalid()) {
+                return SuInheritedInto(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, prop, depth, @out);
+            }
+        }
+        if (Custom.CpIsCustom(prop) != 1) {
+            int wide = SuWide(prop, @out);
+            if (wide == Values.WkInitial()) {
+                return SuInitialInto(cnames, ctext, prop, @out);
+            }
+            if (wide == Values.WkInherit()) {
+                return SuOuterValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, prop, depth, @out);
+            }
+            if (wide == Values.WkUnset()) {
                 return SuInheritedInto(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, prop, depth, @out);
             }
         }
@@ -578,7 +690,7 @@ public static class Substitute {
                 if (seen == 0) {
                     if (Custom.CpIsCustom(prop) != 1) {
                         if (Cascadeloop.CwTextLen(cdx, cdb, which, decl) > 0) {
-                            if ((Cascadeloop.CwTextVar(cdx, cdb, which, decl) == 1) || (Cascadeloop.CwTextUrl(cdx, cdb, which, decl) == 1)) {
+                            if ((Cascadeloop.CwTextVar(cdx, cdb, which, decl) > 0) || (Cascadeloop.CwTextUrl(cdx, cdb, which, decl) == 1)) {
                                 nome.Port.CellsPush(@out, prop);
                             }
                         }

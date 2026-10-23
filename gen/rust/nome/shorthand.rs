@@ -2,6 +2,7 @@
 // source: nome.shorthand
 
 use crate::nome::csstokens::*;
+use crate::nome::custom::*;
 use crate::nome::grammar::*;
 use crate::nome::propname::*;
 use crate::nome::props::*;
@@ -1476,6 +1477,19 @@ pub(crate) fn one_decl(mut rules: &mut crate::port::Cells, mut decls: &mut crate
     if from >= to {
         return spread_empty(rules, decls, d, prop, n);
     }
+    if var_at(b, toks, from, to) >= 0 {
+        let pending_name: i32 = decl_at(decls, d, df_name());
+        let pending_importance: i32 = decl_at(decls, d, df_important());
+        let mut pending_side: i32 = n - 1;
+        let mut pending_head: i32 = -1;
+        while pending_side >= 0 {
+            let pending_property: i32 = longhand_at(prop, pending_side);
+            pending_head = insert_decl(rules, decls, d, pending_name, from, to, pending_importance, pending_property);
+            pending_side -= 1;
+        }
+        drop_decl(rules, decls, d);
+        return pending_head;
+    }
     if prop == prop_border() {
         if decl_wide(b, toks, from, to, prop) >= 0 {
             let name_wide: i32 = decl_at(decls, d, df_name());
@@ -2249,6 +2263,9 @@ pub fn sh_expand(mut rules: &mut crate::port::Cells, mut decls: &mut crate::port
                     let mut reset_end: i32 = reset_empty;
                     if reset_empty < reset_limit {
                         if decl_wide(b, toks, reset_empty, reset_limit, reset_border) >= 0 {
+                            reset_end = reset_limit;
+                        }
+                        if var_at(b, toks, reset_empty, reset_limit) >= 0 {
                             reset_end = reset_limit;
                         }
                     }

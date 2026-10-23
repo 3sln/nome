@@ -1473,6 +1473,19 @@ public static class Shorthand {
         if (from >= to) {
             return SpreadEmpty(rules, decls, d, prop, n);
         }
+        if (Custom.VarAt(b, toks, from, to) >= 0) {
+            int pendingName = Sheet.DeclAt(decls, d, Sheet.DfName());
+            int pendingImportance = Sheet.DeclAt(decls, d, Sheet.DfImportant());
+            int pendingSide = n - 1;
+            int pendingHead = -1;
+            while (pendingSide >= 0) {
+                int pendingProperty = Propname.LonghandAt(prop, pendingSide);
+                pendingHead = Sheet.InsertDecl(rules, decls, d, pendingName, from, to, pendingImportance, pendingProperty);
+                pendingSide -= 1;
+            }
+            Sheet.DropDecl(rules, decls, d);
+            return pendingHead;
+        }
         if (prop == Props.PropBorder()) {
             if (Values.DeclWide(b, toks, from, to, prop) >= 0) {
                 int nameWide = Sheet.DeclAt(decls, d, Sheet.DfName());
@@ -2246,6 +2259,9 @@ public static class Shorthand {
                         int resetEnd = resetEmpty;
                         if (resetEmpty < resetLimit) {
                             if (Values.DeclWide(b, toks, resetEmpty, resetLimit, resetBorder) >= 0) {
+                                resetEnd = resetLimit;
+                            }
+                            if (Custom.VarAt(b, toks, resetEmpty, resetLimit) >= 0) {
                                 resetEnd = resetLimit;
                             }
                         }

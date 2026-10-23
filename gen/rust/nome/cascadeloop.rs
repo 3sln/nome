@@ -13,6 +13,7 @@ use crate::nome::imageset::*;
 use crate::nome::logical::*;
 use crate::nome::pagectx::*;
 use crate::nome::pagenames::*;
+use crate::nome::propname::*;
 use crate::nome::props::*;
 use crate::nome::round::*;
 use crate::nome::selectors::*;
@@ -401,6 +402,12 @@ pub fn cw_sheet_texts(mut cdt: &mut Vec<u8>, mut cdx: &mut crate::port::Cells, m
         let mut nu: i32 = 0;
         if var_at(&(one)[..], tq, 0, nt) >= 0 {
             hv = 1;
+            let pending_origin: i32 = property_of(b, toks, decl_at(decls, i, df_name()));
+            if pending_origin >= 0 {
+                if longhands_of(pending_origin) > 0 {
+                    hv = pending_origin + 2;
+                }
+            }
         }
         if url_ref(&(one)[..], tq, 0, nt) >= 0 {
             nu = 1;
@@ -455,7 +462,8 @@ pub fn cw_text_len(cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, w
     return crate::port::cells_at(cdx, ((crate::port::cells_at(cdb, which) + decl) * cw_fact_stride()) + 3);
 }
 pub fn cw_text_var(cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, which: i32, decl: i32) -> i32 {
-    // 1 when the declaration's text holds a `var()`.
+    // 0 absent, 1 ordinary var text, or 2 + original shorthand row
+    // for a pending-substitution longhand (Variables 1 3.2, D1167).
     return crate::port::cells_at(cdx, ((crate::port::cells_at(cdb, which) + decl) * cw_fact_stride()) + 4);
 }
 pub fn cw_text_url(cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, which: i32, decl: i32) -> i32 {

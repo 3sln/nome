@@ -1473,6 +1473,19 @@ public final class Shorthand {
         if (from >= to) {
             return spreadEmpty(rules, decls, d, prop, n);
         }
+        if (Custom.varAt(b, toks, from, to) >= 0) {
+            int pendingName = Sheet.declAt(decls, d, Sheet.dfName());
+            int pendingImportance = Sheet.declAt(decls, d, Sheet.dfImportant());
+            int pendingSide = n - 1;
+            int pendingHead = -1;
+            while (pendingSide >= 0) {
+                int pendingProperty = Propname.longhandAt(prop, pendingSide);
+                pendingHead = Sheet.insertDecl(rules, decls, d, pendingName, from, to, pendingImportance, pendingProperty);
+                pendingSide -= 1;
+            }
+            Sheet.dropDecl(rules, decls, d);
+            return pendingHead;
+        }
         if (prop == Props.propBorder()) {
             if (Values.declWide(b, toks, from, to, prop) >= 0) {
                 int nameWide = Sheet.declAt(decls, d, Sheet.dfName());
@@ -2246,6 +2259,9 @@ public final class Shorthand {
                         int resetEnd = resetEmpty;
                         if (resetEmpty < resetLimit) {
                             if (Values.declWide(b, toks, resetEmpty, resetLimit, resetBorder) >= 0) {
+                                resetEnd = resetLimit;
+                            }
+                            if (Custom.varAt(b, toks, resetEmpty, resetLimit) >= 0) {
                                 resetEnd = resetLimit;
                             }
                         }

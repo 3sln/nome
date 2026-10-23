@@ -1808,7 +1808,16 @@ That is three things, each with its reason:
    and out, and the wasm/C/pod bindings (§8).
 
 `var()` substitution, winner text and computed-text filling moved to kin
-in D1106. The remaining HK.6 work is constructing `style` attribute sheets;
+in D1106. D1167 preserves pending-substitution values on shorthand leaf
+longhands until after cascade selection. Kin substitutes the complete original
+value, validates the original shorthand grammar, then expands and reads each
+winning longhand; invalid values become unset without reviving earlier
+candidates. Border reset-only image properties and pseudo-elements follow the
+same rule. Substitution preserves token boundaries, and omitted components reset
+to their initial values. Valid empty custom values remain distinct from the
+guaranteed-invalid initial value; they do not select a fallback. See
+`docs/research/variables-shorthands.md`.
+The remaining HK.6 work is constructing `style` attribute sheets;
 §5.6 records the current boundary.
 
 Everything else is §5.1's -- reading a computed value and deciding what it

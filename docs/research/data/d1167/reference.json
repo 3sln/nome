@@ -1,0 +1,16 @@
+{
+  "prior_references_preserved": 49,
+  "prior_contracts_preserved": 49,
+  "manual_reference_unchanged": true,
+  "source_sha256": {
+    "kin/scripts/engine.go": "646c71f0d3300d6c5262f1438d7d2a725d195e2f33316cea9a5112c44bac8a84",
+    "kin/scripts/acceptance-chrome.mjs": "d4c78b3f3ad5a803423a40cd67345801683853e5a44758c03bb2b5e673528cc9",
+    "kin/scripts/variables-reference": "d6488321b2f3b6e4cb4963e45713549b572e72554b49bc80af5df4cc046ab557",
+    "test/acceptance/variablesinput/computed-reference.json": "2e8c47370ddbd5ab669d9f312fe54373f87d8007630d7bcd799dc86ee9ae7e6b",
+    "test/acceptance/variablesinput/values.html": "770c5fda4829a6b78a5eb75a10703c582a8f421140c0f5b2472cb55898e94f16",
+    "test/acceptance/variablesinput/tokens.html": "31baf2fd58c5d63386ea8faf9942e7087835f581ec09d24e6a5c356a5fed5a51",
+    "test/acceptance/variablesinput/boundary.html": "4b095c85f05c104540931fcee1c5d344dfaad9105af556fbd5a2ccc2da73be32",
+    "test/acceptance/variablesinput/x.svg": "907ad15690f7713189c0b38125d4fad42dff2f95c4a72f91f41931425189bfc5",
+    "test/acceptance/variables-dispatch.html": "24f6483038560e708d6d6bf3b5f859b7b20ac9c0a249d96b8fb26c802d6ae8c1"
+  }
+}

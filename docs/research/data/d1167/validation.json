@@ -1,0 +1,23 @@
+{
+  "base_commit": "755a8e0b7ed887e69a7c0f3071854701dd7c8f30",
+  "source_sha256": "1cd7441d1328ff9d24e310749d296b060bc30a94bdf6c0b03605c475bf0e17d8",
+  "engine": 1918,
+  "unit_per_host": 1170,
+  "unit_hosts": [
+    "go",
+    "rust",
+    "csharp"
+  ],
+  "green_precommit_gates": 54,
+  "final_assertion_red_mutants": 3,
+  "acceptance": 50,
+  "preserved_prior_acceptance": 49,
+  "pdf_inputs": 744,
+  "pdf_host_comparisons": 2976,
+  "unaffected_inputs": 722,
+  "intended_changes": 22,
+  "host_differences": 0,
+  "paired_smalldocs_rounds": 11,
+  "benchmark_entrypoints": 2,
+  "native_host_changes": []
+}

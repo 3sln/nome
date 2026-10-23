@@ -17,6 +17,7 @@ import (
 	"nome/pagectx"
 	"nome/pagenames"
 	"nome/port"
+	"nome/propname"
 	"nome/props"
 	"nome/round"
 	"nome/selectors"
@@ -424,6 +425,12 @@ func CwSheetTexts(cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, decls *port
 		var nu int32 = 0
 		if custom.VarAt(port.BytesBlob(one), tq, 0, nt) >= 0 {
 			hv = 1
+			var pendingOrigin int32 = propname.PropertyOf(b, toks, sheet.DeclAt(decls, i, sheet.DfName()))
+			if pendingOrigin >= 0 {
+				if propname.LonghandsOf(pendingOrigin) > 0 {
+					hv = pendingOrigin + 2
+				}
+			}
 		}
 		if sheet.UrlRef(port.BytesBlob(one), tq, 0, nt) >= 0 {
 			nu = 1
@@ -485,7 +492,8 @@ func CwTextLen(cdx *port.Cells, cdb *port.Cells, which int32, decl int32) int32 
 }
 
 func CwTextVar(cdx *port.Cells, cdb *port.Cells, which int32, decl int32) int32 {
-	// 1 when the declaration's text holds a `var()`.
+	// 0 absent, 1 ordinary var text, or 2 + original shorthand row
+	// for a pending-substitution longhand (Variables 1 3.2, D1167).
 	return port.CellsAt(cdx, ((port.CellsAt(cdb, which)+decl)*CwFactStride())+4)
 }
 

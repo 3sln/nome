@@ -798,6 +798,9 @@ public static class Values {
         // ONE NON-WHITESPACE TOKEN, AND ONLY ONE: `inherit red` is not a
         // wide keyword, it is an invalid declaration.
         if (from >= to) {
+            if (prop < -1) {
+                return -1;
+            }
             return WkInitial();
         }
         int i = from;

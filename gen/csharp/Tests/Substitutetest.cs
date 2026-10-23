@@ -127,7 +127,7 @@ public static class Substitutetest {
         StRow(style, decls, div, 6);
         Computed.SvIndex(style, index);
         Substitute.SuText(style, index, nodes, cnames, ctext, cdt, cdx, cdb, div, Props.PropBorderTopColor(), @out);
-        nome.Port.AssertEq(StSame(@out, nome.Port.TextBlob("olive")), 1, "a custom property whose value is nothing takes the fallback");
+        nome.Port.AssertEq(StSame(@out, nome.Port.TextBlob("currentcolor")), 1, "Variables 1: valid empty is not guaranteed-invalid; the empty color is unset");
         Computed.SvAdd(pstyle, p, Props.PropColor(), 2, 1, 0, 3, Values.WkInherit(), 100);
         Computed.SvAdd(pstyle, p, Props.PropBackgroundColor(), 2, 1, 0, 4, -1, 100);
         Substitute.SuPseudoValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pstyle, 26, p, Props.PropColor(), @out);
@@ -177,5 +177,32 @@ public static class Substitutetest {
         nome.Port.AssertEq(Substitute.SuUrlProps(style, cdt, cdx, cdb, plist), 2, "a url() and a var(), each once; red names nothing");
         nome.Port.AssertEq(nome.Port.CellsAt(plist, 0), Props.PropBackgroundImage(), "in the order met");
         nome.Port.AssertEq(nome.Port.CellsAt(plist, 1), Props.PropWidth(), "...");
+    }
+    [Xunit.Fact]
+    public static void TestTokenSplicesDoNotRetokenize() {
+        nome.Port.Bytes left = nome.Port.NewBytes();
+        nome.Port.Bytes right = nome.Port.NewBytes();
+        nome.Port.BytesPush(left, 49);
+        nome.Port.BytesPush(right, 37);
+        Substitute.SuTokenAppend(left, right, 0, 1);
+        nome.Port.AssertEq(StSame(left, nome.Port.TextBlob("1 %")), 1, "a number and percent delimiter stay distinct");
+        nome.Port.BytesDrop(left, 0);
+        nome.Port.BytesDrop(right, 0);
+        nome.Port.BytesPush(left, 47);
+        nome.Port.BytesPush(right, 42);
+        Substitute.SuTokenAppend(left, right, 0, 1);
+        nome.Port.AssertEq(StSame(left, nome.Port.TextBlob("/ *")), 1, "a splice cannot invent a comment");
+        nome.Port.BytesDrop(left, 0);
+        nome.Port.BytesDrop(right, 0);
+        nome.Port.BytesPush(left, 99);
+        nome.Port.BytesPush(left, 97);
+        nome.Port.BytesPush(left, 108);
+        nome.Port.BytesPush(left, 99);
+        nome.Port.BytesPush(left, 40);
+        nome.Port.BytesPush(right, 50);
+        nome.Port.BytesPush(right, 112);
+        nome.Port.BytesPush(right, 120);
+        Substitute.SuTokenAppend(left, right, 0, 3);
+        nome.Port.AssertEq(StSame(left, nome.Port.TextBlob("calc(2px")), 1, "nonmerging joins retain original bytes");
     }
 }

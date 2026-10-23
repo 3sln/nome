@@ -1,0 +1,41 @@
+#!/usr/bin/env python3
+"""D1167 additive Chrome reference and independent computed-value observations."""
+from pathlib import Path
+import argparse,copy,json,runpy,tempfile
+api=runpy.run_path(str(Path(__file__).with_name('acceptance')),run_name='variables_reference_api')
+p=argparse.ArgumentParser(description=__doc__);p.add_argument('--regenerate',action='store_true',required=True);p.parse_args()
+api['disk_check']();root=api['CORPUS'];manifest=json.loads((root/'manifest.json').read_text());api['lint'](manifest)
+doc=next(d for d in manifest['documents'] if d['id']=='variables-dispatch');reference=json.loads(api['REFERENCE'].read_text());prior=copy.deepcopy(reference['documents']);prior.pop(doc['id'],None)
+with tempfile.TemporaryDirectory(prefix='nome-variables-reference-') as temp:
+ work=Path(temp);server=api['FixtureServer'](['variablesinput/values.html','variablesinput/boundary.html','variablesinput/tokens.html']);browser=api['Chrome'](work,server.origin)
+ try:
+  assert browser.version=='Google Chrome 156.0.8078.48',browser.version
+  pdf=work/'chrome.pdf';browser.render(doc,pdf)
+  assert api['page_count'](pdf)==1
+  reference['documents'][doc['id']]=dict(source_chrome=browser.version,pages=api['page_count'](pdf),words=api['pdf_words'](pdf),rasters=api['raster'](pdf,work/'page',manifest['raster']),regions=api['regions'](pdf,work/'region',doc))
+  api['run'](['node','kin/scripts/acceptance-chrome.mjs',browser.endpoint,server.origin+'/variablesinput/values.html',work/'values.pdf','',work/'values.json'])
+  observations=json.loads((work/'values.json').read_text());byid={r['id']:r for r in observations}
+  assert [byid['v']['element'][p] for p in ['margin-top','margin-right','margin-bottom','margin-left']]==['1px','2px','3px','4px']
+  assert byid['v']['element']['border-top-color']=='rgb(0, 128, 128)'
+  assert byid['v']['element']['background-color']=='rgb(51, 102, 153)'
+  assert byid['bad']['element']['margin-top']=='0px' and byid['bad']['element']['border-top-style']=='none'
+  assert byid['v']['before']['margin-right']=='12px' and byid['v']['before']['border-top-color']=='rgb(0, 128, 128)'
+  api['run'](['node','kin/scripts/acceptance-chrome.mjs',browser.endpoint,server.origin+'/variablesinput/boundary.html',work/'boundary.pdf','',work/'boundary.json'])
+  boundary=json.loads((work/'boundary.json').read_text());bounds={r['id']:r for r in boundary}
+  assert bounds['w']['element']['margin-top']=='13px' and bounds['w']['before']['margin-right']=='17px'
+  assert bounds['w']['element']['border-image-source'].endswith('/variablesinput/x.svg\")')
+  assert bounds['adj']['element']['margin-top']=='1px' and bounds['adj']['element']['margin-right']=='2px'
+  assert bounds['unit']['element']['margin-top']=='0px' and bounds['over']['element']['margin-left']=='6px'
+  api['run'](['node','kin/scripts/acceptance-chrome.mjs',browser.endpoint,server.origin+'/variablesinput/tokens.html',work/'tokens.pdf','',work/'tokens.json'])
+  tokens=json.loads((work/'tokens.json').read_text());token_ids={r['id']:r for r in tokens}
+  assert token_ids['pct']['element']['margin-top']=='0px'
+  assert token_ids['fn']['element']['background-color']=='rgba(0, 0, 0, 0)'
+  assert token_ids['empty']['element']['margin-top']=='4px' and token_ids['empty']['element']['padding-top']=='5px'
+  assert token_ids['blank']['element']['margin-top']=='0px' and token_ids['blank']['element']['color']=='rgb(128, 0, 128)'
+  assert token_ids['comment']['element']['background-image']=='none'
+  (root/'variablesinput/computed-reference.json').write_text(json.dumps(dict(chrome=browser.version,observations=observations,boundary=boundary,tokens=tokens),indent=2)+'\n')
+  reference['fingerprints']=api['fingerprint']()
+  assert all(reference['documents'][key]==value for key,value in prior.items())
+  api['REFERENCE'].write_text(json.dumps(reference,ensure_ascii=False,sort_keys=True,separators=(',',':'))+'\n')
+  print('Appended variables-dispatch; preserved',len(prior),'earlier records;',browser.version)
+ finally:browser.close();server.close()

@@ -1,0 +1,15 @@
+    pending shorthand: boundary w border-image-source
+      want "url(x.svg)"
+      got  "none"
+    pending shorthand: boundary adj margin-top
+      want "1px"
+      got  "0"
+    pending shorthand: boundary adj margin-right
+      want "2px"
+      got  "0"
+    pending shorthand: boundary unit margin-top
+      want "0"
+      got  "12px"
+  engine: 25 of 29 (86.2%)
+exit status 1
+Error while executing task: engine

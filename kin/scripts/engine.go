@@ -77,6 +77,34 @@ func main() {
 		check("footnote cascade: call vertical align", fd.PseudoValue(fe, fn, "footnote-call", "vertical-align"), "super")
 	}
 
+
+	// D1167: CSS Variables 1 §3.2, pending substitution is a whole shorthand.
+	{
+		ve := nomeapi.New(nil)
+		vd := ve.Expand(`<style>body{color:green}#v{--c:teal;--bg:#336699;--a:1px 2px;--b:3px 4px;border:1px solid var(--c);background:var(--bg);margin:var(--a) var(--b);padding:var(--missing,var(--also,5px 6px));border-left-width:7px}#bad{margin:9px;margin:var(--absent);border:2px solid var(--wrong,12px);color:var(--none)}#n{--x:var(--y);--y:8px 10px;margin:var(--x)}#i{--a:inherit;margin:var(--a)}#v::before{--p:11px 12px;margin:var(--p);border:3px solid var(--c)}</style><body><div id=v></div><div id=bad></div><div id=n></div><div id=i></div></body>`)
+		for _, tc := range []struct{id,prop,want string}{
+			{"v","border-top-width","1px"},{"v","border-top-style","solid"},{"v","border-top-color","teal"},{"v","border-left-width","7px"},
+			{"v","background-color","#336699"},{"v","background-image","none"},
+			{"v","margin-top","1px"},{"v","margin-right","2px"},{"v","margin-bottom","3px"},{"v","margin-left","4px"},
+			{"v","padding-top","5px"},{"v","padding-right","6px"},
+			{"bad","margin-top","0"},{"bad","border-top-style","none"},{"bad","color","green"},
+			{"n","margin-top","8px"},{"n","margin-left","10px"},{"i","margin-top","0"},
+		}{check("pending shorthand: "+tc.id+" "+tc.prop,vd.Value(byID(vd,tc.id),tc.prop),tc.want)}
+		check("pending shorthand: pseudo margin",vd.PseudoValue(ve,byID(vd,"v"),"before","margin-right"),"12px")
+		check("pending shorthand: pseudo border",vd.PseudoValue(ve,byID(vd,"v"),"before","border-top-color"),"teal")
+		wd := ve.Expand(`<style>body{margin:13px 17px;color:green;border-image-source:url(x.svg)}#w{margin:var(--absent,inherit);border:var(--absent,inherit)}#w::before{margin:var(--absent,inherit)}#adj{--a:1px;--b:2px;margin:var(--a)var(--b)}#unit{--n:12;margin:7px;margin:var(--n)px}#over{--v:5px 6px;margin-top:99px;margin:var(--v)!important;margin-left:12px}</style><body><div id=w></div><div id=adj></div><div id=unit></div><div id=over></div></body>`)
+		for _, tc := range []struct{id,prop,want string}{
+			{"w","margin-top","13px"},{"w","margin-left","17px"},{"w","border-image-source","url(x.svg)"},
+			{"adj","margin-top","1px"},{"adj","margin-right","2px"},{"unit","margin-top","0"},
+			{"over","margin-top","5px"},{"over","margin-left","6px"},
+		}{check("pending shorthand: boundary "+tc.id+" "+tc.prop,wd.Value(byID(wd,tc.id),tc.prop),tc.want)}
+		check("pending shorthand: substituted inherit pseudo",wd.PseudoValue(ve,byID(wd,"w"),"before","margin-right"),"17px")
+		ed := ve.Expand(`<style>body{color:purple}#pct{--n:12;margin:var(--n)%}#fn{--f:rgb;background:var(--f)(10 20 30)}#empty{--e:;margin:var(--e,8px) 4px;padding:var(--missing,)5px}#blank{--e:;margin:var(--e,8px);color:var(--e,green)}#comment{--s:/;background-image:var(--s)*comment*/url(x.svg)}</style><body><div id=pct></div><div id=fn></div><div id=empty></div><div id=blank></div><div id=comment></div></body>`)
+		for _,tc:=range []struct{id,prop,want string}{
+			{"pct","margin-top","0"},{"fn","background-color","transparent"},{"empty","margin-top","4px"},{"empty","margin-right","4px"},{"empty","padding-top","5px"},{"blank","margin-top","0"},{"blank","color","purple"},{"comment","background-image","none"},
+		}{check("pending shorthand: token law "+tc.id+" "+tc.prop,ed.Value(byID(ed,tc.id),tc.prop),tc.want)}
+	}
+
 	// --- the shape SPEC 8 names
 	eng := nomeapi.New(nil)
 	d := eng.Expand(`<html><head><style>p{color:red}</style></head>` +

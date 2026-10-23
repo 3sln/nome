@@ -22,3 +22,5 @@ the reasoning and the sources a decision row has no room for.
   (a `Tm` per glyph, a 116-slot text table with 57 distinct answers, 4 cascade
   passes); a lean nome is ~2x Chrome on books, and is already ~10x on short
   documents. Also the two quadratic loops behind the 192-chapter slowdown.
+
+- [Variables in shorthands](variables-shorthands.md): pending longhands, computed-time validation and Chrome observations (D1167).

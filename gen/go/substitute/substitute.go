@@ -9,6 +9,7 @@ import (
 	"nome/csstokens"
 	"nome/custom"
 	"nome/dom"
+	"nome/pending"
 	"nome/port"
 	"nome/propname"
 	"nome/props"
@@ -121,6 +122,12 @@ func SuCheckText(row int32, src *port.Bytes) int32 {
 	return values.CheckValue(port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.BytesBlob(src), toks, 0, port.CellsLen(toks), row)
 }
 
+func suWide(row int32, src *port.Bytes) int32 {
+	var toks *port.Cells = port.NewCells()
+	csstokens.CssTokenize(toks, port.BytesBlob(src))
+	return values.DeclWide(port.BytesBlob(src), toks, 0, port.CellsLen(toks), row)
+}
+
 func SuRegisteredOk(cnames *port.Cells, ctext *port.Cells, row int32, src *port.Bytes) int32 {
 	// A registered custom property's own syntax asked about a value
 	// (`registeredOk`): 1 for everything unregistered, the universal
@@ -146,6 +153,54 @@ func suAnswer(info *port.Cells, at int32, row int32) int32 {
 	port.CellsPush(info, at)
 	port.CellsPush(info, row)
 	return 1
+}
+
+func suKinds(toks *port.Cells, kinds *port.Cells) int32 {
+	var t int32 = 0
+	for t < port.CellsLen(toks) {
+		if port.CellsAt(toks, t) != csstokens.CtWhitespace() {
+			port.CellsPush(kinds, port.CellsAt(toks, t))
+		}
+		t += 3
+	}
+	return port.CellsLen(kinds)
+}
+
+func SuTokenAppend(out *port.Bytes, src *port.Bytes, from int32, to int32) int32 {
+	// Serialize token splices without inventing a token across the join.
+	var boundary int32 = port.BytesLen(out)
+	var separate int32 = 0
+	if (boundary > 0) && (to > from) {
+		var candidate *port.Bytes = port.NewBytes()
+		var toks *port.Cells = port.NewCells()
+		var expected *port.Cells = port.NewCells()
+		var joined *port.Cells = port.NewCells()
+		var t int32 = 0
+		csstokens.CssTokenize(toks, port.BytesBlob(out))
+		suKinds(toks, expected)
+		port.CellsDrop(toks, 0)
+		csstokens.CssTokenizeRange(toks, port.BytesBlob(src), from, to)
+		suKinds(toks, expected)
+		SuAppend(candidate, out)
+		SuCopy(candidate, src, from, to)
+		port.CellsDrop(toks, 0)
+		csstokens.CssTokenize(toks, port.BytesBlob(candidate))
+		suKinds(toks, joined)
+		if port.CellsLen(expected) != port.CellsLen(joined) {
+			separate = 1
+		} else {
+			for t < port.CellsLen(expected) {
+				if port.CellsAt(expected, t) != port.CellsAt(joined, t) {
+					separate = 1
+				}
+				t += 1
+			}
+		}
+	}
+	if separate == 1 {
+		port.BytesPush(out, 32)
+	}
+	return SuCopy(out, src, from, to)
 }
 
 func SuSubstitute(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, pstyle *port.Cells, code int32, el int32, src *port.Bytes, depth int32, out *port.Bytes) int32 {
@@ -195,7 +250,7 @@ func SuSubstitute(style *port.Cells, index *port.Cells, nodes *port.Cells, cname
 				}
 			}
 		}
-		if (ok == 0) || (SuBlank(rep) == 1) {
+		if ok == 0 {
 			var fb int32 = custom.VarFallback(toks, j, n)
 			// THE FALLBACK: the custom property is missing, or
 			// its value is the guaranteed-invalid one.
@@ -210,8 +265,8 @@ func SuSubstitute(style *port.Cells, index *port.Cells, nodes *port.Cells, cname
 		var curn int32 = port.BytesLen(cur)
 		port.BytesDrop(next, 0)
 		SuCopy(next, cur, 0, from)
-		SuAppend(next, rep)
-		SuCopy(next, cur, to, curn)
+		SuTokenAppend(next, rep, 0, port.BytesLen(rep))
+		SuTokenAppend(next, cur, to, curn)
 		port.BytesDrop(cur, 0)
 		SuAppend(cur, next)
 	}
@@ -272,10 +327,44 @@ func SuValue(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *po
 		return suAnswer(info, at, r)
 	}
 	var ok int32 = SuSubstitute(style, index, nodes, cnames, ctext, cdt, cdx, cdb, port.NewCells(), -1, at, raw, depth, out)
+	var pendingTag int32 = cascadeloop.CwTextVar(cdx, cdb, computed.SvAt(style, r, computed.VfSheet()), computed.SvAt(style, r, computed.VfDecl()))
+	if ok == 1 {
+		if pendingTag >= 2 {
+			var expanded *port.Bytes = port.NewBytes()
+			ok = pending.PsLonghand(out, pendingTag-2, row, expanded)
+			port.BytesDrop(out, 0)
+			SuAppend(out, expanded)
+		}
+	}
+	if ok == 1 {
+		if custom.CpIsCustom(row) != 1 {
+			if SuBlank(out) == 1 {
+				ok = 0
+			}
+		}
+	}
 	if ok == 1 {
 		if custom.CpIsCustom(row) != 1 {
 			if SuCheckText(row, out) == values.VrInvalid() {
 				ok = 0
+			}
+		}
+	}
+	if ok == 1 {
+		if custom.CpIsCustom(row) != 1 {
+			var wide int32 = suWide(row, out)
+			if wide == values.WkInitial() {
+				return 0
+			}
+			if wide == values.WkUnset() {
+				ok = 0
+			}
+			if wide == values.WkInherit() {
+				var parent int32 = dom.NodeAt(nodes, at, dom.NfParent())
+				if parent >= 0 {
+					return SuValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, parent, row, depth+1, out, info)
+				}
+				return 0
 			}
 		}
 	}
@@ -347,8 +436,35 @@ func SuPseudoText(style *port.Cells, index *port.Cells, nodes *port.Cells, cname
 	if SuSubstitute(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pstyle, code, el, raw, depth, out) == 0 {
 		return SuInheritedInto(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, prop, depth, out)
 	}
+	var pendingTag int32 = cascadeloop.CwTextVar(cdx, cdb, computed.SvAt(pstyle, r, computed.VfSheet()), computed.SvAt(pstyle, r, computed.VfDecl()))
+	if pendingTag >= 2 {
+		var expanded *port.Bytes = port.NewBytes()
+		var ok int32 = pending.PsLonghand(out, pendingTag-2, prop, expanded)
+		if ok == 0 {
+			return SuInheritedInto(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, prop, depth, out)
+		}
+		port.BytesDrop(out, 0)
+		SuAppend(out, expanded)
+	}
+	if custom.CpIsCustom(prop) != 1 {
+		if SuBlank(out) == 1 {
+			return SuInheritedInto(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, prop, depth, out)
+		}
+	}
 	if custom.CpIsCustom(prop) != 1 {
 		if SuCheckText(prop, out) == values.VrInvalid() {
+			return SuInheritedInto(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, prop, depth, out)
+		}
+	}
+	if custom.CpIsCustom(prop) != 1 {
+		var wide int32 = suWide(prop, out)
+		if wide == values.WkInitial() {
+			return SuInitialInto(cnames, ctext, prop, out)
+		}
+		if wide == values.WkInherit() {
+			return SuOuterValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, prop, depth, out)
+		}
+		if wide == values.WkUnset() {
 			return SuInheritedInto(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, prop, depth, out)
 		}
 	}
@@ -613,7 +729,7 @@ func SuUrlProps(style *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.C
 			if seen == 0 {
 				if custom.CpIsCustom(prop) != 1 {
 					if cascadeloop.CwTextLen(cdx, cdb, which, decl) > 0 {
-						if (cascadeloop.CwTextVar(cdx, cdb, which, decl) == 1) || (cascadeloop.CwTextUrl(cdx, cdb, which, decl) == 1) {
+						if (cascadeloop.CwTextVar(cdx, cdb, which, decl) > 0) || (cascadeloop.CwTextUrl(cdx, cdb, which, decl) == 1) {
 							port.CellsPush(out, prop)
 						}
 					}

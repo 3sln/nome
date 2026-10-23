@@ -1,0 +1,21 @@
+    pending shorthand: token law pct margin-top
+      want "0"
+      got  "12%"
+    pending shorthand: token law fn background-color
+      want "transparent"
+      got  "rgb(10 20 30)"
+    pending shorthand: token law empty margin-top
+      want "4px"
+      got  "8px"
+    pending shorthand: token law blank margin-top
+      want "0"
+      got  "8px"
+    pending shorthand: token law blank color
+      want "purple"
+      got  "green"
+    pending shorthand: token law comment background-image
+      want "none"
+      got  "/*comment*/url(x.svg)"
+  engine: 2 of 8 (25.0%)
+exit status 1
+Error while executing task: engine

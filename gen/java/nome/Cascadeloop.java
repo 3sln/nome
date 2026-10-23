@@ -385,6 +385,12 @@ public final class Cascadeloop {
             int nu = 0;
             if (Custom.varAt(nome.Port.bytesBlob(one), tq, 0, nt) >= 0) {
                 hv = 1;
+                int pendingOrigin = Propname.propertyOf(b, toks, Sheet.declAt(decls, i, Sheet.dfName()));
+                if (pendingOrigin >= 0) {
+                    if (Propname.longhandsOf(pendingOrigin) > 0) {
+                        hv = pendingOrigin + 2;
+                    }
+                }
             }
             if (Sheet.urlRef(nome.Port.bytesBlob(one), tq, 0, nt) >= 0) {
                 nu = 1;
@@ -439,7 +445,8 @@ public final class Cascadeloop {
         return nome.Port.cellsAt(cdx, ((nome.Port.cellsAt(cdb, which) + decl) * cwFactStride()) + 3);
     }
     public static int cwTextVar(nome.Port.Cells cdx, nome.Port.Cells cdb, int which, int decl) {
-        // 1 when the declaration's text holds a `var()`.
+        // 0 absent, 1 ordinary var text, or 2 + original shorthand row
+        // for a pending-substitution longhand (Variables 1 3.2, D1167).
         return nome.Port.cellsAt(cdx, ((nome.Port.cellsAt(cdb, which) + decl) * cwFactStride()) + 4);
     }
     public static int cwTextUrl(nome.Port.Cells cdx, nome.Port.Cells cdb, int which, int decl) {

@@ -1,0 +1,10 @@
+{
+  "before": {
+    "go": "8d761f9d7de41280751228dc2aca280c6f7be6c32c5a9036741d626685bfa759",
+    "rust": "de8f84ce2243ea39b70b8a1438faafca1c23d694040bd5704132ad3c5fbb0295"
+  },
+  "after": {
+    "go": "7e98c7e14bd6eeb243066abac30cc5a45b058908a75bf74d9249f10a1ec216f2",
+    "rust": "cc5ca4ea0121e595747d72e874d8a19126a33d09a9628ac479ef38bd74f5823a"
+  }
+}

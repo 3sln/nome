@@ -5,6 +5,7 @@ package shorthand
 
 import (
 	"nome/csstokens"
+	"nome/custom"
 	"nome/grammar"
 	"nome/port"
 	"nome/propname"
@@ -1533,6 +1534,19 @@ func oneDecl(rules *port.Cells, decls *port.Cells, vals *port.Cells, toks *port.
 	if from >= to {
 		return spreadEmpty(rules, decls, d, prop, n)
 	}
+	if custom.VarAt(b, toks, from, to) >= 0 {
+		var pendingName int32 = sheet.DeclAt(decls, d, sheet.DfName())
+		var pendingImportance int32 = sheet.DeclAt(decls, d, sheet.DfImportant())
+		var pendingSide int32 = n - 1
+		var pendingHead int32 = -1
+		for pendingSide >= 0 {
+			var pendingProperty int32 = propname.LonghandAt(prop, pendingSide)
+			pendingHead = sheet.InsertDecl(rules, decls, d, pendingName, from, to, pendingImportance, pendingProperty)
+			pendingSide -= 1
+		}
+		sheet.DropDecl(rules, decls, d)
+		return pendingHead
+	}
 	if prop == props.PropBorder() {
 		if values.DeclWide(b, toks, from, to, prop) >= 0 {
 			var nameWide int32 = sheet.DeclAt(decls, d, sheet.DfName())
@@ -2316,6 +2330,9 @@ func ShExpand(rules *port.Cells, decls *port.Cells, vals *port.Cells, toks *port
 					var resetEnd int32 = resetEmpty
 					if resetEmpty < resetLimit {
 						if values.DeclWide(b, toks, resetEmpty, resetLimit, resetBorder) >= 0 {
+							resetEnd = resetLimit
+						}
+						if custom.VarAt(b, toks, resetEmpty, resetLimit) >= 0 {
 							resetEnd = resetLimit
 						}
 					}

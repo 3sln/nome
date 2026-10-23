@@ -800,6 +800,9 @@ pub fn decl_wide(b: &[u8], toks: &mut crate::port::Cells, from: i32, to: i32, pr
     // ONE NON-WHITESPACE TOKEN, AND ONLY ONE: `inherit red` is not a
     // wide keyword, it is an invalid declaration.
     if from >= to {
+        if prop < -1 {
+            return -1;
+        }
         return wk_initial();
     }
     let mut i: i32 = from;

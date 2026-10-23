@@ -1,0 +1,45 @@
+    pending shorthand: v border-top-width
+      want "1px"
+      got  "medium"
+    pending shorthand: v border-top-style
+      want "solid"
+      got  "none"
+    pending shorthand: v border-top-color
+      want "teal"
+      got  "currentcolor"
+    pending shorthand: v background-color
+      want "#336699"
+      got  "transparent"
+    pending shorthand: v margin-top
+      want "1px"
+      got  "0"
+    pending shorthand: v margin-right
+      want "2px"
+      got  "0"
+    pending shorthand: v margin-bottom
+      want "3px"
+      got  "0"
+    pending shorthand: v margin-left
+      want "4px"
+      got  "0"
+    pending shorthand: v padding-top
+      want "5px"
+      got  "0"
+    pending shorthand: v padding-right
+      want "6px"
+      got  "0"
+    pending shorthand: n margin-top
+      want "8px"
+      got  "0"
+    pending shorthand: n margin-left
+      want "10px"
+      got  "0"
+    pending shorthand: pseudo margin
+      want "12px"
+      got  "0"
+    pending shorthand: pseudo border
+      want "teal"
+      got  "currentcolor"
+  engine: 6 of 20 (30.0%)
+exit status 1
+Error while executing task: engine

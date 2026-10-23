@@ -565,8 +565,10 @@
   (comment "")
   (comment "ONE NON-WHITESPACE TOKEN, AND ONLY ONE: `inherit red` is not a")
   (comment "wide keyword, it is an invalid declaration.")
+  ;; Variables 1: an authored empty custom value is valid, not `initial`.
   (if (>= from to)
-    (return (wk-initial)))
+    (do (if (< prop -1) (return -1))
+        (return (wk-initial))))
   (let [^:mut ^I32 i from
         ^:mut ^I32 first -1
         ^:mut ^I32 count 0]

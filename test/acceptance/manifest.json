@@ -1678,6 +1678,70 @@
       ],
       "manual_reference": "manual/svg-masks.html",
       "oracle_gap": "svg-invalid-mask-references"
+    },
+    {
+      "id": "variables-dispatch",
+      "title": "Dispatch variables",
+      "category": "report",
+      "features": [
+        "var shorthand",
+        "nested fallback",
+        "multi value substitution",
+        "invalid at computed value"
+      ],
+      "required_text": [
+        "Dispatch variables",
+        "North depot",
+        "South depot",
+        "West depot",
+        "Fallback depot",
+        "All dispatch styles inspected."
+      ],
+      "identity": true,
+      "nome_pages": 1,
+      "page_footer": false,
+      "regions": [
+        {
+          "page": 1,
+          "x": 36,
+          "y": 84,
+          "width": 360,
+          "height": 120,
+          "dpi": 288,
+          "max_mae": 0.012,
+          "max_ink_diff": 0.08
+        },
+        {
+          "page": 1,
+          "x": 36,
+          "y": 248,
+          "width": 360,
+          "height": 120,
+          "dpi": 288,
+          "max_mae": 0.012,
+          "max_ink_diff": 0.08
+        },
+        {
+          "page": 1,
+          "x": 36,
+          "y": 412,
+          "width": 360,
+          "height": 120,
+          "dpi": 288,
+          "max_mae": 0.012,
+          "max_ink_diff": 0.08
+        },
+        {
+          "page": 1,
+          "x": 36,
+          "y": 576,
+          "width": 360,
+          "height": 120,
+          "dpi": 288,
+          "max_mae": 0.012,
+          "max_ink_diff": 0.08
+        }
+      ]
     }
   ],
   "oracle_gaps": {

@@ -1,0 +1,59 @@
+{
+  "schema": 1,
+  "mode": "verify",
+  "chrome": "Google Chrome 155.0.8059.85",
+  "raster": {
+    "dpi": 96,
+    "tile": 4,
+    "max_mae": 0.012,
+    "max_ink_diff": 0.15,
+    "max_size_delta_px": 1
+  },
+  "passed": 0,
+  "failed": 1,
+  "results": [
+    {
+      "id": "variables-dispatch",
+      "oracle_gap": null,
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.15,
+        "max_size_delta_px": 1
+      },
+      "failures": [
+        "raster",
+        "region colour/ink"
+      ],
+      "per_page": [
+        {
+          "mae": 0.08547716718266254,
+          "ink_diff": 0.9721636991044496
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": [
+        {
+          "mae": 0.26986929785631675,
+          "ink_diff": 0.999041418769423
+        },
+        {
+          "mae": 0.20022966257833724,
+          "ink_diff": 1.0281462607568095
+        },
+        {
+          "mae": 0.2903608824874257,
+          "ink_diff": 1.001964247504908
+        },
+        {
+          "mae": 0.21932623591274644,
+          "ink_diff": 1.0494937272958356
+        }
+      ]
+    }
+  ]
+}

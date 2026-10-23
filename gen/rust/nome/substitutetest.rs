@@ -133,7 +133,7 @@ fn test_an_invalid_substitution_inherits() {
     st_row(style, decls, div, 6);
     sv_index(style, index);
     su_text(style, index, nodes, cnames, ctext, cdt, cdx, cdb, div, prop_border_top_color(), out);
-    crate::port::assert_eq(st_same(out, &crate::port::text_blob("olive")[..]), 1, "a custom property whose value is nothing takes the fallback");
+    crate::port::assert_eq(st_same(out, &crate::port::text_blob("currentcolor")[..]), 1, "Variables 1: valid empty is not guaranteed-invalid; the empty color is unset");
     sv_add(pstyle, p, prop_color(), 2, 1, 0, 3, wk_inherit(), 100);
     sv_add(pstyle, p, prop_background_color(), 2, 1, 0, 4, -1, 100);
     su_pseudo_value(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pstyle, 26, p, prop_color(), out);
@@ -183,4 +183,31 @@ fn test_the_table_interns_and_the_urls() {
     crate::port::assert_eq(su_url_props(style, cdt, cdx, cdb, plist), 2, "a url() and a var(), each once; red names nothing");
     crate::port::assert_eq(crate::port::cells_at(plist, 0), prop_background_image(), "in the order met");
     crate::port::assert_eq(crate::port::cells_at(plist, 1), prop_width(), "...");
+}
+#[test]
+fn test_token_splices_do_not_retokenize() {
+    let left: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let right: &mut Vec<u8> = &mut Vec::<u8>::new();
+    crate::port::bytes_push(left, 49);
+    crate::port::bytes_push(right, 37);
+    su_token_append(left, right, 0, 1);
+    crate::port::assert_eq(st_same(left, &crate::port::text_blob("1 %")[..]), 1, "a number and percent delimiter stay distinct");
+    crate::port::bytes_drop(left, 0);
+    crate::port::bytes_drop(right, 0);
+    crate::port::bytes_push(left, 47);
+    crate::port::bytes_push(right, 42);
+    su_token_append(left, right, 0, 1);
+    crate::port::assert_eq(st_same(left, &crate::port::text_blob("/ *")[..]), 1, "a splice cannot invent a comment");
+    crate::port::bytes_drop(left, 0);
+    crate::port::bytes_drop(right, 0);
+    crate::port::bytes_push(left, 99);
+    crate::port::bytes_push(left, 97);
+    crate::port::bytes_push(left, 108);
+    crate::port::bytes_push(left, 99);
+    crate::port::bytes_push(left, 40);
+    crate::port::bytes_push(right, 50);
+    crate::port::bytes_push(right, 112);
+    crate::port::bytes_push(right, 120);
+    su_token_append(left, right, 0, 3);
+    crate::port::assert_eq(st_same(left, (&crate::port::text_blob("calc(2px")[..])), 1, "nonmerging joins retain original bytes");
 }

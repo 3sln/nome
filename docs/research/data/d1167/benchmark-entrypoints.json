@@ -1,0 +1,20 @@
+[
+  {
+    "command": [
+      "bb",
+      "bench-doc",
+      "12",
+      "3"
+    ],
+    "exit": 0,
+    "wall_seconds": 7.949181457981467
+  },
+  {
+    "command": [
+      "bench/path10x/smalldocs.sh",
+      "100"
+    ],
+    "exit": 0,
+    "wall_seconds": 126.81213883287273
+  }
+]

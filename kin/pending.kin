@@ -1,0 +1,63 @@
+;; D1167: re-use the stylesheet grammar and expander AFTER var substitution.
+(ns nome.pending
+  (:require [nome.lang :refer [I32 Blob Bytes Cells new-cells new-bytes bytes-push bytes-at bytes-len bytes-drop bytes-blob]]
+            [nome.port :refer [cells-at cells-set cells-len cells-drop]]
+            [nome.csstokens :refer [css-tokenize]]
+            [nome.propname :refer [initial-at initial-len initial-char]]
+            [nome.sheet :refer [build decl-at df-prop df-next df-value df-value-end rule-at rf-first-decl]]
+            [nome.values :refer [check-value vr-invalid]]
+            [nome.shorthand :refer [syn-byte-at syn-text-len sh-expand]]
+            [kin.lang :refer [defn return let set while if do comment + - < > <= >= == !=]]))
+
+(defn ^:pub ^I32 ps-longhand [^Bytes src ^I32 origin ^I32 prop ^:mut ^Bytes out]
+  (comment "1 and the extracted longhand, or 0 for invalid-at-computed-value-time.")
+  (let [^Bytes source (new-bytes) ^Cells toks (new-cells)
+        ^Cells rules (new-cells) ^Cells decls (new-cells)
+        ^:mut ^I32 i 0]
+    (css-tokenize toks (bytes-blob src))
+    (if (== (check-value (new-cells) (new-cells) (new-cells) (new-cells)
+                         (new-cells) (new-cells) (new-cells) (new-cells)
+                         (bytes-blob src) toks 0 (cells-len toks) origin) (vr-invalid))
+      (return 0))
+    ;; A private single declaration; the property row is supplied directly.
+    (bytes-push source 120) (bytes-push source 123) (bytes-push source 122) (bytes-push source 58)
+    (while (< i (bytes-len src))
+      (do (bytes-push source (bytes-at src i)) (set i (+ i 1))))
+    (bytes-push source 125)
+    (cells-drop toks 0)
+    (css-tokenize toks (bytes-blob source))
+    (set i 0)
+    (while (< i (syn-text-len 0))
+      (do (bytes-push source (syn-byte-at 0 i)) (set i (+ i 1))))
+    (let [^Blob b (bytes-blob source)]
+      (build rules decls (new-cells) (new-cells) (new-cells) (new-cells) b toks)
+      (if (< (cells-len decls) 1) (return 0))
+      (cells-set decls (df-prop) origin)
+      (sh-expand rules decls (new-cells) toks b (new-cells) (new-cells) (new-cells)
+                 (new-cells) (new-cells) (new-cells) (new-cells) (new-cells))
+      (let [^:mut ^I32 d (rule-at rules 1 (rf-first-decl))]
+        (while (>= d 0)
+          (do (if (== (decl-at decls d (df-prop)) prop)
+                (let [^I32 from (decl-at decls d (df-value))
+                      ^I32 to (decl-at decls d (df-value-end))
+                      ^:mut ^I32 prev -1 ^:mut ^I32 t from]
+                  (bytes-drop out 0)
+                  (while (< t to)
+                    (let [^I32 start (cells-at toks (+ t 1))
+                          ^I32 end (+ start (cells-at toks (+ t 2)))
+                          ^:mut ^I32 k start]
+                      (if (< (cells-at toks t) 25)
+                        (do (if (>= prev 0)
+                              (if (!= start prev) (bytes-push out 32)))
+                            (while (< k end)
+                              (do (bytes-push out (bytes-at source k)) (set k (+ k 1))))
+                            (set prev end)))
+                      (set t (+ t 3))))
+                  (if (== from to)
+                    (let [^:mut ^I32 initial-index 0 ^I32 initial-start (initial-at prop)]
+                      (while (< initial-index (initial-len prop))
+                        (do (bytes-push out (initial-char (+ initial-start initial-index)))
+                            (set initial-index (+ initial-index 1))))))
+                  (return 1)))
+              (set d (decl-at decls d (df-next)))))))
+    (return 0)))

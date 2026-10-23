@@ -1,0 +1,38 @@
+[
+  {
+    "name": "preserve-whole-value",
+    "file": "kin/shorthand.kin",
+    "mutation": [
+      "(if (>= (var-at b toks from to) 0)",
+      "(if (>= (var-at b toks from to) 2147483647)"
+    ],
+    "exit": 1,
+    "seconds": 44.88760008313693,
+    "log": "    pending shorthand: v border-top-width\n      want \"1px\"\n      got  \"medium\"\n    pending shorthand: v border-top-style\n      want \"solid\"\n      got  \"none\"\n    pending shorthand: v border-top-color\n      want \"teal\"\n      got  \"currentcolor\"\n    pending shorthand: v background-color\n      want \"#336699\"\n      got  \"transparent\"\n    pending shorthand: v margin-right\n      want \"2px\"\n      got  \"4px\"\n    pending shorthand: v margin-bottom\n      want \"3px\"\n      got  \"1px\"\n    pending shorthand: pseudo border\n      want \"teal\"\n      got  \"currentcolor\"\n    pending shorthand: boundary w border-image-source\n      want \"url(x.svg)\"\n      got  \"none\"\n  engine: 21 of 29 (72.4%)\nexit status 1\nError while executing task: engine\n",
+    "restored_sha256": "0818d82f6a607498703b3f517e94b041c6c13085bc004ce9e271ac548ecdc876"
+  },
+  {
+    "name": "origin-identity",
+    "file": "kin/substitute.kin",
+    "mutation": [
+      "(ps-longhand out (- pending-tag 2) row expanded)",
+      "(ps-longhand out (- pending-tag 1) row expanded)"
+    ],
+    "exit": 1,
+    "seconds": 44.99075925000943,
+    "log": "    pending shorthand: v border-top-width\n      want \"1px\"\n      got  \"medium\"\n    pending shorthand: v border-top-style\n      want \"solid\"\n      got  \"none\"\n    pending shorthand: v border-top-color\n      want \"teal\"\n      got  \"currentcolor\"\n    pending shorthand: v background-color\n      want \"#336699\"\n      got  \"transparent\"\n    pending shorthand: v margin-top\n      want \"1px\"\n      got  \"0\"\n    pending shorthand: v margin-right\n      want \"2px\"\n      got  \"0\"\n    pending shorthand: v margin-bottom\n      want \"3px\"\n      got  \"0\"\n    pending shorthand: v margin-left\n      want \"4px\"\n      got  \"0\"\n    pending shorthand: v padding-top\n      want \"5px\"\n      got  \"0\"\n    pending shorthand: v padding-right\n      want \"6px\"\n      got  \"0\"\n    pending shorthand: n margin-top\n      want \"8px\"\n      got  \"0\"\n    pending shorthand: n margin-left\n      want \"10px\"\n      got  \"0\"\n    pending shorthand: boundary w margin-top\n      want \"13px\"\n      got  \"0\"\n    pending shorthand: boundary w margin-left\n      want \"17px\"\n      got  \"0\"\n    pending shorthand: boundary w border-image-source\n      want \"url(x.svg)\"\n      got  \"none\"\n    pending shorthand: boundary adj margin-top\n      want \"1px\"\n      got  \"0\"\n    pending shorthand: boundary adj margin-right\n      want \"2px\"\n      got  \"0\"\n    pending shorthand: boundary over margin-top\n      want \"5px\"\n      got  \"0\"\n    pending shorthand: boundary over margin-left\n      want \"6px\"\n      got  \"0\"\n    pending shorthand: substituted inherit pseudo\n      want \"17px\"\n      got  \"0\"\n  engine: 9 of 29 (31.0%)\nexit status 1\nError while executing task: engine\n",
+    "restored_sha256": "c97781e916f20c05a181d9fcccbb378e85bc913b8b562b288832c792c663515e"
+  },
+  {
+    "name": "leaf-selection",
+    "file": "kin/pending.kin",
+    "mutation": [
+      "(== (decl-at decls d (df-prop)) prop)",
+      "(== (decl-at decls d (df-prop)) origin)"
+    ],
+    "exit": 1,
+    "seconds": 44.927262416807935,
+    "log": "    pending shorthand: v border-top-width\n      want \"1px\"\n      got  \"medium\"\n    pending shorthand: v border-top-style\n      want \"solid\"\n      got  \"none\"\n    pending shorthand: v border-top-color\n      want \"teal\"\n      got  \"currentcolor\"\n    pending shorthand: v background-color\n      want \"#336699\"\n      got  \"transparent\"\n    pending shorthand: v margin-top\n      want \"1px\"\n      got  \"0\"\n    pending shorthand: v margin-right\n      want \"2px\"\n      got  \"0\"\n    pending shorthand: v margin-bottom\n      want \"3px\"\n      got  \"0\"\n    pending shorthand: v margin-left\n      want \"4px\"\n      got  \"0\"\n    pending shorthand: v padding-top\n      want \"5px\"\n      got  \"0\"\n    pending shorthand: v padding-right\n      want \"6px\"\n      got  \"0\"\n    pending shorthand: n margin-top\n      want \"8px\"\n      got  \"0\"\n    pending shorthand: n margin-left\n      want \"10px\"\n      got  \"0\"\n    pending shorthand: pseudo margin\n      want \"12px\"\n      got  \"0\"\n    pending shorthand: pseudo border\n      want \"teal\"\n      got  \"currentcolor\"\n    pending shorthand: boundary w margin-top\n      want \"13px\"\n      got  \"0\"\n    pending shorthand: boundary w margin-left\n      want \"17px\"\n      got  \"0\"\n    pending shorthand: boundary w border-image-source\n      want \"url(x.svg)\"\n      got  \"none\"\n    pending shorthand: boundary adj margin-top\n      want \"1px\"\n      got  \"0\"\n    pending shorthand: boundary adj margin-right\n      want \"2px\"\n      got  \"0\"\n    pending shorthand: boundary over margin-top\n      want \"5px\"\n      got  \"0\"\n    pending shorthand: boundary over margin-left\n      want \"6px\"\n      got  \"0\"\n    pending shorthand: substituted inherit pseudo\n      want \"17px\"\n      got  \"0\"\n  engine: 7 of 29 (24.1%)\nexit status 1\nError while executing task: engine\n",
+    "restored_sha256": "2488f70339f44ca5aea4ebde1ed8a540e14bf698b45fcd4b03e592487681d0e2"
+  }
+]

@@ -28,14 +28,15 @@
 ;; in an output `Bytes`, and `info` gets the element the winning declaration
 ;; was written on (a relative length's context, D209) and the style row.
 (ns nome.substitute
-  (:require [nome.lang :refer [I32 Blob Bytes Cells new-cells new-bytes
+  (:require [nome.pending :refer [ps-longhand]]
+            [nome.lang :refer [I32 Blob Bytes Cells new-cells new-bytes
                               bytes-len bytes-at bytes-push bytes-drop
                               bytes-blob]]
             [nome.port :refer [cells-len cells-at cells-push cells-set
                                cells-drop]]
             [nome.dom :refer [node-at nf-parent node-count nf-kind nk-element nf-ns ns-mathml]]
             [nome.props :refer [prop-math-style prop-math-depth prop-text-transform prop-border-image-source prop-border-image-slice prop-border-image-width prop-border-image-outset prop-border-image-repeat]]
-            [nome.csstokens :refer [css-tokenize]]
+            [nome.csstokens :refer [css-tokenize css-tokenize-range ct-whitespace]]
             [nome.computed :refer [cv-specified sv-at sv-find vf-el vf-sheet
                                    vf-decl vf-prop vf-wide vf-overall
                                    sv-count]]
@@ -43,7 +44,7 @@
                                  nf-init-at nf-init-span cn-find
                                  cn-syntax-node var-at var-arg var-fallback
                                  var-fallback-end]]
-            [nome.values :refer [check-value check-node vr-invalid wk-initial
+            [nome.values :refer [check-value check-node decl-wide vr-invalid wk-initial
                                  wk-inherit wk-unset wk-revert
                                  wk-revert-layer]]
             [nome.propname :refer [inherits initial-at initial-len
@@ -150,6 +151,11 @@
                          (new-cells) (new-cells) (new-cells) (new-cells)
                          (bytes-blob src) toks 0 (cells-len toks) row))))
 
+(defn ^I32 su-wide [^I32 row ^Bytes src]
+  (let [^Cells toks (new-cells)]
+    (css-tokenize toks (bytes-blob src))
+    (return (decl-wide (bytes-blob src) toks 0 (cells-len toks) row))))
+
 (defn ^:pub ^I32 su-registered-ok [^Cells cnames ^Cells ctext ^I32 row
                                    ^Bytes src]
   (comment "A registered custom property's own syntax asked about a value")
@@ -177,6 +183,35 @@
   (return 1))
 
 ;; ------------------------------------------------------------ substitution
+
+(defn ^I32 su-kinds [^Cells toks ^:mut ^Cells kinds]
+  (let [^:mut ^I32 t 0]
+    (while (< t (cells-len toks))
+      (do (if (!= (cells-at toks t) (ct-whitespace)) (cells-push kinds (cells-at toks t)))
+          (set t (+ t 3))))
+    (return (cells-len kinds))))
+
+(defn ^:pub ^I32 su-token-append [^:mut ^Bytes out ^Bytes src ^I32 from ^I32 to]
+  (comment "Serialize token splices without inventing a token across the join.")
+  (let [^I32 boundary (bytes-len out) ^:mut ^I32 separate 0]
+    (if (and (> boundary 0) (> to from))
+      (let [^Bytes candidate (new-bytes) ^Cells toks (new-cells)
+            ^Cells expected (new-cells) ^Cells joined (new-cells) ^:mut ^I32 t 0]
+        (css-tokenize toks (bytes-blob out)) (su-kinds toks expected)
+        (cells-drop toks 0)
+        (css-tokenize-range toks (bytes-blob src) from to) (su-kinds toks expected)
+        (su-append candidate out) (su-copy candidate src from to)
+        (cells-drop toks 0)
+        (css-tokenize toks (bytes-blob candidate)) (su-kinds toks joined)
+        ;; Comments and URLs carry content spans, excluding delimiters, so
+        ;; compare complete token-kind sequences, not just their spans.
+        (if (!= (cells-len expected) (cells-len joined))
+          (set separate 1)
+          (while (< t (cells-len expected))
+            (do (if (!= (cells-at expected t) (cells-at joined t)) (set separate 1))
+                (set t (+ t 1)))))))
+    (if (== separate 1) (bytes-push out 32))
+    (return (su-copy out src from to))))
 
 (defn ^:pub ^I32 su-substitute [^Cells style ^Cells index ^Cells nodes
                                 ^Cells cnames ^Cells ctext ^Bytes cdt
@@ -227,7 +262,7 @@
                       (set ok (su-value style index nodes cnames ctext cdt cdx
                                         cdb el (cp-key i) (+ depth 1) rep
                                         info))))))
-              (if (or (== ok 0) (== (su-blank rep) 1))
+              (if (== ok 0)
                 (let [^I32 fb (var-fallback toks j n)]
                   (comment "THE FALLBACK: the custom property is missing, or")
                   (comment "its value is the guaranteed-invalid one.")
@@ -243,8 +278,8 @@
               (let [^I32 curn (bytes-len cur)]
                 (bytes-drop next 0)
                 (su-copy next cur 0 from)
-                (su-append next rep)
-                (su-copy next cur to curn)
+                (su-token-append next rep 0 (bytes-len rep))
+                (su-token-append next cur to curn)
                 (bytes-drop cur 0)
                 (su-append cur next))))))
     (return 0)))
@@ -306,10 +341,29 @@
             (return (su-answer info at r))))
       (let [^:mut ^I32 ok (su-substitute style index nodes cnames ctext cdt cdx
                                          cdb (new-cells) -1 at raw depth out)]
+        (let [^I32 pending-tag (cw-text-var cdx cdb (sv-at style r (vf-sheet)) (sv-at style r (vf-decl)))]
+          (if (== ok 1)
+            (if (>= pending-tag 2)
+              (let [^Bytes expanded (new-bytes)]
+                (set ok (ps-longhand out (- pending-tag 2) row expanded))
+                (bytes-drop out 0) (su-append out expanded)))))
+        (if (== ok 1)
+          (if (!= (cp-is-custom row) 1)
+            (if (== (su-blank out) 1) (set ok 0))))
         (if (== ok 1)
           (if (!= (cp-is-custom row) 1)
             (if (== (su-check-text row out) (vr-invalid))
               (set ok 0))))
+        (if (== ok 1)
+          (if (!= (cp-is-custom row) 1)
+            (let [^I32 wide (su-wide row out)]
+              (if (== wide (wk-initial)) (return 0))
+              (if (== wide (wk-unset)) (set ok 0))
+              (if (== wide (wk-inherit))
+                (let [^I32 parent (node-at nodes at (nf-parent))]
+                  (if (>= parent 0)
+                    (return (su-value style index nodes cnames ctext cdt cdx cdb parent row (+ depth 1) out info)))
+                  (return 0))))))
         (if (== ok 1)
           (if (== (su-registered-ok cnames ctext row out) 0)
             (set ok 0)))
@@ -389,10 +443,24 @@
             0)
       (return (su-inherited-into style index nodes cnames ctext cdt cdx cdb el
                                  prop depth out)))
+    (let [^I32 pending-tag (cw-text-var cdx cdb (sv-at pstyle r (vf-sheet)) (sv-at pstyle r (vf-decl)))]
+      (if (>= pending-tag 2)
+        (let [^Bytes expanded (new-bytes) ^I32 ok (ps-longhand out (- pending-tag 2) prop expanded)]
+          (if (== ok 0)
+            (return (su-inherited-into style index nodes cnames ctext cdt cdx cdb el prop depth out)))
+          (bytes-drop out 0) (su-append out expanded))))
+    (if (!= (cp-is-custom prop) 1)
+      (if (== (su-blank out) 1)
+        (return (su-inherited-into style index nodes cnames ctext cdt cdx cdb el prop depth out))))
     (if (!= (cp-is-custom prop) 1)
       (if (== (su-check-text prop out) (vr-invalid))
         (return (su-inherited-into style index nodes cnames ctext cdt cdx cdb el
                                    prop depth out))))
+    (if (!= (cp-is-custom prop) 1)
+      (let [^I32 wide (su-wide prop out)]
+        (if (== wide (wk-initial)) (return (su-initial-into cnames ctext prop out)))
+        (if (== wide (wk-inherit)) (return (su-outer-value style index nodes cnames ctext cdt cdx cdb el prop depth out)))
+        (if (== wide (wk-unset)) (return (su-inherited-into style index nodes cnames ctext cdt cdx cdb el prop depth out)))))
     (return 1)))
 
 (defn ^:pub ^I32 su-pseudo-resolve [^Cells style ^Cells index ^Cells nodes
@@ -601,7 +669,7 @@
               (if (== seen 0)
                 (if (!= (cp-is-custom prop) 1)
                   (if (> (cw-text-len cdx cdb which decl) 0)
-                    (if (or (== (cw-text-var cdx cdb which decl) 1)
+                    (if (or (> (cw-text-var cdx cdb which decl) 0)
                             (== (cw-text-url cdx cdb which decl) 1))
                       (cells-push out prop)))))))
           (set r (+ r 1))))

@@ -1,0 +1,23 @@
+{
+  "before": {
+    "go_sources": "a239348302602d31dfce3a5bf02bbeaa59e4e359b55c3b03d323a4d3c136374d",
+    "rust_sources": "abb5a03ea63c8ba2c256c93316bebec0e76d9dd411a4b7c8020a09d65c69fc9a",
+    "java_sources": "d4687637d8c0a5cc20a899646344fb036339127293fec19973c92eaf9aaeb6f3",
+    "driver-go": "de7e2edfde66caf76396ec50bb9a85ca0f56050e60c99f9d117d1f779fd7b291",
+    "driver-rust": "2f35a4f538ebbf5b7fc387c07701a804b40fec2c15978ed24d205418223b46d2",
+    "build/csbin/cs.dll": "2dcbe39ed0fa4b6c3177d47d91c8d7fb85edca794b4634592b17ee9695825281",
+    "build/javabin": "ac81d31c7cdf9e1132beca3fba29c57db2974cd5791a04aec2dac26a2ed2bd5e",
+    "build/cs": "b1bf8103fc06dda69420d126b3a68046ecd8ae706a57b2e0dc612820f6dee856"
+  },
+  "after": {
+    "go_sources": "ac8a6c63c3fd35d50c03dac58a227c5fff11d276bcd35a0876557e559d526f22",
+    "rust_sources": "40bbbe40609ad264066c1782fd33c21fe903fc520534c965729965ec8eba14a9",
+    "java_sources": "113684c8ca83e2ce283266ab68bf128f18d386105a2b373b3109ed63d5febdc2",
+    "driver-go": "12bf3c2e99dfe440aa84d5bf64c4753e0b33443654f332f4c35f6e9f60c502d9",
+    "driver-rust": "e91c46214aaf5109eb36bcbf7483825a25a7e35132d0bb98472cc241ec312c0e",
+    "build/csbin/cs.dll": "a35d5d8e6fa26793c7e2930dc9904c2ed48c7468381ffb7c25be9133c781b471",
+    "build/javabin": "6045cec039a35390fc056d92d9ac6bf0c4097f1b33373fbefc8665dc93348b3f",
+    "build/cs": "9ec17403793dfa8ced4f6f5e5455602e7885db1cf5eadd50be1bdde5c5eb17d5"
+  },
+  "base_commit": "755a8e0b7ed887e69a7c0f3071854701dd7c8f30"
+}

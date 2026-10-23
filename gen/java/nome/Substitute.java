@@ -101,6 +101,11 @@ public final class Substitute {
         Csstokens.cssTokenize(toks, nome.Port.bytesBlob(src));
         return Values.checkValue(nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.bytesBlob(src), toks, 0, nome.Port.cellsLen(toks), row);
     }
+    public static int suWide(int row, nome.Port.Bytes src) {
+        nome.Port.Cells toks = nome.Port.newCells();
+        Csstokens.cssTokenize(toks, nome.Port.bytesBlob(src));
+        return Values.declWide(nome.Port.bytesBlob(src), toks, 0, nome.Port.cellsLen(toks), row);
+    }
     public static int suRegisteredOk(nome.Port.Cells cnames, nome.Port.Cells ctext, int row, nome.Port.Bytes src) {
         // A registered custom property's own syntax asked about a value
         // (`registeredOk`): 1 for everything unregistered, the universal
@@ -125,6 +130,52 @@ public final class Substitute {
         nome.Port.cellsPush(info, at);
         nome.Port.cellsPush(info, row);
         return 1;
+    }
+    public static int suKinds(nome.Port.Cells toks, nome.Port.Cells kinds) {
+        int t = 0;
+        while (t < nome.Port.cellsLen(toks)) {
+            if (nome.Port.cellsAt(toks, t) != Csstokens.ctWhitespace()) {
+                nome.Port.cellsPush(kinds, nome.Port.cellsAt(toks, t));
+            }
+            t += 3;
+        }
+        return nome.Port.cellsLen(kinds);
+    }
+    public static int suTokenAppend(nome.Port.Bytes out, nome.Port.Bytes src, int from, int to) {
+        // Serialize token splices without inventing a token across the join.
+        int boundary = nome.Port.bytesLen(out);
+        int separate = 0;
+        if ((boundary > 0) && (to > from)) {
+            nome.Port.Bytes candidate = nome.Port.newBytes();
+            nome.Port.Cells toks = nome.Port.newCells();
+            nome.Port.Cells expected = nome.Port.newCells();
+            nome.Port.Cells joined = nome.Port.newCells();
+            int t = 0;
+            Csstokens.cssTokenize(toks, nome.Port.bytesBlob(out));
+            suKinds(toks, expected);
+            nome.Port.cellsDrop(toks, 0);
+            Csstokens.cssTokenizeRange(toks, nome.Port.bytesBlob(src), from, to);
+            suKinds(toks, expected);
+            suAppend(candidate, out);
+            suCopy(candidate, src, from, to);
+            nome.Port.cellsDrop(toks, 0);
+            Csstokens.cssTokenize(toks, nome.Port.bytesBlob(candidate));
+            suKinds(toks, joined);
+            if (nome.Port.cellsLen(expected) != nome.Port.cellsLen(joined)) {
+                separate = 1;
+            } else {
+                while (t < nome.Port.cellsLen(expected)) {
+                    if (nome.Port.cellsAt(expected, t) != nome.Port.cellsAt(joined, t)) {
+                        separate = 1;
+                    }
+                    t += 1;
+                }
+            }
+        }
+        if (separate == 1) {
+            nome.Port.bytesPush(out, 32);
+        }
+        return suCopy(out, src, from, to);
     }
     public static int suSubstitute(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells pstyle, int code, int el, nome.Port.Bytes src, int depth, nome.Port.Bytes out) {
         // `src` with every `var()` replaced, into `out`: 1, or 0 when the
@@ -173,7 +224,7 @@ public final class Substitute {
                     }
                 }
             }
-            if ((ok == 0) || (suBlank(rep) == 1)) {
+            if (ok == 0) {
                 int fb = Custom.varFallback(toks, j, n);
                 // THE FALLBACK: the custom property is missing, or
                 // its value is the guaranteed-invalid one.
@@ -188,8 +239,8 @@ public final class Substitute {
             int curn = nome.Port.bytesLen(cur);
             nome.Port.bytesDrop(next, 0);
             suCopy(next, cur, 0, from);
-            suAppend(next, rep);
-            suCopy(next, cur, to, curn);
+            suTokenAppend(next, rep, 0, nome.Port.bytesLen(rep));
+            suTokenAppend(next, cur, to, curn);
             nome.Port.bytesDrop(cur, 0);
             suAppend(cur, next);
         }
@@ -248,10 +299,44 @@ public final class Substitute {
             return suAnswer(info, at, r);
         }
         int ok = suSubstitute(style, index, nodes, cnames, ctext, cdt, cdx, cdb, nome.Port.newCells(), -1, at, raw, depth, out);
+        int pendingTag = Cascadeloop.cwTextVar(cdx, cdb, Computed.svAt(style, r, Computed.vfSheet()), Computed.svAt(style, r, Computed.vfDecl()));
+        if (ok == 1) {
+            if (pendingTag >= 2) {
+                nome.Port.Bytes expanded = nome.Port.newBytes();
+                ok = Pending.psLonghand(out, pendingTag - 2, row, expanded);
+                nome.Port.bytesDrop(out, 0);
+                suAppend(out, expanded);
+            }
+        }
+        if (ok == 1) {
+            if (Custom.cpIsCustom(row) != 1) {
+                if (suBlank(out) == 1) {
+                    ok = 0;
+                }
+            }
+        }
         if (ok == 1) {
             if (Custom.cpIsCustom(row) != 1) {
                 if (suCheckText(row, out) == Values.vrInvalid()) {
                     ok = 0;
+                }
+            }
+        }
+        if (ok == 1) {
+            if (Custom.cpIsCustom(row) != 1) {
+                int wide = suWide(row, out);
+                if (wide == Values.wkInitial()) {
+                    return 0;
+                }
+                if (wide == Values.wkUnset()) {
+                    ok = 0;
+                }
+                if (wide == Values.wkInherit()) {
+                    int parent = Dom.nodeAt(nodes, at, Dom.nfParent());
+                    if (parent >= 0) {
+                        return suValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, parent, row, depth + 1, out, info);
+                    }
+                    return 0;
                 }
             }
         }
@@ -318,8 +403,35 @@ public final class Substitute {
         if (suSubstitute(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pstyle, code, el, raw, depth, out) == 0) {
             return suInheritedInto(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, prop, depth, out);
         }
+        int pendingTag = Cascadeloop.cwTextVar(cdx, cdb, Computed.svAt(pstyle, r, Computed.vfSheet()), Computed.svAt(pstyle, r, Computed.vfDecl()));
+        if (pendingTag >= 2) {
+            nome.Port.Bytes expanded = nome.Port.newBytes();
+            int ok = Pending.psLonghand(out, pendingTag - 2, prop, expanded);
+            if (ok == 0) {
+                return suInheritedInto(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, prop, depth, out);
+            }
+            nome.Port.bytesDrop(out, 0);
+            suAppend(out, expanded);
+        }
+        if (Custom.cpIsCustom(prop) != 1) {
+            if (suBlank(out) == 1) {
+                return suInheritedInto(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, prop, depth, out);
+            }
+        }
         if (Custom.cpIsCustom(prop) != 1) {
             if (suCheckText(prop, out) == Values.vrInvalid()) {
+                return suInheritedInto(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, prop, depth, out);
+            }
+        }
+        if (Custom.cpIsCustom(prop) != 1) {
+            int wide = suWide(prop, out);
+            if (wide == Values.wkInitial()) {
+                return suInitialInto(cnames, ctext, prop, out);
+            }
+            if (wide == Values.wkInherit()) {
+                return suOuterValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, prop, depth, out);
+            }
+            if (wide == Values.wkUnset()) {
                 return suInheritedInto(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, prop, depth, out);
             }
         }
@@ -578,7 +690,7 @@ public final class Substitute {
                 if (seen == 0) {
                     if (Custom.cpIsCustom(prop) != 1) {
                         if (Cascadeloop.cwTextLen(cdx, cdb, which, decl) > 0) {
-                            if ((Cascadeloop.cwTextVar(cdx, cdb, which, decl) == 1) || (Cascadeloop.cwTextUrl(cdx, cdb, which, decl) == 1)) {
+                            if ((Cascadeloop.cwTextVar(cdx, cdb, which, decl) > 0) || (Cascadeloop.cwTextUrl(cdx, cdb, which, decl) == 1)) {
                                 nome.Port.cellsPush(out, prop);
                             }
                         }

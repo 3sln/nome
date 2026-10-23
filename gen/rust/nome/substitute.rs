@@ -6,6 +6,7 @@ use crate::nome::computed::*;
 use crate::nome::csstokens::*;
 use crate::nome::custom::*;
 use crate::nome::dom::*;
+use crate::nome::pending::*;
 use crate::nome::propname::*;
 use crate::nome::props::*;
 use crate::nome::styleshare::*;
@@ -108,6 +109,11 @@ pub fn su_check_text(row: i32, src: &mut Vec<u8>) -> i32 {
     css_tokenize(toks, &(src)[..]);
     return check_value(&mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &(src)[..], toks, 0, crate::port::cells_len(toks), row);
 }
+pub(crate) fn su_wide(row: i32, src: &mut Vec<u8>) -> i32 {
+    let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    css_tokenize(toks, &(src)[..]);
+    return decl_wide(&(src)[..], toks, 0, crate::port::cells_len(toks), row);
+}
 pub fn su_registered_ok(cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, row: i32, src: &mut Vec<u8>) -> i32 {
     // A registered custom property's own syntax asked about a value
     // (`registeredOk`): 1 for everything unregistered, the universal
@@ -132,6 +138,52 @@ pub(crate) fn su_answer(mut info: &mut crate::port::Cells, at: i32, row: i32) ->
     crate::port::cells_push(info, at);
     crate::port::cells_push(info, row);
     return 1;
+}
+pub(crate) fn su_kinds(toks: &mut crate::port::Cells, mut kinds: &mut crate::port::Cells) -> i32 {
+    let mut t: i32 = 0;
+    while t < crate::port::cells_len(toks) {
+        if crate::port::cells_at(toks, t) != ct_whitespace() {
+            crate::port::cells_push(kinds, crate::port::cells_at(toks, t));
+        }
+        t += 3;
+    }
+    return crate::port::cells_len(kinds);
+}
+pub fn su_token_append(mut out: &mut Vec<u8>, src: &mut Vec<u8>, from: i32, to: i32) -> i32 {
+    // Serialize token splices without inventing a token across the join.
+    let boundary: i32 = (out).len() as i32;
+    let mut separate: i32 = 0;
+    if (boundary > 0) && (to > from) {
+        let candidate: &mut Vec<u8> = &mut Vec::<u8>::new();
+        let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let expected: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let joined: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let mut t: i32 = 0;
+        css_tokenize(toks, &(out)[..]);
+        su_kinds(toks, expected);
+        crate::port::cells_drop(toks, 0);
+        css_tokenize_range(toks, &(src)[..], from, to);
+        su_kinds(toks, expected);
+        su_append(candidate, out);
+        su_copy(candidate, src, from, to);
+        crate::port::cells_drop(toks, 0);
+        css_tokenize(toks, &(candidate)[..]);
+        su_kinds(toks, joined);
+        if crate::port::cells_len(expected) != crate::port::cells_len(joined) {
+            separate = 1;
+        } else {
+            while t < crate::port::cells_len(expected) {
+                if crate::port::cells_at(expected, t) != crate::port::cells_at(joined, t) {
+                    separate = 1;
+                }
+                t += 1;
+            }
+        }
+    }
+    if separate == 1 {
+        crate::port::bytes_push(out, 32);
+    }
+    return su_copy(out, src, from, to);
 }
 pub fn su_substitute(style: &mut crate::port::Cells, index: &mut crate::port::Cells, nodes: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, pstyle: &mut crate::port::Cells, code: i32, el: i32, src: &mut Vec<u8>, depth: i32, mut out: &mut Vec<u8>) -> i32 {
     // `src` with every `var()` replaced, into `out`: 1, or 0 when the
@@ -180,7 +232,7 @@ pub fn su_substitute(style: &mut crate::port::Cells, index: &mut crate::port::Ce
                 }
             }
         }
-        if (ok == 0) || (su_blank(rep) == 1) {
+        if ok == 0 {
             let fb: i32 = var_fallback(toks, j, n);
             // THE FALLBACK: the custom property is missing, or
             // its value is the guaranteed-invalid one.
@@ -195,8 +247,8 @@ pub fn su_substitute(style: &mut crate::port::Cells, index: &mut crate::port::Ce
         let curn: i32 = (cur).len() as i32;
         crate::port::bytes_drop(next, 0);
         su_copy(next, cur, 0, from);
-        su_append(next, rep);
-        su_copy(next, cur, to, curn);
+        su_token_append(next, rep, 0, (rep).len() as i32);
+        su_token_append(next, cur, to, curn);
         crate::port::bytes_drop(cur, 0);
         su_append(cur, next);
     }
@@ -255,10 +307,44 @@ pub fn su_value(style: &mut crate::port::Cells, index: &mut crate::port::Cells, 
         return su_answer(info, at, r);
     }
     let mut ok: i32 = su_substitute(style, index, nodes, cnames, ctext, cdt, cdx, cdb, &mut crate::port::Cells::new(), -1, at, raw, depth, out);
+    let pending_tag: i32 = cw_text_var(cdx, cdb, sv_at(style, r, vf_sheet()), sv_at(style, r, vf_decl()));
+    if ok == 1 {
+        if pending_tag >= 2 {
+            let expanded: &mut Vec<u8> = &mut Vec::<u8>::new();
+            ok = ps_longhand(out, pending_tag - 2, row, expanded);
+            crate::port::bytes_drop(out, 0);
+            su_append(out, expanded);
+        }
+    }
+    if ok == 1 {
+        if cp_is_custom(row) != 1 {
+            if su_blank(out) == 1 {
+                ok = 0;
+            }
+        }
+    }
     if ok == 1 {
         if cp_is_custom(row) != 1 {
             if su_check_text(row, out) == vr_invalid() {
                 ok = 0;
+            }
+        }
+    }
+    if ok == 1 {
+        if cp_is_custom(row) != 1 {
+            let wide: i32 = su_wide(row, out);
+            if wide == wk_initial() {
+                return 0;
+            }
+            if wide == wk_unset() {
+                ok = 0;
+            }
+            if wide == wk_inherit() {
+                let parent: i32 = node_at(nodes, at, nf_parent());
+                if parent >= 0 {
+                    return su_value(style, index, nodes, cnames, ctext, cdt, cdx, cdb, parent, row, depth + 1, out, info);
+                }
+                return 0;
             }
         }
     }
@@ -325,8 +411,35 @@ pub fn su_pseudo_text(style: &mut crate::port::Cells, index: &mut crate::port::C
     if su_substitute(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pstyle, code, el, raw, depth, out) == 0 {
         return su_inherited_into(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, prop, depth, out);
     }
+    let pending_tag: i32 = cw_text_var(cdx, cdb, sv_at(pstyle, r, vf_sheet()), sv_at(pstyle, r, vf_decl()));
+    if pending_tag >= 2 {
+        let expanded: &mut Vec<u8> = &mut Vec::<u8>::new();
+        let ok: i32 = ps_longhand(out, pending_tag - 2, prop, expanded);
+        if ok == 0 {
+            return su_inherited_into(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, prop, depth, out);
+        }
+        crate::port::bytes_drop(out, 0);
+        su_append(out, expanded);
+    }
+    if cp_is_custom(prop) != 1 {
+        if su_blank(out) == 1 {
+            return su_inherited_into(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, prop, depth, out);
+        }
+    }
     if cp_is_custom(prop) != 1 {
         if su_check_text(prop, out) == vr_invalid() {
+            return su_inherited_into(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, prop, depth, out);
+        }
+    }
+    if cp_is_custom(prop) != 1 {
+        let wide: i32 = su_wide(prop, out);
+        if wide == wk_initial() {
+            return su_initial_into(cnames, ctext, prop, out);
+        }
+        if wide == wk_inherit() {
+            return su_outer_value(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, prop, depth, out);
+        }
+        if wide == wk_unset() {
             return su_inherited_into(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, prop, depth, out);
         }
     }
@@ -585,7 +698,7 @@ pub fn su_url_props(style: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut
             if seen == 0 {
                 if cp_is_custom(prop) != 1 {
                     if cw_text_len(cdx, cdb, which, decl) > 0 {
-                        if (cw_text_var(cdx, cdb, which, decl) == 1) || (cw_text_url(cdx, cdb, which, decl) == 1) {
+                        if (cw_text_var(cdx, cdb, which, decl) > 0) || (cw_text_url(cdx, cdb, which, decl) == 1) {
                             crate::port::cells_push(out, prop);
                         }
                     }
