@@ -17,6 +17,7 @@ import (
 	"nome/geom"
 	"nome/gridtemplate"
 	"nome/kwtable"
+	"nome/mathdata"
 	"nome/multicol"
 	"nome/pagecol"
 	"nome/paintfill"
@@ -1003,6 +1004,11 @@ func loDisplayOne(nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []by
 	port.CellsSet(disp, base+display.DpReplaced(), tags.UnEffective(un, cn, rep))
 	if svginline.SlRoot(nodes, el) == 1 {
 		port.CellsSet(disp, base+display.DpReplaced(), tags.UnReplaced())
+	}
+	if mathdata.MdMath(nodes, el) == 1 {
+		if (port.CellsAt(disp, base) != display.OtNone()) && (port.CellsAt(disp, base) != display.OtContents()) {
+			port.CellsSet(disp, base+1, display.ItFlowRoot())
+		}
 	}
 	if tags.UnForcesNone(cn, rep) == 1 {
 		port.CellsSet(disp, base+display.DpOuter(), display.OtNone())

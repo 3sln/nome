@@ -323,6 +323,9 @@ public final class Roles {
         if ((tag == Tags.tagImg()) || (tag == Tags.tagSvg())) {
             return roFigure();
         }
+        if (tag == Tags.tagMath()) {
+            return roFormula();
+        }
         if (tag == Tags.tagCode()) {
             return roCode();
         }

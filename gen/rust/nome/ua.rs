@@ -3,7 +3,7 @@
 
 use crate::nome::uasheet::*;
 
-pub static NOME_SHEET: [i32; 120] = [
+pub static NOME_SHEET: [i32; 200] = [
     104, 49, 123, 98, 111, 111, 107, 109, 97, 114, 107, 45, 108, 101, 118, 101,
     108, 58, 49, 125, 104, 50, 123, 98, 111, 111, 107, 109, 97, 114, 107, 45,
     108, 101, 118, 101, 108, 58, 50, 125, 104, 51, 123, 98, 111, 111, 107, 109,
@@ -11,7 +11,18 @@ pub static NOME_SHEET: [i32; 120] = [
     111, 111, 107, 109, 97, 114, 107, 45, 108, 101, 118, 101, 108, 58, 52, 125,
     104, 53, 123, 98, 111, 111, 107, 109, 97, 114, 107, 45, 108, 101, 118, 101,
     108, 58, 53, 125, 104, 54, 123, 98, 111, 111, 107, 109, 97, 114, 107, 45,
-    108, 101, 118, 101, 108, 58, 54, 125
+    108, 101, 118, 101, 108, 58, 54, 125, 110, 111, 109, 101, 77, 97, 116, 104,
+    124, 109, 97, 116, 104, 123, 100, 105, 115, 112, 108, 97, 121, 58, 105, 110,
+    108, 105, 110, 101, 45, 98, 108, 111, 99, 107, 125, 110, 111, 109, 101, 77,
+    97, 116, 104, 124, 109, 97, 116, 104, 91, 100, 105, 115, 112, 108, 97, 121,
+    61, 34, 98, 108, 111, 99, 107, 34, 93, 123, 100, 105, 115, 112, 108, 97,
+    121, 58, 98, 108, 111, 99, 107, 125
+];
+pub static MATH_NAMESPACE: [i32; 57] = [
+    64, 110, 97, 109, 101, 115, 112, 97, 99, 101, 32, 110, 111, 109, 101, 77,
+    97, 116, 104, 32, 34, 104, 116, 116, 112, 58, 47, 47, 119, 119, 119, 46,
+    119, 51, 46, 111, 114, 103, 47, 49, 57, 57, 56, 47, 77, 97, 116, 104,
+    47, 77, 97, 116, 104, 77, 76, 34, 59
 ];
 pub fn ua_fill(mut out: &mut crate::port::Cells) -> i32 {
     // Append the sheet's bytes to `out`, one byte per cell, and answer
@@ -23,8 +34,14 @@ pub fn ua_fill(mut out: &mut crate::port::Cells) -> i32 {
     // after it needs the arena to still hold this one, and a caller
     // that wanted an empty arena had one.
     let n: i32 = 10356;
-    let m: i32 = 120;
+    let m: i32 = 200;
+    let math_n: i32 = 57;
     let mut i: i32 = 0;
+    while i < math_n {
+        crate::port::cells_push(out, MATH_NAMESPACE[(i) as usize]);
+        i += 1;
+    }
+    i = 0;
     while i < n {
         crate::port::cells_push(out, UA_SHEET_BYTES[(i) as usize]);
         i += 1;
@@ -34,7 +51,7 @@ pub fn ua_fill(mut out: &mut crate::port::Cells) -> i32 {
         crate::port::cells_push(out, NOME_SHEET[(i) as usize]);
         i += 1;
     }
-    return n + m;
+    return (n + m) + math_n;
 }
 pub fn quirks_fill(mut out: &mut crate::port::Cells) -> i32 {
     // The same door for the QUIRKS blocks -- HTML's rendering section

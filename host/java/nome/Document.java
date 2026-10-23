@@ -1771,8 +1771,7 @@ public final class Document {
     /// `su-fill` (D1106) and extended to every node made since it was last
     /// asked; see the Go host's `used`.
     private void used() {
-        int slots = nome.Usedtext.utSlotCount();
-        if (nome.Port.cellsLen(utRows) / (slots * nome.Usedtext.utStride())
+        if (nome.Usedtext.utNodeCount(utRows)
                 >= nome.Dom.nodeCount(nodes)) {
             return;
         }

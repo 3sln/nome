@@ -420,6 +420,12 @@ public static class Tagged {
                 return aria;
             }
         }
+        if (Mathdata.MdMath(nodes, el) == 1) {
+            int alttext = Mathdata.MdAttr(nodes, attrs, text, el, Mathdata.MnAlttext());
+            if (alttext >= 0) {
+                return alttext;
+            }
+        }
         return StAttribute(nodes, attrs, text, el, 0);
     }
     internal static int StDecorative(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el) {

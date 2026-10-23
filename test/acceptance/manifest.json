@@ -975,7 +975,7 @@
       "required_text": [
         "Inline mathematical report"
       ],
-      "identity": false,
+      "identity": true,
       "nome_pages": 1,
       "page_footer": false,
       "pending_slice": 10,
@@ -990,7 +990,9 @@
           "max_mae": 0.025,
           "max_ink_diff": 0.2
         }
-      ]
+      ],
+      "manual_reference": "manual/report-math-inline.html",
+      "oracle_gap": "mathml-glyph-metrics"
     },
     {
       "id": "report-math-formulas",
@@ -1048,6 +1050,10 @@
     }
   ],
   "oracle_gaps": {
+    "mathml-glyph-metrics": {
+      "reason": "Chrome 155 MathML omits STIX italic corrections and shifts its fractional baseline. FontTools/HarfBuzz and Core row arithmetic supply an independent positioned-glyph oracle; original Chrome scores remain recorded.",
+      "spec": "docs/research/svg-mathml.md"
+    },
     "gcpm-generated-navigation": {
       "reason": "Chrome 155 does not implement leader() or target-counter(). Nome navigation must instead satisfy authored assertions.",
       "spec": "test/xref/css-content-3.html"

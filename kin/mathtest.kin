@@ -1,0 +1,174 @@
+(ns nome.mathtest
+ (:require [nome.lang :refer [I32 Blob Cells Bytes new-cells new-bytes bytes-push bytes-blob]]
+           [nome.port :refer [cells-at cells-len cells-push cells-set]]
+           [nome.test :refer [deftest assert-eq text-blob]]
+           [nome.stixmathfixture :refer [sm-font sm-byte sm-count]]
+           [nome.otmath :refer [om-open om-constant om-constant-device om-italic om-accent om-extended om-kern om-kerns om-overlap om-variants om-assembly]]
+           [nome.mathoperators :refer [mo-count mo-lookup mo-lookup-form mo-value]]
+           [nome.mathlayout :refer [ml-auto ml-length ml-int ml-scale-depth ml-constant]]
+           [nome.mathpass :refer [mp-mode]]
+           [nome.usedtext :refer [ut-at ut-slot-count ut-dense-len ut-node-count us-math-style us-math-depth]]
+           [kin.lang :refer [defn return let set while if do + - * quot == <]]))
+(deftest test-math-stix-constant-layout
+ (let [^Bytes storage (new-bytes) ^Blob font (sm-font storage) ^Cells ctx (new-cells)]
+  (assert-eq (om-open font ctx) 1 "pinned STIX has MATH 1.0")
+  (assert-eq (om-constant font ctx 0) 70 "ScriptPercentScaleDown, unsigned16")
+  (assert-eq (om-constant font ctx 1) 55 "ScriptScriptPercentScaleDown")
+  (assert-eq (om-constant font ctx 2) 1325 "DelimitedSubFormulaMinHeight")
+  (assert-eq (om-constant font ctx 3) 1800 "DisplayOperatorMinHeight")
+  (assert-eq (om-constant font ctx 5) 258 "AxisHeight, MathValueRecord")
+  (assert-eq (om-constant font ctx 38) 68 "FractionRuleThickness")
+  (assert-eq (om-constant font ctx 54) -335 "signed RadicalKernAfterDegree")
+  (assert-eq (om-constant font ctx 55) 55 "last field is a uint16, not a value record")
+  (assert-eq (om-constant-device font ctx 5) -1 "static STIX has no axis device correction")))
+(deftest test-math-stix-italic-and-top-accent
+ (let [^Bytes storage (new-bytes) ^Blob font (sm-font storage) ^Cells ctx (new-cells)]
+  (om-open font ctx)
+  (assert-eq (om-italic font ctx 3354) 10 "mathematical italic x")
+  (assert-eq (om-italic font ctx 3355) 15 "mathematical italic y")
+  (assert-eq (om-italic font ctx 1698) 230 "integral overhang")
+  (assert-eq (om-italic font ctx 1646) 0 "absent correction is zero")
+  (assert-eq (om-accent font ctx 3354 999) 345 "x accent attachment")
+  (assert-eq (om-accent font ctx 732 999) -230 "negative combining circumflex attachment")
+  (assert-eq (om-accent font ctx 1646 999) 999 "absent attachment uses caller's half advance")))
+(deftest test-math-stix-extended-shapes
+ (let [^Bytes storage (new-bytes) ^Blob font (sm-font storage) ^Cells ctx (new-cells)]
+  (om-open font ctx) (assert-eq (om-extended font ctx 1646) 1 "sum is extended")
+  (assert-eq (om-extended font ctx 1064) 1 "left parenthesis is extended")
+  (assert-eq (om-extended font ctx 3354) 0 "identifier is not extended")))
+(deftest test-math-stix-kern-step-boundaries
+ (let [^Bytes storage (new-bytes) ^Blob font (sm-font storage) ^Cells ctx (new-cells) ^Cells out (new-cells)]
+  (om-open font ctx)
+  (assert-eq (om-kern font ctx 3 0 251) 0 "A top-right below first height")
+  (assert-eq (om-kern font ctx 3 0 252) 0 "at first correction height")
+  (assert-eq (om-kern font ctx 3 0 253) -18 "between heights")
+  (assert-eq (om-kern font ctx 3 0 353) -66 "beyond last height")
+  (assert-eq (om-kern font ctx 7 2 127) 32 "E bottom-right, corner ordering")
+  (assert-eq (om-kern font ctx 3 1 900) 0 "absent corner is zero")
+  (assert-eq (om-kerns font ctx 3 0 out) 1 "complete kern table parsed now")
+  (assert-eq (cells-at out 0) 2 "two correction heights")
+  (assert-eq (cells-at out 1) 252 "height MathValueRecord")
+  (assert-eq (cells-at out 9) -66 "last kern MathValueRecord")))
+(deftest test-math-stix-vertical-variants
+ (let [^Bytes storage (new-bytes) ^Blob font (sm-font storage) ^Cells ctx (new-cells) ^Cells out (new-cells)]
+  (om-open font ctx)
+  (assert-eq (om-overlap font ctx) 100 "minimum connector overlap")
+  (assert-eq (om-variants font ctx 1646 0 out) 2 "sum has two variants")
+  (assert-eq (cells-at out 0) 1646 "base sum")
+  (assert-eq (cells-at out 1) 1031 "base advance")
+  (assert-eq (cells-at out 2) 1647 "large sum")
+  (assert-eq (cells-at out 3) 1326 "large advance")
+  (assert-eq (om-variants font ctx 3354 0 out) 0 "no construction for italic x")
+  (assert-eq (cells-len out) 0 "absence clears previous output")))
+(deftest test-math-stix-horizontal-variants
+ (let [^Bytes storage (new-bytes) ^Blob font (sm-font storage) ^Cells ctx (new-cells) ^Cells out (new-cells)]
+  (om-open font ctx)
+  (om-variants font ctx 732 1 out)
+  (assert-eq (cells-at out 0) 732 "circumflex base")
+  (assert-eq (cells-at out 1) 283 "horizontal advance")
+  (assert-eq (cells-at out 2) 1395 "wider circumflex")
+  (assert-eq (cells-at out 3) 574 "horizontal measurement")))
+(deftest test-math-stix-integral-assembly
+ (let [^Bytes storage (new-bytes) ^Blob font (sm-font storage) ^Cells ctx (new-cells) ^Cells out (new-cells)]
+  (om-open font ctx)
+  (assert-eq (om-assembly font ctx 1698 0 out) 3 "three integral pieces")
+  (assert-eq (cells-at out 0) 80 "assembly italic correction")
+  (assert-eq (cells-at out 2) 3 "part count")
+  (assert-eq (cells-at out 3) 4836 "bottom glyph")
+  (assert-eq (cells-at out 5) 800 "bottom end connector")
+  (assert-eq (cells-at out 8) 4815 "extender glyph")
+  (assert-eq (cells-at out 9) 600 "extender start connector")
+  (assert-eq (cells-at out 11) 1251 "extender full advance")
+  (assert-eq (cells-at out 12) 1 "extender flag retained for Slice 12")
+  (assert-eq (cells-at out 13) 4835 "top glyph")))
+(deftest test-math-reader-rejects-truncated-directory
+ (let [^Cells ctx (new-cells)]
+  (cells-push ctx 42)
+  (assert-eq (om-open (text-blob "MATH") ctx) 0 "no directory")
+  (assert-eq (cells-len ctx) 0 "no stale state")
+  (assert-eq (om-constant (text-blob "") ctx 5) 0 "missing constants")
+  (assert-eq (om-italic (text-blob "") ctx 3) 0 "missing glyph data")))
+(deftest test-math-reader-offsets-cannot-cross-declared-table
+ (let [^Bytes b (new-bytes) ^Cells ctx (new-cells) ^Cells out (new-cells) ^:mut ^I32 i 0]
+  (while (< i (sm-count 0))
+   (let [^:mut ^I32 byte (sm-byte 0 i)]
+    (if (== i 27) (set byte 10)) (if (== i 26) (set byte 0)) (if (== i 25) (set byte 0))
+    (bytes-push b byte) (set i (+ i 1))))
+  (assert-eq (om-open (bytes-blob b) ctx) 1 "header fits the deliberately shortened table")
+  (assert-eq (om-constant (bytes-blob b) ctx 5) 0 "cannot borrow bytes outside MATH")
+  (assert-eq (om-variants (bytes-blob b) ctx 1646 0 out) 0 "invalid child offset is absent")
+  (assert-eq (om-assembly (bytes-blob b) ctx 1698 0 out) 0 "invalid assembly is absent")))
+(deftest test-math-operator-dictionary-spacing-and-forms
+ (assert-eq (mo-count 0) 1177 "complete pinned Core B.2 table")
+ (assert-eq (mo-value (mo-lookup 43 0 0) 3) 4 "infix plus left 4/18em")
+ (assert-eq (mo-value (mo-lookup 43 0 0) 4) 4 "infix plus right 4/18em")
+ (assert-eq (mo-value (mo-lookup 43 0 1) 3) 0 "prefix plus left zero")
+ (assert-eq (mo-value (mo-lookup 61 0 0) 3) 5 "equals thick space 5/18em")
+ (assert-eq (mo-value (mo-lookup 40 0 1) 4) 0 "opening fence has no right space")
+ (assert-eq (mo-value (mo-lookup 999999 0 0) 3) 5 "unknown default thick spacing"))
+(deftest test-math-operator-flags-and-fallback-form
+ (assert-eq (mo-value (mo-lookup 8721 0 1) 5) 14 "sum symmetric largeop movablelimits")
+ (assert-eq (mo-lookup 61 0 1) (mo-lookup 61 0 0) "missing prefix falls through to infix")
+ (assert-eq (mo-value (mo-lookup 8747 0 1) 5) 6 "integral has largeop, no movablelimits")
+ (assert-eq (mo-value (mo-lookup-form 43 0 2 1) 3) 5 "explicit absent postfix uses Default category")
+ (assert-eq (mo-value (mo-lookup-form 43 0 2 0) 3) 4 "inferred absent postfix tries infix"))
+(deftest test-math-auto-unicode-mapping
+ (assert-eq (ml-auto 120) 119909 "x becomes U+1D465")
+ (assert-eq (ml-auto 104) 8462 "historical italic h hole")
+ (assert-eq (ml-auto 305) 120484 "dotless italic i")
+ (assert-eq (ml-auto 567) 120485 "dotless italic j")
+ (assert-eq (ml-auto 1012) 120563 "capital theta symbol")
+ (assert-eq (ml-auto 945) 120572 "Greek alpha")
+ (assert-eq (ml-auto 53) 53 "digits stay upright")
+ (assert-eq (ml-auto 119909) 119909 "idempotent already mathematical"))
+(deftest test-math-lengths-use-lu-and-em
+ (assert-eq (ml-length (text-blob "1em") 2048 -1) 2048 "one em")
+ (assert-eq (ml-length (text-blob ".25em") 2048 -1) 512 "quarter em")
+ (assert-eq (ml-length (text-blob "1ex") 2048 -1) 1024 "fallback ex")
+ (assert-eq (ml-length (text-blob "-.25em") 2048 -1) -512 "signed operator spacing")
+ (assert-eq (ml-length (text-blob "normal") 2048 -1) -1 "normal is not a MathML length")
+ (assert-eq (ml-length (text-blob "12px") 2048 -1) 768 "absolute pixel")
+ (assert-eq (ml-length (text-blob "garbage") 2048 -1) -1 "invalid preserves fallback"))
+(deftest test-math-depth-scales-stix-and-fallback
+ (let [^Bytes storage (new-bytes) ^Blob font (sm-font storage) ^Cells ctx (new-cells)]
+  (om-open font ctx)
+  (assert-eq (ml-scale-depth 10000 0 1 font ctx) 7000 "STIX first script 70 percent")
+  (assert-eq (ml-scale-depth 2048 0 2 font ctx) 1126 "depth scaling rounds only once to LU")
+  (assert-eq (ml-scale-depth 10000 0 2 font ctx) 5500 "STIX second script 55 percent")
+  (assert-eq (ml-scale-depth 7000 1 2 font ctx) 5500 "adjacent depth ratio")
+  (assert-eq (ml-scale-depth 10000 0 2 (text-blob "") (new-cells)) 5041 "Core .71 squared fallback")
+  (assert-eq (ml-scale-depth 5500 2 0 font ctx) 10000 "inverse depth ratio")))
+(deftest test-math-fallback-constants
+ (let [^Blob b (text-blob "") ^Cells ctx (new-cells)]
+  (assert-eq (ml-constant b ctx 5 2400) 0 "axis unavailable falls through zero x-height")
+  (assert-eq (ml-constant b ctx 17 2400) 100 "spaceAfterScript 1/24em")
+  (assert-eq (ml-constant b ctx 53 1800) 500 "radicalKernBeforeDegree 5/18em")
+  (assert-eq (ml-constant b ctx 54 1800) -1000 "negative radical degree kern")
+  (assert-eq (ml-constant b ctx 55 2400) 6000 "degree bottom raise 60 percent")))
+(deftest test-math-sparse-properties-preserve-html-stride
+ (let [^Cells rows (new-cells) ^:mut ^I32 i 0]
+  (while (< i 750) (do (cells-push rows 0) (set i (+ i 1))))
+  (cells-push rows 1) (cells-push rows 125) (cells-push rows 17) (cells-push rows 7) (cells-push rows 1)
+  (cells-push rows 1) (cells-push rows 126) (cells-push rows 24) (cells-push rows 1) (cells-push rows 1)
+  (cells-push rows 750) (cells-push rows 2) (cells-push rows -1156001)
+  (assert-eq (ut-slot-count) 125 "MathML-free dense style table unchanged")
+  (assert-eq (ut-at rows 1 0) 375 "existing dense row")
+  (assert-eq (ut-at rows 1 (us-math-style)) 752 "sparse math-style triple")
+  (assert-eq (ut-at rows 1 (us-math-depth)) 757 "sparse math-depth triple")
+  (assert-eq (ut-at rows 0 (us-math-style)) -1 "no math property for HTML node")))
+(deftest test-math-production-mode-is-observable
+ (let [^Cells texts (new-cells) ^:mut ^I32 i 0]
+  (while (< i 10) (do (cells-push texts 0) (set i (+ i 1))))
+  (assert-eq (mp-mode texts 0) -1 "ordinary text is not MathML")
+  (cells-set texts 9 -1156001)
+  (assert-eq (mp-mode texts 0) 1 "missing MATH is explicitly degraded")
+  (cells-set texts 9 -1156006)
+  (assert-eq (mp-mode texts 0) 6 "missing glyph and future construction bits")))
+(deftest test-math-many-sparse-rows-do-not-invent-dom-nodes
+ (let [^Cells rows (new-cells) ^:mut ^I32 i 0]
+  (while (< i 750) (do (cells-push rows 0) (set i (+ i 1))))
+  (assert-eq (ut-dense-len rows) 750 "ordinary dense arena")
+  (while (< i 1200) (do (cells-push rows 0) (set i (+ i 1))))
+  (cells-push rows 750) (cells-push rows 90) (cells-push rows -1156001)
+  (assert-eq (ut-dense-len rows) 750 "large sparse footer cannot count as another dense node")
+  (assert-eq (ut-node-count rows) 2 "host cache guards see only real dense nodes")))

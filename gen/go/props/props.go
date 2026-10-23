@@ -1703,6 +1703,14 @@ func PropEmptyCells() int32 {
 	return 171
 }
 
+func PropMathStyle() int32 {
+	return 304
+}
+
+func PropMathDepth() int32 {
+	return 303
+}
+
 func PropFootnoteDisplay() int32 {
 	return 215
 }

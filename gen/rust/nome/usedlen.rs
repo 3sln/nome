@@ -267,7 +267,7 @@ pub fn ul_fill(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port:
     // kind (`ul-size-get` reads it) and every ancestor's own class --
     // so the copy is the answer the evaluation would give. An empty
     // `share` shares nothing: every node is evaluated.
-    let n: i32 = crate::port::cells_len(rows) / (ut_slot_count() * ut_stride());
+    let n: i32 = ut_node_count(rows);
     let first: i32 = crate::port::cells_len(sizes);
     let mut e: i32 = first;
     while e < n {

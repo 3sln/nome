@@ -522,6 +522,18 @@ func UsEmptyCells() int32 {
 	return 124
 }
 
+func UsMathStyle() int32 {
+	return 125
+}
+
+func UsMathDepth() int32 {
+	return 126
+}
+
+func UsMathTransform() int32 {
+	return 127
+}
+
 func UtSlotCount() int32 {
 	return 125
 }
@@ -909,10 +921,51 @@ func UtSlotRow(slot int32) int32 {
 	return props.PropCaptionSide()
 }
 
+func UtDenseLen(rows *port.Cells) int32 {
+	var n int32 = port.CellsLen(rows)
+	if n >= 3 {
+		if port.CellsAt(rows, n-1) == -1156001 {
+			return port.CellsAt(rows, n-3)
+		}
+	}
+	return n
+}
+
+func UtNodeCount(rows *port.Cells) int32 {
+	return UtDenseLen(rows) / (UtSlotCount() * UtStride())
+}
+
 func UtAt(rows *port.Cells, el int32, slot int32) int32 {
 	// Where node `el`'s answer for `slot` starts in the rows, or -1
 	// for a node the host filled no row for.
 	if el < 0 {
+		return -1
+	}
+	if slot >= 125 {
+		var sparseLength int32 = port.CellsLen(rows)
+		if sparseLength < 3 {
+			return -1
+		}
+		if port.CellsAt(rows, sparseLength-1) != -1156001 {
+			return -1
+		}
+		var start int32 = port.CellsAt(rows, sparseLength-3)
+		var lo int32 = 0
+		var hi int32 = port.CellsAt(rows, sparseLength-2) - 1
+		for lo <= hi {
+			var mid int32 = (lo + hi) / 2
+			var rec int32 = start + (mid * 5)
+			var node int32 = port.CellsAt(rows, rec)
+			var field int32 = port.CellsAt(rows, rec+1)
+			if (node == el) && (field == slot) {
+				return rec + 2
+			}
+			if (node < el) || ((node == el) && (field < slot)) {
+				lo = mid + 1
+			} else {
+				hi = mid - 1
+			}
+		}
 		return -1
 	}
 	var i int32 = ((el * UtSlotCount()) + slot) * UtStride()

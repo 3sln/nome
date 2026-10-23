@@ -1095,6 +1095,9 @@ public static class Textpass {
         // 1 when it was measured, 0 when it is not a paragraph, has no
         // font, no usable line metrics, or no line that counts. `normal`
         // uses the per-box face metrics already measured by textfaces.
+        if (Mathdata.MdMath(nodes, Boxtree.BxAt(boxes, b, Boxtree.BfEl())) == 1) {
+            return Mathpass.MpParagraph(boxes, nodes, attrs, text, t, rows, sizes, faces, ff, fnm, ftx, cover, ranges, memo, model, lns, heights, texts, runs, uni, intr, auto, lastBase, wrote, b, root, nome.Port.CellsAt(widths, b));
+        }
         if (Para.PaContext(boxes, kids, facts, b) != 1) {
             return 0;
         }
@@ -1959,6 +1962,7 @@ public static class Textpass {
         int nnodes = Dom.NodeCount(nodes);
         int keep = reuse;
         int measured = 0;
+        int hasMath = 0;
         int b = 0;
         nome.Port.CellsDrop(links, 0);
         nome.Port.CellsDrop(intr, 0);
@@ -2028,6 +2032,12 @@ public static class Textpass {
             int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
             int kind = Para.PaUbNormal();
             int rtl = 0;
+            if (Mathdata.MdMath(nodes, el) == 1) {
+                hasMath = 1;
+                if ((faces).Length == 0) {
+                    nome.Port.CellsSet(texts, (b * Dlbuild.TxStride()) + 9, -1156009);
+                }
+            }
             if (el >= 0) {
                 if (Boxtree.BxAt(boxes, b, Boxtree.BfOuter()) == Display.OtInline()) {
                     if (Dom.NodeAt(nodes, el, Dom.NfKind()) == Dom.NkElement()) {
@@ -2048,7 +2058,7 @@ public static class Textpass {
         } else {
             b = n - 1;
         }
-        if (Paintfill.PfHasVector(imgs) == 1) {
+        if ((hasMath == 1) || (Paintfill.PfHasVector(imgs) == 1)) {
             TpBoxPostorder(boxes, kids, boxOrder);
         }
         cursor = b;
@@ -2088,6 +2098,9 @@ public static class Textpass {
         }
         if (cursorActive == 1) {
             Textcursor.TcxStateFinish(tstat, trace, rects);
+        }
+        if (hasMath == 1) {
+            nome.Port.CellsPush(texts, -1156010);
         }
         return measured;
     }

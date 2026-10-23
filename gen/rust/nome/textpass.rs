@@ -20,6 +20,8 @@ use crate::nome::linebox::*;
 use crate::nome::lines::*;
 use crate::nome::lu::*;
 use crate::nome::markerlayout::*;
+use crate::nome::mathdata::*;
+use crate::nome::mathpass::*;
 use crate::nome::metrics::*;
 use crate::nome::paintfill::*;
 use crate::nome::para::*;
@@ -1124,6 +1126,9 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     // 1 when it was measured, 0 when it is not a paragraph, has no
     // font, no usable line metrics, or no line that counts. `normal`
     // uses the per-box face metrics already measured by textfaces.
+    if md_math(nodes, bx_at(boxes, b, bf_el())) == 1 {
+        return mp_paragraph(boxes, nodes, attrs, text, t, rows, sizes, faces, ff, fnm, ftx, cover, ranges, memo, model, lns, heights, texts, runs, uni, intr, auto, last_base, wrote, b, root, crate::port::cells_at(widths, b));
+    }
     if pa_context(boxes, kids, facts, b) != 1 {
         return 0;
     }
@@ -1988,6 +1993,7 @@ pub fn tp_text_pass_inc(boxes: &mut crate::port::Cells, kids: &mut crate::port::
     let nnodes: i32 = node_count(nodes);
     let mut keep: i32 = reuse;
     let mut measured: i32 = 0;
+    let mut has_math: i32 = 0;
     let mut b: i32 = 0;
     crate::port::cells_drop(links, 0);
     crate::port::cells_drop(intr, 0);
@@ -2057,6 +2063,12 @@ pub fn tp_text_pass_inc(boxes: &mut crate::port::Cells, kids: &mut crate::port::
         let el: i32 = bx_at(boxes, b, bf_el());
         let mut kind: i32 = pa_ub_normal();
         let mut rtl: i32 = 0;
+        if md_math(nodes, el) == 1 {
+            has_math = 1;
+            if ((faces).len() as i32) == 0 {
+                crate::port::cells_set(texts, (b * tx_stride()) + 9, -1156009);
+            }
+        }
         if el >= 0 {
             if bx_at(boxes, b, bf_outer()) == ot_inline() {
                 if node_at(nodes, el, nf_kind()) == nk_element() {
@@ -2077,7 +2089,7 @@ pub fn tp_text_pass_inc(boxes: &mut crate::port::Cells, kids: &mut crate::port::
     } else {
         b = n - 1;
     }
-    if pf_has_vector(imgs) == 1 {
+    if (has_math == 1) || (pf_has_vector(imgs) == 1) {
         tp_box_postorder(boxes, kids, box_order);
     }
     cursor = b;
@@ -2117,6 +2129,9 @@ pub fn tp_text_pass_inc(boxes: &mut crate::port::Cells, kids: &mut crate::port::
     }
     if cursor_active == 1 {
         tcx_state_finish(tstat, trace, rects);
+    }
+    if has_math == 1 {
+        crate::port::cells_push(texts, -1156010);
     }
     return measured;
 }

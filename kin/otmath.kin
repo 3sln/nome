@@ -1,0 +1,141 @@
+;; OpenType 1.9.1 MATH, design units. Every offset stays inside the declared
+;; table, including coverage, MathValueRecords and constructions. Device and
+;; variation references are retained; static layout uses their design values.
+(ns nome.otmath
+ (:require [nome.lang :refer [I32 Blob Cells]]
+           [nome.port :refer [blob-len blob-u16 blob-i16 cells-at cells-len cells-push cells-drop]]
+           [kin.lang :refer [defn return let set while if do + - * quot < > <= >= == != and or]]))
+(defn ^:pub ^I32 om-open [^Blob b ^:mut ^Cells ctx]
+ (cells-drop ctx 0)
+ (if (< (blob-len b) 12) (return 0))
+ (let [^I32 n (blob-u16 b 4) ^:mut ^I32 i 0]
+  (if (> n (quot (- (blob-len b) 12) 16)) (return 0))
+  (while (< i n)
+   (let [^I32 r (+ 12 (* i 16))]
+    (if (and (== (blob-u16 b r) 19777) (== (blob-u16 b (+ r 2)) 21576))
+     (let [^I32 hi (blob-u16 b (+ r 8)) ^I32 lh (blob-u16 b (+ r 12))]
+      (if (or (> hi 32767) (> lh 32767)) (return 0))
+      (let [^I32 at (+ (* hi 65536) (blob-u16 b (+ r 10)))
+            ^I32 length (+ (* lh 65536) (blob-u16 b (+ r 14)))]
+       (if (or (< length 10) (> at (- (blob-len b) length))) (return 0))
+       (if (or (!= (blob-u16 b at) 1) (!= (blob-u16 b (+ at 2)) 0)) (return 0))
+       (cells-push ctx at) (cells-push ctx (+ at length)) (return 1))))
+    (set i (+ i 1))))) (return 0))
+(defn ^:pub ^I32 om-range [^Cells ctx ^I32 at ^I32 n]
+ (if (!= (cells-len ctx) 2) (return 0))
+ (if (or (< at (cells-at ctx 0)) (< n 0)) (return 0))
+ (if (> at (- (cells-at ctx 1) n)) (return 0)) (return 1))
+(defn ^I32 om-u [^Blob b ^Cells ctx ^I32 at]
+ (if (== (om-range ctx at 2) 0) (return 0)) (return (blob-u16 b at)))
+(defn ^I32 om-s [^Blob b ^Cells ctx ^I32 at]
+ (if (== (om-range ctx at 2) 0) (return 0)) (return (blob-i16 b at)))
+(defn ^I32 om-off [^Blob b ^Cells ctx ^I32 base ^I32 field ^I32 size]
+ (if (< base 0) (return -1))
+ (let [^I32 rel (om-u b ctx (+ base field))]
+  (if (== rel 0) (return -1))
+  (if (== (om-range ctx (+ base rel) size) 0) (return -1)) (return (+ base rel))))
+(defn ^I32 om-root [^Blob b ^Cells ctx ^I32 field ^I32 size]
+ (if (!= (cells-len ctx) 2) (return -1)) (let [^I32 base (cells-at ctx 0)] (return (om-off b ctx base field size))))
+(defn ^:pub ^I32 om-has-constants [^Blob b ^Cells ctx]
+ (if (>= (om-root b ctx 4 214) 0) (return 1)) (return 0))
+(defn ^:pub ^I32 om-constant [^Blob b ^Cells ctx ^I32 index]
+ (if (or (< index 0) (> index 55)) (return 0))
+ (let [^I32 at (om-root b ctx 4 214)]
+  (if (< at 0) (return 0))
+  (if (< index 4) (return (om-u b ctx (+ at (* index 2)))))
+  (if (== index 55) (return (om-u b ctx (+ at 212))))
+  (return (om-s b ctx (+ (+ at 8) (* (- index 4) 4))))))
+(defn ^:pub ^I32 om-constant-device [^Blob b ^Cells ctx ^I32 index]
+ (if (or (< index 4) (> index 54)) (return -1))
+ (let [^I32 at (om-root b ctx 4 214)] (return (om-off b ctx at (+ 10 (* (- index 4) 4)) 6))))
+(defn ^I32 om-coverage [^Blob b ^Cells ctx ^I32 at ^I32 glyph]
+ (if (< at 0) (return -1))
+ (let [^I32 fmt (om-u b ctx at) ^I32 n (om-u b ctx (+ at 2))
+       ^:mut ^I32 lo 0 ^:mut ^I32 hi (- n 1)]
+  (if (== fmt 1)
+   (do (if (== (om-range ctx at (+ 4 (* n 2))) 0) (return -1))
+    (while (<= lo hi)
+     (let [^I32 mid (quot (+ lo hi) 2) ^I32 g (om-u b ctx (+ (+ at 4) (* mid 2)))]
+      (if (== g glyph) (return mid)) (if (< g glyph) (set lo (+ mid 1)) (set hi (- mid 1)))))))
+  (if (== fmt 2)
+   (do (if (== (om-range ctx at (+ 4 (* n 6))) 0) (return -1))
+    (while (<= lo hi)
+     (let [^I32 mid2 (quot (+ lo hi) 2) ^I32 r (+ (+ at 4) (* mid2 6))
+           ^I32 first (om-u b ctx r) ^I32 last (om-u b ctx (+ r 2))]
+      (if (< glyph first) (set hi (- mid2 1))
+       (if (> glyph last) (set lo (+ mid2 1)) (return (+ (om-u b ctx (+ r 4)) (- glyph first)))))))))
+  (return -1)))
+(defn ^I32 om-value-record [^Blob b ^Cells ctx ^I32 glyph ^I32 kind]
+ (let [^I32 info (om-root b ctx 6 8) ^I32 values (om-off b ctx info (* kind 2) 4)]
+  (if (< values 0) (return -1))
+  (let [^I32 cov (om-off b ctx values 0 4) ^I32 ix (om-coverage b ctx cov glyph)
+        ^I32 n (om-u b ctx (+ values 2))]
+   (if (or (< ix 0) (>= ix n)) (return -1))
+   (if (== (om-range ctx values (+ 4 (* n 4))) 0) (return -1))
+   (return (+ (+ values 4) (* ix 4))))))
+(defn ^:pub ^I32 om-italic [^Blob b ^Cells ctx ^I32 glyph]
+ (let [^I32 at (om-value-record b ctx glyph 0)] (return (om-s b ctx at))))
+(defn ^:pub ^I32 om-accent [^Blob b ^Cells ctx ^I32 glyph ^I32 fallback]
+ (let [^I32 at (om-value-record b ctx glyph 1)]
+  (if (< at 0) (return fallback)) (return (om-s b ctx at))))
+(defn ^:pub ^I32 om-extended [^Blob b ^Cells ctx ^I32 glyph]
+ (let [^I32 info (om-root b ctx 6 8) ^I32 cov (om-off b ctx info 4 4)]
+  (if (>= (om-coverage b ctx cov glyph) 0) (return 1))) (return 0))
+(defn ^I32 om-kern-table [^Blob b ^Cells ctx ^I32 glyph ^I32 corner]
+ (if (or (< corner 0) (> corner 3)) (return -1))
+ (let [^I32 info (om-root b ctx 6 8) ^I32 ki (om-off b ctx info 6 4)]
+  (if (< ki 0) (return -1))
+  (let [^I32 cov (om-off b ctx ki 0 4) ^I32 ix (om-coverage b ctx cov glyph)
+        ^I32 n (om-u b ctx (+ ki 2))]
+   (if (or (< ix 0) (>= ix n)) (return -1))
+   (if (== (om-range ctx ki (+ 4 (* n 8))) 0) (return -1))
+   (return (om-off b ctx ki (+ (+ 4 (* ix 8)) (* corner 2)) 6)))))
+(defn ^:pub ^I32 om-kerns [^Blob b ^Cells ctx ^I32 glyph ^I32 corner ^:mut ^Cells out]
+ (cells-drop out 0)
+ (let [^I32 kt (om-kern-table b ctx glyph corner)]
+  (if (< kt 0) (return 0))
+  (let [^I32 n (om-u b ctx kt) ^:mut ^I32 i 0]
+   (if (== (om-range ctx kt (+ 6 (* n 8))) 0) (return -1))
+   (cells-push out n)
+   (while (< i (+ (* n 2) 1))
+    (do (cells-push out (om-s b ctx (+ (+ kt 2) (* i 4))))
+        (cells-push out (om-off b ctx kt (+ 4 (* i 4)) 6)) (set i (+ i 1))))
+   (return 1))))
+(defn ^:pub ^I32 om-kern [^Blob b ^Cells ctx ^I32 glyph ^I32 corner ^I32 height]
+ (let [^I32 kt (om-kern-table b ctx glyph corner)]
+  (if (< kt 0) (return 0))
+  (let [^I32 n (om-u b ctx kt) ^:mut ^I32 i 0]
+   (if (== (om-range ctx kt (+ 6 (* n 8))) 0) (return 0))
+   (while (< i n) (do (if (<= height (om-s b ctx (+ (+ kt 2) (* i 4))))
+                                      (return (om-s b ctx (+ (+ kt 2) (* (+ n i) 4)))))
+                             (set i (+ i 1))))
+   (return (om-s b ctx (+ (+ kt 2) (* (+ n i) 4)))))))
+(defn ^I32 om-construction [^Blob b ^Cells ctx ^I32 glyph ^I32 horizontal]
+ (let [^I32 mv (om-root b ctx 8 10)]
+  (if (< mv 0) (return -1))
+  (let [^I32 nv (om-u b ctx (+ mv 6)) ^I32 nh (om-u b ctx (+ mv 8))
+        ^:mut ^I32 count nv ^:mut ^I32 first 10 ^:mut ^I32 field 2]
+   (if (== horizontal 1) (do (set count nh) (set first (+ 10 (* nv 2))) (set field 4)))
+   (if (== (om-range ctx mv (+ 10 (* (+ nv nh) 2))) 0) (return -1))
+   (let [^I32 cov (om-off b ctx mv field 4) ^I32 ix (om-coverage b ctx cov glyph)]
+    (if (or (< ix 0) (>= ix count)) (return -1))
+    (return (om-off b ctx mv (+ first (* ix 2)) 4))))))
+(defn ^:pub ^I32 om-overlap [^Blob b ^Cells ctx]
+ (let [^I32 at (om-root b ctx 8 10)] (return (om-u b ctx at))))
+(defn ^:pub ^I32 om-variants [^Blob b ^Cells ctx ^I32 glyph ^I32 horizontal ^:mut ^Cells out]
+ (cells-drop out 0)
+ (let [^I32 gc (om-construction b ctx glyph horizontal)]
+  (if (< gc 0) (return 0))
+  (let [^I32 n (om-u b ctx (+ gc 2)) ^:mut ^I32 i 0]
+   (if (== (om-range ctx gc (+ 4 (* n 4))) 0) (return -1))
+   (while (< i (* n 2)) (do (cells-push out (om-u b ctx (+ (+ gc 4) (* i 2)))) (set i (+ i 1))))
+   (return n))))
+(defn ^:pub ^I32 om-assembly [^Blob b ^Cells ctx ^I32 glyph ^I32 horizontal ^:mut ^Cells out]
+ (cells-drop out 0)
+ (let [^I32 gc (om-construction b ctx glyph horizontal) ^I32 ga (om-off b ctx gc 0 6)]
+  (if (< ga 0) (return 0))
+  (let [^I32 n (om-u b ctx (+ ga 4)) ^:mut ^I32 i 0]
+   (if (== (om-range ctx ga (+ 6 (* n 10))) 0) (return -1))
+   (cells-push out (om-s b ctx ga)) (cells-push out (om-off b ctx ga 2 6)) (cells-push out n)
+   (while (< i (* n 5)) (do (cells-push out (om-u b ctx (+ (+ ga 6) (* i 2)))) (set i (+ i 1))))
+   (return n))))

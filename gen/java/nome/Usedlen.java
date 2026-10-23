@@ -256,7 +256,7 @@ public final class Usedlen {
         // kind (`ul-size-get` reads it) and every ancestor's own class --
         // so the copy is the answer the evaluation would give. An empty
         // `share` shares nothing: every node is evaluated.
-        int n = nome.Port.cellsLen(rows) / (Usedtext.utSlotCount() * Usedtext.utStride());
+        int n = Usedtext.utNodeCount(rows);
         int first = nome.Port.cellsLen(sizes);
         int e = first;
         while (e < n) {

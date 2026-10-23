@@ -100,6 +100,25 @@ pub fn glyph_in_format4(b: &[u8], sub: i32, cp: i32) -> i32 {
     }
     return gid;
 }
+pub(crate) fn glyph_in_format12(b: &[u8], sub: i32, cp: i32) -> i32 {
+    let n: i32 = u32(b, sub + 12);
+    let mut lo: i32 = 0;
+    let mut hi: i32 = n - 1;
+    while lo <= hi {
+        let mid: i32 = (lo + hi) / 2;
+        let row: i32 = (sub + 16) + (mid * 12);
+        let first: i32 = u32(b, row);
+        let last: i32 = u32(b, row + 4);
+        if cp < first {
+            hi = mid - 1;
+        } else if cp > last {
+            lo = mid + 1;
+        } else {
+            return u32(b, row + 8) + (cp - first);
+        }
+    }
+    return 0;
+}
 pub fn glyph_for(b: &[u8], cp: i32) -> i32 {
     // The whole path: directory, subtable, lookup.
     let cmap: i32 = table_offset(b, 1668112752);
@@ -108,6 +127,12 @@ pub fn glyph_for(b: &[u8], cp: i32) -> i32 {
     }
     let sub: i32 = unicode_subtable(b, cmap);
     if sub < 0 {
+        return 0;
+    }
+    if crate::port::blob_u16(b, sub) == 12 {
+        return glyph_in_format12(b, sub, cp);
+    }
+    if crate::port::blob_u16(b, sub) != 4 {
         return 0;
     }
     return glyph_in_format4(b, sub, cp);

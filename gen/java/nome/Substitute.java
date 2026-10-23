@@ -430,6 +430,15 @@ public final class Substitute {
         // it -- interned into `table`, and its row: start, length and the
         // WRITER (D1038), where a relative length in it resolves. Every
         // host's `used` loop. Answers how many nodes it resolved.
+        // Discard the sparse MathML footer before style sharing extends
+        // the dense arena after DOM growth; rebuild it below.
+        int end = nome.Port.cellsLen(rows);
+        if (end >= 3) {
+            if (nome.Port.cellsAt(rows, end - 1) == -1156001) {
+                int dense = nome.Port.cellsAt(rows, end - 3);
+                nome.Port.cellsDrop(rows, dense);
+            }
+        }
         nome.Port.Bytes v = nome.Port.newBytes();
         nome.Port.Cells info = nome.Port.newCells();
         int slots = Usedtext.utSlotCount();
@@ -454,6 +463,44 @@ public final class Substitute {
             }
             resolved += 1;
             el = Styleshare.syFill(style, nodes, rows, byel, share, classes, buckets);
+        }
+        if (nome.Port.cellsLen(rows) == ((Dom.nodeCount(nodes) * slots) * 3)) {
+            int start = nome.Port.cellsLen(rows);
+            int node = 0;
+            int count = 0;
+            while (node < Dom.nodeCount(nodes)) {
+                if ((Dom.nodeAt(nodes, node, Dom.nfKind()) == Dom.nkElement()) && (Dom.nodeAt(nodes, node, Dom.nfNs()) == Dom.nsMathml())) {
+                    int field = 0;
+                    while (field < 3) {
+                        int prop = Props.propMathStyle();
+                        int writer = -1;
+                        if (field == 1) {
+                            prop = Props.propMathDepth();
+                        }
+                        if (field == 2) {
+                            prop = Props.propTextTransform();
+                        }
+                        if (suValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, node, prop, 0, v, info) == 1) {
+                            writer = nome.Port.cellsAt(info, 0);
+                        } else {
+                            suInitialText(prop, v);
+                        }
+                        nome.Port.cellsPush(rows, node);
+                        nome.Port.cellsPush(rows, 125 + field);
+                        nome.Port.cellsPush(rows, suIntern(table, seen, v));
+                        nome.Port.cellsPush(rows, nome.Port.bytesLen(v));
+                        nome.Port.cellsPush(rows, writer);
+                        count += 1;
+                        field += 1;
+                    }
+                }
+                node += 1;
+            }
+            if (count > 0) {
+                nome.Port.cellsPush(rows, start);
+                nome.Port.cellsPush(rows, count);
+                nome.Port.cellsPush(rows, -1156001);
+            }
         }
         return resolved;
     }

@@ -108,12 +108,24 @@
             (set i (+ i 1))))))
     (return gid)))
 
+(defn ^I32 glyph-in-format12 [^Blob b ^I32 sub ^I32 cp]
+  (let [^I32 n (u32 b (+ sub 12)) ^:mut ^I32 lo 0 ^:mut ^I32 hi (- n 1)]
+    (while (<= lo hi)
+      (let [^I32 mid (quot (+ lo hi) 2) ^I32 row (+ (+ sub 16) (* mid 12))
+            ^I32 first (u32 b row) ^I32 last (u32 b (+ row 4))]
+        (if (< cp first) (set hi (- mid 1))
+          (if (> cp last) (set lo (+ mid 1))
+            (return (+ (u32 b (+ row 8)) (- cp first)))))))
+    (return 0)))
+
 (defn ^:pub ^I32 glyph-for [^Blob b ^I32 cp]
   (comment "The whole path: directory, subtable, lookup.")
   (let [^I32 cmap (table-offset b 1668112752)]
     (if (< cmap 0) (return 0))
     (let [^I32 sub (unicode-subtable b cmap)]
       (if (< sub 0) (return 0))
+      (if (== (blob-u16 b sub) 12) (return (glyph-in-format12 b sub cp)))
+      (if (!= (blob-u16 b sub) 4) (return 0))
       (return (glyph-in-format4 b sub cp)))))
 
 (defn ^:pub ^I32 table-of [^Blob b ^I32 tag]

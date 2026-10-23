@@ -27,6 +27,7 @@
             [nome.port :refer [cells-at cells-len cells-push cells-drop]]
             [nome.boxtree :refer [bx-count bx-at bf-el]]
             [nome.paintfill :refer [pf-has-vector]]
+            [nome.mathpass :refer [mp-has-math]]
             [nome.layoutbreak :refer [lb-fill]]
             [nome.flowpage :refer [fg-init fg-breaks fg-first fg-cache fg-root-geo fg-metrics fg-bands fg-windows fg-raw]]
             [nome.intrinsic :refer [in-fill]]
@@ -396,7 +397,7 @@
           (comment "Atomic inlines owned by positioned paragraphs acquire their")
           (comment "placements only after those paragraphs. Earlier owners are")
           (comment "excluded, so normal-flow image commands remain byte-identical.")
-          (if (== (pf-has-vector imgs) 1)
+          (if (or (== (pf-has-vector imgs) 1) (== (mp-has-math texts) 1))
             (rd-inline-blocks-from frags links results struts kidbuf cands (new-cells) boxes kids facts model flts brk
                                   lines intr heights placed atomics windows mode dir oof-start))
           (rd-place-atomics-from frags placed atomics boxes model windows oof-start)))

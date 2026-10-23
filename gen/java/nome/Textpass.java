@@ -1095,6 +1095,9 @@ public final class Textpass {
         // 1 when it was measured, 0 when it is not a paragraph, has no
         // font, no usable line metrics, or no line that counts. `normal`
         // uses the per-box face metrics already measured by textfaces.
+        if (Mathdata.mdMath(nodes, Boxtree.bxAt(boxes, b, Boxtree.bfEl())) == 1) {
+            return Mathpass.mpParagraph(boxes, nodes, attrs, text, t, rows, sizes, faces, ff, fnm, ftx, cover, ranges, memo, model, lns, heights, texts, runs, uni, intr, auto, lastBase, wrote, b, root, nome.Port.cellsAt(widths, b));
+        }
         if (Para.paContext(boxes, kids, facts, b) != 1) {
             return 0;
         }
@@ -1959,6 +1962,7 @@ public final class Textpass {
         int nnodes = Dom.nodeCount(nodes);
         int keep = reuse;
         int measured = 0;
+        int hasMath = 0;
         int b = 0;
         nome.Port.cellsDrop(links, 0);
         nome.Port.cellsDrop(intr, 0);
@@ -2028,6 +2032,12 @@ public final class Textpass {
             int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
             int kind = Para.paUbNormal();
             int rtl = 0;
+            if (Mathdata.mdMath(nodes, el) == 1) {
+                hasMath = 1;
+                if ((faces).length == 0) {
+                    nome.Port.cellsSet(texts, (b * Dlbuild.txStride()) + 9, -1156009);
+                }
+            }
             if (el >= 0) {
                 if (Boxtree.bxAt(boxes, b, Boxtree.bfOuter()) == Display.otInline()) {
                     if (Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkElement()) {
@@ -2048,7 +2058,7 @@ public final class Textpass {
         } else {
             b = n - 1;
         }
-        if (Paintfill.pfHasVector(imgs) == 1) {
+        if ((hasMath == 1) || (Paintfill.pfHasVector(imgs) == 1)) {
             tpBoxPostorder(boxes, kids, boxOrder);
         }
         cursor = b;
@@ -2088,6 +2098,9 @@ public final class Textpass {
         }
         if (cursorActive == 1) {
             Textcursor.tcxStateFinish(tstat, trace, rects);
+        }
+        if (hasMath == 1) {
+            nome.Port.cellsPush(texts, -1156010);
         }
         return measured;
     }

@@ -2189,6 +2189,12 @@ public final class Props {
     public static int propEmptyCells() {
         return 171;
     }
+    public static int propMathStyle() {
+        return 304;
+    }
+    public static int propMathDepth() {
+        return 303;
+    }
     public static int propFootnoteDisplay() {
         return 215;
     }

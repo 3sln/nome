@@ -378,6 +378,9 @@ func RoOf(tag int32) int32 {
 	if (tag == tags.TagImg()) || (tag == tags.TagSvg()) {
 		return RoFigure()
 	}
+	if tag == tags.TagMath() {
+		return RoFormula()
+	}
 	if tag == tags.TagCode() {
 		return RoCode()
 	}

@@ -1167,6 +1167,8 @@
 (defn ^:pub ^I32 prop-border-spacing [] (return 91))
 (defn ^:pub ^I32 prop-table-layout [] (return 430))
 (defn ^:pub ^I32 prop-empty-cells [] (return 171))
+(defn ^:pub ^I32 prop-math-style [] (return 304))
+(defn ^:pub ^I32 prop-math-depth [] (return 303))
 (defn ^:pub ^I32 prop-footnote-display [] (return 215))
 (defn ^:pub ^I32 prop-footnote-policy [] (return 216))
 (defn ^:pub ^I32 prop-page [] (return 354))

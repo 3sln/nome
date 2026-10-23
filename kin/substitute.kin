@@ -33,7 +33,8 @@
                               bytes-blob]]
             [nome.port :refer [cells-len cells-at cells-push cells-set
                                cells-drop]]
-            [nome.dom :refer [node-at nf-parent node-count]]
+            [nome.dom :refer [node-at nf-parent node-count nf-kind nk-element nf-ns ns-mathml]]
+            [nome.props :refer [prop-math-style prop-math-depth prop-text-transform]]
             [nome.csstokens :refer [css-tokenize]]
             [nome.computed :refer [cv-specified sv-at sv-find vf-el vf-sheet
                                    vf-decl vf-prop vf-wide vf-overall
@@ -501,6 +502,13 @@
   (comment "it -- interned into `table`, and its row: start, length and the")
   (comment "WRITER (D1038), where a relative length in it resolves. Every")
   (comment "host's `used` loop. Answers how many nodes it resolved.")
+  (comment "Discard the sparse MathML footer before style sharing extends")
+  (comment "the dense arena after DOM growth; rebuild it below.")
+  (let [^I32 end (cells-len rows)]
+    (if (>= end 3)
+      (if (== (cells-at rows (- end 1)) -1156001)
+        (let [^I32 dense (cells-at rows (- end 3))]
+          (cells-drop rows dense)))))
   (let [^Bytes v (new-bytes)
         ^Cells info (new-cells)
         ^I32 slots (ut-slot-count)
@@ -523,6 +531,23 @@
                 (set s (+ s 1)))))
           (set resolved (+ resolved 1))
           (set el (sy-fill style nodes rows byel share classes buckets))))
+    (if (== (cells-len rows) (* (* (node-count nodes) slots) 3))
+      (let [^I32 start (cells-len rows) ^:mut ^I32 node 0 ^:mut ^I32 count 0]
+        (while (< node (node-count nodes))
+          (do (if (and (== (node-at nodes node (nf-kind)) (nk-element))
+                       (== (node-at nodes node (nf-ns)) (ns-mathml)))
+                (let [^:mut ^I32 field 0]
+                  (while (< field 3)
+                    (let [^:mut ^I32 prop (prop-math-style) ^:mut ^I32 writer -1]
+                      (if (== field 1) (set prop (prop-math-depth)))
+                      (if (== field 2) (set prop (prop-text-transform)))
+                      (if (== (su-value style index nodes cnames ctext cdt cdx cdb node prop 0 v info) 1)
+                        (set writer (cells-at info 0)) (su-initial-text prop v))
+                      (cells-push rows node) (cells-push rows (+ 125 field))
+                      (cells-push rows (su-intern table seen v)) (cells-push rows (bytes-len v))
+                      (cells-push rows writer) (set count (+ count 1)) (set field (+ field 1))))))
+              (set node (+ node 1))))
+        (if (> count 0) (do (cells-push rows start) (cells-push rows count) (cells-push rows -1156001)))))
     (return resolved)))
 
 ;; --------------------------------------------- which properties name a url

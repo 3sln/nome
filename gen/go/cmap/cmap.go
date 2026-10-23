@@ -110,6 +110,26 @@ func GlyphInFormat4(b []byte, sub int32, cp int32) int32 {
 	return gid
 }
 
+func glyphInFormat12(b []byte, sub int32, cp int32) int32 {
+	var n int32 = u32(b, sub+12)
+	var lo int32 = 0
+	var hi int32 = n - 1
+	for lo <= hi {
+		var mid int32 = (lo + hi) / 2
+		var row int32 = (sub + 16) + (mid * 12)
+		var first int32 = u32(b, row)
+		var last int32 = u32(b, row+4)
+		if cp < first {
+			hi = mid - 1
+		} else if cp > last {
+			lo = mid + 1
+		} else {
+			return u32(b, row+8) + (cp - first)
+		}
+	}
+	return 0
+}
+
 func GlyphFor(b []byte, cp int32) int32 {
 	// The whole path: directory, subtable, lookup.
 	var cmap int32 = TableOffset(b, 1668112752)
@@ -118,6 +138,12 @@ func GlyphFor(b []byte, cp int32) int32 {
 	}
 	var sub int32 = UnicodeSubtable(b, cmap)
 	if sub < 0 {
+		return 0
+	}
+	if port.BlobU16(b, sub) == 12 {
+		return glyphInFormat12(b, sub, cp)
+	}
+	if port.BlobU16(b, sub) != 4 {
 		return 0
 	}
 	return GlyphInFormat4(b, sub, cp)

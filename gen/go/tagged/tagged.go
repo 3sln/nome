@@ -10,6 +10,7 @@ import (
 	"nome/genalt"
 	"nome/kwtable"
 	"nome/leader"
+	"nome/mathdata"
 	"nome/pdfwrite"
 	"nome/port"
 	"nome/roles"
@@ -454,6 +455,12 @@ func stAltAttribute(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el i
 	if aria >= 0 {
 		if dom.AttrAt(attrs, aria, dom.AfValueSpan()) > 0 {
 			return aria
+		}
+	}
+	if mathdata.MdMath(nodes, el) == 1 {
+		var alttext int32 = mathdata.MdAttr(nodes, attrs, text, el, mathdata.MnAlttext())
+		if alttext >= 0 {
+			return alttext
 		}
 	}
 	return StAttribute(nodes, attrs, text, el, 0)

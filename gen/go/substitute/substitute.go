@@ -11,6 +11,7 @@ import (
 	"nome/dom"
 	"nome/port"
 	"nome/propname"
+	"nome/props"
 	"nome/styleshare"
 	"nome/usedtext"
 	"nome/values"
@@ -463,6 +464,15 @@ func SuFill(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *por
 	// it -- interned into `table`, and its row: start, length and the
 	// WRITER (D1038), where a relative length in it resolves. Every
 	// host's `used` loop. Answers how many nodes it resolved.
+	// Discard the sparse MathML footer before style sharing extends
+	// the dense arena after DOM growth; rebuild it below.
+	var end int32 = port.CellsLen(rows)
+	if end >= 3 {
+		if port.CellsAt(rows, end-1) == -1156001 {
+			var dense int32 = port.CellsAt(rows, end-3)
+			port.CellsDrop(rows, dense)
+		}
+	}
 	var v *port.Bytes = port.NewBytes()
 	var info *port.Cells = port.NewCells()
 	var slots int32 = usedtext.UtSlotCount()
@@ -487,6 +497,44 @@ func SuFill(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *por
 		}
 		resolved += 1
 		el = styleshare.SyFill(style, nodes, rows, byel, share, classes, buckets)
+	}
+	if port.CellsLen(rows) == ((dom.NodeCount(nodes) * slots) * 3) {
+		var start int32 = port.CellsLen(rows)
+		var node int32 = 0
+		var count int32 = 0
+		for node < dom.NodeCount(nodes) {
+			if (dom.NodeAt(nodes, node, dom.NfKind()) == dom.NkElement()) && (dom.NodeAt(nodes, node, dom.NfNs()) == dom.NsMathml()) {
+				var field int32 = 0
+				for field < 3 {
+					var prop int32 = props.PropMathStyle()
+					var writer int32 = -1
+					if field == 1 {
+						prop = props.PropMathDepth()
+					}
+					if field == 2 {
+						prop = props.PropTextTransform()
+					}
+					if SuValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, node, prop, 0, v, info) == 1 {
+						writer = port.CellsAt(info, 0)
+					} else {
+						SuInitialText(prop, v)
+					}
+					port.CellsPush(rows, node)
+					port.CellsPush(rows, 125+field)
+					port.CellsPush(rows, SuIntern(table, seen, v))
+					port.CellsPush(rows, port.BytesLen(v))
+					port.CellsPush(rows, writer)
+					count += 1
+					field += 1
+				}
+			}
+			node += 1
+		}
+		if count > 0 {
+			port.CellsPush(rows, start)
+			port.CellsPush(rows, count)
+			port.CellsPush(rows, -1156001)
+		}
 	}
 	return resolved
 }

@@ -307,7 +307,7 @@ func UlFill(t []byte, rows *port.Cells, nodes *port.Cells, sizes *port.Cells, le
 	// kind (`ul-size-get` reads it) and every ancestor's own class --
 	// so the copy is the answer the evaluation would give. An empty
 	// `share` shares nothing: every node is evaluated.
-	var n int32 = port.CellsLen(rows) / (usedtext.UtSlotCount() * usedtext.UtStride())
+	var n int32 = usedtext.UtNodeCount(rows)
 	var first int32 = port.CellsLen(sizes)
 	var e int32 = first
 	for e < n {

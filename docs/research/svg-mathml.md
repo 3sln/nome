@@ -100,7 +100,7 @@ The requested scope includes inferred/explicit `mrow`; `mi/mn/mo`; operator form
 
 Parse `MathConstants`, glyph corrections/kerns/accent attachments, variants, and glyph assemblies. Stretch through variants and extender pieces with defined overlap, rather than arbitrarily scaling glyphs. Ensure every selected assembly glyph reaches font-subset closure. [OpenType MATH](https://learn.microsoft.com/en-us/typography/opentype/spec/math)
 
-Direct table-directory inspection found **no MATH table in any of the six `test/fonts` fonts**. Vendor an unmodified, version-pinned **STIX Two Math** fixture, with checksum and notices. It uses OFL 1.1; **Libertinus Math** also uses OFL 1.1. **Latin Modern Math** uses the distinct GUST Font License. Preserve applicable reserved-name requirements for modified distributions. [STIX licence](https://raw.githubusercontent.com/stipub/stixfonts/master/OFL.txt), [Libertinus licence](https://raw.githubusercontent.com/alerque/libertinus/master/OFL.txt), [Latin Modern Math](https://ctan.org/pkg/lm-math)
+Initial table-directory inspection, before Slice 0 added its fixture, found **no MATH table in any of the six original `test/fonts` fonts**. Vendor an unmodified, version-pinned **STIX Two Math** fixture, with checksum and notices. It uses OFL 1.1; **Libertinus Math** also uses OFL 1.1. **Latin Modern Math** uses the distinct GUST Font License. Preserve applicable reserved-name requirements for modified distributions. [STIX licence](https://raw.githubusercontent.com/stipub/stixfonts/master/OFL.txt), [Libertinus licence](https://raw.githubusercontent.com/alerque/libertinus/master/OFL.txt), [Latin Modern Math](https://ctan.org/pkg/lm-math)
 
 Without MATH data, follow Core’s fallback constants and ordinary glyph fallback, with unstretched fallback where construction is unavailable. Make degraded coverage observable; never depend on a platform-selected math font.
 
@@ -1607,3 +1607,202 @@ above the 10 GiB stop floor; task-owned frozen builds, browser package,
 references-in-progress, proof outputs and comparison libraries are removed
 after recording results. The bounded nome caches stay under their existing
 policy, and other projects' files/processes are untouched.
+
+
+## Slice 10: native MathML foundations (D1156)
+
+All production layout remains in kin. `mathlayout.kin` builds mathematical
+boxes directly from the retained MathML DOM: advance, ink ascent/descent,
+baseline, italic correction, operator flags, spaces and coverage mode.
+`mathpass.kin` adapts their glyphs to the existing native text/font/subset
+pipeline. No MathML-to-SVG production serialization or host policy is added.
+Inline math is an atomic inline formatting root with its own baseline; block
+math has a flow root and centers in its available inline size. Anonymous and
+positioned paragraph owners place the same native inline contents.
+
+The admitted elements are `math`, inferred/explicit `mrow`, `mi`, `mn`, `mo`,
+`mtext` and `mspace`. Identifier `math-auto` includes the historical italic h,
+dotless i/j and Greek exceptions; `mathvariant=normal/italic` and local
+`text-transform` overrides participate. Shaping uses existing script and face
+fallback runs, including complete ligature cluster ToUnicode. Form inference
+ignores space-like children and propagates through a grouped operator.
+Explicit absent forms use Core defaults; inferred forms use dictionary
+fallback. Operator flags retain largeop/movablelimits and stretch metadata
+for subsequent slices. Spaces are eighteenth-em values; explicit signed
+lengths override them, percentages use the dictionary space as basis, and
+`ex` uses the selected face's x-height. Depth suppresses default operator
+spaces. `math-style`, `math-depth` and absolute/relative `scriptlevel` supply
+basic compact/display and script sizing, using one final LU rounding.
+
+`usedtext` retains its existing 125 dense slots. Only MathML elements carry
+sparse style/depth/transform records; the footer is discarded before dense
+arena extension and rebuilt. `usedlen` counts only the dense prefix, so a large sparse footer cannot
+invent extra DOM nodes. MathML-free documents avoid dense slot growth
+and the late placement pass uses a one-cell MathML-presence marker. Java/C#
+cache guards now call kin's dense node-count helper instead of dividing raw
+arena length; each host shrinks one line. No host gains layout logic.
+
+### Font, reader and generated dictionary provenance
+
+The already vendored unmodified STIX Two Math was independently downloaded
+again from the **official stipub/stixfonts v2.13b171 release archive**. That
+release has no separately uploaded binary assets. Revision
+`744a22a4dd626cd14d75728aef34fc8ad7c85db0`, font SHA-256
+`49b22767985171bce579307b21d98f4d35012fa39e316acc4ffcab8644dfb69b`,
+archive SHA-256
+`d5efe232759b8f49e3feebbfd3514b5495f14023f697ef86e5c04732644cb1f3`.
+The release font and OFL 1.1/AUTHORS/TRADEMARKS files are byte-identical to
+the vendored files. `test/fonts/STIXTwoMath-SOURCE.md` records the release
+URL and verification. No modified or renamed full font is distributed.
+
+`otmath.kin` checks the sfnt directory and declared MATH 1.0 table boundaries.
+It reads all 56 MathConstants (first four/last unsigned, intermediate signed
+MathValueRecords), italic corrections, top accent attachment, extended shape
+coverage, all four math kern corners and threshold values, both axes of
+variants and assemblies, extender flags, connector lengths and minimum
+overlap. Device references are retained; static layout uses design values.
+Raw constants are font units or the original percentages; `ml-constant`
+converts lengths to LU and dimensionless values to a 10000 basis. Stretching
+is deliberately deferred to Slice 12.
+
+The complete 27408-byte STIX MATH table is also represented in a generated
+one-table sfnt test fixture, with the original licence provenance retained.
+`python3 kin/scripts/mathfixture.py --verify` reproduces it from the pinned
+font with no third-party dependency. Known independent FontTools values
+include scale percentages 70/55, axis 258, fraction rule 68, radical kern
+-335, italic x/y 10/15 and integral overhang 230.
+
+`kin/scripts/mathoperators.py` extracts the 1177 rows from MathML Core B.2,
+Candidate Recommendation Snapshot 24 June 2025. The source HTML checksum,
+source URL, status, copyright and licence accompany `test/math/operators.json`;
+`test/math/W3C-LICENSE.txt` includes the W3C Document License 2023 and required
+derivative implementation notice. Generated `mathoperators.kin` uses sorted
+binary lookup, supports two-codepoint operators, and records axis and flags.
+Reproduce with `python3 kin/scripts/mathoperators.py SOURCE.html --verify`.
+
+Font selection prefers an available MATH-table face; it never fetches or
+chooses a platform font. Without MATH, Core section 5.1 fallback constants
+and ordinary glyph fallback remain available. `mp-mode(texts, box)` exposes
+bit 1 for no MATH, bit 2 for missing mapped glyphs, bit 4 for future unsupported
+construction and bit 8 for admission refusal. No-font output has bits 1+8.
+Admission limits are 128 levels, 16384 boxes/glyphs/codepoints per token and
+4096px font size; exceeding a bound refuses the root atomically.
+
+Tagged PDF assigns `/Formula` to `math`, with `aria-label` preferred over
+MathML `alttext`. The original DOM remains available; richer child roles are
+future work. The four-host proof checks native embedded font text, extraction,
+qpdf validity and complete ParentTree/profile ownership for PDF/UA, PDF/A-2a
+and their combination.
+
+### Inline oracle: preserve Core font metrics and record the Chrome gap
+
+The original `report-math-inline.html`, its stored Chrome reference and every
+original tolerance remain unchanged. Chrome 155's MathML print geometry omits
+the known STIX x/y italic corrections and places its math baseline about
+0.484 CSS px away from the adjacent HTML baseline. Nome's native glyph
+baseline equals the adjacent HTML glyph baseline. The unmodified original
+comparison has exact text, whole-page RGB MAE 0.0032702206 / ink 0.20902089,
+and region MAE 0.0063859249 / ink 0.42878315; its ink limits are 0.15/0.20.
+This discrepancy remains recorded rather than changing thresholds.
+
+A separate, explicit `mathml-glyph-metrics` manual oracle computes only this
+fixed five-token report from independent FontTools 4.55.3, HarfBuzz 14.3.1,
+the pinned font and the spec-derived dictionary. `mathml-oracle.py` imports
+no kin module and reads no nome output. It creates positioned native SVG
+text solely for the browser reference capture, with independently derived
+advance/bounds/italic correction and baseline. Production still receives
+the original MathML. Chrome for Testing 155.0.8059.85 (the existing pinned
+archive SHA-256 `b076e45ba9c98f9fb20a5bae06fd3d6954db012f4b51cc965c945e5bb9405afa`)
+captures it through the isolated acceptance harness. The generated source,
+normalizer checksum, font/dictionary checksums, tool versions and per-token
+proof are recorded in `manual-reference.json`; earlier manual entries are
+preserved. `mathml-reference --regenerate` is the explicit regeneration path.
+
+At 52px, the reference has advance 15054 LU, ascent 2143 and descent 732.
+The x/+/y/=/12 glyph origins are 0/2633/5769/8440/11760 LU; x/y corrections
+are 33/50 LU. The resulting report passes the unchanged thresholds: whole
+MAE 0.0013925654, ink 0.08900551; region MAE 0.0004063098, ink 0.02728169;
+text difference zero. A separate 32px engine law derives row width 4625 LU:
+advances 1145+1475+1044, four spaces of 455 and x/y corrections 20+31;
+ascent/descent 1143/451. Grouping the row preserves exactly these metrics.
+
+Slices 11–12 still own fractions, radicals, actual script placement,
+under/over limits and accents, vertical/horizontal stretch use, assemblies,
+matrices and the remaining Core elements/error behavior. Unsupported
+constructions currently produce a horizontal row with mode bit 4; no full
+Core conformance claim is made. Full bidirectional token layout and broader
+MathML-specific CSS interactions also need subsequent conformance coverage.
+
+### Verification and performance
+
+Final-tree engine: **1656/1656**. Unit: **1062 laws in each Go/Rust/C#**.
+Three compiled assertion-RED mutations shift a MathValueRecord, remove dictionary
+left spacing and offset the native baseline by one pixel. The first two fail
+Go unit assertions; the third fails the surrounding-HTML baseline engine
+assertion (30/31 MathML rows). All sources were restored in `finally`, the
+mutation lock removed, output re-emitted, and full unit/engine rerun afterward.
+The initial acceptance-check exposed sparse rows being counted as DOM nodes;
+the corrected dense-prefix reader now has both a unit law and a thirty-token
+production regression. Java/C# cache guards use the same kin count.
+
+The 61 core/affected gates plus `svginput`, `svgprofile` and `mathml` are all
+green, sequential foreground runs, each capped at 900 seconds and with no
+FAIL output. They include unit, engine, limits, identity, driver, check,
+harnesses, vectorpath, paint, pdfwrite, pdffont, pdfimage, pdfpage, transform,
+clip, background, roles, conform, settings, embedders, hosts, values, ua,
+cascade, computed, linebox, positioned, tables, objectfit, bidi, shape, script,
+floats, exclusion, pagecol, multicol, fragmentainer, repeat, taskport,
+acceptance-check, boxtree, logical, absolute, selectors, cssparse, counters,
+props, gradient, softmask, fontmatch, fontpick, fontrun, metrics, wspace, lines,
+linebreak, outline, cff, glyphpath, fontsubset and cffsubset. Post-commit drift
+precedes push. Acceptance-check is **36/36**. Stored `bb acceptance --verify`
+returns its expected exit 1 with **34 PASS / 2 later-slice FAIL**; all 33 prior
+passes and original references/thresholds remain intact. Formula and matrix
+whole-page RGB MAEs are 0.0221254085 and 0.0210185866; text differences are
+0.4117647059 and 0.5384615385. Those pending cases remain compared.
+
+Frozen D1155 and final Slice 10 drivers compare **621 inputs per host**:
+414 pre-existing tracked HTML files, 200 generated smalldocs and seven books
+(3/6/12/24/48/96/192 chapters). Exactly **618 unaffected PDFs are byte-identical**
+in every host. Only the original inline/formula/matrix MathML reports change.
+Every before and after SHA-256 map agrees across Go/Rust/Java/C#: zero host
+differences. Go/Rust/C# use their frozen CLI drivers. After observing cold JVM
+startup dominate the Java audit, a temporary batch harness invokes the frozen
+production `Render.main` for every document, preserving its fresh Config/Engine,
+resolver, medium and integer output. It independently parses/hashes those PDF
+bytes and checks the complete maps against the CLI hosts. Completed host
+checkpoints are retained during this audit; no production host or harness is
+changed for batching. The temporary helper and frozen builds are removed after
+recording results. Runtime policy remains kin; Java/C# shrink two lines total.
+
+`bench/path10x/svgfree.py` compares frozen D1155 and final Go libraries in
+one process with a shared allocator and alternating order. Eleven pairs each
+retain identical totals: 200 smalldocs = 211 pages / 4,412,487 bytes; book48 =
+385 pages / 2,901,953 bytes. CPU seconds:
+
+| Workload | Before min / median (range) | After min / median (range) | Median delta |
+|---|---|---|---|
+| small, 11 pairs | 2.404477 / 2.555855 (2.404477–2.701224) | 2.442168 / 2.544808 (2.442168–2.689406) | -0.43% |
+| book, 11 pairs | 4.163832 / 4.284332 (4.163832–4.629614) | 4.144817 / 4.308714 (4.144817–4.671115) | +0.57% |
+
+The small-document median has no regression; both workloads' ranges overlap.
+The predeclared repeat trigger (small median above +5%) is not reached.
+`bb bench-doc 48 3` completes: best total 4115.4 ms, Expand 190.9 ms,
+Resolve 5.4 ms, Project 1823.9 ms, Emit 2070.0 ms. The 11.32 CPU-second profile
+attributes 42.14% to Project and 41.78% to Emit.
+
+`bench/path10x/smalldocs.sh 200` completes all arms on Chrome for Testing
+155.0.8059.85. One-process Rust uses 1.2337 CPU seconds; Go uses 2.2204 wall
+seconds (2.490 CPU seconds including startup), with the expected identical
+page/byte totals. Interleaved full-job per-process CPU totals: Chrome 15.830 s,
+Go 1.690 s, Rust 0.220 s; median/document 80/10/0 ms. Per-process timers are
+quantized; the zero Rust median does not represent zero work. Observed load
+averages rise from 17.90/14.16/12.35 to 19.93/15.34/12.95.
+
+Both generated-data reproduction checks pass: operator extraction against the
+pinned spec HTML and the unmodified STIX MATH fixture. No full corpus reference
+or earlier manual reference is regenerated. Disk remains above the 10 GiB
+floor throughout. Task-owned downloads, browser package/profiles, frozen
+builds, audit/benchmark outputs and temporary helper sources are removed after
+recording evidence; bounded nome caches keep their existing policy. Other
+projects' files and processes remain untouched.

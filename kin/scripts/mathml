@@ -1,0 +1,53 @@
+#!/usr/bin/env python3
+"""Slice 10 production MathML: four hosts, pinned Chrome and Formula ownership."""
+import argparse, hashlib, json, os, re, runpy, tempfile, subprocess
+from pathlib import Path
+api=runpy.run_path(str(Path(__file__).with_name('acceptance')),run_name='mathml_api')
+p=argparse.ArgumentParser(description=__doc__)
+p.add_argument('--drivers',type=Path);p.add_argument('--output',type=Path);a=p.parse_args()
+api['disk_check']();drivers=a.drivers.resolve() if a.drivers else api['build_drivers'](True)
+temporary=tempfile.TemporaryDirectory(prefix='nome-mathml-') if not a.output else None
+work=Path(temporary.name) if temporary else a.output.resolve();work.mkdir(parents=True,exist_ok=True)
+try:
+    print(api['run'](['python3','kin/scripts/mathfixture.py','--verify']).decode().strip(),flush=True)
+    reference=json.loads(api['MANUAL_REFERENCE'].read_text())['documents']['report-math-inline']
+    assert reference['proof']['operator_data_sha256']==hashlib.sha256((api['REPO']/'test/math/operators.json').read_bytes()).hexdigest(),'stale operator data for font oracle'
+    assert reference['proof']['font_sha256']==hashlib.sha256((api['REPO']/'test/fonts/STIXTwoMath-Regular.ttf').read_bytes()).hexdigest(),'stale math font oracle'
+    result=subprocess.run(['kin/scripts/acceptance','--verify','--doc','report-math-inline','--drivers',str(drivers),'--output',str(work/'inline')],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=180)
+    print(result.stdout.decode().strip(),flush=True);assert result.returncode==0,'inline MathML differs from pinned Chrome'
+    manifest=json.loads((api['CORPUS']/'manifest.json').read_text())
+    document=next(d for d in manifest['documents'] if d['id']=='report-math-inline')
+    first=None
+    for host in ('go','rust','java','csharp'):
+        api['disk_check']();pdf=work/('inline-'+host+'.pdf');data=api['nome_pdf'](drivers,document,pdf,host)
+        if first is None:first=data
+        else:assert data==first,(host,'inline MathML bytes differ')
+        api['run'](['qpdf','--check',pdf])
+        qdf=pdf.with_suffix('.qdf');api['run'](['qpdf','--qdf','--object-streams=disable',pdf,qdf]);raw=qdf.read_bytes()
+        assert b'/Subtype /Image' not in raw and b'/FontFile2' in raw and b'/ToUnicode' in raw and b' Tf' in raw,'MathML must be native embedded text'
+    print('PASS four identical native MathML reports',hashlib.sha256(first).hexdigest(),flush=True)
+    source=work/'formula.html'
+    source.write_text('''<!doctype html><html lang="en"><head><title>Math foundations</title><style>
+@page{size:400px 240px;margin:0}@font-face{font-family:M;src:url(fonts/STIXTwoMath-Regular.ttf)}
+body{margin:0;font:32px M}math{font:32px M}</style></head><body>
+<p><math aria-label="calibration sum" alttext="ignored"><mi>x</mi><mo>+</mo><mi>y</mi><mo>=</mo><mn>12</mn></math></p>
+<math display="block" alttext="office text"><mtext>office</mtext><mspace width=".5em"/><mn>24</mn></math>
+</body></html>''')
+    for name,part,level,ua in [('ua',0,0,1),('2a',2,2,0),('2a-ua',2,2,1)]:
+        first=None
+        env=dict(os.environ,NOME_SETTING_PROFILE_PART=str(part),NOME_SETTING_PROFILE_LEVEL=str(level),NOME_SETTING_PROFILE_UA=str(ua),LC_ALL='en_US.UTF-8',LANG='en_US.UTF-8')
+        for host in ('go','rust','java','csharp'):
+            api['disk_check']();binary=drivers/('render-java' if host=='java' else 'driver-'+host)
+            stream=api['run']([binary,'--stage=render','--base=https://mathml.test/','--root='+str(api['CORPUS']),source],env=env).split()
+            data=bytes(map(int,stream[1:]));assert len(data)==int(stream[0]);pdf=work/(name+'-'+host+'.pdf');pdf.write_bytes(data)
+            if first is None:first=data
+            else:assert data==first,(host,name,'Formula bytes differ')
+            api['run'](['qpdf','--check',pdf]);api['run'](['python3','kin/scripts/tagged.py','--complete','--profile',pdf])
+            qdf=pdf.with_suffix('.qdf');api['run'](['qpdf','--qdf','--object-streams=disable',pdf,qdf]);raw=qdf.read_bytes()
+            assert len(re.findall(rb'/S\s+/Formula\b',raw))==2,'Formula ownership missing'
+            assert b'/Alt' in raw and b'/Subtype /Image' not in raw,'authored alternatives and native text required'
+            words=api['pdf_words'](pdf);assert 'office' in words and '24' in words,('mtext Unicode extraction',words)
+        print('PASS four identical Formula PDFs',name,flush=True)
+    print('PASS MathML foundations proof',flush=True)
+finally:
+    if temporary:temporary.cleanup()

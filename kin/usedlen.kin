@@ -35,7 +35,7 @@
             [nome.port :refer [cells-at cells-len cells-push cells-set
                                cells-drop blob-u8]]
             [nome.styleshare :refer [sy-rep-of]]
-            [nome.usedtext :refer [ut-at ut-writer ut-slot-count ut-stride
+            [nome.usedtext :refer [ut-at ut-writer ut-slot-count ut-stride ut-node-count
                                    us-font-size us-line-height
                                    us-letter-spacing us-word-spacing
                                    us-tab-size us-vertical-align us-opacity
@@ -252,7 +252,7 @@
   (comment "kind (`ul-size-get` reads it) and every ancestor's own class --")
   (comment "so the copy is the answer the evaluation would give. An empty")
   (comment "`share` shares nothing: every node is evaluated.")
-  (let [^I32 n (quot (cells-len rows) (* (ut-slot-count) (ut-stride)))
+  (let [^I32 n (ut-node-count rows)
         ^I32 first (cells-len sizes)
         ^:mut ^I32 e first]
     (while (< e n)

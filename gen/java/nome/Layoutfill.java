@@ -951,6 +951,11 @@ public final class Layoutfill {
         if (Svginline.slRoot(nodes, el) == 1) {
             nome.Port.cellsSet(disp, base + Display.dpReplaced(), Tags.unReplaced());
         }
+        if (Mathdata.mdMath(nodes, el) == 1) {
+            if ((nome.Port.cellsAt(disp, base) != Display.otNone()) && (nome.Port.cellsAt(disp, base) != Display.otContents())) {
+                nome.Port.cellsSet(disp, base + 1, Display.itFlowRoot());
+            }
+        }
         if (Tags.unForcesNone(cn, rep) == 1) {
             nome.Port.cellsSet(disp, base + Display.dpOuter(), Display.otNone());
         }

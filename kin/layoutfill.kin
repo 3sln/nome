@@ -84,13 +84,14 @@
                                     ca-space-around ca-space-evenly]]
             [nome.multicol :refer [mu-auto mu-is-multicol]]
             [nome.pagecol :refer [pc-balance-last pc-auto pc-balance-all]]
-            [nome.display :refer [it-flow it-flow-root it-grid ot-inline
+            [nome.display :refer [ot-contents it-flow it-flow-root it-grid ot-inline
                                   ot-block ot-none dp-parse dp-size
                                   dp-replaced dp-outer dp-position dp-skips
                                   dp-caption-side lp-inside lp-outside cp-top
                                   cp-bottom]]
             [nome.replacedsize :refer [nr-put]]
             [nome.svginline :refer [sl-root]]
+            [nome.mathdata :refer [md-math]]
             [nome.background :refer [bg-fit]]
             [nome.sizing :refer [sz-is-auto sz-auto sz-replaced sz-replaced-height]]
             [nome.wm :refer [wm-physical wm-ltr wm-rtl lg-inline-start
@@ -931,6 +932,9 @@
     (comment "the cascade's answer because overriding it is the point.")
     (cells-set disp (+ base (dp-replaced)) (un-effective un cn rep))
     (if (== (sl-root nodes el) 1) (cells-set disp (+ base (dp-replaced)) (un-replaced)))
+    (if (== (md-math nodes el) 1)
+      (if (and (!= (cells-at disp base) (ot-none)) (!= (cells-at disp base) (ot-contents)))
+        (cells-set disp (+ base 1) (it-flow-root))))
     (if (== (un-forces-none cn rep) 1)
       (cells-set disp (+ base (dp-outer)) (ot-none)))
     (comment "A RUNNING ELEMENT GENERATES NO BOX WHERE IT IS (D1111).")

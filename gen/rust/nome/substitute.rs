@@ -7,6 +7,7 @@ use crate::nome::csstokens::*;
 use crate::nome::custom::*;
 use crate::nome::dom::*;
 use crate::nome::propname::*;
+use crate::nome::props::*;
 use crate::nome::styleshare::*;
 use crate::nome::usedtext::*;
 use crate::nome::values::*;
@@ -436,6 +437,15 @@ pub fn su_fill(style: &mut crate::port::Cells, index: &mut crate::port::Cells, n
     // it -- interned into `table`, and its row: start, length and the
     // WRITER (D1038), where a relative length in it resolves. Every
     // host's `used` loop. Answers how many nodes it resolved.
+    // Discard the sparse MathML footer before style sharing extends
+    // the dense arena after DOM growth; rebuild it below.
+    let end: i32 = crate::port::cells_len(rows);
+    if end >= 3 {
+        if crate::port::cells_at(rows, end - 1) == -1156001 {
+            let dense: i32 = crate::port::cells_at(rows, end - 3);
+            crate::port::cells_drop(rows, dense);
+        }
+    }
     let v: &mut Vec<u8> = &mut Vec::<u8>::new();
     let info: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let slots: i32 = ut_slot_count();
@@ -460,6 +470,44 @@ pub fn su_fill(style: &mut crate::port::Cells, index: &mut crate::port::Cells, n
         }
         resolved += 1;
         el = sy_fill(style, nodes, rows, byel, share, classes, buckets);
+    }
+    if crate::port::cells_len(rows) == ((node_count(nodes) * slots) * 3) {
+        let start: i32 = crate::port::cells_len(rows);
+        let mut node: i32 = 0;
+        let mut count: i32 = 0;
+        while node < node_count(nodes) {
+            if (node_at(nodes, node, nf_kind()) == nk_element()) && (node_at(nodes, node, nf_ns()) == ns_mathml()) {
+                let mut field: i32 = 0;
+                while field < 3 {
+                    let mut prop: i32 = prop_math_style();
+                    let mut writer: i32 = -1;
+                    if field == 1 {
+                        prop = prop_math_depth();
+                    }
+                    if field == 2 {
+                        prop = prop_text_transform();
+                    }
+                    if su_value(style, index, nodes, cnames, ctext, cdt, cdx, cdb, node, prop, 0, v, info) == 1 {
+                        writer = crate::port::cells_at(info, 0);
+                    } else {
+                        su_initial_text(prop, v);
+                    }
+                    crate::port::cells_push(rows, node);
+                    crate::port::cells_push(rows, 125 + field);
+                    crate::port::cells_push(rows, su_intern(table, seen, v));
+                    crate::port::cells_push(rows, (v).len() as i32);
+                    crate::port::cells_push(rows, writer);
+                    count += 1;
+                    field += 1;
+                }
+            }
+            node += 1;
+        }
+        if count > 0 {
+            crate::port::cells_push(rows, start);
+            crate::port::cells_push(rows, count);
+            crate::port::cells_push(rows, -1156001);
+        }
     }
     return resolved;
 }

@@ -7,6 +7,7 @@ use crate::nome::dom::*;
 use crate::nome::genalt::*;
 use crate::nome::kwtable::*;
 use crate::nome::leader::*;
+use crate::nome::mathdata::*;
 use crate::nome::pdfwrite::*;
 use crate::nome::roles::*;
 use crate::nome::settings::*;
@@ -426,6 +427,12 @@ pub(crate) fn st_alt_attribute(nodes: &mut crate::port::Cells, attrs: &mut crate
     if aria >= 0 {
         if attr_at(attrs, aria, af_value_span()) > 0 {
             return aria;
+        }
+    }
+    if md_math(nodes, el) == 1 {
+        let alttext: i32 = md_attr(nodes, attrs, text, el, mn_alttext());
+        if alttext >= 0 {
+            return alttext;
         }
     }
     return st_attribute(nodes, attrs, text, el, 0);

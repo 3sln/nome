@@ -2,7 +2,8 @@
 ;; paint ownership is independent of positioning, bidi and TJ segmentation.
 ;; Empty state means no tagging: the original emission path writes no new bytes.
 (ns nome.tagged
-  (:require [nome.svgdata :refer [sd-attr sd-blob-is sn-role sn-presentation sn-none sn-aria-hidden sn-true]]
+  (:require [nome.mathdata :refer [md-math md-attr mn-alttext]]
+            [nome.svgdata :refer [sd-attr sd-blob-is sn-role sn-presentation sn-none sn-aria-hidden sn-true]]
             [nome.lang :refer [I32 Blob Cells Bytes new-cells new-bytes bytes-blob bytes-len]]
             [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop]]
             [nome.dom :refer [node-count node-at nf-kind nf-parent nf-tag nf-start
@@ -396,6 +397,9 @@
   (let [^I32 aria (st-attribute nodes attrs text el 1)]
     (if (>= aria 0)
       (if (> (attr-at attrs aria (af-value-span)) 0) (return aria))))
+  (if (== (md-math nodes el) 1)
+    (let [^I32 alttext (md-attr nodes attrs text el (mn-alttext))]
+      (if (>= alttext 0) (return alttext))))
   (return (st-attribute nodes attrs text el 0)))
 
 (defn ^I32 st-decorative [^Cells nodes ^Cells attrs ^Cells text ^I32 el]

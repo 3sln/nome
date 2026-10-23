@@ -951,6 +951,11 @@ public static class Layoutfill {
         if (Svginline.SlRoot(nodes, el) == 1) {
             nome.Port.CellsSet(disp, @base + Display.DpReplaced(), Tags.UnReplaced());
         }
+        if (Mathdata.MdMath(nodes, el) == 1) {
+            if ((nome.Port.CellsAt(disp, @base) != Display.OtNone()) && (nome.Port.CellsAt(disp, @base) != Display.OtContents())) {
+                nome.Port.CellsSet(disp, @base + 1, Display.ItFlowRoot());
+            }
+        }
         if (Tags.UnForcesNone(cn, rep) == 1) {
             nome.Port.CellsSet(disp, @base + Display.DpOuter(), Display.OtNone());
         }

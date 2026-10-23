@@ -256,7 +256,7 @@ public static class Usedlen {
         // kind (`ul-size-get` reads it) and every ancestor's own class --
         // so the copy is the answer the evaluation would give. An empty
         // `share` shares nothing: every node is evaluated.
-        int n = nome.Port.CellsLen(rows) / (Usedtext.UtSlotCount() * Usedtext.UtStride());
+        int n = Usedtext.UtNodeCount(rows);
         int first = nome.Port.CellsLen(sizes);
         int e = first;
         while (e < n) {

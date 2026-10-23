@@ -380,6 +380,15 @@ public static class Usedtext {
     public static int UsEmptyCells() {
         return 124;
     }
+    public static int UsMathStyle() {
+        return 125;
+    }
+    public static int UsMathDepth() {
+        return 126;
+    }
+    public static int UsMathTransform() {
+        return 127;
+    }
     public static int UtSlotCount() {
         return 125;
     }
@@ -764,10 +773,49 @@ public static class Usedtext {
         }
         return Props.PropCaptionSide();
     }
+    public static int UtDenseLen(nome.Port.Cells rows) {
+        int n = nome.Port.CellsLen(rows);
+        if (n >= 3) {
+            if (nome.Port.CellsAt(rows, n - 1) == -1156001) {
+                return nome.Port.CellsAt(rows, n - 3);
+            }
+        }
+        return n;
+    }
+    public static int UtNodeCount(nome.Port.Cells rows) {
+        return UtDenseLen(rows) / (UtSlotCount() * UtStride());
+    }
     public static int UtAt(nome.Port.Cells rows, int el, int slot) {
         // Where node `el`'s answer for `slot` starts in the rows, or -1
         // for a node the host filled no row for.
         if (el < 0) {
+            return -1;
+        }
+        if (slot >= 125) {
+            int sparseLength = nome.Port.CellsLen(rows);
+            if (sparseLength < 3) {
+                return -1;
+            }
+            if (nome.Port.CellsAt(rows, sparseLength - 1) != -1156001) {
+                return -1;
+            }
+            int start = nome.Port.CellsAt(rows, sparseLength - 3);
+            int lo = 0;
+            int hi = nome.Port.CellsAt(rows, sparseLength - 2) - 1;
+            while (lo <= hi) {
+                int mid = (lo + hi) / 2;
+                int rec = start + (mid * 5);
+                int node = nome.Port.CellsAt(rows, rec);
+                int field = nome.Port.CellsAt(rows, rec + 1);
+                if ((node == el) && (field == slot)) {
+                    return rec + 2;
+                }
+                if ((node < el) || ((node == el) && (field < slot))) {
+                    lo = mid + 1;
+                } else {
+                    hi = mid - 1;
+                }
+            }
             return -1;
         }
         int i = ((el * UtSlotCount()) + slot) * UtStride();

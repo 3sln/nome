@@ -14,6 +14,7 @@ use crate::nome::flexmain::*;
 use crate::nome::geom::*;
 use crate::nome::gridtemplate::*;
 use crate::nome::kwtable::*;
+use crate::nome::mathdata::*;
 use crate::nome::multicol::*;
 use crate::nome::pagecol::*;
 use crate::nome::paintfill::*;
@@ -972,6 +973,11 @@ pub(crate) fn lo_display_one(nodes: &mut crate::port::Cells, attrs: &mut crate::
     crate::port::cells_set(disp, base + dp_replaced(), un_effective(un, cn, rep));
     if sl_root(nodes, el) == 1 {
         crate::port::cells_set(disp, base + dp_replaced(), un_replaced());
+    }
+    if md_math(nodes, el) == 1 {
+        if (crate::port::cells_at(disp, base) != ot_none()) && (crate::port::cells_at(disp, base) != ot_contents()) {
+            crate::port::cells_set(disp, base + 1, it_flow_root());
+        }
     }
     if un_forces_none(cn, rep) == 1 {
         crate::port::cells_set(disp, base + dp_outer(), ot_none());

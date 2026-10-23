@@ -1,0 +1,80 @@
+;; MathML vocabulary, exact namespace-local names. Sparse style fields do not
+;; enlarge the dense HTML computed-text table.
+(ns nome.mathdata
+ (:require [nome.lang :refer [I32 Blob Cells]]
+           [nome.port :refer [blob-u8 cells-at cells-len]]
+           [nome.dom :refer [node-at nf-kind nf-ns nf-tag nf-start nf-span nf-attrs nk-element ns-mathml attr-at af-name af-name-span af-ns af-next af-value af-value-span]]
+           [nome.tags :refer [tag-math]]
+           [kin.lang :refer [defdata defn return let set while if do + - * quot < > <= >= == != and or]]))
+(defdata ^:pub math-words :emitter kin.lang/flat-array :data [109 97 116 104 109 114 111 119 109 105 109 110 109 111 109 116 101 120 116 109 115 112 97 99 101 100 105 115 112 108 97 121 98 108 111 99 107 105 110 108 105 110 101 102 111 114 109 112 114 101 102 105 120 105 110 102 105 120 112 111 115 116 102 105 120 108 115 112 97 99 101 114 115 112 97 99 101 108 97 114 103 101 111 112 109 111 118 97 98 108 101 108 105 109 105 116 115 115 116 114 101 116 99 104 121 115 121 109 109 101 116 114 105 99 116 114 117 101 102 97 108 115 101 109 97 116 104 118 97 114 105 97 110 116 110 111 114 109 97 108 105 116 97 108 105 99 115 99 114 105 112 116 108 101 118 101 108 100 105 115 112 108 97 121 115 116 121 108 101 119 105 100 116 104 104 101 105 103 104 116 100 101 112 116 104 109 97 116 104 45 115 116 121 108 101 109 97 116 104 45 100 101 112 116 104 99 111 109 112 97 99 116 109 97 116 104 45 97 117 116 111 116 101 120 116 45 116 114 97 110 115 102 111 114 109 97 100 100 97 117 116 111 45 97 100 100 97 108 116 116 101 120 116] :accessors {^I32 md-byte [^I32 ignored ^I32 at]})
+(defdata ^:pub math-names :emitter kin.lang/flat-array :stride 2 :data [0 4 4 4 8 2 10 2 12 2 14 5 19 6 25 7 32 5 37 6 43 4 47 6 53 5 58 7 65 6 71 6 77 7 84 13 97 8 105 9 114 4 118 5 123 11 134 6 140 6 146 11 157 12 169 5 174 6 180 5 185 10 195 10 205 7 212 9 221 14 235 3 238 8 246 7] :accessors {^I32 md-row [^I32 ignored ^I32 row ^I32 field]})
+(defn ^:pub ^I32 mn-math [] (return 0))
+(defn ^:pub ^I32 mn-mrow [] (return 1))
+(defn ^:pub ^I32 mn-mi [] (return 2))
+(defn ^:pub ^I32 mn-mn [] (return 3))
+(defn ^:pub ^I32 mn-mo [] (return 4))
+(defn ^:pub ^I32 mn-mtext [] (return 5))
+(defn ^:pub ^I32 mn-mspace [] (return 6))
+(defn ^:pub ^I32 mn-display [] (return 7))
+(defn ^:pub ^I32 mn-block [] (return 8))
+(defn ^:pub ^I32 mn-inline [] (return 9))
+(defn ^:pub ^I32 mn-form [] (return 10))
+(defn ^:pub ^I32 mn-prefix [] (return 11))
+(defn ^:pub ^I32 mn-infix [] (return 12))
+(defn ^:pub ^I32 mn-postfix [] (return 13))
+(defn ^:pub ^I32 mn-lspace [] (return 14))
+(defn ^:pub ^I32 mn-rspace [] (return 15))
+(defn ^:pub ^I32 mn-largeop [] (return 16))
+(defn ^:pub ^I32 mn-movablelimits [] (return 17))
+(defn ^:pub ^I32 mn-stretchy [] (return 18))
+(defn ^:pub ^I32 mn-symmetric [] (return 19))
+(defn ^:pub ^I32 mn-true [] (return 20))
+(defn ^:pub ^I32 mn-false [] (return 21))
+(defn ^:pub ^I32 mn-mathvariant [] (return 22))
+(defn ^:pub ^I32 mn-normal [] (return 23))
+(defn ^:pub ^I32 mn-italic [] (return 24))
+(defn ^:pub ^I32 mn-scriptlevel [] (return 25))
+(defn ^:pub ^I32 mn-displaystyle [] (return 26))
+(defn ^:pub ^I32 mn-width [] (return 27))
+(defn ^:pub ^I32 mn-height [] (return 28))
+(defn ^:pub ^I32 mn-depth [] (return 29))
+(defn ^:pub ^I32 mn-math-style [] (return 30))
+(defn ^:pub ^I32 mn-math-depth [] (return 31))
+(defn ^:pub ^I32 mn-compact [] (return 32))
+(defn ^:pub ^I32 mn-math-auto [] (return 33))
+(defn ^:pub ^I32 mn-text-transform [] (return 34))
+(defn ^:pub ^I32 mn-add [] (return 35))
+(defn ^:pub ^I32 mn-auto-add [] (return 36))
+(defn ^:pub ^I32 mn-alttext [] (return 37))
+(defn ^I32 md-fold [^I32 cp]
+ (if (and (>= cp 65) (<= cp 90)) (return (+ cp 32))) (return cp))
+(defn ^I32 md-fold-is [^Cells text ^I32 at ^I32 n ^I32 word]
+ (if (!= n (md-row 0 word 1)) (return 0))
+ (let [^I32 start (md-row 0 word 0) ^:mut ^I32 i 0]
+  (while (< i n) (do (if (!= (md-fold (cells-at text (+ at i))) (md-byte 0 (+ start i))) (return 0)) (set i (+ i 1))))) (return 1))
+(defn ^:pub ^I32 md-is [^Cells text ^I32 at ^I32 n ^I32 word]
+ (if (!= n (md-row 0 word 1)) (return 0))
+ (let [^I32 start (md-row 0 word 0) ^:mut ^I32 i 0]
+  (while (< i n) (do (if (!= (cells-at text (+ at i)) (md-byte 0 (+ start i))) (return 0)) (set i (+ i 1))))) (return 1))
+(defn ^:pub ^I32 md-blob-is [^Blob text ^I32 at ^I32 n ^I32 word]
+ (if (!= n (md-row 0 word 1)) (return 0))
+ (let [^I32 start (md-row 0 word 0) ^:mut ^I32 i 0]
+  (while (< i n) (do (if (!= (md-fold (blob-u8 text (+ at i))) (md-byte 0 (+ start i))) (return 0)) (set i (+ i 1))))) (return 1))
+(defn ^:pub ^I32 md-kind [^Cells nodes ^Cells text ^I32 el ^I32 word]
+ (if (< el 0) (return 0))
+ (if (or (!= (node-at nodes el (nf-kind)) (nk-element)) (!= (node-at nodes el (nf-ns)) (ns-mathml))) (return 0))
+ (return (md-is text (node-at nodes el (nf-start)) (node-at nodes el (nf-span)) word)))
+(defn ^:pub ^I32 md-math [^Cells nodes ^I32 el]
+ (if (< el 0) (return 0))
+ (if (!= (node-at nodes el (nf-tag)) (tag-math)) (return 0))
+ (if (!= (node-at nodes el (nf-kind)) (nk-element)) (return 0))
+ (if (== (node-at nodes el (nf-ns)) (ns-mathml)) (return 1)) (return 0))
+(defn ^:pub ^I32 md-attr [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^I32 word]
+ (let [^:mut ^I32 a (node-at nodes el (nf-attrs))]
+  (while (>= a 0)
+   (do (if (== (attr-at attrs a (af-ns)) 0)
+        (if (== (md-is text (attr-at attrs a (af-name)) (attr-at attrs a (af-name-span)) word) 1) (return a)))
+       (set a (attr-at attrs a (af-next)))))) (return -1))
+(defn ^:pub ^I32 md-attr-is [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^I32 name ^I32 value]
+ (let [^I32 a (md-attr nodes attrs text el name)]
+  (if (< a 0) (return 0)) (return (md-fold-is text (attr-at attrs a (af-value)) (attr-at attrs a (af-value-span)) value))))

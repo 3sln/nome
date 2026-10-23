@@ -13,7 +13,18 @@ public final class Ua {
         111, 111, 107, 109, 97, 114, 107, 45, 108, 101, 118, 101, 108, 58, 52, 125,
         104, 53, 123, 98, 111, 111, 107, 109, 97, 114, 107, 45, 108, 101, 118, 101,
         108, 58, 53, 125, 104, 54, 123, 98, 111, 111, 107, 109, 97, 114, 107, 45,
-        108, 101, 118, 101, 108, 58, 54, 125
+        108, 101, 118, 101, 108, 58, 54, 125, 110, 111, 109, 101, 77, 97, 116, 104,
+        124, 109, 97, 116, 104, 123, 100, 105, 115, 112, 108, 97, 121, 58, 105, 110,
+        108, 105, 110, 101, 45, 98, 108, 111, 99, 107, 125, 110, 111, 109, 101, 77,
+        97, 116, 104, 124, 109, 97, 116, 104, 91, 100, 105, 115, 112, 108, 97, 121,
+        61, 34, 98, 108, 111, 99, 107, 34, 93, 123, 100, 105, 115, 112, 108, 97,
+        121, 58, 98, 108, 111, 99, 107, 125
+    };
+    public static final int[] MATH_NAMESPACE = {
+        64, 110, 97, 109, 101, 115, 112, 97, 99, 101, 32, 110, 111, 109, 101, 77,
+        97, 116, 104, 32, 34, 104, 116, 116, 112, 58, 47, 47, 119, 119, 119, 46,
+        119, 51, 46, 111, 114, 103, 47, 49, 57, 57, 56, 47, 77, 97, 116, 104,
+        47, 77, 97, 116, 104, 77, 76, 34, 59
     };
     public static int uaFill(nome.Port.Cells out) {
         // Append the sheet's bytes to `out`, one byte per cell, and answer
@@ -25,8 +36,14 @@ public final class Ua {
         // after it needs the arena to still hold this one, and a caller
         // that wanted an empty arena had one.
         int n = 10356;
-        int m = 120;
+        int m = 200;
+        int mathN = 57;
         int i = 0;
+        while (i < mathN) {
+            nome.Port.cellsPush(out, MATH_NAMESPACE[i]);
+            i += 1;
+        }
+        i = 0;
         while (i < n) {
             nome.Port.cellsPush(out, Uasheet.UA_SHEET_BYTES[i]);
             i += 1;
@@ -36,7 +53,7 @@ public final class Ua {
             nome.Port.cellsPush(out, NOME_SHEET[i]);
             i += 1;
         }
-        return n + m;
+        return (n + m) + mathN;
     }
     public static int quirksFill(nome.Port.Cells out) {
         // The same door for the QUIRKS blocks -- HTML's rendering section

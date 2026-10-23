@@ -321,6 +321,9 @@ pub fn ro_of(tag: i32) -> i32 {
     if (tag == tag_img()) || (tag == tag_svg()) {
         return ro_figure();
     }
+    if tag == tag_math() {
+        return ro_formula();
+    }
     if tag == tag_code() {
         return ro_code();
     }

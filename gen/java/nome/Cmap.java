@@ -103,6 +103,25 @@ public final class Cmap {
         }
         return gid;
     }
+    public static int glyphInFormat12(byte[] b, int sub, int cp) {
+        int n = u32(b, sub + 12);
+        int lo = 0;
+        int hi = n - 1;
+        while (lo <= hi) {
+            int mid = (lo + hi) / 2;
+            int row = (sub + 16) + (mid * 12);
+            int first = u32(b, row);
+            int last = u32(b, row + 4);
+            if (cp < first) {
+                hi = mid - 1;
+            } else if (cp > last) {
+                lo = mid + 1;
+            } else {
+                return u32(b, row + 8) + (cp - first);
+            }
+        }
+        return 0;
+    }
     public static int glyphFor(byte[] b, int cp) {
         // The whole path: directory, subtable, lookup.
         int cmap = tableOffset(b, 1668112752);
@@ -111,6 +130,12 @@ public final class Cmap {
         }
         int sub = unicodeSubtable(b, cmap);
         if (sub < 0) {
+            return 0;
+        }
+        if (nome.Port.blobU16(b, sub) == 12) {
+            return glyphInFormat12(b, sub, cp);
+        }
+        if (nome.Port.blobU16(b, sub) != 4) {
             return 0;
         }
         return glyphInFormat4(b, sub, cp);

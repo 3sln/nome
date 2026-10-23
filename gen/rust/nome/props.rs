@@ -1556,6 +1556,12 @@ pub fn prop_table_layout() -> i32 {
 pub fn prop_empty_cells() -> i32 {
     return 171;
 }
+pub fn prop_math_style() -> i32 {
+    return 304;
+}
+pub fn prop_math_depth() -> i32 {
+    return 303;
+}
 pub fn prop_footnote_display() -> i32 {
     return 215;
 }

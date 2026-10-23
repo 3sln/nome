@@ -323,6 +323,9 @@ public static class Roles {
         if ((tag == Tags.TagImg()) || (tag == Tags.TagSvg())) {
             return RoFigure();
         }
+        if (tag == Tags.TagMath()) {
+            return RoFormula();
+        }
         if (tag == Tags.TagCode()) {
             return RoCode();
         }

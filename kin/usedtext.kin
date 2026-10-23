@@ -121,7 +121,7 @@
             [nome.background :refer [bg-repeat bg-no-repeat bg-space
                                      bg-round]]
             [kin.lang :refer [defn return let set while if do comment
-                              + - * < > <= >= == != and or rem]]))
+                              + - * < > <= >= == != and or rem quot]]))
 
 ;; ------------------------------------------------------------------ slots
 
@@ -304,6 +304,11 @@
 (defn ^:pub ^I32 us-border-spacing [] (return 122))
 (defn ^:pub ^I32 us-table-layout [] (return 123))
 (defn ^:pub ^I32 us-empty-cells [] (return 124))
+;; Math-only slots are sparse, after the unchanged dense table. su-fill writes
+;; sorted five-cell entries [element slot start length writer] and a footer.
+(defn ^:pub ^I32 us-math-style [] (return 125))
+(defn ^:pub ^I32 us-math-depth [] (return 126))
+(defn ^:pub ^I32 us-math-transform [] (return 127))
 (defn ^:pub ^I32 ut-slot-count [] (return 125))
 
 (defn ^:pub ^I32 ut-stride []
@@ -449,11 +454,34 @@
   (if (== slot (us-empty-cells)) (return (prop-empty-cells)))
   (return (prop-caption-side)))
 
+(defn ^:pub ^I32 ut-dense-len [^Cells rows]
+  (let [^I32 n (cells-len rows)]
+    (if (>= n 3)
+      (if (== (cells-at rows (- n 1)) -1156001)
+        (return (cells-at rows (- n 3)))))
+    (return n)))
+
+(defn ^:pub ^I32 ut-node-count [^Cells rows]
+  (return (quot (ut-dense-len rows) (* (ut-slot-count) (ut-stride)))))
+
 (defn ^:pub ^I32 ut-at [^Cells rows ^I32 el ^I32 slot]
   (comment "Where node `el`'s answer for `slot` starts in the rows, or -1")
   (comment "for a node the host filled no row for.")
   (if (< el 0)
     (return -1))
+  (if (>= slot 125)
+    (let [^I32 sparse-length (cells-len rows)]
+      (if (< sparse-length 3) (return -1))
+      (if (!= (cells-at rows (- sparse-length 1)) -1156001) (return -1))
+      (let [^I32 start (cells-at rows (- sparse-length 3))
+            ^:mut ^I32 lo 0 ^:mut ^I32 hi (- (cells-at rows (- sparse-length 2)) 1)]
+        (while (<= lo hi)
+          (let [^I32 mid (quot (+ lo hi) 2) ^I32 rec (+ start (* mid 5))
+                ^I32 node (cells-at rows rec) ^I32 field (cells-at rows (+ rec 1))]
+            (if (and (== node el) (== field slot)) (return (+ rec 2)))
+            (if (or (< node el) (and (== node el) (< field slot)))
+              (set lo (+ mid 1)) (set hi (- mid 1))))))
+      (return -1)))
   (let [^I32 i (* (+ (* el (ut-slot-count)) slot) (ut-stride))]
     (if (>= (+ i 2) (cells-len rows))
       (return -1))

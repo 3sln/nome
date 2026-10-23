@@ -35,7 +35,7 @@
                                tag-figcaption tag-figure tag-footer
                                tag-form tag-h1 tag-h2 tag-h3 tag-h4
                                tag-h5 tag-h6 tag-header tag-hr tag-html
-                               tag-svg tag-img tag-input tag-li tag-main tag-nav
+                               tag-math tag-svg tag-img tag-input tag-li tag-main tag-nav
                                tag-ol tag-p tag-pre tag-rb tag-rp
                                tag-rt tag-ruby tag-section tag-select
                                tag-span tag-strong tag-sub tag-sup
@@ -234,6 +234,7 @@
   (comment "whether or not one was given: `an item of graphical content`.")
   (if (or (== tag (tag-img)) (== tag (tag-svg)))
     (return (ro-figure)))
+  (if (== tag (tag-math)) (return (ro-formula)))
   (if (== tag (tag-code))
     (return (ro-code)))
   (if (== tag (tag-pre))

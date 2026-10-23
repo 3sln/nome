@@ -1,0 +1,82 @@
+;; Mathematical boxes join the existing inline formatting/native PDF contract.
+(ns nome.mathpass
+ (:require [nome.lang :refer [I32 Blob Blobs Cells new-cells]]
+           [nome.port :refer [cells-at cells-len cells-push cells-set]]
+           [nome.dom :refer [node-at node-count nf-kind nk-text nf-parent]]
+           [nome.boxtree :refer [bx-at bx-count bf-el bf-outer]]
+           [nome.display :refer [ot-inline]]
+           [nome.mathdata :refer [md-math]]
+           [nome.mathlayout :refer [ml-layout ml-at]]
+           [nome.usedlen :refer [ul-font-size]]
+           [nome.usedtext :refer [us-color]]
+           [nome.paintfill :refer [pf-colour]]
+           [nome.blocklayout :refer [bm-at bm-stride bm-inline-size bm-block-size bm-set-baselines bm-edges-inline-start bm-edges-block-start]]
+           [nome.dlbuild :refer [tx-stride]]
+           [nome.displaylist :refer [dl-srgb]]
+           [kin.lang :refer [defn return let set while if do + - * quot < > <= >= == != and or]]))
+(defn ^:pub ^I32 mp-has-math [^Cells texts]
+ (let [^I32 n (cells-len texts)]
+  (if (> n 0) (if (== (cells-at texts (- n 1)) -1156010) (return 1)))) (return 0))
+(defn ^:pub ^I32 mp-mode [^Cells texts ^I32 box]
+ (let [^I32 at (+ (* box (tx-stride)) 9)]
+  (if (>= at (cells-len texts)) (return -1))
+  (let [^I32 value (cells-at texts at)]
+   (if (<= value -1156000) (return (- -1156000 value))))) (return -1))
+(defn ^:pub ^I32 mp-paragraph [^Cells boxes ^Cells nodes ^Cells attrs ^Cells text ^Blob t ^Cells rows ^Cells sizes
+                               ^Blobs faces ^Cells ff ^Cells fnm ^Cells ftx ^Cells cover ^Cells ranges ^:mut ^Cells memo
+                               ^:mut ^Cells model ^:mut ^Cells lines ^:mut ^Cells heights ^:mut ^Cells texts ^:mut ^Cells runs
+                               ^:mut ^Cells uni ^:mut ^Cells intr ^:mut ^Cells auto ^:mut ^Cells last-base ^:mut ^Cells wrote
+                               ^I32 box ^I32 root ^I32 available]
+ (let [^I32 el (bx-at boxes box (bf-el))]
+  (if (== (md-math nodes el) 0) (return 0))
+  (let [^Cells math (new-cells) ^Cells glyphs (new-cells)
+        ^I32 size (ul-font-size sizes el root)
+        ^I32 result (ml-layout nodes attrs text t rows sizes faces ff fnm ftx cover ranges memo el root size math glyphs uni)]
+   (if (< result 0)
+    (do (cells-set texts (+ (* box (tx-stride)) 9) -1156008) (cells-push wrote box)
+        (if (== (bx-at boxes box (bf-outer)) (ot-inline)) (cells-set model (+ (* box (bm-stride)) (bm-inline-size)) 0))
+        (cells-set model (+ (* box (bm-stride)) (bm-block-size)) 0) (return 1)))
+   (let [^I32 width (+ (ml-at math 0 1) (ml-at math 0 5)) ^I32 ascent (ml-at math 0 2) ^I32 descent (ml-at math 0 3)
+         ^I32 mode (ml-at math 0 9) ^Cells mapping (new-cells) ^Cells col (new-cells)
+         ^:mut ^I32 colour 0 ^:mut ^I32 i 0 ^:mut ^I32 dx (bm-at model box (bm-edges-inline-start))
+         ^I32 dy (+ (bm-at model box (bm-edges-block-start)) ascent)]
+    (if (== (bx-at boxes box (bf-outer)) (ot-inline))
+     (cells-set model (+ (* box (bm-stride)) (bm-inline-size)) width)
+     (if (> available width) (set dx (+ dx (quot (- available width) 2)))))
+    (cells-set model (+ (* box (bm-stride)) (bm-block-size)) (+ ascent descent))
+    (cells-set auto box 1) (cells-set intr (* box 2) width) (cells-set intr (+ (* box 2) 1) width)
+    (cells-set last-base box ascent) (bm-set-baselines model box ascent ascent)
+    (cells-set lines (* box 2) 1) (cells-set lines (+ (* box 2) 1) (cells-len heights)) (cells-push heights (+ ascent descent))
+    ;; Production diagnostics: mp-mode returns 0 for full coverage, or the
+    ;; ml-layout mode bits (1 no MATH, 2 missing glyph, 4 future construction).
+    (cells-push wrote box)
+    (cells-set texts (+ (* box (tx-stride)) 9) (- -1156000 mode))
+    (while (< i (node-count nodes)) (do (cells-push mapping -1) (set i (+ i 1))))
+    (set i 0)
+    (while (< i (bx-count boxes))
+     (let [^I32 node (bx-at boxes i (bf-el))]
+      (if (>= node 0)
+       (if (== (node-at nodes node (nf-kind)) (nk-text))
+        (let [^:mut ^I32 p (node-at nodes node (nf-parent)) ^:mut ^I32 depth 0]
+         (while (and (>= p 0) (< depth 128))
+          (do (if (< (cells-at mapping p) 0) (cells-set mapping p i))
+              (set p (node-at nodes p (nf-parent))) (set depth (+ depth 1)))))))
+      (set i (+ i 1))))
+    (if (== (pf-colour t rows (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) col el (us-color)) 1) (set colour (cells-at col 0)))
+    (set i 0)
+    (while (< i (cells-len glyphs))
+     (let [^I32 node (cells-at glyphs i) ^I32 tb (cells-at mapping node) ^I32 first i ^:mut ^I32 end (+ i 7)]
+      (while (and (< end (cells-len glyphs)) (== (cells-at glyphs end) node)) (set end (+ end 7)))
+      (if (>= tb 0)
+       (let [^I32 at (cells-len runs) ^I32 count (quot (- end first) 7) ^I32 row (* tb (tx-stride)) ^:mut ^I32 g first]
+        (cells-push runs count)
+        (while (< g end)
+         (do (cells-push runs (cells-at glyphs (+ g 1))) (cells-push runs (+ dx (cells-at glyphs (+ g 3))))
+             (cells-push runs (+ dy (cells-at glyphs (+ g 4))))
+             (set g (+ g 7))))
+        (cells-push wrote tb)
+        (cells-set texts row at) (cells-set texts (+ row 1) 1) (cells-set texts (+ row 2) (cells-at glyphs (+ first 6)))
+        (cells-set texts (+ row 3) (cells-at glyphs (+ first 2))) (cells-set texts (+ row 4) (dl-srgb))
+        (cells-set texts (+ row 5) colour) (cells-set texts (+ row 6) box)))
+      (set i end)))
+    (return 1)))))

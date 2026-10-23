@@ -23,6 +23,8 @@ import (
 	"nome/lines"
 	"nome/lu"
 	"nome/markerlayout"
+	"nome/mathdata"
+	"nome/mathpass"
 	"nome/metrics"
 	"nome/paintfill"
 	"nome/para"
@@ -1158,6 +1160,9 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	// 1 when it was measured, 0 when it is not a paragraph, has no
 	// font, no usable line metrics, or no line that counts. `normal`
 	// uses the per-box face metrics already measured by textfaces.
+	if mathdata.MdMath(nodes, boxtree.BxAt(boxes, b, boxtree.BfEl())) == 1 {
+		return mathpass.MpParagraph(boxes, nodes, attrs, text, t, rows, sizes, faces, ff, fnm, ftx, cover, ranges, memo, model, lns, heights, texts, runs, uni, intr, auto, lastBase, wrote, b, root, port.CellsAt(widths, b))
+	}
 	if para.PaContext(boxes, kids, facts, b) != 1 {
 		return 0
 	}
@@ -2068,6 +2073,7 @@ func TpTextPassInc(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs
 	var nnodes int32 = dom.NodeCount(nodes)
 	var keep int32 = reuse
 	var measured int32 = 0
+	var hasMath int32 = 0
 	var b int32 = 0
 	port.CellsDrop(links, 0)
 	port.CellsDrop(intr, 0)
@@ -2137,6 +2143,12 @@ func TpTextPassInc(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs
 		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
 		var kind int32 = para.PaUbNormal()
 		var rtl int32 = 0
+		if mathdata.MdMath(nodes, el) == 1 {
+			hasMath = 1
+			if int32(len(faces)) == 0 {
+				port.CellsSet(texts, (b*dlbuild.TxStride())+9, -1156009)
+			}
+		}
 		if el >= 0 {
 			if boxtree.BxAt(boxes, b, boxtree.BfOuter()) == display.OtInline() {
 				if dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement() {
@@ -2157,7 +2169,7 @@ func TpTextPassInc(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs
 	} else {
 		b = n - 1
 	}
-	if paintfill.PfHasVector(imgs) == 1 {
+	if (hasMath == 1) || (paintfill.PfHasVector(imgs) == 1) {
 		tpBoxPostorder(boxes, kids, boxOrder)
 	}
 	cursor = b
@@ -2197,6 +2209,9 @@ func TpTextPassInc(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs
 	}
 	if cursorActive == 1 {
 		textcursor.TcxStateFinish(tstat, trace, rects)
+	}
+	if hasMath == 1 {
+		port.CellsPush(texts, -1156010)
 	}
 	return measured
 }

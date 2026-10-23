@@ -34,6 +34,8 @@ import (
 	"nome/dom"
 	"nome/marker"
 	"nome/metrics"
+ "nome/mathpass"
+ "nome/otmath"
 	nomeapi "nome/nome"
 	"nome/port"
 	"nome/resources"
@@ -10680,6 +10682,84 @@ func main() {
         check("svg9: enlarged pattern viewport retains small circles",fmt.Sprint(bytes.Contains(circleResource9,[]byte(" c\n"))&&bytes.Contains(circleResource9,[]byte("0.99609375 0.99609375 0 rg"))),"true")
 
 
+    }
+
+    // D1156: MathML foundations, production callers before implementation.
+    {
+        mathFont,err:=os.ReadFile(filepath.Join(os.Args[1],"..","fonts","STIXTwoMath-Regular.ttf"));if err!=nil{panic(err)}
+        cfg:=nomeapi.NewConfig();cfg.BaseURL="https://math10.test/"
+        cfg.Resolver("https",func(u string)resources.Outcome{if strings.HasSuffix(u,"math.ttf"){return resources.Outcome{Kind:resources.Found,Bytes:mathFont}};return resources.Outcome{Kind:resources.Found,Bytes:realFont}})
+        eng:=nomeapi.New(cfg)
+        frame:=`<style>`+fontCSS+`@font-face{font-family:M;src:url(math.ttf)}body{margin:0;font:16px A}math{font:32px M}</style>`
+        render:=func(body string)[]byte{return inflated(eng.Render(frame+body,nomeapi.Medium{Inline:400*64,FirstRoom:240*64,NextRoom:240*64}))}
+        check("math10: a single mi automatically selects mathematical italic",fmt.Sprint(bytes.Contains(render(`<math><mi>x</mi></math>`),[]byte("D835DC65"))),"true")
+        check("math10: explicit normal suppresses automatic italic",fmt.Sprint(bytes.Contains(render(`<math><mi mathvariant=normal>x</mi></math>`),[]byte("D835DC65"))),"false")
+        check("math10: mspace changes geometry",fmt.Sprint(!bytes.Equal(render(`<math><mi>x</mi><mi>y</mi></math>`),render(`<math><mi>x</mi><mspace width="1em"/><mi>y</mi></math>`))),"true")
+        check("math10: dictionary spacing changes geometry",fmt.Sprint(!bytes.Equal(render(`<math><mi>x</mi><mo>+</mo><mi>y</mi></math>`),render(`<math><mi>x</mi><mo lspace=0 rspace=0>+</mo><mi>y</mi></math>`))),"true")
+        // Thirty MathML elements add >375 sparse cells: enough to look like
+        // another node if used lengths count the footer as dense style rows.
+        check("math10: many sparse math styles never invent DOM nodes",fmt.Sprint(bytes.Contains(render(`<math>`+strings.Repeat(`<mi>x</mi>`,30)+`</math>`),[]byte("D835DC65"))),"true")
+        displayDoc:=eng.Expand(frame+`<math id=dm display=block><mi>x</mi></math>`)
+        check("math10: block attribute has block computed display",displayDoc.Value(byID(displayDoc,"dm"),"display"),"block")
+        check("math10: display block changes placement",fmt.Sprint(!bytes.Equal(render(`<p>before<math><mi>x</mi></math>after</p>`),render(`<p>before<math display=block><mi>x</mi></math>after</p>`))),"true")
+        // The independent STIX fixture has UPEM=1000. At 32px (2048 LU),
+        // x/y advances 559/510 -> 1145/1044; plus 720 -> 1475;
+        // each infix space is round(2048*4/18)=455. Ink top=558,
+        // bottom=220 -> 1143/451. Core 3.3.1.2 adds x italic correction
+        // round(10*2048/1000)=20 before upright plus, and y correction 31
+        // at the outer row end: width 4574+20+31=4625.
+        meta:=func(e *nomeapi.Engine,prefix,body string)[]int32{
+            d:=e.Expand(prefix+body);d.Resolve(e);facts,model:=port.NewCells(),port.NewCells();d.LayoutFacts(e,facts,model)
+            texts:=port.NewCells();d.TextPass(e,facts,model,port.NewCells(),port.NewCells(),texts,port.NewCells(),port.NewCells(),port.NewCells(),port.NewCells(),400*64,wm.WmLtr())
+            for b:=int32(0);b<d.BoxCount(e);b++{if d.BoxAt(e,b,boxtree.BfEl())==byID(d,"q"){return []int32{mathpass.MpMode(texts,b),bmAt(model,b,blocklayout.BmInlineSize()),bmAt(model,b,blocklayout.BmBlockSize()),bmAt(model,b,blocklayout.BmBaseFirst())}}};return nil
+        }
+        check("math10: row width ink metrics baseline and full-coverage mode",fmt.Sprint(meta(eng,frame,`<math id=q><mi>x</mi><mo>+</mo><mi>y</mi></math>`)),"[0 4625 1594 1143]")
+        check("math10: mspace has independent width ascent and depth",fmt.Sprint(meta(eng,frame,`<math id=q><mspace width=".5em" height="1em" depth=".25em"/></math>`)),"[0 1024 2560 2048]")
+        check("math10: ex lengths use the MATH face x-height",fmt.Sprint(meta(eng,frame,`<math id=q><mspace width="1ex" height="1em"/></math>`)),"[0 969 2048 2048]")
+        check("math10: explicit mrow equals inferred row metrics",fmt.Sprint(meta(eng,frame,`<math id=q><mrow><mi>x</mi><mo>+</mo><mi>y</mi></mrow></math>`)),"[0 4625 1594 1143]")
+        points:=func(body string)map[int32][][3]int32{
+            d:=eng.Expand(frame+body);d.Resolve(eng);pr:=eng.Project(d,nomeapi.Medium{Inline:400*64,FirstRoom:240*64,NextRoom:240*64});tape:=port.NewCells();pr.DisplayList(eng,d,0,tape)
+            out:=map[int32][][3]int32{};for at:=int32(0);at<port.CellsLen(tape);at=displaylist.DlNext(tape,at){if displaylist.DlOp(tape,at)==displaylist.DlGlyphs(){for i:=int32(0);i<displaylist.DlGlyphCount(tape,at);i++{g:=displaylist.DlGlyphId(tape,at,i);out[g]=append(out[g],[3]int32{displaylist.DlGlyphX(tape,at,i),displaylist.DlGlyphY(tape,at,i),displaylist.DlGlyphSize(tape,at)})}}};return out
+        }
+        row:=points(`<math><mi>x</mi><mo>+</mo><mi>y</mi></math>`)
+        positions:="missing";if len(row[3354])==1&&len(row[1196])==1&&len(row[3355])==1{positions=fmt.Sprint(row[1196][0][0]-row[3354][0][0],row[3355][0][0]-row[3354][0][0])}
+        check("math10: dictionary spaces reach native glyph positions",positions,"1620 3550")
+        line:=points(`<p>I<math><mi>x</mi></math>I</p>`);ii:=cmap.GlyphFor(realFont,'I');aligned:=len(line[ii])==2&&len(line[3354])==1
+        if aligned{aligned=line[ii][0][1]==line[3354][0][1]&&line[ii][1][1]==line[3354][0][1]}
+        check("math10: an atomic math baseline agrees with surrounding HTML glyphs",fmt.Sprint(aligned),"true")
+        positionedMath:=points(`<div style="position:absolute;left:20px;top:30px;width:300px"><p>I<math><mi>x</mi></math>I</p></div>`)
+        check("math10: positioned paragraphs place atomic math contents",fmt.Sprint(len(positionedMath[3354])),"1")
+        script:=points(`<math><mrow scriptlevel=1><mi>x</mi></mrow></math>`);scriptSize:=int32(-1);if len(script[3354])==1{scriptSize=script[3354][0][2]}
+        check("math10: scriptlevel uses STIX 70 percent",fmt.Sprint(scriptSize),"1434")
+        depth:=points(`<math><mrow style="math-depth:add(2);math-style:compact"><mi>x</mi></mrow></math>`);depthSize:=int32(-1);if len(depth[3354])==1{depthSize=depth[3354][0][2]}
+        check("math10: CSS math-depth reaches glyph size",fmt.Sprint(depthSize),"1126")
+        normal:=points(`<math><mi style="text-transform:none">x</mi></math>`)
+        check("math10: text-transform none selects upright glyph",fmt.Sprint(len(normal[279])==1&&len(normal[3354])==0),"true")
+        check("math10: MATH face is preferred over an ordinary first face",fmt.Sprint(meta(eng,frame+`<style>math{font-family:A}</style>`,`<math id=q><mi>x</mi></math>`)),"[0 1165 1001 981]")
+        fallbackCfg:=nomeapi.NewConfig();fallbackCfg.BaseURL="https://math10.test/";fallbackCfg.Resolver("https",func(u string)resources.Outcome{return resources.Outcome{Kind:resources.Found,Bytes:realFont}});fallbackEng:=nomeapi.New(fallbackCfg)
+        fallback:=meta(fallbackEng,`<style>`+fontCSS+`body{margin:0;font:16px A}math{font:32px A}</style>`,`<math id=q><mi>x</mi></math>`)
+        check("math10: missing MATH is observable through the production text arena",fmt.Sprint(len(fallback)==4&&fallback[0]&1==1),"true")
+        refused:=meta(eng,frame,`<math id=q><mtext>`+strings.Repeat("x",16385)+`</mtext></math>`)
+        check("math10: oversized token refuses atomically with observable mode",fmt.Sprint(refused[:2]),"[8 0]")
+        ctx:=port.NewCells();otmath.OmOpen(mathFont,ctx)
+        check("math10: actual vendored STIX MATH constant",fmt.Sprint(otmath.OmConstant(mathFont,ctx,5)),"258")
+        check("math10: actual vendored STIX italic correction",fmt.Sprint(otmath.OmItalic(mathFont,ctx,3354)),"10")
+        for _,tc:=range []struct{name,body string;want int32}{
+            {"explicit missing form keeps dictionary default",`<math><mi>x</mi><mo form=postfix>+</mo><mi>y</mi></math>`,1734},
+            {"percentage operator spacing uses dictionary basis",`<math><mi>x</mi><mo lspace="200%">+</mo><mi>y</mi></math>`,2075},
+            {"negative operator spacing is a signed length",`<math><mi>x</mi><mo lspace="-1em">+</mo><mi>y</mi></math>`,-883},
+            {"form values are ASCII case insensitive",`<math><mi>x</mi><mo form=PREFIX>+</mo><mi>y</mi></math>`,1165},
+            {"space-like children do not change prefix inference",`<math><mspace width="1em"/><mo>+</mo><mi>x</mi></math>`,2048},
+            {"grouped operator inherits outer form",`<math><mrow><mo>+</mo></mrow><mi>x</mi></math>`,0},
+        }{g:=points(tc.body);got:=int32(-99999);if len(g[1196])==1{got=g[1196][0][0]};check("math10: "+tc.name,fmt.Sprint(got),fmt.Sprint(tc.want))}
+        multi:=points(`<math><mi style="text-transform:math-auto">xy</mi></math>`)
+        check("math10: math-auto leaves multi-character identifiers upright",fmt.Sprint(len(multi[279])==1&&len(multi[280])==1&&len(multi[3354])==0),"true")
+        cfg.Setting("pdf-ua","yes");tagEng:=nomeapi.New(cfg)
+        tagged:=inflated(tagEng.Render(`<html lang=en><title>Math</title>`+frame+`<math aria-label="calibration" alttext="ignored"><mi>x</mi></math>`,nomeapi.Medium{Inline:400*64,FirstRoom:240*64,NextRoom:240*64}))
+        check("math10: math owns a Formula structure",fmt.Sprint(bytes.Contains(tagged,[]byte("/S /Formula"))),"true")
+        check("math10: authored formula alternative reaches PDF",fmt.Sprint(bytes.Contains(tagged,[]byte("/Alt "+pdfWideText("calibration")))),"true")
+        altOnly:=inflated(tagEng.Render(`<html lang=en><title>Math</title>`+frame+`<math alttext="fallback label"><mi>x</mi></math>`,nomeapi.Medium{Inline:400*64,FirstRoom:240*64,NextRoom:240*64}))
+        check("math10: alttext is used without aria-label",fmt.Sprint(bytes.Contains(altOnly,[]byte("/Alt "+pdfWideText("fallback label")))),"true")
     }
 
 	total := pass + fail

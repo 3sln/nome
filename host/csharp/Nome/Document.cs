@@ -1411,8 +1411,7 @@ public sealed class Document {
     /// `su-fill` (D1106) and extended to every node made since it was last
     /// asked; see the Go host's `used`.
     private void Used() {
-        int slots = nome.Usedtext.UtSlotCount();
-        if (nome.Port.CellsLen(utRows) / (slots * nome.Usedtext.UtStride())
+        if (nome.Usedtext.UtNodeCount(utRows)
                 >= nome.Dom.NodeCount(Nodes)) {
             return;
         }

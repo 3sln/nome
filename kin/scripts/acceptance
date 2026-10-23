@@ -398,7 +398,9 @@ def main():
                 assert ref['source']==d['manual_reference'], 'wrong independent reference'
                 if 'source_sha256' in ref:
                     assert ref['source_sha256']==hashlib.sha256((CORPUS/(d['id']+'.html')).read_bytes()).hexdigest(), 'normalization source changed'
-                    assert ref['normalizer_sha256']==hashlib.sha256((REPO/'kin/scripts/svgpattern-oracle.mjs').read_bytes()).hexdigest(), 'normalizer changed: regenerate explicitly'
+                    normalizer=Path(ref.get('normalizer_source','kin/scripts/svgpattern-oracle.mjs'))
+                    assert not normalizer.is_absolute() and '..' not in normalizer.parts and normalizer.parts[:2]==('kin','scripts'), 'invalid normalizer source'
+                    assert ref['normalizer_sha256']==hashlib.sha256((REPO/normalizer).read_bytes()).hexdigest(), 'normalizer changed: regenerate explicitly'
     if args.verify:
         references=json.loads(REFERENCE.read_text())
         assert references['fingerprints']==fingerprint(),'inputs changed: regenerate Chrome reference explicitly'

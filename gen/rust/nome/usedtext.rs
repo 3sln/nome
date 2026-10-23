@@ -392,6 +392,15 @@ pub fn us_table_layout() -> i32 {
 pub fn us_empty_cells() -> i32 {
     return 124;
 }
+pub fn us_math_style() -> i32 {
+    return 125;
+}
+pub fn us_math_depth() -> i32 {
+    return 126;
+}
+pub fn us_math_transform() -> i32 {
+    return 127;
+}
 pub fn ut_slot_count() -> i32 {
     return 125;
 }
@@ -776,10 +785,49 @@ pub fn ut_slot_row(slot: i32) -> i32 {
     }
     return prop_caption_side();
 }
+pub fn ut_dense_len(rows: &mut crate::port::Cells) -> i32 {
+    let n: i32 = crate::port::cells_len(rows);
+    if n >= 3 {
+        if crate::port::cells_at(rows, n - 1) == -1156001 {
+            return crate::port::cells_at(rows, n - 3);
+        }
+    }
+    return n;
+}
+pub fn ut_node_count(rows: &mut crate::port::Cells) -> i32 {
+    return ut_dense_len(rows) / (ut_slot_count() * ut_stride());
+}
 pub fn ut_at(rows: &mut crate::port::Cells, el: i32, slot: i32) -> i32 {
     // Where node `el`'s answer for `slot` starts in the rows, or -1
     // for a node the host filled no row for.
     if el < 0 {
+        return -1;
+    }
+    if slot >= 125 {
+        let sparse_length: i32 = crate::port::cells_len(rows);
+        if sparse_length < 3 {
+            return -1;
+        }
+        if crate::port::cells_at(rows, sparse_length - 1) != -1156001 {
+            return -1;
+        }
+        let start: i32 = crate::port::cells_at(rows, sparse_length - 3);
+        let mut lo: i32 = 0;
+        let mut hi: i32 = crate::port::cells_at(rows, sparse_length - 2) - 1;
+        while lo <= hi {
+            let mid: i32 = (lo + hi) / 2;
+            let rec: i32 = start + (mid * 5);
+            let node: i32 = crate::port::cells_at(rows, rec);
+            let field: i32 = crate::port::cells_at(rows, rec + 1);
+            if (node == el) && (field == slot) {
+                return rec + 2;
+            }
+            if (node < el) || ((node == el) && (field < slot)) {
+                lo = mid + 1;
+            } else {
+                hi = mid - 1;
+            }
+        }
         return -1;
     }
     let i: i32 = ((el * ut_slot_count()) + slot) * ut_stride();
