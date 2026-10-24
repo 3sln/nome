@@ -1822,3 +1822,7 @@ func PropTransformOrigin() int32 {
 func PropTransformBox() int32 {
 	return 476
 }
+
+func PropBoxShadow() int32 {
+	return 104
+}

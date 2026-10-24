@@ -30,7 +30,7 @@
   (:require [nome.paintcolor :refer [pc-parse]]
             [nome.lang :refer [I32 I64 Blob Cells i64]]
             [nome.port :refer [cells-at cells-len cells-drop blob-u8]]
-            [nome.props :refer [prop-transform prop-transform-origin prop-transform-box prop-text-overflow prop-font-kerning prop-font-variant-numeric prop-font-variant-ligatures prop-font-variant-caps prop-font-variant-position prop-font-feature-settings prop-font-variant-east-asian prop-font-variant-alternates prop-word-break prop-overflow-wrap prop-line-break
+            [nome.props :refer [prop-box-shadow prop-transform prop-transform-origin prop-transform-box prop-text-overflow prop-font-kerning prop-font-variant-numeric prop-font-variant-ligatures prop-font-variant-caps prop-font-variant-position prop-font-feature-settings prop-font-variant-east-asian prop-font-variant-alternates prop-word-break prop-overflow-wrap prop-line-break
                                 prop-border-collapse prop-border-spacing prop-table-layout prop-empty-cells
                                 prop-white-space-collapse prop-text-wrap-mode
                                 prop-text-align prop-direction prop-hyphens
@@ -326,7 +326,8 @@
 (defn ^:pub ^I32 us-transform [] (return 145))
 (defn ^:pub ^I32 us-transform-origin [] (return 146))
 (defn ^:pub ^I32 us-transform-box [] (return 147))
-(defn ^:pub ^I32 ut-extra-count [] (return 15))
+(defn ^:pub ^I32 us-box-shadow [] (return 148))
+(defn ^:pub ^I32 ut-extra-count [] (return 16))
 (defn ^:pub ^I32 ut-extra-prop [^I32 field]
   (if (== field 0) (return (prop-word-break)))
   (if (== field 1) (return (prop-overflow-wrap)))
@@ -342,25 +343,44 @@
   (if (== field 11) (return (prop-text-overflow)))
   (if (== field 12) (return (prop-transform)))
   (if (== field 13) (return (prop-transform-origin)))
-  (return (prop-transform-box)))
+  (if (== field 14) (return (prop-transform-box)))
+  (return (prop-box-shadow)))
 
+;; Sparse admission examines every style row. A balanced dispatch keeps
+;; absent optional properties cheap as this extension grows.
 (defn ^:pub ^I32 ut-extra-field [^I32 prop]
-  (if (== prop (prop-word-break)) (return 0))
-  (if (== prop (prop-overflow-wrap)) (return 1))
-  (if (== prop (prop-line-break)) (return 2))
-  (if (== prop (prop-font-kerning)) (return 3))
-  (if (== prop (prop-font-variant-numeric)) (return 4))
-  (if (== prop (prop-font-variant-ligatures)) (return 5))
-  (if (== prop (prop-font-variant-caps)) (return 6))
-  (if (== prop (prop-font-variant-position)) (return 7))
-  (if (== prop (prop-font-feature-settings)) (return 8))
-  (if (== prop (prop-font-variant-east-asian)) (return 9))
-  (if (== prop (prop-font-variant-alternates)) (return 10))
-  (if (== prop (prop-text-overflow)) (return 11))
-  (if (== prop (prop-transform)) (return 12))
-  (if (== prop (prop-transform-origin)) (return 13))
-  (if (== prop (prop-transform-box)) (return 14))
-  (return -1))
+  (if (< prop (prop-font-variant-position))
+   (if (< prop (prop-font-variant-caps))
+    (if (< prop (prop-font-kerning))
+     (if (< prop (prop-font-feature-settings))
+      (do (if (== prop (prop-box-shadow)) (return 15)) (return -1))
+      (do (if (== prop (prop-font-feature-settings)) (return 8)) (return -1)))
+     (if (< prop (prop-font-variant-alternates))
+      (do (if (== prop (prop-font-kerning)) (return 3)) (return -1))
+      (do (if (== prop (prop-font-variant-alternates)) (return 10)) (return -1))))
+    (if (< prop (prop-font-variant-ligatures))
+     (if (< prop (prop-font-variant-east-asian))
+      (do (if (== prop (prop-font-variant-caps)) (return 6)) (return -1))
+      (do (if (== prop (prop-font-variant-east-asian)) (return 9)) (return -1)))
+     (if (< prop (prop-font-variant-numeric))
+      (do (if (== prop (prop-font-variant-ligatures)) (return 5)) (return -1))
+      (do (if (== prop (prop-font-variant-numeric)) (return 4)) (return -1)))))
+   (if (< prop (prop-transform))
+    (if (< prop (prop-overflow-wrap))
+     (if (< prop (prop-line-break))
+      (do (if (== prop (prop-font-variant-position)) (return 7)) (return -1))
+      (do (if (== prop (prop-line-break)) (return 2)) (return -1)))
+     (if (< prop (prop-text-overflow))
+      (do (if (== prop (prop-overflow-wrap)) (return 1)) (return -1))
+      (do (if (== prop (prop-text-overflow)) (return 11)) (return -1))))
+    (if (< prop (prop-transform-origin))
+     (if (< prop (prop-transform-box))
+      (do (if (== prop (prop-transform)) (return 12)) (return -1))
+      (do (if (== prop (prop-transform-box)) (return 14)) (return -1)))
+     (if (< prop (prop-word-break))
+      (do (if (== prop (prop-transform-origin)) (return 13)) (return -1))
+      (do (if (== prop (prop-word-break)) (return 0)) (return -1))))))
+)
 
 (defn ^:pub ^I32 ut-slot-count [] (return 125))
 

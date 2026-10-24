@@ -81,8 +81,8 @@
       (set delta (- 0 spread)))
     (let [^I32 nx (lu-sub (lu-add x dx) delta)
           ^I32 ny (lu-sub (lu-add y dy) delta)
-          ^:mut ^I32 nw (lu-add w (* 2 delta))
-          ^:mut ^I32 nh (lu-add h (* 2 delta))]
+          ^:mut ^I32 nw (lu-add w (lu-add delta delta))
+          ^:mut ^I32 nh (lu-add h (lu-add delta delta))]
       (if (< nw 0)
         (set nw 0))
       (if (< nh 0)
@@ -126,3 +126,16 @@
             (set acc (+ (* acc 31) (+ (sh-radius 2560 (- r 6000)) 1)))
             (set r (+ r 173)))))
     (return acc)))
+
+;; Unique production spelling: Rust's generated module globs also expose the
+;; unrelated shaping sh-shape. Keep the historical geometry API for its laws.
+(defn ^:pub ^I32 sh-box-shape [^:mut ^Cells out ^Cells in ^I32 x ^I32 y ^I32 w ^I32 h ^I32 dx ^I32 dy ^I32 spread ^I32 kind]
+ (return (sh-shape out in x y w h dx dy spread kind)))
+
+;; Four-sigma support plus one CSS pixel belongs to the CAST silhouette,
+;; independent of its displacement from the original box. LayoutUnits saturate.
+(defn ^:pub ^I32 sh-blur-bounds [^:mut ^Cells out ^I32 x ^I32 y ^I32 w ^I32 h ^I32 radius]
+ (cells-drop out 0)
+ (let [^I32 pad (lu-add (lu-add radius radius) 64) ^I32 twice (lu-add pad pad)]
+  (cells-push out (lu-sub x pad)) (cells-push out (lu-sub y pad))
+  (cells-push out (lu-add w twice)) (cells-push out (lu-add h twice))) (return 0))

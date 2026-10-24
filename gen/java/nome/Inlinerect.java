@@ -215,7 +215,7 @@ public final class Inlinerect {
         }
         return Round.rdFpCount(placed);
     }
-    public static int irBoxNeeded(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, nome.Port.Cells model, int b, nome.Port.Cells scratch) {
+    public static int irBoxNeeded(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, nome.Port.Cells model, int b, int shadows, nome.Port.Cells scratch) {
         int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
         if (el < 0) {
             return 0;
@@ -228,6 +228,11 @@ public final class Inlinerect {
         }
         if (Para.paAtomicBox(boxes, b) != 0) {
             return 0;
+        }
+        if (shadows == 1) {
+            if (Shadowvalue.svActive(t, rows, el, Usedtext.usBoxShadow()) == 1) {
+                return 1;
+            }
         }
         if (Usedlen.ulAlpha(lens, nodes, el) < 255) {
             return 1;
@@ -252,8 +257,9 @@ public final class Inlinerect {
     public static int irImageNeeded(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, nome.Port.Cells model) {
         int b = 0;
         nome.Port.Cells scratch = nome.Port.newCells();
+        int shadows = Shadowvalue.svEnabled(rows);
         while (b < Boxtree.bxCount(boxes)) {
-            if (irBoxNeeded(boxes, nodes, t, rows, lens, model, b, scratch) == 1) {
+            if (irBoxNeeded(boxes, nodes, t, rows, lens, model, b, shadows, scratch) == 1) {
                 return 1;
             }
             b += 1;
@@ -270,10 +276,11 @@ public final class Inlinerect {
         nome.Port.cellsDrop(stats, 4);
         int at = 1;
         nome.Port.Cells scratch = nome.Port.newCells();
+        int shadows = Shadowvalue.svEnabled(rows);
         while ((at + 6) < nome.Port.cellsLen(rects)) {
             int box = nome.Port.cellsAt(rects, at);
             int k = 0;
-            if (irBoxNeeded(boxes, nodes, t, rows, lens, model, box, scratch) == 1) {
+            if (irBoxNeeded(boxes, nodes, t, rows, lens, model, box, shadows, scratch) == 1) {
                 while (k < 7) {
                     nome.Port.cellsPush(stats, nome.Port.cellsAt(rects, at + k));
                     k += 1;

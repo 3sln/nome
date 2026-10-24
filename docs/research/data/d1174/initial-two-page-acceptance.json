@@ -1,0 +1,63 @@
+{
+  "schema": 1,
+  "mode": "verify",
+  "chrome": "Google Chrome 155.0.8059.85",
+  "raster": {
+    "dpi": 96,
+    "tile": 4,
+    "max_mae": 0.012,
+    "max_ink_diff": 0.15,
+    "max_size_delta_px": 1
+  },
+  "passed": 0,
+  "failed": 1,
+  "results": [
+    {
+      "id": "report-shadow-panels",
+      "oracle_gap": null,
+      "nome_pages": 2,
+      "chrome_pages": 2,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.15,
+        "max_size_delta_px": 1
+      },
+      "failures": [
+        "raster",
+        "nome page expectation"
+      ],
+      "per_page": [
+        {
+          "mae": 0.004028846153846154,
+          "ink_diff": 0.07245497206097759
+        },
+        {
+          "mae": 0.00046738310708898946,
+          "ink_diff": 0.3059360730593607
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": [
+        {
+          "mae": 0.003969724746267071,
+          "ink_diff": 0.05499709430741826
+        },
+        {
+          "mae": 0.0060467186635534175,
+          "ink_diff": 0.05895323450680249
+        },
+        {
+          "mae": 0.004493262180795587,
+          "ink_diff": 0.0421387434184073
+        },
+        {
+          "mae": 0.005036902108736582,
+          "ink_diff": 0.06059635565741447
+        }
+      ]
+    }
+  ]
+}

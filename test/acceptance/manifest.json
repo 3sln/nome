@@ -2274,6 +2274,65 @@
       "identity": true,
       "nome_pages": 1,
       "page_footer": false
+    },
+    {
+      "id": "report-shadow-panels",
+      "title": "Parcel inspection panels with rounded outer and inset shadows",
+      "category": "report",
+      "features": [
+        "box-shadow",
+        "border-radius"
+      ],
+      "required_text": [
+        "Parcel inspection report",
+        "Outer seal checked",
+        "All corners protected"
+      ],
+      "identity": true,
+      "nome_pages": 1,
+      "page_footer": false,
+      "regions": [
+        {
+          "page": 1,
+          "dpi": 288,
+          "x": 28,
+          "y": 80,
+          "width": 272,
+          "height": 164,
+          "max_mae": 0.012,
+          "max_ink_diff": 0.15
+        },
+        {
+          "page": 1,
+          "dpi": 288,
+          "x": 316,
+          "y": 80,
+          "width": 272,
+          "height": 164,
+          "max_mae": 0.012,
+          "max_ink_diff": 0.15
+        },
+        {
+          "page": 1,
+          "dpi": 288,
+          "x": 28,
+          "y": 276,
+          "width": 272,
+          "height": 164,
+          "max_mae": 0.012,
+          "max_ink_diff": 0.15
+        },
+        {
+          "page": 1,
+          "dpi": 288,
+          "x": 316,
+          "y": 276,
+          "width": 272,
+          "height": 164,
+          "max_mae": 0.012,
+          "max_ink_diff": 0.15
+        }
+      ]
     }
   ],
   "oracle_gaps": {

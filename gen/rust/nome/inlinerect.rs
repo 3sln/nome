@@ -12,6 +12,7 @@ use crate::nome::lines::*;
 use crate::nome::paintfill::*;
 use crate::nome::para::*;
 use crate::nome::round::*;
+use crate::nome::shadowvalue::*;
 use crate::nome::usedlen::*;
 use crate::nome::usedtext::*;
 
@@ -225,7 +226,7 @@ pub fn ir_place(rects: &mut crate::port::Cells, mut frags: &mut crate::port::Cel
     }
     return rd_fp_count(placed);
 }
-pub(crate) fn ir_box_needed(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, model: &mut crate::port::Cells, b: i32, mut scratch: &mut crate::port::Cells) -> i32 {
+pub(crate) fn ir_box_needed(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, model: &mut crate::port::Cells, b: i32, shadows: i32, mut scratch: &mut crate::port::Cells) -> i32 {
     let el: i32 = bx_at(boxes, b, bf_el());
     if el < 0 {
         return 0;
@@ -238,6 +239,11 @@ pub(crate) fn ir_box_needed(boxes: &mut crate::port::Cells, nodes: &mut crate::p
     }
     if pa_atomic_box(boxes, b) != 0 {
         return 0;
+    }
+    if shadows == 1 {
+        if sv_active(t, rows, el, us_box_shadow()) == 1 {
+            return 1;
+        }
     }
     if ul_alpha(lens, nodes, el) < 255 {
         return 1;
@@ -262,8 +268,9 @@ pub(crate) fn ir_box_needed(boxes: &mut crate::port::Cells, nodes: &mut crate::p
 pub fn ir_image_needed(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, model: &mut crate::port::Cells) -> i32 {
     let mut b: i32 = 0;
     let scratch: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let shadows: i32 = sv_enabled(rows);
     while b < bx_count(boxes) {
-        if ir_box_needed(boxes, nodes, t, rows, lens, model, b, scratch) == 1 {
+        if ir_box_needed(boxes, nodes, t, rows, lens, model, b, shadows, scratch) == 1 {
             return 1;
         }
         b += 1;
@@ -280,10 +287,11 @@ pub fn ir_image_finish(rects: &mut crate::port::Cells, boxes: &mut crate::port::
     crate::port::cells_drop(stats, 4);
     let mut at: i32 = 1;
     let scratch: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let shadows: i32 = sv_enabled(rows);
     while (at + 6) < crate::port::cells_len(rects) {
         let r#box: i32 = crate::port::cells_at(rects, at);
         let mut k: i32 = 0;
-        if ir_box_needed(boxes, nodes, t, rows, lens, model, r#box, scratch) == 1 {
+        if ir_box_needed(boxes, nodes, t, rows, lens, model, r#box, shadows, scratch) == 1 {
             while k < 7 {
                 crate::port::cells_push(stats, crate::port::cells_at(rects, at + k));
                 k += 1;

@@ -175,11 +175,11 @@ public static class Radius {
         // branch already answers -- a radius is at least as big -- so
         // the guard that was here could not be reached either.
         if (radius >= amount) {
-            return radius + amount;
+            return Lu.LuAdd(radius, amount);
         }
         int d = amount - radius;
         int once = Lu.LuScale(d, d, amount);
-        return radius + (amount - Lu.LuScale(once, d, amount));
+        return Lu.LuAdd(radius, Lu.LuSub(amount, Lu.LuScale(once, d, amount)));
     }
     internal static int RdPair(nome.Port.Cells @out, int across, int down, int side, int ends) {
         // One corner stepped inwards. EITHER RADIUS AT NOTHING SQUARES

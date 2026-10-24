@@ -56,8 +56,8 @@ pub fn sh_shape(mut out: &mut crate::port::Cells, r#in: &mut crate::port::Cells,
     }
     let nx: i32 = lu_sub(lu_add(x, dx), delta);
     let ny: i32 = lu_sub(lu_add(y, dy), delta);
-    let mut nw: i32 = lu_add(w, 2 * delta);
-    let mut nh: i32 = lu_add(h, 2 * delta);
+    let mut nw: i32 = lu_add(w, lu_add(delta, delta));
+    let mut nh: i32 = lu_add(h, lu_add(delta, delta));
     if nw < 0 {
         nw = 0;
     }
@@ -104,4 +104,17 @@ pub fn probe(mut out: &mut crate::port::Cells, mut r#in: &mut crate::port::Cells
         r += 173;
     }
     return acc;
+}
+pub fn sh_box_shape(mut out: &mut crate::port::Cells, r#in: &mut crate::port::Cells, x: i32, y: i32, w: i32, h: i32, dx: i32, dy: i32, spread: i32, kind: i32) -> i32 {
+    return sh_shape(out, r#in, x, y, w, h, dx, dy, spread, kind);
+}
+pub fn sh_blur_bounds(mut out: &mut crate::port::Cells, x: i32, y: i32, w: i32, h: i32, radius: i32) -> i32 {
+    crate::port::cells_drop(out, 0);
+    let pad: i32 = lu_add(lu_add(radius, radius), 64);
+    let twice: i32 = lu_add(pad, pad);
+    crate::port::cells_push(out, lu_sub(x, pad));
+    crate::port::cells_push(out, lu_sub(y, pad));
+    crate::port::cells_push(out, lu_add(w, twice));
+    crate::port::cells_push(out, lu_add(h, twice));
+    return 0;
 }

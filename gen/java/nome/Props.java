@@ -2279,4 +2279,7 @@ public final class Props {
     public static int propTransformBox() {
         return 476;
     }
+    public static int propBoxShadow() {
+        return 104;
+    }
 }

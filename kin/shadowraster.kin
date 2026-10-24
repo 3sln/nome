@@ -1,0 +1,84 @@
+;; D1174. Blur scopes (37/38) carry ordinary native silhouette commands.
+;; Only the scope's alpha becomes a bounded image; all other paint stays native.
+(ns nome.shadowraster
+ (:require [nome.lang :refer [I32 Cells Blobs new-cells i64 i32]]
+           [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set]]
+           [nome.displaylist :refer [dl-blur dl-unblur dl-op dl-next dl-arg dl-edges dl-fill dl-fill-rule dl-fill-path-at dl-fill-path-len dl-put-image dl-owner dl-put-owner]]
+           [nome.raster :refer [ra-row]]
+           [nome.surface :refer [su-new su-set su-get su-over]]
+           [nome.blur :refer [bu-blur]]
+           [nome.shadowvalue :refer [sv-alpha]]
+           [nome.deflate :refer [dz-zlib]]
+           [kin.lang :refer [defn return let set while if do + - * quot rem < > <= >= == != and or]]))
+(defn ^:pub ^I32 sr-pitch [^I32 w ^I32 h]
+ (let [^:mut ^I32 extent w]
+  (if (> h extent) (set extent h))
+  (let [^I32 bounded (quot (+ extent 1023) 1024)]
+   (if (> bounded 16) (return bounded)))) (return 16))
+(defn ^I32 sr-copy [^Cells src ^I32 start ^I32 end ^:mut ^Cells dst]
+ (let [^:mut ^I32 i start] (while (< i end) (do (cells-push dst (cells-at src i)) (set i (+ i 1))))) (return 0))
+(defn ^I32 sr-zlib [^Cells src ^:mut ^Cells data]
+ (let [^Cells z (new-cells)]
+  (dz-zlib src z (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells))
+  (sr-copy z 0 (cells-len z) data) (return (cells-len z))))
+(defn ^I32 sr-image [^Cells pixels ^I32 color ^I32 w ^I32 h ^:mut ^Cells data ^:mut ^Cells rows]
+ (let [^Cells rgb (new-cells) ^Cells alpha (new-cells) ^:mut ^I32 y 0
+       ^I32 a (sv-alpha color) ^I32 id (quot (cells-len rows) 13)
+       ^:mut ^I32 positive (rem color 16777216)]
+  (if (< positive 0) (set positive (+ positive 16777216)))
+  (while (< y h)
+   (do (let [^:mut ^I32 x 0]
+     (while (< x w)
+      (do (cells-push rgb (rem (quot positive 65536) 256))
+          (cells-push rgb (rem (quot positive 256) 256)) (cells-push rgb (rem positive 256))
+          (cells-push alpha (quot (+ (* a (su-get pixels x y 3)) 127) 255))
+          (set x (+ x 1))))) (set y (+ y 1))))
+  (let [^I32 rgb-start (cells-len data) ^I32 rgb-size (sr-zlib rgb data)
+        ^I32 alpha-start (cells-len data) ^I32 alpha-size (sr-zlib alpha data)]
+   (cells-push rows rgb-start) (cells-push rows rgb-size) (cells-push rows w) (cells-push rows h)
+   (cells-push rows 3) (cells-push rows 0) (cells-push rows 2) (cells-push rows 8)
+   (cells-push rows 0) (cells-push rows 0) (cells-push rows alpha-start) (cells-push rows alpha-size) (cells-push rows 8))
+  (return id)))
+(defn ^:pub ^I32 sr-surface [^Cells tape ^I32 from ^I32 end ^I32 x ^I32 y ^I32 pitch ^I32 w ^I32 h ^:mut ^Cells pixels]
+ (su-new pixels w h)
+ (let [^:mut ^I32 at from ^Cells edges (new-cells) ^Cells row (new-cells) ^Cells hits (new-cells)]
+  (while (< at end)
+   (do (if (== (dl-op tape at) (dl-fill))
+     (do (let [^I32 first (dl-fill-path-at tape at) ^I32 count (dl-fill-path-len tape at)]
+           (dl-edges tape first count edges))
+      (let [^:mut ^I32 e 0]
+       (while (< e (cells-len edges))
+        (let [^I32 ex (cells-at edges e) ^I32 ey (cells-at edges (+ e 1))]
+         (cells-set edges e (i32 (quot (* (- (i64 ex) (i64 x)) (i64 256)) (i64 pitch))))
+         (cells-set edges (+ e 1) (i32 (quot (* (- (i64 ey) (i64 y)) (i64 256)) (i64 pitch)))) (set e (+ e 2)))))
+      (let [^:mut ^I32 py 0]
+       (while (< py h)
+        (do (ra-row edges (dl-fill-rule tape at) py 0 w row hits)
+         (let [^:mut ^I32 px 0]
+          (while (< px w)
+           (do (su-over pixels px py 255 255 255 (cells-at row px)) (set px (+ px 1)))))
+         (set py (+ py 1)))))))
+    (set at (dl-next tape at))))) (return 0))
+(defn ^:pub ^I32 sr-expand [^:mut ^Cells tape ^Blobs faces ^:mut ^Cells data ^:mut ^Cells rows]
+ (let [^:mut ^I32 at 0 ^:mut ^I32 present 0]
+  (while (< at (cells-len tape)) (do (if (== (dl-op tape at) (dl-blur)) (set present 1)) (set at (dl-next tape at))))
+  (if (== present 0) (return 0))
+  (let [^Cells out (new-cells) ^:mut ^I32 owner -1]
+   (set at 0)
+   (while (< at (cells-len tape))
+    (do (if (== (dl-op tape at) (dl-owner)) (set owner (dl-arg tape at 0)))
+     (if (== (dl-op tape at) (dl-blur))
+      (let [^I32 radius (dl-arg tape at 0) ^I32 color (dl-arg tape at 1)
+            ^I32 x (dl-arg tape at 2) ^I32 y (dl-arg tape at 3)
+            ^I32 bw (dl-arg tape at 4) ^I32 bh (dl-arg tape at 5)
+            ^I32 pitch (sr-pitch bw bh) ^I32 w (quot (+ bw (- pitch 1)) pitch) ^I32 h (quot (+ bh (- pitch 1)) pitch)
+            ^I32 from (dl-next tape at) ^:mut ^I32 end from
+            ^Cells src (new-cells) ^Cells dst (new-cells)]
+       (while (and (< end (cells-len tape)) (!= (dl-op tape end) (dl-unblur))) (set end (dl-next tape end)))
+       (sr-surface tape from end x y pitch w h src)
+       (bu-blur dst src (new-cells) (i32 (quot (* (i64 radius) (i64 32)) (i64 pitch))))
+       (let [^I32 image (sr-image dst color w h data rows)]
+        (dl-put-owner out -1) (dl-put-image out image x y (* w pitch) (* h pitch)) (dl-put-owner out owner))
+       (set at end) (if (< at (cells-len tape)) (set at (dl-next tape at))))
+      (let [^I32 next (dl-next tape at)] (sr-copy tape at next out) (set at next)))))
+   (cells-drop tape 0) (sr-copy out 0 (cells-len out) tape))) (return 1))

@@ -1059,6 +1059,167 @@ public final class Dlbuild {
         dbRoundRect(path, Lu.luAdd(x, il), Lu.luAdd(y, it), Lu.luSub(Lu.luSub(w, il), ir), Lu.luSub(Lu.luSub(h, it), ib), dbStepped(r0, r1, il, it), dbStepped(r1, r0, it, il), dbStepped(r2, r3, ir, it), dbStepped(r3, r2, it, ir), dbStepped(r4, r5, ir, ib), dbStepped(r5, r4, ib, ir), dbStepped(r6, r7, il, ib), dbStepped(r7, r6, ib, il));
         return round;
     }
+    public static int dbHole(nome.Port.Cells path, nome.Port.Cells hole) {
+        int rings = nome.Port.cellsAt(path, 0) + nome.Port.cellsAt(hole, 0);
+        int i = 1;
+        nome.Port.cellsSet(path, 0, rings);
+        while (i < nome.Port.cellsLen(hole)) {
+            nome.Port.cellsPush(path, nome.Port.cellsAt(hole, i));
+            i += 1;
+        }
+        return 0;
+    }
+    public static int dbShadowWindow(nome.Port.Cells path, int mode, int offset, int span, int strip, int x, int y, int w, int h) {
+        int lo = x;
+        int hi = x + w;
+        if (mode != 0) {
+            lo = y;
+            hi = y + h;
+        }
+        if (offset == 0) {
+            lo = -134217728;
+        }
+        if (span >= (strip - offset)) {
+            hi = 134217727;
+        }
+        if (mode == 0) {
+            dbRect(path, lo, -134217728, hi - lo, 268435455);
+        } else {
+            dbRect(path, -134217728, lo, 268435455, hi - lo);
+        }
+        return 0;
+    }
+    public static int dbShadowPath(nome.Port.Cells shape, nome.Port.Cells path) {
+        dbRoundRect(path, nome.Port.cellsAt(shape, 0), nome.Port.cellsAt(shape, 1), nome.Port.cellsAt(shape, 2), nome.Port.cellsAt(shape, 3), nome.Port.cellsAt(shape, 4), nome.Port.cellsAt(shape, 5), nome.Port.cellsAt(shape, 6), nome.Port.cellsAt(shape, 7), nome.Port.cellsAt(shape, 8), nome.Port.cellsAt(shape, 9), nome.Port.cellsAt(shape, 10), nome.Port.cellsAt(shape, 11));
+        return 0;
+    }
+    public static int dbShadows(nome.Port.Cells radii, nome.Port.Cells colours, nome.Port.Cells borders, int box, int inset, int x, int y, int w, int h, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
+        int start = Shadowvalue.svStart(radii);
+        int at = nome.Port.cellsLen(radii) - 9;
+        int wrote = 0;
+        if (start >= nome.Port.cellsLen(radii)) {
+            return 0;
+        }
+        while (at >= start) {
+            if ((nome.Port.cellsAt(radii, at) == box) && (nome.Port.cellsAt(radii, at + 1) == inset)) {
+                int dx = nome.Port.cellsAt(radii, at + 2);
+                int dy = nome.Port.cellsAt(radii, at + 3);
+                int blur = nome.Port.cellsAt(radii, at + 4);
+                int spread = nome.Port.cellsAt(radii, at + 5);
+                int color = nome.Port.cellsAt(radii, at + 6);
+                nome.Port.Cells corners = nome.Port.newCells();
+                nome.Port.Cells shape = nome.Port.newCells();
+                nome.Port.Cells edgeclip = nome.Port.newCells();
+                int sx = x;
+                int sy = y;
+                int sw = w;
+                int sh = h;
+                dbUsedRadii(radii, box, w, h, quad, corners);
+                if (inset == 1) {
+                    int top = bsWidth(borders, box, 0);
+                    int right = bsWidth(borders, box, 1);
+                    int bottom = bsWidth(borders, box, 2);
+                    int left = bsWidth(borders, box, 3);
+                    int c = 0;
+                    sx = x + left;
+                    sy = y + top;
+                    sw = (w - left) - right;
+                    sh = (h - top) - bottom;
+                    while (c < 8) {
+                        int horizontal = left;
+                        int vertical = top;
+                        if ((c == 2) || (c == 4)) {
+                            horizontal = right;
+                        }
+                        if (c >= 4) {
+                            vertical = bottom;
+                        }
+                        int a = nome.Port.cellsAt(corners, c);
+                        int b = nome.Port.cellsAt(corners, c + 1);
+                        nome.Port.cellsSet(corners, c, dbStepped(a, b, horizontal, vertical));
+                        nome.Port.cellsSet(corners, c + 1, dbStepped(b, a, vertical, horizontal));
+                        c += 2;
+                    }
+                }
+                if ((inset == 0) || ((sw > 0) && (sh > 0))) {
+                    Shadow.shBoxShape(shape, corners, sx, sy, sw, sh, dx, dy, spread, inset);
+                    if ((inset == 1) || ((nome.Port.cellsAt(shape, 2) > 0) && (nome.Port.cellsAt(shape, 3) > 0))) {
+                        nome.Port.Cells bounds = nome.Port.newCells();
+                        int bx = 0;
+                        int by = 0;
+                        int bw = 0;
+                        int bh = 0;
+                        if (inset == 0) {
+                            Shadow.shBlurBounds(bounds, nome.Port.cellsAt(shape, 0), nome.Port.cellsAt(shape, 1), nome.Port.cellsAt(shape, 2), nome.Port.cellsAt(shape, 3), blur);
+                        } else {
+                            Shadow.shBlurBounds(bounds, sx, sy, sw, sh, blur);
+                        }
+                        bx = nome.Port.cellsAt(bounds, 0);
+                        by = nome.Port.cellsAt(bounds, 1);
+                        bw = nome.Port.cellsAt(bounds, 2);
+                        bh = nome.Port.cellsAt(bounds, 3);
+                        if (inset == 0) {
+                            dbOutline(radii, colours, borders, box, Clip.cpBorder(), x, y, w, h, edgeclip, quad);
+                        } else {
+                            dbOutline(radii, colours, borders, box, Clip.cpPadding(), x, y, w, h, edgeclip, quad);
+                        }
+                        if (inset == 0) {
+                            int cx = bx;
+                            int cy = by;
+                            int cr = Lu.luAdd(bx, bw);
+                            int cb = Lu.luAdd(by, bh);
+                            int right = Lu.luAdd(sx, sw);
+                            int bottom = Lu.luAdd(sy, sh);
+                            if (sx < cx) {
+                                cx = sx;
+                            }
+                            if (sy < cy) {
+                                cy = sy;
+                            }
+                            if (right > cr) {
+                                cr = right;
+                            }
+                            if (bottom > cb) {
+                                cb = bottom;
+                            }
+                            dbRect(path, cx, cy, Lu.luSub(cr, cx), Lu.luSub(cb, cy));
+                            dbHole(path, edgeclip);
+                            Displaylist.dlPutClip(tape, 1, path);
+                        } else {
+                            Displaylist.dlPutClip(tape, 0, edgeclip);
+                        }
+                        if (blur > 0) {
+                            Displaylist.dlPutBlur(tape, blur, color, bx, by, bw, bh);
+                        }
+                        dbShadowPath(shape, path);
+                        if (inset == 1) {
+                            nome.Port.Cells hole = nome.Port.newCells();
+                            int ci = 0;
+                            while (ci < nome.Port.cellsLen(path)) {
+                                nome.Port.cellsPush(hole, nome.Port.cellsAt(path, ci));
+                                ci += 1;
+                            }
+                            dbRect(path, bx, by, bw, bh);
+                            dbHole(path, hole);
+                        }
+                        if (blur > 0) {
+                            Displaylist.dlPutFill(tape, 1, 1, -1, path);
+                        } else {
+                            Displaylist.dlPutFill(tape, 1, 1, color, path);
+                        }
+                        if (blur > 0) {
+                            Displaylist.dlPutUnblur(tape);
+                            wrote += 2;
+                        }
+                        Displaylist.dlPutUnclip(tape);
+                        wrote += 3;
+                    }
+                }
+            }
+            at -= 7;
+        }
+        return wrote;
+    }
     public static int dbLayer(nome.Port.Cells lattice, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, int box, int row, int x, int y, int w, int h, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
         // One background layer -- lattice row `row` of box `box` -- as one
         // TILE command, in a clip of the painting area when that area has
@@ -2077,6 +2238,7 @@ public final class Dlbuild {
         int shi = dbIxHi(ix, page);
         int si = dbIxLo(ix, page);
         int overflowStart = Overflowpaint.ovStart(images);
+        int shadowStart = Shadowvalue.svStart(radii);
         int wrote = 0;
         int clipStart = Imagemeta.imPrefix(images, Imagemeta.imClipMagic());
         if (nome.Port.cellsLen(ix) > 0) {
@@ -2103,7 +2265,32 @@ public final class Dlbuild {
                     int strip = Fragment.frAt(frags, f, Fragment.ffStripSize());
                     int offset = Fragment.frAt(frags, f, Fragment.ffStripOffset());
                     int sliced = 0;
+                    int shadowSliced = 0;
                     int overflowClips = dbOverflow(images, overflowStart, placed, frags, radii, colours, borders, box, phase, p, path, quad, tape, effectScopes);
+                    if ((shadowStart < nome.Port.cellsLen(radii)) && (strip > isize)) {
+                        if ((phase == Paint.paBgColor()) || (phase == Paint.paBorder())) {
+                            int hx = x;
+                            int hy = y;
+                            int hw = w;
+                            int hh = h;
+                            int inset = 0;
+                            dbShadowWindow(path, fmode, offset, isize, strip, x, y, w, h);
+                            Displaylist.dlPutClip(tape, Raster.raNonzero(), path);
+                            if (fmode == 0) {
+                                hx = x - offset;
+                                hw = strip;
+                            } else {
+                                hy = y - offset;
+                                hh = strip;
+                            }
+                            if (phase == Paint.paBorder()) {
+                                inset = 1;
+                            }
+                            wrote = (wrote + 2) + dbShadows(radii, colours, borders, box, inset, hx, hy, hw, hh, path, quad, tape);
+                            Displaylist.dlPutUnclip(tape);
+                            shadowSliced = 1;
+                        }
+                    }
                     if ((phase == Paint.paBgColor()) || ((phase == Paint.paBgImage()) || (phase == Paint.paBorder()))) {
                         if ((strip > isize) && ((phase != Paint.paBorder()) || (Borderimage.beFind(lattice, box) < 0))) {
                             dbRect(path, x, y, w, h);
@@ -2128,6 +2315,9 @@ public final class Dlbuild {
                             Displaylist.dlPutOwner(tape, box);
                         }
                     }
+                    if ((shadowSliced == 0) && ((phase == Paint.paBgColor()) && (shadowStart < nome.Port.cellsLen(radii)))) {
+                        wrote += dbShadows(radii, colours, borders, box, 0, x, y, w, h, path, quad, tape);
+                    }
                     if (phase == Paint.paBgColor()) {
                         if (bgClipOf(colours, box) < 0) {
                             wrote += dbTableBackground(colours, borders, radii, lattice, box, page, phase, x, y, w, h, path, quad, tape);
@@ -2140,6 +2330,9 @@ public final class Dlbuild {
                                 wrote += 1;
                             }
                         }
+                    }
+                    if ((shadowSliced == 0) && ((phase == Paint.paBorder()) && (shadowStart < nome.Port.cellsLen(radii)))) {
+                        wrote += dbShadows(radii, colours, borders, box, 1, x, y, w, h, path, quad, tape);
                     }
                     if (phase == Paint.paBorder()) {
                         int record = Borderimage.beFind(lattice, box);

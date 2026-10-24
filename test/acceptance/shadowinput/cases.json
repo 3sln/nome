@@ -1,0 +1,147 @@
+[
+  {
+    "name": "none control",
+    "css": "box-shadow:none",
+    "engine_expected": ""
+  },
+  {
+    "name": "zero height spread",
+    "css": "height:0;box-shadow:10px 5px 0 3px red",
+    "engine_expected": "-65536:448,128,6784,384/r1"
+  },
+  {
+    "name": "outer offsets",
+    "css": "box-shadow:10px 5px red",
+    "engine_expected": "-65536:640,320,6400,2560/r1"
+  },
+  {
+    "name": "negative offsets",
+    "css": "box-shadow:-10px -5px red",
+    "engine_expected": "-65536:-640,-320,6400,2560/r1"
+  },
+  {
+    "name": "positive spread",
+    "css": "box-shadow:10px 5px 0 3px red",
+    "engine_expected": "-65536:448,128,6784,2944/r1"
+  },
+  {
+    "name": "negative spread",
+    "css": "box-shadow:10px 5px 0 -3px red",
+    "engine_expected": "-65536:832,512,6016,2176/r1"
+  },
+  {
+    "name": "empty spread",
+    "css": "box-shadow:0 0 0 -60px red",
+    "engine_expected": ""
+  },
+  {
+    "name": "first shadow paints last",
+    "css": "box-shadow:10px 5px red,-10px -5px blue",
+    "engine_expected": "-16776961:-640,-320,6400,2560/r1 | -65536:640,320,6400,2560/r1"
+  },
+  {
+    "name": "color before lengths",
+    "css": "box-shadow:red 10px 5px",
+    "engine_expected": "-65536:640,320,6400,2560/r1"
+  },
+  {
+    "name": "default currentcolor",
+    "css": "color:red;box-shadow:10px 5px",
+    "engine_expected": "-65536:640,320,6400,2560/r1"
+  },
+  {
+    "name": "zero offsets clips own interior",
+    "css": "box-shadow:0 0 red",
+    "engine_expected": "-65536:0,0,6400,2560/r1"
+  },
+  {
+    "name": "inset complement",
+    "css": "box-shadow:inset 10px 5px red",
+    "engine_expected": "-65536:-64,-64,6528,2688/r2:hole=640,320,6400,2560"
+  },
+  {
+    "name": "inset with border",
+    "css": "border:2px solid transparent;box-shadow:inset 10px 5px red",
+    "engine_expected": "-65536:64,64,6528,2688/r2:hole=768,448,6400,2560"
+  },
+  {
+    "name": "inset positive spread",
+    "css": "box-shadow:inset 10px 5px 0 4px red",
+    "engine_expected": "-65536:-64,-64,6528,2688/r2:hole=896,576,5888,2048"
+  },
+  {
+    "name": "inset negative spread",
+    "css": "box-shadow:inset 10px 5px 0 -4px red",
+    "engine_expected": "-65536:-64,-64,6528,2688/r2:hole=384,64,6912,3072"
+  },
+  {
+    "name": "inset empty hole",
+    "css": "box-shadow:inset 10px 5px 0 60px red",
+    "engine_expected": "-65536:-64,-64,6528,2688/r2:hole=4480,4160,0,0"
+  },
+  {
+    "name": "inset padding radii",
+    "css": "border:2px solid transparent;border-radius:16px;box-shadow:inset 10px 5px red",
+    "engine_expected": "-65536:64,64,6528,2688/r2:first=64,64:hole=768,448,6400,2560:hole-first=768,1344"
+  },
+  {
+    "name": "rounded silhouette",
+    "css": "border-radius:16px;box-shadow:10px 5px red",
+    "engine_expected": "-65536:640,320,6400,2560/r1:first=640,1344"
+  },
+  {
+    "name": "percentage elliptical silhouette",
+    "css": "border-radius:25% / 50%;box-shadow:10px 5px red",
+    "engine_expected": "-65536:640,320,6400,2560/r1:first=640,1600"
+  },
+  {
+    "name": "spread corner cubic",
+    "css": "border-radius:2px;box-shadow:10px 5px 0 8px red",
+    "engine_expected": "-65536:128,-192,7424,3584/r1:first=128,232"
+  },
+  {
+    "name": "far positive blur retains its tail",
+    "css": "box-shadow:60px 0 12px red",
+    "engine_expected": "blur:768:2240,-1600,9600,5760"
+  },
+  {
+    "name": "far negative blur retains its tail",
+    "css": "box-shadow:-60px 0 12px red",
+    "engine_expected": "blur:768:-5440,-1600,9600,5760"
+  },
+  {
+    "name": "blur radius reaches painter",
+    "css": "box-shadow:10px 5px 6px red",
+    "engine_expected": "blur:384:-192,-512,8064,4224"
+  },
+  {
+    "name": "inset blur reaches painter",
+    "css": "box-shadow:inset 10px 5px 6px red",
+    "engine_expected": "blur:384:-832,-832,8064,4224"
+  },
+  {
+    "name": "relative calc",
+    "css": "font-size:20px;box-shadow:calc((1em + 2px) * 2) -3px red",
+    "engine_expected": "-65536:2816,-192,6400,2560/r1"
+  },
+  {
+    "name": "color first retains font context",
+    "css": "font-size:20px;box-shadow:red 1em 0",
+    "engine_expected": "-65536:1280,0,6400,2560/r1"
+  },
+  {
+    "name": "transparent control",
+    "css": "box-shadow:10px 5px transparent",
+    "engine_expected": ""
+  },
+  {
+    "name": "hidden control",
+    "css": "visibility:hidden;box-shadow:10px 5px red",
+    "engine_expected": ""
+  },
+  {
+    "name": "invalid negative blur control",
+    "css": "box-shadow:10px 5px -2px red",
+    "engine_expected": ""
+  }
+]

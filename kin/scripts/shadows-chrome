@@ -1,0 +1,93 @@
+#!/usr/bin/env python3
+"""D1174: original offline Chrome shadow observations through acceptance/CDP."""
+from pathlib import Path
+import runpy,argparse,json,hashlib,tempfile,re,base64,zlib,math
+api=runpy.run_path(str(Path(__file__).with_name('acceptance')),run_name='shadows_chrome_api')
+p=argparse.ArgumentParser(description=__doc__);p.add_argument('--output',type=Path,required=True);p.add_argument('--record-document',action='store_true');a=p.parse_args()
+api['disk_check']();root=api['CORPUS'];name='report-shadow-panels';manifest=json.loads((root/'manifest.json').read_text());doc=next(d for d in manifest['documents'] if d['id']==name)
+with tempfile.TemporaryDirectory(prefix='nome-shadows-chrome-') as tmp:
+ w=Path(tmp);server=api['FixtureServer'](['shadowinput/probes.html','shadowinput/values.html','shadowinput/fragments.html']);chrome=api['Chrome'](w,server.origin)
+ try:
+  harness=Path(__file__).with_name('acceptance-chrome.mjs').read_text();props=['box-shadow','visibility','color','font-size','border-radius','border-width','width','height']
+  script=w/'observe.mjs';script.write_text(re.sub(r'const props=\[[^;]+;','const props='+json.dumps(props)+';',harness))
+  api['run'](['node',script,chrome.endpoint,server.origin+'/shadowinput/probes.html',w/'probes.pdf',w/'math.json',w/'css.json'])
+  obs=json.loads((w/'css.json').read_text());assert len(obs)==13
+  for i,row in enumerate(obs):
+   r=row['rects'][0];assert r['x']==(440 if row['id']=='far-offset' else 40+(i%3)*200) and r['y']==(400 if row['id']=='far-offset' else 40+(i//3)*120),row
+   assert r['width']==(104 if i==6 else 100) and r['height']==(44 if i==6 else 40),row
+  api['run'](['pdftoppm','-r','96','-singlefile',w/'probes.pdf',w/'rgb'])
+  data=(w/'rgb.ppm').read_bytes();h=re.match(rb'P6\s+(\d+)\s+(\d+)\s+255\s',data);width,height=map(int,h.groups());data=data[h.end():]
+  samples=[('outer exterior',145,50,[255,0,0]),('outer knocked-out interior',60,50,[255,255,255]),('negative offset',235,50,[255,0,0]),('spread exterior',550,50,[255,0,0]),('first shadow on top',345,178,[255,0,0]),('inset left',445,180,[255,0,0]),('inset hole',460,180,[255,255,255]),('padding edge',45,290,[255,0,0]),('transparent border excluded',40,290,[255,255,255]),('rounded exterior',347,300,[255,0,0]),('empty spread',500,420,[255,255,255])]
+  measured=[]
+  for label,x,y,rgb in samples:
+   got=list(data[(y*width+x)*3:(y*width+x)*3+3]);measured.append(dict(name=label,x=x,y=y,spec_rgb=rgb,chrome_rgb=got));assert got==rgb,measured[-1]
+  tx,ty=605,420;tail_rgb=list(data[(ty*width+tx)*3:(ty*width+tx)*3+3]);tail_alpha=(255-tail_rgb[1])/255
+  assert .10<=tail_alpha<=.30,('far-offset tail',tail_rgb)
+  def gaussian_mass(t,lo,hi):return (math.erf((t-lo)/(6*math.sqrt(2)))-math.erf((t-hi)/(6*math.sqrt(2))))/2
+  far_tail=dict(x=tx,y=ty,chrome_rgb=tail_rgb,spec_alpha_min=.10,spec_alpha_max=.30,ideal_gaussian_alpha=gaussian_mass(605.5,500,600)*gaussian_mass(420.5,400,440))
+  expected=dict(pages=api['page_count'](w/'probes.pdf'),width=width,height=height,rgb=base64.b64encode(zlib.compress(data)).decode())
+  result=dict(chrome=chrome.version,harness_sha256=hashlib.sha256(harness.encode()).hexdigest(),probes_sha256=hashlib.sha256((root/'shadowinput/probes.html').read_bytes()).hexdigest(),observations=obs,samples=measured,far_tail=far_tail,probes_raster=expected)
+  api['run'](['pdftoppm','-r','384','-singlefile',w/'probes.pdf',w/'hires'])
+  hi=(w/'hires.ppm').read_bytes();hh=re.match(rb'P6\s+(\d+)\s+(\d+)\s+255\s',hi);hw,hy=map(int,hh.groups())
+  result['blur_raster']=dict(dpi=384,width=hw,height=hy,rgb=base64.b64encode(zlib.compress(hi[hh.end():])).decode())
+
+  api['run'](['node',script,chrome.endpoint,server.origin+'/shadowinput/values.html',w/'values.pdf',w/'values-math.json',w/'values-css.json'])
+  values=json.loads((w/'values-css.json').read_text());cases=json.loads((root/'shadowinput/cases.json').read_text());assert len(values)==len(cases)
+  for case,observed in zip(cases,values):
+   case['chrome']=observed
+   rect=observed['rects'][0];assert rect['x']==0 and rect['y']==0
+   border='border:2px' in case['css'];assert rect['width']==(104 if border else 100) and rect['height']==(44 if border else (0 if 'height:0' in case['css'] else 40))
+   # Independent Backgrounds3 6.1 arithmetic over Chrome used values.
+   shadows=[];piece='';depth=0
+   for char in observed['element']['box-shadow']+',':
+    if char=='(':depth+=1
+    if char==')':depth-=1
+    if char==',' and depth==0:shadows.append(piece);piece=''
+    else:piece+=char
+   expected_parts=case['engine_expected'].split(' | ')
+   if case['engine_expected'] and not case['engine_expected'].startswith('blur:'):
+    assert len(expected_parts)==len(shadows)
+    for expected,shadow in zip(expected_parts,reversed(shadows)):
+     lengths=[float(x) for x in re.findall(r'(-?[0-9.]+)px',shadow)];assert len(lengths)==4
+     dx,dy,blur,spread=lengths;assert blur==0
+     if 'inset' in shadow:
+      border=float(observed['element']['border-width'].split()[0][:-2]);width=rect['width']-2*border;height=rect['height']-2*border
+      predicted=[(border+dx+spread)*64,(border+dy+spread)*64,max(0,width-2*spread)*64,max(0,height-2*spread)*64]
+      wanted=list(map(int,re.search(r':hole=(-?\d+),(-?\d+),(-?\d+),(-?\d+)',expected).groups()))
+     else:
+      predicted=[(dx-spread)*64,(dy-spread)*64,max(0,rect['width']+2*spread)*64,max(0,rect['height']+2*spread)*64]
+      wanted=list(map(int,re.search(r'^-?\d+:(-?\d+),(-?\d+),(-?\d+),(-?\d+)',expected).groups()))
+     assert max(abs(x-y) for x,y in zip(predicted,wanted))<=1,(case['name'],predicted,wanted)
+     case.setdefault('spec_bounds',[]).append(dict(chrome_used_value=shadow,predicted_lu=predicted,engine_expected_lu=wanted))
+   if case['engine_expected'].startswith('blur:'):
+    dx,dy,blur,spread=[float(x) for x in re.findall(r'(-?[0-9.]+)px',observed['element']['box-shadow'])]
+    pad=2*blur+1
+    if 'inset' in observed['element']['box-shadow']:predicted=[-pad*64,-pad*64,(rect['width']+2*pad)*64,(rect['height']+2*pad)*64]
+    else:predicted=[(dx-spread-pad)*64,(dy-spread-pad)*64,(rect['width']+2*spread+2*pad)*64,(rect['height']+2*spread+2*pad)*64]
+    wanted=list(map(int,re.search(r'^blur:\d+:(-?\d+),(-?\d+),(-?\d+),(-?\d+)',case['engine_expected']).groups()))
+    assert max(abs(x-y) for x,y in zip(predicted,wanted))<=1,(case['name'],predicted,wanted)
+    case['spec_blur_bounds']=dict(predicted_lu=predicted,engine_expected_lu=wanted,padding_px=pad)
+   lengths=[float(x) for x in re.findall(r'(-?[0-9.]+)px',observed['element']['box-shadow'])]
+   if case['name']=='relative calc':assert lengths[:2]==[44,-3]
+   if case['name']=='color first retains font context':assert lengths[:2]==[20,0]
+  result['engine_cases']=cases
+  result['values_sha256']=hashlib.sha256((root/'shadowinput/values.html').read_bytes()).hexdigest()
+  api['run'](['node',script,chrome.endpoint,server.origin+'/shadowinput/fragments.html',w/'fragments.pdf',w/'fragment-math.json',w/'fragment-css.json'])
+  fragments=json.loads((w/'fragment-css.json').read_text());api['run'](['pdftoppm','-r','96','-singlefile',w/'fragments.pdf',w/'fragments-rgb'])
+  raw=(w/'fragments-rgb.ppm').read_bytes();hdr=re.match(rb'P6\s+(\d+)\s+(\d+)\s+255\s',raw);fw,fh=map(int,hdr.groups());pixels=raw[hdr.end():];samples=[]
+  for item in fragments:
+   if item['id']=='zero':
+    assert item['rects'][0]['height']==0;x,y=80,178;color=[0,0,255]
+   else:
+    assert len(item['rects'])==3,item
+    last=item['rects'][-1];x=int(last['x']+last['width']/2);y=int(last['y']+last['height']+2);color=[255,0,0]
+   got=list(pixels[(y*fw+x)*3:(y*fw+x)*3+3]);samples.append(dict(name=item['id'],x=x,y=y,spec_rgb=color,chrome_rgb=got));assert got==color,samples[-1]
+  result['fragments']=dict(document='shadowinput/fragments',source_sha256=hashlib.sha256((root/'shadowinput/fragments.html').read_bytes()).hexdigest(),observations=fragments,samples=samples,words=api['pdf_words'](w/'fragments.pdf'),pages=api['page_count'](w/'fragments.pdf'))
+  chrome.render(doc,w/'report.pdf')
+  reference=dict(pages=api['page_count'](w/'report.pdf'),words=api['pdf_words'](w/'report.pdf'),rasters=api['raster'](w/'report.pdf',w/'raster',manifest['raster']),regions=api['regions'](w/'report.pdf',w/'raster',doc))
+  result.update(document=name,document_sha256=hashlib.sha256((root/(name+'.html')).read_bytes()).hexdigest(),document_words=reference['words'])
+  if a.record_document:
+   ref=json.loads(api['REFERENCE'].read_text());assert name not in ref['documents'],'record once';old=dict(ref['documents']);ref['documents'][name]=reference;ref['fingerprints']=api['fingerprint']();assert all(ref['documents'][k]==v for k,v in old.items());api['REFERENCE'].write_text(json.dumps(ref,sort_keys=True,separators=(',',':'))+'\n')
+  else:assert reference==json.loads(api['REFERENCE'].read_text())['documents'][name]
+  a.output.write_text(json.dumps(result,indent=2)+'\n');print(chrome.version,len(obs),'shadow observations;',len(reference['words']),'report words',flush=True)
+ finally:chrome.close();server.close()

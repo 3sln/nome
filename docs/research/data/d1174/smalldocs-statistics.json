@@ -1,0 +1,65 @@
+{
+  "implementation_sha256": "f77f1f22b1db5220a84ed9f62eeb98a1fff228f32138a095b0a277a08f2409e2",
+  "bootstrap_seed": 1174,
+  "bootstrap_resamples": 20000,
+  "hosts": {
+    "go": {
+      "summary": {
+        "before": {
+          "cpu_seconds": {
+            "min": 1.0893570000000032,
+            "median": 1.1417260000000047
+          },
+          "wall_seconds": {
+            "min": 1.0158454158809036,
+            "median": 1.0555103330407292
+          }
+        },
+        "after": {
+          "cpu_seconds": {
+            "min": 1.1027419999999868,
+            "median": 1.1293019999999991
+          },
+          "wall_seconds": {
+            "min": 1.023053833981976,
+            "median": 1.0440051660407335
+          }
+        }
+      },
+      "paired_median_cpu_seconds": 0.0008200000000266883,
+      "paired_bootstrap_95": [
+        -0.013330000000019382,
+        0.013384999999983549
+      ]
+    },
+    "rust": {
+      "summary": {
+        "before": {
+          "cpu_seconds": {
+            "min": 0.5609859999999882,
+            "median": 0.5875449999999729
+          },
+          "wall_seconds": {
+            "min": 0.5634549160022289,
+            "median": 0.5913430000655353
+          }
+        },
+        "after": {
+          "cpu_seconds": {
+            "min": 0.5630169999999994,
+            "median": 0.5767710000000141
+          },
+          "wall_seconds": {
+            "min": 0.5650915422011167,
+            "median": 0.5799707919359207
+          }
+        }
+      },
+      "paired_median_cpu_seconds": -0.00730500000002543,
+      "paired_bootstrap_95": [
+        -0.01493000000000233,
+        0.004347999999989582
+      ]
+    }
+  }
+}

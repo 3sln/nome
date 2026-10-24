@@ -1,0 +1,124 @@
+{
+  "report-shadow-panels": {
+    "pdf_sha256": {
+      "go": "f0f0be1a6c38b388c1b6506c242cd32fa173f250177f112287e85870a7a8f314",
+      "rust": "f0f0be1a6c38b388c1b6506c242cd32fa173f250177f112287e85870a7a8f314",
+      "java": "f0f0be1a6c38b388c1b6506c242cd32fa173f250177f112287e85870a7a8f314",
+      "csharp": "f0f0be1a6c38b388c1b6506c242cd32fa173f250177f112287e85870a7a8f314"
+    },
+    "qpdf": true,
+    "pages": 1,
+    "images": [
+      {
+        "kind": "image",
+        "width": 991,
+        "height": 627
+      },
+      {
+        "kind": "smask",
+        "width": 991,
+        "height": 627
+      },
+      {
+        "kind": "image",
+        "width": 975,
+        "height": 591
+      },
+      {
+        "kind": "smask",
+        "width": 975,
+        "height": 591
+      },
+      {
+        "kind": "image",
+        "width": 977,
+        "height": 614
+      },
+      {
+        "kind": "smask",
+        "width": 977,
+        "height": 614
+      },
+      {
+        "kind": "image",
+        "width": 991,
+        "height": 627
+      },
+      {
+        "kind": "smask",
+        "width": 991,
+        "height": 627
+      }
+    ]
+  },
+  "shadowinput/probes": {
+    "pdf_sha256": {
+      "go": "652312331545041193246d1b7672d8debdeb2bc59c91205c37784e13779af107",
+      "rust": "652312331545041193246d1b7672d8debdeb2bc59c91205c37784e13779af107",
+      "java": "652312331545041193246d1b7672d8debdeb2bc59c91205c37784e13779af107",
+      "csharp": "652312331545041193246d1b7672d8debdeb2bc59c91205c37784e13779af107"
+    },
+    "qpdf": true,
+    "pages": 1,
+    "images": [
+      {
+        "kind": "image",
+        "width": 536,
+        "height": 296
+      },
+      {
+        "kind": "smask",
+        "width": 536,
+        "height": 296
+      },
+      {
+        "kind": "image",
+        "width": 536,
+        "height": 296
+      },
+      {
+        "kind": "smask",
+        "width": 536,
+        "height": 296
+      },
+      {
+        "kind": "image",
+        "width": 624,
+        "height": 384
+      },
+      {
+        "kind": "smask",
+        "width": 624,
+        "height": 384
+      },
+      {
+        "kind": "image",
+        "width": 888,
+        "height": 648
+      },
+      {
+        "kind": "smask",
+        "width": 888,
+        "height": 648
+      }
+    ],
+    "far_tail": {
+      "x": 605,
+      "y": 420,
+      "chrome_rgb": [
+        255,
+        206,
+        206
+      ],
+      "spec_alpha_min": 0.1,
+      "spec_alpha_max": 0.3,
+      "ideal_gaussian_alpha": 0.17949805624097626,
+      "nome_rgb": [
+        255,
+        255,
+        255
+      ],
+      "nome_alpha": 0.0
+    }
+  }
+}

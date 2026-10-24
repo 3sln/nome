@@ -1,0 +1,14 @@
+{
+  "inputs": 775,
+  "unchanged": 774,
+  "host_differences": 0,
+  "intended_changes": [
+    "test/flex/css-flexbox-1.html"
+  ],
+  "groups": {
+    "test": 468,
+    "small": 200,
+    "book": 7,
+    "svg": 100
+  }
+}

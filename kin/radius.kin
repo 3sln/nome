@@ -190,10 +190,10 @@
   (comment "branch already answers -- a radius is at least as big -- so")
   (comment "the guard that was here could not be reached either.")
   (if (>= radius amount)
-    (return (+ radius amount)))
+    (return (lu-add radius amount)))
   (let [^I32 d (- amount radius)
         ^I32 once (lu-scale d d amount)]
-    (return (+ radius (- amount (lu-scale once d amount))))))
+    (return (lu-add radius (lu-sub amount (lu-scale once d amount))))))
 
 (defn ^I32 rd-pair [^:mut ^Cells out ^I32 across ^I32 down ^I32 side
                     ^I32 ends]

@@ -64,8 +64,8 @@ func ShShape(out *port.Cells, in *port.Cells, x int32, y int32, w int32, h int32
 	}
 	var nx int32 = lu.LuSub(lu.LuAdd(x, dx), delta)
 	var ny int32 = lu.LuSub(lu.LuAdd(y, dy), delta)
-	var nw int32 = lu.LuAdd(w, 2*delta)
-	var nh int32 = lu.LuAdd(h, 2*delta)
+	var nw int32 = lu.LuAdd(w, lu.LuAdd(delta, delta))
+	var nh int32 = lu.LuAdd(h, lu.LuAdd(delta, delta))
 	if nw < 0 {
 		nw = 0
 	}
@@ -113,4 +113,19 @@ func Probe(out *port.Cells, in *port.Cells) int32 {
 		r += 173
 	}
 	return acc
+}
+
+func ShBoxShape(out *port.Cells, in *port.Cells, x int32, y int32, w int32, h int32, dx int32, dy int32, spread int32, kind int32) int32 {
+	return ShShape(out, in, x, y, w, h, dx, dy, spread, kind)
+}
+
+func ShBlurBounds(out *port.Cells, x int32, y int32, w int32, h int32, radius int32) int32 {
+	port.CellsDrop(out, 0)
+	var pad int32 = lu.LuAdd(lu.LuAdd(radius, radius), 64)
+	var twice int32 = lu.LuAdd(pad, pad)
+	port.CellsPush(out, lu.LuSub(x, pad))
+	port.CellsPush(out, lu.LuSub(y, pad))
+	port.CellsPush(out, lu.LuAdd(w, twice))
+	port.CellsPush(out, lu.LuAdd(h, twice))
+	return 0
 }

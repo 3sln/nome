@@ -1,9 +1,10 @@
 ;; Inline visual pieces for ordinary flow and independent footer reflow. Geometry
 ;; comes from shaped advances and the bidi visual order, never glyph decoding.
 (ns nome.inlinerect
-  (:require [nome.lang :refer [I32 Blob Cells new-cells]]
+  (:require [nome.shadowvalue :refer [sv-active sv-enabled]]
+            [nome.lang :refer [I32 Blob Cells new-cells]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set]]
-            [nome.usedtext :refer [ut-has-byte ut-box-decoration-break ut-rtl us-background-image us-background-color us-border-image-source]]
+            [nome.usedtext :refer [ut-has-byte ut-box-decoration-break ut-rtl us-box-shadow us-background-image us-background-color us-border-image-source]]
             [nome.usedlen :refer [ul-alpha]]
             [nome.paintfill :refer [pf-colour]]
             [nome.boxtree :refer [bx-count bx-at bf-el bf-outer]]
@@ -179,12 +180,13 @@
     (return (rd-fp-count placed))))
 
 (defn ^I32 ir-box-needed [^Cells boxes ^Cells nodes ^Blob t ^Cells rows ^Cells lens ^Cells model
-                            ^I32 b ^:mut ^Cells scratch]
+                            ^I32 b ^I32 shadows ^:mut ^Cells scratch]
   (let [^I32 el (bx-at boxes b (bf-el))]
     (if (< el 0) (return 0))
     (if (!= (bx-at boxes b (bf-outer)) (ot-inline)) (return 0))
     (if (!= (node-at nodes el (nf-kind)) (nk-element)) (return 0))
     (if (!= (pa-atomic-box boxes b) 0) (return 0))
+    (if (== shadows 1) (if (== (sv-active t rows el (us-box-shadow)) 1) (return 1)))
     (if (< (ul-alpha lens nodes el) 255) (return 1))
     (if (or (> (bm-at model b (bm-edges-block-start)) 0) (> (bm-at model b (bm-edges-block-end)) 0)) (return 1))
     (if (or (> (bm-at model b (bm-edges-inline-start)) 0) (> (bm-at model b (bm-edges-inline-end)) 0)) (return 1))
@@ -194,9 +196,9 @@
   (return 0))
 
 (defn ^:pub ^I32 ir-image-needed [^Cells boxes ^Cells nodes ^Blob t ^Cells rows ^Cells lens ^Cells model]
-  (let [^:mut ^I32 b 0 ^Cells scratch (new-cells)]
+  (let [^:mut ^I32 b 0 ^Cells scratch (new-cells) ^I32 shadows (sv-enabled rows)]
     (while (< b (bx-count boxes))
-      (do (if (== (ir-box-needed boxes nodes t rows lens model b scratch) 1) (return 1))
+      (do (if (== (ir-box-needed boxes nodes t rows lens model b shadows scratch) 1) (return 1))
           (set b (+ b 1)))))
   (return 0))
 
@@ -204,10 +206,10 @@
 (defn ^:pub ^I32 ir-image-finish [^Cells rects ^Cells boxes ^Cells nodes ^Blob t ^Cells rows ^Cells lens ^Cells model ^:mut ^Cells stats]
   (while (< (cells-len stats) 4) (cells-push stats 0))
   (cells-drop stats 4)
-  (let [^:mut ^I32 at 1 ^Cells scratch (new-cells)]
+  (let [^:mut ^I32 at 1 ^Cells scratch (new-cells) ^I32 shadows (sv-enabled rows)]
     (while (< (+ at 6) (cells-len rects))
       (let [^I32 box (cells-at rects at) ^:mut ^I32 k 0]
-        (if (== (ir-box-needed boxes nodes t rows lens model box scratch) 1)
+        (if (== (ir-box-needed boxes nodes t rows lens model box shadows scratch) 1)
           (while (< k 7) (do (cells-push stats (cells-at rects (+ at k))) (set k (+ k 1)))))
         (set at (+ at 7)))))
   (cells-push stats (ir-image-marker)) (return 0))

@@ -26,3 +26,5 @@ the reasoning and the sources a decision row has no room for.
 - [Variables in shorthands](variables-shorthands.md): pending longhands, computed-time validation and Chrome observations (D1167).
 
 - [Modern colors](modern-colors.md): fixed-point sRGB paint conversion, local-MINDE gamut mapping and independent numeric/Chrome references (D1168).
+
+- [HTML shadows](css-shadows.md): outer/inset geometry, native sharp paths, bounded Gaussian SMask lowering, Chrome observations and four-host validation (D1174).

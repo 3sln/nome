@@ -1037,3 +1037,29 @@ func DlPatternForm() int32 {
 func DlTextPattern() int32 {
 	return 32
 }
+
+func DlBlur() int32 {
+	return 37
+}
+
+func DlUnblur() int32 {
+	return 38
+}
+
+func DlPutBlur(tape *port.Cells, radius int32, color int32, x int32, y int32, w int32, h int32) int32 {
+	port.CellsPush(tape, DlBlur())
+	port.CellsPush(tape, 6)
+	port.CellsPush(tape, radius)
+	port.CellsPush(tape, color)
+	port.CellsPush(tape, x)
+	port.CellsPush(tape, y)
+	port.CellsPush(tape, w)
+	port.CellsPush(tape, h)
+	return 0
+}
+
+func DlPutUnblur(tape *port.Cells) int32 {
+	port.CellsPush(tape, DlUnblur())
+	port.CellsPush(tape, 0)
+	return 0
+}

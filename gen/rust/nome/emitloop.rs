@@ -16,6 +16,8 @@ use crate::nome::pdfdl::*;
 use crate::nome::pdffont::*;
 use crate::nome::pdfwrite::*;
 use crate::nome::round::*;
+use crate::nome::shadowraster::*;
+use crate::nome::shadowvalue::*;
 use crate::nome::svgimage::*;
 use crate::nome::tablepaint::*;
 use crate::nome::tagged::*;
@@ -146,6 +148,15 @@ pub fn ep_tagged_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::
     }
     pf_borders(boxes, nodes, t, rows, lens, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), borders);
     pf_radii(boxes, nodes, t, rows, sizes, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), root, vw, vh, radii);
+    if sv_enabled(rows) == 1 {
+        let hidden: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let mut hb: i32 = 0;
+        while hb < bx_count(boxes) {
+            crate::port::cells_push(hidden, pf_hidden(t, rows, nodes, bx_at(boxes, hb, bf_el())));
+            hb += 1;
+        }
+        sv_build(boxes, nodes, t, rows, sizes, root, vw, vh, hidden, radii);
+    }
     pf_images(boxes, nodes, t, rows, sizes, imgs, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), root, vw, vh, images);
     pf_lattices(boxes, t, rows, sizes, bgx, bgl, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), root, vw, vh, lattice);
     let mut ba: i32 = be_prefix(lattice);
@@ -398,6 +409,9 @@ pub fn ep_pages(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells
         let shift: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let mut at: i32 = 0;
         ep_tagged_page_tape(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, pg, mode, path, quad, tape, index, geo, tags);
+        if sv_start(radii) < crate::port::cells_len(radii) {
+            sr_expand(tape, faces, imgbytes, imgrows);
+        }
         while at < crate::port::cells_len(tape) {
             let op: i32 = dl_op(tape, at);
             if op == dl_fill() {

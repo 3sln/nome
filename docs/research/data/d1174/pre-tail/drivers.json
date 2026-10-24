@@ -1,0 +1,23 @@
+{
+  "baseline_commit": "f691308c",
+  "current_runtime": "5302878d9948bcba63b14c77beca97db103f10af029d74887f75ad9c10b5e87a",
+  "before": {
+    "driver-go": "e5f09abb95e5c3f6950d0960f91b9e7636020dbf7cbbe7be56078880a9388f70",
+    "driver-rust": "9f588861ca2e101c0ffecc383a607ad3aa24d40576545689b6549e693dccb245",
+    "driver-csharp": "81b3fbf4994c111f781d6e28e9fcda93482435dabde8354866a971148f1838f0",
+    "driver-java": "e33c4464855a92aed7019ccd13835c09dd713fb7d02e899cdfbb1a5abfd4da8a",
+    "render-java": "943fb41687550b3d44c4baa479cf683e6ca3293a080baa318d45021fb2c414b3"
+  },
+  "after": {
+    "driver-go": "91816dcd49c0b474394ebf395cf399e63f6dd303247728d2274749c8eb35836f",
+    "driver-rust": "451cc7a4ac4990d73b16b4b7159fbc4c27afdcf17d0b359ae01f915db42d9bbb",
+    "driver-csharp": "ad740b76fb870806dcdbf94e74b43561fb1ade7394da42d6bda980a57f057382",
+    "driver-java": "c2e72af1e98e241e976116e2ea041051c8d67c08a222511021f1eacc00063f9e",
+    "render-java": "07d6c6bee8d1c1a398e3b5979c723d19dec32000573157a4d29aa6654d1cf7c0"
+  },
+  "relocated_shell_launchers": [
+    "driver-csharp",
+    "driver-java",
+    "render-java"
+  ]
+}

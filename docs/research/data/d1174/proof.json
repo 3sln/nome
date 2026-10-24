@@ -1,0 +1,480 @@
+{
+  "report-shadow-panels": {
+    "pdf_sha256": {
+      "go": "fe2103cac8b5953968ee5695ce88ee69dcd1b2cc58f3552b4118b294eae86a01",
+      "rust": "fe2103cac8b5953968ee5695ce88ee69dcd1b2cc58f3552b4118b294eae86a01",
+      "java": "fe2103cac8b5953968ee5695ce88ee69dcd1b2cc58f3552b4118b294eae86a01",
+      "csharp": "fe2103cac8b5953968ee5695ce88ee69dcd1b2cc58f3552b4118b294eae86a01"
+    },
+    "qpdf": true,
+    "pages": 1,
+    "images": [
+      {
+        "kind": "image",
+        "width": 991,
+        "height": 627
+      },
+      {
+        "kind": "smask",
+        "width": 991,
+        "height": 627
+      },
+      {
+        "kind": "image",
+        "width": 975,
+        "height": 591
+      },
+      {
+        "kind": "smask",
+        "width": 975,
+        "height": 591
+      },
+      {
+        "kind": "image",
+        "width": 1003,
+        "height": 619
+      },
+      {
+        "kind": "smask",
+        "width": 1003,
+        "height": 619
+      },
+      {
+        "kind": "image",
+        "width": 1017,
+        "height": 633
+      },
+      {
+        "kind": "smask",
+        "width": 1017,
+        "height": 633
+      }
+    ]
+  },
+  "shadowinput/probes": {
+    "pdf_sha256": {
+      "go": "3a66eef036e1dc434ebcd5e581a25ff719ee0c412f226e9622952a28ddae029a",
+      "rust": "3a66eef036e1dc434ebcd5e581a25ff719ee0c412f226e9622952a28ddae029a",
+      "java": "3a66eef036e1dc434ebcd5e581a25ff719ee0c412f226e9622952a28ddae029a",
+      "csharp": "3a66eef036e1dc434ebcd5e581a25ff719ee0c412f226e9622952a28ddae029a"
+    },
+    "qpdf": true,
+    "pages": 1,
+    "images": [
+      {
+        "kind": "image",
+        "width": 536,
+        "height": 296
+      },
+      {
+        "kind": "smask",
+        "width": 536,
+        "height": 296
+      },
+      {
+        "kind": "image",
+        "width": 536,
+        "height": 296
+      },
+      {
+        "kind": "smask",
+        "width": 536,
+        "height": 296
+      },
+      {
+        "kind": "image",
+        "width": 624,
+        "height": 384
+      },
+      {
+        "kind": "smask",
+        "width": 624,
+        "height": 384
+      },
+      {
+        "kind": "image",
+        "width": 600,
+        "height": 360
+      },
+      {
+        "kind": "smask",
+        "width": 600,
+        "height": 360
+      }
+    ],
+    "far_tail": {
+      "x": 605,
+      "y": 420,
+      "chrome_rgb": [
+        255,
+        206,
+        206
+      ],
+      "spec_alpha_min": 0.1,
+      "spec_alpha_max": 0.3,
+      "ideal_gaussian_alpha": 0.17949805624097626,
+      "nome_rgb": [
+        255,
+        195,
+        195
+      ],
+      "nome_alpha": 0.23529411764705882
+    },
+    "samples": [
+      {
+        "name": "outer exterior",
+        "x": 145,
+        "y": 50,
+        "spec_rgb": [
+          255,
+          0,
+          0
+        ],
+        "chrome_rgb": [
+          255,
+          0,
+          0
+        ],
+        "nome_rgb": [
+          254,
+          0,
+          0
+        ]
+      },
+      {
+        "name": "outer knocked-out interior",
+        "x": 60,
+        "y": 50,
+        "spec_rgb": [
+          255,
+          255,
+          255
+        ],
+        "chrome_rgb": [
+          255,
+          255,
+          255
+        ],
+        "nome_rgb": [
+          255,
+          255,
+          255
+        ]
+      },
+      {
+        "name": "negative offset",
+        "x": 235,
+        "y": 50,
+        "spec_rgb": [
+          255,
+          0,
+          0
+        ],
+        "chrome_rgb": [
+          255,
+          0,
+          0
+        ],
+        "nome_rgb": [
+          254,
+          0,
+          0
+        ]
+      },
+      {
+        "name": "spread exterior",
+        "x": 550,
+        "y": 50,
+        "spec_rgb": [
+          255,
+          0,
+          0
+        ],
+        "chrome_rgb": [
+          255,
+          0,
+          0
+        ],
+        "nome_rgb": [
+          254,
+          0,
+          0
+        ]
+      },
+      {
+        "name": "first shadow on top",
+        "x": 345,
+        "y": 178,
+        "spec_rgb": [
+          255,
+          0,
+          0
+        ],
+        "chrome_rgb": [
+          255,
+          0,
+          0
+        ],
+        "nome_rgb": [
+          254,
+          0,
+          0
+        ]
+      },
+      {
+        "name": "inset left",
+        "x": 445,
+        "y": 180,
+        "spec_rgb": [
+          255,
+          0,
+          0
+        ],
+        "chrome_rgb": [
+          255,
+          0,
+          0
+        ],
+        "nome_rgb": [
+          254,
+          0,
+          0
+        ]
+      },
+      {
+        "name": "inset hole",
+        "x": 460,
+        "y": 180,
+        "spec_rgb": [
+          255,
+          255,
+          255
+        ],
+        "chrome_rgb": [
+          255,
+          255,
+          255
+        ],
+        "nome_rgb": [
+          255,
+          255,
+          255
+        ]
+      },
+      {
+        "name": "padding edge",
+        "x": 45,
+        "y": 290,
+        "spec_rgb": [
+          255,
+          0,
+          0
+        ],
+        "chrome_rgb": [
+          255,
+          0,
+          0
+        ],
+        "nome_rgb": [
+          254,
+          0,
+          0
+        ]
+      },
+      {
+        "name": "transparent border excluded",
+        "x": 40,
+        "y": 290,
+        "spec_rgb": [
+          255,
+          255,
+          255
+        ],
+        "chrome_rgb": [
+          255,
+          255,
+          255
+        ],
+        "nome_rgb": [
+          255,
+          255,
+          255
+        ]
+      },
+      {
+        "name": "rounded exterior",
+        "x": 347,
+        "y": 300,
+        "spec_rgb": [
+          255,
+          0,
+          0
+        ],
+        "chrome_rgb": [
+          255,
+          0,
+          0
+        ],
+        "nome_rgb": [
+          254,
+          0,
+          0
+        ]
+      },
+      {
+        "name": "empty spread",
+        "x": 500,
+        "y": 420,
+        "spec_rgb": [
+          255,
+          255,
+          255
+        ],
+        "chrome_rgb": [
+          255,
+          255,
+          255
+        ],
+        "nome_rgb": [
+          255,
+          255,
+          255
+        ]
+      }
+    ],
+    "chrome_blur_errors": [
+      {
+        "name": "outer",
+        "max_channel_error": 0.09411764705882353,
+        "mean_channel_error": 0.004934544122467079,
+        "limit": 0.2
+      },
+      {
+        "name": "inset",
+        "max_channel_error": 0.12549019607843137,
+        "mean_channel_error": 0.004716968399946016,
+        "limit": 0.2
+      },
+      {
+        "name": "ellipse",
+        "max_channel_error": 0.14901960784313725,
+        "mean_channel_error": 0.004159581236624443,
+        "limit": 0.2
+      }
+    ],
+    "ideal_gaussian": {
+      "sigma_px": 4,
+      "pitch_px": 0.25,
+      "max_alpha_error": 0.017454020681540006,
+      "limit": 0.05,
+      "samples": 158656
+    }
+  },
+  "shadowinput/fragments": {
+    "pdf_sha256": {
+      "go": "0ff22f55bdd4a36a4f0307ff1588c315195923937da8ef5a1476ff364645d719",
+      "rust": "0ff22f55bdd4a36a4f0307ff1588c315195923937da8ef5a1476ff364645d719",
+      "java": "0ff22f55bdd4a36a4f0307ff1588c315195923937da8ef5a1476ff364645d719",
+      "csharp": "0ff22f55bdd4a36a4f0307ff1588c315195923937da8ef5a1476ff364645d719"
+    },
+    "qpdf": true,
+    "pages": 1,
+    "images": [],
+    "samples": [
+      {
+        "name": "slice",
+        "x": 54,
+        "y": 113,
+        "spec_rgb": [
+          255,
+          0,
+          0
+        ],
+        "chrome_rgb": [
+          255,
+          0,
+          0
+        ],
+        "nome_rgb": [
+          254,
+          0,
+          0
+        ]
+      },
+      {
+        "name": "clone",
+        "x": 254,
+        "y": 113,
+        "spec_rgb": [
+          255,
+          0,
+          0
+        ],
+        "chrome_rgb": [
+          255,
+          0,
+          0
+        ],
+        "nome_rgb": [
+          254,
+          0,
+          0
+        ]
+      },
+      {
+        "name": "zero",
+        "x": 80,
+        "y": 178,
+        "spec_rgb": [
+          0,
+          0,
+          255
+        ],
+        "chrome_rgb": [
+          0,
+          0,
+          255
+        ],
+        "nome_rgb": [
+          0,
+          0,
+          254
+        ]
+      }
+    ]
+  },
+  "frozen_control": {
+    "failures": [
+      "raster"
+    ],
+    "per_page": [
+      {
+        "mae": 0.019418942577030814,
+        "ink_diff": 0.3807361335653702
+      }
+    ],
+    "text_diff": 0.0,
+    "text_edits": [],
+    "regions": [
+      {
+        "mae": 0.024234623774053964,
+        "ink_diff": 0.3470760124158812
+      },
+      {
+        "mae": 0.02177160598018898,
+        "ink_diff": 0.22310959404607583
+      },
+      {
+        "mae": 0.059748618547796395,
+        "ink_diff": 0.5739240354621192
+      },
+      {
+        "mae": 0.032492362745619,
+        "ink_diff": 0.40494439266611026
+      }
+    ],
+    "region_failures": [
+      "region colour/ink"
+    ]
+  }
+}

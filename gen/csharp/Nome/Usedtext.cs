@@ -425,8 +425,11 @@ public static class Usedtext {
     public static int UsTransformBox() {
         return 147;
     }
+    public static int UsBoxShadow() {
+        return 148;
+    }
     public static int UtExtraCount() {
-        return 15;
+        return 16;
     }
     public static int UtExtraProp(int field) {
         if (field == 0) {
@@ -471,55 +474,107 @@ public static class Usedtext {
         if (field == 13) {
             return Props.PropTransformOrigin();
         }
-        return Props.PropTransformBox();
+        if (field == 14) {
+            return Props.PropTransformBox();
+        }
+        return Props.PropBoxShadow();
     }
     public static int UtExtraField(int prop) {
-        if (prop == Props.PropWordBreak()) {
-            return 0;
+        if (prop < Props.PropFontVariantPosition()) {
+            if (prop < Props.PropFontVariantCaps()) {
+                if (prop < Props.PropFontKerning()) {
+                    if (prop < Props.PropFontFeatureSettings()) {
+                        if (prop == Props.PropBoxShadow()) {
+                            return 15;
+                        }
+                        return -1;
+                    } else {
+                        if (prop == Props.PropFontFeatureSettings()) {
+                            return 8;
+                        }
+                        return -1;
+                    }
+                } else if (prop < Props.PropFontVariantAlternates()) {
+                    if (prop == Props.PropFontKerning()) {
+                        return 3;
+                    }
+                    return -1;
+                } else {
+                    if (prop == Props.PropFontVariantAlternates()) {
+                        return 10;
+                    }
+                    return -1;
+                }
+            } else if (prop < Props.PropFontVariantLigatures()) {
+                if (prop < Props.PropFontVariantEastAsian()) {
+                    if (prop == Props.PropFontVariantCaps()) {
+                        return 6;
+                    }
+                    return -1;
+                } else {
+                    if (prop == Props.PropFontVariantEastAsian()) {
+                        return 9;
+                    }
+                    return -1;
+                }
+            } else if (prop < Props.PropFontVariantNumeric()) {
+                if (prop == Props.PropFontVariantLigatures()) {
+                    return 5;
+                }
+                return -1;
+            } else {
+                if (prop == Props.PropFontVariantNumeric()) {
+                    return 4;
+                }
+                return -1;
+            }
+        } else if (prop < Props.PropTransform()) {
+            if (prop < Props.PropOverflowWrap()) {
+                if (prop < Props.PropLineBreak()) {
+                    if (prop == Props.PropFontVariantPosition()) {
+                        return 7;
+                    }
+                    return -1;
+                } else {
+                    if (prop == Props.PropLineBreak()) {
+                        return 2;
+                    }
+                    return -1;
+                }
+            } else if (prop < Props.PropTextOverflow()) {
+                if (prop == Props.PropOverflowWrap()) {
+                    return 1;
+                }
+                return -1;
+            } else {
+                if (prop == Props.PropTextOverflow()) {
+                    return 11;
+                }
+                return -1;
+            }
+        } else if (prop < Props.PropTransformOrigin()) {
+            if (prop < Props.PropTransformBox()) {
+                if (prop == Props.PropTransform()) {
+                    return 12;
+                }
+                return -1;
+            } else {
+                if (prop == Props.PropTransformBox()) {
+                    return 14;
+                }
+                return -1;
+            }
+        } else if (prop < Props.PropWordBreak()) {
+            if (prop == Props.PropTransformOrigin()) {
+                return 13;
+            }
+            return -1;
+        } else {
+            if (prop == Props.PropWordBreak()) {
+                return 0;
+            }
+            return -1;
         }
-        if (prop == Props.PropOverflowWrap()) {
-            return 1;
-        }
-        if (prop == Props.PropLineBreak()) {
-            return 2;
-        }
-        if (prop == Props.PropFontKerning()) {
-            return 3;
-        }
-        if (prop == Props.PropFontVariantNumeric()) {
-            return 4;
-        }
-        if (prop == Props.PropFontVariantLigatures()) {
-            return 5;
-        }
-        if (prop == Props.PropFontVariantCaps()) {
-            return 6;
-        }
-        if (prop == Props.PropFontVariantPosition()) {
-            return 7;
-        }
-        if (prop == Props.PropFontFeatureSettings()) {
-            return 8;
-        }
-        if (prop == Props.PropFontVariantEastAsian()) {
-            return 9;
-        }
-        if (prop == Props.PropFontVariantAlternates()) {
-            return 10;
-        }
-        if (prop == Props.PropTextOverflow()) {
-            return 11;
-        }
-        if (prop == Props.PropTransform()) {
-            return 12;
-        }
-        if (prop == Props.PropTransformOrigin()) {
-            return 13;
-        }
-        if (prop == Props.PropTransformBox()) {
-            return 14;
-        }
-        return -1;
     }
     public static int UtSlotCount() {
         return 125;

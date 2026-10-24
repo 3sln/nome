@@ -129,6 +129,15 @@ public final class Emitloop {
         }
         Paintfill.pfBorders(boxes, nodes, t, rows, lens, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), borders);
         Paintfill.pfRadii(boxes, nodes, t, rows, sizes, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), root, vw, vh, radii);
+        if (Shadowvalue.svEnabled(rows) == 1) {
+            nome.Port.Cells hidden = nome.Port.newCells();
+            int hb = 0;
+            while (hb < Boxtree.bxCount(boxes)) {
+                nome.Port.cellsPush(hidden, Paintfill.pfHidden(t, rows, nodes, Boxtree.bxAt(boxes, hb, Boxtree.bfEl())));
+                hb += 1;
+            }
+            Shadowvalue.svBuild(boxes, nodes, t, rows, sizes, root, vw, vh, hidden, radii);
+        }
         Paintfill.pfImages(boxes, nodes, t, rows, sizes, imgs, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), root, vw, vh, images);
         Paintfill.pfLattices(boxes, t, rows, sizes, bgx, bgl, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), root, vw, vh, lattice);
         int ba = Borderimage.bePrefix(lattice);
@@ -381,6 +390,9 @@ public final class Emitloop {
             nome.Port.Cells shift = nome.Port.newCells();
             int at = 0;
             epTaggedPageTape(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, pg, mode, path, quad, tape, index, geo, tags);
+            if (Shadowvalue.svStart(radii) < nome.Port.cellsLen(radii)) {
+                Shadowraster.srExpand(tape, faces, imgbytes, imgrows);
+            }
             while (at < nome.Port.cellsLen(tape)) {
                 int op = Displaylist.dlOp(tape, at);
                 if (op == Displaylist.dlFill()) {

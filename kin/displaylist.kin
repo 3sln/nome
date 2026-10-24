@@ -910,3 +910,15 @@
 
 ;; 33: SVG mask w,h,mode (0 luminance/1 alpha),mask count,mask,content.
 ;; 34/35: existing embedded raster, CSS sRGB/linearRGB luminance conversion.
+
+;; D1174: a backend-neutral blur scope over opaque silhouette commands.
+;; Bounds and blur are LU; color is AARRGGBB. Clips outside the scope apply
+;; after filtering. The PDF lowering bounds the alpha raster, leaving all
+;; other content (and every zero-blur shadow) native.
+(defn ^:pub ^I32 dl-blur [] (return 37))
+(defn ^:pub ^I32 dl-unblur [] (return 38))
+(defn ^:pub ^I32 dl-put-blur [^:mut ^Cells tape ^I32 radius ^I32 color ^I32 x ^I32 y ^I32 w ^I32 h]
+ (cells-push tape (dl-blur)) (cells-push tape 6)
+ (cells-push tape radius) (cells-push tape color) (cells-push tape x) (cells-push tape y) (cells-push tape w) (cells-push tape h) (return 0))
+(defn ^:pub ^I32 dl-put-unblur [^:mut ^Cells tape]
+ (cells-push tape (dl-unblur)) (cells-push tape 0) (return 0))

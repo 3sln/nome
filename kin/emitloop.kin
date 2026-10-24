@@ -21,7 +21,9 @@
 ;; them, so the glyphs and alphas are read off each tape as it is made --
 ;; the same tapes, read in the same order, so the same lists.
 (ns nome.emitloop
-  (:require [nome.transformpaint :refer [hp-build]]
+  (:require [nome.shadowraster :refer [sr-expand]]
+            [nome.shadowvalue :refer [sv-build sv-enabled sv-start]]
+            [nome.transformpaint :refer [hp-build]]
             [nome.boxtree :refer [bx-count bx-at bx-kid bf-count bf-el]]
             [nome.ellipsis :refer [el-hidden]]
             [nome.borderimage :refer [be-prefix be-stride]]
@@ -149,6 +151,11 @@
                 (new-cells) (new-cells) (new-cells) borders)
     (pf-radii boxes nodes t rows sizes (new-cells) (new-cells) (new-cells)
               (new-cells) (new-cells) (new-cells) root vw vh radii)
+    (if (== (sv-enabled rows) 1)
+    (let [^Cells hidden (new-cells) ^:mut ^I32 hb 0]
+      (while (< hb (bx-count boxes))
+        (do (cells-push hidden (pf-hidden t rows nodes (bx-at boxes hb (bf-el)))) (set hb (+ hb 1))))
+      (sv-build boxes nodes t rows sizes root vw vh hidden radii)))
     (pf-images boxes nodes t rows sizes imgs (new-cells) (new-cells)
                (new-cells) (new-cells) (new-cells) (new-cells) (new-cells)
                (new-cells) (new-cells) root vw vh images)
@@ -404,6 +411,7 @@
             ^:mut ^I32 at 0]
         (ep-tagged-page-tape steps placed windows frags colours borders radii texts
                       runs images lattice pg mode path quad tape index geo tags)
+        (if (< (sv-start radii) (cells-len radii)) (sr-expand tape faces imgbytes imgrows))
         (while (< at (cells-len tape))
           (do (let [^I32 op (dl-op tape at)]
                 (if (== op (dl-fill))

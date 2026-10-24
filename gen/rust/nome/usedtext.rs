@@ -438,8 +438,11 @@ pub fn us_transform_origin() -> i32 {
 pub fn us_transform_box() -> i32 {
     return 147;
 }
+pub fn us_box_shadow() -> i32 {
+    return 148;
+}
 pub fn ut_extra_count() -> i32 {
-    return 15;
+    return 16;
 }
 pub fn ut_extra_prop(field: i32) -> i32 {
     if field == 0 {
@@ -484,55 +487,107 @@ pub fn ut_extra_prop(field: i32) -> i32 {
     if field == 13 {
         return prop_transform_origin();
     }
-    return prop_transform_box();
+    if field == 14 {
+        return prop_transform_box();
+    }
+    return prop_box_shadow();
 }
 pub fn ut_extra_field(prop: i32) -> i32 {
-    if prop == prop_word_break() {
-        return 0;
+    if prop < prop_font_variant_position() {
+        if prop < prop_font_variant_caps() {
+            if prop < prop_font_kerning() {
+                if prop < prop_font_feature_settings() {
+                    if prop == prop_box_shadow() {
+                        return 15;
+                    }
+                    return -1;
+                } else {
+                    if prop == prop_font_feature_settings() {
+                        return 8;
+                    }
+                    return -1;
+                }
+            } else if prop < prop_font_variant_alternates() {
+                if prop == prop_font_kerning() {
+                    return 3;
+                }
+                return -1;
+            } else {
+                if prop == prop_font_variant_alternates() {
+                    return 10;
+                }
+                return -1;
+            }
+        } else if prop < prop_font_variant_ligatures() {
+            if prop < prop_font_variant_east_asian() {
+                if prop == prop_font_variant_caps() {
+                    return 6;
+                }
+                return -1;
+            } else {
+                if prop == prop_font_variant_east_asian() {
+                    return 9;
+                }
+                return -1;
+            }
+        } else if prop < prop_font_variant_numeric() {
+            if prop == prop_font_variant_ligatures() {
+                return 5;
+            }
+            return -1;
+        } else {
+            if prop == prop_font_variant_numeric() {
+                return 4;
+            }
+            return -1;
+        }
+    } else if prop < prop_transform() {
+        if prop < prop_overflow_wrap() {
+            if prop < prop_line_break() {
+                if prop == prop_font_variant_position() {
+                    return 7;
+                }
+                return -1;
+            } else {
+                if prop == prop_line_break() {
+                    return 2;
+                }
+                return -1;
+            }
+        } else if prop < prop_text_overflow() {
+            if prop == prop_overflow_wrap() {
+                return 1;
+            }
+            return -1;
+        } else {
+            if prop == prop_text_overflow() {
+                return 11;
+            }
+            return -1;
+        }
+    } else if prop < prop_transform_origin() {
+        if prop < prop_transform_box() {
+            if prop == prop_transform() {
+                return 12;
+            }
+            return -1;
+        } else {
+            if prop == prop_transform_box() {
+                return 14;
+            }
+            return -1;
+        }
+    } else if prop < prop_word_break() {
+        if prop == prop_transform_origin() {
+            return 13;
+        }
+        return -1;
+    } else {
+        if prop == prop_word_break() {
+            return 0;
+        }
+        return -1;
     }
-    if prop == prop_overflow_wrap() {
-        return 1;
-    }
-    if prop == prop_line_break() {
-        return 2;
-    }
-    if prop == prop_font_kerning() {
-        return 3;
-    }
-    if prop == prop_font_variant_numeric() {
-        return 4;
-    }
-    if prop == prop_font_variant_ligatures() {
-        return 5;
-    }
-    if prop == prop_font_variant_caps() {
-        return 6;
-    }
-    if prop == prop_font_variant_position() {
-        return 7;
-    }
-    if prop == prop_font_feature_settings() {
-        return 8;
-    }
-    if prop == prop_font_variant_east_asian() {
-        return 9;
-    }
-    if prop == prop_font_variant_alternates() {
-        return 10;
-    }
-    if prop == prop_text_overflow() {
-        return 11;
-    }
-    if prop == prop_transform() {
-        return 12;
-    }
-    if prop == prop_transform_origin() {
-        return 13;
-    }
-    if prop == prop_transform_box() {
-        return 14;
-    }
-    return -1;
 }
 pub fn ut_slot_count() -> i32 {
     return 125;

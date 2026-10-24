@@ -21,14 +21,16 @@
 ;; division the box model and the adjoining facts already use: the host reads the
 ;; declarations, kin does the arithmetic.
 (ns nome.dlbuild
-  (:require [nome.transformpaint :refer [hp-at]]
+  (:require [nome.shadowvalue :refer [sv-start]]
+            [nome.shadow :refer [sh-box-shape sh-blur-bounds]]
+            [nome.transformpaint :refer [hp-at]]
             [nome.ellipsis :refer [el-magic]]
             [nome.shape :refer [sh-synthesis-size]]
             [nome.borderimage :refer [be-find be-paint be-paint-sized be-used]]
             [nome.lang :refer [I32 I64 Cells i64 i32 new-cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
                                cells-set]]
-            [nome.displaylist :refer [dl-put-untransform dl-put-transform dl-op dl-tile dl-next dl-put-fill dl-put-glyphs dl-put-text-glyph dl-put-text-run
+            [nome.displaylist :refer [dl-put-blur dl-put-unblur dl-put-untransform dl-put-transform dl-op dl-tile dl-next dl-put-fill dl-put-glyphs dl-put-text-glyph dl-put-text-run
                                       dl-put-image dl-put-tile dl-put-group
                                       dl-put-ungroup dl-put-clip
                                       dl-put-unclip dl-put-owner]]
@@ -1094,6 +1096,83 @@
                      (db-stepped r6 r7 il ib) (db-stepped r7 r6 ib il)))
     (return round)))
 
+;; Join two polygon paths with the even-odd rule (a frame or its inverse).
+(defn ^I32 db-hole [^:mut ^Cells path ^Cells hole]
+  (let [^I32 rings (+ (cells-at path 0) (cells-at hole 0)) ^:mut ^I32 i 1]
+    (cells-set path 0 rings)
+    (while (< i (cells-len hole)) (do (cells-push path (cells-at hole i)) (set i (+ i 1))))) (return 0))
+(defn ^:pub ^I32 db-shadow-window [^:mut ^Cells path ^I32 mode ^I32 offset ^I32 span ^I32 strip ^I32 x ^I32 y ^I32 w ^I32 h]
+  ;; The existing display-list clipping plane, as in the ellipsis clip.
+  ;; Break3 5.4 cuts only broken inline edges. Perpendicular ink survives.
+  (let [^:mut ^I32 lo x ^:mut ^I32 hi (+ x w)]
+    (if (!= mode 0) (do (set lo y) (set hi (+ y h))))
+    (if (== offset 0) (set lo -134217728))
+    (if (>= span (- strip offset)) (set hi 134217727))
+    (if (== mode 0)
+      (db-rect path lo -134217728 (- hi lo) 268435455)
+      (db-rect path -134217728 lo 268435455 (- hi lo)))) (return 0))
+(defn ^I32 db-shadow-path [^Cells shape ^:mut ^Cells path]
+  (db-round-rect path (cells-at shape 0) (cells-at shape 1) (cells-at shape 2) (cells-at shape 3)
+    (cells-at shape 4) (cells-at shape 5) (cells-at shape 6) (cells-at shape 7)
+    (cells-at shape 8) (cells-at shape 9) (cells-at shape 10) (cells-at shape 11)) (return 0))
+(defn ^I32 db-shadows [^Cells radii ^Cells colours ^Cells borders ^I32 box ^I32 inset
+                       ^I32 x ^I32 y ^I32 w ^I32 h ^:mut ^Cells path ^:mut ^Cells quad ^:mut ^Cells tape]
+  (let [^I32 start (sv-start radii) ^:mut ^I32 at (- (cells-len radii) 9) ^:mut ^I32 wrote 0]
+    (if (>= start (cells-len radii)) (return 0))
+    (while (>= at start)
+      (do (if (and (== (cells-at radii at) box) (== (cells-at radii (+ at 1)) inset))
+        (let [^I32 dx (cells-at radii (+ at 2)) ^I32 dy (cells-at radii (+ at 3))
+              ^I32 blur (cells-at radii (+ at 4)) ^I32 spread (cells-at radii (+ at 5))
+              ^I32 color (cells-at radii (+ at 6)) ^Cells corners (new-cells) ^Cells shape (new-cells)
+              ^Cells edgeclip (new-cells) ^:mut ^I32 sx x ^:mut ^I32 sy y ^:mut ^I32 sw w ^:mut ^I32 sh h]
+          (db-used-radii radii box w h quad corners)
+          (if (== inset 1)
+            (let [^I32 top (bs-width borders box 0) ^I32 right (bs-width borders box 1)
+                  ^I32 bottom (bs-width borders box 2) ^I32 left (bs-width borders box 3)
+                  ^:mut ^I32 c 0]
+              (set sx (+ x left)) (set sy (+ y top)) (set sw (- (- w left) right)) (set sh (- (- h top) bottom))
+              (while (< c 8)
+                (let [^:mut ^I32 horizontal left ^:mut ^I32 vertical top]
+                  (if (or (== c 2) (== c 4)) (set horizontal right))
+                  (if (>= c 4) (set vertical bottom))
+                  (let [^I32 a (cells-at corners c) ^I32 b (cells-at corners (+ c 1))]
+                    (cells-set corners c (db-stepped a b horizontal vertical))
+                    (cells-set corners (+ c 1) (db-stepped b a vertical horizontal)))
+                  (set c (+ c 2))))))
+          (if (or (== inset 0) (and (> sw 0) (> sh 0)))
+            (do (sh-box-shape shape corners sx sy sw sh dx dy spread inset)
+              (if (or (== inset 1) (and (> (cells-at shape 2) 0) (> (cells-at shape 3) 0)))
+                (let [^Cells bounds (new-cells) ^:mut ^I32 bx 0 ^:mut ^I32 by 0 ^:mut ^I32 bw 0 ^:mut ^I32 bh 0]
+                  (if (== inset 0)
+                    (sh-blur-bounds bounds (cells-at shape 0) (cells-at shape 1) (cells-at shape 2) (cells-at shape 3) blur)
+                    (sh-blur-bounds bounds sx sy sw sh blur))
+                  (set bx (cells-at bounds 0)) (set by (cells-at bounds 1))
+                  (set bw (cells-at bounds 2)) (set bh (cells-at bounds 3))
+                  ;; Clipping is AFTER the blur. An outer shadow cannot show
+                  ;; through the original border box; inset clips to padding.
+                  (if (== inset 0) (db-outline radii colours borders box (cp-border) x y w h edgeclip quad)
+                    (db-outline radii colours borders box (cp-padding) x y w h edgeclip quad))
+                  (if (== inset 0)
+                    (do (let [^:mut ^I32 cx bx ^:mut ^I32 cy by ^:mut ^I32 cr (lu-add bx bw) ^:mut ^I32 cb (lu-add by bh)
+                              ^I32 right (lu-add sx sw) ^I32 bottom (lu-add sy sh)]
+                          (if (< sx cx) (set cx sx)) (if (< sy cy) (set cy sy))
+                          (if (> right cr) (set cr right)) (if (> bottom cb) (set cb bottom))
+                          (db-rect path cx cy (lu-sub cr cx) (lu-sub cb cy)))
+                        (db-hole path edgeclip) (dl-put-clip tape 1 path))
+                    (dl-put-clip tape 0 edgeclip))
+                  (if (> blur 0)
+                    (dl-put-blur tape blur color bx by bw bh))
+                  (db-shadow-path shape path)
+                  (if (== inset 1)
+                    (do (let [^Cells hole (new-cells) ^:mut ^I32 ci 0]
+                          (while (< ci (cells-len path)) (do (cells-push hole (cells-at path ci)) (set ci (+ ci 1))))
+                          (db-rect path bx by bw bh) (db-hole path hole))))
+                  (if (> blur 0) (dl-put-fill tape 1 1 -1 path) (dl-put-fill tape 1 1 color path))
+                  (if (> blur 0) (do (dl-put-unblur tape) (set wrote (+ wrote 2))))
+                  (dl-put-unclip tape) (set wrote (+ wrote 3))))))))
+          (set at (- at 7))))
+    (return wrote)))
+
 (defn ^I32 db-layer [^Cells lattice ^Cells colours ^Cells borders
                      ^Cells radii ^I32 box ^I32 row ^I32 x ^I32 y ^I32 w ^I32 h
                      ^:mut ^Cells path ^:mut ^Cells quad ^:mut ^Cells tape]
@@ -1928,6 +2007,7 @@
         ^I32 shi (db-ix-hi ix page)
         ^:mut ^I32 si (db-ix-lo ix page)
         ^I32 overflow-start (ov-start images)
+        ^I32 shadow-start (sv-start radii)
         ^:mut ^I32 wrote 0 ^I32 clip-start (im-prefix images (im-clip-magic))]
     (if (> (cells-len ix) 0)
       (if (== (cells-at ix (- (cells-len ix) 1)) (db-owned-marker)) (set tagged 1)))
@@ -1949,8 +2029,18 @@
                         ^:mut ^I32 h (gm-height isize bsize fmode)
                         ^I32 strip (fr-at frags f (ff-strip-size))
                         ^I32 offset (fr-at frags f (ff-strip-offset))
-                        ^:mut ^I32 sliced 0
+                        ^:mut ^I32 sliced 0 ^:mut ^I32 shadow-sliced 0
                         ^I32 overflow-clips (db-overflow images overflow-start placed frags radii colours borders box phase p path quad tape effect-scopes)]
+                    (if (and (< shadow-start (cells-len radii)) (> strip isize))
+                      (if (or (== phase (pa-bg-color)) (== phase (pa-border)))
+                        (let [^:mut ^I32 hx x ^:mut ^I32 hy y ^:mut ^I32 hw w ^:mut ^I32 hh h ^:mut ^I32 inset 0]
+                          (db-shadow-window path fmode offset isize strip x y w h)
+                          (dl-put-clip tape (ra-nonzero) path)
+                          (if (== fmode 0) (do (set hx (- x offset)) (set hw strip))
+                            (do (set hy (- y offset)) (set hh strip)))
+                          (if (== phase (pa-border)) (set inset 1))
+                          (set wrote (+ (+ wrote 2) (db-shadows radii colours borders box inset hx hy hw hh path quad tape)))
+                          (dl-put-unclip tape) (set shadow-sliced 1))))
                     ;; Break3 5.4: decorate the hypothetical unbroken strip,
                     ;; then intersect the individual visual fragment. Clone
                     ;; fragments have no strip and use their own rounded box.
@@ -1971,6 +2061,8 @@
                       (if (== (rd-lw-repeated windows p) 1)
                         (dl-put-owner tape -1)
                         (dl-put-owner tape box)))
+                    (if (and (== shadow-sliced 0) (and (== phase (pa-bg-color)) (< shadow-start (cells-len radii))))
+                      (set wrote (+ wrote (db-shadows radii colours borders box 0 x y w h path quad tape))))
                     (if (== phase (pa-bg-color))
                       (if (< (bg-clip-of colours box) 0)
                         (set wrote (+ wrote (db-table-background colours borders radii lattice box page phase
@@ -1981,6 +2073,8 @@
                                   (db-outline radii colours borders box clip x y w h path quad))
                                 (dl-put-fill tape (ra-nonzero) space (bg-colour colours box) path)
                                 (set wrote (+ wrote 1)))))))
+                    (if (and (== shadow-sliced 0) (and (== phase (pa-border)) (< shadow-start (cells-len radii))))
+                      (set wrote (+ wrote (db-shadows radii colours borders box 1 x y w h path quad tape))))
                     (if (== phase (pa-border))
                       (let [^I32 record (be-find lattice box)
                             ^:mut ^I32 n 0

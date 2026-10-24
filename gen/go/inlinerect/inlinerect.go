@@ -16,6 +16,7 @@ import (
 	"nome/para"
 	"nome/port"
 	"nome/round"
+	"nome/shadowvalue"
 	"nome/usedlen"
 	"nome/usedtext"
 )
@@ -234,7 +235,7 @@ func IrPlace(rects *port.Cells, frags *port.Cells, placed *port.Cells, windows *
 	return round.RdFpCount(placed)
 }
 
-func irBoxNeeded(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, lens *port.Cells, model *port.Cells, b int32, scratch *port.Cells) int32 {
+func irBoxNeeded(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, lens *port.Cells, model *port.Cells, b int32, shadows int32, scratch *port.Cells) int32 {
 	var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
 	if el < 0 {
 		return 0
@@ -247,6 +248,11 @@ func irBoxNeeded(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cell
 	}
 	if para.PaAtomicBox(boxes, b) != 0 {
 		return 0
+	}
+	if shadows == 1 {
+		if shadowvalue.SvActive(t, rows, el, usedtext.UsBoxShadow()) == 1 {
+			return 1
+		}
 	}
 	if usedlen.UlAlpha(lens, nodes, el) < 255 {
 		return 1
@@ -272,8 +278,9 @@ func irBoxNeeded(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cell
 func IrImageNeeded(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, lens *port.Cells, model *port.Cells) int32 {
 	var b int32 = 0
 	var scratch *port.Cells = port.NewCells()
+	var shadows int32 = shadowvalue.SvEnabled(rows)
 	for b < boxtree.BxCount(boxes) {
-		if irBoxNeeded(boxes, nodes, t, rows, lens, model, b, scratch) == 1 {
+		if irBoxNeeded(boxes, nodes, t, rows, lens, model, b, shadows, scratch) == 1 {
 			return 1
 		}
 		b += 1
@@ -292,10 +299,11 @@ func IrImageFinish(rects *port.Cells, boxes *port.Cells, nodes *port.Cells, t []
 	port.CellsDrop(stats, 4)
 	var at int32 = 1
 	var scratch *port.Cells = port.NewCells()
+	var shadows int32 = shadowvalue.SvEnabled(rows)
 	for (at + 6) < port.CellsLen(rects) {
 		var box int32 = port.CellsAt(rects, at)
 		var k int32 = 0
-		if irBoxNeeded(boxes, nodes, t, rows, lens, model, box, scratch) == 1 {
+		if irBoxNeeded(boxes, nodes, t, rows, lens, model, box, shadows, scratch) == 1 {
 			for k < 7 {
 				port.CellsPush(stats, port.CellsAt(rects, at+k))
 				k += 1

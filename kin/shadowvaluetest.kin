@@ -1,0 +1,94 @@
+(ns nome.shadowvaluetest
+ (:require [nome.lang :refer [I32 Blob Cells]]
+           [nome.test :refer [deftest assert-eq assert-that new-cells text-blob]]
+           [nome.port :refer [cells-at cells-len cells-push blob-len]]
+           [nome.shadowvalue :refer [sv-read sv-pack sv-alpha sv-active]]
+           [nome.shadowraster :refer [sr-pitch]]
+           [nome.shadow :refer [sh-blur-bounds sh-box-shape sh-radius]]
+           [nome.lu :refer [lu-limit]]
+           [nome.dlbuild :refer [db-shadow-window]]
+           [nome.usedtext :refer [us-box-shadow ut-extra-count ut-extra-prop ut-extra-field]]
+           [nome.cssvalues :refer [ctx-fill]]
+           [kin.lang :refer [defn return let set while if do + - * quot < <= ==]]))
+(defn ^I32 read-shadow [^Blob text ^:mut ^Cells out]
+ (let [^Cells ctx (new-cells)]
+  (ctx-fill ctx 1280 1024 0 0 0 0 40960 33280 0)
+  (return (sv-read text 0 (blob-len text) 7 -65536 ctx out))))
+(deftest test-shadow-components-keep-commas-inside-color-and-math
+ (let [^Cells out (new-cells)]
+  (assert-eq (read-shadow (text-blob "10px 5px red") out) 1 "simple outer")
+  (assert-eq (cells-len out) 7 "one complete record")
+  (assert-eq (cells-at out 2) 640 "x offset")
+  (assert-eq (cells-at out 3) 320 "y offset")
+  (assert-eq (cells-at out 6) -65536 "red")
+  (assert-eq (read-shadow (text-blob "inset calc((1em + 2px) * 2) -3px 4px -2px rgb(0, 0, 255)") out) 1 "whole functions stay components")
+  (assert-eq (cells-at out 8) 1 "inset")
+  (assert-eq (cells-at out 9) 2816 "44px using 20px em")
+  (assert-eq (cells-at out 12) -128 "negative spread")
+  (assert-eq (cells-at out 13) -16776961 "blue")))
+(deftest test-shadow-invalid-list-refuses-atomically
+ (let [^Cells out (new-cells)]
+  (cells-push out 99)
+  (assert-eq (read-shadow (text-blob "1px 2px red, 2px 3px -1px blue") out) 0 "negative blur rejects whole list")
+  (assert-eq (cells-len out) 1 "no partial shadow survives")
+  (assert-eq (cells-at out 0) 99 "prior data untouched")))
+(deftest test-shadow-mask-resolution-has-a-hard-two-axis-bound
+ (let [^:mut ^I32 extent 1]
+  (while (< extent 1000000)
+   (let [^I32 pitch (sr-pitch extent 1200)]
+    (assert-that (<= (quot (+ extent (- pitch 1)) pitch) 1024) "width bounded")
+    (assert-that (<= (quot (+ 1200 (- pitch 1)) pitch) 1024) "height bounded")
+    (assert-that (<= 16 pitch) "at most four samples per CSS pixel")
+    (set extent (+ extent 997))))))
+
+(deftest test-shadow-inset-keyword-decodes-css-escapes-and-case
+ (let [^Cells out (new-cells)]
+  (assert-eq (read-shadow (text-blob "IN\\73 ET 1px 2px red") out) 1 "escaped CSS ident")
+  (assert-eq (cells-at out 1) 1 "inset flag")))
+
+(deftest test-shadow-none-never-requests-an-inline-paint-placement
+ (let [^Cells rows (new-cells) ^Blob text (text-blob "N\\6f NE")]
+  (cells-push rows 0) (cells-push rows (us-box-shadow)) (cells-push rows 0) (cells-push rows (blob-len text)) (cells-push rows 0)
+  (cells-push rows 0) (cells-push rows 1) (cells-push rows -1156001)
+  (assert-eq (sv-active text rows 0 (us-box-shadow)) 0 "none decodes CSS escapes")
+  (assert-eq (sv-active text (new-cells) 0 (us-box-shadow)) 0 "absent optional property is inactive")))
+(deftest test-shadow-fragment-cuts-only-broken-inline-edges
+ (let [^Cells path (new-cells)]
+  (db-shadow-window path 0 0 300 900 1000 2000 300 400)
+  (assert-that (< (cells-at path 2) 1000) "first fragment preserves leading outer ink")
+  (assert-eq (cells-at path 4) 1300 "first fragment cuts its broken trailing edge")
+  (assert-that (< (cells-at path 3) 2000) "perpendicular top shadow remains")
+  (assert-that (< 2400 (cells-at path 7)) "perpendicular bottom shadow remains")
+  (db-shadow-window path 0 300 300 900 1000 2000 300 400)
+  (assert-eq (cells-at path 2) 1000 "middle fragment cuts leading edge")
+  (assert-eq (cells-at path 4) 1300 "middle fragment cuts trailing edge")
+  (db-shadow-window path 0 600 300 900 1000 2000 300 400)
+  (assert-eq (cells-at path 2) 1000 "last fragment cuts leading edge")
+  (assert-that (< 1300 (cells-at path 4)) "last fragment preserves trailing ink")
+  (db-shadow-window path 1 300 300 900 1000 2000 300 400)
+  (assert-eq (cells-at path 3) 2000 "vertical fragment cuts inline start")
+  (assert-eq (cells-at path 7) 2400 "vertical fragment cuts inline end")
+  (assert-that (< (cells-at path 2) 1000) "vertical perpendicular ink remains")))
+
+(deftest test-blur-support-follows-the-displaced-caster-and-saturates-safely
+ (let [^Cells bounds (new-cells) ^Cells corners (new-cells) ^Cells shape (new-cells) ^:mut ^I32 i 0]
+  (sh-blur-bounds bounds 1000 2000 300 400 64)
+  (assert-eq (cells-at bounds 0) 808 "four sigma plus one pixel before caster")
+  (assert-eq (cells-at bounds 1) 1808 "vertical support follows caster")
+  (assert-eq (cells-at bounds 2) 684 "both horizontal tails retained")
+  (assert-eq (cells-at bounds 3) 784 "both vertical tails retained")
+  (sh-blur-bounds bounds 0 0 100 100 (lu-limit))
+  (assert-eq (cells-at bounds 0) (- 0 (lu-limit)) "saturating support origin")
+  (assert-eq (cells-at bounds 2) (lu-limit) "saturating extent without intermediate overflow")
+  (while (< i 8) (do (cells-push corners (lu-limit)) (set i (+ i 1))))
+  (sh-box-shape shape corners 0 0 100 100 0 0 (lu-limit) 0)
+  (assert-eq (cells-at shape 2) (lu-limit) "spread doubling saturates")
+  (assert-eq (sh-radius (lu-limit) (lu-limit)) (lu-limit) "corner growth saturates")))
+
+(deftest test-optional-property-dispatch-is-a-bijection
+ (let [^:mut ^I32 field 0]
+  (while (< field (ut-extra-count))
+   (do (assert-eq (ut-extra-field (ut-extra-prop field)) field "every sparse property round trips")
+       (set field (+ field 1)))))
+ (assert-eq (ut-extra-field -1) -1 "below known properties")
+ (assert-eq (ut-extra-field 1000000) -1 "above known properties"))

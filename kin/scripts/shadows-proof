@@ -1,0 +1,72 @@
+#!/usr/bin/env python3
+"""D1174: four-host shadows, bounded native SMask planes, Chrome/Gaussian error."""
+from pathlib import Path
+import runpy,argparse,json,hashlib,tempfile,re,base64,zlib,math
+api=runpy.run_path(str(Path(__file__).with_name('acceptance')),run_name='shadows_proof_api')
+p=argparse.ArgumentParser(description=__doc__);p.add_argument('--drivers',type=Path,required=True);p.add_argument('--output',type=Path,required=True);p.add_argument('--before',type=Path);a=p.parse_args()
+api['disk_check']();root=api['CORPUS'];ref=json.loads((root/'shadowinput/reference.json').read_text());name=ref['document'];result={}
+assert ref['probes_sha256']==hashlib.sha256((root/'shadowinput/probes.html').read_bytes()).hexdigest()
+assert ref['document_sha256']==hashlib.sha256((root/(name+'.html')).read_bytes()).hexdigest()
+def rgb(pdf,target):
+ api['run'](['pdftoppm','-r','96','-singlefile',pdf,target]);data=Path(str(target)+'.ppm').read_bytes();h=re.match(rb'P6\s+(\d+)\s+(\d+)\s+255\s',data);assert h
+ width,height=map(int,h.groups());pixels=data[h.end():];assert len(pixels)==width*height*3;return width,height,pixels
+with tempfile.TemporaryDirectory(prefix='nome-shadows-proof-') as tmp:
+ w=Path(tmp)
+ try:
+  for doc in [name,'shadowinput/probes','shadowinput/fragments']:
+   hashes={}
+   for host in ['go','rust','java','csharp']:
+    path=w/(host+'.pdf');data=api['nome_pdf'](a.drivers,dict(id=doc),path,host);hashes[host]=hashlib.sha256(data).hexdigest();api['run'](['qpdf','--check',path])
+   assert len(set(hashes.values()))==1,hashes
+   row=dict(pdf_sha256=hashes,qpdf=True,pages=api['page_count'](w/'go.pdf'));result[doc]=row
+   sizes=[]
+   for line in api['run'](['pdfimages','-list',w/'go.pdf']).decode().splitlines()[2:]:
+    fields=line.split();width,height=map(int,fields[3:5]);assert width<=1024 and height<=1024,line;sizes.append(dict(kind=fields[2],width=width,height=height))
+   row['images']=sizes;assert data.count(b'/SMask')==(4 if doc==name else (4 if doc=='shadowinput/probes' else 0))
+   if doc==name:
+    assert api['pdf_words'](w/'go.pdf')==ref['document_words'];assert row['pages']==1
+   elif doc=='shadowinput/probes':
+    width,height,pixels=rgb(w/'go.pdf',w/'rgb');original=zlib.decompress(base64.b64decode(ref['probes_raster']['rgb']));assert len(original)==len(pixels)
+    samples=[]
+    for sample in ref['samples']:
+     x,y=sample['x'],sample['y'];got=list(pixels[(y*width+x)*3:(y*width+x)*3+3]);samples.append(dict(**sample,nome_rgb=got));assert max(abs(x-y) for x,y in zip(got,sample['spec_rgb']))<=1,samples[-1]
+    tail=ref['far_tail'];k=(tail['y']*width+tail['x'])*3;tail_rgb=list(pixels[k:k+3]);alpha=(255-tail_rgb[1])/255
+    row['far_tail']=dict(**tail,nome_rgb=tail_rgb,nome_alpha=alpha);assert tail['spec_alpha_min']<=alpha<=tail['spec_alpha_max'],row['far_tail']
+    row['samples']=samples;errors=[]
+    # Whole blur crops; exclude only the one-pixel ORIGINAL clip boundary,
+    # whose native PDF antialias coverage is not a blur algorithm sample.
+    for label,x,y,bx,by in [('outer',420,260,440,280),('inset',20,380,40,400),('ellipse',220,380,240,400)]:
+     delta=[]
+     for py in range(y,y+90):
+      for px in range(x,x+160):
+       if ((abs(px-bx)<=1 or abs(px-(bx+100))<=1) and by-1<=py<=by+41) or ((abs(py-by)<=1 or abs(py-(by+40))<=1) and bx-1<=px<=bx+101):continue
+       k=(py*width+px)*3;delta.extend(abs(pixels[k+c]-original[k+c]) for c in range(3))
+     errors.append(dict(name=label,max_channel_error=max(delta)/255,mean_channel_error=sum(delta)/(255*len(delta)),limit=.20))
+    row['chrome_blur_errors']=errors
+    assert all(e['max_channel_error']<=e['limit'] for e in errors),errors
+    # The unaligned 96-dpi comparison above includes viewer resampling and
+    # clip antialiasing, and is retained independently of the Gaussian test.
+    # Test the actual 384-dpi SMask samples at their authored sample centers.
+    api['run'](['pdfimages',w/'go.pdf',w/'plane'])
+    raw=(w/'plane-001.ppm').read_bytes();hdr=re.match(rb'P6\s+(\d+)\s+(\d+)\s+255\s',raw);mw,mh=map(int,hdr.groups());mask=raw[hdr.end():]
+    assert (mw,mh)==(536,296)
+    def mass(t,lo,hi):return (math.erf((t-lo)/(4*math.sqrt(2)))-math.erf((t-hi)/(4*math.sqrt(2))))/2
+    mx=[mass(431+(i+.5)/4,448,548) for i in range(mw)];my=[mass(269+(i+.5)/4,286,326) for i in range(mh)]
+    ideal_errors=[abs(mask[(py*mw+px)*3]/255-mx[px]*my[py]) for py in range(mh) for px in range(mw)]
+    row['ideal_gaussian']=dict(sigma_px=4,pitch_px=.25,max_alpha_error=max(ideal_errors),limit=.05,samples=len(ideal_errors));assert max(ideal_errors)<=.05,row['ideal_gaussian']
+   else:
+    expected=ref['fragments'];assert expected['source_sha256']==hashlib.sha256((root/(doc+'.html')).read_bytes()).hexdigest()
+    assert b'/Subtype /Image' not in data,'sharp inline shadows stay vector'
+    assert api['pdf_words'](w/'go.pdf')==expected['words'] and row['pages']==expected['pages']
+    width,height,pixels=rgb(w/'go.pdf',w/'rgb');samples=[]
+    for sample in expected['samples']:
+     x,y=sample['x'],sample['y'];got=list(pixels[(y*width+x)*3:(y*width+x)*3+3]);samples.append(dict(**sample,nome_rgb=got));assert max(abs(x-y) for x,y in zip(got,sample['spec_rgb']))<=1,samples[-1]
+    row['samples']=samples
+   print(doc,'four identical PDFs PASS',flush=True)
+  if a.before:
+   doc=next(d for d in json.loads((root/'manifest.json').read_text())['documents'] if d['id']==name);old=w/'before.pdf';api['nome_pdf'](a.before,doc,old)
+   actual=dict(words=api['pdf_words'](old),rasters=api['raster'](old,w/'old-raster',json.loads((root/'manifest.json').read_text())['raster']),pages=api['page_count'](old),regions=api['regions'](old,w/'old-raster',doc))
+   expected=json.loads(api['REFERENCE'].read_text())['documents'][name];settings=json.loads((root/'manifest.json').read_text())['raster'];comparison=api['compare'](actual,expected,settings,0);failures=comparison['failures']
+   region_failures,region_scores=api['compare_regions'](actual['regions'],expected['regions'],doc);result['frozen_control']=dict(**comparison,regions=region_scores,region_failures=region_failures);assert failures or region_failures,'frozen driver must fail'
+ finally:a.output.write_text(json.dumps(result,indent=2)+'\n')
+print('shadows proof PASS')

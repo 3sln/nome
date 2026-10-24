@@ -931,4 +931,26 @@ public final class Displaylist {
     public static int dlTextPattern() {
         return 32;
     }
+    public static int dlBlur() {
+        return 37;
+    }
+    public static int dlUnblur() {
+        return 38;
+    }
+    public static int dlPutBlur(nome.Port.Cells tape, int radius, int color, int x, int y, int w, int h) {
+        nome.Port.cellsPush(tape, dlBlur());
+        nome.Port.cellsPush(tape, 6);
+        nome.Port.cellsPush(tape, radius);
+        nome.Port.cellsPush(tape, color);
+        nome.Port.cellsPush(tape, x);
+        nome.Port.cellsPush(tape, y);
+        nome.Port.cellsPush(tape, w);
+        nome.Port.cellsPush(tape, h);
+        return 0;
+    }
+    public static int dlPutUnblur(nome.Port.Cells tape) {
+        nome.Port.cellsPush(tape, dlUnblur());
+        nome.Port.cellsPush(tape, 0);
+        return 0;
+    }
 }

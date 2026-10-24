@@ -186,11 +186,11 @@ func RdGrow(radius int32, amount int32) int32 {
 	// branch already answers -- a radius is at least as big -- so
 	// the guard that was here could not be reached either.
 	if radius >= amount {
-		return radius + amount
+		return lu.LuAdd(radius, amount)
 	}
 	var d int32 = amount - radius
 	var once int32 = lu.LuScale(d, d, amount)
-	return radius + (amount - lu.LuScale(once, d, amount))
+	return lu.LuAdd(radius, lu.LuSub(amount, lu.LuScale(once, d, amount)))
 }
 
 func rdPair(out *port.Cells, across int32, down int32, side int32, ends int32) int32 {

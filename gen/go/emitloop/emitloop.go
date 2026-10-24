@@ -20,6 +20,8 @@ import (
 	"nome/pdfwrite"
 	"nome/port"
 	"nome/round"
+	"nome/shadowraster"
+	"nome/shadowvalue"
 	"nome/svgimage"
 	"nome/tablepaint"
 	"nome/tagged"
@@ -157,6 +159,15 @@ func EpTaggedPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells,
 	}
 	paintfill.PfBorders(boxes, nodes, t, rows, lens, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), borders)
 	paintfill.PfRadii(boxes, nodes, t, rows, sizes, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), root, vw, vh, radii)
+	if shadowvalue.SvEnabled(rows) == 1 {
+		var hidden *port.Cells = port.NewCells()
+		var hb int32 = 0
+		for hb < boxtree.BxCount(boxes) {
+			port.CellsPush(hidden, paintfill.PfHidden(t, rows, nodes, boxtree.BxAt(boxes, hb, boxtree.BfEl())))
+			hb += 1
+		}
+		shadowvalue.SvBuild(boxes, nodes, t, rows, sizes, root, vw, vh, hidden, radii)
+	}
 	paintfill.PfImages(boxes, nodes, t, rows, sizes, imgs, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), root, vw, vh, images)
 	paintfill.PfLattices(boxes, t, rows, sizes, bgx, bgl, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), root, vw, vh, lattice)
 	var ba int32 = borderimage.BePrefix(lattice)
@@ -421,6 +432,9 @@ func EpPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii 
 		var shift *port.Cells = port.NewCells()
 		var at int32 = 0
 		EpTaggedPageTape(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, pg, mode, path, quad, tape, index, geo, tags)
+		if shadowvalue.SvStart(radii) < port.CellsLen(radii) {
+			shadowraster.SrExpand(tape, faces, imgbytes, imgrows)
+		}
 		for at < port.CellsLen(tape) {
 			var op int32 = displaylist.DlOp(tape, at)
 			if op == displaylist.DlFill() {

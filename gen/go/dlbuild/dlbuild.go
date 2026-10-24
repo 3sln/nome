@@ -21,6 +21,8 @@ import (
 	"nome/radius"
 	"nome/raster"
 	"nome/round"
+	"nome/shadow"
+	"nome/shadowvalue"
 	"nome/shape"
 	"nome/tagged"
 	"nome/transformpaint"
@@ -1152,6 +1154,171 @@ func dbOutline(radii *port.Cells, colours *port.Cells, borders *port.Cells, box 
 	return round
 }
 
+func dbHole(path *port.Cells, hole *port.Cells) int32 {
+	var rings int32 = port.CellsAt(path, 0) + port.CellsAt(hole, 0)
+	var i int32 = 1
+	port.CellsSet(path, 0, rings)
+	for i < port.CellsLen(hole) {
+		port.CellsPush(path, port.CellsAt(hole, i))
+		i += 1
+	}
+	return 0
+}
+
+func DbShadowWindow(path *port.Cells, mode int32, offset int32, span int32, strip int32, x int32, y int32, w int32, h int32) int32 {
+	var lo int32 = x
+	var hi int32 = x + w
+	if mode != 0 {
+		lo = y
+		hi = y + h
+	}
+	if offset == 0 {
+		lo = -134217728
+	}
+	if span >= (strip - offset) {
+		hi = 134217727
+	}
+	if mode == 0 {
+		dbRect(path, lo, -134217728, hi-lo, 268435455)
+	} else {
+		dbRect(path, -134217728, lo, 268435455, hi-lo)
+	}
+	return 0
+}
+
+func dbShadowPath(shape *port.Cells, path *port.Cells) int32 {
+	dbRoundRect(path, port.CellsAt(shape, 0), port.CellsAt(shape, 1), port.CellsAt(shape, 2), port.CellsAt(shape, 3), port.CellsAt(shape, 4), port.CellsAt(shape, 5), port.CellsAt(shape, 6), port.CellsAt(shape, 7), port.CellsAt(shape, 8), port.CellsAt(shape, 9), port.CellsAt(shape, 10), port.CellsAt(shape, 11))
+	return 0
+}
+
+func dbShadows(radii *port.Cells, colours *port.Cells, borders *port.Cells, box int32, inset int32, x int32, y int32, w int32, h int32, path *port.Cells, quad *port.Cells, tape *port.Cells) int32 {
+	var start int32 = shadowvalue.SvStart(radii)
+	var at int32 = port.CellsLen(radii) - 9
+	var wrote int32 = 0
+	if start >= port.CellsLen(radii) {
+		return 0
+	}
+	for at >= start {
+		if (port.CellsAt(radii, at) == box) && (port.CellsAt(radii, at+1) == inset) {
+			var dx int32 = port.CellsAt(radii, at+2)
+			var dy int32 = port.CellsAt(radii, at+3)
+			var blur int32 = port.CellsAt(radii, at+4)
+			var spread int32 = port.CellsAt(radii, at+5)
+			var color int32 = port.CellsAt(radii, at+6)
+			var corners *port.Cells = port.NewCells()
+			var shape *port.Cells = port.NewCells()
+			var edgeclip *port.Cells = port.NewCells()
+			var sx int32 = x
+			var sy int32 = y
+			var sw int32 = w
+			var sh int32 = h
+			dbUsedRadii(radii, box, w, h, quad, corners)
+			if inset == 1 {
+				var top int32 = BsWidth(borders, box, 0)
+				var right int32 = BsWidth(borders, box, 1)
+				var bottom int32 = BsWidth(borders, box, 2)
+				var left int32 = BsWidth(borders, box, 3)
+				var c int32 = 0
+				sx = x + left
+				sy = y + top
+				sw = (w - left) - right
+				sh = (h - top) - bottom
+				for c < 8 {
+					var horizontal int32 = left
+					var vertical int32 = top
+					if (c == 2) || (c == 4) {
+						horizontal = right
+					}
+					if c >= 4 {
+						vertical = bottom
+					}
+					var a int32 = port.CellsAt(corners, c)
+					var b int32 = port.CellsAt(corners, c+1)
+					port.CellsSet(corners, c, dbStepped(a, b, horizontal, vertical))
+					port.CellsSet(corners, c+1, dbStepped(b, a, vertical, horizontal))
+					c += 2
+				}
+			}
+			if (inset == 0) || ((sw > 0) && (sh > 0)) {
+				shadow.ShBoxShape(shape, corners, sx, sy, sw, sh, dx, dy, spread, inset)
+				if (inset == 1) || ((port.CellsAt(shape, 2) > 0) && (port.CellsAt(shape, 3) > 0)) {
+					var bounds *port.Cells = port.NewCells()
+					var bx int32 = 0
+					var by int32 = 0
+					var bw int32 = 0
+					var bh int32 = 0
+					if inset == 0 {
+						shadow.ShBlurBounds(bounds, port.CellsAt(shape, 0), port.CellsAt(shape, 1), port.CellsAt(shape, 2), port.CellsAt(shape, 3), blur)
+					} else {
+						shadow.ShBlurBounds(bounds, sx, sy, sw, sh, blur)
+					}
+					bx = port.CellsAt(bounds, 0)
+					by = port.CellsAt(bounds, 1)
+					bw = port.CellsAt(bounds, 2)
+					bh = port.CellsAt(bounds, 3)
+					if inset == 0 {
+						dbOutline(radii, colours, borders, box, clip.CpBorder(), x, y, w, h, edgeclip, quad)
+					} else {
+						dbOutline(radii, colours, borders, box, clip.CpPadding(), x, y, w, h, edgeclip, quad)
+					}
+					if inset == 0 {
+						var cx int32 = bx
+						var cy int32 = by
+						var cr int32 = lu.LuAdd(bx, bw)
+						var cb int32 = lu.LuAdd(by, bh)
+						var right int32 = lu.LuAdd(sx, sw)
+						var bottom int32 = lu.LuAdd(sy, sh)
+						if sx < cx {
+							cx = sx
+						}
+						if sy < cy {
+							cy = sy
+						}
+						if right > cr {
+							cr = right
+						}
+						if bottom > cb {
+							cb = bottom
+						}
+						dbRect(path, cx, cy, lu.LuSub(cr, cx), lu.LuSub(cb, cy))
+						dbHole(path, edgeclip)
+						displaylist.DlPutClip(tape, 1, path)
+					} else {
+						displaylist.DlPutClip(tape, 0, edgeclip)
+					}
+					if blur > 0 {
+						displaylist.DlPutBlur(tape, blur, color, bx, by, bw, bh)
+					}
+					dbShadowPath(shape, path)
+					if inset == 1 {
+						var hole *port.Cells = port.NewCells()
+						var ci int32 = 0
+						for ci < port.CellsLen(path) {
+							port.CellsPush(hole, port.CellsAt(path, ci))
+							ci += 1
+						}
+						dbRect(path, bx, by, bw, bh)
+						dbHole(path, hole)
+					}
+					if blur > 0 {
+						displaylist.DlPutFill(tape, 1, 1, -1, path)
+					} else {
+						displaylist.DlPutFill(tape, 1, 1, color, path)
+					}
+					if blur > 0 {
+						displaylist.DlPutUnblur(tape)
+						wrote += 2
+					}
+					displaylist.DlPutUnclip(tape)
+					wrote += 3
+				}
+			}
+		}
+		at -= 7
+	}
+	return wrote
+}
+
 func dbLayer(lattice *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, box int32, row int32, x int32, y int32, w int32, h int32, path *port.Cells, quad *port.Cells, tape *port.Cells) int32 {
 	// One background layer -- lattice row `row` of box `box` -- as one
 	// TILE command, in a clip of the painting area when that area has
@@ -2199,6 +2366,7 @@ func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frag
 	var shi int32 = DbIxHi(ix, page)
 	var si int32 = DbIxLo(ix, page)
 	var overflowStart int32 = overflowpaint.OvStart(images)
+	var shadowStart int32 = shadowvalue.SvStart(radii)
 	var wrote int32 = 0
 	var clipStart int32 = imagemeta.ImPrefix(images, imagemeta.ImClipMagic())
 	if port.CellsLen(ix) > 0 {
@@ -2225,7 +2393,32 @@ func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frag
 				var strip int32 = fragment.FrAt(frags, f, fragment.FfStripSize())
 				var offset int32 = fragment.FrAt(frags, f, fragment.FfStripOffset())
 				var sliced int32 = 0
+				var shadowSliced int32 = 0
 				var overflowClips int32 = dbOverflow(images, overflowStart, placed, frags, radii, colours, borders, box, phase, p, path, quad, tape, effectScopes)
+				if (shadowStart < port.CellsLen(radii)) && (strip > isize) {
+					if (phase == paint.PaBgColor()) || (phase == paint.PaBorder()) {
+						var hx int32 = x
+						var hy int32 = y
+						var hw int32 = w
+						var hh int32 = h
+						var inset int32 = 0
+						DbShadowWindow(path, fmode, offset, isize, strip, x, y, w, h)
+						displaylist.DlPutClip(tape, raster.RaNonzero(), path)
+						if fmode == 0 {
+							hx = x - offset
+							hw = strip
+						} else {
+							hy = y - offset
+							hh = strip
+						}
+						if phase == paint.PaBorder() {
+							inset = 1
+						}
+						wrote = (wrote + 2) + dbShadows(radii, colours, borders, box, inset, hx, hy, hw, hh, path, quad, tape)
+						displaylist.DlPutUnclip(tape)
+						shadowSliced = 1
+					}
+				}
 				if (phase == paint.PaBgColor()) || ((phase == paint.PaBgImage()) || (phase == paint.PaBorder())) {
 					if (strip > isize) && ((phase != paint.PaBorder()) || (borderimage.BeFind(lattice, box) < 0)) {
 						dbRect(path, x, y, w, h)
@@ -2250,6 +2443,9 @@ func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frag
 						displaylist.DlPutOwner(tape, box)
 					}
 				}
+				if (shadowSliced == 0) && ((phase == paint.PaBgColor()) && (shadowStart < port.CellsLen(radii))) {
+					wrote += dbShadows(radii, colours, borders, box, 0, x, y, w, h, path, quad, tape)
+				}
 				if phase == paint.PaBgColor() {
 					if BgClipOf(colours, box) < 0 {
 						wrote += dbTableBackground(colours, borders, radii, lattice, box, page, phase, x, y, w, h, path, quad, tape)
@@ -2262,6 +2458,9 @@ func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frag
 							wrote += 1
 						}
 					}
+				}
+				if (shadowSliced == 0) && ((phase == paint.PaBorder()) && (shadowStart < port.CellsLen(radii))) {
+					wrote += dbShadows(radii, colours, borders, box, 1, x, y, w, h, path, quad, tape)
 				}
 				if phase == paint.PaBorder() {
 					var record int32 = borderimage.BeFind(lattice, box)

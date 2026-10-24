@@ -928,3 +928,25 @@ pub fn dl_pattern_form() -> i32 {
 pub fn dl_text_pattern() -> i32 {
     return 32;
 }
+pub fn dl_blur() -> i32 {
+    return 37;
+}
+pub fn dl_unblur() -> i32 {
+    return 38;
+}
+pub fn dl_put_blur(mut tape: &mut crate::port::Cells, radius: i32, color: i32, x: i32, y: i32, w: i32, h: i32) -> i32 {
+    crate::port::cells_push(tape, dl_blur());
+    crate::port::cells_push(tape, 6);
+    crate::port::cells_push(tape, radius);
+    crate::port::cells_push(tape, color);
+    crate::port::cells_push(tape, x);
+    crate::port::cells_push(tape, y);
+    crate::port::cells_push(tape, w);
+    crate::port::cells_push(tape, h);
+    return 0;
+}
+pub fn dl_put_unblur(mut tape: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_push(tape, dl_unblur());
+    crate::port::cells_push(tape, 0);
+    return 0;
+}

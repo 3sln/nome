@@ -1,0 +1,13 @@
+{
+  "accepted": false,
+  "reason": "Preliminary engine started 2026-10-24 10:25:26, before final restore emit completed 10:25:30.52; rerun alone after all restoration and remaining gates.",
+  "command": {
+    "gate": "engine",
+    "args": [
+      "engine"
+    ],
+    "exit": 0,
+    "green": true,
+    "log": "gate-engine.txt.gz"
+  }
+}

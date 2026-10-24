@@ -11702,6 +11702,93 @@ func main() {
 
     }
 
+
+    // D1174: Backgrounds3 6.1: border-box offsets/spread, padding-box inset,
+    // first shadow on top. Lengths below are CSS pixels * 64 LayoutUnits.
+    {
+      cfg:=nomeapi.NewConfig();cfg.BaseURL="https://boxshadows.test/";cfg.Resolver("https",func(u string)resources.Outcome{return resources.Outcome{Kind:resources.Found,Bytes:realFont}});eng:=nomeapi.New(cfg)
+      trace:=func(css string)string{
+        d:=eng.Expand(`<style>body{margin:0}div{width:100px;height:40px;`+css+`}</style><div></div>`);d.Resolve(eng)
+        pr:=eng.Project(d,nomeapi.Medium{Inline:240*64,FirstRoom:200*64,NextRoom:200*64});t:=port.NewCells();pr.DisplayList(eng,d,0,t)
+        parts:=[]string{}
+        for at:=int32(0);at<port.CellsLen(t);at=displaylist.DlNext(t,at){
+          if displaylist.DlOp(t,at)==37 { parts=append(parts,fmt.Sprintf("blur:%d:%d,%d,%d,%d",displaylist.DlArg(t,at,0),displaylist.DlArg(t,at,2),displaylist.DlArg(t,at,3),displaylist.DlArg(t,at,4),displaylist.DlArg(t,at,5)));continue }
+          if displaylist.DlOp(t,at)!=displaylist.DlFill(){continue}
+          c:=displaylist.DlFillColour(t,at);if c!=-65536&&c!=-16776961{continue}
+          f:=displaylist.DlFillPathAt(t,at);n:=port.CellsAt(t,f+1);xmin,ymin,xmax,ymax:=int32(1<<30),int32(1<<30),int32(-1<<30),int32(-1<<30)
+          for i:=int32(0);i<n;i++{x,y:=port.CellsAt(t,f+2+i*2),port.CellsAt(t,f+3+i*2);if x<xmin{xmin=x};if x>xmax{xmax=x};if y<ymin{ymin=y};if y>ymax{ymax=y}}
+          part:=fmt.Sprintf("%d:%d,%d,%d,%d/r%d",c,xmin,ymin,xmax-xmin,ymax-ymin,port.CellsAt(t,f))
+          if strings.Contains(css,"border-radius"){part+=fmt.Sprintf(":first=%d,%d",port.CellsAt(t,f+2),port.CellsAt(t,f+3))}
+          if port.CellsAt(t,f)>1 {
+            hf:=f+2+n*2;hn:=port.CellsAt(t,hf);hx,hy,hX,hY:=int32(1<<30),int32(1<<30),int32(-1<<30),int32(-1<<30)
+            for j:=int32(0);j<hn;j++{x,y:=port.CellsAt(t,hf+1+j*2),port.CellsAt(t,hf+2+j*2);if x<hx{hx=x};if x>hX{hX=x};if y<hy{hy=y};if y>hY{hY=y}}
+            part+=fmt.Sprintf(":hole=%d,%d,%d,%d",hx,hy,hX-hx,hY-hy)
+            if strings.Contains(css,"border-radius"){part+=fmt.Sprintf(":hole-first=%d,%d",port.CellsAt(t,hf+1),port.CellsAt(t,hf+2))}
+          }
+          parts=append(parts,part)
+        };return strings.Join(parts," | ")
+      }
+      for _,r:=range []struct{name,css,want string}{
+        {"none control","box-shadow:none",""},
+        {"zero height spread","height:0;box-shadow:10px 5px 0 3px red","-65536:448,128,6784,384/r1"},
+        {"outer offsets","box-shadow:10px 5px red","-65536:640,320,6400,2560/r1"},
+        {"negative offsets","box-shadow:-10px -5px red","-65536:-640,-320,6400,2560/r1"},
+        {"positive spread","box-shadow:10px 5px 0 3px red","-65536:448,128,6784,2944/r1"},
+        {"negative spread","box-shadow:10px 5px 0 -3px red","-65536:832,512,6016,2176/r1"},
+        {"empty spread","box-shadow:0 0 0 -60px red",""},
+        {"first shadow paints last","box-shadow:10px 5px red,-10px -5px blue","-16776961:-640,-320,6400,2560/r1 | -65536:640,320,6400,2560/r1"},
+        {"color before lengths","box-shadow:red 10px 5px","-65536:640,320,6400,2560/r1"},
+        {"default currentcolor","color:red;box-shadow:10px 5px","-65536:640,320,6400,2560/r1"},
+        {"zero offsets clips own interior","box-shadow:0 0 red","-65536:0,0,6400,2560/r1"},
+        {"inset complement","box-shadow:inset 10px 5px red","-65536:-64,-64,6528,2688/r2:hole=640,320,6400,2560"},
+        {"inset with border","border:2px solid transparent;box-shadow:inset 10px 5px red","-65536:64,64,6528,2688/r2:hole=768,448,6400,2560"},
+        {"inset positive spread","box-shadow:inset 10px 5px 0 4px red","-65536:-64,-64,6528,2688/r2:hole=896,576,5888,2048"},
+        {"inset negative spread","box-shadow:inset 10px 5px 0 -4px red","-65536:-64,-64,6528,2688/r2:hole=384,64,6912,3072"},
+        {"inset empty hole","box-shadow:inset 10px 5px 0 60px red","-65536:-64,-64,6528,2688/r2:hole=4480,4160,0,0"},
+        {"inset padding radii","border:2px solid transparent;border-radius:16px;box-shadow:inset 10px 5px red","-65536:64,64,6528,2688/r2:first=64,64:hole=768,448,6400,2560:hole-first=768,1344"},
+        {"rounded silhouette","border-radius:16px;box-shadow:10px 5px red","-65536:640,320,6400,2560/r1:first=640,1344"},
+        {"percentage elliptical silhouette","border-radius:25% / 50%;box-shadow:10px 5px red","-65536:640,320,6400,2560/r1:first=640,1600"},
+        {"spread corner cubic","border-radius:2px;box-shadow:10px 5px 0 8px red","-65536:128,-192,7424,3584/r1:first=128,232"},
+        {"far positive blur retains its tail","box-shadow:60px 0 12px red","blur:768:2240,-1600,9600,5760"},
+        {"far negative blur retains its tail","box-shadow:-60px 0 12px red","blur:768:-5440,-1600,9600,5760"},
+        {"blur radius reaches painter","box-shadow:10px 5px 6px red","blur:384:-192,-512,8064,4224"},
+        {"inset blur reaches painter","box-shadow:inset 10px 5px 6px red","blur:384:-832,-832,8064,4224"},
+        {"relative calc","font-size:20px;box-shadow:calc((1em + 2px) * 2) -3px red","-65536:2816,-192,6400,2560/r1"},
+        {"color first retains font context","font-size:20px;box-shadow:red 1em 0","-65536:1280,0,6400,2560/r1"},
+        {"transparent control","box-shadow:10px 5px transparent",""},
+        {"hidden control","visibility:hidden;box-shadow:10px 5px red",""},
+        {"invalid negative blur control","box-shadow:10px 5px -2px red",""},
+      }{check("CSS box shadows: "+r.name,trace(r.css),r.want)}
+
+      // Break3 5.4: slice clips only at broken inline edges. Top/bottom
+      // outer shadows remain visible on each visual fragment.
+      visibleInlineShadow:=func(mode string)string{
+        d:=eng.Expand(`<style>@font-face{font-family:A;src:url(a.ttf)}body{margin:0;font:20px/24px A}p{width:50px;margin:0}span{box-shadow:0 4px red;box-decoration-break:`+mode+`}</style><p><span>AB AB AB</span></p>`);d.Resolve(eng)
+        pr:=eng.Project(d,nomeapi.Medium{Inline:15360,FirstRoom:12800,NextRoom:12800});t:=port.NewCells();pr.DisplayList(eng,d,0,t)
+        inPath:=func(first int32,x,y float64)bool{
+          parity:=false;at:=first+1;rings:=port.CellsAt(t,first)
+          for r:=int32(0);r<rings;r++{n:=port.CellsAt(t,at);at++;for j:=int32(0);j<n;j++{k:=(j+1)%n;ax,ay:=float64(port.CellsAt(t,at+2*j)),float64(port.CellsAt(t,at+2*j+1));bx,by:=float64(port.CellsAt(t,at+2*k)),float64(port.CellsAt(t,at+2*k+1));if (ay>y)!=(by>y)&&x<(bx-ax)*(y-ay)/(by-ay)+ax{parity=!parity}};at+=2*n};return parity
+        }
+        clips:=[]int32{};visible:=false;fills:=0
+        for at:=int32(0);at<port.CellsLen(t);at=displaylist.DlNext(t,at){
+          op:=displaylist.DlOp(t,at);if op==displaylist.DlClipPush(){clips=append(clips,displaylist.DlClipPathAt(t,at))};if op==displaylist.DlClipPop(){clips=clips[:len(clips)-1]}
+          if op!=displaylist.DlFill()||displaylist.DlFillColour(t,at)!=-65536{continue};fills++;f:=displaylist.DlFillPathAt(t,at);n:=port.CellsAt(t,f+1);xmin,ymin,xmax,ymax:=int32(1<<30),int32(1<<30),int32(-1<<30),int32(-1<<30)
+          for j:=int32(0);j<n;j++{x,y:=port.CellsAt(t,f+2+j*2),port.CellsAt(t,f+3+j*2);if x<xmin{xmin=x};if x>xmax{xmax=x};if y<ymin{ymin=y};if y>ymax{ymax=y}}
+          for y:=ymin+32;y<ymax;y+=64{for x:=xmin+32;x<xmax;x+=64{painted:=inPath(f,float64(x),float64(y));for _,clip:=range clips{painted=painted&&inPath(clip,float64(x),float64(y))};visible=visible||painted}}
+        };return fmt.Sprint(fills>1,visible)
+      }
+      check("CSS box shadows: sliced inline retains outer ink",visibleInlineShadow("slice"),"true true")
+      check("CSS box shadows: cloned inline retains outer ink",visibleInlineShadow("clone"),"true true")
+      for _,r:=range []struct{name,css string;images,masks int}{
+        {"sharp remains vector","box-shadow:8px 6px red",0,0},
+        {"blur creates only bounded mask","box-shadow:8px 6px 8px red",2,1},
+        {"inset blur creates bounded mask","box-shadow:inset 8px 6px 8px red",2,1},
+      }{
+        pdf:=eng.Render(`<style>body{margin:0}div{width:100px;height:40px;`+r.css+`}</style><div></div>`,nomeapi.Medium{Inline:15360,FirstRoom:12800,NextRoom:12800})
+        check("CSS box shadows: "+r.name,fmt.Sprint(len(imagesOf(pdf)),bytes.Count(pdf,[]byte("/SMask"))),fmt.Sprint(r.images,r.masks))
+      }
+    }
+
 	total := pass + fail
 	fmt.Printf("  engine: %d of %d (%.1f%%)\n", pass, total,
 		100*float64(pass)/float64(total))

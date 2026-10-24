@@ -738,3 +738,21 @@ native text/vector output, one original raster image in the object sheet,
 unchanged logical tagged ownership and byte-identical inactive tagged output
 against the frozen baseline. See `css-transforms.md` and `data/d1173/` for
 original RED observations, arithmetic, gates, mutations and measurements.
+
+
+## D1174: rounded outer and inset box shadows
+
+The corpus now has **59 passing documents**. All 58 prior contracts,
+thresholds and primary reference records remain unchanged, as does the entire
+manual-reference file. `report-shadow-panels` adds an inspection report with
+outer, inset, multiple and asymmetric rounded shadows and a Chrome156 primary
+reference. It needs no allowance: one page, 28 exact words, MAE 0.00419153 and
+ink difference 0.0789532. All four 288-dpi RGB regions pass their default bounds;
+the frozen D1173 driver fails all four regions and the whole-page contract.
+
+The supplementary `shadowinput` references retain 29 computed-style cases,
+21 independent sharp cast/hole predictions, four blur-support predictions,
+13 visual probes and slice/clone/zero-height controls. The shared Kin lowering
+preserves sharp vector silhouettes and bounds each blurred SMask to 1024 samples
+per axis. Gaussian source error and Chrome viewer/clipping error are measured
+separately in [the shadow record](css-shadows.md) and `data/d1174/`.

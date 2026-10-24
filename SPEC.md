@@ -1673,9 +1673,30 @@ origin/clip and replaced-content insets; it does not resolve percentages from
 computed text. Pages whose padding already agrees with computed lengths keep
 the existing paint-input path. Percentage corner radii continue to resolve
 against that fragment's physical border-box width/height, then subtract the
-same border/padding insets for inner curves. This does not add production
-box-shadow painting; its independent geometry module remains separately gated.
+same border/padding insets for inner curves.
 See [resolved padding evidence](docs/research/resolved-padding.md).
+
+HTML box shadows (D1174) consume the computed list in reverse order. Outer
+border-box silhouettes precede backgrounds and knock out the original rounded
+border box; inset complementary padding-box silhouettes follow background images
+and precede borders. Offsets, spread and radius changes stay in kin and do not
+alter layout. Shadow-only ordinary inline boxes receive visual placements;
+slice cuts the joined decoration strip only at broken inline edges, while
+clone repeats complete fragment shapes. Positive spread can paint a zero-height
+box. Visibility, ancestor clips, transforms and group opacity retain their
+existing ownership.
+
+Sharp shadows remain vector paths. Display-list opcodes 37/38 describe a blur
+scope over an opaque silhouette; its opener carries `blur, ARGB, x, y, width,
+height` in LayoutUnits. The kin PDF lowering samples alpha at quarter-pixel
+pitch, increasing pitch to bound each axis at 1024 samples, then applies the
+existing three-box Gaussian approximation with sigma equal to half the CSS blur
+radius. Support surrounds the displaced caster by twice the blur radius plus
+one CSS pixel, with saturating LU bounds. A constant-color image and eight-bit SMask hold only the shadow. Other
+content stays native. The ceiling, source-plane Gaussian bounds, original
+Chrome sampling/corner differences and scoped acceptance measurements are in
+[the shadow record](docs/research/css-shadows.md); they do not promise universal
+pixel parity for arbitrary scales or subpixel effects.
 
 Ordinary inline boxes (D1169) reserve horizontal padding, borders and margins
 in their paragraph, including empty edged spans. Their backgrounds, borders

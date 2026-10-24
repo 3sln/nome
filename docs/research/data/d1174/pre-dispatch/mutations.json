@@ -1,0 +1,42 @@
+[
+  {
+    "name": "lose-horizontal-offset",
+    "path": "kin/dlbuild.kin",
+    "source_sha256": "d8cefe001819ee5569e98dca0d9c9ced3110cfb1f7c48174a71b27d62f9ff7e6",
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "log": "mutant-lose-horizontal-offset.txt.gz"
+  },
+  {
+    "name": "omit-spread",
+    "path": "kin/shadow.kin",
+    "source_sha256": "c6f881a12f5b8d9f56d0d46084d86ec73bb88339b1042e618eef9c600408ca02",
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "log": "mutant-omit-spread.txt.gz"
+  },
+  {
+    "name": "omit-blur-lowering",
+    "path": "kin/emitloop.kin",
+    "source_sha256": "11ec57f20d335340c76f1c725480ea22bf697dc17899b87034a62786a0ea3488",
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "log": "mutant-omit-blur-lowering.txt.gz"
+  },
+  {
+    "name": "slice-clips-perpendicular-ink",
+    "path": "kin/dlbuild.kin",
+    "source_sha256": "d8cefe001819ee5569e98dca0d9c9ced3110cfb1f7c48174a71b27d62f9ff7e6",
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "log": "mutant-slice-clips-perpendicular-ink.txt.gz"
+  },
+  {
+    "name": "truncate-blur-support",
+    "path": "kin/shadow.kin",
+    "source_sha256": "c6f881a12f5b8d9f56d0d46084d86ec73bb88339b1042e618eef9c600408ca02",
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "log": "mutant-truncate-blur-support.txt.gz"
+  }
+]

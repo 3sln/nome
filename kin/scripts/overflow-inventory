@@ -3,15 +3,27 @@
 from pathlib import Path
 import argparse,subprocess,hashlib,json,tempfile,shutil
 repo=Path(__file__).resolve().parents[2]
-p=argparse.ArgumentParser(description=__doc__);p.add_argument('--before',type=Path,required=True);p.add_argument('--after',type=Path,required=True);p.add_argument('--output',type=Path,required=True);p.add_argument('--baseline',default='HEAD');p.add_argument('--cohort',type=int,choices=range(4));a=p.parse_args()
+p=argparse.ArgumentParser(description=__doc__);p.add_argument('--before',type=Path,required=True);p.add_argument('--after',type=Path,required=True);p.add_argument('--output',type=Path,required=True);p.add_argument('--baseline',default='HEAD');p.add_argument('--cohort',type=int,choices=range(4));p.add_argument('--reuse-from',type=Path);p.add_argument('--reuse-arm',choices=['before','after'],default='after');p.add_argument('--expect-after-identical',action='store_true');a=p.parse_args()
 def run(args):return subprocess.run([str(x) for x in args],check=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=180).stdout
 def disk():assert shutil.disk_usage(repo).free>=10*1024**3,'STOP disk floor'
 baseline=run(['git','rev-parse',a.baseline]).decode().strip()
 runtime=hashlib.sha256()
 for source in sorted((repo/'kin').glob('*.kin')):runtime.update(source.name.encode()+b'\0'+source.read_bytes())
+reuse={};evidence={}
+if a.reuse_from:
+ baseline_runtime=hashlib.sha256()
+ for name in run(['git','ls-tree','-r','--name-only',baseline,'kin']).decode().splitlines():
+  if name.count('/')==1 and name.endswith('.kin'):baseline_runtime.update(Path(name).name.encode()+b'\0'+run(['git','show',baseline+':'+name]))
+ for source in sorted(a.reuse_from.glob('inventory-[0-3].json')):
+  previous=json.loads(source.read_text())
+  if a.reuse_arm=='before':assert previous['baseline']==baseline,'before evidence has a different baseline'
+  else:assert previous['implementation_sha256']==baseline_runtime.hexdigest(),'after evidence is not the baseline runtime'
+  evidence[str(source)]=hashlib.sha256(source.read_bytes()).hexdigest()
+  for name,row in previous['pdfs'].items():assert name not in reuse;reuse[name]=(row,str(source))
+ assert reuse,'missing reusable four-host evidence'
 results={}
 if a.output.exists():
- previous=json.loads(a.output.read_text());assert previous['baseline']==baseline and previous['implementation_sha256']==runtime.hexdigest(),'resume tree differs'
+ previous=json.loads(a.output.read_text());assert previous['baseline']==baseline and previous['implementation_sha256']==runtime.hexdigest() and previous.get('before_evidence',{})==evidence,'resume tree differs'
  results=previous['pdfs'];print('resuming',len(results),'completed inputs',flush=True)
 with tempfile.TemporaryDirectory(prefix='nome-overflow-inventory-') as tmp:
  w=Path(tmp);cases=[]
@@ -36,6 +48,10 @@ with tempfile.TemporaryDirectory(prefix='nome-overflow-inventory-') as tmp:
    assert results[name]['source_sha256']==hashlib.sha256(path.read_bytes()).hexdigest(),'resume input differs';continue
   disk();row=dict(source_sha256=hashlib.sha256(path.read_bytes()).hexdigest(),resolver_root=str(root.relative_to(repo)))
   for arm,drivers in [('before',a.before),('after',a.after)]:
+   if arm=='before' and name in reuse:
+    cached,file=reuse[name];assert cached['source_sha256']==row['source_sha256'] and cached['resolver_root']==row['resolver_root'],'reused input changed'
+    hashes=dict(cached[a.reuse_arm]);assert set(hashes)=={'go','rust','java','csharp'} and len(set(hashes.values()))==1
+    row['before']=hashes;row['before_reused_from']=dict(file=file,arm=a.reuse_arm);continue
    hashes={}
    for host in ['go','rust','java','csharp']:
     binary=drivers/('render-java' if host=='java' else 'driver-'+host)
@@ -43,7 +59,8 @@ with tempfile.TemporaryDirectory(prefix='nome-overflow-inventory-') as tmp:
     hashes[host]=hashlib.sha256(pdf).hexdigest()
    assert len(set(hashes.values()))==1,(name,arm,hashes)
    row[arm]=hashes
+  if a.expect_after_identical:assert name in reuse and row['after']==reuse[name][0]['after'],(name,'refactor changed PDF bytes')
   row['unchanged']=row['before']==row['after'];results[name]=row
   if (i+1)%50==0:print(i+1,'inputs; changed',sum(not x['unchanged'] for x in results.values()),flush=True)
-  a.output.write_text(json.dumps(dict(baseline=baseline,implementation_sha256=runtime.hexdigest(),inputs=len(results),pdfs=results),indent=2)+'\n')
+  a.output.write_text(json.dumps(dict(baseline=baseline,implementation_sha256=runtime.hexdigest(),before_evidence=evidence,expect_after_identical=a.expect_after_identical,inputs=len(results),pdfs=results),indent=2)+'\n')
 print('inventory',len(results),'inputs;',sum(x['unchanged'] for x in results.values()),'byte-identical; changes:',[k for k,v in results.items() if not v['unchanged']],flush=True)

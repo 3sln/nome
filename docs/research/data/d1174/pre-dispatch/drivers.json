@@ -1,0 +1,22 @@
+{
+  "source": "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/0ea092b17cf5f190f3e27aff92f1313b7af2b4ff",
+  "copy": "/tmp/nome-d1174-final",
+  "implementation_sha256": "cc690439cdb88b1ca754052d42cd1d78f212b54aac7bc60554c7cae1ce0abdf9",
+  "launchers": {
+    "rust.bundle": "8d0ec2afcc768cc8264d82b199b5371fbaff2be2ff413d2d50e96b1a80b0086f",
+    "java.txt": "19c83de93bc572783eb55302b01a2e7317415c8a93b1dab69bf067e24a6d216e",
+    "rust.txt": "41fbcc89b1487448217f6adc543ab731d43e32b44fdb95a483c273c4e82925da",
+    "driver-java": "c2e72af1e98e241e976116e2ea041051c8d67c08a222511021f1eacc00063f9e",
+    "driver-rust": "7bec3a884a1ff332b7350903685efda9cad71fd6f1383c5763fa1f76f4aee2e2",
+    "refusal.txt": "6e98f5c4337adbc4d0cfe0545f872c02e53793a956a351e1bfdffdcb5f3bd7cc",
+    "driver-csharp": "ad740b76fb870806dcdbf94e74b43561fb1ade7394da42d6bda980a57f057382",
+    "driver-go": "cd446aa459e4e03bee86f5eaac5030a7e7db0611d1c1c406ca3db3cfd6bd329d",
+    "go.txt": "41fbcc89b1487448217f6adc543ab731d43e32b44fdb95a483c273c4e82925da",
+    "render-java": "07d6c6bee8d1c1a398e3b5979c723d19dec32000573157a4d29aa6654d1cf7c0",
+    "csharp.txt": "19c83de93bc572783eb55302b01a2e7317415c8a93b1dab69bf067e24a6d216e",
+    "no-language.html": "4f6cfc67e560e6d6d6c90dee6cec53dbde030bbc988969278184196f562f456f",
+    "go.bundle": "8d0ec2afcc768cc8264d82b199b5371fbaff2be2ff413d2d50e96b1a80b0086f"
+  },
+  "artifact_tree_sha256": "73eb12b9ad98a6416b6427f1dd59944e6447b8f96846f4f3d1e5126054911bdc",
+  "artifact_files": 1962
+}

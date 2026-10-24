@@ -173,11 +173,11 @@ pub fn rd_grow(radius: i32, amount: i32) -> i32 {
     // branch already answers -- a radius is at least as big -- so
     // the guard that was here could not be reached either.
     if radius >= amount {
-        return radius + amount;
+        return lu_add(radius, amount);
     }
     let d: i32 = amount - radius;
     let once: i32 = lu_scale(d, d, amount);
-    return radius + (amount - lu_scale(once, d, amount));
+    return lu_add(radius, lu_sub(amount, lu_scale(once, d, amount)));
 }
 pub(crate) fn rd_pair(mut out: &mut crate::port::Cells, across: i32, down: i32, side: i32, ends: i32) -> i32 {
     // One corner stepped inwards. EITHER RADIUS AT NOTHING SQUARES

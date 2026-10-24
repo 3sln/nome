@@ -1059,6 +1059,167 @@ public static class Dlbuild {
         DbRoundRect(path, Lu.LuAdd(x, il), Lu.LuAdd(y, it), Lu.LuSub(Lu.LuSub(w, il), ir), Lu.LuSub(Lu.LuSub(h, it), ib), DbStepped(r0, r1, il, it), DbStepped(r1, r0, it, il), DbStepped(r2, r3, ir, it), DbStepped(r3, r2, it, ir), DbStepped(r4, r5, ir, ib), DbStepped(r5, r4, ib, ir), DbStepped(r6, r7, il, ib), DbStepped(r7, r6, ib, il));
         return round;
     }
+    internal static int DbHole(nome.Port.Cells path, nome.Port.Cells hole) {
+        int rings = nome.Port.CellsAt(path, 0) + nome.Port.CellsAt(hole, 0);
+        int i = 1;
+        nome.Port.CellsSet(path, 0, rings);
+        while (i < nome.Port.CellsLen(hole)) {
+            nome.Port.CellsPush(path, nome.Port.CellsAt(hole, i));
+            i += 1;
+        }
+        return 0;
+    }
+    public static int DbShadowWindow(nome.Port.Cells path, int mode, int offset, int span, int strip, int x, int y, int w, int h) {
+        int lo = x;
+        int hi = x + w;
+        if (mode != 0) {
+            lo = y;
+            hi = y + h;
+        }
+        if (offset == 0) {
+            lo = -134217728;
+        }
+        if (span >= (strip - offset)) {
+            hi = 134217727;
+        }
+        if (mode == 0) {
+            DbRect(path, lo, -134217728, hi - lo, 268435455);
+        } else {
+            DbRect(path, -134217728, lo, 268435455, hi - lo);
+        }
+        return 0;
+    }
+    internal static int DbShadowPath(nome.Port.Cells shape, nome.Port.Cells path) {
+        DbRoundRect(path, nome.Port.CellsAt(shape, 0), nome.Port.CellsAt(shape, 1), nome.Port.CellsAt(shape, 2), nome.Port.CellsAt(shape, 3), nome.Port.CellsAt(shape, 4), nome.Port.CellsAt(shape, 5), nome.Port.CellsAt(shape, 6), nome.Port.CellsAt(shape, 7), nome.Port.CellsAt(shape, 8), nome.Port.CellsAt(shape, 9), nome.Port.CellsAt(shape, 10), nome.Port.CellsAt(shape, 11));
+        return 0;
+    }
+    internal static int DbShadows(nome.Port.Cells radii, nome.Port.Cells colours, nome.Port.Cells borders, int box, int inset, int x, int y, int w, int h, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
+        int start = Shadowvalue.SvStart(radii);
+        int at = nome.Port.CellsLen(radii) - 9;
+        int wrote = 0;
+        if (start >= nome.Port.CellsLen(radii)) {
+            return 0;
+        }
+        while (at >= start) {
+            if ((nome.Port.CellsAt(radii, at) == box) && (nome.Port.CellsAt(radii, at + 1) == inset)) {
+                int dx = nome.Port.CellsAt(radii, at + 2);
+                int dy = nome.Port.CellsAt(radii, at + 3);
+                int blur = nome.Port.CellsAt(radii, at + 4);
+                int spread = nome.Port.CellsAt(radii, at + 5);
+                int color = nome.Port.CellsAt(radii, at + 6);
+                nome.Port.Cells corners = nome.Port.NewCells();
+                nome.Port.Cells shape = nome.Port.NewCells();
+                nome.Port.Cells edgeclip = nome.Port.NewCells();
+                int sx = x;
+                int sy = y;
+                int sw = w;
+                int sh = h;
+                DbUsedRadii(radii, box, w, h, quad, corners);
+                if (inset == 1) {
+                    int top = BsWidth(borders, box, 0);
+                    int right = BsWidth(borders, box, 1);
+                    int bottom = BsWidth(borders, box, 2);
+                    int left = BsWidth(borders, box, 3);
+                    int c = 0;
+                    sx = x + left;
+                    sy = y + top;
+                    sw = (w - left) - right;
+                    sh = (h - top) - bottom;
+                    while (c < 8) {
+                        int horizontal = left;
+                        int vertical = top;
+                        if ((c == 2) || (c == 4)) {
+                            horizontal = right;
+                        }
+                        if (c >= 4) {
+                            vertical = bottom;
+                        }
+                        int a = nome.Port.CellsAt(corners, c);
+                        int b = nome.Port.CellsAt(corners, c + 1);
+                        nome.Port.CellsSet(corners, c, DbStepped(a, b, horizontal, vertical));
+                        nome.Port.CellsSet(corners, c + 1, DbStepped(b, a, vertical, horizontal));
+                        c += 2;
+                    }
+                }
+                if ((inset == 0) || ((sw > 0) && (sh > 0))) {
+                    Shadow.ShBoxShape(shape, corners, sx, sy, sw, sh, dx, dy, spread, inset);
+                    if ((inset == 1) || ((nome.Port.CellsAt(shape, 2) > 0) && (nome.Port.CellsAt(shape, 3) > 0))) {
+                        nome.Port.Cells bounds = nome.Port.NewCells();
+                        int bx = 0;
+                        int by = 0;
+                        int bw = 0;
+                        int bh = 0;
+                        if (inset == 0) {
+                            Shadow.ShBlurBounds(bounds, nome.Port.CellsAt(shape, 0), nome.Port.CellsAt(shape, 1), nome.Port.CellsAt(shape, 2), nome.Port.CellsAt(shape, 3), blur);
+                        } else {
+                            Shadow.ShBlurBounds(bounds, sx, sy, sw, sh, blur);
+                        }
+                        bx = nome.Port.CellsAt(bounds, 0);
+                        by = nome.Port.CellsAt(bounds, 1);
+                        bw = nome.Port.CellsAt(bounds, 2);
+                        bh = nome.Port.CellsAt(bounds, 3);
+                        if (inset == 0) {
+                            DbOutline(radii, colours, borders, box, Clip.CpBorder(), x, y, w, h, edgeclip, quad);
+                        } else {
+                            DbOutline(radii, colours, borders, box, Clip.CpPadding(), x, y, w, h, edgeclip, quad);
+                        }
+                        if (inset == 0) {
+                            int cx = bx;
+                            int cy = by;
+                            int cr = Lu.LuAdd(bx, bw);
+                            int cb = Lu.LuAdd(by, bh);
+                            int right = Lu.LuAdd(sx, sw);
+                            int bottom = Lu.LuAdd(sy, sh);
+                            if (sx < cx) {
+                                cx = sx;
+                            }
+                            if (sy < cy) {
+                                cy = sy;
+                            }
+                            if (right > cr) {
+                                cr = right;
+                            }
+                            if (bottom > cb) {
+                                cb = bottom;
+                            }
+                            DbRect(path, cx, cy, Lu.LuSub(cr, cx), Lu.LuSub(cb, cy));
+                            DbHole(path, edgeclip);
+                            Displaylist.DlPutClip(tape, 1, path);
+                        } else {
+                            Displaylist.DlPutClip(tape, 0, edgeclip);
+                        }
+                        if (blur > 0) {
+                            Displaylist.DlPutBlur(tape, blur, color, bx, by, bw, bh);
+                        }
+                        DbShadowPath(shape, path);
+                        if (inset == 1) {
+                            nome.Port.Cells hole = nome.Port.NewCells();
+                            int ci = 0;
+                            while (ci < nome.Port.CellsLen(path)) {
+                                nome.Port.CellsPush(hole, nome.Port.CellsAt(path, ci));
+                                ci += 1;
+                            }
+                            DbRect(path, bx, by, bw, bh);
+                            DbHole(path, hole);
+                        }
+                        if (blur > 0) {
+                            Displaylist.DlPutFill(tape, 1, 1, -1, path);
+                        } else {
+                            Displaylist.DlPutFill(tape, 1, 1, color, path);
+                        }
+                        if (blur > 0) {
+                            Displaylist.DlPutUnblur(tape);
+                            wrote += 2;
+                        }
+                        Displaylist.DlPutUnclip(tape);
+                        wrote += 3;
+                    }
+                }
+            }
+            at -= 7;
+        }
+        return wrote;
+    }
     internal static int DbLayer(nome.Port.Cells lattice, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, int box, int row, int x, int y, int w, int h, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
         // One background layer -- lattice row `row` of box `box` -- as one
         // TILE command, in a clip of the painting area when that area has
@@ -2077,6 +2238,7 @@ public static class Dlbuild {
         int shi = DbIxHi(ix, page);
         int si = DbIxLo(ix, page);
         int overflowStart = Overflowpaint.OvStart(images);
+        int shadowStart = Shadowvalue.SvStart(radii);
         int wrote = 0;
         int clipStart = Imagemeta.ImPrefix(images, Imagemeta.ImClipMagic());
         if (nome.Port.CellsLen(ix) > 0) {
@@ -2103,7 +2265,32 @@ public static class Dlbuild {
                     int strip = Fragment.FrAt(frags, f, Fragment.FfStripSize());
                     int offset = Fragment.FrAt(frags, f, Fragment.FfStripOffset());
                     int sliced = 0;
+                    int shadowSliced = 0;
                     int overflowClips = DbOverflow(images, overflowStart, placed, frags, radii, colours, borders, box, phase, p, path, quad, tape, effectScopes);
+                    if ((shadowStart < nome.Port.CellsLen(radii)) && (strip > isize)) {
+                        if ((phase == Paint.PaBgColor()) || (phase == Paint.PaBorder())) {
+                            int hx = x;
+                            int hy = y;
+                            int hw = w;
+                            int hh = h;
+                            int inset = 0;
+                            DbShadowWindow(path, fmode, offset, isize, strip, x, y, w, h);
+                            Displaylist.DlPutClip(tape, Raster.RaNonzero(), path);
+                            if (fmode == 0) {
+                                hx = x - offset;
+                                hw = strip;
+                            } else {
+                                hy = y - offset;
+                                hh = strip;
+                            }
+                            if (phase == Paint.PaBorder()) {
+                                inset = 1;
+                            }
+                            wrote = (wrote + 2) + DbShadows(radii, colours, borders, box, inset, hx, hy, hw, hh, path, quad, tape);
+                            Displaylist.DlPutUnclip(tape);
+                            shadowSliced = 1;
+                        }
+                    }
                     if ((phase == Paint.PaBgColor()) || ((phase == Paint.PaBgImage()) || (phase == Paint.PaBorder()))) {
                         if ((strip > isize) && ((phase != Paint.PaBorder()) || (Borderimage.BeFind(lattice, box) < 0))) {
                             DbRect(path, x, y, w, h);
@@ -2128,6 +2315,9 @@ public static class Dlbuild {
                             Displaylist.DlPutOwner(tape, box);
                         }
                     }
+                    if ((shadowSliced == 0) && ((phase == Paint.PaBgColor()) && (shadowStart < nome.Port.CellsLen(radii)))) {
+                        wrote += DbShadows(radii, colours, borders, box, 0, x, y, w, h, path, quad, tape);
+                    }
                     if (phase == Paint.PaBgColor()) {
                         if (BgClipOf(colours, box) < 0) {
                             wrote += DbTableBackground(colours, borders, radii, lattice, box, page, phase, x, y, w, h, path, quad, tape);
@@ -2140,6 +2330,9 @@ public static class Dlbuild {
                                 wrote += 1;
                             }
                         }
+                    }
+                    if ((shadowSliced == 0) && ((phase == Paint.PaBorder()) && (shadowStart < nome.Port.CellsLen(radii)))) {
+                        wrote += DbShadows(radii, colours, borders, box, 1, x, y, w, h, path, quad, tape);
                     }
                     if (phase == Paint.PaBorder()) {
                         int record = Borderimage.BeFind(lattice, box);

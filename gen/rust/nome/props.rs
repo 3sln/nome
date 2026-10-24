@@ -1646,3 +1646,6 @@ pub fn prop_transform_origin() -> i32 {
 pub fn prop_transform_box() -> i32 {
     return 476;
 }
+pub fn prop_box_shadow() -> i32 {
+    return 104;
+}

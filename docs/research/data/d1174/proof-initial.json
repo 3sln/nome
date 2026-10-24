@@ -1,0 +1,338 @@
+{
+  "report-shadow-panels": {
+    "pdf_sha256": {
+      "go": "f0f0be1a6c38b388c1b6506c242cd32fa173f250177f112287e85870a7a8f314",
+      "rust": "f0f0be1a6c38b388c1b6506c242cd32fa173f250177f112287e85870a7a8f314",
+      "java": "f0f0be1a6c38b388c1b6506c242cd32fa173f250177f112287e85870a7a8f314",
+      "csharp": "f0f0be1a6c38b388c1b6506c242cd32fa173f250177f112287e85870a7a8f314"
+    },
+    "qpdf": true,
+    "pages": 1,
+    "images": [
+      {
+        "kind": "image",
+        "width": 991,
+        "height": 627
+      },
+      {
+        "kind": "smask",
+        "width": 991,
+        "height": 627
+      },
+      {
+        "kind": "image",
+        "width": 975,
+        "height": 591
+      },
+      {
+        "kind": "smask",
+        "width": 975,
+        "height": 591
+      },
+      {
+        "kind": "image",
+        "width": 977,
+        "height": 614
+      },
+      {
+        "kind": "smask",
+        "width": 977,
+        "height": 614
+      },
+      {
+        "kind": "image",
+        "width": 991,
+        "height": 627
+      },
+      {
+        "kind": "smask",
+        "width": 991,
+        "height": 627
+      }
+    ]
+  },
+  "shadowinput/probes": {
+    "pdf_sha256": {
+      "go": "11a613a016a4978358f25da8d26a36a6854e5d5a7a0d8e7303f5e4b17d26d57f",
+      "rust": "11a613a016a4978358f25da8d26a36a6854e5d5a7a0d8e7303f5e4b17d26d57f",
+      "java": "11a613a016a4978358f25da8d26a36a6854e5d5a7a0d8e7303f5e4b17d26d57f",
+      "csharp": "11a613a016a4978358f25da8d26a36a6854e5d5a7a0d8e7303f5e4b17d26d57f"
+    },
+    "qpdf": true,
+    "pages": 1,
+    "images": [
+      {
+        "kind": "image",
+        "width": 536,
+        "height": 296
+      },
+      {
+        "kind": "smask",
+        "width": 536,
+        "height": 296
+      },
+      {
+        "kind": "image",
+        "width": 536,
+        "height": 296
+      },
+      {
+        "kind": "smask",
+        "width": 536,
+        "height": 296
+      },
+      {
+        "kind": "image",
+        "width": 624,
+        "height": 384
+      },
+      {
+        "kind": "smask",
+        "width": 624,
+        "height": 384
+      }
+    ],
+    "samples": [
+      {
+        "name": "outer exterior",
+        "x": 145,
+        "y": 50,
+        "spec_rgb": [
+          255,
+          0,
+          0
+        ],
+        "chrome_rgb": [
+          255,
+          0,
+          0
+        ],
+        "nome_rgb": [
+          254,
+          0,
+          0
+        ]
+      },
+      {
+        "name": "outer knocked-out interior",
+        "x": 60,
+        "y": 50,
+        "spec_rgb": [
+          255,
+          255,
+          255
+        ],
+        "chrome_rgb": [
+          255,
+          255,
+          255
+        ],
+        "nome_rgb": [
+          255,
+          255,
+          255
+        ]
+      },
+      {
+        "name": "negative offset",
+        "x": 235,
+        "y": 50,
+        "spec_rgb": [
+          255,
+          0,
+          0
+        ],
+        "chrome_rgb": [
+          255,
+          0,
+          0
+        ],
+        "nome_rgb": [
+          254,
+          0,
+          0
+        ]
+      },
+      {
+        "name": "spread exterior",
+        "x": 550,
+        "y": 50,
+        "spec_rgb": [
+          255,
+          0,
+          0
+        ],
+        "chrome_rgb": [
+          255,
+          0,
+          0
+        ],
+        "nome_rgb": [
+          254,
+          0,
+          0
+        ]
+      },
+      {
+        "name": "first shadow on top",
+        "x": 345,
+        "y": 178,
+        "spec_rgb": [
+          255,
+          0,
+          0
+        ],
+        "chrome_rgb": [
+          255,
+          0,
+          0
+        ],
+        "nome_rgb": [
+          254,
+          0,
+          0
+        ]
+      },
+      {
+        "name": "inset left",
+        "x": 445,
+        "y": 180,
+        "spec_rgb": [
+          255,
+          0,
+          0
+        ],
+        "chrome_rgb": [
+          255,
+          0,
+          0
+        ],
+        "nome_rgb": [
+          254,
+          0,
+          0
+        ]
+      },
+      {
+        "name": "inset hole",
+        "x": 460,
+        "y": 180,
+        "spec_rgb": [
+          255,
+          255,
+          255
+        ],
+        "chrome_rgb": [
+          255,
+          255,
+          255
+        ],
+        "nome_rgb": [
+          255,
+          255,
+          255
+        ]
+      },
+      {
+        "name": "padding edge",
+        "x": 45,
+        "y": 290,
+        "spec_rgb": [
+          255,
+          0,
+          0
+        ],
+        "chrome_rgb": [
+          255,
+          0,
+          0
+        ],
+        "nome_rgb": [
+          254,
+          0,
+          0
+        ]
+      },
+      {
+        "name": "transparent border excluded",
+        "x": 40,
+        "y": 290,
+        "spec_rgb": [
+          255,
+          255,
+          255
+        ],
+        "chrome_rgb": [
+          255,
+          255,
+          255
+        ],
+        "nome_rgb": [
+          255,
+          255,
+          255
+        ]
+      },
+      {
+        "name": "rounded exterior",
+        "x": 347,
+        "y": 300,
+        "spec_rgb": [
+          255,
+          0,
+          0
+        ],
+        "chrome_rgb": [
+          255,
+          0,
+          0
+        ],
+        "nome_rgb": [
+          254,
+          0,
+          0
+        ]
+      },
+      {
+        "name": "empty spread",
+        "x": 500,
+        "y": 420,
+        "spec_rgb": [
+          255,
+          255,
+          255
+        ],
+        "chrome_rgb": [
+          255,
+          255,
+          255
+        ],
+        "nome_rgb": [
+          255,
+          255,
+          255
+        ]
+      }
+    ],
+    "chrome_blur_errors": [
+      {
+        "name": "outer",
+        "max_channel_error": 0.09411764705882353,
+        "mean_channel_error": 0.005201476854261862,
+        "limit": 0.05
+      },
+      {
+        "name": "inset",
+        "max_channel_error": 0.12549019607843137,
+        "mean_channel_error": 0.004716968399946016,
+        "limit": 0.05
+      },
+      {
+        "name": "ellipse",
+        "max_channel_error": 0.14901960784313725,
+        "mean_channel_error": 0.00454074845277344,
+        "limit": 0.05
+      }
+    ]
+  }
+}

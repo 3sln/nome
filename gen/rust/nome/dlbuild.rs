@@ -17,6 +17,8 @@ use crate::nome::paint::*;
 use crate::nome::radius::*;
 use crate::nome::raster::*;
 use crate::nome::round::*;
+use crate::nome::shadow::*;
+use crate::nome::shadowvalue::*;
 use crate::nome::shape::*;
 use crate::nome::tagged::*;
 use crate::nome::transformpaint::*;
@@ -1077,6 +1079,167 @@ pub(crate) fn db_outline(radii: &mut crate::port::Cells, colours: &mut crate::po
     db_round_rect(path, lu_add(x, il), lu_add(y, it), lu_sub(lu_sub(w, il), ir), lu_sub(lu_sub(h, it), ib), db_stepped(r0, r1, il, it), db_stepped(r1, r0, it, il), db_stepped(r2, r3, ir, it), db_stepped(r3, r2, it, ir), db_stepped(r4, r5, ir, ib), db_stepped(r5, r4, ib, ir), db_stepped(r6, r7, il, ib), db_stepped(r7, r6, ib, il));
     return round;
 }
+pub(crate) fn db_hole(mut path: &mut crate::port::Cells, hole: &mut crate::port::Cells) -> i32 {
+    let rings: i32 = crate::port::cells_at(path, 0) + crate::port::cells_at(hole, 0);
+    let mut i: i32 = 1;
+    crate::port::cells_set(path, 0, rings);
+    while i < crate::port::cells_len(hole) {
+        crate::port::cells_push(path, crate::port::cells_at(hole, i));
+        i += 1;
+    }
+    return 0;
+}
+pub fn db_shadow_window(mut path: &mut crate::port::Cells, mode: i32, offset: i32, span: i32, strip: i32, x: i32, y: i32, w: i32, h: i32) -> i32 {
+    let mut lo: i32 = x;
+    let mut hi: i32 = x + w;
+    if mode != 0 {
+        lo = y;
+        hi = y + h;
+    }
+    if offset == 0 {
+        lo = -134217728;
+    }
+    if span >= (strip - offset) {
+        hi = 134217727;
+    }
+    if mode == 0 {
+        db_rect(path, lo, -134217728, hi - lo, 268435455);
+    } else {
+        db_rect(path, -134217728, lo, 268435455, hi - lo);
+    }
+    return 0;
+}
+pub(crate) fn db_shadow_path(shape: &mut crate::port::Cells, mut path: &mut crate::port::Cells) -> i32 {
+    db_round_rect(path, crate::port::cells_at(shape, 0), crate::port::cells_at(shape, 1), crate::port::cells_at(shape, 2), crate::port::cells_at(shape, 3), crate::port::cells_at(shape, 4), crate::port::cells_at(shape, 5), crate::port::cells_at(shape, 6), crate::port::cells_at(shape, 7), crate::port::cells_at(shape, 8), crate::port::cells_at(shape, 9), crate::port::cells_at(shape, 10), crate::port::cells_at(shape, 11));
+    return 0;
+}
+pub(crate) fn db_shadows(radii: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, r#box: i32, inset: i32, x: i32, y: i32, w: i32, h: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
+    let start: i32 = sv_start(radii);
+    let mut at: i32 = crate::port::cells_len(radii) - 9;
+    let mut wrote: i32 = 0;
+    if start >= crate::port::cells_len(radii) {
+        return 0;
+    }
+    while at >= start {
+        if (crate::port::cells_at(radii, at) == r#box) && (crate::port::cells_at(radii, at + 1) == inset) {
+            let dx: i32 = crate::port::cells_at(radii, at + 2);
+            let dy: i32 = crate::port::cells_at(radii, at + 3);
+            let blur: i32 = crate::port::cells_at(radii, at + 4);
+            let spread: i32 = crate::port::cells_at(radii, at + 5);
+            let color: i32 = crate::port::cells_at(radii, at + 6);
+            let corners: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let shape: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let edgeclip: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let mut sx: i32 = x;
+            let mut sy: i32 = y;
+            let mut sw: i32 = w;
+            let mut sh: i32 = h;
+            db_used_radii(radii, r#box, w, h, quad, corners);
+            if inset == 1 {
+                let top: i32 = bs_width(borders, r#box, 0);
+                let right: i32 = bs_width(borders, r#box, 1);
+                let bottom: i32 = bs_width(borders, r#box, 2);
+                let left: i32 = bs_width(borders, r#box, 3);
+                let mut c: i32 = 0;
+                sx = x + left;
+                sy = y + top;
+                sw = (w - left) - right;
+                sh = (h - top) - bottom;
+                while c < 8 {
+                    let mut horizontal: i32 = left;
+                    let mut vertical: i32 = top;
+                    if (c == 2) || (c == 4) {
+                        horizontal = right;
+                    }
+                    if c >= 4 {
+                        vertical = bottom;
+                    }
+                    let a: i32 = crate::port::cells_at(corners, c);
+                    let b: i32 = crate::port::cells_at(corners, c + 1);
+                    crate::port::cells_set(corners, c, db_stepped(a, b, horizontal, vertical));
+                    crate::port::cells_set(corners, c + 1, db_stepped(b, a, vertical, horizontal));
+                    c += 2;
+                }
+            }
+            if (inset == 0) || ((sw > 0) && (sh > 0)) {
+                sh_box_shape(shape, corners, sx, sy, sw, sh, dx, dy, spread, inset);
+                if (inset == 1) || ((crate::port::cells_at(shape, 2) > 0) && (crate::port::cells_at(shape, 3) > 0)) {
+                    let bounds: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                    let mut bx: i32 = 0;
+                    let mut by: i32 = 0;
+                    let mut bw: i32 = 0;
+                    let mut bh: i32 = 0;
+                    if inset == 0 {
+                        sh_blur_bounds(bounds, crate::port::cells_at(shape, 0), crate::port::cells_at(shape, 1), crate::port::cells_at(shape, 2), crate::port::cells_at(shape, 3), blur);
+                    } else {
+                        sh_blur_bounds(bounds, sx, sy, sw, sh, blur);
+                    }
+                    bx = crate::port::cells_at(bounds, 0);
+                    by = crate::port::cells_at(bounds, 1);
+                    bw = crate::port::cells_at(bounds, 2);
+                    bh = crate::port::cells_at(bounds, 3);
+                    if inset == 0 {
+                        db_outline(radii, colours, borders, r#box, cp_border(), x, y, w, h, edgeclip, quad);
+                    } else {
+                        db_outline(radii, colours, borders, r#box, cp_padding(), x, y, w, h, edgeclip, quad);
+                    }
+                    if inset == 0 {
+                        let mut cx: i32 = bx;
+                        let mut cy: i32 = by;
+                        let mut cr: i32 = lu_add(bx, bw);
+                        let mut cb: i32 = lu_add(by, bh);
+                        let right: i32 = lu_add(sx, sw);
+                        let bottom: i32 = lu_add(sy, sh);
+                        if sx < cx {
+                            cx = sx;
+                        }
+                        if sy < cy {
+                            cy = sy;
+                        }
+                        if right > cr {
+                            cr = right;
+                        }
+                        if bottom > cb {
+                            cb = bottom;
+                        }
+                        db_rect(path, cx, cy, lu_sub(cr, cx), lu_sub(cb, cy));
+                        db_hole(path, edgeclip);
+                        dl_put_clip(tape, 1, path);
+                    } else {
+                        dl_put_clip(tape, 0, edgeclip);
+                    }
+                    if blur > 0 {
+                        dl_put_blur(tape, blur, color, bx, by, bw, bh);
+                    }
+                    db_shadow_path(shape, path);
+                    if inset == 1 {
+                        let hole: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                        let mut ci: i32 = 0;
+                        while ci < crate::port::cells_len(path) {
+                            crate::port::cells_push(hole, crate::port::cells_at(path, ci));
+                            ci += 1;
+                        }
+                        db_rect(path, bx, by, bw, bh);
+                        db_hole(path, hole);
+                    }
+                    if blur > 0 {
+                        dl_put_fill(tape, 1, 1, -1, path);
+                    } else {
+                        dl_put_fill(tape, 1, 1, color, path);
+                    }
+                    if blur > 0 {
+                        dl_put_unblur(tape);
+                        wrote += 2;
+                    }
+                    dl_put_unclip(tape);
+                    wrote += 3;
+                }
+            }
+        }
+        at -= 7;
+    }
+    return wrote;
+}
 pub(crate) fn db_layer(lattice: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, r#box: i32, row: i32, x: i32, y: i32, w: i32, h: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
     // One background layer -- lattice row `row` of box `box` -- as one
     // TILE command, in a clip of the painting area when that area has
@@ -2095,6 +2258,7 @@ pub(crate) fn db_page_draw(order: &mut crate::port::Cells, placed: &mut crate::p
     let shi: i32 = db_ix_hi(ix, page);
     let mut si: i32 = db_ix_lo(ix, page);
     let overflow_start: i32 = ov_start(images);
+    let shadow_start: i32 = sv_start(radii);
     let mut wrote: i32 = 0;
     let clip_start: i32 = im_prefix(images, im_clip_magic());
     if crate::port::cells_len(ix) > 0 {
@@ -2121,7 +2285,32 @@ pub(crate) fn db_page_draw(order: &mut crate::port::Cells, placed: &mut crate::p
                 let strip: i32 = fr_at(frags, f, ff_strip_size());
                 let offset: i32 = fr_at(frags, f, ff_strip_offset());
                 let mut sliced: i32 = 0;
+                let mut shadow_sliced: i32 = 0;
                 let overflow_clips: i32 = db_overflow(images, overflow_start, placed, frags, radii, colours, borders, r#box, phase, p, path, quad, tape, effect_scopes);
+                if (shadow_start < crate::port::cells_len(radii)) && (strip > isize) {
+                    if (phase == pa_bg_color()) || (phase == pa_border()) {
+                        let mut hx: i32 = x;
+                        let mut hy: i32 = y;
+                        let mut hw: i32 = w;
+                        let mut hh: i32 = h;
+                        let mut inset: i32 = 0;
+                        db_shadow_window(path, fmode, offset, isize, strip, x, y, w, h);
+                        dl_put_clip(tape, ra_nonzero(), path);
+                        if fmode == 0 {
+                            hx = x - offset;
+                            hw = strip;
+                        } else {
+                            hy = y - offset;
+                            hh = strip;
+                        }
+                        if phase == pa_border() {
+                            inset = 1;
+                        }
+                        wrote = (wrote + 2) + db_shadows(radii, colours, borders, r#box, inset, hx, hy, hw, hh, path, quad, tape);
+                        dl_put_unclip(tape);
+                        shadow_sliced = 1;
+                    }
+                }
                 if (phase == pa_bg_color()) || ((phase == pa_bg_image()) || (phase == pa_border())) {
                     if (strip > isize) && ((phase != pa_border()) || (be_find(lattice, r#box) < 0)) {
                         db_rect(path, x, y, w, h);
@@ -2146,6 +2335,9 @@ pub(crate) fn db_page_draw(order: &mut crate::port::Cells, placed: &mut crate::p
                         dl_put_owner(tape, r#box);
                     }
                 }
+                if (shadow_sliced == 0) && ((phase == pa_bg_color()) && (shadow_start < crate::port::cells_len(radii))) {
+                    wrote += db_shadows(radii, colours, borders, r#box, 0, x, y, w, h, path, quad, tape);
+                }
                 if phase == pa_bg_color() {
                     if bg_clip_of(colours, r#box) < 0 {
                         wrote += db_table_background(colours, borders, radii, lattice, r#box, page, phase, x, y, w, h, path, quad, tape);
@@ -2158,6 +2350,9 @@ pub(crate) fn db_page_draw(order: &mut crate::port::Cells, placed: &mut crate::p
                             wrote += 1;
                         }
                     }
+                }
+                if (shadow_sliced == 0) && ((phase == pa_border()) && (shadow_start < crate::port::cells_len(radii))) {
+                    wrote += db_shadows(radii, colours, borders, r#box, 1, x, y, w, h, path, quad, tape);
                 }
                 if phase == pa_border() {
                     let record: i32 = be_find(lattice, r#box);

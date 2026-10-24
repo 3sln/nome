@@ -129,6 +129,15 @@ public static class Emitloop {
         }
         Paintfill.PfBorders(boxes, nodes, t, rows, lens, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), borders);
         Paintfill.PfRadii(boxes, nodes, t, rows, sizes, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), root, vw, vh, radii);
+        if (Shadowvalue.SvEnabled(rows) == 1) {
+            nome.Port.Cells hidden = nome.Port.NewCells();
+            int hb = 0;
+            while (hb < Boxtree.BxCount(boxes)) {
+                nome.Port.CellsPush(hidden, Paintfill.PfHidden(t, rows, nodes, Boxtree.BxAt(boxes, hb, Boxtree.BfEl())));
+                hb += 1;
+            }
+            Shadowvalue.SvBuild(boxes, nodes, t, rows, sizes, root, vw, vh, hidden, radii);
+        }
         Paintfill.PfImages(boxes, nodes, t, rows, sizes, imgs, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), root, vw, vh, images);
         Paintfill.PfLattices(boxes, t, rows, sizes, bgx, bgl, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), root, vw, vh, lattice);
         int ba = Borderimage.BePrefix(lattice);
@@ -381,6 +390,9 @@ public static class Emitloop {
             nome.Port.Cells shift = nome.Port.NewCells();
             int at = 0;
             EpTaggedPageTape(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, pg, mode, path, quad, tape, index, geo, tags);
+            if (Shadowvalue.SvStart(radii) < nome.Port.CellsLen(radii)) {
+                Shadowraster.SrExpand(tape, faces, imgbytes, imgrows);
+            }
             while (at < nome.Port.CellsLen(tape)) {
                 int op = Displaylist.DlOp(tape, at);
                 if (op == Displaylist.DlFill()) {

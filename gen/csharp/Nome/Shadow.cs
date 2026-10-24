@@ -57,8 +57,8 @@ public static class Shadow {
         }
         int nx = Lu.LuSub(Lu.LuAdd(x, dx), delta);
         int ny = Lu.LuSub(Lu.LuAdd(y, dy), delta);
-        int nw = Lu.LuAdd(w, 2 * delta);
-        int nh = Lu.LuAdd(h, 2 * delta);
+        int nw = Lu.LuAdd(w, Lu.LuAdd(delta, delta));
+        int nh = Lu.LuAdd(h, Lu.LuAdd(delta, delta));
         if (nw < 0) {
             nw = 0;
         }
@@ -105,5 +105,18 @@ public static class Shadow {
             r += 173;
         }
         return acc;
+    }
+    public static int ShBoxShape(nome.Port.Cells @out, nome.Port.Cells @in, int x, int y, int w, int h, int dx, int dy, int spread, int kind) {
+        return ShShape(@out, @in, x, y, w, h, dx, dy, spread, kind);
+    }
+    public static int ShBlurBounds(nome.Port.Cells @out, int x, int y, int w, int h, int radius) {
+        nome.Port.CellsDrop(@out, 0);
+        int pad = Lu.LuAdd(Lu.LuAdd(radius, radius), 64);
+        int twice = Lu.LuAdd(pad, pad);
+        nome.Port.CellsPush(@out, Lu.LuSub(x, pad));
+        nome.Port.CellsPush(@out, Lu.LuSub(y, pad));
+        nome.Port.CellsPush(@out, Lu.LuAdd(w, twice));
+        nome.Port.CellsPush(@out, Lu.LuAdd(h, twice));
+        return 0;
     }
 }

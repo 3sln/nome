@@ -1,0 +1,33 @@
+    CSS box shadows: outer offsets
+      want "-65536:640,320,6400,2560/r1"
+      got  ""
+    CSS box shadows: negative offsets
+      want "-65536:-640,-320,6400,2560/r1"
+      got  ""
+    CSS box shadows: positive spread
+      want "-65536:448,128,6784,2944/r1"
+      got  ""
+    CSS box shadows: negative spread
+      want "-65536:832,512,6016,2176/r1"
+      got  ""
+    CSS box shadows: first shadow paints last
+      want "-16776961:-640,-320,6400,2560/r1 | -65536:640,320,6400,2560/r1"
+      got  ""
+    CSS box shadows: color before lengths
+      want "-65536:640,320,6400,2560/r1"
+      got  ""
+    CSS box shadows: default currentcolor
+      want "-65536:640,320,6400,2560/r1"
+      got  ""
+    CSS box shadows: zero offsets clips own interior
+      want "-65536:0,0,6400,2560/r1"
+      got  ""
+    CSS box shadows: inset complement
+      want "-65536:-64,-64,6528,2688/r2"
+      got  ""
+    CSS box shadows: inset with border
+      want "-65536:64,64,6528,2688/r2"
+      got  ""
+  engine: 5 of 15 (33.3%)
+exit status 1
+Error while executing task: engine

@@ -1,0 +1,23 @@
+{
+  "input": "test/flex/css-flexbox-1.html",
+  "authored_shadow": "3px 3px 10px canvas",
+  "source_sha256": "b0e3b097bc6db0688d4712968c290cda280f8f750eb998bc358c28df490ff3f5",
+  "before": {
+    "go": "ab3ccca364fd1c792b534e5770cc60a4b92b55e69024362e3c3f5db50c5ab047",
+    "rust": "ab3ccca364fd1c792b534e5770cc60a4b92b55e69024362e3c3f5db50c5ab047",
+    "java": "ab3ccca364fd1c792b534e5770cc60a4b92b55e69024362e3c3f5db50c5ab047",
+    "csharp": "ab3ccca364fd1c792b534e5770cc60a4b92b55e69024362e3c3f5db50c5ab047"
+  },
+  "after": {
+    "go": "b7a778e1a069b7d5b15b0137e2f022841a39a7d319249ec6d6a6e4e37ac1a890",
+    "rust": "b7a778e1a069b7d5b15b0137e2f022841a39a7d319249ec6d6a6e4e37ac1a890",
+    "java": "b7a778e1a069b7d5b15b0137e2f022841a39a7d319249ec6d6a6e4e37ac1a890",
+    "csharp": "b7a778e1a069b7d5b15b0137e2f022841a39a7d319249ec6d6a6e4e37ac1a890"
+  },
+  "ablation": {
+    "go": "ab3ccca364fd1c792b534e5770cc60a4b92b55e69024362e3c3f5db50c5ab047",
+    "rust": "ab3ccca364fd1c792b534e5770cc60a4b92b55e69024362e3c3f5db50c5ab047",
+    "java": "ab3ccca364fd1c792b534e5770cc60a4b92b55e69024362e3c3f5db50c5ab047",
+    "csharp": "ab3ccca364fd1c792b534e5770cc60a4b92b55e69024362e3c3f5db50c5ab047"
+  }
+}

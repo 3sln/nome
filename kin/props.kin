@@ -1197,3 +1197,4 @@
 (defn ^:pub ^I32 prop-transform [] (return 475))
 (defn ^:pub ^I32 prop-transform-origin [] (return 477))
 (defn ^:pub ^I32 prop-transform-box [] (return 476))
+(defn ^:pub ^I32 prop-box-shadow [] (return 104))

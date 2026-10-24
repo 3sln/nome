@@ -1,0 +1,26 @@
+[
+  {
+    "name": "lose-horizontal-offset",
+    "path": "kin/dlbuild.kin",
+    "source_sha256": "6f14f1b251baa7fbec0d6d0accce42dd6bcd4ab73aaa6e7f2134628302608992",
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "log": "mutant-lose-horizontal-offset.txt.gz"
+  },
+  {
+    "name": "omit-spread",
+    "path": "kin/shadow.kin",
+    "source_sha256": "323a4e5a2d5d0f6e91d57fb50e3d71c362418ec0bf64db4b43e27b3ddca2a0cc",
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "log": "mutant-omit-spread.txt.gz"
+  },
+  {
+    "name": "omit-blur-lowering",
+    "path": "kin/emitloop.kin",
+    "source_sha256": "11ec57f20d335340c76f1c725480ea22bf697dc17899b87034a62786a0ea3488",
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "log": "mutant-omit-blur-lowering.txt.gz"
+  }
+]
