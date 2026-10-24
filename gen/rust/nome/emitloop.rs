@@ -19,6 +19,7 @@ use crate::nome::round::*;
 use crate::nome::svgimage::*;
 use crate::nome::tablepaint::*;
 use crate::nome::tagged::*;
+use crate::nome::transformpaint::*;
 use crate::nome::wm::*;
 
 pub fn ep_page_geo(geo: &mut crate::port::Cells, prog: i32, page: i32, field: i32) -> i32 {
@@ -174,6 +175,7 @@ pub fn ep_table_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::p
     }
     db_resolved_edges(frags, colours);
     ov_build(boxes, kids, nodes, t, rows, placed, images);
+    hp_build(boxes, nodes, t, rows, sizes, placed, frags, root, vw, vh, images);
     return crate::port::cells_len(steps);
 }
 pub fn ep_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, imgs: &mut crate::port::Cells, bgx: &mut crate::port::Cells, bgl: &mut crate::port::Cells, placed: &mut crate::port::Cells, texts: &mut crate::port::Cells, mut steps: &mut crate::port::Cells, mut colours: &mut crate::port::Cells, mut borders: &mut crate::port::Cells, mut radii: &mut crate::port::Cells, mut images: &mut crate::port::Cells, mut lattice: &mut crate::port::Cells, mut index: &mut crate::port::Cells, root: i32, vw: i32, vh: i32) -> i32 {

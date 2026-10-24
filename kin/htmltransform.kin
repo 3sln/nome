@@ -1,0 +1,244 @@
+;; D1173. CSS Transforms1 §§2–6/9/14. HTML used transforms in page space.
+;; CSS function lists postmultiply; tf-then follows a point, so swap its inputs.
+;; 3D policy: compose orthographic 4x4 matrices, ignore perspective, then take
+;; z=0's x/y affine projection. PDF has no projective text CTM.
+(ns nome.htmltransform
+  (:require [nome.lang :refer [I32 I64 Blob Cells new-cells i32 i64]]
+            [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set blob-u8 blob-len]]
+            [nome.boxtree :refer [bx-count bx-at bf-el bf-inner bf-outer]]
+            [nome.dom :refer [node-at nf-kind nf-tag nk-element]]
+            [nome.tags :refer [tag-img tag-svg tag-math tag-object tag-iframe]]
+            [nome.display :refer [it-flow it-flow-root it-table it-table-column it-table-column-group ot-inline]]
+            [nome.usedtext :refer [ut-from ut-to ut-at us-transform us-transform-origin us-transform-box]]
+            [nome.csstokens :refer [css-tokenize-range ct-function ct-lparen ct-rparen ct-comma ct-whitespace ct-comment name-cp name-next]]
+            [nome.kwtable :refer [kw-fold]]
+            [nome.cssvalues :refer [abs-length math-value math-wide-value ctx-fill cx-basis cx-basis-ok ev-length ev-number ev-angle ev-invalid one]]
+            [nome.transform :refer [tf-identity tf-identity3 tf-translate3 tf-scale3 tf-rotate3 tf-skew tf-lift tf-then3 tf-around tf-matrix tf-flatten]]
+            [kin.lang :refer [defn defdata return let set while if do comment + - * < > <= >= == != and or quot rem]]))
+
+(defdata ht-words :emitter kin.lang/flat-array :data [110 111 110 101 109 97 116 114 105 120 116 114 97 110 115 108 97 116 101 116 114 97 110 115 108 97 116 101 120 116 114 97 110 115 108 97 116 101 121 115 99 97 108 101 115 99 97 108 101 120 115 99 97 108 101 121 114 111 116 97 116 101 115 107 101 119 115 107 101 119 120 115 107 101 119 121 109 97 116 114 105 120 51 100 116 114 97 110 115 108 97 116 101 51 100 116 114 97 110 115 108 97 116 101 122 115 99 97 108 101 51 100 115 99 97 108 101 122 114 111 116 97 116 101 120 114 111 116 97 116 101 121 114 111 116 97 116 101 122 114 111 116 97 116 101 51 100 112 101 114 115 112 101 99 116 105 118 101 108 101 102 116 114 105 103 104 116 116 111 112 98 111 116 116 111 109 99 101 110 116 101 114 99 111 110 116 101 110 116 45 98 111 120 102 105 108 108 45 98 111 120] :accessors {^I32 ht-byte [^I32 ignored ^I32 at]})
+(defdata ht-rows :emitter kin.lang/flat-array :data [0 4 4 6 10 9 19 10 29 10 39 5 44 6 50 6 56 6 62 4 66 5 71 5 76 8 84 11 95 10 105 7 112 6 118 7 125 7 132 7 139 8 147 11 158 4 162 5 167 3 170 6 176 6 182 11 193 8] :accessors {^I32 ht-row [^I32 ignored ^I32 at]})
+
+(defn ^:pub ^I32 ht-is [^Blob b ^I32 from ^I32 to ^I32 word]
+  (let [^:mut ^I32 p from ^:mut ^I32 k 0]
+    (while (< p to)
+      (do (if (>= k (ht-row 0 (+ (* word 2) 1))) (return 0))
+          (if (!= (kw-fold (name-cp b p to)) (ht-byte 0 (+ (ht-row 0 (* word 2)) k))) (return 0))
+          (set p (name-next b p to)) (set k (+ k 1))))
+    (if (== k (ht-row 0 (+ (* word 2) 1))) (return 1)))
+  (return 0))
+
+(defn ^:pub ^I32 ht-any [^Blob t ^Cells rows]
+  (let [^I32 n (cells-len rows)]
+    (if (< n 3) (return 0))
+    (if (!= (cells-at rows (- n 1)) -1156001) (return 0))
+    (let [^:mut ^I32 p (cells-at rows (- n 3)) ^I32 end (- n 3)]
+      (while (< p end)
+        (do (if (== (cells-at rows (+ p 1)) (us-transform))
+              (let [^I32 from (cells-at rows (+ p 2)) ^I32 to (+ from (cells-at rows (+ p 3)))]
+                (if (and (< from to) (== (ht-is t from to 0) 0)) (return 1))))
+            (set p (+ p 5))))))
+  (return 0))
+
+(defn ^:pub ^I32 ht-element [^Cells boxes ^I32 b]
+  ;; Tables3 2.2.1: transform belongs to the wrapper, including captions.
+  (let [^I32 el (bx-at boxes b (bf-el)) ^I32 inner (bx-at boxes b (bf-inner))]
+    (if (== inner (it-table)) (return -1))
+    (if (< el 0)
+      (if (< (+ b 1) (bx-count boxes))
+        (if (== (bx-at boxes (+ b 1) (bf-inner)) (it-table))
+          (return (bx-at boxes (+ b 1) (bf-el))))))
+    (return el)))
+
+(defn ^:pub ^I32 ht-active [^Cells boxes ^Cells nodes ^Blob t ^Cells rows ^I32 b]
+  (let [^I32 el (ht-element boxes b) ^I32 inner (bx-at boxes b (bf-inner))]
+    (if (< el 0) (return 0))
+    (if (< (ut-at rows el (us-transform)) 0) (return 0))
+    (if (!= (node-at nodes el (nf-kind)) (nk-element)) (return 0))
+    (if (or (== inner (it-table-column)) (== inner (it-table-column-group))) (return 0))
+    (if (and (== (bx-at boxes b (bf-outer)) (ot-inline)) (== inner (it-flow)))
+      (let [^I32 tag (node-at nodes el (nf-tag))]
+        (if (and (!= tag (tag-img)) (and (!= tag (tag-svg)) (and (!= tag (tag-math))
+                 (and (!= tag (tag-object)) (!= tag (tag-iframe)))))) (return 0))))
+    (let [^I32 from (ut-from t rows el (us-transform)) ^I32 to (ut-to t rows el (us-transform))]
+      (if (>= from to) (return 0))
+      (if (== (ht-is t from to 0) 1) (return 0))))
+  (return 1))
+
+(defn ^I32 ht-name [^Blob t ^I32 from ^I32 to]
+  (if (== (ht-is t from to 1) 1) (return 0))
+  (if (== (ht-is t from to 2) 1) (return 1))
+  (if (== (ht-is t from to 3) 1) (return 2))
+  (if (== (ht-is t from to 4) 1) (return 3))
+  (if (== (ht-is t from to 5) 1) (return 4))
+  (if (== (ht-is t from to 6) 1) (return 5))
+  (if (== (ht-is t from to 7) 1) (return 6))
+  (if (== (ht-is t from to 8) 1) (return 7))
+  (if (== (ht-is t from to 9) 1) (return 8))
+  (if (== (ht-is t from to 10) 1) (return 9))
+  (if (== (ht-is t from to 11) 1) (return 10))
+  (if (== (ht-is t from to 12) 1) (return 11))
+  (if (== (ht-is t from to 13) 1) (return 12))
+  (if (== (ht-is t from to 14) 1) (return 13))
+  (if (== (ht-is t from to 15) 1) (return 14))
+  (if (== (ht-is t from to 16) 1) (return 15))
+  (if (== (ht-is t from to 17) 1) (return 16))
+  (if (== (ht-is t from to 18) 1) (return 17))
+  (if (== (ht-is t from to 19) 1) (return 18))
+  (if (== (ht-is t from to 20) 1) (return 19))
+  (if (== (ht-is t from to 21) 1) (return 20))
+  (return -1))
+
+(defn ^I32 ht-open [^I32 kind]
+  (if (== kind (ct-function)) (return 1))
+  (if (== kind (ct-lparen)) (return 1))
+  (return 0))
+
+(defn ^I32 ht-eval [^Blob t ^Cells toks ^I32 from ^I32 to ^I32 kind ^I32 basis
+                     ^:mut ^Cells ctx ^:mut ^Cells prog ^:mut ^Cells ops ^:mut ^Cells stack]
+  (cells-set ctx (cx-basis) basis) (cells-set ctx (cx-basis-ok) 1)
+  (let [^I32 sort (abs-length prog ops stack ctx t toks from to)]
+    (if (== sort (ev-invalid)) (return -2147483647))
+    (let [^I32 v (math-value stack)]
+    (if (== kind 0)
+      (do (if (== sort (ev-length)) (return v))
+          (if (and (== sort (ev-number)) (== v 0)) (return 0))))
+    (if (and (== kind 1) (== sort (ev-number)))
+      (return (i32 (quot (* (math-wide-value stack) (i64 65536)) (i64 (one))))))
+    (if (== kind 2)
+      (do (if (== sort (ev-angle))
+            (return (i32 (quot (* (rem (math-wide-value stack) (i64 360000000)) (i64 64)) (i64 (one))))))
+          (if (and (== sort (ev-number)) (== v 0)) (return 0)))))
+  (return -2147483647)))
+
+(defn ^:pub ^I32 ht-list [^Blob t ^I32 from ^I32 to ^I32 w ^I32 h ^Cells context ^:mut ^Cells out]
+  (let [^Cells toks (new-cells) ^Cells ctx (new-cells) ^Cells prog (new-cells)
+        ^Cells ops (new-cells) ^Cells stack (new-cells) ^Cells args (new-cells)
+        ^Cells m (new-cells) ^Cells step (new-cells) ^Cells product (new-cells)
+        ^Cells skew (new-cells) ^:mut ^I32 p 0 ^:mut ^I32 ci 0]
+    (while (< ci (cells-len context)) (do (cells-push ctx (cells-at context ci)) (set ci (+ ci 1))))
+    (tf-identity3 m) (css-tokenize-range toks t from to)
+    (while (< p (cells-len toks))
+      (if (or (== (cells-at toks p) (ct-whitespace)) (== (cells-at toks p) (ct-comment))) (set p (+ p 3))
+        (do (if (!= (cells-at toks p) (ct-function)) (return 0))
+            (let [^I32 start (cells-at toks (+ p 1))
+                  ^I32 fn (ht-name t start (- (+ start (cells-at toks (+ p 2))) 1))
+                  ^:mut ^I32 end (+ p 3) ^:mut ^I32 depth 1]
+              (if (< fn 0) (return 0))
+              (while (and (< end (cells-len toks)) (> depth 0))
+                (do (if (== (ht-open (cells-at toks end)) 1) (set depth (+ depth 1)))
+                    (if (== (cells-at toks end) (ct-rparen)) (set depth (- depth 1)))
+                    (if (> depth 0) (set end (+ end 3)))))
+              (if (!= depth 0) (return 0))
+              (cells-drop args 0)
+              (let [^:mut ^I32 a (+ p 3) ^:mut ^I32 j (+ p 3) ^:mut ^I32 nested 0 ^:mut ^I32 n 0]
+                (while (<= j end)
+                  (do (if (or (== j end) (and (== nested 0) (== (cells-at toks j) (ct-comma))))
+                        (let [^:mut ^I32 kind 1 ^:mut ^I32 basis w]
+                          (if (or (and (>= fn 1) (<= fn 3)) (or (== fn 12) (or (== fn 13) (== fn 20)))) (set kind 0))
+                          (if (or (and (>= fn 7) (<= fn 10)) (or (and (>= fn 16) (<= fn 18)) (and (== fn 19) (== n 3)))) (set kind 2))
+                          (if (and (== fn 0) (>= n 4)) (set kind 1))
+                          (if (or (== fn 3) (== n 1)) (set basis h))
+                          (let [^I32 v (ht-eval t toks a j kind basis ctx prog ops stack)]
+                            (if (== v -2147483647) (return 0)) (cells-push args v))
+                          (set n (+ n 1)) (set a (+ j 3))))
+                      (if (== (ht-open (cells-at toks j)) 1) (set nested (+ nested 1)))
+                      (if (== (cells-at toks j) (ct-rparen)) (set nested (- nested 1)))
+                      (set j (+ j 3)))))
+              (let [^I32 count (cells-len args) ^I32 a0 (cells-at args 0)
+                    ^:mut ^I32 a1 0 ^:mut ^I32 a2 0]
+                (if (> count 1) (set a1 (cells-at args 1))) (if (> count 2) (set a2 (cells-at args 2)))
+                (tf-identity3 step)
+                (if (== fn 0)
+                  (do (if (!= count 6) (return 0))
+                      (tf-matrix skew a0 a1 a2 (cells-at args 3)
+                        (i32 (quot (* (i64 (cells-at args 4)) (i64 64)) (i64 65536)))
+                        (i32 (quot (* (i64 (cells-at args 5)) (i64 64)) (i64 65536)))) (tf-lift step skew)))
+                (if (and (>= fn 1) (<= fn 3))
+                  (do (if (> count 2) (return 0))
+                      (if (== fn 2) (set a1 0))
+                      (if (== fn 3) (do (set a1 a0) (set a2 0)) (set a2 a0))
+                      (tf-translate3 step a2 a1 0)))
+                (if (and (>= fn 4) (<= fn 6))
+                  (do (if (> count 2) (return 0))
+                      (if (== count 1) (set a1 a0))
+                      (if (== fn 5) (set a1 65536))
+                      (if (== fn 6) (tf-scale3 step 65536 a0 65536) (tf-scale3 step a0 a1 65536))))
+                (if (or (== fn 7) (== fn 18)) (tf-rotate3 step 0 0 65536 a0))
+                (if (and (>= fn 8) (<= fn 10))
+                  (do (if (== fn 9) (set a1 0))
+                      (if (== fn 10) (tf-skew skew 0 a0) (tf-skew skew a0 a1)) (tf-lift step skew)))
+                (if (== fn 11)
+                  (do (if (!= count 16) (return 0)) (cells-drop step 0)
+                      (let [^:mut ^I32 k 0]
+                        (while (< k 16)
+                          (let [^:mut ^I32 v (cells-at args k)]
+                            (if (and (>= k 12) (< k 15)) (set v (i32 (quot (* (i64 v) (i64 64)) (i64 65536)))))
+                            ;; Ignore perspective coefficients and homogeneous divide.
+                            (if (or (== k 3) (or (== k 7) (== k 11))) (set v 0))
+                            (cells-push step v) (set k (+ k 1)))))))
+                (if (== fn 12) (do (if (!= count 3) (return 0)) (tf-translate3 step a0 a1 a2)))
+                (if (== fn 13) (tf-translate3 step 0 0 a0))
+                (if (== fn 14) (do (if (!= count 3) (return 0)) (tf-scale3 step a0 a1 a2)))
+                (if (== fn 15) (tf-scale3 step 65536 65536 a0))
+                (if (== fn 16) (tf-rotate3 step 65536 0 0 a0))
+                (if (== fn 17) (tf-rotate3 step 0 65536 0 a0))
+                (if (== fn 19) (do (if (!= count 4) (return 0)) (tf-rotate3 step a0 a1 a2 (cells-at args 3))))
+                (tf-then3 product step m) (cells-drop m 0)
+                (let [^:mut ^I32 k2 0] (while (< k2 16) (do (cells-push m (cells-at product k2)) (set k2 (+ k2 1))))))
+              (set p (+ end 3))))))
+    (tf-flatten out m)
+    (if (< (cells-len out) 6)
+      (do (tf-matrix out 0 0 0 0 0 0) (cells-push out 0) (cells-push out 0))
+      (let [^I32 divisor (cells-at m 15)]
+        (cells-push out (i32 (quot (* (i64 (cells-at m 8)) (i64 65536)) (i64 divisor))))
+        (cells-push out (i32 (quot (* (i64 (cells-at m 9)) (i64 65536)) (i64 divisor)))))))
+  (return 1))
+
+(defn ^I32 ht-origin-key [^Blob t ^I32 from ^I32 to]
+  (if (== (ht-is t from to 22) 1) (return 0))
+  (if (== (ht-is t from to 23) 1) (return 1))
+  (if (== (ht-is t from to 24) 1) (return 2))
+  (if (== (ht-is t from to 25) 1) (return 3))
+  (if (== (ht-is t from to 26) 1) (return 4))
+  (return -1))
+
+(defn ^:pub ^I32 ht-origin [^Blob t ^I32 from ^I32 to ^I32 w ^I32 h ^Cells context ^:mut ^Cells out]
+  (cells-drop out 0) (cells-push out (quot w 2)) (cells-push out (quot h 2)) (cells-push out 0)
+  (let [^Cells toks (new-cells) ^Cells spans (new-cells) ^Cells ctx (new-cells)
+        ^Cells prog (new-cells) ^Cells ops (new-cells) ^Cells stack (new-cells)
+        ^:mut ^I32 p 0 ^:mut ^I32 start -1 ^:mut ^I32 depth 0 ^:mut ^I32 ci 0]
+    (while (< ci (cells-len context)) (do (cells-push ctx (cells-at context ci)) (set ci (+ ci 1))))
+    (css-tokenize-range toks t from to)
+    (while (< p (cells-len toks))
+      (let [^I32 kind (cells-at toks p)]
+        (if (and (== depth 0) (or (== kind (ct-whitespace)) (== kind (ct-comment))))
+          (do (if (>= start 0) (do (cells-push spans start) (cells-push spans p) (set start -1))))
+          (do (if (< start 0) (set start p))
+              (if (== (ht-open kind) 1) (set depth (+ depth 1)))
+              (if (== kind (ct-rparen)) (set depth (- depth 1)))))
+        (set p (+ p 3))))
+    (if (>= start 0) (do (cells-push spans start) (cells-push spans p)))
+    (let [^I32 n (quot (cells-len spans) 2) ^:mut ^I32 x (quot w 2) ^:mut ^I32 y (quot h 2) ^:mut ^I32 z 0
+          ^:mut ^I32 i 0 ^:mut ^I32 swap 0]
+      (if (> n 0)
+        (let [^I32 first (cells-at spans 0) ^I32 at (cells-at toks (+ first 1))
+              ^I32 key (ht-origin-key t at (+ at (cells-at toks (+ first 2))))]
+          (if (or (== key 2) (== key 3)) (set swap 1))
+          (if (and (== key 4) (> n 1))
+            (let [^I32 second (cells-at spans 2) ^I32 at2 (cells-at toks (+ second 1))
+                  ^I32 key2 (ht-origin-key t at2 (+ at2 (cells-at toks (+ second 2))))]
+              (if (or (== key2 0) (== key2 1)) (set swap 1))))))
+      (while (and (< i n) (< i 3))
+        (let [^I32 f (cells-at spans (* i 2)) ^I32 e (cells-at spans (+ (* i 2) 1))
+              ^I32 at (cells-at toks (+ f 1)) ^I32 key (ht-origin-key t at (+ at (cells-at toks (+ f 2))))
+              ^:mut ^I32 axis i ^:mut ^I32 size w ^:mut ^I32 v 0]
+          (if (and (== swap 1) (< i 2)) (set axis (- 1 i))) (if (== axis 1) (set size h)) (if (== axis 2) (set size 0))
+          (if (>= key 0)
+            (do (if (or (== key 1) (== key 3)) (set v size))
+                (if (== key 4) (set v (quot size 2))))
+            (set v (ht-eval t toks f e 0 size ctx prog ops stack)))
+          (if (== v -2147483647) (return 0))
+          (if (== axis 0) (set x v) (if (== axis 1) (set y v) (set z v))) (set i (+ i 1))))
+      (cells-drop out 0) (cells-push out x) (cells-push out y) (cells-push out z)))
+  (return 1))

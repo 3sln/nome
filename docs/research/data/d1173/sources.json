@@ -1,0 +1,21 @@
+{
+  "baseline": "a49f182ba8e8822943cd3d4e48579cf14315726b",
+  "implementation_sha256": "ac715bb79ef990791e7896120621b1a3b9a97fdf330f73eda41866a423f9b51e",
+  "host_files": 45,
+  "host_sha256": "9d40006de93ca345f3200fb6e2dc2d0e53ae4094c368bb91692cf01bf58e295c",
+  "hosts_unchanged": true,
+  "drivers": {
+    "before": {
+      "driver-go": "49880126eeb85918ed092ddfd40b9dd0d3e4af412e4a8fd4c04bec473d0f2166",
+      "driver-rust": "8119e435efbfabf153d46c4d51d74fc181e66b1956dc4f620a2f6c0a7f1d774e",
+      "build/csbin/cs.dll": "7b1e042b4583a19a01ed89528ae4296cd11624403b594e6bdf3b760879d41fae",
+      "build/javabin/Render.class": "af4f15f4e0327748a7fe5df120f56400813bab4605821387c53e10d8bec3a605"
+    },
+    "after": {
+      "driver-go": "e5f09abb95e5c3f6950d0960f91b9e7636020dbf7cbbe7be56078880a9388f70",
+      "driver-rust": "9f588861ca2e101c0ffecc383a607ad3aa24d40576545689b6549e693dccb245",
+      "build/csbin/cs.dll": "cf3769a849efa3b650211196c4cd9bb19d5b28dc32e4e6a24c09d6959e343694",
+      "build/javabin/Render.class": "af4f15f4e0327748a7fe5df120f56400813bab4605821387c53e10d8bec3a605"
+    }
+  }
+}

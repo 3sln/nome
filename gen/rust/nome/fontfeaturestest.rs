@@ -326,3 +326,24 @@ fn test_feature_integers_use_css_math_rounding_and_range_checks() {
     crate::port::assert_eq(crate::port::cells_at(out, 1), 0, "computed negative math clamps");
     crate::port::assert_eq(read_features(&crate::port::text_blob("\"salt\" calc(1px)")[..], out), -1, "a length cannot be a feature integer");
 }
+pub(crate) fn sparse_style_active(slot: i32) -> i32 {
+    let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(rows, 0);
+    crate::port::cells_push(rows, slot);
+    crate::port::cells_push(rows, 0);
+    crate::port::cells_push(rows, 0);
+    crate::port::cells_push(rows, -1);
+    crate::port::cells_push(rows, 0);
+    crate::port::cells_push(rows, 1);
+    crate::port::cells_push(rows, -1156001);
+    return ff_style_active(rows);
+}
+#[test]
+fn test_unrelated_transform_slots_never_select_font_feature_plans() {
+    crate::port::assert_eq(sparse_style_active(136), 1, "kerning remains active");
+    crate::port::assert_eq(sparse_style_active(143), 1, "last font variant remains active");
+    crate::port::assert_eq(sparse_style_active(144), 1, "retain the pre-extension text path");
+    crate::port::assert_eq(sparse_style_active(145), 0, "transform does not change shaping");
+    crate::port::assert_eq(sparse_style_active(146), 0, "transform-origin does not change shaping");
+    crate::port::assert_eq(sparse_style_active(147), 0, "transform-box does not change shaping");
+}

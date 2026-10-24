@@ -371,6 +371,11 @@ func PoContainer(parents *port.Cells, posn *port.Cells, box int32) int32 {
 	if box >= port.CellsLen(parents) {
 		return -1
 	}
+	if box < port.CellsLen(posn) {
+		if port.CellsAt(posn, box) < -1 {
+			return -2 - port.CellsAt(posn, box)
+		}
+	}
 	var at int32 = port.CellsAt(parents, box)
 	for at >= 0 {
 		if poIsPositioned(posn, at) == 1 {

@@ -4181,6 +4181,8 @@ public static class Round {
                 dy += RdRelAt(rel, b, RdRelY());
                 if (RdRelAt(rel, b, RdRelStops()) == 1) {
                     b = -1;
+                } else if (RdRelAt(rel, b, RdRelStops()) < -1) {
+                    b = -2 - RdRelAt(rel, b, RdRelStops());
                 } else if (b < np) {
                     b = nome.Port.CellsAt(parents, b);
                 } else {

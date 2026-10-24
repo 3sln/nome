@@ -1,0 +1,434 @@
+{
+  "go": {
+    "before": [
+      {
+        "cpu": 1.2980580000000108,
+        "wall": 1.1535111251287162,
+        "output": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.1491 docs/wall-s 87.0 pages/wall-s 93.1"
+      },
+      {
+        "cpu": 1.490489000000009,
+        "wall": 1.384045667015016,
+        "output": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.3793 docs/wall-s 72.5 pages/wall-s 77.6"
+      },
+      {
+        "cpu": 1.3191709999999972,
+        "wall": 1.1685789998155087,
+        "output": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.1642 docs/wall-s 85.9 pages/wall-s 91.9"
+      },
+      {
+        "cpu": 1.4297489999999886,
+        "wall": 1.3194166249595582,
+        "output": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.3144 docs/wall-s 76.1 pages/wall-s 81.4"
+      },
+      {
+        "cpu": 1.4101330000000143,
+        "wall": 1.3144805419724435,
+        "output": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.3098 docs/wall-s 76.3 pages/wall-s 81.7"
+      },
+      {
+        "cpu": 1.416366000000009,
+        "wall": 1.240792749915272,
+        "output": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.2359 docs/wall-s 80.9 pages/wall-s 86.6"
+      },
+      {
+        "cpu": 1.3041290000000094,
+        "wall": 1.1620190830435604,
+        "output": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.1574 docs/wall-s 86.4 pages/wall-s 92.4"
+      },
+      {
+        "cpu": 1.3563790000000138,
+        "wall": 1.1885520000942051,
+        "output": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.1824 docs/wall-s 84.6 pages/wall-s 90.5"
+      },
+      {
+        "cpu": 1.3073229999999878,
+        "wall": 1.1589061669074,
+        "output": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.1544 docs/wall-s 86.6 pages/wall-s 92.7"
+      },
+      {
+        "cpu": 1.2943460000000027,
+        "wall": 1.1503894589841366,
+        "output": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.1455 docs/wall-s 87.3 pages/wall-s 93.4"
+      },
+      {
+        "cpu": 1.2893260000000017,
+        "wall": 1.150447125080973,
+        "output": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.1459 docs/wall-s 87.3 pages/wall-s 93.4"
+      },
+      {
+        "cpu": 1.325810999999991,
+        "wall": 1.1710055000148714,
+        "output": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.1661 docs/wall-s 85.8 pages/wall-s 91.8"
+      },
+      {
+        "cpu": 1.3258569999999885,
+        "wall": 1.255467209033668,
+        "output": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.2508 docs/wall-s 80.0 pages/wall-s 85.5"
+      },
+      {
+        "cpu": 1.3531289999999956,
+        "wall": 1.1899288748390973,
+        "output": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.1835 docs/wall-s 84.5 pages/wall-s 90.4"
+      },
+      {
+        "cpu": 1.289217000000006,
+        "wall": 1.1493575838394463,
+        "output": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.1453 docs/wall-s 87.3 pages/wall-s 93.4"
+      },
+      {
+        "cpu": 1.2981529999999815,
+        "wall": 1.1584878340363503,
+        "output": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.1531 docs/wall-s 86.7 pages/wall-s 92.8"
+      },
+      {
+        "cpu": 1.2950609999999987,
+        "wall": 1.1583432501647621,
+        "output": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.1539 docs/wall-s 86.7 pages/wall-s 92.7"
+      },
+      {
+        "cpu": 1.28391400000001,
+        "wall": 1.1488044578582048,
+        "output": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.1437 docs/wall-s 87.4 pages/wall-s 93.6"
+      },
+      {
+        "cpu": 1.3157109999999932,
+        "wall": 1.1676475841086358,
+        "output": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.1631 docs/wall-s 86.0 pages/wall-s 92.0"
+      },
+      {
+        "cpu": 1.290527000000024,
+        "wall": 1.1482954579405487,
+        "output": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.1431 docs/wall-s 87.5 pages/wall-s 93.6"
+      },
+      {
+        "cpu": 1.285972000000033,
+        "wall": 1.1427883328869939,
+        "output": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.1382 docs/wall-s 87.9 pages/wall-s 94.0"
+      }
+    ],
+    "after": [
+      {
+        "cpu": 1.6464530000000002,
+        "wall": 1.7591113329399377,
+        "output": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.7539 docs/wall-s 57.0 pages/wall-s 61.0"
+      },
+      {
+        "cpu": 1.814042999999991,
+        "wall": 2.056720665888861,
+        "output": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 2.0519 docs/wall-s 48.7 pages/wall-s 52.1"
+      },
+      {
+        "cpu": 1.363280000000012,
+        "wall": 1.1958467077929527,
+        "output": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.1915 docs/wall-s 83.9 pages/wall-s 89.8"
+      },
+      {
+        "cpu": 1.310253000000011,
+        "wall": 1.1637542080134153,
+        "output": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.1591 docs/wall-s 86.3 pages/wall-s 92.3"
+      },
+      {
+        "cpu": 1.334041,
+        "wall": 1.22504537506029,
+        "output": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.2200 docs/wall-s 82.0 pages/wall-s 87.7"
+      },
+      {
+        "cpu": 1.3095569999999936,
+        "wall": 1.185415665851906,
+        "output": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.1806 docs/wall-s 84.7 pages/wall-s 90.6"
+      },
+      {
+        "cpu": 1.2706489999999944,
+        "wall": 1.1354700829833746,
+        "output": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.1307 docs/wall-s 88.4 pages/wall-s 94.6"
+      },
+      {
+        "cpu": 1.3114579999999938,
+        "wall": 1.1660177090670913,
+        "output": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.1610 docs/wall-s 86.1 pages/wall-s 92.2"
+      },
+      {
+        "cpu": 1.3165880000000163,
+        "wall": 1.1705464590340853,
+        "output": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.1654 docs/wall-s 85.8 pages/wall-s 91.8"
+      },
+      {
+        "cpu": 1.3015260000000177,
+        "wall": 1.1516339159570634,
+        "output": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.1468 docs/wall-s 87.2 pages/wall-s 93.3"
+      },
+      {
+        "cpu": 1.3030789999999879,
+        "wall": 1.156377041945234,
+        "output": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.1516 docs/wall-s 86.8 pages/wall-s 92.9"
+      },
+      {
+        "cpu": 1.2839019999999852,
+        "wall": 1.145370125072077,
+        "output": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.1417 docs/wall-s 87.6 pages/wall-s 93.7"
+      },
+      {
+        "cpu": 1.289936000000015,
+        "wall": 1.1514246249571443,
+        "output": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.1465 docs/wall-s 87.2 pages/wall-s 93.3"
+      },
+      {
+        "cpu": 1.323820999999997,
+        "wall": 1.1697414999362081,
+        "output": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.1656 docs/wall-s 85.8 pages/wall-s 91.8"
+      },
+      {
+        "cpu": 1.5036969999999954,
+        "wall": 1.3355083330534399,
+        "output": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.3308 docs/wall-s 75.1 pages/wall-s 80.4"
+      },
+      {
+        "cpu": 1.344070000000011,
+        "wall": 1.1885995001066476,
+        "output": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.1832 docs/wall-s 84.5 pages/wall-s 90.4"
+      },
+      {
+        "cpu": 1.3100999999999932,
+        "wall": 1.1647477499209344,
+        "output": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.1593 docs/wall-s 86.3 pages/wall-s 92.3"
+      },
+      {
+        "cpu": 1.3207700000000013,
+        "wall": 1.173741415841505,
+        "output": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.1691 docs/wall-s 85.5 pages/wall-s 91.5"
+      },
+      {
+        "cpu": 1.2993869999999923,
+        "wall": 1.1613712920807302,
+        "output": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.1561 docs/wall-s 86.5 pages/wall-s 92.6"
+      },
+      {
+        "cpu": 1.2875680000000038,
+        "wall": 1.1516309170983732,
+        "output": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.1471 docs/wall-s 87.2 pages/wall-s 93.3"
+      },
+      {
+        "cpu": 1.271136999999987,
+        "wall": 1.1385845409240574,
+        "output": "go-oneprocess docs 100 pages 107 bytes 2210652 wall-s 1.1331 docs/wall-s 88.3 pages/wall-s 94.4"
+      }
+    ]
+  },
+  "rust": {
+    "before": [
+      {
+        "cpu": 0.6961469999999972,
+        "wall": 0.8748235411476344,
+        "output": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.6928 docs/cpu-s 144.4 pages/cpu-s 154.5"
+      },
+      {
+        "cpu": 0.6707349999999979,
+        "wall": 0.6965691670775414,
+        "output": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.6683 docs/cpu-s 149.6 pages/cpu-s 160.1"
+      },
+      {
+        "cpu": 0.6552889999999874,
+        "wall": 0.6605823328718543,
+        "output": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.6533 docs/cpu-s 153.1 pages/cpu-s 163.8"
+      },
+      {
+        "cpu": 0.6452189999999867,
+        "wall": 0.6498558330349624,
+        "output": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.6432 docs/cpu-s 155.5 pages/cpu-s 166.4"
+      },
+      {
+        "cpu": 0.6455630000000028,
+        "wall": 0.6490859168116003,
+        "output": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.6420 docs/cpu-s 155.8 pages/cpu-s 166.7"
+      },
+      {
+        "cpu": 0.639340999999999,
+        "wall": 0.6434284159913659,
+        "output": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.6376 docs/cpu-s 156.8 pages/cpu-s 167.8"
+      },
+      {
+        "cpu": 0.6472219999999993,
+        "wall": 0.6529214158654213,
+        "output": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.6454 docs/cpu-s 155.0 pages/cpu-s 165.8"
+      },
+      {
+        "cpu": 0.6642249999999983,
+        "wall": 0.6667842909228057,
+        "output": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.6612 docs/cpu-s 151.3 pages/cpu-s 161.8"
+      },
+      {
+        "cpu": 0.636234000000008,
+        "wall": 0.6395991249009967,
+        "output": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.6344 docs/cpu-s 157.6 pages/cpu-s 168.7"
+      },
+      {
+        "cpu": 0.6449440000000086,
+        "wall": 0.6496560839004815,
+        "output": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.6431 docs/cpu-s 155.5 pages/cpu-s 166.4"
+      },
+      {
+        "cpu": 0.6397849999999909,
+        "wall": 0.6440522090997547,
+        "output": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.6381 docs/cpu-s 156.7 pages/cpu-s 167.7"
+      },
+      {
+        "cpu": 0.6557480000000275,
+        "wall": 0.6592764579690993,
+        "output": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.6526 docs/cpu-s 153.2 pages/cpu-s 164.0"
+      },
+      {
+        "cpu": 0.642657999999992,
+        "wall": 0.6481351661495864,
+        "output": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.6405 docs/cpu-s 156.1 pages/cpu-s 167.0"
+      },
+      {
+        "cpu": 0.65714299999998,
+        "wall": 0.6637800000607967,
+        "output": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.6553 docs/cpu-s 152.6 pages/cpu-s 163.3"
+      },
+      {
+        "cpu": 0.6704309999999953,
+        "wall": 0.6834613750688732,
+        "output": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.6679 docs/cpu-s 149.7 pages/cpu-s 160.2"
+      },
+      {
+        "cpu": 0.6372659999999861,
+        "wall": 0.6413624580018222,
+        "output": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.6352 docs/cpu-s 157.4 pages/cpu-s 168.5"
+      },
+      {
+        "cpu": 0.6508790000000086,
+        "wall": 0.6555329170078039,
+        "output": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.6468 docs/cpu-s 154.6 pages/cpu-s 165.4"
+      },
+      {
+        "cpu": 0.6424669999999928,
+        "wall": 0.6495823750738055,
+        "output": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.6405 docs/cpu-s 156.1 pages/cpu-s 167.1"
+      },
+      {
+        "cpu": 0.6517070000000054,
+        "wall": 0.6550377910025418,
+        "output": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.6482 docs/cpu-s 154.3 pages/cpu-s 165.1"
+      },
+      {
+        "cpu": 0.6397989999999805,
+        "wall": 0.6433765420224518,
+        "output": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.6378 docs/cpu-s 156.8 pages/cpu-s 167.8"
+      },
+      {
+        "cpu": 0.6535780000000209,
+        "wall": 0.6592807089909911,
+        "output": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.6517 docs/cpu-s 153.4 pages/cpu-s 164.2"
+      }
+    ],
+    "after": [
+      {
+        "cpu": 0.7030530000000157,
+        "wall": 0.9422559998929501,
+        "output": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.7011 docs/cpu-s 142.6 pages/cpu-s 152.6"
+      },
+      {
+        "cpu": 0.6551980000000004,
+        "wall": 0.6659380840137601,
+        "output": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.6537 docs/cpu-s 153.0 pages/cpu-s 163.7"
+      },
+      {
+        "cpu": 0.6450059999999924,
+        "wall": 0.6481108330190182,
+        "output": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.6423 docs/cpu-s 155.7 pages/cpu-s 166.6"
+      },
+      {
+        "cpu": 0.647525000000015,
+        "wall": 0.6532634999603033,
+        "output": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.6446 docs/cpu-s 155.1 pages/cpu-s 166.0"
+      },
+      {
+        "cpu": 0.6425589999999897,
+        "wall": 0.6473513750825077,
+        "output": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.6399 docs/cpu-s 156.3 pages/cpu-s 167.2"
+      },
+      {
+        "cpu": 0.6355529999999998,
+        "wall": 0.6390066659078002,
+        "output": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.6337 docs/cpu-s 157.8 pages/cpu-s 168.9"
+      },
+      {
+        "cpu": 0.648211000000007,
+        "wall": 0.6513168339151889,
+        "output": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.6450 docs/cpu-s 155.0 pages/cpu-s 165.9"
+      },
+      {
+        "cpu": 0.6523679999999876,
+        "wall": 0.6581661670934409,
+        "output": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.6504 docs/cpu-s 153.8 pages/cpu-s 164.5"
+      },
+      {
+        "cpu": 0.6376969999999824,
+        "wall": 0.6438460410572588,
+        "output": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.6361 docs/cpu-s 157.2 pages/cpu-s 168.2"
+      },
+      {
+        "cpu": 0.6448139999999931,
+        "wall": 0.648360125022009,
+        "output": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.6425 docs/cpu-s 155.6 pages/cpu-s 166.5"
+      },
+      {
+        "cpu": 0.6424820000000189,
+        "wall": 0.6463666250929236,
+        "output": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.6405 docs/cpu-s 156.1 pages/cpu-s 167.1"
+      },
+      {
+        "cpu": 0.6346870000000102,
+        "wall": 0.6395458329934627,
+        "output": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.6327 docs/cpu-s 158.1 pages/cpu-s 169.1"
+      },
+      {
+        "cpu": 0.6338619999999935,
+        "wall": 0.6399840828962624,
+        "output": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.6318 docs/cpu-s 158.3 pages/cpu-s 169.4"
+      },
+      {
+        "cpu": 0.6468030000000038,
+        "wall": 0.6517253750935197,
+        "output": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.6447 docs/cpu-s 155.1 pages/cpu-s 166.0"
+      },
+      {
+        "cpu": 0.6646820000000044,
+        "wall": 0.66854616580531,
+        "output": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.6617 docs/cpu-s 151.1 pages/cpu-s 161.7"
+      },
+      {
+        "cpu": 0.6479059999999919,
+        "wall": 0.6554688750766218,
+        "output": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.6456 docs/cpu-s 154.9 pages/cpu-s 165.7"
+      },
+      {
+        "cpu": 0.6298779999999837,
+        "wall": 0.6332967919297516,
+        "output": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.6278 docs/cpu-s 159.3 pages/cpu-s 170.4"
+      },
+      {
+        "cpu": 0.6412870000000073,
+        "wall": 0.6456289999186993,
+        "output": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.6391 docs/cpu-s 156.5 pages/cpu-s 167.4"
+      },
+      {
+        "cpu": 0.6334660000000021,
+        "wall": 0.63694675010629,
+        "output": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.6312 docs/cpu-s 158.4 pages/cpu-s 169.5"
+      },
+      {
+        "cpu": 0.6282399999999893,
+        "wall": 0.6319714998826385,
+        "output": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.6264 docs/cpu-s 159.6 pages/cpu-s 170.8"
+      },
+      {
+        "cpu": 0.6377799999999905,
+        "wall": 0.641580207971856,
+        "output": "rust-oneprocess docs 100 pages 107 bytes 2210652 cpu-s 0.6361 docs/cpu-s 157.2 pages/cpu-s 168.2"
+      }
+    ]
+  }
+}

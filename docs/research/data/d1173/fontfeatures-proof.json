@@ -1,0 +1,48 @@
+{
+  "pdf_sha256": {
+    "go": "57a27ac6b184de9aa153d5b986b954a4317802c626046dc748a55ab0c6bef592",
+    "rust": "57a27ac6b184de9aa153d5b986b954a4317802c626046dc748a55ab0c6bef592",
+    "java": "57a27ac6b184de9aa153d5b986b954a4317802c626046dc748a55ab0c6bef592",
+    "csharp": "57a27ac6b184de9aa153d5b986b954a4317802c626046dc748a55ab0c6bef592"
+  },
+  "source_pdf_sha256": {
+    "go": "f0abde856e9dd1d5ac42f823ba448bac34ce5b385c485c38eeb792f2c30067f3",
+    "rust": "f0abde856e9dd1d5ac42f823ba448bac34ce5b385c485c38eeb792f2c30067f3",
+    "java": "f0abde856e9dd1d5ac42f823ba448bac34ce5b385c485c38eeb792f2c30067f3",
+    "csharp": "f0abde856e9dd1d5ac42f823ba448bac34ce5b385c485c38eeb792f2c30067f3"
+  },
+  "source_words": [
+    "Invoice",
+    "office",
+    "stra\u00dfe",
+    "st",
+    "&",
+    "qu",
+    "@"
+  ],
+  "columns_right_pt": {
+    "hours": [
+      223.757812,
+      223.757812,
+      223.757812
+    ],
+    "rate": [
+      308.367188,
+      308.367188,
+      308.367188
+    ],
+    "amount": [
+      420.0,
+      420.0,
+      420.0,
+      420.0
+    ]
+  },
+  "words": 81,
+  "pages": 1,
+  "max_x_pt": 0.029647999999951935,
+  "max_y_pt": 0.2929680000000019,
+  "max_x_limit_pt": 0.3,
+  "max_y_limit_pt": 0.6,
+  "qpdf": true
+}

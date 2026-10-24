@@ -318,6 +318,7 @@ public final class Projloop {
         nome.Port.Cells rel = nome.Port.newCells();
         nome.Port.Cells relpct = nome.Port.newCells();
         Layoutfill.loPositionedRows(boxes, t, rows, lens, wmd, fixed, abs, posn, rel, relpct);
+        Transformlayout.tlPosition(boxes, kids, nodes, t, rows, fixed, abs, posn, rel);
         if ((nome.Port.cellsLen(fixed) > 0) || (nome.Port.cellsLen(abs) > 0)) {
             nome.Port.Cells oof = nome.Port.newCells();
             nome.Port.Cells oftok = nome.Port.newCells();

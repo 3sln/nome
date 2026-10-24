@@ -399,7 +399,7 @@ public static class Fontfeatures {
         int count = nome.Port.CellsAt(rows, n - 2);
         int i = 0;
         while (i < count) {
-            if (nome.Port.CellsAt(rows, at + 1) >= 136) {
+            if ((nome.Port.CellsAt(rows, at + 1) >= 136) && (nome.Port.CellsAt(rows, at + 1) < Usedtext.UsTransform())) {
                 return 1;
             }
             at += 5;

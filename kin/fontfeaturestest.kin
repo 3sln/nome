@@ -5,7 +5,7 @@
             [nome.port :refer [cells-len cells-at cells-push cells-set]]
             [nome.csstokens :refer [css-tokenize]]
             [nome.featuretags :refer [ft-read]]
-            [nome.fontfeatures :refer [ff-default ff-default-script ff-set ff-apply ff-face-index ff-face-apply ff-face-active ff-canonical]]
+            [nome.fontfeatures :refer [ff-style-active ff-default ff-default-script ff-set ff-apply ff-face-index ff-face-apply ff-face-active ff-canonical]]
             [nome.shape :refer [sh-feature-value sh-default-features sh-legacy-value sh-tag-arab]]
             [nome.cssshape :refer [cs-size]]
             [nome.para :refer [pa-run-source-v]]
@@ -204,3 +204,16 @@
     (read-features (text-blob "\"salt\" calc(-1)") out)
     (assert-eq (cells-at out 1) 0 "computed negative math clamps")
     (assert-eq (read-features (text-blob "\"salt\" calc(1px)") out) -1 "a length cannot be a feature integer")))
+
+(defn ^I32 sparse-style-active [^I32 slot]
+  (let [^Cells rows (new-cells)]
+    (cells-push rows 0) (cells-push rows slot) (cells-push rows 0) (cells-push rows 0) (cells-push rows -1)
+    (cells-push rows 0) (cells-push rows 1) (cells-push rows -1156001)
+    (return (ff-style-active rows))))
+(deftest test-unrelated-transform-slots-never-select-font-feature-plans
+  (assert-eq (sparse-style-active 136) 1 "kerning remains active")
+  (assert-eq (sparse-style-active 143) 1 "last font variant remains active")
+  (assert-eq (sparse-style-active 144) 1 "retain the pre-extension text path")
+  (assert-eq (sparse-style-active 145) 0 "transform does not change shaping")
+  (assert-eq (sparse-style-active 146) 0 "transform-origin does not change shaping")
+  (assert-eq (sparse-style-active 147) 0 "transform-box does not change shaping"))

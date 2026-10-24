@@ -27,6 +27,7 @@ import (
 	"nome/settle"
 	"nome/tablelayout"
 	"nome/textpass"
+	"nome/transformlayout"
 )
 
 func PjInfoPages() int32 {
@@ -351,6 +352,7 @@ func PjProject(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 	var rel *port.Cells = port.NewCells()
 	var relpct *port.Cells = port.NewCells()
 	layoutfill.LoPositionedRows(boxes, t, rows, lens, wmd, fixed, abs, posn, rel, relpct)
+	transformlayout.TlPosition(boxes, kids, nodes, t, rows, fixed, abs, posn, rel)
 	if (port.CellsLen(fixed) > 0) || (port.CellsLen(abs) > 0) {
 		var oof *port.Cells = port.NewCells()
 		var oftok *port.Cells = port.NewCells()

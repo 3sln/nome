@@ -715,3 +715,26 @@ Four-host vector proofs additionally cover axis coercion, containing-block
 exemptions, and both pages of rounded slice/clone containers. Original crop
 and sample-prediction failures are retained, with no threshold increase.
 See [overflow evidence](css-overflow.md).
+
+## D1173: HTML transforms on a dispatch approval report
+
+The corpus now has **58 passing documents**. All 57 prior contracts,
+thresholds, primary reference records and measured result records remain
+unchanged; the complete manual-reference file is unchanged too.
+
+`report-transformed-dispatch` uses a translated routing panel, a rotated
+approval stamp, a scaled content-box panel and a matrix-skewed vector mark.
+Chrome 156.0.8078.48 supplies its appended reference; the existing corpus
+retains its original browser pins. It passes the default raster limits with
+one page, 28 exact words, MAE 0.00251 and ink difference 0.0816. The frozen
+D1172 driver fails the same contract (MAE 0.01672, ink 0.5554, text 0.0545).
+No acceptance allowance is added.
+
+Thirty matrix/origin probes, containing-block geometry, clipping/opacity RGB
+samples, transformed SVG/image/inline-block/table content and the explicit
+monolithic-pagination policy have supplementary browser records in
+`test/acceptance/transforminput/reference.json`. The four-host proof retains
+native text/vector output, one original raster image in the object sheet,
+unchanged logical tagged ownership and byte-identical inactive tagged output
+against the frozen baseline. See `css-transforms.md` and `data/d1173/` for
+original RED observations, arithmetic, gates, mutations and measurements.

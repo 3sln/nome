@@ -10,7 +10,7 @@
             [nome.test :refer [deftest assert-eq assert-that new-cells]]
             [nome.port :refer [cells-push cells-len cells-at cells-drop
                                cells-set]]
-            [nome.dlbuild :refer [db-page db-resolved-edges db-dark bg-stride bg-none bg-space
+            [nome.dlbuild :refer [db-restore-effects db-page db-resolved-edges db-dark bg-stride bg-none bg-space
                                   bg-colour bs-stride bs-side-stride
                                   bs-width bs-style bs-space bs-colour
                                   bs-paints bs-runs tx-stride tx-runs-at tx-lines
@@ -19,7 +19,7 @@
                                   bi-stride bi-id bi-at dk-solid dk-dotted
                                   dk-dashed dk-wavy dk-beneath
                                   dk-through]]
-            [nome.displaylist :refer [dl-walkable dl-count dl-op dl-fill
+            [nome.displaylist :refer [dl-clips dl-put-clip dl-put-transform dl-untransform dl-walkable dl-count dl-op dl-fill
                                       dl-group dl-ungroup dl-group-alpha
                                       dl-clip-push dl-clip-pop
                                       dl-clip-path-at
@@ -35,6 +35,7 @@
                                       dl-tile-y dl-tile-w dl-tile-h
                                       dl-tile-tw dl-tile-th dl-tile-sx
                                       dl-tile-sy dl-tile-ox dl-tile-oy]]
+            [nome.transform :refer [tf-identity]]
             [nome.paint :refer [pa-bg-color pa-border pa-bg-image
                                 pa-content pa-group-begin pa-group-end
                                 pa-group-marks]]
@@ -50,7 +51,7 @@
             [nome.round :refer [rd-fp-stride]]
             [nome.wm :refer [wm-horizontal-tb wm-vertical-rl]]
             [kin.lang :refer [defn return let set while if comment do
-                              + - * < > <= >= == != quot]]))
+                              + - * < > <= >= == != quot rem]]))
 
 ;; THE FIXTURES ARE ARENAS AND NOT A DOCUMENT, which is the point of testing the
 ;; JOIN: a real projection would exercise layout again and tell us nothing new
@@ -1633,3 +1634,28 @@
     (let [^I32 repeat-path (dl-fill-path-at tape 0)]
     (assert-eq (cells-at tape (+ repeat-path 2)) 128 "revisiting a page is deterministic"))
     (assert-eq (cells-at colours 4) 0 "paint never changes shared inputs")))
+
+(deftest test-effect-scopes-restore-their-own-type-in-reverse-order
+  (let [^:mut ^I32 pattern 0]
+    (while (< pattern 8)
+      (let [^Cells scopes (new-cells) ^Cells tape (new-cells) ^Cells matrix (new-cells) ^Cells path (new-cells)
+            ^:mut ^I32 bits pattern ^:mut ^I32 i 0]
+        (tf-identity matrix)
+        (cells-push path 1) (cells-push path 4)
+        (cells-push path 0) (cells-push path 0) (cells-push path 64) (cells-push path 0)
+        (cells-push path 64) (cells-push path 64) (cells-push path 0) (cells-push path 64)
+        (while (< i 3)
+          (let [^I32 kind (rem bits 2)]
+            (cells-push scopes kind)
+            (if (== kind 1) (dl-put-transform tape matrix) (dl-put-clip tape 0 path))
+            (set bits (quot bits 2)) (set i (+ i 1))))
+        (let [^I32 begin (cells-len tape) ^:mut ^I32 cursor 0 ^:mut ^I32 reverse 2]
+          (assert-eq (db-restore-effects scopes 3 tape) 3 "restore all saved effects")
+          (assert-eq (dl-clips tape) 0 "clip depth remains balanced in every mixed nesting")
+          (set cursor begin)
+          (while (>= reverse 0)
+            (do (if (== (cells-at scopes reverse) 1)
+                  (assert-eq (dl-op tape cursor) (dl-untransform) "transform restores a transform")
+                  (assert-eq (dl-op tape cursor) (dl-clip-pop) "clip restores a clip"))
+                (set cursor (dl-next tape cursor)) (set reverse (- reverse 1)))))
+        (set pattern (+ pattern 1))))))

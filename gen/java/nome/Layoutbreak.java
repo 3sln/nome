@@ -19,6 +19,22 @@ public final class Layoutbreak {
         }
         return Breaks.bkValueSpan(t, nome.Port.cellsAt(rows, row), nome.Port.cellsAt(rows, row) + nome.Port.cellsAt(rows, row + 1));
     }
+    public static int lbMonolith(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, int b) {
+        int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
+        int slot = Usedtext.usHeight();
+        if (el < 0) {
+            return -1173002;
+        }
+        if (Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkElement()) {
+            if (Usedtext.utWritingMode(t, rows, el) > Wm.wmHorizontalTb()) {
+                slot = Usedtext.usWidth();
+            }
+            if ((Usedtext.utBlank(t, rows, el, slot) == 1) || (Usedtext.utWord(t, rows, el, slot, Kwtable.kwtLayoutWord()) == 0)) {
+                return -1173002;
+            }
+        }
+        return -1173001;
+    }
     public static int lbFill(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells out) {
         nome.Port.cellsDrop(out, 0);
         nome.Port.Cells parents = nome.Port.newCells();
@@ -29,7 +45,11 @@ public final class Layoutbreak {
             if ((el >= 0) && (Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkElement())) {
                 nome.Port.cellsPush(out, lbValue(t, rows, el, Usedtext.usBreakBefore()));
                 nome.Port.cellsPush(out, lbValue(t, rows, el, Usedtext.usBreakAfter()));
-                nome.Port.cellsPush(out, lbValue(t, rows, el, Usedtext.usBreakInside()));
+                if (Htmltransform.htActive(boxes, nodes, t, rows, b) == 1) {
+                    nome.Port.cellsPush(out, lbMonolith(boxes, nodes, t, rows, b));
+                } else {
+                    nome.Port.cellsPush(out, lbValue(t, rows, el, Usedtext.usBreakInside()));
+                }
                 nome.Port.cellsPush(out, lbCount(t, rows, el, Usedtext.usOrphans()));
                 nome.Port.cellsPush(out, lbCount(t, rows, el, Usedtext.usWidows()));
                 nome.Port.cellsPush(out, Usedtext.utBoxDecorationBreak(t, rows, el));
@@ -53,6 +73,23 @@ public final class Layoutbreak {
                 nome.Port.cellsPush(out, Breaks.bkSlice());
             }
             b += 1;
+        }
+        if (Htmltransform.htAny(t, rows) == 1) {
+            b = 0;
+            while (b < Boxtree.bxCount(boxes)) {
+                int ancestor = nome.Port.cellsAt(parents, b);
+                int depth = 0;
+                while ((ancestor >= 0) && (depth < Boxtree.bxCount(boxes))) {
+                    if (Htmltransform.htActive(boxes, nodes, t, rows, ancestor) == 1) {
+                        nome.Port.cellsSet(out, (b * 6) + 2, lbMonolith(boxes, nodes, t, rows, b));
+                        ancestor = -1;
+                    } else {
+                        ancestor = nome.Port.cellsAt(parents, ancestor);
+                        depth += 1;
+                    }
+                }
+                b += 1;
+            }
         }
         return Boxtree.bxCount(boxes);
     }

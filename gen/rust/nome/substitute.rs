@@ -547,6 +547,9 @@ pub(crate) fn su_extra_default(v: &mut Vec<u8>, field: i32) -> i32 {
     if field < 3 {
         return 0;
     }
+    if field >= 12 {
+        return 0;
+    }
     let n: i32 = (v).len() as i32;
     if n == 0 {
         return 1;

@@ -1689,6 +1689,9 @@ public static class Blocklayout {
         if (left <= 0) {
             return 0;
         }
+        if (BlBreakAt(brk, kid, BlInside()) <= -1173001) {
+            return 0;
+        }
         if (Breaks.BkAvoids(BlBreakAt(brk, kid, BlInside()), kind) == 1) {
             return 0;
         }
@@ -4441,6 +4444,13 @@ public static class Blocklayout {
         return tableFragment;
     }
     public static int BlLayout(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int box, int avail, int room, int upto, int kind, int mode, int dir) {
+        int usedRoom = room;
+        if (BlBreakAt(brk, box, BlInside()) <= -1173001) {
+            usedRoom = Lu.LuNone();
+        }
+        return BlLayoutBody(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, usedRoom, upto, kind, mode, dir);
+    }
+    public static int BlLayoutBody(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int box, int avail, int room, int upto, int kind, int mode, int dir) {
         if (Boxtree.BxAt(boxes, box, Boxtree.BfInner()) == Display.ItTable()) {
             if (Tabledata.TdBase(model, box) >= 0) {
                 return BlTable(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, mode, dir);
@@ -4883,6 +4893,12 @@ public static class Blocklayout {
                         paralines = rtotal - rstart;
                     }
                 }
+            }
+        }
+        if (BlBreakAt(brk, box, BlInside()) == -1173002) {
+            if (BlLineCount(lines, box) > 0) {
+                parafrom = 0;
+                paralines = BlLineCount(lines, box);
             }
         }
         if (BlLineCount(lines, box) > 0) {

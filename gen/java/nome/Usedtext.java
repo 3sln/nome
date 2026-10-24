@@ -416,8 +416,17 @@ public final class Usedtext {
     public static int usTextOverflow() {
         return 144;
     }
+    public static int usTransform() {
+        return 145;
+    }
+    public static int usTransformOrigin() {
+        return 146;
+    }
+    public static int usTransformBox() {
+        return 147;
+    }
     public static int utExtraCount() {
-        return 12;
+        return 15;
     }
     public static int utExtraProp(int field) {
         if (field == 0) {
@@ -453,7 +462,16 @@ public final class Usedtext {
         if (field == 10) {
             return Props.propFontVariantAlternates();
         }
-        return Props.propTextOverflow();
+        if (field == 11) {
+            return Props.propTextOverflow();
+        }
+        if (field == 12) {
+            return Props.propTransform();
+        }
+        if (field == 13) {
+            return Props.propTransformOrigin();
+        }
+        return Props.propTransformBox();
     }
     public static int utExtraField(int prop) {
         if (prop == Props.propWordBreak()) {
@@ -491,6 +509,15 @@ public final class Usedtext {
         }
         if (prop == Props.propTextOverflow()) {
             return 11;
+        }
+        if (prop == Props.propTransform()) {
+            return 12;
+        }
+        if (prop == Props.propTransformOrigin()) {
+            return 13;
+        }
+        if (prop == Props.propTransformBox()) {
+            return 14;
         }
         return -1;
     }

@@ -1,0 +1,15 @@
+{
+  "commit": "a49f182ba8e8822943cd3d4e48579cf14315726b",
+  "html_inputs": 462,
+  "small_inputs": 200,
+  "svg_variants": 100,
+  "books": [
+    3,
+    6,
+    12,
+    24,
+    48,
+    96,
+    192
+  ]
+}

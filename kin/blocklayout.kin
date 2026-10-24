@@ -2009,6 +2009,7 @@
     (return 0))
   (if (<= left 0)
     (return 0))
+  (if (<= (bl-break-at brk kid (bl-inside)) -1173001) (return 0))
   (if (== (bk-avoids (bl-break-at brk kid (bl-inside)) kind) 1)
     (return 0))
   (return 1))
@@ -4839,7 +4840,22 @@
                             (fr-no-baseline) (fr-no-baseline) outgoing)]
         (br-set results table-fragment 0 0 0) (return table-fragment))))))
 
+(declarefn bl-layout-body)
 (defn ^:pub ^I32 bl-layout [^:mut ^Cells frags ^:mut ^Cells links
+                            ^:mut ^Cells results ^:mut ^Cells struts
+                            ^:mut ^Cells kidbuf
+                            ^Cells boxes ^Cells kids ^Cells facts
+                            ^:mut ^Cells cands
+                            ^Cells model ^:mut ^Cells flts ^Cells brk ^Cells lines
+                            ^:mut ^Cells tokens ^Cells intr ^Cells heights
+                            ^I32 box ^I32 avail ^I32 room
+                            ^I32 upto ^I32 kind ^I32 mode ^I32 dir]
+  (let [^:mut ^I32 used-room room]
+    (if (<= (bl-break-at brk box (bl-inside)) -1173001) (set used-room (lu-none)))
+    (return (bl-layout-body frags links results struts kidbuf boxes kids facts cands
+                            model flts brk lines tokens intr heights box avail used-room upto kind mode dir))))
+
+(defn ^:pub ^I32 bl-layout-body [^:mut ^Cells frags ^:mut ^Cells links
                             ^:mut ^Cells results ^:mut ^Cells struts
                             ^:mut ^Cells kidbuf
                             ^Cells boxes ^Cells kids ^Cells facts
@@ -5714,6 +5730,12 @@
             (if (< rstart rtotal)
               (do (set parafrom rstart)
                   (set paralines (- rtotal rstart))))))))
+    ;; D1173: a kept monolith measures its actual lines. The unbounded
+    ;; measure model may have had border-box edges subtracted after the
+    ;; paragraph wrote its measured auto height; it is not a line count.
+    (if (== (bl-break-at brk box (bl-inside)) -1173002)
+      (if (> (bl-line-count lines box) 0)
+        (do (set parafrom 0) (set paralines (bl-line-count lines box)))))
     ;; AND THE FLOATS ANCHORED ON THOSE LINES (P3.13 inline floats S1), now
     ;; that the lines this fragment takes are known: an unbounded fragment
     ;; takes every line from the resume point. Placed BEFORE the size, so

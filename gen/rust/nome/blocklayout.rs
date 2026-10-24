@@ -1706,6 +1706,9 @@ pub(crate) fn bl_inside_ok(brk: &mut crate::port::Cells, kid: i32, room: i32, le
     if left <= 0 {
         return 0;
     }
+    if bl_break_at(brk, kid, bl_inside()) <= -1173001 {
+        return 0;
+    }
     if bk_avoids(bl_break_at(brk, kid, bl_inside()), kind) == 1 {
         return 0;
     }
@@ -4458,6 +4461,13 @@ pub(crate) fn bl_table(mut frags: &mut crate::port::Cells, mut links: &mut crate
     return table_fragment;
 }
 pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, avail: i32, room: i32, upto: i32, kind: i32, mode: i32, dir: i32) -> i32 {
+    let mut used_room: i32 = room;
+    if bl_break_at(brk, r#box, bl_inside()) <= -1173001 {
+        used_room = lu_none();
+    }
+    return bl_layout_body(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, used_room, upto, kind, mode, dir);
+}
+pub fn bl_layout_body(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, avail: i32, room: i32, upto: i32, kind: i32, mode: i32, dir: i32) -> i32 {
     if bx_at(boxes, r#box, bf_inner()) == it_table() {
         if td_base(model, r#box) >= 0 {
             return bl_table(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, room, mode, dir);
@@ -4900,6 +4910,12 @@ pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port
                     paralines = rtotal - rstart;
                 }
             }
+        }
+    }
+    if bl_break_at(brk, r#box, bl_inside()) == -1173002 {
+        if bl_line_count(lines, r#box) > 0 {
+            parafrom = 0;
+            paralines = bl_line_count(lines, r#box);
         }
     }
     if bl_line_count(lines, r#box) > 0 {

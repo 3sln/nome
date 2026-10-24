@@ -2,15 +2,18 @@
 ;; inherit widow/orphan counts from their styled ancestor; text boxes have the
 ;; default counts and anonymous decoration is always sliced.
 (ns nome.layoutbreak
-  (:require [nome.lang :refer [I32 I64 Blob Cells new-cells i32 i64]]
-            [nome.port :refer [cells-at cells-len cells-push cells-drop blob-u8]]
+  (:require [nome.htmltransform :refer [ht-active ht-any]]
+            [nome.lang :refer [I32 I64 Blob Cells new-cells i32 i64]]
+            [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set blob-u8]]
             [nome.dom :refer [node-at nf-kind nk-element]]
             [nome.boxtree :refer [bx-count bx-at bf-el]]
             [nome.textfaces :refer [tf-box-parents tf-ancestor-el]]
             [nome.usedtext :refer [ut-at ut-integer ut-box-decoration-break us-break-before
-                                   us-break-after us-break-inside us-orphans us-widows]]
+                                   us-break-after us-break-inside us-orphans us-widows us-height us-width ut-word ut-blank ut-writing-mode]]
+            [nome.kwtable :refer [kwt-layout-word]]
+            [nome.wm :refer [wm-horizontal-tb]]
             [nome.breaks :refer [bk-auto bk-slice bk-value-span]]
-            [kin.lang :refer [defn return let set while if do + < > >= == and or]]))
+            [kin.lang :refer [defn return let set while if do + - * < > >= == and or]]))
 
 (defn ^I32 lb-count [^Blob t ^Cells rows ^I32 el ^I32 slot]
   (let [^I64 n (ut-integer t rows el slot)]
@@ -23,6 +26,14 @@
     (return (bk-value-span t (cells-at rows row)
                             (+ (cells-at rows row) (cells-at rows (+ row 1)))))))
 
+(defn ^I32 lb-monolith [^Cells boxes ^Cells nodes ^Blob t ^Cells rows ^I32 b]
+  (let [^I32 el (bx-at boxes b (bf-el)) ^:mut ^I32 slot (us-height)]
+    (if (< el 0) (return -1173002))
+    (if (== (node-at nodes el (nf-kind)) (nk-element))
+      (do (if (> (ut-writing-mode t rows el) (wm-horizontal-tb)) (set slot (us-width)))
+          (if (or (== (ut-blank t rows el slot) 1) (== (ut-word t rows el slot (kwt-layout-word)) 0)) (return -1173002))))
+    (return -1173001)))
+
 (defn ^:pub ^I32 lb-fill [^Cells boxes ^Cells kids ^Cells nodes ^Blob t ^Cells rows
                            ^:mut ^Cells out]
   (cells-drop out 0)
@@ -33,7 +44,8 @@
             (if (and (>= el 0) (== (node-at nodes el (nf-kind)) (nk-element)))
               (do (cells-push out (lb-value t rows el (us-break-before)))
                   (cells-push out (lb-value t rows el (us-break-after)))
-                  (cells-push out (lb-value t rows el (us-break-inside)))
+                  (if (== (ht-active boxes nodes t rows b) 1) (cells-push out (lb-monolith boxes nodes t rows b))
+                    (cells-push out (lb-value t rows el (us-break-inside))))
                   (cells-push out (lb-count t rows el (us-orphans)))
                   (cells-push out (lb-count t rows el (us-widows)))
                   (cells-push out (ut-box-decoration-break t rows el)))
@@ -47,4 +59,15 @@
                 (cells-push out (bk-auto)) (cells-push out (bk-auto)) (cells-push out (bk-auto))
                 (cells-push out orphans) (cells-push out widows) (cells-push out (bk-slice)))))
           (set b (+ b 1))))
+    ;; Monolithic print context reaches anonymous paragraph boxes and all
+    ;; descendants. Only documents with a transform pay for this ancestry walk.
+    (if (== (ht-any t rows) 1)
+      (do (set b 0)
+          (while (< b (bx-count boxes))
+            (let [^:mut ^I32 ancestor (cells-at parents b) ^:mut ^I32 depth 0]
+              (while (and (>= ancestor 0) (< depth (bx-count boxes)))
+                (if (== (ht-active boxes nodes t rows ancestor) 1)
+                  (do (cells-set out (+ (* b 6) 2) (lb-monolith boxes nodes t rows b)) (set ancestor -1))
+                  (do (set ancestor (cells-at parents ancestor)) (set depth (+ depth 1)))))
+              (set b (+ b 1))))))
     (return (bx-count boxes))))

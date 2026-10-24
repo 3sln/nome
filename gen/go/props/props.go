@@ -1810,3 +1810,15 @@ func PropFontLanguageOverride() int32 {
 func PropTextOverflow() int32 {
 	return 455
 }
+
+func PropTransform() int32 {
+	return 475
+}
+
+func PropTransformOrigin() int32 {
+	return 477
+}
+
+func PropTransformBox() int32 {
+	return 476
+}

@@ -354,6 +354,11 @@ pub fn po_container(parents: &mut crate::port::Cells, posn: &mut crate::port::Ce
     if r#box >= crate::port::cells_len(parents) {
         return -1;
     }
+    if r#box < crate::port::cells_len(posn) {
+        if crate::port::cells_at(posn, r#box) < -1 {
+            return -2 - crate::port::cells_at(posn, r#box);
+        }
+    }
     let mut at: i32 = crate::port::cells_at(parents, r#box);
     while at >= 0 {
         if po_is_positioned(posn, at) == 1 {

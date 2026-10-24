@@ -13,6 +13,7 @@ use crate::nome::displaylist::*;
 use crate::nome::dlbuild::*;
 use crate::nome::dom::*;
 use crate::nome::gradientname::*;
+use crate::nome::htmltransform::*;
 use crate::nome::imagemeta::*;
 use crate::nome::kwtable::*;
 use crate::nome::lu::*;
@@ -679,6 +680,7 @@ pub fn pf_paint_boxes(boxes: &mut crate::port::Cells, kids: &mut crate::port::Ce
     // makes a stacking context too (D918). Answers how many boxes.
     crate::port::cells_drop(out, 0);
     let n: i32 = bx_count(boxes);
+    let transforms: i32 = ht_any(t, rows);
     let auto: i64 = (65536 as i64) * (65536 as i64);
     let mut b: i32 = 0;
     while b < n {
@@ -721,6 +723,15 @@ pub fn pf_paint_boxes(boxes: &mut crate::port::Cells, kids: &mut crate::port::Ce
                 z = pa_as_z(z, zauto, bits);
                 zauto = pa_as_z_auto(zauto, bits);
             }
+        }
+        if (transforms == 1) && (ht_active(boxes, nodes, t, rows, b) == 1) {
+            if ut_word(t, rows, el, us_position(), kwt_positioned()) < 0 {
+                z = 0;
+                zauto = 1;
+            }
+            posed = 1;
+            z = pa_as_z(z, zauto, pa_tr_opacity());
+            zauto = 0;
         }
         crate::port::cells_push(out, -1);
         crate::port::cells_push(out, kind);

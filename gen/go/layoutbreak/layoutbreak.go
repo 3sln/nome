@@ -7,9 +7,12 @@ import (
 	"nome/boxtree"
 	"nome/breaks"
 	"nome/dom"
+	"nome/htmltransform"
+	"nome/kwtable"
 	"nome/port"
 	"nome/textfaces"
 	"nome/usedtext"
+	"nome/wm"
 )
 
 func lbCount(t []byte, rows *port.Cells, el int32, slot int32) int32 {
@@ -28,6 +31,23 @@ func lbValue(t []byte, rows *port.Cells, el int32, slot int32) int32 {
 	return breaks.BkValueSpan(t, port.CellsAt(rows, row), port.CellsAt(rows, row)+port.CellsAt(rows, row+1))
 }
 
+func lbMonolith(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, b int32) int32 {
+	var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
+	var slot int32 = usedtext.UsHeight()
+	if el < 0 {
+		return -1173002
+	}
+	if dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement() {
+		if usedtext.UtWritingMode(t, rows, el) > wm.WmHorizontalTb() {
+			slot = usedtext.UsWidth()
+		}
+		if (usedtext.UtBlank(t, rows, el, slot) == 1) || (usedtext.UtWord(t, rows, el, slot, kwtable.KwtLayoutWord()) == 0) {
+			return -1173002
+		}
+	}
+	return -1173001
+}
+
 func LbFill(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, out *port.Cells) int32 {
 	port.CellsDrop(out, 0)
 	var parents *port.Cells = port.NewCells()
@@ -38,7 +58,11 @@ func LbFill(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte, ro
 		if (el >= 0) && (dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement()) {
 			port.CellsPush(out, lbValue(t, rows, el, usedtext.UsBreakBefore()))
 			port.CellsPush(out, lbValue(t, rows, el, usedtext.UsBreakAfter()))
-			port.CellsPush(out, lbValue(t, rows, el, usedtext.UsBreakInside()))
+			if htmltransform.HtActive(boxes, nodes, t, rows, b) == 1 {
+				port.CellsPush(out, lbMonolith(boxes, nodes, t, rows, b))
+			} else {
+				port.CellsPush(out, lbValue(t, rows, el, usedtext.UsBreakInside()))
+			}
 			port.CellsPush(out, lbCount(t, rows, el, usedtext.UsOrphans()))
 			port.CellsPush(out, lbCount(t, rows, el, usedtext.UsWidows()))
 			port.CellsPush(out, usedtext.UtBoxDecorationBreak(t, rows, el))
@@ -62,6 +86,23 @@ func LbFill(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte, ro
 			port.CellsPush(out, breaks.BkSlice())
 		}
 		b += 1
+	}
+	if htmltransform.HtAny(t, rows) == 1 {
+		b = 0
+		for b < boxtree.BxCount(boxes) {
+			var ancestor int32 = port.CellsAt(parents, b)
+			var depth int32 = 0
+			for (ancestor >= 0) && (depth < boxtree.BxCount(boxes)) {
+				if htmltransform.HtActive(boxes, nodes, t, rows, ancestor) == 1 {
+					port.CellsSet(out, (b*6)+2, lbMonolith(boxes, nodes, t, rows, b))
+					ancestor = -1
+				} else {
+					ancestor = port.CellsAt(parents, ancestor)
+					depth += 1
+				}
+			}
+			b += 1
+		}
 	}
 	return boxtree.BxCount(boxes)
 }

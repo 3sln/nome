@@ -10,6 +10,7 @@ use crate::nome::fragment::*;
 use crate::nome::objectfit::*;
 use crate::nome::paint::*;
 use crate::nome::radius::*;
+use crate::nome::transform::*;
 use crate::nome::wm::*;
 
 pub(crate) fn push_step(mut order: &mut crate::port::Cells, r#box: i32, phase: i32) -> i32 {
@@ -1656,4 +1657,54 @@ fn test_padding_paint_is_per_fragment_and_repeatable() {
     let repeat_path: i32 = dl_fill_path_at(tape, 0);
     crate::port::assert_eq(crate::port::cells_at(tape, repeat_path + 2), 128, "revisiting a page is deterministic");
     crate::port::assert_eq(crate::port::cells_at(colours, 4), 0, "paint never changes shared inputs");
+}
+#[test]
+fn test_effect_scopes_restore_their_own_type_in_reverse_order() {
+    let mut pattern: i32 = 0;
+    while pattern < 8 {
+        let scopes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let matrix: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let path: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let mut bits: i32 = pattern;
+        let mut i: i32 = 0;
+        tf_identity(matrix);
+        crate::port::cells_push(path, 1);
+        crate::port::cells_push(path, 4);
+        crate::port::cells_push(path, 0);
+        crate::port::cells_push(path, 0);
+        crate::port::cells_push(path, 64);
+        crate::port::cells_push(path, 0);
+        crate::port::cells_push(path, 64);
+        crate::port::cells_push(path, 64);
+        crate::port::cells_push(path, 0);
+        crate::port::cells_push(path, 64);
+        while i < 3 {
+            let kind: i32 = bits % 2;
+            crate::port::cells_push(scopes, kind);
+            if kind == 1 {
+                dl_put_transform(tape, matrix);
+            } else {
+                dl_put_clip(tape, 0, path);
+            }
+            bits = bits / 2;
+            i += 1;
+        }
+        let begin: i32 = crate::port::cells_len(tape);
+        let mut cursor: i32 = 0;
+        let mut reverse: i32 = 2;
+        crate::port::assert_eq(db_restore_effects(scopes, 3, tape), 3, "restore all saved effects");
+        crate::port::assert_eq(dl_clips(tape), 0, "clip depth remains balanced in every mixed nesting");
+        cursor = begin;
+        while reverse >= 0 {
+            if crate::port::cells_at(scopes, reverse) == 1 {
+                crate::port::assert_eq(dl_op(tape, cursor), dl_untransform(), "transform restores a transform");
+            } else {
+                crate::port::assert_eq(dl_op(tape, cursor), dl_clip_pop(), "clip restores a clip");
+            }
+            cursor = dl_next(tape, cursor);
+            reverse -= 1;
+        }
+        pattern += 1;
+    }
 }

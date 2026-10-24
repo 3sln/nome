@@ -11592,6 +11592,116 @@ func main() {
 		check("CSS font features: invalid tags preserve previous valid declaration",invalid.Value(byID(invalid,"features"),"font-feature-settings"),`"tnum"`)
 	}
 
+
+    // D1173: Transforms1 §§2–6,9,14: ratios Q16, translations LU.
+    // Independent matrices and Chrome observations: transforminput/reference.json.
+    {
+      cfg:=nomeapi.NewConfig();cfg.BaseURL="https://transforms.test/"
+      cfg.Resolver("https",func(u string)resources.Outcome{if strings.HasSuffix(u,"a.ttf"){return resources.Outcome{Kind:resources.Found,Bytes:realFont}};return resources.Outcome{Kind:resources.Absent}})
+      eng:=nomeapi.New(cfg)
+      frame:=`<html lang=en><title>Transforms</title><style>@font-face{font-family:A;src:url(a.ttf)}body{margin:0;font:16px A}p{margin:0}</style>`
+      matrices:=func(css,tag string)string{
+        d:=eng.Expand(frame+`<`+tag+` style="display:block;width:100px;height:40px;background:red;`+css+`"></`+tag+`>`);d.Resolve(eng)
+        pr:=eng.Project(d,nomeapi.Medium{Inline:240*64,FirstRoom:200*64,NextRoom:200*64});t:=port.NewCells();pr.DisplayList(eng,d,0,t)
+        seen:=map[string]bool{};v:=[]string{};for at:=int32(0);at<port.CellsLen(t);at=displaylist.DlNext(t,at){if displaylist.DlOp(t,at)==displaylist.DlTransform(){m:=[]int32{};for k:=int32(0);k<6;k++{v:=displaylist.DlArg(t,at,k);if k>=4{v/=16};m=append(m,v)};key:=fmt.Sprint(m);if !seen[key]{v=append(v,key);seen[key]=true}}};return strings.Join(v," | ")
+      }
+      for _,r:=range []struct{name,css,want string}{
+        {"none","transform:none",""},
+        {"translate","transform:translate(12px,7px)","[65536 0 0 65536 768 448]"},
+        {"translate axes","transform:translateX(12px) translateY(7px)","[65536 0 0 65536 768 448]"},
+        {"percent translate","transform:translate(50%,25%)","[65536 0 0 65536 3200 640]"},
+        {"scale center","transform:scale(2)","[131072 0 0 131072 -3200 -1280]"},
+        {"scale axes","transform:scaleX(2) scaleY(3);transform-origin:0 0","[131072 0 0 196608 0 0]"},
+        {"rotate clockwise","transform:rotate(90deg);transform-origin:0 0","[0 65536 -65536 0 0 0]"},
+        {"rotate turn","transform:rotate(.25turn);transform-origin:0 0","[0 65536 -65536 0 0 0]"},
+        {"skewX","transform:skewX(45deg);transform-origin:0 0","[65536 0 65536 65536 0 0]"},
+        {"skewY","transform:skewY(45deg);transform-origin:0 0","[65536 65536 0 65536 0 0]"},
+        {"skew pair","transform:skew(45deg,-45deg);transform-origin:0 0","[65536 -65536 65536 65536 0 0]"},
+        {"matrix","transform:matrix(1,2,3,4,5,6);transform-origin:0 0","[65536 131072 196608 262144 320 384]"},
+        {"list order","transform:translate(10px,20px) scale(2);transform-origin:0 0","[131072 0 0 131072 640 1280]"},
+        {"reversed list","transform:scale(2) translate(10px,20px);transform-origin:0 0","[131072 0 0 131072 1280 2560]"},
+        {"keyword origin","transform:scale(2);transform-origin:right bottom","[131072 0 0 131072 -6400 -2560]"},
+        {"reversed keyword origin","transform:scale(2);transform-origin:bottom right","[131072 0 0 131072 -6400 -2560]"},
+        {"single origin","transform:scale(2);transform-origin:left","[131072 0 0 131072 0 -1280]"},
+        {"calc origin","transform:scale(2);transform-origin:calc(50% + 2px) 25%","[131072 0 0 131072 -3328 -640]"},
+        {"relative length","font-size:20px;transform:translate(calc(1em + 10%),2px)","[65536 0 0 65536 1920 128]"},
+        {"nested math translation","font-size:20px;transform:translate(calc((1em + 10%) * 2),2px)","[65536 0 0 65536 3840 128]"},
+        {"nested math origin","transform:scale(2);transform-origin:calc((50% + 2px) * 1) 25%","[131072 0 0 131072 -3328 -640]"},
+        {"content reference","padding:10px;border:2px solid;transform-box:content-box;transform:translate(100%,100%)","[65536 0 0 65536 6400 2560]"},
+        {"border reference","padding:10px;border:2px solid;transform-box:border-box;transform:translate(100%,100%)","[65536 0 0 65536 7936 4096]"},
+        {"fill mapping","padding:10px;transform-box:fill-box;transform:scale(2);transform-origin:0 0","[131072 0 0 131072 -640 -640]"},
+        {"identity establishes effect","transform:translate(0)","[65536 0 0 65536 0 0]"},
+        {"3d translate flattened","transform:translate3d(10px,20px,30px)","[65536 0 0 65536 640 1280]"},
+        {"3d scale flattened","transform:scale3d(2,3,4);transform-origin:0 0","[131072 0 0 196608 0 0]"},
+        {"rotateX flattened","transform:rotateX(60deg);transform-origin:0 0","[65536 0 0 32768 0 0]"},
+        {"matrix3d projected","transform:matrix3d(2,0,0,0,0,3,0,0,0,0,1,0,5,6,7,1);transform-origin:0 0","[131072 0 0 196608 320 384]"},
+        {"perspective ignored","transform:perspective(100px) translateZ(20px)","[65536 0 0 65536 0 0]"},
+      }{check("HTML transforms: "+r.name,matrices(r.css,"div"),r.want)}
+      for _,tag:=range []string{"span","img","svg","table"}{check("HTML transforms: layout box "+tag,matrices("transform:translate(12px,7px)",tag),"[65536 0 0 65536 768 448]")}
+      painted:=func(css,body string,room int32)string{
+        d:=eng.Expand(frame+`<style>`+css+`</style>`+body);d.Resolve(eng);pr:=eng.Project(d,nomeapi.Medium{Inline:240*64,FirstRoom:room,NextRoom:room})
+        out:=[]string{}
+        for pg:=int32(0);pg<pr.Pages();pg++{t:=port.NewCells();pr.DisplayList(eng,d,pg,t);ctm:=[6]float64{1,0,0,1,0,0};stack:=[][6]float64{}
+          for at:=int32(0);at<port.CellsLen(t);at=displaylist.DlNext(t,at){op:=displaylist.DlOp(t,at)
+            if op==displaylist.DlTransform(){stack=append(stack,ctm);m:=[6]float64{};for k:=int32(0);k<6;k++{m[k]=float64(displaylist.DlArg(t,at,k));if k<4{m[k]/=65536}else{m[k]/=16}}
+              c:=ctm;ctm=[6]float64{c[0]*m[0]+c[2]*m[1],c[1]*m[0]+c[3]*m[1],c[0]*m[2]+c[2]*m[3],c[1]*m[2]+c[3]*m[3],c[0]*m[4]+c[2]*m[5]+c[4],c[1]*m[4]+c[3]*m[5]+c[5]}
+            }
+            if op==displaylist.DlClipPush()||op==displaylist.DlCurveClip(){stack=append(stack,ctm)}
+            if op==displaylist.DlClipPop()||op==displaylist.DlUntransform(){if len(stack)==0{panic("transform scope underflow")};ctm=stack[len(stack)-1];stack=stack[:len(stack)-1]}
+            if op==displaylist.DlFill()&&displaylist.DlFillColour(t,at)==-65536{start:=displaylist.DlFillPathAt(t,at);x,y:=float64(port.CellsAt(t,start+2)),float64(port.CellsAt(t,start+3));out=append(out,fmt.Sprintf("%d:%.0f,%.0f",pg,ctm[0]*x+ctm[2]*y+ctm[4],ctm[1]*x+ctm[3]*y+ctm[5]))}
+          };if len(stack)!=0{panic("unbalanced transform scopes")}
+        };return fmt.Sprint(out)
+      }
+      red:=`<div style="width:20px;height:10px;background:red"></div>`
+      check("HTML transforms: inline-block paints",painted("body{line-height:0}",`<span style="display:inline-block;vertical-align:top;transform:translate(12px,7px)">`+red+`</span>`,12800),"[0:768,448]")
+      check("HTML transforms: ordinary inline is not transformable",painted("",`<span style="transform:translate(12px,7px);background:red;padding:2px">A</span>`,12800),"[0:0,-128]")
+      check("HTML transforms: nested coordinate systems",painted("",`<div style="transform:translate(10px,20px)"><div style="transform:scale(2);transform-origin:0 0">`+red+`</div></div>`,12800),"[0:640,1280]")
+      for _,pos:=range []string{"absolute","fixed"}{
+        body:=`<div style="margin:20px 0 0 30px;width:100px;height:40px;padding:10px;border:2px solid;transform:translate(12px,7px)"><div style="position:`+pos+`;left:5px;top:7px;width:20px;height:10px;background:red"></div></div>`
+        check("HTML transforms: transformed padding box contains "+pos,painted("",body,12800),"[0:3136,2304]")
+      }
+      check("HTML transforms: fixed skips intermediate relative box",painted("",`<div style="margin:20px 0 0 30px;width:100px;height:40px;transform:translate(12px,7px)"><div style="position:relative;left:50px;top:50px"><div style="position:fixed;left:5px;top:7px;width:20px;height:10px;background:red"></div></div></div>`,12800),"[0:3008,2176]")
+      check("HTML transforms: unrelated fixed stays viewport based",painted("",`<div style="transform:translate(12px,7px);height:20px"></div><div style="position:fixed;left:5px;top:7px;width:20px;height:10px;background:red"></div>`,12800),"[0:320,448]")
+      check("HTML transforms: monolithic box defers as a whole",painted("",`<div style="height:60px"></div><div style="transform:translate(0)"><div style="height:30px;background:red"></div><div style="height:30px;background:red"></div></div>`,6400),"[1:0,0 1:0,1920]")
+      check("HTML transforms: overheight monolithic box overflows once",painted("",`<div style="transform:translate(0)"><div style="height:70px;background:red"></div><div style="height:70px;background:red"></div></div>`,6400),"[0:0,0 0:0,4480]")
+      check("HTML transforms: table caption shares wrapper transform",painted("table{border-spacing:0}td{padding:0}",`<table style="transform:translate(12px,7px)"><caption style="background:red;height:10px">Caption</caption><tr><td style="width:100px;height:30px;background:red"></td></tr></table>`,12800),"[0:768,1088 0:768,448]")
+      check("HTML transforms: table rows transform descendants",painted("table{border-spacing:0}td{padding:0}",`<table><tr style="transform:translate(12px,7px)"><td style="width:100px;height:30px;background:red"></td></tr></table>`,12800),"[0:768,448]")
+
+      for _,row:=range []struct{css string;posed,zauto,z int32}{
+        {"transform:none",0,1,0},{"transform:translate(0)",1,0,0},{"transform:translate(0);z-index:5",1,0,0},
+        {"transform:translate(0);position:relative;z-index:5",1,0,5},{"transform:translate(0);opacity:.5;z-index:5",1,0,0},
+      }{
+        d:=eng.Expand(frame+`<div id=stack style="`+row.css+`"></div>`);pb:=port.NewCells();d.PaintBoxes(eng,pb);box:=int32(-1);for b:=int32(0);b<d.BoxCount(eng);b++{if d.BoxAt(eng,b,boxtree.BfEl())==byID(d,"stack"){box=b}}
+        check("HTML transforms: stacking context "+row.css,fmt.Sprint(port.CellsAt(pb,box*6+2),port.CellsAt(pb,box*6+3),port.CellsAt(pb,box*6+4)),fmt.Sprint(row.posed,row.zauto,row.z))
+      }
+      check("HTML transforms: monolithic paragraph preserves line height",painted("body{line-height:20px}div{box-sizing:border-box}",`<div style="transform:translate(0);width:100px;padding:12px;background:red">A</div><div style="height:10px;background:red"></div>`,12800),"[0:0,2816 0:0,0]")
+      check("HTML transforms: monolithic descendants preserve line height",painted("body{line-height:20px}div{box-sizing:border-box}",`<section style="transform:translate(0)"><div style="padding:12px;width:100px">A</div><div style="height:10px;background:red"></div></section>`,12800),"[0:0,2816]")
+      check("HTML transforms: three dimensional origin",matrices("transform:rotateX(60deg);transform-origin:0 0 10px","div"),"[65536 0 0 32768 0 554]")
+      check("HTML transforms: constant homogeneous divisor",matrices("transform:matrix3d(2,0,0,0,0,4,0,0,0,0,1,0,10,20,0,2);transform-origin:0 0","div"),"[65536 0 0 131072 320 640]")
+      check("HTML transforms: singular matrices hide without singular PDF CTM",matrices("transform:scale(0)","div"),"")
+      check("HTML transforms: monolithic ignores descendant forced breaks",painted("",`<div style="transform:translate(0)"><div style="height:30px;background:red"></div><div style="height:30px;background:red;break-before:page"></div></div>`,6400),"[0:0,0 0:0,1920]")
+      pdf:=inflated(eng.Render(frame+`<p style="transform:rotate(5deg)">Text remains text</p>`,nomeapi.Medium{Inline:15360,FirstRoom:12800,NextRoom:12800}))
+      check("HTML transforms: PDF retains text operators",fmt.Sprint(bytes.Contains(pdf,[]byte(" Tf"))&&bytes.Contains(pdf,[]byte(" cm"))&&len(imagesOf(pdf))==0),"true")
+
+      typedScopes:=func(body string)string{
+        d:=eng.Expand(frame+body);d.Resolve(eng);pr:=eng.Project(d,nomeapi.Medium{Inline:15360,FirstRoom:12800,NextRoom:12800});t:=port.NewCells();pr.DisplayList(eng,d,0,t)
+        stack:=[]int32{};valid:=true
+        for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a){op:=displaylist.DlOp(t,a)
+          if op==displaylist.DlTransform()||op==displaylist.DlClipPush()||op==displaylist.DlCurveClip(){stack=append(stack,op)}
+          if op==displaylist.DlUntransform()||op==displaylist.DlClipPop(){if len(stack)==0{valid=false;continue};head:=stack[len(stack)-1];stack=stack[:len(stack)-1];if (op==displaylist.DlUntransform())!=(head==displaylist.DlTransform()){valid=false}}
+        };return fmt.Sprint(displaylist.DlClips(t),valid&&len(stack)==0)
+      }
+      check("HTML transforms: display-list transform scopes pair by type",typedScopes(`<div style="transform:translate(10px);width:100px;height:40px;background:red">A</div>`),"0 true")
+      check("HTML transforms: mixed transform and clip scopes pair by type",typedScopes(`<div style="transform:translate(10px);overflow:hidden;border-radius:10px;width:100px;height:40px"><p style="transform:rotate(10deg)">A</p></div>`),"0 true")
+      cfg.Setting("pdf-ua","yes");tagEng:=nomeapi.New(cfg)
+      tagRender:=func(css string)[]byte{return tagEng.Render(frame+`<p style="`+css+`">AB</p>`,nomeapi.Medium{Inline:15360,FirstRoom:12800,NextRoom:12800})}
+      tagControl:=tagRender("")
+      for _,css:=range []string{"transform:none","transform-origin:0 0","transform-box:content-box"}{check("HTML transforms: inactive declaration preserves tagged bytes "+css,fmt.Sprint(bytes.Equal(tagControl,tagRender(css))),"true")}
+      cfg.Setting("pdf-ua","no");nomeapi.New(cfg)
+
+
+    }
+
 	total := pass + fail
 	fmt.Printf("  engine: %d of %d (%.1f%%)\n", pass, total,
 		100*float64(pass)/float64(total))

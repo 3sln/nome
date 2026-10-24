@@ -30,7 +30,7 @@
   (:require [nome.paintcolor :refer [pc-parse]]
             [nome.lang :refer [I32 I64 Blob Cells i64]]
             [nome.port :refer [cells-at cells-len cells-drop blob-u8]]
-            [nome.props :refer [prop-text-overflow prop-font-kerning prop-font-variant-numeric prop-font-variant-ligatures prop-font-variant-caps prop-font-variant-position prop-font-feature-settings prop-font-variant-east-asian prop-font-variant-alternates prop-word-break prop-overflow-wrap prop-line-break
+            [nome.props :refer [prop-transform prop-transform-origin prop-transform-box prop-text-overflow prop-font-kerning prop-font-variant-numeric prop-font-variant-ligatures prop-font-variant-caps prop-font-variant-position prop-font-feature-settings prop-font-variant-east-asian prop-font-variant-alternates prop-word-break prop-overflow-wrap prop-line-break
                                 prop-border-collapse prop-border-spacing prop-table-layout prop-empty-cells
                                 prop-white-space-collapse prop-text-wrap-mode
                                 prop-text-align prop-direction prop-hyphens
@@ -323,7 +323,10 @@
 ;; Inherited optional text controls. Only declared properties pay for sparse
 ;; computed rows; absent rows decode to their initial values.
 (defn ^:pub ^I32 us-text-overflow [] (return 144))
-(defn ^:pub ^I32 ut-extra-count [] (return 12))
+(defn ^:pub ^I32 us-transform [] (return 145))
+(defn ^:pub ^I32 us-transform-origin [] (return 146))
+(defn ^:pub ^I32 us-transform-box [] (return 147))
+(defn ^:pub ^I32 ut-extra-count [] (return 15))
 (defn ^:pub ^I32 ut-extra-prop [^I32 field]
   (if (== field 0) (return (prop-word-break)))
   (if (== field 1) (return (prop-overflow-wrap)))
@@ -336,7 +339,10 @@
   (if (== field 8) (return (prop-font-feature-settings)))
   (if (== field 9) (return (prop-font-variant-east-asian)))
   (if (== field 10) (return (prop-font-variant-alternates)))
-  (return (prop-text-overflow)))
+  (if (== field 11) (return (prop-text-overflow)))
+  (if (== field 12) (return (prop-transform)))
+  (if (== field 13) (return (prop-transform-origin)))
+  (return (prop-transform-box)))
 
 (defn ^:pub ^I32 ut-extra-field [^I32 prop]
   (if (== prop (prop-word-break)) (return 0))
@@ -351,6 +357,9 @@
   (if (== prop (prop-font-variant-east-asian)) (return 9))
   (if (== prop (prop-font-variant-alternates)) (return 10))
   (if (== prop (prop-text-overflow)) (return 11))
+  (if (== prop (prop-transform)) (return 12))
+  (if (== prop (prop-transform-origin)) (return 13))
+  (if (== prop (prop-transform-box)) (return 14))
   (return -1))
 
 (defn ^:pub ^I32 ut-slot-count [] (return 125))

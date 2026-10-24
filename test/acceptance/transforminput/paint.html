@@ -1,0 +1,11 @@
+<!doctype html><html lang=en><head><title>Transform paint nesting</title><style>
+@font-face{font-family:Acceptance;src:url(../fonts/LiberationSansBold.ttf)}
+@page{size:640px 520px;margin:0}body{margin:0;font:16px Acceptance}p{margin:0;position:absolute;left:400px;top:450px}
+.box{position:absolute;left:20px;width:80px;height:40px}.red{width:160px;height:40px;background:red}
+</style></head><body>
+<div class=box id=ancestor-clip style="top:20px;overflow:hidden"><div class=red style="transform:translateX(50px)"></div></div>
+<div class=box id=own-clip style="top:120px;overflow:hidden;transform:scale(2);transform-origin:0 0"><div class=red></div></div>
+<div class=box id=nested style="top:240px;transform:translateX(30px)"><div style="transform:scale(2);transform-origin:0 0;width:20px;height:20px;background:red"></div></div>
+<div class=box id=singular style="top:320px;transform:scale(0)"><div class=red></div></div>
+<div class=box id=opacity style="left:240px;top:20px;transform:translateX(20px);opacity:.5;background:red"><div style="width:40px;height:40px;background:red"></div></div>
+<p>Native transform scopes</p></body></html>

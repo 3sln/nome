@@ -321,4 +321,25 @@ public static class Fontfeaturestest {
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 1), 0, "computed negative math clamps");
         nome.Port.AssertEq(ReadFeatures(nome.Port.TextBlob("\"salt\" calc(1px)"), @out), -1, "a length cannot be a feature integer");
     }
+    internal static int SparseStyleActive(int slot) {
+        nome.Port.Cells rows = nome.Port.NewCells();
+        nome.Port.CellsPush(rows, 0);
+        nome.Port.CellsPush(rows, slot);
+        nome.Port.CellsPush(rows, 0);
+        nome.Port.CellsPush(rows, 0);
+        nome.Port.CellsPush(rows, -1);
+        nome.Port.CellsPush(rows, 0);
+        nome.Port.CellsPush(rows, 1);
+        nome.Port.CellsPush(rows, -1156001);
+        return Fontfeatures.FfStyleActive(rows);
+    }
+    [Xunit.Fact]
+    public static void TestUnrelatedTransformSlotsNeverSelectFontFeaturePlans() {
+        nome.Port.AssertEq(SparseStyleActive(136), 1, "kerning remains active");
+        nome.Port.AssertEq(SparseStyleActive(143), 1, "last font variant remains active");
+        nome.Port.AssertEq(SparseStyleActive(144), 1, "retain the pre-extension text path");
+        nome.Port.AssertEq(SparseStyleActive(145), 0, "transform does not change shaping");
+        nome.Port.AssertEq(SparseStyleActive(146), 0, "transform-origin does not change shaping");
+        nome.Port.AssertEq(SparseStyleActive(147), 0, "transform-box does not change shaping");
+    }
 }

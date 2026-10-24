@@ -571,8 +571,20 @@ func UsTextOverflow() int32 {
 	return 144
 }
 
+func UsTransform() int32 {
+	return 145
+}
+
+func UsTransformOrigin() int32 {
+	return 146
+}
+
+func UsTransformBox() int32 {
+	return 147
+}
+
 func UtExtraCount() int32 {
-	return 12
+	return 15
 }
 
 func UtExtraProp(field int32) int32 {
@@ -609,7 +621,16 @@ func UtExtraProp(field int32) int32 {
 	if field == 10 {
 		return props.PropFontVariantAlternates()
 	}
-	return props.PropTextOverflow()
+	if field == 11 {
+		return props.PropTextOverflow()
+	}
+	if field == 12 {
+		return props.PropTransform()
+	}
+	if field == 13 {
+		return props.PropTransformOrigin()
+	}
+	return props.PropTransformBox()
 }
 
 func UtExtraField(prop int32) int32 {
@@ -648,6 +669,15 @@ func UtExtraField(prop int32) int32 {
 	}
 	if prop == props.PropTextOverflow() {
 		return 11
+	}
+	if prop == props.PropTransform() {
+		return 12
+	}
+	if prop == props.PropTransformOrigin() {
+		return 13
+	}
+	if prop == props.PropTransformBox() {
+		return 14
 	}
 	return -1
 }

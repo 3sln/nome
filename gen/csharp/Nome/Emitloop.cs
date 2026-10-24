@@ -158,6 +158,7 @@ public static class Emitloop {
         }
         Dlbuild.DbResolvedEdges(frags, colours);
         Overflowpaint.OvBuild(boxes, kids, nodes, t, rows, placed, images);
+        Transformpaint.HpBuild(boxes, nodes, t, rows, sizes, placed, frags, root, vw, vh, images);
         return nome.Port.CellsLen(steps);
     }
     public static int EpPaintInputs(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells imgs, nome.Port.Cells bgx, nome.Port.Cells bgl, nome.Port.Cells placed, nome.Port.Cells texts, nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells images, nome.Port.Cells lattice, nome.Port.Cells index, int root, int vw, int vh) {

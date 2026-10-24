@@ -1637,3 +1637,12 @@ pub fn prop_font_language_override() -> i32 {
 pub fn prop_text_overflow() -> i32 {
     return 455;
 }
+pub fn prop_transform() -> i32 {
+    return 475;
+}
+pub fn prop_transform_origin() -> i32 {
+    return 477;
+}
+pub fn prop_transform_box() -> i32 {
+    return 476;
+}

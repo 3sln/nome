@@ -1,0 +1,42 @@
+;; D1173: transformed padding boxes contain absolute AND fixed descendants.
+(ns nome.transformlayout
+  (:require [nome.lang :refer [I32 Blob Cells new-cells]]
+            [nome.port :refer [cells-at cells-len cells-set cells-push cells-drop]]
+            [nome.boxtree :refer [bx-count]]
+            [nome.htmltransform :refer [ht-active ht-any]]
+            [nome.positioned :refer [po-parents]]
+            [nome.round :refer [rd-fx-stride]]
+            [kin.lang :refer [defn return let set while if do + - * < > >= == and]]))
+(defn ^:pub ^I32 tl-position [^Cells boxes ^Cells kids ^Cells nodes ^Blob t ^Cells rows
+                              ^:mut ^Cells fixed ^:mut ^Cells abs ^:mut ^Cells posn ^:mut ^Cells rel]
+  (if (== (ht-any t rows) 0) (return 0))
+  (let [^Cells parents (new-cells) ^:mut ^I32 b 0 ^:mut ^I32 i 0 ^:mut ^I32 kept 0]
+    (po-parents boxes kids parents)
+    (while (< b (bx-count boxes))
+      (do (if (== (ht-active boxes nodes t rows b) 1) (cells-set posn b 1)) (set b (+ b 1))))
+    (while (< i (cells-len fixed))
+      (let [^I32 box (cells-at fixed i) ^:mut ^I32 cb (cells-at parents box) ^:mut ^I32 found -1]
+        (while (and (>= cb 0) (< found 0))
+          (if (== (ht-active boxes nodes t rows cb) 1) (set found cb) (set cb (cells-at parents cb))))
+        (let [^:mut ^I32 k 0]
+          (while (< k (rd-fx-stride))
+            (do (if (>= found 0) (cells-push abs (cells-at fixed (+ i k)))
+                    (cells-set fixed (+ kept k) (cells-at fixed (+ i k))))
+                (set k (+ k 1)))))
+        (if (>= found 0)
+          (do (cells-set posn box (- -2 found)) (cells-set rel (+ (* box 3) 2) (- -2 found)))
+          (set kept (+ kept (rd-fx-stride))))
+        (set i (+ i (rd-fx-stride)))))
+    (cells-drop fixed kept)
+    ;; Absolute placement consumes parent-before-child source order.
+    (set i (rd-fx-stride))
+    (while (< i (cells-len abs))
+      (let [^:mut ^I32 j i]
+        (while (and (> j 0) (> (cells-at abs (- j (rd-fx-stride))) (cells-at abs j)))
+          (let [^:mut ^I32 k2 0]
+            (while (< k2 (rd-fx-stride))
+              (let [^I32 v (cells-at abs (+ j k2)) ^I32 prev (+ (- j (rd-fx-stride)) k2)]
+                (cells-set abs (+ j k2) (cells-at abs prev)) (cells-set abs prev v) (set k2 (+ k2 1)))))
+            (set j (- j (rd-fx-stride)))))
+        (set i (+ i (rd-fx-stride)))))
+  (return 0))

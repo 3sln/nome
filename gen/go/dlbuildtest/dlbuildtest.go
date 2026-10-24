@@ -14,6 +14,7 @@ import (
 	"nome/paint"
 	"nome/port"
 	"nome/radius"
+	"nome/transform"
 	"nome/wm"
 	"testing"
 )
@@ -1678,4 +1679,54 @@ func TestPaddingPaintIsPerFragmentAndRepeatable(t *testing.T) {
 	var repeatPath int32 = displaylist.DlFillPathAt(tape, 0)
 	port.AssertEq(t, port.CellsAt(tape, repeatPath+2), 128, "revisiting a page is deterministic")
 	port.AssertEq(t, port.CellsAt(colours, 4), 0, "paint never changes shared inputs")
+}
+
+func TestEffectScopesRestoreTheirOwnTypeInReverseOrder(t *testing.T) {
+	var pattern int32 = 0
+	for pattern < 8 {
+		var scopes *port.Cells = port.NewCells()
+		var tape *port.Cells = port.NewCells()
+		var matrix *port.Cells = port.NewCells()
+		var path *port.Cells = port.NewCells()
+		var bits int32 = pattern
+		var i int32 = 0
+		transform.TfIdentity(matrix)
+		port.CellsPush(path, 1)
+		port.CellsPush(path, 4)
+		port.CellsPush(path, 0)
+		port.CellsPush(path, 0)
+		port.CellsPush(path, 64)
+		port.CellsPush(path, 0)
+		port.CellsPush(path, 64)
+		port.CellsPush(path, 64)
+		port.CellsPush(path, 0)
+		port.CellsPush(path, 64)
+		for i < 3 {
+			var kind int32 = bits % 2
+			port.CellsPush(scopes, kind)
+			if kind == 1 {
+				displaylist.DlPutTransform(tape, matrix)
+			} else {
+				displaylist.DlPutClip(tape, 0, path)
+			}
+			bits = bits / 2
+			i += 1
+		}
+		var begin int32 = port.CellsLen(tape)
+		var cursor int32 = 0
+		var reverse int32 = 2
+		port.AssertEq(t, dlbuild.DbRestoreEffects(scopes, 3, tape), 3, "restore all saved effects")
+		port.AssertEq(t, displaylist.DlClips(tape), 0, "clip depth remains balanced in every mixed nesting")
+		cursor = begin
+		for reverse >= 0 {
+			if port.CellsAt(scopes, reverse) == 1 {
+				port.AssertEq(t, displaylist.DlOp(tape, cursor), displaylist.DlUntransform(), "transform restores a transform")
+			} else {
+				port.AssertEq(t, displaylist.DlOp(tape, cursor), displaylist.DlClipPop(), "clip restores a clip")
+			}
+			cursor = displaylist.DlNext(tape, cursor)
+			reverse -= 1
+		}
+		pattern += 1
+	}
 }

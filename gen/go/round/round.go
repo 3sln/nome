@@ -4398,6 +4398,8 @@ func RdPlaceShift(boxes *port.Cells, kids *port.Cells, rel *port.Cells, parents 
 			dy += rdRelAt(rel, b, RdRelY())
 			if rdRelAt(rel, b, RdRelStops()) == 1 {
 				b = -1
+			} else if rdRelAt(rel, b, RdRelStops()) < -1 {
+				b = -2 - rdRelAt(rel, b, RdRelStops())
 			} else if b < np {
 				b = port.CellsAt(parents, b)
 			} else {

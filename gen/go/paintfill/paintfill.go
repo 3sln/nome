@@ -16,6 +16,7 @@ import (
 	"nome/dlbuild"
 	"nome/dom"
 	"nome/gradientname"
+	"nome/htmltransform"
 	"nome/imagemeta"
 	"nome/kwtable"
 	"nome/lu"
@@ -709,6 +710,7 @@ func PfPaintBoxes(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []by
 	// makes a stacking context too (D918). Answers how many boxes.
 	port.CellsDrop(out, 0)
 	var n int32 = boxtree.BxCount(boxes)
+	var transforms int32 = htmltransform.HtAny(t, rows)
 	var auto int64 = int64(65536) * int64(65536)
 	var b int32 = 0
 	for b < n {
@@ -751,6 +753,15 @@ func PfPaintBoxes(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []by
 				z = paint.PaAsZ(z, zauto, bits)
 				zauto = paint.PaAsZAuto(zauto, bits)
 			}
+		}
+		if (transforms == 1) && (htmltransform.HtActive(boxes, nodes, t, rows, b) == 1) {
+			if usedtext.UtWord(t, rows, el, usedtext.UsPosition(), kwtable.KwtPositioned()) < 0 {
+				z = 0
+				zauto = 1
+			}
+			posed = 1
+			z = paint.PaAsZ(z, zauto, paint.PaTrOpacity())
+			zauto = 0
 		}
 		port.CellsPush(out, -1)
 		port.CellsPush(out, kind)

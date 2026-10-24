@@ -318,6 +318,7 @@ public static class Projloop {
         nome.Port.Cells rel = nome.Port.NewCells();
         nome.Port.Cells relpct = nome.Port.NewCells();
         Layoutfill.LoPositionedRows(boxes, t, rows, lens, wmd, @fixed, abs, posn, rel, relpct);
+        Transformlayout.TlPosition(boxes, kids, nodes, t, rows, @fixed, abs, posn, rel);
         if ((nome.Port.CellsLen(@fixed) > 0) || (nome.Port.CellsLen(abs) > 0)) {
             nome.Port.Cells oof = nome.Port.NewCells();
             nome.Port.Cells oftok = nome.Port.NewCells();

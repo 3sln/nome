@@ -429,8 +429,17 @@ pub fn us_line_break() -> i32 {
 pub fn us_text_overflow() -> i32 {
     return 144;
 }
+pub fn us_transform() -> i32 {
+    return 145;
+}
+pub fn us_transform_origin() -> i32 {
+    return 146;
+}
+pub fn us_transform_box() -> i32 {
+    return 147;
+}
 pub fn ut_extra_count() -> i32 {
-    return 12;
+    return 15;
 }
 pub fn ut_extra_prop(field: i32) -> i32 {
     if field == 0 {
@@ -466,7 +475,16 @@ pub fn ut_extra_prop(field: i32) -> i32 {
     if field == 10 {
         return prop_font_variant_alternates();
     }
-    return prop_text_overflow();
+    if field == 11 {
+        return prop_text_overflow();
+    }
+    if field == 12 {
+        return prop_transform();
+    }
+    if field == 13 {
+        return prop_transform_origin();
+    }
+    return prop_transform_box();
 }
 pub fn ut_extra_field(prop: i32) -> i32 {
     if prop == prop_word_break() {
@@ -504,6 +522,15 @@ pub fn ut_extra_field(prop: i32) -> i32 {
     }
     if prop == prop_text_overflow() {
         return 11;
+    }
+    if prop == prop_transform() {
+        return 12;
+    }
+    if prop == prop_transform_origin() {
+        return 13;
+    }
+    if prop == prop_transform_box() {
+        return 14;
     }
     return -1;
 }

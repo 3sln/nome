@@ -400,7 +400,7 @@ pub fn ff_style_active(rows: &mut crate::port::Cells) -> i32 {
     let count: i32 = crate::port::cells_at(rows, n - 2);
     let mut i: i32 = 0;
     while i < count {
-        if crate::port::cells_at(rows, at + 1) >= 136 {
+        if (crate::port::cells_at(rows, at + 1) >= 136) && (crate::port::cells_at(rows, at + 1) < us_transform()) {
             return 1;
         }
         at += 5;

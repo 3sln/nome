@@ -1,0 +1,66 @@
+[
+  {
+    "name": "reverse-css-list-order",
+    "path": "kin/htmltransform.kin",
+    "source_sha256": "1c7671c313a3a55dbf0092762683c23b92b3b5434f096e69de8909a38e2133c1",
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "log": "mutant-reverse-css-list-order.txt.gz"
+  },
+  {
+    "name": "omit-reference-origin",
+    "path": "kin/transformpaint.kin",
+    "source_sha256": "a1c8439549e0912de1dacfe97b93ede97c066f41bc8b5f0ff27f083157812fd7",
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "log": "mutant-omit-reference-origin.txt.gz"
+  },
+  {
+    "name": "fixed-retains-viewport",
+    "path": "kin/transformlayout.kin",
+    "source_sha256": "cc193dabc27d73aa634d68be0bb9b5dd0bd6e31c3025a11b299d139a0630fe3d",
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "log": "mutant-fixed-retains-viewport.txt.gz"
+  },
+  {
+    "name": "transforms-fragment",
+    "path": "kin/layoutbreak.kin",
+    "source_sha256": "1a89f46067b1ea45da3e5cd38366c341442e6c09ad50e422081cf73ea9450d6d",
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "log": "mutant-transforms-fragment.txt.gz"
+  },
+  {
+    "name": "ignore-math-group-parentheses",
+    "path": "kin/htmltransform.kin",
+    "source_sha256": "1c7671c313a3a55dbf0092762683c23b92b3b5434f096e69de8909a38e2133c1",
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "log": "mutant-ignore-math-group-parentheses.txt.gz"
+  },
+  {
+    "name": "transforms-select-font-plans",
+    "path": "kin/fontfeatures.kin",
+    "source_sha256": "442f8f40d2dbf1933e90f285089c25004b23e9b7280077a75aa454b93249f89c",
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "log": "mutant-transforms-select-font-plans.txt.gz"
+  },
+  {
+    "name": "emit-singular-ctm",
+    "path": "kin/transformpaint.kin",
+    "source_sha256": "a1c8439549e0912de1dacfe97b93ede97c066f41bc8b5f0ff27f083157812fd7",
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "log": "mutant-emit-singular-ctm.txt.gz"
+  },
+  {
+    "name": "clip-pop-cannot-close-transform",
+    "path": "kin/dlbuild.kin",
+    "source_sha256": "358261a1aae053770e98218c350283e1824dea5f3a5e21ba99bca3abdc49df3a",
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "log": "mutant-clip-pop-cannot-close-transform.txt.gz"
+  }
+]

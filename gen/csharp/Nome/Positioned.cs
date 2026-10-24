@@ -353,6 +353,11 @@ public static class Positioned {
         if (box >= nome.Port.CellsLen(parents)) {
             return -1;
         }
+        if (box < nome.Port.CellsLen(posn)) {
+            if (nome.Port.CellsAt(posn, box) < -1) {
+                return -2 - nome.Port.CellsAt(posn, box);
+            }
+        }
         int at = nome.Port.CellsAt(parents, box);
         while (at >= 0) {
             if (PoIsPositioned(posn, at) == 1) {

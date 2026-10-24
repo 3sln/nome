@@ -119,10 +119,11 @@ public static class Overflowpaint {
     }
     public static int OvBuild(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells placed, nome.Port.Cells images) {
         int n = Boxtree.BxCount(boxes);
+        int transforms = Htmltransform.HtAny(t, rows);
         int b = 0;
         int enabled = 0;
         while (b < n) {
-            if (OvBoxFlags(boxes, nodes, t, rows, b) > 0) {
+            if ((OvBoxFlags(boxes, nodes, t, rows, b) > 0) || (transforms == 1)) {
                 enabled = 1;
             }
             b += 1;
@@ -168,11 +169,19 @@ public static class Overflowpaint {
             int parent = nome.Port.CellsAt(images, @base);
             int depth = 0;
             if (pos == 2) {
-                parent = -1;
+                while ((parent >= 0) && (depth < n)) {
+                    if (Htmltransform.HtActive(boxes, nodes, t, rows, parent) == 1) {
+                        depth = n;
+                    } else {
+                        parent = nome.Port.CellsAt(images, (start + 2) + (parent * 5));
+                        depth += 1;
+                    }
+                }
+                depth = 0;
             }
             if (pos == 1) {
                 while ((parent >= 0) && (depth < n)) {
-                    if (nome.Port.CellsAt(images, (start + 4) + (parent * 5)) >= 0) {
+                    if ((nome.Port.CellsAt(images, (start + 4) + (parent * 5)) >= 0) || (Htmltransform.HtActive(boxes, nodes, t, rows, parent) == 1)) {
                         depth = n;
                     } else {
                         parent = nome.Port.CellsAt(images, (start + 2) + (parent * 5));

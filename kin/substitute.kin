@@ -561,6 +561,7 @@
 
 (defn ^I32 su-extra-default [^Bytes v ^I32 field]
   (if (< field 3) (return 0))
+  (if (>= field 12) (return 0))
   (let [^I32 n (bytes-len v)]
     (if (== n 0) (return 1))
     (if (== field 11)

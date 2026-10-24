@@ -1,0 +1,64 @@
+#!/usr/bin/env python3
+"""D1173: four-host affine PDFs, native text/vector, RGB scopes and tag stability."""
+from pathlib import Path
+import runpy,argparse,json,hashlib,tempfile,re,os,zlib
+api=runpy.run_path(str(Path(__file__).with_name('acceptance')),run_name='transforms_proof_api')
+p=argparse.ArgumentParser(description=__doc__);p.add_argument('--drivers',type=Path,required=True);p.add_argument('--output',type=Path,required=True);p.add_argument('--before',type=Path);a=p.parse_args()
+api['disk_check']();root=api['CORPUS'];ref=json.loads((root/'transforminput/reference.json').read_text());name=ref['document'];result={}
+assert ref['document_sha256']==hashlib.sha256((root/(name+'.html')).read_bytes()).hexdigest()
+def pixels(pdf,stem):
+ api['run'](['pdftoppm','-r','96','-singlefile',pdf,stem]);data=Path(str(stem)+'.ppm').read_bytes();h=re.match(rb'P6\s+(\d+)\s+(\d+)\s+255\s',data);assert h
+ width,height=map(int,h.groups());data=data[h.end():];assert len(data)==width*height*3;return width,data
+def sample(pdf,stem,samples):
+ width,data=pixels(pdf,stem);rows=[]
+ for s in samples:
+  x,y=s['x'],s['y'];got=list(data[(y*width+x)*3:(y*width+x)*3+3]);rows.append(dict(**s,nome_rgb=got));assert max(abs(x-y) for x,y in zip(got,s['spec_rgb']))<=1,rows[-1]
+ return rows
+def streams(data):
+ # Inspect native PDF streams independently, including object streams.
+ for m in re.finditer(rb'<<(.*?)>>\s*stream\n',data,re.S):
+  end=data.find(b'\nendstream',m.end());raw=data[m.end():end]
+  if b'/FlateDecode' in m[1]:
+   try:raw=zlib.decompress(raw)
+   except zlib.error:continue
+  yield raw
+with tempfile.TemporaryDirectory(prefix='nome-transforms-proof-') as tmp:
+ w=Path(tmp)
+ for doc in [name,'transforminput/paint','transforminput/objects','transforminput/pagination']:
+  hashes={}
+  for host in ['go','rust','java','csharp']:
+   pdf=w/(host+'.pdf');data=api['nome_pdf'](a.drivers,dict(id=doc),pdf,host);hashes[host]=hashlib.sha256(data).hexdigest();api['run'](['qpdf','--check',pdf])
+   if doc!='transforminput/objects':assert b'/Subtype /Image' not in data,'native text and vector only'
+  assert len(set(hashes.values()))==1,hashes
+  row=dict(pdf_sha256=hashes,qpdf=True,pages=api['page_count'](w/'go.pdf'))
+  if doc==name:
+   assert api['pdf_words'](w/'go.pdf')==ref['document_words'],'exact report text'
+   row['words']=len(ref['document_words'])
+  if doc=='transforminput/paint':row['samples']=sample(w/'go.pdf',w/'rgb',ref['paint_samples'])
+  if doc=='transforminput/objects':
+   row['samples']=sample(w/'go.pdf',w/'rgb',ref['object_samples'])
+   assert data.count(b'/Subtype /Image')==1,'one original raster image; SVG stays vector'
+  if doc=='transforminput/pagination':assert row['pages']==2
+  result[doc]=row;print(doc,'four identical native PDFs PASS',flush=True)
+ # The public environment-backed profile inputs are identical in all hosts.
+ os.environ['NOME_SETTING_PROFILE_UA']='1'
+ hashes={};structures={};control_hashes={};baseline_control_hashes={}
+ for host in ['go','rust','java','csharp']:
+  pdf=w/(host+'-tagged.pdf');data=api['nome_pdf'](a.drivers,dict(id=name),pdf,host);api['run'](['qpdf','--check',pdf]);hashes[host]=hashlib.sha256(data).hexdigest()
+  expanded=b'\n'.join(streams(data));assert b'/StructTreeRoot' in expanded+data and b'/MCID' in expanded,'tagged structure and content'
+  assert b'/Subtype /Image' not in data and api['pdf_words'](pdf)==ref['document_words']
+  structures[host]=dict(mcids=expanded.count(b'/MCID'),text_runs=expanded.count(b']TJ'),owners=len(re.findall(rb'/S /(?:P|Span|H1|Div)\b',expanded)))
+  control=w/(host+'-control.pdf');original=api['nome_pdf'](a.drivers,dict(id='transforminput/tag-control'),control,host);api['run'](['qpdf','--check',control]);plain=b'\n'.join(streams(original))
+  stable=dict(mcids=plain.count(b'/MCID'),text_runs=plain.count(b']TJ'),owners=len(re.findall(rb'/S /(?:P|Span|H1|Div)\b',plain)))
+  assert structures[host]==stable,('transforms changed tagged ownership',host,structures[host],stable)
+  control_hashes[host]=hashlib.sha256(original).hexdigest()
+  if a.before:
+   old=w/(host+'-before-control.pdf');frozen=api['nome_pdf'](a.before,dict(id='transforminput/tag-control'),old,host);api['run'](['qpdf','--check',old]);baseline_control_hashes[host]=hashlib.sha256(frozen).hexdigest()
+   assert frozen==original,('untransformed tagged PDF changed',host)
+
+
+ assert len(set(hashes.values()))==1,hashes
+ assert len(set(control_hashes.values()))==1,control_hashes
+ result['tagged']=dict(pdf_sha256=hashes,control_pdf_sha256=control_hashes,baseline_control_pdf_sha256=baseline_control_hashes,structure=structures,qpdf=True)
+ a.output.write_text(json.dumps(result,indent=2)+'\n')
+print('transforms proof PASS')

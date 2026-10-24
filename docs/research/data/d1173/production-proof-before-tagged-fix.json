@@ -1,0 +1,378 @@
+{
+  "report-transformed-dispatch": {
+    "pdf_sha256": {
+      "go": "4e5b50568d95356d558ba32bdf78b00537cd51cadf62df04ca945af033baa040",
+      "rust": "4e5b50568d95356d558ba32bdf78b00537cd51cadf62df04ca945af033baa040",
+      "java": "4e5b50568d95356d558ba32bdf78b00537cd51cadf62df04ca945af033baa040",
+      "csharp": "4e5b50568d95356d558ba32bdf78b00537cd51cadf62df04ca945af033baa040"
+    },
+    "qpdf": true,
+    "pages": 1,
+    "words": 28
+  },
+  "transforminput/paint": {
+    "pdf_sha256": {
+      "go": "fd85e6907c0b95d8af60bdf278fb1edf6bfd4c9f269265658ebfdeebe513d62d",
+      "rust": "fd85e6907c0b95d8af60bdf278fb1edf6bfd4c9f269265658ebfdeebe513d62d",
+      "java": "fd85e6907c0b95d8af60bdf278fb1edf6bfd4c9f269265658ebfdeebe513d62d",
+      "csharp": "fd85e6907c0b95d8af60bdf278fb1edf6bfd4c9f269265658ebfdeebe513d62d"
+    },
+    "qpdf": true,
+    "pages": 1,
+    "samples": [
+      {
+        "name": "ancestor clip interior",
+        "x": 75,
+        "y": 30,
+        "spec_rgb": [
+          255,
+          0,
+          0
+        ],
+        "chrome_rgb": [
+          255,
+          0,
+          0
+        ],
+        "nome_rgb": [
+          254,
+          0,
+          0
+        ]
+      },
+      {
+        "name": "ancestor clip exterior",
+        "x": 105,
+        "y": 30,
+        "spec_rgb": [
+          255,
+          255,
+          255
+        ],
+        "chrome_rgb": [
+          255,
+          255,
+          255
+        ],
+        "nome_rgb": [
+          255,
+          255,
+          255
+        ]
+      },
+      {
+        "name": "own clip interior",
+        "x": 30,
+        "y": 130,
+        "spec_rgb": [
+          255,
+          0,
+          0
+        ],
+        "chrome_rgb": [
+          255,
+          0,
+          0
+        ],
+        "nome_rgb": [
+          254,
+          0,
+          0
+        ]
+      },
+      {
+        "name": "scaled clip edge interior",
+        "x": 179,
+        "y": 130,
+        "spec_rgb": [
+          255,
+          0,
+          0
+        ],
+        "chrome_rgb": [
+          255,
+          0,
+          0
+        ],
+        "nome_rgb": [
+          254,
+          0,
+          0
+        ]
+      },
+      {
+        "name": "scaled clip exterior",
+        "x": 185,
+        "y": 130,
+        "spec_rgb": [
+          255,
+          255,
+          255
+        ],
+        "chrome_rgb": [
+          255,
+          255,
+          255
+        ],
+        "nome_rgb": [
+          255,
+          255,
+          255
+        ]
+      },
+      {
+        "name": "nested transform interior",
+        "x": 55,
+        "y": 250,
+        "spec_rgb": [
+          255,
+          0,
+          0
+        ],
+        "chrome_rgb": [
+          255,
+          0,
+          0
+        ],
+        "nome_rgb": [
+          254,
+          0,
+          0
+        ]
+      },
+      {
+        "name": "nested transform exterior",
+        "x": 45,
+        "y": 250,
+        "spec_rgb": [
+          255,
+          255,
+          255
+        ],
+        "chrome_rgb": [
+          255,
+          255,
+          255
+        ],
+        "nome_rgb": [
+          255,
+          255,
+          255
+        ]
+      },
+      {
+        "name": "singular invisible",
+        "x": 25,
+        "y": 330,
+        "spec_rgb": [
+          255,
+          255,
+          255
+        ],
+        "chrome_rgb": [
+          255,
+          255,
+          255
+        ],
+        "nome_rgb": [
+          255,
+          255,
+          255
+        ]
+      },
+      {
+        "name": "isolated opacity overlap",
+        "x": 270,
+        "y": 30,
+        "spec_rgb": [
+          255,
+          127,
+          127
+        ],
+        "chrome_rgb": [
+          255,
+          127,
+          127
+        ],
+        "nome_rgb": [
+          254,
+          127,
+          127
+        ]
+      },
+      {
+        "name": "isolated opacity sibling",
+        "x": 310,
+        "y": 30,
+        "spec_rgb": [
+          255,
+          127,
+          127
+        ],
+        "chrome_rgb": [
+          255,
+          127,
+          127
+        ],
+        "nome_rgb": [
+          254,
+          127,
+          127
+        ]
+      }
+    ]
+  },
+  "transforminput/objects": {
+    "pdf_sha256": {
+      "go": "077048193ee36e4f1e2e09800591c5ca9db2ddd3bbfeb70758d3e7b0cda05eda",
+      "rust": "077048193ee36e4f1e2e09800591c5ca9db2ddd3bbfeb70758d3e7b0cda05eda",
+      "java": "077048193ee36e4f1e2e09800591c5ca9db2ddd3bbfeb70758d3e7b0cda05eda",
+      "csharp": "077048193ee36e4f1e2e09800591c5ca9db2ddd3bbfeb70758d3e7b0cda05eda"
+    },
+    "qpdf": true,
+    "pages": 1,
+    "samples": [
+      {
+        "name": "SVG",
+        "x": 40,
+        "y": 40,
+        "spec_rgb": [
+          255,
+          0,
+          0
+        ],
+        "chrome_rgb": [
+          255,
+          0,
+          0
+        ],
+        "nome_rgb": [
+          254,
+          0,
+          0
+        ]
+      },
+      {
+        "name": "image",
+        "x": 80,
+        "y": 40,
+        "spec_rgb": [
+          255,
+          0,
+          0
+        ],
+        "chrome_rgb": [
+          255,
+          0,
+          0
+        ],
+        "nome_rgb": [
+          255,
+          0,
+          0
+        ]
+      },
+      {
+        "name": "inline-block",
+        "x": 50,
+        "y": 130,
+        "spec_rgb": [
+          255,
+          0,
+          0
+        ],
+        "chrome_rgb": [
+          255,
+          0,
+          0
+        ],
+        "nome_rgb": [
+          254,
+          0,
+          0
+        ]
+      },
+      {
+        "name": "table caption",
+        "x": 220,
+        "y": 112,
+        "spec_rgb": [
+          255,
+          0,
+          0
+        ],
+        "chrome_rgb": [
+          255,
+          0,
+          0
+        ],
+        "nome_rgb": [
+          254,
+          0,
+          0
+        ]
+      },
+      {
+        "name": "table cell",
+        "x": 140,
+        "y": 130,
+        "spec_rgb": [
+          255,
+          0,
+          0
+        ],
+        "chrome_rgb": [
+          255,
+          0,
+          0
+        ],
+        "nome_rgb": [
+          254,
+          0,
+          0
+        ]
+      }
+    ]
+  },
+  "transforminput/pagination": {
+    "pdf_sha256": {
+      "go": "9627eb364aa459781aa4f13943cdffd328bf0a78f8e838d34b9872afebe62a50",
+      "rust": "9627eb364aa459781aa4f13943cdffd328bf0a78f8e838d34b9872afebe62a50",
+      "java": "9627eb364aa459781aa4f13943cdffd328bf0a78f8e838d34b9872afebe62a50",
+      "csharp": "9627eb364aa459781aa4f13943cdffd328bf0a78f8e838d34b9872afebe62a50"
+    },
+    "qpdf": true,
+    "pages": 2
+  },
+  "tagged": {
+    "pdf_sha256": {
+      "go": "83884a759e87affd6759999408f68a927c59bc2dca746e0e33d5ef0afc6b7bf8",
+      "rust": "83884a759e87affd6759999408f68a927c59bc2dca746e0e33d5ef0afc6b7bf8",
+      "java": "83884a759e87affd6759999408f68a927c59bc2dca746e0e33d5ef0afc6b7bf8",
+      "csharp": "83884a759e87affd6759999408f68a927c59bc2dca746e0e33d5ef0afc6b7bf8"
+    },
+    "structure": {
+      "go": {
+        "mcids": 338,
+        "text_runs": 169,
+        "owners": 15
+      },
+      "rust": {
+        "mcids": 338,
+        "text_runs": 169,
+        "owners": 15
+      },
+      "java": {
+        "mcids": 338,
+        "text_runs": 169,
+        "owners": 15
+      },
+      "csharp": {
+        "mcids": 338,
+        "text_runs": 169,
+        "owners": 15
+      }
+    },
+    "qpdf": true
+  }
+}

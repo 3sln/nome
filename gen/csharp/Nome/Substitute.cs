@@ -539,6 +539,9 @@ public static class Substitute {
         if (field < 3) {
             return 0;
         }
+        if (field >= 12) {
+            return 0;
+        }
         int n = nome.Port.BytesLen(v);
         if (n == 0) {
             return 1;

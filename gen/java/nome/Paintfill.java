@@ -661,6 +661,7 @@ public final class Paintfill {
         // makes a stacking context too (D918). Answers how many boxes.
         nome.Port.cellsDrop(out, 0);
         int n = Boxtree.bxCount(boxes);
+        int transforms = Htmltransform.htAny(t, rows);
         long auto = ((long) 65536) * ((long) 65536);
         int b = 0;
         while (b < n) {
@@ -703,6 +704,15 @@ public final class Paintfill {
                     z = Paint.paAsZ(z, zauto, bits);
                     zauto = Paint.paAsZAuto(zauto, bits);
                 }
+            }
+            if ((transforms == 1) && (Htmltransform.htActive(boxes, nodes, t, rows, b) == 1)) {
+                if (Usedtext.utWord(t, rows, el, Usedtext.usPosition(), Kwtable.kwtPositioned()) < 0) {
+                    z = 0;
+                    zauto = 1;
+                }
+                posed = 1;
+                z = Paint.paAsZ(z, zauto, Paint.paTrOpacity());
+                zauto = 0;
             }
             nome.Port.cellsPush(out, -1);
             nome.Port.cellsPush(out, kind);

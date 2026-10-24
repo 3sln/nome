@@ -119,10 +119,11 @@ public final class Overflowpaint {
     }
     public static int ovBuild(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells placed, nome.Port.Cells images) {
         int n = Boxtree.bxCount(boxes);
+        int transforms = Htmltransform.htAny(t, rows);
         int b = 0;
         int enabled = 0;
         while (b < n) {
-            if (ovBoxFlags(boxes, nodes, t, rows, b) > 0) {
+            if ((ovBoxFlags(boxes, nodes, t, rows, b) > 0) || (transforms == 1)) {
                 enabled = 1;
             }
             b += 1;
@@ -168,11 +169,19 @@ public final class Overflowpaint {
             int parent = nome.Port.cellsAt(images, base);
             int depth = 0;
             if (pos == 2) {
-                parent = -1;
+                while ((parent >= 0) && (depth < n)) {
+                    if (Htmltransform.htActive(boxes, nodes, t, rows, parent) == 1) {
+                        depth = n;
+                    } else {
+                        parent = nome.Port.cellsAt(images, (start + 2) + (parent * 5));
+                        depth += 1;
+                    }
+                }
+                depth = 0;
             }
             if (pos == 1) {
                 while ((parent >= 0) && (depth < n)) {
-                    if (nome.Port.cellsAt(images, (start + 4) + (parent * 5)) >= 0) {
+                    if ((nome.Port.cellsAt(images, (start + 4) + (parent * 5)) >= 0) || (Htmltransform.htActive(boxes, nodes, t, rows, parent) == 1)) {
                         depth = n;
                     } else {
                         parent = nome.Port.cellsAt(images, (start + 2) + (parent * 5));

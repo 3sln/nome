@@ -9,6 +9,7 @@ import (
 	"nome/dom"
 	"nome/fragment"
 	"nome/geom"
+	"nome/htmltransform"
 	"nome/kwtable"
 	"nome/port"
 	"nome/round"
@@ -139,10 +140,11 @@ func ovBoxFlags(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells
 
 func OvBuild(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, placed *port.Cells, images *port.Cells) int32 {
 	var n int32 = boxtree.BxCount(boxes)
+	var transforms int32 = htmltransform.HtAny(t, rows)
 	var b int32 = 0
 	var enabled int32 = 0
 	for b < n {
-		if ovBoxFlags(boxes, nodes, t, rows, b) > 0 {
+		if (ovBoxFlags(boxes, nodes, t, rows, b) > 0) || (transforms == 1) {
 			enabled = 1
 		}
 		b += 1
@@ -188,11 +190,19 @@ func OvBuild(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte, r
 		var parent int32 = port.CellsAt(images, base)
 		var depth int32 = 0
 		if pos == 2 {
-			parent = -1
+			for (parent >= 0) && (depth < n) {
+				if htmltransform.HtActive(boxes, nodes, t, rows, parent) == 1 {
+					depth = n
+				} else {
+					parent = port.CellsAt(images, (start+2)+(parent*5))
+					depth += 1
+				}
+			}
+			depth = 0
 		}
 		if pos == 1 {
 			for (parent >= 0) && (depth < n) {
-				if port.CellsAt(images, (start+4)+(parent*5)) >= 0 {
+				if (port.CellsAt(images, (start+4)+(parent*5)) >= 0) || (htmltransform.HtActive(boxes, nodes, t, rows, parent) == 1) {
 					depth = n
 				} else {
 					parent = port.CellsAt(images, (start+2)+(parent*5))

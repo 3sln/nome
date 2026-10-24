@@ -2270,4 +2270,13 @@ public final class Props {
     public static int propTextOverflow() {
         return 455;
     }
+    public static int propTransform() {
+        return 475;
+    }
+    public static int propTransformOrigin() {
+        return 477;
+    }
+    public static int propTransformBox() {
+        return 476;
+    }
 }

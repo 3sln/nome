@@ -2,7 +2,8 @@
 ;; blocks for abspos; normal descendants inherit that same chain. Optional
 ;; metadata follows the dense image table; ordinary documents keep it absent.
 (ns nome.overflowpaint
-  (:require [nome.lang :refer [I32 Blob Cells new-cells]]
+  (:require [nome.htmltransform :refer [ht-active ht-any]]
+            [nome.lang :refer [I32 Blob Cells new-cells]]
             [nome.port :refer [cells-at cells-len cells-push cells-set]]
             [nome.boxtree :refer [bx-count bx-at bx-kid bf-count bf-el bf-outer bf-inner]]
             [nome.tags :refer [tag-html tag-body]]
@@ -71,9 +72,9 @@
     (if (== (ov-propagated nodes t rows el) 1) (return 0))
     (return (ov-flags (ov-axis t rows el (us-overflow-x)) (ov-axis t rows el (us-overflow-y))))))
 (defn ^:pub ^I32 ov-build [^Cells boxes ^Cells kids ^Cells nodes ^Blob t ^Cells rows ^Cells placed ^:mut ^Cells images]
-  (let [^I32 n (bx-count boxes) ^:mut ^I32 b 0 ^:mut ^I32 enabled 0]
+  (let [^I32 n (bx-count boxes) ^I32 transforms (ht-any t rows) ^:mut ^I32 b 0 ^:mut ^I32 enabled 0]
     (while (< b n)
-      (do (if (> (ov-box-flags boxes nodes t rows b) 0) (set enabled 1)) (set b (+ b 1))))
+      (do (if (or (> (ov-box-flags boxes nodes t rows b) 0) (== transforms 1)) (set enabled 1)) (set b (+ b 1))))
     (if (== enabled 0) (return 0))
     (let [^I32 start (cells-len images) ^I32 np (rd-fp-count placed) ^:mut ^I32 p 0]
       (cells-push images n) (cells-push images np) (set b 0)
@@ -95,10 +96,14 @@
       (while (< b n)
         (let [^I32 base (+ (+ start 2) (* b 5)) ^I32 pos (cells-at images (+ base 2))
               ^:mut ^I32 parent (cells-at images base) ^:mut ^I32 depth 0]
-          (if (== pos 2) (set parent -1))
+          (if (== pos 2)
+            (do (while (and (>= parent 0) (< depth n))
+                  (if (== (ht-active boxes nodes t rows parent) 1) (set depth n)
+                    (do (set parent (cells-at images (+ (+ start 2) (* parent 5)))) (set depth (+ depth 1)))))
+                (set depth 0)))
           (if (== pos 1)
             (while (and (>= parent 0) (< depth n))
-              (do (if (>= (cells-at images (+ (+ start 4) (* parent 5))) 0) (set depth n)
+              (do (if (or (>= (cells-at images (+ (+ start 4) (* parent 5))) 0) (== (ht-active boxes nodes t rows parent) 1)) (set depth n)
                     (set parent (cells-at images (+ (+ start 2) (* parent 5)))))
                   (set depth (+ depth 1)))))
           (cells-set images (+ base 4) parent) (set b (+ b 1))))

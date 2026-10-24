@@ -4204,6 +4204,8 @@ pub fn rd_place_shift(boxes: &mut crate::port::Cells, kids: &mut crate::port::Ce
             dy += rd_rel_at(rel, b, rd_rel_y());
             if rd_rel_at(rel, b, rd_rel_stops()) == 1 {
                 b = -1;
+            } else if rd_rel_at(rel, b, rd_rel_stops()) < -1 {
+                b = -2 - rd_rel_at(rel, b, rd_rel_stops());
             } else if b < np {
                 b = crate::port::cells_at(parents, b);
             } else {

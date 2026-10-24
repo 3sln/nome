@@ -577,6 +577,9 @@ func suExtraDefault(v *port.Bytes, field int32) int32 {
 	if field < 3 {
 		return 0
 	}
+	if field >= 12 {
+		return 0
+	}
 	var n int32 = port.BytesLen(v)
 	if n == 0 {
 		return 1

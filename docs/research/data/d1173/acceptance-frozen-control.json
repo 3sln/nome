@@ -1,0 +1,55 @@
+{
+  "schema": 1,
+  "mode": "verify",
+  "chrome": "Google Chrome 155.0.8059.85",
+  "raster": {
+    "dpi": 96,
+    "tile": 4,
+    "max_mae": 0.012,
+    "max_ink_diff": 0.15,
+    "max_size_delta_px": 1
+  },
+  "passed": 0,
+  "failed": 1,
+  "results": [
+    {
+      "id": "report-transformed-dispatch",
+      "oracle_gap": null,
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.15,
+        "max_size_delta_px": 1
+      },
+      "failures": [
+        "raster",
+        "text"
+      ],
+      "per_page": [
+        {
+          "mae": 0.016723604826546,
+          "ink_diff": 0.555359378913098
+        }
+      ],
+      "text_diff": 0.054545454545454564,
+      "text_edits": [
+        {
+          "kind": "replace",
+          "nome_at": 14,
+          "chrome_at": 14,
+          "nome": [
+            "APPROVED"
+          ],
+          "chrome": [
+            "D",
+            "APPROVE"
+          ]
+        }
+      ],
+      "regions": []
+    }
+  ]
+}

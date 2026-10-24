@@ -661,6 +661,7 @@ public static class Paintfill {
         // makes a stacking context too (D918). Answers how many boxes.
         nome.Port.CellsDrop(@out, 0);
         int n = Boxtree.BxCount(boxes);
+        int transforms = Htmltransform.HtAny(t, rows);
         long auto = ((long) 65536) * ((long) 65536);
         int b = 0;
         while (b < n) {
@@ -703,6 +704,15 @@ public static class Paintfill {
                     z = Paint.PaAsZ(z, zauto, bits);
                     zauto = Paint.PaAsZAuto(zauto, bits);
                 }
+            }
+            if ((transforms == 1) && (Htmltransform.HtActive(boxes, nodes, t, rows, b) == 1)) {
+                if (Usedtext.UtWord(t, rows, el, Usedtext.UsPosition(), Kwtable.KwtPositioned()) < 0) {
+                    z = 0;
+                    zauto = 1;
+                }
+                posed = 1;
+                z = Paint.PaAsZ(z, zauto, Paint.PaTrOpacity());
+                zauto = 0;
             }
             nome.Port.CellsPush(@out, -1);
             nome.Port.CellsPush(@out, kind);

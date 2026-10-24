@@ -371,6 +371,8 @@
     (return -1))
   (if (>= box (cells-len parents))
     (return -1))
+  (if (< box (cells-len posn))
+    (if (< (cells-at posn box) -1) (return (- -2 (cells-at posn box)))))
   (let [^:mut ^I32 at (cells-at parents box)]
     (while (>= at 0)
       (do (if (== (po-is-positioned posn at) 1)

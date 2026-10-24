@@ -399,7 +399,7 @@ public final class Fontfeatures {
         int count = nome.Port.cellsAt(rows, n - 2);
         int i = 0;
         while (i < count) {
-            if (nome.Port.cellsAt(rows, at + 1) >= 136) {
+            if ((nome.Port.cellsAt(rows, at + 1) >= 136) && (nome.Port.cellsAt(rows, at + 1) < Usedtext.usTransform())) {
                 return 1;
             }
             at += 5;

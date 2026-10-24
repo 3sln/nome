@@ -158,6 +158,7 @@ public final class Emitloop {
         }
         Dlbuild.dbResolvedEdges(frags, colours);
         Overflowpaint.ovBuild(boxes, kids, nodes, t, rows, placed, images);
+        Transformpaint.hpBuild(boxes, nodes, t, rows, sizes, placed, frags, root, vw, vh, images);
         return nome.Port.cellsLen(steps);
     }
     public static int epPaintInputs(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells imgs, nome.Port.Cells bgx, nome.Port.Cells bgl, nome.Port.Cells placed, nome.Port.Cells texts, nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells images, nome.Port.Cells lattice, nome.Port.Cells index, int root, int vw, int vh) {

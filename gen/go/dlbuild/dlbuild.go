@@ -23,6 +23,7 @@ import (
 	"nome/round"
 	"nome/shape"
 	"nome/tagged"
+	"nome/transformpaint"
 	"nome/trig"
 	"nome/wm"
 )
@@ -2054,7 +2055,7 @@ func dbOverflowShape(images *port.Cells, start int32, placed *port.Cells, frags 
 	return wrote
 }
 
-func dbOverflow(images *port.Cells, start int32, placed *port.Cells, frags *port.Cells, radii *port.Cells, colours *port.Cells, borders *port.Cells, box int32, phase int32, p int32, path *port.Cells, quad *port.Cells, tape *port.Cells) int32 {
+func dbOverflowOld(images *port.Cells, start int32, placed *port.Cells, frags *port.Cells, radii *port.Cells, colours *port.Cells, borders *port.Cells, box int32, phase int32, p int32, path *port.Cells, quad *port.Cells, tape *port.Cells) int32 {
 	if start < 0 {
 		return 0
 	}
@@ -2086,6 +2087,87 @@ func dbOverflow(images *port.Cells, start int32, placed *port.Cells, frags *port
 	return count
 }
 
+func dbOverflow(images *port.Cells, start int32, placed *port.Cells, frags *port.Cells, radii *port.Cells, colours *port.Cells, borders *port.Cells, box int32, phase int32, p int32, path *port.Cells, quad *port.Cells, tape *port.Cells, scopes *port.Cells) int32 {
+	port.CellsDrop(scopes, 0)
+	if transformpaint.HpAt(images, start, p) < 0 {
+		return dbOverflowOld(images, start, placed, frags, radii, colours, borders, box, phase, p, path, quad, tape)
+	}
+	if (phase == paint.PaGroupBegin()) || (phase == paint.PaGroupEnd()) {
+		return 0
+	}
+	var chain *port.Cells = port.NewCells()
+	var matrix *port.Cells = port.NewCells()
+	var ancestor int32 = box
+	var count int32 = 0
+	var depth int32 = 0
+	for (ancestor >= 0) && (depth < port.CellsAt(images, start)) {
+		port.CellsPush(chain, ancestor)
+		ancestor = overflowpaint.OvCell(images, start, ancestor, 4)
+		depth += 1
+	}
+	var i int32 = port.CellsLen(chain) - 1
+	for i >= 0 {
+		var owner int32 = port.CellsAt(chain, i)
+		var q int32 = overflowpaint.OvPick(images, start, placed, frags, owner, p)
+		var flags int32 = overflowpaint.OvCell(images, start, owner, 1)
+		if q >= 0 {
+			var at int32 = transformpaint.HpAt(images, start, q)
+			if port.CellsAt(images, at) == 2 {
+				dbRect(path, 0, 0, 0, 0)
+				displaylist.DlPutClip(tape, raster.RaNonzero(), path)
+				port.CellsPush(scopes, 0)
+				count += 1
+			}
+			if port.CellsAt(images, at) == 1 {
+				var k int32 = 0
+				port.CellsDrop(matrix, 0)
+				for k < 6 {
+					var v int32 = port.CellsAt(images, at+1+k)
+					if k >= 4 {
+						v *= 16
+					}
+					port.CellsPush(matrix, v)
+					k += 1
+				}
+				displaylist.DlPutTransform(tape, matrix)
+				port.CellsPush(scopes, 1)
+				count += 1
+			}
+		}
+		if (flags > 0) && ((owner != box) || (phase == paint.PaContent())) {
+			if q < 0 {
+				dbRect(path, 0, 0, 0, 0)
+				displaylist.DlPutClip(tape, raster.RaNonzero(), path)
+				port.CellsPush(scopes, 0)
+				count += 1
+			} else {
+				var pushed int32 = dbOverflowShape(images, start, placed, frags, radii, colours, borders, owner, flags, q, path, quad, tape)
+				var clipPush int32 = 0
+				for clipPush < pushed {
+					port.CellsPush(scopes, 0)
+					clipPush += 1
+				}
+				count += pushed
+			}
+		}
+		i -= 1
+	}
+	return count
+}
+
+func DbRestoreEffects(scopes *port.Cells, count int32, tape *port.Cells) int32 {
+	var popped int32 = 0
+	for popped < count {
+		if (popped < port.CellsLen(scopes)) && (port.CellsAt(scopes, (port.CellsLen(scopes)-1)-popped) == 1) {
+			displaylist.DlPutUntransform(tape)
+		} else {
+			displaylist.DlPutUnclip(tape)
+		}
+		popped += 1
+	}
+	return count
+}
+
 func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, texts *port.Cells, runs *port.Cells, images *port.Cells, lattice *port.Cells, page int32, mode int32, path *port.Cells, quad *port.Cells, tape *port.Cells, ix *port.Cells, resolved int32) int32 {
 	// One page's display list, in PAINT ORDER. Answers how many
 	// commands it wrote.
@@ -2112,6 +2194,7 @@ func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frag
 	//
 	// THE STEPS ARE THE PAGE'S OWN, from `db-index` (D1058): the steps
 	// a page skips are not visited at all.
+	var effectScopes *port.Cells = port.NewCells()
 	var tagged int32 = tagged.StEnabled()
 	var shi int32 = DbIxHi(ix, page)
 	var si int32 = DbIxLo(ix, page)
@@ -2142,7 +2225,7 @@ func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frag
 				var strip int32 = fragment.FrAt(frags, f, fragment.FfStripSize())
 				var offset int32 = fragment.FrAt(frags, f, fragment.FfStripOffset())
 				var sliced int32 = 0
-				var overflowClips int32 = dbOverflow(images, overflowStart, placed, frags, radii, colours, borders, box, phase, p, path, quad, tape)
+				var overflowClips int32 = dbOverflow(images, overflowStart, placed, frags, radii, colours, borders, box, phase, p, path, quad, tape, effectScopes)
 				if (phase == paint.PaBgColor()) || ((phase == paint.PaBgImage()) || (phase == paint.PaBorder())) {
 					if (strip > isize) && ((phase != paint.PaBorder()) || (borderimage.BeFind(lattice, box) < 0)) {
 						dbRect(path, x, y, w, h)
@@ -2248,11 +2331,7 @@ func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frag
 					displaylist.DlPutUnclip(tape)
 					wrote += 2
 				}
-				var popped int32 = 0
-				for popped < overflowClips {
-					displaylist.DlPutUnclip(tape)
-					popped += 1
-				}
+				DbRestoreEffects(effectScopes, overflowClips, tape)
 				// A GROUP IS OPENED AND CLOSED ONCE A PAGE, at
 				// its first placement, so its opacity is
 				// applied once.

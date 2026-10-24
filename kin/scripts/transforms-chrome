@@ -1,0 +1,64 @@
+#!/usr/bin/env python3
+"""D1173: offline Chrome transform observations through the acceptance harness."""
+from pathlib import Path
+import runpy,argparse,json,hashlib,tempfile,re
+api=runpy.run_path(str(Path(__file__).with_name('acceptance')),run_name='transforms_chrome_api')
+p=argparse.ArgumentParser(description=__doc__);p.add_argument('--output',type=Path,required=True);p.add_argument('--record-document',action='store_true');a=p.parse_args()
+api['disk_check']();root=api['CORPUS']
+with tempfile.TemporaryDirectory(prefix='nome-transforms-chrome-') as tmp:
+ w=Path(tmp);server=api['FixtureServer'](['transforminput/probes.html','transforminput/paint.html','transforminput/pagination.html','transforminput/objects.html']);chrome=api['Chrome'](w,server.origin)
+ try:
+  harness=Path(__file__).with_name('acceptance-chrome.mjs').read_text()
+  props=['transform','transform-origin','transform-box','position','width','height','padding','border-width','line-height','font-size','box-sizing']
+  observer=re.sub(r'const props=\[[^;]+;', 'const props='+json.dumps(props)+';',harness);assert observer!=harness
+  script=w/'observe.mjs';script.write_text(observer)
+  api['run'](['node',script,chrome.endpoint,server.origin+'/transforminput/probes.html',w/'probes.pdf',w/'math.json',w/'css.json'])
+  observations=json.loads((w/'css.json').read_text());cases=json.loads((root/'transforminput/cases.json').read_text())
+  matrix_observations=[x for x in observations if x['id'].startswith('probe-')];assert len(matrix_observations)==len(cases)
+  for case,obs in zip(cases,matrix_observations):case['chrome']=obs
+  result=dict(chrome=chrome.version,harness_sha256=hashlib.sha256(harness.encode()).hexdigest(),probes_sha256=hashlib.sha256((root/'transforminput/probes.html').read_bytes()).hexdigest(),cases=cases,integration=[x for x in observations if not x['id'].startswith('probe-')])
+  arithmetic=[]
+  for case in cases:
+   if not case['expected'] or case['name']=='perspective ignored':continue
+   aa,bb,cc,dd,ee,ff=map(int,re.findall(r'-?\d+',case['expected']));aa/=65536;bb/=65536;cc/=65536;dd/=65536;ee/=64;ff/=64
+   el=case['chrome']['element'];rect=case['chrome']['rects'][0]
+   pads=[float(v[:-2]) for v in el['padding'].split()];borders=[float(v[:-2]) for v in el['border-width'].split()]
+   assert len(pads)==1 and len(borders)==1
+   width=float(el['width'][:-2])+2*(pads[0]+borders[0]);height=float(el['height'][:-2])+2*(pads[0]+borders[0])
+   points=[(aa*x+cc*y+ee,bb*x+dd*y+ff) for x,y in [(0,0),(width,0),(width,height),(0,height)]]
+   expected_rect=dict(x=min(x for x,y in points),y=min(y for x,y in points),width=max(x for x,y in points)-min(x for x,y in points),height=max(y for x,y in points)-min(y for x,y in points))
+   delta=max(abs(rect[k]-v) for k,v in expected_rect.items());assert delta<=1/64+1e-6,(case['name'],expected_rect,rect)
+   arithmetic.append(dict(name=case['name'],spec_rect=expected_rect,chrome_rect=rect,max_delta_px=delta))
+  result['arithmetic']=arithmetic
+  for id,x,y in [('abs-child',49,36),('fixed-child',49,36),('skipped-relative',47,34),('caption',12,7),('table-cell',12,17),('row-cell',12,7),('origin-z',0,8.6602540378),('homogeneous-w',5,10)]:
+   observed=next(v for v in observations if v['id']==id)['rects'][0];assert abs(observed['x']-x)<.016 and abs(observed['y']-y)<.016,(id,observed)
+  chrome.render(dict(id='transforminput/paint'),w/'paint.pdf')
+  api['run'](['pdftoppm','-r','96','-singlefile',w/'paint.pdf',w/'paint-rgb'])
+  rgb=(w/'paint-rgb.ppm').read_bytes();header=re.match(rb'P6\s+(\d+)\s+(\d+)\s+255\s',rgb);assert header
+  width,height=map(int,header.groups());pixels=rgb[header.end():]
+  samples=[('ancestor clip interior',75,30,[255,0,0]),('ancestor clip exterior',105,30,[255,255,255]),('own clip interior',30,130,[255,0,0]),('scaled clip edge interior',179,130,[255,0,0]),('scaled clip exterior',185,130,[255,255,255]),('nested transform interior',55,250,[255,0,0]),('nested transform exterior',45,250,[255,255,255]),('singular invisible',25,330,[255,255,255]),('isolated opacity overlap',270,30,[255,127,127]),('isolated opacity sibling',310,30,[255,127,127])]
+  result['paint_samples']=[dict(name=n,x=x,y=y,spec_rgb=c,chrome_rgb=list(pixels[(y*width+x)*3:(y*width+x)*3+3])) for n,x,y,c in samples]
+  assert all(max(abs(x-y) for x,y in zip(r['spec_rgb'],r['chrome_rgb']))<=1 for r in result['paint_samples'])
+  chrome.render(dict(id='transforminput/objects'),w/'objects.pdf')
+  api['run'](['pdftoppm','-r','96','-singlefile',w/'objects.pdf',w/'objects-rgb'])
+  rgb=(w/'objects-rgb.ppm').read_bytes();header=re.match(rb'P6\s+(\d+)\s+(\d+)\s+255\s',rgb);assert header
+  width,height=map(int,header.groups());pixels=rgb[header.end():]
+  result['object_samples']=[dict(name=n,x=x,y=y,spec_rgb=[255,0,0],chrome_rgb=list(pixels[(y*width+x)*3:(y*width+x)*3+3])) for n,x,y in [('SVG',40,40),('image',80,40),('inline-block',50,130),('table caption',220,112),('table cell',140,130)]]
+  assert all(max(abs(x-y) for x,y in zip(r['spec_rgb'],r['chrome_rgb']))<=1 for r in result['object_samples'])
+  result['objects_sha256']=hashlib.sha256((root/'transforminput/objects.html').read_bytes()).hexdigest()
+  chrome.render(dict(id='transforminput/pagination'),w/'pagination.pdf');result['chrome_pagination_pages']=api['page_count'](w/'pagination.pdf')
+  result['paint_sha256']=hashlib.sha256((root/'transforminput/paint.html').read_bytes()).hexdigest()
+  result['pagination_sha256']=hashlib.sha256((root/'transforminput/pagination.html').read_bytes()).hexdigest()
+  name='report-transformed-dispatch';manifest=json.loads((root/'manifest.json').read_text());doc=next(d for d in manifest['documents'] if d['id']==name)
+  api['run'](['node',script,chrome.endpoint,server.origin+'/'+name+'.html',w/'report.pdf',w/'report-math.json',w/'report-css.json'])
+  result['report_observations']=json.loads((w/'report-css.json').read_text())
+  expected=dict(pages=api['page_count'](w/'report.pdf'),words=api['pdf_words'](w/'report.pdf'),rasters=api['raster'](w/'report.pdf',w/'raster',manifest['raster']),regions=api['regions'](w/'report.pdf',w/'raster',doc))
+  result.update(document=name,document_sha256=hashlib.sha256((root/(name+'.html')).read_bytes()).hexdigest(),document_words=expected['words'])
+  if not a.record_document:
+   assert expected==json.loads(api['REFERENCE'].read_text())['documents'][name],'primary report reference changed'
+  if a.record_document:
+   ref=json.loads(api['REFERENCE'].read_text());assert name not in ref['documents'],'record once'
+   previous=dict(ref['documents']);ref['documents'][name]=expected;ref['fingerprints']=api['fingerprint']()
+   assert all(ref['documents'][k]==v for k,v in previous.items());api['REFERENCE'].write_text(json.dumps(ref,sort_keys=True,separators=(',',':'))+'\n')
+  a.output.write_text(json.dumps(result,indent=2)+'\n');print(chrome.version,len(cases),'transform observations',expected['pages'],'report pages')
+ finally:chrome.close();server.close()

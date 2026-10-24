@@ -4181,6 +4181,8 @@ public final class Round {
                 dy += rdRelAt(rel, b, rdRelY());
                 if (rdRelAt(rel, b, rdRelStops()) == 1) {
                     b = -1;
+                } else if (rdRelAt(rel, b, rdRelStops()) < -1) {
+                    b = -2 - rdRelAt(rel, b, rdRelStops());
                 } else if (b < np) {
                     b = nome.Port.cellsAt(parents, b);
                 } else {

@@ -1,0 +1,257 @@
+[
+  {
+    "implementation_sha256": "ac715bb79ef990791e7896120621b1a3b9a97fdf330f73eda41866a423f9b51e",
+    "check": "final-driver",
+    "command": [
+      "bb",
+      "driver",
+      "build",
+      "/tmp/nome-d1173/final-driver"
+    ],
+    "expected_exit": 0,
+    "exit": 0,
+    "passed": true,
+    "seconds": 54.22520995140076,
+    "log": "additional-final-driver.txt.gz"
+  },
+  {
+    "implementation_sha256": "ac715bb79ef990791e7896120621b1a3b9a97fdf330f73eda41866a423f9b51e",
+    "check": "final-proof",
+    "command": [
+      "bb",
+      "transforms-proof",
+      "--drivers",
+      "/tmp/nome-d1173/final-driver",
+      "--before",
+      "/tmp/nome-d1173/before",
+      "--output",
+      "/Users/raystubbs/Projects/@3sln/nome/docs/research/data/d1173/production-proof.json"
+    ],
+    "expected_exit": 0,
+    "exit": 0,
+    "passed": true,
+    "seconds": 5.3784849643707275,
+    "log": "additional-final-proof.txt.gz"
+  },
+  {
+    "implementation_sha256": "ac715bb79ef990791e7896120621b1a3b9a97fdf330f73eda41866a423f9b51e",
+    "check": "final-acceptance-check",
+    "command": [
+      "bb",
+      "acceptance-check"
+    ],
+    "expected_exit": 0,
+    "exit": 0,
+    "passed": true,
+    "seconds": 31.60779094696045,
+    "log": "additional-final-acceptance-check.txt.gz"
+  },
+  {
+    "implementation_sha256": "ac715bb79ef990791e7896120621b1a3b9a97fdf330f73eda41866a423f9b51e",
+    "check": "final-acceptance-verify",
+    "command": [
+      "bb",
+      "acceptance",
+      "--verify",
+      "--drivers",
+      "/tmp/nome-d1173/final-driver",
+      "--output",
+      "/tmp/nome-d1173/acceptance-exact-final"
+    ],
+    "expected_exit": 0,
+    "exit": 0,
+    "passed": true,
+    "seconds": 18.34411597251892,
+    "log": "additional-final-acceptance-verify.txt.gz"
+  },
+  {
+    "implementation_sha256": "ac715bb79ef990791e7896120621b1a3b9a97fdf330f73eda41866a423f9b51e",
+    "check": "fontfeatures-proof",
+    "command": [
+      "bb",
+      "fontfeatures-proof",
+      "--drivers",
+      "/tmp/nome-d1173/final-driver",
+      "--output",
+      "/Users/raystubbs/Projects/@3sln/nome/docs/research/data/d1173/fontfeatures-proof.json"
+    ],
+    "expected_exit": 0,
+    "exit": 0,
+    "passed": true,
+    "seconds": 1.3438928127288818,
+    "log": "additional-fontfeatures-proof.txt.gz"
+  },
+  {
+    "implementation_sha256": "ac715bb79ef990791e7896120621b1a3b9a97fdf330f73eda41866a423f9b51e",
+    "check": "frozen-engine",
+    "command": [
+      "/tmp/nome-d1173/frozen-engine.sh"
+    ],
+    "expected_exit": 0,
+    "exit": 0,
+    "passed": true,
+    "seconds": 19.428722143173218,
+    "log": "additional-frozen-engine.txt.gz"
+  },
+  {
+    "implementation_sha256": "ac715bb79ef990791e7896120621b1a3b9a97fdf330f73eda41866a423f9b51e",
+    "check": "frozen-acceptance",
+    "command": [
+      "bb",
+      "acceptance",
+      "--verify",
+      "--drivers",
+      "/tmp/nome-d1173/before",
+      "--doc",
+      "report-transformed-dispatch",
+      "--output",
+      "/tmp/nome-d1173/acceptance-frozen-control"
+    ],
+    "expected_exit": 1,
+    "exit": 1,
+    "passed": true,
+    "seconds": 0.6687548160552979,
+    "log": "additional-frozen-acceptance.txt.gz"
+  },
+  {
+    "implementation_sha256": "ac715bb79ef990791e7896120621b1a3b9a97fdf330f73eda41866a423f9b51e",
+    "check": "inventory-0",
+    "command": [
+      "python3",
+      "kin/scripts/overflow-inventory",
+      "--before",
+      "/tmp/nome-d1173/before",
+      "--after",
+      "/tmp/nome-d1173/final-driver",
+      "--baseline",
+      "a49f182ba8e8822943cd3d4e48579cf14315726b",
+      "--cohort",
+      "0",
+      "--output",
+      "/Users/raystubbs/Projects/@3sln/nome/docs/research/data/d1173/pdf-identity-0.json"
+    ],
+    "expected_exit": 0,
+    "exit": 0,
+    "passed": true,
+    "seconds": 774.5076642036438,
+    "log": "additional-inventory-0.txt.gz"
+  },
+  {
+    "implementation_sha256": "ac715bb79ef990791e7896120621b1a3b9a97fdf330f73eda41866a423f9b51e",
+    "check": "inventory-1",
+    "command": [
+      "python3",
+      "kin/scripts/overflow-inventory",
+      "--before",
+      "/tmp/nome-d1173/before",
+      "--after",
+      "/tmp/nome-d1173/final-driver",
+      "--baseline",
+      "a49f182ba8e8822943cd3d4e48579cf14315726b",
+      "--cohort",
+      "1",
+      "--output",
+      "/Users/raystubbs/Projects/@3sln/nome/docs/research/data/d1173/pdf-identity-1.json"
+    ],
+    "expected_exit": 0,
+    "exit": 0,
+    "passed": true,
+    "seconds": 321.372878074646,
+    "log": "additional-inventory-1.txt.gz"
+  },
+  {
+    "implementation_sha256": "ac715bb79ef990791e7896120621b1a3b9a97fdf330f73eda41866a423f9b51e",
+    "check": "inventory-2",
+    "command": [
+      "python3",
+      "kin/scripts/overflow-inventory",
+      "--before",
+      "/tmp/nome-d1173/before",
+      "--after",
+      "/tmp/nome-d1173/final-driver",
+      "--baseline",
+      "a49f182ba8e8822943cd3d4e48579cf14315726b",
+      "--cohort",
+      "2",
+      "--output",
+      "/Users/raystubbs/Projects/@3sln/nome/docs/research/data/d1173/pdf-identity-2.json"
+    ],
+    "expected_exit": 0,
+    "exit": 0,
+    "passed": true,
+    "seconds": 332.0256087779999,
+    "log": "additional-inventory-2.txt.gz"
+  },
+  {
+    "implementation_sha256": "ac715bb79ef990791e7896120621b1a3b9a97fdf330f73eda41866a423f9b51e",
+    "check": "inventory-3",
+    "command": [
+      "python3",
+      "kin/scripts/overflow-inventory",
+      "--before",
+      "/tmp/nome-d1173/before",
+      "--after",
+      "/tmp/nome-d1173/final-driver",
+      "--baseline",
+      "a49f182ba8e8822943cd3d4e48579cf14315726b",
+      "--cohort",
+      "3",
+      "--output",
+      "/Users/raystubbs/Projects/@3sln/nome/docs/research/data/d1173/pdf-identity-3.json"
+    ],
+    "expected_exit": 0,
+    "exit": 0,
+    "passed": true,
+    "seconds": 452.1133360862732,
+    "log": "additional-inventory-3.txt.gz"
+  },
+  {
+    "implementation_sha256": "ac715bb79ef990791e7896120621b1a3b9a97fdf330f73eda41866a423f9b51e",
+    "check": "performance",
+    "command": [
+      "python3",
+      "kin/scripts/overflow-performance",
+      "--before",
+      "/tmp/nome-d1173/before",
+      "--after",
+      "/tmp/nome-d1173/final-driver",
+      "--pairs",
+      "21",
+      "--output",
+      "/Users/raystubbs/Projects/@3sln/nome/docs/research/data/d1173/performance.json"
+    ],
+    "expected_exit": 0,
+    "exit": 0,
+    "passed": true,
+    "seconds": 181.169588804245,
+    "log": "additional-performance.txt.gz"
+  },
+  {
+    "implementation_sha256": "ac715bb79ef990791e7896120621b1a3b9a97fdf330f73eda41866a423f9b51e",
+    "check": "bench-doc",
+    "command": [
+      "bb",
+      "bench-doc",
+      "3",
+      "3"
+    ],
+    "expected_exit": 0,
+    "exit": 0,
+    "passed": true,
+    "seconds": 32.374306201934814,
+    "log": "additional-bench-doc.txt.gz"
+  },
+  {
+    "implementation_sha256": "ac715bb79ef990791e7896120621b1a3b9a97fdf330f73eda41866a423f9b51e",
+    "check": "smalldocs",
+    "command": [
+      "bench/path10x/smalldocs.sh",
+      "10"
+    ],
+    "expected_exit": 0,
+    "exit": 0,
+    "passed": true,
+    "seconds": 51.90678596496582,
+    "log": "additional-smalldocs.txt.gz"
+  }
+]

@@ -17,7 +17,8 @@
 ;; a builder that tokenizes a colour or a radius is handed the arenas the
 ;; tokenizer and `abs-length` write into, once per call and not per box.
 (ns nome.paintfill
-  (:require [nome.csstokens :refer [css-tokenize-range]]
+  (:require [nome.htmltransform :refer [ht-active ht-any]]
+            [nome.csstokens :refer [css-tokenize-range]]
             [nome.gradientname :refer [cg-kind]]
             [nome.borderimagevalue :refer [be-read]]
             [nome.borderimage :refer [be-magic be-stride]]
@@ -662,7 +663,7 @@
   (comment "in-flow block that makes no stacking context. `opacity` below one")
   (comment "makes a stacking context too (D918). Answers how many boxes.")
   (cells-drop out 0)
-  (let [^I32 n (bx-count boxes)
+  (let [^I32 n (bx-count boxes) ^I32 transforms (ht-any t rows)
         ^I64 auto (* (i64 65536) (i64 65536))
         ^:mut ^I32 b 0]
     (while (< b n)
@@ -695,6 +696,9 @@
                       (set posed (pa-as-positioned posed bits))
                       (set z (pa-as-z z zauto bits))
                       (set zauto (pa-as-z-auto zauto bits))))))
+            (if (and (== transforms 1) (== (ht-active boxes nodes t rows b) 1))
+              (do (if (< (ut-word t rows el (us-position) (kwt-positioned)) 0) (do (set z 0) (set zauto 1)))
+                  (set posed 1) (set z (pa-as-z z zauto (pa-tr-opacity))) (set zauto 0)))
             (cells-push out -1)
             (cells-push out kind)
             (cells-push out posed)

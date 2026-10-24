@@ -21,13 +21,14 @@
 ;; division the box model and the adjoining facts already use: the host reads the
 ;; declarations, kin does the arithmetic.
 (ns nome.dlbuild
-  (:require [nome.ellipsis :refer [el-magic]]
+  (:require [nome.transformpaint :refer [hp-at]]
+            [nome.ellipsis :refer [el-magic]]
             [nome.shape :refer [sh-synthesis-size]]
             [nome.borderimage :refer [be-find be-paint be-paint-sized be-used]]
             [nome.lang :refer [I32 I64 Cells i64 i32 new-cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
                                cells-set]]
-            [nome.displaylist :refer [dl-op dl-tile dl-next dl-put-fill dl-put-glyphs dl-put-text-glyph dl-put-text-run
+            [nome.displaylist :refer [dl-put-untransform dl-put-transform dl-op dl-tile dl-next dl-put-fill dl-put-glyphs dl-put-text-glyph dl-put-text-run
                                       dl-put-image dl-put-tile dl-put-group
                                       dl-put-ungroup dl-put-clip
                                       dl-put-unclip dl-put-owner]]
@@ -1828,7 +1829,7 @@
           (do (dl-put-clip tape (ra-nonzero) path) (set wrote (+ wrote 1))))))
     (return wrote)))
 
-(defn ^I32 db-overflow [^Cells images ^I32 start ^Cells placed ^Cells frags
+(defn ^I32 db-overflow-old [^Cells images ^I32 start ^Cells placed ^Cells frags
                         ^Cells radii ^Cells colours ^Cells borders ^I32 box ^I32 phase ^I32 p
                         ^:mut ^Cells path ^:mut ^Cells quad ^:mut ^Cells tape]
   (if (< start 0) (return 0))
@@ -1845,6 +1846,50 @@
                 (set count (+ count pushed))))))
         (set ancestor (ov-cell images start ancestor 4)) (set depth (+ depth 1))))
     (return count)))
+
+(defn ^I32 db-overflow [^Cells images ^I32 start ^Cells placed ^Cells frags
+                        ^Cells radii ^Cells colours ^Cells borders ^I32 box ^I32 phase ^I32 p
+                        ^:mut ^Cells path ^:mut ^Cells quad ^:mut ^Cells tape ^:mut ^Cells scopes]
+  (cells-drop scopes 0)
+  (if (< (hp-at images start p) 0)
+    (return (db-overflow-old images start placed frags radii colours borders box phase p path quad tape)))
+  (if (or (== phase (pa-group-begin)) (== phase (pa-group-end))) (return 0))
+  (let [^Cells chain (new-cells) ^Cells matrix (new-cells)
+        ^:mut ^I32 ancestor box ^:mut ^I32 count 0 ^:mut ^I32 depth 0]
+    (while (and (>= ancestor 0) (< depth (cells-at images start)))
+      (do (cells-push chain ancestor) (set ancestor (ov-cell images start ancestor 4)) (set depth (+ depth 1))))
+    (let [^:mut ^I32 i (- (cells-len chain) 1)]
+      (while (>= i 0)
+        (let [^I32 owner (cells-at chain i) ^I32 q (ov-pick images start placed frags owner p)
+              ^I32 flags (ov-cell images start owner 1)]
+          (if (>= q 0)
+            (let [^I32 at (hp-at images start q)]
+              (if (== (cells-at images at) 2)
+                (do (db-rect path 0 0 0 0) (dl-put-clip tape (ra-nonzero) path) (cells-push scopes 0) (set count (+ count 1))))
+              (if (== (cells-at images at) 1)
+                (let [^:mut ^I32 k 0]
+                  (cells-drop matrix 0)
+                  (while (< k 6) (do (let [^:mut ^I32 v (cells-at images (+ at 1 k))]
+                                      (if (>= k 4) (set v (* v 16))) (cells-push matrix v)) (set k (+ k 1))))
+                  (dl-put-transform tape matrix) (cells-push scopes 1) (set count (+ count 1))))))
+          (if (and (> flags 0) (or (!= owner box) (== phase (pa-content))))
+            (if (< q 0)
+              (do (db-rect path 0 0 0 0) (dl-put-clip tape (ra-nonzero) path) (cells-push scopes 0) (set count (+ count 1)))
+              (let [^I32 pushed (db-overflow-shape images start placed frags radii colours borders owner flags q path quad tape)]
+                (let [^:mut ^I32 clip-push 0]
+                  (while (< clip-push pushed) (do (cells-push scopes 0) (set clip-push (+ clip-push 1)))))
+                (set count (+ count pushed)))))
+          (set i (- i 1)))))
+    (return count)))
+
+(defn ^:pub ^I32 db-restore-effects [^Cells scopes ^I32 count ^:mut ^Cells tape]
+  (let [^:mut ^I32 popped 0]
+    (while (< popped count)
+      (do (if (and (< popped (cells-len scopes))
+                   (== (cells-at scopes (- (- (cells-len scopes) 1) popped)) 1))
+            (dl-put-untransform tape) (dl-put-unclip tape))
+          (set popped (+ popped 1)))))
+  (return count))
 
 (defn ^I32 db-page-draw [^Cells order ^Cells placed ^Cells windows
                              ^Cells frags
@@ -1879,7 +1924,7 @@
   (comment "")
   (comment "THE STEPS ARE THE PAGE'S OWN, from `db-index` (D1058): the steps")
   (comment "a page skips are not visited at all.")
-  (let [^:mut ^I32 tagged (st-enabled)
+  (let [^Cells effect-scopes (new-cells) ^:mut ^I32 tagged (st-enabled)
         ^I32 shi (db-ix-hi ix page)
         ^:mut ^I32 si (db-ix-lo ix page)
         ^I32 overflow-start (ov-start images)
@@ -1905,7 +1950,7 @@
                         ^I32 strip (fr-at frags f (ff-strip-size))
                         ^I32 offset (fr-at frags f (ff-strip-offset))
                         ^:mut ^I32 sliced 0
-                        ^I32 overflow-clips (db-overflow images overflow-start placed frags radii colours borders box phase p path quad tape)]
+                        ^I32 overflow-clips (db-overflow images overflow-start placed frags radii colours borders box phase p path quad tape effect-scopes)]
                     ;; Break3 5.4: decorate the hypothetical unbroken strip,
                     ;; then intersect the individual visual fragment. Clone
                     ;; fragments have no strip and use their own rounded box.
@@ -1988,9 +2033,7 @@
                             (if (>= clip 0) (dl-put-unclip tape))
                             (if (== tagged 1) (dl-put-owner tape -1))))))
                     (if (== sliced 1) (do (dl-put-unclip tape) (set wrote (+ wrote 2))))
-                    (let [^:mut ^I32 popped 0]
-                      (while (< popped overflow-clips)
-                        (do (dl-put-unclip tape) (set popped (+ popped 1))))))
+                    (db-restore-effects effect-scopes overflow-clips tape))
                       (comment "A GROUP IS OPENED AND CLOSED ONCE A PAGE, at")
                       (comment "its first placement, so its opacity is")
                       (comment "applied once.")

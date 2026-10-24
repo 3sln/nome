@@ -1874,6 +1874,9 @@ func blInsideOk(brk *port.Cells, kid int32, room int32, left int32, kind int32) 
 	if left <= 0 {
 		return 0
 	}
+	if BlBreakAt(brk, kid, BlInside()) <= -1173001 {
+		return 0
+	}
 	if breaks.BkAvoids(BlBreakAt(brk, kid, BlInside()), kind) == 1 {
 		return 0
 	}
@@ -4708,6 +4711,14 @@ func blTable(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 }
 
 func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, room int32, upto int32, kind int32, mode int32, dir int32) int32 {
+	var usedRoom int32 = room
+	if BlBreakAt(brk, box, BlInside()) <= -1173001 {
+		usedRoom = lu.LuNone()
+	}
+	return BlLayoutBody(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, usedRoom, upto, kind, mode, dir)
+}
+
+func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, room int32, upto int32, kind int32, mode int32, dir int32) int32 {
 	if boxtree.BxAt(boxes, box, boxtree.BfInner()) == display.ItTable() {
 		if tabledata.TdBase(model, box) >= 0 {
 			return blTable(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, mode, dir)
@@ -5150,6 +5161,12 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 					paralines = rtotal - rstart
 				}
 			}
+		}
+	}
+	if BlBreakAt(brk, box, BlInside()) == -1173002 {
+		if BlLineCount(lines, box) > 0 {
+			parafrom = 0
+			paralines = BlLineCount(lines, box)
 		}
 	}
 	if BlLineCount(lines, box) > 0 {

@@ -2256,6 +2256,24 @@
           "max_ink_diff": 0.08
         }
       ]
+    },
+    {
+      "id": "report-transformed-dispatch",
+      "title": "Dispatch approval report with affine transforms",
+      "category": "report",
+      "features": [
+        "transform",
+        "transform-origin",
+        "transform-box"
+      ],
+      "required_text": [
+        "Dispatch approval report",
+        "Inspection complete",
+        "Seal verified by receiving team"
+      ],
+      "identity": true,
+      "nome_pages": 1,
+      "page_footer": false
     }
   ],
   "oracle_gaps": {

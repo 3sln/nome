@@ -1,0 +1,65 @@
+;; Optional per-placement matrices follow overflow's placement index.
+(ns nome.transformpaint
+  (:require [nome.lang :refer [I32 I64 Blob Cells new-cells i64 i32]]
+            [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set]]
+            [nome.htmltransform :refer [ht-active ht-element ht-is ht-list ht-origin]]
+            [nome.usedtext :refer [ut-from ut-to us-transform us-transform-origin us-transform-box]]
+            [nome.usedlen :refer [ul-font-size]]
+            [nome.cssvalues :refer [ctx-fill]]
+            [nome.round :refer [rd-fp-count rd-fp-at rd-fp-box rd-fp-inline rd-fp-block rd-fp-frag]]
+            [nome.fragment :refer [fr-at ff-inline-size ff-block-size ff-mode ff-padding ff-border]]
+            [nome.geom :refer [gm-width gm-height]]
+            [nome.transform :refer [tf-around]]
+            [nome.overflowpaint :refer [ov-start ov-magic]]
+            [nome.boxtree :refer [bx-count bx-at bf-el]]
+            [kin.lang :refer [defn return let set while if do quot + - * < > >= == and or]]))
+(defn ^:pub ^I32 hp-at [^Cells images ^I32 start ^I32 q]
+  (if (< start 0) (return -1))
+  (let [^I32 base (+ (+ start 2) (+ (* (cells-at images start) 5) (cells-at images (+ start 1))))
+        ^I32 end (- (cells-len images) 3)]
+    (if (>= base end) (return -1))
+    (return (+ base (* q 7)))))
+(defn ^:pub ^I32 hp-build [^Cells boxes ^Cells nodes ^Blob t ^Cells rows ^Cells sizes
+                           ^Cells placed ^Cells frags ^I32 root ^I32 vw ^I32 vh ^:mut ^Cells images]
+  (let [^I32 start (ov-start images) ^:mut ^I32 b 0 ^:mut ^I32 enabled 0]
+    (if (< start 0) (return 0))
+    (while (< b (bx-count boxes)) (do (if (== (ht-active boxes nodes t rows b) 1) (set enabled 1)) (set b (+ b 1))))
+    (if (== enabled 0) (return 0))
+    (cells-drop images (- (cells-len images) 3))
+    (let [^:mut ^I32 q 0 ^Cells ctx (new-cells) ^Cells matrix (new-cells) ^Cells origin (new-cells) ^Cells around (new-cells)]
+      (while (< q (rd-fp-count placed))
+        (let [^I32 box (rd-fp-at placed q (rd-fp-box)) ^I32 active (ht-active boxes nodes t rows box)]
+          (cells-push images active)
+          (if (== active 0)
+            (let [^:mut ^I32 z 0] (while (< z 6) (do (cells-push images 0) (set z (+ z 1)))))
+            (let [^I32 el (ht-element boxes box) ^I32 frag (rd-fp-at placed q (rd-fp-frag))
+                  ^I32 mode (fr-at frags frag (ff-mode))
+                  ^:mut ^I32 w (gm-width (fr-at frags frag (ff-inline-size)) (fr-at frags frag (ff-block-size)) mode)
+                  ^:mut ^I32 h (gm-height (fr-at frags frag (ff-inline-size)) (fr-at frags frag (ff-block-size)) mode)
+                  ^:mut ^I32 x (rd-fp-at placed q (rd-fp-inline)) ^:mut ^I32 y (rd-fp-at placed q (rd-fp-block))
+                  ^I32 bf (ut-from t rows el (us-transform-box)) ^I32 be (ut-to t rows el (us-transform-box))]
+              (ctx-fill ctx (ul-font-size sizes el root) root 0 0 0 0 vw vh 0)
+              (if (or (== (ht-is t bf be 27) 1) (== (ht-is t bf be 28) 1))
+                (let [^I32 top (+ (fr-at frags frag (ff-border)) (fr-at frags frag (ff-padding)))
+                      ^I32 right (+ (fr-at frags frag (+ (ff-border) 1)) (fr-at frags frag (+ (ff-padding) 1)))
+                      ^I32 bottom (+ (fr-at frags frag (+ (ff-border) 2)) (fr-at frags frag (+ (ff-padding) 2)))
+                      ^I32 left (+ (fr-at frags frag (+ (ff-border) 3)) (fr-at frags frag (+ (ff-padding) 3)))]
+                  ;; Table wrappers always use their border box (Transforms1 §6).
+                  (if (>= (bx-at boxes box (bf-el)) 0)
+                    (do (set x (+ x left)) (set y (+ y top)) (set w (- (- w left) right)) (set h (- (- h top) bottom))))))
+              (if (< w 0) (set w 0)) (if (< h 0) (set h 0))
+              (if (== (ht-list t (ut-from t rows el (us-transform)) (ut-to t rows el (us-transform)) w h ctx matrix) 0)
+                (do (cells-drop matrix 0) (cells-push matrix 65536) (cells-push matrix 0) (cells-push matrix 0)
+                    (cells-push matrix 65536) (cells-push matrix 0) (cells-push matrix 0)))
+              (ht-origin t (ut-from t rows el (us-transform-origin)) (ut-to t rows el (us-transform-origin)) w h ctx origin)
+              (if (>= (cells-len matrix) 8)
+                (do (cells-set matrix 4 (- (cells-at matrix 4) (i32 (quot (* (i64 (cells-at matrix 6)) (i64 (cells-at origin 2))) (i64 65536)))))
+                    (cells-set matrix 5 (- (cells-at matrix 5) (i32 (quot (* (i64 (cells-at matrix 7)) (i64 (cells-at origin 2))) (i64 65536)))))))
+              (tf-around around matrix (+ x (cells-at origin 0)) (+ y (cells-at origin 1)))
+              (if (== (* (i64 (cells-at around 0)) (i64 (cells-at around 3)))
+                      (* (i64 (cells-at around 1)) (i64 (cells-at around 2))))
+                (cells-set images (- (cells-len images) 1) 2))
+              (let [^:mut ^I32 k 0] (while (< k 6) (do (cells-push images (cells-at around k)) (set k (+ k 1)))))))
+          (set q (+ q 1)))))
+    (cells-push images (ov-magic)) (cells-push images start) (cells-push images (ov-magic)))
+  (return 1))

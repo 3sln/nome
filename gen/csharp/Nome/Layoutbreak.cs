@@ -19,6 +19,22 @@ public static class Layoutbreak {
         }
         return Breaks.BkValueSpan(t, nome.Port.CellsAt(rows, row), nome.Port.CellsAt(rows, row) + nome.Port.CellsAt(rows, row + 1));
     }
+    internal static int LbMonolith(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, int b) {
+        int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
+        int slot = Usedtext.UsHeight();
+        if (el < 0) {
+            return -1173002;
+        }
+        if (Dom.NodeAt(nodes, el, Dom.NfKind()) == Dom.NkElement()) {
+            if (Usedtext.UtWritingMode(t, rows, el) > Wm.WmHorizontalTb()) {
+                slot = Usedtext.UsWidth();
+            }
+            if ((Usedtext.UtBlank(t, rows, el, slot) == 1) || (Usedtext.UtWord(t, rows, el, slot, Kwtable.KwtLayoutWord()) == 0)) {
+                return -1173002;
+            }
+        }
+        return -1173001;
+    }
     public static int LbFill(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells @out) {
         nome.Port.CellsDrop(@out, 0);
         nome.Port.Cells parents = nome.Port.NewCells();
@@ -29,7 +45,11 @@ public static class Layoutbreak {
             if ((el >= 0) && (Dom.NodeAt(nodes, el, Dom.NfKind()) == Dom.NkElement())) {
                 nome.Port.CellsPush(@out, LbValue(t, rows, el, Usedtext.UsBreakBefore()));
                 nome.Port.CellsPush(@out, LbValue(t, rows, el, Usedtext.UsBreakAfter()));
-                nome.Port.CellsPush(@out, LbValue(t, rows, el, Usedtext.UsBreakInside()));
+                if (Htmltransform.HtActive(boxes, nodes, t, rows, b) == 1) {
+                    nome.Port.CellsPush(@out, LbMonolith(boxes, nodes, t, rows, b));
+                } else {
+                    nome.Port.CellsPush(@out, LbValue(t, rows, el, Usedtext.UsBreakInside()));
+                }
                 nome.Port.CellsPush(@out, LbCount(t, rows, el, Usedtext.UsOrphans()));
                 nome.Port.CellsPush(@out, LbCount(t, rows, el, Usedtext.UsWidows()));
                 nome.Port.CellsPush(@out, Usedtext.UtBoxDecorationBreak(t, rows, el));
@@ -53,6 +73,23 @@ public static class Layoutbreak {
                 nome.Port.CellsPush(@out, Breaks.BkSlice());
             }
             b += 1;
+        }
+        if (Htmltransform.HtAny(t, rows) == 1) {
+            b = 0;
+            while (b < Boxtree.BxCount(boxes)) {
+                int ancestor = nome.Port.CellsAt(parents, b);
+                int depth = 0;
+                while ((ancestor >= 0) && (depth < Boxtree.BxCount(boxes))) {
+                    if (Htmltransform.HtActive(boxes, nodes, t, rows, ancestor) == 1) {
+                        nome.Port.CellsSet(@out, (b * 6) + 2, LbMonolith(boxes, nodes, t, rows, b));
+                        ancestor = -1;
+                    } else {
+                        ancestor = nome.Port.CellsAt(parents, ancestor);
+                        depth += 1;
+                    }
+                }
+                b += 1;
+            }
         }
         return Boxtree.BxCount(boxes);
     }

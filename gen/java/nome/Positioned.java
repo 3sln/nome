@@ -353,6 +353,11 @@ public final class Positioned {
         if (box >= nome.Port.cellsLen(parents)) {
             return -1;
         }
+        if (box < nome.Port.cellsLen(posn)) {
+            if (nome.Port.cellsAt(posn, box) < -1) {
+                return -2 - nome.Port.cellsAt(posn, box);
+            }
+        }
         int at = nome.Port.cellsAt(parents, box);
         while (at >= 0) {
             if (poIsPositioned(posn, at) == 1) {

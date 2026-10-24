@@ -807,6 +807,18 @@ This stage owns:
   This also applies to generated page-margin text after a `font` shorthand
   resets its line height. No usable face metrics still means no measured text.
 
+  **HTML transforms (D1173):** Kin resolves translate/scale/rotate/skew/matrix
+  lists, transform-origin and transform-box against placed physical reference
+  boxes. Native PDF CTMs wrap vector and text paint with ordered ancestor clips;
+  singular transforms hide their subtree. Non-none transforms establish stacking
+  contexts and absolute/fixed padding-box containing blocks, including identity
+  values. Ordinary non-replaced inline boxes and table columns are excluded;
+  table wrappers include captions. Tagged ownership remains on source content.
+  Transformed boxes are monolithic for pagination. Three-dimensional lists
+  compose before orthographic x/y projection; perspective is ignored and
+  constant homogeneous w is normalized. See `docs/research/css-transforms.md`
+  for the explicit flattening/pagination policy and independent Chrome evidence.
+
   **HTML overflow and ellipsis (D1172):** `hidden`, `clip`, `scroll` and
   `auto` clip descendant paint to resolved padding edges. Both-axis clips
   follow border-radius; independent clip/visible axes remain square.

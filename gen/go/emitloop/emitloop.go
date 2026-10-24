@@ -23,6 +23,7 @@ import (
 	"nome/svgimage"
 	"nome/tablepaint"
 	"nome/tagged"
+	"nome/transformpaint"
 	"nome/wm"
 )
 
@@ -186,6 +187,7 @@ func EpTablePaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, 
 	}
 	dlbuild.DbResolvedEdges(frags, colours)
 	overflowpaint.OvBuild(boxes, kids, nodes, t, rows, placed, images)
+	transformpaint.HpBuild(boxes, nodes, t, rows, sizes, placed, frags, root, vw, vh, images)
 	return port.CellsLen(steps)
 }
 

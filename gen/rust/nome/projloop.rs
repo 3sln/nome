@@ -23,6 +23,7 @@ use crate::nome::round::*;
 use crate::nome::settle::*;
 use crate::nome::tablelayout::*;
 use crate::nome::textpass::*;
+use crate::nome::transformlayout::*;
 
 pub fn pj_info_pages() -> i32 {
     return 0;
@@ -337,6 +338,7 @@ pub fn pj_project(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells,
     let rel: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let relpct: &mut crate::port::Cells = &mut crate::port::Cells::new();
     lo_positioned_rows(boxes, t, rows, lens, wmd, fixed, abs, posn, rel, relpct);
+    tl_position(boxes, kids, nodes, t, rows, fixed, abs, posn, rel);
     if (crate::port::cells_len(fixed) > 0) || (crate::port::cells_len(abs) > 0) {
         let oof: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let oftok: &mut crate::port::Cells = &mut crate::port::Cells::new();

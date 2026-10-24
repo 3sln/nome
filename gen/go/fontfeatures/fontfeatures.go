@@ -423,7 +423,7 @@ func FfStyleActive(rows *port.Cells) int32 {
 	var count int32 = port.CellsAt(rows, n-2)
 	var i int32 = 0
 	for i < count {
-		if port.CellsAt(rows, at+1) >= 136 {
+		if (port.CellsAt(rows, at+1) >= 136) && (port.CellsAt(rows, at+1) < usedtext.UsTransform()) {
 			return 1
 		}
 		at += 5

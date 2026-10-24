@@ -1640,4 +1640,13 @@ public static class Props {
     public static int PropTextOverflow() {
         return 455;
     }
+    public static int PropTransform() {
+        return 475;
+    }
+    public static int PropTransformOrigin() {
+        return 477;
+    }
+    public static int PropTransformBox() {
+        return 476;
+    }
 }

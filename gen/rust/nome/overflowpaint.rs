@@ -6,6 +6,7 @@ use crate::nome::display::*;
 use crate::nome::dom::*;
 use crate::nome::fragment::*;
 use crate::nome::geom::*;
+use crate::nome::htmltransform::*;
 use crate::nome::kwtable::*;
 use crate::nome::round::*;
 use crate::nome::tags::*;
@@ -125,10 +126,11 @@ pub(crate) fn ov_box_flags(boxes: &mut crate::port::Cells, nodes: &mut crate::po
 }
 pub fn ov_build(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, placed: &mut crate::port::Cells, mut images: &mut crate::port::Cells) -> i32 {
     let n: i32 = bx_count(boxes);
+    let transforms: i32 = ht_any(t, rows);
     let mut b: i32 = 0;
     let mut enabled: i32 = 0;
     while b < n {
-        if ov_box_flags(boxes, nodes, t, rows, b) > 0 {
+        if (ov_box_flags(boxes, nodes, t, rows, b) > 0) || (transforms == 1) {
             enabled = 1;
         }
         b += 1;
@@ -174,11 +176,19 @@ pub fn ov_build(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, n
         let mut parent: i32 = crate::port::cells_at(images, base);
         let mut depth: i32 = 0;
         if pos == 2 {
-            parent = -1;
+            while (parent >= 0) && (depth < n) {
+                if ht_active(boxes, nodes, t, rows, parent) == 1 {
+                    depth = n;
+                } else {
+                    parent = crate::port::cells_at(images, (start + 2) + (parent * 5));
+                    depth += 1;
+                }
+            }
+            depth = 0;
         }
         if pos == 1 {
             while (parent >= 0) && (depth < n) {
-                if crate::port::cells_at(images, (start + 4) + (parent * 5)) >= 0 {
+                if (crate::port::cells_at(images, (start + 4) + (parent * 5)) >= 0) || (ht_active(boxes, nodes, t, rows, parent) == 1) {
                     depth = n;
                 } else {
                     parent = crate::port::cells_at(images, (start + 2) + (parent * 5));

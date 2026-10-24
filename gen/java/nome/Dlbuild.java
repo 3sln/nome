@@ -1936,7 +1936,7 @@ public final class Dlbuild {
         }
         return wrote;
     }
-    public static int dbOverflow(nome.Port.Cells images, int start, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells radii, nome.Port.Cells colours, nome.Port.Cells borders, int box, int phase, int p, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
+    public static int dbOverflowOld(nome.Port.Cells images, int start, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells radii, nome.Port.Cells colours, nome.Port.Cells borders, int box, int phase, int p, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
         if (start < 0) {
             return 0;
         }
@@ -1967,6 +1967,85 @@ public final class Dlbuild {
         }
         return count;
     }
+    public static int dbOverflow(nome.Port.Cells images, int start, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells radii, nome.Port.Cells colours, nome.Port.Cells borders, int box, int phase, int p, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape, nome.Port.Cells scopes) {
+        nome.Port.cellsDrop(scopes, 0);
+        if (Transformpaint.hpAt(images, start, p) < 0) {
+            return dbOverflowOld(images, start, placed, frags, radii, colours, borders, box, phase, p, path, quad, tape);
+        }
+        if ((phase == Paint.paGroupBegin()) || (phase == Paint.paGroupEnd())) {
+            return 0;
+        }
+        nome.Port.Cells chain = nome.Port.newCells();
+        nome.Port.Cells matrix = nome.Port.newCells();
+        int ancestor = box;
+        int count = 0;
+        int depth = 0;
+        while ((ancestor >= 0) && (depth < nome.Port.cellsAt(images, start))) {
+            nome.Port.cellsPush(chain, ancestor);
+            ancestor = Overflowpaint.ovCell(images, start, ancestor, 4);
+            depth += 1;
+        }
+        int i = nome.Port.cellsLen(chain) - 1;
+        while (i >= 0) {
+            int owner = nome.Port.cellsAt(chain, i);
+            int q = Overflowpaint.ovPick(images, start, placed, frags, owner, p);
+            int flags = Overflowpaint.ovCell(images, start, owner, 1);
+            if (q >= 0) {
+                int at = Transformpaint.hpAt(images, start, q);
+                if (nome.Port.cellsAt(images, at) == 2) {
+                    dbRect(path, 0, 0, 0, 0);
+                    Displaylist.dlPutClip(tape, Raster.raNonzero(), path);
+                    nome.Port.cellsPush(scopes, 0);
+                    count += 1;
+                }
+                if (nome.Port.cellsAt(images, at) == 1) {
+                    int k = 0;
+                    nome.Port.cellsDrop(matrix, 0);
+                    while (k < 6) {
+                        int v = nome.Port.cellsAt(images, at + 1 + k);
+                        if (k >= 4) {
+                            v *= 16;
+                        }
+                        nome.Port.cellsPush(matrix, v);
+                        k += 1;
+                    }
+                    Displaylist.dlPutTransform(tape, matrix);
+                    nome.Port.cellsPush(scopes, 1);
+                    count += 1;
+                }
+            }
+            if ((flags > 0) && ((owner != box) || (phase == Paint.paContent()))) {
+                if (q < 0) {
+                    dbRect(path, 0, 0, 0, 0);
+                    Displaylist.dlPutClip(tape, Raster.raNonzero(), path);
+                    nome.Port.cellsPush(scopes, 0);
+                    count += 1;
+                } else {
+                    int pushed = dbOverflowShape(images, start, placed, frags, radii, colours, borders, owner, flags, q, path, quad, tape);
+                    int clipPush = 0;
+                    while (clipPush < pushed) {
+                        nome.Port.cellsPush(scopes, 0);
+                        clipPush += 1;
+                    }
+                    count += pushed;
+                }
+            }
+            i -= 1;
+        }
+        return count;
+    }
+    public static int dbRestoreEffects(nome.Port.Cells scopes, int count, nome.Port.Cells tape) {
+        int popped = 0;
+        while (popped < count) {
+            if ((popped < nome.Port.cellsLen(scopes)) && (nome.Port.cellsAt(scopes, (nome.Port.cellsLen(scopes) - 1) - popped) == 1)) {
+                Displaylist.dlPutUntransform(tape);
+            } else {
+                Displaylist.dlPutUnclip(tape);
+            }
+            popped += 1;
+        }
+        return count;
+    }
     public static int dbPageDraw(nome.Port.Cells order, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells images, nome.Port.Cells lattice, int page, int mode, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape, nome.Port.Cells ix, int resolved) {
         // One page's display list, in PAINT ORDER. Answers how many
         // commands it wrote.
@@ -1993,6 +2072,7 @@ public final class Dlbuild {
         // 
         // THE STEPS ARE THE PAGE'S OWN, from `db-index` (D1058): the steps
         // a page skips are not visited at all.
+        nome.Port.Cells effectScopes = nome.Port.newCells();
         int tagged = Tagged.stEnabled();
         int shi = dbIxHi(ix, page);
         int si = dbIxLo(ix, page);
@@ -2023,7 +2103,7 @@ public final class Dlbuild {
                     int strip = Fragment.frAt(frags, f, Fragment.ffStripSize());
                     int offset = Fragment.frAt(frags, f, Fragment.ffStripOffset());
                     int sliced = 0;
-                    int overflowClips = dbOverflow(images, overflowStart, placed, frags, radii, colours, borders, box, phase, p, path, quad, tape);
+                    int overflowClips = dbOverflow(images, overflowStart, placed, frags, radii, colours, borders, box, phase, p, path, quad, tape, effectScopes);
                     if ((phase == Paint.paBgColor()) || ((phase == Paint.paBgImage()) || (phase == Paint.paBorder()))) {
                         if ((strip > isize) && ((phase != Paint.paBorder()) || (Borderimage.beFind(lattice, box) < 0))) {
                             dbRect(path, x, y, w, h);
@@ -2129,11 +2209,7 @@ public final class Dlbuild {
                         Displaylist.dlPutUnclip(tape);
                         wrote += 2;
                     }
-                    int popped = 0;
-                    while (popped < overflowClips) {
-                        Displaylist.dlPutUnclip(tape);
-                        popped += 1;
-                    }
+                    dbRestoreEffects(effectScopes, overflowClips, tape);
                     // A GROUP IS OPENED AND CLOSED ONCE A PAGE, at
                     // its first placement, so its opacity is
                     // applied once.

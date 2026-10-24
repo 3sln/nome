@@ -1936,7 +1936,7 @@ public static class Dlbuild {
         }
         return wrote;
     }
-    internal static int DbOverflow(nome.Port.Cells images, int start, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells radii, nome.Port.Cells colours, nome.Port.Cells borders, int box, int phase, int p, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
+    internal static int DbOverflowOld(nome.Port.Cells images, int start, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells radii, nome.Port.Cells colours, nome.Port.Cells borders, int box, int phase, int p, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
         if (start < 0) {
             return 0;
         }
@@ -1967,6 +1967,85 @@ public static class Dlbuild {
         }
         return count;
     }
+    internal static int DbOverflow(nome.Port.Cells images, int start, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells radii, nome.Port.Cells colours, nome.Port.Cells borders, int box, int phase, int p, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape, nome.Port.Cells scopes) {
+        nome.Port.CellsDrop(scopes, 0);
+        if (Transformpaint.HpAt(images, start, p) < 0) {
+            return DbOverflowOld(images, start, placed, frags, radii, colours, borders, box, phase, p, path, quad, tape);
+        }
+        if ((phase == Paint.PaGroupBegin()) || (phase == Paint.PaGroupEnd())) {
+            return 0;
+        }
+        nome.Port.Cells chain = nome.Port.NewCells();
+        nome.Port.Cells matrix = nome.Port.NewCells();
+        int ancestor = box;
+        int count = 0;
+        int depth = 0;
+        while ((ancestor >= 0) && (depth < nome.Port.CellsAt(images, start))) {
+            nome.Port.CellsPush(chain, ancestor);
+            ancestor = Overflowpaint.OvCell(images, start, ancestor, 4);
+            depth += 1;
+        }
+        int i = nome.Port.CellsLen(chain) - 1;
+        while (i >= 0) {
+            int owner = nome.Port.CellsAt(chain, i);
+            int q = Overflowpaint.OvPick(images, start, placed, frags, owner, p);
+            int flags = Overflowpaint.OvCell(images, start, owner, 1);
+            if (q >= 0) {
+                int at = Transformpaint.HpAt(images, start, q);
+                if (nome.Port.CellsAt(images, at) == 2) {
+                    DbRect(path, 0, 0, 0, 0);
+                    Displaylist.DlPutClip(tape, Raster.RaNonzero(), path);
+                    nome.Port.CellsPush(scopes, 0);
+                    count += 1;
+                }
+                if (nome.Port.CellsAt(images, at) == 1) {
+                    int k = 0;
+                    nome.Port.CellsDrop(matrix, 0);
+                    while (k < 6) {
+                        int v = nome.Port.CellsAt(images, at + 1 + k);
+                        if (k >= 4) {
+                            v *= 16;
+                        }
+                        nome.Port.CellsPush(matrix, v);
+                        k += 1;
+                    }
+                    Displaylist.DlPutTransform(tape, matrix);
+                    nome.Port.CellsPush(scopes, 1);
+                    count += 1;
+                }
+            }
+            if ((flags > 0) && ((owner != box) || (phase == Paint.PaContent()))) {
+                if (q < 0) {
+                    DbRect(path, 0, 0, 0, 0);
+                    Displaylist.DlPutClip(tape, Raster.RaNonzero(), path);
+                    nome.Port.CellsPush(scopes, 0);
+                    count += 1;
+                } else {
+                    int pushed = DbOverflowShape(images, start, placed, frags, radii, colours, borders, owner, flags, q, path, quad, tape);
+                    int clipPush = 0;
+                    while (clipPush < pushed) {
+                        nome.Port.CellsPush(scopes, 0);
+                        clipPush += 1;
+                    }
+                    count += pushed;
+                }
+            }
+            i -= 1;
+        }
+        return count;
+    }
+    public static int DbRestoreEffects(nome.Port.Cells scopes, int count, nome.Port.Cells tape) {
+        int popped = 0;
+        while (popped < count) {
+            if ((popped < nome.Port.CellsLen(scopes)) && (nome.Port.CellsAt(scopes, (nome.Port.CellsLen(scopes) - 1) - popped) == 1)) {
+                Displaylist.DlPutUntransform(tape);
+            } else {
+                Displaylist.DlPutUnclip(tape);
+            }
+            popped += 1;
+        }
+        return count;
+    }
     internal static int DbPageDraw(nome.Port.Cells order, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells images, nome.Port.Cells lattice, int page, int mode, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape, nome.Port.Cells ix, int resolved) {
         // One page's display list, in PAINT ORDER. Answers how many
         // commands it wrote.
@@ -1993,6 +2072,7 @@ public static class Dlbuild {
         // 
         // THE STEPS ARE THE PAGE'S OWN, from `db-index` (D1058): the steps
         // a page skips are not visited at all.
+        nome.Port.Cells effectScopes = nome.Port.NewCells();
         int tagged = Tagged.StEnabled();
         int shi = DbIxHi(ix, page);
         int si = DbIxLo(ix, page);
@@ -2023,7 +2103,7 @@ public static class Dlbuild {
                     int strip = Fragment.FrAt(frags, f, Fragment.FfStripSize());
                     int offset = Fragment.FrAt(frags, f, Fragment.FfStripOffset());
                     int sliced = 0;
-                    int overflowClips = DbOverflow(images, overflowStart, placed, frags, radii, colours, borders, box, phase, p, path, quad, tape);
+                    int overflowClips = DbOverflow(images, overflowStart, placed, frags, radii, colours, borders, box, phase, p, path, quad, tape, effectScopes);
                     if ((phase == Paint.PaBgColor()) || ((phase == Paint.PaBgImage()) || (phase == Paint.PaBorder()))) {
                         if ((strip > isize) && ((phase != Paint.PaBorder()) || (Borderimage.BeFind(lattice, box) < 0))) {
                             DbRect(path, x, y, w, h);
@@ -2129,11 +2209,7 @@ public static class Dlbuild {
                         Displaylist.DlPutUnclip(tape);
                         wrote += 2;
                     }
-                    int popped = 0;
-                    while (popped < overflowClips) {
-                        Displaylist.DlPutUnclip(tape);
-                        popped += 1;
-                    }
+                    DbRestoreEffects(effectScopes, overflowClips, tape);
                     // A GROUP IS OPENED AND CLOSED ONCE A PAGE, at
                     // its first placement, so its opacity is
                     // applied once.

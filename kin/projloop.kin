@@ -23,7 +23,8 @@
 ;; And the page-margin boxes' tape (D1110), from the cascade's `@page`
 ;; candidates and kept texts, appended to the page geometry rows `geo`.
 (ns nome.projloop
-  (:require [nome.inlinerect :refer [ir-image-place]]
+  (:require [nome.transformlayout :refer [tl-position]]
+            [nome.inlinerect :refer [ir-image-place]]
             [nome.lang :refer [I32 Blob Blobs Bytes Cells new-cells new-bytes bytes-blob]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop]]
             [nome.boxtree :refer [bx-count bx-at bf-el]]
@@ -377,6 +378,7 @@
           ^Cells rel (new-cells)
           ^Cells relpct (new-cells)]
       (lo-positioned-rows boxes t rows lens wmd fixed abs posn rel relpct)
+      (tl-position boxes kids nodes t rows fixed abs posn rel)
       (if (or (> (cells-len fixed) 0) (> (cells-len abs) 0))
         (let [^Cells oof (new-cells)
               ^Cells oftok (new-cells)

@@ -334,3 +334,25 @@ func TestFeatureIntegersUseCssMathRoundingAndRangeChecks(t *testing.T) {
 	port.AssertEq(t, port.CellsAt(out, 1), 0, "computed negative math clamps")
 	port.AssertEq(t, readFeatures(port.TextBlob("\"salt\" calc(1px)"), out), -1, "a length cannot be a feature integer")
 }
+
+func sparseStyleActive(slot int32) int32 {
+	var rows *port.Cells = port.NewCells()
+	port.CellsPush(rows, 0)
+	port.CellsPush(rows, slot)
+	port.CellsPush(rows, 0)
+	port.CellsPush(rows, 0)
+	port.CellsPush(rows, -1)
+	port.CellsPush(rows, 0)
+	port.CellsPush(rows, 1)
+	port.CellsPush(rows, -1156001)
+	return fontfeatures.FfStyleActive(rows)
+}
+
+func TestUnrelatedTransformSlotsNeverSelectFontFeaturePlans(t *testing.T) {
+	port.AssertEq(t, sparseStyleActive(136), 1, "kerning remains active")
+	port.AssertEq(t, sparseStyleActive(143), 1, "last font variant remains active")
+	port.AssertEq(t, sparseStyleActive(144), 1, "retain the pre-extension text path")
+	port.AssertEq(t, sparseStyleActive(145), 0, "transform does not change shaping")
+	port.AssertEq(t, sparseStyleActive(146), 0, "transform-origin does not change shaping")
+	port.AssertEq(t, sparseStyleActive(147), 0, "transform-box does not change shaping")
+}

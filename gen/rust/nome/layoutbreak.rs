@@ -4,8 +4,11 @@
 use crate::nome::boxtree::*;
 use crate::nome::breaks::*;
 use crate::nome::dom::*;
+use crate::nome::htmltransform::*;
+use crate::nome::kwtable::*;
 use crate::nome::textfaces::*;
 use crate::nome::usedtext::*;
+use crate::nome::wm::*;
 
 pub(crate) fn lb_count(t: &[u8], rows: &mut crate::port::Cells, el: i32, slot: i32) -> i32 {
     let n: i64 = ut_integer(t, rows, el, slot);
@@ -21,6 +24,22 @@ pub(crate) fn lb_value(t: &[u8], rows: &mut crate::port::Cells, el: i32, slot: i
     }
     return bk_value_span(t, crate::port::cells_at(rows, row), crate::port::cells_at(rows, row) + crate::port::cells_at(rows, row + 1));
 }
+pub(crate) fn lb_monolith(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, b: i32) -> i32 {
+    let el: i32 = bx_at(boxes, b, bf_el());
+    let mut slot: i32 = us_height();
+    if el < 0 {
+        return -1173002;
+    }
+    if node_at(nodes, el, nf_kind()) == nk_element() {
+        if ut_writing_mode(t, rows, el) > wm_horizontal_tb() {
+            slot = us_width();
+        }
+        if (ut_blank(t, rows, el, slot) == 1) || (ut_word(t, rows, el, slot, kwt_layout_word()) == 0) {
+            return -1173002;
+        }
+    }
+    return -1173001;
+}
 pub fn lb_fill(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(out, 0);
     let parents: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -31,7 +50,11 @@ pub fn lb_fill(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, no
         if (el >= 0) && (node_at(nodes, el, nf_kind()) == nk_element()) {
             crate::port::cells_push(out, lb_value(t, rows, el, us_break_before()));
             crate::port::cells_push(out, lb_value(t, rows, el, us_break_after()));
-            crate::port::cells_push(out, lb_value(t, rows, el, us_break_inside()));
+            if ht_active(boxes, nodes, t, rows, b) == 1 {
+                crate::port::cells_push(out, lb_monolith(boxes, nodes, t, rows, b));
+            } else {
+                crate::port::cells_push(out, lb_value(t, rows, el, us_break_inside()));
+            }
             crate::port::cells_push(out, lb_count(t, rows, el, us_orphans()));
             crate::port::cells_push(out, lb_count(t, rows, el, us_widows()));
             crate::port::cells_push(out, ut_box_decoration_break(t, rows, el));
@@ -55,6 +78,23 @@ pub fn lb_fill(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, no
             crate::port::cells_push(out, bk_slice());
         }
         b += 1;
+    }
+    if ht_any(t, rows) == 1 {
+        b = 0;
+        while b < bx_count(boxes) {
+            let mut ancestor: i32 = crate::port::cells_at(parents, b);
+            let mut depth: i32 = 0;
+            while (ancestor >= 0) && (depth < bx_count(boxes)) {
+                if ht_active(boxes, nodes, t, rows, ancestor) == 1 {
+                    crate::port::cells_set(out, (b * 6) + 2, lb_monolith(boxes, nodes, t, rows, b));
+                    ancestor = -1;
+                } else {
+                    ancestor = crate::port::cells_at(parents, ancestor);
+                    depth += 1;
+                }
+            }
+            b += 1;
+        }
     }
     return bx_count(boxes);
 }

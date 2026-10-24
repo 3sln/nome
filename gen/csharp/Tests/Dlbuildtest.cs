@@ -1650,4 +1650,54 @@ public static class Dlbuildtest {
         nome.Port.AssertEq(nome.Port.CellsAt(tape, repeatPath + 2), 128, "revisiting a page is deterministic");
         nome.Port.AssertEq(nome.Port.CellsAt(colours, 4), 0, "paint never changes shared inputs");
     }
+    [Xunit.Fact]
+    public static void TestEffectScopesRestoreTheirOwnTypeInReverseOrder() {
+        int pattern = 0;
+        while (pattern < 8) {
+            nome.Port.Cells scopes = nome.Port.NewCells();
+            nome.Port.Cells tape = nome.Port.NewCells();
+            nome.Port.Cells matrix = nome.Port.NewCells();
+            nome.Port.Cells path = nome.Port.NewCells();
+            int bits = pattern;
+            int i = 0;
+            Transform.TfIdentity(matrix);
+            nome.Port.CellsPush(path, 1);
+            nome.Port.CellsPush(path, 4);
+            nome.Port.CellsPush(path, 0);
+            nome.Port.CellsPush(path, 0);
+            nome.Port.CellsPush(path, 64);
+            nome.Port.CellsPush(path, 0);
+            nome.Port.CellsPush(path, 64);
+            nome.Port.CellsPush(path, 64);
+            nome.Port.CellsPush(path, 0);
+            nome.Port.CellsPush(path, 64);
+            while (i < 3) {
+                int kind = bits % 2;
+                nome.Port.CellsPush(scopes, kind);
+                if (kind == 1) {
+                    Displaylist.DlPutTransform(tape, matrix);
+                } else {
+                    Displaylist.DlPutClip(tape, 0, path);
+                }
+                bits = bits / 2;
+                i += 1;
+            }
+            int begin = nome.Port.CellsLen(tape);
+            int cursor = 0;
+            int reverse = 2;
+            nome.Port.AssertEq(Dlbuild.DbRestoreEffects(scopes, 3, tape), 3, "restore all saved effects");
+            nome.Port.AssertEq(Displaylist.DlClips(tape), 0, "clip depth remains balanced in every mixed nesting");
+            cursor = begin;
+            while (reverse >= 0) {
+                if (nome.Port.CellsAt(scopes, reverse) == 1) {
+                    nome.Port.AssertEq(Displaylist.DlOp(tape, cursor), Displaylist.DlUntransform(), "transform restores a transform");
+                } else {
+                    nome.Port.AssertEq(Displaylist.DlOp(tape, cursor), Displaylist.DlClipPop(), "clip restores a clip");
+                }
+                cursor = Displaylist.DlNext(tape, cursor);
+                reverse -= 1;
+            }
+            pattern += 1;
+        }
+    }
 }
