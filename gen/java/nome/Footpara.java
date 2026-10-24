@@ -471,7 +471,9 @@ public final class Footpara {
         nome.Port.Cells absolute = nome.Port.newCells();
         Round.rdPlaceLinks(placed, windows, plinks, absolute);
         fpCopy(absolute, plinks);
+        int inlineFrom = Fragment.frCount(frags);
         Inlinerect.irPlace(rects, frags, placed, windows, mode);
+        Inlinerect.irStyle(boxes, lt, localrows, frags, inlineFrom);
         fpAnchors(records, from, want, boxes, ns, texts, placed, cursor, nextcursor, page, anchors);
         nome.Port.Cells steps = nome.Port.newCells();
         nome.Port.Cells colours = nome.Port.newCells();

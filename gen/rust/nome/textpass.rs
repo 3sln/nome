@@ -11,6 +11,7 @@ use crate::nome::displaylist::*;
 use crate::nome::dlbuild::*;
 use crate::nome::dom::*;
 use crate::nome::fragment::*;
+use crate::nome::inlineflow::*;
 use crate::nome::inlinerect::*;
 use crate::nome::intrinsic::*;
 use crate::nome::kwtable::*;
@@ -345,7 +346,8 @@ pub fn tp_para_text(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     let mut i: i32 = 0;
     let mut last: i32 = -1;
     let mut mode: i32 = 0;
-    pa_gather_floats(boxes, kids, facts, model, nodes, text, b, raw, rawown);
+    let mut marked: i32 = 0;
+    pa_gather_inline(boxes, kids, facts, model, nodes, text, b, raw, rawown);
     while i < crate::port::cells_len(rawown) {
         let r#box: i32 = crate::port::cells_at(rawown, i);
         if r#box != last {
@@ -356,10 +358,17 @@ pub fn tp_para_text(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
                 mode = ut_white_space(t, rows, oe);
             }
         }
+        if pa_private_edge(boxes, nodes, crate::port::cells_at(rawown, i), crate::port::cells_at(raw, i)) == 1 {
+            marked = 1;
+        }
         crate::port::cells_push(modes, mode);
         i += 1;
     }
-    pa_white_space(modes, raw, rawown, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
+    if marked == 1 {
+        pa_white_space_inline(boxes, nodes, modes, raw, rawown);
+    } else {
+        pa_white_space(modes, raw, rawown, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
+    }
     if pa_settle(boxes, kids, facts, model, nodes, raw, rawown, b) == 0 {
         return 0;
     }
@@ -383,7 +392,7 @@ pub fn tp_para_text(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     crate::port::cells_drop(cps, 0);
     crate::port::cells_drop(owner, 0);
     cm_transform(tts, raw, rawown, cps, owner);
-    return 1;
+    return 1 + marked;
 }
 pub fn tp_below_rtl() -> i32 {
     // U+0590, the first code point a right-to-left, Arabic-number or
@@ -1148,13 +1157,15 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     let mut lh: i32 = ul_used_line_height(t, rows, lens, sizes, el, root);
     let cps: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let owner: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut gathered: i32 = 0;
     if lh <= 0 {
         lh = pa_metric_at(lmetrics, b, 2);
     }
     if lh <= 0 {
         return 0;
     }
-    if tp_para_text(boxes, kids, nodes, attrs, text, t, rows, facts, model, b, el, cps, owner) == 0 {
+    gathered = tp_para_text(boxes, kids, nodes, attrs, text, t, rows, facts, model, b, el, cps, owner);
+    if gathered == 0 {
         return 0;
     }
     let levels: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -1198,6 +1209,9 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
         ob += 1;
     }
     pa_object_widths(cps, buf, owner, owidths);
+    if gathered == 2 {
+        pa_edge_widths(cps, boxes, nodes, model, owner, buf);
+    }
     pa_float_objects(cps, buf, owner, facts, model);
     pa_abs_objects(cps, buf, owner, facts, model);
     // AND `letter-spacing` AND `word-spacing` (D891), each
@@ -1217,8 +1231,20 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
             ls = ul_length(lens, oe, ul_letter_spacing());
             ws = ul_length(lens, oe, ul_word_spacing());
         }
-        crate::port::cells_push(letters, ls);
-        crate::port::cells_push(words, ws);
+        let cp: i32 = crate::port::cells_at(cps, i);
+        let edge_el: i32 = bx_at(boxes, crate::port::cells_at(owner, i), bf_el());
+        if (edge_el >= 0) && (node_at(nodes, edge_el, nf_kind()) == nk_element()) {
+            if (cp == 8288) || ((cp == 65279) || ((cp == 8291) || (cp == 8292))) {
+                crate::port::cells_push(letters, 0);
+                crate::port::cells_push(words, 0);
+            } else {
+                crate::port::cells_push(letters, ls);
+                crate::port::cells_push(words, ws);
+            }
+        } else {
+            crate::port::cells_push(letters, ls);
+            crate::port::cells_push(words, ws);
+        }
         i += 1;
     }
     pa_spacing(cps, buf, letters, words);
@@ -1254,6 +1280,9 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
         crate::port::cells_drop(precision, 0);
     }
     ln_index(cps, buf, lx, 0);
+    if gathered == 2 {
+        ib_index(boxes, t, rows, model, cps, owner, buf, lx);
+    }
     tp_para_intrinsic(boxes, kids, facts, model, intr, cps, buf, lx, owner, b);
     ln_refine(cps, buf, precision, lx, painted);
     let mut count: i32 = 0;
@@ -1306,6 +1335,9 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
             if pa_retab(cps, buf, out, tabw, half, indent) > 0 {
                 if hmode == ln_hy_manual() {
                     ln_index(cps, buf, lx, 0);
+                    if gathered == 2 {
+                        ib_index(boxes, t, rows, model, cps, owner, buf, lx);
+                    }
                     ln_refine(cps, buf, precision, lx, painted);
                     count = pa_lines_indent_x(cps, buf, lx, avail, out, indent);
                     pa_retab(cps, buf, out, tabw, half, indent);
@@ -1315,6 +1347,9 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     }
     if count <= 0 {
         return 0;
+    }
+    if (gathered == 2) && (ib_expand(boxes, t, rows, model, cps, owner, levels, letters, buf, out) == 1) {
+        ln_index(cps, buf, painted, 0);
     }
     let mut paint_line: i32 = 0;
     while paint_line < count {
@@ -1407,7 +1442,9 @@ pub fn tp_para_lines(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Ce
     if (traced > 0) || ((crate::port::cells_len(rects) > 0) && (crate::port::cells_at(rects, 0) == ir_image_marker())) {
         let irx: i32 = bm_at(model, b, bm_edges_inline_start());
         let iry: i32 = bm_at(model, b, bm_edges_block_start());
-        ir_build(boxes, nodes, model, up, cps, owner, buf, out, levels, lmetrics, lbs, bstart, bavail, cum, b, ut_text_align(t, rows, el), ut_rtl(t, rows, el), indent, irx, iry, rects);
+        let ir_align: i32 = ut_text_align(t, rows, el);
+        let ir_rtl: i32 = ut_rtl(t, rows, el);
+        ir_build(boxes, nodes, t, rows, model, up, cps, owner, buf, out, levels, lmetrics, lbs, bstart, bavail, cum, b, ir_align, ir_rtl, indent, irx, iry, rects);
     }
     // WHAT EACH GLYPH STANDS FOR (9.10.3's ToUnicode), the last point
     // where a glyph and its character are one array read apart.
@@ -1993,7 +2030,7 @@ pub fn tp_text_pass_inc(boxes: &mut crate::port::Cells, kids: &mut crate::port::
     let mut cursor: i32 = -2;
     let mut previous: i32 = -1;
     let cursor_active: i32 = tcx_state_load(tstat, consumed);
-    let image_inline: i32 = ir_image_needed(boxes, nodes, t, rows);
+    let image_inline: i32 = ir_image_needed(boxes, nodes, t, rows, lens, model);
     let nnodes: i32 = node_count(nodes);
     let mut keep: i32 = reuse;
     let mut measured: i32 = 0;
@@ -2138,7 +2175,7 @@ pub fn tp_text_pass_inc(boxes: &mut crate::port::Cells, kids: &mut crate::port::
     if cursor_active == 1 {
         tcx_state_finish(tstat, trace, rects);
     } else if image_inline == 1 {
-        ir_image_finish(rects, boxes, t, rows, tstat);
+        ir_image_finish(rects, boxes, nodes, t, rows, lens, model, tstat);
     }
     if has_math == 1 {
         crate::port::cells_push(texts, -1156010);

@@ -1,0 +1,42 @@
+    inlinebox: ordinary span paints background
+      want "1"
+      got  "0"
+    inlinebox: ordinary span paints all border sides
+      want "4"
+      got  "0"
+    inlinebox: padding and border reserve inline start
+      want "384"
+      got  "0"
+    inlinebox: margins reserve additional start space
+      want "704"
+      got  "0"
+    inlinebox: empty padded inline reserves space
+      want "512"
+      got  "0"
+    inlinebox: radius rounds inline background
+      want "true"
+      got  "false"
+    inlinebox: wrapped slice has per-line backgrounds
+      want "true"
+      got  "false"
+    inlinebox: wrapped clone has per-line backgrounds
+      want "true"
+      got  "false"
+    inlinebox: each accepted page paints its inline fragment
+      want "true"
+      got  "false"
+    inlinebox: opacity opens one group per page
+      want "1"
+      got  "0"
+    inlinebox: wrapped opacity uses one page group
+      want "1"
+      got  "0"
+    inlinebox: nested opacity keeps both scopes
+      want "2"
+      got  "0"
+    inlinebox: opacity without decoration still has placement
+      want "1"
+      got  "0"
+  engine: 1 of 14 (7.1%)
+exit status 1
+Error while executing task: engine

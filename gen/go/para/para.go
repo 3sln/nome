@@ -76,6 +76,64 @@ func PaEdgeChar() int32 {
 	return 8288
 }
 
+func PaInlineEdge(model *port.Cells, box int32, end int32) int32 {
+	var margin int32 = blocklayout.BmAt(model, box, blocklayout.BmMarginInlineStart())
+	var edge int32 = blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineStart())
+	if end == 1 {
+		margin = blocklayout.BmAt(model, box, blocklayout.BmMarginInlineEnd())
+		edge = blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineEnd())
+	}
+	if sizing.SzIsAuto(margin) == 1 {
+		margin = 0
+	}
+	return margin + edge
+}
+
+func paInlineMarked(boxes *port.Cells, nodes *port.Cells, model *port.Cells, box int32) int32 {
+	var el int32 = boxtree.BxAt(boxes, box, boxtree.BfEl())
+	if (el >= 0) && (dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement()) {
+		if (blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineStart()) > 0) || ((blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineEnd()) > 0) || ((PaInlineEdge(model, box, 0) != 0) || (PaInlineEdge(model, box, 1) != 0))) {
+			return 1
+		}
+	}
+	return 0
+}
+
+func PaEdgeWidths(text *port.Cells, boxes *port.Cells, nodes *port.Cells, model *port.Cells, owner *port.Cells, buf *port.Cells) int32 {
+	var i int32 = 0
+	var previous int32 = -1
+	for i < shape.ShBufferLen(buf) {
+		var c int32 = shape.ShClusterAt(buf, i)
+		var cp int32 = port.CellsAt(text, c)
+		var w int32 = 0
+		if (cp == 8288) || ((cp == 65279) || ((cp == 8291) || (cp == 8292))) {
+			var box int32 = port.CellsAt(owner, c)
+			var el int32 = boxtree.BxAt(boxes, box, boxtree.BfEl())
+			if (el >= 0) && (dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement()) {
+				if cp == 8288 {
+					w = blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineStart())
+				}
+				if cp == 65279 {
+					w = blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineEnd())
+				}
+				if cp == 8291 {
+					w = blocklayout.BmAt(model, box, blocklayout.BmMarginInlineStart())
+				}
+				if cp == 8292 {
+					w = blocklayout.BmAt(model, box, blocklayout.BmMarginInlineEnd())
+				}
+				if (c == previous) || (sizing.SzIsAuto(w) == 1) {
+					w = 0
+				}
+				shape.ShSetAdvance(buf, i, w)
+			}
+		}
+		previous = c
+		i += 1
+	}
+	return 0
+}
+
 func PaObjectWidths(text *port.Cells, buf *port.Cells, owner *port.Cells, widths *port.Cells) int32 {
 	// Each atomic inline's U+FFFC as wide as its box (D927): `widths`
 	// is every box's MARGIN-BOX inline size, by box, and the object's
@@ -315,7 +373,7 @@ func paWalk(boxes *port.Cells, kids *port.Cells, facts *port.Cells, nodes *port.
 	return port.CellsLen(para)
 }
 
-func paWalkFloats(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, nodes *port.Cells, text *port.Cells, box int32, para *port.Cells, owner *port.Cells) int32 {
+func paWalkFloats(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, nodes *port.Cells, text *port.Cells, box int32, edges int32, para *port.Cells, owner *port.Cells) int32 {
 	// `pa-walk`, and the same walk line for line but for two cases:
 	// A FLOAT INSIDE IT IS ONE PLACEHOLDER (P3.13 inline floats S3):
 	// out of the flow, but its position in the text is its ANCHOR, so
@@ -363,7 +421,19 @@ func paWalkFloats(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model 
 						}
 					}
 				}
-				paWalkFloats(boxes, kids, facts, model, nodes, text, kid, para, owner)
+				if (edges == 1) && (paInlineMarked(boxes, nodes, model, kid) == 1) {
+					port.CellsPush(para, 8291)
+					port.CellsPush(owner, kid)
+					port.CellsPush(para, 8288)
+					port.CellsPush(owner, kid)
+				}
+				paWalkFloats(boxes, kids, facts, model, nodes, text, kid, edges, para, owner)
+				if (edges == 1) && (paInlineMarked(boxes, nodes, model, kid) == 1) {
+					port.CellsPush(para, 65279)
+					port.CellsPush(owner, kid)
+					port.CellsPush(para, 8292)
+					port.CellsPush(owner, kid)
+				}
 			}
 		}
 		k += 1
@@ -396,7 +466,16 @@ func PaGatherFloats(boxes *port.Cells, kids *port.Cells, facts *port.Cells, mode
 	if box < 0 {
 		return 0
 	}
-	return paWalkFloats(boxes, kids, facts, model, nodes, text, box, para, owner)
+	return paWalkFloats(boxes, kids, facts, model, nodes, text, box, 0, para, owner)
+}
+
+func PaGatherInline(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, nodes *port.Cells, text *port.Cells, box int32, para *port.Cells, owner *port.Cells) int32 {
+	port.CellsDrop(para, 0)
+	port.CellsDrop(owner, 0)
+	if box < 0 {
+		return 0
+	}
+	return paWalkFloats(boxes, kids, facts, model, nodes, text, box, 1, para, owner)
 }
 
 func PaWsMode(collapse int32, wrap int32) int32 {
@@ -496,6 +575,81 @@ func PaWhiteSpace(modes *port.Cells, para *port.Cells, owner *port.Cells, out *p
 		port.CellsPush(para, cp)
 		port.CellsPush(owner, port.CellsAt(owned, k))
 		k += 1
+	}
+	return port.CellsLen(para)
+}
+
+func PaPrivateEdge(boxes *port.Cells, nodes *port.Cells, box int32, cp int32) int32 {
+	if (cp == 8288) || ((cp == 65279) || ((cp == 8291) || (cp == 8292))) {
+		var el int32 = boxtree.BxAt(boxes, box, boxtree.BfEl())
+		if (el >= 0) && (dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement()) {
+			return 1
+		}
+	}
+	return 0
+}
+
+func PaWhiteSpaceInline(boxes *port.Cells, nodes *port.Cells, modes *port.Cells, para *port.Cells, owner *port.Cells) int32 {
+	var plain *port.Cells = port.NewCells()
+	var pmodes *port.Cells = port.NewCells()
+	var original *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var from *port.Cells = port.NewCells()
+	var result *port.Cells = port.NewCells()
+	var owned *port.Cells = port.NewCells()
+	var i int32 = 0
+	for i < port.CellsLen(para) {
+		if PaPrivateEdge(boxes, nodes, port.CellsAt(owner, i), port.CellsAt(para, i)) == 0 {
+			port.CellsPush(plain, port.CellsAt(para, i))
+			port.CellsPush(pmodes, port.CellsAt(modes, i))
+			port.CellsPush(original, i)
+		}
+		i += 1
+	}
+	wspace.WsCollapseBy(plain, pmodes, out, from)
+	var lo int32 = 0
+	var hi int32 = port.CellsLen(out)
+	if hi > 0 {
+		if (port.CellsAt(out, 0) == 32) && (wspace.WsCollapses(port.CellsAt(pmodes, port.CellsAt(from, 0))) == 1) {
+			lo = 1
+		}
+	}
+	if hi > lo {
+		if (port.CellsAt(out, hi-1) == 32) && (wspace.WsCollapses(port.CellsAt(pmodes, port.CellsAt(from, hi-1))) == 1) {
+			hi -= 1
+		}
+	}
+	i = 0
+	var k int32 = lo
+	for i < port.CellsLen(para) {
+		var cp int32 = port.CellsAt(para, i)
+		var box int32 = port.CellsAt(owner, i)
+		if PaPrivateEdge(boxes, nodes, box, cp) == 1 {
+			port.CellsPush(result, cp)
+			port.CellsPush(owned, box)
+		} else if k < hi {
+			if port.CellsAt(original, port.CellsAt(from, k)) == i {
+				var value int32 = port.CellsAt(out, k)
+				if value == PaBr() {
+					value = 10
+				}
+				if value == PaWbr() {
+					value = 8203
+				}
+				port.CellsPush(result, value)
+				port.CellsPush(owned, box)
+				k += 1
+			}
+		}
+		i += 1
+	}
+	port.CellsDrop(para, 0)
+	port.CellsDrop(owner, 0)
+	i = 0
+	for i < port.CellsLen(result) {
+		port.CellsPush(para, port.CellsAt(result, i))
+		port.CellsPush(owner, port.CellsAt(owned, i))
+		i += 1
 	}
 	return port.CellsLen(para)
 }
@@ -1781,7 +1935,7 @@ func PaRunExtentV(text *port.Cells, buf *port.Cells, out *port.Cells, owner *por
 	return paExtentWalk(text, buf, owner, who, from, to, width, x0, stretch, vis, 1, ext)
 }
 
-func paPiecesWalk(text *port.Cells, buf *port.Cells, owner *port.Cells, who int32, lfrom int32, lto int32, lwidth int32, x0 int32, stretch int32, vis *port.Cells, ordered int32, pieces *port.Cells) int32 {
+func paPiecesWalk(text *port.Cells, buf *port.Cells, owner *port.Cells, who int32, lfrom int32, lto int32, lwidth int32, x0 int32, stretch int32, vis *port.Cells, ordered int32, hidden int32, pieces *port.Cells) int32 {
 	// Bidi S5: where box `who`'s glyphs on one line begin and end, as
 	// pairs of cells onto `pieces` -- one PER VISUALLY CONTIGUOUS RUN
 	// rather than one across the whole box. A reorder (bidi S1/S4) can
@@ -1818,7 +1972,7 @@ func paPiecesWalk(text *port.Cells, buf *port.Cells, owner *port.Cells, who int3
 	for k < (last - first) {
 		i = paStep(vis, ordered, first, k)
 		var mine int32 = 0
-		if shape.ShHiddenAt(buf, i) == 0 {
+		if (hidden == 1) || (shape.ShHiddenAt(buf, i) == 0) {
 			if (who < 0) || (port.CellsAt(owner, shape.ShClusterAt(buf, i)) == who) {
 				mine = 1
 			}
@@ -1869,7 +2023,7 @@ func PaRunPieces(text *port.Cells, buf *port.Cells, out *port.Cells, owner *port
 	var from int32 = lines.LnLineStart(out, line)
 	var to int32 = lines.LnVisibleEnd(text, from, lines.LnLineEnd(out, line))
 	var width int32 = lines.LnLineWidth(out, line)
-	return paPiecesWalk(text, buf, owner, who, from, to, width, x0, stretch, out, 0, pieces)
+	return paPiecesWalk(text, buf, owner, who, from, to, width, x0, stretch, out, 0, 0, pieces)
 }
 
 func PaRunPiecesV(text *port.Cells, buf *port.Cells, out *port.Cells, owner *port.Cells, who int32, line int32, x0 int32, stretch int32, vis *port.Cells, pieces *port.Cells) int32 {
@@ -1880,7 +2034,13 @@ func PaRunPiecesV(text *port.Cells, buf *port.Cells, out *port.Cells, owner *por
 	var from int32 = lines.LnLineStart(out, line)
 	var to int32 = lines.LnVisibleEnd(text, from, lines.LnLineEnd(out, line))
 	var width int32 = lines.LnLineWidth(out, line)
-	return paPiecesWalk(text, buf, owner, who, from, to, width, x0, stretch, vis, 1, pieces)
+	return paPiecesWalk(text, buf, owner, who, from, to, width, x0, stretch, vis, 1, 0, pieces)
+}
+
+func PaInlinePiecesV(text *port.Cells, buf *port.Cells, out *port.Cells, owner *port.Cells, who int32, line int32, x0 int32, stretch int32, vis *port.Cells, pieces *port.Cells) int32 {
+	var from int32 = lines.LnLineStart(out, line)
+	var to int32 = lines.LnVisibleEnd(text, from, lines.LnLineEnd(out, line))
+	return paPiecesWalk(text, buf, owner, who, from, to, lines.LnLineWidth(out, line), x0, stretch, vis, 1, 1, pieces)
 }
 
 func paHasGlyph(uni *port.Cells, g int32) int32 {

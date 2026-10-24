@@ -1,0 +1,117 @@
+{
+  "schema": 1,
+  "mode": "verify",
+  "chrome": "Google Chrome 155.0.8059.85",
+  "raster": {
+    "dpi": 96,
+    "tile": 4,
+    "max_mae": 0.012,
+    "max_ink_diff": 0.15,
+    "max_size_delta_px": 1
+  },
+  "passed": 1,
+  "failed": 2,
+  "results": [
+    {
+      "id": "report-inline-badges",
+      "oracle_gap": null,
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.15,
+        "max_size_delta_px": 1
+      },
+      "failures": [
+        "raster",
+        "region colour/ink"
+      ],
+      "per_page": [
+        {
+          "mae": 0.004621001031991744,
+          "ink_diff": 0.26754199248653776
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": [
+        {
+          "mae": 0.00261437908496732,
+          "ink_diff": 0.011627906976744186
+        },
+        {
+          "mae": 0.014814814814814815,
+          "ink_diff": 0.13438735177865613
+        }
+      ]
+    },
+    {
+      "id": "letter-inline-fragments",
+      "oracle_gap": null,
+      "nome_pages": 3,
+      "chrome_pages": 3,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.15,
+        "max_size_delta_px": 1
+      },
+      "failures": [
+        "raster"
+      ],
+      "per_page": [
+        {
+          "mae": 0.07931820728291317,
+          "ink_diff": 0.7745071223824423
+        },
+        {
+          "mae": 0.07881904761904762,
+          "ink_diff": 0.7804991706378045
+        },
+        {
+          "mae": 0.0027310924369747898,
+          "ink_diff": 0.3030020510908074
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": [
+        {
+          "mae": 0.00261437908496732,
+          "ink_diff": 0.011627906976744186
+        }
+      ]
+    },
+    {
+      "id": "report-inline-opacity",
+      "oracle_gap": null,
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.15,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.004175954592363261,
+          "ink_diff": 0.05802151162061259
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": [
+        {
+          "mae": 0.00261437908496732,
+          "ink_diff": 0.013888888888888888
+        }
+      ]
+    }
+  ]
+}

@@ -243,3 +243,40 @@ func TestTheIndexOnAKnownTree(t *testing.T) {
 	port.AssertEq(t, paint.PaIxMember(ix, paint.PaIxOwner(), first), 2, "block 1's line members start with the inline")
 	port.AssertEq(t, paint.PaIxHi(ix, paint.PaIxContext(), 0)-paint.PaIxLo(ix, paint.PaIxContext(), 0), 6, "every other box draws its outline in the root's step 10")
 }
+
+func inlineUnitRow(boxes *port.Cells, parent int32, kind int32, posed int32) int32 {
+	port.CellsPush(boxes, parent)
+	port.CellsPush(boxes, kind)
+	port.CellsPush(boxes, posed)
+	port.CellsPush(boxes, 0)
+	port.CellsPush(boxes, 0)
+	port.CellsPush(boxes, 0)
+	return 0
+}
+
+func TestInlineStackingUnitOwnsItsDescendantsOnce(t *testing.T) {
+	var boxes *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	inlineUnitRow(boxes, -1, paint.PaBlock(), 0)
+	inlineUnitRow(boxes, 0, paint.PaInline(), 1)
+	inlineUnitRow(boxes, 1, paint.PaText(), 0)
+	inlineUnitRow(boxes, 0, paint.PaText(), 0)
+	port.AssertEq(t, paint.PaLineOwner(boxes, 1), -1, "the unit paints its own background outside the parent's line step")
+	port.AssertEq(t, paint.PaLineOwner(boxes, 2), 1, "the child paints within the inline unit")
+	port.AssertEq(t, paint.PaLineOwner(boxes, 3), 0, "the sibling retains the parent unit")
+	paint.PaOrder(boxes, out)
+	var i int32 = 0
+	var backgrounds int32 = 0
+	var contents int32 = 0
+	for i < paint.PaSteps(out) {
+		if (paint.PaBoxAt(out, i) == 1) && (paint.PaPhaseAt(out, i) == paint.PaBgColor()) {
+			backgrounds += 1
+		}
+		if (paint.PaBoxAt(out, i) == 2) && (paint.PaPhaseAt(out, i) == paint.PaContent()) {
+			contents += 1
+		}
+		i += 1
+	}
+	port.AssertEq(t, backgrounds, 1, "one inline background in the final paint order")
+	port.AssertEq(t, contents, 1, "one child content phase in the final paint order")
+}

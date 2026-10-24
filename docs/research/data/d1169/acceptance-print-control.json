@@ -1,0 +1,114 @@
+{
+  "schema": 1,
+  "mode": "verify",
+  "chrome": "Google Chrome 155.0.8059.85",
+  "raster": {
+    "dpi": 96,
+    "tile": 4,
+    "max_mae": 0.012,
+    "max_ink_diff": 0.15,
+    "max_size_delta_px": 1
+  },
+  "passed": 2,
+  "failed": 1,
+  "results": [
+    {
+      "id": "report-inline-badges",
+      "oracle_gap": null,
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.28,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.004621001031991744,
+          "ink_diff": 0.26754199248653776
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": [
+        {
+          "mae": 0.00261437908496732,
+          "ink_diff": 0.011627906976744186
+        },
+        {
+          "mae": 0.00392156862745098,
+          "ink_diff": 0.038461538461538464
+        }
+      ]
+    },
+    {
+      "id": "letter-inline-fragments",
+      "oracle_gap": null,
+      "nome_pages": 3,
+      "chrome_pages": 3,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.15,
+        "max_size_delta_px": 1
+      },
+      "failures": [
+        "raster"
+      ],
+      "per_page": [
+        {
+          "mae": 0.013397198879551821,
+          "ink_diff": 0.13858287793881585
+        },
+        {
+          "mae": 0.012146778711484594,
+          "ink_diff": 0.1291810154788432
+        },
+        {
+          "mae": 0.002780392156862745,
+          "ink_diff": 0.12817665289256197
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": [
+        {
+          "mae": 0.00261437908496732,
+          "ink_diff": 0.011627906976744186
+        }
+      ]
+    },
+    {
+      "id": "report-inline-opacity",
+      "oracle_gap": null,
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.15,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.004175954592363261,
+          "ink_diff": 0.05802151162061259
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": [
+        {
+          "mae": 0.00261437908496732,
+          "ink_diff": 0.013888888888888888
+        }
+      ]
+    }
+  ]
+}

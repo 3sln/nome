@@ -7,7 +7,7 @@ mutants=[
  ('missing-center','kin/borderimage.kin','(== (cells-at data (+ at 7)) 1)','(== (cells-at data (+ at 7)) -1)',['engine','borderimage','-v'],'borderimage: fill adds center'),
  ('repeat-phase','kin/borderimage.kin','(set offset (be-scale (- area tile) 1 2))','(set offset 0)',['unit','go'],'--- FAIL: TestBorderImageRepeatCentersOneTile'),
  ('overlap-factor','kin/borderimage.kin','(if (> vs (i64 h))','(if (< vs (i64 0))',['unit','go'],'--- FAIL: TestBorderImageWidthOverlapShrinksAllFourSidesTogether'),
- ('inline-placement','kin/projloop.kin','(ir-image-place tstat frags placed windows mode)','(comment "D1163MUTANT omitted inline image placements")',['engine','borderimage','-v'],'borderimage: wrapping inline has slice placements'),
+ ('inline-placement','kin/projloop.kin','(ir-image-place tstat boxes t rows frags placed windows mode)','(comment "D1163MUTANT omitted inline image placements")',['engine','borderimage','-v'],'borderimage: wrapping inline has slice placements'),
 ]
 lock=ROOT/'.mutation-lock';lock.mkdir();backups={path:Path(path).read_bytes() for _,path,*_ in mutants};results=[]
 try:

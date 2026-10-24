@@ -1797,6 +1797,23 @@ public static class Dlbuild {
                     int fmode = Fragment.FrAt(frags, f, Fragment.FfMode());
                     int w = Geom.GmWidth(isize, bsize, fmode);
                     int h = Geom.GmHeight(isize, bsize, fmode);
+                    int strip = Fragment.FrAt(frags, f, Fragment.FfStripSize());
+                    int offset = Fragment.FrAt(frags, f, Fragment.FfStripOffset());
+                    int sliced = 0;
+                    if ((phase == Paint.PaBgColor()) || ((phase == Paint.PaBgImage()) || (phase == Paint.PaBorder()))) {
+                        if ((strip > isize) && ((phase != Paint.PaBorder()) || (Borderimage.BeFind(lattice, box) < 0))) {
+                            DbRect(path, x, y, w, h);
+                            Displaylist.DlPutClip(tape, Raster.RaNonzero(), path);
+                            sliced = 1;
+                            if (fmode == 0) {
+                                x -= offset;
+                                w = strip;
+                            } else {
+                                y -= offset;
+                                h = strip;
+                            }
+                        }
+                    }
                     if ((resolved == 1) && (target == box)) {
                         DbFragmentPadding(frags, f, box, colours);
                     }
@@ -1883,6 +1900,10 @@ public static class Dlbuild {
                         if (tagged == 1) {
                             Displaylist.DlPutOwner(tape, -1);
                         }
+                    }
+                    if (sliced == 1) {
+                        Displaylist.DlPutUnclip(tape);
+                        wrote += 2;
                     }
                     // A GROUP IS OPENED AND CLOSED ONCE A PAGE, at
                     // its first placement, so its opacity is

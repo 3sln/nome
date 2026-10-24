@@ -1,0 +1,38 @@
+#!/usr/bin/env python3
+"""D1169 additive browser print references and inline-fragment geometry."""
+from pathlib import Path
+import argparse,copy,json,runpy,tempfile,xml.etree.ElementTree as ET
+api=runpy.run_path(str(Path(__file__).with_name('acceptance')),run_name='inlinebox_reference_api')
+p=argparse.ArgumentParser(description=__doc__);p.add_argument('--regenerate',action='store_true',required=True);p.parse_args()
+def word_boxes(pdf):
+ tree=ET.fromstring(api['run'](['pdftotext','-bbox','-enc','UTF-8',pdf,'-']))
+ return [[dict(text=w.text,**{k:float(v) for k,v in w.attrib.items()}) for w in page.iter() if w.tag.endswith('word')] for page in tree.iter() if page.tag.endswith('page')]
+api['disk_check']();root=api['CORPUS'];manifest=json.loads((root/'manifest.json').read_text());api['lint'](manifest)
+ids=['report-inline-badges','letter-inline-fragments','report-inline-opacity']
+reference=json.loads(api['REFERENCE'].read_text());prior=copy.deepcopy(reference['documents']);observations={};printed={}
+for name in ids:prior.pop(name,None)
+with tempfile.TemporaryDirectory(prefix='nome-inlinebox-reference-') as temp:
+ work=Path(temp);server=api['FixtureServer'](['inlineboxinput/geometry.html','inlineboxinput/print-overflow.html']);browser=api['Chrome'](work,server.origin)
+ try:
+  assert browser.version=='Google Chrome 156.0.8078.48',browser.version
+  api['run'](['node','kin/scripts/acceptance-chrome.mjs',browser.endpoint,server.origin+'/inlineboxinput/geometry.html',work/'geometry.pdf','',work/'geometry.json'])
+  geometry=json.loads((work/'geometry.json').read_text());byid={v['id']:v for v in geometry}
+  print('Geometry:',json.dumps(geometry),flush=True)
+  assert len(byid['slice']['rects'])==2 and len(byid['clone']['rects'])==2
+  assert len(byid['clone-four']['rects'])==3
+  assert byid['after']['rects'][0]['x']==8
+  assert byid['raised']['rects'][0]['y']-byid['baseline']['rects'][0]['y']==42, '48px paragraph pitch minus6px vertical-align'
+  observations['geometry']=geometry
+  for name in ids:
+   doc=next(d for d in manifest['documents'] if d['id']==name);pdf=work/(name+'.pdf')
+   api['run'](['node','kin/scripts/acceptance-chrome.mjs',browser.endpoint,server.origin+'/'+name+'.html',pdf,'',work/(name+'.json')])
+   observations[name]=json.loads((work/(name+'.json')).read_text());printed[name]=word_boxes(pdf)
+   reference['documents'][name]=dict(source_chrome=browser.version,pages=api['page_count'](pdf),words=api['pdf_words'](pdf),rasters=api['raster'](pdf,work/name,manifest['raster']),regions=api['regions'](pdf,work/(name+'-region'),doc))
+   print(name,api['page_count'](pdf),'pages',observations[name])
+  browser.render(dict(id='inlineboxinput/print-overflow'),work/'overflow.pdf');printed['print-overflow']=word_boxes(work/'overflow.pdf')
+  reference['fingerprints']=api['fingerprint']();assert all(reference['documents'][k]==v for k,v in prior.items())
+  api['REFERENCE'].write_text(json.dumps(reference,ensure_ascii=False,sort_keys=True,separators=(',',':'))+'\n')
+  (root/'inlineboxinput').mkdir(exist_ok=True)
+  (root/'inlineboxinput/reference.json').write_text(json.dumps(dict(chrome=browser.version,observations=observations,printed_word_boxes=printed),indent=2)+'\n')
+  print('Preserved',len(prior),'earlier browser records')
+ finally:browser.close();server.close()

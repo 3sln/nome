@@ -1,0 +1,170 @@
+;; Ordinary inline edge spacing and clone continuation clusters (D1169).
+;; No synthetic cluster is painted or enters a PDF character map.
+(ns nome.inlineflow
+  (:require [nome.lang :refer [I32 Blob Cells new-cells]]
+            [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop]]
+            [nome.boxtree :refer [bx-at bf-el]]
+            [nome.usedtext :refer [ut-box-decoration-break]]
+            [nome.para :refer [pa-inline-edge]]
+            [nome.blocklayout :refer [bm-at bm-edges-inline-start bm-edges-inline-end]]
+            [nome.shape :refer [sh-buffer-len sh-cluster-at sh-advance-at]]
+            [nome.lines :refer [ln-inline-marker ln-line-count ln-line-start ln-line-end
+                                ln-visible-end ln-width]]
+            [nome.linebreak :refer [lb-break-between-t]]
+            [kin.lang :refer [defn return let set while if do comment quot
+                              + - * < > <= >= == != and or]]))
+
+(defn ^I32 ib-clone [^Cells boxes ^Blob t ^Cells rows ^Cells owner ^I32 at]
+  (return (ut-box-decoration-break t rows (bx-at boxes (cells-at owner at) (bf-el)))))
+
+(defn ^:pub ^I32 ib-index [^Cells boxes ^Blob t ^Cells rows ^Cells model
+                            ^Cells cps ^Cells owner ^Cells buf ^:mut ^Cells lx]
+  (let [^I32 n (cells-len cps) ^:mut ^I32 i 0 ^:mut ^I32 found 0]
+    (while (< i n)
+      (do (if (== (cells-at cps i) 8288)
+            (if (== (ib-clone boxes t rows owner i) 1) (set found 1)))
+          (set i (+ i 1))))
+    (if (== found 0) (return 0))
+    ;; Bidi buffers can have nonmonotone clusters. A clone fit still needs a
+    ;; logical prefix: sum each glyph into its own character's width bucket.
+    (if (== (cells-len lx) 0)
+      (do (cells-push lx n) (cells-push lx 0)
+          (set i 0)
+          (while (<= i n) (do (cells-push lx 0) (set i (+ i 1))))
+          (set i 0)
+          (while (< i (sh-buffer-len buf))
+            (let [^I32 at (+ 3 (sh-cluster-at buf i))]
+              (cells-set lx at (+ (cells-at lx at) (sh-advance-at buf i)))
+              (set i (+ i 1))))
+          (set i 1)
+          (while (<= i n)
+            (do (cells-set lx (+ 2 i) (+ (cells-at lx (+ 2 i)) (cells-at lx (+ 1 i))))
+                (set i (+ i 1))))
+          (set i 0)
+          (while (< i n)
+            (do (cells-push lx (lb-break-between-t 0 cps i)) (set i (+ i 1))))))
+    ;; Chrome156's inline clone policy: continuation starts consume line room;
+    ;; a cloned end decoration may extend past that room. Actual source ends
+    ;; remain ordinary measured clusters. Retain both debts for observation;
+    ;; the fitter consumes the start debt and expansion materializes both.
+    (cells-push lx (ln-inline-marker))
+    (let [^:mut ^I32 side 0]
+      (while (< side 2)
+        (let [^:mut ^I32 active 0 ^:mut ^I32 x 0]
+          (while (<= x n)
+            (do (cells-push lx active)
+                (if (< x n)
+                  (let [^I32 cp (cells-at cps x)]
+                    (if (or (== cp 8288) (== cp 65279))
+                      (if (== (ib-clone boxes t rows owner x) 1)
+                        (let [^I32 width (pa-inline-edge model (cells-at owner x) side)]
+                          (if (== cp 8288) (set active (+ active width))
+                            (set active (- active width))))))))
+                (set x (+ x 1))))
+          (set side (+ side 1)))))
+    (return 1)))
+
+(defn ^I32 ib-copy-all [^Cells source ^:mut ^Cells dest]
+  (cells-drop dest 0)
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len source))
+      (do (cells-push dest (cells-at source i)) (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 ib-piece [^Cells cps ^Cells own ^Cells lev ^Cells letters ^Cells buf
+                       ^I32 from ^I32 to ^:mut ^Cells nc ^:mut ^Cells no
+                       ^:mut ^Cells nl ^:mut ^Cells ns ^:mut ^Cells nb ^:mut ^Cells barriers]
+  (let [^I32 at (cells-len nc) ^:mut ^I32 c from ^:mut ^I32 g 0 ^:mut ^I32 shift 0 ^:mut ^I32 first 1]
+    (while (< c to)
+      (do (cells-push nc (cells-at cps c)) (cells-push no (cells-at own c))
+          (if (== (cells-len lev) 0) (cells-push nl 0) (cells-push nl (cells-at lev c)))
+          (cells-push ns (cells-at letters c))
+          (if (>= (cells-len lev) (* 2 (cells-len cps)))
+            (cells-push barriers (cells-at lev (+ (cells-len cps) c)))
+            (cells-push barriers -1))
+          (set c (+ c 1))))
+    (while (< g (sh-buffer-len buf))
+      (let [^I32 cl (sh-cluster-at buf g)]
+        (if (and (>= cl from) (< cl to))
+          (let [^:mut ^I32 f 0]
+            (if (== first 1) (do (set shift (- (quot (cells-len nb) 12) g)) (set first 0)))
+            (while (< f 12)
+              (let [^:mut ^I32 v (cells-at buf (+ (* g 12) f))]
+                (if (== f 1) (set v (+ at (- v from))))
+                (if (== f 6) (if (>= v 0) (set v (+ v shift))))
+                (cells-push nb v) (set f (+ f 1))))))
+        (set g (+ g 1))))
+    (return 0)))
+
+(defn ^I32 ib-ghost [^I32 cp ^I32 box ^I32 width ^I32 level
+                       ^:mut ^Cells nc ^:mut ^Cells no ^:mut ^Cells nl
+                       ^:mut ^Cells ns ^:mut ^Cells nb ^:mut ^Cells barriers]
+  (let [^I32 at (cells-len nc) ^:mut ^I32 f 0]
+    (cells-push nc cp) (cells-push no box) (cells-push nl level) (cells-push ns 0) (cells-push barriers -1)
+    (while (< f 12)
+      (let [^:mut ^I32 v 0]
+        (if (== f 1) (set v at)) (if (== f 2) (set v 1))
+        (if (== f 3) (set v width)) (if (== f 6) (set v -1))
+        (cells-push nb v) (set f (+ f 1)))))
+  (return 0))
+
+(defn ^I32 ib-edge [^Cells model ^I32 box ^I32 end ^I32 level
+                      ^:mut ^Cells nc ^:mut ^Cells no ^:mut ^Cells nl
+                      ^:mut ^Cells ns ^:mut ^Cells nb ^:mut ^Cells barriers]
+  (let [^:mut ^I32 edge (bm-at model box (bm-edges-inline-start))
+        ^:mut ^I32 cp 8288 ^:mut ^I32 margin-cp 8291
+        ^I32 total (pa-inline-edge model box end)]
+    (if (== end 1)
+      (do (set edge (bm-at model box (bm-edges-inline-end))) (set cp 65279) (set margin-cp 8292))
+      (ib-ghost margin-cp box (- total edge) level nc no nl ns nb barriers))
+    (ib-ghost cp box edge level nc no nl ns nb barriers)
+    (if (== end 1) (ib-ghost margin-cp box (- total edge) level nc no nl ns nb barriers)))
+  (return 0))
+
+(defn ^:pub ^I32 ib-expand [^Cells boxes ^Blob t ^Cells rows ^Cells model
+                            ^:mut ^Cells cps ^:mut ^Cells owner ^:mut ^Cells levels
+                            ^:mut ^Cells letters ^:mut ^Cells buf ^:mut ^Cells out]
+  (let [^Cells ranges (new-cells) ^:mut ^I32 c 0 ^:mut ^I32 found 0]
+    (while (< c (cells-len cps))
+      (do (if (== (cells-at cps c) 8288)
+            (if (== (ib-clone boxes t rows owner c) 1)
+              (let [^I32 box (cells-at owner c) ^:mut ^I32 finish (+ c 1)]
+                (while (and (< finish (cells-len cps))
+                            (or (!= (cells-at cps finish) 65279) (!= (cells-at owner finish) box)))
+                  (set finish (+ finish 1)))
+                (cells-push ranges box) (cells-push ranges c) (cells-push ranges finish)
+                (set found 1))))
+          (set c (+ c 1))))
+    (if (== found 0) (return 0))
+    (let [^Cells nc (new-cells) ^Cells no (new-cells) ^Cells nl (new-cells)
+          ^Cells ns (new-cells) ^Cells nb (new-cells) ^Cells fitted (new-cells)
+          ^Cells nbar (new-cells)
+          ^:mut ^I32 line 0]
+      (while (< line (ln-line-count out))
+        (let [^I32 from (ln-line-start out line) ^I32 to (ln-line-end out line)
+              ^I32 end (ln-visible-end cps from to) ^I32 start (cells-len nc)
+              ^:mut ^I32 r 0 ^:mut ^I32 level 0]
+          (if (> (cells-len levels) 0) (set level (cells-at levels from)))
+          ;; Open outer to inner; finish in the opposite order. The owned hidden
+          ;; clusters give nested rectangles exactly their own edges and gaps.
+          (while (< r (cells-len ranges))
+            (do (if (and (> from (cells-at ranges (+ r 1))) (<= from (cells-at ranges (+ r 2))))
+                  (ib-edge model (cells-at ranges r) 0 level nc no nl ns nb nbar))
+                (set r (+ r 3))))
+          (ib-piece cps owner levels letters buf from end nc no nl ns nb nbar)
+          (if (> (cells-len levels) 0) (if (> end from) (set level (cells-at levels (- end 1)))))
+          (set r (- (cells-len ranges) 3))
+          (while (>= r 0)
+            (do (if (and (> end (cells-at ranges (+ r 1))) (<= end (cells-at ranges (+ r 2))))
+                  (ib-edge model (cells-at ranges r) 1 level nc no nl ns nb nbar))
+                (set r (- r 3))))
+          (ib-piece cps owner levels letters buf end to nc no nl ns nb nbar)
+          (cells-push fitted start) (cells-push fitted (cells-len nc)) (cells-push fitted 0)
+          (set line (+ line 1))))
+      (if (>= (cells-len levels) (* 2 (cells-len cps)))
+        (let [^:mut ^I32 bi 0]
+          (while (< bi (cells-len nbar))
+            (do (cells-push nl (cells-at nbar bi)) (set bi (+ bi 1))))))
+      (ib-copy-all nc cps) (ib-copy-all no owner) (ib-copy-all nl levels)
+      (ib-copy-all ns letters) (ib-copy-all nb buf) (ib-copy-all fitted out))
+    (return 1)))

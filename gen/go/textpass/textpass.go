@@ -14,6 +14,7 @@ import (
 	"nome/dlbuild"
 	"nome/dom"
 	"nome/fragment"
+	"nome/inlineflow"
 	"nome/inlinerect"
 	"nome/intrinsic"
 	"nome/kwtable"
@@ -361,7 +362,8 @@ func TpParaText(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *p
 	var i int32 = 0
 	var last int32 = -1
 	var mode int32 = 0
-	para.PaGatherFloats(boxes, kids, facts, model, nodes, text, b, raw, rawown)
+	var marked int32 = 0
+	para.PaGatherInline(boxes, kids, facts, model, nodes, text, b, raw, rawown)
 	for i < port.CellsLen(rawown) {
 		var box int32 = port.CellsAt(rawown, i)
 		if box != last {
@@ -372,10 +374,17 @@ func TpParaText(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *p
 				mode = usedtext.UtWhiteSpace(t, rows, oe)
 			}
 		}
+		if para.PaPrivateEdge(boxes, nodes, port.CellsAt(rawown, i), port.CellsAt(raw, i)) == 1 {
+			marked = 1
+		}
 		port.CellsPush(modes, mode)
 		i += 1
 	}
-	para.PaWhiteSpace(modes, raw, rawown, port.NewCells(), port.NewCells(), port.NewCells())
+	if marked == 1 {
+		para.PaWhiteSpaceInline(boxes, nodes, modes, raw, rawown)
+	} else {
+		para.PaWhiteSpace(modes, raw, rawown, port.NewCells(), port.NewCells(), port.NewCells())
+	}
 	if para.PaSettle(boxes, kids, facts, model, nodes, raw, rawown, b) == 0 {
 		return 0
 	}
@@ -399,7 +408,7 @@ func TpParaText(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *p
 	port.CellsDrop(cps, 0)
 	port.CellsDrop(owner, 0)
 	casemap.CmTransform(tts, raw, rawown, cps, owner)
-	return 1
+	return 1 + marked
 }
 
 func TpBelowRtl() int32 {
@@ -1182,13 +1191,15 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	var lh int32 = usedlen.UlUsedLineHeight(t, rows, lens, sizes, el, root)
 	var cps *port.Cells = port.NewCells()
 	var owner *port.Cells = port.NewCells()
+	var gathered int32 = 0
 	if lh <= 0 {
 		lh = para.PaMetricAt(lmetrics, b, 2)
 	}
 	if lh <= 0 {
 		return 0
 	}
-	if TpParaText(boxes, kids, nodes, attrs, text, t, rows, facts, model, b, el, cps, owner) == 0 {
+	gathered = TpParaText(boxes, kids, nodes, attrs, text, t, rows, facts, model, b, el, cps, owner)
+	if gathered == 0 {
 		return 0
 	}
 	var levels *port.Cells = port.NewCells()
@@ -1232,6 +1243,9 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 		ob += 1
 	}
 	para.PaObjectWidths(cps, buf, owner, owidths)
+	if gathered == 2 {
+		para.PaEdgeWidths(cps, boxes, nodes, model, owner, buf)
+	}
 	para.PaFloatObjects(cps, buf, owner, facts, model)
 	para.PaAbsObjects(cps, buf, owner, facts, model)
 	// AND `letter-spacing` AND `word-spacing` (D891), each
@@ -1251,8 +1265,20 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 			ls = usedlen.UlLength(lens, oe, usedlen.UlLetterSpacing())
 			ws = usedlen.UlLength(lens, oe, usedlen.UlWordSpacing())
 		}
-		port.CellsPush(letters, ls)
-		port.CellsPush(words, ws)
+		var cp int32 = port.CellsAt(cps, i)
+		var edgeEl int32 = boxtree.BxAt(boxes, port.CellsAt(owner, i), boxtree.BfEl())
+		if (edgeEl >= 0) && (dom.NodeAt(nodes, edgeEl, dom.NfKind()) == dom.NkElement()) {
+			if (cp == 8288) || ((cp == 65279) || ((cp == 8291) || (cp == 8292))) {
+				port.CellsPush(letters, 0)
+				port.CellsPush(words, 0)
+			} else {
+				port.CellsPush(letters, ls)
+				port.CellsPush(words, ws)
+			}
+		} else {
+			port.CellsPush(letters, ls)
+			port.CellsPush(words, ws)
+		}
 		i += 1
 	}
 	para.PaSpacing(cps, buf, letters, words)
@@ -1288,6 +1314,9 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 		port.CellsDrop(precision, 0)
 	}
 	lines.LnIndex(cps, buf, lx, 0)
+	if gathered == 2 {
+		inlineflow.IbIndex(boxes, t, rows, model, cps, owner, buf, lx)
+	}
 	TpParaIntrinsic(boxes, kids, facts, model, intr, cps, buf, lx, owner, b)
 	lines.LnRefine(cps, buf, precision, lx, painted)
 	var count int32 = 0
@@ -1340,6 +1369,9 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 			if para.PaRetab(cps, buf, out, tabw, half, indent) > 0 {
 				if hmode == lines.LnHyManual() {
 					lines.LnIndex(cps, buf, lx, 0)
+					if gathered == 2 {
+						inlineflow.IbIndex(boxes, t, rows, model, cps, owner, buf, lx)
+					}
 					lines.LnRefine(cps, buf, precision, lx, painted)
 					count = para.PaLinesIndentX(cps, buf, lx, avail, out, indent)
 					para.PaRetab(cps, buf, out, tabw, half, indent)
@@ -1349,6 +1381,9 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	}
 	if count <= 0 {
 		return 0
+	}
+	if (gathered == 2) && (inlineflow.IbExpand(boxes, t, rows, model, cps, owner, levels, letters, buf, out) == 1) {
+		lines.LnIndex(cps, buf, painted, 0)
 	}
 	var paintLine int32 = 0
 	for paintLine < count {
@@ -1442,7 +1477,9 @@ func TpParaLines(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *
 	if (traced > 0) || ((port.CellsLen(rects) > 0) && (port.CellsAt(rects, 0) == inlinerect.IrImageMarker())) {
 		var irx int32 = blocklayout.BmAt(model, b, blocklayout.BmEdgesInlineStart())
 		var iry int32 = blocklayout.BmAt(model, b, blocklayout.BmEdgesBlockStart())
-		inlinerect.IrBuild(boxes, nodes, model, up, cps, owner, buf, out, levels, lmetrics, lbs, bstart, bavail, cum, b, usedtext.UtTextAlign(t, rows, el), usedtext.UtRtl(t, rows, el), indent, irx, iry, rects)
+		var irAlign int32 = usedtext.UtTextAlign(t, rows, el)
+		var irRtl int32 = usedtext.UtRtl(t, rows, el)
+		inlinerect.IrBuild(boxes, nodes, t, rows, model, up, cps, owner, buf, out, levels, lmetrics, lbs, bstart, bavail, cum, b, irAlign, irRtl, indent, irx, iry, rects)
 	}
 	// WHAT EACH GLYPH STANDS FOR (9.10.3's ToUnicode), the last point
 	// where a glyph and its character are one array read apart.
@@ -2073,7 +2110,7 @@ func TpTextPassInc(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs
 	var cursor int32 = -2
 	var previous int32 = -1
 	var cursorActive int32 = textcursor.TcxStateLoad(tstat, consumed)
-	var imageInline int32 = inlinerect.IrImageNeeded(boxes, nodes, t, rows)
+	var imageInline int32 = inlinerect.IrImageNeeded(boxes, nodes, t, rows, lens, model)
 	var nnodes int32 = dom.NodeCount(nodes)
 	var keep int32 = reuse
 	var measured int32 = 0
@@ -2218,7 +2255,7 @@ func TpTextPassInc(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs
 	if cursorActive == 1 {
 		textcursor.TcxStateFinish(tstat, trace, rects)
 	} else if imageInline == 1 {
-		inlinerect.IrImageFinish(rects, boxes, t, rows, tstat)
+		inlinerect.IrImageFinish(rects, boxes, nodes, t, rows, lens, model, tstat)
 	}
 	if hasMath == 1 {
 		port.CellsPush(texts, -1156010)

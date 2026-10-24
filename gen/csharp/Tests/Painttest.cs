@@ -234,4 +234,40 @@ public static class Painttest {
         nome.Port.AssertEq(Paint.PaIxMember(ix, Paint.PaIxOwner(), first), 2, "block 1's line members start with the inline");
         nome.Port.AssertEq(Paint.PaIxHi(ix, Paint.PaIxContext(), 0) - Paint.PaIxLo(ix, Paint.PaIxContext(), 0), 6, "every other box draws its outline in the root's step 10");
     }
+    internal static int InlineUnitRow(nome.Port.Cells boxes, int parent, int kind, int posed) {
+        nome.Port.CellsPush(boxes, parent);
+        nome.Port.CellsPush(boxes, kind);
+        nome.Port.CellsPush(boxes, posed);
+        nome.Port.CellsPush(boxes, 0);
+        nome.Port.CellsPush(boxes, 0);
+        nome.Port.CellsPush(boxes, 0);
+        return 0;
+    }
+    [Xunit.Fact]
+    public static void TestInlineStackingUnitOwnsItsDescendantsOnce() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        InlineUnitRow(boxes, -1, Paint.PaBlock(), 0);
+        InlineUnitRow(boxes, 0, Paint.PaInline(), 1);
+        InlineUnitRow(boxes, 1, Paint.PaText(), 0);
+        InlineUnitRow(boxes, 0, Paint.PaText(), 0);
+        nome.Port.AssertEq(Paint.PaLineOwner(boxes, 1), -1, "the unit paints its own background outside the parent's line step");
+        nome.Port.AssertEq(Paint.PaLineOwner(boxes, 2), 1, "the child paints within the inline unit");
+        nome.Port.AssertEq(Paint.PaLineOwner(boxes, 3), 0, "the sibling retains the parent unit");
+        Paint.PaOrder(boxes, @out);
+        int i = 0;
+        int backgrounds = 0;
+        int contents = 0;
+        while (i < Paint.PaSteps(@out)) {
+            if ((Paint.PaBoxAt(@out, i) == 1) && (Paint.PaPhaseAt(@out, i) == Paint.PaBgColor())) {
+                backgrounds += 1;
+            }
+            if ((Paint.PaBoxAt(@out, i) == 2) && (Paint.PaPhaseAt(@out, i) == Paint.PaContent())) {
+                contents += 1;
+            }
+            i += 1;
+        }
+        nome.Port.AssertEq(backgrounds, 1, "one inline background in the final paint order");
+        nome.Port.AssertEq(contents, 1, "one child content phase in the final paint order");
+    }
 }

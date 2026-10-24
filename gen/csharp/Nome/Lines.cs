@@ -173,6 +173,17 @@ public static class Lines {
         }
         return 1;
     }
+    public static int LnInlineMarker() {
+        return -1169001;
+    }
+    internal static int LnInlineExtra(nome.Port.Cells lx, int n, int from, int to) {
+        if (nome.Port.CellsLen(lx) == ((n * 4) + 6)) {
+            if (nome.Port.CellsAt(lx, (n * 2) + 3) == LnInlineMarker()) {
+                return nome.Port.CellsAt(lx, ((n * 2) + 4) + from);
+            }
+        }
+        return 0;
+    }
     public static int LnWidthX(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells lx, int start, int end) {
         // `ln-width`, read from the index when there is one.
         if (LnIndexed(text, lx) == 0) {
@@ -190,7 +201,7 @@ public static class Lines {
         if (to <= from) {
             return 0;
         }
-        return nome.Port.CellsAt(lx, 2 + to) - nome.Port.CellsAt(lx, 2 + from);
+        return (nome.Port.CellsAt(lx, 2 + to) - nome.Port.CellsAt(lx, 2 + from)) + LnInlineExtra(lx, n, from, to);
     }
     public static int LnBreakX(nome.Port.Cells text, nome.Port.Cells lx, int tailor, int at) {
         // `lb-break-between-t`, read from the index when it was built

@@ -187,6 +187,9 @@
   svgprofile {:doc "SVG Figure ownership, shared Forms and PDF/A transparency in four hosts."
               :task (apply shell "kin/scripts/svgprofile" *command-line-args*)}
 
+  inlinebox {:doc "Ordinary inline boxes: four-host vector PDFs and Chrome printed geometry."
+             :task (apply shell "kin/scripts/inlinebox" *command-line-args*)}
+
   acceptance {:doc "Real documents against offline Chrome; --verify uses committed metrics. Not in gates."
               :task (apply shell "kin/scripts/acceptance" *command-line-args*)}
   acceptance-check {:doc "Real documents render twice; selected documents agree in four hosts. No Chrome."

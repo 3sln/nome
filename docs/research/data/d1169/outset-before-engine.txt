@@ -1,0 +1,6 @@
+    inlinebox: image-border slice retains its three-pixel outset
+      want "-192"
+      got  "0"
+  engine: 23 of 24 (95.8%)
+exit status 1
+Error while executing task: engine

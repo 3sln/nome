@@ -37,7 +37,7 @@
             [nome.port :refer [cells-len cells-at cells-push cells-drop
                                cells-set]]
             [kin.lang :refer [defn return let set while if comment do
-                              + - * < > <= >= == != quot bit-and]]))
+                              + - * < > <= >= == != quot bit-and or]]))
 
 ;; What a box is, as far as the painting order cares.
 (defn ^:pub ^I32 pa-block []
@@ -376,9 +376,17 @@
   (comment "there and the outer block's line never sees inside it.")
   (if (== (pa-inline-level boxes i) 0)
     (return -1))
+  ;; D1169: a positioned/opacity inline owns a painting unit even though
+  ;; its descendants share the surrounding paragraph's layout line boxes.
+  ;; It paints its own background in steps 1/2, and must not paint it again
+  ;; through its parent's step 6. Descendants stop at that paint boundary.
+  (if (== (pa-kind boxes i) (pa-inline))
+    (if (or (== (pa-positioned boxes i) 1) (== (pa-makes-context boxes i) 1))
+      (return -1)))
   (let [^:mut ^I32 at (pa-parent boxes i)]
     (while (>= at 0)
-      (do (if (!= (pa-kind boxes at) (pa-inline))
+      (do (if (or (!= (pa-kind boxes at) (pa-inline))
+                   (or (== (pa-positioned boxes at) 1) (== (pa-makes-context boxes at) 1)))
             (return at))
           (set at (pa-parent boxes at))))
     (return -1)))

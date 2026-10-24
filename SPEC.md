@@ -1599,8 +1599,9 @@ consumer sizing and independent Chrome discrepancies are recorded in
 Resolved decoration edges (D1164) belong to layout. Each production block,
 flex/grid and table fragment snapshots its padding and border widths on the
 four physical sides, after percentage resolution against its containing
-inline size. The fragment arena has seventeen cells per row: nine geometry
-cells, four padding widths and four border widths. Synthetic fragments use
+inline size. The fragment arena has nineteen cells per row (D1169): nine geometry
+cells, four padding widths, four border widths, and inline strip offset/size.
+Synthetic fragments use
 -1 for unknown edges; projection completes atomic inline snapshots from their
 already-resolved box models without replacing any earlier snapshot. Paint reads each placed fragment's padding for background
 origin/clip and replaced-content insets; it does not resolve percentages from
@@ -1610,6 +1611,21 @@ against that fragment's physical border-box width/height, then subtract the
 same border/padding insets for inner curves. This does not add production
 box-shadow painting; its independent geometry module remains separately gated.
 See [resolved padding evidence](docs/research/resolved-padding.md).
+
+Ordinary inline boxes (D1169) reserve horizontal padding, borders and margins
+in their paragraph, including empty edged spans. Their backgrounds, borders
+and radii paint on each shaped visual fragment, using the inline's own font
+content height; vertical padding/borders do not increase line height. Slice
+paints a hypothetical joined decoration strip clipped to accepted fragments;
+clone decorates both edges at each line continuation. The Chrome156 fit policy
+reserves continuation starts and actual source ends; cloned end decoration
+can extend beyond the line room. Page windows admit only their accepted lines,
+so the same rule covers page continuations. Inline font geometry follows its
+own baseline, including text metric aliases and nested descendant chains.
+Inline opacity encloses decoration and descendants in one group per page;
+nested opacity retains nested scopes. Hidden edge clusters never draw or enter
+PDF extraction. This policy lives in kin's paragraph, line-width, projection
+and display-list stages. See [inline box evidence](docs/research/inline-boxes.md).
 
 Border images (D1163; CSS Backgrounds 3 §5, formerly §6) resolve raster/SVG
 URLs and gradients in kin. Number/percentage cuts and optional center fill,

@@ -695,3 +695,12 @@ units, nested clip/opacity, gradients, CSS, use and text. A PNG/WebP supplement
 checks original raster contents. Original Chrome invalid-reference behavior is
 retained beside a spec-derived empty-mask reference; all earlier 48 primary
 and seven manual records remain unchanged. See [SVG mask evidence](svg-masks.md).
+
+## D1169: ordinary inline decorations
+
+Three dispatch documents append ordinary badges/highlights, nested borders and
+padding, a three-page slice/clone routing letter, and nested opacity groups.
+They use the original authored inline elements and bundled font in Chrome156.
+All 51 earlier primary records, contracts and thresholds and nine manual
+references remain unchanged. See [inline box evidence](inline-boxes.md) for
+original assertion failures, geometry, negative controls and final measurements.

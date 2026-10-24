@@ -314,7 +314,8 @@ public final class Textpass {
         int i = 0;
         int last = -1;
         int mode = 0;
-        Para.paGatherFloats(boxes, kids, facts, model, nodes, text, b, raw, rawown);
+        int marked = 0;
+        Para.paGatherInline(boxes, kids, facts, model, nodes, text, b, raw, rawown);
         while (i < nome.Port.cellsLen(rawown)) {
             int box = nome.Port.cellsAt(rawown, i);
             if (box != last) {
@@ -325,10 +326,17 @@ public final class Textpass {
                     mode = Usedtext.utWhiteSpace(t, rows, oe);
                 }
             }
+            if (Para.paPrivateEdge(boxes, nodes, nome.Port.cellsAt(rawown, i), nome.Port.cellsAt(raw, i)) == 1) {
+                marked = 1;
+            }
             nome.Port.cellsPush(modes, mode);
             i += 1;
         }
-        Para.paWhiteSpace(modes, raw, rawown, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells());
+        if (marked == 1) {
+            Para.paWhiteSpaceInline(boxes, nodes, modes, raw, rawown);
+        } else {
+            Para.paWhiteSpace(modes, raw, rawown, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells());
+        }
         if (Para.paSettle(boxes, kids, facts, model, nodes, raw, rawown, b) == 0) {
             return 0;
         }
@@ -352,7 +360,7 @@ public final class Textpass {
         nome.Port.cellsDrop(cps, 0);
         nome.Port.cellsDrop(owner, 0);
         Casemap.cmTransform(tts, raw, rawown, cps, owner);
-        return 1;
+        return 1 + marked;
     }
     public static int tpBelowRtl() {
         // U+0590, the first code point a right-to-left, Arabic-number or
@@ -1117,13 +1125,15 @@ public final class Textpass {
         int lh = Usedlen.ulUsedLineHeight(t, rows, lens, sizes, el, root);
         nome.Port.Cells cps = nome.Port.newCells();
         nome.Port.Cells owner = nome.Port.newCells();
+        int gathered = 0;
         if (lh <= 0) {
             lh = Para.paMetricAt(lmetrics, b, 2);
         }
         if (lh <= 0) {
             return 0;
         }
-        if (tpParaText(boxes, kids, nodes, attrs, text, t, rows, facts, model, b, el, cps, owner) == 0) {
+        gathered = tpParaText(boxes, kids, nodes, attrs, text, t, rows, facts, model, b, el, cps, owner);
+        if (gathered == 0) {
             return 0;
         }
         nome.Port.Cells levels = nome.Port.newCells();
@@ -1167,6 +1177,9 @@ public final class Textpass {
             ob += 1;
         }
         Para.paObjectWidths(cps, buf, owner, owidths);
+        if (gathered == 2) {
+            Para.paEdgeWidths(cps, boxes, nodes, model, owner, buf);
+        }
         Para.paFloatObjects(cps, buf, owner, facts, model);
         Para.paAbsObjects(cps, buf, owner, facts, model);
         // AND `letter-spacing` AND `word-spacing` (D891), each
@@ -1186,8 +1199,20 @@ public final class Textpass {
                 ls = Usedlen.ulLength(lens, oe, Usedlen.ulLetterSpacing());
                 ws = Usedlen.ulLength(lens, oe, Usedlen.ulWordSpacing());
             }
-            nome.Port.cellsPush(letters, ls);
-            nome.Port.cellsPush(words, ws);
+            int cp = nome.Port.cellsAt(cps, i);
+            int edgeEl = Boxtree.bxAt(boxes, nome.Port.cellsAt(owner, i), Boxtree.bfEl());
+            if ((edgeEl >= 0) && (Dom.nodeAt(nodes, edgeEl, Dom.nfKind()) == Dom.nkElement())) {
+                if ((cp == 8288) || ((cp == 65279) || ((cp == 8291) || (cp == 8292)))) {
+                    nome.Port.cellsPush(letters, 0);
+                    nome.Port.cellsPush(words, 0);
+                } else {
+                    nome.Port.cellsPush(letters, ls);
+                    nome.Port.cellsPush(words, ws);
+                }
+            } else {
+                nome.Port.cellsPush(letters, ls);
+                nome.Port.cellsPush(words, ws);
+            }
             i += 1;
         }
         Para.paSpacing(cps, buf, letters, words);
@@ -1223,6 +1248,9 @@ public final class Textpass {
             nome.Port.cellsDrop(precision, 0);
         }
         Lines.lnIndex(cps, buf, lx, 0);
+        if (gathered == 2) {
+            Inlineflow.ibIndex(boxes, t, rows, model, cps, owner, buf, lx);
+        }
         tpParaIntrinsic(boxes, kids, facts, model, intr, cps, buf, lx, owner, b);
         Lines.lnRefine(cps, buf, precision, lx, painted);
         int count = 0;
@@ -1275,6 +1303,9 @@ public final class Textpass {
                 if (Para.paRetab(cps, buf, out, tabw, half, indent) > 0) {
                     if (hmode == Lines.lnHyManual()) {
                         Lines.lnIndex(cps, buf, lx, 0);
+                        if (gathered == 2) {
+                            Inlineflow.ibIndex(boxes, t, rows, model, cps, owner, buf, lx);
+                        }
                         Lines.lnRefine(cps, buf, precision, lx, painted);
                         count = Para.paLinesIndentX(cps, buf, lx, avail, out, indent);
                         Para.paRetab(cps, buf, out, tabw, half, indent);
@@ -1284,6 +1315,9 @@ public final class Textpass {
         }
         if (count <= 0) {
             return 0;
+        }
+        if ((gathered == 2) && (Inlineflow.ibExpand(boxes, t, rows, model, cps, owner, levels, letters, buf, out) == 1)) {
+            Lines.lnIndex(cps, buf, painted, 0);
         }
         int paintLine = 0;
         while (paintLine < count) {
@@ -1376,7 +1410,9 @@ public final class Textpass {
         if ((traced > 0) || ((nome.Port.cellsLen(rects) > 0) && (nome.Port.cellsAt(rects, 0) == Inlinerect.irImageMarker()))) {
             int irx = Blocklayout.bmAt(model, b, Blocklayout.bmEdgesInlineStart());
             int iry = Blocklayout.bmAt(model, b, Blocklayout.bmEdgesBlockStart());
-            Inlinerect.irBuild(boxes, nodes, model, up, cps, owner, buf, out, levels, lmetrics, lbs, bstart, bavail, cum, b, Usedtext.utTextAlign(t, rows, el), Usedtext.utRtl(t, rows, el), indent, irx, iry, rects);
+            int irAlign = Usedtext.utTextAlign(t, rows, el);
+            int irRtl = Usedtext.utRtl(t, rows, el);
+            Inlinerect.irBuild(boxes, nodes, t, rows, model, up, cps, owner, buf, out, levels, lmetrics, lbs, bstart, bavail, cum, b, irAlign, irRtl, indent, irx, iry, rects);
         }
         // WHAT EACH GLYPH STANDS FOR (9.10.3's ToUnicode), the last point
         // where a glyph and its character are one array read apart.
@@ -1962,7 +1998,7 @@ public final class Textpass {
         int cursor = -2;
         int previous = -1;
         int cursorActive = Textcursor.tcxStateLoad(tstat, consumed);
-        int imageInline = Inlinerect.irImageNeeded(boxes, nodes, t, rows);
+        int imageInline = Inlinerect.irImageNeeded(boxes, nodes, t, rows, lens, model);
         int nnodes = Dom.nodeCount(nodes);
         int keep = reuse;
         int measured = 0;
@@ -2107,7 +2143,7 @@ public final class Textpass {
         if (cursorActive == 1) {
             Textcursor.tcxStateFinish(tstat, trace, rects);
         } else if (imageInline == 1) {
-            Inlinerect.irImageFinish(rects, boxes, t, rows, tstat);
+            Inlinerect.irImageFinish(rects, boxes, nodes, t, rows, lens, model, tstat);
         }
         if (hasMath == 1) {
             nome.Port.cellsPush(texts, -1156010);

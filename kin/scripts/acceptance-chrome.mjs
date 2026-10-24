@@ -58,9 +58,9 @@ try {
   if (cssMetricsOutput) {
     const metrics=await call('Runtime.evaluate',{returnByValue:true,expression:`
       [...document.querySelectorAll('[id]')].map(e=>{
-        const props=['border-image-source','border-top-width','border-top-style','border-top-color','border-left-width','background-color','background-image','margin-top','margin-right','margin-bottom','margin-left','padding-top','padding-right','color'];
+        const props=['border-image-source','border-top-width','border-top-style','border-top-color','border-left-width','background-color','background-image','margin-top','margin-right','margin-bottom','margin-left','padding-top','padding-right','padding-bottom','padding-left','border-radius','box-decoration-break','opacity','font-size','line-height','color'];
         const read=pseudo=>Object.fromEntries(props.map(p=>[p,getComputedStyle(e,pseudo).getPropertyValue(p)]));
-        return {id:e.id,element:read(null),before:read('::before')};
+        return {id:e.id,element:read(null),before:read('::before'),rects:[...e.getClientRects()].map(r=>({x:r.x,y:r.y,width:r.width,height:r.height}))};
       })`});
     if(metrics.exceptionDetails) throw new Error('CSS metric observation failed');
     writeFileSync(cssMetricsOutput,JSON.stringify(metrics.result.value,null,2)+'\n');

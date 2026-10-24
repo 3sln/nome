@@ -52,6 +52,61 @@ public final class Para {
         // UAX #14's class WJ, so it opens no break either side of itself.
         return 8288;
     }
+    public static int paInlineEdge(nome.Port.Cells model, int box, int end) {
+        int margin = Blocklayout.bmAt(model, box, Blocklayout.bmMarginInlineStart());
+        int edge = Blocklayout.bmAt(model, box, Blocklayout.bmEdgesInlineStart());
+        if (end == 1) {
+            margin = Blocklayout.bmAt(model, box, Blocklayout.bmMarginInlineEnd());
+            edge = Blocklayout.bmAt(model, box, Blocklayout.bmEdgesInlineEnd());
+        }
+        if (Sizing.szIsAuto(margin) == 1) {
+            margin = 0;
+        }
+        return margin + edge;
+    }
+    public static int paInlineMarked(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells model, int box) {
+        int el = Boxtree.bxAt(boxes, box, Boxtree.bfEl());
+        if ((el >= 0) && (Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkElement())) {
+            if ((Blocklayout.bmAt(model, box, Blocklayout.bmEdgesInlineStart()) > 0) || ((Blocklayout.bmAt(model, box, Blocklayout.bmEdgesInlineEnd()) > 0) || ((paInlineEdge(model, box, 0) != 0) || (paInlineEdge(model, box, 1) != 0)))) {
+                return 1;
+            }
+        }
+        return 0;
+    }
+    public static int paEdgeWidths(nome.Port.Cells text, nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells model, nome.Port.Cells owner, nome.Port.Cells buf) {
+        int i = 0;
+        int previous = -1;
+        while (i < Shape.shBufferLen(buf)) {
+            int c = Shape.shClusterAt(buf, i);
+            int cp = nome.Port.cellsAt(text, c);
+            int w = 0;
+            if ((cp == 8288) || ((cp == 65279) || ((cp == 8291) || (cp == 8292)))) {
+                int box = nome.Port.cellsAt(owner, c);
+                int el = Boxtree.bxAt(boxes, box, Boxtree.bfEl());
+                if ((el >= 0) && (Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkElement())) {
+                    if (cp == 8288) {
+                        w = Blocklayout.bmAt(model, box, Blocklayout.bmEdgesInlineStart());
+                    }
+                    if (cp == 65279) {
+                        w = Blocklayout.bmAt(model, box, Blocklayout.bmEdgesInlineEnd());
+                    }
+                    if (cp == 8291) {
+                        w = Blocklayout.bmAt(model, box, Blocklayout.bmMarginInlineStart());
+                    }
+                    if (cp == 8292) {
+                        w = Blocklayout.bmAt(model, box, Blocklayout.bmMarginInlineEnd());
+                    }
+                    if ((c == previous) || (Sizing.szIsAuto(w) == 1)) {
+                        w = 0;
+                    }
+                    Shape.shSetAdvance(buf, i, w);
+                }
+            }
+            previous = c;
+            i += 1;
+        }
+        return 0;
+    }
     public static int paObjectWidths(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells owner, nome.Port.Cells widths) {
         // Each atomic inline's U+FFFC as wide as its box (D927): `widths`
         // is every box's MARGIN-BOX inline size, by box, and the object's
@@ -281,7 +336,7 @@ public final class Para {
         }
         return nome.Port.cellsLen(para);
     }
-    public static int paWalkFloats(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells nodes, nome.Port.Cells text, int box, nome.Port.Cells para, nome.Port.Cells owner) {
+    public static int paWalkFloats(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells nodes, nome.Port.Cells text, int box, int edges, nome.Port.Cells para, nome.Port.Cells owner) {
         // `pa-walk`, and the same walk line for line but for two cases:
         // A FLOAT INSIDE IT IS ONE PLACEHOLDER (P3.13 inline floats S3):
         // out of the flow, but its position in the text is its ANCHOR, so
@@ -329,7 +384,19 @@ public final class Para {
                             }
                         }
                     }
-                    paWalkFloats(boxes, kids, facts, model, nodes, text, kid, para, owner);
+                    if ((edges == 1) && (paInlineMarked(boxes, nodes, model, kid) == 1)) {
+                        nome.Port.cellsPush(para, 8291);
+                        nome.Port.cellsPush(owner, kid);
+                        nome.Port.cellsPush(para, 8288);
+                        nome.Port.cellsPush(owner, kid);
+                    }
+                    paWalkFloats(boxes, kids, facts, model, nodes, text, kid, edges, para, owner);
+                    if ((edges == 1) && (paInlineMarked(boxes, nodes, model, kid) == 1)) {
+                        nome.Port.cellsPush(para, 65279);
+                        nome.Port.cellsPush(owner, kid);
+                        nome.Port.cellsPush(para, 8292);
+                        nome.Port.cellsPush(owner, kid);
+                    }
                 }
             }
             k += 1;
@@ -360,7 +427,15 @@ public final class Para {
         if (box < 0) {
             return 0;
         }
-        return paWalkFloats(boxes, kids, facts, model, nodes, text, box, para, owner);
+        return paWalkFloats(boxes, kids, facts, model, nodes, text, box, 0, para, owner);
+    }
+    public static int paGatherInline(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells nodes, nome.Port.Cells text, int box, nome.Port.Cells para, nome.Port.Cells owner) {
+        nome.Port.cellsDrop(para, 0);
+        nome.Port.cellsDrop(owner, 0);
+        if (box < 0) {
+            return 0;
+        }
+        return paWalkFloats(boxes, kids, facts, model, nodes, text, box, 1, para, owner);
     }
     public static int paWsMode(int collapse, int wrap) {
         // `white-space`'s six modes from its two longhands, css-text-4's
@@ -457,6 +532,79 @@ public final class Para {
             nome.Port.cellsPush(para, cp);
             nome.Port.cellsPush(owner, nome.Port.cellsAt(owned, k));
             k += 1;
+        }
+        return nome.Port.cellsLen(para);
+    }
+    public static int paPrivateEdge(nome.Port.Cells boxes, nome.Port.Cells nodes, int box, int cp) {
+        if ((cp == 8288) || ((cp == 65279) || ((cp == 8291) || (cp == 8292)))) {
+            int el = Boxtree.bxAt(boxes, box, Boxtree.bfEl());
+            if ((el >= 0) && (Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkElement())) {
+                return 1;
+            }
+        }
+        return 0;
+    }
+    public static int paWhiteSpaceInline(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells modes, nome.Port.Cells para, nome.Port.Cells owner) {
+        nome.Port.Cells plain = nome.Port.newCells();
+        nome.Port.Cells pmodes = nome.Port.newCells();
+        nome.Port.Cells original = nome.Port.newCells();
+        nome.Port.Cells out = nome.Port.newCells();
+        nome.Port.Cells from = nome.Port.newCells();
+        nome.Port.Cells result = nome.Port.newCells();
+        nome.Port.Cells owned = nome.Port.newCells();
+        int i = 0;
+        while (i < nome.Port.cellsLen(para)) {
+            if (paPrivateEdge(boxes, nodes, nome.Port.cellsAt(owner, i), nome.Port.cellsAt(para, i)) == 0) {
+                nome.Port.cellsPush(plain, nome.Port.cellsAt(para, i));
+                nome.Port.cellsPush(pmodes, nome.Port.cellsAt(modes, i));
+                nome.Port.cellsPush(original, i);
+            }
+            i += 1;
+        }
+        Wspace.wsCollapseBy(plain, pmodes, out, from);
+        int lo = 0;
+        int hi = nome.Port.cellsLen(out);
+        if (hi > 0) {
+            if ((nome.Port.cellsAt(out, 0) == 32) && (Wspace.wsCollapses(nome.Port.cellsAt(pmodes, nome.Port.cellsAt(from, 0))) == 1)) {
+                lo = 1;
+            }
+        }
+        if (hi > lo) {
+            if ((nome.Port.cellsAt(out, hi - 1) == 32) && (Wspace.wsCollapses(nome.Port.cellsAt(pmodes, nome.Port.cellsAt(from, hi - 1))) == 1)) {
+                hi -= 1;
+            }
+        }
+        i = 0;
+        int k = lo;
+        while (i < nome.Port.cellsLen(para)) {
+            int cp = nome.Port.cellsAt(para, i);
+            int box = nome.Port.cellsAt(owner, i);
+            if (paPrivateEdge(boxes, nodes, box, cp) == 1) {
+                nome.Port.cellsPush(result, cp);
+                nome.Port.cellsPush(owned, box);
+            } else if (k < hi) {
+                if (nome.Port.cellsAt(original, nome.Port.cellsAt(from, k)) == i) {
+                    int value = nome.Port.cellsAt(out, k);
+                    if (value == paBr()) {
+                        value = 10;
+                    }
+                    if (value == paWbr()) {
+                        value = 8203;
+                    }
+                    nome.Port.cellsPush(result, value);
+                    nome.Port.cellsPush(owned, box);
+                    k += 1;
+                }
+            }
+            i += 1;
+        }
+        nome.Port.cellsDrop(para, 0);
+        nome.Port.cellsDrop(owner, 0);
+        i = 0;
+        while (i < nome.Port.cellsLen(result)) {
+            nome.Port.cellsPush(para, nome.Port.cellsAt(result, i));
+            nome.Port.cellsPush(owner, nome.Port.cellsAt(owned, i));
+            i += 1;
         }
         return nome.Port.cellsLen(para);
     }
@@ -1688,7 +1836,7 @@ public final class Para {
         int width = Lines.lnLineWidth(out, line);
         return paExtentWalk(text, buf, owner, who, from, to, width, x0, stretch, vis, 1, ext);
     }
-    public static int paPiecesWalk(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells owner, int who, int lfrom, int lto, int lwidth, int x0, int stretch, nome.Port.Cells vis, int ordered, nome.Port.Cells pieces) {
+    public static int paPiecesWalk(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells owner, int who, int lfrom, int lto, int lwidth, int x0, int stretch, nome.Port.Cells vis, int ordered, int hidden, nome.Port.Cells pieces) {
         // Bidi S5: where box `who`'s glyphs on one line begin and end, as
         // pairs of cells onto `pieces` -- one PER VISUALLY CONTIGUOUS RUN
         // rather than one across the whole box. A reorder (bidi S1/S4) can
@@ -1725,7 +1873,7 @@ public final class Para {
         while (k < (last - first)) {
             i = paStep(vis, ordered, first, k);
             int mine = 0;
-            if (Shape.shHiddenAt(buf, i) == 0) {
+            if ((hidden == 1) || (Shape.shHiddenAt(buf, i) == 0)) {
                 if ((who < 0) || (nome.Port.cellsAt(owner, Shape.shClusterAt(buf, i)) == who)) {
                     mine = 1;
                 }
@@ -1775,7 +1923,7 @@ public final class Para {
         int from = Lines.lnLineStart(out, line);
         int to = Lines.lnVisibleEnd(text, from, Lines.lnLineEnd(out, line));
         int width = Lines.lnLineWidth(out, line);
-        return paPiecesWalk(text, buf, owner, who, from, to, width, x0, stretch, out, 0, pieces);
+        return paPiecesWalk(text, buf, owner, who, from, to, width, x0, stretch, out, 0, 0, pieces);
     }
     public static int paRunPiecesV(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells out, nome.Port.Cells owner, int who, int line, int x0, int stretch, nome.Port.Cells vis, nome.Port.Cells pieces) {
         // Box `who`'s glyphs on one line, walked in VISUAL order and cut at
@@ -1785,7 +1933,12 @@ public final class Para {
         int from = Lines.lnLineStart(out, line);
         int to = Lines.lnVisibleEnd(text, from, Lines.lnLineEnd(out, line));
         int width = Lines.lnLineWidth(out, line);
-        return paPiecesWalk(text, buf, owner, who, from, to, width, x0, stretch, vis, 1, pieces);
+        return paPiecesWalk(text, buf, owner, who, from, to, width, x0, stretch, vis, 1, 0, pieces);
+    }
+    public static int paInlinePiecesV(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells out, nome.Port.Cells owner, int who, int line, int x0, int stretch, nome.Port.Cells vis, nome.Port.Cells pieces) {
+        int from = Lines.lnLineStart(out, line);
+        int to = Lines.lnVisibleEnd(text, from, Lines.lnLineEnd(out, line));
+        return paPiecesWalk(text, buf, owner, who, from, to, Lines.lnLineWidth(out, line), x0, stretch, vis, 1, 1, pieces);
     }
     public static int paHasGlyph(nome.Port.Cells uni, int g) {
         int n = nome.Port.cellsLen(uni) / 2;

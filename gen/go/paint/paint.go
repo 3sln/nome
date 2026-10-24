@@ -396,9 +396,14 @@ func PaLineOwner(boxes *port.Cells, i int32) int32 {
 	if paInlineLevel(boxes, i) == 0 {
 		return -1
 	}
+	if PaKind(boxes, i) == PaInline() {
+		if (PaPositioned(boxes, i) == 1) || (PaMakesContext(boxes, i) == 1) {
+			return -1
+		}
+	}
 	var at int32 = PaParent(boxes, i)
 	for at >= 0 {
-		if PaKind(boxes, at) != PaInline() {
+		if (PaKind(boxes, at) != PaInline()) || ((PaPositioned(boxes, at) == 1) || (PaMakesContext(boxes, at) == 1)) {
 			return at
 		}
 		at = PaParent(boxes, at)

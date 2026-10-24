@@ -1,0 +1,22 @@
+{
+  "go": {
+    "modules": 417,
+    "source_tree_sha256": "3d54925778867b7967f918b128c75731d77c46b23c7ced76d023252420d73d56",
+    "all_native_build_sources_match_generated": true
+  },
+  "rust": {
+    "modules": 417,
+    "source_tree_sha256": "d902b4115a8a53a49a01b9f53a6bdf0a4b57ec5f6d75e390250fe733d077a422",
+    "all_native_build_sources_match_generated": true
+  },
+  "java": {
+    "modules": 315,
+    "source_tree_sha256": "4e563475514679a6ed67494ec93568b94cdefd28ec5fea6e7561e00048193693",
+    "all_native_build_sources_match_generated": true
+  },
+  "csharp": {
+    "modules": 315,
+    "source_tree_sha256": "b44be4ab1948a4766a70d6756038f20eab2ddf76a6b49621dffb4a1f8d88b936",
+    "all_native_build_sources_match_generated": true
+  }
+}

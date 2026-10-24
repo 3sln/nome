@@ -1,0 +1,13 @@
+{
+  "glyphs": {
+    "32": 3,
+    "65": 36
+  },
+  "advances": {
+    "32": 569,
+    "65": 1479
+  },
+  "units_per_em": 2048,
+  "chrome_two_AA_words_px": 48.890625,
+  "inferred_combined_pair_adjustment": -227
+}

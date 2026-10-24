@@ -11208,6 +11208,69 @@ func main() {
 
     }
 
+    // D1169: CSS2.2 8.4/9.4.2/10.8 and Break3 5.4: ordinary inline boxes.
+    {
+        cfg:=nomeapi.NewConfig();cfg.BaseURL="https://inline.test/";cfg.Setting("pdf-ua","no");cfg.Setting("conformance","none")
+        cfg.Resolver("https",func(u string)resources.Outcome{return resources.Outcome{Kind:resources.Found,Bytes:realFont}})
+        eng:=nomeapi.New(cfg)
+        tapes:=func(css,body string,width,room int32)[]*port.Cells{
+          d:=eng.Expand(`<html lang=en><title>Inline boxes</title><style>`+fontCSS+`body{margin:0;font:16px/32px A}p{margin:0;orphans:1;widows:1}span{`+css+`}</style>`+body);d.Resolve(eng)
+          pr:=eng.Project(d,nomeapi.Medium{Inline:width*64,FirstRoom:room*64,NextRoom:room*64});out:=[]*port.Cells{}
+          for pg:=int32(0);pg<pr.Pages();pg++{t:=port.NewCells();pr.DisplayList(eng,d,pg,t);out=append(out,t)};return out
+        }
+        ops:=func(ts []*port.Cells,op int32)int{n:=0;for _,t:=range ts{for at:=int32(0);at<port.CellsLen(t);at=displaylist.DlNext(t,at){if displaylist.DlOp(t,at)==op{n++}}};return n}
+        firstX:=func(ts []*port.Cells)int32{for _,t:=range ts{for at:=int32(0);at<port.CellsLen(t);at=displaylist.DlNext(t,at){if displaylist.DlOp(t,at)==displaylist.DlGlyphs()&&displaylist.DlGlyphCount(t,at)>0{return displaylist.DlGlyphX(t,at,0)}}};return -999999}
+        plain:=`<p><span>Badge</span></p>`
+        check("inlinebox: ordinary span paints background",fmt.Sprint(ops(tapes("background:#ff0",plain,240,200),displaylist.DlFill())),"1")
+        check("inlinebox: ordinary span paints all border sides",fmt.Sprint(ops(tapes("border:2px solid red",plain,240,200),displaylist.DlFill())),"4")
+        // Six CSS pixels: 4px padding + 2px border, with vertical edges
+        // excluded from line-height (CSS2.2 10.8.1).
+        check("inlinebox: padding and border reserve inline start",fmt.Sprint(firstX(tapes("padding:2px 4px;border:2px solid red",plain,240,200))-firstX(tapes("",plain,240,200))),"384")
+        check("inlinebox: margins reserve additional start space",fmt.Sprint(firstX(tapes("margin-left:7px;padding-left:4px",plain,240,200))-firstX(tapes("",plain,240,200))),"704")
+        check("inlinebox: cancelling margins retain the padding geometry",fmt.Sprint(firstX(tapes("padding-left:4px;margin-left:-4px",plain,240,200))-firstX(tapes("",plain,240,200))),"0")
+        check("inlinebox: empty padded inline reserves space",fmt.Sprint(firstX(tapes("padding:0 4px",`<p><span></span>After</p>`,240,200))-firstX(tapes("",`<p>After</p>`,240,200))),"512")
+        rounded:=tapes("background:#ff0;padding:2px 4px;border-radius:3px",plain,240,200);curve:=false
+        for _,t:=range rounded{for at:=int32(0);at<port.CellsLen(t);at=displaylist.DlNext(t,at){if displaylist.DlOp(t,at)==displaylist.DlFill(){q:=displaylist.DlFillPathAt(t,at);curve=port.CellsAt(t,q+1)>4}}}
+        check("inlinebox: radius rounds inline background",fmt.Sprint(curve),"true")
+        wraps:=`<p><span>North depot South depot West depot East depot</span></p>`
+        check("inlinebox: wrapped slice has per-line backgrounds",fmt.Sprint(ops(tapes("background:#ff0",wraps,110,200),displaylist.DlFill())>=3),"true")
+        check("inlinebox: wrapped clone has per-line backgrounds",fmt.Sprint(ops(tapes("background:#ff0;padding:0 6px;box-decoration-break:clone",wraps,110,200),displaylist.DlFill())>=3),"true")
+        pages:=tapes("background:#ff0;border:2px solid red;padding:2px 4px",wraps,110,32)
+        check("inlinebox: each accepted page paints its inline fragment",fmt.Sprint(len(pages)>=3&&ops(pages,displaylist.DlFill())>=len(pages)),"true")
+        check("inlinebox: opacity opens one group per page",fmt.Sprint(ops(tapes("opacity:.5;background:#ff0",plain,240,200),displaylist.DlGroup())),"1")
+        check("inlinebox: wrapped opacity uses one page group",fmt.Sprint(ops(tapes("opacity:.5;background:#ff0",wraps,110,200),displaylist.DlGroup())),"1")
+        check("inlinebox: nested opacity keeps both scopes",fmt.Sprint(ops(tapes("opacity:.5;background:#ff0",`<p><span>North <span>depot</span></span></p>`,240,200),displaylist.DlGroup())),"2")
+        check("inlinebox: opacity without decoration still has placement",fmt.Sprint(ops(tapes("opacity:.5",plain,240,200),displaylist.DlGroup())),"1")
+        check("inlinebox: letter spacing does not widen hidden edges",fmt.Sprint(firstX(tapes("padding:2px 4px;border:2px solid red;letter-spacing:2px",plain,240,200))-firstX(tapes("letter-spacing:2px",plain,240,200))),"384")
+        scoped:=tapes("opacity:.5;background:#ff0",`<p>Before <span>Badge</span> After</p>`,240,200);depth:=0;scopedFill:=0;scopedText:=0;alpha:=int32(-1)
+        for _,t:=range scoped{for at:=int32(0);at<port.CellsLen(t);at=displaylist.DlNext(t,at){op:=displaylist.DlOp(t,at);if op==displaylist.DlGroup(){depth++;alpha=displaylist.DlGroupAlpha(t,at)};if depth>0&&op==displaylist.DlFill(){scopedFill++};if depth>0&&op==displaylist.DlGlyphs(){scopedText++};if op==displaylist.DlUngroup(){depth--}}}
+        check("inlinebox: opacity encloses decoration and text once",fmt.Sprint(alpha,scopedFill,scopedText,depth),"128 1 1 0")
+        lineXs:=func(ts []*port.Cells)[]int32{xs:=[]int32{};for _,t:=range ts{for at:=int32(0);at<port.CellsLen(t);at=displaylist.DlNext(t,at){if displaylist.DlOp(t,at)==displaylist.DlGlyphs()&&displaylist.DlGlyphCount(t,at)>0{xs=append(xs,displaylist.DlGlyphX(t,at,0))}}};return xs}
+        // Liberation Sans Bold: AA = 2*1479*16/2048 px, space=569*16/2048.
+        // Two words plus first slice padding fit 60px; cloned end padding
+        // is painted after fitting. Continuation starts reserve 8px of line room.
+        short:=`<p><span>AA AA AA</span></p>`
+        check("inlinebox: slice reserves only source end edges",fmt.Sprint(lineXs(tapes("padding:0 8px",short,60,200))),"[512 0]")
+        check("inlinebox: clone reserves its continuation start edge",fmt.Sprint(lineXs(tapes("padding:0 8px;box-decoration-break:clone",short,60,200))),"[512 512]")
+        check("inlinebox: clone source end can require another continuation",fmt.Sprint(lineXs(tapes("padding:0 8px;box-decoration-break:clone",`<p><span>AA AA AA AA</span></p>`,60,200))),"[512 512 512]")
+        check("inlinebox: clone continues its start edge on each page",fmt.Sprint(lineXs(tapes("padding:0 8px;box-decoration-break:clone",short,60,32))),"[512 512]")
+        sliceTape:=tapes("background:#ff0;border:2px solid red;border-radius:3px",wraps,110,200)
+        cloneTape:=tapes("background:#ff0;border:2px solid red;border-radius:3px;box-decoration-break:clone",wraps,110,200)
+        check("inlinebox: slice decoration clips the joined strip",fmt.Sprint(ops(sliceTape,displaylist.DlClipPush())>=3),"true")
+        check("inlinebox: clone decoration has independent rounded boxes",fmt.Sprint(ops(cloneTape,displaylist.DlClipPush())),"0")
+        firstFillY:=func(ts []*port.Cells)int32{for _,t:=range ts{for at:=int32(0);at<port.CellsLen(t);at=displaylist.DlNext(t,at){if displaylist.DlOp(t,at)==displaylist.DlFill(){return port.CellsAt(t,displaylist.DlFillPathAt(t,at)+3)}}};return -999999}
+        // The 16px inline line-height fits inside the 32px paragraph strut
+        // after a 6px raise. CSS2.2 10.8.1 therefore moves its content box
+        // up384 LayoutUnits while leaving the paragraph baseline unchanged.
+        for _,body:=range []string{plain,`<p><span><em style="font-size:12px">Badge</em></span></p>`}{
+          check("inlinebox: source inline baseline follows vertical alignment "+body,fmt.Sprint(firstFillY(tapes("background:#ff0;line-height:16px;vertical-align:6px",body,240,200))-firstFillY(tapes("background:#ff0;line-height:16px",body,240,200))),"-384")
+        }
+        outset:=tapes("border:2px solid red;border-image:linear-gradient(red,blue) 25% / 2px / 3px",wraps,110,200);minClipX:=int32(999999)
+        for _,t:=range outset{for at:=int32(0);at<port.CellsLen(t);at=displaylist.DlNext(t,at){if displaylist.DlOp(t,at)==displaylist.DlClipPush(){x:=port.CellsAt(t,displaylist.DlClipPathAt(t,at)+2);if x<minClipX{minClipX=x}}}}
+        check("inlinebox: image-border slice retains its three-pixel outset",fmt.Sprint(minClipX),"-192")
+        check("inlinebox: visibility hidden suppresses inline decoration",fmt.Sprint(ops(tapes("visibility:hidden;background:#ff0;border:2px solid",plain,240,200),displaylist.DlFill())),"0")
+    }
+
     // D1163: CSS Backgrounds 3 border images (spec checked 2026-10-23).
     {
         cfg:=nomeapi.NewConfig();cfg.BaseURL="https://borderimage.test/";cfg.Setting("pdf-ua","no");cfg.Setting("conformance","none")

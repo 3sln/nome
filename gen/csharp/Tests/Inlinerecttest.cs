@@ -46,6 +46,8 @@ public static class Inlinerecttest {
         nome.Port.AssertEq(Round.RdFpAt(p, 1, Round.RdFpInline()), 110, "inline coordinates translate with the paragraph");
         nome.Port.AssertEq(Round.RdFpAt(p, 1, Round.RdFpBlock()), 830, "the continuation shift is applied once");
         nome.Port.AssertEq(Fragment.FrAt(f, 1, Fragment.FfInlineSize()), 50, "only the accepted piece's width is painted");
+        nome.Port.AssertEq(Fragment.FrAt(f, 1, Fragment.FfStripOffset()), 30, "the accepted continuation retains earlier strip width");
+        nome.Port.AssertEq(Fragment.FrAt(f, 1, Fragment.FfStripSize()), 150, "the slice strip includes all three source pieces");
         nome.Port.AssertEq(Fragment.FrAt(f, 1, Fragment.FfBlockSize()), 60, "the source font-content height is retained");
         nome.Port.AssertEq(Round.RdFpAt(p, 0, Round.RdFpBlock()), 1000, "the parent placement is unchanged");
     }
@@ -63,5 +65,72 @@ public static class Inlinerecttest {
         nome.Port.AssertEq(Round.RdFpAt(p, 2, Round.RdFpInline()), 150, "the second source run starts beyond the gap");
         nome.Port.AssertEq(Fragment.FrAt(f, 1, Fragment.FfInlineSize()), 20, "the first background stops before unrelated content");
         nome.Port.AssertEq(Fragment.FrAt(f, 2, Fragment.FfInlineSize()), 20, "the second background does not bridge the gap");
+    }
+    [Xunit.Fact]
+    public static void TestInlineDecorationConvertsLogicalOffsetsWithTheParent() {
+        nome.Port.Cells f = nome.Port.NewCells();
+        nome.Port.Cells p = nome.Port.NewCells();
+        nome.Port.Cells r = nome.Port.NewCells();
+        Fragment.FrPush(f, 7, 100, 200, 1, 0, 0, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), Fragment.FrComplete());
+        nome.Port.CellsPush(p, 0);
+        nome.Port.CellsPush(p, 7);
+        nome.Port.CellsPush(p, 0);
+        nome.Port.CellsPush(p, 1000);
+        nome.Port.CellsPush(p, 2000);
+        Piece(r, 0, 10, 30, 40, 50);
+        Inlinerect.IrPlace(r, f, p, nome.Port.NewCells(), 1);
+        nome.Port.AssertEq(Round.RdFpAt(p, 1, Round.RdFpInline()), 1120, "vertical-rl measures block offset from the right: 1000+200-30-50");
+        nome.Port.AssertEq(Round.RdFpAt(p, 1, Round.RdFpBlock()), 2010, "logical inline10 becomes physical y10");
+    }
+    internal static int FontRow(nome.Port.Cells rows, int asc, int desc, int height, int shift, int parent) {
+        nome.Port.CellsPush(rows, asc);
+        nome.Port.CellsPush(rows, desc);
+        nome.Port.CellsPush(rows, height);
+        nome.Port.CellsPush(rows, Linebox.LbLength());
+        nome.Port.CellsPush(rows, shift);
+        nome.Port.CellsPush(rows, parent);
+        nome.Port.CellsPush(rows, 5);
+        return 0;
+    }
+    [Xunit.Fact]
+    public static void TestInlineFontBaselineFollowsTextAliasesAndNestedAncestorRows() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells nodes = nome.Port.NewCells();
+        nome.Port.Cells up = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.Cells owner = nome.Port.NewCells();
+        nome.Port.Cells metrics = nome.Port.NewCells();
+        nome.Port.Cells lbs = nome.Port.NewCells();
+        int b = 0;
+        Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        Dom.NewNode(nodes, Dom.NkText(), 0, 1);
+        Dom.NewNode(nodes, Dom.NkText(), 0, 1);
+        while (b < 4) {
+            int f = 0;
+            while (f < Boxtree.BoxStride()) {
+                if (f == Boxtree.BfEl()) {
+                    nome.Port.CellsPush(boxes, b);
+                } else {
+                    nome.Port.CellsPush(boxes, 0);
+                }
+                f += 1;
+            }
+            nome.Port.CellsPush(up, b - 1);
+            b += 1;
+        }
+        FontRow(metrics, 10, 4, 32, 0, 0);
+        FontRow(metrics, 10, 4, 16, 6, 0);
+        FontRow(metrics, 10, 4, 16, 6, 0);
+        FontRow(metrics, 8, 3, 14, 2, 2);
+        nome.Port.CellsPush(@out, 0);
+        nome.Port.CellsPush(@out, 1);
+        nome.Port.CellsPush(@out, 10);
+        nome.Port.CellsPush(owner, 2);
+        nome.Port.AssertEq(Inlinerect.IrBaseline(boxes, nodes, up, @out, owner, metrics, 0, 0, 1, lbs), 13, "strut baseline19 minus the inline's six-unit raise");
+        nome.Port.CellsSet(nodes, 2 * Dom.NodeStride(), Dom.NkElement());
+        nome.Port.CellsSet(owner, 0, 3);
+        nome.Port.AssertEq(Para.PaBoxBaselineOf(@out, owner, metrics, 0, 0, 3, lbs), 11, "nested child has its own additional two-unit raise");
+        nome.Port.AssertEq(Inlinerect.IrBaseline(boxes, nodes, up, @out, owner, metrics, 0, 0, 1, lbs), 13, "background retains the ancestor's baseline rather than the child's");
     }
 }

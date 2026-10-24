@@ -188,6 +188,19 @@ func LnRefine(text *port.Cells, buf *port.Cells, precision *port.Cells, lx *port
 	return 1
 }
 
+func LnInlineMarker() int32 {
+	return -1169001
+}
+
+func lnInlineExtra(lx *port.Cells, n int32, from int32, to int32) int32 {
+	if port.CellsLen(lx) == ((n * 4) + 6) {
+		if port.CellsAt(lx, (n*2)+3) == LnInlineMarker() {
+			return port.CellsAt(lx, ((n*2)+4)+from)
+		}
+	}
+	return 0
+}
+
 func LnWidthX(text *port.Cells, buf *port.Cells, lx *port.Cells, start int32, end int32) int32 {
 	// `ln-width`, read from the index when there is one.
 	if lnIndexed(text, lx) == 0 {
@@ -205,7 +218,7 @@ func LnWidthX(text *port.Cells, buf *port.Cells, lx *port.Cells, start int32, en
 	if to <= from {
 		return 0
 	}
-	return port.CellsAt(lx, 2+to) - port.CellsAt(lx, 2+from)
+	return (port.CellsAt(lx, 2+to) - port.CellsAt(lx, 2+from)) + lnInlineExtra(lx, n, from, to)
 }
 
 func LnBreakX(text *port.Cells, lx *port.Cells, tailor int32, at int32) int32 {

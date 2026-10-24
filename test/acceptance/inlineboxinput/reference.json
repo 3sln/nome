@@ -1,0 +1,2098 @@
+{
+  "chrome": "Google Chrome 156.0.8078.48",
+  "observations": {
+    "geometry": [
+      {
+        "id": "badge",
+        "element": {
+          "border-image-source": "none",
+          "border-top-width": "2px",
+          "border-top-style": "solid",
+          "border-top-color": "rgb(255, 0, 0)",
+          "border-left-width": "2px",
+          "background-color": "rgb(255, 255, 0)",
+          "background-image": "none",
+          "margin-top": "0px",
+          "margin-right": "0px",
+          "margin-bottom": "0px",
+          "margin-left": "0px",
+          "padding-top": "2px",
+          "padding-right": "4px",
+          "padding-bottom": "2px",
+          "padding-left": "4px",
+          "border-radius": "3px",
+          "box-decoration-break": "slice",
+          "opacity": "1",
+          "font-size": "16px",
+          "line-height": "32px",
+          "color": "rgb(0, 0, 0)"
+        },
+        "before": {
+          "border-image-source": "none",
+          "border-top-width": "0px",
+          "border-top-style": "none",
+          "border-top-color": "rgb(0, 0, 0)",
+          "border-left-width": "0px",
+          "background-color": "rgba(0, 0, 0, 0)",
+          "background-image": "none",
+          "margin-top": "0px",
+          "margin-right": "0px",
+          "margin-bottom": "0px",
+          "margin-left": "0px",
+          "padding-top": "0px",
+          "padding-right": "0px",
+          "padding-bottom": "0px",
+          "padding-left": "0px",
+          "border-radius": "0px",
+          "box-decoration-break": "slice",
+          "opacity": "1",
+          "font-size": "16px",
+          "line-height": "32px",
+          "color": "rgb(0, 0, 0)"
+        },
+        "rects": [
+          {
+            "x": 0,
+            "y": 3,
+            "width": 60.90625,
+            "height": 25
+          }
+        ]
+      },
+      {
+        "id": "slice",
+        "element": {
+          "border-image-source": "none",
+          "border-top-width": "0px",
+          "border-top-style": "none",
+          "border-top-color": "rgb(0, 0, 0)",
+          "border-left-width": "0px",
+          "background-color": "rgba(0, 0, 0, 0)",
+          "background-image": "none",
+          "margin-top": "0px",
+          "margin-right": "0px",
+          "margin-bottom": "0px",
+          "margin-left": "0px",
+          "padding-top": "0px",
+          "padding-right": "8px",
+          "padding-bottom": "0px",
+          "padding-left": "8px",
+          "border-radius": "0px",
+          "box-decoration-break": "slice",
+          "opacity": "1",
+          "font-size": "16px",
+          "line-height": "32px",
+          "color": "rgb(0, 0, 0)"
+        },
+        "before": {
+          "border-image-source": "none",
+          "border-top-width": "0px",
+          "border-top-style": "none",
+          "border-top-color": "rgb(0, 0, 0)",
+          "border-left-width": "0px",
+          "background-color": "rgba(0, 0, 0, 0)",
+          "background-image": "none",
+          "margin-top": "0px",
+          "margin-right": "0px",
+          "margin-bottom": "0px",
+          "margin-left": "0px",
+          "padding-top": "0px",
+          "padding-right": "0px",
+          "padding-bottom": "0px",
+          "padding-left": "0px",
+          "border-radius": "0px",
+          "box-decoration-break": "slice",
+          "opacity": "1",
+          "font-size": "16px",
+          "line-height": "32px",
+          "color": "rgb(0, 0, 0)"
+        },
+        "rects": [
+          {
+            "x": 0,
+            "y": 55,
+            "width": 56.890625,
+            "height": 17
+          },
+          {
+            "x": 0,
+            "y": 87,
+            "width": 31.109375,
+            "height": 17
+          }
+        ]
+      },
+      {
+        "id": "clone",
+        "element": {
+          "border-image-source": "none",
+          "border-top-width": "0px",
+          "border-top-style": "none",
+          "border-top-color": "rgb(0, 0, 0)",
+          "border-left-width": "0px",
+          "background-color": "rgba(0, 0, 0, 0)",
+          "background-image": "none",
+          "margin-top": "0px",
+          "margin-right": "0px",
+          "margin-bottom": "0px",
+          "margin-left": "0px",
+          "padding-top": "0px",
+          "padding-right": "8px",
+          "padding-bottom": "0px",
+          "padding-left": "8px",
+          "border-radius": "0px",
+          "box-decoration-break": "clone",
+          "opacity": "1",
+          "font-size": "16px",
+          "line-height": "32px",
+          "color": "rgb(0, 0, 0)"
+        },
+        "before": {
+          "border-image-source": "none",
+          "border-top-width": "0px",
+          "border-top-style": "none",
+          "border-top-color": "rgb(0, 0, 0)",
+          "border-left-width": "0px",
+          "background-color": "rgba(0, 0, 0, 0)",
+          "background-image": "none",
+          "margin-top": "0px",
+          "margin-right": "0px",
+          "margin-bottom": "0px",
+          "margin-left": "0px",
+          "padding-top": "0px",
+          "padding-right": "0px",
+          "padding-bottom": "0px",
+          "padding-left": "0px",
+          "border-radius": "0px",
+          "box-decoration-break": "slice",
+          "opacity": "1",
+          "font-size": "16px",
+          "line-height": "32px",
+          "color": "rgb(0, 0, 0)"
+        },
+        "rects": [
+          {
+            "x": 0,
+            "y": 135,
+            "width": 64.890625,
+            "height": 17
+          },
+          {
+            "x": 0,
+            "y": 167,
+            "width": 39.109375,
+            "height": 17
+          }
+        ]
+      },
+      {
+        "id": "clone-four",
+        "element": {
+          "border-image-source": "none",
+          "border-top-width": "0px",
+          "border-top-style": "none",
+          "border-top-color": "rgb(0, 0, 0)",
+          "border-left-width": "0px",
+          "background-color": "rgba(0, 0, 0, 0)",
+          "background-image": "none",
+          "margin-top": "0px",
+          "margin-right": "0px",
+          "margin-bottom": "0px",
+          "margin-left": "0px",
+          "padding-top": "0px",
+          "padding-right": "8px",
+          "padding-bottom": "0px",
+          "padding-left": "8px",
+          "border-radius": "0px",
+          "box-decoration-break": "clone",
+          "opacity": "1",
+          "font-size": "16px",
+          "line-height": "32px",
+          "color": "rgb(0, 0, 0)"
+        },
+        "before": {
+          "border-image-source": "none",
+          "border-top-width": "0px",
+          "border-top-style": "none",
+          "border-top-color": "rgb(0, 0, 0)",
+          "border-left-width": "0px",
+          "background-color": "rgba(0, 0, 0, 0)",
+          "background-image": "none",
+          "margin-top": "0px",
+          "margin-right": "0px",
+          "margin-bottom": "0px",
+          "margin-left": "0px",
+          "padding-top": "0px",
+          "padding-right": "0px",
+          "padding-bottom": "0px",
+          "padding-left": "0px",
+          "border-radius": "0px",
+          "box-decoration-break": "slice",
+          "opacity": "1",
+          "font-size": "16px",
+          "line-height": "32px",
+          "color": "rgb(0, 0, 0)"
+        },
+        "rects": [
+          {
+            "x": 0,
+            "y": 215,
+            "width": 64.890625,
+            "height": 17
+          },
+          {
+            "x": 0,
+            "y": 247,
+            "width": 38.515625,
+            "height": 17
+          },
+          {
+            "x": 0,
+            "y": 279,
+            "width": 39.109375,
+            "height": 17
+          }
+        ]
+      },
+      {
+        "id": "empty",
+        "element": {
+          "border-image-source": "none",
+          "border-top-width": "0px",
+          "border-top-style": "none",
+          "border-top-color": "rgb(0, 0, 0)",
+          "border-left-width": "0px",
+          "background-color": "rgba(0, 0, 0, 0)",
+          "background-image": "none",
+          "margin-top": "0px",
+          "margin-right": "0px",
+          "margin-bottom": "0px",
+          "margin-left": "0px",
+          "padding-top": "0px",
+          "padding-right": "4px",
+          "padding-bottom": "0px",
+          "padding-left": "4px",
+          "border-radius": "0px",
+          "box-decoration-break": "slice",
+          "opacity": "1",
+          "font-size": "16px",
+          "line-height": "32px",
+          "color": "rgb(0, 0, 0)"
+        },
+        "before": {
+          "border-image-source": "none",
+          "border-top-width": "0px",
+          "border-top-style": "none",
+          "border-top-color": "rgb(0, 0, 0)",
+          "border-left-width": "0px",
+          "background-color": "rgba(0, 0, 0, 0)",
+          "background-image": "none",
+          "margin-top": "0px",
+          "margin-right": "0px",
+          "margin-bottom": "0px",
+          "margin-left": "0px",
+          "padding-top": "0px",
+          "padding-right": "0px",
+          "padding-bottom": "0px",
+          "padding-left": "0px",
+          "border-radius": "0px",
+          "box-decoration-break": "slice",
+          "opacity": "1",
+          "font-size": "16px",
+          "line-height": "32px",
+          "color": "rgb(0, 0, 0)"
+        },
+        "rects": [
+          {
+            "x": 0,
+            "y": 327,
+            "width": 8,
+            "height": 17
+          }
+        ]
+      },
+      {
+        "id": "after",
+        "element": {
+          "border-image-source": "none",
+          "border-top-width": "0px",
+          "border-top-style": "none",
+          "border-top-color": "rgb(0, 0, 0)",
+          "border-left-width": "0px",
+          "background-color": "rgba(0, 0, 0, 0)",
+          "background-image": "none",
+          "margin-top": "0px",
+          "margin-right": "0px",
+          "margin-bottom": "0px",
+          "margin-left": "0px",
+          "padding-top": "0px",
+          "padding-right": "0px",
+          "padding-bottom": "0px",
+          "padding-left": "0px",
+          "border-radius": "0px",
+          "box-decoration-break": "slice",
+          "opacity": "1",
+          "font-size": "16px",
+          "line-height": "32px",
+          "color": "rgb(0, 0, 0)"
+        },
+        "before": {
+          "border-image-source": "none",
+          "border-top-width": "0px",
+          "border-top-style": "none",
+          "border-top-color": "rgb(0, 0, 0)",
+          "border-left-width": "0px",
+          "background-color": "rgba(0, 0, 0, 0)",
+          "background-image": "none",
+          "margin-top": "0px",
+          "margin-right": "0px",
+          "margin-bottom": "0px",
+          "margin-left": "0px",
+          "padding-top": "0px",
+          "padding-right": "0px",
+          "padding-bottom": "0px",
+          "padding-left": "0px",
+          "border-radius": "0px",
+          "box-decoration-break": "slice",
+          "opacity": "1",
+          "font-size": "16px",
+          "line-height": "32px",
+          "color": "rgb(0, 0, 0)"
+        },
+        "rects": [
+          {
+            "x": 8,
+            "y": 327,
+            "width": 37.34375,
+            "height": 17
+          }
+        ]
+      },
+      {
+        "id": "baseline",
+        "element": {
+          "border-image-source": "none",
+          "border-top-width": "0px",
+          "border-top-style": "none",
+          "border-top-color": "rgb(0, 0, 0)",
+          "border-left-width": "0px",
+          "background-color": "rgb(255, 255, 0)",
+          "background-image": "none",
+          "margin-top": "0px",
+          "margin-right": "0px",
+          "margin-bottom": "0px",
+          "margin-left": "0px",
+          "padding-top": "0px",
+          "padding-right": "0px",
+          "padding-bottom": "0px",
+          "padding-left": "0px",
+          "border-radius": "0px",
+          "box-decoration-break": "slice",
+          "opacity": "1",
+          "font-size": "16px",
+          "line-height": "16px",
+          "color": "rgb(0, 0, 0)"
+        },
+        "before": {
+          "border-image-source": "none",
+          "border-top-width": "0px",
+          "border-top-style": "none",
+          "border-top-color": "rgb(0, 0, 0)",
+          "border-left-width": "0px",
+          "background-color": "rgba(0, 0, 0, 0)",
+          "background-image": "none",
+          "margin-top": "0px",
+          "margin-right": "0px",
+          "margin-bottom": "0px",
+          "margin-left": "0px",
+          "padding-top": "0px",
+          "padding-right": "0px",
+          "padding-bottom": "0px",
+          "padding-left": "0px",
+          "border-radius": "0px",
+          "box-decoration-break": "slice",
+          "opacity": "1",
+          "font-size": "16px",
+          "line-height": "16px",
+          "color": "rgb(0, 0, 0)"
+        },
+        "rects": [
+          {
+            "x": 0,
+            "y": 375,
+            "width": 48.90625,
+            "height": 17
+          }
+        ]
+      },
+      {
+        "id": "raised",
+        "element": {
+          "border-image-source": "none",
+          "border-top-width": "0px",
+          "border-top-style": "none",
+          "border-top-color": "rgb(0, 0, 0)",
+          "border-left-width": "0px",
+          "background-color": "rgb(255, 255, 0)",
+          "background-image": "none",
+          "margin-top": "0px",
+          "margin-right": "0px",
+          "margin-bottom": "0px",
+          "margin-left": "0px",
+          "padding-top": "0px",
+          "padding-right": "0px",
+          "padding-bottom": "0px",
+          "padding-left": "0px",
+          "border-radius": "0px",
+          "box-decoration-break": "slice",
+          "opacity": "1",
+          "font-size": "16px",
+          "line-height": "16px",
+          "color": "rgb(0, 0, 0)"
+        },
+        "before": {
+          "border-image-source": "none",
+          "border-top-width": "0px",
+          "border-top-style": "none",
+          "border-top-color": "rgb(0, 0, 0)",
+          "border-left-width": "0px",
+          "background-color": "rgba(0, 0, 0, 0)",
+          "background-image": "none",
+          "margin-top": "0px",
+          "margin-right": "0px",
+          "margin-bottom": "0px",
+          "margin-left": "0px",
+          "padding-top": "0px",
+          "padding-right": "0px",
+          "padding-bottom": "0px",
+          "padding-left": "0px",
+          "border-radius": "0px",
+          "box-decoration-break": "slice",
+          "opacity": "1",
+          "font-size": "16px",
+          "line-height": "16px",
+          "color": "rgb(0, 0, 0)"
+        },
+        "rects": [
+          {
+            "x": 0,
+            "y": 417,
+            "width": 48.90625,
+            "height": 17
+          }
+        ]
+      }
+    ],
+    "report-inline-badges": [
+      {
+        "id": "badge",
+        "element": {
+          "border-image-source": "none",
+          "border-top-width": "0px",
+          "border-top-style": "none",
+          "border-top-color": "rgb(20, 43, 80)",
+          "border-left-width": "0px",
+          "background-color": "rgb(255, 238, 102)",
+          "background-image": "none",
+          "margin-top": "0px",
+          "margin-right": "0px",
+          "margin-bottom": "0px",
+          "margin-left": "0px",
+          "padding-top": "2px",
+          "padding-right": "4px",
+          "padding-bottom": "2px",
+          "padding-left": "4px",
+          "border-radius": "3px",
+          "box-decoration-break": "slice",
+          "opacity": "1",
+          "font-size": "16px",
+          "line-height": "32px",
+          "color": "rgb(20, 43, 80)"
+        },
+        "before": {
+          "border-image-source": "none",
+          "border-top-width": "0px",
+          "border-top-style": "none",
+          "border-top-color": "rgb(20, 43, 80)",
+          "border-left-width": "0px",
+          "background-color": "rgba(0, 0, 0, 0)",
+          "background-image": "none",
+          "margin-top": "0px",
+          "margin-right": "0px",
+          "margin-bottom": "0px",
+          "margin-left": "0px",
+          "padding-top": "0px",
+          "padding-right": "0px",
+          "padding-bottom": "0px",
+          "padding-left": "0px",
+          "border-radius": "0px",
+          "box-decoration-break": "slice",
+          "opacity": "1",
+          "font-size": "16px",
+          "line-height": "32px",
+          "color": "rgb(20, 43, 80)"
+        },
+        "rects": [
+          {
+            "x": 88.0625,
+            "y": 69,
+            "width": 64.015625,
+            "height": 21
+          }
+        ]
+      },
+      {
+        "id": "framed",
+        "element": {
+          "border-image-source": "none",
+          "border-top-width": "2px",
+          "border-top-style": "solid",
+          "border-top-color": "rgb(35, 119, 104)",
+          "border-left-width": "2px",
+          "background-color": "rgb(216, 239, 235)",
+          "background-image": "none",
+          "margin-top": "0px",
+          "margin-right": "0px",
+          "margin-bottom": "0px",
+          "margin-left": "0px",
+          "padding-top": "3px",
+          "padding-right": "7px",
+          "padding-bottom": "3px",
+          "padding-left": "7px",
+          "border-radius": "6px",
+          "box-decoration-break": "slice",
+          "opacity": "1",
+          "font-size": "16px",
+          "line-height": "32px",
+          "color": "rgb(20, 43, 80)"
+        },
+        "before": {
+          "border-image-source": "none",
+          "border-top-width": "0px",
+          "border-top-style": "none",
+          "border-top-color": "rgb(20, 43, 80)",
+          "border-left-width": "0px",
+          "background-color": "rgba(0, 0, 0, 0)",
+          "background-image": "none",
+          "margin-top": "0px",
+          "margin-right": "0px",
+          "margin-bottom": "0px",
+          "margin-left": "0px",
+          "padding-top": "0px",
+          "padding-right": "0px",
+          "padding-bottom": "0px",
+          "padding-left": "0px",
+          "border-radius": "0px",
+          "box-decoration-break": "slice",
+          "opacity": "1",
+          "font-size": "16px",
+          "line-height": "32px",
+          "color": "rgb(20, 43, 80)"
+        },
+        "rects": [
+          {
+            "x": 88.0625,
+            "y": 122,
+            "width": 109.578125,
+            "height": 27
+          }
+        ]
+      }
+    ],
+    "letter-inline-fragments": [
+      {
+        "id": "slice",
+        "element": {
+          "border-image-source": "none",
+          "border-top-width": "2px",
+          "border-top-style": "solid",
+          "border-top-color": "rgb(35, 119, 104)",
+          "border-left-width": "2px",
+          "background-color": "rgb(255, 238, 102)",
+          "background-image": "none",
+          "margin-top": "0px",
+          "margin-right": "0px",
+          "margin-bottom": "0px",
+          "margin-left": "0px",
+          "padding-top": "2px",
+          "padding-right": "6px",
+          "padding-bottom": "2px",
+          "padding-left": "6px",
+          "border-radius": "8px",
+          "box-decoration-break": "slice",
+          "opacity": "1",
+          "font-size": "16px",
+          "line-height": "36px",
+          "color": "rgb(20, 43, 80)"
+        },
+        "before": {
+          "border-image-source": "none",
+          "border-top-width": "0px",
+          "border-top-style": "none",
+          "border-top-color": "rgb(20, 43, 80)",
+          "border-left-width": "0px",
+          "background-color": "rgba(0, 0, 0, 0)",
+          "background-image": "none",
+          "margin-top": "0px",
+          "margin-right": "0px",
+          "margin-bottom": "0px",
+          "margin-left": "0px",
+          "padding-top": "0px",
+          "padding-right": "0px",
+          "padding-bottom": "0px",
+          "padding-left": "0px",
+          "border-radius": "0px",
+          "box-decoration-break": "slice",
+          "opacity": "1",
+          "font-size": "16px",
+          "line-height": "36px",
+          "color": "rgb(20, 43, 80)"
+        },
+        "rects": [
+          {
+            "x": 0,
+            "y": 57,
+            "width": 286.3125,
+            "height": 25
+          },
+          {
+            "x": 0,
+            "y": 93,
+            "width": 312.9375,
+            "height": 25
+          },
+          {
+            "x": 0,
+            "y": 129,
+            "width": 309.984375,
+            "height": 25
+          },
+          {
+            "x": 0,
+            "y": 165,
+            "width": 260.546875,
+            "height": 25
+          },
+          {
+            "x": 0,
+            "y": 201,
+            "width": 195.296875,
+            "height": 25
+          }
+        ]
+      },
+      {
+        "id": "clone",
+        "element": {
+          "border-image-source": "none",
+          "border-top-width": "2px",
+          "border-top-style": "solid",
+          "border-top-color": "rgb(35, 119, 104)",
+          "border-left-width": "2px",
+          "background-color": "rgb(216, 239, 235)",
+          "background-image": "none",
+          "margin-top": "0px",
+          "margin-right": "0px",
+          "margin-bottom": "0px",
+          "margin-left": "0px",
+          "padding-top": "2px",
+          "padding-right": "6px",
+          "padding-bottom": "2px",
+          "padding-left": "6px",
+          "border-radius": "8px",
+          "box-decoration-break": "clone",
+          "opacity": "1",
+          "font-size": "16px",
+          "line-height": "36px",
+          "color": "rgb(20, 43, 80)"
+        },
+        "before": {
+          "border-image-source": "none",
+          "border-top-width": "0px",
+          "border-top-style": "none",
+          "border-top-color": "rgb(20, 43, 80)",
+          "border-left-width": "0px",
+          "background-color": "rgba(0, 0, 0, 0)",
+          "background-image": "none",
+          "margin-top": "0px",
+          "margin-right": "0px",
+          "margin-bottom": "0px",
+          "margin-left": "0px",
+          "padding-top": "0px",
+          "padding-right": "0px",
+          "padding-bottom": "0px",
+          "padding-left": "0px",
+          "border-radius": "0px",
+          "box-decoration-break": "slice",
+          "opacity": "1",
+          "font-size": "16px",
+          "line-height": "36px",
+          "color": "rgb(20, 43, 80)"
+        },
+        "rects": [
+          {
+            "x": 0,
+            "y": 257,
+            "width": 294.3125,
+            "height": 25
+          },
+          {
+            "x": 0,
+            "y": 293,
+            "width": 265.796875,
+            "height": 25
+          },
+          {
+            "x": 0,
+            "y": 329,
+            "width": 298.75,
+            "height": 25
+          },
+          {
+            "x": 0,
+            "y": 365,
+            "width": 266.46875,
+            "height": 25
+          },
+          {
+            "x": 0,
+            "y": 401,
+            "width": 303.765625,
+            "height": 25
+          }
+        ]
+      }
+    ],
+    "report-inline-opacity": [
+      {
+        "id": "dim",
+        "element": {
+          "border-image-source": "none",
+          "border-top-width": "2px",
+          "border-top-style": "solid",
+          "border-top-color": "rgb(35, 119, 104)",
+          "border-left-width": "2px",
+          "background-color": "rgb(255, 238, 102)",
+          "background-image": "none",
+          "margin-top": "0px",
+          "margin-right": "0px",
+          "margin-bottom": "0px",
+          "margin-left": "0px",
+          "padding-top": "3px",
+          "padding-right": "6px",
+          "padding-bottom": "3px",
+          "padding-left": "6px",
+          "border-radius": "5px",
+          "box-decoration-break": "slice",
+          "opacity": "0.5",
+          "font-size": "16px",
+          "line-height": "36px",
+          "color": "rgb(20, 43, 80)"
+        },
+        "before": {
+          "border-image-source": "none",
+          "border-top-width": "0px",
+          "border-top-style": "none",
+          "border-top-color": "rgb(20, 43, 80)",
+          "border-left-width": "0px",
+          "background-color": "rgba(0, 0, 0, 0)",
+          "background-image": "none",
+          "margin-top": "0px",
+          "margin-right": "0px",
+          "margin-bottom": "0px",
+          "margin-left": "0px",
+          "padding-top": "0px",
+          "padding-right": "0px",
+          "padding-bottom": "0px",
+          "padding-left": "0px",
+          "border-radius": "0px",
+          "box-decoration-break": "slice",
+          "opacity": "1",
+          "font-size": "16px",
+          "line-height": "36px",
+          "color": "rgb(20, 43, 80)"
+        },
+        "rects": [
+          {
+            "x": 100.453125,
+            "y": 84,
+            "width": 132.453125,
+            "height": 27
+          }
+        ]
+      }
+    ]
+  },
+  "printed_word_boxes": {
+    "report-inline-badges": [
+      [
+        {
+          "text": "Dispatch",
+          "xMin": 29.999999,
+          "yMin": 34.097166,
+          "xMax": 112.351313,
+          "yMax": 55.882322
+        },
+        {
+          "text": "status",
+          "xMin": 117.769038,
+          "yMin": 34.097166,
+          "xMax": 175.202629,
+          "yMax": 55.882322
+        },
+        {
+          "text": "Order",
+          "xMin": 29.999999,
+          "yMin": 82.886715,
+          "xMax": 62.677732,
+          "yMax": 96.292965
+        },
+        {
+          "text": "1042",
+          "xMin": 66.011716,
+          "yMin": 82.886715,
+          "xMax": 92.707027,
+          "yMax": 96.292965
+        },
+        {
+          "text": "READY",
+          "xMin": 99.046871,
+          "yMin": 82.886715,
+          "xMax": 141.052729,
+          "yMax": 96.292965
+        },
+        {
+          "text": "for",
+          "xMin": 147.392572,
+          "yMin": 82.886715,
+          "xMax": 163.388665,
+          "yMax": 96.292965
+        },
+        {
+          "text": "collection.",
+          "xMin": 166.722649,
+          "yMin": 82.886715,
+          "xMax": 226.066396,
+          "yMax": 96.292965
+        },
+        {
+          "text": "Order",
+          "xMin": 29.999999,
+          "yMin": 124.886714,
+          "xMax": 62.677732,
+          "yMax": 138.292963
+        },
+        {
+          "text": "1051",
+          "xMin": 66.011716,
+          "yMin": 124.886714,
+          "xMax": 92.707027,
+          "yMax": 138.292963
+        },
+        {
+          "text": "INSPECTED",
+          "xMin": 102.796871,
+          "yMin": 124.886714,
+          "xMax": 171.474602,
+          "yMax": 138.292963
+        },
+        {
+          "text": "at",
+          "xMin": 181.564449,
+          "yMin": 124.886714,
+          "xMax": 192.234371,
+          "yMax": 138.292963
+        },
+        {
+          "text": "North",
+          "xMin": 195.568355,
+          "yMin": 124.886714,
+          "xMax": 227.560541,
+          "yMax": 138.292963
+        },
+        {
+          "text": "depot.",
+          "xMin": 230.894525,
+          "yMin": 124.886714,
+          "xMax": 266.888664,
+          "yMax": 138.292963
+        },
+        {
+          "text": "Order",
+          "xMin": 29.999999,
+          "yMin": 166.886712,
+          "xMax": 62.677732,
+          "yMax": 180.292961
+        },
+        {
+          "text": "1068",
+          "xMin": 66.011716,
+          "yMin": 166.886712,
+          "xMax": 92.707027,
+          "yMax": 180.292961
+        },
+        {
+          "text": "HOLD",
+          "xMin": 99.046871,
+          "yMin": 166.886712,
+          "xMax": 133.042963,
+          "yMax": 180.292961
+        },
+        {
+          "text": "CHECK",
+          "xMin": 139.382807,
+          "yMin": 166.886712,
+          "xMax": 182.050774,
+          "yMax": 180.292961
+        },
+        {
+          "text": "for",
+          "xMin": 191.384761,
+          "yMin": 166.886712,
+          "xMax": 207.380854,
+          "yMax": 180.292961
+        },
+        {
+          "text": "review.",
+          "xMin": 210.714839,
+          "yMin": 166.886712,
+          "xMax": 250.962884,
+          "yMax": 180.292961
+        },
+        {
+          "text": "Empty",
+          "xMin": 29.999999,
+          "yMin": 208.88671,
+          "xMax": 66.673825,
+          "yMax": 222.292959
+        },
+        {
+          "text": "seal",
+          "xMin": 70.00781,
+          "yMin": 208.88671,
+          "xMax": 93.363277,
+          "yMax": 222.292959
+        },
+        {
+          "text": "recorded.",
+          "xMin": 111.70312,
+          "yMin": 208.88671,
+          "xMax": 166.388665,
+          "yMax": 222.292959
+        },
+        {
+          "text": "Dispatch",
+          "xMin": 29.999999,
+          "yMin": 250.886708,
+          "xMax": 80.677731,
+          "yMax": 264.292958
+        },
+        {
+          "text": "note:",
+          "xMin": 84.011715,
+          "yMin": 250.886708,
+          "xMax": 113.337885,
+          "yMax": 264.292958
+        },
+        {
+          "text": "all",
+          "xMin": 116.67187,
+          "yMin": 250.886708,
+          "xMax": 130.013666,
+          "yMax": 264.292958
+        },
+        {
+          "text": "items",
+          "xMin": 133.347651,
+          "yMin": 250.886708,
+          "xMax": 164.695305,
+          "yMax": 264.292958
+        },
+        {
+          "text": "checked",
+          "xMin": 168.02929,
+          "yMin": 250.886708,
+          "xMax": 216.058584,
+          "yMax": 264.292958
+        },
+        {
+          "text": "before",
+          "xMin": 219.392573,
+          "yMin": 250.886708,
+          "xMax": 256.066399,
+          "yMax": 264.292958
+        },
+        {
+          "text": "loading.",
+          "xMin": 259.400383,
+          "yMin": 250.886708,
+          "xMax": 305.396475,
+          "yMax": 264.292958
+        },
+        {
+          "text": "Archive",
+          "xMin": 29.999999,
+          "yMin": 292.886707,
+          "xMax": 74.021481,
+          "yMax": 306.292956
+        },
+        {
+          "text": "copy",
+          "xMin": 77.355465,
+          "yMin": 292.886707,
+          "xMax": 105.363277,
+          "yMax": 306.292956
+        },
+        {
+          "text": "approved.",
+          "xMin": 108.697261,
+          "yMin": 292.886707,
+          "xMax": 166.042961,
+          "yMax": 306.292956
+        }
+      ]
+    ],
+    "letter-inline-fragments": [
+      [
+        {
+          "text": "Dispatch",
+          "xMin": 23.999999,
+          "yMin": 27.812987,
+          "xMax": 93.681881,
+          "yMax": 46.24658
+        },
+        {
+          "text": "routing",
+          "xMin": 98.266109,
+          "yMin": 27.812987,
+          "xMax": 155.081536,
+          "yMax": 46.24658
+        },
+        {
+          "text": "note",
+          "xMin": 159.665764,
+          "yMin": 27.812987,
+          "xMax": 194.49462,
+          "yMax": 46.24658
+        },
+        {
+          "text": "North",
+          "xMin": 29.999999,
+          "yMin": 69.386716,
+          "xMax": 61.992185,
+          "yMax": 82.792965
+        },
+        {
+          "text": "depot",
+          "xMin": 65.326169,
+          "yMin": 69.386716,
+          "xMax": 97.986324,
+          "yMax": 82.792965
+        },
+        {
+          "text": "confirms",
+          "xMin": 101.320308,
+          "yMin": 69.386716,
+          "xMax": 151.99804,
+          "yMax": 82.792965
+        },
+        {
+          "text": "every",
+          "xMin": 155.332024,
+          "yMin": 69.386716,
+          "xMax": 186.697257,
+          "yMax": 82.792965
+        },
+        {
+          "text": "parcel",
+          "xMin": 190.031241,
+          "yMin": 69.386716,
+          "xMax": 225.386709,
+          "yMax": 82.792965
+        },
+        {
+          "text": "is",
+          "xMin": 228.720693,
+          "yMin": 69.386716,
+          "xMax": 238.728505,
+          "yMax": 82.792965
+        },
+        {
+          "text": "ready",
+          "xMin": 23.999999,
+          "yMin": 96.386715,
+          "xMax": 56.021482,
+          "yMax": 109.792964
+        },
+        {
+          "text": "for",
+          "xMin": 59.355466,
+          "yMin": 96.386715,
+          "xMax": 75.351559,
+          "yMax": 109.792964
+        },
+        {
+          "text": "collection.",
+          "xMin": 78.685543,
+          "yMin": 96.386715,
+          "xMax": 138.029291,
+          "yMax": 109.792964
+        },
+        {
+          "text": "South",
+          "xMin": 141.363275,
+          "yMin": 96.386715,
+          "xMax": 175.353508,
+          "yMax": 109.792964
+        },
+        {
+          "text": "depot",
+          "xMin": 178.687492,
+          "yMin": 96.386715,
+          "xMax": 211.347647,
+          "yMax": 109.792964
+        },
+        {
+          "text": "records",
+          "xMin": 214.681631,
+          "yMin": 96.386715,
+          "xMax": 258.703113,
+          "yMax": 109.792964
+        },
+        {
+          "text": "each",
+          "xMin": 23.999999,
+          "yMin": 123.386714,
+          "xMax": 51.35156,
+          "yMax": 136.792963
+        },
+        {
+          "text": "transfer",
+          "xMin": 54.685544,
+          "yMin": 123.386714,
+          "xMax": 99.369136,
+          "yMax": 136.792963
+        },
+        {
+          "text": "before",
+          "xMin": 102.70312,
+          "yMin": 123.386714,
+          "xMax": 139.376947,
+          "yMax": 136.792963
+        },
+        {
+          "text": "loading.",
+          "xMin": 142.710931,
+          "yMin": 123.386714,
+          "xMax": 188.707023,
+          "yMax": 136.792963
+        },
+        {
+          "text": "West",
+          "xMin": 192.041007,
+          "yMin": 123.386714,
+          "xMax": 220.494133,
+          "yMax": 136.792963
+        },
+        {
+          "text": "depot",
+          "xMin": 223.828117,
+          "yMin": 123.386714,
+          "xMax": 256.488272,
+          "yMax": 136.792963
+        },
+        {
+          "text": "checks",
+          "xMin": 23.999999,
+          "yMin": 150.386712,
+          "xMax": 64.699216,
+          "yMax": 163.792962
+        },
+        {
+          "text": "the",
+          "xMin": 68.0332,
+          "yMin": 150.386712,
+          "xMax": 86.033199,
+          "yMax": 163.792962
+        },
+        {
+          "text": "seals",
+          "xMin": 89.367183,
+          "yMin": 150.386712,
+          "xMax": 119.396479,
+          "yMax": 163.792962
+        },
+        {
+          "text": "and",
+          "xMin": 122.730463,
+          "yMin": 150.386712,
+          "xMax": 144.064446,
+          "yMax": 163.792962
+        },
+        {
+          "text": "forwards",
+          "xMin": 147.398431,
+          "yMin": 150.386712,
+          "xMax": 198.076163,
+          "yMax": 163.792962
+        },
+        {
+          "text": "the",
+          "xMin": 201.410147,
+          "yMin": 150.386712,
+          "xMax": 219.410146,
+          "yMax": 163.792962
+        }
+      ],
+      [
+        {
+          "text": "approved",
+          "xMin": 23.999999,
+          "yMin": 30.386717,
+          "xMax": 78.011715,
+          "yMax": 43.792967
+        },
+        {
+          "text": "dispatch",
+          "xMin": 81.345699,
+          "yMin": 30.386717,
+          "xMax": 130.687494,
+          "yMax": 43.792967
+        },
+        {
+          "text": "copy.",
+          "xMin": 134.021478,
+          "yMin": 30.386717,
+          "xMax": 164.472648,
+          "yMax": 43.792967
+        },
+        {
+          "text": "North",
+          "xMin": 29.999999,
+          "yMin": 72.386716,
+          "xMax": 61.992185,
+          "yMax": 85.792965
+        },
+        {
+          "text": "depot",
+          "xMin": 65.326169,
+          "yMin": 72.386716,
+          "xMax": 97.986324,
+          "yMax": 85.792965
+        },
+        {
+          "text": "confirms",
+          "xMin": 101.320308,
+          "yMin": 72.386716,
+          "xMax": 151.99804,
+          "yMax": 85.792965
+        },
+        {
+          "text": "every",
+          "xMin": 155.332024,
+          "yMin": 72.386716,
+          "xMax": 186.697257,
+          "yMax": 85.792965
+        },
+        {
+          "text": "parcel",
+          "xMin": 190.031241,
+          "yMin": 72.386716,
+          "xMax": 225.386709,
+          "yMax": 85.792965
+        },
+        {
+          "text": "is",
+          "xMin": 228.720693,
+          "yMin": 72.386716,
+          "xMax": 238.728505,
+          "yMax": 85.792965
+        },
+        {
+          "text": "ready",
+          "xMin": 29.999999,
+          "yMin": 99.386715,
+          "xMax": 62.021482,
+          "yMax": 112.792964
+        },
+        {
+          "text": "for",
+          "xMin": 65.355466,
+          "yMin": 99.386715,
+          "xMax": 81.351559,
+          "yMax": 112.792964
+        },
+        {
+          "text": "collection.",
+          "xMin": 84.685543,
+          "yMin": 99.386715,
+          "xMax": 144.02929,
+          "yMax": 112.792964
+        },
+        {
+          "text": "South",
+          "xMin": 147.363275,
+          "yMin": 99.386715,
+          "xMax": 181.353507,
+          "yMax": 112.792964
+        },
+        {
+          "text": "depot",
+          "xMin": 184.687492,
+          "yMin": 99.386715,
+          "xMax": 217.347646,
+          "yMax": 112.792964
+        },
+        {
+          "text": "records",
+          "xMin": 29.999999,
+          "yMin": 126.386713,
+          "xMax": 74.021481,
+          "yMax": 139.792963
+        },
+        {
+          "text": "each",
+          "xMin": 77.355465,
+          "yMin": 126.386713,
+          "xMax": 104.707027,
+          "yMax": 139.792963
+        },
+        {
+          "text": "transfer",
+          "xMin": 108.041011,
+          "yMin": 126.386713,
+          "xMax": 152.724603,
+          "yMax": 139.792963
+        },
+        {
+          "text": "before",
+          "xMin": 156.058587,
+          "yMin": 126.386713,
+          "xMax": 192.732413,
+          "yMax": 139.792963
+        },
+        {
+          "text": "loading.",
+          "xMin": 196.066397,
+          "yMin": 126.386713,
+          "xMax": 242.062489,
+          "yMax": 139.792963
+        },
+        {
+          "text": "West",
+          "xMin": 29.999999,
+          "yMin": 153.386712,
+          "xMax": 58.453122,
+          "yMax": 166.792962
+        },
+        {
+          "text": "depot",
+          "xMin": 61.787107,
+          "yMin": 153.386712,
+          "xMax": 94.447261,
+          "yMax": 166.792962
+        },
+        {
+          "text": "checks",
+          "xMin": 97.781246,
+          "yMin": 153.386712,
+          "xMax": 138.480462,
+          "yMax": 166.792962
+        },
+        {
+          "text": "the",
+          "xMin": 141.814447,
+          "yMin": 153.386712,
+          "xMax": 159.814446,
+          "yMax": 166.792962
+        },
+        {
+          "text": "seals",
+          "xMin": 163.14843,
+          "yMin": 153.386712,
+          "xMax": 193.177725,
+          "yMax": 166.792962
+        },
+        {
+          "text": "and",
+          "xMin": 196.51171,
+          "yMin": 153.386712,
+          "xMax": 217.845693,
+          "yMax": 166.792962
+        }
+      ],
+      [
+        {
+          "text": "forwards",
+          "xMin": 29.999999,
+          "yMin": 30.386717,
+          "xMax": 80.677731,
+          "yMax": 43.792967
+        },
+        {
+          "text": "the",
+          "xMin": 84.011715,
+          "yMin": 30.386717,
+          "xMax": 102.011714,
+          "yMax": 43.792967
+        },
+        {
+          "text": "approved",
+          "xMin": 105.345698,
+          "yMin": 30.386717,
+          "xMax": 159.357415,
+          "yMax": 43.792967
+        },
+        {
+          "text": "dispatch",
+          "xMin": 162.691399,
+          "yMin": 30.386717,
+          "xMax": 212.033193,
+          "yMax": 43.792967
+        },
+        {
+          "text": "copy.",
+          "xMin": 215.367178,
+          "yMin": 30.386717,
+          "xMax": 245.818349,
+          "yMax": 43.792967
+        }
+      ]
+    ],
+    "report-inline-opacity": [
+      [
+        {
+          "text": "Dispatch",
+          "xMin": 29.999999,
+          "yMin": 34.097166,
+          "xMax": 112.351313,
+          "yMax": 55.882322
+        },
+        {
+          "text": "proof",
+          "xMin": 117.769038,
+          "yMin": 34.097166,
+          "xMax": 167.585442,
+          "yMax": 55.882322
+        },
+        {
+          "text": "copy",
+          "xMin": 173.003166,
+          "yMin": 34.097166,
+          "xMax": 218.515859,
+          "yMax": 55.882322
+        },
+        {
+          "text": "Approved:",
+          "xMin": 41.999998,
+          "yMin": 96.386715,
+          "xMax": 101.999996,
+          "yMax": 109.792964
+        },
+        {
+          "text": "NORTH",
+          "xMin": 111.339839,
+          "yMin": 96.386715,
+          "xMax": 154.001947,
+          "yMax": 109.792964
+        },
+        {
+          "text": "DEPOT",
+          "xMin": 157.335931,
+          "yMin": 96.386715,
+          "xMax": 198.67382,
+          "yMax": 109.792964
+        },
+        {
+          "text": "today.",
+          "xMin": 208.013663,
+          "yMin": 96.386715,
+          "xMax": 242.460928,
+          "yMax": 109.792964
+        },
+        {
+          "text": "Reviewed:",
+          "xMin": 41.999998,
+          "yMin": 141.386713,
+          "xMax": 101.355464,
+          "yMax": 154.792962
+        },
+        {
+          "text": "SOUTH",
+          "xMin": 110.695308,
+          "yMin": 141.386713,
+          "xMax": 152.695306,
+          "yMax": 154.792962
+        },
+        {
+          "text": "DEPOT",
+          "xMin": 156.035153,
+          "yMin": 141.386713,
+          "xMax": 197.373042,
+          "yMax": 154.792962
+        },
+        {
+          "text": "today.",
+          "xMin": 206.712886,
+          "yMin": 141.386713,
+          "xMax": 241.16015,
+          "yMax": 154.792962
+        },
+        {
+          "text": "Pending:",
+          "xMin": 41.999998,
+          "yMin": 186.386711,
+          "xMax": 93.328121,
+          "yMax": 199.79296
+        },
+        {
+          "text": "WEST",
+          "xMin": 96.667965,
+          "yMin": 186.386711,
+          "xMax": 131.332026,
+          "yMax": 199.79296
+        },
+        {
+          "text": "DEPOT",
+          "xMin": 134.66601,
+          "yMin": 186.386711,
+          "xMax": 176.003899,
+          "yMax": 199.79296
+        },
+        {
+          "text": "today.",
+          "xMin": 179.337887,
+          "yMin": 186.386711,
+          "xMax": 213.785151,
+          "yMax": 199.79296
+        },
+        {
+          "text": "This",
+          "xMin": 47.999998,
+          "yMin": 231.386709,
+          "xMax": 72.667966,
+          "yMax": 244.792959
+        },
+        {
+          "text": "copy",
+          "xMin": 76.00195,
+          "yMin": 231.386709,
+          "xMax": 104.009761,
+          "yMax": 244.792959
+        },
+        {
+          "text": "remains",
+          "xMin": 107.343745,
+          "yMin": 231.386709,
+          "xMax": 153.369134,
+          "yMax": 244.792959
+        },
+        {
+          "text": "readable",
+          "xMin": 156.703118,
+          "yMin": 231.386709,
+          "xMax": 206.062491,
+          "yMax": 244.792959
+        },
+        {
+          "text": "across",
+          "xMin": 209.396475,
+          "yMin": 231.386709,
+          "xMax": 248.091786,
+          "yMax": 244.792959
+        },
+        {
+          "text": "every",
+          "xMin": 41.999998,
+          "yMin": 258.386708,
+          "xMax": 73.365231,
+          "yMax": 271.792957
+        },
+        {
+          "text": "wrapped",
+          "xMin": 76.699215,
+          "yMin": 258.386708,
+          "xMax": 126.04101,
+          "yMax": 271.792957
+        },
+        {
+          "text": "line",
+          "xMin": 129.374994,
+          "yMin": 258.386708,
+          "xMax": 150.046868,
+          "yMax": 271.792957
+        },
+        {
+          "text": "of",
+          "xMin": 153.380852,
+          "yMin": 258.386708,
+          "xMax": 164.707024,
+          "yMax": 271.792957
+        },
+        {
+          "text": "the",
+          "xMin": 168.041008,
+          "yMin": 258.386708,
+          "xMax": 186.041007,
+          "yMax": 271.792957
+        },
+        {
+          "text": "dispatch",
+          "xMin": 189.374991,
+          "yMin": 258.386708,
+          "xMax": 238.716786,
+          "yMax": 271.792957
+        },
+        {
+          "text": "record.",
+          "xMin": 41.999998,
+          "yMin": 285.386707,
+          "xMax": 82.681637,
+          "yMax": 298.792956
+        },
+        {
+          "text": "Original",
+          "xMin": 29.999999,
+          "yMin": 342.386704,
+          "xMax": 75.33984,
+          "yMax": 355.792954
+        },
+        {
+          "text": "retained",
+          "xMin": 78.673825,
+          "yMin": 342.386704,
+          "xMax": 125.355463,
+          "yMax": 355.792954
+        },
+        {
+          "text": "in",
+          "xMin": 128.689447,
+          "yMin": 342.386704,
+          "xMax": 139.353509,
+          "yMax": 355.792954
+        },
+        {
+          "text": "the",
+          "xMin": 142.687494,
+          "yMin": 342.386704,
+          "xMax": 160.687493,
+          "yMax": 355.792954
+        },
+        {
+          "text": "archive.",
+          "xMin": 164.021477,
+          "yMin": 342.386704,
+          "xMax": 209.384756,
+          "yMax": 355.792954
+        }
+      ]
+    ],
+    "print-overflow": [
+      [
+        {
+          "text": "Dispatch",
+          "xMin": 23.999999,
+          "yMin": 27.726683,
+          "xMax": 92.104682,
+          "yMax": 45.743045
+        },
+        {
+          "text": "routing",
+          "xMin": 96.585149,
+          "yMin": 27.726683,
+          "xMax": 152.114601,
+          "yMax": 45.743045
+        },
+        {
+          "text": "note",
+          "xMin": 156.595068,
+          "yMin": 27.726683,
+          "xMax": 190.635598,
+          "yMax": 45.743045
+        },
+        {
+          "text": "North",
+          "xMin": 29.864193,
+          "yMin": 68.359421,
+          "xMax": 61.132259,
+          "yMax": 81.462229
+        },
+        {
+          "text": "depot",
+          "xMin": 64.390781,
+          "yMin": 68.359421,
+          "xMax": 96.311697,
+          "yMax": 81.462229
+        },
+        {
+          "text": "confirms",
+          "xMin": 99.570219,
+          "yMin": 68.359421,
+          "xMax": 149.100898,
+          "yMax": 81.462229
+        },
+        {
+          "text": "every",
+          "xMin": 152.35942,
+          "yMin": 68.359421,
+          "xMax": 183.014723,
+          "yMax": 81.462229
+        },
+        {
+          "text": "parcel",
+          "xMin": 186.273245,
+          "yMin": 68.359421,
+          "xMax": 220.828467,
+          "yMax": 81.462229
+        },
+        {
+          "text": "is",
+          "xMin": 224.086989,
+          "yMin": 68.359421,
+          "xMax": 233.868281,
+          "yMax": 81.462229
+        },
+        {
+          "text": "ready",
+          "xMin": 237.126803,
+          "yMin": 68.359421,
+          "xMax": 268.423503,
+          "yMax": 81.462229
+        },
+        {
+          "text": "for",
+          "xMin": 23.999999,
+          "yMin": 94.748294,
+          "xMax": 39.634032,
+          "yMax": 107.851103
+        },
+        {
+          "text": "collection.",
+          "xMin": 42.892554,
+          "yMin": 94.748294,
+          "xMax": 100.893099,
+          "yMax": 107.851103
+        },
+        {
+          "text": "South",
+          "xMin": 104.151621,
+          "yMin": 94.748294,
+          "xMax": 137.372509,
+          "yMax": 107.851103
+        },
+        {
+          "text": "depot",
+          "xMin": 140.631031,
+          "yMin": 94.748294,
+          "xMax": 172.551947,
+          "yMax": 107.851103
+        },
+        {
+          "text": "records",
+          "xMin": 175.810469,
+          "yMin": 94.748294,
+          "xMax": 218.835557,
+          "yMax": 107.851103
+        },
+        {
+          "text": "each",
+          "xMin": 222.094079,
+          "yMin": 94.748294,
+          "xMax": 248.826558,
+          "yMax": 107.851103
+        },
+        {
+          "text": "transfer",
+          "xMin": 23.999999,
+          "yMin": 121.137168,
+          "xMax": 67.67221,
+          "yMax": 134.239976
+        },
+        {
+          "text": "before",
+          "xMin": 70.930732,
+          "yMin": 121.137168,
+          "xMax": 106.774473,
+          "yMax": 134.239976
+        },
+        {
+          "text": "loading.",
+          "xMin": 110.032995,
+          "yMin": 121.137168,
+          "xMax": 154.987999,
+          "yMax": 134.239976
+        },
+        {
+          "text": "West",
+          "xMin": 158.246521,
+          "yMin": 121.137168,
+          "xMax": 186.055633,
+          "yMax": 134.239976
+        },
+        {
+          "text": "depot",
+          "xMin": 189.314155,
+          "yMin": 121.137168,
+          "xMax": 221.235071,
+          "yMax": 134.239976
+        },
+        {
+          "text": "checks",
+          "xMin": 224.493592,
+          "yMin": 121.137168,
+          "xMax": 264.271612,
+          "yMax": 134.239976
+        },
+        {
+          "text": "the",
+          "xMin": 23.999999,
+          "yMin": 147.526041,
+          "xMax": 41.592581,
+          "yMax": 160.62885
+        },
+        {
+          "text": "seals",
+          "xMin": 44.851103,
+          "yMin": 147.526041,
+          "xMax": 74.200707,
+          "yMax": 160.62885
+        },
+        {
+          "text": "and",
+          "xMin": 77.459229,
+          "yMin": 147.526041,
+          "xMax": 98.310333,
+          "yMax": 160.62885
+        },
+        {
+          "text": "forwards",
+          "xMin": 101.568855,
+          "yMin": 147.526041,
+          "xMax": 151.099534,
+          "yMax": 160.62885
+        },
+        {
+          "text": "the",
+          "xMin": 154.358056,
+          "yMin": 147.526041,
+          "xMax": 171.950638,
+          "yMax": 160.62885
+        },
+        {
+          "text": "approved",
+          "xMin": 175.20916,
+          "yMin": 147.526041,
+          "xMax": 227.99836,
+          "yMax": 160.62885
+        }
+      ],
+      [
+        {
+          "text": "dispatch",
+          "xMin": 23.999999,
+          "yMin": 30.242155,
+          "xMax": 72.224978,
+          "yMax": 43.344964
+        },
+        {
+          "text": "copy.",
+          "xMin": 75.4835,
+          "yMin": 30.242155,
+          "xMax": 105.245431,
+          "yMax": 43.344964
+        },
+        {
+          "text": "North",
+          "xMin": 29.864193,
+          "yMin": 71.291514,
+          "xMax": 61.132259,
+          "yMax": 84.394322
+        },
+        {
+          "text": "depot",
+          "xMin": 64.390781,
+          "yMin": 71.291514,
+          "xMax": 96.311697,
+          "yMax": 84.394322
+        },
+        {
+          "text": "confirms",
+          "xMin": 99.570219,
+          "yMin": 71.291514,
+          "xMax": 149.100898,
+          "yMax": 84.394322
+        },
+        {
+          "text": "every",
+          "xMin": 152.35942,
+          "yMin": 71.291514,
+          "xMax": 183.014723,
+          "yMax": 84.394322
+        },
+        {
+          "text": "parcel",
+          "xMin": 186.273245,
+          "yMin": 71.291514,
+          "xMax": 220.828467,
+          "yMax": 84.394322
+        },
+        {
+          "text": "is",
+          "xMin": 224.086989,
+          "yMin": 71.291514,
+          "xMax": 233.868281,
+          "yMax": 84.394322
+        },
+        {
+          "text": "ready",
+          "xMin": 237.126803,
+          "yMin": 71.291514,
+          "xMax": 268.423503,
+          "yMax": 84.394322
+        },
+        {
+          "text": "for",
+          "xMin": 29.864193,
+          "yMin": 97.680387,
+          "xMax": 45.498226,
+          "yMax": 110.783196
+        },
+        {
+          "text": "collection.",
+          "xMin": 48.756748,
+          "yMin": 97.680387,
+          "xMax": 106.757293,
+          "yMax": 110.783196
+        },
+        {
+          "text": "South",
+          "xMin": 110.015815,
+          "yMin": 97.680387,
+          "xMax": 143.236703,
+          "yMax": 110.783196
+        },
+        {
+          "text": "depot",
+          "xMin": 146.495225,
+          "yMin": 97.680387,
+          "xMax": 178.416141,
+          "yMax": 110.783196
+        },
+        {
+          "text": "records",
+          "xMin": 181.674663,
+          "yMin": 97.680387,
+          "xMax": 224.699751,
+          "yMax": 110.783196
+        },
+        {
+          "text": "each",
+          "xMin": 227.958273,
+          "yMin": 97.680387,
+          "xMax": 254.690752,
+          "yMax": 110.783196
+        },
+        {
+          "text": "transfer",
+          "xMin": 29.864193,
+          "yMin": 124.069261,
+          "xMax": 73.536404,
+          "yMax": 137.17207
+        },
+        {
+          "text": "before",
+          "xMin": 76.794926,
+          "yMin": 124.069261,
+          "xMax": 112.638667,
+          "yMax": 137.17207
+        },
+        {
+          "text": "loading.",
+          "xMin": 115.897189,
+          "yMin": 124.069261,
+          "xMax": 160.852193,
+          "yMax": 137.17207
+        },
+        {
+          "text": "West",
+          "xMin": 164.110715,
+          "yMin": 124.069261,
+          "xMax": 191.919827,
+          "yMax": 137.17207
+        },
+        {
+          "text": "depot",
+          "xMin": 195.178349,
+          "yMin": 124.069261,
+          "xMax": 227.099265,
+          "yMax": 137.17207
+        },
+        {
+          "text": "checks",
+          "xMin": 230.357787,
+          "yMin": 124.069261,
+          "xMax": 270.135806,
+          "yMax": 137.17207
+        },
+        {
+          "text": "the",
+          "xMin": 29.864193,
+          "yMin": 150.458134,
+          "xMax": 47.456775,
+          "yMax": 163.560943
+        },
+        {
+          "text": "seals",
+          "xMin": 50.715297,
+          "yMin": 150.458134,
+          "xMax": 80.064901,
+          "yMax": 163.560943
+        },
+        {
+          "text": "and",
+          "xMin": 83.323423,
+          "yMin": 150.458134,
+          "xMax": 104.174528,
+          "yMax": 163.560943
+        },
+        {
+          "text": "forwards",
+          "xMin": 107.433049,
+          "yMin": 150.458134,
+          "xMax": 156.963728,
+          "yMax": 163.560943
+        },
+        {
+          "text": "the",
+          "xMin": 160.22225,
+          "yMin": 150.458134,
+          "xMax": 177.814832,
+          "yMax": 163.560943
+        },
+        {
+          "text": "approved",
+          "xMin": 181.073354,
+          "yMin": 150.458134,
+          "xMax": 233.862554,
+          "yMax": 163.560943
+        }
+      ],
+      [
+        {
+          "text": "dispatch",
+          "xMin": 29.864193,
+          "yMin": 30.242153,
+          "xMax": 78.089172,
+          "yMax": 43.344962
+        },
+        {
+          "text": "copy.",
+          "xMin": 81.347694,
+          "yMin": 30.242153,
+          "xMax": 111.109625,
+          "yMax": 43.344962
+        }
+      ]
+    ]
+  }
+}

@@ -1,0 +1,34 @@
+#!/usr/bin/env python3
+"""D1169 four-host inline PDF bytes, vector paint, and Chrome printed word geometry."""
+from pathlib import Path
+import argparse,hashlib,json,runpy,tempfile,xml.etree.ElementTree as ET
+api=runpy.run_path(str(Path(__file__).with_name('acceptance')),run_name='inlinebox_proof_api')
+p=argparse.ArgumentParser(description=__doc__);p.add_argument('--drivers',type=Path);p.add_argument('--output',type=Path);args=p.parse_args()
+api['disk_check']();root=api['CORPUS'];manifest=json.loads((root/'manifest.json').read_text());api['lint'](manifest)
+assert json.loads(api['REFERENCE'].read_text())['fingerprints']==api['fingerprint'](),'stale browser reference'
+reference=json.loads((root/'inlineboxinput/reference.json').read_text())
+drivers=args.drivers.resolve() if args.drivers else api['build_drivers'](True)
+results={}
+with tempfile.TemporaryDirectory(prefix='nome-inlinebox-proof-') as temp:
+ work=Path(temp)
+ for name in ['report-inline-badges','letter-inline-fragments','report-inline-opacity']:
+  doc=next(d for d in manifest['documents'] if d['id']==name);hashes={};expected=reference['printed_word_boxes'][name]
+  for host in ['go','rust','java','csharp']:
+   pdf=work/(name+'-'+host+'.pdf');data=api['nome_pdf'](drivers,doc,pdf,host)
+   hashes[host]=hashlib.sha256(data).hexdigest();api['run'](['qpdf','--check',pdf])
+   assert b'/Subtype /Image' not in data,'ordinary inline paint must remain vector'
+  assert len(set(hashes.values()))==1,(name,hashes)
+  tree=ET.fromstring(api['run'](['pdftotext','-bbox','-enc','UTF-8',work/(name+'-go.pdf'),'-']))
+  actual=[[dict(text=w.text,**{k:float(v) for k,v in w.attrib.items()}) for w in page.iter() if w.tag.endswith('word')] for page in tree.iter() if page.tag.endswith('page')]
+  assert len(actual)==len(expected),(name,'page count')
+  dx=dy=0;count=0
+  for got,want in zip(actual,expected):
+   assert [w['text'] for w in got]==[w['text'] for w in want],(name,'word sequence')
+   for g,w in zip(got,want):
+    dx=max(dx,abs(g['xMin']-w['xMin']));dy=max(dy,abs(g['yMin']-w['yMin']));count+=1
+  max_y=.48 if name=='letter-inline-fragments' else .415
+  assert dx<=.21 and dy<=max_y,(name,dx,dy)
+  results[name]=dict(pages=len(actual),words=count,max_origin_x_pt=dx,max_origin_y_pt=dy,pdf_sha256=hashes,vector_only=True,qpdf=True,max_origin_x_limit_pt=.21,max_origin_y_limit_pt=max_y)
+  print(name,results[name],flush=True)
+ if args.output:args.output.write_text(json.dumps(results,indent=2)+'\n')
+print('inlinebox: three documents, twelve identical vector PDFs; printed word origins within 0.21pt x / 0.48pt y')

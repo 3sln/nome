@@ -1,0 +1,11 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Inline box geometry</title><style>
+@font-face{font-family:Acceptance;src:url(../fonts/LiberationSansBold.ttf)}
+@page{size:240px 400px;margin:0}
+body{margin:0;font:16px/32px Acceptance}p{margin:0 0 16px;width:60px}
+#slice,#clone,#clone-four{padding:0 8px}#clone,#clone-four{box-decoration-break:clone}
+</style><p><span id="badge" style="padding:2px 4px;border:2px solid red;background:#ff0;border-radius:3px">Badge</span></p>
+<p><span id="slice">AA AA AA</span></p><p><span id="clone">AA AA AA</span></p>
+<p><span id="clone-four">AA AA AA AA</span></p>
+<p><span id="empty" style="padding:0 4px"></span><span id="after">After</span></p>
+<p><span id="baseline" style="line-height:16px;background:#ff0">Badge</span></p>
+<p><span id="raised" style="line-height:16px;vertical-align:6px;background:#ff0">Badge</span></p></html>

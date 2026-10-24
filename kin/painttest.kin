@@ -19,9 +19,10 @@
             [nome.paint :refer [pa-order pa-order-walk pa-index pa-count
                                 pa-group pa-context-of pa-line-owner
                                 pa-ix-group pa-ix-owner pa-ix-context
+                                pa-inline pa-block pa-text pa-bg-color pa-content pa-box-at pa-phase-at pa-steps
                                 pa-ix-key pa-ix-lo pa-ix-hi pa-ix-member]]
             [kin.lang :refer [defn return let set while if do comment
-                              + - * < > <= >= == != quot]]))
+                              + - * < > <= >= == != quot and]]))
 
 (defn ^I32 pt-next [^I32 s]
   (comment "The ZX81's generator, mod the prime 65537: no product leaves")
@@ -192,3 +193,28 @@
                  "block 1's line members start with the inline"))
     (assert-eq (- (pa-ix-hi ix (pa-ix-context) 0) (pa-ix-lo ix (pa-ix-context) 0)) 6
                "every other box draws its outline in the root's step 10")))
+
+(defn ^I32 inline-unit-row [^:mut ^Cells boxes ^I32 parent ^I32 kind ^I32 posed]
+  (cells-push boxes parent) (cells-push boxes kind) (cells-push boxes posed)
+  (cells-push boxes 0) (cells-push boxes 0) (cells-push boxes 0)
+  (return 0))
+
+(deftest test-inline-stacking-unit-owns-its-descendants-once
+  (let [^Cells boxes (new-cells) ^Cells out (new-cells)]
+    (inline-unit-row boxes -1 (pa-block) 0)
+    (inline-unit-row boxes 0 (pa-inline) 1)
+    (inline-unit-row boxes 1 (pa-text) 0)
+    (inline-unit-row boxes 0 (pa-text) 0)
+    (assert-eq (pa-line-owner boxes 1) -1 "the unit paints its own background outside the parent's line step")
+    (assert-eq (pa-line-owner boxes 2) 1 "the child paints within the inline unit")
+    (assert-eq (pa-line-owner boxes 3) 0 "the sibling retains the parent unit")
+    (pa-order boxes out)
+    (let [^:mut ^I32 i 0 ^:mut ^I32 backgrounds 0 ^:mut ^I32 contents 0]
+      (while (< i (pa-steps out))
+        (do (if (and (== (pa-box-at out i) 1) (== (pa-phase-at out i) (pa-bg-color)))
+              (set backgrounds (+ backgrounds 1)))
+            (if (and (== (pa-box-at out i) 2) (== (pa-phase-at out i) (pa-content)))
+              (set contents (+ contents 1)))
+            (set i (+ i 1))))
+      (assert-eq backgrounds 1 "one inline background in the final paint order")
+      (assert-eq contents 1 "one child content phase in the final paint order"))))

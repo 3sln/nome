@@ -1,0 +1,14 @@
+{
+  "badges": {
+    "words": 32,
+    "max_origin_x_pt": 0.20508499999999685,
+    "max_origin_y_pt": 0.41344900000001417,
+    "first_word_font_width_ratio": 1.0002288647452353
+  },
+  "letter": {
+    "words": 57,
+    "max_origin_x_pt": 5.134920999999991,
+    "max_origin_y_pt": 3.342021999999986,
+    "first_word_font_width_ratio": 0.9773491446931781
+  }
+}

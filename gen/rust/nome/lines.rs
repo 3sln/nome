@@ -175,6 +175,17 @@ pub fn ln_refine(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, pr
     }
     return 1;
 }
+pub fn ln_inline_marker() -> i32 {
+    return -1169001;
+}
+pub(crate) fn ln_inline_extra(lx: &mut crate::port::Cells, n: i32, from: i32, to: i32) -> i32 {
+    if crate::port::cells_len(lx) == ((n * 4) + 6) {
+        if crate::port::cells_at(lx, (n * 2) + 3) == ln_inline_marker() {
+            return crate::port::cells_at(lx, ((n * 2) + 4) + from);
+        }
+    }
+    return 0;
+}
 pub fn ln_width_x(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, lx: &mut crate::port::Cells, start: i32, end: i32) -> i32 {
     // `ln-width`, read from the index when there is one.
     if ln_indexed(text, lx) == 0 {
@@ -192,7 +203,7 @@ pub fn ln_width_x(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, l
     if to <= from {
         return 0;
     }
-    return crate::port::cells_at(lx, 2 + to) - crate::port::cells_at(lx, 2 + from);
+    return (crate::port::cells_at(lx, 2 + to) - crate::port::cells_at(lx, 2 + from)) + ln_inline_extra(lx, n, from, to);
 }
 pub fn ln_break_x(text: &mut crate::port::Cells, lx: &mut crate::port::Cells, tailor: i32, at: i32) -> i32 {
     // `lb-break-between-t`, read from the index when it was built

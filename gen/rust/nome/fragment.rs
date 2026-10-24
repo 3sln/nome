@@ -4,7 +4,7 @@
 use crate::nome::lu::*;
 
 pub fn fr_stride() -> i32 {
-    return 17;
+    return 19;
 }
 pub fn fl_stride() -> i32 {
     return 3;
@@ -41,6 +41,17 @@ pub fn ff_padding() -> i32 {
 }
 pub fn ff_border() -> i32 {
     return 13;
+}
+pub fn ff_strip_offset() -> i32 {
+    return 17;
+}
+pub fn ff_strip_size() -> i32 {
+    return 18;
+}
+pub fn fr_strip(mut frags: &mut crate::port::Cells, frag: i32, offset: i32, size: i32) -> i32 {
+    crate::port::cells_set(frags, (frag * fr_stride()) + ff_strip_offset(), offset);
+    crate::port::cells_set(frags, (frag * fr_stride()) + ff_strip_size(), size);
+    return 0;
 }
 pub fn fl_frag() -> i32 {
     return 0;
@@ -115,6 +126,8 @@ pub fn fr_push(mut frags: &mut crate::port::Cells, r#box: i32, inline_size: i32,
         crate::port::cells_push(frags, -1);
         edge += 1;
     }
+    crate::port::cells_push(frags, 0);
+    crate::port::cells_push(frags, -1);
     return row;
 }
 pub(crate) fn clamp_len(v: i32) -> i32 {

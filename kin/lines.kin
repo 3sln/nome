@@ -197,6 +197,14 @@
           (set x (+ x 1)))))
   (return 1))
 
+(defn ^:pub ^I32 ln-inline-marker [] (return -1169001))
+
+(defn ^I32 ln-inline-extra [^Cells lx ^I32 n ^I32 from ^I32 to]
+  (if (== (cells-len lx) (+ (* n 4) 6))
+    (if (== (cells-at lx (+ (* n 2) 3)) (ln-inline-marker))
+      (return (cells-at lx (+ (+ (* n 2) 4) from)))))
+  (return 0))
+
 (defn ^:pub ^I32 ln-width-x [^Cells text ^Cells buf ^Cells lx ^I32 start
                              ^I32 end]
   (comment "`ln-width`, read from the index when there is one.")
@@ -211,7 +219,8 @@
       (set to n))
     (if (<= to from)
       (return 0))
-    (return (- (cells-at lx (+ 2 to)) (cells-at lx (+ 2 from))))))
+    (return (+ (- (cells-at lx (+ 2 to)) (cells-at lx (+ 2 from)))
+               (ln-inline-extra lx n from to)))))
 
 (defn ^:pub ^I32 ln-break-x [^Cells text ^Cells lx ^I32 tailor ^I32 at]
   (comment "`lb-break-between-t`, read from the index when it was built")

@@ -67,6 +67,61 @@ pub fn pa_edge_char() -> i32 {
     // UAX #14's class WJ, so it opens no break either side of itself.
     return 8288;
 }
+pub fn pa_inline_edge(model: &mut crate::port::Cells, r#box: i32, end: i32) -> i32 {
+    let mut margin: i32 = bm_at(model, r#box, bm_margin_inline_start());
+    let mut edge: i32 = bm_at(model, r#box, bm_edges_inline_start());
+    if end == 1 {
+        margin = bm_at(model, r#box, bm_margin_inline_end());
+        edge = bm_at(model, r#box, bm_edges_inline_end());
+    }
+    if sz_is_auto(margin) == 1 {
+        margin = 0;
+    }
+    return margin + edge;
+}
+pub(crate) fn pa_inline_marked(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, model: &mut crate::port::Cells, r#box: i32) -> i32 {
+    let el: i32 = bx_at(boxes, r#box, bf_el());
+    if (el >= 0) && (node_at(nodes, el, nf_kind()) == nk_element()) {
+        if (bm_at(model, r#box, bm_edges_inline_start()) > 0) || ((bm_at(model, r#box, bm_edges_inline_end()) > 0) || ((pa_inline_edge(model, r#box, 0) != 0) || (pa_inline_edge(model, r#box, 1) != 0))) {
+            return 1;
+        }
+    }
+    return 0;
+}
+pub fn pa_edge_widths(text: &mut crate::port::Cells, boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, model: &mut crate::port::Cells, owner: &mut crate::port::Cells, mut buf: &mut crate::port::Cells) -> i32 {
+    let mut i: i32 = 0;
+    let mut previous: i32 = -1;
+    while i < sh_buffer_len(buf) {
+        let c: i32 = sh_cluster_at(buf, i);
+        let cp: i32 = crate::port::cells_at(text, c);
+        let mut w: i32 = 0;
+        if (cp == 8288) || ((cp == 65279) || ((cp == 8291) || (cp == 8292))) {
+            let r#box: i32 = crate::port::cells_at(owner, c);
+            let el: i32 = bx_at(boxes, r#box, bf_el());
+            if (el >= 0) && (node_at(nodes, el, nf_kind()) == nk_element()) {
+                if cp == 8288 {
+                    w = bm_at(model, r#box, bm_edges_inline_start());
+                }
+                if cp == 65279 {
+                    w = bm_at(model, r#box, bm_edges_inline_end());
+                }
+                if cp == 8291 {
+                    w = bm_at(model, r#box, bm_margin_inline_start());
+                }
+                if cp == 8292 {
+                    w = bm_at(model, r#box, bm_margin_inline_end());
+                }
+                if (c == previous) || (sz_is_auto(w) == 1) {
+                    w = 0;
+                }
+                sh_set_advance(buf, i, w);
+            }
+        }
+        previous = c;
+        i += 1;
+    }
+    return 0;
+}
 pub fn pa_object_widths(text: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, owner: &mut crate::port::Cells, widths: &mut crate::port::Cells) -> i32 {
     // Each atomic inline's U+FFFC as wide as its box (D927): `widths`
     // is every box's MARGIN-BOX inline size, by box, and the object's
@@ -296,7 +351,7 @@ pub(crate) fn pa_walk(boxes: &mut crate::port::Cells, kids: &mut crate::port::Ce
     }
     return crate::port::cells_len(para);
 }
-pub(crate) fn pa_walk_floats(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, r#box: i32, mut para: &mut crate::port::Cells, mut owner: &mut crate::port::Cells) -> i32 {
+pub(crate) fn pa_walk_floats(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, r#box: i32, edges: i32, mut para: &mut crate::port::Cells, mut owner: &mut crate::port::Cells) -> i32 {
     // `pa-walk`, and the same walk line for line but for two cases:
     // A FLOAT INSIDE IT IS ONE PLACEHOLDER (P3.13 inline floats S3):
     // out of the flow, but its position in the text is its ANCHOR, so
@@ -344,7 +399,19 @@ pub(crate) fn pa_walk_floats(boxes: &mut crate::port::Cells, kids: &mut crate::p
                         }
                     }
                 }
-                pa_walk_floats(boxes, kids, facts, model, nodes, text, kid, para, owner);
+                if (edges == 1) && (pa_inline_marked(boxes, nodes, model, kid) == 1) {
+                    crate::port::cells_push(para, 8291);
+                    crate::port::cells_push(owner, kid);
+                    crate::port::cells_push(para, 8288);
+                    crate::port::cells_push(owner, kid);
+                }
+                pa_walk_floats(boxes, kids, facts, model, nodes, text, kid, edges, para, owner);
+                if (edges == 1) && (pa_inline_marked(boxes, nodes, model, kid) == 1) {
+                    crate::port::cells_push(para, 65279);
+                    crate::port::cells_push(owner, kid);
+                    crate::port::cells_push(para, 8292);
+                    crate::port::cells_push(owner, kid);
+                }
             }
         }
         k += 1;
@@ -375,7 +442,15 @@ pub fn pa_gather_floats(boxes: &mut crate::port::Cells, kids: &mut crate::port::
     if r#box < 0 {
         return 0;
     }
-    return pa_walk_floats(boxes, kids, facts, model, nodes, text, r#box, para, owner);
+    return pa_walk_floats(boxes, kids, facts, model, nodes, text, r#box, 0, para, owner);
+}
+pub fn pa_gather_inline(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, r#box: i32, mut para: &mut crate::port::Cells, mut owner: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_drop(para, 0);
+    crate::port::cells_drop(owner, 0);
+    if r#box < 0 {
+        return 0;
+    }
+    return pa_walk_floats(boxes, kids, facts, model, nodes, text, r#box, 1, para, owner);
 }
 pub fn pa_ws_mode(collapse: i32, wrap: i32) -> i32 {
     // `white-space`'s six modes from its two longhands, css-text-4's
@@ -472,6 +547,79 @@ pub fn pa_white_space(modes: &mut crate::port::Cells, mut para: &mut crate::port
         crate::port::cells_push(para, cp);
         crate::port::cells_push(owner, crate::port::cells_at(owned, k));
         k += 1;
+    }
+    return crate::port::cells_len(para);
+}
+pub fn pa_private_edge(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, r#box: i32, cp: i32) -> i32 {
+    if (cp == 8288) || ((cp == 65279) || ((cp == 8291) || (cp == 8292))) {
+        let el: i32 = bx_at(boxes, r#box, bf_el());
+        if (el >= 0) && (node_at(nodes, el, nf_kind()) == nk_element()) {
+            return 1;
+        }
+    }
+    return 0;
+}
+pub fn pa_white_space_inline(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, modes: &mut crate::port::Cells, mut para: &mut crate::port::Cells, mut owner: &mut crate::port::Cells) -> i32 {
+    let plain: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pmodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let original: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let from: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let result: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let owned: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(para) {
+        if pa_private_edge(boxes, nodes, crate::port::cells_at(owner, i), crate::port::cells_at(para, i)) == 0 {
+            crate::port::cells_push(plain, crate::port::cells_at(para, i));
+            crate::port::cells_push(pmodes, crate::port::cells_at(modes, i));
+            crate::port::cells_push(original, i);
+        }
+        i += 1;
+    }
+    ws_collapse_by(plain, pmodes, out, from);
+    let mut lo: i32 = 0;
+    let mut hi: i32 = crate::port::cells_len(out);
+    if hi > 0 {
+        if (crate::port::cells_at(out, 0) == 32) && (ws_collapses(crate::port::cells_at(pmodes, crate::port::cells_at(from, 0))) == 1) {
+            lo = 1;
+        }
+    }
+    if hi > lo {
+        if (crate::port::cells_at(out, hi - 1) == 32) && (ws_collapses(crate::port::cells_at(pmodes, crate::port::cells_at(from, hi - 1))) == 1) {
+            hi -= 1;
+        }
+    }
+    i = 0;
+    let mut k: i32 = lo;
+    while i < crate::port::cells_len(para) {
+        let cp: i32 = crate::port::cells_at(para, i);
+        let r#box: i32 = crate::port::cells_at(owner, i);
+        if pa_private_edge(boxes, nodes, r#box, cp) == 1 {
+            crate::port::cells_push(result, cp);
+            crate::port::cells_push(owned, r#box);
+        } else if k < hi {
+            if crate::port::cells_at(original, crate::port::cells_at(from, k)) == i {
+                let mut value: i32 = crate::port::cells_at(out, k);
+                if value == pa_br() {
+                    value = 10;
+                }
+                if value == pa_wbr() {
+                    value = 8203;
+                }
+                crate::port::cells_push(result, value);
+                crate::port::cells_push(owned, r#box);
+                k += 1;
+            }
+        }
+        i += 1;
+    }
+    crate::port::cells_drop(para, 0);
+    crate::port::cells_drop(owner, 0);
+    i = 0;
+    while i < crate::port::cells_len(result) {
+        crate::port::cells_push(para, crate::port::cells_at(result, i));
+        crate::port::cells_push(owner, crate::port::cells_at(owned, i));
+        i += 1;
     }
     return crate::port::cells_len(para);
 }
@@ -1703,7 +1851,7 @@ pub fn pa_run_extent_v(text: &mut crate::port::Cells, buf: &mut crate::port::Cel
     let width: i32 = ln_line_width(out, line);
     return pa_extent_walk(text, buf, owner, who, from, to, width, x0, stretch, vis, 1, ext);
 }
-pub(crate) fn pa_pieces_walk(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, owner: &mut crate::port::Cells, who: i32, lfrom: i32, lto: i32, lwidth: i32, x0: i32, stretch: i32, vis: &mut crate::port::Cells, ordered: i32, mut pieces: &mut crate::port::Cells) -> i32 {
+pub(crate) fn pa_pieces_walk(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, owner: &mut crate::port::Cells, who: i32, lfrom: i32, lto: i32, lwidth: i32, x0: i32, stretch: i32, vis: &mut crate::port::Cells, ordered: i32, hidden: i32, mut pieces: &mut crate::port::Cells) -> i32 {
     // Bidi S5: where box `who`'s glyphs on one line begin and end, as
     // pairs of cells onto `pieces` -- one PER VISUALLY CONTIGUOUS RUN
     // rather than one across the whole box. A reorder (bidi S1/S4) can
@@ -1740,7 +1888,7 @@ pub(crate) fn pa_pieces_walk(text: &mut crate::port::Cells, buf: &mut crate::por
     while k < (last - first) {
         i = pa_step(vis, ordered, first, k);
         let mut mine: i32 = 0;
-        if sh_hidden_at(buf, i) == 0 {
+        if (hidden == 1) || (sh_hidden_at(buf, i) == 0) {
             if (who < 0) || (crate::port::cells_at(owner, sh_cluster_at(buf, i)) == who) {
                 mine = 1;
             }
@@ -1790,7 +1938,7 @@ pub fn pa_run_pieces(text: &mut crate::port::Cells, buf: &mut crate::port::Cells
     let from: i32 = ln_line_start(out, line);
     let to: i32 = ln_visible_end(text, from, ln_line_end(out, line));
     let width: i32 = ln_line_width(out, line);
-    return pa_pieces_walk(text, buf, owner, who, from, to, width, x0, stretch, out, 0, pieces);
+    return pa_pieces_walk(text, buf, owner, who, from, to, width, x0, stretch, out, 0, 0, pieces);
 }
 pub fn pa_run_pieces_v(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, out: &mut crate::port::Cells, owner: &mut crate::port::Cells, who: i32, line: i32, x0: i32, stretch: i32, vis: &mut crate::port::Cells, mut pieces: &mut crate::port::Cells) -> i32 {
     // Box `who`'s glyphs on one line, walked in VISUAL order and cut at
@@ -1800,7 +1948,12 @@ pub fn pa_run_pieces_v(text: &mut crate::port::Cells, buf: &mut crate::port::Cel
     let from: i32 = ln_line_start(out, line);
     let to: i32 = ln_visible_end(text, from, ln_line_end(out, line));
     let width: i32 = ln_line_width(out, line);
-    return pa_pieces_walk(text, buf, owner, who, from, to, width, x0, stretch, vis, 1, pieces);
+    return pa_pieces_walk(text, buf, owner, who, from, to, width, x0, stretch, vis, 1, 0, pieces);
+}
+pub fn pa_inline_pieces_v(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, out: &mut crate::port::Cells, owner: &mut crate::port::Cells, who: i32, line: i32, x0: i32, stretch: i32, vis: &mut crate::port::Cells, mut pieces: &mut crate::port::Cells) -> i32 {
+    let from: i32 = ln_line_start(out, line);
+    let to: i32 = ln_visible_end(text, from, ln_line_end(out, line));
+    return pa_pieces_walk(text, buf, owner, who, from, to, ln_line_width(out, line), x0, stretch, vis, 1, 1, pieces);
 }
 pub(crate) fn pa_has_glyph(uni: &mut crate::port::Cells, g: i32) -> i32 {
     let n: i32 = crate::port::cells_len(uni) / 2;

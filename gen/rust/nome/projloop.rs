@@ -358,7 +358,7 @@ pub fn pj_project(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells,
         }
         rd_place_atomics_from(frags, placed, atomics, boxes, model, windows, oof_start);
     }
-    ir_image_place(tstat, frags, placed, windows, mode);
+    ir_image_place(tstat, boxes, t, rows, frags, placed, windows, mode);
     // AND LAST, 9.4.3's SHIFT (D940), a percentage offset (D966)
     // against the containing block's laid-out size.
     rd_rel_percent(rel, relpct, boxes, kids, frags, model, placed, &mut crate::port::Cells::new());

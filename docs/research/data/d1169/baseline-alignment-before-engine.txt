@@ -1,0 +1,9 @@
+    inlinebox: source inline baseline follows vertical alignment <p><span>Badge</span></p>
+      want "-384"
+      got  "0"
+    inlinebox: source inline baseline follows vertical alignment <p><span><em style="font-size:12px">Badge</em></span></p>
+      want "-384"
+      got  "0"
+  engine: 24 of 26 (92.3%)
+exit status 1
+Error while executing task: engine

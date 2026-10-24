@@ -1,0 +1,68 @@
+[
+  {
+    "name": "inline-advances",
+    "path": "kin/para.kin",
+    "gate": [
+      "engine",
+      "inlinebox",
+      "-v"
+    ],
+    "exit": 1,
+    "seconds": 48.43559483299032,
+    "compiled_assertion_red": true,
+    "source_sha256": "4506e704936a552a32fdc25ca2fac982b6ae7b000781d123836c6d74c58b195b",
+    "tail": "    inlinebox: padding and border reserve inline start\n      want \"384\"\n      got  \"0\"\n    inlinebox: margins reserve additional start space\n      want \"704\"\n      got  \"0\"\n    inlinebox: empty padded inline reserves space\n      want \"512\"\n      got  \"0\"\n    inlinebox: letter spacing does not widen hidden edges\n      want \"384\"\n      got  \"0\"\n    inlinebox: slice reserves only source end edges\n      want \"[512 0]\"\n      got  \"[0 0]\"\n    inlinebox: clone reserves its continuation start edge\n      want \"[512 512]\"\n      got  \"[0 512]\"\n    inlinebox: clone source end can require another continuation\n      want \"[512 512 512]\"\n      got  \"[0 512]\"\n    inlinebox: clone continues its start edge on each page\n      want \"[512 512]\"\n      got  \"[0 512]\"\n  engine: 18 of 26 (69.2%)\nexit status 1\nError while executing task: engine\n"
+  },
+  {
+    "name": "clone-continuation",
+    "path": "kin/lines.kin",
+    "gate": [
+      "unit",
+      "go"
+    ],
+    "exit": 1,
+    "seconds": 41.25395004195161,
+    "compiled_assertion_red": true,
+    "source_sha256": "6e1a17ff0212293624482ecf6147ff074142f4f43f98823e59f9bd1c8f2c4d33",
+    "tail": "  FAIL go\n    --- PASS: TestAutoRepeat (0.00s)\n    PASS\n    ok  \tnome/gridtemplatetest\t(cached)\n    === RUN   TestCloneDebtsReserveContinuationStartsBeforeBreaking\n        assert.go:43: a continuation word reserves start4 + word10 before end decoration\n                  want 14\n                  got  10\n    --- FAIL: TestCloneDebtsReserveContinuationStartsBeforeBreaking (0.00s)\n    === RUN   TestCloneMaterializationConservesMeasuredWidthsAndHidesEdges\n    --- PASS: TestCloneMaterializationConservesMeasuredWidthsAndHidesEdges (0.00s)\n    === RUN   TestCloneWidthsAreInvariantUnderGlyphOrder\n        assert.go:43: RTL continuation start uses its own logical boundary\n                  want 14\n                  got  10\n    --- FAIL: TestCloneWidthsAreInvariantUnderGlyphOrder (0.00s)\n    === RUN   TestSliceLeavesTheEstablishedWidthIndexAlone\n    --- PASS: TestSliceLeavesTheEstablishedWidthIndexAlone (0.00s)\n    === RUN   TestPrivateInlineEdgesDoNotPreserveCollapsibleWhiteSpace\n    --- PASS: TestPrivateInlineEdgesDoNotPreserveCollapsibleWhiteSpace (0.00s)\n    FAIL\n    FAIL\tnome/inlineflowtest\t0.189s\n    === RUN   TestOnlyAcceptedInlineLinesGetPaintFragments\n    --- PASS: TestOnlyAcceptedInlineLinesGetPaintFragments (0.00s)\n    === RUN   TestBidiPiecesDoNotFillTheUnrelatedVisualGap\n    --- PASS: TestBidiPiecesDoNotFillTheUnrelatedVisualGap (0.00s)\n    === RUN   TestInlineDecorationConvertsLogicalOffsetsWithTheParent\n    --- PASS: TestInlineDecorationConvertsLogicalOffsetsWithTheParent (0.00s)\n    === RUN   TestInlineFontBaselineFollowsTextAliasesAndNestedAncestorRows\n    --- PASS: TestInlineFontBaselineFollowsTextAliasesAndNestedAncestorRows (0.00s)\n    --\n    === RUN   TestEmptyText\n    --- PASS: TestEmptyText (0.00s)\n    PASS\n    ok  \tnome/wordstest\t(cached)\n    FAIL\nError while executing task: unit\n"
+  },
+  {
+    "name": "slice-strip",
+    "path": "kin/fragment.kin",
+    "gate": [
+      "unit",
+      "go"
+    ],
+    "exit": 1,
+    "seconds": 46.43871883302927,
+    "compiled_assertion_red": true,
+    "source_sha256": "5d7cd0491625a5bd865fe66a30b691622dec24ed7a39bd8009bf1e37386e05c2",
+    "tail": "  FAIL go\n    --- PASS: TestPrivateInlineEdgesDoNotPreserveCollapsibleWhiteSpace (0.00s)\n    PASS\n    ok  \tnome/inlineflowtest\t(cached)\n    === RUN   TestOnlyAcceptedInlineLinesGetPaintFragments\n        assert.go:43: the slice strip includes all three source pieces\n                  want 150\n                  got  0\n    --- FAIL: TestOnlyAcceptedInlineLinesGetPaintFragments (0.00s)\n    === RUN   TestBidiPiecesDoNotFillTheUnrelatedVisualGap\n    --- PASS: TestBidiPiecesDoNotFillTheUnrelatedVisualGap (0.00s)\n    === RUN   TestInlineDecorationConvertsLogicalOffsetsWithTheParent\n    --- PASS: TestInlineDecorationConvertsLogicalOffsetsWithTheParent (0.00s)\n    === RUN   TestInlineFontBaselineFollowsTextAliasesAndNestedAncestorRows\n    --- PASS: TestInlineFontBaselineFollowsTextAliasesAndNestedAncestorRows (0.00s)\n    FAIL\n    FAIL\tnome/inlinerecttest\t0.219s\n    === RUN   TestTheMeasuredArena\n    --- PASS: TestTheMeasuredArena (0.00s)\n    === RUN   TestTheTwoSizesOfARunOfText\n    --- PASS: TestTheTwoSizesOfARunOfText (0.00s)\n    === RUN   TestTheWidestLine\n    --- PASS: TestTheWidestLine (0.00s)\n    === RUN   TestABlockContainerFoldsItsChildren\n    --- PASS: TestABlockContainerFoldsItsChildren (0.00s)\n    --\n    === RUN   TestEmptyText\n    --- PASS: TestEmptyText (0.00s)\n    PASS\n    ok  \tnome/wordstest\t(cached)\n    FAIL\nError while executing task: unit\n"
+  },
+  {
+    "name": "inline-baseline-alias",
+    "path": "kin/inlinerect.kin",
+    "gate": [
+      "unit",
+      "go"
+    ],
+    "exit": 1,
+    "seconds": 44.987724374979734,
+    "compiled_assertion_red": true,
+    "source_sha256": "633ae0759bf6e759c19e3be7d15f6fa8f59c5afa185eb56cc95057f6f67bac63",
+    "tail": "  FAIL go\n    --- PASS: TestBidiPiecesDoNotFillTheUnrelatedVisualGap (0.00s)\n    === RUN   TestInlineDecorationConvertsLogicalOffsetsWithTheParent\n    --- PASS: TestInlineDecorationConvertsLogicalOffsetsWithTheParent (0.00s)\n    === RUN   TestInlineFontBaselineFollowsTextAliasesAndNestedAncestorRows\n        assert.go:43: strut baseline19 minus the inline's six-unit raise\n                  want 13\n                  got  19\n    --- FAIL: TestInlineFontBaselineFollowsTextAliasesAndNestedAncestorRows (0.00s)\n    FAIL\n    FAIL\tnome/inlinerecttest\t0.208s\n    === RUN   TestTheMeasuredArena\n    --- PASS: TestTheMeasuredArena (0.00s)\n    === RUN   TestTheTwoSizesOfARunOfText\n    --- PASS: TestTheTwoSizesOfARunOfText (0.00s)\n    === RUN   TestTheWidestLine\n    --- PASS: TestTheWidestLine (0.00s)\n    === RUN   TestABlockContainerFoldsItsChildren\n    --- PASS: TestABlockContainerFoldsItsChildren (0.00s)\n    --\n    === RUN   TestEmptyText\n    --- PASS: TestEmptyText (0.00s)\n    PASS\n    ok  \tnome/wordstest\t(cached)\n    FAIL\nError while executing task: unit\n"
+  },
+  {
+    "name": "inline-paint-boundary",
+    "path": "kin/paint.kin",
+    "gate": [
+      "unit",
+      "go"
+    ],
+    "exit": 1,
+    "seconds": 42.42064720811322,
+    "compiled_assertion_red": true,
+    "source_sha256": "e40b4e9f031de3ccb4fbbe7228671000cd9bf4d48b9351de3014321aa3492323",
+    "tail": "  FAIL go\n    --- PASS: TestTheIndexInvertsTheThreeMemberships (0.00s)\n    === RUN   TestTheIndexOnAKnownTree\n    --- PASS: TestTheIndexOnAKnownTree (0.00s)\n    === RUN   TestInlineStackingUnitOwnsItsDescendantsOnce\n        assert.go:43: the unit paints its own background outside the parent's line step\n                  want -1\n                  got  0\n        assert.go:43: one inline background in the final paint order\n                  want 1\n                  got  2\n    --- FAIL: TestInlineStackingUnitOwnsItsDescendantsOnce (0.00s)\n    FAIL\n    FAIL\tnome/painttest\t0.211s\n    === RUN   TestWhatEstablishesAnInlineFormattingContext\n    --- PASS: TestWhatEstablishesAnInlineFormattingContext (0.00s)\n    === RUN   TestAParagraphIsGatheredInBoxOrder\n    --- PASS: TestAParagraphIsGatheredInBoxOrder (0.00s)\n    === RUN   TestAGeneratedBoxContributesItsTextToTheParagraph\n    --- PASS: TestAGeneratedBoxContributesItsTextToTheParagraph (0.00s)\n    === RUN   TestAGeneratedImageIsOneObjectInTheParagraph\n    --- PASS: TestAGeneratedImageIsOneObjectInTheParagraph (0.00s)\n    --\n    === RUN   TestEmptyText\n    --- PASS: TestEmptyText (0.00s)\n    PASS\n    ok  \tnome/wordstest\t(cached)\n    FAIL\nError while executing task: unit\n"
+  }
+]

@@ -1806,11 +1806,28 @@ pub(crate) fn db_page_draw(order: &mut crate::port::Cells, placed: &mut crate::p
                 let f: i32 = rd_fp_at(placed, p, rd_fp_frag());
                 let isize: i32 = fr_at(frags, f, ff_inline_size());
                 let bsize: i32 = fr_at(frags, f, ff_block_size());
-                let x: i32 = rd_fp_at(placed, p, rd_fp_inline());
-                let y: i32 = rd_fp_at(placed, p, rd_fp_block());
+                let mut x: i32 = rd_fp_at(placed, p, rd_fp_inline());
+                let mut y: i32 = rd_fp_at(placed, p, rd_fp_block());
                 let fmode: i32 = fr_at(frags, f, ff_mode());
-                let w: i32 = gm_width(isize, bsize, fmode);
-                let h: i32 = gm_height(isize, bsize, fmode);
+                let mut w: i32 = gm_width(isize, bsize, fmode);
+                let mut h: i32 = gm_height(isize, bsize, fmode);
+                let strip: i32 = fr_at(frags, f, ff_strip_size());
+                let offset: i32 = fr_at(frags, f, ff_strip_offset());
+                let mut sliced: i32 = 0;
+                if (phase == pa_bg_color()) || ((phase == pa_bg_image()) || (phase == pa_border())) {
+                    if (strip > isize) && ((phase != pa_border()) || (be_find(lattice, r#box) < 0)) {
+                        db_rect(path, x, y, w, h);
+                        dl_put_clip(tape, ra_nonzero(), path);
+                        sliced = 1;
+                        if fmode == 0 {
+                            x -= offset;
+                            w = strip;
+                        } else {
+                            y -= offset;
+                            h = strip;
+                        }
+                    }
+                }
                 if (resolved == 1) && (target == r#box) {
                     db_fragment_padding(frags, f, r#box, colours);
                 }
@@ -1897,6 +1914,10 @@ pub(crate) fn db_page_draw(order: &mut crate::port::Cells, placed: &mut crate::p
                     if tagged == 1 {
                         dl_put_owner(tape, -1);
                     }
+                }
+                if sliced == 1 {
+                    dl_put_unclip(tape);
+                    wrote += 2;
                 }
                 // A GROUP IS OPENED AND CLOSED ONCE A PAGE, at
                 // its first placement, so its opacity is

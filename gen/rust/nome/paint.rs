@@ -345,9 +345,14 @@ pub fn pa_line_owner(boxes: &mut crate::port::Cells, i: i32) -> i32 {
     if pa_inline_level(boxes, i) == 0 {
         return -1;
     }
+    if pa_kind(boxes, i) == pa_inline() {
+        if (pa_positioned(boxes, i) == 1) || (pa_makes_context(boxes, i) == 1) {
+            return -1;
+        }
+    }
     let mut at: i32 = pa_parent(boxes, i);
     while at >= 0 {
-        if pa_kind(boxes, at) != pa_inline() {
+        if (pa_kind(boxes, at) != pa_inline()) || ((pa_positioned(boxes, at) == 1) || (pa_makes_context(boxes, at) == 1)) {
             return at;
         }
         at = pa_parent(boxes, at);

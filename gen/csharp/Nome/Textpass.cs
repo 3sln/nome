@@ -314,7 +314,8 @@ public static class Textpass {
         int i = 0;
         int last = -1;
         int mode = 0;
-        Para.PaGatherFloats(boxes, kids, facts, model, nodes, text, b, raw, rawown);
+        int marked = 0;
+        Para.PaGatherInline(boxes, kids, facts, model, nodes, text, b, raw, rawown);
         while (i < nome.Port.CellsLen(rawown)) {
             int box = nome.Port.CellsAt(rawown, i);
             if (box != last) {
@@ -325,10 +326,17 @@ public static class Textpass {
                     mode = Usedtext.UtWhiteSpace(t, rows, oe);
                 }
             }
+            if (Para.PaPrivateEdge(boxes, nodes, nome.Port.CellsAt(rawown, i), nome.Port.CellsAt(raw, i)) == 1) {
+                marked = 1;
+            }
             nome.Port.CellsPush(modes, mode);
             i += 1;
         }
-        Para.PaWhiteSpace(modes, raw, rawown, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
+        if (marked == 1) {
+            Para.PaWhiteSpaceInline(boxes, nodes, modes, raw, rawown);
+        } else {
+            Para.PaWhiteSpace(modes, raw, rawown, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
+        }
         if (Para.PaSettle(boxes, kids, facts, model, nodes, raw, rawown, b) == 0) {
             return 0;
         }
@@ -352,7 +360,7 @@ public static class Textpass {
         nome.Port.CellsDrop(cps, 0);
         nome.Port.CellsDrop(owner, 0);
         Casemap.CmTransform(tts, raw, rawown, cps, owner);
-        return 1;
+        return 1 + marked;
     }
     public static int TpBelowRtl() {
         // U+0590, the first code point a right-to-left, Arabic-number or
@@ -1117,13 +1125,15 @@ public static class Textpass {
         int lh = Usedlen.UlUsedLineHeight(t, rows, lens, sizes, el, root);
         nome.Port.Cells cps = nome.Port.NewCells();
         nome.Port.Cells owner = nome.Port.NewCells();
+        int gathered = 0;
         if (lh <= 0) {
             lh = Para.PaMetricAt(lmetrics, b, 2);
         }
         if (lh <= 0) {
             return 0;
         }
-        if (TpParaText(boxes, kids, nodes, attrs, text, t, rows, facts, model, b, el, cps, owner) == 0) {
+        gathered = TpParaText(boxes, kids, nodes, attrs, text, t, rows, facts, model, b, el, cps, owner);
+        if (gathered == 0) {
             return 0;
         }
         nome.Port.Cells levels = nome.Port.NewCells();
@@ -1167,6 +1177,9 @@ public static class Textpass {
             ob += 1;
         }
         Para.PaObjectWidths(cps, buf, owner, owidths);
+        if (gathered == 2) {
+            Para.PaEdgeWidths(cps, boxes, nodes, model, owner, buf);
+        }
         Para.PaFloatObjects(cps, buf, owner, facts, model);
         Para.PaAbsObjects(cps, buf, owner, facts, model);
         // AND `letter-spacing` AND `word-spacing` (D891), each
@@ -1186,8 +1199,20 @@ public static class Textpass {
                 ls = Usedlen.UlLength(lens, oe, Usedlen.UlLetterSpacing());
                 ws = Usedlen.UlLength(lens, oe, Usedlen.UlWordSpacing());
             }
-            nome.Port.CellsPush(letters, ls);
-            nome.Port.CellsPush(words, ws);
+            int cp = nome.Port.CellsAt(cps, i);
+            int edgeEl = Boxtree.BxAt(boxes, nome.Port.CellsAt(owner, i), Boxtree.BfEl());
+            if ((edgeEl >= 0) && (Dom.NodeAt(nodes, edgeEl, Dom.NfKind()) == Dom.NkElement())) {
+                if ((cp == 8288) || ((cp == 65279) || ((cp == 8291) || (cp == 8292)))) {
+                    nome.Port.CellsPush(letters, 0);
+                    nome.Port.CellsPush(words, 0);
+                } else {
+                    nome.Port.CellsPush(letters, ls);
+                    nome.Port.CellsPush(words, ws);
+                }
+            } else {
+                nome.Port.CellsPush(letters, ls);
+                nome.Port.CellsPush(words, ws);
+            }
             i += 1;
         }
         Para.PaSpacing(cps, buf, letters, words);
@@ -1223,6 +1248,9 @@ public static class Textpass {
             nome.Port.CellsDrop(precision, 0);
         }
         Lines.LnIndex(cps, buf, lx, 0);
+        if (gathered == 2) {
+            Inlineflow.IbIndex(boxes, t, rows, model, cps, owner, buf, lx);
+        }
         TpParaIntrinsic(boxes, kids, facts, model, intr, cps, buf, lx, owner, b);
         Lines.LnRefine(cps, buf, precision, lx, painted);
         int count = 0;
@@ -1275,6 +1303,9 @@ public static class Textpass {
                 if (Para.PaRetab(cps, buf, @out, tabw, half, indent) > 0) {
                     if (hmode == Lines.LnHyManual()) {
                         Lines.LnIndex(cps, buf, lx, 0);
+                        if (gathered == 2) {
+                            Inlineflow.IbIndex(boxes, t, rows, model, cps, owner, buf, lx);
+                        }
                         Lines.LnRefine(cps, buf, precision, lx, painted);
                         count = Para.PaLinesIndentX(cps, buf, lx, avail, @out, indent);
                         Para.PaRetab(cps, buf, @out, tabw, half, indent);
@@ -1284,6 +1315,9 @@ public static class Textpass {
         }
         if (count <= 0) {
             return 0;
+        }
+        if ((gathered == 2) && (Inlineflow.IbExpand(boxes, t, rows, model, cps, owner, levels, letters, buf, @out) == 1)) {
+            Lines.LnIndex(cps, buf, painted, 0);
         }
         int paintLine = 0;
         while (paintLine < count) {
@@ -1376,7 +1410,9 @@ public static class Textpass {
         if ((traced > 0) || ((nome.Port.CellsLen(rects) > 0) && (nome.Port.CellsAt(rects, 0) == Inlinerect.IrImageMarker()))) {
             int irx = Blocklayout.BmAt(model, b, Blocklayout.BmEdgesInlineStart());
             int iry = Blocklayout.BmAt(model, b, Blocklayout.BmEdgesBlockStart());
-            Inlinerect.IrBuild(boxes, nodes, model, up, cps, owner, buf, @out, levels, lmetrics, lbs, bstart, bavail, cum, b, Usedtext.UtTextAlign(t, rows, el), Usedtext.UtRtl(t, rows, el), indent, irx, iry, rects);
+            int irAlign = Usedtext.UtTextAlign(t, rows, el);
+            int irRtl = Usedtext.UtRtl(t, rows, el);
+            Inlinerect.IrBuild(boxes, nodes, t, rows, model, up, cps, owner, buf, @out, levels, lmetrics, lbs, bstart, bavail, cum, b, irAlign, irRtl, indent, irx, iry, rects);
         }
         // WHAT EACH GLYPH STANDS FOR (9.10.3's ToUnicode), the last point
         // where a glyph and its character are one array read apart.
@@ -1962,7 +1998,7 @@ public static class Textpass {
         int cursor = -2;
         int previous = -1;
         int cursorActive = Textcursor.TcxStateLoad(tstat, consumed);
-        int imageInline = Inlinerect.IrImageNeeded(boxes, nodes, t, rows);
+        int imageInline = Inlinerect.IrImageNeeded(boxes, nodes, t, rows, lens, model);
         int nnodes = Dom.NodeCount(nodes);
         int keep = reuse;
         int measured = 0;
@@ -2107,7 +2143,7 @@ public static class Textpass {
         if (cursorActive == 1) {
             Textcursor.TcxStateFinish(tstat, trace, rects);
         } else if (imageInline == 1) {
-            Inlinerect.IrImageFinish(rects, boxes, t, rows, tstat);
+            Inlinerect.IrImageFinish(rects, boxes, nodes, t, rows, lens, model, tstat);
         }
         if (hasMath == 1) {
             nome.Port.CellsPush(texts, -1156010);

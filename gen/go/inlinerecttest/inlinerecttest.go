@@ -4,9 +4,13 @@
 package inlinerecttest
 
 import (
+	"nome/boxtree"
+	"nome/dom"
 	"nome/fragment"
 	"nome/inlinerect"
+	"nome/linebox"
 	"nome/lu"
+	"nome/para"
 	"nome/port"
 	"nome/round"
 	"testing"
@@ -54,6 +58,8 @@ func TestOnlyAcceptedInlineLinesGetPaintFragments(t *testing.T) {
 	port.AssertEq(t, round.RdFpAt(p, 1, round.RdFpInline()), 110, "inline coordinates translate with the paragraph")
 	port.AssertEq(t, round.RdFpAt(p, 1, round.RdFpBlock()), 830, "the continuation shift is applied once")
 	port.AssertEq(t, fragment.FrAt(f, 1, fragment.FfInlineSize()), 50, "only the accepted piece's width is painted")
+	port.AssertEq(t, fragment.FrAt(f, 1, fragment.FfStripOffset()), 30, "the accepted continuation retains earlier strip width")
+	port.AssertEq(t, fragment.FrAt(f, 1, fragment.FfStripSize()), 150, "the slice strip includes all three source pieces")
 	port.AssertEq(t, fragment.FrAt(f, 1, fragment.FfBlockSize()), 60, "the source font-content height is retained")
 	port.AssertEq(t, round.RdFpAt(p, 0, round.RdFpBlock()), 1000, "the parent placement is unchanged")
 }
@@ -71,4 +77,72 @@ func TestBidiPiecesDoNotFillTheUnrelatedVisualGap(t *testing.T) {
 	port.AssertEq(t, round.RdFpAt(p, 2, round.RdFpInline()), 150, "the second source run starts beyond the gap")
 	port.AssertEq(t, fragment.FrAt(f, 1, fragment.FfInlineSize()), 20, "the first background stops before unrelated content")
 	port.AssertEq(t, fragment.FrAt(f, 2, fragment.FfInlineSize()), 20, "the second background does not bridge the gap")
+}
+
+func TestInlineDecorationConvertsLogicalOffsetsWithTheParent(t *testing.T) {
+	var f *port.Cells = port.NewCells()
+	var p *port.Cells = port.NewCells()
+	var r *port.Cells = port.NewCells()
+	fragment.FrPush(f, 7, 100, 200, 1, 0, 0, fragment.FrNoBaseline(), fragment.FrNoBaseline(), fragment.FrComplete())
+	port.CellsPush(p, 0)
+	port.CellsPush(p, 7)
+	port.CellsPush(p, 0)
+	port.CellsPush(p, 1000)
+	port.CellsPush(p, 2000)
+	piece(r, 0, 10, 30, 40, 50)
+	inlinerect.IrPlace(r, f, p, port.NewCells(), 1)
+	port.AssertEq(t, round.RdFpAt(p, 1, round.RdFpInline()), 1120, "vertical-rl measures block offset from the right: 1000+200-30-50")
+	port.AssertEq(t, round.RdFpAt(p, 1, round.RdFpBlock()), 2010, "logical inline10 becomes physical y10")
+}
+
+func fontRow(rows *port.Cells, asc int32, desc int32, height int32, shift int32, parent int32) int32 {
+	port.CellsPush(rows, asc)
+	port.CellsPush(rows, desc)
+	port.CellsPush(rows, height)
+	port.CellsPush(rows, linebox.LbLength())
+	port.CellsPush(rows, shift)
+	port.CellsPush(rows, parent)
+	port.CellsPush(rows, 5)
+	return 0
+}
+
+func TestInlineFontBaselineFollowsTextAliasesAndNestedAncestorRows(t *testing.T) {
+	var boxes *port.Cells = port.NewCells()
+	var nodes *port.Cells = port.NewCells()
+	var up *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var owner *port.Cells = port.NewCells()
+	var metrics *port.Cells = port.NewCells()
+	var lbs *port.Cells = port.NewCells()
+	var b int32 = 0
+	dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	dom.NewNode(nodes, dom.NkText(), 0, 1)
+	dom.NewNode(nodes, dom.NkText(), 0, 1)
+	for b < 4 {
+		var f int32 = 0
+		for f < boxtree.BoxStride() {
+			if f == boxtree.BfEl() {
+				port.CellsPush(boxes, b)
+			} else {
+				port.CellsPush(boxes, 0)
+			}
+			f += 1
+		}
+		port.CellsPush(up, b-1)
+		b += 1
+	}
+	fontRow(metrics, 10, 4, 32, 0, 0)
+	fontRow(metrics, 10, 4, 16, 6, 0)
+	fontRow(metrics, 10, 4, 16, 6, 0)
+	fontRow(metrics, 8, 3, 14, 2, 2)
+	port.CellsPush(out, 0)
+	port.CellsPush(out, 1)
+	port.CellsPush(out, 10)
+	port.CellsPush(owner, 2)
+	port.AssertEq(t, inlinerect.IrBaseline(boxes, nodes, up, out, owner, metrics, 0, 0, 1, lbs), 13, "strut baseline19 minus the inline's six-unit raise")
+	port.CellsSet(nodes, 2*dom.NodeStride(), dom.NkElement())
+	port.CellsSet(owner, 0, 3)
+	port.AssertEq(t, para.PaBoxBaselineOf(out, owner, metrics, 0, 0, 3, lbs), 11, "nested child has its own additional two-unit raise")
+	port.AssertEq(t, inlinerect.IrBaseline(boxes, nodes, up, out, owner, metrics, 0, 0, 1, lbs), 13, "background retains the ancestor's baseline rather than the child's")
 }

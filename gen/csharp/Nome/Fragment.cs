@@ -6,7 +6,7 @@ namespace nome;
 
 public static class Fragment {
     public static int FrStride() {
-        return 17;
+        return 19;
     }
     public static int FlStride() {
         return 3;
@@ -43,6 +43,17 @@ public static class Fragment {
     }
     public static int FfBorder() {
         return 13;
+    }
+    public static int FfStripOffset() {
+        return 17;
+    }
+    public static int FfStripSize() {
+        return 18;
+    }
+    public static int FrStrip(nome.Port.Cells frags, int frag, int offset, int size) {
+        nome.Port.CellsSet(frags, (frag * FrStride()) + FfStripOffset(), offset);
+        nome.Port.CellsSet(frags, (frag * FrStride()) + FfStripSize(), size);
+        return 0;
     }
     public static int FlFrag() {
         return 0;
@@ -117,6 +128,8 @@ public static class Fragment {
             nome.Port.CellsPush(frags, -1);
             edge += 1;
         }
+        nome.Port.CellsPush(frags, 0);
+        nome.Port.CellsPush(frags, -1);
         return row;
     }
     internal static int ClampLen(int v) {

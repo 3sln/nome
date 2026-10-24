@@ -494,7 +494,9 @@ pub fn fp_layout(sourceboxes: &mut crate::port::Cells, nodes: &mut crate::port::
     let absolute: &mut crate::port::Cells = &mut crate::port::Cells::new();
     rd_place_links(placed, windows, plinks, absolute);
     fp_copy(absolute, plinks);
+    let inline_from: i32 = fr_count(frags);
     ir_place(rects, frags, placed, windows, mode);
+    ir_style(boxes, lt, localrows, frags, inline_from);
     fp_anchors(records, from, want, boxes, ns, texts, placed, cursor, nextcursor, page, anchors);
     let steps: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let colours: &mut crate::port::Cells = &mut crate::port::Cells::new();

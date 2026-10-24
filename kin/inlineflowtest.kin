@@ -1,0 +1,114 @@
+;; Algebra over hand-shaped advances: no font or browser-derived implementation oracle.
+(ns nome.inlineflowtest
+  (:require [nome.lang :refer [I32 Blob Cells]]
+            [nome.test :refer [deftest assert-eq new-cells text-blob]]
+            [nome.port :refer [cells-at cells-len cells-push cells-set]]
+            [nome.boxtree :refer [box-stride bf-el]]
+            [nome.blocklayout :refer [bm-push]]
+            [nome.usedtext :refer [ut-slot-count us-box-decoration-break]]
+            [nome.dom :refer [new-node nk-element nk-text]]
+            [nome.para :refer [pa-white-space-inline]]
+            [nome.shape :refer [sh-buffer-len sh-hidden-at sh-advance-at sh-reverse]]
+            [nome.inlineflow :refer [ib-index ib-expand]]
+            [nome.lines :refer [ln-index ln-width-x ln-width ln-fit-ti-x ln-line-count ln-line-start ln-line-end]]
+            [kin.lang :refer [defn return let set while if do + - * < ==]]))
+
+(defn ^I32 fixture [^:mut ^Cells boxes ^:mut ^Cells rows ^:mut ^Cells model
+                      ^:mut ^Cells cps ^:mut ^Cells owner ^:mut ^Cells letters
+                      ^:mut ^Cells buf ^I32 clone]
+  (let [^:mut ^I32 i 0]
+    (while (< i (box-stride))
+      (do (cells-push boxes 0) (set i (+ i 1))))
+    (set i 0)
+    (while (< i (ut-slot-count))
+      (do (cells-push rows 0)
+          (if (== i (us-box-decoration-break)) (cells-push rows 5) (cells-push rows 0))
+          (cells-push rows -1) (set i (+ i 1))))
+    (if (== clone 0) (cells-set rows (* (us-box-decoration-break) 3) 5))
+    (bm-push model 0 0 0 0 0 0 4 6 0 0)
+    (set i 0)
+    (while (< i 7)
+      (let [^:mut ^I32 cp 65 ^:mut ^I32 hidden 0 ^:mut ^I32 width 10 ^:mut ^I32 f 0]
+        (if (== i 0) (do (set cp 8291) (set hidden 1) (set width 0)))
+        (if (== i 1) (do (set cp 8288) (set hidden 1) (set width 4)))
+        (if (== i 3) (set cp 32))
+        (if (== i 5) (do (set cp 65279) (set hidden 1) (set width 6)))
+        (if (== i 6) (do (set cp 8292) (set hidden 1) (set width 0)))
+        (cells-push cps cp) (cells-push owner 0) (cells-push letters 0)
+        (while (< f 12)
+          (let [^:mut ^I32 v 0]
+            (if (== f 0) (set v cp)) (if (== f 1) (set v i))
+            (if (== f 2) (set v hidden)) (if (== f 3) (set v width))
+            (if (== f 6) (set v -1))
+            (cells-push buf v) (set f (+ f 1))))
+        (set i (+ i 1)))))
+  (return 0))
+
+(deftest test-clone-debts-reserve-continuation-starts-before-breaking
+  (let [^Cells boxes (new-cells) ^Cells rows (new-cells) ^Cells model (new-cells)
+        ^Cells cps (new-cells) ^Cells owner (new-cells) ^Cells letters (new-cells)
+        ^Cells buf (new-cells) ^Cells lx (new-cells) ^Cells out (new-cells)
+        ^Blob sheet (text-blob "cloneslice")]
+    (fixture boxes rows model cps owner letters buf 1)
+    (ln-index cps buf lx 0) (ib-index boxes sheet rows model cps owner buf lx)
+    (assert-eq (ln-width-x cps buf lx 0 7) 40 "one unbroken inline pays its actual edges once")
+    (assert-eq (ln-width-x cps buf lx 2 4) 14 "a continuation word reserves start4 + word10 before end decoration")
+    (ln-fit-ti-x cps buf lx 25 out 0 0 0)
+    (assert-eq (ln-line-count out) 2 "the source end and continuation start both participate in fitting")
+    (assert-eq (ln-line-end out 0) 4 "the word separator is consumed by the first line")))
+
+(deftest test-clone-materialization-conserves-measured-widths-and-hides-edges
+  (let [^Cells boxes (new-cells) ^Cells rows (new-cells) ^Cells model (new-cells)
+        ^Cells cps (new-cells) ^Cells owner (new-cells) ^Cells letters (new-cells)
+        ^Cells buf (new-cells) ^Cells lx (new-cells) ^Cells out (new-cells)
+        ^Cells levels (new-cells) ^Blob sheet (text-blob "cloneslice")]
+    (fixture boxes rows model cps owner letters buf 1)
+    (ln-index cps buf lx 0) (ib-index boxes sheet rows model cps owner buf lx)
+    (ln-fit-ti-x cps buf lx 25 out 0 0 0)
+    (ib-expand boxes sheet rows model cps owner levels letters buf out)
+    (assert-eq (ln-width cps buf (ln-line-start out 0) (ln-line-end out 0)) 20 "first line includes its cloned end decoration")
+    (assert-eq (ln-width cps buf (ln-line-start out 1) (ln-line-end out 1)) 20 "continuation paints the same edge-inclusive width")
+    (let [^:mut ^I32 g 0 ^:mut ^I32 visible 0 ^:mut ^I32 sum 0]
+      (while (< g (sh-buffer-len buf))
+        (do (if (== (sh-hidden-at buf g) 0) (set visible (+ visible 1)))
+            (set sum (+ sum (sh-advance-at buf g))) (set g (+ g 1))))
+      (assert-eq visible 3 "materialization adds no drawable glyph or extracted character")
+      (assert-eq sum 50 "source40 + cloned10, including one unpainted trailing space10"))))
+
+(deftest test-clone-widths-are-invariant-under-glyph-order
+  (let [^Cells boxes (new-cells) ^Cells rows (new-cells) ^Cells model (new-cells)
+        ^Cells cps (new-cells) ^Cells owner (new-cells) ^Cells letters (new-cells)
+        ^Cells buf (new-cells) ^Cells lx (new-cells) ^Blob sheet (text-blob "cloneslice")]
+    (fixture boxes rows model cps owner letters buf 1)
+    (sh-reverse buf)
+    (ln-index cps buf lx 0) (ib-index boxes sheet rows model cps owner buf lx)
+    (assert-eq (ln-width-x cps buf lx 0 7) 40 "RTL clusters retain the logical total")
+    (assert-eq (ln-width-x cps buf lx 2 4) 14 "RTL continuation start uses its own logical boundary")))
+
+(deftest test-slice-leaves-the-established-width-index-alone
+  (let [^Cells boxes (new-cells) ^Cells rows (new-cells) ^Cells model (new-cells)
+        ^Cells cps (new-cells) ^Cells owner (new-cells) ^Cells letters (new-cells)
+        ^Cells buf (new-cells) ^Cells lx (new-cells) ^Blob sheet (text-blob "cloneslice")]
+    (fixture boxes rows model cps owner letters buf 0)
+    (ln-index cps buf lx 0)
+    (let [^I32 before (cells-len lx)]
+      (assert-eq (ib-index boxes sheet rows model cps owner buf lx) 0 "slice has no cloned edge debts")
+      (assert-eq (cells-len lx) before "ordinary width-index shape is unchanged")
+      (assert-eq (ln-width-x cps buf lx 2 4) 10 "slice continuations reserve no synthetic edges"))))
+
+(deftest test-private-inline-edges-do-not-preserve-collapsible-white-space
+  (let [^Cells boxes (new-cells) ^Cells nodes (new-cells) ^Cells cps (new-cells)
+        ^Cells owner (new-cells) ^Cells modes (new-cells) ^:mut ^I32 i 0]
+    (new-node nodes (nk-element) 0 0) (new-node nodes (nk-text) 0 1)
+    (while (< i (* 2 (box-stride))) (do (cells-push boxes 0) (set i (+ i 1))))
+    (cells-set boxes (+ (box-stride) (bf-el)) 1)
+    (cells-push cps 8291) (cells-push cps 8288) (cells-push cps 32)
+    (cells-push cps 65279) (cells-push cps 8292)
+    (set i 0)
+    (while (< i 5)
+      (do (if (== i 2) (cells-push owner 1) (cells-push owner 0))
+          (cells-push modes 0) (set i (+ i 1))))
+    (pa-white-space-inline boxes nodes modes cps owner)
+    (assert-eq (cells-len cps) 4 "the leading/trailing collapsible space is removed through box edges")
+    (assert-eq (cells-at cps 0) 8291 "opening edge order survives normalization")
+    (assert-eq (cells-at cps 3) 8292 "closing edge order survives normalization")))

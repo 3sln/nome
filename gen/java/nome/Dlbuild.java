@@ -1797,6 +1797,23 @@ public final class Dlbuild {
                     int fmode = Fragment.frAt(frags, f, Fragment.ffMode());
                     int w = Geom.gmWidth(isize, bsize, fmode);
                     int h = Geom.gmHeight(isize, bsize, fmode);
+                    int strip = Fragment.frAt(frags, f, Fragment.ffStripSize());
+                    int offset = Fragment.frAt(frags, f, Fragment.ffStripOffset());
+                    int sliced = 0;
+                    if ((phase == Paint.paBgColor()) || ((phase == Paint.paBgImage()) || (phase == Paint.paBorder()))) {
+                        if ((strip > isize) && ((phase != Paint.paBorder()) || (Borderimage.beFind(lattice, box) < 0))) {
+                            dbRect(path, x, y, w, h);
+                            Displaylist.dlPutClip(tape, Raster.raNonzero(), path);
+                            sliced = 1;
+                            if (fmode == 0) {
+                                x -= offset;
+                                w = strip;
+                            } else {
+                                y -= offset;
+                                h = strip;
+                            }
+                        }
+                    }
                     if ((resolved == 1) && (target == box)) {
                         dbFragmentPadding(frags, f, box, colours);
                     }
@@ -1883,6 +1900,10 @@ public final class Dlbuild {
                         if (tagged == 1) {
                             Displaylist.dlPutOwner(tape, -1);
                         }
+                    }
+                    if (sliced == 1) {
+                        Displaylist.dlPutUnclip(tape);
+                        wrote += 2;
                     }
                     // A GROUP IS OPENED AND CLOSED ONCE A PAGE, at
                     // its first placement, so its opacity is

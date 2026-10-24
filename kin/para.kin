@@ -140,6 +140,44 @@
   (comment "UAX #14's class WJ, so it opens no break either side of itself.")
   (return 8288))
 
+;; D1169 private inline edge characters. They remain hidden shaping clusters;
+;; their advances participate in every width and visual-pen query.
+(defn ^:pub ^I32 pa-inline-edge [^Cells model ^I32 box ^I32 end]
+  (let [^:mut ^I32 margin (bm-at model box (bm-margin-inline-start))
+        ^:mut ^I32 edge (bm-at model box (bm-edges-inline-start))]
+    (if (== end 1)
+      (do (set margin (bm-at model box (bm-margin-inline-end)))
+          (set edge (bm-at model box (bm-edges-inline-end)))))
+    (if (== (sz-is-auto margin) 1) (set margin 0))
+    (return (+ margin edge))))
+
+(defn ^I32 pa-inline-marked [^Cells boxes ^Cells nodes ^Cells model ^I32 box]
+  (let [^I32 el (bx-at boxes box (bf-el))]
+    (if (and (>= el 0) (== (node-at nodes el (nf-kind)) (nk-element)))
+      (if (or (> (bm-at model box (bm-edges-inline-start)) 0)
+              (or (> (bm-at model box (bm-edges-inline-end)) 0)
+                  (or (!= (pa-inline-edge model box 0) 0) (!= (pa-inline-edge model box 1) 0))))
+        (return 1))))
+  (return 0))
+
+(defn ^:pub ^I32 pa-edge-widths [^Cells text ^Cells boxes ^Cells nodes ^Cells model
+                                  ^Cells owner ^:mut ^Cells buf]
+  (let [^:mut ^I32 i 0 ^:mut ^I32 previous -1]
+    (while (< i (sh-buffer-len buf))
+      (let [^I32 c (sh-cluster-at buf i) ^I32 cp (cells-at text c)
+            ^:mut ^I32 w 0]
+        (if (or (== cp 8288) (or (== cp 65279) (or (== cp 8291) (== cp 8292))))
+          (let [^I32 box (cells-at owner c) ^I32 el (bx-at boxes box (bf-el))]
+            (if (and (>= el 0) (== (node-at nodes el (nf-kind)) (nk-element)))
+            (do (if (== cp 8288) (set w (bm-at model box (bm-edges-inline-start))))
+                (if (== cp 65279) (set w (bm-at model box (bm-edges-inline-end))))
+                (if (== cp 8291) (set w (bm-at model box (bm-margin-inline-start))))
+                (if (== cp 8292) (set w (bm-at model box (bm-margin-inline-end))))
+                (if (or (== c previous) (== (sz-is-auto w) 1)) (set w 0))
+                (sh-set-advance buf i w)))))
+        (set previous c) (set i (+ i 1)))))
+  (return 0))
+
 (defn ^:pub ^I32 pa-object-widths [^Cells text ^:mut ^Cells buf ^Cells owner
                                    ^Cells widths]
   (comment "Each atomic inline's U+FFFC as wide as its box (D927): `widths`")
@@ -348,7 +386,7 @@
     (return (cells-len para))))
 
 (defn ^I32 pa-walk-floats [^Cells boxes ^Cells kids ^Cells facts
-                           ^Cells model ^Cells nodes ^Cells text ^I32 box
+                           ^Cells model ^Cells nodes ^Cells text ^I32 box ^I32 edges
                            ^:mut ^Cells para ^:mut ^Cells owner]
   (comment "`pa-walk`, and the same walk line for line but for two cases:")
   (comment "A FLOAT INSIDE IT IS ONE PLACEHOLDER (P3.13 inline floats S3):")
@@ -400,8 +438,14 @@
                               (if (== (node-at nodes el (nf-tag)) (tag-wbr))
                                 (do (cells-push para (pa-wbr))
                                     (cells-push owner kid)))))))
-                    (pa-walk-floats boxes kids facts model nodes text kid
-                                    para owner)))))
+                    (if (and (== edges 1) (== (pa-inline-marked boxes nodes model kid) 1))
+                      (do (cells-push para 8291) (cells-push owner kid)
+                          (cells-push para 8288) (cells-push owner kid)))
+                    (pa-walk-floats boxes kids facts model nodes text kid edges
+                                    para owner)
+                    (if (and (== edges 1) (== (pa-inline-marked boxes nodes model kid) 1))
+                      (do (cells-push para 65279) (cells-push owner kid)
+                          (cells-push para 8292) (cells-push owner kid)))))))
           (set k (+ k 1))))
     (return (cells-len para))))
 
@@ -432,7 +476,14 @@
   (cells-drop owner 0)
   (if (< box 0)
     (return 0))
-  (return (pa-walk-floats boxes kids facts model nodes text box para owner)))
+  (return (pa-walk-floats boxes kids facts model nodes text box 0 para owner)))
+
+(defn ^:pub ^I32 pa-gather-inline [^Cells boxes ^Cells kids ^Cells facts
+                                   ^Cells model ^Cells nodes ^Cells text
+                                   ^I32 box ^:mut ^Cells para ^:mut ^Cells owner]
+  (cells-drop para 0) (cells-drop owner 0)
+  (if (< box 0) (return 0))
+  (return (pa-walk-floats boxes kids facts model nodes text box 1 para owner)))
 
 ;; -------------------------------------------------------- the white space
 
@@ -518,6 +569,53 @@
               (cells-push para cp)
               (cells-push owner (cells-at owned k)))
             (set k (+ k 1)))))
+    (return (cells-len para))))
+
+;; D1169: private box edges are transparent to CSS Text white-space
+;; normalization. Collapse the character stream once without those edges,
+;; then restore the original owned edge positions around surviving characters.
+(defn ^:pub ^I32 pa-private-edge [^Cells boxes ^Cells nodes ^I32 box ^I32 cp]
+  (if (or (== cp 8288) (or (== cp 65279) (or (== cp 8291) (== cp 8292))))
+    (let [^I32 el (bx-at boxes box (bf-el))]
+      (if (and (>= el 0) (== (node-at nodes el (nf-kind)) (nk-element)))
+        (return 1))))
+  (return 0))
+
+(defn ^:pub ^I32 pa-white-space-inline [^Cells boxes ^Cells nodes ^Cells modes
+                                         ^:mut ^Cells para ^:mut ^Cells owner]
+  (let [^Cells plain (new-cells) ^Cells pmodes (new-cells) ^Cells original (new-cells)
+        ^Cells out (new-cells) ^Cells from (new-cells) ^Cells result (new-cells)
+        ^Cells owned (new-cells) ^:mut ^I32 i 0]
+    (while (< i (cells-len para))
+      (do (if (== (pa-private-edge boxes nodes (cells-at owner i) (cells-at para i)) 0)
+            (do (cells-push plain (cells-at para i)) (cells-push pmodes (cells-at modes i))
+                (cells-push original i)))
+          (set i (+ i 1))))
+    (ws-collapse-by plain pmodes out from)
+    (let [^:mut ^I32 lo 0 ^:mut ^I32 hi (cells-len out)]
+      (if (> hi 0)
+        (if (and (== (cells-at out 0) 32) (== (ws-collapses (cells-at pmodes (cells-at from 0))) 1))
+          (set lo 1)))
+      (if (> hi lo)
+        (if (and (== (cells-at out (- hi 1)) 32) (== (ws-collapses (cells-at pmodes (cells-at from (- hi 1)))) 1))
+          (set hi (- hi 1))))
+      (set i 0)
+      (let [^:mut ^I32 k lo]
+        (while (< i (cells-len para))
+          (let [^I32 cp (cells-at para i) ^I32 box (cells-at owner i)]
+            (if (== (pa-private-edge boxes nodes box cp) 1)
+              (do (cells-push result cp) (cells-push owned box))
+              (if (< k hi)
+                (if (== (cells-at original (cells-at from k)) i)
+                  (let [^:mut ^I32 value (cells-at out k)]
+                    (if (== value (pa-br)) (set value 10))
+                    (if (== value (pa-wbr)) (set value 8203))
+                    (cells-push result value) (cells-push owned box) (set k (+ k 1))))))
+            (set i (+ i 1))))))
+    (cells-drop para 0) (cells-drop owner 0) (set i 0)
+    (while (< i (cells-len result))
+      (do (cells-push para (cells-at result i)) (cells-push owner (cells-at owned i))
+          (set i (+ i 1))))
     (return (cells-len para))))
 
 ;; -------------------------------------------------------- the alignment
@@ -1764,7 +1862,7 @@
 
 (defn ^I32 pa-pieces-walk [^Cells text ^Cells buf ^Cells owner ^I32 who
                            ^I32 lfrom ^I32 lto ^I32 lwidth ^I32 x0
-                           ^I32 stretch ^Cells vis ^I32 ordered
+                           ^I32 stretch ^Cells vis ^I32 ordered ^I32 hidden
                            ^:mut ^Cells pieces]
   (comment "Bidi S5: where box `who`'s glyphs on one line begin and end, as")
   (comment "pairs of cells onto `pieces` -- one PER VISUALLY CONTIGUOUS RUN")
@@ -1801,7 +1899,7 @@
         (while (< k (- last first))
           (do (set i (pa-step vis ordered first k))
               (let [^:mut ^I32 mine 0]
-                (if (== (sh-hidden-at buf i) 0)
+                (if (or (== hidden 1) (== (sh-hidden-at buf i) 0))
                   (if (or (< who 0)
                           (== (cells-at owner (sh-cluster-at buf i)) who))
                     (set mine 1)))
@@ -1843,7 +1941,7 @@
   (let [^I32 from (ln-line-start out line)
         ^I32 to (ln-visible-end text from (ln-line-end out line))
         ^I32 width (ln-line-width out line)]
-    (return (pa-pieces-walk text buf owner who from to width x0 stretch out 0
+    (return (pa-pieces-walk text buf owner who from to width x0 stretch out 0 0
                             pieces))))
 
 (defn ^:pub ^I32 pa-run-pieces-v [^Cells text ^Cells buf ^Cells out
@@ -1856,8 +1954,18 @@
   (let [^I32 from (ln-line-start out line)
         ^I32 to (ln-visible-end text from (ln-line-end out line))
         ^I32 width (ln-line-width out line)]
-    (return (pa-pieces-walk text buf owner who from to width x0 stretch vis 1
+    (return (pa-pieces-walk text buf owner who from to width x0 stretch vis 1 0
                             pieces))))
+
+;; Inline rectangles include hidden edge clusters, which reserve their box's
+;; padding and margins while contributing no selectable glyph.
+(defn ^:pub ^I32 pa-inline-pieces-v [^Cells text ^Cells buf ^Cells out
+                                  ^Cells owner ^I32 who ^I32 line ^I32 x0
+                                  ^I32 stretch ^Cells vis ^:mut ^Cells pieces]
+  (let [^I32 from (ln-line-start out line)
+        ^I32 to (ln-visible-end text from (ln-line-end out line))]
+    (return (pa-pieces-walk text buf owner who from to (ln-line-width out line)
+                            x0 stretch vis 1 1 pieces))))
 
 ;; -------------------------------------------------- what a glyph stands for
 ;;

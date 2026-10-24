@@ -402,7 +402,7 @@
             (rd-inline-blocks-from frags links results struts kidbuf cands (new-cells) boxes kids facts model flts brk
                                   lines intr heights placed atomics windows mode dir oof-start))
           (rd-place-atomics-from frags placed atomics boxes model windows oof-start)))
-      (ir-image-place tstat frags placed windows mode)
+      (ir-image-place tstat boxes t rows frags placed windows mode)
       (comment "AND LAST, 9.4.3's SHIFT (D940), a percentage offset (D966)")
       (comment "against the containing block's laid-out size.")
       (rd-rel-percent rel relpct boxes kids frags model placed (new-cells))

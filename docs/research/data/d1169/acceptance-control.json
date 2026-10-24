@@ -1,0 +1,120 @@
+{
+  "schema": 1,
+  "mode": "verify",
+  "chrome": "Google Chrome 155.0.8059.85",
+  "raster": {
+    "dpi": 96,
+    "tile": 4,
+    "max_mae": 0.012,
+    "max_ink_diff": 0.15,
+    "max_size_delta_px": 1
+  },
+  "passed": 0,
+  "failed": 3,
+  "results": [
+    {
+      "id": "report-inline-badges",
+      "oracle_gap": null,
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.28,
+        "max_size_delta_px": 1
+      },
+      "failures": [
+        "raster",
+        "region colour/ink"
+      ],
+      "per_page": [
+        {
+          "mae": 0.008122936016511867,
+          "ink_diff": 0.4753633035141358
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": [
+        {
+          "mae": 0.2222222222222222,
+          "ink_diff": 1.0
+        },
+        {
+          "mae": 0.09803921568627451,
+          "ink_diff": 1.0
+        }
+      ]
+    },
+    {
+      "id": "letter-inline-fragments",
+      "oracle_gap": null,
+      "nome_pages": 3,
+      "chrome_pages": 3,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.014,
+        "max_ink_diff": 0.15,
+        "max_size_delta_px": 1
+      },
+      "failures": [
+        "raster",
+        "region colour/ink"
+      ],
+      "per_page": [
+        {
+          "mae": 0.05249803921568628,
+          "ink_diff": 0.5608731303530707
+        },
+        {
+          "mae": 0.06601064425770307,
+          "ink_diff": 0.7154332831398456
+        },
+        {
+          "mae": 0.01747394957983193,
+          "ink_diff": 0.8187258839278684
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": [
+        {
+          "mae": 0.2222222222222222,
+          "ink_diff": 1.0
+        }
+      ]
+    },
+    {
+      "id": "report-inline-opacity",
+      "oracle_gap": null,
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.15,
+        "max_size_delta_px": 1
+      },
+      "failures": [
+        "region colour/ink"
+      ],
+      "per_page": [
+        {
+          "mae": 0.00966266769865841,
+          "ink_diff": 0.13102976573651656
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": [
+        {
+          "mae": 0.12941176470588237,
+          "ink_diff": 0.6971830985915493
+        }
+      ]
+    }
+  ]
+}

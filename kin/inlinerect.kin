@@ -1,22 +1,26 @@
-;; Inline visual pieces for independently reflowed footer painting. Geometry
+;; Inline visual pieces for ordinary flow and independent footer reflow. Geometry
 ;; comes from shaped advances and the bidi visual order, never glyph decoding.
 (ns nome.inlinerect
   (:require [nome.lang :refer [I32 Blob Cells new-cells]]
-            [nome.port :refer [cells-at cells-len cells-push cells-drop]]
-            [nome.usedtext :refer [ut-dense-len ut-has-byte us-border-image-source]]
+            [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set]]
+            [nome.usedtext :refer [ut-has-byte ut-box-decoration-break ut-rtl us-background-image us-background-color us-border-image-source]]
+            [nome.usedlen :refer [ul-alpha]]
+            [nome.paintfill :refer [pf-colour]]
             [nome.boxtree :refer [bx-count bx-at bf-el bf-outer]]
-            [nome.dom :refer [node-at nf-kind nk-element]]
+            [nome.dom :refer [node-at nf-kind nk-element nk-text]]
             [nome.display :refer [ot-inline]]
-            [nome.para :refer [pa-atomic-box pa-visual-glyphs pa-run-pieces-v
+            [nome.geom :refer [gm-x gm-y gm-width gm-height]]
+            [nome.para :refer [pa-atomic-box pa-line-boxes pa-chain-len pa-visual-glyphs pa-inline-pieces-v
                                pa-line-offset pa-line-stretch pa-line-top-of
-                               pa-box-baseline-of pa-metric-at]]
-            [nome.lines :refer [ln-line-count]]
-            [nome.blocklayout :refer [bm-at bm-edges-block-start bm-edges-block-end]]
-            [nome.fragment :refer [fr-push fr-complete fr-no-baseline]]
+                               pa-metric-at]]
+            [nome.linebox :refer [lb-baseline-from-top lb-row-baseline-from-top]]
+            [nome.lines :refer [ln-line-count ln-line-start ln-line-end]]
+            [nome.blocklayout :refer [bm-at bm-edges-block-start bm-edges-block-end bm-edges-inline-start bm-edges-inline-end]]
+            [nome.fragment :refer [fr-push fr-complete fr-no-baseline fr-strip fr-count fr-at ff-box ff-strip-offset ff-strip-size ff-inline-size ff-block-size ff-mode]]
             [nome.round :refer [rd-fp-count rd-fp-at rd-fp-box rd-fp-page
-                                rd-fp-inline rd-fp-block rd-lw-at rd-lw-from
+                                rd-fp-inline rd-fp-block rd-fp-frag rd-lw-at rd-lw-from
                                 rd-lw-to rd-lw-shift]]
-            [kin.lang :refer [defn return let set while if do + - * < > >= == != and or]]))
+            [kin.lang :refer [defn return let set while if do + - * < > <= >= == != and or]]))
 
 (defn ^I32 ir-under [^Cells up ^I32 box ^I32 ancestor]
   (let [^:mut ^I32 b box]
@@ -25,9 +29,34 @@
           (set b (cells-at up b)))))
   (return 0))
 
+(defn ^:pub ^I32 ir-baseline [^Cells boxes ^Cells nodes ^Cells up
+                               ^Cells out ^Cells owner ^Cells metrics
+                               ^I32 paragraph ^I32 line ^I32 box ^:mut ^Cells lbs]
+  (pa-line-boxes out owner metrics paragraph line lbs)
+  (let [^:mut ^I32 at (ln-line-start out line) ^I32 end (ln-line-end out line)
+        ^:mut ^I32 previous -1 ^:mut ^I32 row 0]
+    (while (< at end)
+      (let [^I32 who (cells-at owner at)]
+        (if (!= who previous)
+          (let [^I32 count (pa-chain-len metrics who 0)
+                ^:mut ^I32 current who ^:mut ^I32 depth 0]
+            (set row (+ row count)) (set previous who)
+            (while (and (>= current 0) (< depth count))
+              (let [^I32 el (bx-at boxes current (bf-el))]
+                (if (== current box) (return (lb-row-baseline-from-top lbs (- row depth))))
+                ;; A text box's metrics already ARE its element's metrics,
+                ;; and its chain skips that element (D935). Retain that alias.
+                (if (and (>= el 0) (== (node-at nodes el (nf-kind)) (nk-text)))
+                  (if (== (cells-at up current) box)
+                    (return (lb-row-baseline-from-top lbs (- row depth)))))
+                (set current (- (pa-metric-at metrics current 5) 1))
+                (set depth (+ depth 1))))))
+        (set at (+ at 1))))
+    (return (lb-baseline-from-top lbs))))
+
 ;; [inline box, paragraph, logical line, x, y, width, height]. One row per
 ;; contiguous visual piece; adjacent descendants share a piece automatically.
-(defn ^:pub ^I32 ir-build [^Cells boxes ^Cells nodes ^Cells model ^Cells up
+(defn ^:pub ^I32 ir-build [^Cells boxes ^Cells nodes ^Blob t ^Cells rows ^Cells model ^Cells up
                              ^Cells cps ^Cells owner ^Cells buf ^Cells out
                              ^Cells levels ^Cells metrics ^:mut ^Cells lbs
                              ^Cells bstart ^Cells bavail ^Cells cum
@@ -35,7 +64,21 @@
                              ^I32 x0 ^I32 y0 ^:mut ^Cells rects]
   (let [^:mut ^I32 b 0 ^Cells mapped (new-cells) ^Cells vis (new-cells)
         ^Cells glevels (new-cells) ^Cells pieces (new-cells)]
-    (while (< b (bx-count boxes))
+    (let [^Cells candidates (new-cells) ^:mut ^I32 ci 0 ^:mut ^I32 oi 0]
+      (while (< oi (cells-len owner))
+        (let [^:mut ^I32 ancestor (cells-at owner oi)]
+          (while (and (>= ancestor 0) (!= ancestor paragraph))
+            (let [^I32 ae (bx-at boxes ancestor (bf-el)) ^:mut ^I32 seen 0 ^:mut ^I32 scan 0]
+              (if (and (>= ae 0) (== (node-at nodes ae (nf-kind)) (nk-element)))
+                (if (and (== (bx-at boxes ancestor (bf-outer)) (ot-inline)) (== (pa-atomic-box boxes ancestor) 0))
+                  (do (while (< scan (cells-len candidates))
+                        (do (if (== (cells-at candidates scan) ancestor) (set seen 1))
+                            (set scan (+ scan 1))))
+                      (if (== seen 0) (cells-push candidates ancestor)))))
+              (set ancestor (cells-at up ancestor)))))
+          (set oi (+ oi 1))))
+      (while (< ci (cells-len candidates))
+        (do (set b (cells-at candidates ci))
       (do (let [^I32 el (bx-at boxes b (bf-el))]
             (if (and (>= el 0) (== (bx-at boxes b (bf-outer)) (ot-inline)))
               (if (and (== (node-at nodes el (nf-kind)) (nk-element))
@@ -47,8 +90,11 @@
                       ^I32 after (bm-at model b (bm-edges-block-end))]
                   ;; Each paragraph can contain only part of a split inline.
                   (while (< j (cells-len owner))
-                    (do (if (== (ir-under up (cells-at owner j) b) 1)
-                          (cells-push mapped b) (cells-push mapped -1))
+                    (do (let [^I32 ob (cells-at owner j) ^I32 cp (cells-at cps j)]
+                          (if (and (== ob b) (or (== cp 8291) (== cp 8292)))
+                            (cells-push mapped -1)
+                            (if (== (ir-under up ob b) 1)
+                              (cells-push mapped b) (cells-push mapped -1))))
                         (set j (+ j 1))))
                   (while (< line (ln-line-count out))
                     (do (pa-visual-glyphs buf cps out line levels glevels vis)
@@ -56,79 +102,139 @@
                               ^I32 lx (+ (+ x0 (cells-at bstart line))
                                          (pa-line-offset cps out line align rtl avail indent))
                               ^I32 stretch (pa-line-stretch cps out line align avail indent)
-                              ^I32 count (pa-run-pieces-v cps buf out mapped b line lx stretch vis pieces)
+                              ^I32 count (pa-inline-pieces-v cps buf out mapped b line lx stretch vis pieces)
                               ^I32 top (pa-line-top-of out owner metrics paragraph lbs line)
-                              ^I32 base (pa-box-baseline-of out owner metrics paragraph line b lbs)
+                              ^I32 base (ir-baseline boxes nodes up out owner metrics paragraph line b lbs)
                               ^I32 y (- (- (+ (+ (+ y0 top) base) (cells-at cum line)) asc) before)
                               ^I32 h (+ (+ (+ asc desc) before) after)
                               ^:mut ^I32 p 0]
                           (while (< p count)
-                            (do (let [^I32 lo (cells-at pieces (* p 2))
-                                      ^I32 hi (cells-at pieces (+ (* p 2) 1))]
-                                  (if (and (> hi lo) (> h 0))
+                            (do (let [^:mut ^I32 piece p]
+                                  (if (== (ut-rtl t rows el) 1) (set piece (- (- count 1) p)))
+                                  (let [^I32 lo (cells-at pieces (* piece 2))
+                                        ^I32 hi (cells-at pieces (+ (* piece 2) 1))]
+                                  (if (and (>= hi lo) (> h 0))
                                     (do (cells-push rects b) (cells-push rects paragraph)
                                         (cells-push rects line) (cells-push rects lo)
                                         (cells-push rects y) (cells-push rects (- hi lo))
-                                        (cells-push rects h))))
+                                        (cells-push rects h)))))
                                 (set p (+ p 1)))))
                         (set line (+ line 1))))
                   ;; Reuse the mapping storage for the next inline box.
                   (cells-drop mapped 0)))))
-          (set b (+ b 1))))
+          (set ci (+ ci 1)))))
     (return 0)))
 
 (defn ^:pub ^I32 ir-place [^Cells rects ^:mut ^Cells frags ^:mut ^Cells placed
                              ^Cells windows ^I32 mode]
-  (let [^I32 n (rd-fp-count placed) ^:mut ^I32 at 0]
+  (let [^I32 n (rd-fp-count placed) ^:mut ^I32 at 0 ^:mut ^I32 limit 0
+        ^Cells heads (new-cells) ^Cells next (new-cells)
+        ^Cells totals (new-cells) ^Cells offsets (new-cells)]
+    (while (< at (cells-len rects))
+      (do (if (>= (cells-at rects at) limit) (set limit (+ (cells-at rects at) 1)))
+          (if (>= (cells-at rects (+ at 1)) limit) (set limit (+ (cells-at rects (+ at 1)) 1)))
+          (set at (+ at 7))))
+    (set at 0)
+    (while (< at limit)
+      (do (cells-push heads -1) (cells-push totals 0) (cells-push offsets 0) (set at (+ at 1))))
+    (set at 0)
+    (while (< at n)
+      (let [^I32 box (rd-fp-at placed at (rd-fp-box)) ^:mut ^I32 prior -1]
+        (if (and (>= box 0) (< box limit))
+          (do (set prior (cells-at heads box)) (cells-set heads box at)))
+        (cells-push next prior) (set at (+ at 1))))
+    (set at 0)
+    (while (< at (cells-len rects))
+      (let [^I32 box (cells-at rects at)]
+        (cells-set totals box (+ (cells-at totals box) (cells-at rects (+ at 5))))
+        (set at (+ at 7))))
+    (set at 0)
     (while (< at (cells-len rects))
       (do (let [^I32 box (cells-at rects at) ^I32 paragraph (cells-at rects (+ at 1))
-                ^I32 line (cells-at rects (+ at 2)) ^:mut ^I32 p 0]
-            (while (< p n)
-              (do (if (== (rd-fp-at placed p (rd-fp-box)) paragraph)
-                    (if (and (>= line (rd-lw-at windows p (rd-lw-from)))
+                ^I32 line (cells-at rects (+ at 2)) ^:mut ^I32 p (cells-at heads paragraph)]
+            (while (>= p 0)
+              (do (if (and (>= line (rd-lw-at windows p (rd-lw-from)))
                              (or (< (rd-lw-at windows p (rd-lw-to)) 0)
                                  (< line (rd-lw-at windows p (rd-lw-to)))))
                       (let [^I32 f (fr-push frags box (cells-at rects (+ at 5))
                                             (cells-at rects (+ at 6)) mode 0 0
                                             (fr-no-baseline) (fr-no-baseline) (fr-complete))
                             ^I32 pg (rd-fp-at placed p (rd-fp-page))
-                            ^I32 x (+ (rd-fp-at placed p (rd-fp-inline))
-                                      (cells-at rects (+ at 3)))
-                            ^I32 y (+ (+ (rd-fp-at placed p (rd-fp-block))
-                                         (cells-at rects (+ at 4)))
-                                      (rd-lw-at windows p (rd-lw-shift)))]
+                            ^I32 parent (rd-fp-at placed p (rd-fp-frag))
+                            ^I32 pmode (fr-at frags parent (ff-mode))
+                            ^I32 pw (gm-width (fr-at frags parent (ff-inline-size)) (fr-at frags parent (ff-block-size)) pmode)
+                            ^I32 ph (gm-height (fr-at frags parent (ff-inline-size)) (fr-at frags parent (ff-block-size)) pmode)
+                            ^I32 cw (gm-width (cells-at rects (+ at 5)) (cells-at rects (+ at 6)) pmode)
+                            ^I32 ch (gm-height (cells-at rects (+ at 5)) (cells-at rects (+ at 6)) pmode)
+                            ^I32 ri (cells-at rects (+ at 3))
+                            ^I32 rb (+ (cells-at rects (+ at 4)) (rd-lw-at windows p (rd-lw-shift)))
+                            ^I32 x (+ (rd-fp-at placed p (rd-fp-inline)) (gm-x ri rb pmode 0 pw ph cw ch))
+                            ^I32 y (+ (rd-fp-at placed p (rd-fp-block)) (gm-y ri rb pmode 0 pw ph cw ch))]
+                        (fr-strip frags f (cells-at offsets box) (cells-at totals box))
                         (cells-push placed pg) (cells-push placed box) (cells-push placed f)
-                        (cells-push placed x) (cells-push placed y))))
-                  (set p (+ p 1)))))
+                        (cells-push placed x) (cells-push placed y)))
+                  (set p (cells-at next p))))
+            (cells-set offsets box (+ (cells-at offsets box) (cells-at rects (+ at 5)))))
           (set at (+ at 7))))
     (return (rd-fp-count placed))))
 
-;; Only image-decorated inlines request ordinary-flow visual rectangles.
-;; Footer cursor calls already collect their complete independent geometry.
-(defn ^:pub ^I32 ir-image-needed [^Cells boxes ^Cells nodes ^Blob t ^Cells rows]
-  (if (== (ut-dense-len rows) (cells-len rows)) (return 0))
-  (let [^:mut ^I32 b 0]
+(defn ^I32 ir-box-needed [^Cells boxes ^Cells nodes ^Blob t ^Cells rows ^Cells lens ^Cells model
+                            ^I32 b ^:mut ^Cells scratch]
+  (let [^I32 el (bx-at boxes b (bf-el))]
+    (if (< el 0) (return 0))
+    (if (!= (bx-at boxes b (bf-outer)) (ot-inline)) (return 0))
+    (if (!= (node-at nodes el (nf-kind)) (nk-element)) (return 0))
+    (if (!= (pa-atomic-box boxes b) 0) (return 0))
+    (if (< (ul-alpha lens nodes el) 255) (return 1))
+    (if (or (> (bm-at model b (bm-edges-block-start)) 0) (> (bm-at model b (bm-edges-block-end)) 0)) (return 1))
+    (if (or (> (bm-at model b (bm-edges-inline-start)) 0) (> (bm-at model b (bm-edges-inline-end)) 0)) (return 1))
+    (if (== (ut-has-byte t rows el (us-border-image-source) 40) 1) (return 1))
+    (if (== (ut-has-byte t rows el (us-background-image) 40) 1) (return 1))
+    (if (== (pf-colour t rows (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) scratch el (us-background-color)) 1) (return 1)))
+  (return 0))
+
+(defn ^:pub ^I32 ir-image-needed [^Cells boxes ^Cells nodes ^Blob t ^Cells rows ^Cells lens ^Cells model]
+  (let [^:mut ^I32 b 0 ^Cells scratch (new-cells)]
     (while (< b (bx-count boxes))
-      (let [^I32 el (bx-at boxes b (bf-el))]
-        (if (and (>= el 0) (== (bx-at boxes b (bf-outer)) (ot-inline)))
-          (if (and (== (node-at nodes el (nf-kind)) (nk-element)) (== (pa-atomic-box boxes b) 0))
-            (if (== (ut-has-byte t rows el (us-border-image-source) 40) 1) (return 1))))
-        (set b (+ b 1))))) (return 0))
+      (do (if (== (ir-box-needed boxes nodes t rows lens model b scratch) 1) (return 1))
+          (set b (+ b 1)))))
+  (return 0))
+
 (defn ^:pub ^I32 ir-image-marker [] (return -1163002))
-(defn ^:pub ^I32 ir-image-finish [^Cells rects ^Cells boxes ^Blob t ^Cells rows ^:mut ^Cells stats]
+(defn ^:pub ^I32 ir-image-finish [^Cells rects ^Cells boxes ^Cells nodes ^Blob t ^Cells rows ^Cells lens ^Cells model ^:mut ^Cells stats]
   (while (< (cells-len stats) 4) (cells-push stats 0))
   (cells-drop stats 4)
-  (let [^:mut ^I32 at 1]
+  (let [^:mut ^I32 at 1 ^Cells scratch (new-cells)]
     (while (< (+ at 6) (cells-len rects))
-      (let [^I32 box (cells-at rects at) ^I32 el (bx-at boxes box (bf-el)) ^:mut ^I32 k 0]
-        (if (== (ut-has-byte t rows el (us-border-image-source) 40) 1)
+      (let [^I32 box (cells-at rects at) ^:mut ^I32 k 0]
+        (if (== (ir-box-needed boxes nodes t rows lens model box scratch) 1)
           (while (< k 7) (do (cells-push stats (cells-at rects (+ at k))) (set k (+ k 1)))))
         (set at (+ at 7)))))
   (cells-push stats (ir-image-marker)) (return 0))
-(defn ^:pub ^I32 ir-image-place [^Cells stats ^:mut ^Cells frags ^:mut ^Cells placed ^Cells windows ^I32 mode]
-  (let [^I32 n (cells-len stats)]
+
+(defn ^:pub ^I32 ir-style [^Cells boxes ^Blob t ^Cells rows ^:mut ^Cells frags ^I32 from]
+  (let [^:mut ^I32 f from]
+    (while (< f (fr-count frags))
+      (let [^I32 box (fr-at frags f (ff-box))]
+        (if (== (ut-box-decoration-break t rows (bx-at boxes box (bf-el))) 1)
+          (fr-strip frags f 0 -1)
+          (let [^I32 total (fr-at frags f (ff-strip-size))
+                ^:mut ^I32 reverse (ut-rtl t rows (bx-at boxes box (bf-el)))]
+            (if (== (fr-at frags f (ff-mode)) 4) (set reverse (- 1 reverse)))
+            (if (and (> total 0) (== reverse 1))
+              (let [^I32 offset (fr-at frags f (ff-strip-offset))
+                    ^I32 extent (fr-at frags f (ff-inline-size))]
+                (fr-strip frags f (- (- total offset) extent) total)))))
+        (set f (+ f 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 ir-image-place [^Cells stats ^Cells boxes ^Blob t ^Cells rows
+                                 ^:mut ^Cells frags ^:mut ^Cells placed ^Cells windows ^I32 mode]
+  (let [^I32 n (cells-len stats) ^I32 from (fr-count frags)]
     (if (> n 4)
       (if (== (cells-at stats (- n 1)) (ir-image-marker))
         (let [^Cells rects (new-cells) ^:mut ^I32 at 4]
           (while (< at (- n 1)) (do (cells-push rects (cells-at stats at)) (set at (+ at 1))))
-          (ir-place rects frags placed windows mode))))) (return 0))
+          (ir-place rects frags placed windows mode)
+          (ir-style boxes t rows frags from)))))
+  (return 0))

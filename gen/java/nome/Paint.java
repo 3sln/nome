@@ -348,9 +348,14 @@ public final class Paint {
         if (paInlineLevel(boxes, i) == 0) {
             return -1;
         }
+        if (paKind(boxes, i) == paInline()) {
+            if ((paPositioned(boxes, i) == 1) || (paMakesContext(boxes, i) == 1)) {
+                return -1;
+            }
+        }
         int at = paParent(boxes, i);
         while (at >= 0) {
-            if (paKind(boxes, at) != paInline()) {
+            if ((paKind(boxes, at) != paInline()) || ((paPositioned(boxes, at) == 1) || (paMakesContext(boxes, at) == 1))) {
                 return at;
             }
             at = paParent(boxes, at);

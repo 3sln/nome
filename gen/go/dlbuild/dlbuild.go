@@ -1910,6 +1910,23 @@ func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frag
 				var fmode int32 = fragment.FrAt(frags, f, fragment.FfMode())
 				var w int32 = geom.GmWidth(isize, bsize, fmode)
 				var h int32 = geom.GmHeight(isize, bsize, fmode)
+				var strip int32 = fragment.FrAt(frags, f, fragment.FfStripSize())
+				var offset int32 = fragment.FrAt(frags, f, fragment.FfStripOffset())
+				var sliced int32 = 0
+				if (phase == paint.PaBgColor()) || ((phase == paint.PaBgImage()) || (phase == paint.PaBorder())) {
+					if (strip > isize) && ((phase != paint.PaBorder()) || (borderimage.BeFind(lattice, box) < 0)) {
+						dbRect(path, x, y, w, h)
+						displaylist.DlPutClip(tape, raster.RaNonzero(), path)
+						sliced = 1
+						if fmode == 0 {
+							x -= offset
+							w = strip
+						} else {
+							y -= offset
+							h = strip
+						}
+					}
+				}
 				if (resolved == 1) && (target == box) {
 					dbFragmentPadding(frags, f, box, colours)
 				}
@@ -1996,6 +2013,10 @@ func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frag
 					if tagged == 1 {
 						displaylist.DlPutOwner(tape, -1)
 					}
+				}
+				if sliced == 1 {
+					displaylist.DlPutUnclip(tape)
+					wrote += 2
 				}
 				// A GROUP IS OPENED AND CLOSED ONCE A PAGE, at
 				// its first placement, so its opacity is

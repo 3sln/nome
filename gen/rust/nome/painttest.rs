@@ -232,3 +232,39 @@ fn test_the_index_on_a_known_tree() {
     crate::port::assert_eq(pa_ix_member(ix, pa_ix_owner(), first), 2, "block 1's line members start with the inline");
     crate::port::assert_eq(pa_ix_hi(ix, pa_ix_context(), 0) - pa_ix_lo(ix, pa_ix_context(), 0), 6, "every other box draws its outline in the root's step 10");
 }
+pub(crate) fn inline_unit_row(mut boxes: &mut crate::port::Cells, parent: i32, kind: i32, posed: i32) -> i32 {
+    crate::port::cells_push(boxes, parent);
+    crate::port::cells_push(boxes, kind);
+    crate::port::cells_push(boxes, posed);
+    crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, 0);
+    return 0;
+}
+#[test]
+fn test_inline_stacking_unit_owns_its_descendants_once() {
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    inline_unit_row(boxes, -1, pa_block(), 0);
+    inline_unit_row(boxes, 0, pa_inline(), 1);
+    inline_unit_row(boxes, 1, pa_text(), 0);
+    inline_unit_row(boxes, 0, pa_text(), 0);
+    crate::port::assert_eq(pa_line_owner(boxes, 1), -1, "the unit paints its own background outside the parent's line step");
+    crate::port::assert_eq(pa_line_owner(boxes, 2), 1, "the child paints within the inline unit");
+    crate::port::assert_eq(pa_line_owner(boxes, 3), 0, "the sibling retains the parent unit");
+    pa_order(boxes, out);
+    let mut i: i32 = 0;
+    let mut backgrounds: i32 = 0;
+    let mut contents: i32 = 0;
+    while i < pa_steps(out) {
+        if (pa_box_at(out, i) == 1) && (pa_phase_at(out, i) == pa_bg_color()) {
+            backgrounds += 1;
+        }
+        if (pa_box_at(out, i) == 2) && (pa_phase_at(out, i) == pa_content()) {
+            contents += 1;
+        }
+        i += 1;
+    }
+    crate::port::assert_eq(backgrounds, 1, "one inline background in the final paint order");
+    crate::port::assert_eq(contents, 1, "one child content phase in the final paint order");
+}

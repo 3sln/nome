@@ -31,10 +31,10 @@
             [nome.breaks :refer [bk-auto bk-slice bk-type-page bk-value-of]]
             [nome.textfaces :refer [tf-box-parents tf-ancestor-el]]
             [nome.textpass :refer [tp-text-pass-cursor]]
-            [nome.inlinerect :refer [ir-place]]
+            [nome.inlinerect :refer [ir-place ir-style]]
             [nome.textcursor :refer [tcx-advance]]
             [nome.para :refer [pa-atomic-box]]
-            [nome.fragment :refer [fr-at ff-block-size fr-is-complete fr-complete]]
+            [nome.fragment :refer [fr-count fr-at ff-block-size fr-is-complete fr-complete]]
             [nome.round :refer [rd-place-out rd-line-windows rd-place-atomics rd-inline-blocks
                                 rd-fp-count rd-fp-at rd-fp-box rd-fp-frag rd-fp-inline rd-fp-block
                                 rd-lw-at rd-lw-to rd-place-links]]
@@ -387,7 +387,9 @@
             (cells-push info complete) (cells-push info started)
             (let [^Cells absolute (new-cells)]
               (rd-place-links placed windows plinks absolute) (fp-copy absolute plinks))
-            (ir-place rects frags placed windows mode)
+            (let [^I32 inline-from (fr-count frags)]
+              (ir-place rects frags placed windows mode)
+              (ir-style boxes lt localrows frags inline-from))
             (fp-anchors records from want boxes ns texts placed cursor nextcursor page anchors)
             (let [^Cells steps (new-cells) ^Cells colours (new-cells)
                   ^Cells borders (new-cells) ^Cells radii (new-cells)

@@ -1,0 +1,26 @@
+{
+  "source_sha256": "c7b587f3949478c8300be5c003ae5dac238aecef83a67fc0b0e6dbe4eab4170b",
+  "engine": 1975,
+  "unit_per_target": 1184,
+  "unit_targets": [
+    "go",
+    "rust",
+    "csharp"
+  ],
+  "new_engine_assertions": 26,
+  "frozen_baseline_new_assertion_failures": 22,
+  "compiled_assertion_red_mutants": 5,
+  "precommit_green_commands": 64,
+  "acceptance_passed": 54,
+  "prior_acceptance_result_records_unchanged": 51,
+  "prior_manual_records_unchanged": 9,
+  "host_sources_unchanged": 45,
+  "pdf_inputs": 755,
+  "pdf_comparisons": 3020,
+  "pdf_unaffected_byte_identical": 735,
+  "pdf_intended_changed": 20,
+  "pdf_host_differences": 0,
+  "standard_benchmarks_complete": true,
+  "disk_floor_bytes": 10737418240,
+  "disk_free_bytes_before_commit": 167256444928
+}

@@ -57,7 +57,7 @@
                                     tf-face-of tf-covers tf-covers-memo
                                     tf-face-drawing
                                     tf-upem tf-line-metrics]]
-            [nome.para :refer [pa-context pa-gather-floats pa-owner-el
+            [nome.para :refer [pa-context pa-gather-inline pa-edge-widths pa-private-edge pa-white-space-inline pa-owner-el
                                pa-white-space pa-settle pa-bidi-levels-inline
                                pa-bidi-chain
                                pa-metric-parents pa-script-runs
@@ -90,6 +90,7 @@
                                 sh-default-features sh-shape-logical
                                 sh-append sh-face-unit sh-buffer-len
                                 sh-cluster-at]]
+            [nome.inlineflow :refer [ib-index ib-expand]]
             [nome.leaderlayout :refer [ly-layout-bands]]
             [nome.markerlayout :refer [ml-position]]
             [nome.lines :refer [ln-index ln-refine ln-width-x ln-hy-manual ln-hy-auto ln-hyphens
@@ -420,8 +421,8 @@
         ^Cells modes (new-cells)
         ^:mut ^I32 i 0
         ^:mut ^I32 last -1
-        ^:mut ^I32 mode 0]
-    (pa-gather-floats boxes kids facts model nodes text b raw rawown)
+        ^:mut ^I32 mode 0 ^:mut ^I32 marked 0]
+    (pa-gather-inline boxes kids facts model nodes text b raw rawown)
     (while (< i (cells-len rawown))
       (do (let [^I32 box (cells-at rawown i)]
             (if (!= box last)
@@ -430,9 +431,13 @@
                 (set mode (ut-white-space t rows el))
                 (if (>= oe 0)
                   (set mode (ut-white-space t rows oe))))))
+          (if (== (pa-private-edge boxes nodes (cells-at rawown i) (cells-at raw i)) 1)
+            (set marked 1))
           (cells-push modes mode)
           (set i (+ i 1))))
-    (pa-white-space modes raw rawown (new-cells) (new-cells) (new-cells))
+    (if (== marked 1)
+      (pa-white-space-inline boxes nodes modes raw rawown)
+      (pa-white-space modes raw rawown (new-cells) (new-cells) (new-cells)))
     (if (== (pa-settle boxes kids facts model nodes raw rawown b) 0)
       (return 0))
     (let [^Cells tts (new-cells)
@@ -453,7 +458,7 @@
       (cells-drop cps 0)
       (cells-drop owner 0)
       (cm-transform tts raw rawown cps owner))
-    (return 1)))
+    (return (+ 1 marked))))
 
 (defn ^:pub ^I32 tp-below-rtl []
   (comment "U+0590, the first code point a right-to-left, Arabic-number or")
@@ -1191,15 +1196,13 @@
       (return 0))
     (let [^:mut ^I32 lh (ul-used-line-height t rows lens sizes el root)
           ^Cells cps (new-cells)
-          ^Cells owner (new-cells)]
+          ^Cells owner (new-cells) ^:mut ^I32 gathered 0]
       (if (<= lh 0)
         (set lh (pa-metric-at lmetrics b 2)))
       (if (<= lh 0)
         (return 0))
-      (if (== (tp-para-text boxes kids nodes attrs text t rows facts model b
-                            el cps owner)
-              0)
-        (return 0))
+      (set gathered (tp-para-text boxes kids nodes attrs text t rows facts model b el cps owner))
+      (if (== gathered 0) (return 0))
       (let [^Cells levels (new-cells)
             ^Cells scripts (new-cells)
             ^Cells chface (new-cells)
@@ -1239,6 +1242,7 @@
                       (cells-set owidths obox (pa-outer-inline model obox)))))
                 (set ob (+ ob 1))))
           (pa-object-widths cps buf owner owidths)
+          (if (== gathered 2) (pa-edge-widths cps boxes nodes model owner buf))
           (pa-float-objects cps buf owner facts model)
           (pa-abs-objects cps buf owner facts model)
           (comment "AND `letter-spacing` AND `word-spacing` (D891), each")
@@ -1256,8 +1260,13 @@
                         (set last box)
                         (set ls (ul-length lens oe (ul-letter-spacing)))
                         (set ws (ul-length lens oe (ul-word-spacing))))))
-                  (cells-push letters ls)
-                  (cells-push words ws)
+                  (let [^I32 cp (cells-at cps i)
+                        ^I32 edge-el (bx-at boxes (cells-at owner i) (bf-el))]
+                    (if (and (>= edge-el 0) (== (node-at nodes edge-el (nf-kind)) (nk-element)))
+                      (if (or (== cp 8288) (or (== cp 65279) (or (== cp 8291) (== cp 8292))))
+                        (do (cells-push letters 0) (cells-push words 0))
+                        (do (cells-push letters ls) (cells-push words ws)))
+                      (do (cells-push letters ls) (cells-push words ws))))
                   (set i (+ i 1)))))
           (pa-spacing cps buf letters words)
           (let [^Cells out (new-cells)
@@ -1288,6 +1297,7 @@
             (if (== (ly-layout-bands boxes nodes cps owner levels letters buf avail indent flts lh) 1)
               (cells-drop precision 0))
             (ln-index cps buf lx 0)
+            (if (== gathered 2) (ib-index boxes t rows model cps owner buf lx))
             (tp-para-intrinsic boxes kids facts model intr cps buf lx owner b)
             (ln-refine cps buf precision lx painted)
             (let [^:mut ^I32 count 0
@@ -1338,12 +1348,15 @@
                   (if (> (pa-retab cps buf out tabw half indent) 0)
                     (if (== hmode (ln-hy-manual))
                       (do (ln-index cps buf lx 0)
+                          (if (== gathered 2) (ib-index boxes t rows model cps owner buf lx))
                           (ln-refine cps buf precision lx painted)
                           (set count (pa-lines-indent-x cps buf lx avail out
                                                         indent))
                           (pa-retab cps buf out tabw half indent))))))
               (if (<= count 0)
                 (return 0))
+              (if (and (== gathered 2) (== (ib-expand boxes t rows model cps owner levels letters buf out) 1))
+                (ln-index cps buf painted 0))
               ;; Fractions choose breaks, while painted widths follow the
               ;; unchanged glyph advances. This preserves intrinsic sizing,
               ;; alignment and atomic placement when line boundaries agree.
@@ -1456,9 +1469,11 @@
             (cells-set model (+ (* b (bm-stride)) (bm-block-size)) total))))
     (if (or (> traced 0) (and (> (cells-len rects) 0) (== (cells-at rects 0) (ir-image-marker))))
       (let [^I32 irx (bm-at model b (bm-edges-inline-start))
-            ^I32 iry (bm-at model b (bm-edges-block-start))]
-        (ir-build boxes nodes model up cps owner buf out levels lmetrics lbs bstart bavail cum
-                   b (ut-text-align t rows el) (ut-rtl t rows el) indent irx iry rects)))
+            ^I32 iry (bm-at model b (bm-edges-block-start))
+            ^I32 ir-align (ut-text-align t rows el)
+            ^I32 ir-rtl (ut-rtl t rows el)]
+        (ir-build boxes nodes t rows model up cps owner buf out levels lmetrics lbs bstart bavail cum
+                   b ir-align ir-rtl indent irx iry rects)))
     (comment "WHAT EACH GLYPH STANDS FOR (9.10.3's ToUnicode), the last point")
     (comment "where a glyph and its character are one array read apart.")
     (pa-unicode-faced cps buf uni)
@@ -2066,7 +2081,7 @@
         ^Cells blist (new-cells)
         ^Cells consumed (new-cells) ^Cells trace (new-cells) ^Cells rects (new-cells) ^Cells box-order (new-cells) ^:mut ^I32 cursor -2 ^:mut ^I32 previous -1
         ^I32 cursor-active (tcx-state-load tstat consumed)
-        ^I32 image-inline (ir-image-needed boxes nodes t rows)
+        ^I32 image-inline (ir-image-needed boxes nodes t rows lens model)
         ^I32 nnodes (node-count nodes)
         ^:mut ^I32 keep reuse
         ^:mut ^I32 measured 0
@@ -2221,7 +2236,7 @@
       (do (tc-snap tsnap model facts auto)
           (tc-compact tc tdata tstat n)))
     (if (== cursor-active 1) (tcx-state-finish tstat trace rects)
-      (if (== image-inline 1) (ir-image-finish rects boxes t rows tstat)))
+      (if (== image-inline 1) (ir-image-finish rects boxes nodes t rows lens model tstat)))
     (if (== has-math 1) (cells-push texts -1156010))
     (return measured)))
 

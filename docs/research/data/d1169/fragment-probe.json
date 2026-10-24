@@ -1,0 +1,33 @@
+{
+  "reason": "Two new strip coordinates per fragment, default0/-1, included by fragment.Probe",
+  "differences": {
+    "rust": [
+      {
+        "index": 133,
+        "before": "-1199071628",
+        "after": "610312429"
+      }
+    ],
+    "go": [
+      {
+        "index": 133,
+        "before": "-1199071628",
+        "after": "610312429"
+      }
+    ],
+    "java": [
+      {
+        "index": 133,
+        "before": "-1199071628",
+        "after": "610312429"
+      }
+    ],
+    "csharp": [
+      {
+        "index": 133,
+        "before": "-1199071628",
+        "after": "610312429"
+      }
+    ]
+  }
+}
