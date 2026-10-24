@@ -807,6 +807,21 @@ This stage owns:
   This also applies to generated page-margin text after a `font` shorthand
   resets its line height. No usable face metrics still means no measured text.
 
+  **HTML overflow and ellipsis (D1172):** `hidden`, `clip`, `scroll` and
+  `auto` clip descendant paint to resolved padding edges. Both-axis clips
+  follow border-radius; independent clip/visible axes remain square.
+  Paint ancestry follows CSS2.1 containing blocks for absolute/fixed
+  descendants. Root/body overflow propagates to the page viewport.
+  Each fragment uses its own clip; slice also intersects the joined rounded
+  outline, while clone repeats its full decoration. One horizontal line
+  supports `text-overflow:clip` and visual-end `ellipsis`, preserving layout,
+  whole grapheme/shaping clusters and the first character or atomic inline.
+  Elided atomic subtrees do not paint. Markers use the block's font/color/
+  baseline and are clipped when space is insufficient. Line-clamp, vertical
+  ellipsis and overflow-clip-margin remain outside this production path.
+  See `docs/research/css-overflow.md` for spec/browser differences and proofs.
+
+
   **CSS Text controls are per inline (D1170).** Kin reads inherited
   `white-space`, `word-break`, `line-break` and `overflow-wrap` from computed
   arenas. The production index suppresses all soft/emergency cuts in `pre`

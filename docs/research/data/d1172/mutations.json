@@ -1,0 +1,42 @@
+[
+  {
+    "name": "disable-descendant-clipping",
+    "path": "kin/dlbuild.kin",
+    "source_sha256": "71b2dc4643734e660ea8df5357be6df987ce4420f0afc9e5f6016b7185900495",
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "output": "    HTML overflow: hidden clips descendant padding box\n      want \"[0:[rect:128,128,7040,1920]]\"\n      got  \"[0:[]]\"\n    HTML overflow: clip clips descendant padding box\n      want \"[0:[rect:128,128,7040,1920]]\"\n      got  \"[0:[]]\"\n    HTML overflow: scroll clips descendant padding box\n      want \"[0:[rect:128,128,7040,1920]]\"\n      got  \"[0:[]]\"\n    HTML overflow: auto clips descendant padding box\n      want \"[0:[rect:128,128,7040,1920]]\"\n      got  \"[0:[]]\"\n    HTML overflow: rounded padding edge\n      want \"[0:[rect:128,128,7040,1920 round:128,128,7040,1920]]\"\n      got  \"[0:[]]\"\n    HTML overflow: percentage rounded edge\n      want \"[0:[rect:128,128,7040,1920 round:128,128,7040,1920]]\"\n      got  \"[0:[]]\"\n    HTML overflow: clip only x\n      want \"[0:[rect:128,-134217728,7040,268435455]]\"\n      got  \"[0:[]]\"\n    HTML overflow: clip only y\n      want \"[0:[rect:-134217728,128,268435455,1920]]\"\n      got  \"[0:[]]\"\n    HTML overflow: visible computes to auto beside hidden\n      want \"[0:[rect:128,128,7040,1920]]\"\n      got  \"[0:[]]\"\n    HTML overflow: clip computes to hidden beside auto\n      want \"[0:[rect:128,128,7040,1920]]\"\n      got  \"[0:[]]\"\n    HTML overflow: absolute containing block\n      want \"[0:[rect:128,128,7040,1920]]\"\n      got  \"[0:[]]\"\n    HTML overflow: relative child stays clipped\n      want \"[0:[rect:128,128,7040,1920]]\"\n      got  \"[0:[]]\"\n    HTML overflow: nested clips intersect\n      want \"[0:[rect:448,448,5120,960 rect:128,128,7040,1920]]\"\n      got  \"[0:[]]\"\n    HTML overflow: slice clips page one and resumed page\n      want \"[0:[rect:128,128,7040,5440] 1:[rect:128,0,7040,5440]]\"\n      got  \"[0:[] 1:[]]\"\n    HTML overflow: clone repeats padding clip on both pages\n      want \"[0:[rect:128,128,7040,5760] 1:[rect:128,128,7040,5760]]\"\n      got  \"[0:[] 1:[]]\"\n    HTML overflow: clips svg replaced content\n      want \"[0:[rect:128,128,7040,1920]]\"\n      got  \"[0:[]]\"\n    HTML overflow: clips png replaced content\n      want \"[0:[rect:128,128,7040,1920]]\"\n      got  \"[0:[]]\"\n    HTML overflow: sibling has no inherited clip\n      want \"[0:[rect:128,128,7040,1920] 0:[]]\"\n      got  \"[0:[] 0:[]]\"\n    HTML overflow: rounded slice uses one joined outline across pages\n      want \"[0:[rect:128,128,7040,5440 round:128,128,7040,10880] 1:[rect:128,0,7040,5440 round:128,-5440,7040,10880]]\"\n      got  \"[0:[] 1:[]]\"\n  engine: 25 of 44 (56.8%)\nexit status 1\nError while executing task: engine\n"
+  },
+  {
+    "name": "ignore-containing-block-bypass",
+    "path": "kin/overflowpaint.kin",
+    "source_sha256": "ab4baf9e847d8d370e6d8bbe53851bc773d33197786a373455e311940772f823",
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "output": "    HTML overflow: absolute bypasses intervening overflow\n      want \"[0:[]]\"\n      got  \"[0:[rect:128,128,7040,1920]]\"\n    HTML overflow: absolute descendants inherit bypass\n      want \"[0:[]]\"\n      got  \"[0:[rect:128,128,7040,1920]]\"\n  engine: 42 of 44 (95.5%)\nexit status 1\nError while executing task: engine\n"
+  },
+  {
+    "name": "do-not-reserve-ellipsis-width",
+    "path": "kin/ellipsis.kin",
+    "source_sha256": "5a7b5d18828dd2dda5ad94d27f14595a39b7656e0997f127c530db3c3ea43377",
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "output": "    HTML overflow text: ellipsis glyph count\n      want \"3\"\n      got  \"4\"\n    HTML overflow text: clip keyword ellipsis glyph count\n      want \"3\"\n      got  \"4\"\n    HTML overflow text: scroll ellipsis glyph count\n      want \"3\"\n      got  \"4\"\n    HTML overflow text: auto ellipsis glyph count\n      want \"3\"\n      got  \"4\"\n    HTML overflow text: nested inline owners\n      want \"3\"\n      got  \"4\"\n    HTML overflow text: feature metadata\n      want \"3\"\n      got  \"4\"\n    HTML overflow text: combining grapheme\n      want \"3\"\n      got  \"4\"\n  engine: 37 of 44 (84.1%)\nexit status 1\nError while executing task: engine\n"
+  },
+  {
+    "name": "replay-keeps-stale-marker-pointer",
+    "path": "kin/textpass.kin",
+    "source_sha256": "7887acc7d36cef609159094a43894e163460fab902b3aa1c947f003f1bffc982",
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "output": "  FAIL go\n    --- PASS: TestCompactingKeepsWhatAReplayWrites (0.00s)\n    === RUN   TestAReplayRelocatesEncodedFeatureMetadataWithItsRunSegment\n    --- PASS: TestAReplayRelocatesEncodedFeatureMetadataWithItsRunSegment (0.00s)\n    === RUN   TestReplayRelocatesEllipsisRecordsAndPreservesHiddenAtomicTags\n        assert.go:43: optional paint record moves by seven\n                  want 12\n                  got  5\n    --- FAIL: TestReplayRelocatesEllipsisRecordsAndPreservesHiddenAtomicTags (0.00s)\n    FAIL\n    FAIL\tnome/textcachetest\t0.163s\n    === RUN   TestSourceNodeCursorsRetainFullParagraphBidiLevels\n    --- PASS: TestSourceNodeCursorsRetainFullParagraphBidiLevels (0.00s)\n    === RUN   TestLocalBoxRenumberingCannotChangeASourceContinuation\n    --- PASS: TestLocalBoxRenumberingCannotChangeASourceContinuation (0.00s)\n    === RUN   TestAnAcceptedLineConsumesDiscardedBreakWhitespaceOnce\n    --- PASS: TestAnAcceptedLineConsumesDiscardedBreakWhitespaceOnce (0.00s)\n    === RUN   TestAnEmptyCursorLeavesOrdinaryTextAndLevelsAlone\n    --- PASS: TestAnEmptyCursorLeavesOrdinaryTextAndLevelsAlone (0.00s)\n    --\n    === RUN   TestEmptyText\n    --- PASS: TestEmptyText (0.00s)\n    PASS\n    ok  \tnome/wordstest\t(cached)\n    FAIL\nError while executing task: unit\n"
+  },
+  {
+    "name": "rtl-marker-at-rightmost-group",
+    "path": "kin/ellipsis.kin",
+    "source_sha256": "5a7b5d18828dd2dda5ad94d27f14595a39b7656e0997f127c530db3c3ea43377",
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "output": "  FAIL go\n    --- PASS: TestOverflowFooterCannotAliasANegativeImageOffset (0.00s)\n    === RUN   TestEllipsisReservesMarkerAndRestoresEveryShapedFlag\n    --- PASS: TestEllipsisReservesMarkerAndRestoresEveryShapedFlag (0.00s)\n    === RUN   TestEllipsisRtlMarkerFollowsLeftmostRetainedGroup\n        assert.go:43: marker before leftmost retained group\n                  want 5\n                  got  15\n    --- FAIL: TestEllipsisRtlMarkerFollowsLeftmostRetainedGroup (0.00s)\n    === RUN   TestEllipsisKeepsFirstCharacterEvenWhenItDoesNotFit\n    --- PASS: TestEllipsisKeepsFirstCharacterEvenWhenItDoesNotFit (0.00s)\n    === RUN   TestEllipsisNeverSplitsACombiningGrapheme\n    --- PASS: TestEllipsisNeverSplitsACombiningGrapheme (0.00s)\n    === RUN   TestEllipsisFitIsANoOp\n    --- PASS: TestEllipsisFitIsANoOp (0.00s)\n    FAIL\n    FAIL\tnome/overflowpainttest\t0.182s\n    === RUN   TestPageTypesShareDecodedEscapesButPreserveCase\n    --- PASS: TestPageTypesShareDecodedEscapesButPreserveCase (0.00s)\n    === RUN   TestNamedContextsIncludeUnqualifiedRulesAndOnlyTheirOwnBank\n    --- PASS: TestNamedContextsIncludeUnqualifiedRulesAndOnlyTheirOwnBank (0.00s)\n    === RUN   TestFootnoteAndMarginContextBanksDoNotAlias\n    --- PASS: TestFootnoteAndMarginContextBanksDoNotAlias (0.00s)\n    PASS\n    ok  \tnome/pagenamestest\t(cached)\n    --\n    === RUN   TestEmptyText\n    --- PASS: TestEmptyText (0.00s)\n    PASS\n    ok  \tnome/wordstest\t(cached)\n    FAIL\nError while executing task: unit\n"
+  }
+]

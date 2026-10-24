@@ -1,0 +1,21 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+@font-face{font-family:Acceptance;src:url(../fonts/LiberationSansBold.ttf)}
+@page{size:600px 800px;margin:0}html,body{margin:0;padding:0}body{font:16px Acceptance}
+section{position:relative;height:64px}section>div{width:100px;height:20px;padding:5px;border:2px solid blue}i{display:block;width:160px;height:40px;background:red}
+p{margin:0;width:40px;white-space:nowrap;line-height:24px}
+</style></head><body>
+<section><div id="hidden" style="overflow:hidden"><i></i></div></section>
+<section><div id="clip" style="overflow:clip"><i></i></div></section>
+<section><div id="scroll" style="overflow:scroll"><i></i></div></section>
+<section><div id="auto" style="overflow:auto"><i></i></div></section>
+<section><div id="round" style="overflow:hidden;border-radius:12px"><i style="margin:-5px 0 0 -5px"></i></div></section>
+<section><div id="xclip" style="overflow-x:clip;overflow-y:visible"><i></i></div></section>
+<section><div id="hiddenvisible" style="overflow-x:hidden;overflow-y:visible"><i></i></div></section>
+<section><div id="clipauto" style="overflow-x:clip;overflow-y:auto"><i></i></div></section>
+<section><div id="cb" style="overflow:hidden;position:relative"><i style="position:absolute;left:120px;width:20px;height:20px"></i></div></section>
+<section><div id="bypass" style="overflow:hidden"><i style="position:absolute;left:120px;width:20px;height:20px"></i></div></section>
+<p id="ellipsis" style="overflow:hidden;text-overflow:ellipsis">AAAA</p>
+<p id="textclip" style="overflow:hidden;text-overflow:clip">AAAA</p>
+<p id="fits" style="overflow:hidden;text-overflow:ellipsis">AA</p>
+<p id="textvisible" style="overflow:visible;text-overflow:ellipsis">AAAA</p>
+</body></html>

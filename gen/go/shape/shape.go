@@ -1134,6 +1134,11 @@ func ShHiddenAt(buf *port.Cells, i int32) int32 {
 	return port.CellsAt(buf, (i*12)+2)
 }
 
+func ShSetHidden(buf *port.Cells, i int32, hidden int32) int32 {
+	port.CellsSet(buf, (i*12)+2, hidden)
+	return 0
+}
+
 func ShAdvanceAt(buf *port.Cells, i int32) int32 {
 	return port.CellsAt(buf, (i*12)+3)
 }

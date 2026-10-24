@@ -339,3 +339,34 @@ fn test_a_replay_relocates_encoded_feature_metadata_with_its_run_segment() {
     tc_replay(tc, td, ts, 2, heights, runs, uni, atomics, links, texts, lns, intr, lb);
     crate::port::assert_eq(crate::port::cells_at(texts, (3 * tx_stride()) + 10), 0, "the absent pointer stays zero");
 }
+#[test]
+fn test_replay_relocates_ellipsis_records_and_preserves_hidden_atomic_tags() {
+    let bands: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ix: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rl: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tc: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let td: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let heights: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let runs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let uni: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let atomics: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let texts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lns: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let intr: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lb: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    tc_band_index(bands, 4, ix, rl);
+    ct_record_one(tc, td, ts, bands, ix, rl, 1, 0, 0);
+    crate::port::cells_set(td, tc_at(tc, 1, tc_texts_at()) + 10, 5);
+    ct_fill(texts, 4 * tx_stride(), 0);
+    ct_fill(lns, 8, 0);
+    ct_fill(intr, 8, 0);
+    ct_fill(lb, 4, -1);
+    ct_fill(runs, 10, 0);
+    tc_replay(tc, td, ts, 1, heights, runs, uni, atomics, links, texts, lns, intr, lb);
+    crate::port::assert_eq(crate::port::cells_at(texts, (3 * tx_stride()) + 9), 12, "optional paint record moves by seven");
+    crate::port::cells_set(td, tc_at(tc, 1, tc_texts_at()) + 10, -1172003);
+    tc_replay(tc, td, ts, 1, heights, runs, uni, atomics, links, texts, lns, intr, lb);
+    crate::port::assert_eq(crate::port::cells_at(texts, (3 * tx_stride()) + 9), -1172003, "hidden atomic is a tag, never relocated");
+}

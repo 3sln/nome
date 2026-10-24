@@ -21,20 +21,21 @@
 ;; them, so the glyphs and alphas are read off each tape as it is made --
 ;; the same tapes, read in the same order, so the same lists.
 (ns nome.emitloop
-  (:require [nome.boxtree :refer [bx-at bf-el]]
+  (:require [nome.boxtree :refer [bx-count bx-at bx-kid bf-count bf-el]]
+            [nome.ellipsis :refer [el-hidden]]
             [nome.borderimage :refer [be-prefix be-stride]]
-            [nome.svgconsumerclip :refer [vc-build]]
+            [nome.overflowpaint :refer [ov-build]]
             [nome.svgimage :refer [si-variants si-needed]]
             [nome.lang :refer [I32 Blob Blobs Cells new-cells blobs-len
                               blobs-at]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop
                                cells-set blob-len blob-u8]]
             [nome.tablepaint :refer [tp-paint-inputs]]
-            [nome.paint :refer [pa-count pa-order pa-group-marks]]
+            [nome.paint :refer [pa-count pa-order pa-group-marks pa-steps pa-box-at]]
             [nome.paintfill :refer [pf-paint-boxes pf-backgrounds pf-borders
                                     pf-radii pf-images pf-lattices pf-hidden]]
             [nome.footpayload :refer [fpd-after fpd-page-geo fpd-page-name fpd-body]]
-            [nome.dlbuild :refer [bs-width bg-opacity db-resolved-edges db-index db-page-ix db-owned-marker]]
+            [nome.dlbuild :refer [bs-width bg-opacity db-resolved-edges db-index db-page-ix db-owned-marker tx-stride tx-deco-colour]]
             [nome.displaylist :refer [dl-op dl-next dl-fill dl-fill-colour
                                       dl-group dl-group-alpha dl-glyphs
                                       dl-glyph-colour dl-glyph-font
@@ -87,6 +88,30 @@
           (set i (+ i 1)))))
   (return (cells-len from)))
 
+(defn ^I32 ep-ellipsis-steps [^Cells boxes ^Cells kids ^Cells texts ^:mut ^Cells steps]
+  (let [^I32 n (bx-count boxes) ^:mut ^I32 b 0 ^:mut ^I32 any 0]
+    (while (< b n)
+      (do (if (== (tx-deco-colour texts b) (el-hidden)) (set any 1)) (set b (+ b 1))))
+    (if (== any 0) (return 0))
+    (let [^Cells parents (new-cells) ^Cells kept (new-cells) ^:mut ^I32 i 0]
+      (set b 0) (while (< b n) (do (cells-push parents -1) (set b (+ b 1))))
+      (set b 0)
+      (while (< b n)
+        (do (let [^:mut ^I32 k 0]
+              (while (< k (bx-at boxes b (bf-count)))
+                (do (cells-set parents (bx-kid boxes kids b k) b) (set k (+ k 1)))))
+            (set b (+ b 1))))
+      (while (< i (pa-steps steps))
+        (let [^:mut ^I32 ancestor (pa-box-at steps i) ^:mut ^I32 hide 0 ^:mut ^I32 depth 0]
+          (while (and (>= ancestor 0) (< depth n))
+            (do (if (== (tx-deco-colour texts ancestor) (el-hidden)) (set hide 1))
+                (set ancestor (cells-at parents ancestor)) (set depth (+ depth 1))))
+          (if (== hide 0)
+            (do (cells-push kept (cells-at steps (* i 2))) (cells-push kept (cells-at steps (+ (* i 2) 1)))))
+          (set i (+ i 1))))
+      (cells-drop steps 0) (ep-copy kept steps)))
+  (return 1))
+
 (defn ^:pub ^I32 ep-tagged-paint-inputs [^Cells boxes ^Cells kids ^Cells nodes
                                   ^Blob t ^Cells rows ^Cells sizes
                                   ^Cells lens ^Cells imgs ^Cells bgx
@@ -138,6 +163,7 @@
             (do (cells-set lattice (+ ba 46 side) (bs-width borders owner side)) (set side (+ side 1))))
           (set ba (+ ba (be-stride))))))
     (if (> (cells-len text) 0) (st-build boxes kids nodes attrs text tags))
+    (ep-ellipsis-steps boxes kids texts steps)
     (db-index steps placed texts index)
     (return (cells-len steps))))
 
@@ -154,7 +180,7 @@
                          root vw vh steps colours borders tags lattice) 0)
     (db-index steps placed texts index))
   (db-resolved-edges frags colours)
-  (vc-build boxes kids t rows imgs borders placed frags images)
+  (ov-build boxes kids nodes t rows placed images)
   (return (cells-len steps)))
 
 (defn ^:pub ^I32 ep-paint-inputs [^Cells boxes ^Cells kids ^Cells nodes

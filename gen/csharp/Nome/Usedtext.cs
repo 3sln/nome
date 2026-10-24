@@ -413,8 +413,11 @@ public static class Usedtext {
     public static int UsLineBreak() {
         return 135;
     }
+    public static int UsTextOverflow() {
+        return 144;
+    }
     public static int UtExtraCount() {
-        return 11;
+        return 12;
     }
     public static int UtExtraProp(int field) {
         if (field == 0) {
@@ -447,7 +450,10 @@ public static class Usedtext {
         if (field == 9) {
             return Props.PropFontVariantEastAsian();
         }
-        return Props.PropFontVariantAlternates();
+        if (field == 10) {
+            return Props.PropFontVariantAlternates();
+        }
+        return Props.PropTextOverflow();
     }
     public static int UtExtraField(int prop) {
         if (prop == Props.PropWordBreak()) {
@@ -482,6 +488,9 @@ public static class Usedtext {
         }
         if (prop == Props.PropFontVariantAlternates()) {
             return 10;
+        }
+        if (prop == Props.PropTextOverflow()) {
+            return 11;
         }
         return -1;
     }

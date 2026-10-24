@@ -551,6 +551,24 @@ pub(crate) fn su_extra_default(v: &mut Vec<u8>, field: i32) -> i32 {
     if n == 0 {
         return 1;
     }
+    if field == 11 {
+        if n != 4 {
+            return 0;
+        }
+        if (((v)[(0) as usize] as i32) | 32) != 99 {
+            return 0;
+        }
+        if (((v)[(1) as usize] as i32) | 32) != 108 {
+            return 0;
+        }
+        if (((v)[(2) as usize] as i32) | 32) != 105 {
+            return 0;
+        }
+        if (((v)[(3) as usize] as i32) | 32) != 112 {
+            return 0;
+        }
+        return 1;
+    }
     if field == 3 {
         if n != 4 {
             return 0;

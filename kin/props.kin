@@ -1193,3 +1193,4 @@
 (defn ^:pub ^I32 prop-font-variant [] (return 205))
 (defn ^:pub ^I32 prop-font-size-adjust [] (return 198))
 (defn ^:pub ^I32 prop-font-language-override [] (return 194))
+(defn ^:pub ^I32 prop-text-overflow [] (return 455))

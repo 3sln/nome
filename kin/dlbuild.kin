@@ -21,7 +21,8 @@
 ;; division the box model and the adjoining facts already use: the host reads the
 ;; declarations, kin does the arithmetic.
 (ns nome.dlbuild
-  (:require [nome.shape :refer [sh-synthesis-size]]
+  (:require [nome.ellipsis :refer [el-magic]]
+            [nome.shape :refer [sh-synthesis-size]]
             [nome.borderimage :refer [be-find be-paint be-paint-sized be-used]]
             [nome.lang :refer [I32 I64 Cells i64 i32 new-cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
@@ -30,6 +31,7 @@
                                       dl-put-image dl-put-tile dl-put-group
                                       dl-put-ungroup dl-put-clip
                                       dl-put-unclip dl-put-owner]]
+            [nome.overflowpaint :refer [ov-start ov-cell ov-pick ov-next]]
             [nome.imagemeta :refer [im-clip-magic im-prefix im-find]]
             [nome.tagged :refer [st-enabled]]
             [nome.paint :refer [pa-steps pa-box-at pa-phase-at pa-bg-color
@@ -744,7 +746,13 @@
           ^I32 colour (tx-colour texts box) ^I32 metadata-at (tx-cell texts box 10 0)
           ^:mut ^I32 at (tx-runs-at texts box)
           ^:mut ^I32 li 0
-          ^:mut ^I32 wrote 0]
+          ^:mut ^I32 wrote 0
+          ^I32 paint-record (- (tx-cell texts box 9 0) 1) ^:mut ^I32 text-clip 0]
+      (if (and (>= paint-record 0) (< (+ paint-record 9) (cells-len runs)))
+        (if (== (cells-at runs paint-record) (el-magic))
+          (do (db-rect quad (+ x (cells-at runs (+ paint-record 7))) -134217728
+                             (- (cells-at runs (+ paint-record 8)) (cells-at runs (+ paint-record 7))) 268435455)
+              (dl-put-clip tape (ra-nonzero) quad) (set text-clip 1))))
       (if (< at 0)
         (return 0))
       (comment "UNDERLINE AND OVERLINE BENEATH THE GLYPHS AND LINE-THROUGH")
@@ -786,6 +794,15 @@
             (set li (+ li 1)))))
       (set wrote (+ wrote (db-strokes texts runs windows p box x y
                                       (dk-through) quad tape)))
+      (if (== text-clip 1)
+        (do (if (and (>= (cells-at runs (+ paint-record 1)) 0) (== (cells-at runs (+ paint-record 9)) 0))
+              (let [^Cells marker-text (new-cells)]
+                (cells-push marker-text 8230)
+                (dl-put-text-glyph tape (cells-at runs (+ paint-record 2)) (cells-at runs (+ paint-record 3))
+                                   (cells-at runs (+ paint-record 4)) (cells-at runs (+ paint-record 1))
+                                   (+ x (cells-at runs (+ paint-record 5))) (+ y (cells-at runs (+ paint-record 6))) marker-text)
+                (set wrote (+ wrote 1))))
+            (dl-put-unclip tape)))
       (return wrote))))
 
 (defn ^I32 db-byte [^I32 v]
@@ -1762,6 +1779,73 @@
             (set side (+ side 1))))))
   (return 0))
 
+(defn ^I32 db-overflow-shape [^Cells images ^I32 start ^Cells placed ^Cells frags
+                              ^Cells radii ^Cells colours ^Cells borders ^I32 box ^I32 flags ^I32 q
+                              ^:mut ^Cells path ^:mut ^Cells quad ^:mut ^Cells tape]
+  (let [^I32 f (rd-fp-at placed q (rd-fp-frag)) ^I32 mode (fr-at frags f (ff-mode))
+        ^I32 ax (rd-fp-at placed q (rd-fp-inline)) ^I32 ay (rd-fp-at placed q (rd-fp-block))
+        ^I32 aw (gm-width (fr-at frags f (ff-inline-size)) (fr-at frags f (ff-block-size)) mode)
+        ^I32 ah (gm-height (fr-at frags f (ff-inline-size)) (fr-at frags f (ff-block-size)) mode)
+        ^I32 head (ov-cell images start box 3) ^I32 next (ov-next images start q)
+        ^I32 clone (ov-cell images start box 2)
+        ^:mut ^I32 top (bs-width borders box (bd-top)) ^:mut ^I32 right (bs-width borders box (bd-right))
+        ^:mut ^I32 bottom (bs-width borders box (bd-bottom)) ^:mut ^I32 left (bs-width borders box (bd-left))
+        ^:mut ^I32 joined 0 ^:mut ^I32 offset 0 ^:mut ^I32 walk head ^:mut ^I32 reached 0
+        ^:mut ^I32 wrote 1]
+    (if (>= (fr-at frags f (ff-border)) 0)
+      (do (set top (fr-at frags f (ff-border))) (set right (fr-at frags f (+ (ff-border) 1)))
+          (set bottom (fr-at frags f (+ (ff-border) 2))) (set left (fr-at frags f (+ (ff-border) 3)))))
+    (if (== clone 0)
+      (do (while (>= walk 0)
+            (let [^I32 wf (rd-fp-at placed walk (rd-fp-frag)) ^I32 size (fr-at frags wf (ff-block-size))]
+              (if (== walk q) (set reached 1))
+              (if (== reached 0) (set offset (+ offset size)))
+              (set joined (+ joined size)) (set walk (ov-next images start walk))))
+          (if (!= head q)
+            (do (if (== mode (wm-horizontal-tb)) (set top 0))
+                (if (== mode (wm-vertical-rl)) (set right 0))
+                (if (and (!= mode (wm-horizontal-tb)) (!= mode (wm-vertical-rl))) (set left 0))))
+          (if (>= next 0)
+            (do (if (== mode (wm-horizontal-tb)) (set bottom 0))
+                (if (== mode (wm-vertical-rl)) (set left 0))
+                (if (and (!= mode (wm-horizontal-tb)) (!= mode (wm-vertical-rl))) (set right 0))))))
+    (let [^:mut ^I32 cx (+ ax left) ^:mut ^I32 cy (+ ay top)
+          ^:mut ^I32 cw (- (- aw left) right) ^:mut ^I32 ch (- (- ah top) bottom)]
+      (if (== flags 1) (do (set cy -134217728) (set ch 268435455)))
+      (if (== flags 2) (do (set cx -134217728) (set cw 268435455)))
+      (if (< cw 0) (set cw 0)) (if (< ch 0) (set ch 0))
+      (db-rect path cx cy cw ch) (dl-put-clip tape (ra-nonzero) path))
+    ;; A sliced rounded box uses its unbroken outline, intersected with this
+    ;; fragment. This preserves curves that extend across the break itself.
+    (if (== flags 3)
+      (let [^:mut ^I32 jx ax ^:mut ^I32 jy ay ^:mut ^I32 jw aw ^:mut ^I32 jh ah]
+        (if (== clone 0)
+          (if (== mode (wm-horizontal-tb)) (do (set jy (- ay offset)) (set jh joined))
+            (do (set jw joined)
+                (if (== mode (wm-vertical-rl)) (set jx (- ax (- (- joined offset) aw)))
+                    (set jx (- ax offset))))))
+        (if (== (db-outline radii colours borders box (cp-padding) jx jy jw jh path quad) 1)
+          (do (dl-put-clip tape (ra-nonzero) path) (set wrote (+ wrote 1))))))
+    (return wrote)))
+
+(defn ^I32 db-overflow [^Cells images ^I32 start ^Cells placed ^Cells frags
+                        ^Cells radii ^Cells colours ^Cells borders ^I32 box ^I32 phase ^I32 p
+                        ^:mut ^Cells path ^:mut ^Cells quad ^:mut ^Cells tape]
+  (if (< start 0) (return 0))
+  (if (or (== phase (pa-group-begin)) (== phase (pa-group-end))) (return 0))
+  (let [^:mut ^I32 ancestor box ^:mut ^I32 count 0 ^:mut ^I32 depth 0]
+    (if (!= phase (pa-content)) (set ancestor (ov-cell images start box 4)))
+    (while (and (>= ancestor 0) (< depth (cells-at images start)))
+      (let [^I32 flags (ov-cell images start ancestor 1)]
+        (if (> flags 0)
+          (let [^I32 q (ov-pick images start placed frags ancestor p)]
+            (if (< q 0)
+              (do (db-rect path 0 0 0 0) (dl-put-clip tape (ra-nonzero) path) (set count (+ count 1)))
+              (let [^I32 pushed (db-overflow-shape images start placed frags radii colours borders ancestor flags q path quad tape)]
+                (set count (+ count pushed))))))
+        (set ancestor (ov-cell images start ancestor 4)) (set depth (+ depth 1))))
+    (return count)))
+
 (defn ^I32 db-page-draw [^Cells order ^Cells placed ^Cells windows
                              ^Cells frags
                              ^:mut ^Cells colours ^Cells borders ^Cells radii
@@ -1798,6 +1882,7 @@
   (let [^:mut ^I32 tagged (st-enabled)
         ^I32 shi (db-ix-hi ix page)
         ^:mut ^I32 si (db-ix-lo ix page)
+        ^I32 overflow-start (ov-start images)
         ^:mut ^I32 wrote 0 ^I32 clip-start (im-prefix images (im-clip-magic))]
     (if (> (cells-len ix) 0)
       (if (== (cells-at ix (- (cells-len ix) 1)) (db-owned-marker)) (set tagged 1)))
@@ -1819,7 +1904,8 @@
                         ^:mut ^I32 h (gm-height isize bsize fmode)
                         ^I32 strip (fr-at frags f (ff-strip-size))
                         ^I32 offset (fr-at frags f (ff-strip-offset))
-                        ^:mut ^I32 sliced 0]
+                        ^:mut ^I32 sliced 0
+                        ^I32 overflow-clips (db-overflow images overflow-start placed frags radii colours borders box phase p path quad tape)]
                     ;; Break3 5.4: decorate the hypothetical unbroken strip,
                     ;; then intersect the individual visual fragment. Clone
                     ;; fragments have no strip and use their own rounded box.
@@ -1901,7 +1987,10 @@
                                 (set wrote (+ wrote g))))
                             (if (>= clip 0) (dl-put-unclip tape))
                             (if (== tagged 1) (dl-put-owner tape -1))))))
-                    (if (== sliced 1) (do (dl-put-unclip tape) (set wrote (+ wrote 2)))))
+                    (if (== sliced 1) (do (dl-put-unclip tape) (set wrote (+ wrote 2))))
+                    (let [^:mut ^I32 popped 0]
+                      (while (< popped overflow-clips)
+                        (do (dl-put-unclip tape) (set popped (+ popped 1))))))
                       (comment "A GROUP IS OPENED AND CLOSED ONCE A PAGE, at")
                       (comment "its first placement, so its opacity is")
                       (comment "applied once.")

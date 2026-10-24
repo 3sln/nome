@@ -1,0 +1,17 @@
+{
+  "inputs": 765,
+  "tracked_html": 458,
+  "smalldocs": 200,
+  "svg_title_variants": 100,
+  "books": 7,
+  "comparisons": 3060,
+  "byte_identical_inputs": 761,
+  "changed": [
+    "test/background/css-images-3.html",
+    "test/flex/css-flexbox-1.html",
+    "test/driver/render/doc.html",
+    "test/gradient/css-images-4.html"
+  ],
+  "host_differences": 0,
+  "implementation_sha256": "20f17070179422c07fc7587db4c719f13548eecc6b53a7825fa26409612fd832"
+}

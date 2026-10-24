@@ -1,0 +1,66 @@
+    HTML overflow: hidden clips descendant padding box
+      want "[0:[rect:128,128,7040,1920]]"
+      got  "[0:[]]"
+    HTML overflow: clip clips descendant padding box
+      want "[0:[rect:128,128,7040,1920]]"
+      got  "[0:[]]"
+    HTML overflow: scroll clips descendant padding box
+      want "[0:[rect:128,128,7040,1920]]"
+      got  "[0:[]]"
+    HTML overflow: auto clips descendant padding box
+      want "[0:[rect:128,128,7040,1920]]"
+      got  "[0:[]]"
+    HTML overflow: rounded padding edge
+      want "[0:[round:128,128,7040,1920]]"
+      got  "[0:[]]"
+    HTML overflow: percentage rounded edge
+      want "[0:[round:128,128,7040,1920]]"
+      got  "[0:[]]"
+    HTML overflow: clip only x
+      want "[0:[rect:128,-134217728,7040,268435455]]"
+      got  "[0:[]]"
+    HTML overflow: clip only y
+      want "[0:[rect:-134217728,128,268435455,1920]]"
+      got  "[0:[]]"
+    HTML overflow: visible computes to auto beside hidden
+      want "[0:[rect:128,128,7040,1920]]"
+      got  "[0:[]]"
+    HTML overflow: clip computes to hidden beside auto
+      want "[0:[rect:128,128,7040,1920]]"
+      got  "[0:[]]"
+    HTML overflow: absolute containing block
+      want "[0:[rect:128,128,7040,1920]]"
+      got  "[0:[]]"
+    HTML overflow: relative child stays clipped
+      want "[0:[rect:128,128,7040,1920]]"
+      got  "[0:[]]"
+    HTML overflow: nested clips intersect
+      want "[0:[rect:448,448,5120,960 rect:128,128,7040,1920]]"
+      got  "[0:[]]"
+    HTML overflow text: ellipsis glyph count
+      want "3"
+      got  "4"
+    HTML overflow text: ellipsis marker glyph
+      want "2031"
+      got  "36"
+    HTML overflow text: clip keyword ellipsis glyph count
+      want "3"
+      got  "4"
+    HTML overflow text: clip keyword ellipsis marker glyph
+      want "2031"
+      got  "36"
+    HTML overflow text: scroll ellipsis glyph count
+      want "3"
+      got  "4"
+    HTML overflow text: scroll ellipsis marker glyph
+      want "2031"
+      got  "36"
+    HTML overflow text: auto ellipsis glyph count
+      want "3"
+      got  "4"
+    HTML overflow text: auto ellipsis marker glyph
+      want "2031"
+      got  "36"
+  engine: 8 of 29 (27.6%)
+exit status 1
+Error while executing task: engine

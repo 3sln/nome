@@ -1,0 +1,29 @@
+#!/usr/bin/env python3
+"""Explain every changed baseline PDF: layout/paint tape is identical after removing clips."""
+from pathlib import Path
+import argparse,subprocess,json,tempfile,shutil,os
+repo=Path(__file__).resolve().parents[2]
+p=argparse.ArgumentParser(description=__doc__);p.add_argument('--before',type=Path,required=True);p.add_argument('--after',type=Path,required=True);p.add_argument('--inventory',type=Path,required=True);p.add_argument('--output',type=Path,required=True);a=p.parse_args()
+summary=json.loads(a.inventory.read_text());names=summary['changed'];results={};env=dict(os.environ,GOCACHE=str(repo/'.cache/go-build'),GOFLAGS='-trimpath')
+go=r'''package main
+import("crypto/sha256";"encoding/hex";"encoding/json";"fmt";"os";"path/filepath";"strings";"nome/displaylist";"nome/port";"nome/resources";"nome/wm";api "nome/nome")
+func main(){root,path:=os.Args[1],os.Args[2];source,e:=os.ReadFile(path);if e!=nil{panic(e)};cfg:=api.NewConfig();base:="https://example.org/d/";cfg.BaseURL=base;cfg.ViewportWidth=800*64;cfg.ViewportHeight=600*64
+cfg.Resolver("https",func(u string)resources.Outcome{rel,ok:=strings.CutPrefix(u,base);if !ok||strings.Contains(rel,".."){return resources.Outcome{Kind:resources.Absent}};b,e:=os.ReadFile(filepath.Join(root,rel));if e!=nil{return resources.Outcome{Kind:resources.Absent}};return resources.Outcome{Kind:resources.Found,Bytes:b}})
+g:=api.New(cfg);d:=g.Expand(string(source));d.Resolve(g);pr:=g.Project(d,api.Medium{Inline:40800,FirstRoom:52800,NextRoom:52800,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()});full,norm:=sha256.New(),sha256.New();clips:=0
+for page:=int32(0);page<pr.Pages();page++{fmt.Fprintf(full,"P%d:",page);fmt.Fprintf(norm,"P%d:",page);t:=port.NewCells();pr.DisplayList(g,d,page,t)
+for at:=int32(0);at<port.CellsLen(t);at=displaylist.DlNext(t,at){op:=displaylist.DlOp(t,at);clip:=op==displaylist.DlClipPush()||op==displaylist.DlClipPop();if op==displaylist.DlClipPush(){clips++};for k:=at;k<displaylist.DlNext(t,at);k++{fmt.Fprintf(full,"%d ",port.CellsAt(t,k));if !clip{fmt.Fprintf(norm,"%d ",port.CellsAt(t,k))}}}}
+json.NewEncoder(os.Stdout).Encode(map[string]interface{}{"pages":pr.Pages(),"full_sha256":hex.EncodeToString(full.Sum(nil)),"without_clips_sha256":hex.EncodeToString(norm.Sum(nil)),"clip_pushes":clips})}
+'''
+with tempfile.TemporaryDirectory(prefix='nome-overflow-changed-') as tmp:
+ work=Path(tmp);bins={}
+ for side,drivers in [('before',a.before),('after',a.after)]:
+  directory=work/side;shutil.copytree(drivers/'build/go',directory);(directory/'main.go').write_text(go);binary=work/(side+'-tape');subprocess.run(['go','build','-o',binary,'.'],cwd=directory,env=env,check=True,timeout=180);bins[side]=binary
+ for name in names:
+  assert shutil.disk_usage(repo).free>=10*1024**3,'STOP disk floor'
+  rows={}
+  for side,binary in bins.items():rows[side]=json.loads(subprocess.check_output([binary,repo/'test',repo/name],env=env,timeout=180))
+  assert rows['before']['pages']==rows['after']['pages'],(name,rows)
+  assert rows['before']['without_clips_sha256']==rows['after']['without_clips_sha256'],(name,rows)
+  assert rows['after']['clip_pushes']>rows['before']['clip_pushes'],(name,rows)
+  results[name]=rows;print(name,'only added clipping; other paint/layout identical',flush=True)
+ a.output.write_text(json.dumps(results,indent=2)+'\n')

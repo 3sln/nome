@@ -6,11 +6,13 @@ use crate::nome::border::*;
 use crate::nome::borderimage::*;
 use crate::nome::clip::*;
 use crate::nome::displaylist::*;
+use crate::nome::ellipsis::*;
 use crate::nome::fragment::*;
 use crate::nome::geom::*;
 use crate::nome::imagemeta::*;
 use crate::nome::lu::*;
 use crate::nome::objectfit::*;
+use crate::nome::overflowpaint::*;
 use crate::nome::paint::*;
 use crate::nome::radius::*;
 use crate::nome::raster::*;
@@ -693,6 +695,15 @@ pub(crate) fn db_glyphs(texts: &mut crate::port::Cells, runs: &mut crate::port::
     let mut at: i32 = tx_runs_at(texts, r#box);
     let mut li: i32 = 0;
     let mut wrote: i32 = 0;
+    let paint_record: i32 = tx_cell(texts, r#box, 9, 0) - 1;
+    let mut text_clip: i32 = 0;
+    if (paint_record >= 0) && ((paint_record + 9) < crate::port::cells_len(runs)) {
+        if crate::port::cells_at(runs, paint_record) == el_magic() {
+            db_rect(quad, x + crate::port::cells_at(runs, paint_record + 7), -134217728, crate::port::cells_at(runs, paint_record + 8) - crate::port::cells_at(runs, paint_record + 7), 268435455);
+            dl_put_clip(tape, ra_nonzero(), quad);
+            text_clip = 1;
+        }
+    }
     if at < 0 {
         return 0;
     }
@@ -740,6 +751,15 @@ pub(crate) fn db_glyphs(texts: &mut crate::port::Cells, runs: &mut crate::port::
         }
     }
     wrote += db_strokes(texts, runs, windows, p, r#box, x, y, dk_through(), quad, tape);
+    if text_clip == 1 {
+        if (crate::port::cells_at(runs, paint_record + 1) >= 0) && (crate::port::cells_at(runs, paint_record + 9) == 0) {
+            let marker_text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            crate::port::cells_push(marker_text, 8230);
+            dl_put_text_glyph(tape, crate::port::cells_at(runs, paint_record + 2), crate::port::cells_at(runs, paint_record + 3), crate::port::cells_at(runs, paint_record + 4), crate::port::cells_at(runs, paint_record + 1), x + crate::port::cells_at(runs, paint_record + 5), y + crate::port::cells_at(runs, paint_record + 6), marker_text);
+            wrote += 1;
+        }
+        dl_put_unclip(tape);
+    }
     return wrote;
 }
 pub(crate) fn db_byte(v: i32) -> i32 {
@@ -1827,6 +1847,143 @@ pub(crate) fn db_fragment_padding(frags: &mut crate::port::Cells, f: i32, r#box:
     }
     return 0;
 }
+pub(crate) fn db_overflow_shape(images: &mut crate::port::Cells, start: i32, placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, radii: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, r#box: i32, flags: i32, q: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
+    let f: i32 = rd_fp_at(placed, q, rd_fp_frag());
+    let mode: i32 = fr_at(frags, f, ff_mode());
+    let ax: i32 = rd_fp_at(placed, q, rd_fp_inline());
+    let ay: i32 = rd_fp_at(placed, q, rd_fp_block());
+    let aw: i32 = gm_width(fr_at(frags, f, ff_inline_size()), fr_at(frags, f, ff_block_size()), mode);
+    let ah: i32 = gm_height(fr_at(frags, f, ff_inline_size()), fr_at(frags, f, ff_block_size()), mode);
+    let head: i32 = ov_cell(images, start, r#box, 3);
+    let next: i32 = ov_next(images, start, q);
+    let clone: i32 = ov_cell(images, start, r#box, 2);
+    let mut top: i32 = bs_width(borders, r#box, bd_top());
+    let mut right: i32 = bs_width(borders, r#box, bd_right());
+    let mut bottom: i32 = bs_width(borders, r#box, bd_bottom());
+    let mut left: i32 = bs_width(borders, r#box, bd_left());
+    let mut joined: i32 = 0;
+    let mut offset: i32 = 0;
+    let mut walk: i32 = head;
+    let mut reached: i32 = 0;
+    let mut wrote: i32 = 1;
+    if fr_at(frags, f, ff_border()) >= 0 {
+        top = fr_at(frags, f, ff_border());
+        right = fr_at(frags, f, ff_border() + 1);
+        bottom = fr_at(frags, f, ff_border() + 2);
+        left = fr_at(frags, f, ff_border() + 3);
+    }
+    if clone == 0 {
+        while walk >= 0 {
+            let wf: i32 = rd_fp_at(placed, walk, rd_fp_frag());
+            let size: i32 = fr_at(frags, wf, ff_block_size());
+            if walk == q {
+                reached = 1;
+            }
+            if reached == 0 {
+                offset += size;
+            }
+            joined += size;
+            walk = ov_next(images, start, walk);
+        }
+        if head != q {
+            if mode == wm_horizontal_tb() {
+                top = 0;
+            }
+            if mode == wm_vertical_rl() {
+                right = 0;
+            }
+            if (mode != wm_horizontal_tb()) && (mode != wm_vertical_rl()) {
+                left = 0;
+            }
+        }
+        if next >= 0 {
+            if mode == wm_horizontal_tb() {
+                bottom = 0;
+            }
+            if mode == wm_vertical_rl() {
+                left = 0;
+            }
+            if (mode != wm_horizontal_tb()) && (mode != wm_vertical_rl()) {
+                right = 0;
+            }
+        }
+    }
+    let mut cx: i32 = ax + left;
+    let mut cy: i32 = ay + top;
+    let mut cw: i32 = (aw - left) - right;
+    let mut ch: i32 = (ah - top) - bottom;
+    if flags == 1 {
+        cy = -134217728;
+        ch = 268435455;
+    }
+    if flags == 2 {
+        cx = -134217728;
+        cw = 268435455;
+    }
+    if cw < 0 {
+        cw = 0;
+    }
+    if ch < 0 {
+        ch = 0;
+    }
+    db_rect(path, cx, cy, cw, ch);
+    dl_put_clip(tape, ra_nonzero(), path);
+    if flags == 3 {
+        let mut jx: i32 = ax;
+        let mut jy: i32 = ay;
+        let mut jw: i32 = aw;
+        let mut jh: i32 = ah;
+        if clone == 0 {
+            if mode == wm_horizontal_tb() {
+                jy = ay - offset;
+                jh = joined;
+            } else {
+                jw = joined;
+                if mode == wm_vertical_rl() {
+                    jx = ax - ((joined - offset) - aw);
+                } else {
+                    jx = ax - offset;
+                }
+            }
+        }
+        if db_outline(radii, colours, borders, r#box, cp_padding(), jx, jy, jw, jh, path, quad) == 1 {
+            dl_put_clip(tape, ra_nonzero(), path);
+            wrote += 1;
+        }
+    }
+    return wrote;
+}
+pub(crate) fn db_overflow(images: &mut crate::port::Cells, start: i32, placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, radii: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, r#box: i32, phase: i32, p: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
+    if start < 0 {
+        return 0;
+    }
+    if (phase == pa_group_begin()) || (phase == pa_group_end()) {
+        return 0;
+    }
+    let mut ancestor: i32 = r#box;
+    let mut count: i32 = 0;
+    let mut depth: i32 = 0;
+    if phase != pa_content() {
+        ancestor = ov_cell(images, start, r#box, 4);
+    }
+    while (ancestor >= 0) && (depth < crate::port::cells_at(images, start)) {
+        let flags: i32 = ov_cell(images, start, ancestor, 1);
+        if flags > 0 {
+            let q: i32 = ov_pick(images, start, placed, frags, ancestor, p);
+            if q < 0 {
+                db_rect(path, 0, 0, 0, 0);
+                dl_put_clip(tape, ra_nonzero(), path);
+                count += 1;
+            } else {
+                let pushed: i32 = db_overflow_shape(images, start, placed, frags, radii, colours, borders, ancestor, flags, q, path, quad, tape);
+                count += pushed;
+            }
+        }
+        ancestor = ov_cell(images, start, ancestor, 4);
+        depth += 1;
+    }
+    return count;
+}
 pub(crate) fn db_page_draw(order: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, mut colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, images: &mut crate::port::Cells, lattice: &mut crate::port::Cells, page: i32, mode: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells, ix: &mut crate::port::Cells, resolved: i32) -> i32 {
     // One page's display list, in PAINT ORDER. Answers how many
     // commands it wrote.
@@ -1856,6 +2013,7 @@ pub(crate) fn db_page_draw(order: &mut crate::port::Cells, placed: &mut crate::p
     let mut tagged: i32 = st_enabled();
     let shi: i32 = db_ix_hi(ix, page);
     let mut si: i32 = db_ix_lo(ix, page);
+    let overflow_start: i32 = ov_start(images);
     let mut wrote: i32 = 0;
     let clip_start: i32 = im_prefix(images, im_clip_magic());
     if crate::port::cells_len(ix) > 0 {
@@ -1882,6 +2040,7 @@ pub(crate) fn db_page_draw(order: &mut crate::port::Cells, placed: &mut crate::p
                 let strip: i32 = fr_at(frags, f, ff_strip_size());
                 let offset: i32 = fr_at(frags, f, ff_strip_offset());
                 let mut sliced: i32 = 0;
+                let overflow_clips: i32 = db_overflow(images, overflow_start, placed, frags, radii, colours, borders, r#box, phase, p, path, quad, tape);
                 if (phase == pa_bg_color()) || ((phase == pa_bg_image()) || (phase == pa_border())) {
                     if (strip > isize) && ((phase != pa_border()) || (be_find(lattice, r#box) < 0)) {
                         db_rect(path, x, y, w, h);
@@ -1986,6 +2145,11 @@ pub(crate) fn db_page_draw(order: &mut crate::port::Cells, placed: &mut crate::p
                 if sliced == 1 {
                     dl_put_unclip(tape);
                     wrote += 2;
+                }
+                let mut popped: i32 = 0;
+                while popped < overflow_clips {
+                    dl_put_unclip(tape);
+                    popped += 1;
                 }
                 // A GROUP IS OPENED AND CLOSED ONCE A PAGE, at
                 // its first placement, so its opacity is

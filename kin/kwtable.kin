@@ -88,7 +88,8 @@
          [overflow-wrap "normal" "break-word" "anywhere"]
          [line-break "auto" "loose" "normal" "strict" "anywhere"]
          [cjk "ja" "zh"]
-         [font-controls "normal" "on" "off" "auto" "none" "common-ligatures" "no-common-ligatures" "discretionary-ligatures" "no-discretionary-ligatures" "historical-ligatures" "no-historical-ligatures" "contextual" "no-contextual" "lining-nums" "oldstyle-nums" "proportional-nums" "tabular-nums" "diagonal-fractions" "stacked-fractions" "ordinal" "slashed-zero" "small-caps" "all-small-caps" "petite-caps" "all-petite-caps" "unicase" "titling-caps" "sub" "super" "jis78" "jis83" "jis90" "jis04" "simplified" "traditional" "full-width" "proportional-width" "ruby" "historical-forms"]]
+         [font-controls "normal" "on" "off" "auto" "none" "common-ligatures" "no-common-ligatures" "discretionary-ligatures" "no-discretionary-ligatures" "historical-ligatures" "no-historical-ligatures" "contextual" "no-contextual" "lining-nums" "oldstyle-nums" "proportional-nums" "tabular-nums" "diagonal-fractions" "stacked-fractions" "ordinal" "slashed-zero" "small-caps" "all-small-caps" "petite-caps" "all-petite-caps" "unicase" "titling-caps" "sub" "super" "jis78" "jis83" "jis90" "jis04" "simplified" "traditional" "full-width" "proportional-width" "ruby" "historical-forms"]
+         [text-overflow "clip" "ellipsis"]]
   :accessors {^I32 kw-words-at [^I32 rt ^I32 i]})
 
 (defn ^:pub ^I32 kwt-white-space-collapse [] (return 0))
@@ -304,3 +305,5 @@
 (defn ^:pub ^I32 kwt-cjk [] (return 51))
 
 (defn ^:pub ^I32 kwt-font-controls [] (return 52))
+
+(defn ^:pub ^I32 kwt-text-overflow [] (return 53))

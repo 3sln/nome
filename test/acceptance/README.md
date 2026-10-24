@@ -123,3 +123,14 @@ render remains recorded; an independently positioned flex source supplies
 Chrome156 reference pixels, including two RGB regions. All 47 earlier primary
 and six manual reference records are preserved. See
 `docs/research/leaders.md` and `data/d1165/reference.json`.
+
+D1172 adds `report-clipped-dispatch`: cropped dispatch cards with hidden/clip/
+auto overflow, rounded corners, positioned bars and single-line ellipsis.
+Its Chrome156 record is additive; all 56 earlier primary records, contracts
+and thresholds remain unchanged. `overflowinput/` retains independent
+computed-style/RGB probes and rounded two-page slice/clone fixtures.
+`bb overflow-proof --drivers DIR --output FILE` requires four identical,
+qpdf-valid vector PDFs for each input, spec-derived interior/exterior RGB
+samples on every fragment page, and matching Chrome printed word origins.
+See [overflow evidence](../../docs/research/css-overflow.md) for original
+failures, negative controls, measurements and recorded remaining work.

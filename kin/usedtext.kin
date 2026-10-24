@@ -30,7 +30,7 @@
   (:require [nome.paintcolor :refer [pc-parse]]
             [nome.lang :refer [I32 I64 Blob Cells i64]]
             [nome.port :refer [cells-at cells-len cells-drop blob-u8]]
-            [nome.props :refer [prop-font-kerning prop-font-variant-numeric prop-font-variant-ligatures prop-font-variant-caps prop-font-variant-position prop-font-feature-settings prop-font-variant-east-asian prop-font-variant-alternates prop-word-break prop-overflow-wrap prop-line-break
+            [nome.props :refer [prop-text-overflow prop-font-kerning prop-font-variant-numeric prop-font-variant-ligatures prop-font-variant-caps prop-font-variant-position prop-font-feature-settings prop-font-variant-east-asian prop-font-variant-alternates prop-word-break prop-overflow-wrap prop-line-break
                                 prop-border-collapse prop-border-spacing prop-table-layout prop-empty-cells
                                 prop-white-space-collapse prop-text-wrap-mode
                                 prop-text-align prop-direction prop-hyphens
@@ -322,7 +322,8 @@
 
 ;; Inherited optional text controls. Only declared properties pay for sparse
 ;; computed rows; absent rows decode to their initial values.
-(defn ^:pub ^I32 ut-extra-count [] (return 11))
+(defn ^:pub ^I32 us-text-overflow [] (return 144))
+(defn ^:pub ^I32 ut-extra-count [] (return 12))
 (defn ^:pub ^I32 ut-extra-prop [^I32 field]
   (if (== field 0) (return (prop-word-break)))
   (if (== field 1) (return (prop-overflow-wrap)))
@@ -334,7 +335,8 @@
   (if (== field 7) (return (prop-font-variant-position)))
   (if (== field 8) (return (prop-font-feature-settings)))
   (if (== field 9) (return (prop-font-variant-east-asian)))
-  (return (prop-font-variant-alternates)))
+  (if (== field 10) (return (prop-font-variant-alternates)))
+  (return (prop-text-overflow)))
 
 (defn ^:pub ^I32 ut-extra-field [^I32 prop]
   (if (== prop (prop-word-break)) (return 0))
@@ -348,6 +350,7 @@
   (if (== prop (prop-font-feature-settings)) (return 8))
   (if (== prop (prop-font-variant-east-asian)) (return 9))
   (if (== prop (prop-font-variant-alternates)) (return 10))
+  (if (== prop (prop-text-overflow)) (return 11))
   (return -1))
 
 (defn ^:pub ^I32 ut-slot-count [] (return 125))

@@ -1,0 +1,87 @@
+{
+  "schema": 1,
+  "mode": "verify",
+  "chrome": "Google Chrome 155.0.8059.85",
+  "raster": {
+    "dpi": 96,
+    "tile": 4,
+    "max_mae": 0.012,
+    "max_ink_diff": 0.15,
+    "max_size_delta_px": 1
+  },
+  "passed": 0,
+  "failed": 1,
+  "results": [
+    {
+      "id": "report-clipped-dispatch",
+      "oracle_gap": null,
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.15,
+        "max_size_delta_px": 1
+      },
+      "failures": [
+        "text",
+        "region colour/ink"
+      ],
+      "per_page": [
+        {
+          "mae": 0.007223256206820221,
+          "ink_diff": 0.11772894772758291
+        }
+      ],
+      "text_diff": 0.13793103448275867,
+      "text_edits": [
+        {
+          "kind": "replace",
+          "nome_at": 3,
+          "chrome_at": 3,
+          "nome": [
+            "distribution",
+            "center"
+          ],
+          "chrome": [
+            "distribution\u2026"
+          ]
+        },
+        {
+          "kind": "replace",
+          "nome_at": 11,
+          "chrome_at": 10,
+          "nome": [
+            "distribution",
+            "center"
+          ],
+          "chrome": [
+            "distribution\u2026"
+          ]
+        },
+        {
+          "kind": "replace",
+          "nome_at": 20,
+          "chrome_at": 18,
+          "nome": [
+            "center"
+          ],
+          "chrome": [
+            "\u2026"
+          ]
+        }
+      ],
+      "regions": [
+        {
+          "mae": 0.6549019607843137,
+          "ink_diff": 1.0
+        },
+        {
+          "mae": 0.6549019607843137,
+          "ink_diff": 1.0
+        }
+      ]
+    }
+  ]
+}

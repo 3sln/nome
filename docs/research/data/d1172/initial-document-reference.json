@@ -1,0 +1,72 @@
+{
+  "pages": 1,
+  "rasters": [
+    {
+      "height": 1056,
+      "ink": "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",
+      "width": 816
+    }
+  ],
+  "regions": [
+    {
+      "height": 60,
+      "rgb": "eJztwTEBAAAAwqD+qWcND6AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAeDSQFhjT",
+      "spec": {
+        "dpi": 288,
+        "height": 20,
+        "max_ink_diff": 0.08,
+        "max_mae": 0.012,
+        "page": 1,
+        "width": 60,
+        "x": 596,
+        "y": 170
+      },
+      "width": 180
+    },
+    {
+      "height": 60,
+      "rgb": "eJztwTEBAAAAwqD+qWcND6AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAeDSQFhjT",
+      "spec": {
+        "dpi": 288,
+        "height": 20,
+        "max_ink_diff": 0.08,
+        "max_mae": 0.012,
+        "page": 1,
+        "width": 60,
+        "x": 596,
+        "y": 304
+      },
+      "width": 180
+    }
+  ],
+  "words": [
+    "Dispatch",
+    "cards",
+    "Northern",
+    "distribution\u2026",
+    "Route",
+    "1188",
+    "/",
+    "Priority",
+    "cargo",
+    "Southern",
+    "distribution\u2026",
+    "Route",
+    "4221",
+    "/",
+    "Standard",
+    "cargo",
+    "Western",
+    "distribution",
+    "\u2026",
+    "Route",
+    "8114",
+    "/",
+    "Return",
+    "cargo",
+    "Prepared",
+    "by",
+    "Dispatch",
+    "Office."
+  ]
+}

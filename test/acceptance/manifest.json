@@ -2213,6 +2213,49 @@
       "identity": true,
       "nome_pages": 1,
       "page_footer": false
+    },
+    {
+      "id": "report-clipped-dispatch",
+      "title": "Dispatch cards with overflow clipping and ellipsis",
+      "category": "report",
+      "features": [
+        "overflow:hidden",
+        "overflow:clip",
+        "overflow:auto",
+        "border-radius",
+        "positioned overflow clipping",
+        "text-overflow:ellipsis"
+      ],
+      "required_text": [
+        "Dispatch cards",
+        "Route 1188",
+        "Prepared by Dispatch Office."
+      ],
+      "identity": true,
+      "nome_pages": 1,
+      "page_footer": false,
+      "regions": [
+        {
+          "page": 1,
+          "x": 600,
+          "y": 170,
+          "width": 50,
+          "height": 20,
+          "dpi": 288,
+          "max_mae": 0.012,
+          "max_ink_diff": 0.08
+        },
+        {
+          "page": 1,
+          "x": 600,
+          "y": 304,
+          "width": 50,
+          "height": 20,
+          "dpi": 288,
+          "max_mae": 0.012,
+          "max_ink_diff": 0.08
+        }
+      ]
     }
   ],
   "oracle_gaps": {

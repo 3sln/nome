@@ -6,12 +6,14 @@ use crate::nome::bidi::*;
 use crate::nome::blocklayout::*;
 use crate::nome::boxtree::*;
 use crate::nome::casemap::*;
+use crate::nome::cmap::*;
 use crate::nome::cssbreak::*;
 use crate::nome::cssshape::*;
 use crate::nome::display::*;
 use crate::nome::displaylist::*;
 use crate::nome::dlbuild::*;
 use crate::nome::dom::*;
+use crate::nome::ellipsis::*;
 use crate::nome::fontfeatures::*;
 use crate::nome::fragment::*;
 use crate::nome::inlineflow::*;
@@ -27,6 +29,7 @@ use crate::nome::markerlayout::*;
 use crate::nome::mathdata::*;
 use crate::nome::mathpass::*;
 use crate::nome::metrics::*;
+use crate::nome::overflowpaint::*;
 use crate::nome::paintfill::*;
 use crate::nome::para::*;
 use crate::nome::round::*;
@@ -924,7 +927,7 @@ pub fn tp_line_baseline(lbase: &mut crate::port::Cells, lbat: &mut crate::port::
     }
     return crate::port::cells_at(lbase, i);
 }
-pub fn tp_para_runs(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, faces: &[&[u8]], memo: &mut crate::port::Cells, cps: &mut crate::port::Cells, owner: &mut crate::port::Cells, buf: &mut crate::port::Cells, out: &mut crate::port::Cells, levels: &mut crate::port::Cells, lmetrics: &mut crate::port::Cells, mut lbs: &mut crate::port::Cells, model: &mut crate::port::Cells, b: i32, el: i32, root: i32, colour: i32, count: i32, bstart: &mut crate::port::Cells, bavail: &mut crate::port::Cells, cum: &mut crate::port::Cells, indent: i32, hflags: &mut crate::port::Cells, hglyph: i32, hyw: i32, pface: i32, bface: &mut crate::port::Cells, mut seen: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut wrote: &mut crate::port::Cells, feature_mode: i32) -> i32 {
+pub fn tp_para_runs(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, faces: &[&[u8]], memo: &mut crate::port::Cells, cps: &mut crate::port::Cells, owner: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, out: &mut crate::port::Cells, levels: &mut crate::port::Cells, lmetrics: &mut crate::port::Cells, mut lbs: &mut crate::port::Cells, model: &mut crate::port::Cells, b: i32, el: i32, root: i32, colour: i32, count: i32, bstart: &mut crate::port::Cells, bavail: &mut crate::port::Cells, cum: &mut crate::port::Cells, indent: i32, hflags: &mut crate::port::Cells, hglyph: i32, hyw: i32, pface: i32, bface: &mut crate::port::Cells, mut seen: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut wrote: &mut crate::port::Cells, feature_mode: i32) -> i32 {
     // THE GLYPH RUNS, ONE ROW PER TEXT BOX (D893): each row holds, per
     // line, only the glyphs whose characters that box owns, in VISUAL
     // order (bidi S3), positioned in the paragraph's border box from
@@ -968,6 +971,11 @@ pub fn tp_para_runs(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cel
     let lbat: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let lbw: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let lbv: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ellipsis_plan: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut ellipsis_once: i32 = 0;
+    let mut ellipsis_glyph: i32 = -1;
+    let mut ellipsis_x: i32 = 0;
+    let mut clip_text: i32 = 0;
     let mut li: i32 = 0;
     tp_line_table(out, owner, lmetrics, b, count, lbs, lheight, lbase, lbat, lbw, lbv);
     // EACH LINE'S TOP ONCE (D1098), `pa-line-top-of`'s sum of the
@@ -1011,6 +1019,33 @@ pub fn tp_para_runs(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cel
         }
     }
     crate::port::cells_push(vstart, crate::port::cells_len(visall));
+    if (count == 1) && (ut_writing_mode(t, rows, el) == wm_horizontal_tb()) {
+        let overflow: i32 = ov_flags(ov_axis(t, rows, el, us_overflow_x()), ov_axis(t, rows, el, us_overflow_y()));
+        if (overflow % 2) == 1 {
+            clip_text = 1;
+            if ut_word(t, rows, el, us_text_overflow(), kwt_text_overflow()) == 1 {
+                let font: i32 = glyph_for((faces)[(pface) as usize], 8230);
+                let mark_width: i32 = lu_scale(advance((faces)[(pface) as usize], font), size, units_per_em((faces)[(pface) as usize]));
+                let line_origin: i32 = x0 + pa_line_offset(cps, out, 0, align, rtl, crate::port::cells_at(bavail, 0), indent);
+                if el_plan(cps, buf, visall, line_origin, x0, x0 + crate::port::cells_at(bavail, 0), rtl, mark_width, ellipsis_plan) == 1 {
+                    ellipsis_glyph = font;
+                    ellipsis_x = crate::port::cells_at(ellipsis_plan, crate::port::cells_len(ellipsis_plan) - 1);
+                }
+            }
+        }
+    }
+    let mut hidden: i32 = 1;
+    let last_hidden: i32 = crate::port::cells_len(ellipsis_plan) - 1;
+    while hidden < last_hidden {
+        let hg: i32 = crate::port::cells_at(ellipsis_plan, hidden);
+        let cluster: i32 = sh_cluster_at(buf, hg);
+        if crate::port::cells_at(cps, cluster) == pa_object() {
+            let atomic: i32 = crate::port::cells_at(owner, cluster);
+            crate::port::cells_set(texts, (atomic * tx_stride()) + 9, el_hidden());
+            crate::port::cells_push(wrote, atomic);
+        }
+        hidden += 2;
+    }
     let mut k: i32 = 0;
     while k < crate::port::cells_len(owner) {
         let tb: i32 = crate::port::cells_at(owner, k);
@@ -1145,12 +1180,27 @@ pub fn tp_para_runs(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cel
                 crate::port::cells_set(texts, row + 6, b);
                 crate::port::cells_set(texts, row + 7, -1);
                 crate::port::cells_set(texts, row + 8, 0);
+                if clip_text == 1 {
+                    let eat: i32 = crate::port::cells_len(runs);
+                    let marker_y: i32 = y0 + tp_line_baseline(lbase, lbat, lbw, lbv, 0, b);
+                    crate::port::cells_set(texts, row + 9, eat + 1);
+                    crate::port::cells_push(runs, el_magic());
+                    crate::port::cells_push(runs, ellipsis_glyph);
+                    crate::port::cells_push(runs, pface);
+                    crate::port::cells_push(runs, size);
+                    crate::port::cells_push(runs, colour);
+                    crate::port::cells_push(runs, ellipsis_x);
+                    crate::port::cells_push(runs, marker_y);
+                    crate::port::cells_push(runs, x0);
+                    crate::port::cells_push(runs, x0 + crate::port::cells_at(bavail, 0));
+                    crate::port::cells_push(runs, ellipsis_once);
+                    ellipsis_once = 1;
+                }
                 if ks > 0 {
                     let sat: i32 = crate::port::cells_len(runs);
                     let mut c2: i32 = 0;
                     crate::port::cells_set(texts, row + 7, sat);
                     crate::port::cells_set(texts, row + 8, ks / dk_stride());
-                    crate::port::cells_set(texts, row + 9, 0);
                     while c2 < ks {
                         crate::port::cells_push(runs, crate::port::cells_at(strokes, c2));
                         c2 += 1;
@@ -1168,6 +1218,7 @@ pub fn tp_para_runs(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cel
         }
         k += 1;
     }
+    el_restore(ellipsis_plan, buf);
     return 0;
 }
 pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, faces: &[&[u8]], ff: &mut crate::port::Cells, fnm: &mut crate::port::Cells, ftx: &mut crate::port::Cells, cover: &mut crate::port::Cells, ranges: &mut crate::port::Cells, mut memo: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut lns: &mut crate::port::Cells, mut heights: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut atomics: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, bands: &mut crate::port::Cells, mut auto: &mut crate::port::Cells, mut links: &mut crate::port::Cells, widths: &mut crate::port::Cells, lmetrics: &mut crate::port::Cells, mut lbs: &mut crate::port::Cells, mut last_base: &mut crate::port::Cells, up: &mut crate::port::Cells, bparents: &mut crate::port::Cells, ubidi: &mut crate::port::Cells, mut bface: &mut crate::port::Cells, mut seen: &mut crate::port::Cells, mut owidths: &mut crate::port::Cells, mut wrote: &mut crate::port::Cells, b: i32, root: i32, mut pd: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, consumed: &mut crate::port::Cells, mut trace: &mut crate::port::Cells, mut rects: &mut crate::port::Cells) -> i32 {
@@ -1837,6 +1888,11 @@ pub fn tc_replay(tc: &mut crate::port::Cells, tdata: &mut crate::port::Cells, mu
                 }
             }
             if c == 10 {
+                if v > 0 {
+                    v += shift;
+                }
+            }
+            if c == 9 {
                 if v > 0 {
                     v += shift;
                 }

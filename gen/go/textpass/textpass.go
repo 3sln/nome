@@ -9,12 +9,14 @@ import (
 	"nome/blocklayout"
 	"nome/boxtree"
 	"nome/casemap"
+	"nome/cmap"
 	"nome/cssbreak"
 	"nome/cssshape"
 	"nome/display"
 	"nome/displaylist"
 	"nome/dlbuild"
 	"nome/dom"
+	"nome/ellipsis"
 	"nome/fontfeatures"
 	"nome/fragment"
 	"nome/inlineflow"
@@ -30,6 +32,7 @@ import (
 	"nome/mathdata"
 	"nome/mathpass"
 	"nome/metrics"
+	"nome/overflowpaint"
 	"nome/paintfill"
 	"nome/para"
 	"nome/port"
@@ -1003,6 +1006,11 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 	var lbat *port.Cells = port.NewCells()
 	var lbw *port.Cells = port.NewCells()
 	var lbv *port.Cells = port.NewCells()
+	var ellipsisPlan *port.Cells = port.NewCells()
+	var ellipsisOnce int32 = 0
+	var ellipsisGlyph int32 = -1
+	var ellipsisX int32 = 0
+	var clipText int32 = 0
 	var li int32 = 0
 	TpLineTable(out, owner, lmetrics, b, count, lbs, lheight, lbase, lbat, lbw, lbv)
 	// EACH LINE'S TOP ONCE (D1098), `pa-line-top-of`'s sum of the
@@ -1046,6 +1054,33 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 		}
 	}
 	port.CellsPush(vstart, port.CellsLen(visall))
+	if (count == 1) && (usedtext.UtWritingMode(t, rows, el) == wm.WmHorizontalTb()) {
+		var overflow int32 = overflowpaint.OvFlags(overflowpaint.OvAxis(t, rows, el, usedtext.UsOverflowX()), overflowpaint.OvAxis(t, rows, el, usedtext.UsOverflowY()))
+		if (overflow % 2) == 1 {
+			clipText = 1
+			if usedtext.UtWord(t, rows, el, usedtext.UsTextOverflow(), kwtable.KwtTextOverflow()) == 1 {
+				var font int32 = cmap.GlyphFor((faces)[pface], 8230)
+				var markWidth int32 = lu.LuScale(metrics.Advance((faces)[pface], font), size, metrics.UnitsPerEm((faces)[pface]))
+				var lineOrigin int32 = x0 + para.PaLineOffset(cps, out, 0, align, rtl, port.CellsAt(bavail, 0), indent)
+				if ellipsis.ElPlan(cps, buf, visall, lineOrigin, x0, x0+port.CellsAt(bavail, 0), rtl, markWidth, ellipsisPlan) == 1 {
+					ellipsisGlyph = font
+					ellipsisX = port.CellsAt(ellipsisPlan, port.CellsLen(ellipsisPlan)-1)
+				}
+			}
+		}
+	}
+	var hidden int32 = 1
+	var lastHidden int32 = port.CellsLen(ellipsisPlan) - 1
+	for hidden < lastHidden {
+		var hg int32 = port.CellsAt(ellipsisPlan, hidden)
+		var cluster int32 = shape.ShClusterAt(buf, hg)
+		if port.CellsAt(cps, cluster) == para.PaObject() {
+			var atomic int32 = port.CellsAt(owner, cluster)
+			port.CellsSet(texts, (atomic*dlbuild.TxStride())+9, ellipsis.ElHidden())
+			port.CellsPush(wrote, atomic)
+		}
+		hidden += 2
+	}
 	var k int32 = 0
 	for k < port.CellsLen(owner) {
 		var tb int32 = port.CellsAt(owner, k)
@@ -1180,12 +1215,27 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 				port.CellsSet(texts, row+6, b)
 				port.CellsSet(texts, row+7, -1)
 				port.CellsSet(texts, row+8, 0)
+				if clipText == 1 {
+					var eat int32 = port.CellsLen(runs)
+					var markerY int32 = y0 + TpLineBaseline(lbase, lbat, lbw, lbv, 0, b)
+					port.CellsSet(texts, row+9, eat+1)
+					port.CellsPush(runs, ellipsis.ElMagic())
+					port.CellsPush(runs, ellipsisGlyph)
+					port.CellsPush(runs, pface)
+					port.CellsPush(runs, size)
+					port.CellsPush(runs, colour)
+					port.CellsPush(runs, ellipsisX)
+					port.CellsPush(runs, markerY)
+					port.CellsPush(runs, x0)
+					port.CellsPush(runs, x0+port.CellsAt(bavail, 0))
+					port.CellsPush(runs, ellipsisOnce)
+					ellipsisOnce = 1
+				}
 				if ks > 0 {
 					var sat int32 = port.CellsLen(runs)
 					var c2 int32 = 0
 					port.CellsSet(texts, row+7, sat)
 					port.CellsSet(texts, row+8, ks/dlbuild.DkStride())
-					port.CellsSet(texts, row+9, 0)
 					for c2 < ks {
 						port.CellsPush(runs, port.CellsAt(strokes, c2))
 						c2 += 1
@@ -1203,6 +1253,7 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 		}
 		k += 1
 	}
+	ellipsis.ElRestore(ellipsisPlan, buf)
 	return 0
 }
 
@@ -1909,6 +1960,11 @@ func TcReplay(tc *port.Cells, tdata *port.Cells, tstat *port.Cells, b int32, hei
 				}
 			}
 			if c == 10 {
+				if v > 0 {
+					v += shift
+				}
+			}
+			if c == 9 {
 				if v > 0 {
 					v += shift
 				}

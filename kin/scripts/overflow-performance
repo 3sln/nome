@@ -1,0 +1,37 @@
+#!/usr/bin/env python3
+"""D1172: alternating frozen/current 100-document CPU pairs in Go and Rust."""
+from pathlib import Path
+import argparse,subprocess,json,tempfile,shutil,resource,time,statistics,random,os,re
+repo=Path(__file__).resolve().parents[2]
+p=argparse.ArgumentParser(description=__doc__);p.add_argument('--before',type=Path,required=True);p.add_argument('--after',type=Path,required=True);p.add_argument('--output',type=Path,required=True);p.add_argument('--pairs',type=int,default=21);a=p.parse_args()
+env=dict(os.environ,GOCACHE=str(repo/'.cache/go-build'),GOFLAGS='-trimpath',LC_ALL='en_US.UTF-8',NOME_FIXED_TIME='1700000000',NOME_FIXED_ENTROPY='12345')
+def run(args,capture_stderr=False,**kw):
+ result=subprocess.run([str(x) for x in args],env=env,check=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=180,**kw)
+ return (result.stdout+(result.stderr if capture_stderr else b'')).decode()
+def disk():assert shutil.disk_usage(repo).free>=10*1024**3,'STOP disk floor'
+rows={h:{s:[] for s in ['before','after']} for h in ['go','rust']};disk()
+with tempfile.TemporaryDirectory(prefix='nome-overflow-perf-') as tmp:
+ w=Path(tmp);docs=w/'docs';docs.mkdir();bins={}
+ for i in range(100):(docs/('doc'+str(i)+'.html')).write_text(run(['python3',repo/'bench/path10x/smalldoc.py',i]))
+ for side,driver in [('before',a.before),('after',a.after)]:
+  for host in ['go','rust']:
+   directory=w/(side+'-'+host);shutil.copytree(driver/'build'/host,directory)
+   main='main.go' if host=='go' else 'main.rs';shutil.copyfile(repo/'bench/path10x'/('smalldocsgo.go' if host=='go' else 'smalldocs.rs'),directory/main)
+   binary=w/(side+'-'+host+'-bin');bins[side,host]=binary
+   args=['go','build','-o',binary,'.'] if host=='go' else ['rustc','--edition','2021',*run([repo/'kin/scripts/driver','rustflags']).split(),'-o',binary,'main.rs']
+   run(args,cwd=directory);print('built',side,host,flush=True)
+ def sample(side,host):
+  disk();b=resource.getrusage(resource.RUSAGE_CHILDREN);start=time.monotonic();output=run([bins[side,host],docs,repo/'test',100],capture_stderr=True);e=resource.getrusage(resource.RUSAGE_CHILDREN)
+  assert re.search(r'docs 100 pages 107 bytes 2210652\b',output),output
+  return dict(cpu=e.ru_utime+e.ru_stime-b.ru_utime-b.ru_stime,wall=time.monotonic()-start,output=output.strip())
+ for side,host in bins:sample(side,host)
+ for i in range(a.pairs):
+  for host in ['go','rust']:
+   for side in (['before','after'] if i%2==0 else ['after','before']):rows[host][side].append(sample(side,host))
+  a.output.write_text(json.dumps(rows,indent=2)+'\n');print('CPU pair',i+1,flush=True)
+summary={};rng=random.Random(1172)
+for host,arms in rows.items():
+ b=[x['cpu'] for x in arms['before']];e=[x['cpu'] for x in arms['after']];d=[y-x for x,y in zip(b,e)]
+ boot=sorted(statistics.median(rng.choices(d,k=len(d))) for _ in range(20000))
+ summary[host]=dict(before_min=min(b),after_min=min(e),before_median=statistics.median(b),after_median=statistics.median(e),median_delta=statistics.median(d),median_ratio=statistics.median(e)/statistics.median(b),paired_median_95_interval=[boot[500],boot[19499]])
+a.output.with_name(a.output.stem+'-summary.json').write_text(json.dumps(summary,indent=2)+'\n');print(json.dumps(summary,indent=2))

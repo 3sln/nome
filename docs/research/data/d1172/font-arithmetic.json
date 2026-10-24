@@ -1,0 +1,21 @@
+{
+  "font_sha256": "e8e7047c5217563154dc59667124a9735a17680aafdf4762ee5b3f2b5099bfed",
+  "units_per_em": 2048,
+  "glyphs": {
+    "65": {
+      "gid": 36,
+      "font_unit_advance": 1479,
+      "exact_lu": 739.5,
+      "rounded_lu": 740
+    },
+    "8230": {
+      "gid": 2031,
+      "font_unit_advance": 2048,
+      "exact_lu": 1024.0,
+      "rounded_lu": 1024
+    }
+  },
+  "line_lu": 2560,
+  "two_A_plus_marker_lu": 2504,
+  "three_A_plus_marker_lu": 3244
+}

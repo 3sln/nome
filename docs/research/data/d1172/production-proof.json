@@ -1,0 +1,456 @@
+{
+  "report-clipped-dispatch": {
+    "pdf_sha256": {
+      "go": "385e68b690821c677876415dc01f0ffd85a685cf484c2b402f4423d7bf0eaf45",
+      "rust": "385e68b690821c677876415dc01f0ffd85a685cf484c2b402f4423d7bf0eaf45",
+      "java": "385e68b690821c677876415dc01f0ffd85a685cf484c2b402f4423d7bf0eaf45",
+      "csharp": "385e68b690821c677876415dc01f0ffd85a685cf484c2b402f4423d7bf0eaf45"
+    },
+    "qpdf": true,
+    "vector_only": true,
+    "pages": 1,
+    "words": 28,
+    "max_x_pt": 0.11133599999999433,
+    "max_y_pt": 0.41345300000000407,
+    "max_x_limit_pt": 0.3,
+    "max_y_limit_pt": 0.5
+  },
+  "overflowinput/probes": {
+    "pdf_sha256": {
+      "go": "e9a24d771145e199f5ff709faaf626d4bcbe2e7d319bbac78d04cb368c8ac28c",
+      "rust": "e9a24d771145e199f5ff709faaf626d4bcbe2e7d319bbac78d04cb368c8ac28c",
+      "java": "e9a24d771145e199f5ff709faaf626d4bcbe2e7d319bbac78d04cb368c8ac28c",
+      "csharp": "e9a24d771145e199f5ff709faaf626d4bcbe2e7d319bbac78d04cb368c8ac28c"
+    },
+    "qpdf": true,
+    "vector_only": true,
+    "samples": [
+      {
+        "name": "hidden outside",
+        "x": 120,
+        "y": 10,
+        "spec_rgb": [
+          255,
+          255,
+          255
+        ],
+        "chrome_rgb": [
+          255,
+          255,
+          255
+        ],
+        "nome_rgb": [
+          255,
+          255,
+          255
+        ]
+      },
+      {
+        "name": "hidden inside",
+        "x": 10,
+        "y": 10,
+        "spec_rgb": [
+          255,
+          0,
+          0
+        ],
+        "chrome_rgb": [
+          255,
+          0,
+          0
+        ],
+        "nome_rgb": [
+          254,
+          0,
+          0
+        ]
+      },
+      {
+        "name": "clip outside",
+        "x": 120,
+        "y": 74,
+        "spec_rgb": [
+          255,
+          255,
+          255
+        ],
+        "chrome_rgb": [
+          255,
+          255,
+          255
+        ],
+        "nome_rgb": [
+          255,
+          255,
+          255
+        ]
+      },
+      {
+        "name": "scroll outside",
+        "x": 120,
+        "y": 138,
+        "spec_rgb": [
+          255,
+          255,
+          255
+        ],
+        "chrome_rgb": [
+          255,
+          255,
+          255
+        ],
+        "nome_rgb": [
+          255,
+          255,
+          255
+        ]
+      },
+      {
+        "name": "auto outside",
+        "x": 120,
+        "y": 202,
+        "spec_rgb": [
+          255,
+          255,
+          255
+        ],
+        "chrome_rgb": [
+          255,
+          255,
+          255
+        ],
+        "nome_rgb": [
+          255,
+          255,
+          255
+        ]
+      },
+      {
+        "name": "round cut corner",
+        "x": 2,
+        "y": 258,
+        "spec_rgb": [
+          255,
+          255,
+          255
+        ],
+        "chrome_rgb": [
+          255,
+          255,
+          255
+        ],
+        "nome_rgb": [
+          255,
+          255,
+          255
+        ]
+      },
+      {
+        "name": "round inside",
+        "x": 12,
+        "y": 266,
+        "spec_rgb": [
+          255,
+          0,
+          0
+        ],
+        "chrome_rgb": [
+          255,
+          0,
+          0
+        ],
+        "nome_rgb": [
+          254,
+          0,
+          0
+        ]
+      },
+      {
+        "name": "one-axis preserves y",
+        "x": 10,
+        "y": 358,
+        "spec_rgb": [
+          255,
+          0,
+          0
+        ],
+        "chrome_rgb": [
+          255,
+          0,
+          0
+        ],
+        "nome_rgb": [
+          254,
+          0,
+          0
+        ]
+      },
+      {
+        "name": "coerced y hidden",
+        "x": 10,
+        "y": 422,
+        "spec_rgb": [
+          255,
+          255,
+          255
+        ],
+        "chrome_rgb": [
+          255,
+          255,
+          255
+        ],
+        "nome_rgb": [
+          255,
+          255,
+          255
+        ]
+      },
+      {
+        "name": "clip auto y",
+        "x": 10,
+        "y": 486,
+        "spec_rgb": [
+          255,
+          255,
+          255
+        ],
+        "chrome_rgb": [
+          255,
+          255,
+          255
+        ],
+        "nome_rgb": [
+          255,
+          255,
+          255
+        ]
+      },
+      {
+        "name": "absolute contained",
+        "x": 125,
+        "y": 522,
+        "spec_rgb": [
+          255,
+          255,
+          255
+        ],
+        "chrome_rgb": [
+          255,
+          255,
+          255
+        ],
+        "nome_rgb": [
+          255,
+          255,
+          255
+        ]
+      },
+      {
+        "name": "absolute bypass",
+        "x": 125,
+        "y": 586,
+        "spec_rgb": [
+          255,
+          0,
+          0
+        ],
+        "chrome_rgb": [
+          255,
+          0,
+          0
+        ],
+        "nome_rgb": [
+          254,
+          0,
+          0
+        ]
+      }
+    ]
+  },
+  "overflowinput/fragments": {
+    "pdf_sha256": {
+      "go": "5c117b8e19159d8d01ebfa6bcb74b4764a2603c7b8911ff6d70a241bbdbfdf2d",
+      "rust": "5c117b8e19159d8d01ebfa6bcb74b4764a2603c7b8911ff6d70a241bbdbfdf2d",
+      "java": "5c117b8e19159d8d01ebfa6bcb74b4764a2603c7b8911ff6d70a241bbdbfdf2d",
+      "csharp": "5c117b8e19159d8d01ebfa6bcb74b4764a2603c7b8911ff6d70a241bbdbfdf2d"
+    },
+    "qpdf": true,
+    "vector_only": true,
+    "pages": 2,
+    "samples": [
+      {
+        "page": 1,
+        "x": 120,
+        "y": 20,
+        "spec_rgb": [
+          255,
+          255,
+          255
+        ],
+        "chrome_rgb": [
+          255,
+          255,
+          255
+        ],
+        "nome_rgb": [
+          255,
+          255,
+          255
+        ]
+      },
+      {
+        "page": 1,
+        "x": 10,
+        "y": 20,
+        "spec_rgb": [
+          255,
+          0,
+          0
+        ],
+        "chrome_rgb": [
+          255,
+          0,
+          0
+        ],
+        "nome_rgb": [
+          254,
+          0,
+          0
+        ]
+      },
+      {
+        "page": 2,
+        "x": 120,
+        "y": 20,
+        "spec_rgb": [
+          255,
+          255,
+          255
+        ],
+        "chrome_rgb": [
+          255,
+          255,
+          255
+        ],
+        "nome_rgb": [
+          255,
+          255,
+          255
+        ]
+      },
+      {
+        "page": 2,
+        "x": 10,
+        "y": 20,
+        "spec_rgb": [
+          255,
+          0,
+          0
+        ],
+        "chrome_rgb": [
+          255,
+          0,
+          0
+        ],
+        "nome_rgb": [
+          254,
+          0,
+          0
+        ]
+      }
+    ]
+  },
+  "overflowinput/clones": {
+    "pdf_sha256": {
+      "go": "2fdd14a9051df0fb7bae600b526a6922676caea6bba77fb7f78a6c7e4449d13d",
+      "rust": "2fdd14a9051df0fb7bae600b526a6922676caea6bba77fb7f78a6c7e4449d13d",
+      "java": "2fdd14a9051df0fb7bae600b526a6922676caea6bba77fb7f78a6c7e4449d13d",
+      "csharp": "2fdd14a9051df0fb7bae600b526a6922676caea6bba77fb7f78a6c7e4449d13d"
+    },
+    "qpdf": true,
+    "vector_only": true,
+    "pages": 2,
+    "samples": [
+      {
+        "page": 1,
+        "x": 120,
+        "y": 20,
+        "spec_rgb": [
+          255,
+          255,
+          255
+        ],
+        "chrome_rgb": [
+          255,
+          255,
+          255
+        ],
+        "nome_rgb": [
+          255,
+          255,
+          255
+        ]
+      },
+      {
+        "page": 1,
+        "x": 10,
+        "y": 20,
+        "spec_rgb": [
+          255,
+          0,
+          0
+        ],
+        "chrome_rgb": [
+          255,
+          0,
+          0
+        ],
+        "nome_rgb": [
+          254,
+          0,
+          0
+        ]
+      },
+      {
+        "page": 2,
+        "x": 120,
+        "y": 20,
+        "spec_rgb": [
+          255,
+          255,
+          255
+        ],
+        "chrome_rgb": [
+          255,
+          255,
+          255
+        ],
+        "nome_rgb": [
+          255,
+          255,
+          255
+        ]
+      },
+      {
+        "page": 2,
+        "x": 10,
+        "y": 20,
+        "spec_rgb": [
+          255,
+          0,
+          0
+        ],
+        "chrome_rgb": [
+          255,
+          0,
+          0
+        ],
+        "nome_rgb": [
+          254,
+          0,
+          0
+        ]
+      }
+    ]
+  }
+}

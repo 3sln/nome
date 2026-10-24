@@ -1634,3 +1634,6 @@ pub fn prop_font_size_adjust() -> i32 {
 pub fn prop_font_language_override() -> i32 {
     return 194;
 }
+pub fn prop_text_overflow() -> i32 {
+    return 455;
+}

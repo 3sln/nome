@@ -338,4 +338,35 @@ public static class Textcachetest {
         Textpass.TcReplay(tc, td, ts, 2, heights, runs, uni, atomics, links, texts, lns, intr, lb);
         nome.Port.AssertEq(nome.Port.CellsAt(texts, (3 * Dlbuild.TxStride()) + 10), 0, "the absent pointer stays zero");
     }
+    [Xunit.Fact]
+    public static void TestReplayRelocatesEllipsisRecordsAndPreservesHiddenAtomicTags() {
+        nome.Port.Cells bands = nome.Port.NewCells();
+        nome.Port.Cells ix = nome.Port.NewCells();
+        nome.Port.Cells rl = nome.Port.NewCells();
+        nome.Port.Cells tc = nome.Port.NewCells();
+        nome.Port.Cells td = nome.Port.NewCells();
+        nome.Port.Cells ts = nome.Port.NewCells();
+        nome.Port.Cells heights = nome.Port.NewCells();
+        nome.Port.Cells runs = nome.Port.NewCells();
+        nome.Port.Cells uni = nome.Port.NewCells();
+        nome.Port.Cells atomics = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells texts = nome.Port.NewCells();
+        nome.Port.Cells lns = nome.Port.NewCells();
+        nome.Port.Cells intr = nome.Port.NewCells();
+        nome.Port.Cells lb = nome.Port.NewCells();
+        Textpass.TcBandIndex(bands, 4, ix, rl);
+        CtRecordOne(tc, td, ts, bands, ix, rl, 1, 0, 0);
+        nome.Port.CellsSet(td, Textpass.TcAt(tc, 1, Textpass.TcTextsAt()) + 10, 5);
+        CtFill(texts, 4 * Dlbuild.TxStride(), 0);
+        CtFill(lns, 8, 0);
+        CtFill(intr, 8, 0);
+        CtFill(lb, 4, -1);
+        CtFill(runs, 10, 0);
+        Textpass.TcReplay(tc, td, ts, 1, heights, runs, uni, atomics, links, texts, lns, intr, lb);
+        nome.Port.AssertEq(nome.Port.CellsAt(texts, (3 * Dlbuild.TxStride()) + 9), 12, "optional paint record moves by seven");
+        nome.Port.CellsSet(td, Textpass.TcAt(tc, 1, Textpass.TcTextsAt()) + 10, -1172003);
+        Textpass.TcReplay(tc, td, ts, 1, heights, runs, uni, atomics, links, texts, lns, intr, lb);
+        nome.Port.AssertEq(nome.Port.CellsAt(texts, (3 * Dlbuild.TxStride()) + 9), -1172003, "hidden atomic is a tag, never relocated");
+    }
 }

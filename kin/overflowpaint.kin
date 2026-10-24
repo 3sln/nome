@@ -1,0 +1,119 @@
+;; CSS Overflow3 3 and CSS2.1 11.1.1. Paint ancestry follows containing
+;; blocks for abspos; normal descendants inherit that same chain. Optional
+;; metadata follows the dense image table; ordinary documents keep it absent.
+(ns nome.overflowpaint
+  (:require [nome.lang :refer [I32 Blob Cells new-cells]]
+            [nome.port :refer [cells-at cells-len cells-push cells-set]]
+            [nome.boxtree :refer [bx-count bx-at bx-kid bf-count bf-el bf-outer bf-inner]]
+            [nome.tags :refer [tag-html tag-body]]
+            [nome.display :refer [ot-inline it-flow]]
+            [nome.dom :refer [node-at nf-kind nf-tag nf-parent nk-element]]
+            [nome.usedtext :refer [ut-blank ut-word us-overflow-x us-overflow-y us-position us-box-decoration-break ut-box-decoration-break]]
+            [nome.kwtable :refer [kwt-overflow kwt-positioned]]
+            [nome.round :refer [rd-fp-count rd-fp-at rd-fp-box rd-fp-page rd-fp-inline rd-fp-block rd-fp-frag]]
+            [nome.fragment :refer [fr-at ff-inline-size ff-block-size ff-mode]]
+            [nome.geom :refer [gm-width gm-height]]
+            [kin.lang :refer [defn return let set while if do comment + - * < > <= >= == != and or quot rem]]))
+
+(defn ^:pub ^I32 ov-magic [] (return -1172001))
+(defn ^:pub ^I32 ov-axis [^Blob t ^Cells rows ^I32 el ^I32 slot]
+  (if (== (ut-blank t rows el slot) 1) (return 0))
+  (let [^I32 word (ut-word t rows el slot (kwt-overflow))]
+    (if (== word 0) (return 0))
+    (if (== word 1) (return 1)))
+  (return 2))
+(defn ^:pub ^I32 ov-flags [^I32 x ^I32 y]
+  (comment "Visible/clip become auto/hidden when paired with scrolling values.")
+  (let [^:mut ^I32 cx x ^:mut ^I32 cy y ^:mut ^I32 flags 0]
+    (if (== y 2) (set cx 2)) (if (== x 2) (set cy 2))
+    (if (> cx 0) (set flags 1)) (if (> cy 0) (set flags (+ flags 2)))
+    (return flags)))
+(defn ^:pub ^I32 ov-start [^Cells images]
+  (let [^I32 n (cells-len images)]
+    (if (>= n 3)
+      (if (and (== (cells-at images (- n 1)) (ov-magic))
+               (== (cells-at images (- n 3)) (ov-magic)))
+        (return (cells-at images (- n 2))))))
+  (return -1))
+(defn ^:pub ^I32 ov-cell [^Cells images ^I32 start ^I32 box ^I32 field]
+  (if (< start 0) (return -1))
+  (if (or (< box 0) (>= box (cells-at images start))) (return -1))
+  (return (cells-at images (+ (+ start 2) (+ (* box 5) field)))))
+(defn ^:pub ^I32 ov-next [^Cells images ^I32 start ^I32 p]
+  (return (cells-at images (+ (+ (+ start 2) (* (cells-at images start) 5)) p))))
+(defn ^:pub ^I32 ov-pick [^Cells images ^I32 start ^Cells placed ^Cells frags ^I32 box ^I32 p]
+  (let [^I32 page (rd-fp-at placed p (rd-fp-page))
+        ^I32 px (rd-fp-at placed p (rd-fp-inline)) ^I32 py (rd-fp-at placed p (rd-fp-block))
+        ^:mut ^I32 q (ov-cell images start box 3) ^:mut ^I32 best -1]
+    (while (>= q 0)
+      (do (if (== (rd-fp-at placed q (rd-fp-page)) page)
+            (let [^I32 f (rd-fp-at placed q (rd-fp-frag))
+                  ^I32 x (rd-fp-at placed q (rd-fp-inline)) ^I32 y (rd-fp-at placed q (rd-fp-block))
+                  ^I32 w (gm-width (fr-at frags f (ff-inline-size)) (fr-at frags f (ff-block-size)) (fr-at frags f (ff-mode)))
+                  ^I32 h (gm-height (fr-at frags f (ff-inline-size)) (fr-at frags f (ff-block-size)) (fr-at frags f (ff-mode)))]
+              (if (< best 0) (set best q))
+              (if (and (and (>= px x) (< px (+ x w))) (and (>= py y) (< py (+ y h)))) (return q))))
+          (set q (ov-next images start q))))
+    (return best)))
+(defn ^I32 ov-propagated [^Cells nodes ^Blob t ^Cells rows ^I32 el]
+  (if (== (node-at nodes el (nf-tag)) (tag-html)) (return 1))
+  (if (== (node-at nodes el (nf-tag)) (tag-body))
+    (let [^I32 parent (node-at nodes el (nf-parent))]
+      (if (>= parent 0)
+        (if (== (node-at nodes parent (nf-tag)) (tag-html))
+          (if (== (ov-flags (ov-axis t rows parent (us-overflow-x)) (ov-axis t rows parent (us-overflow-y))) 0) (return 1))))))
+  (return 0))
+(defn ^I32 ov-box-flags [^Cells boxes ^Cells nodes ^Blob t ^Cells rows ^I32 box]
+  (let [^I32 el (bx-at boxes box (bf-el))]
+    (if (< el 0) (return 0))
+    (if (!= (node-at nodes el (nf-kind)) (nk-element)) (return 0))
+    (if (and (== (bx-at boxes box (bf-outer)) (ot-inline)) (== (bx-at boxes box (bf-inner)) (it-flow))) (return 0))
+    (if (== (ov-propagated nodes t rows el) 1) (return 0))
+    (return (ov-flags (ov-axis t rows el (us-overflow-x)) (ov-axis t rows el (us-overflow-y))))))
+(defn ^:pub ^I32 ov-build [^Cells boxes ^Cells kids ^Cells nodes ^Blob t ^Cells rows ^Cells placed ^:mut ^Cells images]
+  (let [^I32 n (bx-count boxes) ^:mut ^I32 b 0 ^:mut ^I32 enabled 0]
+    (while (< b n)
+      (do (if (> (ov-box-flags boxes nodes t rows b) 0) (set enabled 1)) (set b (+ b 1))))
+    (if (== enabled 0) (return 0))
+    (let [^I32 start (cells-len images) ^I32 np (rd-fp-count placed) ^:mut ^I32 p 0]
+      (cells-push images n) (cells-push images np) (set b 0)
+      (while (< b n)
+        (let [^I32 el (bx-at boxes b (bf-el)) ^I32 flags (ov-box-flags boxes nodes t rows b) ^:mut ^I32 pos -1]
+          (if (>= el 0)
+            (if (== (node-at nodes el (nf-kind)) (nk-element))
+              (set pos (ut-word t rows el (us-position) (kwt-positioned)))))
+          (cells-push images -1) (cells-push images flags) (cells-push images pos)
+          (cells-push images -1) (cells-push images -1) (set b (+ b 1))))
+      (set b 0)
+      (while (< b n)
+        (do (let [^:mut ^I32 k 0]
+              (while (< k (bx-at boxes b (bf-count)))
+                (do (cells-set images (+ (+ start 2) (* (bx-kid boxes kids b k) 5)) b)
+                    (set k (+ k 1)))))
+            (set b (+ b 1))))
+      (set b 0)
+      (while (< b n)
+        (let [^I32 base (+ (+ start 2) (* b 5)) ^I32 pos (cells-at images (+ base 2))
+              ^:mut ^I32 parent (cells-at images base) ^:mut ^I32 depth 0]
+          (if (== pos 2) (set parent -1))
+          (if (== pos 1)
+            (while (and (>= parent 0) (< depth n))
+              (do (if (>= (cells-at images (+ (+ start 4) (* parent 5))) 0) (set depth n)
+                    (set parent (cells-at images (+ (+ start 2) (* parent 5)))))
+                  (set depth (+ depth 1)))))
+          (cells-set images (+ base 4) parent) (set b (+ b 1))))
+      (set b 0)
+      (while (< b n)
+        (let [^I32 el (bx-at boxes b (bf-el)) ^I32 at (+ (+ start 4) (* b 5)) ^:mut ^I32 clone 0]
+          (if (>= el 0) (set clone (ut-box-decoration-break t rows el)))
+          (if (== (cells-at images at) 2) (set clone 1))
+          (cells-set images at clone) (set b (+ b 1))))
+      (while (< p np) (do (cells-push images -1) (set p (+ p 1))))
+      (set p (- np 1))
+      (while (>= p 0)
+        (let [^I32 box (rd-fp-at placed p (rd-fp-box)) ^I32 at (+ (+ start 5) (* box 5))
+              ^I32 prior (cells-at images at)]
+          (cells-set images (+ (+ (+ start 2) (* n 5)) p) prior)
+          (cells-set images at p) (set p (- p 1))))
+      (cells-push images (ov-magic)) (cells-push images start) (cells-push images (ov-magic))))
+  (return 1))

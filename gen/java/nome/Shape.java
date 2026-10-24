@@ -1077,6 +1077,10 @@ public final class Shape {
         // Default_Ignorable_Code_Point and the shaper must not draw it.
         return nome.Port.cellsAt(buf, (i * 12) + 2);
     }
+    public static int shSetHidden(nome.Port.Cells buf, int i, int hidden) {
+        nome.Port.cellsSet(buf, (i * 12) + 2, hidden);
+        return 0;
+    }
     public static int shAdvanceAt(nome.Port.Cells buf, int i) {
         return nome.Port.cellsAt(buf, (i * 12) + 3);
     }

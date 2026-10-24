@@ -9,11 +9,13 @@ import (
 	"nome/borderimage"
 	"nome/clip"
 	"nome/displaylist"
+	"nome/ellipsis"
 	"nome/fragment"
 	"nome/geom"
 	"nome/imagemeta"
 	"nome/lu"
 	"nome/objectfit"
+	"nome/overflowpaint"
 	"nome/paint"
 	"nome/port"
 	"nome/radius"
@@ -753,6 +755,15 @@ func dbGlyphs(texts *port.Cells, runs *port.Cells, windows *port.Cells, p int32,
 	var at int32 = TxRunsAt(texts, box)
 	var li int32 = 0
 	var wrote int32 = 0
+	var paintRecord int32 = txCell(texts, box, 9, 0) - 1
+	var textClip int32 = 0
+	if (paintRecord >= 0) && ((paintRecord + 9) < port.CellsLen(runs)) {
+		if port.CellsAt(runs, paintRecord) == ellipsis.ElMagic() {
+			dbRect(quad, x+port.CellsAt(runs, paintRecord+7), -134217728, port.CellsAt(runs, paintRecord+8)-port.CellsAt(runs, paintRecord+7), 268435455)
+			displaylist.DlPutClip(tape, raster.RaNonzero(), quad)
+			textClip = 1
+		}
+	}
 	if at < 0 {
 		return 0
 	}
@@ -800,6 +811,15 @@ func dbGlyphs(texts *port.Cells, runs *port.Cells, windows *port.Cells, p int32,
 		}
 	}
 	wrote += dbStrokes(texts, runs, windows, p, box, x, y, DkThrough(), quad, tape)
+	if textClip == 1 {
+		if (port.CellsAt(runs, paintRecord+1) >= 0) && (port.CellsAt(runs, paintRecord+9) == 0) {
+			var markerText *port.Cells = port.NewCells()
+			port.CellsPush(markerText, 8230)
+			displaylist.DlPutTextGlyph(tape, port.CellsAt(runs, paintRecord+2), port.CellsAt(runs, paintRecord+3), port.CellsAt(runs, paintRecord+4), port.CellsAt(runs, paintRecord+1), x+port.CellsAt(runs, paintRecord+5), y+port.CellsAt(runs, paintRecord+6), markerText)
+			wrote += 1
+		}
+		displaylist.DlPutUnclip(tape)
+	}
 	return wrote
 }
 
@@ -1927,6 +1947,145 @@ func dbFragmentPadding(frags *port.Cells, f int32, box int32, colours *port.Cell
 	return 0
 }
 
+func dbOverflowShape(images *port.Cells, start int32, placed *port.Cells, frags *port.Cells, radii *port.Cells, colours *port.Cells, borders *port.Cells, box int32, flags int32, q int32, path *port.Cells, quad *port.Cells, tape *port.Cells) int32 {
+	var f int32 = round.RdFpAt(placed, q, round.RdFpFrag())
+	var mode int32 = fragment.FrAt(frags, f, fragment.FfMode())
+	var ax int32 = round.RdFpAt(placed, q, round.RdFpInline())
+	var ay int32 = round.RdFpAt(placed, q, round.RdFpBlock())
+	var aw int32 = geom.GmWidth(fragment.FrAt(frags, f, fragment.FfInlineSize()), fragment.FrAt(frags, f, fragment.FfBlockSize()), mode)
+	var ah int32 = geom.GmHeight(fragment.FrAt(frags, f, fragment.FfInlineSize()), fragment.FrAt(frags, f, fragment.FfBlockSize()), mode)
+	var head int32 = overflowpaint.OvCell(images, start, box, 3)
+	var next int32 = overflowpaint.OvNext(images, start, q)
+	var clone int32 = overflowpaint.OvCell(images, start, box, 2)
+	var top int32 = BsWidth(borders, box, border.BdTop())
+	var right int32 = BsWidth(borders, box, border.BdRight())
+	var bottom int32 = BsWidth(borders, box, border.BdBottom())
+	var left int32 = BsWidth(borders, box, border.BdLeft())
+	var joined int32 = 0
+	var offset int32 = 0
+	var walk int32 = head
+	var reached int32 = 0
+	var wrote int32 = 1
+	if fragment.FrAt(frags, f, fragment.FfBorder()) >= 0 {
+		top = fragment.FrAt(frags, f, fragment.FfBorder())
+		right = fragment.FrAt(frags, f, fragment.FfBorder()+1)
+		bottom = fragment.FrAt(frags, f, fragment.FfBorder()+2)
+		left = fragment.FrAt(frags, f, fragment.FfBorder()+3)
+	}
+	if clone == 0 {
+		for walk >= 0 {
+			var wf int32 = round.RdFpAt(placed, walk, round.RdFpFrag())
+			var size int32 = fragment.FrAt(frags, wf, fragment.FfBlockSize())
+			if walk == q {
+				reached = 1
+			}
+			if reached == 0 {
+				offset += size
+			}
+			joined += size
+			walk = overflowpaint.OvNext(images, start, walk)
+		}
+		if head != q {
+			if mode == wm.WmHorizontalTb() {
+				top = 0
+			}
+			if mode == wm.WmVerticalRl() {
+				right = 0
+			}
+			if (mode != wm.WmHorizontalTb()) && (mode != wm.WmVerticalRl()) {
+				left = 0
+			}
+		}
+		if next >= 0 {
+			if mode == wm.WmHorizontalTb() {
+				bottom = 0
+			}
+			if mode == wm.WmVerticalRl() {
+				left = 0
+			}
+			if (mode != wm.WmHorizontalTb()) && (mode != wm.WmVerticalRl()) {
+				right = 0
+			}
+		}
+	}
+	var cx int32 = ax + left
+	var cy int32 = ay + top
+	var cw int32 = (aw - left) - right
+	var ch int32 = (ah - top) - bottom
+	if flags == 1 {
+		cy = -134217728
+		ch = 268435455
+	}
+	if flags == 2 {
+		cx = -134217728
+		cw = 268435455
+	}
+	if cw < 0 {
+		cw = 0
+	}
+	if ch < 0 {
+		ch = 0
+	}
+	dbRect(path, cx, cy, cw, ch)
+	displaylist.DlPutClip(tape, raster.RaNonzero(), path)
+	if flags == 3 {
+		var jx int32 = ax
+		var jy int32 = ay
+		var jw int32 = aw
+		var jh int32 = ah
+		if clone == 0 {
+			if mode == wm.WmHorizontalTb() {
+				jy = ay - offset
+				jh = joined
+			} else {
+				jw = joined
+				if mode == wm.WmVerticalRl() {
+					jx = ax - ((joined - offset) - aw)
+				} else {
+					jx = ax - offset
+				}
+			}
+		}
+		if dbOutline(radii, colours, borders, box, clip.CpPadding(), jx, jy, jw, jh, path, quad) == 1 {
+			displaylist.DlPutClip(tape, raster.RaNonzero(), path)
+			wrote += 1
+		}
+	}
+	return wrote
+}
+
+func dbOverflow(images *port.Cells, start int32, placed *port.Cells, frags *port.Cells, radii *port.Cells, colours *port.Cells, borders *port.Cells, box int32, phase int32, p int32, path *port.Cells, quad *port.Cells, tape *port.Cells) int32 {
+	if start < 0 {
+		return 0
+	}
+	if (phase == paint.PaGroupBegin()) || (phase == paint.PaGroupEnd()) {
+		return 0
+	}
+	var ancestor int32 = box
+	var count int32 = 0
+	var depth int32 = 0
+	if phase != paint.PaContent() {
+		ancestor = overflowpaint.OvCell(images, start, box, 4)
+	}
+	for (ancestor >= 0) && (depth < port.CellsAt(images, start)) {
+		var flags int32 = overflowpaint.OvCell(images, start, ancestor, 1)
+		if flags > 0 {
+			var q int32 = overflowpaint.OvPick(images, start, placed, frags, ancestor, p)
+			if q < 0 {
+				dbRect(path, 0, 0, 0, 0)
+				displaylist.DlPutClip(tape, raster.RaNonzero(), path)
+				count += 1
+			} else {
+				var pushed int32 = dbOverflowShape(images, start, placed, frags, radii, colours, borders, ancestor, flags, q, path, quad, tape)
+				count += pushed
+			}
+		}
+		ancestor = overflowpaint.OvCell(images, start, ancestor, 4)
+		depth += 1
+	}
+	return count
+}
+
 func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, texts *port.Cells, runs *port.Cells, images *port.Cells, lattice *port.Cells, page int32, mode int32, path *port.Cells, quad *port.Cells, tape *port.Cells, ix *port.Cells, resolved int32) int32 {
 	// One page's display list, in PAINT ORDER. Answers how many
 	// commands it wrote.
@@ -1956,6 +2115,7 @@ func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frag
 	var tagged int32 = tagged.StEnabled()
 	var shi int32 = DbIxHi(ix, page)
 	var si int32 = DbIxLo(ix, page)
+	var overflowStart int32 = overflowpaint.OvStart(images)
 	var wrote int32 = 0
 	var clipStart int32 = imagemeta.ImPrefix(images, imagemeta.ImClipMagic())
 	if port.CellsLen(ix) > 0 {
@@ -1982,6 +2142,7 @@ func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frag
 				var strip int32 = fragment.FrAt(frags, f, fragment.FfStripSize())
 				var offset int32 = fragment.FrAt(frags, f, fragment.FfStripOffset())
 				var sliced int32 = 0
+				var overflowClips int32 = dbOverflow(images, overflowStart, placed, frags, radii, colours, borders, box, phase, p, path, quad, tape)
 				if (phase == paint.PaBgColor()) || ((phase == paint.PaBgImage()) || (phase == paint.PaBorder())) {
 					if (strip > isize) && ((phase != paint.PaBorder()) || (borderimage.BeFind(lattice, box) < 0)) {
 						dbRect(path, x, y, w, h)
@@ -2086,6 +2247,11 @@ func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frag
 				if sliced == 1 {
 					displaylist.DlPutUnclip(tape)
 					wrote += 2
+				}
+				var popped int32 = 0
+				for popped < overflowClips {
+					displaylist.DlPutUnclip(tape)
+					popped += 1
 				}
 				// A GROUP IS OPENED AND CLOSED ONCE A PAGE, at
 				// its first placement, so its opacity is

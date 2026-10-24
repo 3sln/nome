@@ -1468,6 +1468,101 @@ func main() {
 	}
 	const fontCSS = `@font-face{font-family:A;src:url(a.ttf)}`
 
+
+	// D1172: CSS2.1 11.1.1, Overflow3 3/5. LU = px*64.
+	// Border box 114x34, padding box (2,2) 110x30; red child 160x40.
+	overflowProbe := func(css, body string, room int32) ([]string, []int32) {
+		cfg:=nomeapi.NewConfig();cfg.BaseURL="https://example.org/f/"
+		cfg.Resolver("https",func(u string) resources.Outcome {
+            if strings.HasSuffix(u,".svg") {return resources.Outcome{Kind:resources.Found,Bytes:[]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="160" height="40"><rect width="160" height="40" fill="red"/></svg>`)}}
+            if strings.HasSuffix(u,".png") {b,e:=os.ReadFile(filepath.Join(os.Args[1],"..","acceptance","assets","logo.png"));if e==nil {return resources.Outcome{Kind:resources.Found,Bytes:b}}}
+            return resources.Outcome{Kind:resources.Found,Bytes:realFont}})
+		g:=nomeapi.New(cfg);d:=g.Expand(`<style>`+fontCSS+`html,body{margin:0;padding:0}body{font:16px A}div{margin:0}#box{width:100px;height:20px;padding:5px;border:2px solid blue}`+css+`</style>`+body);d.Resolve(g)
+		pr:=g.Project(d,nomeapi.Medium{Inline:25600,FirstRoom:room,NextRoom:room,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()})
+		var scopes []string;var glyphs []int32
+		for pg:=int32(0);pg<pr.Pages();pg++ {t:=port.NewCells();pr.DisplayList(g,d,pg,t);var clips []string
+			for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {op:=displaylist.DlOp(t,a)
+				if op==displaylist.DlClipPush() {pa:=displaylist.DlClipPathAt(t,a);n:=port.CellsAt(t,pa+1);loX,loY,hiX,hiY:=int32(134217727),int32(134217727),int32(-134217728),int32(-134217728)
+					for j:=int32(0);j<n;j++ {x,y:=port.CellsAt(t,pa+2+j*2),port.CellsAt(t,pa+3+j*2);if x<loX {loX=x};if y<loY {loY=y};if x>hiX {hiX=x};if y>hiY {hiY=y}}
+					shape:="rect";if n>4 {shape="round"};clips=append(clips,fmt.Sprintf("%s:%d,%d,%d,%d",shape,loX,loY,hiX-loX,hiY-loY))
+				};if op==displaylist.DlClipPop() {clips=clips[:len(clips)-1]}
+				if (op==displaylist.DlFill() && displaylist.DlFillColour(t,a)==-65536) || op==displaylist.DlImage() {scopes=append(scopes,fmt.Sprintf("%d:%v",pg,clips))}
+				if op==displaylist.DlGlyphs() || op==29 {for j:=int32(0);j<displaylist.DlGlyphCount(t,a);j++ {glyphs=append(glyphs,displaylist.DlGlyphId(t,a,j))}}
+			};if len(clips)!=0 {panic("unbalanced overflow clips")}
+		};return scopes,glyphs
+	}
+	const overChild=`<div id=box><div style="width:160px;height:40px;background:red"></div></div>`
+	for _,v:=range []string{"hidden","clip","scroll","auto"} {s,_:=overflowProbe(`#box{overflow:`+v+`}`,overChild,19200);check("HTML overflow: "+v+" clips descendant padding box",fmt.Sprint(s),"[0:[rect:128,128,7040,1920]]")}
+	{
+		s,_:=overflowProbe(`#box{overflow:visible}`,overChild,19200);check("HTML overflow: visible control",fmt.Sprint(s),"[0:[]]")
+		s,_=overflowProbe(`#box{overflow:hidden;border-radius:12px}`,overChild,19200);check("HTML overflow: rounded padding edge",fmt.Sprint(s),"[0:[rect:128,128,7040,1920 round:128,128,7040,1920]]")
+		s,_=overflowProbe(`#box{overflow:clip;border-radius:50%}`,overChild,19200);check("HTML overflow: percentage rounded edge",fmt.Sprint(s),"[0:[rect:128,128,7040,1920 round:128,128,7040,1920]]")
+		s,_=overflowProbe(`#box{overflow-x:clip;overflow-y:visible}`,overChild,19200);check("HTML overflow: clip only x",fmt.Sprint(s),"[0:[rect:128,-134217728,7040,268435455]]")
+		s,_=overflowProbe(`#box{overflow-x:visible;overflow-y:clip}`,overChild,19200);check("HTML overflow: clip only y",fmt.Sprint(s),"[0:[rect:-134217728,128,268435455,1920]]")
+		s,_=overflowProbe(`#box{overflow-x:hidden;overflow-y:visible}`,overChild,19200);check("HTML overflow: visible computes to auto beside hidden",fmt.Sprint(s),"[0:[rect:128,128,7040,1920]]")
+		s,_=overflowProbe(`#box{overflow-x:clip;overflow-y:auto}`,overChild,19200);check("HTML overflow: clip computes to hidden beside auto",fmt.Sprint(s),"[0:[rect:128,128,7040,1920]]")
+	}
+	for _,tc:=range []struct{name,css,body,want string}{
+		{"absolute containing block",`#box{position:relative;overflow:hidden}`,`<div id=box><div style="position:absolute;left:120px;width:20px;height:20px;background:red"></div></div>`,"[0:[rect:128,128,7040,1920]]"},
+		{"absolute bypasses intervening overflow",`#box{overflow:hidden}`,`<div style="position:relative"><div id=box><div style="position:absolute;left:120px;width:20px;height:20px;background:red"></div></div></div>`,"[0:[]]"},
+		{"absolute descendants inherit bypass",`#box{overflow:hidden}`,`<div style="position:relative"><div id=box><div style="position:absolute;left:120px"><div style="width:20px;height:20px;background:red"></div></div></div></div>`,"[0:[]]"},
+		{"fixed escapes ancestors",`#box{position:relative;overflow:hidden}`,`<div id=box><div style="position:fixed;left:120px;width:20px;height:20px;background:red"></div></div>`,"[0:[]]"},
+		{"relative child stays clipped",`#box{overflow:hidden}`,`<div id=box><div style="position:relative;left:120px;width:20px;height:20px;background:red"></div></div>`,"[0:[rect:128,128,7040,1920]]"},
+		{"own background stays outside own clip",`#box{overflow:hidden;background:red}`,`<div id=box></div>`,"[0:[]]"},
+		{"nested clips intersect",`#box{overflow:hidden}`,`<div id=box><div style="width:80px;height:15px;overflow:clip"><div style="width:160px;height:40px;background:red"></div></div></div>`,"[0:[rect:448,448,5120,960 rect:128,128,7040,1920]]"},
+	} {s,_:=overflowProbe(tc.css,tc.body,19200);check("HTML overflow: "+tc.name,fmt.Sprint(s),tc.want)}
+
+	{
+		s,_:=overflowProbe(`#box{height:auto;overflow:hidden}`,`<div id=box><div style="width:160px;height:80px;background:red"></div><div style="width:160px;height:80px;background:red"></div></div>`,6400)
+		check("HTML overflow: slice clips page one and resumed page",fmt.Sprint(s),"[0:[rect:128,128,7040,5440] 1:[rect:128,0,7040,5440]]")
+		s,_=overflowProbe(`#box{height:auto;overflow:hidden;box-decoration-break:clone}`,`<div id=box><div style="width:160px;height:80px;background:red"></div><div style="width:160px;height:80px;background:red"></div></div>`,6400)
+		check("HTML overflow: clone repeats padding clip on both pages",fmt.Sprint(s),"[0:[rect:128,128,7040,5760] 1:[rect:128,128,7040,5760]]")
+		s,_=overflowProbe(`body{overflow:hidden}`,`<div style="width:160px;height:40px;background:red"></div>`,19200)
+		check("HTML overflow: body overflow propagates to page viewport",fmt.Sprint(s),"[0:[]]")
+		s,_=overflowProbe(`span{overflow:hidden}`,`<p style="margin:0"><span><span style="display:inline-block;width:160px;height:40px;background:red"></span></span></p>`,19200)
+		check("HTML overflow: ordinary inline overflow does not apply",fmt.Sprint(s),"[0:[]]")
+	}
+
+	for _,kind:=range []string{"svg","png"} {s,_:=overflowProbe(`#box{overflow:hidden}`,`<div id=box><img src="image.`+kind+`" style="width:160px;height:40px"></div>`,19200);check("HTML overflow: clips "+kind+" replaced content",fmt.Sprint(s),"[0:[rect:128,128,7040,1920]]")}
+	{
+		s,_:=overflowProbe(`#box{overflow:hidden}`,overChild+`<div style="width:160px;height:20px;background:red"></div>`,19200)
+		check("HTML overflow: sibling has no inherited clip",fmt.Sprint(s),"[0:[rect:128,128,7040,1920] 0:[]]")
+		s,_=overflowProbe(`#box{height:auto;overflow:hidden;border-radius:12px}`,`<div id=box><div style="width:160px;height:80px;background:red"></div><div style="width:160px;height:80px;background:red"></div></div>`,6400)
+		check("HTML overflow: rounded slice uses one joined outline across pages",fmt.Sprint(s),"[0:[rect:128,128,7040,5440 round:128,128,7040,10880] 1:[rect:128,0,7040,5440 round:128,-5440,7040,10880]]")
+	}
+	for _,tc:=range []struct{name,css,text string;n int}{
+		{"ellipsis","overflow:hidden;text-overflow:ellipsis","AAAA",3},
+		{"clip","overflow:hidden;text-overflow:clip","AAAA",4},
+		{"fits","overflow:hidden;text-overflow:ellipsis","AA",2},
+		{"visible ignores ellipsis","overflow:visible;text-overflow:ellipsis","AAAA",4},
+		{"clip keyword ellipsis","overflow:clip;text-overflow:ellipsis","AAAA",3},
+		{"scroll ellipsis","overflow:scroll;text-overflow:ellipsis","AAAA",3},
+		{"auto ellipsis","overflow:auto;text-overflow:ellipsis","AAAA",3},
+	} {_,ids:=overflowProbe(`p{margin:0;width:40px;white-space:nowrap;`+tc.css+`}`,`<p>`+tc.text+`</p>`,19200);check("HTML overflow text: "+tc.name+" glyph count",fmt.Sprint(len(ids)),fmt.Sprint(tc.n))
+		if tc.n==3 {check("HTML overflow text: "+tc.name+" marker glyph",fmt.Sprint(ids[len(ids)-1]),fmt.Sprint(cmap.GlyphFor(realFont,8230)))}
+	}
+
+	for _,tc:=range []struct{name,css,text string;n int}{
+		{"nested inline owners","",`<span>AA</span><span>AA</span>`,3},
+		{"feature metadata","font-feature-settings:'kern' off",`AAAA`,3},
+		{"combining grapheme","",`A&#x301;AAA`,3},
+		{"RTL visual end","direction:rtl",`AAAA`,3},
+		{"narrow first character","width:5px",`AAAA`,2},
+	} {_,ids:=overflowProbe(`p{margin:0;width:40px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;`+tc.css+`}`,`<p>`+tc.text+`</p>`,19200);check("HTML overflow text: "+tc.name,fmt.Sprint(len(ids)),fmt.Sprint(tc.n))}
+
+	{
+		s,_:=overflowProbe(`p{margin:0;width:40px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}`,`<p>AA<span style="display:inline-block;width:30px;height:20px;background:red"><b>Hi</b></span>AA</p>`,19200)
+		check("HTML overflow text: elided atomic hides its complete painted subtree",fmt.Sprint(s),"[]")
+		s,_=overflowProbe(`p{margin:0;width:40px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}`,`<p><span style="display:inline-block;width:50px;height:20px;background:red"></span>AA</p>`,19200)
+		check("HTML overflow text: first atomic is clipped rather than elided",fmt.Sprint(len(s)),"1")
+	}
+
+	{
+		s,_:=overflowProbe(`#box{overflow:hidden}`,`<div id=box><div style="width:160px;height:80px;background:red"></div><div style="width:160px;height:80px;background:red"></div></div>`,6400)
+		check("HTML overflow: fixed-height overflow stays on the clipped owner page",fmt.Sprint(s),"[0:[rect:128,128,7040,1920] 0:[rect:128,128,7040,1920]]")
+		_,ids:=overflowProbe(`p{margin:0;width:40px;height:200px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}`,`<p>AAAA</p>`,6400)
+		check("HTML overflow text: single marker in a tall declared box",fmt.Sprint(len(ids)),"3")
+	}
 	// D1170: CSS Text3 §§3,4.1,5.1,5.2,5.4. At 16px, A=11.5546875px,
 	// space=4.4453125px (bundled hmtx). Two As fit 24px, three do not.
 	for _, tc := range []struct{name, css, text, want string}{

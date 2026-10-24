@@ -563,6 +563,13 @@
   (if (< field 3) (return 0))
   (let [^I32 n (bytes-len v)]
     (if (== n 0) (return 1))
+    (if (== field 11)
+      (do (if (!= n 4) (return 0))
+          (if (!= (bit-or (bytes-at v 0) 32) 99) (return 0))
+          (if (!= (bit-or (bytes-at v 1) 32) 108) (return 0))
+          (if (!= (bit-or (bytes-at v 2) 32) 105) (return 0))
+          (if (!= (bit-or (bytes-at v 3) 32) 112) (return 0))
+          (return 1)))
     (if (== field 3)
       (do (if (!= n 4) (return 0))
           (if (!= (bit-or (bytes-at v 0) 32) 97) (return 0))

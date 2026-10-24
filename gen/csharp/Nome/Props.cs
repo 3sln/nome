@@ -1637,4 +1637,7 @@ public static class Props {
     public static int PropFontLanguageOverride() {
         return 194;
     }
+    public static int PropTextOverflow() {
+        return 455;
+    }
 }

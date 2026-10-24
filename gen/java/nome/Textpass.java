@@ -933,6 +933,11 @@ public final class Textpass {
         nome.Port.Cells lbat = nome.Port.newCells();
         nome.Port.Cells lbw = nome.Port.newCells();
         nome.Port.Cells lbv = nome.Port.newCells();
+        nome.Port.Cells ellipsisPlan = nome.Port.newCells();
+        int ellipsisOnce = 0;
+        int ellipsisGlyph = -1;
+        int ellipsisX = 0;
+        int clipText = 0;
         int li = 0;
         tpLineTable(out, owner, lmetrics, b, count, lbs, lheight, lbase, lbat, lbw, lbv);
         // EACH LINE'S TOP ONCE (D1098), `pa-line-top-of`'s sum of the
@@ -976,6 +981,33 @@ public final class Textpass {
             }
         }
         nome.Port.cellsPush(vstart, nome.Port.cellsLen(visall));
+        if ((count == 1) && (Usedtext.utWritingMode(t, rows, el) == Wm.wmHorizontalTb())) {
+            int overflow = Overflowpaint.ovFlags(Overflowpaint.ovAxis(t, rows, el, Usedtext.usOverflowX()), Overflowpaint.ovAxis(t, rows, el, Usedtext.usOverflowY()));
+            if ((overflow % 2) == 1) {
+                clipText = 1;
+                if (Usedtext.utWord(t, rows, el, Usedtext.usTextOverflow(), Kwtable.kwtTextOverflow()) == 1) {
+                    int font = Cmap.glyphFor((faces)[pface], 8230);
+                    int markWidth = Lu.luScale(Metrics.advance((faces)[pface], font), size, Metrics.unitsPerEm((faces)[pface]));
+                    int lineOrigin = x0 + Para.paLineOffset(cps, out, 0, align, rtl, nome.Port.cellsAt(bavail, 0), indent);
+                    if (Ellipsis.elPlan(cps, buf, visall, lineOrigin, x0, x0 + nome.Port.cellsAt(bavail, 0), rtl, markWidth, ellipsisPlan) == 1) {
+                        ellipsisGlyph = font;
+                        ellipsisX = nome.Port.cellsAt(ellipsisPlan, nome.Port.cellsLen(ellipsisPlan) - 1);
+                    }
+                }
+            }
+        }
+        int hidden = 1;
+        int lastHidden = nome.Port.cellsLen(ellipsisPlan) - 1;
+        while (hidden < lastHidden) {
+            int hg = nome.Port.cellsAt(ellipsisPlan, hidden);
+            int cluster = Shape.shClusterAt(buf, hg);
+            if (nome.Port.cellsAt(cps, cluster) == Para.paObject()) {
+                int atomic = nome.Port.cellsAt(owner, cluster);
+                nome.Port.cellsSet(texts, (atomic * Dlbuild.txStride()) + 9, Ellipsis.elHidden());
+                nome.Port.cellsPush(wrote, atomic);
+            }
+            hidden += 2;
+        }
         int k = 0;
         while (k < nome.Port.cellsLen(owner)) {
             int tb = nome.Port.cellsAt(owner, k);
@@ -1110,12 +1142,27 @@ public final class Textpass {
                     nome.Port.cellsSet(texts, row + 6, b);
                     nome.Port.cellsSet(texts, row + 7, -1);
                     nome.Port.cellsSet(texts, row + 8, 0);
+                    if (clipText == 1) {
+                        int eat = nome.Port.cellsLen(runs);
+                        int markerY = y0 + tpLineBaseline(lbase, lbat, lbw, lbv, 0, b);
+                        nome.Port.cellsSet(texts, row + 9, eat + 1);
+                        nome.Port.cellsPush(runs, Ellipsis.elMagic());
+                        nome.Port.cellsPush(runs, ellipsisGlyph);
+                        nome.Port.cellsPush(runs, pface);
+                        nome.Port.cellsPush(runs, size);
+                        nome.Port.cellsPush(runs, colour);
+                        nome.Port.cellsPush(runs, ellipsisX);
+                        nome.Port.cellsPush(runs, markerY);
+                        nome.Port.cellsPush(runs, x0);
+                        nome.Port.cellsPush(runs, x0 + nome.Port.cellsAt(bavail, 0));
+                        nome.Port.cellsPush(runs, ellipsisOnce);
+                        ellipsisOnce = 1;
+                    }
                     if (ks > 0) {
                         int sat = nome.Port.cellsLen(runs);
                         int c2 = 0;
                         nome.Port.cellsSet(texts, row + 7, sat);
                         nome.Port.cellsSet(texts, row + 8, ks / Dlbuild.dkStride());
-                        nome.Port.cellsSet(texts, row + 9, 0);
                         while (c2 < ks) {
                             nome.Port.cellsPush(runs, nome.Port.cellsAt(strokes, c2));
                             c2 += 1;
@@ -1133,6 +1180,7 @@ public final class Textpass {
             }
             k += 1;
         }
+        Ellipsis.elRestore(ellipsisPlan, buf);
         return 0;
     }
     public static int tpParagraph(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, byte[][] faces, nome.Port.Cells ff, nome.Port.Cells fnm, nome.Port.Cells ftx, nome.Port.Cells cover, nome.Port.Cells ranges, nome.Port.Cells memo, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells lns, nome.Port.Cells heights, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells atomics, nome.Port.Cells intr, nome.Port.Cells bands, nome.Port.Cells auto, nome.Port.Cells links, nome.Port.Cells widths, nome.Port.Cells lmetrics, nome.Port.Cells lbs, nome.Port.Cells lastBase, nome.Port.Cells up, nome.Port.Cells bparents, nome.Port.Cells ubidi, nome.Port.Cells bface, nome.Port.Cells seen, nome.Port.Cells owidths, nome.Port.Cells wrote, int b, int root, nome.Port.Cells pd, nome.Port.Cells wc, nome.Port.Cells consumed, nome.Port.Cells trace, nome.Port.Cells rects) {
@@ -1802,6 +1850,11 @@ public final class Textpass {
                     }
                 }
                 if (c == 10) {
+                    if (v > 0) {
+                        v += shift;
+                    }
+                }
+                if (c == 9) {
                     if (v > 0) {
                         v += shift;
                     }

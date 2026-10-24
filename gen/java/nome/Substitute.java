@@ -543,6 +543,24 @@ public final class Substitute {
         if (n == 0) {
             return 1;
         }
+        if (field == 11) {
+            if (n != 4) {
+                return 0;
+            }
+            if ((nome.Port.bytesAt(v, 0) | 32) != 99) {
+                return 0;
+            }
+            if ((nome.Port.bytesAt(v, 1) | 32) != 108) {
+                return 0;
+            }
+            if ((nome.Port.bytesAt(v, 2) | 32) != 105) {
+                return 0;
+            }
+            if ((nome.Port.bytesAt(v, 3) | 32) != 112) {
+                return 0;
+            }
+            return 1;
+        }
         if (field == 3) {
             if (n != 4) {
                 return 0;

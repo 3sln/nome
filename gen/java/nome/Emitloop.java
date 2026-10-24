@@ -52,6 +52,57 @@ public final class Emitloop {
         }
         return nome.Port.cellsLen(from);
     }
+    public static int epEllipsisSteps(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells texts, nome.Port.Cells steps) {
+        int n = Boxtree.bxCount(boxes);
+        int b = 0;
+        int any = 0;
+        while (b < n) {
+            if (Dlbuild.txDecoColour(texts, b) == Ellipsis.elHidden()) {
+                any = 1;
+            }
+            b += 1;
+        }
+        if (any == 0) {
+            return 0;
+        }
+        nome.Port.Cells parents = nome.Port.newCells();
+        nome.Port.Cells kept = nome.Port.newCells();
+        int i = 0;
+        b = 0;
+        while (b < n) {
+            nome.Port.cellsPush(parents, -1);
+            b += 1;
+        }
+        b = 0;
+        while (b < n) {
+            int k = 0;
+            while (k < Boxtree.bxAt(boxes, b, Boxtree.bfCount())) {
+                nome.Port.cellsSet(parents, Boxtree.bxKid(boxes, kids, b, k), b);
+                k += 1;
+            }
+            b += 1;
+        }
+        while (i < Paint.paSteps(steps)) {
+            int ancestor = Paint.paBoxAt(steps, i);
+            int hide = 0;
+            int depth = 0;
+            while ((ancestor >= 0) && (depth < n)) {
+                if (Dlbuild.txDecoColour(texts, ancestor) == Ellipsis.elHidden()) {
+                    hide = 1;
+                }
+                ancestor = nome.Port.cellsAt(parents, ancestor);
+                depth += 1;
+            }
+            if (hide == 0) {
+                nome.Port.cellsPush(kept, nome.Port.cellsAt(steps, i * 2));
+                nome.Port.cellsPush(kept, nome.Port.cellsAt(steps, (i * 2) + 1));
+            }
+            i += 1;
+        }
+        nome.Port.cellsDrop(steps, 0);
+        epCopy(kept, steps);
+        return 1;
+    }
     public static int epTaggedPaintInputs(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells imgs, nome.Port.Cells bgx, nome.Port.Cells bgl, nome.Port.Cells placed, nome.Port.Cells texts, nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells images, nome.Port.Cells lattice, nome.Port.Cells index, int root, int vw, int vh, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells tags) {
         // What every page's display list reads and no page changes (D1060):
         // the paint order with a group around every box whose `opacity` is
@@ -96,6 +147,7 @@ public final class Emitloop {
         if (nome.Port.cellsLen(text) > 0) {
             Tagged.stBuild(boxes, kids, nodes, attrs, text, tags);
         }
+        epEllipsisSteps(boxes, kids, texts, steps);
         Dlbuild.dbIndex(steps, placed, texts, index);
         return nome.Port.cellsLen(steps);
     }
@@ -105,7 +157,7 @@ public final class Emitloop {
             Dlbuild.dbIndex(steps, placed, texts, index);
         }
         Dlbuild.dbResolvedEdges(frags, colours);
-        Svgconsumerclip.vcBuild(boxes, kids, t, rows, imgs, borders, placed, frags, images);
+        Overflowpaint.ovBuild(boxes, kids, nodes, t, rows, placed, images);
         return nome.Port.cellsLen(steps);
     }
     public static int epPaintInputs(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells imgs, nome.Port.Cells bgx, nome.Port.Cells bgl, nome.Port.Cells placed, nome.Port.Cells texts, nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells images, nome.Port.Cells lattice, nome.Port.Cells index, int root, int vw, int vh) {

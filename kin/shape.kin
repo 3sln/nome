@@ -679,6 +679,10 @@
   (comment "Default_Ignorable_Code_Point and the shaper must not draw it.")
   (return (cells-at buf (+ (* i 12) 2))))
 
+(defn ^:pub ^I32 sh-set-hidden [^:mut ^Cells buf ^I32 i ^I32 hidden]
+  (cells-set buf (+ (* i 12) 2) hidden)
+  (return 0))
+
 (defn ^:pub ^I32 sh-advance-at [^Cells buf ^I32 i]
   (return (cells-at buf (+ (* i 12) 3))))
 

@@ -426,8 +426,11 @@ pub fn us_overflow_wrap() -> i32 {
 pub fn us_line_break() -> i32 {
     return 135;
 }
+pub fn us_text_overflow() -> i32 {
+    return 144;
+}
 pub fn ut_extra_count() -> i32 {
-    return 11;
+    return 12;
 }
 pub fn ut_extra_prop(field: i32) -> i32 {
     if field == 0 {
@@ -460,7 +463,10 @@ pub fn ut_extra_prop(field: i32) -> i32 {
     if field == 9 {
         return prop_font_variant_east_asian();
     }
-    return prop_font_variant_alternates();
+    if field == 10 {
+        return prop_font_variant_alternates();
+    }
+    return prop_text_overflow();
 }
 pub fn ut_extra_field(prop: i32) -> i32 {
     if prop == prop_word_break() {
@@ -495,6 +501,9 @@ pub fn ut_extra_field(prop: i32) -> i32 {
     }
     if prop == prop_font_variant_alternates() {
         return 10;
+    }
+    if prop == prop_text_overflow() {
+        return 11;
     }
     return -1;
 }

@@ -678,6 +678,15 @@ public final class Dlbuild {
         int at = txRunsAt(texts, box);
         int li = 0;
         int wrote = 0;
+        int paintRecord = txCell(texts, box, 9, 0) - 1;
+        int textClip = 0;
+        if ((paintRecord >= 0) && ((paintRecord + 9) < nome.Port.cellsLen(runs))) {
+            if (nome.Port.cellsAt(runs, paintRecord) == Ellipsis.elMagic()) {
+                dbRect(quad, x + nome.Port.cellsAt(runs, paintRecord + 7), -134217728, nome.Port.cellsAt(runs, paintRecord + 8) - nome.Port.cellsAt(runs, paintRecord + 7), 268435455);
+                Displaylist.dlPutClip(tape, Raster.raNonzero(), quad);
+                textClip = 1;
+            }
+        }
         if (at < 0) {
             return 0;
         }
@@ -725,6 +734,15 @@ public final class Dlbuild {
             }
         }
         wrote += dbStrokes(texts, runs, windows, p, box, x, y, dkThrough(), quad, tape);
+        if (textClip == 1) {
+            if ((nome.Port.cellsAt(runs, paintRecord + 1) >= 0) && (nome.Port.cellsAt(runs, paintRecord + 9) == 0)) {
+                nome.Port.Cells markerText = nome.Port.newCells();
+                nome.Port.cellsPush(markerText, 8230);
+                Displaylist.dlPutTextGlyph(tape, nome.Port.cellsAt(runs, paintRecord + 2), nome.Port.cellsAt(runs, paintRecord + 3), nome.Port.cellsAt(runs, paintRecord + 4), nome.Port.cellsAt(runs, paintRecord + 1), x + nome.Port.cellsAt(runs, paintRecord + 5), y + nome.Port.cellsAt(runs, paintRecord + 6), markerText);
+                wrote += 1;
+            }
+            Displaylist.dlPutUnclip(tape);
+        }
         return wrote;
     }
     public static int dbByte(int v) {
@@ -1812,6 +1830,143 @@ public final class Dlbuild {
         }
         return 0;
     }
+    public static int dbOverflowShape(nome.Port.Cells images, int start, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells radii, nome.Port.Cells colours, nome.Port.Cells borders, int box, int flags, int q, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
+        int f = Round.rdFpAt(placed, q, Round.rdFpFrag());
+        int mode = Fragment.frAt(frags, f, Fragment.ffMode());
+        int ax = Round.rdFpAt(placed, q, Round.rdFpInline());
+        int ay = Round.rdFpAt(placed, q, Round.rdFpBlock());
+        int aw = Geom.gmWidth(Fragment.frAt(frags, f, Fragment.ffInlineSize()), Fragment.frAt(frags, f, Fragment.ffBlockSize()), mode);
+        int ah = Geom.gmHeight(Fragment.frAt(frags, f, Fragment.ffInlineSize()), Fragment.frAt(frags, f, Fragment.ffBlockSize()), mode);
+        int head = Overflowpaint.ovCell(images, start, box, 3);
+        int next = Overflowpaint.ovNext(images, start, q);
+        int clone = Overflowpaint.ovCell(images, start, box, 2);
+        int top = bsWidth(borders, box, Border.bdTop());
+        int right = bsWidth(borders, box, Border.bdRight());
+        int bottom = bsWidth(borders, box, Border.bdBottom());
+        int left = bsWidth(borders, box, Border.bdLeft());
+        int joined = 0;
+        int offset = 0;
+        int walk = head;
+        int reached = 0;
+        int wrote = 1;
+        if (Fragment.frAt(frags, f, Fragment.ffBorder()) >= 0) {
+            top = Fragment.frAt(frags, f, Fragment.ffBorder());
+            right = Fragment.frAt(frags, f, Fragment.ffBorder() + 1);
+            bottom = Fragment.frAt(frags, f, Fragment.ffBorder() + 2);
+            left = Fragment.frAt(frags, f, Fragment.ffBorder() + 3);
+        }
+        if (clone == 0) {
+            while (walk >= 0) {
+                int wf = Round.rdFpAt(placed, walk, Round.rdFpFrag());
+                int size = Fragment.frAt(frags, wf, Fragment.ffBlockSize());
+                if (walk == q) {
+                    reached = 1;
+                }
+                if (reached == 0) {
+                    offset += size;
+                }
+                joined += size;
+                walk = Overflowpaint.ovNext(images, start, walk);
+            }
+            if (head != q) {
+                if (mode == Wm.wmHorizontalTb()) {
+                    top = 0;
+                }
+                if (mode == Wm.wmVerticalRl()) {
+                    right = 0;
+                }
+                if ((mode != Wm.wmHorizontalTb()) && (mode != Wm.wmVerticalRl())) {
+                    left = 0;
+                }
+            }
+            if (next >= 0) {
+                if (mode == Wm.wmHorizontalTb()) {
+                    bottom = 0;
+                }
+                if (mode == Wm.wmVerticalRl()) {
+                    left = 0;
+                }
+                if ((mode != Wm.wmHorizontalTb()) && (mode != Wm.wmVerticalRl())) {
+                    right = 0;
+                }
+            }
+        }
+        int cx = ax + left;
+        int cy = ay + top;
+        int cw = (aw - left) - right;
+        int ch = (ah - top) - bottom;
+        if (flags == 1) {
+            cy = -134217728;
+            ch = 268435455;
+        }
+        if (flags == 2) {
+            cx = -134217728;
+            cw = 268435455;
+        }
+        if (cw < 0) {
+            cw = 0;
+        }
+        if (ch < 0) {
+            ch = 0;
+        }
+        dbRect(path, cx, cy, cw, ch);
+        Displaylist.dlPutClip(tape, Raster.raNonzero(), path);
+        if (flags == 3) {
+            int jx = ax;
+            int jy = ay;
+            int jw = aw;
+            int jh = ah;
+            if (clone == 0) {
+                if (mode == Wm.wmHorizontalTb()) {
+                    jy = ay - offset;
+                    jh = joined;
+                } else {
+                    jw = joined;
+                    if (mode == Wm.wmVerticalRl()) {
+                        jx = ax - ((joined - offset) - aw);
+                    } else {
+                        jx = ax - offset;
+                    }
+                }
+            }
+            if (dbOutline(radii, colours, borders, box, Clip.cpPadding(), jx, jy, jw, jh, path, quad) == 1) {
+                Displaylist.dlPutClip(tape, Raster.raNonzero(), path);
+                wrote += 1;
+            }
+        }
+        return wrote;
+    }
+    public static int dbOverflow(nome.Port.Cells images, int start, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells radii, nome.Port.Cells colours, nome.Port.Cells borders, int box, int phase, int p, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
+        if (start < 0) {
+            return 0;
+        }
+        if ((phase == Paint.paGroupBegin()) || (phase == Paint.paGroupEnd())) {
+            return 0;
+        }
+        int ancestor = box;
+        int count = 0;
+        int depth = 0;
+        if (phase != Paint.paContent()) {
+            ancestor = Overflowpaint.ovCell(images, start, box, 4);
+        }
+        while ((ancestor >= 0) && (depth < nome.Port.cellsAt(images, start))) {
+            int flags = Overflowpaint.ovCell(images, start, ancestor, 1);
+            if (flags > 0) {
+                int q = Overflowpaint.ovPick(images, start, placed, frags, ancestor, p);
+                if (q < 0) {
+                    dbRect(path, 0, 0, 0, 0);
+                    Displaylist.dlPutClip(tape, Raster.raNonzero(), path);
+                    count += 1;
+                } else {
+                    int pushed = dbOverflowShape(images, start, placed, frags, radii, colours, borders, ancestor, flags, q, path, quad, tape);
+                    count += pushed;
+                }
+            }
+            ancestor = Overflowpaint.ovCell(images, start, ancestor, 4);
+            depth += 1;
+        }
+        return count;
+    }
     public static int dbPageDraw(nome.Port.Cells order, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells images, nome.Port.Cells lattice, int page, int mode, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape, nome.Port.Cells ix, int resolved) {
         // One page's display list, in PAINT ORDER. Answers how many
         // commands it wrote.
@@ -1841,6 +1996,7 @@ public final class Dlbuild {
         int tagged = Tagged.stEnabled();
         int shi = dbIxHi(ix, page);
         int si = dbIxLo(ix, page);
+        int overflowStart = Overflowpaint.ovStart(images);
         int wrote = 0;
         int clipStart = Imagemeta.imPrefix(images, Imagemeta.imClipMagic());
         if (nome.Port.cellsLen(ix) > 0) {
@@ -1867,6 +2023,7 @@ public final class Dlbuild {
                     int strip = Fragment.frAt(frags, f, Fragment.ffStripSize());
                     int offset = Fragment.frAt(frags, f, Fragment.ffStripOffset());
                     int sliced = 0;
+                    int overflowClips = dbOverflow(images, overflowStart, placed, frags, radii, colours, borders, box, phase, p, path, quad, tape);
                     if ((phase == Paint.paBgColor()) || ((phase == Paint.paBgImage()) || (phase == Paint.paBorder()))) {
                         if ((strip > isize) && ((phase != Paint.paBorder()) || (Borderimage.beFind(lattice, box) < 0))) {
                             dbRect(path, x, y, w, h);
@@ -1971,6 +2128,11 @@ public final class Dlbuild {
                     if (sliced == 1) {
                         Displaylist.dlPutUnclip(tape);
                         wrote += 2;
+                    }
+                    int popped = 0;
+                    while (popped < overflowClips) {
+                        Displaylist.dlPutUnclip(tape);
+                        popped += 1;
                     }
                     // A GROUP IS OPENED AND CLOSED ONCE A PAGE, at
                     // its first placement, so its opacity is

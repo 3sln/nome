@@ -1,0 +1,52 @@
+;; CSS Overflow3 5. A paint-only single-line plan: preserve layout advances,
+;; hide whole grapheme/shaping clusters at the inline end, retain the first
+;; character, and position the block's ellipsis next to the retained text.
+(ns nome.ellipsis
+  (:require [nome.lang :refer [I32 Cells new-cells]]
+            [nome.port :refer [cells-at cells-len cells-push cells-drop]]
+            [nome.shape :refer [sh-cluster-at sh-advance-at sh-hidden-at sh-set-hidden]]
+            [nome.graphemes :refer [gr-next]]
+            [kin.lang :refer [defn return let set while if do comment + - * < > <= >= == != and or]]))
+(defn ^:pub ^I32 el-hidden [] (return -1172003))
+(defn ^:pub ^I32 el-magic [] (return -1172002))
+(defn ^:pub ^I32 el-group [^Cells text ^I32 cluster]
+  (let [^:mut ^I32 at 0]
+    (while (< at (cells-len text))
+      (let [^I32 end (gr-next text at)]
+        (if (< cluster end) (return at)) (set at end)))
+    (return cluster)))
+(defn ^:pub ^I32 el-plan [^Cells text ^:mut ^Cells buf ^Cells visual ^I32 origin
+                          ^I32 left ^I32 right ^I32 rtl ^I32 marker ^:mut ^Cells plan]
+  (cells-drop plan 0)
+  (let [^I32 n (cells-len visual) ^:mut ^I32 width 0 ^:mut ^I32 k 0]
+    (while (< k n) (do (set width (+ width (sh-advance-at buf (cells-at visual k)))) (set k (+ k 1))))
+    (if (== rtl 0) (if (<= (+ origin width) right) (return 0))
+      (if (>= origin left) (return 0)))
+    (let [^:mut ^I32 pen origin ^:mut ^I32 marker-x origin]
+      (if (== rtl 1) (set marker-x (- (+ origin width) marker)))
+      (cells-push plan marker-x) (set k 0)
+      (while (< k n)
+        (let [^I32 first k ^I32 anchor (el-group text (sh-cluster-at buf (cells-at visual k)))
+              ^I32 lo pen ^:mut ^I32 end (+ k 1) ^:mut ^I32 hide 0]
+          (while (and (< end n) (== (el-group text (sh-cluster-at buf (cells-at visual end))) anchor))
+            (set end (+ end 1)))
+          (while (< k end) (do (set pen (+ pen (sh-advance-at buf (cells-at visual k)))) (set k (+ k 1))))
+          (if (== rtl 0)
+            (if (and (> first 0) (> pen (- right marker))) (set hide 1)
+              (set marker-x pen))
+            (if (and (< end n) (< lo (+ left marker))) (set hide 1)
+              (if (< (- lo marker) marker-x) (set marker-x (- lo marker)))))
+          (if (== hide 1)
+            (let [^:mut ^I32 j first]
+              (while (< j end)
+                (let [^I32 glyph (cells-at visual j)]
+                  (cells-push plan glyph) (cells-push plan (sh-hidden-at buf glyph))
+                  (sh-set-hidden buf glyph 1) (set j (+ j 1))))))))
+      ;; First cell is patched after all retained groups have been visited.
+      (cells-push plan marker-x)))
+  (return 1))
+(defn ^:pub ^I32 el-restore [^Cells plan ^:mut ^Cells buf]
+  (let [^:mut ^I32 at 1 ^I32 end (- (cells-len plan) 1)]
+    (while (< at end)
+      (do (sh-set-hidden buf (cells-at plan at) (cells-at plan (+ at 1))) (set at (+ at 2)))))
+  (return 0))

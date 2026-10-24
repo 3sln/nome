@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+"""D1172: independent overflow observations through the acceptance CDP harness."""
+from pathlib import Path
+import runpy,argparse,json,hashlib,tempfile,re,xml.etree.ElementTree as ET
+api=runpy.run_path(str(Path(__file__).with_name('acceptance')),run_name='overflow_chrome_api')
+p=argparse.ArgumentParser(description=__doc__);p.add_argument('--output',type=Path,required=True);p.add_argument('--record-document',action='store_true');p.add_argument('--refresh-new-regions',action='store_true');a=p.parse_args()
+api['disk_check']();root=api['CORPUS']
+with tempfile.TemporaryDirectory(prefix='nome-overflow-chrome-') as tmp:
+ w=Path(tmp);server=api['FixtureServer'](['overflowinput/probes.html','overflowinput/fragments.html','overflowinput/clones.html']);chrome=api['Chrome'](w,server.origin)
+ try:
+  # Reuse the offline observer verbatim except its explicitly selected CSS
+  # properties. Existing feature observers retain their original JSON shape.
+  harness=Path(__file__).with_name('acceptance-chrome.mjs').read_text()
+  props=['overflow-x','overflow-y','text-overflow','position','width','height','padding','border-width','border-radius','font-size','direction']
+  observer=re.sub(r'const props=\[[^;]+;', 'const props='+json.dumps(props)+';',harness)
+  assert observer!=harness
+  script=w/'observe.mjs';script.write_text(observer)
+  api['run'](['node',script,chrome.endpoint,server.origin+'/overflowinput/probes.html',w/'probes.pdf',w/'math.json',w/'css.json'])
+  metrics=json.loads((w/'css.json').read_text());byid={x['id']:x for x in metrics}
+  for name in ['hidden','clip','scroll','auto','round','xclip','hiddenvisible','clipauto','cb','bypass']:
+   assert byid[name]['rects'][0]['width']==114 and byid[name]['rects'][0]['height']==34
+  assert byid['hiddenvisible']['element']['overflow-y']=='auto'
+  print('Chrome mixed clip/auto:',byid['clipauto']['element'],flush=True)
+  result=dict(chrome=chrome.version,probes_sha256=hashlib.sha256((root/'overflowinput/probes.html').read_bytes()).hexdigest(),harness_sha256=hashlib.sha256(harness.encode()).hexdigest(),properties=props,observations=metrics,printed_text=api['run'](['pdftotext','-layout',w/'probes.pdf','-']).decode())
+  samples=[['hidden outside',120,10,[255,255,255]],['hidden inside',10,10,[255,0,0]],['clip outside',120,74,[255,255,255]],['scroll outside',120,138,[255,255,255]],['auto outside',120,202,[255,255,255]],['round cut corner',2,258,[255,255,255]],['round inside',12,266,[255,0,0]],['one-axis preserves y',10,358,[255,0,0]],['coerced y hidden',10,422,[255,255,255]],['clip auto y',10,486,[255,255,255]],['absolute contained',125,522,[255,255,255]],['absolute bypass',125,586,[255,0,0]]]
+  api['run'](['pdftoppm','-r','96','-singlefile',w/'probes.pdf',w/'probe-rgb'])
+  rgb=(w/'probe-rgb.ppm').read_bytes();header=re.match(rb'P6\s+(\d+)\s+(\d+)\s+255\s',rgb);assert header
+  width,height=map(int,header.groups());pixels=rgb[header.end():];assert len(pixels)==width*height*3
+  result['probe_samples']=[dict(name=n,x=x,y=y,spec_rgb=c,chrome_rgb=list(pixels[(y*width+x)*3:(y*width+x)*3+3])) for n,x,y,c in samples]
+  result['fragments']={}
+  for fragment in ['fragments','clones']:
+   docid='overflowinput/'+fragment;pdf=w/(fragment+'.pdf');chrome.render(dict(id=docid),pdf);pages=api['page_count'](pdf);samples=[]
+   for page in range(1,pages+1):
+    api['run'](['pdftoppm','-r','96','-f',page,'-l',page,'-singlefile',pdf,w/'fragment-rgb'])
+    rgb=(w/'fragment-rgb.ppm').read_bytes();header=re.match(rb'P6\s+(\d+)\s+(\d+)\s+255\s',rgb);assert header
+    width,height=map(int,header.groups());pixels=rgb[header.end():]
+    for x,y,c in [(120,20,[255,255,255]),(10,20,[255,0,0])]:samples.append(dict(page=page,x=x,y=y,spec_rgb=c,chrome_rgb=list(pixels[(y*width+x)*3:(y*width+x)*3+3])))
+   result['fragments'][docid]=dict(pages=pages,samples=samples,source_sha256=hashlib.sha256((root/(docid+'.html')).read_bytes()).hexdigest())
+  name='report-clipped-dispatch';manifest=json.loads((root/'manifest.json').read_text());doc=next(d for d in manifest['documents'] if d['id']==name)
+  chrome.render(doc,w/'dispatch.pdf')
+  expected=dict(pages=api['page_count'](w/'dispatch.pdf'),words=api['pdf_words'](w/'dispatch.pdf'),rasters=api['raster'](w/'dispatch.pdf',w/'dispatch',manifest['raster']),regions=api['regions'](w/'dispatch.pdf',w/'dispatch',doc))
+  result['document']=name;result['document_sha256']=hashlib.sha256((root/(name+'.html')).read_bytes()).hexdigest();result['document_words']=expected['words']
+  tree=ET.fromstring(api['run'](['pdftotext','-bbox','-enc','UTF-8',w/'dispatch.pdf','-']))
+  result['printed_words']=[[dict(text=x.text,**{k:float(v) for k,v in x.attrib.items()}) for x in page.iter() if x.tag.endswith('word')] for page in tree.iter() if page.tag.endswith('page')]
+  if a.record_document or a.refresh_new_regions:
+   ref=json.loads(api['REFERENCE'].read_text());previous=dict(ref['documents'])
+   if a.record_document:
+    assert name not in previous,'record once; preserve original measurements';ref['documents'][name]=expected
+   else:
+    assert name in previous;prior=previous.pop(name);replacement=dict(prior);replacement['regions']=expected['regions'];ref['documents'][name]=replacement
+    assert all(replacement[k]==v for k,v in prior.items() if k!='regions'),'region refresh changed primary text/raster'
+   ref['fingerprints']=api['fingerprint']()
+   assert all(ref['documents'][k]==v for k,v in previous.items())
+   result['preserved_reference_records']={k:hashlib.sha256(json.dumps(v,sort_keys=True).encode()).hexdigest() for k,v in previous.items()}
+   api['REFERENCE'].write_text(json.dumps(ref,sort_keys=True,separators=(',',':'))+'\n')
+  a.output.write_text(json.dumps(result,indent=2)+'\n');print(chrome.version,len(metrics),'overflow probes PASS')
+ finally:chrome.close();server.close()

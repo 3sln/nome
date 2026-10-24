@@ -1806,3 +1806,7 @@ func PropFontSizeAdjust() int32 {
 func PropFontLanguageOverride() int32 {
 	return 194
 }
+
+func PropTextOverflow() int32 {
+	return 455
+}

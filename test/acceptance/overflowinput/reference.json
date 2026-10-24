@@ -1,0 +1,1087 @@
+{
+  "chrome": "Google Chrome 156.0.8078.48",
+  "probes_sha256": "d0c5bd6558fa3d41cd1f9700e0c62c1bf03b4ce39b5f5e66b319dace22bec79f",
+  "harness_sha256": "0853a8fa80b96458c762e513baca876af2804093bba7e3a6de2bcb927f6a4000",
+  "properties": [
+    "overflow-x",
+    "overflow-y",
+    "text-overflow",
+    "position",
+    "width",
+    "height",
+    "padding",
+    "border-width",
+    "border-radius",
+    "font-size",
+    "direction"
+  ],
+  "observations": [
+    {
+      "id": "hidden",
+      "element": {
+        "overflow-x": "hidden",
+        "overflow-y": "hidden",
+        "text-overflow": "clip",
+        "position": "static",
+        "width": "100px",
+        "height": "20px",
+        "padding": "5px",
+        "border-width": "2px",
+        "border-radius": "0px",
+        "font-size": "16px",
+        "direction": "ltr"
+      },
+      "before": {
+        "overflow-x": "visible",
+        "overflow-y": "visible",
+        "text-overflow": "clip",
+        "position": "static",
+        "width": "auto",
+        "height": "auto",
+        "padding": "0px",
+        "border-width": "0px",
+        "border-radius": "0px",
+        "font-size": "16px",
+        "direction": "ltr"
+      },
+      "rects": [
+        {
+          "x": 0,
+          "y": 0,
+          "width": 114,
+          "height": 34
+        }
+      ]
+    },
+    {
+      "id": "clip",
+      "element": {
+        "overflow-x": "clip",
+        "overflow-y": "clip",
+        "text-overflow": "clip",
+        "position": "static",
+        "width": "100px",
+        "height": "20px",
+        "padding": "5px",
+        "border-width": "2px",
+        "border-radius": "0px",
+        "font-size": "16px",
+        "direction": "ltr"
+      },
+      "before": {
+        "overflow-x": "visible",
+        "overflow-y": "visible",
+        "text-overflow": "clip",
+        "position": "static",
+        "width": "auto",
+        "height": "auto",
+        "padding": "0px",
+        "border-width": "0px",
+        "border-radius": "0px",
+        "font-size": "16px",
+        "direction": "ltr"
+      },
+      "rects": [
+        {
+          "x": 0,
+          "y": 64,
+          "width": 114,
+          "height": 34
+        }
+      ]
+    },
+    {
+      "id": "scroll",
+      "element": {
+        "overflow-x": "scroll",
+        "overflow-y": "scroll",
+        "text-overflow": "clip",
+        "position": "static",
+        "width": "100px",
+        "height": "20px",
+        "padding": "5px",
+        "border-width": "2px",
+        "border-radius": "0px",
+        "font-size": "16px",
+        "direction": "ltr"
+      },
+      "before": {
+        "overflow-x": "visible",
+        "overflow-y": "visible",
+        "text-overflow": "clip",
+        "position": "static",
+        "width": "auto",
+        "height": "auto",
+        "padding": "0px",
+        "border-width": "0px",
+        "border-radius": "0px",
+        "font-size": "16px",
+        "direction": "ltr"
+      },
+      "rects": [
+        {
+          "x": 0,
+          "y": 128,
+          "width": 114,
+          "height": 34
+        }
+      ]
+    },
+    {
+      "id": "auto",
+      "element": {
+        "overflow-x": "auto",
+        "overflow-y": "auto",
+        "text-overflow": "clip",
+        "position": "static",
+        "width": "100px",
+        "height": "20px",
+        "padding": "5px",
+        "border-width": "2px",
+        "border-radius": "0px",
+        "font-size": "16px",
+        "direction": "ltr"
+      },
+      "before": {
+        "overflow-x": "visible",
+        "overflow-y": "visible",
+        "text-overflow": "clip",
+        "position": "static",
+        "width": "auto",
+        "height": "auto",
+        "padding": "0px",
+        "border-width": "0px",
+        "border-radius": "0px",
+        "font-size": "16px",
+        "direction": "ltr"
+      },
+      "rects": [
+        {
+          "x": 0,
+          "y": 192,
+          "width": 114,
+          "height": 34
+        }
+      ]
+    },
+    {
+      "id": "round",
+      "element": {
+        "overflow-x": "hidden",
+        "overflow-y": "hidden",
+        "text-overflow": "clip",
+        "position": "static",
+        "width": "100px",
+        "height": "20px",
+        "padding": "5px",
+        "border-width": "2px",
+        "border-radius": "12px",
+        "font-size": "16px",
+        "direction": "ltr"
+      },
+      "before": {
+        "overflow-x": "visible",
+        "overflow-y": "visible",
+        "text-overflow": "clip",
+        "position": "static",
+        "width": "auto",
+        "height": "auto",
+        "padding": "0px",
+        "border-width": "0px",
+        "border-radius": "0px",
+        "font-size": "16px",
+        "direction": "ltr"
+      },
+      "rects": [
+        {
+          "x": 0,
+          "y": 256,
+          "width": 114,
+          "height": 34
+        }
+      ]
+    },
+    {
+      "id": "xclip",
+      "element": {
+        "overflow-x": "clip",
+        "overflow-y": "visible",
+        "text-overflow": "clip",
+        "position": "static",
+        "width": "100px",
+        "height": "20px",
+        "padding": "5px",
+        "border-width": "2px",
+        "border-radius": "0px",
+        "font-size": "16px",
+        "direction": "ltr"
+      },
+      "before": {
+        "overflow-x": "visible",
+        "overflow-y": "visible",
+        "text-overflow": "clip",
+        "position": "static",
+        "width": "auto",
+        "height": "auto",
+        "padding": "0px",
+        "border-width": "0px",
+        "border-radius": "0px",
+        "font-size": "16px",
+        "direction": "ltr"
+      },
+      "rects": [
+        {
+          "x": 0,
+          "y": 320,
+          "width": 114,
+          "height": 34
+        }
+      ]
+    },
+    {
+      "id": "hiddenvisible",
+      "element": {
+        "overflow-x": "hidden",
+        "overflow-y": "auto",
+        "text-overflow": "clip",
+        "position": "static",
+        "width": "100px",
+        "height": "20px",
+        "padding": "5px",
+        "border-width": "2px",
+        "border-radius": "0px",
+        "font-size": "16px",
+        "direction": "ltr"
+      },
+      "before": {
+        "overflow-x": "visible",
+        "overflow-y": "visible",
+        "text-overflow": "clip",
+        "position": "static",
+        "width": "auto",
+        "height": "auto",
+        "padding": "0px",
+        "border-width": "0px",
+        "border-radius": "0px",
+        "font-size": "16px",
+        "direction": "ltr"
+      },
+      "rects": [
+        {
+          "x": 0,
+          "y": 384,
+          "width": 114,
+          "height": 34
+        }
+      ]
+    },
+    {
+      "id": "clipauto",
+      "element": {
+        "overflow-x": "clip",
+        "overflow-y": "auto",
+        "text-overflow": "clip",
+        "position": "static",
+        "width": "100px",
+        "height": "20px",
+        "padding": "5px",
+        "border-width": "2px",
+        "border-radius": "0px",
+        "font-size": "16px",
+        "direction": "ltr"
+      },
+      "before": {
+        "overflow-x": "visible",
+        "overflow-y": "visible",
+        "text-overflow": "clip",
+        "position": "static",
+        "width": "auto",
+        "height": "auto",
+        "padding": "0px",
+        "border-width": "0px",
+        "border-radius": "0px",
+        "font-size": "16px",
+        "direction": "ltr"
+      },
+      "rects": [
+        {
+          "x": 0,
+          "y": 448,
+          "width": 114,
+          "height": 34
+        }
+      ]
+    },
+    {
+      "id": "cb",
+      "element": {
+        "overflow-x": "hidden",
+        "overflow-y": "hidden",
+        "text-overflow": "clip",
+        "position": "relative",
+        "width": "100px",
+        "height": "20px",
+        "padding": "5px",
+        "border-width": "2px",
+        "border-radius": "0px",
+        "font-size": "16px",
+        "direction": "ltr"
+      },
+      "before": {
+        "overflow-x": "visible",
+        "overflow-y": "visible",
+        "text-overflow": "clip",
+        "position": "static",
+        "width": "auto",
+        "height": "auto",
+        "padding": "0px",
+        "border-width": "0px",
+        "border-radius": "0px",
+        "font-size": "16px",
+        "direction": "ltr"
+      },
+      "rects": [
+        {
+          "x": 0,
+          "y": 512,
+          "width": 114,
+          "height": 34
+        }
+      ]
+    },
+    {
+      "id": "bypass",
+      "element": {
+        "overflow-x": "hidden",
+        "overflow-y": "hidden",
+        "text-overflow": "clip",
+        "position": "static",
+        "width": "100px",
+        "height": "20px",
+        "padding": "5px",
+        "border-width": "2px",
+        "border-radius": "0px",
+        "font-size": "16px",
+        "direction": "ltr"
+      },
+      "before": {
+        "overflow-x": "visible",
+        "overflow-y": "visible",
+        "text-overflow": "clip",
+        "position": "static",
+        "width": "auto",
+        "height": "auto",
+        "padding": "0px",
+        "border-width": "0px",
+        "border-radius": "0px",
+        "font-size": "16px",
+        "direction": "ltr"
+      },
+      "rects": [
+        {
+          "x": 0,
+          "y": 576,
+          "width": 114,
+          "height": 34
+        }
+      ]
+    },
+    {
+      "id": "ellipsis",
+      "element": {
+        "overflow-x": "hidden",
+        "overflow-y": "hidden",
+        "text-overflow": "ellipsis",
+        "position": "static",
+        "width": "40px",
+        "height": "24px",
+        "padding": "0px",
+        "border-width": "0px",
+        "border-radius": "0px",
+        "font-size": "16px",
+        "direction": "ltr"
+      },
+      "before": {
+        "overflow-x": "visible",
+        "overflow-y": "visible",
+        "text-overflow": "clip",
+        "position": "static",
+        "width": "auto",
+        "height": "auto",
+        "padding": "0px",
+        "border-width": "0px",
+        "border-radius": "0px",
+        "font-size": "16px",
+        "direction": "ltr"
+      },
+      "rects": [
+        {
+          "x": 0,
+          "y": 640,
+          "width": 40,
+          "height": 24
+        }
+      ]
+    },
+    {
+      "id": "textclip",
+      "element": {
+        "overflow-x": "hidden",
+        "overflow-y": "hidden",
+        "text-overflow": "clip",
+        "position": "static",
+        "width": "40px",
+        "height": "24px",
+        "padding": "0px",
+        "border-width": "0px",
+        "border-radius": "0px",
+        "font-size": "16px",
+        "direction": "ltr"
+      },
+      "before": {
+        "overflow-x": "visible",
+        "overflow-y": "visible",
+        "text-overflow": "clip",
+        "position": "static",
+        "width": "auto",
+        "height": "auto",
+        "padding": "0px",
+        "border-width": "0px",
+        "border-radius": "0px",
+        "font-size": "16px",
+        "direction": "ltr"
+      },
+      "rects": [
+        {
+          "x": 0,
+          "y": 664,
+          "width": 40,
+          "height": 24
+        }
+      ]
+    },
+    {
+      "id": "fits",
+      "element": {
+        "overflow-x": "hidden",
+        "overflow-y": "hidden",
+        "text-overflow": "ellipsis",
+        "position": "static",
+        "width": "40px",
+        "height": "24px",
+        "padding": "0px",
+        "border-width": "0px",
+        "border-radius": "0px",
+        "font-size": "16px",
+        "direction": "ltr"
+      },
+      "before": {
+        "overflow-x": "visible",
+        "overflow-y": "visible",
+        "text-overflow": "clip",
+        "position": "static",
+        "width": "auto",
+        "height": "auto",
+        "padding": "0px",
+        "border-width": "0px",
+        "border-radius": "0px",
+        "font-size": "16px",
+        "direction": "ltr"
+      },
+      "rects": [
+        {
+          "x": 0,
+          "y": 688,
+          "width": 40,
+          "height": 24
+        }
+      ]
+    },
+    {
+      "id": "textvisible",
+      "element": {
+        "overflow-x": "visible",
+        "overflow-y": "visible",
+        "text-overflow": "ellipsis",
+        "position": "static",
+        "width": "40px",
+        "height": "24px",
+        "padding": "0px",
+        "border-width": "0px",
+        "border-radius": "0px",
+        "font-size": "16px",
+        "direction": "ltr"
+      },
+      "before": {
+        "overflow-x": "visible",
+        "overflow-y": "visible",
+        "text-overflow": "clip",
+        "position": "static",
+        "width": "auto",
+        "height": "auto",
+        "padding": "0px",
+        "border-width": "0px",
+        "border-radius": "0px",
+        "font-size": "16px",
+        "direction": "ltr"
+      },
+      "rects": [
+        {
+          "x": 0,
+          "y": 712,
+          "width": 40,
+          "height": 24
+        }
+      ]
+    }
+  ],
+  "printed_text": "AA\u2026\nAAAA\nAA\nAAAA\n\f",
+  "probe_samples": [
+    {
+      "name": "hidden outside",
+      "x": 120,
+      "y": 10,
+      "spec_rgb": [
+        255,
+        255,
+        255
+      ],
+      "chrome_rgb": [
+        255,
+        255,
+        255
+      ]
+    },
+    {
+      "name": "hidden inside",
+      "x": 10,
+      "y": 10,
+      "spec_rgb": [
+        255,
+        0,
+        0
+      ],
+      "chrome_rgb": [
+        255,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "clip outside",
+      "x": 120,
+      "y": 74,
+      "spec_rgb": [
+        255,
+        255,
+        255
+      ],
+      "chrome_rgb": [
+        255,
+        255,
+        255
+      ]
+    },
+    {
+      "name": "scroll outside",
+      "x": 120,
+      "y": 138,
+      "spec_rgb": [
+        255,
+        255,
+        255
+      ],
+      "chrome_rgb": [
+        255,
+        255,
+        255
+      ]
+    },
+    {
+      "name": "auto outside",
+      "x": 120,
+      "y": 202,
+      "spec_rgb": [
+        255,
+        255,
+        255
+      ],
+      "chrome_rgb": [
+        255,
+        255,
+        255
+      ]
+    },
+    {
+      "name": "round cut corner",
+      "x": 2,
+      "y": 258,
+      "spec_rgb": [
+        255,
+        255,
+        255
+      ],
+      "chrome_rgb": [
+        255,
+        255,
+        255
+      ]
+    },
+    {
+      "name": "round inside",
+      "x": 12,
+      "y": 266,
+      "spec_rgb": [
+        255,
+        0,
+        0
+      ],
+      "chrome_rgb": [
+        255,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "one-axis preserves y",
+      "x": 10,
+      "y": 358,
+      "spec_rgb": [
+        255,
+        0,
+        0
+      ],
+      "chrome_rgb": [
+        255,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "coerced y hidden",
+      "x": 10,
+      "y": 422,
+      "spec_rgb": [
+        255,
+        255,
+        255
+      ],
+      "chrome_rgb": [
+        255,
+        255,
+        255
+      ]
+    },
+    {
+      "name": "clip auto y",
+      "x": 10,
+      "y": 486,
+      "spec_rgb": [
+        255,
+        255,
+        255
+      ],
+      "chrome_rgb": [
+        255,
+        255,
+        255
+      ]
+    },
+    {
+      "name": "absolute contained",
+      "x": 125,
+      "y": 522,
+      "spec_rgb": [
+        255,
+        255,
+        255
+      ],
+      "chrome_rgb": [
+        255,
+        255,
+        255
+      ]
+    },
+    {
+      "name": "absolute bypass",
+      "x": 125,
+      "y": 586,
+      "spec_rgb": [
+        255,
+        0,
+        0
+      ],
+      "chrome_rgb": [
+        255,
+        0,
+        0
+      ]
+    }
+  ],
+  "fragments": {
+    "overflowinput/fragments": {
+      "pages": 2,
+      "samples": [
+        {
+          "page": 1,
+          "x": 120,
+          "y": 20,
+          "spec_rgb": [
+            255,
+            255,
+            255
+          ],
+          "chrome_rgb": [
+            255,
+            255,
+            255
+          ]
+        },
+        {
+          "page": 1,
+          "x": 10,
+          "y": 20,
+          "spec_rgb": [
+            255,
+            0,
+            0
+          ],
+          "chrome_rgb": [
+            255,
+            0,
+            0
+          ]
+        },
+        {
+          "page": 2,
+          "x": 120,
+          "y": 20,
+          "spec_rgb": [
+            255,
+            255,
+            255
+          ],
+          "chrome_rgb": [
+            255,
+            255,
+            255
+          ]
+        },
+        {
+          "page": 2,
+          "x": 10,
+          "y": 20,
+          "spec_rgb": [
+            255,
+            0,
+            0
+          ],
+          "chrome_rgb": [
+            255,
+            0,
+            0
+          ]
+        }
+      ],
+      "source_sha256": "274ed660b0883cc4e7c00ccbbc4c7ba9cddce3c912443733588b371cce63a25d"
+    },
+    "overflowinput/clones": {
+      "pages": 2,
+      "samples": [
+        {
+          "page": 1,
+          "x": 120,
+          "y": 20,
+          "spec_rgb": [
+            255,
+            255,
+            255
+          ],
+          "chrome_rgb": [
+            255,
+            255,
+            255
+          ]
+        },
+        {
+          "page": 1,
+          "x": 10,
+          "y": 20,
+          "spec_rgb": [
+            255,
+            0,
+            0
+          ],
+          "chrome_rgb": [
+            255,
+            0,
+            0
+          ]
+        },
+        {
+          "page": 2,
+          "x": 120,
+          "y": 20,
+          "spec_rgb": [
+            255,
+            255,
+            255
+          ],
+          "chrome_rgb": [
+            255,
+            255,
+            255
+          ]
+        },
+        {
+          "page": 2,
+          "x": 10,
+          "y": 20,
+          "spec_rgb": [
+            255,
+            0,
+            0
+          ],
+          "chrome_rgb": [
+            255,
+            0,
+            0
+          ]
+        }
+      ],
+      "source_sha256": "c167ee2192c45e9451d1c40a5a97d585ac34c219f064cb03e5eb552cce8dbfb6"
+    }
+  },
+  "document": "report-clipped-dispatch",
+  "document_sha256": "65ac0a2e693cc5227e7842180cf429a5a9345e0cad57d238b0d045791ae25e3b",
+  "document_words": [
+    "Dispatch",
+    "cards",
+    "Northern",
+    "distribution\u2026",
+    "Route",
+    "1188",
+    "/",
+    "Priority",
+    "cargo",
+    "Southern",
+    "distribution\u2026",
+    "Route",
+    "4221",
+    "/",
+    "Standard",
+    "cargo",
+    "Western",
+    "distribution",
+    "\u2026",
+    "Route",
+    "8114",
+    "/",
+    "Return",
+    "cargo",
+    "Prepared",
+    "by",
+    "Dispatch",
+    "Office."
+  ],
+  "printed_words": [
+    [
+      {
+        "text": "Dispatch",
+        "xMin": 29.999999,
+        "yMin": 31.705077,
+        "xMax": 106.016597,
+        "yMax": 51.814451
+      },
+      {
+        "text": "cards",
+        "xMin": 111.017573,
+        "yMin": 31.705077,
+        "xMax": 159.049797,
+        "yMax": 51.814451
+      },
+      {
+        "text": "Northern",
+        "xMin": 40.499998,
+        "yMin": 81.386715,
+        "xMax": 91.166012,
+        "yMax": 94.792965
+      },
+      {
+        "text": "distribution\u2026",
+        "xMin": 94.499996,
+        "yMin": 81.386715,
+        "xMax": 172.488278,
+        "yMax": 94.792965
+      },
+      {
+        "text": "Route",
+        "xMin": 40.499998,
+        "yMin": 99.386715,
+        "xMax": 74.49609,
+        "yMax": 112.792964
+      },
+      {
+        "text": "1188",
+        "xMin": 77.830075,
+        "yMin": 99.386715,
+        "xMax": 103.863277,
+        "yMax": 112.792964
+      },
+      {
+        "text": "/",
+        "xMin": 107.197261,
+        "yMin": 99.386715,
+        "xMax": 110.531246,
+        "yMax": 112.792964
+      },
+      {
+        "text": "Priority",
+        "xMin": 113.86523,
+        "yMin": 99.386715,
+        "xMax": 155.876947,
+        "yMax": 112.792964
+      },
+      {
+        "text": "cargo",
+        "xMin": 159.210931,
+        "yMin": 99.386715,
+        "xMax": 191.888664,
+        "yMax": 112.792964
+      },
+      {
+        "text": "Southern",
+        "xMin": 40.499998,
+        "yMin": 181.886711,
+        "xMax": 93.164058,
+        "yMax": 195.292961
+      },
+      {
+        "text": "distribution\u2026",
+        "xMin": 96.498043,
+        "yMin": 181.886711,
+        "xMax": 174.49218,
+        "yMax": 195.292961
+      },
+      {
+        "text": "Route",
+        "xMin": 40.499998,
+        "yMin": 199.88671,
+        "xMax": 74.49609,
+        "yMax": 213.29296
+      },
+      {
+        "text": "4221",
+        "xMin": 77.830075,
+        "yMin": 199.88671,
+        "xMax": 104.525386,
+        "yMax": 213.29296
+      },
+      {
+        "text": "/",
+        "xMin": 107.85937,
+        "yMin": 199.88671,
+        "xMax": 111.193354,
+        "yMax": 213.29296
+      },
+      {
+        "text": "Standard",
+        "xMin": 114.527339,
+        "yMin": 199.88671,
+        "xMax": 166.535149,
+        "yMax": 213.29296
+      },
+      {
+        "text": "cargo",
+        "xMin": 169.869133,
+        "yMin": 199.88671,
+        "xMax": 202.546866,
+        "yMax": 213.29296
+      },
+      {
+        "text": "Western",
+        "xMin": 40.499998,
+        "yMin": 282.386707,
+        "xMax": 87.626949,
+        "yMax": 295.792956
+      },
+      {
+        "text": "distribution",
+        "xMin": 90.960934,
+        "yMin": 282.386707,
+        "xMax": 156.949212,
+        "yMax": 295.792956
+      },
+      {
+        "text": "\u2026",
+        "xMin": 160.289056,
+        "yMin": 282.386707,
+        "xMax": 172.289055,
+        "yMax": 295.792956
+      },
+      {
+        "text": "Route",
+        "xMin": 40.499998,
+        "yMin": 300.386706,
+        "xMax": 74.49609,
+        "yMax": 313.792956
+      },
+      {
+        "text": "8114",
+        "xMin": 77.830075,
+        "yMin": 300.386706,
+        "xMax": 103.863277,
+        "yMax": 313.792956
+      },
+      {
+        "text": "/",
+        "xMin": 107.197261,
+        "yMin": 300.386706,
+        "xMax": 110.531245,
+        "yMax": 313.792956
+      },
+      {
+        "text": "Return",
+        "xMin": 113.865229,
+        "yMin": 300.386706,
+        "xMax": 152.531243,
+        "yMax": 313.792956
+      },
+      {
+        "text": "cargo",
+        "xMin": 155.865228,
+        "yMin": 300.386706,
+        "xMax": 188.542961,
+        "yMax": 313.792956
+      },
+      {
+        "text": "Prepared",
+        "xMin": 29.999999,
+        "yMin": 372.386703,
+        "xMax": 82.025387,
+        "yMax": 385.792953
+      },
+      {
+        "text": "by",
+        "xMin": 85.359371,
+        "yMin": 372.386703,
+        "xMax": 99.363277,
+        "yMax": 385.792953
+      },
+      {
+        "text": "Dispatch",
+        "xMin": 102.697261,
+        "yMin": 372.386703,
+        "xMax": 153.374993,
+        "yMax": 385.792953
+      },
+      {
+        "text": "Office.",
+        "xMin": 156.708977,
+        "yMin": 372.386703,
+        "xMax": 194.050772,
+        "yMax": 385.792953
+      }
+    ]
+  ]
+}

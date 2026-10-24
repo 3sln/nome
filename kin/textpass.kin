@@ -39,7 +39,10 @@
                               nf-attrs nk-text nk-element attr-at af-next
                               af-name af-name-span af-value af-value-span]]
             [nome.display :refer [ot-inline]]
-            [nome.usedtext :refer [ut-at ut-word ut-blank ut-white-space
+            [nome.ellipsis :refer [el-plan el-restore el-magic el-hidden]]
+            [nome.overflowpaint :refer [ov-axis ov-flags]]
+            [nome.cmap :refer [glyph-for]]
+            [nome.usedtext :refer [us-text-overflow ut-writing-mode ut-at ut-word ut-blank ut-white-space
                                    ut-text-transform ut-text-align ut-rtl
                                    ut-unicode-bidi ut-hyphens ut-english
                                    us-color us-text-decoration-color
@@ -51,7 +54,7 @@
                                   ul-word-spacing ul-text-indent
                                   ul-text-decoration-thickness]]
             [nome.kwtable :refer [kw-index kw-index-cells kw-space
-                                  kw-word-end kwt-overflow
+                                  kw-word-end kwt-overflow kwt-text-overflow
                                   kwt-decoration-line kwt-decoration-style
                                   kwt-link-attr]]
             [nome.paintfill :refer [pf-colour pf-hidden pf-has-vector]]
@@ -119,7 +122,7 @@
                                   lb-atomic-descent lb-height
                                   lb-baseline-from-top
                                   lb-row-baseline-from-top]]
-            [nome.metrics :refer [underline-thickness underline-position
+            [nome.metrics :refer [advance units-per-em underline-thickness underline-position
                                   strikeout-position strikeout-size
                                   hhea-ascender x-height]]
             [nome.lu :refer [lu-scale lu-add]]
@@ -946,7 +949,7 @@
 (defn ^:pub ^I32 tp-para-runs [^Cells boxes ^Cells nodes ^Cells attrs
                                ^Cells text ^Blob t ^Cells rows ^Cells sizes
                                ^Cells lens ^Blobs faces ^Cells memo
-                               ^Cells cps ^Cells owner ^Cells buf ^Cells out
+                               ^Cells cps ^Cells owner ^:mut ^Cells buf ^Cells out
                                ^Cells levels ^Cells lmetrics ^:mut ^Cells lbs
                                ^Cells model ^I32 b ^I32 el ^I32 root
                                ^I32 colour ^I32 count ^Cells bstart
@@ -997,6 +1000,9 @@
         ^Cells lbat (new-cells)
         ^Cells lbw (new-cells)
         ^Cells lbv (new-cells)
+        ^Cells ellipsis-plan (new-cells)
+        ^:mut ^I32 ellipsis-once 0 ^:mut ^I32 ellipsis-glyph -1 ^:mut ^I32 ellipsis-x 0
+        ^:mut ^I32 clip-text 0
         ^:mut ^I32 li 0]
     (tp-line-table out owner lmetrics b count lbs lheight lbase lbat lbw lbv)
     (comment "EACH LINE'S TOP ONCE (D1098), `pa-line-top-of`'s sum of the")
@@ -1033,6 +1039,27 @@
                     (set q (+ q 1)))))
             (set li (+ li 1)))))
     (cells-push vstart (cells-len visall))
+    (if (and (== count 1) (== (ut-writing-mode t rows el) (wm-horizontal-tb)))
+      (let [^I32 overflow (ov-flags (ov-axis t rows el (us-overflow-x)) (ov-axis t rows el (us-overflow-y)))]
+        (if (== (rem overflow 2) 1)
+          (do (set clip-text 1)
+              (if (== (ut-word t rows el (us-text-overflow) (kwt-text-overflow)) 1)
+                (let [^I32 font (glyph-for (blobs-at faces pface) 8230)
+                      ^I32 mark-width (lu-scale (advance (blobs-at faces pface) font) size (units-per-em (blobs-at faces pface)))
+                      ^I32 line-origin (+ x0 (pa-line-offset cps out 0 align rtl (cells-at bavail 0) indent))]
+                  (if (== (el-plan cps buf visall line-origin x0 (+ x0 (cells-at bavail 0)) rtl mark-width ellipsis-plan) 1)
+                    (do (set ellipsis-glyph font)
+                        (set ellipsis-x (cells-at ellipsis-plan (- (cells-len ellipsis-plan) 1)))))))))))
+    ;; An elided atomic inline hides its entire painted subtree, while its
+    ;; layout, link hit areas and surrounding advances remain unchanged.
+    (let [^:mut ^I32 hidden 1 ^I32 last-hidden (- (cells-len ellipsis-plan) 1)]
+      (while (< hidden last-hidden)
+        (let [^I32 hg (cells-at ellipsis-plan hidden) ^I32 cluster (sh-cluster-at buf hg)]
+          (if (== (cells-at cps cluster) (pa-object))
+            (let [^I32 atomic (cells-at owner cluster)]
+              (cells-set texts (+ (* atomic (tx-stride)) 9) (el-hidden))
+              (cells-push wrote atomic)))
+          (set hidden (+ hidden 2)))))
     (let [^:mut ^I32 k 0]
       (while (< k (cells-len owner))
         (do (let [^I32 tb (cells-at owner k)]
@@ -1166,12 +1193,20 @@
                         (cells-set texts (+ row 6) b)
                         (cells-set texts (+ row 7) -1)
                         (cells-set texts (+ row 8) 0)
+                        (if (== clip-text 1)
+                          (let [^I32 eat (cells-len runs)
+                                ^I32 marker-y (+ y0 (tp-line-baseline lbase lbat lbw lbv 0 b))]
+                            (cells-set texts (+ row 9) (+ eat 1))
+                            (cells-push runs (el-magic)) (cells-push runs ellipsis-glyph)
+                            (cells-push runs pface) (cells-push runs size) (cells-push runs colour)
+                            (cells-push runs ellipsis-x) (cells-push runs marker-y)
+                            (cells-push runs x0) (cells-push runs (+ x0 (cells-at bavail 0)))
+                            (cells-push runs ellipsis-once) (set ellipsis-once 1)))
                         (if (> ks 0)
                           (let [^I32 sat (cells-len runs)
                                 ^:mut ^I32 c2 0]
                             (cells-set texts (+ row 7) sat)
                             (cells-set texts (+ row 8) (quot ks (dk-stride)))
-                            (cells-set texts (+ row 9) 0)
                             (while (< c2 ks)
                               (do (cells-push runs (cells-at strokes c2))
                                   (set c2 (+ c2 1)))))
@@ -1181,6 +1216,7 @@
                             (while (< mc (cells-len metadata))
                               (do (cells-push runs (cells-at metadata mc)) (set mc (+ mc 1)))))))))))))
             (set k (+ k 1)))))
+    (el-restore ellipsis-plan buf)
     (return 0)))
 
 (defn ^:pub ^I32 tp-paragraph [^Cells boxes ^Cells kids ^Cells nodes
@@ -1844,6 +1880,7 @@
                       (if (>= v 0)
                         (set v (+ v shift))))
                     (if (== c 10) (if (> v 0) (set v (+ v shift))))
+                    (if (== c 9) (if (> v 0) (set v (+ v shift))))
                     (cells-set texts (+ trow c) v))
                   (set c (+ c 1)))))
           (set q (+ q 1))))

@@ -1080,6 +1080,10 @@ pub fn sh_hidden_at(buf: &mut crate::port::Cells, i: i32) -> i32 {
     // Default_Ignorable_Code_Point and the shaper must not draw it.
     return crate::port::cells_at(buf, (i * 12) + 2);
 }
+pub fn sh_set_hidden(mut buf: &mut crate::port::Cells, i: i32, hidden: i32) -> i32 {
+    crate::port::cells_set(buf, (i * 12) + 2, hidden);
+    return 0;
+}
 pub fn sh_advance_at(buf: &mut crate::port::Cells, i: i32) -> i32 {
     return crate::port::cells_at(buf, (i * 12) + 3);
 }

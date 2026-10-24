@@ -678,6 +678,15 @@ public static class Dlbuild {
         int at = TxRunsAt(texts, box);
         int li = 0;
         int wrote = 0;
+        int paintRecord = TxCell(texts, box, 9, 0) - 1;
+        int textClip = 0;
+        if ((paintRecord >= 0) && ((paintRecord + 9) < nome.Port.CellsLen(runs))) {
+            if (nome.Port.CellsAt(runs, paintRecord) == Ellipsis.ElMagic()) {
+                DbRect(quad, x + nome.Port.CellsAt(runs, paintRecord + 7), -134217728, nome.Port.CellsAt(runs, paintRecord + 8) - nome.Port.CellsAt(runs, paintRecord + 7), 268435455);
+                Displaylist.DlPutClip(tape, Raster.RaNonzero(), quad);
+                textClip = 1;
+            }
+        }
         if (at < 0) {
             return 0;
         }
@@ -725,6 +734,15 @@ public static class Dlbuild {
             }
         }
         wrote += DbStrokes(texts, runs, windows, p, box, x, y, DkThrough(), quad, tape);
+        if (textClip == 1) {
+            if ((nome.Port.CellsAt(runs, paintRecord + 1) >= 0) && (nome.Port.CellsAt(runs, paintRecord + 9) == 0)) {
+                nome.Port.Cells markerText = nome.Port.NewCells();
+                nome.Port.CellsPush(markerText, 8230);
+                Displaylist.DlPutTextGlyph(tape, nome.Port.CellsAt(runs, paintRecord + 2), nome.Port.CellsAt(runs, paintRecord + 3), nome.Port.CellsAt(runs, paintRecord + 4), nome.Port.CellsAt(runs, paintRecord + 1), x + nome.Port.CellsAt(runs, paintRecord + 5), y + nome.Port.CellsAt(runs, paintRecord + 6), markerText);
+                wrote += 1;
+            }
+            Displaylist.DlPutUnclip(tape);
+        }
         return wrote;
     }
     internal static int DbByte(int v) {
@@ -1812,6 +1830,143 @@ public static class Dlbuild {
         }
         return 0;
     }
+    internal static int DbOverflowShape(nome.Port.Cells images, int start, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells radii, nome.Port.Cells colours, nome.Port.Cells borders, int box, int flags, int q, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
+        int f = Round.RdFpAt(placed, q, Round.RdFpFrag());
+        int mode = Fragment.FrAt(frags, f, Fragment.FfMode());
+        int ax = Round.RdFpAt(placed, q, Round.RdFpInline());
+        int ay = Round.RdFpAt(placed, q, Round.RdFpBlock());
+        int aw = Geom.GmWidth(Fragment.FrAt(frags, f, Fragment.FfInlineSize()), Fragment.FrAt(frags, f, Fragment.FfBlockSize()), mode);
+        int ah = Geom.GmHeight(Fragment.FrAt(frags, f, Fragment.FfInlineSize()), Fragment.FrAt(frags, f, Fragment.FfBlockSize()), mode);
+        int head = Overflowpaint.OvCell(images, start, box, 3);
+        int next = Overflowpaint.OvNext(images, start, q);
+        int clone = Overflowpaint.OvCell(images, start, box, 2);
+        int top = BsWidth(borders, box, Border.BdTop());
+        int right = BsWidth(borders, box, Border.BdRight());
+        int bottom = BsWidth(borders, box, Border.BdBottom());
+        int left = BsWidth(borders, box, Border.BdLeft());
+        int joined = 0;
+        int offset = 0;
+        int walk = head;
+        int reached = 0;
+        int wrote = 1;
+        if (Fragment.FrAt(frags, f, Fragment.FfBorder()) >= 0) {
+            top = Fragment.FrAt(frags, f, Fragment.FfBorder());
+            right = Fragment.FrAt(frags, f, Fragment.FfBorder() + 1);
+            bottom = Fragment.FrAt(frags, f, Fragment.FfBorder() + 2);
+            left = Fragment.FrAt(frags, f, Fragment.FfBorder() + 3);
+        }
+        if (clone == 0) {
+            while (walk >= 0) {
+                int wf = Round.RdFpAt(placed, walk, Round.RdFpFrag());
+                int size = Fragment.FrAt(frags, wf, Fragment.FfBlockSize());
+                if (walk == q) {
+                    reached = 1;
+                }
+                if (reached == 0) {
+                    offset += size;
+                }
+                joined += size;
+                walk = Overflowpaint.OvNext(images, start, walk);
+            }
+            if (head != q) {
+                if (mode == Wm.WmHorizontalTb()) {
+                    top = 0;
+                }
+                if (mode == Wm.WmVerticalRl()) {
+                    right = 0;
+                }
+                if ((mode != Wm.WmHorizontalTb()) && (mode != Wm.WmVerticalRl())) {
+                    left = 0;
+                }
+            }
+            if (next >= 0) {
+                if (mode == Wm.WmHorizontalTb()) {
+                    bottom = 0;
+                }
+                if (mode == Wm.WmVerticalRl()) {
+                    left = 0;
+                }
+                if ((mode != Wm.WmHorizontalTb()) && (mode != Wm.WmVerticalRl())) {
+                    right = 0;
+                }
+            }
+        }
+        int cx = ax + left;
+        int cy = ay + top;
+        int cw = (aw - left) - right;
+        int ch = (ah - top) - bottom;
+        if (flags == 1) {
+            cy = -134217728;
+            ch = 268435455;
+        }
+        if (flags == 2) {
+            cx = -134217728;
+            cw = 268435455;
+        }
+        if (cw < 0) {
+            cw = 0;
+        }
+        if (ch < 0) {
+            ch = 0;
+        }
+        DbRect(path, cx, cy, cw, ch);
+        Displaylist.DlPutClip(tape, Raster.RaNonzero(), path);
+        if (flags == 3) {
+            int jx = ax;
+            int jy = ay;
+            int jw = aw;
+            int jh = ah;
+            if (clone == 0) {
+                if (mode == Wm.WmHorizontalTb()) {
+                    jy = ay - offset;
+                    jh = joined;
+                } else {
+                    jw = joined;
+                    if (mode == Wm.WmVerticalRl()) {
+                        jx = ax - ((joined - offset) - aw);
+                    } else {
+                        jx = ax - offset;
+                    }
+                }
+            }
+            if (DbOutline(radii, colours, borders, box, Clip.CpPadding(), jx, jy, jw, jh, path, quad) == 1) {
+                Displaylist.DlPutClip(tape, Raster.RaNonzero(), path);
+                wrote += 1;
+            }
+        }
+        return wrote;
+    }
+    internal static int DbOverflow(nome.Port.Cells images, int start, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells radii, nome.Port.Cells colours, nome.Port.Cells borders, int box, int phase, int p, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
+        if (start < 0) {
+            return 0;
+        }
+        if ((phase == Paint.PaGroupBegin()) || (phase == Paint.PaGroupEnd())) {
+            return 0;
+        }
+        int ancestor = box;
+        int count = 0;
+        int depth = 0;
+        if (phase != Paint.PaContent()) {
+            ancestor = Overflowpaint.OvCell(images, start, box, 4);
+        }
+        while ((ancestor >= 0) && (depth < nome.Port.CellsAt(images, start))) {
+            int flags = Overflowpaint.OvCell(images, start, ancestor, 1);
+            if (flags > 0) {
+                int q = Overflowpaint.OvPick(images, start, placed, frags, ancestor, p);
+                if (q < 0) {
+                    DbRect(path, 0, 0, 0, 0);
+                    Displaylist.DlPutClip(tape, Raster.RaNonzero(), path);
+                    count += 1;
+                } else {
+                    int pushed = DbOverflowShape(images, start, placed, frags, radii, colours, borders, ancestor, flags, q, path, quad, tape);
+                    count += pushed;
+                }
+            }
+            ancestor = Overflowpaint.OvCell(images, start, ancestor, 4);
+            depth += 1;
+        }
+        return count;
+    }
     internal static int DbPageDraw(nome.Port.Cells order, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells images, nome.Port.Cells lattice, int page, int mode, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape, nome.Port.Cells ix, int resolved) {
         // One page's display list, in PAINT ORDER. Answers how many
         // commands it wrote.
@@ -1841,6 +1996,7 @@ public static class Dlbuild {
         int tagged = Tagged.StEnabled();
         int shi = DbIxHi(ix, page);
         int si = DbIxLo(ix, page);
+        int overflowStart = Overflowpaint.OvStart(images);
         int wrote = 0;
         int clipStart = Imagemeta.ImPrefix(images, Imagemeta.ImClipMagic());
         if (nome.Port.CellsLen(ix) > 0) {
@@ -1867,6 +2023,7 @@ public static class Dlbuild {
                     int strip = Fragment.FrAt(frags, f, Fragment.FfStripSize());
                     int offset = Fragment.FrAt(frags, f, Fragment.FfStripOffset());
                     int sliced = 0;
+                    int overflowClips = DbOverflow(images, overflowStart, placed, frags, radii, colours, borders, box, phase, p, path, quad, tape);
                     if ((phase == Paint.PaBgColor()) || ((phase == Paint.PaBgImage()) || (phase == Paint.PaBorder()))) {
                         if ((strip > isize) && ((phase != Paint.PaBorder()) || (Borderimage.BeFind(lattice, box) < 0))) {
                             DbRect(path, x, y, w, h);
@@ -1971,6 +2128,11 @@ public static class Dlbuild {
                     if (sliced == 1) {
                         Displaylist.DlPutUnclip(tape);
                         wrote += 2;
+                    }
+                    int popped = 0;
+                    while (popped < overflowClips) {
+                        Displaylist.DlPutUnclip(tape);
+                        popped += 1;
                     }
                     // A GROUP IS OPENED AND CLOSED ONCE A PAGE, at
                     // its first placement, so its opacity is

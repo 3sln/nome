@@ -1,0 +1,58 @@
+{
+  "test/background/css-images-3.html": {
+    "before": {
+      "clip_pushes": 0,
+      "full_sha256": "55685ca2b9d454039ef1e2671dab1713cd91de47a5c1dc5b1320e444a026c895",
+      "pages": 13,
+      "without_clips_sha256": "55685ca2b9d454039ef1e2671dab1713cd91de47a5c1dc5b1320e444a026c895"
+    },
+    "after": {
+      "clip_pushes": 15,
+      "full_sha256": "257188857380bc04538dc3ddffdceec7f6be5d937eec1faf0f9516e694c2490c",
+      "pages": 13,
+      "without_clips_sha256": "55685ca2b9d454039ef1e2671dab1713cd91de47a5c1dc5b1320e444a026c895"
+    }
+  },
+  "test/flex/css-flexbox-1.html": {
+    "before": {
+      "clip_pushes": 0,
+      "full_sha256": "f47c4261830e6ac1f413d86f2c1f90c581cf22689b640e224d1bebbe08bef4f1",
+      "pages": 31,
+      "without_clips_sha256": "f47c4261830e6ac1f413d86f2c1f90c581cf22689b640e224d1bebbe08bef4f1"
+    },
+    "after": {
+      "clip_pushes": 111,
+      "full_sha256": "fb3dbf05b862d590203fa6613b2f1c18edee03b8ada55a026028d9cd5e128756",
+      "pages": 31,
+      "without_clips_sha256": "f47c4261830e6ac1f413d86f2c1f90c581cf22689b640e224d1bebbe08bef4f1"
+    }
+  },
+  "test/driver/render/doc.html": {
+    "before": {
+      "clip_pushes": 2,
+      "full_sha256": "2b30d7330f2d0a3c16f1f018fcf64842c939e8169cee4e647089c80b0f65ffe6",
+      "pages": 11,
+      "without_clips_sha256": "258692a02213e50d03ec1ff2d2e377d7f8a5243499ee30891a8df184584153d8"
+    },
+    "after": {
+      "clip_pushes": 6,
+      "full_sha256": "4c36ae56aa4b2d157dea8b6150b5e70fbeeb19bec719a0528e418fde919bf3ab",
+      "pages": 11,
+      "without_clips_sha256": "258692a02213e50d03ec1ff2d2e377d7f8a5243499ee30891a8df184584153d8"
+    }
+  },
+  "test/gradient/css-images-4.html": {
+    "before": {
+      "clip_pushes": 0,
+      "full_sha256": "34d6f6423e8b88697c207d3c686e4bdcb0f6d7e1b728220b179e986000d7a402",
+      "pages": 19,
+      "without_clips_sha256": "34d6f6423e8b88697c207d3c686e4bdcb0f6d7e1b728220b179e986000d7a402"
+    },
+    "after": {
+      "clip_pushes": 9,
+      "full_sha256": "fe067573ab72c2fcda3a1e9db4e877bd4600cb4d584827a48c44eed23dbe3415",
+      "pages": 19,
+      "without_clips_sha256": "34d6f6423e8b88697c207d3c686e4bdcb0f6d7e1b728220b179e986000d7a402"
+    }
+  }
+}

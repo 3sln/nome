@@ -933,6 +933,11 @@ public static class Textpass {
         nome.Port.Cells lbat = nome.Port.NewCells();
         nome.Port.Cells lbw = nome.Port.NewCells();
         nome.Port.Cells lbv = nome.Port.NewCells();
+        nome.Port.Cells ellipsisPlan = nome.Port.NewCells();
+        int ellipsisOnce = 0;
+        int ellipsisGlyph = -1;
+        int ellipsisX = 0;
+        int clipText = 0;
         int li = 0;
         TpLineTable(@out, owner, lmetrics, b, count, lbs, lheight, lbase, lbat, lbw, lbv);
         // EACH LINE'S TOP ONCE (D1098), `pa-line-top-of`'s sum of the
@@ -976,6 +981,33 @@ public static class Textpass {
             }
         }
         nome.Port.CellsPush(vstart, nome.Port.CellsLen(visall));
+        if ((count == 1) && (Usedtext.UtWritingMode(t, rows, el) == Wm.WmHorizontalTb())) {
+            int overflow = Overflowpaint.OvFlags(Overflowpaint.OvAxis(t, rows, el, Usedtext.UsOverflowX()), Overflowpaint.OvAxis(t, rows, el, Usedtext.UsOverflowY()));
+            if ((overflow % 2) == 1) {
+                clipText = 1;
+                if (Usedtext.UtWord(t, rows, el, Usedtext.UsTextOverflow(), Kwtable.KwtTextOverflow()) == 1) {
+                    int font = Cmap.GlyphFor((faces)[pface], 8230);
+                    int markWidth = Lu.LuScale(Metrics.Advance((faces)[pface], font), size, Metrics.UnitsPerEm((faces)[pface]));
+                    int lineOrigin = x0 + Para.PaLineOffset(cps, @out, 0, align, rtl, nome.Port.CellsAt(bavail, 0), indent);
+                    if (Ellipsis.ElPlan(cps, buf, visall, lineOrigin, x0, x0 + nome.Port.CellsAt(bavail, 0), rtl, markWidth, ellipsisPlan) == 1) {
+                        ellipsisGlyph = font;
+                        ellipsisX = nome.Port.CellsAt(ellipsisPlan, nome.Port.CellsLen(ellipsisPlan) - 1);
+                    }
+                }
+            }
+        }
+        int hidden = 1;
+        int lastHidden = nome.Port.CellsLen(ellipsisPlan) - 1;
+        while (hidden < lastHidden) {
+            int hg = nome.Port.CellsAt(ellipsisPlan, hidden);
+            int cluster = Shape.ShClusterAt(buf, hg);
+            if (nome.Port.CellsAt(cps, cluster) == Para.PaObject()) {
+                int atomic = nome.Port.CellsAt(owner, cluster);
+                nome.Port.CellsSet(texts, (atomic * Dlbuild.TxStride()) + 9, Ellipsis.ElHidden());
+                nome.Port.CellsPush(wrote, atomic);
+            }
+            hidden += 2;
+        }
         int k = 0;
         while (k < nome.Port.CellsLen(owner)) {
             int tb = nome.Port.CellsAt(owner, k);
@@ -1110,12 +1142,27 @@ public static class Textpass {
                     nome.Port.CellsSet(texts, row + 6, b);
                     nome.Port.CellsSet(texts, row + 7, -1);
                     nome.Port.CellsSet(texts, row + 8, 0);
+                    if (clipText == 1) {
+                        int eat = nome.Port.CellsLen(runs);
+                        int markerY = y0 + TpLineBaseline(lbase, lbat, lbw, lbv, 0, b);
+                        nome.Port.CellsSet(texts, row + 9, eat + 1);
+                        nome.Port.CellsPush(runs, Ellipsis.ElMagic());
+                        nome.Port.CellsPush(runs, ellipsisGlyph);
+                        nome.Port.CellsPush(runs, pface);
+                        nome.Port.CellsPush(runs, size);
+                        nome.Port.CellsPush(runs, colour);
+                        nome.Port.CellsPush(runs, ellipsisX);
+                        nome.Port.CellsPush(runs, markerY);
+                        nome.Port.CellsPush(runs, x0);
+                        nome.Port.CellsPush(runs, x0 + nome.Port.CellsAt(bavail, 0));
+                        nome.Port.CellsPush(runs, ellipsisOnce);
+                        ellipsisOnce = 1;
+                    }
                     if (ks > 0) {
                         int sat = nome.Port.CellsLen(runs);
                         int c2 = 0;
                         nome.Port.CellsSet(texts, row + 7, sat);
                         nome.Port.CellsSet(texts, row + 8, ks / Dlbuild.DkStride());
-                        nome.Port.CellsSet(texts, row + 9, 0);
                         while (c2 < ks) {
                             nome.Port.CellsPush(runs, nome.Port.CellsAt(strokes, c2));
                             c2 += 1;
@@ -1133,6 +1180,7 @@ public static class Textpass {
             }
             k += 1;
         }
+        Ellipsis.ElRestore(ellipsisPlan, buf);
         return 0;
     }
     public static int TpParagraph(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, byte[][] faces, nome.Port.Cells ff, nome.Port.Cells fnm, nome.Port.Cells ftx, nome.Port.Cells cover, nome.Port.Cells ranges, nome.Port.Cells memo, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells lns, nome.Port.Cells heights, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells atomics, nome.Port.Cells intr, nome.Port.Cells bands, nome.Port.Cells auto, nome.Port.Cells links, nome.Port.Cells widths, nome.Port.Cells lmetrics, nome.Port.Cells lbs, nome.Port.Cells lastBase, nome.Port.Cells up, nome.Port.Cells bparents, nome.Port.Cells ubidi, nome.Port.Cells bface, nome.Port.Cells seen, nome.Port.Cells owidths, nome.Port.Cells wrote, int b, int root, nome.Port.Cells pd, nome.Port.Cells wc, nome.Port.Cells consumed, nome.Port.Cells trace, nome.Port.Cells rects) {
@@ -1802,6 +1850,11 @@ public static class Textpass {
                     }
                 }
                 if (c == 10) {
+                    if (v > 0) {
+                        v += shift;
+                    }
+                }
+                if (c == 9) {
                     if (v > 0) {
                         v += shift;
                     }

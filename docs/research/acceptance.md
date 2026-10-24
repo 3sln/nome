@@ -704,3 +704,14 @@ They use the original authored inline elements and bundled font in Chrome156.
 All 51 earlier primary records, contracts and thresholds and nine manual
 references remain unchanged. See [inline box evidence](inline-boxes.md) for
 original assertion failures, geometry, negative controls and final measurements.
+
+## D1172: HTML clipping and ellipsis
+
+The dispatch report adds native rounded card clips, clipped positioned bars,
+and three single-line route labels. Its 28 printed words match Chrome156;
+word-origin differences are within 0.112pt horizontally and 0.414pt vertically.
+All 56 prior primary records, contracts and thresholds remain unchanged.
+Four-host vector proofs additionally cover axis coercion, containing-block
+exemptions, and both pages of rounded slice/clone containers. Original crop
+and sample-prediction failures are retained, with no threshold increase.
+See [overflow evidence](css-overflow.md).

@@ -5,7 +5,9 @@ use crate::nome::borderimage::*;
 use crate::nome::boxtree::*;
 use crate::nome::displaylist::*;
 use crate::nome::dlbuild::*;
+use crate::nome::ellipsis::*;
 use crate::nome::footpayload::*;
+use crate::nome::overflowpaint::*;
 use crate::nome::pagectx::*;
 use crate::nome::paint::*;
 use crate::nome::paintfill::*;
@@ -14,7 +16,6 @@ use crate::nome::pdfdl::*;
 use crate::nome::pdffont::*;
 use crate::nome::pdfwrite::*;
 use crate::nome::round::*;
-use crate::nome::svgconsumerclip::*;
 use crate::nome::svgimage::*;
 use crate::nome::tablepaint::*;
 use crate::nome::tagged::*;
@@ -67,6 +68,57 @@ pub fn ep_copy(from: &mut crate::port::Cells, mut to: &mut crate::port::Cells) -
     }
     return crate::port::cells_len(from);
 }
+pub(crate) fn ep_ellipsis_steps(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, texts: &mut crate::port::Cells, mut steps: &mut crate::port::Cells) -> i32 {
+    let n: i32 = bx_count(boxes);
+    let mut b: i32 = 0;
+    let mut any: i32 = 0;
+    while b < n {
+        if tx_deco_colour(texts, b) == el_hidden() {
+            any = 1;
+        }
+        b += 1;
+    }
+    if any == 0 {
+        return 0;
+    }
+    let parents: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kept: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    b = 0;
+    while b < n {
+        crate::port::cells_push(parents, -1);
+        b += 1;
+    }
+    b = 0;
+    while b < n {
+        let mut k: i32 = 0;
+        while k < bx_at(boxes, b, bf_count()) {
+            crate::port::cells_set(parents, bx_kid(boxes, kids, b, k), b);
+            k += 1;
+        }
+        b += 1;
+    }
+    while i < pa_steps(steps) {
+        let mut ancestor: i32 = pa_box_at(steps, i);
+        let mut hide: i32 = 0;
+        let mut depth: i32 = 0;
+        while (ancestor >= 0) && (depth < n) {
+            if tx_deco_colour(texts, ancestor) == el_hidden() {
+                hide = 1;
+            }
+            ancestor = crate::port::cells_at(parents, ancestor);
+            depth += 1;
+        }
+        if hide == 0 {
+            crate::port::cells_push(kept, crate::port::cells_at(steps, i * 2));
+            crate::port::cells_push(kept, crate::port::cells_at(steps, (i * 2) + 1));
+        }
+        i += 1;
+    }
+    crate::port::cells_drop(steps, 0);
+    ep_copy(kept, steps);
+    return 1;
+}
 pub fn ep_tagged_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, imgs: &mut crate::port::Cells, bgx: &mut crate::port::Cells, bgl: &mut crate::port::Cells, placed: &mut crate::port::Cells, texts: &mut crate::port::Cells, mut steps: &mut crate::port::Cells, mut colours: &mut crate::port::Cells, mut borders: &mut crate::port::Cells, mut radii: &mut crate::port::Cells, mut images: &mut crate::port::Cells, mut lattice: &mut crate::port::Cells, mut index: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, mut tags: &mut crate::port::Cells) -> i32 {
     // What every page's display list reads and no page changes (D1060):
     // the paint order with a group around every box whose `opacity` is
@@ -111,6 +163,7 @@ pub fn ep_tagged_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::
     if crate::port::cells_len(text) > 0 {
         st_build(boxes, kids, nodes, attrs, text, tags);
     }
+    ep_ellipsis_steps(boxes, kids, texts, steps);
     db_index(steps, placed, texts, index);
     return crate::port::cells_len(steps);
 }
@@ -120,7 +173,7 @@ pub fn ep_table_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::p
         db_index(steps, placed, texts, index);
     }
     db_resolved_edges(frags, colours);
-    vc_build(boxes, kids, t, rows, imgs, borders, placed, frags, images);
+    ov_build(boxes, kids, nodes, t, rows, placed, images);
     return crate::port::cells_len(steps);
 }
 pub fn ep_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, imgs: &mut crate::port::Cells, bgx: &mut crate::port::Cells, bgl: &mut crate::port::Cells, placed: &mut crate::port::Cells, texts: &mut crate::port::Cells, mut steps: &mut crate::port::Cells, mut colours: &mut crate::port::Cells, mut borders: &mut crate::port::Cells, mut radii: &mut crate::port::Cells, mut images: &mut crate::port::Cells, mut lattice: &mut crate::port::Cells, mut index: &mut crate::port::Cells, root: i32, vw: i32, vh: i32) -> i32 {

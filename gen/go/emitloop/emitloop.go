@@ -8,7 +8,9 @@ import (
 	"nome/boxtree"
 	"nome/displaylist"
 	"nome/dlbuild"
+	"nome/ellipsis"
 	"nome/footpayload"
+	"nome/overflowpaint"
 	"nome/pagectx"
 	"nome/paint"
 	"nome/paintfill"
@@ -18,7 +20,6 @@ import (
 	"nome/pdfwrite"
 	"nome/port"
 	"nome/round"
-	"nome/svgconsumerclip"
 	"nome/svgimage"
 	"nome/tablepaint"
 	"nome/tagged"
@@ -77,6 +78,58 @@ func EpCopy(from *port.Cells, to *port.Cells) int32 {
 	return port.CellsLen(from)
 }
 
+func epEllipsisSteps(boxes *port.Cells, kids *port.Cells, texts *port.Cells, steps *port.Cells) int32 {
+	var n int32 = boxtree.BxCount(boxes)
+	var b int32 = 0
+	var any int32 = 0
+	for b < n {
+		if dlbuild.TxDecoColour(texts, b) == ellipsis.ElHidden() {
+			any = 1
+		}
+		b += 1
+	}
+	if any == 0 {
+		return 0
+	}
+	var parents *port.Cells = port.NewCells()
+	var kept *port.Cells = port.NewCells()
+	var i int32 = 0
+	b = 0
+	for b < n {
+		port.CellsPush(parents, -1)
+		b += 1
+	}
+	b = 0
+	for b < n {
+		var k int32 = 0
+		for k < boxtree.BxAt(boxes, b, boxtree.BfCount()) {
+			port.CellsSet(parents, boxtree.BxKid(boxes, kids, b, k), b)
+			k += 1
+		}
+		b += 1
+	}
+	for i < paint.PaSteps(steps) {
+		var ancestor int32 = paint.PaBoxAt(steps, i)
+		var hide int32 = 0
+		var depth int32 = 0
+		for (ancestor >= 0) && (depth < n) {
+			if dlbuild.TxDecoColour(texts, ancestor) == ellipsis.ElHidden() {
+				hide = 1
+			}
+			ancestor = port.CellsAt(parents, ancestor)
+			depth += 1
+		}
+		if hide == 0 {
+			port.CellsPush(kept, port.CellsAt(steps, i*2))
+			port.CellsPush(kept, port.CellsAt(steps, (i*2)+1))
+		}
+		i += 1
+	}
+	port.CellsDrop(steps, 0)
+	EpCopy(kept, steps)
+	return 1
+}
+
 func EpTaggedPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, imgs *port.Cells, bgx *port.Cells, bgl *port.Cells, placed *port.Cells, texts *port.Cells, steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, images *port.Cells, lattice *port.Cells, index *port.Cells, root int32, vw int32, vh int32, attrs *port.Cells, text *port.Cells, tags *port.Cells) int32 {
 	// What every page's display list reads and no page changes (D1060):
 	// the paint order with a group around every box whose `opacity` is
@@ -121,6 +174,7 @@ func EpTaggedPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells,
 	if port.CellsLen(text) > 0 {
 		tagged.StBuild(boxes, kids, nodes, attrs, text, tags)
 	}
+	epEllipsisSteps(boxes, kids, texts, steps)
 	dlbuild.DbIndex(steps, placed, texts, index)
 	return port.CellsLen(steps)
 }
@@ -131,7 +185,7 @@ func EpTablePaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, 
 		dlbuild.DbIndex(steps, placed, texts, index)
 	}
 	dlbuild.DbResolvedEdges(frags, colours)
-	svgconsumerclip.VcBuild(boxes, kids, t, rows, imgs, borders, placed, frags, images)
+	overflowpaint.OvBuild(boxes, kids, nodes, t, rows, placed, images)
 	return port.CellsLen(steps)
 }
 

@@ -1,0 +1,44 @@
+#!/usr/bin/env python3
+"""D1172: four-host vector PDF identity, spec RGB samples and Chrome text origins."""
+from pathlib import Path
+import runpy,argparse,json,hashlib,tempfile,re,xml.etree.ElementTree as ET
+api=runpy.run_path(str(Path(__file__).with_name('acceptance')),run_name='overflow_proof_api')
+p=argparse.ArgumentParser(description=__doc__);p.add_argument('--drivers',type=Path,required=True);p.add_argument('--output',type=Path,required=True);a=p.parse_args()
+api['disk_check']();root=api['CORPUS'];ref=json.loads((root/'overflowinput/reference.json').read_text());name=ref['document'];result={}
+assert ref['probes_sha256']==hashlib.sha256((root/'overflowinput/probes.html').read_bytes()).hexdigest()
+assert ref['document_sha256']==hashlib.sha256((root/(name+'.html')).read_bytes()).hexdigest()
+with tempfile.TemporaryDirectory(prefix='nome-overflow-proof-') as tmp:
+ w=Path(tmp)
+ for doc in [name,'overflowinput/probes',*ref.get('fragments',{})]:
+  hashes={}
+  for host in ['go','rust','java','csharp']:
+   path=w/(host+'.pdf');data=api['nome_pdf'](a.drivers,dict(id=doc),path,host);hashes[host]=hashlib.sha256(data).hexdigest();api['run'](['qpdf','--check',path]);assert b'/Subtype /Image' not in data,'native vector content only'
+  assert len(set(hashes.values()))==1,hashes
+  row=dict(pdf_sha256=hashes,qpdf=True,vector_only=True)
+  if doc==name:
+   tree=ET.fromstring(api['run'](['pdftotext','-bbox','-enc','UTF-8',w/'go.pdf','-']))
+   actual=[[dict(text=x.text,**{k:float(v) for k,v in x.attrib.items()}) for x in page.iter() if x.tag.endswith('word')] for page in tree.iter() if page.tag.endswith('page')];expected=ref['printed_words'];assert len(actual)==len(expected),'pages'
+   dx=dy=0;n=0
+   for got,want in zip(actual,expected):
+    assert [x['text'] for x in got]==[x['text'] for x in want],('word sequence',got,want)
+    for g,e in zip(got,want):dx=max(dx,abs(g['xMin']-e['xMin']));dy=max(dy,abs(g['yMin']-e['yMin']));n+=1
+   assert dx<=.3 and dy<=.5,(dx,dy)
+   row.update(pages=len(actual),words=n,max_x_pt=dx,max_y_pt=dy,max_x_limit_pt=.3,max_y_limit_pt=.5)
+  elif doc=='overflowinput/probes':
+   api['run'](['pdftoppm','-r','96','-singlefile',w/'go.pdf',w/'rgb']);rgb=(w/'rgb.ppm').read_bytes();header=re.match(rb'P6\s+(\d+)\s+(\d+)\s+255\s',rgb);assert header;width,height=map(int,header.groups());pixels=rgb[header.end():];assert len(pixels)==width*height*3;samples=[]
+   for sample in ref['probe_samples']:
+    x,y=sample['x'],sample['y'];got=list(pixels[(y*width+x)*3:(y*width+x)*3+3]);samples.append(dict(**sample,nome_rgb=got));assert max(abs(x-y) for x,y in zip(got,sample['spec_rgb']))<=1,samples[-1]
+   row['samples']=samples
+  else:
+   expected=ref['fragments'][doc];assert expected['source_sha256']==hashlib.sha256((root/(doc+'.html')).read_bytes()).hexdigest()
+   assert api['page_count'](w/'go.pdf')==2 and expected['pages']==2,'two fragment pages';samples=[]
+   for sample in expected['samples']:
+    api['run'](['pdftoppm','-r','96','-f',sample['page'],'-l',sample['page'],'-singlefile',w/'go.pdf',w/'fragment-rgb'])
+    rgb=(w/'fragment-rgb.ppm').read_bytes();header=re.match(rb'P6\s+(\d+)\s+(\d+)\s+255\s',rgb);assert header;width,height=map(int,header.groups());pixels=rgb[header.end():]
+    x,y=sample['x'],sample['y'];got=list(pixels[(y*width+x)*3:(y*width+x)*3+3]);samples.append(dict(**sample,nome_rgb=got))
+    assert max(abs(x-y) for x,y in zip(got,sample['spec_rgb']))<=1,samples[-1]
+   row.update(pages=2,samples=samples)
+  result[doc]=row
+  print(doc,'four identical vector PDFs PASS',flush=True)
+ a.output.write_text(json.dumps(result,indent=2)+'\n')
+print(json.dumps(result[name],indent=2))

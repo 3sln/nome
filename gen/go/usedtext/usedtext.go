@@ -567,8 +567,12 @@ func UsLineBreak() int32 {
 	return 135
 }
 
+func UsTextOverflow() int32 {
+	return 144
+}
+
 func UtExtraCount() int32 {
-	return 11
+	return 12
 }
 
 func UtExtraProp(field int32) int32 {
@@ -602,7 +606,10 @@ func UtExtraProp(field int32) int32 {
 	if field == 9 {
 		return props.PropFontVariantEastAsian()
 	}
-	return props.PropFontVariantAlternates()
+	if field == 10 {
+		return props.PropFontVariantAlternates()
+	}
+	return props.PropTextOverflow()
 }
 
 func UtExtraField(prop int32) int32 {
@@ -638,6 +645,9 @@ func UtExtraField(prop int32) int32 {
 	}
 	if prop == props.PropFontVariantAlternates() {
 		return 10
+	}
+	if prop == props.PropTextOverflow() {
+		return 11
 	}
 	return -1
 }
