@@ -3,6 +3,7 @@
 
 use crate::nome::adjoin::*;
 use crate::nome::blocklayout::*;
+use crate::nome::dlbuild::*;
 use crate::nome::textpass::*;
 
 pub(crate) fn ct_row(mut a: &mut crate::port::Cells, para: i32, bs: i32, be: i32) -> i32 {
@@ -63,7 +64,7 @@ pub(crate) fn ct_tree(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::
     crate::port::cells_push(up, 1);
     return 4;
 }
-pub(crate) fn ct_record_one(mut tc: &mut crate::port::Cells, mut tdata: &mut crate::port::Cells, mut tstat: &mut crate::port::Cells, bands: &mut crate::port::Cells, ix: &mut crate::port::Cells, rowlist: &mut crate::port::Cells, b: i32, extra: i32) -> i32 {
+pub(crate) fn ct_record_one(mut tc: &mut crate::port::Cells, mut tdata: &mut crate::port::Cells, mut tstat: &mut crate::port::Cells, bands: &mut crate::port::Cells, ix: &mut crate::port::Cells, rowlist: &mut crate::port::Cells, b: i32, extra: i32, metadata: i32) -> i32 {
     // Box `b` as a paragraph that wrote, past two heights, three run
     // cells and one ToUnicode cell already there: two line heights, five
     // run cells (and `extra` more), one text row for box 3 with its
@@ -83,7 +84,7 @@ pub(crate) fn ct_record_one(mut tc: &mut crate::port::Cells, mut tdata: &mut cra
     ct_fill(heights, 2, 7);
     ct_fill(runs, 3, 9);
     ct_fill(uni, 1, 5);
-    ct_fill(texts, 40, 0);
+    ct_fill(texts, 4 * tx_stride(), 0);
     ct_fill(lns, 8, 0);
     ct_fill(intr, 8, 0);
     ct_fill(last_base, 4, -1);
@@ -97,10 +98,11 @@ pub(crate) fn ct_record_one(mut tc: &mut crate::port::Cells, mut tdata: &mut cra
     crate::port::cells_push(runs, 4);
     crate::port::cells_push(runs, 5);
     ct_fill(runs, extra, 8);
-    crate::port::cells_set(texts, 30, 3);
-    crate::port::cells_set(texts, 31, 2);
-    crate::port::cells_set(texts, 37, 6);
-    crate::port::cells_set(texts, 38, 1);
+    crate::port::cells_set(texts, 3 * tx_stride(), 3);
+    crate::port::cells_set(texts, (3 * tx_stride()) + 1, 2);
+    crate::port::cells_set(texts, (3 * tx_stride()) + 7, 6);
+    crate::port::cells_set(texts, (3 * tx_stride()) + 8, 1);
+    crate::port::cells_set(texts, (3 * tx_stride()) + 10, metadata);
     crate::port::cells_push(wrote, 3);
     crate::port::cells_push(uni, 65);
     crate::port::cells_push(uni, 66);
@@ -141,8 +143,8 @@ fn test_the_key_is_a_box_s_own_rows_row_for_row() {
     ct_row(bands, 1, 0, 200);
     ct_row(bands, 3, 300, 400);
     tc_band_index(bands, 4, ix, rl);
-    ct_record_one(tc, td, ts, bands, ix, rl, 3, 0);
-    ct_record_one(tc, td, ts, bands, ix, rl, 1, 0);
+    ct_record_one(tc, td, ts, bands, ix, rl, 3, 0, 0);
+    ct_record_one(tc, td, ts, bands, ix, rl, 1, 0, 0);
     crate::port::assert_eq(tc_bands_same(tc, td, 3, bands, ix, rl), 1, "the same rows: replay");
     crate::port::assert_eq(tc_bands_same(tc, td, 1, bands, ix, rl), 1, "for box 1 too");
     crate::port::cells_set(bands, 17, 401);
@@ -180,11 +182,11 @@ fn test_a_replay_moves_every_offset_to_where_its_segment_starts() {
     let intr: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let lb: &mut crate::port::Cells = &mut crate::port::Cells::new();
     tc_band_index(bands, 4, ix, rl);
-    ct_record_one(tc, td, ts, bands, ix, rl, 1, 0);
+    ct_record_one(tc, td, ts, bands, ix, rl, 1, 0, 0);
     crate::port::assert_eq(tc_at(tc, 1, tc_valid()), 1, "box 1 is recorded");
     ct_fill(heights, 5, 0);
     ct_fill(runs, 10, 0);
-    ct_fill(texts, 40, 0);
+    ct_fill(texts, 4 * tx_stride(), 0);
     ct_fill(lns, 8, 0);
     ct_fill(intr, 8, 0);
     ct_fill(lb, 4, -1);
@@ -193,9 +195,9 @@ fn test_a_replay_moves_every_offset_to_where_its_segment_starts() {
     crate::port::assert_eq(crate::port::cells_at(heights, 6), 200, "both");
     crate::port::assert_eq(crate::port::cells_at(lns, 2), 2, "two lines");
     crate::port::assert_eq(crate::port::cells_at(lns, 3), 5, "whose heights start where they now do");
-    crate::port::assert_eq(crate::port::cells_at(texts, 30), 10, "box 3's runs start where they now do");
-    crate::port::assert_eq(crate::port::cells_at(texts, 37), 13, "and its strokes, as far in as before");
-    crate::port::assert_eq(crate::port::cells_at(texts, 31), 2, "a count is not an offset");
+    crate::port::assert_eq(crate::port::cells_at(texts, 3 * tx_stride()), 10, "box 3's runs start where they now do");
+    crate::port::assert_eq(crate::port::cells_at(texts, (3 * tx_stride()) + 7), 13, "and its strokes, as far in as before");
+    crate::port::assert_eq(crate::port::cells_at(texts, (3 * tx_stride()) + 1), 2, "a count is not an offset");
     crate::port::assert_eq(crate::port::cells_at(runs, 14), 5, "the runs follow the ten there");
     crate::port::assert_eq(crate::port::cells_len(runs), 15, "five of them");
     crate::port::assert_eq(crate::port::cells_len(uni), 2, "its ToUnicode pairs");
@@ -283,13 +285,13 @@ fn test_compacting_keeps_what_a_replay_writes() {
     let mut i: i32 = 0;
     tc_band_index(bands, 4, ix, rl);
     while i < 5 {
-        ct_record_one(tc, td, ts, bands, ix, rl, 1, 3000);
+        ct_record_one(tc, td, ts, bands, ix, rl, 1, 3000, 0);
         i += 1;
     }
-    ct_record_one(tc, td, ts, bands, ix, rl, 2, 0);
+    ct_record_one(tc, td, ts, bands, ix, rl, 2, 0, 0);
     crate::port::assert_eq(tc_compact(tc, td, ts, 4), 1, "four dead records of box 1 are more than the live ones");
     crate::port::assert_eq(tc_compact(tc, td, ts, 4), 0, "and once is enough");
-    ct_fill(texts, 40, 0);
+    ct_fill(texts, 4 * tx_stride(), 0);
     ct_fill(lns, 8, 0);
     ct_fill(intr, 8, 0);
     ct_fill(lb, 4, -1);
@@ -300,7 +302,40 @@ fn test_compacting_keeps_what_a_replay_writes() {
     tc_replay(tc, td, ts, 1, heights, runs, uni, atomics, links, texts, lns, intr, lb);
     crate::port::assert_eq(crate::port::cells_len(runs), 3010, "then box 1's, the last record of it");
     crate::port::assert_eq(crate::port::cells_at(runs, 9), 5, "in order");
-    crate::port::assert_eq(crate::port::cells_at(texts, 30), 5, "its runs start after box 2's");
+    crate::port::assert_eq(crate::port::cells_at(texts, 3 * tx_stride()), 5, "its runs start after box 2's");
     tc_forget(tc, td, &mut crate::port::Cells::new(), ts);
     crate::port::assert_eq(tc_at(tc, 1, tc_valid()), 0, "forgotten");
+}
+#[test]
+fn test_a_replay_relocates_encoded_feature_metadata_with_its_run_segment() {
+    let bands: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ix: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rl: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tc: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let td: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let heights: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let runs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let uni: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let atomics: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let texts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lns: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let intr: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lb: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    tc_band_index(bands, 4, ix, rl);
+    ct_record_one(tc, td, ts, bands, ix, rl, 1, 0, 6);
+    ct_record_one(tc, td, ts, bands, ix, rl, 2, 0, 0);
+    ct_fill(heights, 5, 0);
+    ct_fill(runs, 10, 0);
+    ct_fill(texts, 4 * tx_stride(), 0);
+    ct_fill(lns, 8, 0);
+    ct_fill(intr, 8, 0);
+    ct_fill(lb, 4, -1);
+    tc_replay(tc, td, ts, 1, heights, runs, uni, atomics, links, texts, lns, intr, lb);
+    let pointer: i32 = crate::port::cells_at(texts, (3 * tx_stride()) + 10);
+    crate::port::assert_eq(pointer, 13, "encoded metadata moves by the same seven cells as its glyphs");
+    crate::port::assert_eq(crate::port::cells_at(runs, pointer - 1), 3, "decoding still selects the same source metadata cell");
+    tc_replay(tc, td, ts, 2, heights, runs, uni, atomics, links, texts, lns, intr, lb);
+    crate::port::assert_eq(crate::port::cells_at(texts, (3 * tx_stride()) + 10), 0, "the absent pointer stays zero");
 }

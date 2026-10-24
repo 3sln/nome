@@ -1,0 +1,30 @@
+RUN chrome-arabic
+EXIT chrome-arabic 1 s/3.14/lib/python3.14/subprocess.py", line 577, in run
+    raise CalledProcessError(retcode, process.args,
+                             output=stdout, stderr=stderr)
+subprocess.CalledProcessError: Command '['node', 'kin/scripts/acceptance-chrome.mjs', 'http://127.0.0.1:49979', 'http://127.0.0.1:49978/fontinput/probes.html', '/tmp/nome-d1171-work/chrome/probes.pdf', '/tmp/nome-d1171-work/chrome/math.json', '/tmp/nome-d1171-work/chrome/css.json']' returned non-zero exit status 1.
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/tmp/nome-d1171-work/chrome.py", line 7, in <module>
+    api['run'](['node','kin/scripts/acceptance-chrome.mjs',chrome.endpoint,server.origin+'/fontinput/probes.html',w/'probes.pdf',w/'math.json',w/'css.json'])
+    ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "kin/scripts/acceptance", line 41, in run
+    raise RuntimeError(str(error)+'\n'+error.stderr.decode(errors='replace')[-2000:]) from error
+RuntimeError: Command '['node', 'kin/scripts/acceptance-chrome.mjs', 'http://127.0.0.1:49979', 'http://127.0.0.1:49978/fontinput/probes.html', '/tmp/nome-d1171-work/chrome/probes.pdf', '/tmp/nome-d1171-work/chrome/math.json', '/tmp/nome-d1171-work/chrome/css.json']' returned non-zero exit status 1.
+file:///Users/raystubbs/Projects/@3sln/nome/kin/scripts/acceptance-chrome.mjs:47
+  if(ready.exceptionDetails || ready.result.value!==true) throw new Error('Font/image load failed');
+                                                                ^
+
+Error: Font/image load failed
+    at file:///Users/raystubbs/Projects/@3sln/nome/kin/scripts/acceptance-chrome.mjs:47:65
+
+Node.js v24.6.0
+
+
+Traceback (most recent call last):
+  File "/tmp/nome-d1171-work/core-runs.py", line 9, in <module>
+    assert r.returncode==0 and 'FAIL' not in s,label
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: chrome-arabic

@@ -568,7 +568,7 @@ func UsLineBreak() int32 {
 }
 
 func UtExtraCount() int32 {
-	return 3
+	return 11
 }
 
 func UtExtraProp(field int32) int32 {
@@ -578,7 +578,31 @@ func UtExtraProp(field int32) int32 {
 	if field == 1 {
 		return props.PropOverflowWrap()
 	}
-	return props.PropLineBreak()
+	if field == 2 {
+		return props.PropLineBreak()
+	}
+	if field == 3 {
+		return props.PropFontKerning()
+	}
+	if field == 4 {
+		return props.PropFontVariantNumeric()
+	}
+	if field == 5 {
+		return props.PropFontVariantLigatures()
+	}
+	if field == 6 {
+		return props.PropFontVariantCaps()
+	}
+	if field == 7 {
+		return props.PropFontVariantPosition()
+	}
+	if field == 8 {
+		return props.PropFontFeatureSettings()
+	}
+	if field == 9 {
+		return props.PropFontVariantEastAsian()
+	}
+	return props.PropFontVariantAlternates()
 }
 
 func UtExtraField(prop int32) int32 {
@@ -590,6 +614,30 @@ func UtExtraField(prop int32) int32 {
 	}
 	if prop == props.PropLineBreak() {
 		return 2
+	}
+	if prop == props.PropFontKerning() {
+		return 3
+	}
+	if prop == props.PropFontVariantNumeric() {
+		return 4
+	}
+	if prop == props.PropFontVariantLigatures() {
+		return 5
+	}
+	if prop == props.PropFontVariantCaps() {
+		return 6
+	}
+	if prop == props.PropFontVariantPosition() {
+		return 7
+	}
+	if prop == props.PropFontFeatureSettings() {
+		return 8
+	}
+	if prop == props.PropFontVariantEastAsian() {
+		return 9
+	}
+	if prop == props.PropFontVariantAlternates() {
+		return 10
 	}
 	return -1
 }

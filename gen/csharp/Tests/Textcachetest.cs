@@ -63,7 +63,7 @@ public static class Textcachetest {
         nome.Port.CellsPush(up, 1);
         return 4;
     }
-    internal static int CtRecordOne(nome.Port.Cells tc, nome.Port.Cells tdata, nome.Port.Cells tstat, nome.Port.Cells bands, nome.Port.Cells ix, nome.Port.Cells rowlist, int b, int extra) {
+    internal static int CtRecordOne(nome.Port.Cells tc, nome.Port.Cells tdata, nome.Port.Cells tstat, nome.Port.Cells bands, nome.Port.Cells ix, nome.Port.Cells rowlist, int b, int extra, int metadata) {
         // Box `b` as a paragraph that wrote, past two heights, three run
         // cells and one ToUnicode cell already there: two line heights, five
         // run cells (and `extra` more), one text row for box 3 with its
@@ -83,7 +83,7 @@ public static class Textcachetest {
         CtFill(heights, 2, 7);
         CtFill(runs, 3, 9);
         CtFill(uni, 1, 5);
-        CtFill(texts, 40, 0);
+        CtFill(texts, 4 * Dlbuild.TxStride(), 0);
         CtFill(lns, 8, 0);
         CtFill(intr, 8, 0);
         CtFill(lastBase, 4, -1);
@@ -97,10 +97,11 @@ public static class Textcachetest {
         nome.Port.CellsPush(runs, 4);
         nome.Port.CellsPush(runs, 5);
         CtFill(runs, extra, 8);
-        nome.Port.CellsSet(texts, 30, 3);
-        nome.Port.CellsSet(texts, 31, 2);
-        nome.Port.CellsSet(texts, 37, 6);
-        nome.Port.CellsSet(texts, 38, 1);
+        nome.Port.CellsSet(texts, 3 * Dlbuild.TxStride(), 3);
+        nome.Port.CellsSet(texts, (3 * Dlbuild.TxStride()) + 1, 2);
+        nome.Port.CellsSet(texts, (3 * Dlbuild.TxStride()) + 7, 6);
+        nome.Port.CellsSet(texts, (3 * Dlbuild.TxStride()) + 8, 1);
+        nome.Port.CellsSet(texts, (3 * Dlbuild.TxStride()) + 10, metadata);
         nome.Port.CellsPush(wrote, 3);
         nome.Port.CellsPush(uni, 65);
         nome.Port.CellsPush(uni, 66);
@@ -141,8 +142,8 @@ public static class Textcachetest {
         CtRow(bands, 1, 0, 200);
         CtRow(bands, 3, 300, 400);
         Textpass.TcBandIndex(bands, 4, ix, rl);
-        CtRecordOne(tc, td, ts, bands, ix, rl, 3, 0);
-        CtRecordOne(tc, td, ts, bands, ix, rl, 1, 0);
+        CtRecordOne(tc, td, ts, bands, ix, rl, 3, 0, 0);
+        CtRecordOne(tc, td, ts, bands, ix, rl, 1, 0, 0);
         nome.Port.AssertEq(Textpass.TcBandsSame(tc, td, 3, bands, ix, rl), 1, "the same rows: replay");
         nome.Port.AssertEq(Textpass.TcBandsSame(tc, td, 1, bands, ix, rl), 1, "for box 1 too");
         nome.Port.CellsSet(bands, 17, 401);
@@ -180,11 +181,11 @@ public static class Textcachetest {
         nome.Port.Cells intr = nome.Port.NewCells();
         nome.Port.Cells lb = nome.Port.NewCells();
         Textpass.TcBandIndex(bands, 4, ix, rl);
-        CtRecordOne(tc, td, ts, bands, ix, rl, 1, 0);
+        CtRecordOne(tc, td, ts, bands, ix, rl, 1, 0, 0);
         nome.Port.AssertEq(Textpass.TcAt(tc, 1, Textpass.TcValid()), 1, "box 1 is recorded");
         CtFill(heights, 5, 0);
         CtFill(runs, 10, 0);
-        CtFill(texts, 40, 0);
+        CtFill(texts, 4 * Dlbuild.TxStride(), 0);
         CtFill(lns, 8, 0);
         CtFill(intr, 8, 0);
         CtFill(lb, 4, -1);
@@ -193,9 +194,9 @@ public static class Textcachetest {
         nome.Port.AssertEq(nome.Port.CellsAt(heights, 6), 200, "both");
         nome.Port.AssertEq(nome.Port.CellsAt(lns, 2), 2, "two lines");
         nome.Port.AssertEq(nome.Port.CellsAt(lns, 3), 5, "whose heights start where they now do");
-        nome.Port.AssertEq(nome.Port.CellsAt(texts, 30), 10, "box 3's runs start where they now do");
-        nome.Port.AssertEq(nome.Port.CellsAt(texts, 37), 13, "and its strokes, as far in as before");
-        nome.Port.AssertEq(nome.Port.CellsAt(texts, 31), 2, "a count is not an offset");
+        nome.Port.AssertEq(nome.Port.CellsAt(texts, 3 * Dlbuild.TxStride()), 10, "box 3's runs start where they now do");
+        nome.Port.AssertEq(nome.Port.CellsAt(texts, (3 * Dlbuild.TxStride()) + 7), 13, "and its strokes, as far in as before");
+        nome.Port.AssertEq(nome.Port.CellsAt(texts, (3 * Dlbuild.TxStride()) + 1), 2, "a count is not an offset");
         nome.Port.AssertEq(nome.Port.CellsAt(runs, 14), 5, "the runs follow the ten there");
         nome.Port.AssertEq(nome.Port.CellsLen(runs), 15, "five of them");
         nome.Port.AssertEq(nome.Port.CellsLen(uni), 2, "its ToUnicode pairs");
@@ -283,13 +284,13 @@ public static class Textcachetest {
         int i = 0;
         Textpass.TcBandIndex(bands, 4, ix, rl);
         while (i < 5) {
-            CtRecordOne(tc, td, ts, bands, ix, rl, 1, 3000);
+            CtRecordOne(tc, td, ts, bands, ix, rl, 1, 3000, 0);
             i += 1;
         }
-        CtRecordOne(tc, td, ts, bands, ix, rl, 2, 0);
+        CtRecordOne(tc, td, ts, bands, ix, rl, 2, 0, 0);
         nome.Port.AssertEq(Textpass.TcCompact(tc, td, ts, 4), 1, "four dead records of box 1 are more than the live ones");
         nome.Port.AssertEq(Textpass.TcCompact(tc, td, ts, 4), 0, "and once is enough");
-        CtFill(texts, 40, 0);
+        CtFill(texts, 4 * Dlbuild.TxStride(), 0);
         CtFill(lns, 8, 0);
         CtFill(intr, 8, 0);
         CtFill(lb, 4, -1);
@@ -300,8 +301,41 @@ public static class Textcachetest {
         Textpass.TcReplay(tc, td, ts, 1, heights, runs, uni, atomics, links, texts, lns, intr, lb);
         nome.Port.AssertEq(nome.Port.CellsLen(runs), 3010, "then box 1's, the last record of it");
         nome.Port.AssertEq(nome.Port.CellsAt(runs, 9), 5, "in order");
-        nome.Port.AssertEq(nome.Port.CellsAt(texts, 30), 5, "its runs start after box 2's");
+        nome.Port.AssertEq(nome.Port.CellsAt(texts, 3 * Dlbuild.TxStride()), 5, "its runs start after box 2's");
         Textpass.TcForget(tc, td, nome.Port.NewCells(), ts);
         nome.Port.AssertEq(Textpass.TcAt(tc, 1, Textpass.TcValid()), 0, "forgotten");
+    }
+    [Xunit.Fact]
+    public static void TestAReplayRelocatesEncodedFeatureMetadataWithItsRunSegment() {
+        nome.Port.Cells bands = nome.Port.NewCells();
+        nome.Port.Cells ix = nome.Port.NewCells();
+        nome.Port.Cells rl = nome.Port.NewCells();
+        nome.Port.Cells tc = nome.Port.NewCells();
+        nome.Port.Cells td = nome.Port.NewCells();
+        nome.Port.Cells ts = nome.Port.NewCells();
+        nome.Port.Cells heights = nome.Port.NewCells();
+        nome.Port.Cells runs = nome.Port.NewCells();
+        nome.Port.Cells uni = nome.Port.NewCells();
+        nome.Port.Cells atomics = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells texts = nome.Port.NewCells();
+        nome.Port.Cells lns = nome.Port.NewCells();
+        nome.Port.Cells intr = nome.Port.NewCells();
+        nome.Port.Cells lb = nome.Port.NewCells();
+        Textpass.TcBandIndex(bands, 4, ix, rl);
+        CtRecordOne(tc, td, ts, bands, ix, rl, 1, 0, 6);
+        CtRecordOne(tc, td, ts, bands, ix, rl, 2, 0, 0);
+        CtFill(heights, 5, 0);
+        CtFill(runs, 10, 0);
+        CtFill(texts, 4 * Dlbuild.TxStride(), 0);
+        CtFill(lns, 8, 0);
+        CtFill(intr, 8, 0);
+        CtFill(lb, 4, -1);
+        Textpass.TcReplay(tc, td, ts, 1, heights, runs, uni, atomics, links, texts, lns, intr, lb);
+        int pointer = nome.Port.CellsAt(texts, (3 * Dlbuild.TxStride()) + 10);
+        nome.Port.AssertEq(pointer, 13, "encoded metadata moves by the same seven cells as its glyphs");
+        nome.Port.AssertEq(nome.Port.CellsAt(runs, pointer - 1), 3, "decoding still selects the same source metadata cell");
+        Textpass.TcReplay(tc, td, ts, 2, heights, runs, uni, atomics, links, texts, lns, intr, lb);
+        nome.Port.AssertEq(nome.Port.CellsAt(texts, (3 * Dlbuild.TxStride()) + 10), 0, "the absent pointer stays zero");
     }
 }

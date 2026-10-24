@@ -1,0 +1,93 @@
+[
+  [
+    "last valid normal descriptor clears defaults",
+    "Fclear",
+    "",
+    "1188",
+    1894
+  ],
+  [
+    "invalid descriptor retains valid setting",
+    "Finvalid",
+    "",
+    "1188",
+    2048
+  ],
+  [
+    "important descriptor ignored",
+    "Fimportant",
+    "",
+    "1188",
+    1894
+  ],
+  [
+    "escaped descriptor name",
+    "Fescaped",
+    "",
+    "1188",
+    2048
+  ],
+  [
+    "variant shorthand retains low settings",
+    "F",
+    "font-feature-settings:\"tnum\";font-variant:none",
+    "1188",
+    2048
+  ],
+  [
+    "inherited variant resets on child",
+    "F",
+    "font-variant-numeric:tabular-nums",
+    "<span>1</span><span style=\"font-variant-numeric:normal\">1</span>",
+    948
+  ],
+  [
+    "invalid computed map inherits",
+    "F",
+    "font-feature-settings:\"tnum\"",
+    "<span style='--v:\"silly\";font-feature-settings:var(--v)'>1188</span>",
+    2048
+  ],
+  [
+    "last valid descriptor wins",
+    "Flast",
+    "",
+    "1188",
+    1894
+  ],
+  [
+    "normal property retains face defaults",
+    "Fdefault",
+    "font-feature-settings:normal",
+    "1188",
+    2048
+  ],
+  [
+    "font shorthand resets kerning and features",
+    "F",
+    "font-kerning:none;font-feature-settings:\"tnum\";font:16px/32px F",
+    "1188",
+    1894
+  ],
+  [
+    "invalid tag preserves prior declaration",
+    "F",
+    "font-feature-settings:\"tnum\";font-feature-settings:\"silly\" off",
+    "1188",
+    2048
+  ],
+  [
+    "letter spacing suppresses common ligatures",
+    "FC",
+    "letter-spacing:1px",
+    "fi",
+    754
+  ],
+  [
+    "low settings follow letter spacing",
+    "FC",
+    "letter-spacing:1px;font-feature-settings:\"liga\" on",
+    "fi",
+    975
+  ]
+]

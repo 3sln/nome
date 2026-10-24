@@ -562,6 +562,7 @@
   (cells-push texts -1)
   (cells-push texts 0)
   (cells-push texts 0)
+  (cells-push texts 0)
   (return 0))
 
 (defn ^I32 push-run [^:mut ^Cells runs ^I32 g ^I32 x ^I32 y]

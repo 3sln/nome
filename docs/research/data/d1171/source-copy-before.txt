@@ -1,0 +1,6 @@
+go ['Invoice', 'office', 'straß', 'e', 'st', '&', 'qu', '@']
+Traceback (most recent call last):
+  File "/tmp/nome-d1171-work/source-proof.py", line 9, in <module>
+    assert words==expected,(host,words,expected)
+           ^^^^^^^^^^^^^^^
+AssertionError: ('go', ['Invoice', 'office', 'straß', 'e', 'st', '&', 'qu', '@'], ['Invoice', 'office', 'straße', 'st', '&', 'qu', '@'])

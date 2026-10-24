@@ -414,7 +414,7 @@ public final class Usedtext {
         return 135;
     }
     public static int utExtraCount() {
-        return 3;
+        return 11;
     }
     public static int utExtraProp(int field) {
         if (field == 0) {
@@ -423,7 +423,31 @@ public final class Usedtext {
         if (field == 1) {
             return Props.propOverflowWrap();
         }
-        return Props.propLineBreak();
+        if (field == 2) {
+            return Props.propLineBreak();
+        }
+        if (field == 3) {
+            return Props.propFontKerning();
+        }
+        if (field == 4) {
+            return Props.propFontVariantNumeric();
+        }
+        if (field == 5) {
+            return Props.propFontVariantLigatures();
+        }
+        if (field == 6) {
+            return Props.propFontVariantCaps();
+        }
+        if (field == 7) {
+            return Props.propFontVariantPosition();
+        }
+        if (field == 8) {
+            return Props.propFontFeatureSettings();
+        }
+        if (field == 9) {
+            return Props.propFontVariantEastAsian();
+        }
+        return Props.propFontVariantAlternates();
     }
     public static int utExtraField(int prop) {
         if (prop == Props.propWordBreak()) {
@@ -434,6 +458,30 @@ public final class Usedtext {
         }
         if (prop == Props.propLineBreak()) {
             return 2;
+        }
+        if (prop == Props.propFontKerning()) {
+            return 3;
+        }
+        if (prop == Props.propFontVariantNumeric()) {
+            return 4;
+        }
+        if (prop == Props.propFontVariantLigatures()) {
+            return 5;
+        }
+        if (prop == Props.propFontVariantCaps()) {
+            return 6;
+        }
+        if (prop == Props.propFontVariantPosition()) {
+            return 7;
+        }
+        if (prop == Props.propFontFeatureSettings()) {
+            return 8;
+        }
+        if (prop == Props.propFontVariantEastAsian()) {
+            return 9;
+        }
+        if (prop == Props.propFontVariantAlternates()) {
+            return 10;
         }
         return -1;
     }

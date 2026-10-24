@@ -39,7 +39,7 @@
                                       dl-clip-pop dl-fill-rule dl-fill-colour
                                       dl-fill-path-at dl-glyph-font
                                       dl-glyph-size dl-glyph-colour
-                                      dl-glyph-count dl-glyph-id dl-glyph-x
+                                      dl-actual-count dl-actual-at dl-glyph-count dl-glyph-id dl-glyph-x
                                       dl-glyph-y dl-image-id dl-image-x
                                       dl-image-y dl-image-w dl-image-h
                                       dl-clip-rule dl-clip-path-at
@@ -499,7 +499,8 @@
     (pd-sp out)
     (pd-op2 out 84 102)
     (if (== (dl-op tape at) 29)
-     (let [^I32 actual-count (dl-arg tape at 7)] (pd-actual tape (+ at 10) actual-count out)))
+     (let [^I32 actual-count (dl-actual-count tape at) ^I32 actual-start (dl-actual-at tape at)]
+       (pd-actual tape actual-start actual-count out)))
     (comment "`x0`: the x this segment's `Tm` put the pen at; `q`: the pen's")
     (comment "offset from it in adjustment units; `pw`: the previous glyph's")
     (comment "width, -1 when the next glyph cannot join.")

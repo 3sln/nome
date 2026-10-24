@@ -3,6 +3,7 @@
 
 use crate::nome::csstokens::*;
 use crate::nome::custom::*;
+use crate::nome::featuretags::*;
 use crate::nome::grammar::*;
 use crate::nome::propname::*;
 use crate::nome::props::*;
@@ -1514,6 +1515,13 @@ pub(crate) fn one_decl(mut rules: &mut crate::port::Cells, mut decls: &mut crate
     if count == 0 {
         return -1;
     }
+    if prop == prop_font_variant() {
+        if count == 1 {
+            if ft_keyword(b, toks, value_start(vals, 0)) == 0 {
+                return spread_empty(rules, decls, d, prop, n);
+            }
+        }
+    }
     if shape == sh_any() {
         return expand_any(rules, decls, vals, toks, b, work, accs, flags, mprog, mops, mstack, mctx, got, d, prop, n, count);
     }
@@ -2285,6 +2293,32 @@ pub fn sh_expand(mut rules: &mut crate::port::Cells, mut decls: &mut crate::port
                         }
                         insert_decl(rules, decls, hit, reset_name, reset_empty, reset_end, reset_importance, image_prop);
                         image_side += 1;
+                    }
+                }
+                if reset_border == prop_font() {
+                    let mut font_reset: i32 = 0;
+                    let mut font_end: i32 = reset_empty;
+                    if reset_empty < reset_limit {
+                        if decl_wide(b, toks, reset_empty, reset_limit, reset_border) >= 0 {
+                            font_end = reset_limit;
+                        }
+                        if var_at(b, toks, reset_empty, reset_limit) >= 0 {
+                            font_end = reset_limit;
+                        }
+                    }
+                    while font_reset < 4 {
+                        let mut font_prop: i32 = prop_font_kerning();
+                        if font_reset == 1 {
+                            font_prop = prop_font_feature_settings();
+                        }
+                        if font_reset == 2 {
+                            font_prop = prop_font_size_adjust();
+                        }
+                        if font_reset == 3 {
+                            font_prop = prop_font_language_override();
+                        }
+                        insert_decl(rules, decls, hit, reset_name, reset_empty, font_end, reset_importance, font_prop);
+                        font_reset += 1;
                     }
                 }
                 done += 1;

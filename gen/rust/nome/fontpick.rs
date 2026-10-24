@@ -546,6 +546,7 @@ pub fn fp_range_of(b: &[u8], toks: &mut crate::port::Cells, mut out: &mut crate:
     let s4: i32 = part_after(e3, to);
     let e4: i32 = part_end(toks, s4, to);
     let s5: i32 = part_after(e4, to);
+    let e5: i32 = part_end(toks, s5, to);
     if s5 >= to {
         return 0;
     }
@@ -556,7 +557,7 @@ pub fn fp_range_of(b: &[u8], toks: &mut crate::port::Cells, mut out: &mut crate:
     let from: i32 = crate::port::cells_at(toks, s5 + 1);
     let mut end: i32 = from;
     let mut k: i32 = s5;
-    while k < to {
+    while k < e5 {
         if crate::port::cells_at(toks, k) < 25 {
             let reach: i32 = crate::port::cells_at(toks, k + 1) + crate::port::cells_at(toks, k + 2);
             if reach > end {

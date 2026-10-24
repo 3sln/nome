@@ -385,8 +385,9 @@ public static class Pdfdl {
         PdSp(@out);
         PdOp2(@out, 84, 102);
         if (Displaylist.DlOp(tape, at) == 29) {
-            int actualCount = Displaylist.DlArg(tape, at, 7);
-            PdActual(tape, at + 10, actualCount, @out);
+            int actualCount = Displaylist.DlActualCount(tape, at);
+            int actualStart = Displaylist.DlActualAt(tape, at);
+            PdActual(tape, actualStart, actualCount, @out);
         }
         // `x0`: the x this segment's `Tm` put the pen at; `q`: the pen's
         // offset from it in adjustment units; `pw`: the previous glyph's

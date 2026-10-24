@@ -1,0 +1,18 @@
+{
+  "before_runtime_sha256": "a704cb37814d3fd03b1575240db6204df48ffc6a9069322764bec2856d1a73c5",
+  "file": "kin/para.kin",
+  "before_file_sha256": "3b713a44611a795a3ec69cf2db81a3cc6397200d2ea9788af4c8a8128c10ba4f",
+  "after_file_sha256": "de718baebef840193bd2324a0ec4363827062282cd9544311dda329724a2fa93",
+  "change": "Remove exactly one extra newline at EOF; appending one newline reconstructs the original file byte-exactly.",
+  "compiled_artifacts": {
+    "go": "2d5a46b42ac8f5430094bbb7a783f9b019e14573a9d0be2c45dbaff03d2d60d7",
+    "rust": "5abae636d8667d3b25d019c022519ff7f6d625cffbddacbbafefe1321162d73e",
+    "csharp_dll": "e33bc317926ea68cde581bc2436b4262b87a0d56a0168ad383c105e42e1ca5ce",
+    "java_classes_sha256": "8574b008c626bbee92e6d80f7a27b01e1d6b10ab6aa4f8be6ebd2c5f131ca0cc",
+    "java_class_count": 351
+  },
+  "after_runtime_sha256": "27b7791cc05237428bbd9d12e5aab59dc30f6e53472dfa56f5328513f9f2d081",
+  "emitted_files_unchanged": 1588,
+  "emitted_tree_sha256": "0ec3f3db631925f1799ce5228c6ec6319b6c7f6672e6f16347704eb78b645a99",
+  "rebuilt_artifacts_byte_identical": true
+}

@@ -1510,6 +1510,13 @@ public static class Shorthand {
         if (count == 0) {
             return -1;
         }
+        if (prop == Props.PropFontVariant()) {
+            if (count == 1) {
+                if (Featuretags.FtKeyword(b, toks, Values.ValueStart(vals, 0)) == 0) {
+                    return SpreadEmpty(rules, decls, d, prop, n);
+                }
+            }
+        }
         if (shape == Propname.ShAny()) {
             return ExpandAny(rules, decls, vals, toks, b, work, accs, flags, mprog, mops, mstack, mctx, got, d, prop, n, count);
         }
@@ -2281,6 +2288,32 @@ public static class Shorthand {
                             }
                             Sheet.InsertDecl(rules, decls, hit, resetName, resetEmpty, resetEnd, resetImportance, imageProp);
                             imageSide += 1;
+                        }
+                    }
+                    if (resetBorder == Props.PropFont()) {
+                        int fontReset = 0;
+                        int fontEnd = resetEmpty;
+                        if (resetEmpty < resetLimit) {
+                            if (Values.DeclWide(b, toks, resetEmpty, resetLimit, resetBorder) >= 0) {
+                                fontEnd = resetLimit;
+                            }
+                            if (Custom.VarAt(b, toks, resetEmpty, resetLimit) >= 0) {
+                                fontEnd = resetLimit;
+                            }
+                        }
+                        while (fontReset < 4) {
+                            int fontProp = Props.PropFontKerning();
+                            if (fontReset == 1) {
+                                fontProp = Props.PropFontFeatureSettings();
+                            }
+                            if (fontReset == 2) {
+                                fontProp = Props.PropFontSizeAdjust();
+                            }
+                            if (fontReset == 3) {
+                                fontProp = Props.PropFontLanguageOverride();
+                            }
+                            Sheet.InsertDecl(rules, decls, hit, resetName, resetEmpty, fontEnd, resetImportance, fontProp);
+                            fontReset += 1;
                         }
                     }
                     done += 1;

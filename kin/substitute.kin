@@ -54,7 +54,7 @@
             [nome.styleshare :refer [sy-fill]]
             [nome.usedtext :refer [ut-slot-count ut-slot-row ut-extra-count ut-extra-prop ut-extra-field]]
             [kin.lang :refer [defn declarefn return let set while if do
-                              comment quot rem + - * < > <= >= == != and
+                              comment quot rem bit-or + - * < > <= >= == != and
                               or]]))
 
 (declarefn su-value)
@@ -559,6 +559,25 @@
       (cells-set seen slot rec)
       (return start))))
 
+(defn ^I32 su-extra-default [^Bytes v ^I32 field]
+  (if (< field 3) (return 0))
+  (let [^I32 n (bytes-len v)]
+    (if (== n 0) (return 1))
+    (if (== field 3)
+      (do (if (!= n 4) (return 0))
+          (if (!= (bit-or (bytes-at v 0) 32) 97) (return 0))
+          (if (!= (bit-or (bytes-at v 1) 32) 117) (return 0))
+          (if (!= (bit-or (bytes-at v 2) 32) 116) (return 0))
+          (if (!= (bit-or (bytes-at v 3) 32) 111) (return 0)))
+      (do (if (!= n 6) (return 0))
+          (if (!= (bit-or (bytes-at v 0) 32) 110) (return 0))
+          (if (!= (bit-or (bytes-at v 1) 32) 111) (return 0))
+          (if (!= (bit-or (bytes-at v 2) 32) 114) (return 0))
+          (if (!= (bit-or (bytes-at v 3) 32) 109) (return 0))
+          (if (!= (bit-or (bytes-at v 4) 32) 97) (return 0))
+          (if (!= (bit-or (bytes-at v 5) 32) 108) (return 0))))
+    (return 1)))
+
 (defn ^:pub ^I32 su-fill [^Cells style ^Cells index ^Cells nodes ^Cells cnames
                           ^Cells ctext ^Bytes cdt ^Cells cdx ^Cells cdb
                           ^:mut ^Bytes table ^:mut ^Cells rows ^:mut ^Cells seen
@@ -610,7 +629,10 @@
         (set sr 0)
         (while (< sr (sv-count style))
           (do (let [^I32 prop (sv-at style sr (vf-prop)) ^I32 ef (ut-extra-field prop)]
-                (if (>= ef 0) (cells-set extra ef 1))
+                (if (>= ef 0)
+                  (if (< ef 3) (cells-set extra ef 1)
+                    (if (> (cw-text-len cdx cdb (sv-at style sr (vf-sheet)) (sv-at style sr (vf-decl))) 0)
+                      (cells-set extra ef 1))))
                 (if (== prop (prop-border-image-source))
                   (let [^I32 owner (sv-at style sr (vf-el))]
                     (if (and (>= owner 0) (< owner (node-count nodes)))
@@ -657,9 +679,10 @@
                         (let [^I32 xp (ut-extra-prop slot) ^:mut ^I32 xw node]
                           (if (== (su-value style index nodes cnames ctext cdt cdx cdb node xp 0 v info) 1)
                             (set xw (cells-at info 0)) (su-initial-text xp v))
-                          (cells-push rows node) (cells-push rows (+ 133 slot))
-                          (cells-push rows (su-intern table seen v)) (cells-push rows (bytes-len v))
-                          (cells-push rows xw) (set count (+ count 1))))
+                          (if (== (su-extra-default v slot) 0)
+                            (do (cells-push rows node) (cells-push rows (+ 133 slot))
+                                (cells-push rows (su-intern table seen v)) (cells-push rows (bytes-len v))
+                                (cells-push rows xw) (set count (+ count 1))))))
                       (set xf (+ xf 1)))))
               (set node (+ node 1))))
         (if (> count 0) (do (cells-push rows start) (cells-push rows count) (cells-push rows -1156001)))))

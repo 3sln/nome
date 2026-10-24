@@ -8,6 +8,7 @@ package main
 // first two things it found were that they did not.
 
 import (
+	"encoding/json"
 	"bytes"
 	"compress/zlib"
  "encoding/hex"
@@ -11426,6 +11427,75 @@ func main() {
         tagPDF:=inflated(nomeapi.New(tagCfg).Render(`<html lang=en><title>Artifact frames</title><style>`+fontCSS+`body{font:16px A}div{width:100px;height:60px;border:10px solid;border-image:linear-gradient(red,blue) 25%}</style><div></div>`,nomeapi.Medium{Inline:240*64,FirstRoom:200*64,NextRoom:200*64}))
         check("borderimage: decorative tiles are tagged artifacts",fmt.Sprint(bytes.Count(tagPDF,[]byte("/Artifact BMC"))>=8&&!bytes.Contains(tagPDF,[]byte("/S /Figure"))),"true")
     }
+
+	// D1171: CSS Fonts3 6/7.2 selects feature values before production
+	// shaping. Expectations are pinned independent HB + sfnt/LU arithmetic,
+	// cross-checked against Chrome through the acceptance harness.
+	{
+		var ref struct { Cases []struct { Name, CSS, Text, Font string; Expected [][4]int32 } }
+		raw,err:=os.ReadFile(filepath.Join(os.Args[1],"..","fontfeatures","cases.json"));if err!=nil{panic(err)}
+		if err=json.Unmarshal(raw,&ref);err!=nil{panic(err)}
+		fonts:=map[string][]byte{}
+		for _,name:=range []string{"InvoiceSerif.ttf","FeatureControls.ttf","LegacyControls.ttf","LegacyClassControls.ttf","NotoSansArabicSubset.ttf","LiberationSansBold.ttf"}{fonts[name],err=os.ReadFile(filepath.Join(os.Args[1],"..","fonts",name));if err!=nil{panic(err)}}
+		cfg:=nomeapi.NewConfig();cfg.BaseURL="https://features.example/"
+		cfg.Resolver("https",func(u string)resources.Outcome{for name,data:=range fonts{if strings.HasSuffix(u,"/"+name){return resources.Outcome{Kind:resources.Found,Bytes:data}}};return resources.Outcome{Kind:resources.Absent}})
+		eng:=nomeapi.New(cfg)
+		plan:=func(font,css,body,faceExtra string)[][4]int32{
+			d:=eng.Expand(`<html lang=en><style>@font-face{font-family:F;src:url(`+font+`);`+faceExtra+`}body{margin:0;font:16px/32px F}p{margin:0;`+css+`}</style><p>`+body+`</p>`);d.Resolve(eng)
+			pr:=eng.Project(d,nomeapi.Medium{Inline:600*64,FirstRoom:200*64,NextRoom:200*64});t:=port.NewCells();pr.DisplayList(eng,d,0,t);out:=[][4]int32{}
+			for at:=int32(0);at<port.CellsLen(t);at=displaylist.DlNext(t,at){if (displaylist.DlOp(t,at)==displaylist.DlGlyphs() || displaylist.DlOp(t,at)==29){for i:=int32(0);i<displaylist.DlGlyphCount(t,at);i++{out=append(out,[4]int32{displaylist.DlGlyphId(t,at,i),displaylist.DlGlyphSize(t,at),displaylist.DlGlyphX(t,at,i),displaylist.DlGlyphY(t,at,i)})}}};return out
+		}
+		baseY:=map[string]int32{}
+		for name:=range fonts{sample:="A";if strings.Contains(name,"Arabic"){sample="ا"};baseY[name]=plan(name,"",sample,"")[0][3]}
+		for _,tc:=range ref.Cases{
+			got:=plan(tc.Font,tc.CSS,tc.Text,"");for i:=range got{got[i][3]-=baseY[tc.Font]}
+			check("CSS font features: "+tc.Name,fmt.Sprint(got),fmt.Sprint(tc.Expected))
+		}
+        clusterDoc:=eng.Expand(`<html lang=en><style>@font-face{font-family:F;src:url(FeatureControls.ttf)}body{margin:0;font:16px/32px F}p{margin:0;font-variant-caps:small-caps}</style><p>straße</p>`);clusterDoc.Resolve(eng)
+        clusterProjection:=eng.Project(clusterDoc,nomeapi.Medium{Inline:600*64,FirstRoom:200*64,NextRoom:200*64});clusterTape:=port.NewCells();clusterProjection.DisplayList(eng,clusterDoc,0,clusterTape)
+        clusterGroups:=[]int32{}
+        for clusterAt:=int32(0);clusterAt<port.CellsLen(clusterTape);clusterAt=displaylist.DlNext(clusterTape,clusterAt){if displaylist.DlOp(clusterTape,clusterAt)==29 && displaylist.DlArg(clusterTape,clusterAt,4+3*displaylist.DlGlyphCount(clusterTape,clusterAt))==1 && port.CellsAt(clusterTape,clusterAt+7+3*displaylist.DlGlyphCount(clusterTape,clusterAt))==223{clusterGroups=append(clusterGroups,displaylist.DlGlyphCount(clusterTape,clusterAt))}}
+        check("CSS font features: expanded character has one shared logical span",fmt.Sprint(clusterGroups),"[2]")
+
+		// Repeated identical source words in one paragraph must retain the
+		// VALUE in their cache key, and identical styles across boxes join.
+		got:=plan("FeatureControls.ttf","",`<span style='font-feature-settings:"salt" 1'>Q</span><span style='font-feature-settings:"salt" 2'>Q</span><span style='font-feature-settings:"salt" 1'>Q</span>`,"")
+		ids:=[]int32{};for _,g:=range got{ids=append(ids,g[0])}
+		check("CSS font features: cached alternates keep distinct values",fmt.Sprint(ids),"[51 52 51]")
+		got=plan("FeatureControls.ttf",`font-feature-settings:"liga" on`,`<span>f</span><span>i</span>`,"");ids=nil;for _,g:=range got{ids=append(ids,g[0])}
+		check("CSS font features: identical inherited styles retain a cross-box ligature",fmt.Sprint(ids),"[78]")
+		got=plan("FeatureControls.ttf",`font-feature-settings:"liga" on`,`<span>f</span><span style="font-size:24px">i</span>`,"");ids=nil;for _,g:=range got{ids=append(ids,g[0])}
+		check("CSS font features: changed size breaks shaping run",fmt.Sprint(ids),"[71 74]")
+		got=plan("InvoiceSerif.ttf","","1188",`font-feature-settings:"tnum"`);ids=nil;for _,g:=range got{ids=append(ids,g[0])}
+		check("CSS font features: face descriptor selects defaults",fmt.Sprint(ids),"[429 429 436 436]")
+		got=plan("InvoiceSerif.ttf","font-variant-numeric:proportional-nums","1188",`font-feature-settings:"tnum"`);ids=nil;for _,g:=range got{ids=append(ids,g[0])}
+		check("CSS font features: variant overrides descriptor",fmt.Sprint(ids),"[440 440 447 447]")
+		got=plan("InvoiceSerif.ttf",`font-feature-settings:"tnum" off`,"1188",`font-feature-settings:"tnum"`);ids=nil;for _,g:=range got{ids=append(ids,g[0])}
+		check("CSS font features: low-level property overrides descriptor",fmt.Sprint(ids),"[440 440 447 447]")
+		got=plan("FeatureControls.ttf","letter-spacing:1px","fi","");ids=nil;for _,g:=range got{ids=append(ids,g[0])}
+		check("CSS font features: letter spacing suppresses common ligatures",fmt.Sprint(ids),"[71 74]")
+		got=plan("FeatureControls.ttf",`letter-spacing:1px;font-feature-settings:"liga" on`,"fi","");ids=nil;for _,g:=range got{ids=append(ids,g[0])}
+		check("CSS font features: low-level settings follow letter spacing",fmt.Sprint(ids),"[78]")
+        got=plan("FeatureControls.ttf",`font-feature-settings:"liga" on`,`<span style='font-variant-numeric:tabular-nums lining-nums'>f</span><span style='font-variant-numeric:lining-nums tabular-nums'>i</span>`,"");ids=nil;for _,g:=range got{ids=append(ids,g[0])}
+        check("CSS font features: equivalent keyword order retains cross-box ligature",fmt.Sprint(ids),"[78]")
+
+        idsOf:=func(font,css,body,desc string)string{g:=plan(font,css,body,desc);v:=[]int32{};for _,x:=range g{v=append(v,x[0])};return fmt.Sprint(v)}
+        check("CSS font features: last valid normal descriptor clears defaults",idsOf("InvoiceSerif.ttf","","1188",`font-feature-settings:"tnum";font-feature-settings:normal`),"[440 440 447 447]")
+        check("CSS font features: invalid descriptor preserves previous valid setting",idsOf("InvoiceSerif.ttf","","1188",`font-feature-settings:"tnum";font-feature-settings:"silly" off`),"[429 429 436 436]")
+        check("CSS font features: important descriptor is ignored",idsOf("InvoiceSerif.ttf","","1188",`font-feature-settings:"tnum" !important`),"[440 440 447 447]")
+        check("CSS font features: descriptor names decode escapes",idsOf("InvoiceSerif.ttf","","1188",`font-feature-\73 ettings:"tnum"`),"[429 429 436 436]")
+        check("CSS font features: variant shorthand retains low level settings",idsOf("InvoiceSerif.ttf",`font-feature-settings:"tnum";font-variant:none`,"1188",""),"[429 429 436 436]")
+        check("CSS font features: inherited variants can reset on a child",idsOf("InvoiceSerif.ttf",`font-variant-numeric:tabular-nums`,`<span>1</span><span style="font-variant-numeric:normal">1</span>`,""),"[429 440]")
+        check("CSS font features: invalid computed feature map inherits",idsOf("InvoiceSerif.ttf",`font-feature-settings:"tnum"`,`<span style='--v:"silly";font-feature-settings:var(--v)'>1188</span>`,""),"[429 429 436 436]")
+        check("CSS font features: last valid descriptor value wins",idsOf("InvoiceSerif.ttf","","1188",`font-feature-settings:"tnum";font-feature-settings:"tnum" off`),"[440 440 447 447]")
+        check("CSS font features: normal property retains face defaults",idsOf("InvoiceSerif.ttf",`font-feature-settings:normal`,"1188",`font-feature-settings:"tnum"`),"[429 429 436 436]")
+
+		reset:=eng.Expand(`<style>p{font-kerning:none;font-feature-settings:"tnum";font:16px F}</style><p id=features>Reset</p>`)
+		check("CSS font features: font shorthand resets kerning",reset.Value(byID(reset,"features"),"font-kerning"),"auto")
+		check("CSS font features: font shorthand resets feature settings",reset.Value(byID(reset,"features"),"font-feature-settings"),"normal")
+		invalid:=eng.Expand(`<style>p{font-feature-settings:"tnum";font-feature-settings:"silly" off}</style><p id=features>Invalid</p>`)
+		check("CSS font features: invalid tags preserve previous valid declaration",invalid.Value(byID(invalid,"features"),"font-feature-settings"),`"tnum"`)
+	}
 
 	total := pass + fail
 	fmt.Printf("  engine: %d of %d (%.1f%%)\n", pass, total,

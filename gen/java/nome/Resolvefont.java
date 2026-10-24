@@ -31,6 +31,38 @@ public final class Resolvefont {
         }
         return 0;
     }
+    public static int rpFontFeatures(byte[] src, nome.Port.Cells toks, nome.Port.Cells rules, nome.Port.Cells decls, int rule, nome.Port.Bytes descr) {
+        int d = Sheet.ruleAt(rules, rule, Sheet.rfFirstDecl());
+        int last = -1;
+        int active = 0;
+        nome.Port.Cells pairs = nome.Port.newCells();
+        while (d >= 0) {
+            int name = Sheet.declAt(decls, d, Sheet.dfName());
+            if ((name >= 0) && (Sheet.declAt(decls, d, Sheet.dfImportant()) == 0)) {
+                if (Propname.propertyOf(src, toks, name) == Props.propFontFeatureSettings()) {
+                    int from = Sheet.declAt(decls, d, Sheet.dfValue());
+                    int to = Sheet.declAt(decls, d, Sheet.dfValueEnd());
+                    int n = Featuretags.ftRead(src, toks, from, to, pairs);
+                    if (n >= 0) {
+                        last = d;
+                        active = n;
+                    }
+                }
+            }
+            d = Sheet.declAt(decls, d, Sheet.dfNext());
+        }
+        if ((last >= 0) && (active > 0)) {
+            nome.Port.Bytes raw = nome.Port.newBytes();
+            nome.Port.Bytes cut = nome.Port.newBytes();
+            int from = Sheet.declAt(decls, last, Sheet.dfValue());
+            int to = Sheet.declAt(decls, last, Sheet.dfValueEnd());
+            int at = Cascadeloop.cwTextOf(raw, toks, src, from, to);
+            Resolveplan.rpCopy(cut, nome.Port.bytesBlob(raw), at, nome.Port.bytesLen(raw) - at);
+            nome.Port.bytesPush(descr, 59);
+            Resolveplan.rpTrim(nome.Port.bytesBlob(cut), descr);
+        }
+        return 0;
+    }
     public static int rfFonts(byte[] src, nome.Port.Cells toks, nome.Port.Cells rules, nome.Port.Cells decls, byte[] base, nome.Port.Cells rows, nome.Port.Bytes text) {
         int r = 0;
         int group = 0;
@@ -64,6 +96,7 @@ public final class Resolvefont {
                                 rpDecl(src, toks, rules, decls, r, which, descr);
                                 i += 1;
                             }
+                            rpFontFeatures(src, toks, rules, decls, r, descr);
                             int fa = nome.Port.bytesLen(text);
                             Resolveplan.rpCopy(text, nome.Port.bytesBlob(family), 0, nome.Port.bytesLen(family));
                             int da = nome.Port.bytesLen(text);

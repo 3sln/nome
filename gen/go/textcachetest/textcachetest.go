@@ -6,6 +6,7 @@ package textcachetest
 import (
 	"nome/adjoin"
 	"nome/blocklayout"
+	"nome/dlbuild"
 	"nome/port"
 	"nome/textpass"
 	"testing"
@@ -72,7 +73,7 @@ func ctTree(boxes *port.Cells, kids *port.Cells, up *port.Cells) int32 {
 	return 4
 }
 
-func ctRecordOne(tc *port.Cells, tdata *port.Cells, tstat *port.Cells, bands *port.Cells, ix *port.Cells, rowlist *port.Cells, b int32, extra int32) int32 {
+func ctRecordOne(tc *port.Cells, tdata *port.Cells, tstat *port.Cells, bands *port.Cells, ix *port.Cells, rowlist *port.Cells, b int32, extra int32, metadata int32) int32 {
 	// Box `b` as a paragraph that wrote, past two heights, three run
 	// cells and one ToUnicode cell already there: two line heights, five
 	// run cells (and `extra` more), one text row for box 3 with its
@@ -92,7 +93,7 @@ func ctRecordOne(tc *port.Cells, tdata *port.Cells, tstat *port.Cells, bands *po
 	ctFill(heights, 2, 7)
 	ctFill(runs, 3, 9)
 	ctFill(uni, 1, 5)
-	ctFill(texts, 40, 0)
+	ctFill(texts, 4*dlbuild.TxStride(), 0)
 	ctFill(lns, 8, 0)
 	ctFill(intr, 8, 0)
 	ctFill(lastBase, 4, -1)
@@ -106,10 +107,11 @@ func ctRecordOne(tc *port.Cells, tdata *port.Cells, tstat *port.Cells, bands *po
 	port.CellsPush(runs, 4)
 	port.CellsPush(runs, 5)
 	ctFill(runs, extra, 8)
-	port.CellsSet(texts, 30, 3)
-	port.CellsSet(texts, 31, 2)
-	port.CellsSet(texts, 37, 6)
-	port.CellsSet(texts, 38, 1)
+	port.CellsSet(texts, 3*dlbuild.TxStride(), 3)
+	port.CellsSet(texts, (3*dlbuild.TxStride())+1, 2)
+	port.CellsSet(texts, (3*dlbuild.TxStride())+7, 6)
+	port.CellsSet(texts, (3*dlbuild.TxStride())+8, 1)
+	port.CellsSet(texts, (3*dlbuild.TxStride())+10, metadata)
 	port.CellsPush(wrote, 3)
 	port.CellsPush(uni, 65)
 	port.CellsPush(uni, 66)
@@ -150,8 +152,8 @@ func TestTheKeyIsABoxSOwnRowsRowForRow(t *testing.T) {
 	ctRow(bands, 1, 0, 200)
 	ctRow(bands, 3, 300, 400)
 	textpass.TcBandIndex(bands, 4, ix, rl)
-	ctRecordOne(tc, td, ts, bands, ix, rl, 3, 0)
-	ctRecordOne(tc, td, ts, bands, ix, rl, 1, 0)
+	ctRecordOne(tc, td, ts, bands, ix, rl, 3, 0, 0)
+	ctRecordOne(tc, td, ts, bands, ix, rl, 1, 0, 0)
 	port.AssertEq(t, textpass.TcBandsSame(tc, td, 3, bands, ix, rl), 1, "the same rows: replay")
 	port.AssertEq(t, textpass.TcBandsSame(tc, td, 1, bands, ix, rl), 1, "for box 1 too")
 	port.CellsSet(bands, 17, 401)
@@ -189,11 +191,11 @@ func TestAReplayMovesEveryOffsetToWhereItsSegmentStarts(t *testing.T) {
 	var intr *port.Cells = port.NewCells()
 	var lb *port.Cells = port.NewCells()
 	textpass.TcBandIndex(bands, 4, ix, rl)
-	ctRecordOne(tc, td, ts, bands, ix, rl, 1, 0)
+	ctRecordOne(tc, td, ts, bands, ix, rl, 1, 0, 0)
 	port.AssertEq(t, textpass.TcAt(tc, 1, textpass.TcValid()), 1, "box 1 is recorded")
 	ctFill(heights, 5, 0)
 	ctFill(runs, 10, 0)
-	ctFill(texts, 40, 0)
+	ctFill(texts, 4*dlbuild.TxStride(), 0)
 	ctFill(lns, 8, 0)
 	ctFill(intr, 8, 0)
 	ctFill(lb, 4, -1)
@@ -202,9 +204,9 @@ func TestAReplayMovesEveryOffsetToWhereItsSegmentStarts(t *testing.T) {
 	port.AssertEq(t, port.CellsAt(heights, 6), 200, "both")
 	port.AssertEq(t, port.CellsAt(lns, 2), 2, "two lines")
 	port.AssertEq(t, port.CellsAt(lns, 3), 5, "whose heights start where they now do")
-	port.AssertEq(t, port.CellsAt(texts, 30), 10, "box 3's runs start where they now do")
-	port.AssertEq(t, port.CellsAt(texts, 37), 13, "and its strokes, as far in as before")
-	port.AssertEq(t, port.CellsAt(texts, 31), 2, "a count is not an offset")
+	port.AssertEq(t, port.CellsAt(texts, 3*dlbuild.TxStride()), 10, "box 3's runs start where they now do")
+	port.AssertEq(t, port.CellsAt(texts, (3*dlbuild.TxStride())+7), 13, "and its strokes, as far in as before")
+	port.AssertEq(t, port.CellsAt(texts, (3*dlbuild.TxStride())+1), 2, "a count is not an offset")
 	port.AssertEq(t, port.CellsAt(runs, 14), 5, "the runs follow the ten there")
 	port.AssertEq(t, port.CellsLen(runs), 15, "five of them")
 	port.AssertEq(t, port.CellsLen(uni), 2, "its ToUnicode pairs")
@@ -292,13 +294,13 @@ func TestCompactingKeepsWhatAReplayWrites(t *testing.T) {
 	var i int32 = 0
 	textpass.TcBandIndex(bands, 4, ix, rl)
 	for i < 5 {
-		ctRecordOne(tc, td, ts, bands, ix, rl, 1, 3000)
+		ctRecordOne(tc, td, ts, bands, ix, rl, 1, 3000, 0)
 		i += 1
 	}
-	ctRecordOne(tc, td, ts, bands, ix, rl, 2, 0)
+	ctRecordOne(tc, td, ts, bands, ix, rl, 2, 0, 0)
 	port.AssertEq(t, textpass.TcCompact(tc, td, ts, 4), 1, "four dead records of box 1 are more than the live ones")
 	port.AssertEq(t, textpass.TcCompact(tc, td, ts, 4), 0, "and once is enough")
-	ctFill(texts, 40, 0)
+	ctFill(texts, 4*dlbuild.TxStride(), 0)
 	ctFill(lns, 8, 0)
 	ctFill(intr, 8, 0)
 	ctFill(lb, 4, -1)
@@ -309,7 +311,40 @@ func TestCompactingKeepsWhatAReplayWrites(t *testing.T) {
 	textpass.TcReplay(tc, td, ts, 1, heights, runs, uni, atomics, links, texts, lns, intr, lb)
 	port.AssertEq(t, port.CellsLen(runs), 3010, "then box 1's, the last record of it")
 	port.AssertEq(t, port.CellsAt(runs, 9), 5, "in order")
-	port.AssertEq(t, port.CellsAt(texts, 30), 5, "its runs start after box 2's")
+	port.AssertEq(t, port.CellsAt(texts, 3*dlbuild.TxStride()), 5, "its runs start after box 2's")
 	textpass.TcForget(tc, td, port.NewCells(), ts)
 	port.AssertEq(t, textpass.TcAt(tc, 1, textpass.TcValid()), 0, "forgotten")
+}
+
+func TestAReplayRelocatesEncodedFeatureMetadataWithItsRunSegment(t *testing.T) {
+	var bands *port.Cells = port.NewCells()
+	var ix *port.Cells = port.NewCells()
+	var rl *port.Cells = port.NewCells()
+	var tc *port.Cells = port.NewCells()
+	var td *port.Cells = port.NewCells()
+	var ts *port.Cells = port.NewCells()
+	var heights *port.Cells = port.NewCells()
+	var runs *port.Cells = port.NewCells()
+	var uni *port.Cells = port.NewCells()
+	var atomics *port.Cells = port.NewCells()
+	var links *port.Cells = port.NewCells()
+	var texts *port.Cells = port.NewCells()
+	var lns *port.Cells = port.NewCells()
+	var intr *port.Cells = port.NewCells()
+	var lb *port.Cells = port.NewCells()
+	textpass.TcBandIndex(bands, 4, ix, rl)
+	ctRecordOne(tc, td, ts, bands, ix, rl, 1, 0, 6)
+	ctRecordOne(tc, td, ts, bands, ix, rl, 2, 0, 0)
+	ctFill(heights, 5, 0)
+	ctFill(runs, 10, 0)
+	ctFill(texts, 4*dlbuild.TxStride(), 0)
+	ctFill(lns, 8, 0)
+	ctFill(intr, 8, 0)
+	ctFill(lb, 4, -1)
+	textpass.TcReplay(tc, td, ts, 1, heights, runs, uni, atomics, links, texts, lns, intr, lb)
+	var pointer int32 = port.CellsAt(texts, (3*dlbuild.TxStride())+10)
+	port.AssertEq(t, pointer, 13, "encoded metadata moves by the same seven cells as its glyphs")
+	port.AssertEq(t, port.CellsAt(runs, pointer-1), 3, "decoding still selects the same source metadata cell")
+	textpass.TcReplay(tc, td, ts, 2, heights, runs, uni, atomics, links, texts, lns, intr, lb)
+	port.AssertEq(t, port.CellsAt(texts, (3*dlbuild.TxStride())+10), 0, "the absent pointer stays zero")
 }

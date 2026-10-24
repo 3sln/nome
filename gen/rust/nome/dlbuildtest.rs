@@ -521,6 +521,7 @@ pub(crate) fn push_text(mut texts: &mut crate::port::Cells, at: i32, lines: i32,
     crate::port::cells_push(texts, -1);
     crate::port::cells_push(texts, 0);
     crate::port::cells_push(texts, 0);
+    crate::port::cells_push(texts, 0);
     return 0;
 }
 pub(crate) fn push_run(mut runs: &mut crate::port::Cells, g: i32, x: i32, y: i32) -> i32 {

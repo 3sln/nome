@@ -30,7 +30,7 @@
   (:require [nome.paintcolor :refer [pc-parse]]
             [nome.lang :refer [I32 I64 Blob Cells i64]]
             [nome.port :refer [cells-at cells-len cells-drop blob-u8]]
-            [nome.props :refer [prop-word-break prop-overflow-wrap prop-line-break
+            [nome.props :refer [prop-font-kerning prop-font-variant-numeric prop-font-variant-ligatures prop-font-variant-caps prop-font-variant-position prop-font-feature-settings prop-font-variant-east-asian prop-font-variant-alternates prop-word-break prop-overflow-wrap prop-line-break
                                 prop-border-collapse prop-border-spacing prop-table-layout prop-empty-cells
                                 prop-white-space-collapse prop-text-wrap-mode
                                 prop-text-align prop-direction prop-hyphens
@@ -322,16 +322,32 @@
 
 ;; Inherited optional text controls. Only declared properties pay for sparse
 ;; computed rows; absent rows decode to their initial values.
-(defn ^:pub ^I32 ut-extra-count [] (return 3))
+(defn ^:pub ^I32 ut-extra-count [] (return 11))
 (defn ^:pub ^I32 ut-extra-prop [^I32 field]
   (if (== field 0) (return (prop-word-break)))
   (if (== field 1) (return (prop-overflow-wrap)))
-  (return (prop-line-break)))
+  (if (== field 2) (return (prop-line-break)))
+  (if (== field 3) (return (prop-font-kerning)))
+  (if (== field 4) (return (prop-font-variant-numeric)))
+  (if (== field 5) (return (prop-font-variant-ligatures)))
+  (if (== field 6) (return (prop-font-variant-caps)))
+  (if (== field 7) (return (prop-font-variant-position)))
+  (if (== field 8) (return (prop-font-feature-settings)))
+  (if (== field 9) (return (prop-font-variant-east-asian)))
+  (return (prop-font-variant-alternates)))
 
 (defn ^:pub ^I32 ut-extra-field [^I32 prop]
   (if (== prop (prop-word-break)) (return 0))
   (if (== prop (prop-overflow-wrap)) (return 1))
   (if (== prop (prop-line-break)) (return 2))
+  (if (== prop (prop-font-kerning)) (return 3))
+  (if (== prop (prop-font-variant-numeric)) (return 4))
+  (if (== prop (prop-font-variant-ligatures)) (return 5))
+  (if (== prop (prop-font-variant-caps)) (return 6))
+  (if (== prop (prop-font-variant-position)) (return 7))
+  (if (== prop (prop-font-feature-settings)) (return 8))
+  (if (== prop (prop-font-variant-east-asian)) (return 9))
+  (if (== prop (prop-font-variant-alternates)) (return 10))
   (return -1))
 
 (defn ^:pub ^I32 ut-slot-count [] (return 125))

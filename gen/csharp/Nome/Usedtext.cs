@@ -414,7 +414,7 @@ public static class Usedtext {
         return 135;
     }
     public static int UtExtraCount() {
-        return 3;
+        return 11;
     }
     public static int UtExtraProp(int field) {
         if (field == 0) {
@@ -423,7 +423,31 @@ public static class Usedtext {
         if (field == 1) {
             return Props.PropOverflowWrap();
         }
-        return Props.PropLineBreak();
+        if (field == 2) {
+            return Props.PropLineBreak();
+        }
+        if (field == 3) {
+            return Props.PropFontKerning();
+        }
+        if (field == 4) {
+            return Props.PropFontVariantNumeric();
+        }
+        if (field == 5) {
+            return Props.PropFontVariantLigatures();
+        }
+        if (field == 6) {
+            return Props.PropFontVariantCaps();
+        }
+        if (field == 7) {
+            return Props.PropFontVariantPosition();
+        }
+        if (field == 8) {
+            return Props.PropFontFeatureSettings();
+        }
+        if (field == 9) {
+            return Props.PropFontVariantEastAsian();
+        }
+        return Props.PropFontVariantAlternates();
     }
     public static int UtExtraField(int prop) {
         if (prop == Props.PropWordBreak()) {
@@ -434,6 +458,30 @@ public static class Usedtext {
         }
         if (prop == Props.PropLineBreak()) {
             return 2;
+        }
+        if (prop == Props.PropFontKerning()) {
+            return 3;
+        }
+        if (prop == Props.PropFontVariantNumeric()) {
+            return 4;
+        }
+        if (prop == Props.PropFontVariantLigatures()) {
+            return 5;
+        }
+        if (prop == Props.PropFontVariantCaps()) {
+            return 6;
+        }
+        if (prop == Props.PropFontVariantPosition()) {
+            return 7;
+        }
+        if (prop == Props.PropFontFeatureSettings()) {
+            return 8;
+        }
+        if (prop == Props.PropFontVariantEastAsian()) {
+            return 9;
+        }
+        if (prop == Props.PropFontVariantAlternates()) {
+            return 10;
         }
         return -1;
     }

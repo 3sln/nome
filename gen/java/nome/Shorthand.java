@@ -1510,6 +1510,13 @@ public final class Shorthand {
         if (count == 0) {
             return -1;
         }
+        if (prop == Props.propFontVariant()) {
+            if (count == 1) {
+                if (Featuretags.ftKeyword(b, toks, Values.valueStart(vals, 0)) == 0) {
+                    return spreadEmpty(rules, decls, d, prop, n);
+                }
+            }
+        }
         if (shape == Propname.shAny()) {
             return expandAny(rules, decls, vals, toks, b, work, accs, flags, mprog, mops, mstack, mctx, got, d, prop, n, count);
         }
@@ -2281,6 +2288,32 @@ public final class Shorthand {
                             }
                             Sheet.insertDecl(rules, decls, hit, resetName, resetEmpty, resetEnd, resetImportance, imageProp);
                             imageSide += 1;
+                        }
+                    }
+                    if (resetBorder == Props.propFont()) {
+                        int fontReset = 0;
+                        int fontEnd = resetEmpty;
+                        if (resetEmpty < resetLimit) {
+                            if (Values.declWide(b, toks, resetEmpty, resetLimit, resetBorder) >= 0) {
+                                fontEnd = resetLimit;
+                            }
+                            if (Custom.varAt(b, toks, resetEmpty, resetLimit) >= 0) {
+                                fontEnd = resetLimit;
+                            }
+                        }
+                        while (fontReset < 4) {
+                            int fontProp = Props.propFontKerning();
+                            if (fontReset == 1) {
+                                fontProp = Props.propFontFeatureSettings();
+                            }
+                            if (fontReset == 2) {
+                                fontProp = Props.propFontSizeAdjust();
+                            }
+                            if (fontReset == 3) {
+                                fontProp = Props.propFontLanguageOverride();
+                            }
+                            Sheet.insertDecl(rules, decls, hit, resetName, resetEmpty, fontEnd, resetImportance, fontProp);
+                            fontReset += 1;
                         }
                     }
                     done += 1;

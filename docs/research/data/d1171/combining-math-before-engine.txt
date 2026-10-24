@@ -1,0 +1,12 @@
+    CSS font features: synthetic caps keep combining cluster
+      want "[[131 768 0 0]]"
+      got  "[[36 768 0 0] [707 1024 555 0]]"
+    CSS font features: math alternate value
+      want "[[52 1024 0 0]]"
+      got  "[[50 1024 0 0]]"
+    CSS font features: math integer rounding
+      want "[[51 1024 0 0]]"
+      got  "[[50 1024 0 0]]"
+  engine: 111 of 114 (97.4%)
+exit status 1
+Error while executing task: engine

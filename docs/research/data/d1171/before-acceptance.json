@@ -1,0 +1,13 @@
+{
+  "failures": [
+    "raster"
+  ],
+  "per_page": [
+    {
+      "mae": 0.007452081183350533,
+      "ink_diff": 0.2185050250749424
+    }
+  ],
+  "text_diff": 0.0,
+  "text_edits": []
+}

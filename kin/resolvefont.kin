@@ -1,10 +1,13 @@
 ;; Font source descriptors and their ordered candidate plan (HK.7).
 (ns nome.resolvefont
-  (:require [nome.lang :refer [I32 Blob Cells Bytes new-cells new-bytes bytes-len bytes-push bytes-blob]]
+  (:require [nome.featuretags :refer [ft-read]]
+            [nome.props :refer [prop-font-feature-settings]]
+            [nome.propname :refer [property-of]]
+            [nome.lang :refer [I32 Blob Cells Bytes new-cells new-bytes bytes-len bytes-push bytes-blob]]
             [nome.port :refer [cells-at cells-len cells-push]]
             [nome.resolveplan :refer [rp-copy rp-ref rp-url rp-trim]]
             [nome.cascadeloop :refer [cw-text-of]]
-            [nome.sheet :refer [rule-count rule-at rf-kind rk-at rf-name rf-first-decl at-is-font-face decl-at df-name df-next df-value df-value-end span-word ds-size ds-src ds-family ds-weight ds-style ds-stretch ds-unicode-range]]
+            [nome.sheet :refer [rule-count rule-at rf-kind rk-at rf-name rf-first-decl at-is-font-face decl-at df-name df-next df-important df-value df-value-end span-word ds-size ds-src ds-family ds-weight ds-style ds-stretch ds-unicode-range]]
             [nome.fontface :refer [ff-src src-at sf-ok sf-kind sf-format sf-at sk-url fmt-none fmt-truetype fmt-opentype fmt-woff fmt-woff2 text-at text-span]]
             [kin.lang :refer [defn return let set while if do comment + - * < > <= >= == != and or]]))
 
@@ -23,6 +26,25 @@
     (if (>= d 0)
       (let [^Bytes raw (new-bytes) ^I32 at (cw-text-of raw toks src (decl-at decls d (df-value)) (decl-at decls d (df-value-end))) ^Bytes cut (new-bytes)]
         (rp-copy cut (bytes-blob raw) at (- (bytes-len raw) at)) (rp-trim (bytes-blob cut) out))))
+  (return 0))
+
+(defn ^I32 rp-font-features [^Blob src ^Cells toks ^Cells rules ^Cells decls ^I32 rule ^:mut ^Bytes descr]
+  (let [^:mut ^I32 d (rule-at rules rule (rf-first-decl))
+        ^:mut ^I32 last -1 ^:mut ^I32 active 0 ^Cells pairs (new-cells)]
+    (while (>= d 0)
+      (let [^I32 name (decl-at decls d (df-name))]
+        (if (and (>= name 0) (== (decl-at decls d (df-important)) 0))
+          (if (== (property-of src toks name) (prop-font-feature-settings))
+            (let [^I32 from (decl-at decls d (df-value)) ^I32 to (decl-at decls d (df-value-end))
+                  ^I32 n (ft-read src toks from to pairs)]
+              (if (>= n 0) (do (set last d) (set active n))))))
+        (set d (decl-at decls d (df-next)))))
+    (if (and (>= last 0) (> active 0))
+      (let [^Bytes raw (new-bytes) ^Bytes cut (new-bytes)
+            ^I32 from (decl-at decls last (df-value)) ^I32 to (decl-at decls last (df-value-end))
+            ^I32 at (cw-text-of raw toks src from to)]
+        (rp-copy cut (bytes-blob raw) at (- (bytes-len raw) at))
+        (bytes-push descr 59) (rp-trim (bytes-blob cut) descr))))
   (return 0))
 
 ;; Nine cells a face candidate: group, family span, descriptor span, URL span,
@@ -45,6 +67,7 @@
                               (if (== i 1) (set which (ds-style))) (if (== i 2) (set which (ds-stretch))) (if (== i 3) (set which (ds-unicode-range)))
                               (rp-decl src toks rules decls r which descr))
                             (set i (+ i 1))))
+                      (rp-font-features src toks rules decls r descr)
                       (let [^I32 fa (bytes-len text)]
                         (rp-copy text (bytes-blob family) 0 (bytes-len family))
                         (let [^I32 da (bytes-len text) ^I32 count (ff-src list src toks (decl-at decls sd (df-value)) (decl-at decls sd (df-value-end)))]

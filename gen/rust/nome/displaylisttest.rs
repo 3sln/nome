@@ -551,3 +551,24 @@ fn test_other_commands_pass_through_the_flattening() {
     crate::port::assert_eq(dl_op(out, 0), dl_fill(), "the fill first, untouched");
     crate::port::assert_eq(dl_count(out), 5, "then a clip, one cell, an unclip, the image");
 }
+#[test]
+fn test_expanded_cluster_keeps_one_logical_span() {
+    let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let glyphs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let actual: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(glyphs, 54);
+    crate::port::cells_push(glyphs, 100);
+    crate::port::cells_push(glyphs, 200);
+    crate::port::cells_push(glyphs, 54);
+    crate::port::cells_push(glyphs, 600);
+    crate::port::cells_push(glyphs, 200);
+    crate::port::cells_push(actual, 223);
+    dl_put_text_run(tape, 2, 768, 0, glyphs, actual);
+    crate::port::assert_eq(dl_glyph_count(tape, 0), 2, "both painted S glyphs");
+    crate::port::assert_eq(dl_glyph_space(tape, 0), 0, "sRGB");
+    crate::port::assert_eq(dl_glyph_x(tape, 0, 1), 600, "second glyph retains its position");
+    crate::port::assert_eq(dl_actual_count(tape, 0), 1, "one logical character");
+    let source_at: i32 = dl_actual_at(tape, 0);
+    crate::port::assert_eq(crate::port::cells_at(tape, source_at), 223, "original sharp s");
+    crate::port::assert_eq(dl_next(tape, 0), crate::port::cells_len(tape), "counted record is walkable");
+}

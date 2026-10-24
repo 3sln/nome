@@ -889,7 +889,7 @@ public final class Textpass {
         }
         return nome.Port.cellsAt(lbase, i);
     }
-    public static int tpParaRuns(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, byte[][] faces, nome.Port.Cells memo, nome.Port.Cells cps, nome.Port.Cells owner, nome.Port.Cells buf, nome.Port.Cells out, nome.Port.Cells levels, nome.Port.Cells lmetrics, nome.Port.Cells lbs, nome.Port.Cells model, int b, int el, int root, int colour, int count, nome.Port.Cells bstart, nome.Port.Cells bavail, nome.Port.Cells cum, int indent, nome.Port.Cells hflags, int hglyph, int hyw, int pface, nome.Port.Cells bface, nome.Port.Cells seen, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells links, nome.Port.Cells wrote) {
+    public static int tpParaRuns(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, byte[][] faces, nome.Port.Cells memo, nome.Port.Cells cps, nome.Port.Cells owner, nome.Port.Cells buf, nome.Port.Cells out, nome.Port.Cells levels, nome.Port.Cells lmetrics, nome.Port.Cells lbs, nome.Port.Cells model, int b, int el, int root, int colour, int count, nome.Port.Cells bstart, nome.Port.Cells bavail, nome.Port.Cells cum, int indent, nome.Port.Cells hflags, int hglyph, int hyw, int pface, nome.Port.Cells bface, nome.Port.Cells seen, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells links, nome.Port.Cells wrote, int featureMode) {
         // THE GLYPH RUNS, ONE ROW PER TEXT BOX (D893): each row holds, per
         // line, only the glyphs whose characters that box owns, in VISUAL
         // order (bidi S3), positioned in the paragraph's border box from
@@ -913,6 +913,7 @@ public final class Textpass {
         nome.Port.Cells glevels = nome.Port.newCells();
         nome.Port.Cells decs = nome.Port.newCells();
         nome.Port.Cells strokes = nome.Port.newCells();
+        nome.Port.Cells metadata = nome.Port.newCells();
         nome.Port.Cells ext = nome.Port.newCells();
         nome.Port.Cells lext = nome.Port.newCells();
         nome.Port.Cells toks = nome.Port.newCells();
@@ -1009,6 +1010,7 @@ public final class Textpass {
                         }
                     }
                     nome.Port.cellsDrop(strokes, 0);
+                    nome.Port.cellsDrop(metadata, 0);
                     while (i < count) {
                         // A BOX NOT ON THIS LINE (D1103) writes no glyph there.
                         if (tpOnLine(lown, lownat, i, tb) == 0) {
@@ -1031,6 +1033,9 @@ public final class Textpass {
                                 v += 1;
                             }
                             nn = Para.paRunOfV(cps, buf, out, owner, tb, i, lx, ly, stretch, vis, run);
+                            if (featureMode == 1) {
+                                Para.paRunSourceV(cps, buf, out, owner, tb, i, vis, metadata);
+                            }
                             if (link >= 0) {
                                 int np = Para.paRunPiecesV(cps, buf, out, owner, tb, i, lx, stretch, vis, lext);
                                 int asc = Para.paMetricAt(lmetrics, tb, 0);
@@ -1072,6 +1077,11 @@ public final class Textpass {
                                                 nome.Port.cellsPush(run, hglyph + ((pface + 1) * Shape.shFaceUnit()));
                                                 nome.Port.cellsPush(run, (lx + lw) - hyw);
                                                 nome.Port.cellsPush(run, ly);
+                                                if (featureMode == 1) {
+                                                    nome.Port.cellsPush(metadata, 0);
+                                                    nome.Port.cellsPush(metadata, 1);
+                                                    nome.Port.cellsPush(metadata, Para.paHyphenSource((faces)[pface], hglyph));
+                                                }
                                                 nn += 1;
                                             }
                                         }
@@ -1110,6 +1120,14 @@ public final class Textpass {
                             nome.Port.cellsPush(runs, nome.Port.cellsAt(strokes, c2));
                             c2 += 1;
                         }
+                    } else if (nome.Port.cellsLen(metadata) > 0) {
+                        int mat = nome.Port.cellsLen(runs);
+                        int mc = 0;
+                        nome.Port.cellsSet(texts, row + 10, mat + 1);
+                        while (mc < nome.Port.cellsLen(metadata)) {
+                            nome.Port.cellsPush(runs, nome.Port.cellsAt(metadata, mc));
+                            mc += 1;
+                        }
                     }
                 }
             }
@@ -1147,6 +1165,10 @@ public final class Textpass {
         nome.Port.Cells cps = nome.Port.newCells();
         nome.Port.Cells owner = nome.Port.newCells();
         int gathered = 0;
+        int featureMode = 0;
+        if ((Fontfeatures.ffStyleActive(rows) == 1) || (Fontfeatures.ffFaceActive(memo) == 1)) {
+            featureMode = 1;
+        }
         if (lh <= 0) {
             lh = Para.paMetricAt(lmetrics, b, 2);
         }
@@ -1179,7 +1201,48 @@ public final class Textpass {
         nome.Port.Cells letters = nome.Port.newCells();
         nome.Port.Cells words = nome.Port.newCells();
         int ob = 0;
-        tpParaShapePrecise(faces, memo, cps, levels, scripts, chface, csizes, psize, buf, pd, wc, precision);
+        int letterActive = 0;
+        // AND `letter-spacing` AND `word-spacing` (D891), each
+        // character's own inline's, added to the advances.
+        int i = 0;
+        int last = -1;
+        int ls = 0;
+        int ws = 0;
+        while (i < nome.Port.cellsLen(owner)) {
+            int box = nome.Port.cellsAt(owner, i);
+            if (box != last) {
+                int oe = Para.paOwnerEl(boxes, nodes, box);
+                if (oe < 0) {
+                    oe = el;
+                }
+                last = box;
+                ls = Usedlen.ulLength(lens, oe, Usedlen.ulLetterSpacing());
+                if (ls != 0) {
+                    letterActive = 1;
+                }
+                ws = Usedlen.ulLength(lens, oe, Usedlen.ulWordSpacing());
+            }
+            int cp = nome.Port.cellsAt(cps, i);
+            int edgeEl = Boxtree.bxAt(boxes, nome.Port.cellsAt(owner, i), Boxtree.bfEl());
+            if ((edgeEl >= 0) && (Dom.nodeAt(nodes, edgeEl, Dom.nfKind()) == Dom.nkElement())) {
+                if ((cp == 8288) || ((cp == 65279) || ((cp == 8291) || (cp == 8292)))) {
+                    nome.Port.cellsPush(letters, 0);
+                    nome.Port.cellsPush(words, 0);
+                } else {
+                    nome.Port.cellsPush(letters, ls);
+                    nome.Port.cellsPush(words, ws);
+                }
+            } else {
+                nome.Port.cellsPush(letters, ls);
+                nome.Port.cellsPush(words, ws);
+            }
+            i += 1;
+        }
+        if ((featureMode == 1) || (letterActive == 1)) {
+            Cssshape.csShape(boxes, nodes, attrs, text, t, rows, faces, memo, cps, owner, levels, scripts, chface, csizes, letters, el, buf, precision, pd, wc);
+        } else {
+            tpParaShapePrecise(faces, memo, cps, levels, scripts, chface, csizes, psize, buf, pd, wc, precision);
+        }
         // EACH ATOMIC INLINE AS WIDE AS ITS MARGIN BOX (D927); AN
         // INLINE FLOAT'S AND AN ABSPOS BOX'S PLACEHOLDER NO ADVANCE
         // (P3.13, P3.16), its place in the text an anchor.
@@ -1203,39 +1266,6 @@ public final class Textpass {
         }
         Para.paFloatObjects(cps, buf, owner, facts, model);
         Para.paAbsObjects(cps, buf, owner, facts, model);
-        // AND `letter-spacing` AND `word-spacing` (D891), each
-        // character's own inline's, added to the advances.
-        int i = 0;
-        int last = -1;
-        int ls = 0;
-        int ws = 0;
-        while (i < nome.Port.cellsLen(owner)) {
-            int box = nome.Port.cellsAt(owner, i);
-            if (box != last) {
-                int oe = Para.paOwnerEl(boxes, nodes, box);
-                if (oe < 0) {
-                    oe = el;
-                }
-                last = box;
-                ls = Usedlen.ulLength(lens, oe, Usedlen.ulLetterSpacing());
-                ws = Usedlen.ulLength(lens, oe, Usedlen.ulWordSpacing());
-            }
-            int cp = nome.Port.cellsAt(cps, i);
-            int edgeEl = Boxtree.bxAt(boxes, nome.Port.cellsAt(owner, i), Boxtree.bfEl());
-            if ((edgeEl >= 0) && (Dom.nodeAt(nodes, edgeEl, Dom.nfKind()) == Dom.nkElement())) {
-                if ((cp == 8288) || ((cp == 65279) || ((cp == 8291) || (cp == 8292)))) {
-                    nome.Port.cellsPush(letters, 0);
-                    nome.Port.cellsPush(words, 0);
-                } else {
-                    nome.Port.cellsPush(letters, ls);
-                    nome.Port.cellsPush(words, ws);
-                }
-            } else {
-                nome.Port.cellsPush(letters, ls);
-                nome.Port.cellsPush(words, ws);
-            }
-            i += 1;
-        }
         Para.paSpacing(cps, buf, letters, words);
         nome.Port.Cells out = nome.Port.newCells();
         nome.Port.Cells lx = nome.Port.newCells();
@@ -1377,9 +1407,9 @@ public final class Textpass {
         if (nome.Port.cellsLen(consumed) > 0) {
             Textcursor.tcxTrace(boxes, consumed, owner, out, b, trace);
         }
-        return tpParaLines(boxes, nodes, attrs, text, t, rows, sizes, lens, faces, memo, facts, model, lns, heights, texts, runs, uni, atomics, auto, links, lmetrics, lbs, lastBase, seen, bface, cps, owner, buf, out, levels, letters, flts, spots, b, el, root, avail, indent, banded, lh, count, hflags, hglyph, hyw, pface, wrote, up, nome.Port.cellsLen(consumed), rects);
+        return tpParaLines(boxes, nodes, attrs, text, t, rows, sizes, lens, faces, memo, facts, model, lns, heights, texts, runs, uni, atomics, auto, links, lmetrics, lbs, lastBase, seen, bface, cps, owner, buf, out, levels, letters, flts, spots, b, el, root, avail, indent, banded, lh, count, hflags, hglyph, hyw, pface, wrote, up, nome.Port.cellsLen(consumed), rects, featureMode);
     }
-    public static int tpParaLines(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, byte[][] faces, nome.Port.Cells memo, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells lns, nome.Port.Cells heights, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells atomics, nome.Port.Cells auto, nome.Port.Cells links, nome.Port.Cells lmetrics, nome.Port.Cells lbs, nome.Port.Cells lastBase, nome.Port.Cells seen, nome.Port.Cells bface, nome.Port.Cells cps, nome.Port.Cells owner, nome.Port.Cells buf, nome.Port.Cells out, nome.Port.Cells levels, nome.Port.Cells letters, nome.Port.Cells flts, nome.Port.Cells spots, int b, int el, int root, int avail, int indent, int banded, int lh, int count, nome.Port.Cells hflags, int hglyph, int hyw, int pface, nome.Port.Cells wrote, nome.Port.Cells up, int traced, nome.Port.Cells rects) {
+    public static int tpParaLines(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, byte[][] faces, nome.Port.Cells memo, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells lns, nome.Port.Cells heights, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells atomics, nome.Port.Cells auto, nome.Port.Cells links, nome.Port.Cells lmetrics, nome.Port.Cells lbs, nome.Port.Cells lastBase, nome.Port.Cells seen, nome.Port.Cells bface, nome.Port.Cells cps, nome.Port.Cells owner, nome.Port.Cells buf, nome.Port.Cells out, nome.Port.Cells levels, nome.Port.Cells letters, nome.Port.Cells flts, nome.Port.Cells spots, int b, int el, int root, int avail, int indent, int banded, int lh, int count, nome.Port.Cells hflags, int hglyph, int hyw, int pface, nome.Port.Cells wrote, nome.Port.Cells up, int traced, nome.Port.Cells rects, int featureMode) {
         // What a broken paragraph's lines move. EACH BANDED LINE'S DROP
         // past a float, added to its height and every baseline after it,
         // and its own room and start; no letter spacing at a line's end
@@ -1462,7 +1492,7 @@ public final class Textpass {
         nome.Port.Cells col = nome.Port.newCells();
         if (Paintfill.pfColour(t, rows, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), col, el, Usedtext.usColor()) == 1) {
             int colour = nome.Port.cellsAt(col, 0);
-            tpParaRuns(boxes, nodes, attrs, text, t, rows, sizes, lens, faces, memo, cps, owner, buf, out, levels, lmetrics, lbs, model, b, el, root, colour, count, bstart, bavail, cum, indent, hflags, hglyph, hyw, pface, bface, seen, texts, runs, links, wrote);
+            tpParaRuns(boxes, nodes, attrs, text, t, rows, sizes, lens, faces, memo, cps, owner, buf, out, levels, lmetrics, lbs, model, b, el, root, colour, count, bstart, bavail, cum, indent, hflags, hglyph, hyw, pface, bface, seen, texts, runs, links, wrote, featureMode);
         }
         return 1;
     }
@@ -1771,6 +1801,11 @@ public final class Textpass {
                         v += shift;
                     }
                 }
+                if (c == 10) {
+                    if (v > 0) {
+                        v += shift;
+                    }
+                }
                 nome.Port.cellsSet(texts, trow + c, v);
                 c += 1;
             }
@@ -2064,6 +2099,7 @@ public final class Textpass {
             nome.Port.cellsPush(texts, 0);
             nome.Port.cellsPush(texts, -1);
             nome.Port.cellsPush(texts, -1);
+            nome.Port.cellsPush(texts, 0);
             nome.Port.cellsPush(texts, 0);
             nome.Port.cellsPush(texts, 0);
             nome.Port.cellsPush(lns, 0);

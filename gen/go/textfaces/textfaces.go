@@ -10,6 +10,7 @@ import (
 	"nome/csstokens"
 	"nome/display"
 	"nome/dom"
+	"nome/fontfeatures"
 	"nome/fontmatch"
 	"nome/fontpick"
 	"nome/linebox"
@@ -160,12 +161,19 @@ func TfFaceSet(faces [][]byte, fdesc []byte, fspan *port.Cells, nodes int32, ff 
 	var work *port.Cells = port.NewCells()
 	var got *port.Cells = port.NewCells()
 	var r *port.Cells = port.NewCells()
+	var featureRows *port.Cells = port.NewCells()
+	var featureCount int32 = 0
 	var j int32 = 0
 	for j < nf {
 		var at int32 = port.CellsAt(fspan, j*2)
 		var span int32 = port.CellsAt(fspan, (j*2)+1)
 		port.CellsDrop(toks, 0)
 		csstokens.CssTokenizeRange(toks, fdesc, at, at+span)
+		var added int32 = fontfeatures.FfFaceCollect(fdesc, toks, j, featureRows)
+		if added == 0 {
+			added = fontfeatures.FfFaceLegacy((faces)[j], j, featureRows)
+		}
+		featureCount += added
 		fontpick.FpDescribe(fdesc, toks, ff, fnm, ftx, work, got)
 		var nr int32 = fontpick.FpRangeOf(fdesc, toks, r)
 		var first int32 = urange.UrCount(ranges)
@@ -184,6 +192,7 @@ func TfFaceSet(faces [][]byte, fdesc []byte, fspan *port.Cells, nodes int32, ff 
 		port.CellsSet(memo, at, metrics.UnitsPerEm((faces)[f]))
 		f += 1
 	}
+	fontfeatures.FfFaceFinish(memo, featureRows, featureCount)
 	return nf
 }
 

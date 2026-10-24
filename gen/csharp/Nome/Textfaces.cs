@@ -129,12 +129,19 @@ public static class Textfaces {
         nome.Port.Cells work = nome.Port.NewCells();
         nome.Port.Cells got = nome.Port.NewCells();
         nome.Port.Cells r = nome.Port.NewCells();
+        nome.Port.Cells featureRows = nome.Port.NewCells();
+        int featureCount = 0;
         int j = 0;
         while (j < nf) {
             int at = nome.Port.CellsAt(fspan, j * 2);
             int span = nome.Port.CellsAt(fspan, (j * 2) + 1);
             nome.Port.CellsDrop(toks, 0);
             Csstokens.CssTokenizeRange(toks, fdesc, at, at + span);
+            int added = Fontfeatures.FfFaceCollect(fdesc, toks, j, featureRows);
+            if (added == 0) {
+                added = Fontfeatures.FfFaceLegacy((faces)[j], j, featureRows);
+            }
+            featureCount += added;
             Fontpick.FpDescribe(fdesc, toks, ff, fnm, ftx, work, got);
             int nr = Fontpick.FpRangeOf(fdesc, toks, r);
             int first = Urange.UrCount(ranges);
@@ -153,6 +160,7 @@ public static class Textfaces {
             nome.Port.CellsSet(memo, at, Metrics.UnitsPerEm((faces)[f]));
             f += 1;
         }
+        Fontfeatures.FfFaceFinish(memo, featureRows, featureCount);
         return nf;
     }
     public static int TfFontTokens(byte[] t, nome.Port.Cells rows, int el, nome.Port.Cells toks) {

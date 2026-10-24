@@ -552,4 +552,25 @@ public static class Displaylisttest {
         nome.Port.AssertEq(Displaylist.DlOp(@out, 0), Displaylist.DlFill(), "the fill first, untouched");
         nome.Port.AssertEq(Displaylist.DlCount(@out), 5, "then a clip, one cell, an unclip, the image");
     }
+    [Xunit.Fact]
+    public static void TestExpandedClusterKeepsOneLogicalSpan() {
+        nome.Port.Cells tape = nome.Port.NewCells();
+        nome.Port.Cells glyphs = nome.Port.NewCells();
+        nome.Port.Cells actual = nome.Port.NewCells();
+        nome.Port.CellsPush(glyphs, 54);
+        nome.Port.CellsPush(glyphs, 100);
+        nome.Port.CellsPush(glyphs, 200);
+        nome.Port.CellsPush(glyphs, 54);
+        nome.Port.CellsPush(glyphs, 600);
+        nome.Port.CellsPush(glyphs, 200);
+        nome.Port.CellsPush(actual, 223);
+        Displaylist.DlPutTextRun(tape, 2, 768, 0, glyphs, actual);
+        nome.Port.AssertEq(Displaylist.DlGlyphCount(tape, 0), 2, "both painted S glyphs");
+        nome.Port.AssertEq(Displaylist.DlGlyphSpace(tape, 0), 0, "sRGB");
+        nome.Port.AssertEq(Displaylist.DlGlyphX(tape, 0, 1), 600, "second glyph retains its position");
+        nome.Port.AssertEq(Displaylist.DlActualCount(tape, 0), 1, "one logical character");
+        int sourceAt = Displaylist.DlActualAt(tape, 0);
+        nome.Port.AssertEq(nome.Port.CellsAt(tape, sourceAt), 223, "original sharp s");
+        nome.Port.AssertEq(Displaylist.DlNext(tape, 0), nome.Port.CellsLen(tape), "counted record is walkable");
+    }
 }

@@ -1,0 +1,124 @@
+;; CSS Fonts3 6.10: exact, case-sensitive four-ASCII feature tags and values.
+;; This parser is shared by property admission and production feature plans.
+(ns nome.featuretags
+  (:require [nome.lang :refer [I32 Blob Cells new-cells]]
+            [nome.port :refer [blob-u8 cells-len cells-at cells-push cells-set cells-drop]]
+            [nome.csstokens :refer [ct-function ct-lparen ct-rparen ct-ident ct-string ct-number ct-integer ct-comma ct-whitespace ct-comment cs-newline name-cp name-next css-tokenize-range]]
+            [nome.kwtable :refer [kw-index-cells kwt-font-controls]]
+            [nome.cssvalues :refer [parse-math-range eval-math math-value ev-number ctx-size one]]
+            [kin.lang :refer [quot rem defn return let set while if do comment and or + - * < > <= >= == !=]]))
+
+(defn ^:pub ^I32 ft-sig [^Cells toks ^I32 at ^I32 end]
+  (let [^:mut ^I32 i at]
+    (while (< i end)
+      (let [^I32 k (cells-at toks i)]
+        (if (and (< k 25) (and (!= k (ct-whitespace)) (!= k (ct-comment)))) (return i))
+        (set i (+ i 3)))))
+  (return end))
+
+(defn ^:pub ^I32 ft-keyword [^Blob b ^Cells toks ^I32 tok]
+  (if (!= (cells-at toks tok) (ct-ident)) (return -1))
+  (let [^I32 end (+ (cells-at toks (+ tok 1)) (cells-at toks (+ tok 2)))
+        ^:mut ^I32 i (cells-at toks (+ tok 1)) ^Cells word (new-cells)]
+    (while (< i end) (do (cells-push word (name-cp b i end)) (set i (name-next b i end))))
+    (let [^I32 word-size (cells-len word)]
+      (return (kw-index-cells word 0 word-size (kwt-font-controls) 1)))))
+
+(defn ^:pub ^I32 ft-tag [^Blob b ^Cells toks ^I32 tok]
+  (if (!= (cells-at toks tok) (ct-string)) (return -1))
+  (let [^I32 start (cells-at toks (+ tok 1))
+        ^I32 end (+ start (cells-at toks (+ tok 2)))
+        ^I32 quote (blob-u8 b start) ^:mut ^I32 i (+ start 1)
+        ^:mut ^I32 n 0 ^:mut ^I32 tag 0]
+    ;; CSS string tokens may end at EOF. Only an unescaped delimiter closes
+    ;; the value; escaped newlines and a final backslash contribute no scalar.
+    (while (< i end)
+      (let [^I32 raw (blob-u8 b i) ^:mut ^I32 skip 0]
+        (if (== raw quote) (set i end)
+          (do (if (== raw 92)
+                (if (>= (+ i 1) end) (set skip 1)
+                  (if (== (cs-newline (blob-u8 b (+ i 1))) 1)
+                    (do (set skip 2)
+                        (if (and (== (blob-u8 b (+ i 1)) 13) (< (+ i 2) end))
+                          (if (== (blob-u8 b (+ i 2)) 10) (set skip 3)))))))
+              (if (> skip 0) (set i (+ i skip))
+                (let [^I32 cp (name-cp b i end)]
+                  (if (or (< cp 32) (> cp 126)) (return -1))
+                  (if (>= n 4) (return -1))
+                  (set tag (+ (* tag 256) cp)) (set n (+ n 1))
+                  (set i (name-next b i end))))))))
+    (if (!= n 4) (return -1))
+    (return tag)))
+
+(defn ^I32 ft-value-end [^Cells toks ^I32 tok ^I32 end]
+  (if (!= (cells-at toks tok) (ct-function)) (return (+ tok 3)))
+  (let [^:mut ^I32 at (+ tok 3) ^:mut ^I32 depth 1]
+    (while (< at end)
+      (let [^I32 kind (cells-at toks at)]
+        (if (or (== kind (ct-function)) (== kind (ct-lparen))) (set depth (+ depth 1)))
+        (if (== kind (ct-rparen)) (set depth (- depth 1)))
+        (set at (+ at 3))
+        (if (== depth 0) (return at))))
+    (return end)))
+
+(defn ^I32 ft-math-value [^Blob b ^Cells toks ^I32 tok ^I32 end]
+  (let [^Cells prog (new-cells) ^Cells ops (new-cells) ^Cells stack (new-cells) ^Cells ctx (new-cells)
+        ^:mut ^I32 i 0]
+    (while (< i (ctx-size)) (do (cells-push ctx 0) (set i (+ i 1))))
+    (if (!= (parse-math-range prog ops b toks tok end) 1) (return -1))
+    (if (!= (eval-math stack prog ctx) (ev-number)) (return -1))
+    (let [^I32 value (math-value stack) ^:mut ^I32 rounded 0]
+      ;; CSS Values: integer math rounds to nearest, ties toward positive
+      ;; infinity; range checks clamp at computed-value time.
+      (if (<= value 0) (return 0))
+      (set rounded (quot value (one)))
+      (if (>= (rem value (one)) (quot (one) 2)) (set rounded (+ rounded 1)))
+      (return rounded))))
+
+(defn ^I32 ft-integer-value [^Blob b ^Cells toks ^I32 tok ^I32 end]
+  (if (== (cells-at toks tok) (ct-function))
+    (let [^I32 math-stop (ft-value-end toks tok end)] (return (ft-math-value b toks tok math-stop))))
+  (if (!= (cells-at toks tok) (ct-number)) (return -1))
+  (if (>= (+ tok 3) end) (return -1))
+  (if (!= (cells-at toks (+ tok 3)) (ct-integer)) (return -1))
+  (let [^:mut ^I32 i (cells-at toks (+ tok 1))
+        ^I32 stop (+ (cells-at toks (+ tok 1)) (cells-at toks (+ tok 2)))
+        ^:mut ^I32 value 0 ^:mut ^I32 negative 0]
+    (if (< i stop) (if (== (blob-u8 b i) 45) (do (set negative 1) (set i (+ i 1)))))
+    (if (< i stop) (if (== (blob-u8 b i) 43) (set i (+ i 1))))
+    (if (>= i stop) (return -1))
+    (while (< i stop)
+      (let [^I32 c (blob-u8 b i)]
+        (if (or (< c 48) (> c 57)) (return -1))
+        ;; Alternate sets have at most 65535 members. A larger valid integer
+        ;; stays enabled for boolean lookups and outside every alternate set.
+        (if (<= value 65535) (set value (+ (* value 10) (- c 48))))
+        (if (> value 65535) (set value 65536))
+        (set i (+ i 1))))
+    (if (and (== negative 1) (> value 0)) (return -1))
+    (return value)))
+
+(defn ^:pub ^I32 ft-read [^Blob b ^Cells toks ^I32 from ^I32 to ^:mut ^Cells out]
+  (cells-drop out 0)
+  (let [^:mut ^I32 at (ft-sig toks from to)]
+    (if (>= at to) (return -1))
+    (if (== (ft-keyword b toks at) 0)
+      (do (if (< (ft-sig toks (+ at 3) to) to) (return -1)) (return 0)))
+    (while (< at to)
+      (let [^I32 tag (ft-tag b toks at) ^:mut ^I32 value 1]
+        (if (< tag 0) (return -1))
+        (set at (ft-sig toks (+ at 3) to))
+        (if (< at to)
+          (if (!= (cells-at toks at) (ct-comma))
+            (do (if (== (ft-keyword b toks at) 1) (set value 1)
+                  (if (== (ft-keyword b toks at) 2) (set value 0)
+                    (set value (ft-integer-value b toks at to))))
+                (if (< value 0) (return -1))
+                (let [^I32 stop (ft-value-end toks at to)]
+                  (set at (ft-sig toks stop to))))))
+        (cells-push out tag) (cells-push out value)
+        (if (< at to)
+          (do (if (!= (cells-at toks at) (ct-comma)) (return -1))
+              (set at (ft-sig toks (+ at 3) to))
+              (if (>= at to) (return -1))))))
+    (return (cells-len out))))

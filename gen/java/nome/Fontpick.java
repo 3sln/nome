@@ -546,6 +546,7 @@ public final class Fontpick {
         int s4 = partAfter(e3, to);
         int e4 = partEnd(toks, s4, to);
         int s5 = partAfter(e4, to);
+        int e5 = partEnd(toks, s5, to);
         if (s5 >= to) {
             return 0;
         }
@@ -556,7 +557,7 @@ public final class Fontpick {
         int from = nome.Port.cellsAt(toks, s5 + 1);
         int end = from;
         int k = s5;
-        while (k < to) {
+        while (k < e5) {
             if (nome.Port.cellsAt(toks, k) < 25) {
                 int reach = nome.Port.cellsAt(toks, k + 1) + nome.Port.cellsAt(toks, k + 2);
                 if (reach > end) {

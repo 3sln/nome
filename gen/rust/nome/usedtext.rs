@@ -427,7 +427,7 @@ pub fn us_line_break() -> i32 {
     return 135;
 }
 pub fn ut_extra_count() -> i32 {
-    return 3;
+    return 11;
 }
 pub fn ut_extra_prop(field: i32) -> i32 {
     if field == 0 {
@@ -436,7 +436,31 @@ pub fn ut_extra_prop(field: i32) -> i32 {
     if field == 1 {
         return prop_overflow_wrap();
     }
-    return prop_line_break();
+    if field == 2 {
+        return prop_line_break();
+    }
+    if field == 3 {
+        return prop_font_kerning();
+    }
+    if field == 4 {
+        return prop_font_variant_numeric();
+    }
+    if field == 5 {
+        return prop_font_variant_ligatures();
+    }
+    if field == 6 {
+        return prop_font_variant_caps();
+    }
+    if field == 7 {
+        return prop_font_variant_position();
+    }
+    if field == 8 {
+        return prop_font_feature_settings();
+    }
+    if field == 9 {
+        return prop_font_variant_east_asian();
+    }
+    return prop_font_variant_alternates();
 }
 pub fn ut_extra_field(prop: i32) -> i32 {
     if prop == prop_word_break() {
@@ -447,6 +471,30 @@ pub fn ut_extra_field(prop: i32) -> i32 {
     }
     if prop == prop_line_break() {
         return 2;
+    }
+    if prop == prop_font_kerning() {
+        return 3;
+    }
+    if prop == prop_font_variant_numeric() {
+        return 4;
+    }
+    if prop == prop_font_variant_ligatures() {
+        return 5;
+    }
+    if prop == prop_font_variant_caps() {
+        return 6;
+    }
+    if prop == prop_font_variant_position() {
+        return 7;
+    }
+    if prop == prop_font_feature_settings() {
+        return 8;
+    }
+    if prop == prop_font_variant_east_asian() {
+        return 9;
+    }
+    if prop == prop_font_variant_alternates() {
+        return 10;
     }
     return -1;
 }

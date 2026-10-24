@@ -1,0 +1,31 @@
+{
+  "source_sha256": "a704cb37814d3fd03b1575240db6204df48ffc6a9069322764bec2856d1a73c5",
+  "hosts": {
+    "go": {
+      "before_median": 1.2176540000000058,
+      "after_median": 1.2448839999999883,
+      "before_min": 1.1639600000000039,
+      "after_min": 1.1797879999999896,
+      "median_change_percent": 2.2362674454305065,
+      "paired_median_delta_seconds": 0.01330900000001467,
+      "paired_median_95_interval_seconds": [
+        -0.008194999999992625,
+        0.0296379999999985
+      ],
+      "detected_regression": false
+    },
+    "rust": {
+      "before_median": 0.6418700000000168,
+      "after_median": 0.6415049999999933,
+      "before_min": 0.6228219999999816,
+      "after_min": 0.6211570000000002,
+      "median_change_percent": -0.056865097297498224,
+      "paired_median_delta_seconds": 0.0015479999999925553,
+      "paired_median_95_interval_seconds": [
+        -0.006400000000009953,
+        0.00906200000001256
+      ],
+      "detected_regression": false
+    }
+  }
+}

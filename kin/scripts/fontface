@@ -22,7 +22,7 @@ trap 'rm -rf "$work"' EXIT
 ./kin/scripts/emit > /dev/null
 for m in fontface values grammar sheet csstokens cssparse propname props \
          selectors registry slots cssvalues mathfn trig trigtable mix convert cxtable pow lu colornames dom tags tree tokens \
-         entities cells limits cssnamespace; do
+         entities cells limits cssnamespace featuretags kwtable; do
   mkdir -p "$work/$m"
   cp "gen/go/$m/$m.go" "$work/$m/"
 done

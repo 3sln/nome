@@ -381,7 +381,11 @@ func DlGlyphSize(tape *port.Cells, at int32) int32 {
 }
 
 func DlGlyphSpace(tape *port.Cells, at int32) int32 {
-	return DlArg(tape, at, 2)
+	var space int32 = DlArg(tape, at, 2)
+	if (DlOp(tape, at) == 29) && (space <= -2) {
+		return 0
+	}
+	return space
 }
 
 func DlGlyphColour(tape *port.Cells, at int32) int32 {
@@ -390,9 +394,23 @@ func DlGlyphColour(tape *port.Cells, at int32) int32 {
 
 func DlGlyphCount(tape *port.Cells, at int32) int32 {
 	if DlOp(tape, at) == 29 {
+		var count int32 = DlArg(tape, at, 2)
+		if count <= -2 {
+			return 0 - count
+		}
 		return 1
 	}
 	return (DlLen(tape, at) - 4) / 3
+}
+
+func DlActualCount(tape *port.Cells, at int32) int32 {
+	var count int32 = DlGlyphCount(tape, at)
+	return DlArg(tape, at, 4+(count*3))
+}
+
+func DlActualAt(tape *port.Cells, at int32) int32 {
+	var count int32 = DlGlyphCount(tape, at)
+	return (at + 7) + (count * 3)
 }
 
 func DlGlyphId(tape *port.Cells, at int32, i int32) int32 {
@@ -983,6 +1001,26 @@ func DlPutTextGlyph(tape *port.Cells, font int32, size int32, colour int32, gid 
 	port.CellsPush(tape, gid)
 	port.CellsPush(tape, x)
 	port.CellsPush(tape, y)
+	port.CellsPush(tape, port.CellsLen(actual))
+	dlCopy(actual, tape)
+	return 0
+}
+
+func DlPutTextRun(tape *port.Cells, font int32, size int32, colour int32, glyphs *port.Cells, actual *port.Cells) int32 {
+	var count int32 = port.CellsLen(glyphs) / 3
+	if count <= 0 {
+		return 0
+	}
+	if count == 1 {
+		return DlPutTextGlyph(tape, font, size, colour, port.CellsAt(glyphs, 0), port.CellsAt(glyphs, 1), port.CellsAt(glyphs, 2), actual)
+	}
+	port.CellsPush(tape, 29)
+	port.CellsPush(tape, (5+(count*3))+port.CellsLen(actual))
+	port.CellsPush(tape, font)
+	port.CellsPush(tape, size)
+	port.CellsPush(tape, 0-count)
+	port.CellsPush(tape, colour)
+	dlCopy(glyphs, tape)
 	port.CellsPush(tape, port.CellsLen(actual))
 	dlCopy(actual, tape)
 	return 0

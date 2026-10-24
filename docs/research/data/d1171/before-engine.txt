@@ -1,0 +1,234 @@
+    CSS font features: tabular-nums
+      want "[[429 1024 0 0] [429 1024 512 0] [436 1024 1024 0] [436 1024 1536 0]]"
+      got  "[[440 1024 0 0] [440 1024 436 0] [447 1024 862 0] [447 1024 1373 0]]"
+    CSS font features: oldstyle-nums
+      want "[[460 1024 0 0] [460 1024 427 0] [467 1024 863 0] [467 1024 1374 0]]"
+      got  "[[440 1024 0 0] [440 1024 436 0] [447 1024 862 0] [447 1024 1373 0]]"
+    CSS font features: oldstyle-nums tabular-nums
+      want "[[450 1024 0 0] [450 1024 512 0] [457 1024 1024 0] [457 1024 1536 0]]"
+      got  "[[440 1024 0 0] [440 1024 436 0] [447 1024 862 0] [447 1024 1373 0]]"
+    CSS font features: low "tnum"
+      want "[[429 1024 0 0] [429 1024 512 0] [436 1024 1024 0] [436 1024 1536 0]]"
+      got  "[[440 1024 0 0] [440 1024 436 0] [447 1024 862 0] [447 1024 1373 0]]"
+    CSS font features: low "tnum" 0, "tnum" on
+      want "[[429 1024 0 0] [429 1024 512 0] [436 1024 1024 0] [436 1024 1536 0]]"
+      got  "[[440 1024 0 0] [440 1024 436 0] [447 1024 862 0] [447 1024 1373 0]]"
+    CSS font features: low "\74 num" on
+      want "[[429 1024 0 0] [429 1024 512 0] [436 1024 1024 0] [436 1024 1536 0]]"
+      got  "[[440 1024 0 0] [440 1024 436 0] [447 1024 862 0] [447 1024 1373 0]]"
+    CSS font features: native small caps
+      want "[[1113 1024 0 0] [1114 1024 603 0] [1115 1024 1210 0]]"
+      got  "[[28 1024 0 0] [29 1024 521 0] [30 1024 1112 0]]"
+    CSS font features: native all small caps
+      want "[[1113 1024 0 0] [1114 1024 603 0] [1115 1024 1210 0] [1113 1024 1809 0] [1114 1024 2412 0] [1115 1024 3019 0]]"
+      got  "[[2 1024 0 0] [3 1024 670 0] [4 1024 1304 0] [28 1024 1950 0] [29 1024 2471 0] [30 1024 3062 0]]"
+    CSS font features: native petite fallback
+      want "[[1113 1024 0 0] [1114 1024 603 0] [1115 1024 1210 0]]"
+      got  "[[28 1024 0 0] [29 1024 521 0] [30 1024 1112 0]]"
+    CSS font features: low raw small caps
+      want "[[1113 1024 0 0] [1114 1024 603 0] [1115 1024 1210 0] [1113 1024 1809 0] [1114 1024 2412 0] [1115 1024 3019 0]]"
+      got  "[[2 1024 0 0] [3 1024 670 0] [4 1024 1304 0] [28 1024 1950 0] [29 1024 2471 0] [30 1024 3062 0]]"
+    CSS font features: font-variant-ligatures:no-common-ligatures
+      want "[[71 1024 0 0] [74 1024 341 0]]"
+      got  "[[78 1024 0 0]]"
+    CSS font features: font-variant-ligatures:discretionary-ligatures
+      want "[[7 1024 0 0]]"
+      got  "[[84 1024 0 0] [85 1024 570 0]]"
+    CSS font features: font-variant-ligatures:historical-ligatures
+      want "[[6 1024 0 0]]"
+      got  "[[68 1024 0 0] [85 1024 570 0]]"
+    CSS font features: font-variant-ligatures:no-contextual
+      want "[[66 1024 0 0] [67 1024 570 0]]"
+      got  "[[34 1024 0 0] [67 1024 740 0]]"
+    CSS font features: font-variant-ligatures:none
+      want "[[71 1024 0 0] [74 1024 341 0]]"
+      got  "[[78 1024 0 0]]"
+    CSS font features: font-variant-ligatures:none
+      want "[[66 1024 0 0] [67 1024 570 0]]"
+      got  "[[34 1024 0 0] [67 1024 740 0]]"
+    CSS font features: font-feature-settings:"liga" off
+      want "[[71 1024 0 0] [74 1024 341 0]]"
+      got  "[[78 1024 0 0]]"
+    CSS font features: font-feature-settings:"dlig" on
+      want "[[7 1024 0 0]]"
+      got  "[[84 1024 0 0] [85 1024 570 0]]"
+    CSS font features: font-feature-settings:"calt" off
+      want "[[66 1024 0 0] [67 1024 570 0]]"
+      got  "[[34 1024 0 0] [67 1024 740 0]]"
+    CSS font features: font-feature-settings:"salt" 2
+      want "[[52 1024 0 0]]"
+      got  "[[50 1024 0 0]]"
+    CSS font features: font-kerning:none
+      want "[[34 1024 0 0] [55 1024 740 0]]"
+      got  "[[34 1024 0 0] [55 1024 676 0]]"
+    CSS font features: native sub
+      want "[[91 1024 0 0]]"
+      got  "[[19 1024 0 0]]"
+    CSS font features: native super
+      want "[[59 1024 0 0]]"
+      got  "[[19 1024 0 0]]"
+    CSS font features: synth whole mixed sub
+      want "[[19 683 0 205] [50 683 380 205]]"
+      got  "[[19 1024 0 0] [50 1024 570 0]]"
+    CSS font features: synth whole mixed super
+      want "[[19 683 0 -341] [50 683 380 -341]]"
+      got  "[[19 1024 0 0] [50 1024 570 0]]"
+    CSS font features: synth missing sub
+      want "[[50 683 0 205]]"
+      got  "[[50 1024 0 0]]"
+    CSS font features: synth small cap lowercase
+      want "[[34 768 0 0] [35 768 555 0] [36 768 1110 0]]"
+      got  "[[34 1024 0 0] [67 1024 740 0] [68 1024 1366 0]]"
+    CSS font features: synth all small caps
+      want "[[34 768 0 0] [35 768 555 0] [36 768 1110 0]]"
+      got  "[[34 1024 0 0] [35 1024 740 0] [36 1024 1480 0]]"
+    CSS font features: synth cap low does not disable fallback
+      want "[[34 768 0 0] [35 768 555 0] [36 768 1110 0]]"
+      got  "[[34 1024 0 0] [67 1024 740 0] [68 1024 1366 0]]"
+    CSS font features: numeric shorthand
+      want "[[429 1024 0 0] [429 1024 512 0] [436 1024 1024 0] [436 1024 1536 0]]"
+      got  "[[440 1024 0 0] [440 1024 436 0] [447 1024 862 0] [447 1024 1373 0]]"
+    CSS font features: caps shorthand
+      want "[[1113 1024 0 0] [1114 1024 603 0] [1115 1024 1210 0]]"
+      got  "[[28 1024 0 0] [29 1024 521 0] [30 1024 1112 0]]"
+    CSS font features: legacy font shorthand caps
+      want "[[1113 1024 0 0] [1114 1024 603 0] [1115 1024 1210 0]]"
+      got  "[[28 1024 0 0] [29 1024 521 0] [30 1024 1112 0]]"
+    CSS font features: ligatures shorthand none
+      want "[[71 1024 0 0] [74 1024 341 0]]"
+      got  "[[78 1024 0 0]]"
+    CSS font features: position shorthand
+      want "[[59 1024 0 0]]"
+      got  "[[19 1024 0 0]]"
+    CSS font features: diagonal-fractions
+      want "[[440 1024 0 0] [696 1024 436 0] [441 1024 579 0] [439 1024 1099 0]]"
+      got  "[[440 1024 0 0] [530 1024 436 0] [441 1024 774 0] [439 1024 1294 0]]"
+    CSS font features: slashed-zero
+      want "[[440 1024 0 0] [530 1024 436 0] [441 1024 774 0] [438 1024 1294 0]]"
+      got  "[[440 1024 0 0] [530 1024 436 0] [441 1024 774 0] [439 1024 1294 0]]"
+    CSS font features: all-petite-caps
+      want "[[1113 1024 0 0] [1114 1024 603 0] [1115 1024 1210 0] [1113 1024 1809 0] [1114 1024 2412 0] [1115 1024 3019 0]]"
+      got  "[[2 1024 0 0] [3 1024 670 0] [4 1024 1304 0] [28 1024 1950 0] [29 1024 2471 0] [30 1024 3062 0]]"
+    CSS font features: native invoice super
+      want "[[643 1024 0 0]]"
+      got  "[[28 1024 0 0]]"
+    CSS font features: jis78
+      want "[[56 1024 0 0]]"
+      got  "[[34 1024 0 0]]"
+    CSS font features: jis83
+      want "[[42 1024 0 0]]"
+      got  "[[34 1024 0 0]]"
+    CSS font features: jis90
+      want "[[46 1024 0 0]]"
+      got  "[[34 1024 0 0]]"
+    CSS font features: jis04
+      want "[[47 1024 0 0]]"
+      got  "[[34 1024 0 0]]"
+    CSS font features: simplified
+      want "[[35 1024 0 0]]"
+      got  "[[34 1024 0 0]]"
+    CSS font features: traditional
+      want "[[36 1024 0 0]]"
+      got  "[[34 1024 0 0]]"
+    CSS font features: full-width
+      want "[[57 1024 0 0]]"
+      got  "[[34 1024 0 0]]"
+    CSS font features: proportional-width
+      want "[[74 1024 0 0]]"
+      got  "[[34 1024 0 0]]"
+    CSS font features: ruby
+      want "[[75 1024 0 0]]"
+      got  "[[34 1024 0 0]]"
+    CSS font features: historical forms
+      want "[[50 1024 0 0]]"
+      got  "[[34 1024 0 0]]"
+    CSS font features: legacy auto
+      want "[[34 1024 0 0] [55 1024 676 0]]"
+      got  "[[34 1024 0 0] [55 1024 740 0]]"
+    CSS font features: legacy font-kerning:normal
+      want "[[34 1024 0 0] [55 1024 676 0]]"
+      got  "[[34 1024 0 0] [55 1024 740 0]]"
+    CSS font features: legacy font-kerning:none;font-feature-settings:"kern" on
+      want "[[34 1024 0 0] [55 1024 676 0]]"
+      got  "[[34 1024 0 0] [55 1024 740 0]]"
+    CSS font features: feature string continuation
+      want "[[429 1024 0 0] [429 1024 512 0] [436 1024 1024 0] [436 1024 1536 0]]"
+      got  "[[440 1024 0 0] [440 1024 436 0] [447 1024 862 0] [447 1024 1373 0]]"
+    CSS font features: synthetic caps expand sharp s
+      want "[[52 768 0 0] [53 768 512 0] [51 768 981 0] [34 768 1536 0] [52 768 2091 0] [52 768 2603 0] [38 768 3115 0]]"
+      got  "[[84 1024 0 0] [85 1024 570 0] [83 1024 911 0] [66 1024 1310 0] [96 1024 1880 0] [70 1024 2506 0]]"
+    CSS font features: native ordinal letter
+      want "[[440 1024 0 0] [643 1024 397 0]]"
+      got  "[[440 1024 0 0] [28 1024 426 0]]"
+    CSS font features: native stacked fraction
+      want "[[7 1024 0 0]]"
+      got  "[[18 1024 0 0] [16 1024 570 0] [19 1024 855 0]]"
+    CSS font features: native petite caps
+      want "[[89 1024 0 0]]"
+      got  "[[68 1024 0 0]]"
+    CSS font features: native all petite caps
+      want "[[89 1024 0 0] [89 1024 570 0]]"
+      got  "[[36 1024 0 0] [68 1024 740 0]]"
+    CSS font features: native titling caps
+      want "[[56 1024 0 0]]"
+      got  "[[36 1024 0 0]]"
+    CSS font features: native small caps unicase fallback
+      want "[[1113 1024 0 0] [29 1024 603 0]]"
+      got  "[[2 1024 0 0] [29 1024 680 0]]"
+    CSS font features: synthetic unicase fallback
+      want "[[34 768 0 0] [67 1024 555 0]]"
+      got  "[[34 1024 0 0] [67 1024 740 0]]"
+    CSS font features: caseless glyphs keep their size
+      want "[[34 768 0 0] [19 1024 555 0] [57 1024 1125 0]]"
+      got  "[[66 1024 0 0] [19 1024 570 0] [57 1024 1140 0]]"
+    CSS font features: all small caps preserve caseless size
+      want "[[34 768 0 0] [34 768 555 0] [19 1024 1110 0]]"
+      got  "[[34 1024 0 0] [66 1024 740 0] [19 1024 1310 0]]"
+    CSS font features: caps and position synthesis compose
+      want "[[34 512 0 205] [35 512 370 205] [19 683 740 205]]"
+      got  "[[34 1024 0 0] [67 1024 740 0] [19 1024 1366 0]]"
+    CSS font features: legacy class normal
+      want "[[34 1024 0 0] [55 1024 676 0]]"
+      got  "[[34 1024 0 0] [55 1024 740 0]]"
+    CSS font features: cached alternates keep distinct values
+      want "[51 52 51]"
+      got  "[50 50 50]"
+    CSS font features: changed size breaks shaping run
+      want "[71 74]"
+      got  "[78]"
+    CSS font features: face descriptor selects defaults
+      want "[429 429 436 436]"
+      got  "[440 440 447 447]"
+    CSS font features: letter spacing suppresses common ligatures
+      want "[71 74]"
+      got  "[78]"
+    CSS font features: invalid descriptor preserves previous valid setting
+      want "[429 429 436 436]"
+      got  "[440 440 447 447]"
+    CSS font features: descriptor names decode escapes
+      want "[429 429 436 436]"
+      got  "[440 440 447 447]"
+    CSS font features: variant shorthand retains low level settings
+      want "[429 429 436 436]"
+      got  "[440 440 447 447]"
+    CSS font features: inherited variants can reset on a child
+      want "[429 440]"
+      got  "[440 440]"
+    CSS font features: invalid computed feature map inherits
+      want "[429 429 436 436]"
+      got  "[440 440 447 447]"
+    CSS font features: normal property retains face defaults
+      want "[429 429 436 436]"
+      got  "[440 440 447 447]"
+    CSS font features: font shorthand resets kerning
+      want "auto"
+      got  "none"
+    CSS font features: font shorthand resets feature settings
+      want "normal"
+      got  "\"tnum\""
+    CSS font features: invalid tags preserve previous valid declaration
+      want "\"tnum\""
+      got  "\"silly\" off"
+  engine: 28 of 105 (26.7%)
+exit status 1
+Error while executing task: engine

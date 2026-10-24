@@ -1,0 +1,32 @@
+  FAIL go
+    --- PASS: TestTheBandIndexGroupsEachBoxSRowsInRowOrder (0.00s)
+    === RUN   TestTheKeyIsABoxSOwnRowsRowForRow
+    --- PASS: TestTheKeyIsABoxSOwnRowsRowForRow (0.00s)
+    === RUN   TestAReplayMovesEveryOffsetToWhereItsSegmentStarts
+        assert.go:43: a count is not an offset
+                  want 2
+                  got  0
+    --- FAIL: TestAReplayMovesEveryOffsetToWhereItsSegmentStarts (0.00s)
+    === RUN   TestABoxBrokenAfreshTaintsEveryBoxAboveIt
+    --- PASS: TestABoxBrokenAfreshTaintsEveryBoxAboveIt (0.00s)
+    === RUN   TestAMovedModelRowTaintsAboveAndBelowNotBeside
+    --- PASS: TestAMovedModelRowTaintsAboveAndBelowNotBeside (0.00s)
+    === RUN   TestCompactingKeepsWhatAReplayWrites
+    --- PASS: TestCompactingKeepsWhatAReplayWrites (0.00s)
+    FAIL
+    FAIL	nome/textcachetest	1.409s
+    === RUN   TestSourceNodeCursorsRetainFullParagraphBidiLevels
+    --- PASS: TestSourceNodeCursorsRetainFullParagraphBidiLevels (0.00s)
+    === RUN   TestLocalBoxRenumberingCannotChangeASourceContinuation
+    --- PASS: TestLocalBoxRenumberingCannotChangeASourceContinuation (0.00s)
+    === RUN   TestAnAcceptedLineConsumesDiscardedBreakWhitespaceOnce
+    --- PASS: TestAnAcceptedLineConsumesDiscardedBreakWhitespaceOnce (0.00s)
+    === RUN   TestAnEmptyCursorLeavesOrdinaryTextAndLevelsAlone
+    --- PASS: TestAnEmptyCursorLeavesOrdinaryTextAndLevelsAlone (0.00s)
+    --
+    === RUN   TestEmptyText
+    --- PASS: TestEmptyText (0.00s)
+    PASS
+    ok  	nome/wordstest	(cached)
+    FAIL
+Error while executing task: unit

@@ -1,0 +1,24 @@
+#!/usr/bin/env python3
+"""Record independent Chrome font-control observations using acceptance CDP."""
+from pathlib import Path
+import runpy,argparse,json,hashlib,tempfile,xml.etree.ElementTree as ET
+api=runpy.run_path(str(Path(__file__).with_name('acceptance')),run_name='fontfeatures_chrome_api')
+p=argparse.ArgumentParser(description=__doc__);p.add_argument('--output',type=Path,required=True);args=p.parse_args()
+api['disk_check']();root=api['CORPUS'];cases=json.loads((api['REPO']/'test/fontfeatures/cases.json').read_text())
+with tempfile.TemporaryDirectory(prefix='nome-fontfeatures-chrome-') as tmp:
+ w=Path(tmp);server=api['FixtureServer'](['fontinput/probes.html']);chrome=api['Chrome'](w,server.origin)
+ try:
+  api['run'](['node',str(Path(__file__).with_name('acceptance-chrome.mjs')),chrome.endpoint,server.origin+'/fontinput/probes.html',w/'probes.pdf',w/'math.json',w/'css.json'])
+  metrics={x['id']:x for x in json.loads((w/'css.json').read_text())};probes=[];extras=[]
+  for i,c in enumerate(cases['cases']):
+   m=metrics['case'+str(i)];assert len(m['rects'])==1,(i,m);width=m['rects'][0]['width']
+   probes.append(dict(name=c['name'],css=c['css'],text=c['text'],font=c['font'],nome_policy_advance_lu=c['advance'],chrome_width_px=width,difference_px=width-c['advance']/64,computed=m['element'],rects=m['rects']))
+  for i,(name,font,css,body,lu) in enumerate(json.loads((api['REPO']/'test/fontfeatures/extras.json').read_text())):
+   m=metrics['extra'+str(i)];assert len(m['rects'])==1;width=m['rects'][0]['width']
+   extras.append(dict(name=name,font_family=font,css=css,body=body,expected_advance_lu=lu,chrome_width_px=width,difference_px=width-lu/64,computed=m['element'],rects=m['rects']))
+  name='invoice-tabular-figures';manifest=json.loads((root/'manifest.json').read_text());doc=next(d for d in manifest['documents'] if d['id']==name);chrome.render(doc,w/'invoice.pdf')
+  tree=ET.fromstring(api['run'](['pdftotext','-bbox','-enc','UTF-8',w/'invoice.pdf','-']))
+  words=[[dict(text=x.text,**{k:float(v) for k,v in x.attrib.items()}) for x in page.iter() if x.tag.endswith('word')] for page in tree.iter() if page.tag.endswith('page')]
+  result=dict(chrome=chrome.version,document=name,document_sha256=hashlib.sha256((root/(name+'.html')).read_bytes()).hexdigest(),probes_sha256=hashlib.sha256((root/'fontinput/probes.html').read_bytes()).hexdigest(),fonts=cases['fonts'],probes=probes,extras=extras,printed_words=words)
+  args.output.write_text(json.dumps(result,indent=2)+'\n');print(chrome.version,len(probes),'probes',len(extras),'extras')
+ finally:chrome.close();server.close()

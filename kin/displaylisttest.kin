@@ -48,7 +48,7 @@
                                       dl-clip-path-at dl-clip-path-len
                                       dl-glyph-font dl-glyph-size
                                       dl-glyph-space dl-glyph-colour
-                                      dl-glyph-count dl-glyph-id dl-glyph-x
+                                      dl-actual-count dl-actual-at dl-put-text-run dl-glyph-count dl-glyph-id dl-glyph-x
                                       dl-glyph-y dl-image-id dl-image-x
                                       dl-image-y dl-image-w dl-image-h
                                       dl-edges dl-prune-empty-clips]]
@@ -628,3 +628,17 @@
     (dl-flatten-tiles tape 0 1000 p out)
     (assert-eq (dl-op out 0) (dl-fill) "the fill first, untouched")
     (assert-eq (dl-count out) 5 "then a clip, one cell, an unclip, the image")))
+
+(deftest test-expanded-cluster-keeps-one-logical-span
+  (let [^Cells tape (new-cells) ^Cells glyphs (new-cells) ^Cells actual (new-cells)]
+    (cells-push glyphs 54) (cells-push glyphs 100) (cells-push glyphs 200)
+    (cells-push glyphs 54) (cells-push glyphs 600) (cells-push glyphs 200)
+    (cells-push actual 223)
+    (dl-put-text-run tape 2 768 0 glyphs actual)
+    (assert-eq (dl-glyph-count tape 0) 2 "both painted S glyphs")
+    (assert-eq (dl-glyph-space tape 0) 0 "sRGB")
+    (assert-eq (dl-glyph-x tape 0 1) 600 "second glyph retains its position")
+    (assert-eq (dl-actual-count tape 0) 1 "one logical character")
+    (let [^I32 source-at (dl-actual-at tape 0)]
+      (assert-eq (cells-at tape source-at) 223 "original sharp s"))
+    (assert-eq (dl-next tape 0) (cells-len tape) "counted record is walkable")))

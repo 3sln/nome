@@ -537,7 +537,7 @@
         ^I32 e3 (part-end toks s3 to)
         ^I32 s4 (part-after e3 to)
         ^I32 e4 (part-end toks s4 to)
-        ^I32 s5 (part-after e4 to)]
+        ^I32 s5 (part-after e4 to) ^I32 e5 (part-end toks s5 to)]
     (if (>= s5 to)
       (return 0))
     (comment "THE END IS THE FURTHEST ANY REAL TOKEN REACHES, not the last")
@@ -547,7 +547,7 @@
     (let [^I32 from (cells-at toks (+ s5 1))
           ^:mut ^I32 end from
           ^:mut ^I32 k s5]
-      (while (< k to)
+      (while (< k e5)
         (do (if (< (cells-at toks k) 25)
               (let [^I32 reach (+ (cells-at toks (+ k 1)) (cells-at toks (+ k 2)))]
                 (if (> reach end)

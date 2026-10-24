@@ -7,6 +7,7 @@ use crate::nome::cmap::*;
 use crate::nome::csstokens::*;
 use crate::nome::display::*;
 use crate::nome::dom::*;
+use crate::nome::fontfeatures::*;
 use crate::nome::fontmatch::*;
 use crate::nome::fontpick::*;
 use crate::nome::linebox::*;
@@ -143,12 +144,19 @@ pub fn tf_face_set(faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells
     let work: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let got: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let r: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let feature_rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut feature_count: i32 = 0;
     let mut j: i32 = 0;
     while j < nf {
         let at: i32 = crate::port::cells_at(fspan, j * 2);
         let span: i32 = crate::port::cells_at(fspan, (j * 2) + 1);
         crate::port::cells_drop(toks, 0);
         css_tokenize_range(toks, fdesc, at, at + span);
+        let mut added: i32 = ff_face_collect(fdesc, toks, j, feature_rows);
+        if added == 0 {
+            added = ff_face_legacy((faces)[(j) as usize], j, feature_rows);
+        }
+        feature_count += added;
         fp_describe(fdesc, toks, ff, fnm, ftx, work, got);
         let nr: i32 = fp_range_of(fdesc, toks, r);
         let first: i32 = ur_count(ranges);
@@ -167,6 +175,7 @@ pub fn tf_face_set(faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells
         crate::port::cells_set(memo, at, units_per_em((faces)[(f) as usize]));
         f += 1;
     }
+    ff_face_finish(memo, feature_rows, feature_count);
     return nf;
 }
 pub fn tf_font_tokens(t: &[u8], rows: &mut crate::port::Cells, el: i32, mut toks: &mut crate::port::Cells) -> i32 {

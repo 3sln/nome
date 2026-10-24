@@ -173,6 +173,63 @@ func shFindFeature(b []byte, tbl int32, ls int32, tag int32) int32 {
 	return found
 }
 
+func ShFeatureMarker() int32 {
+	return -1171001
+}
+
+func ShFeatureValue(want *port.Cells, tag int32) int32 {
+	var n int32 = port.CellsLen(want)
+	var i int32 = 0
+	var value int32 = 0
+	if n > 0 {
+		if port.CellsAt(want, 0) == ShFeatureMarker() {
+			i = 1
+			for (i + 1) < n {
+				if port.CellsAt(want, i) == tag {
+					value = port.CellsAt(want, i+1)
+				}
+				i += 2
+			}
+			return value
+		}
+	}
+	for i < n {
+		if port.CellsAt(want, i) == tag {
+			value = 1
+		}
+		i += 1
+	}
+	return value
+}
+
+func shFeatureMask(mask int32, value int32) int32 {
+	if value > 1 {
+		if value > 65536 {
+			return mask + (512 * 65536)
+		}
+		return mask + (512 * value)
+	}
+	return mask
+}
+
+func shFeatureSelection(mask int32) int32 {
+	if mask >= 512 {
+		return mask / 512
+	}
+	return 1
+}
+
+func ShSynthesisSize(size int32, code int32) int32 {
+	var out int32 = size
+	if (code % 2) == 1 {
+		out = lu.LuScale(out, 3, 4)
+	}
+	if code >= 2 {
+		out = lu.LuScale(out, 2, 3)
+	}
+	return out
+}
+
 func shAddStaged(b []byte, tbl int32, ls int32, tag int32, stage int32, mask int32, out *port.Cells) int32 {
 	// One feature's lookups, at one stage and with one mask. A lookup
 	// two features name at the same stage gets BOTH masks, which is how
@@ -202,9 +259,16 @@ func shAddStaged(b []byte, tbl int32, ls int32, tag int32, stage int32, mask int
 		}
 		if seen >= 0 {
 			var had int32 = port.CellsAt(out, (seen*3)+2)
+			var bits int32 = had % 512
+			var value int32 = shFeatureSelection(had)
+			var incoming int32 = shFeatureSelection(mask)
 			if ShMaskMatch(had, mask) == 0 {
-				port.CellsSet(out, (seen*3)+2, had+mask)
+				bits += mask % 512
 			}
+			if incoming > value {
+				value = incoming
+			}
+			port.CellsSet(out, (seen*3)+2, shFeatureMask(bits, value))
 		} else {
 			port.CellsPush(out, stage)
 			port.CellsPush(out, lk)
@@ -806,20 +870,40 @@ func shLangsys(b []byte, scriptOff int32, lang int32) int32 {
 	return scriptOff + d
 }
 
-func shWanted(want *port.Cells, tag int32) int32 {
-	var n int32 = port.CellsLen(want)
-	var i int32 = 0
-	var yes int32 = 0
-	for i < n {
-		if port.CellsAt(want, i) == tag {
-			yes = 1
-		}
-		i += 1
+func ShFeatureSupported(b []byte, script int32, lang int32, tag int32) int32 {
+	var tbl int32 = ShTable(b, ShTagGsub())
+	if tbl < 0 {
+		return 0
 	}
-	return yes
+	var st int32 = shScriptTable(b, tbl, script)
+	if st < 0 {
+		return 0
+	}
+	var ls int32 = shLangsys(b, st, lang)
+	if ls < 0 {
+		return 0
+	}
+	if shFindFeature(b, tbl, ls, tag) >= 0 {
+		return 1
+	}
+	var req int32 = port.BlobU16(b, ls+2)
+	var fl int32 = tbl + port.BlobU16(b, tbl+6)
+	if req != 65535 {
+		if shU32(b, (fl+2)+(req*6)) == tag {
+			return 1
+		}
+	}
+	return 0
 }
 
-func shPushOnce(out *port.Cells, v int32) int32 {
+func shWanted(want *port.Cells, tag int32) int32 {
+	if ShFeatureValue(want, tag) > 0 {
+		return 1
+	}
+	return 0
+}
+
+func shPushOnce(out *port.Cells, v int32, value int32) int32 {
 	// A lookup may be named by more than one feature and must still run
 	// once. The list is small, so the test is linear.
 	//
@@ -830,6 +914,10 @@ func shPushOnce(out *port.Cells, v int32) int32 {
 	var seen int32 = 0
 	for i < n {
 		if port.CellsAt(out, (i*3)+1) == v {
+			var oldMask int32 = port.CellsAt(out, (i*3)+2)
+			if value > shFeatureSelection(oldMask) {
+				port.CellsSet(out, (i*3)+2, shFeatureMask(oldMask%512, value))
+			}
 			seen = 1
 		}
 		i += 1
@@ -837,7 +925,7 @@ func shPushOnce(out *port.Cells, v int32) int32 {
 	if seen == 0 {
 		port.CellsPush(out, 0)
 		port.CellsPush(out, v)
-		port.CellsPush(out, 1)
+		port.CellsPush(out, shFeatureMask(1, value))
 	}
 	return 0
 }
@@ -850,17 +938,21 @@ func shAddFeature(b []byte, tbl int32, index int32, want *port.Cells, out *port.
 	var fl int32 = tbl + port.BlobU16(b, tbl+6)
 	var rec int32 = (fl + 2) + (index * 6)
 	var tag int32 = shU32(b, rec)
-	if always == 0 {
-		if shWanted(want, tag) == 0 {
-			return 0
+	var value int32 = ShFeatureValue(want, tag)
+	if always == 1 {
+		if value < 1 {
+			value = 1
 		}
+	}
+	if value < 1 {
+		return 0
 	}
 	var ft int32 = fl + port.BlobU16(b, rec+4)
 	var n int32 = port.BlobU16(b, ft+2)
 	var i int32 = 0
 	for i < n {
 		var lk int32 = port.BlobU16(b, (ft+4)+(i*2))
-		shPushOnce(out, lk)
+		shPushOnce(out, lk, value)
 		i += 1
 	}
 	return 0
@@ -923,7 +1015,27 @@ func shAddCommon(b []byte, tbl int32, ls int32, tag int32, stage int32, want *po
 	// features are the shaper's own and go in whatever the caller
 	// wants; `kern` and its relatives are the caller's to turn off.
 	if shWanted(want, tag) == 1 {
-		shAddStaged(b, tbl, ls, tag, stage, ShMaskGlobal(), out)
+		shAddStaged(b, tbl, ls, tag, stage, shFeatureMask(ShMaskGlobal(), ShFeatureValue(want, tag)), out)
+	}
+	return 0
+}
+
+func shAddForced(b []byte, tbl int32, ls int32, tag int32, stage int32, mask int32, want *port.Cells, out *port.Cells) int32 {
+	var value int32 = 1
+	var n int32 = port.CellsLen(want)
+	if n > 0 {
+		if port.CellsAt(want, 0) == ShFeatureMarker() {
+			var i int32 = 1
+			for (i + 1) < n {
+				if port.CellsAt(want, i) == tag {
+					value = port.CellsAt(want, i+1)
+				}
+				i += 2
+			}
+		}
+	}
+	if value > 0 {
+		shAddStaged(b, tbl, ls, tag, stage, shFeatureMask(mask, value), out)
 	}
 	return 0
 }
@@ -960,23 +1072,23 @@ func ShPlanArabic(b []byte, tbl int32, lang int32, want *port.Cells, out *port.C
 	if req != 65535 {
 		shAddFeature(b, tbl, req, want, out, 1)
 	}
-	shAddStaged(b, tbl, ls, 1920365166, 0, ShMaskGlobal(), out)
-	shAddStaged(b, tbl, ls, 1920232545, 1, ShMaskGlobal(), out)
-	shAddStaged(b, tbl, ls, 1920232557, 1, ShMaskGlobal(), out)
-	shAddStaged(b, tbl, ls, 1937007464, 1, ShMaskGlobal(), out)
-	shAddStaged(b, tbl, ls, 1667460464, 2, ShMaskGlobal(), out)
-	shAddStaged(b, tbl, ls, 1819239276, 2, ShMaskGlobal(), out)
-	shAddStaged(b, tbl, ls, 1769172844, 3, shMaskForAction(0), out)
-	shAddStaged(b, tbl, ls, 1718185569, 4, shMaskForAction(1), out)
-	shAddStaged(b, tbl, ls, 1718185522, 5, shMaskForAction(2), out)
-	shAddStaged(b, tbl, ls, 1718185523, 6, shMaskForAction(3), out)
-	shAddStaged(b, tbl, ls, 1835361385, 7, shMaskForAction(4), out)
-	shAddStaged(b, tbl, ls, 1835361330, 8, shMaskForAction(5), out)
-	shAddStaged(b, tbl, ls, 1768843636, 9, shMaskForAction(6), out)
-	shAddStaged(b, tbl, ls, 1919707495, 10, ShMaskGlobal(), out)
-	shAddStaged(b, tbl, ls, 1919118452, 11, ShMaskGlobal(), out)
-	shAddStaged(b, tbl, ls, 1667329140, 11, ShMaskGlobal(), out)
-	shAddStaged(b, tbl, ls, 1836279156, 12, ShMaskGlobal(), out)
+	shAddForced(b, tbl, ls, 1920365166, 0, ShMaskGlobal(), want, out)
+	shAddForced(b, tbl, ls, 1920232545, 1, ShMaskGlobal(), want, out)
+	shAddForced(b, tbl, ls, 1920232557, 1, ShMaskGlobal(), want, out)
+	shAddForced(b, tbl, ls, 1937007464, 1, ShMaskGlobal(), want, out)
+	shAddForced(b, tbl, ls, 1667460464, 2, ShMaskGlobal(), want, out)
+	shAddForced(b, tbl, ls, 1819239276, 2, ShMaskGlobal(), want, out)
+	shAddForced(b, tbl, ls, 1769172844, 3, shMaskForAction(0), want, out)
+	shAddForced(b, tbl, ls, 1718185569, 4, shMaskForAction(1), want, out)
+	shAddForced(b, tbl, ls, 1718185522, 5, shMaskForAction(2), want, out)
+	shAddForced(b, tbl, ls, 1718185523, 6, shMaskForAction(3), want, out)
+	shAddForced(b, tbl, ls, 1835361385, 7, shMaskForAction(4), want, out)
+	shAddForced(b, tbl, ls, 1835361330, 8, shMaskForAction(5), want, out)
+	shAddForced(b, tbl, ls, 1768843636, 9, shMaskForAction(6), want, out)
+	shAddForced(b, tbl, ls, 1919707495, 10, ShMaskGlobal(), want, out)
+	shAddForced(b, tbl, ls, 1919118452, 11, ShMaskGlobal(), want, out)
+	shAddForced(b, tbl, ls, 1667329140, 11, ShMaskGlobal(), want, out)
+	shAddForced(b, tbl, ls, 1836279156, 12, ShMaskGlobal(), want, out)
 	shAddCommon(b, tbl, ls, 1633842797, 12, want, out)
 	shAddCommon(b, tbl, ls, 1651275629, 12, want, out)
 	shAddCommon(b, tbl, ls, 1835102827, 12, want, out)
@@ -987,6 +1099,19 @@ func ShPlanArabic(b []byte, tbl int32, lang int32, want *port.Cells, out *port.C
 	shAddCommon(b, tbl, ls, 1801810542, 12, want, out)
 	shAddCommon(b, tbl, ls, 1818847073, 12, want, out)
 	shAddCommon(b, tbl, ls, 1684826471, 12, want, out)
+	var n int32 = port.CellsLen(want)
+	if n > 0 {
+		if port.CellsAt(want, 0) == ShFeatureMarker() {
+			var i int32 = 1
+			for (i + 1) < n {
+				var tag int32 = port.CellsAt(want, i)
+				if (tag != 1684826471) && ((tag != 1818847073) && ((tag != 1801810542) && ((tag != 1684632436) && ((tag != 1668641395) && ((tag != 1668049255) && ((tag != 1835756907) && ((tag != 1835102827) && ((tag != 1651275629) && ((tag != 1633842797) && ((tag != 1836279156) && ((tag != 1667329140) && ((tag != 1919118452) && ((tag != 1919707495) && ((tag != 1768843636) && ((tag != 1835361330) && ((tag != 1835361385) && ((tag != 1718185523) && ((tag != 1718185522) && ((tag != 1718185569) && ((tag != 1769172844) && ((tag != 1819239276) && ((tag != 1667460464) && ((tag != 1937007464) && ((tag != 1920232557) && ((tag != 1920232545) && (tag != 1920365166)))))))))))))))))))))))))) {
+					shAddCommon(b, tbl, ls, tag, 12, want, out)
+				}
+				i += 2
+			}
+		}
+	}
 	shSortPlan(out)
 	return 0
 }
@@ -2065,7 +2190,7 @@ func shSingleSubst(b []byte, st int32, buf *port.Cells, at int32) int32 {
 	return 1
 }
 
-func shAlternateSubst(b []byte, st int32, buf *port.Cells, at int32) int32 {
+func shAlternateSubst(b []byte, st int32, buf *port.Cells, at int32, selection int32) int32 {
 	// One glyph for one of SEVERAL, and the shaper picks the first.
 	// Which one it should pick is the feature's business -- HarfBuzz
 	// takes the feature's VALUE as a one-based index -- and a feature
@@ -2076,10 +2201,13 @@ func shAlternateSubst(b []byte, st int32, buf *port.Cells, at int32) int32 {
 		return 0
 	}
 	var setOff int32 = st + port.BlobU16(b, (st+6)+(ci*2))
-	if port.BlobU16(b, setOff) == 0 {
+	if selection < 1 {
 		return 0
 	}
-	port.CellsSet(buf, at*12, port.BlobU16(b, setOff+2))
+	if selection > port.BlobU16(b, setOff) {
+		return 0
+	}
+	port.CellsSet(buf, at*12, port.BlobU16(b, setOff+(selection*2)))
 	return 1
 }
 
@@ -2139,7 +2267,7 @@ func shMultipleSubst(b []byte, st int32, buf *port.Cells, at int32) int32 {
 	return count
 }
 
-func shChain1(b []byte, tbl int32, st int32, buf *port.Cells, at int32) int32 {
+func shChain1(b []byte, tbl int32, st int32, buf *port.Cells, at int32, selection int32) int32 {
 	// ChainContext format 1: the rules are lists of GLYPHS rather than
 	// coverage tables, grouped by the glyph they start at. Verbose, and
 	// what a compiler emits when the rule mentions a handful of glyphs
@@ -2202,7 +2330,7 @@ func shChain1(b []byte, tbl int32, st int32, buf *port.Cells, at int32) int32 {
 					var rec int32 = (recOff + 2) + (q * 4)
 					var seq int32 = port.BlobU16(b, rec)
 					var which int32 = port.BlobU16(b, rec+2)
-					shApplyAt(b, tbl, which, buf, at+seq)
+					shApplyAt(b, tbl, which, buf, at+seq, selection)
 					q += 1
 				}
 				took = input + (ShBufferLen(buf) - before)
@@ -2213,7 +2341,7 @@ func shChain1(b []byte, tbl int32, st int32, buf *port.Cells, at int32) int32 {
 	return took
 }
 
-func shContext3(b []byte, tbl int32, st int32, buf *port.Cells, at int32) int32 {
+func shContext3(b []byte, tbl int32, st int32, buf *port.Cells, at int32, selection int32) int32 {
 	// PLAIN context, format 3 -- chaining without the backtrack and the
 	// lookahead. It is what chaining replaced, no compiler emits it any
 	// more, and a reader that handles only the chaining kind works
@@ -2244,13 +2372,13 @@ func shContext3(b []byte, tbl int32, st int32, buf *port.Cells, at int32) int32 
 		var rec int32 = recOff + (r * 4)
 		var seq int32 = port.BlobU16(b, rec)
 		var which int32 = port.BlobU16(b, rec+2)
-		shApplyAt(b, tbl, which, buf, at+seq)
+		shApplyAt(b, tbl, which, buf, at+seq, selection)
 		r += 1
 	}
 	return input + (ShBufferLen(buf) - before)
 }
 
-func shChain3(b []byte, tbl int32, st int32, buf *port.Cells, at int32) int32 {
+func shChain3(b []byte, tbl int32, st int32, buf *port.Cells, at int32, selection int32) int32 {
 	// ChainContextSubst, type 6 format 3: three lists of coverage
 	// tables -- what must precede, what is matched, what must follow --
 	// and then a list of OTHER LOOKUPS to run at named positions inside
@@ -2305,13 +2433,13 @@ func shChain3(b []byte, tbl int32, st int32, buf *port.Cells, at int32) int32 {
 		var rec int32 = (recOff + 2) + (r * 4)
 		var seq int32 = port.BlobU16(b, rec)
 		var which int32 = port.BlobU16(b, rec+2)
-		shApplyAt(b, tbl, which, buf, at+seq)
+		shApplyAt(b, tbl, which, buf, at+seq, selection)
 		r += 1
 	}
 	return input + (ShBufferLen(buf) - before)
 }
 
-func shApplyAt(b []byte, tbl int32, idx int32, buf *port.Cells, at int32) int32 {
+func shApplyAt(b []byte, tbl int32, idx int32, buf *port.Cells, at int32, selection int32) int32 {
 	// One lookup at one position. Answers how many glyphs of the buffer
 	// it consumed, or 0 if it did not apply -- and the caller advances
 	// by at least one either way.
@@ -2339,22 +2467,22 @@ func shApplyAt(b []byte, tbl int32, idx int32, buf *port.Cells, at int32) int32 
 				took = shMultipleSubst(b, st, buf, at)
 			}
 			if ty == 3 {
-				took = shAlternateSubst(b, st, buf, at)
+				took = shAlternateSubst(b, st, buf, at, selection)
 			}
 			if ty == 4 {
 				took = shLigature(b, flags, st, buf, at)
 			}
 			if ty == 5 {
 				if port.BlobU16(b, st) == 3 {
-					took = shContext3(b, tbl, st, buf, at)
+					took = shContext3(b, tbl, st, buf, at, selection)
 				}
 			}
 			if ty == 6 {
 				if port.BlobU16(b, st) == 1 {
-					took = shChain1(b, tbl, st, buf, at)
+					took = shChain1(b, tbl, st, buf, at, selection)
 				}
 				if port.BlobU16(b, st) == 3 {
-					took = shChain3(b, tbl, st, buf, at)
+					took = shChain3(b, tbl, st, buf, at, selection)
 				}
 			}
 		}
@@ -2381,7 +2509,7 @@ func ShApply(b []byte, tbl int32, plan *port.Cells, buf *port.Cells) int32 {
 			for at < ShBufferLen(buf) {
 				var took int32 = 0
 				if ShMaskMatch(mask, ShMaskAt(buf, at)) == 1 {
-					took = shApplyAt(b, tbl, idx, buf, at)
+					took = shApplyAt(b, tbl, idx, buf, at, shFeatureSelection(mask))
 				}
 				if took > 0 {
 					at += took
@@ -3696,6 +3824,197 @@ func shNativeIndex(norm *port.Cells, n int32, i int32, flip int32) int32 {
 	return found
 }
 
+func shGposKernCount(b []byte, script int32, lang int32) int32 {
+	var tbl int32 = ShTable(b, ShTagGpos())
+	if tbl < 0 {
+		return 0
+	}
+	var st int32 = shScriptTable(b, tbl, script)
+	if st < 0 {
+		return 0
+	}
+	var ls int32 = shLangsys(b, st, lang)
+	if ls < 0 {
+		return 0
+	}
+	var index int32 = shFindFeature(b, tbl, ls, 1801810542)
+	var fl int32 = tbl + port.BlobU16(b, tbl+6)
+	var req int32 = port.BlobU16(b, ls+2)
+	if req != 65535 {
+		if shU32(b, (fl+2)+(req*6)) == 1801810542 {
+			index = req
+		}
+	}
+	if index >= 0 {
+		var feature int32 = fl + port.BlobU16(b, (fl+6)+(index*6))
+		return port.BlobU16(b, feature+2)
+	}
+	return 0
+}
+
+func shLegacyPair0(b []byte, data int32, end int32, left int32, right int32) int32 {
+	if data > (end - 8) {
+		return 0
+	}
+	var n int32 = port.BlobU16(b, data)
+	var lo int32 = 0
+	var hi int32 = n
+	if n > (((end - data) - 8) / 6) {
+		return 0
+	}
+	for lo < hi {
+		var mid int32 = lo + ((hi - lo) / 2)
+		var row int32 = (data + 8) + (mid * 6)
+		var a int32 = port.BlobU16(b, row)
+		var c int32 = port.BlobU16(b, row+2)
+		if (a == left) && (c == right) {
+			return shS16(b, row+4)
+		}
+		if (a < left) || ((a == left) && (c < right)) {
+			lo = mid + 1
+		} else {
+			hi = mid
+		}
+	}
+	return 0
+}
+
+func shLegacyClass(b []byte, at int32, end int32, glyph int32) int32 {
+	if (at < 0) || (at > (end - 4)) {
+		return 0
+	}
+	var first int32 = port.BlobU16(b, at)
+	var count int32 = port.BlobU16(b, at+2)
+	if (glyph < first) || ((glyph - first) >= count) {
+		return 0
+	}
+	var row int32 = (at + 4) + ((glyph - first) * 2)
+	if row > (end - 2) {
+		return 0
+	}
+	return port.BlobU16(b, row)
+}
+
+func shLegacyPair2(b []byte, start int32, data int32, end int32, left int32, right int32) int32 {
+	if data > (end - 8) {
+		return 0
+	}
+	var lc int32 = start + port.BlobU16(b, data+2)
+	var rc int32 = start + port.BlobU16(b, data+4)
+	var array int32 = start + port.BlobU16(b, data+6)
+	var row int32 = shLegacyClass(b, lc, end, left)
+	var col int32 = shLegacyClass(b, rc, end, right)
+	var at int32 = (start + row) + col
+	if (at < array) || (at > (end - 2)) {
+		return 0
+	}
+	return shS16(b, at)
+}
+
+func ShLegacyValue(b []byte, kern int32, left int32, right int32) int32 {
+	var bytes int32 = port.BlobLen(b)
+	var at int32 = kern + 4
+	var i int32 = 0
+	var total int32 = 0
+	if (kern < 0) || (kern > (bytes - 4)) {
+		return 0
+	}
+	if port.BlobU16(b, kern) != 0 {
+		return 0
+	}
+	var count int32 = port.BlobU16(b, kern+2)
+	for i < count {
+		if at > (bytes - 6) {
+			return total
+		}
+		var length int32 = port.BlobU16(b, at+2)
+		var cover int32 = port.BlobU16(b, at+4)
+		var value int32 = 0
+		if (length < 6) || (length > (bytes - at)) {
+			return total
+		}
+		var data int32 = at + 6
+		var end int32 = at + length
+		var format int32 = cover / 256
+		if ((cover % 2) == 1) && (((cover / 2) % 4) == 0) {
+			if format == 0 {
+				value = shLegacyPair0(b, data, end, left, right)
+			}
+			if format == 2 {
+				value = shLegacyPair2(b, at, data, end, left, right)
+			}
+			if ((cover / 8) % 2) == 1 {
+				total = value
+			} else {
+				total += value
+			}
+		}
+		at = end
+		i += 1
+	}
+	return total
+}
+
+func shApplyLegacy(b []byte, script int32, lang int32, want *port.Cells, buf *port.Cells, rtl int32) int32 {
+	if port.CellsLen(want) == 0 {
+		return 0
+	}
+	if port.CellsAt(want, 0) != ShFeatureMarker() {
+		return 0
+	}
+	if ShFeatureValue(want, 1801810542) <= 0 {
+		return 0
+	}
+	var kern int32 = ShTable(b, 1801810542)
+	var n int32 = ShBufferLen(buf)
+	var i int32 = 0
+	if kern < 0 {
+		return 0
+	}
+	if shGposKernCount(b, script, lang) > 0 {
+		return 0
+	}
+	for i < (n - 1) {
+		var next int32 = shNextUnskipped(b, buf, 8, i)
+		if next < 0 {
+			return 0
+		}
+		if ShSkipped(b, 8, ShGlyphAt(buf, i)) == 0 {
+			var a int32 = ShGlyphAt(buf, i)
+			var c int32 = ShGlyphAt(buf, next)
+			var value int32 = 0
+			if rtl == 0 {
+				value = ShLegacyValue(b, kern, a, c)
+			} else {
+				value = ShLegacyValue(b, kern, c, a)
+			}
+			if value != 0 {
+				var first int32 = value / 2
+				var ai int32 = ShAdvanceAt(buf, i)
+				var aj int32 = ShAdvanceAt(buf, next)
+				if (value < 0) && ((value % 2) != 0) {
+					first -= 1
+				}
+				var second int32 = value - first
+				if rtl == 0 {
+					var dx int32 = ShXOffsetAt(buf, next)
+					ShSetAdvance(buf, i, ai+first)
+					ShSetAdvance(buf, next, aj+second)
+					port.CellsSet(buf, (next*12)+4, dx+second)
+				} else {
+					var dx int32 = ShXOffsetAt(buf, i)
+					ShSetAdvance(buf, i, ai+second)
+					ShSetAdvance(buf, next, aj+first)
+					port.CellsSet(buf, (i*12)+4, dx+second)
+				}
+				shMarkUnsafe(buf, i, next+1)
+			}
+		}
+		i = next
+	}
+	return 0
+}
+
 func shShapeNative(b []byte, cps *port.Cells, script int32, lang int32, want *port.Cells, buf *port.Cells, norm *port.Cells, work *port.Cells, plan *port.Cells, rtl int32, flip int32, pd *port.Cells, f int32) int32 {
 	ShNormalize(b, cps, norm, work)
 	port.CellsDrop(buf, 0)
@@ -3752,6 +4071,7 @@ func shShapeNative(b []byte, cps *port.Cells, script int32, lang int32, want *po
 		shSetRow(buf, gi, g, cl, h, metrics.Advance(b, g), 0, 0)
 		gi += 1
 	}
+	shApplyLegacy(b, script, lang, want, buf, rtl)
 	var gpos int32 = ShTable(b, ShTagGpos())
 	ShPlan(b, gpos, script, lang, want, plan)
 	ShPositionX(b, plan, buf, rtl, pd, f)
@@ -4319,6 +4639,13 @@ func ShCutFree(b []byte, script int32, lang int32, want *port.Cells, g int32) in
 	// the section's rules -- else 0. A joining script's plan and masks
 	// are another shaper (`sh-plan-arabic`), and a glyph the font does
 	// not have is no cut at all: 0 for both.
+	if port.CellsLen(want) > 0 {
+		if port.CellsAt(want, 0) == ShFeatureMarker() {
+			if ShTable(b, 1801810542) >= 0 {
+				return 0
+			}
+		}
+	}
 	if g <= 0 {
 		return 0
 	}

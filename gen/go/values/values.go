@@ -6,9 +6,11 @@ package values
 import (
 	"nome/csstokens"
 	"nome/cssvalues"
+	"nome/featuretags"
 	"nome/grammar"
 	"nome/port"
 	"nome/propname"
+	"nome/props"
 	"nome/sheet"
 )
 
@@ -2111,6 +2113,12 @@ func CheckValue(work *port.Cells, accs *port.Cells, vals *port.Cells, flags *por
 		if WideKeyword(b, toks, ValueStart(vals, 0)) == 1 {
 			return VrValid()
 		}
+	}
+	if row == props.PropFontFeatureSettings() {
+		if featuretags.FtRead(b, toks, from, to, work) >= 0 {
+			return VrValid()
+		}
+		return VrInvalid()
 	}
 	var entry int32 = grammar.PropGrammar[row]
 	if entry < 0 {

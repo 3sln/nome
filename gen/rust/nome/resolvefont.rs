@@ -2,7 +2,10 @@
 // source: nome.resolvefont
 
 use crate::nome::cascadeloop::*;
+use crate::nome::featuretags::*;
 use crate::nome::fontface::*;
+use crate::nome::propname::*;
+use crate::nome::props::*;
 use crate::nome::resolveplan::*;
 use crate::nome::sheet::*;
 
@@ -29,6 +32,38 @@ pub(crate) fn rp_decl(src: &[u8], toks: &mut crate::port::Cells, rules: &mut cra
         let cut: &mut Vec<u8> = &mut Vec::<u8>::new();
         rp_copy(cut, &(raw)[..], at, ((raw).len() as i32) - at);
         rp_trim(&(cut)[..], out);
+    }
+    return 0;
+}
+pub(crate) fn rp_font_features(src: &[u8], toks: &mut crate::port::Cells, rules: &mut crate::port::Cells, decls: &mut crate::port::Cells, rule: i32, mut descr: &mut Vec<u8>) -> i32 {
+    let mut d: i32 = rule_at(rules, rule, rf_first_decl());
+    let mut last: i32 = -1;
+    let mut active: i32 = 0;
+    let pairs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    while d >= 0 {
+        let name: i32 = decl_at(decls, d, df_name());
+        if (name >= 0) && (decl_at(decls, d, df_important()) == 0) {
+            if property_of(src, toks, name) == prop_font_feature_settings() {
+                let from: i32 = decl_at(decls, d, df_value());
+                let to: i32 = decl_at(decls, d, df_value_end());
+                let n: i32 = ft_read(src, toks, from, to, pairs);
+                if n >= 0 {
+                    last = d;
+                    active = n;
+                }
+            }
+        }
+        d = decl_at(decls, d, df_next());
+    }
+    if (last >= 0) && (active > 0) {
+        let raw: &mut Vec<u8> = &mut Vec::<u8>::new();
+        let cut: &mut Vec<u8> = &mut Vec::<u8>::new();
+        let from: i32 = decl_at(decls, last, df_value());
+        let to: i32 = decl_at(decls, last, df_value_end());
+        let at: i32 = cw_text_of(raw, toks, src, from, to);
+        rp_copy(cut, &(raw)[..], at, ((raw).len() as i32) - at);
+        crate::port::bytes_push(descr, 59);
+        rp_trim(&(cut)[..], descr);
     }
     return 0;
 }
@@ -65,6 +100,7 @@ pub fn rf_fonts(src: &[u8], toks: &mut crate::port::Cells, rules: &mut crate::po
                             rp_decl(src, toks, rules, decls, r, which, descr);
                             i += 1;
                         }
+                        rp_font_features(src, toks, rules, decls, r, descr);
                         let fa: i32 = (text).len() as i32;
                         rp_copy(text, &(family)[..], 0, (family).len() as i32);
                         let da: i32 = (text).len() as i32;

@@ -1,0 +1,262 @@
+;; CSS font controls itemize production shaping without changing source text,
+;; line metrics, font matching, or the default paragraph/word-cache path.
+(ns nome.cssshape
+  (:require [nome.lang :refer [I32 Blob Blobs Cells new-cells blobs-at]]
+            [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop]]
+            [nome.fontfeatures :refer [ff-style ff-word ff-copy ff-set ff-low ff-supported ff-style-active ff-face-active ff-canonical]]
+            [nome.usedtext :refer [ut-from ut-to ut-primary-lang]]
+            [nome.kwtable :refer [kwt-special-casing]]
+            [nome.para :refer [pa-owner-el pa-level-run-end pa-script-run-end]]
+            [nome.shape :refer [sh-synthesis-size sh-tag-dflt-lang sh-buffer-len sh-cluster-at sh-glyph-at sh-mask-at sh-shape-logical-x]]
+            [nome.wordcache :refer [wc-shape-append-x wc-cut-space]]
+            [nome.textfaces :refer [tf-upem]]
+            [nome.script :refer [sc-tag-dflt sc-ot-tag]]
+            [nome.graphemes :refer [gr-break-between]]
+            [nome.bidi :refer [bd-mirror-brackets]]
+            [nome.casemap :refer [cm-map cm-upper cm-lower cm-transform]]
+            [nome.lu :refer [lu-scale]]
+            [kin.lang :refer [defn return let set while if do comment and or + - * < > <= >= == != quot rem]]))
+
+(defn ^:pub ^I32 cs-size [^I32 size ^I32 code]
+  (return (sh-synthesis-size size code)))
+
+(defn ^I32 cs-same [^Cells a ^Cells b]
+  (if (!= (cells-len a) (cells-len b)) (return 0))
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len a))
+      (do (if (!= (cells-at a i) (cells-at b i)) (return 0)) (set i (+ i 1)))))
+  (return 1))
+
+(defn ^I32 cs-changes [^I32 cp ^I32 kind]
+  (let [^Cells mapped (new-cells)]
+    (cm-map kind cp mapped)
+    (if (!= (cells-len mapped) 1) (return 1))
+    (if (!= (cells-at mapped 0) cp) (return 1)))
+  (return 0))
+
+(defn ^I32 cs-caps [^Blob font ^I32 script ^I32 caps ^:mut ^Cells want]
+  (let [^:mut ^I32 mode caps ^I32 lang (sh-tag-dflt-lang)]
+    ;; Availability is per font/script, explicitly never per character.
+    (if (or (== mode 23) (== mode 24))
+      (let [^:mut ^I32 petite (ff-supported font script lang 1885561200)]
+        (if (== mode 24)
+          (if (== (ff-supported font script lang 1664249955) 0) (set petite 0)))
+        (if (== petite 1) (return 0))
+        (ff-set want 1885561200 0) (ff-set want 1664249955 0)
+        (if (== mode 23) (set mode 21) (set mode 22))
+        (ff-set want 1936548720 1)
+        (if (== mode 22) (ff-set want 1664250723 1))))
+    (if (or (== mode 21) (== mode 22))
+      (let [^:mut ^I32 small (ff-supported font script lang 1936548720)]
+        (if (== mode 22)
+          (if (== (ff-supported font script lang 1664250723) 0) (set small 0)))
+        (if (== small 1) (return 0))
+        (ff-set want 1936548720 0) (ff-set want 1664250723 0)
+        (if (== mode 21) (return 1) (return 2))))
+    (if (== mode 25)
+      (do (if (== (ff-supported font script lang 1970170211) 1) (return 0))
+          (ff-set want 1970170211 0)
+          (if (== (ff-supported font script lang 1936548720) 1) (return 3) (return 4)))))
+  (return 0))
+
+(defn ^I32 cs-pos-covered [^Blob font ^I32 face ^Cells cps ^I32 script ^I32 rtl
+                            ^Cells want ^I32 tag ^:mut ^Cells pd]
+  (let [^Cells base (new-cells) ^Cells variants (new-cells) ^Cells feature-probe (new-cells)
+        ^Cells norm (new-cells) ^Cells work (new-cells) ^Cells plan (new-cells)
+        ^:mut ^I32 i 0]
+    (ff-copy want feature-probe) (ff-set feature-probe tag 0)
+    (sh-shape-logical-x font cps script (sh-tag-dflt-lang) feature-probe base norm work plan rtl pd face)
+    (ff-set feature-probe tag 1)
+    (sh-shape-logical-x font cps script (sh-tag-dflt-lang) feature-probe variants norm work plan rtl pd face)
+    ;; Logical-order buffers permit a linear merge of entire cluster spans.
+    ;; Multi-output variants need a sequence comparison, not an individual
+    ;; glyph match, and repeated probes must not make a long run quadratic.
+    (let [^:mut ^I32 cursor 0 ^I32 nv (sh-buffer-len variants) ^I32 nb (sh-buffer-len base)]
+      (while (< i nv)
+        (let [^I32 cl (sh-cluster-at variants i) ^:mut ^I32 finish (+ i 1)
+              ^:mut ^I32 end (cells-len cps) ^:mut ^I32 same 1]
+          (while (and (< finish nv) (== (sh-cluster-at variants finish) cl)) (set finish (+ finish 1)))
+          (if (< finish nv) (set end (sh-cluster-at variants finish)))
+          (while (and (< cursor nb) (< (sh-cluster-at base cursor) cl)) (set cursor (+ cursor 1)))
+          (let [^I32 begin cursor ^:mut ^I32 q i ^:mut ^I32 j 0]
+            (while (and (< cursor nb) (< (sh-cluster-at base cursor) end)) (set cursor (+ cursor 1)))
+            (if (!= (- cursor begin) (- finish i)) (set same 0)
+              (while (< q finish)
+                (do (if (!= (sh-glyph-at base (+ begin j)) (sh-glyph-at variants q)) (set same 0))
+                    (set q (+ q 1)) (set j (+ j 1)))))
+            (if (== same 1) (return 0))
+            (set i finish)))))
+    (if (== (sh-buffer-len variants) 0) (return 0)))
+  (return 1))
+
+(defn ^I32 cs-script-at [^Cells scripts ^I32 start]
+  (let [^:mut ^I32 k 0]
+    (while (< (+ k 1) (cells-len scripts))
+      (do (if (> (cells-at scripts k) start) (return (sc-ot-tag (cells-at scripts (+ k 1)))))
+          (set k (+ k 2)))))
+  (return (sc-tag-dflt)))
+
+;; Style ids are deduplicated across adjacent owners. Equal computed feature
+;; sets do not interrupt a ligature merely because an inline element starts.
+(defn ^I32 cs-configs [^Cells boxes ^Cells nodes ^Cells attrs ^Cells text
+                        ^Blob t ^Cells rows ^Cells memo ^Cells owner ^I32 el
+                        ^Cells chface ^Cells sizes ^Cells letters ^Cells scripts
+                        ^:mut ^Cells ids ^:mut ^Cells configs]
+  (let [^Cells want (new-cells) ^Cells previous (new-cells) ^Cells low (new-cells) ^Cells key (new-cells)
+        ^:mut ^I32 i 0 ^:mut ^I32 last-owner -1 ^:mut ^I32 last-face -1
+        ^:mut ^I32 id -1 ^:mut ^I32 last-size -1 ^:mut ^I32 last-space 0 ^:mut ^I32 last-script -1]
+    (while (< i (cells-len owner))
+      (let [^I32 box (cells-at owner i) ^I32 face (cells-at chface i)
+            ^I32 size (cells-at sizes i) ^I32 spacing (cells-at letters i) ^I32 script (cs-script-at scripts i)]
+        (if (or (!= box last-owner) (or (!= face last-face) (or (!= size last-size) (or (!= spacing last-space) (!= script last-script)))))
+          (let [^:mut ^I32 oe (pa-owner-el boxes nodes box) ^:mut ^I32 lang 0]
+            (if (< oe 0) (set oe el))
+            (let [^I32 language (ut-primary-lang nodes attrs text oe (kwt-special-casing))]
+              (if (or (== language 0) (== language 1)) (set lang 16))
+              (if (== language 2) (set lang 32)))
+            (ff-style t rows memo face oe spacing script want) (ff-canonical want)
+            (let [^Cells record (new-cells) ^:mut ^I32 q 0]
+              (cells-push record (ff-word t rows oe 139))
+              (cells-push record (ff-word t rows oe 140))
+              (cells-push record lang) (cells-push record size)
+              ;; Owner is needed to reapply low-level values after caps fallback;
+              ;; equality compares the actual source-index and synthesis inputs below.
+              (while (< q (cells-len want)) (do (cells-push record (cells-at want q)) (set q (+ q 1))))
+              (ff-copy record key)
+              (cells-drop low 0) (cells-push low -1171001)
+              (ff-low t (ut-from t rows oe 141) (ut-to t rows oe 141) low)
+              (ff-canonical low) (set q 0)
+              (while (< q (cells-len low)) (do (cells-push key (cells-at low q)) (set q (+ q 1))))
+              (if (== (cs-same key previous) 0)
+                (do (set id (cells-len configs)) (cells-push configs (cells-len record)) (cells-push configs oe)
+                    (set q 0)
+                    (while (< q (cells-len record)) (do (cells-push configs (cells-at record q)) (set q (+ q 1))))
+                    (ff-copy key previous))))
+            (set last-owner box) (set last-face face) (set last-size size) (set last-space spacing) (set last-script script)))
+        (cells-push ids id) (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 cs-segment-want [^Cells want ^I32 capmode ^I32 flags
+                             ^Blob t ^Cells rows ^I32 el ^:mut ^Cells out]
+  (ff-copy want out)
+  (if (== capmode 3)
+    (do (ff-set out 1936548720 (quot flags 2))
+        (ff-low t (ut-from t rows el 141) (ut-to t rows el 141) out)))
+  (return 0))
+
+(defn ^I32 cs-piece [^Cells source ^Cells flags ^I32 start ^I32 end ^:mut ^Cells out]
+  (cells-drop out 0)
+  (let [^:mut ^I32 i start]
+    (while (< i end) (do (cells-push out (cells-at source i)) (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 cs-end [^Cells flags ^I32 start]
+  (let [^:mut ^I32 end (+ start 1)]
+    (while (and (< end (cells-len flags)) (== (cells-at flags end) (cells-at flags start)))
+      (set end (+ end 1)))
+    (return end)))
+
+(defn ^I32 cs-emit [^Blob font ^I32 face ^Cells sub ^Cells source-index ^I32 first
+                      ^I32 end ^I32 script ^I32 rtl ^Cells want ^I32 size
+                      ^I32 den ^I32 code ^I32 position ^:mut ^Cells buf
+                      ^:mut ^Cells precision ^:mut ^Cells pd ^:mut ^Cells wc]
+  (let [^Cells part (new-cells) ^Cells norm (new-cells) ^Cells work (new-cells)
+        ^Cells plan (new-cells) ^Cells unit (new-cells) ^Cells ubuf (new-cells)
+        ^Cells text (new-cells) ^Cells sizes (new-cells)
+        ^I32 begin (sh-buffer-len buf) ^:mut ^I32 i first
+        ^I32 scaled (cs-size size code) ^:mut ^I32 offset 0]
+    (while (< i end)
+      (do (cells-push text (cells-at sub i)) (cells-push sizes scaled) (set i (+ i 1))))
+    (wc-shape-append-x font face text script (sh-tag-dflt-lang) want part norm work plan rtl pd wc
+                       (wc-cut-space) unit ubuf buf 0 sizes den face precision)
+    (if (>= code 2)
+      (if (== position 27) (set offset (- 0 (lu-scale size 1 5))) (set offset (lu-scale size 1 3))))
+    (set i begin)
+    (while (< i (sh-buffer-len buf))
+      (let [^I32 row (* i 12) ^I32 cluster (+ first (sh-cluster-at buf i))
+            ^I32 previous-y (cells-at buf (+ row 5)) ^I32 previous-mask (sh-mask-at buf i)]
+        (cells-set buf (+ row 1) (cells-at source-index cluster))
+        (cells-set buf (+ row 5) (+ previous-y offset))
+        (cells-set buf (+ row 10) (+ (rem previous-mask 256) (* code 256)))
+        (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 cs-run [^Blob font ^I32 face ^I32 script ^I32 rtl ^I32 size ^I32 den
+                     ^Blob t ^Cells rows ^I32 el ^I32 caps ^I32 position ^I32 lang
+                     ^Cells cps ^Cells levels ^I32 start ^I32 end ^Cells wanted
+                     ^:mut ^Cells buf ^:mut ^Cells precision ^:mut ^Cells pd ^:mut ^Cells wc]
+  (let [^Cells want (new-cells) ^Cells segment-want (new-cells)
+        ^Cells raw (new-cells) ^Cells rawmap (new-cells) ^Cells modes (new-cells)
+        ^Cells sourceflags (new-cells) ^Cells flags (new-cells)
+        ^Cells sub (new-cells) ^Cells source-index (new-cells) ^Cells feature-probe (new-cells)
+        ^:mut ^I32 i start ^:mut ^I32 pos-synth 0 ^:mut ^I32 pos-tag 0]
+    (ff-copy wanted want)
+    (let [^I32 capmode (cs-caps font script caps want)]
+      (ff-low t (ut-from t rows el 141) (ut-to t rows el 141) want)
+      (if (== rtl 1) (bd-mirror-brackets cps levels start end raw)
+        (while (< i end) (do (cells-push raw (cells-at cps i)) (set i (+ i 1)))))
+      (set i 0)
+      (while (< i (cells-len raw))
+        (let [^I32 cp (cells-at raw i) ^:mut ^I32 mode 0 ^:mut ^I32 code 0
+              ^I32 lower (cs-changes cp (cm-upper)) ^I32 upper (cs-changes cp (cm-lower))]
+          (if (and (== capmode 1) (== lower 1)) (do (set mode 1) (set code 1)))
+          (if (and (== capmode 2) (or (== lower 1) (== upper 1))) (do (set mode 1) (set code 1)))
+          (if (and (== capmode 3) (== upper 1)) (do (set mode 2) (set code 2)))
+          (if (and (== capmode 4) (== upper 1)) (set code 1))
+          ;; Size/feature runs cannot split a combining grapheme. Its marks
+          ;; follow the base's synthesis while retaining their own codepoints.
+          (if (> i 0)
+            (if (== (gr-break-between raw (- i 1)) 0)
+              (set code (cells-at sourceflags (- i 1)))))
+          (if (> mode 0) (set mode (+ mode lang)))
+          (cells-push modes mode) (cells-push sourceflags code) (cells-push rawmap (+ start i))
+          (set i (+ i 1))))
+      (cm-transform modes raw rawmap sub source-index)
+      (set i 0)
+      (while (< i (cells-len source-index))
+        (do (cells-push flags (cells-at sourceflags (- (cells-at source-index i) start))) (set i (+ i 1))))
+      (if (== position 27) (set pos-tag 1937072755))
+      (if (== position 28) (set pos-tag 1937076339))
+      (if (> pos-tag 0)
+        (do (set i 0)
+            (while (< i (cells-len sub))
+              (let [^I32 finish (cs-end flags i)]
+                (cs-segment-want want capmode (cells-at flags i) t rows el segment-want)
+                (cs-piece sub flags i finish feature-probe)
+                (if (== (cs-pos-covered font face feature-probe script rtl segment-want pos-tag pd) 0) (set pos-synth 1))
+                (set i finish)))))
+      (set i 0)
+      (while (< i (cells-len sub))
+        (let [^I32 finish (cs-end flags i) ^:mut ^I32 code (rem (cells-at flags i) 2)]
+          (cs-segment-want want capmode (cells-at flags i) t rows el segment-want)
+          (if (== pos-synth 1)
+            (do (set code (+ code 2)) (ff-set segment-want 1937072755 0) (ff-set segment-want 1937076339 0)))
+          (cs-emit font face sub source-index i finish script rtl segment-want size den code position buf precision pd wc)
+          (set i finish)))))
+  (return 0))
+
+(defn ^:pub ^I32 cs-shape [^Cells boxes ^Cells nodes ^Cells attrs ^Cells text
+                             ^Blob t ^Cells rows ^Blobs faces ^Cells memo
+                             ^Cells cps ^Cells owner ^Cells levels ^Cells scripts
+                             ^Cells chface ^Cells sizes ^Cells letters ^I32 el
+                             ^:mut ^Cells buf ^:mut ^Cells precision ^:mut ^Cells pd ^:mut ^Cells wc]
+  (let [^Cells ids (new-cells) ^Cells configs (new-cells) ^Cells want (new-cells)
+        ^I32 n (cells-len cps) ^:mut ^I32 start 0]
+    (cs-configs boxes nodes attrs text t rows memo owner el chface sizes letters scripts ids configs)
+    (cells-drop buf 0) (cells-drop precision 0)
+    (while (< start n)
+      (let [^I32 face (cells-at chface start) ^I32 id (cells-at ids start)
+            ^I32 script (cs-script-at scripts start) ^:mut ^I32 end (+ start 1)
+            ^:mut ^I32 rtl 0 ^:mut ^I32 q (+ id 6)]
+        (while (and (< end n) (and (== (cells-at chface end) face) (== (cells-at ids end) id))) (set end (+ end 1)))
+        (set end (pa-level-run-end levels start end)) (set end (pa-script-run-end scripts start end))
+        (if (> (cells-len levels) 0) (set rtl (rem (cells-at levels start) 2)))
+        (cells-drop want 0)
+        (while (< q (+ (+ id 2) (cells-at configs id)))
+          (do (cells-push want (cells-at configs q)) (set q (+ q 1))))
+        (cs-run (blobs-at faces face) face script rtl (cells-at sizes start) (tf-upem memo face)
+                t rows (cells-at configs (+ id 1)) (cells-at configs (+ id 2))
+                (cells-at configs (+ id 3)) (cells-at configs (+ id 4))
+                cps levels start end want buf precision pd wc)
+        (set start end))))
+  (return 0))

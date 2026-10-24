@@ -1,0 +1,4918 @@
+{
+  "harfbuzz": "hb-shape (HarfBuzz) 14.3.1",
+  "fonts": {
+    "InvoiceSerif.ttf": "3834e2b688613bae28d7faac5e300e3755aa7a9fe0d84a2c2b161b7af9439ef2",
+    "FeatureControls.ttf": "32660c5aac704a2a765cecaf589acca8647773af51f633ab4d5f884e027a64d0",
+    "LegacyControls.ttf": "e5c116aa9ca0fb507dc13ec3d2704d59c793a0cb348c151b558eca38e51f378c",
+    "LegacyClassControls.ttf": "7bb4158e133b03aafc3cd89823cafde167fe2271c9bad0ddf9855c63e2ade320",
+    "NotoSansArabicSubset.ttf": "2b567b6812766f95cb824b44e5db904cdc0c925c58e490b3e2e4a62ee9bd3193",
+    "LiberationSansBold.ttf": "e8e7047c5217563154dc59667124a9735a17680aafdf4762ee5b3f2b5099bfed"
+  },
+  "cases": [
+    {
+      "name": "proportional control",
+      "css": "",
+      "text": "1188",
+      "features": "",
+      "font": "InvoiceSerif.ttf",
+      "synthesis": 0,
+      "shaped": "1188",
+      "shift": 0,
+      "expected": [
+        [
+          440,
+          1024,
+          0,
+          0
+        ],
+        [
+          440,
+          1024,
+          436,
+          0
+        ],
+        [
+          447,
+          1024,
+          862,
+          0
+        ],
+        [
+          447,
+          1024,
+          1373,
+          0
+        ]
+      ],
+      "advance": 1894,
+      "hb": [
+        {
+          "g": 440,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 426,
+          "ay": 0
+        },
+        {
+          "g": 440,
+          "cl": 1,
+          "dx": 0,
+          "dy": 0,
+          "ax": 416,
+          "ay": 0
+        },
+        {
+          "g": 447,
+          "cl": 2,
+          "dx": 0,
+          "dy": 0,
+          "ax": 499,
+          "ay": 0
+        },
+        {
+          "g": 447,
+          "cl": 3,
+          "dx": 0,
+          "dy": 0,
+          "ax": 509,
+          "ay": 0
+        }
+      ],
+      "upem": 1000
+    },
+    {
+      "name": "tabular-nums",
+      "css": "font-variant-numeric:tabular-nums",
+      "text": "1188",
+      "features": "pnum=0,tnum=1",
+      "font": "InvoiceSerif.ttf",
+      "synthesis": 0,
+      "shaped": "1188",
+      "shift": 0,
+      "expected": [
+        [
+          429,
+          1024,
+          0,
+          0
+        ],
+        [
+          429,
+          1024,
+          512,
+          0
+        ],
+        [
+          436,
+          1024,
+          1024,
+          0
+        ],
+        [
+          436,
+          1024,
+          1536,
+          0
+        ]
+      ],
+      "advance": 2048,
+      "hb": [
+        {
+          "g": 429,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 500,
+          "ay": 0
+        },
+        {
+          "g": 429,
+          "cl": 1,
+          "dx": 0,
+          "dy": 0,
+          "ax": 500,
+          "ay": 0
+        },
+        {
+          "g": 436,
+          "cl": 2,
+          "dx": 0,
+          "dy": 0,
+          "ax": 500,
+          "ay": 0
+        },
+        {
+          "g": 436,
+          "cl": 3,
+          "dx": 0,
+          "dy": 0,
+          "ax": 500,
+          "ay": 0
+        }
+      ],
+      "upem": 1000
+    },
+    {
+      "name": "proportional-nums",
+      "css": "font-variant-numeric:proportional-nums",
+      "text": "1188",
+      "features": "tnum=0,pnum=1",
+      "font": "InvoiceSerif.ttf",
+      "synthesis": 0,
+      "shaped": "1188",
+      "shift": 0,
+      "expected": [
+        [
+          440,
+          1024,
+          0,
+          0
+        ],
+        [
+          440,
+          1024,
+          436,
+          0
+        ],
+        [
+          447,
+          1024,
+          862,
+          0
+        ],
+        [
+          447,
+          1024,
+          1373,
+          0
+        ]
+      ],
+      "advance": 1894,
+      "hb": [
+        {
+          "g": 440,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 426,
+          "ay": 0
+        },
+        {
+          "g": 440,
+          "cl": 1,
+          "dx": 0,
+          "dy": 0,
+          "ax": 416,
+          "ay": 0
+        },
+        {
+          "g": 447,
+          "cl": 2,
+          "dx": 0,
+          "dy": 0,
+          "ax": 499,
+          "ay": 0
+        },
+        {
+          "g": 447,
+          "cl": 3,
+          "dx": 0,
+          "dy": 0,
+          "ax": 509,
+          "ay": 0
+        }
+      ],
+      "upem": 1000
+    },
+    {
+      "name": "lining-nums",
+      "css": "font-variant-numeric:lining-nums",
+      "text": "1188",
+      "features": "onum=0,lnum=1",
+      "font": "InvoiceSerif.ttf",
+      "synthesis": 0,
+      "shaped": "1188",
+      "shift": 0,
+      "expected": [
+        [
+          440,
+          1024,
+          0,
+          0
+        ],
+        [
+          440,
+          1024,
+          436,
+          0
+        ],
+        [
+          447,
+          1024,
+          862,
+          0
+        ],
+        [
+          447,
+          1024,
+          1373,
+          0
+        ]
+      ],
+      "advance": 1894,
+      "hb": [
+        {
+          "g": 440,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 426,
+          "ay": 0
+        },
+        {
+          "g": 440,
+          "cl": 1,
+          "dx": 0,
+          "dy": 0,
+          "ax": 416,
+          "ay": 0
+        },
+        {
+          "g": 447,
+          "cl": 2,
+          "dx": 0,
+          "dy": 0,
+          "ax": 499,
+          "ay": 0
+        },
+        {
+          "g": 447,
+          "cl": 3,
+          "dx": 0,
+          "dy": 0,
+          "ax": 509,
+          "ay": 0
+        }
+      ],
+      "upem": 1000
+    },
+    {
+      "name": "oldstyle-nums",
+      "css": "font-variant-numeric:oldstyle-nums",
+      "text": "1188",
+      "features": "lnum=0,onum=1",
+      "font": "InvoiceSerif.ttf",
+      "synthesis": 0,
+      "shaped": "1188",
+      "shift": 0,
+      "expected": [
+        [
+          460,
+          1024,
+          0,
+          0
+        ],
+        [
+          460,
+          1024,
+          427,
+          0
+        ],
+        [
+          467,
+          1024,
+          863,
+          0
+        ],
+        [
+          467,
+          1024,
+          1374,
+          0
+        ]
+      ],
+      "advance": 1895,
+      "hb": [
+        {
+          "g": 460,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 417,
+          "ay": 0
+        },
+        {
+          "g": 460,
+          "cl": 1,
+          "dx": 0,
+          "dy": 0,
+          "ax": 426,
+          "ay": 0
+        },
+        {
+          "g": 467,
+          "cl": 2,
+          "dx": 0,
+          "dy": 0,
+          "ax": 499,
+          "ay": 0
+        },
+        {
+          "g": 467,
+          "cl": 3,
+          "dx": 0,
+          "dy": 0,
+          "ax": 509,
+          "ay": 0
+        }
+      ],
+      "upem": 1000
+    },
+    {
+      "name": "oldstyle-nums tabular-nums",
+      "css": "font-variant-numeric:oldstyle-nums tabular-nums",
+      "text": "1188",
+      "features": "lnum=0,onum=1,pnum=0,tnum=1",
+      "font": "InvoiceSerif.ttf",
+      "synthesis": 0,
+      "shaped": "1188",
+      "shift": 0,
+      "expected": [
+        [
+          450,
+          1024,
+          0,
+          0
+        ],
+        [
+          450,
+          1024,
+          512,
+          0
+        ],
+        [
+          457,
+          1024,
+          1024,
+          0
+        ],
+        [
+          457,
+          1024,
+          1536,
+          0
+        ]
+      ],
+      "advance": 2048,
+      "hb": [
+        {
+          "g": 450,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 500,
+          "ay": 0
+        },
+        {
+          "g": 450,
+          "cl": 1,
+          "dx": 0,
+          "dy": 0,
+          "ax": 500,
+          "ay": 0
+        },
+        {
+          "g": 457,
+          "cl": 2,
+          "dx": 0,
+          "dy": 0,
+          "ax": 500,
+          "ay": 0
+        },
+        {
+          "g": 457,
+          "cl": 3,
+          "dx": 0,
+          "dy": 0,
+          "ax": 500,
+          "ay": 0
+        }
+      ],
+      "upem": 1000
+    },
+    {
+      "name": "low \"tnum\"",
+      "css": "font-feature-settings:\"tnum\"",
+      "text": "1188",
+      "features": "tnum=1",
+      "font": "InvoiceSerif.ttf",
+      "synthesis": 0,
+      "shaped": "1188",
+      "shift": 0,
+      "expected": [
+        [
+          429,
+          1024,
+          0,
+          0
+        ],
+        [
+          429,
+          1024,
+          512,
+          0
+        ],
+        [
+          436,
+          1024,
+          1024,
+          0
+        ],
+        [
+          436,
+          1024,
+          1536,
+          0
+        ]
+      ],
+      "advance": 2048,
+      "hb": [
+        {
+          "g": 429,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 500,
+          "ay": 0
+        },
+        {
+          "g": 429,
+          "cl": 1,
+          "dx": 0,
+          "dy": 0,
+          "ax": 500,
+          "ay": 0
+        },
+        {
+          "g": 436,
+          "cl": 2,
+          "dx": 0,
+          "dy": 0,
+          "ax": 500,
+          "ay": 0
+        },
+        {
+          "g": 436,
+          "cl": 3,
+          "dx": 0,
+          "dy": 0,
+          "ax": 500,
+          "ay": 0
+        }
+      ],
+      "upem": 1000
+    },
+    {
+      "name": "low \"tnum\" off",
+      "css": "font-feature-settings:\"tnum\" off",
+      "text": "1188",
+      "features": "tnum=0",
+      "font": "InvoiceSerif.ttf",
+      "synthesis": 0,
+      "shaped": "1188",
+      "shift": 0,
+      "expected": [
+        [
+          440,
+          1024,
+          0,
+          0
+        ],
+        [
+          440,
+          1024,
+          436,
+          0
+        ],
+        [
+          447,
+          1024,
+          862,
+          0
+        ],
+        [
+          447,
+          1024,
+          1373,
+          0
+        ]
+      ],
+      "advance": 1894,
+      "hb": [
+        {
+          "g": 440,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 426,
+          "ay": 0
+        },
+        {
+          "g": 440,
+          "cl": 1,
+          "dx": 0,
+          "dy": 0,
+          "ax": 416,
+          "ay": 0
+        },
+        {
+          "g": 447,
+          "cl": 2,
+          "dx": 0,
+          "dy": 0,
+          "ax": 499,
+          "ay": 0
+        },
+        {
+          "g": 447,
+          "cl": 3,
+          "dx": 0,
+          "dy": 0,
+          "ax": 509,
+          "ay": 0
+        }
+      ],
+      "upem": 1000
+    },
+    {
+      "name": "low \"tnum\" 0, \"tnum\" on",
+      "css": "font-feature-settings:\"tnum\" 0, \"tnum\" on",
+      "text": "1188",
+      "features": "tnum=1",
+      "font": "InvoiceSerif.ttf",
+      "synthesis": 0,
+      "shaped": "1188",
+      "shift": 0,
+      "expected": [
+        [
+          429,
+          1024,
+          0,
+          0
+        ],
+        [
+          429,
+          1024,
+          512,
+          0
+        ],
+        [
+          436,
+          1024,
+          1024,
+          0
+        ],
+        [
+          436,
+          1024,
+          1536,
+          0
+        ]
+      ],
+      "advance": 2048,
+      "hb": [
+        {
+          "g": 429,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 500,
+          "ay": 0
+        },
+        {
+          "g": 429,
+          "cl": 1,
+          "dx": 0,
+          "dy": 0,
+          "ax": 500,
+          "ay": 0
+        },
+        {
+          "g": 436,
+          "cl": 2,
+          "dx": 0,
+          "dy": 0,
+          "ax": 500,
+          "ay": 0
+        },
+        {
+          "g": 436,
+          "cl": 3,
+          "dx": 0,
+          "dy": 0,
+          "ax": 500,
+          "ay": 0
+        }
+      ],
+      "upem": 1000
+    },
+    {
+      "name": "low \"tnum\" on, \"tnum\" off",
+      "css": "font-feature-settings:\"tnum\" on, \"tnum\" off",
+      "text": "1188",
+      "features": "tnum=0",
+      "font": "InvoiceSerif.ttf",
+      "synthesis": 0,
+      "shaped": "1188",
+      "shift": 0,
+      "expected": [
+        [
+          440,
+          1024,
+          0,
+          0
+        ],
+        [
+          440,
+          1024,
+          436,
+          0
+        ],
+        [
+          447,
+          1024,
+          862,
+          0
+        ],
+        [
+          447,
+          1024,
+          1373,
+          0
+        ]
+      ],
+      "advance": 1894,
+      "hb": [
+        {
+          "g": 440,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 426,
+          "ay": 0
+        },
+        {
+          "g": 440,
+          "cl": 1,
+          "dx": 0,
+          "dy": 0,
+          "ax": 416,
+          "ay": 0
+        },
+        {
+          "g": 447,
+          "cl": 2,
+          "dx": 0,
+          "dy": 0,
+          "ax": 499,
+          "ay": 0
+        },
+        {
+          "g": 447,
+          "cl": 3,
+          "dx": 0,
+          "dy": 0,
+          "ax": 509,
+          "ay": 0
+        }
+      ],
+      "upem": 1000
+    },
+    {
+      "name": "low \"\\74 num\" on",
+      "css": "font-feature-settings:\"\\74 num\" on",
+      "text": "1188",
+      "features": "tnum=1",
+      "font": "InvoiceSerif.ttf",
+      "synthesis": 0,
+      "shaped": "1188",
+      "shift": 0,
+      "expected": [
+        [
+          429,
+          1024,
+          0,
+          0
+        ],
+        [
+          429,
+          1024,
+          512,
+          0
+        ],
+        [
+          436,
+          1024,
+          1024,
+          0
+        ],
+        [
+          436,
+          1024,
+          1536,
+          0
+        ]
+      ],
+      "advance": 2048,
+      "hb": [
+        {
+          "g": 429,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 500,
+          "ay": 0
+        },
+        {
+          "g": 429,
+          "cl": 1,
+          "dx": 0,
+          "dy": 0,
+          "ax": 500,
+          "ay": 0
+        },
+        {
+          "g": 436,
+          "cl": 2,
+          "dx": 0,
+          "dy": 0,
+          "ax": 500,
+          "ay": 0
+        },
+        {
+          "g": 436,
+          "cl": 3,
+          "dx": 0,
+          "dy": 0,
+          "ax": 500,
+          "ay": 0
+        }
+      ],
+      "upem": 1000
+    },
+    {
+      "name": "low \"TNUM\" on",
+      "css": "font-feature-settings:\"TNUM\" on",
+      "text": "1188",
+      "features": "TNUM=1",
+      "font": "InvoiceSerif.ttf",
+      "synthesis": 0,
+      "shaped": "1188",
+      "shift": 0,
+      "expected": [
+        [
+          440,
+          1024,
+          0,
+          0
+        ],
+        [
+          440,
+          1024,
+          436,
+          0
+        ],
+        [
+          447,
+          1024,
+          862,
+          0
+        ],
+        [
+          447,
+          1024,
+          1373,
+          0
+        ]
+      ],
+      "advance": 1894,
+      "hb": [
+        {
+          "g": 440,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 426,
+          "ay": 0
+        },
+        {
+          "g": 440,
+          "cl": 1,
+          "dx": 0,
+          "dy": 0,
+          "ax": 416,
+          "ay": 0
+        },
+        {
+          "g": 447,
+          "cl": 2,
+          "dx": 0,
+          "dy": 0,
+          "ax": 499,
+          "ay": 0
+        },
+        {
+          "g": 447,
+          "cl": 3,
+          "dx": 0,
+          "dy": 0,
+          "ax": 509,
+          "ay": 0
+        }
+      ],
+      "upem": 1000
+    },
+    {
+      "name": "low \"zzzz\" 99999999999999999999",
+      "css": "font-feature-settings:\"zzzz\" 99999999999999999999",
+      "text": "1188",
+      "features": "zzzz=65536",
+      "font": "InvoiceSerif.ttf",
+      "synthesis": 0,
+      "shaped": "1188",
+      "shift": 0,
+      "expected": [
+        [
+          440,
+          1024,
+          0,
+          0
+        ],
+        [
+          440,
+          1024,
+          436,
+          0
+        ],
+        [
+          447,
+          1024,
+          862,
+          0
+        ],
+        [
+          447,
+          1024,
+          1373,
+          0
+        ]
+      ],
+      "advance": 1894,
+      "hb": [
+        {
+          "g": 440,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 426,
+          "ay": 0
+        },
+        {
+          "g": 440,
+          "cl": 1,
+          "dx": 0,
+          "dy": 0,
+          "ax": 416,
+          "ay": 0
+        },
+        {
+          "g": 447,
+          "cl": 2,
+          "dx": 0,
+          "dy": 0,
+          "ax": 499,
+          "ay": 0
+        },
+        {
+          "g": 447,
+          "cl": 3,
+          "dx": 0,
+          "dy": 0,
+          "ax": 509,
+          "ay": 0
+        }
+      ],
+      "upem": 1000
+    },
+    {
+      "name": "low overrides variant",
+      "css": "font-variant-numeric:tabular-nums;font-feature-settings:\"tnum\" off",
+      "text": "1188",
+      "features": "pnum=0,tnum=0",
+      "font": "InvoiceSerif.ttf",
+      "synthesis": 0,
+      "shaped": "1188",
+      "shift": 0,
+      "expected": [
+        [
+          440,
+          1024,
+          0,
+          0
+        ],
+        [
+          440,
+          1024,
+          436,
+          0
+        ],
+        [
+          447,
+          1024,
+          862,
+          0
+        ],
+        [
+          447,
+          1024,
+          1373,
+          0
+        ]
+      ],
+      "advance": 1894,
+      "hb": [
+        {
+          "g": 440,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 426,
+          "ay": 0
+        },
+        {
+          "g": 440,
+          "cl": 1,
+          "dx": 0,
+          "dy": 0,
+          "ax": 416,
+          "ay": 0
+        },
+        {
+          "g": 447,
+          "cl": 2,
+          "dx": 0,
+          "dy": 0,
+          "ax": 499,
+          "ay": 0
+        },
+        {
+          "g": 447,
+          "cl": 3,
+          "dx": 0,
+          "dy": 0,
+          "ax": 509,
+          "ay": 0
+        }
+      ],
+      "upem": 1000
+    },
+    {
+      "name": "native small caps",
+      "css": "font-variant-caps:small-caps",
+      "text": "abc",
+      "features": "smcp=1,c2sc=0",
+      "font": "InvoiceSerif.ttf",
+      "synthesis": 0,
+      "shaped": "abc",
+      "shift": 0,
+      "expected": [
+        [
+          1113,
+          1024,
+          0,
+          0
+        ],
+        [
+          1114,
+          1024,
+          603,
+          0
+        ],
+        [
+          1115,
+          1024,
+          1210,
+          0
+        ]
+      ],
+      "advance": 1809,
+      "hb": [
+        {
+          "g": 1113,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 589,
+          "ay": 0
+        },
+        {
+          "g": 1114,
+          "cl": 1,
+          "dx": 0,
+          "dy": 0,
+          "ax": 593,
+          "ay": 0
+        },
+        {
+          "g": 1115,
+          "cl": 2,
+          "dx": 0,
+          "dy": 0,
+          "ax": 585,
+          "ay": 0
+        }
+      ],
+      "upem": 1000
+    },
+    {
+      "name": "native all small caps",
+      "css": "font-variant-caps:all-small-caps",
+      "text": "ABCabc",
+      "features": "smcp=1,c2sc=1",
+      "font": "InvoiceSerif.ttf",
+      "synthesis": 0,
+      "shaped": "ABCabc",
+      "shift": 0,
+      "expected": [
+        [
+          1113,
+          1024,
+          0,
+          0
+        ],
+        [
+          1114,
+          1024,
+          603,
+          0
+        ],
+        [
+          1115,
+          1024,
+          1210,
+          0
+        ],
+        [
+          1113,
+          1024,
+          1809,
+          0
+        ],
+        [
+          1114,
+          1024,
+          2412,
+          0
+        ],
+        [
+          1115,
+          1024,
+          3019,
+          0
+        ]
+      ],
+      "advance": 3618,
+      "hb": [
+        {
+          "g": 1113,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 589,
+          "ay": 0
+        },
+        {
+          "g": 1114,
+          "cl": 1,
+          "dx": 0,
+          "dy": 0,
+          "ax": 593,
+          "ay": 0
+        },
+        {
+          "g": 1115,
+          "cl": 2,
+          "dx": 0,
+          "dy": 0,
+          "ax": 585,
+          "ay": 0
+        },
+        {
+          "g": 1113,
+          "cl": 3,
+          "dx": 0,
+          "dy": 0,
+          "ax": 589,
+          "ay": 0
+        },
+        {
+          "g": 1114,
+          "cl": 4,
+          "dx": 0,
+          "dy": 0,
+          "ax": 593,
+          "ay": 0
+        },
+        {
+          "g": 1115,
+          "cl": 5,
+          "dx": 0,
+          "dy": 0,
+          "ax": 585,
+          "ay": 0
+        }
+      ],
+      "upem": 1000
+    },
+    {
+      "name": "native petite fallback",
+      "css": "font-variant-caps:petite-caps",
+      "text": "abc",
+      "features": "smcp=1,c2sc=0",
+      "font": "InvoiceSerif.ttf",
+      "synthesis": 0,
+      "shaped": "abc",
+      "shift": 0,
+      "expected": [
+        [
+          1113,
+          1024,
+          0,
+          0
+        ],
+        [
+          1114,
+          1024,
+          603,
+          0
+        ],
+        [
+          1115,
+          1024,
+          1210,
+          0
+        ]
+      ],
+      "advance": 1809,
+      "hb": [
+        {
+          "g": 1113,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 589,
+          "ay": 0
+        },
+        {
+          "g": 1114,
+          "cl": 1,
+          "dx": 0,
+          "dy": 0,
+          "ax": 593,
+          "ay": 0
+        },
+        {
+          "g": 1115,
+          "cl": 2,
+          "dx": 0,
+          "dy": 0,
+          "ax": 585,
+          "ay": 0
+        }
+      ],
+      "upem": 1000
+    },
+    {
+      "name": "native caps disabled low",
+      "css": "font-variant-caps:small-caps;font-feature-settings:\"smcp\" off",
+      "text": "abc",
+      "features": "smcp=0,c2sc=0",
+      "font": "InvoiceSerif.ttf",
+      "synthesis": 0,
+      "shaped": "abc",
+      "shift": 0,
+      "expected": [
+        [
+          28,
+          1024,
+          0,
+          0
+        ],
+        [
+          29,
+          1024,
+          521,
+          0
+        ],
+        [
+          30,
+          1024,
+          1112,
+          0
+        ]
+      ],
+      "advance": 1612,
+      "hb": [
+        {
+          "g": 28,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 509,
+          "ay": 0
+        },
+        {
+          "g": 29,
+          "cl": 1,
+          "dx": 0,
+          "dy": 0,
+          "ax": 577,
+          "ay": 0
+        },
+        {
+          "g": 30,
+          "cl": 2,
+          "dx": 0,
+          "dy": 0,
+          "ax": 488,
+          "ay": 0
+        }
+      ],
+      "upem": 1000
+    },
+    {
+      "name": "low raw small caps",
+      "css": "font-feature-settings:\"smcp\", \"c2sc\"",
+      "text": "ABCabc",
+      "features": "smcp=1,c2sc=1",
+      "font": "InvoiceSerif.ttf",
+      "synthesis": 0,
+      "shaped": "ABCabc",
+      "shift": 0,
+      "expected": [
+        [
+          1113,
+          1024,
+          0,
+          0
+        ],
+        [
+          1114,
+          1024,
+          603,
+          0
+        ],
+        [
+          1115,
+          1024,
+          1210,
+          0
+        ],
+        [
+          1113,
+          1024,
+          1809,
+          0
+        ],
+        [
+          1114,
+          1024,
+          2412,
+          0
+        ],
+        [
+          1115,
+          1024,
+          3019,
+          0
+        ]
+      ],
+      "advance": 3618,
+      "hb": [
+        {
+          "g": 1113,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 589,
+          "ay": 0
+        },
+        {
+          "g": 1114,
+          "cl": 1,
+          "dx": 0,
+          "dy": 0,
+          "ax": 593,
+          "ay": 0
+        },
+        {
+          "g": 1115,
+          "cl": 2,
+          "dx": 0,
+          "dy": 0,
+          "ax": 585,
+          "ay": 0
+        },
+        {
+          "g": 1113,
+          "cl": 3,
+          "dx": 0,
+          "dy": 0,
+          "ax": 589,
+          "ay": 0
+        },
+        {
+          "g": 1114,
+          "cl": 4,
+          "dx": 0,
+          "dy": 0,
+          "ax": 593,
+          "ay": 0
+        },
+        {
+          "g": 1115,
+          "cl": 5,
+          "dx": 0,
+          "dy": 0,
+          "ax": 585,
+          "ay": 0
+        }
+      ],
+      "upem": 1000
+    },
+    {
+      "name": "font-variant-ligatures:no-common-ligatures",
+      "css": "font-variant-ligatures:no-common-ligatures",
+      "text": "fi",
+      "features": "liga=0,clig=0",
+      "font": "FeatureControls.ttf",
+      "synthesis": 0,
+      "shaped": "fi",
+      "shift": 0,
+      "expected": [
+        [
+          71,
+          1024,
+          0,
+          0
+        ],
+        [
+          74,
+          1024,
+          341,
+          0
+        ]
+      ],
+      "advance": 626,
+      "hb": [
+        {
+          "g": 71,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 682,
+          "ay": 0
+        },
+        {
+          "g": 74,
+          "cl": 1,
+          "dx": 0,
+          "dy": 0,
+          "ax": 569,
+          "ay": 0
+        }
+      ],
+      "upem": 2048
+    },
+    {
+      "name": "font-variant-ligatures:discretionary-ligatures",
+      "css": "font-variant-ligatures:discretionary-ligatures",
+      "text": "st",
+      "features": "dlig=1",
+      "font": "FeatureControls.ttf",
+      "synthesis": 0,
+      "shaped": "st",
+      "shift": 0,
+      "expected": [
+        [
+          7,
+          1024,
+          0,
+          0
+        ]
+      ],
+      "advance": 740,
+      "hb": [
+        {
+          "g": 7,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 1479,
+          "ay": 0
+        }
+      ],
+      "upem": 2048
+    },
+    {
+      "name": "font-variant-ligatures:historical-ligatures",
+      "css": "font-variant-ligatures:historical-ligatures",
+      "text": "ct",
+      "features": "hlig=1",
+      "font": "FeatureControls.ttf",
+      "synthesis": 0,
+      "shaped": "ct",
+      "shift": 0,
+      "expected": [
+        [
+          6,
+          1024,
+          0,
+          0
+        ]
+      ],
+      "advance": 911,
+      "hb": [
+        {
+          "g": 6,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 1821,
+          "ay": 0
+        }
+      ],
+      "upem": 2048
+    },
+    {
+      "name": "font-variant-ligatures:no-contextual",
+      "css": "font-variant-ligatures:no-contextual",
+      "text": "ab",
+      "features": "calt=0",
+      "font": "FeatureControls.ttf",
+      "synthesis": 0,
+      "shaped": "ab",
+      "shift": 0,
+      "expected": [
+        [
+          66,
+          1024,
+          0,
+          0
+        ],
+        [
+          67,
+          1024,
+          570,
+          0
+        ]
+      ],
+      "advance": 1196,
+      "hb": [
+        {
+          "g": 66,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 1139,
+          "ay": 0
+        },
+        {
+          "g": 67,
+          "cl": 1,
+          "dx": 0,
+          "dy": 0,
+          "ax": 1251,
+          "ay": 0
+        }
+      ],
+      "upem": 2048
+    },
+    {
+      "name": "font-variant-ligatures:none",
+      "css": "font-variant-ligatures:none",
+      "text": "fi",
+      "features": "liga=0,clig=0,dlig=0,hlig=0,calt=0",
+      "font": "FeatureControls.ttf",
+      "synthesis": 0,
+      "shaped": "fi",
+      "shift": 0,
+      "expected": [
+        [
+          71,
+          1024,
+          0,
+          0
+        ],
+        [
+          74,
+          1024,
+          341,
+          0
+        ]
+      ],
+      "advance": 626,
+      "hb": [
+        {
+          "g": 71,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 682,
+          "ay": 0
+        },
+        {
+          "g": 74,
+          "cl": 1,
+          "dx": 0,
+          "dy": 0,
+          "ax": 569,
+          "ay": 0
+        }
+      ],
+      "upem": 2048
+    },
+    {
+      "name": "font-variant-ligatures:none",
+      "css": "font-variant-ligatures:none",
+      "text": "ab",
+      "features": "liga=0,clig=0,dlig=0,hlig=0,calt=0",
+      "font": "FeatureControls.ttf",
+      "synthesis": 0,
+      "shaped": "ab",
+      "shift": 0,
+      "expected": [
+        [
+          66,
+          1024,
+          0,
+          0
+        ],
+        [
+          67,
+          1024,
+          570,
+          0
+        ]
+      ],
+      "advance": 1196,
+      "hb": [
+        {
+          "g": 66,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 1139,
+          "ay": 0
+        },
+        {
+          "g": 67,
+          "cl": 1,
+          "dx": 0,
+          "dy": 0,
+          "ax": 1251,
+          "ay": 0
+        }
+      ],
+      "upem": 2048
+    },
+    {
+      "name": "font-feature-settings:\"liga\" off",
+      "css": "font-feature-settings:\"liga\" off",
+      "text": "fi",
+      "features": "liga=0",
+      "font": "FeatureControls.ttf",
+      "synthesis": 0,
+      "shaped": "fi",
+      "shift": 0,
+      "expected": [
+        [
+          71,
+          1024,
+          0,
+          0
+        ],
+        [
+          74,
+          1024,
+          341,
+          0
+        ]
+      ],
+      "advance": 626,
+      "hb": [
+        {
+          "g": 71,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 682,
+          "ay": 0
+        },
+        {
+          "g": 74,
+          "cl": 1,
+          "dx": 0,
+          "dy": 0,
+          "ax": 569,
+          "ay": 0
+        }
+      ],
+      "upem": 2048
+    },
+    {
+      "name": "font-feature-settings:\"dlig\" on",
+      "css": "font-feature-settings:\"dlig\" on",
+      "text": "st",
+      "features": "dlig=1",
+      "font": "FeatureControls.ttf",
+      "synthesis": 0,
+      "shaped": "st",
+      "shift": 0,
+      "expected": [
+        [
+          7,
+          1024,
+          0,
+          0
+        ]
+      ],
+      "advance": 740,
+      "hb": [
+        {
+          "g": 7,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 1479,
+          "ay": 0
+        }
+      ],
+      "upem": 2048
+    },
+    {
+      "name": "font-feature-settings:\"calt\" off",
+      "css": "font-feature-settings:\"calt\" off",
+      "text": "ab",
+      "features": "calt=0",
+      "font": "FeatureControls.ttf",
+      "synthesis": 0,
+      "shaped": "ab",
+      "shift": 0,
+      "expected": [
+        [
+          66,
+          1024,
+          0,
+          0
+        ],
+        [
+          67,
+          1024,
+          570,
+          0
+        ]
+      ],
+      "advance": 1196,
+      "hb": [
+        {
+          "g": 66,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 1139,
+          "ay": 0
+        },
+        {
+          "g": 67,
+          "cl": 1,
+          "dx": 0,
+          "dy": 0,
+          "ax": 1251,
+          "ay": 0
+        }
+      ],
+      "upem": 2048
+    },
+    {
+      "name": "font-feature-settings:\"salt\" 2",
+      "css": "font-feature-settings:\"salt\" 2",
+      "text": "Q",
+      "features": "salt=2",
+      "font": "FeatureControls.ttf",
+      "synthesis": 0,
+      "shaped": "Q",
+      "shift": 0,
+      "expected": [
+        [
+          52,
+          1024,
+          0,
+          0
+        ]
+      ],
+      "advance": 683,
+      "hb": [
+        {
+          "g": 52,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 1366,
+          "ay": 0
+        }
+      ],
+      "upem": 2048
+    },
+    {
+      "name": "font-feature-settings:\"salt\" 3",
+      "css": "font-feature-settings:\"salt\" 3",
+      "text": "Q",
+      "features": "salt=3",
+      "font": "FeatureControls.ttf",
+      "synthesis": 0,
+      "shaped": "Q",
+      "shift": 0,
+      "expected": [
+        [
+          50,
+          1024,
+          0,
+          0
+        ]
+      ],
+      "advance": 797,
+      "hb": [
+        {
+          "g": 50,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 1593,
+          "ay": 0
+        }
+      ],
+      "upem": 2048
+    },
+    {
+      "name": "font-kerning:none",
+      "css": "font-kerning:none",
+      "text": "AV",
+      "features": "kern=0",
+      "font": "FeatureControls.ttf",
+      "synthesis": 0,
+      "shaped": "AV",
+      "shift": 0,
+      "expected": [
+        [
+          34,
+          1024,
+          0,
+          0
+        ],
+        [
+          55,
+          1024,
+          740,
+          0
+        ]
+      ],
+      "advance": 1423,
+      "hb": [
+        {
+          "g": 34,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 1479,
+          "ay": 0
+        },
+        {
+          "g": 55,
+          "cl": 1,
+          "dx": 0,
+          "dy": 0,
+          "ax": 1366,
+          "ay": 0
+        }
+      ],
+      "upem": 2048
+    },
+    {
+      "name": "font-kerning:normal",
+      "css": "font-kerning:normal",
+      "text": "AV",
+      "features": "kern=1",
+      "font": "FeatureControls.ttf",
+      "synthesis": 0,
+      "shaped": "AV",
+      "shift": 0,
+      "expected": [
+        [
+          34,
+          1024,
+          0,
+          0
+        ],
+        [
+          55,
+          1024,
+          676,
+          0
+        ]
+      ],
+      "advance": 1359,
+      "hb": [
+        {
+          "g": 34,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 1351,
+          "ay": 0
+        },
+        {
+          "g": 55,
+          "cl": 1,
+          "dx": 0,
+          "dy": 0,
+          "ax": 1366,
+          "ay": 0
+        }
+      ],
+      "upem": 2048
+    },
+    {
+      "name": "font-kerning:none;font-feature-settings:\"kern\" on",
+      "css": "font-kerning:none;font-feature-settings:\"kern\" on",
+      "text": "AV",
+      "features": "kern=1",
+      "font": "FeatureControls.ttf",
+      "synthesis": 0,
+      "shaped": "AV",
+      "shift": 0,
+      "expected": [
+        [
+          34,
+          1024,
+          0,
+          0
+        ],
+        [
+          55,
+          1024,
+          676,
+          0
+        ]
+      ],
+      "advance": 1359,
+      "hb": [
+        {
+          "g": 34,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 1351,
+          "ay": 0
+        },
+        {
+          "g": 55,
+          "cl": 1,
+          "dx": 0,
+          "dy": 0,
+          "ax": 1366,
+          "ay": 0
+        }
+      ],
+      "upem": 2048
+    },
+    {
+      "name": "native sub",
+      "css": "font-variant-position:sub",
+      "text": "2",
+      "features": "subs=1,sups=0",
+      "font": "FeatureControls.ttf",
+      "synthesis": 0,
+      "shaped": "2",
+      "shift": 0,
+      "expected": [
+        [
+          91,
+          1024,
+          0,
+          0
+        ]
+      ],
+      "advance": 512,
+      "hb": [
+        {
+          "g": 91,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 1024,
+          "ay": 0
+        }
+      ],
+      "upem": 2048
+    },
+    {
+      "name": "native super",
+      "css": "font-variant-position:super",
+      "text": "2",
+      "features": "sups=1,subs=0",
+      "font": "FeatureControls.ttf",
+      "synthesis": 0,
+      "shaped": "2",
+      "shift": 0,
+      "expected": [
+        [
+          59,
+          1024,
+          0,
+          0
+        ]
+      ],
+      "advance": 626,
+      "hb": [
+        {
+          "g": 59,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 1251,
+          "ay": 0
+        }
+      ],
+      "upem": 2048
+    },
+    {
+      "name": "synth whole mixed sub",
+      "css": "font-variant-position:sub",
+      "text": "2Q",
+      "features": "subs=0,sups=0",
+      "font": "FeatureControls.ttf",
+      "synthesis": 2,
+      "shaped": "2Q",
+      "shift": 205,
+      "expected": [
+        [
+          19,
+          683,
+          0,
+          205
+        ],
+        [
+          50,
+          683,
+          380,
+          205
+        ]
+      ],
+      "advance": 911,
+      "hb": [
+        {
+          "g": 19,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 1139,
+          "ay": 0
+        },
+        {
+          "g": 50,
+          "cl": 1,
+          "dx": 0,
+          "dy": 0,
+          "ax": 1593,
+          "ay": 0
+        }
+      ],
+      "upem": 2048
+    },
+    {
+      "name": "synth whole mixed super",
+      "css": "font-variant-position:super",
+      "text": "2Q",
+      "features": "subs=0,sups=0",
+      "font": "FeatureControls.ttf",
+      "synthesis": 2,
+      "shaped": "2Q",
+      "shift": -341,
+      "expected": [
+        [
+          19,
+          683,
+          0,
+          -341
+        ],
+        [
+          50,
+          683,
+          380,
+          -341
+        ]
+      ],
+      "advance": 911,
+      "hb": [
+        {
+          "g": 19,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 1139,
+          "ay": 0
+        },
+        {
+          "g": 50,
+          "cl": 1,
+          "dx": 0,
+          "dy": 0,
+          "ax": 1593,
+          "ay": 0
+        }
+      ],
+      "upem": 2048
+    },
+    {
+      "name": "synth missing sub",
+      "css": "font-variant-position:sub",
+      "text": "Q",
+      "features": "",
+      "font": "FeatureControls.ttf",
+      "synthesis": 2,
+      "shaped": "Q",
+      "shift": 205,
+      "expected": [
+        [
+          50,
+          683,
+          0,
+          205
+        ]
+      ],
+      "advance": 531,
+      "hb": [
+        {
+          "g": 50,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 1593,
+          "ay": 0
+        }
+      ],
+      "upem": 2048
+    },
+    {
+      "name": "synth small cap lowercase",
+      "css": "font-variant-caps:small-caps",
+      "text": "abc",
+      "features": "",
+      "font": "FeatureControls.ttf",
+      "synthesis": 1,
+      "shaped": "ABC",
+      "shift": 0,
+      "expected": [
+        [
+          34,
+          768,
+          0,
+          0
+        ],
+        [
+          35,
+          768,
+          555,
+          0
+        ],
+        [
+          36,
+          768,
+          1110,
+          0
+        ]
+      ],
+      "advance": 1665,
+      "hb": [
+        {
+          "g": 34,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 1479,
+          "ay": 0
+        },
+        {
+          "g": 35,
+          "cl": 1,
+          "dx": 0,
+          "dy": 0,
+          "ax": 1479,
+          "ay": 0
+        },
+        {
+          "g": 36,
+          "cl": 2,
+          "dx": 0,
+          "dy": 0,
+          "ax": 1479,
+          "ay": 0
+        }
+      ],
+      "upem": 2048
+    },
+    {
+      "name": "synth all small caps",
+      "css": "font-variant-caps:all-small-caps",
+      "text": "ABC",
+      "features": "",
+      "font": "FeatureControls.ttf",
+      "synthesis": 1,
+      "shaped": "ABC",
+      "shift": 0,
+      "expected": [
+        [
+          34,
+          768,
+          0,
+          0
+        ],
+        [
+          35,
+          768,
+          555,
+          0
+        ],
+        [
+          36,
+          768,
+          1110,
+          0
+        ]
+      ],
+      "advance": 1665,
+      "hb": [
+        {
+          "g": 34,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 1479,
+          "ay": 0
+        },
+        {
+          "g": 35,
+          "cl": 1,
+          "dx": 0,
+          "dy": 0,
+          "ax": 1479,
+          "ay": 0
+        },
+        {
+          "g": 36,
+          "cl": 2,
+          "dx": 0,
+          "dy": 0,
+          "ax": 1479,
+          "ay": 0
+        }
+      ],
+      "upem": 2048
+    },
+    {
+      "name": "synth cap low does not disable fallback",
+      "css": "font-variant-caps:small-caps;font-feature-settings:\"smcp\" off",
+      "text": "abc",
+      "features": "smcp=0",
+      "font": "FeatureControls.ttf",
+      "synthesis": 1,
+      "shaped": "ABC",
+      "shift": 0,
+      "expected": [
+        [
+          34,
+          768,
+          0,
+          0
+        ],
+        [
+          35,
+          768,
+          555,
+          0
+        ],
+        [
+          36,
+          768,
+          1110,
+          0
+        ]
+      ],
+      "advance": 1665,
+      "hb": [
+        {
+          "g": 34,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 1479,
+          "ay": 0
+        },
+        {
+          "g": 35,
+          "cl": 1,
+          "dx": 0,
+          "dy": 0,
+          "ax": 1479,
+          "ay": 0
+        },
+        {
+          "g": 36,
+          "cl": 2,
+          "dx": 0,
+          "dy": 0,
+          "ax": 1479,
+          "ay": 0
+        }
+      ],
+      "upem": 2048
+    },
+    {
+      "name": "required ligature survives none",
+      "css": "font-variant-ligatures:none",
+      "text": "qu",
+      "features": "liga=0,clig=0,dlig=0,hlig=0,calt=0",
+      "font": "FeatureControls.ttf",
+      "synthesis": 0,
+      "shaped": "qu",
+      "shift": 0,
+      "expected": [
+        [
+          33,
+          1024,
+          0,
+          0
+        ]
+      ],
+      "advance": 999,
+      "hb": [
+        {
+          "g": 33,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 1997,
+          "ay": 0
+        }
+      ],
+      "upem": 2048
+    },
+    {
+      "name": "numeric shorthand",
+      "css": "font-variant:tabular-nums lining-nums",
+      "text": "1188",
+      "features": "tnum=1,pnum=0,lnum=1,onum=0",
+      "font": "InvoiceSerif.ttf",
+      "synthesis": 0,
+      "shaped": "1188",
+      "shift": 0,
+      "expected": [
+        [
+          429,
+          1024,
+          0,
+          0
+        ],
+        [
+          429,
+          1024,
+          512,
+          0
+        ],
+        [
+          436,
+          1024,
+          1024,
+          0
+        ],
+        [
+          436,
+          1024,
+          1536,
+          0
+        ]
+      ],
+      "advance": 2048,
+      "hb": [
+        {
+          "g": 429,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 500,
+          "ay": 0
+        },
+        {
+          "g": 429,
+          "cl": 1,
+          "dx": 0,
+          "dy": 0,
+          "ax": 500,
+          "ay": 0
+        },
+        {
+          "g": 436,
+          "cl": 2,
+          "dx": 0,
+          "dy": 0,
+          "ax": 500,
+          "ay": 0
+        },
+        {
+          "g": 436,
+          "cl": 3,
+          "dx": 0,
+          "dy": 0,
+          "ax": 500,
+          "ay": 0
+        }
+      ],
+      "upem": 1000
+    },
+    {
+      "name": "caps shorthand",
+      "css": "font-variant:small-caps",
+      "text": "abc",
+      "features": "smcp=1,c2sc=0",
+      "font": "InvoiceSerif.ttf",
+      "synthesis": 0,
+      "shaped": "abc",
+      "shift": 0,
+      "expected": [
+        [
+          1113,
+          1024,
+          0,
+          0
+        ],
+        [
+          1114,
+          1024,
+          603,
+          0
+        ],
+        [
+          1115,
+          1024,
+          1210,
+          0
+        ]
+      ],
+      "advance": 1809,
+      "hb": [
+        {
+          "g": 1113,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 589,
+          "ay": 0
+        },
+        {
+          "g": 1114,
+          "cl": 1,
+          "dx": 0,
+          "dy": 0,
+          "ax": 593,
+          "ay": 0
+        },
+        {
+          "g": 1115,
+          "cl": 2,
+          "dx": 0,
+          "dy": 0,
+          "ax": 585,
+          "ay": 0
+        }
+      ],
+      "upem": 1000
+    },
+    {
+      "name": "legacy font shorthand caps",
+      "css": "font:small-caps 16px/32px F",
+      "text": "abc",
+      "features": "smcp=1,c2sc=0",
+      "font": "InvoiceSerif.ttf",
+      "synthesis": 0,
+      "shaped": "abc",
+      "shift": 0,
+      "expected": [
+        [
+          1113,
+          1024,
+          0,
+          0
+        ],
+        [
+          1114,
+          1024,
+          603,
+          0
+        ],
+        [
+          1115,
+          1024,
+          1210,
+          0
+        ]
+      ],
+      "advance": 1809,
+      "hb": [
+        {
+          "g": 1113,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 589,
+          "ay": 0
+        },
+        {
+          "g": 1114,
+          "cl": 1,
+          "dx": 0,
+          "dy": 0,
+          "ax": 593,
+          "ay": 0
+        },
+        {
+          "g": 1115,
+          "cl": 2,
+          "dx": 0,
+          "dy": 0,
+          "ax": 585,
+          "ay": 0
+        }
+      ],
+      "upem": 1000
+    },
+    {
+      "name": "ligatures shorthand none",
+      "css": "font-variant:none",
+      "text": "fi",
+      "features": "liga=0,clig=0,dlig=0,hlig=0,calt=0",
+      "font": "FeatureControls.ttf",
+      "synthesis": 0,
+      "shaped": "fi",
+      "shift": 0,
+      "expected": [
+        [
+          71,
+          1024,
+          0,
+          0
+        ],
+        [
+          74,
+          1024,
+          341,
+          0
+        ]
+      ],
+      "advance": 626,
+      "hb": [
+        {
+          "g": 71,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 682,
+          "ay": 0
+        },
+        {
+          "g": 74,
+          "cl": 1,
+          "dx": 0,
+          "dy": 0,
+          "ax": 569,
+          "ay": 0
+        }
+      ],
+      "upem": 2048
+    },
+    {
+      "name": "position shorthand",
+      "css": "font-variant:super",
+      "text": "2",
+      "features": "sups=1,subs=0",
+      "font": "FeatureControls.ttf",
+      "synthesis": 0,
+      "shaped": "2",
+      "shift": 0,
+      "expected": [
+        [
+          59,
+          1024,
+          0,
+          0
+        ]
+      ],
+      "advance": 626,
+      "hb": [
+        {
+          "g": 59,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 1251,
+          "ay": 0
+        }
+      ],
+      "upem": 2048
+    },
+    {
+      "name": "shorthand resets unmentioned variants",
+      "css": "font-variant-numeric:tabular-nums;font-variant:none",
+      "text": "1188",
+      "features": "liga=0,clig=0,dlig=0,hlig=0,calt=0",
+      "font": "InvoiceSerif.ttf",
+      "synthesis": 0,
+      "shaped": "1188",
+      "shift": 0,
+      "expected": [
+        [
+          440,
+          1024,
+          0,
+          0
+        ],
+        [
+          440,
+          1024,
+          436,
+          0
+        ],
+        [
+          447,
+          1024,
+          862,
+          0
+        ],
+        [
+          447,
+          1024,
+          1373,
+          0
+        ]
+      ],
+      "advance": 1894,
+      "hb": [
+        {
+          "g": 440,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 426,
+          "ay": 0
+        },
+        {
+          "g": 440,
+          "cl": 1,
+          "dx": 0,
+          "dy": 0,
+          "ax": 416,
+          "ay": 0
+        },
+        {
+          "g": 447,
+          "cl": 2,
+          "dx": 0,
+          "dy": 0,
+          "ax": 499,
+          "ay": 0
+        },
+        {
+          "g": 447,
+          "cl": 3,
+          "dx": 0,
+          "dy": 0,
+          "ax": 509,
+          "ay": 0
+        }
+      ],
+      "upem": 1000
+    },
+    {
+      "name": "diagonal-fractions",
+      "css": "font-variant-numeric:diagonal-fractions",
+      "text": "1/20",
+      "features": "afrc=0,frac=1",
+      "font": "InvoiceSerif.ttf",
+      "synthesis": 0,
+      "shaped": "1/20",
+      "shift": 0,
+      "expected": [
+        [
+          440,
+          1024,
+          0,
+          0
+        ],
+        [
+          696,
+          1024,
+          436,
+          0
+        ],
+        [
+          441,
+          1024,
+          579,
+          0
+        ],
+        [
+          439,
+          1024,
+          1099,
+          0
+        ]
+      ],
+      "advance": 1613,
+      "hb": [
+        {
+          "g": 440,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 426,
+          "ay": 0
+        },
+        {
+          "g": 696,
+          "cl": 1,
+          "dx": 0,
+          "dy": 0,
+          "ax": 140,
+          "ay": 0
+        },
+        {
+          "g": 441,
+          "cl": 2,
+          "dx": 0,
+          "dy": 0,
+          "ax": 508,
+          "ay": 0
+        },
+        {
+          "g": 439,
+          "cl": 3,
+          "dx": 0,
+          "dy": 0,
+          "ax": 502,
+          "ay": 0
+        }
+      ],
+      "upem": 1000
+    },
+    {
+      "name": "stacked-fractions",
+      "css": "font-variant-numeric:stacked-fractions",
+      "text": "1/20",
+      "features": "frac=0,afrc=1",
+      "font": "InvoiceSerif.ttf",
+      "synthesis": 0,
+      "shaped": "1/20",
+      "shift": 0,
+      "expected": [
+        [
+          440,
+          1024,
+          0,
+          0
+        ],
+        [
+          530,
+          1024,
+          436,
+          0
+        ],
+        [
+          441,
+          1024,
+          774,
+          0
+        ],
+        [
+          439,
+          1024,
+          1294,
+          0
+        ]
+      ],
+      "advance": 1808,
+      "hb": [
+        {
+          "g": 440,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 426,
+          "ay": 0
+        },
+        {
+          "g": 530,
+          "cl": 1,
+          "dx": 0,
+          "dy": 0,
+          "ax": 330,
+          "ay": 0
+        },
+        {
+          "g": 441,
+          "cl": 2,
+          "dx": 0,
+          "dy": 0,
+          "ax": 508,
+          "ay": 0
+        },
+        {
+          "g": 439,
+          "cl": 3,
+          "dx": 0,
+          "dy": 0,
+          "ax": 502,
+          "ay": 0
+        }
+      ],
+      "upem": 1000
+    },
+    {
+      "name": "ordinal",
+      "css": "font-variant-numeric:ordinal",
+      "text": "1/20",
+      "features": "ordn=1",
+      "font": "InvoiceSerif.ttf",
+      "synthesis": 0,
+      "shaped": "1/20",
+      "shift": 0,
+      "expected": [
+        [
+          440,
+          1024,
+          0,
+          0
+        ],
+        [
+          530,
+          1024,
+          436,
+          0
+        ],
+        [
+          441,
+          1024,
+          774,
+          0
+        ],
+        [
+          439,
+          1024,
+          1294,
+          0
+        ]
+      ],
+      "advance": 1808,
+      "hb": [
+        {
+          "g": 440,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 426,
+          "ay": 0
+        },
+        {
+          "g": 530,
+          "cl": 1,
+          "dx": 0,
+          "dy": 0,
+          "ax": 330,
+          "ay": 0
+        },
+        {
+          "g": 441,
+          "cl": 2,
+          "dx": 0,
+          "dy": 0,
+          "ax": 508,
+          "ay": 0
+        },
+        {
+          "g": 439,
+          "cl": 3,
+          "dx": 0,
+          "dy": 0,
+          "ax": 502,
+          "ay": 0
+        }
+      ],
+      "upem": 1000
+    },
+    {
+      "name": "slashed-zero",
+      "css": "font-variant-numeric:slashed-zero",
+      "text": "1/20",
+      "features": "zero=1",
+      "font": "InvoiceSerif.ttf",
+      "synthesis": 0,
+      "shaped": "1/20",
+      "shift": 0,
+      "expected": [
+        [
+          440,
+          1024,
+          0,
+          0
+        ],
+        [
+          530,
+          1024,
+          436,
+          0
+        ],
+        [
+          441,
+          1024,
+          774,
+          0
+        ],
+        [
+          438,
+          1024,
+          1294,
+          0
+        ]
+      ],
+      "advance": 1808,
+      "hb": [
+        {
+          "g": 440,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 426,
+          "ay": 0
+        },
+        {
+          "g": 530,
+          "cl": 1,
+          "dx": 0,
+          "dy": 0,
+          "ax": 330,
+          "ay": 0
+        },
+        {
+          "g": 441,
+          "cl": 2,
+          "dx": 0,
+          "dy": 0,
+          "ax": 508,
+          "ay": 0
+        },
+        {
+          "g": 438,
+          "cl": 3,
+          "dx": 0,
+          "dy": 0,
+          "ax": 502,
+          "ay": 0
+        }
+      ],
+      "upem": 1000
+    },
+    {
+      "name": "all-petite-caps",
+      "css": "font-variant-caps:all-petite-caps",
+      "text": "ABCabc",
+      "features": "pcap=0,c2pc=0,smcp=1,c2sc=1",
+      "font": "InvoiceSerif.ttf",
+      "synthesis": 0,
+      "shaped": "ABCabc",
+      "shift": 0,
+      "expected": [
+        [
+          1113,
+          1024,
+          0,
+          0
+        ],
+        [
+          1114,
+          1024,
+          603,
+          0
+        ],
+        [
+          1115,
+          1024,
+          1210,
+          0
+        ],
+        [
+          1113,
+          1024,
+          1809,
+          0
+        ],
+        [
+          1114,
+          1024,
+          2412,
+          0
+        ],
+        [
+          1115,
+          1024,
+          3019,
+          0
+        ]
+      ],
+      "advance": 3618,
+      "hb": [
+        {
+          "g": 1113,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 589,
+          "ay": 0
+        },
+        {
+          "g": 1114,
+          "cl": 1,
+          "dx": 0,
+          "dy": 0,
+          "ax": 593,
+          "ay": 0
+        },
+        {
+          "g": 1115,
+          "cl": 2,
+          "dx": 0,
+          "dy": 0,
+          "ax": 585,
+          "ay": 0
+        },
+        {
+          "g": 1113,
+          "cl": 3,
+          "dx": 0,
+          "dy": 0,
+          "ax": 589,
+          "ay": 0
+        },
+        {
+          "g": 1114,
+          "cl": 4,
+          "dx": 0,
+          "dy": 0,
+          "ax": 593,
+          "ay": 0
+        },
+        {
+          "g": 1115,
+          "cl": 5,
+          "dx": 0,
+          "dy": 0,
+          "ax": 585,
+          "ay": 0
+        }
+      ],
+      "upem": 1000
+    },
+    {
+      "name": "titling-caps",
+      "css": "font-variant-caps:titling-caps",
+      "text": "ABCabc",
+      "features": "titl=1",
+      "font": "InvoiceSerif.ttf",
+      "synthesis": 0,
+      "shaped": "ABCabc",
+      "shift": 0,
+      "expected": [
+        [
+          2,
+          1024,
+          0,
+          0
+        ],
+        [
+          3,
+          1024,
+          670,
+          0
+        ],
+        [
+          4,
+          1024,
+          1304,
+          0
+        ],
+        [
+          28,
+          1024,
+          1950,
+          0
+        ],
+        [
+          29,
+          1024,
+          2471,
+          0
+        ],
+        [
+          30,
+          1024,
+          3062,
+          0
+        ]
+      ],
+      "advance": 3562,
+      "hb": [
+        {
+          "g": 2,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 654,
+          "ay": 0
+        },
+        {
+          "g": 3,
+          "cl": 1,
+          "dx": 0,
+          "dy": 0,
+          "ax": 619,
+          "ay": 0
+        },
+        {
+          "g": 4,
+          "cl": 2,
+          "dx": 0,
+          "dy": 0,
+          "ax": 631,
+          "ay": 0
+        },
+        {
+          "g": 28,
+          "cl": 3,
+          "dx": 0,
+          "dy": 0,
+          "ax": 509,
+          "ay": 0
+        },
+        {
+          "g": 29,
+          "cl": 4,
+          "dx": 0,
+          "dy": 0,
+          "ax": 577,
+          "ay": 0
+        },
+        {
+          "g": 30,
+          "cl": 5,
+          "dx": 0,
+          "dy": 0,
+          "ax": 488,
+          "ay": 0
+        }
+      ],
+      "upem": 1000
+    },
+    {
+      "name": "native invoice super",
+      "css": "font-variant-position:super",
+      "text": "a",
+      "features": "sups=1,subs=0",
+      "font": "InvoiceSerif.ttf",
+      "synthesis": 0,
+      "shaped": "a",
+      "shift": 0,
+      "expected": [
+        [
+          643,
+          1024,
+          0,
+          0
+        ]
+      ],
+      "advance": 359,
+      "hb": [
+        {
+          "g": 643,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 351,
+          "ay": 0
+        }
+      ],
+      "upem": 1000
+    },
+    {
+      "name": "jis78",
+      "css": "font-variant-east-asian:jis78",
+      "text": "\u65e5",
+      "features": "jp78=1",
+      "font": "FeatureControls.ttf",
+      "synthesis": 0,
+      "shaped": "\u65e5",
+      "shift": 0,
+      "expected": [
+        [
+          56,
+          1024,
+          0,
+          0
+        ]
+      ],
+      "advance": 967,
+      "hb": [
+        {
+          "g": 56,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 1933,
+          "ay": 0
+        }
+      ],
+      "upem": 2048
+    },
+    {
+      "name": "jis83",
+      "css": "font-variant-east-asian:jis83",
+      "text": "\u65e5",
+      "features": "jp83=1",
+      "font": "FeatureControls.ttf",
+      "synthesis": 0,
+      "shaped": "\u65e5",
+      "shift": 0,
+      "expected": [
+        [
+          42,
+          1024,
+          0,
+          0
+        ]
+      ],
+      "advance": 285,
+      "hb": [
+        {
+          "g": 42,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 569,
+          "ay": 0
+        }
+      ],
+      "upem": 2048
+    },
+    {
+      "name": "jis90",
+      "css": "font-variant-east-asian:jis90",
+      "text": "\u65e5",
+      "features": "jp90=1",
+      "font": "FeatureControls.ttf",
+      "synthesis": 0,
+      "shaped": "\u65e5",
+      "shift": 0,
+      "expected": [
+        [
+          46,
+          1024,
+          0,
+          0
+        ]
+      ],
+      "advance": 853,
+      "hb": [
+        {
+          "g": 46,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 1706,
+          "ay": 0
+        }
+      ],
+      "upem": 2048
+    },
+    {
+      "name": "jis04",
+      "css": "font-variant-east-asian:jis04",
+      "text": "\u65e5",
+      "features": "jp04=1",
+      "font": "FeatureControls.ttf",
+      "synthesis": 0,
+      "shaped": "\u65e5",
+      "shift": 0,
+      "expected": [
+        [
+          47,
+          1024,
+          0,
+          0
+        ]
+      ],
+      "advance": 740,
+      "hb": [
+        {
+          "g": 47,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 1479,
+          "ay": 0
+        }
+      ],
+      "upem": 2048
+    },
+    {
+      "name": "simplified",
+      "css": "font-variant-east-asian:simplified",
+      "text": "\u65e5",
+      "features": "smpl=1",
+      "font": "FeatureControls.ttf",
+      "synthesis": 0,
+      "shaped": "\u65e5",
+      "shift": 0,
+      "expected": [
+        [
+          35,
+          1024,
+          0,
+          0
+        ]
+      ],
+      "advance": 740,
+      "hb": [
+        {
+          "g": 35,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 1479,
+          "ay": 0
+        }
+      ],
+      "upem": 2048
+    },
+    {
+      "name": "traditional",
+      "css": "font-variant-east-asian:traditional",
+      "text": "\u65e5",
+      "features": "trad=1",
+      "font": "FeatureControls.ttf",
+      "synthesis": 0,
+      "shaped": "\u65e5",
+      "shift": 0,
+      "expected": [
+        [
+          36,
+          1024,
+          0,
+          0
+        ]
+      ],
+      "advance": 740,
+      "hb": [
+        {
+          "g": 36,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 1479,
+          "ay": 0
+        }
+      ],
+      "upem": 2048
+    },
+    {
+      "name": "full-width",
+      "css": "font-variant-east-asian:full-width",
+      "text": "\u65e5",
+      "features": "fwid=1",
+      "font": "FeatureControls.ttf",
+      "synthesis": 0,
+      "shaped": "\u65e5",
+      "shift": 0,
+      "expected": [
+        [
+          57,
+          1024,
+          0,
+          0
+        ]
+      ],
+      "advance": 683,
+      "hb": [
+        {
+          "g": 57,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 1366,
+          "ay": 0
+        }
+      ],
+      "upem": 2048
+    },
+    {
+      "name": "proportional-width",
+      "css": "font-variant-east-asian:proportional-width",
+      "text": "\u65e5",
+      "features": "pwid=1",
+      "font": "FeatureControls.ttf",
+      "synthesis": 0,
+      "shaped": "\u65e5",
+      "shift": 0,
+      "expected": [
+        [
+          74,
+          1024,
+          0,
+          0
+        ]
+      ],
+      "advance": 285,
+      "hb": [
+        {
+          "g": 74,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 569,
+          "ay": 0
+        }
+      ],
+      "upem": 2048
+    },
+    {
+      "name": "ruby",
+      "css": "font-variant-east-asian:ruby",
+      "text": "\u65e5",
+      "features": "ruby=1",
+      "font": "FeatureControls.ttf",
+      "synthesis": 0,
+      "shaped": "\u65e5",
+      "shift": 0,
+      "expected": [
+        [
+          75,
+          1024,
+          0,
+          0
+        ]
+      ],
+      "advance": 285,
+      "hb": [
+        {
+          "g": 75,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 569,
+          "ay": 0
+        }
+      ],
+      "upem": 2048
+    },
+    {
+      "name": "historical forms",
+      "css": "font-variant-alternates:historical-forms",
+      "text": "A",
+      "features": "hist=1",
+      "font": "FeatureControls.ttf",
+      "synthesis": 0,
+      "shaped": "A",
+      "shift": 0,
+      "expected": [
+        [
+          50,
+          1024,
+          0,
+          0
+        ]
+      ],
+      "advance": 797,
+      "hb": [
+        {
+          "g": 50,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 1593,
+          "ay": 0
+        }
+      ],
+      "upem": 2048
+    },
+    {
+      "name": "legacy auto",
+      "css": "",
+      "text": "AV",
+      "features": "kern=1",
+      "font": "LegacyControls.ttf",
+      "synthesis": 0,
+      "shaped": "AV",
+      "shift": 0,
+      "expected": [
+        [
+          34,
+          1024,
+          0,
+          0
+        ],
+        [
+          55,
+          1024,
+          676,
+          0
+        ]
+      ],
+      "advance": 1359,
+      "hb": [
+        {
+          "g": 34,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 1415,
+          "ay": 0
+        },
+        {
+          "g": 55,
+          "cl": 1,
+          "dx": -64,
+          "dy": 0,
+          "ax": 1302,
+          "ay": 0
+        }
+      ],
+      "upem": 2048
+    },
+    {
+      "name": "legacy font-kerning:normal",
+      "css": "font-kerning:normal",
+      "text": "AV",
+      "features": "kern=1",
+      "font": "LegacyControls.ttf",
+      "synthesis": 0,
+      "shaped": "AV",
+      "shift": 0,
+      "expected": [
+        [
+          34,
+          1024,
+          0,
+          0
+        ],
+        [
+          55,
+          1024,
+          676,
+          0
+        ]
+      ],
+      "advance": 1359,
+      "hb": [
+        {
+          "g": 34,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 1415,
+          "ay": 0
+        },
+        {
+          "g": 55,
+          "cl": 1,
+          "dx": -64,
+          "dy": 0,
+          "ax": 1302,
+          "ay": 0
+        }
+      ],
+      "upem": 2048
+    },
+    {
+      "name": "legacy font-kerning:none",
+      "css": "font-kerning:none",
+      "text": "AV",
+      "features": "kern=0",
+      "font": "LegacyControls.ttf",
+      "synthesis": 0,
+      "shaped": "AV",
+      "shift": 0,
+      "expected": [
+        [
+          34,
+          1024,
+          0,
+          0
+        ],
+        [
+          55,
+          1024,
+          740,
+          0
+        ]
+      ],
+      "advance": 1423,
+      "hb": [
+        {
+          "g": 34,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 1479,
+          "ay": 0
+        },
+        {
+          "g": 55,
+          "cl": 1,
+          "dx": 0,
+          "dy": 0,
+          "ax": 1366,
+          "ay": 0
+        }
+      ],
+      "upem": 2048
+    },
+    {
+      "name": "legacy font-kerning:none;font-feature-settings:\"kern\" on",
+      "css": "font-kerning:none;font-feature-settings:\"kern\" on",
+      "text": "AV",
+      "features": "kern=1",
+      "font": "LegacyControls.ttf",
+      "synthesis": 0,
+      "shaped": "AV",
+      "shift": 0,
+      "expected": [
+        [
+          34,
+          1024,
+          0,
+          0
+        ],
+        [
+          55,
+          1024,
+          676,
+          0
+        ]
+      ],
+      "advance": 1359,
+      "hb": [
+        {
+          "g": 34,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 1415,
+          "ay": 0
+        },
+        {
+          "g": 55,
+          "cl": 1,
+          "dx": -64,
+          "dy": 0,
+          "ax": 1302,
+          "ay": 0
+        }
+      ],
+      "upem": 2048
+    },
+    {
+      "name": "feature string continuation",
+      "css": "font-feature-settings:\"tn\\\num\"",
+      "text": "1188",
+      "features": "tnum=1",
+      "font": "InvoiceSerif.ttf",
+      "synthesis": 0,
+      "shaped": "1188",
+      "shift": 0,
+      "expected": [
+        [
+          429,
+          1024,
+          0,
+          0
+        ],
+        [
+          429,
+          1024,
+          512,
+          0
+        ],
+        [
+          436,
+          1024,
+          1024,
+          0
+        ],
+        [
+          436,
+          1024,
+          1536,
+          0
+        ]
+      ],
+      "advance": 2048,
+      "hb": [
+        {
+          "g": 429,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 500,
+          "ay": 0
+        },
+        {
+          "g": 429,
+          "cl": 1,
+          "dx": 0,
+          "dy": 0,
+          "ax": 500,
+          "ay": 0
+        },
+        {
+          "g": 436,
+          "cl": 2,
+          "dx": 0,
+          "dy": 0,
+          "ax": 500,
+          "ay": 0
+        },
+        {
+          "g": 436,
+          "cl": 3,
+          "dx": 0,
+          "dy": 0,
+          "ax": 500,
+          "ay": 0
+        }
+      ],
+      "upem": 1000
+    },
+    {
+      "name": "synthetic caps expand sharp s",
+      "css": "font-variant-caps:small-caps",
+      "text": "stra\u00dfe",
+      "features": "",
+      "font": "FeatureControls.ttf",
+      "synthesis": 1,
+      "shaped": "STRASSE",
+      "shift": 0,
+      "expected": [
+        [
+          52,
+          768,
+          0,
+          0
+        ],
+        [
+          53,
+          768,
+          512,
+          0
+        ],
+        [
+          51,
+          768,
+          981,
+          0
+        ],
+        [
+          34,
+          768,
+          1536,
+          0
+        ],
+        [
+          52,
+          768,
+          2091,
+          0
+        ],
+        [
+          52,
+          768,
+          2603,
+          0
+        ],
+        [
+          38,
+          768,
+          3115,
+          0
+        ]
+      ],
+      "advance": 3627,
+      "hb": [
+        {
+          "g": 52,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 1366,
+          "ay": 0
+        },
+        {
+          "g": 53,
+          "cl": 1,
+          "dx": 0,
+          "dy": 0,
+          "ax": 1251,
+          "ay": 0
+        },
+        {
+          "g": 51,
+          "cl": 2,
+          "dx": 0,
+          "dy": 0,
+          "ax": 1479,
+          "ay": 0
+        },
+        {
+          "g": 34,
+          "cl": 3,
+          "dx": 0,
+          "dy": 0,
+          "ax": 1479,
+          "ay": 0
+        },
+        {
+          "g": 52,
+          "cl": 4,
+          "dx": 0,
+          "dy": 0,
+          "ax": 1366,
+          "ay": 0
+        },
+        {
+          "g": 52,
+          "cl": 5,
+          "dx": 0,
+          "dy": 0,
+          "ax": 1366,
+          "ay": 0
+        },
+        {
+          "g": 38,
+          "cl": 6,
+          "dx": 0,
+          "dy": 0,
+          "ax": 1366,
+          "ay": 0
+        }
+      ],
+      "upem": 2048
+    },
+    {
+      "name": "native ordinal letter",
+      "css": "font-variant-numeric:ordinal",
+      "text": "1a",
+      "features": "ordn=1",
+      "font": "InvoiceSerif.ttf",
+      "synthesis": 0,
+      "shaped": "1a",
+      "shift": 0,
+      "expected": [
+        [
+          440,
+          1024,
+          0,
+          0
+        ],
+        [
+          643,
+          1024,
+          397,
+          0
+        ]
+      ],
+      "advance": 756,
+      "hb": [
+        {
+          "g": 440,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 388,
+          "ay": 0
+        },
+        {
+          "g": 643,
+          "cl": 1,
+          "dx": 0,
+          "dy": 0,
+          "ax": 351,
+          "ay": 0
+        }
+      ],
+      "upem": 1000
+    },
+    {
+      "name": "native stacked fraction",
+      "css": "font-variant-numeric:stacked-fractions",
+      "text": "1/2",
+      "features": "afrc=1,frac=0",
+      "font": "FeatureControls.ttf",
+      "synthesis": 0,
+      "shaped": "1/2",
+      "shift": 0,
+      "expected": [
+        [
+          7,
+          1024,
+          0,
+          0
+        ]
+      ],
+      "advance": 740,
+      "hb": [
+        {
+          "g": 7,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 1479,
+          "ay": 0
+        }
+      ],
+      "upem": 2048
+    },
+    {
+      "name": "native petite caps",
+      "css": "font-variant-caps:petite-caps",
+      "text": "c",
+      "features": "pcap=1,c2pc=0",
+      "font": "FeatureControls.ttf",
+      "synthesis": 0,
+      "shaped": "c",
+      "shift": 0,
+      "expected": [
+        [
+          89,
+          1024,
+          0,
+          0
+        ]
+      ],
+      "advance": 570,
+      "hb": [
+        {
+          "g": 89,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 1139,
+          "ay": 0
+        }
+      ],
+      "upem": 2048
+    },
+    {
+      "name": "native all petite caps",
+      "css": "font-variant-caps:all-petite-caps",
+      "text": "Cc",
+      "features": "pcap=1,c2pc=1",
+      "font": "FeatureControls.ttf",
+      "synthesis": 0,
+      "shaped": "Cc",
+      "shift": 0,
+      "expected": [
+        [
+          89,
+          1024,
+          0,
+          0
+        ],
+        [
+          89,
+          1024,
+          570,
+          0
+        ]
+      ],
+      "advance": 1140,
+      "hb": [
+        {
+          "g": 89,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 1139,
+          "ay": 0
+        },
+        {
+          "g": 89,
+          "cl": 1,
+          "dx": 0,
+          "dy": 0,
+          "ax": 1139,
+          "ay": 0
+        }
+      ],
+      "upem": 2048
+    },
+    {
+      "name": "native petite partial coverage is not synthesized",
+      "css": "font-variant-caps:petite-caps",
+      "text": "a",
+      "features": "pcap=1,c2pc=0",
+      "font": "FeatureControls.ttf",
+      "synthesis": 0,
+      "shaped": "a",
+      "shift": 0,
+      "expected": [
+        [
+          66,
+          1024,
+          0,
+          0
+        ]
+      ],
+      "advance": 570,
+      "hb": [
+        {
+          "g": 66,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 1139,
+          "ay": 0
+        }
+      ],
+      "upem": 2048
+    },
+    {
+      "name": "native titling caps",
+      "css": "font-variant-caps:titling-caps",
+      "text": "C",
+      "features": "titl=1",
+      "font": "FeatureControls.ttf",
+      "synthesis": 0,
+      "shaped": "C",
+      "shift": 0,
+      "expected": [
+        [
+          56,
+          1024,
+          0,
+          0
+        ]
+      ],
+      "advance": 967,
+      "hb": [
+        {
+          "g": 56,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 1933,
+          "ay": 0
+        }
+      ],
+      "upem": 2048
+    },
+    {
+      "name": "native small caps unicase fallback",
+      "css": "font-variant-caps:unicase",
+      "text": "Ab",
+      "font": "InvoiceSerif.ttf",
+      "segments": [
+        {
+          "name": "segment",
+          "css": "font-variant-caps:unicase",
+          "text": "a",
+          "features": "smcp=1",
+          "font": "InvoiceSerif.ttf",
+          "synthesis": 0,
+          "shaped": "a",
+          "shift": 0,
+          "expected": [
+            [
+              1113,
+              1024,
+              0,
+              0
+            ]
+          ],
+          "advance": 603,
+          "hb": [
+            {
+              "g": 1113,
+              "cl": 0,
+              "dx": 0,
+              "dy": 0,
+              "ax": 589,
+              "ay": 0
+            }
+          ],
+          "upem": 1000
+        },
+        {
+          "name": "segment",
+          "css": "font-variant-caps:unicase",
+          "text": "b",
+          "features": "smcp=0",
+          "font": "InvoiceSerif.ttf",
+          "synthesis": 0,
+          "shaped": "b",
+          "shift": 0,
+          "expected": [
+            [
+              29,
+              1024,
+              0,
+              0
+            ]
+          ],
+          "advance": 591,
+          "hb": [
+            {
+              "g": 29,
+              "cl": 0,
+              "dx": 0,
+              "dy": 0,
+              "ax": 577,
+              "ay": 0
+            }
+          ],
+          "upem": 1000
+        }
+      ],
+      "expected": [
+        [
+          1113,
+          1024,
+          0,
+          0
+        ],
+        [
+          29,
+          1024,
+          603,
+          0
+        ]
+      ],
+      "advance": 1194
+    },
+    {
+      "name": "synthetic unicase fallback",
+      "css": "font-variant-caps:unicase",
+      "text": "Ab",
+      "font": "FeatureControls.ttf",
+      "segments": [
+        {
+          "name": "segment",
+          "css": "font-variant-caps:unicase",
+          "text": "A",
+          "features": "",
+          "font": "FeatureControls.ttf",
+          "synthesis": 1,
+          "shaped": "A",
+          "shift": 0,
+          "expected": [
+            [
+              34,
+              768,
+              0,
+              0
+            ]
+          ],
+          "advance": 555,
+          "hb": [
+            {
+              "g": 34,
+              "cl": 0,
+              "dx": 0,
+              "dy": 0,
+              "ax": 1479,
+              "ay": 0
+            }
+          ],
+          "upem": 2048
+        },
+        {
+          "name": "segment",
+          "css": "font-variant-caps:unicase",
+          "text": "b",
+          "features": "",
+          "font": "FeatureControls.ttf",
+          "synthesis": 0,
+          "shaped": "b",
+          "shift": 0,
+          "expected": [
+            [
+              67,
+              1024,
+              0,
+              0
+            ]
+          ],
+          "advance": 626,
+          "hb": [
+            {
+              "g": 67,
+              "cl": 0,
+              "dx": 0,
+              "dy": 0,
+              "ax": 1251,
+              "ay": 0
+            }
+          ],
+          "upem": 2048
+        }
+      ],
+      "expected": [
+        [
+          34,
+          768,
+          0,
+          0
+        ],
+        [
+          67,
+          1024,
+          555,
+          0
+        ]
+      ],
+      "advance": 1181
+    },
+    {
+      "name": "caseless glyphs keep their size",
+      "css": "font-variant-caps:small-caps",
+      "text": "a2X",
+      "font": "FeatureControls.ttf",
+      "segments": [
+        {
+          "name": "segment",
+          "css": "font-variant-caps:small-caps",
+          "text": "A",
+          "features": "",
+          "font": "FeatureControls.ttf",
+          "synthesis": 1,
+          "shaped": "A",
+          "shift": 0,
+          "expected": [
+            [
+              34,
+              768,
+              0,
+              0
+            ]
+          ],
+          "advance": 555,
+          "hb": [
+            {
+              "g": 34,
+              "cl": 0,
+              "dx": 0,
+              "dy": 0,
+              "ax": 1479,
+              "ay": 0
+            }
+          ],
+          "upem": 2048
+        },
+        {
+          "name": "segment",
+          "css": "font-variant-caps:small-caps",
+          "text": "2X",
+          "features": "",
+          "font": "FeatureControls.ttf",
+          "synthesis": 0,
+          "shaped": "2X",
+          "shift": 0,
+          "expected": [
+            [
+              19,
+              1024,
+              0,
+              0
+            ],
+            [
+              57,
+              1024,
+              570,
+              0
+            ]
+          ],
+          "advance": 1253,
+          "hb": [
+            {
+              "g": 19,
+              "cl": 0,
+              "dx": 0,
+              "dy": 0,
+              "ax": 1139,
+              "ay": 0
+            },
+            {
+              "g": 57,
+              "cl": 1,
+              "dx": 0,
+              "dy": 0,
+              "ax": 1366,
+              "ay": 0
+            }
+          ],
+          "upem": 2048
+        }
+      ],
+      "expected": [
+        [
+          34,
+          768,
+          0,
+          0
+        ],
+        [
+          19,
+          1024,
+          555,
+          0
+        ],
+        [
+          57,
+          1024,
+          1125,
+          0
+        ]
+      ],
+      "advance": 1808
+    },
+    {
+      "name": "all small caps preserve caseless size",
+      "css": "font-variant-caps:all-small-caps",
+      "text": "Aa2",
+      "font": "FeatureControls.ttf",
+      "segments": [
+        {
+          "name": "segment",
+          "css": "font-variant-caps:all-small-caps",
+          "text": "AA",
+          "features": "",
+          "font": "FeatureControls.ttf",
+          "synthesis": 1,
+          "shaped": "AA",
+          "shift": 0,
+          "expected": [
+            [
+              34,
+              768,
+              0,
+              0
+            ],
+            [
+              34,
+              768,
+              555,
+              0
+            ]
+          ],
+          "advance": 1110,
+          "hb": [
+            {
+              "g": 34,
+              "cl": 0,
+              "dx": 0,
+              "dy": 0,
+              "ax": 1479,
+              "ay": 0
+            },
+            {
+              "g": 34,
+              "cl": 1,
+              "dx": 0,
+              "dy": 0,
+              "ax": 1479,
+              "ay": 0
+            }
+          ],
+          "upem": 2048
+        },
+        {
+          "name": "segment",
+          "css": "font-variant-caps:all-small-caps",
+          "text": "2",
+          "features": "",
+          "font": "FeatureControls.ttf",
+          "synthesis": 0,
+          "shaped": "2",
+          "shift": 0,
+          "expected": [
+            [
+              19,
+              1024,
+              0,
+              0
+            ]
+          ],
+          "advance": 570,
+          "hb": [
+            {
+              "g": 19,
+              "cl": 0,
+              "dx": 0,
+              "dy": 0,
+              "ax": 1139,
+              "ay": 0
+            }
+          ],
+          "upem": 2048
+        }
+      ],
+      "expected": [
+        [
+          34,
+          768,
+          0,
+          0
+        ],
+        [
+          34,
+          768,
+          555,
+          0
+        ],
+        [
+          19,
+          1024,
+          1110,
+          0
+        ]
+      ],
+      "advance": 1680
+    },
+    {
+      "name": "caps and position synthesis compose",
+      "css": "font-variant-caps:small-caps;font-variant-position:sub",
+      "text": "ab2",
+      "font": "FeatureControls.ttf",
+      "segments": [
+        {
+          "name": "segment",
+          "css": "font-variant-caps:small-caps;font-variant-position:sub",
+          "text": "AB",
+          "features": "subs=0,sups=0",
+          "font": "FeatureControls.ttf",
+          "synthesis": 3,
+          "shaped": "AB",
+          "shift": 205,
+          "expected": [
+            [
+              34,
+              512,
+              0,
+              205
+            ],
+            [
+              35,
+              512,
+              370,
+              205
+            ]
+          ],
+          "advance": 740,
+          "hb": [
+            {
+              "g": 34,
+              "cl": 0,
+              "dx": 0,
+              "dy": 0,
+              "ax": 1479,
+              "ay": 0
+            },
+            {
+              "g": 35,
+              "cl": 1,
+              "dx": 0,
+              "dy": 0,
+              "ax": 1479,
+              "ay": 0
+            }
+          ],
+          "upem": 2048
+        },
+        {
+          "name": "segment",
+          "css": "font-variant-caps:small-caps;font-variant-position:sub",
+          "text": "2",
+          "features": "subs=0,sups=0",
+          "font": "FeatureControls.ttf",
+          "synthesis": 2,
+          "shaped": "2",
+          "shift": 205,
+          "expected": [
+            [
+              19,
+              683,
+              0,
+              205
+            ]
+          ],
+          "advance": 380,
+          "hb": [
+            {
+              "g": 19,
+              "cl": 0,
+              "dx": 0,
+              "dy": 0,
+              "ax": 1139,
+              "ay": 0
+            }
+          ],
+          "upem": 2048
+        }
+      ],
+      "expected": [
+        [
+          34,
+          512,
+          0,
+          205
+        ],
+        [
+          35,
+          512,
+          370,
+          205
+        ],
+        [
+          19,
+          683,
+          740,
+          205
+        ]
+      ],
+      "advance": 1120
+    },
+    {
+      "name": "legacy class normal",
+      "css": "font-kerning:normal",
+      "text": "AV",
+      "features": "kern=1",
+      "font": "LegacyClassControls.ttf",
+      "synthesis": 0,
+      "shaped": "AV",
+      "shift": 0,
+      "expected": [
+        [
+          34,
+          1024,
+          0,
+          0
+        ],
+        [
+          55,
+          1024,
+          676,
+          0
+        ]
+      ],
+      "advance": 1359,
+      "hb": [
+        {
+          "g": 34,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 1415,
+          "ay": 0
+        },
+        {
+          "g": 55,
+          "cl": 1,
+          "dx": -64,
+          "dy": 0,
+          "ax": 1302,
+          "ay": 0
+        }
+      ],
+      "upem": 2048
+    },
+    {
+      "name": "legacy class none",
+      "css": "font-kerning:none",
+      "text": "AV",
+      "features": "kern=0",
+      "font": "LegacyClassControls.ttf",
+      "synthesis": 0,
+      "shaped": "AV",
+      "shift": 0,
+      "expected": [
+        [
+          34,
+          1024,
+          0,
+          0
+        ],
+        [
+          55,
+          1024,
+          740,
+          0
+        ]
+      ],
+      "advance": 1423,
+      "hb": [
+        {
+          "g": 34,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 1479,
+          "ay": 0
+        },
+        {
+          "g": 55,
+          "cl": 1,
+          "dx": 0,
+          "dy": 0,
+          "ax": 1366,
+          "ay": 0
+        }
+      ],
+      "upem": 2048
+    },
+    {
+      "name": "Arabic required forms survive ligatures none",
+      "css": "font-variant-ligatures:none",
+      "text": "\u0644\u0627",
+      "features": "liga=0,clig=0,dlig=0,hlig=0,calt=0",
+      "font": "NotoSansArabicSubset.ttf",
+      "synthesis": 0,
+      "shaped": "\u0644\u0627",
+      "shift": 0,
+      "expected": [
+        [
+          6,
+          1024,
+          0,
+          0
+        ],
+        [
+          63,
+          1024,
+          372,
+          0
+        ]
+      ],
+      "advance": 596,
+      "hb": [
+        {
+          "g": 6,
+          "cl": 1,
+          "dx": 0,
+          "dy": 0,
+          "ax": 363,
+          "ay": 0
+        },
+        {
+          "g": 63,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 219,
+          "ay": 0
+        }
+      ],
+      "upem": 1000
+    },
+    {
+      "name": "Arabic low level required ligature toggle",
+      "css": "font-feature-settings:\"rlig\" off",
+      "text": "\u0644\u0627",
+      "features": "rlig=0",
+      "font": "NotoSansArabicSubset.ttf",
+      "synthesis": 0,
+      "shaped": "\u0644\u0627",
+      "shift": 0,
+      "expected": [
+        [
+          5,
+          1024,
+          0,
+          0
+        ],
+        [
+          62,
+          1024,
+          298,
+          0
+        ]
+      ],
+      "advance": 564,
+      "hb": [
+        {
+          "g": 5,
+          "cl": 1,
+          "dx": 0,
+          "dy": 0,
+          "ax": 291,
+          "ay": 0
+        },
+        {
+          "g": 62,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 260,
+          "ay": 0
+        }
+      ],
+      "upem": 1000
+    },
+    {
+      "name": "Arabic low level joining feature toggle",
+      "css": "font-feature-settings:\"init\" off",
+      "text": "\u0628\u0628",
+      "features": "init=0",
+      "font": "NotoSansArabicSubset.ttf",
+      "synthesis": 0,
+      "shaped": "\u0628\u0628",
+      "shift": 0,
+      "expected": [
+        [
+          214,
+          1024,
+          396,
+          24
+        ],
+        [
+          11,
+          1024,
+          0,
+          0
+        ],
+        [
+          214,
+          1024,
+          1539,
+          24
+        ],
+        [
+          10,
+          1024,
+          1119,
+          0
+        ]
+      ],
+      "advance": 2136,
+      "hb": [
+        {
+          "g": 214,
+          "cl": 1,
+          "dx": 387,
+          "dy": -23,
+          "ax": 0,
+          "ay": 0
+        },
+        {
+          "g": 11,
+          "cl": 1,
+          "dx": 0,
+          "dy": 0,
+          "ax": 1093,
+          "ay": 0
+        },
+        {
+          "g": 214,
+          "cl": 0,
+          "dx": 410,
+          "dy": -23,
+          "ax": 0,
+          "ay": 0
+        },
+        {
+          "g": 10,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 993,
+          "ay": 0
+        }
+      ],
+      "upem": 1000
+    },
+    {
+      "name": "synthetic caps keep combining cluster",
+      "css": "font-variant-caps:small-caps",
+      "text": "a\u0301",
+      "features": "",
+      "font": "LiberationSansBold.ttf",
+      "synthesis": 1,
+      "shaped": "A\u0301",
+      "shift": 0,
+      "expected": [
+        [
+          131,
+          768,
+          0,
+          0
+        ]
+      ],
+      "advance": 555,
+      "hb": [
+        {
+          "g": 131,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 1479,
+          "ay": 0
+        }
+      ],
+      "upem": 2048
+    },
+    {
+      "name": "math alternate value",
+      "css": "font-feature-settings:\"salt\" calc(1 + 1)",
+      "text": "Q",
+      "features": "salt=2",
+      "font": "FeatureControls.ttf",
+      "synthesis": 0,
+      "shaped": "Q",
+      "shift": 0,
+      "expected": [
+        [
+          52,
+          1024,
+          0,
+          0
+        ]
+      ],
+      "advance": 683,
+      "hb": [
+        {
+          "g": 52,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 1366,
+          "ay": 0
+        }
+      ],
+      "upem": 2048
+    },
+    {
+      "name": "math integer rounding",
+      "css": "font-feature-settings:\"salt\" calc(0.5)",
+      "text": "Q",
+      "features": "salt=1",
+      "font": "FeatureControls.ttf",
+      "synthesis": 0,
+      "shaped": "Q",
+      "shift": 0,
+      "expected": [
+        [
+          51,
+          1024,
+          0,
+          0
+        ]
+      ],
+      "advance": 740,
+      "hb": [
+        {
+          "g": 51,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 1479,
+          "ay": 0
+        }
+      ],
+      "upem": 2048
+    },
+    {
+      "name": "math negative clamps at computed value",
+      "css": "font-feature-settings:\"salt\" calc(-1)",
+      "text": "Q",
+      "features": "salt=0",
+      "font": "FeatureControls.ttf",
+      "synthesis": 0,
+      "shaped": "Q",
+      "shift": 0,
+      "expected": [
+        [
+          50,
+          1024,
+          0,
+          0
+        ]
+      ],
+      "advance": 797,
+      "hb": [
+        {
+          "g": 50,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 1593,
+          "ay": 0
+        }
+      ],
+      "upem": 2048
+    },
+    {
+      "name": "invalid dimensional math retains prior value",
+      "css": "font-feature-settings:\"salt\" 2;font-feature-settings:\"salt\" calc(1px)",
+      "text": "Q",
+      "features": "salt=2",
+      "font": "FeatureControls.ttf",
+      "synthesis": 0,
+      "shaped": "Q",
+      "shift": 0,
+      "expected": [
+        [
+          52,
+          1024,
+          0,
+          0
+        ]
+      ],
+      "advance": 683,
+      "hb": [
+        {
+          "g": 52,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 1366,
+          "ay": 0
+        }
+      ],
+      "upem": 2048
+    }
+  ]
+}

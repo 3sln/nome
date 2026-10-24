@@ -3,8 +3,10 @@
 
 use crate::nome::csstokens::*;
 use crate::nome::cssvalues::*;
+use crate::nome::featuretags::*;
 use crate::nome::grammar::*;
 use crate::nome::propname::*;
+use crate::nome::props::*;
 use crate::nome::sheet::*;
 
 pub(crate) fn op_word() -> i32 {
@@ -1993,6 +1995,12 @@ pub fn check_value(mut work: &mut crate::port::Cells, mut accs: &mut crate::port
         if wide_keyword(b, toks, value_start(vals, 0)) == 1 {
             return vr_valid();
         }
+    }
+    if row == prop_font_feature_settings() {
+        if ft_read(b, toks, from, to, work) >= 0 {
+            return vr_valid();
+        }
+        return vr_invalid();
     }
     let entry: i32 = PROP_GRAMMAR[(row) as usize];
     if entry < 0 {

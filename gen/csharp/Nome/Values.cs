@@ -1992,6 +1992,12 @@ public static class Values {
                 return VrValid();
             }
         }
+        if (row == Props.PropFontFeatureSettings()) {
+            if (Featuretags.FtRead(b, toks, from, to, work) >= 0) {
+                return VrValid();
+            }
+            return VrInvalid();
+        }
         int entry = Grammar.PropGrammar[row];
         if (entry < 0) {
             return VrUnknown();

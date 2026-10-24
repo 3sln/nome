@@ -5,8 +5,11 @@ package resolvefont
 
 import (
 	"nome/cascadeloop"
+	"nome/featuretags"
 	"nome/fontface"
 	"nome/port"
+	"nome/propname"
+	"nome/props"
 	"nome/resolveplan"
 	"nome/sheet"
 )
@@ -35,6 +38,39 @@ func rpDecl(src []byte, toks *port.Cells, rules *port.Cells, decls *port.Cells, 
 		var cut *port.Bytes = port.NewBytes()
 		resolveplan.RpCopy(cut, port.BytesBlob(raw), at, port.BytesLen(raw)-at)
 		resolveplan.RpTrim(port.BytesBlob(cut), out)
+	}
+	return 0
+}
+
+func rpFontFeatures(src []byte, toks *port.Cells, rules *port.Cells, decls *port.Cells, rule int32, descr *port.Bytes) int32 {
+	var d int32 = sheet.RuleAt(rules, rule, sheet.RfFirstDecl())
+	var last int32 = -1
+	var active int32 = 0
+	var pairs *port.Cells = port.NewCells()
+	for d >= 0 {
+		var name int32 = sheet.DeclAt(decls, d, sheet.DfName())
+		if (name >= 0) && (sheet.DeclAt(decls, d, sheet.DfImportant()) == 0) {
+			if propname.PropertyOf(src, toks, name) == props.PropFontFeatureSettings() {
+				var from int32 = sheet.DeclAt(decls, d, sheet.DfValue())
+				var to int32 = sheet.DeclAt(decls, d, sheet.DfValueEnd())
+				var n int32 = featuretags.FtRead(src, toks, from, to, pairs)
+				if n >= 0 {
+					last = d
+					active = n
+				}
+			}
+		}
+		d = sheet.DeclAt(decls, d, sheet.DfNext())
+	}
+	if (last >= 0) && (active > 0) {
+		var raw *port.Bytes = port.NewBytes()
+		var cut *port.Bytes = port.NewBytes()
+		var from int32 = sheet.DeclAt(decls, last, sheet.DfValue())
+		var to int32 = sheet.DeclAt(decls, last, sheet.DfValueEnd())
+		var at int32 = cascadeloop.CwTextOf(raw, toks, src, from, to)
+		resolveplan.RpCopy(cut, port.BytesBlob(raw), at, port.BytesLen(raw)-at)
+		port.BytesPush(descr, 59)
+		resolveplan.RpTrim(port.BytesBlob(cut), descr)
 	}
 	return 0
 }
@@ -72,6 +108,7 @@ func RfFonts(src []byte, toks *port.Cells, rules *port.Cells, decls *port.Cells,
 							rpDecl(src, toks, rules, decls, r, which, descr)
 							i += 1
 						}
+						rpFontFeatures(src, toks, rules, decls, r, descr)
 						var fa int32 = port.BytesLen(text)
 						resolveplan.RpCopy(text, port.BytesBlob(family), 0, port.BytesLen(family))
 						var da int32 = port.BytesLen(text)

@@ -151,7 +151,7 @@ public static class Dlbuild {
         return 1;
     }
     public static int TxStride() {
-        return 10;
+        return 11;
     }
     internal static int TxCell(nome.Port.Cells texts, int box, int field, int absent) {
         if (box < 0) {
@@ -579,6 +579,68 @@ public static class Dlbuild {
         }
         return wrote;
     }
+    internal static int DbFeatureText(nome.Port.Cells runs, int lines, int start, int metaStart, int font, int size, int colour, int x, int y, int from, int to, nome.Port.Cells actual, nome.Port.Cells tape) {
+        nome.Port.Cells glyphs = nome.Port.NewCells();
+        int at = start;
+        int meta = metaStart;
+        int line = 0;
+        int wrote = 0;
+        while (line < lines) {
+            int count = nome.Port.CellsAt(runs, at);
+            int g = 0;
+            int shown = 1;
+            if (to >= 0) {
+                if ((line < from) || (line >= to)) {
+                    shown = 0;
+                }
+            }
+            while (g < count) {
+                int code = nome.Port.CellsAt(runs, meta);
+                int chars = nome.Port.CellsAt(runs, meta + 1);
+                int cell = (at + 1) + (g * 3);
+                int key = nome.Port.CellsAt(runs, cell);
+                int packedFace = key / 65536;
+                int face = font;
+                int c = 0;
+                int collecting = 1;
+                if (packedFace > 0) {
+                    face = packedFace - 1;
+                }
+                nome.Port.CellsDrop(actual, 0);
+                nome.Port.CellsDrop(glyphs, 0);
+                while (c < chars) {
+                    nome.Port.CellsPush(actual, nome.Port.CellsAt(runs, (meta + 2) + c));
+                    c += 1;
+                }
+                while (collecting == 1) {
+                    int glyphCell = (at + 1) + (g * 3);
+                    int glyphKey = nome.Port.CellsAt(runs, glyphCell);
+                    nome.Port.CellsPush(glyphs, glyphKey % 65536);
+                    nome.Port.CellsPush(glyphs, x + nome.Port.CellsAt(runs, glyphCell + 1));
+                    nome.Port.CellsPush(glyphs, y + nome.Port.CellsAt(runs, glyphCell + 2));
+                    meta = (meta + 2) + nome.Port.CellsAt(runs, meta + 1);
+                    g += 1;
+                    collecting = 0;
+                    if (g < count) {
+                        if ((nome.Port.CellsAt(runs, meta + 1) == 0) && (nome.Port.CellsAt(runs, meta) == code)) {
+                            int nextKey = nome.Port.CellsAt(runs, (at + 1) + (g * 3));
+                            if ((nextKey / 65536) == packedFace) {
+                                collecting = 1;
+                            }
+                        }
+                    }
+                }
+                if (shown == 1) {
+                    int glyphSize = Shape.ShSynthesisSize(size, code);
+                    Displaylist.DlPutTextRun(tape, face, glyphSize, colour, glyphs, actual);
+                    wrote += 1;
+                }
+            }
+            at = (at + 1) + (count * 3);
+            line += 1;
+        }
+        return wrote;
+    }
     internal static int DbGlyphs(nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells windows, int p, int box, int x, int y0, nome.Port.Cells quad, nome.Port.Cells tape) {
         x += Round.RdLwInline(windows, p);
         // One box's text, as one glyph run per line. Answers how many
@@ -612,6 +674,7 @@ public static class Dlbuild {
         int font = TxFont(texts, box);
         int size = TxSize(texts, box);
         int colour = TxColour(texts, box);
+        int metadataAt = TxCell(texts, box, 10, 0);
         int at = TxRunsAt(texts, box);
         int li = 0;
         int wrote = 0;
@@ -626,36 +689,40 @@ public static class Dlbuild {
         // nothing above it in the row's -- so a line whose characters
         // fell back to a second face is two runs in two fonts, and a
         // line in one face is the one run it always was.
-        while (li < lines) {
-            int count = nome.Port.CellsAt(runs, at);
-            int g = 0;
-            if (to >= 0) {
-                if (li < from) {
-                    g = count;
+        if (metadataAt > 0) {
+            wrote += DbFeatureText(runs, lines, at, metadataAt - 1, font, size, colour, x, y, from, to, quad, tape);
+        } else {
+            while (li < lines) {
+                int count = nome.Port.CellsAt(runs, at);
+                int g = 0;
+                if (to >= 0) {
+                    if (li < from) {
+                        g = count;
+                    }
                 }
+                if (to >= 0) {
+                    if (li >= to) {
+                        g = count;
+                    }
+                }
+                while (g < count) {
+                    int code = nome.Port.CellsAt(runs, (at + 1) + (g * 3)) / 65536;
+                    int e = g + 1;
+                    int gfont = font;
+                    while ((e < count) && ((nome.Port.CellsAt(runs, (at + 1) + (e * 3)) / 65536) == code)) {
+                        e += 1;
+                    }
+                    if (code > 0) {
+                        gfont = code - 1;
+                    }
+                    DbShift(runs, (at + 1) + (g * 3), e - g, x, y, quad);
+                    Displaylist.DlPutGlyphs(tape, gfont, size, space, colour, quad);
+                    wrote += 1;
+                    g = e;
+                }
+                at = (at + 1) + (count * 3);
+                li += 1;
             }
-            if (to >= 0) {
-                if (li >= to) {
-                    g = count;
-                }
-            }
-            while (g < count) {
-                int code = nome.Port.CellsAt(runs, (at + 1) + (g * 3)) / 65536;
-                int e = g + 1;
-                int gfont = font;
-                while ((e < count) && ((nome.Port.CellsAt(runs, (at + 1) + (e * 3)) / 65536) == code)) {
-                    e += 1;
-                }
-                if (code > 0) {
-                    gfont = code - 1;
-                }
-                DbShift(runs, (at + 1) + (g * 3), e - g, x, y, quad);
-                Displaylist.DlPutGlyphs(tape, gfont, size, space, colour, quad);
-                wrote += 1;
-                g = e;
-            }
-            at = (at + 1) + (count * 3);
-            li += 1;
         }
         wrote += DbStrokes(texts, runs, windows, p, box, x, y, DkThrough(), quad, tape);
         return wrote;
@@ -2112,6 +2179,7 @@ public static class Dlbuild {
         nome.Port.CellsPush(texts, -1);
         nome.Port.CellsPush(texts, 0);
         nome.Port.CellsPush(texts, 0);
+        nome.Port.CellsPush(texts, 0);
         nome.Port.CellsPush(texts, -1);
         nome.Port.CellsPush(texts, 0);
         nome.Port.CellsPush(texts, -1);
@@ -2120,6 +2188,7 @@ public static class Dlbuild {
         nome.Port.CellsPush(texts, 0);
         nome.Port.CellsPush(texts, -1);
         nome.Port.CellsPush(texts, -1);
+        nome.Port.CellsPush(texts, 0);
         nome.Port.CellsPush(texts, 0);
         nome.Port.CellsPush(texts, 0);
         // AND BOX 2's RUNS BEGIN AT 14 AND NOT AT 7, which is the
@@ -2133,6 +2202,7 @@ public static class Dlbuild {
         nome.Port.CellsPush(texts, 8192);
         nome.Port.CellsPush(texts, 2);
         nome.Port.CellsPush(texts, -1);
+        nome.Port.CellsPush(texts, 0);
         nome.Port.CellsPush(texts, 0);
         nome.Port.CellsPush(texts, 0);
         // box 0's runs: two glyphs on each of two lines.

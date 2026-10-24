@@ -1,0 +1,38 @@
+{
+  "check-initial-module-copy.txt.gz": {
+    "original_name": "check-initial-module-copy.txt",
+    "original_bytes": 1838249,
+    "original_sha256": "004905b11e182e58029f611c2b2621e827f17f8d44aa3015ba3e9bedb40aa83d",
+    "compressed_sha256": "80456492b1b2480cb281aea2b4a82daa64d39af1315f6f8c021042c447fa4e73"
+  },
+  "compile-initial-name.txt.gz": {
+    "original_name": "compile-initial-name.txt",
+    "original_bytes": 2198,
+    "original_sha256": "a6c03ffc35ed20ed4fb85804447fc5fd0a57d2986fe48c729c79114ee1d5c869",
+    "compressed_sha256": "d02d64e87c2f1b4446eef5746680c9698ab967360f8b1bfdde4858d48ee8a494"
+  },
+  "compile-map-name.txt.gz": {
+    "original_name": "compile-map-name.txt",
+    "original_bytes": 2152,
+    "original_sha256": "e66e484ff95999e15772fe693cb8827defe199207962df397108a4ba5f407d25",
+    "compressed_sha256": "ee49d14edbc69ab06e495c90eb3f743f9143c42a6be78b2de579f9962fc6d9a8"
+  },
+  "compile-rust-glob-name.txt.gz": {
+    "original_name": "compile-rust-glob-name.txt",
+    "original_bytes": 1753,
+    "original_sha256": "8741d5bd942366a73fa516afd68611f5c1c59ce76e15469c14af45dabf5058d2",
+    "compressed_sha256": "137ff6727132e45e9d4783847ade094bc4783ebc23cf495cf2bedc4aa3f7516e"
+  },
+  "default-driver-shared-compiler.txt.gz": {
+    "original_name": "default-driver-shared-compiler.txt",
+    "original_bytes": 1352,
+    "original_sha256": "721392ab9b72067f08d32e3b693bce322d96f25a0b49a8fa5b280cc4925c459d",
+    "compressed_sha256": "b608b575abcf83e9fab8e91e156fdc252349be4c3258822fbcf0e6a2e33ba4ce"
+  },
+  "smalldocs.txt.gz": {
+    "original_name": "smalldocs.txt",
+    "original_bytes": 1127,
+    "original_sha256": "6bf4337e171b5f0906a7b969dc88883a52a25d28c5dd76ec2a2cf6bac24b42c1",
+    "compressed_sha256": "ecae2365d5e3f9388ffaae8ed4ef85e001af708f6e269c541ee8614754ba5cff"
+  }
+}

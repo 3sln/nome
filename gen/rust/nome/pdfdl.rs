@@ -404,8 +404,9 @@ pub(crate) fn pd_text(tape: &mut crate::port::Cells, at: i32, height: i32, left:
     pd_sp(out);
     pd_op2(out, 84, 102);
     if dl_op(tape, at) == 29 {
-        let actual_count: i32 = dl_arg(tape, at, 7);
-        pd_actual(tape, at + 10, actual_count, out);
+        let actual_count: i32 = dl_actual_count(tape, at);
+        let actual_start: i32 = dl_actual_at(tape, at);
+        pd_actual(tape, actual_start, actual_count, out);
     }
     // `x0`: the x this segment's `Tm` put the pen at; `q`: the pen's
     // offset from it in adjustment units; `pw`: the previous glyph's

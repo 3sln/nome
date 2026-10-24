@@ -1,0 +1,206 @@
+;; Laws derived from CSS Fonts3 6.10/7.2 and the synthesis scale policy.
+(ns nome.fontfeaturestest
+  (:require [nome.lang :refer [I32 Blob Cells Bytes new-bytes bytes-push bytes-blob]]
+            [nome.test :refer [deftest assert-eq new-cells text-blob]]
+            [nome.port :refer [cells-len cells-at cells-push cells-set]]
+            [nome.csstokens :refer [css-tokenize]]
+            [nome.featuretags :refer [ft-read]]
+            [nome.fontfeatures :refer [ff-default ff-default-script ff-set ff-apply ff-face-index ff-face-apply ff-face-active ff-canonical]]
+            [nome.shape :refer [sh-feature-value sh-default-features sh-legacy-value sh-tag-arab]]
+            [nome.cssshape :refer [cs-size]]
+            [nome.para :refer [pa-run-source-v]]
+            [nome.wordcache :refer [wc-context-of]]
+            [nome.fontpick :refer [fp-range-of]]
+            [kin.lang :refer [defn return let if != == set while do < +]]))
+
+(defn ^I32 read-features [^Blob b ^:mut ^Cells out]
+  (let [^Cells toks (new-cells)]
+    (css-tokenize toks b)
+    (let [^I32 n (cells-len toks)] (return (ft-read b toks 0 n out)))))
+
+(defn ^I32 distinct-context [^I32 a ^I32 b]
+  (if (!= a b) (return 1)) (return 0))
+
+(deftest test-feature-tags-are-four-exact-ascii-characters
+  (let [^Cells out (new-cells)]
+    (assert-eq (read-features (text-blob "\"tnum\"") out) 2 "one tag/value pair")
+    (assert-eq (cells-at out 0) 1953396077 "tnum tag byte order")
+    (assert-eq (read-features (text-blob "\"TNUM\"") out) 2 "upper case is a distinct valid tag")
+    (assert-eq (cells-at out 0) 1414419789 "case is retained")
+    (assert-eq (read-features (text-blob "\"silly\" off") out) -1 "five ASCII characters are invalid")
+    (assert-eq (read-features (text-blob "\"abcé\"") out) -1 "a non-ASCII character is invalid")
+    (assert-eq (read-features (text-blob "\"\u001fabc\"") out) -1 "control characters are invalid")))
+
+(deftest test-feature-values-default-to-one-and-retain-integers
+  (let [^Cells out (new-cells)]
+    (read-features (text-blob "\"salt\" 2") out)
+    (assert-eq (cells-at out 1) 2 "an alternate has a value rather than a boolean")
+    (read-features (text-blob "\"liga\" OFF") out)
+    (assert-eq (cells-at out 1) 0 "keywords fold")
+    (read-features (text-blob "\"liga\" -0") out)
+    (assert-eq (cells-at out 1) 0 "negative zero is the nonnegative integer zero")
+    (read-features (text-blob "\"salt\" 999999999999999999999999") out)
+    (assert-eq (cells-at out 1) 65536 "huge integers stay enabled and exceed every alternate set")))
+
+(deftest test-feature-value-grammar-rejects-invalid-whole-lists
+  (let [^Cells out (new-cells)]
+    (assert-eq (read-features (text-blob "\"liga\" -1") out) -1 "negative features are invalid")
+    (assert-eq (read-features (text-blob "\"liga\" 1.0") out) -1 "an integer token is required")
+    (assert-eq (read-features (text-blob "\"liga\" on, ") out) -1 "no trailing comma")
+    (assert-eq (read-features (text-blob "\"liga\" \"calt\"") out) -1 "a comma separates features")
+    (assert-eq (read-features (text-blob "normal, \"liga\"") out) -1 "normal stands alone")
+    (assert-eq (read-features (text-blob "normal") out) 0 "normal contributes no overrides")))
+
+(deftest test-feature-tag-escapes-decode-before-length-and-case-tests
+  (let [^Cells out (new-cells)]
+    (assert-eq (read-features (text-blob "\"\\74 num\" on") out) 2 "the optional escape whitespace is consumed")
+    (assert-eq (cells-at out 0) 1953396077 "escaped tnum is the same tag")
+    (assert-eq (read-features (text-blob "\"\\22\\22\\22\\22\"") out) 2 "four escaped quotes are a valid custom tag")))
+
+(deftest test-feature-map-last-value-wins-across-precedence-layers
+  (let [^Cells want (new-cells) ^Cells pairs (new-cells)]
+    (ff-default want)
+    (ff-set want 1953396077 1)
+    (read-features (text-blob "\"tnum\" 2, \"tnum\" off") pairs)
+    (ff-apply pairs want)
+    (assert-eq (sh-feature-value want 1953396077) 0 "low-level last duplicate overrides high-level tabular figures")
+    (ff-set want 1953396077 2)
+    (assert-eq (sh-feature-value want 1953396077) 2 "the same key can carry a nonboolean alternate")
+    (assert-eq (sh-feature-value want 1818847073) 1 "unmentioned default ligatures remain enabled")))
+
+(deftest test-legacy-shaper-callers-keep-their-default-feature-set
+  (let [^Cells want (new-cells)]
+    (sh-default-features want)
+    (assert-eq (sh-feature-value want 1818847073) 1 "old tag lists imply value one")
+    (assert-eq (sh-feature-value want 1684826471) 0 "discretionary ligatures remain off by default")))
+
+(deftest test-synthesis-scales-compose-without-changing-the-caller-size
+  (assert-eq (cs-size 1024 0) 1024 "native variants use the original em")
+  (assert-eq (cs-size 1024 1) 768 "synthetic caps use three quarters")
+  (assert-eq (cs-size 1024 2) 683 "synthetic positions use two thirds with LU rounding")
+  (assert-eq (cs-size 1024 3) 512 "caps and positions compose"))
+
+(deftest test-face-descriptor-defaults-are-optional-and-overridable
+  (let [^Cells memo (new-cells) ^Cells spans (new-cells) ^Cells want (new-cells)]
+    (cells-push memo 0) (cells-push memo 1)
+    (cells-push spans 0) (cells-push spans 15)
+    (ff-face-index (text-blob "Acme;;;;;\"tnum\"") spans memo)
+    (assert-eq (ff-face-active memo) 1 "a descriptor creates an optional suffix")
+    (ff-default want) (ff-face-apply memo 0 want)
+    (assert-eq (sh-feature-value want 1953396077) 1 "face defaults precede CSS properties")
+    (ff-set want 1953396077 0)
+    (assert-eq (sh-feature-value want 1953396077) 0 "later property settings override face defaults")))
+
+(deftest test-feature-values-are-part-of-word-cache-context-identity
+  (let [^Cells wc (new-cells) ^Cells one (new-cells) ^Cells two (new-cells)]
+    (ff-default one) (ff-default two) (ff-set one 1935764596 1) (ff-set two 1935764596 2)
+    (let [^I32 a (wc-context-of wc 0 1818326126 1684434036 0 0 one 1)
+          ^I32 b (wc-context-of wc 0 1818326126 1684434036 0 0 two 1)]
+      (assert-eq (wc-context-of wc 0 1818326126 1684434036 0 0 one 1) a "identical feature maps share a context")
+      (assert-eq (wc-context-of wc 0 1818326126 1684434036 0 0 two 1) b "a distinct alternate reuses its own context")
+      (assert-eq (distinct-context a b) 1 "different values must not alias a cached word"))))
+
+(deftest test-feature-descriptors-do-not-extend-unicode-range-text
+  (let [^Cells toks (new-cells) ^Cells out (new-cells)
+        ^Blob b (text-blob "Acme;;;;U+30-39;\"tnum\"")]
+    (css-tokenize toks b)
+    (assert-eq (fp-range-of b toks out) 1 "the fifth descriptor part remains the range")
+    (assert-eq (cells-at out 0) 48 "digit start")
+    (assert-eq (cells-at out 1) 57 "digit end")))
+
+(defn ^I32 metadata-glyph [^:mut ^Cells buf ^I32 gid ^I32 cluster ^I32 mask]
+  (let [^:mut ^I32 i 0]
+    (while (< i 12)
+      (do (if (== i 0) (cells-push buf gid)
+            (if (== i 1) (cells-push buf cluster)
+              (if (== i 10) (cells-push buf mask) (cells-push buf 0))))
+          (set i (+ i 1)))))
+  (return 0))
+
+(deftest test-feature-paint-metadata-retains-one-source-copy-per-cluster
+  (let [^Cells text (new-cells) ^Cells owner (new-cells) ^Cells buf (new-cells)
+        ^Cells out (new-cells) ^Cells vis (new-cells) ^Cells meta (new-cells)]
+    (cells-push text 223) (cells-push text 65)
+    (cells-push owner 0) (cells-push owner 0)
+    (metadata-glyph buf 52 0 257) (metadata-glyph buf 52 0 257) (metadata-glyph buf 34 1 1)
+    (cells-push vis 0) (cells-push vis 1) (cells-push vis 2)
+    (cells-push out 0) (cells-push out 2) (cells-push out 20)
+    (assert-eq (pa-run-source-v text buf out owner 0 0 vis meta) 3 "three painted glyphs retain two source characters")
+    (assert-eq (cells-len meta) 8 "one size/count record per glyph")
+    (assert-eq (cells-at meta 0) 1 "synthetic-cap size flag")
+    (assert-eq (cells-at meta 2) 223 "the first S keeps sharp-s as ActualText")
+    (assert-eq (cells-at meta 4) 0 "the second S has empty ActualText")
+    (assert-eq (cells-at meta 7) 65 "the next source character remains A")))
+
+(deftest test-feature-paint-metadata-retains-a-ligatures-entire-source
+  (let [^Cells text (new-cells) ^Cells owner (new-cells) ^Cells buf (new-cells)
+        ^Cells out (new-cells) ^Cells vis (new-cells) ^Cells meta (new-cells)]
+    (cells-push text 102) (cells-push text 105)
+    (cells-push owner 0) (cells-push owner 0)
+    (metadata-glyph buf 78 0 1) (cells-push vis 0)
+    (cells-push out 0) (cells-push out 2) (cells-push out 20)
+    (pa-run-source-v text buf out owner 0 0 vis meta)
+    (assert-eq (cells-at meta 1) 2 "one ligature retains two logical characters")
+    (assert-eq (cells-at meta 2) 102 "f")
+    (assert-eq (cells-at meta 3) 105 "i")))
+
+(deftest test-equivalent-feature-map-orders-have-one-canonical-plan
+  (let [^Cells one (new-cells) ^Cells two (new-cells)]
+    (ff-default one) (ff-default two)
+    (ff-set one 1953396077 1) (ff-set one 1819178349 1)
+    (ff-set two 1819178349 1) (ff-set two 1953396077 1)
+    (ff-canonical one) (ff-canonical two)
+    (assert-eq (cells-len one) (cells-len two) "same number of pairs")
+    (let [^:mut ^I32 i 0]
+      (while (< i (cells-len one))
+        (do (assert-eq (cells-at one i) (cells-at two i) "keyword order cannot split a shaping run")
+            (set i (+ i 1)))))))
+
+(deftest test-feature-strings-use-css-eof-and-continuation-rules
+  (let [^Cells out (new-cells)]
+    (assert-eq (read-features (text-blob "\"tnum") out) 2 "a CSS string token closes at EOF")
+    (assert-eq (cells-at out 0) 1953396077 "the last scalar is retained")
+    (assert-eq (read-features (text-blob "\"tnum\\") out) 2 "a final backslash contributes nothing")
+    (assert-eq (read-features (text-blob "\"tn\\\num\"") out) 2 "an escaped newline is a string continuation")
+    (assert-eq (cells-at out 0) 1953396077 "continuations are not feature tag characters")))
+
+(deftest test-legacy-kern-format-0-has-signed-font-unit-values
+  (let [^Bytes b (new-bytes)]
+    (bytes-push b 0) (bytes-push b 0) (bytes-push b 0) (bytes-push b 1) (bytes-push b 0) (bytes-push b 0) (bytes-push b 0) (bytes-push b 20)
+    (bytes-push b 0) (bytes-push b 1) (bytes-push b 0) (bytes-push b 1) (bytes-push b 0) (bytes-push b 6) (bytes-push b 0) (bytes-push b 0)
+    (bytes-push b 0) (bytes-push b 0) (bytes-push b 0) (bytes-push b 1) (bytes-push b 0) (bytes-push b 2) (bytes-push b 255) (bytes-push b 128)
+    (assert-eq (sh-legacy-value (bytes-blob b) 0 1 2) -128 "signed pair/class value from the published table layout")
+    (assert-eq (sh-legacy-value (bytes-blob b) 0 7 2) 0 "an unlisted left glyph has no kern")
+    (assert-eq (sh-legacy-value (bytes-blob b) 0 1 7) 0 "an unlisted right glyph has no kern")
+    (assert-eq (sh-legacy-value (text-blob "") 0 1 2) 0 "a truncated header is harmless")))
+
+(deftest test-legacy-kern-format-2-has-signed-font-unit-values
+  (let [^Bytes b (new-bytes)]
+    (bytes-push b 0) (bytes-push b 0) (bytes-push b 0) (bytes-push b 1) (bytes-push b 0) (bytes-push b 0) (bytes-push b 0) (bytes-push b 34)
+    (bytes-push b 2) (bytes-push b 1) (bytes-push b 0) (bytes-push b 4) (bytes-push b 0) (bytes-push b 14) (bytes-push b 0) (bytes-push b 20)
+    (bytes-push b 0) (bytes-push b 26) (bytes-push b 0) (bytes-push b 1) (bytes-push b 0) (bytes-push b 1) (bytes-push b 0) (bytes-push b 30)
+    (bytes-push b 0) (bytes-push b 2) (bytes-push b 0) (bytes-push b 1) (bytes-push b 0) (bytes-push b 2) (bytes-push b 0) (bytes-push b 0)
+    (bytes-push b 0) (bytes-push b 0) (bytes-push b 0) (bytes-push b 0) (bytes-push b 255) (bytes-push b 128)
+    (assert-eq (sh-legacy-value (bytes-blob b) 0 1 2) -128 "signed pair/class value from the published table layout")
+    (assert-eq (sh-legacy-value (bytes-blob b) 0 7 2) 0 "an unlisted left glyph has no kern")
+    (assert-eq (sh-legacy-value (bytes-blob b) 0 1 7) 0 "an unlisted right glyph has no kern")
+    (assert-eq (sh-legacy-value (text-blob "") 0 1 2) 0 "a truncated header is harmless")))
+
+(deftest test-css-directional-defaults-precede-explicit-feature-overrides
+  (let [^Cells want (new-cells) ^Cells pairs (new-cells)]
+    (ff-default-script want 1818326126)
+    (assert-eq (sh-feature-value want 1819570785) 1 "the existing Latin default remains enabled")
+    (ff-default-script want (sh-tag-arab))
+    (assert-eq (sh-feature-value want 1819570785) 0 "Arabic does not acquire a default left-to-right alternative")
+    (read-features (text-blob "\"ltra\" on") pairs) (ff-apply pairs want)
+    (assert-eq (sh-feature-value want 1819570785) 1 "an explicit descriptor or CSS value has higher priority")))
+
+(deftest test-feature-integers-use-css-math-rounding-and-range-checks
+  (let [^Cells out (new-cells)]
+    (assert-eq (read-features (text-blob "\"salt\" calc(1 + 1)") out) 2 "unitless math is an integer component")
+    (assert-eq (cells-at out 1) 2 "alternate two")
+    (read-features (text-blob "\"salt\" calc(0.5)") out)
+    (assert-eq (cells-at out 1) 1 "integer ties round upward")
+    (read-features (text-blob "\"salt\" calc(-1)") out)
+    (assert-eq (cells-at out 1) 0 "computed negative math clamps")
+    (assert-eq (read-features (text-blob "\"salt\" calc(1px)") out) -1 "a length cannot be a feature integer")))

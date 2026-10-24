@@ -1,0 +1,5 @@
+  ok   go     1220 laws
+  ok   rust   1220 laws
+  FAIL csharp
+    /private/var/folders/rs/0t9zt6rj0kbclxsglm95f88w0000gn/T/nome-unit.GNcvOH/cs/Featuretags.cs(132,17): error CS0136: A local or parameter named 'stop' cannot be declared in this scope because that name is used in an enclosing local scope to define a local or parameter [/private/var/folders/rs/0t9zt6rj0kbclxsglm95f88w0000gn/T/nome-unit.GNcvOH/cs/cs.csproj]
+Error while executing task: unit

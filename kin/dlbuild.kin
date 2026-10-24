@@ -21,11 +21,12 @@
 ;; division the box model and the adjoining facts already use: the host reads the
 ;; declarations, kin does the arithmetic.
 (ns nome.dlbuild
-  (:require [nome.borderimage :refer [be-find be-paint be-paint-sized be-used]]
+  (:require [nome.shape :refer [sh-synthesis-size]]
+            [nome.borderimage :refer [be-find be-paint be-paint-sized be-used]]
             [nome.lang :refer [I32 I64 Cells i64 i32 new-cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
                                cells-set]]
-            [nome.displaylist :refer [dl-op dl-tile dl-next dl-put-fill dl-put-glyphs dl-put-text-glyph
+            [nome.displaylist :refer [dl-op dl-tile dl-next dl-put-fill dl-put-glyphs dl-put-text-glyph dl-put-text-run
                                       dl-put-image dl-put-tile dl-put-group
                                       dl-put-ungroup dl-put-clip
                                       dl-put-unclip dl-put-owner]]
@@ -225,7 +226,7 @@
 ;; shifts a copy by the fragment's origin, which is what makes one text pass serve
 ;; every page.
 
-(defn ^:pub ^I32 tx-stride [] (return 10))
+(defn ^:pub ^I32 tx-stride [] (return 11))
 
 (defn ^I32 tx-cell [^Cells texts ^I32 box ^I32 field ^I32 absent]
   (if (< box 0)
@@ -672,6 +673,42 @@
       (dl-put-glyphs tape (cells-at runs (+ r 6)) size space colour quad))))
     (set wrote (+ wrote 1)) (set i end))) (return wrote)))
 
+;; Feature-run metadata follows paint order, including lines omitted by this
+;; page window. Ordinary documents retain their existing grouped glyph tape.
+(defn ^I32 db-feature-text [^Cells runs ^I32 lines ^I32 start ^I32 meta-start
+                             ^I32 font ^I32 size ^I32 colour ^I32 x ^I32 y
+                             ^I32 from ^I32 to ^:mut ^Cells actual ^:mut ^Cells tape]
+  (let [^Cells glyphs (new-cells) ^:mut ^I32 at start ^:mut ^I32 meta meta-start ^:mut ^I32 line 0 ^:mut ^I32 wrote 0]
+    (while (< line lines)
+      (let [^I32 count (cells-at runs at) ^:mut ^I32 g 0 ^:mut ^I32 shown 1]
+        (if (>= to 0) (if (or (< line from) (>= line to)) (set shown 0)))
+        (while (< g count)
+          (let [^I32 code (cells-at runs meta) ^I32 chars (cells-at runs (+ meta 1))
+                ^I32 cell (+ (+ at 1) (* g 3)) ^I32 key (cells-at runs cell)
+                ^I32 packed-face (quot key 65536) ^:mut ^I32 face font ^:mut ^I32 c 0
+                ^:mut ^I32 collecting 1]
+            (if (> packed-face 0) (set face (- packed-face 1)))
+            (cells-drop actual 0) (cells-drop glyphs 0)
+            (while (< c chars)
+              (do (cells-push actual (cells-at runs (+ (+ meta 2) c))) (set c (+ c 1))))
+            (while (== collecting 1)
+              (let [^I32 glyph-cell (+ (+ at 1) (* g 3)) ^I32 glyph-key (cells-at runs glyph-cell)]
+                (cells-push glyphs (rem glyph-key 65536))
+                (cells-push glyphs (+ x (cells-at runs (+ glyph-cell 1))))
+                (cells-push glyphs (+ y (cells-at runs (+ glyph-cell 2))))
+                (set meta (+ (+ meta 2) (cells-at runs (+ meta 1))))
+                (set g (+ g 1)) (set collecting 0)
+                (if (< g count)
+                  (if (and (== (cells-at runs (+ meta 1)) 0) (== (cells-at runs meta) code))
+                    (let [^I32 next-key (cells-at runs (+ (+ at 1) (* g 3)))]
+                      (if (== (quot next-key 65536) packed-face) (set collecting 1)))))))
+            (if (== shown 1)
+              (let [^I32 glyph-size (sh-synthesis-size size code)]
+                (dl-put-text-run tape face glyph-size colour glyphs actual)
+                (set wrote (+ wrote 1))))))
+        (set at (+ (+ at 1) (* count 3))) (set line (+ line 1))))
+    (return wrote)))
+
 (defn ^I32 db-glyphs [^Cells texts ^Cells runs ^Cells windows ^I32 p
                       ^I32 box ^:mut ^I32 x ^I32 y0
                       ^:mut ^Cells quad ^:mut ^Cells tape]
@@ -704,7 +741,7 @@
     (let [^I32 lines (tx-lines texts box)
           ^I32 font (tx-font texts box)
           ^I32 size (tx-size texts box)
-          ^I32 colour (tx-colour texts box)
+          ^I32 colour (tx-colour texts box) ^I32 metadata-at (tx-cell texts box 10 0)
           ^:mut ^I32 at (tx-runs-at texts box)
           ^:mut ^I32 li 0
           ^:mut ^I32 wrote 0]
@@ -719,7 +756,9 @@
       (comment "nothing above it in the row's -- so a line whose characters")
       (comment "fell back to a second face is two runs in two fonts, and a")
       (comment "line in one face is the one run it always was.")
-      (while (< li lines)
+      (if (> metadata-at 0)
+        (set wrote (+ wrote (db-feature-text runs lines at (- metadata-at 1) font size colour x y from to quad tape)))
+        (while (< li lines)
         (do (let [^I32 count (cells-at runs at)
                   ^:mut ^I32 g 0]
               (if (>= to 0)
@@ -744,7 +783,7 @@
                   (set wrote (+ wrote 1))
                   (set g e)))
               (set at (+ (+ at 1) (* count 3))))
-            (set li (+ li 1))))
+            (set li (+ li 1)))))
       (set wrote (+ wrote (db-strokes texts runs windows p box x y
                                       (dk-through) quad tape)))
       (return wrote))))
@@ -2028,12 +2067,12 @@
     (cells-push texts 0) (cells-push texts 1024)
     (cells-push texts 1) (cells-push texts 4096)
     (cells-push texts 0)
-    (cells-push texts -1) (cells-push texts 0) (cells-push texts 0)
+    (cells-push texts -1) (cells-push texts 0) (cells-push texts 0) (cells-push texts 0)
     (cells-push texts -1) (cells-push texts 0)
     (cells-push texts -1) (cells-push texts 0)
     (cells-push texts (bg-none)) (cells-push texts 0)
     (cells-push texts -1)
-    (cells-push texts -1) (cells-push texts 0) (cells-push texts 0)
+    (cells-push texts -1) (cells-push texts 0) (cells-push texts 0) (cells-push texts 0)
     (comment "AND BOX 2's RUNS BEGIN AT 14 AND NOT AT 7, which is the")
     (comment "arithmetic an index makes the fixture responsible for: box 0's")
     (comment "two lines are a count and six cells, twice.")
@@ -2041,7 +2080,7 @@
     (cells-push texts 0) (cells-push texts 512)
     (cells-push texts 1) (cells-push texts 8192)
     (cells-push texts 2)
-    (cells-push texts -1) (cells-push texts 0) (cells-push texts 0)
+    (cells-push texts -1) (cells-push texts 0) (cells-push texts 0) (cells-push texts 0)
     (comment "box 0's runs: two glyphs on each of two lines.")
     (cells-push runs 2)
     (cells-push runs 40) (cells-push runs 0) (cells-push runs 800)

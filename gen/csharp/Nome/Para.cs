@@ -805,6 +805,12 @@ public static class Para {
         }
         return -1;
     }
+    public static int PaHyphenSource(byte[] face, int glyph) {
+        if (Cmap.GlyphFor(face, 8208) == glyph) {
+            return 8208;
+        }
+        return 45;
+    }
     public static int PaHyphenAdvance(byte[] face, int glyph, int size, int upem) {
         // That glyph's advance in layout units, scaled as the shaper's are.
         if (glyph < 0) {
@@ -2851,5 +2857,61 @@ public static class Para {
             return 0;
         }
         return PaLineBoxHeight(@out, owner, metrics, box, line, lbs);
+    }
+    public static int PaClusterSourceEnd(nome.Port.Cells buf, int glyph, int chars) {
+        int cl = Shape.ShClusterAt(buf, glyph);
+        int end = chars;
+        int left = glyph - 1;
+        int right = glyph + 1;
+        while ((left >= 0) && (Shape.ShClusterAt(buf, left) == cl)) {
+            left -= 1;
+        }
+        while ((right < Shape.ShBufferLen(buf)) && (Shape.ShClusterAt(buf, right) == cl)) {
+            right += 1;
+        }
+        if (left >= 0) {
+            int before = Shape.ShClusterAt(buf, left);
+            if ((before > cl) && (before < end)) {
+                end = before;
+            }
+        }
+        if (right < Shape.ShBufferLen(buf)) {
+            int after = Shape.ShClusterAt(buf, right);
+            if ((after > cl) && (after < end)) {
+                end = after;
+            }
+        }
+        return end;
+    }
+    public static int PaRunSourceV(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells @out, nome.Port.Cells owner, int who, int line, nome.Port.Cells vis, nome.Port.Cells metadata) {
+        int from = Lines.LnLineStart(@out, line);
+        int to = Lines.LnVisibleLineEnd(text, @out, line);
+        int k = 0;
+        int previous = -1;
+        int count = 0;
+        while (k < nome.Port.CellsLen(vis)) {
+            int glyph = nome.Port.CellsAt(vis, k);
+            int cl = Shape.ShClusterAt(buf, glyph);
+            if ((cl >= from) && (cl < to)) {
+                if ((Shape.ShHiddenAt(buf, glyph) == 0) && (nome.Port.CellsAt(owner, cl) == who)) {
+                    nome.Port.CellsPush(metadata, Shape.ShMaskAt(buf, glyph) / 256);
+                    if (cl == previous) {
+                        nome.Port.CellsPush(metadata, 0);
+                    } else {
+                        int end = PaClusterSourceEnd(buf, glyph, nome.Port.CellsLen(text));
+                        int cp = cl;
+                        nome.Port.CellsPush(metadata, end - cl);
+                        while (cp < end) {
+                            nome.Port.CellsPush(metadata, nome.Port.CellsAt(text, cp));
+                            cp += 1;
+                        }
+                    }
+                    previous = cl;
+                    count += 1;
+                }
+            }
+            k += 1;
+        }
+        return count;
     }
 }

@@ -1,0 +1,18 @@
+{
+  "kin/scripts/counters": [
+    "featuretags",
+    "kwtable"
+  ],
+  "kin/scripts/fontface": [
+    "featuretags",
+    "kwtable"
+  ],
+  "kin/scripts/supports": [
+    "featuretags",
+    "kwtable"
+  ],
+  "kin/scripts/values": [
+    "featuretags",
+    "kwtable"
+  ]
+}

@@ -58,7 +58,7 @@ try {
   if (cssMetricsOutput) {
     const metrics=await call('Runtime.evaluate',{returnByValue:true,expression:`
       [...document.querySelectorAll('[id]')].map(e=>{
-        const props=['border-image-source','border-top-width','border-top-style','border-top-color','border-left-width','background-color','background-image','margin-top','margin-right','margin-bottom','margin-left','padding-top','padding-right','padding-bottom','padding-left','border-radius','box-decoration-break','opacity','font-size','line-height','color'];
+        const props=['border-image-source','border-top-width','border-top-style','border-top-color','border-left-width','background-color','background-image','margin-top','margin-right','margin-bottom','margin-left','padding-top','padding-right','padding-bottom','padding-left','border-radius','box-decoration-break','opacity','font-size','line-height','color','font-kerning','font-variant-numeric','font-variant-ligatures','font-variant-caps','font-variant-position','font-variant-east-asian','font-variant-alternates','font-feature-settings','letter-spacing'];
         const read=pseudo=>Object.fromEntries(props.map(p=>[p,getComputedStyle(e,pseudo).getPropertyValue(p)]));
         return {id:e.id,element:read(null),before:read('::before'),rects:[...e.getClientRects()].map(r=>({x:r.x,y:r.y,width:r.width,height:r.height}))};
       })`});

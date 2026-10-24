@@ -15,6 +15,7 @@ use crate::nome::paint::*;
 use crate::nome::radius::*;
 use crate::nome::raster::*;
 use crate::nome::round::*;
+use crate::nome::shape::*;
 use crate::nome::tagged::*;
 use crate::nome::trig::*;
 use crate::nome::wm::*;
@@ -165,7 +166,7 @@ pub fn bs_paints(borders: &mut crate::port::Cells, r#box: i32, side: i32) -> i32
     return 1;
 }
 pub fn tx_stride() -> i32 {
-    return 10;
+    return 11;
 }
 pub(crate) fn tx_cell(texts: &mut crate::port::Cells, r#box: i32, field: i32, absent: i32) -> i32 {
     if r#box < 0 {
@@ -593,6 +594,68 @@ pub(crate) fn db_math(runs: &mut crate::port::Cells, start: i32, x: i32, y: i32,
     }
     return wrote;
 }
+pub(crate) fn db_feature_text(runs: &mut crate::port::Cells, lines: i32, start: i32, meta_start: i32, font: i32, size: i32, colour: i32, x: i32, y: i32, from: i32, to: i32, mut actual: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
+    let glyphs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut at: i32 = start;
+    let mut meta: i32 = meta_start;
+    let mut line: i32 = 0;
+    let mut wrote: i32 = 0;
+    while line < lines {
+        let count: i32 = crate::port::cells_at(runs, at);
+        let mut g: i32 = 0;
+        let mut shown: i32 = 1;
+        if to >= 0 {
+            if (line < from) || (line >= to) {
+                shown = 0;
+            }
+        }
+        while g < count {
+            let code: i32 = crate::port::cells_at(runs, meta);
+            let chars: i32 = crate::port::cells_at(runs, meta + 1);
+            let cell: i32 = (at + 1) + (g * 3);
+            let key: i32 = crate::port::cells_at(runs, cell);
+            let packed_face: i32 = key / 65536;
+            let mut face: i32 = font;
+            let mut c: i32 = 0;
+            let mut collecting: i32 = 1;
+            if packed_face > 0 {
+                face = packed_face - 1;
+            }
+            crate::port::cells_drop(actual, 0);
+            crate::port::cells_drop(glyphs, 0);
+            while c < chars {
+                crate::port::cells_push(actual, crate::port::cells_at(runs, (meta + 2) + c));
+                c += 1;
+            }
+            while collecting == 1 {
+                let glyph_cell: i32 = (at + 1) + (g * 3);
+                let glyph_key: i32 = crate::port::cells_at(runs, glyph_cell);
+                crate::port::cells_push(glyphs, glyph_key % 65536);
+                crate::port::cells_push(glyphs, x + crate::port::cells_at(runs, glyph_cell + 1));
+                crate::port::cells_push(glyphs, y + crate::port::cells_at(runs, glyph_cell + 2));
+                meta = (meta + 2) + crate::port::cells_at(runs, meta + 1);
+                g += 1;
+                collecting = 0;
+                if g < count {
+                    if (crate::port::cells_at(runs, meta + 1) == 0) && (crate::port::cells_at(runs, meta) == code) {
+                        let next_key: i32 = crate::port::cells_at(runs, (at + 1) + (g * 3));
+                        if (next_key / 65536) == packed_face {
+                            collecting = 1;
+                        }
+                    }
+                }
+            }
+            if shown == 1 {
+                let glyph_size: i32 = sh_synthesis_size(size, code);
+                dl_put_text_run(tape, face, glyph_size, colour, glyphs, actual);
+                wrote += 1;
+            }
+        }
+        at = (at + 1) + (count * 3);
+        line += 1;
+    }
+    return wrote;
+}
 pub(crate) fn db_glyphs(texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, windows: &mut crate::port::Cells, p: i32, r#box: i32, mut x: i32, y0: i32, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
     x += rd_lw_inline(windows, p);
     // One box's text, as one glyph run per line. Answers how many
@@ -626,6 +689,7 @@ pub(crate) fn db_glyphs(texts: &mut crate::port::Cells, runs: &mut crate::port::
     let font: i32 = tx_font(texts, r#box);
     let size: i32 = tx_size(texts, r#box);
     let colour: i32 = tx_colour(texts, r#box);
+    let metadata_at: i32 = tx_cell(texts, r#box, 10, 0);
     let mut at: i32 = tx_runs_at(texts, r#box);
     let mut li: i32 = 0;
     let mut wrote: i32 = 0;
@@ -640,36 +704,40 @@ pub(crate) fn db_glyphs(texts: &mut crate::port::Cells, runs: &mut crate::port::
     // nothing above it in the row's -- so a line whose characters
     // fell back to a second face is two runs in two fonts, and a
     // line in one face is the one run it always was.
-    while li < lines {
-        let count: i32 = crate::port::cells_at(runs, at);
-        let mut g: i32 = 0;
-        if to >= 0 {
-            if li < from {
-                g = count;
+    if metadata_at > 0 {
+        wrote += db_feature_text(runs, lines, at, metadata_at - 1, font, size, colour, x, y, from, to, quad, tape);
+    } else {
+        while li < lines {
+            let count: i32 = crate::port::cells_at(runs, at);
+            let mut g: i32 = 0;
+            if to >= 0 {
+                if li < from {
+                    g = count;
+                }
             }
+            if to >= 0 {
+                if li >= to {
+                    g = count;
+                }
+            }
+            while g < count {
+                let code: i32 = crate::port::cells_at(runs, (at + 1) + (g * 3)) / 65536;
+                let mut e: i32 = g + 1;
+                let mut gfont: i32 = font;
+                while (e < count) && ((crate::port::cells_at(runs, (at + 1) + (e * 3)) / 65536) == code) {
+                    e += 1;
+                }
+                if code > 0 {
+                    gfont = code - 1;
+                }
+                db_shift(runs, (at + 1) + (g * 3), e - g, x, y, quad);
+                dl_put_glyphs(tape, gfont, size, space, colour, quad);
+                wrote += 1;
+                g = e;
+            }
+            at = (at + 1) + (count * 3);
+            li += 1;
         }
-        if to >= 0 {
-            if li >= to {
-                g = count;
-            }
-        }
-        while g < count {
-            let code: i32 = crate::port::cells_at(runs, (at + 1) + (g * 3)) / 65536;
-            let mut e: i32 = g + 1;
-            let mut gfont: i32 = font;
-            while (e < count) && ((crate::port::cells_at(runs, (at + 1) + (e * 3)) / 65536) == code) {
-                e += 1;
-            }
-            if code > 0 {
-                gfont = code - 1;
-            }
-            db_shift(runs, (at + 1) + (g * 3), e - g, x, y, quad);
-            dl_put_glyphs(tape, gfont, size, space, colour, quad);
-            wrote += 1;
-            g = e;
-        }
-        at = (at + 1) + (count * 3);
-        li += 1;
     }
     wrote += db_strokes(texts, runs, windows, p, r#box, x, y, dk_through(), quad, tape);
     return wrote;
@@ -2126,6 +2194,7 @@ pub fn probe(mut order: &mut crate::port::Cells, mut placed: &mut crate::port::C
     crate::port::cells_push(texts, -1);
     crate::port::cells_push(texts, 0);
     crate::port::cells_push(texts, 0);
+    crate::port::cells_push(texts, 0);
     crate::port::cells_push(texts, -1);
     crate::port::cells_push(texts, 0);
     crate::port::cells_push(texts, -1);
@@ -2134,6 +2203,7 @@ pub fn probe(mut order: &mut crate::port::Cells, mut placed: &mut crate::port::C
     crate::port::cells_push(texts, 0);
     crate::port::cells_push(texts, -1);
     crate::port::cells_push(texts, -1);
+    crate::port::cells_push(texts, 0);
     crate::port::cells_push(texts, 0);
     crate::port::cells_push(texts, 0);
     // AND BOX 2's RUNS BEGIN AT 14 AND NOT AT 7, which is the
@@ -2147,6 +2217,7 @@ pub fn probe(mut order: &mut crate::port::Cells, mut placed: &mut crate::port::C
     crate::port::cells_push(texts, 8192);
     crate::port::cells_push(texts, 2);
     crate::port::cells_push(texts, -1);
+    crate::port::cells_push(texts, 0);
     crate::port::cells_push(texts, 0);
     crate::port::cells_push(texts, 0);
     // box 0's runs: two glyphs on each of two lines.

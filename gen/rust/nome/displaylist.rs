@@ -336,16 +336,32 @@ pub fn dl_glyph_size(tape: &mut crate::port::Cells, at: i32) -> i32 {
     return dl_arg(tape, at, 1);
 }
 pub fn dl_glyph_space(tape: &mut crate::port::Cells, at: i32) -> i32 {
-    return dl_arg(tape, at, 2);
+    let space: i32 = dl_arg(tape, at, 2);
+    if (dl_op(tape, at) == 29) && (space <= -2) {
+        return 0;
+    }
+    return space;
 }
 pub fn dl_glyph_colour(tape: &mut crate::port::Cells, at: i32) -> i32 {
     return dl_arg(tape, at, 3);
 }
 pub fn dl_glyph_count(tape: &mut crate::port::Cells, at: i32) -> i32 {
     if dl_op(tape, at) == 29 {
+        let count: i32 = dl_arg(tape, at, 2);
+        if count <= -2 {
+            return 0 - count;
+        }
         return 1;
     }
     return (dl_len(tape, at) - 4) / 3;
+}
+pub fn dl_actual_count(tape: &mut crate::port::Cells, at: i32) -> i32 {
+    let count: i32 = dl_glyph_count(tape, at);
+    return dl_arg(tape, at, 4 + (count * 3));
+}
+pub fn dl_actual_at(tape: &mut crate::port::Cells, at: i32) -> i32 {
+    let count: i32 = dl_glyph_count(tape, at);
+    return (at + 7) + (count * 3);
 }
 pub fn dl_glyph_id(tape: &mut crate::port::Cells, at: i32, i: i32) -> i32 {
     return dl_arg(tape, at, 4 + (i * 3));
@@ -880,6 +896,25 @@ pub fn dl_put_text_glyph(mut tape: &mut crate::port::Cells, font: i32, size: i32
     crate::port::cells_push(tape, gid);
     crate::port::cells_push(tape, x);
     crate::port::cells_push(tape, y);
+    crate::port::cells_push(tape, crate::port::cells_len(actual));
+    dl_copy(actual, tape);
+    return 0;
+}
+pub fn dl_put_text_run(mut tape: &mut crate::port::Cells, font: i32, size: i32, colour: i32, glyphs: &mut crate::port::Cells, actual: &mut crate::port::Cells) -> i32 {
+    let count: i32 = crate::port::cells_len(glyphs) / 3;
+    if count <= 0 {
+        return 0;
+    }
+    if count == 1 {
+        return dl_put_text_glyph(tape, font, size, colour, crate::port::cells_at(glyphs, 0), crate::port::cells_at(glyphs, 1), crate::port::cells_at(glyphs, 2), actual);
+    }
+    crate::port::cells_push(tape, 29);
+    crate::port::cells_push(tape, (5 + (count * 3)) + crate::port::cells_len(actual));
+    crate::port::cells_push(tape, font);
+    crate::port::cells_push(tape, size);
+    crate::port::cells_push(tape, 0 - count);
+    crate::port::cells_push(tape, colour);
+    dl_copy(glyphs, tape);
     crate::port::cells_push(tape, crate::port::cells_len(actual));
     dl_copy(actual, tape);
     return 0;

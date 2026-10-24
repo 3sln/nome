@@ -74,7 +74,7 @@
             [nome.lu :refer [lu-mul lu-add lu-sub lu-scale]]
             [nome.cmap :refer [glyph-for]]
             [nome.metrics :refer [advance]]
-            [nome.shape :refer [sh-glyph-at sh-advance-at sh-hidden-at
+            [nome.shape :refer [sh-mask-at sh-glyph-at sh-advance-at sh-hidden-at
                                 sh-x-offset-at sh-y-offset-at
                                 sh-slice-first sh-slice-last sh-cluster-at
                                 sh-buffer-len sh-set-advance
@@ -798,6 +798,10 @@
     (if (> minus 0)
       (return minus)))
   (return -1))
+
+(defn ^:pub ^I32 pa-hyphen-source [^Blob face ^I32 glyph]
+  (if (== (glyph-for face 8208) glyph) (return 8208))
+  (return 45))
 
 (defn ^:pub ^I32 pa-hyphen-advance [^Blob face ^I32 glyph ^I32 size
                                     ^I32 upem]
@@ -2918,3 +2922,35 @@
   (if (== (af-at facts box (af-line-box)) 2)
     (return 0))
   (return (pa-line-box-height out owner metrics box line lbs)))
+
+;; Optional feature-run paint metadata. Original logical text is carried by
+;; ActualText when several characters select one glyph, one character selects
+;; several glyphs, or opposite cases select the same native small-cap glyph.
+(defn ^:pub ^I32 pa-cluster-source-end [^Cells buf ^I32 glyph ^I32 chars]
+  (let [^I32 cl (sh-cluster-at buf glyph) ^:mut ^I32 end chars
+        ^:mut ^I32 left (- glyph 1) ^:mut ^I32 right (+ glyph 1)]
+    (while (and (>= left 0) (== (sh-cluster-at buf left) cl)) (set left (- left 1)))
+    (while (and (< right (sh-buffer-len buf)) (== (sh-cluster-at buf right) cl)) (set right (+ right 1)))
+    (if (>= left 0)
+      (let [^I32 before (sh-cluster-at buf left)] (if (and (> before cl) (< before end)) (set end before))))
+    (if (< right (sh-buffer-len buf))
+      (let [^I32 after (sh-cluster-at buf right)] (if (and (> after cl) (< after end)) (set end after))))
+    (return end)))
+
+(defn ^:pub ^I32 pa-run-source-v [^Cells text ^Cells buf ^Cells out ^Cells owner
+                                   ^I32 who ^I32 line ^Cells vis ^:mut ^Cells metadata]
+  (let [^I32 from (ln-line-start out line) ^I32 to (ln-visible-line-end text out line)
+        ^:mut ^I32 k 0 ^:mut ^I32 previous -1 ^:mut ^I32 count 0]
+    (while (< k (cells-len vis))
+      (let [^I32 glyph (cells-at vis k) ^I32 cl (sh-cluster-at buf glyph)]
+        (if (and (>= cl from) (< cl to))
+          (if (and (== (sh-hidden-at buf glyph) 0) (== (cells-at owner cl) who))
+            (do (cells-push metadata (quot (sh-mask-at buf glyph) 256))
+                (if (== cl previous) (cells-push metadata 0)
+                  (let [^I32 end (pa-cluster-source-end buf glyph (cells-len text)) ^:mut ^I32 cp cl]
+                    (cells-push metadata (- end cl))
+                    (while (< cp end)
+                      (do (cells-push metadata (cells-at text cp)) (set cp (+ cp 1))))))
+                (set previous cl) (set count (+ count 1)))))
+        (set k (+ k 1))))
+    (return count)))

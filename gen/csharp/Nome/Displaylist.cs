@@ -339,16 +339,32 @@ public static class Displaylist {
         return DlArg(tape, at, 1);
     }
     public static int DlGlyphSpace(nome.Port.Cells tape, int at) {
-        return DlArg(tape, at, 2);
+        int space = DlArg(tape, at, 2);
+        if ((DlOp(tape, at) == 29) && (space <= -2)) {
+            return 0;
+        }
+        return space;
     }
     public static int DlGlyphColour(nome.Port.Cells tape, int at) {
         return DlArg(tape, at, 3);
     }
     public static int DlGlyphCount(nome.Port.Cells tape, int at) {
         if (DlOp(tape, at) == 29) {
+            int count = DlArg(tape, at, 2);
+            if (count <= -2) {
+                return 0 - count;
+            }
             return 1;
         }
         return (DlLen(tape, at) - 4) / 3;
+    }
+    public static int DlActualCount(nome.Port.Cells tape, int at) {
+        int count = DlGlyphCount(tape, at);
+        return DlArg(tape, at, 4 + (count * 3));
+    }
+    public static int DlActualAt(nome.Port.Cells tape, int at) {
+        int count = DlGlyphCount(tape, at);
+        return (at + 7) + (count * 3);
     }
     public static int DlGlyphId(nome.Port.Cells tape, int at, int i) {
         return DlArg(tape, at, 4 + (i * 3));
@@ -883,6 +899,25 @@ public static class Displaylist {
         nome.Port.CellsPush(tape, gid);
         nome.Port.CellsPush(tape, x);
         nome.Port.CellsPush(tape, y);
+        nome.Port.CellsPush(tape, nome.Port.CellsLen(actual));
+        DlCopy(actual, tape);
+        return 0;
+    }
+    public static int DlPutTextRun(nome.Port.Cells tape, int font, int size, int colour, nome.Port.Cells glyphs, nome.Port.Cells actual) {
+        int count = nome.Port.CellsLen(glyphs) / 3;
+        if (count <= 0) {
+            return 0;
+        }
+        if (count == 1) {
+            return DlPutTextGlyph(tape, font, size, colour, nome.Port.CellsAt(glyphs, 0), nome.Port.CellsAt(glyphs, 1), nome.Port.CellsAt(glyphs, 2), actual);
+        }
+        nome.Port.CellsPush(tape, 29);
+        nome.Port.CellsPush(tape, (5 + (count * 3)) + nome.Port.CellsLen(actual));
+        nome.Port.CellsPush(tape, font);
+        nome.Port.CellsPush(tape, size);
+        nome.Port.CellsPush(tape, 0 - count);
+        nome.Port.CellsPush(tape, colour);
+        DlCopy(glyphs, tape);
         nome.Port.CellsPush(tape, nome.Port.CellsLen(actual));
         DlCopy(actual, tape);
         return 0;

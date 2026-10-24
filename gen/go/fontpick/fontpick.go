@@ -576,6 +576,7 @@ func FpRangeOf(b []byte, toks *port.Cells, out *port.Cells) int32 {
 	var s4 int32 = partAfter(e3, to)
 	var e4 int32 = partEnd(toks, s4, to)
 	var s5 int32 = partAfter(e4, to)
+	var e5 int32 = partEnd(toks, s5, to)
 	if s5 >= to {
 		return 0
 	}
@@ -586,7 +587,7 @@ func FpRangeOf(b []byte, toks *port.Cells, out *port.Cells) int32 {
 	var from int32 = port.CellsAt(toks, s5+1)
 	var end int32 = from
 	var k int32 = s5
-	for k < to {
+	for k < e5 {
 		if port.CellsAt(toks, k) < 25 {
 			var reach int32 = port.CellsAt(toks, k+1) + port.CellsAt(toks, k+2)
 			if reach > end {

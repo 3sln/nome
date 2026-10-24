@@ -1,0 +1,94 @@
+{
+  "font_sha256": "b969f3eceb42c7539554a71aee3257b6af03dbd163e2e1f85135ffd2c751bf61",
+  "cases": [
+    {
+      "name": "legacy class normal",
+      "css": "font-kerning:normal",
+      "text": "AV",
+      "features": "kern=1",
+      "font": "LegacyClassControls.ttf",
+      "synthesis": 0,
+      "shaped": "AV",
+      "shift": 0,
+      "expected": [
+        [
+          34,
+          1024,
+          0,
+          0
+        ],
+        [
+          55,
+          1024,
+          740,
+          0
+        ]
+      ],
+      "advance": 1423,
+      "hb": [
+        {
+          "g": 34,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 1479,
+          "ay": 0
+        },
+        {
+          "g": 55,
+          "cl": 1,
+          "dx": 0,
+          "dy": 0,
+          "ax": 1366,
+          "ay": 0
+        }
+      ],
+      "upem": 2048
+    },
+    {
+      "name": "legacy class none",
+      "css": "font-kerning:none",
+      "text": "AV",
+      "features": "kern=0",
+      "font": "LegacyClassControls.ttf",
+      "synthesis": 0,
+      "shaped": "AV",
+      "shift": 0,
+      "expected": [
+        [
+          34,
+          1024,
+          0,
+          0
+        ],
+        [
+          55,
+          1024,
+          740,
+          0
+        ]
+      ],
+      "advance": 1423,
+      "hb": [
+        {
+          "g": 34,
+          "cl": 0,
+          "dx": 0,
+          "dy": 0,
+          "ax": 1479,
+          "ay": 0
+        },
+        {
+          "g": 55,
+          "cl": 1,
+          "dx": 0,
+          "dy": 0,
+          "ax": 1366,
+          "ay": 0
+        }
+      ],
+      "upem": 2048
+    }
+  ],
+  "reason": "Initial class row offset excluded the kerning-array offset; HB returned no kern. Correct before using as a positive feature assertion."
+}

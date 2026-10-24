@@ -2190,6 +2190,29 @@
           "max_ink_diff": 0.27
         }
       }
+    },
+    {
+      "id": "invoice-tabular-figures",
+      "title": "Invoice with tabular figures and native font variants",
+      "category": "invoice",
+      "features": [
+        "font-variant-numeric:lining-nums tabular-nums",
+        "font-variant-numeric:oldstyle-nums proportional-nums",
+        "font-kerning:none",
+        "font-variant-caps:small-caps",
+        "font-variant-caps:all-small-caps",
+        "font-variant-ligatures:no-common-ligatures",
+        "font-feature-settings:\"calt\" off",
+        "font-variant-position:super"
+      ],
+      "required_text": [
+        "Invoice NQ-1188",
+        "13748.40",
+        "Account reference 1188 8811."
+      ],
+      "identity": true,
+      "nome_pages": 1,
+      "page_footer": false
     }
   ],
   "oracle_gaps": {
@@ -2251,6 +2274,31 @@
       "family": "AcceptanceText",
       "path": "fonts/TextControls.ttf",
       "sha256": "fcff6573cf581d515a5a402de3da13398a006522668010e33e4960461cff45e3"
+    },
+    {
+      "family": "Invoice",
+      "path": "fonts/InvoiceSerif.ttf",
+      "sha256": "3834e2b688613bae28d7faac5e300e3755aa7a9fe0d84a2c2b161b7af9439ef2"
+    },
+    {
+      "family": "FeatureControls",
+      "path": "fonts/FeatureControls.ttf",
+      "sha256": "32660c5aac704a2a765cecaf589acca8647773af51f633ab4d5f884e027a64d0"
+    },
+    {
+      "family": "LegacyControls",
+      "path": "fonts/LegacyControls.ttf",
+      "sha256": "e5c116aa9ca0fb507dc13ec3d2704d59c793a0cb348c151b558eca38e51f378c"
+    },
+    {
+      "family": "LegacyClassControls",
+      "path": "fonts/LegacyClassControls.ttf",
+      "sha256": "7bb4158e133b03aafc3cd89823cafde167fe2271c9bad0ddf9855c63e2ade320"
+    },
+    {
+      "family": "AcceptanceArabic",
+      "path": "fonts/NotoSansArabicSubset.ttf",
+      "sha256": "2b567b6812766f95cb824b44e5db904cdc0c925c58e490b3e2e4a62ee9bd3193"
     }
   ]
 }

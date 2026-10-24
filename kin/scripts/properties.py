@@ -195,7 +195,8 @@ LEGACY_BREAK = {"page-break-before": "break-before",
 # the vendored mdn row gives `overflow` the plain initial `visible`, so the
 # cascade kept it as a property of its own: `overflow: hidden` set nothing, and
 # every reader of `overflow-x` or `overflow-y` saw `visible`.
-SPEC_SHORTHANDS = {"overflow": ["overflow-x", "overflow-y"]}
+SPEC_SHORTHANDS = {"overflow": ["overflow-x", "overflow-y"],
+                   "font-variant": ['font-variant-ligatures', 'font-variant-caps', 'font-variant-alternates', 'font-variant-numeric', 'font-variant-east-asian', 'font-variant-position', 'font-variant-emoji']}
 SIDES = ["top", "right", "bottom", "left"]
 # CLOCKWISE FROM TOP-LEFT, which is the order CSS states for a corner list and
 # is the same walk `SIDES` is for an edge list. `border-radius`'s longhands
@@ -218,6 +219,11 @@ def syntax_of(name, depth=0):
     is a file, not an impossibility, and four steps is more than any real
     chain.
     """
+    if name == "font-variant":
+        # The pinned generated CSS Fonts grammar includes position values
+        # omitted by MDN's old shorthand transcription (Fonts3 section6.9).
+        document = json.load(open(os.path.join(os.path.dirname(sys.argv[1]), "webref", "css-fonts.json")))
+        return next(p["value"] for p in document["properties"] if p["name"] == name)
     syn = (raw[name].get("syntax") or "").strip()
     m = ALIAS.fullmatch(syn)
     if m and depth < 4 and m.group(1) in raw:
@@ -1261,6 +1267,8 @@ def grid_order(name, kids):
 
 def shape_of(name):
     kids = longhands(name)
+    if name == "font-variant":
+        return SH_ANY, kids
     if not kids:
         return SH_NONE, kids
     if name in LEGACY_BREAK:
@@ -1581,6 +1589,7 @@ WELL_KNOWN = ["color", "list-style", "list-style-image",
               "border-image-source", "border-image-slice", "border-image-width",
               "border-image-outset", "border-image-repeat", "border",
               "word-break", "overflow-wrap", "line-break"]
+WELL_KNOWN += [n for n in ['font-kerning', 'font-variant-numeric', 'font-variant-ligatures', 'font-variant-caps', 'font-variant-position', 'font-feature-settings', 'font-variant-east-asian', 'font-variant-alternates', 'font', 'font-variant', 'font-size-adjust', 'font-language-override'] if n not in WELL_KNOWN]
 for n in WELL_KNOWN:
     assert n in index, n
 known = "\n".join(

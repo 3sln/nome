@@ -38,7 +38,8 @@
 ;; fixed size that empties itself when three quarters full answers the same
 ;; question at the same price without kin allocating as it goes.
 (ns nome.textfaces
-  (:require [nome.lang :refer [I32 Blob Blobs Cells blobs-len blobs-at
+  (:require [nome.fontfeatures :refer [ff-face-collect ff-face-finish ff-face-legacy]]
+            [nome.lang :refer [I32 Blob Blobs Cells blobs-len blobs-at
                                new-cells]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop
                                cells-set]]
@@ -184,13 +185,16 @@
         ^Cells toks (new-cells)
         ^Cells work (new-cells)
         ^Cells got (new-cells)
-        ^Cells r (new-cells)
-        ^:mut ^I32 j 0]
+        ^Cells r (new-cells) ^Cells feature-rows (new-cells)
+        ^:mut ^I32 feature-count 0 ^:mut ^I32 j 0]
     (while (< j nf)
       (do (let [^I32 at (cells-at fspan (* j 2))
                 ^I32 span (cells-at fspan (+ (* j 2) 1))]
             (cells-drop toks 0)
             (css-tokenize-range toks fdesc at (+ at span))
+            (let [^:mut ^I32 added (ff-face-collect fdesc toks j feature-rows)]
+              (if (== added 0) (set added (ff-face-legacy (blobs-at faces j) j feature-rows)))
+              (set feature-count (+ feature-count added)))
             (fp-describe fdesc toks ff fnm ftx work got)
             (let [^I32 nr (fp-range-of fdesc toks r)
                   ^I32 first (ur-count ranges)
@@ -206,6 +210,7 @@
         (do (let [^I32 at (+ (tf-memo-upem memo) f)]
               (cells-set memo at (units-per-em (blobs-at faces f))))
             (set f (+ f 1)))))
+    (ff-face-finish memo feature-rows feature-count)
     (return nf)))
 
 ;; ------------------------------------------------------------- questions

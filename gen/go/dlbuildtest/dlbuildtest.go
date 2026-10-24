@@ -534,6 +534,7 @@ func pushText(texts *port.Cells, at int32, lines int32, font int32, size int32, 
 	port.CellsPush(texts, -1)
 	port.CellsPush(texts, 0)
 	port.CellsPush(texts, 0)
+	port.CellsPush(texts, 0)
 	return 0
 }
 

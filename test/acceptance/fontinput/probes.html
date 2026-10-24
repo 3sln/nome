@@ -1,0 +1,123 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>CSS font controls observations</title><style>
+@font-face{font-family:F;src:url(../fonts/InvoiceSerif.ttf);font-weight:400}
+@font-face{font-family:FC;src:url(../fonts/FeatureControls.ttf);font-weight:400}
+@font-face{font-family:FL;src:url(../fonts/LegacyControls.ttf);font-weight:400}
+body{margin:0;font:16px/32px F}p{margin:0;white-space:nowrap}.probe{display:inline-block;white-space:pre}
+
+@font-face{font-family:Fclear;src:url(../fonts/InvoiceSerif.ttf);font-weight:400;font-feature-settings:"tnum";font-feature-settings:normal}
+@font-face{font-family:Finvalid;src:url(../fonts/InvoiceSerif.ttf);font-weight:400;font-feature-settings:"tnum";font-feature-settings:"silly" off}
+@font-face{font-family:Fimportant;src:url(../fonts/InvoiceSerif.ttf);font-weight:400;font-feature-settings:"tnum" !important}
+@font-face{font-family:Fescaped;src:url(../fonts/InvoiceSerif.ttf);font-weight:400;font-feature-\73 ettings:"tnum"}
+@font-face{font-family:Flast;src:url(../fonts/InvoiceSerif.ttf);font-weight:400;font-feature-settings:"tnum";font-feature-settings:"tnum" off}
+@font-face{font-family:Fdefault;src:url(../fonts/InvoiceSerif.ttf);font-weight:400;font-feature-settings:"tnum"}
+@font-face{font-family:FLC;src:url(../fonts/LegacyClassControls.ttf);font-weight:400}
+@font-face{font-family:FA;src:url(../fonts/NotoSansArabicSubset.ttf);font-weight:400}
+@font-face{font-family:FB;src:url(../fonts/LiberationSansBold.ttf)}
+</style></head><body>
+<p>proportional control: <span class="probe" id="case0" style="font-family:F;">1188</span></p>
+<p>tabular-nums: <span class="probe" id="case1" style="font-family:F;font-variant-numeric:tabular-nums">1188</span></p>
+<p>proportional-nums: <span class="probe" id="case2" style="font-family:F;font-variant-numeric:proportional-nums">1188</span></p>
+<p>lining-nums: <span class="probe" id="case3" style="font-family:F;font-variant-numeric:lining-nums">1188</span></p>
+<p>oldstyle-nums: <span class="probe" id="case4" style="font-family:F;font-variant-numeric:oldstyle-nums">1188</span></p>
+<p>oldstyle-nums tabular-nums: <span class="probe" id="case5" style="font-family:F;font-variant-numeric:oldstyle-nums tabular-nums">1188</span></p>
+<p>low &quot;tnum&quot;: <span class="probe" id="case6" style="font-family:F;font-feature-settings:&quot;tnum&quot;">1188</span></p>
+<p>low &quot;tnum&quot; off: <span class="probe" id="case7" style="font-family:F;font-feature-settings:&quot;tnum&quot; off">1188</span></p>
+<p>low &quot;tnum&quot; 0, &quot;tnum&quot; on: <span class="probe" id="case8" style="font-family:F;font-feature-settings:&quot;tnum&quot; 0, &quot;tnum&quot; on">1188</span></p>
+<p>low &quot;tnum&quot; on, &quot;tnum&quot; off: <span class="probe" id="case9" style="font-family:F;font-feature-settings:&quot;tnum&quot; on, &quot;tnum&quot; off">1188</span></p>
+<p>low &quot;\74 num&quot; on: <span class="probe" id="case10" style="font-family:F;font-feature-settings:&quot;\74 num&quot; on">1188</span></p>
+<p>low &quot;TNUM&quot; on: <span class="probe" id="case11" style="font-family:F;font-feature-settings:&quot;TNUM&quot; on">1188</span></p>
+<p>low &quot;zzzz&quot; 99999999999999999999: <span class="probe" id="case12" style="font-family:F;font-feature-settings:&quot;zzzz&quot; 99999999999999999999">1188</span></p>
+<p>low overrides variant: <span class="probe" id="case13" style="font-family:F;font-variant-numeric:tabular-nums;font-feature-settings:&quot;tnum&quot; off">1188</span></p>
+<p>native small caps: <span class="probe" id="case14" style="font-family:F;font-variant-caps:small-caps">abc</span></p>
+<p>native all small caps: <span class="probe" id="case15" style="font-family:F;font-variant-caps:all-small-caps">ABCabc</span></p>
+<p>native petite fallback: <span class="probe" id="case16" style="font-family:F;font-variant-caps:petite-caps">abc</span></p>
+<p>native caps disabled low: <span class="probe" id="case17" style="font-family:F;font-variant-caps:small-caps;font-feature-settings:&quot;smcp&quot; off">abc</span></p>
+<p>low raw small caps: <span class="probe" id="case18" style="font-family:F;font-feature-settings:&quot;smcp&quot;, &quot;c2sc&quot;">ABCabc</span></p>
+<p>font-variant-ligatures:no-common-ligatures: <span class="probe" id="case19" style="font-family:FC;font-variant-ligatures:no-common-ligatures">fi</span></p>
+<p>font-variant-ligatures:discretionary-ligatures: <span class="probe" id="case20" style="font-family:FC;font-variant-ligatures:discretionary-ligatures">st</span></p>
+<p>font-variant-ligatures:historical-ligatures: <span class="probe" id="case21" style="font-family:FC;font-variant-ligatures:historical-ligatures">ct</span></p>
+<p>font-variant-ligatures:no-contextual: <span class="probe" id="case22" style="font-family:FC;font-variant-ligatures:no-contextual">ab</span></p>
+<p>font-variant-ligatures:none: <span class="probe" id="case23" style="font-family:FC;font-variant-ligatures:none">fi</span></p>
+<p>font-variant-ligatures:none: <span class="probe" id="case24" style="font-family:FC;font-variant-ligatures:none">ab</span></p>
+<p>font-feature-settings:&quot;liga&quot; off: <span class="probe" id="case25" style="font-family:FC;font-feature-settings:&quot;liga&quot; off">fi</span></p>
+<p>font-feature-settings:&quot;dlig&quot; on: <span class="probe" id="case26" style="font-family:FC;font-feature-settings:&quot;dlig&quot; on">st</span></p>
+<p>font-feature-settings:&quot;calt&quot; off: <span class="probe" id="case27" style="font-family:FC;font-feature-settings:&quot;calt&quot; off">ab</span></p>
+<p>font-feature-settings:&quot;salt&quot; 2: <span class="probe" id="case28" style="font-family:FC;font-feature-settings:&quot;salt&quot; 2">Q</span></p>
+<p>font-feature-settings:&quot;salt&quot; 3: <span class="probe" id="case29" style="font-family:FC;font-feature-settings:&quot;salt&quot; 3">Q</span></p>
+<p>font-kerning:none: <span class="probe" id="case30" style="font-family:FC;font-kerning:none">AV</span></p>
+<p>font-kerning:normal: <span class="probe" id="case31" style="font-family:FC;font-kerning:normal">AV</span></p>
+<p>font-kerning:none;font-feature-settings:&quot;kern&quot; on: <span class="probe" id="case32" style="font-family:FC;font-kerning:none;font-feature-settings:&quot;kern&quot; on">AV</span></p>
+<p>native sub: <span class="probe" id="case33" style="font-family:FC;font-variant-position:sub">2</span></p>
+<p>native super: <span class="probe" id="case34" style="font-family:FC;font-variant-position:super">2</span></p>
+<p>synth whole mixed sub: <span class="probe" id="case35" style="font-family:FC;font-variant-position:sub">2Q</span></p>
+<p>synth whole mixed super: <span class="probe" id="case36" style="font-family:FC;font-variant-position:super">2Q</span></p>
+<p>synth missing sub: <span class="probe" id="case37" style="font-family:FC;font-variant-position:sub">Q</span></p>
+<p>synth small cap lowercase: <span class="probe" id="case38" style="font-family:FC;font-variant-caps:small-caps">abc</span></p>
+<p>synth all small caps: <span class="probe" id="case39" style="font-family:FC;font-variant-caps:all-small-caps">ABC</span></p>
+<p>synth cap low does not disable fallback: <span class="probe" id="case40" style="font-family:FC;font-variant-caps:small-caps;font-feature-settings:&quot;smcp&quot; off">abc</span></p>
+<p>required ligature survives none: <span class="probe" id="case41" style="font-family:FC;font-variant-ligatures:none">qu</span></p>
+<p>numeric shorthand: <span class="probe" id="case42" style="font-family:F;font-variant:tabular-nums lining-nums">1188</span></p>
+<p>caps shorthand: <span class="probe" id="case43" style="font-family:F;font-variant:small-caps">abc</span></p>
+<p>legacy font shorthand caps: <span class="probe" id="case44" style="font-family:F;font:small-caps 16px/32px F">abc</span></p>
+<p>ligatures shorthand none: <span class="probe" id="case45" style="font-family:FC;font-variant:none">fi</span></p>
+<p>position shorthand: <span class="probe" id="case46" style="font-family:FC;font-variant:super">2</span></p>
+<p>shorthand resets unmentioned variants: <span class="probe" id="case47" style="font-family:F;font-variant-numeric:tabular-nums;font-variant:none">1188</span></p>
+<p>diagonal-fractions: <span class="probe" id="case48" style="font-family:F;font-variant-numeric:diagonal-fractions">1/20</span></p>
+<p>stacked-fractions: <span class="probe" id="case49" style="font-family:F;font-variant-numeric:stacked-fractions">1/20</span></p>
+<p>ordinal: <span class="probe" id="case50" style="font-family:F;font-variant-numeric:ordinal">1/20</span></p>
+<p>slashed-zero: <span class="probe" id="case51" style="font-family:F;font-variant-numeric:slashed-zero">1/20</span></p>
+<p>all-petite-caps: <span class="probe" id="case52" style="font-family:F;font-variant-caps:all-petite-caps">ABCabc</span></p>
+<p>titling-caps: <span class="probe" id="case53" style="font-family:F;font-variant-caps:titling-caps">ABCabc</span></p>
+<p>native invoice super: <span class="probe" id="case54" style="font-family:F;font-variant-position:super">a</span></p>
+<p>jis78: <span class="probe" id="case55" style="font-family:FC;font-variant-east-asian:jis78">日</span></p>
+<p>jis83: <span class="probe" id="case56" style="font-family:FC;font-variant-east-asian:jis83">日</span></p>
+<p>jis90: <span class="probe" id="case57" style="font-family:FC;font-variant-east-asian:jis90">日</span></p>
+<p>jis04: <span class="probe" id="case58" style="font-family:FC;font-variant-east-asian:jis04">日</span></p>
+<p>simplified: <span class="probe" id="case59" style="font-family:FC;font-variant-east-asian:simplified">日</span></p>
+<p>traditional: <span class="probe" id="case60" style="font-family:FC;font-variant-east-asian:traditional">日</span></p>
+<p>full-width: <span class="probe" id="case61" style="font-family:FC;font-variant-east-asian:full-width">日</span></p>
+<p>proportional-width: <span class="probe" id="case62" style="font-family:FC;font-variant-east-asian:proportional-width">日</span></p>
+<p>ruby: <span class="probe" id="case63" style="font-family:FC;font-variant-east-asian:ruby">日</span></p>
+<p>historical forms: <span class="probe" id="case64" style="font-family:FC;font-variant-alternates:historical-forms">A</span></p>
+<p>legacy auto: <span class="probe" id="case65" style="font-family:FL;">AV</span></p>
+<p>legacy font-kerning:normal: <span class="probe" id="case66" style="font-family:FL;font-kerning:normal">AV</span></p>
+<p>legacy font-kerning:none: <span class="probe" id="case67" style="font-family:FL;font-kerning:none">AV</span></p>
+<p>legacy font-kerning:none;font-feature-settings:&quot;kern&quot; on: <span class="probe" id="case68" style="font-family:FL;font-kerning:none;font-feature-settings:&quot;kern&quot; on">AV</span></p>
+<p>feature string continuation: <span class="probe" id="case69" style="font-family:F;font-feature-settings:&quot;tn\
+um&quot;">1188</span></p>
+<p>synthetic caps expand sharp s: <span class="probe" id="case70" style="font-family:FC;font-variant-caps:small-caps">straße</span></p>
+<p>native ordinal letter: <span class="probe" id="case71" style="font-family:F;font-variant-numeric:ordinal">1a</span></p>
+<p>native stacked fraction: <span class="probe" id="case72" style="font-family:FC;font-variant-numeric:stacked-fractions">1/2</span></p>
+<p>native petite caps: <span class="probe" id="case73" style="font-family:FC;font-variant-caps:petite-caps">c</span></p>
+<p>native all petite caps: <span class="probe" id="case74" style="font-family:FC;font-variant-caps:all-petite-caps">Cc</span></p>
+<p>native petite partial coverage is not synthesized: <span class="probe" id="case75" style="font-family:FC;font-variant-caps:petite-caps">a</span></p>
+<p>native titling caps: <span class="probe" id="case76" style="font-family:FC;font-variant-caps:titling-caps">C</span></p>
+<p>native small caps unicase fallback: <span class="probe" id="case77" style="font-family:F;font-variant-caps:unicase">Ab</span></p>
+<p>synthetic unicase fallback: <span class="probe" id="case78" style="font-family:FC;font-variant-caps:unicase">Ab</span></p>
+<p>caseless glyphs keep their size: <span class="probe" id="case79" style="font-family:FC;font-variant-caps:small-caps">a2X</span></p>
+<p>all small caps preserve caseless size: <span class="probe" id="case80" style="font-family:FC;font-variant-caps:all-small-caps">Aa2</span></p>
+<p>caps and position synthesis compose: <span class="probe" id="case81" style="font-family:FC;font-variant-caps:small-caps;font-variant-position:sub">ab2</span></p>
+<p>last valid normal descriptor clears defaults: <span class="probe" id="extra0" style="font-family:Fclear;">1188</span></p>
+<p>invalid descriptor retains valid setting: <span class="probe" id="extra1" style="font-family:Finvalid;">1188</span></p>
+<p>important descriptor ignored: <span class="probe" id="extra2" style="font-family:Fimportant;">1188</span></p>
+<p>escaped descriptor name: <span class="probe" id="extra3" style="font-family:Fescaped;">1188</span></p>
+<p>variant shorthand retains low settings: <span class="probe" id="extra4" style="font-family:F;font-feature-settings:&quot;tnum&quot;;font-variant:none">1188</span></p>
+<p>inherited variant resets on child: <span class="probe" id="extra5" style="font-family:F;font-variant-numeric:tabular-nums"><span>1</span><span style="font-variant-numeric:normal">1</span></span></p>
+<p>invalid computed map inherits: <span class="probe" id="extra6" style="font-family:F;font-feature-settings:&quot;tnum&quot;"><span style='--v:"silly";font-feature-settings:var(--v)'>1188</span></span></p>
+<p>last valid descriptor wins: <span class="probe" id="extra7" style="font-family:Flast;">1188</span></p>
+<p>normal property retains face defaults: <span class="probe" id="extra8" style="font-family:Fdefault;font-feature-settings:normal">1188</span></p>
+<p>font shorthand resets kerning and features: <span class="probe" id="extra9" style="font-family:F;font-kerning:none;font-feature-settings:&quot;tnum&quot;;font:16px/32px F">1188</span></p>
+<p>invalid tag preserves prior declaration: <span class="probe" id="extra10" style="font-family:F;font-feature-settings:&quot;tnum&quot;;font-feature-settings:&quot;silly&quot; off">1188</span></p>
+<p>letter spacing suppresses common ligatures: <span class="probe" id="extra11" style="font-family:FC;letter-spacing:1px">fi</span></p>
+<p>low settings follow letter spacing: <span class="probe" id="extra12" style="font-family:FC;letter-spacing:1px;font-feature-settings:&quot;liga&quot; on">fi</span></p>
+<p>legacy class normal: <span class="probe" id="case82" style="font-family:FLC;font-kerning:normal">AV</span></p>
+<p>legacy class none: <span class="probe" id="case83" style="font-family:FLC;font-kerning:none">AV</span></p>
+<p>Arabic required forms survive ligatures none: <span class="probe" id="case84" style="font-family:FA;font-variant-ligatures:none">لا</span></p>
+<p>Arabic low level required ligature toggle: <span class="probe" id="case85" style="font-family:FA;font-feature-settings:&quot;rlig&quot; off">لا</span></p>
+<p>Arabic low level joining feature toggle: <span class="probe" id="case86" style="font-family:FA;font-feature-settings:&quot;init&quot; off">بب</span></p>
+<p>synthetic caps keep combining cluster: <span class="probe" id="case87" style="font-family:FB;font-variant-caps:small-caps">á</span></p>
+<p>math alternate value: <span class="probe" id="case88" style="font-family:FC;font-feature-settings:&quot;salt&quot; calc(1 + 1)">Q</span></p>
+<p>math integer rounding: <span class="probe" id="case89" style="font-family:FC;font-feature-settings:&quot;salt&quot; calc(0.5)">Q</span></p>
+<p>math negative clamps at computed value: <span class="probe" id="case90" style="font-family:FC;font-feature-settings:&quot;salt&quot; calc(-1)">Q</span></p>
+<p>invalid dimensional math retains prior value: <span class="probe" id="case91" style="font-family:FC;font-feature-settings:&quot;salt&quot; 2;font-feature-settings:&quot;salt&quot; calc(1px)">Q</span></p>
+</body></html>

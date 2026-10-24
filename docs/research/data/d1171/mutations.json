@@ -1,0 +1,34 @@
+[
+  {
+    "name": "tabular-off",
+    "path": "kin/fontfeatures.kin",
+    "source_sha256": "cae8321ece798b4f23d2da25ee8e0bb02595213769b36c828eabf6930118989e",
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "output": "    CSS font features: tabular-nums\n      want \"[[429 1024 0 0] [429 1024 512 0] [436 1024 1024 0] [436 1024 1536 0]]\"\n      got  \"[[440 1024 0 0] [440 1024 436 0] [447 1024 862 0] [447 1024 1373 0]]\"\n    CSS font features: oldstyle-nums tabular-nums\n      want \"[[450 1024 0 0] [450 1024 512 0] [457 1024 1024 0] [457 1024 1536 0]]\"\n      got  \"[[460 1024 0 0] [460 1024 427 0] [467 1024 863 0] [467 1024 1374 0]]\"\n    CSS font features: numeric shorthand\n      want \"[[429 1024 0 0] [429 1024 512 0] [436 1024 1024 0] [436 1024 1536 0]]\"\n      got  \"[[440 1024 0 0] [440 1024 436 0] [447 1024 862 0] [447 1024 1373 0]]\"\n    CSS font features: inherited variants can reset on a child\n      want \"[429 440]\"\n      got  \"[440 440]\"\n  engine: 110 of 114 (96.5%)\nexit status 1\nError while executing task: engine\n"
+  },
+  {
+    "name": "alternate-always-first",
+    "path": "kin/shape.kin",
+    "source_sha256": "2cd22fb9bc2c74937e67bafa74237b6718bc0cc2540d403e3ecdb30496e21856",
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "output": "    CSS font features: font-feature-settings:\"salt\" 2\n      want \"[[52 1024 0 0]]\"\n      got  \"[[51 1024 0 0]]\"\n    CSS font features: font-feature-settings:\"salt\" 3\n      want \"[[50 1024 0 0]]\"\n      got  \"[[51 1024 0 0]]\"\n    CSS font features: math alternate value\n      want \"[[52 1024 0 0]]\"\n      got  \"[[51 1024 0 0]]\"\n    CSS font features: invalid dimensional math retains prior value\n      want \"[[52 1024 0 0]]\"\n      got  \"[[51 1024 0 0]]\"\n    CSS font features: cached alternates keep distinct values\n      want \"[51 52 51]\"\n      got  \"[51 51 51]\"\n  engine: 109 of 114 (95.6%)\nexit status 1\nError while executing task: engine\n"
+  },
+  {
+    "name": "no-whole-run-position-fallback",
+    "path": "kin/cssshape.kin",
+    "source_sha256": "fb9d88758654a005b5f076428960e2d9137b98a7e8231f296d19ab0b6f8d7532",
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "output": "    CSS font features: synth whole mixed sub\n      want \"[[19 683 0 205] [50 683 380 205]]\"\n      got  \"[[91 1024 0 0] [50 1024 512 0]]\"\n    CSS font features: synth whole mixed super\n      want \"[[19 683 0 -341] [50 683 380 -341]]\"\n      got  \"[[59 1024 0 0] [50 1024 626 0]]\"\n    CSS font features: synth missing sub\n      want \"[[50 683 0 205]]\"\n      got  \"[[50 1024 0 0]]\"\n    CSS font features: caps and position synthesis compose\n      want \"[[34 512 0 205] [35 512 370 205] [19 683 740 205]]\"\n      got  \"[[34 768 0 0] [35 768 555 0] [91 1024 1110 0]]\"\n  engine: 110 of 114 (96.5%)\nexit status 1\nError while executing task: engine\n"
+  },
+  {
+    "name": "split-expanded-cluster",
+    "path": "kin/dlbuild.kin",
+    "source_sha256": "cc76e67cdbe531f0c92705fa5e96f5d6c11c3d0f60649062faa1331bdc69e694",
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "output": "    CSS font features: expanded character has one shared logical span\n      want \"[2]\"\n      got  \"[1]\"\n  engine: 113 of 114 (99.1%)\nexit status 1\nError while executing task: engine\n"
+  }
+]

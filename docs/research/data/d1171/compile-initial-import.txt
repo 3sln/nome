@@ -1,0 +1,33 @@
+----- Error --------------------------------------------------------------------
+Type:     clojure.lang.ExceptionInfo
+Message:  kin: sh-mask-at is not in scope -- nome.shape has it, but this file does not `:refer` it.
+Data:     {:symbol sh-mask-at}
+Location: /Users/raystubbs/Projects/@3sln/kin/src/kin.cljc:1419:9
+
+----- Context ------------------------------------------------------------------
+1415:       (let [head (first form)
+1416:             miss (when-let [[vname k] (some-> (:scope-syms ctx)
+1417:                                               (clojure.core/get head))]
+1418:                    (group-miss ctx vname :forms k))]
+1419:         (throw (if miss
+              ^--- kin: sh-mask-at is not in scope -- nome.shape has it, but this file does not `:refer` it.
+1420:                  (ex-info miss {:symbol head :target (:target ctx)})
+1421:                  (ex-info (str "kin: " head " is not in scope"
+1422:                                (when (:scope-syms ctx)
+1423:                                  (out-of-scope-message head (:scope-syms ctx))))
+1424:                           {:symbol head})))))
+
+----- Stack trace --------------------------------------------------------------
+kin/dispatch                  - /Users/raystubbs/Projects/@3sln/kin/src/kin.cljc:1419:9
+kin/dispatch                  - /Users/raystubbs/Projects/@3sln/kin/src/kin.cljc:398:1
+kin/render-tagged             - /Users/raystubbs/Projects/@3sln/kin/src/kin.cljc:1220:5
+kin/render-tagged             - /Users/raystubbs/Projects/@3sln/kin/src/kin.cljc:1186:1
+kin/render                    - /Users/raystubbs/Projects/@3sln/kin/src/kin.cljc:1237:10
+... (run with --debug to see elided elements)
+kin.project/emit-sources!     - /Users/raystubbs/Projects/@3sln/kin/src/kin/project.cljc:901:1
+kin.project/emit-all!         - /Users/raystubbs/Projects/@3sln/kin/src/kin/project.cljc:952:29
+kin.project/emit-all!         - /Users/raystubbs/Projects/@3sln/kin/src/kin/project.cljc:940:1
+user                          - /Users/raystubbs/Projects/@3sln/nome/./kin/scripts/emit:85:37
+user                          - /Users/raystubbs/Projects/@3sln/nome/./kin/scripts/emit:77:1
+
+Error while executing task: unit

@@ -21,7 +21,9 @@
 ;; paragraphs' heights the pass itself wrote) and `links` (the rectangles a
 ;; link's text covers, which emission places).
 (ns nome.textpass
-  (:require [nome.cssbreak :refer [cb-build cb-index-ws cb-chain-needed cb-optional]]
+  (:require [nome.cssshape :refer [cs-shape]]
+            [nome.fontfeatures :refer [ff-style-active ff-face-active]]
+            [nome.cssbreak :refer [cb-build cb-index-ws cb-chain-needed cb-optional]]
             [nome.mathpass :refer [mp-paragraph]]
             [nome.mathdata :refer [md-math]]
             [nome.inlinerect :refer [ir-build ir-image-needed ir-image-marker ir-image-finish]]
@@ -58,7 +60,7 @@
                                     tf-face-of tf-covers tf-covers-memo
                                     tf-face-drawing
                                     tf-upem tf-line-metrics]]
-            [nome.para :refer [pa-context pa-gather-inline pa-edge-widths pa-private-edge pa-white-space-inline pa-owner-el
+            [nome.para :refer [pa-run-source-v pa-hyphen-source pa-context pa-gather-inline pa-edge-widths pa-private-edge pa-white-space-inline pa-owner-el
                                pa-white-space pa-settle pa-bidi-levels-inline
                                pa-bidi-chain
                                pa-metric-parents pa-script-runs
@@ -952,7 +954,7 @@
                                ^Cells hflags ^I32 hglyph ^I32 hyw
                                ^I32 pface ^Cells bface ^:mut ^Cells seen
                                ^:mut ^Cells texts ^:mut ^Cells runs
-                               ^:mut ^Cells links ^:mut ^Cells wrote]
+                               ^:mut ^Cells links ^:mut ^Cells wrote ^I32 feature-mode]
   (comment "THE GLYPH RUNS, ONE ROW PER TEXT BOX (D893): each row holds, per")
   (comment "line, only the glyphs whose characters that box owns, in VISUAL")
   (comment "order (bidi S3), positioned in the paragraph's border box from")
@@ -975,7 +977,7 @@
         ^Cells vstart (new-cells)
         ^Cells glevels (new-cells)
         ^Cells decs (new-cells)
-        ^Cells strokes (new-cells)
+        ^Cells strokes (new-cells) ^Cells metadata (new-cells)
         ^Cells ext (new-cells)
         ^Cells lext (new-cells)
         ^Cells toks (new-cells)
@@ -1061,7 +1063,7 @@
                             (set tcolour (cells-at col 0)))
                           (if (> pv 0)
                             (set tsize pv))))
-                      (cells-drop strokes 0)
+                      (cells-drop strokes 0) (cells-drop metadata 0)
                       (while (< i count)
                         (do (comment "A BOX NOT ON THIS LINE (D1103) writes no glyph there.")
                             (if (== (tp-on-line lown lownat i tb) 0)
@@ -1089,6 +1091,8 @@
                                         (set v (+ v 1)))))
                                 (set nn (pa-run-of-v cps buf out owner tb i lx ly
                                                      stretch vis run))
+                                (if (== feature-mode 1)
+                                  (pa-run-source-v cps buf out owner tb i vis metadata))
                                 (if (>= link 0)
                                   (let [^I32 np (pa-run-pieces-v cps buf out
                                                                  owner tb i lx
@@ -1139,6 +1143,9 @@
                                                                 (sh-face-unit))))
                                               (cells-push run (- (+ lx lw) hyw))
                                               (cells-push run ly)
+                                              (if (== feature-mode 1)
+                                                (do (cells-push metadata 0) (cells-push metadata 1)
+                                                    (cells-push metadata (pa-hyphen-source (blobs-at faces pface) hglyph))))
                                               (set nn (+ nn 1)))))))))
                                 (cells-push runs nn)
                                 (let [^:mut ^I32 c 0]
@@ -1167,7 +1174,12 @@
                             (cells-set texts (+ row 9) 0)
                             (while (< c2 ks)
                               (do (cells-push runs (cells-at strokes c2))
-                                  (set c2 (+ c2 1))))))))))))
+                                  (set c2 (+ c2 1)))))
+                        (if (> (cells-len metadata) 0)
+                          (let [^I32 mat (cells-len runs) ^:mut ^I32 mc 0]
+                            (cells-set texts (+ row 10) (+ mat 1))
+                            (while (< mc (cells-len metadata))
+                              (do (cells-push runs (cells-at metadata mc)) (set mc (+ mc 1)))))))))))))
             (set k (+ k 1)))))
     (return 0)))
 
@@ -1212,7 +1224,8 @@
       (return 0))
     (let [^:mut ^I32 lh (ul-used-line-height t rows lens sizes el root)
           ^Cells cps (new-cells)
-          ^Cells owner (new-cells) ^:mut ^I32 gathered 0]
+          ^Cells owner (new-cells) ^:mut ^I32 gathered 0 ^:mut ^I32 feature-mode 0]
+      (if (or (== (ff-style-active rows) 1) (== (ff-face-active memo) 1)) (set feature-mode 1))
       (if (<= lh 0)
         (set lh (pa-metric-at lmetrics b 2)))
       (if (<= lh 0)
@@ -1240,9 +1253,35 @@
               ^I32 nboxes (cells-len owidths)
               ^Cells letters (new-cells)
               ^Cells words (new-cells)
-              ^:mut ^I32 ob 0]
-          (tp-para-shape-precise faces memo cps levels scripts chface csizes psize
-                                 buf pd wc precision)
+              ^:mut ^I32 ob 0 ^:mut ^I32 letter-active 0]
+          (comment "AND `letter-spacing` AND `word-spacing` (D891), each")
+          (comment "character's own inline's, added to the advances.")
+          (let [^:mut ^I32 i 0
+                ^:mut ^I32 last -1
+                ^:mut ^I32 ls 0
+                ^:mut ^I32 ws 0]
+            (while (< i (cells-len owner))
+              (do (let [^I32 box (cells-at owner i)]
+                    (if (!= box last)
+                      (let [^:mut ^I32 oe (pa-owner-el boxes nodes box)]
+                        (if (< oe 0)
+                          (set oe el))
+                        (set last box)
+                        (set ls (ul-length lens oe (ul-letter-spacing)))
+                        (if (!= ls 0) (set letter-active 1))
+                        (set ws (ul-length lens oe (ul-word-spacing))))))
+                  (let [^I32 cp (cells-at cps i)
+                        ^I32 edge-el (bx-at boxes (cells-at owner i) (bf-el))]
+                    (if (and (>= edge-el 0) (== (node-at nodes edge-el (nf-kind)) (nk-element)))
+                      (if (or (== cp 8288) (or (== cp 65279) (or (== cp 8291) (== cp 8292))))
+                        (do (cells-push letters 0) (cells-push words 0))
+                        (do (cells-push letters ls) (cells-push words ws)))
+                      (do (cells-push letters ls) (cells-push words ws))))
+                  (set i (+ i 1)))))
+          (if (or (== feature-mode 1) (== letter-active 1))
+            (cs-shape boxes nodes attrs text t rows faces memo cps owner levels scripts chface csizes letters el
+                      buf precision pd wc)
+            (tp-para-shape-precise faces memo cps levels scripts chface csizes psize buf pd wc precision))
           (comment "EACH ATOMIC INLINE AS WIDE AS ITS MARGIN BOX (D927); AN")
           (comment "INLINE FLOAT'S AND AN ABSPOS BOX'S PLACEHOLDER NO ADVANCE")
           (comment "(P3.13, P3.16), its place in the text an anchor.")
@@ -1261,29 +1300,6 @@
           (if (== (bit-and gathered 3) 2) (pa-edge-widths cps boxes nodes model owner buf))
           (pa-float-objects cps buf owner facts model)
           (pa-abs-objects cps buf owner facts model)
-          (comment "AND `letter-spacing` AND `word-spacing` (D891), each")
-          (comment "character's own inline's, added to the advances.")
-          (let [^:mut ^I32 i 0
-                ^:mut ^I32 last -1
-                ^:mut ^I32 ls 0
-                ^:mut ^I32 ws 0]
-            (while (< i (cells-len owner))
-              (do (let [^I32 box (cells-at owner i)]
-                    (if (!= box last)
-                      (let [^:mut ^I32 oe (pa-owner-el boxes nodes box)]
-                        (if (< oe 0)
-                          (set oe el))
-                        (set last box)
-                        (set ls (ul-length lens oe (ul-letter-spacing)))
-                        (set ws (ul-length lens oe (ul-word-spacing))))))
-                  (let [^I32 cp (cells-at cps i)
-                        ^I32 edge-el (bx-at boxes (cells-at owner i) (bf-el))]
-                    (if (and (>= edge-el 0) (== (node-at nodes edge-el (nf-kind)) (nk-element)))
-                      (if (or (== cp 8288) (or (== cp 65279) (or (== cp 8291) (== cp 8292))))
-                        (do (cells-push letters 0) (cells-push words 0))
-                        (do (cells-push letters ls) (cells-push words ws)))
-                      (do (cells-push letters ls) (cells-push words ws))))
-                  (set i (+ i 1)))))
           (pa-spacing cps buf letters words)
           (let [^Cells out (new-cells)
                 ^Cells lx (new-cells)
@@ -1409,7 +1425,7 @@
                                      last-base seen bface cps owner buf out
                                      levels letters flts spots b el root avail
                                      indent banded lh count hflags hglyph hyw
-                                     pface wrote up (cells-len consumed) rects)))))))))
+                                     pface wrote up (cells-len consumed) rects feature-mode)))))))))
 
 (defn ^:pub ^I32 tp-para-lines [^Cells boxes ^Cells nodes ^Cells attrs
                                 ^Cells text ^Blob t ^Cells rows
@@ -1428,7 +1444,7 @@
                                 ^I32 avail ^I32 indent ^I32 banded ^I32 lh
                                 ^I32 count ^Cells hflags ^I32 hglyph
                                 ^I32 hyw ^I32 pface ^:mut ^Cells wrote
-                                ^Cells up ^I32 traced ^:mut ^Cells rects]
+                                ^Cells up ^I32 traced ^:mut ^Cells rects ^I32 feature-mode]
   (comment "What a broken paragraph's lines move. EACH BANDED LINE'S DROP")
   (comment "past a float, added to its height and every baseline after it,")
   (comment "and its own room and start; no letter spacing at a line's end")
@@ -1516,7 +1532,7 @@
           (tp-para-runs boxes nodes attrs text t rows sizes lens faces memo
                         cps owner buf out levels lmetrics lbs model b el root
                         colour count bstart bavail cum indent hflags hglyph
-                        hyw pface bface seen texts runs links wrote))))
+                        hyw pface bface seen texts runs links wrote feature-mode))))
     (return 1)))
 
 ;; ------------------------------------- the incremental pass (CP P6c, D1071)
@@ -1827,6 +1843,7 @@
                     (if (== c 7)
                       (if (>= v 0)
                         (set v (+ v shift))))
+                    (if (== c 10) (if (> v 0) (set v (+ v shift))))
                     (cells-set texts (+ trow c) v))
                   (set c (+ c 1)))))
           (set q (+ q 1))))
@@ -2134,6 +2151,7 @@
           (cells-push texts 0)
           (cells-push texts -1)
           (cells-push texts -1)
+          (cells-push texts 0)
           (cells-push texts 0)
           (cells-push texts 0)
           (cells-push lns 0)

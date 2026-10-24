@@ -857,6 +857,13 @@ func PaHyphenGlyph(face []byte) int32 {
 	return -1
 }
 
+func PaHyphenSource(face []byte, glyph int32) int32 {
+	if cmap.GlyphFor(face, 8208) == glyph {
+		return 8208
+	}
+	return 45
+}
+
 func PaHyphenAdvance(face []byte, glyph int32, size int32, upem int32) int32 {
 	// That glyph's advance in layout units, scaled as the shaper's are.
 	if glyph < 0 {
@@ -2996,4 +3003,62 @@ func PaCountedHeight(out *port.Cells, owner *port.Cells, metrics *port.Cells, bo
 		return 0
 	}
 	return PaLineBoxHeight(out, owner, metrics, box, line, lbs)
+}
+
+func PaClusterSourceEnd(buf *port.Cells, glyph int32, chars int32) int32 {
+	var cl int32 = shape.ShClusterAt(buf, glyph)
+	var end int32 = chars
+	var left int32 = glyph - 1
+	var right int32 = glyph + 1
+	for (left >= 0) && (shape.ShClusterAt(buf, left) == cl) {
+		left -= 1
+	}
+	for (right < shape.ShBufferLen(buf)) && (shape.ShClusterAt(buf, right) == cl) {
+		right += 1
+	}
+	if left >= 0 {
+		var before int32 = shape.ShClusterAt(buf, left)
+		if (before > cl) && (before < end) {
+			end = before
+		}
+	}
+	if right < shape.ShBufferLen(buf) {
+		var after int32 = shape.ShClusterAt(buf, right)
+		if (after > cl) && (after < end) {
+			end = after
+		}
+	}
+	return end
+}
+
+func PaRunSourceV(text *port.Cells, buf *port.Cells, out *port.Cells, owner *port.Cells, who int32, line int32, vis *port.Cells, metadata *port.Cells) int32 {
+	var from int32 = lines.LnLineStart(out, line)
+	var to int32 = lines.LnVisibleLineEnd(text, out, line)
+	var k int32 = 0
+	var previous int32 = -1
+	var count int32 = 0
+	for k < port.CellsLen(vis) {
+		var glyph int32 = port.CellsAt(vis, k)
+		var cl int32 = shape.ShClusterAt(buf, glyph)
+		if (cl >= from) && (cl < to) {
+			if (shape.ShHiddenAt(buf, glyph) == 0) && (port.CellsAt(owner, cl) == who) {
+				port.CellsPush(metadata, shape.ShMaskAt(buf, glyph)/256)
+				if cl == previous {
+					port.CellsPush(metadata, 0)
+				} else {
+					var end int32 = PaClusterSourceEnd(buf, glyph, port.CellsLen(text))
+					var cp int32 = cl
+					port.CellsPush(metadata, end-cl)
+					for cp < end {
+						port.CellsPush(metadata, port.CellsAt(text, cp))
+						cp += 1
+					}
+				}
+				previous = cl
+				count += 1
+			}
+		}
+		k += 1
+	}
+	return count
 }

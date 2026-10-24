@@ -29,8 +29,9 @@
 ;; the rule. So this file searches the orderings and the matcher decides each
 ;; one; there is no second opinion about what a `<line-style>` is.
 (ns nome.shorthand
-  (:require [nome.custom :refer [var-at]]
-            [nome.props :refer [prop-border prop-border-image-source prop-border-image-slice prop-border-image-width prop-border-image-outset prop-border-image-repeat]]
+  (:require [nome.featuretags :refer [ft-keyword]]
+            [nome.custom :refer [var-at]]
+            [nome.props :refer [prop-font prop-font-variant prop-font-kerning prop-font-feature-settings prop-font-size-adjust prop-font-language-override prop-border prop-border-image-source prop-border-image-slice prop-border-image-width prop-border-image-outset prop-border-image-repeat]]
             [nome.lang :refer [I32 Blob Cells]]
             [nome.port :refer [cells-len cells-at cells-drop cells-push
                                cells-set blob-u8 blob-len]]
@@ -1601,6 +1602,10 @@
         (let [^I32 count (values-of vals toks from to)]
           (if (== count 0)
             (return -1))
+          (if (== prop (prop-font-variant))
+            (if (== count 1)
+              (if (== (ft-keyword b toks (value-start vals 0)) 0)
+                (return (spread-empty rules decls d prop n)))))
           (if (== shape (sh-any))
             (return (expand-any rules decls vals toks b work accs flags
                                 mprog mops mstack mctx got d prop n count)))
@@ -2487,6 +2492,18 @@
                                   (if (== image-side 4) (set image-prop (prop-border-image-repeat)))
                                   (insert-decl rules decls hit reset-name reset-empty reset-end reset-importance image-prop)
                                   (set image-side (+ image-side 1))))))
+                          (if (== reset-border (prop-font))
+                            (let [^:mut ^I32 font-reset 0 ^:mut ^I32 font-end reset-empty]
+                              (if (< reset-empty reset-limit)
+                                (do (if (>= (decl-wide b toks reset-empty reset-limit reset-border) 0) (set font-end reset-limit))
+                                    (if (>= (var-at b toks reset-empty reset-limit) 0) (set font-end reset-limit))))
+                              (while (< font-reset 4)
+                                (let [^:mut ^I32 font-prop (prop-font-kerning)]
+                                  (if (== font-reset 1) (set font-prop (prop-font-feature-settings)))
+                                  (if (== font-reset 2) (set font-prop (prop-font-size-adjust)))
+                                  (if (== font-reset 3) (set font-prop (prop-font-language-override)))
+                                  (insert-decl rules decls hit reset-name reset-empty font-end reset-importance font-prop)
+                                  (set font-reset (+ font-reset 1))))))
                           (set done (+ done 1))
                           (set d hit)))))))
           (set r (+ r 1))))

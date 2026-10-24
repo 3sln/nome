@@ -1,0 +1,18 @@
+{
+  "words": [
+    "Invoice",
+    "office",
+    "stra\u00dfe",
+    "st",
+    "&",
+    "qu",
+    "@"
+  ],
+  "pdf_sha256": {
+    "go": "f0abde856e9dd1d5ac42f823ba448bac34ce5b385c485c38eeb792f2c30067f3",
+    "rust": "f0abde856e9dd1d5ac42f823ba448bac34ce5b385c485c38eeb792f2c30067f3",
+    "java": "f0abde856e9dd1d5ac42f823ba448bac34ce5b385c485c38eeb792f2c30067f3",
+    "csharp": "f0abde856e9dd1d5ac42f823ba448bac34ce5b385c485c38eeb792f2c30067f3"
+  },
+  "qpdf": true
+}

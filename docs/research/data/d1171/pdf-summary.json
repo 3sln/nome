@@ -1,0 +1,20 @@
+{
+  "inputs": 762,
+  "tracked_html": 455,
+  "smalldocs": 200,
+  "svg_variants": 100,
+  "books": 7,
+  "comparisons": 3048,
+  "byte_identical_inputs": 755,
+  "changed": [
+    "book/12",
+    "book/192",
+    "book/24",
+    "book/3",
+    "book/48",
+    "book/6",
+    "book/96"
+  ],
+  "host_differences": 0,
+  "tested_runtime_sha256": "a704cb37814d3fd03b1575240db6204df48ffc6a9069322764bec2856d1a73c5"
+}

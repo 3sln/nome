@@ -543,6 +543,55 @@ pub fn su_intern(mut table: &mut Vec<u8>, mut seen: &mut crate::port::Cells, v: 
     crate::port::cells_set(seen, slot, rec);
     return start;
 }
+pub(crate) fn su_extra_default(v: &mut Vec<u8>, field: i32) -> i32 {
+    if field < 3 {
+        return 0;
+    }
+    let n: i32 = (v).len() as i32;
+    if n == 0 {
+        return 1;
+    }
+    if field == 3 {
+        if n != 4 {
+            return 0;
+        }
+        if (((v)[(0) as usize] as i32) | 32) != 97 {
+            return 0;
+        }
+        if (((v)[(1) as usize] as i32) | 32) != 117 {
+            return 0;
+        }
+        if (((v)[(2) as usize] as i32) | 32) != 116 {
+            return 0;
+        }
+        if (((v)[(3) as usize] as i32) | 32) != 111 {
+            return 0;
+        }
+    } else {
+        if n != 6 {
+            return 0;
+        }
+        if (((v)[(0) as usize] as i32) | 32) != 110 {
+            return 0;
+        }
+        if (((v)[(1) as usize] as i32) | 32) != 111 {
+            return 0;
+        }
+        if (((v)[(2) as usize] as i32) | 32) != 114 {
+            return 0;
+        }
+        if (((v)[(3) as usize] as i32) | 32) != 109 {
+            return 0;
+        }
+        if (((v)[(4) as usize] as i32) | 32) != 97 {
+            return 0;
+        }
+        if (((v)[(5) as usize] as i32) | 32) != 108 {
+            return 0;
+        }
+    }
+    return 1;
+}
 pub fn su_fill(style: &mut crate::port::Cells, index: &mut crate::port::Cells, nodes: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, mut table: &mut Vec<u8>, mut rows: &mut crate::port::Cells, mut seen: &mut crate::port::Cells, mut byel: &mut crate::port::Cells, mut share: &mut crate::port::Cells, mut classes: &mut crate::port::Cells, mut buckets: &mut crate::port::Cells) -> i32 {
     // The computed-text table (D1034): every node `sy-fill` (D1091)
     // cannot copy from an earlier node of its style class gets each
@@ -605,7 +654,11 @@ pub fn su_fill(style: &mut crate::port::Cells, index: &mut crate::port::Cells, n
             let prop: i32 = sv_at(style, sr, vf_prop());
             let ef: i32 = ut_extra_field(prop);
             if ef >= 0 {
-                crate::port::cells_set(extra, ef, 1);
+                if ef < 3 {
+                    crate::port::cells_set(extra, ef, 1);
+                } else if cw_text_len(cdx, cdb, sv_at(style, sr, vf_sheet()), sv_at(style, sr, vf_decl())) > 0 {
+                    crate::port::cells_set(extra, ef, 1);
+                }
             }
             if prop == prop_border_image_source() {
                 let owner: i32 = sv_at(style, sr, vf_el());
@@ -694,12 +747,14 @@ pub fn su_fill(style: &mut crate::port::Cells, index: &mut crate::port::Cells, n
                 } else {
                     su_initial_text(xp, v);
                 }
-                crate::port::cells_push(rows, node);
-                crate::port::cells_push(rows, 133 + slot);
-                crate::port::cells_push(rows, su_intern(table, seen, v));
-                crate::port::cells_push(rows, (v).len() as i32);
-                crate::port::cells_push(rows, xw);
-                count += 1;
+                if su_extra_default(v, slot) == 0 {
+                    crate::port::cells_push(rows, node);
+                    crate::port::cells_push(rows, 133 + slot);
+                    crate::port::cells_push(rows, su_intern(table, seen, v));
+                    crate::port::cells_push(rows, (v).len() as i32);
+                    crate::port::cells_push(rows, xw);
+                    count += 1;
+                }
                 xf += 1;
             }
             node += 1;

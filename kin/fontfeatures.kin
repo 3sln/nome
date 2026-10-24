@@ -1,0 +1,221 @@
+;; CSS Fonts3 6-7. Defaults, face descriptors, variants, spacing, then
+;; low-level settings. Optional properties never allocate on the default path.
+(ns nome.fontfeatures
+  (:require [nome.lang :refer [I32 Blob Cells new-cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-set cells-drop]]
+            [nome.featuretags :refer [ft-read ft-keyword ft-sig]]
+            [nome.csstokens :refer [css-tokenize-range ct-ident ct-colon ct-semicolon]]
+            [nome.shape :refer [sh-default-features sh-feature-supported sh-feature-marker sh-table sh-tag-arab]]
+            [nome.usedtext :refer [ut-from ut-to]]
+            [kin.lang :refer [defn return let set while if do comment and or + - * < > <= >= == != quot]]))
+
+(defn ^:pub ^I32 ff-marker [] (return (sh-feature-marker)))
+(defn ^:pub ^I32 ff-set [^:mut ^Cells want ^I32 tag ^I32 value]
+  (let [^:mut ^I32 i 1]
+    (while (< i (cells-len want))
+      (do (if (== (cells-at want i) tag)
+            (do (cells-set want (+ i 1) value) (return value)))
+          (set i (+ i 2)))))
+  (cells-push want tag) (cells-push want value) (return value))
+
+(defn ^:pub ^I32 ff-default [^:mut ^Cells want]
+  (let [^Cells old (new-cells) ^:mut ^I32 i 0]
+    (sh-default-features old) (cells-drop want 0) (cells-push want (ff-marker))
+    (while (< i (cells-len old))
+      (do (ff-set want (cells-at old i) 1) (set i (+ i 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 ff-default-script [^:mut ^Cells want ^I32 script]
+  (ff-default want)
+  ;; Preserve the Arabic shaper's directional defaults before face and CSS
+  ;; overrides. An explicitly requested feature can still replace this zero.
+  (if (== script (sh-tag-arab))
+    (do (ff-set want 1819570785 0) (ff-set want 1819570797 0)))
+  (return 0))
+
+(defn ^:pub ^I32 ff-copy [^Cells source ^:mut ^Cells out]
+  (cells-drop out 0)
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len source)) (do (cells-push out (cells-at source i)) (set i (+ i 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 ff-canonical [^:mut ^Cells want]
+  (let [^:mut ^I32 i 3]
+    (while (< i (cells-len want))
+      (let [^I32 tag (cells-at want i) ^I32 value (cells-at want (+ i 1))
+            ^:mut ^I32 at i]
+        (while (and (> at 1) (> (cells-at want (- at 2)) tag))
+          (let [^I32 prior-tag (cells-at want (- at 2)) ^I32 prior-value (cells-at want (- at 1))]
+            (cells-set want at prior-tag) (cells-set want (+ at 1) prior-value)
+            (set at (- at 2))))
+        (cells-set want at tag) (cells-set want (+ at 1) value)
+        (set i (+ i 2)))))
+  (return 0))
+
+(defn ^:pub ^I32 ff-apply [^Cells settings ^:mut ^Cells want]
+  (let [^:mut ^I32 i 0]
+    (while (< (+ i 1) (cells-len settings))
+      (do (ff-set want (cells-at settings i) (cells-at settings (+ i 1))) (set i (+ i 2)))))
+  (return 0))
+
+(defn ^:pub ^I32 ff-low [^Blob b ^I32 from ^I32 to ^:mut ^Cells want]
+  (if (< from 0) (return 0))
+  (let [^Cells toks (new-cells) ^Cells pairs (new-cells)]
+    (css-tokenize-range toks b from to)
+    (let [^I32 n (cells-len toks)]
+      (if (>= (ft-read b toks 0 n pairs) 0) (ff-apply pairs want))))
+  (return 0))
+
+(defn ^:pub ^I32 ff-supported [^Blob face ^I32 script ^I32 lang ^I32 tag]
+  (return (sh-feature-supported face script lang tag)))
+
+(defn ^I32 ff-control [^I32 kind ^I32 word ^:mut ^Cells want]
+  (if (and (== kind 0) (== word 4)) (do (ff-set want 1801810542 0)))
+  (if (and (== kind 0) (== word 0)) (do (ff-set want 1801810542 1)))
+  (if (and (== kind 1) (== word 13)) (do (ff-set want 1869509997 0) (ff-set want 1819178349 1)))
+  (if (and (== kind 1) (== word 14)) (do (ff-set want 1819178349 0) (ff-set want 1869509997 1)))
+  (if (and (== kind 1) (== word 15)) (do (ff-set want 1953396077 0) (ff-set want 1886287213 1)))
+  (if (and (== kind 1) (== word 16)) (do (ff-set want 1886287213 0) (ff-set want 1953396077 1)))
+  (if (and (== kind 1) (== word 17)) (do (ff-set want 1634103907 0) (ff-set want 1718772067 1)))
+  (if (and (== kind 1) (== word 18)) (do (ff-set want 1718772067 0) (ff-set want 1634103907 1)))
+  (if (and (== kind 1) (== word 19)) (do (ff-set want 1869767790 1)))
+  (if (and (== kind 1) (== word 20)) (do (ff-set want 2053468783 1)))
+  (if (and (== kind 2) (== word 4)) (do (ff-set want 1818847073 0) (ff-set want 1668049255 0) (ff-set want 1684826471 0) (ff-set want 1751935335 0) (ff-set want 1667329140 0)))
+  (if (and (== kind 2) (== word 5)) (do (ff-set want 1818847073 1) (ff-set want 1668049255 1)))
+  (if (and (== kind 2) (== word 6)) (do (ff-set want 1818847073 0) (ff-set want 1668049255 0)))
+  (if (and (== kind 2) (== word 7)) (do (ff-set want 1684826471 1)))
+  (if (and (== kind 2) (== word 8)) (do (ff-set want 1684826471 0)))
+  (if (and (== kind 2) (== word 9)) (do (ff-set want 1751935335 1)))
+  (if (and (== kind 2) (== word 10)) (do (ff-set want 1751935335 0)))
+  (if (and (== kind 2) (== word 11)) (do (ff-set want 1667329140 1)))
+  (if (and (== kind 2) (== word 12)) (do (ff-set want 1667329140 0)))
+  (if (and (== kind 3) (== word 21)) (do (ff-set want 1936548720 1) (ff-set want 1664250723 0) (ff-set want 1885561200 0) (ff-set want 1664249955 0) (ff-set want 1970170211 0) (ff-set want 1953068140 0)))
+  (if (and (== kind 3) (== word 22)) (do (ff-set want 1936548720 1) (ff-set want 1664250723 1) (ff-set want 1885561200 0) (ff-set want 1664249955 0) (ff-set want 1970170211 0) (ff-set want 1953068140 0)))
+  (if (and (== kind 3) (== word 23)) (do (ff-set want 1936548720 0) (ff-set want 1664250723 0) (ff-set want 1885561200 1) (ff-set want 1664249955 0) (ff-set want 1970170211 0) (ff-set want 1953068140 0)))
+  (if (and (== kind 3) (== word 24)) (do (ff-set want 1936548720 0) (ff-set want 1664250723 0) (ff-set want 1885561200 1) (ff-set want 1664249955 1) (ff-set want 1970170211 0) (ff-set want 1953068140 0)))
+  (if (and (== kind 3) (== word 25)) (do (ff-set want 1936548720 0) (ff-set want 1664250723 0) (ff-set want 1885561200 0) (ff-set want 1664249955 0) (ff-set want 1970170211 1) (ff-set want 1953068140 0)))
+  (if (and (== kind 3) (== word 26)) (do (ff-set want 1936548720 0) (ff-set want 1664250723 0) (ff-set want 1885561200 0) (ff-set want 1664249955 0) (ff-set want 1970170211 0) (ff-set want 1953068140 1)))
+  (if (and (== kind 4) (== word 27)) (do (ff-set want 1937072755 1) (ff-set want 1937076339 0)))
+  (if (and (== kind 4) (== word 28)) (do (ff-set want 1937072755 0) (ff-set want 1937076339 1)))
+  (if (and (== kind 5) (== word 29)) (do (ff-set want 1785739064 1) (ff-set want 1785739315 0) (ff-set want 1785739568 0) (ff-set want 1785737268 0)))
+  (if (and (== kind 5) (== word 30)) (do (ff-set want 1785739064 0) (ff-set want 1785739315 1) (ff-set want 1785739568 0) (ff-set want 1785737268 0)))
+  (if (and (== kind 5) (== word 31)) (do (ff-set want 1785739064 0) (ff-set want 1785739315 0) (ff-set want 1785739568 1) (ff-set want 1785737268 0)))
+  (if (and (== kind 5) (== word 32)) (do (ff-set want 1785739064 0) (ff-set want 1785739315 0) (ff-set want 1785739568 0) (ff-set want 1785737268 1)))
+  (if (and (== kind 5) (== word 33)) (do (ff-set want 1936552044 1) (ff-set want 1953653092 0)))
+  (if (and (== kind 5) (== word 34)) (do (ff-set want 1936552044 0) (ff-set want 1953653092 1)))
+  (if (and (== kind 5) (== word 35)) (do (ff-set want 1719101796 1) (ff-set want 1886873956 0)))
+  (if (and (== kind 5) (== word 36)) (do (ff-set want 1719101796 0) (ff-set want 1886873956 1)))
+  (if (and (== kind 5) (== word 37)) (do (ff-set want 1920295545 1)))
+  (if (and (== kind 6) (== word 38)) (do (ff-set want 1751741300 1)))
+  (return 0))
+
+(defn ^:pub ^I32 ff-variant [^Blob t ^Cells rows ^I32 el ^I32 slot ^I32 kind ^:mut ^Cells want]
+  (let [^I32 from (ut-from t rows el slot) ^I32 to (ut-to t rows el slot)]
+    (if (< from 0) (return 0))
+    (let [^Cells toks (new-cells) ^:mut ^I32 i 0 ^:mut ^I32 last 0]
+      (css-tokenize-range toks t from to)
+      (while (< i (cells-len toks))
+        (do (if (== (cells-at toks i) (ct-ident))
+              (let [^I32 word (ft-keyword t toks i)]
+                (ff-control kind word want) (set last word)))
+            (set i (+ i 3))))
+      (return last))))
+
+;; The face cache's fixed metrics/hash/ASCII prefix is unchanged. A suffix
+;; exists only for faces with a valid non-normal feature descriptor:
+;; [face pair-cell-count (tag value)*]... start row-count marker.
+(defn ^:pub ^I32 ff-face-marker [] (return -1171002))
+(defn ^:pub ^I32 ff-face-active [^Cells memo]
+  (let [^I32 n (cells-len memo)]
+    (if (> n 2) (if (== (cells-at memo (- n 1)) (ff-face-marker)) (return 1))))
+  (return 0))
+
+(defn ^:pub ^I32 ff-face-apply [^Cells memo ^I32 face ^:mut ^Cells want]
+  (if (== (ff-face-active memo) 0) (return 0))
+  (let [^I32 n (cells-len memo) ^:mut ^I32 at (cells-at memo (- n 3))
+        ^I32 count (cells-at memo (- n 2)) ^:mut ^I32 i 0]
+    (while (< i count)
+      (let [^I32 id (cells-at memo at) ^I32 length (cells-at memo (+ at 1))]
+        (if (== id face)
+          (let [^:mut ^I32 k 0]
+            (while (< k length)
+              (do (ff-set want (cells-at memo (+ (+ at 2) k)) (cells-at memo (+ (+ at 3) k)))
+                  (set k (+ k 2))))
+            (return 1)))
+        (set at (+ (+ at 2) length)) (set i (+ i 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 ff-face-collect [^Blob fdesc ^Cells toks ^I32 face ^:mut ^Cells features]
+  (let [^I32 token-end (cells-len toks) ^:mut ^I32 at 0 ^:mut ^I32 semis 0]
+    (while (and (< at token-end) (< semis 5))
+      (do (if (== (cells-at toks at) (ct-semicolon)) (set semis (+ semis 1)))
+          (set at (+ at 3))))
+    (if (== semis 5)
+      (let [^Cells pairs (new-cells)]
+        (if (> (ft-read fdesc toks at token-end pairs) 0)
+          (let [^I32 n (cells-len pairs) ^:mut ^I32 i 0]
+            (cells-push features face) (cells-push features n)
+            (while (< i n) (do (cells-push features (cells-at pairs i)) (set i (+ i 1))))
+            (return 1))))))
+  (return 0))
+
+(defn ^:pub ^I32 ff-face-legacy [^Blob font ^I32 face ^:mut ^Cells features]
+  ;; A kern-only face needs the CSS feature map even with initial properties.
+  ;; This is checked once per admitted face; default fonts allocate no suffix.
+  (if (< (sh-table font 1801810542) 0) (return 0))
+  (cells-push features face) (cells-push features 0)
+  (return 1))
+
+(defn ^:pub ^I32 ff-face-finish [^:mut ^Cells memo ^Cells features ^I32 count]
+  (if (> count 0)
+    (let [^I32 start (cells-len memo) ^:mut ^I32 i 0]
+      (while (< i (cells-len features))
+        (do (cells-push memo (cells-at features i)) (set i (+ i 1))))
+      (cells-push memo start) (cells-push memo count) (cells-push memo (ff-face-marker))))
+  (return 0))
+
+(defn ^:pub ^I32 ff-face-index [^Blob fdesc ^Cells fspan ^:mut ^Cells memo]
+  (let [^I32 nf (quot (cells-len fspan) 2) ^Cells features (new-cells)
+        ^:mut ^I32 f 0 ^:mut ^I32 count 0]
+    (while (< f nf)
+      (let [^Cells toks (new-cells) ^I32 at (cells-at fspan (* f 2))
+            ^I32 size (cells-at fspan (+ (* f 2) 1))]
+        (css-tokenize-range toks fdesc at (+ at size))
+        (set count (+ count (ff-face-collect fdesc toks f features)))
+        (set f (+ f 1))))
+    (ff-face-finish memo features count))
+  (return 0))
+
+(defn ^:pub ^I32 ff-style-active [^Cells rows]
+  (let [^I32 n (cells-len rows)]
+    (if (< n 3) (return 0))
+    (if (!= (cells-at rows (- n 1)) -1156001) (return 0))
+    (let [^:mut ^I32 at (cells-at rows (- n 3)) ^I32 count (cells-at rows (- n 2))
+          ^:mut ^I32 i 0]
+      (while (< i count)
+        (do (if (>= (cells-at rows (+ at 1)) 136) (return 1))
+            (set at (+ at 5)) (set i (+ i 1))))))
+  (return 0))
+
+(defn ^:pub ^I32 ff-style [^Blob t ^Cells rows ^Cells memo ^I32 face ^I32 el
+                            ^I32 spacing ^I32 script ^:mut ^Cells want]
+  (ff-default-script want script) (ff-face-apply memo face want)
+  (ff-variant t rows el 136 0 want)
+  (ff-variant t rows el 137 1 want)
+  (ff-variant t rows el 138 2 want)
+  (ff-variant t rows el 139 3 want)
+  (ff-variant t rows el 140 4 want)
+  (ff-variant t rows el 142 5 want)
+  (ff-variant t rows el 143 6 want)
+  (if (!= spacing 0) (do (ff-set want 1818847073 0) (ff-set want 1668049255 0)))
+  (ff-low t (ut-from t rows el 141) (ut-to t rows el 141) want)
+  (return 0))
+
+(defn ^:pub ^I32 ff-word [^Blob t ^Cells rows ^I32 el ^I32 slot]
+  (let [^I32 from (ut-from t rows el slot) ^I32 to (ut-to t rows el slot)
+        ^Cells toks (new-cells)]
+    (if (< from 0) (return 0))
+    (css-tokenize-range toks t from to)
+    (let [^I32 token-end (cells-len toks) ^I32 first (ft-sig toks 0 token-end)]
+      (if (>= first (cells-len toks)) (return 0))
+      (return (ft-keyword t toks first)))))

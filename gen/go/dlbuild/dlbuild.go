@@ -19,6 +19,7 @@ import (
 	"nome/radius"
 	"nome/raster"
 	"nome/round"
+	"nome/shape"
 	"nome/tagged"
 	"nome/trig"
 	"nome/wm"
@@ -188,7 +189,7 @@ func BsPaints(borders *port.Cells, box int32, side int32) int32 {
 }
 
 func TxStride() int32 {
-	return 10
+	return 11
 }
 
 func txCell(texts *port.Cells, box int32, field int32, absent int32) int32 {
@@ -652,6 +653,69 @@ func dbMath(runs *port.Cells, start int32, x int32, y int32, space int32, quad *
 	return wrote
 }
 
+func dbFeatureText(runs *port.Cells, lines int32, start int32, metaStart int32, font int32, size int32, colour int32, x int32, y int32, from int32, to int32, actual *port.Cells, tape *port.Cells) int32 {
+	var glyphs *port.Cells = port.NewCells()
+	var at int32 = start
+	var meta int32 = metaStart
+	var line int32 = 0
+	var wrote int32 = 0
+	for line < lines {
+		var count int32 = port.CellsAt(runs, at)
+		var g int32 = 0
+		var shown int32 = 1
+		if to >= 0 {
+			if (line < from) || (line >= to) {
+				shown = 0
+			}
+		}
+		for g < count {
+			var code int32 = port.CellsAt(runs, meta)
+			var chars int32 = port.CellsAt(runs, meta+1)
+			var cell int32 = (at + 1) + (g * 3)
+			var key int32 = port.CellsAt(runs, cell)
+			var packedFace int32 = key / 65536
+			var face int32 = font
+			var c int32 = 0
+			var collecting int32 = 1
+			if packedFace > 0 {
+				face = packedFace - 1
+			}
+			port.CellsDrop(actual, 0)
+			port.CellsDrop(glyphs, 0)
+			for c < chars {
+				port.CellsPush(actual, port.CellsAt(runs, (meta+2)+c))
+				c += 1
+			}
+			for collecting == 1 {
+				var glyphCell int32 = (at + 1) + (g * 3)
+				var glyphKey int32 = port.CellsAt(runs, glyphCell)
+				port.CellsPush(glyphs, glyphKey%65536)
+				port.CellsPush(glyphs, x+port.CellsAt(runs, glyphCell+1))
+				port.CellsPush(glyphs, y+port.CellsAt(runs, glyphCell+2))
+				meta = (meta + 2) + port.CellsAt(runs, meta+1)
+				g += 1
+				collecting = 0
+				if g < count {
+					if (port.CellsAt(runs, meta+1) == 0) && (port.CellsAt(runs, meta) == code) {
+						var nextKey int32 = port.CellsAt(runs, (at+1)+(g*3))
+						if (nextKey / 65536) == packedFace {
+							collecting = 1
+						}
+					}
+				}
+			}
+			if shown == 1 {
+				var glyphSize int32 = shape.ShSynthesisSize(size, code)
+				displaylist.DlPutTextRun(tape, face, glyphSize, colour, glyphs, actual)
+				wrote += 1
+			}
+		}
+		at = (at + 1) + (count * 3)
+		line += 1
+	}
+	return wrote
+}
+
 func dbGlyphs(texts *port.Cells, runs *port.Cells, windows *port.Cells, p int32, box int32, x int32, y0 int32, quad *port.Cells, tape *port.Cells) int32 {
 	x += round.RdLwInline(windows, p)
 	// One box's text, as one glyph run per line. Answers how many
@@ -685,6 +749,7 @@ func dbGlyphs(texts *port.Cells, runs *port.Cells, windows *port.Cells, p int32,
 	var font int32 = TxFont(texts, box)
 	var size int32 = TxSize(texts, box)
 	var colour int32 = TxColour(texts, box)
+	var metadataAt int32 = txCell(texts, box, 10, 0)
 	var at int32 = TxRunsAt(texts, box)
 	var li int32 = 0
 	var wrote int32 = 0
@@ -699,36 +764,40 @@ func dbGlyphs(texts *port.Cells, runs *port.Cells, windows *port.Cells, p int32,
 	// nothing above it in the row's -- so a line whose characters
 	// fell back to a second face is two runs in two fonts, and a
 	// line in one face is the one run it always was.
-	for li < lines {
-		var count int32 = port.CellsAt(runs, at)
-		var g int32 = 0
-		if to >= 0 {
-			if li < from {
-				g = count
+	if metadataAt > 0 {
+		wrote += dbFeatureText(runs, lines, at, metadataAt-1, font, size, colour, x, y, from, to, quad, tape)
+	} else {
+		for li < lines {
+			var count int32 = port.CellsAt(runs, at)
+			var g int32 = 0
+			if to >= 0 {
+				if li < from {
+					g = count
+				}
 			}
+			if to >= 0 {
+				if li >= to {
+					g = count
+				}
+			}
+			for g < count {
+				var code int32 = port.CellsAt(runs, (at+1)+(g*3)) / 65536
+				var e int32 = g + 1
+				var gfont int32 = font
+				for (e < count) && ((port.CellsAt(runs, (at+1)+(e*3)) / 65536) == code) {
+					e += 1
+				}
+				if code > 0 {
+					gfont = code - 1
+				}
+				dbShift(runs, (at+1)+(g*3), e-g, x, y, quad)
+				displaylist.DlPutGlyphs(tape, gfont, size, space, colour, quad)
+				wrote += 1
+				g = e
+			}
+			at = (at + 1) + (count * 3)
+			li += 1
 		}
-		if to >= 0 {
-			if li >= to {
-				g = count
-			}
-		}
-		for g < count {
-			var code int32 = port.CellsAt(runs, (at+1)+(g*3)) / 65536
-			var e int32 = g + 1
-			var gfont int32 = font
-			for (e < count) && ((port.CellsAt(runs, (at+1)+(e*3)) / 65536) == code) {
-				e += 1
-			}
-			if code > 0 {
-				gfont = code - 1
-			}
-			dbShift(runs, (at+1)+(g*3), e-g, x, y, quad)
-			displaylist.DlPutGlyphs(tape, gfont, size, space, colour, quad)
-			wrote += 1
-			g = e
-		}
-		at = (at + 1) + (count * 3)
-		li += 1
 	}
 	wrote += dbStrokes(texts, runs, windows, p, box, x, y, DkThrough(), quad, tape)
 	return wrote
@@ -2228,6 +2297,7 @@ func Probe(order *port.Cells, placed *port.Cells, windows *port.Cells, frags *po
 	port.CellsPush(texts, -1)
 	port.CellsPush(texts, 0)
 	port.CellsPush(texts, 0)
+	port.CellsPush(texts, 0)
 	port.CellsPush(texts, -1)
 	port.CellsPush(texts, 0)
 	port.CellsPush(texts, -1)
@@ -2236,6 +2306,7 @@ func Probe(order *port.Cells, placed *port.Cells, windows *port.Cells, frags *po
 	port.CellsPush(texts, 0)
 	port.CellsPush(texts, -1)
 	port.CellsPush(texts, -1)
+	port.CellsPush(texts, 0)
 	port.CellsPush(texts, 0)
 	port.CellsPush(texts, 0)
 	// AND BOX 2's RUNS BEGIN AT 14 AND NOT AT 7, which is the
@@ -2249,6 +2320,7 @@ func Probe(order *port.Cells, placed *port.Cells, windows *port.Cells, frags *po
 	port.CellsPush(texts, 8192)
 	port.CellsPush(texts, 2)
 	port.CellsPush(texts, -1)
+	port.CellsPush(texts, 0)
 	port.CellsPush(texts, 0)
 	port.CellsPush(texts, 0)
 	// box 0's runs: two glyphs on each of two lines.

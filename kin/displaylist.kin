@@ -33,7 +33,7 @@
   (:require [nome.lang :refer [I32 Cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
                                cells-set]]
-            [kin.lang :refer [defn declarefn return let set while if comment do
+            [kin.lang :refer [and defn declarefn return let set while if comment do
                               + - * < > <= >= == != quot or]]))
 
 (declarefn dl-curve-clip)
@@ -375,14 +375,26 @@
   (return (dl-arg tape at 1)))
 
 (defn ^:pub ^I32 dl-glyph-space [^Cells tape ^I32 at]
-  (return (dl-arg tape at 2)))
+  (let [^I32 space (dl-arg tape at 2)]
+    (if (and (== (dl-op tape at) 29) (<= space -2)) (return 0))
+    (return space)))
 
 (defn ^:pub ^I32 dl-glyph-colour [^Cells tape ^I32 at]
   (return (dl-arg tape at 3)))
 
 (defn ^:pub ^I32 dl-glyph-count [^Cells tape ^I32 at]
-  (if (== (dl-op tape at) 29) (return 1))
+  (if (== (dl-op tape at) 29)
+    (let [^I32 count (dl-arg tape at 2)]
+      (if (<= count -2) (return (- 0 count))) (return 1)))
   (return (quot (- (dl-len tape at) 4) 3)))
+
+(defn ^:pub ^I32 dl-actual-count [^Cells tape ^I32 at]
+  (let [^I32 count (dl-glyph-count tape at)]
+    (return (dl-arg tape at (+ 4 (* count 3))))))
+
+(defn ^:pub ^I32 dl-actual-at [^Cells tape ^I32 at]
+  (let [^I32 count (dl-glyph-count tape at)]
+    (return (+ (+ at 7) (* count 3)))))
 
 (defn ^:pub ^I32 dl-glyph-id [^Cells tape ^I32 at ^I32 i]
   (return (dl-arg tape at (+ 4 (* i 3)))))
@@ -870,6 +882,19 @@
  (cells-push tape 29) (cells-push tape (+ 8 (cells-len actual)))
  (cells-push tape font) (cells-push tape size) (cells-push tape 0) (cells-push tape colour)
  (cells-push tape gid) (cells-push tape x) (cells-push tape y) (cells-push tape (cells-len actual)) (dl-copy actual tape) (return 0))
+
+;; A logical cluster can expand into several glyphs. Negative space encodes
+;; its count; triples retain the ordinary glyph offsets and the effective space
+;; remains sRGB. The single-glyph encoding is preserved for existing producers.
+(defn ^:pub ^I32 dl-put-text-run [^:mut ^Cells tape ^I32 font ^I32 size ^I32 colour ^Cells glyphs ^Cells actual]
+  (let [^I32 count (quot (cells-len glyphs) 3)]
+    (if (<= count 0) (return 0))
+    (if (== count 1)
+      (return (dl-put-text-glyph tape font size colour (cells-at glyphs 0) (cells-at glyphs 1) (cells-at glyphs 2) actual)))
+    (cells-push tape 29) (cells-push tape (+ (+ 5 (* count 3)) (cells-len actual)))
+    (cells-push tape font) (cells-push tape size) (cells-push tape (- 0 count)) (cells-push tape colour)
+    (dl-copy glyphs tape) (cells-push tape (cells-len actual)) (dl-copy actual tape)
+    (return 0)))
 
 ;; Resolved SVG tiling pattern: fill rule (2=stroke), path count/path, cell
 ;; width/height at 1/1024px, six cell-to-user coefficients (Q16 linear),

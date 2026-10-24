@@ -565,3 +565,24 @@ func TestOtherCommandsPassThroughTheFlattening(t *testing.T) {
 	port.AssertEq(t, displaylist.DlOp(out, 0), displaylist.DlFill(), "the fill first, untouched")
 	port.AssertEq(t, displaylist.DlCount(out), 5, "then a clip, one cell, an unclip, the image")
 }
+
+func TestExpandedClusterKeepsOneLogicalSpan(t *testing.T) {
+	var tape *port.Cells = port.NewCells()
+	var glyphs *port.Cells = port.NewCells()
+	var actual *port.Cells = port.NewCells()
+	port.CellsPush(glyphs, 54)
+	port.CellsPush(glyphs, 100)
+	port.CellsPush(glyphs, 200)
+	port.CellsPush(glyphs, 54)
+	port.CellsPush(glyphs, 600)
+	port.CellsPush(glyphs, 200)
+	port.CellsPush(actual, 223)
+	displaylist.DlPutTextRun(tape, 2, 768, 0, glyphs, actual)
+	port.AssertEq(t, displaylist.DlGlyphCount(tape, 0), 2, "both painted S glyphs")
+	port.AssertEq(t, displaylist.DlGlyphSpace(tape, 0), 0, "sRGB")
+	port.AssertEq(t, displaylist.DlGlyphX(tape, 0, 1), 600, "second glyph retains its position")
+	port.AssertEq(t, displaylist.DlActualCount(tape, 0), 1, "one logical character")
+	var sourceAt int32 = displaylist.DlActualAt(tape, 0)
+	port.AssertEq(t, port.CellsAt(tape, sourceAt), 223, "original sharp s")
+	port.AssertEq(t, displaylist.DlNext(tape, 0), port.CellsLen(tape), "counted record is walkable")
+}

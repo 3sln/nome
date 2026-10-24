@@ -514,6 +514,7 @@ public static class Dlbuildtest {
         nome.Port.CellsPush(texts, -1);
         nome.Port.CellsPush(texts, 0);
         nome.Port.CellsPush(texts, 0);
+        nome.Port.CellsPush(texts, 0);
         return 0;
     }
     internal static int PushRun(nome.Port.Cells runs, int g, int x, int y) {

@@ -535,6 +535,55 @@ public static class Substitute {
         nome.Port.CellsSet(seen, slot, rec);
         return start;
     }
+    internal static int SuExtraDefault(nome.Port.Bytes v, int field) {
+        if (field < 3) {
+            return 0;
+        }
+        int n = nome.Port.BytesLen(v);
+        if (n == 0) {
+            return 1;
+        }
+        if (field == 3) {
+            if (n != 4) {
+                return 0;
+            }
+            if ((nome.Port.BytesAt(v, 0) | 32) != 97) {
+                return 0;
+            }
+            if ((nome.Port.BytesAt(v, 1) | 32) != 117) {
+                return 0;
+            }
+            if ((nome.Port.BytesAt(v, 2) | 32) != 116) {
+                return 0;
+            }
+            if ((nome.Port.BytesAt(v, 3) | 32) != 111) {
+                return 0;
+            }
+        } else {
+            if (n != 6) {
+                return 0;
+            }
+            if ((nome.Port.BytesAt(v, 0) | 32) != 110) {
+                return 0;
+            }
+            if ((nome.Port.BytesAt(v, 1) | 32) != 111) {
+                return 0;
+            }
+            if ((nome.Port.BytesAt(v, 2) | 32) != 114) {
+                return 0;
+            }
+            if ((nome.Port.BytesAt(v, 3) | 32) != 109) {
+                return 0;
+            }
+            if ((nome.Port.BytesAt(v, 4) | 32) != 97) {
+                return 0;
+            }
+            if ((nome.Port.BytesAt(v, 5) | 32) != 108) {
+                return 0;
+            }
+        }
+        return 1;
+    }
     public static int SuFill(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Bytes table, nome.Port.Cells rows, nome.Port.Cells seen, nome.Port.Cells byel, nome.Port.Cells share, nome.Port.Cells classes, nome.Port.Cells buckets) {
         // The computed-text table (D1034): every node `sy-fill` (D1091)
         // cannot copy from an earlier node of its style class gets each
@@ -597,7 +646,11 @@ public static class Substitute {
                 int prop = Computed.SvAt(style, sr, Computed.VfProp());
                 int ef = Usedtext.UtExtraField(prop);
                 if (ef >= 0) {
-                    nome.Port.CellsSet(extra, ef, 1);
+                    if (ef < 3) {
+                        nome.Port.CellsSet(extra, ef, 1);
+                    } else if (Cascadeloop.CwTextLen(cdx, cdb, Computed.SvAt(style, sr, Computed.VfSheet()), Computed.SvAt(style, sr, Computed.VfDecl())) > 0) {
+                        nome.Port.CellsSet(extra, ef, 1);
+                    }
                 }
                 if (prop == Props.PropBorderImageSource()) {
                     int owner = Computed.SvAt(style, sr, Computed.VfEl());
@@ -686,12 +739,14 @@ public static class Substitute {
                     } else {
                         SuInitialText(xp, v);
                     }
-                    nome.Port.CellsPush(rows, node);
-                    nome.Port.CellsPush(rows, 133 + slot);
-                    nome.Port.CellsPush(rows, SuIntern(table, seen, v));
-                    nome.Port.CellsPush(rows, nome.Port.BytesLen(v));
-                    nome.Port.CellsPush(rows, xw);
-                    count += 1;
+                    if (SuExtraDefault(v, slot) == 0) {
+                        nome.Port.CellsPush(rows, node);
+                        nome.Port.CellsPush(rows, 133 + slot);
+                        nome.Port.CellsPush(rows, SuIntern(table, seen, v));
+                        nome.Port.CellsPush(rows, nome.Port.BytesLen(v));
+                        nome.Port.CellsPush(rows, xw);
+                        count += 1;
+                    }
                     xf += 1;
                 }
                 node += 1;

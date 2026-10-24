@@ -129,12 +129,19 @@ public final class Textfaces {
         nome.Port.Cells work = nome.Port.newCells();
         nome.Port.Cells got = nome.Port.newCells();
         nome.Port.Cells r = nome.Port.newCells();
+        nome.Port.Cells featureRows = nome.Port.newCells();
+        int featureCount = 0;
         int j = 0;
         while (j < nf) {
             int at = nome.Port.cellsAt(fspan, j * 2);
             int span = nome.Port.cellsAt(fspan, (j * 2) + 1);
             nome.Port.cellsDrop(toks, 0);
             Csstokens.cssTokenizeRange(toks, fdesc, at, at + span);
+            int added = Fontfeatures.ffFaceCollect(fdesc, toks, j, featureRows);
+            if (added == 0) {
+                added = Fontfeatures.ffFaceLegacy((faces)[j], j, featureRows);
+            }
+            featureCount += added;
             Fontpick.fpDescribe(fdesc, toks, ff, fnm, ftx, work, got);
             int nr = Fontpick.fpRangeOf(fdesc, toks, r);
             int first = Urange.urCount(ranges);
@@ -153,6 +160,7 @@ public final class Textfaces {
             nome.Port.cellsSet(memo, at, Metrics.unitsPerEm((faces)[f]));
             f += 1;
         }
+        Fontfeatures.ffFaceFinish(memo, featureRows, featureCount);
         return nf;
     }
     public static int tfFontTokens(byte[] t, nome.Port.Cells rows, int el, nome.Port.Cells toks) {

@@ -820,6 +820,12 @@ pub fn pa_hyphen_glyph(face: &[u8]) -> i32 {
     }
     return -1;
 }
+pub fn pa_hyphen_source(face: &[u8], glyph: i32) -> i32 {
+    if glyph_for(face, 8208) == glyph {
+        return 8208;
+    }
+    return 45;
+}
 pub fn pa_hyphen_advance(face: &[u8], glyph: i32, size: i32, upem: i32) -> i32 {
     // That glyph's advance in layout units, scaled as the shaper's are.
     if glyph < 0 {
@@ -2866,4 +2872,60 @@ pub fn pa_counted_height(out: &mut crate::port::Cells, owner: &mut crate::port::
         return 0;
     }
     return pa_line_box_height(out, owner, metrics, r#box, line, lbs);
+}
+pub fn pa_cluster_source_end(buf: &mut crate::port::Cells, glyph: i32, chars: i32) -> i32 {
+    let cl: i32 = sh_cluster_at(buf, glyph);
+    let mut end: i32 = chars;
+    let mut left: i32 = glyph - 1;
+    let mut right: i32 = glyph + 1;
+    while (left >= 0) && (sh_cluster_at(buf, left) == cl) {
+        left -= 1;
+    }
+    while (right < sh_buffer_len(buf)) && (sh_cluster_at(buf, right) == cl) {
+        right += 1;
+    }
+    if left >= 0 {
+        let before: i32 = sh_cluster_at(buf, left);
+        if (before > cl) && (before < end) {
+            end = before;
+        }
+    }
+    if right < sh_buffer_len(buf) {
+        let after: i32 = sh_cluster_at(buf, right);
+        if (after > cl) && (after < end) {
+            end = after;
+        }
+    }
+    return end;
+}
+pub fn pa_run_source_v(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, out: &mut crate::port::Cells, owner: &mut crate::port::Cells, who: i32, line: i32, vis: &mut crate::port::Cells, mut metadata: &mut crate::port::Cells) -> i32 {
+    let from: i32 = ln_line_start(out, line);
+    let to: i32 = ln_visible_line_end(text, out, line);
+    let mut k: i32 = 0;
+    let mut previous: i32 = -1;
+    let mut count: i32 = 0;
+    while k < crate::port::cells_len(vis) {
+        let glyph: i32 = crate::port::cells_at(vis, k);
+        let cl: i32 = sh_cluster_at(buf, glyph);
+        if (cl >= from) && (cl < to) {
+            if (sh_hidden_at(buf, glyph) == 0) && (crate::port::cells_at(owner, cl) == who) {
+                crate::port::cells_push(metadata, sh_mask_at(buf, glyph) / 256);
+                if cl == previous {
+                    crate::port::cells_push(metadata, 0);
+                } else {
+                    let end: i32 = pa_cluster_source_end(buf, glyph, crate::port::cells_len(text));
+                    let mut cp: i32 = cl;
+                    crate::port::cells_push(metadata, end - cl);
+                    while cp < end {
+                        crate::port::cells_push(metadata, crate::port::cells_at(text, cp));
+                        cp += 1;
+                    }
+                }
+                previous = cl;
+                count += 1;
+            }
+        }
+        k += 1;
+    }
+    return count;
 }

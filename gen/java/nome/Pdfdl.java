@@ -385,8 +385,9 @@ public final class Pdfdl {
         pdSp(out);
         pdOp2(out, 84, 102);
         if (Displaylist.dlOp(tape, at) == 29) {
-            int actualCount = Displaylist.dlArg(tape, at, 7);
-            pdActual(tape, at + 10, actualCount, out);
+            int actualCount = Displaylist.dlActualCount(tape, at);
+            int actualStart = Displaylist.dlActualAt(tape, at);
+            pdActual(tape, actualStart, actualCount, out);
         }
         // `x0`: the x this segment's `Tm` put the pen at; `q`: the pen's
         // offset from it in adjustment units; `pw`: the previous glyph's

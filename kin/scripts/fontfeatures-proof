@@ -1,0 +1,33 @@
+#!/usr/bin/env python3
+"""D1171: tabular invoice columns and logical text in four native PDFs."""
+from pathlib import Path
+import runpy,argparse,json,hashlib,xml.etree.ElementTree as ET,tempfile
+api=runpy.run_path(str(Path(__file__).with_name('acceptance')),run_name='fontfeatures_proof_api')
+p=argparse.ArgumentParser(description=__doc__);p.add_argument('--drivers',type=Path,required=True);p.add_argument('--output',type=Path);args=p.parse_args()
+api['disk_check']();root=api['CORPUS'];ref=json.loads((root/'fontinput/reference.json').read_text());name=ref['document']
+assert ref['document_sha256']==hashlib.sha256((root/(name+'.html')).read_bytes()).hexdigest()
+with tempfile.TemporaryDirectory(prefix='nome-fontfeatures-proof-') as tmp:
+ w=Path(tmp);hashes={};source_hashes={};source_words=['Invoice','office','straße','st','&','qu','@']
+ for host in ['go','rust','java','csharp']:
+  pdf=w/(host+'.pdf');data=api['nome_pdf'](args.drivers,{'id':name},pdf,host);hashes[host]=hashlib.sha256(data).hexdigest();api['run'](['qpdf','--check',pdf]);assert b'/Subtype /Image' not in data,'invoice remains vector'
+  src=w/(host+'-source.pdf');blob=api['nome_pdf'](args.drivers,{'id':'fontinput/source-copy'},src,host);api['run'](['qpdf','--check',src]);assert api['pdf_words'](src)==source_words,(host,api['pdf_words'](src));source_hashes[host]=hashlib.sha256(blob).hexdigest()
+ assert len(set(hashes.values()))==1,hashes
+ assert len(set(source_hashes.values()))==1,source_hashes
+ tree=ET.fromstring(api['run'](['pdftotext','-bbox','-enc','UTF-8',w/'go.pdf','-']))
+ actual=[[dict(text=x.text,**{k:float(v) for k,v in x.attrib.items()}) for x in page.iter() if x.tag.endswith('word')] for page in tree.iter() if page.tag.endswith('page')]
+ expected=ref['printed_words'];assert len(actual)==len(expected),'pages'
+ dx=dy=0;n=0
+ for got,want in zip(actual,expected):
+  assert [x['text'] for x in got]==[x['text'] for x in want],('word sequence',[x['text'] for x in got],[x['text'] for x in want])
+  for g,e in zip(got,want):dx=max(dx,abs(g['xMin']-e['xMin']));dy=max(dy,abs(g['yMin']-e['yMin']));n+=1
+ assert dx<=.3 and dy<=.6,(dx,dy)
+ words={x['text']:x for page in actual for x in page};columns={}
+ for label,values in [('hours',['11','18','81']),('rate',['118.80','188.10','111.80']),('amount',['1306.80','3385.80','9055.80','13748.40'])]:
+  right=[words[v]['xMax'] for v in values];assert max(right)-min(right)<=.02,(label,right)
+  if label!='amount':
+   left=[words[v]['xMin'] for v in values];assert max(left)-min(left)<=.02,(label,left)
+  columns[label]=right
+ result=dict(pdf_sha256=hashes,source_pdf_sha256=source_hashes,source_words=source_words,columns_right_pt=columns,words=n,pages=len(actual),max_x_pt=dx,max_y_pt=dy,max_x_limit_pt=.3,max_y_limit_pt=.6,qpdf=True)
+ if args.output:args.output.write_text(json.dumps(result,indent=2)+'\n')
+ print(json.dumps(result,indent=2))
+print('fontfeatures proof: tabular columns, source text, four hosts and Chrome origins PASS')

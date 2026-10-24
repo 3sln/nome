@@ -825,6 +825,26 @@ This stage owns:
   end is separate from fitting width; pre-wrap forced-end spaces conditionally
   hang, including partial advances. Native hosts gain no policy.
 
+  **CSS font controls select shaping plans (D1171).** Kin applies face
+  feature descriptors, inherited `font-variant-*`/`font-kerning`, tracking
+  suppression, then `font-feature-settings`. Four-ASCII tags are case-sensitive;
+  repeated tags use the last value and alternate indices remain integers.
+  Canonical effective maps, synthesis decisions and explicit low-level controls
+  participate in run/cache boundaries. Numeric, caps, ligature, position and
+  East Asian controls select GSUB/GPOS features; the `font` and `font-variant`
+  shorthands reset their specified subproperties. A font with only legacy
+  version-0 kern format 0/2 uses it when the resolved GPOS kern plan is empty.
+  Native caps availability precedes full case-mapping synthesis; caseless
+  characters retain size and combining graphemes stay together. A positional
+  feature lacking coverage for a contiguous run triggers whole-run synthesis.
+  Synthetic caps use three quarters of the em, positions two thirds with
+  subscript +one fifth/superscript -one third em baseline shifts, composed
+  when needed; source line metrics are retained. Expanded glyph clusters carry
+  one logical ActualText span. Optional metadata relocates with paragraph
+  replay; default text keeps its existing path. Named stylistic registries,
+  variable axes and Apple/AAT kerning remain outside this slice. Native hosts
+  perform I/O only. See `docs/research/css-font-controls.md`.
+
   **Shaping is per PARAGRAPH, not per line.** A line breaker that reshaped
   each candidate line would shape the same text once per break it tried, which
   is the single most expensive thing a text engine can do; and it would be

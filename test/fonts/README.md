@@ -160,3 +160,26 @@ with fontTools 4.55.3 from Liberation Sans Bold under its OFL. Ten CJK/punctuati
 code points map to the A outline and its advance; this deliberately artificial
 font isolates Unicode break classes and CSS controls from fallback fonts.
 It is used only in supplemental browser and engine probes.
+
+D1171 adds **InvoiceSerif.ttf** (CSS family `Invoice`), derived from Adobe
+Source Serif 4.005 at upstream commit
+`80d3f8894c09c937bebfa9011247d2e1c79fd6f4`, file
+`TTF/SourceSerif4-Regular.ttf` (SHA256
+`e5a4ee6a3d87bb9024796be390c6771e2a0eb1883dae25effaf57ca01668e24b`).
+The deterministic `kin/scripts/invoicefont.py` recipe (fontTools4.55.3)
+maps digit cmap entries to the font's existing proportional glyphs, so default
+figures are proportional and `tnum` selects the designed equal-width figures.
+It changes no outlines, metrics or feature lookups, and renames the reserved
+family. The SIL OFL copyright and terms are in `SourceSerif-OFL.md`.
+
+The same recipe derives **FeatureControls.ttf**, **LegacyControls.ttf** and **LegacyClassControls.ttf**
+from the existing OFL Liberation Sans Bold. ASCII plus sharp-s, semantic CJK
+cmap aliases and explicit FEA substitutions make feature values, required
+ligatures, partial position coverage, caps synthesis and East Asian switches
+independently inspectable. The first includes GPOS kern=-128 plus a distinct
+legacy kern=-256; the second omits GPOS and uses legacy kern=-128. Font names
+are renamed. LegacyClassControls replaces the pair subtable with a version-0 format-2
+class table (left A row offset 30, right V column 2, value -128).
+Manifest SHA256 pins all four derived outputs. The independent
+`kin/scripts/fontfeature-cases.py` records HB14.3.1 glyphs and LayoutUnit
+arithmetic in `test/fontfeatures/cases.json`.

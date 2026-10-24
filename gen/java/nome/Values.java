@@ -1992,6 +1992,12 @@ public final class Values {
                 return vrValid();
             }
         }
+        if (row == Props.propFontFeatureSettings()) {
+            if (Featuretags.ftRead(b, toks, from, to, work) >= 0) {
+                return vrValid();
+            }
+            return vrInvalid();
+        }
         int entry = Grammar.PROP_GRAMMAR[row];
         if (entry < 0) {
             return vrUnknown();

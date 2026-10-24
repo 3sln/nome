@@ -145,6 +145,58 @@ public final class Shape {
         }
         return found;
     }
+    public static int shFeatureMarker() {
+        return -1171001;
+    }
+    public static int shFeatureValue(nome.Port.Cells want, int tag) {
+        int n = nome.Port.cellsLen(want);
+        int i = 0;
+        int value = 0;
+        if (n > 0) {
+            if (nome.Port.cellsAt(want, 0) == shFeatureMarker()) {
+                i = 1;
+                while ((i + 1) < n) {
+                    if (nome.Port.cellsAt(want, i) == tag) {
+                        value = nome.Port.cellsAt(want, i + 1);
+                    }
+                    i += 2;
+                }
+                return value;
+            }
+        }
+        while (i < n) {
+            if (nome.Port.cellsAt(want, i) == tag) {
+                value = 1;
+            }
+            i += 1;
+        }
+        return value;
+    }
+    public static int shFeatureMask(int mask, int value) {
+        if (value > 1) {
+            if (value > 65536) {
+                return mask + (512 * 65536);
+            }
+            return mask + (512 * value);
+        }
+        return mask;
+    }
+    public static int shFeatureSelection(int mask) {
+        if (mask >= 512) {
+            return mask / 512;
+        }
+        return 1;
+    }
+    public static int shSynthesisSize(int size, int code) {
+        int out = size;
+        if ((code % 2) == 1) {
+            out = Lu.luScale(out, 3, 4);
+        }
+        if (code >= 2) {
+            out = Lu.luScale(out, 2, 3);
+        }
+        return out;
+    }
     public static int shAddStaged(byte[] b, int tbl, int ls, int tag, int stage, int mask, nome.Port.Cells out) {
         // One feature's lookups, at one stage and with one mask. A lookup
         // two features name at the same stage gets BOTH masks, which is how
@@ -174,9 +226,16 @@ public final class Shape {
             }
             if (seen >= 0) {
                 int had = nome.Port.cellsAt(out, (seen * 3) + 2);
+                int bits = had % 512;
+                int value = shFeatureSelection(had);
+                int incoming = shFeatureSelection(mask);
                 if (shMaskMatch(had, mask) == 0) {
-                    nome.Port.cellsSet(out, (seen * 3) + 2, had + mask);
+                    bits += mask % 512;
                 }
+                if (incoming > value) {
+                    value = incoming;
+                }
+                nome.Port.cellsSet(out, (seen * 3) + 2, shFeatureMask(bits, value));
             } else {
                 nome.Port.cellsPush(out, stage);
                 nome.Port.cellsPush(out, lk);
@@ -770,19 +829,38 @@ public final class Shape {
         }
         return scriptOff + d;
     }
-    public static int shWanted(nome.Port.Cells want, int tag) {
-        int n = nome.Port.cellsLen(want);
-        int i = 0;
-        int yes = 0;
-        while (i < n) {
-            if (nome.Port.cellsAt(want, i) == tag) {
-                yes = 1;
-            }
-            i += 1;
+    public static int shFeatureSupported(byte[] b, int script, int lang, int tag) {
+        int tbl = shTable(b, shTagGsub());
+        if (tbl < 0) {
+            return 0;
         }
-        return yes;
+        int st = shScriptTable(b, tbl, script);
+        if (st < 0) {
+            return 0;
+        }
+        int ls = shLangsys(b, st, lang);
+        if (ls < 0) {
+            return 0;
+        }
+        if (shFindFeature(b, tbl, ls, tag) >= 0) {
+            return 1;
+        }
+        int req = nome.Port.blobU16(b, ls + 2);
+        int fl = tbl + nome.Port.blobU16(b, tbl + 6);
+        if (req != 65535) {
+            if (shU32(b, (fl + 2) + (req * 6)) == tag) {
+                return 1;
+            }
+        }
+        return 0;
     }
-    public static int shPushOnce(nome.Port.Cells out, int v) {
+    public static int shWanted(nome.Port.Cells want, int tag) {
+        if (shFeatureValue(want, tag) > 0) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int shPushOnce(nome.Port.Cells out, int v, int value) {
         // A lookup may be named by more than one feature and must still run
         // once. The list is small, so the test is linear.
         // 
@@ -793,6 +871,10 @@ public final class Shape {
         int seen = 0;
         while (i < n) {
             if (nome.Port.cellsAt(out, (i * 3) + 1) == v) {
+                int oldMask = nome.Port.cellsAt(out, (i * 3) + 2);
+                if (value > shFeatureSelection(oldMask)) {
+                    nome.Port.cellsSet(out, (i * 3) + 2, shFeatureMask(oldMask % 512, value));
+                }
                 seen = 1;
             }
             i += 1;
@@ -800,7 +882,7 @@ public final class Shape {
         if (seen == 0) {
             nome.Port.cellsPush(out, 0);
             nome.Port.cellsPush(out, v);
-            nome.Port.cellsPush(out, 1);
+            nome.Port.cellsPush(out, shFeatureMask(1, value));
         }
         return 0;
     }
@@ -812,17 +894,21 @@ public final class Shape {
         int fl = tbl + nome.Port.blobU16(b, tbl + 6);
         int rec = (fl + 2) + (index * 6);
         int tag = shU32(b, rec);
-        if (always == 0) {
-            if (shWanted(want, tag) == 0) {
-                return 0;
+        int value = shFeatureValue(want, tag);
+        if (always == 1) {
+            if (value < 1) {
+                value = 1;
             }
+        }
+        if (value < 1) {
+            return 0;
         }
         int ft = fl + nome.Port.blobU16(b, rec + 4);
         int n = nome.Port.blobU16(b, ft + 2);
         int i = 0;
         while (i < n) {
             int lk = nome.Port.blobU16(b, (ft + 4) + (i * 2));
-            shPushOnce(out, lk);
+            shPushOnce(out, lk, value);
             i += 1;
         }
         return 0;
@@ -879,7 +965,26 @@ public final class Shape {
         // features are the shaper's own and go in whatever the caller
         // wants; `kern` and its relatives are the caller's to turn off.
         if (shWanted(want, tag) == 1) {
-            shAddStaged(b, tbl, ls, tag, stage, shMaskGlobal(), out);
+            shAddStaged(b, tbl, ls, tag, stage, shFeatureMask(shMaskGlobal(), shFeatureValue(want, tag)), out);
+        }
+        return 0;
+    }
+    public static int shAddForced(byte[] b, int tbl, int ls, int tag, int stage, int mask, nome.Port.Cells want, nome.Port.Cells out) {
+        int value = 1;
+        int n = nome.Port.cellsLen(want);
+        if (n > 0) {
+            if (nome.Port.cellsAt(want, 0) == shFeatureMarker()) {
+                int i = 1;
+                while ((i + 1) < n) {
+                    if (nome.Port.cellsAt(want, i) == tag) {
+                        value = nome.Port.cellsAt(want, i + 1);
+                    }
+                    i += 2;
+                }
+            }
+        }
+        if (value > 0) {
+            shAddStaged(b, tbl, ls, tag, stage, shFeatureMask(mask, value), out);
         }
         return 0;
     }
@@ -915,23 +1020,23 @@ public final class Shape {
         if (req != 65535) {
             shAddFeature(b, tbl, req, want, out, 1);
         }
-        shAddStaged(b, tbl, ls, 1920365166, 0, shMaskGlobal(), out);
-        shAddStaged(b, tbl, ls, 1920232545, 1, shMaskGlobal(), out);
-        shAddStaged(b, tbl, ls, 1920232557, 1, shMaskGlobal(), out);
-        shAddStaged(b, tbl, ls, 1937007464, 1, shMaskGlobal(), out);
-        shAddStaged(b, tbl, ls, 1667460464, 2, shMaskGlobal(), out);
-        shAddStaged(b, tbl, ls, 1819239276, 2, shMaskGlobal(), out);
-        shAddStaged(b, tbl, ls, 1769172844, 3, shMaskForAction(0), out);
-        shAddStaged(b, tbl, ls, 1718185569, 4, shMaskForAction(1), out);
-        shAddStaged(b, tbl, ls, 1718185522, 5, shMaskForAction(2), out);
-        shAddStaged(b, tbl, ls, 1718185523, 6, shMaskForAction(3), out);
-        shAddStaged(b, tbl, ls, 1835361385, 7, shMaskForAction(4), out);
-        shAddStaged(b, tbl, ls, 1835361330, 8, shMaskForAction(5), out);
-        shAddStaged(b, tbl, ls, 1768843636, 9, shMaskForAction(6), out);
-        shAddStaged(b, tbl, ls, 1919707495, 10, shMaskGlobal(), out);
-        shAddStaged(b, tbl, ls, 1919118452, 11, shMaskGlobal(), out);
-        shAddStaged(b, tbl, ls, 1667329140, 11, shMaskGlobal(), out);
-        shAddStaged(b, tbl, ls, 1836279156, 12, shMaskGlobal(), out);
+        shAddForced(b, tbl, ls, 1920365166, 0, shMaskGlobal(), want, out);
+        shAddForced(b, tbl, ls, 1920232545, 1, shMaskGlobal(), want, out);
+        shAddForced(b, tbl, ls, 1920232557, 1, shMaskGlobal(), want, out);
+        shAddForced(b, tbl, ls, 1937007464, 1, shMaskGlobal(), want, out);
+        shAddForced(b, tbl, ls, 1667460464, 2, shMaskGlobal(), want, out);
+        shAddForced(b, tbl, ls, 1819239276, 2, shMaskGlobal(), want, out);
+        shAddForced(b, tbl, ls, 1769172844, 3, shMaskForAction(0), want, out);
+        shAddForced(b, tbl, ls, 1718185569, 4, shMaskForAction(1), want, out);
+        shAddForced(b, tbl, ls, 1718185522, 5, shMaskForAction(2), want, out);
+        shAddForced(b, tbl, ls, 1718185523, 6, shMaskForAction(3), want, out);
+        shAddForced(b, tbl, ls, 1835361385, 7, shMaskForAction(4), want, out);
+        shAddForced(b, tbl, ls, 1835361330, 8, shMaskForAction(5), want, out);
+        shAddForced(b, tbl, ls, 1768843636, 9, shMaskForAction(6), want, out);
+        shAddForced(b, tbl, ls, 1919707495, 10, shMaskGlobal(), want, out);
+        shAddForced(b, tbl, ls, 1919118452, 11, shMaskGlobal(), want, out);
+        shAddForced(b, tbl, ls, 1667329140, 11, shMaskGlobal(), want, out);
+        shAddForced(b, tbl, ls, 1836279156, 12, shMaskGlobal(), want, out);
         shAddCommon(b, tbl, ls, 1633842797, 12, want, out);
         shAddCommon(b, tbl, ls, 1651275629, 12, want, out);
         shAddCommon(b, tbl, ls, 1835102827, 12, want, out);
@@ -942,6 +1047,19 @@ public final class Shape {
         shAddCommon(b, tbl, ls, 1801810542, 12, want, out);
         shAddCommon(b, tbl, ls, 1818847073, 12, want, out);
         shAddCommon(b, tbl, ls, 1684826471, 12, want, out);
+        int n = nome.Port.cellsLen(want);
+        if (n > 0) {
+            if (nome.Port.cellsAt(want, 0) == shFeatureMarker()) {
+                int i = 1;
+                while ((i + 1) < n) {
+                    int tag = nome.Port.cellsAt(want, i);
+                    if ((tag != 1684826471) && ((tag != 1818847073) && ((tag != 1801810542) && ((tag != 1684632436) && ((tag != 1668641395) && ((tag != 1668049255) && ((tag != 1835756907) && ((tag != 1835102827) && ((tag != 1651275629) && ((tag != 1633842797) && ((tag != 1836279156) && ((tag != 1667329140) && ((tag != 1919118452) && ((tag != 1919707495) && ((tag != 1768843636) && ((tag != 1835361330) && ((tag != 1835361385) && ((tag != 1718185523) && ((tag != 1718185522) && ((tag != 1718185569) && ((tag != 1769172844) && ((tag != 1819239276) && ((tag != 1667460464) && ((tag != 1937007464) && ((tag != 1920232557) && ((tag != 1920232545) && (tag != 1920365166))))))))))))))))))))))))))) {
+                        shAddCommon(b, tbl, ls, tag, 12, want, out);
+                    }
+                    i += 2;
+                }
+            }
+        }
         shSortPlan(out);
         return 0;
     }
@@ -1970,7 +2088,7 @@ public final class Shape {
         nome.Port.cellsSet(buf, at * 12, made);
         return 1;
     }
-    public static int shAlternateSubst(byte[] b, int st, nome.Port.Cells buf, int at) {
+    public static int shAlternateSubst(byte[] b, int st, nome.Port.Cells buf, int at, int selection) {
         // One glyph for one of SEVERAL, and the shaper picks the first.
         // Which one it should pick is the feature's business -- HarfBuzz
         // takes the feature's VALUE as a one-based index -- and a feature
@@ -1981,10 +2099,13 @@ public final class Shape {
             return 0;
         }
         int setOff = st + nome.Port.blobU16(b, (st + 6) + (ci * 2));
-        if (nome.Port.blobU16(b, setOff) == 0) {
+        if (selection < 1) {
             return 0;
         }
-        nome.Port.cellsSet(buf, at * 12, nome.Port.blobU16(b, setOff + 2));
+        if (selection > nome.Port.blobU16(b, setOff)) {
+            return 0;
+        }
+        nome.Port.cellsSet(buf, at * 12, nome.Port.blobU16(b, setOff + (selection * 2)));
         return 1;
     }
     public static int shMultipleSubst(byte[] b, int st, nome.Port.Cells buf, int at) {
@@ -2042,7 +2163,7 @@ public final class Shape {
         }
         return count;
     }
-    public static int shChain1(byte[] b, int tbl, int st, nome.Port.Cells buf, int at) {
+    public static int shChain1(byte[] b, int tbl, int st, nome.Port.Cells buf, int at, int selection) {
         // ChainContext format 1: the rules are lists of GLYPHS rather than
         // coverage tables, grouped by the glyph they start at. Verbose, and
         // what a compiler emits when the rule mentions a handful of glyphs
@@ -2105,7 +2226,7 @@ public final class Shape {
                         int rec = (recOff + 2) + (q * 4);
                         int seq = nome.Port.blobU16(b, rec);
                         int which = nome.Port.blobU16(b, rec + 2);
-                        shApplyAt(b, tbl, which, buf, at + seq);
+                        shApplyAt(b, tbl, which, buf, at + seq, selection);
                         q += 1;
                     }
                     took = input + (shBufferLen(buf) - before);
@@ -2115,7 +2236,7 @@ public final class Shape {
         }
         return took;
     }
-    public static int shContext3(byte[] b, int tbl, int st, nome.Port.Cells buf, int at) {
+    public static int shContext3(byte[] b, int tbl, int st, nome.Port.Cells buf, int at, int selection) {
         // PLAIN context, format 3 -- chaining without the backtrack and the
         // lookahead. It is what chaining replaced, no compiler emits it any
         // more, and a reader that handles only the chaining kind works
@@ -2146,12 +2267,12 @@ public final class Shape {
             int rec = recOff + (r * 4);
             int seq = nome.Port.blobU16(b, rec);
             int which = nome.Port.blobU16(b, rec + 2);
-            shApplyAt(b, tbl, which, buf, at + seq);
+            shApplyAt(b, tbl, which, buf, at + seq, selection);
             r += 1;
         }
         return input + (shBufferLen(buf) - before);
     }
-    public static int shChain3(byte[] b, int tbl, int st, nome.Port.Cells buf, int at) {
+    public static int shChain3(byte[] b, int tbl, int st, nome.Port.Cells buf, int at, int selection) {
         // ChainContextSubst, type 6 format 3: three lists of coverage
         // tables -- what must precede, what is matched, what must follow --
         // and then a list of OTHER LOOKUPS to run at named positions inside
@@ -2206,12 +2327,12 @@ public final class Shape {
             int rec = (recOff + 2) + (r * 4);
             int seq = nome.Port.blobU16(b, rec);
             int which = nome.Port.blobU16(b, rec + 2);
-            shApplyAt(b, tbl, which, buf, at + seq);
+            shApplyAt(b, tbl, which, buf, at + seq, selection);
             r += 1;
         }
         return input + (shBufferLen(buf) - before);
     }
-    public static int shApplyAt(byte[] b, int tbl, int idx, nome.Port.Cells buf, int at) {
+    public static int shApplyAt(byte[] b, int tbl, int idx, nome.Port.Cells buf, int at, int selection) {
         // One lookup at one position. Answers how many glyphs of the buffer
         // it consumed, or 0 if it did not apply -- and the caller advances
         // by at least one either way.
@@ -2239,22 +2360,22 @@ public final class Shape {
                     took = shMultipleSubst(b, st, buf, at);
                 }
                 if (ty == 3) {
-                    took = shAlternateSubst(b, st, buf, at);
+                    took = shAlternateSubst(b, st, buf, at, selection);
                 }
                 if (ty == 4) {
                     took = shLigature(b, flags, st, buf, at);
                 }
                 if (ty == 5) {
                     if (nome.Port.blobU16(b, st) == 3) {
-                        took = shContext3(b, tbl, st, buf, at);
+                        took = shContext3(b, tbl, st, buf, at, selection);
                     }
                 }
                 if (ty == 6) {
                     if (nome.Port.blobU16(b, st) == 1) {
-                        took = shChain1(b, tbl, st, buf, at);
+                        took = shChain1(b, tbl, st, buf, at, selection);
                     }
                     if (nome.Port.blobU16(b, st) == 3) {
-                        took = shChain3(b, tbl, st, buf, at);
+                        took = shChain3(b, tbl, st, buf, at, selection);
                     }
                 }
             }
@@ -2280,7 +2401,7 @@ public final class Shape {
                 while (at < shBufferLen(buf)) {
                     int took = 0;
                     if (shMaskMatch(mask, shMaskAt(buf, at)) == 1) {
-                        took = shApplyAt(b, tbl, idx, buf, at);
+                        took = shApplyAt(b, tbl, idx, buf, at, shFeatureSelection(mask));
                     }
                     if (took > 0) {
                         at += took;
@@ -3563,6 +3684,191 @@ public final class Shape {
         }
         return found;
     }
+    public static int shGposKernCount(byte[] b, int script, int lang) {
+        int tbl = shTable(b, shTagGpos());
+        if (tbl < 0) {
+            return 0;
+        }
+        int st = shScriptTable(b, tbl, script);
+        if (st < 0) {
+            return 0;
+        }
+        int ls = shLangsys(b, st, lang);
+        if (ls < 0) {
+            return 0;
+        }
+        int index = shFindFeature(b, tbl, ls, 1801810542);
+        int fl = tbl + nome.Port.blobU16(b, tbl + 6);
+        int req = nome.Port.blobU16(b, ls + 2);
+        if (req != 65535) {
+            if (shU32(b, (fl + 2) + (req * 6)) == 1801810542) {
+                index = req;
+            }
+        }
+        if (index >= 0) {
+            int feature = fl + nome.Port.blobU16(b, (fl + 6) + (index * 6));
+            return nome.Port.blobU16(b, feature + 2);
+        }
+        return 0;
+    }
+    public static int shLegacyPair0(byte[] b, int data, int end, int left, int right) {
+        if (data > (end - 8)) {
+            return 0;
+        }
+        int n = nome.Port.blobU16(b, data);
+        int lo = 0;
+        int hi = n;
+        if (n > (((end - data) - 8) / 6)) {
+            return 0;
+        }
+        while (lo < hi) {
+            int mid = lo + ((hi - lo) / 2);
+            int row = (data + 8) + (mid * 6);
+            int a = nome.Port.blobU16(b, row);
+            int c = nome.Port.blobU16(b, row + 2);
+            if ((a == left) && (c == right)) {
+                return shS16(b, row + 4);
+            }
+            if ((a < left) || ((a == left) && (c < right))) {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        return 0;
+    }
+    public static int shLegacyClass(byte[] b, int at, int end, int glyph) {
+        if ((at < 0) || (at > (end - 4))) {
+            return 0;
+        }
+        int first = nome.Port.blobU16(b, at);
+        int count = nome.Port.blobU16(b, at + 2);
+        if ((glyph < first) || ((glyph - first) >= count)) {
+            return 0;
+        }
+        int row = (at + 4) + ((glyph - first) * 2);
+        if (row > (end - 2)) {
+            return 0;
+        }
+        return nome.Port.blobU16(b, row);
+    }
+    public static int shLegacyPair2(byte[] b, int start, int data, int end, int left, int right) {
+        if (data > (end - 8)) {
+            return 0;
+        }
+        int lc = start + nome.Port.blobU16(b, data + 2);
+        int rc = start + nome.Port.blobU16(b, data + 4);
+        int array = start + nome.Port.blobU16(b, data + 6);
+        int row = shLegacyClass(b, lc, end, left);
+        int col = shLegacyClass(b, rc, end, right);
+        int at = (start + row) + col;
+        if ((at < array) || (at > (end - 2))) {
+            return 0;
+        }
+        return shS16(b, at);
+    }
+    public static int shLegacyValue(byte[] b, int kern, int left, int right) {
+        int bytes = nome.Port.blobLen(b);
+        int at = kern + 4;
+        int i = 0;
+        int total = 0;
+        if ((kern < 0) || (kern > (bytes - 4))) {
+            return 0;
+        }
+        if (nome.Port.blobU16(b, kern) != 0) {
+            return 0;
+        }
+        int count = nome.Port.blobU16(b, kern + 2);
+        while (i < count) {
+            if (at > (bytes - 6)) {
+                return total;
+            }
+            int length = nome.Port.blobU16(b, at + 2);
+            int cover = nome.Port.blobU16(b, at + 4);
+            int value = 0;
+            if ((length < 6) || (length > (bytes - at))) {
+                return total;
+            }
+            int data = at + 6;
+            int end = at + length;
+            int format = cover / 256;
+            if (((cover % 2) == 1) && (((cover / 2) % 4) == 0)) {
+                if (format == 0) {
+                    value = shLegacyPair0(b, data, end, left, right);
+                }
+                if (format == 2) {
+                    value = shLegacyPair2(b, at, data, end, left, right);
+                }
+                if (((cover / 8) % 2) == 1) {
+                    total = value;
+                } else {
+                    total += value;
+                }
+            }
+            at = end;
+            i += 1;
+        }
+        return total;
+    }
+    public static int shApplyLegacy(byte[] b, int script, int lang, nome.Port.Cells want, nome.Port.Cells buf, int rtl) {
+        if (nome.Port.cellsLen(want) == 0) {
+            return 0;
+        }
+        if (nome.Port.cellsAt(want, 0) != shFeatureMarker()) {
+            return 0;
+        }
+        if (shFeatureValue(want, 1801810542) <= 0) {
+            return 0;
+        }
+        int kern = shTable(b, 1801810542);
+        int n = shBufferLen(buf);
+        int i = 0;
+        if (kern < 0) {
+            return 0;
+        }
+        if (shGposKernCount(b, script, lang) > 0) {
+            return 0;
+        }
+        while (i < (n - 1)) {
+            int next = shNextUnskipped(b, buf, 8, i);
+            if (next < 0) {
+                return 0;
+            }
+            if (shSkipped(b, 8, shGlyphAt(buf, i)) == 0) {
+                int a = shGlyphAt(buf, i);
+                int c = shGlyphAt(buf, next);
+                int value = 0;
+                if (rtl == 0) {
+                    value = shLegacyValue(b, kern, a, c);
+                } else {
+                    value = shLegacyValue(b, kern, c, a);
+                }
+                if (value != 0) {
+                    int first = value / 2;
+                    int ai = shAdvanceAt(buf, i);
+                    int aj = shAdvanceAt(buf, next);
+                    if ((value < 0) && ((value % 2) != 0)) {
+                        first -= 1;
+                    }
+                    int second = value - first;
+                    if (rtl == 0) {
+                        int dx = shXOffsetAt(buf, next);
+                        shSetAdvance(buf, i, ai + first);
+                        shSetAdvance(buf, next, aj + second);
+                        nome.Port.cellsSet(buf, (next * 12) + 4, dx + second);
+                    } else {
+                        int dx = shXOffsetAt(buf, i);
+                        shSetAdvance(buf, i, ai + second);
+                        shSetAdvance(buf, next, aj + first);
+                        nome.Port.cellsSet(buf, (i * 12) + 4, dx + second);
+                    }
+                    shMarkUnsafe(buf, i, next + 1);
+                }
+            }
+            i = next;
+        }
+        return 0;
+    }
     public static int shShapeNative(byte[] b, nome.Port.Cells cps, int script, int lang, nome.Port.Cells want, nome.Port.Cells buf, nome.Port.Cells norm, nome.Port.Cells work, nome.Port.Cells plan, int rtl, int flip, nome.Port.Cells pd, int f) {
         shNormalize(b, cps, norm, work);
         nome.Port.cellsDrop(buf, 0);
@@ -3619,6 +3925,7 @@ public final class Shape {
             shSetRow(buf, gi, g, cl, h, Metrics.advance(b, g), 0, 0);
             gi += 1;
         }
+        shApplyLegacy(b, script, lang, want, buf, rtl);
         int gpos = shTable(b, shTagGpos());
         shPlan(b, gpos, script, lang, want, plan);
         shPositionX(b, plan, buf, rtl, pd, f);
@@ -4165,6 +4472,13 @@ public final class Shape {
         // the section's rules -- else 0. A joining script's plan and masks
         // are another shaper (`sh-plan-arabic`), and a glyph the font does
         // not have is no cut at all: 0 for both.
+        if (nome.Port.cellsLen(want) > 0) {
+            if (nome.Port.cellsAt(want, 0) == shFeatureMarker()) {
+                if (shTable(b, 1801810542) >= 0) {
+                    return 0;
+                }
+            }
+        }
         if (g <= 0) {
             return 0;
         }

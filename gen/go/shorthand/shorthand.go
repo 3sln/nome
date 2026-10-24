@@ -6,6 +6,7 @@ package shorthand
 import (
 	"nome/csstokens"
 	"nome/custom"
+	"nome/featuretags"
 	"nome/grammar"
 	"nome/port"
 	"nome/propname"
@@ -1571,6 +1572,13 @@ func oneDecl(rules *port.Cells, decls *port.Cells, vals *port.Cells, toks *port.
 	if count == 0 {
 		return -1
 	}
+	if prop == props.PropFontVariant() {
+		if count == 1 {
+			if featuretags.FtKeyword(b, toks, values.ValueStart(vals, 0)) == 0 {
+				return spreadEmpty(rules, decls, d, prop, n)
+			}
+		}
+	}
 	if shape == propname.ShAny() {
 		return expandAny(rules, decls, vals, toks, b, work, accs, flags, mprog, mops, mstack, mctx, got, d, prop, n, count)
 	}
@@ -2352,6 +2360,32 @@ func ShExpand(rules *port.Cells, decls *port.Cells, vals *port.Cells, toks *port
 						}
 						sheet.InsertDecl(rules, decls, hit, resetName, resetEmpty, resetEnd, resetImportance, imageProp)
 						imageSide += 1
+					}
+				}
+				if resetBorder == props.PropFont() {
+					var fontReset int32 = 0
+					var fontEnd int32 = resetEmpty
+					if resetEmpty < resetLimit {
+						if values.DeclWide(b, toks, resetEmpty, resetLimit, resetBorder) >= 0 {
+							fontEnd = resetLimit
+						}
+						if custom.VarAt(b, toks, resetEmpty, resetLimit) >= 0 {
+							fontEnd = resetLimit
+						}
+					}
+					for fontReset < 4 {
+						var fontProp int32 = props.PropFontKerning()
+						if fontReset == 1 {
+							fontProp = props.PropFontFeatureSettings()
+						}
+						if fontReset == 2 {
+							fontProp = props.PropFontSizeAdjust()
+						}
+						if fontReset == 3 {
+							fontProp = props.PropFontLanguageOverride()
+						}
+						sheet.InsertDecl(rules, decls, hit, resetName, resetEmpty, fontEnd, resetImportance, fontProp)
+						fontReset += 1
 					}
 				}
 				done += 1

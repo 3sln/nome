@@ -573,6 +573,56 @@ func SuIntern(table *port.Bytes, seen *port.Cells, v *port.Bytes) int32 {
 	return start
 }
 
+func suExtraDefault(v *port.Bytes, field int32) int32 {
+	if field < 3 {
+		return 0
+	}
+	var n int32 = port.BytesLen(v)
+	if n == 0 {
+		return 1
+	}
+	if field == 3 {
+		if n != 4 {
+			return 0
+		}
+		if (port.BytesAt(v, 0) | 32) != 97 {
+			return 0
+		}
+		if (port.BytesAt(v, 1) | 32) != 117 {
+			return 0
+		}
+		if (port.BytesAt(v, 2) | 32) != 116 {
+			return 0
+		}
+		if (port.BytesAt(v, 3) | 32) != 111 {
+			return 0
+		}
+	} else {
+		if n != 6 {
+			return 0
+		}
+		if (port.BytesAt(v, 0) | 32) != 110 {
+			return 0
+		}
+		if (port.BytesAt(v, 1) | 32) != 111 {
+			return 0
+		}
+		if (port.BytesAt(v, 2) | 32) != 114 {
+			return 0
+		}
+		if (port.BytesAt(v, 3) | 32) != 109 {
+			return 0
+		}
+		if (port.BytesAt(v, 4) | 32) != 97 {
+			return 0
+		}
+		if (port.BytesAt(v, 5) | 32) != 108 {
+			return 0
+		}
+	}
+	return 1
+}
+
 func SuFill(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, table *port.Bytes, rows *port.Cells, seen *port.Cells, byel *port.Cells, share *port.Cells, classes *port.Cells, buckets *port.Cells) int32 {
 	// The computed-text table (D1034): every node `sy-fill` (D1091)
 	// cannot copy from an earlier node of its style class gets each
@@ -635,7 +685,11 @@ func SuFill(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *por
 			var prop int32 = computed.SvAt(style, sr, computed.VfProp())
 			var ef int32 = usedtext.UtExtraField(prop)
 			if ef >= 0 {
-				port.CellsSet(extra, ef, 1)
+				if ef < 3 {
+					port.CellsSet(extra, ef, 1)
+				} else if cascadeloop.CwTextLen(cdx, cdb, computed.SvAt(style, sr, computed.VfSheet()), computed.SvAt(style, sr, computed.VfDecl())) > 0 {
+					port.CellsSet(extra, ef, 1)
+				}
 			}
 			if prop == props.PropBorderImageSource() {
 				var owner int32 = computed.SvAt(style, sr, computed.VfEl())
@@ -724,12 +778,14 @@ func SuFill(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *por
 				} else {
 					SuInitialText(xp, v)
 				}
-				port.CellsPush(rows, node)
-				port.CellsPush(rows, 133+slot)
-				port.CellsPush(rows, SuIntern(table, seen, v))
-				port.CellsPush(rows, port.BytesLen(v))
-				port.CellsPush(rows, xw)
-				count += 1
+				if suExtraDefault(v, slot) == 0 {
+					port.CellsPush(rows, node)
+					port.CellsPush(rows, 133+slot)
+					port.CellsPush(rows, SuIntern(table, seen, v))
+					port.CellsPush(rows, port.BytesLen(v))
+					port.CellsPush(rows, xw)
+					count += 1
+				}
 				xf += 1
 			}
 			node += 1

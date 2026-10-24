@@ -438,8 +438,9 @@ func pdText(tape *port.Cells, at int32, height int32, left int32, widths *port.C
 	pdSp(out)
 	pdOp2(out, 84, 102)
 	if displaylist.DlOp(tape, at) == 29 {
-		var actualCount int32 = displaylist.DlArg(tape, at, 7)
-		pdActual(tape, at+10, actualCount, out)
+		var actualCount int32 = displaylist.DlActualCount(tape, at)
+		var actualStart int32 = displaylist.DlActualAt(tape, at)
+		pdActual(tape, actualStart, actualCount, out)
 	}
 	// `x0`: the x this segment's `Tm` put the pen at; `q`: the pen's
 	// offset from it in adjustment units; `pw`: the previous glyph's
