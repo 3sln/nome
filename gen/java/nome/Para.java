@@ -444,9 +444,15 @@ public final class Para {
         // `wrap` is 0 `wrap`, 1 `nowrap`. The shorthand's own keywords are
         // these pairs -- `pre` is `preserve nowrap`.
         if (collapse == 3) {
+            if (wrap == 1) {
+                return Wspace.wsPre();
+            }
             return Wspace.wsBreakSpaces();
         }
         if (collapse == 2) {
+            if (wrap == 1) {
+                return Wspace.wsPreserveBreaksNowrap();
+            }
             return Wspace.wsPreLine();
         }
         if (collapse == 1) {
@@ -764,7 +770,7 @@ public final class Para {
         int li = 0;
         while (li < nlines) {
             int from = Lines.lnLineStart(out, li);
-            int to = Lines.lnVisibleEnd(text, from, Lines.lnLineEnd(out, li));
+            int to = Lines.lnVisibleLineEnd(text, out, li);
             int last = Shape.shSliceLast(buf, from, to);
             if (last > 0) {
                 int g = last - 1;
@@ -1550,7 +1556,7 @@ public final class Para {
         nome.Port.cellsDrop(vis, 0);
         nome.Port.cellsDrop(glevels, 0);
         int from = Lines.lnLineStart(out, line);
-        int to = Lines.lnVisibleEnd(text, from, Lines.lnLineEnd(out, line));
+        int to = Lines.lnVisibleLineEnd(text, out, line);
         int first = Shape.shSliceFirst(buf, from, to);
         int last = Shape.shSliceLast(buf, from, to);
         int g = 0;
@@ -1734,7 +1740,7 @@ public final class Para {
         // be passed, because Rust lends every arena mutably and refuses one
         // arena twice in a call -- and library kin allocates no other.
         int from = Lines.lnLineStart(out, line);
-        int to = Lines.lnVisibleEnd(text, from, Lines.lnLineEnd(out, line));
+        int to = Lines.lnVisibleLineEnd(text, out, line);
         int width = Lines.lnLineWidth(out, line);
         return paRunWalk(text, buf, owner, who, from, to, width, x0, y0, stretch, out, 0, run);
     }
@@ -1742,7 +1748,7 @@ public final class Para {
         // One line's glyphs drawn in VISUAL order: `vis` is
         // `pa-visual-glyphs`' answer for the same line.
         int from = Lines.lnLineStart(out, line);
-        int to = Lines.lnVisibleEnd(text, from, Lines.lnLineEnd(out, line));
+        int to = Lines.lnVisibleLineEnd(text, out, line);
         int width = Lines.lnLineWidth(out, line);
         return paRunWalk(text, buf, owner, who, from, to, width, x0, y0, stretch, vis, 1, run);
     }
@@ -1821,7 +1827,7 @@ public final class Para {
         // `pa-run-extent-v` in logical order; `out` stands in for the
         // visual order, as in `pa-run-of`.
         int from = Lines.lnLineStart(out, line);
-        int to = Lines.lnVisibleEnd(text, from, Lines.lnLineEnd(out, line));
+        int to = Lines.lnVisibleLineEnd(text, out, line);
         int width = Lines.lnLineWidth(out, line);
         return paExtentWalk(text, buf, owner, who, from, to, width, x0, stretch, out, 0, ext);
     }
@@ -1832,7 +1838,7 @@ public final class Para {
         // glyphs reordering split apart gets one extent across the gap --
         // `pa-run-pieces-v`, below, is the one that cuts it into pieces.
         int from = Lines.lnLineStart(out, line);
-        int to = Lines.lnVisibleEnd(text, from, Lines.lnLineEnd(out, line));
+        int to = Lines.lnVisibleLineEnd(text, out, line);
         int width = Lines.lnLineWidth(out, line);
         return paExtentWalk(text, buf, owner, who, from, to, width, x0, stretch, vis, 1, ext);
     }
@@ -1921,7 +1927,7 @@ public final class Para {
         // never splits one -- this answers one piece, equal to
         // `pa-run-extent`'s, or none.
         int from = Lines.lnLineStart(out, line);
-        int to = Lines.lnVisibleEnd(text, from, Lines.lnLineEnd(out, line));
+        int to = Lines.lnVisibleLineEnd(text, out, line);
         int width = Lines.lnLineWidth(out, line);
         return paPiecesWalk(text, buf, owner, who, from, to, width, x0, stretch, out, 0, 0, pieces);
     }
@@ -1931,13 +1937,13 @@ public final class Para {
         // run, in the pen coordinates `pa-run-of-v` draws in. Answers how
         // many pieces; `cells-len pieces` is twice that.
         int from = Lines.lnLineStart(out, line);
-        int to = Lines.lnVisibleEnd(text, from, Lines.lnLineEnd(out, line));
+        int to = Lines.lnVisibleLineEnd(text, out, line);
         int width = Lines.lnLineWidth(out, line);
         return paPiecesWalk(text, buf, owner, who, from, to, width, x0, stretch, vis, 1, 0, pieces);
     }
     public static int paInlinePiecesV(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells out, nome.Port.Cells owner, int who, int line, int x0, int stretch, nome.Port.Cells vis, nome.Port.Cells pieces) {
         int from = Lines.lnLineStart(out, line);
-        int to = Lines.lnVisibleEnd(text, from, Lines.lnLineEnd(out, line));
+        int to = Lines.lnVisibleLineEnd(text, out, line);
         return paPiecesWalk(text, buf, owner, who, from, to, Lines.lnLineWidth(out, line), x0, stretch, vis, 1, 1, pieces);
     }
     public static int paHasGlyph(nome.Port.Cells uni, int g) {
@@ -2542,7 +2548,7 @@ public final class Para {
         int end = Lines.lnLineEnd(out, i);
         int c = Lines.lnLineStart(out, i);
         int lfrom = Lines.lnLineStart(out, i);
-        int lto = Lines.lnVisibleEnd(text, lfrom, end);
+        int lto = Lines.lnVisibleLineEnd(text, out, i);
         int lwidth = Lines.lnLineWidth(out, i);
         int got = 0;
         while (c < end) {

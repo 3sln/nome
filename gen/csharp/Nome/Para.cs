@@ -444,9 +444,15 @@ public static class Para {
         // `wrap` is 0 `wrap`, 1 `nowrap`. The shorthand's own keywords are
         // these pairs -- `pre` is `preserve nowrap`.
         if (collapse == 3) {
+            if (wrap == 1) {
+                return Wspace.WsPre();
+            }
             return Wspace.WsBreakSpaces();
         }
         if (collapse == 2) {
+            if (wrap == 1) {
+                return Wspace.WsPreserveBreaksNowrap();
+            }
             return Wspace.WsPreLine();
         }
         if (collapse == 1) {
@@ -764,7 +770,7 @@ public static class Para {
         int li = 0;
         while (li < nlines) {
             int from = Lines.LnLineStart(@out, li);
-            int to = Lines.LnVisibleEnd(text, from, Lines.LnLineEnd(@out, li));
+            int to = Lines.LnVisibleLineEnd(text, @out, li);
             int last = Shape.ShSliceLast(buf, from, to);
             if (last > 0) {
                 int g = last - 1;
@@ -1550,7 +1556,7 @@ public static class Para {
         nome.Port.CellsDrop(vis, 0);
         nome.Port.CellsDrop(glevels, 0);
         int from = Lines.LnLineStart(@out, line);
-        int to = Lines.LnVisibleEnd(text, from, Lines.LnLineEnd(@out, line));
+        int to = Lines.LnVisibleLineEnd(text, @out, line);
         int first = Shape.ShSliceFirst(buf, from, to);
         int last = Shape.ShSliceLast(buf, from, to);
         int g = 0;
@@ -1734,7 +1740,7 @@ public static class Para {
         // be passed, because Rust lends every arena mutably and refuses one
         // arena twice in a call -- and library kin allocates no other.
         int from = Lines.LnLineStart(@out, line);
-        int to = Lines.LnVisibleEnd(text, from, Lines.LnLineEnd(@out, line));
+        int to = Lines.LnVisibleLineEnd(text, @out, line);
         int width = Lines.LnLineWidth(@out, line);
         return PaRunWalk(text, buf, owner, who, from, to, width, x0, y0, stretch, @out, 0, run);
     }
@@ -1742,7 +1748,7 @@ public static class Para {
         // One line's glyphs drawn in VISUAL order: `vis` is
         // `pa-visual-glyphs`' answer for the same line.
         int from = Lines.LnLineStart(@out, line);
-        int to = Lines.LnVisibleEnd(text, from, Lines.LnLineEnd(@out, line));
+        int to = Lines.LnVisibleLineEnd(text, @out, line);
         int width = Lines.LnLineWidth(@out, line);
         return PaRunWalk(text, buf, owner, who, from, to, width, x0, y0, stretch, vis, 1, run);
     }
@@ -1821,7 +1827,7 @@ public static class Para {
         // `pa-run-extent-v` in logical order; `out` stands in for the
         // visual order, as in `pa-run-of`.
         int from = Lines.LnLineStart(@out, line);
-        int to = Lines.LnVisibleEnd(text, from, Lines.LnLineEnd(@out, line));
+        int to = Lines.LnVisibleLineEnd(text, @out, line);
         int width = Lines.LnLineWidth(@out, line);
         return PaExtentWalk(text, buf, owner, who, from, to, width, x0, stretch, @out, 0, ext);
     }
@@ -1832,7 +1838,7 @@ public static class Para {
         // glyphs reordering split apart gets one extent across the gap --
         // `pa-run-pieces-v`, below, is the one that cuts it into pieces.
         int from = Lines.LnLineStart(@out, line);
-        int to = Lines.LnVisibleEnd(text, from, Lines.LnLineEnd(@out, line));
+        int to = Lines.LnVisibleLineEnd(text, @out, line);
         int width = Lines.LnLineWidth(@out, line);
         return PaExtentWalk(text, buf, owner, who, from, to, width, x0, stretch, vis, 1, ext);
     }
@@ -1921,7 +1927,7 @@ public static class Para {
         // never splits one -- this answers one piece, equal to
         // `pa-run-extent`'s, or none.
         int from = Lines.LnLineStart(@out, line);
-        int to = Lines.LnVisibleEnd(text, from, Lines.LnLineEnd(@out, line));
+        int to = Lines.LnVisibleLineEnd(text, @out, line);
         int width = Lines.LnLineWidth(@out, line);
         return PaPiecesWalk(text, buf, owner, who, from, to, width, x0, stretch, @out, 0, 0, pieces);
     }
@@ -1931,13 +1937,13 @@ public static class Para {
         // run, in the pen coordinates `pa-run-of-v` draws in. Answers how
         // many pieces; `cells-len pieces` is twice that.
         int from = Lines.LnLineStart(@out, line);
-        int to = Lines.LnVisibleEnd(text, from, Lines.LnLineEnd(@out, line));
+        int to = Lines.LnVisibleLineEnd(text, @out, line);
         int width = Lines.LnLineWidth(@out, line);
         return PaPiecesWalk(text, buf, owner, who, from, to, width, x0, stretch, vis, 1, 0, pieces);
     }
     public static int PaInlinePiecesV(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells @out, nome.Port.Cells owner, int who, int line, int x0, int stretch, nome.Port.Cells vis, nome.Port.Cells pieces) {
         int from = Lines.LnLineStart(@out, line);
-        int to = Lines.LnVisibleEnd(text, from, Lines.LnLineEnd(@out, line));
+        int to = Lines.LnVisibleLineEnd(text, @out, line);
         return PaPiecesWalk(text, buf, owner, who, from, to, Lines.LnLineWidth(@out, line), x0, stretch, vis, 1, 1, pieces);
     }
     internal static int PaHasGlyph(nome.Port.Cells uni, int g) {
@@ -2542,7 +2548,7 @@ public static class Para {
         int end = Lines.LnLineEnd(@out, i);
         int c = Lines.LnLineStart(@out, i);
         int lfrom = Lines.LnLineStart(@out, i);
-        int lto = Lines.LnVisibleEnd(text, lfrom, end);
+        int lto = Lines.LnVisibleLineEnd(text, @out, i);
         int lwidth = Lines.LnLineWidth(@out, i);
         int got = 0;
         while (c < end) {

@@ -1178,3 +1178,6 @@
 (defn ^:pub ^I32 prop-border-image-outset [] (return 64))
 (defn ^:pub ^I32 prop-border-image-repeat [] (return 65))
 (defn ^:pub ^I32 prop-border [] (return 40))
+(defn ^:pub ^I32 prop-word-break [] (return 500))
+(defn ^:pub ^I32 prop-overflow-wrap [] (return 335))
+(defn ^:pub ^I32 prop-line-break [] (return 264))

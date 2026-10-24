@@ -485,9 +485,15 @@ func PaWsMode(collapse int32, wrap int32) int32 {
 	// `wrap` is 0 `wrap`, 1 `nowrap`. The shorthand's own keywords are
 	// these pairs -- `pre` is `preserve nowrap`.
 	if collapse == 3 {
+		if wrap == 1 {
+			return wspace.WsPre()
+		}
 		return wspace.WsBreakSpaces()
 	}
 	if collapse == 2 {
+		if wrap == 1 {
+			return wspace.WsPreserveBreaksNowrap()
+		}
 		return wspace.WsPreLine()
 	}
 	if collapse == 1 {
@@ -814,7 +820,7 @@ func PaTrimSpacing(text *port.Cells, buf *port.Cells, letters *port.Cells, out *
 	var li int32 = 0
 	for li < nlines {
 		var from int32 = lines.LnLineStart(out, li)
-		var to int32 = lines.LnVisibleEnd(text, from, lines.LnLineEnd(out, li))
+		var to int32 = lines.LnVisibleLineEnd(text, out, li)
 		var last int32 = shape.ShSliceLast(buf, from, to)
 		if last > 0 {
 			var g int32 = last - 1
@@ -1639,7 +1645,7 @@ func PaVisualGlyphs(buf *port.Cells, text *port.Cells, out *port.Cells, line int
 	port.CellsDrop(vis, 0)
 	port.CellsDrop(glevels, 0)
 	var from int32 = lines.LnLineStart(out, line)
-	var to int32 = lines.LnVisibleEnd(text, from, lines.LnLineEnd(out, line))
+	var to int32 = lines.LnVisibleLineEnd(text, out, line)
 	var first int32 = shape.ShSliceFirst(buf, from, to)
 	var last int32 = shape.ShSliceLast(buf, from, to)
 	var g int32 = 0
@@ -1828,7 +1834,7 @@ func PaRunOf(text *port.Cells, buf *port.Cells, out *port.Cells, owner *port.Cel
 	// be passed, because Rust lends every arena mutably and refuses one
 	// arena twice in a call -- and library kin allocates no other.
 	var from int32 = lines.LnLineStart(out, line)
-	var to int32 = lines.LnVisibleEnd(text, from, lines.LnLineEnd(out, line))
+	var to int32 = lines.LnVisibleLineEnd(text, out, line)
 	var width int32 = lines.LnLineWidth(out, line)
 	return paRunWalk(text, buf, owner, who, from, to, width, x0, y0, stretch, out, 0, run)
 }
@@ -1837,7 +1843,7 @@ func PaRunOfV(text *port.Cells, buf *port.Cells, out *port.Cells, owner *port.Ce
 	// One line's glyphs drawn in VISUAL order: `vis` is
 	// `pa-visual-glyphs`' answer for the same line.
 	var from int32 = lines.LnLineStart(out, line)
-	var to int32 = lines.LnVisibleEnd(text, from, lines.LnLineEnd(out, line))
+	var to int32 = lines.LnVisibleLineEnd(text, out, line)
 	var width int32 = lines.LnLineWidth(out, line)
 	return paRunWalk(text, buf, owner, who, from, to, width, x0, y0, stretch, vis, 1, run)
 }
@@ -1918,7 +1924,7 @@ func PaRunExtent(text *port.Cells, buf *port.Cells, out *port.Cells, owner *port
 	// `pa-run-extent-v` in logical order; `out` stands in for the
 	// visual order, as in `pa-run-of`.
 	var from int32 = lines.LnLineStart(out, line)
-	var to int32 = lines.LnVisibleEnd(text, from, lines.LnLineEnd(out, line))
+	var to int32 = lines.LnVisibleLineEnd(text, out, line)
 	var width int32 = lines.LnLineWidth(out, line)
 	return paExtentWalk(text, buf, owner, who, from, to, width, x0, stretch, out, 0, ext)
 }
@@ -1930,7 +1936,7 @@ func PaRunExtentV(text *port.Cells, buf *port.Cells, out *port.Cells, owner *por
 	// glyphs reordering split apart gets one extent across the gap --
 	// `pa-run-pieces-v`, below, is the one that cuts it into pieces.
 	var from int32 = lines.LnLineStart(out, line)
-	var to int32 = lines.LnVisibleEnd(text, from, lines.LnLineEnd(out, line))
+	var to int32 = lines.LnVisibleLineEnd(text, out, line)
 	var width int32 = lines.LnLineWidth(out, line)
 	return paExtentWalk(text, buf, owner, who, from, to, width, x0, stretch, vis, 1, ext)
 }
@@ -2021,7 +2027,7 @@ func PaRunPieces(text *port.Cells, buf *port.Cells, out *port.Cells, owner *port
 	// never splits one -- this answers one piece, equal to
 	// `pa-run-extent`'s, or none.
 	var from int32 = lines.LnLineStart(out, line)
-	var to int32 = lines.LnVisibleEnd(text, from, lines.LnLineEnd(out, line))
+	var to int32 = lines.LnVisibleLineEnd(text, out, line)
 	var width int32 = lines.LnLineWidth(out, line)
 	return paPiecesWalk(text, buf, owner, who, from, to, width, x0, stretch, out, 0, 0, pieces)
 }
@@ -2032,14 +2038,14 @@ func PaRunPiecesV(text *port.Cells, buf *port.Cells, out *port.Cells, owner *por
 	// run, in the pen coordinates `pa-run-of-v` draws in. Answers how
 	// many pieces; `cells-len pieces` is twice that.
 	var from int32 = lines.LnLineStart(out, line)
-	var to int32 = lines.LnVisibleEnd(text, from, lines.LnLineEnd(out, line))
+	var to int32 = lines.LnVisibleLineEnd(text, out, line)
 	var width int32 = lines.LnLineWidth(out, line)
 	return paPiecesWalk(text, buf, owner, who, from, to, width, x0, stretch, vis, 1, 0, pieces)
 }
 
 func PaInlinePiecesV(text *port.Cells, buf *port.Cells, out *port.Cells, owner *port.Cells, who int32, line int32, x0 int32, stretch int32, vis *port.Cells, pieces *port.Cells) int32 {
 	var from int32 = lines.LnLineStart(out, line)
-	var to int32 = lines.LnVisibleEnd(text, from, lines.LnLineEnd(out, line))
+	var to int32 = lines.LnVisibleLineEnd(text, out, line)
 	return paPiecesWalk(text, buf, owner, who, from, to, lines.LnLineWidth(out, line), x0, stretch, vis, 1, 1, pieces)
 }
 
@@ -2677,7 +2683,7 @@ func paPlaceLine(text *port.Cells, buf *port.Cells, out *port.Cells, owner *port
 	var end int32 = lines.LnLineEnd(out, i)
 	var c int32 = lines.LnLineStart(out, i)
 	var lfrom int32 = lines.LnLineStart(out, i)
-	var lto int32 = lines.LnVisibleEnd(text, lfrom, end)
+	var lto int32 = lines.LnVisibleLineEnd(text, out, i)
 	var lwidth int32 = lines.LnLineWidth(out, i)
 	var got int32 = 0
 	for c < end {

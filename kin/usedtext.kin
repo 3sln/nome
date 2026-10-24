@@ -30,7 +30,8 @@
   (:require [nome.paintcolor :refer [pc-parse]]
             [nome.lang :refer [I32 I64 Blob Cells i64]]
             [nome.port :refer [cells-at cells-len cells-drop blob-u8]]
-            [nome.props :refer [prop-border-collapse prop-border-spacing prop-table-layout prop-empty-cells
+            [nome.props :refer [prop-word-break prop-overflow-wrap prop-line-break
+                                prop-border-collapse prop-border-spacing prop-table-layout prop-empty-cells
                                 prop-white-space-collapse prop-text-wrap-mode
                                 prop-text-align prop-direction prop-hyphens
                                 prop-text-transform prop-unicode-bidi
@@ -315,6 +316,24 @@
 (defn ^:pub ^I32 us-border-image-width [] (return 130))
 (defn ^:pub ^I32 us-border-image-outset [] (return 131))
 (defn ^:pub ^I32 us-border-image-repeat [] (return 132))
+(defn ^:pub ^I32 us-word-break [] (return 133))
+(defn ^:pub ^I32 us-overflow-wrap [] (return 134))
+(defn ^:pub ^I32 us-line-break [] (return 135))
+
+;; Inherited optional text controls. Only declared properties pay for sparse
+;; computed rows; absent rows decode to their initial values.
+(defn ^:pub ^I32 ut-extra-count [] (return 3))
+(defn ^:pub ^I32 ut-extra-prop [^I32 field]
+  (if (== field 0) (return (prop-word-break)))
+  (if (== field 1) (return (prop-overflow-wrap)))
+  (return (prop-line-break)))
+
+(defn ^:pub ^I32 ut-extra-field [^I32 prop]
+  (if (== prop (prop-word-break)) (return 0))
+  (if (== prop (prop-overflow-wrap)) (return 1))
+  (if (== prop (prop-line-break)) (return 2))
+  (return -1))
+
 (defn ^:pub ^I32 ut-slot-count [] (return 125))
 
 (defn ^:pub ^I32 ut-stride []

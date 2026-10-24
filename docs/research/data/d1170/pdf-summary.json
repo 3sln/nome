@@ -1,0 +1,9 @@
+{
+  "inputs": 760,
+  "comparisons": 3040,
+  "changed": [
+    "test/driver/render/doc.html"
+  ],
+  "host_differences": 0,
+  "implementation_sha256": "5dd0a59581275e14597a24933abe62f4a7e73e3a87a49b1753126cdedf79e91a"
+}

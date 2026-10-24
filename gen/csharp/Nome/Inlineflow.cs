@@ -210,7 +210,7 @@ public static class Inlineflow {
         while (line < Lines.LnLineCount(@out)) {
             int from = Lines.LnLineStart(@out, line);
             int to = Lines.LnLineEnd(@out, line);
-            int end = Lines.LnVisibleEnd(cps, from, to);
+            int end = Lines.LnVisibleLineEnd(cps, @out, line);
             int start = nome.Port.CellsLen(nc);
             int r = 0;
             int level = 0;

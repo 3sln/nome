@@ -49,7 +49,7 @@ public final class Lines {
     public static int lnWidth(nome.Port.Cells text, nome.Port.Cells buf, int start, int end) {
         // What a line from `start` to `end` measures: the shaped advances
         // of the clusters it covers, less what hangs off the end of it.
-        return Shape.shSliceWidth(buf, start, lnVisibleEnd(text, start, end));
+        return Shape.shSliceWidth(buf, start, lnVisibleEndX(text, nome.Port.newCells(), start, end));
     }
     public static int lnAsciiLetter(int cp) {
         if (cp >= 65) {
@@ -137,13 +137,24 @@ public final class Lines {
         }
         return 1;
     }
+    public static int lnPaintIndexLength(nome.Port.Cells lx, int n) {
+        if (nome.Port.cellsLen(lx) > 1) {
+            if (nome.Port.cellsAt(lx, nome.Port.cellsLen(lx) - 1) == -1170001) {
+                int total = nome.Port.cellsLen(lx);
+                if ((total == ((n * 4) + 5)) || (total == ((n * 6) + 8))) {
+                    return total;
+                }
+            }
+        }
+        return n + 3;
+    }
     public static int lnRefine(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells precision, nome.Port.Cells lx, nome.Port.Cells painted) {
         nome.Port.cellsDrop(painted, 0);
         if (lnIndexed(text, lx) == 0) {
             return 0;
         }
         int copyAt = 0;
-        while (copyAt < (nome.Port.cellsLen(text) + 3)) {
+        while (copyAt < lnPaintIndexLength(lx, nome.Port.cellsLen(text))) {
             nome.Port.cellsPush(painted, nome.Port.cellsAt(lx, copyAt));
             copyAt += 1;
         }
@@ -173,11 +184,92 @@ public final class Lines {
         }
         return 1;
     }
+    public static int lnCssNoWrap() {
+        return 4;
+    }
+    public static int lnCssMarker() {
+        return -1170001;
+    }
+    public static int lnCssAt(nome.Port.Cells lx, int at, int field) {
+        int total = nome.Port.cellsLen(lx);
+        if (total < 2) {
+            return -1;
+        }
+        if (nome.Port.cellsAt(lx, total - 1) != lnCssMarker()) {
+            return -1;
+        }
+        int n = nome.Port.cellsAt(lx, 0);
+        if ((total != ((n * 4) + 5)) && (total != ((n * 6) + 8))) {
+            return -1;
+        }
+        if ((at >= 0) && (at < n)) {
+            return nome.Port.cellsAt(lx, (total - ((n * 2) + 2)) + ((at * 2) + field));
+        }
+        return -1;
+    }
+    public static int lnCssWraps(nome.Port.Cells lx, int at) {
+        if (lnCssAt(lx, at, 1) >= lnCssNoWrap()) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int lnCssMode(nome.Port.Cells lx, int mode) {
+        int total = nome.Port.cellsLen(lx);
+        if (total > 1) {
+            if (nome.Port.cellsAt(lx, total - 1) == lnCssMarker()) {
+                int n = nome.Port.cellsAt(lx, 0);
+                if ((total == ((n * 4) + 5)) || (total == ((n * 6) + 8))) {
+                    nome.Port.cellsSet(lx, total - 2, mode);
+                }
+            }
+        }
+        return 0;
+    }
+    public static int lnNormalVisibleEnd(nome.Port.Cells text, int start, int end) {
+        int e = end;
+        int going = 1;
+        while ((e > start) && (going == 1)) {
+            int cp = nome.Port.cellsAt(text, e - 1);
+            if (lnUnmeasured(cp) == 1) {
+                e -= 1;
+            } else if (cp < 5760) {
+                going = 0;
+            } else if (Wspace.wsOtherSeparator(cp) == 1) {
+                e -= 1;
+            } else {
+                going = 0;
+            }
+        }
+        return e;
+    }
+    public static int lnVisibleEndX(nome.Port.Cells text, nome.Port.Cells lx, int start, int end) {
+        if (lnCssAt(lx, start, 0) < 0) {
+            return lnNormalVisibleEnd(text, start, end);
+        }
+        int e = end;
+        int going = 1;
+        while ((e > start) && (going == 1)) {
+            int cp = nome.Port.cellsAt(text, e - 1);
+            int ws = lnCssAt(lx, e - 1, 0);
+            if ((cp == 10) || (cp == 13)) {
+                e -= 1;
+            } else if (((lnUnmeasured(cp) == 1) || (Wspace.wsOtherSeparator(cp) == 1)) && ((ws != Wspace.wsPre()) && (ws != Wspace.wsBreakSpaces()))) {
+                if ((ws == Wspace.wsPreWrap()) && (nome.Port.cellsAt(lx, nome.Port.cellsLen(lx) - 2) == 2)) {
+                    going = 0;
+                } else {
+                    e -= 1;
+                }
+            } else {
+                going = 0;
+            }
+        }
+        return e;
+    }
     public static int lnInlineMarker() {
         return -1169001;
     }
     public static int lnInlineExtra(nome.Port.Cells lx, int n, int from, int to) {
-        if (nome.Port.cellsLen(lx) == ((n * 4) + 6)) {
+        if (nome.Port.cellsLen(lx) >= ((n * 4) + 6)) {
             if (nome.Port.cellsAt(lx, (n * 2) + 3) == lnInlineMarker()) {
                 return nome.Port.cellsAt(lx, ((n * 2) + 4) + from);
             }
@@ -191,7 +283,7 @@ public final class Lines {
         }
         int n = nome.Port.cellsAt(lx, 0);
         int from = start;
-        int to = lnVisibleEnd(text, start, end);
+        int to = lnVisibleEndX(text, lx, start, end);
         if (from < 0) {
             from = 0;
         }
@@ -202,6 +294,24 @@ public final class Lines {
             return 0;
         }
         return (nome.Port.cellsAt(lx, 2 + to) - nome.Port.cellsAt(lx, 2 + from)) + lnInlineExtra(lx, n, from, to);
+    }
+    public static int lnPaintWidthX(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells lx, int start, int end, int room) {
+        int fit = lnWidthX(text, buf, lx, start, end);
+        if (lnCssAt(lx, start, 0) < 0) {
+            return fit;
+        }
+        if ((end == nome.Port.cellsLen(text)) || ((nome.Port.cellsAt(text, end - 1) == 10) || (nome.Port.cellsAt(text, end - 1) == 13))) {
+            lnCssMode(lx, 2);
+            int full = lnWidthX(text, buf, lx, start, end);
+            lnCssMode(lx, 0);
+            if (full <= room) {
+                return full;
+            }
+            if (room > fit) {
+                return room;
+            }
+        }
+        return fit;
     }
     public static int lnBreakX(nome.Port.Cells text, nome.Port.Cells lx, int tailor, int at) {
         // `lb-break-between-t`, read from the index when it was built
@@ -287,17 +397,22 @@ public final class Lines {
             if (i >= limit) {
                 going = 0;
             } else if (Graphemes.grBreakBetween(text, i) == 1) {
-                int end = i + 1;
-                if (lnWidthX(text, buf, lx, start, end) <= avail) {
-                    best = end;
-                } else {
-                    if (best < 0) {
+                if ((lnCssAt(lx, i, 0) < 0) || ((lnCssAt(lx, i, 1) < lnCssNoWrap()) && ((lnCssAt(lx, i, 1) > 0) && ((nome.Port.cellsAt(lx, nome.Port.cellsLen(lx) - 2) != 1) || (lnCssAt(lx, i, 1) == lnOwAnywhere()))))) {
+                    int end = i + 1;
+                    if (lnWidthX(text, buf, lx, start, end) <= avail) {
                         best = end;
+                    } else {
+                        if (best < 0) {
+                            best = end;
+                        }
+                        going = 0;
                     }
-                    going = 0;
                 }
             }
             i += 1;
+        }
+        if (best < 0) {
+            return limit;
         }
         return best;
     }
@@ -320,7 +435,7 @@ public final class Lines {
                 best = lnScanLine(text, buf, lx, avail, start, Linebreak.lbTailor(Linebreak.lbTailorStrict(tailor), Linebreak.lbWbNormal(), Linebreak.lbTailorCjk(tailor)));
             }
         }
-        if (overflow != lnOwNormal()) {
+        if ((overflow != lnOwNormal()) || (lnCssAt(lx, start, 0) >= 0)) {
             if (lnWidthX(text, buf, lx, start, best) > avail) {
                 best = lnClusterFit(text, buf, lx, avail, start, best);
             }
@@ -635,7 +750,7 @@ public final class Lines {
                 if (i >= n) {
                     going = 0;
                 } else {
-                    int b = Linebreak.lbBreakBetween(text, i);
+                    int b = lnBreakX(text, lx, 0, i);
                     int end = i + 1;
                     if (b == 1) {
                         if (mode == lnHyNone()) {
@@ -659,7 +774,7 @@ public final class Lines {
                             }
                             going = 0;
                         }
-                    } else if (lnHasPoint(hyps, end) == 1) {
+                    } else if ((lnHasPoint(hyps, end) == 1) && ((lnCssAt(lx, i, 0) < 0) || (lnCssWraps(lx, i) == 1))) {
                         int w = lnWidthX(text, buf, lx, start, end) + hyw;
                         if (w <= room) {
                             best = end;
@@ -671,6 +786,10 @@ public final class Lines {
             }
             if (best < 0) {
                 best = n;
+                besth = 0;
+            }
+            if ((lnCssAt(lx, start, 0) >= 0) && (lnWidthX(text, buf, lx, start, best) > room)) {
+                best = lnClusterFit(text, buf, lx, room, start, best);
                 besth = 0;
             }
             nome.Port.cellsPush(out, start);
@@ -694,6 +813,12 @@ public final class Lines {
         return lnFitHyphensTi(text, buf, avail, hyps, hyw, mode, out, 0);
     }
     public static int lnLineCount(nome.Port.Cells out) {
+        int total = nome.Port.cellsLen(out);
+        if (total > 1) {
+            if (nome.Port.cellsAt(out, total - 2) == -1170002) {
+                return nome.Port.cellsAt(out, total - 1);
+            }
+        }
         return nome.Port.cellsLen(out) / 3;
     }
     public static int lnLineStart(nome.Port.Cells out, int i) {
@@ -704,6 +829,76 @@ public final class Lines {
     }
     public static int lnLineWidth(nome.Port.Cells out, int i) {
         return nome.Port.cellsAt(out, (i * 3) + 2);
+    }
+    public static int lnVisibleLineEnd(nome.Port.Cells text, nome.Port.Cells out, int line) {
+        int total = nome.Port.cellsLen(out);
+        if (total > 1) {
+            if (nome.Port.cellsAt(out, total - 2) == -1170002) {
+                int count = lnLineCount(out);
+                return nome.Port.cellsAt(out, (count * 3) + line);
+            }
+        }
+        return lnVisibleEnd(text, lnLineStart(out, line), lnLineEnd(out, line));
+    }
+    public static int lnRenderLines(nome.Port.Cells text, nome.Port.Cells controls, nome.Port.Cells out) {
+        // Fitting width and visible source end are separate: hanging spaces
+        // are preserved text. Optional ends follow unchanged triples, with
+        // a count/marker footer. Default paragraphs retain their old arena.
+        if (nome.Port.cellsLen(controls) == 0) {
+            int total = nome.Port.cellsLen(out);
+            if (total > 1) {
+                if (nome.Port.cellsAt(out, total - 2) == -1170002) {
+                    int oldCount = lnLineCount(out);
+                    nome.Port.cellsDrop(out, oldCount * 3);
+                }
+            }
+            return 0;
+        }
+        int count = lnLineCount(out);
+        nome.Port.Cells ends = nome.Port.newCells();
+        int line = 0;
+        int changed = 0;
+        nome.Port.cellsDrop(out, count * 3);
+        while (line < count) {
+            int from = lnLineStart(out, line);
+            int end = lnLineEnd(out, line);
+            int to = end;
+            int going = 1;
+            while ((to > from) && (going == 1)) {
+                int cp = nome.Port.cellsAt(text, to - 1);
+                int ws = 0;
+                if (nome.Port.cellsLen(controls) > 0) {
+                    ws = nome.Port.cellsAt(controls, (to - 1) * 3);
+                }
+                if ((cp == 10) || (cp == 13)) {
+                    to -= 1;
+                } else if ((Wspace.wsCollapses(ws) == 1) && ((cp == 32) || (cp == 9))) {
+                    to -= 1;
+                } else {
+                    going = 0;
+                }
+            }
+            if (lnVisibleEnd(text, from, end) == from) {
+                to = from;
+            }
+            if (to != lnVisibleEnd(text, from, end)) {
+                changed = 1;
+            }
+            nome.Port.cellsPush(ends, to);
+            line += 1;
+        }
+        if (changed == 1) {
+            int k = 0;
+            while (k < count) {
+                nome.Port.cellsPush(out, nome.Port.cellsAt(ends, k));
+                k += 1;
+            }
+        } else {
+            return 0;
+        }
+        nome.Port.cellsPush(out, -1170002);
+        nome.Port.cellsPush(out, count);
+        return 1;
     }
     public static int lnStart() {
         return 0;

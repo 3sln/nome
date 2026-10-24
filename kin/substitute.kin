@@ -52,7 +52,7 @@
             [nome.cascadeloop :refer [cw-text-at cw-text-len cw-text-var
                                       cw-text-url cw-css-space]]
             [nome.styleshare :refer [sy-fill]]
-            [nome.usedtext :refer [ut-slot-count ut-slot-row]]
+            [nome.usedtext :refer [ut-slot-count ut-slot-row ut-extra-count ut-extra-prop ut-extra-field]]
             [kin.lang :refer [defn declarefn return let set while if do
                               comment quot rem + - * < > <= >= == != and
                               or]]))
@@ -601,18 +601,30 @@
           (set el (sy-fill style nodes rows byel share classes buckets))))
     (if (== (cells-len rows) (* (* (node-count nodes) slots) 3))
       (let [^I32 start (cells-len rows) ^:mut ^I32 node 0 ^:mut ^I32 count 0
-            ^Cells border-nodes (new-cells) ^:mut ^I32 sr 0]
+            ^Cells border-nodes (new-cells) ^Cells extra (new-cells) ^:mut ^I32 sr 0]
         ;; Sparse extension: only nodes with a border image declaration pay
         ;; for these five computed values. Dense HTML tables stay unchanged.
         (while (< sr (node-count nodes)) (do (cells-push border-nodes 0) (set sr (+ sr 1))))
         (set sr 0)
+        (while (< sr (ut-extra-count)) (do (cells-push extra 0) (set sr (+ sr 1))))
+        (set sr 0)
         (while (< sr (sv-count style))
-          (do (if (== (sv-at style sr (vf-prop)) (prop-border-image-source))
-                (let [^I32 owner (sv-at style sr (vf-el))]
-                  (if (and (>= owner 0) (< owner (node-count nodes)))
-                    (if (> (cw-text-len cdx cdb (sv-at style sr (vf-sheet)) (sv-at style sr (vf-decl))) 0)
-                      (cells-set border-nodes owner 1)))))
+          (do (let [^I32 prop (sv-at style sr (vf-prop)) ^I32 ef (ut-extra-field prop)]
+                (if (>= ef 0) (cells-set extra ef 1))
+                (if (== prop (prop-border-image-source))
+                  (let [^I32 owner (sv-at style sr (vf-el))]
+                    (if (and (>= owner 0) (< owner (node-count nodes)))
+                      (if (> (cw-text-len cdx cdb (sv-at style sr (vf-sheet)) (sv-at style sr (vf-decl))) 0)
+                        (cells-set border-nodes owner 1))))))
               (set sr (+ sr 1))))
+        ;; Compact enabled fields once. Ordinary documents do no per-node
+        ;; optional-property work; inherited controls still resolve per node.
+        (let [^:mut ^I32 scan-extra 0 ^:mut ^I32 kept-extra 0]
+          (while (< scan-extra (ut-extra-count))
+            (do (if (== (cells-at extra scan-extra) 1)
+                  (do (cells-set extra kept-extra scan-extra) (set kept-extra (+ kept-extra 1))))
+                (set scan-extra (+ scan-extra 1))))
+          (cells-drop extra kept-extra))
         (while (< node (node-count nodes))
           (do (if (and (== (node-at nodes node (nf-kind)) (nk-element))
                        (== (node-at nodes node (nf-ns)) (ns-mathml)))
@@ -639,6 +651,16 @@
                       (cells-push rows node) (cells-push rows (+ 128 bs))
                       (cells-push rows (su-intern table seen v)) (cells-push rows (bytes-len v))
                       (cells-push rows bw) (set count (+ count 1)) (set bs (+ bs 1))))))
+              (let [^:mut ^I32 xf 0]
+                (while (< xf (cells-len extra))
+                  (do (let [^I32 slot (cells-at extra xf)]
+                        (let [^I32 xp (ut-extra-prop slot) ^:mut ^I32 xw node]
+                          (if (== (su-value style index nodes cnames ctext cdt cdx cdb node xp 0 v info) 1)
+                            (set xw (cells-at info 0)) (su-initial-text xp v))
+                          (cells-push rows node) (cells-push rows (+ 133 slot))
+                          (cells-push rows (su-intern table seen v)) (cells-push rows (bytes-len v))
+                          (cells-push rows xw) (set count (+ count 1))))
+                      (set xf (+ xf 1)))))
               (set node (+ node 1))))
         (if (> count 0) (do (cells-push rows start) (cells-push rows count) (cells-push rows -1156001)))))
     (return resolved)))

@@ -24,6 +24,7 @@
                                     lb-tailor lb-tailor-strict lb-tailor-words
                                     lb-tailor-cjk lb-wb-keep-all
                                     lb-wb-normal]]
+            [nome.wspace :refer [ws-pre ws-pre-wrap ws-break-spaces ws-wraps ws-other-separator ws-collapses]]
             [nome.hyphen :refer [hy-lower hy-breaks]]
             [nome.graphemes :refer [gr-break-between]]
             [nome.floats :refer [fl-band-start fl-band-width fl-next-bottom
@@ -32,8 +33,9 @@
                                 sh-tag-latn sh-tag-dflt-lang sh-buffer-len
                                 sh-cluster-at sh-advance-at]]
             [kin.lang :refer [defn declarefn return let set while if comment do
-                              and + - * < > <= >= == != quot]]))
+                              and or + - * < > <= >= == != quot]]))
 
+(declarefn ln-visible-end-x)
 (declarefn ln-letter)
 (declarefn ln-line-count)
 (declarefn ln-has-point)
@@ -78,7 +80,7 @@
 (defn ^:pub ^I32 ln-width [^Cells text ^Cells buf ^I32 start ^I32 end]
   (comment "What a line from `start` to `end` measures: the shaped advances")
   (comment "of the clusters it covers, less what hangs off the end of it.")
-  (return (sh-slice-width buf start (ln-visible-end text start end))))
+  (return (sh-slice-width buf start (ln-visible-end-x text (new-cells) start end))))
 
 ;; ------------------------------------ a paragraph's line index (D1082)
 ;;
@@ -172,13 +174,20 @@
 ;; Objects and tabs were replaced by layout widths after shaping; their
 ;; original font advance contributes no residual. An expanded leader or a
 ;; non-monotone cluster stream keeps the ordinary width path.
+(defn ^I32 ln-paint-index-length [^Cells lx ^I32 n]
+  (if (> (cells-len lx) 1)
+    (if (== (cells-at lx (- (cells-len lx) 1)) -1170001)
+      (let [^I32 total (cells-len lx)]
+        (if (or (== total (+ (* n 4) 5)) (== total (+ (* n 6) 8))) (return total)))))
+  (return (+ n 3)))
+
 (defn ^:pub ^I32 ln-refine [^Cells text ^Cells buf ^Cells precision ^:mut ^Cells lx ^:mut ^Cells painted]
   (cells-drop painted 0)
   (if (== (ln-indexed text lx) 0) (return 0))
   ;; Keep paint queries indexed too: do not reintroduce a glyph scan for
   ;; every line after the breaker has already done its indexed fit.
   (let [^:mut ^I32 copy-at 0]
-    (while (< copy-at (+ (cells-len text) 3))
+    (while (< copy-at (ln-paint-index-length lx (cells-len text)))
       (do (cells-push painted (cells-at lx copy-at))
           (set copy-at (+ copy-at 1)))))
   (if (!= (cells-len precision) (sh-buffer-len buf)) (return 0))
@@ -197,10 +206,59 @@
           (set x (+ x 1)))))
   (return 1))
 
+(defn ^:pub ^I32 ln-css-no-wrap [] (return 4))
+
+(defn ^:pub ^I32 ln-css-marker [] (return -1170001))
+
+(defn ^:pub ^I32 ln-css-at [^Cells lx ^I32 at ^I32 field]
+  (let [^I32 total (cells-len lx)]
+    (if (< total 2) (return -1))
+    (if (!= (cells-at lx (- total 1)) (ln-css-marker)) (return -1))
+    (let [^I32 n (cells-at lx 0)]
+      (if (and (!= total (+ (* n 4) 5)) (!= total (+ (* n 6) 8))) (return -1))
+      (if (and (>= at 0) (< at n))
+        (return (cells-at lx (+ (- total (+ (* n 2) 2)) (+ (* at 2) field)))))))
+  (return -1))
+
+(defn ^:pub ^I32 ln-css-wraps [^Cells lx ^I32 at]
+  (if (>= (ln-css-at lx at 1) (ln-css-no-wrap)) (return 0))
+  (return 1))
+
+(defn ^:pub ^I32 ln-css-mode [^:mut ^Cells lx ^I32 mode]
+  (let [^I32 total (cells-len lx)]
+    (if (> total 1)
+      (if (== (cells-at lx (- total 1)) (ln-css-marker))
+        (let [^I32 n (cells-at lx 0)]
+          (if (or (== total (+ (* n 4) 5)) (== total (+ (* n 6) 8)))
+            (cells-set lx (- total 2) mode))))))
+  (return 0))
+
+(defn ^I32 ln-normal-visible-end [^Cells text ^I32 start ^I32 end]
+  (let [^:mut ^I32 e end ^:mut ^I32 going 1]
+    (while (and (> e start) (== going 1))
+      (let [^I32 cp (cells-at text (- e 1))]
+        (if (== (ln-unmeasured cp) 1) (set e (- e 1))
+          (if (< cp 5760) (set going 0)
+            (if (== (ws-other-separator cp) 1) (set e (- e 1)) (set going 0))))))
+    (return e)))
+
+(defn ^:pub ^I32 ln-visible-end-x [^Cells text ^Cells lx ^I32 start ^I32 end]
+  (if (< (ln-css-at lx start 0) 0) (return (ln-normal-visible-end text start end)))
+  (let [^:mut ^I32 e end ^:mut ^I32 going 1]
+    (while (and (> e start) (== going 1))
+      (let [^I32 cp (cells-at text (- e 1)) ^I32 ws (ln-css-at lx (- e 1) 0)]
+        (if (or (== cp 10) (== cp 13))
+          (set e (- e 1))
+          (if (and (or (== (ln-unmeasured cp) 1) (== (ws-other-separator cp) 1)) (and (!= ws (ws-pre)) (!= ws (ws-break-spaces))))
+            (if (and (== ws (ws-pre-wrap)) (== (cells-at lx (- (cells-len lx) 2)) 2))
+              (set going 0) (set e (- e 1)))
+            (set going 0)))))
+    (return e)))
+
 (defn ^:pub ^I32 ln-inline-marker [] (return -1169001))
 
 (defn ^I32 ln-inline-extra [^Cells lx ^I32 n ^I32 from ^I32 to]
-  (if (== (cells-len lx) (+ (* n 4) 6))
+  (if (>= (cells-len lx) (+ (* n 4) 6))
     (if (== (cells-at lx (+ (* n 2) 3)) (ln-inline-marker))
       (return (cells-at lx (+ (+ (* n 2) 4) from)))))
   (return 0))
@@ -212,7 +270,7 @@
     (return (ln-width text buf start end)))
   (let [^I32 n (cells-at lx 0)
         ^:mut ^I32 from start
-        ^:mut ^I32 to (ln-visible-end text start end)]
+        ^:mut ^I32 to (ln-visible-end-x text lx start end)]
     (if (< from 0)
       (set from 0))
     (if (> to n)
@@ -221,6 +279,19 @@
       (return 0))
     (return (+ (- (cells-at lx (+ 2 to)) (cells-at lx (+ 2 from)))
                (ln-inline-extra lx n from to)))))
+
+(defn ^:pub ^I32 ln-paint-width-x [^Cells text ^Cells buf ^:mut ^Cells lx
+                                   ^I32 start ^I32 end ^I32 room]
+  (let [^I32 fit (ln-width-x text buf lx start end)]
+    (if (< (ln-css-at lx start 0) 0) (return fit))
+    (if (or (== end (cells-len text))
+            (or (== (cells-at text (- end 1)) 10) (== (cells-at text (- end 1)) 13)))
+      (do (ln-css-mode lx 2)
+          (let [^I32 full (ln-width-x text buf lx start end)]
+            (ln-css-mode lx 0)
+            (if (<= full room) (return full))
+            (if (> room fit) (return room)))))
+    (return fit)))
 
 (defn ^:pub ^I32 ln-break-x [^Cells text ^Cells lx ^I32 tailor ^I32 at]
   (comment "`lb-break-between-t`, read from the index when it was built")
@@ -314,13 +385,19 @@
       (do (if (>= i limit)
             (set going 0)
             (if (== (gr-break-between text i) 1)
-              (let [^I32 end (+ i 1)]
+              (if (or (< (ln-css-at lx i 0) 0)
+                      (and (< (ln-css-at lx i 1) (ln-css-no-wrap))
+                           (and (> (ln-css-at lx i 1) 0)
+                                (or (!= (cells-at lx (- (cells-len lx) 2)) 1)
+                                    (== (ln-css-at lx i 1) (ln-ow-anywhere))))))
+               (let [^I32 end (+ i 1)]
                 (if (<= (ln-width-x text buf lx start end) avail)
                   (set best end)
                   (do (if (< best 0)
                         (set best end))
-                      (set going 0))))))
+                      (set going 0)))))))
           (set i (+ i 1))))
+    (if (< best 0) (return limit))
     (return best)))
 
 (defn ^:pub ^I32 ln-line-break-at-x [^Cells text ^Cells buf ^Cells lx
@@ -378,7 +455,7 @@
     ;; last cluster boundary at or before its own end -- and that is its own
     ;; end, because a break opportunity is always a cluster boundary. The test
     ;; saves the scan and changes no answer.
-    (if (!= overflow (ln-ow-normal))
+    (if (or (!= overflow (ln-ow-normal)) (>= (ln-css-at lx start 0) 0))
       (if (> (ln-width-x text buf lx start best) avail)
         (set best (ln-cluster-fit text buf lx avail start best))))
     (return best)))
@@ -733,7 +810,7 @@
             (while (== going 1)
               (do (if (>= i n)
                     (set going 0)
-                    (let [^:mut ^I32 b (lb-break-between text i)
+                    (let [^:mut ^I32 b (ln-break-x text lx 0 i)
                           ^I32 end (+ i 1)]
                       ;; `hyphens: none` TAKES ONE AWAY, which no other
                       ;; value does: a break the line breaker offers
@@ -764,7 +841,7 @@
                                   (do (set best end)
                                       (set besth 0)))
                                 (set going 0))))
-                        (if (== (ln-has-point hyps end) 1)
+                        (if (and (== (ln-has-point hyps end) 1) (or (< (ln-css-at lx i 0) 0) (== (ln-css-wraps lx i) 1)))
                           (let [^I32 w (+ (ln-width-x text buf lx start end) hyw)]
                             (if (<= w room)
                               (do (set best end)
@@ -773,6 +850,8 @@
             (if (< best 0)
               (do (set best n)
                   (set besth 0)))
+            (if (and (>= (ln-css-at lx start 0) 0) (> (ln-width-x text buf lx start best) room))
+              (do (set best (ln-cluster-fit text buf lx room start best)) (set besth 0)))
             (cells-push out start)
             (cells-push out best)
             (if (== besth 1)
@@ -795,6 +874,10 @@
   (return (ln-fit-hyphens-ti text buf avail hyps hyw mode out 0)))
 
 (defn ^:pub ^I32 ln-line-count [^Cells out]
+  (let [^I32 total (cells-len out)]
+    (if (> total 1)
+      (if (== (cells-at out (- total 2)) -1170002)
+        (return (cells-at out (- total 1))))))
   (return (quot (cells-len out) 3)))
 
 (defn ^:pub ^I32 ln-line-start [^Cells out ^I32 i]
@@ -805,6 +888,50 @@
 
 (defn ^:pub ^I32 ln-line-width [^Cells out ^I32 i]
   (return (cells-at out (+ (* i 3) 2))))
+
+(defn ^:pub ^I32 ln-visible-line-end [^Cells text ^Cells out ^I32 line]
+  (let [^I32 total (cells-len out)]
+    (if (> total 1)
+      (if (== (cells-at out (- total 2)) -1170002)
+        (let [^I32 count (ln-line-count out)]
+          (return (cells-at out (+ (* count 3) line)))))))
+  (return (ln-visible-end text (ln-line-start out line) (ln-line-end out line))))
+
+(defn ^:pub ^I32 ln-render-lines [^Cells text ^Cells controls ^:mut ^Cells out]
+  (comment "Fitting width and visible source end are separate: hanging spaces")
+  (comment "are preserved text. Optional ends follow unchanged triples, with")
+  (comment "a count/marker footer. Default paragraphs retain their old arena.")
+  (if (== (cells-len controls) 0)
+    (do (let [^I32 total (cells-len out)]
+          (if (> total 1)
+            (if (== (cells-at out (- total 2)) -1170002)
+              (let [^I32 old-count (ln-line-count out)] (cells-drop out (* old-count 3))))))
+        (return 0)))
+  (let [^I32 count (ln-line-count out) ^Cells ends (new-cells)
+        ^:mut ^I32 line 0 ^:mut ^I32 changed 0]
+    (cells-drop out (* count 3))
+    (while (< line count)
+      (let [^I32 from (ln-line-start out line) ^I32 end (ln-line-end out line)
+            ^:mut ^I32 to end ^:mut ^I32 going 1]
+        (while (and (> to from) (== going 1))
+          (let [^I32 cp (cells-at text (- to 1)) ^:mut ^I32 ws 0]
+            (if (> (cells-len controls) 0) (set ws (cells-at controls (* (- to 1) 3))))
+            (if (or (== cp 10) (== cp 13)) (set to (- to 1))
+              (if (and (== (ws-collapses ws) 1) (or (== cp 32) (== cp 9)))
+                (set to (- to 1)) (set going 0)))))
+        ;; A line made solely of inkless ASCII white space still gets its
+        ;; line box, but needs no PDF glyph run. Keep the established empty
+        ;; run representation; preserved advances already determined its size.
+        (if (== (ln-visible-end text from end) from) (set to from))
+        (if (!= to (ln-visible-end text from end)) (set changed 1))
+        (cells-push ends to) (set line (+ line 1))))
+    (if (== changed 1)
+      (let [^:mut ^I32 k 0]
+        (while (< k count) (do (cells-push out (cells-at ends k)) (set k (+ k 1)))))
+      (return 0))
+    (cells-push out -1170002) (cells-push out count))
+  (return 1))
+
 
 ;; ------------------------------------------------------------- the alignment
 ;;

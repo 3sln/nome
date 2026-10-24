@@ -1,0 +1,26 @@
+  FAIL go
+    --- PASS: TestDefaultGuardRetainsIntermediateNowrapAncestors (0.00s)
+    === RUN   TestBreakGuardDistinguishesUnrelatedSparseProperties
+    --- PASS: TestBreakGuardDistinguishesUnrelatedSparseProperties (0.00s)
+    === RUN   TestNormalOtherSeparatorsRetainTheirSourceGlyph
+        assert.go:43: OGHAM SPACE MARK is other space, never collapsible CSS whitespace
+                  want 2
+                  got  1
+    --- FAIL: TestNormalOtherSeparatorsRetainTheirSourceGlyph (0.00s)
+    FAIL
+    FAIL	nome/cssbreaktest	0.191s
+    === RUN   TestCssGradientDirectionIsTheUsedImageLine
+    --- PASS: TestCssGradientDirectionIsTheUsedImageLine (0.00s)
+    === RUN   TestCssGradientCornerIsPerpendicularToOppositeDiagonal
+    --- PASS: TestCssGradientCornerIsPerpendicularToOppositeDiagonal (0.00s)
+    === RUN   TestCssGradientBackwardStopsClampBeforeUnspecifiedDistribution
+    --- PASS: TestCssGradientBackwardStopsClampBeforeUnspecifiedDistribution (0.00s)
+    === RUN   TestCssGradientDoubleStopsPreserveHardTransition
+    --- PASS: TestCssGradientDoubleStopsPreserveHardTransition (0.00s)
+    --
+    === RUN   TestEmptyText
+    --- PASS: TestEmptyText (0.00s)
+    PASS
+    ok  	nome/wordstest	(cached)
+    FAIL
+Error while executing task: unit

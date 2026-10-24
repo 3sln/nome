@@ -1589,3 +1589,12 @@ pub fn prop_border_image_repeat() -> i32 {
 pub fn prop_border() -> i32 {
     return 40;
 }
+pub fn prop_word_break() -> i32 {
+    return 500;
+}
+pub fn prop_overflow_wrap() -> i32 {
+    return 335;
+}
+pub fn prop_line_break() -> i32 {
+    return 264;
+}

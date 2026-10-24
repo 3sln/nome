@@ -1,0 +1,10 @@
+{
+  "prior_documents": 54,
+  "contracts_unchanged": true,
+  "primary_references_unchanged": true,
+  "prior_result_differences": [],
+  "manual_reference_sha256": "8811d3845263bbc501fc571b00f96293c8a8ab19ebe004610b576b61a238b1c8",
+  "final_result_differences": [],
+  "final_passed": 55,
+  "final_source_sha256": "5dd0a59581275e14597a24933abe62f4a7e73e3a87a49b1753126cdedf79e91a"
+}

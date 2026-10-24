@@ -1,0 +1,151 @@
+;; D1170: CSS Text3 controls for the production line index. The source text
+;; remains Unicode text; whitespace never becomes a fake NBSP in the shaper.
+(ns nome.cssbreak
+  (:require [nome.lang :refer [I32 Blob Cells new-cells]]
+            [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set]]
+            [nome.usedtext :refer [ut-white-space ut-word ut-primary-lang
+                                   us-word-break us-overflow-wrap us-line-break]]
+            [nome.kwtable :refer [kwt-word-break kwt-overflow-wrap kwt-line-break kwt-cjk]]
+            [nome.dom :refer [node-at nf-parent]]
+            [nome.para :refer [pa-owner-el]]
+            [nome.wspace :refer [ws-normal ws-pre-wrap ws-break-spaces ws-wraps ws-spacing ws-other-separator]]
+            [nome.linebreak :refer [lb-tailor lb-break-between-t lb-tailor-strict lb-anywhere]]
+            [nome.lines :refer [ln-css-marker ln-css-no-wrap]]
+            [kin.lang :refer [defn return let set while if do comment and or + - * < > <= >= == !=]]))
+
+(defn ^:pub ^I32 cb-common-el [^Cells nodes ^I32 a ^I32 b ^I32 fallback]
+  (let [^:mut ^I32 left a]
+    (while (>= left 0)
+      (let [^:mut ^I32 right b]
+        (while (>= right 0)
+          (do (if (== left right) (return left))
+              (set right (node-at nodes right (nf-parent)))))
+        (set left (node-at nodes left (nf-parent))))))
+  (return fallback))
+
+(defn ^:pub ^I32 cb-chain-needed [^Blob t ^Cells rows ^Cells nodes ^I32 el ^I32 stop]
+  (let [^:mut ^I32 at el]
+    (while (and (>= at 0) (!= at stop))
+      (do (if (!= (ut-white-space t rows at) 0) (return 1))
+          (set at (node-at nodes at (nf-parent))))))
+  (return 0))
+
+(defn ^:pub ^I32 cb-optional [^Cells rows]
+  (let [^I32 n (cells-len rows)]
+    (if (< n 3) (return 0))
+    (if (!= (cells-at rows (- n 1)) -1156001) (return 0))
+    (let [^:mut ^I32 at (cells-at rows (- n 3)) ^I32 count (cells-at rows (- n 2))
+          ^:mut ^I32 i 0]
+      (while (< i count)
+        (do (let [^I32 slot (cells-at rows (+ at 1))]
+              (if (and (>= slot 133) (<= slot 135)) (return 1)))
+            (set at (+ at 5)) (set i (+ i 1))))))
+  (return 0))
+
+(defn ^I32 cb-start [^:mut ^Cells controls ^I32 i]
+  (let [^:mut ^I32 pad 0]
+    (while (< pad (* i 3)) (do (cells-push controls 0) (set pad (+ pad 1)))))
+  (return 1))
+
+(defn ^I32 cb-disappearing [^I32 cp]
+  (if (or (== cp 32) (or (== cp 9) (or (== cp 173) (== cp 8203)))) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 cb-build [^Cells boxes ^Cells nodes ^Cells attrs ^Cells text
+                             ^Blob t ^Cells rows ^Cells cps ^Cells owner ^I32 el
+                             ^:mut ^Cells controls ^:mut ^Cells boundaries]
+  (cells-drop controls 0) (cells-drop boundaries 0)
+  (let [^:mut ^I32 i 0 ^:mut ^I32 last -1 ^:mut ^I32 ws 0
+        ^:mut ^I32 tailor 0 ^:mut ^I32 ow 0 ^:mut ^I32 active 0]
+    (while (< i (cells-len owner))
+      (do (let [^I32 box (cells-at owner i)]
+            (if (!= box last)
+              (let [^:mut ^I32 oe (pa-owner-el boxes nodes box)
+                    ^:mut ^I32 wb 0 ^:mut ^I32 strict 0 ^:mut ^I32 cjk 0]
+                (if (< oe 0) (set oe el))
+                (set last box)
+                (set ws (ut-white-space t rows oe))
+                (set wb (ut-word t rows oe (us-word-break) (kwt-word-break)))
+                (set ow (ut-word t rows oe (us-overflow-wrap) (kwt-overflow-wrap)))
+                (set strict (ut-word t rows oe (us-line-break) (kwt-line-break)))
+                (if (< wb 0) (set wb 0))
+                (if (< ow 0) (set ow 0))
+                (if (< strict 0) (set strict 0))
+                (if (== wb 3) (do (set wb 0) (set ow 2)))
+                (if (or (!= strict 0) (!= wb 0))
+                  (if (>= (ut-primary-lang nodes attrs text oe (kwt-cjk)) 0) (set cjk 1)))
+                (set tailor (lb-tailor strict wb cjk))
+                (if (or (!= ws (ws-normal)) (or (!= tailor 0) (!= ow 0)))
+                  (if (== active 0)
+                    (set active (cb-start controls i)))))))
+          ;; Text3 5.5: a disappearing character's own box controls its
+          ;; opportunity. At other character/atomic boundaries, whitespace
+          ;; belongs to the nearest common ancestor. Other break properties
+          ;; at mixed boundaries are undefined in this level; use the leading
+          ;; character's values, matching the existing tailoring policy.
+          (if (< (+ i 1) (cells-len owner))
+            (if (!= (cells-at owner i) (cells-at owner (+ i 1)))
+              (if (== (cb-disappearing (cells-at cps i)) 0)
+                (let [^:mut ^I32 ae (pa-owner-el boxes nodes (cells-at owner i))
+                      ^:mut ^I32 be (pa-owner-el boxes nodes (cells-at owner (+ i 1)))]
+                  (if (< ae 0) (set ae el))
+                  (if (< be 0) (set be el))
+                  (let [^I32 common (cb-common-el nodes ae be el)
+                        ^I32 boundary-ws (ut-white-space t rows common)]
+                    (if (!= boundary-ws ws)
+                      (do (cells-push boundaries i) (cells-push boundaries boundary-ws)
+                          (if (== active 0) (set active (cb-start controls i))))))))))
+          (if (== active 1)
+            (do (cells-push controls ws) (cells-push controls tailor) (cells-push controls ow)))
+          (set i (+ i 1))))
+    (if (== active 0) (cells-drop controls 0))
+    (return active)))
+
+(defn ^:pub ^I32 cb-separator [^I32 cp]
+  (if (== (ws-spacing cp) 1) (return 1))
+  (return (ws-other-separator cp)))
+
+(defn ^:pub ^I32 cb-opportunity-ws [^Cells text ^Cells controls ^I32 i ^I32 wrap-ws]
+  (let [^I32 ws (cells-at controls (* i 3))
+        ^I32 tailor (cells-at controls (+ (* i 3) 1))
+        ^I32 answer (lb-break-between-t tailor text i)]
+    (if (== answer 2) (return answer))
+    (if (== (ws-wraps wrap-ws) 0) (return 0))
+    (let [^I32 cp (cells-at text i) ^I32 next (cells-at text (+ i 1))]
+      ;; A preserved pre-wrap sequence moves as one unit and then hangs.
+      (if (== ws (ws-pre-wrap))
+        (do (if (== (ws-spacing next) 1) (return 0))
+            (if (== (ws-spacing cp) 1) (return 1))))
+      (if (== ws (ws-break-spaces))
+        (if (== (cb-separator cp) 1) (return 1)))
+      ;; At an inline boundary, an opportunity after a normal space survives
+      ;; a nowrap child; the interior of the child has no opportunities.
+      (return answer))))
+
+(defn ^:pub ^I32 cb-opportunity [^Cells text ^Cells controls ^I32 i]
+  (return (cb-opportunity-ws text controls i (cells-at controls (* i 3)))))
+
+(defn ^:pub ^I32 cb-index-ws [^Cells text ^Cells controls ^Cells boundaries ^:mut ^Cells lx]
+  (comment "Append optional per-character whitespace/emergency controls after")
+  (comment "the ordinary index and inline clone debts. No default-path suffix.")
+  (if (== (cells-len controls) 0) (return 0))
+  (if (== (cells-len lx) 0) (return 0))
+  (let [^I32 n (cells-len text) ^:mut ^I32 i 0 ^:mut ^I32 boundary 0]
+    (while (< i n)
+      (let [^:mut ^I32 wrap-ws (cells-at controls (* i 3))
+            ^:mut ^I32 overflow (cells-at controls (+ (* i 3) 2))]
+        (if (< boundary (cells-len boundaries))
+          (if (== (cells-at boundaries boundary) i)
+            (do (set wrap-ws (cells-at boundaries (+ boundary 1)))
+                (set boundary (+ boundary 2)))))
+        (cells-set lx (+ (+ n 3) i) (cb-opportunity-ws text controls i wrap-ws))
+        (cells-push lx (cells-at controls (* i 3)))
+        (if (== (ws-wraps wrap-ws) 0) (set overflow (+ overflow (ln-css-no-wrap))))
+        (cells-push lx overflow)
+        (set i (+ i 1))))
+    (cells-push lx 0) (cells-push lx (ln-css-marker)))
+  (return 1))
+
+(defn ^:pub ^I32 cb-index [^Cells text ^Cells controls ^:mut ^Cells lx]
+  (let [^Cells none (new-cells)]
+    (return (cb-index-ws text controls none lx))))

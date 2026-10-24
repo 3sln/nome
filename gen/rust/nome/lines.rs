@@ -6,6 +6,7 @@ use crate::nome::graphemes::*;
 use crate::nome::hyphen::*;
 use crate::nome::linebreak::*;
 use crate::nome::shape::*;
+use crate::nome::wspace::*;
 
 pub fn ln_unmeasured(cp: i32) -> i32 {
     // Is this character, at the END of a line, left out of what the
@@ -51,7 +52,7 @@ pub fn ln_visible_end(text: &mut crate::port::Cells, start: i32, end: i32) -> i3
 pub fn ln_width(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, start: i32, end: i32) -> i32 {
     // What a line from `start` to `end` measures: the shaped advances
     // of the clusters it covers, less what hangs off the end of it.
-    return sh_slice_width(buf, start, ln_visible_end(text, start, end));
+    return sh_slice_width(buf, start, ln_visible_end_x(text, &mut crate::port::Cells::new(), start, end));
 }
 pub(crate) fn ln_ascii_letter(cp: i32) -> i32 {
     if cp >= 65 {
@@ -139,13 +140,24 @@ pub(crate) fn ln_indexed(text: &mut crate::port::Cells, lx: &mut crate::port::Ce
     }
     return 1;
 }
+pub(crate) fn ln_paint_index_length(lx: &mut crate::port::Cells, n: i32) -> i32 {
+    if crate::port::cells_len(lx) > 1 {
+        if crate::port::cells_at(lx, crate::port::cells_len(lx) - 1) == -1170001 {
+            let total: i32 = crate::port::cells_len(lx);
+            if (total == ((n * 4) + 5)) || (total == ((n * 6) + 8)) {
+                return total;
+            }
+        }
+    }
+    return n + 3;
+}
 pub fn ln_refine(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, precision: &mut crate::port::Cells, mut lx: &mut crate::port::Cells, mut painted: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(painted, 0);
     if ln_indexed(text, lx) == 0 {
         return 0;
     }
     let mut copy_at: i32 = 0;
-    while copy_at < (crate::port::cells_len(text) + 3) {
+    while copy_at < ln_paint_index_length(lx, crate::port::cells_len(text)) {
         crate::port::cells_push(painted, crate::port::cells_at(lx, copy_at));
         copy_at += 1;
     }
@@ -175,11 +187,92 @@ pub fn ln_refine(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, pr
     }
     return 1;
 }
+pub fn ln_css_no_wrap() -> i32 {
+    return 4;
+}
+pub fn ln_css_marker() -> i32 {
+    return -1170001;
+}
+pub fn ln_css_at(lx: &mut crate::port::Cells, at: i32, field: i32) -> i32 {
+    let total: i32 = crate::port::cells_len(lx);
+    if total < 2 {
+        return -1;
+    }
+    if crate::port::cells_at(lx, total - 1) != ln_css_marker() {
+        return -1;
+    }
+    let n: i32 = crate::port::cells_at(lx, 0);
+    if (total != ((n * 4) + 5)) && (total != ((n * 6) + 8)) {
+        return -1;
+    }
+    if (at >= 0) && (at < n) {
+        return crate::port::cells_at(lx, (total - ((n * 2) + 2)) + ((at * 2) + field));
+    }
+    return -1;
+}
+pub fn ln_css_wraps(lx: &mut crate::port::Cells, at: i32) -> i32 {
+    if ln_css_at(lx, at, 1) >= ln_css_no_wrap() {
+        return 0;
+    }
+    return 1;
+}
+pub fn ln_css_mode(mut lx: &mut crate::port::Cells, mode: i32) -> i32 {
+    let total: i32 = crate::port::cells_len(lx);
+    if total > 1 {
+        if crate::port::cells_at(lx, total - 1) == ln_css_marker() {
+            let n: i32 = crate::port::cells_at(lx, 0);
+            if (total == ((n * 4) + 5)) || (total == ((n * 6) + 8)) {
+                crate::port::cells_set(lx, total - 2, mode);
+            }
+        }
+    }
+    return 0;
+}
+pub(crate) fn ln_normal_visible_end(text: &mut crate::port::Cells, start: i32, end: i32) -> i32 {
+    let mut e: i32 = end;
+    let mut going: i32 = 1;
+    while (e > start) && (going == 1) {
+        let cp: i32 = crate::port::cells_at(text, e - 1);
+        if ln_unmeasured(cp) == 1 {
+            e -= 1;
+        } else if cp < 5760 {
+            going = 0;
+        } else if ws_other_separator(cp) == 1 {
+            e -= 1;
+        } else {
+            going = 0;
+        }
+    }
+    return e;
+}
+pub fn ln_visible_end_x(text: &mut crate::port::Cells, lx: &mut crate::port::Cells, start: i32, end: i32) -> i32 {
+    if ln_css_at(lx, start, 0) < 0 {
+        return ln_normal_visible_end(text, start, end);
+    }
+    let mut e: i32 = end;
+    let mut going: i32 = 1;
+    while (e > start) && (going == 1) {
+        let cp: i32 = crate::port::cells_at(text, e - 1);
+        let ws: i32 = ln_css_at(lx, e - 1, 0);
+        if (cp == 10) || (cp == 13) {
+            e -= 1;
+        } else if ((ln_unmeasured(cp) == 1) || (ws_other_separator(cp) == 1)) && ((ws != ws_pre()) && (ws != ws_break_spaces())) {
+            if (ws == ws_pre_wrap()) && (crate::port::cells_at(lx, crate::port::cells_len(lx) - 2) == 2) {
+                going = 0;
+            } else {
+                e -= 1;
+            }
+        } else {
+            going = 0;
+        }
+    }
+    return e;
+}
 pub fn ln_inline_marker() -> i32 {
     return -1169001;
 }
 pub(crate) fn ln_inline_extra(lx: &mut crate::port::Cells, n: i32, from: i32, to: i32) -> i32 {
-    if crate::port::cells_len(lx) == ((n * 4) + 6) {
+    if crate::port::cells_len(lx) >= ((n * 4) + 6) {
         if crate::port::cells_at(lx, (n * 2) + 3) == ln_inline_marker() {
             return crate::port::cells_at(lx, ((n * 2) + 4) + from);
         }
@@ -193,7 +286,7 @@ pub fn ln_width_x(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, l
     }
     let n: i32 = crate::port::cells_at(lx, 0);
     let mut from: i32 = start;
-    let mut to: i32 = ln_visible_end(text, start, end);
+    let mut to: i32 = ln_visible_end_x(text, lx, start, end);
     if from < 0 {
         from = 0;
     }
@@ -204,6 +297,24 @@ pub fn ln_width_x(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, l
         return 0;
     }
     return (crate::port::cells_at(lx, 2 + to) - crate::port::cells_at(lx, 2 + from)) + ln_inline_extra(lx, n, from, to);
+}
+pub fn ln_paint_width_x(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, mut lx: &mut crate::port::Cells, start: i32, end: i32, room: i32) -> i32 {
+    let fit: i32 = ln_width_x(text, buf, lx, start, end);
+    if ln_css_at(lx, start, 0) < 0 {
+        return fit;
+    }
+    if (end == crate::port::cells_len(text)) || ((crate::port::cells_at(text, end - 1) == 10) || (crate::port::cells_at(text, end - 1) == 13)) {
+        ln_css_mode(lx, 2);
+        let full: i32 = ln_width_x(text, buf, lx, start, end);
+        ln_css_mode(lx, 0);
+        if full <= room {
+            return full;
+        }
+        if room > fit {
+            return room;
+        }
+    }
+    return fit;
 }
 pub fn ln_break_x(text: &mut crate::port::Cells, lx: &mut crate::port::Cells, tailor: i32, at: i32) -> i32 {
     // `lb-break-between-t`, read from the index when it was built
@@ -289,17 +400,22 @@ pub(crate) fn ln_cluster_fit(text: &mut crate::port::Cells, buf: &mut crate::por
         if i >= limit {
             going = 0;
         } else if gr_break_between(text, i) == 1 {
-            let end: i32 = i + 1;
-            if ln_width_x(text, buf, lx, start, end) <= avail {
-                best = end;
-            } else {
-                if best < 0 {
+            if (ln_css_at(lx, i, 0) < 0) || ((ln_css_at(lx, i, 1) < ln_css_no_wrap()) && ((ln_css_at(lx, i, 1) > 0) && ((crate::port::cells_at(lx, crate::port::cells_len(lx) - 2) != 1) || (ln_css_at(lx, i, 1) == ln_ow_anywhere())))) {
+                let end: i32 = i + 1;
+                if ln_width_x(text, buf, lx, start, end) <= avail {
                     best = end;
+                } else {
+                    if best < 0 {
+                        best = end;
+                    }
+                    going = 0;
                 }
-                going = 0;
             }
         }
         i += 1;
+    }
+    if best < 0 {
+        return limit;
     }
     return best;
 }
@@ -322,7 +438,7 @@ pub fn ln_line_break_at_x(text: &mut crate::port::Cells, buf: &mut crate::port::
             best = ln_scan_line(text, buf, lx, avail, start, lb_tailor(lb_tailor_strict(tailor), lb_wb_normal(), lb_tailor_cjk(tailor)));
         }
     }
-    if overflow != ln_ow_normal() {
+    if (overflow != ln_ow_normal()) || (ln_css_at(lx, start, 0) >= 0) {
         if ln_width_x(text, buf, lx, start, best) > avail {
             best = ln_cluster_fit(text, buf, lx, avail, start, best);
         }
@@ -637,7 +753,7 @@ pub fn ln_fit_hyphens_ti_x(text: &mut crate::port::Cells, buf: &mut crate::port:
             if i >= n {
                 going = 0;
             } else {
-                let mut b: i32 = lb_break_between(text, i);
+                let mut b: i32 = ln_break_x(text, lx, 0, i);
                 let end: i32 = i + 1;
                 if b == 1 {
                     if mode == ln_hy_none() {
@@ -661,7 +777,7 @@ pub fn ln_fit_hyphens_ti_x(text: &mut crate::port::Cells, buf: &mut crate::port:
                         }
                         going = 0;
                     }
-                } else if ln_has_point(hyps, end) == 1 {
+                } else if (ln_has_point(hyps, end) == 1) && ((ln_css_at(lx, i, 0) < 0) || (ln_css_wraps(lx, i) == 1)) {
                     let w: i32 = ln_width_x(text, buf, lx, start, end) + hyw;
                     if w <= room {
                         best = end;
@@ -673,6 +789,10 @@ pub fn ln_fit_hyphens_ti_x(text: &mut crate::port::Cells, buf: &mut crate::port:
         }
         if best < 0 {
             best = n;
+            besth = 0;
+        }
+        if (ln_css_at(lx, start, 0) >= 0) && (ln_width_x(text, buf, lx, start, best) > room) {
+            best = ln_cluster_fit(text, buf, lx, room, start, best);
             besth = 0;
         }
         crate::port::cells_push(out, start);
@@ -696,6 +816,12 @@ pub fn ln_fit_hyphens(text: &mut crate::port::Cells, buf: &mut crate::port::Cell
     return ln_fit_hyphens_ti(text, buf, avail, hyps, hyw, mode, out, 0);
 }
 pub fn ln_line_count(out: &mut crate::port::Cells) -> i32 {
+    let total: i32 = crate::port::cells_len(out);
+    if total > 1 {
+        if crate::port::cells_at(out, total - 2) == -1170002 {
+            return crate::port::cells_at(out, total - 1);
+        }
+    }
     return crate::port::cells_len(out) / 3;
 }
 pub fn ln_line_start(out: &mut crate::port::Cells, i: i32) -> i32 {
@@ -706,6 +832,76 @@ pub fn ln_line_end(out: &mut crate::port::Cells, i: i32) -> i32 {
 }
 pub fn ln_line_width(out: &mut crate::port::Cells, i: i32) -> i32 {
     return crate::port::cells_at(out, (i * 3) + 2);
+}
+pub fn ln_visible_line_end(text: &mut crate::port::Cells, out: &mut crate::port::Cells, line: i32) -> i32 {
+    let total: i32 = crate::port::cells_len(out);
+    if total > 1 {
+        if crate::port::cells_at(out, total - 2) == -1170002 {
+            let count: i32 = ln_line_count(out);
+            return crate::port::cells_at(out, (count * 3) + line);
+        }
+    }
+    return ln_visible_end(text, ln_line_start(out, line), ln_line_end(out, line));
+}
+pub fn ln_render_lines(text: &mut crate::port::Cells, controls: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // Fitting width and visible source end are separate: hanging spaces
+    // are preserved text. Optional ends follow unchanged triples, with
+    // a count/marker footer. Default paragraphs retain their old arena.
+    if crate::port::cells_len(controls) == 0 {
+        let total: i32 = crate::port::cells_len(out);
+        if total > 1 {
+            if crate::port::cells_at(out, total - 2) == -1170002 {
+                let old_count: i32 = ln_line_count(out);
+                crate::port::cells_drop(out, old_count * 3);
+            }
+        }
+        return 0;
+    }
+    let count: i32 = ln_line_count(out);
+    let ends: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut line: i32 = 0;
+    let mut changed: i32 = 0;
+    crate::port::cells_drop(out, count * 3);
+    while line < count {
+        let from: i32 = ln_line_start(out, line);
+        let end: i32 = ln_line_end(out, line);
+        let mut to: i32 = end;
+        let mut going: i32 = 1;
+        while (to > from) && (going == 1) {
+            let cp: i32 = crate::port::cells_at(text, to - 1);
+            let mut ws: i32 = 0;
+            if crate::port::cells_len(controls) > 0 {
+                ws = crate::port::cells_at(controls, (to - 1) * 3);
+            }
+            if (cp == 10) || (cp == 13) {
+                to -= 1;
+            } else if (ws_collapses(ws) == 1) && ((cp == 32) || (cp == 9)) {
+                to -= 1;
+            } else {
+                going = 0;
+            }
+        }
+        if ln_visible_end(text, from, end) == from {
+            to = from;
+        }
+        if to != ln_visible_end(text, from, end) {
+            changed = 1;
+        }
+        crate::port::cells_push(ends, to);
+        line += 1;
+    }
+    if changed == 1 {
+        let mut k: i32 = 0;
+        while k < count {
+            crate::port::cells_push(out, crate::port::cells_at(ends, k));
+            k += 1;
+        }
+    } else {
+        return 0;
+    }
+    crate::port::cells_push(out, -1170002);
+    crate::port::cells_push(out, count);
+    return 1;
 }
 pub fn ln_start() -> i32 {
     return 0;

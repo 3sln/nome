@@ -1,0 +1,4 @@
+  ok   go     1191 laws
+  ok   rust   1191 laws
+  ok   csharp 1191 laws
+  ok   one law, three languages

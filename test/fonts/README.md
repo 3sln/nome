@@ -152,3 +152,11 @@ under the same OFL. Identical to `test/woff2/LiberationSansBold.woff2`; copied
 here so acceptance documents use the existing pinned `fonts/` resource path.
 Source checksum and regeneration command are in `test/woff2/sources.json` and
 `kin/scripts/woff2font.py`.
+
+## TextControls.ttf
+
+D1170 semantic CJK line-break probes. Rebuilt by `kin/scripts/textcontrolfont.py`
+with fontTools 4.55.3 from Liberation Sans Bold under its OFL. Ten CJK/punctuation
+code points map to the A outline and its advance; this deliberately artificial
+font isolates Unicode break classes and CSS controls from fallback fonts.
+It is used only in supplemental browser and engine probes.

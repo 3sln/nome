@@ -313,17 +313,29 @@ public static class Textpass {
         nome.Port.Cells modes = nome.Port.NewCells();
         int i = 0;
         int last = -1;
+        int paragraphMode = Usedtext.UtWhiteSpace(t, rows, el);
         int mode = 0;
         int marked = 0;
+        int controlled = 0;
+        if (paragraphMode != 0) {
+            controlled = 1;
+        }
         Para.PaGatherInline(boxes, kids, facts, model, nodes, text, b, raw, rawown);
         while (i < nome.Port.CellsLen(rawown)) {
             int box = nome.Port.CellsAt(rawown, i);
             if (box != last) {
                 int oe = Para.PaOwnerEl(boxes, nodes, box);
                 last = box;
-                mode = Usedtext.UtWhiteSpace(t, rows, el);
-                if (oe >= 0) {
+                mode = paragraphMode;
+                if ((oe >= 0) && (oe != el)) {
                     mode = Usedtext.UtWhiteSpace(t, rows, oe);
+                    if (controlled == 0) {
+                        int guardParent = Dom.NodeAt(nodes, oe, Dom.NfParent());
+                        controlled = Cssbreak.CbChainNeeded(t, rows, nodes, guardParent, el);
+                    }
+                }
+                if (mode != 0) {
+                    controlled = 1;
                 }
             }
             if (Para.PaPrivateEdge(boxes, nodes, nome.Port.CellsAt(rawown, i), nome.Port.CellsAt(raw, i)) == 1) {
@@ -360,7 +372,7 @@ public static class Textpass {
         nome.Port.CellsDrop(cps, 0);
         nome.Port.CellsDrop(owner, 0);
         Casemap.CmTransform(tts, raw, rawown, cps, owner);
-        return 1 + marked;
+        return (1 + marked) + (controlled * 4);
     }
     public static int TpBelowRtl() {
         // U+0590, the first code point a right-to-left, Arabic-number or
@@ -650,6 +662,14 @@ public static class Textpass {
         nome.Port.Cells nowc = nome.Port.NewCells();
         return TpParaShapeX(faces, memo, cps, levels, scripts, chface, csizes, psize, buf, none, nowc);
     }
+    internal static int TpIntrinsicMin(nome.Port.Cells cps, nome.Port.Cells buf, nome.Port.Cells lx, nome.Port.Cells @out) {
+        Lines.LnCssMode(lx, 1);
+        return Intrinsic.InParaMinX(cps, buf, lx, @out);
+    }
+    internal static int TpIntrinsicMax(nome.Port.Cells cps, nome.Port.Cells buf, nome.Port.Cells lx, nome.Port.Cells @out) {
+        Lines.LnCssMode(lx, 2);
+        return Intrinsic.InParaMaxX(cps, buf, lx, @out);
+    }
     public static int TpParaIntrinsic(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells intr, nome.Port.Cells cps, nome.Port.Cells buf, nome.Port.Cells lx, nome.Port.Cells owner, int b) {
         // THE PARAGRAPH'S MIN- AND MAX-CONTENT WIDTHS (D938), the breaker
         // with no room and with no limit -- and its INLINE FLOATS (P3.13),
@@ -658,11 +678,12 @@ public static class Textpass {
         // with every float beside it.
         nome.Port.Cells imeas = nome.Port.NewCells();
         int at = b * Intrinsic.InStride();
-        int lo = Intrinsic.InParaMinX(cps, buf, lx, imeas);
-        int hi = Intrinsic.InParaMaxX(cps, buf, lx, imeas);
+        int lo = TpIntrinsicMin(cps, buf, lx, imeas);
+        int hi = TpIntrinsicMax(cps, buf, lx, imeas);
         int pmin = lo;
         int pmax = hi;
         int i = 0;
+        Lines.LnCssMode(lx, 0);
         nome.Port.CellsSet(intr, at + Intrinsic.InMin(), lo);
         nome.Port.CellsSet(intr, at + Intrinsic.InMax(), hi);
         while (i < nome.Port.CellsLen(cps)) {
@@ -780,7 +801,7 @@ public static class Textpass {
             nome.Port.CellsPush(sfirst, -1);
             nome.Port.CellsPush(slast, -1);
             int from = Lines.LnLineStart(@out, i);
-            int to = Lines.LnVisibleEnd(text, from, Lines.LnLineEnd(@out, i));
+            int to = Lines.LnVisibleLineEnd(text, @out, i);
             int k = from;
             if (from < 0) {
                 return 0;
@@ -1177,7 +1198,7 @@ public static class Textpass {
             ob += 1;
         }
         Para.PaObjectWidths(cps, buf, owner, owidths);
-        if (gathered == 2) {
+        if ((gathered & 3) == 2) {
             Para.PaEdgeWidths(cps, boxes, nodes, model, owner, buf);
         }
         Para.PaFloatObjects(cps, buf, owner, facts, model);
@@ -1219,6 +1240,8 @@ public static class Textpass {
         nome.Port.Cells @out = nome.Port.NewCells();
         nome.Port.Cells lx = nome.Port.NewCells();
         nome.Port.Cells painted = nome.Port.NewCells();
+        nome.Port.Cells controls = nome.Port.NewCells();
+        nome.Port.Cells boundaries = nome.Port.NewCells();
         int avail = nome.Port.CellsAt(widths, b);
         nome.Port.Cells flts = nome.Port.NewCells();
         int frtl = Usedtext.UtRtl(t, rows, el);
@@ -1248,9 +1271,13 @@ public static class Textpass {
             nome.Port.CellsDrop(precision, 0);
         }
         Lines.LnIndex(cps, buf, lx, 0);
-        if (gathered == 2) {
+        if ((gathered & 3) == 2) {
             Inlineflow.IbIndex(boxes, t, rows, model, cps, owner, buf, lx);
         }
+        if (((gathered & 4) != 0) || (Cssbreak.CbOptional(rows) == 1)) {
+            Cssbreak.CbBuild(boxes, nodes, attrs, text, t, rows, cps, owner, el, controls, boundaries);
+        }
+        Cssbreak.CbIndexWs(cps, controls, boundaries, lx);
         TpParaIntrinsic(boxes, kids, facts, model, intr, cps, buf, lx, owner, b);
         Lines.LnRefine(cps, buf, precision, lx, painted);
         int count = 0;
@@ -1303,9 +1330,10 @@ public static class Textpass {
                 if (Para.PaRetab(cps, buf, @out, tabw, half, indent) > 0) {
                     if (hmode == Lines.LnHyManual()) {
                         Lines.LnIndex(cps, buf, lx, 0);
-                        if (gathered == 2) {
+                        if ((gathered & 3) == 2) {
                             Inlineflow.IbIndex(boxes, t, rows, model, cps, owner, buf, lx);
                         }
+                        Cssbreak.CbIndexWs(cps, controls, boundaries, lx);
                         Lines.LnRefine(cps, buf, precision, lx, painted);
                         count = Para.PaLinesIndentX(cps, buf, lx, avail, @out, indent);
                         Para.PaRetab(cps, buf, @out, tabw, half, indent);
@@ -1316,14 +1344,28 @@ public static class Textpass {
         if (count <= 0) {
             return 0;
         }
-        if ((gathered == 2) && (Inlineflow.IbExpand(boxes, t, rows, model, cps, owner, levels, letters, buf, @out) == 1)) {
+        Lines.LnRenderLines(cps, controls, @out);
+        if (((gathered & 3) == 2) && (Inlineflow.IbExpand(boxes, t, rows, model, cps, owner, levels, letters, buf, @out) == 1)) {
             Lines.LnIndex(cps, buf, painted, 0);
+            if (((gathered & 4) != 0) || (Cssbreak.CbOptional(rows) == 1)) {
+                Cssbreak.CbBuild(boxes, nodes, attrs, text, t, rows, cps, owner, el, controls, boundaries);
+            }
+            Cssbreak.CbIndexWs(cps, controls, boundaries, painted);
+            Lines.LnRenderLines(cps, controls, @out);
         }
         int paintLine = 0;
         while (paintLine < count) {
             int from = Lines.LnLineStart(@out, paintLine);
             int to = Lines.LnLineEnd(@out, paintLine);
-            int width = Lines.LnWidthX(cps, buf, painted, from, to);
+            int paintRoom = avail;
+            int width = 0;
+            if (banded == 1) {
+                paintRoom = Para.PaBandAvail(flts, spots, paintLine, lh, avail);
+            }
+            if (paintLine == 0) {
+                paintRoom -= indent;
+            }
+            width = Lines.LnPaintWidthX(cps, buf, painted, from, to, paintRoom);
             if (paintLine < nome.Port.CellsLen(hflags)) {
                 if (nome.Port.CellsAt(hflags, paintLine) == 1) {
                     width += hyw;

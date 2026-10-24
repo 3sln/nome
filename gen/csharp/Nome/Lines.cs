@@ -49,7 +49,7 @@ public static class Lines {
     public static int LnWidth(nome.Port.Cells text, nome.Port.Cells buf, int start, int end) {
         // What a line from `start` to `end` measures: the shaped advances
         // of the clusters it covers, less what hangs off the end of it.
-        return Shape.ShSliceWidth(buf, start, LnVisibleEnd(text, start, end));
+        return Shape.ShSliceWidth(buf, start, LnVisibleEndX(text, nome.Port.NewCells(), start, end));
     }
     internal static int LnAsciiLetter(int cp) {
         if (cp >= 65) {
@@ -137,13 +137,24 @@ public static class Lines {
         }
         return 1;
     }
+    internal static int LnPaintIndexLength(nome.Port.Cells lx, int n) {
+        if (nome.Port.CellsLen(lx) > 1) {
+            if (nome.Port.CellsAt(lx, nome.Port.CellsLen(lx) - 1) == -1170001) {
+                int total = nome.Port.CellsLen(lx);
+                if ((total == ((n * 4) + 5)) || (total == ((n * 6) + 8))) {
+                    return total;
+                }
+            }
+        }
+        return n + 3;
+    }
     public static int LnRefine(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells precision, nome.Port.Cells lx, nome.Port.Cells painted) {
         nome.Port.CellsDrop(painted, 0);
         if (LnIndexed(text, lx) == 0) {
             return 0;
         }
         int copyAt = 0;
-        while (copyAt < (nome.Port.CellsLen(text) + 3)) {
+        while (copyAt < LnPaintIndexLength(lx, nome.Port.CellsLen(text))) {
             nome.Port.CellsPush(painted, nome.Port.CellsAt(lx, copyAt));
             copyAt += 1;
         }
@@ -173,11 +184,92 @@ public static class Lines {
         }
         return 1;
     }
+    public static int LnCssNoWrap() {
+        return 4;
+    }
+    public static int LnCssMarker() {
+        return -1170001;
+    }
+    public static int LnCssAt(nome.Port.Cells lx, int at, int field) {
+        int total = nome.Port.CellsLen(lx);
+        if (total < 2) {
+            return -1;
+        }
+        if (nome.Port.CellsAt(lx, total - 1) != LnCssMarker()) {
+            return -1;
+        }
+        int n = nome.Port.CellsAt(lx, 0);
+        if ((total != ((n * 4) + 5)) && (total != ((n * 6) + 8))) {
+            return -1;
+        }
+        if ((at >= 0) && (at < n)) {
+            return nome.Port.CellsAt(lx, (total - ((n * 2) + 2)) + ((at * 2) + field));
+        }
+        return -1;
+    }
+    public static int LnCssWraps(nome.Port.Cells lx, int at) {
+        if (LnCssAt(lx, at, 1) >= LnCssNoWrap()) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int LnCssMode(nome.Port.Cells lx, int mode) {
+        int total = nome.Port.CellsLen(lx);
+        if (total > 1) {
+            if (nome.Port.CellsAt(lx, total - 1) == LnCssMarker()) {
+                int n = nome.Port.CellsAt(lx, 0);
+                if ((total == ((n * 4) + 5)) || (total == ((n * 6) + 8))) {
+                    nome.Port.CellsSet(lx, total - 2, mode);
+                }
+            }
+        }
+        return 0;
+    }
+    internal static int LnNormalVisibleEnd(nome.Port.Cells text, int start, int end) {
+        int e = end;
+        int going = 1;
+        while ((e > start) && (going == 1)) {
+            int cp = nome.Port.CellsAt(text, e - 1);
+            if (LnUnmeasured(cp) == 1) {
+                e -= 1;
+            } else if (cp < 5760) {
+                going = 0;
+            } else if (Wspace.WsOtherSeparator(cp) == 1) {
+                e -= 1;
+            } else {
+                going = 0;
+            }
+        }
+        return e;
+    }
+    public static int LnVisibleEndX(nome.Port.Cells text, nome.Port.Cells lx, int start, int end) {
+        if (LnCssAt(lx, start, 0) < 0) {
+            return LnNormalVisibleEnd(text, start, end);
+        }
+        int e = end;
+        int going = 1;
+        while ((e > start) && (going == 1)) {
+            int cp = nome.Port.CellsAt(text, e - 1);
+            int ws = LnCssAt(lx, e - 1, 0);
+            if ((cp == 10) || (cp == 13)) {
+                e -= 1;
+            } else if (((LnUnmeasured(cp) == 1) || (Wspace.WsOtherSeparator(cp) == 1)) && ((ws != Wspace.WsPre()) && (ws != Wspace.WsBreakSpaces()))) {
+                if ((ws == Wspace.WsPreWrap()) && (nome.Port.CellsAt(lx, nome.Port.CellsLen(lx) - 2) == 2)) {
+                    going = 0;
+                } else {
+                    e -= 1;
+                }
+            } else {
+                going = 0;
+            }
+        }
+        return e;
+    }
     public static int LnInlineMarker() {
         return -1169001;
     }
     internal static int LnInlineExtra(nome.Port.Cells lx, int n, int from, int to) {
-        if (nome.Port.CellsLen(lx) == ((n * 4) + 6)) {
+        if (nome.Port.CellsLen(lx) >= ((n * 4) + 6)) {
             if (nome.Port.CellsAt(lx, (n * 2) + 3) == LnInlineMarker()) {
                 return nome.Port.CellsAt(lx, ((n * 2) + 4) + from);
             }
@@ -191,7 +283,7 @@ public static class Lines {
         }
         int n = nome.Port.CellsAt(lx, 0);
         int from = start;
-        int to = LnVisibleEnd(text, start, end);
+        int to = LnVisibleEndX(text, lx, start, end);
         if (from < 0) {
             from = 0;
         }
@@ -202,6 +294,24 @@ public static class Lines {
             return 0;
         }
         return (nome.Port.CellsAt(lx, 2 + to) - nome.Port.CellsAt(lx, 2 + from)) + LnInlineExtra(lx, n, from, to);
+    }
+    public static int LnPaintWidthX(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells lx, int start, int end, int room) {
+        int fit = LnWidthX(text, buf, lx, start, end);
+        if (LnCssAt(lx, start, 0) < 0) {
+            return fit;
+        }
+        if ((end == nome.Port.CellsLen(text)) || ((nome.Port.CellsAt(text, end - 1) == 10) || (nome.Port.CellsAt(text, end - 1) == 13))) {
+            LnCssMode(lx, 2);
+            int full = LnWidthX(text, buf, lx, start, end);
+            LnCssMode(lx, 0);
+            if (full <= room) {
+                return full;
+            }
+            if (room > fit) {
+                return room;
+            }
+        }
+        return fit;
     }
     public static int LnBreakX(nome.Port.Cells text, nome.Port.Cells lx, int tailor, int at) {
         // `lb-break-between-t`, read from the index when it was built
@@ -287,17 +397,22 @@ public static class Lines {
             if (i >= limit) {
                 going = 0;
             } else if (Graphemes.GrBreakBetween(text, i) == 1) {
-                int end = i + 1;
-                if (LnWidthX(text, buf, lx, start, end) <= avail) {
-                    best = end;
-                } else {
-                    if (best < 0) {
+                if ((LnCssAt(lx, i, 0) < 0) || ((LnCssAt(lx, i, 1) < LnCssNoWrap()) && ((LnCssAt(lx, i, 1) > 0) && ((nome.Port.CellsAt(lx, nome.Port.CellsLen(lx) - 2) != 1) || (LnCssAt(lx, i, 1) == LnOwAnywhere()))))) {
+                    int end = i + 1;
+                    if (LnWidthX(text, buf, lx, start, end) <= avail) {
                         best = end;
+                    } else {
+                        if (best < 0) {
+                            best = end;
+                        }
+                        going = 0;
                     }
-                    going = 0;
                 }
             }
             i += 1;
+        }
+        if (best < 0) {
+            return limit;
         }
         return best;
     }
@@ -320,7 +435,7 @@ public static class Lines {
                 best = LnScanLine(text, buf, lx, avail, start, Linebreak.LbTailor(Linebreak.LbTailorStrict(tailor), Linebreak.LbWbNormal(), Linebreak.LbTailorCjk(tailor)));
             }
         }
-        if (overflow != LnOwNormal()) {
+        if ((overflow != LnOwNormal()) || (LnCssAt(lx, start, 0) >= 0)) {
             if (LnWidthX(text, buf, lx, start, best) > avail) {
                 best = LnClusterFit(text, buf, lx, avail, start, best);
             }
@@ -635,7 +750,7 @@ public static class Lines {
                 if (i >= n) {
                     going = 0;
                 } else {
-                    int b = Linebreak.LbBreakBetween(text, i);
+                    int b = LnBreakX(text, lx, 0, i);
                     int end = i + 1;
                     if (b == 1) {
                         if (mode == LnHyNone()) {
@@ -659,7 +774,7 @@ public static class Lines {
                             }
                             going = 0;
                         }
-                    } else if (LnHasPoint(hyps, end) == 1) {
+                    } else if ((LnHasPoint(hyps, end) == 1) && ((LnCssAt(lx, i, 0) < 0) || (LnCssWraps(lx, i) == 1))) {
                         int w = LnWidthX(text, buf, lx, start, end) + hyw;
                         if (w <= room) {
                             best = end;
@@ -671,6 +786,10 @@ public static class Lines {
             }
             if (best < 0) {
                 best = n;
+                besth = 0;
+            }
+            if ((LnCssAt(lx, start, 0) >= 0) && (LnWidthX(text, buf, lx, start, best) > room)) {
+                best = LnClusterFit(text, buf, lx, room, start, best);
                 besth = 0;
             }
             nome.Port.CellsPush(@out, start);
@@ -694,6 +813,12 @@ public static class Lines {
         return LnFitHyphensTi(text, buf, avail, hyps, hyw, mode, @out, 0);
     }
     public static int LnLineCount(nome.Port.Cells @out) {
+        int total = nome.Port.CellsLen(@out);
+        if (total > 1) {
+            if (nome.Port.CellsAt(@out, total - 2) == -1170002) {
+                return nome.Port.CellsAt(@out, total - 1);
+            }
+        }
         return nome.Port.CellsLen(@out) / 3;
     }
     public static int LnLineStart(nome.Port.Cells @out, int i) {
@@ -704,6 +829,76 @@ public static class Lines {
     }
     public static int LnLineWidth(nome.Port.Cells @out, int i) {
         return nome.Port.CellsAt(@out, (i * 3) + 2);
+    }
+    public static int LnVisibleLineEnd(nome.Port.Cells text, nome.Port.Cells @out, int line) {
+        int total = nome.Port.CellsLen(@out);
+        if (total > 1) {
+            if (nome.Port.CellsAt(@out, total - 2) == -1170002) {
+                int count = LnLineCount(@out);
+                return nome.Port.CellsAt(@out, (count * 3) + line);
+            }
+        }
+        return LnVisibleEnd(text, LnLineStart(@out, line), LnLineEnd(@out, line));
+    }
+    public static int LnRenderLines(nome.Port.Cells text, nome.Port.Cells controls, nome.Port.Cells @out) {
+        // Fitting width and visible source end are separate: hanging spaces
+        // are preserved text. Optional ends follow unchanged triples, with
+        // a count/marker footer. Default paragraphs retain their old arena.
+        if (nome.Port.CellsLen(controls) == 0) {
+            int total = nome.Port.CellsLen(@out);
+            if (total > 1) {
+                if (nome.Port.CellsAt(@out, total - 2) == -1170002) {
+                    int oldCount = LnLineCount(@out);
+                    nome.Port.CellsDrop(@out, oldCount * 3);
+                }
+            }
+            return 0;
+        }
+        int count = LnLineCount(@out);
+        nome.Port.Cells ends = nome.Port.NewCells();
+        int line = 0;
+        int changed = 0;
+        nome.Port.CellsDrop(@out, count * 3);
+        while (line < count) {
+            int from = LnLineStart(@out, line);
+            int end = LnLineEnd(@out, line);
+            int to = end;
+            int going = 1;
+            while ((to > from) && (going == 1)) {
+                int cp = nome.Port.CellsAt(text, to - 1);
+                int ws = 0;
+                if (nome.Port.CellsLen(controls) > 0) {
+                    ws = nome.Port.CellsAt(controls, (to - 1) * 3);
+                }
+                if ((cp == 10) || (cp == 13)) {
+                    to -= 1;
+                } else if ((Wspace.WsCollapses(ws) == 1) && ((cp == 32) || (cp == 9))) {
+                    to -= 1;
+                } else {
+                    going = 0;
+                }
+            }
+            if (LnVisibleEnd(text, from, end) == from) {
+                to = from;
+            }
+            if (to != LnVisibleEnd(text, from, end)) {
+                changed = 1;
+            }
+            nome.Port.CellsPush(ends, to);
+            line += 1;
+        }
+        if (changed == 1) {
+            int k = 0;
+            while (k < count) {
+                nome.Port.CellsPush(@out, nome.Port.CellsAt(ends, k));
+                k += 1;
+            }
+        } else {
+            return 0;
+        }
+        nome.Port.CellsPush(@out, -1170002);
+        nome.Port.CellsPush(@out, count);
+        return 1;
     }
     public static int LnStart() {
         return 0;

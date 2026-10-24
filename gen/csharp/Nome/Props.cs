@@ -1592,4 +1592,13 @@ public static class Props {
     public static int PropBorder() {
         return 40;
     }
+    public static int PropWordBreak() {
+        return 500;
+    }
+    public static int PropOverflowWrap() {
+        return 335;
+    }
+    public static int PropLineBreak() {
+        return 264;
+    }
 }

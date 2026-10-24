@@ -1579,7 +1579,8 @@ WELL_KNOWN = ["color", "list-style", "list-style-image",
               "math-style", "math-depth",
               "footnote-display", "footnote-policy", "page",
               "border-image-source", "border-image-slice", "border-image-width",
-              "border-image-outset", "border-image-repeat", "border"]
+              "border-image-outset", "border-image-repeat", "border",
+              "word-break", "overflow-wrap", "line-break"]
 for n in WELL_KNOWN:
     assert n in index, n
 known = "\n".join(

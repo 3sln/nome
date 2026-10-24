@@ -21,6 +21,9 @@ pub fn ws_pre_line() -> i32 {
 pub fn ws_break_spaces() -> i32 {
     return 5;
 }
+pub fn ws_preserve_breaks_nowrap() -> i32 {
+    return 6;
+}
 pub fn ws_collapses(ws: i32) -> i32 {
     // §4.1.1: `if white-space is set to normal, nowrap, or pre-line,
     // white space characters are considered collapsible`.
@@ -28,6 +31,9 @@ pub fn ws_collapses(ws: i32) -> i32 {
         return 1;
     }
     if ws == ws_nowrap() {
+        return 1;
+    }
+    if ws == ws_preserve_breaks_nowrap() {
         return 1;
     }
     if ws == ws_pre_line() {
@@ -43,6 +49,9 @@ pub fn ws_keeps_breaks(ws: i32) -> i32 {
     // PRE-LINE IS IN BOTH LISTS, which is the whole reason there are
     // two questions and not one: its spaces collapse and its breaks
     // do not, and a module with one flag could not hold it.
+    if ws == ws_preserve_breaks_nowrap() {
+        return 1;
+    }
     if ws == ws_pre() {
         return 1;
     }
@@ -61,6 +70,9 @@ pub fn ws_wraps(ws: i32) -> i32 {
     // Whether a soft wrap opportunity may be taken at all -- §3's
     // `nowrap` and `pre` say no. Nothing here uses it; line layout
     // does, and it is the third question the keyword answers.
+    if ws == ws_preserve_breaks_nowrap() {
+        return 0;
+    }
     if ws == ws_nowrap() {
         return 0;
     }
@@ -78,11 +90,41 @@ pub fn ws_break() -> i32 {
 pub fn ws_space() -> i32 {
     return 32;
 }
+pub fn ws_other_separator(cp: i32) -> i32 {
+    // CSS Text3 4.1: Unicode Zs except U+0020 and U+00A0.
+    if cp == 5760 {
+        return 1;
+    }
+    if (cp >= 8192) && (cp <= 8202) {
+        return 1;
+    }
+    if cp == 8239 {
+        return 1;
+    }
+    if cp == 8287 {
+        return 1;
+    }
+    if cp == 12288 {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn ws_normalize(cp: i32) -> i32 {
+    // Text3 4: a character-reference CR survives HTML preprocessing,
+    // and CSS treats it as a space in every mode, including pre.
+    if cp == 13 {
+        return 32;
+    }
+    return cp;
+}
 pub fn ws_spacing(cp: i32) -> i32 {
     // A space or a tab, which are the two characters §4.1.1 calls
     // `collapsible spaces and tabs`. NOT every Unicode space: §4.1.1
     // is about U+0020 and U+0009, and the other space separators are
     // Phase II's business and named separately there.
+    if cp == 13 {
+        return 1;
+    }
     if cp == ws_space() {
         return 1;
     }
@@ -210,7 +252,7 @@ pub(crate) fn ws_answer_run(r#in: &mut crate::port::Cells, i: i32, to: i32, m: i
         // the run is text.
         let mut k: i32 = i;
         while k < to {
-            ws_emit(out, from, crate::port::cells_at(r#in, k), k);
+            ws_emit(out, from, ws_normalize(crate::port::cells_at(r#in, k)), k);
             k += 1;
         }
     } else {

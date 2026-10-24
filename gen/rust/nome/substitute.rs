@@ -589,14 +589,25 @@ pub fn su_fill(style: &mut crate::port::Cells, index: &mut crate::port::Cells, n
         let mut node: i32 = 0;
         let mut count: i32 = 0;
         let border_nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let extra: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let mut sr: i32 = 0;
         while sr < node_count(nodes) {
             crate::port::cells_push(border_nodes, 0);
             sr += 1;
         }
         sr = 0;
+        while sr < ut_extra_count() {
+            crate::port::cells_push(extra, 0);
+            sr += 1;
+        }
+        sr = 0;
         while sr < sv_count(style) {
-            if sv_at(style, sr, vf_prop()) == prop_border_image_source() {
+            let prop: i32 = sv_at(style, sr, vf_prop());
+            let ef: i32 = ut_extra_field(prop);
+            if ef >= 0 {
+                crate::port::cells_set(extra, ef, 1);
+            }
+            if prop == prop_border_image_source() {
                 let owner: i32 = sv_at(style, sr, vf_el());
                 if (owner >= 0) && (owner < node_count(nodes)) {
                     if cw_text_len(cdx, cdb, sv_at(style, sr, vf_sheet()), sv_at(style, sr, vf_decl())) > 0 {
@@ -606,6 +617,16 @@ pub fn su_fill(style: &mut crate::port::Cells, index: &mut crate::port::Cells, n
             }
             sr += 1;
         }
+        let mut scan_extra: i32 = 0;
+        let mut kept_extra: i32 = 0;
+        while scan_extra < ut_extra_count() {
+            if crate::port::cells_at(extra, scan_extra) == 1 {
+                crate::port::cells_set(extra, kept_extra, scan_extra);
+                kept_extra += 1;
+            }
+            scan_extra += 1;
+        }
+        crate::port::cells_drop(extra, kept_extra);
         while node < node_count(nodes) {
             if (node_at(nodes, node, nf_kind()) == nk_element()) && (node_at(nodes, node, nf_ns()) == ns_mathml()) {
                 let mut field: i32 = 0;
@@ -662,6 +683,24 @@ pub fn su_fill(style: &mut crate::port::Cells, index: &mut crate::port::Cells, n
                     count += 1;
                     bs += 1;
                 }
+            }
+            let mut xf: i32 = 0;
+            while xf < crate::port::cells_len(extra) {
+                let slot: i32 = crate::port::cells_at(extra, xf);
+                let xp: i32 = ut_extra_prop(slot);
+                let mut xw: i32 = node;
+                if su_value(style, index, nodes, cnames, ctext, cdt, cdx, cdb, node, xp, 0, v, info) == 1 {
+                    xw = crate::port::cells_at(info, 0);
+                } else {
+                    su_initial_text(xp, v);
+                }
+                crate::port::cells_push(rows, node);
+                crate::port::cells_push(rows, 133 + slot);
+                crate::port::cells_push(rows, su_intern(table, seen, v));
+                crate::port::cells_push(rows, (v).len() as i32);
+                crate::port::cells_push(rows, xw);
+                count += 1;
+                xf += 1;
             }
             node += 1;
         }

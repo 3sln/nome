@@ -1,0 +1,122 @@
+[
+  {
+    "name": "nowrap-opportunities",
+    "path": "kin/cssbreak.kin",
+    "gate": [
+      "engine",
+      "CSS break controls",
+      "-v"
+    ],
+    "exit": 1,
+    "seconds": 177.14394687511958,
+    "compiled_assertion_red": true,
+    "source_sha256": "98a7b1d756c63e52688f1040f86b030627fe16e0b6caaca7cadefa7e41379040",
+    "tail": "    CSS break controls: nowrap\n      want \"[1]\"\n      got  \"[2]\"\n    CSS break controls: pre\n      want \"[2]\"\n      got  \"[4]\"\n    CSS break controls: nowrap beats emergency\n      want \"[1]\"\n      got  \"[3]\"\n    CSS break controls: inline nowrap\n      want \"[2]\"\n      got  \"[3]\"\n    CSS break controls: longhands break-spaces nowrap\n      want \"[1]\"\n      got  \"[2]\"\n    CSS break controls: longhands preserve-breaks nowrap\n      want \"[2]\"\n      got  \"[4]\"\n    CSS break controls: entity CR pre\n      want \"[1]\"\n      got  \"[2]\"\n  engine: 15 of 22 (68.2%)\nexit status 1\nError while executing task: engine\n"
+  },
+  {
+    "name": "preserved-space-width",
+    "path": "kin/lines.kin",
+    "gate": [
+      "unit",
+      "go"
+    ],
+    "exit": 1,
+    "seconds": 56.767997292103246,
+    "compiled_assertion_red": true,
+    "source_sha256": "a81870e0885b2e2b97c80c4a8d7e59247648bb96c80d040802ad5060250bb2d5",
+    "tail": "  FAIL go\n    ok  \tnome/cspacetest\t(cached)\n    === RUN   TestProductionNowrapAndPreIgnoreEmergencyCuts\n    --- PASS: TestProductionNowrapAndPreIgnoreEmergencyCuts (0.00s)\n    === RUN   TestProductionPreservedSpaceMinima\n        assert.go:43: pre-wrap hangs a whole preserved run\n                  want 10\n                  got  30\n        assert.go:43: break-spaces keeps the first space with its preceding letter\n                  want 15\n                  got  10\n    --- FAIL: TestProductionPreservedSpaceMinima (0.00s)\n    === RUN   TestProductionOverflowWrapIntrinsicDistinction\n    --- PASS: TestProductionOverflowWrapIntrinsicDistinction (0.00s)\n    === RUN   TestProductionPreWrapConditionallyHangsAtForcedEnd\n        assert.go:43: only the overflowing part of a final space hangs\n                  want 12\n                  got  15\n    --- FAIL: TestProductionPreWrapConditionallyHangsAtForcedEnd (0.00s)\n    === RUN   TestProductionTailoringReachesKanaAndKeepAll\n    --- PASS: TestProductionTailoringReachesKanaAndKeepAll (0.00s)\n    === RUN   TestCarriageReturnIsASpaceEvenInPre\n    --- PASS: TestCarriageReturnIsASpaceEvenInPre (0.00s)\n    === RUN   TestHangingPreservedTextSurvivesLinePaint\n    --- PASS: TestHangingPreservedTextSurvivesLinePaint (0.00s)\n    === RUN   TestWhitespaceAtInlineBoundariesUsesTheCommonAncestor\n    --- PASS: TestWhitespaceAtInlineBoundariesUsesTheCommonAncestor (0.00s)\n    --\n    === RUN   TestNormalOtherSeparatorsRetainTheirSourceGlyph\n    --- PASS: TestNormalOtherSeparatorsRetainTheirSourceGlyph (0.00s)\n    === RUN   TestPreservedVisibleEndsRebuildAfterFragmentExpansion\n    --- PASS: TestPreservedVisibleEndsRebuildAfterFragmentExpansion (0.00s)\n    FAIL\n    FAIL\tnome/cssbreaktest\t0.250s\n    === RUN   TestCssGradientDirectionIsTheUsedImageLine\n    --- PASS: TestCssGradientDirectionIsTheUsedImageLine (0.00s)\n    === RUN   TestCssGradientCornerIsPerpendicularToOppositeDiagonal\n    --- PASS: TestCssGradientCornerIsPerpendicularToOppositeDiagonal (0.00s)\n    === RUN   TestCssGradientBackwardStopsClampBeforeUnspecifiedDistribution\n    --- PASS: TestCssGradientBackwardStopsClampBeforeUnspecifiedDistribution (0.00s)\n    === RUN   TestCssGradientDoubleStopsPreserveHardTransition\n    --- PASS: TestCssGradientDoubleStopsPreserveHardTransition (0.00s)\n    --\n    === RUN   TestEmptyText\n    --- PASS: TestEmptyText (0.00s)\n    PASS\n    ok  \tnome/wordstest\t(cached)\n    FAIL\nError while executing task: unit\n"
+  },
+  {
+    "name": "break-word-minimum",
+    "path": "kin/lines.kin",
+    "gate": [
+      "unit",
+      "go"
+    ],
+    "exit": 1,
+    "seconds": 47.638353375019506,
+    "compiled_assertion_red": true,
+    "source_sha256": "a81870e0885b2e2b97c80c4a8d7e59247648bb96c80d040802ad5060250bb2d5",
+    "tail": "  FAIL go\n    --- PASS: TestProductionNowrapAndPreIgnoreEmergencyCuts (0.00s)\n    === RUN   TestProductionPreservedSpaceMinima\n    --- PASS: TestProductionPreservedSpaceMinima (0.00s)\n    === RUN   TestProductionOverflowWrapIntrinsicDistinction\n        assert.go:43: break-word cuts are ignored by min-content\n                  want 20\n                  got  10\n    --- FAIL: TestProductionOverflowWrapIntrinsicDistinction (0.00s)\n    === RUN   TestProductionPreWrapConditionallyHangsAtForcedEnd\n    --- PASS: TestProductionPreWrapConditionallyHangsAtForcedEnd (0.00s)\n    === RUN   TestProductionTailoringReachesKanaAndKeepAll\n    --- PASS: TestProductionTailoringReachesKanaAndKeepAll (0.00s)\n    === RUN   TestCarriageReturnIsASpaceEvenInPre\n    --- PASS: TestCarriageReturnIsASpaceEvenInPre (0.00s)\n    === RUN   TestHangingPreservedTextSurvivesLinePaint\n    --- PASS: TestHangingPreservedTextSurvivesLinePaint (0.00s)\n    --\n    === RUN   TestNormalOtherSeparatorsRetainTheirSourceGlyph\n    --- PASS: TestNormalOtherSeparatorsRetainTheirSourceGlyph (0.00s)\n    === RUN   TestPreservedVisibleEndsRebuildAfterFragmentExpansion\n    --- PASS: TestPreservedVisibleEndsRebuildAfterFragmentExpansion (0.00s)\n    FAIL\n    FAIL\tnome/cssbreaktest\t0.173s\n    === RUN   TestCssGradientDirectionIsTheUsedImageLine\n    --- PASS: TestCssGradientDirectionIsTheUsedImageLine (0.00s)\n    === RUN   TestCssGradientCornerIsPerpendicularToOppositeDiagonal\n    --- PASS: TestCssGradientCornerIsPerpendicularToOppositeDiagonal (0.00s)\n    === RUN   TestCssGradientBackwardStopsClampBeforeUnspecifiedDistribution\n    --- PASS: TestCssGradientBackwardStopsClampBeforeUnspecifiedDistribution (0.00s)\n    === RUN   TestCssGradientDoubleStopsPreserveHardTransition\n    --- PASS: TestCssGradientDoubleStopsPreserveHardTransition (0.00s)\n    --\n    === RUN   TestEmptyText\n    --- PASS: TestEmptyText (0.00s)\n    PASS\n    ok  \tnome/wordstest\t(cached)\n    FAIL\nError while executing task: unit\n"
+  },
+  {
+    "name": "boundary-ancestor",
+    "path": "kin/cssbreak.kin",
+    "gate": [
+      "unit",
+      "go"
+    ],
+    "exit": 1,
+    "seconds": 41.93400637502782,
+    "compiled_assertion_red": true,
+    "source_sha256": "98a7b1d756c63e52688f1040f86b030627fe16e0b6caaca7cadefa7e41379040",
+    "tail": "  FAIL go\n    --- PASS: TestHangingPreservedTextSurvivesLinePaint (0.00s)\n    === RUN   TestWhitespaceAtInlineBoundariesUsesTheCommonAncestor\n    --- PASS: TestWhitespaceAtInlineBoundariesUsesTheCommonAncestor (0.00s)\n    === RUN   TestNearestCommonAncestorIsNotAlwaysTheParagraph\n        assert.go:43: siblings use their innermost shared inline\n                  want 1\n                  got  0\n        assert.go:43: an ancestor can itself own the preceding character\n                  want 1\n                  got  0\n    --- FAIL: TestNearestCommonAncestorIsNotAlwaysTheParagraph (0.00s)\n    === RUN   TestNowrappingLonghandPairsRetainTheirCollapsingRules\n    --- PASS: TestNowrappingLonghandPairsRetainTheirCollapsingRules (0.00s)\n    === RUN   TestDefaultGuardRetainsIntermediateNowrapAncestors\n    --- PASS: TestDefaultGuardRetainsIntermediateNowrapAncestors (0.00s)\n    === RUN   TestBreakGuardDistinguishesUnrelatedSparseProperties\n    --- PASS: TestBreakGuardDistinguishesUnrelatedSparseProperties (0.00s)\n    === RUN   TestNormalOtherSeparatorsRetainTheirSourceGlyph\n    --- PASS: TestNormalOtherSeparatorsRetainTheirSourceGlyph (0.00s)\n    === RUN   TestPreservedVisibleEndsRebuildAfterFragmentExpansion\n    --- PASS: TestPreservedVisibleEndsRebuildAfterFragmentExpansion (0.00s)\n    FAIL\n    FAIL\tnome/cssbreaktest\t0.184s\n    === RUN   TestCssGradientDirectionIsTheUsedImageLine\n    --- PASS: TestCssGradientDirectionIsTheUsedImageLine (0.00s)\n    === RUN   TestCssGradientCornerIsPerpendicularToOppositeDiagonal\n    --- PASS: TestCssGradientCornerIsPerpendicularToOppositeDiagonal (0.00s)\n    === RUN   TestCssGradientBackwardStopsClampBeforeUnspecifiedDistribution\n    --- PASS: TestCssGradientBackwardStopsClampBeforeUnspecifiedDistribution (0.00s)\n    === RUN   TestCssGradientDoubleStopsPreserveHardTransition\n    --- PASS: TestCssGradientDoubleStopsPreserveHardTransition (0.00s)\n    --\n    === RUN   TestEmptyText\n    --- PASS: TestEmptyText (0.00s)\n    PASS\n    ok  \tnome/wordstest\t(cached)\n    FAIL\nError while executing task: unit\n"
+  },
+  {
+    "name": "nowrap-hyphenation",
+    "path": "kin/cssbreak.kin",
+    "gate": [
+      "engine",
+      "CSS break controls",
+      "-v"
+    ],
+    "exit": 1,
+    "seconds": 65.64019704191014,
+    "compiled_assertion_red": true,
+    "source_sha256": "98a7b1d756c63e52688f1040f86b030627fe16e0b6caaca7cadefa7e41379040",
+    "tail": "    CSS break controls: nowrap rejects auto hyphens\n      want \"[1]\"\n      got  \"[2]\"\n  engine: 21 of 22 (95.5%)\nexit status 1\nError while executing task: engine\n"
+  },
+  {
+    "name": "default-guard-ancestors",
+    "path": "kin/cssbreak.kin",
+    "gate": [
+      "unit",
+      "go"
+    ],
+    "exit": 1,
+    "seconds": 53.07377962488681,
+    "compiled_assertion_red": true,
+    "source_sha256": "98a7b1d756c63e52688f1040f86b030627fe16e0b6caaca7cadefa7e41379040",
+    "tail": "  FAIL go\n    --- PASS: TestNearestCommonAncestorIsNotAlwaysTheParagraph (0.00s)\n    === RUN   TestNowrappingLonghandPairsRetainTheirCollapsingRules\n    --- PASS: TestNowrappingLonghandPairsRetainTheirCollapsingRules (0.00s)\n    === RUN   TestDefaultGuardRetainsIntermediateNowrapAncestors\n        assert.go:43: normal children retain their non-normal common ancestor\n                  want 1\n                  got  0\n    --- FAIL: TestDefaultGuardRetainsIntermediateNowrapAncestors (0.00s)\n    === RUN   TestBreakGuardDistinguishesUnrelatedSparseProperties\n    --- PASS: TestBreakGuardDistinguishesUnrelatedSparseProperties (0.00s)\n    === RUN   TestNormalOtherSeparatorsRetainTheirSourceGlyph\n    --- PASS: TestNormalOtherSeparatorsRetainTheirSourceGlyph (0.00s)\n    === RUN   TestPreservedVisibleEndsRebuildAfterFragmentExpansion\n    --- PASS: TestPreservedVisibleEndsRebuildAfterFragmentExpansion (0.00s)\n    FAIL\n    FAIL\tnome/cssbreaktest\t0.260s\n    === RUN   TestCssGradientDirectionIsTheUsedImageLine\n    --- PASS: TestCssGradientDirectionIsTheUsedImageLine (0.00s)\n    === RUN   TestCssGradientCornerIsPerpendicularToOppositeDiagonal\n    --- PASS: TestCssGradientCornerIsPerpendicularToOppositeDiagonal (0.00s)\n    === RUN   TestCssGradientBackwardStopsClampBeforeUnspecifiedDistribution\n    --- PASS: TestCssGradientBackwardStopsClampBeforeUnspecifiedDistribution (0.00s)\n    === RUN   TestCssGradientDoubleStopsPreserveHardTransition\n    --- PASS: TestCssGradientDoubleStopsPreserveHardTransition (0.00s)\n    --\n    === RUN   TestEmptyText\n    --- PASS: TestEmptyText (0.00s)\n    PASS\n    ok  \tnome/wordstest\t(cached)\n    FAIL\nError while executing task: unit\n"
+  },
+  {
+    "name": "visible-end-rebuild",
+    "path": "kin/lines.kin",
+    "gate": [
+      "unit",
+      "go"
+    ],
+    "exit": 1,
+    "seconds": 87.04576566698961,
+    "compiled_assertion_red": true,
+    "source_sha256": "a81870e0885b2e2b97c80c4a8d7e59247648bb96c80d040802ad5060250bb2d5",
+    "tail": "  FAIL go\n    --- PASS: TestBreakGuardDistinguishesUnrelatedSparseProperties (0.00s)\n    === RUN   TestNormalOtherSeparatorsRetainTheirSourceGlyph\n    --- PASS: TestNormalOtherSeparatorsRetainTheirSourceGlyph (0.00s)\n    === RUN   TestPreservedVisibleEndsRebuildAfterFragmentExpansion\n        assert.go:43: replaced line boundaries replace the source-end footer\n                  want 1\n                  got  2\n        assert.go:43: a default visible end needs no stale footer\n                  want 3\n                  got  6\n    --- FAIL: TestPreservedVisibleEndsRebuildAfterFragmentExpansion (0.00s)\n    FAIL\n    FAIL\tnome/cssbreaktest\t0.245s\n    === RUN   TestCssGradientDirectionIsTheUsedImageLine\n    --- PASS: TestCssGradientDirectionIsTheUsedImageLine (0.00s)\n    === RUN   TestCssGradientCornerIsPerpendicularToOppositeDiagonal\n    --- PASS: TestCssGradientCornerIsPerpendicularToOppositeDiagonal (0.00s)\n    === RUN   TestCssGradientBackwardStopsClampBeforeUnspecifiedDistribution\n    --- PASS: TestCssGradientBackwardStopsClampBeforeUnspecifiedDistribution (0.00s)\n    === RUN   TestCssGradientDoubleStopsPreserveHardTransition\n    --- PASS: TestCssGradientDoubleStopsPreserveHardTransition (0.00s)\n    --\n    === RUN   TestEmptyText\n    --- PASS: TestEmptyText (0.00s)\n    PASS\n    ok  \tnome/wordstest\t(cached)\n    FAIL\nError while executing task: unit\n"
+  },
+  {
+    "name": "other-separator-source",
+    "path": "kin/lines.kin",
+    "gate": [
+      "unit",
+      "go"
+    ],
+    "exit": 1,
+    "seconds": 50.882733792066574,
+    "compiled_assertion_red": true,
+    "source_sha256": "a81870e0885b2e2b97c80c4a8d7e59247648bb96c80d040802ad5060250bb2d5",
+    "tail": "  FAIL go\n    --- PASS: TestDefaultGuardRetainsIntermediateNowrapAncestors (0.00s)\n    === RUN   TestBreakGuardDistinguishesUnrelatedSparseProperties\n    --- PASS: TestBreakGuardDistinguishesUnrelatedSparseProperties (0.00s)\n    === RUN   TestNormalOtherSeparatorsRetainTheirSourceGlyph\n        assert.go:43: an active normal control stream also preserves other spaces\n                  want 2\n                  got  1\n    --- FAIL: TestNormalOtherSeparatorsRetainTheirSourceGlyph (0.00s)\n    === RUN   TestPreservedVisibleEndsRebuildAfterFragmentExpansion\n    --- PASS: TestPreservedVisibleEndsRebuildAfterFragmentExpansion (0.00s)\n    FAIL\n    FAIL\tnome/cssbreaktest\t0.195s\n    === RUN   TestCssGradientDirectionIsTheUsedImageLine\n    --- PASS: TestCssGradientDirectionIsTheUsedImageLine (0.00s)\n    === RUN   TestCssGradientCornerIsPerpendicularToOppositeDiagonal\n    --- PASS: TestCssGradientCornerIsPerpendicularToOppositeDiagonal (0.00s)\n    === RUN   TestCssGradientBackwardStopsClampBeforeUnspecifiedDistribution\n    --- PASS: TestCssGradientBackwardStopsClampBeforeUnspecifiedDistribution (0.00s)\n    === RUN   TestCssGradientDoubleStopsPreserveHardTransition\n    --- PASS: TestCssGradientDoubleStopsPreserveHardTransition (0.00s)\n    --\n    === RUN   TestEmptyText\n    --- PASS: TestEmptyText (0.00s)\n    PASS\n    ok  \tnome/wordstest\t(cached)\n    FAIL\nError while executing task: unit\n"
+  },
+  {
+    "name": "tailoring-handoff",
+    "path": "kin/cssbreak.kin",
+    "gate": [
+      "engine",
+      "CSS break CJK",
+      "-v"
+    ],
+    "exit": 1,
+    "seconds": 62.63877791608684,
+    "compiled_assertion_red": true,
+    "source_sha256": "98a7b1d756c63e52688f1040f86b030627fe16e0b6caaca7cadefa7e41379040",
+    "tail": "    CSS break CJK: keep-all\n      want \"[1]\"\n      got  \"[2]\"\n    CSS break CJK: loose\n      want \"[2]\"\n      got  \"[1]\"\n  engine: 7 of 9 (77.8%)\nexit status 1\nError while executing task: engine\n"
+  }
+]

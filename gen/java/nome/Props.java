@@ -2222,4 +2222,13 @@ public final class Props {
     public static int propBorder() {
         return 40;
     }
+    public static int propWordBreak() {
+        return 500;
+    }
+    public static int propOverflowWrap() {
+        return 335;
+    }
+    public static int propLineBreak() {
+        return 264;
+    }
 }

@@ -210,7 +210,7 @@ public final class Inlineflow {
         while (line < Lines.lnLineCount(out)) {
             int from = Lines.lnLineStart(out, line);
             int to = Lines.lnLineEnd(out, line);
-            int end = Lines.lnVisibleEnd(cps, from, to);
+            int end = Lines.lnVisibleLineEnd(cps, out, line);
             int start = nome.Port.cellsLen(nc);
             int r = 0;
             int level = 0;

@@ -6,6 +6,7 @@ use crate::nome::bidi::*;
 use crate::nome::blocklayout::*;
 use crate::nome::boxtree::*;
 use crate::nome::casemap::*;
+use crate::nome::cssbreak::*;
 use crate::nome::display::*;
 use crate::nome::displaylist::*;
 use crate::nome::dlbuild::*;
@@ -345,17 +346,29 @@ pub fn tp_para_text(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     let modes: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut i: i32 = 0;
     let mut last: i32 = -1;
+    let paragraph_mode: i32 = ut_white_space(t, rows, el);
     let mut mode: i32 = 0;
     let mut marked: i32 = 0;
+    let mut controlled: i32 = 0;
+    if paragraph_mode != 0 {
+        controlled = 1;
+    }
     pa_gather_inline(boxes, kids, facts, model, nodes, text, b, raw, rawown);
     while i < crate::port::cells_len(rawown) {
         let r#box: i32 = crate::port::cells_at(rawown, i);
         if r#box != last {
             let oe: i32 = pa_owner_el(boxes, nodes, r#box);
             last = r#box;
-            mode = ut_white_space(t, rows, el);
-            if oe >= 0 {
+            mode = paragraph_mode;
+            if (oe >= 0) && (oe != el) {
                 mode = ut_white_space(t, rows, oe);
+                if controlled == 0 {
+                    let guard_parent: i32 = node_at(nodes, oe, nf_parent());
+                    controlled = cb_chain_needed(t, rows, nodes, guard_parent, el);
+                }
+            }
+            if mode != 0 {
+                controlled = 1;
             }
         }
         if pa_private_edge(boxes, nodes, crate::port::cells_at(rawown, i), crate::port::cells_at(raw, i)) == 1 {
@@ -392,7 +405,7 @@ pub fn tp_para_text(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     crate::port::cells_drop(cps, 0);
     crate::port::cells_drop(owner, 0);
     cm_transform(tts, raw, rawown, cps, owner);
-    return 1 + marked;
+    return (1 + marked) + (controlled * 4);
 }
 pub fn tp_below_rtl() -> i32 {
     // U+0590, the first code point a right-to-left, Arabic-number or
@@ -682,7 +695,15 @@ pub fn tp_para_shape(faces: &[&[u8]], memo: &mut crate::port::Cells, cps: &mut c
     let nowc: &mut crate::port::Cells = &mut crate::port::Cells::new();
     return tp_para_shape_x(faces, memo, cps, levels, scripts, chface, csizes, psize, buf, none, nowc);
 }
-pub fn tp_para_intrinsic(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, cps: &mut crate::port::Cells, buf: &mut crate::port::Cells, lx: &mut crate::port::Cells, owner: &mut crate::port::Cells, b: i32) -> i32 {
+pub(crate) fn tp_intrinsic_min(cps: &mut crate::port::Cells, buf: &mut crate::port::Cells, mut lx: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    ln_css_mode(lx, 1);
+    return in_para_min_x(cps, buf, lx, out);
+}
+pub(crate) fn tp_intrinsic_max(cps: &mut crate::port::Cells, buf: &mut crate::port::Cells, mut lx: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    ln_css_mode(lx, 2);
+    return in_para_max_x(cps, buf, lx, out);
+}
+pub fn tp_para_intrinsic(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, cps: &mut crate::port::Cells, buf: &mut crate::port::Cells, mut lx: &mut crate::port::Cells, owner: &mut crate::port::Cells, b: i32) -> i32 {
     // THE PARAGRAPH'S MIN- AND MAX-CONTENT WIDTHS (D938), the breaker
     // with no room and with no limit -- and its INLINE FLOATS (P3.13),
     // whose placeholders measured nothing: the paragraph is at least
@@ -690,11 +711,12 @@ pub fn tp_para_intrinsic(boxes: &mut crate::port::Cells, kids: &mut crate::port:
     // with every float beside it.
     let imeas: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let at: i32 = b * in_stride();
-    let lo: i32 = in_para_min_x(cps, buf, lx, imeas);
-    let hi: i32 = in_para_max_x(cps, buf, lx, imeas);
+    let lo: i32 = tp_intrinsic_min(cps, buf, lx, imeas);
+    let hi: i32 = tp_intrinsic_max(cps, buf, lx, imeas);
     let mut pmin: i32 = lo;
     let mut pmax: i32 = hi;
     let mut i: i32 = 0;
+    ln_css_mode(lx, 0);
     crate::port::cells_set(intr, at + in_min(), lo);
     crate::port::cells_set(intr, at + in_max(), hi);
     while i < crate::port::cells_len(cps) {
@@ -812,7 +834,7 @@ pub fn tp_line_slices(buf: &mut crate::port::Cells, text: &mut crate::port::Cell
         crate::port::cells_push(sfirst, -1);
         crate::port::cells_push(slast, -1);
         let from: i32 = ln_line_start(out, i);
-        let to: i32 = ln_visible_end(text, from, ln_line_end(out, i));
+        let to: i32 = ln_visible_line_end(text, out, i);
         let mut k: i32 = from;
         if from < 0 {
             return 0;
@@ -1209,7 +1231,7 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
         ob += 1;
     }
     pa_object_widths(cps, buf, owner, owidths);
-    if gathered == 2 {
+    if (gathered & 3) == 2 {
         pa_edge_widths(cps, boxes, nodes, model, owner, buf);
     }
     pa_float_objects(cps, buf, owner, facts, model);
@@ -1251,6 +1273,8 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let lx: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let painted: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let controls: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let boundaries: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let avail: i32 = crate::port::cells_at(widths, b);
     let flts: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let frtl: i32 = ut_rtl(t, rows, el);
@@ -1280,9 +1304,13 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
         crate::port::cells_drop(precision, 0);
     }
     ln_index(cps, buf, lx, 0);
-    if gathered == 2 {
+    if (gathered & 3) == 2 {
         ib_index(boxes, t, rows, model, cps, owner, buf, lx);
     }
+    if ((gathered & 4) != 0) || (cb_optional(rows) == 1) {
+        cb_build(boxes, nodes, attrs, text, t, rows, cps, owner, el, controls, boundaries);
+    }
+    cb_index_ws(cps, controls, boundaries, lx);
     tp_para_intrinsic(boxes, kids, facts, model, intr, cps, buf, lx, owner, b);
     ln_refine(cps, buf, precision, lx, painted);
     let mut count: i32 = 0;
@@ -1335,9 +1363,10 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
             if pa_retab(cps, buf, out, tabw, half, indent) > 0 {
                 if hmode == ln_hy_manual() {
                     ln_index(cps, buf, lx, 0);
-                    if gathered == 2 {
+                    if (gathered & 3) == 2 {
                         ib_index(boxes, t, rows, model, cps, owner, buf, lx);
                     }
+                    cb_index_ws(cps, controls, boundaries, lx);
                     ln_refine(cps, buf, precision, lx, painted);
                     count = pa_lines_indent_x(cps, buf, lx, avail, out, indent);
                     pa_retab(cps, buf, out, tabw, half, indent);
@@ -1348,14 +1377,28 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     if count <= 0 {
         return 0;
     }
-    if (gathered == 2) && (ib_expand(boxes, t, rows, model, cps, owner, levels, letters, buf, out) == 1) {
+    ln_render_lines(cps, controls, out);
+    if ((gathered & 3) == 2) && (ib_expand(boxes, t, rows, model, cps, owner, levels, letters, buf, out) == 1) {
         ln_index(cps, buf, painted, 0);
+        if ((gathered & 4) != 0) || (cb_optional(rows) == 1) {
+            cb_build(boxes, nodes, attrs, text, t, rows, cps, owner, el, controls, boundaries);
+        }
+        cb_index_ws(cps, controls, boundaries, painted);
+        ln_render_lines(cps, controls, out);
     }
     let mut paint_line: i32 = 0;
     while paint_line < count {
         let from: i32 = ln_line_start(out, paint_line);
         let to: i32 = ln_line_end(out, paint_line);
-        let mut width: i32 = ln_width_x(cps, buf, painted, from, to);
+        let mut paint_room: i32 = avail;
+        let mut width: i32 = 0;
+        if banded == 1 {
+            paint_room = pa_band_avail(flts, spots, paint_line, lh, avail);
+        }
+        if paint_line == 0 {
+            paint_room -= indent;
+        }
+        width = ln_paint_width_x(cps, buf, painted, from, to, paint_room);
         if paint_line < crate::port::cells_len(hflags) {
             if crate::port::cells_at(hflags, paint_line) == 1 {
                 width += hyw;

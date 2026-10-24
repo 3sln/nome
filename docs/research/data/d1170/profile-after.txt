@@ -1,0 +1,161 @@
+File: profile-after-bin
+Type: cpu
+Time: Oct 23, 2026 at 10:13pm (CST)
+Duration: 13.42s, Total samples = 13.97s (104.07%)
+Showing nodes accounting for 12.75s, 91.27% of 13.97s total
+Dropped 362 nodes (cum <= 0.07s)
+      flat  flat%   sum%        cum   cum%
+     5.99s 42.88% 42.88%      5.99s 42.88%  runtime.madvise
+     1.94s 13.89% 56.76%      1.94s 13.89%  runtime.kevent
+     0.76s  5.44% 62.20%      0.76s  5.44%  syscall.syscall
+     0.75s  5.37% 67.57%      0.75s  5.37%  runtime.pthread_cond_wait
+     0.62s  4.44% 72.01%      0.62s  4.44%  runtime.pthread_kill
+     0.49s  3.51% 75.52%      0.49s  3.51%  runtime.pthread_cond_signal
+     0.47s  3.36% 78.88%      0.47s  3.36%  runtime.usleep
+     0.29s  2.08% 80.96%      0.31s  2.22%  nome/port.CellsAt (inline)
+     0.27s  1.93% 82.89%      0.27s  1.93%  runtime.pthread_cond_timedwait_relative_np
+     0.21s  1.50% 84.40%      0.53s  3.79%  nome/port.CellsPush (inline)
+     0.16s  1.15% 85.54%      0.16s  1.15%  runtime.asyncPreempt
+     0.13s  0.93% 86.47%      0.13s  0.93%  runtime.memmove
+     0.13s  0.93% 87.40%      0.17s  1.22%  runtime.scanobject
+     0.11s  0.79% 88.19%      0.12s  0.86%  nome/pdffont.PfTagOf (inline)
+     0.05s  0.36% 88.55%      0.08s  0.57%  nome/selectors.opWidth
+     0.04s  0.29% 88.83%      0.14s  1.00%  nome/deflate.dzFind
+     0.04s  0.29% 89.12%      0.09s  0.64%  nome/deflate.dzSame (inline)
+     0.03s  0.21% 89.33%      0.07s   0.5%  nome/deflate.dzFixed
+     0.03s  0.21% 89.55%      0.25s  1.79%  runtime.growslice
+     0.03s  0.21% 89.76%      0.45s  3.22%  runtime.lock2
+     0.03s  0.21% 89.98%      0.12s  0.86%  runtime.mallocgc
+     0.02s  0.14% 90.12%      0.07s   0.5%  nome/kwtable.KwIndex
+     0.02s  0.14% 90.26%      0.07s   0.5%  nome/selectors.ScanCompounds
+     0.02s  0.14% 90.41%      0.17s  1.22%  nome/substitute.SuFill
+     0.02s  0.14% 90.55%      0.12s  0.86%  nome/values.MatchNode
+     0.02s  0.14% 90.69%      0.08s  0.57%  nome/values.oneStep
+     0.01s 0.072% 90.77%      0.30s  2.15%  nome/cascadeloop.cwSheetMatch
+     0.01s 0.072% 90.84%      0.18s  1.29%  nome/deflate.dzTokens
+     0.01s 0.072% 90.91%      0.19s  1.36%  nome/selectors.MatchCompound
+     0.01s 0.072% 90.98%      0.11s  0.79%  nome/selectors.MatchList
+     0.01s 0.072% 91.05%      0.16s  1.15%  nome/selectors.simpleMatches
+     0.01s 0.072% 91.12%      0.11s  0.79%  nome/values.CheckValue
+     0.01s 0.072% 91.20%      0.12s  0.86%  nome/values.matchAlt
+     0.01s 0.072% 91.27%      5.72s 40.94%  runtime.(*mheap).allocSpan
+         0     0% 91.27%      2.98s 21.33%  main.main
+         0     0% 91.27%      0.53s  3.79%  main.main.func2
+         0     0% 91.27%      0.24s  1.72%  nome/cascade.CcSelSpec
+         0     0% 91.27%      0.36s  2.58%  nome/cascadeloop.CwSheet
+         0     0% 91.27%      0.28s  2.00%  nome/deflate.DzDeflate
+         0     0% 91.27%      0.28s  2.00%  nome/deflate.DzZlib
+         0     0% 91.27%      0.72s  5.15%  nome/emitfile.EfEmit
+         0     0% 91.27%      0.65s  4.65%  nome/emitfile.EfFile
+         0     0% 91.27%      0.12s  0.86%  nome/emitloop.EpFontInputs
+         0     0% 91.27%      0.07s   0.5%  nome/emitloop.EpPages
+         0     0% 91.27%      0.09s  0.64%  nome/emitloop.EpTablePaintInputs
+         0     0% 91.27%      0.08s  0.57%  nome/emitloop.EpTaggedPaintInputs
+         0     0% 91.27%      0.09s  0.64%  nome/fontsubset.SbSubset
+         0     0% 91.27%      0.07s   0.5%  nome/layoutfill.LoLayoutFacts
+         0     0% 91.27%      0.07s   0.5%  nome/layoutfill.loFactsRow
+         0     0% 91.27%      0.17s  1.22%  nome/nome.(*Document).BoxTree
+         0     0% 91.27%      0.17s  1.22%  nome/nome.(*Document).Display
+         0     0% 91.27%      0.14s  1.00%  nome/nome.(*Document).Generated
+         0     0% 91.27%      0.08s  0.57%  nome/nome.(*Document).LayoutFacts
+         0     0% 91.27%      0.61s  4.37%  nome/nome.(*Document).Resolve
+         0     0% 91.27%      0.26s  1.86%  nome/nome.(*Document).addSheet
+         0     0% 91.27%      0.26s  1.86%  nome/nome.(*Document).buildSheet
+         0     0% 91.27%      0.18s  1.29%  nome/nome.(*Document).used
+         0     0% 91.27%      0.84s  6.01%  nome/nome.(*Engine).Emit
+         0     0% 91.27%      0.67s  4.80%  nome/nome.(*Engine).Expand
+         0     0% 91.27%      0.63s  4.51%  nome/nome.(*Engine).Project
+         0     0% 91.27%      0.39s  2.79%  nome/nome.(*Engine).cascade
+         0     0% 91.27%      0.11s  0.79%  nome/nome.(*Projection).paintInputs
+         0     0% 91.27%      0.10s  0.72%  nome/pdfdl.PdDocumentBody
+         0     0% 91.27%      0.43s  3.08%  nome/pdfdl.PdFont
+         0     0% 91.27%      0.33s  2.36%  nome/pdfdl.pdEmbed
+         0     0% 91.27%      0.10s  0.72%  nome/pdfdl.pdPagesOf
+         0     0% 91.27%      0.10s  0.72%  nome/pdfdl.pdProfileBody
+         0     0% 91.27%      0.13s  0.93%  nome/pdffont.PfEmbed
+         0     0% 91.27%      0.12s  0.86%  nome/pdffont.pfBaseName
+         0     0% 91.27%      0.38s  2.72%  nome/projloop.PjProject
+         0     0% 91.27%      0.26s  1.86%  nome/resolvesheet.RbBuild
+         0     0% 91.27%      0.53s  3.79%  nome/resources.(*Resources).Get
+         0     0% 91.27%      0.08s  0.57%  nome/selectors.MatchComplexAs
+         0     0% 91.27%      0.24s  1.72%  nome/selectors.SelMemberSpec
+         0     0% 91.27%      0.20s  1.43%  nome/selectors.matchFrom
+         0     0% 91.27%      0.11s  0.79%  nome/selectors.subMatches
+         0     0% 91.27%      0.12s  0.86%  nome/shape.ShShapeLogicalX
+         0     0% 91.27%      0.12s  0.86%  nome/shape.ShShapeX
+         0     0% 91.27%      0.12s  0.86%  nome/shape.shShapeNative
+         0     0% 91.27%      0.08s  0.57%  nome/sheet.Build
+         0     0% 91.27%      0.08s  0.57%  nome/sheet.runJobs
+         0     0% 91.27%      0.08s  0.57%  nome/sheet.walk
+         0     0% 91.27%      0.07s   0.5%  nome/styleshare.SyFill
+         0     0% 91.27%      0.13s  0.93%  nome/textpass.TpParaShapeConfig
+         0     0% 91.27%      0.13s  0.93%  nome/textpass.TpParaShapePrecise (inline)
+         0     0% 91.27%      0.25s  1.79%  nome/textpass.TpParagraph
+         0     0% 91.27%      0.30s  2.15%  nome/textpass.TpTextPassInc
+         0     0% 91.27%      0.25s  1.79%  nome/textpass.tpParagraphKept
+         0     0% 91.27%      0.11s  0.79%  nome/values.CheckSheet
+         0     0% 91.27%      0.11s  0.79%  nome/values.declKeeps
+         0     0% 91.27%      0.10s  0.72%  nome/values.runEntry
+         0     0% 91.27%      0.13s  0.93%  nome/wordcache.WcShapeAppendX
+         0     0% 91.27%      0.70s  5.01%  os.Open (inline)
+         0     0% 91.27%      0.70s  5.01%  os.OpenFile
+         0     0% 91.27%      0.76s  5.44%  os.ReadFile
+         0     0% 91.27%      0.70s  5.01%  os.open (inline)
+         0     0% 91.27%      0.70s  5.01%  os.openFileNolog
+         0     0% 91.27%      0.44s  3.15%  runtime.(*gcControllerState).enlistWorker
+         0     0% 91.27%      0.44s  3.15%  runtime.(*gcWork).balance
+         0     0% 91.27%      5.71s 40.87%  runtime.(*mheap).alloc.func1
+         0     0% 91.27%      0.33s  2.36%  runtime.(*pageAlloc).scavenge.func1
+         0     0% 91.27%      0.33s  2.36%  runtime.(*pageAlloc).scavengeOne
+         0     0% 91.27%      0.09s  0.64%  runtime.bgsweep
+         0     0% 91.27%      1.05s  7.52%  runtime.findRunnable
+         0     0% 91.27%      0.37s  2.65%  runtime.forEachP
+         0     0% 91.27%      0.17s  1.22%  runtime.gcAssistAlloc.func1
+         0     0% 91.27%      0.17s  1.22%  runtime.gcAssistAlloc1
+         0     0% 91.27%      0.29s  2.08%  runtime.gcBgMarkWorker
+         0     0% 91.27%      0.64s  4.58%  runtime.gcBgMarkWorker.func2
+         0     0% 91.27%      0.63s  4.51%  runtime.gcDrain
+         0     0% 91.27%      0.15s  1.07%  runtime.gcDrainN
+         0     0% 91.27%      0.26s  1.86%  runtime.gcMarkDone.func1
+         0     0% 91.27%      0.13s  0.93%  runtime.gcMarkTermination.func3
+         0     0% 91.27%      0.11s  0.79%  runtime.gcMarkTermination.func4
+         0     0% 91.27%      1.91s 13.67%  runtime.gcStart.func3
+         0     0% 91.27%      0.07s   0.5%  runtime.gcstopm
+         0     0% 91.27%      0.57s  4.08%  runtime.gopreempt_m
+         0     0% 91.27%      0.57s  4.08%  runtime.goschedImpl
+         0     0% 91.27%      0.45s  3.22%  runtime.lock (partial-inline)
+         0     0% 91.27%      0.45s  3.22%  runtime.lockWithRank (inline)
+         0     0% 91.27%      0.75s  5.37%  runtime.mPark (inline)
+         0     0% 91.27%      2.98s 21.33%  runtime.main
+         0     0% 91.27%      0.15s  1.07%  runtime.markroot
+         0     0% 91.27%      0.13s  0.93%  runtime.markroot.func1
+         0     0% 91.27%      1.04s  7.44%  runtime.mcall
+         0     0% 91.27%      0.54s  3.87%  runtime.morestack
+         0     0% 91.27%      1.94s 13.89%  runtime.netpoll
+         0     0% 91.27%      0.54s  3.87%  runtime.newstack
+         0     0% 91.27%      0.75s  5.37%  runtime.notesleep
+         0     0% 91.27%      0.27s  1.93%  runtime.notetsleep
+         0     0% 91.27%      0.27s  1.93%  runtime.notetsleep_internal
+         0     0% 91.27%      0.50s  3.58%  runtime.notewakeup
+         0     0% 91.27%      0.43s  3.08%  runtime.osyield (inline)
+         0     0% 91.27%      0.97s  6.94%  runtime.park_m
+         0     0% 91.27%      0.62s  4.44%  runtime.preemptM
+         0     0% 91.27%      0.14s  1.00%  runtime.preemptall
+         0     0% 91.27%      0.57s  4.08%  runtime.preemptone
+         0     0% 91.27%      0.23s  1.65%  runtime.resetspinning
+         0     0% 91.27%      0.17s  1.22%  runtime.runSafePointFn
+         0     0% 91.27%      0.08s  0.57%  runtime.scanstack
+         0     0% 91.27%      1.30s  9.31%  runtime.schedule
+         0     0% 91.27%      1.02s  7.30%  runtime.semasleep
+         0     0% 91.27%      0.51s  3.65%  runtime.semawakeup
+         0     0% 91.27%      0.62s  4.44%  runtime.signalM (inline)
+         0     0% 91.27%      2.04s 14.60%  runtime.startTheWorldWithSema
+         0     0% 91.27%      0.36s  2.58%  runtime.startm
+         0     0% 91.27%      0.76s  5.44%  runtime.stopm
+         0     0% 91.27%      0.33s  2.36%  runtime.sysUnused (inline)
+         0     0% 91.27%      0.33s  2.36%  runtime.sysUnusedOS (inline)
+         0     0% 91.27%      5.66s 40.52%  runtime.sysUsed (inline)
+         0     0% 91.27%      5.66s 40.52%  runtime.sysUsedOS (inline)
+         0     0% 91.27%      9.36s 67.00%  runtime.systemstack
+         0     0% 91.27%      0.36s  2.58%  runtime.wakep
+         0     0% 91.27%      0.70s  5.01%  syscall.Open

@@ -83,7 +83,11 @@
          [table-word "collapse" "separate" "fixed" "hide" "colspan" "rowspan" "span" "scope" "row" "col" "rowgroup" "colgroup"]
          [footnote-word "auto" "line" "block" "inline" "compact"]
          [footnote-atomic "inline-block" "inline-table" "inline-flex" "inline-grid"]
-         [border-image-word "stretch" "repeat" "round" "space" "auto" "fill"]]
+         [border-image-word "stretch" "repeat" "round" "space" "auto" "fill"]
+         [word-break "normal" "keep-all" "break-all" "break-word"]
+         [overflow-wrap "normal" "break-word" "anywhere"]
+         [line-break "auto" "loose" "normal" "strict" "anywhere"]
+         [cjk "ja" "zh"]]
   :accessors {^I32 kw-words-at [^I32 rt ^I32 i]})
 
 (defn ^:pub ^I32 kwt-white-space-collapse [] (return 0))
@@ -291,3 +295,9 @@
 (defn ^:pub ^I32 kwt-footnote-atomic [] (return 46))
 
 (defn ^:pub ^I32 kwt-border-image-word [] (return 47))
+
+(defn ^:pub ^I32 kwt-word-break [] (return 48))
+(defn ^:pub ^I32 kwt-overflow-wrap [] (return 49))
+(defn ^:pub ^I32 kwt-line-break [] (return 50))
+
+(defn ^:pub ^I32 kwt-cjk [] (return 51))

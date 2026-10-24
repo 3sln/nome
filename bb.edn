@@ -187,6 +187,8 @@
   svgprofile {:doc "SVG Figure ownership, shared Forms and PDF/A transparency in four hosts."
               :task (apply shell "kin/scripts/svgprofile" *command-line-args*)}
 
+  cssbreak-proof {:doc "CSS Text3 controls: four-host PDFs and Chrome printed word geometry."
+                  :task (apply shell "kin/scripts/cssbreak-proof" *command-line-args*)}
   inlinebox {:doc "Ordinary inline boxes: four-host vector PDFs and Chrome printed geometry."
              :task (apply shell "kin/scripts/inlinebox" *command-line-args*)}
 

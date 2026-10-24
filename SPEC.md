@@ -807,6 +807,24 @@ This stage owns:
   This also applies to generated page-margin text after a `font` shorthand
   resets its line height. No usable face metrics still means no measured text.
 
+  **CSS Text controls are per inline (D1170).** Kin reads inherited
+  `white-space`, `word-break`, `line-break` and `overflow-wrap` from computed
+  arenas. The production index suppresses all soft/emergency cuts in `pre`
+  and `nowrap`; forced breaks remain. Preserved pre-wrap runs hang, while
+  break-spaces offers a break after every preserved space/tab/other separator
+  and includes their advances. Character-reference CR becomes U+0020.
+  `overflow-wrap:anywhere` affects min-content; `break-word` does not. The
+  deprecated word-break alias forces normal/anywhere. Language tags select
+  Chinese/Japanese tailoring. Production keep-all retains its prohibitions;
+  the specification's optional emergency relaxation is not used. Float bands,
+  tabs and hyphenation consume the same index. Character-boundary whitespace
+  comes from the nearest common ancestor; disappearing break characters use
+  their own box. Mixed-boundary break-property selection is undefined in Text3
+  and uses the leading character's values. Parsed nowrap longhand pairs also
+  preserve their specified collapse and newline behavior. Hanging text's visible source
+  end is separate from fitting width; pre-wrap forced-end spaces conditionally
+  hang, including partial advances. Native hosts gain no policy.
+
   **Shaping is per PARAGRAPH, not per line.** A line breaker that reshaped
   each candidate line would shape the same text once per break it tried, which
   is the single most expensive thing a text engine can do; and it would be

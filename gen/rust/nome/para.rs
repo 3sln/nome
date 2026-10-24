@@ -459,9 +459,15 @@ pub fn pa_ws_mode(collapse: i32, wrap: i32) -> i32 {
     // `wrap` is 0 `wrap`, 1 `nowrap`. The shorthand's own keywords are
     // these pairs -- `pre` is `preserve nowrap`.
     if collapse == 3 {
+        if wrap == 1 {
+            return ws_pre();
+        }
         return ws_break_spaces();
     }
     if collapse == 2 {
+        if wrap == 1 {
+            return ws_preserve_breaks_nowrap();
+        }
         return ws_pre_line();
     }
     if collapse == 1 {
@@ -779,7 +785,7 @@ pub fn pa_trim_spacing(text: &mut crate::port::Cells, mut buf: &mut crate::port:
     let mut li: i32 = 0;
     while li < nlines {
         let from: i32 = ln_line_start(out, li);
-        let to: i32 = ln_visible_end(text, from, ln_line_end(out, li));
+        let to: i32 = ln_visible_line_end(text, out, li);
         let last: i32 = sh_slice_last(buf, from, to);
         if last > 0 {
             let g: i32 = last - 1;
@@ -1565,7 +1571,7 @@ pub fn pa_visual_glyphs(buf: &mut crate::port::Cells, text: &mut crate::port::Ce
     crate::port::cells_drop(vis, 0);
     crate::port::cells_drop(glevels, 0);
     let from: i32 = ln_line_start(out, line);
-    let to: i32 = ln_visible_end(text, from, ln_line_end(out, line));
+    let to: i32 = ln_visible_line_end(text, out, line);
     let first: i32 = sh_slice_first(buf, from, to);
     let last: i32 = sh_slice_last(buf, from, to);
     let mut g: i32 = 0;
@@ -1749,7 +1755,7 @@ pub fn pa_run_of(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, ou
     // be passed, because Rust lends every arena mutably and refuses one
     // arena twice in a call -- and library kin allocates no other.
     let from: i32 = ln_line_start(out, line);
-    let to: i32 = ln_visible_end(text, from, ln_line_end(out, line));
+    let to: i32 = ln_visible_line_end(text, out, line);
     let width: i32 = ln_line_width(out, line);
     return pa_run_walk(text, buf, owner, who, from, to, width, x0, y0, stretch, out, 0, run);
 }
@@ -1757,7 +1763,7 @@ pub fn pa_run_of_v(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, 
     // One line's glyphs drawn in VISUAL order: `vis` is
     // `pa-visual-glyphs`' answer for the same line.
     let from: i32 = ln_line_start(out, line);
-    let to: i32 = ln_visible_end(text, from, ln_line_end(out, line));
+    let to: i32 = ln_visible_line_end(text, out, line);
     let width: i32 = ln_line_width(out, line);
     return pa_run_walk(text, buf, owner, who, from, to, width, x0, y0, stretch, vis, 1, run);
 }
@@ -1836,7 +1842,7 @@ pub fn pa_run_extent(text: &mut crate::port::Cells, buf: &mut crate::port::Cells
     // `pa-run-extent-v` in logical order; `out` stands in for the
     // visual order, as in `pa-run-of`.
     let from: i32 = ln_line_start(out, line);
-    let to: i32 = ln_visible_end(text, from, ln_line_end(out, line));
+    let to: i32 = ln_visible_line_end(text, out, line);
     let width: i32 = ln_line_width(out, line);
     return pa_extent_walk(text, buf, owner, who, from, to, width, x0, stretch, out, 0, ext);
 }
@@ -1847,7 +1853,7 @@ pub fn pa_run_extent_v(text: &mut crate::port::Cells, buf: &mut crate::port::Cel
     // glyphs reordering split apart gets one extent across the gap --
     // `pa-run-pieces-v`, below, is the one that cuts it into pieces.
     let from: i32 = ln_line_start(out, line);
-    let to: i32 = ln_visible_end(text, from, ln_line_end(out, line));
+    let to: i32 = ln_visible_line_end(text, out, line);
     let width: i32 = ln_line_width(out, line);
     return pa_extent_walk(text, buf, owner, who, from, to, width, x0, stretch, vis, 1, ext);
 }
@@ -1936,7 +1942,7 @@ pub fn pa_run_pieces(text: &mut crate::port::Cells, buf: &mut crate::port::Cells
     // never splits one -- this answers one piece, equal to
     // `pa-run-extent`'s, or none.
     let from: i32 = ln_line_start(out, line);
-    let to: i32 = ln_visible_end(text, from, ln_line_end(out, line));
+    let to: i32 = ln_visible_line_end(text, out, line);
     let width: i32 = ln_line_width(out, line);
     return pa_pieces_walk(text, buf, owner, who, from, to, width, x0, stretch, out, 0, 0, pieces);
 }
@@ -1946,13 +1952,13 @@ pub fn pa_run_pieces_v(text: &mut crate::port::Cells, buf: &mut crate::port::Cel
     // run, in the pen coordinates `pa-run-of-v` draws in. Answers how
     // many pieces; `cells-len pieces` is twice that.
     let from: i32 = ln_line_start(out, line);
-    let to: i32 = ln_visible_end(text, from, ln_line_end(out, line));
+    let to: i32 = ln_visible_line_end(text, out, line);
     let width: i32 = ln_line_width(out, line);
     return pa_pieces_walk(text, buf, owner, who, from, to, width, x0, stretch, vis, 1, 0, pieces);
 }
 pub fn pa_inline_pieces_v(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, out: &mut crate::port::Cells, owner: &mut crate::port::Cells, who: i32, line: i32, x0: i32, stretch: i32, vis: &mut crate::port::Cells, mut pieces: &mut crate::port::Cells) -> i32 {
     let from: i32 = ln_line_start(out, line);
-    let to: i32 = ln_visible_end(text, from, ln_line_end(out, line));
+    let to: i32 = ln_visible_line_end(text, out, line);
     return pa_pieces_walk(text, buf, owner, who, from, to, ln_line_width(out, line), x0, stretch, vis, 1, 1, pieces);
 }
 pub(crate) fn pa_has_glyph(uni: &mut crate::port::Cells, g: i32) -> i32 {
@@ -2557,7 +2563,7 @@ pub(crate) fn pa_place_line(text: &mut crate::port::Cells, buf: &mut crate::port
     let end: i32 = ln_line_end(out, i);
     let mut c: i32 = ln_line_start(out, i);
     let lfrom: i32 = ln_line_start(out, i);
-    let lto: i32 = ln_visible_end(text, lfrom, end);
+    let lto: i32 = ln_visible_line_end(text, out, i);
     let lwidth: i32 = ln_line_width(out, i);
     let mut got: i32 = 0;
     while c < end {

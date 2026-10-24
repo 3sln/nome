@@ -581,14 +581,25 @@ public final class Substitute {
             int node = 0;
             int count = 0;
             nome.Port.Cells borderNodes = nome.Port.newCells();
+            nome.Port.Cells extra = nome.Port.newCells();
             int sr = 0;
             while (sr < Dom.nodeCount(nodes)) {
                 nome.Port.cellsPush(borderNodes, 0);
                 sr += 1;
             }
             sr = 0;
+            while (sr < Usedtext.utExtraCount()) {
+                nome.Port.cellsPush(extra, 0);
+                sr += 1;
+            }
+            sr = 0;
             while (sr < Computed.svCount(style)) {
-                if (Computed.svAt(style, sr, Computed.vfProp()) == Props.propBorderImageSource()) {
+                int prop = Computed.svAt(style, sr, Computed.vfProp());
+                int ef = Usedtext.utExtraField(prop);
+                if (ef >= 0) {
+                    nome.Port.cellsSet(extra, ef, 1);
+                }
+                if (prop == Props.propBorderImageSource()) {
                     int owner = Computed.svAt(style, sr, Computed.vfEl());
                     if ((owner >= 0) && (owner < Dom.nodeCount(nodes))) {
                         if (Cascadeloop.cwTextLen(cdx, cdb, Computed.svAt(style, sr, Computed.vfSheet()), Computed.svAt(style, sr, Computed.vfDecl())) > 0) {
@@ -598,6 +609,16 @@ public final class Substitute {
                 }
                 sr += 1;
             }
+            int scanExtra = 0;
+            int keptExtra = 0;
+            while (scanExtra < Usedtext.utExtraCount()) {
+                if (nome.Port.cellsAt(extra, scanExtra) == 1) {
+                    nome.Port.cellsSet(extra, keptExtra, scanExtra);
+                    keptExtra += 1;
+                }
+                scanExtra += 1;
+            }
+            nome.Port.cellsDrop(extra, keptExtra);
             while (node < Dom.nodeCount(nodes)) {
                 if ((Dom.nodeAt(nodes, node, Dom.nfKind()) == Dom.nkElement()) && (Dom.nodeAt(nodes, node, Dom.nfNs()) == Dom.nsMathml())) {
                     int field = 0;
@@ -654,6 +675,24 @@ public final class Substitute {
                         count += 1;
                         bs += 1;
                     }
+                }
+                int xf = 0;
+                while (xf < nome.Port.cellsLen(extra)) {
+                    int slot = nome.Port.cellsAt(extra, xf);
+                    int xp = Usedtext.utExtraProp(slot);
+                    int xw = node;
+                    if (suValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, node, xp, 0, v, info) == 1) {
+                        xw = nome.Port.cellsAt(info, 0);
+                    } else {
+                        suInitialText(xp, v);
+                    }
+                    nome.Port.cellsPush(rows, node);
+                    nome.Port.cellsPush(rows, 133 + slot);
+                    nome.Port.cellsPush(rows, suIntern(table, seen, v));
+                    nome.Port.cellsPush(rows, nome.Port.bytesLen(v));
+                    nome.Port.cellsPush(rows, xw);
+                    count += 1;
+                    xf += 1;
                 }
                 node += 1;
             }

@@ -1,0 +1,56 @@
+[
+  {
+    "name": "nowrap-opportunities",
+    "path": "kin/cssbreak.kin",
+    "gate": [
+      "engine",
+      "CSS break controls",
+      "-v"
+    ],
+    "exit": 1,
+    "seconds": 53.39479774981737,
+    "compiled_assertion_red": true,
+    "source_sha256": "c13fb2b310cdb6efbedb9aa7790958b5b345154740ccbf0b7398438f9ac9f98e",
+    "tail": "    CSS break controls: nowrap\n      want \"[1]\"\n      got  \"[2]\"\n    CSS break controls: pre\n      want \"[2]\"\n      got  \"[4]\"\n    CSS break controls: nowrap beats emergency\n      want \"[1]\"\n      got  \"[3]\"\n    CSS break controls: inline nowrap\n      want \"[2]\"\n      got  \"[3]\"\n    CSS break controls: entity CR pre\n      want \"[1]\"\n      got  \"[2]\"\n  engine: 14 of 19 (73.7%)\nexit status 1\nError while executing task: engine\n"
+  },
+  {
+    "name": "preserved-space-width",
+    "path": "kin/lines.kin",
+    "gate": [
+      "unit",
+      "go"
+    ],
+    "exit": 1,
+    "seconds": 42.86562683293596,
+    "compiled_assertion_red": true,
+    "source_sha256": "1ed2a4398f7bdba1757efa3efcede1a86f3322f372b2979521731de2deb56f42",
+    "tail": "=== RUN   TestProductionPreservedSpaceMinima\n        assert.go:43: pre-wrap hangs a whole preserved run\n                  want 10\n                  got  30\n        assert.go:43: break-spaces keeps the first space with its preceding letter\n                  want 15\n                  got  10\n    --- FAIL: TestProductionPreservedSpaceMinima (0.00s)\n    === RUN   TestProductionOverflowWrapIntrinsicDistinction\n    --- PASS: TestProductionOverflowWrapIntrinsicDistinction (0.00s)\n    === RUN   TestProductionPreWrapConditionallyHangsAtForcedEnd\n        assert.go:43: only the overflowing part of a final space hangs\n                  want 12\n                  got  15\n    --- FAIL: TestProductionPreWrapConditionallyHangsAtForcedEnd (0.00s)\n    === RUN   TestProductionTailoringReachesKanaAndKeepAll\n    --- PASS: TestProductionTailoringReachesKanaAndKeepAll (0.00s)\n    === RUN   TestCarriageReturnIsASpaceEvenInPre\n    --- PASS: TestCarriageReturnIsASpaceEvenInPre (0.00s)\n    === RUN   TestHangingPreservedTextSurvivesLinePaint\n    --- PASS: TestHangingPreservedTextSurvivesLinePaint (0.00s)\n    FAIL\n    FAIL\tnome/cssbreaktest\t0.185s\n    === RUN   TestCssGradientDirectionIsTheUsedImageLine\n    --- PASS: TestCssGradientDirectionIsTheUsedImageLine (0.00s)\n    === RUN   TestCssGradientCornerIsPerpendicularToOppositeDiagonal\n    --- PASS: TestCssGradientCornerIsPerpendicularToOppositeDiagonal (0.00s)\n    === RUN   TestCssGradientBackwardStopsClampBeforeUnspecifiedDistribution\n    --- PASS: TestCssGradientBackwardStopsClampBeforeUnspecifiedDistribution (0.00s)\n    === RUN   TestCssGradientDoubleStopsPreserveHardTransition\n    --- PASS: TestCssGradientDoubleStopsPreserveHardTransition (0.00s)\n    --\n    --- PASS: TestAutoRepeat (0.00s)\n    PASS\n    ok  \tnome/gridtemplatetest\t(cached)\n    === RUN   TestCloneDebtsReserveContinuationStartsBeforeBreaking\n        assert.go:43: a continuation word reserves start4 + word10 before end decoration\n                  want 14\n                  got  24\n    --- FAIL: TestCloneDebtsReserveContinuationStartsBeforeBreaking (0.00s)\n    === RUN   TestCloneMaterializationConservesMeasuredWidthsAndHidesEdges\n        assert.go:43: first line includes its cloned end decoration\n                  want 20\n                  got  30\n    --- FAIL: TestCloneMaterializationConservesMeasuredWidthsAndHidesEdges (0.00s)\n    === RUN   TestCloneWidthsAreInvariantUnderGlyphOrder\n        assert.go:43: RTL continuation start uses its own logical boundary\n                  want 14\n                  got  24\n    --- FAIL: TestCloneWidthsAreInvariantUnderGlyphOrder (0.00s)\n    === RUN   TestSliceLeavesTheEstablishedWidthIndexAlone\n        assert.go:43: slice continuations reserve no synthetic edges\n                  want 10\n                  got  20\n    --- FAIL: TestSliceLeavesTheEstablishedWidthIndexAlone (0.00s)\n    === RUN   TestPrivateInlineEdgesDoNotPreserveCollapsibleWhiteSpace\n    --- PASS: TestPrivateInlineEdgesDoNotPreserveCollapsibleWhiteSpace (0.00s)\n    FAIL\n    FAIL\tnome/inlineflowtest\t0.174s\n    === RUN   TestOnlyAcceptedInlineLinesGetPaintFragments\n    --- PASS: TestOnlyAcceptedInlineLinesGetPaintFragments (0.00s)\n    === RUN   TestBidiPiecesDoNotFillTheUnrelatedVisualGap\n    --- PASS: TestBidiPiecesDoNotFillTheUnrelatedVisualGap (0.00s)\n    === RUN   TestInlineDecorationConvertsLogicalOffsetsWithTheParent\n    --- PASS: TestInlineDecorationConvertsLogicalOffsetsWithTheParent (0.00s)\n    === RUN   TestInlineFontBaselineFollowsTextAliasesAndNestedAncestorRows\n    --- PASS: TestInlineFontBaselineFollowsTextAliasesAndNestedAncestorRows (0.00s)\n    --\n    ok  \tnome/inlinerecttest\t0.321s\n    === RUN   TestTheMeasuredArena\n    --- PASS: TestTheMeasuredArena (0.00s)\n    === RUN   TestTheTwoSizesOfARunOfText\n        assert.go:43: the widest unbreakable run is one letter\n                  want 10\n                  got  20\n    --- FAIL: TestTheTwoSizesOfARunOfText (0.00s)\n    === RUN   TestTheWidestLine\nError while executing task: unit\n"
+  },
+  {
+    "name": "break-word-minimum",
+    "path": "kin/lines.kin",
+    "gate": [
+      "unit",
+      "go"
+    ],
+    "exit": 1,
+    "seconds": 45.24916245788336,
+    "compiled_assertion_red": true,
+    "source_sha256": "1ed2a4398f7bdba1757efa3efcede1a86f3322f372b2979521731de2deb56f42",
+    "tail": "  FAIL go\n    --- PASS: TestProductionNowrapAndPreIgnoreEmergencyCuts (0.00s)\n    === RUN   TestProductionPreservedSpaceMinima\n    --- PASS: TestProductionPreservedSpaceMinima (0.00s)\n    === RUN   TestProductionOverflowWrapIntrinsicDistinction\n        assert.go:43: break-word cuts are ignored by min-content\n                  want 20\n                  got  10\n    --- FAIL: TestProductionOverflowWrapIntrinsicDistinction (0.00s)\n    === RUN   TestProductionPreWrapConditionallyHangsAtForcedEnd\n    --- PASS: TestProductionPreWrapConditionallyHangsAtForcedEnd (0.00s)\n    === RUN   TestProductionTailoringReachesKanaAndKeepAll\n    --- PASS: TestProductionTailoringReachesKanaAndKeepAll (0.00s)\n    === RUN   TestCarriageReturnIsASpaceEvenInPre\n    --- PASS: TestCarriageReturnIsASpaceEvenInPre (0.00s)\n    === RUN   TestHangingPreservedTextSurvivesLinePaint\n    --- PASS: TestHangingPreservedTextSurvivesLinePaint (0.00s)\n    FAIL\n    FAIL\tnome/cssbreaktest\t0.186s\n    === RUN   TestCssGradientDirectionIsTheUsedImageLine\n    --- PASS: TestCssGradientDirectionIsTheUsedImageLine (0.00s)\n    === RUN   TestCssGradientCornerIsPerpendicularToOppositeDiagonal\n    --- PASS: TestCssGradientCornerIsPerpendicularToOppositeDiagonal (0.00s)\n    === RUN   TestCssGradientBackwardStopsClampBeforeUnspecifiedDistribution\n    --- PASS: TestCssGradientBackwardStopsClampBeforeUnspecifiedDistribution (0.00s)\n    === RUN   TestCssGradientDoubleStopsPreserveHardTransition\n    --- PASS: TestCssGradientDoubleStopsPreserveHardTransition (0.00s)\n    --\n    === RUN   TestEmptyText\n    --- PASS: TestEmptyText (0.00s)\n    PASS\n    ok  \tnome/wordstest\t(cached)\n    FAIL\nError while executing task: unit\n"
+  },
+  {
+    "name": "tailoring-handoff",
+    "path": "kin/cssbreak.kin",
+    "gate": [
+      "engine",
+      "CSS break CJK",
+      "-v"
+    ],
+    "exit": 1,
+    "seconds": 73.59199808398262,
+    "compiled_assertion_red": true,
+    "source_sha256": "c13fb2b310cdb6efbedb9aa7790958b5b345154740ccbf0b7398438f9ac9f98e",
+    "tail": "    CSS break CJK: keep-all\n      want \"[1]\"\n      got  \"[2]\"\n    CSS break CJK: loose\n      want \"[2]\"\n      got  \"[1]\"\n  engine: 3 of 5 (60.0%)\nexit status 1\nError while executing task: engine\n"
+  }
+]

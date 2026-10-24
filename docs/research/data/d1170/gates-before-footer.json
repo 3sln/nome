@@ -1,0 +1,628 @@
+[
+  {
+    "command": [
+      "bb",
+      "unit"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 65.64885712508112,
+    "source_sha256": "34d3550be8927be347e2c4ff42cca7b6785be5b599841b6bb1ddf6dd70a9613d",
+    "tail": "  ok   go     1198 laws\n  ok   rust   1198 laws\n  ok   csharp 1198 laws\n  ok   one law, three languages\n"
+  },
+  {
+    "command": [
+      "bb",
+      "engine",
+      "",
+      "-v"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 23.12046237499453,
+    "source_sha256": "34d3550be8927be347e2c4ff42cca7b6785be5b599841b6bb1ddf6dd70a9613d",
+    "tail": "  engine: 2019 of 2019 (100.0%)\n"
+  },
+  {
+    "command": [
+      "bb",
+      "driver",
+      "build",
+      "/tmp/nome-d1170-work/after"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 73.04197999997996,
+    "source_sha256": "34d3550be8927be347e2c4ff42cca7b6785be5b599841b6bb1ddf6dd70a9613d",
+    "tail": "  ok   built go rust csharp java into /tmp/nome-d1170-work/after\n"
+  },
+  {
+    "command": [
+      "bb",
+      "limits"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 40.685217540943995,
+    "source_sha256": "34d3550be8927be347e2c4ff42cca7b6785be5b599841b6bb1ddf6dd70a9613d",
+    "tail": "  ok   ROUNDS breaches when it is 1 -- the rounds limit is 1 and this document reached 1. Raise it with NOME_LIMIT_ROUNDS, or find out why the document needs that much -- a limit is a bound on nome, not a statement about the document.\n  ok   ROUNDS is quiet at its default -- no breach\n  ok   NODES breaches when it is 10 -- the nodes limit is 10 and this document reached 11. Raise it with NOME_LIMIT_NODES, or find out why the document needs that much -- a limit is a bound on nome, not a statement about the document.\n  ok   NODES is quiet at its default -- no breach\n  ok   PAGES breaches when it is 2 -- the pages limit is 2 and this document reached 3. Raise it with NOME_LIMIT_PAGES, or find out why the document needs that much -- a limit is a bound on nome, not a statement about the document.\n  ok   PAGES is quiet at its default -- no breach\n  ok   BYTES breaches when it is 10 -- the bytes limit is 10 and this document reached 100. Raise it with NOME_LIMIT_BYTES, or find out why the document needs that much -- a limit is a bound on nome, not a statement about the document.\n  ok   BYTES is quiet at its default -- no breach\n  ok   RESOURCE breaches when it is 10 -- the resource limit is 10 and this document reached 100. Raise it with NOME_LIMIT_RESOURCE, or find out why the document needs that much -- a limit is a bound on nome, not a statement about the document.\n  ok   RESOURCE is quiet at its default -- no breach\n  ok   BYTES breaches when it is 10 -- the bytes limit is 10 and this document reached 12. Raise it with NOME_LIMIT_BYTES, or find out why the document needs that much -- a limit is a bound on nome, not a statement about the document.\n  ok   BYTES is quiet at its default -- no breach\n  ok   DEPTH breaches when it is 1 -- the depth limit is 1 and this document reached 2. Raise it with NOME_LIMIT_DEPTH, or find out why the document needs that much -- a limit is a bound on nome, not a statement about the document.\n  ok   DEPTH is quiet at its default -- no breach\n  ok   EXPANSIONS breaches when it is 1 -- the expansions limit is 1 and this document reached 2. Raise it with NOME_LIMIT_EXPANSIONS, or find out why the document needs that much -- a limit is a bound on nome, not a statement about the document.\n  ok   EXPANSIONS is quiet at its default -- no breach\n  ok   every WIRED bound of SPEC 5.5 is configurable and named alike\n    1 of SPEC 5.5's 8 bounds counts nothing yet -- the wall-clock\n    budget per stage, which needs stage boundaries (P2.20)\n"
+  },
+  {
+    "command": [
+      "bb",
+      "values"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 1.0554100840818137,
+    "source_sha256": "34d3550be8927be347e2c4ff42cca7b6785be5b599841b6bb1ddf6dd70a9613d",
+    "tail": "  declaration validity: 1767 of 1767 (100.0%)\n    20 of 20 at-rule bodies keep what the rule they are in says\n    19 of 19 values a spec added to a property with `New values:`\n    15 of 15 draft properties a nome module implements\n    13 of 13 values using an arbitrary substitution function\n    1831 of 1831 agree through a stylesheet -- built, checked, pruned\n    131 answered `cannot say` -- an unchecked terminal or a substitution\n    42 excluded, see exclusions.txt -- each names a reason\n    883 assertions are built by a JavaScript loop and are not extracted\n"
+  },
+  {
+    "command": [
+      "bb",
+      "ua"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 3.2396304169669747,
+    "source_sha256": "34d3550be8927be347e2c4ff42cca7b6785be5b599841b6bb1ddf6dd70a9613d",
+    "tail": "  sheet: 10979 bytes, 142 rules (138 style, 10 unparsed), 208 declarations\n  ua: 25 of 25 (100.0%)\n"
+  },
+  {
+    "command": [
+      "bb",
+      "cascade"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 3.2723927500192076,
+    "source_sha256": "34d3550be8927be347e2c4ff42cca7b6785be5b599841b6bb1ddf6dd70a9613d",
+    "tail": "  83 pages cascaded\n  cascade: 690 of 690 (100.0%)\n  2674 element collects compared over shared indexes\n  ok   the indexed collect is the full walk's on every element case\n  262 case documents cascaded both ways\n  ok   nome.cascadeloop is the full walk on every case, element and pseudo-elements\n"
+  },
+  {
+    "command": [
+      "bb",
+      "computed"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 2.3796901660971344,
+    "source_sha256": "34d3550be8927be347e2c4ff42cca7b6785be5b599841b6bb1ddf6dd70a9613d",
+    "tail": "    12 cases name a pseudo-element, which wants a Document -- `bb driverdocs computed` asks those\n  computed: 179 of 179 (100.0%)\n  121 case documents cascaded both ways\n  549606 computed values resolved both ways\n  ok   nome.substitute is the Go resolver on every case, element and pseudo-elements\n  ok   nome.cascadeloop is the full walk on every case, element and pseudo-elements\n"
+  },
+  {
+    "command": [
+      "bb",
+      "supports"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 0.7984830420464277,
+    "source_sha256": "34d3550be8927be347e2c4ff42cca7b6785be5b599841b6bb1ddf6dd70a9613d",
+    "tail": "  supports: 35 of 35 (100.0%)\n    9 excluded, see exclusions.txt -- each names a reason\n"
+  },
+  {
+    "command": [
+      "bb",
+      "absolute"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 2.6169550002086908,
+    "source_sha256": "34d3550be8927be347e2c4ff42cca7b6785be5b599841b6bb1ddf6dd70a9613d",
+    "tail": "  absolute: 122 of 122 (100.0%)\n"
+  },
+  {
+    "command": [
+      "bb",
+      "boxtree"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 2.5044812911655754,
+    "source_sha256": "34d3550be8927be347e2c4ff42cca7b6785be5b599841b6bb1ddf6dd70a9613d",
+    "tail": "  boxtree: 134 of 134 (100.0%)\n"
+  },
+  {
+    "command": [
+      "bb",
+      "logical"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 1.835860458901152,
+    "source_sha256": "34d3550be8927be347e2c4ff42cca7b6785be5b599841b6bb1ddf6dd70a9613d",
+    "tail": "  logical: 63 of 63 (100.0%)\n"
+  },
+  {
+    "command": [
+      "bb",
+      "positioned"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 0.5952557921409607,
+    "source_sha256": "34d3550be8927be347e2c4ff42cca7b6785be5b599841b6bb1ddf6dd70a9613d",
+    "tail": "  24 inline boxes, 14 block boxes\n  positioned: 173 of 173 (100.0%)\n"
+  },
+  {
+    "command": [
+      "bb",
+      "linebox"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 0.47326862486079335,
+    "source_sha256": "34d3550be8927be347e2c4ff42cca7b6785be5b599841b6bb1ddf6dd70a9613d",
+    "tail": "  35 line boxes\n  linebox: 264 of 264 (100.0%)\n"
+  },
+  {
+    "command": [
+      "bb",
+      "lines"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 1.7748722499236465,
+    "source_sha256": "34d3550be8927be347e2c4ff42cca7b6785be5b599841b6bb1ddf6dd70a9613d",
+    "tail": "  22 paragraphs broken into lines\n  14 paragraphs beside floats\n  lines: 1884 of 1884 (100.0%)\n"
+  },
+  {
+    "command": [
+      "bb",
+      "linebreak"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 1.0048382498789579,
+    "source_sha256": "34d3550be8927be347e2c4ff42cca7b6785be5b599841b6bb1ddf6dd70a9613d",
+    "tail": "  1114112 code points against DerivedLineBreak.txt, LineBreak.txt and three more\n  19399 cases from LineBreakTest.txt, extra.txt and tailor.txt\n  linebreak: 1152912 of 1152912 (100.0%)\n"
+  },
+  {
+    "command": [
+      "bb",
+      "wspace"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 0.5076185830403119,
+    "source_sha256": "34d3550be8927be347e2c4ff42cca7b6785be5b599841b6bb1ddf6dd70a9613d",
+    "tail": "  32 runs, six values, both phases\n  wspace: 1179 of 1179 (100.0%)\n"
+  },
+  {
+    "command": [
+      "bb",
+      "bidi"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 1.7046980410814285,
+    "source_sha256": "34d3550be8927be347e2c4ff42cca7b6785be5b599841b6bb1ddf6dd70a9613d",
+    "tail": "  1114112 code points against DerivedBidiClass.txt and 130 brackets\n  770241 cases from BidiTest.txt\n  91707 cases from BidiCharacterTest.txt\n  1114112 code points against UnicodeData.txt's Bidi_Mirrored\n  bidi: 5157962 of 5157962 (100.0%)\n"
+  },
+  {
+    "command": [
+      "bb",
+      "shape"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 2.486670667072758,
+    "source_sha256": "34d3550be8927be347e2c4ff42cca7b6785be5b599841b6bb1ddf6dd70a9613d",
+    "tail": "  1114112 code points against DerivedCoreProperties.txt and DerivedGeneralCategory.txt\n  32 lookups reached, all runnable\n  20 subtable kinds in the corpus fonts, all implemented\n  16 cut verdicts against the fonts' lookups, 4 against a one-ligature font\n  8312 runs shaped a word at a time against whole, 3673 of them wholly from the cache\n  8312 appended a word at a time into a paragraph against whole (D1104)\n  1300 ASCII coverage questions through the memo against the cmap (D1104), covered by face map[0:190 1:32 2:128]\n  1039 cases against hb-shape\n  809 safe cuts sliced and reshaped, 1196 the flag held back\n  327 right-to-left runs stored logical and reordered\n  1039 shaped again through the lookup digests (D1086)\n  shape: 1133774 of 1133774 (100.0%)\n"
+  },
+  {
+    "command": [
+      "bb",
+      "script"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 0.6523575407918543,
+    "source_sha256": "34d3550be8927be347e2c4ff42cca7b6785be5b599841b6bb1ddf6dd70a9613d",
+    "tail": "  1114112 code points against Scripts.txt, ScriptExtensions.txt and EastAsianWidth.txt\n  15 OpenType script tags against the registry's own special cases\n  110 cases from runs.txt\n  script: 3342462 of 3342462 (100.0%)\n"
+  },
+  {
+    "command": [
+      "bb",
+      "floats"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 0.4996585841290653,
+    "source_sha256": "34d3550be8927be347e2c4ff42cca7b6785be5b599841b6bb1ddf6dd70a9613d",
+    "tail": "  15 containers of floats\n  floats: 519 of 519 (100.0%)\n"
+  },
+  {
+    "command": [
+      "bb",
+      "exclusion"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 2.22453000000678,
+    "source_sha256": "34d3550be8927be347e2c4ff42cca7b6785be5b599841b6bb1ddf6dd70a9613d",
+    "tail": "  exclusion: 16340 of 16340 (100.0%)\n"
+  },
+  {
+    "command": [
+      "bb",
+      "pagecol"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 0.5490307081490755,
+    "source_sha256": "34d3550be8927be347e2c4ff42cca7b6785be5b599841b6bb1ddf6dd70a9613d",
+    "tail": "  13 containers fragmented, 10 of them nested\n  pagecol: 118 of 118 (100.0%)\n"
+  },
+  {
+    "command": [
+      "bb",
+      "multicol"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 0.4828532920219004,
+    "source_sha256": "34d3550be8927be347e2c4ff42cca7b6785be5b599841b6bb1ddf6dd70a9613d",
+    "tail": "  11 containers sized, 8 flows balanced\n  multicol: 65 of 65 (100.0%)\n"
+  },
+  {
+    "command": [
+      "bb",
+      "fragmentainer"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 0.5115949579048902,
+    "source_sha256": "34d3550be8927be347e2c4ff42cca7b6785be5b599841b6bb1ddf6dd70a9613d",
+    "tail": "  14 flows filled\n  fragmentainer: 98 of 98 (100.0%)\n"
+  },
+  {
+    "command": [
+      "bb",
+      "tablefix"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 0.5168561669997871,
+    "source_sha256": "34d3550be8927be347e2c4ff42cca7b6785be5b599841b6bb1ddf6dd70a9613d",
+    "tail": "  15 tables laid out\n  tablefix: 60 of 60 (100.0%)\n"
+  },
+  {
+    "command": [
+      "bb",
+      "tableauto"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 0.48052724986337125,
+    "source_sha256": "34d3550be8927be347e2c4ff42cca7b6785be5b599841b6bb1ddf6dd70a9613d",
+    "tail": "  18 tables laid out\n  tableauto: 72 of 72 (100.0%)\n"
+  },
+  {
+    "command": [
+      "bb",
+      "tableborder"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 0.49092637514695525,
+    "source_sha256": "34d3550be8927be347e2c4ff42cca7b6785be5b599841b6bb1ddf6dd70a9613d",
+    "tail": "  25 edges resolved\n  tableborder: 128 of 128 (100.0%)\n"
+  },
+  {
+    "command": [
+      "bb",
+      "tablepage"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 0.4830205829348415,
+    "source_sha256": "34d3550be8927be347e2c4ff42cca7b6785be5b599841b6bb1ddf6dd70a9613d",
+    "tail": "  14 tables paginated\n  tablepage: 112 of 112 (100.0%)\n"
+  },
+  {
+    "command": [
+      "bb",
+      "tables"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 1.8275564170908183,
+    "source_sha256": "34d3550be8927be347e2c4ff42cca7b6785be5b599841b6bb1ddf6dd70a9613d",
+    "tail": "  ok   kin/profilewords.kin is what its source says\n  ok   kin/entities.kin is what its source says\n  ok   kin/tags.kin is what its source says\n  ok   kin/colornames.kin is what its source says\n  ok   kin/mediafeatures.kin is what its source says\n  ok   kin/props.kin is what its source says\n  ok   kin/grammar.kin is what its source says\n  ok   kin/uasheet.kin is what its source says\n  ok   test/selectors/specificity.json is what its source says\n  ok   kin/wmtable.kin is what its source says\n  ok   test/wm/mapping.json is what its source says\n  ok   kin/csdefs.kin is what its source says\n  ok   kin/cxtable.kin is what its source says\n  ok   kin/idnatable.kin is what its source says\n  ok   test/punycode/punycode.json is what its source says\n  ok   test/idna/idna.json is what its source says\n  ok   kin/logicaltable.kin is what its source says\n  ok   kin/mirrortable.kin is what its source says\n  ok   kin/casetable.kin is what its source says\n  ok   both property tables hold 508 properties, in the same order\n  ok   every one of 52 logical properties names its own row of the property table\n  ok   every generated table matches its source data\n"
+  },
+  {
+    "command": [
+      "bb",
+      "flexline"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 0.533485832856968,
+    "source_sha256": "34d3550be8927be347e2c4ff42cca7b6785be5b599841b6bb1ddf6dd70a9613d",
+    "tail": "  16 flex lines, 9 containers collected\n  flexline: 57 of 57 (100.0%)\n"
+  },
+  {
+    "command": [
+      "bb",
+      "flexcross"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 0.48169604199938476,
+    "source_sha256": "34d3550be8927be347e2c4ff42cca7b6785be5b599841b6bb1ddf6dd70a9613d",
+    "tail": "  13 lines, 17 containers of lines\n  flexcross: 44 of 44 (100.0%)\n"
+  },
+  {
+    "command": [
+      "bb",
+      "flexmain"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 0.4930650000460446,
+    "source_sha256": "34d3550be8927be347e2c4ff42cca7b6785be5b599841b6bb1ddf6dd70a9613d",
+    "tail": "  21 cases, 59 items, 4104 shapes swept\n  flexmain: 22 of 22 (100.0%)\n"
+  },
+  {
+    "command": [
+      "bb",
+      "gridplace"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 0.5017421250231564,
+    "source_sha256": "34d3550be8927be347e2c4ff42cca7b6785be5b599841b6bb1ddf6dd70a9613d",
+    "tail": "  15 grids\n  gridplace: 60 of 60 (100.0%)\n"
+  },
+  {
+    "command": [
+      "bb",
+      "gridtrack"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 0.5124294590204954,
+    "source_sha256": "34d3550be8927be347e2c4ff42cca7b6785be5b599841b6bb1ddf6dd70a9613d",
+    "tail": "  67 track lists\n  gridtrack: 320 of 320 (100.0%)\n"
+  },
+  {
+    "command": [
+      "bb",
+      "subgrid"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 0.5180012078490108,
+    "source_sha256": "34d3550be8927be347e2c4ff42cca7b6785be5b599841b6bb1ddf6dd70a9613d",
+    "tail": "  19 parents with a subgrid in them\n  subgrid: 58 of 58 (100.0%)\n"
+  },
+  {
+    "command": [
+      "bb",
+      "leader"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 0.5680229999125004,
+    "source_sha256": "34d3550be8927be347e2c4ff42cca7b6785be5b599841b6bb1ddf6dd70a9613d",
+    "tail": "  41 line widths, three string widths, eight rules\n  leader: 14878 of 14878 (100.0%)\n"
+  },
+  {
+    "command": [
+      "bb",
+      "contentlist"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 0.5383751250337809,
+    "source_sha256": "34d3550be8927be347e2c4ff42cca7b6785be5b599841b6bb1ddf6dd70a9613d",
+    "tail": "  23 alternatives, 3 compositions\n  contentlist: 44 of 44 (100.0%)\n"
+  },
+  {
+    "command": [
+      "bb",
+      "footnote"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 0.5065182908438146,
+    "source_sha256": "34d3550be8927be347e2c4ff42cca7b6785be5b599841b6bb1ddf6dd70a9613d",
+    "tail": "  400 sweeps: 363 pages overflowed, 59 deferred a body, 0 held only footnotes\n  3 policies over 9 paragraph lengths, 3 orphans, 3 widows\n  footnote: 25628 of 25628 (100.0%)\n"
+  },
+  {
+    "command": [
+      "bb",
+      "pagebox"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 0.5097669169772416,
+    "source_sha256": "34d3550be8927be347e2c4ff42cca7b6785be5b599841b6bb1ddf6dd70a9613d",
+    "tail": "  23 page edges\n  15 fixed dimensions\n  pagebox: 162 of 162 (100.0%)\n"
+  },
+  {
+    "command": [
+      "bb",
+      "namedpage"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 1.8913169170264155,
+    "source_sha256": "34d3550be8927be347e2c4ff42cca7b6785be5b599841b6bb1ddf6dd70a9613d",
+    "tail": "  12 box trees named\n  namedpage: 279 of 279 (100.0%)\n"
+  },
+  {
+    "command": [
+      "bb",
+      "counters"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 1.1355224170256406,
+    "source_sha256": "34d3550be8927be347e2c4ff42cca7b6785be5b599841b6bb1ddf6dd70a9613d",
+    "tail": "  20 documents, 92 elements\n  13 page-counter cases\n  counters: 412 of 412 (100.0%)\n"
+  },
+  {
+    "command": [
+      "bb",
+      "embedders"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 38.597474666079506,
+    "source_sha256": "34d3550be8927be347e2c4ff42cca7b6785be5b599841b6bb1ddf6dd70a9613d",
+    "tail": "  ok   every host source is text\n  ok   the Go embedder API compiles\n  ok   the Rust embedder API compiles\n  ok   and the same bytes in C# too\n  ok   the four built-in sheets are the same bytes in Go and Java -- user-agent=10979 quirks=578 hints=7527 encoding=519 \n  ok   the tree answers the same in Go and C# -- 183 cases, 120357 answers\n  ok   the cascade answers the same in Go and Java -- 183 cases, 120357 answers\n  ok   the Java embedder API compiles\n  ok   the C# embedder API compiles\n  ok   the embedder APIs agree -- 61 names shared by Go and Rust, 14 differences, every one listed; Java has 68 of the 68 in Go and C# has 68, and the 0 and 0 they do not are listed\n"
+  },
+  {
+    "command": [
+      "bb",
+      "hosts"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 1.0757158750202507,
+    "source_sha256": "34d3550be8927be347e2c4ff42cca7b6785be5b599841b6bb1ddf6dd70a9613d",
+    "tail": "  ok   the four host trees agree about what they expose\n  ok   every call matches the arity the host declares\n"
+  },
+  {
+    "command": [
+      "bb",
+      "identity"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 30.961572875035927,
+    "source_sha256": "34d3550be8927be347e2c4ff42cca7b6785be5b599841b6bb1ddf6dd70a9613d",
+    "tail": "  ok   go and java agree on the tree -- 43 lines\n  ok   go and java agree on an expanded Document -- 398050 bytes over two documents\n  ok   a bundle read back and written again is the same bytes, in both arms\n  ok   java reads go's RESOLVED bundle and writes it back -- 201896 bytes\n  ok   go and csharp agree on the tree -- 43 lines\n  ok   go and csharp agree on an expanded Document -- 398050 bytes over two documents\n  ok   and a bundle read back and written again is the same bytes\n  ok   csharp reads go's RESOLVED bundle and writes it back -- 201896 bytes\n  ok   4 arms answer one display list -- 252 cells over 3 pages\n  ok   a RESOLVED bundle survives a round trip in both arms\n  ok   java agrees with go on a RESOLVED Document -- 206164 bytes\n  ok   cs agrees with go on a RESOLVED Document -- 206164 bytes\n  ok   rust and go agree on a 206164 byte Document\n"
+  },
+  {
+    "command": [
+      "bb",
+      "driver"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 140.9397249999456,
+    "source_sha256": "34d3550be8927be347e2c4ff42cca7b6785be5b599841b6bb1ddf6dd70a9613d",
+    "tail": "s\n  ok shared paint: 0 Form occurrences, no cached MCIDs: /Users/raystubbs/Projects/@3sln/nome/.cache/driver/7c0dab61628370c3c831dd693619929660e1e44d/go.txt\n  ok tagged: 26 elements, 10 MCIDs, 5 artifacts, 2 OBJRs: /Users/raystubbs/Projects/@3sln/nome/.cache/driver/7c0dab61628370c3c831dd693619929660e1e44d/go.txt\n  ok   --stage=render PDF/A-3b invoice.html: go and rust agree on 30267 integers\n  ok   --stage=render PDF/A-3b invoice.html: go and csharp agree on 30267 integers\n  ok   --stage=render PDF/A-3b invoice.html: go and java agree on 30267 integers\n  ok profile: PDF/A-3B, PDF/UA-0, XMP/Info/ICC/fonts/rules\n  ok   --stage=render PDF/A-3b report.html: go and rust agree on 51090 integers\n  ok   --stage=render PDF/A-3b report.html: go and csharp agree on 51090 integers\n  ok   --stage=render PDF/A-3b report.html: go and java agree on 51090 integers\n  ok profile: PDF/A-3B, PDF/UA-0, XMP/Info/ICC/fonts/rules\n  ok   --stage=render PDF/A-3b root-break.html: go and rust agree on 17816 integers\n  ok   --stage=render PDF/A-3b root-break.html: go and csharp agree on 17816 integers\n  ok   --stage=render PDF/A-3b root-break.html: go and java agree on 17816 integers\n  ok profile: PDF/A-3B, PDF/UA-0, XMP/Info/ICC/fonts/rules\n  ok   --stage=render PDF/A-3u invoice.html: go and rust agree on 30267 integers\n  ok   --stage=render PDF/A-3u invoice.html: go and csharp agree on 30267 integers\n  ok   --stage=render PDF/A-3u invoice.html: go and java agree on 30267 integers\n  ok profile: PDF/A-3U, PDF/UA-0, XMP/Info/ICC/fonts/rules\n  ok   --stage=render PDF/A-3u report.html: go and rust agree on 51090 integers\n  ok   --stage=render PDF/A-3u report.html: go and csharp agree on 51090 integers\n  ok   --stage=render PDF/A-3u report.html: go and java agree on 51090 integers\n  ok profile: PDF/A-3U, PDF/UA-0, XMP/Info/ICC/fonts/rules\n  ok   --stage=render PDF/A-3u root-break.html: go and rust agree on 17816 integers\n  ok   --stage=render PDF/A-3u root-break.html: go and csharp agree on 17816 integers\n  ok   --stage=render PDF/A-3u root-break.html: go and java agree on 17816 integers\n  ok profile: PDF/A-3U, PDF/UA-0, XMP/Info/ICC/fonts/rules\n  ok   --stage=render PDF/A-3a invoice.html: go and rust agree on 41552 integers\n  ok   --stage=render PDF/A-3a invoice.html: go and csharp agree on 41552 integers\n  ok   --stage=render PDF/A-3a invoice.html: go and java agree on 41552 integers\n  ok profile: PDF/A-3A, PDF/UA-0, XMP/Info/ICC/fonts/rules\n  ok shared paint: 0 Form occurrences, no cached MCIDs: /Users/raystubbs/Projects/@3sln/nome/.cache/driver/7c0dab61628370c3c831dd693619929660e1e44d/go.txt\n  ok tagged: 399 elements, 169 MCIDs, 59 artifacts, 0 OBJRs: /Users/raystubbs/Projects/@3sln/nome/.cache/driver/7c0dab61628370c3c831dd693619929660e1e44d/go.txt\n  ok   --stage=render PDF/A-3a report.html: go and rust agree on 58804 integers\n  ok   --stage=render PDF/A-3a report.html: go and csharp agree on 58804 integers\n  ok   --stage=render PDF/A-3a report.html: go and java agree on 58804 integers\n  ok profile: PDF/A-3A, PDF/UA-0, XMP/Info/ICC/fonts/rules\n  ok shared paint: 0 Form occurrences, no cached MCIDs: /Users/raystubbs/Projects/@3sln/nome/.cache/driver/7c0dab61628370c3c831dd693619929660e1e44d/go.txt\n  ok tagged: 183 elements, 156 MCIDs, 111 artifacts, 8 OBJRs: /Users/raystubbs/Projects/@3sln/nome/.cache/driver/7c0dab61628370c3c831dd693619929660e1e44d/go.txt\n  ok   --stage=render PDF/A-3a root-break.html: go and rust agree on 19071 integers\n  ok   --stage=render PDF/A-3a root-break.html: go and csharp agree on 19071 integers\n  ok   --stage=render PDF/A-3a root-break.html: go and java agree on 19071 integers\n  ok profile: PDF/A-3A, PDF/UA-0, XMP/Info/ICC/fonts/rules\n  ok shared paint: 0 Form occurrences, no cached MCIDs: /Users/raystubbs/Projects/@3sln/nome/.cache/driver/7c0dab61628370c3c831dd693619929660e1e44d/go.txt\n  ok tagged: 26 elements, 10 MCIDs, 5 artifacts, 2 OBJRs: /Users/raystubbs/Projects/@3sln/nome/.cache/driver/7c0dab61628370c3c831dd693619929660e1e44d/go.txt\n  ok   --stage=render PDF/A-2a-ua invoice.html: go and rust agree on 42478 integers\n  ok   --stage=render PDF/A-2a-ua invoice.html: go and csharp agree on 42478 integers\n  ok   --stage=render PDF/A-2a-ua invoice.html: go and java agree on 42478 integers\n  ok profile: PDF/A-2A, PDF/UA-1, XMP/Info/ICC/fonts/rules\n  ok shared paint: 0 Form occurrences, no cached MCIDs: /Users/raystubbs/Projects/@3sln/nome/.cache/driver/7c0dab61628370c3c831dd693619929660e1e44d/go.txt\n  ok tagged: 399 elements, 169 MCIDs, 59 artifacts, 0 OBJRs: /Users/raystubbs/Projects/@3sln/nome/.cache/driver/7c0dab61628370c3c831dd693619929660e1e44d/go.txt\n  ok   --stage=render PDF/A-2a-ua report.html: go and rust agree on 59801 integers\n  ok   --stage=render PDF/A-2a-ua report.html: go and csharp agree on 59801 integers\n  ok   --stage=render PDF/A-2a-ua report.html: go and java agree on 59801 integers\n  ok profile: PDF/A-2A, PDF/UA-1, XMP/Info/ICC/fonts/rules\n  ok shared paint: 0 Form occurrences, no cached MCIDs: /Users/raystubbs/Projects/@3sln/nome/.cache/driver/7c0dab61628370c3c831dd693619929660e1e44d/go.txt\n  ok tagged: 183 elements, 156 MCIDs, 111 artifacts, 8 OBJRs: /Users/raystubbs/Projects/@3sln/nome/.cache/driver/7c0dab61628370c3c831dd693619929660e1e44d/go.txt\n  ok   --stage=render PDF/A-2a-ua root-break.html: go and rust agree on 19982 integers\n  ok   --stage=render PDF/A-2a-ua root-break.html: go and csharp agree on 19982 integers\n  ok   --stage=render PDF/A-2a-ua root-break.html: go and java agree on 19982 integers\n  ok profile: PDF/A-2A, PDF/UA-1, XMP/Info/ICC/fonts/rules\n  ok shared paint: 0 Form occurrences, no cached MCIDs: /Users/raystubbs/Projects/@3sln/nome/.cache/driver/7c0dab61628370c3c831dd693619929660e1e44d/go.txt\n  ok tagged: 26 elements, 10 MCIDs, 5 artifacts, 2 OBJRs: /Users/raystubbs/Projects/@3sln/nome/.cache/driver/7c0dab61628370c3c831dd693619929660e1e44d/go.txt\n  ok   go named profile refusal: CIDSet\n  ok   rust named profile refusal: CIDSet\n  ok   csharp named profile refusal: CIDSet\n  ok   java named profile refusal: CIDSet\n  ok   go named profile refusal: language\n  ok   rust named profile refusal: language\n  ok   csharp named profile refusal: language\n  ok   java named profile refusal: language\n  ok   consume cascade : go and rust agree on 54779 integers\n  ok   consume identity: go and rust agree on 56208 integers\n  ok   consume text    : go and rust agree on 53169 integers\n  ok   one CLI, built twice, answers the same bytes where the hosts agree\n"
+  },
+  {
+    "command": [
+      "bb",
+      "driverdocs",
+      "cascade",
+      "/tmp/nome-d1170-work/after"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 4.620317457942292,
+    "source_sha256": "34d3550be8927be347e2c4ff42cca7b6785be5b599841b6bb1ddf6dd70a9613d",
+    "tail": "\n  corpus      262 cases, 561 assertions\n  answered    561 of 561 as the corpus says (100.0%)\n  arms        go rust\n  identical   262 of 262 cases byte-identical across arms\n  cost        4.5s for 262 cases over 2 arm(s), 9ms/case/arm\n"
+  },
+  {
+    "command": [
+      "bb",
+      "driverdocs",
+      "computed",
+      "/tmp/nome-d1170-work/after"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 2.189607665874064,
+    "source_sha256": "34d3550be8927be347e2c4ff42cca7b6785be5b599841b6bb1ddf6dd70a9613d",
+    "tail": "\n  corpus      133 cases, 191 assertions\n  answered    191 of 191 as the corpus says (100.0%)\n  arms        go rust\n  identical   133 of 133 cases byte-identical across arms\n  cost        2.1s for 133 cases over 2 arm(s), 8ms/case/arm\n"
+  },
+  {
+    "command": [
+      "bb",
+      "check"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 45.961918415967375,
+    "source_sha256": "34d3550be8927be347e2c4ff42cca7b6785be5b599841b6bb1ddf6dd70a9613d",
+    "tail": " -376577291 -1811524877 2127206309 1294240360 1209697884 -699960360 1237076860 1447654505 235916868 1820135983 -1966554817 -1832613707 -1144132419 -522771258 642010567 -642720383 -664219215 -759304309 -698250122 173521400 1836356681 928147860 307170624 -111128555 1924147976 723217137 1232592770 260399328 -249278363 1224314918 -995809533 -1426479168 678219422 2027595992 2296 -152 5 1700000000 586868382 315 952767 328805632 147169987 1356364675 -1943304200 366908691 1272530174 -1806316257 56408833 -1441332407 1692839837 2055899160 -55125186 1551616166 -1137427753 -261291881 -1102518436 1107857330 1903891276 -772167077 -1074336037 -1707633006 1951952030 -1994302052 939977654 1431268432 -22627756 -1559307973 -1045474369 1315304251 1978439130 1806895858 1257747686 1534715330 -1247393682 -1390637147 1448494699 -1768444114 2048284761 1356108733 -316047004 317612823 -1198230587 1416346584 -2049063578 844157739 -565197372 -1200463589 1771743751 -129366721 1520684008 730270502 204739326 -573988717 1922336116 66358734 -1854438598 2002578316 610312429 1204667078 1448146727 1624994248 705157657 2172128 3422823 -1015209627 1018947 2880 67276608 -1201464716 120108 -1960967737 333301 33 -215244400 1121630396 1781385445 -88171897 -492544784 -1248031100 -1801694630 -544673820 713 -588552269 -1563775001 -1973338023 265110570 425140819 161482206 1 1 37629 2320\n  go      6 21 6 88 2 99577 749 559866760 497719067 2067684852 1705079068 22153296 -911012704 -2056127912 -872549423 -554404325 -98693395 -420740585 -967319435 1247512446 -532768772 -791304620 361930670 -338428400 1018720325 -333656018 -1703660848 1944511885 321712348 -1779845328 -542198123 1725650709 1555584548 775677115 -482958441 -376577291 -1811524877 2127206309 1294240360 1209697884 -699960360 1237076860 1447654505 235916868 1820135983 -1966554817 -1832613707 -1144132419 -522771258 642010567 -642720383 -664219215 -759304309 -698250122 173521400 1836356681 928147860 307170624 -111128555 1924147976 723217137 1232592770 260399328 -249278363 1224314918 -995809533 -1426479168 678219422 2027595992 2296 -152 5 1700000000 586868382 315 952767 328805632 147169987 1356364675 -1943304200 366908691 1272530174 -1806316257 56408833 -1441332407 1692839837 2055899160 -55125186 1551616166 -1137427753 -261291881 -1102518436 1107857330 1903891276 -772167077 -1074336037 -1707633006 1951952030 -1994302052 939977654 1431268432 -22627756 -1559307973 -1045474369 1315304251 1978439130 1806895858 1257747686 1534715330 -1247393682 -1390637147 1448494699 -1768444114 2048284761 1356108733 -316047004 317612823 -1198230587 1416346584 -2049063578 844157739 -565197372 -1200463589 1771743751 -129366721 1520684008 730270502 204739326 -573988717 1922336116 66358734 -1854438598 2002578316 610312429 1204667078 1448146727 1624994248 705157657 2172128 3422823 -1015209627 1018947 2880 67276608 -1201464716 120108 -1960967737 333301 33 -215244400 1121630396 1781385445 -88171897 -492544784 -1248031100 -1801694630 -544673820 713 -588552269 -1563775001 -1973338023 265110570 425140819 161482206 1 1 37629 2320\n  java    6 21 6 88 2 99577 749 559866760 497719067 2067684852 1705079068 22153296 -911012704 -2056127912 -872549423 -554404325 -98693395 -420740585 -967319435 1247512446 -532768772 -791304620 361930670 -338428400 1018720325 -333656018 -1703660848 1944511885 321712348 -1779845328 -542198123 1725650709 1555584548 775677115 -482958441 -376577291 -1811524877 2127206309 1294240360 1209697884 -699960360 1237076860 1447654505 235916868 1820135983 -1966554817 -1832613707 -1144132419 -522771258 642010567 -642720383 -664219215 -759304309 -698250122 173521400 1836356681 928147860 307170624 -111128555 1924147976 723217137 1232592770 260399328 -249278363 1224314918 -995809533 -1426479168 678219422 2027595992 2296 -152 5 1700000000 586868382 315 952767 328805632 147169987 1356364675 -1943304200 366908691 1272530174 -1806316257 56408833 -1441332407 1692839837 2055899160 -55125186 1551616166 -1137427753 -261291881 -1102518436 1107857330 1903891276 -772167077 -1074336037 -1707633006 1951952030 -1994302052 939977654 1431268432 -22627756 -1559307973 -1045474369 1315304251 1978439130 1806895858 1257747686 1534715330 -1247393682 -1390637147 1448494699 -1768444114 2048284761 1356108733 -316047004 317612823 -1198230587 1416346584 -2049063578 844157739 -565197372 -1200463589 1771743751 -129366721 1520684008 730270502 204739326 -573988717 1922336116 66358734 -1854438598 2002578316 610312429 1204667078 1448146727 1624994248 705157657 2172128 3422823 -1015209627 1018947 2880 67276608 -1201464716 120108 -1960967737 333301 33 -215244400 1121630396 1781385445 -88171897 -492544784 -1248031100 -1801694630 -544673820 713 -588552269 -1563775001 -1973338023 265110570 425140819 161482206 1 1 37629 2320\n  csharp  6 21 6 88 2 99577 749 559866760 497719067 2067684852 1705079068 22153296 -911012704 -2056127912 -872549423 -554404325 -98693395 -420740585 -967319435 1247512446 -532768772 -791304620 361930670 -338428400 1018720325 -333656018 -1703660848 1944511885 321712348 -1779845328 -542198123 1725650709 1555584548 775677115 -482958441 -376577291 -1811524877 2127206309 1294240360 1209697884 -699960360 1237076860 1447654505 235916868 1820135983 -1966554817 -1832613707 -1144132419 -522771258 642010567 -642720383 -664219215 -759304309 -698250122 173521400 1836356681 928147860 307170624 -111128555 1924147976 723217137 1232592770 260399328 -249278363 1224314918 -995809533 -1426479168 678219422 2027595992 2296 -152 5 1700000000 586868382 315 952767 328805632 147169987 1356364675 -1943304200 366908691 1272530174 -1806316257 56408833 -1441332407 1692839837 2055899160 -55125186 1551616166 -1137427753 -261291881 -1102518436 1107857330 1903891276 -772167077 -1074336037 -1707633006 1951952030 -1994302052 939977654 1431268432 -22627756 -1559307973 -1045474369 1315304251 1978439130 1806895858 1257747686 1534715330 -1247393682 -1390637147 1448494699 -1768444114 2048284761 1356108733 -316047004 317612823 -1198230587 1416346584 -2049063578 844157739 -565197372 -1200463589 1771743751 -129366721 1520684008 730270502 204739326 -573988717 1922336116 66358734 -1854438598 2002578316 610312429 1204667078 1448146727 1624994248 705157657 2172128 3422823 -1015209627 1018947 2880 67276608 -1201464716 120108 -1960967737 333301 33 -215244400 1121630396 1781385445 -88171897 -492544784 -1248031100 -1801694630 -544673820 713 -588552269 -1563775001 -1973338023 265110570 425140819 161482206 1 1 37629 2320\n  ok   one source, four languages, one answer\n"
+  },
+  {
+    "command": [
+      "bb",
+      "harnesses"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 70.4106534998864,
+    "source_sha256": "34d3550be8927be347e2c4ff42cca7b6785be5b599841b6bb1ddf6dd70a9613d",
+    "tail": "  ok   every gate's module list is closed under what it imports\n  133 harnesses compile, and 9 shared files compile with them\n  ok   every harness still fits the modules it imports\n  ok   every open roadmap item names only things that exist\n  ok   every program on a foreign runtime is capped\n"
+  },
+  {
+    "command": [
+      "bb",
+      "cssbreak-proof",
+      "--drivers",
+      "/tmp/nome-d1170-work/after",
+      "--output",
+      "docs/research/data/d1170/production-proof.json"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 1.9433226250112057,
+    "source_sha256": "34d3550be8927be347e2c4ff42cca7b6785be5b599841b6bb1ddf6dd70a9613d",
+    "tail": "{\n  \"pdf_sha256\": {\n    \"go\": \"f9d50494a3e9dc1159b09d4c257e066d292b9fb890c03f82be641b72d7bd2365\",\n    \"rust\": \"f9d50494a3e9dc1159b09d4c257e066d292b9fb890c03f82be641b72d7bd2365\",\n    \"java\": \"f9d50494a3e9dc1159b09d4c257e066d292b9fb890c03f82be641b72d7bd2365\",\n    \"csharp\": \"f9d50494a3e9dc1159b09d4c257e066d292b9fb890c03f82be641b72d7bd2365\"\n  },\n  \"words\": 62,\n  \"pages\": 1,\n  \"max_x_pt\": 0.17579599999999118,\n  \"max_y_pt\": 0.4134629999999788,\n  \"max_x_limit_pt\": 0.21,\n  \"max_y_limit_pt\": 0.48,\n  \"qpdf\": true\n}\ncssbreak proof: four hosts and Chrome word origins PASS\n"
+  },
+  {
+    "command": [
+      "bb",
+      "inlinebox",
+      "--drivers",
+      "/tmp/nome-d1170-work/after",
+      "--output",
+      "docs/research/data/d1170/inlinebox.json"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 3.8138074590824544,
+    "source_sha256": "34d3550be8927be347e2c4ff42cca7b6785be5b599841b6bb1ddf6dd70a9613d",
+    "tail": "report-inline-badges {'pages': 1, 'words': 32, 'max_origin_x_pt': 0.20508499999999685, 'max_origin_y_pt': 0.41344900000001417, 'pdf_sha256': {'go': '0d60884c76542e4e55b513301950397b91d9a48c60a1e69915e57668dcd5fb52', 'rust': '0d60884c76542e4e55b513301950397b91d9a48c60a1e69915e57668dcd5fb52', 'java': '0d60884c76542e4e55b513301950397b91d9a48c60a1e69915e57668dcd5fb52', 'csharp': '0d60884c76542e4e55b513301950397b91d9a48c60a1e69915e57668dcd5fb52'}, 'vector_only': True, 'qpdf': True, 'max_origin_x_limit_pt': 0.21, 'max_origin_y_limit_pt': 0.415}\nletter-inline-fragments {'pages': 3, 'words': 57, 'max_origin_x_pt': 0.18164699999999812, 'max_origin_y_pt': 0.4732629999999993, 'pdf_sha256': {'go': '4d625d0a8872d1e772adc8d89d4de0d369fa5f3ba6cac17007f89f76242d6ef5', 'rust': '4d625d0a8872d1e772adc8d89d4de0d369fa5f3ba6cac17007f89f76242d6ef5', 'java': '4d625d0a8872d1e772adc8d89d4de0d369fa5f3ba6cac17007f89f76242d6ef5', 'csharp': '4d625d0a8872d1e772adc8d89d4de0d369fa5f3ba6cac17007f89f76242d6ef5'}, 'vector_only': True, 'qpdf': True, 'max_origin_x_limit_pt': 0.21, 'max_origin_y_limit_pt': 0.48}\nreport-inline-opacity {'pages': 1, 'words': 32, 'max_origin_x_pt': 0.15821699999997918, 'max_origin_y_pt': 0.4134520000000066, 'pdf_sha256': {'go': '081db244d2e9cd947d397c745e450519dbdd794b91ee725a422f6abb383f9d0f', 'rust': '081db244d2e9cd947d397c745e450519dbdd794b91ee725a422f6abb383f9d0f', 'java': '081db244d2e9cd947d397c745e450519dbdd794b91ee725a422f6abb383f9d0f', 'csharp': '081db244d2e9cd947d397c745e450519dbdd794b91ee725a422f6abb383f9d0f'}, 'vector_only': True, 'qpdf': True, 'max_origin_x_limit_pt': 0.21, 'max_origin_y_limit_pt': 0.415}\ninlinebox: three documents, twelve identical vector PDFs; printed word origins within 0.21pt x / 0.48pt y\n"
+  },
+  {
+    "command": [
+      "bb",
+      "link"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 1.095933083910495,
+    "source_sha256": "34d3550be8927be347e2c4ff42cca7b6785be5b599841b6bb1ddf6dd70a9613d",
+    "tail": "  16 link annotations against Chrome, worst difference 0 units\n  link: 39 of 39 (100.0%)\n"
+  },
+  {
+    "command": [
+      "bb",
+      "acceptance-check"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 52.04938058392145,
+    "source_sha256": "34d3550be8927be347e2c4ff42cca7b6785be5b599841b6bb1ddf6dd70a9613d",
+    "tail": "  PASS comparator: identity, four damaged references and exact-edit allowance controls\nok   cached go rust csharp java in /Users/raystubbs/Projects/@3sln/nome/.cache/driver/7c0dab61628370c3c831dd693619929660e1e44d\ndocument                         nome/chrome  max MAE  max ink  text diff  result\ninvoice-single                    1/-        0.00000  0.0000   0.0000     PASS\ninvoice-services                  1/-        0.00000  0.0000   0.0000     PASS\ninvoice-multipage                 3/-        0.00000  0.0000   0.0000     PASS\ninvoice-spans                     1/-        0.00000  0.0000   0.0000     PASS\nquote                             1/-        0.00000  0.0000   0.0000     PASS\nreceipt-thermal                   1/-        0.00000  0.0000   0.0000     PASS\nreceipt-return                    1/-        0.00000  0.0000   0.0000     PASS\nletter-business                   1/-        0.00000  0.0000   0.0000     PASS\nletter-window                     1/-        0.00000  0.0000   0.0000     PASS\nletter-multipage                  2/-        0.00000  0.0000   0.0000     PASS\nreport-quarterly                  1/-        0.00000  0.0000   0.0000     PASS\nreport-toc                        4/-        0.00000  0.0000   0.0000     PASS\nreport-footnotes                  1/-        0.00000  0.0000   0.0000     PASS\nreport-audit                      5/-        0.00000  0.0000   0.0000     PASS\nshipping-label                    1/-        0.00000  0.0000   0.0000     PASS\nshipping-customs                  1/-        0.00000  0.0000   0.0000     PASS\nproduct-grid                      1/-        0.00000  0.0000   0.0000     PASS\nproduct-card                      1/-        0.00000  0.0000   0.0000     PASS\ncertificate                       1/-        0.00000  0.0000   0.0000     PASS\ncertificate-landscape             1/-        0.00000  0.0000   0.0000     PASS\nstatement-bank                    3/-        0.00000  0.0000   0.0000     PASS\nstatement-account                 1/-        0.00000  0.0000   0.0000     PASS\nresume                            1/-        0.00000  0.0000   0.0000     PASS\npacking-list                      1/-        0.00000  0.0000   0.0000     PASS\ninvoice-svg-logo                  1/-        0.00000  0.0000   0.0000     PASS\ninvoice-svg-sprites               1/-        0.00000  0.0000   0.0000     PASS\ninvoice-inline-svg                1/-        0.00000  0.0000   0.0000     PASS\nsvg-image-contexts                1/-        0.00000  0.0000   0.0000     PASS\nshipping-svg-code                 1/-        0.00000  0.0000   0.0000     PASS\nreport-svg-gradients              1/-        0.00000  0.0000   0.0000     PASS\nsvg-compositing-tagged            1/-        0.00000  0.0000   0.0000     PASS\nreport-svg-chart                  1/-        0.00000  0.0000   0.0000     PASS\nsvg-patterns-diagram              1/-        0.00000  0.0000   0.0000     PASS\nreport-math-inline                1/-        0.00000  0.0000   0.0000     PASS\nreport-math-formulas              1/-        0.00000  0.0000   0.0000     PASS\nreport-math-matrices              1/-        0.00000  0.0000   0.0000     PASS\ninvoice-gradient-header           1/-        0.00000  0.0000   0.0000     PASS\nreport-gradient-cover             1/-        0.00000  0.0000   0.0000     PASS\nlabel-gradient-stripes            1/-        0.00000  0.0000   0.0000     PASS\nletter-woff2                      1/-        0.00000  0.0000   0.0000     PASS\nwebp-lossless                     1/-        0.00000  0.0000   0.0000     PASS\nwebp-lossy                        1/-        0.00000  0.0000   0.0000     PASS\nwebp-first-frame                  1/-        0.00000  0.0000   0.0000     PASS\nborderimage-vector                1/-        0.00000  0.0000   0.0000     PASS\nborderimage-raster                1/-        0.00000  0.0000   0.0000     PASS\nborderimage-gradients             1/-        0.00000  0.0000   0.0000     PASS\nbackground-percentage-padding     1/-        0.00000  0.0000   0.0000     PASS\nleaders-dispatch                  1/-        0.00000  0.0000   0.0000     PASS\nsvg-masks                         1/-        0.00000  0.0000   0.0000     PASS\nvariables-dispatch                1/-        0.00000  0.0000   0.0000     PASS\ndispatch-color-palette            1/-        0.00000  0.0000   0.0000     PASS\nreport-inline-badges              1/-        0.00000  0.0000   0.0000     PASS\nletter-inline-fragments           3/-        0.00000  0.0000   0.0000     PASS\nreport-inline-opacity             1/-        0.00000  0.0000   0.0000     PASS\nletter-text-controls              1/-        0.00000  0.0000   0.0000     PASS\n55 PASS; 55 documents\n"
+  },
+  {
+    "command": [
+      "bb",
+      "acceptance",
+      "--verify",
+      "--drivers",
+      "/tmp/nome-d1170-work/after",
+      "--output",
+      "/tmp/nome-d1170-work/acceptance-final"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 67.64679362508468,
+    "source_sha256": "34d3550be8927be347e2c4ff42cca7b6785be5b599841b6bb1ddf6dd70a9613d",
+    "tail": "document                         nome/chrome  max MAE  max ink  text diff  result\ninvoice-single                    1/1        0.00638  0.2070   0.0000     PASS\ninvoice-services                  1/1        0.00526  0.1916   0.0000     PASS\ninvoice-multipage                 3/3        0.01158  0.1930   0.0000     PASS\ninvoice-spans                     1/1        0.00354  0.1746   0.0000     PASS\nquote                             1/1        0.00604  0.1985   0.0000     PASS\nreceipt-thermal                   1/1        0.00649  0.2938   0.0000     PASS\nreceipt-return                    1/1        0.00379  0.1993   0.0000     PASS\nletter-business                   1/1        0.00959  0.2980   0.0000     PASS\nletter-window                     1/1        0.00590  0.2784   0.0000     PASS\nletter-multipage                  2/2        0.01709  0.3062   0.0000     PASS\nreport-quarterly                  1/1        0.01052  0.2162   0.0000     PASS\nreport-toc                        4/4        0.00415  0.4850   0.0327     PASS\nreport-footnotes                  1/1        0.00538  0.2582   0.0000     PASS\nreport-audit                      5/5        0.00737  0.1790   0.0000     PASS\nshipping-label                    1/1        0.00564  0.1481   0.0000     PASS\nshipping-customs                  1/1        0.00795  0.2400   0.0000     PASS\nproduct-grid                      1/1        0.00480  0.2874   0.0000     PASS\nproduct-card                      1/1        0.00255  0.1390   0.0000     PASS\ncertificate                       1/1        0.00306  0.2319   0.0000     PASS\ncertificate-landscape             1/1        0.00406  0.2464   0.0000     PASS\nstatement-bank                    3/3        0.01328  0.2846   0.0000     PASS\nstatement-account                 1/1        0.00999  0.2006   0.0000     PASS\nresume                            1/1        0.00914  0.2998   0.0222     PASS\npacking-list                      1/1        0.00546  0.2183   0.0000     PASS\ninvoice-svg-logo                  1/1        0.00268  0.0114   0.0000     PASS\ninvoice-svg-sprites               1/1        0.00214  0.0152   0.0000     PASS\ninvoice-inline-svg                1/1        0.00265  0.0113   0.0000     PASS\nsvg-image-contexts                1/1        0.00508  0.0290   0.0000     PASS\nshipping-svg-code                 1/1        0.00112  0.0073   0.0000     PASS\nreport-svg-gradients              1/1        0.00220  0.0102   0.0000     PASS\nsvg-compositing-tagged            1/1        0.00274  0.0286   0.0000     PASS\nreport-svg-chart                  1/1        0.00166  0.0872   0.0000     PASS\nsvg-patterns-diagram              1/1        0.00492  0.0313   0.0000     PASS\nreport-math-inline                1/1        0.00139  0.0890   0.0000     PASS\nreport-math-formulas              1/1        0.00245  0.1075   0.0000     PASS\nreport-math-matrices              1/1        0.00276  0.1322   0.0000     PASS\ninvoice-gradient-header           1/1        0.00494  0.0407   0.0000     PASS\nreport-gradient-cover             1/1        0.00213  0.0061   0.0000     PASS\nlabel-gradient-stripes            1/1        0.00345  0.0629   0.0000     PASS\nletter-woff2                      1/1        0.00959  0.2980   0.0000     PASS\nwebp-lossless                     1/1        0.00842  0.1182   0.0000     PASS\nwebp-lossy                        1/1        0.00987  0.1446   0.0000     PASS\nwebp-first-frame                  1/1        0.00720  0.1737   0.0000     PASS\nborderimage-vector                1/1        0.00614  0.0814   0.0000     PASS\nborderimage-raster                1/1        0.00764  0.0735   0.0000     PASS\nborderimage-gradients             1/1        0.00397  0.0471   0.0000     PASS\nbackground-percentage-padding     1/1        0.00175  0.0403   0.0000     PASS\nleaders-dispatch                  1/1        0.00459  0.2237   0.0000     PASS\nsvg-masks                         1/1        0.00423  0.0218   0.0000     PASS\nvariables-dispatch                1/1        0.00247  0.0277   0.0000     PASS\ndispatch-color-palette            1/1        0.00237  0.0088   0.0000     PASS\nreport-inline-badges              1/1        0.00462  0.2675   0.0000     PASS\nletter-inline-fragments           3/3        0.01340  0.1386   0.0000     PASS\nreport-inline-opacity             1/1        0.00418  0.0580   0.0000     PASS\nletter-text-controls              1/1        0.00579  0.2612   0.0000     PASS\n55 PASS; 55 documents\nArtifacts: /private/tmp/nome-d1170-work/acceptance-final\n"
+  }
+]

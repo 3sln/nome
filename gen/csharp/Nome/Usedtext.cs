@@ -404,6 +404,39 @@ public static class Usedtext {
     public static int UsBorderImageRepeat() {
         return 132;
     }
+    public static int UsWordBreak() {
+        return 133;
+    }
+    public static int UsOverflowWrap() {
+        return 134;
+    }
+    public static int UsLineBreak() {
+        return 135;
+    }
+    public static int UtExtraCount() {
+        return 3;
+    }
+    public static int UtExtraProp(int field) {
+        if (field == 0) {
+            return Props.PropWordBreak();
+        }
+        if (field == 1) {
+            return Props.PropOverflowWrap();
+        }
+        return Props.PropLineBreak();
+    }
+    public static int UtExtraField(int prop) {
+        if (prop == Props.PropWordBreak()) {
+            return 0;
+        }
+        if (prop == Props.PropOverflowWrap()) {
+            return 1;
+        }
+        if (prop == Props.PropLineBreak()) {
+            return 2;
+        }
+        return -1;
+    }
     public static int UtSlotCount() {
         return 125;
     }

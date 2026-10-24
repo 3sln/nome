@@ -9,7 +9,7 @@
             [nome.blocklayout :refer [bm-at bm-edges-inline-start bm-edges-inline-end]]
             [nome.shape :refer [sh-buffer-len sh-cluster-at sh-advance-at]]
             [nome.lines :refer [ln-inline-marker ln-line-count ln-line-start ln-line-end
-                                ln-visible-end ln-width]]
+                                ln-visible-end ln-visible-line-end ln-width]]
             [nome.linebreak :refer [lb-break-between-t]]
             [kin.lang :refer [defn return let set while if do comment quot
                               + - * < > <= >= == != and or]]))
@@ -142,7 +142,7 @@
           ^:mut ^I32 line 0]
       (while (< line (ln-line-count out))
         (let [^I32 from (ln-line-start out line) ^I32 to (ln-line-end out line)
-              ^I32 end (ln-visible-end cps from to) ^I32 start (cells-len nc)
+              ^I32 end (ln-visible-line-end cps out line) ^I32 start (cells-len nc)
               ^:mut ^I32 r 0 ^:mut ^I32 level 0]
           (if (> (cells-len levels) 0) (set level (cells-at levels from)))
           ;; Open outer to inner; finish in the opposite order. The owned hidden

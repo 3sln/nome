@@ -1,0 +1,45 @@
+    CSS break controls: nowrap
+      want "[1]"
+      got  "[2]"
+    CSS break controls: pre
+      want "[2]"
+      got  "[4]"
+    CSS break controls: break-spaces
+      want "[3]"
+      got  "[2]"
+    CSS break controls: break-all
+      want "[2]"
+      got  "[1]"
+    CSS break controls: anywhere
+      want "[2]"
+      got  "[1]"
+    CSS break controls: break-word
+      want "[2]"
+      got  "[1]"
+    CSS break controls: word-break alias
+      want "[2]"
+      got  "[1]"
+    CSS break controls: line-break anywhere
+      want "[2]"
+      got  "[1]"
+    CSS break controls: nowrap beats emergency
+      want "[1]"
+      got  "[2]"
+    CSS break controls: inline nowrap
+      want "[2]"
+      got  "[3]"
+    CSS break controls: inline break-all
+      want "[2]"
+      got  "[1]"
+    CSS break controls: none keeps tailoring
+      want "[2]"
+      got  "[1]"
+    CSS break controls: auto keeps tailoring
+      want "[2]"
+      got  "[1]"
+    CSS break controls: grapheme emergency
+      want "[2]"
+      got  "[1]"
+  engine: 4 of 18 (22.2%)
+exit status 1
+Error while executing task: engine

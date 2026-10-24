@@ -1,0 +1,6 @@
+    and preserved white space is a line
+      want "60"
+      got  "glyphs 3"
+  engine: 2011 of 2012 (100.0%)
+exit status 1
+Error while executing task: engine

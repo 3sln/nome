@@ -2161,6 +2161,35 @@
         }
       ],
       "page_footer": false
+    },
+    {
+      "id": "letter-text-controls",
+      "title": "Dispatch routing letter with CSS text controls",
+      "category": "letter",
+      "features": [
+        "white-space:nowrap",
+        "white-space:pre",
+        "white-space:pre-wrap",
+        "white-space:pre-line",
+        "white-space:break-spaces",
+        "overflow-wrap:anywhere",
+        "word-break:break-all"
+      ],
+      "required_text": [
+        "Dispatch routing letter",
+        "NORTH DEPOT 42",
+        "Dispatch Office"
+      ],
+      "identity": true,
+      "nome_pages": 1,
+      "page_footer": false,
+      "exception": {
+        "reason": "D1170: Liberation Sans Bold at 16px (26px title), exact words/pages and independent Chrome printed word origins within 0.176pt x / 0.414pt y; residual font-raster rounding gives ink0.26118. New-document allowance only; the frozen driver fails raster/text. See docs/research/css-text-controls.md.",
+        "issue": "ROADMAP D1170",
+        "raster": {
+          "max_ink_diff": 0.27
+        }
+      }
     }
   ],
   "oracle_gaps": {
@@ -2217,6 +2246,11 @@
       "family": "AcceptanceWeb",
       "path": "fonts/LiberationSansBold.woff2",
       "sha256": "6ed090d9fbe78aa4d0f27ef89d7c32c92c06a57236471749a34d1b372a6e39bb"
+    },
+    {
+      "family": "AcceptanceText",
+      "path": "fonts/TextControls.ttf",
+      "sha256": "fcff6573cf581d515a5a402de3da13398a006522668010e33e4960461cff45e3"
     }
   ]
 }

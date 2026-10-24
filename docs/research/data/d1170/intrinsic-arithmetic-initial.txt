@@ -1,0 +1,30 @@
+    CSS break intrinsic:  / AAAA
+      want "2956:2956"
+      got  "2960:2960"
+    CSS break intrinsic: overflow-wrap:anywhere / AAAA
+      want "739:2956"
+      got  "740:2960"
+    CSS break intrinsic: overflow-wrap:break-word / AAAA
+      want "2956:2956"
+      got  "2960:2960"
+    CSS break intrinsic: word-break:break-word;overflow-wrap:normal / AAAA
+      want "739:2956"
+      got  "740:2960"
+    CSS break intrinsic: word-break:break-all / AAAA
+      want "739:2956"
+      got  "740:2960"
+    CSS break intrinsic: white-space:nowrap / AA AA
+      want "3240:3240"
+      got  "3169:3169"
+    CSS break intrinsic: white-space:pre / A 
+      want "1023:1023"
+      got  "987:987"
+    CSS break intrinsic: white-space:pre-wrap / A 
+      want "739:1023"
+      got  "702:987"
+    CSS break intrinsic: white-space:break-spaces / A 
+      want "1023:1023"
+      got  "987:987"
+  engine: 1998 of 2007 (99.6%)
+exit status 1
+Error while executing task: engine

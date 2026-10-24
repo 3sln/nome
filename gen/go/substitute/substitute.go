@@ -619,14 +619,25 @@ func SuFill(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *por
 		var node int32 = 0
 		var count int32 = 0
 		var borderNodes *port.Cells = port.NewCells()
+		var extra *port.Cells = port.NewCells()
 		var sr int32 = 0
 		for sr < dom.NodeCount(nodes) {
 			port.CellsPush(borderNodes, 0)
 			sr += 1
 		}
 		sr = 0
+		for sr < usedtext.UtExtraCount() {
+			port.CellsPush(extra, 0)
+			sr += 1
+		}
+		sr = 0
 		for sr < computed.SvCount(style) {
-			if computed.SvAt(style, sr, computed.VfProp()) == props.PropBorderImageSource() {
+			var prop int32 = computed.SvAt(style, sr, computed.VfProp())
+			var ef int32 = usedtext.UtExtraField(prop)
+			if ef >= 0 {
+				port.CellsSet(extra, ef, 1)
+			}
+			if prop == props.PropBorderImageSource() {
 				var owner int32 = computed.SvAt(style, sr, computed.VfEl())
 				if (owner >= 0) && (owner < dom.NodeCount(nodes)) {
 					if cascadeloop.CwTextLen(cdx, cdb, computed.SvAt(style, sr, computed.VfSheet()), computed.SvAt(style, sr, computed.VfDecl())) > 0 {
@@ -636,6 +647,16 @@ func SuFill(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *por
 			}
 			sr += 1
 		}
+		var scanExtra int32 = 0
+		var keptExtra int32 = 0
+		for scanExtra < usedtext.UtExtraCount() {
+			if port.CellsAt(extra, scanExtra) == 1 {
+				port.CellsSet(extra, keptExtra, scanExtra)
+				keptExtra += 1
+			}
+			scanExtra += 1
+		}
+		port.CellsDrop(extra, keptExtra)
 		for node < dom.NodeCount(nodes) {
 			if (dom.NodeAt(nodes, node, dom.NfKind()) == dom.NkElement()) && (dom.NodeAt(nodes, node, dom.NfNs()) == dom.NsMathml()) {
 				var field int32 = 0
@@ -692,6 +713,24 @@ func SuFill(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *por
 					count += 1
 					bs += 1
 				}
+			}
+			var xf int32 = 0
+			for xf < port.CellsLen(extra) {
+				var slot int32 = port.CellsAt(extra, xf)
+				var xp int32 = usedtext.UtExtraProp(slot)
+				var xw int32 = node
+				if SuValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, node, xp, 0, v, info) == 1 {
+					xw = port.CellsAt(info, 0)
+				} else {
+					SuInitialText(xp, v)
+				}
+				port.CellsPush(rows, node)
+				port.CellsPush(rows, 133+slot)
+				port.CellsPush(rows, SuIntern(table, seen, v))
+				port.CellsPush(rows, port.BytesLen(v))
+				port.CellsPush(rows, xw)
+				count += 1
+				xf += 1
 			}
 			node += 1
 		}

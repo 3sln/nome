@@ -1,0 +1,8 @@
+    CSS break controls: longhands break-spaces nowrap
+      want "[1]"
+      got  "[2]"
+    CSS break controls: longhands preserve-breaks nowrap
+      want "[2]"
+      got  "[4]"
+  engine: 19 of 21 (90.5%)
+exit status 1

@@ -1746,3 +1746,15 @@ func PropBorderImageRepeat() int32 {
 func PropBorder() int32 {
 	return 40
 }
+
+func PropWordBreak() int32 {
+	return 500
+}
+
+func PropOverflowWrap() int32 {
+	return 335
+}
+
+func PropLineBreak() int32 {
+	return 264
+}

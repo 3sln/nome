@@ -313,17 +313,29 @@ public final class Textpass {
         nome.Port.Cells modes = nome.Port.newCells();
         int i = 0;
         int last = -1;
+        int paragraphMode = Usedtext.utWhiteSpace(t, rows, el);
         int mode = 0;
         int marked = 0;
+        int controlled = 0;
+        if (paragraphMode != 0) {
+            controlled = 1;
+        }
         Para.paGatherInline(boxes, kids, facts, model, nodes, text, b, raw, rawown);
         while (i < nome.Port.cellsLen(rawown)) {
             int box = nome.Port.cellsAt(rawown, i);
             if (box != last) {
                 int oe = Para.paOwnerEl(boxes, nodes, box);
                 last = box;
-                mode = Usedtext.utWhiteSpace(t, rows, el);
-                if (oe >= 0) {
+                mode = paragraphMode;
+                if ((oe >= 0) && (oe != el)) {
                     mode = Usedtext.utWhiteSpace(t, rows, oe);
+                    if (controlled == 0) {
+                        int guardParent = Dom.nodeAt(nodes, oe, Dom.nfParent());
+                        controlled = Cssbreak.cbChainNeeded(t, rows, nodes, guardParent, el);
+                    }
+                }
+                if (mode != 0) {
+                    controlled = 1;
                 }
             }
             if (Para.paPrivateEdge(boxes, nodes, nome.Port.cellsAt(rawown, i), nome.Port.cellsAt(raw, i)) == 1) {
@@ -360,7 +372,7 @@ public final class Textpass {
         nome.Port.cellsDrop(cps, 0);
         nome.Port.cellsDrop(owner, 0);
         Casemap.cmTransform(tts, raw, rawown, cps, owner);
-        return 1 + marked;
+        return (1 + marked) + (controlled * 4);
     }
     public static int tpBelowRtl() {
         // U+0590, the first code point a right-to-left, Arabic-number or
@@ -650,6 +662,14 @@ public final class Textpass {
         nome.Port.Cells nowc = nome.Port.newCells();
         return tpParaShapeX(faces, memo, cps, levels, scripts, chface, csizes, psize, buf, none, nowc);
     }
+    public static int tpIntrinsicMin(nome.Port.Cells cps, nome.Port.Cells buf, nome.Port.Cells lx, nome.Port.Cells out) {
+        Lines.lnCssMode(lx, 1);
+        return Intrinsic.inParaMinX(cps, buf, lx, out);
+    }
+    public static int tpIntrinsicMax(nome.Port.Cells cps, nome.Port.Cells buf, nome.Port.Cells lx, nome.Port.Cells out) {
+        Lines.lnCssMode(lx, 2);
+        return Intrinsic.inParaMaxX(cps, buf, lx, out);
+    }
     public static int tpParaIntrinsic(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells intr, nome.Port.Cells cps, nome.Port.Cells buf, nome.Port.Cells lx, nome.Port.Cells owner, int b) {
         // THE PARAGRAPH'S MIN- AND MAX-CONTENT WIDTHS (D938), the breaker
         // with no room and with no limit -- and its INLINE FLOATS (P3.13),
@@ -658,11 +678,12 @@ public final class Textpass {
         // with every float beside it.
         nome.Port.Cells imeas = nome.Port.newCells();
         int at = b * Intrinsic.inStride();
-        int lo = Intrinsic.inParaMinX(cps, buf, lx, imeas);
-        int hi = Intrinsic.inParaMaxX(cps, buf, lx, imeas);
+        int lo = tpIntrinsicMin(cps, buf, lx, imeas);
+        int hi = tpIntrinsicMax(cps, buf, lx, imeas);
         int pmin = lo;
         int pmax = hi;
         int i = 0;
+        Lines.lnCssMode(lx, 0);
         nome.Port.cellsSet(intr, at + Intrinsic.inMin(), lo);
         nome.Port.cellsSet(intr, at + Intrinsic.inMax(), hi);
         while (i < nome.Port.cellsLen(cps)) {
@@ -780,7 +801,7 @@ public final class Textpass {
             nome.Port.cellsPush(sfirst, -1);
             nome.Port.cellsPush(slast, -1);
             int from = Lines.lnLineStart(out, i);
-            int to = Lines.lnVisibleEnd(text, from, Lines.lnLineEnd(out, i));
+            int to = Lines.lnVisibleLineEnd(text, out, i);
             int k = from;
             if (from < 0) {
                 return 0;
@@ -1177,7 +1198,7 @@ public final class Textpass {
             ob += 1;
         }
         Para.paObjectWidths(cps, buf, owner, owidths);
-        if (gathered == 2) {
+        if ((gathered & 3) == 2) {
             Para.paEdgeWidths(cps, boxes, nodes, model, owner, buf);
         }
         Para.paFloatObjects(cps, buf, owner, facts, model);
@@ -1219,6 +1240,8 @@ public final class Textpass {
         nome.Port.Cells out = nome.Port.newCells();
         nome.Port.Cells lx = nome.Port.newCells();
         nome.Port.Cells painted = nome.Port.newCells();
+        nome.Port.Cells controls = nome.Port.newCells();
+        nome.Port.Cells boundaries = nome.Port.newCells();
         int avail = nome.Port.cellsAt(widths, b);
         nome.Port.Cells flts = nome.Port.newCells();
         int frtl = Usedtext.utRtl(t, rows, el);
@@ -1248,9 +1271,13 @@ public final class Textpass {
             nome.Port.cellsDrop(precision, 0);
         }
         Lines.lnIndex(cps, buf, lx, 0);
-        if (gathered == 2) {
+        if ((gathered & 3) == 2) {
             Inlineflow.ibIndex(boxes, t, rows, model, cps, owner, buf, lx);
         }
+        if (((gathered & 4) != 0) || (Cssbreak.cbOptional(rows) == 1)) {
+            Cssbreak.cbBuild(boxes, nodes, attrs, text, t, rows, cps, owner, el, controls, boundaries);
+        }
+        Cssbreak.cbIndexWs(cps, controls, boundaries, lx);
         tpParaIntrinsic(boxes, kids, facts, model, intr, cps, buf, lx, owner, b);
         Lines.lnRefine(cps, buf, precision, lx, painted);
         int count = 0;
@@ -1303,9 +1330,10 @@ public final class Textpass {
                 if (Para.paRetab(cps, buf, out, tabw, half, indent) > 0) {
                     if (hmode == Lines.lnHyManual()) {
                         Lines.lnIndex(cps, buf, lx, 0);
-                        if (gathered == 2) {
+                        if ((gathered & 3) == 2) {
                             Inlineflow.ibIndex(boxes, t, rows, model, cps, owner, buf, lx);
                         }
+                        Cssbreak.cbIndexWs(cps, controls, boundaries, lx);
                         Lines.lnRefine(cps, buf, precision, lx, painted);
                         count = Para.paLinesIndentX(cps, buf, lx, avail, out, indent);
                         Para.paRetab(cps, buf, out, tabw, half, indent);
@@ -1316,14 +1344,28 @@ public final class Textpass {
         if (count <= 0) {
             return 0;
         }
-        if ((gathered == 2) && (Inlineflow.ibExpand(boxes, t, rows, model, cps, owner, levels, letters, buf, out) == 1)) {
+        Lines.lnRenderLines(cps, controls, out);
+        if (((gathered & 3) == 2) && (Inlineflow.ibExpand(boxes, t, rows, model, cps, owner, levels, letters, buf, out) == 1)) {
             Lines.lnIndex(cps, buf, painted, 0);
+            if (((gathered & 4) != 0) || (Cssbreak.cbOptional(rows) == 1)) {
+                Cssbreak.cbBuild(boxes, nodes, attrs, text, t, rows, cps, owner, el, controls, boundaries);
+            }
+            Cssbreak.cbIndexWs(cps, controls, boundaries, painted);
+            Lines.lnRenderLines(cps, controls, out);
         }
         int paintLine = 0;
         while (paintLine < count) {
             int from = Lines.lnLineStart(out, paintLine);
             int to = Lines.lnLineEnd(out, paintLine);
-            int width = Lines.lnWidthX(cps, buf, painted, from, to);
+            int paintRoom = avail;
+            int width = 0;
+            if (banded == 1) {
+                paintRoom = Para.paBandAvail(flts, spots, paintLine, lh, avail);
+            }
+            if (paintLine == 0) {
+                paintRoom -= indent;
+            }
+            width = Lines.lnPaintWidthX(cps, buf, painted, from, to, paintRoom);
             if (paintLine < nome.Port.cellsLen(hflags)) {
                 if (nome.Port.cellsAt(hflags, paintLine) == 1) {
                     width += hyw;

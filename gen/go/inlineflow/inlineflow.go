@@ -225,7 +225,7 @@ func IbExpand(boxes *port.Cells, t []byte, rows *port.Cells, model *port.Cells, 
 	for line < lines.LnLineCount(out) {
 		var from int32 = lines.LnLineStart(out, line)
 		var to int32 = lines.LnLineEnd(out, line)
-		var end int32 = lines.LnVisibleEnd(cps, from, to)
+		var end int32 = lines.LnVisibleLineEnd(cps, out, line)
 		var start int32 = port.CellsLen(nc)
 		var r int32 = 0
 		var level int32 = 0

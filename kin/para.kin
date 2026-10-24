@@ -38,14 +38,14 @@
             [nome.wspace :refer [ws-collapse-by ws-collapses
                                  ws-normal ws-pre
                                  ws-nowrap ws-pre-wrap ws-pre-line
-                                 ws-break-spaces]]
+                                 ws-break-spaces ws-preserve-breaks-nowrap]]
             [nome.boxtree :refer [bx-at bx-kid bx-count bf-el bf-count
                                   bf-outer bf-inner]]
             [nome.display :refer [ot-inline it-flow]]
             [nome.adjoin :refer [af-at af-flow af-set af-line-box]]
             [nome.lines :refer [ln-fit ln-fit-t ln-line-count ln-line-start
                                 ln-line-end ln-line-width ln-ow-normal
-                                ln-ow-anywhere ln-visible-end
+                                ln-ow-anywhere ln-visible-end ln-visible-line-end
                                 ln-offset ln-justify ln-start ln-fit-ti
                                 ln-align-of ln-align-auto ln-opportunities
                                 ln-expansion ln-word-separator
@@ -494,9 +494,11 @@
   (comment "`wrap` is 0 `wrap`, 1 `nowrap`. The shorthand's own keywords are")
   (comment "these pairs -- `pre` is `preserve nowrap`.")
   (if (== collapse 3)
-    (return (ws-break-spaces)))
+    (do (if (== wrap 1) (return (ws-pre)))
+        (return (ws-break-spaces))))
   (if (== collapse 2)
-    (return (ws-pre-line)))
+    (do (if (== wrap 1) (return (ws-preserve-breaks-nowrap)))
+        (return (ws-pre-line))))
   (if (== collapse 1)
     (do (if (== wrap 1)
           (return (ws-pre)))
@@ -768,7 +770,7 @@
         ^:mut ^I32 li 0]
     (while (< li nlines)
       (do (let [^I32 from (ln-line-start out li)
-                ^I32 to (ln-visible-end text from (ln-line-end out li))
+                ^I32 to (ln-visible-line-end text out li)
                 ^I32 last (sh-slice-last buf from to)]
             (if (> last 0)
               (let [^I32 g (- last 1)
@@ -1585,7 +1587,7 @@
   (cells-drop vis 0)
   (cells-drop glevels 0)
   (let [^I32 from (ln-line-start out line)
-        ^I32 to (ln-visible-end text from (ln-line-end out line))]
+        ^I32 to (ln-visible-line-end text out line)]
     (let [^I32 first (sh-slice-first buf from to)
           ^I32 last (sh-slice-last buf from to)
           ^:mut ^I32 g 0]
@@ -1755,7 +1757,7 @@
   (comment "be passed, because Rust lends every arena mutably and refuses one")
   (comment "arena twice in a call -- and library kin allocates no other.")
   (let [^I32 from (ln-line-start out line)
-        ^I32 to (ln-visible-end text from (ln-line-end out line))
+        ^I32 to (ln-visible-line-end text out line)
         ^I32 width (ln-line-width out line)]
     (return (pa-run-walk text buf owner who from to width x0 y0 stretch out 0
                          run))))
@@ -1766,7 +1768,7 @@
   (comment "One line's glyphs drawn in VISUAL order: `vis` is")
   (comment "`pa-visual-glyphs`' answer for the same line.")
   (let [^I32 from (ln-line-start out line)
-        ^I32 to (ln-visible-end text from (ln-line-end out line))
+        ^I32 to (ln-visible-line-end text out line)
         ^I32 width (ln-line-width out line)]
     (return (pa-run-walk text buf owner who from to width x0 y0 stretch vis 1
                          run))))
@@ -1841,7 +1843,7 @@
   (comment "`pa-run-extent-v` in logical order; `out` stands in for the")
   (comment "visual order, as in `pa-run-of`.")
   (let [^I32 from (ln-line-start out line)
-        ^I32 to (ln-visible-end text from (ln-line-end out line))
+        ^I32 to (ln-visible-line-end text out line)
         ^I32 width (ln-line-width out line)]
     (return (pa-extent-walk text buf owner who from to width x0 stretch out 0
                             ext))))
@@ -1855,7 +1857,7 @@
   (comment "glyphs reordering split apart gets one extent across the gap --")
   (comment "`pa-run-pieces-v`, below, is the one that cuts it into pieces.")
   (let [^I32 from (ln-line-start out line)
-        ^I32 to (ln-visible-end text from (ln-line-end out line))
+        ^I32 to (ln-visible-line-end text out line)
         ^I32 width (ln-line-width out line)]
     (return (pa-extent-walk text buf owner who from to width x0 stretch vis 1
                             ext))))
@@ -1939,7 +1941,7 @@
   (comment "never splits one -- this answers one piece, equal to")
   (comment "`pa-run-extent`'s, or none.")
   (let [^I32 from (ln-line-start out line)
-        ^I32 to (ln-visible-end text from (ln-line-end out line))
+        ^I32 to (ln-visible-line-end text out line)
         ^I32 width (ln-line-width out line)]
     (return (pa-pieces-walk text buf owner who from to width x0 stretch out 0 0
                             pieces))))
@@ -1952,7 +1954,7 @@
   (comment "run, in the pen coordinates `pa-run-of-v` draws in. Answers how")
   (comment "many pieces; `cells-len pieces` is twice that.")
   (let [^I32 from (ln-line-start out line)
-        ^I32 to (ln-visible-end text from (ln-line-end out line))
+        ^I32 to (ln-visible-line-end text out line)
         ^I32 width (ln-line-width out line)]
     (return (pa-pieces-walk text buf owner who from to width x0 stretch vis 1 0
                             pieces))))
@@ -1963,7 +1965,7 @@
                                   ^Cells owner ^I32 who ^I32 line ^I32 x0
                                   ^I32 stretch ^Cells vis ^:mut ^Cells pieces]
   (let [^I32 from (ln-line-start out line)
-        ^I32 to (ln-visible-end text from (ln-line-end out line))]
+        ^I32 to (ln-visible-line-end text out line)]
     (return (pa-pieces-walk text buf owner who from to (ln-line-width out line)
                             x0 stretch vis 1 1 pieces))))
 
@@ -2596,7 +2598,7 @@
   (let [^I32 end (ln-line-end out i)
         ^:mut ^I32 c (ln-line-start out i)
         ^I32 lfrom (ln-line-start out i)
-        ^I32 lto (ln-visible-end text lfrom end)
+        ^I32 lto (ln-visible-line-end text out i)
         ^I32 lwidth (ln-line-width out i)
         ^:mut ^I32 got 0]
     (while (< c end)

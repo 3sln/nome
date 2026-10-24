@@ -417,6 +417,39 @@ pub fn us_border_image_outset() -> i32 {
 pub fn us_border_image_repeat() -> i32 {
     return 132;
 }
+pub fn us_word_break() -> i32 {
+    return 133;
+}
+pub fn us_overflow_wrap() -> i32 {
+    return 134;
+}
+pub fn us_line_break() -> i32 {
+    return 135;
+}
+pub fn ut_extra_count() -> i32 {
+    return 3;
+}
+pub fn ut_extra_prop(field: i32) -> i32 {
+    if field == 0 {
+        return prop_word_break();
+    }
+    if field == 1 {
+        return prop_overflow_wrap();
+    }
+    return prop_line_break();
+}
+pub fn ut_extra_field(prop: i32) -> i32 {
+    if prop == prop_word_break() {
+        return 0;
+    }
+    if prop == prop_overflow_wrap() {
+        return 1;
+    }
+    if prop == prop_line_break() {
+        return 2;
+    }
+    return -1;
+}
 pub fn ut_slot_count() -> i32 {
     return 125;
 }

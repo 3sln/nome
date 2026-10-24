@@ -1,0 +1,8 @@
+    CSS break CJK: nowrap children boundary
+      want "[2]"
+      got  "[1]"
+    CSS break CJK: nowrap parent boundary
+      want "[1]"
+      got  "[2]"
+  engine: 6 of 8 (75.0%)
+exit status 1

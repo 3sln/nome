@@ -1,0 +1,200 @@
+;; Spec arithmetic over ten-unit letters and five-unit preserved spaces.
+(ns nome.cssbreaktest
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.test :refer [deftest assert-eq new-cells text-blob]]
+            [nome.port :refer [cells-at cells-push cells-drop cells-len cells-set]]
+            [nome.wspace :refer [ws-collapse ws-other-separator ws-collapses ws-wraps ws-keeps-breaks]]
+            [nome.para :refer [pa-ws-mode]]
+            [nome.cssbreak :refer [cb-index cb-opportunity cb-index-ws cb-common-el cb-chain-needed cb-optional]]
+            [nome.lines :refer [ln-index ln-line-count ln-line-width ln-css-mode ln-paint-width-x ln-render-lines ln-visible-line-end ln-css-at ln-inline-marker]]
+            [nome.intrinsic :refer [in-para-min-x in-para-max-x]]
+            [nome.linebreak :refer [lb-tailor lb-loose lb-strict lb-wb-keep-all]]
+            [kin.lang :refer [defn return let set while if do + * < ==]]))
+
+(defn ^I32 sample [^:mut ^Cells text ^:mut ^Cells buf ^:mut ^Cells controls
+                     ^I32 ws ^I32 tailor ^I32 overflow ^I32 spaces]
+  (cells-drop text 0) (cells-drop buf 0) (cells-drop controls 0)
+  (cells-push text 65)
+  (let [^:mut ^I32 s 0]
+    (while (< s spaces) (do (cells-push text 32) (set s (+ s 1)))))
+  (cells-push text 66)
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len text))
+      (do (cells-push buf (cells-at text i)) (cells-push buf i) (cells-push buf 0)
+          (if (== (cells-at text i) 32) (cells-push buf 5) (cells-push buf 10))
+          (let [^:mut ^I32 k 0]
+            (while (< k 8) (do (cells-push buf 0) (set k (+ k 1)))))
+          (cells-push controls ws) (cells-push controls tailor) (cells-push controls overflow)
+          (set i (+ i 1)))))
+  (return 0))
+
+(deftest test-production-nowrap-and-pre-ignore-emergency-cuts
+  (let [^Cells text (new-cells) ^Cells buf (new-cells) ^Cells controls (new-cells)
+        ^Cells lx (new-cells) ^Cells out (new-cells) ^:mut ^I32 ws 1]
+    (while (< ws 3)
+      (do (sample text buf controls ws 16 2 1)
+          (ln-index text buf lx 0) (cb-index text controls lx)
+          (assert-eq (in-para-min-x text buf lx out) 25 "no soft or emergency break, even with break-all")
+          (assert-eq (ln-line-count out) 1 "a nowrap minimum is its unbroken line")
+          (set ws (+ ws 1))))))
+
+(deftest test-production-preserved-space-minima
+  (let [^Cells text (new-cells) ^Cells buf (new-cells) ^Cells controls (new-cells)
+        ^Cells lx (new-cells) ^Cells out (new-cells)]
+    (sample text buf controls 3 0 0 4)
+    (ln-index text buf lx 0) (cb-index text controls lx)
+    (assert-eq (in-para-min-x text buf lx out) 10 "pre-wrap hangs a whole preserved run")
+    (sample text buf controls 5 0 0 4)
+    (ln-index text buf lx 0) (cb-index text controls lx)
+    (assert-eq (in-para-min-x text buf lx out) 15 "break-spaces keeps the first space with its preceding letter")
+    (assert-eq (in-para-max-x text buf lx out) 40 "all preserved spaces count in the maximum")))
+
+(deftest test-production-overflow-wrap-intrinsic-distinction
+  (let [^Cells text (new-cells) ^Cells buf (new-cells) ^Cells controls (new-cells)
+        ^Cells lx (new-cells) ^Cells out (new-cells)]
+    (sample text buf controls 0 0 1 0)
+    (ln-index text buf lx 0) (cb-index text controls lx) (ln-css-mode lx 1)
+    (assert-eq (in-para-min-x text buf lx out) 20 "break-word cuts are ignored by min-content")
+    (sample text buf controls 0 0 2 0)
+    (ln-index text buf lx 0) (cb-index text controls lx) (ln-css-mode lx 1)
+    (assert-eq (in-para-min-x text buf lx out) 10 "anywhere cuts are included by min-content")
+    (ln-css-mode lx 2)
+    (assert-eq (in-para-max-x text buf lx out) 20 "emergency wrapping never shrinks max-content")))
+
+(deftest test-production-pre-wrap-conditionally-hangs-at-forced-end
+  (let [^Cells text (new-cells) ^Cells buf (new-cells) ^Cells controls (new-cells)
+        ^Cells lx (new-cells)]
+    (sample text buf controls 3 0 0 1)
+    ;; The two-character prefix A-space: a forced end supplied by the test.
+    (cells-drop text 2) (cells-drop buf 24) (cells-drop controls 6)
+    (ln-index text buf lx 0) (cb-index text controls lx)
+    (assert-eq (ln-paint-width-x text buf lx 0 2 20) 15 "a fitting final space participates in alignment")
+    (assert-eq (ln-paint-width-x text buf lx 0 2 12) 12 "only the overflowing part of a final space hangs")
+    (assert-eq (ln-paint-width-x text buf lx 0 2 20) 15 "measurement mode restores after each query")))
+
+(deftest test-production-tailoring-reaches-kana-and-keep-all
+  (let [^Cells text (new-cells) ^Cells controls (new-cells)]
+    (cells-push text 26085) (cells-push text 26412)
+    (cells-push controls 0) (cells-push controls (lb-tailor 0 (lb-wb-keep-all) 1)) (cells-push controls 0)
+    (assert-eq (cb-opportunity text controls 0) 0 "keep-all prohibits a break between ideographs")
+    (cells-drop text 1) (cells-push text 12353)
+    (cells-drop controls 0)
+    (cells-push controls 0) (cells-push controls (lb-tailor (lb-strict) 0 1)) (cells-push controls 0)
+    (assert-eq (cb-opportunity text controls 0) 0 "strict cannot break before a small kana")
+    (cells-drop controls 0)
+    (cells-push controls 0) (cells-push controls (lb-tailor (lb-loose) 0 1)) (cells-push controls 0)
+    (assert-eq (cb-opportunity text controls 0) 1 "loose permits the kana break")))
+
+(deftest test-carriage-return-is-a-space-even-in-pre
+  (let [^Cells text (new-cells) ^Cells out (new-cells) ^Cells from (new-cells)]
+    (cells-push text 65) (cells-push text 13) (cells-push text 66)
+    (ws-collapse text 1 out from)
+    (assert-eq (cells-at out 1) 32 "an entity CR is not a forced line break")
+    (assert-eq (cells-len out) 3 "pre preserves its space")
+    (assert-eq (ws-other-separator 160) 0 "NBSP is expressly excluded")
+    (assert-eq (ws-other-separator 8239) 1 "narrow NBSP belongs to other separators")
+    (assert-eq (ws-other-separator 8199) 1 "figure space belongs to other separators")))
+
+(deftest test-hanging-preserved-text-survives-line-paint
+  (let [^Cells text (new-cells) ^Cells buf (new-cells) ^Cells controls (new-cells)
+        ^Cells out (new-cells)]
+    (sample text buf controls 3 0 0 1)
+    (cells-drop text 2) (cells-drop controls 6)
+    (cells-push out 0) (cells-push out 2) (cells-push out 10)
+    (ln-render-lines text controls out)
+    (assert-eq (ln-line-count out) 1 "optional visible ends are not extra lines")
+    (assert-eq (ln-visible-line-end text out 0) 2 "hanging space remains in the painted/selectable source span")
+    (assert-eq (ln-line-width out 0) 10 "retaining source does not undo hanging width")))
+
+(deftest test-whitespace-at-inline-boundaries-uses-the-common-ancestor
+  (let [^Cells text (new-cells) ^Cells buf (new-cells) ^Cells controls (new-cells)
+        ^Cells lx (new-cells) ^Cells out (new-cells) ^Cells boundaries (new-cells)]
+    (sample text buf controls 2 0 2 0)
+    (cells-set text 0 26085) (cells-set text 1 26412)
+    (cells-push boundaries 0) (cells-push boundaries 0)
+    (ln-index text buf lx 0) (cb-index-ws text controls boundaries lx)
+    (assert-eq (in-para-min-x text buf lx out) 10 "nowrap children may break at their wrapping common parent")
+    (sample text buf controls 0 0 2 0)
+    (cells-set text 0 26085) (cells-set text 1 26412)
+    (cells-set boundaries 1 2)
+    (ln-index text buf lx 0) (cb-index-ws text controls boundaries lx)
+    (assert-eq (in-para-min-x text buf lx out) 20 "wrapping children cannot introduce a boundary break in a nowrap parent")
+    (assert-eq (ln-line-count out) 1 "the same prohibition also blocks emergency wrapping")))
+
+(deftest test-nearest-common-ancestor-is-not-always-the-paragraph
+  (let [^Cells nodes (new-cells) ^:mut ^I32 i 0]
+    (while (< i 52) (do (cells-push nodes -1) (set i (+ i 1))))
+    (cells-set nodes 16 0) (cells-set nodes 29 1) (cells-set nodes 42 1)
+    (assert-eq (cb-common-el nodes 2 3 0) 1 "siblings use their innermost shared inline")
+    (assert-eq (cb-common-el nodes 2 0 0) 0 "the enclosing paragraph controls an outer boundary")
+    (assert-eq (cb-common-el nodes 1 2 0) 1 "an ancestor can itself own the preceding character")))
+
+(deftest test-nowrapping-longhand-pairs-retain-their-collapsing-rules
+  (let [^I32 breaks (pa-ws-mode 2 1) ^I32 spaces (pa-ws-mode 3 1)]
+    (assert-eq (ws-wraps breaks) 0 "preserve-breaks never overrides nowrap")
+    (assert-eq (ws-keeps-breaks breaks) 1 "but its source newlines remain forced")
+    (assert-eq (ws-collapses breaks) 1 "its ordinary spaces still collapse")
+    (assert-eq (ws-wraps spaces) 0 "break-spaces never overrides nowrap")
+    (assert-eq (ws-collapses spaces) 0 "and preserves every space")
+    (assert-eq (ws-keeps-breaks spaces) 1 "and every forced newline")))
+
+(deftest test-default-guard-retains-intermediate-nowrap-ancestors
+  (let [^Cells rows (new-cells) ^Cells nodes (new-cells) ^:mut ^I32 i 0]
+    (while (< i 1125) (do (cells-push rows 0) (set i (+ i 1))))
+    (set i 0)
+    (while (< i 30) (do (cells-push nodes 0) (set i (+ i 1))))
+    ;; root 0, nowrap inline 1, normal child 2. Slot 1 is text-wrap-mode.
+    (cells-set nodes 3 -1) (cells-set nodes 13 0) (cells-set nodes 23 1)
+    (cells-set rows 379 6)
+    (assert-eq (cb-chain-needed (text-blob "nowrap") rows nodes 1 0) 1 "normal children retain their non-normal common ancestor")
+    (assert-eq (cb-chain-needed (text-blob "nowrap") rows nodes 0 0) 0 "the caller already checked the paragraph")
+    (assert-eq (cb-chain-needed (text-blob "nowrap") rows nodes -1 0) 0 "an empty chain needs no optional index")))
+
+(deftest test-break-guard-distinguishes-unrelated-sparse-properties
+  (let [^Cells rows (new-cells)]
+    (cells-push rows 0) (cells-push rows 125) (cells-push rows 0) (cells-push rows 6) (cells-push rows 0)
+    (cells-push rows 0) (cells-push rows 1) (cells-push rows -1156001)
+    (assert-eq (cb-optional rows) 0 "math-style alone does not require CSS breaks")
+    (cells-set rows 1 134)
+    (assert-eq (cb-optional rows) 1 "overflow-wrap requires the production controls")))
+
+(deftest test-normal-other-separators-retain-their-source-glyph
+  (let [^Cells text (new-cells) ^Cells controls (new-cells) ^Cells out (new-cells)]
+    (cells-push text 65) (cells-push text 5760)
+    (cells-push out 0) (cells-push out 2) (cells-push out 10)
+    (ln-render-lines text controls out)
+    (assert-eq (ln-visible-line-end text out 0) 2 "OGHAM SPACE MARK is other space, never collapsible CSS whitespace")
+    (cells-push controls 0) (cells-push controls 0) (cells-push controls 0)
+    (cells-push controls 0) (cells-push controls 0) (cells-push controls 0)
+    (ln-render-lines text controls out)
+    (assert-eq (ln-visible-line-end text out 0) 2 "an active normal control stream also preserves other spaces")))
+
+(deftest test-preserved-visible-ends-rebuild-after-fragment-expansion
+  (let [^Cells text (new-cells) ^Cells controls (new-cells) ^Cells out (new-cells)]
+    (cells-push text 65) (cells-push text 32) (cells-push text 66)
+    (cells-push controls 3) (cells-push controls 0) (cells-push controls 0)
+    (cells-push controls 3) (cells-push controls 0) (cells-push controls 0)
+    (cells-push controls 3) (cells-push controls 0) (cells-push controls 0)
+    (cells-push out 0) (cells-push out 2) (cells-push out 10)
+    (ln-render-lines text controls out)
+    (assert-eq (ln-visible-line-end text out 0) 2 "preserved hanging space belongs to this line")
+    (cells-set out 1 1)
+    (ln-render-lines text controls out)
+    (assert-eq (ln-visible-line-end text out 0) 1 "replaced line boundaries replace the source-end footer")
+    (assert-eq (cells-len out) 3 "a default visible end needs no stale footer")))
+
+(deftest test-line-widths-cannot-be-footer-discriminants
+  (let [^Cells text (new-cells) ^Cells out (new-cells)]
+    (cells-push text 65) (cells-push text 65)
+    (cells-push out 0) (cells-push out 2) (cells-push out -1170002)
+    (assert-eq (ln-line-count out) 1 "negative letter spacing is a width, not metadata")))
+
+(deftest test-negative-inline-debts-cannot-be-css-suffixes
+  (let [^Cells text (new-cells) ^Cells buf (new-cells) ^Cells controls (new-cells) ^Cells lx (new-cells)]
+    (sample text buf controls 0 0 0 0) (cells-drop text 1) (cells-drop buf 12)
+    (ln-index text buf lx 0)
+    (cells-push lx (ln-inline-marker))
+    (cells-push lx 0) (cells-push lx 0) (cells-push lx 0) (cells-push lx -1170001)
+    (assert-eq (ln-css-at lx 0 0) -1 "a negative clone margin is not a CSS stream")
+    (ln-css-mode lx 2)
+    (assert-eq (cells-at lx 8) 0 "intrinsic queries do not overwrite clone debt prefixes")))

@@ -1,0 +1,39 @@
+{
+  "failures": [
+    "raster",
+    "text"
+  ],
+  "per_page": [
+    {
+      "mae": 0.028725196078431374,
+      "ink_diff": 1.255143786117882
+    }
+  ],
+  "text_diff": 0.049180327868852514,
+  "text_edits": [
+    {
+      "kind": "replace",
+      "nome_at": 48,
+      "chrome_at": 48,
+      "nome": [
+        "NORTHDEPOT02411100000042"
+      ],
+      "chrome": [
+        "NORTHDEPOT02411",
+        "100000042"
+      ]
+    },
+    {
+      "kind": "replace",
+      "nome_at": 52,
+      "chrome_at": 53,
+      "nome": [
+        "SOUTHDEPOT11102400000024"
+      ],
+      "chrome": [
+        "SOUTHDEPOT11102",
+        "400000024"
+      ]
+    }
+  ]
+}

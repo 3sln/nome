@@ -581,14 +581,25 @@ public static class Substitute {
             int node = 0;
             int count = 0;
             nome.Port.Cells borderNodes = nome.Port.NewCells();
+            nome.Port.Cells extra = nome.Port.NewCells();
             int sr = 0;
             while (sr < Dom.NodeCount(nodes)) {
                 nome.Port.CellsPush(borderNodes, 0);
                 sr += 1;
             }
             sr = 0;
+            while (sr < Usedtext.UtExtraCount()) {
+                nome.Port.CellsPush(extra, 0);
+                sr += 1;
+            }
+            sr = 0;
             while (sr < Computed.SvCount(style)) {
-                if (Computed.SvAt(style, sr, Computed.VfProp()) == Props.PropBorderImageSource()) {
+                int prop = Computed.SvAt(style, sr, Computed.VfProp());
+                int ef = Usedtext.UtExtraField(prop);
+                if (ef >= 0) {
+                    nome.Port.CellsSet(extra, ef, 1);
+                }
+                if (prop == Props.PropBorderImageSource()) {
                     int owner = Computed.SvAt(style, sr, Computed.VfEl());
                     if ((owner >= 0) && (owner < Dom.NodeCount(nodes))) {
                         if (Cascadeloop.CwTextLen(cdx, cdb, Computed.SvAt(style, sr, Computed.VfSheet()), Computed.SvAt(style, sr, Computed.VfDecl())) > 0) {
@@ -598,6 +609,16 @@ public static class Substitute {
                 }
                 sr += 1;
             }
+            int scanExtra = 0;
+            int keptExtra = 0;
+            while (scanExtra < Usedtext.UtExtraCount()) {
+                if (nome.Port.CellsAt(extra, scanExtra) == 1) {
+                    nome.Port.CellsSet(extra, keptExtra, scanExtra);
+                    keptExtra += 1;
+                }
+                scanExtra += 1;
+            }
+            nome.Port.CellsDrop(extra, keptExtra);
             while (node < Dom.NodeCount(nodes)) {
                 if ((Dom.NodeAt(nodes, node, Dom.NfKind()) == Dom.NkElement()) && (Dom.NodeAt(nodes, node, Dom.NfNs()) == Dom.NsMathml())) {
                     int field = 0;
@@ -654,6 +675,24 @@ public static class Substitute {
                         count += 1;
                         bs += 1;
                     }
+                }
+                int xf = 0;
+                while (xf < nome.Port.CellsLen(extra)) {
+                    int slot = nome.Port.CellsAt(extra, xf);
+                    int xp = Usedtext.UtExtraProp(slot);
+                    int xw = node;
+                    if (SuValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, node, xp, 0, v, info) == 1) {
+                        xw = nome.Port.CellsAt(info, 0);
+                    } else {
+                        SuInitialText(xp, v);
+                    }
+                    nome.Port.CellsPush(rows, node);
+                    nome.Port.CellsPush(rows, 133 + slot);
+                    nome.Port.CellsPush(rows, SuIntern(table, seen, v));
+                    nome.Port.CellsPush(rows, nome.Port.BytesLen(v));
+                    nome.Port.CellsPush(rows, xw);
+                    count += 1;
+                    xf += 1;
                 }
                 node += 1;
             }

@@ -1,0 +1,16 @@
+  ok   go     1191 laws
+  FAIL rust
+    error[E0502]: cannot borrow `*out` as mutable because it is also borrowed as immutable
+       --> src/nome/lines.rs:802:48
+        |
+    802 |             return crate::port::cells_at(out, (ln_line_count(out) * 3) + line);
+        |                    --------------------- ---   ^^^^^^^^^^^^^^^^^^ mutable borrow occurs here
+        |                    |                     |
+        |                    |                     immutable borrow occurs here
+        |                    immutable borrow later used by call
+    
+    For more information about this error, try `rustc --explain E0502`.
+    error: could not compile `nome` (lib) due to 1 previous error
+    error: could not compile `nome` (lib test) due to 1 previous error
+  ok   csharp 1191 laws
+Error while executing task: unit

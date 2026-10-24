@@ -1,0 +1,15 @@
+{
+  "pdf_sha256": {
+    "go": "f9d50494a3e9dc1159b09d4c257e066d292b9fb890c03f82be641b72d7bd2365",
+    "rust": "f9d50494a3e9dc1159b09d4c257e066d292b9fb890c03f82be641b72d7bd2365",
+    "java": "f9d50494a3e9dc1159b09d4c257e066d292b9fb890c03f82be641b72d7bd2365",
+    "csharp": "f9d50494a3e9dc1159b09d4c257e066d292b9fb890c03f82be641b72d7bd2365"
+  },
+  "words": 62,
+  "pages": 1,
+  "max_x_pt": 0.17579599999999118,
+  "max_y_pt": 0.4134629999999788,
+  "max_x_limit_pt": 0.21,
+  "max_y_limit_pt": 0.48,
+  "qpdf": true
+}

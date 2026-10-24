@@ -1,0 +1,27 @@
+panic: runtime error: index out of range [5] with length 3
+
+goroutine 1 [running]:
+nome/port.CellsAt(...)
+	nome/port/port.go:64
+nome/lines.LnLineWidth(...)
+	nome/lines/lines.go:885
+nome/intrinsic.InWidest(0x4?)
+	nome/intrinsic/intrinsic.go:53 +0xd4
+nome/intrinsic.InParaMinX(0x140001bbb28?, 0x100848f1c?, 0x20?, 0x0?)
+	nome/intrinsic/intrinsic.go:100 +0x38
+nome/textpass.tpIntrinsicMin(0x14?, 0x8?, 0x140001bbb28?, 0x100848fb8?)
+	nome/textpass/textpass.go:726 +0x6c
+nome/textpass.TpParaIntrinsic(0x140001bc020?, 0x140001bbf90?, 0x140001bbf18?, 0x14000000000?, 0x140001bd288, 0x140001bc020, 0x140001bbf90?, 0x140001bbf18, 0x140001bc008, 0x2)
+	nome/textpass/textpass.go:742 +0x6c
+nome/textpass.TpParagraph(_, _, _, _, _, {_, _, _}, _, _, ...)
+	nome/textpass/textpass.go:1350 +0xed8
+nome/textpass.tpParagraphKept(_, _, _, _, _, {_, _, _}, _, _, ...)
+	nome/textpass/textpass.go:2070 +0x188
+nome/textpass.TpTextPassInc(_, _, _, _, _, {_, _, _}, _, _, ...)
+	nome/textpass/textpass.go:2289 +0x1d50
+nome/projloop.PjProject(_, _, _, _, _, {_, _, _}, _, _, ...)
+	nome/projloop/projloop.go:196 +0xe34
+nome/nome.(*Engine).Project(0x14000122000?, 0x14000122000, {0x9f60, 0xce40, 0xce40, 0x0, 0x0})
+	nome/nome/document.go:2710 +0x4e4
+main.main()
+	nome/main.go:428 +0x6cc

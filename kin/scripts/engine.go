@@ -1467,6 +1467,86 @@ func main() {
 	}
 	const fontCSS = `@font-face{font-family:A;src:url(a.ttf)}`
 
+	// D1170: CSS Text3 §§3,4.1,5.1,5.2,5.4. At 16px, A=11.5546875px,
+	// space=4.4453125px (bundled hmtx). Two As fit 24px, three do not.
+	for _, tc := range []struct{name, css, text, want string}{
+		{"normal", "width:30px", "AA AA", "[2]"},
+		{"nowrap", "width:30px;white-space:nowrap", "AA AA", "[1]"},
+		{"pre", "width:30px;white-space:pre", "AA AA\nAA AA", "[2]"},
+		{"pre-wrap", "width:20px;white-space:pre-wrap", "A    B", "[2]"},
+		{"pre-line", "width:30px;white-space:pre-line", "AA   AA\n AA", "[3]"},
+		{"break-spaces", "width:20px;white-space:break-spaces", "A    B", "[3]"},
+		{"break-all", "width:24px;word-break:break-all", "AAAA", "[2]"},
+		{"anywhere", "width:24px;overflow-wrap:anywhere", "AAAA", "[2]"},
+		{"break-word", "width:24px;overflow-wrap:break-word", "AAAA", "[2]"},
+		{"word-break alias", "width:24px;word-break:break-word;overflow-wrap:normal", "AAAA", "[2]"},
+		{"line-break anywhere", "width:24px;line-break:anywhere", "AAAA", "[2]"},
+		{"nowrap beats emergency", "width:24px;white-space:nowrap;overflow-wrap:anywhere;word-break:break-all", "AAAA AA", "[1]"},
+		{"pre beats emergency", "width:24px;white-space:pre;overflow-wrap:break-word", "AAAA\nAAAA", "[2]"},
+		{"inline nowrap", "width:30px", `<span style="white-space:nowrap">AA AA</span> AA`, "[2]"},
+		{"inline break-all", "width:24px", `<span style="word-break:break-all">AAAA</span>`, "[2]"},
+		{"none keeps tailoring", "width:24px;word-break:break-all;hyphens:none", "AAAA", "[2]"},
+        {"nowrap rejects auto hyphens", "width:32px;white-space:nowrap;hyphens:auto", "hyphenation", "[1]"},
+		{"auto keeps tailoring", "width:24px;overflow-wrap:anywhere;hyphens:auto", "AAAA", "[2]"},
+        {"longhands break-spaces nowrap", "width:24px;white-space-collapse:break-spaces;text-wrap-mode:nowrap", "AAAA AA", "[1]"},
+        {"longhands preserve-breaks nowrap", "width:24px;white-space-collapse:preserve-breaks;text-wrap-mode:nowrap", "AA AA\nAA AA", "[2]"},
+		{"entity CR pre", "width:30px;white-space:pre", "AA&#13;AA", "[1]"},
+		{"grapheme emergency", "width:12px;overflow-wrap:anywhere", "A\u0301A\u0301", "[2]"},
+	} {
+		check("CSS break controls: "+tc.name,fmt.Sprint(lc(`<html lang=en><style>`+fontCSS+`body{margin:0}p{font:16px A;line-height:20px;margin:0;`+tc.css+`}</style><p>`+tc.text+`</p>`)),tc.want)
+	}
+
+	controlWidths := func(css, text string) string {
+		cfg:=nomeapi.NewConfig();cfg.BaseURL="https://example.org/f/"
+		cfg.Resolver("https",func(u string)resources.Outcome{return resources.Outcome{Kind:resources.Found,Bytes:realFont}})
+		eng:=nomeapi.New(cfg);d:=eng.Expand(`<style>`+fontCSS+`body{margin:0}p{font:16px A;line-height:20px;`+css+`}</style><p>`+text+`</p>`);d.Resolve(eng)
+		facts,model,lines,intr:=port.NewCells(),port.NewCells(),port.NewCells(),port.NewCells();d.LayoutFacts(eng,facts,model)
+		d.TextPass(eng,facts,model,lines,port.NewCells(),port.NewCells(),port.NewCells(),port.NewCells(),port.NewCells(),intr,25600,wm.WmLtr())
+		for b:=int32(0);b<d.BoxCount(eng);b++ {if blocklayout.BlLineCount(lines,b)>0{return fmt.Sprintf("%d:%d",port.CellsAt(intr,b*blocklayout.BlInStride()+blocklayout.BlInMin()),port.CellsAt(intr,b*blocklayout.BlInStride()+blocklayout.BlInMax()))}}
+		return "missing"
+	}
+	// Intrinsic measures round each advance to LayoutUnits: A=round(1479/2)=740,
+	// A before space=round(1403/2)=702, space=round(569/2)=285; the
+	// space before A is round(493/2)=247. hb-shape independently confirms GPOS.
+	// Emergency opportunities change the minimum, never the maximum.
+	for _, tc:=range []struct{css,text,want string}{
+		{"", "AAAA", "2960:2960"},
+		{"overflow-wrap:anywhere", "AAAA", "740:2960"},
+		{"overflow-wrap:break-word", "AAAA", "2960:2960"},
+		{"word-break:break-word;overflow-wrap:normal", "AAAA", "740:2960"},
+		{"word-break:break-all", "AAAA", "740:2960"},
+		{"white-space:nowrap", "AA AA", "3169:3169"},
+		{"white-space:pre", "A ", "987:987"},
+		{"white-space:pre-wrap", "A ", "702:987"},
+		{"white-space:break-spaces", "A ", "987:987"},
+        {"", "A\u2002", "740:740"},
+        {"white-space:pre", "A\u2002", "1252:1252"},
+        {"white-space:pre-wrap", "A\u2002", "740:1252"},
+        {"white-space:break-spaces", "A\u2002", "1252:1252"},
+	} { check("CSS break intrinsic: "+tc.css+" / "+tc.text,controlWidths(tc.css,tc.text),tc.want) }
+
+	{
+		cjkFont,err:=os.ReadFile(filepath.Join(os.Args[1],"..","fonts","TextControls.ttf"));if err!=nil{panic(err)}
+		savedFont:=realFont;realFont=cjkFont
+		for _,tc:=range []struct{name,css,text,want string}{
+			{"normal", "word-break:normal", "日本", "[2]"},
+			{"keep-all", "word-break:keep-all", "日本", "[1]"},
+			{"loose", "line-break:loose", "日ぁ", "[2]"},
+			{"normal kana", "line-break:normal", "日ぁ", "[1]"},
+			{"strict", "line-break:strict", "日ぁ", "[1]"},
+            {"nowrap children boundary", "", `<span style="white-space:nowrap">日</span><span style="white-space:nowrap">本</span>`, "[2]"},
+            {"nested nowrap ancestor boundary", "", `<span style="white-space:nowrap"><span style="white-space:normal">日</span><span style="white-space:normal">本</span></span>`, "[1]"},
+            {"nowrap parent boundary", "white-space:nowrap", `<span style="white-space:normal">日</span><span style="white-space:normal">本</span>`, "[1]"},
+            {"space owns opportunity", "white-space:nowrap", `<span style="white-space:normal">日 </span>本`, "[2]"},
+		} {check("CSS break CJK: "+tc.name,fmt.Sprint(lc(`<html lang=ja><style>`+fontCSS+`body{margin:0}p{font:16px A;line-height:20px;width:12px;margin:0;`+tc.css+`}</style><p>`+tc.text+`</p>`)),tc.want)}
+		realFont=savedFont
+	}
+
+    { // CSS2.2 16.4 permits negative tracking. AA is still one unbroken word.
+      negativeSpacing:=func()(got string){defer func(){if recover()!=nil{got="panic"}}();return fmt.Sprint(lc(`<style>`+fontCSS+`body{margin:0}p{font:16px A;margin:0;letter-spacing:-9152.203125px}</style><p>AA</p>`))}
+      check("CSS break metadata: negative advances remain widths",negativeSpacing(),"[1]")
+    }
+
 	// GCPM 3 2.2,2.4.1: a 20px note's bottom is at the 100px page
 	// area's foot, so y=(100-20)*64=5120, width=200*64=12800.
 	// These are hand-derived area/flow geometries; Chrome's float fallback

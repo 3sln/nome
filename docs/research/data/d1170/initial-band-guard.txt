@@ -1,0 +1,23 @@
+panic: runtime error: index out of range [1] with length 0
+
+goroutine 1 [running]:
+nome/port.CellsAt(...)
+	nome/port/port.go:64
+nome/lines.LnSpotTop(...)
+	nome/lines/lines.go:510
+nome/para.PaBandAvail(0x140000c0000?, 0x14000115630?, 0x115618?, 0x140?, 0x1155b8?)
+	nome/para/para.go:1088 +0x6c
+nome/textpass.TpParagraph(_, _, _, _, _, {_, _, _}, _, _, ...)
+	nome/textpass/textpass.go:1410 +0x1414
+nome/textpass.tpParagraphKept(_, _, _, _, _, {_, _, _}, _, _, ...)
+	nome/textpass/textpass.go:2048 +0x188
+nome/textpass.TpTextPassInc(_, _, _, _, _, {_, _, _}, _, _, ...)
+	nome/textpass/textpass.go:2267 +0x1d50
+nome/projloop.PjProject(_, _, _, _, _, {_, _, _}, _, _, ...)
+	nome/projloop/projloop.go:196 +0xe34
+nome/nome.(*Engine).Project(0x140004be000?, 0x140004be000, {0x9600, 0xbe00, 0xbe00, 0x0, 0x0})
+	nome/nome/document.go:2710 +0x4e4
+main.main()
+	nome/main.go:1422 +0x803c
+exit status 2
+Error while executing task: engine

@@ -9,6 +9,7 @@ import (
 	"nome/blocklayout"
 	"nome/boxtree"
 	"nome/casemap"
+	"nome/cssbreak"
 	"nome/display"
 	"nome/displaylist"
 	"nome/dlbuild"
@@ -361,17 +362,29 @@ func TpParaText(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *p
 	var modes *port.Cells = port.NewCells()
 	var i int32 = 0
 	var last int32 = -1
+	var paragraphMode int32 = usedtext.UtWhiteSpace(t, rows, el)
 	var mode int32 = 0
 	var marked int32 = 0
+	var controlled int32 = 0
+	if paragraphMode != 0 {
+		controlled = 1
+	}
 	para.PaGatherInline(boxes, kids, facts, model, nodes, text, b, raw, rawown)
 	for i < port.CellsLen(rawown) {
 		var box int32 = port.CellsAt(rawown, i)
 		if box != last {
 			var oe int32 = para.PaOwnerEl(boxes, nodes, box)
 			last = box
-			mode = usedtext.UtWhiteSpace(t, rows, el)
-			if oe >= 0 {
+			mode = paragraphMode
+			if (oe >= 0) && (oe != el) {
 				mode = usedtext.UtWhiteSpace(t, rows, oe)
+				if controlled == 0 {
+					var guardParent int32 = dom.NodeAt(nodes, oe, dom.NfParent())
+					controlled = cssbreak.CbChainNeeded(t, rows, nodes, guardParent, el)
+				}
+			}
+			if mode != 0 {
+				controlled = 1
 			}
 		}
 		if para.PaPrivateEdge(boxes, nodes, port.CellsAt(rawown, i), port.CellsAt(raw, i)) == 1 {
@@ -408,7 +421,7 @@ func TpParaText(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *p
 	port.CellsDrop(cps, 0)
 	port.CellsDrop(owner, 0)
 	casemap.CmTransform(tts, raw, rawown, cps, owner)
-	return 1 + marked
+	return (1 + marked) + (controlled * 4)
 }
 
 func TpBelowRtl() int32 {
@@ -708,6 +721,16 @@ func TpParaShape(faces [][]byte, memo *port.Cells, cps *port.Cells, levels *port
 	return TpParaShapeX(faces, memo, cps, levels, scripts, chface, csizes, psize, buf, none, nowc)
 }
 
+func tpIntrinsicMin(cps *port.Cells, buf *port.Cells, lx *port.Cells, out *port.Cells) int32 {
+	lines.LnCssMode(lx, 1)
+	return intrinsic.InParaMinX(cps, buf, lx, out)
+}
+
+func tpIntrinsicMax(cps *port.Cells, buf *port.Cells, lx *port.Cells, out *port.Cells) int32 {
+	lines.LnCssMode(lx, 2)
+	return intrinsic.InParaMaxX(cps, buf, lx, out)
+}
+
 func TpParaIntrinsic(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, intr *port.Cells, cps *port.Cells, buf *port.Cells, lx *port.Cells, owner *port.Cells, b int32) int32 {
 	// THE PARAGRAPH'S MIN- AND MAX-CONTENT WIDTHS (D938), the breaker
 	// with no room and with no limit -- and its INLINE FLOATS (P3.13),
@@ -716,11 +739,12 @@ func TpParaIntrinsic(boxes *port.Cells, kids *port.Cells, facts *port.Cells, mod
 	// with every float beside it.
 	var imeas *port.Cells = port.NewCells()
 	var at int32 = b * intrinsic.InStride()
-	var lo int32 = intrinsic.InParaMinX(cps, buf, lx, imeas)
-	var hi int32 = intrinsic.InParaMaxX(cps, buf, lx, imeas)
+	var lo int32 = tpIntrinsicMin(cps, buf, lx, imeas)
+	var hi int32 = tpIntrinsicMax(cps, buf, lx, imeas)
 	var pmin int32 = lo
 	var pmax int32 = hi
 	var i int32 = 0
+	lines.LnCssMode(lx, 0)
 	port.CellsSet(intr, at+intrinsic.InMin(), lo)
 	port.CellsSet(intr, at+intrinsic.InMax(), hi)
 	for i < port.CellsLen(cps) {
@@ -842,7 +866,7 @@ func TpLineSlices(buf *port.Cells, text *port.Cells, out *port.Cells, count int3
 		port.CellsPush(sfirst, -1)
 		port.CellsPush(slast, -1)
 		var from int32 = lines.LnLineStart(out, i)
-		var to int32 = lines.LnVisibleEnd(text, from, lines.LnLineEnd(out, i))
+		var to int32 = lines.LnVisibleLineEnd(text, out, i)
 		var k int32 = from
 		if from < 0 {
 			return 0
@@ -1243,7 +1267,7 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 		ob += 1
 	}
 	para.PaObjectWidths(cps, buf, owner, owidths)
-	if gathered == 2 {
+	if (gathered & 3) == 2 {
 		para.PaEdgeWidths(cps, boxes, nodes, model, owner, buf)
 	}
 	para.PaFloatObjects(cps, buf, owner, facts, model)
@@ -1285,6 +1309,8 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	var out *port.Cells = port.NewCells()
 	var lx *port.Cells = port.NewCells()
 	var painted *port.Cells = port.NewCells()
+	var controls *port.Cells = port.NewCells()
+	var boundaries *port.Cells = port.NewCells()
 	var avail int32 = port.CellsAt(widths, b)
 	var flts *port.Cells = port.NewCells()
 	var frtl int32 = usedtext.UtRtl(t, rows, el)
@@ -1314,9 +1340,13 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 		port.CellsDrop(precision, 0)
 	}
 	lines.LnIndex(cps, buf, lx, 0)
-	if gathered == 2 {
+	if (gathered & 3) == 2 {
 		inlineflow.IbIndex(boxes, t, rows, model, cps, owner, buf, lx)
 	}
+	if ((gathered & 4) != 0) || (cssbreak.CbOptional(rows) == 1) {
+		cssbreak.CbBuild(boxes, nodes, attrs, text, t, rows, cps, owner, el, controls, boundaries)
+	}
+	cssbreak.CbIndexWs(cps, controls, boundaries, lx)
 	TpParaIntrinsic(boxes, kids, facts, model, intr, cps, buf, lx, owner, b)
 	lines.LnRefine(cps, buf, precision, lx, painted)
 	var count int32 = 0
@@ -1369,9 +1399,10 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 			if para.PaRetab(cps, buf, out, tabw, half, indent) > 0 {
 				if hmode == lines.LnHyManual() {
 					lines.LnIndex(cps, buf, lx, 0)
-					if gathered == 2 {
+					if (gathered & 3) == 2 {
 						inlineflow.IbIndex(boxes, t, rows, model, cps, owner, buf, lx)
 					}
+					cssbreak.CbIndexWs(cps, controls, boundaries, lx)
 					lines.LnRefine(cps, buf, precision, lx, painted)
 					count = para.PaLinesIndentX(cps, buf, lx, avail, out, indent)
 					para.PaRetab(cps, buf, out, tabw, half, indent)
@@ -1382,14 +1413,28 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	if count <= 0 {
 		return 0
 	}
-	if (gathered == 2) && (inlineflow.IbExpand(boxes, t, rows, model, cps, owner, levels, letters, buf, out) == 1) {
+	lines.LnRenderLines(cps, controls, out)
+	if ((gathered & 3) == 2) && (inlineflow.IbExpand(boxes, t, rows, model, cps, owner, levels, letters, buf, out) == 1) {
 		lines.LnIndex(cps, buf, painted, 0)
+		if ((gathered & 4) != 0) || (cssbreak.CbOptional(rows) == 1) {
+			cssbreak.CbBuild(boxes, nodes, attrs, text, t, rows, cps, owner, el, controls, boundaries)
+		}
+		cssbreak.CbIndexWs(cps, controls, boundaries, painted)
+		lines.LnRenderLines(cps, controls, out)
 	}
 	var paintLine int32 = 0
 	for paintLine < count {
 		var from int32 = lines.LnLineStart(out, paintLine)
 		var to int32 = lines.LnLineEnd(out, paintLine)
-		var width int32 = lines.LnWidthX(cps, buf, painted, from, to)
+		var paintRoom int32 = avail
+		var width int32 = 0
+		if banded == 1 {
+			paintRoom = para.PaBandAvail(flts, spots, paintLine, lh, avail)
+		}
+		if paintLine == 0 {
+			paintRoom -= indent
+		}
+		width = lines.LnPaintWidthX(cps, buf, painted, from, to, paintRoom)
 		if paintLine < port.CellsLen(hflags) {
 			if port.CellsAt(hflags, paintLine) == 1 {
 				width += hyw

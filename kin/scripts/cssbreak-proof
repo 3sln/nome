@@ -1,0 +1,27 @@
+#!/usr/bin/env python3
+"""D1170: four-host PDF identity and independent Chrome printed word origins."""
+from pathlib import Path
+import runpy,argparse,json,hashlib,xml.etree.ElementTree as ET,tempfile
+api=runpy.run_path(str(Path(__file__).with_name('acceptance')),run_name='cssbreak_proof_api')
+p=argparse.ArgumentParser(description=__doc__);p.add_argument('--drivers',type=Path,required=True);p.add_argument('--output',type=Path);args=p.parse_args()
+api['disk_check']();root=api['CORPUS'];r=json.loads((root/'textinput/reference.json').read_text());name=r['document']
+assert r['document_sha256']==hashlib.sha256((root/(name+'.html')).read_bytes()).hexdigest()
+with tempfile.TemporaryDirectory(prefix='nome-cssbreak-proof-') as tmp:
+ w=Path(tmp);hashes={}
+ for host in ['go','rust','java','csharp']:
+  pdf=w/(host+'.pdf');data=api['nome_pdf'](args.drivers,{'id':name},pdf,host);hashes[host]=hashlib.sha256(data).hexdigest();api['run'](['qpdf','--check',pdf]);assert b'/Subtype /Image' not in data,'text and card must remain vector'
+ assert len(set(hashes.values()))==1,hashes
+ tree=ET.fromstring(api['run'](['pdftotext','-bbox','-enc','UTF-8',w/'go.pdf','-']))
+ actual=[[dict(text=x.text,**{k:float(v) for k,v in x.attrib.items()}) for x in page.iter() if x.tag.endswith('word')] for page in tree.iter() if page.tag.endswith('page')]
+ expected=r['printed_words'];assert len(actual)==len(expected),'pages'
+ dx=dy=0;n=0
+ for got,want in zip(actual,expected):
+  assert [x['text'] for x in got]==[x['text'] for x in want],('word sequence',[x['text'] for x in got],[x['text'] for x in want])
+  for g,e in zip(got,want):dx=max(dx,abs(g['xMin']-e['xMin']));dy=max(dy,abs(g['yMin']-e['yMin']));n+=1
+ # Bundled Liberation glyph rounding; the 24px line pitch is 18pt, over
+ # forty times the y allowance, so a wrong wrap cannot pass this check.
+ assert dx<=.21 and dy<=.48,(dx,dy)
+ result=dict(pdf_sha256=hashes,words=n,pages=len(actual),max_x_pt=dx,max_y_pt=dy,max_x_limit_pt=.21,max_y_limit_pt=.48,qpdf=True)
+ if args.output:args.output.write_text(json.dumps(result,indent=2)+'\n')
+ print(json.dumps(result,indent=2))
+print('cssbreak proof: four hosts and Chrome word origins PASS')

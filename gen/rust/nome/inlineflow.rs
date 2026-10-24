@@ -214,7 +214,7 @@ pub fn ib_expand(boxes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::por
     while line < ln_line_count(out) {
         let from: i32 = ln_line_start(out, line);
         let to: i32 = ln_line_end(out, line);
-        let end: i32 = ln_visible_end(cps, from, to);
+        let end: i32 = ln_visible_line_end(cps, out, line);
         let start: i32 = crate::port::cells_len(nc);
         let mut r: i32 = 0;
         let mut level: i32 = 0;

@@ -1,0 +1,92 @@
+    CSS break controls: nowrap
+      want "[1]"
+      got  "[2]"
+    CSS break controls: pre
+      want "[2]"
+      got  "[4]"
+    CSS break controls: break-spaces
+      want "[3]"
+      got  "[2]"
+    CSS break controls: break-all
+      want "[2]"
+      got  "[1]"
+    CSS break controls: anywhere
+      want "[2]"
+      got  "[1]"
+    CSS break controls: break-word
+      want "[2]"
+      got  "[1]"
+    CSS break controls: word-break alias
+      want "[2]"
+      got  "[1]"
+    CSS break controls: line-break anywhere
+      want "[2]"
+      got  "[1]"
+    CSS break controls: nowrap beats emergency
+      want "[1]"
+      got  "[2]"
+    CSS break controls: inline nowrap
+      want "[2]"
+      got  "[3]"
+    CSS break controls: inline break-all
+      want "[2]"
+      got  "[1]"
+    CSS break controls: none keeps tailoring
+      want "[2]"
+      got  "[1]"
+    CSS break controls: nowrap rejects auto hyphens
+      want "[1]"
+      got  "[2]"
+    CSS break controls: auto keeps tailoring
+      want "[2]"
+      got  "[1]"
+    CSS break controls: longhands break-spaces nowrap
+      want "[1]"
+      got  "[2]"
+    CSS break controls: longhands preserve-breaks nowrap
+      want "[2]"
+      got  "[4]"
+    CSS break controls: entity CR pre
+      want "[1]"
+      got  "[2]"
+    CSS break controls: grapheme emergency
+      want "[2]"
+      got  "[1]"
+    CSS break intrinsic: overflow-wrap:anywhere / AAAA
+      want "740:2960"
+      got  "2960:2960"
+    CSS break intrinsic: word-break:break-word;overflow-wrap:normal / AAAA
+      want "740:2960"
+      got  "2960:2960"
+    CSS break intrinsic: word-break:break-all / AAAA
+      want "740:2960"
+      got  "2960:2960"
+    CSS break intrinsic: white-space:nowrap / AA AA
+      want "3169:3169"
+      got  "1480:3169"
+    CSS break intrinsic: white-space:pre / A 
+      want "987:987"
+      got  "702:702"
+    CSS break intrinsic: white-space:pre-wrap / A 
+      want "702:987"
+      got  "702:702"
+    CSS break intrinsic: white-space:break-spaces / A 
+      want "987:987"
+      got  "702:702"
+    CSS break intrinsic:  / A 
+      want "740:740"
+      got  "1252:1252"
+    CSS break intrinsic: white-space:pre-wrap / A 
+      want "740:1252"
+      got  "1252:1252"
+    CSS break CJK: keep-all
+      want "[1]"
+      got  "[2]"
+    CSS break CJK: loose
+      want "[2]"
+      got  "[1]"
+    CSS break CJK: nowrap parent boundary
+      want "[1]"
+      got  "[2]"
+  engine: 13 of 43 (30.2%)
+exit status 1

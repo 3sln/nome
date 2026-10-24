@@ -1,0 +1,28 @@
+{
+  "go": {
+    "before_min": 1.5151360000000063,
+    "after_min": 1.541749000000003,
+    "before_median": 1.5856810000000023,
+    "after_median": 1.5937069999999967,
+    "paired_median_ratio": 1.0036423161646586,
+    "paired_bootstrap95": [
+      0.9791469779033471,
+      1.036091809580131
+    ],
+    "samples": 21
+  },
+  "rust": {
+    "before_min": 0.5805110000000031,
+    "after_min": 0.582906999999997,
+    "before_median": 0.6042170000000073,
+    "after_median": 0.6068900000000017,
+    "paired_median_ratio": 1.0003282609917934,
+    "paired_bootstrap95": [
+      0.9815815368915594,
+      1.0056371360857415
+    ],
+    "samples": 21
+  },
+  "method": "21 alternating interleaved CPU pairs, 100 docs each after warmup; 20000 paired-median bootstrap resamples, seed1170, percentile95; descriptive uncertainty, no speedup claim",
+  "source_sha256": "5dd0a59581275e14597a24933abe62f4a7e73e3a87a49b1753126cdedf79e91a"
+}

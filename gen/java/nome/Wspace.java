@@ -23,6 +23,9 @@ public final class Wspace {
     public static int wsBreakSpaces() {
         return 5;
     }
+    public static int wsPreserveBreaksNowrap() {
+        return 6;
+    }
     public static int wsCollapses(int ws) {
         // §4.1.1: `if white-space is set to normal, nowrap, or pre-line,
         // white space characters are considered collapsible`.
@@ -30,6 +33,9 @@ public final class Wspace {
             return 1;
         }
         if (ws == wsNowrap()) {
+            return 1;
+        }
+        if (ws == wsPreserveBreaksNowrap()) {
             return 1;
         }
         if (ws == wsPreLine()) {
@@ -45,6 +51,9 @@ public final class Wspace {
         // PRE-LINE IS IN BOTH LISTS, which is the whole reason there are
         // two questions and not one: its spaces collapse and its breaks
         // do not, and a module with one flag could not hold it.
+        if (ws == wsPreserveBreaksNowrap()) {
+            return 1;
+        }
         if (ws == wsPre()) {
             return 1;
         }
@@ -63,6 +72,9 @@ public final class Wspace {
         // Whether a soft wrap opportunity may be taken at all -- §3's
         // `nowrap` and `pre` say no. Nothing here uses it; line layout
         // does, and it is the third question the keyword answers.
+        if (ws == wsPreserveBreaksNowrap()) {
+            return 0;
+        }
         if (ws == wsNowrap()) {
             return 0;
         }
@@ -80,11 +92,41 @@ public final class Wspace {
     public static int wsSpace() {
         return 32;
     }
+    public static int wsOtherSeparator(int cp) {
+        // CSS Text3 4.1: Unicode Zs except U+0020 and U+00A0.
+        if (cp == 5760) {
+            return 1;
+        }
+        if ((cp >= 8192) && (cp <= 8202)) {
+            return 1;
+        }
+        if (cp == 8239) {
+            return 1;
+        }
+        if (cp == 8287) {
+            return 1;
+        }
+        if (cp == 12288) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int wsNormalize(int cp) {
+        // Text3 4: a character-reference CR survives HTML preprocessing,
+        // and CSS treats it as a space in every mode, including pre.
+        if (cp == 13) {
+            return 32;
+        }
+        return cp;
+    }
     public static int wsSpacing(int cp) {
         // A space or a tab, which are the two characters §4.1.1 calls
         // `collapsible spaces and tabs`. NOT every Unicode space: §4.1.1
         // is about U+0020 and U+0009, and the other space separators are
         // Phase II's business and named separately there.
+        if (cp == 13) {
+            return 1;
+        }
         if (cp == wsSpace()) {
             return 1;
         }
@@ -212,7 +254,7 @@ public final class Wspace {
             // the run is text.
             int k = i;
             while (k < to) {
-                wsEmit(out, from, nome.Port.cellsAt(in, k), k);
+                wsEmit(out, from, wsNormalize(nome.Port.cellsAt(in, k)), k);
                 k += 1;
             }
         } else {

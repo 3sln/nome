@@ -555,6 +555,45 @@ func UsBorderImageRepeat() int32 {
 	return 132
 }
 
+func UsWordBreak() int32 {
+	return 133
+}
+
+func UsOverflowWrap() int32 {
+	return 134
+}
+
+func UsLineBreak() int32 {
+	return 135
+}
+
+func UtExtraCount() int32 {
+	return 3
+}
+
+func UtExtraProp(field int32) int32 {
+	if field == 0 {
+		return props.PropWordBreak()
+	}
+	if field == 1 {
+		return props.PropOverflowWrap()
+	}
+	return props.PropLineBreak()
+}
+
+func UtExtraField(prop int32) int32 {
+	if prop == props.PropWordBreak() {
+		return 0
+	}
+	if prop == props.PropOverflowWrap() {
+		return 1
+	}
+	if prop == props.PropLineBreak() {
+		return 2
+	}
+	return -1
+}
+
 func UtSlotCount() int32 {
 	return 125
 }

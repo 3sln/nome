@@ -1,0 +1,26 @@
+perl: warning: Setting locale failed.
+perl: warning: Please check that your locale settings:
+	LC_ALL = "C.UTF-8",
+	LC_CTYPE = "C.UTF-8",
+	LANG = "en_US.UTF-8"
+    are supported and installed on your system.
+perl: warning: Falling back to a fallback locale ("en_US.UTF-8").
+  FAIL rust refused the driver:
+    error[E0499]: cannot borrow `*nodes` as mutable more than once at a time
+       --> nome/textpass.rs:366:74
+        |
+    366 |                     controlled = cb_chain_needed(t, rows, nodes, node_at(nodes, oe, nf_parent()), el);
+        |                                  ---------------          -----          ^^^^^ second mutable borrow occurs here
+        |                                  |                        |
+        |                                  |                        first mutable borrow occurs here
+        |                                  first borrow later used by call
+        |
+    help: try adding a local storing this argument...
+       --> nome/textpass.rs:366:66
+        |
+    366 |                     controlled = cb_chain_needed(t, rows, nodes, node_at(nodes, oe, nf_parent()), el);
+    --
+    error: aborting due to 1 previous error; 530 warnings emitted
+    
+    For more information about this error, try `rustc --explain E0499`.
+Error while executing task: driver
