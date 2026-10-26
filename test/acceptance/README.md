@@ -1,6 +1,6 @@
 # Real document acceptance corpus
 
-Thirty-six authored, script-free English documents exercise SPEC §1.3's small
+Sixty authored, script-free English documents exercise SPEC §1.3's small
 and medium print jobs. Every HTML file contains its CSS and an explicit `@page`
 size. Resources are original geometric raster/SVG assets in `assets/` and pinned
 fonts via `fonts`, a repository symlink to `test/fonts`. Both engines receive
@@ -134,3 +134,13 @@ qpdf-valid vector PDFs for each input, spec-derived interior/exterior RGB
 samples on every fragment page, and matching Chrome printed word origins.
 See [overflow evidence](../../docs/research/css-overflow.md) for original
 failures, negative controls, measurements and recorded remaining work.
+
+D1175 adds `memo-text-shadows`: a dispatch memo with sharp, multiple and
+blurred headings, one page and four default RGB regions. Its Chrome156 record
+is additive; all 59 earlier primary records, contracts and thresholds and the
+complete manual reference are unchanged. `textshadowinput/` retains 21
+independent value observations, eleven RGB probes and native TrueType/CFF and
+transparent-foreground checks. `kin/scripts/textshadows-proof` checks four-host
+native PDFs, bounded masks, fixed blur crops and frozen failures;
+`textshadows-profiles` compares tagged controls and named profile refusals.
+See [text-shadow evidence](../../docs/research/css-text-shadows.md).

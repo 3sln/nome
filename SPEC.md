@@ -1698,6 +1698,26 @@ Chrome sampling/corner differences and scoped acceptance measurements are in
 [the shadow record](docs/research/css-shadows.md); they do not promise universal
 pixel parity for arbitrary scales or subpixel effects.
 
+HTML text shadows (D1175) reuse that optional paint metadata and blur contract.
+The inherited computed list permits two offsets and an optional nonnegative blur;
+color defaults to currentcolor. Declaring-element font sizes resolve inherited
+relative lengths before descendants use the list. Each shadow copies the already
+shaped native glyphs and decoration silhouettes, in reverse list order, beneath
+the ordinary decorations and foreground. Glyph IDs, faces, synthesized sizes,
+logical cluster text and native font embedding survive. No advance or line size
+changes. Sharp copies remain native glyphs and vector decoration paths.
+
+Blurred glyph silhouettes use the same bounded alpha machinery, reading TrueType
+or CFF outlines in kin. Actual displaced glyph ink bounds determine mask support;
+source clips use a finite raster working plane without changing native PDF clips.
+Nonpainting native glyph copies remain beside the filtered appearance, and a
+transparent foreground retains its own nonpainting native text pass. Existing
+text-state opcodes 25/26 select rendering mode 3 for those passes. Shadow passes
+are artifacts in tagged PDFs; the original foreground keeps structure ownership.
+Plain PDF extraction retains the observed browser copy/overlap behavior. Original
+Chrome observations, font/clipping controls and measured limits are in
+[the text-shadow record](docs/research/css-text-shadows.md).
+
 Ordinary inline boxes (D1169) reserve horizontal padding, borders and margins
 in their paragraph, including empty edged spans. Their backgrounds, borders
 and radii paint on each shaped visual fragment, using the inline's own font

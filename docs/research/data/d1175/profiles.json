@@ -1,0 +1,580 @@
+{
+  "native-a1-existing-refusal": {
+    "hosts": 4,
+    "named_a1_refusal": "PDF/A-1 writer requires CIDSet inventory"
+  },
+  "native-a1-frozen-refusal": {
+    "hosts": 4,
+    "named_a1_refusal": "PDF/A-1 writer requires CIDSet inventory"
+  },
+  "native-a2b": {
+    "pdf_sha256": {
+      "go": "ecef5b0dc6e0164f262a60ca2d374ad74d14925a9f8abf414805c7cb1e3f3472",
+      "rust": "ecef5b0dc6e0164f262a60ca2d374ad74d14925a9f8abf414805c7cb1e3f3472",
+      "java": "ecef5b0dc6e0164f262a60ca2d374ad74d14925a9f8abf414805c7cb1e3f3472",
+      "csharp": "ecef5b0dc6e0164f262a60ca2d374ad74d14925a9f8abf414805c7cb1e3f3472"
+    },
+    "details": [
+      {
+        "host": "go",
+        "mcids": 0,
+        "words": [
+          "AB",
+          "AB",
+          "AB",
+          "AB",
+          "AB",
+          "AB"
+        ],
+        "images": 0,
+        "artifacts": 0
+      },
+      {
+        "host": "rust",
+        "mcids": 0,
+        "words": [
+          "AB",
+          "AB",
+          "AB",
+          "AB",
+          "AB",
+          "AB"
+        ],
+        "images": 0,
+        "artifacts": 0
+      },
+      {
+        "host": "java",
+        "mcids": 0,
+        "words": [
+          "AB",
+          "AB",
+          "AB",
+          "AB",
+          "AB",
+          "AB"
+        ],
+        "images": 0,
+        "artifacts": 0
+      },
+      {
+        "host": "csharp",
+        "mcids": 0,
+        "words": [
+          "AB",
+          "AB",
+          "AB",
+          "AB",
+          "AB",
+          "AB"
+        ],
+        "images": 0,
+        "artifacts": 0
+      }
+    ]
+  },
+  "native-a2a-ua": {
+    "pdf_sha256": {
+      "go": "95de42f574a610f97189bb7879739f548796003a45819a5e72e7ab3f1f2857ee",
+      "rust": "95de42f574a610f97189bb7879739f548796003a45819a5e72e7ab3f1f2857ee",
+      "java": "95de42f574a610f97189bb7879739f548796003a45819a5e72e7ab3f1f2857ee",
+      "csharp": "95de42f574a610f97189bb7879739f548796003a45819a5e72e7ab3f1f2857ee"
+    },
+    "details": [
+      {
+        "host": "go",
+        "mcids": 3,
+        "words": [
+          "AB",
+          "AB",
+          "AB",
+          "AB",
+          "AB",
+          "AB"
+        ],
+        "images": 0,
+        "artifacts": 3
+      },
+      {
+        "host": "rust",
+        "mcids": 3,
+        "words": [
+          "AB",
+          "AB",
+          "AB",
+          "AB",
+          "AB",
+          "AB"
+        ],
+        "images": 0,
+        "artifacts": 3
+      },
+      {
+        "host": "java",
+        "mcids": 3,
+        "words": [
+          "AB",
+          "AB",
+          "AB",
+          "AB",
+          "AB",
+          "AB"
+        ],
+        "images": 0,
+        "artifacts": 3
+      },
+      {
+        "host": "csharp",
+        "mcids": 3,
+        "words": [
+          "AB",
+          "AB",
+          "AB",
+          "AB",
+          "AB",
+          "AB"
+        ],
+        "images": 0,
+        "artifacts": 3
+      }
+    ]
+  },
+  "memo-a2a-ua": {
+    "pdf_sha256": {
+      "go": "613781d7f4d076a0be2504156fdc6c55b7142341163034357ce1ccdcdaef50d5",
+      "rust": "613781d7f4d076a0be2504156fdc6c55b7142341163034357ce1ccdcdaef50d5",
+      "java": "613781d7f4d076a0be2504156fdc6c55b7142341163034357ce1ccdcdaef50d5",
+      "csharp": "613781d7f4d076a0be2504156fdc6c55b7142341163034357ce1ccdcdaef50d5"
+    },
+    "details": [
+      {
+        "host": "go",
+        "mcids": 9,
+        "words": [
+          "Night",
+          "dispatch",
+          "memo",
+          "October",
+          "release",
+          "/",
+          "Operations",
+          "record",
+          "North",
+          "North",
+          "depot",
+          "depot",
+          "//",
+          "Route",
+          "Route",
+          "24",
+          "24",
+          "Load",
+          "checked",
+          "and",
+          "sealed",
+          "Release",
+          "Release",
+          "Releaseapproved",
+          "approved",
+          "approved",
+          "Dispatch",
+          "at",
+          "06:30",
+          "Operations",
+          "Operationscontrol",
+          "control",
+          "Authorized",
+          "by",
+          "Ana",
+          "Reyes",
+          "Document",
+          "24",
+          "/",
+          "Original",
+          "copy"
+        ],
+        "images": 4,
+        "artifacts": 7
+      },
+      {
+        "host": "rust",
+        "mcids": 9,
+        "words": [
+          "Night",
+          "dispatch",
+          "memo",
+          "October",
+          "release",
+          "/",
+          "Operations",
+          "record",
+          "North",
+          "North",
+          "depot",
+          "depot",
+          "//",
+          "Route",
+          "Route",
+          "24",
+          "24",
+          "Load",
+          "checked",
+          "and",
+          "sealed",
+          "Release",
+          "Release",
+          "Releaseapproved",
+          "approved",
+          "approved",
+          "Dispatch",
+          "at",
+          "06:30",
+          "Operations",
+          "Operationscontrol",
+          "control",
+          "Authorized",
+          "by",
+          "Ana",
+          "Reyes",
+          "Document",
+          "24",
+          "/",
+          "Original",
+          "copy"
+        ],
+        "images": 4,
+        "artifacts": 7
+      },
+      {
+        "host": "java",
+        "mcids": 9,
+        "words": [
+          "Night",
+          "dispatch",
+          "memo",
+          "October",
+          "release",
+          "/",
+          "Operations",
+          "record",
+          "North",
+          "North",
+          "depot",
+          "depot",
+          "//",
+          "Route",
+          "Route",
+          "24",
+          "24",
+          "Load",
+          "checked",
+          "and",
+          "sealed",
+          "Release",
+          "Release",
+          "Releaseapproved",
+          "approved",
+          "approved",
+          "Dispatch",
+          "at",
+          "06:30",
+          "Operations",
+          "Operationscontrol",
+          "control",
+          "Authorized",
+          "by",
+          "Ana",
+          "Reyes",
+          "Document",
+          "24",
+          "/",
+          "Original",
+          "copy"
+        ],
+        "images": 4,
+        "artifacts": 7
+      },
+      {
+        "host": "csharp",
+        "mcids": 9,
+        "words": [
+          "Night",
+          "dispatch",
+          "memo",
+          "October",
+          "release",
+          "/",
+          "Operations",
+          "record",
+          "North",
+          "North",
+          "depot",
+          "depot",
+          "//",
+          "Route",
+          "Route",
+          "24",
+          "24",
+          "Load",
+          "checked",
+          "and",
+          "sealed",
+          "Release",
+          "Release",
+          "Releaseapproved",
+          "approved",
+          "approved",
+          "Dispatch",
+          "at",
+          "06:30",
+          "Operations",
+          "Operationscontrol",
+          "control",
+          "Authorized",
+          "by",
+          "Ana",
+          "Reyes",
+          "Document",
+          "24",
+          "/",
+          "Original",
+          "copy"
+        ],
+        "images": 4,
+        "artifacts": 7
+      }
+    ]
+  },
+  "native-control-a2a-ua": {
+    "pdf_sha256": {
+      "go": "adaeedf05d271c148cc6c326bb8cdc25e21ec16eb4fe823a1987b2a04ec9141c",
+      "rust": "adaeedf05d271c148cc6c326bb8cdc25e21ec16eb4fe823a1987b2a04ec9141c",
+      "java": "adaeedf05d271c148cc6c326bb8cdc25e21ec16eb4fe823a1987b2a04ec9141c",
+      "csharp": "adaeedf05d271c148cc6c326bb8cdc25e21ec16eb4fe823a1987b2a04ec9141c"
+    },
+    "details": [
+      {
+        "host": "go",
+        "mcids": 3,
+        "words": [
+          "AB",
+          "AB",
+          "AB"
+        ],
+        "images": 0,
+        "artifacts": 0
+      },
+      {
+        "host": "rust",
+        "mcids": 3,
+        "words": [
+          "AB",
+          "AB",
+          "AB"
+        ],
+        "images": 0,
+        "artifacts": 0
+      },
+      {
+        "host": "java",
+        "mcids": 3,
+        "words": [
+          "AB",
+          "AB",
+          "AB"
+        ],
+        "images": 0,
+        "artifacts": 0
+      },
+      {
+        "host": "csharp",
+        "mcids": 3,
+        "words": [
+          "AB",
+          "AB",
+          "AB"
+        ],
+        "images": 0,
+        "artifacts": 0
+      }
+    ]
+  },
+  "memo-control-a2a-ua": {
+    "pdf_sha256": {
+      "go": "f62f4d8854679408986a10a1e19f36b8e656719168074097bb9781797237f3e9",
+      "rust": "f62f4d8854679408986a10a1e19f36b8e656719168074097bb9781797237f3e9",
+      "java": "f62f4d8854679408986a10a1e19f36b8e656719168074097bb9781797237f3e9",
+      "csharp": "f62f4d8854679408986a10a1e19f36b8e656719168074097bb9781797237f3e9"
+    },
+    "details": [
+      {
+        "host": "go",
+        "mcids": 9,
+        "words": [
+          "Night",
+          "dispatch",
+          "memo",
+          "October",
+          "release",
+          "/",
+          "Operations",
+          "record",
+          "North",
+          "depot",
+          "/",
+          "Route",
+          "24",
+          "Load",
+          "checked",
+          "and",
+          "sealed",
+          "Release",
+          "approved",
+          "Dispatch",
+          "at",
+          "06:30",
+          "Operations",
+          "control",
+          "Authorized",
+          "by",
+          "Ana",
+          "Reyes",
+          "Document",
+          "24",
+          "/",
+          "Original",
+          "copy"
+        ],
+        "images": 0,
+        "artifacts": 0
+      },
+      {
+        "host": "rust",
+        "mcids": 9,
+        "words": [
+          "Night",
+          "dispatch",
+          "memo",
+          "October",
+          "release",
+          "/",
+          "Operations",
+          "record",
+          "North",
+          "depot",
+          "/",
+          "Route",
+          "24",
+          "Load",
+          "checked",
+          "and",
+          "sealed",
+          "Release",
+          "approved",
+          "Dispatch",
+          "at",
+          "06:30",
+          "Operations",
+          "control",
+          "Authorized",
+          "by",
+          "Ana",
+          "Reyes",
+          "Document",
+          "24",
+          "/",
+          "Original",
+          "copy"
+        ],
+        "images": 0,
+        "artifacts": 0
+      },
+      {
+        "host": "java",
+        "mcids": 9,
+        "words": [
+          "Night",
+          "dispatch",
+          "memo",
+          "October",
+          "release",
+          "/",
+          "Operations",
+          "record",
+          "North",
+          "depot",
+          "/",
+          "Route",
+          "24",
+          "Load",
+          "checked",
+          "and",
+          "sealed",
+          "Release",
+          "approved",
+          "Dispatch",
+          "at",
+          "06:30",
+          "Operations",
+          "control",
+          "Authorized",
+          "by",
+          "Ana",
+          "Reyes",
+          "Document",
+          "24",
+          "/",
+          "Original",
+          "copy"
+        ],
+        "images": 0,
+        "artifacts": 0
+      },
+      {
+        "host": "csharp",
+        "mcids": 9,
+        "words": [
+          "Night",
+          "dispatch",
+          "memo",
+          "October",
+          "release",
+          "/",
+          "Operations",
+          "record",
+          "North",
+          "depot",
+          "/",
+          "Route",
+          "24",
+          "Load",
+          "checked",
+          "and",
+          "sealed",
+          "Release",
+          "approved",
+          "Dispatch",
+          "at",
+          "06:30",
+          "Operations",
+          "control",
+          "Authorized",
+          "by",
+          "Ana",
+          "Reyes",
+          "Document",
+          "24",
+          "/",
+          "Original",
+          "copy"
+        ],
+        "images": 0,
+        "artifacts": 0
+      }
+    ]
+  },
+  "memo-a1-refusal": {
+    "hosts": 4,
+    "named_a1_refusal": "PDF/A-1 forbids transparency"
+  }
+}

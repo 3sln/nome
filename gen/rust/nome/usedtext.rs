@@ -441,8 +441,11 @@ pub fn us_transform_box() -> i32 {
 pub fn us_box_shadow() -> i32 {
     return 148;
 }
+pub fn us_text_shadow() -> i32 {
+    return 149;
+}
 pub fn ut_extra_count() -> i32 {
-    return 16;
+    return 17;
 }
 pub fn ut_extra_prop(field: i32) -> i32 {
     if field == 0 {
@@ -490,7 +493,10 @@ pub fn ut_extra_prop(field: i32) -> i32 {
     if field == 14 {
         return prop_transform_box();
     }
-    return prop_box_shadow();
+    if field == 15 {
+        return prop_box_shadow();
+    }
+    return prop_text_shadow();
 }
 pub fn ut_extra_field(prop: i32) -> i32 {
     if prop < prop_font_variant_position() {
@@ -541,7 +547,7 @@ pub fn ut_extra_field(prop: i32) -> i32 {
             }
             return -1;
         }
-    } else if prop < prop_transform() {
+    } else if prop < prop_text_shadow() {
         if prop < prop_overflow_wrap() {
             if prop < prop_line_break() {
                 if prop == prop_font_variant_position() {
@@ -565,18 +571,23 @@ pub fn ut_extra_field(prop: i32) -> i32 {
             }
             return -1;
         }
-    } else if prop < prop_transform_origin() {
-        if prop < prop_transform_box() {
+    } else if prop < prop_transform_box() {
+        if prop < prop_transform() {
+            if prop == prop_text_shadow() {
+                return 16;
+            }
+            return -1;
+        } else {
             if prop == prop_transform() {
                 return 12;
             }
             return -1;
-        } else {
-            if prop == prop_transform_box() {
-                return 14;
-            }
-            return -1;
         }
+    } else if prop < prop_transform_origin() {
+        if prop == prop_transform_box() {
+            return 14;
+        }
+        return -1;
     } else if prop < prop_word_break() {
         if prop == prop_transform_origin() {
             return 13;

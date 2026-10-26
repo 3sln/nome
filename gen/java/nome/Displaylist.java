@@ -953,4 +953,22 @@ public final class Displaylist {
         nome.Port.cellsPush(tape, 0);
         return 0;
     }
+    public static int dlPutTextMode(nome.Port.Cells tape, int mode) {
+        nome.Port.cellsPush(tape, 25);
+        nome.Port.cellsPush(tape, 8);
+        nome.Port.cellsPush(tape, mode);
+        nome.Port.cellsPush(tape, -16777216);
+        nome.Port.cellsPush(tape, 0);
+        nome.Port.cellsPush(tape, 0);
+        nome.Port.cellsPush(tape, 0);
+        nome.Port.cellsPush(tape, 64);
+        nome.Port.cellsPush(tape, 0);
+        nome.Port.cellsPush(tape, 0);
+        return 0;
+    }
+    public static int dlPutUntextMode(nome.Port.Cells tape) {
+        nome.Port.cellsPush(tape, 26);
+        nome.Port.cellsPush(tape, 0);
+        return 0;
+    }
 }

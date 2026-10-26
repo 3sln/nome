@@ -34,6 +34,7 @@ use crate::nome::paintfill::*;
 use crate::nome::para::*;
 use crate::nome::round::*;
 use crate::nome::script::*;
+use crate::nome::shadowvalue::*;
 use crate::nome::shape::*;
 use crate::nome::sizing::*;
 use crate::nome::textcursor::*;
@@ -1063,6 +1064,7 @@ pub fn tp_para_runs(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cel
             if shown == 1 {
                 let pe: i32 = node_at(nodes, tel, nf_parent());
                 let mut tcolour: i32 = colour;
+                let mut tspace: i32 = dl_srgb();
                 let mut tsize: i32 = size;
                 let nd: i32 = tp_decorations(t, rows, nodes, lens, tel, decs);
                 let tface: i32 = crate::port::cells_at(bface, tb);
@@ -1074,6 +1076,9 @@ pub fn tp_para_runs(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cel
                     let pv: i32 = ul_font_size(sizes, pe, root);
                     if pf_colour(t, rows, toks, prog, ops, stack, ctx, col, pe, us_color()) == 1 {
                         tcolour = crate::port::cells_at(col, 0);
+                    } else if sv_text_enabled(rows) == 1 {
+                        tcolour = 0;
+                        tspace = bg_none();
                     }
                     if pv > 0 {
                         tsize = pv;
@@ -1175,7 +1180,7 @@ pub fn tp_para_runs(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cel
                 crate::port::cells_set(texts, row + 1, count);
                 crate::port::cells_set(texts, row + 2, tface);
                 crate::port::cells_set(texts, row + 3, tsize);
-                crate::port::cells_set(texts, row + 4, dl_srgb());
+                crate::port::cells_set(texts, row + 4, tspace);
                 crate::port::cells_set(texts, row + 5, tcolour);
                 crate::port::cells_set(texts, row + 6, b);
                 crate::port::cells_set(texts, row + 7, -1);
@@ -1576,8 +1581,14 @@ pub fn tp_para_lines(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Ce
     // where a glyph and its character are one array read apart.
     pa_unicode_faced(cps, buf, uni);
     let col: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    if pf_colour(t, rows, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), col, el, us_color()) == 1 {
-        let colour: i32 = crate::port::cells_at(col, 0);
+    let mut colour: i32 = 0;
+    let mut has_colour: i32 = pf_colour(t, rows, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), col, el, us_color());
+    if has_colour == 1 {
+        colour = crate::port::cells_at(col, 0);
+    } else if sv_text_enabled(rows) == 1 {
+        has_colour = 1;
+    }
+    if has_colour == 1 {
         tp_para_runs(boxes, nodes, attrs, text, t, rows, sizes, lens, faces, memo, cps, owner, buf, out, levels, lmetrics, lbs, model, b, el, root, colour, count, bstart, bavail, cum, indent, hflags, hglyph, hyw, pface, bface, seen, texts, runs, links, wrote, feature_mode);
     }
     return 1;

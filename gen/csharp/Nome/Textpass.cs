@@ -1025,6 +1025,7 @@ public static class Textpass {
                 if (shown == 1) {
                     int pe = Dom.NodeAt(nodes, tel, Dom.NfParent());
                     int tcolour = colour;
+                    int tspace = Displaylist.DlSrgb();
                     int tsize = size;
                     int nd = TpDecorations(t, rows, nodes, lens, tel, decs);
                     int tface = nome.Port.CellsAt(bface, tb);
@@ -1036,6 +1037,9 @@ public static class Textpass {
                         int pv = Usedlen.UlFontSize(sizes, pe, root);
                         if (Paintfill.PfColour(t, rows, toks, prog, ops, stack, ctx, col, pe, Usedtext.UsColor()) == 1) {
                             tcolour = nome.Port.CellsAt(col, 0);
+                        } else if (Shadowvalue.SvTextEnabled(rows) == 1) {
+                            tcolour = 0;
+                            tspace = Dlbuild.BgNone();
                         }
                         if (pv > 0) {
                             tsize = pv;
@@ -1137,7 +1141,7 @@ public static class Textpass {
                     nome.Port.CellsSet(texts, row + 1, count);
                     nome.Port.CellsSet(texts, row + 2, tface);
                     nome.Port.CellsSet(texts, row + 3, tsize);
-                    nome.Port.CellsSet(texts, row + 4, Displaylist.DlSrgb());
+                    nome.Port.CellsSet(texts, row + 4, tspace);
                     nome.Port.CellsSet(texts, row + 5, tcolour);
                     nome.Port.CellsSet(texts, row + 6, b);
                     nome.Port.CellsSet(texts, row + 7, -1);
@@ -1538,8 +1542,14 @@ public static class Textpass {
         // where a glyph and its character are one array read apart.
         Para.PaUnicodeFaced(cps, buf, uni);
         nome.Port.Cells col = nome.Port.NewCells();
-        if (Paintfill.PfColour(t, rows, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), col, el, Usedtext.UsColor()) == 1) {
-            int colour = nome.Port.CellsAt(col, 0);
+        int colour = 0;
+        int hasColour = Paintfill.PfColour(t, rows, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), col, el, Usedtext.UsColor());
+        if (hasColour == 1) {
+            colour = nome.Port.CellsAt(col, 0);
+        } else if (Shadowvalue.SvTextEnabled(rows) == 1) {
+            hasColour = 1;
+        }
+        if (hasColour == 1) {
             TpParaRuns(boxes, nodes, attrs, text, t, rows, sizes, lens, faces, memo, cps, owner, buf, @out, levels, lmetrics, lbs, model, b, el, root, colour, count, bstart, bavail, cum, indent, hflags, hglyph, hyw, pface, bface, seen, texts, runs, links, wrote, featureMode);
         }
         return 1;

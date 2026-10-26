@@ -1,0 +1,128 @@
+[
+  {
+    "name": "none control",
+    "css": "text-shadow:none",
+    "html": "AB",
+    "engine_expected": ""
+  },
+  {
+    "name": "positive offsets",
+    "css": "text-shadow:10px 5px red",
+    "html": "AB",
+    "engine_expected": "-65536:640,320 | -65536:640,320"
+  },
+  {
+    "name": "negative offsets",
+    "css": "text-shadow:-10px -5px red",
+    "html": "AB",
+    "engine_expected": "-65536:-640,-320 | -65536:-640,-320"
+  },
+  {
+    "name": "zero still copies glyphs",
+    "css": "text-shadow:0 0 red",
+    "html": "AB",
+    "engine_expected": "-65536:0,0 | -65536:0,0"
+  },
+  {
+    "name": "color first",
+    "css": "text-shadow:red 10px 5px",
+    "html": "AB",
+    "engine_expected": "-65536:640,320 | -65536:640,320"
+  },
+  {
+    "name": "current color",
+    "css": "color:red;text-shadow:10px 5px",
+    "html": "AB",
+    "engine_expected": "-65536:640,320 | -65536:640,320"
+  },
+  {
+    "name": "explicit current color",
+    "css": "color:blue;text-shadow:currentColor 10px 5px",
+    "html": "AB",
+    "engine_expected": "-16776961:640,320 | -16776961:640,320"
+  },
+  {
+    "name": "first shadow paints last",
+    "css": "text-shadow:10px 5px red,-10px -5px blue",
+    "html": "AB",
+    "engine_expected": "-16776961:-640,-320 | -16776961:-640,-320 | -65536:640,320 | -65536:640,320"
+  },
+  {
+    "name": "relative math",
+    "css": "text-shadow:calc((1em + 2px) * 2) -3px red",
+    "html": "AB",
+    "engine_expected": "-65536:2816,-192 | -65536:2816,-192"
+  },
+  {
+    "name": "color preserves em context",
+    "css": "text-shadow:red 1em 0",
+    "html": "AB",
+    "engine_expected": "-65536:1280,0 | -65536:1280,0"
+  },
+  {
+    "name": "inherited offsets",
+    "css": "text-shadow:10px 5px red",
+    "html": "<span>AB</span>",
+    "engine_expected": "-65536:640,320 | -65536:640,320"
+  },
+  {
+    "name": "inherited lengths use declaring font",
+    "css": "text-shadow:1em 0 red",
+    "html": "<span style='font-size:10px'>AB</span>",
+    "engine_expected": "-65536:1280,0 | -65536:1280,0"
+  },
+  {
+    "name": "child can reset inherited list",
+    "css": "text-shadow:10px 5px red",
+    "html": "<span style='text-shadow:none'>AB</span>",
+    "engine_expected": ""
+  },
+  {
+    "name": "explicit shadow survives transparent text",
+    "css": "color:transparent;text-shadow:10px 5px red",
+    "html": "AB",
+    "engine_expected": "-65536:640,320 | -65536:640,320"
+  },
+  {
+    "name": "transparent shadow control",
+    "css": "text-shadow:10px 5px transparent",
+    "html": "AB",
+    "engine_expected": ""
+  },
+  {
+    "name": "hidden control",
+    "css": "visibility:hidden;text-shadow:10px 5px red",
+    "html": "AB",
+    "engine_expected": ""
+  },
+  {
+    "name": "negative blur invalid",
+    "css": "text-shadow:10px 5px -2px red",
+    "html": "AB",
+    "engine_expected": ""
+  },
+  {
+    "name": "spread not in grammar",
+    "css": "text-shadow:10px 5px 0 3px red",
+    "html": "AB",
+    "engine_expected": ""
+  },
+  {
+    "name": "inset not in grammar",
+    "css": "text-shadow:inset 10px 5px red",
+    "html": "AB",
+    "engine_expected": ""
+  },
+  {
+    "name": "blur uses shared scope",
+    "css": "text-shadow:10px 5px 6px red",
+    "html": "AB",
+    "engine_expected": "blur:384"
+  },
+  {
+    "name": "multiple blurred shadows",
+    "css": "text-shadow:10px 5px 6px red,-10px -5px 4px blue",
+    "html": "AB",
+    "engine_expected": "blur:256 | blur:384"
+  }
+]

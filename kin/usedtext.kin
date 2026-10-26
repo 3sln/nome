@@ -30,7 +30,7 @@
   (:require [nome.paintcolor :refer [pc-parse]]
             [nome.lang :refer [I32 I64 Blob Cells i64]]
             [nome.port :refer [cells-at cells-len cells-drop blob-u8]]
-            [nome.props :refer [prop-box-shadow prop-transform prop-transform-origin prop-transform-box prop-text-overflow prop-font-kerning prop-font-variant-numeric prop-font-variant-ligatures prop-font-variant-caps prop-font-variant-position prop-font-feature-settings prop-font-variant-east-asian prop-font-variant-alternates prop-word-break prop-overflow-wrap prop-line-break
+            [nome.props :refer [prop-text-shadow prop-box-shadow prop-transform prop-transform-origin prop-transform-box prop-text-overflow prop-font-kerning prop-font-variant-numeric prop-font-variant-ligatures prop-font-variant-caps prop-font-variant-position prop-font-feature-settings prop-font-variant-east-asian prop-font-variant-alternates prop-word-break prop-overflow-wrap prop-line-break
                                 prop-border-collapse prop-border-spacing prop-table-layout prop-empty-cells
                                 prop-white-space-collapse prop-text-wrap-mode
                                 prop-text-align prop-direction prop-hyphens
@@ -327,7 +327,8 @@
 (defn ^:pub ^I32 us-transform-origin [] (return 146))
 (defn ^:pub ^I32 us-transform-box [] (return 147))
 (defn ^:pub ^I32 us-box-shadow [] (return 148))
-(defn ^:pub ^I32 ut-extra-count [] (return 16))
+(defn ^:pub ^I32 us-text-shadow [] (return 149))
+(defn ^:pub ^I32 ut-extra-count [] (return 17))
 (defn ^:pub ^I32 ut-extra-prop [^I32 field]
   (if (== field 0) (return (prop-word-break)))
   (if (== field 1) (return (prop-overflow-wrap)))
@@ -344,7 +345,8 @@
   (if (== field 12) (return (prop-transform)))
   (if (== field 13) (return (prop-transform-origin)))
   (if (== field 14) (return (prop-transform-box)))
-  (return (prop-box-shadow)))
+  (if (== field 15) (return (prop-box-shadow)))
+  (return (prop-text-shadow)))
 
 ;; Sparse admission examines every style row. A balanced dispatch keeps
 ;; absent optional properties cheap as this extension grows.
@@ -365,7 +367,7 @@
      (if (< prop (prop-font-variant-numeric))
       (do (if (== prop (prop-font-variant-ligatures)) (return 5)) (return -1))
       (do (if (== prop (prop-font-variant-numeric)) (return 4)) (return -1)))))
-   (if (< prop (prop-transform))
+   (if (< prop (prop-text-shadow))
     (if (< prop (prop-overflow-wrap))
      (if (< prop (prop-line-break))
       (do (if (== prop (prop-font-variant-position)) (return 7)) (return -1))
@@ -373,14 +375,15 @@
      (if (< prop (prop-text-overflow))
       (do (if (== prop (prop-overflow-wrap)) (return 1)) (return -1))
       (do (if (== prop (prop-text-overflow)) (return 11)) (return -1))))
-    (if (< prop (prop-transform-origin))
-     (if (< prop (prop-transform-box))
-      (do (if (== prop (prop-transform)) (return 12)) (return -1))
-      (do (if (== prop (prop-transform-box)) (return 14)) (return -1)))
-     (if (< prop (prop-word-break))
-      (do (if (== prop (prop-transform-origin)) (return 13)) (return -1))
-      (do (if (== prop (prop-word-break)) (return 0)) (return -1))))))
-)
+    (if (< prop (prop-transform-box))
+     (if (< prop (prop-transform))
+      (do (if (== prop (prop-text-shadow)) (return 16)) (return -1))
+      (do (if (== prop (prop-transform)) (return 12)) (return -1)))
+     (if (< prop (prop-transform-origin))
+      (do (if (== prop (prop-transform-box)) (return 14)) (return -1))
+      (if (< prop (prop-word-break))
+       (do (if (== prop (prop-transform-origin)) (return 13)) (return -1))
+       (do (if (== prop (prop-word-break)) (return 0)) (return -1))))))))
 
 (defn ^:pub ^I32 ut-slot-count [] (return 125))
 

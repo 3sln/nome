@@ -950,3 +950,21 @@ pub fn dl_put_unblur(mut tape: &mut crate::port::Cells) -> i32 {
     crate::port::cells_push(tape, 0);
     return 0;
 }
+pub fn dl_put_text_mode(mut tape: &mut crate::port::Cells, mode: i32) -> i32 {
+    crate::port::cells_push(tape, 25);
+    crate::port::cells_push(tape, 8);
+    crate::port::cells_push(tape, mode);
+    crate::port::cells_push(tape, -16777216);
+    crate::port::cells_push(tape, 0);
+    crate::port::cells_push(tape, 0);
+    crate::port::cells_push(tape, 0);
+    crate::port::cells_push(tape, 64);
+    crate::port::cells_push(tape, 0);
+    crate::port::cells_push(tape, 0);
+    return 0;
+}
+pub fn dl_put_untext_mode(mut tape: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_push(tape, 26);
+    crate::port::cells_push(tape, 0);
+    return 0;
+}

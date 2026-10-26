@@ -1,0 +1,59 @@
+{
+  "schema": 1,
+  "mode": "verify",
+  "chrome": "Google Chrome 155.0.8059.85",
+  "raster": {
+    "dpi": 96,
+    "tile": 4,
+    "max_mae": 0.012,
+    "max_ink_diff": 0.15,
+    "max_size_delta_px": 1
+  },
+  "passed": 0,
+  "failed": 1,
+  "results": [
+    {
+      "id": "memo-text-shadows",
+      "oracle_gap": null,
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.15,
+        "max_size_delta_px": 1
+      },
+      "failures": [
+        "region colour/ink",
+        "missing text: North depot / Route 24"
+      ],
+      "per_page": [
+        {
+          "mae": 0.0055052521008403365,
+          "ink_diff": 0.1480132169787342
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": [
+        {
+          "mae": 0.006780245234826554,
+          "ink_diff": 0.07180114839961331
+        },
+        {
+          "mae": 0.01492945563139851,
+          "ink_diff": 0.22248894291154567
+        },
+        {
+          "mae": 0.012672189203772156,
+          "ink_diff": 0.21531226508602075
+        },
+        {
+          "mae": 0.010490816062599571,
+          "ink_diff": 0.19048115417221947
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,52 @@
+#!/usr/bin/env python3
+"""D1175: original Chrome text-shadow observations through acceptance/CDP."""
+from pathlib import Path
+import runpy,argparse,json,hashlib,tempfile,re,base64,zlib
+api=runpy.run_path(str(Path(__file__).with_name('acceptance')),run_name='textshadows_chrome_api')
+p=argparse.ArgumentParser(description=__doc__);p.add_argument('--output',type=Path,required=True);p.add_argument('--record-document',action='store_true');a=p.parse_args()
+api['disk_check']();root=api['CORPUS'];name='memo-text-shadows';manifest=json.loads((root/'manifest.json').read_text());doc=next(d for d in manifest['documents'] if d['id']==name)
+def parts(value):
+ result=[];piece='';depth=0
+ for c in value+',':
+  if c=='(':depth+=1
+  if c==')':depth-=1
+  if c==',' and depth==0:result.append(piece.strip());piece=''
+  else:piece+=c
+ return result
+with tempfile.TemporaryDirectory(prefix='nome-textshadows-chrome-') as tmp:
+ w=Path(tmp);server=api['FixtureServer'](['textshadowinput/probes.html','textshadowinput/values.html','textshadowinput/native.html']);chrome=api['Chrome'](w,server.origin)
+ try:
+  harness=Path(__file__).with_name('acceptance-chrome.mjs').read_text();props=['text-shadow','color','font-size','line-height','direction','text-decoration-line','font-family','visibility','overflow','text-overflow','white-space']
+  script=w/'observe.mjs';script.write_text(re.sub(r'const props=\[[^;]+;','const props='+json.dumps(props)+';',harness))
+  api['run'](['node',script,chrome.endpoint,server.origin+'/textshadowinput/values.html',w/'values.pdf',w/'values-math.json',w/'values-css.json'])
+  values=json.loads((w/'values-css.json').read_text());cases=json.loads((root/'textshadowinput/cases.json').read_text());assert len(values)==len(cases)==21
+  for case,observed in zip(cases,values):
+   case['chrome']=observed;computed=observed['element'];predicted=[];calculations=[]
+   for shadow in reversed(parts(computed['text-shadow'])):
+    if shadow=='none':continue
+    lengths=[float(x) for x in re.findall(r'(-?[0-9.]+)px',shadow)];assert len(lengths)==3,shadow
+    color=re.search(r'rgba?\(([^)]*)\)',shadow);assert color,shadow;rgba=[float(x) for x in re.split(r'[, /]+',color[1].strip())];alpha=rgba[3] if len(rgba)>3 else 1
+    if alpha==0 or computed['visibility']=='hidden':continue
+    dx,dy,blur=[round(x*64) for x in lengths];packed=(round(alpha*255)<<24)|(round(rgba[0])<<16)|(round(rgba[1])<<8)|round(rgba[2]);packed=packed if packed<2**31 else packed-2**32
+    token='blur:'+str(blur) if blur else f'{packed}:{dx},{dy}';predicted.extend([token] if blur else [token,token]);calculations.append(dict(chrome_used_value=shadow,offset_lu=[dx,dy],blur_lu=blur,color_argb=packed))
+   assert ' | '.join(predicted)==case['engine_expected'],(case['name'],predicted,case['engine_expected'])
+   case['independent_css_pixel_to_lu']=calculations
+  api['run'](['node',script,chrome.endpoint,server.origin+'/textshadowinput/probes.html',w/'probes.pdf',w/'probes-math.json',w/'probes-css.json'])
+  probes=json.loads((w/'probes-css.json').read_text());assert len(probes)==11
+  for i,row in enumerate(probes):
+   rect=row['rects'][0]
+   if i<9:assert rect['x']==40+i%3*200 and rect['y']==40+i//3*120 and rect['width']==100 and rect['height']==60,row
+   else:assert rect['x']==40+(i-9)*200 and rect['y']==400 and rect['width']==48 and rect['height']==24,row
+  api['run'](['pdftoppm','-r','96','-singlefile',w/'probes.pdf',w/'rgb']);raw=(w/'rgb.ppm').read_bytes();hdr=re.match(rb'P6\s+(\d+)\s+(\d+)\s+255\s',raw);width,height=map(int,hdr.groups());pixels=raw[hdr.end():];assert len(pixels)==width*height*3
+  result=dict(chrome=chrome.version,harness_sha256=hashlib.sha256(harness.encode()).hexdigest(),engine_cases=cases,values_sha256=hashlib.sha256((root/'textshadowinput/values.html').read_bytes()).hexdigest(),probes_sha256=hashlib.sha256((root/'textshadowinput/probes.html').read_bytes()).hexdigest(),probes=probes,probe_words=api['pdf_words'](w/'probes.pdf'),probe_pages=api['page_count'](w/'probes.pdf'),probe_raster=dict(dpi=96,width=width,height=height,rgb=base64.b64encode(zlib.compress(pixels)).decode()),cff_source_sha256=hashlib.sha256((root/'assets/fonts/ShadowLatinCFF.otf').read_bytes()).hexdigest())
+  api['run'](['node',script,chrome.endpoint,server.origin+'/textshadowinput/native.html',w/'native.pdf',w/'native-math.json',w/'native-css.json'])
+  native_words=api['pdf_words'](w/'native.pdf');assert native_words==['AB']*6,native_words
+  result['native']=dict(document='textshadowinput/native',source_sha256=hashlib.sha256((root/'textshadowinput/native.html').read_bytes()).hexdigest(),words=native_words,pages=api['page_count'](w/'native.pdf'),observations=json.loads((w/'native-css.json').read_text()),rasters=api['raster'](w/'native.pdf',w/'native-raster',manifest['raster']))
+  api['run'](['pdftoppm','-r','96','-singlefile',w/'native.pdf',w/'native-rgb']);raw=(w/'native-rgb.ppm').read_bytes();hdr=re.match(rb'P6\s+(\d+)\s+(\d+)\s+255\s',raw);nw,nh=map(int,hdr.groups());result['native']['raster_rgb']=dict(width=nw,height=nh,rgb=base64.b64encode(zlib.compress(raw[hdr.end():])).decode())
+  chrome.render(doc,w/'memo.pdf');reference=dict(pages=api['page_count'](w/'memo.pdf'),words=api['pdf_words'](w/'memo.pdf'),rasters=api['raster'](w/'memo.pdf',w/'raster',manifest['raster']),regions=api['regions'](w/'memo.pdf',w/'raster',doc));assert reference['pages']==1
+  result.update(document=name,document_sha256=hashlib.sha256((root/(name+'.html')).read_bytes()).hexdigest(),document_words=reference['words'])
+  if a.record_document:
+   ref=json.loads(api['REFERENCE'].read_text());assert name not in ref['documents'],'record once';old=dict(ref['documents']);ref['documents'][name]=reference;ref['fingerprints']=api['fingerprint']();assert all(ref['documents'][k]==v for k,v in old.items());api['REFERENCE'].write_text(json.dumps(ref,sort_keys=True,separators=(',',':'))+'\n')
+  else:assert reference==json.loads(api['REFERENCE'].read_text())['documents'][name]
+  a.output.write_text(json.dumps(result,indent=2)+'\n');print(chrome.version,21,'styles,11 visual probes;',len(reference['words']),'memo words;probe words',result['probe_words'],flush=True)
+ finally:chrome.close();server.close()

@@ -5,7 +5,7 @@
            [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set]]
            [nome.boxtree :refer [bx-count bx-at bf-el]]
            [nome.dom :refer [node-at nf-kind nf-parent nk-text]]
-           [nome.usedtext :refer [ut-from ut-to ut-writer us-box-shadow us-color ut-colour-word]]
+           [nome.usedtext :refer [ut-from ut-to ut-writer us-box-shadow us-text-shadow us-color ut-colour-word]]
            [nome.usedlen :refer [ul-font-size]]
            [nome.csstokens :refer [css-tokenize-range ct-function ct-lparen ct-rparen ct-whitespace ct-comment ct-comma name-cp name-next]]
            [nome.kwtable :refer [kw-fold]]
@@ -46,10 +46,10 @@
   ;; Signed division truncates toward zero; negative colors need a floor.
   (if (< color 0) (do (set a (+ a 256)) (if (!= (* (- a 256) 16777216) color) (set a (- a 1)))))
   (return a)))
-(defn ^I32 sv-item [^Blob t ^Cells toks ^I32 from ^I32 to ^I32 box ^I32 current ^Cells context ^:mut ^Cells out]
+(defn ^I32 sv-item [^Blob t ^Cells toks ^I32 from ^I32 to ^I32 box ^I32 current ^Cells context ^I32 mode ^:mut ^Cells out]
  (let [^Cells lengths (new-cells) ^Cells col (new-cells)
        ^Cells prog (new-cells) ^Cells ops (new-cells) ^Cells stack (new-cells) ^Cells ctx (new-cells)
-       ^:mut ^I32 p from ^:mut ^I32 kind 0 ^:mut ^I32 color current ^:mut ^I32 ci 0]
+       ^:mut ^I32 p from ^:mut ^I32 kind mode ^:mut ^I32 color current ^:mut ^I32 ci 0]
   (while (< ci (cells-len context)) (do (cells-push ctx (cells-at context ci)) (set ci (+ ci 1))))
   (while (< p to)
    (if (or (== (cells-at toks p) (ct-whitespace)) (== (cells-at toks p) (ct-comment))) (set p (+ p 3))
@@ -61,7 +61,7 @@
             (if (== (cells-at toks end) (ct-rparen)) (set depth (- depth 1))) (set end (+ end 3))))))
      (while (and (< end to) (and (>= (cells-at toks end) 25) (<= (cells-at toks end) 27))) (set end (+ end 3)))
      (let [^I32 a (cells-at toks (+ begin 1)) ^I32 z (+ a (cells-at toks (+ begin 2)))]
-      (if (== (sv-inset-word t a z) 1) (set kind 1)
+      (if (== (sv-inset-word t a z) 1) (do (if (== mode 2) (return 0)) (set kind 1))
        (let [^I32 sort (abs-length prog ops stack ctx t toks begin end)]
         (if (or (== sort (ev-length)) (and (== sort (ev-number)) (== (math-value stack) 0)))
          (cells-push lengths (math-value stack))
@@ -71,6 +71,7 @@
             (if (!= ck (ck-current)) (return 0))))))))
      (set p end))))
   (if (or (< (cells-len lengths) 2) (> (cells-len lengths) 4)) (return 0))
+  (if (and (== mode 2) (> (cells-len lengths) 3)) (return 0))
   (let [^:mut ^I32 blur 0 ^:mut ^I32 spread 0]
    (if (> (cells-len lengths) 2) (set blur (cells-at lengths 2)))
    (if (> (cells-len lengths) 3) (set spread (cells-at lengths 3)))
@@ -78,35 +79,62 @@
    (if (== (sv-alpha color) 0) (return 1))
    (cells-push out box) (cells-push out kind) (cells-push out (cells-at lengths 0)) (cells-push out (cells-at lengths 1))
    (cells-push out blur) (cells-push out spread) (cells-push out color))) (return 1))
-(defn ^:pub ^I32 sv-read [^Blob t ^I32 from ^I32 to ^I32 box ^I32 current ^Cells ctx ^:mut ^Cells out]
+(defn ^I32 sv-read-mode [^Blob t ^I32 from ^I32 to ^I32 box ^I32 current ^Cells ctx ^I32 mode ^:mut ^Cells out]
  (if (>= from to) (return 0))
  (let [^Cells toks (new-cells) ^I32 keep (cells-len out) ^:mut ^I32 p 0 ^:mut ^I32 start 0 ^:mut ^I32 depth 0]
   (css-tokenize-range toks t from to)
   (while (<= p (cells-len toks))
    (do (if (or (== p (cells-len toks)) (and (== depth 0) (== (cells-at toks p) (ct-comma))))
-     (do (if (== (sv-item t toks start p box current ctx out) 0) (do (cells-drop out keep) (return 0))) (set start (+ p 3))))
+     (do (if (== (sv-item t toks start p box current ctx mode out) 0) (do (cells-drop out keep) (return 0))) (set start (+ p 3))))
     (if (< p (cells-len toks))
      (do (if (or (== (cells-at toks p) (ct-function)) (== (cells-at toks p) (ct-lparen))) (set depth (+ depth 1)))
          (if (== (cells-at toks p) (ct-rparen)) (set depth (- depth 1)))))
     (set p (+ p 3))))) (return 1))
+(defn ^:pub ^I32 sv-read [^Blob t ^I32 from ^I32 to ^I32 box ^I32 current ^Cells ctx ^:mut ^Cells out]
+ (return (sv-read-mode t from to box current ctx 0 out)))
+(defn ^:pub ^I32 sv-text-read [^Blob t ^I32 from ^I32 to ^I32 box ^I32 current ^Cells ctx ^:mut ^Cells out]
+ (return (sv-read-mode t from to box current ctx 2 out)))
+;; Records are sorted by box; upper_bound avoids rescanning a document's
+;; entire shadow list for every text fragment or decoration phase.
+(defn ^:pub ^I32 sv-last [^Cells data ^I32 box]
+ (let [^I32 start (sv-start data) ^:mut ^I32 lo 0 ^:mut ^I32 hi 0]
+  (if (< start (cells-len data)) (set hi (quot (- (- (cells-len data) start) 2) 7)))
+  (while (< lo hi)
+   (let [^I32 mid (+ lo (quot (- hi lo) 2))]
+    (if (<= (cells-at data (+ start (* mid 7))) box) (set lo (+ mid 1)) (set hi mid))))
+  (return (+ start (* (- lo 1) 7)))))
+(defn ^:pub ^I32 sv-has [^Cells data ^I32 box ^I32 kind]
+ (let [^I32 start (sv-start data) ^:mut ^I32 at (sv-last data box)]
+  (while (>= at start)
+   (do (if (!= (cells-at data at) box) (return 0))
+       (if (== (cells-at data (+ at 1)) kind) (return 1)) (set at (- at 7))))) (return 0))
+(defn ^:pub ^I32 sv-text-enabled [^Cells rows]
+ (let [^I32 n (cells-len rows)]
+  (if (>= n 3)
+   (if (== (cells-at rows (- n 1)) -1156001)
+    (let [^:mut ^I32 at (cells-at rows (- n 3))]
+     (while (< at (- n 3))
+      (do (if (== (cells-at rows (+ at 1)) (us-text-shadow)) (return 1)) (set at (+ at 5)))))))) (return 0))
 (defn ^:pub ^I32 sv-enabled [^Cells rows]
  (let [^I32 n (cells-len rows)]
   (if (>= n 3)
    (if (== (cells-at rows (- n 1)) -1156001)
     (let [^:mut ^I32 at (cells-at rows (- n 3))]
      (while (< at (- n 3))
-      (do (if (== (cells-at rows (+ at 1)) (us-box-shadow)) (return 1)) (set at (+ at 5)))))))) (return 0))
+      (do (if (or (== (cells-at rows (+ at 1)) (us-box-shadow)) (== (cells-at rows (+ at 1)) (us-text-shadow))) (return 1)) (set at (+ at 5)))))))) (return 0))
 (defn ^:pub ^I32 sv-build [^Cells boxes ^Cells nodes ^Blob t ^Cells rows ^Cells sizes ^I32 root ^I32 vw ^I32 vh ^Cells hidden ^:mut ^Cells out]
  (let [^I32 start (cells-len out) ^:mut ^I32 b 0 ^Cells ctx (new-cells) ^Cells col (new-cells)]
   (while (< b (bx-count boxes))
-   (let [^I32 el (bx-at boxes b (bf-el))]
+   (let [^:mut ^I32 el (bx-at boxes b (bf-el)) ^:mut ^I32 slot (us-box-shadow) ^:mut ^I32 kind 0]
     (if (and (>= el 0) (== (cells-at hidden b) 0))
-     (if (!= (node-at nodes el (nf-kind)) (nk-text))
-      (let [^I32 from (ut-from t rows el (us-box-shadow)) ^I32 to (ut-to t rows el (us-box-shadow))]
-       (if (< from to)
-        (let [^I32 writer (ut-writer rows el (us-box-shadow)) ^:mut ^I32 current -16777216]
-         (if (== (ut-colour-word t rows (new-cells) (new-cells) (new-cells) (new-cells) ctx col el (us-color)) (ck-rgba)) (set current (sv-pack col)))
-         (ctx-fill ctx (ul-font-size sizes writer root) root 0 0 0 0 vw vh 0)
-         (sv-read t from to b current ctx out))))))
+     (do (if (== (node-at nodes el (nf-kind)) (nk-text))
+          (do (set el (node-at nodes el (nf-parent))) (set slot (us-text-shadow)) (set kind 2)))
+      (if (>= el 0)
+       (let [^I32 from (ut-from t rows el slot) ^I32 to (ut-to t rows el slot)]
+        (if (< from to)
+         (let [^I32 writer (ut-writer rows el slot) ^:mut ^I32 current -16777216]
+          (if (== (ut-colour-word t rows (new-cells) (new-cells) (new-cells) (new-cells) ctx col el (us-color)) (ck-rgba)) (set current (sv-pack col)))
+          (ctx-fill ctx (ul-font-size sizes writer root) root 0 0 0 0 vw vh 0)
+          (sv-read-mode t from to b current ctx kind out)))))))
     (set b (+ b 1))))
   (if (> (cells-len out) start) (do (cells-push out start) (cells-push out (sv-magic))))) (return 0))

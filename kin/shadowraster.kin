@@ -1,10 +1,16 @@
 ;; D1174. Blur scopes (37/38) carry ordinary native silhouette commands.
 ;; Only the scope's alpha becomes a bounded image; all other paint stays native.
 (ns nome.shadowraster
- (:require [nome.lang :refer [I32 Cells Blobs new-cells i64 i32]]
+ (:require [nome.lang :refer [I32 I64 Blob Cells Blobs blobs-len blobs-at new-cells i64 i32]]
            [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set]]
-           [nome.displaylist :refer [dl-blur dl-unblur dl-op dl-next dl-arg dl-edges dl-fill dl-fill-rule dl-fill-path-at dl-fill-path-len dl-put-image dl-owner dl-put-owner]]
+           [nome.displaylist :refer [dl-put-text-mode dl-put-untext-mode dl-glyphs dl-glyph-font dl-glyph-size dl-glyph-count dl-glyph-id dl-glyph-x dl-glyph-y dl-clip-push dl-clip-pop dl-clip-path-at dl-clip-path-len dl-clip-rule dl-blur dl-unblur dl-op dl-next dl-arg dl-edges dl-fill dl-fill-rule dl-fill-path-at dl-fill-path-len dl-put-image dl-owner dl-put-owner]]
            [nome.raster :refer [ra-row]]
+           [nome.metrics :refer [units-per-em]]
+           [nome.outline :refer [og-outline]]
+           [nome.cff :refer [cz-open cz-glyph]]
+           [nome.glyphpath :refer [gy-truetype gy-cff]]
+           [nome.lu :refer [lu-add]]
+           [nome.shadow :refer [sh-blur-bounds]]
            [nome.surface :refer [su-new su-set su-get su-over]]
            [nome.blur :refer [bu-blur]]
            [nome.shadowvalue :refer [sv-alpha]]
@@ -39,26 +45,119 @@
    (cells-push rows 3) (cells-push rows 0) (cells-push rows 2) (cells-push rows 8)
    (cells-push rows 0) (cells-push rows 0) (cells-push rows alpha-start) (cells-push rows alpha-size) (cells-push rows 8))
   (return id)))
-(defn ^:pub ^I32 sr-surface [^Cells tape ^I32 from ^I32 end ^I32 x ^I32 y ^I32 pitch ^I32 w ^I32 h ^:mut ^Cells pixels]
- (su-new pixels w h)
- (let [^:mut ^I32 at from ^Cells edges (new-cells) ^Cells row (new-cells) ^Cells hits (new-cells)]
+(defn ^:pub ^I32 sr-clip-point [^I64 value]
+ ;; Only axis-aligned source clips use this finite raster working plane.
+ ;; Every sample lies in [0,1024)*256; unbounded native Y clips lie beyond it.
+ (if (> value (i64 268435455)) (return 268435455))
+ (if (< value (i64 -268435455)) (return -268435455)) (return (i32 value)))
+;; Decode at font-unit scale, then use I64 for the single conversion into
+;; raster subpixels. The real foreground continues to use native PDF glyphs.
+(defn ^I32 sr-glyph-edges [^Blob font ^I32 gid ^I32 size ^I32 pitch ^I32 ox ^I32 oy ^:mut ^Cells edges]
+ (cells-drop edges 0)
+ (let [^I32 upem (units-per-em font) ^Cells pts (new-cells) ^Cells ends (new-cells) ^Cells segs (new-cells) ^Cells state (new-cells)]
+  (if (<= upem 0) (return 0))
+  (let [^I32 status (og-outline font gid pts ends (new-cells) (new-cells) (new-cells))]
+   (if (== status 0) (gy-truetype pts ends (* upem 64) upem 0 0 edges)
+    (do (if (!= status 1) (return 0))
+        (if (!= (cz-open font state) 0) (return 0))
+        (if (!= (cz-glyph font state gid segs (new-cells) (new-cells) (new-cells)) 0) (return 0))
+        (gy-cff segs (* upem 64) upem 0 0 edges))))
+  (let [^:mut ^I32 i 0 ^I64 divisor (* (i64 upem) (i64 pitch))]
+   (while (< i (cells-len edges))
+    (let [^I32 ex (cells-at edges i) ^I32 ey (cells-at edges (+ i 1))]
+     (cells-set edges i (+ ox (i32 (quot (* (i64 ex) (i64 size)) divisor))))
+     (cells-set edges (+ i 1) (+ oy (i32 (quot (* (i64 ey) (i64 size)) divisor)))) (set i (+ i 2)))))) (return 0))
+(defn ^I32 sr-edges [^Cells tape ^I32 at ^Blobs faces ^I32 x ^I32 y ^I32 pitch ^:mut ^Cells edges]
+ (cells-drop edges 0)
+ (let [^I32 op (dl-op tape at)]
+  (if (or (== op (dl-fill)) (== op (dl-clip-push)))
+   (do (let [^:mut ^I32 first (dl-fill-path-at tape at) ^:mut ^I32 count (dl-fill-path-len tape at)]
+         (if (== op (dl-clip-push)) (do (set first (dl-clip-path-at tape at)) (set count (dl-clip-path-len tape at))))
+         (dl-edges tape first count edges))
+    (let [^:mut ^I32 e 0]
+     (while (< e (cells-len edges))
+      (let [^I32 ex (cells-at edges e) ^I32 ey (cells-at edges (+ e 1))
+            ^I64 fx (quot (* (- (i64 ex) (i64 x)) (i64 256)) (i64 pitch))
+            ^I64 fy (quot (* (- (i64 ey) (i64 y)) (i64 256)) (i64 pitch))]
+       (if (== op (dl-clip-push))
+        (do (cells-set edges e (sr-clip-point fx)) (cells-set edges (+ e 1) (sr-clip-point fy)))
+        (do (cells-set edges e (i32 fx)) (cells-set edges (+ e 1) (i32 fy))))
+       (set e (+ e 2)))))
+    (if (== op (dl-fill)) (return (dl-fill-rule tape at)) (return (dl-clip-rule tape at)))))
+  (if (or (== op (dl-glyphs)) (== op 29))
+   (let [^I32 face (dl-glyph-font tape at) ^Cells one (new-cells) ^:mut ^I32 g 0]
+    (if (or (< face 0) (>= face (blobs-len faces))) (return 0))
+    (while (< g (dl-glyph-count tape at))
+     (let [^I32 ox (i32 (quot (* (- (i64 (dl-glyph-x tape at g)) (i64 x)) (i64 256)) (i64 pitch)))
+           ^I32 oy (i32 (quot (* (- (i64 (dl-glyph-y tape at g)) (i64 y)) (i64 256)) (i64 pitch)))
+           ^Blob font (blobs-at faces face) ^I32 gid (dl-glyph-id tape at g) ^I32 size (dl-glyph-size tape at)]
+      (sr-glyph-edges font gid size pitch ox oy one)
+      (sr-copy one 0 (cells-len one) edges) (set g (+ g 1))))))) (return 0))
+(defn ^I32 sr-floor4 [^I32 v]
+ (if (< v 0) (return (- 0 (quot (+ (- 0 v) 3) 4)))) (return (quot v 4)))
+(defn ^I32 sr-ceil4 [^I32 v]
+ (if (< v 0) (return (- 0 (quot (- 0 v) 4)))) (return (quot (+ v 3) 4)))
+(defn ^:pub ^I32 sr-ink-bounds [^Cells tape ^I32 from ^I32 end ^Blobs faces ^I32 x ^I32 y ^I32 radius ^:mut ^Cells bounds]
+ (cells-drop bounds 0)
+ (let [^:mut ^I32 at from ^Cells edges (new-cells) ^:mut ^I32 found 0
+       ^:mut ^I32 left 0 ^:mut ^I32 top 0 ^:mut ^I32 right 0 ^:mut ^I32 bottom 0]
   (while (< at end)
-   (do (if (== (dl-op tape at) (dl-fill))
-     (do (let [^I32 first (dl-fill-path-at tape at) ^I32 count (dl-fill-path-len tape at)]
-           (dl-edges tape first count edges))
-      (let [^:mut ^I32 e 0]
-       (while (< e (cells-len edges))
-        (let [^I32 ex (cells-at edges e) ^I32 ey (cells-at edges (+ e 1))]
-         (cells-set edges e (i32 (quot (* (- (i64 ex) (i64 x)) (i64 256)) (i64 pitch))))
-         (cells-set edges (+ e 1) (i32 (quot (* (- (i64 ey) (i64 y)) (i64 256)) (i64 pitch)))) (set e (+ e 2)))))
-      (let [^:mut ^I32 py 0]
-       (while (< py h)
-        (do (ra-row edges (dl-fill-rule tape at) py 0 w row hits)
-         (let [^:mut ^I32 px 0]
-          (while (< px w)
-           (do (su-over pixels px py 255 255 255 (cells-at row px)) (set px (+ px 1)))))
-         (set py (+ py 1)))))))
+   (do (let [^I32 op (dl-op tape at)]
+     (if (or (== op (dl-fill)) (or (== op (dl-glyphs)) (== op 29)))
+      (do (sr-edges tape at faces x y 64 edges)
+       (let [^:mut ^I32 e 0]
+        (while (< e (cells-len edges))
+         (let [^I32 ex (cells-at edges e) ^I32 ey (cells-at edges (+ e 1))]
+          (if (== found 0) (do (set left ex) (set right ex) (set top ey) (set bottom ey) (set found 1)))
+          (if (< ex left) (set left ex)) (if (> ex right) (set right ex))
+          (if (< ey top) (set top ey)) (if (> ey bottom) (set bottom ey)) (set e (+ e 2))))))))
+    (set at (dl-next tape at))))
+  (if (== found 0) (return 0))
+  (let [^I32 lx (sr-floor4 left) ^I32 ty (sr-floor4 top)]
+   (sh-blur-bounds bounds (lu-add x lx) (lu-add y ty) (- (sr-ceil4 right) lx) (- (sr-ceil4 bottom) ty) radius))) (return 1))
+(defn ^:pub ^I32 sr-surface [^Cells tape ^I32 from ^I32 end ^Blobs faces ^I32 x ^I32 y ^I32 pitch ^I32 w ^I32 h ^:mut ^Cells pixels]
+ (su-new pixels w h)
+ (let [^:mut ^I32 at from ^Cells edges (new-cells) ^Cells row (new-cells) ^Cells hits (new-cells) ^Cells masks (new-cells) ^:mut ^I32 depth 0]
+  (while (< at end)
+   (let [^I32 op (dl-op tape at)]
+    (if (== op (dl-clip-pop)) (if (> depth 0) (do (set depth (- depth 1)) (cells-drop masks (* (* depth w) h)))))
+    (if (or (== op (dl-clip-push)) (or (== op (dl-fill)) (or (== op (dl-glyphs)) (== op 29))))
+     (let [^I32 rule (sr-edges tape at faces x y pitch edges) ^:mut ^I32 py 0 ^:mut ^I32 lo 0 ^:mut ^I32 hi w ^:mut ^I32 stop h]
+      ;; Glyphs occupy only a small part of a multiline mask. Restrict row work
+      ;; to their conservative edge bounds; the box-shadow fill path is exact.
+      (if (or (== op (dl-glyphs)) (== op 29))
+       (do (set lo w) (set hi 0) (set py h) (set stop 0)
+        (let [^:mut ^I32 e 0]
+         (while (< e (cells-len edges))
+          (let [^I32 ex (quot (cells-at edges e) 256) ^I32 ey (quot (cells-at edges (+ e 1)) 256)]
+           (if (< ex lo) (set lo ex)) (if (>= ex hi) (set hi (+ ex 1)))
+           (if (< ey py) (set py ey)) (if (>= ey stop) (set stop (+ ey 1))) (set e (+ e 2)))))
+        (if (< lo 0) (set lo 0)) (if (> hi w) (set hi w))
+        (if (< py 0) (set py 0)) (if (> stop h) (set stop h))))
+      (while (and (< py stop) (< lo hi))
+       (do (ra-row edges rule py lo (- hi lo) row hits)
+        (let [^:mut ^I32 px lo]
+         (while (< px hi)
+          (let [^:mut ^I32 alpha (cells-at row (- px lo))]
+           (if (> depth 0) (set alpha (quot (+ (* alpha (cells-at masks (+ (* (- depth 1) (* w h)) (+ (* py w) px)))) 127) 255)))
+           (if (== op (dl-clip-push)) (cells-push masks alpha) (su-over pixels px py 255 255 255 alpha))
+           (set px (+ px 1)))))
+        (set py (+ py 1))))
+      (if (== op (dl-clip-push)) (set depth (+ depth 1)))))
     (set at (dl-next tape at))))) (return 0))
+(defn ^I32 sr-native-text [^Cells tape ^I32 from ^I32 end ^:mut ^Cells out]
+ (let [^:mut ^I32 at from ^:mut ^I32 found 0]
+  (while (< at end)
+   (do (if (or (== (dl-op tape at) (dl-glyphs)) (== (dl-op tape at) 29))
+         (if (> (dl-glyph-count tape at) 0) (set found 1))) (set at (dl-next tape at))))
+  (if (== found 0) (return 0))
+  (dl-put-text-mode out 3) (set at from)
+  (while (< at end)
+   (let [^I32 op (dl-op tape at) ^I32 next (dl-next tape at)]
+    (if (or (or (== op (dl-glyphs)) (== op 29)) (or (== op (dl-clip-push)) (== op (dl-clip-pop))))
+      (sr-copy tape at next out))
+    (set at next)))
+  (dl-put-untext-mode out)) (return 1))
 (defn ^:pub ^I32 sr-expand [^:mut ^Cells tape ^Blobs faces ^:mut ^Cells data ^:mut ^Cells rows]
  (let [^:mut ^I32 at 0 ^:mut ^I32 present 0]
   (while (< at (cells-len tape)) (do (if (== (dl-op tape at) (dl-blur)) (set present 1)) (set at (dl-next tape at))))
@@ -69,16 +168,24 @@
     (do (if (== (dl-op tape at) (dl-owner)) (set owner (dl-arg tape at 0)))
      (if (== (dl-op tape at) (dl-blur))
       (let [^I32 radius (dl-arg tape at 0) ^I32 color (dl-arg tape at 1)
-            ^I32 x (dl-arg tape at 2) ^I32 y (dl-arg tape at 3)
-            ^I32 bw (dl-arg tape at 4) ^I32 bh (dl-arg tape at 5)
-            ^I32 pitch (sr-pitch bw bh) ^I32 w (quot (+ bw (- pitch 1)) pitch) ^I32 h (quot (+ bh (- pitch 1)) pitch)
+            ^:mut ^I32 x (dl-arg tape at 2) ^:mut ^I32 y (dl-arg tape at 3)
+            ^:mut ^I32 bw (dl-arg tape at 4) ^:mut ^I32 bh (dl-arg tape at 5)
             ^I32 from (dl-next tape at) ^:mut ^I32 end from
             ^Cells src (new-cells) ^Cells dst (new-cells)]
        (while (and (< end (cells-len tape)) (!= (dl-op tape end) (dl-unblur))) (set end (dl-next tape end)))
-       (sr-surface tape from end x y pitch w h src)
-       (bu-blur dst src (new-cells) (i32 (quot (* (i64 radius) (i64 32)) (i64 pitch))))
-       (let [^I32 image (sr-image dst color w h data rows)]
-        (dl-put-owner out -1) (dl-put-image out image x y (* w pitch) (* h pitch)) (dl-put-owner out owner))
+       ;; Zero extents request glyph-ink bounds, rather than a line/advance box.
+       (if (or (== bw 0) (== bh 0))
+        (let [^Cells bounds (new-cells)]
+         (if (== (sr-ink-bounds tape from end faces x y radius bounds) 1)
+          (do (set x (cells-at bounds 0)) (set y (cells-at bounds 1))
+              (set bw (cells-at bounds 2)) (set bh (cells-at bounds 3))))))
+       (if (and (> bw 0) (> bh 0))
+        (let [^I32 pitch (sr-pitch bw bh) ^I32 w (quot (+ bw (- pitch 1)) pitch) ^I32 h (quot (+ bh (- pitch 1)) pitch)]
+         (sr-surface tape from end faces x y pitch w h src)
+         (bu-blur dst src (new-cells) (i32 (quot (* (i64 radius) (i64 32)) (i64 pitch))))
+         (let [^I32 image (sr-image dst color w h data rows)]
+          (dl-put-owner out -1) (dl-put-image out image x y (* w pitch) (* h pitch))
+          (sr-native-text tape from end out) (dl-put-owner out owner))))
        (set at end) (if (< at (cells-len tape)) (set at (dl-next tape at))))
       (let [^I32 next (dl-next tape at)] (sr-copy tape at next out) (set at next)))))
    (cells-drop tape 0) (sr-copy out 0 (cells-len out) tape))) (return 1))

@@ -1,0 +1,328 @@
+{
+  "memo-text-shadows": {
+    "pdf_sha256": {
+      "go": "824fdb763ce73b38c11c310c9cd7ec492af20958de5884d4846cb4aa6b26741a",
+      "rust": "824fdb763ce73b38c11c310c9cd7ec492af20958de5884d4846cb4aa6b26741a",
+      "java": "824fdb763ce73b38c11c310c9cd7ec492af20958de5884d4846cb4aa6b26741a",
+      "csharp": "824fdb763ce73b38c11c310c9cd7ec492af20958de5884d4846cb4aa6b26741a"
+    },
+    "qpdf": true,
+    "pages": 1,
+    "words": [
+      "Night",
+      "dispatch",
+      "memo",
+      "October",
+      "release",
+      "/",
+      "Operations",
+      "record",
+      "North",
+      "North",
+      "depot",
+      "depot",
+      "//",
+      "Route",
+      "Route",
+      "24",
+      "24",
+      "Load",
+      "checked",
+      "and",
+      "sealed",
+      "Release",
+      "Release",
+      "Releaseapproved",
+      "approved",
+      "approved",
+      "Dispatch",
+      "at",
+      "06:30",
+      "Operations",
+      "Operationscontrol",
+      "control",
+      "Authorized",
+      "by",
+      "Ana",
+      "Reyes",
+      "Document",
+      "24",
+      "/",
+      "Original",
+      "copy"
+    ],
+    "images": [
+      {
+        "kind": "image",
+        "width": 1024,
+        "height": 134
+      },
+      {
+        "kind": "smask",
+        "width": 1024,
+        "height": 134
+      },
+      {
+        "kind": "image",
+        "width": 984,
+        "height": 226
+      },
+      {
+        "kind": "smask",
+        "width": 984,
+        "height": 226
+      }
+    ]
+  },
+  "textshadowinput/native": {
+    "pdf_sha256": {
+      "go": "b2bf53a452c9fc06ccd70c6db015ab11228bcf715b8a1e7da1529dd5bf48eed0",
+      "rust": "b2bf53a452c9fc06ccd70c6db015ab11228bcf715b8a1e7da1529dd5bf48eed0",
+      "java": "b2bf53a452c9fc06ccd70c6db015ab11228bcf715b8a1e7da1529dd5bf48eed0",
+      "csharp": "b2bf53a452c9fc06ccd70c6db015ab11228bcf715b8a1e7da1529dd5bf48eed0"
+    },
+    "qpdf": true,
+    "pages": 1,
+    "words": [
+      "AB",
+      "AB",
+      "AB",
+      "AB",
+      "AB",
+      "AB"
+    ],
+    "images": [],
+    "chrome": {
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.0009130718954248366,
+          "ink_diff": 0.10517994277970186
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": []
+    }
+  },
+  "textshadowinput/probes": {
+    "pdf_sha256": {
+      "go": "ee7852aef3f33ae9b0d3c328bb8f500db1c2462e370cc8b6f375e312ab84d8c9",
+      "rust": "ee7852aef3f33ae9b0d3c328bb8f500db1c2462e370cc8b6f375e312ab84d8c9",
+      "java": "ee7852aef3f33ae9b0d3c328bb8f500db1c2462e370cc8b6f375e312ab84d8c9",
+      "csharp": "ee7852aef3f33ae9b0d3c328bb8f500db1c2462e370cc8b6f375e312ab84d8c9"
+    },
+    "qpdf": true,
+    "pages": 1,
+    "words": [
+      "AB",
+      "AB",
+      "ABAB",
+      "AB",
+      "AB",
+      "AB",
+      "AB",
+      "AB",
+      "AB",
+      "AB",
+      "AB",
+      "AB",
+      "AB",
+      "AB",
+      "AB",
+      "AB",
+      "AB",
+      "AB",
+      "A\u2026",
+      "A\u2026"
+    ],
+    "images": [
+      {
+        "kind": "image",
+        "width": 356,
+        "height": 247
+      },
+      {
+        "kind": "smask",
+        "width": 356,
+        "height": 247
+      },
+      {
+        "kind": "image",
+        "width": 356,
+        "height": 247
+      },
+      {
+        "kind": "smask",
+        "width": 356,
+        "height": 247
+      },
+      {
+        "kind": "image",
+        "width": 199,
+        "height": 128
+      },
+      {
+        "kind": "smask",
+        "width": 199,
+        "height": 128
+      },
+      {
+        "kind": "image",
+        "width": 199,
+        "height": 128
+      },
+      {
+        "kind": "smask",
+        "width": 199,
+        "height": 128
+      }
+    ],
+    "chrome_words": [
+      "AB",
+      "AB",
+      "ABAB",
+      "AB",
+      "AB",
+      "AB",
+      "AB",
+      "AB",
+      "AB",
+      "AB",
+      "AB",
+      "AB",
+      "AB",
+      "AB",
+      "AB",
+      "AB",
+      "AB",
+      "AB",
+      "A\u2026",
+      "A\u2026"
+    ],
+    "chrome_blur_errors": [
+      {
+        "name": "TrueType blur",
+        "crop": [
+          96,
+          150,
+          84,
+          90
+        ],
+        "max_channel_error": 0.08235294117647059,
+        "mean_channel_error": 0.005438669294878446,
+        "limit": 0.2
+      },
+      {
+        "name": "CFF blur",
+        "crop": [
+          496,
+          270,
+          84,
+          90
+        ],
+        "max_channel_error": 0.08235294117647059,
+        "mean_channel_error": 0.005450081267074731,
+        "limit": 0.2
+      }
+    ],
+    "ellipsis": [
+      {
+        "name": "clip-top",
+        "chrome_red_ink": 17008,
+        "nome_red_ink": 16621
+      },
+      {
+        "name": "clip-moved",
+        "chrome_red_ink": 17008,
+        "nome_red_ink": 16621
+      }
+    ]
+  },
+  "frozen_control": {
+    "failures": [
+      "raster",
+      "text"
+    ],
+    "per_page": [
+      {
+        "mae": 0.008311974789915966,
+        "ink_diff": 0.26102589477156524
+      }
+    ],
+    "text_diff": 0.1351351351351351,
+    "text_edits": [
+      {
+        "kind": "insert",
+        "nome_at": 9,
+        "chrome_at": 9,
+        "nome": [],
+        "chrome": [
+          "North"
+        ]
+      },
+      {
+        "kind": "replace",
+        "nome_at": 10,
+        "chrome_at": 11,
+        "nome": [
+          "/"
+        ],
+        "chrome": [
+          "depot",
+          "//"
+        ]
+      },
+      {
+        "kind": "insert",
+        "nome_at": 12,
+        "chrome_at": 14,
+        "nome": [],
+        "chrome": [
+          "Route",
+          "24"
+        ]
+      },
+      {
+        "kind": "insert",
+        "nome_at": 18,
+        "chrome_at": 22,
+        "nome": [],
+        "chrome": [
+          "Release",
+          "Releaseapproved",
+          "approved"
+        ]
+      },
+      {
+        "kind": "insert",
+        "nome_at": 23,
+        "chrome_at": 30,
+        "nome": [],
+        "chrome": [
+          "Operationscontrol"
+        ]
+      }
+    ],
+    "region_failures": [
+      "region colour/ink"
+    ],
+    "regions": [
+      {
+        "mae": 0.020130172582097275,
+        "ink_diff": 0.21317363293187247
+      },
+      {
+        "mae": 0.016893520472623345,
+        "ink_diff": 0.3181666610532909
+      },
+      {
+        "mae": 0.016520523311641586,
+        "ink_diff": 0.35934534135906315
+      },
+      {
+        "mae": 0.011509322145905547,
+        "ink_diff": 0.2639032257079032
+      }
+    ]
+  }
+}

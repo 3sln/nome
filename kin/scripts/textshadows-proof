@@ -1,0 +1,65 @@
+#!/usr/bin/env python3
+"""D1175: native text copies, bounded blur masks and four-host Chrome proofs."""
+from pathlib import Path
+import runpy,argparse,json,tempfile,re,zlib,base64,hashlib,os,subprocess
+api=runpy.run_path(str(Path(__file__).with_name('acceptance')),run_name='textshadows_proof_api')
+p=argparse.ArgumentParser(description=__doc__);p.add_argument('--drivers',type=Path,required=True);p.add_argument('--output',type=Path,required=True);p.add_argument('--before',type=Path);a=p.parse_args();api['disk_check']();root=api['CORPUS'];ref=json.loads((root/'textshadowinput/reference.json').read_text());result={}
+assert ref['document_sha256']==hashlib.sha256((root/(ref['document']+'.html')).read_bytes()).hexdigest()
+assert ref['probes_sha256']==hashlib.sha256((root/'textshadowinput/probes.html').read_bytes()).hexdigest()
+def rgb(pdf,target):
+ api['run'](['pdftoppm','-r','96','-singlefile',pdf,target]);raw=Path(str(target)+'.ppm').read_bytes();h=re.match(rb'P6\s+(\d+)\s+(\d+)\s+255\s',raw);w,ht=map(int,h.groups());data=raw[h.end():];assert len(data)==w*ht*3;return w,ht,data
+with tempfile.TemporaryDirectory(prefix='nome-textshadows-proof-') as temp:
+ w=Path(temp)
+ try:
+  for name,masks in [(ref['document'],2),('textshadowinput/native',0),('textshadowinput/probes',4)]:
+   hashes={}
+   for host in ['go','rust','java','csharp']:
+    pdf=w/(host+'.pdf');data=api['nome_pdf'](a.drivers,dict(id=name),pdf,host);hashes[host]=hashlib.sha256(data).hexdigest();api['run'](['qpdf','--check',pdf])
+   assert len(set(hashes.values()))==1,hashes
+   row=dict(pdf_sha256=hashes,qpdf=True,pages=api['page_count'](w/'go.pdf'),words=api['pdf_words'](w/'go.pdf'));result[name]=row
+   assert data.count(b'/SMask')==masks,(name,data.count(b'/SMask'),masks);assert b'/ToUnicode' in data
+   sizes=[]
+   for line in api['run'](['pdfimages','-list',w/'go.pdf']).decode().splitlines()[2:]:
+    fields=line.split();iw,ih=map(int,fields[3:5]);assert iw<=1024 and ih<=1024,line;sizes.append(dict(kind=fields[2],width=iw,height=ih))
+   row['images']=sizes
+   if name==ref['document']:
+    assert row['words']==ref['document_words'] and row['pages']==1
+   elif name.endswith('/native'):
+    native=ref['native'];assert native['source_sha256']==hashlib.sha256((root/'textshadowinput/native.html').read_bytes()).hexdigest();assert row['words']==native['words'] and row['pages']==native['pages'];assert b'/Subtype /Image' not in data,'sharp copies remain native glyphs'
+    width,height,pixels=rgb(w/'go.pdf',w/'native-rgb');native_rgb=zlib.decompress(base64.b64decode(native['raster_rgb']['rgb']));assert len(pixels)==len(native_rgb);centroids=[]
+    for label,py,channel in [('TrueType',40,1),('CFF',100,0)]:
+     measured={}
+     for variant,data in [('chrome',native_rgb),('nome',pixels)]:
+      centers=[]
+      for x,component in [(35,0),(115,channel)]:
+       mass=sx=sy=0
+       for yy in range(py,py+24):
+        for xx in range(x,x+55):
+         alpha=255-data[(yy*width+xx)*3+component];mass+=alpha;sx+=alpha*(xx+.5);sy+=alpha*(yy+.5)
+       assert mass>0;centers.append((sx/mass,sy/mass))
+      delta=[centers[1][i]-centers[0][i] for i in range(2)];assert abs(delta[0]-80)<=.02 and abs(delta[1])<=.02,(label,variant,delta);measured[variant]=delta
+     centroids.append(dict(name=label,predicted_css_offset=[80,0],measured=measured,tolerance_px=.02))
+    row['independent_copy_offsets']=centroids
+    actual=api['raster'](w/'go.pdf',w/'native',json.loads((root/'manifest.json').read_text())['raster']);comparison=api['compare'](dict(pages=row['pages'],words=row['words'],rasters=actual),native,json.loads((root/'manifest.json').read_text())['raster'],0);row['chrome']=comparison;assert not comparison['failures'],comparison
+   else:
+    width,height,pixels=rgb(w/'go.pdf',w/'rgb');original=zlib.decompress(base64.b64decode(ref['probe_raster']['rgb']));assert len(pixels)==len(original);row['chrome_words']=ref['probe_words'];errors=[]
+    # Authored caster-only crops. Main glyphs are left of these fixed crops;
+    # no translation, registration or re-fitting of either image occurs.
+    for label,x,y,cw,ch in [('TrueType blur',96,150,84,90),('CFF blur',496,270,84,90)]:
+     deltas=[]
+     for py in range(y,y+ch):
+      for px in range(x,x+cw):
+       k=(py*width+px)*3;deltas.extend(abs(pixels[k+c]-original[k+c]) for c in range(3))
+     errors.append(dict(name=label,crop=[x,y,cw,ch],max_channel_error=max(deltas)/255,mean_channel_error=sum(deltas)/(255*len(deltas)),limit=.20))
+    row['chrome_blur_errors']=errors;assert all(v['max_channel_error']<=v['limit'] for v in errors),errors
+    clips=[]
+    for label,x,y in [('clip-top',40,400),('clip-moved',240,400)]:
+     def red_ink(data):return sum(max(0,data[(py*width+px)*3]-data[(py*width+px)*3+1]) for py in range(y,y+24) for px in range(x,x+48))
+     chrome,nome=red_ink(original),red_ink(pixels);assert chrome>0 and nome>0,(label,chrome,nome);clips.append(dict(name=label,chrome_red_ink=chrome,nome_red_ink=nome))
+    row['ellipsis']=clips
+   print(name,'four identical qpdf-valid PDFs PASS',flush=True)
+  if a.before:
+   name=ref['document'];doc=next(v for v in json.loads((root/'manifest.json').read_text())['documents'] if v['id']==name);old=w/'before.pdf';api['nome_pdf'](a.before,doc,old)
+   actual=dict(words=api['pdf_words'](old),pages=api['page_count'](old),rasters=api['raster'](old,w/'before',json.loads((root/'manifest.json').read_text())['raster']),regions=api['regions'](old,w/'before',doc));expected=json.loads(api['REFERENCE'].read_text())['documents'][name];comparison=api['compare'](actual,expected,json.loads((root/'manifest.json').read_text())['raster'],0);failures,scores=api['compare_regions'](actual['regions'],expected['regions'],doc);result['frozen_control']=dict(**comparison,region_failures=failures,regions=scores);assert comparison['failures'] or failures,'frozen driver must fail'
+ finally:a.output.write_text(json.dumps(result,indent=2)+'\n')
+print('text-shadow proof PASS')

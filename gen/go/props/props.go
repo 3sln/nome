@@ -1826,3 +1826,7 @@ func PropTransformBox() int32 {
 func PropBoxShadow() int32 {
 	return 104
 }
+
+func PropTextShadow() int32 {
+	return 457
+}

@@ -1,0 +1,14 @@
+{
+  "source": "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/62fb342d8b967b44b510e2aa36405f0dadb1428f",
+  "copy": "/tmp/nome-d1175-candidate",
+  "implementation_sha256": "9c0d03f1e6af258ed66e3992498ce8c24d0f641686295e5597e1fe193536302b",
+  "artifact_tree_sha256": "d6393a29d1ca58a6a63049cb676d306b24dff22c499ccc683e632b8d37c562dd",
+  "artifact_files": 1956,
+  "launchers": {
+    "driver-java": "856fa791b888843e50699293fa0a3a16467dba0ca62222944442f4591fbffaf0",
+    "driver-rust": "b18c287cdcec1edc67931aeafe39e23d9ba6d6d573bcddec1a3bfc264dc9d81f",
+    "driver-csharp": "1a9374336f0be522254dacb035269d30cbc07956758724d45ec75a5840a7d8d6",
+    "driver-go": "a556ddd8e3c28f05670c68b897f9a76a21c510802e7514c7c7592e9c9632fca0",
+    "render-java": "edcc8230ddf09d6f679b96460ea83d2714f8b9af00e5e4c94bb43b96d81703fb"
+  }
+}

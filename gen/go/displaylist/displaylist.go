@@ -1063,3 +1063,23 @@ func DlPutUnblur(tape *port.Cells) int32 {
 	port.CellsPush(tape, 0)
 	return 0
 }
+
+func DlPutTextMode(tape *port.Cells, mode int32) int32 {
+	port.CellsPush(tape, 25)
+	port.CellsPush(tape, 8)
+	port.CellsPush(tape, mode)
+	port.CellsPush(tape, -16777216)
+	port.CellsPush(tape, 0)
+	port.CellsPush(tape, 0)
+	port.CellsPush(tape, 0)
+	port.CellsPush(tape, 64)
+	port.CellsPush(tape, 0)
+	port.CellsPush(tape, 0)
+	return 0
+}
+
+func DlPutUntextMode(tape *port.Cells) int32 {
+	port.CellsPush(tape, 26)
+	port.CellsPush(tape, 0)
+	return 0
+}

@@ -21,7 +21,8 @@
 ;; paragraphs' heights the pass itself wrote) and `links` (the rectangles a
 ;; link's text covers, which emission places).
 (ns nome.textpass
-  (:require [nome.cssshape :refer [cs-shape]]
+  (:require [nome.shadowvalue :refer [sv-text-enabled]]
+            [nome.cssshape :refer [cs-shape]]
             [nome.fontfeatures :refer [ff-style-active ff-face-active]]
             [nome.cssbreak :refer [cb-build cb-index-ws cb-chain-needed cb-optional]]
             [nome.mathpass :refer [mp-paragraph]]
@@ -1075,7 +1076,7 @@
                         (set shown 0))))
                   (if (== shown 1)
                     (let [^I32 pe (node-at nodes tel (nf-parent))
-                          ^:mut ^I32 tcolour colour
+                          ^:mut ^I32 tcolour colour ^:mut ^I32 tspace (dl-srgb)
                           ^:mut ^I32 tsize size
                           ^I32 nd (tp-decorations t rows nodes lens tel decs)
                           ^I32 tface (cells-at bface tb)
@@ -1087,7 +1088,9 @@
                         (let [^I32 pv (ul-font-size sizes pe root)]
                           (if (== (pf-colour t rows toks prog ops stack ctx
                                              col pe (us-color)) 1)
-                            (set tcolour (cells-at col 0)))
+                            (set tcolour (cells-at col 0))
+                            (if (== (sv-text-enabled rows) 1)
+                              (do (set tcolour 0) (set tspace (bg-none)))))
                           (if (> pv 0)
                             (set tsize pv))))
                       (cells-drop strokes 0) (cells-drop metadata 0)
@@ -1188,7 +1191,7 @@
                         (cells-set texts (+ row 1) count)
                         (cells-set texts (+ row 2) tface)
                         (cells-set texts (+ row 3) tsize)
-                        (cells-set texts (+ row 4) (dl-srgb))
+                        (cells-set texts (+ row 4) tspace)
                         (cells-set texts (+ row 5) tcolour)
                         (cells-set texts (+ row 6) b)
                         (cells-set texts (+ row 7) -1)
@@ -1560,15 +1563,18 @@
     (comment "WHAT EACH GLYPH STANDS FOR (9.10.3's ToUnicode), the last point")
     (comment "where a glyph and its character are one array read apart.")
     (pa-unicode-faced cps buf uni)
-    (let [^Cells col (new-cells)]
-      (if (== (pf-colour t rows (new-cells) (new-cells) (new-cells)
-                         (new-cells) (new-cells) col el (us-color))
-              1)
-        (let [^I32 colour (cells-at col 0)]
-          (tp-para-runs boxes nodes attrs text t rows sizes lens faces memo
-                        cps owner buf out levels lmetrics lbs model b el root
-                        colour count bstart bavail cum indent hflags hglyph
-                        hyw pface bface seen texts runs links wrote feature-mode))))
+    (let [^Cells col (new-cells) ^:mut ^I32 colour 0
+          ^:mut ^I32 has-colour (pf-colour t rows (new-cells) (new-cells) (new-cells)
+                                        (new-cells) (new-cells) col el (us-color))]
+      (if (== has-colour 1) (set colour (cells-at col 0))
+        (if (== (sv-text-enabled rows) 1) (set has-colour 1)))
+      ;; Transparent foreground still needs shaped paint geometry for shadows.
+      ;; Per-text rows retain bg-none so ordinary foreground emission stays off.
+      (if (== has-colour 1)
+        (tp-para-runs boxes nodes attrs text t rows sizes lens faces memo
+                      cps owner buf out levels lmetrics lbs model b el root
+                      colour count bstart bavail cum indent hflags hglyph
+                      hyw pface bface seen texts runs links wrote feature-mode)))
     (return 1)))
 
 ;; ------------------------------------- the incremental pass (CP P6c, D1071)

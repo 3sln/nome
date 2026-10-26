@@ -91,7 +91,7 @@ public final class Shadowvalue {
         }
         return a;
     }
-    public static int svItem(byte[] t, nome.Port.Cells toks, int from, int to, int box, int current, nome.Port.Cells context, nome.Port.Cells out) {
+    public static int svItem(byte[] t, nome.Port.Cells toks, int from, int to, int box, int current, nome.Port.Cells context, int mode, nome.Port.Cells out) {
         nome.Port.Cells lengths = nome.Port.newCells();
         nome.Port.Cells col = nome.Port.newCells();
         nome.Port.Cells prog = nome.Port.newCells();
@@ -99,7 +99,7 @@ public final class Shadowvalue {
         nome.Port.Cells stack = nome.Port.newCells();
         nome.Port.Cells ctx = nome.Port.newCells();
         int p = from;
-        int kind = 0;
+        int kind = mode;
         int color = current;
         int ci = 0;
         while (ci < nome.Port.cellsLen(context)) {
@@ -131,6 +131,9 @@ public final class Shadowvalue {
                 int a = nome.Port.cellsAt(toks, begin + 1);
                 int z = a + nome.Port.cellsAt(toks, begin + 2);
                 if (svInsetWord(t, a, z) == 1) {
+                    if (mode == 2) {
+                        return 0;
+                    }
                     kind = 1;
                 } else {
                     int sort = Cssvalues.absLength(prog, ops, stack, ctx, t, toks, begin, end);
@@ -150,6 +153,9 @@ public final class Shadowvalue {
             }
         }
         if ((nome.Port.cellsLen(lengths) < 2) || (nome.Port.cellsLen(lengths) > 4)) {
+            return 0;
+        }
+        if ((mode == 2) && (nome.Port.cellsLen(lengths) > 3)) {
             return 0;
         }
         int blur = 0;
@@ -175,7 +181,7 @@ public final class Shadowvalue {
         nome.Port.cellsPush(out, color);
         return 1;
     }
-    public static int svRead(byte[] t, int from, int to, int box, int current, nome.Port.Cells ctx, nome.Port.Cells out) {
+    public static int svReadMode(byte[] t, int from, int to, int box, int current, nome.Port.Cells ctx, int mode, nome.Port.Cells out) {
         if (from >= to) {
             return 0;
         }
@@ -187,7 +193,7 @@ public final class Shadowvalue {
         Csstokens.cssTokenizeRange(toks, t, from, to);
         while (p <= nome.Port.cellsLen(toks)) {
             if ((p == nome.Port.cellsLen(toks)) || ((depth == 0) && (nome.Port.cellsAt(toks, p) == Csstokens.ctComma()))) {
-                if (svItem(t, toks, start, p, box, current, ctx, out) == 0) {
+                if (svItem(t, toks, start, p, box, current, ctx, mode, out) == 0) {
                     nome.Port.cellsDrop(out, keep);
                     return 0;
                 }
@@ -205,13 +211,65 @@ public final class Shadowvalue {
         }
         return 1;
     }
+    public static int svRead(byte[] t, int from, int to, int box, int current, nome.Port.Cells ctx, nome.Port.Cells out) {
+        return svReadMode(t, from, to, box, current, ctx, 0, out);
+    }
+    public static int svTextRead(byte[] t, int from, int to, int box, int current, nome.Port.Cells ctx, nome.Port.Cells out) {
+        return svReadMode(t, from, to, box, current, ctx, 2, out);
+    }
+    public static int svLast(nome.Port.Cells data, int box) {
+        int start = svStart(data);
+        int lo = 0;
+        int hi = 0;
+        if (start < nome.Port.cellsLen(data)) {
+            hi = ((nome.Port.cellsLen(data) - start) - 2) / 7;
+        }
+        while (lo < hi) {
+            int mid = lo + ((hi - lo) / 2);
+            if (nome.Port.cellsAt(data, start + (mid * 7)) <= box) {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        return start + ((lo - 1) * 7);
+    }
+    public static int svHas(nome.Port.Cells data, int box, int kind) {
+        int start = svStart(data);
+        int at = svLast(data, box);
+        while (at >= start) {
+            if (nome.Port.cellsAt(data, at) != box) {
+                return 0;
+            }
+            if (nome.Port.cellsAt(data, at + 1) == kind) {
+                return 1;
+            }
+            at -= 7;
+        }
+        return 0;
+    }
+    public static int svTextEnabled(nome.Port.Cells rows) {
+        int n = nome.Port.cellsLen(rows);
+        if (n >= 3) {
+            if (nome.Port.cellsAt(rows, n - 1) == -1156001) {
+                int at = nome.Port.cellsAt(rows, n - 3);
+                while (at < (n - 3)) {
+                    if (nome.Port.cellsAt(rows, at + 1) == Usedtext.usTextShadow()) {
+                        return 1;
+                    }
+                    at += 5;
+                }
+            }
+        }
+        return 0;
+    }
     public static int svEnabled(nome.Port.Cells rows) {
         int n = nome.Port.cellsLen(rows);
         if (n >= 3) {
             if (nome.Port.cellsAt(rows, n - 1) == -1156001) {
                 int at = nome.Port.cellsAt(rows, n - 3);
                 while (at < (n - 3)) {
-                    if (nome.Port.cellsAt(rows, at + 1) == Usedtext.usBoxShadow()) {
+                    if ((nome.Port.cellsAt(rows, at + 1) == Usedtext.usBoxShadow()) || (nome.Port.cellsAt(rows, at + 1) == Usedtext.usTextShadow())) {
                         return 1;
                     }
                     at += 5;
@@ -227,18 +285,25 @@ public final class Shadowvalue {
         nome.Port.Cells col = nome.Port.newCells();
         while (b < Boxtree.bxCount(boxes)) {
             int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
+            int slot = Usedtext.usBoxShadow();
+            int kind = 0;
             if ((el >= 0) && (nome.Port.cellsAt(hidden, b) == 0)) {
-                if (Dom.nodeAt(nodes, el, Dom.nfKind()) != Dom.nkText()) {
-                    int from = Usedtext.utFrom(t, rows, el, Usedtext.usBoxShadow());
-                    int to = Usedtext.utTo(t, rows, el, Usedtext.usBoxShadow());
+                if (Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkText()) {
+                    el = Dom.nodeAt(nodes, el, Dom.nfParent());
+                    slot = Usedtext.usTextShadow();
+                    kind = 2;
+                }
+                if (el >= 0) {
+                    int from = Usedtext.utFrom(t, rows, el, slot);
+                    int to = Usedtext.utTo(t, rows, el, slot);
                     if (from < to) {
-                        int writer = Usedtext.utWriter(rows, el, Usedtext.usBoxShadow());
+                        int writer = Usedtext.utWriter(rows, el, slot);
                         int current = -16777216;
                         if (Usedtext.utColourWord(t, rows, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), ctx, col, el, Usedtext.usColor()) == Cssvalues.ckRgba()) {
                             current = svPack(col);
                         }
                         Cssvalues.ctxFill(ctx, Usedlen.ulFontSize(sizes, writer, root), root, 0, 0, 0, 0, vw, vh, 0);
-                        svRead(t, from, to, b, current, ctx, out);
+                        svReadMode(t, from, to, b, current, ctx, kind, out);
                     }
                 }
             }

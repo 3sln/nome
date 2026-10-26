@@ -1,0 +1,37 @@
+#!/usr/bin/env python3
+"""D1175: native shadow artifacts, transparent foreground text and PDF profiles."""
+from pathlib import Path
+import argparse,runpy,json,hashlib,os,re,subprocess,tempfile
+api=runpy.run_path(str(Path(__file__).with_name('acceptance')),run_name='textshadows_profiles_api')
+p=argparse.ArgumentParser(description=__doc__);p.add_argument('--drivers',type=Path,required=True);p.add_argument('--output',type=Path,required=True);p.add_argument('--before',type=Path,required=True);a=p.parse_args();api['disk_check']();root=api['CORPUS'];result={};ref=json.loads((root/'textshadowinput/reference.json').read_text())
+with tempfile.TemporaryDirectory(prefix='nome-textshadows-profiles-') as temp:
+ w=Path(temp)
+ def render(label,source,part,level,ua,refuse=None,drivers=None):
+  hashes={};details=[]
+  for host in ['go','rust','java','csharp']:
+   api['disk_check']();binary=(drivers or a.drivers)/('render-java' if host=='java' else 'driver-'+host);env=dict(os.environ,LC_ALL='en_US.UTF-8',NOME_SETTING_PROFILE_PART=str(part),NOME_SETTING_PROFILE_LEVEL=str(level),NOME_SETTING_PROFILE_UA=str(ua))
+   r=subprocess.run([str(binary),'--stage=render','--base=https://acceptance.invalid/','--root='+str(root),str(source)],stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=180,env=env)
+   if refuse:
+    assert r.returncode and refuse.encode() in r.stdout+r.stderr,(label,host,r.stderr[-2000:]);continue
+   assert r.returncode==0,(label,host,r.stderr[-2000:]);cells=r.stdout.split();data=bytes(map(int,cells[1:]));assert len(data)==int(cells[0]);hashes[host]=hashlib.sha256(data).hexdigest();pdf=w/(label+'-'+host+'.pdf');pdf.write_bytes(data);api['run'](['qpdf','--check',pdf]);api['run'](['python3','kin/scripts/tagged.py','--profile',*(['--complete'] if ua or level==2 else []),pdf])
+   qdf=pdf.with_suffix('.qdf');api['run'](['qpdf','--qdf','--object-streams=disable',pdf,qdf]);raw=qdf.read_bytes();marks=len(re.findall(rb'/MCID\s+\d+\s*>>\s*BDC',raw));details.append(dict(host=host,mcids=marks,words=api['pdf_words'](pdf),images=raw.count(b'/Subtype /Image'),artifacts=raw.count(b'/Artifact')))
+  if refuse:result[label]=dict(hosts=4,named_a1_refusal=refuse);print(label,'four named refusals PASS',flush=True);return
+  assert len(set(hashes.values()))==1,hashes;result[label]=dict(pdf_sha256=hashes,details=details);print(label,'four identical validated PDFs PASS',flush=True)
+ native=root/'textshadowinput/native.html';memo=root/(ref['document']+'.html')
+ render('native-a1-existing-refusal',native,1,0,0,'PDF/A-1 writer requires CIDSet inventory')
+ render('native-a1-frozen-refusal',native,1,0,0,'PDF/A-1 writer requires CIDSet inventory',a.before)
+ render('native-a2b',native,2,0,0)
+ render('native-a2a-ua',native,2,2,1)
+ render('memo-a2a-ua',memo,2,2,1)
+ for name,source in [('native',native),('memo',memo)]:
+  text=source.read_text();assert '</head>' in text;control=w/(name+'-control.html');text=text.replace('</head>','<style>*{text-shadow:none!important}p{color:black!important}</style></head>')
+  # Control files move to a temporary directory, but resources resolve against
+  # the same explicit corpus root. Both source forms use these bundled paths.
+  text=text.replace("url('fonts/", "url('https://acceptance.invalid/fonts/")
+  control.write_text(text);render(name+'-control-a2a-ua',control,2,2,1)
+  for actual,control_row in zip(result[name+'-a2a-ua']['details'],result[name+'-control-a2a-ua']['details']):
+   assert actual['mcids']==control_row['mcids'] and actual['mcids']>0,(name,actual,control_row)
+   assert actual['words']==(ref['native']['words'] if name=='native' else ref['document_words']),actual
+   if name=='native':assert actual['images']==0 and actual['mcids']==3,(actual,control_row)
+ render('memo-a1-refusal',memo,1,0,0,'PDF/A-1 forbids transparency')
+a.output.write_text(json.dumps(result,indent=2)+'\n');print('text-shadow profiles PASS')

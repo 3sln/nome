@@ -2,9 +2,15 @@
 // source: nome.shadowraster
 
 use crate::nome::blur::*;
+use crate::nome::cff::*;
 use crate::nome::deflate::*;
 use crate::nome::displaylist::*;
+use crate::nome::glyphpath::*;
+use crate::nome::lu::*;
+use crate::nome::metrics::*;
+use crate::nome::outline::*;
 use crate::nome::raster::*;
+use crate::nome::shadow::*;
 use crate::nome::shadowvalue::*;
 use crate::nome::surface::*;
 
@@ -73,39 +79,273 @@ pub(crate) fn sr_image(pixels: &mut crate::port::Cells, color: i32, w: i32, h: i
     crate::port::cells_push(rows, 8);
     return id;
 }
-pub fn sr_surface(tape: &mut crate::port::Cells, from: i32, end: i32, x: i32, y: i32, pitch: i32, w: i32, h: i32, mut pixels: &mut crate::port::Cells) -> i32 {
+pub fn sr_clip_point(value: i64) -> i32 {
+    if value > (268435455 as i64) {
+        return 268435455;
+    }
+    if value < (-268435455 as i64) {
+        return -268435455;
+    }
+    return value as i32;
+}
+pub(crate) fn sr_glyph_edges(font: &[u8], gid: i32, size: i32, pitch: i32, ox: i32, oy: i32, mut edges: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_drop(edges, 0);
+    let upem: i32 = units_per_em(font);
+    let pts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ends: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let segs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let state: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    if upem <= 0 {
+        return 0;
+    }
+    let status: i32 = og_outline(font, gid, pts, ends, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
+    if status == 0 {
+        gy_truetype(pts, ends, upem * 64, upem, 0, 0, edges);
+    } else {
+        if status != 1 {
+            return 0;
+        }
+        if cz_open(font, state) != 0 {
+            return 0;
+        }
+        if cz_glyph(font, state, gid, segs, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new()) != 0 {
+            return 0;
+        }
+        gy_cff(segs, upem * 64, upem, 0, 0, edges);
+    }
+    let mut i: i32 = 0;
+    let divisor: i64 = (upem as i64) * (pitch as i64);
+    while i < crate::port::cells_len(edges) {
+        let ex: i32 = crate::port::cells_at(edges, i);
+        let ey: i32 = crate::port::cells_at(edges, i + 1);
+        crate::port::cells_set(edges, i, ox + ((((ex as i64) * (size as i64)) / divisor) as i32));
+        crate::port::cells_set(edges, i + 1, oy + ((((ey as i64) * (size as i64)) / divisor) as i32));
+        i += 2;
+    }
+    return 0;
+}
+pub(crate) fn sr_edges(tape: &mut crate::port::Cells, at: i32, faces: &[&[u8]], x: i32, y: i32, pitch: i32, mut edges: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_drop(edges, 0);
+    let op: i32 = dl_op(tape, at);
+    if (op == dl_fill()) || (op == dl_clip_push()) {
+        let mut first: i32 = dl_fill_path_at(tape, at);
+        let mut count: i32 = dl_fill_path_len(tape, at);
+        if op == dl_clip_push() {
+            first = dl_clip_path_at(tape, at);
+            count = dl_clip_path_len(tape, at);
+        }
+        dl_edges(tape, first, count, edges);
+        let mut e: i32 = 0;
+        while e < crate::port::cells_len(edges) {
+            let ex: i32 = crate::port::cells_at(edges, e);
+            let ey: i32 = crate::port::cells_at(edges, e + 1);
+            let fx: i64 = (((ex as i64) - (x as i64)) * (256 as i64)) / (pitch as i64);
+            let fy: i64 = (((ey as i64) - (y as i64)) * (256 as i64)) / (pitch as i64);
+            if op == dl_clip_push() {
+                crate::port::cells_set(edges, e, sr_clip_point(fx));
+                crate::port::cells_set(edges, e + 1, sr_clip_point(fy));
+            } else {
+                crate::port::cells_set(edges, e, fx as i32);
+                crate::port::cells_set(edges, e + 1, fy as i32);
+            }
+            e += 2;
+        }
+        if op == dl_fill() {
+            return dl_fill_rule(tape, at);
+        } else {
+            return dl_clip_rule(tape, at);
+        }
+    }
+    if (op == dl_glyphs()) || (op == 29) {
+        let face: i32 = dl_glyph_font(tape, at);
+        let one: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let mut g: i32 = 0;
+        if (face < 0) || (face >= ((faces).len() as i32)) {
+            return 0;
+        }
+        while g < dl_glyph_count(tape, at) {
+            let ox: i32 = ((((dl_glyph_x(tape, at, g) as i64) - (x as i64)) * (256 as i64)) / (pitch as i64)) as i32;
+            let oy: i32 = ((((dl_glyph_y(tape, at, g) as i64) - (y as i64)) * (256 as i64)) / (pitch as i64)) as i32;
+            let font: &[u8] = (faces)[(face) as usize];
+            let gid: i32 = dl_glyph_id(tape, at, g);
+            let size: i32 = dl_glyph_size(tape, at);
+            sr_glyph_edges(font, gid, size, pitch, ox, oy, one);
+            sr_copy(one, 0, crate::port::cells_len(one), edges);
+            g += 1;
+        }
+    }
+    return 0;
+}
+pub(crate) fn sr_floor4(v: i32) -> i32 {
+    if v < 0 {
+        return 0 - (((0 - v) + 3) / 4);
+    }
+    return v / 4;
+}
+pub(crate) fn sr_ceil4(v: i32) -> i32 {
+    if v < 0 {
+        return 0 - ((0 - v) / 4);
+    }
+    return (v + 3) / 4;
+}
+pub fn sr_ink_bounds(tape: &mut crate::port::Cells, from: i32, end: i32, faces: &[&[u8]], x: i32, y: i32, radius: i32, mut bounds: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_drop(bounds, 0);
+    let mut at: i32 = from;
+    let edges: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut found: i32 = 0;
+    let mut left: i32 = 0;
+    let mut top: i32 = 0;
+    let mut right: i32 = 0;
+    let mut bottom: i32 = 0;
+    while at < end {
+        let op: i32 = dl_op(tape, at);
+        if (op == dl_fill()) || ((op == dl_glyphs()) || (op == 29)) {
+            sr_edges(tape, at, faces, x, y, 64, edges);
+            let mut e: i32 = 0;
+            while e < crate::port::cells_len(edges) {
+                let ex: i32 = crate::port::cells_at(edges, e);
+                let ey: i32 = crate::port::cells_at(edges, e + 1);
+                if found == 0 {
+                    left = ex;
+                    right = ex;
+                    top = ey;
+                    bottom = ey;
+                    found = 1;
+                }
+                if ex < left {
+                    left = ex;
+                }
+                if ex > right {
+                    right = ex;
+                }
+                if ey < top {
+                    top = ey;
+                }
+                if ey > bottom {
+                    bottom = ey;
+                }
+                e += 2;
+            }
+        }
+        at = dl_next(tape, at);
+    }
+    if found == 0 {
+        return 0;
+    }
+    let lx: i32 = sr_floor4(left);
+    let ty: i32 = sr_floor4(top);
+    sh_blur_bounds(bounds, lu_add(x, lx), lu_add(y, ty), sr_ceil4(right) - lx, sr_ceil4(bottom) - ty, radius);
+    return 1;
+}
+pub fn sr_surface(tape: &mut crate::port::Cells, from: i32, end: i32, faces: &[&[u8]], x: i32, y: i32, pitch: i32, w: i32, h: i32, mut pixels: &mut crate::port::Cells) -> i32 {
     su_new(pixels, w, h);
     let mut at: i32 = from;
     let edges: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let row: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let hits: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let masks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut depth: i32 = 0;
     while at < end {
-        if dl_op(tape, at) == dl_fill() {
-            let first: i32 = dl_fill_path_at(tape, at);
-            let count: i32 = dl_fill_path_len(tape, at);
-            dl_edges(tape, first, count, edges);
-            let mut e: i32 = 0;
-            while e < crate::port::cells_len(edges) {
-                let ex: i32 = crate::port::cells_at(edges, e);
-                let ey: i32 = crate::port::cells_at(edges, e + 1);
-                crate::port::cells_set(edges, e, ((((ex as i64) - (x as i64)) * (256 as i64)) / (pitch as i64)) as i32);
-                crate::port::cells_set(edges, e + 1, ((((ey as i64) - (y as i64)) * (256 as i64)) / (pitch as i64)) as i32);
-                e += 2;
+        let op: i32 = dl_op(tape, at);
+        if op == dl_clip_pop() {
+            if depth > 0 {
+                depth -= 1;
+                crate::port::cells_drop(masks, (depth * w) * h);
             }
+        }
+        if (op == dl_clip_push()) || ((op == dl_fill()) || ((op == dl_glyphs()) || (op == 29))) {
+            let rule: i32 = sr_edges(tape, at, faces, x, y, pitch, edges);
             let mut py: i32 = 0;
-            while py < h {
-                ra_row(edges, dl_fill_rule(tape, at), py, 0, w, row, hits);
-                let mut px: i32 = 0;
-                while px < w {
-                    su_over(pixels, px, py, 255, 255, 255, crate::port::cells_at(row, px));
+            let mut lo: i32 = 0;
+            let mut hi: i32 = w;
+            let mut stop: i32 = h;
+            if (op == dl_glyphs()) || (op == 29) {
+                lo = w;
+                hi = 0;
+                py = h;
+                stop = 0;
+                let mut e: i32 = 0;
+                while e < crate::port::cells_len(edges) {
+                    let ex: i32 = crate::port::cells_at(edges, e) / 256;
+                    let ey: i32 = crate::port::cells_at(edges, e + 1) / 256;
+                    if ex < lo {
+                        lo = ex;
+                    }
+                    if ex >= hi {
+                        hi = ex + 1;
+                    }
+                    if ey < py {
+                        py = ey;
+                    }
+                    if ey >= stop {
+                        stop = ey + 1;
+                    }
+                    e += 2;
+                }
+                if lo < 0 {
+                    lo = 0;
+                }
+                if hi > w {
+                    hi = w;
+                }
+                if py < 0 {
+                    py = 0;
+                }
+                if stop > h {
+                    stop = h;
+                }
+            }
+            while (py < stop) && (lo < hi) {
+                ra_row(edges, rule, py, lo, hi - lo, row, hits);
+                let mut px: i32 = lo;
+                while px < hi {
+                    let mut alpha: i32 = crate::port::cells_at(row, px - lo);
+                    if depth > 0 {
+                        alpha = ((alpha * crate::port::cells_at(masks, ((depth - 1) * (w * h)) + ((py * w) + px))) + 127) / 255;
+                    }
+                    if op == dl_clip_push() {
+                        crate::port::cells_push(masks, alpha);
+                    } else {
+                        su_over(pixels, px, py, 255, 255, 255, alpha);
+                    }
                     px += 1;
                 }
                 py += 1;
+            }
+            if op == dl_clip_push() {
+                depth += 1;
             }
         }
         at = dl_next(tape, at);
     }
     return 0;
+}
+pub(crate) fn sr_native_text(tape: &mut crate::port::Cells, from: i32, end: i32, mut out: &mut crate::port::Cells) -> i32 {
+    let mut at: i32 = from;
+    let mut found: i32 = 0;
+    while at < end {
+        if (dl_op(tape, at) == dl_glyphs()) || (dl_op(tape, at) == 29) {
+            if dl_glyph_count(tape, at) > 0 {
+                found = 1;
+            }
+        }
+        at = dl_next(tape, at);
+    }
+    if found == 0 {
+        return 0;
+    }
+    dl_put_text_mode(out, 3);
+    at = from;
+    while at < end {
+        let op: i32 = dl_op(tape, at);
+        let next: i32 = dl_next(tape, at);
+        if ((op == dl_glyphs()) || (op == 29)) || ((op == dl_clip_push()) || (op == dl_clip_pop())) {
+            sr_copy(tape, at, next, out);
+        }
+        at = next;
+    }
+    dl_put_untext_mode(out);
+    return 1;
 }
 pub fn sr_expand(mut tape: &mut crate::port::Cells, faces: &[&[u8]], mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells) -> i32 {
     let mut at: i32 = 0;
@@ -129,13 +369,10 @@ pub fn sr_expand(mut tape: &mut crate::port::Cells, faces: &[&[u8]], mut data: &
         if dl_op(tape, at) == dl_blur() {
             let radius: i32 = dl_arg(tape, at, 0);
             let color: i32 = dl_arg(tape, at, 1);
-            let x: i32 = dl_arg(tape, at, 2);
-            let y: i32 = dl_arg(tape, at, 3);
-            let bw: i32 = dl_arg(tape, at, 4);
-            let bh: i32 = dl_arg(tape, at, 5);
-            let pitch: i32 = sr_pitch(bw, bh);
-            let w: i32 = (bw + (pitch - 1)) / pitch;
-            let h: i32 = (bh + (pitch - 1)) / pitch;
+            let mut x: i32 = dl_arg(tape, at, 2);
+            let mut y: i32 = dl_arg(tape, at, 3);
+            let mut bw: i32 = dl_arg(tape, at, 4);
+            let mut bh: i32 = dl_arg(tape, at, 5);
             let from: i32 = dl_next(tape, at);
             let mut end: i32 = from;
             let src: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -143,12 +380,27 @@ pub fn sr_expand(mut tape: &mut crate::port::Cells, faces: &[&[u8]], mut data: &
             while (end < crate::port::cells_len(tape)) && (dl_op(tape, end) != dl_unblur()) {
                 end = dl_next(tape, end);
             }
-            sr_surface(tape, from, end, x, y, pitch, w, h, src);
-            bu_blur(dst, src, &mut crate::port::Cells::new(), (((radius as i64) * (32 as i64)) / (pitch as i64)) as i32);
-            let image: i32 = sr_image(dst, color, w, h, data, rows);
-            dl_put_owner(out, -1);
-            dl_put_image(out, image, x, y, w * pitch, h * pitch);
-            dl_put_owner(out, owner);
+            if (bw == 0) || (bh == 0) {
+                let bounds: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                if sr_ink_bounds(tape, from, end, faces, x, y, radius, bounds) == 1 {
+                    x = crate::port::cells_at(bounds, 0);
+                    y = crate::port::cells_at(bounds, 1);
+                    bw = crate::port::cells_at(bounds, 2);
+                    bh = crate::port::cells_at(bounds, 3);
+                }
+            }
+            if (bw > 0) && (bh > 0) {
+                let pitch: i32 = sr_pitch(bw, bh);
+                let w: i32 = (bw + (pitch - 1)) / pitch;
+                let h: i32 = (bh + (pitch - 1)) / pitch;
+                sr_surface(tape, from, end, faces, x, y, pitch, w, h, src);
+                bu_blur(dst, src, &mut crate::port::Cells::new(), (((radius as i64) * (32 as i64)) / (pitch as i64)) as i32);
+                let image: i32 = sr_image(dst, color, w, h, data, rows);
+                dl_put_owner(out, -1);
+                dl_put_image(out, image, x, y, w * pitch, h * pitch);
+                sr_native_text(tape, from, end, out);
+                dl_put_owner(out, owner);
+            }
             at = end;
             if at < crate::port::cells_len(tape) {
                 at = dl_next(tape, at);

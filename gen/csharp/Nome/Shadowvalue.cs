@@ -91,7 +91,7 @@ public static class Shadowvalue {
         }
         return a;
     }
-    internal static int SvItem(byte[] t, nome.Port.Cells toks, int from, int to, int box, int current, nome.Port.Cells context, nome.Port.Cells @out) {
+    internal static int SvItem(byte[] t, nome.Port.Cells toks, int from, int to, int box, int current, nome.Port.Cells context, int mode, nome.Port.Cells @out) {
         nome.Port.Cells lengths = nome.Port.NewCells();
         nome.Port.Cells col = nome.Port.NewCells();
         nome.Port.Cells prog = nome.Port.NewCells();
@@ -99,7 +99,7 @@ public static class Shadowvalue {
         nome.Port.Cells stack = nome.Port.NewCells();
         nome.Port.Cells ctx = nome.Port.NewCells();
         int p = from;
-        int kind = 0;
+        int kind = mode;
         int color = current;
         int ci = 0;
         while (ci < nome.Port.CellsLen(context)) {
@@ -131,6 +131,9 @@ public static class Shadowvalue {
                 int a = nome.Port.CellsAt(toks, begin + 1);
                 int z = a + nome.Port.CellsAt(toks, begin + 2);
                 if (SvInsetWord(t, a, z) == 1) {
+                    if (mode == 2) {
+                        return 0;
+                    }
                     kind = 1;
                 } else {
                     int sort = Cssvalues.AbsLength(prog, ops, stack, ctx, t, toks, begin, end);
@@ -150,6 +153,9 @@ public static class Shadowvalue {
             }
         }
         if ((nome.Port.CellsLen(lengths) < 2) || (nome.Port.CellsLen(lengths) > 4)) {
+            return 0;
+        }
+        if ((mode == 2) && (nome.Port.CellsLen(lengths) > 3)) {
             return 0;
         }
         int blur = 0;
@@ -175,7 +181,7 @@ public static class Shadowvalue {
         nome.Port.CellsPush(@out, color);
         return 1;
     }
-    public static int SvRead(byte[] t, int from, int to, int box, int current, nome.Port.Cells ctx, nome.Port.Cells @out) {
+    internal static int SvReadMode(byte[] t, int from, int to, int box, int current, nome.Port.Cells ctx, int mode, nome.Port.Cells @out) {
         if (from >= to) {
             return 0;
         }
@@ -187,7 +193,7 @@ public static class Shadowvalue {
         Csstokens.CssTokenizeRange(toks, t, from, to);
         while (p <= nome.Port.CellsLen(toks)) {
             if ((p == nome.Port.CellsLen(toks)) || ((depth == 0) && (nome.Port.CellsAt(toks, p) == Csstokens.CtComma()))) {
-                if (SvItem(t, toks, start, p, box, current, ctx, @out) == 0) {
+                if (SvItem(t, toks, start, p, box, current, ctx, mode, @out) == 0) {
                     nome.Port.CellsDrop(@out, keep);
                     return 0;
                 }
@@ -205,13 +211,65 @@ public static class Shadowvalue {
         }
         return 1;
     }
+    public static int SvRead(byte[] t, int from, int to, int box, int current, nome.Port.Cells ctx, nome.Port.Cells @out) {
+        return SvReadMode(t, from, to, box, current, ctx, 0, @out);
+    }
+    public static int SvTextRead(byte[] t, int from, int to, int box, int current, nome.Port.Cells ctx, nome.Port.Cells @out) {
+        return SvReadMode(t, from, to, box, current, ctx, 2, @out);
+    }
+    public static int SvLast(nome.Port.Cells data, int box) {
+        int start = SvStart(data);
+        int lo = 0;
+        int hi = 0;
+        if (start < nome.Port.CellsLen(data)) {
+            hi = ((nome.Port.CellsLen(data) - start) - 2) / 7;
+        }
+        while (lo < hi) {
+            int mid = lo + ((hi - lo) / 2);
+            if (nome.Port.CellsAt(data, start + (mid * 7)) <= box) {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        return start + ((lo - 1) * 7);
+    }
+    public static int SvHas(nome.Port.Cells data, int box, int kind) {
+        int start = SvStart(data);
+        int at = SvLast(data, box);
+        while (at >= start) {
+            if (nome.Port.CellsAt(data, at) != box) {
+                return 0;
+            }
+            if (nome.Port.CellsAt(data, at + 1) == kind) {
+                return 1;
+            }
+            at -= 7;
+        }
+        return 0;
+    }
+    public static int SvTextEnabled(nome.Port.Cells rows) {
+        int n = nome.Port.CellsLen(rows);
+        if (n >= 3) {
+            if (nome.Port.CellsAt(rows, n - 1) == -1156001) {
+                int at = nome.Port.CellsAt(rows, n - 3);
+                while (at < (n - 3)) {
+                    if (nome.Port.CellsAt(rows, at + 1) == Usedtext.UsTextShadow()) {
+                        return 1;
+                    }
+                    at += 5;
+                }
+            }
+        }
+        return 0;
+    }
     public static int SvEnabled(nome.Port.Cells rows) {
         int n = nome.Port.CellsLen(rows);
         if (n >= 3) {
             if (nome.Port.CellsAt(rows, n - 1) == -1156001) {
                 int at = nome.Port.CellsAt(rows, n - 3);
                 while (at < (n - 3)) {
-                    if (nome.Port.CellsAt(rows, at + 1) == Usedtext.UsBoxShadow()) {
+                    if ((nome.Port.CellsAt(rows, at + 1) == Usedtext.UsBoxShadow()) || (nome.Port.CellsAt(rows, at + 1) == Usedtext.UsTextShadow())) {
                         return 1;
                     }
                     at += 5;
@@ -227,18 +285,25 @@ public static class Shadowvalue {
         nome.Port.Cells col = nome.Port.NewCells();
         while (b < Boxtree.BxCount(boxes)) {
             int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
+            int slot = Usedtext.UsBoxShadow();
+            int kind = 0;
             if ((el >= 0) && (nome.Port.CellsAt(hidden, b) == 0)) {
-                if (Dom.NodeAt(nodes, el, Dom.NfKind()) != Dom.NkText()) {
-                    int from = Usedtext.UtFrom(t, rows, el, Usedtext.UsBoxShadow());
-                    int to = Usedtext.UtTo(t, rows, el, Usedtext.UsBoxShadow());
+                if (Dom.NodeAt(nodes, el, Dom.NfKind()) == Dom.NkText()) {
+                    el = Dom.NodeAt(nodes, el, Dom.NfParent());
+                    slot = Usedtext.UsTextShadow();
+                    kind = 2;
+                }
+                if (el >= 0) {
+                    int from = Usedtext.UtFrom(t, rows, el, slot);
+                    int to = Usedtext.UtTo(t, rows, el, slot);
                     if (from < to) {
-                        int writer = Usedtext.UtWriter(rows, el, Usedtext.UsBoxShadow());
+                        int writer = Usedtext.UtWriter(rows, el, slot);
                         int current = -16777216;
                         if (Usedtext.UtColourWord(t, rows, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), ctx, col, el, Usedtext.UsColor()) == Cssvalues.CkRgba()) {
                             current = SvPack(col);
                         }
                         Cssvalues.CtxFill(ctx, Usedlen.UlFontSize(sizes, writer, root), root, 0, 0, 0, 0, vw, vh, 0);
-                        SvRead(t, from, to, b, current, ctx, @out);
+                        SvReadMode(t, from, to, b, current, ctx, kind, @out);
                     }
                 }
             }

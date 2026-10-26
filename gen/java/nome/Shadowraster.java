@@ -70,39 +70,273 @@ public final class Shadowraster {
         nome.Port.cellsPush(rows, 8);
         return id;
     }
-    public static int srSurface(nome.Port.Cells tape, int from, int end, int x, int y, int pitch, int w, int h, nome.Port.Cells pixels) {
+    public static int srClipPoint(long value) {
+        if (value > ((long) 268435455)) {
+            return 268435455;
+        }
+        if (value < ((long) -268435455)) {
+            return -268435455;
+        }
+        return (int) value;
+    }
+    public static int srGlyphEdges(byte[] font, int gid, int size, int pitch, int ox, int oy, nome.Port.Cells edges) {
+        nome.Port.cellsDrop(edges, 0);
+        int upem = Metrics.unitsPerEm(font);
+        nome.Port.Cells pts = nome.Port.newCells();
+        nome.Port.Cells ends = nome.Port.newCells();
+        nome.Port.Cells segs = nome.Port.newCells();
+        nome.Port.Cells state = nome.Port.newCells();
+        if (upem <= 0) {
+            return 0;
+        }
+        int status = Outline.ogOutline(font, gid, pts, ends, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells());
+        if (status == 0) {
+            Glyphpath.gyTruetype(pts, ends, upem * 64, upem, 0, 0, edges);
+        } else {
+            if (status != 1) {
+                return 0;
+            }
+            if (Cff.czOpen(font, state) != 0) {
+                return 0;
+            }
+            if (Cff.czGlyph(font, state, gid, segs, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells()) != 0) {
+                return 0;
+            }
+            Glyphpath.gyCff(segs, upem * 64, upem, 0, 0, edges);
+        }
+        int i = 0;
+        long divisor = ((long) upem) * ((long) pitch);
+        while (i < nome.Port.cellsLen(edges)) {
+            int ex = nome.Port.cellsAt(edges, i);
+            int ey = nome.Port.cellsAt(edges, i + 1);
+            nome.Port.cellsSet(edges, i, ox + ((int) ((((long) ex) * ((long) size)) / divisor)));
+            nome.Port.cellsSet(edges, i + 1, oy + ((int) ((((long) ey) * ((long) size)) / divisor)));
+            i += 2;
+        }
+        return 0;
+    }
+    public static int srEdges(nome.Port.Cells tape, int at, byte[][] faces, int x, int y, int pitch, nome.Port.Cells edges) {
+        nome.Port.cellsDrop(edges, 0);
+        int op = Displaylist.dlOp(tape, at);
+        if ((op == Displaylist.dlFill()) || (op == Displaylist.dlClipPush())) {
+            int first = Displaylist.dlFillPathAt(tape, at);
+            int count = Displaylist.dlFillPathLen(tape, at);
+            if (op == Displaylist.dlClipPush()) {
+                first = Displaylist.dlClipPathAt(tape, at);
+                count = Displaylist.dlClipPathLen(tape, at);
+            }
+            Displaylist.dlEdges(tape, first, count, edges);
+            int e = 0;
+            while (e < nome.Port.cellsLen(edges)) {
+                int ex = nome.Port.cellsAt(edges, e);
+                int ey = nome.Port.cellsAt(edges, e + 1);
+                long fx = ((((long) ex) - ((long) x)) * ((long) 256)) / ((long) pitch);
+                long fy = ((((long) ey) - ((long) y)) * ((long) 256)) / ((long) pitch);
+                if (op == Displaylist.dlClipPush()) {
+                    nome.Port.cellsSet(edges, e, srClipPoint(fx));
+                    nome.Port.cellsSet(edges, e + 1, srClipPoint(fy));
+                } else {
+                    nome.Port.cellsSet(edges, e, (int) fx);
+                    nome.Port.cellsSet(edges, e + 1, (int) fy);
+                }
+                e += 2;
+            }
+            if (op == Displaylist.dlFill()) {
+                return Displaylist.dlFillRule(tape, at);
+            } else {
+                return Displaylist.dlClipRule(tape, at);
+            }
+        }
+        if ((op == Displaylist.dlGlyphs()) || (op == 29)) {
+            int face = Displaylist.dlGlyphFont(tape, at);
+            nome.Port.Cells one = nome.Port.newCells();
+            int g = 0;
+            if ((face < 0) || (face >= (faces).length)) {
+                return 0;
+            }
+            while (g < Displaylist.dlGlyphCount(tape, at)) {
+                int ox = (int) (((((long) Displaylist.dlGlyphX(tape, at, g)) - ((long) x)) * ((long) 256)) / ((long) pitch));
+                int oy = (int) (((((long) Displaylist.dlGlyphY(tape, at, g)) - ((long) y)) * ((long) 256)) / ((long) pitch));
+                byte[] font = (faces)[face];
+                int gid = Displaylist.dlGlyphId(tape, at, g);
+                int size = Displaylist.dlGlyphSize(tape, at);
+                srGlyphEdges(font, gid, size, pitch, ox, oy, one);
+                srCopy(one, 0, nome.Port.cellsLen(one), edges);
+                g += 1;
+            }
+        }
+        return 0;
+    }
+    public static int srFloor4(int v) {
+        if (v < 0) {
+            return 0 - (((0 - v) + 3) / 4);
+        }
+        return v / 4;
+    }
+    public static int srCeil4(int v) {
+        if (v < 0) {
+            return 0 - ((0 - v) / 4);
+        }
+        return (v + 3) / 4;
+    }
+    public static int srInkBounds(nome.Port.Cells tape, int from, int end, byte[][] faces, int x, int y, int radius, nome.Port.Cells bounds) {
+        nome.Port.cellsDrop(bounds, 0);
+        int at = from;
+        nome.Port.Cells edges = nome.Port.newCells();
+        int found = 0;
+        int left = 0;
+        int top = 0;
+        int right = 0;
+        int bottom = 0;
+        while (at < end) {
+            int op = Displaylist.dlOp(tape, at);
+            if ((op == Displaylist.dlFill()) || ((op == Displaylist.dlGlyphs()) || (op == 29))) {
+                srEdges(tape, at, faces, x, y, 64, edges);
+                int e = 0;
+                while (e < nome.Port.cellsLen(edges)) {
+                    int ex = nome.Port.cellsAt(edges, e);
+                    int ey = nome.Port.cellsAt(edges, e + 1);
+                    if (found == 0) {
+                        left = ex;
+                        right = ex;
+                        top = ey;
+                        bottom = ey;
+                        found = 1;
+                    }
+                    if (ex < left) {
+                        left = ex;
+                    }
+                    if (ex > right) {
+                        right = ex;
+                    }
+                    if (ey < top) {
+                        top = ey;
+                    }
+                    if (ey > bottom) {
+                        bottom = ey;
+                    }
+                    e += 2;
+                }
+            }
+            at = Displaylist.dlNext(tape, at);
+        }
+        if (found == 0) {
+            return 0;
+        }
+        int lx = srFloor4(left);
+        int ty = srFloor4(top);
+        Shadow.shBlurBounds(bounds, Lu.luAdd(x, lx), Lu.luAdd(y, ty), srCeil4(right) - lx, srCeil4(bottom) - ty, radius);
+        return 1;
+    }
+    public static int srSurface(nome.Port.Cells tape, int from, int end, byte[][] faces, int x, int y, int pitch, int w, int h, nome.Port.Cells pixels) {
         Surface.suNew(pixels, w, h);
         int at = from;
         nome.Port.Cells edges = nome.Port.newCells();
         nome.Port.Cells row = nome.Port.newCells();
         nome.Port.Cells hits = nome.Port.newCells();
+        nome.Port.Cells masks = nome.Port.newCells();
+        int depth = 0;
         while (at < end) {
-            if (Displaylist.dlOp(tape, at) == Displaylist.dlFill()) {
-                int first = Displaylist.dlFillPathAt(tape, at);
-                int count = Displaylist.dlFillPathLen(tape, at);
-                Displaylist.dlEdges(tape, first, count, edges);
-                int e = 0;
-                while (e < nome.Port.cellsLen(edges)) {
-                    int ex = nome.Port.cellsAt(edges, e);
-                    int ey = nome.Port.cellsAt(edges, e + 1);
-                    nome.Port.cellsSet(edges, e, (int) (((((long) ex) - ((long) x)) * ((long) 256)) / ((long) pitch)));
-                    nome.Port.cellsSet(edges, e + 1, (int) (((((long) ey) - ((long) y)) * ((long) 256)) / ((long) pitch)));
-                    e += 2;
+            int op = Displaylist.dlOp(tape, at);
+            if (op == Displaylist.dlClipPop()) {
+                if (depth > 0) {
+                    depth -= 1;
+                    nome.Port.cellsDrop(masks, (depth * w) * h);
                 }
+            }
+            if ((op == Displaylist.dlClipPush()) || ((op == Displaylist.dlFill()) || ((op == Displaylist.dlGlyphs()) || (op == 29)))) {
+                int rule = srEdges(tape, at, faces, x, y, pitch, edges);
                 int py = 0;
-                while (py < h) {
-                    Raster.raRow(edges, Displaylist.dlFillRule(tape, at), py, 0, w, row, hits);
-                    int px = 0;
-                    while (px < w) {
-                        Surface.suOver(pixels, px, py, 255, 255, 255, nome.Port.cellsAt(row, px));
+                int lo = 0;
+                int hi = w;
+                int stop = h;
+                if ((op == Displaylist.dlGlyphs()) || (op == 29)) {
+                    lo = w;
+                    hi = 0;
+                    py = h;
+                    stop = 0;
+                    int e = 0;
+                    while (e < nome.Port.cellsLen(edges)) {
+                        int ex = nome.Port.cellsAt(edges, e) / 256;
+                        int ey = nome.Port.cellsAt(edges, e + 1) / 256;
+                        if (ex < lo) {
+                            lo = ex;
+                        }
+                        if (ex >= hi) {
+                            hi = ex + 1;
+                        }
+                        if (ey < py) {
+                            py = ey;
+                        }
+                        if (ey >= stop) {
+                            stop = ey + 1;
+                        }
+                        e += 2;
+                    }
+                    if (lo < 0) {
+                        lo = 0;
+                    }
+                    if (hi > w) {
+                        hi = w;
+                    }
+                    if (py < 0) {
+                        py = 0;
+                    }
+                    if (stop > h) {
+                        stop = h;
+                    }
+                }
+                while ((py < stop) && (lo < hi)) {
+                    Raster.raRow(edges, rule, py, lo, hi - lo, row, hits);
+                    int px = lo;
+                    while (px < hi) {
+                        int alpha = nome.Port.cellsAt(row, px - lo);
+                        if (depth > 0) {
+                            alpha = ((alpha * nome.Port.cellsAt(masks, ((depth - 1) * (w * h)) + ((py * w) + px))) + 127) / 255;
+                        }
+                        if (op == Displaylist.dlClipPush()) {
+                            nome.Port.cellsPush(masks, alpha);
+                        } else {
+                            Surface.suOver(pixels, px, py, 255, 255, 255, alpha);
+                        }
                         px += 1;
                     }
                     py += 1;
+                }
+                if (op == Displaylist.dlClipPush()) {
+                    depth += 1;
                 }
             }
             at = Displaylist.dlNext(tape, at);
         }
         return 0;
+    }
+    public static int srNativeText(nome.Port.Cells tape, int from, int end, nome.Port.Cells out) {
+        int at = from;
+        int found = 0;
+        while (at < end) {
+            if ((Displaylist.dlOp(tape, at) == Displaylist.dlGlyphs()) || (Displaylist.dlOp(tape, at) == 29)) {
+                if (Displaylist.dlGlyphCount(tape, at) > 0) {
+                    found = 1;
+                }
+            }
+            at = Displaylist.dlNext(tape, at);
+        }
+        if (found == 0) {
+            return 0;
+        }
+        Displaylist.dlPutTextMode(out, 3);
+        at = from;
+        while (at < end) {
+            int op = Displaylist.dlOp(tape, at);
+            int next = Displaylist.dlNext(tape, at);
+            if (((op == Displaylist.dlGlyphs()) || (op == 29)) || ((op == Displaylist.dlClipPush()) || (op == Displaylist.dlClipPop()))) {
+                srCopy(tape, at, next, out);
+            }
+            at = next;
+        }
+        Displaylist.dlPutUntextMode(out);
+        return 1;
     }
     public static int srExpand(nome.Port.Cells tape, byte[][] faces, nome.Port.Cells data, nome.Port.Cells rows) {
         int at = 0;
@@ -130,9 +364,6 @@ public final class Shadowraster {
                 int y = Displaylist.dlArg(tape, at, 3);
                 int bw = Displaylist.dlArg(tape, at, 4);
                 int bh = Displaylist.dlArg(tape, at, 5);
-                int pitch = srPitch(bw, bh);
-                int w = (bw + (pitch - 1)) / pitch;
-                int h = (bh + (pitch - 1)) / pitch;
                 int from = Displaylist.dlNext(tape, at);
                 int end = from;
                 nome.Port.Cells src = nome.Port.newCells();
@@ -140,12 +371,27 @@ public final class Shadowraster {
                 while ((end < nome.Port.cellsLen(tape)) && (Displaylist.dlOp(tape, end) != Displaylist.dlUnblur())) {
                     end = Displaylist.dlNext(tape, end);
                 }
-                srSurface(tape, from, end, x, y, pitch, w, h, src);
-                Blur.buBlur(dst, src, nome.Port.newCells(), (int) ((((long) radius) * ((long) 32)) / ((long) pitch)));
-                int image = srImage(dst, color, w, h, data, rows);
-                Displaylist.dlPutOwner(out, -1);
-                Displaylist.dlPutImage(out, image, x, y, w * pitch, h * pitch);
-                Displaylist.dlPutOwner(out, owner);
+                if ((bw == 0) || (bh == 0)) {
+                    nome.Port.Cells bounds = nome.Port.newCells();
+                    if (srInkBounds(tape, from, end, faces, x, y, radius, bounds) == 1) {
+                        x = nome.Port.cellsAt(bounds, 0);
+                        y = nome.Port.cellsAt(bounds, 1);
+                        bw = nome.Port.cellsAt(bounds, 2);
+                        bh = nome.Port.cellsAt(bounds, 3);
+                    }
+                }
+                if ((bw > 0) && (bh > 0)) {
+                    int pitch = srPitch(bw, bh);
+                    int w = (bw + (pitch - 1)) / pitch;
+                    int h = (bh + (pitch - 1)) / pitch;
+                    srSurface(tape, from, end, faces, x, y, pitch, w, h, src);
+                    Blur.buBlur(dst, src, nome.Port.newCells(), (int) ((((long) radius) * ((long) 32)) / ((long) pitch)));
+                    int image = srImage(dst, color, w, h, data, rows);
+                    Displaylist.dlPutOwner(out, -1);
+                    Displaylist.dlPutImage(out, image, x, y, w * pitch, h * pitch);
+                    srNativeText(tape, from, end, out);
+                    Displaylist.dlPutOwner(out, owner);
+                }
                 at = end;
                 if (at < nome.Port.cellsLen(tape)) {
                     at = Displaylist.dlNext(tape, at);

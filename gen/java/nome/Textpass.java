@@ -1025,6 +1025,7 @@ public final class Textpass {
                 if (shown == 1) {
                     int pe = Dom.nodeAt(nodes, tel, Dom.nfParent());
                     int tcolour = colour;
+                    int tspace = Displaylist.dlSrgb();
                     int tsize = size;
                     int nd = tpDecorations(t, rows, nodes, lens, tel, decs);
                     int tface = nome.Port.cellsAt(bface, tb);
@@ -1036,6 +1037,9 @@ public final class Textpass {
                         int pv = Usedlen.ulFontSize(sizes, pe, root);
                         if (Paintfill.pfColour(t, rows, toks, prog, ops, stack, ctx, col, pe, Usedtext.usColor()) == 1) {
                             tcolour = nome.Port.cellsAt(col, 0);
+                        } else if (Shadowvalue.svTextEnabled(rows) == 1) {
+                            tcolour = 0;
+                            tspace = Dlbuild.bgNone();
                         }
                         if (pv > 0) {
                             tsize = pv;
@@ -1137,7 +1141,7 @@ public final class Textpass {
                     nome.Port.cellsSet(texts, row + 1, count);
                     nome.Port.cellsSet(texts, row + 2, tface);
                     nome.Port.cellsSet(texts, row + 3, tsize);
-                    nome.Port.cellsSet(texts, row + 4, Displaylist.dlSrgb());
+                    nome.Port.cellsSet(texts, row + 4, tspace);
                     nome.Port.cellsSet(texts, row + 5, tcolour);
                     nome.Port.cellsSet(texts, row + 6, b);
                     nome.Port.cellsSet(texts, row + 7, -1);
@@ -1538,8 +1542,14 @@ public final class Textpass {
         // where a glyph and its character are one array read apart.
         Para.paUnicodeFaced(cps, buf, uni);
         nome.Port.Cells col = nome.Port.newCells();
-        if (Paintfill.pfColour(t, rows, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), col, el, Usedtext.usColor()) == 1) {
-            int colour = nome.Port.cellsAt(col, 0);
+        int colour = 0;
+        int hasColour = Paintfill.pfColour(t, rows, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), col, el, Usedtext.usColor());
+        if (hasColour == 1) {
+            colour = nome.Port.cellsAt(col, 0);
+        } else if (Shadowvalue.svTextEnabled(rows) == 1) {
+            hasColour = 1;
+        }
+        if (hasColour == 1) {
             tpParaRuns(boxes, nodes, attrs, text, t, rows, sizes, lens, faces, memo, cps, owner, buf, out, levels, lmetrics, lbs, model, b, el, root, colour, count, bstart, bavail, cum, indent, hflags, hglyph, hyw, pface, bface, seen, texts, runs, links, wrote, featureMode);
         }
         return 1;

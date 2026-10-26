@@ -1,0 +1,66 @@
+{
+  "baseline": "67bd369d",
+  "source_sha256": "abc8f53229cca3c4fc0300236b62c24136831390a2067df9880d7ed429cad066",
+  "regions": [
+    {
+      "region": 0,
+      "frozen_navy_bbox": [
+        14,
+        36,
+        982,
+        191
+      ],
+      "current_navy_bbox": [
+        14,
+        36,
+        982,
+        191
+      ]
+    },
+    {
+      "region": 1,
+      "frozen_navy_bbox": [
+        15,
+        47,
+        911,
+        175
+      ],
+      "current_navy_bbox": [
+        15,
+        47,
+        911,
+        175
+      ]
+    },
+    {
+      "region": 2,
+      "frozen_navy_bbox": [
+        15,
+        47,
+        723,
+        183
+      ],
+      "current_navy_bbox": [
+        15,
+        47,
+        723,
+        183
+      ]
+    },
+    {
+      "region": 3,
+      "frozen_navy_bbox": [
+        14,
+        47,
+        756,
+        183
+      ],
+      "current_navy_bbox": [
+        14,
+        47,
+        756,
+        183
+      ]
+    }
+  ]
+}

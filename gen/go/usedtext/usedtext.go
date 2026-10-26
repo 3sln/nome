@@ -587,8 +587,12 @@ func UsBoxShadow() int32 {
 	return 148
 }
 
+func UsTextShadow() int32 {
+	return 149
+}
+
 func UtExtraCount() int32 {
-	return 16
+	return 17
 }
 
 func UtExtraProp(field int32) int32 {
@@ -637,7 +641,10 @@ func UtExtraProp(field int32) int32 {
 	if field == 14 {
 		return props.PropTransformBox()
 	}
-	return props.PropBoxShadow()
+	if field == 15 {
+		return props.PropBoxShadow()
+	}
+	return props.PropTextShadow()
 }
 
 func UtExtraField(prop int32) int32 {
@@ -689,7 +696,7 @@ func UtExtraField(prop int32) int32 {
 			}
 			return -1
 		}
-	} else if prop < props.PropTransform() {
+	} else if prop < props.PropTextShadow() {
 		if prop < props.PropOverflowWrap() {
 			if prop < props.PropLineBreak() {
 				if prop == props.PropFontVariantPosition() {
@@ -713,18 +720,23 @@ func UtExtraField(prop int32) int32 {
 			}
 			return -1
 		}
-	} else if prop < props.PropTransformOrigin() {
-		if prop < props.PropTransformBox() {
+	} else if prop < props.PropTransformBox() {
+		if prop < props.PropTransform() {
+			if prop == props.PropTextShadow() {
+				return 16
+			}
+			return -1
+		} else {
 			if prop == props.PropTransform() {
 				return 12
 			}
 			return -1
-		} else {
-			if prop == props.PropTransformBox() {
-				return 14
-			}
-			return -1
 		}
+	} else if prop < props.PropTransformOrigin() {
+		if prop == props.PropTransformBox() {
+			return 14
+		}
+		return -1
 	} else if prop < props.PropWordBreak() {
 		if prop == props.PropTransformOrigin() {
 			return 13

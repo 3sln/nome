@@ -96,7 +96,7 @@ pub fn sv_alpha(color: i32) -> i32 {
     }
     return a;
 }
-pub(crate) fn sv_item(t: &[u8], toks: &mut crate::port::Cells, from: i32, to: i32, r#box: i32, current: i32, context: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+pub(crate) fn sv_item(t: &[u8], toks: &mut crate::port::Cells, from: i32, to: i32, r#box: i32, current: i32, context: &mut crate::port::Cells, mode: i32, mut out: &mut crate::port::Cells) -> i32 {
     let lengths: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let col: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let prog: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -104,7 +104,7 @@ pub(crate) fn sv_item(t: &[u8], toks: &mut crate::port::Cells, from: i32, to: i3
     let stack: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let ctx: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut p: i32 = from;
-    let mut kind: i32 = 0;
+    let mut kind: i32 = mode;
     let mut color: i32 = current;
     let mut ci: i32 = 0;
     while ci < crate::port::cells_len(context) {
@@ -136,6 +136,9 @@ pub(crate) fn sv_item(t: &[u8], toks: &mut crate::port::Cells, from: i32, to: i3
             let a: i32 = crate::port::cells_at(toks, begin + 1);
             let z: i32 = a + crate::port::cells_at(toks, begin + 2);
             if sv_inset_word(t, a, z) == 1 {
+                if mode == 2 {
+                    return 0;
+                }
                 kind = 1;
             } else {
                 let sort: i32 = abs_length(prog, ops, stack, ctx, t, toks, begin, end);
@@ -155,6 +158,9 @@ pub(crate) fn sv_item(t: &[u8], toks: &mut crate::port::Cells, from: i32, to: i3
         }
     }
     if (crate::port::cells_len(lengths) < 2) || (crate::port::cells_len(lengths) > 4) {
+        return 0;
+    }
+    if (mode == 2) && (crate::port::cells_len(lengths) > 3) {
         return 0;
     }
     let mut blur: i32 = 0;
@@ -180,7 +186,7 @@ pub(crate) fn sv_item(t: &[u8], toks: &mut crate::port::Cells, from: i32, to: i3
     crate::port::cells_push(out, color);
     return 1;
 }
-pub fn sv_read(t: &[u8], from: i32, to: i32, r#box: i32, current: i32, ctx: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+pub(crate) fn sv_read_mode(t: &[u8], from: i32, to: i32, r#box: i32, current: i32, ctx: &mut crate::port::Cells, mode: i32, mut out: &mut crate::port::Cells) -> i32 {
     if from >= to {
         return 0;
     }
@@ -192,7 +198,7 @@ pub fn sv_read(t: &[u8], from: i32, to: i32, r#box: i32, current: i32, ctx: &mut
     css_tokenize_range(toks, t, from, to);
     while p <= crate::port::cells_len(toks) {
         if (p == crate::port::cells_len(toks)) || ((depth == 0) && (crate::port::cells_at(toks, p) == ct_comma())) {
-            if sv_item(t, toks, start, p, r#box, current, ctx, out) == 0 {
+            if sv_item(t, toks, start, p, r#box, current, ctx, mode, out) == 0 {
                 crate::port::cells_drop(out, keep);
                 return 0;
             }
@@ -210,13 +216,65 @@ pub fn sv_read(t: &[u8], from: i32, to: i32, r#box: i32, current: i32, ctx: &mut
     }
     return 1;
 }
+pub fn sv_read(t: &[u8], from: i32, to: i32, r#box: i32, current: i32, ctx: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    return sv_read_mode(t, from, to, r#box, current, ctx, 0, out);
+}
+pub fn sv_text_read(t: &[u8], from: i32, to: i32, r#box: i32, current: i32, ctx: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    return sv_read_mode(t, from, to, r#box, current, ctx, 2, out);
+}
+pub fn sv_last(data: &mut crate::port::Cells, r#box: i32) -> i32 {
+    let start: i32 = sv_start(data);
+    let mut lo: i32 = 0;
+    let mut hi: i32 = 0;
+    if start < crate::port::cells_len(data) {
+        hi = ((crate::port::cells_len(data) - start) - 2) / 7;
+    }
+    while lo < hi {
+        let mid: i32 = lo + ((hi - lo) / 2);
+        if crate::port::cells_at(data, start + (mid * 7)) <= r#box {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    return start + ((lo - 1) * 7);
+}
+pub fn sv_has(data: &mut crate::port::Cells, r#box: i32, kind: i32) -> i32 {
+    let start: i32 = sv_start(data);
+    let mut at: i32 = sv_last(data, r#box);
+    while at >= start {
+        if crate::port::cells_at(data, at) != r#box {
+            return 0;
+        }
+        if crate::port::cells_at(data, at + 1) == kind {
+            return 1;
+        }
+        at -= 7;
+    }
+    return 0;
+}
+pub fn sv_text_enabled(rows: &mut crate::port::Cells) -> i32 {
+    let n: i32 = crate::port::cells_len(rows);
+    if n >= 3 {
+        if crate::port::cells_at(rows, n - 1) == -1156001 {
+            let mut at: i32 = crate::port::cells_at(rows, n - 3);
+            while at < (n - 3) {
+                if crate::port::cells_at(rows, at + 1) == us_text_shadow() {
+                    return 1;
+                }
+                at += 5;
+            }
+        }
+    }
+    return 0;
+}
 pub fn sv_enabled(rows: &mut crate::port::Cells) -> i32 {
     let n: i32 = crate::port::cells_len(rows);
     if n >= 3 {
         if crate::port::cells_at(rows, n - 1) == -1156001 {
             let mut at: i32 = crate::port::cells_at(rows, n - 3);
             while at < (n - 3) {
-                if crate::port::cells_at(rows, at + 1) == us_box_shadow() {
+                if (crate::port::cells_at(rows, at + 1) == us_box_shadow()) || (crate::port::cells_at(rows, at + 1) == us_text_shadow()) {
                     return 1;
                 }
                 at += 5;
@@ -231,19 +289,26 @@ pub fn sv_build(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, 
     let ctx: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let col: &mut crate::port::Cells = &mut crate::port::Cells::new();
     while b < bx_count(boxes) {
-        let el: i32 = bx_at(boxes, b, bf_el());
+        let mut el: i32 = bx_at(boxes, b, bf_el());
+        let mut slot: i32 = us_box_shadow();
+        let mut kind: i32 = 0;
         if (el >= 0) && (crate::port::cells_at(hidden, b) == 0) {
-            if node_at(nodes, el, nf_kind()) != nk_text() {
-                let from: i32 = ut_from(t, rows, el, us_box_shadow());
-                let to: i32 = ut_to(t, rows, el, us_box_shadow());
+            if node_at(nodes, el, nf_kind()) == nk_text() {
+                el = node_at(nodes, el, nf_parent());
+                slot = us_text_shadow();
+                kind = 2;
+            }
+            if el >= 0 {
+                let from: i32 = ut_from(t, rows, el, slot);
+                let to: i32 = ut_to(t, rows, el, slot);
                 if from < to {
-                    let writer: i32 = ut_writer(rows, el, us_box_shadow());
+                    let writer: i32 = ut_writer(rows, el, slot);
                     let mut current: i32 = -16777216;
                     if ut_colour_word(t, rows, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), ctx, col, el, us_color()) == ck_rgba() {
                         current = sv_pack(col);
                     }
                     ctx_fill(ctx, ul_font_size(sizes, writer, root), root, 0, 0, 0, 0, vw, vh, 0);
-                    sv_read(t, from, to, b, current, ctx, out);
+                    sv_read_mode(t, from, to, b, current, ctx, kind, out);
                 }
             }
         }

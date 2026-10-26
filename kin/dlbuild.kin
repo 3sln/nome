@@ -21,7 +21,7 @@
 ;; division the box model and the adjoining facts already use: the host reads the
 ;; declarations, kin does the arithmetic.
 (ns nome.dlbuild
-  (:require [nome.shadowvalue :refer [sv-start]]
+  (:require [nome.shadowvalue :refer [sv-start sv-last sv-has sv-alpha]]
             [nome.shadow :refer [sh-box-shape sh-blur-bounds]]
             [nome.transformpaint :refer [hp-at]]
             [nome.ellipsis :refer [el-magic]]
@@ -30,7 +30,7 @@
             [nome.lang :refer [I32 I64 Cells i64 i32 new-cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
                                cells-set]]
-            [nome.displaylist :refer [dl-put-blur dl-put-unblur dl-put-untransform dl-put-transform dl-op dl-tile dl-next dl-put-fill dl-put-glyphs dl-put-text-glyph dl-put-text-run
+            [nome.displaylist :refer [dl-put-text-mode dl-put-untext-mode dl-fill-colour dl-glyph-space dl-actual-at dl-actual-count dl-glyphs dl-fill dl-clip-push dl-clip-pop dl-fill-path-at dl-clip-path-at dl-fill-rule dl-clip-rule dl-glyph-font dl-glyph-size dl-glyph-count dl-glyph-id dl-glyph-x dl-glyph-y dl-put-blur dl-put-unblur dl-put-untransform dl-put-transform dl-op dl-tile dl-next dl-put-fill dl-put-glyphs dl-put-text-glyph dl-put-text-run
                                       dl-put-image dl-put-tile dl-put-group
                                       dl-put-ungroup dl-put-clip
                                       dl-put-unclip dl-put-owner]]
@@ -808,6 +808,74 @@
             (dl-put-unclip tape)))
       (return wrote))))
 
+;; Native glyph copies retain the original logical text, as Chrome prints
+;; sharp text shadows. The producer marks them as artifacts in tagged PDFs;
+;; foreground structure ownership is preserved. Decorations share offsets.
+(defn ^:pub ^I32 db-text-copies [^Cells src ^I32 dx ^I32 dy ^I32 color ^:mut ^Cells out]
+ (let [^:mut ^I32 at 0 ^:mut ^I32 wrote 0 ^Cells glyphs (new-cells) ^Cells path (new-cells) ^Cells actual (new-cells)]
+  (while (< at (cells-len src))
+   (let [^I32 op (dl-op src at)]
+    (if (or (== op (dl-glyphs)) (== op 29))
+     (do (cells-drop glyphs 0)
+      (let [^:mut ^I32 g 0]
+       (while (< g (dl-glyph-count src at))
+        (do (cells-push glyphs (dl-glyph-id src at g))
+            (cells-push glyphs (lu-add (dl-glyph-x src at g) dx))
+            (cells-push glyphs (lu-add (dl-glyph-y src at g) dy)) (set g (+ g 1)))))
+      (if (== op (dl-glyphs))
+       (dl-put-glyphs out (dl-glyph-font src at) (dl-glyph-size src at) (dl-glyph-space src at) color glyphs)
+       (do (cells-drop actual 0)
+        (let [^I32 afrom (dl-actual-at src at) ^I32 acount (dl-actual-count src at) ^:mut ^I32 ai 0]
+         (while (< ai acount) (do (cells-push actual (cells-at src (+ afrom ai))) (set ai (+ ai 1)))))
+        (dl-put-text-run out (dl-glyph-font src at) (dl-glyph-size src at) color glyphs actual)))
+      (set wrote (+ wrote 1))))
+    (if (or (== op (dl-fill)) (== op (dl-clip-push)))
+     (let [^:mut ^I32 first (dl-fill-path-at src at)]
+      (if (== op (dl-clip-push)) (set first (dl-clip-path-at src at)))
+      (cells-drop path 0)
+      (let [^:mut ^I32 i (+ first 1) ^:mut ^I32 ring 0 ^I32 rings (cells-at src first)]
+       (cells-push path rings)
+       (while (< ring rings)
+        (let [^I32 points (cells-at src i) ^:mut ^I32 j 0]
+         (cells-push path points) (set i (+ i 1))
+         (while (< j points)
+          (do (cells-push path (lu-add (cells-at src i) dx)) (cells-push path (lu-add (cells-at src (+ i 1)) dy))
+              (set i (+ i 2)) (set j (+ j 1))))
+         (set ring (+ ring 1)))))
+      (if (== op (dl-fill)) (dl-put-fill out (dl-fill-rule src at) 0 color path) (dl-put-clip out (dl-clip-rule src at) path))
+      (set wrote (+ wrote 1))))
+    (if (== op (dl-clip-pop)) (do (dl-put-unclip out) (set wrote (+ wrote 1))))
+    (set at (dl-next src at))))
+  (return wrote)))
+(defn ^I32 db-text-shadows [^Cells radii ^Cells texts ^Cells runs ^Cells windows ^I32 p ^I32 box ^I32 x ^I32 y ^:mut ^Cells quad ^:mut ^Cells tape]
+ (let [^I32 start (sv-start radii) ^:mut ^I32 at (sv-last radii box) ^Cells local (new-cells) ^Cells source (new-cells) ^:mut ^I32 i 0 ^:mut ^I32 wrote 0]
+  (while (< i (tx-stride)) (do (cells-push local (tx-cell texts box i 0)) (set i (+ i 1))))
+  (cells-set local 4 0) (cells-set local 5 -1)
+  (db-glyphs local runs windows p 0 x y quad source)
+  (if (== (cells-len source) 0) (return 0))
+  (while (>= at start)
+   (do (if (!= (cells-at radii at) box) (return wrote))
+    (if (== (cells-at radii (+ at 1)) 2)
+     (let [^I32 dx (cells-at radii (+ at 2)) ^I32 dy (cells-at radii (+ at 3)) ^I32 blur (cells-at radii (+ at 4)) ^I32 color (cells-at radii (+ at 6)) ^:mut ^I32 ink color]
+      (if (> blur 0) (do (set ink -1) (dl-put-blur tape blur color x y 0 0)))
+      (set wrote (+ wrote (db-text-copies source dx dy ink tape)))
+      (if (> blur 0) (do (dl-put-unblur tape) (set wrote (+ wrote 2))))))
+    (set at (- at 7)))) (return wrote)))
+
+(defn ^I32 db-transparent-foreground [^Cells texts ^Cells runs ^Cells windows ^I32 p ^I32 box ^I32 x ^I32 y ^:mut ^Cells quad ^:mut ^Cells tape]
+ (let [^Cells local (new-cells) ^Cells source (new-cells) ^:mut ^I32 i 0 ^:mut ^I32 at 0 ^:mut ^I32 written 2]
+  (while (< i (tx-stride)) (do (cells-push local (tx-cell texts box i 0)) (set i (+ i 1))))
+  (cells-set local 4 0) (cells-set local 5 -16777216)
+  (db-glyphs local runs windows p 0 x y quad source)
+  (if (== (cells-len source) 0) (return 0))
+  (dl-put-text-mode tape 3)
+  (while (< at (cells-len source))
+   (let [^I32 op (dl-op source at) ^I32 next (dl-next source at) ^:mut ^I32 emit 1 ^:mut ^I32 j at]
+    (if (== op (dl-fill)) (if (== (sv-alpha (dl-fill-colour source at)) 0) (set emit 0)))
+    (if (== emit 1) (do (while (< j next) (do (cells-push tape (cells-at source j)) (set j (+ j 1)))) (set written (+ written 1))))
+    (set at next)))
+  (dl-put-untext-mode tape) (return written)))
+
 (defn ^I32 db-byte [^I32 v]
   (comment "The low byte of a colour word, nought to 255 -- `rem` of a")
   (comment "negative word is negative, and every opaque word is negative.")
@@ -1117,10 +1185,11 @@
     (cells-at shape 8) (cells-at shape 9) (cells-at shape 10) (cells-at shape 11)) (return 0))
 (defn ^I32 db-shadows [^Cells radii ^Cells colours ^Cells borders ^I32 box ^I32 inset
                        ^I32 x ^I32 y ^I32 w ^I32 h ^:mut ^Cells path ^:mut ^Cells quad ^:mut ^Cells tape]
-  (let [^I32 start (sv-start radii) ^:mut ^I32 at (- (cells-len radii) 9) ^:mut ^I32 wrote 0]
+  (let [^I32 start (sv-start radii) ^:mut ^I32 at (sv-last radii box) ^:mut ^I32 wrote 0]
     (if (>= start (cells-len radii)) (return 0))
     (while (>= at start)
-      (do (if (and (== (cells-at radii at) box) (== (cells-at radii (+ at 1)) inset))
+      (do (if (!= (cells-at radii at) box) (return wrote))
+       (if (and (== (cells-at radii at) box) (== (cells-at radii (+ at 1)) inset))
         (let [^I32 dx (cells-at radii (+ at 2)) ^I32 dy (cells-at radii (+ at 3))
               ^I32 blur (cells-at radii (+ at 4)) ^I32 spread (cells-at radii (+ at 5))
               ^I32 color (cells-at radii (+ at 6)) ^Cells corners (new-cells) ^Cells shape (new-cells)
@@ -2121,9 +2190,15 @@
                                                      quad tape)]
                             (set wrote (+ wrote pic))
                             (if (== pic 0)
-                              (let [^I32 g (db-glyphs texts runs windows p
-                                                      box x y quad tape)]
-                                (set wrote (+ wrote g))))
+                              (do (if (and (< shadow-start (cells-len radii)) (== (sv-has radii box 2) 1))
+                                    (do (if (== tagged 1) (dl-put-owner tape -1))
+                                        (set wrote (+ wrote (db-text-shadows radii texts runs windows p box x y quad tape)))
+                                        (if (== tagged 1)
+                                          (if (== (rd-lw-repeated windows p) 1) (dl-put-owner tape -1) (dl-put-owner tape box)))
+                                        (if (== (tx-space texts box) (bg-none))
+                                          (set wrote (+ wrote (db-transparent-foreground texts runs windows p box x y quad tape))))))
+                                  (let [^I32 g (db-glyphs texts runs windows p box x y quad tape)]
+                                    (set wrote (+ wrote g)))))
                             (if (>= clip 0) (dl-put-unclip tape))
                             (if (== tagged 1) (dl-put-owner tape -1))))))
                     (if (== sliced 1) (do (dl-put-unclip tape) (set wrote (+ wrote 2))))

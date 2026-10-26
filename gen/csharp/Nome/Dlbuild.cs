@@ -745,6 +745,156 @@ public static class Dlbuild {
         }
         return wrote;
     }
+    public static int DbTextCopies(nome.Port.Cells src, int dx, int dy, int color, nome.Port.Cells @out) {
+        int at = 0;
+        int wrote = 0;
+        nome.Port.Cells glyphs = nome.Port.NewCells();
+        nome.Port.Cells path = nome.Port.NewCells();
+        nome.Port.Cells actual = nome.Port.NewCells();
+        while (at < nome.Port.CellsLen(src)) {
+            int op = Displaylist.DlOp(src, at);
+            if ((op == Displaylist.DlGlyphs()) || (op == 29)) {
+                nome.Port.CellsDrop(glyphs, 0);
+                int g = 0;
+                while (g < Displaylist.DlGlyphCount(src, at)) {
+                    nome.Port.CellsPush(glyphs, Displaylist.DlGlyphId(src, at, g));
+                    nome.Port.CellsPush(glyphs, Lu.LuAdd(Displaylist.DlGlyphX(src, at, g), dx));
+                    nome.Port.CellsPush(glyphs, Lu.LuAdd(Displaylist.DlGlyphY(src, at, g), dy));
+                    g += 1;
+                }
+                if (op == Displaylist.DlGlyphs()) {
+                    Displaylist.DlPutGlyphs(@out, Displaylist.DlGlyphFont(src, at), Displaylist.DlGlyphSize(src, at), Displaylist.DlGlyphSpace(src, at), color, glyphs);
+                } else {
+                    nome.Port.CellsDrop(actual, 0);
+                    int afrom = Displaylist.DlActualAt(src, at);
+                    int acount = Displaylist.DlActualCount(src, at);
+                    int ai = 0;
+                    while (ai < acount) {
+                        nome.Port.CellsPush(actual, nome.Port.CellsAt(src, afrom + ai));
+                        ai += 1;
+                    }
+                    Displaylist.DlPutTextRun(@out, Displaylist.DlGlyphFont(src, at), Displaylist.DlGlyphSize(src, at), color, glyphs, actual);
+                }
+                wrote += 1;
+            }
+            if ((op == Displaylist.DlFill()) || (op == Displaylist.DlClipPush())) {
+                int first = Displaylist.DlFillPathAt(src, at);
+                if (op == Displaylist.DlClipPush()) {
+                    first = Displaylist.DlClipPathAt(src, at);
+                }
+                nome.Port.CellsDrop(path, 0);
+                int i = first + 1;
+                int ring = 0;
+                int rings = nome.Port.CellsAt(src, first);
+                nome.Port.CellsPush(path, rings);
+                while (ring < rings) {
+                    int points = nome.Port.CellsAt(src, i);
+                    int j = 0;
+                    nome.Port.CellsPush(path, points);
+                    i += 1;
+                    while (j < points) {
+                        nome.Port.CellsPush(path, Lu.LuAdd(nome.Port.CellsAt(src, i), dx));
+                        nome.Port.CellsPush(path, Lu.LuAdd(nome.Port.CellsAt(src, i + 1), dy));
+                        i += 2;
+                        j += 1;
+                    }
+                    ring += 1;
+                }
+                if (op == Displaylist.DlFill()) {
+                    Displaylist.DlPutFill(@out, Displaylist.DlFillRule(src, at), 0, color, path);
+                } else {
+                    Displaylist.DlPutClip(@out, Displaylist.DlClipRule(src, at), path);
+                }
+                wrote += 1;
+            }
+            if (op == Displaylist.DlClipPop()) {
+                Displaylist.DlPutUnclip(@out);
+                wrote += 1;
+            }
+            at = Displaylist.DlNext(src, at);
+        }
+        return wrote;
+    }
+    internal static int DbTextShadows(nome.Port.Cells radii, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells windows, int p, int box, int x, int y, nome.Port.Cells quad, nome.Port.Cells tape) {
+        int start = Shadowvalue.SvStart(radii);
+        int at = Shadowvalue.SvLast(radii, box);
+        nome.Port.Cells local = nome.Port.NewCells();
+        nome.Port.Cells source = nome.Port.NewCells();
+        int i = 0;
+        int wrote = 0;
+        while (i < TxStride()) {
+            nome.Port.CellsPush(local, TxCell(texts, box, i, 0));
+            i += 1;
+        }
+        nome.Port.CellsSet(local, 4, 0);
+        nome.Port.CellsSet(local, 5, -1);
+        DbGlyphs(local, runs, windows, p, 0, x, y, quad, source);
+        if (nome.Port.CellsLen(source) == 0) {
+            return 0;
+        }
+        while (at >= start) {
+            if (nome.Port.CellsAt(radii, at) != box) {
+                return wrote;
+            }
+            if (nome.Port.CellsAt(radii, at + 1) == 2) {
+                int dx = nome.Port.CellsAt(radii, at + 2);
+                int dy = nome.Port.CellsAt(radii, at + 3);
+                int blur = nome.Port.CellsAt(radii, at + 4);
+                int color = nome.Port.CellsAt(radii, at + 6);
+                int ink = color;
+                if (blur > 0) {
+                    ink = -1;
+                    Displaylist.DlPutBlur(tape, blur, color, x, y, 0, 0);
+                }
+                wrote += DbTextCopies(source, dx, dy, ink, tape);
+                if (blur > 0) {
+                    Displaylist.DlPutUnblur(tape);
+                    wrote += 2;
+                }
+            }
+            at -= 7;
+        }
+        return wrote;
+    }
+    internal static int DbTransparentForeground(nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells windows, int p, int box, int x, int y, nome.Port.Cells quad, nome.Port.Cells tape) {
+        nome.Port.Cells local = nome.Port.NewCells();
+        nome.Port.Cells source = nome.Port.NewCells();
+        int i = 0;
+        int at = 0;
+        int written = 2;
+        while (i < TxStride()) {
+            nome.Port.CellsPush(local, TxCell(texts, box, i, 0));
+            i += 1;
+        }
+        nome.Port.CellsSet(local, 4, 0);
+        nome.Port.CellsSet(local, 5, -16777216);
+        DbGlyphs(local, runs, windows, p, 0, x, y, quad, source);
+        if (nome.Port.CellsLen(source) == 0) {
+            return 0;
+        }
+        Displaylist.DlPutTextMode(tape, 3);
+        while (at < nome.Port.CellsLen(source)) {
+            int op = Displaylist.DlOp(source, at);
+            int next = Displaylist.DlNext(source, at);
+            int emit = 1;
+            int j = at;
+            if (op == Displaylist.DlFill()) {
+                if (Shadowvalue.SvAlpha(Displaylist.DlFillColour(source, at)) == 0) {
+                    emit = 0;
+                }
+            }
+            if (emit == 1) {
+                while (j < next) {
+                    nome.Port.CellsPush(tape, nome.Port.CellsAt(source, j));
+                    j += 1;
+                }
+                written += 1;
+            }
+            at = next;
+        }
+        Displaylist.DlPutUntextMode(tape);
+        return written;
+    }
     internal static int DbByte(int v) {
         // The low byte of a colour word, nought to 255 -- `rem` of a
         // negative word is negative, and every opaque word is negative.
@@ -1095,12 +1245,15 @@ public static class Dlbuild {
     }
     internal static int DbShadows(nome.Port.Cells radii, nome.Port.Cells colours, nome.Port.Cells borders, int box, int inset, int x, int y, int w, int h, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
         int start = Shadowvalue.SvStart(radii);
-        int at = nome.Port.CellsLen(radii) - 9;
+        int at = Shadowvalue.SvLast(radii, box);
         int wrote = 0;
         if (start >= nome.Port.CellsLen(radii)) {
             return 0;
         }
         while (at >= start) {
+            if (nome.Port.CellsAt(radii, at) != box) {
+                return wrote;
+            }
             if ((nome.Port.CellsAt(radii, at) == box) && (nome.Port.CellsAt(radii, at + 1) == inset)) {
                 int dx = nome.Port.CellsAt(radii, at + 2);
                 int dy = nome.Port.CellsAt(radii, at + 3);
@@ -2388,6 +2541,22 @@ public static class Dlbuild {
                         int pic = DbPicture(images, colours, borders, radii, box, x, y, w, h, path, quad, tape);
                         wrote += pic;
                         if (pic == 0) {
+                            if ((shadowStart < nome.Port.CellsLen(radii)) && (Shadowvalue.SvHas(radii, box, 2) == 1)) {
+                                if (tagged == 1) {
+                                    Displaylist.DlPutOwner(tape, -1);
+                                }
+                                wrote += DbTextShadows(radii, texts, runs, windows, p, box, x, y, quad, tape);
+                                if (tagged == 1) {
+                                    if (Round.RdLwRepeated(windows, p) == 1) {
+                                        Displaylist.DlPutOwner(tape, -1);
+                                    } else {
+                                        Displaylist.DlPutOwner(tape, box);
+                                    }
+                                }
+                                if (TxSpace(texts, box) == BgNone()) {
+                                    wrote += DbTransparentForeground(texts, runs, windows, p, box, x, y, quad, tape);
+                                }
+                            }
                             int g = DbGlyphs(texts, runs, windows, p, box, x, y, quad, tape);
                             wrote += g;
                         }

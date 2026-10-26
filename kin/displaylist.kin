@@ -922,3 +922,12 @@
  (cells-push tape radius) (cells-push tape color) (cells-push tape x) (cells-push tape y) (cells-push tape w) (cells-push tape h) (return 0))
 (defn ^:pub ^I32 dl-put-unblur [^:mut ^Cells tape]
  (cells-push tape (dl-unblur)) (cells-push tape 0) (return 0))
+
+;; A text rendering mode scope uses the existing 25/26 contract. Mode 3
+;; retains native text/selection without painting its glyphs (PDF 9.3.6).
+(defn ^:pub ^I32 dl-put-text-mode [^:mut ^Cells tape ^I32 mode]
+ (cells-push tape 25) (cells-push tape 8) (cells-push tape mode)
+ (cells-push tape -16777216) (cells-push tape 0) (cells-push tape 0)
+ (cells-push tape 0) (cells-push tape 64) (cells-push tape 0) (cells-push tape 0) (return 0))
+(defn ^:pub ^I32 dl-put-untext-mode [^:mut ^Cells tape]
+ (cells-push tape 26) (cells-push tape 0) (return 0))

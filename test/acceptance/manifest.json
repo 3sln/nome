@@ -2333,6 +2333,64 @@
           "max_ink_diff": 0.15
         }
       ]
+    },
+    {
+      "id": "memo-text-shadows",
+      "title": "Night dispatch memo with sharp, multiple and blurred glyph shadows",
+      "category": "letter",
+      "features": [
+        "text-shadow"
+      ],
+      "required_text": [
+        "Night dispatch memo",
+        "Load checked and sealed",
+        "Authorized by Ana Reyes"
+      ],
+      "identity": true,
+      "nome_pages": 1,
+      "page_footer": false,
+      "regions": [
+        {
+          "page": 1,
+          "dpi": 288,
+          "x": 28,
+          "y": 28,
+          "width": 584,
+          "height": 64,
+          "max_mae": 0.012,
+          "max_ink_diff": 0.15
+        },
+        {
+          "page": 1,
+          "dpi": 288,
+          "x": 28,
+          "y": 124,
+          "width": 584,
+          "height": 84,
+          "max_mae": 0.012,
+          "max_ink_diff": 0.15
+        },
+        {
+          "page": 1,
+          "dpi": 288,
+          "x": 28,
+          "y": 236,
+          "width": 584,
+          "height": 84,
+          "max_mae": 0.012,
+          "max_ink_diff": 0.15
+        },
+        {
+          "page": 1,
+          "dpi": 288,
+          "x": 28,
+          "y": 348,
+          "width": 584,
+          "height": 84,
+          "max_mae": 0.012,
+          "max_ink_diff": 0.15
+        }
+      ]
     }
   ],
   "oracle_gaps": {

@@ -1,0 +1,125 @@
+(ns nome.textshadowtest
+ (:require [nome.lang :refer [I32 Blob Cells i64]]
+           [nome.test :refer [deftest assert-eq assert-that new-cells text-blob]]
+           [nome.port :refer [cells-at cells-len cells-push cells-drop blob-len]]
+           [nome.shadowvalue :refer [sv-text-read sv-last sv-has sv-magic sv-text-enabled]]
+           [nome.cssvalues :refer [ctx-fill]]
+           [nome.shadowraster :refer [sr-clip-point]]
+           [nome.usedtext :refer [us-box-shadow us-text-shadow]]
+           [nome.dlbuild :refer [db-text-copies]]
+           [nome.displaylist :refer [dl-put-text-mode dl-put-untext-mode dl-op dl-arg dl-next dl-put-text-run dl-glyph-font dl-glyph-size dl-glyph-colour dl-glyph-id dl-glyph-x dl-glyph-y dl-glyph-count dl-actual-at dl-actual-count]]
+           [kin.lang :refer [defn return let set while if do + - * quot < <= ==]]))
+(defn ^I32 read-text-shadow [^Blob t ^:mut ^Cells out]
+ (let [^Cells ctx (new-cells)]
+  (ctx-fill ctx 1280 1024 0 0 0 0 40960 33280 0)
+  (return (sv-text-read t 0 (blob-len t) 7 -65536 ctx out))))
+(deftest test-text-shadow-reuses-length-color-and-font-context
+ (let [^Cells out (new-cells)]
+  (assert-eq (read-text-shadow (text-blob "rgb(0, 0, 255) calc((1em + 2px) * 2) -3px 4px") out) 1 "nested component grammar")
+  (assert-eq (cells-len out) 7 "one record")
+  (assert-eq (cells-at out 1) 2 "text kind")
+  (assert-eq (cells-at out 2) 2816 "44px offset uses 20px em")
+  (assert-eq (cells-at out 3) -192 "negative offset")
+  (assert-eq (cells-at out 4) 256 "blur radius")
+  (assert-eq (cells-at out 5) 0 "no spread")
+  (assert-eq (cells-at out 6) -16776961 "blue")))
+(deftest test-text-shadow-grammar-refuses-box-only-components-atomically
+ (let [^Cells out (new-cells)]
+  (cells-push out 99)
+  (assert-eq (read-text-shadow (text-blob "1px 2px red, 1px 2px 0 3px blue") out) 0 "spread invalidates whole list")
+  (assert-eq (cells-len out) 1 "no partial list")
+  (assert-eq (read-text-shadow (text-blob "inset 1px 2px red") out) 0 "no inset")
+  (assert-eq (read-text-shadow (text-blob "1px 2px -1px red") out) 0 "nonnegative blur")
+  (assert-eq (cells-at out 0) 99 "prior caller data untouched")))
+(deftest test-shadow-record-lookup-obeys-upper-bound-and-absent-boxes
+ (let [^Cells data (new-cells) ^:mut ^I32 i 0]
+  (while (< i 4)
+   (let [^:mut ^I32 box 5 ^:mut ^I32 j 0]
+    (if (== i 0) (set box 3)) (if (== i 3) (set box 9))
+    (cells-push data box) (cells-push data 2)
+    (while (< j 5) (do (cells-push data 0) (set j (+ j 1))))
+    (set i (+ i 1))))
+  (cells-push data 0) (cells-push data (sv-magic))
+  (assert-eq (sv-last data 0) -7 "before first key")
+  (assert-eq (sv-last data 3) 0 "first")
+  (assert-eq (sv-last data 4) 0 "predecessor")
+  (assert-eq (sv-last data 5) 14 "last equal key")
+  (assert-eq (sv-last data 10) 21 "last predecessor")
+  (assert-eq (sv-has data 4 2) 0 "predecessor is not a match")
+  (assert-eq (sv-has data 5 2) 1 "duplicate box records remain visible")
+  (assert-eq (sv-has data 5 0) 0 "kind matters")))
+(defn ^I32 shadow-source [^:mut ^Cells out]
+ (let [^Cells glyphs (new-cells) ^Cells text (new-cells)]
+  (cells-push glyphs 36) (cells-push glyphs 1200) (cells-push glyphs 1300) (cells-push text 65)
+  (dl-put-text-run out 2 1280 -16777216 glyphs text)) (return 0))
+(deftest test-shadow-glyph-copy-preserves-native-font-source-and-logical-text
+ (let [^Cells src (new-cells) ^Cells out (new-cells)]
+  (shadow-source src)
+  (db-text-copies src -64 128 -65536 out)
+  (assert-eq (dl-glyph-font out 0) 2 "same native face")
+  (assert-eq (dl-glyph-size out 0) 1280 "same native size")
+  (assert-eq (dl-glyph-id out 0 0) 36 "same glyph")
+  (assert-eq (dl-glyph-colour out 0) -65536 "authored shadow color")
+  (assert-eq (dl-glyph-x out 0 0) 1136 "translated x")
+  (assert-eq (dl-glyph-y out 0 0) 1428 "translated y")
+  (assert-eq (dl-actual-count out 0) 1 "native glyph copy retains logical text")
+  (assert-eq (dl-actual-count src 0) 1 "original text retained")
+  (assert-eq (dl-glyph-x src 0 0) 1200 "source immutable")))
+(deftest test-shadow-copy-translations-compose-without-changing-glyph-identity
+ (let [^Cells src (new-cells) ^Cells a (new-cells) ^Cells b (new-cells) ^Cells direct (new-cells)]
+  (shadow-source src)
+  (db-text-copies src -64 128 -65536 a)
+  (db-text-copies a 320 -256 -16776961 b)
+  (db-text-copies src 256 -128 -16776961 direct)
+  (assert-eq (dl-glyph-x b 0 0) (dl-glyph-x direct 0 0) "translation group law x")
+  (assert-eq (dl-glyph-y b 0 0) (dl-glyph-y direct 0 0) "translation group law y")
+  (assert-eq (dl-glyph-id b 0 0) (dl-glyph-id src 0 0) "native identity invariant")
+  (assert-eq (dl-actual-count b 0) 1 "native source logical text survives composition")))
+
+(deftest test-text-shadow-activation-does-not-confuse-box-only-records
+ (let [^Cells rows (new-cells)]
+  (cells-push rows 0) (cells-push rows (us-box-shadow)) (cells-push rows 0) (cells-push rows 1) (cells-push rows 0)
+  (cells-push rows 0) (cells-push rows 1) (cells-push rows -1156001)
+  (assert-eq (sv-text-enabled rows) 0 "box shadow alone does not retain transparent text geometry")
+  (cells-drop rows 0)
+  (cells-push rows 0) (cells-push rows (us-text-shadow)) (cells-push rows 0) (cells-push rows 1) (cells-push rows 0)
+  (cells-push rows 0) (cells-push rows 1) (cells-push rows -1156001)
+  (assert-eq (sv-text-enabled rows) 1 "optional inherited text shadow activates geometry")))
+(deftest test-text-shadow-source-clip-plane-is-finite-and-monotone
+ (let [^:mut ^I32 value -300000000 ^:mut ^I32 previous -268435455]
+  (while (<= value 300000000)
+   (let [^I32 clipped (sr-clip-point (i64 value))]
+    (assert-that (<= previous clipped) "clamping preserves ordered clip edges")
+    (assert-that (<= -268435455 clipped) "finite lower plane")
+    (assert-that (<= clipped 268435455) "finite upper plane")
+    (set previous clipped) (set value (+ value 1000000)))))
+ (assert-eq (sr-clip-point (* (i64 1000000) (i64 1000000))) 268435455 "I64 positive clip never wraps")
+ (assert-eq (sr-clip-point (- (i64 0) (* (i64 1000000) (i64 1000000)))) -268435455 "I64 negative clip never wraps")
+ (assert-eq (sr-clip-point (i64 12345)) 12345 "finite interior coordinates are exact"))
+(deftest test-nonpainting-text-state-retains-native-glyphs-and-logical-source
+ (let [^Cells src (new-cells) ^Cells out (new-cells)]
+  (shadow-source src) (dl-put-text-mode out 3)
+  (db-text-copies src 0 0 -16777216 out) (dl-put-untext-mode out)
+  (assert-eq (dl-op out 0) 25 "existing text-state contract")
+  (assert-eq (dl-arg out 0 0) 3 "nonpainting mode")
+  (let [^I32 glyph (dl-next out 0)]
+   (assert-eq (dl-glyph-font out glyph) (dl-glyph-font src 0) "native face survives")
+   (assert-eq (dl-glyph-x out glyph 0) (dl-glyph-x src 0 0) "same geometry")
+   (assert-eq (dl-actual-count out glyph) 1 "logical source survives")
+   (let [^I32 ending (dl-next out glyph)]
+    (assert-eq (dl-op out ending) 26 "graphics state restored")))))
+
+(deftest test-shadow-copy-keeps-one-logical-cluster-with-several-native-glyphs
+ (let [^Cells src (new-cells) ^Cells out (new-cells) ^Cells glyphs (new-cells) ^Cells actual (new-cells)]
+  (cells-push glyphs 54) (cells-push glyphs 1000) (cells-push glyphs 2000)
+  (cells-push glyphs 54) (cells-push glyphs 3000) (cells-push glyphs 2000)
+  (cells-push actual 223)
+  (dl-put-text-run src 2 1280 -16777216 glyphs actual)
+  (db-text-copies src 128 -64 -65536 out)
+  (assert-eq (dl-glyph-count out 0) 2 "all expansion glyphs copied")
+  (assert-eq (dl-glyph-x out 0 0) 1128 "first native origin")
+  (assert-eq (dl-glyph-x out 0 1) 3128 "second native origin")
+  (assert-eq (dl-glyph-y out 0 1) 1936 "same translated baseline")
+  (assert-eq (dl-actual-count out 0) 1 "one original sharp-s cluster")
+  (let [^I32 from (dl-actual-at out 0)]
+   (assert-eq (cells-at out from) 223 "original logical character preserved"))))

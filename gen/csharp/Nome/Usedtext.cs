@@ -428,8 +428,11 @@ public static class Usedtext {
     public static int UsBoxShadow() {
         return 148;
     }
+    public static int UsTextShadow() {
+        return 149;
+    }
     public static int UtExtraCount() {
-        return 16;
+        return 17;
     }
     public static int UtExtraProp(int field) {
         if (field == 0) {
@@ -477,7 +480,10 @@ public static class Usedtext {
         if (field == 14) {
             return Props.PropTransformBox();
         }
-        return Props.PropBoxShadow();
+        if (field == 15) {
+            return Props.PropBoxShadow();
+        }
+        return Props.PropTextShadow();
     }
     public static int UtExtraField(int prop) {
         if (prop < Props.PropFontVariantPosition()) {
@@ -528,7 +534,7 @@ public static class Usedtext {
                 }
                 return -1;
             }
-        } else if (prop < Props.PropTransform()) {
+        } else if (prop < Props.PropTextShadow()) {
             if (prop < Props.PropOverflowWrap()) {
                 if (prop < Props.PropLineBreak()) {
                     if (prop == Props.PropFontVariantPosition()) {
@@ -552,18 +558,23 @@ public static class Usedtext {
                 }
                 return -1;
             }
-        } else if (prop < Props.PropTransformOrigin()) {
-            if (prop < Props.PropTransformBox()) {
+        } else if (prop < Props.PropTransformBox()) {
+            if (prop < Props.PropTransform()) {
+                if (prop == Props.PropTextShadow()) {
+                    return 16;
+                }
+                return -1;
+            } else {
                 if (prop == Props.PropTransform()) {
                     return 12;
                 }
                 return -1;
-            } else {
-                if (prop == Props.PropTransformBox()) {
-                    return 14;
-                }
-                return -1;
             }
+        } else if (prop < Props.PropTransformOrigin()) {
+            if (prop == Props.PropTransformBox()) {
+                return 14;
+            }
+            return -1;
         } else if (prop < Props.PropWordBreak()) {
             if (prop == Props.PropTransformOrigin()) {
                 return 13;

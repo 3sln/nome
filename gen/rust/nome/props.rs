@@ -1649,3 +1649,6 @@ pub fn prop_transform_box() -> i32 {
 pub fn prop_box_shadow() -> i32 {
     return 104;
 }
+pub fn prop_text_shadow() -> i32 {
+    return 457;
+}

@@ -2282,4 +2282,7 @@ public final class Props {
     public static int propBoxShadow() {
         return 104;
     }
+    public static int propTextShadow() {
+        return 457;
+    }
 }

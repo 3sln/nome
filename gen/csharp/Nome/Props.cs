@@ -1652,4 +1652,7 @@ public static class Props {
     public static int PropBoxShadow() {
         return 104;
     }
+    public static int PropTextShadow() {
+        return 457;
+    }
 }

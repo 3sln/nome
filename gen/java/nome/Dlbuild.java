@@ -745,6 +745,156 @@ public final class Dlbuild {
         }
         return wrote;
     }
+    public static int dbTextCopies(nome.Port.Cells src, int dx, int dy, int color, nome.Port.Cells out) {
+        int at = 0;
+        int wrote = 0;
+        nome.Port.Cells glyphs = nome.Port.newCells();
+        nome.Port.Cells path = nome.Port.newCells();
+        nome.Port.Cells actual = nome.Port.newCells();
+        while (at < nome.Port.cellsLen(src)) {
+            int op = Displaylist.dlOp(src, at);
+            if ((op == Displaylist.dlGlyphs()) || (op == 29)) {
+                nome.Port.cellsDrop(glyphs, 0);
+                int g = 0;
+                while (g < Displaylist.dlGlyphCount(src, at)) {
+                    nome.Port.cellsPush(glyphs, Displaylist.dlGlyphId(src, at, g));
+                    nome.Port.cellsPush(glyphs, Lu.luAdd(Displaylist.dlGlyphX(src, at, g), dx));
+                    nome.Port.cellsPush(glyphs, Lu.luAdd(Displaylist.dlGlyphY(src, at, g), dy));
+                    g += 1;
+                }
+                if (op == Displaylist.dlGlyphs()) {
+                    Displaylist.dlPutGlyphs(out, Displaylist.dlGlyphFont(src, at), Displaylist.dlGlyphSize(src, at), Displaylist.dlGlyphSpace(src, at), color, glyphs);
+                } else {
+                    nome.Port.cellsDrop(actual, 0);
+                    int afrom = Displaylist.dlActualAt(src, at);
+                    int acount = Displaylist.dlActualCount(src, at);
+                    int ai = 0;
+                    while (ai < acount) {
+                        nome.Port.cellsPush(actual, nome.Port.cellsAt(src, afrom + ai));
+                        ai += 1;
+                    }
+                    Displaylist.dlPutTextRun(out, Displaylist.dlGlyphFont(src, at), Displaylist.dlGlyphSize(src, at), color, glyphs, actual);
+                }
+                wrote += 1;
+            }
+            if ((op == Displaylist.dlFill()) || (op == Displaylist.dlClipPush())) {
+                int first = Displaylist.dlFillPathAt(src, at);
+                if (op == Displaylist.dlClipPush()) {
+                    first = Displaylist.dlClipPathAt(src, at);
+                }
+                nome.Port.cellsDrop(path, 0);
+                int i = first + 1;
+                int ring = 0;
+                int rings = nome.Port.cellsAt(src, first);
+                nome.Port.cellsPush(path, rings);
+                while (ring < rings) {
+                    int points = nome.Port.cellsAt(src, i);
+                    int j = 0;
+                    nome.Port.cellsPush(path, points);
+                    i += 1;
+                    while (j < points) {
+                        nome.Port.cellsPush(path, Lu.luAdd(nome.Port.cellsAt(src, i), dx));
+                        nome.Port.cellsPush(path, Lu.luAdd(nome.Port.cellsAt(src, i + 1), dy));
+                        i += 2;
+                        j += 1;
+                    }
+                    ring += 1;
+                }
+                if (op == Displaylist.dlFill()) {
+                    Displaylist.dlPutFill(out, Displaylist.dlFillRule(src, at), 0, color, path);
+                } else {
+                    Displaylist.dlPutClip(out, Displaylist.dlClipRule(src, at), path);
+                }
+                wrote += 1;
+            }
+            if (op == Displaylist.dlClipPop()) {
+                Displaylist.dlPutUnclip(out);
+                wrote += 1;
+            }
+            at = Displaylist.dlNext(src, at);
+        }
+        return wrote;
+    }
+    public static int dbTextShadows(nome.Port.Cells radii, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells windows, int p, int box, int x, int y, nome.Port.Cells quad, nome.Port.Cells tape) {
+        int start = Shadowvalue.svStart(radii);
+        int at = Shadowvalue.svLast(radii, box);
+        nome.Port.Cells local = nome.Port.newCells();
+        nome.Port.Cells source = nome.Port.newCells();
+        int i = 0;
+        int wrote = 0;
+        while (i < txStride()) {
+            nome.Port.cellsPush(local, txCell(texts, box, i, 0));
+            i += 1;
+        }
+        nome.Port.cellsSet(local, 4, 0);
+        nome.Port.cellsSet(local, 5, -1);
+        dbGlyphs(local, runs, windows, p, 0, x, y, quad, source);
+        if (nome.Port.cellsLen(source) == 0) {
+            return 0;
+        }
+        while (at >= start) {
+            if (nome.Port.cellsAt(radii, at) != box) {
+                return wrote;
+            }
+            if (nome.Port.cellsAt(radii, at + 1) == 2) {
+                int dx = nome.Port.cellsAt(radii, at + 2);
+                int dy = nome.Port.cellsAt(radii, at + 3);
+                int blur = nome.Port.cellsAt(radii, at + 4);
+                int color = nome.Port.cellsAt(radii, at + 6);
+                int ink = color;
+                if (blur > 0) {
+                    ink = -1;
+                    Displaylist.dlPutBlur(tape, blur, color, x, y, 0, 0);
+                }
+                wrote += dbTextCopies(source, dx, dy, ink, tape);
+                if (blur > 0) {
+                    Displaylist.dlPutUnblur(tape);
+                    wrote += 2;
+                }
+            }
+            at -= 7;
+        }
+        return wrote;
+    }
+    public static int dbTransparentForeground(nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells windows, int p, int box, int x, int y, nome.Port.Cells quad, nome.Port.Cells tape) {
+        nome.Port.Cells local = nome.Port.newCells();
+        nome.Port.Cells source = nome.Port.newCells();
+        int i = 0;
+        int at = 0;
+        int written = 2;
+        while (i < txStride()) {
+            nome.Port.cellsPush(local, txCell(texts, box, i, 0));
+            i += 1;
+        }
+        nome.Port.cellsSet(local, 4, 0);
+        nome.Port.cellsSet(local, 5, -16777216);
+        dbGlyphs(local, runs, windows, p, 0, x, y, quad, source);
+        if (nome.Port.cellsLen(source) == 0) {
+            return 0;
+        }
+        Displaylist.dlPutTextMode(tape, 3);
+        while (at < nome.Port.cellsLen(source)) {
+            int op = Displaylist.dlOp(source, at);
+            int next = Displaylist.dlNext(source, at);
+            int emit = 1;
+            int j = at;
+            if (op == Displaylist.dlFill()) {
+                if (Shadowvalue.svAlpha(Displaylist.dlFillColour(source, at)) == 0) {
+                    emit = 0;
+                }
+            }
+            if (emit == 1) {
+                while (j < next) {
+                    nome.Port.cellsPush(tape, nome.Port.cellsAt(source, j));
+                    j += 1;
+                }
+                written += 1;
+            }
+            at = next;
+        }
+        Displaylist.dlPutUntextMode(tape);
+        return written;
+    }
     public static int dbByte(int v) {
         // The low byte of a colour word, nought to 255 -- `rem` of a
         // negative word is negative, and every opaque word is negative.
@@ -1095,12 +1245,15 @@ public final class Dlbuild {
     }
     public static int dbShadows(nome.Port.Cells radii, nome.Port.Cells colours, nome.Port.Cells borders, int box, int inset, int x, int y, int w, int h, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
         int start = Shadowvalue.svStart(radii);
-        int at = nome.Port.cellsLen(radii) - 9;
+        int at = Shadowvalue.svLast(radii, box);
         int wrote = 0;
         if (start >= nome.Port.cellsLen(radii)) {
             return 0;
         }
         while (at >= start) {
+            if (nome.Port.cellsAt(radii, at) != box) {
+                return wrote;
+            }
             if ((nome.Port.cellsAt(radii, at) == box) && (nome.Port.cellsAt(radii, at + 1) == inset)) {
                 int dx = nome.Port.cellsAt(radii, at + 2);
                 int dy = nome.Port.cellsAt(radii, at + 3);
@@ -2388,6 +2541,22 @@ public final class Dlbuild {
                         int pic = dbPicture(images, colours, borders, radii, box, x, y, w, h, path, quad, tape);
                         wrote += pic;
                         if (pic == 0) {
+                            if ((shadowStart < nome.Port.cellsLen(radii)) && (Shadowvalue.svHas(radii, box, 2) == 1)) {
+                                if (tagged == 1) {
+                                    Displaylist.dlPutOwner(tape, -1);
+                                }
+                                wrote += dbTextShadows(radii, texts, runs, windows, p, box, x, y, quad, tape);
+                                if (tagged == 1) {
+                                    if (Round.rdLwRepeated(windows, p) == 1) {
+                                        Displaylist.dlPutOwner(tape, -1);
+                                    } else {
+                                        Displaylist.dlPutOwner(tape, box);
+                                    }
+                                }
+                                if (txSpace(texts, box) == bgNone()) {
+                                    wrote += dbTransparentForeground(texts, runs, windows, p, box, x, y, quad, tape);
+                                }
+                            }
                             int g = dbGlyphs(texts, runs, windows, p, box, x, y, quad, tape);
                             wrote += g;
                         }

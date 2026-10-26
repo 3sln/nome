@@ -5,10 +5,16 @@ package shadowraster
 
 import (
 	"nome/blur"
+	"nome/cff"
 	"nome/deflate"
 	"nome/displaylist"
+	"nome/glyphpath"
+	"nome/lu"
+	"nome/metrics"
+	"nome/outline"
 	"nome/port"
 	"nome/raster"
+	"nome/shadow"
 	"nome/shadowvalue"
 	"nome/surface"
 )
@@ -82,39 +88,280 @@ func srImage(pixels *port.Cells, color int32, w int32, h int32, data *port.Cells
 	return id
 }
 
-func SrSurface(tape *port.Cells, from int32, end int32, x int32, y int32, pitch int32, w int32, h int32, pixels *port.Cells) int32 {
+func SrClipPoint(value int64) int32 {
+	if value > int64(268435455) {
+		return 268435455
+	}
+	if value < int64(-268435455) {
+		return -268435455
+	}
+	return int32(value)
+}
+
+func srGlyphEdges(font []byte, gid int32, size int32, pitch int32, ox int32, oy int32, edges *port.Cells) int32 {
+	port.CellsDrop(edges, 0)
+	var upem int32 = metrics.UnitsPerEm(font)
+	var pts *port.Cells = port.NewCells()
+	var ends *port.Cells = port.NewCells()
+	var segs *port.Cells = port.NewCells()
+	var state *port.Cells = port.NewCells()
+	if upem <= 0 {
+		return 0
+	}
+	var status int32 = outline.OgOutline(font, gid, pts, ends, port.NewCells(), port.NewCells(), port.NewCells())
+	if status == 0 {
+		glyphpath.GyTruetype(pts, ends, upem*64, upem, 0, 0, edges)
+	} else {
+		if status != 1 {
+			return 0
+		}
+		if cff.CzOpen(font, state) != 0 {
+			return 0
+		}
+		if cff.CzGlyph(font, state, gid, segs, port.NewCells(), port.NewCells(), port.NewCells()) != 0 {
+			return 0
+		}
+		glyphpath.GyCff(segs, upem*64, upem, 0, 0, edges)
+	}
+	var i int32 = 0
+	var divisor int64 = int64(upem) * int64(pitch)
+	for i < port.CellsLen(edges) {
+		var ex int32 = port.CellsAt(edges, i)
+		var ey int32 = port.CellsAt(edges, i+1)
+		port.CellsSet(edges, i, ox+int32((int64(ex)*int64(size))/divisor))
+		port.CellsSet(edges, i+1, oy+int32((int64(ey)*int64(size))/divisor))
+		i += 2
+	}
+	return 0
+}
+
+func srEdges(tape *port.Cells, at int32, faces [][]byte, x int32, y int32, pitch int32, edges *port.Cells) int32 {
+	port.CellsDrop(edges, 0)
+	var op int32 = displaylist.DlOp(tape, at)
+	if (op == displaylist.DlFill()) || (op == displaylist.DlClipPush()) {
+		var first int32 = displaylist.DlFillPathAt(tape, at)
+		var count int32 = displaylist.DlFillPathLen(tape, at)
+		if op == displaylist.DlClipPush() {
+			first = displaylist.DlClipPathAt(tape, at)
+			count = displaylist.DlClipPathLen(tape, at)
+		}
+		displaylist.DlEdges(tape, first, count, edges)
+		var e int32 = 0
+		for e < port.CellsLen(edges) {
+			var ex int32 = port.CellsAt(edges, e)
+			var ey int32 = port.CellsAt(edges, e+1)
+			var fx int64 = ((int64(ex) - int64(x)) * int64(256)) / int64(pitch)
+			var fy int64 = ((int64(ey) - int64(y)) * int64(256)) / int64(pitch)
+			if op == displaylist.DlClipPush() {
+				port.CellsSet(edges, e, SrClipPoint(fx))
+				port.CellsSet(edges, e+1, SrClipPoint(fy))
+			} else {
+				port.CellsSet(edges, e, int32(fx))
+				port.CellsSet(edges, e+1, int32(fy))
+			}
+			e += 2
+		}
+		if op == displaylist.DlFill() {
+			return displaylist.DlFillRule(tape, at)
+		} else {
+			return displaylist.DlClipRule(tape, at)
+		}
+	}
+	if (op == displaylist.DlGlyphs()) || (op == 29) {
+		var face int32 = displaylist.DlGlyphFont(tape, at)
+		var one *port.Cells = port.NewCells()
+		var g int32 = 0
+		if (face < 0) || (face >= int32(len(faces))) {
+			return 0
+		}
+		for g < displaylist.DlGlyphCount(tape, at) {
+			var ox int32 = int32(((int64(displaylist.DlGlyphX(tape, at, g)) - int64(x)) * int64(256)) / int64(pitch))
+			var oy int32 = int32(((int64(displaylist.DlGlyphY(tape, at, g)) - int64(y)) * int64(256)) / int64(pitch))
+			var font []byte = (faces)[face]
+			var gid int32 = displaylist.DlGlyphId(tape, at, g)
+			var size int32 = displaylist.DlGlyphSize(tape, at)
+			srGlyphEdges(font, gid, size, pitch, ox, oy, one)
+			srCopy(one, 0, port.CellsLen(one), edges)
+			g += 1
+		}
+	}
+	return 0
+}
+
+func srFloor4(v int32) int32 {
+	if v < 0 {
+		return 0 - (((0 - v) + 3) / 4)
+	}
+	return v / 4
+}
+
+func srCeil4(v int32) int32 {
+	if v < 0 {
+		return 0 - ((0 - v) / 4)
+	}
+	return (v + 3) / 4
+}
+
+func SrInkBounds(tape *port.Cells, from int32, end int32, faces [][]byte, x int32, y int32, radius int32, bounds *port.Cells) int32 {
+	port.CellsDrop(bounds, 0)
+	var at int32 = from
+	var edges *port.Cells = port.NewCells()
+	var found int32 = 0
+	var left int32 = 0
+	var top int32 = 0
+	var right int32 = 0
+	var bottom int32 = 0
+	for at < end {
+		var op int32 = displaylist.DlOp(tape, at)
+		if (op == displaylist.DlFill()) || ((op == displaylist.DlGlyphs()) || (op == 29)) {
+			srEdges(tape, at, faces, x, y, 64, edges)
+			var e int32 = 0
+			for e < port.CellsLen(edges) {
+				var ex int32 = port.CellsAt(edges, e)
+				var ey int32 = port.CellsAt(edges, e+1)
+				if found == 0 {
+					left = ex
+					right = ex
+					top = ey
+					bottom = ey
+					found = 1
+				}
+				if ex < left {
+					left = ex
+				}
+				if ex > right {
+					right = ex
+				}
+				if ey < top {
+					top = ey
+				}
+				if ey > bottom {
+					bottom = ey
+				}
+				e += 2
+			}
+		}
+		at = displaylist.DlNext(tape, at)
+	}
+	if found == 0 {
+		return 0
+	}
+	var lx int32 = srFloor4(left)
+	var ty int32 = srFloor4(top)
+	shadow.ShBlurBounds(bounds, lu.LuAdd(x, lx), lu.LuAdd(y, ty), srCeil4(right)-lx, srCeil4(bottom)-ty, radius)
+	return 1
+}
+
+func SrSurface(tape *port.Cells, from int32, end int32, faces [][]byte, x int32, y int32, pitch int32, w int32, h int32, pixels *port.Cells) int32 {
 	surface.SuNew(pixels, w, h)
 	var at int32 = from
 	var edges *port.Cells = port.NewCells()
 	var row *port.Cells = port.NewCells()
 	var hits *port.Cells = port.NewCells()
+	var masks *port.Cells = port.NewCells()
+	var depth int32 = 0
 	for at < end {
-		if displaylist.DlOp(tape, at) == displaylist.DlFill() {
-			var first int32 = displaylist.DlFillPathAt(tape, at)
-			var count int32 = displaylist.DlFillPathLen(tape, at)
-			displaylist.DlEdges(tape, first, count, edges)
-			var e int32 = 0
-			for e < port.CellsLen(edges) {
-				var ex int32 = port.CellsAt(edges, e)
-				var ey int32 = port.CellsAt(edges, e+1)
-				port.CellsSet(edges, e, int32(((int64(ex)-int64(x))*int64(256))/int64(pitch)))
-				port.CellsSet(edges, e+1, int32(((int64(ey)-int64(y))*int64(256))/int64(pitch)))
-				e += 2
+		var op int32 = displaylist.DlOp(tape, at)
+		if op == displaylist.DlClipPop() {
+			if depth > 0 {
+				depth -= 1
+				port.CellsDrop(masks, (depth*w)*h)
 			}
+		}
+		if (op == displaylist.DlClipPush()) || ((op == displaylist.DlFill()) || ((op == displaylist.DlGlyphs()) || (op == 29))) {
+			var rule int32 = srEdges(tape, at, faces, x, y, pitch, edges)
 			var py int32 = 0
-			for py < h {
-				raster.RaRow(edges, displaylist.DlFillRule(tape, at), py, 0, w, row, hits)
-				var px int32 = 0
-				for px < w {
-					surface.SuOver(pixels, px, py, 255, 255, 255, port.CellsAt(row, px))
+			var lo int32 = 0
+			var hi int32 = w
+			var stop int32 = h
+			if (op == displaylist.DlGlyphs()) || (op == 29) {
+				lo = w
+				hi = 0
+				py = h
+				stop = 0
+				var e int32 = 0
+				for e < port.CellsLen(edges) {
+					var ex int32 = port.CellsAt(edges, e) / 256
+					var ey int32 = port.CellsAt(edges, e+1) / 256
+					if ex < lo {
+						lo = ex
+					}
+					if ex >= hi {
+						hi = ex + 1
+					}
+					if ey < py {
+						py = ey
+					}
+					if ey >= stop {
+						stop = ey + 1
+					}
+					e += 2
+				}
+				if lo < 0 {
+					lo = 0
+				}
+				if hi > w {
+					hi = w
+				}
+				if py < 0 {
+					py = 0
+				}
+				if stop > h {
+					stop = h
+				}
+			}
+			for (py < stop) && (lo < hi) {
+				raster.RaRow(edges, rule, py, lo, hi-lo, row, hits)
+				var px int32 = lo
+				for px < hi {
+					var alpha int32 = port.CellsAt(row, px-lo)
+					if depth > 0 {
+						alpha = ((alpha * port.CellsAt(masks, ((depth-1)*(w*h))+((py*w)+px))) + 127) / 255
+					}
+					if op == displaylist.DlClipPush() {
+						port.CellsPush(masks, alpha)
+					} else {
+						surface.SuOver(pixels, px, py, 255, 255, 255, alpha)
+					}
 					px += 1
 				}
 				py += 1
+			}
+			if op == displaylist.DlClipPush() {
+				depth += 1
 			}
 		}
 		at = displaylist.DlNext(tape, at)
 	}
 	return 0
+}
+
+func srNativeText(tape *port.Cells, from int32, end int32, out *port.Cells) int32 {
+	var at int32 = from
+	var found int32 = 0
+	for at < end {
+		if (displaylist.DlOp(tape, at) == displaylist.DlGlyphs()) || (displaylist.DlOp(tape, at) == 29) {
+			if displaylist.DlGlyphCount(tape, at) > 0 {
+				found = 1
+			}
+		}
+		at = displaylist.DlNext(tape, at)
+	}
+	if found == 0 {
+		return 0
+	}
+	displaylist.DlPutTextMode(out, 3)
+	at = from
+	for at < end {
+		var op int32 = displaylist.DlOp(tape, at)
+		var next int32 = displaylist.DlNext(tape, at)
+		if ((op == displaylist.DlGlyphs()) || (op == 29)) || ((op == displaylist.DlClipPush()) || (op == displaylist.DlClipPop())) {
+			srCopy(tape, at, next, out)
+		}
+		at = next
+	}
+	displaylist.DlPutUntextMode(out)
+	return 1
 }
 
 func SrExpand(tape *port.Cells, faces [][]byte, data *port.Cells, rows *port.Cells) int32 {
@@ -143,9 +390,6 @@ func SrExpand(tape *port.Cells, faces [][]byte, data *port.Cells, rows *port.Cel
 			var y int32 = displaylist.DlArg(tape, at, 3)
 			var bw int32 = displaylist.DlArg(tape, at, 4)
 			var bh int32 = displaylist.DlArg(tape, at, 5)
-			var pitch int32 = SrPitch(bw, bh)
-			var w int32 = (bw + (pitch - 1)) / pitch
-			var h int32 = (bh + (pitch - 1)) / pitch
 			var from int32 = displaylist.DlNext(tape, at)
 			var end int32 = from
 			var src *port.Cells = port.NewCells()
@@ -153,12 +397,27 @@ func SrExpand(tape *port.Cells, faces [][]byte, data *port.Cells, rows *port.Cel
 			for (end < port.CellsLen(tape)) && (displaylist.DlOp(tape, end) != displaylist.DlUnblur()) {
 				end = displaylist.DlNext(tape, end)
 			}
-			SrSurface(tape, from, end, x, y, pitch, w, h, src)
-			blur.BuBlur(dst, src, port.NewCells(), int32((int64(radius)*int64(32))/int64(pitch)))
-			var image int32 = srImage(dst, color, w, h, data, rows)
-			displaylist.DlPutOwner(out, -1)
-			displaylist.DlPutImage(out, image, x, y, w*pitch, h*pitch)
-			displaylist.DlPutOwner(out, owner)
+			if (bw == 0) || (bh == 0) {
+				var bounds *port.Cells = port.NewCells()
+				if SrInkBounds(tape, from, end, faces, x, y, radius, bounds) == 1 {
+					x = port.CellsAt(bounds, 0)
+					y = port.CellsAt(bounds, 1)
+					bw = port.CellsAt(bounds, 2)
+					bh = port.CellsAt(bounds, 3)
+				}
+			}
+			if (bw > 0) && (bh > 0) {
+				var pitch int32 = SrPitch(bw, bh)
+				var w int32 = (bw + (pitch - 1)) / pitch
+				var h int32 = (bh + (pitch - 1)) / pitch
+				SrSurface(tape, from, end, faces, x, y, pitch, w, h, src)
+				blur.BuBlur(dst, src, port.NewCells(), int32((int64(radius)*int64(32))/int64(pitch)))
+				var image int32 = srImage(dst, color, w, h, data, rows)
+				displaylist.DlPutOwner(out, -1)
+				displaylist.DlPutImage(out, image, x, y, w*pitch, h*pitch)
+				srNativeText(tape, from, end, out)
+				displaylist.DlPutOwner(out, owner)
+			}
 			at = end
 			if at < port.CellsLen(tape) {
 				at = displaylist.DlNext(tape, at)

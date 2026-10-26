@@ -11789,6 +11789,85 @@ func main() {
       }
     }
 
+    // D1175: Text Decoration3 4/5.1. Shadow copies retain original glyph ids;
+    // independent unshadowed origins let CSS px*64 predict their displacement.
+    {
+      cfg:=nomeapi.NewConfig();cfg.BaseURL="https://textshadows.test/";cfg.Resolver("https",func(u string)resources.Outcome{return resources.Outcome{Kind:resources.Found,Bytes:realFont}});eng:=nomeapi.New(cfg)
+      tapeOf:=func(css,html,override string)*port.Cells{
+        d:=eng.Expand(`<style>@font-face{font-family:A;src:url(a.ttf)}body{margin:0}p{margin:0;font:20px/24px A;`+css+`}`+override+`</style><p>`+html+`</p>`);d.Resolve(eng)
+        pr:=eng.Project(d,nomeapi.Medium{Inline:300*64,FirstRoom:200*64,NextRoom:200*64});t:=port.NewCells();pr.DisplayList(eng,d,0,t);return t
+      }
+      trace:=func(css,html string)string{
+        base:=tapeOf(css,html,`*{text-shadow:none!important;color:black!important}`);orig:=map[int32][2]int32{}
+        type key struct{font,size,gid,x,y,color int32};remaining:=map[key]int{}
+        glyphKey:=func(t *port.Cells,at,g int32)key{return key{displaylist.DlGlyphFont(t,at),displaylist.DlGlyphSize(t,at),displaylist.DlGlyphId(t,at,g),displaylist.DlGlyphX(t,at,g),displaylist.DlGlyphY(t,at,g),displaylist.DlGlyphColour(t,at)}}
+        for at:=int32(0);at<port.CellsLen(base);at=displaylist.DlNext(base,at){op:=displaylist.DlOp(base,at);if op!=displaylist.DlGlyphs()&&op!=29{continue};for i:=int32(0);i<displaylist.DlGlyphCount(base,at);i++{gid:=displaylist.DlGlyphId(base,at,i);orig[gid]=[2]int32{displaylist.DlGlyphX(base,at,i),displaylist.DlGlyphY(base,at,i)}}}
+        main:=tapeOf(css,html,`*{text-shadow:none!important}`)
+        for at:=int32(0);at<port.CellsLen(main);at=displaylist.DlNext(main,at){op:=displaylist.DlOp(main,at);if op!=displaylist.DlGlyphs()&&op!=29{continue};for g:=int32(0);g<displaylist.DlGlyphCount(main,at);g++{remaining[glyphKey(main,at,g)]++}}
+        t:=tapeOf(css,html,"");type event struct{glyph bool;k key;token string};events:=[]event{};depth:=0;invisible:=false
+        for at:=int32(0);at<port.CellsLen(t);at=displaylist.DlNext(t,at){op:=displaylist.DlOp(t,at)
+          if op==25&&displaylist.DlArg(t,at,0)==3{invisible=true;continue};if op==26{invisible=false;continue}
+          if op==37{events=append(events,event{token:fmt.Sprintf("blur:%d",displaylist.DlArg(t,at,0))});depth++;continue};if op==38{depth--;continue};if depth>0||invisible||(op!=displaylist.DlGlyphs()&&op!=29){continue}
+          for g:=int32(0);g<displaylist.DlGlyphCount(t,at);g++{events=append(events,event{glyph:true,k:glyphKey(t,at,g)})}
+        }
+        keep:=make([]bool,len(events));for i:=len(events)-1;i>=0;i--{e:=events[i];if e.glyph&&remaining[e.k]>0{remaining[e.k]--;continue};keep[i]=true}
+        parts:=[]string{};for i,e:=range events{if !keep[i]{continue};if !e.glyph{parts=append(parts,e.token);continue};o,ok:=orig[e.k.gid];if !ok{parts=append(parts,"unknown glyph");continue};parts=append(parts,fmt.Sprintf("%d:%d,%d",e.k.color,e.k.x-o[0],e.k.y-o[1]))};return strings.Join(parts," | ")
+      }
+      for _,r:=range []struct{name,css,html,want string}{
+        {"none control","text-shadow:none","AB",""},
+        {"positive offsets","text-shadow:10px 5px red","AB","-65536:640,320 | -65536:640,320"},
+        {"negative offsets","text-shadow:-10px -5px red","AB","-65536:-640,-320 | -65536:-640,-320"},
+        {"zero still copies glyphs","text-shadow:0 0 red","AB","-65536:0,0 | -65536:0,0"},
+        {"color first","text-shadow:red 10px 5px","AB","-65536:640,320 | -65536:640,320"},
+        {"current color","color:red;text-shadow:10px 5px","AB","-65536:640,320 | -65536:640,320"},
+        {"explicit current color","color:blue;text-shadow:currentColor 10px 5px","AB","-16776961:640,320 | -16776961:640,320"},
+        {"first shadow paints last","text-shadow:10px 5px red,-10px -5px blue","AB","-16776961:-640,-320 | -16776961:-640,-320 | -65536:640,320 | -65536:640,320"},
+        {"relative math","text-shadow:calc((1em + 2px) * 2) -3px red","AB","-65536:2816,-192 | -65536:2816,-192"},
+        {"color preserves em context","text-shadow:red 1em 0","AB","-65536:1280,0 | -65536:1280,0"},
+        {"inherited offsets","text-shadow:10px 5px red","<span>AB</span>","-65536:640,320 | -65536:640,320"},
+        {"inherited lengths use declaring font","text-shadow:1em 0 red","<span style='font-size:10px'>AB</span>","-65536:1280,0 | -65536:1280,0"},
+        {"child can reset inherited list","text-shadow:10px 5px red","<span style='text-shadow:none'>AB</span>",""},
+        {"explicit shadow survives transparent text","color:transparent;text-shadow:10px 5px red","AB","-65536:640,320 | -65536:640,320"},
+        {"transparent shadow control","text-shadow:10px 5px transparent","AB",""},
+        {"hidden control","visibility:hidden;text-shadow:10px 5px red","AB",""},
+        {"negative blur invalid","text-shadow:10px 5px -2px red","AB",""},
+        {"spread not in grammar","text-shadow:10px 5px 0 3px red","AB",""},
+        {"inset not in grammar","text-shadow:inset 10px 5px red","AB",""},
+        {"blur uses shared scope","text-shadow:10px 5px 6px red","AB","blur:384"},
+        {"multiple blurred shadows","text-shadow:10px 5px 6px red,-10px -5px 4px blue","AB","blur:256 | blur:384"},
+      }{check("CSS text shadows: "+r.name,trace(r.css,r.html),r.want)}
+      for _,r:=range []struct{name,css string;images,masks int}{
+        {"sharp shadows remain native text","text-shadow:8px 6px red",0,0},
+        {"blur leaves main text native","text-shadow:8px 6px 8px red",2,1},
+      }{
+        pdf:=eng.Render(`<style>@font-face{font-family:A;src:url(a.ttf)}body{margin:0;font:20px A;`+r.css+`}</style>AB`,nomeapi.Medium{Inline:15360,FirstRoom:12800,NextRoom:12800})
+        check("CSS text shadows: "+r.name,fmt.Sprint(len(imagesOf(pdf)),bytes.Count(pdf,[]byte("/SMask"))),fmt.Sprint(r.images,r.masks))
+      }
+      // A nonempty finite glyph blurred by a positive Gaussian has positive,
+      // partial coverage. The actual encoded planes are inflated independently.
+      for _,f:=range []struct{name string;data []byte}{{"TrueType",realFont},{"CFF",cffFace}}{
+        fc:=nomeapi.NewConfig();fc.BaseURL="https://textshadows-font.test/";fontBytes:=f.data;fc.Resolver("https",func(u string)resources.Outcome{return resources.Outcome{Kind:resources.Found,Bytes:fontBytes}});fe:=nomeapi.New(fc)
+        pdf:=fe.Render(`<style>@font-face{font-family:A;src:url(a.font)}body{margin:0;font:20px A;text-shadow:8px 6px 8px red}</style>AB`,nomeapi.Medium{Inline:15360,FirstRoom:12800,NextRoom:12800});maxAlpha:=byte(0)
+        for _,im:=range imagesOf(pdf){if strings.Contains(im.dict,"/DeviceGray"){for _,v:=range im.plain{if v>maxAlpha{maxAlpha=v}}}}
+        check("CSS text shadows: "+f.name+" encoded blur retains glyph ink",fmt.Sprint(maxAlpha>0,maxAlpha<255,bytes.Contains(pdf,[]byte("/ToUnicode"))),"true true true")
+      }
+      for _,margin:=range []int{0,100}{
+        pdf:=eng.Render(fmt.Sprintf(`<style>@font-face{font-family:A;src:url(a.ttf)}body{margin:0}p{margin:%dpx 0 0;width:48px;height:24px;font:20px/24px A;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 0 4px red}</style><p>ABABAB</p>`,margin),nomeapi.Medium{Inline:300*64,FirstRoom:240*64,NextRoom:240*64});maxAlpha:=byte(0)
+        for _,im:=range imagesOf(pdf){if strings.Contains(im.dict,"/DeviceGray"){for _,v:=range im.plain{if v>maxAlpha{maxAlpha=v}}}}
+        check(fmt.Sprintf("CSS text shadows: ellipsis mask retains ink at margin %d",margin),fmt.Sprint(maxAlpha>0),"true")
+      }
+      {
+        t:=tapeOf("color:transparent;text-shadow:8px 6px 8px red","AB","");native:=int32(0);depth:=0
+        for at:=int32(0);at<port.CellsLen(t);at=displaylist.DlNext(t,at){op:=displaylist.DlOp(t,at);if op==37{depth++};if op==38{depth--};if depth==0&&(op==displaylist.DlGlyphs()||op==29){native+=displaylist.DlGlyphCount(t,at)}}
+        check("CSS text shadows: transparent foreground retains native logical glyphs",fmt.Sprint(native),"2")
+      }
+      for _,color:=range []string{"black","transparent"}{
+        pdf:=eng.Render(`<style>@font-face{font-family:A;src:url(a.ttf)}body{margin:0;font:20px A;color:`+color+`;text-shadow:60px 6px 8px red}</style>AB`,nomeapi.Medium{Inline:300*64,FirstRoom:200*64,NextRoom:200*64})
+        packets:=regexp.MustCompile(`(?m)^BT\n/F[0-9]+ `).FindAll(inflated(pdf),-1)
+        check("CSS text shadows: blurred copies retain native text packets "+color,fmt.Sprint(len(packets)),"2")
+      }
+    }
+
 	total := pass + fail
 	fmt.Printf("  engine: %d of %d (%.1f%%)\n", pass, total,
 		100*float64(pass)/float64(total))

@@ -1,0 +1,50 @@
+[
+  {
+    "name": "lose-glyph-x-offset",
+    "path": "kin/dlbuild.kin",
+    "source_sha256": "da1cb93209abb2e9649cac552627a12dddf81f612e9cb9c59df1cd76878af645",
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "log": "mutant-lose-glyph-x-offset.txt.gz"
+  },
+  {
+    "name": "erase-truetype-silhouette",
+    "path": "kin/shadowraster.kin",
+    "source_sha256": "54c42c1e85b55f99861f8e6e77c28cb4f3aaa35aba4dd3e6c66e6dc399221b96",
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "log": "mutant-erase-truetype-silhouette.txt.gz"
+  },
+  {
+    "name": "drop-native-blur-copies",
+    "path": "kin/shadowraster.kin",
+    "source_sha256": "54c42c1e85b55f99861f8e6e77c28cb4f3aaa35aba4dd3e6c66e6dc399221b96",
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "log": "mutant-drop-native-blur-copies.txt.gz"
+  },
+  {
+    "name": "wrap-source-clip-y",
+    "path": "kin/shadowraster.kin",
+    "source_sha256": "54c42c1e85b55f99861f8e6e77c28cb4f3aaa35aba4dd3e6c66e6dc399221b96",
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "log": "mutant-wrap-source-clip-y.txt.gz"
+  },
+  {
+    "name": "drop-transparent-original",
+    "path": "kin/dlbuild.kin",
+    "source_sha256": "da1cb93209abb2e9649cac552627a12dddf81f612e9cb9c59df1cd76878af645",
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "log": "mutant-drop-transparent-original.txt.gz"
+  },
+  {
+    "name": "inherit-own-font-instead-of-writer",
+    "path": "kin/shadowvalue.kin",
+    "source_sha256": "17838bf9f2b72ef37ff94f64f92fa30aeba3170a51b6757eb40d7d8fa9c06640",
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "log": "mutant-inherit-own-font-instead-of-writer.txt.gz"
+  }
+]

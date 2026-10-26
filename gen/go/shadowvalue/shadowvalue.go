@@ -108,7 +108,7 @@ func SvAlpha(color int32) int32 {
 	return a
 }
 
-func svItem(t []byte, toks *port.Cells, from int32, to int32, box int32, current int32, context *port.Cells, out *port.Cells) int32 {
+func svItem(t []byte, toks *port.Cells, from int32, to int32, box int32, current int32, context *port.Cells, mode int32, out *port.Cells) int32 {
 	var lengths *port.Cells = port.NewCells()
 	var col *port.Cells = port.NewCells()
 	var prog *port.Cells = port.NewCells()
@@ -116,7 +116,7 @@ func svItem(t []byte, toks *port.Cells, from int32, to int32, box int32, current
 	var stack *port.Cells = port.NewCells()
 	var ctx *port.Cells = port.NewCells()
 	var p int32 = from
-	var kind int32 = 0
+	var kind int32 = mode
 	var color int32 = current
 	var ci int32 = 0
 	for ci < port.CellsLen(context) {
@@ -148,6 +148,9 @@ func svItem(t []byte, toks *port.Cells, from int32, to int32, box int32, current
 			var a int32 = port.CellsAt(toks, begin+1)
 			var z int32 = a + port.CellsAt(toks, begin+2)
 			if svInsetWord(t, a, z) == 1 {
+				if mode == 2 {
+					return 0
+				}
 				kind = 1
 			} else {
 				var sort int32 = cssvalues.AbsLength(prog, ops, stack, ctx, t, toks, begin, end)
@@ -167,6 +170,9 @@ func svItem(t []byte, toks *port.Cells, from int32, to int32, box int32, current
 		}
 	}
 	if (port.CellsLen(lengths) < 2) || (port.CellsLen(lengths) > 4) {
+		return 0
+	}
+	if (mode == 2) && (port.CellsLen(lengths) > 3) {
 		return 0
 	}
 	var blur int32 = 0
@@ -193,7 +199,7 @@ func svItem(t []byte, toks *port.Cells, from int32, to int32, box int32, current
 	return 1
 }
 
-func SvRead(t []byte, from int32, to int32, box int32, current int32, ctx *port.Cells, out *port.Cells) int32 {
+func svReadMode(t []byte, from int32, to int32, box int32, current int32, ctx *port.Cells, mode int32, out *port.Cells) int32 {
 	if from >= to {
 		return 0
 	}
@@ -205,7 +211,7 @@ func SvRead(t []byte, from int32, to int32, box int32, current int32, ctx *port.
 	csstokens.CssTokenizeRange(toks, t, from, to)
 	for p <= port.CellsLen(toks) {
 		if (p == port.CellsLen(toks)) || ((depth == 0) && (port.CellsAt(toks, p) == csstokens.CtComma())) {
-			if svItem(t, toks, start, p, box, current, ctx, out) == 0 {
+			if svItem(t, toks, start, p, box, current, ctx, mode, out) == 0 {
 				port.CellsDrop(out, keep)
 				return 0
 			}
@@ -224,13 +230,70 @@ func SvRead(t []byte, from int32, to int32, box int32, current int32, ctx *port.
 	return 1
 }
 
+func SvRead(t []byte, from int32, to int32, box int32, current int32, ctx *port.Cells, out *port.Cells) int32 {
+	return svReadMode(t, from, to, box, current, ctx, 0, out)
+}
+
+func SvTextRead(t []byte, from int32, to int32, box int32, current int32, ctx *port.Cells, out *port.Cells) int32 {
+	return svReadMode(t, from, to, box, current, ctx, 2, out)
+}
+
+func SvLast(data *port.Cells, box int32) int32 {
+	var start int32 = SvStart(data)
+	var lo int32 = 0
+	var hi int32 = 0
+	if start < port.CellsLen(data) {
+		hi = ((port.CellsLen(data) - start) - 2) / 7
+	}
+	for lo < hi {
+		var mid int32 = lo + ((hi - lo) / 2)
+		if port.CellsAt(data, start+(mid*7)) <= box {
+			lo = mid + 1
+		} else {
+			hi = mid
+		}
+	}
+	return start + ((lo - 1) * 7)
+}
+
+func SvHas(data *port.Cells, box int32, kind int32) int32 {
+	var start int32 = SvStart(data)
+	var at int32 = SvLast(data, box)
+	for at >= start {
+		if port.CellsAt(data, at) != box {
+			return 0
+		}
+		if port.CellsAt(data, at+1) == kind {
+			return 1
+		}
+		at -= 7
+	}
+	return 0
+}
+
+func SvTextEnabled(rows *port.Cells) int32 {
+	var n int32 = port.CellsLen(rows)
+	if n >= 3 {
+		if port.CellsAt(rows, n-1) == -1156001 {
+			var at int32 = port.CellsAt(rows, n-3)
+			for at < (n - 3) {
+				if port.CellsAt(rows, at+1) == usedtext.UsTextShadow() {
+					return 1
+				}
+				at += 5
+			}
+		}
+	}
+	return 0
+}
+
 func SvEnabled(rows *port.Cells) int32 {
 	var n int32 = port.CellsLen(rows)
 	if n >= 3 {
 		if port.CellsAt(rows, n-1) == -1156001 {
 			var at int32 = port.CellsAt(rows, n-3)
 			for at < (n - 3) {
-				if port.CellsAt(rows, at+1) == usedtext.UsBoxShadow() {
+				if (port.CellsAt(rows, at+1) == usedtext.UsBoxShadow()) || (port.CellsAt(rows, at+1) == usedtext.UsTextShadow()) {
 					return 1
 				}
 				at += 5
@@ -247,18 +310,25 @@ func SvBuild(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, s
 	var col *port.Cells = port.NewCells()
 	for b < boxtree.BxCount(boxes) {
 		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
+		var slot int32 = usedtext.UsBoxShadow()
+		var kind int32 = 0
 		if (el >= 0) && (port.CellsAt(hidden, b) == 0) {
-			if dom.NodeAt(nodes, el, dom.NfKind()) != dom.NkText() {
-				var from int32 = usedtext.UtFrom(t, rows, el, usedtext.UsBoxShadow())
-				var to int32 = usedtext.UtTo(t, rows, el, usedtext.UsBoxShadow())
+			if dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkText() {
+				el = dom.NodeAt(nodes, el, dom.NfParent())
+				slot = usedtext.UsTextShadow()
+				kind = 2
+			}
+			if el >= 0 {
+				var from int32 = usedtext.UtFrom(t, rows, el, slot)
+				var to int32 = usedtext.UtTo(t, rows, el, slot)
 				if from < to {
-					var writer int32 = usedtext.UtWriter(rows, el, usedtext.UsBoxShadow())
+					var writer int32 = usedtext.UtWriter(rows, el, slot)
 					var current int32 = -16777216
 					if usedtext.UtColourWord(t, rows, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), ctx, col, el, usedtext.UsColor()) == cssvalues.CkRgba() {
 						current = SvPack(col)
 					}
 					cssvalues.CtxFill(ctx, usedlen.UlFontSize(sizes, writer, root), root, 0, 0, 0, 0, vw, vh, 0)
-					SvRead(t, from, to, b, current, ctx, out)
+					svReadMode(t, from, to, b, current, ctx, kind, out)
 				}
 			}
 		}

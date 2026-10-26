@@ -765,6 +765,156 @@ pub(crate) fn db_glyphs(texts: &mut crate::port::Cells, runs: &mut crate::port::
     }
     return wrote;
 }
+pub fn db_text_copies(src: &mut crate::port::Cells, dx: i32, dy: i32, color: i32, mut out: &mut crate::port::Cells) -> i32 {
+    let mut at: i32 = 0;
+    let mut wrote: i32 = 0;
+    let glyphs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let path: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let actual: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    while at < crate::port::cells_len(src) {
+        let op: i32 = dl_op(src, at);
+        if (op == dl_glyphs()) || (op == 29) {
+            crate::port::cells_drop(glyphs, 0);
+            let mut g: i32 = 0;
+            while g < dl_glyph_count(src, at) {
+                crate::port::cells_push(glyphs, dl_glyph_id(src, at, g));
+                crate::port::cells_push(glyphs, lu_add(dl_glyph_x(src, at, g), dx));
+                crate::port::cells_push(glyphs, lu_add(dl_glyph_y(src, at, g), dy));
+                g += 1;
+            }
+            if op == dl_glyphs() {
+                dl_put_glyphs(out, dl_glyph_font(src, at), dl_glyph_size(src, at), dl_glyph_space(src, at), color, glyphs);
+            } else {
+                crate::port::cells_drop(actual, 0);
+                let afrom: i32 = dl_actual_at(src, at);
+                let acount: i32 = dl_actual_count(src, at);
+                let mut ai: i32 = 0;
+                while ai < acount {
+                    crate::port::cells_push(actual, crate::port::cells_at(src, afrom + ai));
+                    ai += 1;
+                }
+                dl_put_text_run(out, dl_glyph_font(src, at), dl_glyph_size(src, at), color, glyphs, actual);
+            }
+            wrote += 1;
+        }
+        if (op == dl_fill()) || (op == dl_clip_push()) {
+            let mut first: i32 = dl_fill_path_at(src, at);
+            if op == dl_clip_push() {
+                first = dl_clip_path_at(src, at);
+            }
+            crate::port::cells_drop(path, 0);
+            let mut i: i32 = first + 1;
+            let mut ring: i32 = 0;
+            let rings: i32 = crate::port::cells_at(src, first);
+            crate::port::cells_push(path, rings);
+            while ring < rings {
+                let points: i32 = crate::port::cells_at(src, i);
+                let mut j: i32 = 0;
+                crate::port::cells_push(path, points);
+                i += 1;
+                while j < points {
+                    crate::port::cells_push(path, lu_add(crate::port::cells_at(src, i), dx));
+                    crate::port::cells_push(path, lu_add(crate::port::cells_at(src, i + 1), dy));
+                    i += 2;
+                    j += 1;
+                }
+                ring += 1;
+            }
+            if op == dl_fill() {
+                dl_put_fill(out, dl_fill_rule(src, at), 0, color, path);
+            } else {
+                dl_put_clip(out, dl_clip_rule(src, at), path);
+            }
+            wrote += 1;
+        }
+        if op == dl_clip_pop() {
+            dl_put_unclip(out);
+            wrote += 1;
+        }
+        at = dl_next(src, at);
+    }
+    return wrote;
+}
+pub(crate) fn db_text_shadows(radii: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, windows: &mut crate::port::Cells, p: i32, r#box: i32, x: i32, y: i32, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
+    let start: i32 = sv_start(radii);
+    let mut at: i32 = sv_last(radii, r#box);
+    let local: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let source: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    let mut wrote: i32 = 0;
+    while i < tx_stride() {
+        crate::port::cells_push(local, tx_cell(texts, r#box, i, 0));
+        i += 1;
+    }
+    crate::port::cells_set(local, 4, 0);
+    crate::port::cells_set(local, 5, -1);
+    db_glyphs(local, runs, windows, p, 0, x, y, quad, source);
+    if crate::port::cells_len(source) == 0 {
+        return 0;
+    }
+    while at >= start {
+        if crate::port::cells_at(radii, at) != r#box {
+            return wrote;
+        }
+        if crate::port::cells_at(radii, at + 1) == 2 {
+            let dx: i32 = crate::port::cells_at(radii, at + 2);
+            let dy: i32 = crate::port::cells_at(radii, at + 3);
+            let blur: i32 = crate::port::cells_at(radii, at + 4);
+            let color: i32 = crate::port::cells_at(radii, at + 6);
+            let mut ink: i32 = color;
+            if blur > 0 {
+                ink = -1;
+                dl_put_blur(tape, blur, color, x, y, 0, 0);
+            }
+            wrote += db_text_copies(source, dx, dy, ink, tape);
+            if blur > 0 {
+                dl_put_unblur(tape);
+                wrote += 2;
+            }
+        }
+        at -= 7;
+    }
+    return wrote;
+}
+pub(crate) fn db_transparent_foreground(texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, windows: &mut crate::port::Cells, p: i32, r#box: i32, x: i32, y: i32, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
+    let local: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let source: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    let mut at: i32 = 0;
+    let mut written: i32 = 2;
+    while i < tx_stride() {
+        crate::port::cells_push(local, tx_cell(texts, r#box, i, 0));
+        i += 1;
+    }
+    crate::port::cells_set(local, 4, 0);
+    crate::port::cells_set(local, 5, -16777216);
+    db_glyphs(local, runs, windows, p, 0, x, y, quad, source);
+    if crate::port::cells_len(source) == 0 {
+        return 0;
+    }
+    dl_put_text_mode(tape, 3);
+    while at < crate::port::cells_len(source) {
+        let op: i32 = dl_op(source, at);
+        let next: i32 = dl_next(source, at);
+        let mut emit: i32 = 1;
+        let mut j: i32 = at;
+        if op == dl_fill() {
+            if sv_alpha(dl_fill_colour(source, at)) == 0 {
+                emit = 0;
+            }
+        }
+        if emit == 1 {
+            while j < next {
+                crate::port::cells_push(tape, crate::port::cells_at(source, j));
+                j += 1;
+            }
+            written += 1;
+        }
+        at = next;
+    }
+    dl_put_untext_mode(tape);
+    return written;
+}
 pub(crate) fn db_byte(v: i32) -> i32 {
     // The low byte of a colour word, nought to 255 -- `rem` of a
     // negative word is negative, and every opaque word is negative.
@@ -1115,12 +1265,15 @@ pub(crate) fn db_shadow_path(shape: &mut crate::port::Cells, mut path: &mut crat
 }
 pub(crate) fn db_shadows(radii: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, r#box: i32, inset: i32, x: i32, y: i32, w: i32, h: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
     let start: i32 = sv_start(radii);
-    let mut at: i32 = crate::port::cells_len(radii) - 9;
+    let mut at: i32 = sv_last(radii, r#box);
     let mut wrote: i32 = 0;
     if start >= crate::port::cells_len(radii) {
         return 0;
     }
     while at >= start {
+        if crate::port::cells_at(radii, at) != r#box {
+            return wrote;
+        }
         if (crate::port::cells_at(radii, at) == r#box) && (crate::port::cells_at(radii, at + 1) == inset) {
             let dx: i32 = crate::port::cells_at(radii, at + 2);
             let dy: i32 = crate::port::cells_at(radii, at + 3);
@@ -2408,6 +2561,22 @@ pub(crate) fn db_page_draw(order: &mut crate::port::Cells, placed: &mut crate::p
                     let pic: i32 = db_picture(images, colours, borders, radii, r#box, x, y, w, h, path, quad, tape);
                     wrote += pic;
                     if pic == 0 {
+                        if (shadow_start < crate::port::cells_len(radii)) && (sv_has(radii, r#box, 2) == 1) {
+                            if tagged == 1 {
+                                dl_put_owner(tape, -1);
+                            }
+                            wrote += db_text_shadows(radii, texts, runs, windows, p, r#box, x, y, quad, tape);
+                            if tagged == 1 {
+                                if rd_lw_repeated(windows, p) == 1 {
+                                    dl_put_owner(tape, -1);
+                                } else {
+                                    dl_put_owner(tape, r#box);
+                                }
+                            }
+                            if tx_space(texts, r#box) == bg_none() {
+                                wrote += db_transparent_foreground(texts, runs, windows, p, r#box, x, y, quad, tape);
+                            }
+                        }
                         let g: i32 = db_glyphs(texts, runs, windows, p, r#box, x, y, quad, tape);
                         wrote += g;
                     }

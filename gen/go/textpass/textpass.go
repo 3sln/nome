@@ -38,6 +38,7 @@ import (
 	"nome/port"
 	"nome/round"
 	"nome/script"
+	"nome/shadowvalue"
 	"nome/shape"
 	"nome/sizing"
 	"nome/textcursor"
@@ -1098,6 +1099,7 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 			if shown == 1 {
 				var pe int32 = dom.NodeAt(nodes, tel, dom.NfParent())
 				var tcolour int32 = colour
+				var tspace int32 = displaylist.DlSrgb()
 				var tsize int32 = size
 				var nd int32 = TpDecorations(t, rows, nodes, lens, tel, decs)
 				var tface int32 = port.CellsAt(bface, tb)
@@ -1109,6 +1111,9 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 					var pv int32 = usedlen.UlFontSize(sizes, pe, root)
 					if paintfill.PfColour(t, rows, toks, prog, ops, stack, ctx, col, pe, usedtext.UsColor()) == 1 {
 						tcolour = port.CellsAt(col, 0)
+					} else if shadowvalue.SvTextEnabled(rows) == 1 {
+						tcolour = 0
+						tspace = dlbuild.BgNone()
 					}
 					if pv > 0 {
 						tsize = pv
@@ -1210,7 +1215,7 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 				port.CellsSet(texts, row+1, count)
 				port.CellsSet(texts, row+2, tface)
 				port.CellsSet(texts, row+3, tsize)
-				port.CellsSet(texts, row+4, displaylist.DlSrgb())
+				port.CellsSet(texts, row+4, tspace)
 				port.CellsSet(texts, row+5, tcolour)
 				port.CellsSet(texts, row+6, b)
 				port.CellsSet(texts, row+7, -1)
@@ -1613,8 +1618,14 @@ func TpParaLines(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *
 	// where a glyph and its character are one array read apart.
 	para.PaUnicodeFaced(cps, buf, uni)
 	var col *port.Cells = port.NewCells()
-	if paintfill.PfColour(t, rows, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), col, el, usedtext.UsColor()) == 1 {
-		var colour int32 = port.CellsAt(col, 0)
+	var colour int32 = 0
+	var hasColour int32 = paintfill.PfColour(t, rows, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), col, el, usedtext.UsColor())
+	if hasColour == 1 {
+		colour = port.CellsAt(col, 0)
+	} else if shadowvalue.SvTextEnabled(rows) == 1 {
+		hasColour = 1
+	}
+	if hasColour == 1 {
 		TpParaRuns(boxes, nodes, attrs, text, t, rows, sizes, lens, faces, memo, cps, owner, buf, out, levels, lmetrics, lbs, model, b, el, root, colour, count, bstart, bavail, cum, indent, hflags, hglyph, hyw, pface, bface, seen, texts, runs, links, wrote, featureMode)
 	}
 	return 1

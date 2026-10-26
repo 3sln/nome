@@ -826,6 +826,159 @@ func dbGlyphs(texts *port.Cells, runs *port.Cells, windows *port.Cells, p int32,
 	return wrote
 }
 
+func DbTextCopies(src *port.Cells, dx int32, dy int32, color int32, out *port.Cells) int32 {
+	var at int32 = 0
+	var wrote int32 = 0
+	var glyphs *port.Cells = port.NewCells()
+	var path *port.Cells = port.NewCells()
+	var actual *port.Cells = port.NewCells()
+	for at < port.CellsLen(src) {
+		var op int32 = displaylist.DlOp(src, at)
+		if (op == displaylist.DlGlyphs()) || (op == 29) {
+			port.CellsDrop(glyphs, 0)
+			var g int32 = 0
+			for g < displaylist.DlGlyphCount(src, at) {
+				port.CellsPush(glyphs, displaylist.DlGlyphId(src, at, g))
+				port.CellsPush(glyphs, lu.LuAdd(displaylist.DlGlyphX(src, at, g), dx))
+				port.CellsPush(glyphs, lu.LuAdd(displaylist.DlGlyphY(src, at, g), dy))
+				g += 1
+			}
+			if op == displaylist.DlGlyphs() {
+				displaylist.DlPutGlyphs(out, displaylist.DlGlyphFont(src, at), displaylist.DlGlyphSize(src, at), displaylist.DlGlyphSpace(src, at), color, glyphs)
+			} else {
+				port.CellsDrop(actual, 0)
+				var afrom int32 = displaylist.DlActualAt(src, at)
+				var acount int32 = displaylist.DlActualCount(src, at)
+				var ai int32 = 0
+				for ai < acount {
+					port.CellsPush(actual, port.CellsAt(src, afrom+ai))
+					ai += 1
+				}
+				displaylist.DlPutTextRun(out, displaylist.DlGlyphFont(src, at), displaylist.DlGlyphSize(src, at), color, glyphs, actual)
+			}
+			wrote += 1
+		}
+		if (op == displaylist.DlFill()) || (op == displaylist.DlClipPush()) {
+			var first int32 = displaylist.DlFillPathAt(src, at)
+			if op == displaylist.DlClipPush() {
+				first = displaylist.DlClipPathAt(src, at)
+			}
+			port.CellsDrop(path, 0)
+			var i int32 = first + 1
+			var ring int32 = 0
+			var rings int32 = port.CellsAt(src, first)
+			port.CellsPush(path, rings)
+			for ring < rings {
+				var points int32 = port.CellsAt(src, i)
+				var j int32 = 0
+				port.CellsPush(path, points)
+				i += 1
+				for j < points {
+					port.CellsPush(path, lu.LuAdd(port.CellsAt(src, i), dx))
+					port.CellsPush(path, lu.LuAdd(port.CellsAt(src, i+1), dy))
+					i += 2
+					j += 1
+				}
+				ring += 1
+			}
+			if op == displaylist.DlFill() {
+				displaylist.DlPutFill(out, displaylist.DlFillRule(src, at), 0, color, path)
+			} else {
+				displaylist.DlPutClip(out, displaylist.DlClipRule(src, at), path)
+			}
+			wrote += 1
+		}
+		if op == displaylist.DlClipPop() {
+			displaylist.DlPutUnclip(out)
+			wrote += 1
+		}
+		at = displaylist.DlNext(src, at)
+	}
+	return wrote
+}
+
+func dbTextShadows(radii *port.Cells, texts *port.Cells, runs *port.Cells, windows *port.Cells, p int32, box int32, x int32, y int32, quad *port.Cells, tape *port.Cells) int32 {
+	var start int32 = shadowvalue.SvStart(radii)
+	var at int32 = shadowvalue.SvLast(radii, box)
+	var local *port.Cells = port.NewCells()
+	var source *port.Cells = port.NewCells()
+	var i int32 = 0
+	var wrote int32 = 0
+	for i < TxStride() {
+		port.CellsPush(local, txCell(texts, box, i, 0))
+		i += 1
+	}
+	port.CellsSet(local, 4, 0)
+	port.CellsSet(local, 5, -1)
+	dbGlyphs(local, runs, windows, p, 0, x, y, quad, source)
+	if port.CellsLen(source) == 0 {
+		return 0
+	}
+	for at >= start {
+		if port.CellsAt(radii, at) != box {
+			return wrote
+		}
+		if port.CellsAt(radii, at+1) == 2 {
+			var dx int32 = port.CellsAt(radii, at+2)
+			var dy int32 = port.CellsAt(radii, at+3)
+			var blur int32 = port.CellsAt(radii, at+4)
+			var color int32 = port.CellsAt(radii, at+6)
+			var ink int32 = color
+			if blur > 0 {
+				ink = -1
+				displaylist.DlPutBlur(tape, blur, color, x, y, 0, 0)
+			}
+			wrote += DbTextCopies(source, dx, dy, ink, tape)
+			if blur > 0 {
+				displaylist.DlPutUnblur(tape)
+				wrote += 2
+			}
+		}
+		at -= 7
+	}
+	return wrote
+}
+
+func dbTransparentForeground(texts *port.Cells, runs *port.Cells, windows *port.Cells, p int32, box int32, x int32, y int32, quad *port.Cells, tape *port.Cells) int32 {
+	var local *port.Cells = port.NewCells()
+	var source *port.Cells = port.NewCells()
+	var i int32 = 0
+	var at int32 = 0
+	var written int32 = 2
+	for i < TxStride() {
+		port.CellsPush(local, txCell(texts, box, i, 0))
+		i += 1
+	}
+	port.CellsSet(local, 4, 0)
+	port.CellsSet(local, 5, -16777216)
+	dbGlyphs(local, runs, windows, p, 0, x, y, quad, source)
+	if port.CellsLen(source) == 0 {
+		return 0
+	}
+	displaylist.DlPutTextMode(tape, 3)
+	for at < port.CellsLen(source) {
+		var op int32 = displaylist.DlOp(source, at)
+		var next int32 = displaylist.DlNext(source, at)
+		var emit int32 = 1
+		var j int32 = at
+		if op == displaylist.DlFill() {
+			if shadowvalue.SvAlpha(displaylist.DlFillColour(source, at)) == 0 {
+				emit = 0
+			}
+		}
+		if emit == 1 {
+			for j < next {
+				port.CellsPush(tape, port.CellsAt(source, j))
+				j += 1
+			}
+			written += 1
+		}
+		at = next
+	}
+	displaylist.DlPutUntextMode(tape)
+	return written
+}
+
 func dbByte(v int32) int32 {
 	// The low byte of a colour word, nought to 255 -- `rem` of a
 	// negative word is negative, and every opaque word is negative.
@@ -1193,12 +1346,15 @@ func dbShadowPath(shape *port.Cells, path *port.Cells) int32 {
 
 func dbShadows(radii *port.Cells, colours *port.Cells, borders *port.Cells, box int32, inset int32, x int32, y int32, w int32, h int32, path *port.Cells, quad *port.Cells, tape *port.Cells) int32 {
 	var start int32 = shadowvalue.SvStart(radii)
-	var at int32 = port.CellsLen(radii) - 9
+	var at int32 = shadowvalue.SvLast(radii, box)
 	var wrote int32 = 0
 	if start >= port.CellsLen(radii) {
 		return 0
 	}
 	for at >= start {
+		if port.CellsAt(radii, at) != box {
+			return wrote
+		}
 		if (port.CellsAt(radii, at) == box) && (port.CellsAt(radii, at+1) == inset) {
 			var dx int32 = port.CellsAt(radii, at+2)
 			var dy int32 = port.CellsAt(radii, at+3)
@@ -2516,6 +2672,22 @@ func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frag
 					var pic int32 = dbPicture(images, colours, borders, radii, box, x, y, w, h, path, quad, tape)
 					wrote += pic
 					if pic == 0 {
+						if (shadowStart < port.CellsLen(radii)) && (shadowvalue.SvHas(radii, box, 2) == 1) {
+							if tagged == 1 {
+								displaylist.DlPutOwner(tape, -1)
+							}
+							wrote += dbTextShadows(radii, texts, runs, windows, p, box, x, y, quad, tape)
+							if tagged == 1 {
+								if round.RdLwRepeated(windows, p) == 1 {
+									displaylist.DlPutOwner(tape, -1)
+								} else {
+									displaylist.DlPutOwner(tape, box)
+								}
+							}
+							if TxSpace(texts, box) == BgNone() {
+								wrote += dbTransparentForeground(texts, runs, windows, p, box, x, y, quad, tape)
+							}
+						}
 						var g int32 = dbGlyphs(texts, runs, windows, p, box, x, y, quad, tape)
 						wrote += g
 					}

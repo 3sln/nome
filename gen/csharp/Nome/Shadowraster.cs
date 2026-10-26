@@ -70,39 +70,273 @@ public static class Shadowraster {
         nome.Port.CellsPush(rows, 8);
         return id;
     }
-    public static int SrSurface(nome.Port.Cells tape, int from, int end, int x, int y, int pitch, int w, int h, nome.Port.Cells pixels) {
+    public static int SrClipPoint(long value) {
+        if (value > ((long) 268435455)) {
+            return 268435455;
+        }
+        if (value < ((long) -268435455)) {
+            return -268435455;
+        }
+        return (int) value;
+    }
+    internal static int SrGlyphEdges(byte[] font, int gid, int size, int pitch, int ox, int oy, nome.Port.Cells edges) {
+        nome.Port.CellsDrop(edges, 0);
+        int upem = Metrics.UnitsPerEm(font);
+        nome.Port.Cells pts = nome.Port.NewCells();
+        nome.Port.Cells ends = nome.Port.NewCells();
+        nome.Port.Cells segs = nome.Port.NewCells();
+        nome.Port.Cells state = nome.Port.NewCells();
+        if (upem <= 0) {
+            return 0;
+        }
+        int status = Outline.OgOutline(font, gid, pts, ends, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
+        if (status == 0) {
+            Glyphpath.GyTruetype(pts, ends, upem * 64, upem, 0, 0, edges);
+        } else {
+            if (status != 1) {
+                return 0;
+            }
+            if (Cff.CzOpen(font, state) != 0) {
+                return 0;
+            }
+            if (Cff.CzGlyph(font, state, gid, segs, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells()) != 0) {
+                return 0;
+            }
+            Glyphpath.GyCff(segs, upem * 64, upem, 0, 0, edges);
+        }
+        int i = 0;
+        long divisor = ((long) upem) * ((long) pitch);
+        while (i < nome.Port.CellsLen(edges)) {
+            int ex = nome.Port.CellsAt(edges, i);
+            int ey = nome.Port.CellsAt(edges, i + 1);
+            nome.Port.CellsSet(edges, i, ox + ((int) ((((long) ex) * ((long) size)) / divisor)));
+            nome.Port.CellsSet(edges, i + 1, oy + ((int) ((((long) ey) * ((long) size)) / divisor)));
+            i += 2;
+        }
+        return 0;
+    }
+    internal static int SrEdges(nome.Port.Cells tape, int at, byte[][] faces, int x, int y, int pitch, nome.Port.Cells edges) {
+        nome.Port.CellsDrop(edges, 0);
+        int op = Displaylist.DlOp(tape, at);
+        if ((op == Displaylist.DlFill()) || (op == Displaylist.DlClipPush())) {
+            int first = Displaylist.DlFillPathAt(tape, at);
+            int count = Displaylist.DlFillPathLen(tape, at);
+            if (op == Displaylist.DlClipPush()) {
+                first = Displaylist.DlClipPathAt(tape, at);
+                count = Displaylist.DlClipPathLen(tape, at);
+            }
+            Displaylist.DlEdges(tape, first, count, edges);
+            int e = 0;
+            while (e < nome.Port.CellsLen(edges)) {
+                int ex = nome.Port.CellsAt(edges, e);
+                int ey = nome.Port.CellsAt(edges, e + 1);
+                long fx = ((((long) ex) - ((long) x)) * ((long) 256)) / ((long) pitch);
+                long fy = ((((long) ey) - ((long) y)) * ((long) 256)) / ((long) pitch);
+                if (op == Displaylist.DlClipPush()) {
+                    nome.Port.CellsSet(edges, e, SrClipPoint(fx));
+                    nome.Port.CellsSet(edges, e + 1, SrClipPoint(fy));
+                } else {
+                    nome.Port.CellsSet(edges, e, (int) fx);
+                    nome.Port.CellsSet(edges, e + 1, (int) fy);
+                }
+                e += 2;
+            }
+            if (op == Displaylist.DlFill()) {
+                return Displaylist.DlFillRule(tape, at);
+            } else {
+                return Displaylist.DlClipRule(tape, at);
+            }
+        }
+        if ((op == Displaylist.DlGlyphs()) || (op == 29)) {
+            int face = Displaylist.DlGlyphFont(tape, at);
+            nome.Port.Cells one = nome.Port.NewCells();
+            int g = 0;
+            if ((face < 0) || (face >= (faces).Length)) {
+                return 0;
+            }
+            while (g < Displaylist.DlGlyphCount(tape, at)) {
+                int ox = (int) (((((long) Displaylist.DlGlyphX(tape, at, g)) - ((long) x)) * ((long) 256)) / ((long) pitch));
+                int oy = (int) (((((long) Displaylist.DlGlyphY(tape, at, g)) - ((long) y)) * ((long) 256)) / ((long) pitch));
+                byte[] font = (faces)[face];
+                int gid = Displaylist.DlGlyphId(tape, at, g);
+                int size = Displaylist.DlGlyphSize(tape, at);
+                SrGlyphEdges(font, gid, size, pitch, ox, oy, one);
+                SrCopy(one, 0, nome.Port.CellsLen(one), edges);
+                g += 1;
+            }
+        }
+        return 0;
+    }
+    internal static int SrFloor4(int v) {
+        if (v < 0) {
+            return 0 - (((0 - v) + 3) / 4);
+        }
+        return v / 4;
+    }
+    internal static int SrCeil4(int v) {
+        if (v < 0) {
+            return 0 - ((0 - v) / 4);
+        }
+        return (v + 3) / 4;
+    }
+    public static int SrInkBounds(nome.Port.Cells tape, int from, int end, byte[][] faces, int x, int y, int radius, nome.Port.Cells bounds) {
+        nome.Port.CellsDrop(bounds, 0);
+        int at = from;
+        nome.Port.Cells edges = nome.Port.NewCells();
+        int found = 0;
+        int left = 0;
+        int top = 0;
+        int right = 0;
+        int bottom = 0;
+        while (at < end) {
+            int op = Displaylist.DlOp(tape, at);
+            if ((op == Displaylist.DlFill()) || ((op == Displaylist.DlGlyphs()) || (op == 29))) {
+                SrEdges(tape, at, faces, x, y, 64, edges);
+                int e = 0;
+                while (e < nome.Port.CellsLen(edges)) {
+                    int ex = nome.Port.CellsAt(edges, e);
+                    int ey = nome.Port.CellsAt(edges, e + 1);
+                    if (found == 0) {
+                        left = ex;
+                        right = ex;
+                        top = ey;
+                        bottom = ey;
+                        found = 1;
+                    }
+                    if (ex < left) {
+                        left = ex;
+                    }
+                    if (ex > right) {
+                        right = ex;
+                    }
+                    if (ey < top) {
+                        top = ey;
+                    }
+                    if (ey > bottom) {
+                        bottom = ey;
+                    }
+                    e += 2;
+                }
+            }
+            at = Displaylist.DlNext(tape, at);
+        }
+        if (found == 0) {
+            return 0;
+        }
+        int lx = SrFloor4(left);
+        int ty = SrFloor4(top);
+        Shadow.ShBlurBounds(bounds, Lu.LuAdd(x, lx), Lu.LuAdd(y, ty), SrCeil4(right) - lx, SrCeil4(bottom) - ty, radius);
+        return 1;
+    }
+    public static int SrSurface(nome.Port.Cells tape, int from, int end, byte[][] faces, int x, int y, int pitch, int w, int h, nome.Port.Cells pixels) {
         Surface.SuNew(pixels, w, h);
         int at = from;
         nome.Port.Cells edges = nome.Port.NewCells();
         nome.Port.Cells row = nome.Port.NewCells();
         nome.Port.Cells hits = nome.Port.NewCells();
+        nome.Port.Cells masks = nome.Port.NewCells();
+        int depth = 0;
         while (at < end) {
-            if (Displaylist.DlOp(tape, at) == Displaylist.DlFill()) {
-                int first = Displaylist.DlFillPathAt(tape, at);
-                int count = Displaylist.DlFillPathLen(tape, at);
-                Displaylist.DlEdges(tape, first, count, edges);
-                int e = 0;
-                while (e < nome.Port.CellsLen(edges)) {
-                    int ex = nome.Port.CellsAt(edges, e);
-                    int ey = nome.Port.CellsAt(edges, e + 1);
-                    nome.Port.CellsSet(edges, e, (int) (((((long) ex) - ((long) x)) * ((long) 256)) / ((long) pitch)));
-                    nome.Port.CellsSet(edges, e + 1, (int) (((((long) ey) - ((long) y)) * ((long) 256)) / ((long) pitch)));
-                    e += 2;
+            int op = Displaylist.DlOp(tape, at);
+            if (op == Displaylist.DlClipPop()) {
+                if (depth > 0) {
+                    depth -= 1;
+                    nome.Port.CellsDrop(masks, (depth * w) * h);
                 }
+            }
+            if ((op == Displaylist.DlClipPush()) || ((op == Displaylist.DlFill()) || ((op == Displaylist.DlGlyphs()) || (op == 29)))) {
+                int rule = SrEdges(tape, at, faces, x, y, pitch, edges);
                 int py = 0;
-                while (py < h) {
-                    Raster.RaRow(edges, Displaylist.DlFillRule(tape, at), py, 0, w, row, hits);
-                    int px = 0;
-                    while (px < w) {
-                        Surface.SuOver(pixels, px, py, 255, 255, 255, nome.Port.CellsAt(row, px));
+                int lo = 0;
+                int hi = w;
+                int stop = h;
+                if ((op == Displaylist.DlGlyphs()) || (op == 29)) {
+                    lo = w;
+                    hi = 0;
+                    py = h;
+                    stop = 0;
+                    int e = 0;
+                    while (e < nome.Port.CellsLen(edges)) {
+                        int ex = nome.Port.CellsAt(edges, e) / 256;
+                        int ey = nome.Port.CellsAt(edges, e + 1) / 256;
+                        if (ex < lo) {
+                            lo = ex;
+                        }
+                        if (ex >= hi) {
+                            hi = ex + 1;
+                        }
+                        if (ey < py) {
+                            py = ey;
+                        }
+                        if (ey >= stop) {
+                            stop = ey + 1;
+                        }
+                        e += 2;
+                    }
+                    if (lo < 0) {
+                        lo = 0;
+                    }
+                    if (hi > w) {
+                        hi = w;
+                    }
+                    if (py < 0) {
+                        py = 0;
+                    }
+                    if (stop > h) {
+                        stop = h;
+                    }
+                }
+                while ((py < stop) && (lo < hi)) {
+                    Raster.RaRow(edges, rule, py, lo, hi - lo, row, hits);
+                    int px = lo;
+                    while (px < hi) {
+                        int alpha = nome.Port.CellsAt(row, px - lo);
+                        if (depth > 0) {
+                            alpha = ((alpha * nome.Port.CellsAt(masks, ((depth - 1) * (w * h)) + ((py * w) + px))) + 127) / 255;
+                        }
+                        if (op == Displaylist.DlClipPush()) {
+                            nome.Port.CellsPush(masks, alpha);
+                        } else {
+                            Surface.SuOver(pixels, px, py, 255, 255, 255, alpha);
+                        }
                         px += 1;
                     }
                     py += 1;
+                }
+                if (op == Displaylist.DlClipPush()) {
+                    depth += 1;
                 }
             }
             at = Displaylist.DlNext(tape, at);
         }
         return 0;
+    }
+    internal static int SrNativeText(nome.Port.Cells tape, int from, int end, nome.Port.Cells @out) {
+        int at = from;
+        int found = 0;
+        while (at < end) {
+            if ((Displaylist.DlOp(tape, at) == Displaylist.DlGlyphs()) || (Displaylist.DlOp(tape, at) == 29)) {
+                if (Displaylist.DlGlyphCount(tape, at) > 0) {
+                    found = 1;
+                }
+            }
+            at = Displaylist.DlNext(tape, at);
+        }
+        if (found == 0) {
+            return 0;
+        }
+        Displaylist.DlPutTextMode(@out, 3);
+        at = from;
+        while (at < end) {
+            int op = Displaylist.DlOp(tape, at);
+            int next = Displaylist.DlNext(tape, at);
+            if (((op == Displaylist.DlGlyphs()) || (op == 29)) || ((op == Displaylist.DlClipPush()) || (op == Displaylist.DlClipPop()))) {
+                SrCopy(tape, at, next, @out);
+            }
+            at = next;
+        }
+        Displaylist.DlPutUntextMode(@out);
+        return 1;
     }
     public static int SrExpand(nome.Port.Cells tape, byte[][] faces, nome.Port.Cells data, nome.Port.Cells rows) {
         int at = 0;
@@ -130,9 +364,6 @@ public static class Shadowraster {
                 int y = Displaylist.DlArg(tape, at, 3);
                 int bw = Displaylist.DlArg(tape, at, 4);
                 int bh = Displaylist.DlArg(tape, at, 5);
-                int pitch = SrPitch(bw, bh);
-                int w = (bw + (pitch - 1)) / pitch;
-                int h = (bh + (pitch - 1)) / pitch;
                 int from = Displaylist.DlNext(tape, at);
                 int end = from;
                 nome.Port.Cells src = nome.Port.NewCells();
@@ -140,12 +371,27 @@ public static class Shadowraster {
                 while ((end < nome.Port.CellsLen(tape)) && (Displaylist.DlOp(tape, end) != Displaylist.DlUnblur())) {
                     end = Displaylist.DlNext(tape, end);
                 }
-                SrSurface(tape, from, end, x, y, pitch, w, h, src);
-                Blur.BuBlur(dst, src, nome.Port.NewCells(), (int) ((((long) radius) * ((long) 32)) / ((long) pitch)));
-                int image = SrImage(dst, color, w, h, data, rows);
-                Displaylist.DlPutOwner(@out, -1);
-                Displaylist.DlPutImage(@out, image, x, y, w * pitch, h * pitch);
-                Displaylist.DlPutOwner(@out, owner);
+                if ((bw == 0) || (bh == 0)) {
+                    nome.Port.Cells bounds = nome.Port.NewCells();
+                    if (SrInkBounds(tape, from, end, faces, x, y, radius, bounds) == 1) {
+                        x = nome.Port.CellsAt(bounds, 0);
+                        y = nome.Port.CellsAt(bounds, 1);
+                        bw = nome.Port.CellsAt(bounds, 2);
+                        bh = nome.Port.CellsAt(bounds, 3);
+                    }
+                }
+                if ((bw > 0) && (bh > 0)) {
+                    int pitch = SrPitch(bw, bh);
+                    int w = (bw + (pitch - 1)) / pitch;
+                    int h = (bh + (pitch - 1)) / pitch;
+                    SrSurface(tape, from, end, faces, x, y, pitch, w, h, src);
+                    Blur.BuBlur(dst, src, nome.Port.NewCells(), (int) ((((long) radius) * ((long) 32)) / ((long) pitch)));
+                    int image = SrImage(dst, color, w, h, data, rows);
+                    Displaylist.DlPutOwner(@out, -1);
+                    Displaylist.DlPutImage(@out, image, x, y, w * pitch, h * pitch);
+                    SrNativeText(tape, from, end, @out);
+                    Displaylist.DlPutOwner(@out, owner);
+                }
                 at = end;
                 if (at < nome.Port.CellsLen(tape)) {
                     at = Displaylist.DlNext(tape, at);

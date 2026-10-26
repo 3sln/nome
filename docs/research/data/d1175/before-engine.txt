@@ -1,0 +1,54 @@
+    CSS text shadows: positive offsets
+      want "-65536:640,320 | -65536:640,320"
+      got  ""
+    CSS text shadows: negative offsets
+      want "-65536:-640,-320 | -65536:-640,-320"
+      got  ""
+    CSS text shadows: zero still copies glyphs
+      want "-65536:0,0 | -65536:0,0"
+      got  ""
+    CSS text shadows: color first
+      want "-65536:640,320 | -65536:640,320"
+      got  ""
+    CSS text shadows: current color
+      want "-65536:640,320 | -65536:640,320"
+      got  ""
+    CSS text shadows: explicit current color
+      want "-16776961:640,320 | -16776961:640,320"
+      got  ""
+    CSS text shadows: first shadow paints last
+      want "-16776961:-640,-320 | -16776961:-640,-320 | -65536:640,320 | -65536:640,320"
+      got  ""
+    CSS text shadows: relative math
+      want "-65536:2816,-192 | -65536:2816,-192"
+      got  ""
+    CSS text shadows: color preserves em context
+      want "-65536:1280,0 | -65536:1280,0"
+      got  ""
+    CSS text shadows: inherited offsets
+      want "-65536:640,320 | -65536:640,320"
+      got  ""
+    CSS text shadows: inherited lengths use declaring font
+      want "-65536:1280,0 | -65536:1280,0"
+      got  ""
+    CSS text shadows: explicit shadow survives transparent text
+      want "-65536:640,320 | -65536:640,320"
+      got  ""
+    CSS text shadows: blur uses shared scope
+      want "blur:384"
+      got  ""
+    CSS text shadows: multiple blurred shadows
+      want "blur:256 | blur:384"
+      got  ""
+    CSS text shadows: blur leaves main text native
+      want "2 1"
+      got  "0 0"
+    CSS text shadows: TrueType encoded blur retains glyph ink
+      want "true true true"
+      got  "false true true"
+    CSS text shadows: CFF encoded blur retains glyph ink
+      want "true true true"
+      got  "false true true"
+  engine: 8 of 25 (32.0%)
+exit status 1
+Error while executing task: engine
