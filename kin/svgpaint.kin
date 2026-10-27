@@ -1,7 +1,8 @@
 ;; Viewport-dependent SVG geometry produces only resolved vector commands.
 ;; Source trees/styles are immutable; source nodes and instances stay distinct.
 (ns nome.svgpaint
-  (:require [nome.blendvalue :refer [bv-pack]]
+  (:require [nome.imagerender :refer [ir-push ir-pop]]
+            [nome.blendvalue :refer [bv-pack]]
             [nome.vectorbounds :refer [vb-bounds]]
             [nome.svgmask :refer [sm-key sm-region sm-gray-range]]
             [nome.svgpattern :refer [pn-resolve pn-key]]
@@ -486,7 +487,9 @@
         (if (== (sg-effects faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values el computed vw vh tolerance depth content effect) 0) (return 0)))
       (dl-put-transform tape local)
       (if (== (sg-group-needed computed) 1) (dl-put-group tape (sg-group-param computed)))
+      (if (> (cells-at computed 56) 0) (ir-push tape (cells-at computed 56)))
       (sa-copy effect 0 (cells-len effect) tape)
+      (if (> (cells-at computed 56) 0) (ir-pop tape))
       (if (== (sg-group-needed computed) 1) (dl-put-ungroup tape))
       (dl-put-untransform tape))) (return 1))
 (defn ^I32 sg-root [^Blobs faces ^Cells fontdata ^:mut ^Cells uni ^:mut ^Cells wc ^:mut ^Cells pd ^Cells asset ^I32 width ^I32 height ^Cells catalog ^Cells edges ^Cells variants ^:mut ^Cells active
@@ -519,7 +522,9 @@
       (do (cells-drop tape 0) (return 0)))
       (if (== (sg-effects faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values root computed (cells-at bases 0) (cells-at bases 1) 16 depth root-content root-effects) 0) (return 0))
       (if (== (sg-group-needed computed) 1) (dl-put-group tape (sg-group-param computed)))
+      (if (> (cells-at computed 56) 0) (ir-push tape (cells-at computed 56)))
       (sa-copy root-effects 0 (cells-len root-effects) tape)
+      (if (> (cells-at computed 56) 0) (ir-pop tape))
       (if (== (sg-group-needed computed) 1) (dl-put-ungroup tape)))
     (dl-put-untransform tape) (if (> (bytes-len transform) 0) (dl-put-untransform tape)) (if (== clipped 1) (dl-put-unclip tape))
     (sg-isolate-image tape mode)) (return 1))

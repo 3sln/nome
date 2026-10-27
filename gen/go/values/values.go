@@ -8,6 +8,7 @@ import (
 	"nome/cssvalues"
 	"nome/featuretags"
 	"nome/grammar"
+	"nome/imagerender"
 	"nome/port"
 	"nome/propname"
 	"nome/props"
@@ -2117,6 +2118,15 @@ func CheckValue(work *port.Cells, accs *port.Cells, vals *port.Cells, flags *por
 		if WideKeyword(b, toks, ValueStart(vals, 0)) == 1 {
 			return VrValid()
 		}
+	}
+	if row == props.PropImageRendering() {
+		var begin int32 = port.CellsAt(toks, from+1)
+		var last int32 = to - 3
+		var end int32 = port.CellsAt(toks, last+1) + port.CellsAt(toks, last+2)
+		if imagerender.IrMode(b, begin, end) >= 0 {
+			return VrValid()
+		}
+		return VrInvalid()
 	}
 	if row == props.PropFontFeatureSettings() {
 		if featuretags.FtRead(b, toks, from, to, work) >= 0 {

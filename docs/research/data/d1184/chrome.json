@@ -1,0 +1,545 @@
+{
+  "chrome": "Google Chrome 156.0.8078.74",
+  "computed": [
+    {
+      "id": "p0",
+      "element": {
+        "image-rendering": "auto",
+        "width": "80px",
+        "height": "80px"
+      },
+      "before": {
+        "image-rendering": "auto",
+        "width": "auto",
+        "height": "auto"
+      },
+      "rects": [
+        {
+          "x": 0,
+          "y": 0,
+          "width": 80,
+          "height": 80
+        }
+      ]
+    },
+    {
+      "id": "p1",
+      "element": {
+        "image-rendering": "auto",
+        "width": "80px",
+        "height": "80px"
+      },
+      "before": {
+        "image-rendering": "auto",
+        "width": "auto",
+        "height": "auto"
+      },
+      "rects": [
+        {
+          "x": 0,
+          "y": 400,
+          "width": 80,
+          "height": 80
+        }
+      ]
+    },
+    {
+      "id": "p2",
+      "element": {
+        "image-rendering": "auto",
+        "width": "80px",
+        "height": "80px"
+      },
+      "before": {
+        "image-rendering": "auto",
+        "width": "auto",
+        "height": "auto"
+      },
+      "rects": [
+        {
+          "x": 0,
+          "y": 800,
+          "width": 80,
+          "height": 80
+        }
+      ]
+    },
+    {
+      "id": "p3",
+      "element": {
+        "image-rendering": "auto",
+        "width": "80px",
+        "height": "80px"
+      },
+      "before": {
+        "image-rendering": "auto",
+        "width": "auto",
+        "height": "auto"
+      },
+      "rects": [
+        {
+          "x": 0,
+          "y": 1200,
+          "width": 80,
+          "height": 80
+        }
+      ]
+    },
+    {
+      "id": "p4",
+      "element": {
+        "image-rendering": "pixelated",
+        "width": "80px",
+        "height": "80px"
+      },
+      "before": {
+        "image-rendering": "pixelated",
+        "width": "auto",
+        "height": "auto"
+      },
+      "rects": [
+        {
+          "x": 0,
+          "y": 1600,
+          "width": 80,
+          "height": 80
+        }
+      ]
+    },
+    {
+      "id": "p5",
+      "element": {
+        "image-rendering": "pixelated",
+        "width": "80px",
+        "height": "80px"
+      },
+      "before": {
+        "image-rendering": "pixelated",
+        "width": "auto",
+        "height": "auto"
+      },
+      "rects": [
+        {
+          "x": 0,
+          "y": 2000,
+          "width": 80,
+          "height": 80
+        }
+      ]
+    },
+    {
+      "id": "p6",
+      "element": {
+        "image-rendering": "pixelated",
+        "width": "80px",
+        "height": "80px"
+      },
+      "before": {
+        "image-rendering": "pixelated",
+        "width": "auto",
+        "height": "auto"
+      },
+      "rects": [
+        {
+          "x": 0,
+          "y": 2400,
+          "width": 80,
+          "height": 80
+        }
+      ]
+    },
+    {
+      "id": "p7",
+      "element": {
+        "image-rendering": "pixelated",
+        "width": "80px",
+        "height": "80px"
+      },
+      "before": {
+        "image-rendering": "pixelated",
+        "width": "auto",
+        "height": "auto"
+      },
+      "rects": [
+        {
+          "x": 0,
+          "y": 2800,
+          "width": 80,
+          "height": 80
+        }
+      ]
+    },
+    {
+      "id": "p8",
+      "element": {
+        "image-rendering": "crisp-edges",
+        "width": "80px",
+        "height": "80px"
+      },
+      "before": {
+        "image-rendering": "crisp-edges",
+        "width": "auto",
+        "height": "auto"
+      },
+      "rects": [
+        {
+          "x": 0,
+          "y": 3200,
+          "width": 80,
+          "height": 80
+        }
+      ]
+    },
+    {
+      "id": "p9",
+      "element": {
+        "image-rendering": "crisp-edges",
+        "width": "80px",
+        "height": "80px"
+      },
+      "before": {
+        "image-rendering": "crisp-edges",
+        "width": "auto",
+        "height": "auto"
+      },
+      "rects": [
+        {
+          "x": 0,
+          "y": 3600,
+          "width": 80,
+          "height": 80
+        }
+      ]
+    },
+    {
+      "id": "p10",
+      "element": {
+        "image-rendering": "crisp-edges",
+        "width": "80px",
+        "height": "80px"
+      },
+      "before": {
+        "image-rendering": "crisp-edges",
+        "width": "auto",
+        "height": "auto"
+      },
+      "rects": [
+        {
+          "x": 0,
+          "y": 4000,
+          "width": 80,
+          "height": 80
+        }
+      ]
+    },
+    {
+      "id": "p11",
+      "element": {
+        "image-rendering": "crisp-edges",
+        "width": "80px",
+        "height": "80px"
+      },
+      "before": {
+        "image-rendering": "crisp-edges",
+        "width": "auto",
+        "height": "auto"
+      },
+      "rects": [
+        {
+          "x": 0,
+          "y": 4400,
+          "width": 80,
+          "height": 80
+        }
+      ]
+    },
+    {
+      "id": "p12",
+      "element": {
+        "image-rendering": "auto",
+        "width": "80px",
+        "height": "80px"
+      },
+      "before": {
+        "image-rendering": "auto",
+        "width": "auto",
+        "height": "auto"
+      },
+      "rects": [
+        {
+          "x": 0,
+          "y": 4800,
+          "width": 80,
+          "height": 80
+        }
+      ]
+    },
+    {
+      "id": "p13",
+      "element": {
+        "image-rendering": "auto",
+        "width": "80px",
+        "height": "80px"
+      },
+      "before": {
+        "image-rendering": "auto",
+        "width": "auto",
+        "height": "auto"
+      },
+      "rects": [
+        {
+          "x": 0,
+          "y": 5200,
+          "width": 80,
+          "height": 80
+        }
+      ]
+    },
+    {
+      "id": "p14",
+      "element": {
+        "image-rendering": "auto",
+        "width": "80px",
+        "height": "80px"
+      },
+      "before": {
+        "image-rendering": "auto",
+        "width": "auto",
+        "height": "auto"
+      },
+      "rects": [
+        {
+          "x": 0,
+          "y": 5600,
+          "width": 80,
+          "height": 80
+        }
+      ]
+    },
+    {
+      "id": "p15",
+      "element": {
+        "image-rendering": "auto",
+        "width": "80px",
+        "height": "80px"
+      },
+      "before": {
+        "image-rendering": "auto",
+        "width": "auto",
+        "height": "auto"
+      },
+      "rects": [
+        {
+          "x": 0,
+          "y": 6000,
+          "width": 80,
+          "height": 80
+        }
+      ]
+    },
+    {
+      "id": "p16",
+      "element": {
+        "image-rendering": "auto",
+        "width": "80px",
+        "height": "80px"
+      },
+      "before": {
+        "image-rendering": "auto",
+        "width": "auto",
+        "height": "auto"
+      },
+      "rects": [
+        {
+          "x": 0,
+          "y": 6400,
+          "width": 80,
+          "height": 80
+        }
+      ]
+    },
+    {
+      "id": "p17",
+      "element": {
+        "image-rendering": "auto",
+        "width": "80px",
+        "height": "80px"
+      },
+      "before": {
+        "image-rendering": "auto",
+        "width": "auto",
+        "height": "auto"
+      },
+      "rects": [
+        {
+          "x": 0,
+          "y": 6800,
+          "width": 80,
+          "height": 80
+        }
+      ]
+    },
+    {
+      "id": "p18",
+      "element": {
+        "image-rendering": "auto",
+        "width": "80px",
+        "height": "80px"
+      },
+      "before": {
+        "image-rendering": "auto",
+        "width": "auto",
+        "height": "auto"
+      },
+      "rects": [
+        {
+          "x": 0,
+          "y": 7200,
+          "width": 80,
+          "height": 80
+        }
+      ]
+    },
+    {
+      "id": "p19",
+      "element": {
+        "image-rendering": "auto",
+        "width": "80px",
+        "height": "80px"
+      },
+      "before": {
+        "image-rendering": "auto",
+        "width": "auto",
+        "height": "auto"
+      },
+      "rects": [
+        {
+          "x": 0,
+          "y": 7600,
+          "width": 80,
+          "height": 80
+        }
+      ]
+    },
+    {
+      "id": "p20",
+      "element": {
+        "image-rendering": "auto",
+        "width": "80px",
+        "height": "80px"
+      },
+      "before": {
+        "image-rendering": "auto",
+        "width": "auto",
+        "height": "auto"
+      },
+      "rects": [
+        {
+          "x": 0,
+          "y": 8000,
+          "width": 80,
+          "height": 80
+        }
+      ]
+    },
+    {
+      "id": "p21",
+      "element": {
+        "image-rendering": "auto",
+        "width": "80px",
+        "height": "80px"
+      },
+      "before": {
+        "image-rendering": "auto",
+        "width": "auto",
+        "height": "auto"
+      },
+      "rects": [
+        {
+          "x": 0,
+          "y": 8400,
+          "width": 80,
+          "height": 80
+        }
+      ]
+    },
+    {
+      "id": "p22",
+      "element": {
+        "image-rendering": "auto",
+        "width": "80px",
+        "height": "80px"
+      },
+      "before": {
+        "image-rendering": "auto",
+        "width": "auto",
+        "height": "auto"
+      },
+      "rects": [
+        {
+          "x": 0,
+          "y": 8800,
+          "width": 80,
+          "height": 80
+        }
+      ]
+    },
+    {
+      "id": "p23",
+      "element": {
+        "image-rendering": "auto",
+        "width": "80px",
+        "height": "80px"
+      },
+      "before": {
+        "image-rendering": "auto",
+        "width": "auto",
+        "height": "auto"
+      },
+      "rects": [
+        {
+          "x": 0,
+          "y": 9200,
+          "width": 80,
+          "height": 80
+        }
+      ]
+    }
+  ],
+  "print_interpolate": [],
+  "pages": 24,
+  "document": {
+    "id": "image-sampling-register",
+    "pages": 1,
+    "words": [
+      "Image",
+      "sampling",
+      "register",
+      "Separate",
+      "image",
+      "rendering",
+      "choices",
+      "Pixelated",
+      "Smooth",
+      "Crisp",
+      "edges",
+      "Native",
+      "vector",
+      "label",
+      "and",
+      "original",
+      "pixels",
+      "PDF",
+      "interpolation",
+      "follows",
+      "each",
+      "occurrence."
+    ]
+  },
+  "sources": {
+    "kin/scripts/imagerender-chrome": "12e8228ebf8b3a62e099c0129358ccb4fed1d24e169032c00ba9261934125d52",
+    "test/acceptance/renderinput/cases.json": "7f28369a431dedd84fcfb92217b7fd993dd7eb3d7202b63e453dded1628c2824",
+    "test/acceptance/renderinput/values.html": "cb29ae5c8ddf24fd49aa7e775a85655f8dc96bf7150cd4555aad3c42d2751e64",
+    "test/acceptance/image-sampling-register.html": "84616563bd56ef9657e2ba6cc146959d9c25a862a7f5abeaf464192202ebc525"
+  }
+}

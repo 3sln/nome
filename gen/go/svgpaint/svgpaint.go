@@ -8,6 +8,7 @@ import (
 	"nome/blendvalue"
 	"nome/displaylist"
 	"nome/dom"
+	"nome/imagerender"
 	"nome/port"
 	"nome/svgasset"
 	"nome/svgclip"
@@ -1048,7 +1049,13 @@ func sgWalk(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cell
 	if sgGroupNeeded(computed) == 1 {
 		displaylist.DlPutGroup(tape, SgGroupParam(computed))
 	}
+	if port.CellsAt(computed, 56) > 0 {
+		imagerender.IrPush(tape, port.CellsAt(computed, 56))
+	}
 	svgasset.SaCopy(effect, 0, port.CellsLen(effect), tape)
+	if port.CellsAt(computed, 56) > 0 {
+		imagerender.IrPop(tape)
+	}
 	if sgGroupNeeded(computed) == 1 {
 		displaylist.DlPutUngroup(tape)
 	}
@@ -1129,7 +1136,13 @@ func sgRoot(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cell
 	if sgGroupNeeded(computed) == 1 {
 		displaylist.DlPutGroup(tape, SgGroupParam(computed))
 	}
+	if port.CellsAt(computed, 56) > 0 {
+		imagerender.IrPush(tape, port.CellsAt(computed, 56))
+	}
 	svgasset.SaCopy(rootEffects, 0, port.CellsLen(rootEffects), tape)
+	if port.CellsAt(computed, 56) > 0 {
+		imagerender.IrPop(tape)
+	}
 	if sgGroupNeeded(computed) == 1 {
 		displaylist.DlPutUngroup(tape)
 	}

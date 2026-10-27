@@ -5,6 +5,7 @@ use crate::nome::background::*;
 use crate::nome::blendvalue::*;
 use crate::nome::displaylist::*;
 use crate::nome::dom::*;
+use crate::nome::imagerender::*;
 use crate::nome::svgasset::*;
 use crate::nome::svgclip::*;
 use crate::nome::svgdata::*;
@@ -1022,7 +1023,13 @@ pub(crate) fn sg_walk(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut un
     if sg_group_needed(computed) == 1 {
         dl_put_group(tape, sg_group_param(computed));
     }
+    if crate::port::cells_at(computed, 56) > 0 {
+        ir_push(tape, crate::port::cells_at(computed, 56));
+    }
     sa_copy(effect, 0, crate::port::cells_len(effect), tape);
+    if crate::port::cells_at(computed, 56) > 0 {
+        ir_pop(tape);
+    }
     if sg_group_needed(computed) == 1 {
         dl_put_ungroup(tape);
     }
@@ -1102,7 +1109,13 @@ pub(crate) fn sg_root(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut un
     if sg_group_needed(computed) == 1 {
         dl_put_group(tape, sg_group_param(computed));
     }
+    if crate::port::cells_at(computed, 56) > 0 {
+        ir_push(tape, crate::port::cells_at(computed, 56));
+    }
     sa_copy(root_effects, 0, crate::port::cells_len(root_effects), tape);
+    if crate::port::cells_at(computed, 56) > 0 {
+        ir_pop(tape);
+    }
     if sg_group_needed(computed) == 1 {
         dl_put_ungroup(tape);
     }

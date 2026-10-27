@@ -2342,4 +2342,7 @@ public final class Props {
     public static int propIsolation() {
         return 257;
     }
+    public static int propImageRendering() {
+        return 243;
+    }
 }

@@ -31,7 +31,7 @@
             [nome.paintcolor :refer [pc-parse]]
             [nome.lang :refer [I32 I64 Blob Cells i64 new-cells]]
             [nome.port :refer [cells-at cells-len cells-drop cells-push blob-u8]]
-            [nome.props :refer [prop-mix-blend-mode prop-isolation prop-mask-image prop-mask-mode prop-mask-size prop-mask-position prop-mask-repeat prop-mask-origin prop-mask-clip prop-mask-composite prop-text-align-last prop-text-justify prop-aspect-ratio prop-outline-style prop-outline-width prop-outline-color prop-outline-offset prop-text-shadow prop-box-shadow prop-transform prop-transform-origin prop-transform-box prop-text-overflow prop-font-kerning prop-font-variant-numeric prop-font-variant-ligatures prop-font-variant-caps prop-font-variant-position prop-font-feature-settings prop-font-variant-east-asian prop-font-variant-alternates prop-word-break prop-overflow-wrap prop-line-break
+            [nome.props :refer [prop-image-rendering prop-mix-blend-mode prop-isolation prop-mask-image prop-mask-mode prop-mask-size prop-mask-position prop-mask-repeat prop-mask-origin prop-mask-clip prop-mask-composite prop-text-align-last prop-text-justify prop-aspect-ratio prop-outline-style prop-outline-width prop-outline-color prop-outline-offset prop-text-shadow prop-box-shadow prop-transform prop-transform-origin prop-transform-box prop-text-overflow prop-font-kerning prop-font-variant-numeric prop-font-variant-ligatures prop-font-variant-caps prop-font-variant-position prop-font-feature-settings prop-font-variant-east-asian prop-font-variant-alternates prop-word-break prop-overflow-wrap prop-line-break
                                 prop-border-collapse prop-border-spacing prop-table-layout prop-empty-cells
                                 prop-white-space-collapse prop-text-wrap-mode
                                 prop-text-align prop-direction prop-hyphens
@@ -347,7 +347,8 @@
 (defn ^:pub ^I32 us-mask-composite [] (return 165))
 (defn ^:pub ^I32 us-mix-blend-mode [] (return 166))
 (defn ^:pub ^I32 us-isolation [] (return 167))
-(defn ^:pub ^I32 ut-extra-count [] (return 35))
+(defn ^:pub ^I32 us-image-rendering [] (return 168))
+(defn ^:pub ^I32 ut-extra-count [] (return 36))
 (defn ^:pub ^I32 ut-extra-prop [^I32 field]
   (if (== field 0) (return (prop-word-break)))
   (if (== field 1) (return (prop-overflow-wrap)))
@@ -383,11 +384,13 @@
   (if (== field 31) (return (prop-mask-clip)))
   (if (== field 32) (return (prop-mask-composite)))
   (if (== field 33) (return (prop-mix-blend-mode)))
-  (return (prop-isolation)))
+  (if (== field 34) (return (prop-isolation)))
+  (return (prop-image-rendering)))
 
 ;; Sparse admission examines every style row. A balanced dispatch keeps
 ;; absent optional properties cheap as this extension grows.
 (defn ^:pub ^I32 ut-extra-field [^I32 prop]
+  (if (== prop (prop-image-rendering)) (return 35))
   (if (== prop (prop-mix-blend-mode)) (return 33))
   (if (== prop (prop-isolation)) (return 34))
   (if (and (>= prop (prop-mask-clip)) (<= prop (prop-mask-size)))

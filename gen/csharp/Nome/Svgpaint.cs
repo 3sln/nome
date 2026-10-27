@@ -1005,7 +1005,13 @@ public static class Svgpaint {
         if (SgGroupNeeded(computed) == 1) {
             Displaylist.DlPutGroup(tape, SgGroupParam(computed));
         }
+        if (nome.Port.CellsAt(computed, 56) > 0) {
+            Imagerender.IrPush(tape, nome.Port.CellsAt(computed, 56));
+        }
         Svgasset.SaCopy(effect, 0, nome.Port.CellsLen(effect), tape);
+        if (nome.Port.CellsAt(computed, 56) > 0) {
+            Imagerender.IrPop(tape);
+        }
         if (SgGroupNeeded(computed) == 1) {
             Displaylist.DlPutUngroup(tape);
         }
@@ -1085,7 +1091,13 @@ public static class Svgpaint {
         if (SgGroupNeeded(computed) == 1) {
             Displaylist.DlPutGroup(tape, SgGroupParam(computed));
         }
+        if (nome.Port.CellsAt(computed, 56) > 0) {
+            Imagerender.IrPush(tape, nome.Port.CellsAt(computed, 56));
+        }
         Svgasset.SaCopy(rootEffects, 0, nome.Port.CellsLen(rootEffects), tape);
+        if (nome.Port.CellsAt(computed, 56) > 0) {
+            Imagerender.IrPop(tape);
+        }
         if (SgGroupNeeded(computed) == 1) {
             Displaylist.DlPutUngroup(tape);
         }

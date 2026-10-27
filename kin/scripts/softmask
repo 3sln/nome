@@ -20,7 +20,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/nome-softmask.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 ./kin/scripts/emit > /dev/null
-for m in surface blend pdfimage pdfwords pdfwrite deflate lu cells limits; do
+for m in csstokens dom imagerender kwtable surface blend pdfimage pdfwords pdfwrite deflate lu cells limits; do
   mkdir -p "$work/$m"
   cp "gen/go/$m/$m.go" "$work/$m/"
 done

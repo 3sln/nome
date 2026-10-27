@@ -1,0 +1,9 @@
+{
+  "commit": "462ac767b378767a894155a6f80e6deebe51b83b",
+  "driver": "/private/tmp/nome-d1184-before",
+  "acceptance": 68,
+  "intended_prior_pdf_changes": [
+    "test/acceptance/svgmaskinput/raster.html"
+  ],
+  "reason": "existing authored pixelated SVG mask images now carry explicit /Interpolate false"
+}

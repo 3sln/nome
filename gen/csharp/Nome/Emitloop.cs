@@ -153,6 +153,13 @@ public static class Emitloop {
                 nome.Port.CellsDrop(steps, 0);
                 EpCopy(marked, steps);
             }
+            int samplingEl = Boxtree.BxAt(boxes, g, Boxtree.BfEl());
+            int samplingMode = Imagerender.IrMode(t, Usedtext.UtFrom(t, rows, samplingEl, Usedtext.UsImageRendering()), Usedtext.UtTo(t, rows, samplingEl, Usedtext.UsImageRendering()));
+            if (samplingMode > 0) {
+                int cell = (g * 8) + 2;
+                int value = nome.Port.CellsAt(colours, cell);
+                nome.Port.CellsSet(colours, cell, value + (samplingMode * 8192));
+            }
             g += 1;
         }
         Paintfill.PfBorders(boxes, nodes, t, rows, lens, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), borders);
@@ -445,6 +452,12 @@ public static class Emitloop {
                     svg = 1;
                 }
             }
+            if (svg == 1) {
+                Svgimage.SiVariants(tape, imgbytes, imgrows, svgprepared, bgbase);
+            }
+            if (Imagerender.IrResolve(tape, 0, 0, bgbase, imgbytes, imgrows) < 0) {
+                throw new System.ArgumentException("image rendering scope failed");
+            }
             while (at < nome.Port.CellsLen(tape)) {
                 int op = Displaylist.DlOp(tape, at);
                 if (op == Displaylist.DlMaskPush()) {
@@ -500,9 +513,6 @@ public static class Emitloop {
                     }
                 }
                 at = Displaylist.DlNext(tape, at);
-            }
-            if (svg == 1) {
-                Svgimage.SiVariants(tape, imgbytes, imgrows, svgprepared, bgbase);
             }
             Pdfdl.PdTaggedOps(tape, EpFlip(geo, prog, pg), imgrows, bgbase, pg, patterns, ops, gforms, gbytes, EpPageGeo(geo, prog, pg, Pagectx.PcxGeoAreaLeft()), kseen, tags);
             Pdfdl.PdShift(shift, EpPageGeo(geo, prog, pg, Pagectx.PcxGeoAreaLeft()));

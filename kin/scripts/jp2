@@ -18,7 +18,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/nome-jp2.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 ./kin/scripts/emit > /dev/null
-for m in jp2 pdfimage pdfwords pdfwrite icc cells limits lu; do
+for m in csstokens dom imagerender kwtable jp2 pdfimage pdfwords pdfwrite icc cells limits lu; do
   mkdir -p "$work/$m"
   cp "gen/go/$m/$m.go" "$work/$m/"
 done

@@ -18,7 +18,8 @@
 ;; four numbers. A writer that parsed the image itself would be a second
 ;; reader of a format that already has one.
 (ns nome.pdfimage
-  (:require [nome.lang :refer [I32 Cells]]
+  (:require [nome.imagerender :refer [ir-key]]
+            [nome.lang :refer [I32 Cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop]]
             [nome.pdfwrite :refer [pw-int pw-open pw-close pw-begin pw-ref
                                    pw-hex-string pw-dict-open
@@ -86,8 +87,8 @@
     (fw-name out (fw-device-cmyk)))
   (return 0))
 
-(defn ^:pub ^I32 pi-jpeg [^Cells body ^I32 w ^I32 h ^I32 components
-                          ^I32 inverted ^I32 icc ^:mut ^Cells out
+(defn ^:pub ^I32 pi-jpeg-mode [^Cells body ^I32 w ^I32 h ^I32 components
+                          ^I32 inverted ^I32 icc ^I32 sample-mode ^:mut ^Cells out
                           ^:mut ^Cells xref]
   (comment "Table 89's image XObject, and its bytes are the JPEG's.")
   (comment "Answers the object number, or -1 for a picture that has no")
@@ -145,6 +146,7 @@
             (pw-space out)
             (pw-array-close out)
             (pw-space out)))
+      (ir-key out sample-mode)
       (fw-key out (fw-filter))
       (fw-name out (fw-dct-decode))
       (pw-space out)
@@ -156,6 +158,9 @@
       (pw-stream out body)
       (pw-close out)
       (return n))))
+
+(defn ^:pub ^I32 pi-jpeg [^Cells body ^I32 w ^I32 h ^I32 components ^I32 inverted ^I32 icc ^:mut ^Cells out ^:mut ^Cells xref]
+ (return (pi-jpeg-mode body w h components inverted icc 0 out xref)))
 
 (defn ^:pub ^I32 pi-jpx [^Cells body ^I32 w ^I32 h ^I32 opacity
                         ^:mut ^Cells out ^:mut ^Cells xref]
@@ -325,9 +330,9 @@
     (return (pi-icc-stream profile components flate out xref)))
   (return -1))
 
-(defn ^:pub ^I32 pi-samples [^Cells body ^I32 w ^I32 h ^I32 components
+(defn ^:pub ^I32 pi-samples-mode [^Cells body ^I32 w ^I32 h ^I32 components
                              ^I32 depth ^I32 predictor ^I32 smask
-                             ^I32 icc ^Cells palette ^:mut ^Cells out
+                             ^I32 icc ^Cells palette ^I32 sample-mode ^:mut ^Cells out
                              ^:mut ^Cells xref]
   (comment "An image whose bytes are samples, compressed. `body` is the")
   (comment "zlib stream -- a PNG's IDAT, or whatever `nome.deflate` made")
@@ -395,6 +400,7 @@
         (do (fw-key out (fw-smask))
             (pw-ref out smask)
             (pw-space out)))
+      (ir-key out sample-mode)
       (fw-key out (fw-filter))
       (fw-name out (fw-flate-decode))
       (pw-space out)
@@ -409,6 +415,9 @@
       (return obj))))
 
 ;; ------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 pi-samples [^Cells body ^I32 w ^I32 h ^I32 components ^I32 depth ^I32 predictor ^I32 smask ^I32 icc ^Cells palette ^:mut ^Cells out ^:mut ^Cells xref]
+ (return (pi-samples-mode body w h components depth predictor smask icc palette 0 out xref)))
 
 (defn ^:pub ^I32 probe [^:mut ^Cells body ^:mut ^Cells out
                         ^:mut ^Cells xref ^:mut ^Cells empty

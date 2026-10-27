@@ -1996,6 +1996,15 @@ public static class Values {
                 return VrValid();
             }
         }
+        if (row == Props.PropImageRendering()) {
+            int begin = nome.Port.CellsAt(toks, from + 1);
+            int last = to - 3;
+            int end = nome.Port.CellsAt(toks, last + 1) + nome.Port.CellsAt(toks, last + 2);
+            if (Imagerender.IrMode(b, begin, end) >= 0) {
+                return VrValid();
+            }
+            return VrInvalid();
+        }
         if (row == Props.PropFontFeatureSettings()) {
             if (Featuretags.FtRead(b, toks, from, to, work) >= 0) {
                 return VrValid();

@@ -11885,6 +11885,24 @@ func main() {
       }
     }
 
+    // D1184: Images3 5.2 and SVG1.1 11.7.5, image dictionaries are per use.
+    {
+      pngBytes:=buildPNG(2,1,2,false,nil,nil,func(x,y,c int)byte {if c==x {return 255};return 0});c:=nomeapi.NewConfig();c.BaseURL="https://interpolate.test/";c.Resolver("https",func(u string)resources.Outcome{if strings.HasSuffix(u,"a.ttf"){return resources.Outcome{Kind:resources.Found,Bytes:realFont}};return resources.Outcome{Kind:resources.Found,Bytes:pngBytes}});eng:=nomeapi.New(c)
+      for _,r:=range []struct{css,want string}{{"auto",""},{"pixelated","false"},{"crisp-edges","false"},{"smooth","true"}}{
+        pdf:=readable(eng.Render(`<style>@font-face{font-family:A;src:url(a.ttf)}body{margin:0;font:12px A;image-rendering:`+r.css+`}</style><img src="x.png" width=80 height=40>`,nomeapi.Medium{Inline:200*64,FirstRoom:120*64,NextRoom:120*64}))
+        value:="";if bytes.Contains(pdf,[]byte("/Interpolate false")){value="false"};if bytes.Contains(pdf,[]byte("/Interpolate true")){value="true"};check("image rendering: inherited "+r.css,value,r.want)
+      }
+    }
+
+    {
+      var cases []struct{Name,HTML string;Mode int32};raw,e:=os.ReadFile(filepath.Join(os.Args[1],"../acceptance/renderinput/cases.json"));if e!=nil{panic(e)};if e=json.Unmarshal(raw,&cases);e!=nil{panic(e)}
+      pngBytes:=buildPNG(2,1,2,false,nil,nil,func(x,y,c int)byte {if c==x{return 255};return 0});c:=nomeapi.NewConfig();c.BaseURL="https://sampling.test/";c.Resolver("https",func(u string)resources.Outcome{if strings.HasSuffix(u,"a.ttf"){return resources.Outcome{Kind:resources.Found,Bytes:realFont}};return resources.Outcome{Kind:resources.Found,Bytes:pngBytes}});eng:=nomeapi.New(c)
+      for _,r:=range cases{
+        pdf:=readable(eng.Render(`<style>@font-face{font-family:A;src:url(a.ttf)}body{margin:0;font:12px A}</style>`+r.HTML,nomeapi.Medium{Inline:200*64,FirstRoom:120*64,NextRoom:120*64}));value:="auto";if bytes.Contains(pdf,[]byte("/Interpolate false")){value="nearest"};if bytes.Contains(pdf,[]byte("/Interpolate true")){value="smooth"};check("image rendering: "+r.Name,value,[]string{"auto","nearest","smooth"}[r.Mode])
+      }
+      pdf:=readable(eng.Render(`<style>@font-face{font-family:A;src:url(a.ttf)}body{font:12px A}</style><img src=x.png style="image-rendering:pixelated" width=40 height=20><img src=x.png style="image-rendering:smooth" width=40 height=20>`,nomeapi.Medium{Inline:200*64,FirstRoom:120*64,NextRoom:120*64}));check("image rendering: same asset independent uses",fmt.Sprint(bytes.Contains(pdf,[]byte("/Interpolate true"))&&bytes.Contains(pdf,[]byte("/Interpolate false"))),"true")
+    }
+
     // D1183: Compositing1 3.2-3.4 and 10; independent float arithmetic
     // and screen/print witnesses are recorded by htmlblends-chrome.
     {

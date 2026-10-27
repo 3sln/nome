@@ -1,0 +1,26 @@
+[
+  {
+    "name": "nearest-becomes-smooth",
+    "path": "kin/imagerender.kin",
+    "source_sha256": "b6267da55ad379e0dae1fee2566643e85c64665f26c8362b147184a307ec455e",
+    "compiled_assertion_red": true,
+    "exit": 1,
+    "log": "mutant-nearest-becomes-smooth.txt.gz"
+  },
+  {
+    "name": "discard-html-sampling",
+    "path": "kin/emitloop.kin",
+    "source_sha256": "555a393edea10a87c45c730846e39ffd9b82eb3bf1531a897b838247bb288dbe",
+    "compiled_assertion_red": true,
+    "exit": 1,
+    "log": "mutant-discard-html-sampling.txt.gz"
+  },
+  {
+    "name": "deduplicate-different-sampling",
+    "path": "kin/pdfdl.kin",
+    "source_sha256": "4a9af238b9b948ec85dc53c8538435142f67c9bcbbf815526abb6f8c6612250d",
+    "compiled_assertion_red": true,
+    "exit": 1,
+    "log": "mutant-deduplicate-different-sampling.txt.gz"
+  }
+]

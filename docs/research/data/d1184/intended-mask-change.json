@@ -1,0 +1,21 @@
+{
+  "before": {
+    "hashes": {
+      "go": "db381595bf53b435d08d068eb8fd9fb994cf0e29e59fbfb14db500e60d1531ce",
+      "rust": "db381595bf53b435d08d068eb8fd9fb994cf0e29e59fbfb14db500e60d1531ce",
+      "java": "db381595bf53b435d08d068eb8fd9fb994cf0e29e59fbfb14db500e60d1531ce",
+      "csharp": "db381595bf53b435d08d068eb8fd9fb994cf0e29e59fbfb14db500e60d1531ce"
+    },
+    "raster_sha256": "46d802518777da536519eb08514ed6798536c5165edd657d90c1ee5de73e729b"
+  },
+  "after": {
+    "hashes": {
+      "go": "5aa8524748d50231c1fac4a8f8ab031ecb0d3b843eb71c986fa9b9f594ff2a6a",
+      "rust": "5aa8524748d50231c1fac4a8f8ab031ecb0d3b843eb71c986fa9b9f594ff2a6a",
+      "java": "5aa8524748d50231c1fac4a8f8ab031ecb0d3b843eb71c986fa9b9f594ff2a6a",
+      "csharp": "5aa8524748d50231c1fac4a8f8ab031ecb0d3b843eb71c986fa9b9f594ff2a6a"
+    },
+    "raster_sha256": "46d802518777da536519eb08514ed6798536c5165edd657d90c1ee5de73e729b"
+  },
+  "pixels_byte_identical_288dpi": true
+}

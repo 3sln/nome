@@ -2220,7 +2220,9 @@ pub fn pd_same_picture(images: &mut crate::port::Cells, id: i32) -> i32 {
         if pd_drawable(images, j) == 1 {
             if pd_image_cell(images, j, 0) == at {
                 if pd_image_cell(images, j, 1) == many {
-                    return j;
+                    if pd_image_cell(images, j, 5) == pd_image_cell(images, id, 5) {
+                        return j;
+                    }
                 }
             }
         }
@@ -2569,14 +2571,14 @@ pub(crate) fn pd_xobject(fonts: &mut crate::port::Cells, images: &mut crate::por
         }
         if crate::port::cells_len(mask) > 0 {
             crate::port::cells_drop(none, 0);
-            smask = pi_samples(mask, pd_image_cell(images, id, 2), pd_image_cell(images, id, 3), 1, pd_image_cell(images, id, 12), pi_none(), -1, -1, none, out, xref);
+            smask = pi_samples_mode(mask, pd_image_cell(images, id, 2), pd_image_cell(images, id, 3), 1, pd_image_cell(images, id, 12), pi_none(), -1, -1, none, pd_image_cell(images, id, 5) / 2, out, xref);
             if smask < 0 {
                 return -1;
             }
         }
-        return pi_samples(body, pd_image_cell(images, id, 2), pd_image_cell(images, id, 3), pd_image_cell(images, id, 4), pd_image_cell(images, id, 7), predictor, smask, -1, palette, out, xref);
+        return pi_samples_mode(body, pd_image_cell(images, id, 2), pd_image_cell(images, id, 3), pd_image_cell(images, id, 4), pd_image_cell(images, id, 7), predictor, smask, -1, palette, pd_image_cell(images, id, 5) / 2, out, xref);
     }
-    return pi_jpeg(body, pd_image_cell(images, id, 2), pd_image_cell(images, id, 3), pd_image_cell(images, id, 4), pd_image_cell(images, id, 5), -1, out, xref);
+    return pi_jpeg_mode(body, pd_image_cell(images, id, 2), pd_image_cell(images, id, 3), pd_image_cell(images, id, 4), pd_image_cell(images, id, 5) % 2, -1, pd_image_cell(images, id, 5) / 2, out, xref);
 }
 pub(crate) fn pd_embed(face: &[u8], prog: &mut crate::port::Cells, flate: i32, flags: &mut crate::port::Cells, fname: &mut crate::port::Cells, uni: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, mut base: &mut crate::port::Cells, mut tmp: &mut crate::port::Cells, mut zout: &mut crate::port::Cells, mut ztmp: &mut crate::port::Cells, mut zst: &mut crate::port::Cells, mut zhead: &mut crate::port::Cells, mut zprev: &mut crate::port::Cells, mut zbest: &mut crate::port::Cells, mut ztoks: &mut crate::port::Cells, mut cmap: &mut crate::port::Cells, mut cmapz: &mut crate::port::Cells) -> i32 {
     // The five font objects around one program, COMPRESSED WHEN
@@ -3453,6 +3455,9 @@ pub fn pd_document_body(streams: &mut crate::port::Cells, index: &mut crate::por
             }
             if (pd_image_cell(images, im, 6) == pd_kind_jpeg()) && (pd_image_cell(images, im, 4) == 4) {
                 cmyk = 1;
+            }
+            if (pd_vector_kind(pd_image_cell(images, im, 6)) == 0) && ((pd_image_cell(images, im, 5) / 2) == 2) {
+                panic!("{}", "PDF/A forbids image interpolation");
             }
             im += 1;
         }

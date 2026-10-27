@@ -65,7 +65,7 @@
             [nome.cff :refer [cz-tag-cff]]
             [nome.cmap :refer [table-offset]]
             [nome.deflate :refer [dz-zlib]]
-            [nome.pdfimage :refer [pi-jpeg pi-samples pi-png-predictor
+            [nome.pdfimage :refer [pi-jpeg-mode pi-samples-mode pi-jpeg pi-samples pi-png-predictor
                                    pi-none]]
             [nome.pngread :refer [pr-legal pr-channels pr-read pr-ok
                                   pr-colour-plane pr-alpha-plane
@@ -79,7 +79,7 @@
             [nome.link :refer [lk-tagged-annot lk-tagged-annot-goto lk-goto lk-number]]
             [nome.bookmark :refer [bo-tree bo-cells bo-none bo-root-count]]
             [nome.raster :refer [ra-evenodd]]
-            [kin.lang :refer [defn declarefn return let set while if comment
+            [kin.lang :refer [panic defn declarefn return let set while if comment
                               do + - * < > <= >= == != quot rem or and]]))
 
 (declarefn pd-body)
@@ -1910,7 +1910,7 @@
       (do (if (== (pd-drawable images j) 1)
             (if (== (pd-image-cell images j 0) at)
               (if (== (pd-image-cell images j 1) many)
-                (return j))))
+                (if (== (pd-image-cell images j 5) (pd-image-cell images id 5)) (return j)))))
           (set j (+ j 1))))
     (return -1)))
 
@@ -2123,21 +2123,21 @@
         (set predictor (pi-none)))
       (if (> (cells-len mask) 0)
         (do (cells-drop none 0)
-            (set smask (pi-samples mask (pd-image-cell images id 2)
+            (set smask (pi-samples-mode mask (pd-image-cell images id 2)
                                    (pd-image-cell images id 3) 1
                                    (pd-image-cell images id 12) (pi-none)
-                                   -1 -1 none out xref))
+                                   -1 -1 none (quot (pd-image-cell images id 5) 2) out xref))
             (if (< smask 0)
               (return -1))))
-      (return (pi-samples body (pd-image-cell images id 2)
+      (return (pi-samples-mode body (pd-image-cell images id 2)
                           (pd-image-cell images id 3)
                           (pd-image-cell images id 4)
                           (pd-image-cell images id 7)
-                          predictor smask -1 palette out xref))))
-  (return (pi-jpeg body (pd-image-cell images id 2)
+                          predictor smask -1 palette (quot (pd-image-cell images id 5) 2) out xref))))
+  (return (pi-jpeg-mode body (pd-image-cell images id 2)
                    (pd-image-cell images id 3)
                    (pd-image-cell images id 4)
-                   (pd-image-cell images id 5) -1 out xref)))
+                   (rem (pd-image-cell images id 5) 2) -1 (quot (pd-image-cell images id 5) 2) out xref)))
 
 (defn ^I32 pd-embed [^Blob face ^Cells prog ^I32 flate ^Cells flags
                      ^Cells fname ^Cells uni ^:mut ^Cells out
@@ -2970,6 +2970,7 @@
                   (if (> (pd-image-cell images im 11) 0) (set transparency 1)))
                 (if (and (== (pd-image-cell images im 6) (pd-kind-jpeg))
                          (== (pd-image-cell images im 4) 4)) (set cmyk 1))
+                (if (and (== (pd-vector-kind (pd-image-cell images im 6)) 0) (== (quot (pd-image-cell images im 5) 2) 2)) (panic "PDF/A forbids image interpolation"))
                 (set im (+ im 1))))
           (pm-refuse (pm-issue (sk-claim) meta tags transparency cmyk))))
     (let [^I32 metadata (pm-write out xref meta zout ztmp zst zhead zprev zbest ztoks)]

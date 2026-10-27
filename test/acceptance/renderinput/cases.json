@@ -1,0 +1,146 @@
+[
+  {
+    "name": "html auto",
+    "html": "<img id=probe style=\"image-rendering:auto\" width=80 height=80 src=\"../assets/rendering/checker.png\">",
+    "mode": 0,
+    "computed": "auto"
+  },
+  {
+    "name": "inherited auto",
+    "html": "<div style=\"image-rendering:auto\"><img id=probe width=80 height=80 src=\"../assets/rendering/checker.png\"></div>",
+    "mode": 0,
+    "computed": "auto"
+  },
+  {
+    "name": "background auto",
+    "html": "<div id=probe style=\"width:80px;height:80px;background:url(../assets/rendering/checker.png) 0 0/80px 80px no-repeat;image-rendering:auto\"></div>",
+    "mode": 0,
+    "computed": "auto"
+  },
+  {
+    "name": "svg auto",
+    "html": "<svg id=probe width=\"80\" height=\"80\" style=\"image-rendering:auto\"><image href=\"../assets/rendering/checker.png\" width=\"80\" height=\"80\"/></svg>",
+    "mode": 0,
+    "computed": "auto"
+  },
+  {
+    "name": "html pixelated",
+    "html": "<img id=probe style=\"image-rendering:pixelated\" width=80 height=80 src=\"../assets/rendering/checker.png\">",
+    "mode": 1,
+    "computed": "pixelated"
+  },
+  {
+    "name": "inherited pixelated",
+    "html": "<div style=\"image-rendering:pixelated\"><img id=probe width=80 height=80 src=\"../assets/rendering/checker.png\"></div>",
+    "mode": 1,
+    "computed": "pixelated"
+  },
+  {
+    "name": "background pixelated",
+    "html": "<div id=probe style=\"width:80px;height:80px;background:url(../assets/rendering/checker.png) 0 0/80px 80px no-repeat;image-rendering:pixelated\"></div>",
+    "mode": 1,
+    "computed": "pixelated"
+  },
+  {
+    "name": "svg pixelated",
+    "html": "<svg id=probe width=\"80\" height=\"80\" style=\"image-rendering:pixelated\"><image href=\"../assets/rendering/checker.png\" width=\"80\" height=\"80\"/></svg>",
+    "mode": 1,
+    "computed": "pixelated"
+  },
+  {
+    "name": "html crisp-edges",
+    "html": "<img id=probe style=\"image-rendering:crisp-edges\" width=80 height=80 src=\"../assets/rendering/checker.png\">",
+    "mode": 1,
+    "computed": "crisp-edges"
+  },
+  {
+    "name": "inherited crisp-edges",
+    "html": "<div style=\"image-rendering:crisp-edges\"><img id=probe width=80 height=80 src=\"../assets/rendering/checker.png\"></div>",
+    "mode": 1,
+    "computed": "crisp-edges"
+  },
+  {
+    "name": "background crisp-edges",
+    "html": "<div id=probe style=\"width:80px;height:80px;background:url(../assets/rendering/checker.png) 0 0/80px 80px no-repeat;image-rendering:crisp-edges\"></div>",
+    "mode": 1,
+    "computed": "crisp-edges"
+  },
+  {
+    "name": "svg crisp-edges",
+    "html": "<svg id=probe width=\"80\" height=\"80\" style=\"image-rendering:crisp-edges\"><image href=\"../assets/rendering/checker.png\" width=\"80\" height=\"80\"/></svg>",
+    "mode": 1,
+    "computed": "crisp-edges"
+  },
+  {
+    "name": "html smooth",
+    "html": "<img id=probe style=\"image-rendering:smooth\" width=80 height=80 src=\"../assets/rendering/checker.png\">",
+    "mode": 2,
+    "computed": "smooth"
+  },
+  {
+    "name": "inherited smooth",
+    "html": "<div style=\"image-rendering:smooth\"><img id=probe width=80 height=80 src=\"../assets/rendering/checker.png\"></div>",
+    "mode": 2,
+    "computed": "smooth"
+  },
+  {
+    "name": "background smooth",
+    "html": "<div id=probe style=\"width:80px;height:80px;background:url(../assets/rendering/checker.png) 0 0/80px 80px no-repeat;image-rendering:smooth\"></div>",
+    "mode": 2,
+    "computed": "smooth"
+  },
+  {
+    "name": "svg smooth",
+    "html": "<svg id=probe width=\"80\" height=\"80\" style=\"image-rendering:smooth\"><image href=\"../assets/rendering/checker.png\" width=\"80\" height=\"80\"/></svg>",
+    "mode": 2,
+    "computed": "smooth"
+  },
+  {
+    "name": "html optimizeSpeed",
+    "html": "<img id=probe style=\"image-rendering:optimizeSpeed\" width=80 height=80 src=\"../assets/rendering/checker.png\">",
+    "mode": 1,
+    "computed": "optimizeSpeed"
+  },
+  {
+    "name": "inherited optimizeSpeed",
+    "html": "<div style=\"image-rendering:optimizeSpeed\"><img id=probe width=80 height=80 src=\"../assets/rendering/checker.png\"></div>",
+    "mode": 1,
+    "computed": "optimizeSpeed"
+  },
+  {
+    "name": "background optimizeSpeed",
+    "html": "<div id=probe style=\"width:80px;height:80px;background:url(../assets/rendering/checker.png) 0 0/80px 80px no-repeat;image-rendering:optimizeSpeed\"></div>",
+    "mode": 1,
+    "computed": "optimizeSpeed"
+  },
+  {
+    "name": "svg optimizeSpeed",
+    "html": "<svg id=probe width=\"80\" height=\"80\" style=\"image-rendering:optimizeSpeed\"><image href=\"../assets/rendering/checker.png\" width=\"80\" height=\"80\"/></svg>",
+    "mode": 1,
+    "computed": "optimizeSpeed"
+  },
+  {
+    "name": "html optimizeQuality",
+    "html": "<img id=probe style=\"image-rendering:optimizeQuality\" width=80 height=80 src=\"../assets/rendering/checker.png\">",
+    "mode": 2,
+    "computed": "optimizeQuality"
+  },
+  {
+    "name": "inherited optimizeQuality",
+    "html": "<div style=\"image-rendering:optimizeQuality\"><img id=probe width=80 height=80 src=\"../assets/rendering/checker.png\"></div>",
+    "mode": 2,
+    "computed": "optimizeQuality"
+  },
+  {
+    "name": "background optimizeQuality",
+    "html": "<div id=probe style=\"width:80px;height:80px;background:url(../assets/rendering/checker.png) 0 0/80px 80px no-repeat;image-rendering:optimizeQuality\"></div>",
+    "mode": 2,
+    "computed": "optimizeQuality"
+  },
+  {
+    "name": "svg optimizeQuality",
+    "html": "<svg id=probe width=\"80\" height=\"80\" style=\"image-rendering:optimizeQuality\"><image href=\"../assets/rendering/checker.png\" width=\"80\" height=\"80\"/></svg>",
+    "mode": 2,
+    "computed": "optimizeQuality"
+  }
+]

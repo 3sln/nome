@@ -5,6 +5,7 @@ use crate::nome::csstokens::*;
 use crate::nome::cssvalues::*;
 use crate::nome::featuretags::*;
 use crate::nome::grammar::*;
+use crate::nome::imagerender::*;
 use crate::nome::propname::*;
 use crate::nome::props::*;
 use crate::nome::sheet::*;
@@ -1999,6 +2000,15 @@ pub fn check_value(mut work: &mut crate::port::Cells, mut accs: &mut crate::port
         if wide_keyword(b, toks, value_start(vals, 0)) == 1 {
             return vr_valid();
         }
+    }
+    if row == prop_image_rendering() {
+        let begin: i32 = crate::port::cells_at(toks, from + 1);
+        let last: i32 = to - 3;
+        let end: i32 = crate::port::cells_at(toks, last + 1) + crate::port::cells_at(toks, last + 2);
+        if ir_mode(b, begin, end) >= 0 {
+            return vr_valid();
+        }
+        return vr_invalid();
     }
     if row == prop_font_feature_settings() {
         if ft_read(b, toks, from, to, work) >= 0 {

@@ -153,6 +153,13 @@ public final class Emitloop {
                 nome.Port.cellsDrop(steps, 0);
                 epCopy(marked, steps);
             }
+            int samplingEl = Boxtree.bxAt(boxes, g, Boxtree.bfEl());
+            int samplingMode = Imagerender.irMode(t, Usedtext.utFrom(t, rows, samplingEl, Usedtext.usImageRendering()), Usedtext.utTo(t, rows, samplingEl, Usedtext.usImageRendering()));
+            if (samplingMode > 0) {
+                int cell = (g * 8) + 2;
+                int value = nome.Port.cellsAt(colours, cell);
+                nome.Port.cellsSet(colours, cell, value + (samplingMode * 8192));
+            }
             g += 1;
         }
         Paintfill.pfBorders(boxes, nodes, t, rows, lens, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), borders);
@@ -445,6 +452,12 @@ public final class Emitloop {
                     svg = 1;
                 }
             }
+            if (svg == 1) {
+                Svgimage.siVariants(tape, imgbytes, imgrows, svgprepared, bgbase);
+            }
+            if (Imagerender.irResolve(tape, 0, 0, bgbase, imgbytes, imgrows) < 0) {
+                throw new IllegalArgumentException("image rendering scope failed");
+            }
             while (at < nome.Port.cellsLen(tape)) {
                 int op = Displaylist.dlOp(tape, at);
                 if (op == Displaylist.dlMaskPush()) {
@@ -500,9 +513,6 @@ public final class Emitloop {
                     }
                 }
                 at = Displaylist.dlNext(tape, at);
-            }
-            if (svg == 1) {
-                Svgimage.siVariants(tape, imgbytes, imgrows, svgprepared, bgbase);
             }
             Pdfdl.pdTaggedOps(tape, epFlip(geo, prog, pg), imgrows, bgbase, pg, patterns, ops, gforms, gbytes, epPageGeo(geo, prog, pg, Pagectx.pcxGeoAreaLeft()), kseen, tags);
             Pdfdl.pdShift(shift, epPageGeo(geo, prog, pg, Pagectx.pcxGeoAreaLeft()));

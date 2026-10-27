@@ -21,12 +21,13 @@
 ;; them, so the glyphs and alphas are read off each tape as it is made --
 ;; the same tapes, read in the same order, so the same lists.
 (ns nome.emitloop
-  (:require [nome.blendvalue :refer [bv-pack]]
+  (:require [nome.imagerender :refer [ir-mode ir-resolve]]
+            [nome.blendvalue :refer [bv-pack]]
             [nome.htmlmask :refer [hm-build]]
             [nome.maskeffect :refer [hm-start]]
             [nome.clipeffect :refer [hc-start]]
             [nome.htmlclip :refer [hc-build]]
-            [nome.usedtext :refer [ut-blend-mode ut-isolation ut-any-blend ut-mask-active ut-any-mask ut-clip-active]]
+            [nome.usedtext :refer [ut-from ut-to us-image-rendering ut-blend-mode ut-isolation ut-any-blend ut-mask-active ut-any-mask ut-clip-active]]
             [nome.shadowraster :refer [sr-expand]]
             [nome.shadowvalue :refer [sv-build sv-enabled sv-start sv-has]]
             [nome.transformpaint :refer [hp-build]]
@@ -171,6 +172,9 @@
                 (pa-group-marks order steps g marked)
                 (cells-drop steps 0)
                 (ep-copy marked steps)))
+            (let [^I32 sampling-el (bx-at boxes g (bf-el))
+                  ^I32 sampling-mode (ir-mode t (ut-from t rows sampling-el (us-image-rendering)) (ut-to t rows sampling-el (us-image-rendering)))]
+              (if (> sampling-mode 0) (let [^I32 cell (+ (* g 8) 2) ^I32 value (cells-at colours cell)] (cells-set colours cell (+ value (* sampling-mode 8192))))))
             (set g (+ g 1)))))
     (pf-borders boxes nodes t rows lens (new-cells) (new-cells) (new-cells)
                 (new-cells) (new-cells) (new-cells) borders)
@@ -448,6 +452,8 @@
         (let [^I32 lowered (si-page-effects tape faces (ep-page-geo geo prog pg (pcx-geo-box-width)) (ep-flip geo prog pg) svgprepared bgbase imgbytes imgrows)]
           (if (< lowered 0) (panic "HTML mask lowering failed"))
           (if (> lowered 0) (set svg 1))))
+        (if (== svg 1) (si-variants tape imgbytes imgrows svgprepared bgbase))
+        (if (< (ir-resolve tape 0 0 bgbase imgbytes imgrows) 0) (panic "image rendering scope failed"))
         (while (< at (cells-len tape))
           (do (let [^I32 op (dl-op tape at)]
                 (if (== op (dl-mask-push))
@@ -488,7 +494,6 @@
                                         (cells-push pairs id))))))
                               (set g (+ g 1)))))))))
               (set at (dl-next tape at))))
-        (if (== svg 1) (si-variants tape imgbytes imgrows svgprepared bgbase))
         (pd-tagged-ops tape (ep-flip geo prog pg) imgrows bgbase pg patterns ops
                 gforms gbytes (ep-page-geo geo prog pg (pcx-geo-area-left))
                 kseen tags)

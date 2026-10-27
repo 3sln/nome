@@ -1996,6 +1996,15 @@ public final class Values {
                 return vrValid();
             }
         }
+        if (row == Props.propImageRendering()) {
+            int begin = nome.Port.cellsAt(toks, from + 1);
+            int last = to - 3;
+            int end = nome.Port.cellsAt(toks, last + 1) + nome.Port.cellsAt(toks, last + 2);
+            if (Imagerender.irMode(b, begin, end) >= 0) {
+                return vrValid();
+            }
+            return vrInvalid();
+        }
         if (row == Props.propFontFeatureSettings()) {
             if (Featuretags.ftRead(b, toks, from, to, work) >= 0) {
                 return vrValid();

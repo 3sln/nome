@@ -2860,6 +2860,46 @@
       "identity": true,
       "page_footer": false,
       "nome_pages": 1
+    },
+    {
+      "id": "image-sampling-register",
+      "title": "Image sampling register",
+      "category": "graphics",
+      "features": [
+        "image-rendering",
+        "PNG",
+        "per-occurrence interpolation",
+        "native SVG"
+      ],
+      "required_text": [
+        "Image sampling register",
+        "Separate image rendering choices"
+      ],
+      "identity": true,
+      "nome_pages": 1,
+      "regions": [
+        {
+          "page": 1,
+          "x": 24,
+          "y": 100,
+          "width": 80,
+          "height": 80,
+          "dpi": 288,
+          "max_mae": 0.025,
+          "max_ink_diff": 0.2
+        },
+        {
+          "page": 1,
+          "x": 144,
+          "y": 100,
+          "width": 80,
+          "height": 80,
+          "dpi": 288,
+          "max_mae": 0.025,
+          "max_ink_diff": 0.2
+        }
+      ],
+      "page_footer": false
     }
   ],
   "oracle_gaps": {

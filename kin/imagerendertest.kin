@@ -1,0 +1,75 @@
+(ns nome.imagerendertest
+ (:require [nome.lang :refer [I32 Blob Cells]]
+           [nome.port :refer [blob-len cells-push cells-at cells-len cells-set]]
+           [nome.test :refer [deftest assert-eq new-cells text-blob]]
+           [nome.svgstyle :refer [ss-stride ss-compute]]
+           [nome.imagerender :refer [ir-mode ir-key ir-push ir-pop ir-resolve]]
+           [nome.usedtext :refer [ut-extra-field ut-extra-prop ut-slot-count]]
+           [nome.props :refer [prop-image-rendering]]
+           [kin.lang :refer [defn return let set while if do + * <]]))
+(deftest test-image-rendering-keyword-space-escape-and-svg-aliases
+ (let [^Blob pixel (text-blob "  PIXELATED ") ^Blob escaped (text-blob "\\70 ixelated")
+       ^Blob crisp (text-blob "crisp-edges") ^Blob smooth (text-blob "smooth") ^Blob speed (text-blob "optimizeSpeed")
+       ^Blob quality (text-blob "optimizeQuality") ^Blob bad (text-blob "smooth pixelated")]
+  (assert-eq (ir-mode pixel 0 (blob-len pixel)) 1 "pixelated prefers nearest sampling")
+  (assert-eq (ir-mode escaped 0 (blob-len escaped)) 1 "CSS name escapes decode")
+  (assert-eq (ir-mode crisp 0 (blob-len crisp)) 1 "crisp edges preserve pixels")
+  (assert-eq (ir-mode smooth 0 (blob-len smooth)) 2 "smooth permits interpolation")
+  (assert-eq (ir-mode speed 0 (blob-len speed)) 1 "SVG optimizeSpeed")
+  (assert-eq (ir-mode quality 0 (blob-len quality)) 2 "SVG optimizeQuality")
+  (assert-eq (ir-mode bad 0 (blob-len bad)) -1 "whole keyword required")))
+(deftest test-image-rendering-sparse-slot-keeps-host-interface
+ (assert-eq (ut-extra-prop 35) (prop-image-rendering) "property row admitted")
+ (assert-eq (ut-extra-field (prop-image-rendering)) 35 "sparse reverse mapping")
+ (assert-eq (ut-slot-count) 125 "dense text table is fixed"))
+(deftest test-image-rendering-pdf-key-default-is-byte-empty
+ (let [^Cells out (new-cells)]
+  (ir-key out 0) (assert-eq (cells-len out) 0 "auto preserves old bytes")
+  (ir-key out 1) (assert-eq (cells-len out) 19 "explicit false entry")
+  (assert-eq (cells-at out 13) 102 "false begins with f")
+  (ir-key out 2) (assert-eq (cells-len out) 37 "true entry follows")
+  (assert-eq (cells-at out 32) 116 "true begins with t")))
+(defn ^I32 irt-row [^Cells rows]
+ (let [^:mut ^I32 k 0] (while (< k 13) (do (cells-push rows 0) (set k (+ k 1)))))
+ (cells-set rows 2 1) (cells-set rows 3 1) (cells-set rows 4 3) (cells-set rows 6 2) (cells-set rows 7 8) (return 0))
+(defn ^I32 irt-image [^Cells tape]
+ (cells-push tape 3) (cells-push tape 5) (cells-push tape 0)
+ (cells-push tape 0) (cells-push tape 0) (cells-push tape 64) (cells-push tape 64) (return 0))
+(deftest test-image-rendering-occurrences-never-change-source-or-each-other
+ (let [^Cells tape (new-cells) ^Cells rows (new-cells) ^Cells data (new-cells)]
+  (irt-row rows) (ir-push tape 1) (irt-image tape) (ir-pop tape)
+  (ir-push tape 2) (irt-image tape) (ir-pop tape) (irt-image tape)
+  (assert-eq (ir-resolve tape 0 0 0 data rows) 1 "sampling scopes consumed")
+  (assert-eq (cells-len tape) 21 "only three native image occurrences remain")
+  (assert-eq (cells-at tape 2) 1 "nearest variant")
+  (assert-eq (cells-at tape 9) 2 "smooth independent variant")
+  (assert-eq (cells-at tape 16) 0 "auto retains source id")
+  (assert-eq (cells-at rows 5) 0 "source row untouched")
+  (assert-eq (cells-at rows 18) 2 "nearest recorded")
+  (assert-eq (cells-at rows 31) 4 "smooth recorded")))
+(deftest test-image-rendering-nested-explicit-auto-restores-the-parent
+ (let [^Cells tape (new-cells) ^Cells rows (new-cells) ^Cells data (new-cells)]
+  (irt-row rows) (ir-push tape 2) (ir-push tape 3) (irt-image tape) (ir-pop tape) (irt-image tape) (ir-pop tape)
+  (assert-eq (ir-resolve tape 0 0 0 data rows) 1 "nested scopes lower")
+  (assert-eq (cells-at tape 2) 0 "explicit auto reset")
+  (assert-eq (cells-at tape 9) 1 "outer smooth restored")
+  (assert-eq (cells-len rows) 26 "one variant only")))
+(deftest test-image-rendering-absent-resource-remains-an-absent-resource
+ (let [^Cells tape (new-cells) ^Cells rows (new-cells) ^Cells data (new-cells)]
+  (irt-image tape) (cells-set tape 2 -1)
+  (assert-eq (ir-resolve tape 0 0 0 data rows) 0 "unavailable sources do not create sampling errors")
+  (assert-eq (cells-at tape 2) -1 "missing resource id retained")))
+
+(deftest test-image-rendering-svg-inheritance-and-explicit-auto-reset
+ (let [^Cells styles (new-cells) ^Cells values (new-cells) ^Cells parent (new-cells) ^Cells resolved (new-cells) ^Cells dash (new-cells) ^:mut ^I32 k 0]
+  (while (< k (* (ss-stride) 6)) (do (cells-push styles 0) (set k (+ k 1))))
+  (set k 0) (while (< k (ss-stride)) (do (cells-push parent 0) (set k (+ k 1))))
+  (cells-set parent 56 2)
+  (ss-compute styles values 0 parent resolved dash)
+  (assert-eq (cells-at resolved 56) 2 "SVG descendants inherit smooth sampling")
+  (cells-push values 97) (cells-push values 117) (cells-push values 116) (cells-push values 111)
+  (cells-set styles (+ (* 56 6) 1) 4) (cells-set styles (+ (* 56 6) 5) 1)
+  (ss-compute styles values 0 parent resolved dash)
+  (assert-eq (cells-at resolved 56) 3 "explicit auto resets an inherited preference")
+  (ss-compute styles values 0 (new-cells) resolved dash)
+  (assert-eq (cells-at resolved 56) 0 "ordinary initial auto emits no scope")))

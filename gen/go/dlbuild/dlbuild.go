@@ -14,6 +14,7 @@ import (
 	"nome/fragment"
 	"nome/geom"
 	"nome/imagemeta"
+	"nome/imagerender"
 	"nome/lu"
 	"nome/maskeffect"
 	"nome/objectfit"
@@ -61,7 +62,15 @@ func BgGroupParam(colours *port.Cells, box int32) int32 {
 	if at >= port.CellsLen(colours) {
 		return 255
 	}
-	return port.CellsAt(colours, at)
+	return port.CellsAt(colours, at) % 8192
+}
+
+func bgSampling(colours *port.Cells, box int32) int32 {
+	var at int32 = (box * 8) + 2
+	if at >= port.CellsLen(colours) {
+		return 0
+	}
+	return port.CellsAt(colours, at) / 8192
 }
 
 func BgOpacity(colours *port.Cells, box int32) int32 {
@@ -2670,6 +2679,10 @@ func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frag
 				var sliced int32 = 0
 				var shadowSliced int32 = 0
 				var overflowClips int32 = dbOverflow(images, overflowStart, placed, frags, radii, colours, borders, box, phase, p, path, quad, tape, effectScopes)
+				var sampleMode int32 = bgSampling(colours, box)
+				if (sampleMode > 0) && ((phase == paint.PaBgImage()) || ((phase == paint.PaBorder()) || (phase == paint.PaContent()))) {
+					imagerender.IrPush(tape, sampleMode)
+				}
 				if (shadowStart < port.CellsLen(radii)) && (strip > isize) {
 					if (phase == paint.PaBgColor()) || (phase == paint.PaBorder()) {
 						var hx int32 = x
@@ -2834,6 +2847,9 @@ func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frag
 				if sliced == 1 {
 					displaylist.DlPutUnclip(tape)
 					wrote += 2
+				}
+				if (bgSampling(colours, box) > 0) && ((phase == paint.PaBgImage()) || ((phase == paint.PaBorder()) || (phase == paint.PaContent()))) {
+					imagerender.IrPop(tape)
 				}
 				DbRestoreEffects(effectScopes, overflowClips, tape)
 				// A GROUP IS OPENED AND CLOSED ONCE A PAGE, at

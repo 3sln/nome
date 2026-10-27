@@ -485,8 +485,11 @@ public static class Usedtext {
     public static int UsIsolation() {
         return 167;
     }
+    public static int UsImageRendering() {
+        return 168;
+    }
     public static int UtExtraCount() {
-        return 35;
+        return 36;
     }
     public static int UtExtraProp(int field) {
         if (field == 0) {
@@ -591,9 +594,15 @@ public static class Usedtext {
         if (field == 33) {
             return Props.PropMixBlendMode();
         }
-        return Props.PropIsolation();
+        if (field == 34) {
+            return Props.PropIsolation();
+        }
+        return Props.PropImageRendering();
     }
     public static int UtExtraField(int prop) {
+        if (prop == Props.PropImageRendering()) {
+            return 35;
+        }
         if (prop == Props.PropMixBlendMode()) {
             return 33;
         }

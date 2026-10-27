@@ -1,0 +1,27 @@
+#!/usr/bin/env python3
+"""D1184 per-occurrence sampling, four hosts, native SVG, frozen controls."""
+from pathlib import Path
+import argparse,runpy,json,tempfile,hashlib,subprocess,os,re
+api=runpy.run_path(str(Path(__file__).with_name('acceptance')),run_name='imagerender_proof_api');p=argparse.ArgumentParser();p.add_argument('--drivers',type=Path,required=True);p.add_argument('--before',type=Path,required=True);p.add_argument('--output',type=Path,required=True);a=p.parse_args();api['disk_check']();manifest=json.loads((api['CORPUS']/'manifest.json').read_text());doc=next(d for d in manifest['documents'] if d['id']=='image-sampling-register');ref=json.loads(api['REFERENCE'].read_text())['documents'][doc['id']];result=dict(driver_sources=runpy.run_path(str(Path(__file__).with_name('driver-sources')))['verify'](a.drivers))
+with tempfile.TemporaryDirectory(prefix='nome-imagerender-proof-') as tmp:
+ w=Path(tmp)
+ for fixture in [doc,dict(id='renderinput/values')]:
+  hashes={}
+  for host in ['go','rust','java','csharp']:
+   api['disk_check']();pdf=w/(host+'.pdf');data=api['nome_pdf'](a.drivers,fixture,pdf,host);api['run'](['qpdf','--check',pdf]);hashes[host]=hashlib.sha256(data).hexdigest();assert b'/Interpolate true' in data and b'/Interpolate false' in data;assert api['page_count'](pdf)==(1 if fixture==doc else 24),(host,fixture)
+   if fixture==doc:assert api['pdf_words'](pdf)==ref['words']
+   else:assert b'/Subtype /Form' in data,'SVG remains native'
+  assert len(set(hashes.values()))==1;result[fixture['id']]=dict(hashes=hashes,qpdf=True)
+ for side,drivers in [('frozen',a.before),('current',a.drivers)]:
+  pdf=w/(side+'.pdf');api['nome_pdf'](drivers,doc,pdf);actual=dict(pages=api['page_count'](pdf),words=api['pdf_words'](pdf),rasters=api['raster'](pdf,w/side,manifest['raster']),regions=api['regions'](pdf,w/side,doc));comparison=api['compare'](actual,ref,manifest['raster'],0);failures,scores=api['compare_regions'](actual['regions'],ref['regions'],doc);comparison.update(region_failures=failures,regions=scores);result[side]=comparison
+  if side=='frozen':
+   data=pdf.read_bytes();assert b'/Interpolate true' not in data and b'/Interpolate false' not in data,'frozen dictionary negative control';comparison['dictionary_negative_control']='all explicit sampling flags absent'
+  else:assert not comparison['failures'] and not failures,comparison
+ # PDF/A continues to reject interpolation instead of silently changing sampling.
+ refusals={}
+ for host in ['go','rust','java','csharp']:
+  binary=a.drivers/('render-java' if host=='java' else 'driver-'+host);env=dict(os.environ,LC_ALL='en_US.UTF-8',NOME_SETTING_PROFILE_PART='2',NOME_SETTING_PROFILE_LEVEL='0')
+  r=subprocess.run([str(binary),'--stage=render','--base=https://acceptance.invalid/','--root='+str(api['CORPUS']),str(api['CORPUS']/(doc['id']+'.html'))],env=env,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=180);assert r.returncode!=0 and b'PDF/A forbids image interpolation' in r.stdout+r.stderr,(host,r.stderr[-1000:]);refusals[host]='PDF/A forbids image interpolation'
+ result['profile_refusals']=refusals
+ a.output.write_text(json.dumps(result,indent=2)+'\n')
+print('Image rendering native PDF proof PASS')

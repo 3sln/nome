@@ -1005,7 +1005,13 @@ public final class Svgpaint {
         if (sgGroupNeeded(computed) == 1) {
             Displaylist.dlPutGroup(tape, sgGroupParam(computed));
         }
+        if (nome.Port.cellsAt(computed, 56) > 0) {
+            Imagerender.irPush(tape, nome.Port.cellsAt(computed, 56));
+        }
         Svgasset.saCopy(effect, 0, nome.Port.cellsLen(effect), tape);
+        if (nome.Port.cellsAt(computed, 56) > 0) {
+            Imagerender.irPop(tape);
+        }
         if (sgGroupNeeded(computed) == 1) {
             Displaylist.dlPutUngroup(tape);
         }
@@ -1085,7 +1091,13 @@ public final class Svgpaint {
         if (sgGroupNeeded(computed) == 1) {
             Displaylist.dlPutGroup(tape, sgGroupParam(computed));
         }
+        if (nome.Port.cellsAt(computed, 56) > 0) {
+            Imagerender.irPush(tape, nome.Port.cellsAt(computed, 56));
+        }
         Svgasset.saCopy(rootEffects, 0, nome.Port.cellsLen(rootEffects), tape);
+        if (nome.Port.cellsAt(computed, 56) > 0) {
+            Imagerender.irPop(tape);
+        }
         if (sgGroupNeeded(computed) == 1) {
             Displaylist.dlPutUngroup(tape);
         }

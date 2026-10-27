@@ -444,6 +444,8 @@
              :task (apply shell "kin/scripts/transform" (concat *command-line-args* ["" ""]))}
   clip {:doc "A clip-path's shape, css-masking-1 and css-shapes-1"
         :task (apply shell "kin/scripts/clip" (concat *command-line-args* ["" ""]))}
+  imagerender-proof {:doc "Four-host image occurrence sampling against Chrome print."
+                     :task (apply shell "kin/scripts/imagerender-proof" *command-line-args*)}
   filter {:doc "What a filter does to a colour, filter-effects-1 13.1"
           :task (apply shell "kin/scripts/filter" (concat *command-line-args* ["" ""]))}
   link {:doc "A link's annotations, ISO 32000-1 12.5"

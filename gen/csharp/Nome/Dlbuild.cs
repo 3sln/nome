@@ -31,7 +31,14 @@ public static class Dlbuild {
         if (at >= nome.Port.CellsLen(colours)) {
             return 255;
         }
-        return nome.Port.CellsAt(colours, at);
+        return nome.Port.CellsAt(colours, at) % 8192;
+    }
+    internal static int BgSampling(nome.Port.Cells colours, int box) {
+        int at = (box * 8) + 2;
+        if (at >= nome.Port.CellsLen(colours)) {
+            return 0;
+        }
+        return nome.Port.CellsAt(colours, at) / 8192;
     }
     public static int BgOpacity(nome.Port.Cells colours, int box) {
         return BgGroupParam(colours, box) % 256;
@@ -2533,6 +2540,10 @@ public static class Dlbuild {
                     int sliced = 0;
                     int shadowSliced = 0;
                     int overflowClips = DbOverflow(images, overflowStart, placed, frags, radii, colours, borders, box, phase, p, path, quad, tape, effectScopes);
+                    int sampleMode = BgSampling(colours, box);
+                    if ((sampleMode > 0) && ((phase == Paint.PaBgImage()) || ((phase == Paint.PaBorder()) || (phase == Paint.PaContent())))) {
+                        Imagerender.IrPush(tape, sampleMode);
+                    }
                     if ((shadowStart < nome.Port.CellsLen(radii)) && (strip > isize)) {
                         if ((phase == Paint.PaBgColor()) || (phase == Paint.PaBorder())) {
                             int hx = x;
@@ -2697,6 +2708,9 @@ public static class Dlbuild {
                     if (sliced == 1) {
                         Displaylist.DlPutUnclip(tape);
                         wrote += 2;
+                    }
+                    if ((BgSampling(colours, box) > 0) && ((phase == Paint.PaBgImage()) || ((phase == Paint.PaBorder()) || (phase == Paint.PaContent())))) {
+                        Imagerender.IrPop(tape);
                     }
                     DbRestoreEffects(effectScopes, overflowClips, tape);
                     // A GROUP IS OPENED AND CLOSED ONCE A PAGE, at

@@ -176,3 +176,11 @@ resolved Chrome accessibility strings, including explicit browser differences.
 `counterrules-proof` checks native four-host PDFs, the named page-counter
 footer and a failing frozen control. See
 [named counter styles](../../docs/research/css-counter-rules.md).
+
+D1184 adds `image-sampling-register` (69 documents), an additive Chrome156
+print with two 288-dpi regions for sharp and smooth occurrences of one PNG.
+`renderinput/` records HTML, inherited, background and SVG values, including
+Chrome's rejected smooth and legacy optimize aliases. The PDF proof checks
+per-occurrence flags, native SVG, byte-identical four-host PDFs, a frozen
+negative control and PDF/A interpolation refusal. See
+[image sampling](../../docs/research/css-image-rendering.md).

@@ -2330,7 +2330,9 @@ func PdSamePicture(images *port.Cells, id int32) int32 {
 		if PdDrawable(images, j) == 1 {
 			if pdImageCell(images, j, 0) == at {
 				if pdImageCell(images, j, 1) == many {
-					return j
+					if pdImageCell(images, j, 5) == pdImageCell(images, id, 5) {
+						return j
+					}
 				}
 			}
 		}
@@ -2684,14 +2686,14 @@ func pdXobject(fonts *port.Cells, images *port.Cells, id int32, xobjects *port.C
 		}
 		if port.CellsLen(mask) > 0 {
 			port.CellsDrop(none, 0)
-			smask = pdfimage.PiSamples(mask, pdImageCell(images, id, 2), pdImageCell(images, id, 3), 1, pdImageCell(images, id, 12), pdfimage.PiNone(), -1, -1, none, out, xref)
+			smask = pdfimage.PiSamplesMode(mask, pdImageCell(images, id, 2), pdImageCell(images, id, 3), 1, pdImageCell(images, id, 12), pdfimage.PiNone(), -1, -1, none, pdImageCell(images, id, 5)/2, out, xref)
 			if smask < 0 {
 				return -1
 			}
 		}
-		return pdfimage.PiSamples(body, pdImageCell(images, id, 2), pdImageCell(images, id, 3), pdImageCell(images, id, 4), pdImageCell(images, id, 7), predictor, smask, -1, palette, out, xref)
+		return pdfimage.PiSamplesMode(body, pdImageCell(images, id, 2), pdImageCell(images, id, 3), pdImageCell(images, id, 4), pdImageCell(images, id, 7), predictor, smask, -1, palette, pdImageCell(images, id, 5)/2, out, xref)
 	}
-	return pdfimage.PiJpeg(body, pdImageCell(images, id, 2), pdImageCell(images, id, 3), pdImageCell(images, id, 4), pdImageCell(images, id, 5), -1, out, xref)
+	return pdfimage.PiJpegMode(body, pdImageCell(images, id, 2), pdImageCell(images, id, 3), pdImageCell(images, id, 4), pdImageCell(images, id, 5)%2, -1, pdImageCell(images, id, 5)/2, out, xref)
 }
 
 func pdEmbed(face []byte, prog *port.Cells, flate int32, flags *port.Cells, fname *port.Cells, uni *port.Cells, out *port.Cells, xref *port.Cells, base *port.Cells, tmp *port.Cells, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, cmap *port.Cells, cmapz *port.Cells) int32 {
@@ -3585,6 +3587,9 @@ func PdDocumentBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, f
 			}
 			if (pdImageCell(images, im, 6) == PdKindJpeg()) && (pdImageCell(images, im, 4) == 4) {
 				cmyk = 1
+			}
+			if (PdVectorKind(pdImageCell(images, im, 6)) == 0) && ((pdImageCell(images, im, 5) / 2) == 2) {
+				panic("PDF/A forbids image interpolation")
 			}
 			im += 1
 		}

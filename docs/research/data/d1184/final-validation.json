@@ -1,0 +1,78 @@
+{
+  "implementation_sha256": "a43c6c2815b5a1f143d01325096287943cdf0636bbabc1a17f8e9aba1e10c2a0",
+  "commands": [
+    {
+      "name": "chrome",
+      "args": [
+        "kin/scripts/imagerender-chrome",
+        "--output",
+        "docs/research/data/d1184/chrome.json",
+        "--record-document"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 2.4800200420431793
+    },
+    {
+      "name": "native-proof",
+      "args": [
+        "bb",
+        "imagerender-proof",
+        "--drivers",
+        "/private/tmp/nome-d1184-current",
+        "--before",
+        "/private/tmp/nome-d1184-before",
+        "--output",
+        "docs/research/data/d1184/pdf-proof.json"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 3.5247126668691635
+    },
+    {
+      "name": "acceptance-check",
+      "args": [
+        "bb",
+        "acceptance-check"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 48.480495374882594
+    },
+    {
+      "name": "acceptance-verify",
+      "args": [
+        "bb",
+        "acceptance",
+        "--verify",
+        "--drivers",
+        "/private/tmp/nome-d1184-current",
+        "--output",
+        "/private/tmp/nome-d1184-acceptance"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 26.440864500124007
+    },
+    {
+      "name": "intended-mask-change",
+      "args": [
+        "python3",
+        "/private/tmp/nome-d1184-mask-sampling.py"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 1.3283706668298692
+    },
+    {
+      "name": "frozen-engine-repeat",
+      "args": [
+        "python3",
+        "/private/tmp/nome-d1184-frozen-engine.py"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 19.21514270803891
+    }
+  ]
+}

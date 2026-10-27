@@ -664,8 +664,12 @@ func UsIsolation() int32 {
 	return 167
 }
 
+func UsImageRendering() int32 {
+	return 168
+}
+
 func UtExtraCount() int32 {
-	return 35
+	return 36
 }
 
 func UtExtraProp(field int32) int32 {
@@ -771,10 +775,16 @@ func UtExtraProp(field int32) int32 {
 	if field == 33 {
 		return props.PropMixBlendMode()
 	}
-	return props.PropIsolation()
+	if field == 34 {
+		return props.PropIsolation()
+	}
+	return props.PropImageRendering()
 }
 
 func UtExtraField(prop int32) int32 {
+	if prop == props.PropImageRendering() {
+		return 35
+	}
 	if prop == props.PropMixBlendMode() {
 		return 33
 	}

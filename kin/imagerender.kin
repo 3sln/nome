@@ -1,0 +1,89 @@
+;; D1184. Sampling is a property of an occurrence, not an encoded asset.
+;; 0 leaves Table89's default absent; 1=false, 2=true, 3=explicit auto reset.
+;; Transient 45/46 scopes disappear before PDF/font resource scanning.
+(ns nome.imagerender
+ (:require [nome.lang :refer [I32 Blob Cells new-cells]]
+           [nome.port :refer [cells-at cells-set cells-len cells-push cells-drop]]
+           [nome.csstokens :refer [name-cp name-next]]
+           [nome.kwtable :refer [kw-fold kw-trim-left kw-trim-right]]
+           [kin.lang :refer [defn defdata declarefn return let set while if do + - * quot rem < > <= >= == != and or]]))
+(defdata ir-names :emitter kin.lang/flat-array :data [97 117 116 111 112 105 120 101 108 97 116 101 100 99 114 105 115 112 45 101 100 103 101 115 115 109 111 111 116 104 111 112 116 105 109 105 122 101 115 112 101 101 100 111 112 116 105 109 105 122 101 113 117 97 108 105 116 121] :accessors {^I32 ir-byte [^I32 unused ^I32 at]})
+(defn ^:pub ^I32 ir-mode [^Blob b ^I32 from ^I32 to]
+ (let [^I32 lo (kw-trim-left b from to) ^I32 hi (kw-trim-right b lo to) ^:mut ^I32 n 0 ^:mut ^I32 start 0]
+  (if (>= lo hi) (return 0))
+  (while (< n 6)
+   (let [^:mut ^I32 count 4 ^:mut ^I32 p lo ^:mut ^I32 k 0 ^:mut ^I32 same 1]
+    (if (== n 1) (set count 9)) (if (== n 2) (set count 11)) (if (== n 3) (set count 6))
+    (if (== n 4) (set count 13)) (if (== n 5) (set count 15))
+    (while (< p hi)
+     (do (if (>= k count) (set same 0)
+           (if (!= (kw-fold (name-cp b p hi)) (ir-byte 0 (+ start k))) (set same 0)))
+         (set p (name-next b p hi)) (set k (+ k 1))))
+    (if (and (== same 1) (== k count))
+     (do (if (== n 0) (return 0)) (if (or (== n 1) (or (== n 2) (== n 4))) (return 1)) (return 2)))
+    (set start (+ start count)) (set n (+ n 1))))) (return -1))
+(defn ^:pub ^I32 ir-push [^:mut ^Cells tape ^I32 mode]
+ (cells-push tape 45) (cells-push tape 1) (cells-push tape mode) (return 0))
+(defn ^:pub ^I32 ir-pop [^:mut ^Cells tape]
+ (cells-push tape 46) (cells-push tape 0) (return 0))
+(defn ^I32 ir-copy [^Cells src ^I32 at ^I32 n ^:mut ^Cells dst]
+ (let [^:mut ^I32 k 0] (while (< k n) (do (cells-push dst (cells-at src (+ at k))) (set k (+ k 1))))) (return 0))
+;; Write the dictionary entry without depending on the PDF backend vocabulary.
+(defdata ir-key-bytes :emitter kin.lang/flat-array :data [47 73 110 116 101 114 112 111 108 97 116 101 32 102 97 108 115 101 32 116 114 117 101 32] :accessors {^I32 ir-key-byte [^I32 unused ^I32 at]})
+(defn ^:pub ^I32 ir-key [^:mut ^Cells out ^I32 mode]
+ (if (or (< mode 1) (> mode 2)) (return 0))
+ (let [^:mut ^I32 k 0]
+  (while (< k 13) (do (cells-push out (ir-key-byte 0 k)) (set k (+ k 1)))))
+ (let [^:mut ^I32 at 13 ^:mut ^I32 end 19]
+  (if (== mode 2) (do (set at 19) (set end 24)))
+  (while (< at end) (do (cells-push out (ir-key-byte 0 at)) (set at (+ at 1))))) (return 0))
+(declarefn ir-resolve)
+(defn ^I32 ir-picture [^I32 id ^I32 mode ^I32 depth ^I32 bgbase ^:mut ^Cells data ^:mut ^Cells rows]
+ (let [^I32 base (* id 13)]
+  (if (or (< id 0) (>= (+ base 12) (cells-len rows))) (return id))
+  (let [^I32 kind (cells-at rows (+ base 6)) ^Cells commands (new-cells) ^:mut ^I32 changed 0]
+   (if (or (== kind 4) (== kind 5))
+    (do (ir-copy data (cells-at rows base) (cells-at rows (+ base 1)) commands)
+        (set changed (ir-resolve commands mode (+ depth 1) bgbase data rows))
+        (if (< changed 0) (return -1)))
+    (if (!= (quot (cells-at rows (+ base 5)) 2) mode) (set changed 1)))
+   (if (== changed 0) (return id))
+   (let [^Cells row (new-cells) ^:mut ^I32 other 0]
+    (ir-copy rows base 13 row)
+    (if (or (== kind 4) (== kind 5))
+     (do (cells-set row 0 (cells-len data)) (cells-set row 1 (cells-len commands)) (ir-copy commands 0 (cells-len commands) data))
+     (cells-set row 5 (+ (rem (cells-at row 5) 2) (* mode 2))))
+    ;; Equal image bytes with different sampling are independent XObjects.
+    (while (< other (quot (cells-len rows) 13))
+     (let [^:mut ^I32 same 1 ^:mut ^I32 f 0]
+      (while (< f 13) (do (if (!= (cells-at rows (+ (* other 13) f)) (cells-at row f)) (set same 0)) (set f (+ f 1))))
+      (if (== same 1) (return other)) (set other (+ other 1))))
+    (let [^I32 result (quot (cells-len rows) 13)] (ir-copy row 0 13 rows) (return result))))))
+(defn ^:pub ^I32 ir-resolve [^:mut ^Cells tape ^I32 parent ^I32 depth ^I32 bgbase ^:mut ^Cells data ^:mut ^Cells rows]
+ (if (> depth 64) (return -1))
+ (let [^Cells out (new-cells) ^Cells stack (new-cells) ^:mut ^I32 mode parent ^:mut ^I32 at 0 ^:mut ^I32 changed 0]
+  (while (< at (cells-len tape))
+   (let [^I32 op (cells-at tape at) ^I32 next (+ at 2 (cells-at tape (+ at 1))) ^I32 target (cells-len out)]
+    (if (== op 45)
+     (do (cells-push stack mode) (set mode (cells-at tape (+ at 2))) (if (== mode 3) (set mode 0)) (set changed 1))
+     (if (== op 46)
+      (do (if (== (cells-len stack) 0) (return -1)) (set mode (cells-at stack (- (cells-len stack) 1))) (cells-drop stack (- (cells-len stack) 1)) (set changed 1))
+      (do (ir-copy tape at (- next at) out)
+       (let [^:mut ^I32 field -1 ^:mut ^I32 last -1 ^:mut ^I32 relative 0]
+        (if (or (== op 3) (== op 41)) (do (set field 0) (set last 0)))
+        (if (or (== op 6) (== op 32)) (do (set field 0) (set last 0) (set relative 1)))
+        (if (== op 21) (do (set field 0) (set last 1)))
+        (if (== op 31) (do (set field (+ 12 (cells-at tape (+ at 3)))) (set last field)))
+        (while (and (>= field 0) (<= field last))
+         (let [^I32 position (+ at 2 field) ^:mut ^I32 id (cells-at tape position)]
+          (if (== relative 1) (set id (+ id bgbase)))
+          (let [^I32 variant (ir-picture id mode depth bgbase data rows)]
+           (if (and (>= id 0) (< variant 0)) (return -1))
+           (if (!= variant id)
+            (do (set changed 1)
+             (if (== relative 1) (cells-set out (+ target 2 field) (- variant bgbase))
+              (cells-set out (+ target 2 field) variant)))))
+          (set field (+ field 1))))))))
+    (set at next)))
+  (if (!= (cells-len stack) 0) (return -1))
+  (if (> changed 0) (do (cells-drop tape 0) (ir-copy out 0 (cells-len out) tape))) (return changed)))

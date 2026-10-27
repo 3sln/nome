@@ -1709,3 +1709,6 @@ pub fn prop_mix_blend_mode() -> i32 {
 pub fn prop_isolation() -> i32 {
     return 257;
 }
+pub fn prop_image_rendering() -> i32 {
+    return 243;
+}

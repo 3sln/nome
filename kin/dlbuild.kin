@@ -21,7 +21,8 @@
 ;; division the box model and the adjoining facts already use: the host reads the
 ;; declarations, kin does the arithmetic.
 (ns nome.dlbuild
-  (:require [nome.maskeffect :refer [hm-start hm-wrap]]
+  (:require [nome.imagerender :refer [ir-push ir-pop]]
+            [nome.maskeffect :refer [hm-start hm-wrap]]
             [nome.clipeffect :refer [hc-start hc-wrap]]
             [nome.shadowvalue :refer [sv-start sv-last sv-has sv-alpha]]
             [nome.shadow :refer [sh-box-shape sh-blur-bounds]]
@@ -100,7 +101,12 @@
   (let [^I32 at (+ (* box (bg-stride)) 2)]
     (if (>= at (cells-len colours))
       (return 255))
-    (return (cells-at colours at))))
+    (return (rem (cells-at colours at) 8192))))
+
+(defn ^I32 bg-sampling [^Cells colours ^I32 box]
+ (let [^I32 at (+ (* box 8) 2)]
+  (if (>= at (cells-len colours)) (return 0))
+  (return (quot (cells-at colours at) 8192))))
 
 (defn ^:pub ^I32 bg-opacity [^Cells colours ^I32 box]
  (return (rem (bg-group-param colours box) 256)))
@@ -2160,6 +2166,8 @@
                         ^I32 offset (fr-at frags f (ff-strip-offset))
                         ^:mut ^I32 sliced 0 ^:mut ^I32 shadow-sliced 0
                         ^I32 overflow-clips (db-overflow images overflow-start placed frags radii colours borders box phase p path quad tape effect-scopes)]
+                    (let [^I32 sample-mode (bg-sampling colours box)]
+                      (if (and (> sample-mode 0) (or (== phase (pa-bg-image)) (or (== phase (pa-border)) (== phase (pa-content))))) (ir-push tape sample-mode)))
                     (if (and (< shadow-start (cells-len radii)) (> strip isize))
                       (if (or (== phase (pa-bg-color)) (== phase (pa-border)))
                         (let [^:mut ^I32 hx x ^:mut ^I32 hy y ^:mut ^I32 hw w ^:mut ^I32 hh h ^:mut ^I32 inset 0]
@@ -2270,6 +2278,7 @@
                             (if (>= clip 0) (dl-put-unclip tape))
                             (if (== tagged 1) (dl-put-owner tape -1))))))
                     (if (== sliced 1) (do (dl-put-unclip tape) (set wrote (+ wrote 2))))
+                    (if (and (> (bg-sampling colours box) 0) (or (== phase (pa-bg-image)) (or (== phase (pa-border)) (== phase (pa-content))))) (ir-pop tape))
                     (db-restore-effects effect-scopes overflow-clips tape))
                       (comment "A GROUP IS OPENED AND CLOSED ONCE A PAGE, at")
                       (comment "its first placement, so its opacity is")

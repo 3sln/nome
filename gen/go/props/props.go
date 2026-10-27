@@ -1906,3 +1906,7 @@ func PropMixBlendMode() int32 {
 func PropIsolation() int32 {
 	return 257
 }
+
+func PropImageRendering() int32 {
+	return 243
+}

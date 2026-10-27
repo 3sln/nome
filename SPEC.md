@@ -1442,6 +1442,17 @@ are additions rather than rewrites.
   (pixel-exact against `dwebp -nofancy`). Decode admission limits and independent
   Chrome/libwebp evidence are in `docs/research/webp.md` (D1162).
   BMP and TIFF image decoding remain unimplemented. SVG stays vector through document-local Form XObjects; it has no raster decoder.
+  `image-rendering` (D1184) is inherited through HTML and SVG image occurrences.
+  `pixelated`, `crisp-edges` and legacy SVG `optimizeSpeed` select explicit PDF
+  `/Interpolate false`; `smooth` and `optimizeQuality` select true. `auto` keeps
+  the default entry absent. This is the PDF reader's reconstruction hint; PDF
+  does not encode the intermediate integer enlargement specified for pixelated.
+  Display-list scopes 45/46 carry the preference until native resources resolve;
+  those scopes disappear before PDF operators and font/resource scanning.
+  One encoded asset may have independent sharp/smooth XObjects. Native SVG paths
+  and text stay native; the hint reaches its raster image descendants. Sampling
+  keeps encoded bytes, palettes, alpha masks and JPEG inversion intact. PDF/A
+  refuses true interpolation. See [image sampling evidence](docs/research/css-image-rendering.md).
 * **Colour**: device and ICC-based spaces, transparency groups, blend modes,
   soft masks.
 * **Structure**: link annotations from `<a href>`, outlines from headings,

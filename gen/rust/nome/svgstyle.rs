@@ -5,6 +5,7 @@ use crate::nome::blendvalue::*;
 use crate::nome::csstokens::*;
 use crate::nome::cssvalues::*;
 use crate::nome::dom::*;
+use crate::nome::imagerender::*;
 use crate::nome::paintcolor::*;
 use crate::nome::propname::*;
 use crate::nome::selectors::*;
@@ -17,9 +18,12 @@ use crate::nome::svgtextstyle::*;
 use crate::nome::vectorpath::*;
 
 pub fn ss_stride() -> i32 {
-    return 56;
+    return 57;
 }
 pub fn ss_prop(i: i32) -> i32 {
+    if i == 56 {
+        return sn_image_rendering();
+    }
     if i == 54 {
         return sn_mix_blend_mode();
     }
@@ -185,7 +189,7 @@ pub fn ss_default(p: i32) -> i32 {
     return 0;
 }
 pub(crate) fn ss_inherited(p: i32) -> i32 {
-    if p >= 54 {
+    if (p >= 54) && (p <= 55) {
         return 0;
     }
     if (p >= 50) && (p <= 52) {
@@ -234,6 +238,16 @@ pub fn ss_decode(b: &[u8], p: i32, parent: i32, mut dash: &mut crate::port::Cell
             return parent;
         }
         return ss_default(p);
+    }
+    if p == 56 {
+        let mode: i32 = ir_mode(b, 0, crate::port::blob_len(b));
+        if mode < 0 {
+            return vp_error();
+        }
+        if (mode == 0) && (parent > 0) {
+            return 3;
+        }
+        return mode;
     }
     if (p == 54) || (p == 55) {
         let mut mode: i32 = bv_mode(b, 0, crate::port::blob_len(b));

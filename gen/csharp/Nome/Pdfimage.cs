@@ -61,7 +61,7 @@ public static class Pdfimage {
         }
         return 0;
     }
-    public static int PiJpeg(nome.Port.Cells body, int w, int h, int components, int inverted, int icc, nome.Port.Cells @out, nome.Port.Cells xref) {
+    public static int PiJpegMode(nome.Port.Cells body, int w, int h, int components, int inverted, int icc, int sampleMode, nome.Port.Cells @out, nome.Port.Cells xref) {
         // Table 89's image XObject, and its bytes are the JPEG's.
         // Answers the object number, or -1 for a picture that has no
         // colour space.
@@ -120,6 +120,7 @@ public static class Pdfimage {
             Pdfwrite.PwArrayClose(@out);
             Pdfwrite.PwSpace(@out);
         }
+        Imagerender.IrKey(@out, sampleMode);
         Pdfwords.FwKey(@out, Pdfwords.FwFilter());
         Pdfwords.FwName(@out, Pdfwords.FwDctDecode());
         Pdfwrite.PwSpace(@out);
@@ -131,6 +132,9 @@ public static class Pdfimage {
         Pdfwrite.PwStream(@out, body);
         Pdfwrite.PwClose(@out);
         return n;
+    }
+    public static int PiJpeg(nome.Port.Cells body, int w, int h, int components, int inverted, int icc, nome.Port.Cells @out, nome.Port.Cells xref) {
+        return PiJpegMode(body, w, h, components, inverted, icc, 0, @out, xref);
     }
     public static int PiJpx(nome.Port.Cells body, int w, int h, int opacity, nome.Port.Cells @out, nome.Port.Cells xref) {
         // §7.4.9's image XObject, whose dictionary is SHORTER THAN EVERY
@@ -285,7 +289,7 @@ public static class Pdfimage {
         }
         return -1;
     }
-    public static int PiSamples(nome.Port.Cells body, int w, int h, int components, int depth, int predictor, int smask, int icc, nome.Port.Cells palette, nome.Port.Cells @out, nome.Port.Cells xref) {
+    public static int PiSamplesMode(nome.Port.Cells body, int w, int h, int components, int depth, int predictor, int smask, int icc, nome.Port.Cells palette, int sampleMode, nome.Port.Cells @out, nome.Port.Cells xref) {
         // An image whose bytes are samples, compressed. `body` is the
         // zlib stream -- a PNG's IDAT, or whatever `nome.deflate` made
         // of a plane -- and `predictor` says which of the two it is.
@@ -359,6 +363,7 @@ public static class Pdfimage {
             Pdfwrite.PwRef(@out, smask);
             Pdfwrite.PwSpace(@out);
         }
+        Imagerender.IrKey(@out, sampleMode);
         Pdfwords.FwKey(@out, Pdfwords.FwFilter());
         Pdfwords.FwName(@out, Pdfwords.FwFlateDecode());
         Pdfwrite.PwSpace(@out);
@@ -371,6 +376,9 @@ public static class Pdfimage {
         Pdfwrite.PwStream(@out, body);
         Pdfwrite.PwClose(@out);
         return obj;
+    }
+    public static int PiSamples(nome.Port.Cells body, int w, int h, int components, int depth, int predictor, int smask, int icc, nome.Port.Cells palette, nome.Port.Cells @out, nome.Port.Cells xref) {
+        return PiSamplesMode(body, w, h, components, depth, predictor, smask, icc, palette, 0, @out, xref);
     }
     public static int Probe(nome.Port.Cells body, nome.Port.Cells @out, nome.Port.Cells xref, nome.Port.Cells empty, nome.Port.Cells pal) {
         // Through the identity gate: an XObject per colour space, and

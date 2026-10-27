@@ -87,7 +87,7 @@ public static class Blendproductiontest {
         BlendSparse(mode, Usedtext.UsMixBlendMode(), a);
         BlendSparse(automatic, Usedtext.UsIsolation(), b);
         nome.Port.AssertEq(Usedtext.UtSlotCount(), 125, "host dense table stays fixed");
-        nome.Port.AssertEq(Usedtext.UtExtraCount(), 35, "two optional fields added");
+        nome.Port.AssertEq(Usedtext.UtExtraCount(), 36, "two optional fields added");
         nome.Port.AssertEq(Usedtext.UtExtraField(Props.PropMixBlendMode()), 33, "mode routes independently");
         nome.Port.AssertEq(Usedtext.UtExtraField(Props.PropIsolation()), 34, "isolation routes independently");
         nome.Port.AssertEq(Usedtext.UtBlendMode(mode, a, 0), 1, "production used value");

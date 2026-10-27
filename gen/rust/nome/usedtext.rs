@@ -499,8 +499,11 @@ pub fn us_mix_blend_mode() -> i32 {
 pub fn us_isolation() -> i32 {
     return 167;
 }
+pub fn us_image_rendering() -> i32 {
+    return 168;
+}
 pub fn ut_extra_count() -> i32 {
-    return 35;
+    return 36;
 }
 pub fn ut_extra_prop(field: i32) -> i32 {
     if field == 0 {
@@ -605,9 +608,15 @@ pub fn ut_extra_prop(field: i32) -> i32 {
     if field == 33 {
         return prop_mix_blend_mode();
     }
-    return prop_isolation();
+    if field == 34 {
+        return prop_isolation();
+    }
+    return prop_image_rendering();
 }
 pub fn ut_extra_field(prop: i32) -> i32 {
+    if prop == prop_image_rendering() {
+        return 35;
+    }
     if prop == prop_mix_blend_mode() {
         return 33;
     }

@@ -15,8 +15,9 @@
 ;; table fixes. What the document controls is the number of component values,
 ;; and that is a loop.
 (ns nome.values
-  (:require [nome.featuretags :refer [ft-read]]
-            [nome.props :refer [prop-font-feature-settings]]
+  (:require [nome.imagerender :refer [ir-mode]]
+            [nome.featuretags :refer [ft-read]]
+            [nome.props :refer [prop-image-rendering prop-font-feature-settings]]
             [nome.lang :refer [I32 Blob Cells new-cells]]
             [nome.port :refer [blob-u8 cells-len cells-at cells-push cells-set
                                cells-drop]]
@@ -1557,6 +1558,9 @@
     (if (== n 1)
       (if (== (wide-keyword b toks (value-start vals 0)) 1)
         (return (vr-valid))))
+    (if (== row (prop-image-rendering))
+      (let [^I32 begin (cells-at toks (+ from 1)) ^I32 last (- to 3) ^I32 end (+ (cells-at toks (+ last 1)) (cells-at toks (+ last 2)))]
+        (if (>= (ir-mode b begin end) 0) (return (vr-valid))) (return (vr-invalid))))
     (if (== row (prop-font-feature-settings))
       (do (if (>= (ft-read b toks from to work) 0) (return (vr-valid)))
           (return (vr-invalid))))

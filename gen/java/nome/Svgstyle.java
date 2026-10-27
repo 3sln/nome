@@ -6,9 +6,12 @@ package nome;
 
 public final class Svgstyle {
     public static int ssStride() {
-        return 56;
+        return 57;
     }
     public static int ssProp(int i) {
+        if (i == 56) {
+            return Svgdata.snImageRendering();
+        }
         if (i == 54) {
             return Svgdata.snMixBlendMode();
         }
@@ -174,7 +177,7 @@ public final class Svgstyle {
         return 0;
     }
     public static int ssInherited(int p) {
-        if (p >= 54) {
+        if ((p >= 54) && (p <= 55)) {
             return 0;
         }
         if ((p >= 50) && (p <= 52)) {
@@ -223,6 +226,16 @@ public final class Svgstyle {
                 return parent;
             }
             return ssDefault(p);
+        }
+        if (p == 56) {
+            int mode = Imagerender.irMode(b, 0, nome.Port.blobLen(b));
+            if (mode < 0) {
+                return Vectorpath.vpError();
+            }
+            if ((mode == 0) && (parent > 0)) {
+                return 3;
+            }
+            return mode;
         }
         if ((p == 54) || (p == 55)) {
             int mode = Blendvalue.bvMode(b, 0, nome.Port.blobLen(b));

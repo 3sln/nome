@@ -11,6 +11,7 @@ use crate::nome::ellipsis::*;
 use crate::nome::footpayload::*;
 use crate::nome::htmlclip::*;
 use crate::nome::htmlmask::*;
+use crate::nome::imagerender::*;
 use crate::nome::maskeffect::*;
 use crate::nome::overflowpaint::*;
 use crate::nome::pagectx::*;
@@ -177,6 +178,13 @@ pub fn ep_tagged_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::
             pa_group_marks(order, steps, g, marked);
             crate::port::cells_drop(steps, 0);
             ep_copy(marked, steps);
+        }
+        let sampling_el: i32 = bx_at(boxes, g, bf_el());
+        let sampling_mode: i32 = ir_mode(t, ut_from(t, rows, sampling_el, us_image_rendering()), ut_to(t, rows, sampling_el, us_image_rendering()));
+        if sampling_mode > 0 {
+            let cell: i32 = (g * 8) + 2;
+            let value: i32 = crate::port::cells_at(colours, cell);
+            crate::port::cells_set(colours, cell, value + (sampling_mode * 8192));
         }
         g += 1;
     }
@@ -470,6 +478,12 @@ pub fn ep_pages(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells
                 svg = 1;
             }
         }
+        if svg == 1 {
+            si_variants(tape, imgbytes, imgrows, svgprepared, bgbase);
+        }
+        if ir_resolve(tape, 0, 0, bgbase, imgbytes, imgrows) < 0 {
+            panic!("{}", "image rendering scope failed");
+        }
         while at < crate::port::cells_len(tape) {
             let op: i32 = dl_op(tape, at);
             if op == dl_mask_push() {
@@ -525,9 +539,6 @@ pub fn ep_pages(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells
                 }
             }
             at = dl_next(tape, at);
-        }
-        if svg == 1 {
-            si_variants(tape, imgbytes, imgrows, svgprepared, bgbase);
         }
         pd_tagged_ops(tape, ep_flip(geo, prog, pg), imgrows, bgbase, pg, patterns, ops, gforms, gbytes, ep_page_geo(geo, prog, pg, pcx_geo_area_left()), kseen, tags);
         pd_shift(shift, ep_page_geo(geo, prog, pg, pcx_geo_area_left()));

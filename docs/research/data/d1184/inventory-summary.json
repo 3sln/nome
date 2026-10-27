@@ -1,0 +1,11 @@
+{
+  "inputs": 905,
+  "unchanged": 904,
+  "four_host_comparisons": 3620,
+  "intended_changes": [
+    "test/acceptance/svgmaskinput/raster.html"
+  ],
+  "observed_changes": [
+    "test/acceptance/svgmaskinput/raster.html"
+  ]
+}

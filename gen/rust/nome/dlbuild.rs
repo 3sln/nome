@@ -11,6 +11,7 @@ use crate::nome::ellipsis::*;
 use crate::nome::fragment::*;
 use crate::nome::geom::*;
 use crate::nome::imagemeta::*;
+use crate::nome::imagerender::*;
 use crate::nome::lu::*;
 use crate::nome::maskeffect::*;
 use crate::nome::objectfit::*;
@@ -53,7 +54,14 @@ pub fn bg_group_param(colours: &mut crate::port::Cells, r#box: i32) -> i32 {
     if at >= crate::port::cells_len(colours) {
         return 255;
     }
-    return crate::port::cells_at(colours, at);
+    return crate::port::cells_at(colours, at) % 8192;
+}
+pub(crate) fn bg_sampling(colours: &mut crate::port::Cells, r#box: i32) -> i32 {
+    let at: i32 = (r#box * 8) + 2;
+    if at >= crate::port::cells_len(colours) {
+        return 0;
+    }
+    return crate::port::cells_at(colours, at) / 8192;
 }
 pub fn bg_opacity(colours: &mut crate::port::Cells, r#box: i32) -> i32 {
     return bg_group_param(colours, r#box) % 256;
@@ -2555,6 +2563,10 @@ pub(crate) fn db_page_draw(order: &mut crate::port::Cells, placed: &mut crate::p
                 let mut sliced: i32 = 0;
                 let mut shadow_sliced: i32 = 0;
                 let overflow_clips: i32 = db_overflow(images, overflow_start, placed, frags, radii, colours, borders, r#box, phase, p, path, quad, tape, effect_scopes);
+                let sample_mode: i32 = bg_sampling(colours, r#box);
+                if (sample_mode > 0) && ((phase == pa_bg_image()) || ((phase == pa_border()) || (phase == pa_content()))) {
+                    ir_push(tape, sample_mode);
+                }
                 if (shadow_start < crate::port::cells_len(radii)) && (strip > isize) {
                     if (phase == pa_bg_color()) || (phase == pa_border()) {
                         let mut hx: i32 = x;
@@ -2719,6 +2731,9 @@ pub(crate) fn db_page_draw(order: &mut crate::port::Cells, placed: &mut crate::p
                 if sliced == 1 {
                     dl_put_unclip(tape);
                     wrote += 2;
+                }
+                if (bg_sampling(colours, r#box) > 0) && ((phase == pa_bg_image()) || ((phase == pa_border()) || (phase == pa_content()))) {
+                    ir_pop(tape);
                 }
                 db_restore_effects(effect_scopes, overflow_clips, tape);
                 // A GROUP IS OPENED AND CLOSED ONCE A PAGE, at

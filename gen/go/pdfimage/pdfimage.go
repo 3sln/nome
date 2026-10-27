@@ -4,6 +4,7 @@
 package pdfimage
 
 import (
+	"nome/imagerender"
 	"nome/pdfwords"
 	"nome/pdfwrite"
 	"nome/port"
@@ -68,7 +69,7 @@ func piColourSpace(out *port.Cells, icc int32, components int32) int32 {
 	return 0
 }
 
-func PiJpeg(body *port.Cells, w int32, h int32, components int32, inverted int32, icc int32, out *port.Cells, xref *port.Cells) int32 {
+func PiJpegMode(body *port.Cells, w int32, h int32, components int32, inverted int32, icc int32, sampleMode int32, out *port.Cells, xref *port.Cells) int32 {
 	// Table 89's image XObject, and its bytes are the JPEG's.
 	// Answers the object number, or -1 for a picture that has no
 	// colour space.
@@ -127,6 +128,7 @@ func PiJpeg(body *port.Cells, w int32, h int32, components int32, inverted int32
 		pdfwrite.PwArrayClose(out)
 		pdfwrite.PwSpace(out)
 	}
+	imagerender.IrKey(out, sampleMode)
 	pdfwords.FwKey(out, pdfwords.FwFilter())
 	pdfwords.FwName(out, pdfwords.FwDctDecode())
 	pdfwrite.PwSpace(out)
@@ -138,6 +140,10 @@ func PiJpeg(body *port.Cells, w int32, h int32, components int32, inverted int32
 	pdfwrite.PwStream(out, body)
 	pdfwrite.PwClose(out)
 	return n
+}
+
+func PiJpeg(body *port.Cells, w int32, h int32, components int32, inverted int32, icc int32, out *port.Cells, xref *port.Cells) int32 {
+	return PiJpegMode(body, w, h, components, inverted, icc, 0, out, xref)
 }
 
 func PiJpx(body *port.Cells, w int32, h int32, opacity int32, out *port.Cells, xref *port.Cells) int32 {
@@ -299,7 +305,7 @@ func PiIcc(profile *port.Cells, components int32, flate int32, out *port.Cells, 
 	return -1
 }
 
-func PiSamples(body *port.Cells, w int32, h int32, components int32, depth int32, predictor int32, smask int32, icc int32, palette *port.Cells, out *port.Cells, xref *port.Cells) int32 {
+func PiSamplesMode(body *port.Cells, w int32, h int32, components int32, depth int32, predictor int32, smask int32, icc int32, palette *port.Cells, sampleMode int32, out *port.Cells, xref *port.Cells) int32 {
 	// An image whose bytes are samples, compressed. `body` is the
 	// zlib stream -- a PNG's IDAT, or whatever `nome.deflate` made
 	// of a plane -- and `predictor` says which of the two it is.
@@ -373,6 +379,7 @@ func PiSamples(body *port.Cells, w int32, h int32, components int32, depth int32
 		pdfwrite.PwRef(out, smask)
 		pdfwrite.PwSpace(out)
 	}
+	imagerender.IrKey(out, sampleMode)
 	pdfwords.FwKey(out, pdfwords.FwFilter())
 	pdfwords.FwName(out, pdfwords.FwFlateDecode())
 	pdfwrite.PwSpace(out)
@@ -385,6 +392,10 @@ func PiSamples(body *port.Cells, w int32, h int32, components int32, depth int32
 	pdfwrite.PwStream(out, body)
 	pdfwrite.PwClose(out)
 	return obj
+}
+
+func PiSamples(body *port.Cells, w int32, h int32, components int32, depth int32, predictor int32, smask int32, icc int32, palette *port.Cells, out *port.Cells, xref *port.Cells) int32 {
+	return PiSamplesMode(body, w, h, components, depth, predictor, smask, icc, palette, 0, out, xref)
 }
 
 func Probe(body *port.Cells, out *port.Cells, xref *port.Cells, empty *port.Cells, pal *port.Cells) int32 {

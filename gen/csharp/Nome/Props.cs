@@ -1712,4 +1712,7 @@ public static class Props {
     public static int PropIsolation() {
         return 257;
     }
+    public static int PropImageRendering() {
+        return 243;
+    }
 }

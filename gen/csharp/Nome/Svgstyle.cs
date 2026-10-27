@@ -6,9 +6,12 @@ namespace nome;
 
 public static class Svgstyle {
     public static int SsStride() {
-        return 56;
+        return 57;
     }
     public static int SsProp(int i) {
+        if (i == 56) {
+            return Svgdata.SnImageRendering();
+        }
         if (i == 54) {
             return Svgdata.SnMixBlendMode();
         }
@@ -174,7 +177,7 @@ public static class Svgstyle {
         return 0;
     }
     internal static int SsInherited(int p) {
-        if (p >= 54) {
+        if ((p >= 54) && (p <= 55)) {
             return 0;
         }
         if ((p >= 50) && (p <= 52)) {
@@ -223,6 +226,16 @@ public static class Svgstyle {
                 return parent;
             }
             return SsDefault(p);
+        }
+        if (p == 56) {
+            int mode = Imagerender.IrMode(b, 0, nome.Port.BlobLen(b));
+            if (mode < 0) {
+                return Vectorpath.VpError();
+            }
+            if ((mode == 0) && (parent > 0)) {
+                return 3;
+            }
+            return mode;
         }
         if ((p == 54) || (p == 55)) {
             int mode = Blendvalue.BvMode(b, 0, nome.Port.BlobLen(b));

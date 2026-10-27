@@ -2199,7 +2199,9 @@ public final class Pdfdl {
             if (pdDrawable(images, j) == 1) {
                 if (pdImageCell(images, j, 0) == at) {
                     if (pdImageCell(images, j, 1) == many) {
-                        return j;
+                        if (pdImageCell(images, j, 5) == pdImageCell(images, id, 5)) {
+                            return j;
+                        }
                     }
                 }
             }
@@ -2548,14 +2550,14 @@ public final class Pdfdl {
             }
             if (nome.Port.cellsLen(mask) > 0) {
                 nome.Port.cellsDrop(none, 0);
-                smask = Pdfimage.piSamples(mask, pdImageCell(images, id, 2), pdImageCell(images, id, 3), 1, pdImageCell(images, id, 12), Pdfimage.piNone(), -1, -1, none, out, xref);
+                smask = Pdfimage.piSamplesMode(mask, pdImageCell(images, id, 2), pdImageCell(images, id, 3), 1, pdImageCell(images, id, 12), Pdfimage.piNone(), -1, -1, none, pdImageCell(images, id, 5) / 2, out, xref);
                 if (smask < 0) {
                     return -1;
                 }
             }
-            return Pdfimage.piSamples(body, pdImageCell(images, id, 2), pdImageCell(images, id, 3), pdImageCell(images, id, 4), pdImageCell(images, id, 7), predictor, smask, -1, palette, out, xref);
+            return Pdfimage.piSamplesMode(body, pdImageCell(images, id, 2), pdImageCell(images, id, 3), pdImageCell(images, id, 4), pdImageCell(images, id, 7), predictor, smask, -1, palette, pdImageCell(images, id, 5) / 2, out, xref);
         }
-        return Pdfimage.piJpeg(body, pdImageCell(images, id, 2), pdImageCell(images, id, 3), pdImageCell(images, id, 4), pdImageCell(images, id, 5), -1, out, xref);
+        return Pdfimage.piJpegMode(body, pdImageCell(images, id, 2), pdImageCell(images, id, 3), pdImageCell(images, id, 4), pdImageCell(images, id, 5) % 2, -1, pdImageCell(images, id, 5) / 2, out, xref);
     }
     public static int pdEmbed(byte[] face, nome.Port.Cells prog, int flate, nome.Port.Cells flags, nome.Port.Cells fname, nome.Port.Cells uni, nome.Port.Cells out, nome.Port.Cells xref, nome.Port.Cells base, nome.Port.Cells tmp, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells cmap, nome.Port.Cells cmapz) {
         // The five font objects around one program, COMPRESSED WHEN
@@ -3432,6 +3434,9 @@ public final class Pdfdl {
                 }
                 if ((pdImageCell(images, im, 6) == pdKindJpeg()) && (pdImageCell(images, im, 4) == 4)) {
                     cmyk = 1;
+                }
+                if ((pdVectorKind(pdImageCell(images, im, 6)) == 0) && ((pdImageCell(images, im, 5) / 2) == 2)) {
+                    throw new IllegalArgumentException("PDF/A forbids image interpolation");
                 }
                 im += 1;
             }

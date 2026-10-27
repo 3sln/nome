@@ -1,0 +1,17 @@
+#!/usr/bin/env python3
+"""D1184 original Chrome print witnesses through the acceptance harness."""
+from pathlib import Path
+import argparse,runpy,json,tempfile,re,hashlib,subprocess
+api=runpy.run_path(str(Path(__file__).with_name('acceptance')),run_name='imagerender_chrome_api');p=argparse.ArgumentParser();p.add_argument('--output',type=Path,required=True);p.add_argument('--record-document',action='store_true');a=p.parse_args();api['disk_check']();root=api['CORPUS'];manifest=json.loads((root/'manifest.json').read_text());doc=next(d for d in manifest['documents'] if d['id']=='image-sampling-register');result={}
+with tempfile.TemporaryDirectory(prefix='nome-imagerender-chrome-') as tmp:
+ w=Path(tmp);server=api['FixtureServer'](['renderinput/values.html']);chrome=api['Chrome'](w,server.origin)
+ try:
+  result['chrome']=chrome.version;script=w/'observe.mjs';s=Path('kin/scripts/acceptance-chrome.mjs').read_text();s=re.sub(r'const props=\[[^;]+;',"const props=['image-rendering','width','height'];",s);script.write_text(s)
+  api['run'](['node',script,chrome.endpoint,server.origin+'/renderinput/values.html',w/'values.pdf',w/'math.json',w/'values.json']);result['computed']=json.loads((w/'values.json').read_text());api['run'](['qpdf','--qdf','--object-streams=disable',w/'values.pdf',w/'values.qdf']);result['print_interpolate']=re.findall(r'/Interpolate\s+(true|false)',(w/'values.qdf').read_text(errors='replace'));result['pages']=api['page_count'](w/'values.pdf')
+  chrome.render(doc,w/'document.pdf');reference=dict(pages=api['page_count'](w/'document.pdf'),words=api['pdf_words'](w/'document.pdf'),rasters=api['raster'](w/'document.pdf',w/'raster',manifest['raster']),regions=api['regions'](w/'document.pdf',w/'raster',doc));result['document']=dict(id=doc['id'],pages=reference['pages'],words=reference['words']);assert reference['pages']==1
+  if a.record_document:
+   ref=json.loads(api['REFERENCE'].read_text());previous=json.loads(subprocess.check_output(['git','show','HEAD:test/acceptance/chrome-reference.json']));assert doc['id'] not in previous['documents'];ref['documents'][doc['id']]=reference;assert all(ref['documents'][k]==v for k,v in previous['documents'].items());ref['fingerprints']=api['fingerprint']();api['REFERENCE'].write_text(json.dumps(ref,sort_keys=True,separators=(',',':'))+'\n')
+
+  else:assert reference==json.loads(api['REFERENCE'].read_text())['documents'][doc['id']]
+ finally:chrome.close();server.close()
+result['sources']={str(f.relative_to(api['REPO'])):hashlib.sha256(f.read_bytes()).hexdigest() for f in [Path(__file__),root/'renderinput/cases.json',root/'renderinput/values.html',root/(doc['id']+'.html')]};a.output.write_text(json.dumps(result,indent=2)+'\n');print('Image rendering Chrome PASS',len(result['computed']))

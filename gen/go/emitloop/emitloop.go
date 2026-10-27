@@ -14,6 +14,7 @@ import (
 	"nome/footpayload"
 	"nome/htmlclip"
 	"nome/htmlmask"
+	"nome/imagerender"
 	"nome/maskeffect"
 	"nome/overflowpaint"
 	"nome/pagectx"
@@ -189,6 +190,13 @@ func EpTaggedPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells,
 			paint.PaGroupMarks(order, steps, g, marked)
 			port.CellsDrop(steps, 0)
 			EpCopy(marked, steps)
+		}
+		var samplingEl int32 = boxtree.BxAt(boxes, g, boxtree.BfEl())
+		var samplingMode int32 = imagerender.IrMode(t, usedtext.UtFrom(t, rows, samplingEl, usedtext.UsImageRendering()), usedtext.UtTo(t, rows, samplingEl, usedtext.UsImageRendering()))
+		if samplingMode > 0 {
+			var cell int32 = (g * 8) + 2
+			var value int32 = port.CellsAt(colours, cell)
+			port.CellsSet(colours, cell, value+(samplingMode*8192))
 		}
 		g += 1
 	}
@@ -494,6 +502,12 @@ func EpPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii 
 				svg = 1
 			}
 		}
+		if svg == 1 {
+			svgimage.SiVariants(tape, imgbytes, imgrows, svgprepared, bgbase)
+		}
+		if imagerender.IrResolve(tape, 0, 0, bgbase, imgbytes, imgrows) < 0 {
+			panic("image rendering scope failed")
+		}
 		for at < port.CellsLen(tape) {
 			var op int32 = displaylist.DlOp(tape, at)
 			if op == displaylist.DlMaskPush() {
@@ -549,9 +563,6 @@ func EpPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii 
 				}
 			}
 			at = displaylist.DlNext(tape, at)
-		}
-		if svg == 1 {
-			svgimage.SiVariants(tape, imgbytes, imgrows, svgprepared, bgbase)
 		}
 		pdfdl.PdTaggedOps(tape, EpFlip(geo, prog, pg), imgrows, bgbase, pg, patterns, ops, gforms, gbytes, EpPageGeo(geo, prog, pg, pagectx.PcxGeoAreaLeft()), kseen, tags)
 		pdfdl.PdShift(shift, EpPageGeo(geo, prog, pg, pagectx.PcxGeoAreaLeft()))
