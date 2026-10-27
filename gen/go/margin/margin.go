@@ -11,6 +11,8 @@ import (
 	"nome/cascade"
 	"nome/cascadeloop"
 	"nome/contentlist"
+	"nome/counterdata"
+	"nome/counterformat"
 	"nome/counters"
 	"nome/counterstyle"
 	"nome/csstokens"
@@ -1234,7 +1236,7 @@ func MgStringOf(b []byte, toks *port.Cells, t int32, page int32, str *port.Cells
 	return cnt
 }
 
-func mgCounterText(b []byte, toks *port.Cells, t int32, detail int32, page int32, total int32, pgc *port.Cells, out *port.Cells) int32 {
+func mgCounterText(b []byte, toks *port.Cells, t int32, detail int32, page int32, total int32, pgc *port.Cells, out *port.Cells, gcx *port.Cells) int32 {
 	// A `counter()` or `counters()` item's text onto `out`: the page
 	// counter's value or the page total, in the style its last
 	// argument names (`decimal` when none). Any other counter is not
@@ -1282,14 +1284,18 @@ func mgCounterText(b []byte, toks *port.Cells, t int32, detail int32, page int32
 					port.CellsPush(name, csstokens.NameCp(b, q, end))
 					q = csstokens.NameNext(b, q, end)
 				}
-				style = counterstyle.CsPredefined(name, 0, port.CellsLen(name))
+				if counterstyle.CsNameNone(name, 0, port.CellsLen(name)) == 1 {
+					style = -2
+				} else {
+					style = counterdata.CrLookup(gcx, name, 0, port.CellsLen(name), -1)
+				}
 			}
 		}
 		j += 3
 	}
 	var piece *port.Cells = port.NewCells()
 	var i int32 = 0
-	counterstyle.CsText(style, value, piece, port.NewCells(), port.NewCells(), port.NewCells())
+	counterformat.CfText(gcx, style, value, piece)
 	for i < port.CellsLen(piece) {
 		port.CellsPush(out, port.CellsAt(piece, i))
 		i += 1
@@ -1297,7 +1303,7 @@ func mgCounterText(b []byte, toks *port.Cells, t int32, detail int32, page int32
 	return port.CellsLen(piece)
 }
 
-func MgContent(v *port.Bytes, page int32, total int32, pgc *port.Cells, run *port.Cells, rnames *port.Cells, str *port.Cells, snames *port.Cells, svals *port.Cells, elems *port.Cells, out *port.Cells) int32 {
+func MgContentRegistry(v *port.Bytes, page int32, total int32, pgc *port.Cells, run *port.Cells, rnames *port.Cells, str *port.Cells, snames *port.Cells, svals *port.Cells, elems *port.Cells, out *port.Cells, gcx *port.Cells) int32 {
 	// A margin box's `content` text resolved for one page into code
 	// points in `out`: the strings and the page counters, in order.
 	// Answers 1 when the box is GENERATED -- a value other than `none`
@@ -1328,7 +1334,7 @@ func MgContent(v *port.Bytes, page int32, total int32, pgc *port.Cells, run *por
 			sheet.RefDecode(b, toks, t, out)
 		}
 		if kind == contentlist.CiCounter() {
-			mgCounterText(b, toks, t, contentlist.ClDetail(items, i), page, total, pgc, out)
+			mgCounterText(b, toks, t, contentlist.ClDetail(items, i), page, total, pgc, out, gcx)
 		}
 		if kind == contentlist.CiStringFn() {
 			MgStringOf(b, toks, t, page, str, snames, svals, out)
@@ -1348,6 +1354,10 @@ func MgContent(v *port.Bytes, page int32, total int32, pgc *port.Cells, run *por
 		i += 1
 	}
 	return 1
+}
+
+func MgContent(v *port.Bytes, page int32, total int32, pgc *port.Cells, run *port.Cells, rnames *port.Cells, str *port.Cells, snames *port.Cells, svals *port.Cells, elems *port.Cells, out *port.Cells) int32 {
+	return MgContentRegistry(v, page, total, pgc, run, rnames, str, snames, svals, elems, out, port.NewCells())
 }
 
 func mgRowBytes(rows *port.Cells, mt *port.Bytes, v *port.Bytes, writer int32) int32 {
@@ -2469,7 +2479,7 @@ func MgPass(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, 
 		for which < 16 {
 			mgFrameCands(cpg, geo, p, cascadeloop.CwMarginCode(k, which), bcand)
 			if MgText(bcand, props.PropContent(), cdt, cdx, cdb, v) == 1 {
-				if MgContent(v, p, pages, pgc, run, rnames, str, snames, svals, elems, cps) == 1 {
+				if MgContentRegistry(v, p, pages, pgc, run, rnames, str, snames, svals, elems, cps, gcx) == 1 {
 					var el int32 = dom.NewElement(nodes, 0, 0, -1, 0)
 					dom.AppendChild(nodes, 0, el)
 					var va int32 = MgBoxRows(mrows, mt, icache, bcand, pcand, cdt, cdx, cdb, el, 0, which)

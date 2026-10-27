@@ -12024,6 +12024,22 @@ func main() {
         }
     }
 
+    // D1180: Counter Styles3 algorithms/descriptor order, independent of
+    // the production registry. The same authored strings are observed by
+    // the acceptance CDP harness's generated accessibility nodes.
+    {
+        var namedCases []struct{Name string `json:"name"`;CSS string `json:"css"`;Body string `json:"body"`;Asks []string `json:"asks"`;Expected []string `json:"expected"`}
+        data,err:=os.ReadFile(filepath.Dir(os.Args[1])+"/acceptance/counterinput/cases.json");if err!=nil{panic(err)};if err=json.Unmarshal(data,&namedCases);err!=nil{panic(err)}
+        for _,c:=range namedCases{
+            eng:=nomeapi.New(nil);doc:=eng.Expand(`<html><head><style>`+c.CSS+`</style></head><body>`+c.Body+`</body></html>`);pgen,pan:=func()(p *port.Cells,pan string){defer func(){if r:=recover();r!=nil{pan="panic: "+fmt.Sprint(r)}}();p=doc.Generated(eng);return}()
+            for i,ask:=range c.Asks{
+                pair:=strings.Split(ask,":");el:=byID(doc,pair[0]);slot:=boxtree.PgBefore();if pair[1]=="marker"{slot=boxtree.PgMarker()};if pair[1]=="after"{slot=boxtree.PgAfter()}
+                base:=el*boxtree.PgStride()+slot*boxtree.PgSize();got:=pan;if pan==""&&el>=0{if nd:=port.CellsAt(pgen,base+2)-1;nd>=0{start:=dom.NodeAt(doc.Nodes,nd,dom.NfStart());span:=dom.NodeAt(doc.Nodes,nd,dom.NfSpan());for k:=int32(0);k<span;k++{got+=string(rune(port.CellsAt(doc.Text,start+k)))}}}
+                check("named counter style: "+c.Name+" "+ask,got,c.Expected[i])
+            }
+        }
+    }
+
 	total := pass + fail
 	fmt.Printf("  engine: %d of %d (%.1f%%)\n", pass, total,
 		100*float64(pass)/float64(total))

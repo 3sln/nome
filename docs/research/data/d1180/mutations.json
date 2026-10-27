@@ -1,0 +1,34 @@
+[
+  {
+    "name": "ignore-active-named-rules",
+    "path": "kin/countercapture.kin",
+    "source_sha256": "61e2f5a74eebccd260e45f8b32d383dbda6d4fc6257fe3a4ae85a0785812066d",
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "log": "mutant-ignore-active-named-rules.txt.gz"
+  },
+  {
+    "name": "drop-requested-marker-prefix",
+    "path": "kin/counterformat.kin",
+    "source_sha256": "bb57db5ac6467e6477285dafea5ff7c6bbbc58fe0642a2d6f3abef80e74b41e7",
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "log": "mutant-drop-requested-marker-prefix.txt.gz"
+  },
+  {
+    "name": "count-codepoints-instead-of-graphemes",
+    "path": "kin/counterformat.kin",
+    "source_sha256": "bb57db5ac6467e6477285dafea5ff7c6bbbc58fe0642a2d6f3abef80e74b41e7",
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "log": "mutant-count-codepoints-instead-of-graphemes.txt.gz"
+  },
+  {
+    "name": "leave-first-extends-cycle-member",
+    "path": "kin/counterrules.kin",
+    "source_sha256": "61360dd38bb7cf06966d23a0a67ed92002bcac749edc98fe819b805a28b259ee",
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "log": "mutant-leave-first-extends-cycle-member.txt.gz"
+  }
+]

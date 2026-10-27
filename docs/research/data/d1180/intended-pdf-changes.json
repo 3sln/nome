@@ -1,0 +1,9 @@
+{
+  "baseline": "7e7d98f8",
+  "intended_prior_input_changes": [],
+  "new_inputs": [
+    "test/acceptance/counter-style-register.html",
+    "test/acceptance/counterinput/values.html"
+  ],
+  "reason": "Named rules appear only in the additive feature inputs. Every previously committed corpus/acceptance/book/SVG/small-document input is expected byte-identical across all four hosts."
+}

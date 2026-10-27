@@ -188,7 +188,7 @@ public static class Pageref {
         }
         return 1;
     }
-    public static int XpItem(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells state, nome.Port.Cells pgc, int pages, int root, nome.Port.Bytes v, int item, int el, nome.Port.Cells @out, nome.Port.Cells anchors) {
+    public static int XpItemRegistry(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells state, nome.Port.Cells pgc, int pages, int root, nome.Port.Bytes v, int item, int el, nome.Port.Cells @out, nome.Port.Cells anchors, nome.Port.Cells gcx) {
         // What item `item` of content value `v`, generated for element
         // `el`, writes on this round: its code points in `out`. `state` is
         // the previous round's page of every box (empty for round 0).
@@ -295,10 +295,15 @@ public static class Pageref {
                         nome.Port.CellsPush(name, Csstokens.NameCp(b, q, e));
                         q = Csstokens.NameNext(b, q, e);
                     }
-                    style = Counterstyle.CsPredefined(name, 0, nome.Port.CellsLen(name));
+                    if (Counterstyle.CsNameNone(name, 0, nome.Port.CellsLen(name)) == 1) {
+                        style = -2;
+                    } else {
+                        int scope = Counterdata.CrScope(gcx, el);
+                        style = Counterdata.CrLookup(gcx, name, 0, nome.Port.CellsLen(name), scope);
+                    }
                 }
             }
-            Counterstyle.CsText(style, value, @out, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
+            Counterformat.CfText(gcx, style, value, @out);
             return nome.Port.CellsLen(@out);
         }
         if (fnk == Xref.XrFnText()) {
@@ -319,7 +324,10 @@ public static class Pageref {
         }
         return 0;
     }
-    public static int XpApplyAnchors(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells xsave, nome.Port.Cells state, nome.Port.Cells pgc, int pages, int root, nome.Port.Cells tdirty, nome.Port.Cells anchors) {
+    public static int XpItem(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells state, nome.Port.Cells pgc, int pages, int root, nome.Port.Bytes v, int item, int el, nome.Port.Cells @out, nome.Port.Cells anchors) {
+        return XpItemRegistry(boxes, kids, nodes, attrs, text, state, pgc, pages, root, v, item, el, @out, anchors, nome.Port.NewCells());
+    }
+    public static int XpApplyRegistry(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells xsave, nome.Port.Cells state, nome.Port.Cells pgc, int pages, int root, nome.Port.Cells tdirty, nome.Port.Cells anchors, nome.Port.Cells gcx) {
         // Every placeholder's text for this round, from the previous
         // round's `state`. A node whose text CHANGED is pointed at its new
         // characters, appended to `text`, and its paragraph tainted in
@@ -362,7 +370,7 @@ public static class Pageref {
             }
             nome.Port.CellsDrop(cps, 0);
             if (el >= 0) {
-                XpItem(boxes, kids, nodes, attrs, text, state, pgc, pages, root, v, nome.Port.CellsAt(text, pat + 1), el, cps, anchors);
+                XpItemRegistry(boxes, kids, nodes, attrs, text, state, pgc, pages, root, v, nome.Port.CellsAt(text, pat + 1), el, cps, anchors, gcx);
             }
             // UNCHANGED IS THE SAME CHARACTERS, the placeholder's own
             // never being a page reference's text.
@@ -401,6 +409,9 @@ public static class Pageref {
             i += 1;
         }
         return changed;
+    }
+    public static int XpApplyAnchors(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells xsave, nome.Port.Cells state, nome.Port.Cells pgc, int pages, int root, nome.Port.Cells tdirty, nome.Port.Cells anchors) {
+        return XpApplyRegistry(boxes, kids, nodes, attrs, text, xsave, state, pgc, pages, root, tdirty, anchors, nome.Port.NewCells());
     }
     public static int XpApply(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells xsave, nome.Port.Cells state, nome.Port.Cells pgc, int pages, int root, nome.Port.Cells tdirty) {
         return XpApplyAnchors(boxes, kids, nodes, attrs, text, xsave, state, pgc, pages, root, tdirty, nome.Port.NewCells());

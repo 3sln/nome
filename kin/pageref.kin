@@ -53,7 +53,9 @@
                                xr-fn-counters xr-fn-text xr-arg-at
                                xr-style-at xr-which-at xr-resolve]]
             [nome.counters :refer [ct-page-value ct-pages-value]]
-            [nome.counterstyle :refer [cs-predefined cs-text]]
+            [nome.counterstyle :refer [cs-predefined cs-text cs-name-none]]
+            [nome.counterdata :refer [cr-lookup cr-scope]]
+            [nome.counterformat :refer [cf-text]]
             [nome.stringset :refer [ss-value ss-text ss-before ss-after]]
             [nome.wspace :refer [ws-string]]
             [nome.textfaces :refer [tf-box-parents]]
@@ -203,10 +205,10 @@
       (return 0))
     (return 1)))
 
-(defn ^:pub ^I32 xp-item [^Cells boxes ^Cells kids ^Cells nodes ^Cells attrs
+(defn ^:pub ^I32 xp-item-registry [^Cells boxes ^Cells kids ^Cells nodes ^Cells attrs
                           ^:mut ^Cells text ^Cells state ^Cells pgc
                           ^I32 pages ^I32 root ^Bytes v ^I32 item ^I32 el
-                          ^:mut ^Cells out ^Cells anchors]
+                          ^:mut ^Cells out ^Cells anchors ^Cells gcx]
   (comment "What item `item` of content value `v`, generated for element")
   (comment "`el`, writes on this round: its code points in `out`. `state` is")
   (comment "the previous round's page of every box (empty for round 0).")
@@ -296,8 +298,11 @@
                 (while (< q e)
                   (do (cells-push name (name-cp b q e))
                       (set q (name-next b q e))))
-                (set style (cs-predefined name 0 (cells-len name))))))
-          (cs-text style value out (new-cells) (new-cells) (new-cells))
+                (if (== (cs-name-none name 0 (cells-len name)) 1)
+                 (set style -2)
+                 (let [^I32 scope (cr-scope gcx el)]
+                  (set style (cr-lookup gcx name 0 (cells-len name) scope)))))))
+          (cf-text gcx style value out)
           (return (cells-len out))))
       (if (== fnk (xr-fn-text))
         (let [^I32 which (xr-which-at b toks t n)
@@ -313,10 +318,15 @@
           (return (cells-len out))))
       (return 0))))
 
-(defn ^:pub ^I32 xp-apply-anchors [^Cells boxes ^Cells kids ^:mut ^Cells nodes
+(defn ^:pub ^I32 xp-item [^Cells boxes ^Cells kids ^Cells nodes ^Cells attrs
+ ^:mut ^Cells text ^Cells state ^Cells pgc ^I32 pages ^I32 root ^Bytes v
+ ^I32 item ^I32 el ^:mut ^Cells out ^Cells anchors]
+ (return (xp-item-registry boxes kids nodes attrs text state pgc pages root v item el out anchors (new-cells))))
+
+(defn ^:pub ^I32 xp-apply-registry [^Cells boxes ^Cells kids ^:mut ^Cells nodes
                            ^Cells attrs ^:mut ^Cells text ^Cells xsave
                            ^Cells state ^Cells pgc ^I32 pages ^I32 root
-                           ^:mut ^Cells tdirty ^Cells anchors]
+                           ^:mut ^Cells tdirty ^Cells anchors ^Cells gcx]
   (comment "Every placeholder's text for this round, from the previous")
   (comment "round's `state`. A node whose text CHANGED is pointed at its new")
   (comment "characters, appended to `text`, and its paragraph tainted in")
@@ -353,8 +363,8 @@
                 (set k (+ k 1)))))
         (cells-drop cps 0)
         (if (>= el 0)
-          (xp-item boxes kids nodes attrs text state pgc pages root v
-                   (cells-at text (+ pat 1)) el cps anchors))
+          (xp-item-registry boxes kids nodes attrs text state pgc pages root v
+                   (cells-at text (+ pat 1)) el cps anchors gcx))
         (comment "UNCHANGED IS THE SAME CHARACTERS, the placeholder's own")
         (comment "never being a page reference's text.")
         (let [^I32 cat (node-at nodes node (nf-start))
@@ -383,6 +393,11 @@
               (set changed (+ changed 1)))))
         (set i (+ i 1))))
     (return changed)))
+
+(defn ^:pub ^I32 xp-apply-anchors [^Cells boxes ^Cells kids ^:mut ^Cells nodes
+ ^Cells attrs ^:mut ^Cells text ^Cells xsave ^Cells state ^Cells pgc ^I32 pages
+ ^I32 root ^:mut ^Cells tdirty ^Cells anchors]
+ (return (xp-apply-registry boxes kids nodes attrs text xsave state pgc pages root tdirty anchors (new-cells))))
 
 (defn ^:pub ^I32 xp-apply [^Cells boxes ^Cells kids ^:mut ^Cells nodes
                            ^Cells attrs ^:mut ^Cells text ^Cells xsave

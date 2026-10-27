@@ -1,0 +1,1533 @@
+[
+  {
+    "name": "cyclic 1",
+    "css": "@counter-style Sample{system:cyclic;symbols:A B C;}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 1\">End</p><ol start=\"1\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "A",
+      "A. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "cyclic 2",
+    "css": "@counter-style Sample{system:cyclic;symbols:A B C;}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 2\">End</p><ol start=\"2\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "B",
+      "B. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "cyclic 3",
+    "css": "@counter-style Sample{system:cyclic;symbols:A B C;}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 3\">End</p><ol start=\"3\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "C",
+      "C. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "cyclic 4",
+    "css": "@counter-style Sample{system:cyclic;symbols:A B C;}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 4\">End</p><ol start=\"4\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "A",
+      "A. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "cyclic 0",
+    "css": "@counter-style Sample{system:cyclic;symbols:A B C;}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 0\">End</p><ol start=\"0\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "C",
+      "C. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "cyclic -1",
+    "css": "@counter-style Sample{system:cyclic;symbols:A B C;}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n -1\">End</p><ol start=\"-1\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "B",
+      "B. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "cyclic -2147483648",
+    "css": "@counter-style Sample{system:cyclic;symbols:A B C;}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n -2147483648\">End</p><ol start=\"-2147483648\"><li id=m style=\"counter-set:list-item -2147483648\">End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "A",
+      "A. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8",
+    "note": "CSS supplies the full I32 marker value independently of the older HTML start conversion limit."
+  },
+  {
+    "name": "numeric 0",
+    "css": "@counter-style Sample{system:numeric;symbols:\"0\" \"1\";}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 0\">End</p><ol start=\"0\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "0",
+      "0. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "numeric 1",
+    "css": "@counter-style Sample{system:numeric;symbols:\"0\" \"1\";}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 1\">End</p><ol start=\"1\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "1",
+      "1. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "numeric 2",
+    "css": "@counter-style Sample{system:numeric;symbols:\"0\" \"1\";}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 2\">End</p><ol start=\"2\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "10",
+      "10. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "numeric 5",
+    "css": "@counter-style Sample{system:numeric;symbols:\"0\" \"1\";}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 5\">End</p><ol start=\"5\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "101",
+      "101. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "numeric -5",
+    "css": "@counter-style Sample{system:numeric;symbols:\"0\" \"1\";}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n -5\">End</p><ol start=\"-5\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "-101",
+      "-101. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "numeric -2147483648",
+    "css": "@counter-style Sample{system:numeric;symbols:\"0\" \"1\";}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n -2147483648\">End</p><ol start=\"-2147483648\"><li id=m style=\"counter-set:list-item -2147483648\">End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "-10000000000000000000000000000000",
+      "-10000000000000000000000000000000. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8",
+    "note": "CSS supplies the full I32 marker value independently of the older HTML start conversion limit."
+  },
+  {
+    "name": "alphabetic 1",
+    "css": "@counter-style Sample{system:alphabetic;symbols:A B;}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 1\">End</p><ol start=\"1\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "A",
+      "A. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "alphabetic 2",
+    "css": "@counter-style Sample{system:alphabetic;symbols:A B;}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 2\">End</p><ol start=\"2\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "B",
+      "B. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "alphabetic 3",
+    "css": "@counter-style Sample{system:alphabetic;symbols:A B;}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 3\">End</p><ol start=\"3\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "AA",
+      "AA. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "alphabetic 6",
+    "css": "@counter-style Sample{system:alphabetic;symbols:A B;}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 6\">End</p><ol start=\"6\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "BB",
+      "BB. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "alphabetic 7",
+    "css": "@counter-style Sample{system:alphabetic;symbols:A B;}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 7\">End</p><ol start=\"7\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "AAA",
+      "AAA. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "alphabetic 0",
+    "css": "@counter-style Sample{system:alphabetic;symbols:A B;}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 0\">End</p><ol start=\"0\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "0",
+      "0. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "alphabetic -1",
+    "css": "@counter-style Sample{system:alphabetic;symbols:A B;}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n -1\">End</p><ol start=\"-1\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "-1",
+      "-1. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "symbolic 1",
+    "css": "@counter-style Sample{system:symbolic;symbols:\"*\" \"+\";}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 1\">End</p><ol start=\"1\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "*",
+      "*. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "symbolic 2",
+    "css": "@counter-style Sample{system:symbolic;symbols:\"*\" \"+\";}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 2\">End</p><ol start=\"2\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "+",
+      "+. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "symbolic 3",
+    "css": "@counter-style Sample{system:symbolic;symbols:\"*\" \"+\";}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 3\">End</p><ol start=\"3\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "**",
+      "**. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "symbolic 4",
+    "css": "@counter-style Sample{system:symbolic;symbols:\"*\" \"+\";}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 4\">End</p><ol start=\"4\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "++",
+      "++. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "symbolic 0",
+    "css": "@counter-style Sample{system:symbolic;symbols:\"*\" \"+\";}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 0\">End</p><ol start=\"0\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "0",
+      "0. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "symbolic -1",
+    "css": "@counter-style Sample{system:symbolic;symbols:\"*\" \"+\";}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n -1\">End</p><ol start=\"-1\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "-1",
+      "-1. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "additive 0",
+    "css": "@counter-style Sample{system:additive;additive-symbols:10 X,5 V,1 I,0 Z;}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 0\">End</p><ol start=\"0\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "Z",
+      "Z. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "additive 1",
+    "css": "@counter-style Sample{system:additive;additive-symbols:10 X,5 V,1 I,0 Z;}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 1\">End</p><ol start=\"1\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "I",
+      "I. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "additive 4",
+    "css": "@counter-style Sample{system:additive;additive-symbols:10 X,5 V,1 I,0 Z;}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 4\">End</p><ol start=\"4\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "IIII",
+      "IIII. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "additive 6",
+    "css": "@counter-style Sample{system:additive;additive-symbols:10 X,5 V,1 I,0 Z;}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 6\">End</p><ol start=\"6\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "VI",
+      "VI. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "additive 14",
+    "css": "@counter-style Sample{system:additive;additive-symbols:10 X,5 V,1 I,0 Z;}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 14\">End</p><ol start=\"14\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "XIIII",
+      "XIIII. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "additive -1",
+    "css": "@counter-style Sample{system:additive;additive-symbols:10 X,5 V,1 I,0 Z;}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n -1\">End</p><ol start=\"-1\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "-1",
+      "-1. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "fixed 2",
+    "css": "@counter-style Sample{system:fixed 3;symbols:Low Mid High;}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 2\">End</p><ol start=\"2\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "2",
+      "2. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "fixed 3",
+    "css": "@counter-style Sample{system:fixed 3;symbols:Low Mid High;}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 3\">End</p><ol start=\"3\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "Low",
+      "Low. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "fixed 4",
+    "css": "@counter-style Sample{system:fixed 3;symbols:Low Mid High;}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 4\">End</p><ol start=\"4\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "Mid",
+      "Mid. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "fixed 5",
+    "css": "@counter-style Sample{system:fixed 3;symbols:Low Mid High;}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 5\">End</p><ol start=\"5\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "High",
+      "High. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "fixed 6",
+    "css": "@counter-style Sample{system:fixed 3;symbols:Low Mid High;}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 6\">End</p><ol start=\"6\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "6",
+      "6. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "fixed negative first",
+    "css": "@counter-style Sample{system:fixed -2;symbols:A B C;negative:\"(\" \")\";}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n -1\">End</p><ol start=\"-1\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "B",
+      "B. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "fixed minimum first",
+    "css": "@counter-style Sample{system:fixed -2147483648;symbols:A B;}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n -2147483648\">End</p><ol start=\"-2147483648\"><li id=m style=\"counter-set:list-item -2147483648\">End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "A",
+      "A. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8",
+    "note": "CSS supplies the full I32 marker value independently of the older HTML start conversion limit."
+  },
+  {
+    "name": "extends decimal",
+    "css": "@counter-style Sample{system:extends decimal;suffix:\") \";}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 17\">End</p><ol start=\"17\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "17",
+      "17) "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "extends custom descriptors",
+    "css": "@counter-style Base{system:numeric;symbols:\"0\" \"1\";negative:\"(\" \")\";prefix:\"[\";pad:6 \"0\";}@counter-style Sample{system:extends Base;suffix:\"] \";}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n -3\">End</p><ol start=\"-3\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "(0011)",
+      "[(0011)] "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "explicit negative alphabetic range",
+    "css": "@counter-style Sample{system:alphabetic;symbols:A B;range:-10 10;negative:\"(\" \")\";}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n -3\">End</p><ol start=\"-3\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "(AA)",
+      "(AA). "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "explicit negative symbolic range",
+    "css": "@counter-style Sample{system:symbolic;symbols:\"*\" \"+\";range:-10 10;negative:\"(\" \")\";}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n -3\">End</p><ol start=\"-3\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "(**)",
+      "(**). "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "explicit negative additive range",
+    "css": "@counter-style Sample{system:additive;additive-symbols:5 V,1 I;range:-10 10;negative:\"(\" \")\";}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n -6\">End</p><ol start=\"-6\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "(VI)",
+      "(VI). "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "prefix suffix are marker only",
+    "css": "@counter-style Sample{system:numeric;symbols:\"0\" \"1\";prefix:\"[\";suffix:\"] \";}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 5\">End</p><ol start=\"5\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "101",
+      "[101] "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "zero padding",
+    "css": "@counter-style Sample{system:extends decimal;pad:4 \"0\";}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 7\">End</p><ol start=\"7\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "0007",
+      "0007. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "negative padding counts both signs",
+    "css": "@counter-style Sample{system:extends decimal;pad:4 \"0\";negative:\"(\" \")\";}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n -7\">End</p><ol start=\"-7\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "(07)",
+      "(07). "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "padding accepts symbol first",
+    "css": "@counter-style Sample{system:extends decimal;pad:\"0\" 4;}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 7\">End</p><ol start=\"7\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "0007",
+      "0007. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "padding repeats multi character symbols",
+    "css": "@counter-style Sample{system:extends decimal;pad:4 \"ab\";}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 7\">End</p><ol start=\"7\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "ababab7",
+      "ababab7. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "padding counts grapheme clusters",
+    "css": "@counter-style Sample{system:alphabetic;symbols:\"a\u0301\" B;pad:3 \"0\";}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 1\">End</p><ol start=\"1\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "00a\u0301",
+      "00a\u0301. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "empty numeric symbols still represent",
+    "css": "@counter-style Sample{system:numeric;symbols:\"\" \"\";}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 5\">End</p><ol start=\"5\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "",
+      ". "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "empty symbolic huge value is finite work",
+    "css": "@counter-style Sample{system:symbolic;symbols:\"\";}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 2147483647\">End</p><ol start=\"2147483647\"><li id=m style=\"counter-set:list-item 2147483647\">End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "",
+      ". "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8",
+    "chrome_expected": [
+      "2147483647",
+      "2147483647. "
+    ],
+    "chrome_difference": "CounterStyles3 2 and 3.1.3 produce an empty representation regardless of repeat count; Chrome falls back for a large repetition count even with an empty symbol. The normative engine row retains the empty representation.",
+    "note": "CSS supplies the full I32 marker value independently of the older HTML start conversion limit."
+  },
+  {
+    "name": "empty negative and affixes",
+    "css": "@counter-style Sample{system:extends decimal;negative:\"\" \"\";prefix:\"\";suffix:\"\";}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n -5\">End</p><ol start=\"-5\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "5",
+      "5"
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "empty pad huge count is finite work",
+    "css": "@counter-style Sample{system:extends decimal;pad:2147483647 \"\";}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 1\">End</p><ol start=\"1\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "1",
+      "1. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "range union accepts first",
+    "css": "@counter-style Sample{system:cyclic;symbols:A;range:-5 -3,2 4;fallback:upper-roman;}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n -4\">End</p><ol start=\"-4\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "A",
+      "A. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "range union accepts second",
+    "css": "@counter-style Sample{system:cyclic;symbols:A;range:-5 -3,2 4;fallback:upper-roman;}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 3\">End</p><ol start=\"3\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "A",
+      "A. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "range falls back with original marker affixes",
+    "css": "@counter-style Sample{system:cyclic;symbols:A;range:1 2;fallback:upper-roman;prefix:\"[\";suffix:\"] \";}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 4\">End</p><ol start=\"4\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "IV",
+      "[IV] "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "infinite range includes negatives",
+    "css": "@counter-style Sample{system:symbolic;symbols:A;range:infinite infinite;}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n -2\">End</p><ol start=\"-2\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "-AA",
+      "-AA. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "missing fallback uses decimal",
+    "css": "@counter-style Sample{system:fixed;symbols:A;fallback:Missing;}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 2\">End</p><ol start=\"2\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "2",
+      "2. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "missing extends uses decimal",
+    "css": "@counter-style Sample{system:extends Missing;suffix:\": \";}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 12\">End</p><ol start=\"12\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "12",
+      "12: "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "additive greedy failure falls back",
+    "css": "@counter-style Sample{system:additive;additive-symbols:3 A,2 B;fallback:upper-roman;}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 4\">End</p><ol start=\"4\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "IV",
+      "IV. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "additive no zero symbol falls back",
+    "css": "@counter-style Sample{system:additive;additive-symbols:1 I;}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 0\">End</p><ol start=\"0\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "0",
+      "0. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "sixty characters supported",
+    "css": "@counter-style Sample{system:symbolic;symbols:A;}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 60\">End</p><ol start=\"60\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "huge representation falls back",
+    "css": "@counter-style Sample{system:symbolic;symbols:A;}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 2147483647\">End</p><ol start=\"2147483647\"><li id=m style=\"counter-set:list-item 2147483647\">End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "2147483647",
+      "2147483647. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8",
+    "note": "CSS supplies the full I32 marker value independently of the older HTML start conversion limit."
+  },
+  {
+    "name": "last valid descriptor wins",
+    "css": "@counter-style Sample{system:cyclic;symbols:A;symbols:B;symbols:1;}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 1\">End</p><ol start=\"1\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "B",
+      "B. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "invalid pad retains earlier value",
+    "css": "@counter-style Sample{system:extends decimal;pad:3 \"0\";pad:-1 \"x\";}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 2\">End</p><ol start=\"2\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "002",
+      "002. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "invalid reversed range retains earlier",
+    "css": "@counter-style Sample{system:cyclic;symbols:A;range:1 1;range:5 2;fallback:upper-roman;}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 2\">End</p><ol start=\"2\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "II",
+      "II. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "invalid additive ordering retains earlier",
+    "css": "@counter-style Sample{system:additive;additive-symbols:2 B,1 A;additive-symbols:1 X,2 Y;}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 3\">End</p><ol start=\"3\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "BA",
+      "BA. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "unrecognized descriptor ignored",
+    "css": "@counter-style Sample{system:cyclic;symbols:A;unknown:value;speak-as:spell-out;}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 1\">End</p><ol start=\"1\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "A",
+      "A. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "explicit range auto resets inherited range",
+    "css": "@counter-style Base{system:extends decimal;range:1 1;fallback:upper-roman;}@counter-style Sample{system:extends Base;range:auto;}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 3\">End</p><ol start=\"3\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "3",
+      "3. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "explicit empty suffix resets inherited",
+    "css": "@counter-style Base{system:extends decimal;suffix:\") \";}@counter-style Sample{system:extends Base;suffix:\"\";}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 2\">End</p><ol start=\"2\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "2",
+      "2"
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "explicit zero pad resets inherited",
+    "css": "@counter-style Base{system:extends decimal;pad:4 \"0\";}@counter-style Sample{system:extends Base;pad:0 \"x\";}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 2\">End</p><ol start=\"2\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "2",
+      "2. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "extends cycle members use decimal independently",
+    "css": "@counter-style Other{system:extends Sample;pad:4 \"0\";}@counter-style Sample{system:extends Other;prefix:\"[\";}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 2\">End</p><ol start=\"2\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "2",
+      "[2. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "fallback cycle reaches decimal",
+    "css": "@counter-style Other{system:fixed;symbols:B;fallback:Sample;}@counter-style Sample{system:fixed;symbols:A;fallback:Other;}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 3\">End</p><ol start=\"3\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "3",
+      "3. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "mutual fallback stops on representable value",
+    "css": "@counter-style Other{system:fixed 2;symbols:B;fallback:Sample;}@counter-style Sample{system:fixed 1;symbols:A;fallback:Other;}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 2\">End</p><ol start=\"2\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "B",
+      "B. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "invalid missing symbols rule has no effect",
+    "css": "@counter-style Sample{system:cyclic;symbols:A;}@counter-style Sample{system:numeric;}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 1\">End</p><ol start=\"1\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "A",
+      "A. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "invalid numeric single symbol has no effect",
+    "css": "@counter-style Sample{system:cyclic;symbols:A;}@counter-style Sample{system:numeric;symbols:B;}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 1\">End</p><ol start=\"1\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "A",
+      "A. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "invalid extends with symbols has no effect",
+    "css": "@counter-style Sample{system:cyclic;symbols:A;}@counter-style Sample{system:extends decimal;symbols:B;}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 1\">End</p><ol start=\"1\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "A",
+      "A. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "later valid rule replaces whole descriptor set",
+    "css": "@counter-style Sample{system:cyclic;symbols:A;prefix:\"[\";suffix:\"] \";}@counter-style Sample{system:cyclic;symbols:B;}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 1\">End</p><ol start=\"1\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "B",
+      "B. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "custom names retain case",
+    "css": "@counter-style sample{system:cyclic;symbols:B;}@counter-style Sample{system:cyclic;symbols:A;}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 1\">End</p><ol start=\"1\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "A",
+      "A. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "escaped custom name",
+    "css": "@counter-style Sa\\6d ple{system:cyclic;symbols:A;}p::before{content:counter(n,Sa\\6d ple)}ol{list-style-type:Sa\\6d ple}",
+    "body": "<p id=c style=\"counter-reset:n 1\">End</p><ol start=\"1\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "A",
+      "A. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "predefined style may be overridden",
+    "css": "@counter-style UPPER-ROMAN{system:cyclic;symbols:A;}p::before{content:counter(n,UPPER-ROMAN)}ol{list-style-type:UPPER-ROMAN}",
+    "body": "<p id=c style=\"counter-reset:n 4\">End</p><ol start=\"4\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "A",
+      "A. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "protected decimal cannot be overridden",
+    "css": "@counter-style decimal{system:cyclic;symbols:A;}p::before{content:counter(n,decimal)}ol{list-style-type:decimal}",
+    "body": "<p id=c style=\"counter-reset:n 4\">End</p><ol start=\"4\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "4",
+      "4. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "protected disc cannot be overridden",
+    "css": "@counter-style disc{system:cyclic;symbols:A;}p::before{content:counter(n,disc)}ol{list-style-type:disc}",
+    "body": "<p id=c style=\"counter-reset:n 4\">End</p><ol start=\"4\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "\u2022",
+      "\u2022 "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "inactive media does not override",
+    "css": "@counter-style Sample{system:cyclic;symbols:A;}@media screen{@counter-style Sample{system:cyclic;symbols:B;}}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 1\">End</p><ol start=\"1\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "A",
+      "A. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "active media overrides",
+    "css": "@counter-style Sample{system:cyclic;symbols:A;}@media print{@counter-style Sample{system:cyclic;symbols:B;}}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 1\">End</p><ol start=\"1\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "B",
+      "B. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "layers choose later named layer",
+    "css": "@layer a,b;@layer a{@counter-style Sample{system:cyclic;symbols:A}}@layer b{@counter-style Sample{system:cyclic;symbols:B}}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 1\">End</p><ol><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "B",
+      "B. "
+    ],
+    "source": "CounterStyles3 2,3; Lists3 8.1"
+  },
+  {
+    "name": "unlayered name outranks later layered name",
+    "css": "@counter-style Sample{system:cyclic;symbols:A}@layer b{@counter-style Sample{system:cyclic;symbols:B}}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 1\">End</p><ol><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "A",
+      "A. "
+    ],
+    "source": "CounterStyles3 2,3; Lists3 8.1"
+  },
+  {
+    "name": "counters joins each formatted level",
+    "css": "@counter-style Sample{system:alphabetic;symbols:A B}ol{counter-reset:n}li{counter-increment:n}li::before{content:counters(n,\".\",Sample)}",
+    "body": "<ol><li id=outer>End<ol><li id=inner>End</li><li id=second>End</li></ol></li></ol>",
+    "asks": [
+      "outer:before",
+      "inner:before",
+      "second:before"
+    ],
+    "expected": [
+      "A",
+      "A.A",
+      "A.B"
+    ],
+    "source": "CounterStyles3 2,3; Lists3 8.1"
+  },
+  {
+    "name": "invalid duplicate additive weights ignored",
+    "css": "@counter-style Sample{system:additive;additive-symbols:2 B,1 A;additive-symbols:2 X,2 Y}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 1\">End</p><ol><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "A",
+      "A. "
+    ],
+    "source": "CounterStyles3 2,3; Lists3 8.1"
+  },
+  {
+    "name": "none name cannot define a style",
+    "css": "@counter-style none{system:cyclic;symbols:A}p::before{content:\"[\" counter(n,none) \"]\"}ol{list-style-type:none}",
+    "body": "<p id=c style=\"counter-reset:n 1\">End</p><ol><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "[]",
+      ""
+    ],
+    "source": "CounterStyles3 2,3; Lists3 8.1"
+  },
+  {
+    "name": "tree scoped rules select own definitions",
+    "css": "@counter-style Sample{system:cyclic;symbols:A}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=outer style=\"counter-reset:n 1\">End</p><div><template shadowrootmode=open><style>@counter-style Sample{system:cyclic;symbols:B}p::before{content:counter(n,Sample)}</style><p id=inner style=\"counter-reset:n 1\">End</p></template></div>",
+    "asks": [
+      "outer:before",
+      "inner:before"
+    ],
+    "expected": [
+      "A",
+      "B"
+    ],
+    "source": "CounterStyles3 2,3; Lists3 8.1"
+  },
+  {
+    "name": "calculated fixed first integer",
+    "css": "@counter-style Sample{system:fixed calc(1 + 2);symbols:A B;}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 3\">End</p><ol start=\"3\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "A",
+      "A. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "calculated padding integer",
+    "css": "@counter-style Sample{system:extends decimal;pad:calc(2 + 1) \"0\";}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 7\">End</p><ol start=\"7\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "007",
+      "007. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "calculated range endpoints",
+    "css": "@counter-style Sample{system:cyclic;symbols:A;range:calc(1) calc(2);fallback:upper-roman;}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 3\">End</p><ol start=\"3\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "III",
+      "III. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "calculated additive weights",
+    "css": "@counter-style Sample{system:additive;additive-symbols:calc(1 + 1) B,calc(1) A;}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 3\">End</p><ol start=\"3\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "BA",
+      "BA. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "negative calculated padding clamps at zero",
+    "css": "@counter-style Sample{system:extends decimal;pad:3 \"0\";pad:calc(-1) \"0\";}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 7\">End</p><ol start=\"7\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "7",
+      "7. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "negative calculated weight clamps at zero",
+    "css": "@counter-style Sample{system:additive;additive-symbols:calc(-1) Z;}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 0\">End</p><ol start=\"0\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "Z",
+      "Z. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "calculated integer rounds half up",
+    "css": "@counter-style Sample{system:fixed calc(0.5);symbols:A B;}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 1\">End</p><ol start=\"1\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "A",
+      "A. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "negative calculated integer rounds toward positive infinity",
+    "css": "@counter-style Sample{system:fixed calc(-1.5);symbols:A B;}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n -1\">End</p><ol start=\"-1\"><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "A",
+      "A. "
+    ],
+    "source": "CounterStyles3 2,3.1-3.8"
+  },
+  {
+    "name": "inherited list style retains declaring tree",
+    "css": "@counter-style Sample{system:cyclic;symbols:A}#host{list-style-type:Sample}",
+    "body": "<div id=host><template shadowrootmode=open><style>@counter-style Sample{system:cyclic;symbols:B}</style><ol style=\"list-style-type:inherit\"><li id=inner>End</li></ol></template></div>",
+    "asks": [
+      "inner:marker"
+    ],
+    "expected": [
+      "A. "
+    ],
+    "source": "CounterStyles3 2,3; Lists3 8.1"
+  },
+  {
+    "name": "host list style binds shadow declaration tree",
+    "css": "@counter-style Sample{system:cyclic;symbols:A}",
+    "body": "<div id=host><template shadowrootmode=open><style>@counter-style Sample{system:cyclic;symbols:B}:host{display:list-item;list-style-type:Sample}</style>End</template></div>",
+    "asks": [
+      "host:marker"
+    ],
+    "expected": [
+      "B. "
+    ],
+    "source": "CounterStyles3 2,3; Lists3 8.1"
+  },
+  {
+    "name": "predefined alias follows an author override",
+    "css": "@counter-style lower-alpha{system:cyclic;symbols:A}p::before{content:counter(n,lower-latin)}ol{list-style-type:lower-latin}",
+    "body": "<p id=c style=\"counter-reset:n 2\">End</p><ol start=2><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "A",
+      "A. "
+    ],
+    "source": "CounterStyles3 2,3; Lists3 8.1",
+    "chrome_expected": [
+      "b",
+      "b. "
+    ],
+    "chrome_difference": "CounterStyles3 6.2 defines lower-latin using system:extends lower-alpha; 3 and 3.1.7 apply named-rule overrides and all-member cycle handling. Chrome retains the built-in alphabetic alias. Normative engine strings remain independent."
+  },
+  {
+    "name": "predefined fallback follows an author override",
+    "css": "@counter-style cjk-decimal{system:cyclic;symbols:A}p::before{content:counter(n,japanese-informal)}ol{list-style-type:japanese-informal}",
+    "body": "<p id=c style=\"counter-reset:n 10000\">End</p><ol start=10000><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "A",
+      "A\u3001"
+    ],
+    "source": "CounterStyles3 7.1.1: Japanese-informal range -9999..9999 and fallback:cjk-decimal; marker keeps the original U+3001 suffix.",
+    "chrome_expected": [
+      "\u4e00\u3007\u3007\u3007\u3007",
+      "\u4e00\u3007\u3007\u3007\u3007\u3001"
+    ],
+    "chrome_difference": "CounterStyles3 7.1.1 defines fallback:cjk-decimal; 3 resolves the active named definition. Chrome keeps the built-in fallback implementation even when the name is overridden. Original Japanese marker affixes stay independent in both results."
+  },
+  {
+    "name": "custom extends follows an overridden predefined alias base",
+    "css": "@counter-style lower-alpha{system:cyclic;symbols:A}@counter-style Sample{system:extends lower-latin}p::before{content:counter(n,Sample)}ol{list-style-type:Sample}",
+    "body": "<p id=c style=\"counter-reset:n 2\">End</p><ol start=2><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "A",
+      "A. "
+    ],
+    "source": "CounterStyles3 2,3; Lists3 8.1",
+    "chrome_expected": [
+      "b",
+      "b. "
+    ],
+    "chrome_difference": "CounterStyles3 6.2 defines lower-latin using system:extends lower-alpha; 3 and 3.1.7 apply named-rule overrides and all-member cycle handling. Chrome retains the built-in alphabetic alias. Normative engine strings remain independent."
+  },
+  {
+    "name": "predefined alias cycle member independently extends decimal",
+    "css": "@counter-style lower-alpha{system:extends lower-latin;prefix:\"[\"}p::before{content:counter(n,lower-latin)}ol{list-style-type:lower-latin}",
+    "body": "<p id=c style=\"counter-reset:n 2\">End</p><ol start=2><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "2",
+      "2. "
+    ],
+    "source": "CounterStyles3 2,3; Lists3 8.1",
+    "chrome_expected": [
+      "b",
+      "b. "
+    ],
+    "chrome_difference": "CounterStyles3 6.2 defines lower-latin using system:extends lower-alpha; 3 and 3.1.7 apply named-rule overrides and all-member cycle handling. Chrome retains the built-in alphabetic alias. Normative engine strings remain independent."
+  },
+  {
+    "name": "author member of predefined alias cycle retains only own descriptors",
+    "css": "@counter-style lower-alpha{system:extends lower-latin;prefix:\"[\"}p::before{content:counter(n,lower-alpha)}ol{list-style-type:lower-alpha}",
+    "body": "<p id=c style=\"counter-reset:n 2\">End</p><ol start=2><li id=m>End</li></ol>",
+    "asks": [
+      "c:before",
+      "m:marker"
+    ],
+    "expected": [
+      "2",
+      "[2. "
+    ],
+    "source": "CounterStyles3 2,3; Lists3 8.1",
+    "chrome_expected": [
+      "b",
+      "[b. "
+    ],
+    "chrome_difference": "CounterStyles3 6.2 defines lower-latin using system:extends lower-alpha; 3 and 3.1.7 apply named-rule overrides and all-member cycle handling. Chrome retains the built-in alphabetic alias. Normative engine strings remain independent."
+  }
+]

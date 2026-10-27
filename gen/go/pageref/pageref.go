@@ -6,6 +6,8 @@ package pageref
 import (
 	"nome/boxtree"
 	"nome/contentlist"
+	"nome/counterdata"
+	"nome/counterformat"
 	"nome/counters"
 	"nome/counterstyle"
 	"nome/csstokens"
@@ -211,7 +213,7 @@ func xpIdentIs(b []byte, toks *port.Cells, t int32, w int32) int32 {
 	return 1
 }
 
-func XpItem(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, state *port.Cells, pgc *port.Cells, pages int32, root int32, v *port.Bytes, item int32, el int32, out *port.Cells, anchors *port.Cells) int32 {
+func XpItemRegistry(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, state *port.Cells, pgc *port.Cells, pages int32, root int32, v *port.Bytes, item int32, el int32, out *port.Cells, anchors *port.Cells, gcx *port.Cells) int32 {
 	// What item `item` of content value `v`, generated for element
 	// `el`, writes on this round: its code points in `out`. `state` is
 	// the previous round's page of every box (empty for round 0).
@@ -318,10 +320,15 @@ func XpItem(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.
 					port.CellsPush(name, csstokens.NameCp(b, q, e))
 					q = csstokens.NameNext(b, q, e)
 				}
-				style = counterstyle.CsPredefined(name, 0, port.CellsLen(name))
+				if counterstyle.CsNameNone(name, 0, port.CellsLen(name)) == 1 {
+					style = -2
+				} else {
+					var scope int32 = counterdata.CrScope(gcx, el)
+					style = counterdata.CrLookup(gcx, name, 0, port.CellsLen(name), scope)
+				}
 			}
 		}
-		counterstyle.CsText(style, value, out, port.NewCells(), port.NewCells(), port.NewCells())
+		counterformat.CfText(gcx, style, value, out)
 		return port.CellsLen(out)
 	}
 	if fnk == xref.XrFnText() {
@@ -343,7 +350,11 @@ func XpItem(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.
 	return 0
 }
 
-func XpApplyAnchors(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, xsave *port.Cells, state *port.Cells, pgc *port.Cells, pages int32, root int32, tdirty *port.Cells, anchors *port.Cells) int32 {
+func XpItem(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, state *port.Cells, pgc *port.Cells, pages int32, root int32, v *port.Bytes, item int32, el int32, out *port.Cells, anchors *port.Cells) int32 {
+	return XpItemRegistry(boxes, kids, nodes, attrs, text, state, pgc, pages, root, v, item, el, out, anchors, port.NewCells())
+}
+
+func XpApplyRegistry(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, xsave *port.Cells, state *port.Cells, pgc *port.Cells, pages int32, root int32, tdirty *port.Cells, anchors *port.Cells, gcx *port.Cells) int32 {
 	// Every placeholder's text for this round, from the previous
 	// round's `state`. A node whose text CHANGED is pointed at its new
 	// characters, appended to `text`, and its paragraph tainted in
@@ -386,7 +397,7 @@ func XpApplyAnchors(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attr
 		}
 		port.CellsDrop(cps, 0)
 		if el >= 0 {
-			XpItem(boxes, kids, nodes, attrs, text, state, pgc, pages, root, v, port.CellsAt(text, pat+1), el, cps, anchors)
+			XpItemRegistry(boxes, kids, nodes, attrs, text, state, pgc, pages, root, v, port.CellsAt(text, pat+1), el, cps, anchors, gcx)
 		}
 		// UNCHANGED IS THE SAME CHARACTERS, the placeholder's own
 		// never being a page reference's text.
@@ -425,6 +436,10 @@ func XpApplyAnchors(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attr
 		i += 1
 	}
 	return changed
+}
+
+func XpApplyAnchors(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, xsave *port.Cells, state *port.Cells, pgc *port.Cells, pages int32, root int32, tdirty *port.Cells, anchors *port.Cells) int32 {
+	return XpApplyRegistry(boxes, kids, nodes, attrs, text, xsave, state, pgc, pages, root, tdirty, anchors, port.NewCells())
 }
 
 func XpApply(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, xsave *port.Cells, state *port.Cells, pgc *port.Cells, pages int32, root int32, tdirty *port.Cells) int32 {

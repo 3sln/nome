@@ -178,7 +178,7 @@ pub fn pj_project(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells,
     }
     if xp_begin(nodes, text, boxes, xsave) > 0 {
         mg_page_counters(cpg, cdt, cdx, cdb, 1, rd_projection_progression(brk, broot, mode, dir), xpgc);
-        xp_apply(boxes, kids, nodes, attrs, text, xsave, &mut crate::port::Cells::new(), xpgc, 1, relem, tdirty);
+        xp_apply_registry(boxes, kids, nodes, attrs, text, xsave, &mut crate::port::Cells::new(), xpgc, 1, relem, tdirty, &mut crate::port::Cells::new(), gcx);
     }
     if mm_row_count(model, 57) > 0 {
         let prewidths: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -258,7 +258,7 @@ pub fn pj_project(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells,
         if xp_count(xsave) > 0 {
             fpd_frame_view(geo, pframes, pview);
             mg_page_counters_frames(cpg, cdt, cdx, cdb, pview, crate::port::cells_len(pagefrags), rd_projection_progression(brk, broot, mode, dir), xpgc);
-            xchanged = xp_apply_anchors(boxes, kids, nodes, attrs, text, xsave, state, xpgc, crate::port::cells_len(pagefrags), relem, tdirty, fanchors);
+            xchanged = xp_apply_registry(boxes, kids, nodes, attrs, text, xsave, state, xpgc, crate::port::cells_len(pagefrags), relem, tdirty, fanchors, gcx);
         }
         if width == 0 {
             width = crate::port::cells_len(state);

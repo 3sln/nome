@@ -8,6 +8,8 @@ use crate::nome::breaks::*;
 use crate::nome::cascade::*;
 use crate::nome::cascadeloop::*;
 use crate::nome::contentlist::*;
+use crate::nome::counterdata::*;
+use crate::nome::counterformat::*;
 use crate::nome::counters::*;
 use crate::nome::counterstyle::*;
 use crate::nome::csstokens::*;
@@ -1199,7 +1201,7 @@ pub fn mg_string_of(b: &[u8], toks: &mut crate::port::Cells, t: i32, page: i32, 
     }
     return cnt;
 }
-pub(crate) fn mg_counter_text(b: &[u8], toks: &mut crate::port::Cells, t: i32, detail: i32, page: i32, total: i32, pgc: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+pub(crate) fn mg_counter_text(b: &[u8], toks: &mut crate::port::Cells, t: i32, detail: i32, page: i32, total: i32, pgc: &mut crate::port::Cells, mut out: &mut crate::port::Cells, gcx: &mut crate::port::Cells) -> i32 {
     // A `counter()` or `counters()` item's text onto `out`: the page
     // counter's value or the page total, in the style its last
     // argument names (`decimal` when none). Any other counter is not
@@ -1247,21 +1249,25 @@ pub(crate) fn mg_counter_text(b: &[u8], toks: &mut crate::port::Cells, t: i32, d
                     crate::port::cells_push(name, name_cp(b, q, end));
                     q = name_next(b, q, end);
                 }
-                style = cs_predefined(name, 0, crate::port::cells_len(name));
+                if cs_name_none(name, 0, crate::port::cells_len(name)) == 1 {
+                    style = -2;
+                } else {
+                    style = cr_lookup(gcx, name, 0, crate::port::cells_len(name), -1);
+                }
             }
         }
         j += 3;
     }
     let piece: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut i: i32 = 0;
-    cs_text(style, value, piece, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
+    cf_text(gcx, style, value, piece);
     while i < crate::port::cells_len(piece) {
         crate::port::cells_push(out, crate::port::cells_at(piece, i));
         i += 1;
     }
     return crate::port::cells_len(piece);
 }
-pub fn mg_content(v: &mut Vec<u8>, page: i32, total: i32, pgc: &mut crate::port::Cells, run: &mut crate::port::Cells, rnames: &mut crate::port::Cells, str: &mut crate::port::Cells, snames: &mut crate::port::Cells, svals: &mut crate::port::Cells, mut elems: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+pub fn mg_content_registry(v: &mut Vec<u8>, page: i32, total: i32, pgc: &mut crate::port::Cells, run: &mut crate::port::Cells, rnames: &mut crate::port::Cells, str: &mut crate::port::Cells, snames: &mut crate::port::Cells, svals: &mut crate::port::Cells, mut elems: &mut crate::port::Cells, mut out: &mut crate::port::Cells, gcx: &mut crate::port::Cells) -> i32 {
     // A margin box's `content` text resolved for one page into code
     // points in `out`: the strings and the page counters, in order.
     // Answers 1 when the box is GENERATED -- a value other than `none`
@@ -1292,7 +1298,7 @@ pub fn mg_content(v: &mut Vec<u8>, page: i32, total: i32, pgc: &mut crate::port:
             ref_decode(b, toks, t, out);
         }
         if kind == ci_counter() {
-            mg_counter_text(b, toks, t, cl_detail(items, i), page, total, pgc, out);
+            mg_counter_text(b, toks, t, cl_detail(items, i), page, total, pgc, out, gcx);
         }
         if kind == ci_string_fn() {
             mg_string_of(b, toks, t, page, str, snames, svals, out);
@@ -1312,6 +1318,9 @@ pub fn mg_content(v: &mut Vec<u8>, page: i32, total: i32, pgc: &mut crate::port:
         i += 1;
     }
     return 1;
+}
+pub fn mg_content(v: &mut Vec<u8>, page: i32, total: i32, pgc: &mut crate::port::Cells, run: &mut crate::port::Cells, rnames: &mut crate::port::Cells, str: &mut crate::port::Cells, snames: &mut crate::port::Cells, svals: &mut crate::port::Cells, mut elems: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    return mg_content_registry(v, page, total, pgc, run, rnames, str, snames, svals, elems, out, &mut crate::port::Cells::new());
 }
 pub(crate) fn mg_row_bytes(mut rows: &mut crate::port::Cells, mut mt: &mut Vec<u8>, v: &mut Vec<u8>, writer: i32) -> i32 {
     let at: i32 = (mt).len() as i32;
@@ -2385,7 +2394,7 @@ pub fn mg_pass(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate:
         while which < 16 {
             mg_frame_cands(cpg, geo, p, cw_margin_code(k, which), bcand);
             if mg_text(bcand, prop_content(), cdt, cdx, cdb, v) == 1 {
-                if mg_content(v, p, pages, pgc, run, rnames, str, snames, svals, elems, cps) == 1 {
+                if mg_content_registry(v, p, pages, pgc, run, rnames, str, snames, svals, elems, cps, gcx) == 1 {
                     let el: i32 = new_element(nodes, 0, 0, -1, 0);
                     append_child(nodes, 0, el);
                     let va: i32 = mg_box_rows(mrows, mt, icache, bcand, pcand, cdt, cdx, cdb, el, 0, which);

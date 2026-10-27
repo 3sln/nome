@@ -1,0 +1,247 @@
+;; D1180: literal representation, validation, scope and relocation laws.
+(ns nome.counterrulestest
+ (:require [nome.lang :refer [I32 Blob Bytes Cells new-bytes new-cells bytes-push bytes-len]]
+ [nome.port :refer [blob-u8 blob-len cells-at cells-len cells-push cells-set]]
+ [nome.test :refer [deftest assert-eq text-blob]]
+ [nome.counterrules :refer [cp-build]]
+ [nome.margin :refer [mg-content-registry]]
+ [nome.dom :refer [new-node node-put nf-parent nk-element nk-shadow]]
+ [nome.counterdata :refer [cr-count cr-base cr-field cr-lookup cr-sheet-scope cr-attach cr-detach]]
+ [nome.counterbuiltins :refer [cb-fill]]
+ [nome.counterformat :refer [cf-text cf-marker]]
+ [nome.counterstyle :refer [cs-text cs-marker]]
+ [kin.lang :refer [defn return let set while if do + - * < >= == != and or]]))
+(defn ^I32 ct-rule [^:mut ^Bytes cdt ^:mut ^Cells cdx ^Blob rule ^I32 scope ^I32 rank]
+ (let [^I32 from (bytes-len cdt) ^I32 length (blob-len rule) ^:mut ^I32 i 0 ^I32 order (cells-len cdx)]
+  (while (< i length) (do (bytes-push cdt (blob-u8 rule i)) (set i (+ i 1))))
+  (cells-push cdx -1180) (cells-push cdx scope) (cells-push cdx rank)
+  (cells-push cdx from) (cells-push cdx length) (cells-push cdx order)) (return 0))
+(defn ^I32 ct-single [^Blob rule ^:mut ^Cells data]
+ (let [^Bytes cdt (new-bytes) ^Cells cdx (new-cells)]
+  (ct-rule cdt cdx rule -1 100) (return (cp-build cdt cdx (new-cells) data))))
+(defn ^I32 ct-same [^Cells text ^Blob expected]
+ (let [^I32 n (blob-len expected) ^:mut ^I32 k 0]
+  (if (!= (cells-len text) n) (return 0))
+  (while (< k n) (do (if (!= (cells-at text k) (blob-u8 expected k)) (return 0)) (set k (+ k 1))))) (return 1))
+(defn ^I32 ct-value [^Cells data ^I32 style ^I32 value ^Blob expected]
+ (let [^Cells out (new-cells)] (cf-text data style value out) (return (ct-same out expected))))
+(defn ^I32 ct-marker [^Cells data ^I32 style ^I32 value ^Blob expected]
+ (let [^Cells out (new-cells)] (cf-marker data style value 0 0 out) (return (ct-same out expected))))
+(deftest test-cyclic-has-floor-modulus-over-all-signed-values
+ (let [^Cells d (new-cells)]
+  (ct-single (text-blob "@counter-style X{system:cyclic;symbols:A B C}") d)
+  (assert-eq (ct-value d 49 4 (text-blob "A")) 1 "cyclic wraps")
+  (assert-eq (ct-value d 49 0 (text-blob "C")) 1 "zero precedes first")
+  (assert-eq (ct-value d 49 -1 (text-blob "B")) 1 "negative uses floor modulus without sign")
+  (assert-eq (ct-value d 49 -2147483648 (text-blob "A")) 1 "subtracting one cannot overflow")))
+(deftest test-numeric-has-wide-magnitude-and-positional-zero
+ (let [^Cells d (new-cells)]
+  (ct-single (text-blob "@counter-style X{system:numeric;symbols:'0' '1'}") d)
+  (assert-eq (ct-value d 49 0 (text-blob "0")) 1 "zero digit exists")
+  (assert-eq (ct-value d 49 5 (text-blob "101")) 1 "base two")
+  (assert-eq (ct-value d 49 -2147483648 (text-blob "-10000000000000000000000000000000")) 1 "signed minimum magnitude remains positive")))
+(deftest test-alphabetic-is-bijective-and-automatic-range-excludes-zero
+ (let [^Cells d (new-cells)]
+  (ct-single (text-blob "@counter-style X{system:alphabetic;symbols:A B}") d)
+  (assert-eq (ct-value d 49 7 (text-blob "AAA")) 1 "bijective boundary")
+  (assert-eq (ct-value d 49 0 (text-blob "0")) 1 "zero falls back")
+  (assert-eq (ct-value d 49 -3 (text-blob "-3")) 1 "auto range excludes negative")))
+(deftest test-symbolic-repeat-count-differs-from-alphabetic
+ (let [^Cells d (new-cells)]
+  (ct-single (text-blob "@counter-style X{system:symbolic;symbols:A B}") d)
+  (assert-eq (ct-value d 49 4 (text-blob "BB")) 1 "repeat the chosen symbol")
+  (assert-eq (ct-value d 49 7 (text-blob "AAAA")) 1 "ceil value over symbol count")))
+(deftest test-additive-is-greedy-and-zero-needs-its-own-tuple
+ (let [^Cells d (new-cells)]
+  (ct-single (text-blob "@counter-style X{system:additive;additive-symbols:3 A,2 B,0 Z;fallback:upper-roman}") d)
+  (assert-eq (ct-value d 49 5 (text-blob "AB")) 1 "descending greedy terms")
+  (assert-eq (ct-value d 49 4 (text-blob "IV")) 1 "does not backtrack to BB")
+  (assert-eq (ct-value d 49 0 (text-blob "Z")) 1 "zero tuple")))
+(deftest test-fixed-first-may-be-negative-and-does-not-use-negative-sign
+ (let [^Cells d (new-cells)]
+  (ct-single (text-blob "@counter-style X{system:fixed -2;symbols:A B C;negative:'(' ')'}") d)
+  (assert-eq (ct-value d 49 -1 (text-blob "B")) 1 "negative value is a direct index")
+  (assert-eq (ct-value d 49 1 (text-blob "1")) 1 "finite range falls back")))
+(deftest test-padding-precedes-negative-and-counts-both-signs
+ (let [^Cells d (new-cells)]
+  (ct-single (text-blob "@counter-style X{system:extends decimal;pad:6 '0';negative:'(' ')'}") d)
+  (assert-eq (ct-value d 49 -7 (text-blob "(0007)")) 1 "total six graphemes including signs")
+  (assert-eq (ct-value d 49 7 (text-blob "000007")) 1 "positive has no signs")))
+(deftest test-padding-repeats-whole-symbol-per-missing-grapheme
+ (let [^Cells d (new-cells)]
+  (ct-single (text-blob "@counter-style X{system:extends decimal;pad:'ab' 4}") d)
+  (assert-eq (ct-value d 49 7 (text-blob "ababab7")) 1 "difference counts repeats, not pad-symbol length")))
+(deftest test-padding-counts-combining-graphemes
+ (let [^Cells d (new-cells) ^Cells out (new-cells)]
+  (ct-single (text-blob "@counter-style X{system:alphabetic;symbols:'á' B;pad:3 '0'}") d)
+  (cf-text d 49 1 out)
+  (assert-eq (cells-len out) 4 "two zeros and a combining pair")
+  (assert-eq (cells-at out 0) 48 "first zero")
+  (assert-eq (cells-at out 1) 48 "second zero")
+  (assert-eq (cells-at out 3) 769 "combining acute retained")))
+(deftest test-empty-symbols-are-successful-and-empty-repetitions-are-bounded
+ (let [^Cells d (new-cells)]
+  (ct-single (text-blob "@counter-style X{system:symbolic;symbols:''}") d)
+  (assert-eq (ct-value d 49 2147483647 (text-blob "")) 1 "empty representation is not algorithm failure"))
+ (let [^Cells padded (new-cells)]
+  (ct-single (text-blob "@counter-style X{system:extends decimal;pad:2147483647 ''}") padded)
+  (assert-eq (ct-value padded 49 7 (text-blob "7")) 1 "empty pad avoids linear work")))
+(deftest test-representation-ceiling-supports-sixty-and-falls-back-for-huge-output
+ (let [^Cells d (new-cells) ^Cells out (new-cells)]
+  (ct-single (text-blob "@counter-style X{system:symbolic;symbols:A}") d)
+  (cf-text d 49 60 out) (assert-eq (cells-len out) 60 "required minimum capacity")
+  (assert-eq (ct-value d 49 2147483647 (text-blob "2147483647")) 1 "bounded fallback")))
+(deftest test-marker-affixes-come-from-requested-style-after-fallback
+ (let [^Cells d (new-cells)]
+  (ct-single (text-blob "@counter-style X{system:fixed;symbols:A;prefix:'[';suffix:'] ';fallback:upper-roman}") d)
+  (assert-eq (ct-value d 49 4 (text-blob "IV")) 1 "functions omit affixes")
+  (assert-eq (ct-marker d 49 4 (text-blob "[IV] ")) 1 "marker retains original affixes")))
+(deftest test-last-valid-descriptor-and-invalid-rule-are-atomic
+ (let [^Bytes sheet-text (new-bytes) ^Cells x (new-cells) ^Cells d (new-cells)]
+  (ct-rule sheet-text x (text-blob "@counter-style X{system:cyclic;symbols:A;symbols:B;symbols:2;prefix:'['}") -1 10)
+  (ct-rule sheet-text x (text-blob "@counter-style X{system:numeric;symbols:C}") -1 20)
+  (cp-build sheet-text x (new-cells) d)
+  (assert-eq (cr-count d) 50 "invalid numeric rule is absent")
+  (assert-eq (ct-marker d 49 1 (text-blob "[B. ")) 1 "last valid symbol, earlier valid rule")))
+(deftest test-extends-cycle-rebases-all-members-before-descriptor-inheritance
+ (let [^Bytes sheet-text (new-bytes) ^Cells x (new-cells) ^Cells d (new-cells)]
+  (ct-rule sheet-text x (text-blob "@counter-style A{system:extends B;prefix:'['}") -1 10)
+  (ct-rule sheet-text x (text-blob "@counter-style B{system:extends A;pad:4 '0'}") -1 10)
+  (cp-build sheet-text x (new-cells) d)
+  (assert-eq (cr-field d 49 32) 0 "first cycle member extends decimal")
+  (assert-eq (cr-field d 50 32) 0 "second member also extends decimal")
+  (assert-eq (ct-marker d 49 2 (text-blob "[2. ")) 1 "A does not inherit B padding")
+  (assert-eq (ct-marker d 50 2 (text-blob "0002. ")) 1 "B does not inherit A prefix")))
+(deftest test-fallback-cycle-is-checked-per-value
+ (let [^Bytes sheet-text (new-bytes) ^Cells x (new-cells) ^Cells d (new-cells)]
+  (ct-rule sheet-text x (text-blob "@counter-style A{system:fixed 1;symbols:A;fallback:B}") -1 10)
+  (ct-rule sheet-text x (text-blob "@counter-style B{system:fixed 2;symbols:B;fallback:A}") -1 10)
+  (cp-build sheet-text x (new-cells) d)
+  (assert-eq (ct-value d 49 2 (text-blob "B")) 1 "second style can represent the value")
+  (assert-eq (ct-value d 49 3 (text-blob "3")) 1 "repeated style falls back to decimal")))
+(deftest test-descriptor-defaults-and-explicit-resets-stop-inheritance
+ (let [^Bytes sheet-text (new-bytes) ^Cells x (new-cells) ^Cells d (new-cells)]
+  (ct-rule sheet-text x (text-blob "@counter-style A{system:extends decimal;pad:4 '0';suffix:') ';range:1 1}") -1 10)
+  (ct-rule sheet-text x (text-blob "@counter-style B{system:extends A;pad:0 '';suffix:'';range:auto;speak-as:spell-out}") -1 10)
+  (cp-build sheet-text x (new-cells) d)
+  (assert-eq (ct-marker d 50 2 (text-blob "2")) 1 "explicit zero, empty and auto override inherited descriptors")))
+(deftest test-case-sensitive-custom-names-and-case-folded-predefined-overrides
+ (let [^Bytes sheet-text (new-bytes) ^Cells x (new-cells) ^Cells d (new-cells) ^Cells name (new-cells)]
+  (ct-rule sheet-text x (text-blob "@counter-style X{system:cyclic;symbols:A}") -1 10)
+  (ct-rule sheet-text x (text-blob "@counter-style x{system:cyclic;symbols:B}") -1 10)
+  (ct-rule sheet-text x (text-blob "@counter-style UPPER-ROMAN{system:cyclic;symbols:C}") -1 10)
+  (cp-build sheet-text x (new-cells) d)
+  (cells-push name 88)
+  (assert-eq (cr-lookup d name 0 1 -1) 49 "custom uppercase selects its own row")
+  (cells-set name 0 120)
+  (assert-eq (cr-lookup d name 0 1 -1) 50 "custom lowercase remains distinct")
+  (assert-eq (ct-value d 51 7 (text-blob "C")) 1 "predefined override materializes")))
+(deftest test-calculated-integers-round-and-clamp-at-used-descriptor-time
+ (let [^Cells d (new-cells)]
+  (ct-single (text-blob "@counter-style X{system:fixed calc(-1.5);symbols:A B}") d)
+  (assert-eq (ct-value d 49 -1 (text-blob "A")) 1 "half rounds toward positive infinity"))
+ (let [^Cells padded (new-cells)]
+  (ct-single (text-blob "@counter-style X{system:extends decimal;pad:3 '0';pad:calc(-1) '0'}") padded)
+  (assert-eq (ct-value padded 49 7 (text-blob "7")) 1 "calculated negative nonnegative value clamps to zero")))
+(deftest test-registry-attachment-is-relocatable-and-preserves-dense-counter-head
+ (let [^Cells d (new-cells) ^Cells counters (new-cells) ^Cells detached (new-cells)]
+  (ct-single (text-blob "@counter-style X{system:numeric;symbols:'0' '1'}") d)
+  (cells-push counters 77) (cr-attach counters d)
+  (assert-eq (cells-at counters 0) 77 "old counter header is untouched")
+  (assert-eq (cr-base counters) 8 "footer locates registry after dense head")
+  (assert-eq (ct-value counters 49 5 (text-blob "101")) 1 "pool pointers survive relocation")
+  (cr-detach counters detached)
+  (assert-eq (cells-len counters) 8 "detaching restores dense arena length")
+  (assert-eq (ct-value detached 49 5 (text-blob "101")) 1 "standalone registry is unchanged")))
+(deftest test-stock-registry-preserves-simple-predefined-formatting
+ (let [^Cells d (new-cells) ^Cells old (new-cells) ^Cells fresh (new-cells)
+       ^:mut ^I32 style 0 ^:mut ^I32 value -17]
+  (cb-fill d)
+  (while (< style 49)
+   (do (set value -17)
+       (while (< value 59)
+        (do (cs-marker style value 0 0 old (new-cells) (new-cells) (new-cells))
+            (cf-marker d style value 0 0 fresh)
+            (assert-eq (cells-len fresh) (cells-len old) "stock marker length")
+            (let [^:mut ^I32 k 0]
+             (while (< k (cells-len old))
+              (do (assert-eq (cells-at fresh k) (cells-at old k) "stock marker code point") (set k (+ k 1)))))
+            (set value (+ value 19))))
+       (set style (+ style 1))))))
+
+(deftest test-tree-lookup-walks-own-scope-then-ancestor-scopes
+ (let [^Bytes sheet-text (new-bytes) ^Cells x (new-cells) ^Cells nodes (new-cells) ^Cells d (new-cells) ^Cells name (new-cells)]
+  (new-node nodes (nk-element) 0 0) (new-node nodes (nk-shadow) 0 0)
+  (new-node nodes (nk-element) 0 0) (new-node nodes (nk-shadow) 0 0)
+  (node-put nodes 1 (nf-parent) 0) (node-put nodes 2 (nf-parent) 1) (node-put nodes 3 (nf-parent) 2)
+  (ct-rule sheet-text x (text-blob "@counter-style X{system:cyclic;symbols:A}") -1 100)
+  (ct-rule sheet-text x (text-blob "@counter-style X{system:cyclic;symbols:B}") 1 10)
+  (cp-build sheet-text x nodes d) (cells-push name 88)
+  (assert-eq (cr-lookup d name 0 1 -1) 49 "document definition")
+  (assert-eq (cr-lookup d name 0 1 1) 50 "nearest tree wins before ranks")
+  (assert-eq (cr-lookup d name 0 1 3) 50 "nested scope searches its parent's tree")))
+(deftest test-declaring-sheet-scope-is-distinct-from-element-scope
+ (let [^Bytes sheet-text (new-bytes) ^Cells x (new-cells) ^Cells nodes (new-cells) ^Cells d (new-cells)]
+  (new-node nodes (nk-element) 0 0) (new-node nodes (nk-shadow) 0 0)
+  (node-put nodes 1 (nf-parent) 0)
+  (ct-rule sheet-text x (text-blob "@counter-style X{system:cyclic;symbols:A}") -1 100)
+  (cells-push x -1181) (cells-push x 0) (cells-push x 1)
+  (cells-push x 0) (cells-push x 0) (cells-push x 0)
+  (cp-build sheet-text x nodes d)
+  (assert-eq (cr-sheet-scope d 0 0) 1 "shadow sheet references bind inside even on host")
+  (assert-eq (cr-sheet-scope d 1 0) -1 "inline fallback binds writer tree")))
+(deftest test-descriptor-validation-rejects-protected-names-and-extends-symbols
+ (let [^Cells d (new-cells)]
+  (assert-eq (ct-single (text-blob "@counter-style decimal{system:cyclic;symbols:A}") d) 0 "reserved name")
+  (assert-eq (ct-single (text-blob "@counter-style X{system:extends decimal;symbols:A}") d) 0 "symbols invalidate entire extends rule")
+  (assert-eq (ct-single (text-blob "@counter-style X{system:numeric;symbols:A}") d) 0 "numeric requires at least two symbols")))
+
+(deftest test-page-counter-content-uses-the-production-registry
+ (let [^Cells d (new-cells) ^Cells out (new-cells) ^Cells elems (new-cells) ^Bytes value (new-bytes)]
+  (ct-single (text-blob "@counter-style X{system:cyclic;symbols:P}") d)
+  (let [^Blob b (text-blob "counter(page,X)") ^:mut ^I32 k 0]
+   (while (< k (blob-len b)) (do (bytes-push value (blob-u8 b k)) (set k (+ k 1)))))
+  (mg-content-registry value 0 1 (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) elems out d)
+  (assert-eq (ct-same out (text-blob "P")) 1 "page counter shares author registry")))
+(deftest test-extends-chain-has-no-arbitrary-four-style-cutoff
+ (let [^Bytes sheet-text (new-bytes) ^Cells x (new-cells) ^Cells d (new-cells)]
+  (ct-rule sheet-text x (text-blob "@counter-style A{system:extends B;prefix:'['}") -1 10)
+  (ct-rule sheet-text x (text-blob "@counter-style B{system:extends C}") -1 10)
+  (ct-rule sheet-text x (text-blob "@counter-style C{system:extends D}") -1 10)
+  (ct-rule sheet-text x (text-blob "@counter-style D{system:extends E}") -1 10)
+  (ct-rule sheet-text x (text-blob "@counter-style E{system:extends F}") -1 10)
+  (ct-rule sheet-text x (text-blob "@counter-style F{system:extends decimal;pad:4 '0'}") -1 10)
+  (cp-build sheet-text x (new-cells) d)
+  (assert-eq (ct-marker d 49 7 (text-blob "[0007. ")) 1 "six levels inherit each descriptor from its proper owner")))
+(deftest test-fallback-chain-has-no-arbitrary-four-style-cutoff
+ (let [^Bytes sheet-text (new-bytes) ^Cells x (new-cells) ^Cells d (new-cells)]
+  (ct-rule sheet-text x (text-blob "@counter-style A{system:fixed;symbols:A;fallback:B}") -1 10)
+  (ct-rule sheet-text x (text-blob "@counter-style B{system:fixed;symbols:B;fallback:C}") -1 10)
+  (ct-rule sheet-text x (text-blob "@counter-style C{system:fixed;symbols:C;fallback:D}") -1 10)
+  (ct-rule sheet-text x (text-blob "@counter-style D{system:fixed;symbols:D;fallback:E}") -1 10)
+  (ct-rule sheet-text x (text-blob "@counter-style E{system:fixed;symbols:E;fallback:F}") -1 10)
+  (ct-rule sheet-text x (text-blob "@counter-style F{system:fixed;symbols:F;fallback:G}") -1 10)
+  (ct-rule sheet-text x (text-blob "@counter-style G{system:cyclic;symbols:Z}") -1 10)
+  (cp-build sheet-text x (new-cells) d)
+  (assert-eq (ct-value d 49 7 (text-blob "Z")) 1 "seventh fallback represents the value")))
+
+(deftest test-predefined-alias-follows-active-author-definition
+ (let [^Cells d (new-cells)]
+  (ct-single (text-blob "@counter-style lower-alpha{system:cyclic;symbols:A;prefix:'['}") d)
+  (assert-eq (ct-value d 29 2 (text-blob "A")) 1 "normative lower-latin extends overridden lower-alpha")
+  (assert-eq (ct-marker d 29 2 (text-blob "[A. ")) 1 "alias inherits the active base descriptors")))
+(deftest test-predefined-fallback-follows-active-author-definition
+ (let [^Cells d (new-cells) ^Cells out (new-cells)]
+  (ct-single (text-blob "@counter-style cjk-decimal{system:cyclic;symbols:A;prefix:'['}") d)
+  (assert-eq (ct-value d 44 10000 (text-blob "A")) 1 "Japanese-informal falls back through the active name")
+  (cf-marker d 44 10000 0 0 out)
+  (assert-eq (cells-len out) 2 "marker keeps its own suffix and no fallback prefix")
+  (assert-eq (cells-at out 0) 65 "fallback representation")
+  (assert-eq (cells-at out 1) 12289 "original Japanese suffix")))
+(deftest test-extends-cycle-can-include-a-predefined-alias
+ (let [^Cells d (new-cells)]
+  (ct-single (text-blob "@counter-style lower-alpha{system:extends lower-latin;prefix:'['}") d)
+  (assert-eq (cr-field d 29 32) 0 "UA alias cycle member independently extends decimal")
+  (assert-eq (cr-field d 49 32) 0 "author member independently extends decimal")
+  (assert-eq (ct-marker d 29 2 (text-blob "2. ")) 1 "UA member has no author prefix")
+  (assert-eq (ct-marker d 49 2 (text-blob "[2. ")) 1 "author member retains its own prefix")))

@@ -1,0 +1,132 @@
+;; D1180: an optional, relocatable counter-style registry on resolved counters.
+;; Header: magic, style count, node-context count, row offset, pool offset, sheet count, sheet-scope offset.
+;; 34-cell rows precede two node-context vectors and a variable symbol pool.
+;; All row pointers and symbol-row pointers are relative to the POOL. Builtin
+;; style IDs 0..48 remain stable; valid author definitions follow them.
+(ns nome.counterdata
+ (:require [nome.lang :refer [I32 Cells new-cells]]
+ [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop]]
+ [nome.counterstyle :refer [cs-predefined]]
+ [kin.lang :refer [defn return let set while if do + - * quot < > <= >= == != and or bit-and]]))
+(defn ^:pub ^I32 cr-stride [] (return 34))
+(defn ^I32 cr-shape [^Cells data ^I32 base ^I32 length]
+ (if (or (< base 0) (or (< length 7) (> length (cells-len data)))) (return 0))
+ (if (> base (- (cells-len data) length)) (return 0))
+ (if (!= (cells-at data base) -1180002) (return 0))
+ (let [^I32 count (cells-at data (+ base 1)) ^I32 nodes (cells-at data (+ base 2))
+       ^I32 rows (cells-at data (+ base 3)) ^I32 pool (cells-at data (+ base 4))
+       ^I32 sheets (cells-at data (+ base 5)) ^I32 sheet-at (cells-at data (+ base 6))]
+  (if (or (< count 1) (> count (quot (- length 7) (cr-stride)))) (return 0))
+  (let [^I32 end (+ 7 (* count (cr-stride)))]
+   (if (or (< nodes 0) (> nodes (quot (- length end) 2))) (return 0))
+   (if (or (< sheets 0) (> sheets (- length (+ end (* nodes 2))))) (return 0))
+   (if (or (!= rows 7) (!= sheet-at (+ end (* nodes 2)))) (return 0))
+   (if (!= pool (+ sheet-at sheets)) (return 0))))
+ (return 1))
+(defn ^:pub ^I32 cr-base [^Cells data]
+ (let [^I32 n (cells-len data)]
+  (if (< n 7) (return -1))
+  (if (== (cells-at data 0) -1180002)
+   (if (== (cr-shape data 0 n) 1) (return 0)))
+  (if (!= (cells-at data (- n 1)) -1180003) (return -1))
+  (let [^I32 base (cells-at data (- n 3)) ^I32 length (cells-at data (- n 2))]
+   (if (!= (+ base (+ length 3)) n) (return -1))
+   (if (== (cr-shape data base length) 1) (return base)))) (return -1))
+(defn ^:pub ^I32 cr-count [^Cells data]
+ (let [^I32 base (cr-base data)] (if (< base 0) (return 0)) (return (cells-at data (+ base 1)))))
+(defn ^:pub ^I32 cr-row [^Cells data ^I32 style]
+ (let [^I32 base (cr-base data)]
+  (if (< base 0) (return -1))
+  (if (or (< style 0) (>= style (cells-at data (+ base 1)))) (return -1))
+  (return (+ base (+ 7 (* style (cr-stride)))))))
+(defn ^:pub ^I32 cr-field [^Cells data ^I32 style ^I32 field]
+ (let [^I32 row (cr-row data style)] (if (< row 0) (return 0)) (return (cells-at data (+ row field)))))
+(defn ^:pub ^I32 cr-set [^:mut ^Cells data ^I32 style ^I32 field ^I32 value]
+ (let [^I32 row (cr-row data style)] (if (>= row 0) (cells-set data (+ row field) value))) (return value))
+(defn ^:pub ^I32 cr-point [^Cells data ^I32 relative]
+ (let [^I32 base (cr-base data)]
+  (if (< base 0) (return 0))
+  (return (cells-at data (+ base (+ (cells-at data (+ base 4)) relative))))))
+(defn ^:pub ^I32 cr-pool-address [^Cells data ^I32 relative]
+ (let [^I32 base (cr-base data)]
+  (if (< base 0) (return -1))
+  (return (+ base (+ (cells-at data (+ base 4)) relative)))))
+(defn ^:pub ^I32 cr-scope [^Cells data ^I32 element]
+ (let [^I32 base (cr-base data)]
+  (if (< base 0) (return -1))
+  (if (or (< element 0) (>= element (cells-at data (+ base 2)))) (return -1))
+  (let [^I32 context (+ base (+ 7 (* (cells-at data (+ base 1)) (cr-stride))))]
+   (return (cells-at data (+ context element))))))
+(defn ^:pub ^I32 cr-parent-scope [^Cells data ^I32 scope]
+ (let [^I32 base (cr-base data)]
+  (if (< base 0) (return -1))
+  (let [^I32 nodes (cells-at data (+ base 2))]
+   (if (or (< scope 0) (>= scope nodes)) (return -1))
+   (let [^I32 context (+ base (+ 7 (* (cells-at data (+ base 1)) (cr-stride))))]
+    (return (cells-at data (+ context (+ nodes scope))))))))
+(defn ^:pub ^I32 cr-sheet-scope [^Cells data ^I32 sheet ^I32 writer]
+ (let [^I32 base (cr-base data)]
+  (if (< base 0) (return -1))
+  (if (and (>= sheet 0) (< sheet (cells-at data (+ base 5))))
+   (let [^I32 at (+ base (cells-at data (+ base 6))) ^I32 scope (cells-at data (+ at sheet))]
+    (if (!= scope -2) (return scope))))
+  (return (cr-scope data writer))))
+(defn ^I32 cr-lower [^I32 cp]
+ (if (and (>= cp 65) (<= cp 90)) (return (+ cp 32))) (return cp))
+(defn ^:pub ^I32 cr-lookup [^Cells data ^Cells name ^I32 from ^I32 length ^I32 scope]
+ (let [^I32 stock (cs-predefined name from length) ^I32 count (cr-count data) ^I32 registry-base (cr-base data)
+       ^:mut ^I32 contexts 0 ^:mut ^I32 context scope ^:mut ^I32 steps 0]
+  (if (>= registry-base 0) (set contexts (cells-at data (+ registry-base 2))))
+  (while (<= steps contexts)
+   (let [^:mut ^I32 row 49 ^:mut ^I32 best -1 ^:mut ^I32 rank -1 ^:mut ^I32 order -1]
+    (while (< row count)
+     (do (if (and (== (cr-field data row 2) context) (== (cr-field data row 1) length))
+          (let [^I32 at (cr-field data row 0) ^:mut ^I32 k 0 ^:mut ^I32 same 1]
+           (while (< k length)
+            (do (let [^:mut ^I32 cp (cells-at name (+ from k))]
+                 (if (>= stock 0) (set cp (cr-lower cp)))
+                 (if (!= cp (cr-point data (+ at k))) (set same 0)))
+                (set k (+ k 1))))
+           (if (== same 1)
+            (let [^I32 candidate-rank (cr-field data row 3) ^I32 candidate-order (cr-field data row 4)]
+             (if (or (> candidate-rank rank) (and (== candidate-rank rank) (> candidate-order order)))
+              (do (set best row) (set rank candidate-rank) (set order candidate-order)))))))
+         (set row (+ row 1))))
+    (if (>= best 0) (return best))
+    (if (< context 0)
+     (do (if (>= stock 0) (return stock)) (return 0)))
+    (set context (cr-parent-scope data context))
+    (set steps (+ steps 1))))
+  (if (>= stock 0) (return stock)) (return 0)))
+(defn ^:pub ^I32 cr-lookup-pool [^Cells data ^I32 from ^I32 length ^I32 scope]
+ (let [^Cells name (new-cells) ^:mut ^I32 k 0]
+  (while (< k length) (do (cells-push name (cr-point data (+ from k))) (set k (+ k 1))))
+  (return (cr-lookup data name 0 length scope))))
+(defn ^:pub ^I32 cr-effective [^Cells data ^I32 style ^I32 descriptor]
+ (let [^I32 count (cr-count data) ^:mut ^I32 at style ^:mut ^I32 steps 0]
+  (while (< steps count)
+   (do (if (or (< at 0) (>= at count)) (return 0))
+       (if (!= (bit-and (cr-field data at 28) descriptor) 0) (return at))
+       (if (!= (cr-field data at 5) 6) (return at))
+       (set at (cr-field data at 32)) (set steps (+ steps 1))))) (return 0))
+(defn ^:pub ^I32 cr-algorithm [^Cells data ^I32 style]
+ (let [^I32 count (cr-count data) ^:mut ^I32 at style ^:mut ^I32 steps 0]
+  (while (< steps count)
+   (do (if (or (< at 0) (>= at count)) (return 0))
+       (if (!= (cr-field data at 5) 6) (return at))
+       (set at (cr-field data at 32)) (set steps (+ steps 1))))) (return 0))
+(defn ^:pub ^I32 cr-attach [^:mut ^Cells data ^Cells registry]
+ (let [^I32 n (cells-len registry) ^:mut ^I32 k 0]
+  (if (!= (cr-base registry) 0) (return 0))
+  (while (< (cells-len data) 8) (cells-push data 0))
+  (let [^I32 base (cells-len data)]
+   (while (< k n) (do (cells-push data (cells-at registry k)) (set k (+ k 1))))
+   (cells-push data base) (cells-push data n) (cells-push data -1180003))) (return 0))
+(defn ^:pub ^I32 cr-detach [^:mut ^Cells data ^:mut ^Cells registry]
+ (cells-drop registry 0)
+ (let [^I32 n (cells-len data) ^I32 base (cr-base data) ^:mut ^I32 k 0]
+  (if (or (< base 0) (< n 3)) (return 0))
+  (if (!= (cells-at data (- n 1)) -1180003) (return 0))
+  (let [^I32 length (cells-at data (- n 2))]
+   (while (< k length) (do (cells-push registry (cells-at data (+ base k))) (set k (+ k 1))))
+   (cells-drop data base))) (return 0))

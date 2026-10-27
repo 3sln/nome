@@ -2574,6 +2574,55 @@
           "max_ink_diff": 0.2
         }
       ]
+    },
+    {
+      "id": "counter-style-register",
+      "title": "Numbering register",
+      "category": "report",
+      "features": [
+        "named counter styles",
+        "seven counter systems",
+        "marker affixes and padding"
+      ],
+      "required_text": [
+        "Numbering register",
+        "Approved for production"
+      ],
+      "identity": true,
+      "page_footer": false,
+      "nome_pages": 1,
+      "regions": [
+        {
+          "page": 1,
+          "x": 308,
+          "y": 212,
+          "width": 272,
+          "height": 32,
+          "dpi": 288,
+          "max_mae": 0.025,
+          "max_ink_diff": 0.2
+        },
+        {
+          "page": 1,
+          "x": 308,
+          "y": 364,
+          "width": 272,
+          "height": 32,
+          "dpi": 288,
+          "max_mae": 0.025,
+          "max_ink_diff": 0.2
+        },
+        {
+          "page": 1,
+          "x": 308,
+          "y": 592,
+          "width": 272,
+          "height": 32,
+          "dpi": 288,
+          "max_mae": 0.025,
+          "max_ink_diff": 0.2
+        }
+      ]
     }
   ],
   "oracle_gaps": {

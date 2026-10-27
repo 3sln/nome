@@ -192,7 +192,7 @@ func PjProject(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 	}
 	if pageref.XpBegin(nodes, text, boxes, xsave) > 0 {
 		margin.MgPageCounters(cpg, cdt, cdx, cdb, 1, round.RdProjectionProgression(brk, broot, mode, dir), xpgc)
-		pageref.XpApply(boxes, kids, nodes, attrs, text, xsave, port.NewCells(), xpgc, 1, relem, tdirty)
+		pageref.XpApplyRegistry(boxes, kids, nodes, attrs, text, xsave, port.NewCells(), xpgc, 1, relem, tdirty, port.NewCells(), gcx)
 	}
 	if modelmeta.MmRowCount(model, 57) > 0 {
 		var prewidths *port.Cells = port.NewCells()
@@ -272,7 +272,7 @@ func PjProject(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 		if pageref.XpCount(xsave) > 0 {
 			footpayload.FpdFrameView(geo, pframes, pview)
 			margin.MgPageCountersFrames(cpg, cdt, cdx, cdb, pview, port.CellsLen(pagefrags), round.RdProjectionProgression(brk, broot, mode, dir), xpgc)
-			xchanged = pageref.XpApplyAnchors(boxes, kids, nodes, attrs, text, xsave, state, xpgc, port.CellsLen(pagefrags), relem, tdirty, fanchors)
+			xchanged = pageref.XpApplyRegistry(boxes, kids, nodes, attrs, text, xsave, state, xpgc, port.CellsLen(pagefrags), relem, tdirty, fanchors, gcx)
 		}
 		if width == 0 {
 			width = port.CellsLen(state)

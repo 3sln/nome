@@ -56,7 +56,7 @@
                                 rd-place-out rd-absolute rd-rel-percent
                                 rd-place-shift rd-progression rd-projection-progression]]
             [nome.margin :refer [mg-pass mg-page-counters mg-page-counters-frames]]
-            [nome.pageref :refer [xp-begin xp-count xp-apply xp-apply-anchors xp-end]]
+            [nome.pageref :refer [xp-begin xp-count xp-apply xp-apply-anchors xp-apply-registry xp-end]]
             [nome.pagectx :refer [pcx-geo-stride pcx-geo-area-width pcx-geo-area-height
                                   pcx-footnote-tape-marker]]
             [nome.cascadeloop :refer [cw-page-geometry-progression]]
@@ -206,8 +206,8 @@
       (fl-widths notes (cells-at pmetrics 2) model))
     (if (> (xp-begin nodes text boxes xsave) 0)
       (do (mg-page-counters cpg cdt cdx cdb 1 (rd-projection-progression brk broot mode dir) xpgc)
-          (xp-apply boxes kids nodes attrs text xsave (new-cells) xpgc 1 relem
-                    tdirty)))
+          (xp-apply-registry boxes kids nodes attrs text xsave (new-cells) xpgc 1 relem
+                    tdirty (new-cells) gcx)))
     (if (> (mm-row-count model 57) 0)
       (let [^Cells prewidths (new-cells) ^:mut ^I32 pi 0 ^:mut ^I32 pp 0]
         (while (< pi (bx-count boxes)) (do (cells-push prewidths 0) (set pi (+ pi 1))))
@@ -305,9 +305,9 @@
             (do (fpd-frame-view geo pframes pview)
                 (mg-page-counters-frames cpg cdt cdx cdb pview (cells-len pagefrags)
                                          (rd-projection-progression brk broot mode dir) xpgc)
-                (set xchanged (xp-apply-anchors boxes kids nodes attrs text xsave state
+                (set xchanged (xp-apply-registry boxes kids nodes attrs text xsave state
                                         xpgc (cells-len pagefrags) relem
-                                        tdirty fanchors))))
+                                        tdirty fanchors gcx))))
           (if (== width 0)
             (set width (cells-len state)))
           (set rounds (+ rounds 1))

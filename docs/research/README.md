@@ -34,3 +34,5 @@ the reasoning and the sources a decision row has no room for.
 - [HTML outlines](css-outlines.md) — D1176 native phase, snapping, shorthand and browser policies.
 
 - [Percentage layout math](css-layout-math.md) — D1179 actual layout bases, cyclic flex gaps, closed percentage programs and Chrome observations.
+
+- [Named counter styles](css-counter-rules.md) — D1180 production registry, descriptor inheritance, scoped names, cycles and original Chrome observations.

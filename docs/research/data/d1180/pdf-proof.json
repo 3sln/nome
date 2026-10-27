@@ -1,0 +1,164 @@
+{
+  "driver_sources": {
+    "go": {
+      "files": 457,
+      "sha256": "5f2e111912f0362ed7512695d84258d50685fb1cf29354a8dd577e522e318213"
+    },
+    "rust": {
+      "files": 455,
+      "sha256": "34aeba4c6c0284dc7d9e41e9c260a864ff3d9d3923bc87d6db6b286d030da60c"
+    },
+    "java": {
+      "files": 353,
+      "sha256": "5dbc9dcf51031b55aab59b2fe9a00d0500164ad2bac1bb4e3cf355fe98cd64a8"
+    },
+    "csharp": {
+      "files": 353,
+      "sha256": "343765e0d6b7d63eea5b116a777ffa5c28092465c62d196fb909c223ca546733"
+    }
+  },
+  "implementation_sha256": "80993a8d9fd7f4e86d76a7deaf03425aad241eb7e2fed6f34096137bb93070ce",
+  "driver_source_sha256": "3cf24f0bc42c4dcba36ffdec4df182ea3aad18954021026b829971c3a3279b2b",
+  "counter-style-register": {
+    "hashes": {
+      "go": "b8ab1b254a63d19e0f6966dea0d722cb96572e41746fa7609d3b3caf61bc91ad",
+      "rust": "b8ab1b254a63d19e0f6966dea0d722cb96572e41746fa7609d3b3caf61bc91ad",
+      "java": "b8ab1b254a63d19e0f6966dea0d722cb96572e41746fa7609d3b3caf61bc91ad",
+      "csharp": "b8ab1b254a63d19e0f6966dea0d722cb96572e41746fa7609d3b3caf61bc91ad"
+    },
+    "qpdf": true,
+    "source_sha256": "e5a9d5f13aa406acfe9c6216412da041feb49aafc40fcd066d00f148a2b0b8f1"
+  },
+  "counterinput/values": {
+    "hashes": {
+      "go": "b6e6d0ae7815e4f59ba68fa9b9cd7e27849854a815876d045fee95c94e50bbbf",
+      "rust": "b6e6d0ae7815e4f59ba68fa9b9cd7e27849854a815876d045fee95c94e50bbbf",
+      "java": "b6e6d0ae7815e4f59ba68fa9b9cd7e27849854a815876d045fee95c94e50bbbf",
+      "csharp": "b6e6d0ae7815e4f59ba68fa9b9cd7e27849854a815876d045fee95c94e50bbbf"
+    },
+    "qpdf": true,
+    "source_sha256": "687e6e08919bc1a07a18283d35077b74dbbe8312ee83395e7bf8bc9a8baf35e6"
+  },
+  "frozen_control": {
+    "failures": [
+      "text"
+    ],
+    "per_page": [
+      {
+        "mae": 0.006757843137254902,
+        "ink_diff": 0.13885489532500364
+      }
+    ],
+    "text_diff": 0.3589743589743589,
+    "text_edits": [
+      {
+        "kind": "replace",
+        "nome_at": 9,
+        "chrome_at": 9,
+        "nome": [
+          "4",
+          "4."
+        ],
+        "chrome": [
+          "A",
+          "A."
+        ]
+      },
+      {
+        "kind": "replace",
+        "nome_at": 13,
+        "chrome_at": 13,
+        "nome": [
+          "5",
+          "5."
+        ],
+        "chrome": [
+          "101",
+          "101."
+        ]
+      },
+      {
+        "kind": "replace",
+        "nome_at": 17,
+        "chrome_at": 17,
+        "nome": [
+          "7",
+          "7."
+        ],
+        "chrome": [
+          "AAA",
+          "AAA."
+        ]
+      },
+      {
+        "kind": "replace",
+        "nome_at": 21,
+        "chrome_at": 21,
+        "nome": [
+          "4",
+          "4."
+        ],
+        "chrome": [
+          "++",
+          "++."
+        ]
+      },
+      {
+        "kind": "replace",
+        "nome_at": 25,
+        "chrome_at": 25,
+        "nome": [
+          "14",
+          "14."
+        ],
+        "chrome": [
+          "XIIII",
+          "XIIII."
+        ]
+      },
+      {
+        "kind": "replace",
+        "nome_at": 29,
+        "chrome_at": 29,
+        "nome": [
+          "4",
+          "4."
+        ],
+        "chrome": [
+          "Mid",
+          "Mid."
+        ]
+      },
+      {
+        "kind": "replace",
+        "nome_at": 33,
+        "chrome_at": 33,
+        "nome": [
+          "-3",
+          "-3."
+        ],
+        "chrome": [
+          "(0011)",
+          "[(0011)]"
+        ]
+      }
+    ],
+    "region_failures": [
+      "region colour/ink"
+    ],
+    "regions": [
+      {
+        "mae": 0.04324927445106583,
+        "ink_diff": 0.3533586647688541
+      },
+      {
+        "mae": 0.024977622789311805,
+        "ink_diff": 0.24307039051930723
+      },
+      {
+        "mae": 0.08240049900679226,
+        "ink_diff": 0.4960425731155348
+      }
+    ]
+  }
+}

@@ -1,0 +1,66 @@
+;; D1180: CSS-escaped, ASCII-insensitive counter-style descriptor keywords.
+(ns nome.counterwords
+ (:require [nome.lang :refer [I32 Blob Cells]]
+ [nome.port :refer [cells-at cells-len blob-u8]]
+ [nome.csstokens :refer [name-cp name-next text-decode ct-string]]
+ [kin.lang :refer [defdata defn return let set while if do + - < > <= >= == != and or]]))
+(defdata ck-words
+ :emitter kin.lang/flat-array
+ :stride 18
+ :data [13 99 111 117 110 116 101 114 45 115 116 121 108 101 0 0 0 0
+        6 115 121 115 116 101 109 0 0 0 0 0 0 0 0 0 0 0
+        7 115 121 109 98 111 108 115 0 0 0 0 0 0 0 0 0 0
+        16 97 100 100 105 116 105 118 101 45 115 121 109 98 111 108 115 0
+        8 110 101 103 97 116 105 118 101 0 0 0 0 0 0 0 0 0
+        6 112 114 101 102 105 120 0 0 0 0 0 0 0 0 0 0 0
+        6 115 117 102 102 105 120 0 0 0 0 0 0 0 0 0 0 0
+        5 114 97 110 103 101 0 0 0 0 0 0 0 0 0 0 0 0
+        3 112 97 100 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+        8 102 97 108 108 98 97 99 107 0 0 0 0 0 0 0 0 0
+        8 115 112 101 97 107 45 97 115 0 0 0 0 0 0 0 0 0
+        6 99 121 99 108 105 99 0 0 0 0 0 0 0 0 0 0 0
+        5 102 105 120 101 100 0 0 0 0 0 0 0 0 0 0 0 0
+        8 115 121 109 98 111 108 105 99 0 0 0 0 0 0 0 0 0
+        10 97 108 112 104 97 98 101 116 105 99 0 0 0 0 0 0 0
+        7 110 117 109 101 114 105 99 0 0 0 0 0 0 0 0 0 0
+        8 97 100 100 105 116 105 118 101 0 0 0 0 0 0 0 0 0
+        7 101 120 116 101 110 100 115 0 0 0 0 0 0 0 0 0 0
+        4 97 117 116 111 0 0 0 0 0 0 0 0 0 0 0 0 0
+        8 105 110 102 105 110 105 116 101 0 0 0 0 0 0 0 0 0
+        4 110 111 110 101 0 0 0 0 0 0 0 0 0 0 0 0 0
+        7 105 110 105 116 105 97 108 0 0 0 0 0 0 0 0 0 0
+        7 105 110 104 101 114 105 116 0 0 0 0 0 0 0 0 0 0
+        5 117 110 115 101 116 0 0 0 0 0 0 0 0 0 0 0 0
+        6 114 101 118 101 114 116 0 0 0 0 0 0 0 0 0 0 0
+        12 114 101 118 101 114 116 45 108 97 121 101 114 0 0 0 0 0
+        7 100 101 102 97 117 108 116 0 0 0 0 0 0 0 0 0 0]
+ :accessors {^I32 ck-word-at [^I32 ignored ^I32 row ^I32 field]})
+(defn ^:pub ^I32 ck-match [^Blob b ^Cells toks ^I32 token ^I32 word]
+ (if (or (< token 0) (>= (+ token 2) (cells-len toks))) (return 0))
+ (let [^:mut ^I32 from (cells-at toks (+ token 1))
+       ^I32 end (+ from (cells-at toks (+ token 2)))
+       ^I32 length (ck-word-at 0 word 0) ^:mut ^I32 k 0]
+  (if (< from end) (if (== (blob-u8 b from) 64) (set from (+ from 1))))
+  (while (< from end)
+   (do (if (>= k length) (return 0))
+       (let [^:mut ^I32 cp (name-cp b from end)]
+        (if (and (>= cp 65) (<= cp 90)) (set cp (+ cp 32)))
+        (if (!= cp (ck-word-at 0 word (+ k 1))) (return 0)))
+       (set from (name-next b from end)) (set k (+ k 1))))
+  (if (== k length) (return 1))) (return 0))
+(defn ^:pub ^I32 ck-wide [^Blob b ^Cells toks ^I32 token]
+ (let [^:mut ^I32 word 21]
+  (while (<= word 26) (do (if (== (ck-match b toks token word) 1) (return 1)) (set word (+ word 1))))) (return 0))
+(defn ^:pub ^I32 ck-descriptor [^Blob b ^Cells toks ^I32 token]
+ (let [^:mut ^I32 word 1]
+  (while (<= word 10) (do (if (== (ck-match b toks token word) 1) (return word)) (set word (+ word 1))))) (return 0))
+(defn ^:pub ^I32 ck-system [^Blob b ^Cells toks ^I32 token]
+ (let [^:mut ^I32 word 11]
+  (while (<= word 17) (do (if (== (ck-match b toks token word) 1) (return (- word 11))) (set word (+ word 1))))) (return -1))
+
+(defn ^:pub ^I32 ck-decode [^Blob b ^Cells toks ^I32 token ^:mut ^Cells out]
+ (let [^:mut ^I32 from (cells-at toks (+ token 1)) ^:mut ^I32 length (cells-at toks (+ token 2))]
+  (if (== (cells-at toks token) (ct-string))
+   (do (set from (+ from 1)) (set length (- length 2))))
+  (if (< length 0) (return 0))
+  (return (text-decode b from (+ from length) out))))

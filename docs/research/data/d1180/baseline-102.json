@@ -1,0 +1,11 @@
+{
+  "commit": "7e7d98f893cee36de34a85e5dbe83ca74d46613d",
+  "cases": 102,
+  "assertions": 203,
+  "passing": 44,
+  "failing": 159,
+  "source_sha256": "c12f4be407665fa52cda4cbf75ca3a2adb865395127a403b4f91eb381e0f89c4",
+  "harness_sha256": "b12fa4f0639fea0bb0dc92cd577f07b373fd7342ebc5c7b0a97d023de69812c8",
+  "initial_panic": "minimum signed 32-bit value; raw panic preserved; each scene now recovers in the observer",
+  "note": "Extreme marker values now use CSS counter-set to isolate the existing HTML start billion-limit policy; original input/observations and four failures remain retained. Rebuilt engine harness against the unchanged frozen D1179 runtime."
+}

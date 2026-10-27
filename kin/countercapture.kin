@@ -1,0 +1,42 @@
+;; D1180: active named-rule facts beside a sheet's ordinary declaration facts.
+;; A six-cell record is [tag, tree scope, cascade rank, text offset, length,
+;; source order]. Appending records preserves every ordinary declaration ID.
+(ns nome.countercapture
+ (:require [nome.lang :refer [I32 Blob Bytes Cells bytes-len bytes-push]]
+ [nome.port :refer [cells-at cells-len cells-push blob-u8 blob-len]]
+ [nome.sheet :refer [rule-at rf-kind rk-at rf-name rf-prelude-end rf-first-kid next-in-tree]]
+ [nome.csstokens :refer [ct-at-keyword ct-lbrace ct-rbrace]]
+ [nome.counterwords :refer [ck-match]]
+ [nome.conds :refer [cd-applies]]
+ [nome.cascade :refer [cc-rule-slot cc-rank]]
+ [kin.lang :refer [defn return let set while if do + - < > <= >= == != quot and or]]))
+(defn ^I32 cc-shut [^Cells toks ^I32 open]
+ (let [^I32 n (cells-len toks) ^:mut ^I32 at (+ open 3) ^:mut ^I32 depth 1]
+  (while (< at n)
+   (do (let [^I32 kind (cells-at toks at)]
+        (if (== kind (ct-lbrace)) (set depth (+ depth 1)))
+        (if (== kind (ct-rbrace)) (set depth (- depth 1)))
+        (if (== depth 0) (return at)))
+       (set at (+ at 3)))) (return n)))
+(defn ^:pub ^I32 cc-counter-sheet [^:mut ^Bytes cdt ^:mut ^Cells cdx ^Cells rules
+ ^Cells owner ^Cells ord ^Cells applies ^Blob source ^Cells toks ^I32 scope ^I32 origin ^I32 context ^I32 which]
+ (cells-push cdx -1181) (cells-push cdx which) (cells-push cdx scope)
+ (cells-push cdx 0) (cells-push cdx 0) (cells-push cdx 0)
+ (if (== (cells-len rules) 0) (return 0))
+ (let [^:mut ^I32 rule (rule-at rules 0 (rf-first-kid)) ^I32 n (cells-len toks) ^:mut ^I32 added 0]
+  (while (>= rule 0)
+   (do (if (and (== (rule-at rules rule (rf-kind)) (rk-at)) (== (cd-applies applies rule) 1))
+        (let [^I32 name (rule-at rules rule (rf-name)) ^I32 open (rule-at rules rule (rf-prelude-end))]
+         (if (and (and (>= name 0) (< name n)) (and (>= open 0) (< open n)))
+          (if (and (== (cells-at toks name) (ct-at-keyword)) (== (ck-match source toks name 0) 1))
+           (if (== (cells-at toks open) (ct-lbrace))
+            (let [^I32 shut (cc-shut toks open) ^I32 from (cells-at toks (+ name 1))
+                  ^:mut ^I32 to (blob-len source) ^I32 text-at (bytes-len cdt)
+                  ^I32 slot (cc-rule-slot ord owner rule) ^I32 rank (cc-rank origin 0 context 0 slot)
+                  ^I32 order (quot (cells-len cdx) 6) ^:mut ^I32 at from]
+             (if (< shut n) (set to (+ (cells-at toks (+ shut 1)) (cells-at toks (+ shut 2)))))
+             (while (< at to) (do (bytes-push cdt (blob-u8 source at)) (set at (+ at 1))))
+             (cells-push cdx -1180) (cells-push cdx scope) (cells-push cdx rank)
+             (cells-push cdx text-at) (cells-push cdx (- to from)) (cells-push cdx order)
+             (set added (+ added 1))))))))
+       (set rule (next-in-tree rules rule)))) (return added)))

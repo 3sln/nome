@@ -157,7 +157,7 @@ public final class Projloop {
         }
         if (Pageref.xpBegin(nodes, text, boxes, xsave) > 0) {
             Margin.mgPageCounters(cpg, cdt, cdx, cdb, 1, Round.rdProjectionProgression(brk, broot, mode, dir), xpgc);
-            Pageref.xpApply(boxes, kids, nodes, attrs, text, xsave, nome.Port.newCells(), xpgc, 1, relem, tdirty);
+            Pageref.xpApplyRegistry(boxes, kids, nodes, attrs, text, xsave, nome.Port.newCells(), xpgc, 1, relem, tdirty, nome.Port.newCells(), gcx);
         }
         if (Modelmeta.mmRowCount(model, 57) > 0) {
             nome.Port.Cells prewidths = nome.Port.newCells();
@@ -237,7 +237,7 @@ public final class Projloop {
             if (Pageref.xpCount(xsave) > 0) {
                 Footpayload.fpdFrameView(geo, pframes, pview);
                 Margin.mgPageCountersFrames(cpg, cdt, cdx, cdb, pview, nome.Port.cellsLen(pagefrags), Round.rdProjectionProgression(brk, broot, mode, dir), xpgc);
-                xchanged = Pageref.xpApplyAnchors(boxes, kids, nodes, attrs, text, xsave, state, xpgc, nome.Port.cellsLen(pagefrags), relem, tdirty, fanchors);
+                xchanged = Pageref.xpApplyRegistry(boxes, kids, nodes, attrs, text, xsave, state, xpgc, nome.Port.cellsLen(pagefrags), relem, tdirty, fanchors, gcx);
             }
             if (width == 0) {
                 width = nome.Port.cellsLen(state);

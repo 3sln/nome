@@ -1164,7 +1164,7 @@ public final class Margin {
         }
         return cnt;
     }
-    public static int mgCounterText(byte[] b, nome.Port.Cells toks, int t, int detail, int page, int total, nome.Port.Cells pgc, nome.Port.Cells out) {
+    public static int mgCounterText(byte[] b, nome.Port.Cells toks, int t, int detail, int page, int total, nome.Port.Cells pgc, nome.Port.Cells out, nome.Port.Cells gcx) {
         // A `counter()` or `counters()` item's text onto `out`: the page
         // counter's value or the page total, in the style its last
         // argument names (`decimal` when none). Any other counter is not
@@ -1212,21 +1212,25 @@ public final class Margin {
                         nome.Port.cellsPush(name, Csstokens.nameCp(b, q, end));
                         q = Csstokens.nameNext(b, q, end);
                     }
-                    style = Counterstyle.csPredefined(name, 0, nome.Port.cellsLen(name));
+                    if (Counterstyle.csNameNone(name, 0, nome.Port.cellsLen(name)) == 1) {
+                        style = -2;
+                    } else {
+                        style = Counterdata.crLookup(gcx, name, 0, nome.Port.cellsLen(name), -1);
+                    }
                 }
             }
             j += 3;
         }
         nome.Port.Cells piece = nome.Port.newCells();
         int i = 0;
-        Counterstyle.csText(style, value, piece, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells());
+        Counterformat.cfText(gcx, style, value, piece);
         while (i < nome.Port.cellsLen(piece)) {
             nome.Port.cellsPush(out, nome.Port.cellsAt(piece, i));
             i += 1;
         }
         return nome.Port.cellsLen(piece);
     }
-    public static int mgContent(nome.Port.Bytes v, int page, int total, nome.Port.Cells pgc, nome.Port.Cells run, nome.Port.Cells rnames, nome.Port.Cells str, nome.Port.Cells snames, nome.Port.Cells svals, nome.Port.Cells elems, nome.Port.Cells out) {
+    public static int mgContentRegistry(nome.Port.Bytes v, int page, int total, nome.Port.Cells pgc, nome.Port.Cells run, nome.Port.Cells rnames, nome.Port.Cells str, nome.Port.Cells snames, nome.Port.Cells svals, nome.Port.Cells elems, nome.Port.Cells out, nome.Port.Cells gcx) {
         // A margin box's `content` text resolved for one page into code
         // points in `out`: the strings and the page counters, in order.
         // Answers 1 when the box is GENERATED -- a value other than `none`
@@ -1257,7 +1261,7 @@ public final class Margin {
                 Sheet.refDecode(b, toks, t, out);
             }
             if (kind == Contentlist.ciCounter()) {
-                mgCounterText(b, toks, t, Contentlist.clDetail(items, i), page, total, pgc, out);
+                mgCounterText(b, toks, t, Contentlist.clDetail(items, i), page, total, pgc, out, gcx);
             }
             if (kind == Contentlist.ciStringFn()) {
                 mgStringOf(b, toks, t, page, str, snames, svals, out);
@@ -1277,6 +1281,9 @@ public final class Margin {
             i += 1;
         }
         return 1;
+    }
+    public static int mgContent(nome.Port.Bytes v, int page, int total, nome.Port.Cells pgc, nome.Port.Cells run, nome.Port.Cells rnames, nome.Port.Cells str, nome.Port.Cells snames, nome.Port.Cells svals, nome.Port.Cells elems, nome.Port.Cells out) {
+        return mgContentRegistry(v, page, total, pgc, run, rnames, str, snames, svals, elems, out, nome.Port.newCells());
     }
     public static int mgRowBytes(nome.Port.Cells rows, nome.Port.Bytes mt, nome.Port.Bytes v, int writer) {
         int at = nome.Port.bytesLen(mt);
@@ -2350,7 +2357,7 @@ public final class Margin {
             while (which < 16) {
                 mgFrameCands(cpg, geo, p, Cascadeloop.cwMarginCode(k, which), bcand);
                 if (mgText(bcand, Props.propContent(), cdt, cdx, cdb, v) == 1) {
-                    if (mgContent(v, p, pages, pgc, run, rnames, str, snames, svals, elems, cps) == 1) {
+                    if (mgContentRegistry(v, p, pages, pgc, run, rnames, str, snames, svals, elems, cps, gcx) == 1) {
                         int el = Dom.newElement(nodes, 0, 0, -1, 0);
                         Dom.appendChild(nodes, 0, el);
                         int va = mgBoxRows(mrows, mt, icache, bcand, pcand, cdt, cdx, cdb, el, 0, which);

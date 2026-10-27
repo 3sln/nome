@@ -1,0 +1,26 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Numbering register</title><style>
+@font-face{font-family:Acceptance;src:url(fonts/LiberationSansBold.ttf)}
+@page{size:640px 800px;margin:32px}
+@counter-style Cycle{system:cyclic;symbols:A B C}
+@counter-style Binary{system:numeric;symbols:"0" "1"}
+@counter-style Letters{system:alphabetic;symbols:A B}
+@counter-style Symbols{system:symbolic;symbols:"*" "+"}
+@counter-style Additive{system:additive;additive-symbols:10 X,5 V,1 I,0 Z}
+@counter-style Fixed{system:fixed 3;symbols:Low Mid High}
+@counter-style Tagged{system:extends Binary;negative:"(" ")";pad:6 "0";prefix:"[";suffix:"] ";speak-as:spell-out}
+html,body{margin:0;font:20px/32px Acceptance;font-kerning:none;color:#172033}
+h1{font:24px/32px Acceptance;margin:0}header p{margin:0}main{margin-top:24px}
+.row{position:relative;width:576px;height:64px;margin-bottom:12px;background:#eef2f7}
+.label{position:absolute;left:16px;top:16px;margin:0}.value{position:absolute;left:280px;top:16px;margin:0}
+ol{position:absolute;left:416px;top:16px;width:100px;padding-left:40px;margin:0}
+.cycle::before{content:counter(n,Cycle)}.binary::before{content:counter(n,Binary)}.letters::before{content:counter(n,Letters)}.symbols::before{content:counter(n,Symbols)}.additive::before{content:counter(n,Additive)}.fixed::before{content:counter(n,Fixed)}.tagged::before{content:counter(n,Tagged)}
+footer{margin-top:24px}
+</style></head><body><header><h1>Numbering register</h1><p>Seven ways to mark an entry.</p></header><main>
+<div class=row><p class=label>Cycle</p><p class="value cycle" style="counter-reset:n 4"></p><ol start=4 style="list-style-type:Cycle"><li>Ready</li></ol></div>
+<div class=row><p class=label>Binary</p><p class="value binary" style="counter-reset:n 5"></p><ol start=5 style="list-style-type:Binary"><li>Ready</li></ol></div>
+<div class=row><p class=label>Letters</p><p class="value letters" style="counter-reset:n 7"></p><ol start=7 style="list-style-type:Letters"><li>Ready</li></ol></div>
+<div class=row><p class=label>Symbols</p><p class="value symbols" style="counter-reset:n 4"></p><ol start=4 style="list-style-type:Symbols"><li>Ready</li></ol></div>
+<div class=row><p class=label>Additive</p><p class="value additive" style="counter-reset:n 14"></p><ol start=14 style="list-style-type:Additive"><li>Ready</li></ol></div>
+<div class=row><p class=label>Fixed</p><p class="value fixed" style="counter-reset:n 4"></p><ol start=4 style="list-style-type:Fixed"><li>Ready</li></ol></div>
+<div class=row><p class=label>Tagged</p><p class="value tagged" style="counter-reset:n -3"></p><ol start=-3 style="list-style-type:Tagged"><li>Ready</li></ol></div>
+</main><footer>Approved for production</footer></body></html>

@@ -168,3 +168,11 @@ additions (64 documents total). Its original Chrome reference and three
 this harness. `layoutmath-proof` checks native four-host PDFs and a failing
 frozen control; [the research](../../docs/research/css-layout-math.md) records
 basis arithmetic and the explicit cyclic inline-flex browser difference.
+
+D1180 adds `counter-style-register` (65 documents total), an original Chrome
+print with three 288-dpi regions for named algorithms, affixes and padding.
+`counterinput/` and `counterrules-chrome` retain 107 spec-derived scenes and
+resolved Chrome accessibility strings, including explicit browser differences.
+`counterrules-proof` checks native four-host PDFs, the named page-counter
+footer and a failing frozen control. See
+[named counter styles](../../docs/research/css-counter-rules.md).

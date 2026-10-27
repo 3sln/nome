@@ -1015,6 +1015,7 @@ public static class Cascadeloop {
         int n = Sheet.RuleCount(rules);
         int root = CwDocEl(cel);
         int reach = Cascade.CcReachScope(origin, scope);
+        Countercapture.CcCounterSheet(cdt, cdx, rules, owner, ord, applies, b, toks, scope, origin, ctx, which);
         CwPageSheet(cpg, rules, decls, owner, ord, applies, b, toks, which, origin);
         if (n <= 0) {
             return 0;

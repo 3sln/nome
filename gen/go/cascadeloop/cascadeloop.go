@@ -7,6 +7,7 @@ import (
 	"nome/cascade"
 	"nome/computed"
 	"nome/conds"
+	"nome/countercapture"
 	"nome/csstokens"
 	"nome/cssvalues"
 	"nome/custom"
@@ -1088,6 +1089,7 @@ func CwSheet(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells,
 	var n int32 = sheet.RuleCount(rules)
 	var root int32 = CwDocEl(cel)
 	var reach int32 = cascade.CcReachScope(origin, scope)
+	countercapture.CcCounterSheet(cdt, cdx, rules, owner, ord, applies, b, toks, scope, origin, ctx, which)
 	CwPageSheet(cpg, rules, decls, owner, ord, applies, b, toks, which, origin)
 	if n <= 0 {
 		return 0

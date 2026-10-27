@@ -1,0 +1,331 @@
+;; D1180: complete named rules, descriptor validation and registry construction.
+(ns nome.counterrules
+ (:require [nome.lang :refer [I32 I64 Blob Bytes Cells new-cells bytes-blob i64 i32]]
+ [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop blob-u8]]
+ [nome.csstokens :refer [css-tokenize-range ct-at-keyword ct-ident ct-string ct-number ct-integer ct-whitespace ct-comment ct-colon ct-semicolon ct-comma ct-function ct-lparen ct-rparen ct-lbracket ct-rbracket ct-lbrace ct-rbrace]]
+ [nome.sheet :refer [ref-decode]]
+ [nome.cssvalues :refer [parse-math-range eval-math ctx-fill ev-number math-wide-value one]]
+ [nome.counterwords :refer [ck-match ck-wide ck-descriptor ck-system ck-decode]]
+ [nome.counterdata :refer [cr-stride cr-count cr-field cr-set cr-lookup-pool]]
+ [nome.counterbuiltins :refer [cb-rows]]
+ [nome.counterstyle :refer [cs-predefined cs-reserved]]
+ [nome.dom :refer [node-count node-at nf-kind nf-parent nk-shadow]]
+ [nome.selectors :refer [tree-of]]
+ [kin.lang :refer [defn return let set while if do + - * quot < > <= >= == != and or bit-or bit-and]]))
+(defn ^I32 cp-space [^Cells toks ^I32 from ^I32 to]
+ (let [^:mut ^I32 t from]
+  (while (< t to)
+   (do (let [^I32 kind (cells-at toks t)]
+        (if (and (!= kind (ct-integer)) (and (!= kind (ct-whitespace)) (!= kind (ct-comment)))) (return t))) (set t (+ t 3)))) (return t)))
+(defn ^I32 cp-put [^:mut ^Cells rows ^I32 row ^I32 field ^I32 value]
+ (cells-set rows (+ (* row (cr-stride)) field) value) (return 0))
+(defn ^I32 cp-get [^Cells rows ^I32 row ^I32 field]
+ (return (cells-at rows (+ (* row (cr-stride)) field))))
+(defn ^I32 cp-pair [^:mut ^Cells values ^I32 field ^I32 value]
+ (cells-push values field) (cells-push values value) (return 0))
+(defn ^I32 cp-mask [^I32 descriptor]
+ (if (== descriptor 1) (return 1)) (if (== descriptor 2) (return 2))
+ (if (== descriptor 3) (return 4)) (if (== descriptor 4) (return 8))
+ (if (== descriptor 5) (return 16)) (if (== descriptor 6) (return 32))
+ (if (== descriptor 7) (return 64)) (if (== descriptor 8) (return 128))
+ (if (== descriptor 9) (return 256)) (return 0))
+(defn ^I32 cp-math-number [^Blob b ^Cells toks ^I32 token ^I32 to ^:mut ^Cells out]
+ (let [^:mut ^I32 at (+ token 3) ^:mut ^I32 depth 1]
+  (while (and (< at to) (> depth 0))
+   (do (let [^I32 kind (cells-at toks at)]
+        (if (or (== kind (ct-function)) (== kind (ct-lparen))) (set depth (+ depth 1)))
+        (if (== kind (ct-rparen)) (set depth (- depth 1))))
+       (set at (+ at 3))))
+  (if (!= depth 0) (return -1))
+  (let [^Cells prog (new-cells) ^Cells ops (new-cells) ^Cells stack (new-cells) ^Cells ctx (new-cells)]
+   (if (!= (parse-math-range prog ops b toks token at) 1) (return -1))
+   (ctx-fill ctx 1024 1024 0 0 0 0 0 0 0)
+   (if (!= (eval-math stack prog ctx) (ev-number)) (return -1))
+   (let [^I64 scale (i64 (one)) ^I64 wide (+ (math-wide-value stack) (quot scale (i64 2)))
+         ^:mut ^I64 value (quot wide scale)]
+    (if (and (< wide (i64 0)) (!= (* value scale) wide)) (set value (- value (i64 1))))
+    (if (> value (i64 2147483647)) (set value (i64 2147483647)))
+    (if (< value (i64 -2147483648)) (set value (i64 -2147483648)))
+    (cells-push out (i32 value))))
+  (return (cp-space toks at to))))
+(defn ^I32 cp-number [^Blob b ^Cells toks ^I32 token ^I32 to ^:mut ^Cells out]
+ (cells-drop out 0)
+ (if (>= token to) (return -1))
+ (if (== (cells-at toks token) (ct-function)) (return (cp-math-number b toks token to out)))
+ (if (!= (cells-at toks token) (ct-number)) (return -1))
+ (let [^:mut ^I32 at (cells-at toks (+ token 1)) ^I32 end (+ at (cells-at toks (+ token 2)))
+       ^:mut ^I32 negative 0 ^:mut ^I64 value (i64 0) ^:mut ^I32 digits 0]
+  (if (< at end)
+   (if (or (== (blob-u8 b at) 43) (== (blob-u8 b at) 45))
+    (do (if (== (blob-u8 b at) 45) (set negative 1)) (set at (+ at 1)))))
+  (while (< at end)
+   (do (let [^I32 cp (blob-u8 b at)]
+        (if (or (< cp 48) (> cp 57)) (return -1))
+        (set value (+ (* value (i64 10)) (i64 (- cp 48))))
+        (if (> value (i64 2147483648)) (set value (i64 2147483648))))
+       (set digits (+ digits 1)) (set at (+ at 1))))
+  (if (== digits 0) (return -1))
+  (if (== negative 1) (set value (- (i64 0) value))
+   (if (> value (i64 2147483647)) (set value (i64 2147483647))))
+  (cells-push out (i32 value)))
+ (return (cp-space toks (+ token 3) to)))
+(defn ^I32 cp-symbol [^Blob b ^Cells toks ^I32 token ^I32 to ^:mut ^Cells pool ^:mut ^Cells out]
+ (cells-drop out 0)
+ (if (>= token to) (return -1))
+ (let [^I32 kind (cells-at toks token) ^I32 at (cells-len pool)]
+  (if (and (!= kind (ct-string)) (!= kind (ct-ident))) (return -1))
+  (if (== kind (ct-ident)) (if (== (ck-wide b toks token) 1) (return -1)))
+  (ck-decode b toks token pool) (cells-push out at) (cells-push out (- (cells-len pool) at)))
+ (return (cp-space toks (+ token 3) to)))
+(defn ^I32 cp-name [^Blob b ^Cells toks ^I32 token ^I32 to ^:mut ^Cells pool ^:mut ^Cells out]
+ (cells-drop out 0)
+ (if (>= token to) (return -1))
+ (if (!= (cells-at toks token) (ct-ident)) (return -1))
+ (if (or (== (ck-wide b toks token) 1) (== (ck-match b toks token 20) 1)) (return -1))
+ (let [^I32 at (cells-len pool)]
+  (ck-decode b toks token pool)
+  (let [^I32 length (- (cells-len pool) at) ^I32 stock (cs-predefined pool at length) ^:mut ^I32 k 0]
+   (if (>= stock 0)
+    (while (< k length)
+     (do (let [^I32 cp (cells-at pool (+ at k))]
+          (if (and (>= cp 65) (<= cp 90)) (cells-set pool (+ at k) (+ cp 32)))) (set k (+ k 1)))))
+   (cells-push out at) (cells-push out length)))
+ (return (cp-space toks (+ token 3) to)))
+(defn ^I32 cp-number-symbol [^Blob b ^Cells toks ^I32 from ^I32 to ^:mut ^Cells pool ^:mut ^Cells out]
+ (let [^Cells number (new-cells) ^Cells symbol (new-cells) ^:mut ^I32 next (cp-number b toks from to number) ^:mut ^I32 number-at from]
+  (cells-drop out 0)
+  (if (>= next 0) (set next (cp-symbol b toks next to pool symbol))
+   (do (set next (cp-symbol b toks from to pool symbol))
+       (if (>= next 0) (do (set number-at next) (set next (cp-number b toks next to number))))))
+  (if (< next 0) (return -1))
+  (cells-push out (cells-at number 0)) (cells-push out (cells-at symbol 0)) (cells-push out (cells-at symbol 1))
+  (if (== (cells-at toks number-at) (ct-function)) (cells-push out 1) (cells-push out 0))
+  (return next)))
+(defn ^I32 cp-endpoint [^Blob b ^Cells toks ^I32 from ^I32 to ^I32 upper ^:mut ^Cells out]
+ (if (>= from to) (return -1))
+ (if (and (== (cells-at toks from) (ct-ident)) (== (ck-match b toks from 19) 1))
+  (do (cells-drop out 0) (if (== upper 1) (cells-push out 2147483647) (cells-push out -2147483648))
+      (return (cp-space toks (+ from 3) to))))
+ (return (cp-number b toks from to out)))
+(defn ^I32 cp-descriptor [^Blob b ^Cells toks ^I32 from ^I32 to ^I32 descriptor
+                         ^:mut ^Cells pool ^:mut ^Cells values]
+ (cells-drop values 0)
+ (if (>= from to) (return 0))
+ (if (== descriptor 1)
+  (let [^I32 system (ck-system b toks from) ^:mut ^I32 at (cp-space toks (+ from 3) to)]
+   (if (or (< system 0) (!= (cells-at toks from) (ct-ident))) (return 0))
+   (cp-pair values 5 system)
+   (if (== system 1)
+    (let [^Cells fixed-value (new-cells)]
+     (if (< at to)
+      (do (set at (cp-number b toks at to fixed-value)) (if (< at 0) (return 0))
+          (cp-pair values 6 (cells-at fixed-value 0))) (cp-pair values 6 1))))
+   (if (== system 6)
+    (let [^Cells extended-name (new-cells)]
+     (set at (cp-name b toks at to pool extended-name)) (if (< at 0) (return 0))
+     (cp-pair values 7 (cells-at extended-name 0)) (cp-pair values 8 (cells-at extended-name 1))))
+   (if (== at to) (return 1)) (return 0)))
+ (if (or (== descriptor 2) (== descriptor 3))
+  (let [^Cells tuples (new-cells) ^Cells part (new-cells) ^:mut ^I32 at from
+        ^:mut ^I32 count 0 ^:mut ^I32 previous -1]
+   (while (< at to)
+    (do (if (== descriptor 2)
+         (do (set at (cp-symbol b toks at to pool part)) (if (< at 0) (return 0))
+             (cells-push tuples (cells-at part 0)) (cells-push tuples (cells-at part 1)) (cells-push tuples 0))
+         (do (set at (cp-number-symbol b toks at to pool part)) (if (< at 0) (return 0))
+             (let [^:mut ^I32 weight (cells-at part 0)]
+              (if (< weight 0) (if (== (cells-at part 3) 1) (set weight 0) (return 0)))
+              (cells-set part 0 weight)
+              (if (and (> count 0) (>= weight previous)) (return 0)) (set previous weight))
+             (cells-push tuples (cells-at part 1)) (cells-push tuples (cells-at part 2)) (cells-push tuples (cells-at part 0))))
+        (set count (+ count 1))
+        (if (and (== descriptor 3) (< at to))
+         (do (if (!= (cells-at toks at) (ct-comma)) (return 0))
+             (set at (cp-space toks (+ at 3) to)) (if (>= at to) (return 0))))))
+   (if (== count 0) (return 0))
+   (let [^I32 base (cells-len pool) ^:mut ^I32 k 0 ^:mut ^I32 field 9]
+    (if (== descriptor 3) (set field 11))
+    (while (< k (cells-len tuples)) (do (cells-push pool (cells-at tuples k)) (set k (+ k 1))))
+    (cp-pair values field base) (cp-pair values (+ field 1) count)) (return 1)))
+ (if (== descriptor 4)
+  (let [^Cells before (new-cells) ^Cells after (new-cells) ^:mut ^I32 at (cp-symbol b toks from to pool before)]
+   (if (< at 0) (return 0))
+   (cp-pair values 13 (cells-at before 0)) (cp-pair values 14 (cells-at before 1))
+   (cp-pair values 15 0) (cp-pair values 16 0)
+   (if (< at to)
+    (do (set at (cp-symbol b toks at to pool after)) (if (< at 0) (return 0))
+        (cp-pair values 15 (cells-at after 0)) (cp-pair values 16 (cells-at after 1))))
+   (if (== at to) (return 1)) (return 0)))
+ (if (or (== descriptor 5) (== descriptor 6))
+  (let [^Cells symbol (new-cells) ^I32 next (cp-symbol b toks from to pool symbol) ^:mut ^I32 field 17]
+   (if (!= next to) (return 0))
+   (if (== descriptor 6) (set field 19))
+   (cp-pair values field (cells-at symbol 0)) (cp-pair values (+ field 1) (cells-at symbol 1)) (return 1)))
+ (if (== descriptor 7)
+  (do (if (and (== (cells-at toks from) (ct-ident)) (== (ck-match b toks from 18) 1))
+       (if (== (cp-space toks (+ from 3) to) to)
+        (do (cp-pair values 21 0) (cp-pair values 22 -1) (return 1))))
+      (let [^Cells endpoints (new-cells) ^Cells lo (new-cells) ^Cells hi (new-cells)
+            ^:mut ^I32 at from ^:mut ^I32 count 0]
+       (while (< at to)
+        (do (set at (cp-endpoint b toks at to 0 lo)) (if (< at 0) (return 0))
+            (set at (cp-endpoint b toks at to 1 hi)) (if (< at 0) (return 0))
+            (if (> (cells-at lo 0) (cells-at hi 0)) (return 0))
+            (cells-push endpoints (cells-at lo 0)) (cells-push endpoints (cells-at hi 0)) (set count (+ count 1))
+            (if (< at to)
+             (do (if (!= (cells-at toks at) (ct-comma)) (return 0))
+                 (set at (cp-space toks (+ at 3) to)) (if (>= at to) (return 0))))))
+       (if (== count 0) (return 0))
+       (let [^I32 base (cells-len pool) ^:mut ^I32 k 0]
+        (while (< k (cells-len endpoints)) (do (cells-push pool (cells-at endpoints k)) (set k (+ k 1))))
+        (cp-pair values 21 base) (cp-pair values 22 count)) (return 1))))
+ (if (== descriptor 8)
+  (let [^Cells pad (new-cells) ^I32 next (cp-number-symbol b toks from to pool pad)]
+   (if (!= next to) (return 0))
+   (if (< (cells-at pad 0) 0) (if (== (cells-at pad 3) 1) (cells-set pad 0 0) (return 0)))
+   (cp-pair values 23 (cells-at pad 0)) (cp-pair values 24 (cells-at pad 1)) (cp-pair values 25 (cells-at pad 2)) (return 1)))
+ (if (== descriptor 9)
+  (let [^Cells name (new-cells) ^I32 next (cp-name b toks from to pool name)]
+   (if (!= next to) (return 0))
+   (cp-pair values 26 (cells-at name 0)) (cp-pair values 27 (cells-at name 1)) (return 1)))
+ (return 0))
+(defn ^I32 cp-close [^Cells toks ^I32 open ^I32 to]
+ (let [^:mut ^I32 depth 1 ^:mut ^I32 at (+ open 3)]
+  (while (< at to)
+   (do (if (== (cells-at toks at) (ct-lbrace)) (set depth (+ depth 1)))
+       (if (== (cells-at toks at) (ct-rbrace)) (set depth (- depth 1)))
+       (if (== depth 0) (return at)) (set at (+ at 3)))) (return to)))
+(defn ^I32 cp-decl-end [^Cells toks ^I32 from ^I32 to]
+ (let [^:mut ^I32 depth 0 ^:mut ^I32 at from]
+  (while (< at to)
+   (do (let [^I32 kind (cells-at toks at)]
+        (if (and (== depth 0) (== kind (ct-semicolon))) (return at))
+        (if (or (== kind (ct-function)) (or (== kind (ct-lparen)) (or (== kind (ct-lbracket)) (== kind (ct-lbrace)))))
+         (set depth (+ depth 1)))
+        (if (or (== kind (ct-rparen)) (or (== kind (ct-rbracket)) (== kind (ct-rbrace))))
+         (if (> depth 0) (set depth (- depth 1))))) (set at (+ at 3)))) (return to)))
+(defn ^I32 cp-rule [^Blob b ^Cells toks ^I32 scope ^I32 rank ^I32 order ^:mut ^Cells rows ^:mut ^Cells pool]
+ (let [^I32 n (cells-len toks) ^Cells name (new-cells) ^Cells values (new-cells)
+       ^I32 row (quot (cells-len rows) (cr-stride))
+       ^I32 default-before (cells-at rows 13) ^I32 default-before-length (cells-at rows 14)
+       ^I32 default-suffix (cells-at rows 19) ^I32 default-suffix-length (cells-at rows 20) ^:mut ^I32 at (cp-space toks 0 (cells-len toks))]
+  (if (>= at n) (return 0))
+  (if (or (!= (cells-at toks at) (ct-at-keyword)) (!= (ck-match b toks at 0) 1)) (return 0))
+  (set at (cp-space toks (+ at 3) n))
+  (set at (cp-name b toks at n pool name)) (if (< at 0) (return 0))
+  (let [^I32 name-at (cells-at name 0) ^I32 name-length (cells-at name 1)
+        ^I32 stock (cs-predefined pool name-at name-length)]
+   (if (== (cs-reserved stock) 1) (return 0)))
+  (if (or (>= at n) (!= (cells-at toks at) (ct-lbrace))) (return 0))
+  (let [^I32 to (cp-close toks at n) ^:mut ^I32 k 0]
+   (while (< k (cr-stride)) (do (cells-push rows 0) (set k (+ k 1))))
+   (cp-put rows row 0 (cells-at name 0)) (cp-put rows row 1 (cells-at name 1))
+   (cp-put rows row 2 scope) (cp-put rows row 3 rank) (cp-put rows row 4 order)
+   (cp-put rows row 5 2) (cp-put rows row 6 1)
+   (cp-put rows row 13 default-before) (cp-put rows row 14 default-before-length)
+   (cp-put rows row 19 default-suffix) (cp-put rows row 20 default-suffix-length)
+   (cp-put rows row 22 -1)
+   (set at (cp-space toks (+ at 3) to))
+   (while (< at to)
+    (do (let [^I32 end (cp-decl-end toks at to) ^I32 descriptor (ck-descriptor b toks at)
+              ^I32 colon (cp-space toks (+ at 3) end)]
+         (if (and (== (cells-at toks at) (ct-ident)) (and (> descriptor 0) (< colon end)))
+          (if (== (cells-at toks colon) (ct-colon))
+           (let [^I32 first (cp-space toks (+ colon 3) end) ^I32 saved (cells-len pool)]
+            (if (== (cp-descriptor b toks first end descriptor pool values) 1)
+             (do (set k 0)
+                 (while (< k (cells-len values))
+                  (do (cp-put rows row (cells-at values k) (cells-at values (+ k 1))) (set k (+ k 2))))
+                 (let [^I32 descriptor-flags (cp-get rows row 28)]
+                  (cp-put rows row 28 (bit-or descriptor-flags (cp-mask descriptor)))))
+             (cells-drop pool saved)))))
+         (set at (cp-space toks (+ end 3) to)))))
+   (let [^I32 system (cp-get rows row 5) ^I32 symbols (cp-get rows row 10) ^I32 additive (cp-get rows row 12)
+         ^I32 flags (cp-get rows row 28)]
+    (if (== system 6)
+     (if (or (!= (bit-and flags 2) 0) (!= (bit-and flags 4) 0)) (return 0))
+     (if (== system 5)
+      (if (< additive 1) (return 0))
+      (if (or (== system 3) (== system 4))
+       (if (< symbols 2) (return 0)) (if (< symbols 1) (return 0))))))
+   (cp-put rows row 29 1))) (return 1))
+(defn ^I32 cp-resolve [^:mut ^Cells registry]
+ (let [^I32 count (cr-count registry) ^Cells state (new-cells) ^Cells path (new-cells)
+       ^:mut ^I32 row 0]
+  (while (< row count)
+   (do (if (== (cr-field registry row 5) 6) (cells-push state 0) (cells-push state 2))
+       (set row (+ row 1))))
+  (set row 0)
+  (while (< row count)
+   (do (let [^I32 scope (cr-field registry row 2)
+             ^I32 ext-from (cr-field registry row 7) ^I32 ext-length (cr-field registry row 8)
+             ^I32 fallback-from (cr-field registry row 26) ^I32 fallback-length (cr-field registry row 27)]
+        (if (== (cr-field registry row 5) 6)
+         (let [^I32 extended (cr-lookup-pool registry ext-from ext-length scope)] (cr-set registry row 32 extended)))
+        (if (!= (bit-and (cr-field registry row 28) 256) 0)
+         (let [^I32 fallback (cr-lookup-pool registry fallback-from fallback-length scope)] (cr-set registry row 33 fallback))))
+       (set row (+ row 1))))
+  (set row 0)
+  (while (< row count)
+   (do (if (== (cells-at state row) 0)
+        (let [^:mut ^I32 current row ^:mut ^I32 i 0 ^:mut ^I32 start -1]
+         (cells-drop path 0)
+         (while (and (>= current 0) (and (< current count) (== (cells-at state current) 0)))
+          (do (cells-set state current 1) (cells-push path current)
+              (set current (cr-field registry current 32))))
+         (if (and (>= current 0) (and (< current count) (== (cells-at state current) 1)))
+          (do (while (< i (cells-len path))
+               (do (if (== (cells-at path i) current) (set start i)) (set i (+ i 1))))
+              (if (>= start 0)
+               (do (set i start)
+                   (while (< i (cells-len path))
+                    (do (let [^I32 member (cells-at path i)] (cr-set registry member 32 0)) (set i (+ i 1))))))))
+         (set i 0)
+         (while (< i (cells-len path)) (do (cells-set state (cells-at path i) 2) (set i (+ i 1))))))
+       (set row (+ row 1))))) (return 0))
+(defn ^:pub ^I32 cp-build [^Bytes cdt ^Cells cdx ^Cells nodes ^:mut ^Cells out]
+ (cells-drop out 0)
+ (let [^I32 n (cells-len cdx) ^:mut ^I32 at 0 ^:mut ^I32 found 0 ^:mut ^I32 sheets 0]
+  (while (< (+ at 5) n)
+   (do (if (== (cells-at cdx at) -1180) (set found 1))
+       (if (== (cells-at cdx at) -1181)
+        (let [^I32 which (+ (cells-at cdx (+ at 1)) 1)] (if (> which sheets) (set sheets which))))
+       (set at (+ at 6))))
+  (if (== found 0) (return 0))
+  (let [^Cells rows (new-cells) ^Cells pool (new-cells) ^Cells toks (new-cells)
+        ^Blob b (bytes-blob cdt) ^I32 nn (node-count nodes)]
+   (cb-rows rows pool) (set at 0)
+   (while (< (+ at 5) n)
+    (do (if (== (cells-at cdx at) -1180)
+         (let [^I32 scope (cells-at cdx (+ at 1)) ^I32 rank (cells-at cdx (+ at 2))
+               ^I32 from (cells-at cdx (+ at 3)) ^I32 length (cells-at cdx (+ at 4)) ^I32 order (cells-at cdx (+ at 5))
+               ^I32 old-rows (cells-len rows) ^I32 old-pool (cells-len pool)]
+          (cells-drop toks 0) (css-tokenize-range toks b from (+ from length))
+          (if (== (cp-rule b toks scope rank order rows pool) 0)
+           (do (cells-drop rows old-rows) (cells-drop pool old-pool)))))
+        (set at (+ at 6))))
+   (let [^I32 count (quot (cells-len rows) (cr-stride)) ^:mut ^I32 k 0]
+    (if (<= count 49) (return 0))
+    (cells-push out -1180002) (cells-push out count) (cells-push out nn) (cells-push out 7)
+    (cells-push out (+ 7 (+ (cells-len rows) (+ (* nn 2) sheets))))
+    (cells-push out sheets) (cells-push out (+ 7 (+ (cells-len rows) (* nn 2))))
+    (while (< k (cells-len rows)) (do (cells-push out (cells-at rows k)) (set k (+ k 1))))
+    (set k 0)
+    (while (< k nn) (do (cells-push out (tree-of nodes k)) (set k (+ k 1))))
+    (set k 0)
+    (while (< k nn)
+     (do (let [^:mut ^I32 parent -1]
+          (if (== (node-at nodes k (nf-kind)) (nk-shadow))
+           (let [^I32 host (node-at nodes k (nf-parent))] (set parent (tree-of nodes host))))
+          (cells-push out parent)) (set k (+ k 1))))
+    (let [^I32 sheet-start (cells-len out) ^:mut ^I32 scan 0]
+     (set k 0)
+     (while (< k sheets) (do (cells-push out -2) (set k (+ k 1))))
+     (while (< (+ scan 5) n)
+      (do (if (== (cells-at cdx scan) -1181)
+           (let [^I32 sheet (cells-at cdx (+ scan 1)) ^I32 scope (cells-at cdx (+ scan 2))]
+            (if (and (>= sheet 0) (< sheet sheets)) (cells-set out (+ sheet-start sheet) scope))))
+          (set scan (+ scan 6)))))
+    (set k 0)
+    (while (< k (cells-len pool)) (do (cells-push out (cells-at pool k)) (set k (+ k 1))))
+    (cp-resolve out) (return (- count 49))))))

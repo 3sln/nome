@@ -63,7 +63,9 @@
             [nome.sheet :refer [ref-decode]]
             [nome.counters :refer [ct-page-value ct-pages-value]]
             [nome.running :refer [rn-of rn-default rn-none]]
-            [nome.counterstyle :refer [cs-predefined cs-text]]
+            [nome.counterstyle :refer [cs-predefined cs-text cs-name-none]]
+            [nome.counterdata :refer [cr-lookup]]
+            [nome.counterformat :refer [cf-text]]
             [nome.propname :refer [inherits]]
             [nome.props :refer [prop-content prop-counter-reset
                                 prop-counter-increment]]
@@ -960,7 +962,7 @@
 
 (defn ^I32 mg-counter-text [^Blob b ^Cells toks ^I32 t ^I32 detail
                             ^I32 page ^I32 total ^Cells pgc
-                            ^:mut ^Cells out]
+                            ^:mut ^Cells out ^Cells gcx]
   (comment "A `counter()` or `counters()` item's text onto `out`: the page")
   (comment "counter's value or the page total, in the style its last")
   (comment "argument names (`decimal` when none). Any other counter is not")
@@ -1000,20 +1002,22 @@
                   (while (< q end)
                     (do (cells-push name (name-cp b q end))
                         (set q (name-next b q end))))
-                  (set style (cs-predefined name 0 (cells-len name))))))
+                  (if (== (cs-name-none name 0 (cells-len name)) 1)
+                   (set style -2)
+                   (set style (cr-lookup gcx name 0 (cells-len name) -1))))))
             (set j (+ j 3)))))
     (let [^Cells piece (new-cells)
           ^:mut ^I32 i 0]
-      (cs-text style value piece (new-cells) (new-cells) (new-cells))
+      (cf-text gcx style value piece)
       (while (< i (cells-len piece))
         (do (cells-push out (cells-at piece i))
             (set i (+ i 1))))
       (return (cells-len piece)))))
 
-(defn ^:pub ^I32 mg-content [^Bytes v ^I32 page ^I32 total ^Cells pgc
+(defn ^:pub ^I32 mg-content-registry [^Bytes v ^I32 page ^I32 total ^Cells pgc
                              ^Cells run ^Cells rnames ^Cells str
                              ^Cells snames ^Cells svals ^:mut ^Cells elems
-                             ^:mut ^Cells out]
+                             ^:mut ^Cells out ^Cells gcx]
   (comment "A margin box's `content` text resolved for one page into code")
   (comment "points in `out`: the strings and the page counters, in order.")
   (comment "Answers 1 when the box is GENERATED -- a value other than `none`")
@@ -1042,7 +1046,7 @@
                   (ref-decode b toks t out))
                 (if (== kind (ci-counter))
                   (mg-counter-text b toks t (cl-detail items i) page total pgc
-                                   out))
+                                   out gcx))
                 (if (== kind (ci-string-fn))
                   (mg-string-of b toks t page str snames svals out))
                 (comment "AN UNKNOWN FUNCTION IS AN IMAGE to `cl-read`, and")
@@ -1055,6 +1059,11 @@
                           (cells-push elems r)))))))
               (set i (+ i 1)))))
       (return 1))))
+
+(defn ^:pub ^I32 mg-content [^Bytes v ^I32 page ^I32 total ^Cells pgc
+ ^Cells run ^Cells rnames ^Cells str ^Cells snames ^Cells svals
+ ^:mut ^Cells elems ^:mut ^Cells out]
+ (return (mg-content-registry v page total pgc run rnames str snames svals elems out (new-cells))))
 
 ;; ------------------------------------------------------ the computed rows
 ;;
@@ -2025,8 +2034,8 @@
         (while (< which 16)
           (do (mg-frame-cands cpg geo p (cw-margin-code k which) bcand)
               (if (== (mg-text bcand (prop-content) cdt cdx cdb v) 1)
-                (if (== (mg-content v p pages pgc run rnames str snames svals elems
-                                cps) 1)
+                (if (== (mg-content-registry v p pages pgc run rnames str snames svals elems
+                                cps gcx) 1)
                   (let [^I32 el (new-element nodes 0 0 -1 0)]
                     (append-child nodes 0 el)
                     (let [^I32 va (mg-box-rows mrows mt icache bcand pcand cdt

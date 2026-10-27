@@ -83,6 +83,7 @@
                                 df-value-end next-in-tree rf-name rf-next
                                 rk-at at-is-page]]
             [nome.conds :refer [cd-applies]]
+            [nome.countercapture :refer [cc-counter-sheet]]
             [nome.cascade :refer [cc-rank cc-rule-slot cc-inline-rank
                                   cc-sheet-index cc-name-slot
                                   cc-reach-scope cc-sel-spec cc-want-slots
@@ -1094,6 +1095,7 @@
         ^I32 n (rule-count rules)
         ^I32 root (cw-doc-el cel)
         ^I32 reach (cc-reach-scope origin scope)]
+    (cc-counter-sheet cdt cdx rules owner ord applies b toks scope origin ctx which)
     (cw-page-sheet cpg rules decls owner ord applies b toks which origin)
     (if (<= n 0)
       (return 0))

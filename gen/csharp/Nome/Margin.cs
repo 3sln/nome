@@ -1164,7 +1164,7 @@ public static class Margin {
         }
         return cnt;
     }
-    internal static int MgCounterText(byte[] b, nome.Port.Cells toks, int t, int detail, int page, int total, nome.Port.Cells pgc, nome.Port.Cells @out) {
+    internal static int MgCounterText(byte[] b, nome.Port.Cells toks, int t, int detail, int page, int total, nome.Port.Cells pgc, nome.Port.Cells @out, nome.Port.Cells gcx) {
         // A `counter()` or `counters()` item's text onto `out`: the page
         // counter's value or the page total, in the style its last
         // argument names (`decimal` when none). Any other counter is not
@@ -1212,21 +1212,25 @@ public static class Margin {
                         nome.Port.CellsPush(name, Csstokens.NameCp(b, q, end));
                         q = Csstokens.NameNext(b, q, end);
                     }
-                    style = Counterstyle.CsPredefined(name, 0, nome.Port.CellsLen(name));
+                    if (Counterstyle.CsNameNone(name, 0, nome.Port.CellsLen(name)) == 1) {
+                        style = -2;
+                    } else {
+                        style = Counterdata.CrLookup(gcx, name, 0, nome.Port.CellsLen(name), -1);
+                    }
                 }
             }
             j += 3;
         }
         nome.Port.Cells piece = nome.Port.NewCells();
         int i = 0;
-        Counterstyle.CsText(style, value, piece, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
+        Counterformat.CfText(gcx, style, value, piece);
         while (i < nome.Port.CellsLen(piece)) {
             nome.Port.CellsPush(@out, nome.Port.CellsAt(piece, i));
             i += 1;
         }
         return nome.Port.CellsLen(piece);
     }
-    public static int MgContent(nome.Port.Bytes v, int page, int total, nome.Port.Cells pgc, nome.Port.Cells run, nome.Port.Cells rnames, nome.Port.Cells str, nome.Port.Cells snames, nome.Port.Cells svals, nome.Port.Cells elems, nome.Port.Cells @out) {
+    public static int MgContentRegistry(nome.Port.Bytes v, int page, int total, nome.Port.Cells pgc, nome.Port.Cells run, nome.Port.Cells rnames, nome.Port.Cells str, nome.Port.Cells snames, nome.Port.Cells svals, nome.Port.Cells elems, nome.Port.Cells @out, nome.Port.Cells gcx) {
         // A margin box's `content` text resolved for one page into code
         // points in `out`: the strings and the page counters, in order.
         // Answers 1 when the box is GENERATED -- a value other than `none`
@@ -1257,7 +1261,7 @@ public static class Margin {
                 Sheet.RefDecode(b, toks, t, @out);
             }
             if (kind == Contentlist.CiCounter()) {
-                MgCounterText(b, toks, t, Contentlist.ClDetail(items, i), page, total, pgc, @out);
+                MgCounterText(b, toks, t, Contentlist.ClDetail(items, i), page, total, pgc, @out, gcx);
             }
             if (kind == Contentlist.CiStringFn()) {
                 MgStringOf(b, toks, t, page, str, snames, svals, @out);
@@ -1277,6 +1281,9 @@ public static class Margin {
             i += 1;
         }
         return 1;
+    }
+    public static int MgContent(nome.Port.Bytes v, int page, int total, nome.Port.Cells pgc, nome.Port.Cells run, nome.Port.Cells rnames, nome.Port.Cells str, nome.Port.Cells snames, nome.Port.Cells svals, nome.Port.Cells elems, nome.Port.Cells @out) {
+        return MgContentRegistry(v, page, total, pgc, run, rnames, str, snames, svals, elems, @out, nome.Port.NewCells());
     }
     internal static int MgRowBytes(nome.Port.Cells rows, nome.Port.Bytes mt, nome.Port.Bytes v, int writer) {
         int at = nome.Port.BytesLen(mt);
@@ -2350,7 +2357,7 @@ public static class Margin {
             while (which < 16) {
                 MgFrameCands(cpg, geo, p, Cascadeloop.CwMarginCode(k, which), bcand);
                 if (MgText(bcand, Props.PropContent(), cdt, cdx, cdb, v) == 1) {
-                    if (MgContent(v, p, pages, pgc, run, rnames, str, snames, svals, elems, cps) == 1) {
+                    if (MgContentRegistry(v, p, pages, pgc, run, rnames, str, snames, svals, elems, cps, gcx) == 1) {
                         int el = Dom.NewElement(nodes, 0, 0, -1, 0);
                         Dom.AppendChild(nodes, 0, el);
                         int va = MgBoxRows(mrows, mt, icache, bcand, pcand, cdt, cdx, cdb, el, 0, which);

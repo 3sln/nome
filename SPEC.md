@@ -1373,6 +1373,21 @@ keywords. **A named string** (css-gcpm-3 1.1, D1112) is assigned the same way
 `content()` of the element where it stands -- and `string()` in a margin box
 picks one by the same keywords.
 
+**Named counter styles are resolved in Kin** (D1180, Counter Styles3). Active
+`@counter-style` definitions form one tree-scoped registry shared by list
+markers, `counter()`/`counters()`, named strings, page margins and page references.
+Cyclic, numeric, alphabetic, symbolic, additive, fixed and extends systems use
+their declared negative, prefix/suffix, range, padding and fallback policies.
+Only markers add the requested style's affixes. Extends inherits unspecified
+descriptors; all cycle members independently extend decimal. Fallback cycles
+are checked per value. Predefined aliases and fallback edges resolve active
+names too. Inherited list-style references retain their declaring tree.
+Representation output is bounded at 4,096 code points with fallback, supporting
+the required 60; empty symbols remain valid without work linear in the count.
+`speak-as` is ignored; string and identifier symbols are supported. Hosts
+continue to carry arenas and perform I/O. See
+[the algorithm and browser observations](docs/research/css-counter-rules.md).
+
 **The tie-break is the smallest state in the cycle, lexicographically.** Its
 one required property is that the answer must not depend on where the cycle was
 noticed, which is why it is a property of the SET of states in the cycle rather

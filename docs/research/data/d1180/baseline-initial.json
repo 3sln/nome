@@ -1,0 +1,10 @@
+{
+  "commit": "7e7d98f893cee36de34a85e5dbe83ca74d46613d",
+  "cases": 102,
+  "assertions": 203,
+  "passing": 43,
+  "failing": 160,
+  "source_sha256": "53ffb4c189004bfa153c200ae11b05664649c4371340b4bafbd27119ed0b8740",
+  "harness_sha256": "b12fa4f0639fea0bb0dc92cd577f07b373fd7342ebc5c7b0a97d023de69812c8",
+  "initial_panic": "minimum signed 32-bit value; raw panic preserved; each scene now recovers in the observer"
+}

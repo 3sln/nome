@@ -343,7 +343,7 @@ public final class Generated {
         }
         return nome.Port.cellsLen(cno) / 2;
     }
-    public static int gnStyleRow(byte[] b, nome.Port.Cells toks, int t) {
+    public static int gnCounterStyle(nome.Port.Cells gcx, byte[] b, nome.Port.Cells toks, int t, int scope) {
         // The counter style a `counter()`/`counters()` at token `t` names:
         // the last ident at its own depth after the counter's name -- `-2`
         // for `none`, which writes nothing (css-lists-3 8.1), and -1 for
@@ -376,23 +376,17 @@ public final class Generated {
             return -1;
         }
         nome.Port.Cells name = nome.Port.newCells();
-        int at = nome.Port.cellsAt(toks, last + 1);
-        int end = at + nome.Port.cellsAt(toks, last + 2);
-        int q = at;
-        while (q < end) {
-            nome.Port.cellsPush(name, Csstokens.nameCp(b, q, end));
-            q = Csstokens.nameNext(b, q, end);
-        }
+        Counterwords.ckDecode(b, toks, last, name);
         if (Counterstyle.csNameNone(name, 0, nome.Port.cellsLen(name)) == 1) {
             return -2;
         }
-        return Counterstyle.csPredefined(name, 0, nome.Port.cellsLen(name));
+        return Counterdata.crLookup(gcx, name, 0, nome.Port.cellsLen(name), scope);
     }
-    public static int gnPushNumber(nome.Port.Cells text, int style, int value) {
+    public static int gnPushNumber(nome.Port.Cells gcx, nome.Port.Cells text, int style, int value) {
         // `value` in counter style `style` (`cs-text`, no suffix).
         nome.Port.Cells piece = nome.Port.newCells();
         int i = 0;
-        Counterstyle.csText(style, value, piece, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells());
+        Counterformat.cfText(gcx, style, value, piece);
         while (i < nome.Port.cellsLen(piece)) {
             nome.Port.cellsPush(text, nome.Port.cellsAt(piece, i));
             i += 1;
@@ -535,11 +529,12 @@ public final class Generated {
         }
         int depth = gxDepth(gcx, k, row);
         if (depth == 0) {
-            gnPushNumber(text, style, 0);
+            gnPushNumber(gcx, text, style, 0);
             return nome.Port.cellsLen(text) - at0;
         }
         if (detail == 0) {
-            gnPushNumber(text, style, gxNth(gcx, k, row, depth - 1));
+            int inner = gxNth(gcx, k, row, depth - 1);
+            gnPushNumber(gcx, text, style, inner);
             return nome.Port.cellsLen(text) - at0;
         }
         int lvl = 0;
@@ -549,12 +544,13 @@ public final class Generated {
                     Sheet.refDecode(b, toks, sep, text);
                 }
             }
-            gnPushNumber(text, style, gxNth(gcx, k, row, lvl));
+            int levelValue = gxNth(gcx, k, row, lvl);
+            gnPushNumber(gcx, text, style, levelValue);
             lvl += 1;
         }
         return nome.Port.cellsLen(text) - at0;
     }
-    public static int gnCounterText(nome.Port.Cells gcx, byte[] b, nome.Port.Cells toks, int t, int detail, int row, nome.Port.Cells text) {
+    public static int gnCounterTextScope(nome.Port.Cells gcx, byte[] b, nome.Port.Cells toks, int t, int detail, int row, nome.Port.Cells text, int scope) {
         // A `counter()` (detail 0) or `counters()` (1) item at token `t`
         // onto `text`, at counter row `row` (`gx-counter-text`).
         int a = gnFnName(toks, t);
@@ -572,8 +568,39 @@ public final class Generated {
             }
             j += 3;
         }
-        int style = gnStyleRow(b, toks, t);
+        int style = gnCounterStyle(gcx, b, toks, t, scope);
         return gxCounterText(gcx, b, toks, t, a, sep, style, detail, row, text);
+    }
+    public static int gnCounterText(nome.Port.Cells gcx, byte[] b, nome.Port.Cells toks, int t, int detail, int row, nome.Port.Cells text) {
+        int element = 0;
+        int scope = -1;
+        if (nome.Port.cellsLen(gcx) >= 8) {
+            while (element < gxHead(gcx, 3)) {
+                if (gxErow(gcx, element) == row) {
+                    scope = Counterdata.crScope(gcx, element);
+                    element = gxHead(gcx, 3);
+                }
+                element += 1;
+            }
+        }
+        return gnCounterTextScope(gcx, b, toks, t, detail, row, text, scope);
+    }
+    public static int gnRefScope(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells gcx, int el, int prop) {
+        if (Counterdata.crCount(gcx) == 0) {
+            return -1;
+        }
+        nome.Port.Bytes value = nome.Port.newBytes();
+        nome.Port.Cells info = nome.Port.newCells();
+        Substitute.suValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, prop, 0, value, info);
+        if (nome.Port.cellsLen(info) >= 2) {
+            int row = nome.Port.cellsAt(info, 1);
+            if (row >= 0) {
+                int sheet = Computed.svAt(style, row, Computed.vfSheet());
+                int writer = nome.Port.cellsAt(info, 0);
+                return Counterdata.crSheetScope(gcx, sheet, writer);
+            }
+        }
+        return Counterdata.crScope(gcx, el);
     }
     public static int gnFold(int c) {
         if (c >= 65) {
@@ -790,7 +817,8 @@ public final class Generated {
                 if (Counterstyle.csNameNone(name, 0, nome.Port.cellsLen(name)) == 1) {
                     style = -2;
                 } else {
-                    style = Counterstyle.csPredefined(name, 0, nome.Port.cellsLen(name));
+                    int scope = Counterdata.crScope(gcx, el);
+                    style = Counterdata.crLookup(gcx, name, 0, nome.Port.cellsLen(name), scope);
                 }
             }
         }
@@ -855,6 +883,12 @@ public final class Generated {
         }
         return Quotes.qtStep(depth, which);
     }
+    public static int gnContextScope(nome.Port.Cells gcx, nome.Port.Cells cx, int element) {
+        if (nome.Port.cellsLen(cx) >= 4) {
+            return nome.Port.cellsAt(cx, 3);
+        }
+        return Counterdata.crScope(gcx, element);
+    }
     public static int gnAlternative(nome.Port.Cells attrs, nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells gcx, nome.Port.Cells cx, byte[] b, nome.Port.Cells toks, int from, int to, int el, int first) {
         nome.Port.Cells items = nome.Port.newCells();
         int at = nome.Port.cellsLen(text);
@@ -871,7 +905,8 @@ public final class Generated {
             }
             if (kind == Contentlist.ciCounter()) {
                 if (nome.Port.cellsLen(cx) > 0) {
-                    gnCounterText(gcx, b, toks, token, Contentlist.clDetail(items, i), nome.Port.cellsAt(cx, 0), text);
+                    int contentScope = gnContextScope(gcx, cx, el);
+                    gnCounterTextScope(gcx, b, toks, token, Contentlist.clDetail(items, i), nome.Port.cellsAt(cx, 0), text, contentScope);
                 }
             }
             i += 1;
@@ -954,7 +989,8 @@ public final class Generated {
                 }
                 if (kind == Contentlist.ciCounter()) {
                     int row = nome.Port.cellsAt(cx, 0);
-                    gnCounterText(gcx, b, toks, t, Contentlist.clDetail(items, i), row, text);
+                    int counterScope = gnContextScope(gcx, cx, el);
+                    gnCounterTextScope(gcx, b, toks, t, Contentlist.clDetail(items, i), row, text, counterScope);
                 }
                 if (kind == Contentlist.ciTarget()) {
                     int root = nome.Port.cellsAt(cx, 2);
@@ -1178,7 +1214,7 @@ public final class Generated {
         nome.Port.cellsPush(sr, 0);
         return Counterstyle.csFormat(system, symbols, sr, nsym, value, 1, nsym, nsym + 1, out, nome.Port.newCells());
     }
-    public static int gnMarkerString(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells cel, byte[] t, nome.Port.Cells rows, nome.Port.Cells attrs, nome.Port.Cells cimg, nome.Port.Cells text, nome.Port.Cells pgen, nome.Port.Cells pimg, nome.Port.Cells livals, nome.Port.Cells cx, int el, int base) {
+    public static int gnMarkerString(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells cel, byte[] t, nome.Port.Cells rows, nome.Port.Cells attrs, nome.Port.Cells cimg, nome.Port.Cells text, nome.Port.Cells pgen, nome.Port.Cells pimg, nome.Port.Cells livals, nome.Port.Cells cx, int el, int base, nome.Port.Cells gcx) {
         // css-lists-3 3.2's THIRD condition (D862): `list-style-type` as
         // the marker's text (`markerString`). A `<string>` is itself, with
         // neither affix; a counter style is `cs-marker`'s representation of
@@ -1211,12 +1247,11 @@ public final class Generated {
             }
         }
         nome.Port.Cells name = nome.Port.newCells();
-        int j = 0;
-        while (j < nb) {
-            nome.Port.cellsPush(name, Dom.utf8Cp(b, j, nb));
-            j += Dom.utf8Size(b, j, nb);
+        int scope = gnRefScope(style, index, nodes, cnames, ctext, cdt, cdx, cdb, gcx, el, Props.propListStyleType());
+        if (nome.Port.cellsLen(toks) > 0) {
+            Counterwords.ckDecode(b, toks, 0, name);
         }
-        int srow = Counterstyle.csPredefined(name, 0, nome.Port.cellsLen(name));
+        int srow = Counterdata.crLookup(gcx, name, 0, nome.Port.cellsLen(name), scope);
         if (srow < 0) {
             srow = 0;
         }
@@ -1233,10 +1268,10 @@ public final class Generated {
             if (gnSymbolsFormat(b, toks, value, out) == 1) {
                 nome.Port.cellsPush(out, 32);
             } else {
-                Counterstyle.csMarker(0, value, mode, rtl, out, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells());
+                Counterformat.cfMarker(gcx, 0, value, mode, rtl, out);
             }
         } else {
-            Counterstyle.csMarker(srow, value, mode, rtl, out, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells());
+            Counterformat.cfMarker(gcx, srow, value, mode, rtl, out);
         }
         int at = nome.Port.cellsLen(text);
         int m = nome.Port.cellsLen(out);
@@ -1378,7 +1413,7 @@ public final class Generated {
         nome.Port.cellsSet(pgen, base + 2, node + 1);
         return 0;
     }
-    public static int gnMarker(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells cel, nome.Port.Cells pstyle, nome.Port.Cells pidx, byte[] t, nome.Port.Cells rows, nome.Port.Cells attrs, nome.Port.Cells cimg, nome.Port.Cells text, nome.Port.Cells pgen, nome.Port.Cells pimg, nome.Port.Cells livals, nome.Port.Cells dfr, nome.Port.Cells cnm, nome.Port.Cells cno, nome.Port.Cells cx, int el) {
+    public static int gnMarker(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells cel, nome.Port.Cells pstyle, nome.Port.Cells pidx, byte[] t, nome.Port.Cells rows, nome.Port.Cells attrs, nome.Port.Cells cimg, nome.Port.Cells text, nome.Port.Cells pgen, nome.Port.Cells pimg, nome.Port.Cells livals, nome.Port.Cells dfr, nome.Port.Cells cnm, nome.Port.Cells cno, nome.Port.Cells cx, int el, nome.Port.Cells gcx) {
         // The `::marker`'s content (`generateMarker`): css-lists-3 3.2's
         // first condition, its own `content`; failing that the second, the
         // marker image, chained to a single space (D749, D779); failing
@@ -1425,7 +1460,7 @@ public final class Generated {
         }
         int img = gnImageNode(nodes, text, cimg, pimg, el, Propname.rowListStyleImage(), Selectors.psMarker(), 0);
         if (img < 0) {
-            return gnMarkerString(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, t, rows, attrs, cimg, text, pgen, pimg, livals, cx, el, base);
+            return gnMarkerString(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, t, rows, attrs, cimg, text, pgen, pimg, livals, cx, el, base, gcx);
         }
         nome.Port.cellsSet(pgen, base, Marker.mkImage() + 1);
         nome.Port.cellsSet(pgen, base + 2, img + 1);
@@ -1848,6 +1883,19 @@ public final class Generated {
         gnSlotText(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pstyle, pidx, el, slot, v);
         gnQuoteSystem(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pstyle, code, el, pairs, qtext);
         nome.Port.cellsSet(cx, 0, row);
+        if (nome.Port.cellsLen(cx) >= 4) {
+            int scope = gnRefScope(style, index, nodes, cnames, ctext, cdt, cdx, cdb, gcx, el, prop);
+            if (code != 0) {
+                int writer = Computed.cvSpecified(pstyle, pidx, cnames, nodes, el, prop);
+                if (writer >= 0) {
+                    if ((Computed.svAt(pstyle, writer, Computed.vfEl()) == el) && (Computed.svAt(pstyle, writer, Computed.vfWide()) < 0)) {
+                        int sheet = Computed.svAt(pstyle, writer, Computed.vfSheet());
+                        scope = Counterdata.crSheetScope(gcx, sheet, el);
+                    }
+                }
+            }
+            nome.Port.cellsSet(cx, 3, scope);
+        }
         byte[] b = nome.Port.bytesBlob(v);
         int nb = nome.Port.bytesLen(v);
         nome.Port.Cells toks = nome.Port.newCells();
@@ -1901,8 +1949,11 @@ public final class Generated {
         // `::before` and own content where its row opens, its `::after`
         // where it closes -- the order css-content-3 2.4.2's quote depth
         // runs in. Answers how many slots it built.
+        nome.Port.Cells registry = nome.Port.newCells();
+        Counterdata.crDetach(gcx, registry);
         nome.Port.cellsDrop(gcx, 0);
         if ((nome.Port.cellsLen(dfr) == 0) && (nome.Port.cellsLen(cno) == 0)) {
+            Counterdata.crAttach(gcx, registry);
             return 0;
         }
         nome.Port.Cells rk = nome.Port.newCells();
@@ -1942,9 +1993,11 @@ public final class Generated {
         int rows = gnRows(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pb, pa, pgen, rk, erow, brow, arow, ptx, pto, notes);
         gnResolveNames(rk, ptx, pto, cnm, cno, cidx, csets);
         gxBuild(rows, erow, cidx, csets, cnm, cno, gcx);
+        Counterdata.crAttach(gcx, registry);
         nome.Port.cellsPush(cx, 0);
         nome.Port.cellsPush(cx, 0);
         nome.Port.cellsPush(cx, Cascadeloop.cwDocEl(cel));
+        nome.Port.cellsPush(cx, -1);
         int r = 0;
         while (r < rows) {
             int el = gnRk(rk, r, 0);
@@ -2028,6 +2081,9 @@ public final class Generated {
         nome.Port.cellsDrop(pgen, 0);
         nome.Port.cellsDrop(pimg, 0);
         nome.Port.cellsDrop(gcx, 0);
+        nome.Port.Cells registry = nome.Port.newCells();
+        Counterrules.cpBuild(cdt, cdx, nodes, registry);
+        Counterdata.crAttach(gcx, registry);
         int n = 0;
         int max = 0;
         int p = 0;
@@ -2075,7 +2131,7 @@ public final class Generated {
                 free = 0;
             }
             gnPseudo(pa, ia, nodes, cdt, cdx, cdb, attrs, cimg, text, pgen, pimg, dfr, cnm, cno, cx, el, Boxtree.pgAfter(), Selectors.psAfter(), free);
-            gnMarker(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pm, im, t, rows, attrs, cimg, text, pgen, pimg, livals, dfr, cnm, cno, cx, el);
+            gnMarker(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pm, im, t, rows, attrs, cimg, text, pgen, pimg, livals, dfr, cnm, cno, cx, el, gcx);
             p += 1;
         }
         if (n > 0) {

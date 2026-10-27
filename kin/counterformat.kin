@@ -1,0 +1,152 @@
+;; D1180: registry representations, with wide magnitudes and bounded output.
+;; Counter Styles3 permits a UA representation ceiling of at least 60 points.
+;; The ceiling here is 4096; empty symbols remain successfully representable.
+(ns nome.counterformat
+ (:require [nome.lang :refer [I32 I64 Cells new-cells i64 i32]]
+ [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop]]
+ [nome.counterdata :refer [cr-count cr-field cr-point cr-effective cr-algorithm]]
+ [nome.counterbuiltins :refer [cb-fill]]
+ [nome.counterstyle :refer [cs-text cs-marker cs-disclosure-toward]]
+ [nome.graphemes :refer [gr-count]]
+ [nome.wm :refer [wm-ltr wm-rtl wm-used-dir wm-mixed wm-physical lg-inline-end lg-block-end]]
+ [kin.lang :refer [defn return let set while if do + - * quot rem < > <= >= == != and or]]))
+(defn ^I32 cf-limit [] (return 4096))
+(defn ^I32 cf-copy [^Cells data ^I32 from ^I32 length ^:mut ^Cells out]
+ (let [^:mut ^I32 i 0]
+  (while (< i length) (do (cells-push out (cr-point data (+ from i))) (set i (+ i 1))))) (return 0))
+(defn ^I32 cf-repeat [^Cells data ^I32 from ^I32 length ^I64 copies ^:mut ^Cells out]
+ (if (or (<= length 0) (<= copies (i64 0))) (return 1))
+ (let [^I32 room (- (cf-limit) (cells-len out)) ^:mut ^I64 k (i64 0)]
+  (if (> copies (i64 (quot room length))) (return 0))
+  (while (< k copies) (do (cf-copy data from length out) (set k (+ k (i64 1)))))) (return 1))
+(defn ^I32 cf-symbol [^Cells data ^I32 tuples ^I32 index ^I64 copies ^:mut ^Cells out]
+ (let [^I32 at (+ tuples (* index 3)) ^I32 from (cr-point data at) ^I32 length (cr-point data (+ at 1))]
+  (return (cf-repeat data from length copies out))))
+(defn ^I32 cf-clusters [^Cells text] (return (gr-count text)))
+(defn ^I32 cf-span-clusters [^Cells data ^I32 from ^I32 length]
+ (let [^Cells text (new-cells)] (cf-copy data from length text) (return (cf-clusters text))))
+(defn ^I32 cf-range [^Cells data ^I32 style ^I32 algorithm ^I32 value]
+ (let [^I32 owner (cr-effective data style 64) ^I32 count (cr-field data owner 22)
+       ^I32 from (cr-field data owner 21) ^:mut ^I32 i 0]
+  (if (< count 0)
+   (let [^I32 system (cr-field data algorithm 5)]
+    (if (or (== system 2) (== system 3))
+     (do (if (> value 0) (return 1)) (return 0)))
+    (if (== system 5) (do (if (>= value 0) (return 1)) (return 0)))
+    (return 1)))
+  (while (< i count)
+   (do (let [^I32 at (+ from (* i 2)) ^I32 lo (cr-point data at) ^I32 hi (cr-point data (+ at 1))]
+        (if (and (>= value lo) (<= value hi)) (return 1))) (set i (+ i 1))))) (return 0))
+(defn ^I32 cf-raw [^Cells data ^I32 algorithm ^I64 value ^I32 mode ^I32 rtl ^:mut ^Cells out]
+ (cells-drop out 0)
+ (let [^I32 system (cr-field data algorithm 5) ^I32 symbols (cr-field data algorithm 9)
+       ^I32 count (cr-field data algorithm 10) ^I64 size (i64 count)]
+  (if (== system 0)
+   (do (let [^I32 disclosure (cr-field data algorithm 31)]
+        (if (> disclosure 0)
+         (let [^:mut ^I32 direction (wm-ltr) ^:mut ^I32 logical (lg-inline-end)]
+          (if (== rtl 1) (set direction (wm-rtl)))
+          (if (== disclosure 1) (set logical (lg-block-end)))
+          (let [^I32 side (wm-physical logical mode (wm-used-dir mode direction (wm-mixed)))]
+           (cells-push out (cs-disclosure-toward side)) (return 1)))))
+       (if (<= count 0) (return 0))
+       (let [^:mut ^I64 index (rem (- value (i64 1)) size)]
+        (if (< index (i64 0)) (set index (+ index size)))
+        (return (cf-symbol data symbols (i32 index) (i64 1) out)))))
+  (if (== system 1)
+   (let [^I64 index (- value (i64 (cr-field data algorithm 6)))]
+    (if (or (< index (i64 0)) (>= index size)) (return 0))
+    (return (cf-symbol data symbols (i32 index) (i64 1) out))))
+  (if (== system 2)
+   (do (if (or (<= count 0) (<= value (i64 0))) (return 0))
+       (let [^I64 previous (- value (i64 1)) ^I32 index (i32 (rem previous size))
+             ^I64 copies (+ (quot previous size) (i64 1))]
+        (return (cf-symbol data symbols index copies out)))))
+  (if (or (== system 3) (== system 4))
+   (let [^Cells stack (new-cells) ^:mut ^I64 remaining value]
+    (if (< count 2) (return 0))
+    (if (== system 3) (if (<= remaining (i64 0)) (return 0)))
+    (if (and (== system 4) (== remaining (i64 0))) (cells-push stack 0))
+    (while (> remaining (i64 0))
+     (do (if (== system 3) (set remaining (- remaining (i64 1))))
+         (cells-push stack (i32 (rem remaining size))) (set remaining (quot remaining size))))
+    (let [^:mut ^I32 k (cells-len stack)]
+     (while (> k 0)
+      (do (set k (- k 1))
+          (if (== (cf-symbol data symbols (cells-at stack k) (i64 1) out) 0) (return 0))))) (return 1)))
+  (if (== system 5)
+   (let [^I32 tuples (cr-field data algorithm 11) ^I32 additive-count (cr-field data algorithm 12)
+         ^:mut ^I32 a 0 ^:mut ^I64 rest value]
+    (while (< a additive-count)
+     (do (let [^I64 weight (i64 (cr-point data (+ tuples (+ (* a 3) 2))))]
+          (if (== value (i64 0))
+           (if (== weight (i64 0)) (return (cf-symbol data tuples a (i64 1) out))))
+          (if (> weight (i64 0))
+           (let [^I64 copies (quot rest weight)]
+            (if (> copies (i64 0))
+             (do (if (== (cf-symbol data tuples a copies out) 0) (return 0))
+                 (set rest (- rest (* copies weight)))
+                 (if (== rest (i64 0)) (return 1)))))))
+         (set a (+ a 1))))))
+  (return 0)))
+(defn ^I32 cf-represent [^Cells data ^I32 style ^I32 value ^I32 mode ^I32 rtl ^:mut ^Cells out]
+ (let [^I32 algorithm (cr-algorithm data style) ^I32 system (cr-field data algorithm 5)
+       ^:mut ^I64 magnitude (i64 value) ^:mut ^I32 negative 0]
+  (if (== (cf-range data style algorithm value) 0) (return 0))
+  (if (and (< value 0) (and (>= system 2) (<= system 5)))
+   (do (set negative 1) (set magnitude (- (i64 0) magnitude))))
+  (if (== (cf-raw data algorithm magnitude mode rtl out) 0) (return 0))
+  (let [^I32 sign (cr-effective data style 8) ^I32 pad (cr-effective data style 128)
+        ^I32 before (cr-field data sign 13) ^I32 before-length (cr-field data sign 14)
+        ^I32 after (cr-field data sign 15) ^I32 after-length (cr-field data sign 16)
+        ^I32 width (cr-field data pad 23) ^I32 pad-from (cr-field data pad 24)
+        ^I32 pad-length (cr-field data pad 25) ^:mut ^I32 difference (- width (cf-clusters out))
+        ^Cells result (new-cells) ^:mut ^I32 i 0]
+   (if (== negative 1)
+    (do (set difference (- difference (+ (cf-span-clusters data before before-length)
+                                        (cf-span-clusters data after after-length))))
+        (if (== (cf-repeat data before before-length (i64 1) result) 0) (return 0))))
+   (if (> difference 0) (if (== (cf-repeat data pad-from pad-length (i64 difference) result) 0) (return 0)))
+   (if (> (+ (cells-len result) (cells-len out)) (cf-limit)) (return 0))
+   (while (< i (cells-len out)) (do (cells-push result (cells-at out i)) (set i (+ i 1))))
+   (if (== negative 1) (if (== (cf-repeat data after after-length (i64 1) result) 0) (return 0)))
+   (cells-drop out 0) (set i 0)
+   (while (< i (cells-len result)) (do (cells-push out (cells-at result i)) (set i (+ i 1)))))) (return 1))
+(defn ^I32 cf-walk [^Cells data ^I32 style ^I32 value ^I32 mode ^I32 rtl ^:mut ^Cells out]
+ (let [^I32 count (cr-count data) ^Cells seen (new-cells) ^:mut ^I32 current style ^:mut ^I32 steps 0 ^:mut ^I32 i 0]
+  (if (or (< current 0) (>= current count)) (set current 0))
+  (while (< i count) (do (cells-push seen 0) (set i (+ i 1))))
+  (while (< steps count)
+   (do (if (== (cells-at seen current) 1) (set current 0))
+       (cells-set seen current 1)
+       (if (== (cf-represent data current value mode rtl out) 1) (return (cells-len out)))
+       (let [^I32 owner (cr-effective data current 256)] (set current (cr-field data owner 33)))
+       (if (or (< current 0) (>= current count)) (set current 0))
+       (set steps (+ steps 1))))
+  (cf-represent data 0 value mode rtl out) (return (cells-len out))))
+(defn ^:pub ^I32 cf-text [^Cells data ^I32 style ^I32 value ^:mut ^Cells out]
+ (cells-drop out 0)
+ (if (== style -2) (return 0))
+ (if (== (cr-count data) 0)
+  (if (!= value -2147483648)
+   (return (cs-text style value out (new-cells) (new-cells) (new-cells)))
+   (let [^Cells stock (new-cells)] (cb-fill stock) (return (cf-walk stock style value 0 0 out)))))
+ (return (cf-walk data style value 0 0 out)))
+(defn ^I32 cf-marker-registry [^Cells data ^I32 style ^I32 value ^I32 mode ^I32 rtl ^:mut ^Cells out]
+ (let [^:mut ^I32 origin style ^Cells piece (new-cells) ^:mut ^I32 i 0]
+  (if (or (< origin 0) (>= origin (cr-count data))) (set origin 0))
+  (cf-walk data origin value mode rtl piece) (cells-drop out 0)
+  (let [^I32 prefix (cr-effective data origin 16) ^I32 suffix (cr-effective data origin 32)
+        ^I32 prefix-from (cr-field data prefix 17) ^I32 prefix-length (cr-field data prefix 18)
+        ^I32 suffix-from (cr-field data suffix 19) ^I32 suffix-length (cr-field data suffix 20)]
+   (cf-copy data prefix-from prefix-length out)
+   (while (< i (cells-len piece)) (do (cells-push out (cells-at piece i)) (set i (+ i 1))))
+   (cf-copy data suffix-from suffix-length out))) (return (cells-len out)))
+(defn ^:pub ^I32 cf-marker [^Cells data ^I32 style ^I32 value ^I32 mode ^I32 rtl ^:mut ^Cells out]
+ (cells-drop out 0)
+ (if (== style -2) (return 0))
+ (if (== (cr-count data) 0)
+  (if (!= value -2147483648)
+   (return (cs-marker style value mode rtl out (new-cells) (new-cells) (new-cells)))
+   (let [^Cells stock (new-cells)] (cb-fill stock) (return (cf-marker-registry stock style value mode rtl out)))))
+ (return (cf-marker-registry data style value mode rtl out)))

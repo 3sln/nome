@@ -4,6 +4,7 @@
 use crate::nome::cascade::*;
 use crate::nome::computed::*;
 use crate::nome::conds::*;
+use crate::nome::countercapture::*;
 use crate::nome::csstokens::*;
 use crate::nome::cssvalues::*;
 use crate::nome::custom::*;
@@ -1032,6 +1033,7 @@ pub fn cw_sheet(cel: &mut crate::port::Cells, mut cmt: &mut crate::port::Cells, 
     let n: i32 = rule_count(rules);
     let root: i32 = cw_doc_el(cel);
     let reach: i32 = cc_reach_scope(origin, scope);
+    cc_counter_sheet(cdt, cdx, rules, owner, ord, applies, b, toks, scope, origin, ctx, which);
     cw_page_sheet(cpg, rules, decls, owner, ord, applies, b, toks, which, origin);
     if n <= 0 {
         return 0;

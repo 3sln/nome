@@ -1,0 +1,19 @@
+#!/usr/bin/env python3
+"""Observe named counter strings through acceptance's isolated CDP harness."""
+from pathlib import Path
+import argparse,runpy,json,tempfile,hashlib,os
+api=runpy.run_path(str(Path(__file__).with_name('acceptance')),run_name='counterrules_chrome_api')
+p=argparse.ArgumentParser();p.add_argument('--output',required=True,type=Path);p.add_argument('--raw',action='store_true');a=p.parse_args();api['disk_check']();root=api['CORPUS'];cases=json.loads((root/'counterinput/cases.json').read_text())
+harness=Path(__file__).with_name('acceptance-chrome.mjs').read_text();observer=Path(__file__).with_name('counterrules-observer.mjs').read_text();start=harness.index('  if (cssMetricsOutput) {');end=harness.index('  const pdf=await',start);custom=harness[:start]+observer+harness[end:]
+with tempfile.TemporaryDirectory(dir=root/'counterinput',prefix='chrome-') as tmp, tempfile.TemporaryDirectory(prefix='nome-counterrules-chrome-') as work:
+ d=Path(tmp);w=Path(work);paths=[]
+ for i,c in enumerate(cases):
+  f=d/(str(i)+'.html');f.write_text('<!doctype html><html lang="en"><meta charset="utf-8"><style>@font-face{font-family:A;src:url(../../fonts/LiberationSansBold.ttf)}@page{size:1200px 1200px;margin:40px}html,body{font:16px/24px A}'+c['css']+'</style><body>'+c['body']+'</body></html>');paths.append(str(f.relative_to(root)))
+ server=api['FixtureServer'](paths);chrome=api['Chrome'](w,server.origin);script=w/'observe.mjs';script.write_text(custom);result=dict(source_sha256=hashlib.sha256((root/'counterinput/cases.json').read_bytes()).hexdigest(),chrome=chrome.version,harness_sha256=hashlib.sha256(harness.encode()).hexdigest(),observer_sha256=hashlib.sha256(custom.encode()).hexdigest(),cases=[])
+ try:
+  for i,(c,path) in enumerate(zip(cases,paths)):
+   api['run'](['node',script,chrome.endpoint,server.origin+'/'+path,w/'values.pdf',w/'math.json',w/'css.json'],env=dict(os.environ,NOME_COUNTER_ASKS=json.dumps(c['asks'])))
+   actual=json.loads((w/'css.json').read_text());row=dict(**c,chrome=actual,pdf_words=api['pdf_words'](w/'values.pdf'));result['cases'].append(row);a.output.write_text(json.dumps(result,indent=2)+'\n');print(i,c['name'],repr(actual),flush=True)
+   if not a.raw:assert actual==c.get('chrome_expected',c['expected']),row
+ finally:chrome.close();server.close()
+ print('named counter Chrome observations complete',len(cases))

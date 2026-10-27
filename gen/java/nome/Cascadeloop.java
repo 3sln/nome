@@ -1015,6 +1015,7 @@ public final class Cascadeloop {
         int n = Sheet.ruleCount(rules);
         int root = cwDocEl(cel);
         int reach = Cascade.ccReachScope(origin, scope);
+        Countercapture.ccCounterSheet(cdt, cdx, rules, owner, ord, applies, b, toks, scope, origin, ctx, which);
         cwPageSheet(cpg, rules, decls, owner, ord, applies, b, toks, which, origin);
         if (n <= 0) {
             return 0;
