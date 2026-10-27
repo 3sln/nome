@@ -1618,11 +1618,30 @@ layer's composite is ignored. At most 256 visible cells use exact native image
 positions; larger lattices use shared SVG/PDF patterns. PNG/WebP luminance
 preserves pixel alpha within D1166's conversion budget; JPEG luminance remains
 unadmitted and failed conversion refuses output. Separable/non-separable native
-PDF blend names use the existing sixteen-mode order internally; CSS blend
-property integration is separate. PDF/A-2 permits masks; PDF/A-1 transparency
+PDF blend names use the existing sixteen-mode order shared with D1183. PDF/A-2 permits masks; PDF/A-1 transparency
 refusal remains. No policy moves into hosts. Algorithms and independent Chrome,
 native PDF and inventory evidence are in
 [HTML mask research](docs/research/css-html-masks.md).
+
+**Blending and isolation (D1183).** Sparse mix-blend-mode and isolation values
+create atomic HTML stacking contexts. All sixteen modes retain the existing
+order and map directly to native PDF BM names, including the four non-separable
+modes. Alpha, mode and isolation share an optional packed group parameter;
+existing alpha-only values and negative soft-mask keys retain their meaning.
+When blending/isolation is active, real non-root HTML stacking contexts use
+isolated Forms; ordinary elements retain their shared backdrop. The page supplies
+root isolation. Native ca and BM apply once when the complete group is drawn.
+
+SVG blend/isolation values are non-inherited. SVG graphics 2D transforms retain
+non-isolated behavior; outer SVG CSS layout boxes follow CSS transform stacking
+contexts. An inline SVG root's blend/isolation is applied by its HTML box once.
+External/nested SVG image roots isolate their content. Mixed SVG opacity/blend
+groups apply both states to one native Form. Native text, paths and semantic
+owners remain in their existing pipelines. Dense125, image13 and all host
+interfaces stay fixed. PDF/A-2 allows these native groups; PDF/A-1 retains its
+transparency refusal. Existing placement and D1166 luminance approximation
+admission is described with the independent evidence in
+[CSS blending research](docs/research/css-blending.md).
 
 **SVG masks (D1166).** A single local mask reference uses independent
 maskUnits/maskContentUnits, source mask-type and overriding mask-mode.

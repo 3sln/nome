@@ -5,6 +5,7 @@ package usedtext
 
 import (
 	"nome/background"
+	"nome/blendvalue"
 	"nome/border"
 	"nome/breaks"
 	"nome/casemap"
@@ -655,8 +656,16 @@ func UsMaskComposite() int32 {
 	return 165
 }
 
+func UsMixBlendMode() int32 {
+	return 166
+}
+
+func UsIsolation() int32 {
+	return 167
+}
+
 func UtExtraCount() int32 {
-	return 33
+	return 35
 }
 
 func UtExtraProp(field int32) int32 {
@@ -756,10 +765,22 @@ func UtExtraProp(field int32) int32 {
 	if field == 31 {
 		return props.PropMaskClip()
 	}
-	return props.PropMaskComposite()
+	if field == 32 {
+		return props.PropMaskComposite()
+	}
+	if field == 33 {
+		return props.PropMixBlendMode()
+	}
+	return props.PropIsolation()
 }
 
 func UtExtraField(prop int32) int32 {
+	if prop == props.PropMixBlendMode() {
+		return 33
+	}
+	if prop == props.PropIsolation() {
+		return 34
+	}
 	if (prop >= props.PropMaskClip()) && (prop <= props.PropMaskSize()) {
 		if prop == props.PropMaskImage() {
 			return 25
@@ -2189,6 +2210,57 @@ func UtAnyMask(t []byte, rows *port.Cells) int32 {
 	for at < (n - 3) {
 		if port.CellsAt(rows, at+1) == UsMaskImage() {
 			if UtMaskActive(t, rows, port.CellsAt(rows, at)) == 1 {
+				return 1
+			}
+		}
+		at += 5
+	}
+	return 0
+}
+
+func UtBlendMode(t []byte, rows *port.Cells, el int32) int32 {
+	var at int32 = UtAt(rows, el, UsMixBlendMode())
+	if at >= 0 {
+		var from int32 = port.CellsAt(rows, at)
+		var mode int32 = blendvalue.BvMode(t, from, from+port.CellsAt(rows, at+1))
+		if mode >= 0 {
+			return mode
+		}
+	}
+	return 0
+}
+
+func UtIsolation(t []byte, rows *port.Cells, el int32) int32 {
+	var at int32 = UtAt(rows, el, UsIsolation())
+	if at >= 0 {
+		var from int32 = port.CellsAt(rows, at)
+		if blendvalue.BvIsolation(t, from, from+port.CellsAt(rows, at+1)) == 1 {
+			return 1
+		}
+	}
+	return 0
+}
+
+func UtAnyBlend(t []byte, rows *port.Cells) int32 {
+	var n int32 = port.CellsLen(rows)
+	if n < 3 {
+		return 0
+	}
+	if port.CellsAt(rows, n-1) != -1156001 {
+		return 0
+	}
+	var at int32 = port.CellsAt(rows, n-3)
+	var end int32 = n - 3
+	for at < end {
+		var slot int32 = port.CellsAt(rows, at+1)
+		var el int32 = port.CellsAt(rows, at)
+		if slot == UsMixBlendMode() {
+			if UtBlendMode(t, rows, el) > 0 {
+				return 1
+			}
+		}
+		if slot == UsIsolation() {
+			if UtIsolation(t, rows, el) == 1 {
 				return 1
 			}
 		}

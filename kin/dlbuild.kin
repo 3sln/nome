@@ -93,7 +93,7 @@
       (return (bg-none)))
     (return (cells-at colours at))))
 
-(defn ^:pub ^I32 bg-opacity [^Cells colours ^I32 box]
+(defn ^:pub ^I32 bg-group-param [^Cells colours ^I32 box]
   (comment "A box's `opacity` as an alpha, 255 where the arena says none.")
   (if (< box 0)
     (return 255))
@@ -101,6 +101,9 @@
     (if (>= at (cells-len colours))
       (return 255))
     (return (cells-at colours at))))
+
+(defn ^:pub ^I32 bg-opacity [^Cells colours ^I32 box]
+ (return (rem (bg-group-param colours box) 256)))
 
 (defn ^I32 bg-cell [^Cells colours ^I32 box ^I32 field ^I32 absent]
   (if (< box 0)
@@ -2225,10 +2228,10 @@
                     (comment "does not neither is written.")
                     (if (== phase (pa-group-begin))
                       (do (cells-push group-starts (cells-len tape))
-                          (if (or (< (bg-opacity colours box) 255) (and (< (hc-start images) 0) (< (hm-start images) 0))) (dl-put-group tape (bg-opacity colours box)))
+                          (if (or (!= (bg-group-param colours box) 255) (and (< (hc-start images) 0) (< (hm-start images) 0))) (dl-put-group tape (bg-group-param colours box)))
                           (set wrote (+ wrote 1))))
                     (if (== phase (pa-group-end))
-                      (do (if (or (< (bg-opacity colours box) 255) (and (< (hc-start images) 0) (< (hm-start images) 0))) (dl-put-ungroup tape))
+                      (do (if (or (!= (bg-group-param colours box) 255) (and (< (hc-start images) 0) (< (hm-start images) 0))) (dl-put-ungroup tape))
                           (if (> (cells-len group-starts) 0)
                             (let [^I32 first (cells-at group-starts (- (cells-len group-starts) 1))]
                               (cells-drop group-starts (- (cells-len group-starts) 1))

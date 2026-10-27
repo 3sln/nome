@@ -21,11 +21,12 @@
 ;; them, so the glyphs and alphas are read off each tape as it is made --
 ;; the same tapes, read in the same order, so the same lists.
 (ns nome.emitloop
-  (:require [nome.htmlmask :refer [hm-build]]
+  (:require [nome.blendvalue :refer [bv-pack]]
+            [nome.htmlmask :refer [hm-build]]
             [nome.maskeffect :refer [hm-start]]
             [nome.clipeffect :refer [hc-start]]
             [nome.htmlclip :refer [hc-build]]
-            [nome.usedtext :refer [ut-mask-active ut-any-mask ut-clip-active]]
+            [nome.usedtext :refer [ut-blend-mode ut-isolation ut-any-blend ut-mask-active ut-any-mask ut-clip-active]]
             [nome.shadowraster :refer [sr-expand]]
             [nome.shadowvalue :refer [sv-build sv-enabled sv-start sv-has]]
             [nome.transformpaint :refer [hp-build]]
@@ -39,11 +40,11 @@
             [nome.port :refer [cells-at cells-len cells-push cells-drop
                                cells-set blob-len blob-u8]]
             [nome.tablepaint :refer [tp-paint-inputs]]
-            [nome.paint :refer [pa-count pa-order pa-group-marks pa-steps pa-box-at pa-phase-at pa-outline]]
+            [nome.paint :refer [pa-parent pa-makes-context pa-count pa-order pa-group-marks pa-steps pa-box-at pa-phase-at pa-outline]]
             [nome.paintfill :refer [pf-paint-boxes pf-backgrounds pf-borders
                                     pf-radii pf-images pf-lattices pf-hidden]]
             [nome.footpayload :refer [fpd-after fpd-page-geo fpd-page-name fpd-body]]
-            [nome.dlbuild :refer [bs-width bg-opacity db-resolved-edges db-index db-page-ix db-owned-marker tx-stride tx-deco-colour]]
+            [nome.dlbuild :refer [bs-width bg-group-param bg-opacity db-resolved-edges db-index db-page-ix db-owned-marker tx-stride tx-deco-colour]]
             [nome.displaylist :refer [dl-op dl-next dl-fill dl-fill-colour
                                       dl-mask-push dl-group dl-group-alpha dl-glyphs
                                       dl-glyph-colour dl-glyph-font
@@ -156,10 +157,15 @@
     (pf-backgrounds boxes nodes t rows lens (new-cells) (new-cells)
                     (new-cells) (new-cells) (new-cells) (new-cells)
                     (new-cells) colours)
-    (let [^I32 nb (pa-count order)
+    (let [^I32 nb (pa-count order) ^I32 blend-active (ut-any-blend t rows)
           ^:mut ^I32 g 0]
       (while (< g nb)
-        (do (if (or (< (bg-opacity colours g) 255)
+        (do (if (and (== blend-active 1) (>= (pa-parent order g) 0))
+              (let [^I32 el (bx-at boxes g (bf-el)) ^I32 mode (ut-blend-mode t rows el)
+                    ^:mut ^I32 isolated (ut-isolation t rows el) ^I32 alpha (bg-opacity colours g)]
+                (if (== (pa-makes-context order g) 1) (set isolated 1))
+                (cells-set colours (+ (* g 8) 2) (bv-pack alpha mode isolated))))
+            (if (or (!= (bg-group-param colours g) 255)
                      (or (== (ut-clip-active t rows (bx-at boxes g (bf-el))) 1) (== (ut-mask-active t rows (bx-at boxes g (bf-el))) 1)))
               (let [^Cells marked (new-cells)]
                 (pa-group-marks order steps g marked)

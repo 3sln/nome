@@ -319,7 +319,7 @@ public static class Svgimage {
                 int nesting = 1;
                 int packed = Displaylist.DlArg(source, at, 0);
                 int alpha = packed % 256;
-                int blend = packed / 256;
+                int blend = (packed / 256) % 16;
                 while ((cursor < nome.Port.CellsLen(source)) && (nesting > 0)) {
                     int op = Displaylist.DlOp(source, cursor);
                     if (op == 7) {
@@ -353,18 +353,21 @@ public static class Svgimage {
                     nome.Port.CellsPush(@out, 43);
                     nome.Port.CellsPush(@out, 1);
                     nome.Port.CellsPush(@out, blend);
-                } else {
+                }
+                if ((blend == 0) || (alpha < 255)) {
                     nome.Port.CellsPush(@out, 18);
                     nome.Port.CellsPush(@out, 1);
                     nome.Port.CellsPush(@out, alpha);
                 }
                 Displaylist.DlPutImage(@out, group, 0, 0, canvasW, canvasH);
+                if ((blend == 0) || (alpha < 255)) {
+                    nome.Port.CellsPush(@out, 19);
+                    nome.Port.CellsPush(@out, 0);
+                }
                 if (blend > 0) {
                     nome.Port.CellsPush(@out, 44);
-                } else {
-                    nome.Port.CellsPush(@out, 19);
+                    nome.Port.CellsPush(@out, 0);
                 }
-                nome.Port.CellsPush(@out, 0);
                 at = cursor;
             }
             if ((Displaylist.DlOp(source, at) == 20) || (Displaylist.DlOp(source, at) == 33)) {

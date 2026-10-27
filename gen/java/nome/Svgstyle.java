@@ -6,9 +6,15 @@ package nome;
 
 public final class Svgstyle {
     public static int ssStride() {
-        return 54;
+        return 56;
     }
     public static int ssProp(int i) {
+        if (i == 54) {
+            return Svgdata.snMixBlendMode();
+        }
+        if (i == 55) {
+            return Svgdata.snIsolation();
+        }
         if (i == 50) {
             return Svgdata.snMaskImage();
         }
@@ -168,6 +174,9 @@ public final class Svgstyle {
         return 0;
     }
     public static int ssInherited(int p) {
+        if (p >= 54) {
+            return 0;
+        }
         if ((p >= 50) && (p <= 52)) {
             return 0;
         }
@@ -214,6 +223,16 @@ public final class Svgstyle {
                 return parent;
             }
             return ssDefault(p);
+        }
+        if ((p == 54) || (p == 55)) {
+            int mode = Blendvalue.bvMode(b, 0, nome.Port.blobLen(b));
+            if (p == 55) {
+                mode = Blendvalue.bvIsolation(b, 0, nome.Port.blobLen(b));
+            }
+            if (mode < 0) {
+                return Vectorpath.vpError();
+            }
+            return mode;
         }
         if ((p == 51) || (p == 52)) {
             if (ssWord(b, Svgdata.snAlpha()) == 1) {

@@ -780,3 +780,15 @@ proof uses the spec expectations for browser-difference cases and checks
 fractional-alpha arithmetic independently. Source hashes, cold-process Chrome
 composite trials and failed primary-asset receipts are in `data/d1182/`; the
 algorithms and limitations are in `css-html-masks.md`.
+
+## D1183: native blend and isolation groups
+
+`blended-production-cards` adds separable/non-separable HTML modes and shared
+versus isolated backdrops. Its independent Chrome156 reference includes six
+288-dpi RGB regions and retains all 67 earlier contracts and reference rows.
+Fifty-one supplementary HTML/SVG scenes record 1,020 independent floating-point
+spec colors against both screen and print through the acceptance CDP harness.
+The proof checks native four-host output, all pixels, SVG image isolation, group
+opacity, native text MCIDs, PDF/A-2 profiles and A1 refusal. Source-bound
+observations, corrected fixture trials and final receipts are in `data/d1183/`;
+algorithms and retained admission limits are in `css-blending.md`.

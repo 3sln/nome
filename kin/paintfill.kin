@@ -34,7 +34,7 @@
             [nome.mathdata :refer [md-math]]
             [nome.imagemeta :refer [im-css-magic im-bg-magic im-prefix im-open im-close im-find im-copy]]
             [nome.props :refer [prop-mask-image prop-background-image prop-border-image-source]]
-            [nome.usedtext :refer [ut-mask-active ut-any-mask us-mask-image ut-from ut-to ut-clip-active ut-word ut-colour-word ut-border-style
+            [nome.usedtext :refer [ut-blend-mode ut-isolation ut-mask-active ut-any-mask us-mask-image ut-from ut-to ut-clip-active ut-word ut-colour-word ut-border-style
                                    ut-box-code-last ut-box-code ut-at
                                    ut-rtl ut-floats ut-bg-repeat-half ut-integer
                                    us-position
@@ -749,7 +749,8 @@
                       (set z (pa-as-z z zauto bits))
                       (set zauto (pa-as-z-auto zauto bits))))))
             (if (or (and (== transforms 1) (== (ht-active boxes nodes t rows b) 1))
-                    (or (== (ut-clip-active t rows el) 1) (== (ut-mask-active t rows el) 1)))
+                    (or (or (> (ut-blend-mode t rows el) 0) (== (ut-isolation t rows el) 1))
+                        (or (== (ut-clip-active t rows el) 1) (== (ut-mask-active t rows el) 1))))
               (do (if (< (ut-word t rows el (us-position) (kwt-positioned)) 0) (do (set z 0) (set zauto 1)))
                   (set posed 1) (set z (pa-as-z z zauto (pa-tr-opacity))) (set zauto 0)))
             (cells-push out -1)

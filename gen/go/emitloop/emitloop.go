@@ -4,6 +4,7 @@
 package emitloop
 
 import (
+	"nome/blendvalue"
 	"nome/borderimage"
 	"nome/boxtree"
 	"nome/clipeffect"
@@ -170,9 +171,20 @@ func EpTaggedPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells,
 	paint.PaOrder(order, steps)
 	paintfill.PfBackgrounds(boxes, nodes, t, rows, lens, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), colours)
 	var nb int32 = paint.PaCount(order)
+	var blendActive int32 = usedtext.UtAnyBlend(t, rows)
 	var g int32 = 0
 	for g < nb {
-		if (dlbuild.BgOpacity(colours, g) < 255) || ((usedtext.UtClipActive(t, rows, boxtree.BxAt(boxes, g, boxtree.BfEl())) == 1) || (usedtext.UtMaskActive(t, rows, boxtree.BxAt(boxes, g, boxtree.BfEl())) == 1)) {
+		if (blendActive == 1) && (paint.PaParent(order, g) >= 0) {
+			var el int32 = boxtree.BxAt(boxes, g, boxtree.BfEl())
+			var mode int32 = usedtext.UtBlendMode(t, rows, el)
+			var isolated int32 = usedtext.UtIsolation(t, rows, el)
+			var alpha int32 = dlbuild.BgOpacity(colours, g)
+			if paint.PaMakesContext(order, g) == 1 {
+				isolated = 1
+			}
+			port.CellsSet(colours, (g*8)+2, blendvalue.BvPack(alpha, mode, isolated))
+		}
+		if (dlbuild.BgGroupParam(colours, g) != 255) || ((usedtext.UtClipActive(t, rows, boxtree.BxAt(boxes, g, boxtree.BfEl())) == 1) || (usedtext.UtMaskActive(t, rows, boxtree.BxAt(boxes, g, boxtree.BfEl())) == 1)) {
 			var marked *port.Cells = port.NewCells()
 			paint.PaGroupMarks(order, steps, g, marked)
 			port.CellsDrop(steps, 0)

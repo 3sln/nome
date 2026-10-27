@@ -1,7 +1,8 @@
 ;; Viewport-dependent SVG geometry produces only resolved vector commands.
 ;; Source trees/styles are immutable; source nodes and instances stay distinct.
 (ns nome.svgpaint
-  (:require [nome.vectorbounds :refer [vb-bounds]]
+  (:require [nome.blendvalue :refer [bv-pack]]
+            [nome.vectorbounds :refer [vb-bounds]]
             [nome.svgmask :refer [sm-key sm-region sm-gray-range]]
             [nome.svgpattern :refer [pn-resolve pn-key]]
             [nome.svgmarker :refer [mk-vertices mk-orient mk-ref]]
@@ -24,12 +25,43 @@
             [nome.svgpath :refer [sp-prefix sp-marker-path]]
             [nome.svggeom :refer [vg-arc]]
             [nome.vectorpath :refer [vp-move vp-line vp-close vp-cubic vp-error vp-div vp-mul vp-compose vp-transform vp-local-tolerance vp-dash-period vp-dash-phase]]
-            [nome.displaylist :refer [dl-put-group dl-put-ungroup dl-put-curve dl-put-stroke dl-put-transform dl-put-untransform dl-put-curve-clip dl-put-unclip dl-put-instance dl-put-embedded-image]]
+            [nome.displaylist :refer [dl-op dl-arg dl-next dl-put-group dl-put-ungroup dl-put-curve dl-put-stroke dl-put-transform dl-put-untransform dl-put-curve-clip dl-put-unclip dl-put-instance dl-put-embedded-image]]
             [kin.lang :refer [defn declarefn return let set while if do comment + - * quot rem < > <= >= == != and or]]))
 (defn ^:pub ^I32 sg-shape [^Cells styles ^Cells values ^Cells nodes ^Cells attrs ^Cells text ^I32 el ^I32 vw ^I32 vh ^I32 tolerance ^:mut ^Cells path]
   (return (sh-shape styles values nodes attrs text el vw vh tolerance path)))
 (declarefn sg-effects)
 (declarefn sg-alpha8)
+(defn ^:pub ^I32 sg-group-param [^Cells computed]
+ (let [^I32 alpha (sg-alpha8 (cells-at computed 26)) ^:mut ^I32 mode 0 ^:mut ^I32 isolated 0]
+  (if (> (cells-len computed) 55)
+   (do (set mode (cells-at computed 54)) (set isolated (cells-at computed 55))))
+  (if (> mode 0) (set isolated 1))
+  (return (bv-pack alpha mode isolated))))
+(defn ^I32 sg-group-needed [^Cells computed]
+ (if (< (cells-at computed 26) 65536) (return 1))
+ (if (> (sg-group-param computed) 255) (return 1)) (return 0))
+(defn ^I32 sg-blend-in [^Cells tape ^I32 from ^I32 end ^I32 depth]
+ (if (> depth 64) (return 0))
+ (let [^:mut ^I32 at from]
+  (while (< at end)
+   (let [^I32 op (dl-op tape at) ^I32 next (dl-next tape at)]
+    (if (and (== op 7) (> (dl-arg tape at 0) 255)) (return 1))
+    (if (or (== op 20) (== op 33))
+     (let [^:mut ^I32 header 3]
+      (if (== op 33) (set header 4))
+      (if (== (sg-blend-in tape (+ at 2 header) next (+ depth 1)) 1) (return 1))))
+    (if (== op 15) (if (== (sg-blend-in tape (+ at 8) next (+ depth 1)) 1) (return 1)))
+    (if (== op 30)
+     (let [^I32 record (+ at 4 (dl-arg tape at 1)) ^I32 start (+ record 11) ^I32 count (cells-at tape (+ record 10))]
+      (if (== (sg-blend-in tape start (+ start count) (+ depth 1)) 1) (return 1))))
+    (set at next)))) (return 0))
+(defn ^I32 sg-isolate-image [^:mut ^Cells tape ^I32 mode]
+ (if (== mode 1) (return 0))
+ (if (== (sg-blend-in tape 0 (cells-len tape) 0) 1)
+  (let [^Cells content (new-cells)]
+   (sa-copy tape 0 (cells-len tape) content) (cells-drop tape 0)
+   (dl-put-group tape 4351) (sa-copy content 0 (cells-len content) tape) (dl-put-ungroup tape))) (return 0))
+
 (declarefn sg-root)
 (declarefn sg-walk)
 (declarefn sg-children)
@@ -90,9 +122,9 @@
                                   (cells-at bases 0) (cells-at bases 1) paint fitted (+ depth 1) symbol-content) 0) (return 0))
                       (if (== (sg-effects faces fontdata uni wc pd referenced catalog edges variants active target-source rn ra rt rs rv target paint (cells-at bases 0) (cells-at bases 1)
                                        (vp-local-tolerance fitted 16) (+ depth 1) symbol-content symbol-effects) 0) (return 0))
-                      (if (< (cells-at paint 26) 65536) (dl-put-group child (sg-alpha8 (cells-at paint 26))))
+                      (if (== (sg-group-needed paint) 1) (dl-put-group child (sg-group-param paint)))
                       (sa-copy symbol-effects 0 (cells-len symbol-effects) child)
-                      (if (< (cells-at paint 26) 65536) (dl-put-ungroup child))
+                      (if (== (sg-group-needed paint) 1) (dl-put-ungroup child))
                       (dl-put-untransform child) (if (== (cells-at paint 12) 0) (dl-put-unclip child))
                       (dl-put-untransform child) (dl-put-untransform child)
                       (if (== (sb-paint-bounds child wl hl bounds) 0) (return 0))
@@ -411,9 +443,9 @@
           (vp-local-tolerance matrix tolerance) (+ depth 1) body effect) 0) (do (cells-drop active mark) (return 0)))
        (sg-rect rectangle (cells-at region 0) (cells-at region 1) (cells-at region 2) (cells-at region 3) 0 0 tolerance)
        (dl-put-curve-clip mask 0 rectangle) (dl-put-transform mask matrix)
-       (if (< (cells-at parent 26) 65536) (dl-put-group mask (sg-alpha8 (cells-at parent 26))))
+       (if (== (sg-group-needed parent) 1) (dl-put-group mask (sg-group-param parent)))
        (sa-copy effect 0 (cells-len effect) mask)
-       (if (< (cells-at parent 26) 65536) (dl-put-ungroup mask))
+       (if (== (sg-group-needed parent) 1) (dl-put-ungroup mask))
        (dl-put-untransform mask) (dl-put-unclip mask)
        (cells-drop active mark)
        (if (== mode 0) (let [^I32 count (cells-len mask) ^I32 linear (cells-at parent 53)]
@@ -453,9 +485,9 @@
         (sa-copy content 0 (cells-len content) effect)
         (if (== (sg-effects faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values el computed vw vh tolerance depth content effect) 0) (return 0)))
       (dl-put-transform tape local)
-      (if (< (cells-at computed 26) 65536) (dl-put-group tape (sg-alpha8 (cells-at computed 26))))
+      (if (== (sg-group-needed computed) 1) (dl-put-group tape (sg-group-param computed)))
       (sa-copy effect 0 (cells-len effect) tape)
-      (if (< (cells-at computed 26) 65536) (dl-put-ungroup tape))
+      (if (== (sg-group-needed computed) 1) (dl-put-ungroup tape))
       (dl-put-untransform tape))) (return 1))
 (defn ^I32 sg-root [^Blobs faces ^Cells fontdata ^:mut ^Cells uni ^:mut ^Cells wc ^:mut ^Cells pd ^Cells asset ^I32 width ^I32 height ^Cells catalog ^Cells edges ^Cells variants ^:mut ^Cells active
                     ^I32 source ^Cells upstream ^I32 mode ^I32 depth ^:mut ^Cells tape]
@@ -486,10 +518,11 @@
                         (cells-at bases 0) (cells-at bases 1) computed fitted depth root-content) 0)
       (do (cells-drop tape 0) (return 0)))
       (if (== (sg-effects faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values root computed (cells-at bases 0) (cells-at bases 1) 16 depth root-content root-effects) 0) (return 0))
-      (if (< (cells-at computed 26) 65536) (dl-put-group tape (sg-alpha8 (cells-at computed 26))))
+      (if (== (sg-group-needed computed) 1) (dl-put-group tape (sg-group-param computed)))
       (sa-copy root-effects 0 (cells-len root-effects) tape)
-      (if (< (cells-at computed 26) 65536) (dl-put-ungroup tape)))
-    (dl-put-untransform tape) (if (> (bytes-len transform) 0) (dl-put-untransform tape)) (if (== clipped 1) (dl-put-unclip tape))) (return 1))
+      (if (== (sg-group-needed computed) 1) (dl-put-ungroup tape)))
+    (dl-put-untransform tape) (if (> (bytes-len transform) 0) (dl-put-untransform tape)) (if (== clipped 1) (dl-put-unclip tape))
+    (sg-isolate-image tape mode)) (return 1))
 
 (defn ^:pub ^I32 sg-paint-text [^Blobs faces ^Cells fontdata ^:mut ^Cells uni ^:mut ^Cells wc ^:mut ^Cells pd ^Cells asset ^I32 width ^I32 height ^:mut ^Cells tape]
   (let [^Cells catalog (new-cells) ^Cells edges (new-cells) ^Cells variants (new-cells) ^Cells active (new-cells)

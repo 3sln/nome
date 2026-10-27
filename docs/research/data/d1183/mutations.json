@@ -1,0 +1,42 @@
+[
+  {
+    "name": "discard-html-blend-mode",
+    "path": "kin/emitloop.kin",
+    "source_sha256": "6085e89056d5f6fad9363a16f5bcd30e0150c4eeb5fb77719bf88acae71ed530",
+    "compiled_assertion_red": true,
+    "exit": 1,
+    "log": "mutant-discard-html-blend-mode.txt.gz"
+  },
+  {
+    "name": "discard-html-isolation",
+    "path": "kin/emitloop.kin",
+    "source_sha256": "6085e89056d5f6fad9363a16f5bcd30e0150c4eeb5fb77719bf88acae71ed530",
+    "compiled_assertion_red": true,
+    "exit": 1,
+    "log": "mutant-discard-html-isolation.txt.gz"
+  },
+  {
+    "name": "inherit-svg-blend-properties",
+    "path": "kin/svgstyle.kin",
+    "source_sha256": "a482776cb69eb49076d6259b5e3c478cd97b0d413a6f5a77656ac250be0c1236",
+    "compiled_assertion_red": true,
+    "exit": 1,
+    "log": "mutant-inherit-svg-blend-properties.txt.gz"
+  },
+  {
+    "name": "lose-svg-image-isolation",
+    "path": "kin/svgpaint.kin",
+    "source_sha256": "2105fffb1a7566e5be5e875c47bdca532e92905a4a3a43c5945b81a0f3d12441",
+    "compiled_assertion_red": true,
+    "exit": 1,
+    "log": "mutant-lose-svg-image-isolation.txt.gz"
+  },
+  {
+    "name": "lose-svg-blend-opacity",
+    "path": "kin/svgimage.kin",
+    "source_sha256": "50acd6782b9774d7509ac845fba8a98b6b9b246ccba13f8ffe1be1c07e9f17b5",
+    "compiled_assertion_red": true,
+    "exit": 1,
+    "log": "mutant-lose-svg-blend-opacity.txt.gz"
+  }
+]

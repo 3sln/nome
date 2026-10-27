@@ -5,6 +5,7 @@ package svgpaint
 
 import (
 	"nome/background"
+	"nome/blendvalue"
 	"nome/displaylist"
 	"nome/dom"
 	"nome/port"
@@ -28,6 +29,83 @@ import (
 
 func SgShape(styles *port.Cells, values *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, vw int32, vh int32, tolerance int32, path *port.Cells) int32 {
 	return svgshape.ShShape(styles, values, nodes, attrs, text, el, vw, vh, tolerance, path)
+}
+
+func SgGroupParam(computed *port.Cells) int32 {
+	var alpha int32 = sgAlpha8(port.CellsAt(computed, 26))
+	var mode int32 = 0
+	var isolated int32 = 0
+	if port.CellsLen(computed) > 55 {
+		mode = port.CellsAt(computed, 54)
+		isolated = port.CellsAt(computed, 55)
+	}
+	if mode > 0 {
+		isolated = 1
+	}
+	return blendvalue.BvPack(alpha, mode, isolated)
+}
+
+func sgGroupNeeded(computed *port.Cells) int32 {
+	if port.CellsAt(computed, 26) < 65536 {
+		return 1
+	}
+	if SgGroupParam(computed) > 255 {
+		return 1
+	}
+	return 0
+}
+
+func sgBlendIn(tape *port.Cells, from int32, end int32, depth int32) int32 {
+	if depth > 64 {
+		return 0
+	}
+	var at int32 = from
+	for at < end {
+		var op int32 = displaylist.DlOp(tape, at)
+		var next int32 = displaylist.DlNext(tape, at)
+		if (op == 7) && (displaylist.DlArg(tape, at, 0) > 255) {
+			return 1
+		}
+		if (op == 20) || (op == 33) {
+			var header int32 = 3
+			if op == 33 {
+				header = 4
+			}
+			if sgBlendIn(tape, at+2+header, next, depth+1) == 1 {
+				return 1
+			}
+		}
+		if op == 15 {
+			if sgBlendIn(tape, at+8, next, depth+1) == 1 {
+				return 1
+			}
+		}
+		if op == 30 {
+			var record int32 = at + 4 + displaylist.DlArg(tape, at, 1)
+			var start int32 = record + 11
+			var count int32 = port.CellsAt(tape, record+10)
+			if sgBlendIn(tape, start, start+count, depth+1) == 1 {
+				return 1
+			}
+		}
+		at = next
+	}
+	return 0
+}
+
+func sgIsolateImage(tape *port.Cells, mode int32) int32 {
+	if mode == 1 {
+		return 0
+	}
+	if sgBlendIn(tape, 0, port.CellsLen(tape), 0) == 1 {
+		var content *port.Cells = port.NewCells()
+		svgasset.SaCopy(tape, 0, port.CellsLen(tape), content)
+		port.CellsDrop(tape, 0)
+		displaylist.DlPutGroup(tape, 4351)
+		svgasset.SaCopy(content, 0, port.CellsLen(content), tape)
+		displaylist.DlPutUngroup(tape)
+	}
+	return 0
 }
 
 func sgChildren(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells, pd *port.Cells, asset *port.Cells, catalog *port.Cells, edges *port.Cells, variants *port.Cells, active *port.Cells, source int32, nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, el int32, vw int32, vh int32, parent *port.Cells, matrix *port.Cells, depth int32, tape *port.Cells) int32 {
@@ -159,11 +237,11 @@ func sgUse(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells
 				if sgEffects(faces, fontdata, uni, wc, pd, referenced, catalog, edges, variants, active, targetSource, rn, ra, rt, rs, rv, target, paint, port.CellsAt(bases, 0), port.CellsAt(bases, 1), vectorpath.VpLocalTolerance(fitted, 16), depth+1, symbolContent, symbolEffects) == 0 {
 					return 0
 				}
-				if port.CellsAt(paint, 26) < 65536 {
-					displaylist.DlPutGroup(child, sgAlpha8(port.CellsAt(paint, 26)))
+				if sgGroupNeeded(paint) == 1 {
+					displaylist.DlPutGroup(child, SgGroupParam(paint))
 				}
 				svgasset.SaCopy(symbolEffects, 0, port.CellsLen(symbolEffects), child)
-				if port.CellsAt(paint, 26) < 65536 {
+				if sgGroupNeeded(paint) == 1 {
 					displaylist.DlPutUngroup(child)
 				}
 				displaylist.DlPutUntransform(child)
@@ -878,11 +956,11 @@ func sgEffects(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.C
 				svgshape.SgRect(rectangle, port.CellsAt(region, 0), port.CellsAt(region, 1), port.CellsAt(region, 2), port.CellsAt(region, 3), 0, 0, tolerance)
 				displaylist.DlPutCurveClip(mask, 0, rectangle)
 				displaylist.DlPutTransform(mask, matrix)
-				if port.CellsAt(parent, 26) < 65536 {
-					displaylist.DlPutGroup(mask, sgAlpha8(port.CellsAt(parent, 26)))
+				if sgGroupNeeded(parent) == 1 {
+					displaylist.DlPutGroup(mask, SgGroupParam(parent))
 				}
 				svgasset.SaCopy(effect, 0, port.CellsLen(effect), mask)
-				if port.CellsAt(parent, 26) < 65536 {
+				if sgGroupNeeded(parent) == 1 {
 					displaylist.DlPutUngroup(mask)
 				}
 				displaylist.DlPutUntransform(mask)
@@ -967,11 +1045,11 @@ func sgWalk(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cell
 		return 0
 	}
 	displaylist.DlPutTransform(tape, local)
-	if port.CellsAt(computed, 26) < 65536 {
-		displaylist.DlPutGroup(tape, sgAlpha8(port.CellsAt(computed, 26)))
+	if sgGroupNeeded(computed) == 1 {
+		displaylist.DlPutGroup(tape, SgGroupParam(computed))
 	}
 	svgasset.SaCopy(effect, 0, port.CellsLen(effect), tape)
-	if port.CellsAt(computed, 26) < 65536 {
+	if sgGroupNeeded(computed) == 1 {
 		displaylist.DlPutUngroup(tape)
 	}
 	displaylist.DlPutUntransform(tape)
@@ -1048,11 +1126,11 @@ func sgRoot(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cell
 	if sgEffects(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, root, computed, port.CellsAt(bases, 0), port.CellsAt(bases, 1), 16, depth, rootContent, rootEffects) == 0 {
 		return 0
 	}
-	if port.CellsAt(computed, 26) < 65536 {
-		displaylist.DlPutGroup(tape, sgAlpha8(port.CellsAt(computed, 26)))
+	if sgGroupNeeded(computed) == 1 {
+		displaylist.DlPutGroup(tape, SgGroupParam(computed))
 	}
 	svgasset.SaCopy(rootEffects, 0, port.CellsLen(rootEffects), tape)
-	if port.CellsAt(computed, 26) < 65536 {
+	if sgGroupNeeded(computed) == 1 {
 		displaylist.DlPutUngroup(tape)
 	}
 	displaylist.DlPutUntransform(tape)
@@ -1062,6 +1140,7 @@ func sgRoot(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cell
 	if clipped == 1 {
 		displaylist.DlPutUnclip(tape)
 	}
+	sgIsolateImage(tape, mode)
 	return 1
 }
 

@@ -1,0 +1,590 @@
+[
+  {
+    "name": "normal",
+    "mode": 0,
+    "html": "<div class=backdrop></div><div class=wrap style=\"\"><div class=source style=\"mix-blend-mode:normal\"></div></div>",
+    "rgb": [
+      192,
+      96,
+      32
+    ],
+    "isolated": false
+  },
+  {
+    "name": "multiply",
+    "mode": 1,
+    "html": "<div class=backdrop></div><div class=wrap style=\"\"><div class=source style=\"mix-blend-mode:multiply\"></div></div>",
+    "rgb": [
+      48,
+      48,
+      24
+    ],
+    "isolated": true
+  },
+  {
+    "name": "screen",
+    "mode": 2,
+    "html": "<div class=backdrop></div><div class=wrap style=\"\"><div class=source style=\"mix-blend-mode:screen\"></div></div>",
+    "rgb": [
+      208,
+      176,
+      200
+    ],
+    "isolated": true
+  },
+  {
+    "name": "overlay",
+    "mode": 3,
+    "html": "<div class=backdrop></div><div class=wrap style=\"\"><div class=source style=\"mix-blend-mode:overlay\"></div></div>",
+    "rgb": [
+      96,
+      97,
+      145
+    ],
+    "isolated": true
+  },
+  {
+    "name": "darken",
+    "mode": 4,
+    "html": "<div class=backdrop></div><div class=wrap style=\"\"><div class=source style=\"mix-blend-mode:darken\"></div></div>",
+    "rgb": [
+      64,
+      96,
+      32
+    ],
+    "isolated": true
+  },
+  {
+    "name": "lighten",
+    "mode": 5,
+    "html": "<div class=backdrop></div><div class=wrap style=\"\"><div class=source style=\"mix-blend-mode:lighten\"></div></div>",
+    "rgb": [
+      192,
+      128,
+      192
+    ],
+    "isolated": true
+  },
+  {
+    "name": "color-dodge",
+    "mode": 6,
+    "html": "<div class=backdrop></div><div class=wrap style=\"\"><div class=source style=\"mix-blend-mode:color-dodge\"></div></div>",
+    "rgb": [
+      255,
+      205,
+      220
+    ],
+    "isolated": true
+  },
+  {
+    "name": "color-burn",
+    "mode": 7,
+    "html": "<div class=backdrop></div><div class=wrap style=\"\"><div class=source style=\"mix-blend-mode:color-burn\"></div></div>",
+    "rgb": [
+      1,
+      0,
+      0
+    ],
+    "isolated": true
+  },
+  {
+    "name": "hard-light",
+    "mode": 8,
+    "html": "<div class=backdrop></div><div class=wrap style=\"\"><div class=source style=\"mix-blend-mode:hard-light\"></div></div>",
+    "rgb": [
+      161,
+      96,
+      48
+    ],
+    "isolated": true
+  },
+  {
+    "name": "soft-light",
+    "mode": 9,
+    "html": "<div class=backdrop></div><div class=wrap style=\"\"><div class=source style=\"mix-blend-mode:soft-light\"></div></div>",
+    "rgb": [
+      96,
+      112,
+      156
+    ],
+    "isolated": true
+  },
+  {
+    "name": "difference",
+    "mode": 10,
+    "html": "<div class=backdrop></div><div class=wrap style=\"\"><div class=source style=\"mix-blend-mode:difference\"></div></div>",
+    "rgb": [
+      128,
+      32,
+      160
+    ],
+    "isolated": true
+  },
+  {
+    "name": "exclusion",
+    "mode": 11,
+    "html": "<div class=backdrop></div><div class=wrap style=\"\"><div class=source style=\"mix-blend-mode:exclusion\"></div></div>",
+    "rgb": [
+      160,
+      128,
+      176
+    ],
+    "isolated": true
+  },
+  {
+    "name": "hue",
+    "mode": 12,
+    "html": "<div class=backdrop></div><div class=wrap style=\"\"><div class=source style=\"mix-blend-mode:hue\"></div></div>",
+    "rgb": [
+      175,
+      98,
+      47
+    ],
+    "isolated": true
+  },
+  {
+    "name": "saturation",
+    "mode": 13,
+    "html": "<div class=backdrop></div><div class=wrap style=\"\"><div class=source style=\"mix-blend-mode:saturation\"></div></div>",
+    "rgb": [
+      51,
+      131,
+      211
+    ],
+    "isolated": true
+  },
+  {
+    "name": "color",
+    "mode": 14,
+    "html": "<div class=backdrop></div><div class=wrap style=\"\"><div class=source style=\"mix-blend-mode:color\"></div></div>",
+    "rgb": [
+      190,
+      94,
+      30
+    ],
+    "isolated": true
+  },
+  {
+    "name": "luminosity",
+    "mode": 15,
+    "html": "<div class=backdrop></div><div class=wrap style=\"\"><div class=source style=\"mix-blend-mode:luminosity\"></div></div>",
+    "rgb": [
+      66,
+      130,
+      194
+    ],
+    "isolated": true
+  },
+  {
+    "name": "backdrop auto",
+    "mode": 1,
+    "html": "<div class=backdrop></div><div class=wrap style=\"\"><div class=source style=\"mix-blend-mode:multiply\"></div></div>",
+    "rgb": [
+      48,
+      48,
+      24
+    ],
+    "isolated": false
+  },
+  {
+    "name": "backdrop explicit isolate",
+    "mode": 1,
+    "html": "<div class=backdrop></div><div class=wrap style=\"isolation:isolate\"><div class=source style=\"mix-blend-mode:multiply\"></div></div>",
+    "rgb": [
+      192,
+      96,
+      32
+    ],
+    "isolated": true
+  },
+  {
+    "name": "backdrop z-index zero",
+    "mode": 1,
+    "html": "<div class=backdrop></div><div class=wrap style=\"z-index:0\"><div class=source style=\"mix-blend-mode:multiply\"></div></div>",
+    "rgb": [
+      192,
+      96,
+      32
+    ],
+    "isolated": true
+  },
+  {
+    "name": "backdrop transform context",
+    "mode": 1,
+    "html": "<div class=backdrop></div><div class=wrap style=\"transform:translateX(0)\"><div class=source style=\"mix-blend-mode:multiply\"></div></div>",
+    "rgb": [
+      192,
+      96,
+      32
+    ],
+    "isolated": true
+  },
+  {
+    "name": "backdrop clip context",
+    "mode": 1,
+    "html": "<div class=backdrop></div><div class=wrap style=\"clip-path:inset(0)\"><div class=source style=\"mix-blend-mode:multiply\"></div></div>",
+    "rgb": [
+      192,
+      96,
+      32
+    ],
+    "isolated": true
+  },
+  {
+    "name": "backdrop mask context",
+    "mode": 1,
+    "html": "<div class=backdrop></div><div class=wrap style=\"mask-image:linear-gradient(black,black)\"><div class=source style=\"mix-blend-mode:multiply\"></div></div>",
+    "rgb": [
+      192,
+      96,
+      32
+    ],
+    "isolated": true
+  },
+  {
+    "name": "opacity isolates child blend",
+    "mode": 1,
+    "html": "<div class=backdrop></div><div class=wrap style=\"opacity:.5\"><div class=source style=\"mix-blend-mode:multiply\"></div></div>",
+    "rgb": [
+      128,
+      112,
+      112
+    ],
+    "isolated": true
+  },
+  {
+    "name": "group blend and opacity applied once",
+    "mode": 1,
+    "html": "<div class=backdrop></div><div class=wrap style=\"mix-blend-mode:multiply;opacity:.5\"><div class=source style=\"width:60px\"></div><div class=source style=\"position:absolute;left:20px;top:0;width:60px\"></div></div>",
+    "rgb": [
+      56,
+      88,
+      108
+    ],
+    "isolated": true
+  },
+  {
+    "name": "SVG normal",
+    "mode": 0,
+    "svg": true,
+    "html": "<div class=wrap><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"80\" height=\"40\" viewBox=\"0 0 80 40\" style=\"\"><rect width=\"80\" height=\"40\" fill=\"rgb(64,128,192)\"/><rect width=\"80\" height=\"40\" fill=\"rgb(192,96,32)\" style=\"mix-blend-mode:normal\"/></svg></div>",
+    "rgb": [
+      192,
+      96,
+      32
+    ],
+    "isolated": false
+  },
+  {
+    "name": "SVG multiply",
+    "mode": 1,
+    "svg": true,
+    "html": "<div class=wrap><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"80\" height=\"40\" viewBox=\"0 0 80 40\" style=\"\"><rect width=\"80\" height=\"40\" fill=\"rgb(64,128,192)\"/><rect width=\"80\" height=\"40\" fill=\"rgb(192,96,32)\" style=\"mix-blend-mode:multiply\"/></svg></div>",
+    "rgb": [
+      48,
+      48,
+      24
+    ],
+    "isolated": true
+  },
+  {
+    "name": "SVG screen",
+    "mode": 2,
+    "svg": true,
+    "html": "<div class=wrap><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"80\" height=\"40\" viewBox=\"0 0 80 40\" style=\"\"><rect width=\"80\" height=\"40\" fill=\"rgb(64,128,192)\"/><rect width=\"80\" height=\"40\" fill=\"rgb(192,96,32)\" style=\"mix-blend-mode:screen\"/></svg></div>",
+    "rgb": [
+      208,
+      176,
+      200
+    ],
+    "isolated": true
+  },
+  {
+    "name": "SVG overlay",
+    "mode": 3,
+    "svg": true,
+    "html": "<div class=wrap><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"80\" height=\"40\" viewBox=\"0 0 80 40\" style=\"\"><rect width=\"80\" height=\"40\" fill=\"rgb(64,128,192)\"/><rect width=\"80\" height=\"40\" fill=\"rgb(192,96,32)\" style=\"mix-blend-mode:overlay\"/></svg></div>",
+    "rgb": [
+      96,
+      97,
+      145
+    ],
+    "isolated": true
+  },
+  {
+    "name": "SVG darken",
+    "mode": 4,
+    "svg": true,
+    "html": "<div class=wrap><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"80\" height=\"40\" viewBox=\"0 0 80 40\" style=\"\"><rect width=\"80\" height=\"40\" fill=\"rgb(64,128,192)\"/><rect width=\"80\" height=\"40\" fill=\"rgb(192,96,32)\" style=\"mix-blend-mode:darken\"/></svg></div>",
+    "rgb": [
+      64,
+      96,
+      32
+    ],
+    "isolated": true
+  },
+  {
+    "name": "SVG lighten",
+    "mode": 5,
+    "svg": true,
+    "html": "<div class=wrap><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"80\" height=\"40\" viewBox=\"0 0 80 40\" style=\"\"><rect width=\"80\" height=\"40\" fill=\"rgb(64,128,192)\"/><rect width=\"80\" height=\"40\" fill=\"rgb(192,96,32)\" style=\"mix-blend-mode:lighten\"/></svg></div>",
+    "rgb": [
+      192,
+      128,
+      192
+    ],
+    "isolated": true
+  },
+  {
+    "name": "SVG color-dodge",
+    "mode": 6,
+    "svg": true,
+    "html": "<div class=wrap><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"80\" height=\"40\" viewBox=\"0 0 80 40\" style=\"\"><rect width=\"80\" height=\"40\" fill=\"rgb(64,128,192)\"/><rect width=\"80\" height=\"40\" fill=\"rgb(192,96,32)\" style=\"mix-blend-mode:color-dodge\"/></svg></div>",
+    "rgb": [
+      255,
+      205,
+      220
+    ],
+    "isolated": true
+  },
+  {
+    "name": "SVG color-burn",
+    "mode": 7,
+    "svg": true,
+    "html": "<div class=wrap><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"80\" height=\"40\" viewBox=\"0 0 80 40\" style=\"\"><rect width=\"80\" height=\"40\" fill=\"rgb(64,128,192)\"/><rect width=\"80\" height=\"40\" fill=\"rgb(192,96,32)\" style=\"mix-blend-mode:color-burn\"/></svg></div>",
+    "rgb": [
+      1,
+      0,
+      0
+    ],
+    "isolated": true
+  },
+  {
+    "name": "SVG hard-light",
+    "mode": 8,
+    "svg": true,
+    "html": "<div class=wrap><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"80\" height=\"40\" viewBox=\"0 0 80 40\" style=\"\"><rect width=\"80\" height=\"40\" fill=\"rgb(64,128,192)\"/><rect width=\"80\" height=\"40\" fill=\"rgb(192,96,32)\" style=\"mix-blend-mode:hard-light\"/></svg></div>",
+    "rgb": [
+      161,
+      96,
+      48
+    ],
+    "isolated": true
+  },
+  {
+    "name": "SVG soft-light",
+    "mode": 9,
+    "svg": true,
+    "html": "<div class=wrap><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"80\" height=\"40\" viewBox=\"0 0 80 40\" style=\"\"><rect width=\"80\" height=\"40\" fill=\"rgb(64,128,192)\"/><rect width=\"80\" height=\"40\" fill=\"rgb(192,96,32)\" style=\"mix-blend-mode:soft-light\"/></svg></div>",
+    "rgb": [
+      96,
+      112,
+      156
+    ],
+    "isolated": true
+  },
+  {
+    "name": "SVG difference",
+    "mode": 10,
+    "svg": true,
+    "html": "<div class=wrap><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"80\" height=\"40\" viewBox=\"0 0 80 40\" style=\"\"><rect width=\"80\" height=\"40\" fill=\"rgb(64,128,192)\"/><rect width=\"80\" height=\"40\" fill=\"rgb(192,96,32)\" style=\"mix-blend-mode:difference\"/></svg></div>",
+    "rgb": [
+      128,
+      32,
+      160
+    ],
+    "isolated": true
+  },
+  {
+    "name": "SVG exclusion",
+    "mode": 11,
+    "svg": true,
+    "html": "<div class=wrap><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"80\" height=\"40\" viewBox=\"0 0 80 40\" style=\"\"><rect width=\"80\" height=\"40\" fill=\"rgb(64,128,192)\"/><rect width=\"80\" height=\"40\" fill=\"rgb(192,96,32)\" style=\"mix-blend-mode:exclusion\"/></svg></div>",
+    "rgb": [
+      160,
+      128,
+      176
+    ],
+    "isolated": true
+  },
+  {
+    "name": "SVG hue",
+    "mode": 12,
+    "svg": true,
+    "html": "<div class=wrap><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"80\" height=\"40\" viewBox=\"0 0 80 40\" style=\"\"><rect width=\"80\" height=\"40\" fill=\"rgb(64,128,192)\"/><rect width=\"80\" height=\"40\" fill=\"rgb(192,96,32)\" style=\"mix-blend-mode:hue\"/></svg></div>",
+    "rgb": [
+      175,
+      98,
+      47
+    ],
+    "isolated": true
+  },
+  {
+    "name": "SVG saturation",
+    "mode": 13,
+    "svg": true,
+    "html": "<div class=wrap><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"80\" height=\"40\" viewBox=\"0 0 80 40\" style=\"\"><rect width=\"80\" height=\"40\" fill=\"rgb(64,128,192)\"/><rect width=\"80\" height=\"40\" fill=\"rgb(192,96,32)\" style=\"mix-blend-mode:saturation\"/></svg></div>",
+    "rgb": [
+      51,
+      131,
+      211
+    ],
+    "isolated": true
+  },
+  {
+    "name": "SVG color",
+    "mode": 14,
+    "svg": true,
+    "html": "<div class=wrap><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"80\" height=\"40\" viewBox=\"0 0 80 40\" style=\"\"><rect width=\"80\" height=\"40\" fill=\"rgb(64,128,192)\"/><rect width=\"80\" height=\"40\" fill=\"rgb(192,96,32)\" style=\"mix-blend-mode:color\"/></svg></div>",
+    "rgb": [
+      190,
+      94,
+      30
+    ],
+    "isolated": true
+  },
+  {
+    "name": "SVG luminosity",
+    "mode": 15,
+    "svg": true,
+    "html": "<div class=wrap><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"80\" height=\"40\" viewBox=\"0 0 80 40\" style=\"\"><rect width=\"80\" height=\"40\" fill=\"rgb(64,128,192)\"/><rect width=\"80\" height=\"40\" fill=\"rgb(192,96,32)\" style=\"mix-blend-mode:luminosity\"/></svg></div>",
+    "rgb": [
+      66,
+      130,
+      194
+    ],
+    "isolated": true
+  },
+  {
+    "name": "SVG inline backdrop",
+    "mode": 1,
+    "svg": true,
+    "html": "<div class=backdrop></div><div class=wrap><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"80\" height=\"40\" viewBox=\"0 0 80 40\" style=\"\"><rect width=\"80\" height=\"40\" fill=\"rgb(192,96,32)\" style=\"mix-blend-mode:multiply\"/></svg></div>",
+    "rgb": [
+      48,
+      48,
+      24
+    ],
+    "isolated": true
+  },
+  {
+    "name": "SVG g two dimensional transform",
+    "mode": 1,
+    "svg": true,
+    "html": "<div class=backdrop></div><div class=wrap><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"80\" height=\"40\" viewBox=\"0 0 80 40\" style=\"\"><g transform=\"translate(0)\"><rect width=\"80\" height=\"40\" fill=\"rgb(192,96,32)\" style=\"mix-blend-mode:multiply\"/></g></svg></div>",
+    "rgb": [
+      48,
+      48,
+      24
+    ],
+    "isolated": true
+  },
+  {
+    "name": "SVG root two dimensional transform",
+    "mode": 1,
+    "svg": true,
+    "html": "<div class=backdrop></div><div class=wrap><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"80\" height=\"40\" viewBox=\"0 0 80 40\" style=\"transform:translateX(0)\"><rect width=\"80\" height=\"40\" fill=\"rgb(192,96,32)\" style=\"mix-blend-mode:multiply\"/></svg></div>",
+    "rgb": [
+      192,
+      96,
+      32
+    ],
+    "isolated": true
+  },
+  {
+    "name": "SVG isolated g",
+    "mode": 1,
+    "svg": true,
+    "html": "<div class=backdrop></div><div class=wrap><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"80\" height=\"40\" viewBox=\"0 0 80 40\" style=\"\"><g style=\"isolation:isolate\"><rect width=\"80\" height=\"40\" fill=\"rgb(192,96,32)\" style=\"mix-blend-mode:multiply\"/></g></svg></div>",
+    "rgb": [
+      192,
+      96,
+      32
+    ],
+    "isolated": true
+  },
+  {
+    "name": "SVG isolated root",
+    "mode": 1,
+    "svg": true,
+    "html": "<div class=backdrop></div><div class=wrap><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"80\" height=\"40\" viewBox=\"0 0 80 40\" style=\"isolation:isolate\"><rect width=\"80\" height=\"40\" fill=\"rgb(192,96,32)\" style=\"mix-blend-mode:multiply\"/></svg></div>",
+    "rgb": [
+      192,
+      96,
+      32
+    ],
+    "isolated": true
+  },
+  {
+    "name": "SVG opacity isolates g",
+    "mode": 1,
+    "svg": true,
+    "html": "<div class=backdrop></div><div class=wrap><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"80\" height=\"40\" viewBox=\"0 0 80 40\" style=\"\"><g opacity=\".5\"><rect width=\"80\" height=\"40\" fill=\"rgb(192,96,32)\" style=\"mix-blend-mode:multiply\"/></g></svg></div>",
+    "rgb": [
+      128,
+      112,
+      112
+    ],
+    "isolated": true
+  },
+  {
+    "name": "SVG root blend applied once",
+    "mode": 1,
+    "svg": true,
+    "html": "<div class=backdrop></div><div class=wrap><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"80\" height=\"40\" viewBox=\"0 0 80 40\" style=\"mix-blend-mode:multiply\"><rect width=\"80\" height=\"40\" fill=\"rgb(192,96,32)\" style=\"\"/></svg></div>",
+    "rgb": [
+      48,
+      48,
+      24
+    ],
+    "isolated": true
+  },
+  {
+    "name": "SVG use blend",
+    "mode": 1,
+    "svg": true,
+    "html": "<div class=backdrop></div><div class=wrap><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"80\" height=\"40\" viewBox=\"0 0 80 40\" style=\"\"><defs><symbol id=\"shape\" viewBox=\"0 0 80 40\"><rect width=\"80\" height=\"40\" fill=\"rgb(192,96,32)\" style=\"\"/></symbol></defs><use href=\"#shape\" width=\"80\" height=\"40\" style=\"mix-blend-mode:multiply\"/></svg></div>",
+    "rgb": [
+      48,
+      48,
+      24
+    ],
+    "isolated": true
+  },
+  {
+    "name": "SVG external transparent root",
+    "mode": 1,
+    "svg": true,
+    "html": "<div class=backdrop></div><div class=wrap><img width=80 height=40 src=\"data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2280%22%20height%3D%2240%22%20viewBox%3D%220%200%2080%2040%22%20style%3D%22%22%3E%3Crect%20width%3D%2280%22%20height%3D%2240%22%20fill%3D%22rgb%28192%2C96%2C32%29%22%20style%3D%22mix-blend-mode%3Amultiply%22%2F%3E%3C%2Fsvg%3E\"></div>",
+    "rgb": [
+      192,
+      96,
+      32
+    ],
+    "isolated": true
+  },
+  {
+    "name": "SVG external internal backdrop",
+    "mode": 1,
+    "svg": true,
+    "html": "<div class=backdrop></div><div class=wrap><img width=80 height=40 src=\"data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2280%22%20height%3D%2240%22%20viewBox%3D%220%200%2080%2040%22%20style%3D%22%22%3E%3Crect%20width%3D%2280%22%20height%3D%2240%22%20fill%3D%22rgb%2864%2C128%2C192%29%22%2F%3E%3Crect%20width%3D%2280%22%20height%3D%2240%22%20fill%3D%22rgb%28192%2C96%2C32%29%22%20style%3D%22mix-blend-mode%3Amultiply%22%2F%3E%3C%2Fsvg%3E\"></div>",
+    "rgb": [
+      48,
+      48,
+      24
+    ],
+    "isolated": true
+  },
+  {
+    "name": "SVG blend and opacity applied once",
+    "mode": 1,
+    "svg": true,
+    "html": "<div class=wrap><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"80\" height=\"40\" viewBox=\"0 0 80 40\" style=\"\"><rect width=\"80\" height=\"40\" fill=\"rgb(64,128,192)\"/><g style=\"mix-blend-mode:multiply;opacity:.5\"><rect width=\"60\" height=\"40\" fill=\"rgb(192,96,32)\"/><rect x=\"20\" width=\"60\" height=\"40\" fill=\"rgb(192,96,32)\"/></g></svg></div>",
+    "rgb": [
+      56,
+      88,
+      108
+    ],
+    "isolated": true
+  }
+]

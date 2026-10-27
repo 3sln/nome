@@ -134,9 +134,20 @@ public final class Emitloop {
         Paint.paOrder(order, steps);
         Paintfill.pfBackgrounds(boxes, nodes, t, rows, lens, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), colours);
         int nb = Paint.paCount(order);
+        int blendActive = Usedtext.utAnyBlend(t, rows);
         int g = 0;
         while (g < nb) {
-            if ((Dlbuild.bgOpacity(colours, g) < 255) || ((Usedtext.utClipActive(t, rows, Boxtree.bxAt(boxes, g, Boxtree.bfEl())) == 1) || (Usedtext.utMaskActive(t, rows, Boxtree.bxAt(boxes, g, Boxtree.bfEl())) == 1))) {
+            if ((blendActive == 1) && (Paint.paParent(order, g) >= 0)) {
+                int el = Boxtree.bxAt(boxes, g, Boxtree.bfEl());
+                int mode = Usedtext.utBlendMode(t, rows, el);
+                int isolated = Usedtext.utIsolation(t, rows, el);
+                int alpha = Dlbuild.bgOpacity(colours, g);
+                if (Paint.paMakesContext(order, g) == 1) {
+                    isolated = 1;
+                }
+                nome.Port.cellsSet(colours, (g * 8) + 2, Blendvalue.bvPack(alpha, mode, isolated));
+            }
+            if ((Dlbuild.bgGroupParam(colours, g) != 255) || ((Usedtext.utClipActive(t, rows, Boxtree.bxAt(boxes, g, Boxtree.bfEl())) == 1) || (Usedtext.utMaskActive(t, rows, Boxtree.bxAt(boxes, g, Boxtree.bfEl())) == 1))) {
                 nome.Port.Cells marked = nome.Port.newCells();
                 Paint.paGroupMarks(order, steps, g, marked);
                 nome.Port.cellsDrop(steps, 0);

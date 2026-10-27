@@ -22,7 +22,7 @@ public final class Dlbuild {
         }
         return nome.Port.cellsAt(colours, at);
     }
-    public static int bgOpacity(nome.Port.Cells colours, int box) {
+    public static int bgGroupParam(nome.Port.Cells colours, int box) {
         // A box's `opacity` as an alpha, 255 where the arena says none.
         if (box < 0) {
             return 255;
@@ -32,6 +32,9 @@ public final class Dlbuild {
             return 255;
         }
         return nome.Port.cellsAt(colours, at);
+    }
+    public static int bgOpacity(nome.Port.Cells colours, int box) {
+        return bgGroupParam(colours, box) % 256;
     }
     public static int bgCell(nome.Port.Cells colours, int box, int field, int absent) {
         if (box < 0) {
@@ -2628,13 +2631,13 @@ public final class Dlbuild {
                     // does not neither is written.
                     if (phase == Paint.paGroupBegin()) {
                         nome.Port.cellsPush(groupStarts, nome.Port.cellsLen(tape));
-                        if ((bgOpacity(colours, box) < 255) || ((Clipeffect.hcStart(images) < 0) && (Maskeffect.hmStart(images) < 0))) {
-                            Displaylist.dlPutGroup(tape, bgOpacity(colours, box));
+                        if ((bgGroupParam(colours, box) != 255) || ((Clipeffect.hcStart(images) < 0) && (Maskeffect.hmStart(images) < 0))) {
+                            Displaylist.dlPutGroup(tape, bgGroupParam(colours, box));
                         }
                         wrote += 1;
                     }
                     if (phase == Paint.paGroupEnd()) {
-                        if ((bgOpacity(colours, box) < 255) || ((Clipeffect.hcStart(images) < 0) && (Maskeffect.hmStart(images) < 0))) {
+                        if ((bgGroupParam(colours, box) != 255) || ((Clipeffect.hcStart(images) < 0) && (Maskeffect.hmStart(images) < 0))) {
                             Displaylist.dlPutUngroup(tape);
                         }
                         if (nome.Port.cellsLen(groupStarts) > 0) {

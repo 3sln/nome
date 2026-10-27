@@ -341,7 +341,7 @@ func siExpand(source *port.Cells, canvasW int32, canvasH int32, depth int32, pre
 			var nesting int32 = 1
 			var packed int32 = displaylist.DlArg(source, at, 0)
 			var alpha int32 = packed % 256
-			var blend int32 = packed / 256
+			var blend int32 = (packed / 256) % 16
 			for (cursor < port.CellsLen(source)) && (nesting > 0) {
 				var op int32 = displaylist.DlOp(source, cursor)
 				if op == 7 {
@@ -375,18 +375,21 @@ func siExpand(source *port.Cells, canvasW int32, canvasH int32, depth int32, pre
 				port.CellsPush(out, 43)
 				port.CellsPush(out, 1)
 				port.CellsPush(out, blend)
-			} else {
+			}
+			if (blend == 0) || (alpha < 255) {
 				port.CellsPush(out, 18)
 				port.CellsPush(out, 1)
 				port.CellsPush(out, alpha)
 			}
 			displaylist.DlPutImage(out, group, 0, 0, canvasW, canvasH)
+			if (blend == 0) || (alpha < 255) {
+				port.CellsPush(out, 19)
+				port.CellsPush(out, 0)
+			}
 			if blend > 0 {
 				port.CellsPush(out, 44)
-			} else {
-				port.CellsPush(out, 19)
+				port.CellsPush(out, 0)
 			}
-			port.CellsPush(out, 0)
 			at = cursor
 		}
 		if (displaylist.DlOp(source, at) == 20) || (displaylist.DlOp(source, at) == 33) {

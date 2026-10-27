@@ -564,7 +564,7 @@ public final class Pdfgradient {
                     return 1;
                 }
             }
-            if (op == 21) {
+            if ((op == 21) || (op == 43)) {
                 return 1;
             }
             if (op == 10) {

@@ -943,10 +943,19 @@ public static class Pdfdl {
                     PdMaskStateName(@out, a);
                     PdSp(@out);
                     PdOp2(@out, 103, 115);
-                } else if (a < 255) {
-                    PdStateName(@out, a);
-                    PdSp(@out);
-                    PdOp2(@out, 103, 115);
+                } else {
+                    int alpha = Blendvalue.BvAlpha(a);
+                    int mode = Blendvalue.BvModeOf(a);
+                    if (alpha < 255) {
+                        PdStateName(@out, alpha);
+                        PdSp(@out);
+                        PdOp2(@out, 103, 115);
+                    }
+                    if (mode > 0) {
+                        Pdfblend.PbState(@out, mode);
+                        PdSp(@out);
+                        PdOp2(@out, 103, 115);
+                    }
                 }
                 PdFormName(@out, k);
                 PdSp(@out);
@@ -1866,6 +1875,40 @@ public static class Pdfdl {
         }
         return c;
     }
+    internal static int PdHasBlend(nome.Port.Cells forms) {
+        int k = 0;
+        while (k < (nome.Port.CellsLen(forms) / PdFormStride())) {
+            int value = PdFormAlpha(forms, k);
+            if (value >= 0) {
+                if (Blendvalue.BvModeOf(value) > 0) {
+                    return 1;
+                }
+            }
+            k += 1;
+        }
+        return 0;
+    }
+    internal static int PdBlendResources(nome.Port.Cells @out, nome.Port.Cells forms) {
+        nome.Port.Cells seen = nome.Port.NewCells();
+        int k = 0;
+        while (k < 16) {
+            nome.Port.CellsPush(seen, 0);
+            k += 1;
+        }
+        k = 0;
+        while (k < (nome.Port.CellsLen(forms) / PdFormStride())) {
+            int value = PdFormAlpha(forms, k);
+            if (value >= 0) {
+                int mode = Blendvalue.BvModeOf(value);
+                if ((mode > 0) && (nome.Port.CellsAt(seen, mode) == 0)) {
+                    Pdfblend.PbResource(@out, mode);
+                    nome.Port.CellsSet(seen, mode, 1);
+                }
+            }
+            k += 1;
+        }
+        return 0;
+    }
     internal static int PdResources(nome.Port.Cells @out, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells xobjects, nome.Port.Cells patterns, nome.Port.Cells pobjs, int page, nome.Port.Cells forms, int ffirst) {
         // A page's `/Resources`, §7.8.3's `a dictionary containing any
         // resources required by the page`. AN INLINE DICTIONARY AND NOT AN
@@ -1917,7 +1960,7 @@ public static class Pdfdl {
             Pdfwrite.PwDictClose(@out);
             Pdfwrite.PwSpace(@out);
         }
-        if (states > 0) {
+        if ((states > 0) || (PdHasBlend(forms) == 1)) {
             PdNExtgstate(@out);
             Pdfwrite.PwSpace(@out);
             Pdfwrite.PwDictOpen(@out);
@@ -1944,6 +1987,7 @@ public static class Pdfdl {
                 }
                 i += 1;
             }
+            PdBlendResources(@out, forms);
             Pdfwrite.PwDictClose(@out);
             Pdfwrite.PwSpace(@out);
         }
@@ -2109,7 +2153,12 @@ public static class Pdfdl {
         Pdfwrite.PwLu(@out, nome.Port.CellsAt(sizes, (page * PdSizeStride()) + 1));
         Pdfwrite.PwArrayClose(@out);
         Pdfwrite.PwSpace(@out);
-        PdNGroup(@out);
+        int value = PdFormAlpha(forms, k);
+        if ((value >= 0) && (Blendvalue.BvIsolated(value) == 1)) {
+            Pdfsvgstate.PsGroup(@out);
+        } else {
+            PdNGroup(@out);
+        }
         Pdfwrite.PwSpace(@out);
         PdResources(@out, fonts, alphas, xobjects, patterns, pobjs, page, forms, first);
         if (nome.Port.CellsLen(tags) > 0) {

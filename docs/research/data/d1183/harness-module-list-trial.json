@@ -1,0 +1,24 @@
+[
+  {
+    "gate": "harnesses",
+    "args": [
+      "bb",
+      "harnesses"
+    ],
+    "exit": 1,
+    "green": false,
+    "seconds": 34.427582333097234,
+    "log": "gate-harnesses.txt.gz"
+  },
+  {
+    "gate": "harnesses",
+    "args": [
+      "bb",
+      "harnesses"
+    ],
+    "exit": 1,
+    "green": false,
+    "seconds": 33.1031180000864,
+    "log": "gate-harnesses.txt.gz"
+  }
+]

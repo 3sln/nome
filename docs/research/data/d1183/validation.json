@@ -1,0 +1,32 @@
+{
+  "baseline_commit": "187a99e98598bacbd6cd07d2e6455527309af7fc",
+  "engine_before": 2952,
+  "engine_after": 3027,
+  "engine_added": 75,
+  "unit_before": 1339,
+  "unit_after": 1345,
+  "chrome_scenes": 51,
+  "chrome_samples": 1020,
+  "acceptance_documents": 68,
+  "preserved_prior_documents": 67,
+  "intended_prior_pdf_changes": [],
+  "hosts_changed": [],
+  "green_gate_commands": 82,
+  "mutants": 5,
+  "prior_pdf_inputs": 851,
+  "four_host_pdf_comparisons": 3404,
+  "frozen_driver_sha256": {
+    "go": "a1fb305f259bd1a21fbd93782d785b2ff3794e23aaa115579d34561a45b744be",
+    "rust": "a582952544dd98e1f907d3f3a0b4a5ee9d49cc707c1f05c35b2c1d5587a98d77",
+    "java": "b42985403e47293990ddc1e11e1590642ac3e27ada814f7c8df063ca54b5dbe5",
+    "csharp": "70e69b6a322073ed5b0fa536a97ebcbfddf3d90fc5851e0be09c16d94dca131a"
+  },
+  "current_driver_sha256": {
+    "go": "51a8e8dc5655cb642cbce34ec1bcf9afc8005f2cc80aaede516d7e0c1f3968f9",
+    "rust": "5a20efd97f5e766e66c8860c9a97bc1b9f92ff41ae94164521ed284016c9eb39",
+    "java": "ba0084971ec76a150306e46b501b23072c3db681bee7002b3b5ea5ad2c99cebe",
+    "csharp": "b28a36a380adf21bb7a73466f284df027302dcb5fe2f3a96ff9b48101f99dc6f"
+  },
+  "frozen_new_passes": 3,
+  "frozen_new_failures": 72
+}

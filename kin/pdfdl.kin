@@ -27,7 +27,8 @@
 ;; and not with the operators. A law asserts that each of the three writes
 ;; NOTHING, so landing them fails a law rather than needing this paragraph read.
 (ns nome.pdfdl
-  (:require [nome.pdfblend :refer [pb-open]]
+  (:require [nome.blendvalue :refer [bv-alpha bv-mode-of bv-isolated]]
+            [nome.pdfblend :refer [pb-open pb-state pb-resource]]
             [nome.borderimage :refer [be-scale]]
             [nome.pdfpattern :refer [pp-paint pp-objects pp-resources]]
             [nome.pdfsvgstate :refer [ps-resources ps-open ps-close ps-group]]
@@ -1003,10 +1004,11 @@
           (pd-op1 out 113)
           (if (< a 0)
             (do (pd-mask-state-name out a) (pd-sp out) (pd-op2 out 103 115))
-          (if (< a 255)
-            (do (pd-state-name out a)
-                (pd-sp out)
-                (pd-op2 out 103 115))))
+            (let [^I32 alpha (bv-alpha a) ^I32 mode (bv-mode-of a)]
+              (if (< alpha 255)
+                (do (pd-state-name out alpha) (pd-sp out) (pd-op2 out 103 115)))
+              (if (> mode 0)
+                (do (pb-state out mode) (pd-sp out) (pd-op2 out 103 115)))))
           (pd-form-name out k)
           (pd-sp out)
           (pd-op2 out 68 111)
@@ -1659,6 +1661,25 @@
           (set k (+ k 1))))
     (return c)))
 
+;; CSS blend states are document resources, shared by pages and native Forms.
+(defn ^I32 pd-has-blend [^Cells forms]
+ (let [^:mut ^I32 k 0]
+  (while (< k (quot (cells-len forms) (pd-form-stride)))
+   (let [^I32 value (pd-form-alpha forms k)]
+    (if (>= value 0) (if (> (bv-mode-of value) 0) (return 1)))
+    (set k (+ k 1))))) (return 0))
+(defn ^I32 pd-blend-resources [^:mut ^Cells out ^Cells forms]
+ (let [^Cells seen (new-cells) ^:mut ^I32 k 0]
+  (while (< k 16) (do (cells-push seen 0) (set k (+ k 1))))
+  (set k 0)
+  (while (< k (quot (cells-len forms) (pd-form-stride)))
+   (let [^I32 value (pd-form-alpha forms k)]
+    (if (>= value 0)
+     (let [^I32 mode (bv-mode-of value)]
+      (if (and (> mode 0) (== (cells-at seen mode) 0))
+       (do (pb-resource out mode) (cells-set seen mode 1)))))
+    (set k (+ k 1))))) (return 0))
+
 (defn ^I32 pd-resources [^:mut ^Cells out ^Cells fonts ^Cells alphas
                          ^Cells xobjects ^Cells patterns ^Cells pobjs
                          ^I32 page ^Cells forms ^I32 ffirst]
@@ -1709,7 +1730,7 @@
                   (set fi (+ fi 1)))))
           (pw-dict-close out)
           (pw-space out)))
-    (if (> states 0)
+    (if (or (> states 0) (== (pd-has-blend forms) 1))
       (do (pd-n-extgstate out)
           (pw-space out)
           (pw-dict-open out)
@@ -1732,6 +1753,7 @@
                     (pw-dict-close out)
                     (pw-space out))))
                   (set i (+ i 1)))))
+          (pd-blend-resources out forms)
           (pw-dict-close out)
           (pw-space out)))
     (comment "`/XObject << /Im3 12 0 R >>` -- `xobjects` is pairs of an image")
@@ -1852,7 +1874,8 @@
       (pw-lu out (cells-at sizes (+ (* page (pd-size-stride)) 1)))
       (pw-array-close out)
       (pw-space out)
-      (pd-n-group out)
+      (let [^I32 value (pd-form-alpha forms k)]
+        (if (and (>= value 0) (== (bv-isolated value) 1)) (ps-group out) (pd-n-group out)))
       (pw-space out)
       (pd-resources out fonts alphas xobjects patterns pobjs page forms first)
       (if (> (cells-len tags) 0)

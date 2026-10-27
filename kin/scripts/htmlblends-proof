@@ -1,0 +1,46 @@
+#!/usr/bin/env python3
+"""D1183 four-host native PDF blend pixels, isolation, semantics and profiles."""
+from pathlib import Path
+import argparse,runpy,json,tempfile,hashlib,os,subprocess,re
+api=runpy.run_path(str(Path(__file__).with_name('acceptance')),run_name='htmlblends_proof_api');p=argparse.ArgumentParser();p.add_argument('--drivers',type=Path,required=True);p.add_argument('--before',type=Path,required=True);p.add_argument('--output',type=Path,required=True);a=p.parse_args();api['disk_check']();manifest=json.loads((api['CORPUS']/'manifest.json').read_text());doc=next(d for d in manifest['documents'] if d['id']=='blended-production-cards');ref=json.loads(api['REFERENCE'].read_text())['documents'][doc['id']];observed=json.loads((api['REPO']/'docs/research/data/d1183/chrome.json').read_text());cases=json.loads((api['CORPUS']/'blendinput/cases.json').read_text());assert observed['cases_sha256']==hashlib.sha256((api['CORPUS']/'blendinput/cases.json').read_bytes()).hexdigest();result={}
+assert all(hashlib.sha256((api['CORPUS']/name).read_bytes()).hexdigest()==value for name,value in observed['fixture_sha256'].items()),'Chrome fixture source changed'
+result['driver_sources']=runpy.run_path(str(Path(__file__).with_name('driver-sources')))['verify'](a.drivers)
+with tempfile.TemporaryDirectory(prefix='nome-htmlblends-proof-') as tmp:
+ w=Path(tmp);hashes={};control=w/'normal-text.html';control.write_text((api['CORPUS']/'blendinput/text.html').read_text().replace('url(../fonts/','url(https://acceptance.invalid/fonts/').replace('mix-blend-mode:multiply','mix-blend-mode:normal'))
+ for host in ['go','rust','java','csharp']:
+  api['disk_check']();pdf=w/(host+'.pdf');data=api['nome_pdf'](a.drivers,doc,pdf,host);api['run'](['qpdf','--check',pdf]);hashes[host]=hashlib.sha256(data).hexdigest();assert api['page_count'](pdf)==1 and api['pdf_words'](pdf)==ref['words'];assert b'/BM /Multiply' in data and b'/BM /Hue' in data and b'/I true' in data;assert b'/Subtype /Image' not in data,'HTML must remain native'
+ assert len(set(hashes.values()))==1;result['primary']=dict(hashes=hashes,qpdf=True)
+ for side,drivers in [('frozen',a.before),('current',a.drivers)]:
+  pdf=w/(side+'.pdf');api['nome_pdf'](drivers,doc,pdf);actual=dict(pages=api['page_count'](pdf),words=api['pdf_words'](pdf),rasters=api['raster'](pdf,w/side,manifest['raster']),regions=api['regions'](pdf,w/side,doc));comparison=api['compare'](actual,ref,manifest['raster'],0);failures,scores=api['compare_regions'](actual['regions'],ref['regions'],doc);comparison.update(region_failures=failures,regions=scores);result[side]=comparison
+  if side=='frozen':assert all(s['mae']>r['max_mae'] or s['ink_diff']>r['max_ink_diff'] for s,r in zip(scores,doc['regions'])),comparison
+  else:assert not comparison['failures'] and not failures,comparison
+ hashes={};aggregate=dict(id='blendinput/values')
+ for host in ['go','rust','java','csharp']:
+  pdf=w/('probes-'+host+'.pdf');data=api['nome_pdf'](a.drivers,aggregate,pdf,host);api['run'](['qpdf','--check',pdf]);hashes[host]=hashlib.sha256(data).hexdigest();assert api['page_count'](pdf)==len(observed['cases']),(host,'page count');assert b'/Subtype /Image' not in data,'SVG must remain native'
+ assert len(set(hashes.values()))==1,hashes
+ api['run'](['pdftoppm','-r','96',w/'probes-go.pdf',w/'probe']);pages=sorted(w.glob('probe-*.ppm'));samples=[]
+ for case,ppm in zip(observed['cases'],pages):
+  raw=ppm.read_bytes();h=re.match(rb'P6\s+(\d+)\s+(\d+)\s+255\s',raw);width,height=map(int,h.groups());pixels=raw[h.end():];points=[]
+  for sample in case['samples']:
+   x,y=sample['x']+20,sample['y']+20;rgb=list(pixels[(y*width+x)*3:(y*width+x)*3+3]);want=sample['spec_rgb'];delta=max(abs(a-b) for a,b in zip(rgb,want));points.append(dict(x=x,y=y,rgb=rgb,expected=want,delta=delta));assert delta<=(1 if case['name'] in ['color','SVG color'] else 3),(case['name'],points[-1])
+  samples.append(dict(name=case['name'],samples=points))
+ result['independent_pixels']=dict(hashes=hashes,pages=len(pages),cases=samples)
+ profiles={}
+ for label,part,level,ua,path in [('a2b',2,0,0,api['CORPUS']/(doc['id']+'.html')),('a2a-ua',2,2,1,api['CORPUS']/'blendinput/text.html'),('a2a-ua-control',2,2,1,control)]:
+  hashes={};mcids=[]
+  for host in ['go','rust','java','csharp']:
+   binary=a.drivers/('render-java' if host=='java' else 'driver-'+host);env=dict(os.environ,LC_ALL='en_US.UTF-8',NOME_SETTING_PROFILE_PART=str(part),NOME_SETTING_PROFILE_LEVEL=str(level),NOME_SETTING_PROFILE_UA=str(ua))
+   r=subprocess.run([str(binary),'--stage=render','--base=https://acceptance.invalid/','--root='+str(api['CORPUS']),str(path)],env=env,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=180);assert r.returncode==0,(label,host,r.stderr[-2000:]);cells=r.stdout.split();data=bytes(map(int,cells[1:]));assert int(cells[0])==len(data);hashes[host]=hashlib.sha256(data).hexdigest();pdf=w/(label+'-'+host+'.pdf');pdf.write_bytes(data);api['run'](['qpdf','--check',pdf]);args=['python3','kin/scripts/tagged.py','--profile'];
+   if ua:args.append('--complete')
+   api['run'](args+[pdf])
+   if ua:
+    qdf=pdf.with_suffix('.qdf');api['run'](['qpdf','--qdf','--object-streams=disable',pdf,qdf]);mcids.append(len(re.findall(rb'/MCID\s+\d+\s*>>\s*BDC',qdf.read_bytes())));assert api['pdf_words'](pdf)==['Blended','text','Native','blend','text']
+  assert len(set(hashes.values()))==1;profiles[label]=dict(hashes=hashes,mcids=mcids)
+ assert profiles['a2a-ua']['mcids']==profiles['a2a-ua-control']['mcids'] and min(profiles['a2a-ua']['mcids'])>0
+ result['profiles']=profiles;refusals={}
+ for host in ['go','rust','java','csharp']:
+  binary=a.drivers/('render-java' if host=='java' else 'driver-'+host);env=dict(os.environ,LC_ALL='en_US.UTF-8',NOME_SETTING_PROFILE_PART='1',NOME_SETTING_PROFILE_LEVEL='0')
+  r=subprocess.run([str(binary),'--stage=render','--base=https://acceptance.invalid/','--root='+str(api['CORPUS']),str(api['CORPUS']/(doc['id']+'.html'))],env=env,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=180);assert r.returncode!=0 and b'PDF/A-1 forbids transparency' in r.stdout+r.stderr,(host,r.stderr[-2000:]);refusals[host]='PDF/A-1 forbids transparency'
+ result['a1_refusals']=refusals
+ a.output.write_text(json.dumps(result,indent=2)+'\n')
+print('CSS blends native PDF proof PASS',len(observed['cases']),'CSS scenes')

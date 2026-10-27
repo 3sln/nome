@@ -27,10 +27,11 @@
 ;; empty answer, which every decoder here maps to its property's initial
 ;; value: exactly what `Value` answers for an element the cascade never saw.
 (ns nome.usedtext
-  (:require [nome.paintcolor :refer [pc-parse]]
+  (:require [nome.blendvalue :refer [bv-mode bv-isolation]]
+            [nome.paintcolor :refer [pc-parse]]
             [nome.lang :refer [I32 I64 Blob Cells i64 new-cells]]
             [nome.port :refer [cells-at cells-len cells-drop cells-push blob-u8]]
-            [nome.props :refer [prop-mask-image prop-mask-mode prop-mask-size prop-mask-position prop-mask-repeat prop-mask-origin prop-mask-clip prop-mask-composite prop-text-align-last prop-text-justify prop-aspect-ratio prop-outline-style prop-outline-width prop-outline-color prop-outline-offset prop-text-shadow prop-box-shadow prop-transform prop-transform-origin prop-transform-box prop-text-overflow prop-font-kerning prop-font-variant-numeric prop-font-variant-ligatures prop-font-variant-caps prop-font-variant-position prop-font-feature-settings prop-font-variant-east-asian prop-font-variant-alternates prop-word-break prop-overflow-wrap prop-line-break
+            [nome.props :refer [prop-mix-blend-mode prop-isolation prop-mask-image prop-mask-mode prop-mask-size prop-mask-position prop-mask-repeat prop-mask-origin prop-mask-clip prop-mask-composite prop-text-align-last prop-text-justify prop-aspect-ratio prop-outline-style prop-outline-width prop-outline-color prop-outline-offset prop-text-shadow prop-box-shadow prop-transform prop-transform-origin prop-transform-box prop-text-overflow prop-font-kerning prop-font-variant-numeric prop-font-variant-ligatures prop-font-variant-caps prop-font-variant-position prop-font-feature-settings prop-font-variant-east-asian prop-font-variant-alternates prop-word-break prop-overflow-wrap prop-line-break
                                 prop-border-collapse prop-border-spacing prop-table-layout prop-empty-cells
                                 prop-white-space-collapse prop-text-wrap-mode
                                 prop-text-align prop-direction prop-hyphens
@@ -344,7 +345,9 @@
 (defn ^:pub ^I32 us-mask-origin [] (return 163))
 (defn ^:pub ^I32 us-mask-clip [] (return 164))
 (defn ^:pub ^I32 us-mask-composite [] (return 165))
-(defn ^:pub ^I32 ut-extra-count [] (return 33))
+(defn ^:pub ^I32 us-mix-blend-mode [] (return 166))
+(defn ^:pub ^I32 us-isolation [] (return 167))
+(defn ^:pub ^I32 ut-extra-count [] (return 35))
 (defn ^:pub ^I32 ut-extra-prop [^I32 field]
   (if (== field 0) (return (prop-word-break)))
   (if (== field 1) (return (prop-overflow-wrap)))
@@ -378,11 +381,15 @@
   (if (== field 29) (return (prop-mask-repeat)))
   (if (== field 30) (return (prop-mask-origin)))
   (if (== field 31) (return (prop-mask-clip)))
-  (return (prop-mask-composite)))
+  (if (== field 32) (return (prop-mask-composite)))
+  (if (== field 33) (return (prop-mix-blend-mode)))
+  (return (prop-isolation)))
 
 ;; Sparse admission examines every style row. A balanced dispatch keeps
 ;; absent optional properties cheap as this extension grows.
 (defn ^:pub ^I32 ut-extra-field [^I32 prop]
+  (if (== prop (prop-mix-blend-mode)) (return 33))
+  (if (== prop (prop-isolation)) (return 34))
   (if (and (>= prop (prop-mask-clip)) (<= prop (prop-mask-size)))
     (do
   (if (== prop (prop-mask-image)) (return 25))
@@ -1219,3 +1226,24 @@
     (do (if (== (cells-at rows (+ at 1)) (us-mask-image))
           (if (== (ut-mask-active t rows (cells-at rows at)) 1) (return 1)))
         (set at (+ at 5)))))) (return 0))
+
+(defn ^:pub ^I32 ut-blend-mode [^Blob t ^Cells rows ^I32 el]
+ (let [^I32 at (ut-at rows el (us-mix-blend-mode))]
+  (if (>= at 0)
+   (let [^I32 from (cells-at rows at) ^I32 mode (bv-mode t from (+ from (cells-at rows (+ at 1))))]
+    (if (>= mode 0) (return mode))))) (return 0))
+(defn ^:pub ^I32 ut-isolation [^Blob t ^Cells rows ^I32 el]
+ (let [^I32 at (ut-at rows el (us-isolation))]
+  (if (>= at 0)
+   (let [^I32 from (cells-at rows at)]
+    (if (== (bv-isolation t from (+ from (cells-at rows (+ at 1)))) 1) (return 1))))) (return 0))
+(defn ^:pub ^I32 ut-any-blend [^Blob t ^Cells rows]
+ (let [^I32 n (cells-len rows)]
+  (if (< n 3) (return 0))
+  (if (!= (cells-at rows (- n 1)) -1156001) (return 0))
+  (let [^:mut ^I32 at (cells-at rows (- n 3)) ^I32 end (- n 3)]
+   (while (< at end)
+    (let [^I32 slot (cells-at rows (+ at 1)) ^I32 el (cells-at rows at)]
+     (if (== slot (us-mix-blend-mode)) (if (> (ut-blend-mode t rows el) 0) (return 1)))
+     (if (== slot (us-isolation)) (if (== (ut-isolation t rows el) 1) (return 1)))
+     (set at (+ at 5)))))) (return 0))

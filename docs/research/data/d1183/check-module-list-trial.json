@@ -1,0 +1,13 @@
+[
+  {
+    "gate": "check",
+    "args": [
+      "bb",
+      "check"
+    ],
+    "exit": 1,
+    "green": false,
+    "seconds": 16.239205125020817,
+    "log": "gate-check.txt.gz"
+  }
+]

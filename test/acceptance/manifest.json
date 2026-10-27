@@ -2781,6 +2781,85 @@
           "max_ink_diff": 0.2
         }
       ]
+    },
+    {
+      "id": "blended-production-cards",
+      "regions": [
+        {
+          "page": 1,
+          "x": 120,
+          "y": 144,
+          "width": 144,
+          "height": 32,
+          "dpi": 288,
+          "max_mae": 0.015,
+          "max_ink_diff": 0.15
+        },
+        {
+          "page": 1,
+          "x": 120,
+          "y": 244,
+          "width": 144,
+          "height": 32,
+          "dpi": 288,
+          "max_mae": 0.015,
+          "max_ink_diff": 0.15
+        },
+        {
+          "page": 1,
+          "x": 120,
+          "y": 344,
+          "width": 144,
+          "height": 32,
+          "dpi": 288,
+          "max_mae": 0.015,
+          "max_ink_diff": 0.15
+        },
+        {
+          "page": 1,
+          "x": 120,
+          "y": 444,
+          "width": 144,
+          "height": 32,
+          "dpi": 288,
+          "max_mae": 0.015,
+          "max_ink_diff": 0.15
+        },
+        {
+          "page": 1,
+          "x": 120,
+          "y": 544,
+          "width": 144,
+          "height": 32,
+          "dpi": 288,
+          "max_mae": 0.015,
+          "max_ink_diff": 0.15
+        },
+        {
+          "page": 1,
+          "x": 60,
+          "y": 644,
+          "width": 220,
+          "height": 32,
+          "dpi": 288,
+          "max_mae": 0.015,
+          "max_ink_diff": 0.15
+        }
+      ],
+      "title": "Native compositing register",
+      "category": "report",
+      "features": [
+        "HTML and SVG blend modes",
+        "Isolated backdrop groups",
+        "Native group opacity"
+      ],
+      "required_text": [
+        "Native compositing register",
+        "Shared backdrop"
+      ],
+      "identity": true,
+      "page_footer": false,
+      "nome_pages": 1
     }
   ],
   "oracle_gaps": {

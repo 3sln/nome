@@ -22,7 +22,7 @@ public static class Dlbuild {
         }
         return nome.Port.CellsAt(colours, at);
     }
-    public static int BgOpacity(nome.Port.Cells colours, int box) {
+    public static int BgGroupParam(nome.Port.Cells colours, int box) {
         // A box's `opacity` as an alpha, 255 where the arena says none.
         if (box < 0) {
             return 255;
@@ -32,6 +32,9 @@ public static class Dlbuild {
             return 255;
         }
         return nome.Port.CellsAt(colours, at);
+    }
+    public static int BgOpacity(nome.Port.Cells colours, int box) {
+        return BgGroupParam(colours, box) % 256;
     }
     internal static int BgCell(nome.Port.Cells colours, int box, int field, int absent) {
         if (box < 0) {
@@ -2628,13 +2631,13 @@ public static class Dlbuild {
                     // does not neither is written.
                     if (phase == Paint.PaGroupBegin()) {
                         nome.Port.CellsPush(groupStarts, nome.Port.CellsLen(tape));
-                        if ((BgOpacity(colours, box) < 255) || ((Clipeffect.HcStart(images) < 0) && (Maskeffect.HmStart(images) < 0))) {
-                            Displaylist.DlPutGroup(tape, BgOpacity(colours, box));
+                        if ((BgGroupParam(colours, box) != 255) || ((Clipeffect.HcStart(images) < 0) && (Maskeffect.HmStart(images) < 0))) {
+                            Displaylist.DlPutGroup(tape, BgGroupParam(colours, box));
                         }
                         wrote += 1;
                     }
                     if (phase == Paint.PaGroupEnd()) {
-                        if ((BgOpacity(colours, box) < 255) || ((Clipeffect.HcStart(images) < 0) && (Maskeffect.HmStart(images) < 0))) {
+                        if ((BgGroupParam(colours, box) != 255) || ((Clipeffect.HcStart(images) < 0) && (Maskeffect.HmStart(images) < 0))) {
                             Displaylist.DlPutUngroup(tape);
                         }
                         if (nome.Port.CellsLen(groupStarts) > 0) {

@@ -8,6 +8,79 @@ public static class Svgpaint {
     public static int SgShape(nome.Port.Cells styles, nome.Port.Cells values, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el, int vw, int vh, int tolerance, nome.Port.Cells path) {
         return Svgshape.ShShape(styles, values, nodes, attrs, text, el, vw, vh, tolerance, path);
     }
+    public static int SgGroupParam(nome.Port.Cells computed) {
+        int alpha = SgAlpha8(nome.Port.CellsAt(computed, 26));
+        int mode = 0;
+        int isolated = 0;
+        if (nome.Port.CellsLen(computed) > 55) {
+            mode = nome.Port.CellsAt(computed, 54);
+            isolated = nome.Port.CellsAt(computed, 55);
+        }
+        if (mode > 0) {
+            isolated = 1;
+        }
+        return Blendvalue.BvPack(alpha, mode, isolated);
+    }
+    internal static int SgGroupNeeded(nome.Port.Cells computed) {
+        if (nome.Port.CellsAt(computed, 26) < 65536) {
+            return 1;
+        }
+        if (SgGroupParam(computed) > 255) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int SgBlendIn(nome.Port.Cells tape, int from, int end, int depth) {
+        if (depth > 64) {
+            return 0;
+        }
+        int at = from;
+        while (at < end) {
+            int op = Displaylist.DlOp(tape, at);
+            int next = Displaylist.DlNext(tape, at);
+            if ((op == 7) && (Displaylist.DlArg(tape, at, 0) > 255)) {
+                return 1;
+            }
+            if ((op == 20) || (op == 33)) {
+                int header = 3;
+                if (op == 33) {
+                    header = 4;
+                }
+                if (SgBlendIn(tape, at + 2 + header, next, depth + 1) == 1) {
+                    return 1;
+                }
+            }
+            if (op == 15) {
+                if (SgBlendIn(tape, at + 8, next, depth + 1) == 1) {
+                    return 1;
+                }
+            }
+            if (op == 30) {
+                int record = at + 4 + Displaylist.DlArg(tape, at, 1);
+                int start = record + 11;
+                int count = nome.Port.CellsAt(tape, record + 10);
+                if (SgBlendIn(tape, start, start + count, depth + 1) == 1) {
+                    return 1;
+                }
+            }
+            at = next;
+        }
+        return 0;
+    }
+    internal static int SgIsolateImage(nome.Port.Cells tape, int mode) {
+        if (mode == 1) {
+            return 0;
+        }
+        if (SgBlendIn(tape, 0, nome.Port.CellsLen(tape), 0) == 1) {
+            nome.Port.Cells content = nome.Port.NewCells();
+            Svgasset.SaCopy(tape, 0, nome.Port.CellsLen(tape), content);
+            nome.Port.CellsDrop(tape, 0);
+            Displaylist.DlPutGroup(tape, 4351);
+            Svgasset.SaCopy(content, 0, nome.Port.CellsLen(content), tape);
+            Displaylist.DlPutUngroup(tape);
+        }
+        return 0;
+    }
     internal static int SgChildren(byte[][] faces, nome.Port.Cells fontdata, nome.Port.Cells uni, nome.Port.Cells wc, nome.Port.Cells pd, nome.Port.Cells asset, nome.Port.Cells catalog, nome.Port.Cells edges, nome.Port.Cells variants, nome.Port.Cells active, int source, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells styles, nome.Port.Cells values, int el, int vw, int vh, nome.Port.Cells parent, nome.Port.Cells matrix, int depth, nome.Port.Cells tape) {
         int child = Dom.NodeAt(nodes, el, Dom.NfFirst());
         while (child >= 0) {
@@ -136,11 +209,11 @@ public static class Svgpaint {
                     if (SgEffects(faces, fontdata, uni, wc, pd, referenced, catalog, edges, variants, active, targetSource, rn, ra, rt, rs, rv, target, paint, nome.Port.CellsAt(bases, 0), nome.Port.CellsAt(bases, 1), Vectorpath.VpLocalTolerance(fitted, 16), depth + 1, symbolContent, symbolEffects) == 0) {
                         return 0;
                     }
-                    if (nome.Port.CellsAt(paint, 26) < 65536) {
-                        Displaylist.DlPutGroup(child, SgAlpha8(nome.Port.CellsAt(paint, 26)));
+                    if (SgGroupNeeded(paint) == 1) {
+                        Displaylist.DlPutGroup(child, SgGroupParam(paint));
                     }
                     Svgasset.SaCopy(symbolEffects, 0, nome.Port.CellsLen(symbolEffects), child);
-                    if (nome.Port.CellsAt(paint, 26) < 65536) {
+                    if (SgGroupNeeded(paint) == 1) {
                         Displaylist.DlPutUngroup(child);
                     }
                     Displaylist.DlPutUntransform(child);
@@ -841,11 +914,11 @@ public static class Svgpaint {
                     Svgshape.SgRect(rectangle, nome.Port.CellsAt(region, 0), nome.Port.CellsAt(region, 1), nome.Port.CellsAt(region, 2), nome.Port.CellsAt(region, 3), 0, 0, tolerance);
                     Displaylist.DlPutCurveClip(mask, 0, rectangle);
                     Displaylist.DlPutTransform(mask, matrix);
-                    if (nome.Port.CellsAt(parent, 26) < 65536) {
-                        Displaylist.DlPutGroup(mask, SgAlpha8(nome.Port.CellsAt(parent, 26)));
+                    if (SgGroupNeeded(parent) == 1) {
+                        Displaylist.DlPutGroup(mask, SgGroupParam(parent));
                     }
                     Svgasset.SaCopy(effect, 0, nome.Port.CellsLen(effect), mask);
-                    if (nome.Port.CellsAt(parent, 26) < 65536) {
+                    if (SgGroupNeeded(parent) == 1) {
                         Displaylist.DlPutUngroup(mask);
                     }
                     Displaylist.DlPutUntransform(mask);
@@ -929,11 +1002,11 @@ public static class Svgpaint {
             return 0;
         }
         Displaylist.DlPutTransform(tape, local);
-        if (nome.Port.CellsAt(computed, 26) < 65536) {
-            Displaylist.DlPutGroup(tape, SgAlpha8(nome.Port.CellsAt(computed, 26)));
+        if (SgGroupNeeded(computed) == 1) {
+            Displaylist.DlPutGroup(tape, SgGroupParam(computed));
         }
         Svgasset.SaCopy(effect, 0, nome.Port.CellsLen(effect), tape);
-        if (nome.Port.CellsAt(computed, 26) < 65536) {
+        if (SgGroupNeeded(computed) == 1) {
             Displaylist.DlPutUngroup(tape);
         }
         Displaylist.DlPutUntransform(tape);
@@ -1009,11 +1082,11 @@ public static class Svgpaint {
         if (SgEffects(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, root, computed, nome.Port.CellsAt(bases, 0), nome.Port.CellsAt(bases, 1), 16, depth, rootContent, rootEffects) == 0) {
             return 0;
         }
-        if (nome.Port.CellsAt(computed, 26) < 65536) {
-            Displaylist.DlPutGroup(tape, SgAlpha8(nome.Port.CellsAt(computed, 26)));
+        if (SgGroupNeeded(computed) == 1) {
+            Displaylist.DlPutGroup(tape, SgGroupParam(computed));
         }
         Svgasset.SaCopy(rootEffects, 0, nome.Port.CellsLen(rootEffects), tape);
-        if (nome.Port.CellsAt(computed, 26) < 65536) {
+        if (SgGroupNeeded(computed) == 1) {
             Displaylist.DlPutUngroup(tape);
         }
         Displaylist.DlPutUntransform(tape);
@@ -1023,6 +1096,7 @@ public static class Svgpaint {
         if (clipped == 1) {
             Displaylist.DlPutUnclip(tape);
         }
+        SgIsolateImage(tape, mode);
         return 1;
     }
     public static int SgPaintText(byte[][] faces, nome.Port.Cells fontdata, nome.Port.Cells uni, nome.Port.Cells wc, nome.Port.Cells pd, nome.Port.Cells asset, int width, int height, nome.Port.Cells tape) {

@@ -1,0 +1,302 @@
+[
+  {
+    "id": "invoice-gradient-header",
+    "hosts": 4,
+    "bytes": 92712,
+    "sha256": "1b8a4f558b3630510dbcf6deca15fa206b53d75bd3ba1de416286a31fdeee1a9",
+    "regions": 1,
+    "scores": [
+      {
+        "mae": 0.005176818504024386,
+        "ink_diff": 0.010014772996247092
+      }
+    ],
+    "chrome": "Google Chrome 156.0.8078.48",
+    "original_chrome_scores": null,
+    "spec_overrides": {}
+  },
+  {
+    "id": "report-gradient-cover",
+    "hosts": 4,
+    "bytes": 83031,
+    "sha256": "c095e8f7322358b17bda51b26a74eae007acf92cb4cb9a63d7dfb9efa93974d0",
+    "regions": 1,
+    "scores": [
+      {
+        "mae": 0.001550807570460802,
+        "ink_diff": 0.00378545789581218
+      }
+    ],
+    "chrome": "Google Chrome 156.0.8078.48",
+    "original_chrome_scores": null,
+    "spec_overrides": {}
+  },
+  {
+    "id": "label-gradient-stripes",
+    "hosts": 4,
+    "bytes": 23621,
+    "sha256": "c7ce8273d19378cd8334f54064b8f8581a534d8c9f4924d5689b2229cbb56777",
+    "regions": 1,
+    "scores": [
+      {
+        "mae": 0.005534467748611131,
+        "ink_diff": 0.04813411361419726
+      }
+    ],
+    "chrome": "Google Chrome 156.0.8078.48",
+    "original_chrome_scores": null,
+    "spec_overrides": {}
+  },
+  {
+    "id": "gradientinput/matrix",
+    "hosts": 4,
+    "bytes": 307651,
+    "sha256": "323d190d5fbe463f9dcb6dd874de323d6faf3d4fb1aa2b20ada66ba3c9cfbf63",
+    "regions": 24,
+    "scores": [
+      {
+        "mae": 0.0015596159374243524,
+        "ink_diff": 0.0023394067621315905
+      },
+      {
+        "mae": 0.0017126603727910918,
+        "ink_diff": 0.0025688040084234985
+      },
+      {
+        "mae": 6.808278867102396e-06,
+        "ink_diff": 1.4562187823098543e-05
+      },
+      {
+        "mae": 0.004571759259259259,
+        "ink_diff": 0.006857603872529245
+      },
+      {
+        "mae": 0.0028084150326797386,
+        "ink_diff": 0.007068379070743765
+      },
+      {
+        "mae": 0.0029752178649237473,
+        "ink_diff": 0.007482748583072208
+      },
+      {
+        "mae": 0.005596878025901719,
+        "ink_diff": 0.008395317038852579
+      },
+      {
+        "mae": 0.00261437908496732,
+        "ink_diff": 0.007782101167315175
+      },
+      {
+        "mae": 6.303961913983701e-08,
+        "ink_diff": 9.455932141205057e-08
+      },
+      {
+        "mae": 4.2441423585895264e-05,
+        "ink_diff": 6.366189308059522e-05
+      },
+      {
+        "mae": 8.510348583877995e-07,
+        "ink_diff": 1.276551985806633e-06
+      },
+      {
+        "mae": 0.000894563715403857,
+        "ink_diff": 0.0013418366278327865
+      },
+      {
+        "mae": 0.010342815752844348,
+        "ink_diff": 0.015514217027696776
+      },
+      {
+        "mae": 0.0035186351418139273,
+        "ink_diff": 0.005277909667405288
+      },
+      {
+        "mae": 0.006413966049382716,
+        "ink_diff": 0.009620949074074073
+      },
+      {
+        "mae": 0.0017458822520777858,
+        "ink_diff": 0.0026188009673914128
+      },
+      {
+        "mae": 0.004783525099854757,
+        "ink_diff": 0.007175230148122139
+      },
+      {
+        "mae": 0.0,
+        "ink_diff": 0.0
+      },
+      {
+        "mae": 0.0030985233599612684,
+        "ink_diff": 0.004647700659029429
+      },
+      {
+        "mae": 0.00225480109739369,
+        "ink_diff": 0.003382201006452545
+      },
+      {
+        "mae": 0.006273860495844428,
+        "ink_diff": 0.02567417193394897
+      },
+      {
+        "mae": 0.0011829542130638263,
+        "ink_diff": 0.007071844212720425
+      },
+      {
+        "mae": 0.001736111111111111,
+        "ink_diff": 0.0026040868845929963
+      },
+      {
+        "mae": 0.0,
+        "ink_diff": 0.0
+      }
+    ],
+    "chrome": "Google Chrome 156.0.8078.48",
+    "original_chrome_scores": [
+      {
+        "mae": 0.0015596159374243524,
+        "ink_diff": 0.0023394067621315905
+      },
+      {
+        "mae": 0.0017126603727910918,
+        "ink_diff": 0.0025688040084234985
+      },
+      {
+        "mae": 6.808278867102396e-06,
+        "ink_diff": 1.4562187823098543e-05
+      },
+      {
+        "mae": 0.004571759259259259,
+        "ink_diff": 0.006857603872529245
+      },
+      {
+        "mae": 0.0028084150326797386,
+        "ink_diff": 0.007068379070743765
+      },
+      {
+        "mae": 0.0029752178649237473,
+        "ink_diff": 0.007482748583072208
+      },
+      {
+        "mae": 0.005596878025901719,
+        "ink_diff": 0.008395317038852579
+      },
+      {
+        "mae": 0.5006535947712418,
+        "ink_diff": 0.7509803921568627
+      },
+      {
+        "mae": 6.303961913983701e-08,
+        "ink_diff": 9.455932141205057e-08
+      },
+      {
+        "mae": 4.2441423585895264e-05,
+        "ink_diff": 6.366189308059522e-05
+      },
+      {
+        "mae": 8.510348583877995e-07,
+        "ink_diff": 1.276551985806633e-06
+      },
+      {
+        "mae": 0.000894563715403857,
+        "ink_diff": 0.0013418366278327865
+      },
+      {
+        "mae": 0.010342815752844348,
+        "ink_diff": 0.015514217027696776
+      },
+      {
+        "mae": 0.0035186351418139273,
+        "ink_diff": 0.005277909667405288
+      },
+      {
+        "mae": 0.006413966049382716,
+        "ink_diff": 0.009620949074074073
+      },
+      {
+        "mae": 0.0017458822520777858,
+        "ink_diff": 0.0026188009673914128
+      },
+      {
+        "mae": 0.004783525099854757,
+        "ink_diff": 0.007175230148122139
+      },
+      {
+        "mae": 0.3333333333333333,
+        "ink_diff": 0.5
+      },
+      {
+        "mae": 0.0030985233599612684,
+        "ink_diff": 0.004647700659029429
+      },
+      {
+        "mae": 0.00225480109739369,
+        "ink_diff": 0.003382201006452545
+      },
+      {
+        "mae": 0.006273860495844428,
+        "ink_diff": 0.02567417193394897
+      },
+      {
+        "mae": 0.0011829542130638263,
+        "ink_diff": 0.007071844212720425
+      },
+      {
+        "mae": 0.31258169934640523,
+        "ink_diff": 0.4688581844918967
+      },
+      {
+        "mae": 0.0,
+        "ink_diff": 0.0
+      }
+    ],
+    "spec_overrides": {
+      "17": {
+        "color": [
+          128,
+          0,
+          128
+        ],
+        "reason": "CSS Images 3 average of red/blue at coincident stops; Chrome156 print incorrectly emits last blue.",
+        "source": "https://www.w3.org/TR/css-images-3/#repeating-gradients"
+      },
+      "22": {
+        "center_px": 64,
+        "first_px": 10,
+        "kind": "mirrored-radial",
+        "last_px": 50,
+        "reason": "Zero-width ellipse has an infinitesimal horizontal radius and infinite vertical radius, so absolute stops form mirrored horizontal gradients; Chrome156 print emits last blue.",
+        "source": "https://www.w3.org/TR/css-images-3/#degenerate-radials"
+      },
+      "7": {
+        "color": [
+          191,
+          128,
+          191
+        ],
+        "reason": "CSS Images 3 trapezoidal average of equally spaced red/white/blue; Chrome156 print incorrectly emits last blue.",
+        "source": "https://www.w3.org/TR/css-images-3/#repeating-gradients"
+      }
+    }
+  },
+  {
+    "id": "gradientinput/contexts",
+    "hosts": 4,
+    "bytes": 14497,
+    "sha256": "4b39bfcdbd8bf4ac604d8f1b13e159c993e46cfea44fba001a77fc785fb0f86c",
+    "regions": 2,
+    "scores": [
+      {
+        "mae": 0.0,
+        "ink_diff": 0.0
+      },
+      {
+        "mae": 3.703577624465424e-05,
+        "ink_diff": 5.555319421647279e-05
+      }
+    ],
+    "chrome": "Google Chrome 156.0.8078.48",
+    "original_chrome_scores": null,
+    "spec_overrides": {}
+  }
+]

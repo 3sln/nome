@@ -2,6 +2,7 @@
 // source: nome.usedtext
 
 use crate::nome::background::*;
+use crate::nome::blendvalue::*;
 use crate::nome::border::*;
 use crate::nome::breaks::*;
 use crate::nome::casemap::*;
@@ -492,8 +493,14 @@ pub fn us_mask_clip() -> i32 {
 pub fn us_mask_composite() -> i32 {
     return 165;
 }
+pub fn us_mix_blend_mode() -> i32 {
+    return 166;
+}
+pub fn us_isolation() -> i32 {
+    return 167;
+}
 pub fn ut_extra_count() -> i32 {
-    return 33;
+    return 35;
 }
 pub fn ut_extra_prop(field: i32) -> i32 {
     if field == 0 {
@@ -592,9 +599,21 @@ pub fn ut_extra_prop(field: i32) -> i32 {
     if field == 31 {
         return prop_mask_clip();
     }
-    return prop_mask_composite();
+    if field == 32 {
+        return prop_mask_composite();
+    }
+    if field == 33 {
+        return prop_mix_blend_mode();
+    }
+    return prop_isolation();
 }
 pub fn ut_extra_field(prop: i32) -> i32 {
+    if prop == prop_mix_blend_mode() {
+        return 33;
+    }
+    if prop == prop_isolation() {
+        return 34;
+    }
     if (prop >= prop_mask_clip()) && (prop <= prop_mask_size()) {
         if prop == prop_mask_image() {
             return 25;
@@ -1977,6 +1996,54 @@ pub fn ut_any_mask(t: &[u8], rows: &mut crate::port::Cells) -> i32 {
     while at < (n - 3) {
         if crate::port::cells_at(rows, at + 1) == us_mask_image() {
             if ut_mask_active(t, rows, crate::port::cells_at(rows, at)) == 1 {
+                return 1;
+            }
+        }
+        at += 5;
+    }
+    return 0;
+}
+pub fn ut_blend_mode(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
+    let at: i32 = ut_at(rows, el, us_mix_blend_mode());
+    if at >= 0 {
+        let from: i32 = crate::port::cells_at(rows, at);
+        let mode: i32 = bv_mode(t, from, from + crate::port::cells_at(rows, at + 1));
+        if mode >= 0 {
+            return mode;
+        }
+    }
+    return 0;
+}
+pub fn ut_isolation(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
+    let at: i32 = ut_at(rows, el, us_isolation());
+    if at >= 0 {
+        let from: i32 = crate::port::cells_at(rows, at);
+        if bv_isolation(t, from, from + crate::port::cells_at(rows, at + 1)) == 1 {
+            return 1;
+        }
+    }
+    return 0;
+}
+pub fn ut_any_blend(t: &[u8], rows: &mut crate::port::Cells) -> i32 {
+    let n: i32 = crate::port::cells_len(rows);
+    if n < 3 {
+        return 0;
+    }
+    if crate::port::cells_at(rows, n - 1) != -1156001 {
+        return 0;
+    }
+    let mut at: i32 = crate::port::cells_at(rows, n - 3);
+    let end: i32 = n - 3;
+    while at < end {
+        let slot: i32 = crate::port::cells_at(rows, at + 1);
+        let el: i32 = crate::port::cells_at(rows, at);
+        if slot == us_mix_blend_mode() {
+            if ut_blend_mode(t, rows, el) > 0 {
+                return 1;
+            }
+        }
+        if slot == us_isolation() {
+            if ut_isolation(t, rows, el) == 1 {
                 return 1;
             }
         }

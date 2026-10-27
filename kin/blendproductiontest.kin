@@ -1,0 +1,76 @@
+(ns nome.blendproductiontest
+ (:require [nome.lang :refer [I32 Blob Cells]]
+           [nome.port :refer [cells-at cells-push cells-set cells-len blob-len blob-u8]]
+           [nome.test :refer [deftest assert-eq new-cells text-blob]]
+           [nome.blendvalue :refer [bv-mode bv-isolation bv-pack bv-alpha bv-mode-of bv-isolated]]
+           [nome.pdfblend :refer [pb-name]]
+           [nome.usedtext :refer [ut-blend-mode ut-isolation ut-any-blend ut-extra-field ut-extra-count ut-slot-count ut-stride us-mix-blend-mode us-isolation]]
+           [nome.props :refer [prop-mix-blend-mode prop-isolation]]
+           [nome.svgstyle :refer [ss-stride ss-compute]]
+           [nome.svgpaint :refer [sg-group-param]]
+           [kin.lang :refer [defn return let set while if do + * < ==]]))
+(deftest test-css-blend-names-trim-fold-and-unescape-independent-properties
+ (let [^Blob mixed (text-blob "  MuLtIpLy  ") ^Blob escaped (text-blob "\\6d ultiply")
+       ^Blob invalid (text-blob "multiply screen") ^Blob isolate (text-blob "isolate") ^Blob automatic (text-blob "auto")]
+  (assert-eq (bv-mode mixed 0 (blob-len mixed)) 1 "computed keyword is ASCII insensitive")
+  (assert-eq (bv-mode escaped 0 (blob-len escaped)) 1 "CSS name escape has the same mode")
+  (assert-eq (bv-mode invalid 0 (blob-len invalid)) -1 "whole keyword required")
+  (assert-eq (bv-mode isolate 0 (blob-len isolate)) -1 "isolation is not a blend mode")
+  (assert-eq (bv-isolation isolate 0 (blob-len isolate)) 1 "explicit isolated group")
+  (assert-eq (bv-isolation automatic 0 (blob-len automatic)) 0 "auto does not force isolation")))
+(deftest test-css-blend-group-parameter-preserves-every-independent-field
+ (let [^:mut ^I32 mode 0]
+  (while (< mode 16)
+   (let [^:mut ^I32 isolated 0]
+    (while (< isolated 2)
+     (let [^:mut ^I32 index 0]
+      (while (< index 3)
+       (let [^:mut ^I32 alpha 0]
+        (if (== index 1) (set alpha 128)) (if (== index 2) (set alpha 255))
+        (let [^I32 value (bv-pack alpha mode isolated)]
+         (assert-eq (bv-alpha value) alpha "source alpha survives mode and isolation")
+         (assert-eq (bv-mode-of value) mode "all sixteen native modes survive")
+         (assert-eq (bv-isolated value) isolated "isolation is independent"))
+        (set index (+ index 1))))) (set isolated (+ isolated 1)))) (set mode (+ mode 1)))))
+(deftest test-css-blend-pdf-names-follow-the-specification-table
+ (let [^Cells names (new-cells) ^Blob expected (text-blob "/Normal/Multiply/Screen/Overlay/Darken/Lighten/ColorDodge/ColorBurn/HardLight/SoftLight/Difference/Exclusion/Hue/Saturation/Color/Luminosity") ^:mut ^I32 k 0]
+  (while (< k 16) (do (assert-eq (pb-name names k) 1 "native PDF name admitted") (set k (+ k 1))))
+  (assert-eq (cells-len names) (blob-len expected) "all names in stable order")
+  (set k 0) (while (< k (cells-len names))
+   (do (assert-eq (cells-at names k) (blob-u8 expected k) "ISO 32000 mode spelling") (set k (+ k 1))))))
+(defn ^I32 blend-sparse [^Blob value ^I32 slot ^:mut ^Cells rows]
+ (let [^I32 dense (* (ut-slot-count) (ut-stride)) ^:mut ^I32 k 0]
+  (while (< k dense) (do (cells-push rows 0) (set k (+ k 1))))
+  (cells-push rows 0) (cells-push rows slot) (cells-push rows 0) (cells-push rows (blob-len value)) (cells-push rows 0)
+  (cells-push rows dense) (cells-push rows 1) (cells-push rows -1156001)) (return 0))
+(deftest test-css-blend-sparse-admission-keeps-the-dense-interface-fixed
+ (let [^Blob mode (text-blob "multiply") ^Blob automatic (text-blob "auto") ^Cells a (new-cells) ^Cells b (new-cells)]
+  (blend-sparse mode (us-mix-blend-mode) a) (blend-sparse automatic (us-isolation) b)
+  (assert-eq (ut-slot-count) 125 "host dense table stays fixed")
+  (assert-eq (ut-extra-count) 35 "two optional fields added")
+  (assert-eq (ut-extra-field (prop-mix-blend-mode)) 33 "mode routes independently")
+  (assert-eq (ut-extra-field (prop-isolation)) 34 "isolation routes independently")
+  (assert-eq (ut-blend-mode mode a 0) 1 "production used value")
+  (assert-eq (ut-isolation mode a 0) 0 "isolation does not inherit from mode")
+  (assert-eq (ut-any-blend mode a) 1 "active document has a group consumer")
+  (assert-eq (ut-any-blend automatic b) 0 "auto retains the unchanged path")))
+(deftest test-svg-blend-and-isolation-do-not-inherit
+ (let [^Cells styles (new-cells) ^Cells parent (new-cells) ^Cells result (new-cells) ^:mut ^I32 k 0]
+  (while (< k (* (ss-stride) 6)) (do (cells-push styles 0) (set k (+ k 1))))
+  (set k 0) (while (< k (ss-stride)) (do (cells-push parent 0) (set k (+ k 1))))
+  (cells-set parent 0 -65536) (cells-set parent 26 32768) (cells-set parent 54 1) (cells-set parent 55 1)
+  (ss-compute styles (new-cells) 0 parent result (new-cells))
+  (assert-eq (cells-at result 0) -65536 "inherited color control")
+  (assert-eq (cells-at result 26) 65536 "opacity is independent")
+  (assert-eq (cells-at result 54) 0 "child blend defaults to normal")
+  (assert-eq (cells-at result 55) 0 "child isolation defaults to auto")))
+(deftest test-svg-blend-group-keeps-opacity-and-native-isolation
+ (let [^Cells computed (new-cells) ^:mut ^I32 k 0]
+  (while (< k (ss-stride)) (do (cells-push computed 0) (set k (+ k 1))))
+  (cells-set computed 26 65536)
+  (assert-eq (sg-group-param computed) 255 "ordinary SVG does not add a group")
+  (cells-set computed 26 32768) (cells-set computed 54 6)
+  (let [^I32 value (sg-group-param computed)]
+   (assert-eq (bv-alpha value) 128 "half opacity remains half with color dodge")
+   (assert-eq (bv-mode-of value) 6 "mode is not confused with isolation")
+   (assert-eq (bv-isolated value) 1 "blending makes SVG group isolated"))))

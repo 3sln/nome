@@ -1,0 +1,29 @@
+#!/usr/bin/env python3
+"""D1183: independent Compositing1 arithmetic through the acceptance CDP harness."""
+from pathlib import Path
+import argparse,runpy,json,tempfile,re,hashlib,subprocess
+api=runpy.run_path(str(Path(__file__).with_name('acceptance')),run_name='htmlblends_chrome_api');p=argparse.ArgumentParser();p.add_argument('--output',type=Path,required=True);p.add_argument('--record-document',action='store_true');a=p.parse_args();api['disk_check']();root=api['CORPUS'];cases=json.loads((root/'blendinput/cases.json').read_text());manifest=json.loads((root/'manifest.json').read_text());doc=next(x for x in manifest['documents'] if x['id']=='blended-production-cards');result=dict(cases_sha256=hashlib.sha256((root/'blendinput/cases.json').read_bytes()).hexdigest(),observer_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),cases=[])
+result['fixture_sha256']={str(f.relative_to(root)):hashlib.sha256(f.read_bytes()).hexdigest() for f in sorted((root/'blendinput').glob('*.html'))}
+def ppm(path):
+ raw=path.read_bytes();h=re.match(rb'P6\s+(\d+)\s+(\d+)\s+255\s',raw);assert h;return int(h[1]),int(h[2]),raw[h.end():]
+with tempfile.TemporaryDirectory(prefix='nome-htmlblends-chrome-') as tmp:
+ w=Path(tmp);server=api['FixtureServer'](['blendinput/values.html','blendinput/text.html']+['blendinput/case-'+str(i).zfill(2)+'.html' for i in range(len(cases))]);chrome=api['Chrome'](w,server.origin)
+ try:
+  result['chrome']=chrome.version;script=w/'observe.mjs';s=Path('kin/scripts/acceptance-chrome.mjs').read_text().replace("document.querySelectorAll('[id]')","document.querySelectorAll('.sheet *')");s=re.sub(r'const props=\[[^;]+;',"const props=['mix-blend-mode','isolation','opacity','transform','clip-path','mask-image'];",s);s=s.replace("  const pdf=await call('Page.printToPDF'","  const shot=await call('Page.captureScreenshot',{format:'png',captureBeyondViewport:true});writeFileSync(output+'.png',Buffer.from(shot.data,'base64'));\n  const pdf=await call('Page.printToPDF'");script.write_text(s)
+  api['run'](['node',script,chrome.endpoint,server.origin+'/blendinput/values.html',w/'values.pdf',w/'math.json',w/'values.json']);result['computed']=json.loads((w/'values.json').read_text())
+  differences=[]
+  for i,c in enumerate(cases):
+   api['run'](['node',script,chrome.endpoint,server.origin+'/blendinput/case-'+str(i).zfill(2)+'.html',w/'single.pdf']);api['run'](['pdftoppm','-r','96','-singlefile',w/'single.pdf',w/'print']);api['run'](['magick',str(w/'single.pdf')+'.png','-depth','8',w/'screen.ppm']);pw,ph,printed=ppm(w/'print.ppm');sw,sh,screen=ppm(w/'screen.ppm');samples=[]
+   for y in [5,17,21,32]:
+    for x in [7,23,43,63,73]:
+     off=((y+20)*pw+x+20)*3;soff=((y+20)*sw+x+20)*3;rgb=list(printed[off:off+3]);srgb=list(screen[soff:soff+3]);want=c['rgb'];sample=dict(x=x,y=y,rgb=rgb,screen_rgb=srgb,spec_rgb=want);samples.append(sample)
+     if max(abs(a-b) for a,b in zip(rgb,want))>3 or max(abs(a-b) for a,b in zip(srgb,want))>3:differences.append(dict(name=c['name'],sample=sample))
+   result['cases'].append(dict(name=c['name'],samples=samples))
+  result['differences']=differences;assert not differences,differences[:8]
+  api['run'](['node',script,chrome.endpoint,server.origin+'/blendinput/text.html',w/'text.pdf']);result['text']=dict(words=api['pdf_words'](w/'text.pdf'),pages=api['page_count'](w/'text.pdf'),source_sha256=hashlib.sha256((root/'blendinput/text.html').read_bytes()).hexdigest());assert result['text']['words']==['Blended','text','Native','blend','text']
+  chrome.render(doc,w/'document.pdf');reference=dict(pages=api['page_count'](w/'document.pdf'),words=api['pdf_words'](w/'document.pdf'),rasters=api['raster'](w/'document.pdf',w/'raster',manifest['raster']),regions=api['regions'](w/'document.pdf',w/'raster',doc));result['document']=dict(id=doc['id'],source_sha256=hashlib.sha256((root/(doc['id']+'.html')).read_bytes()).hexdigest(),pages=reference['pages'],words=reference['words']);assert reference['pages']==1
+  if a.record_document:
+   ref=json.loads(api['REFERENCE'].read_text());previous=json.loads(subprocess.check_output(['git','show','HEAD:test/acceptance/chrome-reference.json']));assert doc['id'] not in previous['documents'];ref['documents'][doc['id']]=reference;assert all(ref['documents'][k]==v for k,v in previous['documents'].items());ref['fingerprints']=api['fingerprint']();api['REFERENCE'].write_text(json.dumps(ref,sort_keys=True,separators=(',',':'))+'\n')
+  else:assert reference==json.loads(api['REFERENCE'].read_text())['documents'][doc['id']]
+ finally:chrome.close();server.close();a.output.write_text(json.dumps(result,indent=2)+'\n')
+print('CSS blend Chrome observations PASS',len(cases))

@@ -134,9 +134,20 @@ public static class Emitloop {
         Paint.PaOrder(order, steps);
         Paintfill.PfBackgrounds(boxes, nodes, t, rows, lens, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), colours);
         int nb = Paint.PaCount(order);
+        int blendActive = Usedtext.UtAnyBlend(t, rows);
         int g = 0;
         while (g < nb) {
-            if ((Dlbuild.BgOpacity(colours, g) < 255) || ((Usedtext.UtClipActive(t, rows, Boxtree.BxAt(boxes, g, Boxtree.BfEl())) == 1) || (Usedtext.UtMaskActive(t, rows, Boxtree.BxAt(boxes, g, Boxtree.BfEl())) == 1))) {
+            if ((blendActive == 1) && (Paint.PaParent(order, g) >= 0)) {
+                int el = Boxtree.BxAt(boxes, g, Boxtree.BfEl());
+                int mode = Usedtext.UtBlendMode(t, rows, el);
+                int isolated = Usedtext.UtIsolation(t, rows, el);
+                int alpha = Dlbuild.BgOpacity(colours, g);
+                if (Paint.PaMakesContext(order, g) == 1) {
+                    isolated = 1;
+                }
+                nome.Port.CellsSet(colours, (g * 8) + 2, Blendvalue.BvPack(alpha, mode, isolated));
+            }
+            if ((Dlbuild.BgGroupParam(colours, g) != 255) || ((Usedtext.UtClipActive(t, rows, Boxtree.BxAt(boxes, g, Boxtree.BfEl())) == 1) || (Usedtext.UtMaskActive(t, rows, Boxtree.BxAt(boxes, g, Boxtree.BfEl())) == 1))) {
                 nome.Port.Cells marked = nome.Port.NewCells();
                 Paint.PaGroupMarks(order, steps, g, marked);
                 nome.Port.CellsDrop(steps, 0);

@@ -52,7 +52,7 @@ func BgSpace(colours *port.Cells, box int32) int32 {
 	return port.CellsAt(colours, at)
 }
 
-func BgOpacity(colours *port.Cells, box int32) int32 {
+func BgGroupParam(colours *port.Cells, box int32) int32 {
 	// A box's `opacity` as an alpha, 255 where the arena says none.
 	if box < 0 {
 		return 255
@@ -62,6 +62,10 @@ func BgOpacity(colours *port.Cells, box int32) int32 {
 		return 255
 	}
 	return port.CellsAt(colours, at)
+}
+
+func BgOpacity(colours *port.Cells, box int32) int32 {
+	return BgGroupParam(colours, box) % 256
 }
 
 func bgCell(colours *port.Cells, box int32, field int32, absent int32) int32 {
@@ -2764,13 +2768,13 @@ func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frag
 				// does not neither is written.
 				if phase == paint.PaGroupBegin() {
 					port.CellsPush(groupStarts, port.CellsLen(tape))
-					if (BgOpacity(colours, box) < 255) || ((clipeffect.HcStart(images) < 0) && (maskeffect.HmStart(images) < 0)) {
-						displaylist.DlPutGroup(tape, BgOpacity(colours, box))
+					if (BgGroupParam(colours, box) != 255) || ((clipeffect.HcStart(images) < 0) && (maskeffect.HmStart(images) < 0)) {
+						displaylist.DlPutGroup(tape, BgGroupParam(colours, box))
 					}
 					wrote += 1
 				}
 				if phase == paint.PaGroupEnd() {
-					if (BgOpacity(colours, box) < 255) || ((clipeffect.HcStart(images) < 0) && (maskeffect.HmStart(images) < 0)) {
+					if (BgGroupParam(colours, box) != 255) || ((clipeffect.HcStart(images) < 0) && (maskeffect.HmStart(images) < 0)) {
 						displaylist.DlPutUngroup(tape)
 					}
 					if port.CellsLen(groupStarts) > 0 {

@@ -1898,3 +1898,11 @@ func PropMaskClip() int32 {
 func PropMaskComposite() int32 {
 	return 295
 }
+
+func PropMixBlendMode() int32 {
+	return 313
+}
+
+func PropIsolation() int32 {
+	return 257
+}

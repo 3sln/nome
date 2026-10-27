@@ -152,7 +152,7 @@
     (while (< at (cells-len source))
       (do (if (== (dl-op source at) 7)
             (let [^Cells child (new-cells) ^Cells resolved (new-cells) ^Cells bounds (new-cells)
-                  ^:mut ^I32 cursor (dl-next source at) ^:mut ^I32 nesting 1 ^I32 packed (dl-arg source at 0) ^I32 alpha (rem packed 256) ^I32 blend (quot packed 256)]
+                  ^:mut ^I32 cursor (dl-next source at) ^:mut ^I32 nesting 1 ^I32 packed (dl-arg source at 0) ^I32 alpha (rem packed 256) ^I32 blend (rem (quot packed 256) 16)]
               (while (and (< cursor (cells-len source)) (> nesting 0))
                 (let [^I32 op (dl-op source cursor)]
                   (if (== op 7) (set nesting (+ nesting 1))) (if (== op 8) (set nesting (- nesting 1)))
@@ -163,11 +163,12 @@
               (if (== (si-expand child canvas-w canvas-h (+ depth 1) prepared bgbase data rows resolved) 0) (return 0))
               (let [^I32 group (si-group resolved canvas-w canvas-h bounds data rows)]
                 (if (< group 0) (return 0))
-                (if (> blend 0)
-                 (do (cells-push out 43) (cells-push out 1) (cells-push out blend))
+                (if (> blend 0) (do (cells-push out 43) (cells-push out 1) (cells-push out blend)))
+                (if (or (== blend 0) (< alpha 255))
                  (do (cells-push out 18) (cells-push out 1) (cells-push out alpha)))
                 (dl-put-image out group 0 0 canvas-w canvas-h)
-                (if (> blend 0) (cells-push out 44) (cells-push out 19)) (cells-push out 0))
+                (if (or (== blend 0) (< alpha 255)) (do (cells-push out 19) (cells-push out 0)))
+                (if (> blend 0) (do (cells-push out 44) (cells-push out 0))))
               (set at cursor)))
           (if (or (== (dl-op source at) 20) (== (dl-op source at) 33))
             (let [^Cells mask (new-cells) ^Cells child (new-cells) ^Cells resolved-mask (new-cells) ^Cells resolved-child (new-cells) ^Cells mask-bounds (new-cells) ^Cells child-bounds (new-cells)

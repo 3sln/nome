@@ -44,7 +44,7 @@ pub fn bg_space(colours: &mut crate::port::Cells, r#box: i32) -> i32 {
     }
     return crate::port::cells_at(colours, at);
 }
-pub fn bg_opacity(colours: &mut crate::port::Cells, r#box: i32) -> i32 {
+pub fn bg_group_param(colours: &mut crate::port::Cells, r#box: i32) -> i32 {
     // A box's `opacity` as an alpha, 255 where the arena says none.
     if r#box < 0 {
         return 255;
@@ -54,6 +54,9 @@ pub fn bg_opacity(colours: &mut crate::port::Cells, r#box: i32) -> i32 {
         return 255;
     }
     return crate::port::cells_at(colours, at);
+}
+pub fn bg_opacity(colours: &mut crate::port::Cells, r#box: i32) -> i32 {
+    return bg_group_param(colours, r#box) % 256;
 }
 pub(crate) fn bg_cell(colours: &mut crate::port::Cells, r#box: i32, field: i32, absent: i32) -> i32 {
     if r#box < 0 {
@@ -2650,13 +2653,13 @@ pub(crate) fn db_page_draw(order: &mut crate::port::Cells, placed: &mut crate::p
                 // does not neither is written.
                 if phase == pa_group_begin() {
                     crate::port::cells_push(group_starts, crate::port::cells_len(tape));
-                    if (bg_opacity(colours, r#box) < 255) || ((hc_start(images) < 0) && (hm_start(images) < 0)) {
-                        dl_put_group(tape, bg_opacity(colours, r#box));
+                    if (bg_group_param(colours, r#box) != 255) || ((hc_start(images) < 0) && (hm_start(images) < 0)) {
+                        dl_put_group(tape, bg_group_param(colours, r#box));
                     }
                     wrote += 1;
                 }
                 if phase == pa_group_end() {
-                    if (bg_opacity(colours, r#box) < 255) || ((hc_start(images) < 0) && (hm_start(images) < 0)) {
+                    if (bg_group_param(colours, r#box) != 255) || ((hc_start(images) < 0) && (hm_start(images) < 0)) {
                         dl_put_ungroup(tape);
                     }
                     if crate::port::cells_len(group_starts) > 0 {

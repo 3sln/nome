@@ -11885,6 +11885,25 @@ func main() {
       }
     }
 
+    // D1183: Compositing1 3.2-3.4 and 10; independent float arithmetic
+    // and screen/print witnesses are recorded by htmlblends-chrome.
+    {
+      var cases []struct{Name,HTML string;Mode int32;SVG bool}
+      b,e:=os.ReadFile(filepath.Join(os.Args[1],"../acceptance/blendinput/cases.json"));if e!=nil{panic(e)};if e=json.Unmarshal(b,&cases);e!=nil{panic(e)}
+      names:=[]string{"Normal","Multiply","Screen","Overlay","Darken","Lighten","ColorDodge","ColorBurn","HardLight","SoftLight","Difference","Exclusion","Hue","Saturation","Color","Luminosity"}
+      blendConfig:=nomeapi.NewConfig();blendConfig.BaseURL="https://blend.test/";blendConfig.Resolver("https",func(u string) resources.Outcome{if strings.HasSuffix(u,"a.ttf"){return resources.Outcome{Kind:resources.Found,Bytes:realFont}};return resources.Outcome{Kind:resources.Absent}});eng:=nomeapi.New(blendConfig)
+      for _,r:=range cases{
+        d:=eng.Expand(`<style>@font-face{font-family:A;src:url(a.ttf)}body{margin:0;font:12px A}.sheet{position:relative;width:200px;height:120px;overflow:hidden}.backdrop,.wrap{position:absolute;left:20px;top:20px;width:80px;height:40px}.backdrop{background:rgb(64,128,192)}.source{width:80px;height:40px;background:rgb(192,96,32)}</style><section class=sheet>`+r.HTML+`</section>`);d.Resolve(eng);pr:=eng.Project(d,nomeapi.Medium{Inline:200*64,FirstRoom:120*64,NextRoom:120*64});t:=port.NewCells();pr.DisplayList(eng,d,0,t)
+        if !r.SVG {
+          var groups []int32;var walk func(int32,int32);walk=func(from,end int32){for a:=from;a<end;a=displaylist.DlNext(t,a){op:=displaylist.DlOp(t,a);if op==33||op==20{header:=int32(3);count:=displaylist.DlArg(t,a,2);if op==33{header=4;count=displaylist.DlArg(t,a,3)};walk(a+2+header+count,displaylist.DlNext(t,a))}else if op==displaylist.DlGroup(){groups=append(groups,displaylist.DlArg(t,a,0))}}};walk(0,port.CellsLen(t))
+          var want []int32;if r.Mode>0{want=[]int32{255+256*r.Mode+4096}}
+          switch r.Name{case "backdrop explicit isolate","backdrop z-index zero","backdrop transform context","backdrop clip context","backdrop mask context":want=[]int32{4351,4607};case "opacity isolates child blend":want=[]int32{4224,4607};case "group blend and opacity applied once":want=[]int32{4480}}
+          check("CSS blend: native context "+r.Name,fmt.Sprint(groups),fmt.Sprint(want))
+        }
+        pdf:=readable(eng.Emit(pr,d));found:=bytes.Contains(pdf,[]byte("/BM /"+names[r.Mode]));check("CSS blend: PDF mode "+r.Name,fmt.Sprint(found),fmt.Sprint(r.Mode>0))
+      }
+    }
+
     // D1182: Masking1 7.1-7.10. Chrome pixels independently cover source,
     // interpretation, placement/repetition, box mappings and Porter-Duff layers.
     {

@@ -1706,4 +1706,10 @@ public static class Props {
     public static int PropMaskComposite() {
         return 295;
     }
+    public static int PropMixBlendMode() {
+        return 313;
+    }
+    public static int PropIsolation() {
+        return 257;
+    }
 }

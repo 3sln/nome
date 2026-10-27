@@ -2336,4 +2336,10 @@ public final class Props {
     public static int propMaskComposite() {
         return 295;
     }
+    public static int propMixBlendMode() {
+        return 313;
+    }
+    public static int propIsolation() {
+        return 257;
+    }
 }

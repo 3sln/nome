@@ -813,7 +813,7 @@ pub fn pf_paint_boxes(boxes: &mut crate::port::Cells, kids: &mut crate::port::Ce
                 zauto = pa_as_z_auto(zauto, bits);
             }
         }
-        if ((transforms == 1) && (ht_active(boxes, nodes, t, rows, b) == 1)) || ((ut_clip_active(t, rows, el) == 1) || (ut_mask_active(t, rows, el) == 1)) {
+        if ((transforms == 1) && (ht_active(boxes, nodes, t, rows, b) == 1)) || (((ut_blend_mode(t, rows, el) > 0) || (ut_isolation(t, rows, el) == 1)) || ((ut_clip_active(t, rows, el) == 1) || (ut_mask_active(t, rows, el) == 1))) {
             if ut_word(t, rows, el, us_position(), kwt_positioned()) < 0 {
                 z = 0;
                 zauto = 1;

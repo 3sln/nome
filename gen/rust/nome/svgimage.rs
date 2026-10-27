@@ -328,7 +328,7 @@ pub(crate) fn si_expand(source: &mut crate::port::Cells, canvas_w: i32, canvas_h
             let mut nesting: i32 = 1;
             let packed: i32 = dl_arg(source, at, 0);
             let alpha: i32 = packed % 256;
-            let blend: i32 = packed / 256;
+            let blend: i32 = (packed / 256) % 16;
             while (cursor < crate::port::cells_len(source)) && (nesting > 0) {
                 let op: i32 = dl_op(source, cursor);
                 if op == 7 {
@@ -362,18 +362,21 @@ pub(crate) fn si_expand(source: &mut crate::port::Cells, canvas_w: i32, canvas_h
                 crate::port::cells_push(out, 43);
                 crate::port::cells_push(out, 1);
                 crate::port::cells_push(out, blend);
-            } else {
+            }
+            if (blend == 0) || (alpha < 255) {
                 crate::port::cells_push(out, 18);
                 crate::port::cells_push(out, 1);
                 crate::port::cells_push(out, alpha);
             }
             dl_put_image(out, group, 0, 0, canvas_w, canvas_h);
+            if (blend == 0) || (alpha < 255) {
+                crate::port::cells_push(out, 19);
+                crate::port::cells_push(out, 0);
+            }
             if blend > 0 {
                 crate::port::cells_push(out, 44);
-            } else {
-                crate::port::cells_push(out, 19);
+                crate::port::cells_push(out, 0);
             }
-            crate::port::cells_push(out, 0);
             at = cursor;
         }
         if (dl_op(source, at) == 20) || (dl_op(source, at) == 33) {

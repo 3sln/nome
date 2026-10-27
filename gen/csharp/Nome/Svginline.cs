@@ -204,6 +204,9 @@ public static class Svginline {
                 }
                 pair += 2;
             }
+            int selectedRoot = nome.Port.CellsAt(selected, 0);
+            nome.Port.CellsSet(ss, (((selectedRoot * Svgstyle.SsStride()) + 54) * 6) + 5, 0);
+            nome.Port.CellsSet(ss, (((selectedRoot * Svgstyle.SsStride()) + 55) * 6) + 5, 0);
             Svgasset.SaRestyle(@out, own, oa, ot, ss, sv);
         }
         return Svgasset.SaContextSet(@out, 1, @base, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());

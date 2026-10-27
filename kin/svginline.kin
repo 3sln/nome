@@ -104,6 +104,11 @@
                             (do (su-text style index nodes cnames ctext cdt cdx cdb source prop value)
                                 (ss-candidate ss sv target p (bytes-blob value) 20 0 0)))))) (set p (+ p 1)))))
             (set pair (+ pair 2))))
+        ;; The selected inline root's layout box owns CSS blend/isolation.
+        ;; Its SVG graphic content must not apply the same effect again.
+        (let [^I32 selected-root (cells-at selected 0)]
+          (cells-set ss (+ (* (+ (* selected-root (ss-stride)) 54) 6) 5) 0)
+          (cells-set ss (+ (* (+ (* selected-root (ss-stride)) 55) 6) 5) 0))
         (sa-restyle out own oa ot ss sv)))
     (return (sa-context-set out 1 base (new-cells) (new-cells) (new-cells)))))
 

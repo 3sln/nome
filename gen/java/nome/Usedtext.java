@@ -479,8 +479,14 @@ public final class Usedtext {
     public static int usMaskComposite() {
         return 165;
     }
+    public static int usMixBlendMode() {
+        return 166;
+    }
+    public static int usIsolation() {
+        return 167;
+    }
     public static int utExtraCount() {
-        return 33;
+        return 35;
     }
     public static int utExtraProp(int field) {
         if (field == 0) {
@@ -579,9 +585,21 @@ public final class Usedtext {
         if (field == 31) {
             return Props.propMaskClip();
         }
-        return Props.propMaskComposite();
+        if (field == 32) {
+            return Props.propMaskComposite();
+        }
+        if (field == 33) {
+            return Props.propMixBlendMode();
+        }
+        return Props.propIsolation();
     }
     public static int utExtraField(int prop) {
+        if (prop == Props.propMixBlendMode()) {
+            return 33;
+        }
+        if (prop == Props.propIsolation()) {
+            return 34;
+        }
         if ((prop >= Props.propMaskClip()) && (prop <= Props.propMaskSize())) {
             if (prop == Props.propMaskImage()) {
                 return 25;
@@ -1964,6 +1982,54 @@ public final class Usedtext {
         while (at < (n - 3)) {
             if (nome.Port.cellsAt(rows, at + 1) == usMaskImage()) {
                 if (utMaskActive(t, rows, nome.Port.cellsAt(rows, at)) == 1) {
+                    return 1;
+                }
+            }
+            at += 5;
+        }
+        return 0;
+    }
+    public static int utBlendMode(byte[] t, nome.Port.Cells rows, int el) {
+        int at = utAt(rows, el, usMixBlendMode());
+        if (at >= 0) {
+            int from = nome.Port.cellsAt(rows, at);
+            int mode = Blendvalue.bvMode(t, from, from + nome.Port.cellsAt(rows, at + 1));
+            if (mode >= 0) {
+                return mode;
+            }
+        }
+        return 0;
+    }
+    public static int utIsolation(byte[] t, nome.Port.Cells rows, int el) {
+        int at = utAt(rows, el, usIsolation());
+        if (at >= 0) {
+            int from = nome.Port.cellsAt(rows, at);
+            if (Blendvalue.bvIsolation(t, from, from + nome.Port.cellsAt(rows, at + 1)) == 1) {
+                return 1;
+            }
+        }
+        return 0;
+    }
+    public static int utAnyBlend(byte[] t, nome.Port.Cells rows) {
+        int n = nome.Port.cellsLen(rows);
+        if (n < 3) {
+            return 0;
+        }
+        if (nome.Port.cellsAt(rows, n - 1) != -1156001) {
+            return 0;
+        }
+        int at = nome.Port.cellsAt(rows, n - 3);
+        int end = n - 3;
+        while (at < end) {
+            int slot = nome.Port.cellsAt(rows, at + 1);
+            int el = nome.Port.cellsAt(rows, at);
+            if (slot == usMixBlendMode()) {
+                if (utBlendMode(t, rows, el) > 0) {
+                    return 1;
+                }
+            }
+            if (slot == usIsolation()) {
+                if (utIsolation(t, rows, el) == 1) {
                     return 1;
                 }
             }

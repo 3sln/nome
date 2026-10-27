@@ -1703,3 +1703,9 @@ pub fn prop_mask_clip() -> i32 {
 pub fn prop_mask_composite() -> i32 {
     return 295;
 }
+pub fn prop_mix_blend_mode() -> i32 {
+    return 313;
+}
+pub fn prop_isolation() -> i32 {
+    return 257;
+}

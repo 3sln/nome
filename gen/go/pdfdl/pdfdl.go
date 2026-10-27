@@ -4,6 +4,7 @@
 package pdfdl
 
 import (
+	"nome/blendvalue"
 	"nome/bookmark"
 	"nome/borderimage"
 	"nome/cff"
@@ -1029,10 +1030,19 @@ func pdGroupClose(forms *port.Cells, gbytes *port.Cells, out *port.Cells) int32 
 				pdMaskStateName(out, a)
 				pdSp(out)
 				pdOp2(out, 103, 115)
-			} else if a < 255 {
-				pdStateName(out, a)
-				pdSp(out)
-				pdOp2(out, 103, 115)
+			} else {
+				var alpha int32 = blendvalue.BvAlpha(a)
+				var mode int32 = blendvalue.BvModeOf(a)
+				if alpha < 255 {
+					pdStateName(out, alpha)
+					pdSp(out)
+					pdOp2(out, 103, 115)
+				}
+				if mode > 0 {
+					pdfblend.PbState(out, mode)
+					pdSp(out)
+					pdOp2(out, 103, 115)
+				}
 			}
 			pdFormName(out, k)
 			pdSp(out)
@@ -1990,6 +2000,42 @@ func pdPagePatterns(patterns *port.Cells, page int32) int32 {
 	return c
 }
 
+func pdHasBlend(forms *port.Cells) int32 {
+	var k int32 = 0
+	for k < (port.CellsLen(forms) / PdFormStride()) {
+		var value int32 = PdFormAlpha(forms, k)
+		if value >= 0 {
+			if blendvalue.BvModeOf(value) > 0 {
+				return 1
+			}
+		}
+		k += 1
+	}
+	return 0
+}
+
+func pdBlendResources(out *port.Cells, forms *port.Cells) int32 {
+	var seen *port.Cells = port.NewCells()
+	var k int32 = 0
+	for k < 16 {
+		port.CellsPush(seen, 0)
+		k += 1
+	}
+	k = 0
+	for k < (port.CellsLen(forms) / PdFormStride()) {
+		var value int32 = PdFormAlpha(forms, k)
+		if value >= 0 {
+			var mode int32 = blendvalue.BvModeOf(value)
+			if (mode > 0) && (port.CellsAt(seen, mode) == 0) {
+				pdfblend.PbResource(out, mode)
+				port.CellsSet(seen, mode, 1)
+			}
+		}
+		k += 1
+	}
+	return 0
+}
+
 func pdResources(out *port.Cells, fonts *port.Cells, alphas *port.Cells, xobjects *port.Cells, patterns *port.Cells, pobjs *port.Cells, page int32, forms *port.Cells, ffirst int32) int32 {
 	// A page's `/Resources`, §7.8.3's `a dictionary containing any
 	// resources required by the page`. AN INLINE DICTIONARY AND NOT AN
@@ -2041,7 +2087,7 @@ func pdResources(out *port.Cells, fonts *port.Cells, alphas *port.Cells, xobject
 		pdfwrite.PwDictClose(out)
 		pdfwrite.PwSpace(out)
 	}
-	if states > 0 {
+	if (states > 0) || (pdHasBlend(forms) == 1) {
 		pdNExtgstate(out)
 		pdfwrite.PwSpace(out)
 		pdfwrite.PwDictOpen(out)
@@ -2068,6 +2114,7 @@ func pdResources(out *port.Cells, fonts *port.Cells, alphas *port.Cells, xobject
 			}
 			i += 1
 		}
+		pdBlendResources(out, forms)
 		pdfwrite.PwDictClose(out)
 		pdfwrite.PwSpace(out)
 	}
@@ -2236,7 +2283,12 @@ func pdFormObject(forms *port.Cells, k int32, gbytes *port.Cells, sizes *port.Ce
 	pdfwrite.PwLu(out, port.CellsAt(sizes, (page*PdSizeStride())+1))
 	pdfwrite.PwArrayClose(out)
 	pdfwrite.PwSpace(out)
-	pdNGroup(out)
+	var value int32 = PdFormAlpha(forms, k)
+	if (value >= 0) && (blendvalue.BvIsolated(value) == 1) {
+		pdfsvgstate.PsGroup(out)
+	} else {
+		pdNGroup(out)
+	}
 	pdfwrite.PwSpace(out)
 	pdResources(out, fonts, alphas, xobjects, patterns, pobjs, page, forms, first)
 	if port.CellsLen(tags) > 0 {

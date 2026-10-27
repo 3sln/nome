@@ -4,6 +4,7 @@
 package svgstyle
 
 import (
+	"nome/blendvalue"
 	"nome/csstokens"
 	"nome/cssvalues"
 	"nome/dom"
@@ -21,10 +22,16 @@ import (
 )
 
 func SsStride() int32 {
-	return 54
+	return 56
 }
 
 func SsProp(i int32) int32 {
+	if i == 54 {
+		return svgdata.SnMixBlendMode()
+	}
+	if i == 55 {
+		return svgdata.SnIsolation()
+	}
 	if i == 50 {
 		return svgdata.SnMaskImage()
 	}
@@ -187,6 +194,9 @@ func SsDefault(p int32) int32 {
 }
 
 func ssInherited(p int32) int32 {
+	if p >= 54 {
+		return 0
+	}
 	if (p >= 50) && (p <= 52) {
 		return 0
 	}
@@ -236,6 +246,16 @@ func SsDecode(b []byte, p int32, parent int32, dash *port.Cells) int32 {
 			return parent
 		}
 		return SsDefault(p)
+	}
+	if (p == 54) || (p == 55) {
+		var mode int32 = blendvalue.BvMode(b, 0, port.BlobLen(b))
+		if p == 55 {
+			mode = blendvalue.BvIsolation(b, 0, port.BlobLen(b))
+		}
+		if mode < 0 {
+			return vectorpath.VpError()
+		}
+		return mode
 	}
 	if (p == 51) || (p == 52) {
 		if SsWord(b, svgdata.SnAlpha()) == 1 {

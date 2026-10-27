@@ -1,0 +1,10 @@
+{
+  "commit": "29e45753d3ca7d2c4bfe0918d7502a8ddb60b9c4",
+  "driver": "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/5c34f07d8a8ba708f8c0d6a957f3659c0f30f62a",
+  "sha256": {
+    "go": "4b3a215977288c26c776d42d5e398c7566f886251b80525325a71059c8933eb6",
+    "rust": "08b90a669df57facfb4779710e7bdfc32f73ac245e7f1ea770344905a4e4c8ae",
+    "java": "fbc5fb41827cea9c8312ba7a2bb4653c81cd71bd567f9fe814ac90e0e0f6835b",
+    "csharp": "33e6fb140a34be889d1f6953b763ed4212a1cf3130b5574614bcca39f1f4571f"
+  }
+}

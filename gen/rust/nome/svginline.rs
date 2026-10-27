@@ -210,6 +210,9 @@ pub fn sl_styled(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells,
             }
             pair += 2;
         }
+        let selected_root: i32 = crate::port::cells_at(selected, 0);
+        crate::port::cells_set(ss, (((selected_root * ss_stride()) + 54) * 6) + 5, 0);
+        crate::port::cells_set(ss, (((selected_root * ss_stride()) + 55) * 6) + 5, 0);
         sa_restyle(out, own, oa, ot, ss, sv);
     }
     return sa_context_set(out, 1, base, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());

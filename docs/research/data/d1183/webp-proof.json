@@ -1,0 +1,10 @@
+{
+  "fixtures": 69,
+  "hosts": 4,
+  "bytes": 2300591,
+  "sha256": "8d809aa094b79ec3b729c7f00e076a3cfffea0a361ae30b392b0b34c7d7aa4cf",
+  "image_objects": 95,
+  "smask_owners": 28,
+  "unique_reference_planes": 56,
+  "all_planes_pixel_exact": true
+}

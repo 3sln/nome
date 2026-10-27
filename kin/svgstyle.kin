@@ -3,14 +3,15 @@
 ;; style attributes use the inline tier. Source declarations remain independent
 ;; of instance inheritance (the same source can be used with different paint).
 (ns nome.svgstyle
-  (:require [nome.paintcolor :refer [pc-parse]]
+  (:require [nome.blendvalue :refer [bv-mode bv-isolation]]
+            [nome.paintcolor :refer [pc-parse]]
             [nome.shorthand :refer [syn-base syn-text-len syn-byte-at sh-expand]]
             [nome.propname :refer [property-row]]
             [nome.svgtextstyle :refer [sx-prop sx-default sx-decode]]
             [nome.lang :refer [I32 I64 i64 Blob Bytes Cells new-cells new-bytes bytes-push bytes-drop bytes-len bytes-blob]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set blob-len blob-u8]]
             [nome.dom :refer [node-at node-put node-count attr-at nf-start nf-span nf-kind nk-element nf-first nf-last nf-next nf-parent nf-prev nf-ns nf-attrs af-name af-name-span af-value af-value-span af-next af-ns]]
-            [nome.svgdata :refer [sd-row sd-byte sd-is sd-blob-is sd-fold-is sd-text sd-attr sd-white sn-style sn-white-space sn-auto sn-inherit sn-initial sn-unset sn-none sn-current-color sn-nonzero sn-evenodd sn-butt sn-round sn-square sn-miter sn-bevel sn-hidden sn-collapse sn-visible sn-color sn-fill sn-stroke sn-stroke-width sn-fill-rule sn-stroke-linecap sn-stroke-linejoin sn-stroke-miterlimit sn-stroke-dasharray sn-stroke-dashoffset sn-display sn-visibility sn-overflow sn-x sn-y sn-width sn-height sn-cx sn-cy sn-r sn-rx sn-ry sn-stop-color sn-stop-opacity sn-fill-opacity sn-stroke-opacity sn-opacity sn-clip-reference sn-clip-rule sn-marker sn-marker-start sn-marker-mid sn-marker-end sn-context-fill sn-context-stroke sn-mask sn-mask-image sn-mask-type sn-mask-mode sn-alpha sn-luminance sn-match-source sn-color-interpolation sn-s-rgb sn-linear-rgb]]
+            [nome.svgdata :refer [sn-mix-blend-mode sn-isolation sd-row sd-byte sd-is sd-blob-is sd-fold-is sd-text sd-attr sd-white sn-style sn-white-space sn-auto sn-inherit sn-initial sn-unset sn-none sn-current-color sn-nonzero sn-evenodd sn-butt sn-round sn-square sn-miter sn-bevel sn-hidden sn-collapse sn-visible sn-color sn-fill sn-stroke sn-stroke-width sn-fill-rule sn-stroke-linecap sn-stroke-linejoin sn-stroke-miterlimit sn-stroke-dasharray sn-stroke-dashoffset sn-display sn-visibility sn-overflow sn-x sn-y sn-width sn-height sn-cx sn-cy sn-r sn-rx sn-ry sn-stop-color sn-stop-opacity sn-fill-opacity sn-stroke-opacity sn-opacity sn-clip-reference sn-clip-rule sn-marker sn-marker-start sn-marker-mid sn-marker-end sn-context-fill sn-context-stroke sn-mask sn-mask-image sn-mask-type sn-mask-mode sn-alpha sn-luminance sn-match-source sn-color-interpolation sn-s-rgb sn-linear-rgb]]
             [nome.svgparse :refer [sv-length sv-numbers sv-gap]]
             [nome.svgpath :refer [sp-number]]
             [nome.vectorpath :refer [vp-error vp-div]]
@@ -19,8 +20,10 @@
             [nome.sheet :refer [build build-style rule-count rule-at rk-style rf-kind rf-sel rf-sel-len rf-first-decl decl-at df-name df-prop df-value df-value-end df-next df-important]]
             [nome.selectors :refer [selector-count selector-at sel-member-spec]]
             [kin.lang :refer [defn declarefn defdata return let set while if do comment + - * quot rem < > <= >= == != and or]]))
-(defn ^:pub ^I32 ss-stride [] (return 54))
+(defn ^:pub ^I32 ss-stride [] (return 56))
 (defn ^:pub ^I32 ss-prop [^I32 i]
+  (if (== i 54) (return (sn-mix-blend-mode)))
+  (if (== i 55) (return (sn-isolation)))
   (if (== i 50) (return (sn-mask-image)))
   (if (== i 51) (return (sn-mask-type)))
   (if (== i 52) (return (sn-mask-mode)))
@@ -74,6 +77,7 @@
   (if (== p 3) (return 1024)) (if (== p 7) (return 262144))
   (if (== p 8) (return -1)) (return 0))
 (defn ^I32 ss-inherited [^I32 p]
+  (if (>= p 54) (return 0))
   (if (and (>= p 50) (<= p 52)) (return 0))
   (if (or (== p 40) (== p 42)) (return 0))
   (if (or (== p 10) (or (and (>= p 12) (<= p 23)) (or (== p 26) (== p 27)))) (return 0)) (return 1))
@@ -93,6 +97,10 @@
   (if (== (ss-word b (sn-initial)) 1) (do (if (== p 41) (return 2)) (return (ss-default p))))
   (if (== (ss-word b (sn-unset)) 1)
     (do (if (== (ss-inherited p) 1) (return parent)) (return (ss-default p))))
+  (if (or (== p 54) (== p 55))
+    (let [^:mut ^I32 mode (bv-mode b 0 (blob-len b))]
+      (if (== p 55) (set mode (bv-isolation b 0 (blob-len b))))
+      (if (< mode 0) (return (vp-error))) (return mode)))
   (if (or (== p 51) (== p 52))
     (do (if (== (ss-word b (sn-alpha)) 1) (return 1))
         (if (== (ss-word b (sn-luminance)) 1) (return 0))

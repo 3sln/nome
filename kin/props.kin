@@ -1216,3 +1216,5 @@
 (defn ^:pub ^I32 prop-mask-origin [] (return 298))
 (defn ^:pub ^I32 prop-mask-clip [] (return 294))
 (defn ^:pub ^I32 prop-mask-composite [] (return 295))
+(defn ^:pub ^I32 prop-mix-blend-mode [] (return 313))
+(defn ^:pub ^I32 prop-isolation [] (return 257))

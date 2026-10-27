@@ -319,7 +319,7 @@ public final class Svgimage {
                 int nesting = 1;
                 int packed = Displaylist.dlArg(source, at, 0);
                 int alpha = packed % 256;
-                int blend = packed / 256;
+                int blend = (packed / 256) % 16;
                 while ((cursor < nome.Port.cellsLen(source)) && (nesting > 0)) {
                     int op = Displaylist.dlOp(source, cursor);
                     if (op == 7) {
@@ -353,18 +353,21 @@ public final class Svgimage {
                     nome.Port.cellsPush(out, 43);
                     nome.Port.cellsPush(out, 1);
                     nome.Port.cellsPush(out, blend);
-                } else {
+                }
+                if ((blend == 0) || (alpha < 255)) {
                     nome.Port.cellsPush(out, 18);
                     nome.Port.cellsPush(out, 1);
                     nome.Port.cellsPush(out, alpha);
                 }
                 Displaylist.dlPutImage(out, group, 0, 0, canvasW, canvasH);
+                if ((blend == 0) || (alpha < 255)) {
+                    nome.Port.cellsPush(out, 19);
+                    nome.Port.cellsPush(out, 0);
+                }
                 if (blend > 0) {
                     nome.Port.cellsPush(out, 44);
-                } else {
-                    nome.Port.cellsPush(out, 19);
+                    nome.Port.cellsPush(out, 0);
                 }
-                nome.Port.cellsPush(out, 0);
                 at = cursor;
             }
             if ((Displaylist.dlOp(source, at) == 20) || (Displaylist.dlOp(source, at) == 33)) {
