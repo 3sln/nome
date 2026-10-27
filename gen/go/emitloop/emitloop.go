@@ -6,10 +6,12 @@ package emitloop
 import (
 	"nome/borderimage"
 	"nome/boxtree"
+	"nome/clipeffect"
 	"nome/displaylist"
 	"nome/dlbuild"
 	"nome/ellipsis"
 	"nome/footpayload"
+	"nome/htmlclip"
 	"nome/overflowpaint"
 	"nome/pagectx"
 	"nome/paint"
@@ -26,6 +28,7 @@ import (
 	"nome/tablepaint"
 	"nome/tagged"
 	"nome/transformpaint"
+	"nome/usedtext"
 	"nome/wm"
 )
 
@@ -167,7 +170,7 @@ func EpTaggedPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells,
 	var nb int32 = paint.PaCount(order)
 	var g int32 = 0
 	for g < nb {
-		if dlbuild.BgOpacity(colours, g) < 255 {
+		if (dlbuild.BgOpacity(colours, g) < 255) || (usedtext.UtClipActive(t, rows, boxtree.BxAt(boxes, g, boxtree.BfEl())) == 1) {
 			var marked *port.Cells = port.NewCells()
 			paint.PaGroupMarks(order, steps, g, marked)
 			port.CellsDrop(steps, 0)
@@ -219,6 +222,7 @@ func EpTablePaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, 
 	dlbuild.DbResolvedEdges(frags, colours)
 	overflowpaint.OvBuild(boxes, kids, nodes, t, rows, placed, images)
 	transformpaint.HpBuild(boxes, nodes, t, rows, sizes, placed, frags, root, vw, vh, images)
+	htmlclip.HcBuild(boxes, nodes, attrs, text, t, rows, sizes, lens, placed, frags, radii, root, vw, vh, images)
 	return port.CellsLen(steps)
 }
 
@@ -226,18 +230,29 @@ func EpPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []b
 	return EpTaggedPaintInputs(boxes, kids, nodes, t, rows, sizes, lens, imgs, bgx, bgl, placed, texts, steps, colours, borders, radii, images, lattice, index, root, vw, vh, port.NewCells(), port.NewCells(), port.NewCells())
 }
 
-func epStructureOwners(tags *port.Cells, tape *port.Cells) int32 {
-	// Resolve producer box owners to structure resource ids BEFORE the
-	// backend sees the tape. The PDF writer reads no box or fragment.
+func EpStructureOwners(tags *port.Cells, tape *port.Cells) int32 {
+	// Resolve producer box owners, including counted mask content, to
+	// structure ids before the backend. Resource mask owners stay local.
 	var at int32 = 0
 	for at < port.CellsLen(tape) {
-		if displaylist.DlOp(tape, at) == displaylist.DlOwner() {
+		var op int32 = displaylist.DlOp(tape, at)
+		var next int32 = displaylist.DlNext(tape, at)
+		if op == displaylist.DlOwner() {
 			var box int32 = displaylist.DlArg(tape, at, 0)
 			if box >= 0 {
 				port.CellsSet(tape, at+2, tagged.StOwner(tags, box))
 			}
 		}
-		at = displaylist.DlNext(tape, at)
+		if (op == 20) || (op == 33) {
+			var header int32 = 3
+			var count int32 = displaylist.DlArg(tape, at, 2)
+			if op == 33 {
+				header = 4
+				count = displaylist.DlArg(tape, at, 3)
+			}
+			next = at + 2 + header + count
+		}
+		at = next
 	}
 	return 0
 }
@@ -325,7 +340,7 @@ func EpTaggedPageTape(steps *port.Cells, placed *port.Cells, windows *port.Cells
 		wrote += margin
 	}
 	if port.CellsLen(tags) > 0 {
-		epStructureOwners(tags, tape)
+		EpStructureOwners(tags, tape)
 	}
 	return wrote
 }
@@ -455,8 +470,31 @@ func EpPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii 
 		if shadowvalue.SvStart(radii) < port.CellsLen(radii) {
 			shadowraster.SrExpand(tape, faces, imgbytes, imgrows)
 		}
+		if clipeffect.HcStart(images) >= 0 {
+			var lowered int32 = svgimage.SiPageEffects(tape, faces, EpPageGeo(geo, prog, pg, pagectx.PcxGeoBoxWidth()), EpFlip(geo, prog, pg), svgprepared, bgbase, imgbytes, imgrows)
+			if lowered < 0 {
+				panic("HTML mask lowering failed")
+			}
+			if lowered > 0 {
+				svg = 1
+			}
+		}
 		for at < port.CellsLen(tape) {
 			var op int32 = displaylist.DlOp(tape, at)
+			if op == displaylist.DlMaskPush() {
+				var key int32 = 0 - ((displaylist.DlArg(tape, at, 0) * 2) + displaylist.DlArg(tape, at, 1) + 1)
+				var seen int32 = 0
+				var ai int32 = 0
+				for ai < port.CellsLen(alphas) {
+					if port.CellsAt(alphas, ai) == key {
+						seen = 1
+					}
+					ai += 1
+				}
+				if seen == 0 {
+					port.CellsPush(alphas, key)
+				}
+			}
 			if op == displaylist.DlFill() {
 				EpNoteAlpha(alphas, aseen, pdfdl.PdAlpha(displaylist.DlFillColour(tape, at)))
 			}

@@ -1862,3 +1862,7 @@ func PropTextAlignLast() int32 {
 func PropTextJustify() int32 {
 	return 453
 }
+
+func PropClipPath() int32 {
+	return 115
+}

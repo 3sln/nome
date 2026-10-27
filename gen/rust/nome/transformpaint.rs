@@ -13,7 +13,7 @@ use crate::nome::usedlen::*;
 use crate::nome::usedtext::*;
 
 pub fn hp_at(images: &mut crate::port::Cells, start: i32, q: i32) -> i32 {
-    if start < 0 {
+    if (start < 0) || (q < 0) {
         return -1;
     }
     let base: i32 = (start + 2) + ((crate::port::cells_at(images, start) * 5) + crate::port::cells_at(images, start + 1));
@@ -21,7 +21,10 @@ pub fn hp_at(images: &mut crate::port::Cells, start: i32, q: i32) -> i32 {
     if base >= end {
         return -1;
     }
-    return base + (q * 7);
+    if crate::port::cells_at(images, base) != -1173001 {
+        return -1;
+    }
+    return base + 1 + (q * 7);
 }
 pub fn hp_build(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, mut images: &mut crate::port::Cells) -> i32 {
     let start: i32 = ov_start(images);
@@ -40,6 +43,7 @@ pub fn hp_build(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, 
         return 0;
     }
     crate::port::cells_drop(images, crate::port::cells_len(images) - 3);
+    crate::port::cells_push(images, -1173001);
     let mut q: i32 = 0;
     let ctx: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let matrix: &mut crate::port::Cells = &mut crate::port::Cells::new();

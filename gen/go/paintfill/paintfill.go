@@ -754,7 +754,7 @@ func PfPaintBoxes(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []by
 				zauto = paint.PaAsZAuto(zauto, bits)
 			}
 		}
-		if (transforms == 1) && (htmltransform.HtActive(boxes, nodes, t, rows, b) == 1) {
+		if ((transforms == 1) && (htmltransform.HtActive(boxes, nodes, t, rows, b) == 1)) || (usedtext.UtClipActive(t, rows, el) == 1) {
 			if usedtext.UtWord(t, rows, el, usedtext.UsPosition(), kwtable.KwtPositioned()) < 0 {
 				z = 0
 				zauto = 1

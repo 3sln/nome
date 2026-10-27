@@ -756,3 +756,13 @@ The supplementary `shadowinput` references retain 29 computed-style cases,
 preserves sharp vector silhouettes and bounds each blurred SMask to 1024 samples
 per axis. Gaussian source error and Chrome viewer/clipping error are measured
 separately in [the shadow record](css-shadows.md) and `data/d1174/`.
+
+## D1181: HTML clip paths
+
+`clipped-production-cards` adds a production cut sheet with inset, circle,
+ellipse, polygon, path and a local SVG clipPath reference. The primary reference
+is printed by Chrome156 through the acceptance harness. Twenty-three supplementary
+shape/reference-box probes compare independently derived page bounds to printed
+Chrome pixels. Earlier contracts, reference records and thresholds are preserved.
+Implementation and validation evidence is recorded in `css-html-clips.md` and
+`data/d1181/`.

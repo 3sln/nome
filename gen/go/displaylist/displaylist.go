@@ -1083,3 +1083,11 @@ func DlPutUntextMode(tape *port.Cells) int32 {
 	port.CellsPush(tape, 0)
 	return 0
 }
+
+func DlMaskPush() int32 {
+	return 41
+}
+
+func DlMaskPop() int32 {
+	return 42
+}

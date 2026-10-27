@@ -1,0 +1,196 @@
+{
+  "driver_sources": {
+    "go": {
+      "files": 461,
+      "sha256": "de4eb8b97ee7c22431bac10ecf3c29b8a5d20456e05423dcab4be643dcc95571"
+    },
+    "rust": {
+      "files": 459,
+      "sha256": "f0eecc91d54eb1ac11b9ea5c0e2889bbfa7463dddebcfa7677fc794e86b2c257"
+    },
+    "java": {
+      "files": 355,
+      "sha256": "723a181d14aa47b4c87fd6d1f26a3e1d4517e47a596bbc112a620a7ec4c1a1a3"
+    },
+    "csharp": {
+      "files": 355,
+      "sha256": "e0cf28fdc0adf8abcc85d73cf255782af638ac74a0bd3ad8b993cc6e98bbe2e9"
+    }
+  },
+  "primary": {
+    "hashes": {
+      "go": "94baf9e5de908828f5493a8814c9c14de7b788a352205b78178487bc84b1b1f6",
+      "rust": "94baf9e5de908828f5493a8814c9c14de7b788a352205b78178487bc84b1b1f6",
+      "java": "94baf9e5de908828f5493a8814c9c14de7b788a352205b78178487bc84b1b1f6",
+      "csharp": "94baf9e5de908828f5493a8814c9c14de7b788a352205b78178487bc84b1b1f6"
+    },
+    "qpdf": true,
+    "images": 0
+  },
+  "frozen": {
+    "failures": [
+      "raster"
+    ],
+    "per_page": [
+      {
+        "mae": 0.05525649509803922,
+        "ink_diff": 0.35633574634886517
+      }
+    ],
+    "text_diff": 0.0,
+    "text_edits": [],
+    "region_failures": [
+      "region colour/ink"
+    ],
+    "regions": [
+      {
+        "mae": 0.12303811136723208,
+        "ink_diff": 0.20735455117908033
+      },
+      {
+        "mae": 0.43565426749403463,
+        "ink_diff": 0.7342025499388058
+      },
+      {
+        "mae": 0.23423038486227823,
+        "ink_diff": 0.39474546370967745
+      },
+      {
+        "mae": 0.10805243104186119,
+        "ink_diff": 0.18209937631130343
+      },
+      {
+        "mae": 0.21649562892286545,
+        "ink_diff": 0.36485730696520674
+      },
+      {
+        "mae": 0.24123489818381055,
+        "ink_diff": 0.40655008018074135
+      }
+    ]
+  },
+  "current": {
+    "failures": [],
+    "per_page": [
+      {
+        "mae": 0.002879901960784314,
+        "ink_diff": 0.02811028322007481
+      }
+    ],
+    "text_diff": 0.0,
+    "text_edits": [],
+    "region_failures": [],
+    "regions": [
+      {
+        "mae": 0.002813379402687001,
+        "ink_diff": 0.005953995292936718
+      },
+      {
+        "mae": 0.003405537562247121,
+        "ink_diff": 0.021129982412739768
+      },
+      {
+        "mae": 0.002447353362641353,
+        "ink_diff": 0.006767087061512861
+      },
+      {
+        "mae": 0.0018671299538333852,
+        "ink_diff": 0.003832170192506395
+      },
+      {
+        "mae": 0.0034768826512086314,
+        "ink_diff": 0.009169873414704493
+      },
+      {
+        "mae": 0.0035077731902946364,
+        "ink_diff": 0.009914513242183195
+      }
+    ]
+  },
+  "nested": {
+    "hashes": {
+      "go": "e404fe5deee93fd9da28ee38fde84ec2dc398d390f8843f094862f86b4455b2e",
+      "rust": "e404fe5deee93fd9da28ee38fde84ec2dc398d390f8843f094862f86b4455b2e",
+      "java": "e404fe5deee93fd9da28ee38fde84ec2dc398d390f8843f094862f86b4455b2e",
+      "csharp": "e404fe5deee93fd9da28ee38fde84ec2dc398d390f8843f094862f86b4455b2e"
+    },
+    "qpdf": true
+  },
+  "text": {
+    "hashes": {
+      "go": "56ba2c07f565b0367ec6866ef7b1570eb2ce88ef91bb1bcc23a4d91c9b380a40",
+      "rust": "56ba2c07f565b0367ec6866ef7b1570eb2ce88ef91bb1bcc23a4d91c9b380a40",
+      "java": "56ba2c07f565b0367ec6866ef7b1570eb2ce88ef91bb1bcc23a4d91c9b380a40",
+      "csharp": "56ba2c07f565b0367ec6866ef7b1570eb2ce88ef91bb1bcc23a4d91c9b380a40"
+    },
+    "qpdf": true
+  },
+  "profiles": {
+    "native-control": {
+      "hashes": {
+        "go": "e824f7c6c0684f5dfdbac81101a4f5071850cc53e2e37e9de2b8cca7e23c20a7",
+        "rust": "e824f7c6c0684f5dfdbac81101a4f5071850cc53e2e37e9de2b8cca7e23c20a7",
+        "java": "e824f7c6c0684f5dfdbac81101a4f5071850cc53e2e37e9de2b8cca7e23c20a7",
+        "csharp": "e824f7c6c0684f5dfdbac81101a4f5071850cc53e2e37e9de2b8cca7e23c20a7"
+      },
+      "qpdf": true
+    },
+    "svg-clip-a2": {
+      "hashes": {
+        "go": "ce2a29781053d69d73cc9e1a15684f636a562cf1ad280317b86f467d0a190b37",
+        "rust": "ce2a29781053d69d73cc9e1a15684f636a562cf1ad280317b86f467d0a190b37",
+        "java": "ce2a29781053d69d73cc9e1a15684f636a562cf1ad280317b86f467d0a190b37",
+        "csharp": "ce2a29781053d69d73cc9e1a15684f636a562cf1ad280317b86f467d0a190b37"
+      },
+      "qpdf": true
+    }
+  },
+  "a1_refusals": {
+    "native": {
+      "before-go": "CIDSet inventory",
+      "before-rust": "CIDSet inventory",
+      "before-java": "CIDSet inventory",
+      "before-csharp": "CIDSet inventory",
+      "after-go": "CIDSet inventory",
+      "after-rust": "CIDSet inventory",
+      "after-java": "CIDSet inventory",
+      "after-csharp": "CIDSet inventory"
+    },
+    "svg": {
+      "after-go": "PDF/A-1 forbids transparency",
+      "after-rust": "PDF/A-1 forbids transparency",
+      "after-java": "PDF/A-1 forbids transparency",
+      "after-csharp": "PDF/A-1 forbids transparency"
+    }
+  },
+  "tagged_a2a_ua": {
+    "clip": {
+      "hashes": {
+        "go": "9e0072cbbcd2d5ad4fec442e32bd35f2da40856a392de40209db39de8c829003",
+        "rust": "9e0072cbbcd2d5ad4fec442e32bd35f2da40856a392de40209db39de8c829003",
+        "java": "9e0072cbbcd2d5ad4fec442e32bd35f2da40856a392de40209db39de8c829003",
+        "csharp": "9e0072cbbcd2d5ad4fec442e32bd35f2da40856a392de40209db39de8c829003"
+      },
+      "mcids": [
+        2,
+        2,
+        2,
+        2
+      ]
+    },
+    "control": {
+      "hashes": {
+        "go": "5d09e8597dcd4d821cec1e10ee304c98aef812acc8ef49420b0cb6edc4129554",
+        "rust": "5d09e8597dcd4d821cec1e10ee304c98aef812acc8ef49420b0cb6edc4129554",
+        "java": "5d09e8597dcd4d821cec1e10ee304c98aef812acc8ef49420b0cb6edc4129554",
+        "csharp": "5d09e8597dcd4d821cec1e10ee304c98aef812acc8ef49420b0cb6edc4129554"
+      },
+      "mcids": [
+        2,
+        2,
+        2,
+        2
+      ]
+    }
+  }
+}

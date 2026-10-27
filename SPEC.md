@@ -1584,6 +1584,18 @@ inside resolved Forms and masks; shared Forms carry no occurrence MCIDs.
 The geometry scope (23/24) accepts optional paint reach after its four rectangle
 operands; clip geometry uses the rectangle, while overflow bounds include reach.
 
+**HTML clip paths (D1181).** A sparse computed clip-path creates an atomic
+paint context without changing layout. Inset/circle/ellipse/polygon/path shapes
+and HTML reference boxes resolve against each placed fragment. Native curve
+clips include the element's own background, borders, descendants and outline;
+polygon/path own their winding rule. Existing SVG clip machinery resolves local
+clipPath references, union, nested intersections and normalized units. Ancestor
+transforms affect clip and contents together; clipping precedes the final
+opacity operation. Opaque basic shapes retain native clipping without a PDF
+transparency group. SVG references use page mask scopes 41/42 and page-space
+Forms, while masked content retains native group ownership. Geometry, precision and browser/identity evidence are in
+[HTML clipping research](docs/research/css-html-clips.md).
+
 **SVG masks (D1166).** A single local mask reference uses independent
 maskUnits/maskContentUnits, source mask-type and overriding mask-mode.
 Clipping precedes masking; element opacity follows it. SVG mask definitions

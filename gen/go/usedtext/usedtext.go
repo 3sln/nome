@@ -619,8 +619,12 @@ func UsTextJustify() int32 {
 	return 156
 }
 
+func UsClipPath() int32 {
+	return 157
+}
+
 func UtExtraCount() int32 {
-	return 24
+	return 25
 }
 
 func UtExtraProp(field int32) int32 {
@@ -693,10 +697,16 @@ func UtExtraProp(field int32) int32 {
 	if field == 22 {
 		return props.PropTextAlignLast()
 	}
-	return props.PropTextJustify()
+	if field == 23 {
+		return props.PropTextJustify()
+	}
+	return props.PropClipPath()
 }
 
 func UtExtraField(prop int32) int32 {
+	if prop == props.PropClipPath() {
+		return 24
+	}
 	if prop == props.PropTextAlignLast() {
 		return 22
 	}
@@ -2018,4 +2028,44 @@ func UtInteger(t []byte, rows *port.Cells, el int32, slot int32) int64 {
 		return none
 	}
 	return v
+}
+
+func UtClipActive(t []byte, rows *port.Cells, el int32) int32 {
+	var from int32 = UtFrom(t, rows, el, UsClipPath())
+	var to int32 = UtTo(t, rows, el, UsClipPath())
+	if from >= to {
+		return 0
+	}
+	if (to - from) == 4 {
+		if kwtable.KwFold(port.BlobU8(t, from)) == 110 {
+			if kwtable.KwFold(port.BlobU8(t, from+1)) == 111 {
+				if kwtable.KwFold(port.BlobU8(t, from+2)) == 110 {
+					if kwtable.KwFold(port.BlobU8(t, from+3)) == 101 {
+						return 0
+					}
+				}
+			}
+		}
+	}
+	return 1
+}
+
+func UtAnyClip(t []byte, rows *port.Cells) int32 {
+	var n int32 = port.CellsLen(rows)
+	if n < 3 {
+		return 0
+	}
+	if port.CellsAt(rows, n-1) != -1156001 {
+		return 0
+	}
+	var at int32 = port.CellsAt(rows, n-3)
+	for at < (n - 3) {
+		if port.CellsAt(rows, at+1) == UsClipPath() {
+			if UtClipActive(t, rows, port.CellsAt(rows, at)) == 1 {
+				return 1
+			}
+		}
+		at += 5
+	}
+	return 0
 }

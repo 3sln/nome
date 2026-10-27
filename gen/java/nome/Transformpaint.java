@@ -6,7 +6,7 @@ package nome;
 
 public final class Transformpaint {
     public static int hpAt(nome.Port.Cells images, int start, int q) {
-        if (start < 0) {
+        if ((start < 0) || (q < 0)) {
             return -1;
         }
         int base = (start + 2) + ((nome.Port.cellsAt(images, start) * 5) + nome.Port.cellsAt(images, start + 1));
@@ -14,7 +14,10 @@ public final class Transformpaint {
         if (base >= end) {
             return -1;
         }
-        return base + (q * 7);
+        if (nome.Port.cellsAt(images, base) != -1173001) {
+            return -1;
+        }
+        return base + 1 + (q * 7);
     }
     public static int hpBuild(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells placed, nome.Port.Cells frags, int root, int vw, int vh, nome.Port.Cells images) {
         int start = Overflowpaint.ovStart(images);
@@ -33,6 +36,7 @@ public final class Transformpaint {
             return 0;
         }
         nome.Port.cellsDrop(images, nome.Port.cellsLen(images) - 3);
+        nome.Port.cellsPush(images, -1173001);
         int q = 0;
         nome.Port.Cells ctx = nome.Port.newCells();
         nome.Port.Cells matrix = nome.Port.newCells();

@@ -12,13 +12,14 @@
             [nome.transform :refer [tf-around]]
             [nome.overflowpaint :refer [ov-start ov-magic]]
             [nome.boxtree :refer [bx-count bx-at bf-el]]
-            [kin.lang :refer [defn return let set while if do quot + - * < > >= == and or]]))
+            [kin.lang :refer [defn return let set while if do quot + - * < > >= == != and or]]))
 (defn ^:pub ^I32 hp-at [^Cells images ^I32 start ^I32 q]
-  (if (< start 0) (return -1))
+  (if (or (< start 0) (< q 0)) (return -1))
   (let [^I32 base (+ (+ start 2) (+ (* (cells-at images start) 5) (cells-at images (+ start 1))))
         ^I32 end (- (cells-len images) 3)]
     (if (>= base end) (return -1))
-    (return (+ base (* q 7)))))
+    (if (!= (cells-at images base) -1173001) (return -1))
+    (return (+ base 1 (* q 7)))))
 (defn ^:pub ^I32 hp-build [^Cells boxes ^Cells nodes ^Blob t ^Cells rows ^Cells sizes
                            ^Cells placed ^Cells frags ^I32 root ^I32 vw ^I32 vh ^:mut ^Cells images]
   (let [^I32 start (ov-start images) ^:mut ^I32 b 0 ^:mut ^I32 enabled 0]
@@ -26,6 +27,7 @@
     (while (< b (bx-count boxes)) (do (if (== (ht-active boxes nodes t rows b) 1) (set enabled 1)) (set b (+ b 1))))
     (if (== enabled 0) (return 0))
     (cells-drop images (- (cells-len images) 3))
+    (cells-push images -1173001)
     (let [^:mut ^I32 q 0 ^Cells ctx (new-cells) ^Cells matrix (new-cells) ^Cells origin (new-cells) ^Cells around (new-cells)]
       (while (< q (rd-fp-count placed))
         (let [^I32 box (rd-fp-at placed q (rd-fp-box)) ^I32 active (ht-active boxes nodes t rows box)]

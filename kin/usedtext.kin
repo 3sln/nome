@@ -29,7 +29,7 @@
 (ns nome.usedtext
   (:require [nome.paintcolor :refer [pc-parse]]
             [nome.lang :refer [I32 I64 Blob Cells i64]]
-            [nome.port :refer [cells-at cells-len cells-drop blob-u8]]
+            [nome.port :refer [cells-at cells-len cells-drop cells-push blob-u8]]
             [nome.props :refer [prop-text-align-last prop-text-justify prop-aspect-ratio prop-outline-style prop-outline-width prop-outline-color prop-outline-offset prop-text-shadow prop-box-shadow prop-transform prop-transform-origin prop-transform-box prop-text-overflow prop-font-kerning prop-font-variant-numeric prop-font-variant-ligatures prop-font-variant-caps prop-font-variant-position prop-font-feature-settings prop-font-variant-east-asian prop-font-variant-alternates prop-word-break prop-overflow-wrap prop-line-break
                                 prop-border-collapse prop-border-spacing prop-table-layout prop-empty-cells
                                 prop-white-space-collapse prop-text-wrap-mode
@@ -68,7 +68,7 @@
                                 prop-column-rule-color
                                 prop-background-repeat prop-background-size
                                 prop-background-position prop-background-origin
-                                prop-background-clip prop-object-position
+                                prop-clip-path prop-background-clip prop-object-position
                                 prop-border-top-left-radius
                                 prop-border-top-right-radius
                                 prop-border-bottom-right-radius
@@ -335,7 +335,8 @@
 (defn ^:pub ^I32 us-aspect-ratio [] (return 154))
 (defn ^:pub ^I32 us-text-align-last [] (return 155))
 (defn ^:pub ^I32 us-text-justify [] (return 156))
-(defn ^:pub ^I32 ut-extra-count [] (return 24))
+(defn ^:pub ^I32 us-clip-path [] (return 157))
+(defn ^:pub ^I32 ut-extra-count [] (return 25))
 (defn ^:pub ^I32 ut-extra-prop [^I32 field]
   (if (== field 0) (return (prop-word-break)))
   (if (== field 1) (return (prop-overflow-wrap)))
@@ -360,11 +361,13 @@
   (if (== field 20) (return (prop-outline-offset)))
   (if (== field 21) (return (prop-aspect-ratio)))
   (if (== field 22) (return (prop-text-align-last)))
-  (return (prop-text-justify)))
+  (if (== field 23) (return (prop-text-justify)))
+  (return (prop-clip-path)))
 
 ;; Sparse admission examines every style row. A balanced dispatch keeps
 ;; absent optional properties cheap as this extension grows.
 (defn ^:pub ^I32 ut-extra-field [^I32 prop]
+  (if (== prop (prop-clip-path)) (return 24))
   (if (== prop (prop-text-align-last)) (return 22))
   (if (== prop (prop-text-justify)) (return 23))
   (if (== prop (prop-aspect-ratio)) (return 21))
@@ -1145,3 +1148,24 @@
     (if (> v (i64 2147483647))
       (return none))
     (return v)))
+
+;; Masking1 5.1: a specified clip creates an atomic painting context.
+(defn ^:pub ^I32 ut-clip-active [^Blob t ^Cells rows ^I32 el]
+  (let [^I32 from (ut-from t rows el (us-clip-path)) ^I32 to (ut-to t rows el (us-clip-path))]
+    (if (>= from to) (return 0))
+    (if (== (- to from) 4)
+      (if (== (kw-fold (blob-u8 t from)) 110)
+        (if (== (kw-fold (blob-u8 t (+ from 1))) 111)
+          (if (== (kw-fold (blob-u8 t (+ from 2))) 110)
+            (if (== (kw-fold (blob-u8 t (+ from 3))) 101) (return 0))))))
+    (return 1)))
+(defn ^:pub ^I32 ut-any-clip [^Blob t ^Cells rows]
+  (let [^I32 n (cells-len rows)]
+    (if (< n 3) (return 0))
+    (if (!= (cells-at rows (- n 1)) -1156001) (return 0))
+    (let [^:mut ^I32 at (cells-at rows (- n 3))]
+      (while (< at (- n 3))
+        (do (if (== (cells-at rows (+ at 1)) (us-clip-path))
+              (if (== (ut-clip-active t rows (cells-at rows at)) 1) (return 1)))
+            (set at (+ at 5))))))
+  (return 0))

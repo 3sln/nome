@@ -1,0 +1,57 @@
+{
+  "baseline_commit": "5ce4fa8c328d4b963bb1290e85ab776697b5258c",
+  "final_engine_assertions": 2818,
+  "previous_engine_assertions": 2779,
+  "new_engine_assertions": 39,
+  "frozen_new_passes": 6,
+  "frozen_new_failures": 33,
+  "unit_laws_per_go_rust_csharp": 1326,
+  "previous_unit_laws": 1317,
+  "chrome_geometry_probes": 23,
+  "acceptance_documents": 66,
+  "preserved_prior_acceptance_documents": 65,
+  "compiling_assertion_red_mutants": 6,
+  "intended_prior_pdf_changes": [],
+  "hosts_changed": [],
+  "frozen_driver_sha256": {
+    "go": "18142439994cc51e463fa012cbf93446d3a062a9dc756bb848fc263079d7cc43",
+    "rust": "32f72adad01170f6a8872ef6a65b1ccca6a9427b8688961bf49aefe4513cac17",
+    "java": "9bb6334495779226e92479e3bb286d686eee46def3c116cb760d35b9e36b6255",
+    "csharp": "b522c594967cf42f4f6c5a18b49209c0ec2b52d6a2544d072fc4db5a46e6eb47"
+  },
+  "current_driver_sha256": {
+    "go": "4b3a215977288c26c776d42d5e398c7566f886251b80525325a71059c8933eb6",
+    "rust": "08b90a669df57facfb4779710e7bdfc32f73ac245e7f1ea770344905a4e4c8ae",
+    "java": "20fc4ff4ec7448fc6f21b895be55d55db74dce8100089aa2fc657d0046acbd37",
+    "csharp": "33e6fb140a34be889d1f6953b763ed4212a1cf3130b5574614bcca39f1f4571f"
+  },
+  "prior_pdf_inputs": 796,
+  "four_host_prior_pdf_comparisons": 3184,
+  "prior_pdf_changes": [],
+  "smalldocs_cpu_summary": {
+    "go": {
+      "before_min": 1.2157860000000094,
+      "after_min": 1.2181729999999948,
+      "before_median": 1.583715999999992,
+      "after_median": 1.6152599999999975,
+      "median_delta": 0.010024999999991735,
+      "median_ratio": 1.0199177125191674,
+      "paired_median_95_interval": [
+        -0.02042600000000583,
+        0.050044999999965256
+      ]
+    },
+    "rust": {
+      "before_min": 0.5993479999999947,
+      "after_min": 0.6039819999999994,
+      "before_median": 0.6783259999999895,
+      "after_median": 0.6795470000000039,
+      "median_delta": 0.006349999999974543,
+      "median_ratio": 1.001800019459691,
+      "paired_median_95_interval": [
+        -0.0035340000000125826,
+        0.020688999999993296
+      ]
+    }
+  }
+}

@@ -891,6 +891,35 @@ pub fn pd_form_at(forms: &mut crate::port::Cells, k: i32) -> i32 {
 pub fn pd_form_len(forms: &mut crate::port::Cells, k: i32) -> i32 {
     return crate::port::cells_at(forms, (k * pd_form_stride()) + 3);
 }
+pub(crate) fn pd_mask_state_name(mut out: &mut crate::port::Cells, key: i32) -> i32 {
+    crate::port::cells_push(out, 47);
+    crate::port::cells_push(out, 72);
+    pw_int(out, 0 - key);
+    return 0;
+}
+pub(crate) fn pd_page_mask_state(mut out: &mut crate::port::Cells, key: i32, xobjects: &mut crate::port::Cells) -> i32 {
+    let code: i32 = (0 - key) - 1;
+    let id: i32 = code / 2;
+    let mode: i32 = code % 2;
+    pd_mask_state_name(out, key);
+    pw_space(out);
+    pw_dict_open(out);
+    pw_space(out);
+    pd_word(out, 47, 83, 77, 97, 115, 107, 32, 60);
+    pd_word(out, 60, 32, 47, 83, 32, 47, 0, 0);
+    if mode == 1 {
+        pd_word(out, 65, 108, 112, 104, 97, 0, 0, 0);
+    } else {
+        pd_word(out, 76, 117, 109, 105, 110, 111, 115, 105);
+    }
+    if mode == 0 {
+        pd_word(out, 116, 121, 0, 0, 0, 0, 0, 0);
+    }
+    pd_word(out, 32, 47, 71, 32, 0, 0, 0, 0);
+    pw_ref(out, pd_xobject_of(xobjects, id));
+    pd_word(out, 32, 62, 62, 32, 62, 62, 32, 0);
+    return 0;
+}
 pub(crate) fn pd_form_name(mut out: &mut crate::port::Cells, k: i32) -> i32 {
     // `/Fm3` -- the form's row in the document's form table.
     crate::port::cells_push(out, 47);
@@ -929,7 +958,11 @@ pub(crate) fn pd_group_close(mut forms: &mut crate::port::Cells, mut gbytes: &mu
             // group XObject AS A WHOLE when it is painted, which is the
             // point; an opaque group has no state to set.
             pd_op1(out, 113);
-            if a < 255 {
+            if a < 0 {
+                pd_mask_state_name(out, a);
+                pd_sp(out);
+                pd_op2(out, 103, 115);
+            } else if a < 255 {
                 pd_state_name(out, a);
                 pd_sp(out);
                 pd_op2(out, 103, 115);
@@ -1343,6 +1376,12 @@ pub fn pd_tagged_ops(tape: &mut crate::port::Cells, height: i32, images: &mut cr
         if dl_op(tape, at) == dl_clip_pop() {
             pd_op1(out, 81);
             wrote += 1;
+        }
+        if dl_op(tape, at) == dl_mask_push() {
+            wrote += pd_group_open(forms, out, page, 0 - ((dl_arg(tape, at, 0) * 2) + dl_arg(tape, at, 1) + 1));
+        }
+        if dl_op(tape, at) == dl_mask_pop() {
+            wrote += pd_group_close(forms, gbytes, out);
         }
         if dl_op(tape, at) == dl_group() {
             wrote += pd_group_open(forms, out, page, dl_group_alpha(tape, at));
@@ -1899,19 +1938,23 @@ pub(crate) fn pd_resources(mut out: &mut crate::port::Cells, fonts: &mut crate::
         let mut i: i32 = 0;
         while i < states {
             let a: i32 = crate::port::cells_at(alphas, i);
-            pd_state_name(out, a);
-            pw_space(out);
-            // `/A128 << /ca 0.5 >>` -- the alpha over 256, by
-            // the same exact-decimal rule as a colour channel
-            // (D842), so 128 is `0.5` exactly.
-            pw_dict_open(out);
-            pw_space(out);
-            pd_n_ca(out);
-            pw_space(out);
-            pd_channel(out, a);
-            pw_space(out);
-            pw_dict_close(out);
-            pw_space(out);
+            if a < 0 {
+                pd_page_mask_state(out, a, xobjects);
+            } else {
+                pd_state_name(out, a);
+                pw_space(out);
+                // `/A128 << /ca 0.5 >>` -- the alpha over 256, by
+                // the same exact-decimal rule as a colour channel
+                // (D842), so 128 is `0.5` exactly.
+                pw_dict_open(out);
+                pw_space(out);
+                pd_n_ca(out);
+                pw_space(out);
+                pd_channel(out, a);
+                pw_space(out);
+                pw_dict_close(out);
+                pw_space(out);
+            }
             i += 1;
         }
         pw_dict_close(out);
@@ -2343,20 +2386,28 @@ pub(crate) fn pd_vector_form(fonts: &mut crate::port::Cells, images: &mut crate:
     crate::port::cells_push(out, 120);
     pw_space(out);
     pw_array_open(out);
-    pd_form_scale(out, w, nearest);
+    if pd_image_cell(images, id, 7) == -3 {
+        pw_int(out, 1);
+    } else {
+        pd_form_scale(out, w, nearest);
+    }
     pw_space(out);
     pw_int(out, 0);
     pw_space(out);
     pw_int(out, 0);
     pw_space(out);
-    pd_form_scale(out, h, nearest);
+    if pd_image_cell(images, id, 7) == -3 {
+        pw_int(out, 1);
+    } else {
+        pd_form_scale(out, h, nearest);
+    }
     pw_space(out);
     pw_int(out, 0);
     pw_space(out);
     pw_int(out, 0);
     pw_array_close(out);
     pw_space(out);
-    if pd_image_cell(images, id, 7) == -2 {
+    if (pd_image_cell(images, id, 7) == -2) || (pd_image_cell(images, id, 7) == -3) {
         ps_group(out);
     }
     pd_n_resources(out);
@@ -3333,7 +3384,7 @@ pub fn pd_document_body(streams: &mut crate::port::Cells, index: &mut crate::por
         while im < (crate::port::cells_len(images) / pd_image_stride()) {
             if pd_vector_kind(pd_image_cell(images, im, 6)) == 1 {
                 let vector_tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
-                if pd_image_cell(images, im, 7) == -2 {
+                if (pd_image_cell(images, im, 7) == -2) || (pd_image_cell(images, im, 7) == -3) {
                     transparency = 1;
                 }
                 pd_copy(vector_tape, imgbytes, pd_image_cell(images, im, 0), pd_image_cell(images, im, 1));

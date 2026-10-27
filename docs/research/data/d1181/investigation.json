@@ -1,0 +1,34 @@
+[
+  {
+    "trial": "baseline",
+    "observation": "19 of the original 20 shape/reference-box rows are assertion RED; none passes. Raw output is before-engine.txt.gz."
+  },
+  {
+    "trial": "dependency cycle",
+    "observation": "Directly importing SVG clip resolution into dlbuild formed paintfill -> dlbuild -> htmlclip -> svgclip -> svgtext -> textfaces -> paintfill. Split source resolution and low-level context application."
+  },
+  {
+    "trial": "placement loop",
+    "observation": "Inspection of generated Go exposed p incrementing only in the inactive branch. The active run was manually terminated before completion (cap reports signal status 124); this was not a 900-second timeout. The increment and metadata construction were moved out of that branch and loop."
+  },
+  {
+    "trial": "curve tolerance",
+    "observation": "A one-Q10-unit budget refused ordinary circle/ellipse arcs, leaving the initial move. circle() reported 5120,2560,0,0 instead of 2560,1280,2560,2560 LayoutUnits. Use exact-center ellipses and a 64-Q10-unit budget."
+  },
+  {
+    "trial": "polygon admission",
+    "observation": "polygon(evenodd,0 0,100% 0,100% 100%,0 100%) computed to none. Adjacent optional winding and round prefixes incorrectly lost their comma. Generic prefix matching and positive/negative laws fix admission."
+  },
+  {
+    "trial": "C# local naming",
+    "observation": "Htmlclip.cs reported CS0136 at the path loop: a local a conflicted with its enclosing scope. Rename the vector cursor."
+  },
+  {
+    "trial": "Chrome print shrink",
+    "observation": "The unconstrained large red test surface made Chrome shrink a 400px page: the inset(0) red bounds were [127,126,72,37], versus [140,140,80,40]. Contain the supplemental surface with overflow:hidden on its sheet; geometry assertions are unchanged."
+  },
+  {
+    "trial": "SVG user-space tolerance",
+    "observation": "The added userSpaceOnUse clip reference row reported zero masks, while normalized and empty references passed. Use the same 64-Q10-unit caller budget for the SVG reference resolver."
+  }
+]

@@ -811,7 +811,7 @@
   (if (== kind (ct-hash-id)) (return 1))
   (return 0))
 
-(defn ^I32 ex-next [^Cells toks ^I32 i ^I32 end]
+(defn ^:pub ^I32 ex-next [^Cells toks ^I32 i ^I32 end]
   (comment "The first token at or after `i` that says something, or `end`.")
   (let [^:mut ^I32 k i]
     (while (< k end)
@@ -860,7 +860,7 @@
           (set k (+ k 1))))
     (return -1)))
 
-(defn ^I32 ex-lp [^Blob b ^Cells toks ^I32 i ^I32 end ^:mut ^Cells ctx
+(defn ^:pub ^I32 ex-lp [^Blob b ^Cells toks ^I32 i ^I32 end ^:mut ^Cells ctx
                   ^:mut ^Cells prog ^:mut ^Cells ops ^:mut ^Cells stack
                   ^:mut ^Cells out]
   (comment "One `<length-percentage>` at token `i`, pushed as its pair --")
@@ -1221,7 +1221,7 @@
 (defn ^:pub ^I32 ex-rec-at [^Cells shapes ^I32 at ^I32 field]
   (return (cells-at shapes (+ at field))))
 
-(defn ^I32 ex-res [^I32 pct ^I32 add ^I32 basis]
+(defn ^:pub ^I32 ex-res [^I32 pct ^I32 add ^I32 basis]
   (comment "A pair resolved against its basis: `pct` 64ths of a percent of")
   (comment "it, and `add`.")
   (return (lu-add (lu-scale basis pct 6400) add)))

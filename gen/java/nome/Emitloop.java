@@ -136,7 +136,7 @@ public final class Emitloop {
         int nb = Paint.paCount(order);
         int g = 0;
         while (g < nb) {
-            if (Dlbuild.bgOpacity(colours, g) < 255) {
+            if ((Dlbuild.bgOpacity(colours, g) < 255) || (Usedtext.utClipActive(t, rows, Boxtree.bxAt(boxes, g, Boxtree.bfEl())) == 1)) {
                 nome.Port.Cells marked = nome.Port.newCells();
                 Paint.paGroupMarks(order, steps, g, marked);
                 nome.Port.cellsDrop(steps, 0);
@@ -187,23 +187,35 @@ public final class Emitloop {
         Dlbuild.dbResolvedEdges(frags, colours);
         Overflowpaint.ovBuild(boxes, kids, nodes, t, rows, placed, images);
         Transformpaint.hpBuild(boxes, nodes, t, rows, sizes, placed, frags, root, vw, vh, images);
+        Htmlclip.hcBuild(boxes, nodes, attrs, text, t, rows, sizes, lens, placed, frags, radii, root, vw, vh, images);
         return nome.Port.cellsLen(steps);
     }
     public static int epPaintInputs(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells imgs, nome.Port.Cells bgx, nome.Port.Cells bgl, nome.Port.Cells placed, nome.Port.Cells texts, nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells images, nome.Port.Cells lattice, nome.Port.Cells index, int root, int vw, int vh) {
         return epTaggedPaintInputs(boxes, kids, nodes, t, rows, sizes, lens, imgs, bgx, bgl, placed, texts, steps, colours, borders, radii, images, lattice, index, root, vw, vh, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells());
     }
     public static int epStructureOwners(nome.Port.Cells tags, nome.Port.Cells tape) {
-        // Resolve producer box owners to structure resource ids BEFORE the
-        // backend sees the tape. The PDF writer reads no box or fragment.
+        // Resolve producer box owners, including counted mask content, to
+        // structure ids before the backend. Resource mask owners stay local.
         int at = 0;
         while (at < nome.Port.cellsLen(tape)) {
-            if (Displaylist.dlOp(tape, at) == Displaylist.dlOwner()) {
+            int op = Displaylist.dlOp(tape, at);
+            int next = Displaylist.dlNext(tape, at);
+            if (op == Displaylist.dlOwner()) {
                 int box = Displaylist.dlArg(tape, at, 0);
                 if (box >= 0) {
                     nome.Port.cellsSet(tape, at + 2, Tagged.stOwner(tags, box));
                 }
             }
-            at = Displaylist.dlNext(tape, at);
+            if ((op == 20) || (op == 33)) {
+                int header = 3;
+                int count = Displaylist.dlArg(tape, at, 2);
+                if (op == 33) {
+                    header = 4;
+                    count = Displaylist.dlArg(tape, at, 3);
+                }
+                next = at + 2 + header + count;
+            }
+            at = next;
         }
         return 0;
     }
@@ -412,8 +424,31 @@ public final class Emitloop {
             if (Shadowvalue.svStart(radii) < nome.Port.cellsLen(radii)) {
                 Shadowraster.srExpand(tape, faces, imgbytes, imgrows);
             }
+            if (Clipeffect.hcStart(images) >= 0) {
+                int lowered = Svgimage.siPageEffects(tape, faces, epPageGeo(geo, prog, pg, Pagectx.pcxGeoBoxWidth()), epFlip(geo, prog, pg), svgprepared, bgbase, imgbytes, imgrows);
+                if (lowered < 0) {
+                    throw new IllegalArgumentException("HTML mask lowering failed");
+                }
+                if (lowered > 0) {
+                    svg = 1;
+                }
+            }
             while (at < nome.Port.cellsLen(tape)) {
                 int op = Displaylist.dlOp(tape, at);
+                if (op == Displaylist.dlMaskPush()) {
+                    int key = 0 - ((Displaylist.dlArg(tape, at, 0) * 2) + Displaylist.dlArg(tape, at, 1) + 1);
+                    int seen = 0;
+                    int ai = 0;
+                    while (ai < nome.Port.cellsLen(alphas)) {
+                        if (nome.Port.cellsAt(alphas, ai) == key) {
+                            seen = 1;
+                        }
+                        ai += 1;
+                    }
+                    if (seen == 0) {
+                        nome.Port.cellsPush(alphas, key);
+                    }
+                }
                 if (op == Displaylist.dlFill()) {
                     epNoteAlpha(alphas, aseen, Pdfdl.pdAlpha(Displaylist.dlFillColour(tape, at)));
                 }

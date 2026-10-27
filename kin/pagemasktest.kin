@@ -1,0 +1,53 @@
+(ns nome.pagemasktest
+ (:require [nome.lang :refer [I32 Cells new-blobs]]
+           [nome.test :refer [deftest assert-eq assert-that new-cells]]
+           [nome.port :refer [cells-at cells-len cells-push]]
+           [nome.svgimage :refer [si-page-effects]]
+           [nome.emitloop :refer [ep-structure-owners]]
+           [nome.imagemeta :refer [im-copy]]
+           [nome.displaylist :refer [dl-put-curve dl-put-owner dl-op dl-arg dl-next dl-mask-push dl-mask-pop dl-owner]]
+           [nome.vectorpath :refer [vp-move vp-line vp-close]]
+           [nome.pdfdl :refer [pd-ops pd-form-stride pd-form-alpha]]
+           [kin.lang :refer [defn let return while set do + - * < > ==]]))
+(defn ^I32 scope [^Cells body ^:mut ^Cells out]
+ (let [^Cells path (new-cells) ^Cells mask (new-cells)]
+  (vp-move path 0 0) (vp-line path 40960 0) (vp-line path 40960 40960) (vp-line path 0 40960) (vp-close path)
+  (dl-put-curve mask 0 0 -1 path)
+  (cells-push out 20) (cells-push out (+ 3 (cells-len mask) (cells-len body)))
+  (cells-push out 6400) (cells-push out 6400) (cells-push out (cells-len mask))
+  (im-copy mask 0 (cells-len mask) out) (im-copy body 0 (cells-len body) out)) (return 0))
+(deftest test-html-page-mask-inactive-tape-stays-byte-identical
+ (let [^Cells tape (new-cells) ^Cells data (new-cells) ^Cells rows (new-cells)]
+  (dl-put-owner tape 7)
+  (assert-eq (si-page-effects tape (new-blobs) 6400 6400 (new-cells) 0 data rows) 0 "no page effect")
+  (assert-eq (cells-len tape) 3 "owner retained")
+  (assert-eq (cells-at tape 2) 7 "owner value retained")
+  (assert-eq (cells-len rows) 0 "no extra resources")))
+(deftest test-html-page-mask-preserves-inline-content-and-page-space-resource
+ (let [^Cells tape (new-cells) ^Cells body (new-cells) ^Cells data (new-cells) ^Cells rows (new-cells)]
+  (dl-put-owner body 7) (scope body tape)
+  (assert-eq (si-page-effects tape (new-blobs) 6400 6400 (new-cells) 0 data rows) 1 "lowered")
+  (assert-eq (dl-op tape 0) (dl-mask-push) "mask scope")
+  (assert-eq (cells-at rows 7) -3 "page-space Form avoids image normalization")
+  (assert-eq (dl-op tape 4) (dl-owner) "content stays in page stream")
+  (assert-eq (dl-arg tape 4 0) 7 "semantic owner retained")
+  (assert-eq (dl-op tape 7) (dl-mask-pop) "scope closes")))
+(deftest test-html-page-mask-nesting-uses-separate-native-group-applications
+ (let [^Cells inner (new-cells) ^Cells tape (new-cells) ^Cells body (new-cells) ^Cells data (new-cells) ^Cells rows (new-cells)
+       ^Cells forms (new-cells) ^Cells ops (new-cells) ^Cells bytes (new-cells)]
+  (dl-put-owner body 7) (scope body inner) (scope inner tape)
+  (assert-eq (si-page-effects tape (new-blobs) 6400 6400 (new-cells) 0 data rows) 1 "nested lowering")
+  (assert-eq (dl-op tape 0) (dl-mask-push) "outer scope")
+  (assert-eq (dl-op tape 4) (dl-mask-push) "inner scope")
+  (pd-ops tape 6400 rows 0 0 (new-cells) ops forms bytes 0 (new-cells))
+  (assert-eq (cells-len forms) (* 2 (pd-form-stride)) "each mask has its own native content group")
+  (assert-that (< (pd-form-alpha forms 0) 0) "outer applies mask on Do")
+  (assert-that (< (pd-form-alpha forms 1) 0) "inner applies mask before outer group Do")))
+
+(deftest test-html-page-mask-resolves-counted-content-owners-before-lowering
+ (let [^Cells body (new-cells) ^Cells tape (new-cells) ^Cells tags (new-cells) ^Cells data (new-cells) ^Cells rows (new-cells)]
+  (cells-push tags 0) (cells-push tags 1) (cells-push tags 0) (cells-push tags 0) (cells-push tags 0) (cells-push tags 42)
+  (dl-put-owner body 0) (scope body tape)
+  (ep-structure-owners tags tape)
+  (si-page-effects tape (new-blobs) 6400 6400 (new-cells) 0 data rows)
+  (assert-eq (dl-arg tape 4 0) 42 "HTML box owner becomes structure id inside counted content")))

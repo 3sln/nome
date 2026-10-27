@@ -1,7 +1,8 @@
 ;; Document-local SVG image variants. Called on resolved display lists before
 ;; PDF operators; equivalent asset + used viewport shares exactly one Form.
 (ns nome.svgimage
-  (:require [nome.svgmask :refer [sm-image]]
+  (:require [nome.shadowraster :refer [sr-expand]]
+            [nome.svgmask :refer [sm-image]]
             [nome.cssgradient :refer [cg-asset cg-paint]]
             [nome.imagemeta :refer [im-prefix im-svg-alt-magic]]
             [nome.lang :refer [I32 Blob Blobs Cells Bytes new-cells new-bytes bytes-push bytes-blob blobs-at blobs-len]]
@@ -11,7 +12,7 @@
             [nome.svgpaintbounds :refer [sb-paint-bounds]]
             [nome.svgpaint :refer [sg-paint-text]]
             [nome.pdfdl :refer [pd-image-stride pd-kind-svg-source pd-kind-vector pd-kind-vector-pattern pd-vector-kind]]
-            [nome.displaylist :refer [dl-crop-tile dl-op dl-image dl-image-id dl-image-w dl-image-h dl-next dl-instance dl-arg dl-len dl-put-image dl-curve-clip dl-tile dl-tile-id dl-tile-tw dl-tile-th dl-embedded-image]]
+            [nome.displaylist :refer [dl-mask-push dl-mask-pop dl-crop-tile dl-op dl-image dl-image-id dl-image-w dl-image-h dl-next dl-instance dl-arg dl-len dl-put-image dl-curve-clip dl-tile dl-tile-id dl-tile-tw dl-tile-th dl-embedded-image]]
             [kin.lang :refer [defn declarefn return let set while if do + - * quot < > <= >= == != and or]]))
 (defn ^:pub ^I32 si-needed [^Cells rows]
   (let [^:mut ^I32 at 6] (while (< at (cells-len rows))
@@ -225,3 +226,41 @@
                   (if (or (== (dl-op tape at) (dl-tile)) (== (dl-op tape at) (dl-crop-tile))) (set variant (- variant bgbase)))
                   (cells-set tape (+ at 2) variant))))))
           (set at (dl-next tape at))))) (return 0))
+
+;; HTML masks keep their content in the ordinary page command stream. Only
+;; the geometric/paint mask becomes a reusable native SVG Form. A page-space
+;; marker suppresses the ordinary image unit-square normalization.
+(declarefn si-page-scope)
+(defn ^I32 si-page-scope [^Cells source ^Blobs faces ^I32 w ^I32 h ^I32 depth ^Cells prepared ^I32 bgbase
+                          ^:mut ^Cells data ^:mut ^Cells rows ^:mut ^Cells out]
+ (if (> depth 64) (return -1))
+ (let [^:mut ^I32 at 0]
+  (while (< at (cells-len source))
+   (let [^I32 op (dl-op source at) ^I32 total (dl-len source at) ^I32 next (dl-next source at)]
+    (if (or (== op 20) (== op 33))
+     (let [^:mut ^I32 header 3 ^:mut ^I32 mode 1 ^:mut ^I32 count (dl-arg source at 2)
+           ^Cells mask (new-cells) ^Cells resolved (new-cells) ^Cells bounds (new-cells) ^Cells child (new-cells)]
+      (if (== op 33) (do (set header 4) (set mode (dl-arg source at 2)) (set count (dl-arg source at 3))))
+      (if (or (< count 0) (> count (- total header))) (return -1))
+      (sa-copy source (+ at 2 header) count mask)
+      (sa-copy source (+ at 2 header count) (- total header count) child)
+      (if (== (si-expand mask w h 0 data rows resolved) 0) (return -1))
+      (if (== (sb-paint-bounds resolved w h bounds) 0) (return -1))
+      (let [^I32 id (si-group resolved w h bounds data rows)]
+       (if (< id 0) (return -1))
+       (cells-set rows (+ (* id (pd-image-stride)) 7) -3)
+       (cells-push out (dl-mask-push)) (cells-push out 2) (cells-push out id) (cells-push out mode))
+      (sr-expand child faces data rows) (si-variants child data rows prepared bgbase)
+      (if (< (si-page-scope child faces w h (+ depth 1) prepared bgbase data rows out) 0) (return -1))
+      (cells-push out (dl-mask-pop)) (cells-push out 0))
+     (sa-copy source at (- next at) out))
+    (set at next)))) (return 1))
+(defn ^:pub ^I32 si-page-effects [^:mut ^Cells tape ^Blobs faces ^I32 w ^I32 h ^Cells prepared ^I32 bgbase
+                                 ^:mut ^Cells data ^:mut ^Cells rows]
+ (let [^:mut ^I32 at 0 ^:mut ^I32 found 0]
+  (while (< at (cells-len tape))
+   (do (if (or (== (dl-op tape at) 20) (== (dl-op tape at) 33)) (set found 1)) (set at (dl-next tape at))))
+  (if (== found 0) (return 0))
+  (let [^Cells out (new-cells)]
+   (if (< (si-page-scope tape faces w h 0 prepared bgbase data rows out) 0) (return -1))
+   (cells-drop tape 0) (sa-copy out 0 (cells-len out) tape))) (return 1))

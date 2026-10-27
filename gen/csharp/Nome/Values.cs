@@ -1537,7 +1537,11 @@ public static class Values {
             int k = 0;
             while (k < kids) {
                 int kid = Grammar.GramProgram[(node + 2) + k];
-                if (CommaPairAt(kid, node, k, kids) == 1) {
+                if (PrefixCommaCount(node, k, kids) > 1) {
+                    int opts = PrefixCommaCount(node, k, kids);
+                    cur = MatchPrefixComma(work, accs, cur, vals, n, b, toks, node, k, opts, flags, mprog, mops, mstack, mctx, rng);
+                    k += opts;
+                } else if (CommaPairAt(kid, node, k, kids) == 1) {
                     cur = MatchPair(work, accs, cur, vals, n, b, toks, kid, Grammar.GramProgram[(node + 2) + (k + 1)], flags, mprog, mops, mstack, mctx, rng, 0);
                     k += 1;
                 } else if (PairCommaAt(kid, node, k, kids) == 1) {
@@ -2314,5 +2318,91 @@ public static class Values {
             return e - 3;
         }
         return e;
+    }
+    internal static int PrefixCommaCount(int node, int k, int kids) {
+        int j = k;
+        int more = 1;
+        while ((j < kids) && (more == 1)) {
+            int kid = Grammar.GramProgram[node + 2 + j];
+            if (Grammar.GramProgram[kid] == OpRep()) {
+                if (Grammar.GramProgram[kid + 2] == 0) {
+                    j += 1;
+                } else {
+                    more = 0;
+                }
+            } else {
+                more = 0;
+            }
+        }
+        if (((j - k) <= 1) || (j >= kids)) {
+            return 0;
+        }
+        int comma = Grammar.GramProgram[node + 2 + j];
+        if (Grammar.GramProgram[comma] != OpPunct()) {
+            return 0;
+        }
+        if (Grammar.GramProgram[comma + 2] != 1) {
+            return 0;
+        }
+        if (Grammar.GramNameBytes[Grammar.GramProgram[comma + 1]] != 44) {
+            return 0;
+        }
+        return j - k;
+    }
+    internal static int MatchPrefixComma(nome.Port.Cells work, nome.Port.Cells accs, int count, nome.Port.Cells vals, int n, byte[] b, nome.Port.Cells toks, int node, int k, int opts, nome.Port.Cells flags, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, int rng) {
+        int @base = nome.Port.CellsLen(work) - count;
+        nome.Port.Cells starts = nome.Port.NewCells();
+        nome.Port.Cells candidates = nome.Port.NewCells();
+        nome.Port.Cells answer = nome.Port.NewCells();
+        int comma = Grammar.GramProgram[node + 2 + k + opts];
+        int i = 0;
+        while (i < count) {
+            nome.Port.CellsPush(starts, nome.Port.CellsAt(work, @base + i));
+            i += 1;
+        }
+        i = 0;
+        while (i < count) {
+            int start = nome.Port.CellsAt(starts, i);
+            int cur = 1;
+            int j = 0;
+            nome.Port.CellsDrop(work, @base);
+            nome.Port.CellsPush(work, start);
+            while (j < opts) {
+                cur = MatchNode(work, accs, cur, vals, n, b, toks, Grammar.GramProgram[node + 2 + k + j], flags, mprog, mops, mstack, mctx, rng);
+                j += 1;
+            }
+            nome.Port.CellsDrop(candidates, 0);
+            j = 0;
+            while (j < cur) {
+                nome.Port.CellsPush(candidates, nome.Port.CellsAt(work, (nome.Port.CellsLen(work) - cur) + j));
+                j += 1;
+            }
+            j = 0;
+            while (j < nome.Port.CellsLen(candidates)) {
+                int pos = nome.Port.CellsAt(candidates, j);
+                if (pos == start) {
+                    AddUnique(answer, 0, pos);
+                } else {
+                    int a = 0;
+                    int got = 0;
+                    nome.Port.CellsDrop(work, @base);
+                    nome.Port.CellsPush(work, pos);
+                    got = MatchNode(work, accs, 1, vals, n, b, toks, comma, flags, mprog, mops, mstack, mctx, rng);
+                    while (a < got) {
+                        AddUnique(answer, 0, nome.Port.CellsAt(work, (nome.Port.CellsLen(work) - got) + a));
+                        a += 1;
+                    }
+                }
+                j += 1;
+            }
+            i += 1;
+        }
+        nome.Port.CellsDrop(work, @base);
+        i = 0;
+        while (i < nome.Port.CellsLen(answer)) {
+            nome.Port.CellsPush(work, nome.Port.CellsAt(answer, i));
+            i += 1;
+        }
+        return nome.Port.CellsLen(answer);
     }
 }

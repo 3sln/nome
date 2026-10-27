@@ -1,0 +1,1043 @@
+{
+  "cases_sha256": "b51b77d79f5c767c6d131a9461c421913f21c6e2654fd07236fd9cd5d4c408a9",
+  "values_sha256": "21c5be654ff1fd06b430122501b50e8193d017c04703832eba31bc374a3445b0",
+  "observer_source_sha256": "be9fa48d734a0c81bf0a4f05752f11838535befd0bf65c34e031721d67f3b6ae",
+  "chrome": "Google Chrome 156.0.8078.48",
+  "harness_sha256": "0853a8fa80b96458c762e513baca876af2804093bba7e3a6de2bcb927f6a4000",
+  "values": [
+    {
+      "id": "p0",
+      "element": {
+        "clip-path": "none",
+        "width": "80px",
+        "height": "40px",
+        "border-width": "0px",
+        "padding": "0px"
+      },
+      "before": {
+        "clip-path": "none",
+        "width": "auto",
+        "height": "auto",
+        "border-width": "0px",
+        "padding": "0px"
+      },
+      "rects": [
+        {
+          "x": 140,
+          "y": 140,
+          "width": 80,
+          "height": 40
+        }
+      ]
+    },
+    {
+      "id": "p1",
+      "element": {
+        "clip-path": "inset(0px)",
+        "width": "80px",
+        "height": "40px",
+        "border-width": "0px",
+        "padding": "0px"
+      },
+      "before": {
+        "clip-path": "none",
+        "width": "auto",
+        "height": "auto",
+        "border-width": "0px",
+        "padding": "0px"
+      },
+      "rects": [
+        {
+          "x": 140,
+          "y": 540,
+          "width": 80,
+          "height": 40
+        }
+      ]
+    },
+    {
+      "id": "p2",
+      "element": {
+        "clip-path": "inset(10px)",
+        "width": "80px",
+        "height": "40px",
+        "border-width": "0px",
+        "padding": "0px"
+      },
+      "before": {
+        "clip-path": "none",
+        "width": "auto",
+        "height": "auto",
+        "border-width": "0px",
+        "padding": "0px"
+      },
+      "rects": [
+        {
+          "x": 140,
+          "y": 940,
+          "width": 80,
+          "height": 40
+        }
+      ]
+    },
+    {
+      "id": "p3",
+      "element": {
+        "clip-path": "inset(25% 10%)",
+        "width": "80px",
+        "height": "40px",
+        "border-width": "0px",
+        "padding": "0px"
+      },
+      "before": {
+        "clip-path": "none",
+        "width": "auto",
+        "height": "auto",
+        "border-width": "0px",
+        "padding": "0px"
+      },
+      "rects": [
+        {
+          "x": 140,
+          "y": 1340,
+          "width": 80,
+          "height": 40
+        }
+      ]
+    },
+    {
+      "id": "p4",
+      "element": {
+        "clip-path": "inset(75%)",
+        "width": "80px",
+        "height": "40px",
+        "border-width": "0px",
+        "padding": "0px"
+      },
+      "before": {
+        "clip-path": "none",
+        "width": "auto",
+        "height": "auto",
+        "border-width": "0px",
+        "padding": "0px"
+      },
+      "rects": [
+        {
+          "x": 140,
+          "y": 1740,
+          "width": 80,
+          "height": 40
+        }
+      ]
+    },
+    {
+      "id": "p5",
+      "element": {
+        "clip-path": "inset(5px round 8px)",
+        "width": "80px",
+        "height": "40px",
+        "border-width": "0px",
+        "padding": "0px"
+      },
+      "before": {
+        "clip-path": "none",
+        "width": "auto",
+        "height": "auto",
+        "border-width": "0px",
+        "padding": "0px"
+      },
+      "rects": [
+        {
+          "x": 140,
+          "y": 2140,
+          "width": 80,
+          "height": 40
+        }
+      ]
+    },
+    {
+      "id": "p6",
+      "element": {
+        "clip-path": "circle()",
+        "width": "80px",
+        "height": "40px",
+        "border-width": "0px",
+        "padding": "0px"
+      },
+      "before": {
+        "clip-path": "none",
+        "width": "auto",
+        "height": "auto",
+        "border-width": "0px",
+        "padding": "0px"
+      },
+      "rects": [
+        {
+          "x": 140,
+          "y": 2540,
+          "width": 80,
+          "height": 40
+        }
+      ]
+    },
+    {
+      "id": "p7",
+      "element": {
+        "clip-path": "circle(farthest-side at 25% 50%)",
+        "width": "80px",
+        "height": "40px",
+        "border-width": "0px",
+        "padding": "0px"
+      },
+      "before": {
+        "clip-path": "none",
+        "width": "auto",
+        "height": "auto",
+        "border-width": "0px",
+        "padding": "0px"
+      },
+      "rects": [
+        {
+          "x": 140,
+          "y": 2940,
+          "width": 80,
+          "height": 40
+        }
+      ]
+    },
+    {
+      "id": "p8",
+      "element": {
+        "clip-path": "circle(10px at 25% 75%)",
+        "width": "80px",
+        "height": "40px",
+        "border-width": "0px",
+        "padding": "0px"
+      },
+      "before": {
+        "clip-path": "none",
+        "width": "auto",
+        "height": "auto",
+        "border-width": "0px",
+        "padding": "0px"
+      },
+      "rects": [
+        {
+          "x": 140,
+          "y": 3340,
+          "width": 80,
+          "height": 40
+        }
+      ]
+    },
+    {
+      "id": "p9",
+      "element": {
+        "clip-path": "ellipse(25% 25%)",
+        "width": "80px",
+        "height": "40px",
+        "border-width": "0px",
+        "padding": "0px"
+      },
+      "before": {
+        "clip-path": "none",
+        "width": "auto",
+        "height": "auto",
+        "border-width": "0px",
+        "padding": "0px"
+      },
+      "rects": [
+        {
+          "x": 140,
+          "y": 3740,
+          "width": 80,
+          "height": 40
+        }
+      ]
+    },
+    {
+      "id": "p10",
+      "element": {
+        "clip-path": "ellipse()",
+        "width": "80px",
+        "height": "40px",
+        "border-width": "0px",
+        "padding": "0px"
+      },
+      "before": {
+        "clip-path": "none",
+        "width": "auto",
+        "height": "auto",
+        "border-width": "0px",
+        "padding": "0px"
+      },
+      "rects": [
+        {
+          "x": 140,
+          "y": 4140,
+          "width": 80,
+          "height": 40
+        }
+      ]
+    },
+    {
+      "id": "p11",
+      "element": {
+        "clip-path": "polygon(0px 0px, 100% 0px, 50% 100%)",
+        "width": "80px",
+        "height": "40px",
+        "border-width": "0px",
+        "padding": "0px"
+      },
+      "before": {
+        "clip-path": "none",
+        "width": "auto",
+        "height": "auto",
+        "border-width": "0px",
+        "padding": "0px"
+      },
+      "rects": [
+        {
+          "x": 140,
+          "y": 4540,
+          "width": 80,
+          "height": 40
+        }
+      ]
+    },
+    {
+      "id": "p12",
+      "element": {
+        "clip-path": "polygon(evenodd, 0px 0px, 100% 0px, 100% 100%, 0px 100%)",
+        "width": "80px",
+        "height": "40px",
+        "border-width": "0px",
+        "padding": "0px"
+      },
+      "before": {
+        "clip-path": "none",
+        "width": "auto",
+        "height": "auto",
+        "border-width": "0px",
+        "padding": "0px"
+      },
+      "rects": [
+        {
+          "x": 140,
+          "y": 4940,
+          "width": 80,
+          "height": 40
+        }
+      ]
+    },
+    {
+      "id": "p13",
+      "element": {
+        "clip-path": "path(\"M 0 0 H 40 V 20 H 0 Z\")",
+        "width": "80px",
+        "height": "40px",
+        "border-width": "0px",
+        "padding": "0px"
+      },
+      "before": {
+        "clip-path": "none",
+        "width": "auto",
+        "height": "auto",
+        "border-width": "0px",
+        "padding": "0px"
+      },
+      "rects": [
+        {
+          "x": 140,
+          "y": 5340,
+          "width": 80,
+          "height": 40
+        }
+      ]
+    },
+    {
+      "id": "p14",
+      "element": {
+        "clip-path": "path(evenodd, \"M 0 0 H 40 V 20 H 0 Z\")",
+        "width": "80px",
+        "height": "40px",
+        "border-width": "0px",
+        "padding": "0px"
+      },
+      "before": {
+        "clip-path": "none",
+        "width": "auto",
+        "height": "auto",
+        "border-width": "0px",
+        "padding": "0px"
+      },
+      "rects": [
+        {
+          "x": 140,
+          "y": 5740,
+          "width": 80,
+          "height": 40
+        }
+      ]
+    },
+    {
+      "id": "p15",
+      "element": {
+        "clip-path": "inset(0px) padding-box",
+        "width": "80px",
+        "height": "40px",
+        "border-width": "2px",
+        "padding": "4px"
+      },
+      "before": {
+        "clip-path": "none",
+        "width": "auto",
+        "height": "auto",
+        "border-width": "0px",
+        "padding": "0px"
+      },
+      "rects": [
+        {
+          "x": 140,
+          "y": 6140,
+          "width": 80,
+          "height": 40
+        }
+      ]
+    },
+    {
+      "id": "p16",
+      "element": {
+        "clip-path": "content-box",
+        "width": "80px",
+        "height": "40px",
+        "border-width": "2px",
+        "padding": "4px"
+      },
+      "before": {
+        "clip-path": "none",
+        "width": "auto",
+        "height": "auto",
+        "border-width": "0px",
+        "padding": "0px"
+      },
+      "rects": [
+        {
+          "x": 140,
+          "y": 6540,
+          "width": 80,
+          "height": 40
+        }
+      ]
+    },
+    {
+      "id": "p17",
+      "element": {
+        "clip-path": "fill-box",
+        "width": "80px",
+        "height": "40px",
+        "border-width": "2px",
+        "padding": "4px"
+      },
+      "before": {
+        "clip-path": "none",
+        "width": "auto",
+        "height": "auto",
+        "border-width": "0px",
+        "padding": "0px"
+      },
+      "rects": [
+        {
+          "x": 140,
+          "y": 6940,
+          "width": 80,
+          "height": 40
+        }
+      ]
+    },
+    {
+      "id": "p18",
+      "element": {
+        "clip-path": "view-box",
+        "width": "80px",
+        "height": "40px",
+        "border-width": "2px",
+        "padding": "4px"
+      },
+      "before": {
+        "clip-path": "none",
+        "width": "auto",
+        "height": "auto",
+        "border-width": "0px",
+        "padding": "0px"
+      },
+      "rects": [
+        {
+          "x": 140,
+          "y": 7340,
+          "width": 80,
+          "height": 40
+        }
+      ]
+    },
+    {
+      "id": "p19",
+      "element": {
+        "clip-path": "inset(25%) content-box",
+        "width": "80px",
+        "height": "40px",
+        "border-width": "2px",
+        "padding": "4px"
+      },
+      "before": {
+        "clip-path": "none",
+        "width": "auto",
+        "height": "auto",
+        "border-width": "0px",
+        "padding": "0px"
+      },
+      "rects": [
+        {
+          "x": 140,
+          "y": 7740,
+          "width": 80,
+          "height": 40
+        }
+      ]
+    },
+    {
+      "id": "p20",
+      "element": {
+        "clip-path": "ellipse(10px 5px)",
+        "width": "80px",
+        "height": "40px",
+        "border-width": "0px",
+        "padding": "0px"
+      },
+      "before": {
+        "clip-path": "none",
+        "width": "auto",
+        "height": "auto",
+        "border-width": "0px",
+        "padding": "0px"
+      },
+      "rects": [
+        {
+          "x": 140,
+          "y": 8140,
+          "width": 80,
+          "height": 40
+        }
+      ]
+    },
+    {
+      "id": "p21",
+      "element": {
+        "clip-path": "circle(10px at calc(100% - 10px) calc(100% - 5px))",
+        "width": "80px",
+        "height": "40px",
+        "border-width": "0px",
+        "padding": "0px"
+      },
+      "before": {
+        "clip-path": "none",
+        "width": "auto",
+        "height": "auto",
+        "border-width": "0px",
+        "padding": "0px"
+      },
+      "rects": [
+        {
+          "x": 140,
+          "y": 8540,
+          "width": 80,
+          "height": 40
+        }
+      ]
+    },
+    {
+      "id": "p22",
+      "element": {
+        "clip-path": "ellipse(10px 5px at calc(100% - 10px) calc(100% - 5px))",
+        "width": "80px",
+        "height": "40px",
+        "border-width": "0px",
+        "padding": "0px"
+      },
+      "before": {
+        "clip-path": "none",
+        "width": "auto",
+        "height": "auto",
+        "border-width": "0px",
+        "padding": "0px"
+      },
+      "rects": [
+        {
+          "x": 140,
+          "y": 8940,
+          "width": 80,
+          "height": 40
+        }
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "name": "none control",
+      "css": "clip-path:none",
+      "expected": "",
+      "chrome_red_bounds": [
+        0,
+        0,
+        400,
+        400
+      ]
+    },
+    {
+      "name": "inset zero",
+      "css": "clip-path:inset(0)",
+      "expected": "1280,1280,5120,2560:0",
+      "chrome_red_bounds": [
+        140,
+        139,
+        80,
+        41
+      ],
+      "spec_bounds_css_px": [
+        140.0,
+        140.0,
+        80.0,
+        40.0
+      ]
+    },
+    {
+      "name": "inset lengths",
+      "css": "clip-path:inset(10px)",
+      "expected": "1920,1920,3840,1280:0",
+      "chrome_red_bounds": [
+        150,
+        149,
+        60,
+        21
+      ],
+      "spec_bounds_css_px": [
+        150.0,
+        150.0,
+        60.0,
+        20.0
+      ]
+    },
+    {
+      "name": "inset percentages",
+      "css": "clip-path:inset(25% 10%)",
+      "expected": "1792,1920,4096,1280:0",
+      "chrome_red_bounds": [
+        148,
+        149,
+        64,
+        21
+      ],
+      "spec_bounds_css_px": [
+        148.0,
+        150.0,
+        64.0,
+        20.0
+      ]
+    },
+    {
+      "name": "inset overlap empty",
+      "css": "clip-path:inset(75%)",
+      "expected": "empty:0",
+      "chrome_red_bounds": null
+    },
+    {
+      "name": "inset rounded",
+      "css": "clip-path:inset(5px round 8px)",
+      "expected": "1600,1600,4480,1920:0",
+      "chrome_red_bounds": [
+        145,
+        145,
+        70,
+        30
+      ],
+      "spec_bounds_css_px": [
+        145.0,
+        145.0,
+        70.0,
+        30.0
+      ]
+    },
+    {
+      "name": "circle closest",
+      "css": "clip-path:circle()",
+      "expected": "2560,1280,2560,2560:0",
+      "chrome_red_bounds": [
+        160,
+        140,
+        40,
+        40
+      ],
+      "spec_bounds_css_px": [
+        160.0,
+        140.0,
+        40.0,
+        40.0
+      ]
+    },
+    {
+      "name": "circle farthest",
+      "css": "clip-path:circle(farthest-side at 25% 50%)",
+      "expected": "-1280,-1280,7680,7680:0",
+      "chrome_red_bounds": [
+        100,
+        100,
+        120,
+        120
+      ],
+      "spec_bounds_css_px": [
+        100.0,
+        100.0,
+        120.0,
+        120.0
+      ]
+    },
+    {
+      "name": "circle length center",
+      "css": "clip-path:circle(10px at 25% 75%)",
+      "expected": "1920,2560,1280,1280:0",
+      "chrome_red_bounds": [
+        150,
+        160,
+        20,
+        20
+      ],
+      "spec_bounds_css_px": [
+        150.0,
+        160.0,
+        20.0,
+        20.0
+      ]
+    },
+    {
+      "name": "ellipse percentages",
+      "css": "clip-path:ellipse(25% 25%)",
+      "expected": "2560,1920,2560,1280:0",
+      "chrome_red_bounds": [
+        160,
+        150,
+        40,
+        20
+      ],
+      "spec_bounds_css_px": [
+        160.0,
+        150.0,
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "name": "ellipse closest",
+      "css": "clip-path:ellipse()",
+      "expected": "1280,1280,5120,2560:0",
+      "chrome_red_bounds": [
+        140,
+        140,
+        80,
+        40
+      ],
+      "spec_bounds_css_px": [
+        140.0,
+        140.0,
+        80.0,
+        40.0
+      ]
+    },
+    {
+      "name": "polygon triangle",
+      "css": "clip-path:polygon(0 0,100% 0,50% 100%)",
+      "expected": "1280,1280,5120,2560:0",
+      "chrome_red_bounds": [
+        140,
+        140,
+        80,
+        40
+      ],
+      "spec_bounds_css_px": [
+        140.0,
+        140.0,
+        80.0,
+        40.0
+      ]
+    },
+    {
+      "name": "polygon winding",
+      "css": "clip-path:polygon(evenodd,0 0,100% 0,100% 100%,0 100%)",
+      "expected": "1280,1280,5120,2560:1",
+      "chrome_red_bounds": [
+        140,
+        139,
+        80,
+        41
+      ],
+      "spec_bounds_css_px": [
+        140.0,
+        140.0,
+        80.0,
+        40.0
+      ]
+    },
+    {
+      "name": "path absolute",
+      "css": "clip-path:path(\"M0 0H40V20H0Z\")",
+      "expected": "1280,1280,2560,1280:0",
+      "chrome_red_bounds": [
+        140,
+        139,
+        40,
+        21
+      ],
+      "spec_bounds_css_px": [
+        140.0,
+        140.0,
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "name": "path winding",
+      "css": "clip-path:path(evenodd,\"M0 0H40V20H0Z\")",
+      "expected": "1280,1280,2560,1280:1",
+      "chrome_red_bounds": [
+        140,
+        139,
+        40,
+        21
+      ],
+      "spec_bounds_css_px": [
+        140.0,
+        140.0,
+        40.0,
+        20.0
+      ]
+    },
+    {
+      "name": "padding reference",
+      "css": "padding:4px;border:2px solid blue;clip-path:inset(0) padding-box",
+      "expected": "1408,1408,4864,2304:0",
+      "chrome_red_bounds": [
+        142,
+        141,
+        76,
+        37
+      ],
+      "spec_bounds_css_px": [
+        142.0,
+        142.0,
+        76.0,
+        36.0
+      ]
+    },
+    {
+      "name": "content reference",
+      "css": "padding:4px;border:2px solid blue;clip-path:content-box",
+      "expected": "1664,1664,4352,1792:0",
+      "chrome_red_bounds": [
+        146,
+        145,
+        68,
+        29
+      ],
+      "spec_bounds_css_px": [
+        146.0,
+        146.0,
+        68.0,
+        28.0
+      ]
+    },
+    {
+      "name": "fill maps content",
+      "css": "padding:4px;border:2px solid blue;clip-path:fill-box",
+      "expected": "1664,1664,4352,1792:0",
+      "chrome_red_bounds": [
+        146,
+        145,
+        68,
+        29
+      ],
+      "spec_bounds_css_px": [
+        146.0,
+        146.0,
+        68.0,
+        28.0
+      ]
+    },
+    {
+      "name": "view maps border",
+      "css": "padding:4px;border:2px solid blue;clip-path:view-box",
+      "expected": "1280,1280,5120,2560:0",
+      "chrome_red_bounds": [
+        140,
+        139,
+        80,
+        41
+      ],
+      "spec_bounds_css_px": [
+        140.0,
+        140.0,
+        80.0,
+        40.0
+      ]
+    },
+    {
+      "name": "box before shape",
+      "css": "padding:4px;border:2px solid blue;clip-path:content-box inset(25%)",
+      "expected": "2752,2112,2176,896:0",
+      "chrome_red_bounds": [
+        163,
+        152,
+        34,
+        15
+      ],
+      "spec_bounds_css_px": [
+        163.0,
+        153.0,
+        34.0,
+        14.0
+      ]
+    },
+    {
+      "name": "ellipse lengths",
+      "css": "clip-path:ellipse(10px 5px)",
+      "expected": "3200,2240,1280,640:0",
+      "chrome_red_bounds": [
+        170,
+        155,
+        20,
+        10
+      ],
+      "spec_bounds_css_px": [
+        170.0,
+        155.0,
+        20.0,
+        10.0
+      ]
+    },
+    {
+      "name": "circle four-part position",
+      "css": "clip-path:circle(10px at right 10px bottom 5px)",
+      "expected": "5120,2880,1280,1280:0",
+      "chrome_red_bounds": [
+        200,
+        165,
+        20,
+        20
+      ],
+      "spec_bounds_css_px": [
+        200.0,
+        165.0,
+        20.0,
+        20.0
+      ]
+    },
+    {
+      "name": "ellipse four-part position",
+      "css": "clip-path:ellipse(10px 5px at right 10px bottom 5px)",
+      "expected": "5120,3200,1280,640:0",
+      "chrome_red_bounds": [
+        200,
+        170,
+        20,
+        10
+      ],
+      "spec_bounds_css_px": [
+        200.0,
+        170.0,
+        20.0,
+        10.0
+      ]
+    }
+  ],
+  "nested": {
+    "source_sha256": "9f2022183381b7fdf906b93bc6721012223ef1a3c34bd5fa794063e761552ea7",
+    "pages": 1,
+    "words": [
+      "Nested",
+      "clips"
+    ],
+    "samples": [
+      {
+        "x": 50,
+        "y": 50,
+        "rgb": [
+          0,
+          0,
+          255
+        ]
+      },
+      {
+        "x": 90,
+        "y": 50,
+        "rgb": [
+          255,
+          255,
+          255
+        ]
+      },
+      {
+        "x": 50,
+        "y": 90,
+        "rgb": [
+          255,
+          255,
+          255
+        ]
+      },
+      {
+        "x": 90,
+        "y": 90,
+        "rgb": [
+          255,
+          255,
+          255
+        ]
+      }
+    ]
+  },
+  "text": {
+    "source_sha256": "9bd615879e59fa518eb93539788bb9a8c8bcdd6c4864989f9f5936b03eae6b08",
+    "pages": 1,
+    "words": [
+      "Clipped",
+      "text",
+      "Native",
+      "clip",
+      "text"
+    ]
+  },
+  "document": {
+    "id": "clipped-production-cards",
+    "source_sha256": "b67ede76ccc1b0b6495ef6905dc1a2b750a95e071927f2b6b00e427a01792cd0",
+    "pages": 1,
+    "words": [
+      "Production",
+      "cut",
+      "sheet",
+      "Approved",
+      "shapes",
+      "for",
+      "the",
+      "next",
+      "print",
+      "run.",
+      "Inset",
+      "Circle",
+      "Ellipse",
+      "Polygon",
+      "Path",
+      "Resource",
+      "Ready",
+      "for",
+      "approval"
+    ]
+  }
+}

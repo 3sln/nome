@@ -968,3 +968,9 @@ pub fn dl_put_untext_mode(mut tape: &mut crate::port::Cells) -> i32 {
     crate::port::cells_push(tape, 0);
     return 0;
 }
+pub fn dl_mask_push() -> i32 {
+    return 41;
+}
+pub fn dl_mask_pop() -> i32 {
+    return 42;
+}

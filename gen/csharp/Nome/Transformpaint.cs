@@ -6,7 +6,7 @@ namespace nome;
 
 public static class Transformpaint {
     public static int HpAt(nome.Port.Cells images, int start, int q) {
-        if (start < 0) {
+        if ((start < 0) || (q < 0)) {
             return -1;
         }
         int @base = (start + 2) + ((nome.Port.CellsAt(images, start) * 5) + nome.Port.CellsAt(images, start + 1));
@@ -14,7 +14,10 @@ public static class Transformpaint {
         if (@base >= end) {
             return -1;
         }
-        return @base + (q * 7);
+        if (nome.Port.CellsAt(images, @base) != -1173001) {
+            return -1;
+        }
+        return @base + 1 + (q * 7);
     }
     public static int HpBuild(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells placed, nome.Port.Cells frags, int root, int vw, int vh, nome.Port.Cells images) {
         int start = Overflowpaint.OvStart(images);
@@ -33,6 +36,7 @@ public static class Transformpaint {
             return 0;
         }
         nome.Port.CellsDrop(images, nome.Port.CellsLen(images) - 3);
+        nome.Port.CellsPush(images, -1173001);
         int q = 0;
         nome.Port.Cells ctx = nome.Port.NewCells();
         nome.Port.Cells matrix = nome.Port.NewCells();

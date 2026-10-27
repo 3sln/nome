@@ -2623,6 +2623,85 @@
           "max_ink_diff": 0.2
         }
       ]
+    },
+    {
+      "id": "clipped-production-cards",
+      "title": "Production cut sheet",
+      "category": "report",
+      "features": [
+        "HTML basic shape clipping",
+        "HTML SVG clip reference",
+        "subtree clipping"
+      ],
+      "required_text": [
+        "Production cut sheet",
+        "Ready for approval"
+      ],
+      "identity": true,
+      "page_footer": false,
+      "nome_pages": 1,
+      "regions": [
+        {
+          "page": 1,
+          "x": 344,
+          "y": 112,
+          "width": 224,
+          "height": 64,
+          "dpi": 288,
+          "max_mae": 0.025,
+          "max_ink_diff": 0.2
+        },
+        {
+          "page": 1,
+          "x": 344,
+          "y": 204,
+          "width": 224,
+          "height": 64,
+          "dpi": 288,
+          "max_mae": 0.025,
+          "max_ink_diff": 0.2
+        },
+        {
+          "page": 1,
+          "x": 344,
+          "y": 296,
+          "width": 224,
+          "height": 64,
+          "dpi": 288,
+          "max_mae": 0.025,
+          "max_ink_diff": 0.2
+        },
+        {
+          "page": 1,
+          "x": 344,
+          "y": 388,
+          "width": 224,
+          "height": 64,
+          "dpi": 288,
+          "max_mae": 0.025,
+          "max_ink_diff": 0.2
+        },
+        {
+          "page": 1,
+          "x": 344,
+          "y": 480,
+          "width": 224,
+          "height": 64,
+          "dpi": 288,
+          "max_mae": 0.025,
+          "max_ink_diff": 0.2
+        },
+        {
+          "page": 1,
+          "x": 344,
+          "y": 572,
+          "width": 224,
+          "height": 64,
+          "dpi": 288,
+          "max_mae": 0.025,
+          "max_ink_diff": 0.2
+        }
+      ]
     }
   ],
   "oracle_gaps": {

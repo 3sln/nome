@@ -4,12 +4,12 @@
 (ns nome.svgclip
  (:require [nome.svgtext :refer [st-layout-mode]]
             [nome.vectorbounds :refer [vb-bounds]]
-            [nome.lang :refer [I32 I64 i64 Blobs new-blobs Cells Bytes new-cells new-bytes bytes-len bytes-blob bytes-push]]
-           [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set]]
+            [nome.lang :refer [I32 I64 Blob i64 Blobs new-blobs Cells Bytes new-cells new-bytes bytes-len bytes-blob bytes-push]]
+           [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set blob-u8 blob-len]]
            [nome.dom :refer [node-at nf-first nf-next nf-kind nk-element nf-start nf-span]]
            [nome.svgdata :refer [sd-attr sd-is sd-blob-is sn-text sn-clip-path sn-clip-path-units sn-object-bounding-box sn-transform sn-use sn-href sn-x sn-y sn-svg sn-symbol sn-width sn-height]]
-           [nome.svgshape :refer [sh-shape]]
-           [nome.svgstyle :refer [ss-compute ss-source-compute ss-shadow]]
+           [nome.svgshape :refer [sh-shape sh-resource-ellipse]]
+           [nome.svgstyle :refer [ss-build ss-compute ss-source-compute ss-shadow]]
            [nome.svggradient :refer [gr-find]]
            [nome.svgparse :refer [sv-transform sv-matrix sv-attr-length sv-viewport]]
            [nome.svgasset :refer [sa-copy]]
@@ -99,6 +99,7 @@
   (sd-attr nodes attrs text el (sn-transform) 0 transform)
   (if (== (sv-transform (bytes-blob transform) local) 0) (return 0))
   (set local-tolerance (vp-local-tolerance local tolerance))
+  (if (< local-tolerance 2) (set local-tolerance 2))
   (if (== (sd-is text (node-at nodes el (nf-start)) (node-at nodes el (nf-span)) (sn-use)) 1)
    (let [^Bytes href (new-bytes) ^Cells translation (new-cells)]
     (if (== (sd-attr nodes attrs text el (sn-href) 0 href) 0) (sd-attr nodes attrs text el (sn-href) 1 href))
@@ -123,7 +124,8 @@
    (if (== (sd-is text (node-at nodes el (nf-start)) (node-at nodes el (nf-span)) (sn-text)) 1)
     (do (cells-set computed 1 -1) (cells-set computed 2 0) (cells-set computed 24 65536) (cells-set computed 29 65536)
         (if (== (st-layout-mode nodes attrs text styles values el computed vw vh faces fontdata uni wc pd 1 body) 0) (return 0)))
-   (do (if (== (sh-shape styles values nodes attrs text el vw vh local-tolerance path) 0) (return 0))
+   (do (if (== (sh-shape styles values nodes attrs text el vw vh local-tolerance path) 0)
+         (if (== (sh-resource-ellipse styles values nodes attrs text el vw vh local-tolerance path) 0) (return 0)))
        (if (and (== (cells-at computed 11) 0) (> (cells-len path) 0)) (dl-put-curve body (cells-at computed 28) 0 -1 path))
        (let [^:mut ^I32 child (node-at nodes el (nf-first))]
         (while (>= child 0)
@@ -185,3 +187,17 @@
 (defn ^:pub ^I32 sc-wrap [^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^I32 el ^Cells computed ^I32 vw ^I32 vh ^I32 tolerance ^I32 depth ^Cells content ^:mut ^Cells out]
  (let [^Blobs faces (new-blobs) ^Cells fontdata (new-cells) ^Cells uni (new-cells) ^Cells wc (new-cells) ^Cells pd (new-cells)]
   (return (sc-wrap-text faces fontdata uni wc pd nodes attrs text styles values el computed vw vh tolerance depth content out))))
+
+;; A CSS layout box supplies the same local SVG clip resource and bounding box
+;; as an SVG graphics element. Keep union, use, winding and nested clips here.
+(defn ^:pub ^I32 sc-css-clip [^Cells nodes ^Cells attrs ^Cells text ^Blob reference
+                            ^I32 vw ^I32 vh ^Cells box ^:mut ^Cells out]
+  (let [^Cells styles (new-cells) ^Cells values (new-cells) ^Cells computed (new-cells)
+        ^:mut ^I32 k 0]
+    (ss-build nodes attrs text 0 styles values)
+    (while (< k 28) (do (cells-push computed 0) (set k (+ k 1))))
+    (cells-set computed 27 (+ (cells-len styles) 1))
+    (cells-push styles (cells-len values)) (cells-push styles (blob-len reference)) (set k 0)
+    (while (< k (blob-len reference)) (do (cells-push values (blob-u8 reference k)) (set k (+ k 1))))
+    (return (sc-resource (new-blobs) (new-cells) (new-cells) (new-cells) (new-cells)
+              nodes attrs text styles values 0 computed vw vh 64 0 (new-cells) box out))))

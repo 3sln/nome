@@ -702,7 +702,7 @@ public static class Exclusion {
         }
         return 0;
     }
-    internal static int ExNext(nome.Port.Cells toks, int i, int end) {
+    public static int ExNext(nome.Port.Cells toks, int i, int end) {
         // The first token at or after `i` that says something, or `end`.
         int k = i;
         while (k < end) {
@@ -771,7 +771,7 @@ public static class Exclusion {
         }
         return -1;
     }
-    internal static int ExLp(byte[] b, nome.Port.Cells toks, int i, int end, nome.Port.Cells ctx, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells @out) {
+    public static int ExLp(byte[] b, nome.Port.Cells toks, int i, int end, nome.Port.Cells ctx, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells @out) {
         // One `<length-percentage>` at token `i`, pushed as its pair --
         // the percentage in 64ths of one and the length added to it --
         // answering the token after it, or -1. A `calc()` runs to its
@@ -1230,7 +1230,7 @@ public static class Exclusion {
     public static int ExRecAt(nome.Port.Cells shapes, int at, int field) {
         return nome.Port.CellsAt(shapes, at + field);
     }
-    internal static int ExRes(int pct, int add, int basis) {
+    public static int ExRes(int pct, int add, int basis) {
         // A pair resolved against its basis: `pct` 64ths of a percent of
         // it, and `add`.
         return Lu.LuAdd(Lu.LuScale(basis, pct, 6400), add);

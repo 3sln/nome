@@ -1643,7 +1643,11 @@ func MatchNode(work *port.Cells, accs *port.Cells, count int32, vals *port.Cells
 		var k int32 = 0
 		for k < kids {
 			var kid int32 = grammar.GramProgram[(node+2)+k]
-			if commaPairAt(kid, node, k, kids) == 1 {
+			if prefixCommaCount(node, k, kids) > 1 {
+				var opts int32 = prefixCommaCount(node, k, kids)
+				cur = matchPrefixComma(work, accs, cur, vals, n, b, toks, node, k, opts, flags, mprog, mops, mstack, mctx, rng)
+				k += opts
+			} else if commaPairAt(kid, node, k, kids) == 1 {
 				cur = matchPair(work, accs, cur, vals, n, b, toks, kid, grammar.GramProgram[(node+2)+(k+1)], flags, mprog, mops, mstack, mctx, rng, 0)
 				k += 1
 			} else if pairCommaAt(kid, node, k, kids) == 1 {
@@ -2445,4 +2449,92 @@ func innerEnd(toks *port.Cells, e int32) int32 {
 		return e - 3
 	}
 	return e
+}
+
+func prefixCommaCount(node int32, k int32, kids int32) int32 {
+	var j int32 = k
+	var more int32 = 1
+	for (j < kids) && (more == 1) {
+		var kid int32 = grammar.GramProgram[node+2+j]
+		if grammar.GramProgram[kid] == opRep() {
+			if grammar.GramProgram[kid+2] == 0 {
+				j += 1
+			} else {
+				more = 0
+			}
+		} else {
+			more = 0
+		}
+	}
+	if ((j - k) <= 1) || (j >= kids) {
+		return 0
+	}
+	var comma int32 = grammar.GramProgram[node+2+j]
+	if grammar.GramProgram[comma] != opPunct() {
+		return 0
+	}
+	if grammar.GramProgram[comma+2] != 1 {
+		return 0
+	}
+	if grammar.GramNameBytes[grammar.GramProgram[comma+1]] != 44 {
+		return 0
+	}
+	return j - k
+}
+
+func matchPrefixComma(work *port.Cells, accs *port.Cells, count int32, vals *port.Cells, n int32, b []byte, toks *port.Cells, node int32, k int32, opts int32, flags *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, rng int32) int32 {
+	var base int32 = port.CellsLen(work) - count
+	var starts *port.Cells = port.NewCells()
+	var candidates *port.Cells = port.NewCells()
+	var answer *port.Cells = port.NewCells()
+	var comma int32 = grammar.GramProgram[node+2+k+opts]
+	var i int32 = 0
+	for i < count {
+		port.CellsPush(starts, port.CellsAt(work, base+i))
+		i += 1
+	}
+	i = 0
+	for i < count {
+		var start int32 = port.CellsAt(starts, i)
+		var cur int32 = 1
+		var j int32 = 0
+		port.CellsDrop(work, base)
+		port.CellsPush(work, start)
+		for j < opts {
+			cur = MatchNode(work, accs, cur, vals, n, b, toks, grammar.GramProgram[node+2+k+j], flags, mprog, mops, mstack, mctx, rng)
+			j += 1
+		}
+		port.CellsDrop(candidates, 0)
+		j = 0
+		for j < cur {
+			port.CellsPush(candidates, port.CellsAt(work, (port.CellsLen(work)-cur)+j))
+			j += 1
+		}
+		j = 0
+		for j < port.CellsLen(candidates) {
+			var pos int32 = port.CellsAt(candidates, j)
+			if pos == start {
+				addUnique(answer, 0, pos)
+			} else {
+				var a int32 = 0
+				var got int32 = 0
+				port.CellsDrop(work, base)
+				port.CellsPush(work, pos)
+				got = MatchNode(work, accs, 1, vals, n, b, toks, comma, flags, mprog, mops, mstack, mctx, rng)
+				for a < got {
+					addUnique(answer, 0, port.CellsAt(work, (port.CellsLen(work)-got)+a))
+					a += 1
+				}
+			}
+			j += 1
+		}
+		i += 1
+	}
+	port.CellsDrop(work, base)
+	i = 0
+	for i < port.CellsLen(answer) {
+		port.CellsPush(work, port.CellsAt(answer, i))
+		i += 1
+	}
+	return port.CellsLen(answer)
 }

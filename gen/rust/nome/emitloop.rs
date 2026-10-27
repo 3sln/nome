@@ -3,10 +3,12 @@
 
 use crate::nome::borderimage::*;
 use crate::nome::boxtree::*;
+use crate::nome::clipeffect::*;
 use crate::nome::displaylist::*;
 use crate::nome::dlbuild::*;
 use crate::nome::ellipsis::*;
 use crate::nome::footpayload::*;
+use crate::nome::htmlclip::*;
 use crate::nome::overflowpaint::*;
 use crate::nome::pagectx::*;
 use crate::nome::paint::*;
@@ -22,6 +24,7 @@ use crate::nome::svgimage::*;
 use crate::nome::tablepaint::*;
 use crate::nome::tagged::*;
 use crate::nome::transformpaint::*;
+use crate::nome::usedtext::*;
 use crate::nome::wm::*;
 
 pub fn ep_page_geo(geo: &mut crate::port::Cells, prog: i32, page: i32, field: i32) -> i32 {
@@ -155,7 +158,7 @@ pub fn ep_tagged_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::
     let nb: i32 = pa_count(order);
     let mut g: i32 = 0;
     while g < nb {
-        if bg_opacity(colours, g) < 255 {
+        if (bg_opacity(colours, g) < 255) || (ut_clip_active(t, rows, bx_at(boxes, g, bf_el())) == 1) {
             let marked: &mut crate::port::Cells = &mut crate::port::Cells::new();
             pa_group_marks(order, steps, g, marked);
             crate::port::cells_drop(steps, 0);
@@ -206,23 +209,35 @@ pub fn ep_table_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::p
     db_resolved_edges(frags, colours);
     ov_build(boxes, kids, nodes, t, rows, placed, images);
     hp_build(boxes, nodes, t, rows, sizes, placed, frags, root, vw, vh, images);
+    hc_build(boxes, nodes, attrs, text, t, rows, sizes, lens, placed, frags, radii, root, vw, vh, images);
     return crate::port::cells_len(steps);
 }
 pub fn ep_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, imgs: &mut crate::port::Cells, bgx: &mut crate::port::Cells, bgl: &mut crate::port::Cells, placed: &mut crate::port::Cells, texts: &mut crate::port::Cells, mut steps: &mut crate::port::Cells, mut colours: &mut crate::port::Cells, mut borders: &mut crate::port::Cells, mut radii: &mut crate::port::Cells, mut images: &mut crate::port::Cells, mut lattice: &mut crate::port::Cells, mut index: &mut crate::port::Cells, root: i32, vw: i32, vh: i32) -> i32 {
     return ep_tagged_paint_inputs(boxes, kids, nodes, t, rows, sizes, lens, imgs, bgx, bgl, placed, texts, steps, colours, borders, radii, images, lattice, index, root, vw, vh, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
 }
-pub(crate) fn ep_structure_owners(tags: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
-    // Resolve producer box owners to structure resource ids BEFORE the
-    // backend sees the tape. The PDF writer reads no box or fragment.
+pub fn ep_structure_owners(tags: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
+    // Resolve producer box owners, including counted mask content, to
+    // structure ids before the backend. Resource mask owners stay local.
     let mut at: i32 = 0;
     while at < crate::port::cells_len(tape) {
-        if dl_op(tape, at) == dl_owner() {
+        let op: i32 = dl_op(tape, at);
+        let mut next: i32 = dl_next(tape, at);
+        if op == dl_owner() {
             let r#box: i32 = dl_arg(tape, at, 0);
             if r#box >= 0 {
                 crate::port::cells_set(tape, at + 2, st_owner(tags, r#box));
             }
         }
-        at = dl_next(tape, at);
+        if (op == 20) || (op == 33) {
+            let mut header: i32 = 3;
+            let mut count: i32 = dl_arg(tape, at, 2);
+            if op == 33 {
+                header = 4;
+                count = dl_arg(tape, at, 3);
+            }
+            next = at + 2 + header + count;
+        }
+        at = next;
     }
     return 0;
 }
@@ -404,7 +419,7 @@ pub fn ep_pages(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells
     // that already said whether the glyph was seen -- so the tape is read
     // BEFORE `pd-ops` and not after it, in the same order.
     let nfaces: i32 = (faces).len() as i32;
-    let svg: i32 = si_needed(imgrows);
+    let mut svg: i32 = si_needed(imgrows);
     let ops: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let path: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let quad: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -431,8 +446,31 @@ pub fn ep_pages(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells
         if sv_start(radii) < crate::port::cells_len(radii) {
             sr_expand(tape, faces, imgbytes, imgrows);
         }
+        if hc_start(images) >= 0 {
+            let lowered: i32 = si_page_effects(tape, faces, ep_page_geo(geo, prog, pg, pcx_geo_box_width()), ep_flip(geo, prog, pg), svgprepared, bgbase, imgbytes, imgrows);
+            if lowered < 0 {
+                panic!("{}", "HTML mask lowering failed");
+            }
+            if lowered > 0 {
+                svg = 1;
+            }
+        }
         while at < crate::port::cells_len(tape) {
             let op: i32 = dl_op(tape, at);
+            if op == dl_mask_push() {
+                let key: i32 = 0 - ((dl_arg(tape, at, 0) * 2) + dl_arg(tape, at, 1) + 1);
+                let mut seen: i32 = 0;
+                let mut ai: i32 = 0;
+                while ai < crate::port::cells_len(alphas) {
+                    if crate::port::cells_at(alphas, ai) == key {
+                        seen = 1;
+                    }
+                    ai += 1;
+                }
+                if seen == 0 {
+                    crate::port::cells_push(alphas, key);
+                }
+            }
             if op == dl_fill() {
                 ep_note_alpha(alphas, aseen, pd_alpha(dl_fill_colour(tape, at)));
             }

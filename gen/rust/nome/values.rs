@@ -1541,7 +1541,11 @@ pub fn match_node(mut work: &mut crate::port::Cells, mut accs: &mut crate::port:
         let mut k: i32 = 0;
         while k < kids {
             let kid: i32 = GRAM_PROGRAM[((node + 2) + k) as usize];
-            if comma_pair_at(kid, node, k, kids) == 1 {
+            if prefix_comma_count(node, k, kids) > 1 {
+                let opts: i32 = prefix_comma_count(node, k, kids);
+                cur = match_prefix_comma(work, accs, cur, vals, n, b, toks, node, k, opts, flags, mprog, mops, mstack, mctx, rng);
+                k += opts;
+            } else if comma_pair_at(kid, node, k, kids) == 1 {
                 cur = match_pair(work, accs, cur, vals, n, b, toks, kid, GRAM_PROGRAM[((node + 2) + (k + 1)) as usize], flags, mprog, mops, mstack, mctx, rng, 0);
                 k += 1;
             } else if pair_comma_at(kid, node, k, kids) == 1 {
@@ -2318,4 +2322,90 @@ pub(crate) fn inner_end(toks: &mut crate::port::Cells, e: i32) -> i32 {
         return e - 3;
     }
     return e;
+}
+pub(crate) fn prefix_comma_count(node: i32, k: i32, kids: i32) -> i32 {
+    let mut j: i32 = k;
+    let mut more: i32 = 1;
+    while (j < kids) && (more == 1) {
+        let kid: i32 = GRAM_PROGRAM[(node + 2 + j) as usize];
+        if GRAM_PROGRAM[(kid) as usize] == op_rep() {
+            if GRAM_PROGRAM[(kid + 2) as usize] == 0 {
+                j += 1;
+            } else {
+                more = 0;
+            }
+        } else {
+            more = 0;
+        }
+    }
+    if ((j - k) <= 1) || (j >= kids) {
+        return 0;
+    }
+    let comma: i32 = GRAM_PROGRAM[(node + 2 + j) as usize];
+    if GRAM_PROGRAM[(comma) as usize] != op_punct() {
+        return 0;
+    }
+    if GRAM_PROGRAM[(comma + 2) as usize] != 1 {
+        return 0;
+    }
+    if GRAM_NAME_BYTES[(GRAM_PROGRAM[(comma + 1) as usize]) as usize] != 44 {
+        return 0;
+    }
+    return j - k;
+}
+pub(crate) fn match_prefix_comma(mut work: &mut crate::port::Cells, mut accs: &mut crate::port::Cells, count: i32, mut vals: &mut crate::port::Cells, n: i32, b: &[u8], toks: &mut crate::port::Cells, node: i32, k: i32, opts: i32, mut flags: &mut crate::port::Cells, mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mctx: &mut crate::port::Cells, rng: i32) -> i32 {
+    let base: i32 = crate::port::cells_len(work) - count;
+    let starts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let candidates: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let answer: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let comma: i32 = GRAM_PROGRAM[(node + 2 + k + opts) as usize];
+    let mut i: i32 = 0;
+    while i < count {
+        crate::port::cells_push(starts, crate::port::cells_at(work, base + i));
+        i += 1;
+    }
+    i = 0;
+    while i < count {
+        let start: i32 = crate::port::cells_at(starts, i);
+        let mut cur: i32 = 1;
+        let mut j: i32 = 0;
+        crate::port::cells_drop(work, base);
+        crate::port::cells_push(work, start);
+        while j < opts {
+            cur = match_node(work, accs, cur, vals, n, b, toks, GRAM_PROGRAM[(node + 2 + k + j) as usize], flags, mprog, mops, mstack, mctx, rng);
+            j += 1;
+        }
+        crate::port::cells_drop(candidates, 0);
+        j = 0;
+        while j < cur {
+            crate::port::cells_push(candidates, crate::port::cells_at(work, (crate::port::cells_len(work) - cur) + j));
+            j += 1;
+        }
+        j = 0;
+        while j < crate::port::cells_len(candidates) {
+            let pos: i32 = crate::port::cells_at(candidates, j);
+            if pos == start {
+                add_unique(answer, 0, pos);
+            } else {
+                let mut a: i32 = 0;
+                let mut got: i32 = 0;
+                crate::port::cells_drop(work, base);
+                crate::port::cells_push(work, pos);
+                got = match_node(work, accs, 1, vals, n, b, toks, comma, flags, mprog, mops, mstack, mctx, rng);
+                while a < got {
+                    add_unique(answer, 0, crate::port::cells_at(work, (crate::port::cells_len(work) - got) + a));
+                    a += 1;
+                }
+            }
+            j += 1;
+        }
+        i += 1;
+    }
+    crate::port::cells_drop(work, base);
+    i = 0;
+    while i < crate::port::cells_len(answer) {
+        crate::port::cells_push(work, crate::port::cells_at(answer, i));
+        i += 1;
+    }
+    return crate::port::cells_len(answer);
 }

@@ -1,0 +1,36 @@
+;; Low-level clip context application; no source-tree or shaping dependency.
+(ns nome.clipeffect
+ (:require [nome.lang :refer [I32 Cells new-cells]]
+           [nome.port :refer [cells-at cells-len cells-push cells-drop]]
+           [nome.imagemeta :refer [im-copy]]
+           [nome.displaylist :refer [dl-put-curve-clip dl-put-unclip]]
+           [nome.round :refer [rd-fp-at rd-fp-box rd-fp-page]]
+           [kin.lang :refer [defn return let set while if do + - < > >= == and]]))
+(defn ^:pub ^I32 hc-start [^Cells images]
+ (let [^I32 n (cells-len images)]
+  (if (>= n 6)
+   (if (and (== (cells-at images (- n 4)) -1181001) (== (cells-at images (- n 6)) -1181001))
+    (return (cells-at images (- n 5)))))) (return -1))
+;; Apply after the complete atomic context has been painted. All placements of
+;; the box on this page contribute to a union; descendants are painted once.
+(defn ^:pub ^I32 hc-wrap [^Cells images ^Cells placed ^I32 box ^I32 p ^I32 from ^:mut ^Cells tape]
+ (let [^I32 start (hc-start images)]
+  (if (< start 0) (return 0))
+  (let [^I32 page (rd-fp-at placed p (rd-fp-page)) ^Cells path (new-cells) ^Cells mask (new-cells) ^Cells content (new-cells)
+        ^:mut ^I32 q 0 ^:mut ^I32 kind 0 ^:mut ^I32 rule 0]
+   (while (< q (cells-at images start))
+    (do (if (and (== (rd-fp-at placed q (rd-fp-box)) box) (== (rd-fp-at placed q (rd-fp-page)) page))
+          (let [^I32 at (cells-at images (+ start 3 q))]
+           (if (>= at 0)
+            (do (set kind (cells-at images at)) (set rule (cells-at images (+ at 1)))
+             (if (== kind 1) (im-copy images (+ at 3) (cells-at images (+ at 2)) path)
+               (im-copy images (+ at 3) (cells-at images (+ at 2)) mask))))))
+        (set q (+ q 1))))
+   (if (== kind 0) (return 0))
+   (im-copy tape from (- (cells-len tape) from) content) (cells-drop tape from)
+   (if (== kind 1)
+    (do (dl-put-curve-clip tape rule path) (im-copy content 0 (cells-len content) tape) (dl-put-unclip tape))
+    (do (cells-push tape 20) (cells-push tape (+ 3 (cells-len mask) (cells-len content)))
+        (cells-push tape (cells-at images (+ start 1))) (cells-push tape (cells-at images (+ start 2)))
+        (cells-push tape (cells-len mask)) (im-copy mask 0 (cells-len mask) tape) (im-copy content 0 (cells-len content) tape)))
+   (return 1))))

@@ -702,7 +702,7 @@ pub(crate) fn ex_rider(kind: i32) -> i32 {
     }
     return 0;
 }
-pub(crate) fn ex_next(toks: &mut crate::port::Cells, i: i32, end: i32) -> i32 {
+pub fn ex_next(toks: &mut crate::port::Cells, i: i32, end: i32) -> i32 {
     // The first token at or after `i` that says something, or `end`.
     let mut k: i32 = i;
     while k < end {
@@ -771,7 +771,7 @@ pub(crate) fn ex_close(toks: &mut crate::port::Cells, i: i32, end: i32) -> i32 {
     }
     return -1;
 }
-pub(crate) fn ex_lp(b: &[u8], toks: &mut crate::port::Cells, i: i32, end: i32, mut ctx: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+pub fn ex_lp(b: &[u8], toks: &mut crate::port::Cells, i: i32, end: i32, mut ctx: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     // One `<length-percentage>` at token `i`, pushed as its pair --
     // the percentage in 64ths of one and the length added to it --
     // answering the token after it, or -1. A `calc()` runs to its
@@ -1230,7 +1230,7 @@ pub fn ex_rec_find(shapes: &mut crate::port::Cells, r#box: i32) -> i32 {
 pub fn ex_rec_at(shapes: &mut crate::port::Cells, at: i32, field: i32) -> i32 {
     return crate::port::cells_at(shapes, at + field);
 }
-pub(crate) fn ex_res(pct: i32, add: i32, basis: i32) -> i32 {
+pub fn ex_res(pct: i32, add: i32, basis: i32) -> i32 {
     // A pair resolved against its basis: `pct` 64ths of a percent of
     // it, and `add`.
     return lu_add(lu_scale(basis, pct, 6400), add);

@@ -1,0 +1,62 @@
+#!/usr/bin/env python3
+"""D1181: four identical native PDFs, Chrome regions and a frozen RED witness."""
+from pathlib import Path
+import runpy,argparse,tempfile,json,hashlib,os,subprocess,re
+api=runpy.run_path(str(Path(__file__).with_name('acceptance')),run_name='htmlclips_proof_api')
+p=argparse.ArgumentParser();p.add_argument('--drivers',required=True,type=Path);p.add_argument('--before',required=True,type=Path);p.add_argument('--output',required=True,type=Path);a=p.parse_args();api['disk_check']();m=json.loads((api['CORPUS']/'manifest.json').read_text());doc=next(d for d in m['documents'] if d['id']=='clipped-production-cards');ref=json.loads(api['REFERENCE'].read_text())['documents'][doc['id']];result={}
+result['driver_sources']=runpy.run_path(str(Path(__file__).with_name('driver-sources')))['verify'](a.drivers)
+with tempfile.TemporaryDirectory(prefix='nome-htmlclips-proof-') as tmp:
+ w=Path(tmp);hashes={}
+ for host in ['go','rust','java','csharp']:
+  api['disk_check']();pdf=w/(host+'.pdf');data=api['nome_pdf'](a.drivers,doc,pdf,host);api['run'](['qpdf','--check',pdf]);hashes[host]=hashlib.sha256(data).hexdigest();assert b'/Subtype /Image' not in data,'clip geometry stays native';assert api['page_count'](pdf)==1 and api['pdf_words'](pdf)==ref['words']
+ assert len(set(hashes.values()))==1,hashes;result['primary']=dict(hashes=hashes,qpdf=True,images=0)
+ for label,drivers in [('frozen',a.before),('current',a.drivers)]:
+  pdf=w/(label+'.pdf');api['nome_pdf'](drivers,doc,pdf);actual=dict(pages=api['page_count'](pdf),words=api['pdf_words'](pdf),rasters=api['raster'](pdf,w/label,m['raster']),regions=api['regions'](pdf,w/label,doc));comparison=api['compare'](actual,ref,m['raster'],0);failures,scores=api['compare_regions'](actual['regions'],ref['regions'],doc);comparison.update(region_failures=failures,regions=scores);result[label]=comparison
+  if label=='frozen':
+   assert comparison['failures'] or failures,'frozen must fail'
+   assert all(score['mae']>region['max_mae'] or score['ink_diff']>region['max_ink_diff'] for score,region in zip(scores,doc['regions'])),comparison
+  else:assert not comparison['failures'] and not failures,comparison
+ supplementary=json.loads((api['REPO']/'docs/research/data/d1181/chrome.json').read_text())
+ for fixture in ['nested','text']:
+  expected=supplementary[fixture];hashes={}
+  for host in ['go','rust','java','csharp']:
+   pdf=w/(fixture+'-'+host+'.pdf');data=api['nome_pdf'](a.drivers,dict(id='htmlclipinput/'+fixture),pdf,host);hashes[host]=hashlib.sha256(data).hexdigest();api['run'](['qpdf','--check',pdf]);assert api['pdf_words'](pdf)==expected['words'] and api['page_count'](pdf)==expected['pages'];assert b'/Subtype /Image' not in data
+   if fixture=='nested':
+    api['run'](['pdftoppm','-r','96','-singlefile',pdf,w/'nested-rgb']);raw=(w/'nested-rgb.ppm').read_bytes();h=re.match(rb'P6\s+(\d+)\s+(\d+)\s+255\s',raw);width,height=map(int,h.groups());pixels=raw[h.end():]
+    for sample in expected['samples']:
+     x,y=sample['x'],sample['y'];rgb=list(pixels[(y*width+x)*3:(y*width+x)*3+3]);assert max(abs(a-b) for a,b in zip(rgb,sample['rgb']))<=1,(fixture,host,sample,rgb)
+  assert len(set(hashes.values()))==1;result[fixture]=dict(hashes=hashes,qpdf=True)
+ profiles={}
+ control=w/'native-clip.html';control.write_text('<!doctype html><style>@page{size:200px 160px;margin:0}body{margin:0}div{width:80px;height:40px;background:red;clip-path:inset(10px)}</style><div></div>')
+ for label,part,path in [('native-control',0,control),('svg-clip-a2',2,api['CORPUS']/(doc['id']+'.html'))]:
+  hashes={}
+  for host in ['go','rust','java','csharp']:
+   binary=a.drivers/('render-java' if host=='java' else 'driver-'+host);env=dict(os.environ,LC_ALL='en_US.UTF-8',NOME_SETTING_PROFILE_PART=str(part),NOME_SETTING_PROFILE_LEVEL='0')
+   r=subprocess.run([str(binary),'--stage=render','--base=https://acceptance.invalid/','--root='+str(api['CORPUS']),str(path)],env=env,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=180);assert r.returncode==0,(label,host,r.stderr[-2000:]);cells=r.stdout.split();data=bytes(map(int,cells[1:]));assert int(cells[0])==len(data);hashes[host]=hashlib.sha256(data).hexdigest();pdf=w/(label+'-'+host+'.pdf');pdf.write_bytes(data);api['run'](['qpdf','--check',pdf])
+   if part:api['run'](['python3','kin/scripts/tagged.py','--profile',pdf])
+   if part==0:assert b'/SMask' not in data and b'/S /Transparency' not in data
+  assert len(set(hashes.values()))==1,hashes;profiles[label]=dict(hashes=hashes,qpdf=True)
+ refusals={}
+ for label,path in [('native',control),('svg',api['CORPUS']/(doc['id']+'.html'))]:
+  arms={}
+  for side,drivers in ([('before',a.before),('after',a.drivers)] if label=='native' else [('after',a.drivers)]):
+   for host in ['go','rust','java','csharp']:
+    binary=drivers/('render-java' if host=='java' else 'driver-'+host);env=dict(os.environ,LC_ALL='en_US.UTF-8',NOME_SETTING_PROFILE_PART='1',NOME_SETTING_PROFILE_LEVEL='0')
+    r=subprocess.run([str(binary),'--stage=render','--base=https://acceptance.invalid/','--root='+str(api['CORPUS']),str(path)],env=env,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=180)
+    reason=b'CIDSet inventory' if label=='native' else b'PDF/A-1 forbids transparency'
+    assert r.returncode!=0 and reason in r.stderr+r.stdout,(label,side,host,r.stderr[-2000:]);arms[side+'-'+host]=reason.decode()
+  refusals[label]=arms
+ result['profiles']=profiles;result['a1_refusals']=refusals
+ source=api['CORPUS']/'htmlclipinput/text.html';control_text=w/'text-control.html';control_text.write_text(source.read_text().replace('url(../fonts/','url(https://acceptance.invalid/fonts/').replace('</head>','<style>#probe{clip-path:none!important}</style></head>'))
+ tagged={}
+ for label,path in [('clip',source),('control',control_text)]:
+  hashes={};counts=[]
+  for host in ['go','rust','java','csharp']:
+   binary=a.drivers/('render-java' if host=='java' else 'driver-'+host);env=dict(os.environ,LC_ALL='en_US.UTF-8',NOME_SETTING_PROFILE_PART='2',NOME_SETTING_PROFILE_LEVEL='2',NOME_SETTING_PROFILE_UA='1')
+   r=subprocess.run([str(binary),'--stage=render','--base=https://acceptance.invalid/','--root='+str(api['CORPUS']),str(path)],env=env,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=180);assert r.returncode==0,(label,host,r.stderr[-2000:]);cells=r.stdout.split();data=bytes(map(int,cells[1:]));assert int(cells[0])==len(data);hashes[host]=hashlib.sha256(data).hexdigest();pdf=w/('tagged-'+label+'-'+host+'.pdf');pdf.write_bytes(data);api['run'](['qpdf','--check',pdf]);api['run'](['python3','kin/scripts/tagged.py','--profile','--complete',pdf]);assert api['pdf_words'](pdf)==supplementary['text']['words'];qdf=pdf.with_suffix('.qdf');api['run'](['qpdf','--qdf','--object-streams=disable',pdf,qdf]);counts.append(len(re.findall(rb'/MCID\s+\d+\s*>>\s*BDC',qdf.read_bytes())))
+  assert len(set(hashes.values()))==1;tagged[label]=dict(hashes=hashes,mcids=counts)
+ assert tagged['clip']['mcids']==tagged['control']['mcids'] and min(tagged['clip']['mcids'])>0,tagged
+ result['tagged_a2a_ua']=tagged
+
+ a.output.write_text(json.dumps(result,indent=2)+'\n')
+print('HTML clip proof PASS')

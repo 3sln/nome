@@ -1,0 +1,269 @@
+;; D1181. HTML clip paths use the existing shape arithmetic and SVG paths.
+;; Optional placement metadata is built once; a painting context clips its
+;; entire subtree, including its own border and outline, after native opacity.
+(ns nome.htmlclip
+ (:require [nome.lang :refer [I32 Blob Bytes Cells new-cells new-bytes bytes-push bytes-blob]]
+           [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set blob-u8 blob-len]]
+           [nome.usedtext :refer [us-clip-path ut-clip-active ut-any-clip ut-from ut-to ut-at]]
+           [nome.usedlen :refer [ul-font-size ul-box-edge ul-margin ul-bg-position-words ul-bg-position-group ul-bg-position-axis]]
+           [nome.cssvalues :refer [ctx-fill cx-font-size cx-root-font-size cx-vw cx-vh]]
+           [nome.csstokens :refer [css-tokenize-range ct-ident ct-function ct-string ct-delim ct-comma ct-rparen ct-lparen name-cp name-next]]
+           [nome.kwtable :refer [kw-fold]]
+           [nome.exclusion :refer [ex-parse-outside ex-next ex-lp ex-res]]
+           [nome.clip :refer [cp-box cp-inset cp-circle cp-ellipse cp-agnostic]]
+           [nome.radius :refer [rd-used]]
+           [nome.background :refer [bg-offset]]
+           [nome.svggeom :refer [vg-arc vg-ellipse]]
+           [nome.svgpath :refer [sp-prefix]]
+           [nome.svgparse :refer [sv-matrix]]
+           [nome.svgclip :refer [sc-css-clip]]
+           [nome.svgasset :refer [sa-copy]]
+           [nome.vectorpath :refer [vp-move vp-line vp-close vp-transform vp-compose]]
+           [nome.displaylist :refer [dl-put-curve-clip dl-put-unclip dl-put-transform dl-put-untransform dl-op dl-arg]]
+           [nome.boxtree :refer [bx-at bf-el]]
+           [nome.overflowpaint :refer [ov-start ov-magic ov-cell ov-pick]]
+           [nome.transformpaint :refer [hp-at]]
+           [nome.round :refer [rd-fp-count rd-fp-at rd-fp-box rd-fp-page rd-fp-frag rd-fp-inline rd-fp-block]]
+           [nome.fragment :refer [fr-at ff-mode ff-inline-size ff-block-size ff-padding ff-border]]
+           [nome.geom :refer [gm-width gm-height]]
+           [kin.lang :refer [defn defdata return let set while if do comment + - * quot rem < > <= >= == != and or]]))
+(defdata hc-words :emitter kin.lang/flat-array :data [110 111 110 101 99 111 110 116 101 110 116 45 98 111 120 112 97 100 100 105 110 103 45 98 111 120 98 111 114 100 101 114 45 98 111 120 109 97 114 103 105 110 45 98 111 120 102 105 108 108 45 98 111 120 115 116 114 111 107 101 45 98 111 120 118 105 101 119 45 98 111 120 112 97 116 104 101 118 101 110 111 100 100 114 111 117 110 100 97 116] :accessors {^I32 hc-byte [^I32 ignored ^I32 at]})
+(defdata hc-rows :emitter kin.lang/flat-array :data [0 4 4 11 15 11 26 10 36 10 46 8 54 10 64 8 72 4 76 7 83 5 88 2] :accessors {^I32 hc-row [^I32 ignored ^I32 at]})
+(defn ^:pub ^I32 hc-is [^Blob t ^I32 from ^I32 to ^I32 word]
+ (let [^:mut ^I32 i from ^:mut ^I32 k 0 ^I32 n (hc-row 0 (+ (* word 2) 1))]
+  (while (< i to)
+   (do (if (>= k n) (return 0))
+       (if (!= (kw-fold (name-cp t i to)) (hc-byte 0 (+ (hc-row 0 (* word 2)) k))) (return 0))
+       (set i (name-next t i to)) (set k (+ k 1))))
+  (if (== k n) (return 1))) (return 0))
+(defn ^I32 hc-pair [^Cells vals ^I32 at ^I32 basis]
+ (return (ex-res (cells-at vals at) (* (cells-at vals (+ at 1)) 16) basis)))
+(defn ^:pub ^I32 hc-round [^I32 x ^I32 y ^I32 w ^I32 h ^Cells radii ^:mut ^Cells path]
+ (if (or (<= w 0) (<= h 0)) (return 1))
+ (let [^:mut ^I32 c 0]
+  (vp-move path (+ x (cells-at radii 0)) y)
+  (while (< c 4)
+   (let [^I32 k (rem (+ c 1) 4) ^I32 rx (cells-at radii (* k 2)) ^I32 ry (cells-at radii (+ (* k 2) 1))
+         ^:mut ^I32 sx (+ x w) ^:mut ^I32 sy y ^:mut ^I32 ex (+ x w) ^:mut ^I32 ey (+ y ry)]
+    (if (== c 0) (set sx (- sx rx)))
+    (if (== c 1) (do (set sy (- (+ y h) ry)) (set ey (+ y h)) (set ex (- ex rx))))
+    (if (== c 2) (do (set sx (+ x rx)) (set sy (+ y h)) (set ex x) (set ey (- (+ y h) ry))))
+    (if (== c 3) (do (set sx x) (set sy (+ y ry)) (set ex (+ x rx)) (set ey y)))
+    (vp-line path sx sy)
+    (if (and (> rx 0) (> ry 0)) (vg-arc path sx sy rx ry 0 0 1 ex ey 64)
+      (vp-line path ex ey))
+    (set c (+ c 1)))))
+ (vp-close path) (return 1))
+(defn ^I32 hc-zero-radii [^:mut ^Cells radii]
+ (cells-drop radii 0) (let [^:mut ^I32 k 0] (while (< k 8) (do (cells-push radii 0) (set k (+ k 1))))) (return 0))
+(defn ^I32 hc-corners [^Blob t ^Cells toks ^I32 from ^I32 end ^I32 w ^I32 h ^:mut ^Cells ctx ^:mut ^Cells radii]
+ (let [^Cells args (new-cells) ^Cells prog (new-cells) ^Cells ops (new-cells) ^Cells stack (new-cells) ^Cells raw (new-cells)
+       ^:mut ^I32 p (ex-next toks from end) ^:mut ^I32 nx 0 ^:mut ^I32 ny 0 ^:mut ^I32 slash 0]
+  (while (< p end)
+   (if (and (== (cells-at toks (* p 3)) (ct-delim)) (== (blob-u8 t (cells-at toks (+ (* p 3) 1))) 47))
+    (do (set slash 1) (set p (ex-next toks (+ p 1) end)))
+    (do (set p (ex-lp t toks p end ctx prog ops stack args)) (if (< p 0) (return 0))
+        (if (== slash 0) (set nx (+ nx 1)) (set ny (+ ny 1))) (set p (ex-next toks p end)))))
+  (if (or (== nx 0) (> nx 4)) (return 0)) (if (> ny 4) (return 0))
+  (let [^:mut ^I32 c 0]
+   (while (< c 4)
+    (let [^:mut ^I32 ix c ^:mut ^I32 iy c]
+     (if (>= ix nx) (set ix (rem ix 2))) (if (>= ix nx) (set ix 0))
+     (if (== ny 0) (set iy ix)
+      (do (if (>= iy ny) (set iy (rem iy 2))) (if (>= iy ny) (set iy 0)) (set iy (+ nx iy))))
+     (cells-push raw 0) (cells-push raw (hc-pair args (* ix 2) w))
+     (cells-push raw 0) (cells-push raw (hc-pair args (* iy 2) h)) (set c (+ c 1)))))
+  (rd-used radii raw w h)) (return 1))
+
+(defn ^I32 hc-position-four [^Blob t ^I32 from ^I32 to ^Cells context ^I32 w ^I32 h ^:mut ^Cells out]
+ (let [^Cells words (new-cells) ^Cells group (new-cells) ^Cells toks (new-cells) ^Cells prog (new-cells)
+       ^Cells ops (new-cells) ^Cells stack (new-cells) ^Cells ctx (new-cells) ^Cells axis (new-cells)
+       ^I32 n (ul-bg-position-words t from to words) ^:mut ^I32 a 0]
+  (if (< n 3) (return 0))
+  (ul-bg-position-group t words n group)
+  (if (or (== (cells-at group 0) 0) (== (cells-at group 6) 0)) (return 0))
+  (while (< a 2)
+   (let [^I32 i (* a 6) ^:mut ^I32 basis w]
+    (if (== a 1) (set basis h))
+    (ul-bg-position-axis t toks prog ops stack ctx (cells-at context (cx-font-size)) (cells-at context (cx-root-font-size))
+                         (cells-at context (cx-vw)) (cells-at context (cx-vh)) (cells-at group (+ i 1)) (cells-at group (+ i 2))
+                         (cells-at group (+ i 3)) (cells-at group (+ i 4)) (cells-at group (+ i 5)) axis)
+    (cells-push out (bg-offset basis 0 (cells-at axis 0) (* (cells-at axis 1) 16) (cells-at axis 2)))
+    (set a (+ a 1))))) (return 1))
+
+;; x/y/w/h and edges use LU. Output uses the SVG Q10 vector contract.
+;; -1 means no clipping, 0/1 are the winding rule. path() delegates its
+;; SVG grammar to sp-prefix; the CSS string decoder preserves CSS escapes.
+(defn ^:pub ^I32 hc-shape [^Blob t ^I32 from ^I32 to ^Cells ctx0 ^I32 x ^I32 y ^I32 w ^I32 h ^Cells edges ^Cells box-radii ^:mut ^Cells path]
+ (cells-drop path 0)
+ (let [^Cells toks (new-cells) ^Cells fn-toks (new-cells) ^Cells shape (new-cells) ^Cells ctx (new-cells)
+       ^Cells prog (new-cells) ^Cells ops (new-cells) ^Cells stack (new-cells) ^Cells position (new-cells) ^Cells parse-toks (new-cells) ^Cells box (new-cells) ^Cells geo (new-cells) ^Cells work (new-cells) ^Cells radii (new-cells)
+       ^:mut ^I32 p 0 ^:mut ^I32 depth 0 ^:mut ^I32 reference 2 ^:mut ^I32 seen-box 0 ^:mut ^I32 function-at -1 ^:mut ^I32 rule 0]
+  (sa-copy ctx0 0 (cells-len ctx0) ctx) (css-tokenize-range toks t from to)
+  (while (< p (cells-len toks))
+   (let [^I32 kind (cells-at toks p) ^I32 at (cells-at toks (+ p 1)) ^I32 span (cells-at toks (+ p 2))]
+    (if (and (== kind (ct-ident)) (== depth 0))
+     (let [^:mut ^I32 b 1]
+      (while (< b 8)
+       (do (if (== (hc-is t at (+ at span) b) 1)
+             (do (set seen-box 1) (if (<= b 4) (set reference (- b 1))) (if (== b 5) (set reference 0)) (if (>= b 6) (set reference 2)))) (set b (+ b 1)))))
+     (do (if (== kind (ct-function)) (do (set depth (+ depth 1)) (if (< function-at 0) (set function-at p))))
+         (if (== kind (ct-lparen)) (set depth (+ depth 1)))
+         (if (> depth 0) (sa-copy toks p 3 fn-toks))
+         (if (== kind (ct-rparen)) (set depth (- depth 1)))))
+    (set p (+ p 3))))
+  (if (and (< function-at 0) (== seen-box 0)) (return -1))
+  (cp-box box x y w h edges reference)
+  (let [^I32 bx (* (cells-at box 0) 16) ^I32 by (* (cells-at box 1) 16) ^I32 bw (* (cells-at box 2) 16) ^I32 bh (* (cells-at box 3) 16)]
+   (hc-zero-radii radii)
+   (if (< function-at 0)
+    (do (if (>= (cells-len box-radii) 8)
+          (let [^:mut ^I32 c 0]
+           (while (< c 4)
+            (let [^:mut ^I32 hx (- (cells-at box-radii (* c 2)) (- bx (* x 16)))
+                  ^:mut ^I32 hy (- (cells-at box-radii (+ (* c 2) 1)) (- by (* y 16)))]
+             (if (or (== c 1) (== c 2)) (set hx (- (cells-at box-radii (* c 2)) (- (* (+ x w) 16) (+ bx bw)))))
+             (if (>= c 2) (set hy (- (cells-at box-radii (+ (* c 2) 1)) (- (* (+ y h) 16) (+ by bh)))))
+             (if (< hx 0) (set hx 0)) (if (< hy 0) (set hy 0))
+             (cells-set radii (* c 2) hx) (cells-set radii (+ (* c 2) 1) hy) (set c (+ c 1))))))
+        (hc-round bx by bw bh radii path) (return 0)))
+   (if (== (hc-is t (cells-at toks (+ function-at 1)) (- (+ (cells-at toks (+ function-at 1)) (cells-at toks (+ function-at 2))) 1) 8) 1)
+    (let [^Bytes raw (new-bytes) ^:mut ^I32 j 3]
+     (while (< j (cells-len fn-toks))
+      (let [^I32 kind (cells-at fn-toks j) ^I32 a (cells-at fn-toks (+ j 1)) ^I32 n (cells-at fn-toks (+ j 2))]
+       (if (== (hc-is t a (+ a n) 9) 1) (set rule 1))
+       (if (== kind (ct-string))
+        (let [^:mut ^I32 k (+ a 1) ^I32 end (- (+ a n) 1)]
+         (while (< k end) (do (bytes-push raw (name-cp t k end)) (set k (name-next t k end))))))
+       (set j (+ j 3))))
+     (if (== (sp-prefix (bytes-blob raw) path 64) 0) (return -1))
+     (let [^:mut ^I32 cursor 0] (while (< cursor (cells-len path))
+      (let [^I32 n (cells-at path (+ cursor 1)) ^:mut ^I32 k 0]
+       (while (< k n) (do (cells-set path (+ cursor 2 k) (+ bx (cells-at path (+ cursor 2 k))))
+                            (cells-set path (+ cursor 3 k) (+ by (cells-at path (+ cursor 3 k)))) (set k (+ k 2))))
+       (set cursor (+ cursor 2 n))))) (return rule)))
+   (let [^:mut ^I32 token 0 ^:mut ^I32 replaced 0]
+    (while (< token (cells-len fn-toks))
+     (let [^I32 ta (cells-at fn-toks (+ token 1)) ^I32 tn (cells-at fn-toks (+ token 2))]
+      (if (== (hc-is t ta (+ ta tn) 11) 1)
+       (if (== (hc-position-four t (+ ta tn) (cells-at fn-toks (- (cells-len fn-toks) 2)) ctx bw bh position) 1)
+        (do (sa-copy fn-toks 0 token parse-toks) (sa-copy fn-toks (- (cells-len fn-toks) 3) 3 parse-toks) (set replaced 1))))
+      (set token (+ token 3))))
+    (if (== replaced 0) (sa-copy fn-toks 0 (cells-len fn-toks) parse-toks)))
+   (if (== (ex-parse-outside shape prog ops stack ctx t parse-toks 0 0) 0) (return -1))
+   (let [^I32 which (cells-at shape 1)]
+    (if (== which 1)
+     (do (cp-inset geo work bx by bw bh (hc-pair shape 5 bh) (hc-pair shape 7 bw) (hc-pair shape 9 bh) (hc-pair shape 11 bw))
+      (let [^:mut ^I32 j 0 ^I32 end (- (quot (cells-len fn-toks) 3) 1)]
+       (while (< j end)
+        (let [^I32 a (cells-at fn-toks (+ (* j 3) 1)) ^I32 n (cells-at fn-toks (+ (* j 3) 2))]
+         (if (== (hc-is t a (+ a n) 10) 1)
+          (hc-corners t fn-toks (+ j 1) end (cells-at geo 2) (cells-at geo 3) ctx radii))
+         (set j (+ j 1)))))
+      (hc-round (cells-at geo 0) (cells-at geo 1) (cells-at geo 2) (cells-at geo 3) radii path)))
+    (if (or (== which 2) (== which 3))
+     (let [^:mut ^I32 cx 0 ^:mut ^I32 cy 0 ^:mut ^I32 rx 0 ^:mut ^I32 ry 0]
+      (if (== which 2)
+       (let [^:mut ^I32 mode 4 ^:mut ^I32 px (hc-pair shape 8 bw) ^:mut ^I32 py (hc-pair shape 10 bh)]
+        (if (== (cells-len position) 2) (do (set px (cells-at position 0)) (set py (cells-at position 1))))
+        (if (== (cells-at shape 5) 1) (set mode 0)) (if (== (cells-at shape 5) 2) (set mode 2))
+        (cp-circle geo bx by bw bh mode (hc-pair shape 6 (cp-agnostic bw bh)) px py)
+        (set cx (cells-at geo 0)) (set cy (cells-at geo 1)) (set rx (cells-at geo 2)) (set ry rx))
+       (do (set cx (+ bx (hc-pair shape 11 bw))) (set cy (+ by (hc-pair shape 13 bh)))
+        (if (== (cells-len position) 2) (do (set cx (+ bx (cells-at position 0))) (set cy (+ by (cells-at position 1)))))
+        (let [^:mut ^I32 mx 4 ^:mut ^I32 my 4]
+         (if (== (cells-at shape 5) 1) (set mx 0)) (if (== (cells-at shape 5) 2) (set mx 2))
+         (if (== (cells-at shape 8) 1) (set my 0)) (if (== (cells-at shape 8) 2) (set my 2))
+         (cp-ellipse geo bx by bw bh mx (hc-pair shape 6 bw) (hc-pair shape 9 bh) (- cx bx) (- cy by))
+         (set rx (cells-at geo 2))
+         (cp-ellipse geo bx by bw bh my (hc-pair shape 6 bw) (hc-pair shape 9 bh) (- cx bx) (- cy by))
+         (set ry (cells-at geo 3)))))
+      (if (and (> rx 0) (> ry 0))
+       (vg-ellipse path cx cy rx ry 64))))
+    (if (== which 4)
+     (let [^:mut ^I32 j 5 ^:mut ^I32 first 1 ^:mut ^I32 k 0]
+      (while (< k (cells-len fn-toks))
+       (let [^I32 a (cells-at fn-toks (+ k 1)) ^I32 n (cells-at fn-toks (+ k 2))]
+        (if (== (hc-is t a (+ a n) 9) 1) (set rule 1)) (set k (+ k 3))))
+      (while (< j (cells-len shape))
+       (let [^I32 px (+ bx (hc-pair shape j bw)) ^I32 py (+ by (hc-pair shape (+ j 2) bh))]
+        (if (== first 1) (vp-move path px py) (vp-line path px py)) (set first 0) (set j (+ j 4))))
+      (vp-close path)))
+    (return rule)))))
+
+(defn ^I32 hc-matrix [^Cells images ^I32 start ^Cells placed ^Cells frags ^I32 box ^I32 p ^:mut ^Cells total]
+ (let [^Cells chain (new-cells) ^Cells local (new-cells) ^Cells product (new-cells) ^:mut ^I32 b box ^:mut ^I32 depth 0]
+  (sv-matrix total 65536 0 0 65536 0 0)
+  (while (and (>= b 0) (< depth (cells-at images start)))
+   (do (cells-push chain b) (set b (ov-cell images start b 0)) (set depth (+ depth 1))))
+  (let [^:mut ^I32 c (- (cells-len chain) 1)]
+   (while (>= c 0)
+    (let [^I32 q (ov-pick images start placed frags (cells-at chain c) p) ^I32 at (hp-at images start q)]
+     (if (and (>= q 0) (>= at 0))
+      (if (== (cells-at images at) 1)
+       (let [^:mut ^I32 k 0]
+        (cells-drop local 0) (cells-drop product 0)
+        (while (< k 6) (do (let [^:mut ^I32 v (cells-at images (+ at 1 k))]
+                            (if (>= k 4) (set v (* v 16))) (cells-push local v)) (set k (+ k 1))))
+        (vp-compose total local product) (cells-drop total 0) (sa-copy product 0 6 total))))
+     (set c (- c 1)))))) (return 0))
+(defn ^I32 hc-transform-path [^Cells matrix ^:mut ^Cells path]
+ (let [^:mut ^I32 p 0]
+  (while (< p (cells-len path))
+   (let [^I32 n (cells-at path (+ p 1)) ^:mut ^I32 k 0]
+    (while (< k n)
+     (let [^I32 x (cells-at path (+ p 2 k)) ^I32 y (cells-at path (+ p 3 k))
+           ^I32 tx (vp-transform matrix 0 x y 0) ^I32 ty (vp-transform matrix 0 x y 1)]
+      (cells-set path (+ p 2 k) tx) (cells-set path (+ p 3 k) ty) (set k (+ k 2))))
+    (set p (+ p 2 n))))) (return 0))
+(defn ^:pub ^I32 hc-build [^Cells boxes ^Cells nodes ^Cells attrs ^Cells text ^Blob t ^Cells rows ^Cells sizes ^Cells lens
+                           ^Cells placed ^Cells frags ^Cells box-radii ^I32 root ^I32 vw ^I32 vh ^:mut ^Cells images]
+ (if (== (ut-any-clip t rows) 0) (return 0))
+ (let [^I32 os (ov-start images) ^I32 np (rd-fp-count placed) ^Cells records (new-cells) ^Cells offsets (new-cells)
+       ^:mut ^I32 p 0]
+  (if (< os 0) (return 0))
+  (while (< p np)
+   (let [^I32 box (rd-fp-at placed p (rd-fp-box)) ^I32 el (bx-at boxes box (bf-el))]
+    (cells-push offsets -1)
+    (if (== (ut-clip-active t rows el) 1)
+     (let [^Cells ctx (new-cells) ^Cells edges (new-cells) ^Cells radius-in (new-cells) ^Cells radii (new-cells)
+           ^Cells path (new-cells) ^Cells matrix (new-cells) ^Cells svg (new-cells) ^Cells reference-box (new-cells)
+           ^I32 f (rd-fp-at placed p (rd-fp-frag)) ^I32 mode (fr-at frags f (ff-mode))
+           ^I32 x (rd-fp-at placed p (rd-fp-inline)) ^I32 y (rd-fp-at placed p (rd-fp-block))
+           ^I32 w (gm-width (fr-at frags f (ff-inline-size)) (fr-at frags f (ff-block-size)) mode)
+           ^I32 h (gm-height (fr-at frags f (ff-inline-size)) (fr-at frags f (ff-block-size)) mode)
+           ^I32 from (ut-from t rows el (us-clip-path)) ^I32 to (ut-to t rows el (us-clip-path))
+           ^I32 writer-at (ut-at rows el (us-clip-path)) ^:mut ^I32 writer el ^:mut ^I32 k 0]
+      (if (>= writer-at 0) (set writer (cells-at rows (+ writer-at 2))))
+      (ctx-fill ctx (ul-font-size sizes writer root) root 0 0 0 0 vw vh 0)
+      (while (< k 4) (do (cells-push edges (ul-box-edge t rows lens el (+ (ul-margin) k))) (set k (+ k 1))))
+      (set k 0) (while (< k 4) (do (cells-push edges (fr-at frags f (+ (ff-border) k))) (set k (+ k 1))))
+      (set k 0) (while (< k 4) (do (cells-push edges (fr-at frags f (+ (ff-padding) k))) (set k (+ k 1))))
+      (set k 0) (while (< k 16) (do (cells-push radius-in (cells-at box-radii (+ (* box 16) k))) (set k (+ k 1))))
+      (rd-used radii radius-in w h) (set k 0)
+      (while (< k 8) (do (cells-set radii k (* (cells-at radii k) 16)) (set k (+ k 1))))
+      (hc-matrix images os placed frags box p matrix)
+      (let [^I32 rule (hc-shape t from to ctx x y w h edges radii path)]
+       (if (>= rule 0)
+        (do (hc-transform-path matrix path) (cells-set offsets p (cells-len records))
+         (cells-push records 1) (cells-push records rule) (cells-push records (cells-len path)) (sa-copy path 0 (cells-len path) records))
+        (let [^Bytes reference (new-bytes) ^:mut ^I32 j from]
+         (while (< j to) (do (bytes-push reference (blob-u8 t j)) (set j (+ j 1))))
+         (cells-push reference-box 0) (cells-push reference-box 0) (cells-push reference-box (* w 16)) (cells-push reference-box (* h 16))
+         (sc-css-clip nodes attrs text (bytes-blob reference) (* w 16) (* h 16) reference-box svg)
+         (if (and (> (cells-len svg) 5) (== (dl-op svg 0) 20))
+          (let [^Cells mask (new-cells) ^Cells translate (new-cells) ^Cells total (new-cells) ^I32 count (dl-arg svg 0 2)]
+           (sv-matrix translate 65536 0 0 65536 (* x 16) (* y 16)) (vp-compose matrix translate total)
+           (dl-put-transform mask total) (sa-copy svg 5 count mask) (dl-put-untransform mask)
+           (cells-set offsets p (cells-len records)) (cells-push records 2) (cells-push records 0)
+           (cells-push records (cells-len mask)) (sa-copy mask 0 (cells-len mask) records))))))))
+    (set p (+ p 1))))
+  (cells-drop images (- (cells-len images) 3))
+  (let [^I32 start (cells-len images) ^I32 first (+ start 3 np) ^:mut ^I32 q 0]
+   (cells-push images np) (cells-push images vw) (cells-push images vh)
+   (while (< q np) (do (let [^I32 at (cells-at offsets q)]
+                         (if (< at 0) (cells-push images -1) (cells-push images (+ first at)))) (set q (+ q 1))))
+   (sa-copy records 0 (cells-len records) images)
+   (cells-push images -1181001) (cells-push images start) (cells-push images -1181001)
+   (cells-push images (ov-magic)) (cells-push images os) (cells-push images (ov-magic)))) (return 1))
+

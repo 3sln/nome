@@ -21,7 +21,8 @@
 ;; division the box model and the adjoining facts already use: the host reads the
 ;; declarations, kin does the arithmetic.
 (ns nome.dlbuild
-  (:require [nome.shadowvalue :refer [sv-start sv-last sv-has sv-alpha]]
+  (:require [nome.clipeffect :refer [hc-start hc-wrap]]
+            [nome.shadowvalue :refer [sv-start sv-last sv-has sv-alpha]]
             [nome.shadow :refer [sh-box-shape sh-blur-bounds]]
             [nome.transformpaint :refer [hp-at]]
             [nome.ellipsis :refer [el-magic]]
@@ -2127,7 +2128,7 @@
   (comment "")
   (comment "THE STEPS ARE THE PAGE'S OWN, from `db-index` (D1058): the steps")
   (comment "a page skips are not visited at all.")
-  (let [^Cells effect-scopes (new-cells) ^:mut ^I32 tagged (st-enabled)
+  (let [^Cells group-starts (new-cells) ^Cells effect-scopes (new-cells) ^:mut ^I32 tagged (st-enabled)
         ^I32 shi (db-ix-hi ix page)
         ^:mut ^I32 si (db-ix-lo ix page)
         ^I32 overflow-start (ov-start images)
@@ -2222,10 +2223,15 @@
                     (comment "the group lands on they pair, and on one it")
                     (comment "does not neither is written.")
                     (if (== phase (pa-group-begin))
-                      (do (dl-put-group tape (bg-opacity colours box))
+                      (do (cells-push group-starts (cells-len tape))
+                          (if (or (< (bg-opacity colours box) 255) (< (hc-start images) 0)) (dl-put-group tape (bg-opacity colours box)))
                           (set wrote (+ wrote 1))))
                     (if (== phase (pa-group-end))
-                      (do (dl-put-ungroup tape)
+                      (do (if (or (< (bg-opacity colours box) 255) (< (hc-start images) 0)) (dl-put-ungroup tape))
+                          (if (> (cells-len group-starts) 0)
+                            (let [^I32 first (cells-at group-starts (- (cells-len group-starts) 1))]
+                              (cells-drop group-starts (- (cells-len group-starts) 1))
+                              (hc-wrap images placed box p first tape)))
                           (set wrote (+ wrote 1))))
                     (if (== phase (pa-content))
                       (do (comment "A REPLACED ELEMENT'S CONTENT OR A TEXT")

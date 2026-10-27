@@ -452,8 +452,11 @@ public static class Usedtext {
     public static int UsTextJustify() {
         return 156;
     }
+    public static int UsClipPath() {
+        return 157;
+    }
     public static int UtExtraCount() {
-        return 24;
+        return 25;
     }
     public static int UtExtraProp(int field) {
         if (field == 0) {
@@ -525,9 +528,15 @@ public static class Usedtext {
         if (field == 22) {
             return Props.PropTextAlignLast();
         }
-        return Props.PropTextJustify();
+        if (field == 23) {
+            return Props.PropTextJustify();
+        }
+        return Props.PropClipPath();
     }
     public static int UtExtraField(int prop) {
+        if (prop == Props.PropClipPath()) {
+            return 24;
+        }
         if (prop == Props.PropTextAlignLast()) {
             return 22;
         }
@@ -1806,5 +1815,43 @@ public static class Usedtext {
             return none;
         }
         return v;
+    }
+    public static int UtClipActive(byte[] t, nome.Port.Cells rows, int el) {
+        int from = UtFrom(t, rows, el, UsClipPath());
+        int to = UtTo(t, rows, el, UsClipPath());
+        if (from >= to) {
+            return 0;
+        }
+        if ((to - from) == 4) {
+            if (Kwtable.KwFold(nome.Port.BlobU8(t, from)) == 110) {
+                if (Kwtable.KwFold(nome.Port.BlobU8(t, from + 1)) == 111) {
+                    if (Kwtable.KwFold(nome.Port.BlobU8(t, from + 2)) == 110) {
+                        if (Kwtable.KwFold(nome.Port.BlobU8(t, from + 3)) == 101) {
+                            return 0;
+                        }
+                    }
+                }
+            }
+        }
+        return 1;
+    }
+    public static int UtAnyClip(byte[] t, nome.Port.Cells rows) {
+        int n = nome.Port.CellsLen(rows);
+        if (n < 3) {
+            return 0;
+        }
+        if (nome.Port.CellsAt(rows, n - 1) != -1156001) {
+            return 0;
+        }
+        int at = nome.Port.CellsAt(rows, n - 3);
+        while (at < (n - 3)) {
+            if (nome.Port.CellsAt(rows, at + 1) == UsClipPath()) {
+                if (UtClipActive(t, rows, nome.Port.CellsAt(rows, at)) == 1) {
+                    return 1;
+                }
+            }
+            at += 5;
+        }
+        return 0;
     }
 }

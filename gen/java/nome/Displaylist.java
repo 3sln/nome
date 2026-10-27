@@ -971,4 +971,10 @@ public final class Displaylist {
         nome.Port.cellsPush(tape, 0);
         return 0;
     }
+    public static int dlMaskPush() {
+        return 41;
+    }
+    public static int dlMaskPop() {
+        return 42;
+    }
 }

@@ -136,7 +136,7 @@ public static class Emitloop {
         int nb = Paint.PaCount(order);
         int g = 0;
         while (g < nb) {
-            if (Dlbuild.BgOpacity(colours, g) < 255) {
+            if ((Dlbuild.BgOpacity(colours, g) < 255) || (Usedtext.UtClipActive(t, rows, Boxtree.BxAt(boxes, g, Boxtree.BfEl())) == 1)) {
                 nome.Port.Cells marked = nome.Port.NewCells();
                 Paint.PaGroupMarks(order, steps, g, marked);
                 nome.Port.CellsDrop(steps, 0);
@@ -187,23 +187,35 @@ public static class Emitloop {
         Dlbuild.DbResolvedEdges(frags, colours);
         Overflowpaint.OvBuild(boxes, kids, nodes, t, rows, placed, images);
         Transformpaint.HpBuild(boxes, nodes, t, rows, sizes, placed, frags, root, vw, vh, images);
+        Htmlclip.HcBuild(boxes, nodes, attrs, text, t, rows, sizes, lens, placed, frags, radii, root, vw, vh, images);
         return nome.Port.CellsLen(steps);
     }
     public static int EpPaintInputs(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells imgs, nome.Port.Cells bgx, nome.Port.Cells bgl, nome.Port.Cells placed, nome.Port.Cells texts, nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells images, nome.Port.Cells lattice, nome.Port.Cells index, int root, int vw, int vh) {
         return EpTaggedPaintInputs(boxes, kids, nodes, t, rows, sizes, lens, imgs, bgx, bgl, placed, texts, steps, colours, borders, radii, images, lattice, index, root, vw, vh, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
     }
-    internal static int EpStructureOwners(nome.Port.Cells tags, nome.Port.Cells tape) {
-        // Resolve producer box owners to structure resource ids BEFORE the
-        // backend sees the tape. The PDF writer reads no box or fragment.
+    public static int EpStructureOwners(nome.Port.Cells tags, nome.Port.Cells tape) {
+        // Resolve producer box owners, including counted mask content, to
+        // structure ids before the backend. Resource mask owners stay local.
         int at = 0;
         while (at < nome.Port.CellsLen(tape)) {
-            if (Displaylist.DlOp(tape, at) == Displaylist.DlOwner()) {
+            int op = Displaylist.DlOp(tape, at);
+            int next = Displaylist.DlNext(tape, at);
+            if (op == Displaylist.DlOwner()) {
                 int box = Displaylist.DlArg(tape, at, 0);
                 if (box >= 0) {
                     nome.Port.CellsSet(tape, at + 2, Tagged.StOwner(tags, box));
                 }
             }
-            at = Displaylist.DlNext(tape, at);
+            if ((op == 20) || (op == 33)) {
+                int header = 3;
+                int count = Displaylist.DlArg(tape, at, 2);
+                if (op == 33) {
+                    header = 4;
+                    count = Displaylist.DlArg(tape, at, 3);
+                }
+                next = at + 2 + header + count;
+            }
+            at = next;
         }
         return 0;
     }
@@ -412,8 +424,31 @@ public static class Emitloop {
             if (Shadowvalue.SvStart(radii) < nome.Port.CellsLen(radii)) {
                 Shadowraster.SrExpand(tape, faces, imgbytes, imgrows);
             }
+            if (Clipeffect.HcStart(images) >= 0) {
+                int lowered = Svgimage.SiPageEffects(tape, faces, EpPageGeo(geo, prog, pg, Pagectx.PcxGeoBoxWidth()), EpFlip(geo, prog, pg), svgprepared, bgbase, imgbytes, imgrows);
+                if (lowered < 0) {
+                    throw new System.ArgumentException("HTML mask lowering failed");
+                }
+                if (lowered > 0) {
+                    svg = 1;
+                }
+            }
             while (at < nome.Port.CellsLen(tape)) {
                 int op = Displaylist.DlOp(tape, at);
+                if (op == Displaylist.DlMaskPush()) {
+                    int key = 0 - ((Displaylist.DlArg(tape, at, 0) * 2) + Displaylist.DlArg(tape, at, 1) + 1);
+                    int seen = 0;
+                    int ai = 0;
+                    while (ai < nome.Port.CellsLen(alphas)) {
+                        if (nome.Port.CellsAt(alphas, ai) == key) {
+                            seen = 1;
+                        }
+                        ai += 1;
+                    }
+                    if (seen == 0) {
+                        nome.Port.CellsPush(alphas, key);
+                    }
+                }
                 if (op == Displaylist.DlFill()) {
                     EpNoteAlpha(alphas, aseen, Pdfdl.PdAlpha(Displaylist.DlFillColour(tape, at)));
                 }

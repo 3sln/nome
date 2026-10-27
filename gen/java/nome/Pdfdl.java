@@ -872,6 +872,35 @@ public final class Pdfdl {
     public static int pdFormLen(nome.Port.Cells forms, int k) {
         return nome.Port.cellsAt(forms, (k * pdFormStride()) + 3);
     }
+    public static int pdMaskStateName(nome.Port.Cells out, int key) {
+        nome.Port.cellsPush(out, 47);
+        nome.Port.cellsPush(out, 72);
+        Pdfwrite.pwInt(out, 0 - key);
+        return 0;
+    }
+    public static int pdPageMaskState(nome.Port.Cells out, int key, nome.Port.Cells xobjects) {
+        int code = (0 - key) - 1;
+        int id = code / 2;
+        int mode = code % 2;
+        pdMaskStateName(out, key);
+        Pdfwrite.pwSpace(out);
+        Pdfwrite.pwDictOpen(out);
+        Pdfwrite.pwSpace(out);
+        pdWord(out, 47, 83, 77, 97, 115, 107, 32, 60);
+        pdWord(out, 60, 32, 47, 83, 32, 47, 0, 0);
+        if (mode == 1) {
+            pdWord(out, 65, 108, 112, 104, 97, 0, 0, 0);
+        } else {
+            pdWord(out, 76, 117, 109, 105, 110, 111, 115, 105);
+        }
+        if (mode == 0) {
+            pdWord(out, 116, 121, 0, 0, 0, 0, 0, 0);
+        }
+        pdWord(out, 32, 47, 71, 32, 0, 0, 0, 0);
+        Pdfwrite.pwRef(out, pdXobjectOf(xobjects, id));
+        pdWord(out, 32, 62, 62, 32, 62, 62, 32, 0);
+        return 0;
+    }
     public static int pdFormName(nome.Port.Cells out, int k) {
         // `/Fm3` -- the form's row in the document's form table.
         nome.Port.cellsPush(out, 47);
@@ -910,7 +939,11 @@ public final class Pdfdl {
                 // group XObject AS A WHOLE when it is painted, which is the
                 // point; an opaque group has no state to set.
                 pdOp1(out, 113);
-                if (a < 255) {
+                if (a < 0) {
+                    pdMaskStateName(out, a);
+                    pdSp(out);
+                    pdOp2(out, 103, 115);
+                } else if (a < 255) {
                     pdStateName(out, a);
                     pdSp(out);
                     pdOp2(out, 103, 115);
@@ -1324,6 +1357,12 @@ public final class Pdfdl {
             if (Displaylist.dlOp(tape, at) == Displaylist.dlClipPop()) {
                 pdOp1(out, 81);
                 wrote += 1;
+            }
+            if (Displaylist.dlOp(tape, at) == Displaylist.dlMaskPush()) {
+                wrote += pdGroupOpen(forms, out, page, 0 - ((Displaylist.dlArg(tape, at, 0) * 2) + Displaylist.dlArg(tape, at, 1) + 1));
+            }
+            if (Displaylist.dlOp(tape, at) == Displaylist.dlMaskPop()) {
+                wrote += pdGroupClose(forms, gbytes, out);
             }
             if (Displaylist.dlOp(tape, at) == Displaylist.dlGroup()) {
                 wrote += pdGroupOpen(forms, out, page, Displaylist.dlGroupAlpha(tape, at));
@@ -1880,19 +1919,23 @@ public final class Pdfdl {
             int i = 0;
             while (i < states) {
                 int a = nome.Port.cellsAt(alphas, i);
-                pdStateName(out, a);
-                Pdfwrite.pwSpace(out);
-                // `/A128 << /ca 0.5 >>` -- the alpha over 256, by
-                // the same exact-decimal rule as a colour channel
-                // (D842), so 128 is `0.5` exactly.
-                Pdfwrite.pwDictOpen(out);
-                Pdfwrite.pwSpace(out);
-                pdNCa(out);
-                Pdfwrite.pwSpace(out);
-                pdChannel(out, a);
-                Pdfwrite.pwSpace(out);
-                Pdfwrite.pwDictClose(out);
-                Pdfwrite.pwSpace(out);
+                if (a < 0) {
+                    pdPageMaskState(out, a, xobjects);
+                } else {
+                    pdStateName(out, a);
+                    Pdfwrite.pwSpace(out);
+                    // `/A128 << /ca 0.5 >>` -- the alpha over 256, by
+                    // the same exact-decimal rule as a colour channel
+                    // (D842), so 128 is `0.5` exactly.
+                    Pdfwrite.pwDictOpen(out);
+                    Pdfwrite.pwSpace(out);
+                    pdNCa(out);
+                    Pdfwrite.pwSpace(out);
+                    pdChannel(out, a);
+                    Pdfwrite.pwSpace(out);
+                    Pdfwrite.pwDictClose(out);
+                    Pdfwrite.pwSpace(out);
+                }
                 i += 1;
             }
             Pdfwrite.pwDictClose(out);
@@ -2324,20 +2367,28 @@ public final class Pdfdl {
         nome.Port.cellsPush(out, 120);
         Pdfwrite.pwSpace(out);
         Pdfwrite.pwArrayOpen(out);
-        pdFormScale(out, w, nearest);
+        if (pdImageCell(images, id, 7) == -3) {
+            Pdfwrite.pwInt(out, 1);
+        } else {
+            pdFormScale(out, w, nearest);
+        }
         Pdfwrite.pwSpace(out);
         Pdfwrite.pwInt(out, 0);
         Pdfwrite.pwSpace(out);
         Pdfwrite.pwInt(out, 0);
         Pdfwrite.pwSpace(out);
-        pdFormScale(out, h, nearest);
+        if (pdImageCell(images, id, 7) == -3) {
+            Pdfwrite.pwInt(out, 1);
+        } else {
+            pdFormScale(out, h, nearest);
+        }
         Pdfwrite.pwSpace(out);
         Pdfwrite.pwInt(out, 0);
         Pdfwrite.pwSpace(out);
         Pdfwrite.pwInt(out, 0);
         Pdfwrite.pwArrayClose(out);
         Pdfwrite.pwSpace(out);
-        if (pdImageCell(images, id, 7) == -2) {
+        if ((pdImageCell(images, id, 7) == -2) || (pdImageCell(images, id, 7) == -3)) {
             Pdfsvgstate.psGroup(out);
         }
         pdNResources(out);
@@ -3314,7 +3365,7 @@ public final class Pdfdl {
             while (im < (nome.Port.cellsLen(images) / pdImageStride())) {
                 if (pdVectorKind(pdImageCell(images, im, 6)) == 1) {
                     nome.Port.Cells vectorTape = nome.Port.newCells();
-                    if (pdImageCell(images, im, 7) == -2) {
+                    if ((pdImageCell(images, im, 7) == -2) || (pdImageCell(images, im, 7) == -3)) {
                         transparency = 1;
                     }
                     pdCopy(vectorTape, imgbytes, pdImageCell(images, im, 0), pdImageCell(images, im, 1));

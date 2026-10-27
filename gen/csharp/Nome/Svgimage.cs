@@ -509,4 +509,80 @@ public static class Svgimage {
         }
         return 0;
     }
+    internal static int SiPageScope(nome.Port.Cells source, byte[][] faces, int w, int h, int depth, nome.Port.Cells prepared, int bgbase, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells @out) {
+        if (depth > 64) {
+            return -1;
+        }
+        int at = 0;
+        while (at < nome.Port.CellsLen(source)) {
+            int op = Displaylist.DlOp(source, at);
+            int total = Displaylist.DlLen(source, at);
+            int next = Displaylist.DlNext(source, at);
+            if ((op == 20) || (op == 33)) {
+                int header = 3;
+                int mode = 1;
+                int count = Displaylist.DlArg(source, at, 2);
+                nome.Port.Cells mask = nome.Port.NewCells();
+                nome.Port.Cells resolved = nome.Port.NewCells();
+                nome.Port.Cells bounds = nome.Port.NewCells();
+                nome.Port.Cells child = nome.Port.NewCells();
+                if (op == 33) {
+                    header = 4;
+                    mode = Displaylist.DlArg(source, at, 2);
+                    count = Displaylist.DlArg(source, at, 3);
+                }
+                if ((count < 0) || (count > (total - header))) {
+                    return -1;
+                }
+                Svgasset.SaCopy(source, at + 2 + header, count, mask);
+                Svgasset.SaCopy(source, at + 2 + header + count, total - header - count, child);
+                if (SiExpand(mask, w, h, 0, data, rows, resolved) == 0) {
+                    return -1;
+                }
+                if (Svgpaintbounds.SbPaintBounds(resolved, w, h, bounds) == 0) {
+                    return -1;
+                }
+                int id = SiGroup(resolved, w, h, bounds, data, rows);
+                if (id < 0) {
+                    return -1;
+                }
+                nome.Port.CellsSet(rows, (id * Pdfdl.PdImageStride()) + 7, -3);
+                nome.Port.CellsPush(@out, Displaylist.DlMaskPush());
+                nome.Port.CellsPush(@out, 2);
+                nome.Port.CellsPush(@out, id);
+                nome.Port.CellsPush(@out, mode);
+                Shadowraster.SrExpand(child, faces, data, rows);
+                SiVariants(child, data, rows, prepared, bgbase);
+                if (SiPageScope(child, faces, w, h, depth + 1, prepared, bgbase, data, rows, @out) < 0) {
+                    return -1;
+                }
+                nome.Port.CellsPush(@out, Displaylist.DlMaskPop());
+                nome.Port.CellsPush(@out, 0);
+            } else {
+                Svgasset.SaCopy(source, at, next - at, @out);
+            }
+            at = next;
+        }
+        return 1;
+    }
+    public static int SiPageEffects(nome.Port.Cells tape, byte[][] faces, int w, int h, nome.Port.Cells prepared, int bgbase, nome.Port.Cells data, nome.Port.Cells rows) {
+        int at = 0;
+        int found = 0;
+        while (at < nome.Port.CellsLen(tape)) {
+            if ((Displaylist.DlOp(tape, at) == 20) || (Displaylist.DlOp(tape, at) == 33)) {
+                found = 1;
+            }
+            at = Displaylist.DlNext(tape, at);
+        }
+        if (found == 0) {
+            return 0;
+        }
+        nome.Port.Cells @out = nome.Port.NewCells();
+        if (SiPageScope(tape, faces, w, h, 0, prepared, bgbase, data, rows, @out) < 0) {
+            return -1;
+        }
+        nome.Port.CellsDrop(tape, 0);
+        Svgasset.SaCopy(@out, 0, nome.Port.CellsLen(@out), tape);
+        return 1;
+    }
 }

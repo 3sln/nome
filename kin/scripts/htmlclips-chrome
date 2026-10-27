@@ -1,0 +1,38 @@
+#!/usr/bin/env python3
+"""D1181: preserve original acceptance Chrome geometry and printed clip pixels."""
+from pathlib import Path
+import runpy,argparse,json,tempfile,hashlib,re,subprocess
+api=runpy.run_path(str(Path(__file__).with_name('acceptance')),run_name='htmlclips_chrome_api')
+p=argparse.ArgumentParser();p.add_argument('--output',type=Path,required=True);p.add_argument('--record-document',action='store_true');a=p.parse_args();api['disk_check']();root=api['CORPUS'];m=json.loads((root/'manifest.json').read_text());doc=next(d for d in m['documents'] if d['id']=='clipped-production-cards');cases=json.loads((root/'htmlclipinput/cases.json').read_text());result=dict(cases_sha256=hashlib.sha256((root/'htmlclipinput/cases.json').read_bytes()).hexdigest(),values_sha256=hashlib.sha256((root/'htmlclipinput/values.html').read_bytes()).hexdigest(),observer_source_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest())
+with tempfile.TemporaryDirectory(prefix='nome-htmlclips-chrome-') as tmp:
+ w=Path(tmp);server=api['FixtureServer'](['htmlclipinput/values.html','htmlclipinput/nested.html','htmlclipinput/text.html']);chrome=api['Chrome'](w,server.origin)
+ try:
+  result['chrome']=chrome.version;result['harness_sha256']=hashlib.sha256(Path('kin/scripts/acceptance-chrome.mjs').read_bytes()).hexdigest();script=w/'observe.mjs';script.write_text(re.sub(r'const props=\[[^;]+;',"const props=['clip-path','width','height','border-width','padding'];",Path('kin/scripts/acceptance-chrome.mjs').read_text()))
+  api['run'](['node',script,chrome.endpoint,server.origin+'/htmlclipinput/values.html',w/'values.pdf',w/'math.json',w/'values.json']);result['values']=json.loads((w/'values.json').read_text());assert len(result['values'])==len(cases)
+  api['run'](['pdftoppm','-r','96',w/'values.pdf',w/'rgb']);result['cases']=[]
+  for i,c in enumerate(cases):
+   ppm=sorted(w.glob('rgb-*.ppm'))[i];raw=ppm.read_bytes();h=re.match(rb'P6\s+(\d+)\s+(\d+)\s+255\s',raw);width,height=map(int,h.groups());data=raw[h.end():];xs=[];ys=[]
+   for y in range(height):
+    for x in range(width):
+     r,g,b=data[(y*width+x)*3:(y*width+x)*3+3]
+     if r>200 and g<80 and b<80:xs.append(x);ys.append(y)
+   bounds=[min(xs),min(ys),max(xs)+1-min(xs),max(ys)+1-min(ys)] if xs else None;expected=c['expected'];row=dict(**c,chrome_red_bounds=bounds)
+   if expected.startswith('empty'):assert bounds is None,row
+   elif expected:
+    v=list(map(int,expected.split(':')[0].split(',')));want=[v[0]/64+120,v[1]/64+120,v[2]/64,v[3]/64];row['spec_bounds_css_px']=want
+    assert bounds and max(abs(x-y) for x,y in zip(bounds,want))<=1,row
+   result['cases'].append(row)
+  for fixture in ['nested','text']:
+   api['run'](['node',script,chrome.endpoint,server.origin+'/htmlclipinput/'+fixture+'.html',w/(fixture+'.pdf')])
+   entry=dict(source_sha256=hashlib.sha256((root/('htmlclipinput/'+fixture+'.html')).read_bytes()).hexdigest(),pages=api['page_count'](w/(fixture+'.pdf')),words=api['pdf_words'](w/(fixture+'.pdf')))
+   if fixture=='nested':
+    api['run'](['pdftoppm','-r','96','-singlefile',w/(fixture+'.pdf'),w/'nested-rgb']);raw=(w/'nested-rgb.ppm').read_bytes();h=re.match(rb'P6\s+(\d+)\s+(\d+)\s+255\s',raw);width,height=map(int,h.groups());pixels=raw[h.end():];entry['samples']=[]
+    for x,y,color in [(50,50,[0,0,255]),(90,50,[255,255,255]),(50,90,[255,255,255]),(90,90,[255,255,255])]:
+     rgb=list(pixels[(y*width+x)*3:(y*width+x)*3+3]);assert rgb==color,(x,y,rgb,color);entry['samples'].append(dict(x=x,y=y,rgb=rgb))
+   result[fixture]=entry
+  chrome.render(doc,w/'document.pdf');reference=dict(pages=api['page_count'](w/'document.pdf'),words=api['pdf_words'](w/'document.pdf'),rasters=api['raster'](w/'document.pdf',w/'raster',m['raster']),regions=api['regions'](w/'document.pdf',w/'raster',doc));result['document']=dict(id=doc['id'],source_sha256=hashlib.sha256((root/(doc['id']+'.html')).read_bytes()).hexdigest(),pages=reference['pages'],words=reference['words']);assert reference['pages']==1
+  if a.record_document:
+   ref=json.loads(api['REFERENCE'].read_text());assert doc['id'] not in json.loads(subprocess.check_output(['git','show','HEAD:test/acceptance/chrome-reference.json']))['documents'];old={k:v for k,v in ref['documents'].items() if k!=doc['id']};ref['documents'][doc['id']]=reference;ref['fingerprints']=api['fingerprint']();assert all(ref['documents'][k]==v for k,v in old.items());api['REFERENCE'].write_text(json.dumps(ref,sort_keys=True,separators=(',',':'))+'\n')
+  else:assert reference==json.loads(api['REFERENCE'].read_text())['documents'][doc['id']]
+ finally:chrome.close();server.close();a.output.write_text(json.dumps(result,indent=2)+'\n')
+print('HTML clip Chrome observations PASS',len(cases))

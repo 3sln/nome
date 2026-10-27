@@ -120,10 +120,11 @@ public final class Overflowpaint {
     public static int ovBuild(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells placed, nome.Port.Cells images) {
         int n = Boxtree.bxCount(boxes);
         int transforms = Htmltransform.htAny(t, rows);
+        int clips = Usedtext.utAnyClip(t, rows);
         int b = 0;
         int enabled = 0;
         while (b < n) {
-            if ((ovBoxFlags(boxes, nodes, t, rows, b) > 0) || (transforms == 1)) {
+            if ((ovBoxFlags(boxes, nodes, t, rows, b) > 0) || ((transforms == 1) || (clips == 1))) {
                 enabled = 1;
             }
             b += 1;

@@ -705,7 +705,7 @@ public static class Paintfill {
                     zauto = Paint.PaAsZAuto(zauto, bits);
                 }
             }
-            if ((transforms == 1) && (Htmltransform.HtActive(boxes, nodes, t, rows, b) == 1)) {
+            if (((transforms == 1) && (Htmltransform.HtActive(boxes, nodes, t, rows, b) == 1)) || (Usedtext.UtClipActive(t, rows, el) == 1)) {
                 if (Usedtext.UtWord(t, rows, el, Usedtext.UsPosition(), Kwtable.KwtPositioned()) < 0) {
                     z = 0;
                     zauto = 1;

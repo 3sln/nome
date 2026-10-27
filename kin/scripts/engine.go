@@ -11885,6 +11885,37 @@ func main() {
       }
     }
 
+    // D1181: Masking1 5.1 and Shapes1 3.1, independently derived in
+    // htmlclipinput/cases.json; all coordinates are page-space LayoutUnits.
+    {
+      var clipCases []struct{Name,CSS,Expected string}
+      data,err:=os.ReadFile(filepath.Join(os.Args[1],"../acceptance/htmlclipinput/cases.json"));if err!=nil{panic(err)};if err=json.Unmarshal(data,&clipCases);err!=nil{panic(err)}
+      eng:=nomeapi.New(nomeapi.NewConfig())
+      for _,r:=range clipCases{
+        d:=eng.Expand(`<style>body{margin:0}#probe{position:absolute;left:20px;top:20px;width:80px;height:40px;box-sizing:border-box;background:red;`+r.CSS+`}</style><div id=probe></div>`);d.Resolve(eng);pr:=eng.Project(d,nomeapi.Medium{Inline:300*64,FirstRoom:200*64,NextRoom:200*64});t:=port.NewCells();pr.DisplayList(eng,d,0,t);got:=""
+        for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a){if displaylist.DlOp(t,a)!=12{continue};first:=a+3;end:=a+2+displaylist.DlLen(t,a);lx,ly,hx,hy:=int32(1<<30),int32(1<<30),int32(-1<<30),int32(-1<<30);found:=false
+          for first<end{n:=port.CellsAt(t,first+1);for j:=int32(0);j<n;j+=2{x,y:=port.CellsAt(t,first+2+j)/16,port.CellsAt(t,first+3+j)/16;found=true;if x<lx{lx=x};if y<ly{ly=y};if x>hx{hx=x};if y>hy{hy=y}};first+=2+n};if !found{got=fmt.Sprintf("empty:%d",port.CellsAt(t,a+2))}else{got=fmt.Sprintf("%d,%d,%d,%d:%d",lx,ly,hx-lx,hy-ly,port.CellsAt(t,a+2))}
+        };check("HTML clip-path: "+r.Name,got,r.Expected)
+        if r.Name=="polygon winding"{check("HTML clip-path: winding property reaches paint",d.Value(byID(d,"probe"),"clip-path"),"polygon(evenodd,0 0,100% 0,100% 100%,0 100%)")}
+      }
+      for _,r:=range []struct{name,defs,css,want string}{
+        {"SVG reference union",`<clipPath id="c"><rect width="30" height="40"/><circle cx="60" cy="20" r="15"/></clipPath>`,"clip-path:url(#c)","1"},
+        {"SVG reference object box",`<clipPath id="c" clipPathUnits="objectBoundingBox"><rect width=".5" height="1"/></clipPath>`,"clip-path:url('#c')","1"},
+        {"SVG normalized circle",`<clipPath id="c" clipPathUnits="objectBoundingBox"><circle cx=".5" cy=".5" r=".3"/></clipPath>`,"clip-path:url(#c)","1"},
+        {"SVG normalized ellipse",`<clipPath id="c" clipPathUnits="objectBoundingBox"><ellipse cx=".5" cy=".5" rx=".3" ry=".2"/></clipPath>`,"clip-path:url(#c)","1"},
+        {"SVG reference empty",`<clipPath id="c"></clipPath>`,"clip-path:url(#c)","1"},
+        {"SVG reference missing control",`<clipPath id="other"><rect width="30" height="40"/></clipPath>`,"clip-path:url(#c)","0"},
+        {"SVG reference wrong type control",`<rect id="c" width="30" height="40"/>`,"clip-path:url(#c)","0"},
+        {"SVG zero geometry ignores normalized clip",`<clipPath id="c" clipPathUnits="objectBoundingBox"><rect width=".5" height="1"/></clipPath>`,"width:0;clip-path:url(#c)","0"},
+      }{
+        d:=eng.Expand(`<style>body{margin:0}#probe{position:absolute;left:20px;top:20px;width:80px;height:40px;background:red;`+r.css+`}</style><svg width="0" height="0" style="position:absolute"><defs>`+r.defs+`</defs></svg><div id=probe></div>`);d.Resolve(eng);pr:=eng.Project(d,nomeapi.Medium{Inline:300*64,FirstRoom:200*64,NextRoom:200*64});t:=port.NewCells();pr.DisplayList(eng,d,0,t);count:=0;for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a){if displaylist.DlOp(t,a)==20{count++}};check("HTML clip-path: "+r.name,fmt.Sprint(count),r.want)
+        if r.want=="1"{pdf:=eng.Emit(pr,d);check("HTML clip-path: PDF soft mask "+r.name,fmt.Sprint(bytes.Contains(readable(pdf),[]byte("/SMask"))),"true")}
+      }
+      for _,r:=range []struct{css,want string}{{"clip-path:inset(5px)","0"},{"clip-path:inset(5px);opacity:.5","1"}}{
+        d:=eng.Expand(`<style>body{margin:0}div{width:80px;height:40px;background:red;`+r.css+`}</style><div></div>`);d.Resolve(eng);pr:=eng.Project(d,nomeapi.Medium{Inline:300*64,FirstRoom:200*64,NextRoom:200*64});t:=port.NewCells();pr.DisplayList(eng,d,0,t);count:=0;for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a){if displaylist.DlOp(t,a)==displaylist.DlGroup(){count++}};check("HTML clip-path: native opacity scope "+r.css,fmt.Sprint(count),r.want)
+      }
+    }
+
     // D1176: UI3 4.2/4.5; 26.6 LU, snapped line widths and independent
     // negative-offset clamps. Chrome computed values are checked separately.
     {

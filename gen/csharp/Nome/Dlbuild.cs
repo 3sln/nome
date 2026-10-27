@@ -2495,6 +2495,7 @@ public static class Dlbuild {
         // 
         // THE STEPS ARE THE PAGE'S OWN, from `db-index` (D1058): the steps
         // a page skips are not visited at all.
+        nome.Port.Cells groupStarts = nome.Port.NewCells();
         nome.Port.Cells effectScopes = nome.Port.NewCells();
         int tagged = Tagged.StEnabled();
         int shi = DbIxHi(ix, page);
@@ -2626,11 +2627,21 @@ public static class Dlbuild {
                     // the group lands on they pair, and on one it
                     // does not neither is written.
                     if (phase == Paint.PaGroupBegin()) {
-                        Displaylist.DlPutGroup(tape, BgOpacity(colours, box));
+                        nome.Port.CellsPush(groupStarts, nome.Port.CellsLen(tape));
+                        if ((BgOpacity(colours, box) < 255) || (Clipeffect.HcStart(images) < 0)) {
+                            Displaylist.DlPutGroup(tape, BgOpacity(colours, box));
+                        }
                         wrote += 1;
                     }
                     if (phase == Paint.PaGroupEnd()) {
-                        Displaylist.DlPutUngroup(tape);
+                        if ((BgOpacity(colours, box) < 255) || (Clipeffect.HcStart(images) < 0)) {
+                            Displaylist.DlPutUngroup(tape);
+                        }
+                        if (nome.Port.CellsLen(groupStarts) > 0) {
+                            int first = nome.Port.CellsAt(groupStarts, nome.Port.CellsLen(groupStarts) - 1);
+                            nome.Port.CellsDrop(groupStarts, nome.Port.CellsLen(groupStarts) - 1);
+                            Clipeffect.HcWrap(images, placed, box, p, first, tape);
+                        }
                         wrote += 1;
                     }
                     if (phase == Paint.PaContent()) {

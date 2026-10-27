@@ -120,10 +120,11 @@ public static class Overflowpaint {
     public static int OvBuild(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells placed, nome.Port.Cells images) {
         int n = Boxtree.BxCount(boxes);
         int transforms = Htmltransform.HtAny(t, rows);
+        int clips = Usedtext.UtAnyClip(t, rows);
         int b = 0;
         int enabled = 0;
         while (b < n) {
-            if ((OvBoxFlags(boxes, nodes, t, rows, b) > 0) || (transforms == 1)) {
+            if ((OvBoxFlags(boxes, nodes, t, rows, b) > 0) || ((transforms == 1) || (clips == 1))) {
                 enabled = 1;
             }
             b += 1;

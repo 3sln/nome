@@ -1,0 +1,34 @@
+[
+  {
+    "name": "lose-context-clip",
+    "path": "kin/clipeffect.kin",
+    "source_sha256": "3074139e0ac36fe39dc69a549e356b2a4daf0fba83824850b56b52b2f2c9cf96",
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "log": "mutant-lose-context-clip.txt.gz"
+  },
+  {
+    "name": "lose-top-inset",
+    "path": "kin/htmlclip.kin",
+    "source_sha256": "a274f0d485f2520dae1c1a5abca25bbffdf25708f65f4884fad1d4a2eb75230b",
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "log": "mutant-lose-top-inset.txt.gz"
+  },
+  {
+    "name": "lose-path-winding",
+    "path": "kin/htmlclip.kin",
+    "source_sha256": "a274f0d485f2520dae1c1a5abca25bbffdf25708f65f4884fad1d4a2eb75230b",
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "log": "mutant-lose-path-winding.txt.gz"
+  },
+  {
+    "name": "drop-present-prefix-comma",
+    "path": "kin/values.kin",
+    "source_sha256": "b1bf2b6d9f447f5b843d7438a0ebbc2a78c97341cab140d0a468d9e12e68ea14",
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "log": "mutant-drop-present-prefix-comma.txt.gz"
+  }
+]

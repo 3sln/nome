@@ -127,10 +127,11 @@ pub(crate) fn ov_box_flags(boxes: &mut crate::port::Cells, nodes: &mut crate::po
 pub fn ov_build(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, placed: &mut crate::port::Cells, mut images: &mut crate::port::Cells) -> i32 {
     let n: i32 = bx_count(boxes);
     let transforms: i32 = ht_any(t, rows);
+    let clips: i32 = ut_any_clip(t, rows);
     let mut b: i32 = 0;
     let mut enabled: i32 = 0;
     while b < n {
-        if (ov_box_flags(boxes, nodes, t, rows, b) > 0) || (transforms == 1) {
+        if (ov_box_flags(boxes, nodes, t, rows, b) > 0) || ((transforms == 1) || (clips == 1)) {
             enabled = 1;
         }
         b += 1;

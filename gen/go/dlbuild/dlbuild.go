@@ -8,6 +8,7 @@ import (
 	"nome/border"
 	"nome/borderimage"
 	"nome/clip"
+	"nome/clipeffect"
 	"nome/displaylist"
 	"nome/ellipsis"
 	"nome/fragment"
@@ -2629,6 +2630,7 @@ func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frag
 	//
 	// THE STEPS ARE THE PAGE'S OWN, from `db-index` (D1058): the steps
 	// a page skips are not visited at all.
+	var groupStarts *port.Cells = port.NewCells()
 	var effectScopes *port.Cells = port.NewCells()
 	var tagged int32 = tagged.StEnabled()
 	var shi int32 = DbIxHi(ix, page)
@@ -2760,11 +2762,21 @@ func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frag
 				// the group lands on they pair, and on one it
 				// does not neither is written.
 				if phase == paint.PaGroupBegin() {
-					displaylist.DlPutGroup(tape, BgOpacity(colours, box))
+					port.CellsPush(groupStarts, port.CellsLen(tape))
+					if (BgOpacity(colours, box) < 255) || (clipeffect.HcStart(images) < 0) {
+						displaylist.DlPutGroup(tape, BgOpacity(colours, box))
+					}
 					wrote += 1
 				}
 				if phase == paint.PaGroupEnd() {
-					displaylist.DlPutUngroup(tape)
+					if (BgOpacity(colours, box) < 255) || (clipeffect.HcStart(images) < 0) {
+						displaylist.DlPutUngroup(tape)
+					}
+					if port.CellsLen(groupStarts) > 0 {
+						var first int32 = port.CellsAt(groupStarts, port.CellsLen(groupStarts)-1)
+						port.CellsDrop(groupStarts, port.CellsLen(groupStarts)-1)
+						clipeffect.HcWrap(images, placed, box, p, first, tape)
+					}
 					wrote += 1
 				}
 				if phase == paint.PaContent() {

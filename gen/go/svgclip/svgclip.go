@@ -230,6 +230,9 @@ func scNode(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cell
 		return 0
 	}
 	localTolerance = vectorpath.VpLocalTolerance(local, tolerance)
+	if localTolerance < 2 {
+		localTolerance = 2
+	}
 	if svgdata.SdIs(text, dom.NodeAt(nodes, el, dom.NfStart()), dom.NodeAt(nodes, el, dom.NfSpan()), svgdata.SnUse()) == 1 {
 		var href *port.Bytes = port.NewBytes()
 		var translation *port.Cells = port.NewCells()
@@ -273,7 +276,9 @@ func scNode(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cell
 		}
 	} else {
 		if svgshape.ShShape(styles, values, nodes, attrs, text, el, vw, vh, localTolerance, path) == 0 {
-			return 0
+			if svgshape.ShResourceEllipse(styles, values, nodes, attrs, text, el, vw, vh, localTolerance, path) == 0 {
+				return 0
+			}
 		}
 		if (port.CellsAt(computed, 11) == 0) && (port.CellsLen(path) > 0) {
 			displaylist.DlPutCurve(body, port.CellsAt(computed, 28), 0, -1, path)
@@ -410,4 +415,25 @@ func ScWrap(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port
 	var wc *port.Cells = port.NewCells()
 	var pd *port.Cells = port.NewCells()
 	return ScWrapText(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, el, computed, vw, vh, tolerance, depth, content, out)
+}
+
+func ScCssClip(nodes *port.Cells, attrs *port.Cells, text *port.Cells, reference []byte, vw int32, vh int32, box *port.Cells, out *port.Cells) int32 {
+	var styles *port.Cells = port.NewCells()
+	var values *port.Cells = port.NewCells()
+	var computed *port.Cells = port.NewCells()
+	var k int32 = 0
+	svgstyle.SsBuild(nodes, attrs, text, 0, styles, values)
+	for k < 28 {
+		port.CellsPush(computed, 0)
+		k += 1
+	}
+	port.CellsSet(computed, 27, port.CellsLen(styles)+1)
+	port.CellsPush(styles, port.CellsLen(values))
+	port.CellsPush(styles, port.BlobLen(reference))
+	k = 0
+	for k < port.BlobLen(reference) {
+		port.CellsPush(values, port.BlobU8(reference, k))
+		k += 1
+	}
+	return scResource([][]byte{}, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), nodes, attrs, text, styles, values, 0, computed, vw, vh, 64, 0, port.NewCells(), box, out)
 }

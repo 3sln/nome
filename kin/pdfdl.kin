@@ -34,7 +34,7 @@
             [nome.lang :refer [I32 I64 Cells Blob i64 i32 new-cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
                                cells-set blob-u8]]
-            [nome.displaylist :refer [dl-op dl-len dl-next dl-fill dl-glyphs
+            [nome.displaylist :refer [dl-mask-push dl-mask-pop dl-op dl-len dl-next dl-fill dl-glyphs
                                       dl-image dl-tile dl-crop-tile dl-clip-push
                                       dl-clip-pop dl-fill-rule dl-fill-colour
                                       dl-fill-path-at dl-glyph-font
@@ -947,6 +947,19 @@
 (defn ^:pub ^I32 pd-form-len [^Cells forms ^I32 k]
   (return (cells-at forms (+ (* k (pd-form-stride)) 3))))
 
+(declarefn pd-xobject-of)
+(declarefn pd-word)
+(defn ^I32 pd-mask-state-name [^:mut ^Cells out ^I32 key]
+ (cells-push out 47) (cells-push out 72) (pw-int out (- 0 key)) (return 0))
+(defn ^I32 pd-page-mask-state [^:mut ^Cells out ^I32 key ^Cells xobjects]
+ (let [^I32 code (- (- 0 key) 1) ^I32 id (quot code 2) ^I32 mode (rem code 2)]
+  (pd-mask-state-name out key) (pw-space out) (pw-dict-open out) (pw-space out)
+  (pd-word out 47 83 77 97 115 107 32 60) (pd-word out 60 32 47 83 32 47 0 0)
+  (if (== mode 1) (pd-word out 65 108 112 104 97 0 0 0) (pd-word out 76 117 109 105 110 111 115 105))
+  (if (== mode 0) (pd-word out 116 121 0 0 0 0 0 0))
+  (pd-word out 32 47 71 32 0 0 0 0) (pw-ref out (pd-xobject-of xobjects id))
+  (pd-word out 32 62 62 32 62 62 32 0)) (return 0))
+
 (defn ^I32 pd-form-name [^:mut ^Cells out ^I32 k]
   (comment "`/Fm3` -- the form's row in the document's form table.")
   (cells-push out 47)
@@ -987,10 +1000,12 @@
           (comment "group XObject AS A WHOLE when it is painted, which is the")
           (comment "point; an opaque group has no state to set.")
           (pd-op1 out 113)
+          (if (< a 0)
+            (do (pd-mask-state-name out a) (pd-sp out) (pd-op2 out 103 115))
           (if (< a 255)
             (do (pd-state-name out a)
                 (pd-sp out)
-                (pd-op2 out 103 115)))
+                (pd-op2 out 103 115))))
           (pd-form-name out k)
           (pd-sp out)
           (pd-op2 out 68 111)
@@ -1237,6 +1252,9 @@
           (if (== (dl-op tape at) (dl-clip-pop))
             (do (pd-op1 out 81)
                 (set wrote (+ wrote 1))))
+          (if (== (dl-op tape at) (dl-mask-push))
+            (set wrote (+ wrote (pd-group-open forms out page (- 0 (+ (* (dl-arg tape at 0) 2) (dl-arg tape at 1) 1))))))
+          (if (== (dl-op tape at) (dl-mask-pop)) (set wrote (+ wrote (pd-group-close forms gbytes out))))
           (if (== (dl-op tape at) (dl-group))
             (set wrote (+ wrote (pd-group-open forms out page
                                                (dl-group-alpha tape at)))))
@@ -1696,7 +1714,8 @@
           (let [^:mut ^I32 i 0]
             (while (< i states)
               (do (let [^I32 a (cells-at alphas i)]
-                    (pd-state-name out a)
+                    (if (< a 0) (pd-page-mask-state out a xobjects)
+                    (do (pd-state-name out a)
                     (pw-space out)
                     (comment "`/A128 << /ca 0.5 >>` -- the alpha over 256, by")
                     (comment "the same exact-decimal rule as a colour channel")
@@ -1708,7 +1727,7 @@
                     (pd-channel out a)
                     (pw-space out)
                     (pw-dict-close out)
-                    (pw-space out))
+                    (pw-space out))))
                   (set i (+ i 1)))))
           (pw-dict-close out)
           (pw-space out)))
@@ -2023,11 +2042,11 @@
       (cells-push out 47) (cells-push out 77) (cells-push out 97) (cells-push out 116)
       (cells-push out 114) (cells-push out 105) (cells-push out 120) (pw-space out)
       (pw-array-open out)
-      (pd-form-scale out w nearest)
+      (if (== (pd-image-cell images id 7) -3) (pw-int out 1) (pd-form-scale out w nearest))
       (pw-space out) (pw-int out 0) (pw-space out) (pw-int out 0) (pw-space out)
-      (pd-form-scale out h nearest)
+      (if (== (pd-image-cell images id 7) -3) (pw-int out 1) (pd-form-scale out h nearest))
       (pw-space out) (pw-int out 0) (pw-space out) (pw-int out 0) (pw-array-close out) (pw-space out)
-      (if (== (pd-image-cell images id 7) -2) (ps-group out))
+      (if (or (== (pd-image-cell images id 7) -2) (== (pd-image-cell images id 7) -3)) (ps-group out))
       (pd-n-resources out) (pw-dict-open out)
       (pg-resources tape masks extra out)
       (pp-resources pattern-refs out)
@@ -2919,7 +2938,7 @@
           (while (< im (quot (cells-len images) (pd-image-stride)))
             (do (if (== (pd-vector-kind (pd-image-cell images im 6)) 1)
                   (let [^Cells vector-tape (new-cells)]
-                    (if (== (pd-image-cell images im 7) -2) (set transparency 1))
+                    (if (or (== (pd-image-cell images im 7) -2) (== (pd-image-cell images im 7) -3)) (set transparency 1))
                     (pd-copy vector-tape imgbytes (pd-image-cell images im 0) (pd-image-cell images im 1))
                     (if (== (pg-transparent vector-tape) 1) (set transparency 1)))
                   (if (> (pd-image-cell images im 11) 0) (set transparency 1)))

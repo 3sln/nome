@@ -1,0 +1,49 @@
+(ns nome.htmlcliptest
+ (:require [nome.lang :refer [I32 Blob Cells]]
+           [nome.test :refer [deftest assert-eq new-cells text-blob]]
+           [nome.port :refer [cells-push cells-at cells-len blob-len]]
+           [nome.htmlclip :refer [hc-shape]]
+           [nome.cssvalues :refer [ctx-fill]]
+           [nome.csstokens :refer [css-tokenize]]
+           [nome.propname :refer [property-row]]
+           [nome.values :refer [check-value vr-valid vr-invalid]]
+           [nome.vectorpath :refer [vp-valid]]
+           [kin.lang :refer [defn let while do set < + return]]))
+(defn ^I32 shape [^Blob b ^:mut ^Cells out]
+ (let [^Cells ctx (new-cells) ^Cells edges (new-cells) ^Cells radii (new-cells) ^:mut ^I32 i 0]
+  (ctx-fill ctx 1280 1024 0 0 0 0 19200 12800 0)
+  (while (< i 12) (do (cells-push edges 0) (set i (+ i 1))))
+  (return (hc-shape b 0 (blob-len b) ctx 1280 1280 5120 2560 edges radii out))))
+(deftest test-html-clip-inset-lengths-resolve-once-in-vector-units
+ (let [^Cells p (new-cells)]
+  (assert-eq (shape (text-blob "inset(10px)") p) 0 "nonzero")
+  (assert-eq (cells-at p 2) 30720 "30px page x")
+  (assert-eq (cells-at p 3) 30720 "30px page y")
+  (assert-eq (vp-valid p 0 (cells-len p)) 1 "valid SVG command tape")))
+(deftest test-html-clip-empty-shape-still-clips-everything
+ (let [^Cells p (new-cells)]
+  (assert-eq (shape (text-blob "inset(75%)") p) 0 "empty is a clip")
+  (assert-eq (cells-len p) 0 "overlapping insets reduce to empty")))
+(deftest test-html-clip-path-and-polygon-own-their-winding-rule
+ (let [^Cells p (new-cells)]
+  (assert-eq (shape (text-blob "path(evenodd,'M0 0H40V20H0Z')") p) 1 "explicit rule")
+  (assert-eq (cells-at p 2) 20480 "path coordinates are local CSS pixels")
+  (assert-eq (shape (text-blob "polygon(evenodd,0 0,100% 0,0 100%)") p) 1 "polygon rule")
+  (assert-eq (shape (text-blob "polygon(0 0,100% 0,0 100%)") p) 0 "default nonzero")))
+(deftest test-html-clip-rounded-inset-keeps-curves-and-reduces-overlap
+ (let [^Cells p (new-cells)]
+  (assert-eq (shape (text-blob "inset(0 round 100px / 20px)") p) 0 "CSS radius lists")
+  (assert-eq (cells-at p 2) 61440 "horizontal radii reduce to half width")
+  (assert-eq (vp-valid p 0 (cells-len p)) 1 "native cubic commands")))
+
+(defn ^I32 clip-valid [^Blob b]
+ (let [^Cells toks (new-cells) ^Blob name (text-blob "clip-path")]
+  (css-tokenize toks b)
+  (return (check-value (new-cells) (new-cells) (new-cells) (new-cells)
+             (new-cells) (new-cells) (new-cells) (new-cells) b toks 0 (cells-len toks)
+             (property-row name 0 (blob-len name))))))
+(deftest test-html-clip-polygon-keeps-comma-with-any-present-optional-prefix
+ (assert-eq (clip-valid (text-blob "polygon(evenodd,0 0,100% 0,0 100%)")) (vr-valid) "rule keeps separator")
+ (assert-eq (clip-valid (text-blob "polygon(nonzero,0 0,100% 0,0 100%)")) (vr-valid) "other rule")
+ (assert-eq (clip-valid (text-blob "polygon(0 0,100% 0,0 100%)")) (vr-valid) "whole prefix omitted")
+ (assert-eq (clip-valid (text-blob "polygon(evenodd 0 0,100% 0,0 100%)")) (vr-invalid) "supplied prefix requires separator"))

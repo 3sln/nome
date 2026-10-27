@@ -2495,6 +2495,7 @@ public final class Dlbuild {
         // 
         // THE STEPS ARE THE PAGE'S OWN, from `db-index` (D1058): the steps
         // a page skips are not visited at all.
+        nome.Port.Cells groupStarts = nome.Port.newCells();
         nome.Port.Cells effectScopes = nome.Port.newCells();
         int tagged = Tagged.stEnabled();
         int shi = dbIxHi(ix, page);
@@ -2626,11 +2627,21 @@ public final class Dlbuild {
                     // the group lands on they pair, and on one it
                     // does not neither is written.
                     if (phase == Paint.paGroupBegin()) {
-                        Displaylist.dlPutGroup(tape, bgOpacity(colours, box));
+                        nome.Port.cellsPush(groupStarts, nome.Port.cellsLen(tape));
+                        if ((bgOpacity(colours, box) < 255) || (Clipeffect.hcStart(images) < 0)) {
+                            Displaylist.dlPutGroup(tape, bgOpacity(colours, box));
+                        }
                         wrote += 1;
                     }
                     if (phase == Paint.paGroupEnd()) {
-                        Displaylist.dlPutUngroup(tape);
+                        if ((bgOpacity(colours, box) < 255) || (Clipeffect.hcStart(images) < 0)) {
+                            Displaylist.dlPutUngroup(tape);
+                        }
+                        if (nome.Port.cellsLen(groupStarts) > 0) {
+                            int first = nome.Port.cellsAt(groupStarts, nome.Port.cellsLen(groupStarts) - 1);
+                            nome.Port.cellsDrop(groupStarts, nome.Port.cellsLen(groupStarts) - 1);
+                            Clipeffect.hcWrap(images, placed, box, p, first, tape);
+                        }
                         wrote += 1;
                     }
                     if (phase == Paint.paContent()) {

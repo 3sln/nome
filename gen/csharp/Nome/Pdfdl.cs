@@ -872,6 +872,35 @@ public static class Pdfdl {
     public static int PdFormLen(nome.Port.Cells forms, int k) {
         return nome.Port.CellsAt(forms, (k * PdFormStride()) + 3);
     }
+    internal static int PdMaskStateName(nome.Port.Cells @out, int key) {
+        nome.Port.CellsPush(@out, 47);
+        nome.Port.CellsPush(@out, 72);
+        Pdfwrite.PwInt(@out, 0 - key);
+        return 0;
+    }
+    internal static int PdPageMaskState(nome.Port.Cells @out, int key, nome.Port.Cells xobjects) {
+        int code = (0 - key) - 1;
+        int id = code / 2;
+        int mode = code % 2;
+        PdMaskStateName(@out, key);
+        Pdfwrite.PwSpace(@out);
+        Pdfwrite.PwDictOpen(@out);
+        Pdfwrite.PwSpace(@out);
+        PdWord(@out, 47, 83, 77, 97, 115, 107, 32, 60);
+        PdWord(@out, 60, 32, 47, 83, 32, 47, 0, 0);
+        if (mode == 1) {
+            PdWord(@out, 65, 108, 112, 104, 97, 0, 0, 0);
+        } else {
+            PdWord(@out, 76, 117, 109, 105, 110, 111, 115, 105);
+        }
+        if (mode == 0) {
+            PdWord(@out, 116, 121, 0, 0, 0, 0, 0, 0);
+        }
+        PdWord(@out, 32, 47, 71, 32, 0, 0, 0, 0);
+        Pdfwrite.PwRef(@out, PdXobjectOf(xobjects, id));
+        PdWord(@out, 32, 62, 62, 32, 62, 62, 32, 0);
+        return 0;
+    }
     internal static int PdFormName(nome.Port.Cells @out, int k) {
         // `/Fm3` -- the form's row in the document's form table.
         nome.Port.CellsPush(@out, 47);
@@ -910,7 +939,11 @@ public static class Pdfdl {
                 // group XObject AS A WHOLE when it is painted, which is the
                 // point; an opaque group has no state to set.
                 PdOp1(@out, 113);
-                if (a < 255) {
+                if (a < 0) {
+                    PdMaskStateName(@out, a);
+                    PdSp(@out);
+                    PdOp2(@out, 103, 115);
+                } else if (a < 255) {
                     PdStateName(@out, a);
                     PdSp(@out);
                     PdOp2(@out, 103, 115);
@@ -1324,6 +1357,12 @@ public static class Pdfdl {
             if (Displaylist.DlOp(tape, at) == Displaylist.DlClipPop()) {
                 PdOp1(@out, 81);
                 wrote += 1;
+            }
+            if (Displaylist.DlOp(tape, at) == Displaylist.DlMaskPush()) {
+                wrote += PdGroupOpen(forms, @out, page, 0 - ((Displaylist.DlArg(tape, at, 0) * 2) + Displaylist.DlArg(tape, at, 1) + 1));
+            }
+            if (Displaylist.DlOp(tape, at) == Displaylist.DlMaskPop()) {
+                wrote += PdGroupClose(forms, gbytes, @out);
             }
             if (Displaylist.DlOp(tape, at) == Displaylist.DlGroup()) {
                 wrote += PdGroupOpen(forms, @out, page, Displaylist.DlGroupAlpha(tape, at));
@@ -1880,19 +1919,23 @@ public static class Pdfdl {
             int i = 0;
             while (i < states) {
                 int a = nome.Port.CellsAt(alphas, i);
-                PdStateName(@out, a);
-                Pdfwrite.PwSpace(@out);
-                // `/A128 << /ca 0.5 >>` -- the alpha over 256, by
-                // the same exact-decimal rule as a colour channel
-                // (D842), so 128 is `0.5` exactly.
-                Pdfwrite.PwDictOpen(@out);
-                Pdfwrite.PwSpace(@out);
-                PdNCa(@out);
-                Pdfwrite.PwSpace(@out);
-                PdChannel(@out, a);
-                Pdfwrite.PwSpace(@out);
-                Pdfwrite.PwDictClose(@out);
-                Pdfwrite.PwSpace(@out);
+                if (a < 0) {
+                    PdPageMaskState(@out, a, xobjects);
+                } else {
+                    PdStateName(@out, a);
+                    Pdfwrite.PwSpace(@out);
+                    // `/A128 << /ca 0.5 >>` -- the alpha over 256, by
+                    // the same exact-decimal rule as a colour channel
+                    // (D842), so 128 is `0.5` exactly.
+                    Pdfwrite.PwDictOpen(@out);
+                    Pdfwrite.PwSpace(@out);
+                    PdNCa(@out);
+                    Pdfwrite.PwSpace(@out);
+                    PdChannel(@out, a);
+                    Pdfwrite.PwSpace(@out);
+                    Pdfwrite.PwDictClose(@out);
+                    Pdfwrite.PwSpace(@out);
+                }
                 i += 1;
             }
             Pdfwrite.PwDictClose(@out);
@@ -2324,20 +2367,28 @@ public static class Pdfdl {
         nome.Port.CellsPush(@out, 120);
         Pdfwrite.PwSpace(@out);
         Pdfwrite.PwArrayOpen(@out);
-        PdFormScale(@out, w, nearest);
+        if (PdImageCell(images, id, 7) == -3) {
+            Pdfwrite.PwInt(@out, 1);
+        } else {
+            PdFormScale(@out, w, nearest);
+        }
         Pdfwrite.PwSpace(@out);
         Pdfwrite.PwInt(@out, 0);
         Pdfwrite.PwSpace(@out);
         Pdfwrite.PwInt(@out, 0);
         Pdfwrite.PwSpace(@out);
-        PdFormScale(@out, h, nearest);
+        if (PdImageCell(images, id, 7) == -3) {
+            Pdfwrite.PwInt(@out, 1);
+        } else {
+            PdFormScale(@out, h, nearest);
+        }
         Pdfwrite.PwSpace(@out);
         Pdfwrite.PwInt(@out, 0);
         Pdfwrite.PwSpace(@out);
         Pdfwrite.PwInt(@out, 0);
         Pdfwrite.PwArrayClose(@out);
         Pdfwrite.PwSpace(@out);
-        if (PdImageCell(images, id, 7) == -2) {
+        if ((PdImageCell(images, id, 7) == -2) || (PdImageCell(images, id, 7) == -3)) {
             Pdfsvgstate.PsGroup(@out);
         }
         PdNResources(@out);
@@ -3314,7 +3365,7 @@ public static class Pdfdl {
             while (im < (nome.Port.CellsLen(images) / PdImageStride())) {
                 if (PdVectorKind(PdImageCell(images, im, 6)) == 1) {
                     nome.Port.Cells vectorTape = nome.Port.NewCells();
-                    if (PdImageCell(images, im, 7) == -2) {
+                    if ((PdImageCell(images, im, 7) == -2) || (PdImageCell(images, im, 7) == -3)) {
                         transparency = 1;
                     }
                     PdCopy(vectorTape, imgbytes, PdImageCell(images, im, 0), PdImageCell(images, im, 1));

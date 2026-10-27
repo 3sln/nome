@@ -212,6 +212,9 @@ public static class Svgclip {
             return 0;
         }
         localTolerance = Vectorpath.VpLocalTolerance(local, tolerance);
+        if (localTolerance < 2) {
+            localTolerance = 2;
+        }
         if (Svgdata.SdIs(text, Dom.NodeAt(nodes, el, Dom.NfStart()), Dom.NodeAt(nodes, el, Dom.NfSpan()), Svgdata.SnUse()) == 1) {
             nome.Port.Bytes href = nome.Port.NewBytes();
             nome.Port.Cells translation = nome.Port.NewCells();
@@ -255,7 +258,9 @@ public static class Svgclip {
             }
         } else {
             if (Svgshape.ShShape(styles, values, nodes, attrs, text, el, vw, vh, localTolerance, path) == 0) {
-                return 0;
+                if (Svgshape.ShResourceEllipse(styles, values, nodes, attrs, text, el, vw, vh, localTolerance, path) == 0) {
+                    return 0;
+                }
             }
             if ((nome.Port.CellsAt(computed, 11) == 0) && (nome.Port.CellsLen(path) > 0)) {
                 Displaylist.DlPutCurve(body, nome.Port.CellsAt(computed, 28), 0, -1, path);
@@ -389,5 +394,25 @@ public static class Svgclip {
         nome.Port.Cells wc = nome.Port.NewCells();
         nome.Port.Cells pd = nome.Port.NewCells();
         return ScWrapText(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, el, computed, vw, vh, tolerance, depth, content, @out);
+    }
+    public static int ScCssClip(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] reference, int vw, int vh, nome.Port.Cells box, nome.Port.Cells @out) {
+        nome.Port.Cells styles = nome.Port.NewCells();
+        nome.Port.Cells values = nome.Port.NewCells();
+        nome.Port.Cells computed = nome.Port.NewCells();
+        int k = 0;
+        Svgstyle.SsBuild(nodes, attrs, text, 0, styles, values);
+        while (k < 28) {
+            nome.Port.CellsPush(computed, 0);
+            k += 1;
+        }
+        nome.Port.CellsSet(computed, 27, nome.Port.CellsLen(styles) + 1);
+        nome.Port.CellsPush(styles, nome.Port.CellsLen(values));
+        nome.Port.CellsPush(styles, nome.Port.BlobLen(reference));
+        k = 0;
+        while (k < nome.Port.BlobLen(reference)) {
+            nome.Port.CellsPush(values, nome.Port.BlobU8(reference, k));
+            k += 1;
+        }
+        return ScResource(new byte[0][], nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nodes, attrs, text, styles, values, 0, computed, vw, vh, 64, 0, nome.Port.NewCells(), box, @out);
     }
 }

@@ -17,7 +17,7 @@
 (ns nome.values
   (:require [nome.featuretags :refer [ft-read]]
             [nome.props :refer [prop-font-feature-settings]]
-            [nome.lang :refer [I32 Blob Cells]]
+            [nome.lang :refer [I32 Blob Cells new-cells]]
             [nome.port :refer [blob-u8 cells-len cells-at cells-push cells-set
                                cells-drop]]
             [nome.csstokens :refer [ct-ident ct-function ct-number ct-percentage
@@ -41,7 +41,7 @@
                                     ev-number ev-length ev-angle
                                     cx-basis-ok]]
             [kin.lang :refer [defn defdata declarefn return let set while if comment
-                              do + - * < > <= >= == != quot rem]]))
+                              do and or + - * < > <= >= == != quot rem]]))
 
 (declarefn opens)
 (declarefn closes)
@@ -65,6 +65,8 @@
 (declarefn comma-pair-at)
 (declarefn match-pair)
 (declarefn pair-comma-at)
+(declarefn prefix-comma-count)
+(declarefn match-prefix-comma)
 (declarefn revert-layer-byte)
 (declarefn reserved-word)
 (declarefn math-kind-of)
@@ -1125,6 +1127,11 @@
                 ;; colour: its grammar is `rgb( <number>#{3} , <alpha-value>?
                 ;; )` and the comma is written outside the optional. So the
                 ;; pair is matched as `[ , X ]?` rather than as two things.
+                (if (> (prefix-comma-count node k kids) 1)
+                  (let [^I32 opts (prefix-comma-count node k kids)]
+                    (set cur (match-prefix-comma work accs cur vals n b toks node k opts
+                                                flags mprog mops mstack mctx rng))
+                    (set k (+ k opts)))
                 (if (== (comma-pair-at kid node k kids) 1)
                   (do (set cur (match-pair work accs cur vals n b toks kid
                                            (gram-at 0 (+ (+ node 2) (+ k 1)))
@@ -1141,7 +1148,7 @@
                                              rng 1))
                         (set k (+ k 1)))
                     (set cur (match-node work accs cur vals n b toks kid flags
-                                         mprog mops mstack mctx rng)))))
+                                         mprog mops mstack mctx rng))))))
               (set k (+ k 1))))
         (return cur)))
     (if (== op (op-alt))
@@ -1867,3 +1874,48 @@
   (if (== (closes (cells-at toks (- e 3))) 1)
     (return (- e 3)))
   (return e))
+
+;; Values4 2.4: a comma after several adjacent optional clauses is omitted
+;; only when the complete prefix is omitted. In polygon(), a supplied winding
+;; rule keeps its comma even when the optional round clause is absent.
+(defn ^I32 prefix-comma-count [^I32 node ^I32 k ^I32 kids]
+ (let [^:mut ^I32 j k ^:mut ^I32 more 1]
+  (while (and (< j kids) (== more 1))
+   (let [^I32 kid (gram-at 0 (+ node 2 j))]
+    (if (== (gram-at 0 kid) (op-rep))
+      (if (== (gram-at 0 (+ kid 2)) 0) (set j (+ j 1)) (set more 0))
+      (set more 0))))
+  (if (or (<= (- j k) 1) (>= j kids)) (return 0))
+  (let [^I32 comma (gram-at 0 (+ node 2 j))]
+   (if (!= (gram-at 0 comma) (op-punct)) (return 0))
+   (if (!= (gram-at 0 (+ comma 2)) 1) (return 0))
+   (if (!= (gram-name-byte 0 (gram-at 0 (+ comma 1))) 44) (return 0)))
+  (return (- j k))))
+(defn ^I32 match-prefix-comma [^:mut ^Cells work ^:mut ^Cells accs ^I32 count
+                               ^:mut ^Cells vals ^I32 n ^Blob b ^Cells toks ^I32 node ^I32 k ^I32 opts
+                               ^:mut ^Cells flags ^:mut ^Cells mprog ^:mut ^Cells mops ^:mut ^Cells mstack ^Cells mctx ^I32 rng]
+ (let [^I32 base (- (cells-len work) count) ^Cells starts (new-cells) ^Cells candidates (new-cells) ^Cells answer (new-cells)
+       ^I32 comma (gram-at 0 (+ node 2 k opts)) ^:mut ^I32 i 0]
+  (while (< i count) (do (cells-push starts (cells-at work (+ base i))) (set i (+ i 1))))
+  (set i 0)
+  (while (< i count)
+   (let [^I32 start (cells-at starts i) ^:mut ^I32 cur 1 ^:mut ^I32 j 0]
+    (cells-drop work base) (cells-push work start)
+    (while (< j opts)
+     (do (set cur (match-node work accs cur vals n b toks (gram-at 0 (+ node 2 k j)) flags mprog mops mstack mctx rng))
+         (set j (+ j 1))))
+    (cells-drop candidates 0) (set j 0)
+    (while (< j cur) (do (cells-push candidates (cells-at work (+ (- (cells-len work) cur) j))) (set j (+ j 1))))
+    (set j 0)
+    (while (< j (cells-len candidates))
+     (let [^I32 pos (cells-at candidates j)]
+      (if (== pos start) (add-unique answer 0 pos)
+       (let [^:mut ^I32 a 0 ^:mut ^I32 got 0]
+        (cells-drop work base) (cells-push work pos)
+        (set got (match-node work accs 1 vals n b toks comma flags mprog mops mstack mctx rng))
+        (while (< a got) (do (add-unique answer 0 (cells-at work (+ (- (cells-len work) got) a))) (set a (+ a 1))))))
+      (set j (+ j 1))))
+    (set i (+ i 1))))
+  (cells-drop work base) (set i 0)
+  (while (< i (cells-len answer)) (do (cells-push work (cells-at answer i)) (set i (+ i 1))))
+  (return (cells-len answer))))

@@ -2309,4 +2309,7 @@ public final class Props {
     public static int propTextJustify() {
         return 453;
     }
+    public static int propClipPath() {
+        return 115;
+    }
 }

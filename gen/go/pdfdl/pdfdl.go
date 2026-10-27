@@ -953,6 +953,37 @@ func PdFormLen(forms *port.Cells, k int32) int32 {
 	return port.CellsAt(forms, (k*PdFormStride())+3)
 }
 
+func pdMaskStateName(out *port.Cells, key int32) int32 {
+	port.CellsPush(out, 47)
+	port.CellsPush(out, 72)
+	pdfwrite.PwInt(out, 0-key)
+	return 0
+}
+
+func pdPageMaskState(out *port.Cells, key int32, xobjects *port.Cells) int32 {
+	var code int32 = (0 - key) - 1
+	var id int32 = code / 2
+	var mode int32 = code % 2
+	pdMaskStateName(out, key)
+	pdfwrite.PwSpace(out)
+	pdfwrite.PwDictOpen(out)
+	pdfwrite.PwSpace(out)
+	pdWord(out, 47, 83, 77, 97, 115, 107, 32, 60)
+	pdWord(out, 60, 32, 47, 83, 32, 47, 0, 0)
+	if mode == 1 {
+		pdWord(out, 65, 108, 112, 104, 97, 0, 0, 0)
+	} else {
+		pdWord(out, 76, 117, 109, 105, 110, 111, 115, 105)
+	}
+	if mode == 0 {
+		pdWord(out, 116, 121, 0, 0, 0, 0, 0, 0)
+	}
+	pdWord(out, 32, 47, 71, 32, 0, 0, 0, 0)
+	pdfwrite.PwRef(out, pdXobjectOf(xobjects, id))
+	pdWord(out, 32, 62, 62, 32, 62, 62, 32, 0)
+	return 0
+}
+
 func pdFormName(out *port.Cells, k int32) int32 {
 	// `/Fm3` -- the form's row in the document's form table.
 	port.CellsPush(out, 47)
@@ -993,7 +1024,11 @@ func pdGroupClose(forms *port.Cells, gbytes *port.Cells, out *port.Cells) int32 
 			// group XObject AS A WHOLE when it is painted, which is the
 			// point; an opaque group has no state to set.
 			pdOp1(out, 113)
-			if a < 255 {
+			if a < 0 {
+				pdMaskStateName(out, a)
+				pdSp(out)
+				pdOp2(out, 103, 115)
+			} else if a < 255 {
 				pdStateName(out, a)
 				pdSp(out)
 				pdOp2(out, 103, 115)
@@ -1416,6 +1451,12 @@ func PdTaggedOps(tape *port.Cells, height int32, images *port.Cells, tbase int32
 		if displaylist.DlOp(tape, at) == displaylist.DlClipPop() {
 			pdOp1(out, 81)
 			wrote += 1
+		}
+		if displaylist.DlOp(tape, at) == displaylist.DlMaskPush() {
+			wrote += pdGroupOpen(forms, out, page, 0-((displaylist.DlArg(tape, at, 0)*2)+displaylist.DlArg(tape, at, 1)+1))
+		}
+		if displaylist.DlOp(tape, at) == displaylist.DlMaskPop() {
+			wrote += pdGroupClose(forms, gbytes, out)
 		}
 		if displaylist.DlOp(tape, at) == displaylist.DlGroup() {
 			wrote += pdGroupOpen(forms, out, page, displaylist.DlGroupAlpha(tape, at))
@@ -2001,19 +2042,23 @@ func pdResources(out *port.Cells, fonts *port.Cells, alphas *port.Cells, xobject
 		var i int32 = 0
 		for i < states {
 			var a int32 = port.CellsAt(alphas, i)
-			pdStateName(out, a)
-			pdfwrite.PwSpace(out)
-			// `/A128 << /ca 0.5 >>` -- the alpha over 256, by
-			// the same exact-decimal rule as a colour channel
-			// (D842), so 128 is `0.5` exactly.
-			pdfwrite.PwDictOpen(out)
-			pdfwrite.PwSpace(out)
-			pdNCa(out)
-			pdfwrite.PwSpace(out)
-			pdChannel(out, a)
-			pdfwrite.PwSpace(out)
-			pdfwrite.PwDictClose(out)
-			pdfwrite.PwSpace(out)
+			if a < 0 {
+				pdPageMaskState(out, a, xobjects)
+			} else {
+				pdStateName(out, a)
+				pdfwrite.PwSpace(out)
+				// `/A128 << /ca 0.5 >>` -- the alpha over 256, by
+				// the same exact-decimal rule as a colour channel
+				// (D842), so 128 is `0.5` exactly.
+				pdfwrite.PwDictOpen(out)
+				pdfwrite.PwSpace(out)
+				pdNCa(out)
+				pdfwrite.PwSpace(out)
+				pdChannel(out, a)
+				pdfwrite.PwSpace(out)
+				pdfwrite.PwDictClose(out)
+				pdfwrite.PwSpace(out)
+			}
 			i += 1
 		}
 		pdfwrite.PwDictClose(out)
@@ -2453,20 +2498,28 @@ func pdVectorForm(fonts *port.Cells, images *port.Cells, id int32, xobjects *por
 	port.CellsPush(out, 120)
 	pdfwrite.PwSpace(out)
 	pdfwrite.PwArrayOpen(out)
-	pdFormScale(out, w, nearest)
+	if pdImageCell(images, id, 7) == -3 {
+		pdfwrite.PwInt(out, 1)
+	} else {
+		pdFormScale(out, w, nearest)
+	}
 	pdfwrite.PwSpace(out)
 	pdfwrite.PwInt(out, 0)
 	pdfwrite.PwSpace(out)
 	pdfwrite.PwInt(out, 0)
 	pdfwrite.PwSpace(out)
-	pdFormScale(out, h, nearest)
+	if pdImageCell(images, id, 7) == -3 {
+		pdfwrite.PwInt(out, 1)
+	} else {
+		pdFormScale(out, h, nearest)
+	}
 	pdfwrite.PwSpace(out)
 	pdfwrite.PwInt(out, 0)
 	pdfwrite.PwSpace(out)
 	pdfwrite.PwInt(out, 0)
 	pdfwrite.PwArrayClose(out)
 	pdfwrite.PwSpace(out)
-	if pdImageCell(images, id, 7) == -2 {
+	if (pdImageCell(images, id, 7) == -2) || (pdImageCell(images, id, 7) == -3) {
 		pdfsvgstate.PsGroup(out)
 	}
 	pdNResources(out)
@@ -3461,7 +3514,7 @@ func PdDocumentBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, f
 		for im < (port.CellsLen(images) / PdImageStride()) {
 			if PdVectorKind(pdImageCell(images, im, 6)) == 1 {
 				var vectorTape *port.Cells = port.NewCells()
-				if pdImageCell(images, im, 7) == -2 {
+				if (pdImageCell(images, im, 7) == -2) || (pdImageCell(images, im, 7) == -3) {
 					transparency = 1
 				}
 				pdCopy(vectorTape, imgbytes, pdImageCell(images, im, 0), pdImageCell(images, im, 1))

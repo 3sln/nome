@@ -10,6 +10,7 @@ import (
 	"nome/imagemeta"
 	"nome/pdfdl"
 	"nome/port"
+	"nome/shadowraster"
 	"nome/svgasset"
 	"nome/svgmask"
 	"nome/svgpaint"
@@ -528,4 +529,82 @@ func SiVariants(tape *port.Cells, data *port.Cells, rows *port.Cells, prepared *
 		at = displaylist.DlNext(tape, at)
 	}
 	return 0
+}
+
+func siPageScope(source *port.Cells, faces [][]byte, w int32, h int32, depth int32, prepared *port.Cells, bgbase int32, data *port.Cells, rows *port.Cells, out *port.Cells) int32 {
+	if depth > 64 {
+		return -1
+	}
+	var at int32 = 0
+	for at < port.CellsLen(source) {
+		var op int32 = displaylist.DlOp(source, at)
+		var total int32 = displaylist.DlLen(source, at)
+		var next int32 = displaylist.DlNext(source, at)
+		if (op == 20) || (op == 33) {
+			var header int32 = 3
+			var mode int32 = 1
+			var count int32 = displaylist.DlArg(source, at, 2)
+			var mask *port.Cells = port.NewCells()
+			var resolved *port.Cells = port.NewCells()
+			var bounds *port.Cells = port.NewCells()
+			var child *port.Cells = port.NewCells()
+			if op == 33 {
+				header = 4
+				mode = displaylist.DlArg(source, at, 2)
+				count = displaylist.DlArg(source, at, 3)
+			}
+			if (count < 0) || (count > (total - header)) {
+				return -1
+			}
+			svgasset.SaCopy(source, at+2+header, count, mask)
+			svgasset.SaCopy(source, at+2+header+count, total-header-count, child)
+			if siExpand(mask, w, h, 0, data, rows, resolved) == 0 {
+				return -1
+			}
+			if svgpaintbounds.SbPaintBounds(resolved, w, h, bounds) == 0 {
+				return -1
+			}
+			var id int32 = siGroup(resolved, w, h, bounds, data, rows)
+			if id < 0 {
+				return -1
+			}
+			port.CellsSet(rows, (id*pdfdl.PdImageStride())+7, -3)
+			port.CellsPush(out, displaylist.DlMaskPush())
+			port.CellsPush(out, 2)
+			port.CellsPush(out, id)
+			port.CellsPush(out, mode)
+			shadowraster.SrExpand(child, faces, data, rows)
+			SiVariants(child, data, rows, prepared, bgbase)
+			if siPageScope(child, faces, w, h, depth+1, prepared, bgbase, data, rows, out) < 0 {
+				return -1
+			}
+			port.CellsPush(out, displaylist.DlMaskPop())
+			port.CellsPush(out, 0)
+		} else {
+			svgasset.SaCopy(source, at, next-at, out)
+		}
+		at = next
+	}
+	return 1
+}
+
+func SiPageEffects(tape *port.Cells, faces [][]byte, w int32, h int32, prepared *port.Cells, bgbase int32, data *port.Cells, rows *port.Cells) int32 {
+	var at int32 = 0
+	var found int32 = 0
+	for at < port.CellsLen(tape) {
+		if (displaylist.DlOp(tape, at) == 20) || (displaylist.DlOp(tape, at) == 33) {
+			found = 1
+		}
+		at = displaylist.DlNext(tape, at)
+	}
+	if found == 0 {
+		return 0
+	}
+	var out *port.Cells = port.NewCells()
+	if siPageScope(tape, faces, w, h, 0, prepared, bgbase, data, rows, out) < 0 {
+		return -1
+	}
+	port.CellsDrop(tape, 0)
+	svgasset.SaCopy(out, 0, port.CellsLen(out), tape)
+	return 1
 }

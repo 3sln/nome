@@ -5,6 +5,7 @@ use crate::nome::background::*;
 use crate::nome::border::*;
 use crate::nome::borderimage::*;
 use crate::nome::clip::*;
+use crate::nome::clipeffect::*;
 use crate::nome::displaylist::*;
 use crate::nome::ellipsis::*;
 use crate::nome::fragment::*;
@@ -2515,6 +2516,7 @@ pub(crate) fn db_page_draw(order: &mut crate::port::Cells, placed: &mut crate::p
     // 
     // THE STEPS ARE THE PAGE'S OWN, from `db-index` (D1058): the steps
     // a page skips are not visited at all.
+    let group_starts: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let effect_scopes: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut tagged: i32 = st_enabled();
     let shi: i32 = db_ix_hi(ix, page);
@@ -2646,11 +2648,21 @@ pub(crate) fn db_page_draw(order: &mut crate::port::Cells, placed: &mut crate::p
                 // the group lands on they pair, and on one it
                 // does not neither is written.
                 if phase == pa_group_begin() {
-                    dl_put_group(tape, bg_opacity(colours, r#box));
+                    crate::port::cells_push(group_starts, crate::port::cells_len(tape));
+                    if (bg_opacity(colours, r#box) < 255) || (hc_start(images) < 0) {
+                        dl_put_group(tape, bg_opacity(colours, r#box));
+                    }
                     wrote += 1;
                 }
                 if phase == pa_group_end() {
-                    dl_put_ungroup(tape);
+                    if (bg_opacity(colours, r#box) < 255) || (hc_start(images) < 0) {
+                        dl_put_ungroup(tape);
+                    }
+                    if crate::port::cells_len(group_starts) > 0 {
+                        let first: i32 = crate::port::cells_at(group_starts, crate::port::cells_len(group_starts) - 1);
+                        crate::port::cells_drop(group_starts, crate::port::cells_len(group_starts) - 1);
+                        hc_wrap(images, placed, r#box, p, first, tape);
+                    }
                     wrote += 1;
                 }
                 if phase == pa_content() {

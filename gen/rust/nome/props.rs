@@ -1676,3 +1676,6 @@ pub fn prop_text_align_last() -> i32 {
 pub fn prop_text_justify() -> i32 {
     return 453;
 }
+pub fn prop_clip_path() -> i32 {
+    return 115;
+}

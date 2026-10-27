@@ -931,3 +931,8 @@
  (cells-push tape 0) (cells-push tape 64) (cells-push tape 0) (cells-push tape 0) (return 0))
 (defn ^:pub ^I32 dl-put-untext-mode [^:mut ^Cells tape]
  (cells-push tape 26) (cells-push tape 0) (return 0))
+
+;; D1181: a page-space soft mask scopes native HTML content. The PDF
+;; consumer retains ordinary group ownership/StructParents for the content.
+(defn ^:pub ^I32 dl-mask-push [] (return 41))
+(defn ^:pub ^I32 dl-mask-pop [] (return 42))

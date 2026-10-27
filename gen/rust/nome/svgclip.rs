@@ -220,6 +220,9 @@ pub(crate) fn sc_node(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut un
         return 0;
     }
     local_tolerance = vp_local_tolerance(local, tolerance);
+    if local_tolerance < 2 {
+        local_tolerance = 2;
+    }
     if sd_is(text, node_at(nodes, el, nf_start()), node_at(nodes, el, nf_span()), sn_use()) == 1 {
         let href: &mut Vec<u8> = &mut Vec::<u8>::new();
         let translation: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -263,7 +266,9 @@ pub(crate) fn sc_node(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut un
         }
     } else {
         if sh_shape(styles, values, nodes, attrs, text, el, vw, vh, local_tolerance, path) == 0 {
-            return 0;
+            if sh_resource_ellipse(styles, values, nodes, attrs, text, el, vw, vh, local_tolerance, path) == 0 {
+                return 0;
+            }
         }
         if (crate::port::cells_at(computed, 11) == 0) && (crate::port::cells_len(path) > 0) {
             dl_put_curve(body, crate::port::cells_at(computed, 28), 0, -1, path);
@@ -397,4 +402,24 @@ pub fn sc_wrap(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, t
     let wc: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let pd: &mut crate::port::Cells = &mut crate::port::Cells::new();
     return sc_wrap_text(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, el, computed, vw, vh, tolerance, depth, content, out);
+}
+pub fn sc_css_clip(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, reference: &[u8], vw: i32, vh: i32, r#box: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    let styles: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let values: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let computed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut k: i32 = 0;
+    ss_build(nodes, attrs, text, 0, styles, values);
+    while k < 28 {
+        crate::port::cells_push(computed, 0);
+        k += 1;
+    }
+    crate::port::cells_set(computed, 27, crate::port::cells_len(styles) + 1);
+    crate::port::cells_push(styles, crate::port::cells_len(values));
+    crate::port::cells_push(styles, crate::port::blob_len(reference));
+    k = 0;
+    while k < crate::port::blob_len(reference) {
+        crate::port::cells_push(values, crate::port::blob_u8(reference, k));
+        k += 1;
+    }
+    return sc_resource(&[], &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), nodes, attrs, text, styles, values, 0, computed, vw, vh, 64, 0, &mut crate::port::Cells::new(), r#box, out);
 }

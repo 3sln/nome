@@ -762,7 +762,7 @@ func exRider(kind int32) int32 {
 	return 0
 }
 
-func exNext(toks *port.Cells, i int32, end int32) int32 {
+func ExNext(toks *port.Cells, i int32, end int32) int32 {
 	// The first token at or after `i` that says something, or `end`.
 	var k int32 = i
 	for k < end {
@@ -835,7 +835,7 @@ func exClose(toks *port.Cells, i int32, end int32) int32 {
 	return -1
 }
 
-func exLp(b []byte, toks *port.Cells, i int32, end int32, ctx *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, out *port.Cells) int32 {
+func ExLp(b []byte, toks *port.Cells, i int32, end int32, ctx *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, out *port.Cells) int32 {
 	// One `<length-percentage>` at token `i`, pushed as its pair --
 	// the percentage in 64ths of one and the length added to it --
 	// answering the token after it, or -1. A `calc()` runs to its
@@ -951,7 +951,7 @@ func exPosition(b []byte, toks *port.Cells, i int32, end int32, ctx *port.Cells,
 	var got int32 = 0
 	var a0 int32 = 0
 	var a1 int32 = 0
-	var p int32 = exNext(toks, i, end)
+	var p int32 = ExNext(toks, i, end)
 	for p < end {
 		if got >= 2 {
 			return 0
@@ -964,7 +964,7 @@ func exPosition(b []byte, toks *port.Cells, i int32, end int32, ctx *port.Cells,
 				after = p + 1
 			}
 		} else {
-			after = exLp(b, toks, p, end, ctx, prog, ops, stack, out)
+			after = ExLp(b, toks, p, end, ctx, prog, ops, stack, out)
 		}
 		if after < 0 {
 			return 0
@@ -975,7 +975,7 @@ func exPosition(b []byte, toks *port.Cells, i int32, end int32, ctx *port.Cells,
 			a1 = axis
 		}
 		got += 1
-		p = exNext(toks, after, end)
+		p = ExNext(toks, after, end)
 	}
 	if got == 0 {
 		return 0
@@ -1025,7 +1025,7 @@ func exRadius(b []byte, toks *port.Cells, i int32, end int32, ctx *port.Cells, p
 		return -1
 	}
 	port.CellsPush(out, ExRadiusLength())
-	return exLp(b, toks, i, end, ctx, prog, ops, stack, out)
+	return ExLp(b, toks, i, end, ctx, prog, ops, stack, out)
 }
 
 func exIsAt(b []byte, toks *port.Cells, i int32) int32 {
@@ -1039,7 +1039,7 @@ func exRoundArgs(b []byte, toks *port.Cells, i int32, end int32, radii int32, ct
 	// `circle()` (`radii` 1) and `ellipse()` (2): radii, then an
 	// optional `at <position>`. No radius is `closest-side`, no
 	// position the centre. Answers 1, or nought.
-	var p int32 = exNext(toks, i, end)
+	var p int32 = ExNext(toks, i, end)
 	var r int32 = 0
 	if p < end {
 		if exIsAt(b, toks, p) == 0 {
@@ -1048,7 +1048,7 @@ func exRoundArgs(b []byte, toks *port.Cells, i int32, end int32, radii int32, ct
 				if p < 0 {
 					return 0
 				}
-				p = exNext(toks, p, end)
+				p = ExNext(toks, p, end)
 				r += 1
 			}
 		}
@@ -1080,7 +1080,7 @@ func exInsetArgs(b []byte, toks *port.Cells, i int32, end int32, ctx *port.Cells
 	// `round`, read past and not kept (see above).
 	var base int32 = port.CellsLen(out)
 	var got int32 = 0
-	var p int32 = exNext(toks, i, end)
+	var p int32 = ExNext(toks, i, end)
 	var going int32 = 1
 	for going == 1 {
 		if p < end {
@@ -1094,12 +1094,12 @@ func exInsetArgs(b []byte, toks *port.Cells, i int32, end int32, ctx *port.Cells
 				if got >= 4 {
 					return 0
 				}
-				p = exLp(b, toks, p, end, ctx, prog, ops, stack, out)
+				p = ExLp(b, toks, p, end, ctx, prog, ops, stack, out)
 				if p < 0 {
 					return 0
 				}
 				got += 1
-				p = exNext(toks, p, end)
+				p = ExNext(toks, p, end)
 			}
 		} else {
 			going = 0
@@ -1129,7 +1129,7 @@ func exPolygonArgs(b []byte, toks *port.Cells, i int32, end int32, ctx *port.Cel
 	// `polygon()`: an optional fill rule and a comma, which a band
 	// does not need -- the extent of a polygon over a slab is the same
 	// under either rule -- then `x y` pairs separated by commas.
-	var p int32 = exNext(toks, i, end)
+	var p int32 = ExNext(toks, i, end)
 	var got int32 = 0
 	if p < end {
 		if exTk(toks, p) == csstokens.CtIdent() {
@@ -1138,33 +1138,33 @@ func exPolygonArgs(b []byte, toks *port.Cells, i int32, end int32, ctx *port.Cel
 					return 0
 				}
 			}
-			p = exNext(toks, p+1, end)
+			p = ExNext(toks, p+1, end)
 			if p >= end {
 				return 0
 			}
 			if exTk(toks, p) != csstokens.CtComma() {
 				return 0
 			}
-			p = exNext(toks, p+1, end)
+			p = ExNext(toks, p+1, end)
 		}
 	}
 	for p < end {
-		p = exLp(b, toks, p, end, ctx, prog, ops, stack, out)
+		p = ExLp(b, toks, p, end, ctx, prog, ops, stack, out)
 		if p < 0 {
 			return 0
 		}
-		p = exNext(toks, p, end)
-		p = exLp(b, toks, p, end, ctx, prog, ops, stack, out)
+		p = ExNext(toks, p, end)
+		p = ExLp(b, toks, p, end, ctx, prog, ops, stack, out)
 		if p < 0 {
 			return 0
 		}
 		got += 1
-		p = exNext(toks, p, end)
+		p = ExNext(toks, p, end)
 		if p < end {
 			if exTk(toks, p) != csstokens.CtComma() {
 				return 0
 			}
-			p = exNext(toks, p+1, end)
+			p = ExNext(toks, p+1, end)
 			if p >= end {
 				return 0
 			}
@@ -1222,7 +1222,7 @@ func ExParseOutside(out *port.Cells, prog *port.Cells, ops *port.Cells, stack *p
 	var n int32 = port.CellsLen(toks) / 3
 	var shapefn int32 = -1
 	var refbox int32 = -1
-	var i int32 = exNext(toks, 0, n)
+	var i int32 = ExNext(toks, 0, n)
 	port.CellsPush(out, box)
 	port.CellsPush(out, ExFnBox())
 	port.CellsPush(out, ExRefMargin())
@@ -1274,7 +1274,7 @@ func ExParseOutside(out *port.Cells, prog *port.Cells, ops *port.Cells, stack *p
 			port.CellsDrop(out, start)
 			return 0
 		}
-		i = exNext(toks, after, n)
+		i = ExNext(toks, after, n)
 	}
 	if shapefn < 0 {
 		if refbox < 0 {
@@ -1310,7 +1310,7 @@ func ExRecAt(shapes *port.Cells, at int32, field int32) int32 {
 	return port.CellsAt(shapes, at+field)
 }
 
-func exRes(pct int32, add int32, basis int32) int32 {
+func ExRes(pct int32, add int32, basis int32) int32 {
 	// A pair resolved against its basis: `pct` 64ths of a percent of
 	// it, and `add`.
 	return lu.LuAdd(lu.LuScale(basis, pct, 6400), add)
@@ -1376,11 +1376,11 @@ func ExOvalSpan(cx int32, cy int32, rx int32, ry int32, from int32, to int32, wh
 }
 
 func exVx(shapes *port.Cells, at int32, v int32, rx int32, rw int32) int32 {
-	return lu.LuAdd(rx, exRes(exVal(shapes, at, v*4), exVal(shapes, at, (v*4)+1), rw))
+	return lu.LuAdd(rx, ExRes(exVal(shapes, at, v*4), exVal(shapes, at, (v*4)+1), rw))
 }
 
 func exVy(shapes *port.Cells, at int32, v int32, ry int32, rh int32) int32 {
-	return lu.LuAdd(ry, exRes(exVal(shapes, at, (v*4)+2), exVal(shapes, at, (v*4)+3), rh))
+	return lu.LuAdd(ry, ExRes(exVal(shapes, at, (v*4)+2), exVal(shapes, at, (v*4)+3), rh))
 }
 
 func exPolySpan(shapes *port.Cells, at int32, rx int32, ry int32, rw int32, rh int32, from int32, to int32, which int32) int32 {
@@ -1444,7 +1444,7 @@ func exAxisRadius(mode int32, pct int32, add int32, basis int32, c int32, lo int
 	if mode == ExRadiusFarthest() {
 		return lu.LuMax(near, far)
 	}
-	return exRes(pct, add, basis)
+	return ExRes(pct, add, basis)
 }
 
 func ExRecSpan(shapes *port.Cells, at int32, rx int32, ry int32, rw int32, rh int32, from int32, to int32, which int32) int32 {
@@ -1469,10 +1469,10 @@ func ExRecSpan(shapes *port.Cells, at int32, rx int32, ry int32, rw int32, rh in
 		return ExRectSpan(rx, ry, lu.LuAdd(rx, rw), lu.LuAdd(ry, rh), m, from, to, which)
 	}
 	if shapefn == ExFnInset() {
-		var t int32 = exRes(exVal(shapes, at, 0), exVal(shapes, at, 1), rh)
-		var r int32 = exRes(exVal(shapes, at, 2), exVal(shapes, at, 3), rw)
-		var bt int32 = exRes(exVal(shapes, at, 4), exVal(shapes, at, 5), rh)
-		var l int32 = exRes(exVal(shapes, at, 6), exVal(shapes, at, 7), rw)
+		var t int32 = ExRes(exVal(shapes, at, 0), exVal(shapes, at, 1), rh)
+		var r int32 = ExRes(exVal(shapes, at, 2), exVal(shapes, at, 3), rw)
+		var bt int32 = ExRes(exVal(shapes, at, 4), exVal(shapes, at, 5), rh)
+		var l int32 = ExRes(exVal(shapes, at, 6), exVal(shapes, at, 7), rw)
 		// INSETS THAT CROSS ARE REDUCED UNTIL THEY MEET (§3.1: `a pair
 		// of insets in either dimension that add up to more than the
 		// used dimension ... use the CSS Backgrounds 3 §4.5 Overlapping
@@ -1495,15 +1495,15 @@ func ExRecSpan(shapes *port.Cells, at int32, rx int32, ry int32, rw int32, rh in
 		return ExRectSpan(lu.LuAdd(rx, l), lu.LuAdd(ry, t), lu.LuSub(lu.LuAdd(rx, rw), r), lu.LuSub(lu.LuAdd(ry, rh), bt), m, from, to, which)
 	}
 	if shapefn == ExFnCircle() {
-		var cx int32 = lu.LuAdd(rx, exRes(exVal(shapes, at, 3), exVal(shapes, at, 4), rw))
-		var cy int32 = lu.LuAdd(ry, exRes(exVal(shapes, at, 5), exVal(shapes, at, 6), rh))
+		var cx int32 = lu.LuAdd(rx, ExRes(exVal(shapes, at, 3), exVal(shapes, at, 4), rw))
+		var cy int32 = lu.LuAdd(ry, ExRes(exVal(shapes, at, 5), exVal(shapes, at, 6), rh))
 		var mode int32 = exVal(shapes, at, 0)
 		var rad int32 = 0
 		// A CIRCLE'S PERCENTAGE IS OF `sqrt(w^2 + h^2) / sqrt(2)`
 		// (§3.1), and its sides are all four of the box's.
 		if mode == ExRadiusLength() {
 			var sq int64 = ((int64(rw) * int64(rw)) + (int64(rh) * int64(rh))) / int64(2)
-			rad = exRes(exVal(shapes, at, 1), exVal(shapes, at, 2), lu.LuRoot(sq))
+			rad = ExRes(exVal(shapes, at, 1), exVal(shapes, at, 2), lu.LuRoot(sq))
 		} else {
 			var hx int32 = exAxisRadius(mode, 0, 0, rw, cx, rx, lu.LuAdd(rx, rw))
 			var hy int32 = exAxisRadius(mode, 0, 0, rh, cy, ry, lu.LuAdd(ry, rh))
@@ -1525,8 +1525,8 @@ func ExRecSpan(shapes *port.Cells, at int32, rx int32, ry int32, rw int32, rh in
 	var wfrom int32 = lu.LuSub(from, m)
 	var wto int32 = lu.LuAdd(to, m)
 	if shapefn == ExFnEllipse() {
-		var ex int32 = lu.LuAdd(rx, exRes(exVal(shapes, at, 6), exVal(shapes, at, 7), rw))
-		var ey int32 = lu.LuAdd(ry, exRes(exVal(shapes, at, 8), exVal(shapes, at, 9), rh))
+		var ex int32 = lu.LuAdd(rx, ExRes(exVal(shapes, at, 6), exVal(shapes, at, 7), rw))
+		var ey int32 = lu.LuAdd(ry, ExRes(exVal(shapes, at, 8), exVal(shapes, at, 9), rh))
 		var erx int32 = exAxisRadius(exVal(shapes, at, 0), exVal(shapes, at, 1), exVal(shapes, at, 2), rw, ex, rx, lu.LuAdd(rx, rw))
 		var ery int32 = exAxisRadius(exVal(shapes, at, 3), exVal(shapes, at, 4), exVal(shapes, at, 5), rh, ey, ry, lu.LuAdd(ry, rh))
 		if ery < 0 {

@@ -705,7 +705,7 @@ public final class Paintfill {
                     zauto = Paint.paAsZAuto(zauto, bits);
                 }
             }
-            if ((transforms == 1) && (Htmltransform.htActive(boxes, nodes, t, rows, b) == 1)) {
+            if (((transforms == 1) && (Htmltransform.htActive(boxes, nodes, t, rows, b) == 1)) || (Usedtext.utClipActive(t, rows, el) == 1)) {
                 if (Usedtext.utWord(t, rows, el, Usedtext.usPosition(), Kwtable.kwtPositioned()) < 0) {
                     z = 0;
                     zauto = 1;

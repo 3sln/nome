@@ -1537,7 +1537,11 @@ public final class Values {
             int k = 0;
             while (k < kids) {
                 int kid = Grammar.GRAM_PROGRAM[(node + 2) + k];
-                if (commaPairAt(kid, node, k, kids) == 1) {
+                if (prefixCommaCount(node, k, kids) > 1) {
+                    int opts = prefixCommaCount(node, k, kids);
+                    cur = matchPrefixComma(work, accs, cur, vals, n, b, toks, node, k, opts, flags, mprog, mops, mstack, mctx, rng);
+                    k += opts;
+                } else if (commaPairAt(kid, node, k, kids) == 1) {
                     cur = matchPair(work, accs, cur, vals, n, b, toks, kid, Grammar.GRAM_PROGRAM[(node + 2) + (k + 1)], flags, mprog, mops, mstack, mctx, rng, 0);
                     k += 1;
                 } else if (pairCommaAt(kid, node, k, kids) == 1) {
@@ -2314,5 +2318,91 @@ public final class Values {
             return e - 3;
         }
         return e;
+    }
+    public static int prefixCommaCount(int node, int k, int kids) {
+        int j = k;
+        int more = 1;
+        while ((j < kids) && (more == 1)) {
+            int kid = Grammar.GRAM_PROGRAM[node + 2 + j];
+            if (Grammar.GRAM_PROGRAM[kid] == opRep()) {
+                if (Grammar.GRAM_PROGRAM[kid + 2] == 0) {
+                    j += 1;
+                } else {
+                    more = 0;
+                }
+            } else {
+                more = 0;
+            }
+        }
+        if (((j - k) <= 1) || (j >= kids)) {
+            return 0;
+        }
+        int comma = Grammar.GRAM_PROGRAM[node + 2 + j];
+        if (Grammar.GRAM_PROGRAM[comma] != opPunct()) {
+            return 0;
+        }
+        if (Grammar.GRAM_PROGRAM[comma + 2] != 1) {
+            return 0;
+        }
+        if (Grammar.GRAM_NAME_BYTES[Grammar.GRAM_PROGRAM[comma + 1]] != 44) {
+            return 0;
+        }
+        return j - k;
+    }
+    public static int matchPrefixComma(nome.Port.Cells work, nome.Port.Cells accs, int count, nome.Port.Cells vals, int n, byte[] b, nome.Port.Cells toks, int node, int k, int opts, nome.Port.Cells flags, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, int rng) {
+        int base = nome.Port.cellsLen(work) - count;
+        nome.Port.Cells starts = nome.Port.newCells();
+        nome.Port.Cells candidates = nome.Port.newCells();
+        nome.Port.Cells answer = nome.Port.newCells();
+        int comma = Grammar.GRAM_PROGRAM[node + 2 + k + opts];
+        int i = 0;
+        while (i < count) {
+            nome.Port.cellsPush(starts, nome.Port.cellsAt(work, base + i));
+            i += 1;
+        }
+        i = 0;
+        while (i < count) {
+            int start = nome.Port.cellsAt(starts, i);
+            int cur = 1;
+            int j = 0;
+            nome.Port.cellsDrop(work, base);
+            nome.Port.cellsPush(work, start);
+            while (j < opts) {
+                cur = matchNode(work, accs, cur, vals, n, b, toks, Grammar.GRAM_PROGRAM[node + 2 + k + j], flags, mprog, mops, mstack, mctx, rng);
+                j += 1;
+            }
+            nome.Port.cellsDrop(candidates, 0);
+            j = 0;
+            while (j < cur) {
+                nome.Port.cellsPush(candidates, nome.Port.cellsAt(work, (nome.Port.cellsLen(work) - cur) + j));
+                j += 1;
+            }
+            j = 0;
+            while (j < nome.Port.cellsLen(candidates)) {
+                int pos = nome.Port.cellsAt(candidates, j);
+                if (pos == start) {
+                    addUnique(answer, 0, pos);
+                } else {
+                    int a = 0;
+                    int got = 0;
+                    nome.Port.cellsDrop(work, base);
+                    nome.Port.cellsPush(work, pos);
+                    got = matchNode(work, accs, 1, vals, n, b, toks, comma, flags, mprog, mops, mstack, mctx, rng);
+                    while (a < got) {
+                        addUnique(answer, 0, nome.Port.cellsAt(work, (nome.Port.cellsLen(work) - got) + a));
+                        a += 1;
+                    }
+                }
+                j += 1;
+            }
+            i += 1;
+        }
+        nome.Port.cellsDrop(work, base);
+        i = 0;
+        while (i < nome.Port.cellsLen(answer)) {
+            nome.Port.cellsPush(work, nome.Port.cellsAt(answer, i));
+            i += 1;
+        }
+        return nome.Port.cellsLen(answer);
     }
 }

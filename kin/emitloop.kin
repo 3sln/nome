@@ -21,14 +21,17 @@
 ;; them, so the glyphs and alphas are read off each tape as it is made --
 ;; the same tapes, read in the same order, so the same lists.
 (ns nome.emitloop
-  (:require [nome.shadowraster :refer [sr-expand]]
+  (:require [nome.clipeffect :refer [hc-start]]
+            [nome.htmlclip :refer [hc-build]]
+            [nome.usedtext :refer [ut-clip-active]]
+            [nome.shadowraster :refer [sr-expand]]
             [nome.shadowvalue :refer [sv-build sv-enabled sv-start sv-has]]
             [nome.transformpaint :refer [hp-build]]
             [nome.boxtree :refer [bx-count bx-at bx-kid bf-count bf-el]]
             [nome.ellipsis :refer [el-hidden]]
             [nome.borderimage :refer [be-prefix be-stride]]
             [nome.overflowpaint :refer [ov-build]]
-            [nome.svgimage :refer [si-variants si-needed]]
+            [nome.svgimage :refer [si-page-effects si-variants si-needed]]
             [nome.lang :refer [I32 Blob Blobs Cells new-cells blobs-len
                               blobs-at]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop
@@ -40,7 +43,7 @@
             [nome.footpayload :refer [fpd-after fpd-page-geo fpd-page-name fpd-body]]
             [nome.dlbuild :refer [bs-width bg-opacity db-resolved-edges db-index db-page-ix db-owned-marker tx-stride tx-deco-colour]]
             [nome.displaylist :refer [dl-op dl-next dl-fill dl-fill-colour
-                                      dl-group dl-group-alpha dl-glyphs
+                                      dl-mask-push dl-group dl-group-alpha dl-glyphs
                                       dl-glyph-colour dl-glyph-font
                                       dl-glyph-count dl-glyph-id dl-owner dl-arg]]
             [nome.pdfdl :refer [pd-image-stride pd-kind-vector pd-vector-kind pd-tagged-ops pd-shift pd-alpha pd-width-span pd-annot-stride]]
@@ -53,7 +56,7 @@
                                   pcx-geo-area-top pcx-geo-area-width pcx-geo-area-height pcx-footnote-tape-marker]]
             [nome.round :refer [rd-page-left]]
             [nome.wm :refer [wm-horizontal-tb]]
-            [kin.lang :refer [defn return let set while if do comment rem quot
+            [kin.lang :refer [defn return let set while if do panic comment rem quot
                               + - * < > <= >= == != and or]]))
 
 (defn ^:pub ^I32 ep-page-geo [^Cells geo ^I32 prog ^I32 page ^I32 field]
@@ -154,7 +157,8 @@
     (let [^I32 nb (pa-count order)
           ^:mut ^I32 g 0]
       (while (< g nb)
-        (do (if (< (bg-opacity colours g) 255)
+        (do (if (or (< (bg-opacity colours g) 255)
+                     (== (ut-clip-active t rows (bx-at boxes g (bf-el))) 1))
               (let [^Cells marked (new-cells)]
                 (pa-group-marks order steps g marked)
                 (cells-drop steps 0)
@@ -204,6 +208,7 @@
   (db-resolved-edges frags colours)
   (ov-build boxes kids nodes t rows placed images)
   (hp-build boxes nodes t rows sizes placed frags root vw vh images)
+  (hc-build boxes nodes attrs text t rows sizes lens placed frags radii root vw vh images)
   (return (cells-len steps)))
 
 (defn ^:pub ^I32 ep-paint-inputs [^Cells boxes ^Cells kids ^Cells nodes
@@ -220,16 +225,20 @@
                                   lattice index root vw vh (new-cells)
                                   (new-cells) (new-cells))))
 
-(defn ^I32 ep-structure-owners [^Cells tags ^:mut ^Cells tape]
-  (comment "Resolve producer box owners to structure resource ids BEFORE the")
-  (comment "backend sees the tape. The PDF writer reads no box or fragment.")
+(defn ^:pub ^I32 ep-structure-owners [^Cells tags ^:mut ^Cells tape]
+  (comment "Resolve producer box owners, including counted mask content, to")
+  (comment "structure ids before the backend. Resource mask owners stay local.")
   (let [^:mut ^I32 at 0]
     (while (< at (cells-len tape))
-      (do (if (== (dl-op tape at) (dl-owner))
-            (let [^I32 box (dl-arg tape at 0)]
-              (if (>= box 0)
-                (cells-set tape (+ at 2) (st-owner tags box)))))
-          (set at (dl-next tape at)))))
+      (let [^I32 op (dl-op tape at) ^:mut ^I32 next (dl-next tape at)]
+        (if (== op (dl-owner))
+          (let [^I32 box (dl-arg tape at 0)]
+            (if (>= box 0) (cells-set tape (+ at 2) (st-owner tags box)))))
+        (if (or (== op 20) (== op 33))
+          (let [^:mut ^I32 header 3 ^:mut ^I32 count (dl-arg tape at 2)]
+            (if (== op 33) (do (set header 4) (set count (dl-arg tape at 3))))
+            (set next (+ at 2 header count))))
+        (set at next))))
   (return 0))
 
 (defn ^I32 ep-append-page-tape [^Cells geo ^I32 base ^I32 page
@@ -402,7 +411,7 @@
   (comment "(D1099). A glyph's width is kept in `kseen`, plus one -- the cell")
   (comment "that already said whether the glyph was seen -- so the tape is read")
   (comment "BEFORE `pd-ops` and not after it, in the same order.")
-  (let [^I32 nfaces (blobs-len faces) ^I32 svg (si-needed imgrows)
+  (let [^I32 nfaces (blobs-len faces) ^:mut ^I32 svg (si-needed imgrows)
         ^Cells ops (new-cells)
         ^Cells path (new-cells)
         ^Cells quad (new-cells)
@@ -426,8 +435,17 @@
         (ep-tagged-page-tape steps placed windows frags colours borders radii texts
                       runs images lattice pg mode path quad tape index geo tags)
         (if (< (sv-start radii) (cells-len radii)) (sr-expand tape faces imgbytes imgrows))
+        (if (>= (hc-start images) 0)
+        (let [^I32 lowered (si-page-effects tape faces (ep-page-geo geo prog pg (pcx-geo-box-width)) (ep-flip geo prog pg) svgprepared bgbase imgbytes imgrows)]
+          (if (< lowered 0) (panic "HTML mask lowering failed"))
+          (if (> lowered 0) (set svg 1))))
         (while (< at (cells-len tape))
           (do (let [^I32 op (dl-op tape at)]
+                (if (== op (dl-mask-push))
+                  (let [^I32 key (- 0 (+ (* (dl-arg tape at 0) 2) (dl-arg tape at 1) 1))
+                        ^:mut ^I32 seen 0 ^:mut ^I32 ai 0]
+                    (while (< ai (cells-len alphas)) (do (if (== (cells-at alphas ai) key) (set seen 1)) (set ai (+ ai 1))))
+                    (if (== seen 0) (cells-push alphas key))))
                 (if (== op (dl-fill))
                   (ep-note-alpha alphas aseen (pd-alpha (dl-fill-colour tape
                                                                         at))))
