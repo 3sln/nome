@@ -50,6 +50,96 @@ import (
 	"nome/wordcache"
 )
 
+func tpJustifyAncestor(nodes *port.Cells, left int32, right int32) int32 {
+	var a int32 = left
+	for a >= 0 {
+		var b int32 = right
+		for b >= 0 {
+			if a == b {
+				return a
+			}
+			b = dom.NodeAt(nodes, b, dom.NfParent())
+		}
+		a = dom.NodeAt(nodes, a, dom.NfParent())
+	}
+	return left
+}
+
+func tpJustifyBoundaries(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, cps *port.Cells, owner *port.Cells, el int32, buf *port.Cells) int32 {
+	var base int32 = usedtext.UtTextJustify(t, rows, el)
+	var active int32 = 0
+	var c int32 = 0
+	var lastBox int32 = -1
+	for c < port.CellsLen(owner) {
+		var box int32 = port.CellsAt(owner, c)
+		if box != lastBox {
+			lastBox = box
+			var e int32 = para.PaOwnerEl(boxes, nodes, box)
+			if e >= 0 {
+				if usedtext.UtTextJustify(t, rows, e) != base {
+					active = 1
+				}
+			}
+		}
+		c += 1
+	}
+	if active == 0 {
+		return 0
+	}
+	var n int32 = shape.ShBufferLen(buf)
+	var i int32 = 0
+	for i < n {
+		var cluster int32 = shape.ShClusterAt(buf, i)
+		var flags int32 = 32
+		var j int32 = i + 1
+		if (cluster >= 0) && (cluster < port.CellsLen(owner)) {
+			var e int32 = para.PaOwnerEl(boxes, nodes, port.CellsAt(owner, cluster))
+			var ownMethod int32 = base
+			if e >= 0 {
+				ownMethod = usedtext.UtTextJustify(t, rows, e)
+			}
+			if lines.LnWordSeparator(port.CellsAt(cps, cluster)) == 1 {
+				if ownMethod == 2 {
+					flags += 4
+				}
+				if ownMethod == 0 {
+					flags += 16
+				}
+			}
+			for j < n {
+				if (shape.ShHiddenAt(buf, j) == 1) || (shape.ShClusterAt(buf, j) == cluster) {
+					j += 1
+				} else {
+					var next int32 = shape.ShClusterAt(buf, j)
+					var edge int32 = next
+					if cluster > edge {
+						edge = cluster
+					}
+					if (edge > 0) && (edge < port.CellsLen(owner)) {
+						var a int32 = para.PaOwnerEl(boxes, nodes, port.CellsAt(owner, edge-1))
+						var b int32 = para.PaOwnerEl(boxes, nodes, port.CellsAt(owner, edge))
+						var common int32 = tpJustifyAncestor(nodes, a, b)
+						var mode int32 = base
+						if common >= 0 {
+							mode = usedtext.UtTextJustify(t, rows, common)
+						}
+						if mode == 3 {
+							flags += 2
+						}
+						if mode == 0 {
+							flags += 8
+						}
+					}
+					j = n
+				}
+			}
+		}
+		shape.ShSetLayoutFlags(buf, i, flags)
+		i += 1
+	}
+	return 1
+}
+
 func TpInlineBlockMetrics(boxes *port.Cells, kids *port.Cells, t []byte, rows *port.Cells, wmd *port.Cells, facts *port.Cells, model *port.Cells, lns *port.Cells, heights *port.Cells, intr *port.Cells, lmetrics *port.Cells, lastBase *port.Cells, b int32) int32 {
 	// An inline-block, laid out once everything inside it has its
 	// lines (D944): its margin box is its line height, and its ascent
@@ -977,7 +1067,7 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 	// hidden text box files no row (D889). A hyphenated line draws its
 	// hyphen in the paragraph's face where the line ends (D894).
 	var size int32 = usedlen.UlFontSize(sizes, el, root)
-	var align int32 = usedtext.UtTextAlign(t, rows, el)
+	var align int32 = usedtext.UtLineAlignment(t, rows, nodes, el)
 	var rtl int32 = usedtext.UtRtl(t, rows, el)
 	var x0 int32 = blocklayout.BmAt(model, b, blocklayout.BmEdgesInlineStart())
 	var y0 int32 = blocklayout.BmAt(model, b, blocklayout.BmEdgesBlockStart())
@@ -1063,7 +1153,7 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 			if usedtext.UtWord(t, rows, el, usedtext.UsTextOverflow(), kwtable.KwtTextOverflow()) == 1 {
 				var font int32 = cmap.GlyphFor((faces)[pface], 8230)
 				var markWidth int32 = lu.LuScale(metrics.Advance((faces)[pface], font), size, metrics.UnitsPerEm((faces)[pface]))
-				var lineOrigin int32 = x0 + para.PaLineOffset(cps, out, 0, align, rtl, port.CellsAt(bavail, 0), indent)
+				var lineOrigin int32 = x0 + para.PaLineOffset(cps, buf, out, 0, align, rtl, port.CellsAt(bavail, 0), indent)
 				if ellipsis.ElPlan(cps, buf, visall, lineOrigin, x0, x0+port.CellsAt(bavail, 0), rtl, markWidth, ellipsisPlan) == 1 {
 					ellipsisGlyph = font
 					ellipsisX = port.CellsAt(ellipsisPlan, port.CellsLen(ellipsisPlan)-1)
@@ -1129,11 +1219,11 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 					} else {
 						var bandS int32 = port.CellsAt(bstart, i)
 						var bandA int32 = port.CellsAt(bavail, i)
-						var lx int32 = (x0 + bandS) + para.PaLineOffset(cps, out, i, align, rtl, bandA, indent)
+						var lx int32 = (x0 + bandS) + para.PaLineOffset(cps, buf, out, i, align, rtl, bandA, indent)
 						var top int32 = port.CellsAt(ltop, i)
 						var bl int32 = TpLineBaseline(lbase, lbat, lbw, lbv, i, tb)
 						var ly int32 = ((y0 + top) + bl) + port.CellsAt(cum, i)
-						var stretch int32 = para.PaLineStretch(cps, out, i, align, bandA, indent)
+						var stretch int32 = para.PaLineStretch(cps, buf, out, i, align, bandA, indent)
 						var vfrom int32 = port.CellsAt(vstart, i)
 						var vto int32 = port.CellsAt(vstart, i+1)
 						var nn int32 = 0
@@ -1330,6 +1420,7 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	var words *port.Cells = port.NewCells()
 	var ob int32 = 0
 	var letterActive int32 = 0
+	var characterJustify int32 = 0
 	// AND `letter-spacing` AND `word-spacing` (D891), each
 	// character's own inline's, added to the advances.
 	var i int32 = 0
@@ -1344,6 +1435,9 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 				oe = el
 			}
 			last = box
+			if usedtext.UtTextJustify(t, rows, oe) == 3 {
+				characterJustify = 1
+			}
 			ls = usedlen.UlLength(lens, oe, usedlen.UlLetterSpacing())
 			if ls != 0 {
 				letterActive = 1
@@ -1366,8 +1460,16 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 		}
 		i += 1
 	}
-	if (featureMode == 1) || (letterActive == 1) {
-		cssshape.CsShape(boxes, nodes, attrs, text, t, rows, faces, memo, cps, owner, levels, scripts, chface, csizes, letters, el, buf, precision, pd, wc)
+	if (characterJustify == 1) || (usedtext.UtTextJustify(t, rows, el) == 3) {
+		var alignment int32 = usedtext.UtLineAlignment(t, rows, nodes, el)
+		if (para.PaAlignMain(alignment) == 3) || (((alignment / 4) % 8) == 4) {
+			characterJustify = 1
+		} else {
+			characterJustify = 0
+		}
+	}
+	if (characterJustify == 1) || ((featureMode == 1) || (letterActive == 1)) {
+		cssshape.CsShape(boxes, nodes, attrs, text, t, rows, faces, memo, cps, owner, levels, scripts, chface, csizes, letters, el, characterJustify, buf, precision, pd, wc)
 	} else {
 		TpParaShapePrecise(faces, memo, cps, levels, scripts, chface, csizes, psize, buf, pd, wc, precision)
 	}
@@ -1428,6 +1530,7 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	if leaderlayout.LyLayoutBands(boxes, nodes, cps, owner, levels, letters, buf, avail, indent, flts, lh) == 1 {
 		port.CellsDrop(precision, 0)
 	}
+	tpJustifyBoundaries(boxes, nodes, t, rows, cps, owner, el, buf)
 	lines.LnIndex(cps, buf, lx, 0)
 	if (gathered & 3) == 2 {
 		inlineflow.IbIndex(boxes, t, rows, model, cps, owner, buf, lx)
@@ -1580,7 +1683,7 @@ func TpParaLines(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *
 	}
 	para.PaTrimSpacing(cps, buf, letters, out)
 	TpParaAnchors(facts, model, cps, buf, out, owner, indent)
-	var align int32 = usedtext.UtTextAlign(t, rows, el)
+	var align int32 = usedtext.UtLineAlignment(t, rows, nodes, el)
 	var x0 int32 = blocklayout.BmAt(model, b, blocklayout.BmEdgesInlineStart())
 	var y0 int32 = blocklayout.BmAt(model, b, blocklayout.BmEdgesBlockStart())
 	para.PaPlaceAtomicsV(cps, buf, out, owner, lmetrics, boxes, model, b, x0, y0, align, prtl, avail, indent, bstart, bavail, cum, levels, port.NewCells(), port.NewCells(), lbs, port.NewCells(), atomics)
@@ -1617,7 +1720,7 @@ func TpParaLines(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *
 	if (traced > 0) || ((port.CellsLen(rects) > 0) && (port.CellsAt(rects, 0) == inlinerect.IrImageMarker())) {
 		var irx int32 = blocklayout.BmAt(model, b, blocklayout.BmEdgesInlineStart())
 		var iry int32 = blocklayout.BmAt(model, b, blocklayout.BmEdgesBlockStart())
-		var irAlign int32 = usedtext.UtTextAlign(t, rows, el)
+		var irAlign int32 = usedtext.UtLineAlignment(t, rows, nodes, el)
 		var irRtl int32 = usedtext.UtRtl(t, rows, el)
 		inlinerect.IrBuild(boxes, nodes, t, rows, model, up, cps, owner, buf, out, levels, lmetrics, lbs, bstart, bavail, cum, b, irAlign, irRtl, indent, irx, iry, rects)
 	}

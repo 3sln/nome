@@ -14,7 +14,7 @@ func TestEachTableIsTheOneItsNameSays(t *testing.T) {
 	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("break-spaces"), 0, 12, kwtable.KwtWhiteSpaceCollapse()), 3, "and ends at break-spaces")
 	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("nowrap"), 0, 6, kwtable.KwtTextWrapMode()), 1, "text-wrap-mode")
 	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("start"), 0, 5, kwtable.KwtTextAlign()), 0, "text-align starts at start")
-	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("justify"), 0, 7, kwtable.KwtTextAlign()), 5, "and ends at justify")
+	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("justify"), 0, 7, kwtable.KwtTextAlign()), 5, "justify retains its existing code")
 	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("rtl"), 0, 3, kwtable.KwtDirection()), 1, "direction")
 	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("auto"), 0, 4, kwtable.KwtHyphens()), 2, "hyphens")
 	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("full-size-kana"), 0, 14, kwtable.KwtTextTransform()), 5, "text-transform ends at full-size-kana")
@@ -77,7 +77,7 @@ func TestEachTableIsTheOneItsNameSays(t *testing.T) {
 }
 
 func TestTheLayoutSaysItsOwnCounts(t *testing.T) {
-	port.AssertEq(t, kwtable.KwCount(kwtable.KwtTextAlign()), 6, "text-align has six words")
+	port.AssertEq(t, kwtable.KwCount(kwtable.KwtTextAlign()), 7, "text-align includes match-parent")
 	port.AssertEq(t, kwtable.KwWordLen(kwtable.KwtDirection(), 1), 3, "rtl is three bytes")
 	port.AssertEq(t, kwtable.KwWordByte(kwtable.KwtDirection(), 1, 0), 114, "and starts with r")
 }

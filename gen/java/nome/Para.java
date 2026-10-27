@@ -614,46 +614,129 @@ public final class Para {
         }
         return nome.Port.cellsLen(para);
     }
-    public static int paLineStretch(nome.Port.Cells text, nome.Port.Cells out, int i, int align, int avail, int indent) {
-        // The width line `i` is stretched to, or -1 when it is not: css-
-        // text-3 §7.1's `justify`, for every line but a LAST one, which
-        // §7.3's `text-align-last: auto` draws at the start -- the
-        // paragraph's last line, and the line before a forced break.
+    public static int paAlignPack(int main, int last, int justify) {
+        return main + ((last * 4) + (justify * 32));
+    }
+    public static int paAlignMain(int plan) {
+        return plan % 4;
+    }
+    public static int paAlignJustify(int plan) {
+        return plan / 32;
+    }
+    public static int paLineAlign(nome.Port.Cells text, nome.Port.Cells out, int i, int plan) {
+        int main = paAlignMain(plan);
+        int lastCode = (plan / 4) % 8;
+        if ((lastCode == 0) && (main != Lines.lnJustify())) {
+            return main;
+        }
         int count = Lines.lnLineCount(out);
         int end = Lines.lnLineEnd(out, i);
-        int last = 0;
+        int last = Lines.lnAlignAuto();
+        int terminal = 0;
+        if (lastCode > 0) {
+            last = lastCode - 1;
+        }
         if (i == (count - 1)) {
-            last = 1;
+            terminal = 1;
         }
         if (end > 0) {
             if (nome.Port.cellsAt(text, end - 1) == 10) {
-                last = 1;
+                terminal = 1;
             }
         }
-        if (Lines.lnAlignOf(align, Lines.lnAlignAuto(), align, last) == Lines.lnJustify()) {
-            // The first line is `indent` shorter (D888).
-            if (i == 0) {
-                return avail - indent;
-            }
-            return avail;
-        }
-        return -1;
+        return Lines.lnAlignOf(main, last, main, terminal);
     }
-    public static int paLineOffset(nome.Port.Cells text, nome.Port.Cells out, int i, int align, int rtl, int avail, int indent) {
+    public static int paStretchWidth(int stretch) {
+        if (stretch < -1) {
+            return (0 - stretch) - 2;
+        }
+        return stretch;
+    }
+    public static int paLineTarget(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells out, int i, int align, int avail, int indent, int actual) {
+        if (actual != Lines.lnJustify()) {
+            return -1;
+        }
+        int from = Lines.lnLineStart(out, i);
+        int to = Lines.lnVisibleLineEnd(text, out, i);
+        int words = Lines.lnOpportunities(text, from, to);
+        int kind = Lines.lnJustifyKind(paAlignJustify(align), words);
+        int points = Lines.lnStretchPoints(text, from, to, kind);
+        int width = avail;
+        if (kind == 3) {
+            points = paShapedPoints(text, buf, out, i);
+        }
+        int mixed = paLayoutPoints(text, buf, out, i);
+        if (mixed >= 0) {
+            points = mixed;
+            if (points == 0) {
+                return -1;
+            }
+            if (i == 0) {
+                width -= indent;
+            }
+            if (width <= Lines.lnLineWidth(out, i)) {
+                return -1;
+            }
+            return -2 - width;
+        }
+        if (points == 0) {
+            return -1;
+        }
+        if (i == 0) {
+            width -= indent;
+        }
+        if (width < 0) {
+            return -1;
+        }
+        if (width <= Lines.lnLineWidth(out, i)) {
+            return -1;
+        }
+        if (kind == 3) {
+            return -2 - width;
+        }
+        return width;
+    }
+    public static int paLineStretch(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells out, int i, int align, int avail, int indent) {
+        int actual = paLineAlign(text, out, i, align);
+        return paLineTarget(text, buf, out, i, align, avail, indent, actual);
+    }
+    public static int paLineOffset(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells out, int i, int align, int rtl, int avail, int indent) {
         // How far right of the content box's left edge line `i` starts:
         // css-text-3 §7's `text-align`, for a paragraph whose `align` is
         // already logical (`ln-start`, `ln-end`, `ln-center` or
-        // `ln-justify` -- the host resolves `left` and `right` against the
+        // `ln-justify` -- usedtext resolves `left` and `right` against the
         // direction). `ln-offset` measures from the START edge, which is
         // the right edge in right-to-left text, so the answer is mirrored.
         // 
         // UNTIL D866 NOTHING CALLED IT: every line was drawn at the content
         // box's start, so a centred heading printed flush left.
         // 
-        // A JUSTIFIED LINE STARTS AT THE START, stretched or not: a
-        // stretched line fills the column, and a last one is start-aligned
-        // (§7.3). The stretch is `pa-line-stretch`'s and `pa-run`'s (D867).
-        int a = align;
+        // A stretched justified line fills its available content width; a
+        // last line defaults to start. An unexpandable line uses its last
+        // policy, or center when that policy is justify (Text3 6.4.3).
+        int a = paLineAlign(text, out, i, align);
+        int stretched = paLineTarget(text, buf, out, i, align, avail, indent, a);
+        int room = avail;
+        if (i == 0) {
+            room -= indent;
+        }
+        if ((a == Lines.lnJustify()) || (((align / 4) % 8) > 0)) {
+            if (Lines.lnLineWidth(out, i) > room) {
+                a = Lines.lnStart();
+            }
+        }
+        if ((a == Lines.lnJustify()) && (stretched == -1)) {
+            int main = paAlignMain(align);
+            int lastCode = (align / 4) % 8;
+            int last = Lines.lnAlignAuto();
+            if (lastCode > 0) {
+                last = lastCode - 1;
+            }
+            a = Lines.lnAlignOf(main, last, main, 1);
+            if (a == Lines.lnJustify()) {
+                a = 2;
+            }
+        }
         if (a == Lines.lnJustify()) {
             a = Lines.lnStart();
         }
@@ -665,14 +748,14 @@ public final class Para {
             lead = indent;
         }
         int off = lead + Lines.lnOffset(a, avail - lead, width);
-        int stretch = paLineStretch(text, out, i, align, avail, indent);
+        int stretch = stretched;
         int drawn = width;
         // A STRETCHED LINE IS AS WIDE AS IT IS STRETCHED TO, which is
         // what its mirror is measured by: measured by its own width a
         // right-to-left justified line began its slack in and ran
         // past the column's left edge by as much (bidi S3).
-        if (stretch >= 0) {
-            drawn = stretch;
+        if (stretch != -1) {
+            drawn = paStretchWidth(stretch);
         }
         if (rtl == 1) {
             return (avail - drawn) - off;
@@ -1653,6 +1736,148 @@ public final class Para {
         }
         return Shape.shSliceLast(buf, from, to);
     }
+    public static int paGraphemeBase(nome.Port.Cells text, int at) {
+        int i = at;
+        while (i > 0) {
+            if (Graphemes.grBreakBetween(text, i - 1) == 1) {
+                return i;
+            }
+            i -= 1;
+        }
+        return i;
+    }
+    public static int paCursiveScript(int tag) {
+        if ((tag == 1634885986) || (tag == 1937338979)) {
+            return 1;
+        }
+        if ((tag == 1836019303) || (tag == 1852534560)) {
+            return 1;
+        }
+        if ((tag == 1835101796) || (tag == 1835101801)) {
+            return 1;
+        }
+        if ((tag == 1885891696) || (tag == 1633971309)) {
+            return 1;
+        }
+        if ((tag == 1919903847) || (tag == 1936680804)) {
+            return 1;
+        }
+        if (tag == 1869965170) {
+            return 1;
+        }
+        if (tag == 1885888871) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int paCharacterPoint(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells vis, int ordered, int first, int k, int last, int words) {
+        if ((k + 1) >= (last - first)) {
+            return 0;
+        }
+        int current = paStep(vis, ordered, first, k);
+        int nextK = k + 1;
+        int currentFlags = Shape.shLayoutFlags(buf, current);
+        if (Shape.shHiddenAt(buf, current) == 1) {
+            return 0;
+        }
+        if (currentFlags > 0) {
+            if (((currentFlags & 4) != 0) || ((words > 0) && ((currentFlags & 16) != 0))) {
+                return 1;
+            }
+        }
+        while (nextK < (last - first)) {
+            int candidate = paStep(vis, ordered, first, nextK);
+            if (Shape.shHiddenAt(buf, candidate) == 0) {
+                int c = Shape.shClusterAt(buf, current);
+                int n = Shape.shClusterAt(buf, candidate);
+                int edge = c;
+                if ((c < 0) || (n < 0)) {
+                    return 0;
+                }
+                if (c == n) {
+                    return 0;
+                }
+                int flags = currentFlags;
+                if (n < c) {
+                    flags = Shape.shLayoutFlags(buf, candidate);
+                }
+                if (flags > 0) {
+                    if (((flags & 2) == 0) && ((words > 0) || ((flags & 8) == 0))) {
+                        return 0;
+                    }
+                }
+                if (n > edge) {
+                    edge = n;
+                }
+                if ((edge <= 0) || (edge >= nome.Port.cellsLen(text))) {
+                    return 0;
+                }
+                if (Graphemes.grBreakBetween(text, edge - 1) == 0) {
+                    return 0;
+                }
+                int cb = paGraphemeBase(text, c);
+                int nb = paGraphemeBase(text, n);
+                int ccp = nome.Port.cellsAt(text, cb);
+                int ncp = nome.Port.cellsAt(text, nb);
+                if ((ccp < 1536) && (ncp < 1536)) {
+                    return 1;
+                }
+                int cs = Script.scOtTag(Script.scOtScript(ccp));
+                int ns = Script.scOtTag(Script.scOtScript(ncp));
+                if ((cs == ns) && (paCursiveScript(cs) == 1)) {
+                    return 0;
+                }
+                return 1;
+            }
+            nextK += 1;
+        }
+        return 0;
+    }
+    public static int paStretchCount(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells vis, int ordered, int first, int last, int from, int to, int stretch) {
+        if (stretch >= -1) {
+            return Lines.lnOpportunities(text, from, to);
+        }
+        int k = 0;
+        int n = 0;
+        int words = Lines.lnOpportunities(text, from, to);
+        while (k < (last - first)) {
+            n += paCharacterPoint(text, buf, vis, ordered, first, k, last, words);
+            k += 1;
+        }
+        return n;
+    }
+    public static int paShapedPoints(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells out, int line) {
+        int from = Lines.lnLineStart(out, line);
+        int to = Lines.lnVisibleLineEnd(text, out, line);
+        int first = paWalkFirst(buf, from, to, out, 0);
+        int last = paWalkLast(buf, from, to, out, 0);
+        if (first < 0) {
+            return 0;
+        }
+        return paStretchCount(text, buf, out, 0, first, last, from, to, -2);
+    }
+    public static int paLayoutPoints(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells out, int line) {
+        int from = Lines.lnLineStart(out, line);
+        int to = Lines.lnVisibleLineEnd(text, out, line);
+        int first = paWalkFirst(buf, from, to, out, 0);
+        int last = paWalkLast(buf, from, to, out, 0);
+        if (first < 0) {
+            return -1;
+        }
+        if (Shape.shLayoutFlags(buf, first) == 0) {
+            return -1;
+        }
+        return paStretchCount(text, buf, out, 0, first, last, from, to, -2);
+    }
+    public static int paStretchPoint(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells vis, int ordered, int first, int k, int last, int stretch, int c, int seen, int words) {
+        if (stretch < -1) {
+            return paCharacterPoint(text, buf, vis, ordered, first, k, last, words);
+        }
+        if (c == seen) {
+            return 0;
+        }
+        return Lines.lnWordSeparator(nome.Port.cellsAt(text, c));
+    }
     public static int paRunWalk(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells owner, int who, int lfrom, int lto, int lwidth, int x0, int y0, int stretch, nome.Port.Cells vis, int ordered, nome.Port.Cells run) {
         // AND ONLY THE GLYPHS BOX `who` OWNS, where `who` is not negative
         // (D893): each character's box is `owner`'s cell, so a paragraph's
@@ -1703,7 +1928,8 @@ public final class Para {
         int which = 0;
         int seen = -1;
         int width = lwidth;
-        int opps = Lines.lnOpportunities(text, from, to);
+        int words = Lines.lnOpportunities(text, from, to);
+        int opps = paStretchCount(text, buf, vis, ordered, first, last, from, to, stretch);
         while (k < (last - first)) {
             i = paStep(vis, ordered, first, k);
             if (Shape.shHiddenAt(buf, i) == 0) {
@@ -1724,12 +1950,10 @@ public final class Para {
             // a centred line would not be centred.
             pen = Lu.luAdd(pen, Shape.shAdvanceAt(buf, i));
             int c = Shape.shClusterAt(buf, i);
-            if (stretch >= 0) {
-                if (c != seen) {
-                    if (Lines.lnWordSeparator(nome.Port.cellsAt(text, c)) == 1) {
-                        pen = Lu.luAdd(pen, Lines.lnExpansion(stretch, width, opps, which));
-                        which += 1;
-                    }
+            if (stretch != -1) {
+                if (paStretchPoint(text, buf, vis, ordered, first, k, last, stretch, c, seen, words) == 1) {
+                    pen = Lu.luAdd(pen, Lines.lnExpansion(paStretchWidth(stretch), width, opps, which));
+                    which += 1;
                 }
             }
             seen = c;
@@ -1788,7 +2012,8 @@ public final class Para {
         int which = 0;
         int seen = -1;
         int width = lwidth;
-        int opps = Lines.lnOpportunities(text, from, to);
+        int words = Lines.lnOpportunities(text, from, to);
+        int opps = paStretchCount(text, buf, vis, ordered, first, last, from, to, stretch);
         while (k < (last - first)) {
             i = paStep(vis, ordered, first, k);
             int mine = 0;
@@ -1811,12 +2036,10 @@ public final class Para {
                 hi = pen;
             }
             int c = Shape.shClusterAt(buf, i);
-            if (stretch >= 0) {
-                if (c != seen) {
-                    if (Lines.lnWordSeparator(nome.Port.cellsAt(text, c)) == 1) {
-                        pen = Lu.luAdd(pen, Lines.lnExpansion(stretch, width, opps, which));
-                        which += 1;
-                    }
+            if (stretch != -1) {
+                if (paStretchPoint(text, buf, vis, ordered, first, k, last, stretch, c, seen, words) == 1) {
+                    pen = Lu.luAdd(pen, Lines.lnExpansion(paStretchWidth(stretch), width, opps, which));
+                    which += 1;
                 }
             }
             seen = c;
@@ -1881,7 +2104,8 @@ public final class Para {
         int which = 0;
         int seen = -1;
         int width = lwidth;
-        int opps = Lines.lnOpportunities(text, from, to);
+        int words = Lines.lnOpportunities(text, from, to);
+        int opps = paStretchCount(text, buf, vis, ordered, first, last, from, to, stretch);
         while (k < (last - first)) {
             i = paStep(vis, ordered, first, k);
             int mine = 0;
@@ -1909,12 +2133,10 @@ public final class Para {
                 hi = pen;
             }
             int c = Shape.shClusterAt(buf, i);
-            if (stretch >= 0) {
-                if (c != seen) {
-                    if (Lines.lnWordSeparator(nome.Port.cellsAt(text, c)) == 1) {
-                        pen = Lu.luAdd(pen, Lines.lnExpansion(stretch, width, opps, which));
-                        which += 1;
-                    }
+            if (stretch != -1) {
+                if (paStretchPoint(text, buf, vis, ordered, first, k, last, stretch, c, seen, words) == 1) {
+                    pen = Lu.luAdd(pen, Lines.lnExpansion(paStretchWidth(stretch), width, opps, which));
+                    which += 1;
                 }
             }
             seen = c;
@@ -2626,8 +2848,8 @@ public final class Para {
         int got = 0;
         while (i < count) {
             int lavail = nome.Port.cellsAt(bandAvail, i);
-            int lx = (x0 + nome.Port.cellsAt(bandStart, i)) + paLineOffset(text, out, i, align, rtl, lavail, indent);
-            int stretch = paLineStretch(text, out, i, align, lavail, indent);
+            int lx = (x0 + nome.Port.cellsAt(bandStart, i)) + paLineOffset(text, buf, out, i, align, rtl, lavail, indent);
+            int stretch = paLineStretch(text, buf, out, i, align, lavail, indent);
             // `band-start` STANDS IN FOR THE VISUAL ORDER, which a
             // logical walk never reads -- see `pa-run-of`.
             got += paPlaceLine(text, buf, out, owner, metrics, boxes, model, box, y0, i, lx, stretch, cum, bandStart, 0, lbs, ext, atomics);
@@ -2645,8 +2867,8 @@ public final class Para {
         int got = 0;
         while (i < count) {
             int lavail = nome.Port.cellsAt(bandAvail, i);
-            int lx = (x0 + nome.Port.cellsAt(bandStart, i)) + paLineOffset(text, out, i, align, rtl, lavail, indent);
-            int stretch = paLineStretch(text, out, i, align, lavail, indent);
+            int lx = (x0 + nome.Port.cellsAt(bandStart, i)) + paLineOffset(text, buf, out, i, align, rtl, lavail, indent);
+            int stretch = paLineStretch(text, buf, out, i, align, lavail, indent);
             paVisualGlyphs(buf, text, out, i, levels, glevels, vis);
             got += paPlaceLine(text, buf, out, owner, metrics, boxes, model, box, y0, i, lx, stretch, cum, vis, 1, lbs, ext, atomics);
             i += 1;

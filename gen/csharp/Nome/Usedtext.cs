@@ -446,8 +446,14 @@ public static class Usedtext {
     public static int UsAspectRatio() {
         return 154;
     }
+    public static int UsTextAlignLast() {
+        return 155;
+    }
+    public static int UsTextJustify() {
+        return 156;
+    }
     public static int UtExtraCount() {
-        return 22;
+        return 24;
     }
     public static int UtExtraProp(int field) {
         if (field == 0) {
@@ -513,9 +519,21 @@ public static class Usedtext {
         if (field == 20) {
             return Props.PropOutlineOffset();
         }
-        return Props.PropAspectRatio();
+        if (field == 21) {
+            return Props.PropAspectRatio();
+        }
+        if (field == 22) {
+            return Props.PropTextAlignLast();
+        }
+        return Props.PropTextJustify();
     }
     public static int UtExtraField(int prop) {
+        if (prop == Props.PropTextAlignLast()) {
+            return 22;
+        }
+        if (prop == Props.PropTextJustify()) {
+            return 23;
+        }
         if (prop == Props.PropAspectRatio()) {
             return 21;
         }
@@ -1122,11 +1140,9 @@ public static class Usedtext {
         }
         return 0;
     }
-    public static int UtTextAlign(byte[] t, nome.Port.Cells rows, int el) {
+    internal static int UtLogicalAlign(int w, int rtl) {
         // `text-align` as `pa-line-offset`'s logical code, `left` and
         // `right` resolved against the element's own `direction` (D866).
-        int w = UtWord(t, rows, el, UsTextAlign(), Kwtable.KwtTextAlign());
-        int rtl = UtRtl(t, rows, el);
         if (w == 1) {
             return Lines.LnEnd();
         }
@@ -1147,6 +1163,66 @@ public static class Usedtext {
             }
         }
         return Lines.LnStart();
+    }
+    public static int UtTextAlign(byte[] t, nome.Port.Cells rows, int el) {
+        int word = UtWord(t, rows, el, UsTextAlign(), Kwtable.KwtTextAlign());
+        int rtl = UtRtl(t, rows, el);
+        return UtLogicalAlign(word, rtl);
+    }
+    internal static int UtAlignWord(byte[] t, nome.Port.Cells rows, nome.Port.Cells nodes, int el, int slot) {
+        int at = el;
+        int word = UtWord(t, rows, el, slot, Kwtable.KwtTextAlign());
+        int physical = 0;
+        int steps = 0;
+        while (word == 6) {
+            int writer = UtWriter(rows, at, slot);
+            if (writer < 0) {
+                return 0;
+            }
+            at = Dom.NodeAt(nodes, writer, Dom.NfParent());
+            if (at < 0) {
+                return 0;
+            }
+            if (Dom.NodeAt(nodes, at, Dom.NfKind()) != Dom.NkElement()) {
+                return 0;
+            }
+            word = UtWord(t, rows, at, slot, Kwtable.KwtTextAlign());
+            physical = 1;
+            steps += 1;
+            if (steps > nome.Port.CellsLen(rows)) {
+                return 0;
+            }
+        }
+        if ((physical == 1) && ((word == 0) || (word == 1))) {
+            int rtl = UtRtl(t, rows, at);
+            if (((word == 0) && (rtl == 0)) || ((word == 1) && (rtl == 1))) {
+                return 2;
+            }
+            return 3;
+        }
+        return word;
+    }
+    public static int UtTextJustify(byte[] t, nome.Port.Cells rows, int el) {
+        int word = UtWord(t, rows, el, UsTextJustify(), Kwtable.KwtTextJustify());
+        if (word == 4) {
+            return 3;
+        }
+        if (word > 0) {
+            return word;
+        }
+        return 0;
+    }
+    public static int UtLineAlignment(byte[] t, nome.Port.Cells rows, nome.Port.Cells nodes, int el) {
+        int rtl = UtRtl(t, rows, el);
+        int mainWord = UtAlignWord(t, rows, nodes, el, UsTextAlign());
+        int lastWord = UtAlignWord(t, rows, nodes, el, UsTextAlignLast());
+        int justify = UtTextJustify(t, rows, el);
+        int main = UtLogicalAlign(mainWord, rtl);
+        int last = 0;
+        if (lastWord >= 0) {
+            last = 1 + UtLogicalAlign(lastWord, rtl);
+        }
+        return Para.PaAlignPack(main, last, justify);
     }
     public static int UtHyphens(byte[] t, nome.Port.Cells rows, int el) {
         // `hyphens` as `nome.lines`' mode; `manual` is the initial value

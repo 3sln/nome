@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Alignment register</title><style>
+@font-face{font-family:Acceptance;src:url(fonts/LiberationSansBold.ttf)}
+@page{size:640px 640px;margin:32px}
+html,body{margin:0;font:20px/24px Acceptance;font-kerning:none;color:#172033}
+h1{margin:0;font:24px/32px Acceptance}p{margin:0}
+.field{margin-top:16px;padding:16px;border-left:4px solid #3563b8;background:#eef2f7;box-sizing:border-box}
+.value{font:20px/32px Acceptance;background:#f8faff}
+h1,.value{font-kerning:none}
+.center{text-align:start;text-align-last:center}
+.end{text-align:start;text-align-last:end}
+.characters{text-align:start;text-align-last:justify;text-justify:inter-character}
+.disabled{text-align:justify;text-align-last:start;text-justify:none;width:220px}
+footer{margin-top:16px}
+</style></head><body>
+<h1>Alignment register</h1><p>Line endings follow the register.</p>
+<section class="field"><p>Centered final line</p><p id="center" class="value center">Ready for review</p></section>
+<section class="field"><p>End aligned final line</p><p id="end" class="value end">Approved for print</p></section>
+<section class="field"><p>Character distribution</p><p id="characters" class="value characters">A A A A</p></section>
+<section class="field"><p>No added spacing</p><p id="disabled" class="value disabled">Ready for release review on Friday</p></section>
+<footer>Type remains selectable.</footer>
+</body></html>

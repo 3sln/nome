@@ -30,7 +30,7 @@
   (:require [nome.paintcolor :refer [pc-parse]]
             [nome.lang :refer [I32 I64 Blob Cells i64]]
             [nome.port :refer [cells-at cells-len cells-drop blob-u8]]
-            [nome.props :refer [prop-aspect-ratio prop-outline-style prop-outline-width prop-outline-color prop-outline-offset prop-text-shadow prop-box-shadow prop-transform prop-transform-origin prop-transform-box prop-text-overflow prop-font-kerning prop-font-variant-numeric prop-font-variant-ligatures prop-font-variant-caps prop-font-variant-position prop-font-feature-settings prop-font-variant-east-asian prop-font-variant-alternates prop-word-break prop-overflow-wrap prop-line-break
+            [nome.props :refer [prop-text-align-last prop-text-justify prop-aspect-ratio prop-outline-style prop-outline-width prop-outline-color prop-outline-offset prop-text-shadow prop-box-shadow prop-transform prop-transform-origin prop-transform-box prop-text-overflow prop-font-kerning prop-font-variant-numeric prop-font-variant-ligatures prop-font-variant-caps prop-font-variant-position prop-font-feature-settings prop-font-variant-east-asian prop-font-variant-alternates prop-word-break prop-overflow-wrap prop-line-break
                                 prop-border-collapse prop-border-spacing prop-table-layout prop-empty-cells
                                 prop-white-space-collapse prop-text-wrap-mode
                                 prop-text-align prop-direction prop-hyphens
@@ -88,7 +88,7 @@
                                 prop-background-image prop-string-set prop-bookmark-level prop-bookmark-state prop-bookmark-label]]
             [nome.kwtable :refer [kw-index kw-index-cells kw-space kw-fold kw-trim-left kw-trim-right
                                   kwt-white-space-collapse kwt-text-wrap-mode
-                                  kwt-text-align kwt-direction kwt-hyphens
+                                  kwt-text-justify kwt-text-align kwt-direction kwt-hyphens
                                   kwt-text-transform kwt-unicode-bidi
                                   kwt-special-casing kwt-english
                                   kwt-lang-attr kwt-float-side
@@ -100,7 +100,7 @@
             [nome.dom :refer [node-at nf-parent nf-kind nk-element nf-attrs
                               attr-at af-next af-name af-name-span af-value
                               af-value-span]]
-            [nome.para :refer [pa-ws-mode pa-ub-normal pa-ub-embed
+            [nome.para :refer [pa-align-pack pa-ws-mode pa-ub-normal pa-ub-embed
                                pa-ub-isolate pa-ub-bidi-override
                                pa-ub-isolate-override pa-ub-plaintext]]
             [nome.lines :refer [ln-start ln-end ln-center ln-justify
@@ -333,7 +333,9 @@
 (defn ^:pub ^I32 us-outline-color [] (return 152))
 (defn ^:pub ^I32 us-outline-offset [] (return 153))
 (defn ^:pub ^I32 us-aspect-ratio [] (return 154))
-(defn ^:pub ^I32 ut-extra-count [] (return 22))
+(defn ^:pub ^I32 us-text-align-last [] (return 155))
+(defn ^:pub ^I32 us-text-justify [] (return 156))
+(defn ^:pub ^I32 ut-extra-count [] (return 24))
 (defn ^:pub ^I32 ut-extra-prop [^I32 field]
   (if (== field 0) (return (prop-word-break)))
   (if (== field 1) (return (prop-overflow-wrap)))
@@ -356,11 +358,15 @@
   (if (== field 18) (return (prop-outline-width)))
   (if (== field 19) (return (prop-outline-color)))
   (if (== field 20) (return (prop-outline-offset)))
-  (return (prop-aspect-ratio)))
+  (if (== field 21) (return (prop-aspect-ratio)))
+  (if (== field 22) (return (prop-text-align-last)))
+  (return (prop-text-justify)))
 
 ;; Sparse admission examines every style row. A balanced dispatch keeps
 ;; absent optional properties cheap as this extension grows.
 (defn ^:pub ^I32 ut-extra-field [^I32 prop]
+  (if (== prop (prop-text-align-last)) (return 22))
+  (if (== prop (prop-text-justify)) (return 23))
   (if (== prop (prop-aspect-ratio)) (return 21))
   (if (< prop (prop-outline-color))
    (if (< prop (prop-font-variant-east-asian))
@@ -626,11 +632,9 @@
     (return 1))
   (return 0))
 
-(defn ^:pub ^I32 ut-text-align [^Blob t ^Cells rows ^I32 el]
+(defn ^I32 ut-logical-align [^I32 w ^I32 rtl]
   (comment "`text-align` as `pa-line-offset`'s logical code, `left` and")
   (comment "`right` resolved against the element's own `direction` (D866).")
-  (let [^I32 w (ut-word t rows el (us-text-align) (kwt-text-align))
-        ^I32 rtl (ut-rtl t rows el)]
     (if (== w 1) (return (ln-end)))
     (if (== w 4) (return (ln-center)))
     (if (== w 5) (return (ln-justify)))
@@ -640,7 +644,45 @@
     (if (== w 3)
       (if (== rtl 0)
         (return (ln-end))))
-    (return (ln-start))))
+    (return (ln-start)))
+
+(defn ^:pub ^I32 ut-text-align [^Blob t ^Cells rows ^I32 el]
+ (let [^I32 word (ut-word t rows el (us-text-align) (kwt-text-align))
+       ^I32 rtl (ut-rtl t rows el)]
+  (return (ut-logical-align word rtl))))
+
+(defn ^I32 ut-align-word [^Blob t ^Cells rows ^Cells nodes ^I32 el ^I32 slot]
+ (let [^:mut ^I32 at el ^:mut ^I32 word (ut-word t rows el slot (kwt-text-align))
+       ^:mut ^I32 physical 0 ^:mut ^I32 steps 0]
+  (while (== word 6)
+   (do (let [^I32 writer (ut-writer rows at slot)]
+        (if (< writer 0) (return 0))
+        (set at (node-at nodes writer (nf-parent))))
+       (if (< at 0) (return 0))
+       (if (!= (node-at nodes at (nf-kind)) (nk-element)) (return 0))
+       (set word (ut-word t rows at slot (kwt-text-align)))
+       (set physical 1) (set steps (+ steps 1))
+       (if (> steps (cells-len rows)) (return 0))))
+  (if (and (== physical 1) (or (== word 0) (== word 1)))
+   (let [^I32 rtl (ut-rtl t rows at)]
+    (if (or (and (== word 0) (== rtl 0)) (and (== word 1) (== rtl 1))) (return 2))
+    (return 3)))
+  (return word)))
+
+(defn ^:pub ^I32 ut-text-justify [^Blob t ^Cells rows ^I32 el]
+ (let [^I32 word (ut-word t rows el (us-text-justify) (kwt-text-justify))]
+  (if (== word 4) (return 3))
+  (if (> word 0) (return word))
+  (return 0)))
+
+(defn ^:pub ^I32 ut-line-alignment [^Blob t ^Cells rows ^Cells nodes ^I32 el]
+ (let [^I32 rtl (ut-rtl t rows el)
+       ^I32 main-word (ut-align-word t rows nodes el (us-text-align))
+       ^I32 last-word (ut-align-word t rows nodes el (us-text-align-last))
+       ^I32 justify (ut-text-justify t rows el)
+       ^I32 main (ut-logical-align main-word rtl) ^:mut ^I32 last 0]
+  (if (>= last-word 0) (set last (+ 1 (ut-logical-align last-word rtl))))
+  (return (pa-align-pack main last justify))))
 
 (defn ^:pub ^I32 ut-hyphens [^Blob t ^Cells rows ^I32 el]
   (comment "`hyphens` as `nome.lines`' mode; `manual` is the initial value")

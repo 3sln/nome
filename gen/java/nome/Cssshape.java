@@ -199,6 +199,7 @@ public final class Cssshape {
                     q += 1;
                 }
                 Fontfeatures.ffCopy(record, key);
+                nome.Port.cellsPush(key, Usedtext.utTextJustify(t, rows, oe));
                 nome.Port.cellsDrop(low, 0);
                 nome.Port.cellsPush(low, -1171001);
                 Fontfeatures.ffLow(t, Usedtext.utFrom(t, rows, oe, 141), Usedtext.utTo(t, rows, oe, 141), low);
@@ -230,10 +231,17 @@ public final class Cssshape {
         }
         return 0;
     }
-    public static int csSegmentWant(nome.Port.Cells want, int capmode, int flags, byte[] t, nome.Port.Cells rows, int el, nome.Port.Cells out) {
+    public static int csSegmentWant(nome.Port.Cells want, int capmode, int flags, byte[] t, nome.Port.Cells rows, int el, int characterJustify, nome.Port.Cells out) {
         Fontfeatures.ffCopy(want, out);
         if (capmode == 3) {
             Fontfeatures.ffSet(out, 1936548720, flags / 2);
+            Fontfeatures.ffLow(t, Usedtext.utFrom(t, rows, el, 141), Usedtext.utTo(t, rows, el, 141), out);
+        }
+        if (characterJustify == 1) {
+            Fontfeatures.ffSet(out, 1818847073, 0);
+            Fontfeatures.ffSet(out, 1668049255, 0);
+            Fontfeatures.ffSet(out, 1684826471, 0);
+            Fontfeatures.ffSet(out, 1751935335, 0);
             Fontfeatures.ffLow(t, Usedtext.utFrom(t, rows, el, 141), Usedtext.utTo(t, rows, el, 141), out);
         }
         return 0;
@@ -293,7 +301,7 @@ public final class Cssshape {
         }
         return 0;
     }
-    public static int csRun(byte[] font, int face, int script, int rtl, int size, int den, byte[] t, nome.Port.Cells rows, int el, int caps, int position, int lang, nome.Port.Cells cps, nome.Port.Cells levels, int start, int end, nome.Port.Cells wanted, nome.Port.Cells buf, nome.Port.Cells precision, nome.Port.Cells pd, nome.Port.Cells wc) {
+    public static int csRun(byte[] font, int face, int script, int rtl, int size, int den, byte[] t, nome.Port.Cells rows, int el, int caps, int position, int lang, nome.Port.Cells cps, nome.Port.Cells levels, int start, int end, nome.Port.Cells wanted, int characterJustify, nome.Port.Cells buf, nome.Port.Cells precision, nome.Port.Cells pd, nome.Port.Cells wc) {
         nome.Port.Cells want = nome.Port.newCells();
         nome.Port.Cells segmentWant = nome.Port.newCells();
         nome.Port.Cells raw = nome.Port.newCells();
@@ -307,6 +315,10 @@ public final class Cssshape {
         int i = start;
         int posSynth = 0;
         int posTag = 0;
+        int characterSpacing = characterJustify;
+        if (Para.paCursiveScript(script) == 1) {
+            characterSpacing = 0;
+        }
         Fontfeatures.ffCopy(wanted, want);
         int capmode = csCaps(font, script, caps, want);
         Fontfeatures.ffLow(t, Usedtext.utFrom(t, rows, el, 141), Usedtext.utTo(t, rows, el, 141), want);
@@ -369,7 +381,7 @@ public final class Cssshape {
             i = 0;
             while (i < nome.Port.cellsLen(sub)) {
                 int finish = csEnd(flags, i);
-                csSegmentWant(want, capmode, nome.Port.cellsAt(flags, i), t, rows, el, segmentWant);
+                csSegmentWant(want, capmode, nome.Port.cellsAt(flags, i), t, rows, el, characterSpacing, segmentWant);
                 csPiece(sub, flags, i, finish, featureProbe);
                 if (csPosCovered(font, face, featureProbe, script, rtl, segmentWant, posTag, pd) == 0) {
                     posSynth = 1;
@@ -381,7 +393,7 @@ public final class Cssshape {
         while (i < nome.Port.cellsLen(sub)) {
             int finish = csEnd(flags, i);
             int code = nome.Port.cellsAt(flags, i) % 2;
-            csSegmentWant(want, capmode, nome.Port.cellsAt(flags, i), t, rows, el, segmentWant);
+            csSegmentWant(want, capmode, nome.Port.cellsAt(flags, i), t, rows, el, characterSpacing, segmentWant);
             if (posSynth == 1) {
                 code += 2;
                 Fontfeatures.ffSet(segmentWant, 1937072755, 0);
@@ -392,7 +404,7 @@ public final class Cssshape {
         }
         return 0;
     }
-    public static int csShape(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, byte[][] faces, nome.Port.Cells memo, nome.Port.Cells cps, nome.Port.Cells owner, nome.Port.Cells levels, nome.Port.Cells scripts, nome.Port.Cells chface, nome.Port.Cells sizes, nome.Port.Cells letters, int el, nome.Port.Cells buf, nome.Port.Cells precision, nome.Port.Cells pd, nome.Port.Cells wc) {
+    public static int csShape(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, byte[][] faces, nome.Port.Cells memo, nome.Port.Cells cps, nome.Port.Cells owner, nome.Port.Cells levels, nome.Port.Cells scripts, nome.Port.Cells chface, nome.Port.Cells sizes, nome.Port.Cells letters, int el, int characterJustify, nome.Port.Cells buf, nome.Port.Cells precision, nome.Port.Cells pd, nome.Port.Cells wc) {
         nome.Port.Cells ids = nome.Port.newCells();
         nome.Port.Cells configs = nome.Port.newCells();
         nome.Port.Cells want = nome.Port.newCells();
@@ -408,6 +420,7 @@ public final class Cssshape {
             int end = start + 1;
             int rtl = 0;
             int q = id + 6;
+            int localCharacter = 0;
             while ((end < n) && ((nome.Port.cellsAt(chface, end) == face) && (nome.Port.cellsAt(ids, end) == id))) {
                 end += 1;
             }
@@ -421,7 +434,12 @@ public final class Cssshape {
                 nome.Port.cellsPush(want, nome.Port.cellsAt(configs, q));
                 q += 1;
             }
-            csRun((faces)[face], face, script, rtl, nome.Port.cellsAt(sizes, start), Textfaces.tfUpem(memo, face), t, rows, nome.Port.cellsAt(configs, id + 1), nome.Port.cellsAt(configs, id + 2), nome.Port.cellsAt(configs, id + 3), nome.Port.cellsAt(configs, id + 4), cps, levels, start, end, want, buf, precision, pd, wc);
+            if (characterJustify == 1) {
+                if (Usedtext.utTextJustify(t, rows, nome.Port.cellsAt(configs, id + 1)) == 3) {
+                    localCharacter = 1;
+                }
+            }
+            csRun((faces)[face], face, script, rtl, nome.Port.cellsAt(sizes, start), Textfaces.tfUpem(memo, face), t, rows, nome.Port.cellsAt(configs, id + 1), nome.Port.cellsAt(configs, id + 2), nome.Port.cellsAt(configs, id + 3), nome.Port.cellsAt(configs, id + 4), cps, levels, start, end, want, localCharacter, buf, precision, pd, wc);
             start = end;
         }
         return 0;

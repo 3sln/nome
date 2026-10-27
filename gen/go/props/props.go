@@ -1854,3 +1854,11 @@ func PropOutlineOffset() int32 {
 func PropAspectRatio() int32 {
 	return 19
 }
+
+func PropTextAlignLast() int32 {
+	return 433
+}
+
+func PropTextJustify() int32 {
+	return 453
+}

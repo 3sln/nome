@@ -459,8 +459,14 @@ pub fn us_outline_offset() -> i32 {
 pub fn us_aspect_ratio() -> i32 {
     return 154;
 }
+pub fn us_text_align_last() -> i32 {
+    return 155;
+}
+pub fn us_text_justify() -> i32 {
+    return 156;
+}
 pub fn ut_extra_count() -> i32 {
-    return 22;
+    return 24;
 }
 pub fn ut_extra_prop(field: i32) -> i32 {
     if field == 0 {
@@ -526,9 +532,21 @@ pub fn ut_extra_prop(field: i32) -> i32 {
     if field == 20 {
         return prop_outline_offset();
     }
-    return prop_aspect_ratio();
+    if field == 21 {
+        return prop_aspect_ratio();
+    }
+    if field == 22 {
+        return prop_text_align_last();
+    }
+    return prop_text_justify();
 }
 pub fn ut_extra_field(prop: i32) -> i32 {
+    if prop == prop_text_align_last() {
+        return 22;
+    }
+    if prop == prop_text_justify() {
+        return 23;
+    }
     if prop == prop_aspect_ratio() {
         return 21;
     }
@@ -1135,11 +1153,9 @@ pub fn ut_rtl(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
     }
     return 0;
 }
-pub fn ut_text_align(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
+pub(crate) fn ut_logical_align(w: i32, rtl: i32) -> i32 {
     // `text-align` as `pa-line-offset`'s logical code, `left` and
     // `right` resolved against the element's own `direction` (D866).
-    let w: i32 = ut_word(t, rows, el, us_text_align(), kwt_text_align());
-    let rtl: i32 = ut_rtl(t, rows, el);
     if w == 1 {
         return ln_end();
     }
@@ -1160,6 +1176,66 @@ pub fn ut_text_align(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
         }
     }
     return ln_start();
+}
+pub fn ut_text_align(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
+    let word: i32 = ut_word(t, rows, el, us_text_align(), kwt_text_align());
+    let rtl: i32 = ut_rtl(t, rows, el);
+    return ut_logical_align(word, rtl);
+}
+pub(crate) fn ut_align_word(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, el: i32, slot: i32) -> i32 {
+    let mut at: i32 = el;
+    let mut word: i32 = ut_word(t, rows, el, slot, kwt_text_align());
+    let mut physical: i32 = 0;
+    let mut steps: i32 = 0;
+    while word == 6 {
+        let writer: i32 = ut_writer(rows, at, slot);
+        if writer < 0 {
+            return 0;
+        }
+        at = node_at(nodes, writer, nf_parent());
+        if at < 0 {
+            return 0;
+        }
+        if node_at(nodes, at, nf_kind()) != nk_element() {
+            return 0;
+        }
+        word = ut_word(t, rows, at, slot, kwt_text_align());
+        physical = 1;
+        steps += 1;
+        if steps > crate::port::cells_len(rows) {
+            return 0;
+        }
+    }
+    if (physical == 1) && ((word == 0) || (word == 1)) {
+        let rtl: i32 = ut_rtl(t, rows, at);
+        if ((word == 0) && (rtl == 0)) || ((word == 1) && (rtl == 1)) {
+            return 2;
+        }
+        return 3;
+    }
+    return word;
+}
+pub fn ut_text_justify(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
+    let word: i32 = ut_word(t, rows, el, us_text_justify(), kwt_text_justify());
+    if word == 4 {
+        return 3;
+    }
+    if word > 0 {
+        return word;
+    }
+    return 0;
+}
+pub fn ut_line_alignment(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, el: i32) -> i32 {
+    let rtl: i32 = ut_rtl(t, rows, el);
+    let main_word: i32 = ut_align_word(t, rows, nodes, el, us_text_align());
+    let last_word: i32 = ut_align_word(t, rows, nodes, el, us_text_align_last());
+    let justify: i32 = ut_text_justify(t, rows, el);
+    let main: i32 = ut_logical_align(main_word, rtl);
+    let mut last: i32 = 0;
+    if last_word >= 0 {
+        last = 1 + ut_logical_align(last_word, rtl);
+    }
+    return pa_align_pack(main, last, justify);
 }
 pub fn ut_hyphens(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
     // `hyphens` as `nome.lines`' mode; `manual` is the initial value

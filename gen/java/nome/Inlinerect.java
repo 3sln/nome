@@ -105,8 +105,8 @@ public final class Inlinerect {
                     while (line < Lines.lnLineCount(out)) {
                         Para.paVisualGlyphs(buf, cps, out, line, levels, glevels, vis);
                         int avail = nome.Port.cellsAt(bavail, line);
-                        int lx = (x0 + nome.Port.cellsAt(bstart, line)) + Para.paLineOffset(cps, out, line, align, rtl, avail, indent);
-                        int stretch = Para.paLineStretch(cps, out, line, align, avail, indent);
+                        int lx = (x0 + nome.Port.cellsAt(bstart, line)) + Para.paLineOffset(cps, buf, out, line, align, rtl, avail, indent);
+                        int stretch = Para.paLineStretch(cps, buf, out, line, align, avail, indent);
                         int count = Para.paInlinePiecesV(cps, buf, out, mapped, b, line, lx, stretch, vis, pieces);
                         int top = Para.paLineTopOf(out, owner, metrics, paragraph, lbs, line);
                         int base = irBaseline(boxes, nodes, up, out, owner, metrics, paragraph, line, b, lbs);

@@ -1,0 +1,387 @@
+[
+  {
+    "name": "last start overrides body alignment",
+    "css": "text-align:justify;text-align-last:start",
+    "mode": "left",
+    "text": "AA AA",
+    "id": "a0"
+  },
+  {
+    "name": "last end overrides body alignment",
+    "css": "text-align:justify;text-align-last:end",
+    "mode": "right",
+    "text": "AA AA",
+    "id": "a1"
+  },
+  {
+    "name": "last center overrides body alignment",
+    "css": "text-align:justify;text-align-last:center",
+    "mode": "center",
+    "text": "AA AA",
+    "id": "a2"
+  },
+  {
+    "name": "last left overrides body alignment",
+    "css": "text-align:justify;text-align-last:left",
+    "mode": "left",
+    "text": "AA AA",
+    "id": "a3"
+  },
+  {
+    "name": "last right overrides body alignment",
+    "css": "text-align:justify;text-align-last:right",
+    "mode": "right",
+    "text": "AA AA",
+    "id": "a4"
+  },
+  {
+    "name": "RTL last start",
+    "css": "direction:rtl;text-align:justify;text-align-last:start",
+    "mode": "right",
+    "text": "AA AA",
+    "id": "a5"
+  },
+  {
+    "name": "RTL last end",
+    "css": "direction:rtl;text-align:justify;text-align-last:end",
+    "mode": "left",
+    "text": "AA AA",
+    "id": "a6"
+  },
+  {
+    "name": "RTL last center",
+    "css": "direction:rtl;text-align:justify;text-align-last:center",
+    "mode": "center",
+    "text": "AA AA",
+    "id": "a7"
+  },
+  {
+    "name": "RTL last left",
+    "css": "direction:rtl;text-align:justify;text-align-last:left",
+    "mode": "left",
+    "text": "AA AA",
+    "id": "a8"
+  },
+  {
+    "name": "RTL last right",
+    "css": "direction:rtl;text-align:justify;text-align-last:right",
+    "mode": "right",
+    "text": "AA AA",
+    "id": "a9"
+  },
+  {
+    "name": "last auto preserves right alignment",
+    "css": "text-align:right;text-align-last:auto",
+    "mode": "right",
+    "text": "AA AA",
+    "id": "a10"
+  },
+  {
+    "name": "last auto starts a justified terminal line",
+    "css": "text-align:justify;text-align-last:auto",
+    "mode": "left",
+    "text": "AA AA",
+    "id": "a11"
+  },
+  {
+    "name": "soft wraps keep main alignment",
+    "css": "text-align:start;text-align-last:end",
+    "mode": "last-end",
+    "text": "AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA",
+    "id": "a12"
+  },
+  {
+    "name": "forced br uses last alignment",
+    "css": "text-align:start;text-align-last:center",
+    "mode": "center",
+    "text": "AA AA",
+    "markup": "AA AA<br>AA",
+    "id": "a13"
+  },
+  {
+    "name": "preserved LF uses last alignment",
+    "css": "white-space:pre-line;text-align:start;text-align-last:center",
+    "mode": "center",
+    "text": "AA AA\nAA",
+    "id": "a14"
+  },
+  {
+    "name": "inherited last end",
+    "css": "",
+    "mode": "right",
+    "text": "AA AA",
+    "parent_css": "text-align-last:end",
+    "id": "a15"
+  },
+  {
+    "name": "unset inherits last end",
+    "css": "text-align-last:unset",
+    "mode": "right",
+    "text": "AA AA",
+    "parent_css": "text-align-last:end",
+    "id": "a16"
+  },
+  {
+    "name": "initial resets last alignment",
+    "css": "text-align-last:initial",
+    "mode": "left",
+    "text": "AA AA",
+    "parent_css": "text-align-last:end",
+    "id": "a17"
+  },
+  {
+    "name": "match parent resolves parent direction",
+    "css": "direction:rtl;text-align-last:match-parent",
+    "mode": "left",
+    "text": "AA AA",
+    "parent_css": "direction:ltr;text-align-last:start",
+    "id": "a18",
+    "chrome_mode": "right",
+    "chrome_difference": "Chrome156 does not accept text-align-last:match-parent; ignoring that declaration inherits the parent logical start/end, which resolves to right in this fixture. The normative engine expectation resolves the parent direction and remains left."
+  },
+  {
+    "name": "match parent end resolves parent direction",
+    "css": "direction:ltr;text-align-last:match-parent",
+    "mode": "left",
+    "text": "AA AA",
+    "parent_css": "direction:rtl;text-align-last:end",
+    "id": "a19",
+    "chrome_mode": "right",
+    "chrome_difference": "Chrome156 does not accept text-align-last:match-parent; ignoring that declaration inherits the parent logical start/end, which resolves to right in this fixture. The normative engine expectation resolves the parent direction and remains left."
+  },
+  {
+    "name": "none disables justified soft lines",
+    "css": "text-align:justify;text-justify:none",
+    "mode": "left",
+    "text": "AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA AA",
+    "id": "a20"
+  },
+  {
+    "name": "none unexpandable justify centers",
+    "css": "text-align:justify;text-align-last:justify;text-justify:none",
+    "mode": "center",
+    "text": "AA AA",
+    "id": "a21",
+    "chrome_mode": "left",
+    "chrome_native_mode": "start",
+    "chrome_difference": "Chrome prints an unexpandable justified line at start; Text3 6.4.3 uses text-align-last, with justify falling back to center. The engine expectation remains center."
+  },
+  {
+    "name": "none preserves independent end override",
+    "css": "text-align:justify;text-align-last:end;text-justify:none",
+    "mode": "right",
+    "text": "AA AA",
+    "id": "a22"
+  },
+  {
+    "name": "inter word expands only separators",
+    "css": "text-align-last:justify;text-justify:inter-word",
+    "mode": "word",
+    "text": "AA AA",
+    "id": "a23"
+  },
+  {
+    "name": "inter character distributes between units",
+    "css": "text-align-last:justify;text-justify:inter-character",
+    "mode": "character",
+    "text": "AA AA",
+    "id": "a24"
+  },
+  {
+    "name": "inter character without separators",
+    "css": "text-align-last:justify;text-justify:inter-character",
+    "mode": "character",
+    "text": "AAAA",
+    "id": "a25"
+  },
+  {
+    "name": "distribute aliases inter character",
+    "css": "text-align-last:justify;text-justify:distribute",
+    "mode": "character",
+    "text": "AA AA",
+    "id": "a26"
+  },
+  {
+    "name": "RTL inter character fills the line",
+    "css": "direction:rtl;text-align-last:justify;text-justify:inter-character",
+    "mode": "character",
+    "text": "AA AA",
+    "id": "a27"
+  },
+  {
+    "name": "inter word unexpandable uses center",
+    "css": "text-align-last:justify;text-justify:inter-word",
+    "mode": "center",
+    "text": "AAAA",
+    "id": "a28",
+    "chrome_mode": "left",
+    "chrome_native_mode": "start",
+    "chrome_difference": "Chrome prints an unexpandable justified line at start; Text3 6.4.3 uses text-align-last, with justify falling back to center. The engine expectation remains center."
+  },
+  {
+    "name": "odd width retains the remainder",
+    "css": "width:200.3px;text-align-last:justify;text-justify:inter-character",
+    "mode": "character",
+    "text": "AA AA",
+    "id": "a29"
+  },
+  {
+    "name": "combining unit is indivisible",
+    "css": "text-align-last:justify;text-justify:inter-character",
+    "mode": "combining",
+    "text": "A\u0301A",
+    "id": "a30"
+  },
+  {
+    "name": "inter character suppresses optional common ligatures",
+    "css": "font-variant-ligatures:common-ligatures;text-align-last:justify;text-justify:inter-character",
+    "mode": "ligature-suppressed",
+    "text": "fi",
+    "font": "FeatureControls.ttf",
+    "id": "a31",
+    "chrome_mode": "range-justify",
+    "chrome_native_mode": "start",
+    "chrome_difference": "Chrome selection ranges span the full line while the printed ligature stays at start. The engine preserves required and explicitly requested ligatures and centers unexpandable text; it suppresses optional common ligatures for inter-character spacing."
+  },
+  {
+    "name": "low level ligatures retain precedence",
+    "css": "font-feature-settings:\"liga\" on;text-align-last:justify;text-justify:inter-character",
+    "mode": "ligature-explicit",
+    "text": "fi",
+    "font": "FeatureControls.ttf",
+    "id": "a32",
+    "chrome_mode": "range-justify",
+    "chrome_native_mode": "start",
+    "chrome_difference": "Chrome selection ranges span the full line while the printed ligature stays at start. The engine preserves required and explicitly requested ligatures and centers unexpandable text; it suppresses optional common ligatures for inter-character spacing."
+  },
+  {
+    "name": "required ligatures remain indivisible",
+    "css": "font-variant-ligatures:none;text-align-last:justify;text-justify:inter-character",
+    "mode": "ligature-required",
+    "text": "qu",
+    "font": "FeatureControls.ttf",
+    "id": "a33",
+    "chrome_mode": "range-justify",
+    "chrome_native_mode": "start",
+    "chrome_difference": "Chrome selection ranges span the full line while the printed ligature stays at start. The engine preserves required and explicitly requested ligatures and centers unexpandable text; it suppresses optional common ligatures for inter-character spacing."
+  },
+  {
+    "name": "cursive letters do not receive gaps",
+    "css": "direction:rtl;line-height:32px;text-align-last:justify;text-justify:inter-character",
+    "mode": "center",
+    "text": "\u0628\u0628",
+    "font": "NotoSansArabicSubset.ttf",
+    "id": "a34",
+    "chrome_mode": "right",
+    "chrome_native_mode": "start",
+    "chrome_difference": "Chrome keeps the cursive word intact at RTL start. The engine also keeps its joins, then applies Text3 6.4.3 center fallback for an unexpandable justify line."
+  },
+  {
+    "id": "a35",
+    "name": "inline none removes internal gaps",
+    "css": "text-align-last:justify;text-justify:inter-character",
+    "text": "AAAA",
+    "markup": "<span style=\"text-justify:none\">AA</span>AA",
+    "mode": "mixed",
+    "gaps": [
+      1,
+      2
+    ],
+    "chrome_gaps": [
+      2
+    ],
+    "chrome_difference": "Chrome156 assigns the cross-element boundary using the preceding text run. Text3 6.4.1 assigns it to the nearest common ancestor; the normative engine gaps remain separate from these original Chrome observations."
+  },
+  {
+    "id": "a36",
+    "name": "inline characters override none",
+    "css": "text-align-last:justify;text-justify:none",
+    "text": "AAAA",
+    "markup": "<span style=\"text-justify:inter-character\">AA</span>AA",
+    "mode": "mixed",
+    "gaps": [
+      0
+    ],
+    "chrome_gaps": [
+      0,
+      1
+    ],
+    "chrome_difference": "Chrome156 assigns the cross-element boundary using the preceding text run. Text3 6.4.1 assigns it to the nearest common ancestor; the normative engine gaps remain separate from these original Chrome observations."
+  },
+  {
+    "id": "a37",
+    "name": "sibling none uses nearest common ancestor",
+    "css": "text-align-last:justify;text-justify:inter-character",
+    "text": "AAAA",
+    "markup": "<span style=\"text-justify:none\">AA</span><span style=\"text-justify:none\">AA</span>",
+    "mode": "mixed",
+    "gaps": [
+      1
+    ],
+    "chrome_mode": "left",
+    "chrome_native_mode": "start",
+    "chrome_difference": "Chrome156 leaves adjacent none spans unexpanded. Text3 6.4.1 assigns the boundary between the spans to their nearest common ancestor, whose inter-character value supplies one opportunity. The engine keeps the normative full-width boundary."
+  },
+  {
+    "id": "a38",
+    "name": "inline characters coexist with word separators",
+    "css": "text-align-last:justify;text-justify:inter-word",
+    "text": "AAAA AA",
+    "markup": "<span style=\"text-justify:inter-character\">AAAA</span> AA",
+    "mode": "mixed",
+    "gaps": [
+      0,
+      1,
+      2,
+      4
+    ],
+    "chrome_gaps": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "chrome_difference": "Chrome156 assigns the cross-element boundary using the preceding text run. Text3 6.4.1 assigns it to the nearest common ancestor; the normative engine gaps remain separate from these original Chrome observations."
+  },
+  {
+    "id": "a39",
+    "name": "inline words override none",
+    "css": "text-align-last:justify;text-justify:none",
+    "text": "AA AAAA",
+    "markup": "<span style=\"text-justify:inter-word\">AA AA</span>AA",
+    "mode": "mixed",
+    "gaps": [
+      2
+    ]
+  },
+  {
+    "id": "a40",
+    "name": "inline last does not align the paragraph",
+    "css": "text-align-last:end",
+    "text": "AAAA",
+    "markup": "<span style=\"text-align-last:start\">AA</span>AA",
+    "mode": "right"
+  },
+  {
+    "id": "a41",
+    "name": "overflowing last center uses start",
+    "css": "width:20px;text-align-last:center;text-justify:inter-word",
+    "text": "AAAA",
+    "mode": "left"
+  },
+  {
+    "id": "a42",
+    "name": "overflowing last end uses start",
+    "css": "width:20px;text-align-last:end;text-justify:inter-word",
+    "text": "AAAA",
+    "mode": "left"
+  },
+  {
+    "id": "a43",
+    "name": "overflowing last justify uses start",
+    "css": "width:20px;text-align-last:justify;text-justify:inter-word",
+    "text": "AAAA",
+    "mode": "left"
+  }
+]

@@ -116,8 +116,8 @@ pub fn ir_build(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, 
                 while line < ln_line_count(out) {
                     pa_visual_glyphs(buf, cps, out, line, levels, glevels, vis);
                     let avail: i32 = crate::port::cells_at(bavail, line);
-                    let lx: i32 = (x0 + crate::port::cells_at(bstart, line)) + pa_line_offset(cps, out, line, align, rtl, avail, indent);
-                    let stretch: i32 = pa_line_stretch(cps, out, line, align, avail, indent);
+                    let lx: i32 = (x0 + crate::port::cells_at(bstart, line)) + pa_line_offset(cps, buf, out, line, align, rtl, avail, indent);
+                    let stretch: i32 = pa_line_stretch(cps, buf, out, line, align, avail, indent);
                     let count: i32 = pa_inline_pieces_v(cps, buf, out, mapped, b, line, lx, stretch, vis, pieces);
                     let top: i32 = pa_line_top_of(out, owner, metrics, paragraph, lbs, line);
                     let base: i32 = ir_baseline(boxes, nodes, up, out, owner, metrics, paragraph, line, b, lbs);

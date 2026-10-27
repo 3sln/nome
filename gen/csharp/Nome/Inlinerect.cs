@@ -105,8 +105,8 @@ public static class Inlinerect {
                     while (line < Lines.LnLineCount(@out)) {
                         Para.PaVisualGlyphs(buf, cps, @out, line, levels, glevels, vis);
                         int avail = nome.Port.CellsAt(bavail, line);
-                        int lx = (x0 + nome.Port.CellsAt(bstart, line)) + Para.PaLineOffset(cps, @out, line, align, rtl, avail, indent);
-                        int stretch = Para.PaLineStretch(cps, @out, line, align, avail, indent);
+                        int lx = (x0 + nome.Port.CellsAt(bstart, line)) + Para.PaLineOffset(cps, buf, @out, line, align, rtl, avail, indent);
+                        int stretch = Para.PaLineStretch(cps, buf, @out, line, align, avail, indent);
                         int count = Para.PaInlinePiecesV(cps, buf, @out, mapped, b, line, lx, stretch, vis, pieces);
                         int top = Para.PaLineTopOf(@out, owner, metrics, paragraph, lbs, line);
                         int @base = IrBaseline(boxes, nodes, up, @out, owner, metrics, paragraph, line, b, lbs);

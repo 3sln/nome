@@ -1673,4 +1673,10 @@ public static class Props {
     public static int PropAspectRatio() {
         return 19;
     }
+    public static int PropTextAlignLast() {
+        return 433;
+    }
+    public static int PropTextJustify() {
+        return 453;
+    }
 }

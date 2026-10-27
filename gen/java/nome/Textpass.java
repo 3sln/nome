@@ -5,6 +5,94 @@ package nome;
 
 
 public final class Textpass {
+    public static int tpJustifyAncestor(nome.Port.Cells nodes, int left, int right) {
+        int a = left;
+        while (a >= 0) {
+            int b = right;
+            while (b >= 0) {
+                if (a == b) {
+                    return a;
+                }
+                b = Dom.nodeAt(nodes, b, Dom.nfParent());
+            }
+            a = Dom.nodeAt(nodes, a, Dom.nfParent());
+        }
+        return left;
+    }
+    public static int tpJustifyBoundaries(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells cps, nome.Port.Cells owner, int el, nome.Port.Cells buf) {
+        int base = Usedtext.utTextJustify(t, rows, el);
+        int active = 0;
+        int c = 0;
+        int lastBox = -1;
+        while (c < nome.Port.cellsLen(owner)) {
+            int box = nome.Port.cellsAt(owner, c);
+            if (box != lastBox) {
+                lastBox = box;
+                int e = Para.paOwnerEl(boxes, nodes, box);
+                if (e >= 0) {
+                    if (Usedtext.utTextJustify(t, rows, e) != base) {
+                        active = 1;
+                    }
+                }
+            }
+            c += 1;
+        }
+        if (active == 0) {
+            return 0;
+        }
+        int n = Shape.shBufferLen(buf);
+        int i = 0;
+        while (i < n) {
+            int cluster = Shape.shClusterAt(buf, i);
+            int flags = 32;
+            int j = i + 1;
+            if ((cluster >= 0) && (cluster < nome.Port.cellsLen(owner))) {
+                int e = Para.paOwnerEl(boxes, nodes, nome.Port.cellsAt(owner, cluster));
+                int ownMethod = base;
+                if (e >= 0) {
+                    ownMethod = Usedtext.utTextJustify(t, rows, e);
+                }
+                if (Lines.lnWordSeparator(nome.Port.cellsAt(cps, cluster)) == 1) {
+                    if (ownMethod == 2) {
+                        flags += 4;
+                    }
+                    if (ownMethod == 0) {
+                        flags += 16;
+                    }
+                }
+                while (j < n) {
+                    if ((Shape.shHiddenAt(buf, j) == 1) || (Shape.shClusterAt(buf, j) == cluster)) {
+                        j += 1;
+                    } else {
+                        int next = Shape.shClusterAt(buf, j);
+                        int edge = next;
+                        if (cluster > edge) {
+                            edge = cluster;
+                        }
+                        if ((edge > 0) && (edge < nome.Port.cellsLen(owner))) {
+                            int a = Para.paOwnerEl(boxes, nodes, nome.Port.cellsAt(owner, edge - 1));
+                            int b = Para.paOwnerEl(boxes, nodes, nome.Port.cellsAt(owner, edge));
+                            int common = tpJustifyAncestor(nodes, a, b);
+                            int mode = base;
+                            if (common >= 0) {
+                                mode = Usedtext.utTextJustify(t, rows, common);
+                            }
+                            if (mode == 3) {
+                                flags += 2;
+                            }
+                            if (mode == 0) {
+                                flags += 8;
+                            }
+                        }
+                        j = n;
+                    }
+                }
+            }
+            Shape.shSetLayoutFlags(buf, i, flags);
+            i += 1;
+        }
+        return 1;
+    }
     public static int tpInlineBlockMetrics(nome.Port.Cells boxes, nome.Port.Cells kids, byte[] t, nome.Port.Cells rows, nome.Port.Cells wmd, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells lns, nome.Port.Cells heights, nome.Port.Cells intr, nome.Port.Cells lmetrics, nome.Port.Cells lastBase, int b) {
         // An inline-block, laid out once everything inside it has its
         // lines (D944): its margin box is its line height, and its ascent
@@ -902,7 +990,7 @@ public final class Textpass {
         // hidden text box files no row (D889). A hyphenated line draws its
         // hyphen in the paragraph's face where the line ends (D894).
         int size = Usedlen.ulFontSize(sizes, el, root);
-        int align = Usedtext.utTextAlign(t, rows, el);
+        int align = Usedtext.utLineAlignment(t, rows, nodes, el);
         int rtl = Usedtext.utRtl(t, rows, el);
         int x0 = Blocklayout.bmAt(model, b, Blocklayout.bmEdgesInlineStart());
         int y0 = Blocklayout.bmAt(model, b, Blocklayout.bmEdgesBlockStart());
@@ -988,7 +1076,7 @@ public final class Textpass {
                 if (Usedtext.utWord(t, rows, el, Usedtext.usTextOverflow(), Kwtable.kwtTextOverflow()) == 1) {
                     int font = Cmap.glyphFor((faces)[pface], 8230);
                     int markWidth = Lu.luScale(Metrics.advance((faces)[pface], font), size, Metrics.unitsPerEm((faces)[pface]));
-                    int lineOrigin = x0 + Para.paLineOffset(cps, out, 0, align, rtl, nome.Port.cellsAt(bavail, 0), indent);
+                    int lineOrigin = x0 + Para.paLineOffset(cps, buf, out, 0, align, rtl, nome.Port.cellsAt(bavail, 0), indent);
                     if (Ellipsis.elPlan(cps, buf, visall, lineOrigin, x0, x0 + nome.Port.cellsAt(bavail, 0), rtl, markWidth, ellipsisPlan) == 1) {
                         ellipsisGlyph = font;
                         ellipsisX = nome.Port.cellsAt(ellipsisPlan, nome.Port.cellsLen(ellipsisPlan) - 1);
@@ -1054,11 +1142,11 @@ public final class Textpass {
                         } else {
                             int bandS = nome.Port.cellsAt(bstart, i);
                             int bandA = nome.Port.cellsAt(bavail, i);
-                            int lx = (x0 + bandS) + Para.paLineOffset(cps, out, i, align, rtl, bandA, indent);
+                            int lx = (x0 + bandS) + Para.paLineOffset(cps, buf, out, i, align, rtl, bandA, indent);
                             int top = nome.Port.cellsAt(ltop, i);
                             int bl = tpLineBaseline(lbase, lbat, lbw, lbv, i, tb);
                             int ly = ((y0 + top) + bl) + nome.Port.cellsAt(cum, i);
-                            int stretch = Para.paLineStretch(cps, out, i, align, bandA, indent);
+                            int stretch = Para.paLineStretch(cps, buf, out, i, align, bandA, indent);
                             int vfrom = nome.Port.cellsAt(vstart, i);
                             int vto = nome.Port.cellsAt(vstart, i + 1);
                             int nn = 0;
@@ -1254,6 +1342,7 @@ public final class Textpass {
         nome.Port.Cells words = nome.Port.newCells();
         int ob = 0;
         int letterActive = 0;
+        int characterJustify = 0;
         // AND `letter-spacing` AND `word-spacing` (D891), each
         // character's own inline's, added to the advances.
         int i = 0;
@@ -1268,6 +1357,9 @@ public final class Textpass {
                     oe = el;
                 }
                 last = box;
+                if (Usedtext.utTextJustify(t, rows, oe) == 3) {
+                    characterJustify = 1;
+                }
                 ls = Usedlen.ulLength(lens, oe, Usedlen.ulLetterSpacing());
                 if (ls != 0) {
                     letterActive = 1;
@@ -1290,8 +1382,16 @@ public final class Textpass {
             }
             i += 1;
         }
-        if ((featureMode == 1) || (letterActive == 1)) {
-            Cssshape.csShape(boxes, nodes, attrs, text, t, rows, faces, memo, cps, owner, levels, scripts, chface, csizes, letters, el, buf, precision, pd, wc);
+        if ((characterJustify == 1) || (Usedtext.utTextJustify(t, rows, el) == 3)) {
+            int alignment = Usedtext.utLineAlignment(t, rows, nodes, el);
+            if ((Para.paAlignMain(alignment) == 3) || (((alignment / 4) % 8) == 4)) {
+                characterJustify = 1;
+            } else {
+                characterJustify = 0;
+            }
+        }
+        if ((characterJustify == 1) || ((featureMode == 1) || (letterActive == 1))) {
+            Cssshape.csShape(boxes, nodes, attrs, text, t, rows, faces, memo, cps, owner, levels, scripts, chface, csizes, letters, el, characterJustify, buf, precision, pd, wc);
         } else {
             tpParaShapePrecise(faces, memo, cps, levels, scripts, chface, csizes, psize, buf, pd, wc, precision);
         }
@@ -1352,6 +1452,7 @@ public final class Textpass {
         if (Leaderlayout.lyLayoutBands(boxes, nodes, cps, owner, levels, letters, buf, avail, indent, flts, lh) == 1) {
             nome.Port.cellsDrop(precision, 0);
         }
+        tpJustifyBoundaries(boxes, nodes, t, rows, cps, owner, el, buf);
         Lines.lnIndex(cps, buf, lx, 0);
         if ((gathered & 3) == 2) {
             Inlineflow.ibIndex(boxes, t, rows, model, cps, owner, buf, lx);
@@ -1503,7 +1604,7 @@ public final class Textpass {
         }
         Para.paTrimSpacing(cps, buf, letters, out);
         tpParaAnchors(facts, model, cps, buf, out, owner, indent);
-        int align = Usedtext.utTextAlign(t, rows, el);
+        int align = Usedtext.utLineAlignment(t, rows, nodes, el);
         int x0 = Blocklayout.bmAt(model, b, Blocklayout.bmEdgesInlineStart());
         int y0 = Blocklayout.bmAt(model, b, Blocklayout.bmEdgesBlockStart());
         Para.paPlaceAtomicsV(cps, buf, out, owner, lmetrics, boxes, model, b, x0, y0, align, prtl, avail, indent, bstart, bavail, cum, levels, nome.Port.newCells(), nome.Port.newCells(), lbs, nome.Port.newCells(), atomics);
@@ -1540,7 +1641,7 @@ public final class Textpass {
         if ((traced > 0) || ((nome.Port.cellsLen(rects) > 0) && (nome.Port.cellsAt(rects, 0) == Inlinerect.irImageMarker()))) {
             int irx = Blocklayout.bmAt(model, b, Blocklayout.bmEdgesInlineStart());
             int iry = Blocklayout.bmAt(model, b, Blocklayout.bmEdgesBlockStart());
-            int irAlign = Usedtext.utTextAlign(t, rows, el);
+            int irAlign = Usedtext.utLineAlignment(t, rows, nodes, el);
             int irRtl = Usedtext.utRtl(t, rows, el);
             Inlinerect.irBuild(boxes, nodes, t, rows, model, up, cps, owner, buf, out, levels, lmetrics, lbs, bstart, bavail, cum, b, irAlign, irRtl, indent, irx, iry, rects);
         }

@@ -1,0 +1,42 @@
+[
+  {
+    "name": "ignore-none",
+    "path": "kin/usedtext.kin",
+    "source_sha256": "d42bbde6619679391d1bb0c003fbc459b5d9c26aafb979f59e56f2ca38f794a8",
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "log": "mutant-ignore-none.txt.gz"
+  },
+  {
+    "name": "word-instead-of-character",
+    "path": "kin/usedtext.kin",
+    "source_sha256": "d42bbde6619679391d1bb0c003fbc459b5d9c26aafb979f59e56f2ca38f794a8",
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "log": "mutant-word-instead-of-character.txt.gz"
+  },
+  {
+    "name": "retain-optional-ligatures",
+    "path": "kin/cssshape.kin",
+    "source_sha256": "6bbbc30d0fe229d6cbae3d2f408289f23a8d3060b865c42c0a23239a11712b9f",
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "log": "mutant-retain-optional-ligatures.txt.gz"
+  },
+  {
+    "name": "drop-last-line-policy",
+    "path": "kin/para.kin",
+    "source_sha256": "9e0906ec44074614cd75079d3e9f84516bd3860dae55f0078fb1a6d0d9d862f3",
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "log": "mutant-drop-last-line-policy.txt.gz"
+  },
+  {
+    "name": "drop-inline-opportunities",
+    "path": "kin/textpass.kin",
+    "source_sha256": "194407e08fb7a35d1ba1541ea5a8972e1ee64363214601adcede289f24ff3cc6",
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "log": "mutant-drop-inline-opportunities.txt.gz"
+  }
+]

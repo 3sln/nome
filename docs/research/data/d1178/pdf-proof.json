@@ -1,0 +1,74 @@
+{
+  "implementation_sha256": "7895ee7b2ef064cdd1920382469813d0fa022627a21f2c2917afc8f115a4038c",
+  "driver_source_sha256": "5b11563a8c34703d819a4f1f02d4f9bbbd4de8f22e7b3125bc8728a3b40b11f9",
+  "type-alignment-register": {
+    "hashes": {
+      "go": "6b95e128f1564d3c2e64e4371d6227083d25a04f61bb81715b7e31ac072393d2",
+      "rust": "6b95e128f1564d3c2e64e4371d6227083d25a04f61bb81715b7e31ac072393d2",
+      "java": "6b95e128f1564d3c2e64e4371d6227083d25a04f61bb81715b7e31ac072393d2",
+      "csharp": "6b95e128f1564d3c2e64e4371d6227083d25a04f61bb81715b7e31ac072393d2"
+    },
+    "qpdf": true,
+    "source_sha256": "0ff2cfcc4301eb08c82ba9f160eff7c1921adbd1296f2c9e5e0fa1eb32118c47"
+  },
+  "aligninput/values": {
+    "hashes": {
+      "go": "0f3315d465880bba549fe35375917b4b9531d00d7dffad3016550ab8c22e71fd",
+      "rust": "0f3315d465880bba549fe35375917b4b9531d00d7dffad3016550ab8c22e71fd",
+      "java": "0f3315d465880bba549fe35375917b4b9531d00d7dffad3016550ab8c22e71fd",
+      "csharp": "0f3315d465880bba549fe35375917b4b9531d00d7dffad3016550ab8c22e71fd"
+    },
+    "qpdf": true,
+    "source_sha256": "a21603d9286e327dd85fa0ab6a62f0d92801822f89527fa05eb9f0a49b4060c5"
+  },
+  "frozen_control": {
+    "failures": [
+      "raster",
+      "text"
+    ],
+    "per_page": [
+      {
+        "mae": 0.013356617647058824,
+        "ink_diff": 0.24581137884080279
+      }
+    ],
+    "text_diff": 0.06849315068493156,
+    "text_edits": [
+      {
+        "kind": "replace",
+        "nome_at": 22,
+        "chrome_at": 22,
+        "nome": [
+          "AAAA"
+        ],
+        "chrome": [
+          "A",
+          "A",
+          "A",
+          "A"
+        ]
+      }
+    ],
+    "region_failures": [
+      "region colour/ink"
+    ],
+    "regions": [
+      {
+        "mae": 0.09454485683162153,
+        "ink_diff": 1.1599265211844243
+      },
+      {
+        "mae": 0.10780840190376732,
+        "ink_diff": 0.8932811999788649
+      },
+      {
+        "mae": 0.014581858206245461,
+        "ink_diff": 0.5510539780499498
+      },
+      {
+        "mae": 0.11128899286987522,
+        "ink_diff": 0.8551710033815437
+      }
+    ]
+  }
+}

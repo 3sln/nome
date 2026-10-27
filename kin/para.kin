@@ -47,13 +47,15 @@
                                 ln-line-end ln-line-width ln-ow-normal
                                 ln-ow-anywhere ln-visible-end ln-visible-line-end
                                 ln-offset ln-justify ln-start ln-fit-ti
-                                ln-align-of ln-align-auto ln-opportunities
+                                ln-justify-kind ln-stretch-points ln-align-of ln-align-auto ln-opportunities
                                 ln-expansion ln-word-separator
                                 ln-fit-hyphens ln-fit-hyphens-ti ln-fit-hyphens-ti-x
                                 ln-line-shift ln-line-break-at ln-band-to
                                 ln-width ln-spot-top ln-fit-ti-x
                                 ln-line-shift-x ln-line-break-at-x
                                 ln-width-x]]
+            [nome.script :refer [sc-ot-script sc-ot-tag]]
+            [nome.graphemes :refer [gr-break-between]]
             [nome.floats :refer [fl-band-width fl-band-start]]
             [nome.bidi :refer [bc-class bc-b bc-bn bc-l bc-r bd-paragraphs
                                bd-para-start bd-para-end bd-paragraph-level
@@ -74,17 +76,20 @@
             [nome.lu :refer [lu-mul lu-add lu-sub lu-scale]]
             [nome.cmap :refer [glyph-for]]
             [nome.metrics :refer [advance]]
-            [nome.shape :refer [sh-mask-at sh-glyph-at sh-advance-at sh-hidden-at
+            [nome.shape :refer [sh-layout-flags sh-mask-at sh-glyph-at sh-advance-at sh-hidden-at
                                 sh-x-offset-at sh-y-offset-at
                                 sh-slice-first sh-slice-last sh-cluster-at
                                 sh-buffer-len sh-set-advance
                                 sh-slice-width]]
             [nome.script :refer [sc-runs]]
-            [kin.lang :refer [defn return let set while if comment do
+            [kin.lang :refer [defn declarefn return let set while if comment do rem quot
                               and or + - * < > <= >= == != quot rem
-                              bit-or]]))
+                              bit-or bit-and]]))
 
 ;; ------------------------------------------------- is this box a paragraph
+
+(declarefn pa-shaped-points)
+(declarefn pa-layout-points)
 
 (defn ^:pub ^I32 pa-inline-box [^Cells boxes ^I32 box]
   (comment "Whether this box is an inline box. A TEXT BOX IS ONE: `bt-build`")
@@ -622,43 +627,73 @@
 
 ;; -------------------------------------------------------- the alignment
 
-(defn ^:pub ^I32 pa-line-stretch [^Cells text ^Cells out ^I32 i ^I32 align
-                                  ^I32 avail ^I32 indent]
-  (comment "The width line `i` is stretched to, or -1 when it is not: css-")
-  (comment "text-3 §7.1's `justify`, for every line but a LAST one, which")
-  (comment "§7.3's `text-align-last: auto` draws at the start -- the")
-  (comment "paragraph's last line, and the line before a forced break.")
-  (let [^I32 count (ln-line-count out)
-        ^I32 end (ln-line-end out i)
-        ^:mut ^I32 last 0]
-    (if (== i (- count 1))
-      (set last 1))
-    (if (> end 0)
-      (if (== (cells-at text (- end 1)) 10)
-        (set last 1)))
-    (if (== (ln-align-of align (ln-align-auto) align last) (ln-justify))
-      (do (comment "The first line is `indent` shorter (D888).")
-          (if (== i 0)
-            (return (- avail indent)))
-          (return avail)))
-    (return -1)))
+(defn ^:pub ^I32 pa-align-pack [^I32 main ^I32 last ^I32 justify]
+ (return (+ main (+ (* last 4) (* justify 32)))))
+(defn ^:pub ^I32 pa-align-main [^I32 plan] (return (rem plan 4)))
+(defn ^:pub ^I32 pa-align-justify [^I32 plan] (return (quot plan 32)))
+(defn ^:pub ^I32 pa-line-align [^Cells text ^Cells out ^I32 i ^I32 plan]
+ (let [^I32 main (pa-align-main plan) ^I32 last-code (rem (quot plan 4) 8)]
+  (if (and (== last-code 0) (!= main (ln-justify))) (return main))
+  (let [^I32 count (ln-line-count out) ^I32 end (ln-line-end out i)
+        ^:mut ^I32 last (ln-align-auto) ^:mut ^I32 terminal 0]
+   (if (> last-code 0) (set last (- last-code 1)))
+   (if (== i (- count 1)) (set terminal 1))
+   (if (> end 0) (if (== (cells-at text (- end 1)) 10) (set terminal 1)))
+   (return (ln-align-of main last main terminal)))))
+(defn ^:pub ^I32 pa-stretch-width [^I32 stretch]
+ (if (< stretch -1) (return (- (- 0 stretch) 2))) (return stretch))
+(defn ^I32 pa-line-target [^Cells text ^Cells buf ^Cells out ^I32 i ^I32 align ^I32 avail ^I32 indent ^I32 actual]
+ (if (!= actual (ln-justify)) (return -1))
+ (let [^I32 from (ln-line-start out i) ^I32 to (ln-visible-line-end text out i)
+       ^I32 words (ln-opportunities text from to)
+       ^I32 kind (ln-justify-kind (pa-align-justify align) words)
+       ^:mut ^I32 points (ln-stretch-points text from to kind) ^:mut ^I32 width avail]
+  (if (== kind 3) (set points (pa-shaped-points text buf out i)))
+  (let [^I32 mixed (pa-layout-points text buf out i)]
+   (if (>= mixed 0)
+    (do (set points mixed) (if (== points 0) (return -1))
+        (if (== i 0) (set width (- width indent)))
+        (if (<= width (ln-line-width out i)) (return -1))
+        (return (- -2 width)))))
+  (if (== points 0) (return -1))
+  (if (== i 0) (set width (- width indent)))
+  (if (< width 0) (return -1))
+  (if (<= width (ln-line-width out i)) (return -1))
+  (if (== kind 3) (return (- -2 width)))
+  (return width)))
 
-(defn ^:pub ^I32 pa-line-offset [^Cells text ^Cells out ^I32 i ^I32 align
+(defn ^:pub ^I32 pa-line-stretch [^Cells text ^Cells buf ^Cells out ^I32 i ^I32 align ^I32 avail ^I32 indent]
+ (let [^I32 actual (pa-line-align text out i align)]
+  (return (pa-line-target text buf out i align avail indent actual))))
+
+(defn ^:pub ^I32 pa-line-offset [^Cells text ^Cells buf ^Cells out ^I32 i ^I32 align
                                  ^I32 rtl ^I32 avail ^I32 indent]
   (comment "How far right of the content box's left edge line `i` starts:")
   (comment "css-text-3 §7's `text-align`, for a paragraph whose `align` is")
   (comment "already logical (`ln-start`, `ln-end`, `ln-center` or")
-  (comment "`ln-justify` -- the host resolves `left` and `right` against the")
+  (comment "`ln-justify` -- usedtext resolves `left` and `right` against the")
   (comment "direction). `ln-offset` measures from the START edge, which is")
   (comment "the right edge in right-to-left text, so the answer is mirrored.")
   (comment "")
   (comment "UNTIL D866 NOTHING CALLED IT: every line was drawn at the content")
   (comment "box's start, so a centred heading printed flush left.")
   (comment "")
-  (comment "A JUSTIFIED LINE STARTS AT THE START, stretched or not: a")
-  (comment "stretched line fills the column, and a last one is start-aligned")
-  (comment "(§7.3). The stretch is `pa-line-stretch`'s and `pa-run`'s (D867).")
-  (let [^:mut ^I32 a align]
+  (comment "A stretched justified line fills its available content width; a")
+  (comment "last line defaults to start. An unexpandable line uses its last")
+  (comment "policy, or center when that policy is justify (Text3 6.4.3).")
+  (let [^:mut ^I32 a (pa-line-align text out i align)
+        ^I32 stretched (pa-line-target text buf out i align avail indent a)]
+    ;; Preserve start overflow for justified lines and the new last controls.
+    ;; Existing legacy main-only physical alignment remains its own policy.
+    (let [^:mut ^I32 room avail]
+      (if (== i 0) (set room (- room indent)))
+      (if (or (== a (ln-justify)) (> (rem (quot align 4) 8) 0))
+        (if (> (ln-line-width out i) room) (set a (ln-start)))))
+    (if (and (== a (ln-justify)) (== stretched -1))
+      (let [^I32 main (pa-align-main align) ^I32 last-code (rem (quot align 4) 8) ^:mut ^I32 last (ln-align-auto)]
+        (if (> last-code 0) (set last (- last-code 1)))
+        (set a (ln-align-of main last main 1))
+        (if (== a (ln-justify)) (set a 2))))
     (if (== a (ln-justify))
       (set a (ln-start)))
     (comment "THE FIRST LINE IS `indent` SHORTER AT ITS START (D888), so it is")
@@ -668,14 +703,14 @@
       (if (== i 0)
         (set lead indent))
       (let [^I32 off (+ lead (ln-offset a (- avail lead) width))
-            ^I32 stretch (pa-line-stretch text out i align avail indent)
+            ^I32 stretch stretched
             ^:mut ^I32 drawn width]
         (comment "A STRETCHED LINE IS AS WIDE AS IT IS STRETCHED TO, which is")
         (comment "what its mirror is measured by: measured by its own width a")
         (comment "right-to-left justified line began its slack in and ran")
         (comment "past the column's left edge by as much (bidi S3).")
-        (if (>= stretch 0)
-          (set drawn stretch))
+        (if (!= stretch -1)
+          (set drawn (pa-stretch-width stretch)))
         (if (== rtl 1)
           (return (- (- avail drawn) off)))
         (return off)))))
@@ -1669,6 +1704,80 @@
     (return (cells-len vis)))
   (return (sh-slice-last buf from to)))
 
+;; Character justification visits shaped cluster gaps in visual order. The
+;; grapheme intersection keeps combining units intact; required ligatures
+;; remain indivisible. The denominator counts precisely these same gaps.
+(defn ^I32 pa-grapheme-base [^Cells text ^I32 at]
+ (let [^:mut ^I32 i at]
+  (while (> i 0)
+   (do (if (== (gr-break-between text (- i 1)) 1) (return i)) (set i (- i 1))))
+  (return i)))
+(defn ^:pub ^I32 pa-cursive-script [^I32 tag]
+ ;; Joining scripts retain their cursive connections. OpenType tags use the
+ ;; existing Unicode script itemizer; non-joining letters in these scripts
+ ;; share the same no-gap rule (CSS Text3 6.4.4).
+ (if (or (== tag 1634885986) (== tag 1937338979)) (return 1)) ; arab syrc
+ (if (or (== tag 1836019303) (== tag 1852534560)) (return 1)) ; mong nko
+ (if (or (== tag 1835101796) (== tag 1835101801)) (return 1)) ; mand mani
+ (if (or (== tag 1885891696) (== tag 1633971309)) (return 1)) ; phlp adlm
+ (if (or (== tag 1919903847) (== tag 1936680804)) (return 1)) ; rohg sogd
+ (if (== tag 1869965170) (return 1)) ; ougr
+ (if (== tag 1885888871) (return 1)) ; phag
+ (return 0))
+(defn ^I32 pa-character-point [^Cells text ^Cells buf ^Cells vis ^I32 ordered ^I32 first ^I32 k ^I32 last ^I32 words]
+ (if (>= (+ k 1) (- last first)) (return 0))
+ (let [^I32 current (pa-step vis ordered first k) ^:mut ^I32 next-k (+ k 1)
+       ^I32 current-flags (sh-layout-flags buf current)]
+  (if (== (sh-hidden-at buf current) 1) (return 0))
+  (if (> current-flags 0)
+   (if (or (!= (bit-and current-flags 4) 0)
+           (and (> words 0) (!= (bit-and current-flags 16) 0))) (return 1)))
+  (while (< next-k (- last first))
+   (do (let [^I32 candidate (pa-step vis ordered first next-k)]
+        (if (== (sh-hidden-at buf candidate) 0)
+         (let [^I32 c (sh-cluster-at buf current) ^I32 n (sh-cluster-at buf candidate) ^:mut ^I32 edge c]
+          (if (or (< c 0) (< n 0)) (return 0))
+          (if (== c n) (return 0))
+          (let [^:mut ^I32 flags current-flags]
+           (if (< n c) (set flags (sh-layout-flags buf candidate)))
+           (if (> flags 0)
+            (if (and (== (bit-and flags 2) 0)
+                     (or (> words 0) (== (bit-and flags 8) 0))) (return 0))))
+          (if (> n edge) (set edge n))
+          (if (or (<= edge 0) (>= edge (cells-len text))) (return 0))
+          (if (== (gr-break-between text (- edge 1)) 0) (return 0))
+          (let [^I32 cb (pa-grapheme-base text c) ^I32 nb (pa-grapheme-base text n)
+                ^I32 ccp (cells-at text cb) ^I32 ncp (cells-at text nb)]
+           (if (and (< ccp 1536) (< ncp 1536)) (return 1))
+           (let [^I32 cs (sc-ot-tag (sc-ot-script ccp)) ^I32 ns (sc-ot-tag (sc-ot-script ncp))]
+           (if (and (== cs ns) (== (pa-cursive-script cs) 1)) (return 0))))
+          (return 1))))
+       (set next-k (+ next-k 1))))
+  (return 0)))
+(defn ^I32 pa-stretch-count [^Cells text ^Cells buf ^Cells vis ^I32 ordered ^I32 first ^I32 last ^I32 from ^I32 to ^I32 stretch]
+ (if (>= stretch -1) (return (ln-opportunities text from to)))
+ (let [^:mut ^I32 k 0 ^:mut ^I32 n 0 ^I32 words (ln-opportunities text from to)]
+  (while (< k (- last first))
+   (do (set n (+ n (pa-character-point text buf vis ordered first k last words))) (set k (+ k 1))))
+  (return n)))
+(defn ^:pub ^I32 pa-shaped-points [^Cells text ^Cells buf ^Cells out ^I32 line]
+ (let [^I32 from (ln-line-start out line) ^I32 to (ln-visible-line-end text out line)
+       ^I32 first (pa-walk-first buf from to out 0) ^I32 last (pa-walk-last buf from to out 0)]
+  (if (< first 0) (return 0))
+  (return (pa-stretch-count text buf out 0 first last from to -2))))
+
+(defn ^I32 pa-layout-points [^Cells text ^Cells buf ^Cells out ^I32 line]
+ (let [^I32 from (ln-line-start out line) ^I32 to (ln-visible-line-end text out line)
+       ^I32 first (pa-walk-first buf from to out 0) ^I32 last (pa-walk-last buf from to out 0)]
+  (if (< first 0) (return -1))
+  (if (== (sh-layout-flags buf first) 0) (return -1))
+  (return (pa-stretch-count text buf out 0 first last from to -2))))
+
+(defn ^I32 pa-stretch-point [^Cells text ^Cells buf ^Cells vis ^I32 ordered ^I32 first ^I32 k ^I32 last ^I32 stretch ^I32 c ^I32 seen ^I32 words]
+ (if (< stretch -1) (return (pa-character-point text buf vis ordered first k last words)))
+ (if (== c seen) (return 0))
+ (return (ln-word-separator (cells-at text c))))
+
 (defn ^I32 pa-run-walk [^Cells text ^Cells buf ^Cells owner ^I32 who
                         ^I32 lfrom ^I32 lto ^I32 lwidth ^I32 x0 ^I32 y0
                         ^I32 stretch ^Cells vis ^I32 ordered ^:mut ^Cells run]
@@ -1720,7 +1829,8 @@
             ^:mut ^I32 which 0
             ^:mut ^I32 seen -1
             ^I32 width lwidth
-            ^I32 opps (ln-opportunities text from to)]
+            ^I32 words (ln-opportunities text from to)
+            ^I32 opps (pa-stretch-count text buf vis ordered first last from to stretch)]
         (while (< k (- last first))
           (do (set i (pa-step vis ordered first k))
               (if (== (sh-hidden-at buf i) 0)
@@ -1740,12 +1850,10 @@
               (comment "a centred line would not be centred.")
               (set pen (lu-add pen (sh-advance-at buf i)))
               (let [^I32 c (sh-cluster-at buf i)]
-                (if (>= stretch 0)
-                  (if (!= c seen)
-                    (if (== (ln-word-separator (cells-at text c)) 1)
-                      (do (set pen (lu-add pen (ln-expansion stretch width
-                                                             opps which)))
-                          (set which (+ which 1))))))
+                (if (!= stretch -1)
+                  (if (== (pa-stretch-point text buf vis ordered first k last stretch c seen words) 1)
+                    (do (set pen (lu-add pen (ln-expansion (pa-stretch-width stretch) width opps which)))
+                        (set which (+ which 1)))))
                 (set seen c))
               (set k (+ k 1))))
         (return n)))))
@@ -1809,7 +1917,8 @@
             ^:mut ^I32 which 0
             ^:mut ^I32 seen -1
             ^I32 width lwidth
-            ^I32 opps (ln-opportunities text from to)]
+            ^I32 words (ln-opportunities text from to)
+            ^I32 opps (pa-stretch-count text buf vis ordered first last from to stretch)]
         (while (< k (- last first))
           (do (set i (pa-step vis ordered first k))
               (let [^:mut ^I32 mine 0]
@@ -1827,12 +1936,10 @@
                 (if (== mine 1)
                   (set hi pen)))
               (let [^I32 c (sh-cluster-at buf i)]
-                (if (>= stretch 0)
-                  (if (!= c seen)
-                    (if (== (ln-word-separator (cells-at text c)) 1)
-                      (do (set pen (lu-add pen (ln-expansion stretch width
-                                                             opps which)))
-                          (set which (+ which 1))))))
+                (if (!= stretch -1)
+                  (if (== (pa-stretch-point text buf vis ordered first k last stretch c seen words) 1)
+                    (do (set pen (lu-add pen (ln-expansion (pa-stretch-width stretch) width opps which)))
+                        (set which (+ which 1)))))
                 (set seen c))
               (set k (+ k 1))))
         (if (== got 0)
@@ -1901,7 +2008,8 @@
             ^:mut ^I32 which 0
             ^:mut ^I32 seen -1
             ^I32 width lwidth
-            ^I32 opps (ln-opportunities text from to)]
+            ^I32 words (ln-opportunities text from to)
+            ^I32 opps (pa-stretch-count text buf vis ordered first last from to stretch)]
         (while (< k (- last first))
           (do (set i (pa-step vis ordered first k))
               (let [^:mut ^I32 mine 0]
@@ -1923,12 +2031,10 @@
                 (if (== mine 1)
                   (set hi pen)))
               (let [^I32 c (sh-cluster-at buf i)]
-                (if (>= stretch 0)
-                  (if (!= c seen)
-                    (if (== (ln-word-separator (cells-at text c)) 1)
-                      (do (set pen (lu-add pen (ln-expansion stretch width
-                                                             opps which)))
-                          (set which (+ which 1))))))
+                (if (!= stretch -1)
+                  (if (== (pa-stretch-point text buf vis ordered first k last stretch c seen words) 1)
+                    (do (set pen (lu-add pen (ln-expansion (pa-stretch-width stretch) width opps which)))
+                        (set which (+ which 1)))))
                 (set seen c))
               (set k (+ k 1))))
         (if (== open 1)
@@ -2685,8 +2791,8 @@
     (while (< i count)
       (let [^I32 lavail (cells-at band-avail i)
             ^I32 lx (+ (+ x0 (cells-at band-start i))
-                       (pa-line-offset text out i align rtl lavail indent))
-            ^I32 stretch (pa-line-stretch text out i align lavail indent)]
+                       (pa-line-offset text buf out i align rtl lavail indent))
+            ^I32 stretch (pa-line-stretch text buf out i align lavail indent)]
         (comment "`band-start` STANDS IN FOR THE VISUAL ORDER, which a")
         (comment "logical walk never reads -- see `pa-run-of`.")
         (set got (+ got (pa-place-line text buf out owner metrics boxes model
@@ -2714,8 +2820,8 @@
     (while (< i count)
       (let [^I32 lavail (cells-at band-avail i)
             ^I32 lx (+ (+ x0 (cells-at band-start i))
-                       (pa-line-offset text out i align rtl lavail indent))
-            ^I32 stretch (pa-line-stretch text out i align lavail indent)]
+                       (pa-line-offset text buf out i align rtl lavail indent))
+            ^I32 stretch (pa-line-stretch text buf out i align lavail indent)]
         (pa-visual-glyphs buf text out i levels glevels vis)
         (set got (+ got (pa-place-line text buf out owner metrics boxes model
                                        box y0 i lx stretch cum vis 1 lbs ext

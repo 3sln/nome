@@ -1749,6 +1749,19 @@ automatic natural sizes retain content-box ownership under border-box sizing.
 Independent dimensions, constraints, production/browser probes and
 integer precision are recorded in [the ratio research](docs/research/css-aspect-ratio.md).
 
+Last-line alignment and justification (D1178, CSS Text3 6.3–6.4) reach the
+paragraph pen in Kin. A packed main/last/method policy handles forced and
+terminal lines, logical and physical alignments, inheritance and match-parent.
+None, inter-word, inter-character and the distribute alias select opportunities;
+inline boundaries use their nearest common ancestor. Grapheme and shaped
+cluster boundaries preserve combining units, required/explicit ligatures and
+cursive connections. Glyphs, decorations and links share integer remainder
+allocation. Unexpandable justify uses the last-line policy, then center when
+that policy is justify. Optional computed slots retain the dense text stride;
+post-shape layout flags preserve visibility and break-safety APIs. Browser
+observations and explicit differences are in
+[the alignment research](docs/research/css-text-alignment.md).
+
 Ordinary inline boxes (D1169) reserve horizontal padding, borders and margins
 in their paragraph, including empty edged spans. Their backgrounds, borders
 and radii paint on each shaped visual fragment, using the inline's own font

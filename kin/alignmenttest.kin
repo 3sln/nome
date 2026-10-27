@@ -1,0 +1,102 @@
+(ns nome.alignmenttest
+ (:require [nome.lang :refer [I32 Cells new-cells]]
+           [nome.port :refer [cells-push cells-set cells-at cells-len]]
+           [nome.shape :refer [sh-hidden-at sh-set-hidden sh-layout-flags sh-set-layout-flags sh-unsafe-at]]
+           [nome.test :refer [deftest assert-eq]]
+           [nome.para :refer [pa-align-pack pa-line-align pa-line-stretch pa-line-offset
+                              pa-stretch-width pa-shaped-points pa-run-of pa-run-extent pa-run-pieces]]
+           [kin.lang :refer [defn return let set while if do quot + - * < ==]]))
+(defn ^I32 at-glyph [^:mut ^Cells buf ^I32 cp ^I32 cluster ^I32 advance ^I32 offset]
+ (cells-push buf cp) (cells-push buf cluster) (cells-push buf 0) (cells-push buf advance)
+ (cells-push buf offset)
+ (let [^:mut ^I32 i 0] (while (< i 7) (do (cells-push buf 0) (set i (+ i 1)))))
+ (return 0))
+(defn ^I32 at-line [^:mut ^Cells out ^I32 from ^I32 to ^I32 width]
+ (cells-push out from) (cells-push out to) (cells-push out width) (return 0))
+
+(deftest test-terminal-and-forced-lines-share-last-policy
+ (let [^Cells text (new-cells) ^Cells out (new-cells)]
+  (cells-push text 65) (cells-push text 10) (cells-push text 66) (cells-push text 67)
+  (at-line out 0 2 10) (at-line out 2 4 20)
+  (let [^I32 end-plan (pa-align-pack 0 2 0)]
+   (assert-eq (pa-line-align text out 0 end-plan) 1 "a forced break applies the last-line override")
+   (assert-eq (pa-line-align text out 1 end-plan) 1 "the terminal line uses the same policy")
+   (cells-set text 1 65)
+   (assert-eq (pa-line-align text out 0 end-plan) 0 "a soft wrap retains main alignment")
+   (assert-eq (pa-line-align text out 1 end-plan) 1 "the last override does not leak to earlier lines"))))
+
+(deftest test-native-walks-conserve-justified-width
+ (let [^Cells text (new-cells) ^Cells buf (new-cells) ^Cells out (new-cells)
+       ^Cells owner (new-cells) ^Cells run (new-cells) ^Cells extent (new-cells) ^Cells pieces (new-cells)
+       ^:mut ^I32 i 0 ^:mut ^I32 available 51]
+  (while (< i 5)
+   (do (let [^:mut ^I32 cp 65] (if (== i 2) (set cp 32))
+        (cells-push text cp) (at-glyph buf cp i 10 0)) (set i (+ i 1))))
+  (at-line out 0 5 50)
+  (while (< available 150)
+   (do (let [^I32 plan (pa-align-pack 0 4 3) ^I32 stretch (pa-line-stretch text buf out 0 plan available 0)]
+        (assert-eq (pa-stretch-width stretch) available "the encoded character target retains width")
+        (pa-run-of text buf out owner -1 0 0 0 stretch run)
+        (pa-run-extent text buf out owner -1 0 0 stretch extent)
+        (pa-run-pieces text buf out owner -1 0 0 stretch pieces)
+        (assert-eq (cells-at run 1) 0 "no expansion before the first glyph")
+        (assert-eq (cells-at run 13) (- available 10) "remainder distribution reaches the exact trailing edge")
+        (assert-eq (cells-at extent 1) available "native decoration extent follows positioned glyphs")
+        (assert-eq (cells-at pieces 1) available "native link pieces follow the same pen"))
+       (set available (+ available 7))))))
+
+(deftest test-combining-and-cursive-units-remain-intact
+ (let [^Cells text (new-cells) ^Cells buf (new-cells) ^Cells out (new-cells)
+       ^Cells owner (new-cells) ^Cells run (new-cells)]
+  (cells-push text 65) (cells-push text 769) (cells-push text 66)
+  (at-glyph buf 65 0 10 0) (at-glyph buf 769 1 0 -5) (at-glyph buf 66 2 10 0)
+  (at-line out 0 3 20)
+  (assert-eq (pa-shaped-points text buf out 0) 1 "a combining unit has no internal opportunity")
+  (let [^I32 stretch (pa-line-stretch text buf out 0 (pa-align-pack 0 4 3) 60 0)]
+   (pa-run-of text buf out owner -1 0 0 0 stretch run)
+   (assert-eq (cells-at run 4) 5 "the mark remains at its natural offset")
+   (assert-eq (cells-at run 7) 50 "the expansion belongs between graphemes"))
+  (cells-set text 0 1576) (cells-set text 1 1576) (cells-set text 2 1576)
+  (assert-eq (pa-shaped-points text buf out 0) 0 "cursive letter pairs never receive gaps")
+  (assert-eq (pa-line-offset text buf out 0 (pa-align-pack 0 4 3) 1 60 0) 20 "unexpandable justify falls back to center")))
+
+(deftest test-disabled-justification-retains-last-alignment
+ (let [^Cells text (new-cells) ^Cells buf (new-cells) ^Cells out (new-cells) ^:mut ^I32 available 30]
+  (cells-push text 65) (cells-push text 32) (cells-push text 65)
+  (at-glyph buf 65 0 10 0) (at-glyph buf 32 1 10 0) (at-glyph buf 65 2 10 0)
+  (at-line out 0 3 30)
+  (while (< available 150)
+   (do (let [^I32 end-plan (pa-align-pack 3 2 1) ^I32 justified (pa-align-pack 3 4 1)]
+        (assert-eq (pa-line-stretch text buf out 0 justified available 0) -1 "none disables all text opportunities")
+        (assert-eq (pa-line-offset text buf out 0 end-plan 0 available 0) (- available 30) "an end override remains independent of justification")
+        (assert-eq (pa-line-offset text buf out 0 end-plan 1 available 0) 0 "logical end resolves against RTL")
+        (assert-eq (pa-line-offset text buf out 0 justified 0 available 0) (quot (- available 30) 2) "unexpandable justify uses center"))
+       (set available (+ available 2))))))
+
+(deftest test-shaped-clusters-are-indivisible
+ (let [^Cells text (new-cells) ^Cells buf (new-cells) ^Cells out (new-cells)
+       ^Cells owner (new-cells) ^Cells run (new-cells) ^I32 plan (pa-align-pack 0 4 3)]
+  (cells-push text 113) (cells-push text 117) (at-glyph buf 33 0 20 0) (at-line out 0 2 20)
+  (assert-eq (pa-shaped-points text buf out 0) 0 "two source letters in one shaped cluster have no internal opportunity")
+  (assert-eq (pa-line-stretch text buf out 0 plan 100 0) -1 "an indivisible cluster cannot be stretched")
+  (let [^I32 origin (pa-line-offset text buf out 0 plan 0 100 0)]
+   (pa-run-of text buf out owner -1 0 origin 0 -1 run)
+   (assert-eq (cells-at run 1) 40 "unexpandable justified text is centered"))))
+
+(deftest test-layout-flags-preserve-shaping-facts
+ (let [^Cells buf (new-cells)]
+  (at-glyph buf 65 0 10 0)
+  (sh-set-layout-flags buf 0 38)
+  (assert-eq (sh-hidden-at buf 0) 0 "layout flags never hide a glyph")
+  (assert-eq (sh-unsafe-at buf 0) 0 "layout flags do not change break safety")
+  (sh-set-hidden buf 0 1)
+  (assert-eq (sh-layout-flags buf 0) 38 "hiding a glyph preserves its layout facts")
+  (assert-eq (sh-hidden-at buf 0) 1 "visibility remains independent")))
+
+(deftest test-overflowing-last-controls-use-start
+ (let [^Cells text (new-cells) ^Cells buf (new-cells) ^Cells out (new-cells)]
+  (cells-push text 65) (cells-push text 65)
+  (at-glyph buf 65 0 30 0) (at-glyph buf 65 1 30 0) (at-line out 0 2 60)
+  (assert-eq (pa-line-offset text buf out 0 (pa-align-pack 0 3 2) 0 20 0) 0 "overflowing last center uses start")
+  (assert-eq (pa-line-offset text buf out 0 (pa-align-pack 0 2 2) 0 20 0) 0 "overflowing last end uses start")
+  (assert-eq (pa-line-offset text buf out 0 (pa-align-pack 0 4 2) 0 20 0) 0 "overflowing unexpandable justify uses start")))

@@ -1,0 +1,24 @@
+#!/usr/bin/env python3
+"""Text alignment PDFs agree in four hosts and fail on the frozen runtime."""
+from pathlib import Path
+import runpy,argparse,tempfile,json,hashlib
+api=runpy.run_path(str(Path(__file__).with_name('acceptance')),run_name='alignment_proof_api')
+p=argparse.ArgumentParser();p.add_argument('--drivers',type=Path,required=True);p.add_argument('--before',type=Path,required=True);p.add_argument('--output',type=Path,required=True);a=p.parse_args();api['disk_check']();root=api['CORPUS'];manifest=json.loads((root/'manifest.json').read_text());doc=next(d for d in manifest['documents'] if d['id']=='type-alignment-register');ref=json.loads(api['REFERENCE'].read_text())['documents'][doc['id']];result={}
+runtime=hashlib.sha256()
+for source in sorted((api['REPO']/'kin').glob('*.kin')):runtime.update(source.name.encode()+b'\0'+source.read_bytes())
+source=api['REPO']/'gen/go/para/para.go'
+assert (a.drivers/'build/go/para/para.go').read_bytes()==source.read_bytes(), 'stale driver sources'
+result['implementation_sha256']=runtime.hexdigest()
+result['driver_source_sha256']=hashlib.sha256(source.read_bytes()).hexdigest()
+with tempfile.TemporaryDirectory(prefix='nome-alignment-proof-') as tmp:
+ w=Path(tmp)
+ for name in [doc['id'],'aligninput/values']:
+  hashes={}
+  for host in ['go','rust','java','csharp']:
+   api['disk_check']();pdf=w/(host+'.pdf');data=api['nome_pdf'](a.drivers,dict(id=name),pdf,host);hashes[host]=hashlib.sha256(data).hexdigest();api['run'](['qpdf','--check',pdf])
+   if name=='aligninput/values':assert b'/Subtype /Image' not in data, 'supplemental text must remain native'
+   if name==doc['id']:assert b'/Subtype /Image' not in data and api['pdf_words'](pdf)==ref['words'] and api['page_count'](pdf)==1
+  assert len(set(hashes.values()))==1,hashes;result[name]=dict(hashes=hashes,qpdf=True,source_sha256=hashlib.sha256((root/(name+'.html')).read_bytes()).hexdigest());print(name,'four-host identity PASS',flush=True)
+ api['nome_pdf'](a.before,doc,w/'frozen.pdf');old=dict(words=api['pdf_words'](w/'frozen.pdf'),pages=api['page_count'](w/'frozen.pdf'),rasters=api['raster'](w/'frozen.pdf',w/'old',manifest['raster']),regions=api['regions'](w/'frozen.pdf',w/'old',doc))
+ comparison=api['compare'](old,ref,manifest['raster'],0);failures,scores=api['compare_regions'](old['regions'],ref['regions'],doc);comparison['region_failures']=failures;comparison['regions']=scores;assert comparison['failures'] or failures,comparison;assert all(score['mae']>region['max_mae'] or score['ink_diff']>region['max_ink_diff'] for score,region in zip(scores,doc['regions'])),comparison;result['frozen_control']=comparison
+ a.output.write_text(json.dumps(result,indent=2)+'\n');print('alignment proof PASS')

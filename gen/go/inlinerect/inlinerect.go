@@ -123,8 +123,8 @@ func IrBuild(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, m
 				for line < lines.LnLineCount(out) {
 					para.PaVisualGlyphs(buf, cps, out, line, levels, glevels, vis)
 					var avail int32 = port.CellsAt(bavail, line)
-					var lx int32 = (x0 + port.CellsAt(bstart, line)) + para.PaLineOffset(cps, out, line, align, rtl, avail, indent)
-					var stretch int32 = para.PaLineStretch(cps, out, line, align, avail, indent)
+					var lx int32 = (x0 + port.CellsAt(bstart, line)) + para.PaLineOffset(cps, buf, out, line, align, rtl, avail, indent)
+					var stretch int32 = para.PaLineStretch(cps, buf, out, line, align, avail, indent)
 					var count int32 = para.PaInlinePiecesV(cps, buf, out, mapped, b, line, lx, stretch, vis, pieces)
 					var top int32 = para.PaLineTopOf(out, owner, metrics, paragraph, lbs, line)
 					var base int32 = IrBaseline(boxes, nodes, up, out, owner, metrics, paragraph, line, b, lbs)

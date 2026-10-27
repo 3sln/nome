@@ -45,7 +45,7 @@
             [nome.overflowpaint :refer [ov-axis ov-flags]]
             [nome.cmap :refer [glyph-for]]
             [nome.usedtext :refer [us-text-overflow ut-writing-mode ut-at ut-word ut-blank ut-white-space
-                                   ut-text-transform ut-text-align ut-rtl
+                                   ut-text-transform ut-line-alignment ut-text-justify ut-rtl
                                    ut-unicode-bidi ut-hyphens ut-english
                                    us-color us-text-decoration-color
                                    us-text-decoration-line
@@ -84,7 +84,7 @@
                                pa-line-box-height pa-line-boxes
                                pa-owner-of pa-chain-len
                                pa-unicode-faced pa-visual-glyphs
-                               pa-line-offset pa-line-stretch pa-run-of-v
+                               pa-align-main pa-line-offset pa-line-stretch pa-run-of-v
                                pa-run-pieces-v pa-metric-at pa-ub-normal
                                pa-ub-plaintext pa-ub-bidi-override
                                pa-ub-isolate-override]]
@@ -94,14 +94,14 @@
             [nome.script :refer [sc-tag-dflt sc-ot-tag sc-latin sc-common]]
             [nome.wordcache :refer [wc-shape-run wc-shape-append-x
                                     wc-cut-space]]
-            [nome.shape :refer [sh-pos-digest-start
+            [nome.shape :refer [sh-hidden-at sh-layout-flags sh-set-layout-flags sh-pos-digest-start
                                 sh-default-features sh-shape-logical
                                 sh-append sh-face-unit sh-buffer-len
                                 sh-cluster-at]]
             [nome.inlineflow :refer [ib-index ib-expand]]
             [nome.leaderlayout :refer [ly-layout-bands]]
             [nome.markerlayout :refer [ml-position]]
-            [nome.lines :refer [ln-index ln-refine ln-css-mode ln-render-lines ln-visible-line-end ln-visible-end-x ln-paint-width-x ln-width-x ln-hy-manual ln-hy-auto ln-hyphens
+            [nome.lines :refer [ln-word-separator ln-index ln-refine ln-css-mode ln-render-lines ln-visible-line-end ln-visible-end-x ln-paint-width-x ln-width-x ln-hy-manual ln-hy-auto ln-hyphens
                                 ln-spot-top ln-spot-inline ln-line-end
                                 ln-line-width ln-line-start ln-visible-end
                                 ln-line-count]]
@@ -141,6 +141,53 @@
 (declarefn tp-text-pass-inc)
 
 ;; ---------------------------------------------------------- inline-blocks
+
+;; Text3 6.4.1: inline overrides own their units, while an opportunity
+;; between units belongs to their nearest common ancestor. Post-shape flags
+;; are distinct from shaping masks, font IDs, advances and break safety.
+(defn ^I32 tp-justify-ancestor [^Cells nodes ^I32 left ^I32 right]
+ (let [^:mut ^I32 a left]
+  (while (>= a 0)
+   (do (let [^:mut ^I32 b right]
+        (while (>= b 0)
+         (do (if (== a b) (return a)) (set b (node-at nodes b (nf-parent))))))
+       (set a (node-at nodes a (nf-parent)))))
+  (return left)))
+(defn ^I32 tp-justify-boundaries [^Cells boxes ^Cells nodes ^Blob t ^Cells rows
+                                 ^Cells cps ^Cells owner ^I32 el ^:mut ^Cells buf]
+ (let [^I32 base (ut-text-justify t rows el) ^:mut ^I32 active 0 ^:mut ^I32 c 0 ^:mut ^I32 last-box -1]
+  (while (< c (cells-len owner))
+   (do (let [^I32 box (cells-at owner c)]
+        (if (!= box last-box)
+         (do (set last-box box)
+             (let [^I32 e (pa-owner-el boxes nodes box)]
+              (if (>= e 0) (if (!= (ut-text-justify t rows e) base) (set active 1)))))))
+       (set c (+ c 1))))
+  (if (== active 0) (return 0))
+  (let [^I32 n (sh-buffer-len buf) ^:mut ^I32 i 0]
+   (while (< i n)
+    (let [^I32 cluster (sh-cluster-at buf i) ^:mut ^I32 flags 32 ^:mut ^I32 j (+ i 1)]
+     (if (and (>= cluster 0) (< cluster (cells-len owner)))
+      (do (let [^I32 e (pa-owner-el boxes nodes (cells-at owner cluster)) ^:mut ^I32 own-method base]
+           (if (>= e 0) (set own-method (ut-text-justify t rows e)))
+           (if (== (ln-word-separator (cells-at cps cluster)) 1)
+            (do (if (== own-method 2) (set flags (+ flags 4)))
+                (if (== own-method 0) (set flags (+ flags 16))))))
+          (while (< j n)
+           (if (or (== (sh-hidden-at buf j) 1) (== (sh-cluster-at buf j) cluster))
+            (set j (+ j 1))
+            (do (let [^I32 next (sh-cluster-at buf j) ^:mut ^I32 edge next]
+                 (if (> cluster edge) (set edge cluster))
+                 (if (and (> edge 0) (< edge (cells-len owner)))
+                  (let [^I32 a (pa-owner-el boxes nodes (cells-at owner (- edge 1)))
+                        ^I32 b (pa-owner-el boxes nodes (cells-at owner edge))
+                        ^I32 common (tp-justify-ancestor nodes a b) ^:mut ^I32 mode base]
+                   (if (>= common 0) (set mode (ut-text-justify t rows common)))
+                   (if (== mode 3) (set flags (+ flags 2)))
+                   (if (== mode 0) (set flags (+ flags 8))))))
+                (set j n))))))
+     (sh-set-layout-flags buf i flags) (set i (+ i 1)))))
+  (return 1)))
 
 (defn ^:pub ^I32 tp-inline-block-metrics [^Cells boxes ^Cells kids
                                           ^Blob t ^Cells rows ^Cells wmd
@@ -972,7 +1019,7 @@
   (comment "hidden text box files no row (D889). A hyphenated line draws its")
   (comment "hyphen in the paragraph's face where the line ends (D894).")
   (let [^I32 size (ul-font-size sizes el root)
-        ^I32 align (ut-text-align t rows el)
+        ^I32 align (ut-line-alignment t rows nodes el)
         ^I32 rtl (ut-rtl t rows el)
         ^I32 x0 (bm-at model b (bm-edges-inline-start))
         ^I32 y0 (bm-at model b (bm-edges-block-start))
@@ -1048,7 +1095,7 @@
               (if (== (ut-word t rows el (us-text-overflow) (kwt-text-overflow)) 1)
                 (let [^I32 font (glyph-for (blobs-at faces pface) 8230)
                       ^I32 mark-width (lu-scale (advance (blobs-at faces pface) font) size (units-per-em (blobs-at faces pface)))
-                      ^I32 line-origin (+ x0 (pa-line-offset cps out 0 align rtl (cells-at bavail 0) indent))]
+                      ^I32 line-origin (+ x0 (pa-line-offset cps buf out 0 align rtl (cells-at bavail 0) indent))]
                   (if (== (el-plan cps buf visall line-origin x0 (+ x0 (cells-at bavail 0)) rtl mark-width ellipsis-plan) 1)
                     (do (set ellipsis-glyph font)
                         (set ellipsis-x (cells-at ellipsis-plan (- (cells-len ellipsis-plan) 1)))))))))))
@@ -1102,14 +1149,14 @@
                               (let [^I32 band-s (cells-at bstart i)
                                     ^I32 band-a (cells-at bavail i)
                                     ^I32 lx (+ (+ x0 band-s)
-                                               (pa-line-offset cps out i align
+                                               (pa-line-offset cps buf out i align
                                                                rtl band-a
                                                                indent))
                                     ^I32 top (cells-at ltop i)
                                     ^I32 bl (tp-line-baseline lbase lbat lbw lbv i tb)
                                     ^I32 ly (+ (+ (+ y0 top) bl)
                                                (cells-at cum i))
-                                    ^I32 stretch (pa-line-stretch cps out i
+                                    ^I32 stretch (pa-line-stretch cps buf out i
                                                                   align band-a
                                                                   indent)
                                     ^I32 vfrom (cells-at vstart i)
@@ -1293,7 +1340,7 @@
               ^I32 nboxes (cells-len owidths)
               ^Cells letters (new-cells)
               ^Cells words (new-cells)
-              ^:mut ^I32 ob 0 ^:mut ^I32 letter-active 0]
+              ^:mut ^I32 ob 0 ^:mut ^I32 letter-active 0 ^:mut ^I32 character-justify 0]
           (comment "AND `letter-spacing` AND `word-spacing` (D891), each")
           (comment "character's own inline's, added to the advances.")
           (let [^:mut ^I32 i 0
@@ -1307,6 +1354,7 @@
                         (if (< oe 0)
                           (set oe el))
                         (set last box)
+                        (if (== (ut-text-justify t rows oe) 3) (set character-justify 1))
                         (set ls (ul-length lens oe (ul-letter-spacing)))
                         (if (!= ls 0) (set letter-active 1))
                         (set ws (ul-length lens oe (ul-word-spacing))))))
@@ -1318,8 +1366,12 @@
                         (do (cells-push letters ls) (cells-push words ws)))
                       (do (cells-push letters ls) (cells-push words ws))))
                   (set i (+ i 1)))))
-          (if (or (== feature-mode 1) (== letter-active 1))
-            (cs-shape boxes nodes attrs text t rows faces memo cps owner levels scripts chface csizes letters el
+          (if (or (== character-justify 1) (== (ut-text-justify t rows el) 3))
+            (let [^I32 alignment (ut-line-alignment t rows nodes el)]
+              (if (or (== (pa-align-main alignment) 3) (== (rem (quot alignment 4) 8) 4))
+                (set character-justify 1) (set character-justify 0))))
+          (if (or (== character-justify 1) (or (== feature-mode 1) (== letter-active 1)))
+            (cs-shape boxes nodes attrs text t rows faces memo cps owner levels scripts chface csizes letters el character-justify
                       buf precision pd wc)
             (tp-para-shape-precise faces memo cps levels scripts chface csizes psize buf pd wc precision))
           (comment "EACH ATOMIC INLINE AS WIDE AS ITS MARGIN BOX (D927); AN")
@@ -1370,6 +1422,7 @@
             (ml-position boxes bparents owner b (ut-rtl t rows el) cps levels buf precision)
             (if (== (ly-layout-bands boxes nodes cps owner levels letters buf avail indent flts lh) 1)
               (cells-drop precision 0))
+            (tp-justify-boundaries boxes nodes t rows cps owner el buf)
             (ln-index cps buf lx 0)
             (if (== (bit-and gathered 3) 2) (ib-index boxes t rows model cps owner buf lx))
             (if (or (!= (bit-and gathered 4) 0) (== (cb-optional rows) 1))
@@ -1522,7 +1575,7 @@
           (set i (+ i 1))))
     (pa-trim-spacing cps buf letters out)
     (tp-para-anchors facts model cps buf out owner indent)
-    (let [^I32 align (ut-text-align t rows el)
+    (let [^I32 align (ut-line-alignment t rows nodes el)
           ^I32 x0 (bm-at model b (bm-edges-inline-start))
           ^I32 y0 (bm-at model b (bm-edges-block-start))]
       (pa-place-atomics-v cps buf out owner lmetrics boxes model b x0 y0 align
@@ -1561,7 +1614,7 @@
     (if (or (> traced 0) (and (> (cells-len rects) 0) (== (cells-at rects 0) (ir-image-marker))))
       (let [^I32 irx (bm-at model b (bm-edges-inline-start))
             ^I32 iry (bm-at model b (bm-edges-block-start))
-            ^I32 ir-align (ut-text-align t rows el)
+            ^I32 ir-align (ut-line-alignment t rows nodes el)
             ^I32 ir-rtl (ut-rtl t rows el)]
         (ir-build boxes nodes t rows model up cps owner buf out levels lmetrics lbs bstart bavail cum
                    b ir-align ir-rtl indent irx iry rects)))

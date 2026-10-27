@@ -5,6 +5,94 @@ namespace nome;
 
 
 public static class Textpass {
+    internal static int TpJustifyAncestor(nome.Port.Cells nodes, int left, int right) {
+        int a = left;
+        while (a >= 0) {
+            int b = right;
+            while (b >= 0) {
+                if (a == b) {
+                    return a;
+                }
+                b = Dom.NodeAt(nodes, b, Dom.NfParent());
+            }
+            a = Dom.NodeAt(nodes, a, Dom.NfParent());
+        }
+        return left;
+    }
+    internal static int TpJustifyBoundaries(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells cps, nome.Port.Cells owner, int el, nome.Port.Cells buf) {
+        int @base = Usedtext.UtTextJustify(t, rows, el);
+        int active = 0;
+        int c = 0;
+        int lastBox = -1;
+        while (c < nome.Port.CellsLen(owner)) {
+            int box = nome.Port.CellsAt(owner, c);
+            if (box != lastBox) {
+                lastBox = box;
+                int e = Para.PaOwnerEl(boxes, nodes, box);
+                if (e >= 0) {
+                    if (Usedtext.UtTextJustify(t, rows, e) != @base) {
+                        active = 1;
+                    }
+                }
+            }
+            c += 1;
+        }
+        if (active == 0) {
+            return 0;
+        }
+        int n = Shape.ShBufferLen(buf);
+        int i = 0;
+        while (i < n) {
+            int cluster = Shape.ShClusterAt(buf, i);
+            int flags = 32;
+            int j = i + 1;
+            if ((cluster >= 0) && (cluster < nome.Port.CellsLen(owner))) {
+                int e = Para.PaOwnerEl(boxes, nodes, nome.Port.CellsAt(owner, cluster));
+                int ownMethod = @base;
+                if (e >= 0) {
+                    ownMethod = Usedtext.UtTextJustify(t, rows, e);
+                }
+                if (Lines.LnWordSeparator(nome.Port.CellsAt(cps, cluster)) == 1) {
+                    if (ownMethod == 2) {
+                        flags += 4;
+                    }
+                    if (ownMethod == 0) {
+                        flags += 16;
+                    }
+                }
+                while (j < n) {
+                    if ((Shape.ShHiddenAt(buf, j) == 1) || (Shape.ShClusterAt(buf, j) == cluster)) {
+                        j += 1;
+                    } else {
+                        int next = Shape.ShClusterAt(buf, j);
+                        int edge = next;
+                        if (cluster > edge) {
+                            edge = cluster;
+                        }
+                        if ((edge > 0) && (edge < nome.Port.CellsLen(owner))) {
+                            int a = Para.PaOwnerEl(boxes, nodes, nome.Port.CellsAt(owner, edge - 1));
+                            int b = Para.PaOwnerEl(boxes, nodes, nome.Port.CellsAt(owner, edge));
+                            int common = TpJustifyAncestor(nodes, a, b);
+                            int mode = @base;
+                            if (common >= 0) {
+                                mode = Usedtext.UtTextJustify(t, rows, common);
+                            }
+                            if (mode == 3) {
+                                flags += 2;
+                            }
+                            if (mode == 0) {
+                                flags += 8;
+                            }
+                        }
+                        j = n;
+                    }
+                }
+            }
+            Shape.ShSetLayoutFlags(buf, i, flags);
+            i += 1;
+        }
+        return 1;
+    }
     public static int TpInlineBlockMetrics(nome.Port.Cells boxes, nome.Port.Cells kids, byte[] t, nome.Port.Cells rows, nome.Port.Cells wmd, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells lns, nome.Port.Cells heights, nome.Port.Cells intr, nome.Port.Cells lmetrics, nome.Port.Cells lastBase, int b) {
         // An inline-block, laid out once everything inside it has its
         // lines (D944): its margin box is its line height, and its ascent
@@ -902,7 +990,7 @@ public static class Textpass {
         // hidden text box files no row (D889). A hyphenated line draws its
         // hyphen in the paragraph's face where the line ends (D894).
         int size = Usedlen.UlFontSize(sizes, el, root);
-        int align = Usedtext.UtTextAlign(t, rows, el);
+        int align = Usedtext.UtLineAlignment(t, rows, nodes, el);
         int rtl = Usedtext.UtRtl(t, rows, el);
         int x0 = Blocklayout.BmAt(model, b, Blocklayout.BmEdgesInlineStart());
         int y0 = Blocklayout.BmAt(model, b, Blocklayout.BmEdgesBlockStart());
@@ -988,7 +1076,7 @@ public static class Textpass {
                 if (Usedtext.UtWord(t, rows, el, Usedtext.UsTextOverflow(), Kwtable.KwtTextOverflow()) == 1) {
                     int font = Cmap.GlyphFor((faces)[pface], 8230);
                     int markWidth = Lu.LuScale(Metrics.Advance((faces)[pface], font), size, Metrics.UnitsPerEm((faces)[pface]));
-                    int lineOrigin = x0 + Para.PaLineOffset(cps, @out, 0, align, rtl, nome.Port.CellsAt(bavail, 0), indent);
+                    int lineOrigin = x0 + Para.PaLineOffset(cps, buf, @out, 0, align, rtl, nome.Port.CellsAt(bavail, 0), indent);
                     if (Ellipsis.ElPlan(cps, buf, visall, lineOrigin, x0, x0 + nome.Port.CellsAt(bavail, 0), rtl, markWidth, ellipsisPlan) == 1) {
                         ellipsisGlyph = font;
                         ellipsisX = nome.Port.CellsAt(ellipsisPlan, nome.Port.CellsLen(ellipsisPlan) - 1);
@@ -1054,11 +1142,11 @@ public static class Textpass {
                         } else {
                             int bandS = nome.Port.CellsAt(bstart, i);
                             int bandA = nome.Port.CellsAt(bavail, i);
-                            int lx = (x0 + bandS) + Para.PaLineOffset(cps, @out, i, align, rtl, bandA, indent);
+                            int lx = (x0 + bandS) + Para.PaLineOffset(cps, buf, @out, i, align, rtl, bandA, indent);
                             int top = nome.Port.CellsAt(ltop, i);
                             int bl = TpLineBaseline(lbase, lbat, lbw, lbv, i, tb);
                             int ly = ((y0 + top) + bl) + nome.Port.CellsAt(cum, i);
-                            int stretch = Para.PaLineStretch(cps, @out, i, align, bandA, indent);
+                            int stretch = Para.PaLineStretch(cps, buf, @out, i, align, bandA, indent);
                             int vfrom = nome.Port.CellsAt(vstart, i);
                             int vto = nome.Port.CellsAt(vstart, i + 1);
                             int nn = 0;
@@ -1254,6 +1342,7 @@ public static class Textpass {
         nome.Port.Cells words = nome.Port.NewCells();
         int ob = 0;
         int letterActive = 0;
+        int characterJustify = 0;
         // AND `letter-spacing` AND `word-spacing` (D891), each
         // character's own inline's, added to the advances.
         int i = 0;
@@ -1268,6 +1357,9 @@ public static class Textpass {
                     oe = el;
                 }
                 last = box;
+                if (Usedtext.UtTextJustify(t, rows, oe) == 3) {
+                    characterJustify = 1;
+                }
                 ls = Usedlen.UlLength(lens, oe, Usedlen.UlLetterSpacing());
                 if (ls != 0) {
                     letterActive = 1;
@@ -1290,8 +1382,16 @@ public static class Textpass {
             }
             i += 1;
         }
-        if ((featureMode == 1) || (letterActive == 1)) {
-            Cssshape.CsShape(boxes, nodes, attrs, text, t, rows, faces, memo, cps, owner, levels, scripts, chface, csizes, letters, el, buf, precision, pd, wc);
+        if ((characterJustify == 1) || (Usedtext.UtTextJustify(t, rows, el) == 3)) {
+            int alignment = Usedtext.UtLineAlignment(t, rows, nodes, el);
+            if ((Para.PaAlignMain(alignment) == 3) || (((alignment / 4) % 8) == 4)) {
+                characterJustify = 1;
+            } else {
+                characterJustify = 0;
+            }
+        }
+        if ((characterJustify == 1) || ((featureMode == 1) || (letterActive == 1))) {
+            Cssshape.CsShape(boxes, nodes, attrs, text, t, rows, faces, memo, cps, owner, levels, scripts, chface, csizes, letters, el, characterJustify, buf, precision, pd, wc);
         } else {
             TpParaShapePrecise(faces, memo, cps, levels, scripts, chface, csizes, psize, buf, pd, wc, precision);
         }
@@ -1352,6 +1452,7 @@ public static class Textpass {
         if (Leaderlayout.LyLayoutBands(boxes, nodes, cps, owner, levels, letters, buf, avail, indent, flts, lh) == 1) {
             nome.Port.CellsDrop(precision, 0);
         }
+        TpJustifyBoundaries(boxes, nodes, t, rows, cps, owner, el, buf);
         Lines.LnIndex(cps, buf, lx, 0);
         if ((gathered & 3) == 2) {
             Inlineflow.IbIndex(boxes, t, rows, model, cps, owner, buf, lx);
@@ -1503,7 +1604,7 @@ public static class Textpass {
         }
         Para.PaTrimSpacing(cps, buf, letters, @out);
         TpParaAnchors(facts, model, cps, buf, @out, owner, indent);
-        int align = Usedtext.UtTextAlign(t, rows, el);
+        int align = Usedtext.UtLineAlignment(t, rows, nodes, el);
         int x0 = Blocklayout.BmAt(model, b, Blocklayout.BmEdgesInlineStart());
         int y0 = Blocklayout.BmAt(model, b, Blocklayout.BmEdgesBlockStart());
         Para.PaPlaceAtomicsV(cps, buf, @out, owner, lmetrics, boxes, model, b, x0, y0, align, prtl, avail, indent, bstart, bavail, cum, levels, nome.Port.NewCells(), nome.Port.NewCells(), lbs, nome.Port.NewCells(), atomics);
@@ -1540,7 +1641,7 @@ public static class Textpass {
         if ((traced > 0) || ((nome.Port.CellsLen(rects) > 0) && (nome.Port.CellsAt(rects, 0) == Inlinerect.IrImageMarker()))) {
             int irx = Blocklayout.BmAt(model, b, Blocklayout.BmEdgesInlineStart());
             int iry = Blocklayout.BmAt(model, b, Blocklayout.BmEdgesBlockStart());
-            int irAlign = Usedtext.UtTextAlign(t, rows, el);
+            int irAlign = Usedtext.UtLineAlignment(t, rows, nodes, el);
             int irRtl = Usedtext.UtRtl(t, rows, el);
             Inlinerect.IrBuild(boxes, nodes, t, rows, model, up, cps, owner, buf, @out, levels, lmetrics, lbs, bstart, bavail, cum, b, irAlign, irRtl, indent, irx, iry, rects);
         }

@@ -1,0 +1,48 @@
+{
+  "baseline": "eeb25884",
+  "prior_documents": 62,
+  "contracts_sha256": "5d1ac08bf4e7672d4e502a442068c3a148f89c4a2ba305a7c7406f37badc2043",
+  "prior_chrome_records_sha256": "ade4f929ca91d3c6cb6aabc528e8242499a4626afab83d6258018668293c71d5",
+  "prior_measured_rows_sha256": "82192db93f62ef009c98f01e578d1bc4629fde9676ab605828e42ce99bb0f10a",
+  "all_prior_contracts_and_records_and_measured_rows_identical": true,
+  "new_primary": {
+    "id": "type-alignment-register",
+    "oracle_gap": null,
+    "nome_pages": 1,
+    "chrome_pages": 1,
+    "limits": {
+      "dpi": 96,
+      "tile": 4,
+      "max_mae": 0.012,
+      "max_ink_diff": 0.15,
+      "max_size_delta_px": 1
+    },
+    "failures": [],
+    "per_page": [
+      {
+        "mae": 0.0030880821078431374,
+        "ink_diff": 0.05683234191311212
+      }
+    ],
+    "text_diff": 0.0,
+    "text_edits": [],
+    "regions": [
+      {
+        "mae": 0.0045503812636165574,
+        "ink_diff": 0.05345216772167807
+      },
+      {
+        "mae": 0.0034427196804647786,
+        "ink_diff": 0.027734610673345886
+      },
+      {
+        "mae": 0.0038721178286129265,
+        "ink_diff": 0.12764994403844887
+      },
+      {
+        "mae": 0.0052451805638080145,
+        "ink_diff": 0.040305210874841665
+      }
+    ]
+  }
+}

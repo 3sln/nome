@@ -208,6 +208,7 @@ pub(crate) fn cs_configs(boxes: &mut crate::port::Cells, nodes: &mut crate::port
                 q += 1;
             }
             ff_copy(record, key);
+            crate::port::cells_push(key, ut_text_justify(t, rows, oe));
             crate::port::cells_drop(low, 0);
             crate::port::cells_push(low, -1171001);
             ff_low(t, ut_from(t, rows, oe, 141), ut_to(t, rows, oe, 141), low);
@@ -239,10 +240,17 @@ pub(crate) fn cs_configs(boxes: &mut crate::port::Cells, nodes: &mut crate::port
     }
     return 0;
 }
-pub(crate) fn cs_segment_want(want: &mut crate::port::Cells, capmode: i32, flags: i32, t: &[u8], rows: &mut crate::port::Cells, el: i32, mut out: &mut crate::port::Cells) -> i32 {
+pub(crate) fn cs_segment_want(want: &mut crate::port::Cells, capmode: i32, flags: i32, t: &[u8], rows: &mut crate::port::Cells, el: i32, character_justify: i32, mut out: &mut crate::port::Cells) -> i32 {
     ff_copy(want, out);
     if capmode == 3 {
         ff_set(out, 1936548720, flags / 2);
+        ff_low(t, ut_from(t, rows, el, 141), ut_to(t, rows, el, 141), out);
+    }
+    if character_justify == 1 {
+        ff_set(out, 1818847073, 0);
+        ff_set(out, 1668049255, 0);
+        ff_set(out, 1684826471, 0);
+        ff_set(out, 1751935335, 0);
         ff_low(t, ut_from(t, rows, el, 141), ut_to(t, rows, el, 141), out);
     }
     return 0;
@@ -302,7 +310,7 @@ pub(crate) fn cs_emit(font: &[u8], face: i32, sub: &mut crate::port::Cells, sour
     }
     return 0;
 }
-pub(crate) fn cs_run(font: &[u8], face: i32, script: i32, rtl: i32, size: i32, den: i32, t: &[u8], rows: &mut crate::port::Cells, el: i32, caps: i32, position: i32, lang: i32, cps: &mut crate::port::Cells, levels: &mut crate::port::Cells, start: i32, end: i32, wanted: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, mut precision: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, mut wc: &mut crate::port::Cells) -> i32 {
+pub(crate) fn cs_run(font: &[u8], face: i32, script: i32, rtl: i32, size: i32, den: i32, t: &[u8], rows: &mut crate::port::Cells, el: i32, caps: i32, position: i32, lang: i32, cps: &mut crate::port::Cells, levels: &mut crate::port::Cells, start: i32, end: i32, wanted: &mut crate::port::Cells, character_justify: i32, mut buf: &mut crate::port::Cells, mut precision: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, mut wc: &mut crate::port::Cells) -> i32 {
     let want: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let segment_want: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let raw: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -316,6 +324,10 @@ pub(crate) fn cs_run(font: &[u8], face: i32, script: i32, rtl: i32, size: i32, d
     let mut i: i32 = start;
     let mut pos_synth: i32 = 0;
     let mut pos_tag: i32 = 0;
+    let mut character_spacing: i32 = character_justify;
+    if pa_cursive_script(script) == 1 {
+        character_spacing = 0;
+    }
     ff_copy(wanted, want);
     let capmode: i32 = cs_caps(font, script, caps, want);
     ff_low(t, ut_from(t, rows, el, 141), ut_to(t, rows, el, 141), want);
@@ -378,7 +390,7 @@ pub(crate) fn cs_run(font: &[u8], face: i32, script: i32, rtl: i32, size: i32, d
         i = 0;
         while i < crate::port::cells_len(sub) {
             let finish: i32 = cs_end(flags, i);
-            cs_segment_want(want, capmode, crate::port::cells_at(flags, i), t, rows, el, segment_want);
+            cs_segment_want(want, capmode, crate::port::cells_at(flags, i), t, rows, el, character_spacing, segment_want);
             cs_piece(sub, flags, i, finish, feature_probe);
             if cs_pos_covered(font, face, feature_probe, script, rtl, segment_want, pos_tag, pd) == 0 {
                 pos_synth = 1;
@@ -390,7 +402,7 @@ pub(crate) fn cs_run(font: &[u8], face: i32, script: i32, rtl: i32, size: i32, d
     while i < crate::port::cells_len(sub) {
         let finish: i32 = cs_end(flags, i);
         let mut code: i32 = crate::port::cells_at(flags, i) % 2;
-        cs_segment_want(want, capmode, crate::port::cells_at(flags, i), t, rows, el, segment_want);
+        cs_segment_want(want, capmode, crate::port::cells_at(flags, i), t, rows, el, character_spacing, segment_want);
         if pos_synth == 1 {
             code += 2;
             ff_set(segment_want, 1937072755, 0);
@@ -401,7 +413,7 @@ pub(crate) fn cs_run(font: &[u8], face: i32, script: i32, rtl: i32, size: i32, d
     }
     return 0;
 }
-pub fn cs_shape(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, faces: &[&[u8]], memo: &mut crate::port::Cells, cps: &mut crate::port::Cells, owner: &mut crate::port::Cells, levels: &mut crate::port::Cells, scripts: &mut crate::port::Cells, chface: &mut crate::port::Cells, sizes: &mut crate::port::Cells, letters: &mut crate::port::Cells, el: i32, mut buf: &mut crate::port::Cells, mut precision: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, mut wc: &mut crate::port::Cells) -> i32 {
+pub fn cs_shape(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, faces: &[&[u8]], memo: &mut crate::port::Cells, cps: &mut crate::port::Cells, owner: &mut crate::port::Cells, levels: &mut crate::port::Cells, scripts: &mut crate::port::Cells, chface: &mut crate::port::Cells, sizes: &mut crate::port::Cells, letters: &mut crate::port::Cells, el: i32, character_justify: i32, mut buf: &mut crate::port::Cells, mut precision: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, mut wc: &mut crate::port::Cells) -> i32 {
     let ids: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let configs: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let want: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -417,6 +429,7 @@ pub fn cs_shape(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, 
         let mut end: i32 = start + 1;
         let mut rtl: i32 = 0;
         let mut q: i32 = id + 6;
+        let mut local_character: i32 = 0;
         while (end < n) && ((crate::port::cells_at(chface, end) == face) && (crate::port::cells_at(ids, end) == id)) {
             end += 1;
         }
@@ -430,7 +443,12 @@ pub fn cs_shape(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, 
             crate::port::cells_push(want, crate::port::cells_at(configs, q));
             q += 1;
         }
-        cs_run((faces)[(face) as usize], face, script, rtl, crate::port::cells_at(sizes, start), tf_upem(memo, face), t, rows, crate::port::cells_at(configs, id + 1), crate::port::cells_at(configs, id + 2), crate::port::cells_at(configs, id + 3), crate::port::cells_at(configs, id + 4), cps, levels, start, end, want, buf, precision, pd, wc);
+        if character_justify == 1 {
+            if ut_text_justify(t, rows, crate::port::cells_at(configs, id + 1)) == 3 {
+                local_character = 1;
+            }
+        }
+        cs_run((faces)[(face) as usize], face, script, rtl, crate::port::cells_at(sizes, start), tf_upem(memo, face), t, rows, crate::port::cells_at(configs, id + 1), crate::port::cells_at(configs, id + 2), crate::port::cells_at(configs, id + 3), crate::port::cells_at(configs, id + 4), cps, levels, start, end, want, local_character, buf, precision, pd, wc);
         start = end;
     }
     return 0;

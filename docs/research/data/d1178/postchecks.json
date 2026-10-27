@@ -1,0 +1,173 @@
+{
+  "implementation_sha256": "7895ee7b2ef064cdd1920382469813d0fa022627a21f2c2917afc8f115a4038c",
+  "drivers": "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/d610edb35fc5e7398c73765cb8d5835bd30815d2",
+  "commands": [
+    {
+      "name": "performance",
+      "args": [
+        "python3",
+        "kin/scripts/overflow-performance",
+        "--before",
+        "/private/tmp/nome-d1178-before",
+        "--after",
+        "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/d610edb35fc5e7398c73765cb8d5835bd30815d2",
+        "--pairs",
+        "21",
+        "--output",
+        "/Users/raystubbs/Projects/@3sln/nome/docs/research/data/d1178/smalldocs-cpu.json"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 229.1268210420385,
+      "log": "final-performance.txt.gz"
+    },
+    {
+      "name": "fontfeatures-proof",
+      "args": [
+        "bb",
+        "fontfeatures-proof",
+        "--drivers",
+        "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/d610edb35fc5e7398c73765cb8d5835bd30815d2",
+        "--output",
+        "/Users/raystubbs/Projects/@3sln/nome/docs/research/data/d1178/fontfeatures-proof.json"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 2.256927707931027,
+      "log": "final-fontfeatures-proof.txt.gz"
+    },
+    {
+      "name": "pdf-proof",
+      "args": [
+        "python3",
+        "kin/scripts/alignment-proof",
+        "--drivers",
+        "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/d610edb35fc5e7398c73765cb8d5835bd30815d2",
+        "--before",
+        "/private/tmp/nome-d1178-before",
+        "--output",
+        "/Users/raystubbs/Projects/@3sln/nome/docs/research/data/d1178/pdf-proof.json"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 3.0986734170001,
+      "log": "final-pdf-proof.txt.gz"
+    },
+    {
+      "name": "inventory-0",
+      "args": [
+        "python3",
+        "kin/scripts/overflow-inventory",
+        "--before",
+        "/private/tmp/nome-d1178-before",
+        "--after",
+        "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/d610edb35fc5e7398c73765cb8d5835bd30815d2",
+        "--baseline",
+        "eeb25884",
+        "--cohort",
+        "0",
+        "--reuse-from",
+        "docs/research/data/d1177",
+        "--output",
+        "/Users/raystubbs/Projects/@3sln/nome/docs/research/data/d1178/inventory-0.json"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 270.1802019579336,
+      "log": "final-inventory-0.txt.gz"
+    },
+    {
+      "name": "inventory-1",
+      "args": [
+        "python3",
+        "kin/scripts/overflow-inventory",
+        "--before",
+        "/private/tmp/nome-d1178-before",
+        "--after",
+        "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/d610edb35fc5e7398c73765cb8d5835bd30815d2",
+        "--baseline",
+        "eeb25884",
+        "--cohort",
+        "1",
+        "--reuse-from",
+        "docs/research/data/d1177",
+        "--output",
+        "/Users/raystubbs/Projects/@3sln/nome/docs/research/data/d1178/inventory-1.json"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 421.9653316249605,
+      "log": "final-inventory-1.txt.gz"
+    },
+    {
+      "name": "inventory-2",
+      "args": [
+        "python3",
+        "kin/scripts/overflow-inventory",
+        "--before",
+        "/private/tmp/nome-d1178-before",
+        "--after",
+        "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/d610edb35fc5e7398c73765cb8d5835bd30815d2",
+        "--baseline",
+        "eeb25884",
+        "--cohort",
+        "2",
+        "--reuse-from",
+        "docs/research/data/d1177",
+        "--output",
+        "/Users/raystubbs/Projects/@3sln/nome/docs/research/data/d1178/inventory-2.json"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 208.28113083308563,
+      "log": "final-inventory-2.txt.gz"
+    },
+    {
+      "name": "inventory-3",
+      "args": [
+        "python3",
+        "kin/scripts/overflow-inventory",
+        "--before",
+        "/private/tmp/nome-d1178-before",
+        "--after",
+        "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/d610edb35fc5e7398c73765cb8d5835bd30815d2",
+        "--baseline",
+        "eeb25884",
+        "--cohort",
+        "3",
+        "--reuse-from",
+        "docs/research/data/d1177",
+        "--output",
+        "/Users/raystubbs/Projects/@3sln/nome/docs/research/data/d1178/inventory-3.json"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 252.88430083310232,
+      "log": "final-inventory-3.txt.gz"
+    },
+    {
+      "name": "bench-doc",
+      "args": [
+        "bb",
+        "bench-doc",
+        "3",
+        "3"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 4.932212040992454,
+      "log": "final-bench-doc.txt.gz"
+    },
+    {
+      "name": "smalldocs-standard",
+      "args": [
+        "bench/path10x/smalldocs.sh",
+        "10"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 50.42068833298981,
+      "log": "final-smalldocs-standard.txt.gz"
+    }
+  ]
+}

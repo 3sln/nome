@@ -695,6 +695,11 @@ def main(dir):
     # THE NAMED SPECIFICATION WINS FOR A DRAFT PROPERTY, over whatever the
     # merge picked by file name -- see `draft_grammars`.
     wprops.update(draft_grammars(dir, drafts))
+    # CSS Text3 6.4 requires the legacy distribute alias in prose, while the
+    # formal property grammar lists only its canonical inter-character name.
+    # https://www.w3.org/TR/css-text-3/#text-justify-property
+    if "distribute" not in (wprops.get("text-justify") or props["text-justify"]["syntax"]):
+        wnews.setdefault("text-justify", []).append("distribute")
     e = Emitter(props, syn, wprops, wvals, wnews)
     order = property_order(props, drafts)
     prop_entry = []

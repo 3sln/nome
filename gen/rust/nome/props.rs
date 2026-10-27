@@ -1670,3 +1670,9 @@ pub fn prop_outline_offset() -> i32 {
 pub fn prop_aspect_ratio() -> i32 {
     return 19;
 }
+pub fn prop_text_align_last() -> i32 {
+    return 433;
+}
+pub fn prop_text_justify() -> i32 {
+    return 453;
+}

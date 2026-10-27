@@ -1,0 +1,8 @@
+{
+  "implementation_sha256": "7895ee7b2ef064cdd1920382469813d0fa022627a21f2c2917afc8f115a4038c",
+  "inputs": 790,
+  "four_host_comparisons": 3160,
+  "all_byte_identical": true,
+  "intended_prior_pdf_changes": [],
+  "manual_reference_sha256": "8811d3845263bbc501fc571b00f96293c8a8ab19ebe004610b576b61a238b1c8"
+}

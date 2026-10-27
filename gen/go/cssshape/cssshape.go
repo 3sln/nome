@@ -219,6 +219,7 @@ func csConfigs(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *po
 				q += 1
 			}
 			fontfeatures.FfCopy(record, key)
+			port.CellsPush(key, usedtext.UtTextJustify(t, rows, oe))
 			port.CellsDrop(low, 0)
 			port.CellsPush(low, -1171001)
 			fontfeatures.FfLow(t, usedtext.UtFrom(t, rows, oe, 141), usedtext.UtTo(t, rows, oe, 141), low)
@@ -251,10 +252,17 @@ func csConfigs(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *po
 	return 0
 }
 
-func csSegmentWant(want *port.Cells, capmode int32, flags int32, t []byte, rows *port.Cells, el int32, out *port.Cells) int32 {
+func csSegmentWant(want *port.Cells, capmode int32, flags int32, t []byte, rows *port.Cells, el int32, characterJustify int32, out *port.Cells) int32 {
 	fontfeatures.FfCopy(want, out)
 	if capmode == 3 {
 		fontfeatures.FfSet(out, 1936548720, flags/2)
+		fontfeatures.FfLow(t, usedtext.UtFrom(t, rows, el, 141), usedtext.UtTo(t, rows, el, 141), out)
+	}
+	if characterJustify == 1 {
+		fontfeatures.FfSet(out, 1818847073, 0)
+		fontfeatures.FfSet(out, 1668049255, 0)
+		fontfeatures.FfSet(out, 1684826471, 0)
+		fontfeatures.FfSet(out, 1751935335, 0)
 		fontfeatures.FfLow(t, usedtext.UtFrom(t, rows, el, 141), usedtext.UtTo(t, rows, el, 141), out)
 	}
 	return 0
@@ -318,7 +326,7 @@ func csEmit(font []byte, face int32, sub *port.Cells, sourceIndex *port.Cells, f
 	return 0
 }
 
-func csRun(font []byte, face int32, script int32, rtl int32, size int32, den int32, t []byte, rows *port.Cells, el int32, caps int32, position int32, lang int32, cps *port.Cells, levels *port.Cells, start int32, end int32, wanted *port.Cells, buf *port.Cells, precision *port.Cells, pd *port.Cells, wc *port.Cells) int32 {
+func csRun(font []byte, face int32, script int32, rtl int32, size int32, den int32, t []byte, rows *port.Cells, el int32, caps int32, position int32, lang int32, cps *port.Cells, levels *port.Cells, start int32, end int32, wanted *port.Cells, characterJustify int32, buf *port.Cells, precision *port.Cells, pd *port.Cells, wc *port.Cells) int32 {
 	var want *port.Cells = port.NewCells()
 	var segmentWant *port.Cells = port.NewCells()
 	var raw *port.Cells = port.NewCells()
@@ -332,6 +340,10 @@ func csRun(font []byte, face int32, script int32, rtl int32, size int32, den int
 	var i int32 = start
 	var posSynth int32 = 0
 	var posTag int32 = 0
+	var characterSpacing int32 = characterJustify
+	if para.PaCursiveScript(script) == 1 {
+		characterSpacing = 0
+	}
 	fontfeatures.FfCopy(wanted, want)
 	var capmode int32 = csCaps(font, script, caps, want)
 	fontfeatures.FfLow(t, usedtext.UtFrom(t, rows, el, 141), usedtext.UtTo(t, rows, el, 141), want)
@@ -394,7 +406,7 @@ func csRun(font []byte, face int32, script int32, rtl int32, size int32, den int
 		i = 0
 		for i < port.CellsLen(sub) {
 			var finish int32 = csEnd(flags, i)
-			csSegmentWant(want, capmode, port.CellsAt(flags, i), t, rows, el, segmentWant)
+			csSegmentWant(want, capmode, port.CellsAt(flags, i), t, rows, el, characterSpacing, segmentWant)
 			csPiece(sub, flags, i, finish, featureProbe)
 			if csPosCovered(font, face, featureProbe, script, rtl, segmentWant, posTag, pd) == 0 {
 				posSynth = 1
@@ -406,7 +418,7 @@ func csRun(font []byte, face int32, script int32, rtl int32, size int32, den int
 	for i < port.CellsLen(sub) {
 		var finish int32 = csEnd(flags, i)
 		var code int32 = port.CellsAt(flags, i) % 2
-		csSegmentWant(want, capmode, port.CellsAt(flags, i), t, rows, el, segmentWant)
+		csSegmentWant(want, capmode, port.CellsAt(flags, i), t, rows, el, characterSpacing, segmentWant)
 		if posSynth == 1 {
 			code += 2
 			fontfeatures.FfSet(segmentWant, 1937072755, 0)
@@ -418,7 +430,7 @@ func csRun(font []byte, face int32, script int32, rtl int32, size int32, den int
 	return 0
 }
 
-func CsShape(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, faces [][]byte, memo *port.Cells, cps *port.Cells, owner *port.Cells, levels *port.Cells, scripts *port.Cells, chface *port.Cells, sizes *port.Cells, letters *port.Cells, el int32, buf *port.Cells, precision *port.Cells, pd *port.Cells, wc *port.Cells) int32 {
+func CsShape(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, faces [][]byte, memo *port.Cells, cps *port.Cells, owner *port.Cells, levels *port.Cells, scripts *port.Cells, chface *port.Cells, sizes *port.Cells, letters *port.Cells, el int32, characterJustify int32, buf *port.Cells, precision *port.Cells, pd *port.Cells, wc *port.Cells) int32 {
 	var ids *port.Cells = port.NewCells()
 	var configs *port.Cells = port.NewCells()
 	var want *port.Cells = port.NewCells()
@@ -434,6 +446,7 @@ func CsShape(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port
 		var end int32 = start + 1
 		var rtl int32 = 0
 		var q int32 = id + 6
+		var localCharacter int32 = 0
 		for (end < n) && ((port.CellsAt(chface, end) == face) && (port.CellsAt(ids, end) == id)) {
 			end += 1
 		}
@@ -447,7 +460,12 @@ func CsShape(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port
 			port.CellsPush(want, port.CellsAt(configs, q))
 			q += 1
 		}
-		csRun((faces)[face], face, script, rtl, port.CellsAt(sizes, start), textfaces.TfUpem(memo, face), t, rows, port.CellsAt(configs, id+1), port.CellsAt(configs, id+2), port.CellsAt(configs, id+3), port.CellsAt(configs, id+4), cps, levels, start, end, want, buf, precision, pd, wc)
+		if characterJustify == 1 {
+			if usedtext.UtTextJustify(t, rows, port.CellsAt(configs, id+1)) == 3 {
+				localCharacter = 1
+			}
+		}
+		csRun((faces)[face], face, script, rtl, port.CellsAt(sizes, start), textfaces.TfUpem(memo, face), t, rows, port.CellsAt(configs, id+1), port.CellsAt(configs, id+2), port.CellsAt(configs, id+3), port.CellsAt(configs, id+4), cps, levels, start, end, want, localCharacter, buf, precision, pd, wc)
 		start = end
 	}
 	return 0

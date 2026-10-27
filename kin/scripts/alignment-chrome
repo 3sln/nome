@@ -1,0 +1,68 @@
+#!/usr/bin/env python3
+"""CSS Text3 alignment observations through the pinned acceptance CDP harness."""
+from pathlib import Path
+import runpy,tempfile,re,json,hashlib,argparse,shutil,math
+api=runpy.run_path(str(Path(__file__).with_name('acceptance')),run_name='alignment_chrome_api')
+p=argparse.ArgumentParser();p.add_argument('--output',type=Path,required=True);p.add_argument('--record-document',action='store_true');p.add_argument('--keep-document',type=Path);p.add_argument('--raw',action='store_true');p.add_argument('--keep-pdf',type=Path);a=p.parse_args();api['disk_check']();root=api['CORPUS'];cases=json.loads((root/'aligninput/cases.json').read_text())
+expression=r'''(()=>{
+ const scratch=document.createElement('p');scratch.style.cssText='text-align-last:center;text-align:right';document.body.appendChild(scratch);
+ const support={textAlignAll:CSS.supports('text-align-all','start'),matchParentLast:CSS.supports('text-align-last','match-parent'),interCharacter:CSS.supports('text-justify','inter-character'),none:CSS.supports('text-justify','none'),distribute:CSS.supports('text-justify','distribute'),lastAfterTextAlign:getComputedStyle(scratch).textAlignLast};scratch.remove();
+ const ranges=e=>{const out=[],walk=document.createTreeWalker(e,NodeFilter.SHOW_TEXT);while(walk.nextNode()){const n=walk.currentNode;for(let i=0;i<n.length;){const cp=n.data.codePointAt(i),sz=cp>65535?2:1,r=document.createRange();r.setStart(n,i);r.setEnd(n,i+sz);out.push({cp,rects:[...r.getClientRects()].map(q=>({x:q.x,y:q.y,width:q.width,height:q.height}))});i+=sz;}}return out;};
+ const read=e=>{const s=getComputedStyle(e),r=e.getBoundingClientRect(),chars=[],walk=document.createTreeWalker(e,NodeFilter.SHOW_TEXT);
+  while(walk.nextNode()){const node=walk.currentNode;for(let off=0;off<node.length;){const cp=node.data.codePointAt(off),size=cp>65535?2:1,range=document.createRange();range.setStart(node,off);range.setEnd(node,off+size);
+   chars.push({cp,offset:off,rects:[...range.getClientRects()].map(q=>({x:q.x,y:q.y,width:q.width,height:q.height}))});off+=size;}}
+  const clone=e.cloneNode(true);clone.removeAttribute('id');clone.style.textAlign='left';clone.style.textAlignLast='auto';e.parentNode.appendChild(clone);const cr=clone.getBoundingClientRect(),natural=ranges(clone).map(v=>({...v,rects:v.rects.map(q=>({...q,x:q.x-cr.x,y:q.y-cr.y}))}));clone.remove();
+  return {natural,id:e.id,text:e.textContent,element:Object.fromEntries(['text-align','text-align-all','text-align-last','text-justify','direction','font-family','font-size','line-height','font-kerning','font-feature-settings','font-variant-ligatures'].map(k=>[k,s.getPropertyValue(k)])),rect:{x:r.x,y:r.y,width:r.width,height:r.height},chars};};
+ return {support,cases:[...document.querySelectorAll('[id]')].map(read)};
+})()'''
+with tempfile.TemporaryDirectory(prefix='nome-alignment-chrome-') as tmp:
+ w=Path(tmp);server=api['FixtureServer'](['aligninput/values.html']);chrome=api['Chrome'](w,server.origin)
+ try:
+  harness=Path(__file__).with_name('acceptance-chrome.mjs').read_text();start=harness.index('  if (cssMetricsOutput) {');end=harness.index('  const pdf=await',start)
+  custom=harness[:start]+"  if(cssMetricsOutput){const metrics=await call('Runtime.evaluate',{returnByValue:true,expression:"+json.dumps(expression)+"});if(metrics.exceptionDetails)throw new Error('Alignment observation failed');writeFileSync(cssMetricsOutput,JSON.stringify(metrics.result.value,null,2)+'\\n');}\n"+harness[end:]
+  script=w/'observe.mjs';script.write_text(custom);api['run'](['node',script,chrome.endpoint,server.origin+'/aligninput/values.html',w/'values.pdf',w/'math.json',w/'css.json']);observed=json.loads((w/'css.json').read_text());assert len(cases)==len(observed['cases'])
+  result=dict(chrome=chrome.version,harness_sha256=hashlib.sha256(harness.encode()).hexdigest(),observer_sha256=hashlib.sha256(custom.encode()).hexdigest(),source_sha256=hashlib.sha256((root/'aligninput/values.html').read_bytes()).hexdigest(),support=observed['support'],cases=[dict(**c,chrome=o) for c,o in zip(cases,observed['cases'])])
+  api['run'](['pdftoppm','-r','96','-gray','-singlefile',w/'values.pdf',w/'ink'])
+  iw,ih,pixels=api['pgm'](w/'ink.pgm')
+  result['ink_observer']=dict(dpi=96,threshold=160,pdf_sha256=hashlib.sha256((w/'values.pdf').read_bytes()).hexdigest())
+  for row in result['cases']:
+   r=row['chrome']['rect'];x0=max(0,math.floor(r['x']));x1=min(iw,math.ceil(r['x']+r['width']));y0=max(0,math.floor(r['y']));y1=min(ih,math.ceil(r['y']+r['height']))
+   points=[(xx,yy) for yy in range(y0,y1) for xx in range(x0,x1) if pixels[yy*iw+xx]<160]
+   row['chrome']['ink_bounds']=dict(x=min(v[0] for v in points),y=min(v[1] for v in points),width=max(v[0] for v in points)-min(v[0] for v in points)+1,height=max(v[1] for v in points)-min(v[1] for v in points)+1) if points else None
+  a.output.write_text(json.dumps(result,indent=2)+'\n')
+  if a.keep_pdf:shutil.copyfile(w/'values.pdf',a.keep_pdf)
+  if not a.raw:
+   for row in result['cases']:
+    o=row['chrome'];r=o['rect'];glyphs=[v['rects'][0] for v in o['chars'] if v['cp'] not in [10,13,32] and v['rects']];assert glyphs,row
+    if row.get('chrome_native_mode')=='start':
+     ink=o['ink_bounds'];assert ink,row
+     if o['element']['direction']=='rtl':assert abs(ink['x']+ink['width']-r['x']-r['width'])<=3,row
+     else:assert abs(ink['x']-r['x'])<=3,row
+    if row['mode']=='mixed' and row.get('chrome_mode')!='left':
+     actual=o['chars'];natural=o['natural'];assert len(actual)==len(natural)
+     ends=[v['rects'][0]['x']+v['rects'][0]['width'] for v in natural if v['rects']];slack=r['width']-max(ends)
+     for ci,(av,nv) in enumerate(zip(actual,natural)):
+      if av['cp']==32:continue
+      shift=sum(slack/len(row.get('chrome_gaps',row['gaps'])) for gap in row.get('chrome_gaps',row['gaps']) if gap<ci)
+      assert abs(av['rects'][0]['x']-r['x']-nv['rects'][0]['x']-shift)<=.0625,(row,ci,shift)
+    lines={}
+    for g in glyphs:lines.setdefault(g['y'],[]).append(g)
+    bands=[lines[k] for k in sorted(lines)];mode=row.get('chrome_mode',row['mode'])
+    for i,band in enumerate(bands):
+     left=min(x['x'] for x in band);right=max(x['x']+x['width'] for x in band);kind=mode
+     if kind=='last-end':kind='left' if i<len(bands)-1 else 'right'
+     if kind=='left':assert abs(left-r['x'])<=.03125,row
+     elif kind=='right':assert abs(right-r['x']-r['width'])<=.03125,row
+     elif kind=='center':assert abs(left+right-2*r['x']-r['width'])<=.03125,row
+     else:assert abs(left-r['x'])<=.03125 and abs(right-r['x']-r['width'])<=.03125,row
+  manifest=json.loads((root/'manifest.json').read_text());doc=next(x for x in manifest['documents'] if x['id']=='type-alignment-register');chrome.render(doc,w/'document.pdf')
+  if a.keep_document:shutil.copyfile(w/'document.pdf',a.keep_document)
+  reference=dict(pages=api['page_count'](w/'document.pdf'),words=api['pdf_words'](w/'document.pdf'),rasters=api['raster'](w/'document.pdf',w/'raster',manifest['raster']),regions=api['regions'](w/'document.pdf',w/'raster',doc))
+  result['document']=dict(id=doc['id'],source_sha256=hashlib.sha256((root/(doc['id']+'.html')).read_bytes()).hexdigest(),words=reference['words'],pages=reference['pages']);assert reference['pages']==1
+  refs=json.loads(api['REFERENCE'].read_text())
+  if a.record_document:
+   assert doc['id'] not in refs['documents'];refs['documents'][doc['id']]=reference;refs['fingerprints']=api['fingerprint']();api['REFERENCE'].write_text(json.dumps(refs,sort_keys=True,separators=(',',':'))+'\n')
+  elif not a.raw:assert refs['documents'][doc['id']]==reference
+  a.output.write_text(json.dumps(result,indent=2)+'\n')
+  print('alignment Chrome observations PASS',len(cases),json.dumps(result['support']))
+ finally:chrome.close();server.close()

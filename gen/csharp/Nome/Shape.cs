@@ -1075,10 +1075,19 @@ public static class Shape {
     public static int ShHiddenAt(nome.Port.Cells buf, int i) {
         // 1 when the character this glyph came from was
         // Default_Ignorable_Code_Point and the shaper must not draw it.
-        return nome.Port.CellsAt(buf, (i * 12) + 2);
+        return nome.Port.CellsAt(buf, (i * 12) + 2) % 2;
     }
     public static int ShSetHidden(nome.Port.Cells buf, int i, int hidden) {
-        nome.Port.CellsSet(buf, (i * 12) + 2, hidden);
+        int extra = (nome.Port.CellsAt(buf, (i * 12) + 2) / 2) * 2;
+        nome.Port.CellsSet(buf, (i * 12) + 2, extra + hidden);
+        return 0;
+    }
+    public static int ShLayoutFlags(nome.Port.Cells buf, int i) {
+        return nome.Port.CellsAt(buf, (i * 12) + 2) / 2;
+    }
+    public static int ShSetLayoutFlags(nome.Port.Cells buf, int i, int flags) {
+        int hidden = ShHiddenAt(buf, i);
+        nome.Port.CellsSet(buf, (i * 12) + 2, hidden + (flags * 2));
         return 0;
     }
     public static int ShAdvanceAt(nome.Port.Cells buf, int i) {

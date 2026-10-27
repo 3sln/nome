@@ -151,3 +151,12 @@ original computed values, RGB probes, two-page inline fragments and clip,
 transform, opacity/table contexts. Auto uses Nome's solid print policy; the
 native browser overlap difference is recorded explicitly. See
 [outline evidence](../../docs/research/css-outlines.md).
+
+
+D1177 adds `sizing-ratio-cards`; D1178 adds `type-alignment-register` with
+four fixed 288-dpi regions for centered/end final lines, character distribution
+and disabled justification. Both references are additive original Chrome
+prints. `aligninput/` retains independent value, ligature, cursive and inline
+boundary observations, including explicit browser/spec differences. See
+[aspect ratios](../../docs/research/css-aspect-ratio.md) and
+[text alignment](../../docs/research/css-text-alignment.md).

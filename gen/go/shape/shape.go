@@ -1131,11 +1131,22 @@ func ShClusterAt(buf *port.Cells, i int32) int32 {
 func ShHiddenAt(buf *port.Cells, i int32) int32 {
 	// 1 when the character this glyph came from was
 	// Default_Ignorable_Code_Point and the shaper must not draw it.
-	return port.CellsAt(buf, (i*12)+2)
+	return port.CellsAt(buf, (i*12)+2) % 2
 }
 
 func ShSetHidden(buf *port.Cells, i int32, hidden int32) int32 {
-	port.CellsSet(buf, (i*12)+2, hidden)
+	var extra int32 = (port.CellsAt(buf, (i*12)+2) / 2) * 2
+	port.CellsSet(buf, (i*12)+2, extra+hidden)
+	return 0
+}
+
+func ShLayoutFlags(buf *port.Cells, i int32) int32 {
+	return port.CellsAt(buf, (i*12)+2) / 2
+}
+
+func ShSetLayoutFlags(buf *port.Cells, i int32, flags int32) int32 {
+	var hidden int32 = ShHiddenAt(buf, i)
+	port.CellsSet(buf, (i*12)+2, hidden+(flags*2))
 	return 0
 }
 

@@ -539,7 +539,7 @@ public final class Substitute {
         if (field < 3) {
             return 0;
         }
-        if ((field >= 12) && (field != 21)) {
+        if ((field >= 12) && (field < 21)) {
             return 0;
         }
         int n = nome.Port.bytesLen(v);
@@ -564,7 +564,7 @@ public final class Substitute {
             }
             return 1;
         }
-        if ((field == 3) || (field == 21)) {
+        if ((field == 3) || (field >= 21)) {
             if (n != 4) {
                 return 0;
             }

@@ -12,6 +12,7 @@ import (
 	"nome/display"
 	"nome/dom"
 	"nome/floats"
+	"nome/graphemes"
 	"nome/linebox"
 	"nome/linebreak"
 	"nome/lines"
@@ -660,47 +661,136 @@ func PaWhiteSpaceInline(boxes *port.Cells, nodes *port.Cells, modes *port.Cells,
 	return port.CellsLen(para)
 }
 
-func PaLineStretch(text *port.Cells, out *port.Cells, i int32, align int32, avail int32, indent int32) int32 {
-	// The width line `i` is stretched to, or -1 when it is not: css-
-	// text-3 §7.1's `justify`, for every line but a LAST one, which
-	// §7.3's `text-align-last: auto` draws at the start -- the
-	// paragraph's last line, and the line before a forced break.
+func PaAlignPack(main int32, last int32, justify int32) int32 {
+	return main + ((last * 4) + (justify * 32))
+}
+
+func PaAlignMain(plan int32) int32 {
+	return plan % 4
+}
+
+func PaAlignJustify(plan int32) int32 {
+	return plan / 32
+}
+
+func PaLineAlign(text *port.Cells, out *port.Cells, i int32, plan int32) int32 {
+	var main int32 = PaAlignMain(plan)
+	var lastCode int32 = (plan / 4) % 8
+	if (lastCode == 0) && (main != lines.LnJustify()) {
+		return main
+	}
 	var count int32 = lines.LnLineCount(out)
 	var end int32 = lines.LnLineEnd(out, i)
-	var last int32 = 0
+	var last int32 = lines.LnAlignAuto()
+	var terminal int32 = 0
+	if lastCode > 0 {
+		last = lastCode - 1
+	}
 	if i == (count - 1) {
-		last = 1
+		terminal = 1
 	}
 	if end > 0 {
 		if port.CellsAt(text, end-1) == 10 {
-			last = 1
+			terminal = 1
 		}
 	}
-	if lines.LnAlignOf(align, lines.LnAlignAuto(), align, last) == lines.LnJustify() {
-		// The first line is `indent` shorter (D888).
-		if i == 0 {
-			return avail - indent
-		}
-		return avail
-	}
-	return -1
+	return lines.LnAlignOf(main, last, main, terminal)
 }
 
-func PaLineOffset(text *port.Cells, out *port.Cells, i int32, align int32, rtl int32, avail int32, indent int32) int32 {
+func PaStretchWidth(stretch int32) int32 {
+	if stretch < -1 {
+		return (0 - stretch) - 2
+	}
+	return stretch
+}
+
+func paLineTarget(text *port.Cells, buf *port.Cells, out *port.Cells, i int32, align int32, avail int32, indent int32, actual int32) int32 {
+	if actual != lines.LnJustify() {
+		return -1
+	}
+	var from int32 = lines.LnLineStart(out, i)
+	var to int32 = lines.LnVisibleLineEnd(text, out, i)
+	var words int32 = lines.LnOpportunities(text, from, to)
+	var kind int32 = lines.LnJustifyKind(PaAlignJustify(align), words)
+	var points int32 = lines.LnStretchPoints(text, from, to, kind)
+	var width int32 = avail
+	if kind == 3 {
+		points = PaShapedPoints(text, buf, out, i)
+	}
+	var mixed int32 = paLayoutPoints(text, buf, out, i)
+	if mixed >= 0 {
+		points = mixed
+		if points == 0 {
+			return -1
+		}
+		if i == 0 {
+			width -= indent
+		}
+		if width <= lines.LnLineWidth(out, i) {
+			return -1
+		}
+		return -2 - width
+	}
+	if points == 0 {
+		return -1
+	}
+	if i == 0 {
+		width -= indent
+	}
+	if width < 0 {
+		return -1
+	}
+	if width <= lines.LnLineWidth(out, i) {
+		return -1
+	}
+	if kind == 3 {
+		return -2 - width
+	}
+	return width
+}
+
+func PaLineStretch(text *port.Cells, buf *port.Cells, out *port.Cells, i int32, align int32, avail int32, indent int32) int32 {
+	var actual int32 = PaLineAlign(text, out, i, align)
+	return paLineTarget(text, buf, out, i, align, avail, indent, actual)
+}
+
+func PaLineOffset(text *port.Cells, buf *port.Cells, out *port.Cells, i int32, align int32, rtl int32, avail int32, indent int32) int32 {
 	// How far right of the content box's left edge line `i` starts:
 	// css-text-3 §7's `text-align`, for a paragraph whose `align` is
 	// already logical (`ln-start`, `ln-end`, `ln-center` or
-	// `ln-justify` -- the host resolves `left` and `right` against the
+	// `ln-justify` -- usedtext resolves `left` and `right` against the
 	// direction). `ln-offset` measures from the START edge, which is
 	// the right edge in right-to-left text, so the answer is mirrored.
 	//
 	// UNTIL D866 NOTHING CALLED IT: every line was drawn at the content
 	// box's start, so a centred heading printed flush left.
 	//
-	// A JUSTIFIED LINE STARTS AT THE START, stretched or not: a
-	// stretched line fills the column, and a last one is start-aligned
-	// (§7.3). The stretch is `pa-line-stretch`'s and `pa-run`'s (D867).
-	var a int32 = align
+	// A stretched justified line fills its available content width; a
+	// last line defaults to start. An unexpandable line uses its last
+	// policy, or center when that policy is justify (Text3 6.4.3).
+	var a int32 = PaLineAlign(text, out, i, align)
+	var stretched int32 = paLineTarget(text, buf, out, i, align, avail, indent, a)
+	var room int32 = avail
+	if i == 0 {
+		room -= indent
+	}
+	if (a == lines.LnJustify()) || (((align / 4) % 8) > 0) {
+		if lines.LnLineWidth(out, i) > room {
+			a = lines.LnStart()
+		}
+	}
+	if (a == lines.LnJustify()) && (stretched == -1) {
+		var main int32 = PaAlignMain(align)
+		var lastCode int32 = (align / 4) % 8
+		var last int32 = lines.LnAlignAuto()
+		if lastCode > 0 {
+			last = lastCode - 1
+		}
+		a = lines.LnAlignOf(main, last, main, 1)
+		if a == lines.LnJustify() {
+			a = 2
+		}
+	}
 	if a == lines.LnJustify() {
 		a = lines.LnStart()
 	}
@@ -712,14 +802,14 @@ func PaLineOffset(text *port.Cells, out *port.Cells, i int32, align int32, rtl i
 		lead = indent
 	}
 	var off int32 = lead + lines.LnOffset(a, avail-lead, width)
-	var stretch int32 = PaLineStretch(text, out, i, align, avail, indent)
+	var stretch int32 = stretched
 	var drawn int32 = width
 	// A STRETCHED LINE IS AS WIDE AS IT IS STRETCHED TO, which is
 	// what its mirror is measured by: measured by its own width a
 	// right-to-left justified line began its slack in and ran
 	// past the column's left edge by as much (bidi S3).
-	if stretch >= 0 {
-		drawn = stretch
+	if stretch != -1 {
+		drawn = PaStretchWidth(stretch)
 	}
 	if rtl == 1 {
 		return (avail - drawn) - off
@@ -1747,6 +1837,155 @@ func paWalkLast(buf *port.Cells, from int32, to int32, vis *port.Cells, ordered 
 	return shape.ShSliceLast(buf, from, to)
 }
 
+func paGraphemeBase(text *port.Cells, at int32) int32 {
+	var i int32 = at
+	for i > 0 {
+		if graphemes.GrBreakBetween(text, i-1) == 1 {
+			return i
+		}
+		i -= 1
+	}
+	return i
+}
+
+func PaCursiveScript(tag int32) int32 {
+	if (tag == 1634885986) || (tag == 1937338979) {
+		return 1
+	}
+	if (tag == 1836019303) || (tag == 1852534560) {
+		return 1
+	}
+	if (tag == 1835101796) || (tag == 1835101801) {
+		return 1
+	}
+	if (tag == 1885891696) || (tag == 1633971309) {
+		return 1
+	}
+	if (tag == 1919903847) || (tag == 1936680804) {
+		return 1
+	}
+	if tag == 1869965170 {
+		return 1
+	}
+	if tag == 1885888871 {
+		return 1
+	}
+	return 0
+}
+
+func paCharacterPoint(text *port.Cells, buf *port.Cells, vis *port.Cells, ordered int32, first int32, k int32, last int32, words int32) int32 {
+	if (k + 1) >= (last - first) {
+		return 0
+	}
+	var current int32 = paStep(vis, ordered, first, k)
+	var nextK int32 = k + 1
+	var currentFlags int32 = shape.ShLayoutFlags(buf, current)
+	if shape.ShHiddenAt(buf, current) == 1 {
+		return 0
+	}
+	if currentFlags > 0 {
+		if ((currentFlags & 4) != 0) || ((words > 0) && ((currentFlags & 16) != 0)) {
+			return 1
+		}
+	}
+	for nextK < (last - first) {
+		var candidate int32 = paStep(vis, ordered, first, nextK)
+		if shape.ShHiddenAt(buf, candidate) == 0 {
+			var c int32 = shape.ShClusterAt(buf, current)
+			var n int32 = shape.ShClusterAt(buf, candidate)
+			var edge int32 = c
+			if (c < 0) || (n < 0) {
+				return 0
+			}
+			if c == n {
+				return 0
+			}
+			var flags int32 = currentFlags
+			if n < c {
+				flags = shape.ShLayoutFlags(buf, candidate)
+			}
+			if flags > 0 {
+				if ((flags & 2) == 0) && ((words > 0) || ((flags & 8) == 0)) {
+					return 0
+				}
+			}
+			if n > edge {
+				edge = n
+			}
+			if (edge <= 0) || (edge >= port.CellsLen(text)) {
+				return 0
+			}
+			if graphemes.GrBreakBetween(text, edge-1) == 0 {
+				return 0
+			}
+			var cb int32 = paGraphemeBase(text, c)
+			var nb int32 = paGraphemeBase(text, n)
+			var ccp int32 = port.CellsAt(text, cb)
+			var ncp int32 = port.CellsAt(text, nb)
+			if (ccp < 1536) && (ncp < 1536) {
+				return 1
+			}
+			var cs int32 = script.ScOtTag(script.ScOtScript(ccp))
+			var ns int32 = script.ScOtTag(script.ScOtScript(ncp))
+			if (cs == ns) && (PaCursiveScript(cs) == 1) {
+				return 0
+			}
+			return 1
+		}
+		nextK += 1
+	}
+	return 0
+}
+
+func paStretchCount(text *port.Cells, buf *port.Cells, vis *port.Cells, ordered int32, first int32, last int32, from int32, to int32, stretch int32) int32 {
+	if stretch >= -1 {
+		return lines.LnOpportunities(text, from, to)
+	}
+	var k int32 = 0
+	var n int32 = 0
+	var words int32 = lines.LnOpportunities(text, from, to)
+	for k < (last - first) {
+		n += paCharacterPoint(text, buf, vis, ordered, first, k, last, words)
+		k += 1
+	}
+	return n
+}
+
+func PaShapedPoints(text *port.Cells, buf *port.Cells, out *port.Cells, line int32) int32 {
+	var from int32 = lines.LnLineStart(out, line)
+	var to int32 = lines.LnVisibleLineEnd(text, out, line)
+	var first int32 = paWalkFirst(buf, from, to, out, 0)
+	var last int32 = paWalkLast(buf, from, to, out, 0)
+	if first < 0 {
+		return 0
+	}
+	return paStretchCount(text, buf, out, 0, first, last, from, to, -2)
+}
+
+func paLayoutPoints(text *port.Cells, buf *port.Cells, out *port.Cells, line int32) int32 {
+	var from int32 = lines.LnLineStart(out, line)
+	var to int32 = lines.LnVisibleLineEnd(text, out, line)
+	var first int32 = paWalkFirst(buf, from, to, out, 0)
+	var last int32 = paWalkLast(buf, from, to, out, 0)
+	if first < 0 {
+		return -1
+	}
+	if shape.ShLayoutFlags(buf, first) == 0 {
+		return -1
+	}
+	return paStretchCount(text, buf, out, 0, first, last, from, to, -2)
+}
+
+func paStretchPoint(text *port.Cells, buf *port.Cells, vis *port.Cells, ordered int32, first int32, k int32, last int32, stretch int32, c int32, seen int32, words int32) int32 {
+	if stretch < -1 {
+		return paCharacterPoint(text, buf, vis, ordered, first, k, last, words)
+	}
+	if c == seen {
+		return 0
+	}
+	return lines.LnWordSeparator(port.CellsAt(text, c))
+}
+
 func paRunWalk(text *port.Cells, buf *port.Cells, owner *port.Cells, who int32, lfrom int32, lto int32, lwidth int32, x0 int32, y0 int32, stretch int32, vis *port.Cells, ordered int32, run *port.Cells) int32 {
 	// AND ONLY THE GLYPHS BOX `who` OWNS, where `who` is not negative
 	// (D893): each character's box is `owner`'s cell, so a paragraph's
@@ -1797,7 +2036,8 @@ func paRunWalk(text *port.Cells, buf *port.Cells, owner *port.Cells, who int32, 
 	var which int32 = 0
 	var seen int32 = -1
 	var width int32 = lwidth
-	var opps int32 = lines.LnOpportunities(text, from, to)
+	var words int32 = lines.LnOpportunities(text, from, to)
+	var opps int32 = paStretchCount(text, buf, vis, ordered, first, last, from, to, stretch)
 	for k < (last - first) {
 		i = paStep(vis, ordered, first, k)
 		if shape.ShHiddenAt(buf, i) == 0 {
@@ -1818,12 +2058,10 @@ func paRunWalk(text *port.Cells, buf *port.Cells, owner *port.Cells, who int32, 
 		// a centred line would not be centred.
 		pen = lu.LuAdd(pen, shape.ShAdvanceAt(buf, i))
 		var c int32 = shape.ShClusterAt(buf, i)
-		if stretch >= 0 {
-			if c != seen {
-				if lines.LnWordSeparator(port.CellsAt(text, c)) == 1 {
-					pen = lu.LuAdd(pen, lines.LnExpansion(stretch, width, opps, which))
-					which += 1
-				}
+		if stretch != -1 {
+			if paStretchPoint(text, buf, vis, ordered, first, k, last, stretch, c, seen, words) == 1 {
+				pen = lu.LuAdd(pen, lines.LnExpansion(PaStretchWidth(stretch), width, opps, which))
+				which += 1
 			}
 		}
 		seen = c
@@ -1885,7 +2123,8 @@ func paExtentWalk(text *port.Cells, buf *port.Cells, owner *port.Cells, who int3
 	var which int32 = 0
 	var seen int32 = -1
 	var width int32 = lwidth
-	var opps int32 = lines.LnOpportunities(text, from, to)
+	var words int32 = lines.LnOpportunities(text, from, to)
+	var opps int32 = paStretchCount(text, buf, vis, ordered, first, last, from, to, stretch)
 	for k < (last - first) {
 		i = paStep(vis, ordered, first, k)
 		var mine int32 = 0
@@ -1908,12 +2147,10 @@ func paExtentWalk(text *port.Cells, buf *port.Cells, owner *port.Cells, who int3
 			hi = pen
 		}
 		var c int32 = shape.ShClusterAt(buf, i)
-		if stretch >= 0 {
-			if c != seen {
-				if lines.LnWordSeparator(port.CellsAt(text, c)) == 1 {
-					pen = lu.LuAdd(pen, lines.LnExpansion(stretch, width, opps, which))
-					which += 1
-				}
+		if stretch != -1 {
+			if paStretchPoint(text, buf, vis, ordered, first, k, last, stretch, c, seen, words) == 1 {
+				pen = lu.LuAdd(pen, lines.LnExpansion(PaStretchWidth(stretch), width, opps, which))
+				which += 1
 			}
 		}
 		seen = c
@@ -1981,7 +2218,8 @@ func paPiecesWalk(text *port.Cells, buf *port.Cells, owner *port.Cells, who int3
 	var which int32 = 0
 	var seen int32 = -1
 	var width int32 = lwidth
-	var opps int32 = lines.LnOpportunities(text, from, to)
+	var words int32 = lines.LnOpportunities(text, from, to)
+	var opps int32 = paStretchCount(text, buf, vis, ordered, first, last, from, to, stretch)
 	for k < (last - first) {
 		i = paStep(vis, ordered, first, k)
 		var mine int32 = 0
@@ -2009,12 +2247,10 @@ func paPiecesWalk(text *port.Cells, buf *port.Cells, owner *port.Cells, who int3
 			hi = pen
 		}
 		var c int32 = shape.ShClusterAt(buf, i)
-		if stretch >= 0 {
-			if c != seen {
-				if lines.LnWordSeparator(port.CellsAt(text, c)) == 1 {
-					pen = lu.LuAdd(pen, lines.LnExpansion(stretch, width, opps, which))
-					which += 1
-				}
+		if stretch != -1 {
+			if paStretchPoint(text, buf, vis, ordered, first, k, last, stretch, c, seen, words) == 1 {
+				pen = lu.LuAdd(pen, lines.LnExpansion(PaStretchWidth(stretch), width, opps, which))
+				which += 1
 			}
 		}
 		seen = c
@@ -2763,8 +2999,8 @@ func PaPlaceAtomics(text *port.Cells, buf *port.Cells, out *port.Cells, owner *p
 	var got int32 = 0
 	for i < count {
 		var lavail int32 = port.CellsAt(bandAvail, i)
-		var lx int32 = (x0 + port.CellsAt(bandStart, i)) + PaLineOffset(text, out, i, align, rtl, lavail, indent)
-		var stretch int32 = PaLineStretch(text, out, i, align, lavail, indent)
+		var lx int32 = (x0 + port.CellsAt(bandStart, i)) + PaLineOffset(text, buf, out, i, align, rtl, lavail, indent)
+		var stretch int32 = PaLineStretch(text, buf, out, i, align, lavail, indent)
 		// `band-start` STANDS IN FOR THE VISUAL ORDER, which a
 		// logical walk never reads -- see `pa-run-of`.
 		got += paPlaceLine(text, buf, out, owner, metrics, boxes, model, box, y0, i, lx, stretch, cum, bandStart, 0, lbs, ext, atomics)
@@ -2783,8 +3019,8 @@ func PaPlaceAtomicsV(text *port.Cells, buf *port.Cells, out *port.Cells, owner *
 	var got int32 = 0
 	for i < count {
 		var lavail int32 = port.CellsAt(bandAvail, i)
-		var lx int32 = (x0 + port.CellsAt(bandStart, i)) + PaLineOffset(text, out, i, align, rtl, lavail, indent)
-		var stretch int32 = PaLineStretch(text, out, i, align, lavail, indent)
+		var lx int32 = (x0 + port.CellsAt(bandStart, i)) + PaLineOffset(text, buf, out, i, align, rtl, lavail, indent)
+		var stretch int32 = PaLineStretch(text, buf, out, i, align, lavail, indent)
 		PaVisualGlyphs(buf, text, out, i, levels, glevels, vis)
 		got += paPlaceLine(text, buf, out, owner, metrics, boxes, model, box, y0, i, lx, stretch, cum, vis, 1, lbs, ext, atomics)
 		i += 1

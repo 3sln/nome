@@ -2466,6 +2466,65 @@
       "identity": true,
       "page_footer": false,
       "nome_pages": 1
+    },
+    {
+      "id": "type-alignment-register",
+      "title": "Alignment register",
+      "category": "report",
+      "features": [
+        "text-align-last",
+        "text-justify",
+        "native character distribution"
+      ],
+      "required_text": [
+        "Alignment register",
+        "Type remains selectable."
+      ],
+      "identity": true,
+      "page_footer": false,
+      "nome_pages": 1,
+      "regions": [
+        {
+          "page": 1,
+          "x": 150,
+          "y": 144,
+          "width": 350,
+          "height": 32,
+          "dpi": 288,
+          "max_mae": 0.025,
+          "max_ink_diff": 0.2
+        },
+        {
+          "page": 1,
+          "x": 350,
+          "y": 248,
+          "width": 242,
+          "height": 32,
+          "dpi": 288,
+          "max_mae": 0.025,
+          "max_ink_diff": 0.2
+        },
+        {
+          "page": 1,
+          "x": 200,
+          "y": 352,
+          "width": 200,
+          "height": 32,
+          "dpi": 288,
+          "max_mae": 0.025,
+          "max_ink_diff": 0.2
+        },
+        {
+          "page": 1,
+          "x": 52,
+          "y": 456,
+          "width": 220,
+          "height": 32,
+          "dpi": 288,
+          "max_mae": 0.025,
+          "max_ink_diff": 0.2
+        }
+      ]
     }
   ],
   "oracle_gaps": {

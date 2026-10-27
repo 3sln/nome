@@ -4,9 +4,9 @@
   (:require [nome.lang :refer [I32 Blob Blobs Cells new-cells blobs-at]]
             [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop]]
             [nome.fontfeatures :refer [ff-style ff-word ff-copy ff-set ff-low ff-supported ff-style-active ff-face-active ff-canonical]]
-            [nome.usedtext :refer [ut-from ut-to ut-primary-lang]]
+            [nome.usedtext :refer [ut-text-justify ut-from ut-to ut-primary-lang]]
             [nome.kwtable :refer [kwt-special-casing]]
-            [nome.para :refer [pa-owner-el pa-level-run-end pa-script-run-end]]
+            [nome.para :refer [pa-cursive-script pa-owner-el pa-level-run-end pa-script-run-end]]
             [nome.shape :refer [sh-synthesis-size sh-tag-dflt-lang sh-buffer-len sh-cluster-at sh-glyph-at sh-mask-at sh-shape-logical-x]]
             [nome.wordcache :refer [wc-shape-append-x wc-cut-space]]
             [nome.textfaces :refer [tf-upem]]
@@ -123,6 +123,7 @@
               ;; equality compares the actual source-index and synthesis inputs below.
               (while (< q (cells-len want)) (do (cells-push record (cells-at want q)) (set q (+ q 1))))
               (ff-copy record key)
+              (cells-push key (ut-text-justify t rows oe))
               (cells-drop low 0) (cells-push low -1171001)
               (ff-low t (ut-from t rows oe 141) (ut-to t rows oe 141) low)
               (ff-canonical low) (set q 0)
@@ -137,10 +138,14 @@
   (return 0))
 
 (defn ^I32 cs-segment-want [^Cells want ^I32 capmode ^I32 flags
-                             ^Blob t ^Cells rows ^I32 el ^:mut ^Cells out]
+                             ^Blob t ^Cells rows ^I32 el ^I32 character-justify ^:mut ^Cells out]
   (ff-copy want out)
   (if (== capmode 3)
     (do (ff-set out 1936548720 (quot flags 2))
+        (ff-low t (ut-from t rows el 141) (ut-to t rows el 141) out)))
+  (if (== character-justify 1)
+    (do (ff-set out 1818847073 0) (ff-set out 1668049255 0)
+        (ff-set out 1684826471 0) (ff-set out 1751935335 0)
         (ff-low t (ut-from t rows el 141) (ut-to t rows el 141) out)))
   (return 0))
 
@@ -183,13 +188,14 @@
 
 (defn ^I32 cs-run [^Blob font ^I32 face ^I32 script ^I32 rtl ^I32 size ^I32 den
                      ^Blob t ^Cells rows ^I32 el ^I32 caps ^I32 position ^I32 lang
-                     ^Cells cps ^Cells levels ^I32 start ^I32 end ^Cells wanted
+                     ^Cells cps ^Cells levels ^I32 start ^I32 end ^Cells wanted ^I32 character-justify
                      ^:mut ^Cells buf ^:mut ^Cells precision ^:mut ^Cells pd ^:mut ^Cells wc]
   (let [^Cells want (new-cells) ^Cells segment-want (new-cells)
         ^Cells raw (new-cells) ^Cells rawmap (new-cells) ^Cells modes (new-cells)
         ^Cells sourceflags (new-cells) ^Cells flags (new-cells)
         ^Cells sub (new-cells) ^Cells source-index (new-cells) ^Cells feature-probe (new-cells)
-        ^:mut ^I32 i start ^:mut ^I32 pos-synth 0 ^:mut ^I32 pos-tag 0]
+        ^:mut ^I32 i start ^:mut ^I32 pos-synth 0 ^:mut ^I32 pos-tag 0 ^:mut ^I32 character-spacing character-justify]
+    (if (== (pa-cursive-script script) 1) (set character-spacing 0))
     (ff-copy wanted want)
     (let [^I32 capmode (cs-caps font script caps want)]
       (ff-low t (ut-from t rows el 141) (ut-to t rows el 141) want)
@@ -221,14 +227,14 @@
         (do (set i 0)
             (while (< i (cells-len sub))
               (let [^I32 finish (cs-end flags i)]
-                (cs-segment-want want capmode (cells-at flags i) t rows el segment-want)
+                (cs-segment-want want capmode (cells-at flags i) t rows el character-spacing segment-want)
                 (cs-piece sub flags i finish feature-probe)
                 (if (== (cs-pos-covered font face feature-probe script rtl segment-want pos-tag pd) 0) (set pos-synth 1))
                 (set i finish)))))
       (set i 0)
       (while (< i (cells-len sub))
         (let [^I32 finish (cs-end flags i) ^:mut ^I32 code (rem (cells-at flags i) 2)]
-          (cs-segment-want want capmode (cells-at flags i) t rows el segment-want)
+          (cs-segment-want want capmode (cells-at flags i) t rows el character-spacing segment-want)
           (if (== pos-synth 1)
             (do (set code (+ code 2)) (ff-set segment-want 1937072755 0) (ff-set segment-want 1937076339 0)))
           (cs-emit font face sub source-index i finish script rtl segment-want size den code position buf precision pd wc)
@@ -238,7 +244,7 @@
 (defn ^:pub ^I32 cs-shape [^Cells boxes ^Cells nodes ^Cells attrs ^Cells text
                              ^Blob t ^Cells rows ^Blobs faces ^Cells memo
                              ^Cells cps ^Cells owner ^Cells levels ^Cells scripts
-                             ^Cells chface ^Cells sizes ^Cells letters ^I32 el
+                             ^Cells chface ^Cells sizes ^Cells letters ^I32 el ^I32 character-justify
                              ^:mut ^Cells buf ^:mut ^Cells precision ^:mut ^Cells pd ^:mut ^Cells wc]
   (let [^Cells ids (new-cells) ^Cells configs (new-cells) ^Cells want (new-cells)
         ^I32 n (cells-len cps) ^:mut ^I32 start 0]
@@ -247,16 +253,18 @@
     (while (< start n)
       (let [^I32 face (cells-at chface start) ^I32 id (cells-at ids start)
             ^I32 script (cs-script-at scripts start) ^:mut ^I32 end (+ start 1)
-            ^:mut ^I32 rtl 0 ^:mut ^I32 q (+ id 6)]
+            ^:mut ^I32 rtl 0 ^:mut ^I32 q (+ id 6) ^:mut ^I32 local-character 0]
         (while (and (< end n) (and (== (cells-at chface end) face) (== (cells-at ids end) id))) (set end (+ end 1)))
         (set end (pa-level-run-end levels start end)) (set end (pa-script-run-end scripts start end))
         (if (> (cells-len levels) 0) (set rtl (rem (cells-at levels start) 2)))
         (cells-drop want 0)
         (while (< q (+ (+ id 2) (cells-at configs id)))
           (do (cells-push want (cells-at configs q)) (set q (+ q 1))))
+        (if (== character-justify 1)
+          (if (== (ut-text-justify t rows (cells-at configs (+ id 1))) 3) (set local-character 1)))
         (cs-run (blobs-at faces face) face script rtl (cells-at sizes start) (tf-upem memo face)
                 t rows (cells-at configs (+ id 1)) (cells-at configs (+ id 2))
                 (cells-at configs (+ id 3)) (cells-at configs (+ id 4))
-                cps levels start end want buf precision pd wc)
+                cps levels start end want local-character buf precision pd wc)
         (set start end))))
   (return 0))

@@ -8,6 +8,7 @@ package main
 // first two things it found were that they did not.
 
 import (
+ "sort"
 	"encoding/json"
 	"bytes"
 	"compress/zlib"
@@ -11965,12 +11966,47 @@ func main() {
       }
     }
 
+	// D1178: CSS Text3 6.3/6.4. Expected line positions come from the
+	// independently tested start/end/center geometry and slack/N arithmetic.
+	// The same authored cases are observed through acceptance's Chrome CDP.
+	{
+		var rawCases []struct {Name string `json:"name"`;CSS string `json:"css"`;Mode string `json:"mode"`;Text string `json:"text"`;Markup string `json:"markup"`;ParentCSS string `json:"parent_css"`;ID string `json:"id"`;Font string `json:"font"`;Gaps []int `json:"gaps"`}
+		bytes,err:=os.ReadFile(filepath.Dir(os.Args[1])+"/acceptance/aligninput/cases.json");if err!=nil{panic(err)};if err=json.Unmarshal(bytes,&rawCases);err!=nil{panic(err)}
+		alignmentFonts:=map[string][]byte{"LiberationSansBold.ttf":realFont};for _,name:=range []string{"FeatureControls.ttf","NotoSansArabicSubset.ttf"}{data,readErr:=os.ReadFile(filepath.Join(os.Args[1],"..","fonts",name));if readErr!=nil{panic(readErr)};alignmentFonts[name]=data}
+        alignmentEscape:=strings.NewReplacer("&","&amp;",`"`,"&quot;","<","&lt;",">","&gt;")
+        latestIDs:=[]int32{}
+        alignGlyphs:=func(font,css,content,parent string)[][]int32{
+            if font==""{font="LiberationSansBold.ttf"};latestIDs=nil
+			cfg:=nomeapi.NewConfig();cfg.BaseURL="https://example.org/alignment/";cfg.Resolver("https",func(u string)resources.Outcome{return resources.Outcome{Kind:resources.Found,Bytes:alignmentFonts[font]}})
+			e:=nomeapi.New(cfg);doc:=e.Expand(`<html><head><style>@font-face{font-family:Alignment;src:url(`+font+`)}html,body{margin:0;font:16px/20px Alignment;font-kerning:none;color:#000}body{display:contents}p{width:200px;margin:0}</style></head><body><div style="`+alignmentEscape.Replace(parent)+`"><p style="`+alignmentEscape.Replace(css)+`">`+content+`</p></div></body></html>`)
+			doc.Resolve(e);p:=e.Project(doc,nomeapi.Medium{Inline:12800,FirstRoom:64000,NextRoom:64000});t:=port.NewCells();p.DisplayList(e,doc,0,t);rows:=map[int32][]int32{};ys:=[]int32{}
+			for at:=int32(0);at<port.CellsLen(t);at=displaylist.DlNext(t,at){if displaylist.DlOp(t,at)!=displaylist.DlGlyphs()&&displaylist.DlOp(t,at)!=29{continue};for k:=int32(0);k<displaylist.DlGlyphCount(t,at);k++{latestIDs=append(latestIDs,displaylist.DlGlyphId(t,at,k));y:=displaylist.DlGlyphY(t,at,k);if _,ok:=rows[y];!ok{ys=append(ys,y)};rows[y]=append(rows[y],displaylist.DlGlyphX(t,at,k))}}
+			sort.Slice(ys,func(i,j int)bool{return ys[i]<ys[j]});out:=[][]int32{};for _,y:=range ys{xs:=rows[y];sort.Slice(xs,func(i,j int)bool{return xs[i]<xs[j]});out=append(out,xs)};return out
+		}
+		for _,item:=range rawCases{
+			c:=item;content:=c.Text;if c.Markup!=""{content=c.Markup};got:=alignGlyphs(c.Font,c.CSS,content,c.ParentCSS);gotIDs:=append([]int32{},latestIDs...);left:=alignGlyphs(c.Font,c.CSS+`;text-align:left;text-align-last:auto`,content,c.ParentCSS);right:=alignGlyphs(c.Font,c.CSS+`;text-align:right;text-align-last:auto`,content,c.ParentCSS);label:="alignment: "+c.Name
+            if strings.HasPrefix(c.Mode,"ligature-"){
+                wantIDs:=[]int32{71,74};if c.Mode=="ligature-explicit"{wantIDs=[]int32{78}};if c.Mode=="ligature-required"{wantIDs=[]int32{33}}
+                check(label+" glyphs",fmt.Sprint(gotIDs),fmt.Sprint(wantIDs))
+                if c.Mode=="ligature-suppressed"{font:=alignmentFonts[c.Font];upem:=int64(metrics.UnitsPerEm(font));advance:=int32((int64(metrics.Advance(font,cmap.GlyphFor(font,'i')))*16*64+upem/2)/upem);check(label+" positions",fmt.Sprint(got),fmt.Sprint([][]int32{{0,12800-advance}}))}else{check(label+" positions",fmt.Sprint(got),fmt.Sprint(alignGlyphs(c.Font,c.CSS+`;text-align:center;text-align-last:auto`,content,c.ParentCSS)))}
+                continue
+            }
+			if c.Mode=="last-end"{if len(got)<2||len(got)!=len(left)||len(got)!=len(right){check(label,fmt.Sprint(got),"multiple matching lines");continue};check(label+" soft lines",fmt.Sprint(got[:len(got)-1]),fmt.Sprint(left[:len(left)-1]));check(label+" terminal",fmt.Sprint(got[len(got)-1]),fmt.Sprint(right[len(right)-1]));continue}
+			if c.Mode=="left"{check(label,fmt.Sprint(got),fmt.Sprint(left));continue};if c.Mode=="right"{check(label,fmt.Sprint(got),fmt.Sprint(right));continue};if c.Mode=="center"{check(label,fmt.Sprint(got),fmt.Sprint(alignGlyphs(c.Font,c.CSS+`;text-align:center;text-align-last:auto`,content,c.ParentCSS)));continue}
+			if len(got)!=1||len(left)!=1||len(right)!=1||len(got[0])!=len(left[0])||len(right[0])!=len(left[0])||len(left[0])<2{check(label,fmt.Sprint(got),"one line with stable shaped units");continue}
+			n:=len(left[0]);want:=append([]int32{},left[0]...);slack:=right[0][n-1]-left[0][n-1]
+			if c.Mode=="mixed"{den:=int32(len(c.Gaps));for j:=1;j<n;j++{for pos,gap:=range c.Gaps{if gap<j{want[j]+=slack/den;if int32(pos)<slack%den{want[j]++}}}}}else if c.Mode=="word"{for j:=3;j<n;j++{want[j]+=slack}}else if c.Mode=="combining"{want[n-1]+=slack}else{den:=int32(n-1);for j:=1;j<n;j++{extra:=int32(j);if extra>slack%den{extra=slack%den};want[j]+=int32(j)*(slack/den)+extra}}
+			check(label,fmt.Sprint(got[0]),fmt.Sprint(want))
+		}
+	}
+
 	total := pass + fail
 	fmt.Printf("  engine: %d of %d (%.1f%%)\n", pass, total,
 		100*float64(pass)/float64(total))
 	if fail > 0 {
 		os.Exit(1)
 	}
+
 }
 
 // --- small helpers the checks share -----------------------------------------

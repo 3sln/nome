@@ -611,8 +611,16 @@ func UsAspectRatio() int32 {
 	return 154
 }
 
+func UsTextAlignLast() int32 {
+	return 155
+}
+
+func UsTextJustify() int32 {
+	return 156
+}
+
 func UtExtraCount() int32 {
-	return 22
+	return 24
 }
 
 func UtExtraProp(field int32) int32 {
@@ -679,10 +687,22 @@ func UtExtraProp(field int32) int32 {
 	if field == 20 {
 		return props.PropOutlineOffset()
 	}
-	return props.PropAspectRatio()
+	if field == 21 {
+		return props.PropAspectRatio()
+	}
+	if field == 22 {
+		return props.PropTextAlignLast()
+	}
+	return props.PropTextJustify()
 }
 
 func UtExtraField(prop int32) int32 {
+	if prop == props.PropTextAlignLast() {
+		return 22
+	}
+	if prop == props.PropTextJustify() {
+		return 23
+	}
 	if prop == props.PropAspectRatio() {
 		return 21
 	}
@@ -1300,11 +1320,9 @@ func UtRtl(t []byte, rows *port.Cells, el int32) int32 {
 	return 0
 }
 
-func UtTextAlign(t []byte, rows *port.Cells, el int32) int32 {
+func utLogicalAlign(w int32, rtl int32) int32 {
 	// `text-align` as `pa-line-offset`'s logical code, `left` and
 	// `right` resolved against the element's own `direction` (D866).
-	var w int32 = UtWord(t, rows, el, UsTextAlign(), kwtable.KwtTextAlign())
-	var rtl int32 = UtRtl(t, rows, el)
 	if w == 1 {
 		return lines.LnEnd()
 	}
@@ -1325,6 +1343,70 @@ func UtTextAlign(t []byte, rows *port.Cells, el int32) int32 {
 		}
 	}
 	return lines.LnStart()
+}
+
+func UtTextAlign(t []byte, rows *port.Cells, el int32) int32 {
+	var word int32 = UtWord(t, rows, el, UsTextAlign(), kwtable.KwtTextAlign())
+	var rtl int32 = UtRtl(t, rows, el)
+	return utLogicalAlign(word, rtl)
+}
+
+func utAlignWord(t []byte, rows *port.Cells, nodes *port.Cells, el int32, slot int32) int32 {
+	var at int32 = el
+	var word int32 = UtWord(t, rows, el, slot, kwtable.KwtTextAlign())
+	var physical int32 = 0
+	var steps int32 = 0
+	for word == 6 {
+		var writer int32 = UtWriter(rows, at, slot)
+		if writer < 0 {
+			return 0
+		}
+		at = dom.NodeAt(nodes, writer, dom.NfParent())
+		if at < 0 {
+			return 0
+		}
+		if dom.NodeAt(nodes, at, dom.NfKind()) != dom.NkElement() {
+			return 0
+		}
+		word = UtWord(t, rows, at, slot, kwtable.KwtTextAlign())
+		physical = 1
+		steps += 1
+		if steps > port.CellsLen(rows) {
+			return 0
+		}
+	}
+	if (physical == 1) && ((word == 0) || (word == 1)) {
+		var rtl int32 = UtRtl(t, rows, at)
+		if ((word == 0) && (rtl == 0)) || ((word == 1) && (rtl == 1)) {
+			return 2
+		}
+		return 3
+	}
+	return word
+}
+
+func UtTextJustify(t []byte, rows *port.Cells, el int32) int32 {
+	var word int32 = UtWord(t, rows, el, UsTextJustify(), kwtable.KwtTextJustify())
+	if word == 4 {
+		return 3
+	}
+	if word > 0 {
+		return word
+	}
+	return 0
+}
+
+func UtLineAlignment(t []byte, rows *port.Cells, nodes *port.Cells, el int32) int32 {
+	var rtl int32 = UtRtl(t, rows, el)
+	var mainWord int32 = utAlignWord(t, rows, nodes, el, UsTextAlign())
+	var lastWord int32 = utAlignWord(t, rows, nodes, el, UsTextAlignLast())
+	var justify int32 = UtTextJustify(t, rows, el)
+	var main int32 = utLogicalAlign(mainWord, rtl)
+	var last int32 = 0
+	if lastWord >= 0 {
+		last = 1 + utLogicalAlign(lastWord, rtl)
+	}
+	return para.PaAlignPack(main, last, justify)
 }
 
 func UtHyphens(t []byte, rows *port.Cells, el int32) int32 {

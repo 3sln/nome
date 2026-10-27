@@ -9,7 +9,7 @@ fn test_each_table_is_the_one_its_name_says() {
     crate::port::assert_eq(kw_index(&crate::port::text_blob("break-spaces")[..], 0, 12, kwt_white_space_collapse()), 3, "and ends at break-spaces");
     crate::port::assert_eq(kw_index(&crate::port::text_blob("nowrap")[..], 0, 6, kwt_text_wrap_mode()), 1, "text-wrap-mode");
     crate::port::assert_eq(kw_index(&crate::port::text_blob("start")[..], 0, 5, kwt_text_align()), 0, "text-align starts at start");
-    crate::port::assert_eq(kw_index(&crate::port::text_blob("justify")[..], 0, 7, kwt_text_align()), 5, "and ends at justify");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("justify")[..], 0, 7, kwt_text_align()), 5, "justify retains its existing code");
     crate::port::assert_eq(kw_index(&crate::port::text_blob("rtl")[..], 0, 3, kwt_direction()), 1, "direction");
     crate::port::assert_eq(kw_index(&crate::port::text_blob("auto")[..], 0, 4, kwt_hyphens()), 2, "hyphens");
     crate::port::assert_eq(kw_index(&crate::port::text_blob("full-size-kana")[..], 0, 14, kwt_text_transform()), 5, "text-transform ends at full-size-kana");
@@ -72,7 +72,7 @@ fn test_each_table_is_the_one_its_name_says() {
 }
 #[test]
 fn test_the_layout_says_its_own_counts() {
-    crate::port::assert_eq(kw_count(kwt_text_align()), 6, "text-align has six words");
+    crate::port::assert_eq(kw_count(kwt_text_align()), 7, "text-align includes match-parent");
     crate::port::assert_eq(kw_word_len(kwt_direction(), 1), 3, "rtl is three bytes");
     crate::port::assert_eq(kw_word_byte(kwt_direction(), 1, 0), 114, "and starts with r");
 }

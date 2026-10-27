@@ -9,6 +9,7 @@ use crate::nome::cmap::*;
 use crate::nome::display::*;
 use crate::nome::dom::*;
 use crate::nome::floats::*;
+use crate::nome::graphemes::*;
 use crate::nome::linebox::*;
 use crate::nome::linebreak::*;
 use crate::nome::lines::*;
@@ -629,46 +630,129 @@ pub fn pa_white_space_inline(boxes: &mut crate::port::Cells, nodes: &mut crate::
     }
     return crate::port::cells_len(para);
 }
-pub fn pa_line_stretch(text: &mut crate::port::Cells, out: &mut crate::port::Cells, i: i32, align: i32, avail: i32, indent: i32) -> i32 {
-    // The width line `i` is stretched to, or -1 when it is not: css-
-    // text-3 §7.1's `justify`, for every line but a LAST one, which
-    // §7.3's `text-align-last: auto` draws at the start -- the
-    // paragraph's last line, and the line before a forced break.
+pub fn pa_align_pack(main: i32, last: i32, justify: i32) -> i32 {
+    return main + ((last * 4) + (justify * 32));
+}
+pub fn pa_align_main(plan: i32) -> i32 {
+    return plan % 4;
+}
+pub fn pa_align_justify(plan: i32) -> i32 {
+    return plan / 32;
+}
+pub fn pa_line_align(text: &mut crate::port::Cells, out: &mut crate::port::Cells, i: i32, plan: i32) -> i32 {
+    let main: i32 = pa_align_main(plan);
+    let last_code: i32 = (plan / 4) % 8;
+    if (last_code == 0) && (main != ln_justify()) {
+        return main;
+    }
     let count: i32 = ln_line_count(out);
     let end: i32 = ln_line_end(out, i);
-    let mut last: i32 = 0;
+    let mut last: i32 = ln_align_auto();
+    let mut terminal: i32 = 0;
+    if last_code > 0 {
+        last = last_code - 1;
+    }
     if i == (count - 1) {
-        last = 1;
+        terminal = 1;
     }
     if end > 0 {
         if crate::port::cells_at(text, end - 1) == 10 {
-            last = 1;
+            terminal = 1;
         }
     }
-    if ln_align_of(align, ln_align_auto(), align, last) == ln_justify() {
-        // The first line is `indent` shorter (D888).
-        if i == 0 {
-            return avail - indent;
-        }
-        return avail;
-    }
-    return -1;
+    return ln_align_of(main, last, main, terminal);
 }
-pub fn pa_line_offset(text: &mut crate::port::Cells, out: &mut crate::port::Cells, i: i32, align: i32, rtl: i32, avail: i32, indent: i32) -> i32 {
+pub fn pa_stretch_width(stretch: i32) -> i32 {
+    if stretch < -1 {
+        return (0 - stretch) - 2;
+    }
+    return stretch;
+}
+pub(crate) fn pa_line_target(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, out: &mut crate::port::Cells, i: i32, align: i32, avail: i32, indent: i32, actual: i32) -> i32 {
+    if actual != ln_justify() {
+        return -1;
+    }
+    let from: i32 = ln_line_start(out, i);
+    let to: i32 = ln_visible_line_end(text, out, i);
+    let words: i32 = ln_opportunities(text, from, to);
+    let kind: i32 = ln_justify_kind(pa_align_justify(align), words);
+    let mut points: i32 = ln_stretch_points(text, from, to, kind);
+    let mut width: i32 = avail;
+    if kind == 3 {
+        points = pa_shaped_points(text, buf, out, i);
+    }
+    let mixed: i32 = pa_layout_points(text, buf, out, i);
+    if mixed >= 0 {
+        points = mixed;
+        if points == 0 {
+            return -1;
+        }
+        if i == 0 {
+            width -= indent;
+        }
+        if width <= ln_line_width(out, i) {
+            return -1;
+        }
+        return -2 - width;
+    }
+    if points == 0 {
+        return -1;
+    }
+    if i == 0 {
+        width -= indent;
+    }
+    if width < 0 {
+        return -1;
+    }
+    if width <= ln_line_width(out, i) {
+        return -1;
+    }
+    if kind == 3 {
+        return -2 - width;
+    }
+    return width;
+}
+pub fn pa_line_stretch(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, out: &mut crate::port::Cells, i: i32, align: i32, avail: i32, indent: i32) -> i32 {
+    let actual: i32 = pa_line_align(text, out, i, align);
+    return pa_line_target(text, buf, out, i, align, avail, indent, actual);
+}
+pub fn pa_line_offset(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, out: &mut crate::port::Cells, i: i32, align: i32, rtl: i32, avail: i32, indent: i32) -> i32 {
     // How far right of the content box's left edge line `i` starts:
     // css-text-3 §7's `text-align`, for a paragraph whose `align` is
     // already logical (`ln-start`, `ln-end`, `ln-center` or
-    // `ln-justify` -- the host resolves `left` and `right` against the
+    // `ln-justify` -- usedtext resolves `left` and `right` against the
     // direction). `ln-offset` measures from the START edge, which is
     // the right edge in right-to-left text, so the answer is mirrored.
     // 
     // UNTIL D866 NOTHING CALLED IT: every line was drawn at the content
     // box's start, so a centred heading printed flush left.
     // 
-    // A JUSTIFIED LINE STARTS AT THE START, stretched or not: a
-    // stretched line fills the column, and a last one is start-aligned
-    // (§7.3). The stretch is `pa-line-stretch`'s and `pa-run`'s (D867).
-    let mut a: i32 = align;
+    // A stretched justified line fills its available content width; a
+    // last line defaults to start. An unexpandable line uses its last
+    // policy, or center when that policy is justify (Text3 6.4.3).
+    let mut a: i32 = pa_line_align(text, out, i, align);
+    let stretched: i32 = pa_line_target(text, buf, out, i, align, avail, indent, a);
+    let mut room: i32 = avail;
+    if i == 0 {
+        room -= indent;
+    }
+    if (a == ln_justify()) || (((align / 4) % 8) > 0) {
+        if ln_line_width(out, i) > room {
+            a = ln_start();
+        }
+    }
+    if (a == ln_justify()) && (stretched == -1) {
+        let main: i32 = pa_align_main(align);
+        let last_code: i32 = (align / 4) % 8;
+        let mut last: i32 = ln_align_auto();
+        if last_code > 0 {
+            last = last_code - 1;
+        }
+        a = ln_align_of(main, last, main, 1);
+        if a == ln_justify() {
+            a = 2;
+        }
+    }
     if a == ln_justify() {
         a = ln_start();
     }
@@ -680,14 +764,14 @@ pub fn pa_line_offset(text: &mut crate::port::Cells, out: &mut crate::port::Cell
         lead = indent;
     }
     let off: i32 = lead + ln_offset(a, avail - lead, width);
-    let stretch: i32 = pa_line_stretch(text, out, i, align, avail, indent);
+    let stretch: i32 = stretched;
     let mut drawn: i32 = width;
     // A STRETCHED LINE IS AS WIDE AS IT IS STRETCHED TO, which is
     // what its mirror is measured by: measured by its own width a
     // right-to-left justified line began its slack in and ran
     // past the column's left edge by as much (bidi S3).
-    if stretch >= 0 {
-        drawn = stretch;
+    if stretch != -1 {
+        drawn = pa_stretch_width(stretch);
     }
     if rtl == 1 {
         return (avail - drawn) - off;
@@ -1668,6 +1752,148 @@ pub(crate) fn pa_walk_last(buf: &mut crate::port::Cells, from: i32, to: i32, vis
     }
     return sh_slice_last(buf, from, to);
 }
+pub(crate) fn pa_grapheme_base(text: &mut crate::port::Cells, at: i32) -> i32 {
+    let mut i: i32 = at;
+    while i > 0 {
+        if gr_break_between(text, i - 1) == 1 {
+            return i;
+        }
+        i -= 1;
+    }
+    return i;
+}
+pub fn pa_cursive_script(tag: i32) -> i32 {
+    if (tag == 1634885986) || (tag == 1937338979) {
+        return 1;
+    }
+    if (tag == 1836019303) || (tag == 1852534560) {
+        return 1;
+    }
+    if (tag == 1835101796) || (tag == 1835101801) {
+        return 1;
+    }
+    if (tag == 1885891696) || (tag == 1633971309) {
+        return 1;
+    }
+    if (tag == 1919903847) || (tag == 1936680804) {
+        return 1;
+    }
+    if tag == 1869965170 {
+        return 1;
+    }
+    if tag == 1885888871 {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn pa_character_point(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, vis: &mut crate::port::Cells, ordered: i32, first: i32, k: i32, last: i32, words: i32) -> i32 {
+    if (k + 1) >= (last - first) {
+        return 0;
+    }
+    let current: i32 = pa_step(vis, ordered, first, k);
+    let mut next_k: i32 = k + 1;
+    let current_flags: i32 = sh_layout_flags(buf, current);
+    if sh_hidden_at(buf, current) == 1 {
+        return 0;
+    }
+    if current_flags > 0 {
+        if ((current_flags & 4) != 0) || ((words > 0) && ((current_flags & 16) != 0)) {
+            return 1;
+        }
+    }
+    while next_k < (last - first) {
+        let candidate: i32 = pa_step(vis, ordered, first, next_k);
+        if sh_hidden_at(buf, candidate) == 0 {
+            let c: i32 = sh_cluster_at(buf, current);
+            let n: i32 = sh_cluster_at(buf, candidate);
+            let mut edge: i32 = c;
+            if (c < 0) || (n < 0) {
+                return 0;
+            }
+            if c == n {
+                return 0;
+            }
+            let mut flags: i32 = current_flags;
+            if n < c {
+                flags = sh_layout_flags(buf, candidate);
+            }
+            if flags > 0 {
+                if ((flags & 2) == 0) && ((words > 0) || ((flags & 8) == 0)) {
+                    return 0;
+                }
+            }
+            if n > edge {
+                edge = n;
+            }
+            if (edge <= 0) || (edge >= crate::port::cells_len(text)) {
+                return 0;
+            }
+            if gr_break_between(text, edge - 1) == 0 {
+                return 0;
+            }
+            let cb: i32 = pa_grapheme_base(text, c);
+            let nb: i32 = pa_grapheme_base(text, n);
+            let ccp: i32 = crate::port::cells_at(text, cb);
+            let ncp: i32 = crate::port::cells_at(text, nb);
+            if (ccp < 1536) && (ncp < 1536) {
+                return 1;
+            }
+            let cs: i32 = sc_ot_tag(sc_ot_script(ccp));
+            let ns: i32 = sc_ot_tag(sc_ot_script(ncp));
+            if (cs == ns) && (pa_cursive_script(cs) == 1) {
+                return 0;
+            }
+            return 1;
+        }
+        next_k += 1;
+    }
+    return 0;
+}
+pub(crate) fn pa_stretch_count(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, vis: &mut crate::port::Cells, ordered: i32, first: i32, last: i32, from: i32, to: i32, stretch: i32) -> i32 {
+    if stretch >= -1 {
+        return ln_opportunities(text, from, to);
+    }
+    let mut k: i32 = 0;
+    let mut n: i32 = 0;
+    let words: i32 = ln_opportunities(text, from, to);
+    while k < (last - first) {
+        n += pa_character_point(text, buf, vis, ordered, first, k, last, words);
+        k += 1;
+    }
+    return n;
+}
+pub fn pa_shaped_points(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, out: &mut crate::port::Cells, line: i32) -> i32 {
+    let from: i32 = ln_line_start(out, line);
+    let to: i32 = ln_visible_line_end(text, out, line);
+    let first: i32 = pa_walk_first(buf, from, to, out, 0);
+    let last: i32 = pa_walk_last(buf, from, to, out, 0);
+    if first < 0 {
+        return 0;
+    }
+    return pa_stretch_count(text, buf, out, 0, first, last, from, to, -2);
+}
+pub(crate) fn pa_layout_points(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, out: &mut crate::port::Cells, line: i32) -> i32 {
+    let from: i32 = ln_line_start(out, line);
+    let to: i32 = ln_visible_line_end(text, out, line);
+    let first: i32 = pa_walk_first(buf, from, to, out, 0);
+    let last: i32 = pa_walk_last(buf, from, to, out, 0);
+    if first < 0 {
+        return -1;
+    }
+    if sh_layout_flags(buf, first) == 0 {
+        return -1;
+    }
+    return pa_stretch_count(text, buf, out, 0, first, last, from, to, -2);
+}
+pub(crate) fn pa_stretch_point(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, vis: &mut crate::port::Cells, ordered: i32, first: i32, k: i32, last: i32, stretch: i32, c: i32, seen: i32, words: i32) -> i32 {
+    if stretch < -1 {
+        return pa_character_point(text, buf, vis, ordered, first, k, last, words);
+    }
+    if c == seen {
+        return 0;
+    }
+    return ln_word_separator(crate::port::cells_at(text, c));
+}
 pub(crate) fn pa_run_walk(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, owner: &mut crate::port::Cells, who: i32, lfrom: i32, lto: i32, lwidth: i32, x0: i32, y0: i32, stretch: i32, vis: &mut crate::port::Cells, ordered: i32, mut run: &mut crate::port::Cells) -> i32 {
     // AND ONLY THE GLYPHS BOX `who` OWNS, where `who` is not negative
     // (D893): each character's box is `owner`'s cell, so a paragraph's
@@ -1718,7 +1944,8 @@ pub(crate) fn pa_run_walk(text: &mut crate::port::Cells, buf: &mut crate::port::
     let mut which: i32 = 0;
     let mut seen: i32 = -1;
     let width: i32 = lwidth;
-    let opps: i32 = ln_opportunities(text, from, to);
+    let words: i32 = ln_opportunities(text, from, to);
+    let opps: i32 = pa_stretch_count(text, buf, vis, ordered, first, last, from, to, stretch);
     while k < (last - first) {
         i = pa_step(vis, ordered, first, k);
         if sh_hidden_at(buf, i) == 0 {
@@ -1739,12 +1966,10 @@ pub(crate) fn pa_run_walk(text: &mut crate::port::Cells, buf: &mut crate::port::
         // a centred line would not be centred.
         pen = lu_add(pen, sh_advance_at(buf, i));
         let c: i32 = sh_cluster_at(buf, i);
-        if stretch >= 0 {
-            if c != seen {
-                if ln_word_separator(crate::port::cells_at(text, c)) == 1 {
-                    pen = lu_add(pen, ln_expansion(stretch, width, opps, which));
-                    which += 1;
-                }
+        if stretch != -1 {
+            if pa_stretch_point(text, buf, vis, ordered, first, k, last, stretch, c, seen, words) == 1 {
+                pen = lu_add(pen, ln_expansion(pa_stretch_width(stretch), width, opps, which));
+                which += 1;
             }
         }
         seen = c;
@@ -1803,7 +2028,8 @@ pub(crate) fn pa_extent_walk(text: &mut crate::port::Cells, buf: &mut crate::por
     let mut which: i32 = 0;
     let mut seen: i32 = -1;
     let width: i32 = lwidth;
-    let opps: i32 = ln_opportunities(text, from, to);
+    let words: i32 = ln_opportunities(text, from, to);
+    let opps: i32 = pa_stretch_count(text, buf, vis, ordered, first, last, from, to, stretch);
     while k < (last - first) {
         i = pa_step(vis, ordered, first, k);
         let mut mine: i32 = 0;
@@ -1826,12 +2052,10 @@ pub(crate) fn pa_extent_walk(text: &mut crate::port::Cells, buf: &mut crate::por
             hi = pen;
         }
         let c: i32 = sh_cluster_at(buf, i);
-        if stretch >= 0 {
-            if c != seen {
-                if ln_word_separator(crate::port::cells_at(text, c)) == 1 {
-                    pen = lu_add(pen, ln_expansion(stretch, width, opps, which));
-                    which += 1;
-                }
+        if stretch != -1 {
+            if pa_stretch_point(text, buf, vis, ordered, first, k, last, stretch, c, seen, words) == 1 {
+                pen = lu_add(pen, ln_expansion(pa_stretch_width(stretch), width, opps, which));
+                which += 1;
             }
         }
         seen = c;
@@ -1896,7 +2120,8 @@ pub(crate) fn pa_pieces_walk(text: &mut crate::port::Cells, buf: &mut crate::por
     let mut which: i32 = 0;
     let mut seen: i32 = -1;
     let width: i32 = lwidth;
-    let opps: i32 = ln_opportunities(text, from, to);
+    let words: i32 = ln_opportunities(text, from, to);
+    let opps: i32 = pa_stretch_count(text, buf, vis, ordered, first, last, from, to, stretch);
     while k < (last - first) {
         i = pa_step(vis, ordered, first, k);
         let mut mine: i32 = 0;
@@ -1924,12 +2149,10 @@ pub(crate) fn pa_pieces_walk(text: &mut crate::port::Cells, buf: &mut crate::por
             hi = pen;
         }
         let c: i32 = sh_cluster_at(buf, i);
-        if stretch >= 0 {
-            if c != seen {
-                if ln_word_separator(crate::port::cells_at(text, c)) == 1 {
-                    pen = lu_add(pen, ln_expansion(stretch, width, opps, which));
-                    which += 1;
-                }
+        if stretch != -1 {
+            if pa_stretch_point(text, buf, vis, ordered, first, k, last, stretch, c, seen, words) == 1 {
+                pen = lu_add(pen, ln_expansion(pa_stretch_width(stretch), width, opps, which));
+                which += 1;
             }
         }
         seen = c;
@@ -2641,8 +2864,8 @@ pub fn pa_place_atomics(text: &mut crate::port::Cells, buf: &mut crate::port::Ce
     let mut got: i32 = 0;
     while i < count {
         let lavail: i32 = crate::port::cells_at(band_avail, i);
-        let lx: i32 = (x0 + crate::port::cells_at(band_start, i)) + pa_line_offset(text, out, i, align, rtl, lavail, indent);
-        let stretch: i32 = pa_line_stretch(text, out, i, align, lavail, indent);
+        let lx: i32 = (x0 + crate::port::cells_at(band_start, i)) + pa_line_offset(text, buf, out, i, align, rtl, lavail, indent);
+        let stretch: i32 = pa_line_stretch(text, buf, out, i, align, lavail, indent);
         // `band-start` STANDS IN FOR THE VISUAL ORDER, which a
         // logical walk never reads -- see `pa-run-of`.
         got += pa_place_line(text, buf, out, owner, metrics, boxes, model, r#box, y0, i, lx, stretch, cum, band_start, 0, lbs, ext, atomics);
@@ -2660,8 +2883,8 @@ pub fn pa_place_atomics_v(text: &mut crate::port::Cells, buf: &mut crate::port::
     let mut got: i32 = 0;
     while i < count {
         let lavail: i32 = crate::port::cells_at(band_avail, i);
-        let lx: i32 = (x0 + crate::port::cells_at(band_start, i)) + pa_line_offset(text, out, i, align, rtl, lavail, indent);
-        let stretch: i32 = pa_line_stretch(text, out, i, align, lavail, indent);
+        let lx: i32 = (x0 + crate::port::cells_at(band_start, i)) + pa_line_offset(text, buf, out, i, align, rtl, lavail, indent);
+        let stretch: i32 = pa_line_stretch(text, buf, out, i, align, lavail, indent);
         pa_visual_glyphs(buf, text, out, i, levels, glevels, vis);
         got += pa_place_line(text, buf, out, owner, metrics, boxes, model, r#box, y0, i, lx, stretch, cum, vis, 1, lbs, ext, atomics);
         i += 1;

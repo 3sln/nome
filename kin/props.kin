@@ -1205,3 +1205,5 @@
 (defn ^:pub ^I32 prop-outline-color [] (return 326))
 (defn ^:pub ^I32 prop-outline-offset [] (return 327))
 (defn ^:pub ^I32 prop-aspect-ratio [] (return 19))
+(defn ^:pub ^I32 prop-text-align-last [] (return 433))
+(defn ^:pub ^I32 prop-text-justify [] (return 453))

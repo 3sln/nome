@@ -44,7 +44,7 @@
   (assert-eq (kw-index (text-blob "start") 0 5 (kwt-text-align)) 0
              "text-align starts at start")
   (assert-eq (kw-index (text-blob "justify") 0 7 (kwt-text-align)) 5
-             "and ends at justify")
+             "justify retains its existing code")
   (assert-eq (kw-index (text-blob "rtl") 0 3 (kwt-direction)) 1 "direction")
   (assert-eq (kw-index (text-blob "auto") 0 4 (kwt-hyphens)) 2 "hyphens")
   (assert-eq (kw-index (text-blob "full-size-kana") 0 14 (kwt-text-transform))
@@ -162,7 +162,7 @@
              "and ends at href"))
 
 (deftest test-the-layout-says-its-own-counts
-  (assert-eq (kw-count (kwt-text-align)) 6 "text-align has six words")
+  (assert-eq (kw-count (kwt-text-align)) 7 "text-align includes match-parent")
   (assert-eq (kw-word-len (kwt-direction) 1) 3 "rtl is three bytes")
   (assert-eq (kw-word-byte (kwt-direction) 1 0) 114 "and starts with r"))
 

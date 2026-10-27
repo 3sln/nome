@@ -11,7 +11,7 @@ public static class Kwtabletest {
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("break-spaces"), 0, 12, Kwtable.KwtWhiteSpaceCollapse()), 3, "and ends at break-spaces");
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("nowrap"), 0, 6, Kwtable.KwtTextWrapMode()), 1, "text-wrap-mode");
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("start"), 0, 5, Kwtable.KwtTextAlign()), 0, "text-align starts at start");
-        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("justify"), 0, 7, Kwtable.KwtTextAlign()), 5, "and ends at justify");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("justify"), 0, 7, Kwtable.KwtTextAlign()), 5, "justify retains its existing code");
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("rtl"), 0, 3, Kwtable.KwtDirection()), 1, "direction");
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("auto"), 0, 4, Kwtable.KwtHyphens()), 2, "hyphens");
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("full-size-kana"), 0, 14, Kwtable.KwtTextTransform()), 5, "text-transform ends at full-size-kana");
@@ -74,7 +74,7 @@ public static class Kwtabletest {
     }
     [Xunit.Fact]
     public static void TestTheLayoutSaysItsOwnCounts() {
-        nome.Port.AssertEq(Kwtable.KwCount(Kwtable.KwtTextAlign()), 6, "text-align has six words");
+        nome.Port.AssertEq(Kwtable.KwCount(Kwtable.KwtTextAlign()), 7, "text-align includes match-parent");
         nome.Port.AssertEq(Kwtable.KwWordLen(Kwtable.KwtDirection(), 1), 3, "rtl is three bytes");
         nome.Port.AssertEq(Kwtable.KwWordByte(Kwtable.KwtDirection(), 1, 0), 114, "and starts with r");
     }

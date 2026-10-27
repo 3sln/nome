@@ -677,10 +677,20 @@
 (defn ^:pub ^I32 sh-hidden-at [^Cells buf ^I32 i]
   (comment "1 when the character this glyph came from was")
   (comment "Default_Ignorable_Code_Point and the shaper must not draw it.")
-  (return (cells-at buf (+ (* i 12) 2))))
+  (return (rem (cells-at buf (+ (* i 12) 2)) 2)))
 
 (defn ^:pub ^I32 sh-set-hidden [^:mut ^Cells buf ^I32 i ^I32 hidden]
-  (cells-set buf (+ (* i 12) 2) hidden)
+  (let [^I32 extra (* (quot (cells-at buf (+ (* i 12) 2)) 2) 2)]
+    (cells-set buf (+ (* i 12) 2) (+ extra hidden)))
+  (return 0))
+
+;; After final shaping, upper bits beside visibility carry line-layout facts.
+;; The hidden-bit API preserves them; feature masks and break safety stay exact.
+(defn ^:pub ^I32 sh-layout-flags [^Cells buf ^I32 i]
+  (return (quot (cells-at buf (+ (* i 12) 2)) 2)))
+(defn ^:pub ^I32 sh-set-layout-flags [^:mut ^Cells buf ^I32 i ^I32 flags]
+  (let [^I32 hidden (sh-hidden-at buf i)]
+    (cells-set buf (+ (* i 12) 2) (+ hidden (* flags 2))))
   (return 0))
 
 (defn ^:pub ^I32 sh-advance-at [^Cells buf ^I32 i]

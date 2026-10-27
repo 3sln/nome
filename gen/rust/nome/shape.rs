@@ -1078,10 +1078,19 @@ pub fn sh_cluster_at(buf: &mut crate::port::Cells, i: i32) -> i32 {
 pub fn sh_hidden_at(buf: &mut crate::port::Cells, i: i32) -> i32 {
     // 1 when the character this glyph came from was
     // Default_Ignorable_Code_Point and the shaper must not draw it.
-    return crate::port::cells_at(buf, (i * 12) + 2);
+    return crate::port::cells_at(buf, (i * 12) + 2) % 2;
 }
 pub fn sh_set_hidden(mut buf: &mut crate::port::Cells, i: i32, hidden: i32) -> i32 {
-    crate::port::cells_set(buf, (i * 12) + 2, hidden);
+    let extra: i32 = (crate::port::cells_at(buf, (i * 12) + 2) / 2) * 2;
+    crate::port::cells_set(buf, (i * 12) + 2, extra + hidden);
+    return 0;
+}
+pub fn sh_layout_flags(buf: &mut crate::port::Cells, i: i32) -> i32 {
+    return crate::port::cells_at(buf, (i * 12) + 2) / 2;
+}
+pub fn sh_set_layout_flags(mut buf: &mut crate::port::Cells, i: i32, flags: i32) -> i32 {
+    let hidden: i32 = sh_hidden_at(buf, i);
+    crate::port::cells_set(buf, (i * 12) + 2, hidden + (flags * 2));
     return 0;
 }
 pub fn sh_advance_at(buf: &mut crate::port::Cells, i: i32) -> i32 {
