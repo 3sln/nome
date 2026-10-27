@@ -11885,6 +11885,37 @@ func main() {
       }
     }
 
+    // D1185: Position3 3.4, unscrolled sticky constraints retain normal flow.
+    {
+      for _,r:=range []struct{name,position string;spacer,want int32}{{"first sticky","sticky",0,20},{"later sticky","sticky",60,60},{"first relative control","relative",0,20},{"later relative control","relative",60,80}}{
+        c:=nomeapi.NewConfig();c.BaseURL="https://sticky.test/";c.Resolver("https",func(u string)resources.Outcome{return resources.Outcome{Kind:resources.Found,Bytes:realFont}});eng:=nomeapi.New(c);d:=eng.Expand(fmt.Sprintf(`<style>@font-face{font-family:A;src:url(a.ttf)}body{margin:0;font:12px A}section{height:180px}#probe{position:%s;top:20px;height:20px;width:80px;background:red}</style><section><div style="height:%dpx"></div><div id=probe></div></section>`,r.position,r.spacer));d.Resolve(eng);pr:=eng.Project(d,nomeapi.Medium{Inline:240*64,FirstRoom:180*64,NextRoom:180*64});t:=port.NewCells();pr.DisplayList(eng,d,0,t);got:=int32(-1)
+        for at:=int32(0);at<port.CellsLen(t);at=displaylist.DlNext(t,at){if displaylist.DlOp(t,at)==displaylist.DlFill()&&displaylist.DlFillColour(t,at)==-65536{q:=displaylist.DlFillPathAt(t,at);got=port.CellsAt(t,q+3)}}
+        check("sticky print: "+r.name,fmt.Sprint(got),fmt.Sprint(r.want*64))
+      }
+    }
+
+    {
+      var cases []struct{Name,HTML string;Rect []int32};raw,e:=os.ReadFile(filepath.Join(os.Args[1],"../acceptance/stickyinput/cases.json"));if e!=nil{panic(e)};if e=json.Unmarshal(raw,&cases);e!=nil{panic(e)}
+      c:=nomeapi.NewConfig();c.BaseURL="https://sticky-cases.test/";c.Resolver("https",func(u string)resources.Outcome{return resources.Outcome{Kind:resources.Found,Bytes:realFont}});eng:=nomeapi.New(c)
+      for _,r:=range []struct{css string;want string}{{"position:sticky","1 0 0"},{"position:sticky;z-index:5","1 0 5"},{"position:relative","1 1 0"},{"position:static","0 1 0"}}{d:=eng.Expand(`<div id=stack style="`+r.css+`"></div>`);pb:=port.NewCells();d.PaintBoxes(eng,pb);box:=int32(-1);for b:=int32(0);b<d.BoxCount(eng);b++{if d.BoxAt(eng,b,boxtree.BfEl())==byID(d,"stack"){box=b}};check("sticky print: stacking "+r.css,fmt.Sprint(port.CellsAt(pb,box*6+2),port.CellsAt(pb,box*6+3),port.CellsAt(pb,box*6+4)),r.want)}
+      for _,r:=range cases{
+        d:=eng.Expand(`<style>@font-face{font-family:A;src:url(a.ttf)}body{margin:0;font:12px A}.case{height:180px}</style><section class=case>`+r.HTML+`</section>`);d.Resolve(eng);pr:=eng.Project(d,nomeapi.Medium{Inline:240*64,FirstRoom:180*64,NextRoom:180*64});t:=port.NewCells();pr.DisplayList(eng,d,0,t);var got []int32
+        for at:=int32(0);at<port.CellsLen(t);at=displaylist.DlNext(t,at){if displaylist.DlOp(t,at)==displaylist.DlFill()&&displaylist.DlFillColour(t,at)==int32(-1043416){f:=displaylist.DlFillPathAt(t,at);n:=port.CellsAt(t,f+1);x0,y0,x1,y1:=int32(1<<30),int32(1<<30),int32(-1<<30),int32(-1<<30);for j:=int32(0);j<n;j++{x,y:=port.CellsAt(t,f+2+j*2),port.CellsAt(t,f+3+j*2);if x<x0{x0=x};if x>x1{x1=x};if y<y0{y0=y};if y>y1{y1=y}};got=[]int32{x0,y0,x1-x0,y1-y0}}}
+        want:=make([]int32,4);for i,v:=range r.Rect{want[i]=v*64};check("sticky print: geometry "+r.Name,fmt.Sprint(got),fmt.Sprint(want))
+      }
+    }
+
+    {
+      c:=nomeapi.NewConfig();c.BaseURL="https://sticky-pages.test/";c.Resolver("https",func(u string)resources.Outcome{return resources.Outcome{Kind:resources.Found,Bytes:realFont}});eng:=nomeapi.New(c)
+      for _,r:=range []struct{name string;rects [][]int32}{{"two-top",[][]int32{{0,20,80,20},{0,0,80,20}}},{"bottom-before-next",[][]int32{{0,140,80,20},{}}},{"bottom-after-first",[][]int32{{},{0,0,80,20}}}}{
+        raw,e:=os.ReadFile(filepath.Join(os.Args[1],"../acceptance/stickyinput/"+r.name+".html"));if e!=nil{panic(e)};d:=eng.Expand(string(raw));d.Resolve(eng);pr:=eng.Project(d,nomeapi.Medium{Inline:240*64,FirstRoom:180*64,NextRoom:180*64});check("sticky print: pages "+r.name,fmt.Sprint(pr.Pages()),"2")
+        for page,want:=range r.rects{t:=port.NewCells();pr.DisplayList(eng,d,int32(page),t);var got []int32;x0,y0,x1,y1:=int32(1<<30),int32(1<<30),int32(-1<<30),int32(-1<<30)
+         for at:=int32(0);at<port.CellsLen(t);at=displaylist.DlNext(t,at){if displaylist.DlOp(t,at)==displaylist.DlFill()&&displaylist.DlFillColour(t,at)==int32(-1043416){f:=displaylist.DlFillPathAt(t,at);n:=port.CellsAt(t,f+1);for j:=int32(0);j<n;j++{x,y:=port.CellsAt(t,f+2+j*2),port.CellsAt(t,f+3+j*2);if x<x0{x0=x};if x>x1{x1=x};if y<y0{y0=y};if y>y1{y1=y}}}}
+         if y0<0{y0=0};if y1>180*64{y1=180*64};if y1>y0&&x1>x0{got=[]int32{x0,y0,x1-x0,y1-y0}};expected:=make([]int32,len(want));for i,v:=range want{expected[i]=v*64};check(fmt.Sprintf("sticky print: pagination %s page%d",r.name,page),fmt.Sprint(got),fmt.Sprint(expected))
+        }
+      }
+    }
+
     // D1184: Images3 5.2 and SVG1.1 11.7.5, image dictionaries are per use.
     {
       pngBytes:=buildPNG(2,1,2,false,nil,nil,func(x,y,c int)byte {if c==x {return 255};return 0});c:=nomeapi.NewConfig();c.BaseURL="https://interpolate.test/";c.Resolver("https",func(u string)resources.Outcome{if strings.HasSuffix(u,"a.ttf"){return resources.Outcome{Kind:resources.Found,Bytes:realFont}};return resources.Outcome{Kind:resources.Found,Bytes:pngBytes}});eng:=nomeapi.New(c)

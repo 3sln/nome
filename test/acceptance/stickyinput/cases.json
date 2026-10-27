@@ -1,0 +1,354 @@
+[
+  {
+    "name": "top first",
+    "html": "<div id=probe style=\"position:sticky;background:rgb(240,20,40);width:80px;height:20px;top:20px\"></div>",
+    "rect": [
+      0,
+      20,
+      80,
+      20
+    ],
+    "reason": "view top20, normal0; +20 within CB0..180"
+  },
+  {
+    "name": "top later",
+    "html": "<div style=\"height:60px\"></div><div id=probe style=\"position:sticky;background:rgb(240,20,40);width:80px;height:20px;top:20px\"></div>",
+    "rect": [
+      0,
+      60,
+      80,
+      20
+    ],
+    "reason": "normal60 already inward of top20"
+  },
+  {
+    "name": "relative control",
+    "html": "<div style=\"height:60px\"></div><div id=probe style=\"position:sticky;background:rgb(240,20,40);width:80px;height:20px;position:relative;top:20px\"></div>",
+    "rect": [
+      0,
+      80,
+      80,
+      20
+    ],
+    "reason": "relative adds20 to normal60"
+  },
+  {
+    "name": "static control",
+    "html": "<div id=probe style=\"position:sticky;background:rgb(240,20,40);width:80px;height:20px;position:static;top:20px\"></div>",
+    "rect": [
+      0,
+      0,
+      80,
+      20
+    ],
+    "reason": "static ignores insets"
+  },
+  {
+    "name": "auto insets",
+    "html": "<div style=\"height:60px\"></div><div id=probe style=\"position:sticky;background:rgb(240,20,40);width:80px;height:20px;\"></div>",
+    "rect": [
+      0,
+      60,
+      80,
+      20
+    ],
+    "reason": "both auto means no sticky shift"
+  },
+  {
+    "name": "negative top",
+    "html": "<div id=probe style=\"position:sticky;background:rgb(240,20,40);width:80px;height:20px;top:-20px\"></div>",
+    "rect": [
+      0,
+      0,
+      80,
+      20
+    ],
+    "reason": "normal0 already inward of top-20"
+  },
+  {
+    "name": "containing block caps shift",
+    "html": "<div style=\"height:30px\"><div id=probe style=\"position:sticky;background:rgb(240,20,40);width:80px;height:20px;top:20px\"></div></div>",
+    "rect": [
+      0,
+      10,
+      80,
+      20
+    ],
+    "reason": "CB end30 minus border height20 caps requested +20 at +10"
+  },
+  {
+    "name": "containing block starts later",
+    "html": "<div style=\"height:40px\"></div><div style=\"height:100px\"><div id=probe style=\"position:sticky;background:rgb(240,20,40);width:80px;height:20px;top:20px\"></div></div>",
+    "rect": [
+      0,
+      40,
+      80,
+      20
+    ],
+    "reason": "normal40 already exceeds root inset20"
+  },
+  {
+    "name": "overflow hidden",
+    "html": "<div style=\"height:40px\"></div><div style=\"overflow:hidden;height:80px\"><div style=\"height:160px\"><div id=probe style=\"position:sticky;background:rgb(240,20,40);width:80px;height:20px;top:20px\"></div></div></div>",
+    "rect": [
+      0,
+      60,
+      80,
+      20
+    ],
+    "reason": "scrollport top40 + inset20"
+  },
+  {
+    "name": "overflow auto",
+    "html": "<div style=\"height:40px\"></div><div style=\"overflow:auto;height:80px\"><div style=\"height:160px\"><div id=probe style=\"position:sticky;background:rgb(240,20,40);width:80px;height:20px;top:20px\"></div></div></div>",
+    "rect": [
+      0,
+      60,
+      80,
+      20
+    ],
+    "reason": "scrollport top40 + inset20"
+  },
+  {
+    "name": "overflow scroll",
+    "html": "<div style=\"height:40px\"></div><div style=\"overflow:scroll;height:80px\"><div style=\"height:160px\"><div id=probe style=\"position:sticky;background:rgb(240,20,40);width:80px;height:20px;top:20px\"></div></div></div>",
+    "rect": [
+      0,
+      60,
+      80,
+      20
+    ],
+    "reason": "scrollport top40 + inset20"
+  },
+  {
+    "name": "overflow clip",
+    "html": "<div style=\"height:40px\"></div><div style=\"overflow:clip;height:80px\"><div style=\"height:160px\"><div id=probe style=\"position:sticky;background:rgb(240,20,40);width:80px;height:20px;top:20px\"></div></div></div>",
+    "rect": [
+      0,
+      40,
+      80,
+      20
+    ],
+    "reason": "non-scroll container; root top20 already satisfied"
+  },
+  {
+    "name": "overflow visible",
+    "html": "<div style=\"height:40px\"></div><div style=\"overflow:visible;height:80px\"><div style=\"height:160px\"><div id=probe style=\"position:sticky;background:rgb(240,20,40);width:80px;height:20px;top:20px\"></div></div></div>",
+    "rect": [
+      0,
+      40,
+      80,
+      20
+    ],
+    "reason": "non-scroll container; root top20 already satisfied"
+  },
+  {
+    "name": "containing block limits larger inset",
+    "html": "<div style=\"height:40px\"></div><div style=\"height:30px\"><div id=probe style=\"position:sticky;background:rgb(240,20,40);width:80px;height:20px;top:80px\"></div></div>",
+    "rect": [
+      0,
+      50,
+      80,
+      20
+    ],
+    "reason": "normal40; desired80 capped at CBend70-height20=50"
+  },
+  {
+    "name": "bottom first page",
+    "html": "<div style=\"height:150px\"></div><div id=probe style=\"position:sticky;background:rgb(240,20,40);width:80px;height:20px;bottom:20px\"></div>",
+    "rect": [
+      0,
+      140,
+      80,
+      20
+    ],
+    "reason": "view end160 requires border end<=160; normal150 shifts-10"
+  },
+  {
+    "name": "bottom already inside",
+    "html": "<div style=\"height:60px\"></div><div id=probe style=\"position:sticky;background:rgb(240,20,40);width:80px;height:20px;bottom:20px\"></div>",
+    "rect": [
+      0,
+      60,
+      80,
+      20
+    ],
+    "reason": "normal end80 precedes view end160"
+  },
+  {
+    "name": "both vertical insets",
+    "html": "<div style=\"height:150px\"></div><div id=probe style=\"position:sticky;background:rgb(240,20,40);width:80px;height:20px;top:20px;bottom:30px\"></div>",
+    "rect": [
+      0,
+      130,
+      80,
+      20
+    ],
+    "reason": "view end150 limits top to130"
+  },
+  {
+    "name": "oversized view rectangle",
+    "html": "<div id=probe style=\"position:sticky;background:rgb(240,20,40);width:80px;height:150px;top:20px;bottom:20px\"></div>",
+    "rect": [
+      0,
+      20,
+      80,
+      150
+    ],
+    "reason": "end inset reduces20 to10 so view height150 fits box; top20"
+  },
+  {
+    "name": "left inset",
+    "html": "<div id=probe style=\"position:sticky;background:rgb(240,20,40);width:80px;height:20px;left:20px\"></div>",
+    "rect": [
+      20,
+      0,
+      80,
+      20
+    ],
+    "reason": "normal left0 shifts to view left20"
+  },
+  {
+    "name": "right inset",
+    "html": "<div id=probe style=\"position:sticky;background:rgb(240,20,40);width:40px;height:20px;margin-left:200px;right:20px\"></div>",
+    "rect": [
+      200,
+      0,
+      40,
+      20
+    ],
+    "reason": "authored200px start margin fills the position box and prevents leftward movement"
+  },
+  {
+    "name": "LTR weak end",
+    "html": "<div id=probe style=\"position:sticky;background:rgb(240,20,40);width:220px;height:20px;left:20px;right:20px\"></div>",
+    "rect": [
+      20,
+      0,
+      220,
+      20
+    ],
+    "reason": "view width200 expands to220 by reducing right inset to0"
+  },
+  {
+    "name": "RTL weak end",
+    "html": "<div style=\"direction:rtl;height:180px\"><div id=probe style=\"position:sticky;background:rgb(240,20,40);width:220px;height:20px;left:20px;right:20px;margin-right:20px\"></div></div>",
+    "rect": [
+      0,
+      0,
+      220,
+      20
+    ],
+    "reason": "RTL weak end is left; its effective inset reduces to0"
+  },
+  {
+    "name": "percentage top",
+    "html": "<div id=probe style=\"position:sticky;background:rgb(240,20,40);width:80px;height:20px;top:10%\"></div>",
+    "rect": [
+      0,
+      18,
+      80,
+      20
+    ],
+    "reason": "Position3 3.1:10% of the relevant scrollport height180 is18"
+  },
+  {
+    "name": "auto margins constrain",
+    "html": "<div style=\"height:180px\"><div id=probe style=\"position:sticky;background:rgb(240,20,40);width:80px;height:20px;margin:0 auto;right:100px\"></div></div>",
+    "rect": [
+      60,
+      0,
+      80,
+      20
+    ],
+    "reason": "auto margins contribute zero to the sticky constraint; right edge160 shifts to140"
+  },
+  {
+    "name": "border padding scrollport",
+    "html": "<div style=\"height:40px\"></div><div style=\"overflow:hidden;width:160px;height:80px;border:5px solid black;padding:10px\"><div style=\"height:160px\"><div id=probe style=\"position:sticky;background:rgb(240,20,40);width:80px;height:20px;top:20px;left:20px\"></div></div></div>",
+    "rect": [
+      35,
+      75,
+      80,
+      20
+    ],
+    "reason": "Chrome print scroll-origin compatibility: content origin15,55 plus20; original padding-edge25,65 expectation is retained separately"
+  },
+  {
+    "name": "percentage ignores containing block height",
+    "html": "<div style=\"height:100px\"><div id=probe style=\"position:sticky;background:rgb(240,20,40);width:80px;height:20px;top:10%\"></div></div>",
+    "rect": [
+      0,
+      18,
+      80,
+      20
+    ],
+    "reason": "scrollport180 rather than CB100 supplies the18px percentage"
+  },
+  {
+    "name": "scrollport percentage",
+    "html": "<div style=\"height:40px\"></div><div style=\"overflow:hidden;height:80px\"><div style=\"height:160px\"><div id=probe style=\"position:sticky;background:rgb(240,20,40);width:80px;height:20px;top:25%\"></div></div></div>",
+    "rect": [
+      0,
+      60,
+      80,
+      20
+    ],
+    "reason": "25% of scrollport80 is20 added to its40px origin"
+  },
+  {
+    "name": "branching percentage inset",
+    "html": "<div id=probe style=\"position:sticky;background:rgb(240,20,40);width:80px;height:20px;top:clamp(10px,10%,30px)\"></div>",
+    "rect": [
+      0,
+      18,
+      80,
+      20
+    ],
+    "reason": "clamp(10,18,30)=18 at the scrollport basis"
+  },
+  {
+    "name": "nested sticky offsets",
+    "html": "<div style=\"position:sticky;top:20px;height:100px\"><div id=probe style=\"position:sticky;background:rgb(240,20,40);width:80px;height:20px;top:30px\"></div></div>",
+    "rect": [
+      0,
+      30,
+      80,
+      20
+    ],
+    "reason": "ancestor20 followed by child additional10 reaches root top30"
+  },
+  {
+    "name": "relative ancestor changes normal position",
+    "html": "<div style=\"position:relative;top:40px;height:100px\"><div id=probe style=\"position:sticky;background:rgb(240,20,40);width:80px;height:20px;top:20px\"></div></div>",
+    "rect": [
+      0,
+      40,
+      80,
+      20
+    ],
+    "reason": "relative ancestor already places sticky border inside top20"
+  },
+  {
+    "name": "padding scrollport percentage",
+    "html": "<div style=\"height:40px\"></div><div style=\"overflow:hidden;width:160px;height:80px;border:5px solid black;padding:10px\"><div style=\"height:160px\"><div id=probe style=\"position:sticky;background:rgb(240,20,40);width:80px;height:20px;top:25%;left:25%\"></div></div></div>",
+    "rect": [
+      55,
+      75,
+      80,
+      20
+    ],
+    "reason": "Chrome print compatibility uses content-box160\u00d780 rather than normative padding-box180\u00d7100; origin15,55 plus40,20"
+  },
+  {
+    "name": "padding scrollport bottom percentage",
+    "html": "<div style=\"height:40px\"></div><div style=\"overflow:hidden;width:160px;height:80px;border:5px solid black;padding:10px\"><div style=\"height:160px\"><div style=\"height:90px\"></div><div id=probe style=\"position:sticky;background:rgb(240,20,40);width:80px;height:20px;bottom:25%\"></div></div></div>",
+    "rect": [
+      15,
+      95,
+      80,
+      20
+    ],
+    "reason": "Chrome print compatibility: content-box height80 supplies bottom20; content end135 minus20 minus box20 =95"
+  }
+]

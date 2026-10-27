@@ -1,0 +1,2562 @@
+{
+  "schema": 1,
+  "mode": "verify",
+  "chrome": "Google Chrome 155.0.8059.85",
+  "raster": {
+    "dpi": 96,
+    "tile": 4,
+    "max_mae": 0.012,
+    "max_ink_diff": 0.15,
+    "max_size_delta_px": 1
+  },
+  "passed": 70,
+  "failed": 0,
+  "results": [
+    {
+      "id": "invoice-single",
+      "oracle_gap": null,
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.22,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.006383488132094943,
+          "ink_diff": 0.20703227850643294
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": []
+    },
+    {
+      "id": "invoice-services",
+      "oracle_gap": null,
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.21,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.005255727554179567,
+          "ink_diff": 0.1915613888150537
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": []
+    },
+    {
+      "id": "invoice-multipage",
+      "oracle_gap": null,
+      "nome_pages": 3,
+      "chrome_pages": 3,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.21,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.011383556931544548,
+          "ink_diff": 0.19272971247792683
+        },
+        {
+          "mae": 0.011579910560715515,
+          "ink_diff": 0.19297062917179722
+        },
+        {
+          "mae": 0.009830615755073959,
+          "ink_diff": 0.19205892631522353
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": []
+    },
+    {
+      "id": "invoice-spans",
+      "oracle_gap": null,
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.19,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.003536842105263158,
+          "ink_diff": 0.17462312411258382
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": []
+    },
+    {
+      "id": "quote",
+      "oracle_gap": null,
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.22,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.006044169246646027,
+          "ink_diff": 0.19846293560323677
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": []
+    },
+    {
+      "id": "receipt-thermal",
+      "oracle_gap": null,
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.31,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.006491024387594373,
+          "ink_diff": 0.29383471125180566
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": []
+    },
+    {
+      "id": "receipt-return",
+      "oracle_gap": null,
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.22,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.0037944272445820434,
+          "ink_diff": 0.19932776753767756
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": []
+    },
+    {
+      "id": "letter-business",
+      "oracle_gap": null,
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.32,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.00959078087375301,
+          "ink_diff": 0.2979808559665856
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": []
+    },
+    {
+      "id": "letter-window",
+      "oracle_gap": null,
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.3,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.005900103199174406,
+          "ink_diff": 0.27840433198932585
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": []
+    },
+    {
+      "id": "letter-multipage",
+      "oracle_gap": null,
+      "nome_pages": 2,
+      "chrome_pages": 2,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.018,
+        "max_ink_diff": 0.33,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.017085517715858273,
+          "ink_diff": 0.3056768666453312
+        },
+        {
+          "mae": 0.005217750257997936,
+          "ink_diff": 0.30624853619337594
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": []
+    },
+    {
+      "id": "report-quarterly",
+      "oracle_gap": null,
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.24,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.010521224630202958,
+          "ink_diff": 0.21615165640980702
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": []
+    },
+    {
+      "id": "report-toc",
+      "oracle_gap": "gcpm-generated-navigation",
+      "nome_pages": 4,
+      "chrome_pages": 4,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.51,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.004153560371517028,
+          "ink_diff": 0.4850481255925313
+        },
+        {
+          "mae": 0.0015049191606467149,
+          "ink_diff": 0.2855762703013212
+        },
+        {
+          "mae": 0.001697282421740626,
+          "ink_diff": 0.2795024018852533
+        },
+        {
+          "mae": 0.0011050567595459236,
+          "ink_diff": 0.27004943004135984
+        }
+      ],
+      "text_diff": 0.0326797385620915,
+      "text_edits": [
+        {
+          "kind": "replace",
+          "nome_at": 4,
+          "chrome_at": 4,
+          "nome": [
+            "Overview...............................................................................................................................................2",
+            "Participation.........................................................................................................................................3"
+          ],
+          "chrome": [
+            "Overview",
+            "Participation"
+          ]
+        },
+        {
+          "kind": "delete",
+          "nome_at": 7,
+          "chrome_at": 7,
+          "nome": [
+            ".................................................................................................................................................4"
+          ],
+          "chrome": []
+        }
+      ],
+      "regions": []
+    },
+    {
+      "id": "report-footnotes",
+      "oracle_gap": "gcpm-footnotes",
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.0065,
+        "max_ink_diff": 0.28,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.0053824561403508775,
+          "ink_diff": 0.25816905033758586
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": [],
+      "reference": "manual/report-footnotes.html",
+      "chrome_inline_fallback": {
+        "failures": [
+          "raster",
+          "text"
+        ],
+        "per_page": [
+          {
+            "mae": 0.023966013071895425,
+            "ink_diff": 1.1495277757611357
+          }
+        ],
+        "text_diff": 0.2247191011235955,
+        "text_edits": [
+          {
+            "kind": "replace",
+            "nome_at": 11,
+            "chrome_at": 11,
+            "nome": [
+              "project1"
+            ],
+            "chrome": [
+              "projectThe",
+              "sample",
+              "excludes",
+              "cancelled",
+              "commissions",
+              "and",
+              "internal",
+              "training",
+              "work."
+            ]
+          },
+          {
+            "kind": "replace",
+            "nome_at": 33,
+            "chrome_at": 41,
+            "nome": [
+              "descriptive2;"
+            ],
+            "chrome": [
+              "descriptiveSmall",
+              "sample",
+              "sizes",
+              "do",
+              "not",
+              "establish",
+              "a",
+              "causal",
+              "relationship.;"
+            ]
+          },
+          {
+            "kind": "delete",
+            "nome_at": 67,
+            "chrome_at": 83,
+            "nome": [
+              "1.",
+              "The",
+              "sample",
+              "excludes",
+              "cancelled",
+              "commissions",
+              "and",
+              "internal",
+              "training",
+              "work.",
+              "2.",
+              "Small",
+              "sample",
+              "sizes",
+              "do",
+              "not",
+              "establish",
+              "a",
+              "causal",
+              "relationship."
+            ],
+            "chrome": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "report-audit",
+      "oracle_gap": null,
+      "nome_pages": 5,
+      "chrome_pages": 5,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.2,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.0073685586515307875,
+          "ink_diff": 0.1790380603402161
+        },
+        {
+          "mae": 0.006867148262813897,
+          "ink_diff": 0.16885687411607875
+        },
+        {
+          "mae": 0.006811007911936704,
+          "ink_diff": 0.16674077517499714
+        },
+        {
+          "mae": 0.006855727554179567,
+          "ink_diff": 0.1687124770163789
+        },
+        {
+          "mae": 0.0020910904712762297,
+          "ink_diff": 0.14051650007859381
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": []
+    },
+    {
+      "id": "shipping-label",
+      "oracle_gap": null,
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.15,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.00563867329339143,
+          "ink_diff": 0.14806620780072108
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": []
+    },
+    {
+      "id": "shipping-customs",
+      "oracle_gap": null,
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.26,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.007946963507625273,
+          "ink_diff": 0.24001028101439342
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": []
+    },
+    {
+      "id": "product-grid",
+      "oracle_gap": null,
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.31,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.004803726959408023,
+          "ink_diff": 0.2874468102963516
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": []
+    },
+    {
+      "id": "product-card",
+      "oracle_gap": null,
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.15,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.0025465486416953735,
+          "ink_diff": 0.1389990796864587
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": []
+    },
+    {
+      "id": "certificate",
+      "oracle_gap": null,
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.25,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.0030645166380363193,
+          "ink_diff": 0.23191190128698422
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": []
+    },
+    {
+      "id": "certificate-landscape",
+      "oracle_gap": null,
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.27,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.004056357427357288,
+          "ink_diff": 0.24640873151114442
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": []
+    },
+    {
+      "id": "statement-bank",
+      "oracle_gap": null,
+      "nome_pages": 3,
+      "chrome_pages": 3,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.014,
+        "max_ink_diff": 0.31,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.013283384932920536,
+          "ink_diff": 0.22004189450698736
+        },
+        {
+          "mae": 0.012642724458204335,
+          "ink_diff": 0.21211057886535464
+        },
+        {
+          "mae": 0.0008012383900928792,
+          "ink_diff": 0.2845623808825685
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": []
+    },
+    {
+      "id": "statement-account",
+      "oracle_gap": null,
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.22,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.009991606467148263,
+          "ink_diff": 0.20055293328067303
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": []
+    },
+    {
+      "id": "resume",
+      "oracle_gap": null,
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.32,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.009135878912968695,
+          "ink_diff": 0.2997936505786363
+        }
+      ],
+      "text_diff": 0.022222222222222254,
+      "text_edits": [
+        {
+          "kind": "delete",
+          "nome_at": 41,
+          "chrome_at": 41,
+          "nome": [
+            "\u2022"
+          ],
+          "chrome": []
+        },
+        {
+          "kind": "delete",
+          "nome_at": 50,
+          "chrome_at": 49,
+          "nome": [
+            "\u2022"
+          ],
+          "chrome": []
+        },
+        {
+          "kind": "delete",
+          "nome_at": 59,
+          "chrome_at": 57,
+          "nome": [
+            "\u2022"
+          ],
+          "chrome": []
+        },
+        {
+          "kind": "delete",
+          "nome_at": 75,
+          "chrome_at": 72,
+          "nome": [
+            "\u2022"
+          ],
+          "chrome": []
+        },
+        {
+          "kind": "delete",
+          "nome_at": 83,
+          "chrome_at": 79,
+          "nome": [
+            "\u2022"
+          ],
+          "chrome": []
+        }
+      ],
+      "regions": []
+    },
+    {
+      "id": "packing-list",
+      "oracle_gap": null,
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.24,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.005463914688682491,
+          "ink_diff": 0.21827846459138409
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": []
+    },
+    {
+      "id": "invoice-svg-logo",
+      "oracle_gap": null,
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.15,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.002679330065359477,
+          "ink_diff": 0.01138504772989022
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": [
+        {
+          "mae": 0.00189651828744966,
+          "ink_diff": 0.0037795425073997796
+        }
+      ]
+    },
+    {
+      "id": "invoice-svg-sprites",
+      "oracle_gap": null,
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.15,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.0021411356209150327,
+          "ink_diff": 0.015197378912422621
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": [
+        {
+          "mae": 0.0009350575013020547,
+          "ink_diff": 0.003184985754611696
+        }
+      ]
+    },
+    {
+      "id": "invoice-inline-svg",
+      "oracle_gap": null,
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.15,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.002653186274509804,
+          "ink_diff": 0.011283524837652749
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": [
+        {
+          "mae": 0.00189651828744966,
+          "ink_diff": 0.0037795425073997796
+        }
+      ]
+    },
+    {
+      "id": "svg-image-contexts",
+      "oracle_gap": null,
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.15,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.0050806781045751636,
+          "ink_diff": 0.028972762691234794
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": [
+        {
+          "mae": 0.0077651618307255565,
+          "ink_diff": 0.032791699192885125
+        }
+      ]
+    },
+    {
+      "id": "shipping-svg-code",
+      "oracle_gap": null,
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.15,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.0011247957516339869,
+          "ink_diff": 0.007284054309654976
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": [
+        {
+          "mae": 0.0,
+          "ink_diff": 0.0
+        }
+      ]
+    },
+    {
+      "id": "report-svg-gradients",
+      "oracle_gap": null,
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.15,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.002196078431372549,
+          "ink_diff": 0.010220415736702623
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": [
+        {
+          "mae": 5.989909993177967e-06,
+          "ink_diff": 1.2214980001768438e-05
+        }
+      ]
+    },
+    {
+      "id": "svg-compositing-tagged",
+      "oracle_gap": null,
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.15,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.0027395833333333335,
+          "ink_diff": 0.028604453278113423
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": [
+        {
+          "mae": 0.00349856475979842,
+          "ink_diff": 0.01979428459221919
+        }
+      ]
+    },
+    {
+      "id": "report-svg-chart",
+      "oracle_gap": null,
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.15,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.0016603349673202615,
+          "ink_diff": 0.08720138166293002
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": [
+        {
+          "mae": 0.0009270067688504507,
+          "ink_diff": 0.04092825492482818
+        }
+      ]
+    },
+    {
+      "id": "svg-patterns-diagram",
+      "oracle_gap": "svg-pattern-rasterization",
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.15,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.004924019607843137,
+          "ink_diff": 0.03129218500134992
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": [
+        {
+          "mae": 0.0029954146127212575,
+          "ink_diff": 0.009742215826589996
+        }
+      ],
+      "reference": "manual/svg-patterns-diagram.html",
+      "chrome_inline_fallback": {
+        "failures": [
+          "raster"
+        ],
+        "per_page": [
+          {
+            "mae": 0.017539011437908498,
+            "ink_diff": 0.11235953585989962
+          }
+        ],
+        "text_diff": 0.0,
+        "text_edits": []
+      }
+    },
+    {
+      "id": "report-math-inline",
+      "oracle_gap": "mathml-glyph-metrics",
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.15,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.0013925653594771242,
+          "ink_diff": 0.08900550899454322
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": [
+        {
+          "mae": 0.00040630983032943817,
+          "ink_diff": 0.027281687510115425
+        }
+      ],
+      "reference": "manual/report-math-inline.html",
+      "chrome_inline_fallback": {
+        "failures": [
+          "raster"
+        ],
+        "per_page": [
+          {
+            "mae": 0.003270220588235294,
+            "ink_diff": 0.20902088772845953
+          }
+        ],
+        "text_diff": 0.0,
+        "text_edits": []
+      }
+    },
+    {
+      "id": "report-math-formulas",
+      "oracle_gap": "mathml-construction-metrics",
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.15,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.0024509803921568627,
+          "ink_diff": 0.10751532093323299
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": [
+        {
+          "mae": 0.002992293578486389,
+          "ink_diff": 0.08899248423554754
+        }
+      ],
+      "reference": "manual/report-math-formulas.html",
+      "chrome_inline_fallback": {
+        "failures": [
+          "raster",
+          "text"
+        ],
+        "per_page": [
+          {
+            "mae": 0.017223651960784313,
+            "ink_diff": 0.7455638565934308
+          }
+        ],
+        "text_diff": 0.1351351351351351,
+        "text_edits": [
+          {
+            "kind": "replace",
+            "nome_at": 4,
+            "chrome_at": 4,
+            "nome": [
+              "\u221a\ud835\udc652",
+              "+",
+              "1"
+            ],
+            "chrome": [
+              "2+1",
+              "\u221a\ud835\udc65"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "report-math-matrices",
+      "oracle_gap": "mathml-matrix-metrics",
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.15,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.0027567401960784314,
+          "ink_diff": 0.1322159419296063
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": [
+        {
+          "mae": 0.0010902461433507185,
+          "ink_diff": 0.04175636213360066
+        }
+      ],
+      "reference": "manual/report-math-matrices.html",
+      "chrome_inline_fallback": {
+        "failures": [
+          "raster",
+          "text"
+        ],
+        "per_page": [
+          {
+            "mae": 0.010447712418300654,
+            "ink_diff": 0.5010824525141306
+          }
+        ],
+        "text_diff": 0.06896551724137934,
+        "text_edits": [
+          {
+            "kind": "insert",
+            "nome_at": 6,
+            "chrome_at": 6,
+            "nome": [],
+            "chrome": [
+              "(",
+              ")"
+            ]
+          },
+          {
+            "kind": "delete",
+            "nome_at": 18,
+            "chrome_at": 20,
+            "nome": [
+              "("
+            ],
+            "chrome": []
+          },
+          {
+            "kind": "delete",
+            "nome_at": 22,
+            "chrome_at": 23,
+            "nome": [
+              ")"
+            ],
+            "chrome": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "invoice-gradient-header",
+      "oracle_gap": null,
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.15,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.0049360702614379085,
+          "ink_diff": 0.04073957320126027
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": [
+        {
+          "mae": 0.005176818504024386,
+          "ink_diff": 0.010014772996247092
+        }
+      ]
+    },
+    {
+      "id": "report-gradient-cover",
+      "oracle_gap": null,
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.15,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.0021348039215686276,
+          "ink_diff": 0.006073467338552223
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": [
+        {
+          "mae": 0.001550807570460802,
+          "ink_diff": 0.00378545789581218
+        }
+      ]
+    },
+    {
+      "id": "label-gradient-stripes",
+      "oracle_gap": null,
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.15,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.0034536356209150325,
+          "ink_diff": 0.06287954007087847
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": [
+        {
+          "mae": 0.005534467748611131,
+          "ink_diff": 0.04813411361419726
+        }
+      ]
+    },
+    {
+      "id": "letter-woff2",
+      "oracle_gap": null,
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.32,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.00959078087375301,
+          "ink_diff": 0.2979808559665856
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": []
+    },
+    {
+      "id": "webp-lossless",
+      "oracle_gap": null,
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.15,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.008421465428276573,
+          "ink_diff": 0.11818855944477273
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": []
+    },
+    {
+      "id": "webp-lossy",
+      "oracle_gap": null,
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.15,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.00987423460612315,
+          "ink_diff": 0.14456838597770663
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": []
+    },
+    {
+      "id": "webp-first-frame",
+      "oracle_gap": null,
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.18,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.007196284829721363,
+          "ink_diff": 0.17371447172186552
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": []
+    },
+    {
+      "id": "borderimage-vector",
+      "oracle_gap": null,
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.15,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.006143586601307189,
+          "ink_diff": 0.0813975514975699
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": [
+        {
+          "mae": 0.0017879786010989108,
+          "ink_diff": 0.016671983837686456
+        },
+        {
+          "mae": 0.006347934903974604,
+          "ink_diff": 0.05879795283852748
+        },
+        {
+          "mae": 0.0053633599336818895,
+          "ink_diff": 0.04966995519767831
+        },
+        {
+          "mae": 0.007213760042372969,
+          "ink_diff": 0.041394019305309004
+        }
+      ]
+    },
+    {
+      "id": "borderimage-raster",
+      "oracle_gap": null,
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.15,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.00764297385620915,
+          "ink_diff": 0.07348912294207871
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": [
+        {
+          "mae": 0.006962542957459443,
+          "ink_diff": 0.06439080589385535
+        },
+        {
+          "mae": 0.009451116945670322,
+          "ink_diff": 0.05453313548139143
+        },
+        {
+          "mae": 0.007055682108937979,
+          "ink_diff": 0.04193561464342776
+        },
+        {
+          "mae": 0.00592478453165938,
+          "ink_diff": 0.023170194329365776
+        }
+      ]
+    },
+    {
+      "id": "borderimage-gradients",
+      "oracle_gap": "borderimage-gradient-space",
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.15,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.0039732434640522875,
+          "ink_diff": 0.04706260901962777
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": [
+        {
+          "mae": 0.0029652457514960542,
+          "ink_diff": 0.03018711793501873
+        },
+        {
+          "mae": 0.0012056020044400582,
+          "ink_diff": 0.00502133824595874
+        },
+        {
+          "mae": 0.0035482430459433606,
+          "ink_diff": 0.024639292686595152
+        },
+        {
+          "mae": 0.006378445648598154,
+          "ink_diff": 0.06352568886852102
+        }
+      ],
+      "reference": "manual/borderimage-gradients.html",
+      "chrome_inline_fallback": {
+        "failures": [],
+        "per_page": [
+          {
+            "mae": 0.007115400326797386,
+            "ink_diff": 0.08231630234706729
+          }
+        ],
+        "text_diff": 0.0,
+        "text_edits": []
+      }
+    },
+    {
+      "id": "background-percentage-padding",
+      "oracle_gap": null,
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.15,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.0017496130030959752,
+          "ink_diff": 0.040251904568292904
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": [
+        {
+          "mae": 0.001485990297535136,
+          "ink_diff": 0.013667913970679806
+        },
+        {
+          "mae": 0.0012773365746080567,
+          "ink_diff": 0.015842401109222644
+        },
+        {
+          "mae": 0.0020502531077790593,
+          "ink_diff": 0.020752685142639747
+        },
+        {
+          "mae": 0.0025814604594274356,
+          "ink_diff": 0.014378391819280238
+        }
+      ]
+    },
+    {
+      "id": "leaders-dispatch",
+      "oracle_gap": "gcpm-generated-navigation",
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.25,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.0045884238310708895,
+          "ink_diff": 0.22367332683859345
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": [
+        {
+          "mae": 0.015031113389437111,
+          "ink_diff": 0.18887932469991628
+        },
+        {
+          "mae": 0.012480560488538189,
+          "ink_diff": 0.22749012312033387
+        }
+      ],
+      "reference": "manual/leaders-dispatch.html",
+      "chrome_inline_fallback": {
+        "failures": [
+          "raster",
+          "text"
+        ],
+        "per_page": [
+          {
+            "mae": 0.01208446455505279,
+            "ink_diff": 0.5890851607448119
+          }
+        ],
+        "text_diff": 0.6097560975609756,
+        "text_edits": [
+          {
+            "kind": "replace",
+            "nome_at": 8,
+            "chrome_at": 8,
+            "nome": [
+              "North",
+              "Depot",
+              "14",
+              "South",
+              "Store",
+              "27",
+              "West",
+              "Relay",
+              "39",
+              "East",
+              "Hub",
+              "42",
+              "Local",
+              "Gate",
+              "7",
+              "Window",
+              "Desk",
+              "Route",
+              "6"
+            ],
+            "chrome": [
+              "NorthDepot14",
+              "SouthStore27",
+              "WestRelay39",
+              "EastHub42",
+              "LocalGate7",
+              "WindowDeskRoute6"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "svg-masks",
+      "oracle_gap": "svg-invalid-mask-references",
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.15,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.004230203619909502,
+          "ink_diff": 0.021801041809378616
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": [
+        {
+          "mae": 0.002756377087872186,
+          "ink_diff": 0.0073692551361314316
+        },
+        {
+          "mae": 0.0035500559791817963,
+          "ink_diff": 0.0158479166795415
+        },
+        {
+          "mae": 0.00461592985959816,
+          "ink_diff": 0.023639377621535885
+        },
+        {
+          "mae": 0.005582115407891552,
+          "ink_diff": 0.024175909142659165
+        },
+        {
+          "mae": 0.003972176833696442,
+          "ink_diff": 0.028475006645740854
+        },
+        {
+          "mae": 0.0041011407649479545,
+          "ink_diff": 0.020056962071210285
+        },
+        {
+          "mae": 0.002971367404986686,
+          "ink_diff": 0.015974243138838263
+        },
+        {
+          "mae": 0.002223788126361656,
+          "ink_diff": 0.006292664613714814
+        },
+        {
+          "mae": 0.0019557007988380538,
+          "ink_diff": 0.004395264522744331
+        },
+        {
+          "mae": 0.0029650054466230937,
+          "ink_diff": 0.0065219952396673095
+        },
+        {
+          "mae": 0.010635946199467441,
+          "ink_diff": 0.06365300263406347
+        },
+        {
+          "mae": 0.00392156862745098,
+          "ink_diff": 0.05263157894736842
+        }
+      ],
+      "reference": "manual/svg-masks.html",
+      "chrome_inline_fallback": {
+        "failures": [
+          "raster"
+        ],
+        "per_page": [
+          {
+            "mae": 0.02293099547511312,
+            "ink_diff": 0.10871121622382572
+          }
+        ],
+        "text_diff": 0.0,
+        "text_edits": []
+      }
+    },
+    {
+      "id": "variables-dispatch",
+      "oracle_gap": null,
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.15,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.002469427244582043,
+          "ink_diff": 0.027714438349381736
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": [
+        {
+          "mae": 0.0035548327012560853,
+          "ink_diff": 0.01306399315600222
+        },
+        {
+          "mae": 0.005558749562925307,
+          "ink_diff": 0.02825197566893753
+        },
+        {
+          "mae": 0.005174927378358751,
+          "ink_diff": 0.01765697029140748
+        },
+        {
+          "mae": 0.003981622690228355,
+          "ink_diff": 0.018901180379322775
+        }
+      ]
+    },
+    {
+      "id": "dispatch-color-palette",
+      "oracle_gap": "modern-color-gamut",
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.15,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.002367389060887513,
+          "ink_diff": 0.008809384259945959
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": [
+        {
+          "mae": 0.0,
+          "ink_diff": 0.0
+        },
+        {
+          "mae": 0.00130718954248366,
+          "ink_diff": 0.00303951367781155
+        },
+        {
+          "mae": 0.00261437908496732,
+          "ink_diff": 0.005865102639296188
+        },
+        {
+          "mae": 0.00130718954248366,
+          "ink_diff": 0.002652519893899204
+        },
+        {
+          "mae": 0.00130718954248366,
+          "ink_diff": 0.002173913043478261
+        },
+        {
+          "mae": 0.00261437908496732,
+          "ink_diff": 0.007407407407407408
+        },
+        {
+          "mae": 0.00130718954248366,
+          "ink_diff": 0.0020920502092050207
+        },
+        {
+          "mae": 0.00261437908496732,
+          "ink_diff": 0.007168458781362007
+        },
+        {
+          "mae": 0.00130718954248366,
+          "ink_diff": 0.001968503937007874
+        },
+        {
+          "mae": 0.00130718954248366,
+          "ink_diff": 0.002
+        },
+        {
+          "mae": 0.00130718954248366,
+          "ink_diff": 0.0018726591760299626
+        },
+        {
+          "mae": 0.00261437908496732,
+          "ink_diff": 0.005305039787798408
+        },
+        {
+          "mae": 0.00261437908496732,
+          "ink_diff": 0.005076142131979695
+        },
+        {
+          "mae": 0.0,
+          "ink_diff": 0.0
+        },
+        {
+          "mae": 0.00130718954248366,
+          "ink_diff": 0.0020491803278688526
+        },
+        {
+          "mae": 0.00130718954248366,
+          "ink_diff": 0.002109704641350211
+        },
+        {
+          "mae": 0.00261437908496732,
+          "ink_diff": 0.007751937984496124
+        },
+        {
+          "mae": 0.00261437908496732,
+          "ink_diff": 0.007936507936507936
+        },
+        {
+          "mae": 0.00261437908496732,
+          "ink_diff": 0.005376344086021506
+        },
+        {
+          "mae": 0.004820261437908497,
+          "ink_diff": 0.06742857142857143
+        },
+        {
+          "mae": 0.0,
+          "ink_diff": 0.0
+        },
+        {
+          "mae": 0.00261437908496732,
+          "ink_diff": 0.005235602094240838
+        },
+        {
+          "mae": 0.00261437908496732,
+          "ink_diff": 0.017391304347826087
+        },
+        {
+          "mae": 0.0,
+          "ink_diff": 0.0
+        },
+        {
+          "mae": 6.293875574921326e-05,
+          "ink_diff": 0.00011801016702977488
+        },
+        {
+          "mae": 0.0,
+          "ink_diff": 0.0
+        },
+        {
+          "mae": 0.00130718954248366,
+          "ink_diff": 0.002109704641350211
+        },
+        {
+          "mae": 0.0,
+          "ink_diff": 0.0
+        }
+      ],
+      "reference": "manual/dispatch-color-palette.html",
+      "chrome_inline_fallback": {
+        "failures": [
+          "raster"
+        ],
+        "per_page": [
+          {
+            "mae": 0.01588557791537668,
+            "ink_diff": 0.05794933380265651
+          }
+        ],
+        "text_diff": 0.0,
+        "text_edits": []
+      }
+    },
+    {
+      "id": "report-inline-badges",
+      "oracle_gap": null,
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.28,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.004621001031991744,
+          "ink_diff": 0.26754199248653776
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": [
+        {
+          "mae": 0.00261437908496732,
+          "ink_diff": 0.011627906976744186
+        },
+        {
+          "mae": 0.00392156862745098,
+          "ink_diff": 0.038461538461538464
+        }
+      ]
+    },
+    {
+      "id": "letter-inline-fragments",
+      "oracle_gap": null,
+      "nome_pages": 3,
+      "chrome_pages": 3,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.014,
+        "max_ink_diff": 0.15,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.013397198879551821,
+          "ink_diff": 0.13858287793881585
+        },
+        {
+          "mae": 0.012146778711484594,
+          "ink_diff": 0.1291810154788432
+        },
+        {
+          "mae": 0.002780392156862745,
+          "ink_diff": 0.12817665289256197
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": [
+        {
+          "mae": 0.00261437908496732,
+          "ink_diff": 0.011627906976744186
+        }
+      ]
+    },
+    {
+      "id": "report-inline-opacity",
+      "oracle_gap": null,
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.15,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.004175954592363261,
+          "ink_diff": 0.05802151162061259
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": [
+        {
+          "mae": 0.00261437908496732,
+          "ink_diff": 0.013888888888888888
+        }
+      ]
+    },
+    {
+      "id": "letter-text-controls",
+      "oracle_gap": null,
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.27,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.005789901960784313,
+          "ink_diff": 0.2611754820449319
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": []
+    },
+    {
+      "id": "invoice-tabular-figures",
+      "oracle_gap": null,
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.15,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.0009710354317165463,
+          "ink_diff": 0.028370761672737214
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": []
+    },
+    {
+      "id": "report-clipped-dispatch",
+      "oracle_gap": null,
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.15,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.0032402310300234174,
+          "ink_diff": 0.05635688259647692
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": [
+        {
+          "mae": 0.0,
+          "ink_diff": 0.0
+        },
+        {
+          "mae": 0.0,
+          "ink_diff": 0.0
+        }
+      ]
+    },
+    {
+      "id": "report-transformed-dispatch",
+      "oracle_gap": null,
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.15,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.002514705882352941,
+          "ink_diff": 0.08160193818368695
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": []
+    },
+    {
+      "id": "report-shadow-panels",
+      "oracle_gap": null,
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.15,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.0041915266106442575,
+          "ink_diff": 0.07895318276102004
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": [
+        {
+          "mae": 0.003994974962725406,
+          "ink_diff": 0.055358898136119
+        },
+        {
+          "mae": 0.0060467186635534175,
+          "ink_diff": 0.05895323450680249
+        },
+        {
+          "mae": 0.004429871276317531,
+          "ink_diff": 0.04153875440433459
+        },
+        {
+          "mae": 0.005143171169312616,
+          "ink_diff": 0.061742255101351604
+        }
+      ]
+    },
+    {
+      "id": "memo-text-shadows",
+      "oracle_gap": null,
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.15,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.004740021008403361,
+          "ink_diff": 0.14870245777838803
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": [
+        {
+          "mae": 0.006780245234826554,
+          "ink_diff": 0.07180114839961331
+        },
+        {
+          "mae": 0.005249800326015744,
+          "ink_diff": 0.0988514900368457
+        },
+        {
+          "mae": 0.004637703635487681,
+          "ink_diff": 0.10032168661727439
+        },
+        {
+          "mae": 0.003660654182186996,
+          "ink_diff": 0.08382433032259325
+        }
+      ]
+    },
+    {
+      "id": "review-outline-cards",
+      "oracle_gap": null,
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.15,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.006806897759103641,
+          "ink_diff": 0.10742833459970988
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": [
+        {
+          "mae": 0.0074527707173404345,
+          "ink_diff": 0.07002523663005607
+        },
+        {
+          "mae": 0.006920082783627855,
+          "ink_diff": 0.061102707619055834
+        },
+        {
+          "mae": 0.007603088689179375,
+          "ink_diff": 0.08523436427243682
+        },
+        {
+          "mae": 0.005677414291333818,
+          "ink_diff": 0.06348255036163697
+        }
+      ]
+    },
+    {
+      "id": "sizing-ratio-cards",
+      "oracle_gap": null,
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.15,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.005809005083514888,
+          "ink_diff": 0.10704010491241686
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": []
+    },
+    {
+      "id": "type-alignment-register",
+      "oracle_gap": null,
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.15,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.0030880821078431374,
+          "ink_diff": 0.05683234191311212
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": [
+        {
+          "mae": 0.0045503812636165574,
+          "ink_diff": 0.05345216772167807
+        },
+        {
+          "mae": 0.0034427196804647786,
+          "ink_diff": 0.027734610673345886
+        },
+        {
+          "mae": 0.0038721178286129265,
+          "ink_diff": 0.12764994403844887
+        },
+        {
+          "mae": 0.0052451805638080145,
+          "ink_diff": 0.040305210874841665
+        }
+      ]
+    },
+    {
+      "id": "layout-math-register",
+      "oracle_gap": null,
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.15,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.0020572916666666665,
+          "ink_diff": 0.022800584020916097
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": [
+        {
+          "mae": 0.0008141566811909949,
+          "ink_diff": 0.004635012919896641
+        },
+        {
+          "mae": 0.00196078431372549,
+          "ink_diff": 0.005415162454873646
+        },
+        {
+          "mae": 0.0010457516339869282,
+          "ink_diff": 0.002066471499913897
+        }
+      ]
+    },
+    {
+      "id": "counter-style-register",
+      "oracle_gap": null,
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.15,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.002840563725490196,
+          "ink_diff": 0.05615897698061002
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": [
+        {
+          "mae": 0.005956059234696057,
+          "ink_diff": 0.04728371247532843
+        },
+        {
+          "mae": 0.005726613562091503,
+          "ink_diff": 0.05484134747299673
+        },
+        {
+          "mae": 0.006898288318595412,
+          "ink_diff": 0.0407033571304721
+        }
+      ]
+    },
+    {
+      "id": "clipped-production-cards",
+      "oracle_gap": null,
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.15,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.002879901960784314,
+          "ink_diff": 0.02811028322007481
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": [
+        {
+          "mae": 0.002813379402687001,
+          "ink_diff": 0.005953995292936718
+        },
+        {
+          "mae": 0.003405537562247121,
+          "ink_diff": 0.021129982412739768
+        },
+        {
+          "mae": 0.002447353362641353,
+          "ink_diff": 0.006767087061512861
+        },
+        {
+          "mae": 0.0018671299538333852,
+          "ink_diff": 0.003832170192506395
+        },
+        {
+          "mae": 0.0034768826512086314,
+          "ink_diff": 0.009169873414704493
+        },
+        {
+          "mae": 0.0035077731902946364,
+          "ink_diff": 0.009914513242183195
+        }
+      ]
+    },
+    {
+      "id": "masked-production-cards",
+      "oracle_gap": null,
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.15,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.00328296568627451,
+          "ink_diff": 0.03452804751360422
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": [
+        {
+          "mae": 0.0021411733096016183,
+          "ink_diff": 0.006610679785116075
+        },
+        {
+          "mae": 0.0036878785078846353,
+          "ink_diff": 0.011572870205723453
+        },
+        {
+          "mae": 0.0028629015263512813,
+          "ink_diff": 0.008880162648473047
+        },
+        {
+          "mae": 0.0027657417133520076,
+          "ink_diff": 0.008603006911449045
+        },
+        {
+          "mae": 0.0013509570494864612,
+          "ink_diff": 0.008038194444444445
+        },
+        {
+          "mae": 0.002643294007417782,
+          "ink_diff": 0.005220584512891584
+        }
+      ]
+    },
+    {
+      "id": "blended-production-cards",
+      "oracle_gap": null,
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.15,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.001520343137254902,
+          "ink_diff": 0.01185669134660322
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": [
+        {
+          "mae": 0.00261437908496732,
+          "ink_diff": 0.0030911901081916537
+        },
+        {
+          "mae": 0.0,
+          "ink_diff": 0.0
+        },
+        {
+          "mae": 0.00261437908496732,
+          "ink_diff": 0.004662004662004662
+        },
+        {
+          "mae": 0.00261437908496732,
+          "ink_diff": 0.0044742729306487695
+        },
+        {
+          "mae": 0.00261437908496732,
+          "ink_diff": 0.0044943820224719105
+        },
+        {
+          "mae": 0.0019330560507031095,
+          "ink_diff": 0.0029476074849901545
+        }
+      ]
+    },
+    {
+      "id": "image-sampling-register",
+      "oracle_gap": null,
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.15,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.00581686274509804,
+          "ink_diff": 0.05062111801242236
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": [
+        {
+          "mae": 0.004447621641249093,
+          "ink_diff": 0.007560939287949179
+        },
+        {
+          "mae": 0.0,
+          "ink_diff": 0.0
+        }
+      ]
+    },
+    {
+      "id": "sticky-print-register",
+      "oracle_gap": null,
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.15,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.0036886274509803922,
+          "ink_diff": 0.04038296410784819
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": []
+    }
+  ]
+}

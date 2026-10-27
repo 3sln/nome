@@ -1,0 +1,125 @@
+;; D1185. Print is the unscrolled initial scrollport. Sticky moves visually,
+;; retains its normal-flow allocation, and never joins the fixed repeat list.
+(ns nome.stickyposition
+ (:require [nome.lang :refer [I32 Blob Cells new-cells]]
+           [nome.port :refer [cells-at cells-set cells-len cells-push]]
+           [nome.usedtext :refer [ut-blank ut-word us-position us-overflow-x us-overflow-y]]
+           [nome.kwtable :refer [kwt-positioned kwt-overflow]]
+           [nome.usedlen :refer [ul-size ul-top ul-pct-of]]
+           [nome.layoutplans :refer [mp-eval]]
+           [nome.layoutfill :refer [lo-mode lo-dir]]
+           [nome.boxtree :refer [bx-count bx-at bf-el bf-outer bf-inner]]
+           [nome.display :refer [ot-inline it-flow]]
+           [nome.positioned :refer [po-auto po-parents]]
+           [nome.sizing :refer [sz-is-auto]]
+           [nome.round :refer [rd-fp-count rd-fp-at rd-fp-box rd-fp-page rd-fp-inline rd-fp-block rd-fp-frag rd-rel-stride rd-rel-x rd-rel-y rd-rel-stops]]
+           [nome.fragment :refer [fr-at ff-inline-size ff-block-size ff-mode]]
+           [nome.geom :refer [gm-width gm-height]]
+           [nome.blocklayout :refer [bm-at bm-margin-block-start bm-edges-block-start bm-border-block-start]]
+           [nome.wm :refer [wm-horizontal-tb wm-vertical-rl wm-sideways-rl wm-logical wm-physical lg-block-end lg-inline-end px-left px-top px-right px-bottom]]
+           [nome.lu :refer [lu-add lu-sub lu-scale]]
+           [kin.lang :refer [defn declarefn return let set while if do + - * quot rem < > <= >= == != and or]]))
+(defn ^I32 sp-min [^I32 a ^I32 b] (if (< a b) (return a)) (return b))
+(defn ^I32 sp-max [^I32 a ^I32 b] (if (> a b) (return a)) (return b))
+(defn ^:pub ^I32 sp-axis [^I32 pos ^I32 size ^I32 cb0 ^I32 cb1 ^I32 margin0 ^I32 margin1
+                         ^I32 port0 ^I32 port1 ^I32 inset0 ^I32 inset1 ^I32 flip]
+ (if (and (== inset0 (po-auto)) (== inset1 (po-auto))) (return 0))
+ (let [^:mut ^I32 start inset0 ^:mut ^I32 end inset1 ^:mut ^I32 move 0]
+  (if (== start (po-auto)) (set start 0)) (if (== end (po-auto)) (set end 0))
+  (let [^I32 missing (- size (- (- port1 port0) (+ start end)))]
+   (if (> missing 0) (if (== flip 1) (set start (- start missing)) (set end (- end missing)))))
+  (if (!= inset0 (po-auto)) (if (< pos (+ port0 start)) (set move (- (+ port0 start) pos))))
+  (if (!= inset1 (po-auto)) (if (> (+ pos move size) (- port1 end)) (set move (- (- port1 end) (+ pos size)))))
+  (let [^I32 m0 (sp-min margin0 (sp-max 0 (- pos cb0))) ^I32 m1 (sp-min margin1 (sp-max 0 (- cb1 (+ pos size))))
+        ^I32 low (sp-min 0 (- (+ cb0 m0) pos)) ^I32 high (sp-max 0 (- (- cb1 m1) (+ pos size)))]
+   (return (sp-max low (sp-min high move))))))
+(defn ^I32 sp-offset [^Cells rel ^Cells parents ^I32 box ^I32 axis]
+ (let [^:mut ^I32 b box ^:mut ^I32 value 0 ^:mut ^I32 depth 0 ^I32 n (cells-len parents)]
+  (while (and (>= b 0) (< depth n))
+   (let [^I32 at (* b (rd-rel-stride)) ^I32 stop (cells-at rel (+ at (rd-rel-stops)))]
+    (set value (lu-add value (cells-at rel (+ at axis))))
+    (if (== stop 1) (set b -1)
+     (if (< stop -1) (set b (- -2 stop)) (set b (cells-at parents b))))
+    (set depth (+ depth 1)))) (return value)))
+;; Model edges use block-start/end, inline-start/end order, mapped physically.
+(defn ^I32 sp-edge [^Cells model ^Cells boxes ^Cells wmd ^I32 box ^I32 first ^I32 side]
+ (if (< box 0) (return 0))
+ (let [^I32 el (bx-at boxes box (bf-el)) ^I32 logical (wm-logical side (lo-mode wmd el) (lo-dir wmd el) 0)]
+  (return (bm-at model box (+ first (- logical 2))))))
+(defn ^I32 sp-margin [^Cells model ^Cells boxes ^Cells wmd ^I32 box ^I32 side]
+ (let [^I32 value (sp-edge model boxes wmd box (bm-margin-block-start) side)]
+  (if (== (sz-is-auto value) 1) (return 0)) (return value)))
+(defn ^I32 sp-inset [^Blob t ^Cells rows ^Cells lens ^Cells model ^I32 box ^I32 el ^I32 side ^I32 basis]
+ (let [^:mut ^I32 value (ul-size t rows lens el (+ (ul-top) side))
+       ^I32 percent (ul-pct-of t rows el (+ (ul-top) side)) ^:mut ^I32 field 100]
+  (if (== (sz-is-auto percent) 0) (set value (lu-scale basis percent 6400)))
+  (if (== side (px-right)) (set field 103)) (if (== side (px-bottom)) (set field 101)) (if (== side (px-left)) (set field 102))
+  (return (mp-eval model box field basis value))))
+(defn ^I32 sp-scroll [^Cells boxes ^Blob t ^Cells rows ^I32 b]
+ (let [^I32 el (bx-at boxes b (bf-el)) ^I32 x (ut-word t rows el (us-overflow-x) (kwt-overflow)) ^I32 y (ut-word t rows el (us-overflow-y) (kwt-overflow))]
+  (if (or (and (== (ut-blank t rows el (us-overflow-x)) 0) (< x 0))
+          (and (== (ut-blank t rows el (us-overflow-y)) 0) (< y 0))) (return 1))) (return 0))
+(defn ^I32 sp-bound [^Cells rects ^I32 box ^I32 axis ^I32 end]
+ (return (cells-at rects (+ (* box 5) axis (* end 2)))))
+(declarefn sp-box)
+(defn ^I32 sp-box [^Cells boxes ^Cells parents ^Blob t ^Cells rows ^Cells lens ^Cells wmd ^Cells model ^Cells rects
+                    ^I32 b ^I32 width ^I32 height ^I32 depth ^:mut ^Cells rel ^:mut ^Cells done]
+ (if (or (< b 0) (> depth 256)) (return 0))
+ (if (== (cells-at done b) 1) (return 0))
+ (let [^I32 parent (cells-at parents b)]
+  (if (>= parent 0) (sp-box boxes parents t rows lens wmd model rects parent width height (+ depth 1) rel done))
+  (cells-set done b 1)
+  (let [^I32 el (bx-at boxes b (bf-el))]
+   (if (!= (ut-word t rows el (us-position) (kwt-positioned)) 3) (return 0))
+   (if (== (cells-at rects (+ (* b 5) 4)) 0) (return 0))
+   (cells-set rel (* b (rd-rel-stride)) 0) (cells-set rel (+ (* b (rd-rel-stride)) 1) 0)
+   (let [^:mut ^I32 cb parent ^:mut ^I32 scroll parent ^:mut ^I32 axis 0]
+    (while (and (>= cb 0) (and (== (bx-at boxes cb (bf-outer)) (ot-inline)) (== (bx-at boxes cb (bf-inner)) (it-flow)))) (set cb (cells-at parents cb)))
+    (while (>= scroll 0) (if (== (sp-scroll boxes t rows scroll) 1) (set scroll (- -2 scroll)) (set scroll (cells-at parents scroll))))
+    (if (< scroll -1) (set scroll (- -2 scroll)))
+    (while (< axis 2)
+     (let [^:mut ^I32 side0 (px-left) ^:mut ^I32 side1 (px-right) ^:mut ^I32 port0 0 ^:mut ^I32 port1 width
+           ^:mut ^I32 cb0 0 ^:mut ^I32 cb1 width ^:mut ^I32 m0 0 ^:mut ^I32 m1 0 ^:mut ^I32 flip 0
+           ^I32 ancestor (sp-offset rel parents b axis) ^I32 pos (+ (sp-bound rects b axis 0) ancestor)
+           ^I32 size (- (sp-bound rects b axis 1) (sp-bound rects b axis 0))]
+      (if (== axis 1) (do (set side0 (px-top)) (set side1 (px-bottom)) (set port1 height) (set cb1 height)))
+      (if (>= cb 0)
+       (do (let [^I32 shift (sp-offset rel parents cb axis)]
+        (set cb0 (+ (sp-bound rects cb axis 0) shift (sp-edge model boxes wmd cb (bm-edges-block-start) side0)))
+        (set cb1 (- (+ (sp-bound rects cb axis 1) shift) (sp-edge model boxes wmd cb (bm-edges-block-start) side1))))
+        (set m0 (sp-margin model boxes wmd b side0)) (set m1 (sp-margin model boxes wmd b side1))
+        (let [^I32 cb-el (bx-at boxes cb (bf-el)) ^I32 cb-mode (lo-mode wmd cb-el) ^I32 cb-dir (lo-dir wmd cb-el)
+              ^I32 inline-end (wm-physical (lg-inline-end) cb-mode cb-dir) ^I32 block-end (wm-physical (lg-block-end) cb-mode cb-dir)]
+         (if (or (== inline-end side0) (== block-end side0)) (set flip 1)))))
+      (if (>= scroll 0)
+       (let [^I32 shift (sp-offset rel parents scroll axis)]
+        ;; Chrome print uses the unscrolled content box on both edges.
+        ;; Retained padding-box spec/Chrome discrepancy: research D1185.
+        (set port0 (+ (sp-bound rects scroll axis 0) shift (sp-edge model boxes wmd scroll (bm-edges-block-start) side0)))
+        (set port1 (- (+ (sp-bound rects scroll axis 1) shift) (sp-edge model boxes wmd scroll (bm-edges-block-start) side1)))))
+      (let [^I32 basis (- port1 port0) ^I32 inset0 (sp-inset t rows lens model b el side0 basis) ^I32 inset1 (sp-inset t rows lens model b el side1 basis)
+            ^I32 move (sp-axis pos size cb0 cb1 m0 m1 port0 port1 inset0 inset1 flip)]
+       (cells-set rel (+ (* b (rd-rel-stride)) axis) move))
+      (set axis (+ axis 1))))))) (return 1))
+(defn ^:pub ^I32 sp-resolve [^Cells boxes ^Cells kids ^Blob t ^Cells rows ^Cells lens ^Cells wmd ^Cells model ^Cells frags
+                             ^Cells placed ^I32 inline ^I32 room ^I32 mode ^:mut ^Cells rel]
+ (let [^I32 count (bx-count boxes) ^Cells parents (new-cells) ^Cells rects (new-cells) ^Cells done (new-cells)
+       ^I32 width (gm-width inline room mode) ^I32 height (gm-height inline room mode) ^:mut ^I32 b 0 ^:mut ^I32 any 0]
+  (while (< b count) (do (if (== (ut-word t rows (bx-at boxes b (bf-el)) (us-position) (kwt-positioned)) 3) (set any 1)) (set b (+ b 1))))
+  (if (== any 0) (return 0))
+  (po-parents boxes kids parents)
+  (set b 0) (while (< b count) (do (cells-push done 0) (cells-push rects 0) (cells-push rects 0) (cells-push rects 0) (cells-push rects 0) (cells-push rects 0) (set b (+ b 1))))
+  (let [^:mut ^I32 p 0]
+   (while (< p (rd-fp-count placed))
+    (let [^I32 box (rd-fp-at placed p (rd-fp-box)) ^I32 at (* box 5) ^I32 f (rd-fp-at placed p (rd-fp-frag))
+          ^I32 page (rd-fp-at placed p (rd-fp-page)) ^:mut ^I32 x (rd-fp-at placed p (rd-fp-inline)) ^:mut ^I32 y (rd-fp-at placed p (rd-fp-block))
+          ^I32 w (gm-width (fr-at frags f (ff-inline-size)) (fr-at frags f (ff-block-size)) (fr-at frags f (ff-mode)))
+          ^I32 h (gm-height (fr-at frags f (ff-inline-size)) (fr-at frags f (ff-block-size)) (fr-at frags f (ff-mode)))]
+     (if (== mode (wm-horizontal-tb)) (set y (+ y (* page height)))
+      (if (or (== mode (wm-vertical-rl)) (== mode (wm-sideways-rl))) (set x (- x (* page width))) (set x (+ x (* page width)))))
+     (if (== (cells-at rects (+ at 4)) 0)
+      (do (cells-set rects at x) (cells-set rects (+ at 1) y) (cells-set rects (+ at 2) (+ x w)) (cells-set rects (+ at 3) (+ y h)) (cells-set rects (+ at 4) 1))
+      (do (cells-set rects at (sp-min x (cells-at rects at))) (cells-set rects (+ at 1) (sp-min y (cells-at rects (+ at 1))))
+          (cells-set rects (+ at 2) (sp-max (+ x w) (cells-at rects (+ at 2)))) (cells-set rects (+ at 3) (sp-max (+ y h) (cells-at rects (+ at 3))))))
+     (set p (+ p 1)))))
+  (set b 0) (while (< b count) (do (sp-box boxes parents t rows lens wmd model rects b width height 0 rel done) (set b (+ b 1))))) (return 1))

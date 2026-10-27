@@ -1,0 +1,34 @@
+(ns nome.stickypositiontest
+ (:require [nome.lang :refer [I32]]
+           [nome.test :refer [deftest assert-eq]]
+           [nome.stickyposition :refer [sp-axis]]
+           [nome.positioned :refer [po-auto]]
+           [kin.lang :refer [let]]))
+(deftest test-sticky-auto-never-adds-an-offset
+ (assert-eq (sp-axis 60 20 0 180 0 0 0 180 (po-auto) (po-auto) 0) 0 "auto axes retain normal flow"))
+(deftest test-sticky-start-inset-is-a-constraint
+ (assert-eq (sp-axis 0 20 0 180 0 0 0 180 20 (po-auto) 0) 20 "first border reaches top20")
+ (assert-eq (sp-axis 60 20 0 180 0 0 0 180 20 (po-auto) 0) 0 "later border never receives relative +20")
+ (assert-eq (sp-axis 0 20 0 180 0 0 0 180 -20 (po-auto) 0) 0 "negative top permits normal zero"))
+(deftest test-sticky-end-inset-can-only-push-inward
+ (assert-eq (sp-axis 150 20 0 180 0 0 0 180 (po-auto) 20 0) -10 "border end170 reaches view end160")
+ (assert-eq (sp-axis 60 20 0 180 0 0 0 180 (po-auto) 20 0) 0 "already inside stays at60"))
+(deftest test-sticky-position-box-retains-containing-block
+ (assert-eq (sp-axis 0 20 0 30 0 0 0 180 20 (po-auto) 0) 10 "CBend30 caps requested20")
+ (assert-eq (sp-axis 40 20 40 70 0 0 0 180 80 (po-auto) 0) 10 "CB cap is translated with its origin")
+ (assert-eq (sp-axis 330 20 180 360 0 0 0 180 (po-auto) 20 0) -150 "later page remains inside its own CB"))
+(deftest test-sticky-view-rectangle-expands-on-the-logical-end
+ (assert-eq (sp-axis 0 220 0 240 0 0 0 240 20 20 0) 20 "LTR right inset reduces to zero")
+ (assert-eq (sp-axis 0 220 0 240 0 0 0 240 20 20 1) 0 "RTL left inset reduces to zero")
+ (assert-eq (sp-axis 0 150 0 180 0 0 0 180 20 20 0) 20 "vertical box150 gets a150px view"))
+(deftest test-sticky-unscrolled-nested-scrollport-has-its-own-origin
+ (assert-eq (sp-axis 40 20 40 200 0 0 40 120 20 (po-auto) 0) 20 "nested scroll origin40 supplies top60")
+ (assert-eq (sp-axis 40 20 40 200 0 0 0 180 20 (po-auto) 0) 0 "clip without a scrollport retains root constraint"))
+(deftest test-sticky-margins-and-oversized-containing-block-overflow
+ (assert-eq (sp-axis 200 40 0 240 200 0 0 240 (po-auto) 20 0) 0 "authored start margin constrains inward movement")
+ (assert-eq (sp-axis 80 80 0 240 0 0 0 240 (po-auto) 100 0) -20 "auto margins contribute zero")
+ (assert-eq (sp-axis 0 100 0 60 0 0 0 60 20 (po-auto) 0) 0 "a pre-existing overflow is not pushed farther out"))
+
+(deftest test-sticky-padded-scrollport-print-compatibility
+ (assert-eq (sp-axis 55 20 55 215 0 0 55 135 20 (po-auto) 0) 20 "content origin55 plus top20 reaches75")
+ (assert-eq (sp-axis 145 20 55 215 0 0 55 135 (po-auto) 20 0) -50 "content end135 minus bottom20 caps border top95"))

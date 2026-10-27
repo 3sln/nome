@@ -2900,6 +2900,24 @@
         }
       ],
       "page_footer": false
+    },
+    {
+      "id": "sticky-print-register",
+      "title": "Sticky print register",
+      "category": "report",
+      "features": [
+        "sticky",
+        "scrollport",
+        "native text"
+      ],
+      "required_text": [
+        "Sticky print register",
+        "First constrained label",
+        "Later label stays here"
+      ],
+      "identity": true,
+      "nome_pages": 1,
+      "page_footer": false
     }
   ],
   "oracle_gaps": {

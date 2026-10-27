@@ -1607,6 +1607,18 @@ transparency group. SVG references use page mask scopes 41/42 and page-space
 Forms, while masked content retains native group ownership. Geometry, precision and browser/identity evidence are in
 [HTML clipping research](docs/research/css-html-clips.md).
 
+**Sticky print constraints (D1185).** `position: sticky` retains normal-flow
+allocation and receives a visual inset constraint against the unscrolled initial
+print scrollport or nearest nested scroll container. Percentages and inset math
+use that scrollport, containing-block position-box limits cap movement, and the
+logical end inset weakens for an undersized view rectangle. Sticky always forms
+a stacking context and never joins fixed-position page repetition. Explicit
+nested scrollports match Chrome print's content-origin behavior. The initial
+print medium supplies viewport dimensions; Chrome's unrelated launch viewport
+is not inferred. Oversized authored fixed-height block fragmentation and
+varying named-page/vertical fragmented scrollports remain bounded compatibility
+gaps documented in `docs/research/css-sticky-print.md`.
+
 **HTML masks (D1182).** Sparse mask-image/mode/size/position/repeat/origin/clip/
 composite lists apply to complete atomic HTML paint contexts. All-none lists
 have no effect; unavailable non-none images and none layers within an active

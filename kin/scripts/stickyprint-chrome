@@ -1,0 +1,31 @@
+#!/usr/bin/env python3
+"""D1185 actual printed geometry, independently derived Position3 scene arithmetic."""
+from pathlib import Path
+import argparse,runpy,tempfile,json,re,hashlib,subprocess
+api=runpy.run_path(str(Path(__file__).with_name('acceptance')),run_name='stickyprint_chrome_api');p=argparse.ArgumentParser();p.add_argument('--output',type=Path,required=True);p.add_argument('--record-document',action='store_true');a=p.parse_args();root=api['CORPUS'];cases=json.loads((root/'stickyinput/cases.json').read_text());names=[f'stickyinput/case-{i:02d}.html' for i in range(len(cases))]+['stickyinput/'+n+'.html' for n in ['two-top','bottom-before-next','bottom-after-first','fragmented']];result=dict(cases=[],pagination={},sources={n:hashlib.sha256((root/n).read_bytes()).hexdigest() for n in names},observer_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest())
+def rects(pdf,prefix):
+ api['run'](['pdftoppm','-r','96',pdf,prefix]);rectangles=[]
+ for ppm in sorted(prefix.parent.glob(prefix.name+'-*.ppm')):
+  raw=ppm.read_bytes();m=re.match(rb'P6\s+(\d+)\s+(\d+)\s+255\s',raw);width,height=map(int,m.groups());data=raw[m.end():];xs=[];ys=[]
+  for y in range(height):
+   for x in range(width):
+    r,g,b=data[(y*width+x)*3:(y*width+x)*3+3]
+    if r>210 and g<50 and b<80:xs.append(x);ys.append(y)
+  rectangles.append([min(xs),min(ys),max(xs)-min(xs)+1,max(ys)-min(ys)+1] if xs else [])
+ return rectangles
+with tempfile.TemporaryDirectory(prefix='nome-stickyprint-chrome-') as tmp:
+ w=Path(tmp);server=api['FixtureServer'](names);chrome=api['Chrome'](w,server.origin)
+ try:
+  result['chrome']=chrome.version;result['viewport']={'width':240,'height':180,'deviceScaleFactor':1,'mobile':False};script=w/'observe.mjs';s=Path('kin/scripts/acceptance-chrome.mjs').read_text();s=re.sub(r'const props=\[[^;]+;',"const props=['position','top','right','bottom','left','overflow-x','overflow-y','direction','margin-left','margin-right'];",s);s=s.replace("  await call('Page.enable');","  await call('Page.enable');\n  await call('Emulation.setDeviceMetricsOverride',{width:240,height:180,deviceScaleFactor:1,mobile:false});");script.write_text(s)
+  for i,name in enumerate(names):
+   api['disk_check']();pdf=w/f'p{i}.pdf';api['run'](['node',script,chrome.endpoint,server.origin+'/'+name,pdf,w/'math.json',w/'computed.json']);geometry=rects(pdf,w/f'v{i}');observed=dict(print_rects=geometry,computed=json.loads((w/'computed.json').read_text()))
+   if i<len(cases):
+    c=cases[i];observed.update(name=c['name'],spec_rect=c['rect'],reason=c['reason']);result['cases'].append(observed);print(c['name'],geometry,'spec',c['rect'],flush=True)
+   else:result['pagination'][Path(name).stem]=observed;print(name,geometry,flush=True)
+  manifest=json.loads((root/'manifest.json').read_text());doc=next(d for d in manifest['documents'] if d['id']=='sticky-print-register');chrome.render(doc,w/'document.pdf');reference=dict(pages=api['page_count'](w/'document.pdf'),words=api['pdf_words'](w/'document.pdf'),rasters=api['raster'](w/'document.pdf',w/'raster',manifest['raster']),regions=api['regions'](w/'document.pdf',w/'raster',doc));result['document']=dict(id=doc['id'],pages=reference['pages'],words=reference['words'])
+  assert reference['pages']==1
+  if a.record_document:
+   ref=json.loads(api['REFERENCE'].read_text());previous=json.loads(subprocess.check_output(['git','show','HEAD:test/acceptance/chrome-reference.json']));assert doc['id'] not in previous['documents'];ref['documents'][doc['id']]=reference;assert all(ref['documents'][k]==v for k,v in previous['documents'].items());ref['fingerprints']=api['fingerprint']();api['REFERENCE'].write_text(json.dumps(ref,sort_keys=True,separators=(',',':'))+'\n')
+  else:assert reference==json.loads(api['REFERENCE'].read_text())['documents'][doc['id']]
+ finally:chrome.close();server.close()
+a.output.write_text(json.dumps(result,indent=2)+'\n');assert all(c['print_rects'][0]==c['spec_rect'] for c in result['cases']), 'Chrome constraint mismatch';print('Chrome printed sticky observations complete')

@@ -26,6 +26,7 @@ import (
 	"nome/port"
 	"nome/round"
 	"nome/settle"
+	"nome/stickyposition"
 	"nome/tablelayout"
 	"nome/textpass"
 	"nome/transformlayout"
@@ -393,6 +394,7 @@ func PjProject(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 	// AND LAST, 9.4.3's SHIFT (D940), a percentage offset (D966)
 	// against the containing block's laid-out size.
 	round.RdRelPercent(rel, relpct, boxes, kids, frags, model, placed, port.NewCells())
+	stickyposition.SpResolve(boxes, kids, t, rows, lens, wmd, model, frags, placed, inline, firstRoom, mode, rel)
 	round.RdPlaceShift(boxes, kids, rel, port.NewCells(), placed)
 	blocklayout.BmCompleteFragmentEdges(model, facts, frags, mode)
 	if tables > 0 {

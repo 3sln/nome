@@ -1,0 +1,1652 @@
+{
+  "cases": [
+    {
+      "print_rects": [
+        [
+          0,
+          20,
+          80,
+          20
+        ]
+      ],
+      "computed": [
+        {
+          "id": "probe",
+          "element": {
+            "position": "sticky",
+            "top": "20px",
+            "right": "auto",
+            "bottom": "auto",
+            "left": "auto",
+            "overflow-x": "visible",
+            "overflow-y": "visible",
+            "direction": "ltr",
+            "margin-left": "0px",
+            "margin-right": "0px"
+          },
+          "before": {
+            "position": "static",
+            "top": "auto",
+            "right": "auto",
+            "bottom": "auto",
+            "left": "auto",
+            "overflow-x": "visible",
+            "overflow-y": "visible",
+            "direction": "ltr",
+            "margin-left": "0px",
+            "margin-right": "0px"
+          },
+          "rects": [
+            {
+              "x": 0,
+              "y": 20,
+              "width": 80,
+              "height": 20
+            }
+          ]
+        }
+      ],
+      "name": "top first",
+      "spec_rect": [
+        0,
+        20,
+        80,
+        20
+      ],
+      "reason": "view top20, normal0; +20 within CB0..180"
+    },
+    {
+      "print_rects": [
+        [
+          0,
+          60,
+          80,
+          20
+        ]
+      ],
+      "computed": [
+        {
+          "id": "probe",
+          "element": {
+            "position": "sticky",
+            "top": "20px",
+            "right": "auto",
+            "bottom": "auto",
+            "left": "auto",
+            "overflow-x": "visible",
+            "overflow-y": "visible",
+            "direction": "ltr",
+            "margin-left": "0px",
+            "margin-right": "0px"
+          },
+          "before": {
+            "position": "static",
+            "top": "auto",
+            "right": "auto",
+            "bottom": "auto",
+            "left": "auto",
+            "overflow-x": "visible",
+            "overflow-y": "visible",
+            "direction": "ltr",
+            "margin-left": "0px",
+            "margin-right": "0px"
+          },
+          "rects": [
+            {
+              "x": 0,
+              "y": 60,
+              "width": 80,
+              "height": 20
+            }
+          ]
+        }
+      ],
+      "name": "top later",
+      "spec_rect": [
+        0,
+        60,
+        80,
+        20
+      ],
+      "reason": "normal60 already inward of top20"
+    },
+    {
+      "print_rects": [
+        [
+          0,
+          80,
+          80,
+          20
+        ]
+      ],
+      "computed": [
+        {
+          "id": "probe",
+          "element": {
+            "position": "relative",
+            "top": "20px",
+            "right": "0px",
+            "bottom": "-20px",
+            "left": "0px",
+            "overflow-x": "visible",
+            "overflow-y": "visible",
+            "direction": "ltr",
+            "margin-left": "0px",
+            "margin-right": "0px"
+          },
+          "before": {
+            "position": "static",
+            "top": "auto",
+            "right": "auto",
+            "bottom": "auto",
+            "left": "auto",
+            "overflow-x": "visible",
+            "overflow-y": "visible",
+            "direction": "ltr",
+            "margin-left": "0px",
+            "margin-right": "0px"
+          },
+          "rects": [
+            {
+              "x": 0,
+              "y": 80,
+              "width": 80,
+              "height": 20
+            }
+          ]
+        }
+      ],
+      "name": "relative control",
+      "spec_rect": [
+        0,
+        80,
+        80,
+        20
+      ],
+      "reason": "relative adds20 to normal60"
+    },
+    {
+      "print_rects": [
+        [
+          0,
+          0,
+          80,
+          20
+        ]
+      ],
+      "computed": [
+        {
+          "id": "probe",
+          "element": {
+            "position": "static",
+            "top": "20px",
+            "right": "auto",
+            "bottom": "auto",
+            "left": "auto",
+            "overflow-x": "visible",
+            "overflow-y": "visible",
+            "direction": "ltr",
+            "margin-left": "0px",
+            "margin-right": "0px"
+          },
+          "before": {
+            "position": "static",
+            "top": "auto",
+            "right": "auto",
+            "bottom": "auto",
+            "left": "auto",
+            "overflow-x": "visible",
+            "overflow-y": "visible",
+            "direction": "ltr",
+            "margin-left": "0px",
+            "margin-right": "0px"
+          },
+          "rects": [
+            {
+              "x": 0,
+              "y": 0,
+              "width": 80,
+              "height": 20
+            }
+          ]
+        }
+      ],
+      "name": "static control",
+      "spec_rect": [
+        0,
+        0,
+        80,
+        20
+      ],
+      "reason": "static ignores insets"
+    },
+    {
+      "print_rects": [
+        [
+          0,
+          60,
+          80,
+          20
+        ]
+      ],
+      "computed": [
+        {
+          "id": "probe",
+          "element": {
+            "position": "sticky",
+            "top": "auto",
+            "right": "auto",
+            "bottom": "auto",
+            "left": "auto",
+            "overflow-x": "visible",
+            "overflow-y": "visible",
+            "direction": "ltr",
+            "margin-left": "0px",
+            "margin-right": "0px"
+          },
+          "before": {
+            "position": "static",
+            "top": "auto",
+            "right": "auto",
+            "bottom": "auto",
+            "left": "auto",
+            "overflow-x": "visible",
+            "overflow-y": "visible",
+            "direction": "ltr",
+            "margin-left": "0px",
+            "margin-right": "0px"
+          },
+          "rects": [
+            {
+              "x": 0,
+              "y": 60,
+              "width": 80,
+              "height": 20
+            }
+          ]
+        }
+      ],
+      "name": "auto insets",
+      "spec_rect": [
+        0,
+        60,
+        80,
+        20
+      ],
+      "reason": "both auto means no sticky shift"
+    },
+    {
+      "print_rects": [
+        [
+          0,
+          0,
+          80,
+          20
+        ]
+      ],
+      "computed": [
+        {
+          "id": "probe",
+          "element": {
+            "position": "sticky",
+            "top": "-20px",
+            "right": "auto",
+            "bottom": "auto",
+            "left": "auto",
+            "overflow-x": "visible",
+            "overflow-y": "visible",
+            "direction": "ltr",
+            "margin-left": "0px",
+            "margin-right": "0px"
+          },
+          "before": {
+            "position": "static",
+            "top": "auto",
+            "right": "auto",
+            "bottom": "auto",
+            "left": "auto",
+            "overflow-x": "visible",
+            "overflow-y": "visible",
+            "direction": "ltr",
+            "margin-left": "0px",
+            "margin-right": "0px"
+          },
+          "rects": [
+            {
+              "x": 0,
+              "y": 0,
+              "width": 80,
+              "height": 20
+            }
+          ]
+        }
+      ],
+      "name": "negative top",
+      "spec_rect": [
+        0,
+        0,
+        80,
+        20
+      ],
+      "reason": "normal0 already inward of top-20"
+    },
+    {
+      "print_rects": [
+        [
+          0,
+          10,
+          80,
+          20
+        ]
+      ],
+      "computed": [
+        {
+          "id": "probe",
+          "element": {
+            "position": "sticky",
+            "top": "20px",
+            "right": "auto",
+            "bottom": "auto",
+            "left": "auto",
+            "overflow-x": "visible",
+            "overflow-y": "visible",
+            "direction": "ltr",
+            "margin-left": "0px",
+            "margin-right": "0px"
+          },
+          "before": {
+            "position": "static",
+            "top": "auto",
+            "right": "auto",
+            "bottom": "auto",
+            "left": "auto",
+            "overflow-x": "visible",
+            "overflow-y": "visible",
+            "direction": "ltr",
+            "margin-left": "0px",
+            "margin-right": "0px"
+          },
+          "rects": [
+            {
+              "x": 0,
+              "y": 10,
+              "width": 80,
+              "height": 20
+            }
+          ]
+        }
+      ],
+      "name": "containing block caps shift",
+      "spec_rect": [
+        0,
+        10,
+        80,
+        20
+      ],
+      "reason": "CB end30 minus border height20 caps requested +20 at +10"
+    },
+    {
+      "print_rects": [
+        [
+          0,
+          40,
+          80,
+          20
+        ]
+      ],
+      "computed": [
+        {
+          "id": "probe",
+          "element": {
+            "position": "sticky",
+            "top": "20px",
+            "right": "auto",
+            "bottom": "auto",
+            "left": "auto",
+            "overflow-x": "visible",
+            "overflow-y": "visible",
+            "direction": "ltr",
+            "margin-left": "0px",
+            "margin-right": "0px"
+          },
+          "before": {
+            "position": "static",
+            "top": "auto",
+            "right": "auto",
+            "bottom": "auto",
+            "left": "auto",
+            "overflow-x": "visible",
+            "overflow-y": "visible",
+            "direction": "ltr",
+            "margin-left": "0px",
+            "margin-right": "0px"
+          },
+          "rects": [
+            {
+              "x": 0,
+              "y": 40,
+              "width": 80,
+              "height": 20
+            }
+          ]
+        }
+      ],
+      "name": "containing block starts later",
+      "spec_rect": [
+        0,
+        40,
+        80,
+        20
+      ],
+      "reason": "normal40 already exceeds root inset20"
+    },
+    {
+      "print_rects": [
+        [
+          0,
+          60,
+          80,
+          20
+        ]
+      ],
+      "computed": [
+        {
+          "id": "probe",
+          "element": {
+            "position": "sticky",
+            "top": "20px",
+            "right": "auto",
+            "bottom": "auto",
+            "left": "auto",
+            "overflow-x": "visible",
+            "overflow-y": "visible",
+            "direction": "ltr",
+            "margin-left": "0px",
+            "margin-right": "0px"
+          },
+          "before": {
+            "position": "static",
+            "top": "auto",
+            "right": "auto",
+            "bottom": "auto",
+            "left": "auto",
+            "overflow-x": "visible",
+            "overflow-y": "visible",
+            "direction": "ltr",
+            "margin-left": "0px",
+            "margin-right": "0px"
+          },
+          "rects": [
+            {
+              "x": 0,
+              "y": 60,
+              "width": 80,
+              "height": 20
+            }
+          ]
+        }
+      ],
+      "name": "overflow hidden",
+      "spec_rect": [
+        0,
+        60,
+        80,
+        20
+      ],
+      "reason": "scrollport top40 + inset20"
+    },
+    {
+      "print_rects": [
+        [
+          0,
+          60,
+          80,
+          20
+        ]
+      ],
+      "computed": [
+        {
+          "id": "probe",
+          "element": {
+            "position": "sticky",
+            "top": "20px",
+            "right": "auto",
+            "bottom": "auto",
+            "left": "auto",
+            "overflow-x": "visible",
+            "overflow-y": "visible",
+            "direction": "ltr",
+            "margin-left": "0px",
+            "margin-right": "0px"
+          },
+          "before": {
+            "position": "static",
+            "top": "auto",
+            "right": "auto",
+            "bottom": "auto",
+            "left": "auto",
+            "overflow-x": "visible",
+            "overflow-y": "visible",
+            "direction": "ltr",
+            "margin-left": "0px",
+            "margin-right": "0px"
+          },
+          "rects": [
+            {
+              "x": 0,
+              "y": 60,
+              "width": 80,
+              "height": 20
+            }
+          ]
+        }
+      ],
+      "name": "overflow auto",
+      "spec_rect": [
+        0,
+        60,
+        80,
+        20
+      ],
+      "reason": "scrollport top40 + inset20"
+    },
+    {
+      "print_rects": [
+        [
+          0,
+          60,
+          80,
+          20
+        ]
+      ],
+      "computed": [
+        {
+          "id": "probe",
+          "element": {
+            "position": "sticky",
+            "top": "20px",
+            "right": "auto",
+            "bottom": "auto",
+            "left": "auto",
+            "overflow-x": "visible",
+            "overflow-y": "visible",
+            "direction": "ltr",
+            "margin-left": "0px",
+            "margin-right": "0px"
+          },
+          "before": {
+            "position": "static",
+            "top": "auto",
+            "right": "auto",
+            "bottom": "auto",
+            "left": "auto",
+            "overflow-x": "visible",
+            "overflow-y": "visible",
+            "direction": "ltr",
+            "margin-left": "0px",
+            "margin-right": "0px"
+          },
+          "rects": [
+            {
+              "x": 0,
+              "y": 60,
+              "width": 80,
+              "height": 20
+            }
+          ]
+        }
+      ],
+      "name": "overflow scroll",
+      "spec_rect": [
+        0,
+        60,
+        80,
+        20
+      ],
+      "reason": "scrollport top40 + inset20"
+    },
+    {
+      "print_rects": [
+        [
+          0,
+          40,
+          80,
+          20
+        ]
+      ],
+      "computed": [
+        {
+          "id": "probe",
+          "element": {
+            "position": "sticky",
+            "top": "20px",
+            "right": "auto",
+            "bottom": "auto",
+            "left": "auto",
+            "overflow-x": "visible",
+            "overflow-y": "visible",
+            "direction": "ltr",
+            "margin-left": "0px",
+            "margin-right": "0px"
+          },
+          "before": {
+            "position": "static",
+            "top": "auto",
+            "right": "auto",
+            "bottom": "auto",
+            "left": "auto",
+            "overflow-x": "visible",
+            "overflow-y": "visible",
+            "direction": "ltr",
+            "margin-left": "0px",
+            "margin-right": "0px"
+          },
+          "rects": [
+            {
+              "x": 0,
+              "y": 40,
+              "width": 80,
+              "height": 20
+            }
+          ]
+        }
+      ],
+      "name": "overflow clip",
+      "spec_rect": [
+        0,
+        40,
+        80,
+        20
+      ],
+      "reason": "non-scroll container; root top20 already satisfied"
+    },
+    {
+      "print_rects": [
+        [
+          0,
+          40,
+          80,
+          20
+        ],
+        []
+      ],
+      "computed": [
+        {
+          "id": "probe",
+          "element": {
+            "position": "sticky",
+            "top": "20px",
+            "right": "auto",
+            "bottom": "auto",
+            "left": "auto",
+            "overflow-x": "visible",
+            "overflow-y": "visible",
+            "direction": "ltr",
+            "margin-left": "0px",
+            "margin-right": "0px"
+          },
+          "before": {
+            "position": "static",
+            "top": "auto",
+            "right": "auto",
+            "bottom": "auto",
+            "left": "auto",
+            "overflow-x": "visible",
+            "overflow-y": "visible",
+            "direction": "ltr",
+            "margin-left": "0px",
+            "margin-right": "0px"
+          },
+          "rects": [
+            {
+              "x": 0,
+              "y": 40,
+              "width": 80,
+              "height": 20
+            }
+          ]
+        }
+      ],
+      "name": "overflow visible",
+      "spec_rect": [
+        0,
+        40,
+        80,
+        20
+      ],
+      "reason": "non-scroll container; root top20 already satisfied"
+    },
+    {
+      "print_rects": [
+        [
+          0,
+          50,
+          80,
+          20
+        ]
+      ],
+      "computed": [
+        {
+          "id": "probe",
+          "element": {
+            "position": "sticky",
+            "top": "80px",
+            "right": "auto",
+            "bottom": "auto",
+            "left": "auto",
+            "overflow-x": "visible",
+            "overflow-y": "visible",
+            "direction": "ltr",
+            "margin-left": "0px",
+            "margin-right": "0px"
+          },
+          "before": {
+            "position": "static",
+            "top": "auto",
+            "right": "auto",
+            "bottom": "auto",
+            "left": "auto",
+            "overflow-x": "visible",
+            "overflow-y": "visible",
+            "direction": "ltr",
+            "margin-left": "0px",
+            "margin-right": "0px"
+          },
+          "rects": [
+            {
+              "x": 0,
+              "y": 50,
+              "width": 80,
+              "height": 20
+            }
+          ]
+        }
+      ],
+      "name": "containing block limits larger inset",
+      "spec_rect": [
+        0,
+        50,
+        80,
+        20
+      ],
+      "reason": "normal40; desired80 capped at CBend70-height20=50"
+    },
+    {
+      "print_rects": [
+        [
+          0,
+          150,
+          80,
+          20
+        ]
+      ],
+      "computed": [
+        {
+          "id": "probe",
+          "element": {
+            "position": "sticky",
+            "top": "auto",
+            "right": "auto",
+            "bottom": "20px",
+            "left": "auto",
+            "overflow-x": "visible",
+            "overflow-y": "visible",
+            "direction": "ltr",
+            "margin-left": "0px",
+            "margin-right": "0px"
+          },
+          "before": {
+            "position": "static",
+            "top": "auto",
+            "right": "auto",
+            "bottom": "auto",
+            "left": "auto",
+            "overflow-x": "visible",
+            "overflow-y": "visible",
+            "direction": "ltr",
+            "margin-left": "0px",
+            "margin-right": "0px"
+          },
+          "rects": [
+            {
+              "x": 0,
+              "y": 150,
+              "width": 80,
+              "height": 20
+            }
+          ]
+        }
+      ],
+      "name": "bottom first page",
+      "spec_rect": [
+        0,
+        140,
+        80,
+        20
+      ],
+      "reason": "view end160 requires border end<=160; normal150 shifts-10"
+    },
+    {
+      "print_rects": [
+        [
+          0,
+          60,
+          80,
+          20
+        ]
+      ],
+      "computed": [
+        {
+          "id": "probe",
+          "element": {
+            "position": "sticky",
+            "top": "auto",
+            "right": "auto",
+            "bottom": "20px",
+            "left": "auto",
+            "overflow-x": "visible",
+            "overflow-y": "visible",
+            "direction": "ltr",
+            "margin-left": "0px",
+            "margin-right": "0px"
+          },
+          "before": {
+            "position": "static",
+            "top": "auto",
+            "right": "auto",
+            "bottom": "auto",
+            "left": "auto",
+            "overflow-x": "visible",
+            "overflow-y": "visible",
+            "direction": "ltr",
+            "margin-left": "0px",
+            "margin-right": "0px"
+          },
+          "rects": [
+            {
+              "x": 0,
+              "y": 60,
+              "width": 80,
+              "height": 20
+            }
+          ]
+        }
+      ],
+      "name": "bottom already inside",
+      "spec_rect": [
+        0,
+        60,
+        80,
+        20
+      ],
+      "reason": "normal end80 precedes view end160"
+    },
+    {
+      "print_rects": [
+        [
+          0,
+          150,
+          80,
+          20
+        ]
+      ],
+      "computed": [
+        {
+          "id": "probe",
+          "element": {
+            "position": "sticky",
+            "top": "20px",
+            "right": "auto",
+            "bottom": "30px",
+            "left": "auto",
+            "overflow-x": "visible",
+            "overflow-y": "visible",
+            "direction": "ltr",
+            "margin-left": "0px",
+            "margin-right": "0px"
+          },
+          "before": {
+            "position": "static",
+            "top": "auto",
+            "right": "auto",
+            "bottom": "auto",
+            "left": "auto",
+            "overflow-x": "visible",
+            "overflow-y": "visible",
+            "direction": "ltr",
+            "margin-left": "0px",
+            "margin-right": "0px"
+          },
+          "rects": [
+            {
+              "x": 0,
+              "y": 150,
+              "width": 80,
+              "height": 20
+            }
+          ]
+        }
+      ],
+      "name": "both vertical insets",
+      "spec_rect": [
+        0,
+        130,
+        80,
+        20
+      ],
+      "reason": "view end150 limits top to130"
+    },
+    {
+      "print_rects": [
+        [
+          0,
+          20,
+          80,
+          150
+        ]
+      ],
+      "computed": [
+        {
+          "id": "probe",
+          "element": {
+            "position": "sticky",
+            "top": "20px",
+            "right": "auto",
+            "bottom": "20px",
+            "left": "auto",
+            "overflow-x": "visible",
+            "overflow-y": "visible",
+            "direction": "ltr",
+            "margin-left": "0px",
+            "margin-right": "0px"
+          },
+          "before": {
+            "position": "static",
+            "top": "auto",
+            "right": "auto",
+            "bottom": "auto",
+            "left": "auto",
+            "overflow-x": "visible",
+            "overflow-y": "visible",
+            "direction": "ltr",
+            "margin-left": "0px",
+            "margin-right": "0px"
+          },
+          "rects": [
+            {
+              "x": 0,
+              "y": 20,
+              "width": 80,
+              "height": 150
+            }
+          ]
+        }
+      ],
+      "name": "oversized view rectangle",
+      "spec_rect": [
+        0,
+        20,
+        80,
+        150
+      ],
+      "reason": "end inset reduces20 to10 so view height150 fits box; top20"
+    },
+    {
+      "print_rects": [
+        [
+          20,
+          0,
+          80,
+          20
+        ]
+      ],
+      "computed": [
+        {
+          "id": "probe",
+          "element": {
+            "position": "sticky",
+            "top": "auto",
+            "right": "auto",
+            "bottom": "auto",
+            "left": "20px",
+            "overflow-x": "visible",
+            "overflow-y": "visible",
+            "direction": "ltr",
+            "margin-left": "0px",
+            "margin-right": "0px"
+          },
+          "before": {
+            "position": "static",
+            "top": "auto",
+            "right": "auto",
+            "bottom": "auto",
+            "left": "auto",
+            "overflow-x": "visible",
+            "overflow-y": "visible",
+            "direction": "ltr",
+            "margin-left": "0px",
+            "margin-right": "0px"
+          },
+          "rects": [
+            {
+              "x": 20,
+              "y": 0,
+              "width": 80,
+              "height": 20
+            }
+          ]
+        }
+      ],
+      "name": "left inset",
+      "spec_rect": [
+        20,
+        0,
+        80,
+        20
+      ],
+      "reason": "normal left0 shifts to view left20"
+    },
+    {
+      "print_rects": [
+        [
+          200,
+          0,
+          40,
+          20
+        ]
+      ],
+      "computed": [
+        {
+          "id": "probe",
+          "element": {
+            "position": "sticky",
+            "top": "auto",
+            "right": "20px",
+            "bottom": "auto",
+            "left": "auto",
+            "overflow-x": "visible",
+            "overflow-y": "visible",
+            "direction": "ltr",
+            "margin-left": "200px",
+            "margin-right": "0px"
+          },
+          "before": {
+            "position": "static",
+            "top": "auto",
+            "right": "auto",
+            "bottom": "auto",
+            "left": "auto",
+            "overflow-x": "visible",
+            "overflow-y": "visible",
+            "direction": "ltr",
+            "margin-left": "0px",
+            "margin-right": "0px"
+          },
+          "rects": [
+            {
+              "x": 200,
+              "y": 0,
+              "width": 40,
+              "height": 20
+            }
+          ]
+        }
+      ],
+      "name": "right inset",
+      "spec_rect": [
+        180,
+        0,
+        40,
+        20
+      ],
+      "reason": "right edge240 shifts to220"
+    },
+    {
+      "print_rects": [
+        [
+          20,
+          0,
+          220,
+          20
+        ]
+      ],
+      "computed": [
+        {
+          "id": "probe",
+          "element": {
+            "position": "sticky",
+            "top": "auto",
+            "right": "20px",
+            "bottom": "auto",
+            "left": "20px",
+            "overflow-x": "visible",
+            "overflow-y": "visible",
+            "direction": "ltr",
+            "margin-left": "0px",
+            "margin-right": "0px"
+          },
+          "before": {
+            "position": "static",
+            "top": "auto",
+            "right": "auto",
+            "bottom": "auto",
+            "left": "auto",
+            "overflow-x": "visible",
+            "overflow-y": "visible",
+            "direction": "ltr",
+            "margin-left": "0px",
+            "margin-right": "0px"
+          },
+          "rects": [
+            {
+              "x": 20,
+              "y": 0,
+              "width": 220,
+              "height": 20
+            }
+          ]
+        }
+      ],
+      "name": "LTR weak end",
+      "spec_rect": [
+        20,
+        0,
+        220,
+        20
+      ],
+      "reason": "view width200 expands to220 by reducing right inset to0"
+    },
+    {
+      "print_rects": [
+        [
+          0,
+          0,
+          220,
+          20
+        ]
+      ],
+      "computed": [
+        {
+          "id": "probe",
+          "element": {
+            "position": "sticky",
+            "top": "auto",
+            "right": "20px",
+            "bottom": "auto",
+            "left": "20px",
+            "overflow-x": "visible",
+            "overflow-y": "visible",
+            "direction": "rtl",
+            "margin-left": "0px",
+            "margin-right": "20px"
+          },
+          "before": {
+            "position": "static",
+            "top": "auto",
+            "right": "auto",
+            "bottom": "auto",
+            "left": "auto",
+            "overflow-x": "visible",
+            "overflow-y": "visible",
+            "direction": "rtl",
+            "margin-left": "0px",
+            "margin-right": "0px"
+          },
+          "rects": [
+            {
+              "x": 1040,
+              "y": 0,
+              "width": 220,
+              "height": 20
+            }
+          ]
+        }
+      ],
+      "name": "RTL weak end",
+      "spec_rect": [
+        0,
+        0,
+        220,
+        20
+      ],
+      "reason": "RTL weak end is left; its effective inset reduces to0"
+    },
+    {
+      "print_rects": [
+        [
+          0,
+          87,
+          80,
+          20
+        ]
+      ],
+      "computed": [
+        {
+          "id": "probe",
+          "element": {
+            "position": "sticky",
+            "top": "87.2969px",
+            "right": "auto",
+            "bottom": "auto",
+            "left": "auto",
+            "overflow-x": "visible",
+            "overflow-y": "visible",
+            "direction": "ltr",
+            "margin-left": "0px",
+            "margin-right": "0px"
+          },
+          "before": {
+            "position": "static",
+            "top": "auto",
+            "right": "auto",
+            "bottom": "auto",
+            "left": "auto",
+            "overflow-x": "visible",
+            "overflow-y": "visible",
+            "direction": "ltr",
+            "margin-left": "0px",
+            "margin-right": "0px"
+          },
+          "rects": [
+            {
+              "x": 0,
+              "y": 87.296875,
+              "width": 80,
+              "height": 20
+            }
+          ]
+        }
+      ],
+      "name": "percentage top",
+      "spec_rect": [
+        0,
+        18,
+        80,
+        20
+      ],
+      "reason": "10% of definite containing block height180 is18"
+    },
+    {
+      "print_rects": [
+        [
+          80,
+          0,
+          80,
+          20
+        ]
+      ],
+      "computed": [
+        {
+          "id": "probe",
+          "element": {
+            "position": "sticky",
+            "top": "auto",
+            "right": "100px",
+            "bottom": "auto",
+            "left": "auto",
+            "overflow-x": "visible",
+            "overflow-y": "visible",
+            "direction": "ltr",
+            "margin-left": "600px",
+            "margin-right": "600px"
+          },
+          "before": {
+            "position": "static",
+            "top": "auto",
+            "right": "auto",
+            "bottom": "auto",
+            "left": "auto",
+            "overflow-x": "visible",
+            "overflow-y": "visible",
+            "direction": "ltr",
+            "margin-left": "0px",
+            "margin-right": "0px"
+          },
+          "rects": [
+            {
+              "x": 600,
+              "y": 0,
+              "width": 80,
+              "height": 20
+            }
+          ]
+        }
+      ],
+      "name": "auto margins constrain",
+      "spec_rect": [
+        80,
+        0,
+        80,
+        20
+      ],
+      "reason": "used80px inline margins fill CB; right constraint cannot move position box outside CB"
+    },
+    {
+      "print_rects": [
+        [
+          35,
+          75,
+          80,
+          20
+        ]
+      ],
+      "computed": [
+        {
+          "id": "probe",
+          "element": {
+            "position": "sticky",
+            "top": "20px",
+            "right": "auto",
+            "bottom": "auto",
+            "left": "20px",
+            "overflow-x": "visible",
+            "overflow-y": "visible",
+            "direction": "ltr",
+            "margin-left": "0px",
+            "margin-right": "0px"
+          },
+          "before": {
+            "position": "static",
+            "top": "auto",
+            "right": "auto",
+            "bottom": "auto",
+            "left": "auto",
+            "overflow-x": "visible",
+            "overflow-y": "visible",
+            "direction": "ltr",
+            "margin-left": "0px",
+            "margin-right": "0px"
+          },
+          "rects": [
+            {
+              "x": 35,
+              "y": 75,
+              "width": 80,
+              "height": 20
+            }
+          ]
+        }
+      ],
+      "name": "border padding scrollport",
+      "spec_rect": [
+        25,
+        65,
+        80,
+        20
+      ],
+      "reason": "scrollport padding box begins5,45; inset20 gives25,65; CB content begins15,55"
+    }
+  ],
+  "pagination": {
+    "two-top": {
+      "print_rects": [
+        [
+          0,
+          20,
+          80,
+          20
+        ],
+        [
+          0,
+          0,
+          80,
+          20
+        ]
+      ],
+      "computed": [
+        {
+          "id": "probe",
+          "element": {
+            "position": "sticky",
+            "top": "20px",
+            "right": "auto",
+            "bottom": "auto",
+            "left": "auto",
+            "overflow-x": "visible",
+            "overflow-y": "visible",
+            "direction": "ltr",
+            "margin-left": "0px",
+            "margin-right": "0px"
+          },
+          "before": {
+            "position": "static",
+            "top": "auto",
+            "right": "auto",
+            "bottom": "auto",
+            "left": "auto",
+            "overflow-x": "visible",
+            "overflow-y": "visible",
+            "direction": "ltr",
+            "margin-left": "0px",
+            "margin-right": "0px"
+          },
+          "rects": [
+            {
+              "x": 0,
+              "y": 20,
+              "width": 80,
+              "height": 20
+            }
+          ]
+        },
+        {
+          "id": "probe",
+          "element": {
+            "position": "sticky",
+            "top": "20px",
+            "right": "auto",
+            "bottom": "auto",
+            "left": "auto",
+            "overflow-x": "visible",
+            "overflow-y": "visible",
+            "direction": "ltr",
+            "margin-left": "0px",
+            "margin-right": "0px"
+          },
+          "before": {
+            "position": "static",
+            "top": "auto",
+            "right": "auto",
+            "bottom": "auto",
+            "left": "auto",
+            "overflow-x": "visible",
+            "overflow-y": "visible",
+            "direction": "ltr",
+            "margin-left": "0px",
+            "margin-right": "0px"
+          },
+          "rects": [
+            {
+              "x": 0,
+              "y": 180,
+              "width": 80,
+              "height": 20
+            }
+          ]
+        }
+      ]
+    },
+    "bottom-before-next": {
+      "print_rects": [
+        [
+          0,
+          150,
+          80,
+          20
+        ],
+        []
+      ],
+      "computed": [
+        {
+          "id": "probe",
+          "element": {
+            "position": "sticky",
+            "top": "auto",
+            "right": "auto",
+            "bottom": "20px",
+            "left": "auto",
+            "overflow-x": "visible",
+            "overflow-y": "visible",
+            "direction": "ltr",
+            "margin-left": "0px",
+            "margin-right": "0px"
+          },
+          "before": {
+            "position": "static",
+            "top": "auto",
+            "right": "auto",
+            "bottom": "auto",
+            "left": "auto",
+            "overflow-x": "visible",
+            "overflow-y": "visible",
+            "direction": "ltr",
+            "margin-left": "0px",
+            "margin-right": "0px"
+          },
+          "rects": [
+            {
+              "x": 0,
+              "y": 150,
+              "width": 80,
+              "height": 20
+            }
+          ]
+        }
+      ]
+    },
+    "bottom-after-first": {
+      "print_rects": [
+        [],
+        [
+          0,
+          150,
+          80,
+          20
+        ]
+      ],
+      "computed": [
+        {
+          "id": "probe",
+          "element": {
+            "position": "sticky",
+            "top": "auto",
+            "right": "auto",
+            "bottom": "20px",
+            "left": "auto",
+            "overflow-x": "visible",
+            "overflow-y": "visible",
+            "direction": "ltr",
+            "margin-left": "0px",
+            "margin-right": "0px"
+          },
+          "before": {
+            "position": "static",
+            "top": "auto",
+            "right": "auto",
+            "bottom": "auto",
+            "left": "auto",
+            "overflow-x": "visible",
+            "overflow-y": "visible",
+            "direction": "ltr",
+            "margin-left": "0px",
+            "margin-right": "0px"
+          },
+          "rects": [
+            {
+              "x": 0,
+              "y": 330,
+              "width": 80,
+              "height": 20
+            }
+          ]
+        }
+      ]
+    },
+    "fragmented": {
+      "print_rects": [
+        [
+          0,
+          20,
+          80,
+          160
+        ],
+        [
+          0,
+          0,
+          80,
+          60
+        ]
+      ],
+      "computed": [
+        {
+          "id": "probe",
+          "element": {
+            "position": "sticky",
+            "top": "20px",
+            "right": "auto",
+            "bottom": "auto",
+            "left": "auto",
+            "overflow-x": "visible",
+            "overflow-y": "visible",
+            "direction": "ltr",
+            "margin-left": "0px",
+            "margin-right": "0px"
+          },
+          "before": {
+            "position": "static",
+            "top": "auto",
+            "right": "auto",
+            "bottom": "auto",
+            "left": "auto",
+            "overflow-x": "visible",
+            "overflow-y": "visible",
+            "direction": "ltr",
+            "margin-left": "0px",
+            "margin-right": "0px"
+          },
+          "rects": [
+            {
+              "x": 0,
+              "y": 20,
+              "width": 80,
+              "height": 220
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "sources": {
+    "stickyinput/case-00.html": "ed74acd50ed94689caaab5be776125873dfdd804a662ddb9519d5d67c817a432",
+    "stickyinput/case-01.html": "51ae81dad8178af642f2abf03252d285ba27fff248e2c69b384870dbe52fd905",
+    "stickyinput/case-02.html": "29071634fba9c3a4ecdb7eed52ef787e40065ad651dc460f2a48a39d2b4a05cb",
+    "stickyinput/case-03.html": "d0ae858b55baefdbf97fbf5fd6d8061ea51559529777e4adf95f5b14187d6598",
+    "stickyinput/case-04.html": "b00edfd95e16389a2644f7cdaca80391b83f979d1da3ec2ce893bf567db713eb",
+    "stickyinput/case-05.html": "169e8e6d60f78bfcf8bd8f226a63a86f3b9aff5169aa347701a959080ecc0097",
+    "stickyinput/case-06.html": "17c27c5b3cc67c3f293eac7975ad55aa687f585f8ea556f20068b0acbb96a009",
+    "stickyinput/case-07.html": "986188460aaf8df073291b74b932c5940a081d832ba7a31c80b7b0c06aac28ea",
+    "stickyinput/case-08.html": "8bf86734d8d8662988808f7e65120a2c22ff56329fa85a762b7780a8ce5e8600",
+    "stickyinput/case-09.html": "ac24475239e00e1e90b778744189689818aeba83547a723bee6019fbc919d942",
+    "stickyinput/case-10.html": "b5c791e7e6272eb2f7d5f19eec65d9838f5dcb2ecc784a2ce6997964a2f6321f",
+    "stickyinput/case-11.html": "329502bdd6392ad267fca01baad0d8e940feaff6337a99e0f9d80be40d82f439",
+    "stickyinput/case-12.html": "d853b328ed42bfa615e74d17f79db760500cd20ce907d1def49548a0838dbd58",
+    "stickyinput/case-13.html": "671524a4c02fb60826c8523cd51225a1a1959bf1c8e163e58913c2f46391ef04",
+    "stickyinput/case-14.html": "8e4620fcfdf311969dba153735f0cfdf656315fa2271952055579f7797bc5933",
+    "stickyinput/case-15.html": "a1ac11a931ce7c1ec83181f6ddefa7fd64ad989547dfa61163dc5a679108b593",
+    "stickyinput/case-16.html": "f49c9c8e0d9f7f17f762c8276ae97065fa62a7093f49fd31896decd65a249831",
+    "stickyinput/case-17.html": "90ffb53fbd5db9874998144e3863c36b8efb4f0e79bde1959d75767826472323",
+    "stickyinput/case-18.html": "8a3b05099aa764e7a1112f502df8f006ede925464dedffee6f4bbe43247eaba4",
+    "stickyinput/case-19.html": "e1c71a3a532c033e1fc07cb93074958b8681109b7f019d341f43d799fe64773f",
+    "stickyinput/case-20.html": "c50084f090d84fcc8dac35b232c122224c67770f2551164c34054a68455f965c",
+    "stickyinput/case-21.html": "082aca9fe80a2cb5a0176a4e7eba543cdd11a18ae0e24c62cd97b49c0f81c4d4",
+    "stickyinput/case-22.html": "bbee27ecf51f06d3c822fc6cfb15f5a0b49f774c121807386ef1df84badece9c",
+    "stickyinput/case-23.html": "bd8f497e5f8a8647ba896d0987d38a66e58de6220e495699ef9cd6ce0debee75",
+    "stickyinput/case-24.html": "4120a4bd41d48dcbdaaeaedded6e7141583a54902b6112c86a63867df7f901fc",
+    "stickyinput/two-top.html": "35408cba12268e901f7f5a5a751f1452087f91fd5d34975c88e9d0f9f399c687",
+    "stickyinput/bottom-before-next.html": "665fb449dcfd5b7e5d9f6017e6cdf5d3148fdb31fa12040cf17dc8d7c741dd4b",
+    "stickyinput/bottom-after-first.html": "ebdab4f91a2a80e61e2d87e1f595de1ae5cba823db3d75eeeb18263ad58714b2",
+    "stickyinput/fragmented.html": "02ad3ed02358a0de1ea0aa4423e6fd202e5e290b0806b295e7ab03fe044a81ed"
+  },
+  "observer_sha256": "99e1fff5f7f4a67c08e7a785c60d835e03b428a9734322e19da8b3fe8c6bf200",
+  "chrome": "Google Chrome 156.0.8078.74"
+}

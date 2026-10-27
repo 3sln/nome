@@ -1,0 +1,34 @@
+[
+  {
+    "name": "start-constraint-disabled",
+    "path": "kin/stickyposition.kin",
+    "source_sha256": "5724b2a55a02624240807c364009da1e8d5d12df951701124b2e2e61bb67c142",
+    "compiled_assertion_red": true,
+    "exit": 1,
+    "log": "mutant-start-constraint-disabled.txt.gz"
+  },
+  {
+    "name": "containing-block-cap-disabled",
+    "path": "kin/stickyposition.kin",
+    "source_sha256": "5724b2a55a02624240807c364009da1e8d5d12df951701124b2e2e61bb67c142",
+    "compiled_assertion_red": true,
+    "exit": 1,
+    "log": "mutant-containing-block-cap-disabled.txt.gz"
+  },
+  {
+    "name": "scrollport-disabled",
+    "path": "kin/stickyposition.kin",
+    "source_sha256": "5724b2a55a02624240807c364009da1e8d5d12df951701124b2e2e61bb67c142",
+    "compiled_assertion_red": true,
+    "exit": 1,
+    "log": "mutant-scrollport-disabled.txt.gz"
+  },
+  {
+    "name": "stacking-context-disabled",
+    "path": "kin/paintfill.kin",
+    "source_sha256": "771310536875a520ffaf5675af4f663b8be65765643d4ab67fd1ea4bde70ff37",
+    "compiled_assertion_red": true,
+    "exit": 1,
+    "log": "mutant-stacking-context-disabled.txt.gz"
+  }
+]

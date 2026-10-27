@@ -358,6 +358,7 @@ public final class Projloop {
         // AND LAST, 9.4.3's SHIFT (D940), a percentage offset (D966)
         // against the containing block's laid-out size.
         Round.rdRelPercent(rel, relpct, boxes, kids, frags, model, placed, nome.Port.newCells());
+        Stickyposition.spResolve(boxes, kids, t, rows, lens, wmd, model, frags, placed, inline, firstRoom, mode, rel);
         Round.rdPlaceShift(boxes, kids, rel, nome.Port.newCells(), placed);
         Blocklayout.bmCompleteFragmentEdges(model, facts, frags, mode);
         if (tables > 0) {

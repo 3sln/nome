@@ -1,0 +1,28 @@
+#!/usr/bin/env python3
+"""D1185 native PDF identity and actual page-pixel checks in four hosts."""
+from pathlib import Path
+import argparse,runpy,json,tempfile,hashlib,re
+api=runpy.run_path(str(Path(__file__).with_name('acceptance')),run_name='stickyprint_pdf_api');p=argparse.ArgumentParser();p.add_argument('--drivers',type=Path,required=True);p.add_argument('--output',type=Path,required=True);a=p.parse_args();root=api['CORPUS'];cases=json.loads((root/'stickyinput/cases.json').read_text());manifest=json.loads((root/'manifest.json').read_text());doc=next(d for d in manifest['documents'] if d['id']=='sticky-print-register');ref=json.loads(api['REFERENCE'].read_text())['documents'][doc['id']];result=dict(driver_sources=runpy.run_path(str(Path(__file__).with_name('driver-sources')))['verify'](a.drivers),fixtures={})
+expected={f'stickyinput/case-{i:02d}':[c['rect']] for i,c in enumerate(cases)};expected.update({'stickyinput/two-top':[[0,20,80,20],[0,0,80,20]],'stickyinput/bottom-before-next':[[0,140,80,20],[]],'stickyinput/bottom-after-first':[[],[0,0,80,20]]})
+with tempfile.TemporaryDirectory(prefix='nome-stickyprint-proof-') as tmp:
+ w=Path(tmp)
+ for name in [doc['id'],*expected]:
+  hashes={}
+  for host in ['go','rust','java','csharp']:
+   api['disk_check']();pdf=w/(host+'.pdf');data=api['nome_pdf'](a.drivers,doc if name==doc['id'] else dict(id=name),pdf,host);api['run'](['qpdf','--check',pdf]);hashes[host]=hashlib.sha256(data).hexdigest()
+   if host=='go':
+    if name==doc['id']:
+     actual=dict(pages=api['page_count'](pdf),words=api['pdf_words'](pdf),rasters=api['raster'](pdf,w/'primary',manifest['raster']),regions=api['regions'](pdf,w/'primary',doc));comparison=api['compare'](actual,ref,manifest['raster'],0);assert not comparison['failures'],comparison;assert b'/Subtype /Image' not in data,'sticky text/path paint stays native';result['primary_comparison']=comparison
+    else:
+     api['run'](['pdftoppm','-r','96',pdf,w/'probe']);rects=[]
+     for ppm in sorted(w.glob('probe-*.ppm')):
+      raw=ppm.read_bytes();m=re.match(rb'P6\s+(\d+)\s+(\d+)\s+255\s',raw);width,height=map(int,m.groups());pixels=raw[m.end():];xs=[];ys=[]
+      for y in range(height):
+       for x in range(width):
+        r,g,b=pixels[(y*width+x)*3:(y*width+x)*3+3]
+        if r>210 and g<50 and b<80:xs.append(x);ys.append(y)
+      rects.append([min(xs),min(ys),max(xs)-min(xs)+1,max(ys)-min(ys)+1] if xs else []);ppm.unlink()
+     # overflow:visible may allocate an extra blank overflow page.
+     want=expected[name];assert rects[:len(want)]==want and all(not r for r in rects[len(want):]),(name,rects,want)
+  assert len(set(hashes.values()))==1,(name,hashes);result['fixtures'][name]=dict(hashes=hashes,qpdf=True)
+a.output.write_text(json.dumps(result,indent=2)+'\n');print('Sticky print native PDF proof PASS',len(result['fixtures']))

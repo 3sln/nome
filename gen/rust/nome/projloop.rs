@@ -22,6 +22,7 @@ use crate::nome::pageref::*;
 use crate::nome::paintfill::*;
 use crate::nome::round::*;
 use crate::nome::settle::*;
+use crate::nome::stickyposition::*;
 use crate::nome::tablelayout::*;
 use crate::nome::textpass::*;
 use crate::nome::transformlayout::*;
@@ -379,6 +380,7 @@ pub fn pj_project(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells,
     // AND LAST, 9.4.3's SHIFT (D940), a percentage offset (D966)
     // against the containing block's laid-out size.
     rd_rel_percent(rel, relpct, boxes, kids, frags, model, placed, &mut crate::port::Cells::new());
+    sp_resolve(boxes, kids, t, rows, lens, wmd, model, frags, placed, inline, first_room, mode, rel);
     rd_place_shift(boxes, kids, rel, &mut crate::port::Cells::new(), placed);
     bm_complete_fragment_edges(model, facts, frags, mode);
     if tables > 0 {

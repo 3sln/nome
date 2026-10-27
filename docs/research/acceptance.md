@@ -792,3 +792,12 @@ The proof checks native four-host output, all pixels, SVG image isolation, group
 opacity, native text MCIDs, PDF/A-2 profiles and A1 refusal. Source-bound
 observations, corrected fixture trials and final receipts are in `data/d1183/`;
 algorithms and retained admission limits are in `css-blending.md`.
+
+D1185 adds `sticky-print-register` as the seventieth document. Its original
+Chrome print reference uses two explicit unscrolled nested scrollports: the
+first top20 constraint moves a label; a later label already50px into its
+scrollport stays there. Exact selectable text, one page, unchanged global
+raster bounds and native PDF identity in all four hosts are required.
+`stickyprint-chrome` additionally measures thirty-two actual printed geometric
+scenes and four pagination probes; the oversized fixed-height fragmentation
+difference is retained and parked in `css-sticky-print.md`.

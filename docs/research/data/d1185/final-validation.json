@@ -1,0 +1,65 @@
+{
+  "implementation_sha256": "a07ec02327fdac00ae4250c29dae935fa7d36acf3dd088c8563278800441fd39",
+  "commands": [
+    {
+      "name": "chrome",
+      "args": [
+        "kin/scripts/stickyprint-chrome",
+        "--output",
+        "docs/research/data/d1185/chrome.json",
+        "--record-document"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 7.716659083031118
+    },
+    {
+      "name": "native-proof",
+      "args": [
+        "kin/scripts/stickyprint-proof",
+        "--drivers",
+        "/private/tmp/nome-d1185-current",
+        "--output",
+        "docs/research/data/d1185/pdf-proof.json"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 19.144431124906987
+    },
+    {
+      "name": "acceptance-check",
+      "args": [
+        "bb",
+        "acceptance-check"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 48.257000791840255
+    },
+    {
+      "name": "acceptance-verify",
+      "args": [
+        "bb",
+        "acceptance",
+        "--verify",
+        "--drivers",
+        "/private/tmp/nome-d1185-current",
+        "--output",
+        "/private/tmp/nome-d1185-acceptance"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 33.56591029209085
+    },
+    {
+      "name": "frozen-engine-repeat",
+      "args": [
+        "python3",
+        "/private/tmp/nome-d1185-frozen-engine.py"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 23.348082832992077
+    }
+  ]
+}

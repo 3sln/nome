@@ -1,0 +1,21 @@
+{
+  "prior_documents": 69,
+  "total_documents": 70,
+  "prior_contracts_unchanged": true,
+  "prior_chrome_rows_unchanged": true,
+  "prior_fingerprints_unchanged": true,
+  "manual_reference_byte_identical": [
+    "test/acceptance/manual-reference.json",
+    "test/acceptance/manual/borderimage-gradients.html",
+    "test/acceptance/manual/dispatch-color-palette.html",
+    "test/acceptance/manual/leaders-dispatch.html",
+    "test/acceptance/manual/report-footnotes.html",
+    "test/acceptance/manual/report-math-formulas-words.html",
+    "test/acceptance/manual/report-math-formulas.html",
+    "test/acceptance/manual/report-math-inline.html",
+    "test/acceptance/manual/report-math-matrices-words.html",
+    "test/acceptance/manual/report-math-matrices.html",
+    "test/acceptance/manual/svg-masks.html",
+    "test/acceptance/manual/svg-patterns-diagram.html"
+  ]
+}

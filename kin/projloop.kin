@@ -23,7 +23,8 @@
 ;; And the page-margin boxes' tape (D1110), from the cascade's `@page`
 ;; candidates and kept texts, appended to the page geometry rows `geo`.
 (ns nome.projloop
-  (:require [nome.modelmeta :refer [mm-row-count]]
+  (:require [nome.stickyposition :refer [sp-resolve]]
+            [nome.modelmeta :refer [mm-row-count]]
             [nome.blocklayout :refer [bl-content-inline]]
             [nome.transformlayout :refer [tl-position]]
             [nome.inlinerect :refer [ir-image-place]]
@@ -417,6 +418,7 @@
       (comment "AND LAST, 9.4.3's SHIFT (D940), a percentage offset (D966)")
       (comment "against the containing block's laid-out size.")
       (rd-rel-percent rel relpct boxes kids frags model placed (new-cells))
+      (sp-resolve boxes kids t rows lens wmd model frags placed inline first-room mode rel)
       (rd-place-shift boxes kids rel (new-cells) placed))
     (bm-complete-fragment-edges model facts frags mode)
     (if (> tables 0) (rd-table-repeat-windows boxes kids model frags placed windows))

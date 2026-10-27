@@ -358,6 +358,7 @@ public static class Projloop {
         // AND LAST, 9.4.3's SHIFT (D940), a percentage offset (D966)
         // against the containing block's laid-out size.
         Round.RdRelPercent(rel, relpct, boxes, kids, frags, model, placed, nome.Port.NewCells());
+        Stickyposition.SpResolve(boxes, kids, t, rows, lens, wmd, model, frags, placed, inline, firstRoom, mode, rel);
         Round.RdPlaceShift(boxes, kids, rel, nome.Port.NewCells(), placed);
         Blocklayout.BmCompleteFragmentEdges(model, facts, frags, mode);
         if (tables > 0) {
