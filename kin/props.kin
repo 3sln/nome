@@ -1199,3 +1199,8 @@
 (defn ^:pub ^I32 prop-transform-box [] (return 476))
 (defn ^:pub ^I32 prop-box-shadow [] (return 104))
 (defn ^:pub ^I32 prop-text-shadow [] (return 457))
+(defn ^:pub ^I32 prop-outline [] (return 325))
+(defn ^:pub ^I32 prop-outline-style [] (return 328))
+(defn ^:pub ^I32 prop-outline-width [] (return 329))
+(defn ^:pub ^I32 prop-outline-color [] (return 326))
+(defn ^:pub ^I32 prop-outline-offset [] (return 327))

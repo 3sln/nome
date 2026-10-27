@@ -2391,6 +2391,64 @@
           "max_ink_diff": 0.15
         }
       ]
+    },
+    {
+      "id": "review-outline-cards",
+      "title": "Release review record with offset outline frames",
+      "category": "report",
+      "features": [
+        "outline"
+      ],
+      "required_text": [
+        "Release review record",
+        "Signed by Ana Reyes",
+        "Retain for audit"
+      ],
+      "identity": true,
+      "nome_pages": 1,
+      "page_footer": false,
+      "regions": [
+        {
+          "page": 1,
+          "dpi": 288,
+          "x": 24,
+          "y": 116,
+          "width": 288,
+          "height": 160,
+          "max_mae": 0.012,
+          "max_ink_diff": 0.15
+        },
+        {
+          "page": 1,
+          "dpi": 288,
+          "x": 320,
+          "y": 116,
+          "width": 288,
+          "height": 160,
+          "max_mae": 0.012,
+          "max_ink_diff": 0.15
+        },
+        {
+          "page": 1,
+          "dpi": 288,
+          "x": 24,
+          "y": 312,
+          "width": 288,
+          "height": 160,
+          "max_mae": 0.012,
+          "max_ink_diff": 0.15
+        },
+        {
+          "page": 1,
+          "dpi": 288,
+          "x": 320,
+          "y": 312,
+          "width": 288,
+          "height": 160,
+          "max_mae": 0.012,
+          "max_ink_diff": 0.15
+        }
+      ]
     }
   ],
   "oracle_gaps": {

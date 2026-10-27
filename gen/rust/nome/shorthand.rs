@@ -210,6 +210,11 @@ pub(crate) fn gate_of(prop: i32, k: i32) -> i32 {
         }
         return slot_of(prop, row_list_style_type());
     }
+    if prop == prop_outline() {
+        if longhand_at(prop, k) == prop_outline_color() {
+            return slot_of(prop, prop_outline_style());
+        }
+    }
     return -1;
 }
 pub(crate) fn can_start(mut work: &mut crate::port::Cells, mut accs: &mut crate::port::Cells, mut vals: &mut crate::port::Cells, n: i32, b: &[u8], toks: &mut crate::port::Cells, mut flags: &mut crate::port::Cells, mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mctx: &mut crate::port::Cells, lh: i32, at: i32) -> i32 {
@@ -616,6 +621,9 @@ pub(crate) fn both_of(prop: i32) -> i32 {
     }
     if prop == row_background() {
         return row_background_clip();
+    }
+    if prop == prop_outline() {
+        return prop_outline_color();
     }
     return -1;
 }
@@ -1491,7 +1499,7 @@ pub(crate) fn one_decl(mut rules: &mut crate::port::Cells, mut decls: &mut crate
         drop_decl(rules, decls, d);
         return pending_head;
     }
-    if prop == prop_border() {
+    if (prop == prop_border()) || (prop == prop_outline()) {
         if decl_wide(b, toks, from, to, prop) >= 0 {
             let name_wide: i32 = decl_at(decls, d, df_name());
             let importance_wide: i32 = decl_at(decls, d, df_important());

@@ -1652,3 +1652,18 @@ pub fn prop_box_shadow() -> i32 {
 pub fn prop_text_shadow() -> i32 {
     return 457;
 }
+pub fn prop_outline() -> i32 {
+    return 325;
+}
+pub fn prop_outline_style() -> i32 {
+    return 328;
+}
+pub fn prop_outline_width() -> i32 {
+    return 329;
+}
+pub fn prop_outline_color() -> i32 {
+    return 326;
+}
+pub fn prop_outline_offset() -> i32 {
+    return 327;
+}

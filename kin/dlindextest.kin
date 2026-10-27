@@ -162,7 +162,8 @@
 (deftest test-a-box-on-two-pages-and-twice-on-one
   (comment "Placements: 0 page 1 box 2; 1 page 0 box 2; 2 page 1 box 2;")
   (comment "3 page 1 box 0. Order: box 2 background, box 0 border, box 2")
-  (comment "outline (which no page draws).")
+  (comment "outline (D1176 now paints this phase; each step is indexed once")
+  (comment "per page even when its box has two placements there).")
   (let [^Cells placed (new-cells)
         ^Cells order (new-cells)
         ^Cells ix (new-cells)]
@@ -183,9 +184,10 @@
     (assert-eq (db-ix-next ix placed 1 2 2) -1 "and no third")
     (assert-eq (db-ix-next ix placed 0 2 -1) 1 "box 2 on page 0")
     (assert-eq (db-ix-next ix placed 0 0 -1) -1 "box 0 is not on page 0")
-    (assert-eq (- (db-ix-hi ix 1) (db-ix-lo ix 1)) 2
-               "page 1 lists the two steps, box 2's once")
+    (assert-eq (- (db-ix-hi ix 1) (db-ix-lo ix 1)) 3
+               "page 1 lists background, border and outline, each once")
     (let [^I32 lo1 (db-ix-lo ix 1)]
-      (assert-eq (db-ix-step ix lo1) 0 "in paint order"))
-    (assert-eq (- (db-ix-hi ix 0) (db-ix-lo ix 0)) 1 "page 0 lists one")
+      (assert-eq (db-ix-step ix lo1) 0 "in paint order")
+      (assert-eq (db-ix-step ix (+ lo1 2)) 2 "outline is the final paint phase"))
+    (assert-eq (- (db-ix-hi ix 0) (db-ix-lo ix 0)) 2 "page 0 lists background and outline")
     (assert-eq (- (db-ix-hi ix 5) (db-ix-lo ix 5)) 0 "a page past the end none")))

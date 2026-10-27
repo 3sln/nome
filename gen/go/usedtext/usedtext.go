@@ -591,8 +591,24 @@ func UsTextShadow() int32 {
 	return 149
 }
 
+func UsOutlineStyle() int32 {
+	return 150
+}
+
+func UsOutlineWidth() int32 {
+	return 151
+}
+
+func UsOutlineColor() int32 {
+	return 152
+}
+
+func UsOutlineOffset() int32 {
+	return 153
+}
+
 func UtExtraCount() int32 {
-	return 17
+	return 21
 }
 
 func UtExtraProp(field int32) int32 {
@@ -644,12 +660,24 @@ func UtExtraProp(field int32) int32 {
 	if field == 15 {
 		return props.PropBoxShadow()
 	}
-	return props.PropTextShadow()
+	if field == 16 {
+		return props.PropTextShadow()
+	}
+	if field == 17 {
+		return props.PropOutlineStyle()
+	}
+	if field == 18 {
+		return props.PropOutlineWidth()
+	}
+	if field == 19 {
+		return props.PropOutlineColor()
+	}
+	return props.PropOutlineOffset()
 }
 
 func UtExtraField(prop int32) int32 {
-	if prop < props.PropFontVariantPosition() {
-		if prop < props.PropFontVariantCaps() {
+	if prop < props.PropOutlineColor() {
+		if prop < props.PropFontVariantEastAsian() {
 			if prop < props.PropFontKerning() {
 				if prop < props.PropFontFeatureSettings() {
 					if prop == props.PropBoxShadow() {
@@ -667,61 +695,81 @@ func UtExtraField(prop int32) int32 {
 					return 3
 				}
 				return -1
-			} else {
+			} else if prop < props.PropFontVariantCaps() {
 				if prop == props.PropFontVariantAlternates() {
 					return 10
 				}
 				return -1
-			}
-		} else if prop < props.PropFontVariantLigatures() {
-			if prop < props.PropFontVariantEastAsian() {
+			} else {
 				if prop == props.PropFontVariantCaps() {
 					return 6
 				}
 				return -1
-			} else {
+			}
+		} else if prop < props.PropFontVariantNumeric() {
+			if prop < props.PropFontVariantLigatures() {
 				if prop == props.PropFontVariantEastAsian() {
 					return 9
 				}
 				return -1
+			} else {
+				if prop == props.PropFontVariantLigatures() {
+					return 5
+				}
+				return -1
 			}
-		} else if prop < props.PropFontVariantNumeric() {
-			if prop == props.PropFontVariantLigatures() {
-				return 5
-			}
-			return -1
-		} else {
+		} else if prop < props.PropFontVariantPosition() {
 			if prop == props.PropFontVariantNumeric() {
 				return 4
 			}
 			return -1
+		} else if prop < props.PropLineBreak() {
+			if prop == props.PropFontVariantPosition() {
+				return 7
+			}
+			return -1
+		} else {
+			if prop == props.PropLineBreak() {
+				return 2
+			}
+			return -1
 		}
-	} else if prop < props.PropTextShadow() {
-		if prop < props.PropOverflowWrap() {
-			if prop < props.PropLineBreak() {
-				if prop == props.PropFontVariantPosition() {
-					return 7
+	} else if prop < props.PropTextOverflow() {
+		if prop < props.PropOutlineStyle() {
+			if prop < props.PropOutlineOffset() {
+				if prop == props.PropOutlineColor() {
+					return 19
 				}
 				return -1
 			} else {
-				if prop == props.PropLineBreak() {
-					return 2
+				if prop == props.PropOutlineOffset() {
+					return 20
 				}
 				return -1
 			}
-		} else if prop < props.PropTextOverflow() {
+		} else if prop < props.PropOutlineWidth() {
+			if prop == props.PropOutlineStyle() {
+				return 17
+			}
+			return -1
+		} else if prop < props.PropOverflowWrap() {
+			if prop == props.PropOutlineWidth() {
+				return 18
+			}
+			return -1
+		} else {
 			if prop == props.PropOverflowWrap() {
 				return 1
 			}
 			return -1
-		} else {
+		}
+	} else if prop < props.PropTransformBox() {
+		if prop < props.PropTextShadow() {
 			if prop == props.PropTextOverflow() {
 				return 11
 			}
 			return -1
-		}
-	} else if prop < props.PropTransformBox() {
-		if prop < props.PropTransform() {
+		} else if prop < props.PropTransform() {
 			if prop == props.PropTextShadow() {
 				return 16
 			}

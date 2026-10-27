@@ -1,0 +1,92 @@
+(ns nome.cssoutlinetest
+ (:require [nome.lang :refer [I32 Blob Cells]]
+           [nome.test :refer [deftest assert-eq assert-that new-cells text-blob]]
+           [nome.port :refer [cells-at cells-len cells-push blob-len]]
+           [nome.shadowvalue :refer [sv-outline-snap sv-outline-style sv-outline-length sv-magic]]
+           [nome.usedtext :refer [us-outline-style]]
+           [nome.dlbuild :refer [db-outline-geometry db-outline-join]]
+           [nome.emitloop :refer [ep-outline-steps]]
+           [nome.paint :refer [pa-bg-color pa-outline pa-border pa-group-begin pa-group-end]]
+           [nome.displaylist :refer [dl-put-fill dl-next dl-fill-rule dl-fill-path-at dl-fill-colour]]
+           [nome.cssvalues :refer [ctx-fill]]
+           [kin.lang :refer [defn return let set while if do + - * quot < > <= ==]]))
+(deftest test-outline-snapping-preserves-sign-zero-and-integral-pixels
+ (assert-eq (sv-outline-snap 0) 0 "zero is zero")
+ (let [^:mut ^I32 v 1]
+  (while (< v 4096)
+   (let [^I32 snapped (sv-outline-snap v)]
+    (assert-eq (sv-outline-snap (- 0 v)) (- 0 snapped) "sign symmetry")
+    (assert-that (> snapped 0) "positive hairline survives")
+    (assert-eq (sv-outline-snap snapped) snapped "idempotent pixel width")
+    (set v (+ v 1)))))
+ (assert-eq (sv-outline-snap 32) 64 "half-pixel hairline up")
+ (assert-eq (sv-outline-snap 160) 128 "larger fractional magnitude truncates"))
+(deftest test-outline-negative-offset-clamps-each-axis-and-keeps-center
+ (let [^Cells out (new-cells)]
+  (db-outline-geometry 1280 1280 2560 640 192 -6400 out)
+  (assert-eq (cells-at out 0) 2368 "width independently collapses at center")
+  (assert-eq (cells-at out 1) 1408 "shorter height independently collapses")
+  (assert-eq (cells-at out 2) 384 "outside remains twice width")
+  (assert-eq (cells-at out 3) 384 "outside height remains twice width")
+  (assert-eq (+ (* (cells-at out 0) 2) (cells-at out 2)) (+ (* 1280 2) 2560) "horizontal center retained")
+  (assert-eq (+ (* (cells-at out 1) 2) (cells-at out 3)) (+ (* 1280 2) 640) "vertical center retained")))
+(deftest test-outline-geometry-commutes-with-translation-and-expands-monotonically
+ (let [^Cells a (new-cells) ^Cells b (new-cells) ^:mut ^I32 offset -3000 ^:mut ^I32 previous 0]
+  (while (< offset 3000)
+   (do (db-outline-geometry 1000 2000 2560 1920 256 offset a)
+       (db-outline-geometry 1777 1889 2560 1920 256 offset b)
+       (assert-eq (- (cells-at b 0) (cells-at a 0)) 777 "translated x")
+       (assert-eq (- (cells-at b 1) (cells-at a 1)) -111 "translated y")
+       (assert-eq (cells-at b 2) (cells-at a 2) "same width")
+       (assert-eq (cells-at b 3) (cells-at a 3) "same height")
+       (assert-that (<= previous (cells-at a 2)) "growing offset never shrinks")
+       (assert-that (<= 512 (cells-at a 3)) "minimum outside height")
+       (set previous (cells-at a 2)) (set offset (+ offset 97))))))
+(defn ^I32 outline-style [^Blob value]
+ (let [^Cells rows (new-cells)]
+  (cells-push rows 0) (cells-push rows (us-outline-style)) (cells-push rows 0) (cells-push rows (blob-len value)) (cells-push rows 0)
+  (cells-push rows 0) (cells-push rows 1) (cells-push rows -1156001)
+  (return (sv-outline-style value rows 0))))
+(deftest test-outline-auto-is-solid-and-hidden-is-not-a-style
+ (assert-eq (outline-style (text-blob "auto")) 4 "permitted solid UA policy")
+ (assert-eq (outline-style (text-blob "SOLID")) 4 "CSS case folding")
+ (assert-eq (outline-style (text-blob "hidden")) 0 "UI3 excludes hidden")
+ (assert-eq (outline-style (text-blob "none")) 0 "none paints nothing")
+ (assert-eq (outline-style (text-blob "double")) 5 "shared line style code"))
+(deftest test-outline-length-math-keeps-declaring-context
+ (let [^Cells ctx (new-cells) ^Blob width (text-blob "calc((1em + 4px) / 4)") ^Blob offset (text-blob ".25em")]
+  (ctx-fill ctx 1280 1024 0 0 0 0 19200 12800 0)
+  (assert-eq (sv-outline-length width 0 (blob-len width) ctx 192) 384 "six CSS pixels")
+  (assert-eq (sv-outline-length offset 0 (blob-len offset) ctx 0) 320 "relative offset still sees twenty-pixel font")
+  (assert-eq (sv-outline-length width 0 0 ctx 192) 192 "absent width defaults medium")))
+(deftest test-outline-step-pruning-is-stable-and-idempotent
+ (let [^Cells radii (new-cells) ^Cells steps (new-cells)]
+  (cells-push radii 1) (cells-push radii 3) (cells-push radii 192) (cells-push radii 0)
+  (cells-push radii 4) (cells-push radii 0) (cells-push radii -65536)
+  (cells-push radii 0) (cells-push radii (sv-magic))
+  (cells-push steps 0) (cells-push steps (pa-group-begin))
+  (cells-push steps 0) (cells-push steps (pa-bg-color))
+  (cells-push steps 0) (cells-push steps (pa-outline))
+  (cells-push steps 1) (cells-push steps (pa-outline))
+  (cells-push steps 0) (cells-push steps (pa-border))
+  (cells-push steps 0) (cells-push steps (pa-group-end))
+  (assert-eq (ep-outline-steps radii steps) 5 "only inactive outline removed")
+  (assert-eq (cells-at steps 4) 1 "active outline box retained in order")
+  (assert-eq (cells-at steps 5) (pa-outline) "active phase retained")
+  (assert-eq (cells-at steps 7) (pa-border) "next phase retains order")
+  (assert-eq (cells-at steps 9) (pa-group-end) "group ends survive")
+  (assert-eq (ep-outline-steps radii steps) 5 "idempotent pruning")
+  (assert-eq (cells-len steps) 10 "no trailing stale cells")))
+
+(deftest test-outline-uniform-bands-share-one-native-alpha-application
+ (let [^Cells parts (new-cells) ^Cells out (new-cells) ^Cells path (new-cells)]
+  (cells-push path 1) (cells-push path 3)
+  (cells-push path 0) (cells-push path 0) (cells-push path 100) (cells-push path 0)
+  (cells-push path 100) (cells-push path 100)
+  (dl-put-fill parts 0 0 2130771968 path) (dl-put-fill parts 0 0 2130771968 path)
+  (assert-eq (db-outline-join parts 2130771968 out) 1 "one paint command")
+  (assert-eq (dl-next out 0) (cells-len out) "all native bands painted once together")
+  (assert-eq (dl-fill-colour out 0) 2130771968 "one translucent color")
+  (assert-eq (dl-fill-rule out 0) 0 "nonzero union")
+  (let [^I32 first (dl-fill-path-at out 0)]
+   (assert-eq (cells-at out first) 2 "every source contour survives"))))

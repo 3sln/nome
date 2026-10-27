@@ -233,6 +233,9 @@ public static class Inlinerect {
             if (Shadowvalue.SvActive(t, rows, el, Usedtext.UsBoxShadow()) == 1) {
                 return 1;
             }
+            if (Shadowvalue.SvOutlineStyle(t, rows, el) > 0) {
+                return 1;
+            }
         }
         if (Usedlen.UlAlpha(lens, nodes, el) < 255) {
             return 1;

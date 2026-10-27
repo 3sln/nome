@@ -1,6 +1,6 @@
 # Real document acceptance corpus
 
-Sixty authored, script-free English documents exercise SPEC §1.3's small
+Sixty-one authored, script-free English documents exercise SPEC §1.3's small
 and medium print jobs. Every HTML file contains its CSS and an explicit `@page`
 size. Resources are original geometric raster/SVG assets in `assets/` and pinned
 fonts via `fonts`, a repository symlink to `test/fonts`. Both engines receive
@@ -144,3 +144,10 @@ transparent-foreground checks. `kin/scripts/textshadows-proof` checks four-host
 native PDFs, bounded masks, fixed blur crops and frozen failures;
 `textshadows-profiles` compares tagged controls and named profile refusals.
 See [text-shadow evidence](../../docs/research/css-text-shadows.md).
+
+D1176 adds `review-outline-cards`: a release-review record with rounded solid,
+offset double, dashed and inward document-control rings. `outlineinput/` retains
+original computed values, RGB probes, two-page inline fragments and clip,
+transform, opacity/table contexts. Auto uses Nome's solid print policy; the
+native browser overlap difference is recorded explicitly. See
+[outline evidence](../../docs/research/css-outlines.md).

@@ -1,0 +1,616 @@
+{
+  "review-outline-cards": {
+    "pdf_sha256": {
+      "go": "39e4b5665725a08a68eb34bb10b417afc111ebcf7fc987d7be604530a99bf193",
+      "rust": "39e4b5665725a08a68eb34bb10b417afc111ebcf7fc987d7be604530a99bf193",
+      "java": "39e4b5665725a08a68eb34bb10b417afc111ebcf7fc987d7be604530a99bf193",
+      "csharp": "39e4b5665725a08a68eb34bb10b417afc111ebcf7fc987d7be604530a99bf193"
+    },
+    "qpdf": true,
+    "pages": 1,
+    "words": [
+      "Release",
+      "review",
+      "record",
+      "October",
+      "batch",
+      "/",
+      "Document",
+      "control",
+      "Approved",
+      "Review",
+      "Packaging",
+      "checked",
+      "Dispatch",
+      "authorized",
+      "Signed",
+      "by",
+      "Ana",
+      "Reyes",
+      "Route",
+      "24",
+      "/",
+      "North",
+      "depot",
+      "Released",
+      "Archived",
+      "Original",
+      "copy",
+      "Reference",
+      "2406",
+      "Operations",
+      "record",
+      "Retain",
+      "for",
+      "audit",
+      "Control",
+      "desk",
+      "/",
+      "Final",
+      "record"
+    ],
+    "images": 0
+  },
+  "outlineinput/probes": {
+    "pdf_sha256": {
+      "go": "e4866c04daaaf33697f09532f7200c11e2164a01aeced0298af58c96c3274da1",
+      "rust": "e4866c04daaaf33697f09532f7200c11e2164a01aeced0298af58c96c3274da1",
+      "java": "e4866c04daaaf33697f09532f7200c11e2164a01aeced0298af58c96c3274da1",
+      "csharp": "e4866c04daaaf33697f09532f7200c11e2164a01aeced0298af58c96c3274da1"
+    },
+    "qpdf": true,
+    "pages": 1,
+    "words": [],
+    "images": 0,
+    "samples": [
+      {
+        "name": "solid ring",
+        "x": 38,
+        "y": 50,
+        "spec_rgb": [
+          255,
+          0,
+          0
+        ],
+        "chrome_rgb": [
+          255,
+          0,
+          0
+        ],
+        "nome_rgb": [
+          254,
+          0,
+          0
+        ]
+      },
+      {
+        "name": "solid hole",
+        "x": 45,
+        "y": 50,
+        "spec_rgb": [
+          255,
+          255,
+          255
+        ],
+        "chrome_rgb": [
+          255,
+          255,
+          255
+        ],
+        "nome_rgb": [
+          255,
+          255,
+          255
+        ]
+      },
+      {
+        "name": "positive gap",
+        "x": 238,
+        "y": 50,
+        "spec_rgb": [
+          255,
+          255,
+          255
+        ],
+        "chrome_rgb": [
+          255,
+          255,
+          255
+        ],
+        "nome_rgb": [
+          255,
+          255,
+          255
+        ]
+      },
+      {
+        "name": "offset ring",
+        "x": 232,
+        "y": 50,
+        "spec_rgb": [
+          255,
+          0,
+          0
+        ],
+        "chrome_rgb": [
+          255,
+          0,
+          0
+        ],
+        "nome_rgb": [
+          254,
+          0,
+          0
+        ]
+      },
+      {
+        "name": "negative ring",
+        "x": 446,
+        "y": 54,
+        "spec_rgb": [
+          255,
+          0,
+          0
+        ],
+        "chrome_rgb": [
+          255,
+          0,
+          0
+        ],
+        "nome_rgb": [
+          254,
+          0,
+          0
+        ]
+      },
+      {
+        "name": "negative hole",
+        "x": 450,
+        "y": 54,
+        "spec_rgb": [
+          255,
+          255,
+          255
+        ],
+        "chrome_rgb": [
+          255,
+          255,
+          255
+        ],
+        "nome_rgb": [
+          255,
+          255,
+          255
+        ]
+      },
+      {
+        "name": "round side",
+        "x": 31,
+        "y": 180,
+        "spec_rgb": [
+          255,
+          0,
+          0
+        ],
+        "chrome_rgb": [
+          255,
+          0,
+          0
+        ],
+        "nome_rgb": [
+          254,
+          0,
+          0
+        ]
+      },
+      {
+        "name": "round corner ring",
+        "x": 39,
+        "y": 159,
+        "spec_rgb": [
+          255,
+          0,
+          0
+        ],
+        "chrome_rgb": [
+          255,
+          0,
+          0
+        ],
+        "nome_rgb": [
+          254,
+          0,
+          0
+        ]
+      },
+      {
+        "name": "round corner exterior",
+        "x": 36,
+        "y": 156,
+        "spec_rgb": [
+          255,
+          255,
+          255
+        ],
+        "chrome_rgb": [
+          255,
+          255,
+          255
+        ],
+        "nome_rgb": [
+          255,
+          255,
+          255
+        ]
+      },
+      {
+        "name": "double outside",
+        "x": 231,
+        "y": 180,
+        "spec_rgb": [
+          0,
+          0,
+          255
+        ],
+        "chrome_rgb": [
+          0,
+          0,
+          255
+        ],
+        "nome_rgb": [
+          0,
+          0,
+          254
+        ]
+      },
+      {
+        "name": "double gap",
+        "x": 233,
+        "y": 180,
+        "spec_rgb": [
+          255,
+          255,
+          255
+        ],
+        "chrome_rgb": [
+          255,
+          255,
+          255
+        ],
+        "nome_rgb": [
+          255,
+          255,
+          255
+        ]
+      },
+      {
+        "name": "double inside",
+        "x": 235,
+        "y": 180,
+        "spec_rgb": [
+          0,
+          0,
+          255
+        ],
+        "chrome_rgb": [
+          0,
+          0,
+          255
+        ],
+        "nome_rgb": [
+          0,
+          0,
+          254
+        ]
+      },
+      {
+        "name": "clamped center",
+        "x": 90,
+        "y": 300,
+        "spec_rgb": [
+          255,
+          0,
+          0
+        ],
+        "chrome_rgb": [
+          255,
+          0,
+          0
+        ],
+        "nome_rgb": [
+          254,
+          0,
+          0
+        ]
+      },
+      {
+        "name": "clamped outside",
+        "x": 85,
+        "y": 300,
+        "spec_rgb": [
+          255,
+          255,
+          255
+        ],
+        "chrome_rgb": [
+          255,
+          255,
+          255
+        ],
+        "nome_rgb": [
+          255,
+          255,
+          255
+        ]
+      },
+      {
+        "name": "outline above child",
+        "x": 238,
+        "y": 410,
+        "chrome_rgb": [
+          0,
+          0,
+          255
+        ],
+        "chrome_native_rgb": [
+          0,
+          0,
+          255
+        ],
+        "nome_outline_phase_rgb": [
+          255,
+          0,
+          0
+        ],
+        "policy": "UI3 leaves stacking to implementations; Nome uses requested Appendix E outline phase",
+        "nome_rgb": [
+          254,
+          0,
+          0
+        ]
+      },
+      {
+        "name": "child interior",
+        "x": 242,
+        "y": 410,
+        "spec_rgb": [
+          0,
+          0,
+          255
+        ],
+        "chrome_rgb": [
+          0,
+          0,
+          255
+        ],
+        "nome_rgb": [
+          0,
+          0,
+          254
+        ]
+      },
+      {
+        "name": "half alpha",
+        "x": 438,
+        "y": 410,
+        "spec_rgb": [
+          255,
+          127,
+          127
+        ],
+        "chrome_rgb": [
+          255,
+          127,
+          127
+        ],
+        "nome_rgb": [
+          254,
+          128,
+          128
+        ]
+      }
+    ],
+    "auto_solid_control": {
+      "equal": true,
+      "crop": [
+        228,
+        268,
+        124,
+        64
+      ],
+      "control_offset": [
+        200,
+        0
+      ],
+      "sha256": "95e17246f814a9352f6b475d2261e5046c27d3213b3ef2c8cfdb158c512d700f"
+    }
+  },
+  "outlineinput/fragments": {
+    "pdf_sha256": {
+      "go": "ad51db600653023bf6b67ebedbbb6db8a1ff9e2fff94a232021233eadb3925f2",
+      "rust": "ad51db600653023bf6b67ebedbbb6db8a1ff9e2fff94a232021233eadb3925f2",
+      "java": "ad51db600653023bf6b67ebedbbb6db8a1ff9e2fff94a232021233eadb3925f2",
+      "csharp": "ad51db600653023bf6b67ebedbbb6db8a1ff9e2fff94a232021233eadb3925f2"
+    },
+    "qpdf": true,
+    "pages": 2,
+    "words": [
+      "AB",
+      "AB",
+      "AB",
+      "AB",
+      "AB",
+      "AB",
+      "AB",
+      "AB",
+      "AB",
+      "AB",
+      "AB",
+      "AB"
+    ],
+    "images": 0
+  },
+  "outlineinput/contexts": {
+    "pdf_sha256": {
+      "go": "3e05432efa5cf9a69a02972ad81cc66e73d7b0ef10fca62979e587ef1c604f60",
+      "rust": "3e05432efa5cf9a69a02972ad81cc66e73d7b0ef10fca62979e587ef1c604f60",
+      "java": "3e05432efa5cf9a69a02972ad81cc66e73d7b0ef10fca62979e587ef1c604f60",
+      "csharp": "3e05432efa5cf9a69a02972ad81cc66e73d7b0ef10fca62979e587ef1c604f60"
+    },
+    "qpdf": true,
+    "pages": 1,
+    "words": [
+      "AB",
+      "AB",
+      "AB",
+      "AB"
+    ],
+    "images": 0,
+    "samples": [
+      {
+        "name": "own overflow leaves outline",
+        "x": 55,
+        "y": 70,
+        "spec_rgb": [
+          255,
+          0,
+          0
+        ],
+        "chrome_rgb": [
+          255,
+          0,
+          0
+        ],
+        "nome_rgb": [
+          254,
+          0,
+          0
+        ]
+      },
+      {
+        "name": "ancestor clips outline",
+        "x": 215,
+        "y": 70,
+        "spec_rgb": [
+          255,
+          255,
+          255
+        ],
+        "chrome_rgb": [
+          255,
+          255,
+          255
+        ],
+        "nome_rgb": [
+          255,
+          255,
+          255
+        ]
+      },
+      {
+        "name": "transformed half opacity",
+        "x": 67,
+        "y": 180,
+        "spec_rgb": [
+          255,
+          127,
+          127
+        ],
+        "chrome_rgb": [
+          255,
+          127,
+          127
+        ],
+        "nome_rgb": [
+          254,
+          127,
+          127
+        ]
+      },
+      {
+        "name": "table cell outline",
+        "x": 215,
+        "y": 170,
+        "spec_rgb": [
+          0,
+          0,
+          255
+        ],
+        "chrome_rgb": [
+          0,
+          0,
+          255
+        ],
+        "nome_rgb": [
+          0,
+          0,
+          254
+        ]
+      }
+    ]
+  },
+  "frozen_control": {
+    "failures": [
+      "raster"
+    ],
+    "per_page": [
+      {
+        "mae": 0.021297093837535013,
+        "ink_diff": 0.34985763998734576
+      }
+    ],
+    "text_diff": 0.0,
+    "text_edits": [],
+    "regions": [
+      {
+        "mae": 0.03866855281207133,
+        "ink_diff": 0.379188313053111
+      },
+      {
+        "mae": 0.0500203302771726,
+        "ink_diff": 0.45698281381279693
+      },
+      {
+        "mae": 0.02719537995239248,
+        "ink_diff": 0.31838300923661983
+      },
+      {
+        "mae": 0.029202599249576373,
+        "ink_diff": 0.3380793092655875
+      }
+    ],
+    "region_failures": [
+      "region colour/ink"
+    ]
+  },
+  "tagged_a2a_ua": {
+    "outline": {
+      "pdf_sha256": {
+        "go": "d8ee1600a99708ce26a776cdcac18fdd966c7258e7d020020c291c5ee1e6e5a2",
+        "rust": "d8ee1600a99708ce26a776cdcac18fdd966c7258e7d020020c291c5ee1e6e5a2",
+        "java": "d8ee1600a99708ce26a776cdcac18fdd966c7258e7d020020c291c5ee1e6e5a2",
+        "csharp": "d8ee1600a99708ce26a776cdcac18fdd966c7258e7d020020c291c5ee1e6e5a2"
+      },
+      "mcids": [
+        15,
+        15,
+        15,
+        15
+      ]
+    },
+    "control": {
+      "pdf_sha256": {
+        "go": "eac05c9f5f9cf31f04edf8aefc965df3d63ad0e6f0ace13eb45bd6374eb7aa19",
+        "rust": "eac05c9f5f9cf31f04edf8aefc965df3d63ad0e6f0ace13eb45bd6374eb7aa19",
+        "java": "eac05c9f5f9cf31f04edf8aefc965df3d63ad0e6f0ace13eb45bd6374eb7aa19",
+        "csharp": "eac05c9f5f9cf31f04edf8aefc965df3d63ad0e6f0ace13eb45bd6374eb7aa19"
+      },
+      "mcids": [
+        15,
+        15,
+        15,
+        15
+      ]
+    }
+  }
+}

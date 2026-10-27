@@ -244,6 +244,9 @@ pub(crate) fn ir_box_needed(boxes: &mut crate::port::Cells, nodes: &mut crate::p
         if sv_active(t, rows, el, us_box_shadow()) == 1 {
             return 1;
         }
+        if sv_outline_style(t, rows, el) > 0 {
+            return 1;
+        }
     }
     if ul_alpha(lens, nodes, el) < 255 {
         return 1;

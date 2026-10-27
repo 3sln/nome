@@ -431,8 +431,20 @@ public final class Usedtext {
     public static int usTextShadow() {
         return 149;
     }
+    public static int usOutlineStyle() {
+        return 150;
+    }
+    public static int usOutlineWidth() {
+        return 151;
+    }
+    public static int usOutlineColor() {
+        return 152;
+    }
+    public static int usOutlineOffset() {
+        return 153;
+    }
     public static int utExtraCount() {
-        return 17;
+        return 21;
     }
     public static int utExtraProp(int field) {
         if (field == 0) {
@@ -483,11 +495,23 @@ public final class Usedtext {
         if (field == 15) {
             return Props.propBoxShadow();
         }
-        return Props.propTextShadow();
+        if (field == 16) {
+            return Props.propTextShadow();
+        }
+        if (field == 17) {
+            return Props.propOutlineStyle();
+        }
+        if (field == 18) {
+            return Props.propOutlineWidth();
+        }
+        if (field == 19) {
+            return Props.propOutlineColor();
+        }
+        return Props.propOutlineOffset();
     }
     public static int utExtraField(int prop) {
-        if (prop < Props.propFontVariantPosition()) {
-            if (prop < Props.propFontVariantCaps()) {
+        if (prop < Props.propOutlineColor()) {
+            if (prop < Props.propFontVariantEastAsian()) {
                 if (prop < Props.propFontKerning()) {
                     if (prop < Props.propFontFeatureSettings()) {
                         if (prop == Props.propBoxShadow()) {
@@ -505,61 +529,81 @@ public final class Usedtext {
                         return 3;
                     }
                     return -1;
-                } else {
+                } else if (prop < Props.propFontVariantCaps()) {
                     if (prop == Props.propFontVariantAlternates()) {
                         return 10;
                     }
                     return -1;
-                }
-            } else if (prop < Props.propFontVariantLigatures()) {
-                if (prop < Props.propFontVariantEastAsian()) {
+                } else {
                     if (prop == Props.propFontVariantCaps()) {
                         return 6;
                     }
                     return -1;
-                } else {
+                }
+            } else if (prop < Props.propFontVariantNumeric()) {
+                if (prop < Props.propFontVariantLigatures()) {
                     if (prop == Props.propFontVariantEastAsian()) {
                         return 9;
                     }
                     return -1;
+                } else {
+                    if (prop == Props.propFontVariantLigatures()) {
+                        return 5;
+                    }
+                    return -1;
                 }
-            } else if (prop < Props.propFontVariantNumeric()) {
-                if (prop == Props.propFontVariantLigatures()) {
-                    return 5;
-                }
-                return -1;
-            } else {
+            } else if (prop < Props.propFontVariantPosition()) {
                 if (prop == Props.propFontVariantNumeric()) {
                     return 4;
                 }
                 return -1;
+            } else if (prop < Props.propLineBreak()) {
+                if (prop == Props.propFontVariantPosition()) {
+                    return 7;
+                }
+                return -1;
+            } else {
+                if (prop == Props.propLineBreak()) {
+                    return 2;
+                }
+                return -1;
             }
-        } else if (prop < Props.propTextShadow()) {
-            if (prop < Props.propOverflowWrap()) {
-                if (prop < Props.propLineBreak()) {
-                    if (prop == Props.propFontVariantPosition()) {
-                        return 7;
+        } else if (prop < Props.propTextOverflow()) {
+            if (prop < Props.propOutlineStyle()) {
+                if (prop < Props.propOutlineOffset()) {
+                    if (prop == Props.propOutlineColor()) {
+                        return 19;
                     }
                     return -1;
                 } else {
-                    if (prop == Props.propLineBreak()) {
-                        return 2;
+                    if (prop == Props.propOutlineOffset()) {
+                        return 20;
                     }
                     return -1;
                 }
-            } else if (prop < Props.propTextOverflow()) {
+            } else if (prop < Props.propOutlineWidth()) {
+                if (prop == Props.propOutlineStyle()) {
+                    return 17;
+                }
+                return -1;
+            } else if (prop < Props.propOverflowWrap()) {
+                if (prop == Props.propOutlineWidth()) {
+                    return 18;
+                }
+                return -1;
+            } else {
                 if (prop == Props.propOverflowWrap()) {
                     return 1;
                 }
                 return -1;
-            } else {
+            }
+        } else if (prop < Props.propTransformBox()) {
+            if (prop < Props.propTextShadow()) {
                 if (prop == Props.propTextOverflow()) {
                     return 11;
                 }
                 return -1;
-            }
-        } else if (prop < Props.propTransformBox()) {
-            if (prop < Props.propTransform()) {
+            } else if (prop < Props.propTransform()) {
                 if (prop == Props.propTextShadow()) {
                     return 16;
                 }

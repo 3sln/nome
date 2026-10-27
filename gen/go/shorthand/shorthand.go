@@ -219,6 +219,11 @@ func gateOf(prop int32, k int32) int32 {
 		}
 		return slotOf(prop, propname.RowListStyleType())
 	}
+	if prop == props.PropOutline() {
+		if propname.LonghandAt(prop, k) == props.PropOutlineColor() {
+			return slotOf(prop, props.PropOutlineStyle())
+		}
+	}
 	return -1
 }
 
@@ -637,6 +642,9 @@ func bothOf(prop int32) int32 {
 	}
 	if prop == propname.RowBackground() {
 		return propname.RowBackgroundClip()
+	}
+	if prop == props.PropOutline() {
+		return props.PropOutlineColor()
 	}
 	return -1
 }
@@ -1548,7 +1556,7 @@ func oneDecl(rules *port.Cells, decls *port.Cells, vals *port.Cells, toks *port.
 		sheet.DropDecl(rules, decls, d)
 		return pendingHead
 	}
-	if prop == props.PropBorder() {
+	if (prop == props.PropBorder()) || (prop == props.PropOutline()) {
 		if values.DeclWide(b, toks, from, to, prop) >= 0 {
 			var nameWide int32 = sheet.DeclAt(decls, d, sheet.DfName())
 			var importanceWide int32 = sheet.DeclAt(decls, d, sheet.DfImportant())

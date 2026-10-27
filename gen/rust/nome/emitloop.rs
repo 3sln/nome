@@ -122,6 +122,23 @@ pub(crate) fn ep_ellipsis_steps(boxes: &mut crate::port::Cells, kids: &mut crate
     ep_copy(kept, steps);
     return 1;
 }
+pub fn ep_outline_steps(radii: &mut crate::port::Cells, mut steps: &mut crate::port::Cells) -> i32 {
+    let mut i: i32 = 0;
+    let mut kept: i32 = 0;
+    let count: i32 = pa_steps(steps);
+    while i < count {
+        if (pa_phase_at(steps, i) != pa_outline()) || (sv_has(radii, pa_box_at(steps, i), 3) == 1) {
+            let kept_box: i32 = pa_box_at(steps, i);
+            let kept_phase: i32 = pa_phase_at(steps, i);
+            crate::port::cells_set(steps, kept * 2, kept_box);
+            crate::port::cells_set(steps, (kept * 2) + 1, kept_phase);
+            kept += 1;
+        }
+        i += 1;
+    }
+    crate::port::cells_drop(steps, kept * 2);
+    return kept;
+}
 pub fn ep_tagged_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, imgs: &mut crate::port::Cells, bgx: &mut crate::port::Cells, bgl: &mut crate::port::Cells, placed: &mut crate::port::Cells, texts: &mut crate::port::Cells, mut steps: &mut crate::port::Cells, mut colours: &mut crate::port::Cells, mut borders: &mut crate::port::Cells, mut radii: &mut crate::port::Cells, mut images: &mut crate::port::Cells, mut lattice: &mut crate::port::Cells, mut index: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, mut tags: &mut crate::port::Cells) -> i32 {
     // What every page's display list reads and no page changes (D1060):
     // the paint order with a group around every box whose `opacity` is
@@ -176,12 +193,14 @@ pub fn ep_tagged_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::
         st_build(boxes, kids, nodes, attrs, text, tags);
     }
     ep_ellipsis_steps(boxes, kids, texts, steps);
+    ep_outline_steps(radii, steps);
     db_index(steps, placed, texts, index);
     return crate::port::cells_len(steps);
 }
 pub fn ep_table_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, imgs: &mut crate::port::Cells, bgx: &mut crate::port::Cells, bgl: &mut crate::port::Cells, placed: &mut crate::port::Cells, texts: &mut crate::port::Cells, mut steps: &mut crate::port::Cells, mut colours: &mut crate::port::Cells, mut borders: &mut crate::port::Cells, mut radii: &mut crate::port::Cells, mut images: &mut crate::port::Cells, mut lattice: &mut crate::port::Cells, mut index: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, mut tags: &mut crate::port::Cells, frags: &mut crate::port::Cells) -> i32 {
     ep_tagged_paint_inputs(boxes, kids, nodes, t, rows, sizes, lens, imgs, bgx, bgl, placed, texts, steps, colours, borders, radii, images, lattice, index, root, vw, vh, attrs, text, tags);
     if tp_paint_inputs(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, placed, frags, imgs, root, vw, vh, steps, colours, borders, tags, lattice) > 0 {
+        ep_outline_steps(radii, steps);
         db_index(steps, placed, texts, index);
     }
     db_resolved_edges(frags, colours);

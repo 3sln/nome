@@ -162,7 +162,8 @@ public static class Dlindextest {
     public static void TestABoxOnTwoPagesAndTwiceOnOne() {
         // Placements: 0 page 1 box 2; 1 page 0 box 2; 2 page 1 box 2;
         // 3 page 1 box 0. Order: box 2 background, box 0 border, box 2
-        // outline (which no page draws).
+        // outline (D1176 now paints this phase; each step is indexed once
+        // per page even when its box has two placements there).
         nome.Port.Cells placed = nome.Port.NewCells();
         nome.Port.Cells order = nome.Port.NewCells();
         nome.Port.Cells ix = nome.Port.NewCells();
@@ -198,10 +199,11 @@ public static class Dlindextest {
         nome.Port.AssertEq(Dlbuild.DbIxNext(ix, placed, 1, 2, 2), -1, "and no third");
         nome.Port.AssertEq(Dlbuild.DbIxNext(ix, placed, 0, 2, -1), 1, "box 2 on page 0");
         nome.Port.AssertEq(Dlbuild.DbIxNext(ix, placed, 0, 0, -1), -1, "box 0 is not on page 0");
-        nome.Port.AssertEq(Dlbuild.DbIxHi(ix, 1) - Dlbuild.DbIxLo(ix, 1), 2, "page 1 lists the two steps, box 2's once");
+        nome.Port.AssertEq(Dlbuild.DbIxHi(ix, 1) - Dlbuild.DbIxLo(ix, 1), 3, "page 1 lists background, border and outline, each once");
         int lo1 = Dlbuild.DbIxLo(ix, 1);
         nome.Port.AssertEq(Dlbuild.DbIxStep(ix, lo1), 0, "in paint order");
-        nome.Port.AssertEq(Dlbuild.DbIxHi(ix, 0) - Dlbuild.DbIxLo(ix, 0), 1, "page 0 lists one");
+        nome.Port.AssertEq(Dlbuild.DbIxStep(ix, lo1 + 2), 2, "outline is the final paint phase");
+        nome.Port.AssertEq(Dlbuild.DbIxHi(ix, 0) - Dlbuild.DbIxLo(ix, 0), 2, "page 0 lists background and outline");
         nome.Port.AssertEq(Dlbuild.DbIxHi(ix, 5) - Dlbuild.DbIxLo(ix, 5), 0, "a page past the end none");
     }
 }

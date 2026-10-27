@@ -1,0 +1,31 @@
+{
+  "baseline": "fff141fc",
+  "implementation_sha256": "58f2ff80f54f44dfc8f47c5623972cffb6e371866e056fa4abde3d7f5b565edf",
+  "cohorts": [
+    {
+      "cohort": 0,
+      "inputs": 196,
+      "log": "inventory-0.txt.gz"
+    },
+    {
+      "cohort": 1,
+      "inputs": 196,
+      "log": "inventory-1.txt.gz"
+    },
+    {
+      "cohort": 2,
+      "inputs": 196,
+      "log": "inventory-2.txt.gz"
+    },
+    {
+      "cohort": 3,
+      "inputs": 195,
+      "log": "inventory-3.txt.gz"
+    }
+  ],
+  "prior_inputs": 783,
+  "four_host_comparisons": 3132,
+  "byte_identical_inputs": 783,
+  "host_differences": 0,
+  "intended_prior_pdf_changes": []
+}

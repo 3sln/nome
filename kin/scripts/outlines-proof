@@ -1,0 +1,49 @@
+#!/usr/bin/env python3
+"""D1176: vector outlines, phase/clip contexts, Chrome samples and native tags."""
+from pathlib import Path
+import runpy,argparse,json,hashlib,tempfile,re,base64,zlib,subprocess,os
+api=runpy.run_path(str(Path(__file__).with_name('acceptance')),run_name='outlines_proof_api')
+p=argparse.ArgumentParser(description=__doc__);p.add_argument('--drivers',type=Path,required=True);p.add_argument('--before',type=Path,required=True);p.add_argument('--output',type=Path,required=True);a=p.parse_args();api['disk_check']();root=api['CORPUS'];ref=json.loads((root/'outlineinput/reference.json').read_text());manifest=json.loads((root/'manifest.json').read_text());result={};name=ref['document']
+assert ref['document_sha256']==hashlib.sha256((root/(name+'.html')).read_bytes()).hexdigest()
+def raster(pdf,target):
+ api['run'](['pdftoppm','-r','96','-singlefile',pdf,target]);raw=Path(str(target)+'.ppm').read_bytes();h=re.match(rb'P6\s+(\d+)\s+(\d+)\s+255\s',raw);width,height=map(int,h.groups());data=raw[h.end():];assert len(data)==width*height*3;return width,height,data
+with tempfile.TemporaryDirectory(prefix='nome-outlines-proof-') as temp:
+ w=Path(temp)
+ try:
+  for doc in [name,'outlineinput/probes','outlineinput/fragments','outlineinput/contexts']:
+   hashes={}
+   for host in ['go','rust','java','csharp']:
+    api['disk_check']();pdf=w/(host+'.pdf');data=api['nome_pdf'](a.drivers,dict(id=doc),pdf,host);hashes[host]=hashlib.sha256(data).hexdigest();api['run'](['qpdf','--check',pdf]);assert b'/Subtype /Image' not in data,'outlines stay vector'
+   assert len(set(hashes.values()))==1,hashes
+   row=dict(pdf_sha256=hashes,qpdf=True,pages=api['page_count'](w/'go.pdf'),words=api['pdf_words'](w/'go.pdf'),images=0);result[doc]=row
+   if doc==name:assert row['words']==ref['document_words'] and row['pages']==1
+   elif doc.endswith('/fragments'):assert ref['fragments']['source_sha256']==hashlib.sha256((root/(doc+'.html')).read_bytes()).hexdigest();assert row['words']==ref['fragments']['words'] and row['pages']==ref['fragments']['pages']==2
+   else:
+    fixture='contexts' if doc.endswith('/contexts') else 'probes';expected=ref['contexts'] if fixture=='contexts' else ref
+    assert ref[fixture]['source_sha256']==hashlib.sha256((root/(doc+'.html')).read_bytes()).hexdigest() if fixture=='contexts' else ref['probes_sha256']==hashlib.sha256((root/(doc+'.html')).read_bytes()).hexdigest()
+    width,height,pixels=raster(w/'go.pdf',w/'rgb');samples=[]
+    for sample in expected['samples']:
+     x,y=sample['x'],sample['y'];got=list(pixels[(y*width+x)*3:(y*width+x)*3+3]);samples.append(dict(**sample,nome_rgb=got));assert max(abs(x-y) for x,y in zip(got,sample.get('nome_outline_phase_rgb') or sample['spec_rgb']))<=1,samples[-1]
+    row['samples']=samples
+    if fixture=='contexts':assert row['words']==expected['words'] and row['pages']==expected['pages']
+    else:
+     # UI3 explicitly permits a solid auto outline. Compare the native auto
+     # probe to a separately authored solid control, with only its fixed 200px
+     # placement removed. Chrome's native focus appearance remains recorded.
+     left=bytearray();right=bytearray()
+     for y in range(268,332):
+      left.extend(pixels[(y*width+228)*3:(y*width+352)*3]);right.extend(pixels[(y*width+428)*3:(y*width+552)*3])
+     assert left==right,'auto policy must exactly equal explicit solid';row['auto_solid_control']=dict(equal=True,crop=[228,268,124,64],control_offset=[200,0],sha256=hashlib.sha256(left).hexdigest())
+   print(doc,'four identical vector PDFs PASS',flush=True)
+  doc=next(d for d in manifest['documents'] if d['id']==name);old=w/'frozen.pdf';api['nome_pdf'](a.before,doc,old);actual=dict(words=api['pdf_words'](old),rasters=api['raster'](old,w/'old-raster',manifest['raster']),pages=api['page_count'](old),regions=api['regions'](old,w/'old-raster',doc));expected=json.loads(api['REFERENCE'].read_text())['documents'][name];comparison=api['compare'](actual,expected,manifest['raster'],0);failures,scores=api['compare_regions'](actual['regions'],expected['regions'],doc);result['frozen_control']=dict(**comparison,regions=scores,region_failures=failures);assert comparison['failures'] or failures,'frozen missing outlines must fail'
+  # Main semantic content must have exactly the same marked-content inventory
+  # as its no-outline control under PDF/A-2a plus PDF/UA.
+  source=root/(name+'.html');text=source.read_text().replace('</head>','<style>*{outline-style:none!important}</style></head>').replace("url('fonts/","url('https://acceptance.invalid/fonts/");control=w/'control.html';control.write_text(text);profile={}
+  for label,path in [('outline',source),('control',control)]:
+   hashes={};counts=[]
+   for host in ['go','rust','java','csharp']:
+    binary=a.drivers/('render-java' if host=='java' else 'driver-'+host);env=dict(os.environ,LC_ALL='en_US.UTF-8',NOME_SETTING_PROFILE_PART='2',NOME_SETTING_PROFILE_LEVEL='2',NOME_SETTING_PROFILE_UA='1');r=subprocess.run([str(binary),'--stage=render','--base=https://acceptance.invalid/','--root='+str(root),str(path)],stdout=subprocess.PIPE,stderr=subprocess.PIPE,env=env,timeout=180);assert r.returncode==0,r.stderr[-2000:];cells=r.stdout.split();data=bytes(map(int,cells[1:]));assert int(cells[0])==len(data);hashes[host]=hashlib.sha256(data).hexdigest();pdf=w/(label+'-'+host+'.pdf');pdf.write_bytes(data);api['run'](['qpdf','--check',pdf]);api['run'](['python3','kin/scripts/tagged.py','--profile','--complete',pdf]);qdf=pdf.with_suffix('.qdf');api['run'](['qpdf','--qdf','--object-streams=disable',pdf,qdf]);counts.append(len(re.findall(rb'/MCID\s+\d+\s*>>\s*BDC',qdf.read_bytes())));assert api['pdf_words'](pdf)==ref['document_words'];assert b'/Subtype /Image' not in data
+   assert len(set(hashes.values()))==1;profile[label]=dict(pdf_sha256=hashes,mcids=counts)
+  assert profile['outline']['mcids']==profile['control']['mcids'] and min(profile['outline']['mcids'])>0,profile;result['tagged_a2a_ua']=profile
+ finally:a.output.write_text(json.dumps(result,indent=2)+'\n')
+print('outlines proof PASS')

@@ -133,6 +133,24 @@ func epEllipsisSteps(boxes *port.Cells, kids *port.Cells, texts *port.Cells, ste
 	return 1
 }
 
+func EpOutlineSteps(radii *port.Cells, steps *port.Cells) int32 {
+	var i int32 = 0
+	var kept int32 = 0
+	var count int32 = paint.PaSteps(steps)
+	for i < count {
+		if (paint.PaPhaseAt(steps, i) != paint.PaOutline()) || (shadowvalue.SvHas(radii, paint.PaBoxAt(steps, i), 3) == 1) {
+			var keptBox int32 = paint.PaBoxAt(steps, i)
+			var keptPhase int32 = paint.PaPhaseAt(steps, i)
+			port.CellsSet(steps, kept*2, keptBox)
+			port.CellsSet(steps, (kept*2)+1, keptPhase)
+			kept += 1
+		}
+		i += 1
+	}
+	port.CellsDrop(steps, kept*2)
+	return kept
+}
+
 func EpTaggedPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, imgs *port.Cells, bgx *port.Cells, bgl *port.Cells, placed *port.Cells, texts *port.Cells, steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, images *port.Cells, lattice *port.Cells, index *port.Cells, root int32, vw int32, vh int32, attrs *port.Cells, text *port.Cells, tags *port.Cells) int32 {
 	// What every page's display list reads and no page changes (D1060):
 	// the paint order with a group around every box whose `opacity` is
@@ -187,6 +205,7 @@ func EpTaggedPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells,
 		tagged.StBuild(boxes, kids, nodes, attrs, text, tags)
 	}
 	epEllipsisSteps(boxes, kids, texts, steps)
+	EpOutlineSteps(radii, steps)
 	dlbuild.DbIndex(steps, placed, texts, index)
 	return port.CellsLen(steps)
 }
@@ -194,6 +213,7 @@ func EpTaggedPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells,
 func EpTablePaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, imgs *port.Cells, bgx *port.Cells, bgl *port.Cells, placed *port.Cells, texts *port.Cells, steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, images *port.Cells, lattice *port.Cells, index *port.Cells, root int32, vw int32, vh int32, attrs *port.Cells, text *port.Cells, tags *port.Cells, frags *port.Cells) int32 {
 	EpTaggedPaintInputs(boxes, kids, nodes, t, rows, sizes, lens, imgs, bgx, bgl, placed, texts, steps, colours, borders, radii, images, lattice, index, root, vw, vh, attrs, text, tags)
 	if tablepaint.TpPaintInputs(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, placed, frags, imgs, root, vw, vh, steps, colours, borders, tags, lattice) > 0 {
+		EpOutlineSteps(radii, steps)
 		dlbuild.DbIndex(steps, placed, texts, index)
 	}
 	dlbuild.DbResolvedEdges(frags, colours)

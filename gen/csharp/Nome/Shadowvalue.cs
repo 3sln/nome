@@ -263,13 +263,91 @@ public static class Shadowvalue {
         }
         return 0;
     }
+    public static int SvOutlineSnap(int value) {
+        if ((value > 0) && (value < 64)) {
+            return 64;
+        }
+        if ((value < 0) && (value > -64)) {
+            return -64;
+        }
+        return (value / 64) * 64;
+    }
+    public static int SvOutlineStyle(byte[] t, nome.Port.Cells rows, int el) {
+        if (Usedtext.UtWord(t, rows, el, Usedtext.UsOutlineStyle(), Kwtable.KwtBoxLength()) == 0) {
+            return 4;
+        }
+        int style = Usedtext.UtBorderStyle(t, rows, el, Usedtext.UsOutlineStyle());
+        if (style > 1) {
+            return style;
+        }
+        return 0;
+    }
+    public static int SvOutlineLength(byte[] t, int from, int to, nome.Port.Cells context, int fallback) {
+        if (from >= to) {
+            return fallback;
+        }
+        nome.Port.Cells toks = nome.Port.NewCells();
+        nome.Port.Cells stack = nome.Port.NewCells();
+        nome.Port.Cells ctx = nome.Port.NewCells();
+        int i = 0;
+        while (i < nome.Port.CellsLen(context)) {
+            nome.Port.CellsPush(ctx, nome.Port.CellsAt(context, i));
+            i += 1;
+        }
+        Csstokens.CssTokenizeRange(toks, t, from, to);
+        int sort = Cssvalues.AbsLength(nome.Port.NewCells(), nome.Port.NewCells(), stack, ctx, t, toks, 0, nome.Port.CellsLen(toks));
+        if ((sort == Cssvalues.EvLength()) || ((sort == Cssvalues.EvNumber()) && (Cssvalues.MathValue(stack) == 0))) {
+            return SvOutlineSnap(Cssvalues.MathValue(stack));
+        }
+        return fallback;
+    }
+    internal static int SvOutlineRecord(byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, int root, int vw, int vh, int el, int box, int current, nome.Port.Cells ctx, nome.Port.Cells @out) {
+        int style = SvOutlineStyle(t, rows, el);
+        if (style == 0) {
+            return 0;
+        }
+        int from = Usedtext.UtFrom(t, rows, el, Usedtext.UsOutlineWidth());
+        int to = Usedtext.UtTo(t, rows, el, Usedtext.UsOutlineWidth());
+        int keyword = Usedtext.UtWord(t, rows, el, Usedtext.UsOutlineWidth(), Kwtable.KwtBoxLength());
+        int width = 192;
+        int color = current;
+        nome.Port.Cells col = nome.Port.NewCells();
+        Cssvalues.CtxFill(ctx, Usedlen.UlFontSize(sizes, Usedtext.UtWriter(rows, el, Usedtext.UsOutlineWidth()), root), root, 0, 0, 0, 0, vw, vh, 0);
+        if (keyword == 2) {
+            width = 64;
+        } else if (keyword == 4) {
+            width = 320;
+        } else if (keyword != 3) {
+            width = SvOutlineLength(t, from, to, ctx, 192);
+        }
+        if (width <= 0) {
+            return 0;
+        }
+        int parsed = Usedtext.UtColourWord(t, rows, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), col, el, Usedtext.UsOutlineColor());
+        if (parsed == Cssvalues.CkRgba()) {
+            color = SvPack(col);
+        }
+        if (SvAlpha(color) == 0) {
+            return 0;
+        }
+        Cssvalues.CtxFill(ctx, Usedlen.UlFontSize(sizes, Usedtext.UtWriter(rows, el, Usedtext.UsOutlineOffset()), root), root, 0, 0, 0, 0, vw, vh, 0);
+        int offset = SvOutlineLength(t, Usedtext.UtFrom(t, rows, el, Usedtext.UsOutlineOffset()), Usedtext.UtTo(t, rows, el, Usedtext.UsOutlineOffset()), ctx, 0);
+        nome.Port.CellsPush(@out, box);
+        nome.Port.CellsPush(@out, 3);
+        nome.Port.CellsPush(@out, width);
+        nome.Port.CellsPush(@out, offset);
+        nome.Port.CellsPush(@out, style);
+        nome.Port.CellsPush(@out, 0);
+        nome.Port.CellsPush(@out, color);
+        return 1;
+    }
     public static int SvEnabled(nome.Port.Cells rows) {
         int n = nome.Port.CellsLen(rows);
         if (n >= 3) {
             if (nome.Port.CellsAt(rows, n - 1) == -1156001) {
                 int at = nome.Port.CellsAt(rows, n - 3);
                 while (at < (n - 3)) {
-                    if ((nome.Port.CellsAt(rows, at + 1) == Usedtext.UsBoxShadow()) || (nome.Port.CellsAt(rows, at + 1) == Usedtext.UsTextShadow())) {
+                    if ((nome.Port.CellsAt(rows, at + 1) == Usedtext.UsOutlineStyle()) || ((nome.Port.CellsAt(rows, at + 1) == Usedtext.UsBoxShadow()) || (nome.Port.CellsAt(rows, at + 1) == Usedtext.UsTextShadow()))) {
                         return 1;
                     }
                     at += 5;
@@ -305,6 +383,14 @@ public static class Shadowvalue {
                         Cssvalues.CtxFill(ctx, Usedlen.UlFontSize(sizes, writer, root), root, 0, 0, 0, 0, vw, vh, 0);
                         SvReadMode(t, from, to, b, current, ctx, kind, @out);
                     }
+                }
+                if (kind == 0) {
+                    int outlineCurrent = -16777216;
+                    if (Usedtext.UtColourWord(t, rows, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), ctx, col, el, Usedtext.UsColor()) == Cssvalues.CkRgba()) {
+                        outlineCurrent = SvPack(col);
+                    }
+                    Cssvalues.CtxFill(ctx, Usedlen.UlFontSize(sizes, el, root), root, 0, 0, 0, 0, vw, vh, 0);
+                    SvOutlineRecord(t, rows, sizes, root, vw, vh, el, b, outlineCurrent, ctx, @out);
                 }
             }
             b += 1;

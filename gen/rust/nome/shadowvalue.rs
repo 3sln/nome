@@ -268,13 +268,91 @@ pub fn sv_text_enabled(rows: &mut crate::port::Cells) -> i32 {
     }
     return 0;
 }
+pub fn sv_outline_snap(value: i32) -> i32 {
+    if (value > 0) && (value < 64) {
+        return 64;
+    }
+    if (value < 0) && (value > -64) {
+        return -64;
+    }
+    return (value / 64) * 64;
+}
+pub fn sv_outline_style(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
+    if ut_word(t, rows, el, us_outline_style(), kwt_box_length()) == 0 {
+        return 4;
+    }
+    let style: i32 = ut_border_style(t, rows, el, us_outline_style());
+    if style > 1 {
+        return style;
+    }
+    return 0;
+}
+pub fn sv_outline_length(t: &[u8], from: i32, to: i32, context: &mut crate::port::Cells, fallback: i32) -> i32 {
+    if from >= to {
+        return fallback;
+    }
+    let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let stack: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ctx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(context) {
+        crate::port::cells_push(ctx, crate::port::cells_at(context, i));
+        i += 1;
+    }
+    css_tokenize_range(toks, t, from, to);
+    let sort: i32 = abs_length(&mut crate::port::Cells::new(), &mut crate::port::Cells::new(), stack, ctx, t, toks, 0, crate::port::cells_len(toks));
+    if (sort == ev_length()) || ((sort == ev_number()) && (math_value(stack) == 0)) {
+        return sv_outline_snap(math_value(stack));
+    }
+    return fallback;
+}
+pub(crate) fn sv_outline_record(t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, el: i32, r#box: i32, current: i32, ctx: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    let style: i32 = sv_outline_style(t, rows, el);
+    if style == 0 {
+        return 0;
+    }
+    let from: i32 = ut_from(t, rows, el, us_outline_width());
+    let to: i32 = ut_to(t, rows, el, us_outline_width());
+    let keyword: i32 = ut_word(t, rows, el, us_outline_width(), kwt_box_length());
+    let mut width: i32 = 192;
+    let mut color: i32 = current;
+    let col: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    ctx_fill(ctx, ul_font_size(sizes, ut_writer(rows, el, us_outline_width()), root), root, 0, 0, 0, 0, vw, vh, 0);
+    if keyword == 2 {
+        width = 64;
+    } else if keyword == 4 {
+        width = 320;
+    } else if keyword != 3 {
+        width = sv_outline_length(t, from, to, ctx, 192);
+    }
+    if width <= 0 {
+        return 0;
+    }
+    let parsed: i32 = ut_colour_word(t, rows, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), col, el, us_outline_color());
+    if parsed == ck_rgba() {
+        color = sv_pack(col);
+    }
+    if sv_alpha(color) == 0 {
+        return 0;
+    }
+    ctx_fill(ctx, ul_font_size(sizes, ut_writer(rows, el, us_outline_offset()), root), root, 0, 0, 0, 0, vw, vh, 0);
+    let offset: i32 = sv_outline_length(t, ut_from(t, rows, el, us_outline_offset()), ut_to(t, rows, el, us_outline_offset()), ctx, 0);
+    crate::port::cells_push(out, r#box);
+    crate::port::cells_push(out, 3);
+    crate::port::cells_push(out, width);
+    crate::port::cells_push(out, offset);
+    crate::port::cells_push(out, style);
+    crate::port::cells_push(out, 0);
+    crate::port::cells_push(out, color);
+    return 1;
+}
 pub fn sv_enabled(rows: &mut crate::port::Cells) -> i32 {
     let n: i32 = crate::port::cells_len(rows);
     if n >= 3 {
         if crate::port::cells_at(rows, n - 1) == -1156001 {
             let mut at: i32 = crate::port::cells_at(rows, n - 3);
             while at < (n - 3) {
-                if (crate::port::cells_at(rows, at + 1) == us_box_shadow()) || (crate::port::cells_at(rows, at + 1) == us_text_shadow()) {
+                if (crate::port::cells_at(rows, at + 1) == us_outline_style()) || ((crate::port::cells_at(rows, at + 1) == us_box_shadow()) || (crate::port::cells_at(rows, at + 1) == us_text_shadow())) {
                     return 1;
                 }
                 at += 5;
@@ -310,6 +388,14 @@ pub fn sv_build(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, 
                     ctx_fill(ctx, ul_font_size(sizes, writer, root), root, 0, 0, 0, 0, vw, vh, 0);
                     sv_read_mode(t, from, to, b, current, ctx, kind, out);
                 }
+            }
+            if kind == 0 {
+                let mut outline_current: i32 = -16777216;
+                if ut_colour_word(t, rows, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), ctx, col, el, us_color()) == ck_rgba() {
+                    outline_current = sv_pack(col);
+                }
+                ctx_fill(ctx, ul_font_size(sizes, el, root), root, 0, 0, 0, 0, vw, vh, 0);
+                sv_outline_record(t, rows, sizes, root, vw, vh, el, b, outline_current, ctx, out);
             }
         }
         b += 1;

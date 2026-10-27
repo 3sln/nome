@@ -356,6 +356,9 @@ pub fn db_answers(phase: i32) -> i32 {
     if phase == pa_border() {
         return 1;
     }
+    if phase == pa_outline() {
+        return 1;
+    }
     if phase == pa_content() {
         return 1;
     }
@@ -1685,6 +1688,112 @@ pub(crate) fn db_bands(borders: &mut crate::port::Cells, radii: &mut crate::port
     }
     return wrote;
 }
+pub fn db_outline_geometry(x: i32, y: i32, w: i32, h: i32, width: i32, offset: i32, mut out: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_drop(out, 0);
+    let mut ox: i32 = offset;
+    let mut oy: i32 = offset;
+    if ox < (0 - (w / 2)) {
+        ox = 0 - (w / 2);
+    }
+    if oy < (0 - (h / 2)) {
+        oy = 0 - (h / 2);
+    }
+    let gx: i32 = lu_add(width, ox);
+    let gy: i32 = lu_add(width, oy);
+    crate::port::cells_push(out, lu_sub(x, gx));
+    crate::port::cells_push(out, lu_sub(y, gy));
+    crate::port::cells_push(out, lu_add(w, lu_add(gx, gx)));
+    crate::port::cells_push(out, lu_add(h, lu_add(gy, gy)));
+    crate::port::cells_push(out, gx);
+    crate::port::cells_push(out, gy);
+    return 0;
+}
+pub fn db_outline_join(parts: &mut crate::port::Cells, color: i32, mut tape: &mut crate::port::Cells) -> i32 {
+    let joined: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut at: i32 = 0;
+    let mut rings: i32 = 0;
+    crate::port::cells_push(joined, 0);
+    while at < crate::port::cells_len(parts) {
+        if dl_op(parts, at) == dl_fill() {
+            let first: i32 = dl_fill_path_at(parts, at);
+            let count: i32 = dl_fill_path_len(parts, at);
+            let mut i: i32 = 1;
+            rings += crate::port::cells_at(parts, first);
+            while i < count {
+                crate::port::cells_push(joined, crate::port::cells_at(parts, first + i));
+                i += 1;
+            }
+        }
+        at = dl_next(parts, at);
+    }
+    if rings == 0 {
+        return 0;
+    }
+    crate::port::cells_set(joined, 0, rings);
+    dl_put_fill(tape, ra_nonzero(), 0, color, joined);
+    return 1;
+}
+pub(crate) fn db_css_outline(radii: &mut crate::port::Cells, r#box: i32, x: i32, y: i32, w: i32, h: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
+    let start: i32 = sv_start(radii);
+    let mut at: i32 = sv_last(radii, r#box);
+    while at >= start {
+        if crate::port::cells_at(radii, at) != r#box {
+            return 0;
+        }
+        if crate::port::cells_at(radii, at + 1) == 3 {
+            let width: i32 = crate::port::cells_at(radii, at + 2);
+            let offset: i32 = crate::port::cells_at(radii, at + 3);
+            let style: i32 = crate::port::cells_at(radii, at + 4);
+            let color: i32 = crate::port::cells_at(radii, at + 6);
+            let geo: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let edge: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let corners: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let outer: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let mut side: i32 = 0;
+            db_outline_geometry(x, y, w, h, width, offset, geo);
+            db_used_radii(radii, r#box, w, h, quad, corners);
+            while side < 8 {
+                let mut radius: i32 = 0;
+                let mut growth: i32 = crate::port::cells_at(geo, 4);
+                if (side % 2) == 1 {
+                    growth = crate::port::cells_at(geo, 5);
+                }
+                if crate::port::cells_len(corners) >= 8 {
+                    let pair: i32 = (side / 2) * 2;
+                    if (crate::port::cells_at(corners, pair) > 0) && (crate::port::cells_at(corners, pair + 1) > 0) {
+                        radius = lu_add(crate::port::cells_at(corners, side), growth);
+                        if radius < 0 {
+                            radius = 0;
+                        }
+                    }
+                }
+                crate::port::cells_push(outer, 0);
+                crate::port::cells_push(outer, radius);
+                side += 1;
+            }
+            side = 0;
+            while side < 4 {
+                crate::port::cells_push(edge, width);
+                crate::port::cells_push(edge, style);
+                crate::port::cells_push(edge, 0);
+                crate::port::cells_push(edge, color);
+                side += 1;
+            }
+            crate::port::cells_push(edge, 0);
+            crate::port::cells_push(edge, 0);
+            crate::port::cells_push(edge, 0);
+            crate::port::cells_push(edge, 0);
+            if (style == bd_solid()) || (style == bd_double()) {
+                let parts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                db_bands(edge, outer, 0, crate::port::cells_at(geo, 0), crate::port::cells_at(geo, 1), crate::port::cells_at(geo, 2), crate::port::cells_at(geo, 3), path, quad, parts);
+                return db_outline_join(parts, color, tape);
+            }
+            return db_bands(edge, outer, 0, crate::port::cells_at(geo, 0), crate::port::cells_at(geo, 1), crate::port::cells_at(geo, 2), crate::port::cells_at(geo, 3), path, quad, tape);
+        }
+        at -= 7;
+    }
+    return 0;
+}
 pub(crate) fn db_table_background(colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, lattice: &mut crate::port::Cells, r#box: i32, page: i32, phase: i32, x: i32, y: i32, w: i32, h: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
     let r#ref: i32 = -1 - bg_clip_of(colours, r#box);
     let mut i: i32 = 0;
@@ -2423,7 +2532,7 @@ pub(crate) fn db_page_draw(order: &mut crate::port::Cells, placed: &mut crate::p
         let i: i32 = db_ix_step(ix, si);
         let r#box: i32 = pa_box_at(order, i);
         let phase: i32 = pa_phase_at(order, i);
-        if db_answers(phase) == 1 {
+        if (db_answers(phase) == 1) && ((phase != pa_outline()) || (sv_has(radii, r#box, 3) == 1)) {
             let target: i32 = db_target(texts, r#box, phase);
             let mut p: i32 = db_ix_next(ix, placed, page, target, -1);
             while p >= 0 {
@@ -2520,6 +2629,9 @@ pub(crate) fn db_page_draw(order: &mut crate::port::Cells, placed: &mut crate::p
                     nt = db_table_borders(borders, r#box, page, path, quad, tape);
                     nr = db_rules(borders, windows, p, r#box, x, y, path, tape);
                     wrote = ((wrote + n) + nt) + nr;
+                }
+                if phase == pa_outline() {
+                    wrote += db_css_outline(radii, r#box, x, y, w, h, path, quad, tape);
                 }
                 if phase == pa_bg_image() {
                     if bg_clip_of(colours, r#box) < 0 {

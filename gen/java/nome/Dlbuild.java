@@ -336,6 +336,9 @@ public final class Dlbuild {
         if (phase == Paint.paBorder()) {
             return 1;
         }
+        if (phase == Paint.paOutline()) {
+            return 1;
+        }
         if (phase == Paint.paContent()) {
             return 1;
         }
@@ -1665,6 +1668,112 @@ public final class Dlbuild {
         }
         return wrote;
     }
+    public static int dbOutlineGeometry(int x, int y, int w, int h, int width, int offset, nome.Port.Cells out) {
+        nome.Port.cellsDrop(out, 0);
+        int ox = offset;
+        int oy = offset;
+        if (ox < (0 - (w / 2))) {
+            ox = 0 - (w / 2);
+        }
+        if (oy < (0 - (h / 2))) {
+            oy = 0 - (h / 2);
+        }
+        int gx = Lu.luAdd(width, ox);
+        int gy = Lu.luAdd(width, oy);
+        nome.Port.cellsPush(out, Lu.luSub(x, gx));
+        nome.Port.cellsPush(out, Lu.luSub(y, gy));
+        nome.Port.cellsPush(out, Lu.luAdd(w, Lu.luAdd(gx, gx)));
+        nome.Port.cellsPush(out, Lu.luAdd(h, Lu.luAdd(gy, gy)));
+        nome.Port.cellsPush(out, gx);
+        nome.Port.cellsPush(out, gy);
+        return 0;
+    }
+    public static int dbOutlineJoin(nome.Port.Cells parts, int color, nome.Port.Cells tape) {
+        nome.Port.Cells joined = nome.Port.newCells();
+        int at = 0;
+        int rings = 0;
+        nome.Port.cellsPush(joined, 0);
+        while (at < nome.Port.cellsLen(parts)) {
+            if (Displaylist.dlOp(parts, at) == Displaylist.dlFill()) {
+                int first = Displaylist.dlFillPathAt(parts, at);
+                int count = Displaylist.dlFillPathLen(parts, at);
+                int i = 1;
+                rings += nome.Port.cellsAt(parts, first);
+                while (i < count) {
+                    nome.Port.cellsPush(joined, nome.Port.cellsAt(parts, first + i));
+                    i += 1;
+                }
+            }
+            at = Displaylist.dlNext(parts, at);
+        }
+        if (rings == 0) {
+            return 0;
+        }
+        nome.Port.cellsSet(joined, 0, rings);
+        Displaylist.dlPutFill(tape, Raster.raNonzero(), 0, color, joined);
+        return 1;
+    }
+    public static int dbCssOutline(nome.Port.Cells radii, int box, int x, int y, int w, int h, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
+        int start = Shadowvalue.svStart(radii);
+        int at = Shadowvalue.svLast(radii, box);
+        while (at >= start) {
+            if (nome.Port.cellsAt(radii, at) != box) {
+                return 0;
+            }
+            if (nome.Port.cellsAt(radii, at + 1) == 3) {
+                int width = nome.Port.cellsAt(radii, at + 2);
+                int offset = nome.Port.cellsAt(radii, at + 3);
+                int style = nome.Port.cellsAt(radii, at + 4);
+                int color = nome.Port.cellsAt(radii, at + 6);
+                nome.Port.Cells geo = nome.Port.newCells();
+                nome.Port.Cells edge = nome.Port.newCells();
+                nome.Port.Cells corners = nome.Port.newCells();
+                nome.Port.Cells outer = nome.Port.newCells();
+                int side = 0;
+                dbOutlineGeometry(x, y, w, h, width, offset, geo);
+                dbUsedRadii(radii, box, w, h, quad, corners);
+                while (side < 8) {
+                    int radius = 0;
+                    int growth = nome.Port.cellsAt(geo, 4);
+                    if ((side % 2) == 1) {
+                        growth = nome.Port.cellsAt(geo, 5);
+                    }
+                    if (nome.Port.cellsLen(corners) >= 8) {
+                        int pair = (side / 2) * 2;
+                        if ((nome.Port.cellsAt(corners, pair) > 0) && (nome.Port.cellsAt(corners, pair + 1) > 0)) {
+                            radius = Lu.luAdd(nome.Port.cellsAt(corners, side), growth);
+                            if (radius < 0) {
+                                radius = 0;
+                            }
+                        }
+                    }
+                    nome.Port.cellsPush(outer, 0);
+                    nome.Port.cellsPush(outer, radius);
+                    side += 1;
+                }
+                side = 0;
+                while (side < 4) {
+                    nome.Port.cellsPush(edge, width);
+                    nome.Port.cellsPush(edge, style);
+                    nome.Port.cellsPush(edge, 0);
+                    nome.Port.cellsPush(edge, color);
+                    side += 1;
+                }
+                nome.Port.cellsPush(edge, 0);
+                nome.Port.cellsPush(edge, 0);
+                nome.Port.cellsPush(edge, 0);
+                nome.Port.cellsPush(edge, 0);
+                if ((style == Border.bdSolid()) || (style == Border.bdDouble())) {
+                    nome.Port.Cells parts = nome.Port.newCells();
+                    dbBands(edge, outer, 0, nome.Port.cellsAt(geo, 0), nome.Port.cellsAt(geo, 1), nome.Port.cellsAt(geo, 2), nome.Port.cellsAt(geo, 3), path, quad, parts);
+                    return dbOutlineJoin(parts, color, tape);
+                }
+                return dbBands(edge, outer, 0, nome.Port.cellsAt(geo, 0), nome.Port.cellsAt(geo, 1), nome.Port.cellsAt(geo, 2), nome.Port.cellsAt(geo, 3), path, quad, tape);
+            }
+            at -= 7;
+        }
+        return 0;
+    }
     public static int dbTableBackground(nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells lattice, int box, int page, int phase, int x, int y, int w, int h, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
         int ref = -1 - bgClipOf(colours, box);
         int i = 0;
@@ -2403,7 +2512,7 @@ public final class Dlbuild {
             int i = dbIxStep(ix, si);
             int box = Paint.paBoxAt(order, i);
             int phase = Paint.paPhaseAt(order, i);
-            if (dbAnswers(phase) == 1) {
+            if ((dbAnswers(phase) == 1) && ((phase != Paint.paOutline()) || (Shadowvalue.svHas(radii, box, 3) == 1))) {
                 int target = dbTarget(texts, box, phase);
                 int p = dbIxNext(ix, placed, page, target, -1);
                 while (p >= 0) {
@@ -2500,6 +2609,9 @@ public final class Dlbuild {
                         nt = dbTableBorders(borders, box, page, path, quad, tape);
                         nr = dbRules(borders, windows, p, box, x, y, path, tape);
                         wrote = ((wrote + n) + nt) + nr;
+                    }
+                    if (phase == Paint.paOutline()) {
+                        wrote += dbCssOutline(radii, box, x, y, w, h, path, quad, tape);
                     }
                     if (phase == Paint.paBgImage()) {
                         if (bgClipOf(colours, box) < 0) {

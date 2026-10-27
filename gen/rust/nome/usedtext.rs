@@ -444,8 +444,20 @@ pub fn us_box_shadow() -> i32 {
 pub fn us_text_shadow() -> i32 {
     return 149;
 }
+pub fn us_outline_style() -> i32 {
+    return 150;
+}
+pub fn us_outline_width() -> i32 {
+    return 151;
+}
+pub fn us_outline_color() -> i32 {
+    return 152;
+}
+pub fn us_outline_offset() -> i32 {
+    return 153;
+}
 pub fn ut_extra_count() -> i32 {
-    return 17;
+    return 21;
 }
 pub fn ut_extra_prop(field: i32) -> i32 {
     if field == 0 {
@@ -496,11 +508,23 @@ pub fn ut_extra_prop(field: i32) -> i32 {
     if field == 15 {
         return prop_box_shadow();
     }
-    return prop_text_shadow();
+    if field == 16 {
+        return prop_text_shadow();
+    }
+    if field == 17 {
+        return prop_outline_style();
+    }
+    if field == 18 {
+        return prop_outline_width();
+    }
+    if field == 19 {
+        return prop_outline_color();
+    }
+    return prop_outline_offset();
 }
 pub fn ut_extra_field(prop: i32) -> i32 {
-    if prop < prop_font_variant_position() {
-        if prop < prop_font_variant_caps() {
+    if prop < prop_outline_color() {
+        if prop < prop_font_variant_east_asian() {
             if prop < prop_font_kerning() {
                 if prop < prop_font_feature_settings() {
                     if prop == prop_box_shadow() {
@@ -518,61 +542,81 @@ pub fn ut_extra_field(prop: i32) -> i32 {
                     return 3;
                 }
                 return -1;
-            } else {
+            } else if prop < prop_font_variant_caps() {
                 if prop == prop_font_variant_alternates() {
                     return 10;
                 }
                 return -1;
-            }
-        } else if prop < prop_font_variant_ligatures() {
-            if prop < prop_font_variant_east_asian() {
+            } else {
                 if prop == prop_font_variant_caps() {
                     return 6;
                 }
                 return -1;
-            } else {
+            }
+        } else if prop < prop_font_variant_numeric() {
+            if prop < prop_font_variant_ligatures() {
                 if prop == prop_font_variant_east_asian() {
                     return 9;
                 }
                 return -1;
+            } else {
+                if prop == prop_font_variant_ligatures() {
+                    return 5;
+                }
+                return -1;
             }
-        } else if prop < prop_font_variant_numeric() {
-            if prop == prop_font_variant_ligatures() {
-                return 5;
-            }
-            return -1;
-        } else {
+        } else if prop < prop_font_variant_position() {
             if prop == prop_font_variant_numeric() {
                 return 4;
             }
             return -1;
+        } else if prop < prop_line_break() {
+            if prop == prop_font_variant_position() {
+                return 7;
+            }
+            return -1;
+        } else {
+            if prop == prop_line_break() {
+                return 2;
+            }
+            return -1;
         }
-    } else if prop < prop_text_shadow() {
-        if prop < prop_overflow_wrap() {
-            if prop < prop_line_break() {
-                if prop == prop_font_variant_position() {
-                    return 7;
+    } else if prop < prop_text_overflow() {
+        if prop < prop_outline_style() {
+            if prop < prop_outline_offset() {
+                if prop == prop_outline_color() {
+                    return 19;
                 }
                 return -1;
             } else {
-                if prop == prop_line_break() {
-                    return 2;
+                if prop == prop_outline_offset() {
+                    return 20;
                 }
                 return -1;
             }
-        } else if prop < prop_text_overflow() {
+        } else if prop < prop_outline_width() {
+            if prop == prop_outline_style() {
+                return 17;
+            }
+            return -1;
+        } else if prop < prop_overflow_wrap() {
+            if prop == prop_outline_width() {
+                return 18;
+            }
+            return -1;
+        } else {
             if prop == prop_overflow_wrap() {
                 return 1;
             }
             return -1;
-        } else {
+        }
+    } else if prop < prop_transform_box() {
+        if prop < prop_text_shadow() {
             if prop == prop_text_overflow() {
                 return 11;
             }
             return -1;
-        }
-    } else if prop < prop_transform_box() {
-        if prop < prop_transform() {
+        } else if prop < prop_transform() {
             if prop == prop_text_shadow() {
                 return 16;
             }

@@ -1,0 +1,58 @@
+[
+  {
+    "name": "lose-outline-offset",
+    "path": "kin/dlbuild.kin",
+    "source_sha256": "04d53cc29516b76743339d713f60ac20becff9fc04c5330d4963cefde6ca3865",
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "log": "mutant-lose-outline-offset.txt.gz"
+  },
+  {
+    "name": "lose-short-axis-clamp",
+    "path": "kin/dlbuild.kin",
+    "source_sha256": "04d53cc29516b76743339d713f60ac20becff9fc04c5330d4963cefde6ca3865",
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "log": "mutant-lose-short-axis-clamp.txt.gz"
+  },
+  {
+    "name": "auto-loses-solid-ring",
+    "path": "kin/shadowvalue.kin",
+    "source_sha256": "5134b7949171c04705c85234c0d44034959f42ecc180754b47f21046d0cbe5e9",
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "log": "mutant-auto-loses-solid-ring.txt.gz"
+  },
+  {
+    "name": "lose-original-corner-radius",
+    "path": "kin/dlbuild.kin",
+    "source_sha256": "04d53cc29516b76743339d713f60ac20becff9fc04c5330d4963cefde6ca3865",
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "log": "mutant-lose-original-corner-radius.txt.gz"
+  },
+  {
+    "name": "ambiguous-auto-not-expanded",
+    "path": "kin/shorthand.kin",
+    "source_sha256": "189438d01f19266143c7423dfec2204702180501ca728bfb9b4029b0abe5996b",
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "log": "mutant-ambiguous-auto-not-expanded.txt.gz"
+  },
+  {
+    "name": "separate-native-alpha-bands",
+    "path": "kin/dlbuild.kin",
+    "source_sha256": "04d53cc29516b76743339d713f60ac20becff9fc04c5330d4963cefde6ca3865",
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "log": "mutant-separate-native-alpha-bands.txt.gz"
+  },
+  {
+    "name": "drop-outline-phase-owner",
+    "path": "kin/dlbuild.kin",
+    "source_sha256": "04d53cc29516b76743339d713f60ac20becff9fc04c5330d4963cefde6ca3865",
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "log": "mutant-drop-outline-phase-owner.txt.gz"
+  }
+]

@@ -22,7 +22,7 @@
 ;; the same tapes, read in the same order, so the same lists.
 (ns nome.emitloop
   (:require [nome.shadowraster :refer [sr-expand]]
-            [nome.shadowvalue :refer [sv-build sv-enabled sv-start]]
+            [nome.shadowvalue :refer [sv-build sv-enabled sv-start sv-has]]
             [nome.transformpaint :refer [hp-build]]
             [nome.boxtree :refer [bx-count bx-at bx-kid bf-count bf-el]]
             [nome.ellipsis :refer [el-hidden]]
@@ -34,7 +34,7 @@
             [nome.port :refer [cells-at cells-len cells-push cells-drop
                                cells-set blob-len blob-u8]]
             [nome.tablepaint :refer [tp-paint-inputs]]
-            [nome.paint :refer [pa-count pa-order pa-group-marks pa-steps pa-box-at]]
+            [nome.paint :refer [pa-count pa-order pa-group-marks pa-steps pa-box-at pa-phase-at pa-outline]]
             [nome.paintfill :refer [pf-paint-boxes pf-backgrounds pf-borders
                                     pf-radii pf-images pf-lattices pf-hidden]]
             [nome.footpayload :refer [fpd-after fpd-page-geo fpd-page-name fpd-body]]
@@ -115,6 +115,19 @@
       (cells-drop steps 0) (ep-copy kept steps)))
   (return 1))
 
+;; Remove inactive outline steps once, before indexing placements/pages.
+;; They previously had no producer; pruning keeps their clips and ownership
+;; commands absent and avoids indexing a nonpainting step on every page.
+(defn ^:pub ^I32 ep-outline-steps [^Cells radii ^:mut ^Cells steps]
+ (let [^:mut ^I32 i 0 ^:mut ^I32 kept 0 ^I32 count (pa-steps steps)]
+  (while (< i count)
+   (do (if (or (!= (pa-phase-at steps i) (pa-outline)) (== (sv-has radii (pa-box-at steps i) 3) 1))
+     (let [^I32 kept-box (pa-box-at steps i) ^I32 kept-phase (pa-phase-at steps i)]
+         (cells-set steps (* kept 2) kept-box)
+         (cells-set steps (+ (* kept 2) 1) kept-phase) (set kept (+ kept 1))))
+    (set i (+ i 1))))
+  (cells-drop steps (* kept 2)) (return kept)))
+
 (defn ^:pub ^I32 ep-tagged-paint-inputs [^Cells boxes ^Cells kids ^Cells nodes
                                   ^Blob t ^Cells rows ^Cells sizes
                                   ^Cells lens ^Cells imgs ^Cells bgx
@@ -172,6 +185,7 @@
           (set ba (+ ba (be-stride))))))
     (if (> (cells-len text) 0) (st-build boxes kids nodes attrs text tags))
     (ep-ellipsis-steps boxes kids texts steps)
+    (ep-outline-steps radii steps)
     (db-index steps placed texts index)
     (return (cells-len steps))))
 
@@ -186,7 +200,7 @@
                          steps colours borders radii images lattice index root vw vh attrs text tags)
   (if (> (tp-paint-inputs boxes kids nodes attrs text t rows sizes lens placed frags imgs
                          root vw vh steps colours borders tags lattice) 0)
-    (db-index steps placed texts index))
+    (do (ep-outline-steps radii steps) (db-index steps placed texts index)))
   (db-resolved-edges frags colours)
   (ov-build boxes kids nodes t rows placed images)
   (hp-build boxes nodes t rows sizes placed frags root vw vh images)

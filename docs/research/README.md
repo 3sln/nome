@@ -30,3 +30,5 @@ the reasoning and the sources a decision row has no room for.
 - [HTML shadows](css-shadows.md): outer/inset geometry, native sharp paths, bounded Gaussian SMask lowering, Chrome observations and four-host validation (D1174).
 
 - [HTML text shadows](css-text-shadows.md): native glyph copies, bounded shared blur, original Chrome text/ink observations and D1175 validation.
+
+- [HTML outlines](css-outlines.md) — D1176 native phase, snapping, shorthand and browser policies.

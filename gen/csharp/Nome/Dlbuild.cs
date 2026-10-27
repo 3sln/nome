@@ -336,6 +336,9 @@ public static class Dlbuild {
         if (phase == Paint.PaBorder()) {
             return 1;
         }
+        if (phase == Paint.PaOutline()) {
+            return 1;
+        }
         if (phase == Paint.PaContent()) {
             return 1;
         }
@@ -1665,6 +1668,112 @@ public static class Dlbuild {
         }
         return wrote;
     }
+    public static int DbOutlineGeometry(int x, int y, int w, int h, int width, int offset, nome.Port.Cells @out) {
+        nome.Port.CellsDrop(@out, 0);
+        int ox = offset;
+        int oy = offset;
+        if (ox < (0 - (w / 2))) {
+            ox = 0 - (w / 2);
+        }
+        if (oy < (0 - (h / 2))) {
+            oy = 0 - (h / 2);
+        }
+        int gx = Lu.LuAdd(width, ox);
+        int gy = Lu.LuAdd(width, oy);
+        nome.Port.CellsPush(@out, Lu.LuSub(x, gx));
+        nome.Port.CellsPush(@out, Lu.LuSub(y, gy));
+        nome.Port.CellsPush(@out, Lu.LuAdd(w, Lu.LuAdd(gx, gx)));
+        nome.Port.CellsPush(@out, Lu.LuAdd(h, Lu.LuAdd(gy, gy)));
+        nome.Port.CellsPush(@out, gx);
+        nome.Port.CellsPush(@out, gy);
+        return 0;
+    }
+    public static int DbOutlineJoin(nome.Port.Cells parts, int color, nome.Port.Cells tape) {
+        nome.Port.Cells joined = nome.Port.NewCells();
+        int at = 0;
+        int rings = 0;
+        nome.Port.CellsPush(joined, 0);
+        while (at < nome.Port.CellsLen(parts)) {
+            if (Displaylist.DlOp(parts, at) == Displaylist.DlFill()) {
+                int first = Displaylist.DlFillPathAt(parts, at);
+                int count = Displaylist.DlFillPathLen(parts, at);
+                int i = 1;
+                rings += nome.Port.CellsAt(parts, first);
+                while (i < count) {
+                    nome.Port.CellsPush(joined, nome.Port.CellsAt(parts, first + i));
+                    i += 1;
+                }
+            }
+            at = Displaylist.DlNext(parts, at);
+        }
+        if (rings == 0) {
+            return 0;
+        }
+        nome.Port.CellsSet(joined, 0, rings);
+        Displaylist.DlPutFill(tape, Raster.RaNonzero(), 0, color, joined);
+        return 1;
+    }
+    internal static int DbCssOutline(nome.Port.Cells radii, int box, int x, int y, int w, int h, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
+        int start = Shadowvalue.SvStart(radii);
+        int at = Shadowvalue.SvLast(radii, box);
+        while (at >= start) {
+            if (nome.Port.CellsAt(radii, at) != box) {
+                return 0;
+            }
+            if (nome.Port.CellsAt(radii, at + 1) == 3) {
+                int width = nome.Port.CellsAt(radii, at + 2);
+                int offset = nome.Port.CellsAt(radii, at + 3);
+                int style = nome.Port.CellsAt(radii, at + 4);
+                int color = nome.Port.CellsAt(radii, at + 6);
+                nome.Port.Cells geo = nome.Port.NewCells();
+                nome.Port.Cells edge = nome.Port.NewCells();
+                nome.Port.Cells corners = nome.Port.NewCells();
+                nome.Port.Cells outer = nome.Port.NewCells();
+                int side = 0;
+                DbOutlineGeometry(x, y, w, h, width, offset, geo);
+                DbUsedRadii(radii, box, w, h, quad, corners);
+                while (side < 8) {
+                    int radius = 0;
+                    int growth = nome.Port.CellsAt(geo, 4);
+                    if ((side % 2) == 1) {
+                        growth = nome.Port.CellsAt(geo, 5);
+                    }
+                    if (nome.Port.CellsLen(corners) >= 8) {
+                        int pair = (side / 2) * 2;
+                        if ((nome.Port.CellsAt(corners, pair) > 0) && (nome.Port.CellsAt(corners, pair + 1) > 0)) {
+                            radius = Lu.LuAdd(nome.Port.CellsAt(corners, side), growth);
+                            if (radius < 0) {
+                                radius = 0;
+                            }
+                        }
+                    }
+                    nome.Port.CellsPush(outer, 0);
+                    nome.Port.CellsPush(outer, radius);
+                    side += 1;
+                }
+                side = 0;
+                while (side < 4) {
+                    nome.Port.CellsPush(edge, width);
+                    nome.Port.CellsPush(edge, style);
+                    nome.Port.CellsPush(edge, 0);
+                    nome.Port.CellsPush(edge, color);
+                    side += 1;
+                }
+                nome.Port.CellsPush(edge, 0);
+                nome.Port.CellsPush(edge, 0);
+                nome.Port.CellsPush(edge, 0);
+                nome.Port.CellsPush(edge, 0);
+                if ((style == Border.BdSolid()) || (style == Border.BdDouble())) {
+                    nome.Port.Cells parts = nome.Port.NewCells();
+                    DbBands(edge, outer, 0, nome.Port.CellsAt(geo, 0), nome.Port.CellsAt(geo, 1), nome.Port.CellsAt(geo, 2), nome.Port.CellsAt(geo, 3), path, quad, parts);
+                    return DbOutlineJoin(parts, color, tape);
+                }
+                return DbBands(edge, outer, 0, nome.Port.CellsAt(geo, 0), nome.Port.CellsAt(geo, 1), nome.Port.CellsAt(geo, 2), nome.Port.CellsAt(geo, 3), path, quad, tape);
+            }
+            at -= 7;
+        }
+        return 0;
+    }
     internal static int DbTableBackground(nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells lattice, int box, int page, int phase, int x, int y, int w, int h, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
         int @ref = -1 - BgClipOf(colours, box);
         int i = 0;
@@ -2403,7 +2512,7 @@ public static class Dlbuild {
             int i = DbIxStep(ix, si);
             int box = Paint.PaBoxAt(order, i);
             int phase = Paint.PaPhaseAt(order, i);
-            if (DbAnswers(phase) == 1) {
+            if ((DbAnswers(phase) == 1) && ((phase != Paint.PaOutline()) || (Shadowvalue.SvHas(radii, box, 3) == 1))) {
                 int target = DbTarget(texts, box, phase);
                 int p = DbIxNext(ix, placed, page, target, -1);
                 while (p >= 0) {
@@ -2500,6 +2609,9 @@ public static class Dlbuild {
                         nt = DbTableBorders(borders, box, page, path, quad, tape);
                         nr = DbRules(borders, windows, p, box, x, y, path, tape);
                         wrote = ((wrote + n) + nt) + nr;
+                    }
+                    if (phase == Paint.PaOutline()) {
+                        wrote += DbCssOutline(radii, box, x, y, w, h, path, quad, tape);
                     }
                     if (phase == Paint.PaBgImage()) {
                         if (BgClipOf(colours, box) < 0) {

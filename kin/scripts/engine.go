@@ -11868,6 +11868,89 @@ func main() {
       }
     }
 
+
+
+    // D1176: UI3 4.2/4.5; 26.6 LU, snapped line widths and independent
+    // negative-offset clamps. Chrome computed values are checked separately.
+    {
+      cfg:=nomeapi.NewConfig();cfg.BaseURL="https://outlines.test/";cfg.Resolver("https",func(u string)resources.Outcome{return resources.Outcome{Kind:resources.Found,Bytes:realFont}});eng:=nomeapi.New(cfg)
+      tapeOf:=func(css,html,extra string)*port.Cells{
+        d:=eng.Expand(`<style>@font-face{font-family:A;src:url(a.ttf)}body{margin:0;font-family:A}#probe{position:absolute;left:20px;top:20px;width:40px;height:30px;font-size:20px;`+css+`}`+extra+`</style>`+html);d.Resolve(eng);pr:=eng.Project(d,nomeapi.Medium{Inline:300*64,FirstRoom:200*64,NextRoom:200*64});t:=port.NewCells();pr.DisplayList(eng,d,0,t);return t
+      }
+      ad:=eng.Expand(`<style>#a{outline:auto;color:red}</style><div id=a></div>`);check("CSS outlines: auto expands style",ad.Value(byID(ad,"a"),"outline-style"),"auto")
+      for _,form:=range []struct{css,style,color string}{
+        {"outline:auto","auto","auto"},{"outline:4px auto","auto","auto"},
+        {"outline:auto red","auto","red"},{"outline:solid auto","solid","auto"},
+      }{d:=eng.Expand(`<style>#a{`+form.css+`}</style><div id=a></div>`);check("CSS outlines: shorthand style "+form.css,d.Value(byID(d,"a"),"outline-style"),form.style);check("CSS outlines: shorthand color "+form.css,d.Value(byID(d,"a"),"outline-color"),form.color)}
+      bounds:=func(t *port.Cells,color int32)string{
+        loX,loY,hiX,hiY:=int32(1<<30),int32(1<<30),int32(-1<<30),int32(-1<<30);found:=false
+        for at:=int32(0);at<port.CellsLen(t);at=displaylist.DlNext(t,at){if displaylist.DlOp(t,at)!=displaylist.DlFill()||displaylist.DlFillColour(t,at)!=color{continue};first:=displaylist.DlFillPathAt(t,at);k:=first+1
+          for r:=int32(0);r<port.CellsAt(t,first);r++{n:=port.CellsAt(t,k);k++;for j:=int32(0);j<n;j++{x,y:=port.CellsAt(t,k),port.CellsAt(t,k+1);found=true;if x<loX{loX=x};if y<loY{loY=y};if x>hiX{hiX=x};if y>hiY{hiY=y};k+=2}}
+        };if !found{return ""};return fmt.Sprintf("%d:%d,%d,%d,%d",color,loX,loY,hiX-loX,hiY-loY)
+      }
+      for _,r:=range []struct{name,css,want string}{
+        {"none control","outline:none",""},
+        {"solid shorthand","outline:3px solid red","-65536:1088,1088,2944,2304"},
+        {"separate longhands","outline-style:solid;outline-width:4px;outline-color:red;outline-offset:2px","-65536:896,896,3328,2688"},
+        {"positive offset","outline:3px solid red;outline-offset:5px","-65536:768,768,3584,2944"},
+        {"negative offset","outline:3px solid red;outline-offset:-5px","-65536:1408,1408,2304,1664"},
+        {"negative independent clamps","outline:3px solid red;outline-offset:-100px","-65536:2368,2048,384,384"},
+        {"negative short dimension clamp","height:10px;outline:3px solid red;outline-offset:-100px","-65536:2368,1408,384,384"},
+        {"thin","outline:thin solid red","-65536:1216,1216,2688,2048"},
+        {"medium","outline:medium solid red","-65536:1088,1088,2944,2304"},
+        {"thick","outline:thick solid red","-65536:960,960,3200,2560"},
+        {"default medium","outline:solid red","-65536:1088,1088,2944,2304"},
+        {"default currentcolor","color:red;outline:solid","-65536:1088,1088,2944,2304"},
+        {"explicit currentcolor","color:blue;outline:3px solid currentColor","-16776961:1088,1088,2944,2304"},
+        {"auto solid policy","outline:3px auto red","-65536:1088,1088,2944,2304"},
+        {"auto keyword policy","color:red;outline:auto","-65536:1088,1088,2944,2304"},
+        {"fractional width snaps down","outline:1.8px solid red","-65536:1216,1216,2688,2048"},
+        {"positive hairline snaps up","outline:.5px solid red","-65536:1216,1216,2688,2048"},
+        {"relative length","outline:.25em solid red","-65536:960,960,3200,2560"},
+        {"grouped math","outline:calc((1em + 4px) / 4) solid red","-65536:896,896,3328,2688"},
+        {"fractional offset","outline:3px solid red;outline-offset:2.5px","-65536:960,960,3200,2560"},
+        {"negative fractional offset","outline:3px solid red;outline-offset:-2.5px","-65536:1216,1216,2688,2048"},
+        {"positive fractional zero","outline:3px solid red;outline-offset:.5px","-65536:1024,1024,3072,2432"},
+        {"negative fractional zero","outline:3px solid red;outline-offset:-.5px","-65536:1152,1152,2816,2176"},
+        {"zero width control","outline:0 solid red",""},
+        {"transparent control","outline:3px solid transparent",""},
+        {"hidden control","visibility:hidden;outline:3px solid red",""},
+        {"invalid negative width control","outline:-2px solid red",""},
+        {"no inherited outline","outline:inherit",""},
+        {"rounded outer bounds","border-radius:8px;outline:3px solid red","-65536:1088,1088,2944,2304"},
+      }{color:=int32(-65536);if strings.HasPrefix(r.want,"-16776961:"){color=-16776961};check("CSS outlines: "+r.name,bounds(tapeOf(r.css,`<div id=probe></div>`,""),color),r.want)}
+      for _,style:=range []string{"dotted","dashed","double","groove","ridge","inset","outset"}{
+        t:=tapeOf("outline:6px "+style+" red",`<div id=probe></div>`,"");n:=0
+        for at:=int32(0);at<port.CellsLen(t);at=displaylist.DlNext(t,at){if displaylist.DlOp(t,at)==displaylist.DlFill(){n++}}
+        check("CSS outlines: native style "+style,fmt.Sprint(n>0),"true")
+      }
+      {
+        t:=tapeOf("outline:4px solid red",`<div id=probe><div style="position:absolute;left:-5px;top:-5px;width:50px;height:40px;background:blue"></div></div>`,"");red,blue:=int32(-1),int32(-1)
+        for at:=int32(0);at<port.CellsLen(t);at=displaylist.DlNext(t,at){if displaylist.DlOp(t,at)==displaylist.DlFill(){if displaylist.DlFillColour(t,at)==-65536{red=at};if displaylist.DlFillColour(t,at)==-16776961{blue=at}}}
+        check("CSS outlines: outline phase follows child background",fmt.Sprint(blue>=0&&red>blue),"true")
+      }
+      {
+        t:=tapeOf("outline:3px solid red;border-radius:8px",`<div id=probe></div>`,"")
+        ink:=func(x,y float64)bool{for at:=int32(0);at<port.CellsLen(t);at=displaylist.DlNext(t,at){if displaylist.DlOp(t,at)!=displaylist.DlFill()||displaylist.DlFillColour(t,at)!=-65536{continue};f:=displaylist.DlFillPathAt(t,at);p:=f+1;winding:=false
+          for ring:=int32(0);ring<port.CellsAt(t,f);ring++{n:=port.CellsAt(t,p);p++;for j:=int32(0);j<n;j++{k:=(j+1)%n;ax,ay:=float64(port.CellsAt(t,p+j*2)),float64(port.CellsAt(t,p+j*2+1));bx,by:=float64(port.CellsAt(t,p+k*2)),float64(port.CellsAt(t,p+k*2+1));if (ay>y)!=(by>y)&&x<(bx-ax)*(y-ay)/(by-ay)+ax{winding=!winding}};p+=n*2};if winding{return true}};return false}
+        check("CSS outlines: rounded ring and exterior corner",fmt.Sprint(ink(21.5*64,21.5*64),ink(19.5*64,19.5*64)),"true false")
+      }
+      for _,style:=range []string{"solid","double"}{
+        t:=tapeOf("outline:6px "+style+" rgb(255 0 0 / .5)",`<div id=probe></div>`,"");n:=0
+        for at:=int32(0);at<port.CellsLen(t);at=displaylist.DlNext(t,at){if displaylist.DlOp(t,at)==displaylist.DlFill(){n++}}
+        check("CSS outlines: uniform "+style+" uses one native alpha application",fmt.Sprint(n),"1")
+      }
+      check("CSS outlines: no layout contribution",bounds(tapeOf("outline:20px solid red;outline-offset:30px",`<div id=probe></div><div style="height:7px;width:11px;background:blue"></div>`,"#probe{position:static}"),-16776961),"-16776961:0,1920,704,448")
+      check("CSS outlines: color parsing retains em offset",bounds(tapeOf("outline:3px solid red;outline-offset:.25em",`<div id=probe></div>`,""),-65536),"-65536:768,768,3584,2944")
+      {d:=eng.Expand(`<style>#probe{outline:inherit;outline-color:red;outline-offset:inherit}</style><section style="font-size:40px;outline:.25em solid blue;outline-offset:.25em"><div id=probe></div></section>`);for _,r:=range []struct{prop,want string}{{"outline-style","solid"},{"outline-width",".25em"},{"outline-offset",".25em"}}{check("CSS outlines: inherited computed "+r.prop,d.Value(byID(d,"probe"),r.prop),r.want)}}
+      check("CSS outlines: inherited relative lengths use declaring writers",bounds(tapeOf("outline:inherit;outline-color:red;outline-offset:inherit",`<section style="font-size:40px;outline:.25em solid blue;outline-offset:.25em"><div id=probe></div></section>`,""),-65536),"-65536:0,0,5120,4480")
+      for _,mode:=range []string{"slice","clone"}{
+        t:=tapeOf("",`<p><span style="outline:2px solid red;box-decoration-break:`+mode+`">AB AB AB</span></p>`,"p{margin:0;width:25px;font:10px/12px A}");n:=0
+        for at:=int32(0);at<port.CellsLen(t);at=displaylist.DlNext(t,at){if displaylist.DlOp(t,at)==displaylist.DlFill()&&displaylist.DlFillColour(t,at)==-65536{n++}}
+        check("CSS outlines: ordinary inline fragment "+mode,fmt.Sprint(n>=2),"true")
+      }
+    }
+
 	total := pass + fail
 	fmt.Printf("  engine: %d of %d (%.1f%%)\n", pass, total,
 		100*float64(pass)/float64(total))

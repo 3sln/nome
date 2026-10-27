@@ -205,6 +205,11 @@ public final class Shorthand {
             }
             return slotOf(prop, Propname.rowListStyleType());
         }
+        if (prop == Props.propOutline()) {
+            if (Propname.longhandAt(prop, k) == Props.propOutlineColor()) {
+                return slotOf(prop, Props.propOutlineStyle());
+            }
+        }
         return -1;
     }
     public static int canStart(nome.Port.Cells work, nome.Port.Cells accs, nome.Port.Cells vals, int n, byte[] b, nome.Port.Cells toks, nome.Port.Cells flags, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, int lh, int at) {
@@ -611,6 +616,9 @@ public final class Shorthand {
         }
         if (prop == Propname.rowBackground()) {
             return Propname.rowBackgroundClip();
+        }
+        if (prop == Props.propOutline()) {
+            return Props.propOutlineColor();
         }
         return -1;
     }
@@ -1486,7 +1494,7 @@ public final class Shorthand {
             Sheet.dropDecl(rules, decls, d);
             return pendingHead;
         }
-        if (prop == Props.propBorder()) {
+        if ((prop == Props.propBorder()) || (prop == Props.propOutline())) {
             if (Values.declWide(b, toks, from, to, prop) >= 0) {
                 int nameWide = Sheet.declAt(decls, d, Sheet.dfName());
                 int importanceWide = Sheet.declAt(decls, d, Sheet.dfImportant());

@@ -1655,4 +1655,19 @@ public static class Props {
     public static int PropTextShadow() {
         return 457;
     }
+    public static int PropOutline() {
+        return 325;
+    }
+    public static int PropOutlineStyle() {
+        return 328;
+    }
+    public static int PropOutlineWidth() {
+        return 329;
+    }
+    public static int PropOutlineColor() {
+        return 326;
+    }
+    public static int PropOutlineOffset() {
+        return 327;
+    }
 }

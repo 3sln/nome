@@ -263,13 +263,91 @@ public final class Shadowvalue {
         }
         return 0;
     }
+    public static int svOutlineSnap(int value) {
+        if ((value > 0) && (value < 64)) {
+            return 64;
+        }
+        if ((value < 0) && (value > -64)) {
+            return -64;
+        }
+        return (value / 64) * 64;
+    }
+    public static int svOutlineStyle(byte[] t, nome.Port.Cells rows, int el) {
+        if (Usedtext.utWord(t, rows, el, Usedtext.usOutlineStyle(), Kwtable.kwtBoxLength()) == 0) {
+            return 4;
+        }
+        int style = Usedtext.utBorderStyle(t, rows, el, Usedtext.usOutlineStyle());
+        if (style > 1) {
+            return style;
+        }
+        return 0;
+    }
+    public static int svOutlineLength(byte[] t, int from, int to, nome.Port.Cells context, int fallback) {
+        if (from >= to) {
+            return fallback;
+        }
+        nome.Port.Cells toks = nome.Port.newCells();
+        nome.Port.Cells stack = nome.Port.newCells();
+        nome.Port.Cells ctx = nome.Port.newCells();
+        int i = 0;
+        while (i < nome.Port.cellsLen(context)) {
+            nome.Port.cellsPush(ctx, nome.Port.cellsAt(context, i));
+            i += 1;
+        }
+        Csstokens.cssTokenizeRange(toks, t, from, to);
+        int sort = Cssvalues.absLength(nome.Port.newCells(), nome.Port.newCells(), stack, ctx, t, toks, 0, nome.Port.cellsLen(toks));
+        if ((sort == Cssvalues.evLength()) || ((sort == Cssvalues.evNumber()) && (Cssvalues.mathValue(stack) == 0))) {
+            return svOutlineSnap(Cssvalues.mathValue(stack));
+        }
+        return fallback;
+    }
+    public static int svOutlineRecord(byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, int root, int vw, int vh, int el, int box, int current, nome.Port.Cells ctx, nome.Port.Cells out) {
+        int style = svOutlineStyle(t, rows, el);
+        if (style == 0) {
+            return 0;
+        }
+        int from = Usedtext.utFrom(t, rows, el, Usedtext.usOutlineWidth());
+        int to = Usedtext.utTo(t, rows, el, Usedtext.usOutlineWidth());
+        int keyword = Usedtext.utWord(t, rows, el, Usedtext.usOutlineWidth(), Kwtable.kwtBoxLength());
+        int width = 192;
+        int color = current;
+        nome.Port.Cells col = nome.Port.newCells();
+        Cssvalues.ctxFill(ctx, Usedlen.ulFontSize(sizes, Usedtext.utWriter(rows, el, Usedtext.usOutlineWidth()), root), root, 0, 0, 0, 0, vw, vh, 0);
+        if (keyword == 2) {
+            width = 64;
+        } else if (keyword == 4) {
+            width = 320;
+        } else if (keyword != 3) {
+            width = svOutlineLength(t, from, to, ctx, 192);
+        }
+        if (width <= 0) {
+            return 0;
+        }
+        int parsed = Usedtext.utColourWord(t, rows, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), col, el, Usedtext.usOutlineColor());
+        if (parsed == Cssvalues.ckRgba()) {
+            color = svPack(col);
+        }
+        if (svAlpha(color) == 0) {
+            return 0;
+        }
+        Cssvalues.ctxFill(ctx, Usedlen.ulFontSize(sizes, Usedtext.utWriter(rows, el, Usedtext.usOutlineOffset()), root), root, 0, 0, 0, 0, vw, vh, 0);
+        int offset = svOutlineLength(t, Usedtext.utFrom(t, rows, el, Usedtext.usOutlineOffset()), Usedtext.utTo(t, rows, el, Usedtext.usOutlineOffset()), ctx, 0);
+        nome.Port.cellsPush(out, box);
+        nome.Port.cellsPush(out, 3);
+        nome.Port.cellsPush(out, width);
+        nome.Port.cellsPush(out, offset);
+        nome.Port.cellsPush(out, style);
+        nome.Port.cellsPush(out, 0);
+        nome.Port.cellsPush(out, color);
+        return 1;
+    }
     public static int svEnabled(nome.Port.Cells rows) {
         int n = nome.Port.cellsLen(rows);
         if (n >= 3) {
             if (nome.Port.cellsAt(rows, n - 1) == -1156001) {
                 int at = nome.Port.cellsAt(rows, n - 3);
                 while (at < (n - 3)) {
-                    if ((nome.Port.cellsAt(rows, at + 1) == Usedtext.usBoxShadow()) || (nome.Port.cellsAt(rows, at + 1) == Usedtext.usTextShadow())) {
+                    if ((nome.Port.cellsAt(rows, at + 1) == Usedtext.usOutlineStyle()) || ((nome.Port.cellsAt(rows, at + 1) == Usedtext.usBoxShadow()) || (nome.Port.cellsAt(rows, at + 1) == Usedtext.usTextShadow()))) {
                         return 1;
                     }
                     at += 5;
@@ -305,6 +383,14 @@ public final class Shadowvalue {
                         Cssvalues.ctxFill(ctx, Usedlen.ulFontSize(sizes, writer, root), root, 0, 0, 0, 0, vw, vh, 0);
                         svReadMode(t, from, to, b, current, ctx, kind, out);
                     }
+                }
+                if (kind == 0) {
+                    int outlineCurrent = -16777216;
+                    if (Usedtext.utColourWord(t, rows, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), ctx, col, el, Usedtext.usColor()) == Cssvalues.ckRgba()) {
+                        outlineCurrent = svPack(col);
+                    }
+                    Cssvalues.ctxFill(ctx, Usedlen.ulFontSize(sizes, el, root), root, 0, 0, 0, 0, vw, vh, 0);
+                    svOutlineRecord(t, rows, sizes, root, vw, vh, el, b, outlineCurrent, ctx, out);
                 }
             }
             b += 1;

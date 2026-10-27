@@ -31,7 +31,7 @@
 (ns nome.shorthand
   (:require [nome.featuretags :refer [ft-keyword]]
             [nome.custom :refer [var-at]]
-            [nome.props :refer [prop-font prop-font-variant prop-font-kerning prop-font-feature-settings prop-font-size-adjust prop-font-language-override prop-border prop-border-image-source prop-border-image-slice prop-border-image-width prop-border-image-outset prop-border-image-repeat]]
+            [nome.props :refer [prop-outline prop-outline-style prop-outline-color prop-font prop-font-variant prop-font-kerning prop-font-feature-settings prop-font-size-adjust prop-font-language-override prop-border prop-border-image-source prop-border-image-slice prop-border-image-width prop-border-image-outset prop-border-image-repeat]]
             [nome.lang :refer [I32 Blob Cells]]
             [nome.port :refer [cells-len cells-at cells-drop cells-push
                                cells-set blob-u8 blob-len]]
@@ -61,7 +61,7 @@
                                  math-context wide-keyword decl-wide]]
             [kin.lang :refer [defn defdata declarefn return let set while if
                               comment do
-                              + - * < > <= >= == != quot bit-and bit-or]]))
+                              + - * < > <= >= == != quot bit-and bit-or or]]))
 
 (declarefn spread)
 (declarefn one-decl)
@@ -298,6 +298,11 @@
     (do (if (!= (longhand-at prop k) (row-list-style-image))
           (return -1))
         (return (slot-of prop (row-list-style-type)))))
+  ;; UI4 3.1: ambiguous auto sets style and color. The existing gate
+  ;; gives the first run to style, and both-fill copies it to color.
+  (if (== prop (prop-outline))
+    (if (== (longhand-at prop k) (prop-outline-color))
+      (return (slot-of prop (prop-outline-style)))))
   (return -1))
 
 (defn ^I32 can-start [^:mut ^Cells work ^:mut ^Cells accs ^:mut ^Cells vals
@@ -689,6 +694,7 @@
     (return (row-list-style-image)))
   (if (== prop (row-background))
     (return (row-background-clip)))
+  (if (== prop (prop-outline)) (return (prop-outline-color)))
   (return -1))
 
 (defn ^I32 both-fill [^:mut ^Cells work ^:mut ^Cells accs ^:mut ^Cells vals
@@ -1585,7 +1591,7 @@
               (set pending-side (- pending-side 1))))
           (drop-decl rules decls d)
           (return pending-head)))
-      (if (== prop (prop-border))
+      (if (or (== prop (prop-border)) (== prop (prop-outline)))
         (if (>= (decl-wide b toks from to prop) 0)
           (let [^I32 name-wide (decl-at decls d (df-name))
                 ^I32 importance-wide (decl-at decls d (df-important))

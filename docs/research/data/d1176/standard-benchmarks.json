@@ -1,0 +1,22 @@
+[
+  {
+    "command": [
+      "bb",
+      "bench-doc",
+      "3",
+      "3"
+    ],
+    "exit": 0,
+    "green": true,
+    "log": "bench-doc.txt.gz"
+  },
+  {
+    "command": [
+      "bench/path10x/smalldocs.sh",
+      "10"
+    ],
+    "exit": 0,
+    "green": true,
+    "log": "smalldocs-entry.txt.gz"
+  }
+]

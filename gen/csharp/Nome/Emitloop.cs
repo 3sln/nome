@@ -103,6 +103,23 @@ public static class Emitloop {
         EpCopy(kept, steps);
         return 1;
     }
+    public static int EpOutlineSteps(nome.Port.Cells radii, nome.Port.Cells steps) {
+        int i = 0;
+        int kept = 0;
+        int count = Paint.PaSteps(steps);
+        while (i < count) {
+            if ((Paint.PaPhaseAt(steps, i) != Paint.PaOutline()) || (Shadowvalue.SvHas(radii, Paint.PaBoxAt(steps, i), 3) == 1)) {
+                int keptBox = Paint.PaBoxAt(steps, i);
+                int keptPhase = Paint.PaPhaseAt(steps, i);
+                nome.Port.CellsSet(steps, kept * 2, keptBox);
+                nome.Port.CellsSet(steps, (kept * 2) + 1, keptPhase);
+                kept += 1;
+            }
+            i += 1;
+        }
+        nome.Port.CellsDrop(steps, kept * 2);
+        return kept;
+    }
     public static int EpTaggedPaintInputs(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells imgs, nome.Port.Cells bgx, nome.Port.Cells bgl, nome.Port.Cells placed, nome.Port.Cells texts, nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells images, nome.Port.Cells lattice, nome.Port.Cells index, int root, int vw, int vh, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells tags) {
         // What every page's display list reads and no page changes (D1060):
         // the paint order with a group around every box whose `opacity` is
@@ -157,12 +174,14 @@ public static class Emitloop {
             Tagged.StBuild(boxes, kids, nodes, attrs, text, tags);
         }
         EpEllipsisSteps(boxes, kids, texts, steps);
+        EpOutlineSteps(radii, steps);
         Dlbuild.DbIndex(steps, placed, texts, index);
         return nome.Port.CellsLen(steps);
     }
     public static int EpTablePaintInputs(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells imgs, nome.Port.Cells bgx, nome.Port.Cells bgl, nome.Port.Cells placed, nome.Port.Cells texts, nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells images, nome.Port.Cells lattice, nome.Port.Cells index, int root, int vw, int vh, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells tags, nome.Port.Cells frags) {
         EpTaggedPaintInputs(boxes, kids, nodes, t, rows, sizes, lens, imgs, bgx, bgl, placed, texts, steps, colours, borders, radii, images, lattice, index, root, vw, vh, attrs, text, tags);
         if (Tablepaint.TpPaintInputs(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, placed, frags, imgs, root, vw, vh, steps, colours, borders, tags, lattice) > 0) {
+            EpOutlineSteps(radii, steps);
             Dlbuild.DbIndex(steps, placed, texts, index);
         }
         Dlbuild.DbResolvedEdges(frags, colours);

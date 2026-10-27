@@ -233,6 +233,9 @@ public final class Inlinerect {
             if (Shadowvalue.svActive(t, rows, el, Usedtext.usBoxShadow()) == 1) {
                 return 1;
             }
+            if (Shadowvalue.svOutlineStyle(t, rows, el) > 0) {
+                return 1;
+            }
         }
         if (Usedlen.ulAlpha(lens, nodes, el) < 255) {
             return 1;

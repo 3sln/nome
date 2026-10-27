@@ -408,6 +408,9 @@ func DbAnswers(phase int32) int32 {
 	if phase == paint.PaBorder() {
 		return 1
 	}
+	if phase == paint.PaOutline() {
+		return 1
+	}
 	if phase == paint.PaContent() {
 		return 1
 	}
@@ -1773,6 +1776,115 @@ func dbBands(borders *port.Cells, radii *port.Cells, box int32, x int32, y int32
 	return wrote
 }
 
+func DbOutlineGeometry(x int32, y int32, w int32, h int32, width int32, offset int32, out *port.Cells) int32 {
+	port.CellsDrop(out, 0)
+	var ox int32 = offset
+	var oy int32 = offset
+	if ox < (0 - (w / 2)) {
+		ox = 0 - (w / 2)
+	}
+	if oy < (0 - (h / 2)) {
+		oy = 0 - (h / 2)
+	}
+	var gx int32 = lu.LuAdd(width, ox)
+	var gy int32 = lu.LuAdd(width, oy)
+	port.CellsPush(out, lu.LuSub(x, gx))
+	port.CellsPush(out, lu.LuSub(y, gy))
+	port.CellsPush(out, lu.LuAdd(w, lu.LuAdd(gx, gx)))
+	port.CellsPush(out, lu.LuAdd(h, lu.LuAdd(gy, gy)))
+	port.CellsPush(out, gx)
+	port.CellsPush(out, gy)
+	return 0
+}
+
+func DbOutlineJoin(parts *port.Cells, color int32, tape *port.Cells) int32 {
+	var joined *port.Cells = port.NewCells()
+	var at int32 = 0
+	var rings int32 = 0
+	port.CellsPush(joined, 0)
+	for at < port.CellsLen(parts) {
+		if displaylist.DlOp(parts, at) == displaylist.DlFill() {
+			var first int32 = displaylist.DlFillPathAt(parts, at)
+			var count int32 = displaylist.DlFillPathLen(parts, at)
+			var i int32 = 1
+			rings += port.CellsAt(parts, first)
+			for i < count {
+				port.CellsPush(joined, port.CellsAt(parts, first+i))
+				i += 1
+			}
+		}
+		at = displaylist.DlNext(parts, at)
+	}
+	if rings == 0 {
+		return 0
+	}
+	port.CellsSet(joined, 0, rings)
+	displaylist.DlPutFill(tape, raster.RaNonzero(), 0, color, joined)
+	return 1
+}
+
+func dbCssOutline(radii *port.Cells, box int32, x int32, y int32, w int32, h int32, path *port.Cells, quad *port.Cells, tape *port.Cells) int32 {
+	var start int32 = shadowvalue.SvStart(radii)
+	var at int32 = shadowvalue.SvLast(radii, box)
+	for at >= start {
+		if port.CellsAt(radii, at) != box {
+			return 0
+		}
+		if port.CellsAt(radii, at+1) == 3 {
+			var width int32 = port.CellsAt(radii, at+2)
+			var offset int32 = port.CellsAt(radii, at+3)
+			var style int32 = port.CellsAt(radii, at+4)
+			var color int32 = port.CellsAt(radii, at+6)
+			var geo *port.Cells = port.NewCells()
+			var edge *port.Cells = port.NewCells()
+			var corners *port.Cells = port.NewCells()
+			var outer *port.Cells = port.NewCells()
+			var side int32 = 0
+			DbOutlineGeometry(x, y, w, h, width, offset, geo)
+			dbUsedRadii(radii, box, w, h, quad, corners)
+			for side < 8 {
+				var radius int32 = 0
+				var growth int32 = port.CellsAt(geo, 4)
+				if (side % 2) == 1 {
+					growth = port.CellsAt(geo, 5)
+				}
+				if port.CellsLen(corners) >= 8 {
+					var pair int32 = (side / 2) * 2
+					if (port.CellsAt(corners, pair) > 0) && (port.CellsAt(corners, pair+1) > 0) {
+						radius = lu.LuAdd(port.CellsAt(corners, side), growth)
+						if radius < 0 {
+							radius = 0
+						}
+					}
+				}
+				port.CellsPush(outer, 0)
+				port.CellsPush(outer, radius)
+				side += 1
+			}
+			side = 0
+			for side < 4 {
+				port.CellsPush(edge, width)
+				port.CellsPush(edge, style)
+				port.CellsPush(edge, 0)
+				port.CellsPush(edge, color)
+				side += 1
+			}
+			port.CellsPush(edge, 0)
+			port.CellsPush(edge, 0)
+			port.CellsPush(edge, 0)
+			port.CellsPush(edge, 0)
+			if (style == border.BdSolid()) || (style == border.BdDouble()) {
+				var parts *port.Cells = port.NewCells()
+				dbBands(edge, outer, 0, port.CellsAt(geo, 0), port.CellsAt(geo, 1), port.CellsAt(geo, 2), port.CellsAt(geo, 3), path, quad, parts)
+				return DbOutlineJoin(parts, color, tape)
+			}
+			return dbBands(edge, outer, 0, port.CellsAt(geo, 0), port.CellsAt(geo, 1), port.CellsAt(geo, 2), port.CellsAt(geo, 3), path, quad, tape)
+		}
+		at -= 7
+	}
+	return 0
+}
+
 func dbTableBackground(colours *port.Cells, borders *port.Cells, radii *port.Cells, lattice *port.Cells, box int32, page int32, phase int32, x int32, y int32, w int32, h int32, path *port.Cells, quad *port.Cells, tape *port.Cells) int32 {
 	var ref int32 = -1 - BgClipOf(colours, box)
 	var i int32 = 0
@@ -2534,7 +2646,7 @@ func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frag
 		var i int32 = DbIxStep(ix, si)
 		var box int32 = paint.PaBoxAt(order, i)
 		var phase int32 = paint.PaPhaseAt(order, i)
-		if DbAnswers(phase) == 1 {
+		if (DbAnswers(phase) == 1) && ((phase != paint.PaOutline()) || (shadowvalue.SvHas(radii, box, 3) == 1)) {
 			var target int32 = DbTarget(texts, box, phase)
 			var p int32 = DbIxNext(ix, placed, page, target, -1)
 			for p >= 0 {
@@ -2631,6 +2743,9 @@ func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frag
 					nt = dbTableBorders(borders, box, page, path, quad, tape)
 					nr = dbRules(borders, windows, p, box, x, y, path, tape)
 					wrote = ((wrote + n) + nt) + nr
+				}
+				if phase == paint.PaOutline() {
+					wrote += dbCssOutline(radii, box, x, y, w, h, path, quad, tape)
 				}
 				if phase == paint.PaBgImage() {
 					if BgClipOf(colours, box) < 0 {

@@ -1830,3 +1830,23 @@ func PropBoxShadow() int32 {
 func PropTextShadow() int32 {
 	return 457
 }
+
+func PropOutline() int32 {
+	return 325
+}
+
+func PropOutlineStyle() int32 {
+	return 328
+}
+
+func PropOutlineWidth() int32 {
+	return 329
+}
+
+func PropOutlineColor() int32 {
+	return 326
+}
+
+func PropOutlineOffset() int32 {
+	return 327
+}

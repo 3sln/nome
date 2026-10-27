@@ -205,6 +205,11 @@ public static class Shorthand {
             }
             return SlotOf(prop, Propname.RowListStyleType());
         }
+        if (prop == Props.PropOutline()) {
+            if (Propname.LonghandAt(prop, k) == Props.PropOutlineColor()) {
+                return SlotOf(prop, Props.PropOutlineStyle());
+            }
+        }
         return -1;
     }
     internal static int CanStart(nome.Port.Cells work, nome.Port.Cells accs, nome.Port.Cells vals, int n, byte[] b, nome.Port.Cells toks, nome.Port.Cells flags, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, int lh, int at) {
@@ -611,6 +616,9 @@ public static class Shorthand {
         }
         if (prop == Propname.RowBackground()) {
             return Propname.RowBackgroundClip();
+        }
+        if (prop == Props.PropOutline()) {
+            return Props.PropOutlineColor();
         }
         return -1;
     }
@@ -1486,7 +1494,7 @@ public static class Shorthand {
             Sheet.DropDecl(rules, decls, d);
             return pendingHead;
         }
-        if (prop == Props.PropBorder()) {
+        if ((prop == Props.PropBorder()) || (prop == Props.PropOutline())) {
             if (Values.DeclWide(b, toks, from, to, prop) >= 0) {
                 int nameWide = Sheet.DeclAt(decls, d, Sheet.DfName());
                 int importanceWide = Sheet.DeclAt(decls, d, Sheet.DfImportant());

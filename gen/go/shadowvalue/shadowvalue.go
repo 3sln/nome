@@ -287,13 +287,95 @@ func SvTextEnabled(rows *port.Cells) int32 {
 	return 0
 }
 
+func SvOutlineSnap(value int32) int32 {
+	if (value > 0) && (value < 64) {
+		return 64
+	}
+	if (value < 0) && (value > -64) {
+		return -64
+	}
+	return (value / 64) * 64
+}
+
+func SvOutlineStyle(t []byte, rows *port.Cells, el int32) int32 {
+	if usedtext.UtWord(t, rows, el, usedtext.UsOutlineStyle(), kwtable.KwtBoxLength()) == 0 {
+		return 4
+	}
+	var style int32 = usedtext.UtBorderStyle(t, rows, el, usedtext.UsOutlineStyle())
+	if style > 1 {
+		return style
+	}
+	return 0
+}
+
+func SvOutlineLength(t []byte, from int32, to int32, context *port.Cells, fallback int32) int32 {
+	if from >= to {
+		return fallback
+	}
+	var toks *port.Cells = port.NewCells()
+	var stack *port.Cells = port.NewCells()
+	var ctx *port.Cells = port.NewCells()
+	var i int32 = 0
+	for i < port.CellsLen(context) {
+		port.CellsPush(ctx, port.CellsAt(context, i))
+		i += 1
+	}
+	csstokens.CssTokenizeRange(toks, t, from, to)
+	var sort int32 = cssvalues.AbsLength(port.NewCells(), port.NewCells(), stack, ctx, t, toks, 0, port.CellsLen(toks))
+	if (sort == cssvalues.EvLength()) || ((sort == cssvalues.EvNumber()) && (cssvalues.MathValue(stack) == 0)) {
+		return SvOutlineSnap(cssvalues.MathValue(stack))
+	}
+	return fallback
+}
+
+func svOutlineRecord(t []byte, rows *port.Cells, sizes *port.Cells, root int32, vw int32, vh int32, el int32, box int32, current int32, ctx *port.Cells, out *port.Cells) int32 {
+	var style int32 = SvOutlineStyle(t, rows, el)
+	if style == 0 {
+		return 0
+	}
+	var from int32 = usedtext.UtFrom(t, rows, el, usedtext.UsOutlineWidth())
+	var to int32 = usedtext.UtTo(t, rows, el, usedtext.UsOutlineWidth())
+	var keyword int32 = usedtext.UtWord(t, rows, el, usedtext.UsOutlineWidth(), kwtable.KwtBoxLength())
+	var width int32 = 192
+	var color int32 = current
+	var col *port.Cells = port.NewCells()
+	cssvalues.CtxFill(ctx, usedlen.UlFontSize(sizes, usedtext.UtWriter(rows, el, usedtext.UsOutlineWidth()), root), root, 0, 0, 0, 0, vw, vh, 0)
+	if keyword == 2 {
+		width = 64
+	} else if keyword == 4 {
+		width = 320
+	} else if keyword != 3 {
+		width = SvOutlineLength(t, from, to, ctx, 192)
+	}
+	if width <= 0 {
+		return 0
+	}
+	var parsed int32 = usedtext.UtColourWord(t, rows, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), col, el, usedtext.UsOutlineColor())
+	if parsed == cssvalues.CkRgba() {
+		color = SvPack(col)
+	}
+	if SvAlpha(color) == 0 {
+		return 0
+	}
+	cssvalues.CtxFill(ctx, usedlen.UlFontSize(sizes, usedtext.UtWriter(rows, el, usedtext.UsOutlineOffset()), root), root, 0, 0, 0, 0, vw, vh, 0)
+	var offset int32 = SvOutlineLength(t, usedtext.UtFrom(t, rows, el, usedtext.UsOutlineOffset()), usedtext.UtTo(t, rows, el, usedtext.UsOutlineOffset()), ctx, 0)
+	port.CellsPush(out, box)
+	port.CellsPush(out, 3)
+	port.CellsPush(out, width)
+	port.CellsPush(out, offset)
+	port.CellsPush(out, style)
+	port.CellsPush(out, 0)
+	port.CellsPush(out, color)
+	return 1
+}
+
 func SvEnabled(rows *port.Cells) int32 {
 	var n int32 = port.CellsLen(rows)
 	if n >= 3 {
 		if port.CellsAt(rows, n-1) == -1156001 {
 			var at int32 = port.CellsAt(rows, n-3)
 			for at < (n - 3) {
-				if (port.CellsAt(rows, at+1) == usedtext.UsBoxShadow()) || (port.CellsAt(rows, at+1) == usedtext.UsTextShadow()) {
+				if (port.CellsAt(rows, at+1) == usedtext.UsOutlineStyle()) || ((port.CellsAt(rows, at+1) == usedtext.UsBoxShadow()) || (port.CellsAt(rows, at+1) == usedtext.UsTextShadow())) {
 					return 1
 				}
 				at += 5
@@ -330,6 +412,14 @@ func SvBuild(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, s
 					cssvalues.CtxFill(ctx, usedlen.UlFontSize(sizes, writer, root), root, 0, 0, 0, 0, vw, vh, 0)
 					svReadMode(t, from, to, b, current, ctx, kind, out)
 				}
+			}
+			if kind == 0 {
+				var outlineCurrent int32 = -16777216
+				if usedtext.UtColourWord(t, rows, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), ctx, col, el, usedtext.UsColor()) == cssvalues.CkRgba() {
+					outlineCurrent = SvPack(col)
+				}
+				cssvalues.CtxFill(ctx, usedlen.UlFontSize(sizes, el, root), root, 0, 0, 0, 0, vw, vh, 0)
+				svOutlineRecord(t, rows, sizes, root, vw, vh, el, b, outlineCurrent, ctx, out)
 			}
 		}
 		b += 1

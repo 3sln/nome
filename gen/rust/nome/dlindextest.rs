@@ -162,7 +162,8 @@ fn test_a_pages_steps_are_the_scan() {
 fn test_a_box_on_two_pages_and_twice_on_one() {
     // Placements: 0 page 1 box 2; 1 page 0 box 2; 2 page 1 box 2;
     // 3 page 1 box 0. Order: box 2 background, box 0 border, box 2
-    // outline (which no page draws).
+    // outline (D1176 now paints this phase; each step is indexed once
+    // per page even when its box has two placements there).
     let placed: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let order: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let ix: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -198,9 +199,10 @@ fn test_a_box_on_two_pages_and_twice_on_one() {
     crate::port::assert_eq(db_ix_next(ix, placed, 1, 2, 2), -1, "and no third");
     crate::port::assert_eq(db_ix_next(ix, placed, 0, 2, -1), 1, "box 2 on page 0");
     crate::port::assert_eq(db_ix_next(ix, placed, 0, 0, -1), -1, "box 0 is not on page 0");
-    crate::port::assert_eq(db_ix_hi(ix, 1) - db_ix_lo(ix, 1), 2, "page 1 lists the two steps, box 2's once");
+    crate::port::assert_eq(db_ix_hi(ix, 1) - db_ix_lo(ix, 1), 3, "page 1 lists background, border and outline, each once");
     let lo1: i32 = db_ix_lo(ix, 1);
     crate::port::assert_eq(db_ix_step(ix, lo1), 0, "in paint order");
-    crate::port::assert_eq(db_ix_hi(ix, 0) - db_ix_lo(ix, 0), 1, "page 0 lists one");
+    crate::port::assert_eq(db_ix_step(ix, lo1 + 2), 2, "outline is the final paint phase");
+    crate::port::assert_eq(db_ix_hi(ix, 0) - db_ix_lo(ix, 0), 2, "page 0 lists background and outline");
     crate::port::assert_eq(db_ix_hi(ix, 5) - db_ix_lo(ix, 5), 0, "a page past the end none");
 }

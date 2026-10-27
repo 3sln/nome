@@ -2285,4 +2285,19 @@ public final class Props {
     public static int propTextShadow() {
         return 457;
     }
+    public static int propOutline() {
+        return 325;
+    }
+    public static int propOutlineStyle() {
+        return 328;
+    }
+    public static int propOutlineWidth() {
+        return 329;
+    }
+    public static int propOutlineColor() {
+        return 326;
+    }
+    public static int propOutlineOffset() {
+        return 327;
+    }
 }

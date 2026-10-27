@@ -1,0 +1,42 @@
+#!/usr/bin/env python3
+"""D1176: independent UI3 outline values and original acceptance Chrome pixels."""
+from pathlib import Path
+import runpy,argparse,json,hashlib,tempfile,re,base64,zlib
+api=runpy.run_path(str(Path(__file__).with_name('acceptance')),run_name='outlines_chrome_api')
+p=argparse.ArgumentParser(description=__doc__);p.add_argument('--output',type=Path,required=True);p.add_argument('--record-document',action='store_true');a=p.parse_args();api['disk_check']();root=api['CORPUS'];name='review-outline-cards';manifest=json.loads((root/'manifest.json').read_text());doc=next(d for d in manifest['documents'] if d['id']==name)
+with tempfile.TemporaryDirectory(prefix='nome-outlines-chrome-') as tmp:
+ w=Path(tmp);server=api['FixtureServer'](['outlineinput/values.html','outlineinput/probes.html','outlineinput/fragments.html','outlineinput/contexts.html']);chrome=api['Chrome'](w,server.origin)
+ try:
+  harness=Path(__file__).with_name('acceptance-chrome.mjs').read_text();props=['outline-style','outline-width','outline-color','outline-offset','visibility','color','font-size','border-radius','width','height'];script=w/'observe.mjs';script.write_text(re.sub(r'const props=\[[^;]+;','const props='+json.dumps(props)+';',harness));result=dict(chrome=chrome.version,harness_sha256=hashlib.sha256(harness.encode()).hexdigest())
+  api['run'](['node',script,chrome.endpoint,server.origin+'/outlineinput/values.html',w/'values.pdf',w/'values-math.json',w/'values-css.json']);values=json.loads((w/'values-css.json').read_text());cases=json.loads((root/'outlineinput/cases.json').read_text());assert len(values)==len(cases)==29
+  for case,observed in zip(cases,values):
+   case['chrome']=observed;r=observed['rects'][0];v=observed['element'];assert r['x']==r['y']==20 and r['width']==40 and r['height']==(10 if 'height:10px' in case['css'] else 30)
+   width=float(v['outline-width'][:-2]);offset=float(v['outline-offset'][:-2]);color=[float(x) for x in re.split(r'[, /]+',re.search(r'rgba?\(([^)]*)\)',v['outline-color'])[1].strip())];alpha=color[3] if len(color)>3 else 1
+   expected=''
+   if v['outline-style']!='none' and width>0 and alpha>0 and v['visibility']!='hidden':
+    dx=max(offset,-r['width']/2);dy=max(offset,-r['height']/2);geometry=[r['x']-dx-width,r['y']-dy-width,r['width']+2*(dx+width),r['height']+2*(dy+width)];argb=(round(alpha*255)<<24)|(round(color[0])<<16)|(round(color[1])<<8)|round(color[2]);argb=argb if argb<2**31 else argb-2**32;expected=str(argb)+':'+','.join(str(round(x*64)) for x in geometry);case['ui3_geometry_css_pixels']=geometry
+   assert expected==case['engine_expected'],(case['name'],expected,case['engine_expected'],v)
+  result['engine_cases']=cases;result['values_sha256']=hashlib.sha256((root/'outlineinput/values.html').read_bytes()).hexdigest()
+  api['run'](['node',script,chrome.endpoint,server.origin+'/outlineinput/probes.html',w/'probes.pdf',w/'probes-math.json',w/'probes-css.json']);obs=json.loads((w/'probes-css.json').read_text());assert len(obs)==12
+  api['run'](['pdftoppm','-r','96','-singlefile',w/'probes.pdf',w/'rgb']);raw=(w/'rgb.ppm').read_bytes();hdr=re.match(rb'P6\s+(\d+)\s+(\d+)\s+255\s',raw);width,height=map(int,hdr.groups());result.update(probes_sha256=hashlib.sha256((root/'outlineinput/probes.html').read_bytes()).hexdigest(),observations=obs,probes_raster=dict(width=width,height=height,rgb=base64.b64encode(zlib.compress(raw[hdr.end():])).decode()))
+  samples=[('solid ring',38,50,[255,0,0]),('solid hole',45,50,[255,255,255]),('positive gap',238,50,[255,255,255]),('offset ring',232,50,[255,0,0]),('negative ring',446,54,[255,0,0]),('negative hole',450,54,[255,255,255]),('round side',31,180,[255,0,0]),('round corner ring',39,159,[255,0,0]),('round corner exterior',36,156,[255,255,255]),('double outside',231,180,[0,0,255]),('double gap',233,180,[255,255,255]),('double inside',235,180,[0,0,255]),('clamped center',90,300,[255,0,0]),('clamped outside',85,300,[255,255,255]),('outline above child',238,410,[0,0,255]),('child interior',242,410,[0,0,255]),('half alpha',438,410,[255,127,127])]
+  pixels=raw[hdr.end():];result['samples']=[]
+  for label,x,y,rgb in samples:
+   actual=list(pixels[(y*width+x)*3:(y*width+x)*3+3]);row=dict(name=label,x=x,y=y,spec_rgb=rgb,chrome_rgb=actual);
+   if label=='outline above child':
+    row.pop('spec_rgb');row['chrome_native_rgb']=rgb;row['nome_outline_phase_rgb']=[255,0,0];row['policy']='UI3 leaves stacking to implementations; Nome uses requested Appendix E outline phase'
+   result['samples'].append(row);assert max(abs(a-b) for a,b in zip(actual,rgb))<=1,row
+  for fixture in ['fragments','contexts']:
+   api['run'](['node',script,chrome.endpoint,server.origin+'/outlineinput/'+fixture+'.html',w/(fixture+'.pdf'),w/(fixture+'-math.json'),w/(fixture+'-css.json')]);pdf=w/(fixture+'.pdf');entry=dict(source_sha256=hashlib.sha256((root/('outlineinput/'+fixture+'.html')).read_bytes()).hexdigest(),words=api['pdf_words'](pdf),pages=api['page_count'](pdf),observations=json.loads((w/(fixture+'-css.json')).read_text()))
+   if fixture=='contexts':
+    api['run'](['pdftoppm','-r','96','-singlefile',pdf,w/'contexts-rgb']);plane=(w/'contexts-rgb.ppm').read_bytes();h=re.match(rb'P6\s+(\d+)\s+(\d+)\s+255\s',plane);cw,ch=map(int,h.groups());entry['raster_rgb']=dict(width=cw,height=ch,rgb=base64.b64encode(zlib.compress(plane[h.end():])).decode());entry['samples']=[]
+    for label,x,y,color in [('own overflow leaves outline',55,70,[255,0,0]),('ancestor clips outline',215,70,[255,255,255]),('transformed half opacity',67,180,[255,127,127]),('table cell outline',215,170,[0,0,255])]:
+     actual=list(plane[h.end()+(y*cw+x)*3:h.end()+(y*cw+x)*3+3]);row=dict(name=label,x=x,y=y,spec_rgb=color,chrome_rgb=actual);entry['samples'].append(row);assert max(abs(a-b) for a,b in zip(actual,color))<=1,row
+   result[fixture]=entry
+  chrome.render(doc,w/'memo.pdf');reference=dict(pages=api['page_count'](w/'memo.pdf'),words=api['pdf_words'](w/'memo.pdf'),rasters=api['raster'](w/'memo.pdf',w/'raster',manifest['raster']),regions=api['regions'](w/'memo.pdf',w/'raster',doc));assert reference['pages']==1
+  result.update(document=name,document_sha256=hashlib.sha256((root/(name+'.html')).read_bytes()).hexdigest(),document_words=reference['words'])
+  if a.record_document:
+   ref=json.loads(api['REFERENCE'].read_text());assert name not in ref['documents'];old=dict(ref['documents']);ref['documents'][name]=reference;ref['fingerprints']=api['fingerprint']();assert all(ref['documents'][k]==v for k,v in old.items());api['REFERENCE'].write_text(json.dumps(ref,sort_keys=True,separators=(',',':'))+'\n')
+  else:assert reference==json.loads(api['REFERENCE'].read_text())['documents'][name]
+  a.output.write_text(json.dumps(result,indent=2)+'\n');print('Chrome outline observations PASS:',len(cases),'values,',len(obs),'visual probes,',len(reference['words']),'document words')
+ finally:chrome.close();server.close()

@@ -253,6 +253,9 @@ func irBoxNeeded(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cell
 		if shadowvalue.SvActive(t, rows, el, usedtext.UsBoxShadow()) == 1 {
 			return 1
 		}
+		if shadowvalue.SvOutlineStyle(t, rows, el) > 0 {
+			return 1
+		}
 	}
 	if usedlen.UlAlpha(lens, nodes, el) < 255 {
 		return 1

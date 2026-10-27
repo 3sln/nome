@@ -1718,6 +1718,22 @@ Plain PDF extraction retains the observed browser copy/overlap behavior. Origina
 Chrome observations, font/clipping controls and measured limits are in
 [the text-shadow record](docs/research/css-text-shadows.md).
 
+HTML outlines (D1176) consume width/style/color/offset without changing layout.
+The painter draws complete native rings in the outline phase, using the shared
+border style machinery. Auto is a solid ring; color defaults to currentcolor.
+Widths and signed offsets use deterministic CSS-pixel line snapping, preserving
+nonzero hairlines. Width and offset inherit their declaring length contexts.
+Each negative offset clamps independently so the outside dimension remains at
+least twice the outline width, centered on its original border box. Nonzero
+corner pairs grow with that ring; ordinary inline/page fragments retain closed
+outlines. Existing ancestor clips, transforms, opacity and main text ownership
+apply. Inactive outline steps are pruned before page indexing, preserving prior
+PDF bytes. UI4's ambiguous auto shorthand assigns both style and color; CSS-wide
+outline shorthands expand to their three longhands and leave offset independent.
+UI3 permits implementation-specific overlap/focus shapes; the browser/native
+stacking difference and chosen per-fragment policy are explicit in
+[the outline record](docs/research/css-outlines.md).
+
 Ordinary inline boxes (D1169) reserve horizontal padding, borders and margins
 in their paragraph, including empty edged spans. Their backgrounds, borders
 and radii paint on each shaped visual fragment, using the inline's own font

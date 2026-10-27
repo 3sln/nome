@@ -1,0 +1,147 @@
+[
+  {
+    "name": "none control",
+    "css": "outline:none",
+    "engine_expected": ""
+  },
+  {
+    "name": "solid shorthand",
+    "css": "outline:3px solid red",
+    "engine_expected": "-65536:1088,1088,2944,2304"
+  },
+  {
+    "name": "separate longhands",
+    "css": "outline-style:solid;outline-width:4px;outline-color:red;outline-offset:2px",
+    "engine_expected": "-65536:896,896,3328,2688"
+  },
+  {
+    "name": "positive offset",
+    "css": "outline:3px solid red;outline-offset:5px",
+    "engine_expected": "-65536:768,768,3584,2944"
+  },
+  {
+    "name": "negative offset",
+    "css": "outline:3px solid red;outline-offset:-5px",
+    "engine_expected": "-65536:1408,1408,2304,1664"
+  },
+  {
+    "name": "negative independent clamps",
+    "css": "outline:3px solid red;outline-offset:-100px",
+    "engine_expected": "-65536:2368,2048,384,384"
+  },
+  {
+    "name": "negative short dimension clamp",
+    "css": "height:10px;outline:3px solid red;outline-offset:-100px",
+    "engine_expected": "-65536:2368,1408,384,384"
+  },
+  {
+    "name": "thin",
+    "css": "outline:thin solid red",
+    "engine_expected": "-65536:1216,1216,2688,2048"
+  },
+  {
+    "name": "medium",
+    "css": "outline:medium solid red",
+    "engine_expected": "-65536:1088,1088,2944,2304"
+  },
+  {
+    "name": "thick",
+    "css": "outline:thick solid red",
+    "engine_expected": "-65536:960,960,3200,2560"
+  },
+  {
+    "name": "default medium",
+    "css": "outline:solid red",
+    "engine_expected": "-65536:1088,1088,2944,2304"
+  },
+  {
+    "name": "default currentcolor",
+    "css": "color:red;outline:solid",
+    "engine_expected": "-65536:1088,1088,2944,2304"
+  },
+  {
+    "name": "explicit currentcolor",
+    "css": "color:blue;outline:3px solid currentColor",
+    "engine_expected": "-16776961:1088,1088,2944,2304"
+  },
+  {
+    "name": "auto solid policy",
+    "css": "outline:3px auto red",
+    "engine_expected": "-65536:1088,1088,2944,2304"
+  },
+  {
+    "name": "auto keyword policy",
+    "css": "color:red;outline:auto",
+    "engine_expected": "-65536:1088,1088,2944,2304"
+  },
+  {
+    "name": "fractional width snaps down",
+    "css": "outline:1.8px solid red",
+    "engine_expected": "-65536:1216,1216,2688,2048"
+  },
+  {
+    "name": "positive hairline snaps up",
+    "css": "outline:.5px solid red",
+    "engine_expected": "-65536:1216,1216,2688,2048"
+  },
+  {
+    "name": "relative length",
+    "css": "outline:.25em solid red",
+    "engine_expected": "-65536:960,960,3200,2560"
+  },
+  {
+    "name": "grouped math",
+    "css": "outline:calc((1em + 4px) / 4) solid red",
+    "engine_expected": "-65536:896,896,3328,2688"
+  },
+  {
+    "name": "fractional offset",
+    "css": "outline:3px solid red;outline-offset:2.5px",
+    "engine_expected": "-65536:960,960,3200,2560"
+  },
+  {
+    "name": "negative fractional offset",
+    "css": "outline:3px solid red;outline-offset:-2.5px",
+    "engine_expected": "-65536:1216,1216,2688,2048"
+  },
+  {
+    "name": "positive fractional zero",
+    "css": "outline:3px solid red;outline-offset:.5px",
+    "engine_expected": "-65536:1024,1024,3072,2432"
+  },
+  {
+    "name": "negative fractional zero",
+    "css": "outline:3px solid red;outline-offset:-.5px",
+    "engine_expected": "-65536:1152,1152,2816,2176"
+  },
+  {
+    "name": "zero width control",
+    "css": "outline:0 solid red",
+    "engine_expected": ""
+  },
+  {
+    "name": "transparent control",
+    "css": "outline:3px solid transparent",
+    "engine_expected": ""
+  },
+  {
+    "name": "hidden control",
+    "css": "visibility:hidden;outline:3px solid red",
+    "engine_expected": ""
+  },
+  {
+    "name": "invalid negative width control",
+    "css": "outline:-2px solid red",
+    "engine_expected": ""
+  },
+  {
+    "name": "no inherited outline",
+    "css": "outline:inherit",
+    "engine_expected": ""
+  },
+  {
+    "name": "rounded outer bounds",
+    "css": "border-radius:8px;outline:3px solid red",
+    "engine_expected": "-65536:1088,1088,2944,2304"
+  }
+]

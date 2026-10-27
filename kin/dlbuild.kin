@@ -30,7 +30,7 @@
             [nome.lang :refer [I32 I64 Cells i64 i32 new-cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
                                cells-set]]
-            [nome.displaylist :refer [dl-put-text-mode dl-put-untext-mode dl-fill-colour dl-glyph-space dl-actual-at dl-actual-count dl-glyphs dl-fill dl-clip-push dl-clip-pop dl-fill-path-at dl-clip-path-at dl-fill-rule dl-clip-rule dl-glyph-font dl-glyph-size dl-glyph-count dl-glyph-id dl-glyph-x dl-glyph-y dl-put-blur dl-put-unblur dl-put-untransform dl-put-transform dl-op dl-tile dl-next dl-put-fill dl-put-glyphs dl-put-text-glyph dl-put-text-run
+            [nome.displaylist :refer [dl-put-text-mode dl-put-untext-mode dl-fill-colour dl-glyph-space dl-actual-at dl-actual-count dl-glyphs dl-fill dl-clip-push dl-clip-pop dl-fill-path-at dl-fill-path-len dl-clip-path-at dl-fill-rule dl-clip-rule dl-glyph-font dl-glyph-size dl-glyph-count dl-glyph-id dl-glyph-x dl-glyph-y dl-put-blur dl-put-unblur dl-put-untransform dl-put-transform dl-op dl-tile dl-next dl-put-fill dl-put-glyphs dl-put-text-glyph dl-put-text-run
                                       dl-put-image dl-put-tile dl-put-group
                                       dl-put-ungroup dl-put-clip
                                       dl-put-unclip dl-put-owner]]
@@ -38,7 +38,7 @@
             [nome.imagemeta :refer [im-clip-magic im-prefix im-find]]
             [nome.tagged :refer [st-enabled]]
             [nome.paint :refer [pa-steps pa-box-at pa-phase-at pa-bg-color
-                               pa-border pa-content pa-bg-image
+                               pa-outline pa-border pa-content pa-bg-image
                                pa-group-begin pa-group-end]]
             [nome.round :refer [rd-fp-count rd-fp-at rd-fp-page rd-fp-box
                                 rd-fp-frag rd-fp-inline rd-fp-block
@@ -468,6 +468,8 @@
   (if (== phase (pa-bg-color))
     (return 1))
   (if (== phase (pa-border))
+    (return 1))
+  (if (== phase (pa-outline))
     (return 1))
   (if (== phase (pa-content))
     (return 1))
@@ -1544,6 +1546,59 @@
           (set side (+ side 1)))))
     (return wrote)))
 
+;; UI3 4.5 independently clamps each negative offset so the outside
+;; dimensions retain at least twice the outline width. No layout writes.
+(defn ^:pub ^I32 db-outline-geometry [^I32 x ^I32 y ^I32 w ^I32 h ^I32 width ^I32 offset ^:mut ^Cells out]
+ (cells-drop out 0)
+ (let [^:mut ^I32 ox offset ^:mut ^I32 oy offset]
+  (if (< ox (- 0 (quot w 2))) (set ox (- 0 (quot w 2))))
+  (if (< oy (- 0 (quot h 2))) (set oy (- 0 (quot h 2))))
+  (let [^I32 gx (lu-add width ox) ^I32 gy (lu-add width oy)]
+   (cells-push out (lu-sub x gx)) (cells-push out (lu-sub y gy))
+   (cells-push out (lu-add w (lu-add gx gx))) (cells-push out (lu-add h (lu-add gy gy)))
+   (cells-push out gx) (cells-push out gy))) (return 0))
+(defn ^:pub ^I32 db-outline-join [^Cells parts ^I32 color ^:mut ^Cells tape]
+ ;; Uniform outline bands are one native fill. Separate coincident edges
+ ;; otherwise acquire PDF antialias seams and compound translucent alpha.
+ (let [^Cells joined (new-cells) ^:mut ^I32 at 0 ^:mut ^I32 rings 0]
+  (cells-push joined 0)
+  (while (< at (cells-len parts))
+   (do (if (== (dl-op parts at) (dl-fill))
+     (let [^I32 first (dl-fill-path-at parts at) ^I32 count (dl-fill-path-len parts at) ^:mut ^I32 i 1]
+      (set rings (+ rings (cells-at parts first)))
+      (while (< i count) (do (cells-push joined (cells-at parts (+ first i))) (set i (+ i 1))))))
+    (set at (dl-next parts at))))
+  (if (== rings 0) (return 0))
+  (cells-set joined 0 rings) (dl-put-fill tape (ra-nonzero) 0 color joined)) (return 1))
+(defn ^I32 db-css-outline [^Cells radii ^I32 box ^I32 x ^I32 y ^I32 w ^I32 h ^:mut ^Cells path ^:mut ^Cells quad ^:mut ^Cells tape]
+ (let [^I32 start (sv-start radii) ^:mut ^I32 at (sv-last radii box)]
+  (while (>= at start)
+   (do (if (!= (cells-at radii at) box) (return 0))
+    (if (== (cells-at radii (+ at 1)) 3)
+     (let [^I32 width (cells-at radii (+ at 2)) ^I32 offset (cells-at radii (+ at 3))
+           ^I32 style (cells-at radii (+ at 4)) ^I32 color (cells-at radii (+ at 6))
+           ^Cells geo (new-cells) ^Cells edge (new-cells) ^Cells corners (new-cells) ^Cells outer (new-cells) ^:mut ^I32 side 0]
+      (db-outline-geometry x y w h width offset geo)
+      (db-used-radii radii box w h quad corners)
+      (while (< side 8)
+       (let [^:mut ^I32 radius 0 ^:mut ^I32 growth (cells-at geo 4)]
+        (if (== (rem side 2) 1) (set growth (cells-at geo 5)))
+        (if (>= (cells-len corners) 8)
+         (let [^I32 pair (* (quot side 2) 2)]
+          (if (and (> (cells-at corners pair) 0) (> (cells-at corners (+ pair 1)) 0))
+           (do (set radius (lu-add (cells-at corners side) growth)) (if (< radius 0) (set radius 0))))))
+        (cells-push outer 0) (cells-push outer radius) (set side (+ side 1))))
+      (set side 0)
+      (while (< side 4)
+       (do (cells-push edge width) (cells-push edge style) (cells-push edge 0) (cells-push edge color) (set side (+ side 1))))
+      (cells-push edge 0) (cells-push edge 0) (cells-push edge 0) (cells-push edge 0)
+      (if (or (== style (bd-solid)) (== style (bd-double)))
+       (let [^Cells parts (new-cells)]
+        (db-bands edge outer 0 (cells-at geo 0) (cells-at geo 1) (cells-at geo 2) (cells-at geo 3) path quad parts)
+        (return (db-outline-join parts color tape))))
+      (return (db-bands edge outer 0 (cells-at geo 0) (cells-at geo 1) (cells-at geo 2) (cells-at geo 3) path quad tape))))
+    (set at (- at 7))))) (return 0))
+
 ;; ------------------------------------------------------- the column rules
 ;;
 ;; css-multicol-1 §4: `Column rules are painted just above the border of the
@@ -2084,7 +2139,7 @@
       (do (let [^I32 i (db-ix-step ix si)
                 ^I32 box (pa-box-at order i)
                 ^I32 phase (pa-phase-at order i)]
-            (if (== (db-answers phase) 1)
+            (if (and (== (db-answers phase) 1) (or (!= phase (pa-outline)) (== (sv-has radii box 3) 1)))
               (let [^I32 target (db-target texts box phase)
                     ^:mut ^I32 p (db-ix-next ix placed page target -1)]
                 (while (>= p 0)
@@ -2154,6 +2209,8 @@
                         (set nt (db-table-borders borders box page path quad tape))
                         (set nr (db-rules borders windows p box x y path tape))
                         (set wrote (+ (+ (+ wrote n) nt) nr))))
+                    (if (== phase (pa-outline))
+                      (set wrote (+ wrote (db-css-outline radii box x y w h path quad tape))))
                     (if (== phase (pa-bg-image))
                       (if (< (bg-clip-of colours box) 0)
                         (set wrote (+ wrote (db-table-background colours borders radii lattice box page phase

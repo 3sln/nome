@@ -1,0 +1,13 @@
+{
+  "copy": "/tmp/nome-d1176-joined",
+  "implementation_sha256": "58f2ff80f54f44dfc8f47c5623972cffb6e371866e056fa4abde3d7f5b565edf",
+  "artifact_tree_sha256": "5db5d63e778a91de73923a967c109e65f6fe69a9df923e44ab36e49d3c2aca9a",
+  "artifact_files": 1957,
+  "launchers": {
+    "driver-java": "62fc441f4e68c6f3b5eee419dfd4c64941e615343d642a44bba0368014c62164",
+    "driver-rust": "bcecf80e85d70da56fb742736cd69a371c611f9f5f189b14ac5b5c48a34a2887",
+    "driver-csharp": "246eeb1099c77ac15760e0b33b48ed92d891e87f74159023b23fad0fba9ebe25",
+    "driver-go": "ba79b8ab052243ecbd851c555803ccd86cb97283f0226925be17e19c96935258",
+    "render-java": "5114eb8e11c4a4fcff708b8a4b2c3ab963d2aaab28f7b6a474ef5f6b49cd2d9f"
+  }
+}

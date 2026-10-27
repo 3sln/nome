@@ -1,7 +1,7 @@
 ;; Inline visual pieces for ordinary flow and independent footer reflow. Geometry
 ;; comes from shaped advances and the bidi visual order, never glyph decoding.
 (ns nome.inlinerect
-  (:require [nome.shadowvalue :refer [sv-active sv-enabled]]
+  (:require [nome.shadowvalue :refer [sv-active sv-enabled sv-outline-style]]
             [nome.lang :refer [I32 Blob Cells new-cells]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set]]
             [nome.usedtext :refer [ut-has-byte ut-box-decoration-break ut-rtl us-box-shadow us-background-image us-background-color us-border-image-source]]
@@ -186,7 +186,9 @@
     (if (!= (bx-at boxes b (bf-outer)) (ot-inline)) (return 0))
     (if (!= (node-at nodes el (nf-kind)) (nk-element)) (return 0))
     (if (!= (pa-atomic-box boxes b) 0) (return 0))
-    (if (== shadows 1) (if (== (sv-active t rows el (us-box-shadow)) 1) (return 1)))
+    (if (== shadows 1)
+      (do (if (== (sv-active t rows el (us-box-shadow)) 1) (return 1))
+          (if (> (sv-outline-style t rows el) 0) (return 1))))
     (if (< (ul-alpha lens nodes el) 255) (return 1))
     (if (or (> (bm-at model b (bm-edges-block-start)) 0) (> (bm-at model b (bm-edges-block-end)) 0)) (return 1))
     (if (or (> (bm-at model b (bm-edges-inline-start)) 0) (> (bm-at model b (bm-edges-inline-end)) 0)) (return 1))
