@@ -30,64 +30,114 @@ public final class Svgimage {
         }
         return -1;
     }
-    public static int siProject(byte[][] faces, nome.Port.Cells fontdata, nome.Port.Cells uni, nome.Port.Cells wc, nome.Port.Cells pd, nome.Port.Cells tape, byte[][] pictures, int bgbase, nome.Port.Cells prepared) {
-        int at = 0;
-        while (at < nome.Port.cellsLen(tape)) {
-            if ((Displaylist.dlOp(tape, at) == Displaylist.dlImage()) || ((Displaylist.dlOp(tape, at) == Displaylist.dlTile()) || (Displaylist.dlOp(tape, at) == Displaylist.dlCropTile()))) {
+    public static int siProjectScope(byte[][] faces, nome.Port.Cells fontdata, nome.Port.Cells uni, nome.Port.Cells wc, nome.Port.Cells pd, nome.Port.Cells tape, int from, int end, int gray, int depth, byte[][] pictures, int bgbase, nome.Port.Cells prepared) {
+        if (depth > 64) {
+            return 0;
+        }
+        int at = from;
+        while (at < end) {
+            int op = Displaylist.dlOp(tape, at);
+            int next = Displaylist.dlNext(tape, at);
+            if ((op == 20) || (op == 33)) {
+                int header = 3;
+                int count = Displaylist.dlArg(tape, at, 2);
+                int mg = 0;
+                if (op == 33) {
+                    header = 4;
+                    count = Displaylist.dlArg(tape, at, 3);
+                    mg = 2;
+                    if (Displaylist.dlArg(tape, at, 2) == 0) {
+                        mg = 3;
+                    }
+                }
+                if ((count < 0) || ((at + 2 + header + count) > next)) {
+                    return 0;
+                }
+                siProjectScope(faces, fontdata, uni, wc, pd, tape, at + 2 + header, at + 2 + header + count, mg, depth + 1, pictures, bgbase, prepared);
+                siProjectScope(faces, fontdata, uni, wc, pd, tape, at + 2 + header + count, next, gray, depth + 1, pictures, bgbase, prepared);
+            } else if ((op == Displaylist.dlImage()) || ((op == Displaylist.dlTile()) || (op == Displaylist.dlCropTile()))) {
                 int id = Displaylist.dlImageId(tape, at);
                 int w = Displaylist.dlImageW(tape, at);
                 int h = Displaylist.dlImageH(tape, at);
-                if ((Displaylist.dlOp(tape, at) == Displaylist.dlTile()) || (Displaylist.dlOp(tape, at) == Displaylist.dlCropTile())) {
+                if ((op == Displaylist.dlTile()) || (op == Displaylist.dlCropTile())) {
                     id = Displaylist.dlTileId(tape, at) + bgbase;
                     w = Displaylist.dlTileTw(tape, at);
                     h = Displaylist.dlTileTh(tape, at);
-                    if (Displaylist.dlOp(tape, at) == Displaylist.dlCropTile()) {
+                    if (op == Displaylist.dlCropTile()) {
                         w = Displaylist.dlArg(tape, at, 11);
                         h = Displaylist.dlArg(tape, at, 12);
                     }
                 }
                 if ((id >= 0) && (((id * 3) + 2) < (pictures).length)) {
                     byte[] encoded = (pictures)[(id * 3) + 2];
-                    if ((nome.Port.blobLen(encoded) > 0) && (siPrepared(prepared, id, w, h) < 0)) {
-                        nome.Port.Cells asset = nome.Port.newCells();
-                        nome.Port.Cells resolved = nome.Port.newCells();
-                        nome.Port.Cells bounds = nome.Port.newCells();
-                        int valid = 1;
-                        int painted = 0;
-                        if (Svgasset.saDecode(encoded, asset) == 1) {
-                            if (Cssgradient.cgAsset(asset) == 1) {
-                                painted = Cssgradient.cgPaint(asset, w, h, resolved);
-                            } else {
-                                painted = Svgpaint.sgPaintText(faces, fontdata, uni, wc, pd, asset, w, h, resolved);
+                    byte[] raster = (pictures)[(id * 3) + 1];
+                    int key = id;
+                    nome.Port.Cells asset = nome.Port.newCells();
+                    nome.Port.Cells resolved = nome.Port.newCells();
+                    nome.Port.Cells bounds = nome.Port.newCells();
+                    int painted = 0;
+                    int valid = 1;
+                    if ((gray % 2) == 1) {
+                        key = -2 - id;
+                    }
+                    if (siPrepared(prepared, key, w, h) < 0) {
+                        if (nome.Port.blobLen(encoded) > 0) {
+                            if (Svgasset.saDecode(encoded, asset) == 1) {
+                                if (Cssgradient.cgAsset(asset) == 1) {
+                                    painted = Cssgradient.cgPaint(asset, w, h, resolved);
+                                } else if (gray >= 2) {
+                                    painted = Svgpaint.sgPaintCssImage(faces, fontdata, uni, wc, pd, asset, w, h, resolved);
+                                } else {
+                                    painted = Svgpaint.sgPaintText(faces, fontdata, uni, wc, pd, asset, w, h, resolved);
+                                }
                             }
-                            if (painted == 1) {
-                                nome.Port.cellsPush(bounds, 0);
-                                nome.Port.cellsPush(bounds, 0);
-                                nome.Port.cellsPush(bounds, w);
-                                nome.Port.cellsPush(bounds, h);
-                                if (nome.Port.cellsLen(resolved) > 0) {
-                                    if (Displaylist.dlOp(resolved, 0) != Displaylist.dlCurveClip()) {
-                                        if (Svgpaintbounds.sbPaintBounds(resolved, w, h, bounds) == 0) {
-                                            valid = 0;
-                                        }
+                        } else if (((gray % 2) == 1) && (nome.Port.blobLen(raster) > 0)) {
+                            int i = 0;
+                            nome.Port.cellsPush(resolved, 16);
+                            nome.Port.cellsPush(resolved, 3 + nome.Port.blobLen(raster));
+                            nome.Port.cellsPush(resolved, w);
+                            nome.Port.cellsPush(resolved, h);
+                            nome.Port.cellsPush(resolved, -10);
+                            while (i < nome.Port.blobLen(raster)) {
+                                nome.Port.cellsPush(resolved, nome.Port.blobU8(raster, i));
+                                i += 1;
+                            }
+                            painted = 1;
+                        }
+                        if (painted == 1) {
+                            if ((gray % 2) == 1) {
+                                int n = nome.Port.cellsLen(resolved);
+                                valid = Svgmask.smGrayRange(resolved, 0, n, 0, 0);
+                            }
+                            nome.Port.cellsPush(bounds, 0);
+                            nome.Port.cellsPush(bounds, 0);
+                            nome.Port.cellsPush(bounds, w);
+                            nome.Port.cellsPush(bounds, h);
+                            if (nome.Port.cellsLen(resolved) > 0) {
+                                if (Displaylist.dlOp(resolved, 0) != Displaylist.dlCurveClip()) {
+                                    if (Svgpaintbounds.sbPaintBounds(resolved, w, h, bounds) == 0) {
+                                        valid = 0;
                                     }
                                 }
-                                if (valid == 1) {
-                                    nome.Port.cellsPush(prepared, id);
-                                    nome.Port.cellsPush(prepared, w);
-                                    nome.Port.cellsPush(prepared, h);
-                                    nome.Port.cellsPush(prepared, nome.Port.cellsLen(resolved));
-                                    Svgasset.saCopy(bounds, 0, 4, prepared);
-                                    Svgasset.saCopy(resolved, 0, nome.Port.cellsLen(resolved), prepared);
-                                }
+                            }
+                            if (valid == 1) {
+                                nome.Port.cellsPush(prepared, key);
+                                nome.Port.cellsPush(prepared, w);
+                                nome.Port.cellsPush(prepared, h);
+                                nome.Port.cellsPush(prepared, nome.Port.cellsLen(resolved));
+                                Svgasset.saCopy(bounds, 0, 4, prepared);
+                                Svgasset.saCopy(resolved, 0, nome.Port.cellsLen(resolved), prepared);
                             }
                         }
                     }
                 }
             }
-            at = Displaylist.dlNext(tape, at);
+            at = next;
         }
-        return 0;
+        return 1;
+    }
+    public static int siProject(byte[][] faces, nome.Port.Cells fontdata, nome.Port.Cells uni, nome.Port.Cells wc, nome.Port.Cells pd, nome.Port.Cells tape, byte[][] pictures, int bgbase, nome.Port.Cells prepared) {
+        return siProjectScope(faces, fontdata, uni, wc, pd, tape, 0, nome.Port.cellsLen(tape), 0, 0, pictures, bgbase, prepared);
     }
     public static int siVectorKind(nome.Port.Cells commands, nome.Port.Cells rows) {
         int at = 0;
@@ -255,7 +305,7 @@ public final class Svgimage {
         Svgasset.saCopy(row, 0, stride, rows);
         return id;
     }
-    public static int siExpand(nome.Port.Cells source, int canvasW, int canvasH, int depth, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells out) {
+    public static int siExpand(nome.Port.Cells source, int canvasW, int canvasH, int depth, nome.Port.Cells prepared, int bgbase, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells out) {
         if (depth > 64) {
             return 0;
         }
@@ -267,7 +317,9 @@ public final class Svgimage {
                 nome.Port.Cells bounds = nome.Port.newCells();
                 int cursor = Displaylist.dlNext(source, at);
                 int nesting = 1;
-                int alpha = Displaylist.dlArg(source, at, 0);
+                int packed = Displaylist.dlArg(source, at, 0);
+                int alpha = packed % 256;
+                int blend = packed / 256;
                 while ((cursor < nome.Port.cellsLen(source)) && (nesting > 0)) {
                     int op = Displaylist.dlOp(source, cursor);
                     if (op == 7) {
@@ -290,18 +342,28 @@ public final class Svgimage {
                 if (Svgpaintbounds.sbPaintBounds(child, canvasW, canvasH, bounds) == 0) {
                     return 0;
                 }
-                if (siExpand(child, canvasW, canvasH, depth + 1, data, rows, resolved) == 0) {
+                if (siExpand(child, canvasW, canvasH, depth + 1, prepared, bgbase, data, rows, resolved) == 0) {
                     return 0;
                 }
                 int group = siGroup(resolved, canvasW, canvasH, bounds, data, rows);
                 if (group < 0) {
                     return 0;
                 }
-                nome.Port.cellsPush(out, 18);
-                nome.Port.cellsPush(out, 1);
-                nome.Port.cellsPush(out, alpha);
+                if (blend > 0) {
+                    nome.Port.cellsPush(out, 43);
+                    nome.Port.cellsPush(out, 1);
+                    nome.Port.cellsPush(out, blend);
+                } else {
+                    nome.Port.cellsPush(out, 18);
+                    nome.Port.cellsPush(out, 1);
+                    nome.Port.cellsPush(out, alpha);
+                }
                 Displaylist.dlPutImage(out, group, 0, 0, canvasW, canvasH);
-                nome.Port.cellsPush(out, 19);
+                if (blend > 0) {
+                    nome.Port.cellsPush(out, 44);
+                } else {
+                    nome.Port.cellsPush(out, 19);
+                }
                 nome.Port.cellsPush(out, 0);
                 at = cursor;
             }
@@ -328,16 +390,19 @@ public final class Svgimage {
                 }
                 Svgasset.saCopy(source, at + 2 + header, maskCount, mask);
                 Svgasset.saCopy(source, at + 2 + header + maskCount, total - header - maskCount, child);
+                if (siMaskImages(mask, mode, prepared, bgbase, data, rows) < 0) {
+                    return 0;
+                }
                 if (Svgpaintbounds.sbPaintBounds(mask, mw, mh, maskBounds) == 0) {
                     return 0;
                 }
                 if (Svgpaintbounds.sbPaintBounds(child, mw, mh, childBounds) == 0) {
                     return 0;
                 }
-                if (siExpand(mask, mw, mh, depth + 1, data, rows, resolvedMask) == 0) {
+                if (siExpand(mask, mw, mh, depth + 1, prepared, bgbase, data, rows, resolvedMask) == 0) {
                     return 0;
                 }
-                if (siExpand(child, mw, mh, depth + 1, data, rows, resolvedChild) == 0) {
+                if (siExpand(child, mw, mh, depth + 1, prepared, bgbase, data, rows, resolvedChild) == 0) {
                     return 0;
                 }
                 int maskId = siGroup(resolvedMask, mw, mh, maskBounds, data, rows);
@@ -376,7 +441,7 @@ public final class Svgimage {
                 nome.Port.cellsPush(bounds, 0);
                 nome.Port.cellsPush(bounds, w);
                 nome.Port.cellsPush(bounds, h);
-                if (siExpand(child, w, h, depth + 1, data, rows, resolved) == 0) {
+                if (siExpand(child, w, h, depth + 1, prepared, bgbase, data, rows, resolved) == 0) {
                     return 0;
                 }
                 int id = siSymbol(resolved, w, h, bounds, data, rows);
@@ -390,6 +455,8 @@ public final class Svgimage {
                 int raster = siRaster(source, at, data, rows);
                 if (raster >= 0) {
                     Displaylist.dlPutImage(out, raster, 0, 0, Displaylist.dlArg(source, at, 0), Displaylist.dlArg(source, at, 1));
+                } else if ((Displaylist.dlOp(source, at) == 34) || (Displaylist.dlOp(source, at) == 35)) {
+                    return 0;
                 }
             }
             if (Displaylist.dlOp(source, at) == Displaylist.dlInstance()) {
@@ -404,7 +471,7 @@ public final class Svgimage {
                 }
                 Svgasset.saCopy(source, at + 4, 4, bounds);
                 Svgasset.saCopy(source, at + 8, n, child);
-                if (siExpand(child, w, h, depth + 1, data, rows, resolved) == 0) {
+                if (siExpand(child, w, h, depth + 1, prepared, bgbase, data, rows, resolved) == 0) {
                     return 0;
                 }
                 int id = siSymbol(resolved, w, h, bounds, data, rows);
@@ -493,7 +560,7 @@ public final class Svgimage {
                             if (ready >= 0) {
                                 Svgasset.saCopy(prepared, ready + 4, 4, bounds);
                                 Svgasset.saCopy(prepared, ready + 8, nome.Port.cellsAt(prepared, ready + 3), resolved);
-                                if (siExpand(resolved, w, h, 0, data, rows, expanded) == 1) {
+                                if (siExpand(resolved, w, h, 0, prepared, bgbase, data, rows, expanded) == 1) {
                                     variant = siParent(expanded, w, h, source, count, bounds, data, rows);
                                 }
                             }
@@ -509,19 +576,177 @@ public final class Svgimage {
         }
         return 0;
     }
-    public static int siPageScope(nome.Port.Cells source, byte[][] faces, int w, int h, int depth, nome.Port.Cells prepared, int bgbase, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells out) {
+    public static int siTileFirst(int edge, int tile, int origin, int step) {
+        if (step <= 0) {
+            return origin;
+        }
+        int delta = edge - origin;
+        int k = delta / step;
+        if ((delta < 0) && ((delta % step) != 0)) {
+            k -= 1;
+        }
+        int first = origin + (k * step);
+        if ((first + tile) <= edge) {
+            first += step;
+        }
+        return first;
+    }
+    public static int siTileCount(int edge, int extent, int tile, int first, int step) {
+        if ((first >= (edge + extent)) || (extent <= 0)) {
+            return 0;
+        }
+        if (step <= 0) {
+            if ((first + tile) <= edge) {
+                return 0;
+            }
+            return 1;
+        }
+        return 1 + (((edge + extent) - first - 1) / step);
+    }
+    public static int siMaskImages(nome.Port.Cells tape, int mode, nome.Port.Cells prepared, int bgbase, nome.Port.Cells data, nome.Port.Cells rows) {
+        int at = 0;
+        nome.Port.Cells out = nome.Port.newCells();
+        if (mode == 0) {
+            while (at < nome.Port.cellsLen(tape)) {
+                int op = Displaylist.dlOp(tape, at);
+                if ((op == Displaylist.dlImage()) || (op == Displaylist.dlTile())) {
+                    int id = Displaylist.dlImageId(tape, at);
+                    int w = Displaylist.dlImageW(tape, at);
+                    int h = Displaylist.dlImageH(tape, at);
+                    if (op == Displaylist.dlTile()) {
+                        id = bgbase + Displaylist.dlTileId(tape, at);
+                        w = Displaylist.dlTileTw(tape, at);
+                        h = Displaylist.dlTileTh(tape, at);
+                    }
+                    int ready = siPrepared(prepared, -2 - id, w, h);
+                    if (ready >= 0) {
+                        nome.Port.Cells child = nome.Port.newCells();
+                        nome.Port.Cells resolved = nome.Port.newCells();
+                        nome.Port.Cells bounds = nome.Port.newCells();
+                        Svgasset.saCopy(prepared, ready + 4, 4, bounds);
+                        Svgasset.saCopy(prepared, ready + 8, nome.Port.cellsAt(prepared, ready + 3), child);
+                        if (siExpand(child, w, h, 0, prepared, bgbase, data, rows, resolved) == 0) {
+                            return -1;
+                        }
+                        int variant = siParent(resolved, w, h, -2 - id, nome.Port.cellsAt(prepared, ready + 3), bounds, data, rows);
+                        if (op == Displaylist.dlTile()) {
+                            variant -= bgbase;
+                        }
+                        nome.Port.cellsSet(tape, at + 2, variant);
+                    }
+                }
+                at = Displaylist.dlNext(tape, at);
+            }
+        }
+        siVariants(tape, data, rows, prepared, bgbase);
+        at = 0;
+        while (at < nome.Port.cellsLen(tape)) {
+            int op = Displaylist.dlOp(tape, at);
+            int next = Displaylist.dlNext(tape, at);
+            if (op == Displaylist.dlTile()) {
+                int x = Displaylist.dlArg(tape, at, 1);
+                int y = Displaylist.dlArg(tape, at, 2);
+                int w = Displaylist.dlArg(tape, at, 3);
+                int h = Displaylist.dlArg(tape, at, 4);
+                int tw = Displaylist.dlTileTw(tape, at);
+                int th = Displaylist.dlTileTh(tape, at);
+                int ox = Displaylist.dlArg(tape, at, 9);
+                int oy = Displaylist.dlArg(tape, at, 10);
+                int sx = Displaylist.dlArg(tape, at, 7);
+                int sy = Displaylist.dlArg(tape, at, 8);
+                nome.Port.Cells path = nome.Port.newCells();
+                int firstX = siTileFirst(x, tw, ox, sx);
+                int firstY = siTileFirst(y, th, oy, sy);
+                int nx = siTileCount(x, w, tw, firstX, sx);
+                int ny = siTileCount(y, h, th, firstY, sy);
+                int image = bgbase + Displaylist.dlTileId(tape, at);
+                int base = image * Pdfdl.pdImageStride();
+                if (nome.Port.cellsAt(rows, base + 6) == Pdfdl.pdKindVector()) {
+                    nome.Port.cellsSet(rows, base + 6, Pdfdl.pdKindVectorPattern());
+                }
+                Vectorpath.vpMove(path, x * 16, y * 16);
+                Vectorpath.vpLine(path, (x + w) * 16, y * 16);
+                Vectorpath.vpLine(path, (x + w) * 16, (y + h) * 16);
+                Vectorpath.vpLine(path, x * 16, (y + h) * 16);
+                Vectorpath.vpClose(path);
+                if (((nx <= 256) && (ny <= 256)) && ((nx * ny) <= 256)) {
+                    int iy = 0;
+                    Displaylist.dlPutCurveClip(out, 0, path);
+                    while (iy < ny) {
+                        int ix = 0;
+                        while (ix < nx) {
+                            Displaylist.dlPutImage(out, bgbase + Displaylist.dlTileId(tape, at), firstX + (ix * sx), firstY + (iy * sy), tw, th);
+                            ix += 1;
+                        }
+                        iy += 1;
+                    }
+                    Displaylist.dlPutUnclip(out);
+                } else {
+                    if (sx <= 0) {
+                        sx = Pdfdl.pdLoneStep(w, tw, ox - x);
+                    }
+                    if (sy <= 0) {
+                        sy = Pdfdl.pdLoneStep(h, th, oy - y);
+                    }
+                    nome.Port.cellsPush(out, 31);
+                    nome.Port.cellsPush(out, 13 + nome.Port.cellsLen(path));
+                    nome.Port.cellsPush(out, 0);
+                    nome.Port.cellsPush(out, nome.Port.cellsLen(path));
+                    Svgasset.saCopy(path, 0, nome.Port.cellsLen(path), out);
+                    nome.Port.cellsPush(out, sx * 16);
+                    nome.Port.cellsPush(out, sy * 16);
+                    nome.Port.cellsPush(out, 65536);
+                    nome.Port.cellsPush(out, 0);
+                    nome.Port.cellsPush(out, 0);
+                    nome.Port.cellsPush(out, 65536);
+                    nome.Port.cellsPush(out, ox * 16);
+                    nome.Port.cellsPush(out, oy * 16);
+                    nome.Port.cellsPush(out, tw);
+                    nome.Port.cellsPush(out, th);
+                    nome.Port.cellsPush(out, bgbase + Displaylist.dlTileId(tape, at));
+                }
+            } else {
+                Svgasset.saCopy(tape, at, next - at, out);
+            }
+            at = next;
+        }
+        nome.Port.cellsDrop(tape, 0);
+        Svgasset.saCopy(out, 0, nome.Port.cellsLen(out), tape);
+        return 1;
+    }
+    public static int siPageScope(nome.Port.Cells source, byte[][] faces, int w, int h, int depth, nome.Port.Cells parent, nome.Port.Cells prepared, int bgbase, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells out) {
         if (depth > 64) {
             return -1;
         }
         int at = 0;
+        nome.Port.Cells stack = nome.Port.newCells();
+        Svgasset.saCopy(parent, 0, 6, stack);
         while (at < nome.Port.cellsLen(source)) {
             int op = Displaylist.dlOp(source, at);
             int total = Displaylist.dlLen(source, at);
             int next = Displaylist.dlNext(source, at);
+            nome.Port.Cells matrix = nome.Port.newCells();
+            Svgasset.saCopy(stack, nome.Port.cellsLen(stack) - 6, 6, matrix);
+            if (op == 13) {
+                nome.Port.Cells local = nome.Port.newCells();
+                nome.Port.Cells product = nome.Port.newCells();
+                Svgasset.saCopy(source, at + 2, 6, local);
+                if (Vectorpath.vpCompose(matrix, local, product) == 0) {
+                    return -1;
+                }
+                Svgasset.saCopy(product, 0, 6, stack);
+            }
+            if (op == 14) {
+                if (nome.Port.cellsLen(stack) <= 6) {
+                    return -1;
+                }
+                nome.Port.cellsDrop(stack, nome.Port.cellsLen(stack) - 6);
+            }
             if ((op == 20) || (op == 33)) {
                 int header = 3;
                 int mode = 1;
                 int count = Displaylist.dlArg(source, at, 2);
+                nome.Port.Cells rawMask = nome.Port.newCells();
                 nome.Port.Cells mask = nome.Port.newCells();
                 nome.Port.Cells resolved = nome.Port.newCells();
                 nome.Port.Cells bounds = nome.Port.newCells();
@@ -534,9 +759,15 @@ public final class Svgimage {
                 if ((count < 0) || (count > (total - header))) {
                     return -1;
                 }
-                Svgasset.saCopy(source, at + 2 + header, count, mask);
+                Svgasset.saCopy(source, at + 2 + header, count, rawMask);
+                if (Pageeffect.peResolve(rawMask, w, h, matrix, 0, mask) == 0) {
+                    return -1;
+                }
                 Svgasset.saCopy(source, at + 2 + header + count, total - header - count, child);
-                if (siExpand(mask, w, h, 0, data, rows, resolved) == 0) {
+                if (siMaskImages(mask, mode, prepared, bgbase, data, rows) < 0) {
+                    return -1;
+                }
+                if (siExpand(mask, w, h, 0, prepared, bgbase, data, rows, resolved) == 0) {
                     return -1;
                 }
                 if (Svgpaintbounds.sbPaintBounds(resolved, w, h, bounds) == 0) {
@@ -553,7 +784,7 @@ public final class Svgimage {
                 nome.Port.cellsPush(out, mode);
                 Shadowraster.srExpand(child, faces, data, rows);
                 siVariants(child, data, rows, prepared, bgbase);
-                if (siPageScope(child, faces, w, h, depth + 1, prepared, bgbase, data, rows, out) < 0) {
+                if (siPageScope(child, faces, w, h, depth + 1, matrix, prepared, bgbase, data, rows, out) < 0) {
                     return -1;
                 }
                 nome.Port.cellsPush(out, Displaylist.dlMaskPop());
@@ -578,7 +809,14 @@ public final class Svgimage {
             return 0;
         }
         nome.Port.Cells out = nome.Port.newCells();
-        if (siPageScope(tape, faces, w, h, 0, prepared, bgbase, data, rows, out) < 0) {
+        nome.Port.Cells identity = nome.Port.newCells();
+        nome.Port.cellsPush(identity, 65536);
+        nome.Port.cellsPush(identity, 0);
+        nome.Port.cellsPush(identity, 0);
+        nome.Port.cellsPush(identity, 65536);
+        nome.Port.cellsPush(identity, 0);
+        nome.Port.cellsPush(identity, 0);
+        if (siPageScope(tape, faces, w, h, 0, identity, prepared, bgbase, data, rows, out) < 0) {
             return -1;
         }
         nome.Port.cellsDrop(tape, 0);

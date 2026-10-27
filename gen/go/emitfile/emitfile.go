@@ -48,7 +48,10 @@ func EfPictureKeys(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Ce
 	i = 0
 	for i < nb {
 		port.CellsPush(keys, port.CellsAt(bg, i*2))
-		if port.CellsAt(bg, (i*2)+1) < 0 {
+		if port.CellsAt(bg, (i*2)+1) < -1 {
+			port.CellsPush(keys, props.PropMaskImage())
+			port.CellsPush(keys, -2-port.CellsAt(bg, (i*2)+1))
+		} else if port.CellsAt(bg, (i*2)+1) < 0 {
 			port.CellsPush(keys, props.PropBorderImageSource())
 			port.CellsPush(keys, 0)
 		} else {
@@ -463,7 +466,17 @@ func EfSvgRequest(imgs *port.Cells, cimg *port.Cells) int32 {
 	if paintfill.PfHasVector(imgs) == 1 {
 		return 1
 	}
-	return paintfill.PfCimgVector(cimg)
+	if paintfill.PfCimgVector(cimg) == 1 {
+		return 1
+	}
+	var i int32 = 0
+	for (i + 5) < port.CellsLen(cimg) {
+		if port.CellsAt(cimg, i+1) == props.PropMaskImage() {
+			return 1
+		}
+		i += 6
+	}
+	return 0
 }
 
 func EfSvgProject(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, paintimages *port.Cells, lattice *port.Cells, paintindex *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, pages int32, pictures [][]byte, bgbase int32, tags *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, uni *port.Cells, prepared *port.Cells) int32 {

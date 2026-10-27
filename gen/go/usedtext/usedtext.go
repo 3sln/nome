@@ -623,8 +623,40 @@ func UsClipPath() int32 {
 	return 157
 }
 
+func UsMaskImage() int32 {
+	return 158
+}
+
+func UsMaskMode() int32 {
+	return 159
+}
+
+func UsMaskSize() int32 {
+	return 160
+}
+
+func UsMaskPosition() int32 {
+	return 161
+}
+
+func UsMaskRepeat() int32 {
+	return 162
+}
+
+func UsMaskOrigin() int32 {
+	return 163
+}
+
+func UsMaskClip() int32 {
+	return 164
+}
+
+func UsMaskComposite() int32 {
+	return 165
+}
+
 func UtExtraCount() int32 {
-	return 25
+	return 33
 }
 
 func UtExtraProp(field int32) int32 {
@@ -700,10 +732,61 @@ func UtExtraProp(field int32) int32 {
 	if field == 23 {
 		return props.PropTextJustify()
 	}
-	return props.PropClipPath()
+	if field == 24 {
+		return props.PropClipPath()
+	}
+	if field == 25 {
+		return props.PropMaskImage()
+	}
+	if field == 26 {
+		return props.PropMaskMode()
+	}
+	if field == 27 {
+		return props.PropMaskSize()
+	}
+	if field == 28 {
+		return props.PropMaskPosition()
+	}
+	if field == 29 {
+		return props.PropMaskRepeat()
+	}
+	if field == 30 {
+		return props.PropMaskOrigin()
+	}
+	if field == 31 {
+		return props.PropMaskClip()
+	}
+	return props.PropMaskComposite()
 }
 
 func UtExtraField(prop int32) int32 {
+	if (prop >= props.PropMaskClip()) && (prop <= props.PropMaskSize()) {
+		if prop == props.PropMaskImage() {
+			return 25
+		}
+		if prop == props.PropMaskMode() {
+			return 26
+		}
+		if prop == props.PropMaskSize() {
+			return 27
+		}
+		if prop == props.PropMaskPosition() {
+			return 28
+		}
+		if prop == props.PropMaskRepeat() {
+			return 29
+		}
+		if prop == props.PropMaskOrigin() {
+			return 30
+		}
+		if prop == props.PropMaskClip() {
+			return 31
+		}
+		if prop == props.PropMaskComposite() {
+			return 32
+		}
+		return -1
+	}
 	if prop == props.PropClipPath() {
 		return 24
 	}
@@ -2062,6 +2145,50 @@ func UtAnyClip(t []byte, rows *port.Cells) int32 {
 	for at < (n - 3) {
 		if port.CellsAt(rows, at+1) == UsClipPath() {
 			if UtClipActive(t, rows, port.CellsAt(rows, at)) == 1 {
+				return 1
+			}
+		}
+		at += 5
+	}
+	return 0
+}
+
+func UtMaskActive(t []byte, rows *port.Cells, el int32) int32 {
+	var from int32 = UtFrom(t, rows, el, UsMaskImage())
+	var to int32 = UtTo(t, rows, el, UsMaskImage())
+	var item *port.Cells = port.NewCells()
+	var k int32 = 0
+	if from >= to {
+		return 0
+	}
+	var n int32 = valuelist.VlCount(t, from, to)
+	for k < n {
+		valuelist.VlItem(t, from, to, k, item)
+		var a int32 = port.CellsAt(item, 0)
+		var b int32 = port.CellsAt(item, 1)
+		if (b - a) != 4 {
+			return 1
+		}
+		if ((kwtable.KwFold(port.BlobU8(t, a)) != 110) || (kwtable.KwFold(port.BlobU8(t, a+1)) != 111)) || ((kwtable.KwFold(port.BlobU8(t, a+2)) != 110) || (kwtable.KwFold(port.BlobU8(t, a+3)) != 101)) {
+			return 1
+		}
+		k += 1
+	}
+	return 0
+}
+
+func UtAnyMask(t []byte, rows *port.Cells) int32 {
+	var n int32 = port.CellsLen(rows)
+	if n < 3 {
+		return 0
+	}
+	if port.CellsAt(rows, n-1) != -1156001 {
+		return 0
+	}
+	var at int32 = port.CellsAt(rows, n-3)
+	for at < (n - 3) {
+		if port.CellsAt(rows, at+1) == UsMaskImage() {
+			if UtMaskActive(t, rows, port.CellsAt(rows, at)) == 1 {
 				return 1
 			}
 		}

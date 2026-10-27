@@ -22,7 +22,10 @@ public static class Emitfile {
         i = 0;
         while (i < nb) {
             nome.Port.CellsPush(keys, nome.Port.CellsAt(bg, i * 2));
-            if (nome.Port.CellsAt(bg, (i * 2) + 1) < 0) {
+            if (nome.Port.CellsAt(bg, (i * 2) + 1) < -1) {
+                nome.Port.CellsPush(keys, Props.PropMaskImage());
+                nome.Port.CellsPush(keys, -2 - nome.Port.CellsAt(bg, (i * 2) + 1));
+            } else if (nome.Port.CellsAt(bg, (i * 2) + 1) < 0) {
                 nome.Port.CellsPush(keys, Props.PropBorderImageSource());
                 nome.Port.CellsPush(keys, 0);
             } else {
@@ -422,7 +425,17 @@ public static class Emitfile {
         if (Paintfill.PfHasVector(imgs) == 1) {
             return 1;
         }
-        return Paintfill.PfCimgVector(cimg);
+        if (Paintfill.PfCimgVector(cimg) == 1) {
+            return 1;
+        }
+        int i = 0;
+        while ((i + 5) < nome.Port.CellsLen(cimg)) {
+            if (nome.Port.CellsAt(cimg, i + 1) == Props.PropMaskImage()) {
+                return 1;
+            }
+            i += 6;
+        }
+        return 0;
     }
     public static int EfSvgProject(nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells paintimages, nome.Port.Cells lattice, nome.Port.Cells paintindex, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells texts, nome.Port.Cells runs, int mode, nome.Port.Cells geo, int pages, byte[][] pictures, int bgbase, nome.Port.Cells tags, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells uni, nome.Port.Cells prepared) {
         nome.Port.CellsDrop(prepared, 0);

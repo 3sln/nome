@@ -12,6 +12,8 @@ import (
 	"nome/ellipsis"
 	"nome/footpayload"
 	"nome/htmlclip"
+	"nome/htmlmask"
+	"nome/maskeffect"
 	"nome/overflowpaint"
 	"nome/pagectx"
 	"nome/paint"
@@ -170,7 +172,7 @@ func EpTaggedPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells,
 	var nb int32 = paint.PaCount(order)
 	var g int32 = 0
 	for g < nb {
-		if (dlbuild.BgOpacity(colours, g) < 255) || (usedtext.UtClipActive(t, rows, boxtree.BxAt(boxes, g, boxtree.BfEl())) == 1) {
+		if (dlbuild.BgOpacity(colours, g) < 255) || ((usedtext.UtClipActive(t, rows, boxtree.BxAt(boxes, g, boxtree.BfEl())) == 1) || (usedtext.UtMaskActive(t, rows, boxtree.BxAt(boxes, g, boxtree.BfEl())) == 1)) {
 			var marked *port.Cells = port.NewCells()
 			paint.PaGroupMarks(order, steps, g, marked)
 			port.CellsDrop(steps, 0)
@@ -222,6 +224,7 @@ func EpTablePaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, 
 	dlbuild.DbResolvedEdges(frags, colours)
 	overflowpaint.OvBuild(boxes, kids, nodes, t, rows, placed, images)
 	transformpaint.HpBuild(boxes, nodes, t, rows, sizes, placed, frags, root, vw, vh, images)
+	htmlmask.HmBuild(boxes, nodes, attrs, text, t, rows, lens, placed, frags, radii, lattice, vw, vh, images)
 	htmlclip.HcBuild(boxes, nodes, attrs, text, t, rows, sizes, lens, placed, frags, radii, root, vw, vh, images)
 	return port.CellsLen(steps)
 }
@@ -470,7 +473,7 @@ func EpPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii 
 		if shadowvalue.SvStart(radii) < port.CellsLen(radii) {
 			shadowraster.SrExpand(tape, faces, imgbytes, imgrows)
 		}
-		if clipeffect.HcStart(images) >= 0 {
+		if (clipeffect.HcStart(images) >= 0) || (maskeffect.HmStart(images) >= 0) {
 			var lowered int32 = svgimage.SiPageEffects(tape, faces, EpPageGeo(geo, prog, pg, pagectx.PcxGeoBoxWidth()), EpFlip(geo, prog, pg), svgprepared, bgbase, imgbytes, imgrows)
 			if lowered < 0 {
 				panic("HTML mask lowering failed")

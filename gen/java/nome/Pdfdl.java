@@ -1275,6 +1275,12 @@ public final class Pdfdl {
             if ((Displaylist.dlOp(tape, at) >= 25) && (Displaylist.dlOp(tape, at) <= 26)) {
                 pdSvgText(tape, at, out);
             }
+            if (Displaylist.dlOp(tape, at) == 43) {
+                Pdfblend.pbOpen(out, Displaylist.dlArg(tape, at, 0));
+            }
+            if (Displaylist.dlOp(tape, at) == 44) {
+                Pdfsvgstate.psClose(out);
+            }
             if (Displaylist.dlOp(tape, at) == 18) {
                 Pdfsvgstate.psOpen(out, 0, Displaylist.dlArg(tape, at, 0));
             }

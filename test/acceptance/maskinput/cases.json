@@ -1,0 +1,462 @@
+[
+  {
+    "name": "none control",
+    "css": "mask-image:none",
+    "expected_mask": false
+  },
+  {
+    "name": "opaque gradient",
+    "css": "mask-image:linear-gradient(black,black)",
+    "expected_mask": true,
+    "expected_tile": [
+      5120,
+      2560,
+      5120,
+      2560,
+      1280,
+      1280
+    ],
+    "expected_modes": [
+      0,
+      1
+    ]
+  },
+  {
+    "name": "linear alpha ramp",
+    "css": "mask-image:linear-gradient(to right,transparent,black)",
+    "expected_mask": true
+  },
+  {
+    "name": "radial alpha ramp",
+    "css": "mask-image:radial-gradient(black,transparent)",
+    "expected_mask": true
+  },
+  {
+    "name": "alpha reads red alpha",
+    "css": "mask-image:linear-gradient(red,red);mask-mode:alpha",
+    "expected_mask": true,
+    "expected_modes": [
+      0,
+      1
+    ]
+  },
+  {
+    "name": "luminance uses CSS red weights",
+    "css": "mask-image:linear-gradient(red,red);mask-mode:luminance",
+    "expected_mask": true,
+    "expected_modes": [
+      0,
+      0
+    ]
+  },
+  {
+    "name": "sized top left",
+    "css": "mask:linear-gradient(black,black) 0 0 / 40px 20px no-repeat",
+    "expected_mask": true,
+    "expected_tile": [
+      2560,
+      1280,
+      0,
+      0,
+      1280,
+      1280
+    ]
+  },
+  {
+    "name": "sized right bottom",
+    "css": "mask:linear-gradient(black,black) right bottom / 40px 20px no-repeat",
+    "expected_mask": true,
+    "expected_tile": [
+      2560,
+      1280,
+      0,
+      0,
+      3840,
+      2560
+    ]
+  },
+  {
+    "name": "sized center",
+    "css": "mask-image:linear-gradient(black,black);mask-size:40px 20px;mask-position:center;mask-repeat:no-repeat",
+    "expected_mask": true,
+    "expected_tile": [
+      2560,
+      1280,
+      0,
+      0,
+      2560,
+      1920
+    ]
+  },
+  {
+    "name": "edge offset position",
+    "css": "mask-image:linear-gradient(black,black);mask-size:20px 10px;mask-position:right 10px bottom 5px;mask-repeat:no-repeat",
+    "expected_mask": true,
+    "expected_tile": [
+      1280,
+      640,
+      0,
+      0,
+      4480,
+      2880
+    ]
+  },
+  {
+    "name": "repeat repeat",
+    "css": "mask-image:linear-gradient(to right,black 50%,transparent 50%);mask-size:30px 15px;mask-repeat:repeat",
+    "expected_mask": true,
+    "expected_tile": [
+      1920,
+      960,
+      1920,
+      960,
+      1280,
+      1280
+    ]
+  },
+  {
+    "name": "repeat repeat-x",
+    "css": "mask-image:linear-gradient(to right,black 50%,transparent 50%);mask-size:30px 15px;mask-repeat:repeat-x",
+    "expected_mask": true,
+    "expected_tile": [
+      1920,
+      960,
+      1920,
+      0,
+      1280,
+      1280
+    ]
+  },
+  {
+    "name": "repeat repeat-y",
+    "css": "mask-image:linear-gradient(to right,black 50%,transparent 50%);mask-size:30px 15px;mask-repeat:repeat-y",
+    "expected_mask": true,
+    "expected_tile": [
+      1920,
+      960,
+      0,
+      960,
+      1280,
+      1280
+    ]
+  },
+  {
+    "name": "repeat space",
+    "css": "mask-image:linear-gradient(to right,black 50%,transparent 50%);mask-size:30px 15px;mask-repeat:space",
+    "expected_mask": true,
+    "expected_tile": [
+      1920,
+      960,
+      3200,
+      1600,
+      1280,
+      1280
+    ]
+  },
+  {
+    "name": "repeat round",
+    "css": "mask-image:linear-gradient(to right,black 50%,transparent 50%);mask-size:30px 15px;mask-repeat:round",
+    "expected_mask": true,
+    "expected_tile": [
+      1707,
+      853,
+      1707,
+      853,
+      1280,
+      1280
+    ]
+  },
+  {
+    "name": "clip border-box",
+    "css": "padding:8px;border:4px solid red;mask-image:linear-gradient(black,black);mask-clip:border-box",
+    "expected_mask": true
+  },
+  {
+    "name": "clip padding-box",
+    "css": "padding:8px;border:4px solid red;mask-image:linear-gradient(black,black);mask-clip:padding-box",
+    "expected_mask": true
+  },
+  {
+    "name": "clip content-box",
+    "css": "padding:8px;border:4px solid red;mask-image:linear-gradient(black,black);mask-clip:content-box",
+    "expected_mask": true
+  },
+  {
+    "name": "clip fill-box",
+    "css": "padding:8px;border:4px solid red;mask-image:linear-gradient(black,black);mask-clip:fill-box",
+    "expected_mask": true
+  },
+  {
+    "name": "clip stroke-box",
+    "css": "padding:8px;border:4px solid red;mask-image:linear-gradient(black,black);mask-clip:stroke-box",
+    "expected_mask": true
+  },
+  {
+    "name": "clip view-box",
+    "css": "padding:8px;border:4px solid red;mask-image:linear-gradient(black,black);mask-clip:view-box",
+    "expected_mask": true
+  },
+  {
+    "name": "origin border-box",
+    "css": "padding:8px;border:4px solid red;mask-image:linear-gradient(black,black);mask-size:100% 100%;mask-repeat:no-repeat;mask-clip:no-clip;mask-origin:border-box",
+    "expected_mask": true,
+    "expected_tile": [
+      5120,
+      2560,
+      0,
+      0,
+      1280,
+      1280
+    ]
+  },
+  {
+    "name": "origin padding-box",
+    "css": "padding:8px;border:4px solid red;mask-image:linear-gradient(black,black);mask-size:100% 100%;mask-repeat:no-repeat;mask-clip:no-clip;mask-origin:padding-box",
+    "expected_mask": true,
+    "expected_tile": [
+      4608,
+      2048,
+      0,
+      0,
+      1536,
+      1536
+    ]
+  },
+  {
+    "name": "origin content-box",
+    "css": "padding:8px;border:4px solid red;mask-image:linear-gradient(black,black);mask-size:100% 100%;mask-repeat:no-repeat;mask-clip:no-clip;mask-origin:content-box",
+    "expected_mask": true,
+    "expected_tile": [
+      3584,
+      1024,
+      0,
+      0,
+      2048,
+      2048
+    ]
+  },
+  {
+    "name": "origin fill-box",
+    "css": "padding:8px;border:4px solid red;mask-image:linear-gradient(black,black);mask-size:100% 100%;mask-repeat:no-repeat;mask-clip:no-clip;mask-origin:fill-box",
+    "expected_mask": true,
+    "expected_tile": [
+      5120,
+      2560,
+      0,
+      0,
+      1280,
+      1280
+    ]
+  },
+  {
+    "name": "origin stroke-box",
+    "css": "padding:8px;border:4px solid red;mask-image:linear-gradient(black,black);mask-size:100% 100%;mask-repeat:no-repeat;mask-clip:no-clip;mask-origin:stroke-box",
+    "expected_mask": true,
+    "expected_tile": [
+      5120,
+      2560,
+      0,
+      0,
+      1280,
+      1280
+    ]
+  },
+  {
+    "name": "origin view-box",
+    "css": "padding:8px;border:4px solid red;mask-image:linear-gradient(black,black);mask-size:100% 100%;mask-repeat:no-repeat;mask-clip:no-clip;mask-origin:view-box",
+    "expected_mask": true,
+    "expected_tile": [
+      5120,
+      2560,
+      0,
+      0,
+      1280,
+      1280
+    ]
+  },
+  {
+    "name": "SVG image default alpha",
+    "css": "mask-image:url(\"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0MCIgaGVpZ2h0PSIyMCI+PHJlY3Qgd2lkdGg9IjIwIiBoZWlnaHQ9IjIwIiBmaWxsPSJyZWQiLz48L3N2Zz4=\");mask-size:100% 100%;mask-repeat:no-repeat",
+    "expected_mask": true,
+    "expected_modes": [
+      0,
+      1
+    ]
+  },
+  {
+    "name": "SVG image luminance",
+    "css": "mask-image:url(\"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0MCIgaGVpZ2h0PSIyMCI+PHJlY3Qgd2lkdGg9IjIwIiBoZWlnaHQ9IjIwIiBmaWxsPSJyZWQiLz48L3N2Zz4=\");mask-mode:luminance;mask-size:100% 100%;mask-repeat:no-repeat",
+    "expected_mask": true,
+    "expected_modes": [
+      0,
+      0
+    ]
+  },
+  {
+    "name": "PNG alpha",
+    "css": "mask-image:url(\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACgAAAAUCAYAAAD/Rn+7AAAAK0lEQVR4nO3OsQ0AAAzCMP5/mj7BVDlSdqdJl2cdICAgICAgICAgIOBn4AFVUx0O1a6czQAAAABJRU5ErkJggg==\");mask-size:100% 100%;mask-repeat:no-repeat",
+    "expected_mask": true,
+    "expected_modes": [
+      0,
+      1
+    ]
+  },
+  {
+    "name": "PNG luminance",
+    "css": "mask-image:url(\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACgAAAAUCAYAAAD/Rn+7AAAAK0lEQVR4nO3OsQ0AAAzCMP5/mj7BVDlSdqdJl2cdICAgICAgICAgIOBn4AFVUx0O1a6czQAAAABJRU5ErkJggg==\");mask-mode:luminance;mask-size:100% 100%;mask-repeat:no-repeat",
+    "expected_mask": true,
+    "expected_modes": [
+      0,
+      0
+    ]
+  },
+  {
+    "name": "composite add",
+    "css": "mask-image:linear-gradient(to right,black 50%,transparent 50%),linear-gradient(black 50%,transparent 50%);mask-composite:add",
+    "expected_mask": true,
+    "expected_blends": [
+      2
+    ]
+  },
+  {
+    "name": "composite subtract",
+    "css": "mask-image:linear-gradient(to right,black 50%,transparent 50%),linear-gradient(black 50%,transparent 50%);mask-composite:subtract",
+    "expected_mask": true,
+    "expected_blends": [
+      10,
+      1
+    ]
+  },
+  {
+    "name": "composite intersect",
+    "css": "mask-image:linear-gradient(to right,black 50%,transparent 50%),linear-gradient(black 50%,transparent 50%);mask-composite:intersect",
+    "expected_mask": true,
+    "expected_blends": [
+      1
+    ]
+  },
+  {
+    "name": "composite exclude",
+    "css": "mask-image:linear-gradient(to right,black 50%,transparent 50%),linear-gradient(black 50%,transparent 50%);mask-composite:exclude",
+    "expected_mask": true,
+    "expected_blends": [
+      11
+    ]
+  },
+  {
+    "name": "none layer intersect",
+    "css": "mask-image:none,linear-gradient(black,black);mask-composite:intersect",
+    "expected_mask": true,
+    "expected_blends": [
+      1
+    ]
+  },
+  {
+    "name": "missing layer clears",
+    "css": "mask-image:url(data:image/png;base64,AA==)",
+    "expected_mask": true
+  },
+  {
+    "name": "local SVG mask default",
+    "css": "mask-image:url(#m)",
+    "expected_mask": true,
+    "expected_modes": [
+      0,
+      0
+    ]
+  },
+  {
+    "name": "local SVG mask alpha",
+    "css": "mask-image:url(#m);mask-mode:alpha",
+    "expected_mask": true,
+    "expected_modes": [
+      0,
+      1
+    ]
+  },
+  {
+    "name": "size contain",
+    "css": "mask-image:url(\"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0MCIgaGVpZ2h0PSI0MCIgdmlld0JveD0iMCAwIDQwIDQwIj48cmVjdCB3aWR0aD0iMjAiIGhlaWdodD0iNDAiIGZpbGw9ImJsYWNrIi8+PC9zdmc+\");mask-repeat:no-repeat;mask-size:contain",
+    "expected_mask": true,
+    "expected_tile": [
+      2560,
+      2560,
+      0,
+      0,
+      1280,
+      1280
+    ]
+  },
+  {
+    "name": "size cover",
+    "css": "mask-image:url(\"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0MCIgaGVpZ2h0PSI0MCIgdmlld0JveD0iMCAwIDQwIDQwIj48cmVjdCB3aWR0aD0iMjAiIGhlaWdodD0iNDAiIGZpbGw9ImJsYWNrIi8+PC9zdmc+\");mask-repeat:no-repeat;mask-size:cover",
+    "expected_mask": true,
+    "expected_tile": [
+      5120,
+      5120,
+      0,
+      0,
+      1280,
+      1280
+    ]
+  },
+  {
+    "name": "size auto",
+    "css": "mask-image:url(\"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0MCIgaGVpZ2h0PSI0MCIgdmlld0JveD0iMCAwIDQwIDQwIj48cmVjdCB3aWR0aD0iMjAiIGhlaWdodD0iNDAiIGZpbGw9ImJsYWNrIi8+PC9zdmc+\");mask-repeat:no-repeat;mask-size:auto",
+    "expected_mask": true,
+    "expected_tile": [
+      2560,
+      2560,
+      0,
+      0,
+      1280,
+      1280
+    ]
+  },
+  {
+    "name": "invalid margin origin falls back",
+    "css": "mask-image:linear-gradient(black,black);mask-origin:margin-box;mask-size:25% 100%;mask-repeat:no-repeat",
+    "expected_mask": true,
+    "expected_tile": [
+      1280,
+      2560,
+      0,
+      0,
+      1280,
+      1280
+    ]
+  },
+  {
+    "name": "partial composite add",
+    "css": "mask-image:linear-gradient(rgba(0,0,0,.5),rgba(0,0,0,.5)),linear-gradient(rgba(0,0,0,.25),rgba(0,0,0,.25));mask-composite:add",
+    "expected_mask": true,
+    "expected_blends": [
+      2
+    ]
+  },
+  {
+    "name": "partial composite subtract",
+    "css": "mask-image:linear-gradient(rgba(0,0,0,.5),rgba(0,0,0,.5)),linear-gradient(rgba(0,0,0,.25),rgba(0,0,0,.25));mask-composite:subtract",
+    "expected_mask": true,
+    "expected_blends": [
+      10,
+      1
+    ]
+  },
+  {
+    "name": "partial composite intersect",
+    "css": "mask-image:linear-gradient(rgba(0,0,0,.5),rgba(0,0,0,.5)),linear-gradient(rgba(0,0,0,.25),rgba(0,0,0,.25));mask-composite:intersect",
+    "expected_mask": true,
+    "expected_blends": [
+      1
+    ]
+  },
+  {
+    "name": "partial composite exclude",
+    "css": "mask-image:linear-gradient(rgba(0,0,0,.5),rgba(0,0,0,.5)),linear-gradient(rgba(0,0,0,.25),rgba(0,0,0,.25));mask-composite:exclude",
+    "expected_mask": true,
+    "expected_blends": [
+      11
+    ]
+  }
+]

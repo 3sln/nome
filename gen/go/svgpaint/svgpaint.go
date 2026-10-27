@@ -1090,3 +1090,52 @@ func SgPaint(asset *port.Cells, width int32, height int32, tape *port.Cells) int
 	var pd *port.Cells = port.NewCells()
 	return SgPaintText(faces, fontdata, uni, wc, pd, asset, width, height, tape)
 }
+
+func SgCssMask(nodes *port.Cells, attrs *port.Cells, text *port.Cells, reference []byte, el int32, w int32, h int32, mode int32, out *port.Cells) int32 {
+	var styles *port.Cells = port.NewCells()
+	var values *port.Cells = port.NewCells()
+	var computed *port.Cells = port.NewCells()
+	var content *port.Cells = port.NewCells()
+	var path *port.Cells = port.NewCells()
+	var i int32 = 0
+	svgstyle.SsBuild(nodes, attrs, text, 0, styles, values)
+	svgstyle.SsSourceCompute(nodes, styles, values, el, computed)
+	port.CellsSet(computed, 27, 0)
+	port.CellsSet(computed, 50, port.CellsLen(styles)+1)
+	port.CellsSet(computed, 52, mode)
+	port.CellsPush(styles, port.CellsLen(values))
+	port.CellsPush(styles, port.BlobLen(reference))
+	for i < port.BlobLen(reference) {
+		port.CellsPush(values, port.BlobU8(reference, i))
+		i += 1
+	}
+	svgshape.SgRect(path, 0, 0, w*16, h*16, 0, 0, 64)
+	displaylist.DlPutCurve(content, 0, 0, -1, path)
+	return sgEffects([][]byte{}, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0, nodes, attrs, text, styles, values, el, computed, w*16, h*16, 64, 0, content, out)
+}
+
+func SgPaintCssImage(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells, pd *port.Cells, asset *port.Cells, w int32, h int32, out *port.Cells) int32 {
+	var nodes *port.Cells = port.NewCells()
+	var attrs *port.Cells = port.NewCells()
+	var text *port.Cells = port.NewCells()
+	var styles *port.Cells = port.NewCells()
+	var values *port.Cells = port.NewCells()
+	var viewbox *port.Cells = port.NewCells()
+	var child *port.Cells = port.NewCells()
+	var matrix *port.Cells = port.NewCells()
+	var root int32 = svgasset.SaUnpack(asset, nodes, attrs, text, styles, values)
+	if root < 0 {
+		return 0
+	}
+	if ((port.CellsAt(asset, 2) > 0) && (port.CellsAt(asset, 3) > 0)) && (svgparse.SvViewbox(nodes, attrs, text, root, viewbox) == 0) {
+		if SgPaintText(faces, fontdata, uni, wc, pd, asset, port.CellsAt(asset, 2), port.CellsAt(asset, 3), child) == 0 {
+			return 0
+		}
+		svgparse.SvMatrix(matrix, vectorpath.VpDiv(int64(w)*int64(65536), int64(port.CellsAt(asset, 2))), 0, 0, vectorpath.VpDiv(int64(h)*int64(65536), int64(port.CellsAt(asset, 3))), 0, 0)
+		displaylist.DlPutTransform(out, matrix)
+		svgasset.SaCopy(child, 0, port.CellsLen(child), out)
+		displaylist.DlPutUntransform(out)
+		return 1
+	}
+	return SgPaintText(faces, fontdata, uni, wc, pd, asset, w, h, out)
+}

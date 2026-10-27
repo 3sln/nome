@@ -1,0 +1,58 @@
+[
+  {
+    "name": "truncate-physical-page-to-viewport",
+    "path": "kin/pageeffect.kin",
+    "source_sha256": "56b185912ca7dc792da60aa3838344c460144537a6b5f3f0b5e3363dcaac95d9",
+    "compiled_assertion_red": true,
+    "exit": 1,
+    "log": "mutant-truncate-physical-page-to-viewport.txt.gz"
+  },
+  {
+    "name": "drop-context-mask",
+    "path": "kin/maskeffect.kin",
+    "source_sha256": "25a18ac11518119a853c9fa03bea7680797bd40f38597eb2b3cee502f6c944ae",
+    "compiled_assertion_red": true,
+    "exit": 1,
+    "log": "mutant-drop-context-mask.txt.gz"
+  },
+  {
+    "name": "discard-intrinsic-less-gradient",
+    "path": "kin/paintfill.kin",
+    "source_sha256": "27c78d5b030f0daa11962126806536394d17f4f4a0241a9596af414ce8bfa641",
+    "compiled_assertion_red": true,
+    "exit": 1,
+    "log": "mutant-discard-intrinsic-less-gradient.txt.gz"
+  },
+  {
+    "name": "interpret-luminance-as-alpha",
+    "path": "kin/htmlmask.kin",
+    "source_sha256": "c6ea32d30b23a4c5f27ff58cde27f6689d01f09a864744955d0eac54ad375803",
+    "compiled_assertion_red": true,
+    "exit": 1,
+    "log": "mutant-interpret-luminance-as-alpha.txt.gz"
+  },
+  {
+    "name": "compose-exclude-as-add",
+    "path": "kin/htmlmask.kin",
+    "source_sha256": "c6ea32d30b23a4c5f27ff58cde27f6689d01f09a864744955d0eac54ad375803",
+    "compiled_assertion_red": true,
+    "exit": 1,
+    "log": "mutant-compose-exclude-as-add.txt.gz"
+  },
+  {
+    "name": "confuse-origin-and-clip-boxes",
+    "path": "kin/maskvalue.kin",
+    "source_sha256": "41b4067ab3f62faef56358485f7023ba42f5d5eeec6e4a337754fb91120ab14b",
+    "compiled_assertion_red": true,
+    "exit": 1,
+    "log": "mutant-confuse-origin-and-clip-boxes.txt.gz"
+  },
+  {
+    "name": "lose-css-svg-image-viewport",
+    "path": "kin/svgimage.kin",
+    "source_sha256": "ea01077f2b184c0675ae8203d94b66685f4370bcb1026870f23db37048449b2c",
+    "compiled_assertion_red": true,
+    "exit": 1,
+    "log": "mutant-lose-css-svg-image-viewport.txt.gz"
+  }
+]

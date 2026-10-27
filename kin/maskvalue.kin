@@ -1,0 +1,73 @@
+;; D1182: temporary aliases share the existing background value arithmetic.
+(ns nome.maskvalue
+ (:require [nome.lang :refer [I32 Blob Bytes Cells new-cells bytes-push]]
+           [nome.port :refer [cells-at cells-set cells-len cells-push cells-drop blob-u8 blob-len]]
+           [nome.usedtext :refer [ut-at ut-node-count ut-any-mask us-mask-image us-mask-size us-mask-position us-mask-repeat us-mask-origin us-mask-clip us-background-image us-background-size us-background-position us-background-repeat us-background-origin us-background-clip]]
+           [nome.svgasset :refer [sa-copy]]
+           [nome.kwtable :refer [kw-fold]]
+           [nome.valuelist :refer [vl-item]]
+           [nome.mask :refer [ma-origin-used ma-clip-used]]
+           [nome.borderimage :refer [be-prefix]]
+           [kin.lang :refer [defn defdata return let set while if do + - * quot < > <= >= == != and or]]))
+(defdata mv-default :emitter kin.lang/flat-array :data [98 111 114 100 101 114 45 98 111 120] :accessors {^I32 mv-byte [^I32 ignored ^I32 at]})
+(defn ^:pub ^I32 mv-start [^Cells data]
+ (let [^I32 n (cells-len data)]
+  (if (>= n 3)
+   (if (and (== (cells-at data (- n 1)) -1182001) (== (cells-at data (- n 3)) -1182001))
+    (return (cells-at data (- n 2)))))) (return -1))
+(defn ^:pub ^I32 mv-lattice [^Cells data]
+ (let [^I32 n (be-prefix data)]
+  (if (>= n 3)
+   (if (and (== (cells-at data (- n 1)) -1182002) (== (cells-at data (- n 3)) -1182002))
+    (return (cells-at data (- n 2)))))) (return -1))
+(defn ^:pub ^I32 mv-bg-slot [^I32 field]
+ (if (== field 0) (return (us-background-image)))
+ (if (== field 1) (return (us-background-size)))
+ (if (== field 2) (return (us-background-position)))
+ (if (== field 3) (return (us-background-repeat)))
+ (if (== field 4) (return (us-background-origin)))
+ (return (us-background-clip)))
+(defn ^I32 mv-mask-slot [^I32 field]
+ (if (== field 0) (return (us-mask-image)))
+ (if (== field 1) (return (us-mask-size)))
+ (if (== field 2) (return (us-mask-position)))
+ (if (== field 3) (return (us-mask-repeat)))
+ (if (== field 4) (return (us-mask-origin)))
+ (return (us-mask-clip)))
+(defn ^:pub ^I32 mv-alias [^Blob t ^Cells rows ^:mut ^Bytes bytes ^:mut ^Cells alias]
+ (sa-copy rows 0 (cells-len rows) alias)
+ (let [^:mut ^I32 i 0 ^I32 n (ut-node-count rows) ^:mut ^I32 el 0]
+  (while (< i (blob-len t)) (do (bytes-push bytes (blob-u8 t i)) (set i (+ i 1))))
+  (set i 0) (while (< i 10) (do (bytes-push bytes (mv-byte 0 i)) (set i (+ i 1))))
+  (while (< el n)
+   (let [^:mut ^I32 field 0]
+    (while (< field 6)
+     (let [^I32 src (ut-at rows el (mv-mask-slot field)) ^I32 dst (ut-at alias el (mv-bg-slot field)) ^:mut ^I32 k 0]
+      (if (>= src 0)
+       (while (< k 3) (do (cells-set alias (+ dst k) (cells-at rows (+ src k))) (set k (+ k 1))))
+       (do (cells-set alias dst 0) (cells-set alias (+ dst 1) 0) (cells-set alias (+ dst 2) el)))
+      ;; Mask origin defaults to the border box, independently of background.
+      (if (and (== field 4) (== (cells-at alias (+ dst 1)) 0))
+       (do (cells-set alias dst (blob-len t)) (cells-set alias (+ dst 1) 10)))
+      (set field (+ field 1))))
+    (set el (+ el 1))))) (return 0))
+
+(defdata mv-words :emitter kin.lang/flat-array :data [97 108 112 104 97 108 117 109 105 110 97 110 99 101 109 97 116 99 104 45 115 111 117 114 99 101 97 100 100 115 117 98 116 114 97 99 116 105 110 116 101 114 115 101 99 116 101 120 99 108 117 100 101 99 111 110 116 101 110 116 45 98 111 120 112 97 100 100 105 110 103 45 98 111 120 98 111 114 100 101 114 45 98 111 120 109 97 114 103 105 110 45 98 111 120 102 105 108 108 45 98 111 120 115 116 114 111 107 101 45 98 111 120 118 105 101 119 45 98 111 120 110 111 45 99 108 105 112] :accessors {^I32 mv-char [^I32 ignored ^I32 at]})
+(defdata mv-rows :emitter kin.lang/flat-array :data [0 5 5 9 14 12 26 3 29 8 37 9 46 7 53 11 64 11 75 10 85 10 95 8 103 10 113 8 121 7] :accessors {^I32 mv-row [^I32 ignored ^I32 at]})
+(defn ^:pub ^I32 mv-key [^Blob t ^Cells rows ^I32 el ^I32 slot ^I32 layer]
+ (let [^I32 at (ut-at rows el slot) ^Cells item (new-cells) ^:mut ^I32 word 0]
+  (if (< at 0) (return -1))
+  (vl-item t (cells-at rows at) (+ (cells-at rows at) (cells-at rows (+ at 1))) layer item)
+  (let [^I32 from (cells-at item 0) ^I32 n (- (cells-at item 1) from)]
+   (while (< word 15)
+    (do (if (== n (mv-row 0 (+ (* word 2) 1)))
+      (let [^:mut ^I32 k 0]
+       (while (and (< k n) (== (kw-fold (blob-u8 t (+ from k))) (mv-char 0 (+ (mv-row 0 (* word 2)) k))))
+        (set k (+ k 1)))
+       (if (== k n) (return word))))
+     (set word (+ word 1)))))) (return -1))
+(defn ^:pub ^I32 mv-box [^Blob t ^Cells rows ^I32 el ^I32 slot ^I32 layer ^I32 origin]
+ (let [^:mut ^I32 value (- (mv-key t rows el slot layer) 7)]
+  (if (or (< value 0) (> value 7)) (set value 2))
+  (if (== origin 1) (return (ma-origin-used value 1)))
+  (return (ma-clip-used value 1))))

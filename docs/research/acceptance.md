@@ -766,3 +766,17 @@ shape/reference-box probes compare independently derived page bounds to printed
 Chrome pixels. Earlier contracts, reference records and thresholds are preserved.
 Implementation and validation evidence is recorded in `css-html-clips.md` and
 `data/d1181/`.
+
+
+## D1182: HTML masks
+
+`masked-production-cards` adds gradient, SVG and raster mask sources, CSS
+luminance and layered additive masks. Its Chrome156 reference retains all 66
+earlier contracts and reference rows. Forty-seven supplementary scenes record
+940 independent color samples plus three large-page/transformed no-clip
+probes, ink bounds, computed values and print-media
+screen/print differences through the acceptance CDP harness. The native PDF
+proof uses the spec expectations for browser-difference cases and checks
+fractional-alpha arithmetic independently. Source hashes, cold-process Chrome
+composite trials and failed primary-asset receipts are in `data/d1182/`; the
+algorithms and limitations are in `css-html-masks.md`.

@@ -9,7 +9,7 @@
             [nome.tags :refer [tag-html tag-body]]
             [nome.display :refer [ot-inline it-flow]]
             [nome.dom :refer [node-at nf-kind nf-tag nf-parent nk-element]]
-            [nome.usedtext :refer [ut-any-clip ut-blank ut-word us-overflow-x us-overflow-y us-position us-box-decoration-break ut-box-decoration-break]]
+            [nome.usedtext :refer [ut-mask-active ut-any-mask ut-any-clip ut-blank ut-word us-overflow-x us-overflow-y us-position us-box-decoration-break ut-box-decoration-break]]
             [nome.kwtable :refer [kwt-overflow kwt-positioned]]
             [nome.round :refer [rd-fp-count rd-fp-at rd-fp-box rd-fp-page rd-fp-inline rd-fp-block rd-fp-frag]]
             [nome.fragment :refer [fr-at ff-inline-size ff-block-size ff-mode]]
@@ -72,9 +72,9 @@
     (if (== (ov-propagated nodes t rows el) 1) (return 0))
     (return (ov-flags (ov-axis t rows el (us-overflow-x)) (ov-axis t rows el (us-overflow-y))))))
 (defn ^:pub ^I32 ov-build [^Cells boxes ^Cells kids ^Cells nodes ^Blob t ^Cells rows ^Cells placed ^:mut ^Cells images]
-  (let [^I32 n (bx-count boxes) ^I32 transforms (ht-any t rows) ^I32 clips (ut-any-clip t rows) ^:mut ^I32 b 0 ^:mut ^I32 enabled 0]
+  (let [^I32 n (bx-count boxes) ^I32 transforms (ht-any t rows) ^I32 clips (ut-any-clip t rows) ^I32 masks (ut-any-mask t rows) ^:mut ^I32 b 0 ^:mut ^I32 enabled 0]
     (while (< b n)
-      (do (if (or (> (ov-box-flags boxes nodes t rows b) 0) (or (== transforms 1) (== clips 1))) (set enabled 1)) (set b (+ b 1))))
+      (do (if (or (> (ov-box-flags boxes nodes t rows b) 0) (or (or (== transforms 1) (== clips 1)) (== masks 1))) (set enabled 1)) (set b (+ b 1))))
     (if (== enabled 0) (return 0))
     (let [^I32 start (cells-len images) ^I32 np (rd-fp-count placed) ^:mut ^I32 p 0]
       (cells-push images n) (cells-push images np) (set b 0)

@@ -455,8 +455,32 @@ public static class Usedtext {
     public static int UsClipPath() {
         return 157;
     }
+    public static int UsMaskImage() {
+        return 158;
+    }
+    public static int UsMaskMode() {
+        return 159;
+    }
+    public static int UsMaskSize() {
+        return 160;
+    }
+    public static int UsMaskPosition() {
+        return 161;
+    }
+    public static int UsMaskRepeat() {
+        return 162;
+    }
+    public static int UsMaskOrigin() {
+        return 163;
+    }
+    public static int UsMaskClip() {
+        return 164;
+    }
+    public static int UsMaskComposite() {
+        return 165;
+    }
     public static int UtExtraCount() {
-        return 25;
+        return 33;
     }
     public static int UtExtraProp(int field) {
         if (field == 0) {
@@ -531,9 +555,60 @@ public static class Usedtext {
         if (field == 23) {
             return Props.PropTextJustify();
         }
-        return Props.PropClipPath();
+        if (field == 24) {
+            return Props.PropClipPath();
+        }
+        if (field == 25) {
+            return Props.PropMaskImage();
+        }
+        if (field == 26) {
+            return Props.PropMaskMode();
+        }
+        if (field == 27) {
+            return Props.PropMaskSize();
+        }
+        if (field == 28) {
+            return Props.PropMaskPosition();
+        }
+        if (field == 29) {
+            return Props.PropMaskRepeat();
+        }
+        if (field == 30) {
+            return Props.PropMaskOrigin();
+        }
+        if (field == 31) {
+            return Props.PropMaskClip();
+        }
+        return Props.PropMaskComposite();
     }
     public static int UtExtraField(int prop) {
+        if ((prop >= Props.PropMaskClip()) && (prop <= Props.PropMaskSize())) {
+            if (prop == Props.PropMaskImage()) {
+                return 25;
+            }
+            if (prop == Props.PropMaskMode()) {
+                return 26;
+            }
+            if (prop == Props.PropMaskSize()) {
+                return 27;
+            }
+            if (prop == Props.PropMaskPosition()) {
+                return 28;
+            }
+            if (prop == Props.PropMaskRepeat()) {
+                return 29;
+            }
+            if (prop == Props.PropMaskOrigin()) {
+                return 30;
+            }
+            if (prop == Props.PropMaskClip()) {
+                return 31;
+            }
+            if (prop == Props.PropMaskComposite()) {
+                return 32;
+            }
+            return -1;
+        }
         if (prop == Props.PropClipPath()) {
             return 24;
         }
@@ -1847,6 +1922,48 @@ public static class Usedtext {
         while (at < (n - 3)) {
             if (nome.Port.CellsAt(rows, at + 1) == UsClipPath()) {
                 if (UtClipActive(t, rows, nome.Port.CellsAt(rows, at)) == 1) {
+                    return 1;
+                }
+            }
+            at += 5;
+        }
+        return 0;
+    }
+    public static int UtMaskActive(byte[] t, nome.Port.Cells rows, int el) {
+        int from = UtFrom(t, rows, el, UsMaskImage());
+        int to = UtTo(t, rows, el, UsMaskImage());
+        nome.Port.Cells item = nome.Port.NewCells();
+        int k = 0;
+        if (from >= to) {
+            return 0;
+        }
+        int n = Valuelist.VlCount(t, from, to);
+        while (k < n) {
+            Valuelist.VlItem(t, from, to, k, item);
+            int a = nome.Port.CellsAt(item, 0);
+            int b = nome.Port.CellsAt(item, 1);
+            if ((b - a) != 4) {
+                return 1;
+            }
+            if (((Kwtable.KwFold(nome.Port.BlobU8(t, a)) != 110) || (Kwtable.KwFold(nome.Port.BlobU8(t, a + 1)) != 111)) || ((Kwtable.KwFold(nome.Port.BlobU8(t, a + 2)) != 110) || (Kwtable.KwFold(nome.Port.BlobU8(t, a + 3)) != 101))) {
+                return 1;
+            }
+            k += 1;
+        }
+        return 0;
+    }
+    public static int UtAnyMask(byte[] t, nome.Port.Cells rows) {
+        int n = nome.Port.CellsLen(rows);
+        if (n < 3) {
+            return 0;
+        }
+        if (nome.Port.CellsAt(rows, n - 1) != -1156001) {
+            return 0;
+        }
+        int at = nome.Port.CellsAt(rows, n - 3);
+        while (at < (n - 3)) {
+            if (nome.Port.CellsAt(rows, at + 1) == UsMaskImage()) {
+                if (UtMaskActive(t, rows, nome.Port.CellsAt(rows, at)) == 1) {
                     return 1;
                 }
             }

@@ -27,7 +27,8 @@
 ;; and not with the operators. A law asserts that each of the three writes
 ;; NOTHING, so landing them fails a law rather than needing this paragraph read.
 (ns nome.pdfdl
-  (:require [nome.borderimage :refer [be-scale]]
+  (:require [nome.pdfblend :refer [pb-open]]
+            [nome.borderimage :refer [be-scale]]
             [nome.pdfpattern :refer [pp-paint pp-objects pp-resources]]
             [nome.pdfsvgstate :refer [ps-resources ps-open ps-close ps-group]]
             [nome.pdfgradient :refer [pg-paint pg-masks pg-resources pg-transparent]]
@@ -830,7 +831,7 @@
 
 (defn ^:pub ^I32 pd-pattern-stride [] (return 12))
 
-(defn ^I32 pd-lone-step [^I32 area ^I32 cell ^I32 off]
+(defn ^:pub ^I32 pd-lone-step [^I32 area ^I32 cell ^I32 off]
   (comment "A step for an axis that DOES NOT REPEAT (a step of nought on the")
   (comment "display list): far enough that the cells either side of the first")
   (comment "lie wholly outside the area -- the area, a cell, and however far")
@@ -1199,6 +1200,8 @@
                   (do (pd-op1 out 81) (set wrote (+ wrote 1)))
                   (set wrote (+ wrote (pd-vector tape at height out)))))))
           (if (and (>= (dl-op tape at) 25) (<= (dl-op tape at) 26)) (pd-svg-text tape at out))
+          (if (== (dl-op tape at) 43) (pb-open out (dl-arg tape at 0)))
+          (if (== (dl-op tape at) 44) (ps-close out))
           (if (== (dl-op tape at) 18) (ps-open out 0 (dl-arg tape at 0)))
           (if (== (dl-op tape at) 19) (ps-close out))
           (if (== (dl-op tape at) 21)

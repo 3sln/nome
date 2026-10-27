@@ -1,0 +1,83 @@
+#!/usr/bin/env python3
+"""D1182 independent printed mask samples, through the acceptance CDP harness."""
+from pathlib import Path
+import argparse,runpy,json,tempfile,re,hashlib,subprocess,math
+api=runpy.run_path(str(Path(__file__).with_name('acceptance')),run_name='htmlmask_chrome_api');p=argparse.ArgumentParser();p.add_argument('--output',type=Path,required=True);p.add_argument('--record-document',action='store_true');a=p.parse_args();api['disk_check']();root=api['CORPUS'];cases=json.loads((root/'maskinput/cases.json').read_text());m=json.loads((root/'manifest.json').read_text());doc=next(x for x in m['documents'] if x['id']=='masked-production-cards');result=dict(cases_sha256=hashlib.sha256((root/'maskinput/cases.json').read_bytes()).hexdigest(),observer_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),cases=[])
+def value(c,x,y):
+ name=c['name'];x+=.5;y+=.5
+ if name in ['none control','opaque gradient','alpha reads red alpha','clip border-box','clip stroke-box','clip view-box','origin border-box','origin fill-box','origin stroke-box','origin view-box']:return 1
+ if name=='linear alpha ramp':return x/80
+ if name=='radial alpha ramp':return max(0,1-math.sqrt(((x-40)/(40*math.sqrt(2)))**2+((y-20)/(20*math.sqrt(2)))**2))
+ if name=='luminance uses CSS red weights':return .2126
+ if name=='sized top left':return int(x<40 and y<20)
+ if name=='sized right bottom':return int(x>=40 and y>=20)
+ if name=='sized center':return int(20<=x<60 and 10<=y<30)
+ if name=='edge offset position':return int(50<=x<70 and 25<=y<35)
+ if name in ['clip content-box','clip fill-box','origin content-box']:return int(12<=x<68 and 12<=y<28)
+ if name in ['clip padding-box','origin padding-box']:return int(4<=x<76 and 4<=y<36)
+ if name.startswith('repeat '):
+  mode=name[7:]
+  if mode=='repeat':return int(x%30<15)
+  if mode=='repeat-x':return int(y<15 and x%30<15)
+  if mode=='repeat-y':return int(x<15)
+  if mode=='space':return int(any(a<=x<a+15 for a in [0,50]) and any(a<=y<a+15 for a in [0,25]))
+  if mode=='round':return int(x%(80/3)<80/6)
+ if name.startswith('SVG image') or name.startswith('local SVG mask'):return (int(x<40)*(.2126 if name.endswith('luminance') or name.endswith('default') else 1))
+ if name.startswith('PNG'):
+  if x>10 and x<70:return None # interpolation is independently observed, not guessed
+  return int(x<40)*(.2126 if name.endswith('luminance') else 1)
+ if name in ['size contain','size auto']:return int(x<20)
+ if name=='size cover':return int(x<40)
+ if name=='invalid margin origin falls back':return int(x<20)
+ if name=='none layer intersect' or name=='missing layer clears':return 0
+ if name.startswith('partial composite '):return {'add':.625,'subtract':.375,'intersect':.125,'exclude':.5}[name.split()[-1]]
+ if name.startswith('composite '):
+  s=x<40;d=y<20;op=name[10:];return int({'add':s or d,'subtract':s and not d,'intersect':s and d,'exclude':s!=d}[op])
+ raise AssertionError(name)
+with tempfile.TemporaryDirectory(prefix='nome-htmlmasks-chrome-') as tmp:
+ w=Path(tmp);server=api['FixtureServer'](['maskinput/values.html','maskinput/text.html','maskinput/page-geometry.html']+['maskinput/case-'+str(i).zfill(2)+'.html' for i in range(len(cases))]);chrome=api['Chrome'](w,server.origin)
+ try:
+  result['chrome']=chrome.version;script=w/'observe.mjs';script.write_text(re.sub(r'const props=\[[^;]+;',"const props=['mask-image','mask-mode','mask-size','mask-position','mask-repeat','mask-origin','mask-clip','mask-composite'];",Path('kin/scripts/acceptance-chrome.mjs').read_text()).replace("  const pdf=await call('Page.printToPDF'","  const shot=await call('Page.captureScreenshot',{format:'png',captureBeyondViewport:true});writeFileSync(output+'.png',Buffer.from(shot.data,'base64'));\n  const pdf=await call('Page.printToPDF'"))
+  api['run'](['node',script,chrome.endpoint,server.origin+'/maskinput/values.html',w/'values.pdf',w/'math.json',w/'values.json']);result['computed']=[r for r in json.loads((w/'values.json').read_text()) if r['id'].startswith('p')];assert len(result['computed'])==len(cases)
+  def bounds(points):
+   return [min(x for x,y in points),min(y for x,y in points),max(x for x,y in points)+1-min(x for x,y in points),max(y for x,y in points)+1-min(y for x,y in points)] if points else None
+  for i,c in enumerate(cases):
+   api['run'](['node',script,chrome.endpoint,server.origin+'/maskinput/case-'+str(i).zfill(2)+'.html',w/'single.pdf'])
+   api['run'](['pdftoppm','-r','96','-singlefile',w/'single.pdf',w/'single']);ppm=w/'single.ppm'
+   raw=ppm.read_bytes();h=re.match(rb'P6\s+(\d+)\s+(\d+)\s+255\s',raw);width,height=map(int,h.groups());pixels=raw[h.end():];samples=[]
+   api['run'](['magick',str(w/'single.pdf')+'.png','-depth','8',w/'screen.ppm']);screen_raw=(w/'screen.ppm').read_bytes();sh=re.match(rb'P6\s+(\d+)\s+(\d+)\s+255\s',screen_raw);sw=int(sh[1]);screen=screen_raw[sh.end():]
+   for y in [5,17,21,32]:
+    for x in [7,23,43,63,73]:
+     rgb=list(pixels[((y+20)*width+x+20)*3:((y+20)*width+x+20)*3+3]);v=value(c,x,y);sample=dict(x=x,y=y,rgb=rgb,screen_rgb=list(screen[((y+20)*sw+x+20)*3:((y+20)*sw+x+20)*3+3]))
+     if v is not None:
+      want=[255,round(255*(1-v)),round(255*(1-v))];sample['spec_rgb']=want
+      if c['name'] not in ['origin fill-box','none layer intersect']:assert max(abs(a-b) for a,b in zip(sample['screen_rgb'],want))<=4,(c['name'],'screen',sample)
+      delta=max(abs(a-b) for a,b in zip(rgb,want));sample['spec_max_channel_delta']=delta
+      if delta>(8 if c['name']=='radial alpha ramp' else 4):
+       assert c['name'] in ['origin fill-box','composite subtract','composite intersect','composite exclude','none layer intersect','missing layer clears','partial composite subtract','partial composite intersect','partial composite exclude'],(c['name'],sample)
+       sample['chrome_spec_difference']=True
+     samples.append(sample)
+   theoretical=[];screen_ink=[];printed_ink=[]
+   for yy in range(40):
+    for xx in range(80):
+     v=value(c,xx,yy)
+     if v is None:v=int(xx+.5<40)*(.2126 if c['name'].endswith('luminance') else 1)
+     if v>10/255:theoretical.append((xx,yy))
+     off=((yy+20)*sw+xx+20)*3;rgb=screen[off:off+3]
+     if rgb[0]>240 and rgb[1]<245 and rgb[2]<245:screen_ink.append((xx,yy))
+     off=((yy+20)*width+xx+20)*3;rgb=pixels[off:off+3]
+     if rgb[0]>240 and rgb[1]<245 and rgb[2]<245:printed_ink.append((xx,yy))
+   expected=bounds(theoretical);actual=bounds(screen_ink)
+   if c['name'] not in ['origin fill-box','none layer intersect']:
+    assert (expected is None and actual is None) or (expected and actual and max(abs(a-b) for a,b in zip(expected,actual))<=(2 if c['name'] in ['radial alpha ramp','linear alpha ramp'] else 1)),(c['name'],'screen bounds',expected,actual)
+   result['cases'].append(dict(name=c['name'],samples=samples,spec_ink_bounds=expected,screen_ink_bounds=actual,printed_ink_bounds=bounds(printed_ink)))
+  api['run'](['node',script,chrome.endpoint,server.origin+'/maskinput/text.html',w/'text.pdf']);result['text']=dict(words=api['pdf_words'](w/'text.pdf'),pages=api['page_count'](w/'text.pdf'),source_sha256=hashlib.sha256((root/'maskinput/text.html').read_bytes()).hexdigest())
+  api['run'](['node',script,chrome.endpoint,server.origin+'/maskinput/page-geometry.html',w/'page-geometry.pdf']);api['run'](['pdftoppm','-r','96','-singlefile',w/'page-geometry.pdf',w/'page-rgb']);raw=(w/'page-rgb.ppm').read_bytes();ph=re.match(rb'P6\s+(\d+)\s+(\d+)\s+255\s',raw);pw=int(ph[1]);pixels=raw[ph.end():];result['page_geometry']=dict(source_sha256=hashlib.sha256((root/'maskinput/page-geometry.html').read_bytes()).hexdigest(),pages=api['page_count'](w/'page-geometry.pdf'),words=api['pdf_words'](w/'page-geometry.pdf'),samples=[])
+  for x,y,color in [(1116,876,[255,0,0]),(44,80,[0,0,255]),(80,165,[0,0,255])]:
+   rgb=list(pixels[(y*pw+x)*3:(y*pw+x)*3+3]);assert rgb==color,('page geometry',x,y,rgb,color);result['page_geometry']['samples'].append(dict(x=x,y=y,rgb=rgb))
+  chrome.render(doc,w/'document.pdf');reference=dict(pages=api['page_count'](w/'document.pdf'),words=api['pdf_words'](w/'document.pdf'),rasters=api['raster'](w/'document.pdf',w/'raster',m['raster']),regions=api['regions'](w/'document.pdf',w/'raster',doc));result['document']=dict(id=doc['id'],source_sha256=hashlib.sha256((root/(doc['id']+'.html')).read_bytes()).hexdigest(),pages=reference['pages'],words=reference['words']);assert reference['pages']==1
+  if a.record_document:
+   ref=json.loads(api['REFERENCE'].read_text());previous=json.loads(subprocess.check_output(['git','show','HEAD:test/acceptance/chrome-reference.json']));assert doc['id'] not in previous['documents'];ref['documents'][doc['id']]=reference;assert all(ref['documents'][k]==v for k,v in previous['documents'].items());ref['fingerprints']=api['fingerprint']();api['REFERENCE'].write_text(json.dumps(ref,sort_keys=True,separators=(',',':'))+'\n')
+  else:assert reference==json.loads(api['REFERENCE'].read_text())['documents'][doc['id']]
+ finally:chrome.close();server.close();a.output.write_text(json.dumps(result,indent=2)+'\n')
+print('HTML masks Chrome observations PASS',len(cases))

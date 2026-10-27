@@ -136,7 +136,7 @@ public static class Emitloop {
         int nb = Paint.PaCount(order);
         int g = 0;
         while (g < nb) {
-            if ((Dlbuild.BgOpacity(colours, g) < 255) || (Usedtext.UtClipActive(t, rows, Boxtree.BxAt(boxes, g, Boxtree.BfEl())) == 1)) {
+            if ((Dlbuild.BgOpacity(colours, g) < 255) || ((Usedtext.UtClipActive(t, rows, Boxtree.BxAt(boxes, g, Boxtree.BfEl())) == 1) || (Usedtext.UtMaskActive(t, rows, Boxtree.BxAt(boxes, g, Boxtree.BfEl())) == 1))) {
                 nome.Port.Cells marked = nome.Port.NewCells();
                 Paint.PaGroupMarks(order, steps, g, marked);
                 nome.Port.CellsDrop(steps, 0);
@@ -187,6 +187,7 @@ public static class Emitloop {
         Dlbuild.DbResolvedEdges(frags, colours);
         Overflowpaint.OvBuild(boxes, kids, nodes, t, rows, placed, images);
         Transformpaint.HpBuild(boxes, nodes, t, rows, sizes, placed, frags, root, vw, vh, images);
+        Htmlmask.HmBuild(boxes, nodes, attrs, text, t, rows, lens, placed, frags, radii, lattice, vw, vh, images);
         Htmlclip.HcBuild(boxes, nodes, attrs, text, t, rows, sizes, lens, placed, frags, radii, root, vw, vh, images);
         return nome.Port.CellsLen(steps);
     }
@@ -424,7 +425,7 @@ public static class Emitloop {
             if (Shadowvalue.SvStart(radii) < nome.Port.CellsLen(radii)) {
                 Shadowraster.SrExpand(tape, faces, imgbytes, imgrows);
             }
-            if (Clipeffect.HcStart(images) >= 0) {
+            if ((Clipeffect.HcStart(images) >= 0) || (Maskeffect.HmStart(images) >= 0)) {
                 int lowered = Svgimage.SiPageEffects(tape, faces, EpPageGeo(geo, prog, pg, Pagectx.PcxGeoBoxWidth()), EpFlip(geo, prog, pg), svgprepared, bgbase, imgbytes, imgrows);
                 if (lowered < 0) {
                     throw new System.ArgumentException("HTML mask lowering failed");

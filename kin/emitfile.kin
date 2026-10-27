@@ -14,7 +14,7 @@
             [nome.boxtree :refer [bx-count bx-at bf-el]]
             [nome.generated :refer [gn-picture-list]]
             [nome.paintfill :refer [pf-bg-pictures pf-has-vector pf-cimg-vector]]
-            [nome.props :refer [prop-background-image prop-border-image-source]]
+            [nome.props :refer [prop-mask-image prop-background-image prop-border-image-source]]
             [nome.usedtext :refer [ut-at ut-integer ut-from ut-to us-bookmark-level us-bookmark-state us-bookmark-label]]
             [nome.kwtable :refer [kw-index kwt-image-kind kwt-bookmark-state]]
             [nome.docurl :refer [href-of]]
@@ -51,9 +51,11 @@
     (set i 0)
     (while (< i nb)
       (do (cells-push keys (cells-at bg (* i 2)))
+          (if (< (cells-at bg (+ (* i 2) 1)) -1)
+            (do (cells-push keys (prop-mask-image)) (cells-push keys (- -2 (cells-at bg (+ (* i 2) 1)))))
           (if (< (cells-at bg (+ (* i 2) 1)) 0)
             (do (cells-push keys (prop-border-image-source)) (cells-push keys 0))
-            (do (cells-push keys (prop-background-image)) (cells-push keys (cells-at bg (+ (* i 2) 1)))))
+            (do (cells-push keys (prop-background-image)) (cells-push keys (cells-at bg (+ (* i 2) 1))))))
           (set i (+ i 1))))
     (return n)))
 
@@ -320,7 +322,9 @@
   (return (cells-len out)))
 
 (defn ^:pub ^I32 ef-svg-request [^Cells imgs ^Cells cimg]
-  (if (== (pf-has-vector imgs) 1) (return 1)) (return (pf-cimg-vector cimg)))
+  (if (== (pf-has-vector imgs) 1) (return 1)) (if (== (pf-cimg-vector cimg) 1) (return 1))
+  (let [^:mut ^I32 i 0] (while (< (+ i 5) (cells-len cimg))
+    (do (if (== (cells-at cimg (+ i 1)) (prop-mask-image)) (return 1)) (set i (+ i 6))))) (return 0))
 (defn ^:pub ^I32 ef-svg-project [^Cells steps ^Cells colours ^Cells borders ^Cells radii
                                  ^Cells paintimages ^Cells lattice ^Cells paintindex ^Cells placed ^Cells windows ^Cells frags
                                  ^Cells texts ^Cells runs ^I32 mode ^Cells geo ^I32 pages ^Blobs pictures ^I32 bgbase ^Cells tags ^Blobs faces ^Blob fdesc ^Cells fspan ^:mut ^Cells uni ^:mut ^Cells prepared]

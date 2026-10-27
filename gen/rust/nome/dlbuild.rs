@@ -12,6 +12,7 @@ use crate::nome::fragment::*;
 use crate::nome::geom::*;
 use crate::nome::imagemeta::*;
 use crate::nome::lu::*;
+use crate::nome::maskeffect::*;
 use crate::nome::objectfit::*;
 use crate::nome::overflowpaint::*;
 use crate::nome::paint::*;
@@ -2649,18 +2650,19 @@ pub(crate) fn db_page_draw(order: &mut crate::port::Cells, placed: &mut crate::p
                 // does not neither is written.
                 if phase == pa_group_begin() {
                     crate::port::cells_push(group_starts, crate::port::cells_len(tape));
-                    if (bg_opacity(colours, r#box) < 255) || (hc_start(images) < 0) {
+                    if (bg_opacity(colours, r#box) < 255) || ((hc_start(images) < 0) && (hm_start(images) < 0)) {
                         dl_put_group(tape, bg_opacity(colours, r#box));
                     }
                     wrote += 1;
                 }
                 if phase == pa_group_end() {
-                    if (bg_opacity(colours, r#box) < 255) || (hc_start(images) < 0) {
+                    if (bg_opacity(colours, r#box) < 255) || ((hc_start(images) < 0) && (hm_start(images) < 0)) {
                         dl_put_ungroup(tape);
                     }
                     if crate::port::cells_len(group_starts) > 0 {
                         let first: i32 = crate::port::cells_at(group_starts, crate::port::cells_len(group_starts) - 1);
                         crate::port::cells_drop(group_starts, crate::port::cells_len(group_starts) - 1);
+                        hm_wrap(images, placed, r#box, p, first, tape);
                         hc_wrap(images, placed, r#box, p, first, tape);
                     }
                     wrote += 1;

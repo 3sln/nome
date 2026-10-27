@@ -495,7 +495,7 @@ public final class Paintfill {
         nome.Port.cellsPush(bgn, m);
         return 1;
     }
-    public static int pfLayerTables(nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells cimg, nome.Port.Cells bgx, nome.Port.Cells bgl, nome.Port.Cells bgn) {
+    public static int pfLayerTablesBase(nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells cimg, nome.Port.Cells bgx, nome.Port.Cells bgl, nome.Port.Cells bgn) {
         // `bgx` and `bgl` (above), and `bgn`: a cell a `bgl` layer, which
         // of the value's pictures it is, so the host can name its bytes.
         // A layer is a top-level item of the comma list -- a comma inside
@@ -617,6 +617,73 @@ public final class Paintfill {
         }
         return nome.Port.cellsLen(bgn);
     }
+    public static int pfLayerTables(nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells cimg, nome.Port.Cells bgx, nome.Port.Cells bgl, nome.Port.Cells bgn) {
+        pfLayerTablesBase(nodes, t, rows, cimg, bgx, bgl, bgn);
+        if (Usedtext.utAnyMask(t, rows) == 0) {
+            return nome.Port.cellsLen(bgn);
+        }
+        int start = nome.Port.cellsLen(bgx);
+        int n = Dom.nodeCount(nodes);
+        nome.Port.Cells meta = nome.Port.newCells();
+        int el = 0;
+        Imagemeta.imOpen(bgl, Imagemeta.imBgMagic(), meta);
+        nome.Port.cellsPush(bgx, n);
+        while (el < n) {
+            int k = 0;
+            int m = 0;
+            int count = 0;
+            nome.Port.Cells item = nome.Port.newCells();
+            int from = Usedtext.utFrom(t, rows, el, Usedtext.usMaskImage());
+            int to = Usedtext.utTo(t, rows, el, Usedtext.usMaskImage());
+            nome.Port.cellsPush(bgx, nome.Port.cellsLen(bgl) / 3);
+            if (Usedtext.utMaskActive(t, rows, el) == 1) {
+                count = Valuelist.vlCount(t, from, to);
+                while (k < count) {
+                    int r = 0;
+                    int found = -1;
+                    int nw = -1;
+                    int nh = -1;
+                    int picture = -1;
+                    Valuelist.vlItem(t, from, to, k, item);
+                    if (pfNamesPicture(t, nome.Port.cellsAt(item, 0), nome.Port.cellsAt(item, 1)) == 1) {
+                        while (r < pfCimgCount(cimg)) {
+                            int at = r * 6;
+                            if (((nome.Port.cellsAt(cimg, at) == el) && (nome.Port.cellsAt(cimg, at + 1) == Props.propMaskImage())) && ((nome.Port.cellsAt(cimg, at + 2) == m) && (nome.Port.cellsAt(cimg, at + 3) == 0))) {
+                                found = r;
+                            }
+                            r += 1;
+                        }
+                        if (found >= 0) {
+                            nw = nome.Port.cellsAt(cimg, (found * 6) + 4);
+                            nh = nome.Port.cellsAt(cimg, (found * 6) + 5);
+                            if (nw >= 0) {
+                                picture = m;
+                            }
+                        }
+                        m += 1;
+                    }
+                    int layer = nome.Port.cellsLen(bgl) / 3;
+                    int intrinsic = Imagemeta.imFind(cimg, Imagemeta.imCssMagic(), found);
+                    nome.Port.cellsPush(bgl, k);
+                    nome.Port.cellsPush(bgl, nw);
+                    nome.Port.cellsPush(bgl, nh);
+                    nome.Port.cellsPush(bgn, picture);
+                    if ((found >= 0) && (intrinsic >= 0)) {
+                        nome.Port.cellsPush(meta, layer);
+                        Imagemeta.imCopy(cimg, intrinsic, 4, meta);
+                    }
+                    k += 1;
+                }
+            }
+            nome.Port.cellsPush(bgx, count);
+            el += 1;
+        }
+        Imagemeta.imClose(bgl, Imagemeta.imBgMagic(), meta);
+        nome.Port.cellsPush(bgx, -1182001);
+        nome.Port.cellsPush(bgx, start);
+        nome.Port.cellsPush(bgx, -1182001);
+        return nome.Port.cellsLen(bgn);
+    }
     public static int pfBgPictures(nome.Port.Cells boxes, nome.Port.Cells bgx, nome.Port.Cells bgn, nome.Port.Cells out) {
         // Which pictures the PDF embeds for the backgrounds, in the order
         // `pf-lattices` numbers their layers: every box's element's layers,
@@ -639,6 +706,26 @@ public final class Paintfill {
                 }
             }
             b += 1;
+        }
+        int maskStart = Maskvalue.mvStart(bgx);
+        int box = 0;
+        if (maskStart >= 0) {
+            while (box < Boxtree.bxCount(boxes)) {
+                int el = Boxtree.bxAt(boxes, box, Boxtree.bfEl());
+                int at = maskStart + 1 + (el * 2);
+                int j = 0;
+                if (el >= 0) {
+                    while (j < nome.Port.cellsAt(bgx, at + 1)) {
+                        int picture = nome.Port.cellsAt(bgn, nome.Port.cellsAt(bgx, at) + j);
+                        if (picture >= 0) {
+                            nome.Port.cellsPush(out, el);
+                            nome.Port.cellsPush(out, -2 - picture);
+                        }
+                        j += 1;
+                    }
+                }
+                box += 1;
+            }
         }
         return nome.Port.cellsLen(out) / 2;
     }
@@ -705,7 +792,7 @@ public final class Paintfill {
                     zauto = Paint.paAsZAuto(zauto, bits);
                 }
             }
-            if (((transforms == 1) && (Htmltransform.htActive(boxes, nodes, t, rows, b) == 1)) || (Usedtext.utClipActive(t, rows, el) == 1)) {
+            if (((transforms == 1) && (Htmltransform.htActive(boxes, nodes, t, rows, b) == 1)) || ((Usedtext.utClipActive(t, rows, el) == 1) || (Usedtext.utMaskActive(t, rows, el) == 1))) {
                 if (Usedtext.utWord(t, rows, el, Usedtext.usPosition(), Kwtable.kwtPositioned()) < 0) {
                     z = 0;
                     zauto = 1;
@@ -812,7 +899,7 @@ public final class Paintfill {
         }
         return n;
     }
-    public static int pfLattices(nome.Port.Cells boxes, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells bgx, nome.Port.Cells bgl, nome.Port.Cells item, nome.Port.Cells words, nome.Port.Cells group, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, nome.Port.Cells szout, nome.Port.Cells pos, nome.Port.Cells under, int root, int vw, int vh, nome.Port.Cells out) {
+    public static int pfLatticesBase(nome.Port.Cells boxes, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells bgx, nome.Port.Cells bgl, nome.Port.Cells item, nome.Port.Cells words, nome.Port.Cells group, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, nome.Port.Cells szout, nome.Port.Cells pos, nome.Port.Cells under, int root, int vw, int vh, nome.Port.Cells out) {
         // `nome.dlbuild`'s background-image arena, `bi-stride` cells a
         // row: the SPECIFIED values each layer's item says (D925) -- the
         // natural size, two sizing kinds and values, two repetitions, two
@@ -872,8 +959,12 @@ public final class Paintfill {
                             link += 1;
                         }
                     }
-                    nome.Port.cellsPush(under, next);
-                    next += 1;
+                    if (nome.Port.cellsAt(bgl, at + 1) < 0) {
+                        nome.Port.cellsPush(under, -1);
+                    } else {
+                        nome.Port.cellsPush(under, next);
+                        next += 1;
+                    }
                     nome.Port.cellsPush(under, nw);
                     nome.Port.cellsPush(under, nh);
                     nome.Port.cellsPush(under, rw);
@@ -940,5 +1031,55 @@ public final class Paintfill {
             nome.Port.cellsPush(out, Borderimage.beMagic());
         }
         return n;
+    }
+    public static int pfLattices(nome.Port.Cells boxes, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells bgx, nome.Port.Cells bgl, nome.Port.Cells item, nome.Port.Cells words, nome.Port.Cells group, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, nome.Port.Cells szout, nome.Port.Cells pos, nome.Port.Cells under, int root, int vw, int vh, nome.Port.Cells out) {
+        pfLatticesBase(boxes, t, rows, sizes, bgx, bgl, item, words, group, toks, prog, ops, stack, ctx, szout, pos, under, root, vw, vh, out);
+        int source = Maskvalue.mvStart(bgx);
+        if (source < 0) {
+            return Boxtree.bxCount(boxes);
+        }
+        nome.Port.Cells mx = nome.Port.newCells();
+        nome.Port.Cells mr = nome.Port.newCells();
+        nome.Port.Cells ml = nome.Port.newCells();
+        nome.Port.Bytes mt = nome.Port.newBytes();
+        nome.Port.Cells tail = nome.Port.newCells();
+        int border = Borderimage.bePrefix(out);
+        int oldLength = nome.Port.cellsLen(out);
+        int b = 0;
+        int normal = 0;
+        int el = 0;
+        while (el < nome.Port.cellsAt(bgx, source)) {
+            nome.Port.cellsPush(mx, nome.Port.cellsAt(bgx, source + 1 + (el * 2)));
+            nome.Port.cellsPush(mx, nome.Port.cellsAt(bgx, source + 2 + (el * 2)));
+            el += 1;
+        }
+        while (b < Boxtree.bxCount(boxes)) {
+            normal += pfLayerCount(bgx, Boxtree.bxAt(boxes, b, Boxtree.bfEl()));
+            b += 1;
+        }
+        Maskvalue.mvAlias(t, rows, mt, mr);
+        pfLatticesBase(boxes, nome.Port.bytesBlob(mt), mr, sizes, mx, bgl, item, words, group, toks, prog, ops, stack, ctx, szout, pos, under, root, vw, vh, ml);
+        b = 0;
+        while (b < nome.Port.cellsLen(ml)) {
+            if (nome.Port.cellsAt(ml, b) >= 0) {
+                nome.Port.cellsSet(ml, b, normal + nome.Port.cellsAt(ml, b));
+            }
+            b += Dlbuild.biStride();
+        }
+        Imagemeta.imCopy(out, border, oldLength - border, tail);
+        nome.Port.cellsDrop(out, border);
+        nome.Port.cellsPush(out, nome.Port.cellsLen(ml));
+        Imagemeta.imCopy(ml, 0, nome.Port.cellsLen(ml), out);
+        nome.Port.cellsPush(out, -1182002);
+        nome.Port.cellsPush(out, border);
+        nome.Port.cellsPush(out, -1182002);
+        if (nome.Port.cellsLen(tail) > 0) {
+            int newBorder = nome.Port.cellsLen(out);
+            Imagemeta.imCopy(tail, 0, nome.Port.cellsLen(tail) - 3, out);
+            nome.Port.cellsPush(out, newBorder);
+            nome.Port.cellsPush(out, nome.Port.cellsAt(tail, nome.Port.cellsLen(tail) - 2));
+            nome.Port.cellsPush(out, Borderimage.beMagic());
+        }
+        return Boxtree.bxCount(boxes);
     }
 }

@@ -1,0 +1,29 @@
+{
+  "baseline_commit": "29e45753d3ca7d2c4bfe0918d7502a8ddb60b9c4",
+  "engine_before": 2818,
+  "engine_after": 2950,
+  "engine_added": 132,
+  "unit_before": 1326,
+  "unit_after": 1336,
+  "chrome_scenes": 47,
+  "chrome_samples": 940,
+  "acceptance_documents": 67,
+  "preserved_prior_documents": 66,
+  "intended_prior_pdf_changes": [],
+  "hosts_changed": [],
+  "frozen_driver_sha256": {
+    "go": "4b3a215977288c26c776d42d5e398c7566f886251b80525325a71059c8933eb6",
+    "rust": "08b90a669df57facfb4779710e7bdfc32f73ac245e7f1ea770344905a4e4c8ae",
+    "java": "20fc4ff4ec7448fc6f21b895be55d55db74dce8100089aa2fc657d0046acbd37",
+    "csharp": "33e6fb140a34be889d1f6953b763ed4212a1cf3130b5574614bcca39f1f4571f"
+  },
+  "current_driver_sha256": {
+    "go": "197bb45899fa97c0a4d27c410a4f5ee8165e217d7f654f849e6f52f14d7ceda0",
+    "rust": "bd8f532f4b3ba53d640e67f3e0112266c507b0bae7b443f4c0480b1f9eb68ef4",
+    "java": "54a3a897ccd2ddffceb4b07703e402611c6f443ca0c918574aab82b19405c19b",
+    "csharp": "9a3c8289dbce89f27e34de6c3a0bb2002e0a0cafbc15f3e4336d13afed5ab3d6"
+  },
+  "frozen_new_passes": 2,
+  "frozen_new_failures": 130,
+  "green_gate_commands": 79
+}

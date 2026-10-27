@@ -11885,6 +11885,31 @@ func main() {
       }
     }
 
+    // D1182: Masking1 7.1-7.10. Chrome pixels independently cover source,
+    // interpretation, placement/repetition, box mappings and Porter-Duff layers.
+    {
+      var cases []struct{Name,CSS string;ExpectedMask bool `json:"expected_mask"`;ExpectedTile []int32 `json:"expected_tile"`;ExpectedBlends []int32 `json:"expected_blends"`;ExpectedModes []int32 `json:"expected_modes"`}
+      b,e:=os.ReadFile(filepath.Join(os.Args[1],"../acceptance/maskinput/cases.json"));if e!=nil{panic(e)};if e=json.Unmarshal(b,&cases);e!=nil{panic(e)}
+      eng:=nomeapi.New(nomeapi.NewConfig())
+      for _,r:=range cases{
+        d:=eng.Expand(`<style>body{margin:0}#probe{position:absolute;left:20px;top:20px;width:80px;height:40px;box-sizing:border-box;background:red;`+r.CSS+`}</style><svg width="0" height="0" style="position:absolute"><defs><mask id="m" maskUnits="objectBoundingBox" maskContentUnits="objectBoundingBox"><rect width=".5" height="1" fill="red"/></mask></defs></svg><div id=probe></div>`);d.Resolve(eng);pr:=eng.Project(d,nomeapi.Medium{Inline:200*64,FirstRoom:120*64,NextRoom:120*64});t:=port.NewCells();pr.DisplayList(eng,d,0,t);found:=false
+        for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a){if displaylist.DlOp(t,a)==33{found=true}};check("HTML mask: context "+r.Name,fmt.Sprint(found),fmt.Sprint(r.ExpectedMask))
+        if len(r.ExpectedTile)>0{
+          var first []int32;var find func(int32,int32);find=func(from,end int32){for a:=from;a<end&&first==nil;a=displaylist.DlNext(t,a){op:=displaylist.DlOp(t,a);if op==33||op==20{header:=int32(3);count:=displaylist.DlArg(t,a,2);if op==33{header=4;count=displaylist.DlArg(t,a,3)};find(a+2+header,a+2+header+count);find(a+2+header+count,displaylist.DlNext(t,a))}else if op==displaylist.DlTile(){for j:=int32(5);j<11;j++{first=append(first,displaylist.DlArg(t,a,j))}}}};find(0,port.CellsLen(t));check("HTML mask: tile "+r.Name,fmt.Sprint(first),fmt.Sprint(r.ExpectedTile))
+        }
+        if len(r.ExpectedBlends)>0||len(r.ExpectedModes)>0{
+          var blends,modes []int32;var walk func(int32,int32);walk=func(from,end int32){for a:=from;a<end;a=displaylist.DlNext(t,a){op:=displaylist.DlOp(t,a);if op==33||op==20{header:=int32(3);count:=displaylist.DlArg(t,a,2);if op==33{header=4;count=displaylist.DlArg(t,a,3);modes=append(modes,displaylist.DlArg(t,a,2))};walk(a+2+header,a+2+header+count);walk(a+2+header+count,displaylist.DlNext(t,a))}else if op==displaylist.DlGroup(){if b:=displaylist.DlArg(t,a,0)/256;b>0{blends=append(blends,b)}}}};walk(0,port.CellsLen(t));if len(r.ExpectedBlends)>0{check("HTML mask: composite "+r.Name,fmt.Sprint(blends),fmt.Sprint(r.ExpectedBlends))};if len(r.ExpectedModes)>0{check("HTML mask: interpretation "+r.Name,fmt.Sprint(modes),fmt.Sprint(r.ExpectedModes))}
+        }
+        pdf:=eng.Emit(pr,d);check("HTML mask: PDF "+r.Name,fmt.Sprint(bytes.Contains(readable(pdf),[]byte("/SMask"))),fmt.Sprint(r.ExpectedMask))
+      }
+    }
+
+    // D1182: a PDF page can exceed the configured CSS viewport. Opaque
+    // mask coverage belongs to page paint space, including transformed no-clip.
+    {
+      b,e:=os.ReadFile(filepath.Join(os.Args[1],"../acceptance/maskinput/page-geometry.html"));if e!=nil{panic(e)};eng:=nomeapi.New(nomeapi.NewConfig());d:=eng.Expand(string(b));d.Resolve(eng);pr:=eng.Project(d,nomeapi.Medium{Inline:1200*64,FirstRoom:1000*64,NextRoom:1000*64});pdf:=readable(eng.Emit(pr,d));check("HTML mask: actual page media",fmt.Sprint(bytes.Contains(pdf,[]byte("/MediaBox [0 0 900 750]"))),"true");check("HTML mask: page coverage is not the configured viewport",fmt.Sprint(bytes.Contains(pdf,[]byte("/BBox [0 0 600 450]"))),"false")
+    }
+
     // D1181: Masking1 5.1 and Shapes1 3.1, independently derived in
     // htmlclipinput/cases.json; all coordinates are page-space LayoutUnits.
     {

@@ -121,10 +121,11 @@ public final class Overflowpaint {
         int n = Boxtree.bxCount(boxes);
         int transforms = Htmltransform.htAny(t, rows);
         int clips = Usedtext.utAnyClip(t, rows);
+        int masks = Usedtext.utAnyMask(t, rows);
         int b = 0;
         int enabled = 0;
         while (b < n) {
-            if ((ovBoxFlags(boxes, nodes, t, rows, b) > 0) || ((transforms == 1) || (clips == 1))) {
+            if ((ovBoxFlags(boxes, nodes, t, rows, b) > 0) || (((transforms == 1) || (clips == 1)) || (masks == 1))) {
                 enabled = 1;
             }
             b += 1;

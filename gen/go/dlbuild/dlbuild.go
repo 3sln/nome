@@ -15,6 +15,7 @@ import (
 	"nome/geom"
 	"nome/imagemeta"
 	"nome/lu"
+	"nome/maskeffect"
 	"nome/objectfit"
 	"nome/overflowpaint"
 	"nome/paint"
@@ -2763,18 +2764,19 @@ func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frag
 				// does not neither is written.
 				if phase == paint.PaGroupBegin() {
 					port.CellsPush(groupStarts, port.CellsLen(tape))
-					if (BgOpacity(colours, box) < 255) || (clipeffect.HcStart(images) < 0) {
+					if (BgOpacity(colours, box) < 255) || ((clipeffect.HcStart(images) < 0) && (maskeffect.HmStart(images) < 0)) {
 						displaylist.DlPutGroup(tape, BgOpacity(colours, box))
 					}
 					wrote += 1
 				}
 				if phase == paint.PaGroupEnd() {
-					if (BgOpacity(colours, box) < 255) || (clipeffect.HcStart(images) < 0) {
+					if (BgOpacity(colours, box) < 255) || ((clipeffect.HcStart(images) < 0) && (maskeffect.HmStart(images) < 0)) {
 						displaylist.DlPutUngroup(tape)
 					}
 					if port.CellsLen(groupStarts) > 0 {
 						var first int32 = port.CellsAt(groupStarts, port.CellsLen(groupStarts)-1)
 						port.CellsDrop(groupStarts, port.CellsLen(groupStarts)-1)
+						maskeffect.HmWrap(images, placed, box, p, first, tape)
 						clipeffect.HcWrap(images, placed, box, p, first, tape)
 					}
 					wrote += 1

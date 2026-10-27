@@ -1,0 +1,5 @@
+{
+  "reason": "Next gate runner was started before the restoration command returned; stopped only that runner and descendants. No results from this attempt count as final gates.",
+  "restored_source_hashes_verified": true,
+  "reemit_exit": 0
+}

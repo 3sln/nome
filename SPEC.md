@@ -1596,6 +1596,34 @@ transparency group. SVG references use page mask scopes 41/42 and page-space
 Forms, while masked content retains native group ownership. Geometry, precision and browser/identity evidence are in
 [HTML clipping research](docs/research/css-html-clips.md).
 
+**HTML masks (D1182).** Sparse mask-image/mode/size/position/repeat/origin/clip/
+composite lists apply to complete atomic HTML paint contexts. All-none lists
+have no effect; unavailable non-none images and none layers within an active
+list are transparent black. Every authored layer retains its list index.
+Mask normalization canvases and no-clip tiles resolve after pagination against
+the actual physical page, using the inverse current transform including margins.
+Deferred opcode45 gray fills never reach the PDF writer.
+Temporary Kin aliases share background sizing, positioning and repetition while
+preserving declaration writers and the separate mask box mappings. The longhand
+coord-box grammar excludes margin-box. Gradients, SVG images and original
+raster images use the existing image pipeline; SVG images without a viewBox
+paint at their natural viewport before CSS concrete-size scaling. Local SVG mask
+references share D1166's units, interpretation and geometry. Clipping, masking
+and group opacity retain native content and semantic ownership.
+
+Each layer becomes gray over black through a native alpha or CSS-weighted
+luminance mask. Add/intersect/exclude use Screen/Multiply/Exclusion on isolated
+gray Forms; subtract multiplies the source by the inverse destination. The last
+layer's composite is ignored. At most 256 visible cells use exact native image
+positions; larger lattices use shared SVG/PDF patterns. PNG/WebP luminance
+preserves pixel alpha within D1166's conversion budget; JPEG luminance remains
+unadmitted and failed conversion refuses output. Separable/non-separable native
+PDF blend names use the existing sixteen-mode order internally; CSS blend
+property integration is separate. PDF/A-2 permits masks; PDF/A-1 transparency
+refusal remains. No policy moves into hosts. Algorithms and independent Chrome,
+native PDF and inventory evidence are in
+[HTML mask research](docs/research/css-html-masks.md).
+
 **SVG masks (D1166).** A single local mask reference uses independent
 maskUnits/maskContentUnits, source mask-type and overriding mask-mode.
 Clipping precedes masking; element opacity follows it. SVG mask definitions
@@ -1609,7 +1637,7 @@ PDF `/S /Alpha`. Luminance converts supported paint to CSS-weighted gray
 colored DeviceRGB would use different PDF coefficients and is forbidden.
 Native eight-bit/channel-256 rounding, linearRGB paint-level approximation,
 normalized-coordinate curve bounds, JPEG luminance-content exclusion and the
-separate HTML mask-image work are specified in
+HTML mask-image consumer are specified in
 [SVG mask research](docs/research/svg-masks.md). PNG/WebP luminance children
 retain original alpha and a 262144-pixel conversion budget. PDF/A-2 permits the
 soft masks under the existing profile checks; PDF/A-1 transparency still refuses.

@@ -455,7 +455,7 @@ pub fn hc_shape(t: &[u8], from: i32, to: i32, ctx0: &mut crate::port::Cells, x: 
     }
     return rule;
 }
-pub(crate) fn hc_matrix(images: &mut crate::port::Cells, start: i32, placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, r#box: i32, p: i32, mut total: &mut crate::port::Cells) -> i32 {
+pub fn hc_matrix(images: &mut crate::port::Cells, start: i32, placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, r#box: i32, p: i32, mut total: &mut crate::port::Cells) -> i32 {
     let chain: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let local: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let product: &mut crate::port::Cells = &mut crate::port::Cells::new();

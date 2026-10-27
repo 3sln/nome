@@ -2628,18 +2628,19 @@ public final class Dlbuild {
                     // does not neither is written.
                     if (phase == Paint.paGroupBegin()) {
                         nome.Port.cellsPush(groupStarts, nome.Port.cellsLen(tape));
-                        if ((bgOpacity(colours, box) < 255) || (Clipeffect.hcStart(images) < 0)) {
+                        if ((bgOpacity(colours, box) < 255) || ((Clipeffect.hcStart(images) < 0) && (Maskeffect.hmStart(images) < 0))) {
                             Displaylist.dlPutGroup(tape, bgOpacity(colours, box));
                         }
                         wrote += 1;
                     }
                     if (phase == Paint.paGroupEnd()) {
-                        if ((bgOpacity(colours, box) < 255) || (Clipeffect.hcStart(images) < 0)) {
+                        if ((bgOpacity(colours, box) < 255) || ((Clipeffect.hcStart(images) < 0) && (Maskeffect.hmStart(images) < 0))) {
                             Displaylist.dlPutUngroup(tape);
                         }
                         if (nome.Port.cellsLen(groupStarts) > 0) {
                             int first = nome.Port.cellsAt(groupStarts, nome.Port.cellsLen(groupStarts) - 1);
                             nome.Port.cellsDrop(groupStarts, nome.Port.cellsLen(groupStarts) - 1);
+                            Maskeffect.hmWrap(images, placed, box, p, first, tape);
                             Clipeffect.hcWrap(images, placed, box, p, first, tape);
                         }
                         wrote += 1;

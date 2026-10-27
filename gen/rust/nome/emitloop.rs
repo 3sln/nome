@@ -9,6 +9,8 @@ use crate::nome::dlbuild::*;
 use crate::nome::ellipsis::*;
 use crate::nome::footpayload::*;
 use crate::nome::htmlclip::*;
+use crate::nome::htmlmask::*;
+use crate::nome::maskeffect::*;
 use crate::nome::overflowpaint::*;
 use crate::nome::pagectx::*;
 use crate::nome::paint::*;
@@ -158,7 +160,7 @@ pub fn ep_tagged_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::
     let nb: i32 = pa_count(order);
     let mut g: i32 = 0;
     while g < nb {
-        if (bg_opacity(colours, g) < 255) || (ut_clip_active(t, rows, bx_at(boxes, g, bf_el())) == 1) {
+        if (bg_opacity(colours, g) < 255) || ((ut_clip_active(t, rows, bx_at(boxes, g, bf_el())) == 1) || (ut_mask_active(t, rows, bx_at(boxes, g, bf_el())) == 1)) {
             let marked: &mut crate::port::Cells = &mut crate::port::Cells::new();
             pa_group_marks(order, steps, g, marked);
             crate::port::cells_drop(steps, 0);
@@ -209,6 +211,7 @@ pub fn ep_table_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::p
     db_resolved_edges(frags, colours);
     ov_build(boxes, kids, nodes, t, rows, placed, images);
     hp_build(boxes, nodes, t, rows, sizes, placed, frags, root, vw, vh, images);
+    hm_build(boxes, nodes, attrs, text, t, rows, lens, placed, frags, radii, lattice, vw, vh, images);
     hc_build(boxes, nodes, attrs, text, t, rows, sizes, lens, placed, frags, radii, root, vw, vh, images);
     return crate::port::cells_len(steps);
 }
@@ -446,7 +449,7 @@ pub fn ep_pages(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells
         if sv_start(radii) < crate::port::cells_len(radii) {
             sr_expand(tape, faces, imgbytes, imgrows);
         }
-        if hc_start(images) >= 0 {
+        if (hc_start(images) >= 0) || (hm_start(images) >= 0) {
             let lowered: i32 = si_page_effects(tape, faces, ep_page_geo(geo, prog, pg, pcx_geo_box_width()), ep_flip(geo, prog, pg), svgprepared, bgbase, imgbytes, imgrows);
             if lowered < 0 {
                 panic!("{}", "HTML mask lowering failed");

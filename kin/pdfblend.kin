@@ -1,0 +1,22 @@
+;; Native PDF blend names follow nome.blend's stable sixteen-mode order.
+(ns nome.pdfblend
+ (:require [nome.lang :refer [I32 Cells]]
+           [nome.port :refer [cells-push]]
+           [nome.pdfwrite :refer [pw-int]]
+           [kin.lang :refer [defn defdata return let set while if do + * < > or]]))
+(defdata pb-bytes :emitter kin.lang/flat-array :data [78 111 114 109 97 108 77 117 108 116 105 112 108 121 83 99 114 101 101 110 79 118 101 114 108 97 121 68 97 114 107 101 110 76 105 103 104 116 101 110 67 111 108 111 114 68 111 100 103 101 67 111 108 111 114 66 117 114 110 72 97 114 100 76 105 103 104 116 83 111 102 116 76 105 103 104 116 68 105 102 102 101 114 101 110 99 101 69 120 99 108 117 115 105 111 110 72 117 101 83 97 116 117 114 97 116 105 111 110 67 111 108 111 114 76 117 109 105 110 111 115 105 116 121] :accessors {^I32 pb-byte [^I32 ignored ^I32 at]})
+(defdata pb-rows :emitter kin.lang/flat-array :data [0 6 6 8 14 6 20 7 27 6 33 7 40 10 50 9 59 9 68 9 77 10 87 9 96 3 99 10 109 5 114 10] :accessors {^I32 pb-row [^I32 ignored ^I32 at]})
+(defn ^:pub ^I32 pb-name [^:mut ^Cells out ^I32 mode]
+ (if (or (< mode 0) (> mode 15)) (return 0))
+ (cells-push out 47)
+ (let [^I32 start (pb-row 0 (* mode 2)) ^I32 n (pb-row 0 (+ (* mode 2) 1)) ^:mut ^I32 k 0]
+  (while (< k n) (do (cells-push out (pb-byte 0 (+ start k))) (set k (+ k 1))))) (return 1))
+(defn ^:pub ^I32 pb-state [^:mut ^Cells out ^I32 mode]
+ (cells-push out 47) (cells-push out 66) (pw-int out mode) (return 0))
+(defn ^:pub ^I32 pb-open [^:mut ^Cells out ^I32 mode]
+ (cells-push out 113) (cells-push out 10) (pb-state out mode)
+ (cells-push out 32) (cells-push out 103) (cells-push out 115) (cells-push out 10) (return 0))
+(defn ^:pub ^I32 pb-resource [^:mut ^Cells out ^I32 mode]
+ (pb-state out mode) (cells-push out 32) (cells-push out 60) (cells-push out 60)
+ (cells-push out 32) (cells-push out 47) (cells-push out 66) (cells-push out 77) (cells-push out 32)
+ (pb-name out mode) (cells-push out 32) (cells-push out 62) (cells-push out 62) (cells-push out 32) (return 0))

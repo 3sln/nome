@@ -1,0 +1,58 @@
+#!/usr/bin/env python3
+"""D1182 four-host native PDF masks, independent CSS pixels, Chrome and profiles."""
+from pathlib import Path
+import argparse,runpy,json,tempfile,hashlib,os,subprocess,re
+api=runpy.run_path(str(Path(__file__).with_name('acceptance')),run_name='htmlmasks_proof_api');p=argparse.ArgumentParser();p.add_argument('--drivers',type=Path,required=True);p.add_argument('--before',type=Path,required=True);p.add_argument('--output',type=Path,required=True);a=p.parse_args();api['disk_check']();m=json.loads((api['CORPUS']/'manifest.json').read_text());doc=next(d for d in m['documents'] if d['id']=='masked-production-cards');ref=json.loads(api['REFERENCE'].read_text())['documents'][doc['id']];observed=json.loads((api['REPO']/'docs/research/data/d1182/chrome.json').read_text());result={}
+result['driver_sources']=runpy.run_path(str(Path(__file__).with_name('driver-sources')))['verify'](a.drivers)
+with tempfile.TemporaryDirectory(prefix='nome-htmlmasks-proof-') as tmp:
+ w=Path(tmp);hashes={};control=w/'unmasked-text.html';control.write_text((api['CORPUS']/'maskinput/text.html').read_text().replace('url(../fonts/','url(https://acceptance.invalid/fonts/').replace('mask-image:linear-gradient(to right,black 90%,transparent)','mask-image:none'))
+ for host in ['go','rust','java','csharp']:
+  api['disk_check']();pdf=w/(host+'.pdf');data=api['nome_pdf'](a.drivers,doc,pdf,host);api['run'](['qpdf','--check',pdf]);hashes[host]=hashlib.sha256(data).hexdigest();assert api['page_count'](pdf)==1 and api['pdf_words'](pdf)==ref['words'];assert b'/SMask' in data,'real soft masks required'
+ assert len(set(hashes.values()))==1;result['primary']=dict(hashes=hashes,qpdf=True)
+ for side,drivers in [('frozen',a.before),('current',a.drivers)]:
+  pdf=w/(side+'.pdf');api['nome_pdf'](drivers,doc,pdf);actual=dict(pages=api['page_count'](pdf),words=api['pdf_words'](pdf),rasters=api['raster'](pdf,w/side,m['raster']),regions=api['regions'](pdf,w/side,doc));comparison=api['compare'](actual,ref,m['raster'],0);failures,scores=api['compare_regions'](actual['regions'],ref['regions'],doc);comparison.update(region_failures=failures,regions=scores);result[side]=comparison
+  if side=='frozen':assert all(s['mae']>r['max_mae'] or s['ink_diff']>r['max_ink_diff'] for s,r in zip(scores,doc['regions'])),comparison
+  else:assert not comparison['failures'] and not failures,comparison
+ hashes={};aggregate=dict(id='maskinput/values')
+ for host in ['go','rust','java','csharp']:
+  pdf=w/('probes-'+host+'.pdf');data=api['nome_pdf'](a.drivers,aggregate,pdf,host);api['run'](['qpdf','--check',pdf]);hashes[host]=hashlib.sha256(data).hexdigest();assert api['page_count'](pdf)==len(observed['cases']),(host,'page count')
+ assert len(set(hashes.values()))==1,hashes
+ api['run'](['pdftoppm','-r','96',w/'probes-go.pdf',w/'probe']);pages=sorted(w.glob('probe-*.ppm'));samples=[]
+ for case,ppm in zip(observed['cases'],pages):
+  raw=ppm.read_bytes();h=re.match(rb'P6\s+(\d+)\s+(\d+)\s+255\s',raw);width,height=map(int,h.groups());pixels=raw[h.end():];points=[]
+  for sample in case['samples']:
+   x,y=sample['x']+20,sample['y']+20;rgb=list(pixels[(y*width+x)*3:(y*width+x)*3+3]);want=sample.get('spec_rgb',sample['screen_rgb']);delta=max(abs(a-b) for a,b in zip(rgb,want));points.append(dict(x=x,y=y,rgb=rgb,expected=want,delta=delta));assert delta<=(8 if case['name'] in ['radial alpha ramp','linear alpha ramp'] else 4),(case['name'],points[-1])
+  ink=[]
+  for yy in range(40):
+   for xx in range(80):
+    off=((yy+20)*width+xx+20)*3;r,g,b=pixels[off:off+3]
+    if r>240 and g<245 and b<245:ink.append((xx,yy))
+  bounds=[min(x for x,y in ink),min(y for x,y in ink),max(x for x,y in ink)+1-min(x for x,y in ink),max(y for x,y in ink)+1-min(y for x,y in ink)] if ink else None;expected=case['spec_ink_bounds']
+  assert (bounds is None and expected is None) or (bounds and expected and max(abs(a-b) for a,b in zip(bounds,expected))<=(2 if case['name'] in ['radial alpha ramp','linear alpha ramp'] else 1)),(case['name'],'ink bounds',bounds,expected)
+  samples.append(dict(name=case['name'],samples=points,ink_bounds=bounds,spec_ink_bounds=expected))
+ result['independent_pixels']=dict(hashes=hashes,pages=len(pages),cases=samples)
+ hashes={};page_observed=observed['page_geometry']
+ for host in ['go','rust','java','csharp']:
+  pdf=w/('page-geometry-'+host+'.pdf');data=api['nome_pdf'](a.drivers,dict(id='maskinput/page-geometry'),pdf,host);hashes[host]=hashlib.sha256(data).hexdigest();api['run'](['qpdf','--check',pdf]);assert api['pdf_words'](pdf)==page_observed['words'];api['run'](['pdftoppm','-r','96','-singlefile',pdf,w/'page-rgb']);raw=(w/'page-rgb.ppm').read_bytes();ph=re.match(rb'P6\s+(\d+)\s+(\d+)\s+255\s',raw);pw=int(ph[1]);pixels=raw[ph.end():]
+  for sample in page_observed['samples']:
+   x,y=sample['x'],sample['y'];rgb=list(pixels[(y*pw+x)*3:(y*pw+x)*3+3]);assert max(abs(a-b) for a,b in zip(rgb,sample['rgb']))<=1,('page geometry',host,sample,rgb)
+ assert len(set(hashes.values()))==1;result['page_geometry']=dict(hashes=hashes,qpdf=True)
+ profiles={}
+ for label,part,level,ua,path in [('a2b',2,0,0,api['CORPUS']/(doc['id']+'.html')),('a2a-ua',2,2,1,api['CORPUS']/'maskinput/text.html'),('a2a-ua-control',2,2,1,control)]:
+  hashes={};mcids=[]
+  for host in ['go','rust','java','csharp']:
+   binary=a.drivers/('render-java' if host=='java' else 'driver-'+host);env=dict(os.environ,LC_ALL='en_US.UTF-8',NOME_SETTING_PROFILE_PART=str(part),NOME_SETTING_PROFILE_LEVEL=str(level),NOME_SETTING_PROFILE_UA=str(ua))
+   r=subprocess.run([str(binary),'--stage=render','--base=https://acceptance.invalid/','--root='+str(api['CORPUS']),str(path)],env=env,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=180);assert r.returncode==0,(label,host,r.stderr[-2000:]);cells=r.stdout.split();data=bytes(map(int,cells[1:]));assert int(cells[0])==len(data);hashes[host]=hashlib.sha256(data).hexdigest();pdf=w/(label+'-'+host+'.pdf');pdf.write_bytes(data);api['run'](['qpdf','--check',pdf]);args=['python3','kin/scripts/tagged.py','--profile'];
+   if ua:args.append('--complete')
+   api['run'](args+[pdf])
+   if ua:
+    qdf=pdf.with_suffix('.qdf');api['run'](['qpdf','--qdf','--object-streams=disable',pdf,qdf]);mcids.append(len(re.findall(rb'/MCID\s+\d+\s*>>\s*BDC',qdf.read_bytes())));assert api['pdf_words'](pdf)==['Masked','text','Native','mask','text']
+  assert len(set(hashes.values()))==1;profiles[label]=dict(hashes=hashes,mcids=mcids)
+ assert profiles['a2a-ua']['mcids']==profiles['a2a-ua-control']['mcids'] and min(profiles['a2a-ua']['mcids'])>0
+ result['profiles']=profiles;refusals={}
+ for host in ['go','rust','java','csharp']:
+  binary=a.drivers/('render-java' if host=='java' else 'driver-'+host);env=dict(os.environ,LC_ALL='en_US.UTF-8',NOME_SETTING_PROFILE_PART='1',NOME_SETTING_PROFILE_LEVEL='0')
+  r=subprocess.run([str(binary),'--stage=render','--base=https://acceptance.invalid/','--root='+str(api['CORPUS']),str(api['CORPUS']/(doc['id']+'.html'))],env=env,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=180);assert r.returncode!=0 and b'PDF/A-1 forbids transparency' in r.stdout+r.stderr,(host,r.stderr[-2000:]);refusals[host]='PDF/A-1 forbids transparency'
+ result['a1_refusals']=refusals
+ a.output.write_text(json.dumps(result,indent=2)+'\n')
+print('HTML masks native PDF proof PASS',len(observed['cases']),'CSS scenes')

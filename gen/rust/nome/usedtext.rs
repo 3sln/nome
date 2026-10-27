@@ -468,8 +468,32 @@ pub fn us_text_justify() -> i32 {
 pub fn us_clip_path() -> i32 {
     return 157;
 }
+pub fn us_mask_image() -> i32 {
+    return 158;
+}
+pub fn us_mask_mode() -> i32 {
+    return 159;
+}
+pub fn us_mask_size() -> i32 {
+    return 160;
+}
+pub fn us_mask_position() -> i32 {
+    return 161;
+}
+pub fn us_mask_repeat() -> i32 {
+    return 162;
+}
+pub fn us_mask_origin() -> i32 {
+    return 163;
+}
+pub fn us_mask_clip() -> i32 {
+    return 164;
+}
+pub fn us_mask_composite() -> i32 {
+    return 165;
+}
 pub fn ut_extra_count() -> i32 {
-    return 25;
+    return 33;
 }
 pub fn ut_extra_prop(field: i32) -> i32 {
     if field == 0 {
@@ -544,9 +568,60 @@ pub fn ut_extra_prop(field: i32) -> i32 {
     if field == 23 {
         return prop_text_justify();
     }
-    return prop_clip_path();
+    if field == 24 {
+        return prop_clip_path();
+    }
+    if field == 25 {
+        return prop_mask_image();
+    }
+    if field == 26 {
+        return prop_mask_mode();
+    }
+    if field == 27 {
+        return prop_mask_size();
+    }
+    if field == 28 {
+        return prop_mask_position();
+    }
+    if field == 29 {
+        return prop_mask_repeat();
+    }
+    if field == 30 {
+        return prop_mask_origin();
+    }
+    if field == 31 {
+        return prop_mask_clip();
+    }
+    return prop_mask_composite();
 }
 pub fn ut_extra_field(prop: i32) -> i32 {
+    if (prop >= prop_mask_clip()) && (prop <= prop_mask_size()) {
+        if prop == prop_mask_image() {
+            return 25;
+        }
+        if prop == prop_mask_mode() {
+            return 26;
+        }
+        if prop == prop_mask_size() {
+            return 27;
+        }
+        if prop == prop_mask_position() {
+            return 28;
+        }
+        if prop == prop_mask_repeat() {
+            return 29;
+        }
+        if prop == prop_mask_origin() {
+            return 30;
+        }
+        if prop == prop_mask_clip() {
+            return 31;
+        }
+        if prop == prop_mask_composite() {
+            return 32;
+        }
+        return -1;
+    }
     if prop == prop_clip_path() {
         return 24;
     }
@@ -1860,6 +1935,48 @@ pub fn ut_any_clip(t: &[u8], rows: &mut crate::port::Cells) -> i32 {
     while at < (n - 3) {
         if crate::port::cells_at(rows, at + 1) == us_clip_path() {
             if ut_clip_active(t, rows, crate::port::cells_at(rows, at)) == 1 {
+                return 1;
+            }
+        }
+        at += 5;
+    }
+    return 0;
+}
+pub fn ut_mask_active(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
+    let from: i32 = ut_from(t, rows, el, us_mask_image());
+    let to: i32 = ut_to(t, rows, el, us_mask_image());
+    let item: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut k: i32 = 0;
+    if from >= to {
+        return 0;
+    }
+    let n: i32 = vl_count(t, from, to);
+    while k < n {
+        vl_item(t, from, to, k, item);
+        let a: i32 = crate::port::cells_at(item, 0);
+        let b: i32 = crate::port::cells_at(item, 1);
+        if (b - a) != 4 {
+            return 1;
+        }
+        if ((kw_fold(crate::port::blob_u8(t, a)) != 110) || (kw_fold(crate::port::blob_u8(t, a + 1)) != 111)) || ((kw_fold(crate::port::blob_u8(t, a + 2)) != 110) || (kw_fold(crate::port::blob_u8(t, a + 3)) != 101)) {
+            return 1;
+        }
+        k += 1;
+    }
+    return 0;
+}
+pub fn ut_any_mask(t: &[u8], rows: &mut crate::port::Cells) -> i32 {
+    let n: i32 = crate::port::cells_len(rows);
+    if n < 3 {
+        return 0;
+    }
+    if crate::port::cells_at(rows, n - 1) != -1156001 {
+        return 0;
+    }
+    let mut at: i32 = crate::port::cells_at(rows, n - 3);
+    while at < (n - 3) {
+        if crate::port::cells_at(rows, at + 1) == us_mask_image() {
+            if ut_mask_active(t, rows, crate::port::cells_at(rows, at)) == 1 {
                 return 1;
             }
         }

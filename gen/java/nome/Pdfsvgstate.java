@@ -62,6 +62,7 @@ public final class Pdfsvgstate {
         return -1;
     }
     public static int psResources(nome.Port.Cells tape, nome.Port.Cells objects, nome.Port.Cells out) {
+        nome.Port.Cells blends = nome.Port.newCells();
         nome.Port.Cells alphas = nome.Port.newCells();
         int at = 0;
         while (at < nome.Port.cellsLen(tape)) {
@@ -92,6 +93,21 @@ public final class Pdfsvgstate {
                     }
                     psWord(out, 9);
                     nome.Port.cellsPush(alphas, a);
+                }
+            }
+            if (nome.Port.cellsAt(tape, at) == 43) {
+                int mode = nome.Port.cellsAt(tape, at + 2);
+                int k = 0;
+                int known = 0;
+                while (k < nome.Port.cellsLen(blends)) {
+                    if (nome.Port.cellsAt(blends, k) == mode) {
+                        known = 1;
+                    }
+                    k += 1;
+                }
+                if (known == 0) {
+                    Pdfblend.pbResource(out, mode);
+                    nome.Port.cellsPush(blends, mode);
                 }
             }
             if (nome.Port.cellsAt(tape, at) == 21) {

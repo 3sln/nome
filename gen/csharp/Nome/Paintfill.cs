@@ -495,7 +495,7 @@ public static class Paintfill {
         nome.Port.CellsPush(bgn, m);
         return 1;
     }
-    public static int PfLayerTables(nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells cimg, nome.Port.Cells bgx, nome.Port.Cells bgl, nome.Port.Cells bgn) {
+    internal static int PfLayerTablesBase(nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells cimg, nome.Port.Cells bgx, nome.Port.Cells bgl, nome.Port.Cells bgn) {
         // `bgx` and `bgl` (above), and `bgn`: a cell a `bgl` layer, which
         // of the value's pictures it is, so the host can name its bytes.
         // A layer is a top-level item of the comma list -- a comma inside
@@ -617,6 +617,73 @@ public static class Paintfill {
         }
         return nome.Port.CellsLen(bgn);
     }
+    public static int PfLayerTables(nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells cimg, nome.Port.Cells bgx, nome.Port.Cells bgl, nome.Port.Cells bgn) {
+        PfLayerTablesBase(nodes, t, rows, cimg, bgx, bgl, bgn);
+        if (Usedtext.UtAnyMask(t, rows) == 0) {
+            return nome.Port.CellsLen(bgn);
+        }
+        int start = nome.Port.CellsLen(bgx);
+        int n = Dom.NodeCount(nodes);
+        nome.Port.Cells meta = nome.Port.NewCells();
+        int el = 0;
+        Imagemeta.ImOpen(bgl, Imagemeta.ImBgMagic(), meta);
+        nome.Port.CellsPush(bgx, n);
+        while (el < n) {
+            int k = 0;
+            int m = 0;
+            int count = 0;
+            nome.Port.Cells item = nome.Port.NewCells();
+            int from = Usedtext.UtFrom(t, rows, el, Usedtext.UsMaskImage());
+            int to = Usedtext.UtTo(t, rows, el, Usedtext.UsMaskImage());
+            nome.Port.CellsPush(bgx, nome.Port.CellsLen(bgl) / 3);
+            if (Usedtext.UtMaskActive(t, rows, el) == 1) {
+                count = Valuelist.VlCount(t, from, to);
+                while (k < count) {
+                    int r = 0;
+                    int found = -1;
+                    int nw = -1;
+                    int nh = -1;
+                    int picture = -1;
+                    Valuelist.VlItem(t, from, to, k, item);
+                    if (PfNamesPicture(t, nome.Port.CellsAt(item, 0), nome.Port.CellsAt(item, 1)) == 1) {
+                        while (r < PfCimgCount(cimg)) {
+                            int at = r * 6;
+                            if (((nome.Port.CellsAt(cimg, at) == el) && (nome.Port.CellsAt(cimg, at + 1) == Props.PropMaskImage())) && ((nome.Port.CellsAt(cimg, at + 2) == m) && (nome.Port.CellsAt(cimg, at + 3) == 0))) {
+                                found = r;
+                            }
+                            r += 1;
+                        }
+                        if (found >= 0) {
+                            nw = nome.Port.CellsAt(cimg, (found * 6) + 4);
+                            nh = nome.Port.CellsAt(cimg, (found * 6) + 5);
+                            if (nw >= 0) {
+                                picture = m;
+                            }
+                        }
+                        m += 1;
+                    }
+                    int layer = nome.Port.CellsLen(bgl) / 3;
+                    int intrinsic = Imagemeta.ImFind(cimg, Imagemeta.ImCssMagic(), found);
+                    nome.Port.CellsPush(bgl, k);
+                    nome.Port.CellsPush(bgl, nw);
+                    nome.Port.CellsPush(bgl, nh);
+                    nome.Port.CellsPush(bgn, picture);
+                    if ((found >= 0) && (intrinsic >= 0)) {
+                        nome.Port.CellsPush(meta, layer);
+                        Imagemeta.ImCopy(cimg, intrinsic, 4, meta);
+                    }
+                    k += 1;
+                }
+            }
+            nome.Port.CellsPush(bgx, count);
+            el += 1;
+        }
+        Imagemeta.ImClose(bgl, Imagemeta.ImBgMagic(), meta);
+        nome.Port.CellsPush(bgx, -1182001);
+        nome.Port.CellsPush(bgx, start);
+        nome.Port.CellsPush(bgx, -1182001);
+        return nome.Port.CellsLen(bgn);
+    }
     public static int PfBgPictures(nome.Port.Cells boxes, nome.Port.Cells bgx, nome.Port.Cells bgn, nome.Port.Cells @out) {
         // Which pictures the PDF embeds for the backgrounds, in the order
         // `pf-lattices` numbers their layers: every box's element's layers,
@@ -639,6 +706,26 @@ public static class Paintfill {
                 }
             }
             b += 1;
+        }
+        int maskStart = Maskvalue.MvStart(bgx);
+        int box = 0;
+        if (maskStart >= 0) {
+            while (box < Boxtree.BxCount(boxes)) {
+                int el = Boxtree.BxAt(boxes, box, Boxtree.BfEl());
+                int at = maskStart + 1 + (el * 2);
+                int j = 0;
+                if (el >= 0) {
+                    while (j < nome.Port.CellsAt(bgx, at + 1)) {
+                        int picture = nome.Port.CellsAt(bgn, nome.Port.CellsAt(bgx, at) + j);
+                        if (picture >= 0) {
+                            nome.Port.CellsPush(@out, el);
+                            nome.Port.CellsPush(@out, -2 - picture);
+                        }
+                        j += 1;
+                    }
+                }
+                box += 1;
+            }
         }
         return nome.Port.CellsLen(@out) / 2;
     }
@@ -705,7 +792,7 @@ public static class Paintfill {
                     zauto = Paint.PaAsZAuto(zauto, bits);
                 }
             }
-            if (((transforms == 1) && (Htmltransform.HtActive(boxes, nodes, t, rows, b) == 1)) || (Usedtext.UtClipActive(t, rows, el) == 1)) {
+            if (((transforms == 1) && (Htmltransform.HtActive(boxes, nodes, t, rows, b) == 1)) || ((Usedtext.UtClipActive(t, rows, el) == 1) || (Usedtext.UtMaskActive(t, rows, el) == 1))) {
                 if (Usedtext.UtWord(t, rows, el, Usedtext.UsPosition(), Kwtable.KwtPositioned()) < 0) {
                     z = 0;
                     zauto = 1;
@@ -812,7 +899,7 @@ public static class Paintfill {
         }
         return n;
     }
-    public static int PfLattices(nome.Port.Cells boxes, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells bgx, nome.Port.Cells bgl, nome.Port.Cells item, nome.Port.Cells words, nome.Port.Cells group, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, nome.Port.Cells szout, nome.Port.Cells pos, nome.Port.Cells under, int root, int vw, int vh, nome.Port.Cells @out) {
+    internal static int PfLatticesBase(nome.Port.Cells boxes, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells bgx, nome.Port.Cells bgl, nome.Port.Cells item, nome.Port.Cells words, nome.Port.Cells group, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, nome.Port.Cells szout, nome.Port.Cells pos, nome.Port.Cells under, int root, int vw, int vh, nome.Port.Cells @out) {
         // `nome.dlbuild`'s background-image arena, `bi-stride` cells a
         // row: the SPECIFIED values each layer's item says (D925) -- the
         // natural size, two sizing kinds and values, two repetitions, two
@@ -872,8 +959,12 @@ public static class Paintfill {
                             link += 1;
                         }
                     }
-                    nome.Port.CellsPush(under, next);
-                    next += 1;
+                    if (nome.Port.CellsAt(bgl, at + 1) < 0) {
+                        nome.Port.CellsPush(under, -1);
+                    } else {
+                        nome.Port.CellsPush(under, next);
+                        next += 1;
+                    }
                     nome.Port.CellsPush(under, nw);
                     nome.Port.CellsPush(under, nh);
                     nome.Port.CellsPush(under, rw);
@@ -940,5 +1031,55 @@ public static class Paintfill {
             nome.Port.CellsPush(@out, Borderimage.BeMagic());
         }
         return n;
+    }
+    public static int PfLattices(nome.Port.Cells boxes, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells bgx, nome.Port.Cells bgl, nome.Port.Cells item, nome.Port.Cells words, nome.Port.Cells group, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, nome.Port.Cells szout, nome.Port.Cells pos, nome.Port.Cells under, int root, int vw, int vh, nome.Port.Cells @out) {
+        PfLatticesBase(boxes, t, rows, sizes, bgx, bgl, item, words, group, toks, prog, ops, stack, ctx, szout, pos, under, root, vw, vh, @out);
+        int source = Maskvalue.MvStart(bgx);
+        if (source < 0) {
+            return Boxtree.BxCount(boxes);
+        }
+        nome.Port.Cells mx = nome.Port.NewCells();
+        nome.Port.Cells mr = nome.Port.NewCells();
+        nome.Port.Cells ml = nome.Port.NewCells();
+        nome.Port.Bytes mt = nome.Port.NewBytes();
+        nome.Port.Cells tail = nome.Port.NewCells();
+        int border = Borderimage.BePrefix(@out);
+        int oldLength = nome.Port.CellsLen(@out);
+        int b = 0;
+        int normal = 0;
+        int el = 0;
+        while (el < nome.Port.CellsAt(bgx, source)) {
+            nome.Port.CellsPush(mx, nome.Port.CellsAt(bgx, source + 1 + (el * 2)));
+            nome.Port.CellsPush(mx, nome.Port.CellsAt(bgx, source + 2 + (el * 2)));
+            el += 1;
+        }
+        while (b < Boxtree.BxCount(boxes)) {
+            normal += PfLayerCount(bgx, Boxtree.BxAt(boxes, b, Boxtree.BfEl()));
+            b += 1;
+        }
+        Maskvalue.MvAlias(t, rows, mt, mr);
+        PfLatticesBase(boxes, nome.Port.BytesBlob(mt), mr, sizes, mx, bgl, item, words, group, toks, prog, ops, stack, ctx, szout, pos, under, root, vw, vh, ml);
+        b = 0;
+        while (b < nome.Port.CellsLen(ml)) {
+            if (nome.Port.CellsAt(ml, b) >= 0) {
+                nome.Port.CellsSet(ml, b, normal + nome.Port.CellsAt(ml, b));
+            }
+            b += Dlbuild.BiStride();
+        }
+        Imagemeta.ImCopy(@out, border, oldLength - border, tail);
+        nome.Port.CellsDrop(@out, border);
+        nome.Port.CellsPush(@out, nome.Port.CellsLen(ml));
+        Imagemeta.ImCopy(ml, 0, nome.Port.CellsLen(ml), @out);
+        nome.Port.CellsPush(@out, -1182002);
+        nome.Port.CellsPush(@out, border);
+        nome.Port.CellsPush(@out, -1182002);
+        if (nome.Port.CellsLen(tail) > 0) {
+            int newBorder = nome.Port.CellsLen(@out);
+            Imagemeta.ImCopy(tail, 0, nome.Port.CellsLen(tail) - 3, @out);
+            nome.Port.CellsPush(@out, newBorder);
+            nome.Port.CellsPush(@out, nome.Port.CellsAt(tail, nome.Port.CellsLen(tail) - 2));
+            nome.Port.CellsPush(@out, Borderimage.BeMagic());
+        }
+        return Boxtree.BxCount(boxes);
     }
 }

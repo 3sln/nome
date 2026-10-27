@@ -1,5 +1,6 @@
 (ns nome.pdfsvgstate
- (:require [nome.lang :refer [I32 Cells new-cells]]
+ (:require [nome.pdfblend :refer [pb-resource]]
+           [nome.lang :refer [I32 Cells new-cells]]
            [nome.port :refer [cells-at cells-len cells-push]]
            [nome.pdfwrite :refer [pw-int pw-real pw-ref]]
            [kin.lang :refer [defn defdata return let set while if do + - * quot rem < > <= >= == != and or]]))
@@ -18,7 +19,7 @@
   (while (< (+ at 1) (cells-len objects))
    (do (if (== (cells-at objects at) id) (return (cells-at objects (+ at 1)))) (set at (+ at 2))))) (return -1))
 (defn ^:pub ^I32 ps-resources [^Cells tape ^Cells objects ^:mut ^Cells out]
- (let [^Cells alphas (new-cells) ^:mut ^I32 at 0]
+ (let [^Cells blends (new-cells) ^Cells alphas (new-cells) ^:mut ^I32 at 0]
   (while (< at (cells-len tape))
    (do (if (== (cells-at tape at) 18)
      (let [^I32 a (cells-at tape (+ at 2)) ^:mut ^I32 i 0 ^:mut ^I32 seen 0]
@@ -27,6 +28,10 @@
        (do (ps-word out 6) (pw-int out a) (ps-word out 7)
         (if (== a 255) (pw-int out 1) (pw-real out a 8))
         (ps-word out 8) (if (== a 255) (pw-int out 1) (pw-real out a 8)) (ps-word out 9) (cells-push alphas a)))))
+    (if (== (cells-at tape at) 43)
+     (let [^I32 mode (cells-at tape (+ at 2)) ^:mut ^I32 k 0 ^:mut ^I32 known 0]
+      (while (< k (cells-len blends)) (do (if (== (cells-at blends k) mode) (set known 1)) (set k (+ k 1))))
+      (if (== known 0) (do (pb-resource out mode) (cells-push blends mode)))))
     (if (== (cells-at tape at) 21)
      (let [^I32 mask (ps-object objects (cells-at tape (+ at 3)))]
       (if (and (== (cells-at tape (+ at 1)) 5) (== (cells-at tape (+ at 6)) 0))

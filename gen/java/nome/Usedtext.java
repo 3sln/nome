@@ -455,8 +455,32 @@ public final class Usedtext {
     public static int usClipPath() {
         return 157;
     }
+    public static int usMaskImage() {
+        return 158;
+    }
+    public static int usMaskMode() {
+        return 159;
+    }
+    public static int usMaskSize() {
+        return 160;
+    }
+    public static int usMaskPosition() {
+        return 161;
+    }
+    public static int usMaskRepeat() {
+        return 162;
+    }
+    public static int usMaskOrigin() {
+        return 163;
+    }
+    public static int usMaskClip() {
+        return 164;
+    }
+    public static int usMaskComposite() {
+        return 165;
+    }
     public static int utExtraCount() {
-        return 25;
+        return 33;
     }
     public static int utExtraProp(int field) {
         if (field == 0) {
@@ -531,9 +555,60 @@ public final class Usedtext {
         if (field == 23) {
             return Props.propTextJustify();
         }
-        return Props.propClipPath();
+        if (field == 24) {
+            return Props.propClipPath();
+        }
+        if (field == 25) {
+            return Props.propMaskImage();
+        }
+        if (field == 26) {
+            return Props.propMaskMode();
+        }
+        if (field == 27) {
+            return Props.propMaskSize();
+        }
+        if (field == 28) {
+            return Props.propMaskPosition();
+        }
+        if (field == 29) {
+            return Props.propMaskRepeat();
+        }
+        if (field == 30) {
+            return Props.propMaskOrigin();
+        }
+        if (field == 31) {
+            return Props.propMaskClip();
+        }
+        return Props.propMaskComposite();
     }
     public static int utExtraField(int prop) {
+        if ((prop >= Props.propMaskClip()) && (prop <= Props.propMaskSize())) {
+            if (prop == Props.propMaskImage()) {
+                return 25;
+            }
+            if (prop == Props.propMaskMode()) {
+                return 26;
+            }
+            if (prop == Props.propMaskSize()) {
+                return 27;
+            }
+            if (prop == Props.propMaskPosition()) {
+                return 28;
+            }
+            if (prop == Props.propMaskRepeat()) {
+                return 29;
+            }
+            if (prop == Props.propMaskOrigin()) {
+                return 30;
+            }
+            if (prop == Props.propMaskClip()) {
+                return 31;
+            }
+            if (prop == Props.propMaskComposite()) {
+                return 32;
+            }
+            return -1;
+        }
         if (prop == Props.propClipPath()) {
             return 24;
         }
@@ -1847,6 +1922,48 @@ public final class Usedtext {
         while (at < (n - 3)) {
             if (nome.Port.cellsAt(rows, at + 1) == usClipPath()) {
                 if (utClipActive(t, rows, nome.Port.cellsAt(rows, at)) == 1) {
+                    return 1;
+                }
+            }
+            at += 5;
+        }
+        return 0;
+    }
+    public static int utMaskActive(byte[] t, nome.Port.Cells rows, int el) {
+        int from = utFrom(t, rows, el, usMaskImage());
+        int to = utTo(t, rows, el, usMaskImage());
+        nome.Port.Cells item = nome.Port.newCells();
+        int k = 0;
+        if (from >= to) {
+            return 0;
+        }
+        int n = Valuelist.vlCount(t, from, to);
+        while (k < n) {
+            Valuelist.vlItem(t, from, to, k, item);
+            int a = nome.Port.cellsAt(item, 0);
+            int b = nome.Port.cellsAt(item, 1);
+            if ((b - a) != 4) {
+                return 1;
+            }
+            if (((Kwtable.kwFold(nome.Port.blobU8(t, a)) != 110) || (Kwtable.kwFold(nome.Port.blobU8(t, a + 1)) != 111)) || ((Kwtable.kwFold(nome.Port.blobU8(t, a + 2)) != 110) || (Kwtable.kwFold(nome.Port.blobU8(t, a + 3)) != 101))) {
+                return 1;
+            }
+            k += 1;
+        }
+        return 0;
+    }
+    public static int utAnyMask(byte[] t, nome.Port.Cells rows) {
+        int n = nome.Port.cellsLen(rows);
+        if (n < 3) {
+            return 0;
+        }
+        if (nome.Port.cellsAt(rows, n - 1) != -1156001) {
+            return 0;
+        }
+        int at = nome.Port.cellsAt(rows, n - 3);
+        while (at < (n - 3)) {
+            if (nome.Port.cellsAt(rows, at + 1) == usMaskImage()) {
+                if (utMaskActive(t, rows, nome.Port.cellsAt(rows, at)) == 1) {
                     return 1;
                 }
             }

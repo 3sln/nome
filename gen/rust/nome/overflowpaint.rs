@@ -128,10 +128,11 @@ pub fn ov_build(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, n
     let n: i32 = bx_count(boxes);
     let transforms: i32 = ht_any(t, rows);
     let clips: i32 = ut_any_clip(t, rows);
+    let masks: i32 = ut_any_mask(t, rows);
     let mut b: i32 = 0;
     let mut enabled: i32 = 0;
     while b < n {
-        if (ov_box_flags(boxes, nodes, t, rows, b) > 0) || ((transforms == 1) || (clips == 1)) {
+        if (ov_box_flags(boxes, nodes, t, rows, b) > 0) || (((transforms == 1) || (clips == 1)) || (masks == 1)) {
             enabled = 1;
         }
         b += 1;

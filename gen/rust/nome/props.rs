@@ -1679,3 +1679,27 @@ pub fn prop_text_justify() -> i32 {
 pub fn prop_clip_path() -> i32 {
     return 115;
 }
+pub fn prop_mask_image() -> i32 {
+    return 296;
+}
+pub fn prop_mask_mode() -> i32 {
+    return 297;
+}
+pub fn prop_mask_size() -> i32 {
+    return 301;
+}
+pub fn prop_mask_position() -> i32 {
+    return 299;
+}
+pub fn prop_mask_repeat() -> i32 {
+    return 300;
+}
+pub fn prop_mask_origin() -> i32 {
+    return 298;
+}
+pub fn prop_mask_clip() -> i32 {
+    return 294;
+}
+pub fn prop_mask_composite() -> i32 {
+    return 295;
+}

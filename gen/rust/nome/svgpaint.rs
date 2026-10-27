@@ -1065,3 +1065,50 @@ pub fn sg_paint(asset: &mut crate::port::Cells, width: i32, height: i32, mut tap
     let pd: &mut crate::port::Cells = &mut crate::port::Cells::new();
     return sg_paint_text(faces, fontdata, uni, wc, pd, asset, width, height, tape);
 }
+pub fn sg_css_mask(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, reference: &[u8], el: i32, w: i32, h: i32, mode: i32, mut out: &mut crate::port::Cells) -> i32 {
+    let styles: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let values: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let computed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let content: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let path: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    ss_build(nodes, attrs, text, 0, styles, values);
+    ss_source_compute(nodes, styles, values, el, computed);
+    crate::port::cells_set(computed, 27, 0);
+    crate::port::cells_set(computed, 50, crate::port::cells_len(styles) + 1);
+    crate::port::cells_set(computed, 52, mode);
+    crate::port::cells_push(styles, crate::port::cells_len(values));
+    crate::port::cells_push(styles, crate::port::blob_len(reference));
+    while i < crate::port::blob_len(reference) {
+        crate::port::cells_push(values, crate::port::blob_u8(reference, i));
+        i += 1;
+    }
+    sg_rect(path, 0, 0, w * 16, h * 16, 0, 0, 64);
+    dl_put_curve(content, 0, 0, -1, path);
+    return sg_effects(&[], &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, nodes, attrs, text, styles, values, el, computed, w * 16, h * 16, 64, 0, content, out);
+}
+pub fn sg_paint_css_image(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, asset: &mut crate::port::Cells, w: i32, h: i32, mut out: &mut crate::port::Cells) -> i32 {
+    let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let attrs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let styles: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let values: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let viewbox: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let child: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let matrix: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let root: i32 = sa_unpack(asset, nodes, attrs, text, styles, values);
+    if root < 0 {
+        return 0;
+    }
+    if ((crate::port::cells_at(asset, 2) > 0) && (crate::port::cells_at(asset, 3) > 0)) && (sv_viewbox(nodes, attrs, text, root, viewbox) == 0) {
+        if sg_paint_text(faces, fontdata, uni, wc, pd, asset, crate::port::cells_at(asset, 2), crate::port::cells_at(asset, 3), child) == 0 {
+            return 0;
+        }
+        sv_matrix(matrix, vp_div((w as i64) * (65536 as i64), crate::port::cells_at(asset, 2) as i64), 0, 0, vp_div((h as i64) * (65536 as i64), crate::port::cells_at(asset, 3) as i64), 0, 0);
+        dl_put_transform(out, matrix);
+        sa_copy(child, 0, crate::port::cells_len(child), out);
+        dl_put_untransform(out);
+        return 1;
+    }
+    return sg_paint_text(faces, fontdata, uni, wc, pd, asset, w, h, out);
+}

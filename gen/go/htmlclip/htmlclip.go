@@ -469,7 +469,7 @@ func HcShape(t []byte, from int32, to int32, ctx0 *port.Cells, x int32, y int32,
 	return rule
 }
 
-func hcMatrix(images *port.Cells, start int32, placed *port.Cells, frags *port.Cells, box int32, p int32, total *port.Cells) int32 {
+func HcMatrix(images *port.Cells, start int32, placed *port.Cells, frags *port.Cells, box int32, p int32, total *port.Cells) int32 {
 	var chain *port.Cells = port.NewCells()
 	var local *port.Cells = port.NewCells()
 	var product *port.Cells = port.NewCells()
@@ -592,7 +592,7 @@ func HcBuild(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port
 				port.CellsSet(radii, k, port.CellsAt(radii, k)*16)
 				k += 1
 			}
-			hcMatrix(images, os, placed, frags, box, p, matrix)
+			HcMatrix(images, os, placed, frags, box, p, matrix)
 			var rule int32 = HcShape(t, from, to, ctx, x, y, w, h, edges, radii, path)
 			if rule >= 0 {
 				hcTransformPath(matrix, path)

@@ -436,7 +436,7 @@ public static class Htmlclip {
         }
         return rule;
     }
-    internal static int HcMatrix(nome.Port.Cells images, int start, nome.Port.Cells placed, nome.Port.Cells frags, int box, int p, nome.Port.Cells total) {
+    public static int HcMatrix(nome.Port.Cells images, int start, nome.Port.Cells placed, nome.Port.Cells frags, int box, int p, nome.Port.Cells total) {
         nome.Port.Cells chain = nome.Port.NewCells();
         nome.Port.Cells local = nome.Port.NewCells();
         nome.Port.Cells product = nome.Port.NewCells();

@@ -1,0 +1,142 @@
+(ns nome.maskproductiontest
+ (:require [nome.pageeffect :refer [pe-page-bounds pe-put-fill pe-resolve]]
+           [nome.svgparse :refer [sv-matrix]]
+           [nome.displaylist :refer [dl-put-transform dl-put-untransform]]
+           [nome.imagemeta :refer [im-copy]]
+           [nome.svgimage :refer [si-page-effects si-tile-first si-tile-count]]
+           [nome.props :refer [prop-mask-image]]
+           [nome.imagemeta :refer [im-css-magic im-close]]
+           [nome.boxtree :refer [box-stride]]
+           [nome.svgasset :refer [sa-read]]
+           [nome.svgpaint :refer [sg-paint-css-image]]
+           [nome.svgclip :refer [sc-bounds]]
+           [nome.lang :refer [I32 Blob Cells Bytes new-blobs new-bytes bytes-blob]]
+           [nome.test :refer [deftest assert-eq assert-that new-cells text-blob]]
+           [nome.port :refer [cells-at cells-push cells-set cells-len blob-u8 blob-len]]
+           [nome.usedtext :refer [ut-at ut-any-mask ut-mask-active us-mask-image us-mask-mode us-mask-origin us-background-image us-background-origin ut-slot-count ut-stride]]
+           [nome.maskvalue :refer [mv-alias mv-key mv-box mv-start mv-lattice]]
+           [nome.paintfill :refer [pf-layer-tables pf-lattices]]
+           [nome.dom :refer [node-stride]]
+           [nome.pdfblend :refer [pb-name]]
+           [kin.lang :refer [defn return let set while do + * < <= >=]]))
+(defn ^I32 mask-rows [^Blob source ^I32 slot ^:mut ^Cells rows]
+ (let [^I32 dense (* (ut-slot-count) (ut-stride)) ^:mut ^I32 k 0]
+  (while (< k dense) (do (cells-push rows 0) (set k (+ k 1))))
+  (cells-push rows 0) (cells-push rows slot) (cells-push rows 0)
+  (cells-push rows (blob-len source)) (cells-push rows 7)
+  (cells-push rows dense) (cells-push rows 1) (cells-push rows -1156001)) (return 0))
+(deftest test-html-masks-distinguish-all-none-from-unavailable-source
+ (let [^Cells none (new-cells) ^Cells failed (new-cells) ^Blob a (text-blob "none, none") ^Blob b (text-blob "url(missing)")]
+  (mask-rows a (us-mask-image) none) (mask-rows b (us-mask-image) failed)
+  (assert-eq (ut-mask-active a none 0) 0 "all none disables masking")
+  (assert-eq (ut-any-mask a none) 0 "document fast path agrees")
+  (assert-eq (ut-mask-active b failed 0) 1 "unavailable source is transparent black")
+  (assert-eq (ut-any-mask b failed) 1 "failed resource keeps the effect")))
+(deftest test-html-masks-background-alias-preserves-original-and-writer
+ (let [^Blob source (text-blob "linear-gradient(red,red)") ^Cells rows (new-cells) ^Cells alias (new-cells) ^Bytes bytes (new-bytes)]
+  (mask-rows source (us-mask-image) rows)
+  (mv-alias source rows bytes alias)
+  (let [^I32 old (ut-at rows 0 (us-background-image)) ^I32 mapped (ut-at alias 0 (us-background-image))]
+   (assert-eq (cells-at rows (+ old 1)) 0 "source table untouched")
+   (assert-eq (cells-at alias (+ mapped 1)) (blob-len source) "full mask image reaches shared reader")
+   (assert-eq (cells-at alias (+ mapped 2)) 7 "declaring element preserved")
+   (assert-eq (ut-slot-count) 125 "dense host interface unchanged"))))
+(deftest test-html-masks-origin-default-is-independent-of-background
+ (let [^Blob source (text-blob "linear-gradient(red,red)") ^Cells rows (new-cells) ^Cells alias (new-cells) ^Bytes bytes (new-bytes)]
+  (mask-rows source (us-mask-image) rows) (mv-alias source rows bytes alias)
+  (let [^I32 at (ut-at alias 0 (us-background-origin)) ^Blob b (bytes-blob bytes)]
+   (assert-eq (cells-at alias at) (blob-len source) "default appended after existing text")
+   (assert-eq (cells-at alias (+ at 1)) 10 "border-box")
+   (assert-eq (blob-u8 b (cells-at alias at)) 98 "b")
+   (assert-eq (mv-box source rows 0 (us-mask-origin) 0 1) 2 "actual mask geometry defaults to border"))))
+(deftest test-html-masks-mode-list-cycles-independently
+ (let [^Blob source (text-blob "alpha, luminance") ^Cells rows (new-cells)]
+  (mask-rows source (us-mask-mode) rows)
+  (assert-eq (mv-key source rows 0 (us-mask-mode) 0) 0 "alpha")
+  (assert-eq (mv-key source rows 0 (us-mask-mode) 1) 1 "luminance")
+  (assert-eq (mv-key source rows 0 (us-mask-mode) 2) 0 "short list cycles")))
+(deftest test-html-masks-empty-layers-retain-their-position-in-the-image-list
+ (let [^Blob source (text-blob "none, url(missing), none") ^Cells rows (new-cells) ^Cells nodes (new-cells)
+       ^Cells bgx (new-cells) ^Cells bgl (new-cells) ^Cells bgn (new-cells) ^:mut ^I32 k 0]
+  (mask-rows source (us-mask-image) rows)
+  (while (< k (node-stride)) (do (cells-push nodes 0) (set k (+ k 1))))
+  (pf-layer-tables nodes source rows (new-cells) bgx bgl bgn)
+  (let [^I32 at (mv-start bgx)]
+   (assert-eq (cells-at bgx (+ at 2)) 3 "none and failed layers are not dropped")
+   (assert-eq (cells-len bgn) 3 "each authored layer retains a slot")
+   (assert-eq (cells-at bgn 1) -1 "failed image has no drawable resource"))))
+(deftest test-html-mask-composition-uses-the-existing-pdf-blend-mode-order
+ (let [^Cells name (new-cells)]
+  (pb-name name 1) (assert-eq (cells-at name 1) 77 "Multiply implements intersection")
+  (assert-eq (cells-len name) 9 "native PDF name")
+  (pb-name name 11) (assert-eq (cells-at name 10) 69 "Exclusion implements source/destination exclusive-or")))
+
+(deftest test-html-masks-intrinsic-less-gradient-remains-a-drawable-image
+ (let [^Blob source (text-blob "linear-gradient(red,red)") ^Cells rows (new-cells) ^Cells nodes (new-cells)
+       ^Cells boxes (new-cells) ^Cells cimg (new-cells) ^Cells meta (new-cells)
+       ^Cells bgx (new-cells) ^Cells bgl (new-cells) ^Cells bgn (new-cells) ^Cells out (new-cells) ^:mut ^I32 k 0]
+  (mask-rows source (us-mask-image) rows)
+  (while (< k (node-stride)) (do (cells-push nodes 0) (set k (+ k 1))))
+  (set k 0) (while (< k (box-stride)) (do (cells-push boxes 0) (set k (+ k 1))))
+  (cells-push cimg 0) (cells-push cimg (prop-mask-image)) (cells-push cimg 0)
+  (cells-push cimg 0) (cells-push cimg 0) (cells-push cimg 0)
+  (cells-push meta 0) (cells-push meta -1) (cells-push meta -1) (cells-push meta 0) (cells-push meta 0)
+  (im-close cimg (im-css-magic) meta)
+  (pf-layer-tables nodes source rows cimg bgx bgl bgn)
+  (pf-lattices boxes source rows (new-cells) bgx bgl (new-cells) (new-cells) (new-cells)
+   (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells)
+   1024 12800 7680 out)
+  (let [^I32 at (mv-lattice out)]
+   (assert-eq (cells-at out (+ at 1)) 0 "resource survives even without natural width or ratio")
+   (assert-eq (cells-at out (+ at 2)) -1 "absent natural width remains absent"))))
+(deftest test-html-mask-svg-images-scale-the-natural-viewport-without-a-viewbox
+ (let [^Blob source (text-blob "<svg xmlns='http://www.w3.org/2000/svg' width='40' height='20'><rect width='20' height='20'/></svg>")
+       ^Cells asset (new-cells) ^Cells tape (new-cells) ^Cells bounds (new-cells)]
+  (assert-eq (sa-read source asset) 1 "SVG source")
+  (assert-eq (sg-paint-css-image (new-blobs) (new-cells) (new-cells) (new-cells) (new-cells) asset 5120 3840 tape) 1 "80 by 60 CSS image")
+  (assert-eq (sc-bounds tape bounds) 1 "actual painted geometry")
+  (assert-eq (cells-at bounds 2) 40960 "half the concrete width")
+  (assert-eq (cells-at bounds 3) 61440 "all the concrete height")))
+
+(deftest test-html-masks-refuse-unavailable-luminance-conversion-instead-of-dropping-it
+ (let [^Cells tape (new-cells)]
+  (cells-push tape 33) (cells-push tape 9) (cells-push tape 6400) (cells-push tape 6400)
+  (cells-push tape 0) (cells-push tape 5)
+  (cells-push tape 34) (cells-push tape 3) (cells-push tape 6400) (cells-push tape 6400) (cells-push tape -11)
+  (assert-eq (si-page-effects tape (new-blobs) 6400 6400 (new-cells) 0 (new-cells) (new-cells)) -1
+   "D1166 has no JPEG luminance decoder; failed conversion must refuse output")))
+
+(deftest test-html-mask-visible-lattice-is-invariant-under-whole-period-shifts
+ (assert-eq (si-tile-first 0 1920 -640 1920) -640 "partly visible first cell")
+ (assert-eq (si-tile-first 0 1920 1280 1920) -640 "same lattice shifted one period")
+ (assert-eq (si-tile-first 1280 640 0 1920) 1920 "skip a cell ending before the clip")
+ (assert-eq (si-tile-count 1280 2560 640 1920 1920) 1 "cell at far edge is outside")
+ (assert-eq (si-tile-count 0 640 640 1280 0) 0 "unrepeated cell outside clip")
+ (assert-eq (si-tile-count 0 5120 1707 0 1707) 3 "round uses three exact native positions"))
+
+(deftest test-html-mask-page-coverage-is-independent-of-the-css-viewport
+ (let [^Cells matrix (new-cells) ^Cells bounds (new-cells)]
+  (sv-matrix matrix 65536 0 0 65536 32768 32768)
+  (assert-eq (pe-page-bounds matrix 76800 64000 bounds) 1 "1200 by 1000 page, 32px margin")
+  (assert-that (<= (cells-at bounds 0) -2048) "left margin included in user frame")
+  (assert-that (<= (cells-at bounds 1) -2048) "top margin included")
+  (assert-that (>= (+ (cells-at bounds 0) (cells-at bounds 2)) 74752) "actual page right edge")
+  (assert-that (>= (+ (cells-at bounds 1) (cells-at bounds 3)) 61952) "actual page bottom edge")))
+(deftest test-html-mask-no-clip-coverage-pulls-back-rotation-and-translation
+ (let [^Cells matrix (new-cells) ^Cells bounds (new-cells)]
+  (sv-matrix matrix 0 65536 -65536 0 237568 176128)
+  (assert-eq (pe-page-bounds matrix 76800 64000 bounds) 1 "quarter-turn plus translation and margin")
+  (assert-that (<= (cells-at bounds 0) -11008) "negative local x can be visible")
+  (assert-that (<= (cells-at bounds 1) -61952) "inverse page left/right become local y")
+  (assert-that (>= (+ (cells-at bounds 0) (cells-at bounds 2)) 52992) "local right")
+  (assert-that (>= (+ (cells-at bounds 1) (cells-at bounds 3)) 14848) "local bottom")))
+(deftest test-html-mask-deferred-gray-fill-covers-the-physical-page
+ (let [^Cells matrix (new-cells) ^Cells source (new-cells) ^Cells resolved (new-cells) ^Cells tape (new-cells) ^Cells bounds (new-cells)]
+  (sv-matrix matrix 65536 0 0 65536 32768 32768) (pe-put-fill source -1)
+  (assert-eq (pe-resolve source 12800 7680 matrix 0 resolved) 1 "late page geometry")
+  (dl-put-transform tape matrix) (im-copy resolved 0 (cells-len resolved) tape) (dl-put-untransform tape)
+  (assert-eq (sc-bounds tape bounds) 1 "actual gray geometry")
+  (assert-that (<= (cells-at bounds 0) 0) "physical page left")
+  (assert-that (<= (cells-at bounds 1) 0) "physical page top")
+  (assert-that (>= (cells-at bounds 2) 204800) "physical page width, not CSS viewport")
+  (assert-that (>= (cells-at bounds 3) 122880) "physical page height")))

@@ -21,9 +21,11 @@
 ;; them, so the glyphs and alphas are read off each tape as it is made --
 ;; the same tapes, read in the same order, so the same lists.
 (ns nome.emitloop
-  (:require [nome.clipeffect :refer [hc-start]]
+  (:require [nome.htmlmask :refer [hm-build]]
+            [nome.maskeffect :refer [hm-start]]
+            [nome.clipeffect :refer [hc-start]]
             [nome.htmlclip :refer [hc-build]]
-            [nome.usedtext :refer [ut-clip-active]]
+            [nome.usedtext :refer [ut-mask-active ut-any-mask ut-clip-active]]
             [nome.shadowraster :refer [sr-expand]]
             [nome.shadowvalue :refer [sv-build sv-enabled sv-start sv-has]]
             [nome.transformpaint :refer [hp-build]]
@@ -158,7 +160,7 @@
           ^:mut ^I32 g 0]
       (while (< g nb)
         (do (if (or (< (bg-opacity colours g) 255)
-                     (== (ut-clip-active t rows (bx-at boxes g (bf-el))) 1))
+                     (or (== (ut-clip-active t rows (bx-at boxes g (bf-el))) 1) (== (ut-mask-active t rows (bx-at boxes g (bf-el))) 1)))
               (let [^Cells marked (new-cells)]
                 (pa-group-marks order steps g marked)
                 (cells-drop steps 0)
@@ -208,6 +210,7 @@
   (db-resolved-edges frags colours)
   (ov-build boxes kids nodes t rows placed images)
   (hp-build boxes nodes t rows sizes placed frags root vw vh images)
+  (hm-build boxes nodes attrs text t rows lens placed frags radii lattice vw vh images)
   (hc-build boxes nodes attrs text t rows sizes lens placed frags radii root vw vh images)
   (return (cells-len steps)))
 
@@ -435,7 +438,7 @@
         (ep-tagged-page-tape steps placed windows frags colours borders radii texts
                       runs images lattice pg mode path quad tape index geo tags)
         (if (< (sv-start radii) (cells-len radii)) (sr-expand tape faces imgbytes imgrows))
-        (if (>= (hc-start images) 0)
+        (if (or (>= (hc-start images) 0) (>= (hm-start images) 0))
         (let [^I32 lowered (si-page-effects tape faces (ep-page-geo geo prog pg (pcx-geo-box-width)) (ep-flip geo prog pg) svgprepared bgbase imgbytes imgrows)]
           (if (< lowered 0) (panic "HTML mask lowering failed"))
           (if (> lowered 0) (set svg 1))))

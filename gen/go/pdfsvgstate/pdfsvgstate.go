@@ -4,6 +4,7 @@
 package pdfsvgstate
 
 import (
+	"nome/pdfblend"
 	"nome/pdfwrite"
 	"nome/port"
 )
@@ -72,6 +73,7 @@ func psObject(objects *port.Cells, id int32) int32 {
 }
 
 func PsResources(tape *port.Cells, objects *port.Cells, out *port.Cells) int32 {
+	var blends *port.Cells = port.NewCells()
 	var alphas *port.Cells = port.NewCells()
 	var at int32 = 0
 	for at < port.CellsLen(tape) {
@@ -102,6 +104,21 @@ func PsResources(tape *port.Cells, objects *port.Cells, out *port.Cells) int32 {
 				}
 				psWord(out, 9)
 				port.CellsPush(alphas, a)
+			}
+		}
+		if port.CellsAt(tape, at) == 43 {
+			var mode int32 = port.CellsAt(tape, at+2)
+			var k int32 = 0
+			var known int32 = 0
+			for k < port.CellsLen(blends) {
+				if port.CellsAt(blends, k) == mode {
+					known = 1
+				}
+				k += 1
+			}
+			if known == 0 {
+				pdfblend.PbResource(out, mode)
+				port.CellsPush(blends, mode)
 			}
 		}
 		if port.CellsAt(tape, at) == 21 {

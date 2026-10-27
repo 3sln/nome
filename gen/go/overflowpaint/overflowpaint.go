@@ -142,10 +142,11 @@ func OvBuild(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte, r
 	var n int32 = boxtree.BxCount(boxes)
 	var transforms int32 = htmltransform.HtAny(t, rows)
 	var clips int32 = usedtext.UtAnyClip(t, rows)
+	var masks int32 = usedtext.UtAnyMask(t, rows)
 	var b int32 = 0
 	var enabled int32 = 0
 	for b < n {
-		if (ovBoxFlags(boxes, nodes, t, rows, b) > 0) || ((transforms == 1) || (clips == 1)) {
+		if (ovBoxFlags(boxes, nodes, t, rows, b) > 0) || (((transforms == 1) || (clips == 1)) || (masks == 1)) {
 			enabled = 1
 		}
 		b += 1

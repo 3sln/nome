@@ -1,0 +1,5 @@
+{
+  "issue": "HTML mask white/black coverage and no-clip areas used configured viewport rather than actual page-space coverage",
+  "driver": "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/a376a86415eef78328d7d5a60e5736175ebfcc57",
+  "note": "Prior green gates and partial inventory are historical receipts. New page-geometry checks must fail this prototype."
+}

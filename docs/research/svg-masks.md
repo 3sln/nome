@@ -225,3 +225,10 @@ The first paired control measured CPU seconds per 100 documents (107 pages):
 | rust | after | 0.578555 | 0.591169 | 0.616647 |
 
 Final paired median differences are Go -0.18% and Rust -1.25%. Neither crosses the predeclared 5% repeat threshold. Raw CPU/wall samples, min/median/ranges, load averages, identical byte totals and configuration remain in the measurement JSON. Both standard benchmark entrypoints completed successfully. The standard entrypoint's per-process CPU clock is coarse enough to record some Rust samples as zero; the repeated native batches above supply the CPU comparison. These loaded-machine measurements establish the recorded cost range; no speedup is claimed.
+
+
+D1182 adds the production HTML mask consumer in
+[css-html-masks.md](css-html-masks.md). It reuses these native soft masks and
+CSS-weighted PNG/WebP conversion while keeping text in the ordinary page stream.
+The JPEG luminance decoder exclusion remains explicit; failed conversion cannot
+silently drop an admitted layer. Historical D1166 receipts above are unchanged.

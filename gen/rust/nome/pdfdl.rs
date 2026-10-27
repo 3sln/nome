@@ -11,6 +11,7 @@ use crate::nome::deflate::*;
 use crate::nome::displaylist::*;
 use crate::nome::fontsubset::*;
 use crate::nome::link::*;
+use crate::nome::pdfblend::*;
 use crate::nome::pdffont::*;
 use crate::nome::pdfgradient::*;
 use crate::nome::pdfimage::*;
@@ -780,7 +781,7 @@ pub(crate) fn pd_n_steps(mut out: &mut crate::port::Cells, which: i32) -> i32 {
 pub fn pd_pattern_stride() -> i32 {
     return 12;
 }
-pub(crate) fn pd_lone_step(area: i32, cell: i32, off: i32) -> i32 {
+pub fn pd_lone_step(area: i32, cell: i32, off: i32) -> i32 {
     // A step for an axis that DOES NOT REPEAT (a step of nought on the
     // display list): far enough that the cells either side of the first
     // lie wholly outside the area -- the area, a cell, and however far
@@ -1293,6 +1294,12 @@ pub fn pd_tagged_ops(tape: &mut crate::port::Cells, height: i32, images: &mut cr
         }
         if (dl_op(tape, at) >= 25) && (dl_op(tape, at) <= 26) {
             pd_svg_text(tape, at, out);
+        }
+        if dl_op(tape, at) == 43 {
+            pb_open(out, dl_arg(tape, at, 0));
+        }
+        if dl_op(tape, at) == 44 {
+            ps_close(out);
         }
         if dl_op(tape, at) == 18 {
             ps_open(out, 0, dl_arg(tape, at, 0));

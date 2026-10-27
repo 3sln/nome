@@ -1,0 +1,33 @@
+;; Optional per-placement HTML mask tape; content stays in native page scope.
+(ns nome.maskeffect
+ (:require [nome.lang :refer [I32 Cells new-cells]]
+           [nome.port :refer [cells-at cells-len cells-push cells-drop]]
+           [nome.clipeffect :refer [hc-start]]
+           [nome.imagemeta :refer [im-copy]]
+           [nome.round :refer [rd-fp-at rd-fp-box rd-fp-page]]
+           [kin.lang :refer [defn return let set while if do + - * < > <= >= == and]]))
+(defn ^:pub ^I32 hm-start [^Cells images]
+ (let [^:mut ^I32 end (- (cells-len images) 3) ^I32 clip (hc-start images)]
+  (if (>= clip 0) (set end clip))
+  (if (>= end 3)
+   (if (and (== (cells-at images (- end 3)) -1182003) (== (cells-at images (- end 1)) -1182003))
+    (return (cells-at images (- end 2)))))) (return -1))
+(defn ^:pub ^I32 hm-wrap [^Cells images ^Cells placed ^I32 box ^I32 p ^I32 from ^:mut ^Cells tape]
+ (let [^I32 start (hm-start images)]
+  (if (< start 0) (return 0))
+  (let [^I32 page (rd-fp-at placed p (rd-fp-page)) ^Cells mask (new-cells) ^Cells content (new-cells)
+        ^:mut ^I32 q 0 ^:mut ^I32 active 0]
+   (while (< q (cells-at images start))
+    (do (if (and (== (rd-fp-at placed q (rd-fp-box)) box) (== (rd-fp-at placed q (rd-fp-page)) page))
+      (let [^I32 at (cells-at images (+ start 3 q))]
+       (if (>= at 0)
+        (do (if (> active 0) (do (cells-push mask 7) (cells-push mask 1) (cells-push mask 767)))
+            (im-copy images (+ at 1) (cells-at images at) mask)
+            (if (> active 0) (do (cells-push mask 8) (cells-push mask 0))) (set active 1)))))
+     (set q (+ q 1))))
+   (if (== active 0) (return 0))
+   (im-copy tape from (- (cells-len tape) from) content) (cells-drop tape from)
+   (cells-push tape 33) (cells-push tape (+ 4 (cells-len mask) (cells-len content)))
+   (cells-push tape 0) (cells-push tape 0)
+   (cells-push tape 0) (cells-push tape (cells-len mask))
+   (im-copy mask 0 (cells-len mask) tape) (im-copy content 0 (cells-len content) tape))) (return 1))

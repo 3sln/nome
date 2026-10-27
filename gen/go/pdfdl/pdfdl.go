@@ -14,6 +14,7 @@ import (
 	"nome/displaylist"
 	"nome/fontsubset"
 	"nome/link"
+	"nome/pdfblend"
 	"nome/pdffont"
 	"nome/pdfgradient"
 	"nome/pdfimage"
@@ -835,7 +836,7 @@ func PdPatternStride() int32 {
 	return 12
 }
 
-func pdLoneStep(area int32, cell int32, off int32) int32 {
+func PdLoneStep(area int32, cell int32, off int32) int32 {
 	// A step for an axis that DOES NOT REPEAT (a step of nought on the
 	// display list): far enough that the cells either side of the first
 	// lie wholly outside the area -- the area, a cell, and however far
@@ -878,10 +879,10 @@ func pdTile(tape *port.Cells, at int32, height int32, images *port.Cells, tbase 
 	var sy int32 = displaylist.DlTileSy(tape, at)
 	var k int32 = port.CellsLen(patterns) / PdPatternStride()
 	if sx <= 0 {
-		sx = pdLoneStep(w, tw, ox-x)
+		sx = PdLoneStep(w, tw, ox-x)
 	}
 	if sy <= 0 {
-		sy = pdLoneStep(h, th, oy-y)
+		sy = PdLoneStep(h, th, oy-y)
 	}
 	port.CellsPush(patterns, page)
 	port.CellsPush(patterns, id)
@@ -1368,6 +1369,12 @@ func PdTaggedOps(tape *port.Cells, height int32, images *port.Cells, tbase int32
 		}
 		if (displaylist.DlOp(tape, at) >= 25) && (displaylist.DlOp(tape, at) <= 26) {
 			pdSvgText(tape, at, out)
+		}
+		if displaylist.DlOp(tape, at) == 43 {
+			pdfblend.PbOpen(out, displaylist.DlArg(tape, at, 0))
+		}
+		if displaylist.DlOp(tape, at) == 44 {
+			pdfsvgstate.PsClose(out)
 		}
 		if displaylist.DlOp(tape, at) == 18 {
 			pdfsvgstate.PsOpen(out, 0, displaylist.DlArg(tape, at, 0))

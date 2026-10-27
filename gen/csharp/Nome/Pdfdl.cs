@@ -761,7 +761,7 @@ public static class Pdfdl {
     public static int PdPatternStride() {
         return 12;
     }
-    internal static int PdLoneStep(int area, int cell, int off) {
+    public static int PdLoneStep(int area, int cell, int off) {
         // A step for an axis that DOES NOT REPEAT (a step of nought on the
         // display list): far enough that the cells either side of the first
         // lie wholly outside the area -- the area, a cell, and however far
@@ -1274,6 +1274,12 @@ public static class Pdfdl {
             }
             if ((Displaylist.DlOp(tape, at) >= 25) && (Displaylist.DlOp(tape, at) <= 26)) {
                 PdSvgText(tape, at, @out);
+            }
+            if (Displaylist.DlOp(tape, at) == 43) {
+                Pdfblend.PbOpen(@out, Displaylist.DlArg(tape, at, 0));
+            }
+            if (Displaylist.DlOp(tape, at) == 44) {
+                Pdfsvgstate.PsClose(@out);
             }
             if (Displaylist.DlOp(tape, at) == 18) {
                 Pdfsvgstate.PsOpen(@out, 0, Displaylist.DlArg(tape, at, 0));

@@ -5,12 +5,14 @@ use crate::nome::cssgradient::*;
 use crate::nome::displaylist::*;
 use crate::nome::imagecodec::*;
 use crate::nome::imagemeta::*;
+use crate::nome::pageeffect::*;
 use crate::nome::pdfdl::*;
 use crate::nome::shadowraster::*;
 use crate::nome::svgasset::*;
 use crate::nome::svgmask::*;
 use crate::nome::svgpaint::*;
 use crate::nome::svgpaintbounds::*;
+use crate::nome::vectorpath::*;
 
 pub fn si_needed(rows: &mut crate::port::Cells) -> i32 {
     let mut at: i32 = 6;
@@ -37,64 +39,114 @@ pub(crate) fn si_prepared(prepared: &mut crate::port::Cells, id: i32, w: i32, h:
     }
     return -1;
 }
-pub fn si_project(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, tape: &mut crate::port::Cells, pictures: &[&[u8]], bgbase: i32, mut prepared: &mut crate::port::Cells) -> i32 {
-    let mut at: i32 = 0;
-    while at < crate::port::cells_len(tape) {
-        if (dl_op(tape, at) == dl_image()) || ((dl_op(tape, at) == dl_tile()) || (dl_op(tape, at) == dl_crop_tile())) {
+pub(crate) fn si_project_scope(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, tape: &mut crate::port::Cells, from: i32, end: i32, gray: i32, depth: i32, pictures: &[&[u8]], bgbase: i32, mut prepared: &mut crate::port::Cells) -> i32 {
+    if depth > 64 {
+        return 0;
+    }
+    let mut at: i32 = from;
+    while at < end {
+        let op: i32 = dl_op(tape, at);
+        let next: i32 = dl_next(tape, at);
+        if (op == 20) || (op == 33) {
+            let mut header: i32 = 3;
+            let mut count: i32 = dl_arg(tape, at, 2);
+            let mut mg: i32 = 0;
+            if op == 33 {
+                header = 4;
+                count = dl_arg(tape, at, 3);
+                mg = 2;
+                if dl_arg(tape, at, 2) == 0 {
+                    mg = 3;
+                }
+            }
+            if (count < 0) || ((at + 2 + header + count) > next) {
+                return 0;
+            }
+            si_project_scope(faces, fontdata, uni, wc, pd, tape, at + 2 + header, at + 2 + header + count, mg, depth + 1, pictures, bgbase, prepared);
+            si_project_scope(faces, fontdata, uni, wc, pd, tape, at + 2 + header + count, next, gray, depth + 1, pictures, bgbase, prepared);
+        } else if (op == dl_image()) || ((op == dl_tile()) || (op == dl_crop_tile())) {
             let mut id: i32 = dl_image_id(tape, at);
             let mut w: i32 = dl_image_w(tape, at);
             let mut h: i32 = dl_image_h(tape, at);
-            if (dl_op(tape, at) == dl_tile()) || (dl_op(tape, at) == dl_crop_tile()) {
+            if (op == dl_tile()) || (op == dl_crop_tile()) {
                 id = dl_tile_id(tape, at) + bgbase;
                 w = dl_tile_tw(tape, at);
                 h = dl_tile_th(tape, at);
-                if dl_op(tape, at) == dl_crop_tile() {
+                if op == dl_crop_tile() {
                     w = dl_arg(tape, at, 11);
                     h = dl_arg(tape, at, 12);
                 }
             }
             if (id >= 0) && (((id * 3) + 2) < ((pictures).len() as i32)) {
                 let encoded: &[u8] = (pictures)[((id * 3) + 2) as usize];
-                if (crate::port::blob_len(encoded) > 0) && (si_prepared(prepared, id, w, h) < 0) {
-                    let asset: &mut crate::port::Cells = &mut crate::port::Cells::new();
-                    let resolved: &mut crate::port::Cells = &mut crate::port::Cells::new();
-                    let bounds: &mut crate::port::Cells = &mut crate::port::Cells::new();
-                    let mut valid: i32 = 1;
-                    let mut painted: i32 = 0;
-                    if sa_decode(encoded, asset) == 1 {
-                        if cg_asset(asset) == 1 {
-                            painted = cg_paint(asset, w, h, resolved);
-                        } else {
-                            painted = sg_paint_text(faces, fontdata, uni, wc, pd, asset, w, h, resolved);
+                let raster: &[u8] = (pictures)[((id * 3) + 1) as usize];
+                let mut key: i32 = id;
+                let asset: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                let resolved: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                let bounds: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                let mut painted: i32 = 0;
+                let mut valid: i32 = 1;
+                if (gray % 2) == 1 {
+                    key = -2 - id;
+                }
+                if si_prepared(prepared, key, w, h) < 0 {
+                    if crate::port::blob_len(encoded) > 0 {
+                        if sa_decode(encoded, asset) == 1 {
+                            if cg_asset(asset) == 1 {
+                                painted = cg_paint(asset, w, h, resolved);
+                            } else if gray >= 2 {
+                                painted = sg_paint_css_image(faces, fontdata, uni, wc, pd, asset, w, h, resolved);
+                            } else {
+                                painted = sg_paint_text(faces, fontdata, uni, wc, pd, asset, w, h, resolved);
+                            }
                         }
-                        if painted == 1 {
-                            crate::port::cells_push(bounds, 0);
-                            crate::port::cells_push(bounds, 0);
-                            crate::port::cells_push(bounds, w);
-                            crate::port::cells_push(bounds, h);
-                            if crate::port::cells_len(resolved) > 0 {
-                                if dl_op(resolved, 0) != dl_curve_clip() {
-                                    if sb_paint_bounds(resolved, w, h, bounds) == 0 {
-                                        valid = 0;
-                                    }
+                    } else if ((gray % 2) == 1) && (crate::port::blob_len(raster) > 0) {
+                        let mut i: i32 = 0;
+                        crate::port::cells_push(resolved, 16);
+                        crate::port::cells_push(resolved, 3 + crate::port::blob_len(raster));
+                        crate::port::cells_push(resolved, w);
+                        crate::port::cells_push(resolved, h);
+                        crate::port::cells_push(resolved, -10);
+                        while i < crate::port::blob_len(raster) {
+                            crate::port::cells_push(resolved, crate::port::blob_u8(raster, i));
+                            i += 1;
+                        }
+                        painted = 1;
+                    }
+                    if painted == 1 {
+                        if (gray % 2) == 1 {
+                            let n: i32 = crate::port::cells_len(resolved);
+                            valid = sm_gray_range(resolved, 0, n, 0, 0);
+                        }
+                        crate::port::cells_push(bounds, 0);
+                        crate::port::cells_push(bounds, 0);
+                        crate::port::cells_push(bounds, w);
+                        crate::port::cells_push(bounds, h);
+                        if crate::port::cells_len(resolved) > 0 {
+                            if dl_op(resolved, 0) != dl_curve_clip() {
+                                if sb_paint_bounds(resolved, w, h, bounds) == 0 {
+                                    valid = 0;
                                 }
                             }
-                            if valid == 1 {
-                                crate::port::cells_push(prepared, id);
-                                crate::port::cells_push(prepared, w);
-                                crate::port::cells_push(prepared, h);
-                                crate::port::cells_push(prepared, crate::port::cells_len(resolved));
-                                sa_copy(bounds, 0, 4, prepared);
-                                sa_copy(resolved, 0, crate::port::cells_len(resolved), prepared);
-                            }
+                        }
+                        if valid == 1 {
+                            crate::port::cells_push(prepared, key);
+                            crate::port::cells_push(prepared, w);
+                            crate::port::cells_push(prepared, h);
+                            crate::port::cells_push(prepared, crate::port::cells_len(resolved));
+                            sa_copy(bounds, 0, 4, prepared);
+                            sa_copy(resolved, 0, crate::port::cells_len(resolved), prepared);
                         }
                     }
                 }
             }
         }
-        at = dl_next(tape, at);
+        at = next;
     }
-    return 0;
+    return 1;
+}
+pub fn si_project(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, tape: &mut crate::port::Cells, pictures: &[&[u8]], bgbase: i32, mut prepared: &mut crate::port::Cells) -> i32 {
+    return si_project_scope(faces, fontdata, uni, wc, pd, tape, 0, crate::port::cells_len(tape), 0, 0, pictures, bgbase, prepared);
 }
 pub(crate) fn si_vector_kind(commands: &mut crate::port::Cells, rows: &mut crate::port::Cells) -> i32 {
     let mut at: i32 = 0;
@@ -262,7 +314,7 @@ pub(crate) fn si_raster(source: &mut crate::port::Cells, at: i32, mut data: &mut
     sa_copy(row, 0, stride, rows);
     return id;
 }
-pub(crate) fn si_expand(source: &mut crate::port::Cells, canvas_w: i32, canvas_h: i32, depth: i32, mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+pub(crate) fn si_expand(source: &mut crate::port::Cells, canvas_w: i32, canvas_h: i32, depth: i32, prepared: &mut crate::port::Cells, bgbase: i32, mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     if depth > 64 {
         return 0;
     }
@@ -274,7 +326,9 @@ pub(crate) fn si_expand(source: &mut crate::port::Cells, canvas_w: i32, canvas_h
             let bounds: &mut crate::port::Cells = &mut crate::port::Cells::new();
             let mut cursor: i32 = dl_next(source, at);
             let mut nesting: i32 = 1;
-            let alpha: i32 = dl_arg(source, at, 0);
+            let packed: i32 = dl_arg(source, at, 0);
+            let alpha: i32 = packed % 256;
+            let blend: i32 = packed / 256;
             while (cursor < crate::port::cells_len(source)) && (nesting > 0) {
                 let op: i32 = dl_op(source, cursor);
                 if op == 7 {
@@ -297,18 +351,28 @@ pub(crate) fn si_expand(source: &mut crate::port::Cells, canvas_w: i32, canvas_h
             if sb_paint_bounds(child, canvas_w, canvas_h, bounds) == 0 {
                 return 0;
             }
-            if si_expand(child, canvas_w, canvas_h, depth + 1, data, rows, resolved) == 0 {
+            if si_expand(child, canvas_w, canvas_h, depth + 1, prepared, bgbase, data, rows, resolved) == 0 {
                 return 0;
             }
             let group: i32 = si_group(resolved, canvas_w, canvas_h, bounds, data, rows);
             if group < 0 {
                 return 0;
             }
-            crate::port::cells_push(out, 18);
-            crate::port::cells_push(out, 1);
-            crate::port::cells_push(out, alpha);
+            if blend > 0 {
+                crate::port::cells_push(out, 43);
+                crate::port::cells_push(out, 1);
+                crate::port::cells_push(out, blend);
+            } else {
+                crate::port::cells_push(out, 18);
+                crate::port::cells_push(out, 1);
+                crate::port::cells_push(out, alpha);
+            }
             dl_put_image(out, group, 0, 0, canvas_w, canvas_h);
-            crate::port::cells_push(out, 19);
+            if blend > 0 {
+                crate::port::cells_push(out, 44);
+            } else {
+                crate::port::cells_push(out, 19);
+            }
             crate::port::cells_push(out, 0);
             at = cursor;
         }
@@ -335,16 +399,19 @@ pub(crate) fn si_expand(source: &mut crate::port::Cells, canvas_w: i32, canvas_h
             }
             sa_copy(source, at + 2 + header, mask_count, mask);
             sa_copy(source, at + 2 + header + mask_count, total - header - mask_count, child);
+            if si_mask_images(mask, mode, prepared, bgbase, data, rows) < 0 {
+                return 0;
+            }
             if sb_paint_bounds(mask, mw, mh, mask_bounds) == 0 {
                 return 0;
             }
             if sb_paint_bounds(child, mw, mh, child_bounds) == 0 {
                 return 0;
             }
-            if si_expand(mask, mw, mh, depth + 1, data, rows, resolved_mask) == 0 {
+            if si_expand(mask, mw, mh, depth + 1, prepared, bgbase, data, rows, resolved_mask) == 0 {
                 return 0;
             }
-            if si_expand(child, mw, mh, depth + 1, data, rows, resolved_child) == 0 {
+            if si_expand(child, mw, mh, depth + 1, prepared, bgbase, data, rows, resolved_child) == 0 {
                 return 0;
             }
             let mask_id: i32 = si_group(resolved_mask, mw, mh, mask_bounds, data, rows);
@@ -383,7 +450,7 @@ pub(crate) fn si_expand(source: &mut crate::port::Cells, canvas_w: i32, canvas_h
             crate::port::cells_push(bounds, 0);
             crate::port::cells_push(bounds, w);
             crate::port::cells_push(bounds, h);
-            if si_expand(child, w, h, depth + 1, data, rows, resolved) == 0 {
+            if si_expand(child, w, h, depth + 1, prepared, bgbase, data, rows, resolved) == 0 {
                 return 0;
             }
             let id: i32 = si_symbol(resolved, w, h, bounds, data, rows);
@@ -397,6 +464,8 @@ pub(crate) fn si_expand(source: &mut crate::port::Cells, canvas_w: i32, canvas_h
             let raster: i32 = si_raster(source, at, data, rows);
             if raster >= 0 {
                 dl_put_image(out, raster, 0, 0, dl_arg(source, at, 0), dl_arg(source, at, 1));
+            } else if (dl_op(source, at) == 34) || (dl_op(source, at) == 35) {
+                return 0;
             }
         }
         if dl_op(source, at) == dl_instance() {
@@ -411,7 +480,7 @@ pub(crate) fn si_expand(source: &mut crate::port::Cells, canvas_w: i32, canvas_h
             }
             sa_copy(source, at + 4, 4, bounds);
             sa_copy(source, at + 8, n, child);
-            if si_expand(child, w, h, depth + 1, data, rows, resolved) == 0 {
+            if si_expand(child, w, h, depth + 1, prepared, bgbase, data, rows, resolved) == 0 {
                 return 0;
             }
             let id: i32 = si_symbol(resolved, w, h, bounds, data, rows);
@@ -500,7 +569,7 @@ pub fn si_variants(mut tape: &mut crate::port::Cells, mut data: &mut crate::port
                         if ready >= 0 {
                             sa_copy(prepared, ready + 4, 4, bounds);
                             sa_copy(prepared, ready + 8, crate::port::cells_at(prepared, ready + 3), resolved);
-                            if si_expand(resolved, w, h, 0, data, rows, expanded) == 1 {
+                            if si_expand(resolved, w, h, 0, prepared, bgbase, data, rows, expanded) == 1 {
                                 variant = si_parent(expanded, w, h, source, count, bounds, data, rows);
                             }
                         }
@@ -516,19 +585,177 @@ pub fn si_variants(mut tape: &mut crate::port::Cells, mut data: &mut crate::port
     }
     return 0;
 }
-pub(crate) fn si_page_scope(source: &mut crate::port::Cells, faces: &[&[u8]], w: i32, h: i32, depth: i32, prepared: &mut crate::port::Cells, bgbase: i32, mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+pub fn si_tile_first(edge: i32, tile: i32, origin: i32, step: i32) -> i32 {
+    if step <= 0 {
+        return origin;
+    }
+    let delta: i32 = edge - origin;
+    let mut k: i32 = delta / step;
+    if (delta < 0) && ((delta % step) != 0) {
+        k -= 1;
+    }
+    let mut first: i32 = origin + (k * step);
+    if (first + tile) <= edge {
+        first += step;
+    }
+    return first;
+}
+pub fn si_tile_count(edge: i32, extent: i32, tile: i32, first: i32, step: i32) -> i32 {
+    if (first >= (edge + extent)) || (extent <= 0) {
+        return 0;
+    }
+    if step <= 0 {
+        if (first + tile) <= edge {
+            return 0;
+        }
+        return 1;
+    }
+    return 1 + (((edge + extent) - first - 1) / step);
+}
+pub(crate) fn si_mask_images(mut tape: &mut crate::port::Cells, mode: i32, prepared: &mut crate::port::Cells, bgbase: i32, mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells) -> i32 {
+    let mut at: i32 = 0;
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    if mode == 0 {
+        while at < crate::port::cells_len(tape) {
+            let op: i32 = dl_op(tape, at);
+            if (op == dl_image()) || (op == dl_tile()) {
+                let mut id: i32 = dl_image_id(tape, at);
+                let mut w: i32 = dl_image_w(tape, at);
+                let mut h: i32 = dl_image_h(tape, at);
+                if op == dl_tile() {
+                    id = bgbase + dl_tile_id(tape, at);
+                    w = dl_tile_tw(tape, at);
+                    h = dl_tile_th(tape, at);
+                }
+                let ready: i32 = si_prepared(prepared, -2 - id, w, h);
+                if ready >= 0 {
+                    let child: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                    let resolved: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                    let bounds: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                    sa_copy(prepared, ready + 4, 4, bounds);
+                    sa_copy(prepared, ready + 8, crate::port::cells_at(prepared, ready + 3), child);
+                    if si_expand(child, w, h, 0, prepared, bgbase, data, rows, resolved) == 0 {
+                        return -1;
+                    }
+                    let mut variant: i32 = si_parent(resolved, w, h, -2 - id, crate::port::cells_at(prepared, ready + 3), bounds, data, rows);
+                    if op == dl_tile() {
+                        variant -= bgbase;
+                    }
+                    crate::port::cells_set(tape, at + 2, variant);
+                }
+            }
+            at = dl_next(tape, at);
+        }
+    }
+    si_variants(tape, data, rows, prepared, bgbase);
+    at = 0;
+    while at < crate::port::cells_len(tape) {
+        let op: i32 = dl_op(tape, at);
+        let next: i32 = dl_next(tape, at);
+        if op == dl_tile() {
+            let x: i32 = dl_arg(tape, at, 1);
+            let y: i32 = dl_arg(tape, at, 2);
+            let w: i32 = dl_arg(tape, at, 3);
+            let h: i32 = dl_arg(tape, at, 4);
+            let tw: i32 = dl_tile_tw(tape, at);
+            let th: i32 = dl_tile_th(tape, at);
+            let ox: i32 = dl_arg(tape, at, 9);
+            let oy: i32 = dl_arg(tape, at, 10);
+            let mut sx: i32 = dl_arg(tape, at, 7);
+            let mut sy: i32 = dl_arg(tape, at, 8);
+            let path: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let first_x: i32 = si_tile_first(x, tw, ox, sx);
+            let first_y: i32 = si_tile_first(y, th, oy, sy);
+            let nx: i32 = si_tile_count(x, w, tw, first_x, sx);
+            let ny: i32 = si_tile_count(y, h, th, first_y, sy);
+            let image: i32 = bgbase + dl_tile_id(tape, at);
+            let base: i32 = image * pd_image_stride();
+            if crate::port::cells_at(rows, base + 6) == pd_kind_vector() {
+                crate::port::cells_set(rows, base + 6, pd_kind_vector_pattern());
+            }
+            vp_move(path, x * 16, y * 16);
+            vp_line(path, (x + w) * 16, y * 16);
+            vp_line(path, (x + w) * 16, (y + h) * 16);
+            vp_line(path, x * 16, (y + h) * 16);
+            vp_close(path);
+            if ((nx <= 256) && (ny <= 256)) && ((nx * ny) <= 256) {
+                let mut iy: i32 = 0;
+                dl_put_curve_clip(out, 0, path);
+                while iy < ny {
+                    let mut ix: i32 = 0;
+                    while ix < nx {
+                        dl_put_image(out, bgbase + dl_tile_id(tape, at), first_x + (ix * sx), first_y + (iy * sy), tw, th);
+                        ix += 1;
+                    }
+                    iy += 1;
+                }
+                dl_put_unclip(out);
+            } else {
+                if sx <= 0 {
+                    sx = pd_lone_step(w, tw, ox - x);
+                }
+                if sy <= 0 {
+                    sy = pd_lone_step(h, th, oy - y);
+                }
+                crate::port::cells_push(out, 31);
+                crate::port::cells_push(out, 13 + crate::port::cells_len(path));
+                crate::port::cells_push(out, 0);
+                crate::port::cells_push(out, crate::port::cells_len(path));
+                sa_copy(path, 0, crate::port::cells_len(path), out);
+                crate::port::cells_push(out, sx * 16);
+                crate::port::cells_push(out, sy * 16);
+                crate::port::cells_push(out, 65536);
+                crate::port::cells_push(out, 0);
+                crate::port::cells_push(out, 0);
+                crate::port::cells_push(out, 65536);
+                crate::port::cells_push(out, ox * 16);
+                crate::port::cells_push(out, oy * 16);
+                crate::port::cells_push(out, tw);
+                crate::port::cells_push(out, th);
+                crate::port::cells_push(out, bgbase + dl_tile_id(tape, at));
+            }
+        } else {
+            sa_copy(tape, at, next - at, out);
+        }
+        at = next;
+    }
+    crate::port::cells_drop(tape, 0);
+    sa_copy(out, 0, crate::port::cells_len(out), tape);
+    return 1;
+}
+pub(crate) fn si_page_scope(source: &mut crate::port::Cells, faces: &[&[u8]], w: i32, h: i32, depth: i32, parent: &mut crate::port::Cells, prepared: &mut crate::port::Cells, bgbase: i32, mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     if depth > 64 {
         return -1;
     }
     let mut at: i32 = 0;
+    let stack: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    sa_copy(parent, 0, 6, stack);
     while at < crate::port::cells_len(source) {
         let op: i32 = dl_op(source, at);
         let total: i32 = dl_len(source, at);
         let next: i32 = dl_next(source, at);
+        let matrix: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        sa_copy(stack, crate::port::cells_len(stack) - 6, 6, matrix);
+        if op == 13 {
+            let local: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let product: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            sa_copy(source, at + 2, 6, local);
+            if vp_compose(matrix, local, product) == 0 {
+                return -1;
+            }
+            sa_copy(product, 0, 6, stack);
+        }
+        if op == 14 {
+            if crate::port::cells_len(stack) <= 6 {
+                return -1;
+            }
+            crate::port::cells_drop(stack, crate::port::cells_len(stack) - 6);
+        }
         if (op == 20) || (op == 33) {
             let mut header: i32 = 3;
             let mut mode: i32 = 1;
             let mut count: i32 = dl_arg(source, at, 2);
+            let raw_mask: &mut crate::port::Cells = &mut crate::port::Cells::new();
             let mask: &mut crate::port::Cells = &mut crate::port::Cells::new();
             let resolved: &mut crate::port::Cells = &mut crate::port::Cells::new();
             let bounds: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -541,9 +768,15 @@ pub(crate) fn si_page_scope(source: &mut crate::port::Cells, faces: &[&[u8]], w:
             if (count < 0) || (count > (total - header)) {
                 return -1;
             }
-            sa_copy(source, at + 2 + header, count, mask);
+            sa_copy(source, at + 2 + header, count, raw_mask);
+            if pe_resolve(raw_mask, w, h, matrix, 0, mask) == 0 {
+                return -1;
+            }
             sa_copy(source, at + 2 + header + count, total - header - count, child);
-            if si_expand(mask, w, h, 0, data, rows, resolved) == 0 {
+            if si_mask_images(mask, mode, prepared, bgbase, data, rows) < 0 {
+                return -1;
+            }
+            if si_expand(mask, w, h, 0, prepared, bgbase, data, rows, resolved) == 0 {
                 return -1;
             }
             if sb_paint_bounds(resolved, w, h, bounds) == 0 {
@@ -560,7 +793,7 @@ pub(crate) fn si_page_scope(source: &mut crate::port::Cells, faces: &[&[u8]], w:
             crate::port::cells_push(out, mode);
             sr_expand(child, faces, data, rows);
             si_variants(child, data, rows, prepared, bgbase);
-            if si_page_scope(child, faces, w, h, depth + 1, prepared, bgbase, data, rows, out) < 0 {
+            if si_page_scope(child, faces, w, h, depth + 1, matrix, prepared, bgbase, data, rows, out) < 0 {
                 return -1;
             }
             crate::port::cells_push(out, dl_mask_pop());
@@ -585,7 +818,14 @@ pub fn si_page_effects(mut tape: &mut crate::port::Cells, faces: &[&[u8]], w: i3
         return 0;
     }
     let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    if si_page_scope(tape, faces, w, h, 0, prepared, bgbase, data, rows, out) < 0 {
+    let identity: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(identity, 65536);
+    crate::port::cells_push(identity, 0);
+    crate::port::cells_push(identity, 0);
+    crate::port::cells_push(identity, 65536);
+    crate::port::cells_push(identity, 0);
+    crate::port::cells_push(identity, 0);
+    if si_page_scope(tape, faces, w, h, 0, identity, prepared, bgbase, data, rows, out) < 0 {
         return -1;
     }
     crate::port::cells_drop(tape, 0);

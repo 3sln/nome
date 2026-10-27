@@ -1,0 +1,144 @@
+;; D1182: HTML mask-image layers share background geometry and D1166 masks.
+(ns nome.htmlmask
+ (:require [nome.pageeffect :refer [pe-put-fill]]
+           [nome.lang :refer [I32 Blob Bytes Cells new-cells new-bytes bytes-push bytes-blob]]
+           [nome.port :refer [cells-at cells-set cells-len cells-push cells-drop blob-u8]]
+           [nome.usedtext :refer [ut-mask-active ut-at ut-from ut-to us-mask-image us-mask-mode us-mask-origin us-mask-clip us-mask-composite]]
+           [nome.maskvalue :refer [mv-key mv-box mv-lattice]]
+           [nome.valuelist :refer [vl-item]]
+           [nome.svgpaint :refer [sg-css-mask]]
+           [nome.svgparse :refer [sv-matrix]]
+           [nome.vectorpath :refer [vp-compose]]
+           [nome.svgasset :refer [sa-copy]]
+           [nome.htmlclip :refer [hc-matrix hc-round]]
+           [nome.overflowpaint :refer [ov-start]]
+           [nome.usedlen :refer [ul-box-edge ul-margin]]
+           [nome.clip :refer [cp-box]]
+           [nome.background :refer [bg-layer]]
+           [nome.radius :refer [rd-used]]
+           [nome.boxtree :refer [bx-at bf-el]]
+           [nome.dlbuild :refer [bi-at bi-id bi-stride]]
+           [nome.round :refer [rd-fp-count rd-fp-at rd-fp-box rd-fp-frag rd-fp-inline rd-fp-block]]
+           [nome.fragment :refer [fr-at ff-mode ff-inline-size ff-block-size ff-border ff-padding]]
+           [nome.geom :refer [gm-width gm-height]]
+           [nome.displaylist :refer [dl-put-curve dl-put-curve-clip dl-put-unclip dl-put-tile dl-put-group dl-put-ungroup dl-put-transform dl-put-untransform]]
+           [kin.lang :refer [defn return let set while if do + - * quot rem < > <= >= == != and or]]))
+(defn ^I32 hm-packet [^I32 mode ^Cells mask ^Cells content ^:mut ^Cells out]
+ (cells-push out 33) (cells-push out (+ 4 (cells-len mask) (cells-len content)))
+ (cells-push out 0) (cells-push out 0) (cells-push out mode) (cells-push out (cells-len mask))
+ (sa-copy mask 0 (cells-len mask) out) (sa-copy content 0 (cells-len content) out) (return 0))
+(defn ^I32 hm-group [^I32 blend ^Cells source ^:mut ^Cells out]
+ (dl-put-group out (+ 255 (* blend 256))) (sa-copy source 0 (cells-len source) out) (dl-put-ungroup out) (return 0))
+(defn ^I32 hm-local [^Blob t ^I32 from ^I32 to]
+ (let [^:mut ^I32 k from]
+  (while (< k to)
+   (do (if (== (blob-u8 t k) 40)
+         (do (set k (+ k 1))
+          (while (and (< k to) (or (or (== (blob-u8 t k) 32) (== (blob-u8 t k) 34)) (== (blob-u8 t k) 39))) (set k (+ k 1)))
+          (if (< k to) (if (== (blob-u8 t k) 35) (return 1))) (return 0)))
+       (set k (+ k 1))))) (return 0))
+(defn ^I32 hm-layer [^Blob t ^Cells rows ^I32 el ^Cells lattice ^I32 row ^I32 layer
+ ^I32 x ^I32 y ^I32 w ^I32 h ^Cells edges ^Cells radii ^I32 vw ^I32 vh ^:mut ^Cells tape]
+ (let [^I32 id (bi-id lattice row) ^Cells origin (new-cells) ^Cells area (new-cells) ^Cells geometry (new-cells)
+       ^Cells path (new-cells) ^Cells corners (new-cells) ^Cells raw (new-cells)
+       ^I32 origin-kind (mv-box t rows el (us-mask-origin) layer 1)
+       ^I32 clip-kind (mv-box t rows el (us-mask-clip) layer 0) ^:mut ^I32 k 0]
+  (if (< id 0) (return 0))
+  (cp-box origin x y w h edges origin-kind)
+  (if (== clip-kind 7)
+   (do (cells-push area 0) (cells-push area 0) (cells-push area vw) (cells-push area vh))
+   (cp-box area x y w h edges clip-kind))
+  (if (and (!= clip-kind 7) (or (<= (cells-at area 2) 0) (<= (cells-at area 3) 0))) (return 0))
+  (bg-layer geometry (cells-at origin 2) (cells-at origin 3)
+   (bi-at lattice row 1) (bi-at lattice row 2) (bi-at lattice row 3) (bi-at lattice row 4)
+   (bi-at lattice row 5) (bi-at lattice row 6) (bi-at lattice row 7) (bi-at lattice row 8)
+   (bi-at lattice row 9) (bi-at lattice row 10) (bi-at lattice row 11) (bi-at lattice row 12)
+   (bi-at lattice row 13) (bi-at lattice row 14) (bi-at lattice row 15) (bi-at lattice row 16))
+  (if (or (<= (cells-at geometry 0) 0) (<= (cells-at geometry 1) 0)) (return 0))
+  (while (< k 8)
+   (let [^:mut ^I32 inset (- (cells-at area 0) x)]
+    (if (== (rem k 2) 1) (set inset (- (cells-at area 1) y)))
+    (if (or (== k 2) (== k 4)) (set inset (- (+ x w) (+ (cells-at area 0) (cells-at area 2)))))
+    (if (or (== k 5) (== k 7)) (set inset (- (+ y h) (+ (cells-at area 1) (cells-at area 3)))))
+    (let [^:mut ^I32 radius (- (cells-at radii k) (* inset 16))]
+     (if (or (< radius 0) (== clip-kind 7)) (set radius 0))
+     (cells-push raw 0) (cells-push raw radius)) (set k (+ k 1))))
+  (rd-used corners raw (* (cells-at area 2) 16) (* (cells-at area 3) 16))
+  (hc-round (* (cells-at area 0) 16) (* (cells-at area 1) 16) (* (cells-at area 2) 16) (* (cells-at area 3) 16) corners path)
+  (if (!= clip-kind 7) (dl-put-curve-clip tape 0 path))
+  (let [^I32 tile-at (cells-len tape)]
+  (dl-put-tile tape id (cells-at area 0) (cells-at area 1) (cells-at area 2) (cells-at area 3)
+   (cells-at geometry 0) (cells-at geometry 1) (cells-at geometry 2) (cells-at geometry 3)
+   (+ (cells-at origin 0) (cells-at geometry 4)) (+ (cells-at origin 1) (cells-at geometry 5)))
+  (if (== clip-kind 7)
+   (do (cells-set tape (+ tile-at 1) 12) (cells-push tape 1))
+   (dl-put-unclip tape)))) (return 1))
+(defn ^:pub ^I32 hm-build [^Cells boxes ^Cells nodes ^Cells attrs ^Cells text ^Blob t ^Cells rows ^Cells lens
+ ^Cells placed ^Cells frags ^Cells box-radii ^Cells lattice ^I32 vw ^I32 vh ^:mut ^Cells images]
+ (let [^I32 ls (mv-lattice lattice)]
+  (if (< ls 0) (return 0))
+  (let [^I32 os (ov-start images) ^I32 np (rd-fp-count placed) ^Cells ml (new-cells) ^Cells records (new-cells)
+        ^Cells offsets (new-cells) ^:mut ^I32 p 0]
+   (if (< os 0) (return 0))
+   (sa-copy lattice (+ ls 1) (cells-at lattice ls) ml)
+   (while (< p np)
+    (let [^I32 box (rd-fp-at placed p (rd-fp-box)) ^I32 el (bx-at boxes box (bf-el))]
+     (cells-push offsets -1)
+     (if (== (ut-mask-active t rows el) 1)
+      (let [^I32 f (rd-fp-at placed p (rd-fp-frag)) ^I32 writing (fr-at frags f (ff-mode))
+            ^I32 x (rd-fp-at placed p (rd-fp-inline)) ^I32 y (rd-fp-at placed p (rd-fp-block))
+            ^I32 w (gm-width (fr-at frags f (ff-inline-size)) (fr-at frags f (ff-block-size)) writing)
+            ^I32 h (gm-height (fr-at frags f (ff-inline-size)) (fr-at frags f (ff-block-size)) writing)
+            ^Cells edges (new-cells) ^Cells radius-in (new-cells) ^Cells radii (new-cells)
+            ^Cells chain (new-cells) ^Cells result (new-cells) ^Cells matrix (new-cells)
+            ^:mut ^I32 row box ^:mut ^I32 k 0]
+       (while (< k 4) (do (cells-push edges (ul-box-edge t rows lens el (+ (ul-margin) k))) (set k (+ k 1))))
+       (set k 0) (while (< k 4) (do (cells-push edges (fr-at frags f (+ (ff-border) k))) (set k (+ k 1))))
+       (set k 0) (while (< k 4) (do (cells-push edges (fr-at frags f (+ (ff-padding) k))) (set k (+ k 1))))
+       (set k 0) (while (< k 16) (do (cells-push radius-in (cells-at box-radii (+ (* box 16) k))) (set k (+ k 1))))
+       (rd-used radii radius-in w h) (set k 0)
+       (while (< k 8) (do (cells-set radii k (* (cells-at radii k) 16)) (set k (+ k 1))))
+       (hc-matrix images os placed frags box p matrix)
+       (while (and (>= row 0) (< (cells-len chain) 64))
+        (do (cells-push chain row) (set row (- (bi-at ml row 19) 1))))
+       (set k (- (cells-len chain) 1))
+       (while (>= k 0)
+        (let [^Cells source (new-cells) ^Cells gray (new-cells) ^Cells white (new-cells) ^Cells next (new-cells)
+              ^Cells item (new-cells) ^Bytes reference (new-bytes) ^:mut ^I32 mode 2
+              ^I32 mode-key (mv-key t rows el (us-mask-mode) k)
+              ^I32 operation (mv-key t rows el (us-mask-composite) k)
+              ^:mut ^I32 j 0]
+         (if (== mode-key 0) (set mode 1)) (if (== mode-key 1) (set mode 0))
+         (vl-item t (ut-from t rows el (us-mask-image)) (ut-to t rows el (us-mask-image)) k item)
+         (set j (cells-at item 0))
+         (while (< j (cells-at item 1)) (do (bytes-push reference (blob-u8 t j)) (set j (+ j 1))))
+         (pe-put-fill gray -16777216)
+         (if (== (hm-local t (cells-at item 0) (cells-at item 1)) 1)
+          (let [^Cells local (new-cells) ^Cells translation (new-cells) ^Cells total (new-cells)]
+           (sg-css-mask nodes attrs text (bytes-blob reference) el w h mode local)
+           (sv-matrix translation 65536 0 0 65536 (* x 16) (* y 16)) (vp-compose matrix translation total)
+           (dl-put-transform gray total) (sa-copy local 0 (cells-len local) gray) (dl-put-untransform gray))
+          (do (if (== mode 2) (set mode 1))
+           (dl-put-transform source matrix)
+           (hm-layer t rows el ml (cells-at chain k) k x y w h edges radii vw vh source)
+           (dl-put-untransform source)
+           (pe-put-fill white -1) (hm-packet mode source white gray)))
+         (if (== (cells-len result) 0) (sa-copy gray 0 (cells-len gray) result)
+          (do (if (== operation 4)
+            (do (pe-put-fill next -1) (hm-group 10 result next) (hm-group 1 gray next))
+            (do (sa-copy result 0 (cells-len result) next)
+             (if (== operation 5) (hm-group 1 gray next)
+              (if (== operation 6) (hm-group 11 gray next) (hm-group 2 gray next)))))
+           (cells-drop result 0) (sa-copy next 0 (cells-len next) result)))
+         (set k (- k 1))))
+       (cells-set offsets p (cells-len records)) (cells-push records (cells-len result)) (sa-copy result 0 (cells-len result) records)))
+     (set p (+ p 1))))
+   (let [^:mut ^I32 end (- (cells-len images) 3) ^Cells tail (new-cells)]
+      (sa-copy images end (- (cells-len images) end) tail) (cells-drop images end)
+    (let [^I32 start (cells-len images) ^I32 first (+ start 3 np) ^:mut ^I32 q 0]
+     (cells-push images np) (cells-push images vw) (cells-push images vh)
+     (while (< q np)
+      (do (let [^I32 at (cells-at offsets q)] (if (< at 0) (cells-push images -1) (cells-push images (+ first at)))) (set q (+ q 1))))
+     (sa-copy records 0 (cells-len records) images)
+     (cells-push images -1182003) (cells-push images start) (cells-push images -1182003)
+     (sa-copy tail 0 (cells-len tail) images))))) (return 1))

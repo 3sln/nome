@@ -136,7 +136,7 @@ public final class Emitloop {
         int nb = Paint.paCount(order);
         int g = 0;
         while (g < nb) {
-            if ((Dlbuild.bgOpacity(colours, g) < 255) || (Usedtext.utClipActive(t, rows, Boxtree.bxAt(boxes, g, Boxtree.bfEl())) == 1)) {
+            if ((Dlbuild.bgOpacity(colours, g) < 255) || ((Usedtext.utClipActive(t, rows, Boxtree.bxAt(boxes, g, Boxtree.bfEl())) == 1) || (Usedtext.utMaskActive(t, rows, Boxtree.bxAt(boxes, g, Boxtree.bfEl())) == 1))) {
                 nome.Port.Cells marked = nome.Port.newCells();
                 Paint.paGroupMarks(order, steps, g, marked);
                 nome.Port.cellsDrop(steps, 0);
@@ -187,6 +187,7 @@ public final class Emitloop {
         Dlbuild.dbResolvedEdges(frags, colours);
         Overflowpaint.ovBuild(boxes, kids, nodes, t, rows, placed, images);
         Transformpaint.hpBuild(boxes, nodes, t, rows, sizes, placed, frags, root, vw, vh, images);
+        Htmlmask.hmBuild(boxes, nodes, attrs, text, t, rows, lens, placed, frags, radii, lattice, vw, vh, images);
         Htmlclip.hcBuild(boxes, nodes, attrs, text, t, rows, sizes, lens, placed, frags, radii, root, vw, vh, images);
         return nome.Port.cellsLen(steps);
     }
@@ -424,7 +425,7 @@ public final class Emitloop {
             if (Shadowvalue.svStart(radii) < nome.Port.cellsLen(radii)) {
                 Shadowraster.srExpand(tape, faces, imgbytes, imgrows);
             }
-            if (Clipeffect.hcStart(images) >= 0) {
+            if ((Clipeffect.hcStart(images) >= 0) || (Maskeffect.hmStart(images) >= 0)) {
                 int lowered = Svgimage.siPageEffects(tape, faces, epPageGeo(geo, prog, pg, Pagectx.pcxGeoBoxWidth()), epFlip(geo, prog, pg), svgprepared, bgbase, imgbytes, imgrows);
                 if (lowered < 0) {
                     throw new IllegalArgumentException("HTML mask lowering failed");

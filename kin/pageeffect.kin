@@ -1,0 +1,102 @@
+;; D1182: page coverage is resolved after pagination in the current paint frame.
+(ns nome.pageeffect
+ (:require [nome.lang :refer [I32 I64 Cells i64 new-cells]]
+           [nome.port :refer [cells-at cells-len cells-push cells-drop]]
+           [nome.imagemeta :refer [im-copy]]
+           [nome.displaylist :refer [dl-op dl-len dl-next dl-arg dl-put-curve]]
+           [nome.vectorpath :refer [vp-div vp-error vp-transform vp-compose vp-narrow vp-move vp-line vp-close]]
+           [kin.lang :refer [defn return let set while if do + - * quot rem < > <= >= == != and or]]))
+(defn ^:pub ^I32 pe-put-fill [^:mut ^Cells out ^I32 color]
+ (cells-push out 45) (cells-push out 1) (cells-push out color) (return 0))
+(defn ^I32 pe-floor-lu [^I32 q]
+ (let [^:mut ^I32 n (quot q 16)]
+  (if (and (< q 0) (!= (rem q 16) 0)) (set n (- n 1))) (return n)))
+;; Bounds conservatively include coefficient quantization and a rounded Q10
+;; point. 0 is a singular transform (no paint), -1 is a coordinate refusal.
+(defn ^:pub ^I32 pe-page-bounds [^Cells matrix ^I32 w ^I32 h ^:mut ^Cells out]
+ (if (!= (cells-len matrix) 6) (return -1))
+ (if (or (or (< w 0) (< h 0)) (or (> w 8388608) (> h 8388608))) (return -1))
+ (let [^:mut ^I32 check 0]
+  (while (< check 4) (do (if (or (< (cells-at matrix check) -134217728) (> (cells-at matrix check) 134217728)) (return -1)) (set check (+ check 1)))))
+ (let [^I64 a (i64 (cells-at matrix 0)) ^I64 b (i64 (cells-at matrix 1))
+       ^I64 c (i64 (cells-at matrix 2)) ^I64 d (i64 (cells-at matrix 3))
+       ^:mut ^I64 det (- (* a d) (* b c)) ^:mut ^I64 sign (i64 1)
+       ^Cells inverse (new-cells) ^:mut ^I32 k 0 ^:mut ^I32 minx 134217728 ^:mut ^I32 miny 134217728
+       ^:mut ^I32 maxx -134217728 ^:mut ^I32 maxy -134217728 ^:mut ^I32 reach 0]
+  (cells-drop out 0) (if (== det (i64 0)) (return 0))
+  (if (< det (i64 0)) (do (set det (- (i64 0) det)) (set sign (i64 -1))))
+  (cells-push inverse (vp-div (* (* d (i64 4294967296)) sign) det))
+  (cells-push inverse (vp-div (* (* (- (i64 0) b) (i64 4294967296)) sign) det))
+  (cells-push inverse (vp-div (* (* (- (i64 0) c) (i64 4294967296)) sign) det))
+  (cells-push inverse (vp-div (* (* a (i64 4294967296)) sign) det))
+  (cells-push inverse 0) (cells-push inverse 0)
+  (while (< k 4) (do (if (== (cells-at inverse k) (vp-error)) (return -1)) (set k (+ k 1))))
+  (set k 0)
+  (while (< k 4)
+   (let [^:mut ^I32 px 0 ^:mut ^I32 py 0]
+    (if (or (== k 1) (== k 2)) (set px (* w 16)))
+    (if (>= k 2) (set py (* h 16)))
+    (let [^I32 x (vp-narrow (- (i64 px) (i64 (cells-at matrix 4))))
+          ^I32 y (vp-narrow (- (i64 py) (i64 (cells-at matrix 5))))
+          ^:mut ^I32 rx x ^:mut ^I32 ry y]
+     (if (or (== x (vp-error)) (== y (vp-error))) (return -1))
+     (if (< rx 0) (set rx (- 0 rx))) (if (< ry 0) (set ry (- 0 ry)))
+     (if (> (+ rx ry) reach) (set reach (+ rx ry)))
+     (let [^I32 tx (vp-transform inverse 0 x y 0) ^I32 ty (vp-transform inverse 0 x y 1)]
+      (if (or (== tx (vp-error)) (== ty (vp-error))) (return -1))
+      (if (< tx minx) (set minx tx)) (if (> tx maxx) (set maxx tx))
+      (if (< ty miny) (set miny ty)) (if (> ty maxy) (set maxy ty))))
+    (set k (+ k 1))))
+  (let [^I32 pad (+ 1 (quot (+ reach 131071) 131072))
+        ^I32 lo-x (vp-narrow (- (i64 minx) (i64 pad))) ^I32 lo-y (vp-narrow (- (i64 miny) (i64 pad)))
+        ^I32 hi-x (vp-narrow (+ (i64 maxx) (i64 pad))) ^I32 hi-y (vp-narrow (+ (i64 maxy) (i64 pad)))]
+   (if (or (or (== lo-x (vp-error)) (== lo-y (vp-error))) (or (== hi-x (vp-error)) (== hi-y (vp-error)))) (return -1))
+   (let [^I32 x0 (pe-floor-lu lo-x) ^I32 y0 (pe-floor-lu lo-y)
+         ^I32 x1 (- 0 (pe-floor-lu (- 0 hi-x))) ^I32 y1 (- 0 (pe-floor-lu (- 0 hi-y)))]
+    (cells-push out x0) (cells-push out y0) (cells-push out (- x1 x0)) (cells-push out (- y1 y0))))) (return 1))
+(defn ^I32 pe-rectangle [^Cells box ^I32 color ^:mut ^Cells out]
+ (let [^Cells path (new-cells) ^I32 x (* (cells-at box 0) 16) ^I32 y (* (cells-at box 1) 16)
+       ^I32 right (* (+ (cells-at box 0) (cells-at box 2)) 16) ^I32 bottom (* (+ (cells-at box 1) (cells-at box 3)) 16)]
+  (vp-move path x y) (vp-line path right y) (vp-line path right bottom) (vp-line path x bottom) (vp-close path)
+  (dl-put-curve out 0 0 color path)) (return 0))
+(defn ^:pub ^I32 pe-resolve [^Cells source ^I32 w ^I32 h ^Cells parent ^I32 depth ^:mut ^Cells out]
+ (if (> depth 64) (return 0))
+ (let [^Cells stack (new-cells) ^:mut ^I32 at 0]
+  (im-copy parent 0 6 stack)
+  (while (< at (cells-len source))
+   (let [^I32 op (dl-op source at) ^I32 next (dl-next source at) ^Cells matrix (new-cells)]
+    (if (or (<= next at) (> next (cells-len source))) (return 0))
+    (im-copy stack (- (cells-len stack) 6) 6 matrix)
+    (if (== op 13)
+     (let [^Cells local (new-cells) ^Cells total (new-cells)]
+      (im-copy source (+ at 2) 6 local) (if (== (vp-compose matrix local total) 0) (return 0))
+      (im-copy total 0 6 stack)))
+    (if (== op 14) (do (if (<= (cells-len stack) 6) (return 0)) (cells-drop stack (- (cells-len stack) 6))))
+    (if (== op 45)
+     (let [^Cells box (new-cells) ^I32 status (pe-page-bounds matrix w h box)]
+      (if (< status 0) (return 0)) (if (== status 1) (pe-rectangle box (dl-arg source at 0) out)))
+     (if (and (== op 6) (> (dl-len source at) 11))
+      (let [^Cells box (new-cells) ^I32 status (pe-page-bounds matrix w h box)]
+       (if (< status 0) (return 0))
+       (if (== status 1)
+        (do (cells-push out 6) (cells-push out 11) (cells-push out (dl-arg source at 0))
+         (im-copy box 0 4 out) (im-copy source (+ at 7) 6 out))))
+      (if (or (== op 20) (== op 33))
+       (let [^:mut ^I32 header 3 ^:mut ^I32 count (dl-arg source at 2)
+             ^Cells mask (new-cells) ^Cells child (new-cells) ^Cells resolved-mask (new-cells) ^Cells resolved-child (new-cells)
+             ^:mut ^I32 mw (dl-arg source at 0) ^:mut ^I32 mh (dl-arg source at 1)]
+        (if (== op 33) (do (set header 4) (set count (dl-arg source at 3))))
+        (if (or (< count 0) (> count (- (dl-len source at) header))) (return 0))
+        (im-copy source (+ at 2 header) count mask)
+        (let [^I32 child-count (- (dl-len source at) header count)]
+         (im-copy source (+ at 2 header count) child-count child))
+        (if (or (<= mw 0) (<= mh 0)) (do (set mw w) (set mh h)))
+        (if (== (pe-resolve mask w h matrix (+ depth 1) resolved-mask) 0) (return 0))
+        (if (== (pe-resolve child w h matrix (+ depth 1) resolved-child) 0) (return 0))
+        (cells-push out op) (cells-push out (+ header (cells-len resolved-mask) (cells-len resolved-child)))
+        (cells-push out mw) (cells-push out mh)
+        (if (== op 33) (cells-push out (dl-arg source at 2)))
+        (cells-push out (cells-len resolved-mask))
+        (im-copy resolved-mask 0 (cells-len resolved-mask) out) (im-copy resolved-child 0 (cells-len resolved-child) out))
+       (im-copy source at (- next at) out))))
+    (set at next)))) (return 1))

@@ -17,12 +17,14 @@
 ;; a builder that tokenizes a colour or a radius is handed the arenas the
 ;; tokenizer and `abs-length` write into, once per call and not per box.
 (ns nome.paintfill
-  (:require [nome.htmltransform :refer [ht-active ht-any]]
+  (:require [nome.maskvalue :refer [mv-start mv-alias]]
+            [nome.valuelist :refer [vl-count vl-item]]
+            [nome.htmltransform :refer [ht-active ht-any]]
             [nome.csstokens :refer [css-tokenize-range]]
             [nome.gradientname :refer [cg-kind]]
             [nome.borderimagevalue :refer [be-read]]
-            [nome.borderimage :refer [be-magic be-stride]]
-            [nome.lang :refer [I32 I64 Blob Cells i64 i32 new-cells]]
+            [nome.borderimage :refer [be-magic be-stride be-prefix]]
+            [nome.lang :refer [I32 I64 Blob Bytes Cells i64 i32 new-cells new-bytes bytes-blob]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop
                                cells-set blob-u8 blob-len]]
             [nome.boxtree :refer [bx-count bx-at bx-kid bf-el bf-outer
@@ -31,8 +33,8 @@
                               nk-element]]
             [nome.mathdata :refer [md-math]]
             [nome.imagemeta :refer [im-css-magic im-bg-magic im-prefix im-open im-close im-find im-copy]]
-            [nome.props :refer [prop-background-image prop-border-image-source]]
-            [nome.usedtext :refer [ut-clip-active ut-word ut-colour-word ut-border-style
+            [nome.props :refer [prop-mask-image prop-background-image prop-border-image-source]]
+            [nome.usedtext :refer [ut-mask-active ut-any-mask us-mask-image ut-from ut-to ut-clip-active ut-word ut-colour-word ut-border-style
                                    ut-box-code-last ut-box-code ut-at
                                    ut-rtl ut-floats ut-bg-repeat-half ut-integer
                                    us-position
@@ -522,7 +524,7 @@
       (cells-push bgn m)
       (return 1))))
 
-(defn ^:pub ^I32 pf-layer-tables [^Cells nodes ^Blob t ^Cells rows
+(defn ^I32 pf-layer-tables-base [^Cells nodes ^Blob t ^Cells rows
                                   ^Cells cimg ^:mut ^Cells bgx
                                   ^:mut ^Cells bgl ^:mut ^Cells bgn]
   (comment "`bgx` and `bgl` (above), and `bgn`: a cell a `bgl` layer, which")
@@ -618,6 +620,46 @@
             (set el (+ el 1)))))
     (return (cells-len bgn))))
 
+;; Background rows stay byte-exact. Optional mask ranges contain EVERY authored
+;; layer, including none/unavailable images, so list cycling and composition
+;; never collapse an empty layer out of the cascade.
+(defn ^:pub ^I32 pf-layer-tables [^Cells nodes ^Blob t ^Cells rows ^Cells cimg
+                                  ^:mut ^Cells bgx ^:mut ^Cells bgl ^:mut ^Cells bgn]
+ (pf-layer-tables-base nodes t rows cimg bgx bgl bgn)
+ (if (== (ut-any-mask t rows) 0) (return (cells-len bgn)))
+ (let [^I32 start (cells-len bgx) ^I32 n (node-count nodes) ^Cells meta (new-cells)
+       ^:mut ^I32 el 0]
+  (im-open bgl (im-bg-magic) meta)
+  (cells-push bgx n)
+  (while (< el n)
+   (let [^:mut ^I32 k 0 ^:mut ^I32 m 0 ^:mut ^I32 count 0 ^Cells item (new-cells)
+         ^I32 from (ut-from t rows el (us-mask-image)) ^I32 to (ut-to t rows el (us-mask-image))]
+    (cells-push bgx (quot (cells-len bgl) 3))
+    (if (== (ut-mask-active t rows el) 1)
+     (do (set count (vl-count t from to))
+      (while (< k count)
+       (let [^:mut ^I32 r 0 ^:mut ^I32 found -1 ^:mut ^I32 nw -1 ^:mut ^I32 nh -1 ^:mut ^I32 picture -1]
+        (vl-item t from to k item)
+        (if (== (pf-names-picture t (cells-at item 0) (cells-at item 1)) 1)
+         (do (while (< r (pf-cimg-count cimg))
+              (let [^I32 at (* r 6)]
+               (if (and (and (== (cells-at cimg at) el) (== (cells-at cimg (+ at 1)) (prop-mask-image)))
+                        (and (== (cells-at cimg (+ at 2)) m) (== (cells-at cimg (+ at 3)) 0)))
+                (set found r)) (set r (+ r 1))))
+             (if (>= found 0)
+              (do (set nw (cells-at cimg (+ (* found 6) 4))) (set nh (cells-at cimg (+ (* found 6) 5)))
+                  (if (>= nw 0) (set picture m))))
+             (set m (+ m 1))))
+        (let [^I32 layer (quot (cells-len bgl) 3) ^I32 intrinsic (im-find cimg (im-css-magic) found)]
+         (cells-push bgl k) (cells-push bgl nw) (cells-push bgl nh) (cells-push bgn picture)
+         (if (and (>= found 0) (>= intrinsic 0))
+          (do (cells-push meta layer) (im-copy cimg intrinsic 4 meta))))
+        (set k (+ k 1))))))
+    (cells-push bgx count) (set el (+ el 1))))
+  (im-close bgl (im-bg-magic) meta)
+  (cells-push bgx -1182001) (cells-push bgx start) (cells-push bgx -1182001))
+ (return (cells-len bgn)))
+
 (defn ^:pub ^I32 pf-bg-pictures [^Cells boxes ^Cells bgx ^Cells bgn
                                  ^:mut ^Cells out]
   (comment "Which pictures the PDF embeds for the backgrounds, in the order")
@@ -639,6 +681,16 @@
                       (cells-push out (cells-at bgn (+ start j)))
                       (set j (+ j 1)))))))
           (set b (+ b 1)))))
+  (let [^I32 mask-start (mv-start bgx) ^:mut ^I32 box 0]
+   (if (>= mask-start 0)
+    (while (< box (bx-count boxes))
+     (let [^I32 el (bx-at boxes box (bf-el)) ^I32 at (+ mask-start 1 (* el 2)) ^:mut ^I32 j 0]
+      (if (>= el 0)
+       (while (< j (cells-at bgx (+ at 1)))
+        (let [^I32 picture (cells-at bgn (+ (cells-at bgx at) j))]
+         (if (>= picture 0) (do (cells-push out el) (cells-push out (- -2 picture))))
+         (set j (+ j 1)))))
+      (set box (+ box 1))))))
   (return (quot (cells-len out) 2)))
 
 ;; ------------------------------------------------------ the paint order
@@ -697,7 +749,7 @@
                       (set z (pa-as-z z zauto bits))
                       (set zauto (pa-as-z-auto zauto bits))))))
             (if (or (and (== transforms 1) (== (ht-active boxes nodes t rows b) 1))
-                    (== (ut-clip-active t rows el) 1))
+                    (or (== (ut-clip-active t rows el) 1) (== (ut-mask-active t rows el) 1)))
               (do (if (< (ut-word t rows el (us-position) (kwt-positioned)) 0) (do (set z 0) (set zauto 1)))
                   (set posed 1) (set z (pa-as-z z zauto (pa-tr-opacity))) (set zauto 0)))
             (cells-push out -1)
@@ -787,7 +839,7 @@
           (set b (+ b 1))))
     (return n)))
 
-(defn ^:pub ^I32 pf-lattices [^Cells boxes ^Blob t ^Cells rows ^Cells sizes
+(defn ^I32 pf-lattices-base [^Cells boxes ^Blob t ^Cells rows ^Cells sizes
                               ^Cells bgx ^Cells bgl ^:mut ^Cells item
                               ^:mut ^Cells words ^:mut ^Cells group
                               ^:mut ^Cells toks ^:mut ^Cells prog
@@ -852,8 +904,8 @@
                           (do (set link (+ (+ n u) 1))
                               (if (> j 0)
                                 (set link (+ link 1)))))
-                        (cells-push under next)
-                        (set next (+ next 1))
+                        (if (< (cells-at bgl (+ at 1)) 0) (cells-push under -1)
+                          (do (cells-push under next) (set next (+ next 1))))
                         (cells-push under nw)
                         (cells-push under nh)
                         (cells-push under rw)
@@ -904,3 +956,32 @@
         (while (< m (cells-len border-meta)) (do (cells-push out (cells-at border-meta m)) (set m (+ m 1))))
         (cells-push out prefix) (cells-push out (quot (cells-len border-meta) (be-stride))) (cells-push out (be-magic))))
     (return n)))
+
+(defn ^:pub ^I32 pf-lattices [^Cells boxes ^Blob t ^Cells rows ^Cells sizes
+ ^Cells bgx ^Cells bgl ^:mut ^Cells item ^:mut ^Cells words ^:mut ^Cells group
+ ^:mut ^Cells toks ^:mut ^Cells prog ^:mut ^Cells ops ^:mut ^Cells stack
+ ^:mut ^Cells ctx ^:mut ^Cells szout ^:mut ^Cells pos ^:mut ^Cells under
+ ^I32 root ^I32 vw ^I32 vh ^:mut ^Cells out]
+ (pf-lattices-base boxes t rows sizes bgx bgl item words group toks prog ops stack ctx szout pos under root vw vh out)
+ (let [^I32 source (mv-start bgx)]
+  (if (< source 0) (return (bx-count boxes)))
+  (let [^Cells mx (new-cells) ^Cells mr (new-cells) ^Cells ml (new-cells) ^Bytes mt (new-bytes)
+        ^Cells tail (new-cells) ^I32 border (be-prefix out) ^I32 old-length (cells-len out)
+        ^:mut ^I32 b 0 ^:mut ^I32 normal 0 ^:mut ^I32 el 0]
+   (while (< el (cells-at bgx source))
+    (do (cells-push mx (cells-at bgx (+ source 1 (* el 2))))
+        (cells-push mx (cells-at bgx (+ source 2 (* el 2)))) (set el (+ el 1))))
+   (while (< b (bx-count boxes))
+    (do (set normal (+ normal (pf-layer-count bgx (bx-at boxes b (bf-el))))) (set b (+ b 1))))
+   (mv-alias t rows mt mr)
+   (pf-lattices-base boxes (bytes-blob mt) mr sizes mx bgl item words group toks prog ops stack ctx szout pos under root vw vh ml)
+   (set b 0) (while (< b (cells-len ml))
+    (do (if (>= (cells-at ml b) 0) (cells-set ml b (+ normal (cells-at ml b)))) (set b (+ b (bi-stride)))))
+   (im-copy out border (- old-length border) tail) (cells-drop out border)
+   (cells-push out (cells-len ml)) (im-copy ml 0 (cells-len ml) out)
+   (cells-push out -1182002) (cells-push out border) (cells-push out -1182002)
+   (if (> (cells-len tail) 0)
+    (let [^I32 new-border (cells-len out)]
+     (im-copy tail 0 (- (cells-len tail) 3) out)
+     (cells-push out new-border) (cells-push out (cells-at tail (- (cells-len tail) 2))) (cells-push out (be-magic))))))
+ (return (bx-count boxes)))

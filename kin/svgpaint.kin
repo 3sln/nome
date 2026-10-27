@@ -16,10 +16,10 @@
             [nome.svgdata :refer [sd-is sd-blob-is sd-keyword sd-attr sn-mask sn-pattern sn-marker sn-marker-units sn-marker-width sn-marker-height sn-ref-x sn-ref-y sn-orient sn-user-space-on-use sn-text sn-svg sn-g sn-defs sn-symbol sn-use sn-image sn-preserve-aspect-ratio sn-rect sn-circle sn-ellipse sn-line sn-polyline sn-polygon sn-path
                                   sn-x sn-y sn-cx sn-cy sn-r sn-rx sn-ry sn-x1 sn-y1 sn-x2 sn-y2 sn-width sn-height sn-d sn-points sn-transform]]
             [nome.svgasset :refer [sa-unpack sa-copy sa-source-size]]
-            [nome.svgstyle :refer [ss-compute ss-current ss-decode ss-stride ss-resolved-dashes ss-length ss-source-compute]]
+            [nome.svgstyle :refer [ss-build ss-compute ss-current ss-decode ss-stride ss-resolved-dashes ss-length ss-source-compute]]
             [nome.svgref :refer [sf-context sf-edge sf-source sf-variant]]
             [nome.svgpaintbounds :refer [sb-paint-bounds]]
-            [nome.svgparse :refer [sv-attr-length sv-numbers sv-diagonal sv-viewport sv-viewport-fit sv-aspect sv-matrix sv-transform]]
+            [nome.svgparse :refer [sv-viewbox sv-attr-length sv-numbers sv-diagonal sv-viewport sv-viewport-fit sv-aspect sv-matrix sv-transform]]
             [nome.background :refer [bg-size bg-auto bg-length]]
             [nome.svgpath :refer [sp-prefix sp-marker-path]]
             [nome.svggeom :refer [vg-arc]]
@@ -503,3 +503,34 @@
 (defn ^:pub ^I32 sg-paint [^Cells asset ^I32 width ^I32 height ^:mut ^Cells tape]
  (let [^Blobs faces (new-blobs) ^Cells fontdata (new-cells) ^Cells uni (new-cells) ^Cells wc (new-cells) ^Cells pd (new-cells)]
   (return (sg-paint-text faces fontdata uni wc pd asset width height tape))))
+
+;; HTML local mask sources use the same SVG cascade, units, recursive resource
+;; admission and CSS-weighted luminance conversion as SVG masked elements.
+(defn ^:pub ^I32 sg-css-mask [^Cells nodes ^Cells attrs ^Cells text ^Blob reference
+ ^I32 el ^I32 w ^I32 h ^I32 mode ^:mut ^Cells out]
+ (let [^Cells styles (new-cells) ^Cells values (new-cells) ^Cells computed (new-cells)
+       ^Cells content (new-cells) ^Cells path (new-cells) ^:mut ^I32 i 0]
+  (ss-build nodes attrs text 0 styles values)
+  (ss-source-compute nodes styles values el computed)
+  (cells-set computed 27 0) (cells-set computed 50 (+ (cells-len styles) 1)) (cells-set computed 52 mode)
+  (cells-push styles (cells-len values)) (cells-push styles (blob-len reference))
+  (while (< i (blob-len reference)) (do (cells-push values (blob-u8 reference i)) (set i (+ i 1))))
+  (sg-rect path 0 0 (* w 16) (* h 16) 0 0 64) (dl-put-curve content 0 0 -1 path)
+  (return (sg-effects (new-blobs) (new-cells) (new-cells) (new-cells) (new-cells)
+   (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) 0
+   nodes attrs text styles values el computed (* w 16) (* h 16) 64 0 content out))))
+
+;; CSS image scaling owns the concrete size. A root without a viewBox still
+;; paints in its natural SVG viewport before the image is scaled to its tile.
+(defn ^:pub ^I32 sg-paint-css-image [^Blobs faces ^Cells fontdata ^:mut ^Cells uni ^:mut ^Cells wc ^:mut ^Cells pd
+ ^Cells asset ^I32 w ^I32 h ^:mut ^Cells out]
+ (let [^Cells nodes (new-cells) ^Cells attrs (new-cells) ^Cells text (new-cells) ^Cells styles (new-cells)
+       ^Cells values (new-cells) ^Cells viewbox (new-cells) ^Cells child (new-cells) ^Cells matrix (new-cells)
+       ^I32 root (sa-unpack asset nodes attrs text styles values)]
+  (if (< root 0) (return 0))
+  (if (and (and (> (cells-at asset 2) 0) (> (cells-at asset 3) 0)) (== (sv-viewbox nodes attrs text root viewbox) 0))
+   (do (if (== (sg-paint-text faces fontdata uni wc pd asset (cells-at asset 2) (cells-at asset 3) child) 0) (return 0))
+    (sv-matrix matrix (vp-div (* (i64 w) (i64 65536)) (i64 (cells-at asset 2))) 0 0
+     (vp-div (* (i64 h) (i64 65536)) (i64 (cells-at asset 3))) 0 0)
+    (dl-put-transform out matrix) (sa-copy child 0 (cells-len child) out) (dl-put-untransform out) (return 1)))
+  (return (sg-paint-text faces fontdata uni wc pd asset w h out))))

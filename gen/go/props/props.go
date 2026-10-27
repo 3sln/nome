@@ -1866,3 +1866,35 @@ func PropTextJustify() int32 {
 func PropClipPath() int32 {
 	return 115
 }
+
+func PropMaskImage() int32 {
+	return 296
+}
+
+func PropMaskMode() int32 {
+	return 297
+}
+
+func PropMaskSize() int32 {
+	return 301
+}
+
+func PropMaskPosition() int32 {
+	return 299
+}
+
+func PropMaskRepeat() int32 {
+	return 300
+}
+
+func PropMaskOrigin() int32 {
+	return 298
+}
+
+func PropMaskClip() int32 {
+	return 294
+}
+
+func PropMaskComposite() int32 {
+	return 295
+}

@@ -43,7 +43,10 @@ pub fn ef_picture_keys(boxes: &mut crate::port::Cells, nodes: &mut crate::port::
     i = 0;
     while i < nb {
         crate::port::cells_push(keys, crate::port::cells_at(bg, i * 2));
-        if crate::port::cells_at(bg, (i * 2) + 1) < 0 {
+        if crate::port::cells_at(bg, (i * 2) + 1) < -1 {
+            crate::port::cells_push(keys, prop_mask_image());
+            crate::port::cells_push(keys, -2 - crate::port::cells_at(bg, (i * 2) + 1));
+        } else if crate::port::cells_at(bg, (i * 2) + 1) < 0 {
             crate::port::cells_push(keys, prop_border_image_source());
             crate::port::cells_push(keys, 0);
         } else {
@@ -443,7 +446,17 @@ pub fn ef_svg_request(imgs: &mut crate::port::Cells, cimg: &mut crate::port::Cel
     if pf_has_vector(imgs) == 1 {
         return 1;
     }
-    return pf_cimg_vector(cimg);
+    if pf_cimg_vector(cimg) == 1 {
+        return 1;
+    }
+    let mut i: i32 = 0;
+    while (i + 5) < crate::port::cells_len(cimg) {
+        if crate::port::cells_at(cimg, i + 1) == prop_mask_image() {
+            return 1;
+        }
+        i += 6;
+    }
+    return 0;
 }
 pub fn ef_svg_project(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, paintimages: &mut crate::port::Cells, lattice: &mut crate::port::Cells, paintindex: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mode: i32, geo: &mut crate::port::Cells, pages: i32, pictures: &[&[u8]], bgbase: i32, tags: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut prepared: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(prepared, 0);

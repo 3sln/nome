@@ -1,0 +1,11 @@
+<!doctype html><html lang=en><head><meta charset=utf-8><title>Masked production cards</title><style>
+@font-face{font-family:Acceptance;src:url(fonts/LiberationSansBold.ttf)}
+@page{size:640px 800px;margin:32px}html,body{margin:0;font:20px/28px Acceptance;color:#172033}h1{font:24px/32px Acceptance;margin:0}p{margin:0}.row{position:relative;width:576px;height:80px;margin-top:12px;background:#eef2f7}.label{position:absolute;left:16px;top:24px}.sample{position:absolute;left:312px;top:8px;width:224px;height:64px;background:#cc3344}.sample div{position:absolute;left:32px;top:16px;width:224px;height:48px;background:#2255bb}.inset{mask-image:linear-gradient(to right,transparent,#000)}.circle{mask-image:radial-gradient(black 40%,transparent 70%)}.ellipse{mask-image:url(assets/htmlmask/half.svg);mask-size:100% 100%;mask-repeat:no-repeat}.polygon{mask-image:url(assets/htmlmask/half.png);mask-size:100% 100%;mask-repeat:no-repeat}.path{mask-image:linear-gradient(red,red);mask-mode:luminance}.resource{mask-image:linear-gradient(to right,black 60%,transparent 60%),linear-gradient(black 60%,transparent 60%);mask-composite:add}footer{margin-top:24px}
+</style></head><body><svg width=0 height=0 style="position:absolute"><defs><clipPath id="cut" clipPathUnits="objectBoundingBox"><rect x=".1" y=".1" width=".35" height=".8"/><circle cx=".7" cy=".5" r=".3"/></clipPath></defs></svg><h1>Masked production cards</h1><p>Approved masks for the next print run.</p>
+<div class=row><p class=label>Linear</p><div class="sample inset"><div></div></div></div>
+<div class=row><p class=label>Radial</p><div class="sample circle"><div></div></div></div>
+<div class=row><p class=label>SVG</p><div class="sample ellipse"><div></div></div></div>
+<div class=row><p class=label>Raster</p><div class="sample polygon"><div></div></div></div>
+<div class=row><p class=label>Luminance</p><div class="sample path"><div></div></div></div>
+<div class=row><p class=label>Composite</p><div class="sample resource"><div></div></div></div>
+<footer>Ready for approval</footer></body></html>

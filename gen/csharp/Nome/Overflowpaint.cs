@@ -121,10 +121,11 @@ public static class Overflowpaint {
         int n = Boxtree.BxCount(boxes);
         int transforms = Htmltransform.HtAny(t, rows);
         int clips = Usedtext.UtAnyClip(t, rows);
+        int masks = Usedtext.UtAnyMask(t, rows);
         int b = 0;
         int enabled = 0;
         while (b < n) {
-            if ((OvBoxFlags(boxes, nodes, t, rows, b) > 0) || ((transforms == 1) || (clips == 1))) {
+            if ((OvBoxFlags(boxes, nodes, t, rows, b) > 0) || (((transforms == 1) || (clips == 1)) || (masks == 1))) {
                 enabled = 1;
             }
             b += 1;

@@ -8,6 +8,7 @@ import (
 	"nome/displaylist"
 	"nome/imagecodec"
 	"nome/imagemeta"
+	"nome/pageeffect"
 	"nome/pdfdl"
 	"nome/port"
 	"nome/shadowraster"
@@ -15,6 +16,7 @@ import (
 	"nome/svgmask"
 	"nome/svgpaint"
 	"nome/svgpaintbounds"
+	"nome/vectorpath"
 )
 
 func SiNeeded(rows *port.Cells) int32 {
@@ -44,64 +46,115 @@ func siPrepared(prepared *port.Cells, id int32, w int32, h int32) int32 {
 	return -1
 }
 
-func SiProject(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells, pd *port.Cells, tape *port.Cells, pictures [][]byte, bgbase int32, prepared *port.Cells) int32 {
-	var at int32 = 0
-	for at < port.CellsLen(tape) {
-		if (displaylist.DlOp(tape, at) == displaylist.DlImage()) || ((displaylist.DlOp(tape, at) == displaylist.DlTile()) || (displaylist.DlOp(tape, at) == displaylist.DlCropTile())) {
+func siProjectScope(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells, pd *port.Cells, tape *port.Cells, from int32, end int32, gray int32, depth int32, pictures [][]byte, bgbase int32, prepared *port.Cells) int32 {
+	if depth > 64 {
+		return 0
+	}
+	var at int32 = from
+	for at < end {
+		var op int32 = displaylist.DlOp(tape, at)
+		var next int32 = displaylist.DlNext(tape, at)
+		if (op == 20) || (op == 33) {
+			var header int32 = 3
+			var count int32 = displaylist.DlArg(tape, at, 2)
+			var mg int32 = 0
+			if op == 33 {
+				header = 4
+				count = displaylist.DlArg(tape, at, 3)
+				mg = 2
+				if displaylist.DlArg(tape, at, 2) == 0 {
+					mg = 3
+				}
+			}
+			if (count < 0) || ((at + 2 + header + count) > next) {
+				return 0
+			}
+			siProjectScope(faces, fontdata, uni, wc, pd, tape, at+2+header, at+2+header+count, mg, depth+1, pictures, bgbase, prepared)
+			siProjectScope(faces, fontdata, uni, wc, pd, tape, at+2+header+count, next, gray, depth+1, pictures, bgbase, prepared)
+		} else if (op == displaylist.DlImage()) || ((op == displaylist.DlTile()) || (op == displaylist.DlCropTile())) {
 			var id int32 = displaylist.DlImageId(tape, at)
 			var w int32 = displaylist.DlImageW(tape, at)
 			var h int32 = displaylist.DlImageH(tape, at)
-			if (displaylist.DlOp(tape, at) == displaylist.DlTile()) || (displaylist.DlOp(tape, at) == displaylist.DlCropTile()) {
+			if (op == displaylist.DlTile()) || (op == displaylist.DlCropTile()) {
 				id = displaylist.DlTileId(tape, at) + bgbase
 				w = displaylist.DlTileTw(tape, at)
 				h = displaylist.DlTileTh(tape, at)
-				if displaylist.DlOp(tape, at) == displaylist.DlCropTile() {
+				if op == displaylist.DlCropTile() {
 					w = displaylist.DlArg(tape, at, 11)
 					h = displaylist.DlArg(tape, at, 12)
 				}
 			}
 			if (id >= 0) && (((id * 3) + 2) < int32(len(pictures))) {
 				var encoded []byte = (pictures)[(id*3)+2]
-				if (port.BlobLen(encoded) > 0) && (siPrepared(prepared, id, w, h) < 0) {
-					var asset *port.Cells = port.NewCells()
-					var resolved *port.Cells = port.NewCells()
-					var bounds *port.Cells = port.NewCells()
-					var valid int32 = 1
-					var painted int32 = 0
-					if svgasset.SaDecode(encoded, asset) == 1 {
-						if cssgradient.CgAsset(asset) == 1 {
-							painted = cssgradient.CgPaint(asset, w, h, resolved)
-						} else {
-							painted = svgpaint.SgPaintText(faces, fontdata, uni, wc, pd, asset, w, h, resolved)
+				var raster []byte = (pictures)[(id*3)+1]
+				var key int32 = id
+				var asset *port.Cells = port.NewCells()
+				var resolved *port.Cells = port.NewCells()
+				var bounds *port.Cells = port.NewCells()
+				var painted int32 = 0
+				var valid int32 = 1
+				if (gray % 2) == 1 {
+					key = -2 - id
+				}
+				if siPrepared(prepared, key, w, h) < 0 {
+					if port.BlobLen(encoded) > 0 {
+						if svgasset.SaDecode(encoded, asset) == 1 {
+							if cssgradient.CgAsset(asset) == 1 {
+								painted = cssgradient.CgPaint(asset, w, h, resolved)
+							} else if gray >= 2 {
+								painted = svgpaint.SgPaintCssImage(faces, fontdata, uni, wc, pd, asset, w, h, resolved)
+							} else {
+								painted = svgpaint.SgPaintText(faces, fontdata, uni, wc, pd, asset, w, h, resolved)
+							}
 						}
-						if painted == 1 {
-							port.CellsPush(bounds, 0)
-							port.CellsPush(bounds, 0)
-							port.CellsPush(bounds, w)
-							port.CellsPush(bounds, h)
-							if port.CellsLen(resolved) > 0 {
-								if displaylist.DlOp(resolved, 0) != displaylist.DlCurveClip() {
-									if svgpaintbounds.SbPaintBounds(resolved, w, h, bounds) == 0 {
-										valid = 0
-									}
+					} else if ((gray % 2) == 1) && (port.BlobLen(raster) > 0) {
+						var i int32 = 0
+						port.CellsPush(resolved, 16)
+						port.CellsPush(resolved, 3+port.BlobLen(raster))
+						port.CellsPush(resolved, w)
+						port.CellsPush(resolved, h)
+						port.CellsPush(resolved, -10)
+						for i < port.BlobLen(raster) {
+							port.CellsPush(resolved, port.BlobU8(raster, i))
+							i += 1
+						}
+						painted = 1
+					}
+					if painted == 1 {
+						if (gray % 2) == 1 {
+							var n int32 = port.CellsLen(resolved)
+							valid = svgmask.SmGrayRange(resolved, 0, n, 0, 0)
+						}
+						port.CellsPush(bounds, 0)
+						port.CellsPush(bounds, 0)
+						port.CellsPush(bounds, w)
+						port.CellsPush(bounds, h)
+						if port.CellsLen(resolved) > 0 {
+							if displaylist.DlOp(resolved, 0) != displaylist.DlCurveClip() {
+								if svgpaintbounds.SbPaintBounds(resolved, w, h, bounds) == 0 {
+									valid = 0
 								}
 							}
-							if valid == 1 {
-								port.CellsPush(prepared, id)
-								port.CellsPush(prepared, w)
-								port.CellsPush(prepared, h)
-								port.CellsPush(prepared, port.CellsLen(resolved))
-								svgasset.SaCopy(bounds, 0, 4, prepared)
-								svgasset.SaCopy(resolved, 0, port.CellsLen(resolved), prepared)
-							}
+						}
+						if valid == 1 {
+							port.CellsPush(prepared, key)
+							port.CellsPush(prepared, w)
+							port.CellsPush(prepared, h)
+							port.CellsPush(prepared, port.CellsLen(resolved))
+							svgasset.SaCopy(bounds, 0, 4, prepared)
+							svgasset.SaCopy(resolved, 0, port.CellsLen(resolved), prepared)
 						}
 					}
 				}
 			}
 		}
-		at = displaylist.DlNext(tape, at)
+		at = next
 	}
-	return 0
+	return 1
+}
+
+func SiProject(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells, pd *port.Cells, tape *port.Cells, pictures [][]byte, bgbase int32, prepared *port.Cells) int32 {
+	return siProjectScope(faces, fontdata, uni, wc, pd, tape, 0, port.CellsLen(tape), 0, 0, pictures, bgbase, prepared)
 }
 
 func siVectorKind(commands *port.Cells, rows *port.Cells) int32 {
@@ -274,7 +327,7 @@ func siRaster(source *port.Cells, at int32, data *port.Cells, rows *port.Cells) 
 	return id
 }
 
-func siExpand(source *port.Cells, canvasW int32, canvasH int32, depth int32, data *port.Cells, rows *port.Cells, out *port.Cells) int32 {
+func siExpand(source *port.Cells, canvasW int32, canvasH int32, depth int32, prepared *port.Cells, bgbase int32, data *port.Cells, rows *port.Cells, out *port.Cells) int32 {
 	if depth > 64 {
 		return 0
 	}
@@ -286,7 +339,9 @@ func siExpand(source *port.Cells, canvasW int32, canvasH int32, depth int32, dat
 			var bounds *port.Cells = port.NewCells()
 			var cursor int32 = displaylist.DlNext(source, at)
 			var nesting int32 = 1
-			var alpha int32 = displaylist.DlArg(source, at, 0)
+			var packed int32 = displaylist.DlArg(source, at, 0)
+			var alpha int32 = packed % 256
+			var blend int32 = packed / 256
 			for (cursor < port.CellsLen(source)) && (nesting > 0) {
 				var op int32 = displaylist.DlOp(source, cursor)
 				if op == 7 {
@@ -309,18 +364,28 @@ func siExpand(source *port.Cells, canvasW int32, canvasH int32, depth int32, dat
 			if svgpaintbounds.SbPaintBounds(child, canvasW, canvasH, bounds) == 0 {
 				return 0
 			}
-			if siExpand(child, canvasW, canvasH, depth+1, data, rows, resolved) == 0 {
+			if siExpand(child, canvasW, canvasH, depth+1, prepared, bgbase, data, rows, resolved) == 0 {
 				return 0
 			}
 			var group int32 = siGroup(resolved, canvasW, canvasH, bounds, data, rows)
 			if group < 0 {
 				return 0
 			}
-			port.CellsPush(out, 18)
-			port.CellsPush(out, 1)
-			port.CellsPush(out, alpha)
+			if blend > 0 {
+				port.CellsPush(out, 43)
+				port.CellsPush(out, 1)
+				port.CellsPush(out, blend)
+			} else {
+				port.CellsPush(out, 18)
+				port.CellsPush(out, 1)
+				port.CellsPush(out, alpha)
+			}
 			displaylist.DlPutImage(out, group, 0, 0, canvasW, canvasH)
-			port.CellsPush(out, 19)
+			if blend > 0 {
+				port.CellsPush(out, 44)
+			} else {
+				port.CellsPush(out, 19)
+			}
 			port.CellsPush(out, 0)
 			at = cursor
 		}
@@ -347,16 +412,19 @@ func siExpand(source *port.Cells, canvasW int32, canvasH int32, depth int32, dat
 			}
 			svgasset.SaCopy(source, at+2+header, maskCount, mask)
 			svgasset.SaCopy(source, at+2+header+maskCount, total-header-maskCount, child)
+			if siMaskImages(mask, mode, prepared, bgbase, data, rows) < 0 {
+				return 0
+			}
 			if svgpaintbounds.SbPaintBounds(mask, mw, mh, maskBounds) == 0 {
 				return 0
 			}
 			if svgpaintbounds.SbPaintBounds(child, mw, mh, childBounds) == 0 {
 				return 0
 			}
-			if siExpand(mask, mw, mh, depth+1, data, rows, resolvedMask) == 0 {
+			if siExpand(mask, mw, mh, depth+1, prepared, bgbase, data, rows, resolvedMask) == 0 {
 				return 0
 			}
-			if siExpand(child, mw, mh, depth+1, data, rows, resolvedChild) == 0 {
+			if siExpand(child, mw, mh, depth+1, prepared, bgbase, data, rows, resolvedChild) == 0 {
 				return 0
 			}
 			var maskId int32 = siGroup(resolvedMask, mw, mh, maskBounds, data, rows)
@@ -395,7 +463,7 @@ func siExpand(source *port.Cells, canvasW int32, canvasH int32, depth int32, dat
 			port.CellsPush(bounds, 0)
 			port.CellsPush(bounds, w)
 			port.CellsPush(bounds, h)
-			if siExpand(child, w, h, depth+1, data, rows, resolved) == 0 {
+			if siExpand(child, w, h, depth+1, prepared, bgbase, data, rows, resolved) == 0 {
 				return 0
 			}
 			var id int32 = siSymbol(resolved, w, h, bounds, data, rows)
@@ -409,6 +477,8 @@ func siExpand(source *port.Cells, canvasW int32, canvasH int32, depth int32, dat
 			var raster int32 = siRaster(source, at, data, rows)
 			if raster >= 0 {
 				displaylist.DlPutImage(out, raster, 0, 0, displaylist.DlArg(source, at, 0), displaylist.DlArg(source, at, 1))
+			} else if (displaylist.DlOp(source, at) == 34) || (displaylist.DlOp(source, at) == 35) {
+				return 0
 			}
 		}
 		if displaylist.DlOp(source, at) == displaylist.DlInstance() {
@@ -423,7 +493,7 @@ func siExpand(source *port.Cells, canvasW int32, canvasH int32, depth int32, dat
 			}
 			svgasset.SaCopy(source, at+4, 4, bounds)
 			svgasset.SaCopy(source, at+8, n, child)
-			if siExpand(child, w, h, depth+1, data, rows, resolved) == 0 {
+			if siExpand(child, w, h, depth+1, prepared, bgbase, data, rows, resolved) == 0 {
 				return 0
 			}
 			var id int32 = siSymbol(resolved, w, h, bounds, data, rows)
@@ -514,7 +584,7 @@ func SiVariants(tape *port.Cells, data *port.Cells, rows *port.Cells, prepared *
 						if ready >= 0 {
 							svgasset.SaCopy(prepared, ready+4, 4, bounds)
 							svgasset.SaCopy(prepared, ready+8, port.CellsAt(prepared, ready+3), resolved)
-							if siExpand(resolved, w, h, 0, data, rows, expanded) == 1 {
+							if siExpand(resolved, w, h, 0, prepared, bgbase, data, rows, expanded) == 1 {
 								variant = siParent(expanded, w, h, source, count, bounds, data, rows)
 							}
 						}
@@ -531,19 +601,180 @@ func SiVariants(tape *port.Cells, data *port.Cells, rows *port.Cells, prepared *
 	return 0
 }
 
-func siPageScope(source *port.Cells, faces [][]byte, w int32, h int32, depth int32, prepared *port.Cells, bgbase int32, data *port.Cells, rows *port.Cells, out *port.Cells) int32 {
+func SiTileFirst(edge int32, tile int32, origin int32, step int32) int32 {
+	if step <= 0 {
+		return origin
+	}
+	var delta int32 = edge - origin
+	var k int32 = delta / step
+	if (delta < 0) && ((delta % step) != 0) {
+		k -= 1
+	}
+	var first int32 = origin + (k * step)
+	if (first + tile) <= edge {
+		first += step
+	}
+	return first
+}
+
+func SiTileCount(edge int32, extent int32, tile int32, first int32, step int32) int32 {
+	if (first >= (edge + extent)) || (extent <= 0) {
+		return 0
+	}
+	if step <= 0 {
+		if (first + tile) <= edge {
+			return 0
+		}
+		return 1
+	}
+	return 1 + (((edge + extent) - first - 1) / step)
+}
+
+func siMaskImages(tape *port.Cells, mode int32, prepared *port.Cells, bgbase int32, data *port.Cells, rows *port.Cells) int32 {
+	var at int32 = 0
+	var out *port.Cells = port.NewCells()
+	if mode == 0 {
+		for at < port.CellsLen(tape) {
+			var op int32 = displaylist.DlOp(tape, at)
+			if (op == displaylist.DlImage()) || (op == displaylist.DlTile()) {
+				var id int32 = displaylist.DlImageId(tape, at)
+				var w int32 = displaylist.DlImageW(tape, at)
+				var h int32 = displaylist.DlImageH(tape, at)
+				if op == displaylist.DlTile() {
+					id = bgbase + displaylist.DlTileId(tape, at)
+					w = displaylist.DlTileTw(tape, at)
+					h = displaylist.DlTileTh(tape, at)
+				}
+				var ready int32 = siPrepared(prepared, -2-id, w, h)
+				if ready >= 0 {
+					var child *port.Cells = port.NewCells()
+					var resolved *port.Cells = port.NewCells()
+					var bounds *port.Cells = port.NewCells()
+					svgasset.SaCopy(prepared, ready+4, 4, bounds)
+					svgasset.SaCopy(prepared, ready+8, port.CellsAt(prepared, ready+3), child)
+					if siExpand(child, w, h, 0, prepared, bgbase, data, rows, resolved) == 0 {
+						return -1
+					}
+					var variant int32 = siParent(resolved, w, h, -2-id, port.CellsAt(prepared, ready+3), bounds, data, rows)
+					if op == displaylist.DlTile() {
+						variant -= bgbase
+					}
+					port.CellsSet(tape, at+2, variant)
+				}
+			}
+			at = displaylist.DlNext(tape, at)
+		}
+	}
+	SiVariants(tape, data, rows, prepared, bgbase)
+	at = 0
+	for at < port.CellsLen(tape) {
+		var op int32 = displaylist.DlOp(tape, at)
+		var next int32 = displaylist.DlNext(tape, at)
+		if op == displaylist.DlTile() {
+			var x int32 = displaylist.DlArg(tape, at, 1)
+			var y int32 = displaylist.DlArg(tape, at, 2)
+			var w int32 = displaylist.DlArg(tape, at, 3)
+			var h int32 = displaylist.DlArg(tape, at, 4)
+			var tw int32 = displaylist.DlTileTw(tape, at)
+			var th int32 = displaylist.DlTileTh(tape, at)
+			var ox int32 = displaylist.DlArg(tape, at, 9)
+			var oy int32 = displaylist.DlArg(tape, at, 10)
+			var sx int32 = displaylist.DlArg(tape, at, 7)
+			var sy int32 = displaylist.DlArg(tape, at, 8)
+			var path *port.Cells = port.NewCells()
+			var firstX int32 = SiTileFirst(x, tw, ox, sx)
+			var firstY int32 = SiTileFirst(y, th, oy, sy)
+			var nx int32 = SiTileCount(x, w, tw, firstX, sx)
+			var ny int32 = SiTileCount(y, h, th, firstY, sy)
+			var image int32 = bgbase + displaylist.DlTileId(tape, at)
+			var base int32 = image * pdfdl.PdImageStride()
+			if port.CellsAt(rows, base+6) == pdfdl.PdKindVector() {
+				port.CellsSet(rows, base+6, pdfdl.PdKindVectorPattern())
+			}
+			vectorpath.VpMove(path, x*16, y*16)
+			vectorpath.VpLine(path, (x+w)*16, y*16)
+			vectorpath.VpLine(path, (x+w)*16, (y+h)*16)
+			vectorpath.VpLine(path, x*16, (y+h)*16)
+			vectorpath.VpClose(path)
+			if ((nx <= 256) && (ny <= 256)) && ((nx * ny) <= 256) {
+				var iy int32 = 0
+				displaylist.DlPutCurveClip(out, 0, path)
+				for iy < ny {
+					var ix int32 = 0
+					for ix < nx {
+						displaylist.DlPutImage(out, bgbase+displaylist.DlTileId(tape, at), firstX+(ix*sx), firstY+(iy*sy), tw, th)
+						ix += 1
+					}
+					iy += 1
+				}
+				displaylist.DlPutUnclip(out)
+			} else {
+				if sx <= 0 {
+					sx = pdfdl.PdLoneStep(w, tw, ox-x)
+				}
+				if sy <= 0 {
+					sy = pdfdl.PdLoneStep(h, th, oy-y)
+				}
+				port.CellsPush(out, 31)
+				port.CellsPush(out, 13+port.CellsLen(path))
+				port.CellsPush(out, 0)
+				port.CellsPush(out, port.CellsLen(path))
+				svgasset.SaCopy(path, 0, port.CellsLen(path), out)
+				port.CellsPush(out, sx*16)
+				port.CellsPush(out, sy*16)
+				port.CellsPush(out, 65536)
+				port.CellsPush(out, 0)
+				port.CellsPush(out, 0)
+				port.CellsPush(out, 65536)
+				port.CellsPush(out, ox*16)
+				port.CellsPush(out, oy*16)
+				port.CellsPush(out, tw)
+				port.CellsPush(out, th)
+				port.CellsPush(out, bgbase+displaylist.DlTileId(tape, at))
+			}
+		} else {
+			svgasset.SaCopy(tape, at, next-at, out)
+		}
+		at = next
+	}
+	port.CellsDrop(tape, 0)
+	svgasset.SaCopy(out, 0, port.CellsLen(out), tape)
+	return 1
+}
+
+func siPageScope(source *port.Cells, faces [][]byte, w int32, h int32, depth int32, parent *port.Cells, prepared *port.Cells, bgbase int32, data *port.Cells, rows *port.Cells, out *port.Cells) int32 {
 	if depth > 64 {
 		return -1
 	}
 	var at int32 = 0
+	var stack *port.Cells = port.NewCells()
+	svgasset.SaCopy(parent, 0, 6, stack)
 	for at < port.CellsLen(source) {
 		var op int32 = displaylist.DlOp(source, at)
 		var total int32 = displaylist.DlLen(source, at)
 		var next int32 = displaylist.DlNext(source, at)
+		var matrix *port.Cells = port.NewCells()
+		svgasset.SaCopy(stack, port.CellsLen(stack)-6, 6, matrix)
+		if op == 13 {
+			var local *port.Cells = port.NewCells()
+			var product *port.Cells = port.NewCells()
+			svgasset.SaCopy(source, at+2, 6, local)
+			if vectorpath.VpCompose(matrix, local, product) == 0 {
+				return -1
+			}
+			svgasset.SaCopy(product, 0, 6, stack)
+		}
+		if op == 14 {
+			if port.CellsLen(stack) <= 6 {
+				return -1
+			}
+			port.CellsDrop(stack, port.CellsLen(stack)-6)
+		}
 		if (op == 20) || (op == 33) {
 			var header int32 = 3
 			var mode int32 = 1
 			var count int32 = displaylist.DlArg(source, at, 2)
+			var rawMask *port.Cells = port.NewCells()
 			var mask *port.Cells = port.NewCells()
 			var resolved *port.Cells = port.NewCells()
 			var bounds *port.Cells = port.NewCells()
@@ -556,9 +787,15 @@ func siPageScope(source *port.Cells, faces [][]byte, w int32, h int32, depth int
 			if (count < 0) || (count > (total - header)) {
 				return -1
 			}
-			svgasset.SaCopy(source, at+2+header, count, mask)
+			svgasset.SaCopy(source, at+2+header, count, rawMask)
+			if pageeffect.PeResolve(rawMask, w, h, matrix, 0, mask) == 0 {
+				return -1
+			}
 			svgasset.SaCopy(source, at+2+header+count, total-header-count, child)
-			if siExpand(mask, w, h, 0, data, rows, resolved) == 0 {
+			if siMaskImages(mask, mode, prepared, bgbase, data, rows) < 0 {
+				return -1
+			}
+			if siExpand(mask, w, h, 0, prepared, bgbase, data, rows, resolved) == 0 {
 				return -1
 			}
 			if svgpaintbounds.SbPaintBounds(resolved, w, h, bounds) == 0 {
@@ -575,7 +812,7 @@ func siPageScope(source *port.Cells, faces [][]byte, w int32, h int32, depth int
 			port.CellsPush(out, mode)
 			shadowraster.SrExpand(child, faces, data, rows)
 			SiVariants(child, data, rows, prepared, bgbase)
-			if siPageScope(child, faces, w, h, depth+1, prepared, bgbase, data, rows, out) < 0 {
+			if siPageScope(child, faces, w, h, depth+1, matrix, prepared, bgbase, data, rows, out) < 0 {
 				return -1
 			}
 			port.CellsPush(out, displaylist.DlMaskPop())
@@ -601,7 +838,14 @@ func SiPageEffects(tape *port.Cells, faces [][]byte, w int32, h int32, prepared 
 		return 0
 	}
 	var out *port.Cells = port.NewCells()
-	if siPageScope(tape, faces, w, h, 0, prepared, bgbase, data, rows, out) < 0 {
+	var identity *port.Cells = port.NewCells()
+	port.CellsPush(identity, 65536)
+	port.CellsPush(identity, 0)
+	port.CellsPush(identity, 0)
+	port.CellsPush(identity, 65536)
+	port.CellsPush(identity, 0)
+	port.CellsPush(identity, 0)
+	if siPageScope(tape, faces, w, h, 0, identity, prepared, bgbase, data, rows, out) < 0 {
 		return -1
 	}
 	port.CellsDrop(tape, 0)

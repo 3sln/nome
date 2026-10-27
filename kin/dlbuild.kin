@@ -21,7 +21,8 @@
 ;; division the box model and the adjoining facts already use: the host reads the
 ;; declarations, kin does the arithmetic.
 (ns nome.dlbuild
-  (:require [nome.clipeffect :refer [hc-start hc-wrap]]
+  (:require [nome.maskeffect :refer [hm-start hm-wrap]]
+            [nome.clipeffect :refer [hc-start hc-wrap]]
             [nome.shadowvalue :refer [sv-start sv-last sv-has sv-alpha]]
             [nome.shadow :refer [sh-box-shape sh-blur-bounds]]
             [nome.transformpaint :refer [hp-at]]
@@ -2224,13 +2225,14 @@
                     (comment "does not neither is written.")
                     (if (== phase (pa-group-begin))
                       (do (cells-push group-starts (cells-len tape))
-                          (if (or (< (bg-opacity colours box) 255) (< (hc-start images) 0)) (dl-put-group tape (bg-opacity colours box)))
+                          (if (or (< (bg-opacity colours box) 255) (and (< (hc-start images) 0) (< (hm-start images) 0))) (dl-put-group tape (bg-opacity colours box)))
                           (set wrote (+ wrote 1))))
                     (if (== phase (pa-group-end))
-                      (do (if (or (< (bg-opacity colours box) 255) (< (hc-start images) 0)) (dl-put-ungroup tape))
+                      (do (if (or (< (bg-opacity colours box) 255) (and (< (hc-start images) 0) (< (hm-start images) 0))) (dl-put-ungroup tape))
                           (if (> (cells-len group-starts) 0)
                             (let [^I32 first (cells-at group-starts (- (cells-len group-starts) 1))]
                               (cells-drop group-starts (- (cells-len group-starts) 1))
+                              (hm-wrap images placed box p first tape)
                               (hc-wrap images placed box p first tape)))
                           (set wrote (+ wrote 1))))
                     (if (== phase (pa-content))

@@ -191,7 +191,7 @@
       (vp-close path)))
     (return rule)))))
 
-(defn ^I32 hc-matrix [^Cells images ^I32 start ^Cells placed ^Cells frags ^I32 box ^I32 p ^:mut ^Cells total]
+(defn ^:pub ^I32 hc-matrix [^Cells images ^I32 start ^Cells placed ^Cells frags ^I32 box ^I32 p ^:mut ^Cells total]
  (let [^Cells chain (new-cells) ^Cells local (new-cells) ^Cells product (new-cells) ^:mut ^I32 b box ^:mut ^I32 depth 0]
   (sv-matrix total 65536 0 0 65536 0 0)
   (while (and (>= b 0) (< depth (cells-at images start)))

@@ -2312,4 +2312,28 @@ public final class Props {
     public static int propClipPath() {
         return 115;
     }
+    public static int propMaskImage() {
+        return 296;
+    }
+    public static int propMaskMode() {
+        return 297;
+    }
+    public static int propMaskSize() {
+        return 301;
+    }
+    public static int propMaskPosition() {
+        return 299;
+    }
+    public static int propMaskRepeat() {
+        return 300;
+    }
+    public static int propMaskOrigin() {
+        return 298;
+    }
+    public static int propMaskClip() {
+        return 294;
+    }
+    public static int propMaskComposite() {
+        return 295;
+    }
 }
