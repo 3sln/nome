@@ -525,8 +525,8 @@
 ;; --------------------------------------------------------------- the arenas
 
 (deftest test-the-arenas
-  (assert-eq (bm-stride) 64
-             "the box model stride is sixty-four (P4.9 S1's four multicol cells)")
+  (assert-eq (bm-stride) 69
+             "the box model stride includes five preferred-ratio/natural-size cells (D1177)")
   ;; A FRESH ROW'S `align-content` IS `stretch` (D960), `ca-stretch`'s 4:
   ;; `normal` is `stretch` in a flex container (css-align-3 §5.3.3), so a
   ;; caller that never sets the cell gets the initial value's behaviour.

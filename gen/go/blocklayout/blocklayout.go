@@ -5,6 +5,7 @@ package blocklayout
 
 import (
 	"nome/adjoin"
+	"nome/aspectratio"
 	"nome/boxtree"
 	"nome/breaks"
 	"nome/display"
@@ -434,6 +435,9 @@ func BmResolveBlocks(model *port.Cells, facts *port.Cells, boxes *port.Cells, ki
 			var v int32 = lu.LuAdd(lu.LuScale(cblock, pct, 6400), port.CellsAt(model, row+BmBlockPctAdd()))
 			// AND WHAT A `calc()` ADDS (D908), nought for a bare one.
 			port.CellsSet(model, row+BmBlockSize(), v)
+			if (port.CellsAt(model, row+66) & 1) == 1 {
+				port.CellsSet(model, row+66, port.CellsAt(model, row+66)-1)
+			}
 			// AND THE FACTS FOLLOW: a box whose height was a
 			// percentage was pushed as `height-auto`, and an empty
 			// one would collapse through as though it had none.
@@ -603,7 +607,8 @@ func BmUsedInline(model *port.Cells, box int32, avail int32) int32 {
 	// one, and its computed size -- a length or `auto` -- otherwise.
 	var pct int32 = BmPctOf(model, box)
 	if sizing.SzIsAuto(pct) == 1 {
-		return BmInlineOf(model, box)
+		var preferred int32 = BmInlineOf(model, box)
+		return aspectratio.ArWidth(model, box, preferred)
 	}
 	if sizing.SzIsAuto(avail) == 1 {
 		return sizing.SzAuto()
@@ -678,6 +683,11 @@ func BmPushBounded(model *port.Cells, mbs int32, mbe int32, mis int32, mie int32
 	port.CellsPush(model, 0)
 	port.CellsPush(model, multicol.MuAuto())
 	port.CellsPush(model, multicol.MuAuto())
+	port.CellsPush(model, 0)
+	port.CellsPush(model, 0)
+	port.CellsPush(model, 0)
+	port.CellsPush(model, 0)
+	port.CellsPush(model, 0)
 	port.CellsPush(model, 0)
 	port.CellsPush(model, 0)
 	return row
@@ -1023,6 +1033,7 @@ func BlContentInlineCache(model *port.Cells, boxes *port.Cells, kids *port.Cells
 	if BmAt(model, box, BmGridRowtab()) >= 0 {
 		replacedsize.NrInline(model, box, content, BmBlockSize())
 	}
+	aspectratio.ArHeight(model, box, content)
 	if box < port.CellsLen(out) {
 		port.CellsSet(out, box, content)
 	}
@@ -1162,7 +1173,7 @@ func blBlockSizeRaw(boxes *port.Cells, kids *port.Cells, facts *port.Cells, mode
 	// added back on at the end -- 10.6.3 measures the CONTENT height
 	// and a fragment's size is its border box.
 	var computed int32 = BmAt(model, box, BmBlockSize())
-	if sizing.SzIsAuto(computed) == 0 {
+	if (sizing.SzIsAuto(computed) == 0) && (aspectratio.ArContentMin(model, box) == 0) {
 		return lu.LuAdd(lu.LuAdd(lu.LuClamp(computed), lu.LuClamp(BmAt(model, box, BmEdgesBlockStart()))), bottomEdge)
 	}
 	if adjoin.AjLastInFlow(boxes, kids, facts, box) == -1 {
@@ -1189,6 +1200,11 @@ func blBlockSize(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *
 	var inside int32 = lu.LuSub(lu.LuSub(raw, top), bottomEdge)
 	var hi int32 = bmBlockMaxOf(model, box)
 	var lo int32 = BmAt(model, box, BmMinBlock())
+	if aspectratio.ArContentMin(model, box) == 1 {
+		if inside < BmAt(model, box, BmBlockSize()) {
+			inside = BmAt(model, box, BmBlockSize())
+		}
+	}
 	if sizing.SzIsAuto(hi) == 0 {
 		if hi != sizing.SzNoMax() {
 			if inside > hi {
@@ -2788,6 +2804,17 @@ func blColItem(cands *port.Cells, frags *port.Cells, model *port.Cells, facts *p
 	var base int32 = h
 	var lo int32 = BmAt(model, kb, BmMinBlock())
 	var hyp int32 = 0
+	var cross int32 = fragment.FrAt(frags, f, fragment.FfInlineSize()) - (BmAt(model, kb, BmEdgesInlineStart()) + BmAt(model, kb, BmEdgesInlineEnd()))
+	var crossDefinite int32 = 0
+	if aspectratio.ArFlags(model, kb) != 0 {
+		if ((aspectratio.ArFlags(model, kb) & 16) == 0) || ((sizing.SzIsAuto(BmPctOf(model, kb)) == 0) || (BmAt(model, kb, BmAlignSelf()) == flexcross.CaStretch())) {
+			crossDefinite = 1
+		}
+		var ratioBase int32 = aspectratio.ArBlockBase(model, kb, cross, crossDefinite)
+		if sizing.SzIsAuto(ratioBase) == 0 {
+			base = ratioBase
+		}
+	}
 	if sizing.SzIsAuto(basis) == 0 {
 		base = basis
 	}
@@ -2803,6 +2830,11 @@ func blColItem(cands *port.Cells, frags *port.Cells, model *port.Cells, facts *p
 	if lo == 0 {
 		if adjoin.AfAt(facts, kb, adjoin.AfHeightAuto()) == 1 {
 			lo = h
+		}
+	}
+	if aspectratio.ArFlags(model, kb) != 0 {
+		if (BmAt(model, kb, BmMinBlock()) == 0) || ((aspectratio.ArFlags(model, kb) & 64) == 64) {
+			lo = aspectratio.ArFlexBlockMinimum(model, kb, h, cross, crossDefinite)
 		}
 	}
 	hyp = base

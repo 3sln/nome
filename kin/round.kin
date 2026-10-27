@@ -33,7 +33,8 @@
 ;; and it is what lets the projection loop hand the SAME arenas to every round
 ;; -- which is the whole reason the loop can be a loop and not a leak.
 (ns nome.round
-  (:require [nome.lang :refer [I32 Cells new-cells]]
+  (:require [nome.aspectratio :refer [ar-flags ar-width ar-flex-minimum ar-inline-minimum ar-row-height ar-content-value ar-clamp-content]]
+            [nome.lang :refer [I32 Cells new-cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
                                cells-set limit-of limit-breach]]
             [nome.dom :refer [node-count node-at nf-parent]]
@@ -55,7 +56,7 @@
             [nome.tablepage :refer [tp-repeated]]
             [nome.blocklayout :refer [bm-base-first bl-layout bl-break-at bl-before bl-stride
                                       bl-token-at
-                                      bm-at bm-inline-of bm-block-size
+                                      bm-at bm-inline-of bm-used-inline bm-block-size
                                       bm-edges-inline-start bm-edges-inline-end
                                       bm-edges-block-start bm-edges-block-end
                                       bm-margin-inline-start
@@ -1896,6 +1897,10 @@
           (if (== (bm-at model b (bm-shrunk)) 1)
             (cells-set model (+ (* b (bm-stride)) (bm-inline-size)) (sz-auto)))
           (set b (+ b 1))))
+    (let [^:mut ^I32 ratio-box 0]
+      (while (< ratio-box n)
+        (do (ar-inline-minimum model ratio-box (bl-in-at intr ratio-box (bl-in-min)))
+            (set ratio-box (+ ratio-box 1)))))
     (bl-content-inline model boxes kids root inline dir widths)
     (set b 0)
     (while (< b n)
@@ -2084,6 +2089,10 @@
           (set b (+ b 1))))
     (if (< root 0)
       (return 0))
+    (let [^:mut ^I32 ratio-box 0]
+      (while (< ratio-box n)
+        (do (ar-inline-minimum model ratio-box (bl-in-at intr ratio-box (bl-in-min)))
+            (set ratio-box (+ ratio-box 1)))))
     (bl-content-inline model boxes kids root inline dir widths)
     (set b 0)
     (while (< b n)
@@ -2091,13 +2100,21 @@
             (if (< (bm-at model b (bm-flex-dir)) 2)
               (let [^I32 count (bx-at boxes b (bf-count))
                     ^:mut ^I32 got 0
-                    ^:mut ^I32 k 0]
+                    ^:mut ^I32 k 0 ^:mut ^I32 stretch-cross (sz-auto)]
+                (if (and (== (af-at facts b (af-height-auto)) 0) (== (bm-at model b (bm-flex-wrap)) 0))
+                  (let [^I32 preferred-cross (bm-at model b (bm-block-size))]
+                    (if (== (sz-is-auto preferred-cross) 0)
+                      (let [^I32 content-cross (ar-content-value model b 1 preferred-cross)]
+                        (set stretch-cross (ar-clamp-content model b 1 content-cross))))))
                 (cells-drop items 0)
                 (while (< k count)
                   (do (let [^I32 kid (bx-kid boxes kids b k)]
                         (if (== (af-at facts kid (af-flow)) 1)
+                          (do (if (and (== (sz-is-auto stretch-cross) 0) (== (bm-at model kid (bm-align-self)) (ca-stretch)))
+                                (ar-row-height model kid stretch-cross))
                           (let [^I32 basis (bm-at model kid (bm-flex-basis))
-                                ^I32 width (bm-inline-of model kid)
+                                ^I32 containing-width (cells-at widths b)
+                                ^I32 width (bm-used-inline model kid containing-width)
                                 ^I32 imin (bl-in-at intr kid (bl-in-min))
                                 ^:mut ^I32 base (bl-in-at intr kid (bl-in-max))
                                 ^:mut ^I32 lo (bm-at model kid (bm-min-inline-size))
@@ -2119,6 +2136,9 @@
                                   (if (== (sz-is-auto width) 0)
                                     (if (< width lo)
                                       (set lo width)))))
+                            (if (!= (ar-flags model kid) 0)
+                              (if (or (== (bm-at model kid (bm-min-inline-size)) 0) (== (bit-and (ar-flags model kid) 32) 32))
+                                (set lo (ar-flex-minimum model kid imin width))))
                             (set hyp base)
                             (comment "A NEGATIVE MAXIMUM IS NONE, which is")
                             (comment "`sz-no-max` and what `fx-resolve` reads.")
@@ -2138,7 +2158,7 @@
                                               (bm-at model kid (bm-edges-inline-end)))
                                            (+ (bl-margin (bm-at model kid (bm-margin-inline-start)))
                                               (bl-margin (bm-at model kid (bm-margin-inline-end))))))
-                            (set got (+ got 1)))))
+                            (set got (+ got 1))))))
                       (set k (+ k 1))))
                 (if (> got 0)
                   (do (rd-flex-lines model boxes kids facts items target frozen

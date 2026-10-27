@@ -1,0 +1,33 @@
+{
+  "sizing-ratio-cards": {
+    "hashes": {
+      "go": "5581b87064b87ca831edd3e5c27cd2d3d0a03ede48c8c057bdda23e56a5eb333",
+      "rust": "5581b87064b87ca831edd3e5c27cd2d3d0a03ede48c8c057bdda23e56a5eb333",
+      "java": "5581b87064b87ca831edd3e5c27cd2d3d0a03ede48c8c057bdda23e56a5eb333",
+      "csharp": "5581b87064b87ca831edd3e5c27cd2d3d0a03ede48c8c057bdda23e56a5eb333"
+    },
+    "qpdf": true
+  },
+  "aspectinput/values": {
+    "hashes": {
+      "go": "fe822cfbdf08a0356414920ffc9f75b402a86ad166e765a58bf9e7d9d51310c7",
+      "rust": "fe822cfbdf08a0356414920ffc9f75b402a86ad166e765a58bf9e7d9d51310c7",
+      "java": "fe822cfbdf08a0356414920ffc9f75b402a86ad166e765a58bf9e7d9d51310c7",
+      "csharp": "fe822cfbdf08a0356414920ffc9f75b402a86ad166e765a58bf9e7d9d51310c7"
+    },
+    "qpdf": true
+  },
+  "frozen_control": {
+    "failures": [
+      "raster"
+    ],
+    "per_page": [
+      {
+        "mae": 0.03264015976761075,
+        "ink_diff": 0.6178882465751542
+      }
+    ],
+    "text_diff": 0.0,
+    "text_edits": []
+  }
+}

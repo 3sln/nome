@@ -507,6 +507,18 @@ public static class Layoutfill {
         int wv = Usedlen.UlSize(t, rows, lens, el, Usedlen.UlWidth());
         int hv = Usedlen.UlSize(t, rows, lens, el, Usedlen.UlHeight());
         int nwpx = Paintfill.PfImageWidth(imgs, el);
+        nome.Port.Cells ratio = nome.Port.NewCells();
+        int ratioOk = Aspectvalue.ArRead(t, rows, el, Paintfill.PfNatural(imgs, el, 2), Paintfill.PfNatural(imgs, el, 3), ratio);
+        int wa = Sizing.SzIsAuto(wv);
+        int ha = Sizing.SzIsAuto(hv);
+        if ((nwpx == -1) && (Boxtree.BxAt(boxes, b, Boxtree.BfOuter()) == Display.OtInline())) {
+            if (Boxtree.BxAt(boxes, b, Boxtree.BfInner()) == Display.ItFlow()) {
+                ratioOk = 0;
+            }
+        }
+        if ((Boxtree.BxAt(boxes, b, Boxtree.BfInner()) >= Display.ItTableRow()) && (Boxtree.BxAt(boxes, b, Boxtree.BfInner()) <= Display.ItTableColumnGroup())) {
+            ratioOk = 0;
+        }
         // A REPLACED ELEMENT IS SIZED BY §10.3.2 AND §10.6.2 (D926); a
         // percentage is layout's and is left to it.
         if (nwpx >= 0) {
@@ -517,6 +529,14 @@ public static class Layoutfill {
                     int rw = Paintfill.PfNatural(imgs, el, 2);
                     int rh = Paintfill.PfNatural(imgs, el, 3);
                     int w = Sizing.SzReplaced(wv, hv, nw, nh, rw, rh, 1);
+                    if (ratioOk == 1) {
+                        if (nome.Port.CellsAt(ratio, 2) > 0) {
+                            rw = nome.Port.CellsAt(ratio, 0);
+                            rh = nome.Port.CellsAt(ratio, 1);
+                            nh = -1;
+                            w = Sizing.SzReplaced(wv, hv, nw, nh, rw, rh, 1);
+                        }
+                    }
                     if ((rw == -1160) && (Genalt.GaImage(nodes, source, el) == 1)) {
                         int key = Dom.NodeAt(nodes, el, Dom.NfStart());
                         int owner = nome.Port.CellsAt(source, key + 3);
@@ -625,6 +645,54 @@ public static class Layoutfill {
             Blocklayout.BmSetBlockBoundPct(model, row, 1, bmaxp);
         }
         Blocklayout.BmSetBlockBounds(model, row, Usedlen.UlMin(t, rows, lens, el, bminK), Usedlen.UlMax(t, rows, lens, el, bmaxK));
+        if (ratioOk == 1) {
+            int ri = nome.Port.CellsAt(ratio, 0);
+            int rb = nome.Port.CellsAt(ratio, 1);
+            int flags = 0;
+            int minslot = Usedtext.UsMinHeight();
+            int inlineMinslot = Usedtext.UsMinWidth();
+            int automaticBlock = ha;
+            int automaticInline = wa;
+            if (Wm.WmVertical(mode) == 1) {
+                ri = nome.Port.CellsAt(ratio, 1);
+                rb = nome.Port.CellsAt(ratio, 0);
+                minslot = Usedtext.UsMinWidth();
+                inlineMinslot = Usedtext.UsMinHeight();
+                automaticBlock = wa;
+                automaticInline = ha;
+            }
+            if (automaticBlock == 1) {
+                flags += 1;
+            }
+            if ((nome.Port.CellsAt(ratio, 2) == 1) && (Usedtext.UtWord(t, rows, el, Usedtext.UsBoxSizing(), Kwtable.KwtBoxSizing()) == 0)) {
+                flags += 2;
+            }
+            if ((Usedtext.UtBlank(t, rows, el, minslot) == 1) || (Usedtext.UtWord(t, rows, el, minslot, Kwtable.KwtBoxLength()) == 0)) {
+                if ((Usedtext.UtWord(t, rows, el, Usedtext.UsOverflowX(), Kwtable.KwtOverflow()) >= 0) && (Usedtext.UtWord(t, rows, el, Usedtext.UsOverflowY(), Kwtable.KwtOverflow()) >= 0)) {
+                    flags += 64;
+                    if (nwpx < 0) {
+                        flags += 4;
+                    }
+                }
+            }
+            if (nwpx >= 0) {
+                flags += 8;
+            }
+            if (automaticInline == 1) {
+                flags += 16;
+            }
+            if ((Usedtext.UtBlank(t, rows, el, inlineMinslot) == 1) || (Usedtext.UtWord(t, rows, el, inlineMinslot, Kwtable.KwtBoxLength()) == 0)) {
+                if ((Usedtext.UtWord(t, rows, el, Usedtext.UsOverflowX(), Kwtable.KwtOverflow()) >= 0) && (Usedtext.UtWord(t, rows, el, Usedtext.UsOverflowY(), Kwtable.KwtOverflow()) >= 0)) {
+                    flags += 32;
+                }
+            }
+            Aspectratio.ArSet(model, row, ri, rb, flags);
+            int naturalW = Paintfill.PfNatural(imgs, el, 0);
+            int naturalH = Paintfill.PfNatural(imgs, el, 1);
+            int naturalInline = Geom.GmInlineSize(naturalW, naturalH, mode);
+            int naturalBlock = Geom.GmBlockSize(naturalW, naturalH, mode);
+            Aspectratio.ArSetNatural(model, row, naturalInline, naturalBlock);
+        }
         LoFlexCells(t, rows, lens, nodes, el, row, model);
         int multicol = LoMulticolCells(t, rows, sizes, lens, el, Boxtree.BxAt(boxes, b, Boxtree.BfInner()), Boxtree.BxAt(boxes, b, Boxtree.BfOuter()), row, root, model);
         int cs = LoGridLine(t, rows, toks, names, text, el, Usedtext.UsGridColumnStart(), 0);
@@ -659,6 +727,9 @@ public static class Layoutfill {
         Blocklayout.BmSetGridFlow(model, row, LoGridFlow(t, rows, el));
         if (Usedtext.UtWord(t, rows, el, Usedtext.UsBoxSizing(), Kwtable.KwtBoxSizing()) == 0) {
             Blocklayout.BmSetBorderBox(model, row);
+            if (ratioOk == 1) {
+                Aspectratio.ArNaturalBox(model, row);
+            }
         }
         int block = 0;
         int hauto = 0;
@@ -677,7 +748,9 @@ public static class Layoutfill {
             block = 1;
         }
         if (bsize == Sizing.SzAuto()) {
-            hauto = 1;
+            if (ratioOk == 0) {
+                hauto = 1;
+            }
         }
         if (bsize == 0) {
             hzero = 1;

@@ -5,7 +5,7 @@ namespace nome;
 
 public static class Tabledata {
     public static int TdModelStride() {
-        return 64;
+        return 69;
     }
     public static int TdSlot() {
         return 57;

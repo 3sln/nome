@@ -381,6 +381,7 @@ func FpLayout(sourceboxes *port.Cells, nodes *port.Cells, attrs *port.Cells, tex
 	FpCopy(nodes, ns)
 	FpCopy(text, txt)
 	FpCopy(rows, localrows)
+	port.CellsDrop(localrows, usedtext.UtDenseLen(rows))
 	FpCopy(pgen, pg)
 	for i < port.BlobLen(t) {
 		port.BytesPush(mt, port.BlobU8(t, i))
@@ -393,6 +394,17 @@ func FpLayout(sourceboxes *port.Cells, nodes *port.Cells, attrs *port.Cells, tex
 		port.CellsPush(localrows, -1)
 	}
 	fpRootRow(cpg, cdt, cdx, cdb, t, rows, rel, area, page, prog, mt, localrows)
+	if usedtext.UtDenseLen(rows) < port.CellsLen(rows) {
+		var dense int32 = port.CellsLen(localrows)
+		var sparse int32 = usedtext.UtDenseLen(rows)
+		for sparse < (port.CellsLen(rows) - 3) {
+			port.CellsPush(localrows, port.CellsAt(rows, sparse))
+			sparse += 1
+		}
+		port.CellsPush(localrows, dense)
+		port.CellsPush(localrows, port.CellsAt(rows, port.CellsLen(rows)-2))
+		port.CellsPush(localrows, -1156001)
+	}
 	i = 0
 	for i < port.CellsLen(state) {
 		if port.CellsAt(state, i) == 2 {

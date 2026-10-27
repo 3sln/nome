@@ -1,0 +1,41 @@
+{
+  "implementation_sha256": "a608abb3a6daaabc4ef26398a41415e4cc414cec6156fd0516927d81e7637911",
+  "commands": [
+    {
+      "gate": "engine",
+      "args": [
+        "engine"
+      ],
+      "exit": 0,
+      "green": true,
+      "log": "gate-engine.txt.gz"
+    },
+    {
+      "gate": "unit",
+      "args": [
+        "unit"
+      ],
+      "exit": 0,
+      "green": true,
+      "log": "gate-unit.txt.gz"
+    },
+    {
+      "gate": "limits",
+      "args": [
+        "limits"
+      ],
+      "exit": 0,
+      "green": true,
+      "log": "gate-limits.txt.gz"
+    },
+    {
+      "gate": "identity",
+      "args": [
+        "identity"
+      ],
+      "exit": 0,
+      "green": true,
+      "log": "gate-identity.txt.gz"
+    }
+  ]
+}

@@ -2,6 +2,7 @@
 // source: nome.intrinsic
 
 use crate::nome::adjoin::*;
+use crate::nome::aspectratio::*;
 use crate::nome::blocklayout::*;
 use crate::nome::boxtree::*;
 use crate::nome::lines::*;
@@ -283,6 +284,9 @@ pub fn in_fill(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, fa
         k += 1;
     }
     if pa_context(boxes, kids, facts, r#box) == 1 {
+        let ratio_min: i32 = ar_intrinsic(model, r#box, in_at(intr, r#box, in_min()));
+        let ratio_max: i32 = ar_intrinsic(model, r#box, in_at(intr, r#box, in_max()));
+        in_set(intr, r#box, ratio_min, ratio_max);
         return 0;
     }
     let said: i32 = bm_inline_of(model, r#box);
@@ -316,7 +320,7 @@ pub fn in_fill(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, fa
         c += 1;
     }
     wmax = lu_max(wmax, run);
-    in_set(intr, r#box, wmin, wmax);
+    in_set(intr, r#box, ar_intrinsic(model, r#box, wmin), ar_intrinsic(model, r#box, wmax));
     return 0;
 }
 pub fn in_min_content(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, intr: &mut crate::port::Cells, r#box: i32) -> i32 {

@@ -339,6 +339,9 @@ public static class Blocklayout {
                 int v = Lu.LuAdd(Lu.LuScale(cblock, pct, 6400), nome.Port.CellsAt(model, row + BmBlockPctAdd()));
                 // AND WHAT A `calc()` ADDS (D908), nought for a bare one.
                 nome.Port.CellsSet(model, row + BmBlockSize(), v);
+                if ((nome.Port.CellsAt(model, row + 66) & 1) == 1) {
+                    nome.Port.CellsSet(model, row + 66, nome.Port.CellsAt(model, row + 66) - 1);
+                }
                 // AND THE FACTS FOLLOW: a box whose height was a
                 // percentage was pushed as `height-auto`, and an empty
                 // one would collapse through as though it had none.
@@ -505,7 +508,8 @@ public static class Blocklayout {
         // one, and its computed size -- a length or `auto` -- otherwise.
         int pct = BmPctOf(model, box);
         if (Sizing.SzIsAuto(pct) == 1) {
-            return BmInlineOf(model, box);
+            int preferred = BmInlineOf(model, box);
+            return Aspectratio.ArWidth(model, box, preferred);
         }
         if (Sizing.SzIsAuto(avail) == 1) {
             return Sizing.SzAuto();
@@ -579,6 +583,11 @@ public static class Blocklayout {
         nome.Port.CellsPush(model, 0);
         nome.Port.CellsPush(model, Multicol.MuAuto());
         nome.Port.CellsPush(model, Multicol.MuAuto());
+        nome.Port.CellsPush(model, 0);
+        nome.Port.CellsPush(model, 0);
+        nome.Port.CellsPush(model, 0);
+        nome.Port.CellsPush(model, 0);
+        nome.Port.CellsPush(model, 0);
         nome.Port.CellsPush(model, 0);
         nome.Port.CellsPush(model, 0);
         return row;
@@ -889,6 +898,7 @@ public static class Blocklayout {
         if (BmAt(model, box, BmGridRowtab()) >= 0) {
             Replacedsize.NrInline(model, box, content, BmBlockSize());
         }
+        Aspectratio.ArHeight(model, box, content);
         if (box < nome.Port.CellsLen(@out)) {
             nome.Port.CellsSet(@out, box, content);
         }
@@ -1022,7 +1032,7 @@ public static class Blocklayout {
         // added back on at the end -- 10.6.3 measures the CONTENT height
         // and a fragment's size is its border box.
         int computed = BmAt(model, box, BmBlockSize());
-        if (Sizing.SzIsAuto(computed) == 0) {
+        if ((Sizing.SzIsAuto(computed) == 0) && (Aspectratio.ArContentMin(model, box) == 0)) {
             return Lu.LuAdd(Lu.LuAdd(Lu.LuClamp(computed), Lu.LuClamp(BmAt(model, box, BmEdgesBlockStart()))), bottomEdge);
         }
         if (Adjoin.AjLastInFlow(boxes, kids, facts, box) == -1) {
@@ -1048,6 +1058,11 @@ public static class Blocklayout {
         int inside = Lu.LuSub(Lu.LuSub(raw, top), bottomEdge);
         int hi = BmBlockMaxOf(model, box);
         int lo = BmAt(model, box, BmMinBlock());
+        if (Aspectratio.ArContentMin(model, box) == 1) {
+            if (inside < BmAt(model, box, BmBlockSize())) {
+                inside = BmAt(model, box, BmBlockSize());
+            }
+        }
         if (Sizing.SzIsAuto(hi) == 0) {
             if (hi != Sizing.SzNoMax()) {
                 if (inside > hi) {
@@ -2573,6 +2588,17 @@ public static class Blocklayout {
         int @base = h;
         int lo = BmAt(model, kb, BmMinBlock());
         int hyp = 0;
+        int cross = Fragment.FrAt(frags, f, Fragment.FfInlineSize()) - (BmAt(model, kb, BmEdgesInlineStart()) + BmAt(model, kb, BmEdgesInlineEnd()));
+        int crossDefinite = 0;
+        if (Aspectratio.ArFlags(model, kb) != 0) {
+            if (((Aspectratio.ArFlags(model, kb) & 16) == 0) || ((Sizing.SzIsAuto(BmPctOf(model, kb)) == 0) || (BmAt(model, kb, BmAlignSelf()) == Flexcross.CaStretch()))) {
+                crossDefinite = 1;
+            }
+            int ratioBase = Aspectratio.ArBlockBase(model, kb, cross, crossDefinite);
+            if (Sizing.SzIsAuto(ratioBase) == 0) {
+                @base = ratioBase;
+            }
+        }
         if (Sizing.SzIsAuto(basis) == 0) {
             @base = basis;
         }
@@ -2588,6 +2614,11 @@ public static class Blocklayout {
         if (lo == 0) {
             if (Adjoin.AfAt(facts, kb, Adjoin.AfHeightAuto()) == 1) {
                 lo = h;
+            }
+        }
+        if (Aspectratio.ArFlags(model, kb) != 0) {
+            if ((BmAt(model, kb, BmMinBlock()) == 0) || ((Aspectratio.ArFlags(model, kb) & 64) == 64)) {
+                lo = Aspectratio.ArFlexBlockMinimum(model, kb, h, cross, crossDefinite);
             }
         }
         hyp = @base;

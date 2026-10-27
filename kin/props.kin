@@ -1204,3 +1204,4 @@
 (defn ^:pub ^I32 prop-outline-width [] (return 329))
 (defn ^:pub ^I32 prop-outline-color [] (return 326))
 (defn ^:pub ^I32 prop-outline-offset [] (return 327))
+(defn ^:pub ^I32 prop-aspect-ratio [] (return 19))

@@ -1527,6 +1527,12 @@ public static class Textpass {
         int firstb = (ft + fbl) + nome.Port.CellsAt(cum, 0);
         nome.Port.CellsSet(lastBase, b, lastb);
         Blocklayout.BmSetBaselines(model, b, firstb, lastb);
+        Aspectratio.ArRecordContent(model, b, total);
+        if (Aspectratio.ArContentMin(model, b) == 1) {
+            if (total > Blocklayout.BmAt(model, b, Blocklayout.BmBlockSize())) {
+                nome.Port.CellsSet(model, (b * Blocklayout.BmStride()) + Blocklayout.BmBlockSize(), total);
+            }
+        }
         if ((Blocklayout.BmAt(model, b, Blocklayout.BmBlockSize()) == Sizing.SzAuto()) || (nome.Port.CellsAt(auto, b) == 1)) {
             nome.Port.CellsSet(auto, b, 1);
             nome.Port.CellsSet(model, (b * Blocklayout.BmStride()) + Blocklayout.BmBlockSize(), total);

@@ -699,3 +699,13 @@ the first element in the corpus.
   work is.
 - **`ctx.acquire`** (SPEC §2.0, P2.3's `Provider`), and the disconnection
   result shape.
+
+## Preferred aspect ratios (D1177)
+
+`aspect ratio:` rows read the spec-derived cases in
+`test/acceptance/aspectinput/cases.json`. They compare production background
+geometry in LayoutUnits, including replaced PNGs, natural/authored ratio
+selection, automatic minimums and percentage/flex sizing. The acceptance CDP
+observer cross-checks the same authored fixtures against Chrome. Arithmetic,
+original failures and verification receipts are in
+`docs/research/css-aspect-ratio.md`.

@@ -1,0 +1,14 @@
+{
+  "implementation_sha256": "8a9dbc7af2c9d43869da549472e212bd8f8b78dcd2d62619556c5703342c3223",
+  "engine": 2435,
+  "unit_per_language": 1267,
+  "mutants": 4,
+  "required_gates": 64,
+  "acceptance": 62,
+  "prior_acceptance": 61,
+  "prior_pdfs": 788,
+  "four_host_comparisons": 3152,
+  "intended_prior_pdf_changes": [],
+  "new_four_host_pdfs": 8,
+  "words": 29
+}

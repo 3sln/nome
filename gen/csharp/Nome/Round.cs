@@ -1557,6 +1557,11 @@ public static class Round {
             }
             b += 1;
         }
+        int ratioBox = 0;
+        while (ratioBox < n) {
+            Aspectratio.ArInlineMinimum(model, ratioBox, Blocklayout.BlInAt(intr, ratioBox, Blocklayout.BlInMin()));
+            ratioBox += 1;
+        }
         Blocklayout.BlContentInline(model, boxes, kids, root, inline, dir, widths);
         b = 0;
         while (b < n) {
@@ -1756,6 +1761,11 @@ public static class Round {
         if (root < 0) {
             return 0;
         }
+        int ratioBox = 0;
+        while (ratioBox < n) {
+            Aspectratio.ArInlineMinimum(model, ratioBox, Blocklayout.BlInAt(intr, ratioBox, Blocklayout.BlInMin()));
+            ratioBox += 1;
+        }
         Blocklayout.BlContentInline(model, boxes, kids, root, inline, dir, widths);
         b = 0;
         while (b < n) {
@@ -1764,12 +1774,24 @@ public static class Round {
                     int count = Boxtree.BxAt(boxes, b, Boxtree.BfCount());
                     int got = 0;
                     int k = 0;
+                    int stretchCross = Sizing.SzAuto();
+                    if ((Adjoin.AfAt(facts, b, Adjoin.AfHeightAuto()) == 0) && (Blocklayout.BmAt(model, b, Blocklayout.BmFlexWrap()) == 0)) {
+                        int preferredCross = Blocklayout.BmAt(model, b, Blocklayout.BmBlockSize());
+                        if (Sizing.SzIsAuto(preferredCross) == 0) {
+                            int contentCross = Aspectratio.ArContentValue(model, b, 1, preferredCross);
+                            stretchCross = Aspectratio.ArClampContent(model, b, 1, contentCross);
+                        }
+                    }
                     nome.Port.CellsDrop(items, 0);
                     while (k < count) {
                         int kid = Boxtree.BxKid(boxes, kids, b, k);
                         if (Adjoin.AfAt(facts, kid, Adjoin.AfFlow()) == 1) {
+                            if ((Sizing.SzIsAuto(stretchCross) == 0) && (Blocklayout.BmAt(model, kid, Blocklayout.BmAlignSelf()) == Flexcross.CaStretch())) {
+                                Aspectratio.ArRowHeight(model, kid, stretchCross);
+                            }
                             int basis = Blocklayout.BmAt(model, kid, Blocklayout.BmFlexBasis());
-                            int width = Blocklayout.BmInlineOf(model, kid);
+                            int containingWidth = nome.Port.CellsAt(widths, b);
+                            int width = Blocklayout.BmUsedInline(model, kid, containingWidth);
                             int imin = Blocklayout.BlInAt(intr, kid, Blocklayout.BlInMin());
                             int @base = Blocklayout.BlInAt(intr, kid, Blocklayout.BlInMax());
                             int lo = Blocklayout.BmAt(model, kid, Blocklayout.BmMinInlineSize());
@@ -1793,6 +1815,11 @@ public static class Round {
                                     if (width < lo) {
                                         lo = width;
                                     }
+                                }
+                            }
+                            if (Aspectratio.ArFlags(model, kid) != 0) {
+                                if ((Blocklayout.BmAt(model, kid, Blocklayout.BmMinInlineSize()) == 0) || ((Aspectratio.ArFlags(model, kid) & 32) == 32)) {
+                                    lo = Aspectratio.ArFlexMinimum(model, kid, imin, width);
                                 }
                             }
                             hyp = @base;

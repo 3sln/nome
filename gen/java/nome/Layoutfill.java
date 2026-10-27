@@ -507,6 +507,18 @@ public final class Layoutfill {
         int wv = Usedlen.ulSize(t, rows, lens, el, Usedlen.ulWidth());
         int hv = Usedlen.ulSize(t, rows, lens, el, Usedlen.ulHeight());
         int nwpx = Paintfill.pfImageWidth(imgs, el);
+        nome.Port.Cells ratio = nome.Port.newCells();
+        int ratioOk = Aspectvalue.arRead(t, rows, el, Paintfill.pfNatural(imgs, el, 2), Paintfill.pfNatural(imgs, el, 3), ratio);
+        int wa = Sizing.szIsAuto(wv);
+        int ha = Sizing.szIsAuto(hv);
+        if ((nwpx == -1) && (Boxtree.bxAt(boxes, b, Boxtree.bfOuter()) == Display.otInline())) {
+            if (Boxtree.bxAt(boxes, b, Boxtree.bfInner()) == Display.itFlow()) {
+                ratioOk = 0;
+            }
+        }
+        if ((Boxtree.bxAt(boxes, b, Boxtree.bfInner()) >= Display.itTableRow()) && (Boxtree.bxAt(boxes, b, Boxtree.bfInner()) <= Display.itTableColumnGroup())) {
+            ratioOk = 0;
+        }
         // A REPLACED ELEMENT IS SIZED BY §10.3.2 AND §10.6.2 (D926); a
         // percentage is layout's and is left to it.
         if (nwpx >= 0) {
@@ -517,6 +529,14 @@ public final class Layoutfill {
                     int rw = Paintfill.pfNatural(imgs, el, 2);
                     int rh = Paintfill.pfNatural(imgs, el, 3);
                     int w = Sizing.szReplaced(wv, hv, nw, nh, rw, rh, 1);
+                    if (ratioOk == 1) {
+                        if (nome.Port.cellsAt(ratio, 2) > 0) {
+                            rw = nome.Port.cellsAt(ratio, 0);
+                            rh = nome.Port.cellsAt(ratio, 1);
+                            nh = -1;
+                            w = Sizing.szReplaced(wv, hv, nw, nh, rw, rh, 1);
+                        }
+                    }
                     if ((rw == -1160) && (Genalt.gaImage(nodes, source, el) == 1)) {
                         int key = Dom.nodeAt(nodes, el, Dom.nfStart());
                         int owner = nome.Port.cellsAt(source, key + 3);
@@ -625,6 +645,54 @@ public final class Layoutfill {
             Blocklayout.bmSetBlockBoundPct(model, row, 1, bmaxp);
         }
         Blocklayout.bmSetBlockBounds(model, row, Usedlen.ulMin(t, rows, lens, el, bminK), Usedlen.ulMax(t, rows, lens, el, bmaxK));
+        if (ratioOk == 1) {
+            int ri = nome.Port.cellsAt(ratio, 0);
+            int rb = nome.Port.cellsAt(ratio, 1);
+            int flags = 0;
+            int minslot = Usedtext.usMinHeight();
+            int inlineMinslot = Usedtext.usMinWidth();
+            int automaticBlock = ha;
+            int automaticInline = wa;
+            if (Wm.wmVertical(mode) == 1) {
+                ri = nome.Port.cellsAt(ratio, 1);
+                rb = nome.Port.cellsAt(ratio, 0);
+                minslot = Usedtext.usMinWidth();
+                inlineMinslot = Usedtext.usMinHeight();
+                automaticBlock = wa;
+                automaticInline = ha;
+            }
+            if (automaticBlock == 1) {
+                flags += 1;
+            }
+            if ((nome.Port.cellsAt(ratio, 2) == 1) && (Usedtext.utWord(t, rows, el, Usedtext.usBoxSizing(), Kwtable.kwtBoxSizing()) == 0)) {
+                flags += 2;
+            }
+            if ((Usedtext.utBlank(t, rows, el, minslot) == 1) || (Usedtext.utWord(t, rows, el, minslot, Kwtable.kwtBoxLength()) == 0)) {
+                if ((Usedtext.utWord(t, rows, el, Usedtext.usOverflowX(), Kwtable.kwtOverflow()) >= 0) && (Usedtext.utWord(t, rows, el, Usedtext.usOverflowY(), Kwtable.kwtOverflow()) >= 0)) {
+                    flags += 64;
+                    if (nwpx < 0) {
+                        flags += 4;
+                    }
+                }
+            }
+            if (nwpx >= 0) {
+                flags += 8;
+            }
+            if (automaticInline == 1) {
+                flags += 16;
+            }
+            if ((Usedtext.utBlank(t, rows, el, inlineMinslot) == 1) || (Usedtext.utWord(t, rows, el, inlineMinslot, Kwtable.kwtBoxLength()) == 0)) {
+                if ((Usedtext.utWord(t, rows, el, Usedtext.usOverflowX(), Kwtable.kwtOverflow()) >= 0) && (Usedtext.utWord(t, rows, el, Usedtext.usOverflowY(), Kwtable.kwtOverflow()) >= 0)) {
+                    flags += 32;
+                }
+            }
+            Aspectratio.arSet(model, row, ri, rb, flags);
+            int naturalW = Paintfill.pfNatural(imgs, el, 0);
+            int naturalH = Paintfill.pfNatural(imgs, el, 1);
+            int naturalInline = Geom.gmInlineSize(naturalW, naturalH, mode);
+            int naturalBlock = Geom.gmBlockSize(naturalW, naturalH, mode);
+            Aspectratio.arSetNatural(model, row, naturalInline, naturalBlock);
+        }
         loFlexCells(t, rows, lens, nodes, el, row, model);
         int multicol = loMulticolCells(t, rows, sizes, lens, el, Boxtree.bxAt(boxes, b, Boxtree.bfInner()), Boxtree.bxAt(boxes, b, Boxtree.bfOuter()), row, root, model);
         int cs = loGridLine(t, rows, toks, names, text, el, Usedtext.usGridColumnStart(), 0);
@@ -659,6 +727,9 @@ public final class Layoutfill {
         Blocklayout.bmSetGridFlow(model, row, loGridFlow(t, rows, el));
         if (Usedtext.utWord(t, rows, el, Usedtext.usBoxSizing(), Kwtable.kwtBoxSizing()) == 0) {
             Blocklayout.bmSetBorderBox(model, row);
+            if (ratioOk == 1) {
+                Aspectratio.arNaturalBox(model, row);
+            }
         }
         int block = 0;
         int hauto = 0;
@@ -677,7 +748,9 @@ public final class Layoutfill {
             block = 1;
         }
         if (bsize == Sizing.szAuto()) {
-            hauto = 1;
+            if (ratioOk == 0) {
+                hauto = 1;
+            }
         }
         if (bsize == 0) {
             hzero = 1;

@@ -547,7 +547,7 @@ pub(crate) fn su_extra_default(v: &mut Vec<u8>, field: i32) -> i32 {
     if field < 3 {
         return 0;
     }
-    if field >= 12 {
+    if (field >= 12) && (field != 21) {
         return 0;
     }
     let n: i32 = (v).len() as i32;
@@ -572,7 +572,7 @@ pub(crate) fn su_extra_default(v: &mut Vec<u8>, field: i32) -> i32 {
         }
         return 1;
     }
-    if field == 3 {
+    if (field == 3) || (field == 21) {
         if n != 4 {
             return 0;
         }

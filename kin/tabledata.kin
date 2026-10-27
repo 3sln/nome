@@ -4,7 +4,7 @@
   (:require [nome.lang :refer [I32 Cells]]
             [nome.port :refer [cells-at cells-len cells-push cells-set]]
             [kin.lang :refer [defn return let while set if do + - * < >= ==]]))
-(defn ^:pub ^I32 td-model-stride [] (return 64))
+(defn ^:pub ^I32 td-model-stride [] (return 69))
 (defn ^:pub ^I32 td-slot [] (return 57))
 (defn ^:pub ^I32 td-stride [] (return 24))
 (defn ^:pub ^I32 td-grid [] (return 0))

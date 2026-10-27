@@ -2,6 +2,7 @@
 // source: nome.blocklayout
 
 use crate::nome::adjoin::*;
+use crate::nome::aspectratio::*;
 use crate::nome::boxtree::*;
 use crate::nome::breaks::*;
 use crate::nome::display::*;
@@ -356,6 +357,9 @@ pub fn bm_resolve_blocks(mut model: &mut crate::port::Cells, mut facts: &mut cra
             let v: i32 = lu_add(lu_scale(cblock, pct, 6400), crate::port::cells_at(model, row + bm_block_pct_add()));
             // AND WHAT A `calc()` ADDS (D908), nought for a bare one.
             crate::port::cells_set(model, row + bm_block_size(), v);
+            if (crate::port::cells_at(model, row + 66) & 1) == 1 {
+                crate::port::cells_set(model, row + 66, crate::port::cells_at(model, row + 66) - 1);
+            }
             // AND THE FACTS FOLLOW: a box whose height was a
             // percentage was pushed as `height-auto`, and an empty
             // one would collapse through as though it had none.
@@ -522,7 +526,8 @@ pub fn bm_used_inline(model: &mut crate::port::Cells, r#box: i32, avail: i32) ->
     // one, and its computed size -- a length or `auto` -- otherwise.
     let pct: i32 = bm_pct_of(model, r#box);
     if sz_is_auto(pct) == 1 {
-        return bm_inline_of(model, r#box);
+        let preferred: i32 = bm_inline_of(model, r#box);
+        return ar_width(model, r#box, preferred);
     }
     if sz_is_auto(avail) == 1 {
         return sz_auto();
@@ -596,6 +601,11 @@ pub fn bm_push_bounded(mut model: &mut crate::port::Cells, mbs: i32, mbe: i32, m
     crate::port::cells_push(model, 0);
     crate::port::cells_push(model, mu_auto());
     crate::port::cells_push(model, mu_auto());
+    crate::port::cells_push(model, 0);
+    crate::port::cells_push(model, 0);
+    crate::port::cells_push(model, 0);
+    crate::port::cells_push(model, 0);
+    crate::port::cells_push(model, 0);
     crate::port::cells_push(model, 0);
     crate::port::cells_push(model, 0);
     return row;
@@ -906,6 +916,7 @@ pub fn bl_content_inline_cache(mut model: &mut crate::port::Cells, boxes: &mut c
     if bm_at(model, r#box, bm_grid_rowtab()) >= 0 {
         nr_inline(model, r#box, content, bm_block_size());
     }
+    ar_height(model, r#box, content);
     if r#box < crate::port::cells_len(out) {
         crate::port::cells_set(out, r#box, content);
     }
@@ -1039,7 +1050,7 @@ pub(crate) fn bl_block_size_raw(boxes: &mut crate::port::Cells, kids: &mut crate
     // added back on at the end -- 10.6.3 measures the CONTENT height
     // and a fragment's size is its border box.
     let computed: i32 = bm_at(model, r#box, bm_block_size());
-    if sz_is_auto(computed) == 0 {
+    if (sz_is_auto(computed) == 0) && (ar_content_min(model, r#box) == 0) {
         return lu_add(lu_add(lu_clamp(computed), lu_clamp(bm_at(model, r#box, bm_edges_block_start()))), bottom_edge);
     }
     if aj_last_in_flow(boxes, kids, facts, r#box) == -1 {
@@ -1065,6 +1076,11 @@ pub(crate) fn bl_block_size(boxes: &mut crate::port::Cells, kids: &mut crate::po
     let mut inside: i32 = lu_sub(lu_sub(raw, top), bottom_edge);
     let hi: i32 = bm_block_max_of(model, r#box);
     let lo: i32 = bm_at(model, r#box, bm_min_block());
+    if ar_content_min(model, r#box) == 1 {
+        if inside < bm_at(model, r#box, bm_block_size()) {
+            inside = bm_at(model, r#box, bm_block_size());
+        }
+    }
     if sz_is_auto(hi) == 0 {
         if hi != sz_no_max() {
             if inside > hi {
@@ -2590,6 +2606,17 @@ pub(crate) fn bl_col_item(mut cands: &mut crate::port::Cells, frags: &mut crate:
     let mut base: i32 = h;
     let mut lo: i32 = bm_at(model, kb, bm_min_block());
     let mut hyp: i32 = 0;
+    let cross: i32 = fr_at(frags, f, ff_inline_size()) - (bm_at(model, kb, bm_edges_inline_start()) + bm_at(model, kb, bm_edges_inline_end()));
+    let mut cross_definite: i32 = 0;
+    if ar_flags(model, kb) != 0 {
+        if ((ar_flags(model, kb) & 16) == 0) || ((sz_is_auto(bm_pct_of(model, kb)) == 0) || (bm_at(model, kb, bm_align_self()) == ca_stretch())) {
+            cross_definite = 1;
+        }
+        let ratio_base: i32 = ar_block_base(model, kb, cross, cross_definite);
+        if sz_is_auto(ratio_base) == 0 {
+            base = ratio_base;
+        }
+    }
     if sz_is_auto(basis) == 0 {
         base = basis;
     }
@@ -2605,6 +2632,11 @@ pub(crate) fn bl_col_item(mut cands: &mut crate::port::Cells, frags: &mut crate:
     if lo == 0 {
         if af_at(facts, kb, af_height_auto()) == 1 {
             lo = h;
+        }
+    }
+    if ar_flags(model, kb) != 0 {
+        if (bm_at(model, kb, bm_min_block()) == 0) || ((ar_flags(model, kb) & 64) == 64) {
+            lo = ar_flex_block_minimum(model, kb, h, cross, cross_definite);
         }
     }
     hyp = base;

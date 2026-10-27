@@ -1,6 +1,6 @@
 ;; Sparse intrinsic metadata for viewport-dependent replaced sizing. Slot 57 is
 ;; shared with other mutually exclusive box kinds; a tagged tail distinguishes
-;; this record from tables and grid tracks. Ordinary model rows stay 64 cells.
+;; this record from tables and grid tracks. Model rows follow the shared tabledata stride.
 (ns nome.replacedsize
   (:require [nome.lang :refer [I32 I64 Cells i64]]
             [nome.port :refer [cells-at cells-len cells-push cells-set]]

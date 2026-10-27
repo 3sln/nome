@@ -1527,6 +1527,12 @@ public final class Textpass {
         int firstb = (ft + fbl) + nome.Port.cellsAt(cum, 0);
         nome.Port.cellsSet(lastBase, b, lastb);
         Blocklayout.bmSetBaselines(model, b, firstb, lastb);
+        Aspectratio.arRecordContent(model, b, total);
+        if (Aspectratio.arContentMin(model, b) == 1) {
+            if (total > Blocklayout.bmAt(model, b, Blocklayout.bmBlockSize())) {
+                nome.Port.cellsSet(model, (b * Blocklayout.bmStride()) + Blocklayout.bmBlockSize(), total);
+            }
+        }
         if ((Blocklayout.bmAt(model, b, Blocklayout.bmBlockSize()) == Sizing.szAuto()) || (nome.Port.cellsAt(auto, b) == 1)) {
             nome.Port.cellsSet(auto, b, 1);
             nome.Port.cellsSet(model, (b * Blocklayout.bmStride()) + Blocklayout.bmBlockSize(), total);

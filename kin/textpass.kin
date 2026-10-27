@@ -21,7 +21,8 @@
 ;; paragraphs' heights the pass itself wrote) and `links` (the rectangles a
 ;; link's text covers, which emission places).
 (ns nome.textpass
-  (:require [nome.shadowvalue :refer [sv-text-enabled]]
+  (:require [nome.aspectratio :refer [ar-content-min ar-record-content]]
+            [nome.shadowvalue :refer [sv-text-enabled]]
             [nome.cssshape :refer [cs-shape]]
             [nome.fontfeatures :refer [ff-style-active ff-face-active]]
             [nome.cssbreak :refer [cb-build cb-index-ws cb-chain-needed cb-optional]]
@@ -1549,6 +1550,10 @@
             ^I32 firstb (+ (+ ft fbl) (cells-at cum 0))]
         (cells-set last-base b lastb)
         (bm-set-baselines model b firstb lastb))
+      (ar-record-content model b total)
+      (if (== (ar-content-min model b) 1)
+        (if (> total (bm-at model b (bm-block-size)))
+          (cells-set model (+ (* b (bm-stride)) (bm-block-size)) total)))
       (if (or (== (bm-at model b (bm-block-size)) (sz-auto))
               (== (cells-at auto b) 1))
         (do (cells-set auto b 1)

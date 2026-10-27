@@ -1557,6 +1557,11 @@ public final class Round {
             }
             b += 1;
         }
+        int ratioBox = 0;
+        while (ratioBox < n) {
+            Aspectratio.arInlineMinimum(model, ratioBox, Blocklayout.blInAt(intr, ratioBox, Blocklayout.blInMin()));
+            ratioBox += 1;
+        }
         Blocklayout.blContentInline(model, boxes, kids, root, inline, dir, widths);
         b = 0;
         while (b < n) {
@@ -1756,6 +1761,11 @@ public final class Round {
         if (root < 0) {
             return 0;
         }
+        int ratioBox = 0;
+        while (ratioBox < n) {
+            Aspectratio.arInlineMinimum(model, ratioBox, Blocklayout.blInAt(intr, ratioBox, Blocklayout.blInMin()));
+            ratioBox += 1;
+        }
         Blocklayout.blContentInline(model, boxes, kids, root, inline, dir, widths);
         b = 0;
         while (b < n) {
@@ -1764,12 +1774,24 @@ public final class Round {
                     int count = Boxtree.bxAt(boxes, b, Boxtree.bfCount());
                     int got = 0;
                     int k = 0;
+                    int stretchCross = Sizing.szAuto();
+                    if ((Adjoin.afAt(facts, b, Adjoin.afHeightAuto()) == 0) && (Blocklayout.bmAt(model, b, Blocklayout.bmFlexWrap()) == 0)) {
+                        int preferredCross = Blocklayout.bmAt(model, b, Blocklayout.bmBlockSize());
+                        if (Sizing.szIsAuto(preferredCross) == 0) {
+                            int contentCross = Aspectratio.arContentValue(model, b, 1, preferredCross);
+                            stretchCross = Aspectratio.arClampContent(model, b, 1, contentCross);
+                        }
+                    }
                     nome.Port.cellsDrop(items, 0);
                     while (k < count) {
                         int kid = Boxtree.bxKid(boxes, kids, b, k);
                         if (Adjoin.afAt(facts, kid, Adjoin.afFlow()) == 1) {
+                            if ((Sizing.szIsAuto(stretchCross) == 0) && (Blocklayout.bmAt(model, kid, Blocklayout.bmAlignSelf()) == Flexcross.caStretch())) {
+                                Aspectratio.arRowHeight(model, kid, stretchCross);
+                            }
                             int basis = Blocklayout.bmAt(model, kid, Blocklayout.bmFlexBasis());
-                            int width = Blocklayout.bmInlineOf(model, kid);
+                            int containingWidth = nome.Port.cellsAt(widths, b);
+                            int width = Blocklayout.bmUsedInline(model, kid, containingWidth);
                             int imin = Blocklayout.blInAt(intr, kid, Blocklayout.blInMin());
                             int base = Blocklayout.blInAt(intr, kid, Blocklayout.blInMax());
                             int lo = Blocklayout.bmAt(model, kid, Blocklayout.bmMinInlineSize());
@@ -1793,6 +1815,11 @@ public final class Round {
                                     if (width < lo) {
                                         lo = width;
                                     }
+                                }
+                            }
+                            if (Aspectratio.arFlags(model, kid) != 0) {
+                                if ((Blocklayout.bmAt(model, kid, Blocklayout.bmMinInlineSize()) == 0) || ((Aspectratio.arFlags(model, kid) & 32) == 32)) {
+                                    lo = Aspectratio.arFlexMinimum(model, kid, imin, width);
                                 }
                             }
                             hyp = base;

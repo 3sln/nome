@@ -5,6 +5,7 @@ package round
 
 import (
 	"nome/adjoin"
+	"nome/aspectratio"
 	"nome/blocklayout"
 	"nome/boxtree"
 	"nome/breakprop"
@@ -1681,6 +1682,11 @@ func RdShrinkInlineBlocks(model *port.Cells, boxes *port.Cells, kids *port.Cells
 		}
 		b += 1
 	}
+	var ratioBox int32 = 0
+	for ratioBox < n {
+		aspectratio.ArInlineMinimum(model, ratioBox, blocklayout.BlInAt(intr, ratioBox, blocklayout.BlInMin()))
+		ratioBox += 1
+	}
 	blocklayout.BlContentInline(model, boxes, kids, root, inline, dir, widths)
 	b = 0
 	for b < n {
@@ -1887,6 +1893,11 @@ func RdFlexWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 	if root < 0 {
 		return 0
 	}
+	var ratioBox int32 = 0
+	for ratioBox < n {
+		aspectratio.ArInlineMinimum(model, ratioBox, blocklayout.BlInAt(intr, ratioBox, blocklayout.BlInMin()))
+		ratioBox += 1
+	}
 	blocklayout.BlContentInline(model, boxes, kids, root, inline, dir, widths)
 	b = 0
 	for b < n {
@@ -1895,12 +1906,24 @@ func RdFlexWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 				var count int32 = boxtree.BxAt(boxes, b, boxtree.BfCount())
 				var got int32 = 0
 				var k int32 = 0
+				var stretchCross int32 = sizing.SzAuto()
+				if (adjoin.AfAt(facts, b, adjoin.AfHeightAuto()) == 0) && (blocklayout.BmAt(model, b, blocklayout.BmFlexWrap()) == 0) {
+					var preferredCross int32 = blocklayout.BmAt(model, b, blocklayout.BmBlockSize())
+					if sizing.SzIsAuto(preferredCross) == 0 {
+						var contentCross int32 = aspectratio.ArContentValue(model, b, 1, preferredCross)
+						stretchCross = aspectratio.ArClampContent(model, b, 1, contentCross)
+					}
+				}
 				port.CellsDrop(items, 0)
 				for k < count {
 					var kid int32 = boxtree.BxKid(boxes, kids, b, k)
 					if adjoin.AfAt(facts, kid, adjoin.AfFlow()) == 1 {
+						if (sizing.SzIsAuto(stretchCross) == 0) && (blocklayout.BmAt(model, kid, blocklayout.BmAlignSelf()) == flexcross.CaStretch()) {
+							aspectratio.ArRowHeight(model, kid, stretchCross)
+						}
 						var basis int32 = blocklayout.BmAt(model, kid, blocklayout.BmFlexBasis())
-						var width int32 = blocklayout.BmInlineOf(model, kid)
+						var containingWidth int32 = port.CellsAt(widths, b)
+						var width int32 = blocklayout.BmUsedInline(model, kid, containingWidth)
 						var imin int32 = blocklayout.BlInAt(intr, kid, blocklayout.BlInMin())
 						var base int32 = blocklayout.BlInAt(intr, kid, blocklayout.BlInMax())
 						var lo int32 = blocklayout.BmAt(model, kid, blocklayout.BmMinInlineSize())
@@ -1924,6 +1947,11 @@ func RdFlexWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 								if width < lo {
 									lo = width
 								}
+							}
+						}
+						if aspectratio.ArFlags(model, kid) != 0 {
+							if (blocklayout.BmAt(model, kid, blocklayout.BmMinInlineSize()) == 0) || ((aspectratio.ArFlags(model, kid) & 32) == 32) {
+								lo = aspectratio.ArFlexMinimum(model, kid, imin, width)
 							}
 						}
 						hyp = base

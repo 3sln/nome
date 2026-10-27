@@ -1,0 +1,42 @@
+[
+  {
+    "name": "drop-block-ratio",
+    "path": "kin/aspectratio.kin",
+    "source_sha256": "da0990dcc16c1f2b3c8d11b9f10629b31c506d9312909b50c078bc68fc62193a",
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "log": "prior-policy/mutant-drop-block-ratio.txt.gz"
+  },
+  {
+    "name": "drop-content-minimum",
+    "path": "kin/aspectratio.kin",
+    "source_sha256": "da0990dcc16c1f2b3c8d11b9f10629b31c506d9312909b50c078bc68fc62193a",
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "log": "prior-policy/mutant-drop-content-minimum.txt.gz"
+  },
+  {
+    "name": "ignore-auto-natural-ratio",
+    "path": "kin/aspectvalue.kin",
+    "source_sha256": "1a7bc10b0167e1d7b97c23e798f58ae8afbb5955503056da9e8caa3be0f13002",
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "log": "prior-policy/mutant-ignore-auto-natural-ratio.txt.gz"
+  },
+  {
+    "name": "drop-flex-transferred-minimum",
+    "path": "kin/aspectratio.kin",
+    "source_sha256": "da0990dcc16c1f2b3c8d11b9f10629b31c506d9312909b50c078bc68fc62193a",
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "log": "prior-policy/mutant-drop-flex-transferred-minimum.txt.gz"
+  },
+  {
+    "name": "drop-intrinsic-ratio-transfer",
+    "path": "kin/aspectratio.kin",
+    "source_sha256": "da0990dcc16c1f2b3c8d11b9f10629b31c506d9312909b50c078bc68fc62193a",
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "log": "prior-policy/mutant-drop-intrinsic-ratio-transfer.txt.gz"
+  }
+]

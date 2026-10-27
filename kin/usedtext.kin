@@ -30,7 +30,7 @@
   (:require [nome.paintcolor :refer [pc-parse]]
             [nome.lang :refer [I32 I64 Blob Cells i64]]
             [nome.port :refer [cells-at cells-len cells-drop blob-u8]]
-            [nome.props :refer [prop-outline-style prop-outline-width prop-outline-color prop-outline-offset prop-text-shadow prop-box-shadow prop-transform prop-transform-origin prop-transform-box prop-text-overflow prop-font-kerning prop-font-variant-numeric prop-font-variant-ligatures prop-font-variant-caps prop-font-variant-position prop-font-feature-settings prop-font-variant-east-asian prop-font-variant-alternates prop-word-break prop-overflow-wrap prop-line-break
+            [nome.props :refer [prop-aspect-ratio prop-outline-style prop-outline-width prop-outline-color prop-outline-offset prop-text-shadow prop-box-shadow prop-transform prop-transform-origin prop-transform-box prop-text-overflow prop-font-kerning prop-font-variant-numeric prop-font-variant-ligatures prop-font-variant-caps prop-font-variant-position prop-font-feature-settings prop-font-variant-east-asian prop-font-variant-alternates prop-word-break prop-overflow-wrap prop-line-break
                                 prop-border-collapse prop-border-spacing prop-table-layout prop-empty-cells
                                 prop-white-space-collapse prop-text-wrap-mode
                                 prop-text-align prop-direction prop-hyphens
@@ -332,7 +332,8 @@
 (defn ^:pub ^I32 us-outline-width [] (return 151))
 (defn ^:pub ^I32 us-outline-color [] (return 152))
 (defn ^:pub ^I32 us-outline-offset [] (return 153))
-(defn ^:pub ^I32 ut-extra-count [] (return 21))
+(defn ^:pub ^I32 us-aspect-ratio [] (return 154))
+(defn ^:pub ^I32 ut-extra-count [] (return 22))
 (defn ^:pub ^I32 ut-extra-prop [^I32 field]
   (if (== field 0) (return (prop-word-break)))
   (if (== field 1) (return (prop-overflow-wrap)))
@@ -354,11 +355,13 @@
   (if (== field 17) (return (prop-outline-style)))
   (if (== field 18) (return (prop-outline-width)))
   (if (== field 19) (return (prop-outline-color)))
-  (return (prop-outline-offset)))
+  (if (== field 20) (return (prop-outline-offset)))
+  (return (prop-aspect-ratio)))
 
 ;; Sparse admission examines every style row. A balanced dispatch keeps
 ;; absent optional properties cheap as this extension grows.
 (defn ^:pub ^I32 ut-extra-field [^I32 prop]
+  (if (== prop (prop-aspect-ratio)) (return 21))
   (if (< prop (prop-outline-color))
    (if (< prop (prop-font-variant-east-asian))
     (if (< prop (prop-font-kerning))

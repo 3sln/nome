@@ -2,7 +2,7 @@
 // source: nome.tabledata
 
 pub fn td_model_stride() -> i32 {
-    return 64;
+    return 69;
 }
 pub fn td_slot() -> i32 {
     return 57;

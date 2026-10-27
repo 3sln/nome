@@ -11870,6 +11870,20 @@ func main() {
 
 
 
+    // D1177: Sizing4 4.1-4.4: spec sizes in CSS pixels, observed by
+    // aspectratio-chrome through the acceptance CDP harness before fixing.
+    {
+      ratioConfig:=nomeapi.NewConfig();ratioConfig.BaseURL="https://ratio.test/";ratioConfig.Resolver("https",func(u string)resources.Outcome{return resources.Outcome{Kind:resources.Found,Bytes:realFont}});eng:=nomeapi.New(ratioConfig)
+      var ratioCases []struct{Name,CSS,Markup string; Width,Height,Child int32; ParentCSS string `json:"parent_css"`}
+      ratioBytes,ratioError:=os.ReadFile(filepath.Join(filepath.Dir(os.Args[1]),"acceptance/aspectinput/cases.json"));if ratioError!=nil{panic(ratioError)};if err:=json.Unmarshal(ratioBytes,&ratioCases);err!=nil{panic(err)}
+      for _,r:=range ratioCases {
+        child:="";if r.Child>0{child=`<div style="height:100px"></div>`};markup:=`<div id=probe>`+child+`</div>`;if r.Markup!=""{markup=strings.ReplaceAll(r.Markup,"{id}","probe")};if r.ParentCSS!=""{markup=`<section style="`+r.ParentCSS+`">`+markup+`</section>`}
+        d:=eng.Expand(`<!doctype html><style>@font-face{font-family:Ratio;src:url(a.ttf)}body{margin:0;width:200px;font-family:Ratio}#probe{background:red;`+r.CSS+`}</style>`+markup);d.Resolve(eng);pr:=eng.Project(d,nomeapi.Medium{Inline:200*64,FirstRoom:400*64,NextRoom:400*64});t:=port.NewCells();pr.DisplayList(eng,d,0,t);got:="0,0"
+        for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a){if displaylist.DlOp(t,a)==displaylist.DlFill()&&displaylist.DlFillColour(t,a)==-65536 {f:=displaylist.DlFillPathAt(t,a);n:=port.CellsAt(t,f+1);var x,y int32;for i:=int32(0);i<n;i++{xx,yy:=port.CellsAt(t,f+2+i*2),port.CellsAt(t,f+3+i*2);if xx>x{x=xx};if yy>y{y=yy}};got=fmt.Sprintf("%d,%d",x,y)}}
+        check("aspect ratio: "+r.Name,got,fmt.Sprintf("%d,%d",r.Width*64,r.Height*64))
+      }
+    }
+
     // D1176: UI3 4.2/4.5; 26.6 LU, snapped line widths and independent
     // negative-offset clamps. Chrome computed values are checked separately.
     {

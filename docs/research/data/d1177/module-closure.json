@@ -1,0 +1,19 @@
+{
+  "kin/scripts/check": {
+    "rust": [
+      "aspectratio"
+    ],
+    "go": [
+      "aspectratio"
+    ],
+    "java": [
+      "Aspectratio"
+    ],
+    "csharp": [
+      "Aspectratio"
+    ]
+  },
+  "kin/scripts/positioned": [
+    "aspectratio"
+  ]
+}

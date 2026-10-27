@@ -1,0 +1,40 @@
+;; CSS preferred-ratio admission: kind 0 natural auto; 1 ratio/box-sizing;
+;; 2 auto && ratio without natural ratio, always content-box (Sizing4 4.1).
+(ns nome.aspectvalue
+ (:require [nome.lang :refer [I32 Blob Cells new-cells]]
+           [nome.port :refer [cells-at cells-len cells-drop cells-push blob-u8]]
+           [nome.usedtext :refer [ut-from ut-to us-aspect-ratio ut-blank]]
+           [nome.csstokens :refer [css-tokenize-range ct-delim ct-ident ct-whitespace ct-comment ct-function ct-lparen ct-rparen]]
+           [nome.cssvalues :refer [abs-length ev-number math-value one]]
+           [kin.lang :refer [defn return let set while if do + - < > <= >= == != and or]]))
+(defn ^:pub ^I32 ar-read [^Blob t ^Cells rows ^I32 el ^I32 nw ^I32 nh ^:mut ^Cells out]
+ (cells-drop out 0)
+ (if (== (ut-blank t rows el (us-aspect-ratio)) 1) (return 0))
+ (let [^Cells toks (new-cells) ^Cells prog (new-cells) ^Cells ops (new-cells) ^Cells stack (new-cells) ^Cells ctx (new-cells)
+       ^I32 from (ut-from t rows el (us-aspect-ratio)) ^I32 to (ut-to t rows el (us-aspect-ratio))
+       ^:mut ^I32 at 0 ^:mut ^I32 first -1 ^:mut ^I32 end 0 ^:mut ^I32 slash -1 ^:mut ^I32 depth 0 ^:mut ^I32 auto 0]
+  (css-tokenize-range toks t from to)
+  (while (< at (cells-len toks))
+   (let [^I32 kind (cells-at toks at)]
+    (if (and (== depth 0) (== kind (ct-ident))) (set auto 1)
+     (if (and (!= kind (ct-whitespace)) (!= kind (ct-comment)))
+      (do (if (< first 0) (set first at))
+          (if (and (== depth 0) (== kind (ct-delim)))
+           (if (== (blob-u8 t (cells-at toks (+ at 1))) 47) (set slash at)))
+          (if (or (== kind (ct-function)) (== kind (ct-lparen))) (set depth (+ depth 1)))
+          (if (== kind (ct-rparen)) (set depth (- depth 1)))
+          (set end (+ at 3)))))
+    (set at (+ at 3))))
+  (if (and (== auto 1) (and (> nw 0) (> nh 0)))
+   (do (cells-push out nw) (cells-push out nh) (cells-push out 0) (return 1)))
+  (if (< first 0) (return 0))
+  (let [^:mut ^I32 split end ^:mut ^I32 rw 0 ^:mut ^I32 rh (one) ^:mut ^I32 policy 1]
+   (if (>= slash 0) (set split slash))
+   (if (!= (abs-length prog ops stack ctx t toks first split) (ev-number)) (return 0))
+   (set rw (math-value stack))
+   (if (>= slash 0)
+    (do (if (!= (abs-length prog ops stack ctx t toks (+ slash 3) end) (ev-number)) (return 0))
+        (set rh (math-value stack))))
+   (if (or (<= rw 0) (<= rh 0)) (return 0))
+   (if (== auto 1) (set policy 2))
+   (cells-push out rw) (cells-push out rh) (cells-push out policy) (return 1))))

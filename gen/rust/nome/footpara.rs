@@ -364,6 +364,7 @@ pub fn fp_layout(sourceboxes: &mut crate::port::Cells, nodes: &mut crate::port::
     fp_copy(nodes, ns);
     fp_copy(text, txt);
     fp_copy(rows, localrows);
+    crate::port::cells_drop(localrows, ut_dense_len(rows));
     fp_copy(pgen, pg);
     while i < crate::port::blob_len(t) {
         crate::port::bytes_push(mt, crate::port::blob_u8(t, i));
@@ -376,6 +377,17 @@ pub fn fp_layout(sourceboxes: &mut crate::port::Cells, nodes: &mut crate::port::
         crate::port::cells_push(localrows, -1);
     }
     fp_root_row(cpg, cdt, cdx, cdb, t, rows, rel, area, page, prog, mt, localrows);
+    if ut_dense_len(rows) < crate::port::cells_len(rows) {
+        let dense: i32 = crate::port::cells_len(localrows);
+        let mut sparse: i32 = ut_dense_len(rows);
+        while sparse < (crate::port::cells_len(rows) - 3) {
+            crate::port::cells_push(localrows, crate::port::cells_at(rows, sparse));
+            sparse += 1;
+        }
+        crate::port::cells_push(localrows, dense);
+        crate::port::cells_push(localrows, crate::port::cells_at(rows, crate::port::cells_len(rows) - 2));
+        crate::port::cells_push(localrows, -1156001);
+    }
     i = 0;
     while i < crate::port::cells_len(state) {
         if crate::port::cells_at(state, i) == 2 {

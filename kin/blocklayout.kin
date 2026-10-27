@@ -33,6 +33,7 @@
 ;; resolution, because without floats nothing can force a guess to be wrong.
 (ns nome.blocklayout
   (:require [nome.lang :refer [I32 Cells new-cells]]
+            [nome.aspectratio :refer [ar-height ar-width ar-content-min ar-clamp ar-flags ar-block-base ar-flex-block-minimum]]
             [nome.replacedsize :refer [nr-inline nr-block]]
             [nome.tablepage :refer [tp-fragments tp-rows]]
             [nome.tabledata :refer [td-model-stride td-slot td-at td-base
@@ -482,6 +483,8 @@
                                  (cells-at model (+ row (bm-block-pct-add))))]
               (comment "AND WHAT A `calc()` ADDS (D908), nought for a bare one.")
               (cells-set model (+ row (bm-block-size)) v)
+              (if (== (bit-and (cells-at model (+ row 66)) 1) 1)
+                (cells-set model (+ row 66) (- (cells-at model (+ row 66)) 1)))
               (comment "AND THE FACTS FOLLOW: a box whose height was a")
               (comment "percentage was pushed as `height-auto`, and an empty")
               (comment "one would collapse through as though it had none.")
@@ -625,7 +628,8 @@
   (comment "one, and its computed size -- a length or `auto` -- otherwise.")
   (let [^I32 pct (bm-pct-of model box)]
     (if (== (sz-is-auto pct) 1)
-      (return (bm-inline-of model box)))
+      (let [^I32 preferred (bm-inline-of model box)]
+        (return (ar-width model box preferred))))
     (if (== (sz-is-auto avail) 1)
       (return (sz-auto)))
     (comment "AND WHAT A `calc()` ADDS (D906), nought for a bare percentage.")
@@ -702,6 +706,7 @@
     (cells-push model (mu-auto))
     (cells-push model 0)
     (cells-push model 0)
+    (cells-push model 0) (cells-push model 0) (cells-push model 0) (cells-push model 0) (cells-push model 0)
     (return row)))
 
 (defn ^:pub ^I32 bm-set-grid-lines [^:mut ^Cells model ^I32 box ^I32 cs ^I32 ce
@@ -1044,6 +1049,7 @@
     (if (< content 0)
       (set content 0))
     (if (>= (bm-at model box (bm-grid-rowtab)) 0) (nr-inline model box content (bm-block-size)))
+    (ar-height model box content)
     (if (< box (cells-len out))
       (cells-set out box content))
     (comment "A MULTI-COLUMN CONTAINER'S KIDS BREAK AT THE COLUMN WIDTH (P4.9")
@@ -1192,7 +1198,7 @@
   (comment "added back on at the end -- 10.6.3 measures the CONTENT height")
   (comment "and a fragment's size is its border box.")
   (let [^I32 computed (bm-at model box (bm-block-size))]
-    (if (== (sz-is-auto computed) 0)
+    (if (and (== (sz-is-auto computed) 0) (== (ar-content-min model box) 0))
       (return (lu-add (lu-add (lu-clamp computed)
                               (lu-clamp (bm-at model box
                                                (bm-edges-block-start))))
@@ -1231,6 +1237,8 @@
         ^:mut ^I32 inside (lu-sub (lu-sub raw top) bottom-edge)
         ^I32 hi (bm-block-max-of model box)
         ^I32 lo (bm-at model box (bm-min-block))]
+    (if (== (ar-content-min model box) 1)
+      (if (< inside (bm-at model box (bm-block-size))) (set inside (bm-at model box (bm-block-size)))))
     (if (== (sz-is-auto hi) 0)
       (if (!= hi (sz-no-max))
         (if (> inside hi)
@@ -3054,7 +3062,15 @@
                          (bl-margin (bm-at model kb (bm-margin-block-end)))))
         ^:mut ^I32 base h
         ^:mut ^I32 lo (bm-at model kb (bm-min-block))
-        ^:mut ^I32 hyp 0]
+        ^:mut ^I32 hyp 0
+        ^I32 cross (- (fr-at frags f (ff-inline-size)) (+ (bm-at model kb (bm-edges-inline-start)) (bm-at model kb (bm-edges-inline-end))))
+        ^:mut ^I32 cross-definite 0]
+    (if (!= (ar-flags model kb) 0)
+      (do (if (or (== (bit-and (ar-flags model kb) 16) 0)
+                  (or (== (sz-is-auto (bm-pct-of model kb)) 0) (== (bm-at model kb (bm-align-self)) (ca-stretch))))
+            (set cross-definite 1))
+          (let [^I32 ratio-base (ar-block-base model kb cross cross-definite)]
+            (if (== (sz-is-auto ratio-base) 0) (set base ratio-base)))))
     (if (== (sz-is-auto basis) 0)
       (set base basis))
     (comment "A PERCENTAGE BASIS (D962) against a DEFINITE height;")
@@ -3067,6 +3083,9 @@
     (if (== lo 0)
       (if (== (af-at facts kb (af-height-auto)) 1)
         (set lo h)))
+    (if (!= (ar-flags model kb) 0)
+      (if (or (== (bm-at model kb (bm-min-block)) 0) (== (bit-and (ar-flags model kb) 64) 64))
+        (set lo (ar-flex-block-minimum model kb h cross cross-definite))))
     (set hyp base)
     (if (>= hi 0)
       (if (> hyp hi)

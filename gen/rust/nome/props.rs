@@ -1667,3 +1667,6 @@ pub fn prop_outline_color() -> i32 {
 pub fn prop_outline_offset() -> i32 {
     return 327;
 }
+pub fn prop_aspect_ratio() -> i32 {
+    return 19;
+}

@@ -5,6 +5,7 @@ package textpass
 
 import (
 	"nome/adjoin"
+	"nome/aspectratio"
 	"nome/bidi"
 	"nome/blocklayout"
 	"nome/boxtree"
@@ -1603,6 +1604,12 @@ func TpParaLines(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *
 	var firstb int32 = (ft + fbl) + port.CellsAt(cum, 0)
 	port.CellsSet(lastBase, b, lastb)
 	blocklayout.BmSetBaselines(model, b, firstb, lastb)
+	aspectratio.ArRecordContent(model, b, total)
+	if aspectratio.ArContentMin(model, b) == 1 {
+		if total > blocklayout.BmAt(model, b, blocklayout.BmBlockSize()) {
+			port.CellsSet(model, (b*blocklayout.BmStride())+blocklayout.BmBlockSize(), total)
+		}
+	}
 	if (blocklayout.BmAt(model, b, blocklayout.BmBlockSize()) == sizing.SzAuto()) || (port.CellsAt(auto, b) == 1) {
 		port.CellsSet(auto, b, 1)
 		port.CellsSet(model, (b*blocklayout.BmStride())+blocklayout.BmBlockSize(), total)

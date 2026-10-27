@@ -2,6 +2,7 @@
 // source: nome.textpass
 
 use crate::nome::adjoin::*;
+use crate::nome::aspectratio::*;
 use crate::nome::bidi::*;
 use crate::nome::blocklayout::*;
 use crate::nome::boxtree::*;
@@ -1566,6 +1567,12 @@ pub fn tp_para_lines(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Ce
     let firstb: i32 = (ft + fbl) + crate::port::cells_at(cum, 0);
     crate::port::cells_set(last_base, b, lastb);
     bm_set_baselines(model, b, firstb, lastb);
+    ar_record_content(model, b, total);
+    if ar_content_min(model, b) == 1 {
+        if total > bm_at(model, b, bm_block_size()) {
+            crate::port::cells_set(model, (b * bm_stride()) + bm_block_size(), total);
+        }
+    }
     if (bm_at(model, b, bm_block_size()) == sz_auto()) || (crate::port::cells_at(auto, b) == 1) {
         crate::port::cells_set(auto, b, 1);
         crate::port::cells_set(model, (b * bm_stride()) + bm_block_size(), total);

@@ -8,7 +8,7 @@ import (
 )
 
 func TdModelStride() int32 {
-	return 64
+	return 69
 }
 
 func TdSlot() int32 {

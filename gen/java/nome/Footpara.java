@@ -341,6 +341,7 @@ public final class Footpara {
         fpCopy(nodes, ns);
         fpCopy(text, txt);
         fpCopy(rows, localrows);
+        nome.Port.cellsDrop(localrows, Usedtext.utDenseLen(rows));
         fpCopy(pgen, pg);
         while (i < nome.Port.blobLen(t)) {
             nome.Port.bytesPush(mt, nome.Port.blobU8(t, i));
@@ -353,6 +354,17 @@ public final class Footpara {
             nome.Port.cellsPush(localrows, -1);
         }
         fpRootRow(cpg, cdt, cdx, cdb, t, rows, rel, area, page, prog, mt, localrows);
+        if (Usedtext.utDenseLen(rows) < nome.Port.cellsLen(rows)) {
+            int dense = nome.Port.cellsLen(localrows);
+            int sparse = Usedtext.utDenseLen(rows);
+            while (sparse < (nome.Port.cellsLen(rows) - 3)) {
+                nome.Port.cellsPush(localrows, nome.Port.cellsAt(rows, sparse));
+                sparse += 1;
+            }
+            nome.Port.cellsPush(localrows, dense);
+            nome.Port.cellsPush(localrows, nome.Port.cellsAt(rows, nome.Port.cellsLen(rows) - 2));
+            nome.Port.cellsPush(localrows, -1156001);
+        }
         i = 0;
         while (i < nome.Port.cellsLen(state)) {
             if (nome.Port.cellsAt(state, i) == 2) {

@@ -1850,3 +1850,7 @@ func PropOutlineColor() int32 {
 func PropOutlineOffset() int32 {
 	return 327
 }
+
+func PropAspectRatio() int32 {
+	return 19
+}

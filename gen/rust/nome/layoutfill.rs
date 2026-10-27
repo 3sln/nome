@@ -2,6 +2,8 @@
 // source: nome.layoutfill
 
 use crate::nome::adjoin::*;
+use crate::nome::aspectratio::*;
+use crate::nome::aspectvalue::*;
 use crate::nome::background::*;
 use crate::nome::blocklayout::*;
 use crate::nome::boxtree::*;
@@ -532,6 +534,18 @@ pub(crate) fn lo_facts_row(boxes: &mut crate::port::Cells, nodes: &mut crate::po
     let mut wv: i32 = ul_size(t, rows, lens, el, ul_width());
     let mut hv: i32 = ul_size(t, rows, lens, el, ul_height());
     let nwpx: i32 = pf_image_width(imgs, el);
+    let ratio: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut ratio_ok: i32 = ar_read(t, rows, el, pf_natural(imgs, el, 2), pf_natural(imgs, el, 3), ratio);
+    let wa: i32 = sz_is_auto(wv);
+    let ha: i32 = sz_is_auto(hv);
+    if (nwpx == -1) && (bx_at(boxes, b, bf_outer()) == ot_inline()) {
+        if bx_at(boxes, b, bf_inner()) == it_flow() {
+            ratio_ok = 0;
+        }
+    }
+    if (bx_at(boxes, b, bf_inner()) >= it_table_row()) && (bx_at(boxes, b, bf_inner()) <= it_table_column_group()) {
+        ratio_ok = 0;
+    }
     // A REPLACED ELEMENT IS SIZED BY §10.3.2 AND §10.6.2 (D926); a
     // percentage is layout's and is left to it.
     if nwpx >= 0 {
@@ -539,9 +553,17 @@ pub(crate) fn lo_facts_row(boxes: &mut crate::port::Cells, nodes: &mut crate::po
             if ut_has_byte(t, rows, el, us_height(), 37) == 0 {
                 let mut nw: i32 = pf_natural(imgs, el, 0);
                 let mut nh: i32 = pf_natural(imgs, el, 1);
-                let rw: i32 = pf_natural(imgs, el, 2);
-                let rh: i32 = pf_natural(imgs, el, 3);
+                let mut rw: i32 = pf_natural(imgs, el, 2);
+                let mut rh: i32 = pf_natural(imgs, el, 3);
                 let mut w: i32 = sz_replaced(wv, hv, nw, nh, rw, rh, 1);
+                if ratio_ok == 1 {
+                    if crate::port::cells_at(ratio, 2) > 0 {
+                        rw = crate::port::cells_at(ratio, 0);
+                        rh = crate::port::cells_at(ratio, 1);
+                        nh = -1;
+                        w = sz_replaced(wv, hv, nw, nh, rw, rh, 1);
+                    }
+                }
                 if (rw == -1160) && (ga_image(nodes, source, el) == 1) {
                     let key: i32 = node_at(nodes, el, nf_start());
                     let owner: i32 = crate::port::cells_at(source, key + 3);
@@ -650,6 +672,54 @@ pub(crate) fn lo_facts_row(boxes: &mut crate::port::Cells, nodes: &mut crate::po
         bm_set_block_bound_pct(model, row, 1, bmaxp);
     }
     bm_set_block_bounds(model, row, ul_min(t, rows, lens, el, bmin_k), ul_max(t, rows, lens, el, bmax_k));
+    if ratio_ok == 1 {
+        let mut ri: i32 = crate::port::cells_at(ratio, 0);
+        let mut rb: i32 = crate::port::cells_at(ratio, 1);
+        let mut flags: i32 = 0;
+        let mut minslot: i32 = us_min_height();
+        let mut inline_minslot: i32 = us_min_width();
+        let mut automatic_block: i32 = ha;
+        let mut automatic_inline: i32 = wa;
+        if wm_vertical(mode) == 1 {
+            ri = crate::port::cells_at(ratio, 1);
+            rb = crate::port::cells_at(ratio, 0);
+            minslot = us_min_width();
+            inline_minslot = us_min_height();
+            automatic_block = wa;
+            automatic_inline = ha;
+        }
+        if automatic_block == 1 {
+            flags += 1;
+        }
+        if (crate::port::cells_at(ratio, 2) == 1) && (ut_word(t, rows, el, us_box_sizing(), kwt_box_sizing()) == 0) {
+            flags += 2;
+        }
+        if (ut_blank(t, rows, el, minslot) == 1) || (ut_word(t, rows, el, minslot, kwt_box_length()) == 0) {
+            if (ut_word(t, rows, el, us_overflow_x(), kwt_overflow()) >= 0) && (ut_word(t, rows, el, us_overflow_y(), kwt_overflow()) >= 0) {
+                flags += 64;
+                if nwpx < 0 {
+                    flags += 4;
+                }
+            }
+        }
+        if nwpx >= 0 {
+            flags += 8;
+        }
+        if automatic_inline == 1 {
+            flags += 16;
+        }
+        if (ut_blank(t, rows, el, inline_minslot) == 1) || (ut_word(t, rows, el, inline_minslot, kwt_box_length()) == 0) {
+            if (ut_word(t, rows, el, us_overflow_x(), kwt_overflow()) >= 0) && (ut_word(t, rows, el, us_overflow_y(), kwt_overflow()) >= 0) {
+                flags += 32;
+            }
+        }
+        ar_set(model, row, ri, rb, flags);
+        let natural_w: i32 = pf_natural(imgs, el, 0);
+        let natural_h: i32 = pf_natural(imgs, el, 1);
+        let natural_inline: i32 = gm_inline_size(natural_w, natural_h, mode);
+        let natural_block: i32 = gm_block_size(natural_w, natural_h, mode);
+        ar_set_natural(model, row, natural_inline, natural_block);
+    }
     lo_flex_cells(t, rows, lens, nodes, el, row, model);
     let multicol: i32 = lo_multicol_cells(t, rows, sizes, lens, el, bx_at(boxes, b, bf_inner()), bx_at(boxes, b, bf_outer()), row, root, model);
     let cs: i32 = lo_grid_line(t, rows, toks, names, text, el, us_grid_column_start(), 0);
@@ -684,6 +754,9 @@ pub(crate) fn lo_facts_row(boxes: &mut crate::port::Cells, nodes: &mut crate::po
     bm_set_grid_flow(model, row, lo_grid_flow(t, rows, el));
     if ut_word(t, rows, el, us_box_sizing(), kwt_box_sizing()) == 0 {
         bm_set_border_box(model, row);
+        if ratio_ok == 1 {
+            ar_natural_box(model, row);
+        }
     }
     let mut block: i32 = 0;
     let mut hauto: i32 = 0;
@@ -702,7 +775,9 @@ pub(crate) fn lo_facts_row(boxes: &mut crate::port::Cells, nodes: &mut crate::po
         block = 1;
     }
     if bsize == sz_auto() {
-        hauto = 1;
+        if ratio_ok == 0 {
+            hauto = 1;
+        }
     }
     if bsize == 0 {
         hzero = 1;

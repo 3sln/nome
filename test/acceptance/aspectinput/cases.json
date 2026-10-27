@@ -1,0 +1,576 @@
+[
+  {
+    "name": "width derives height",
+    "css": "width:120px;aspect-ratio:3 / 2",
+    "width": 120,
+    "height": 80,
+    "child": 0
+  },
+  {
+    "name": "auto plus ratio",
+    "css": "width:120px;aspect-ratio:auto 3 / 2",
+    "width": 120,
+    "height": 80,
+    "child": 0
+  },
+  {
+    "name": "ratio plus auto",
+    "css": "width:120px;aspect-ratio:3 / 2 auto",
+    "width": 120,
+    "height": 80,
+    "child": 0
+  },
+  {
+    "name": "height derives width",
+    "css": "height:60px;aspect-ratio:2",
+    "width": 120,
+    "height": 60,
+    "child": 0
+  },
+  {
+    "name": "both definite",
+    "css": "width:90px;height:30px;aspect-ratio:2",
+    "width": 90,
+    "height": 30,
+    "child": 0
+  },
+  {
+    "name": "zero ratio auto",
+    "css": "width:120px;aspect-ratio:0 / 2",
+    "width": 120,
+    "height": 0,
+    "child": 0
+  },
+  {
+    "name": "zero denominator auto",
+    "css": "width:120px;aspect-ratio:2 / 0",
+    "width": 120,
+    "height": 0,
+    "child": 0
+  },
+  {
+    "name": "percentage width",
+    "css": "width:50%;aspect-ratio:2",
+    "width": 100,
+    "height": 50,
+    "child": 0
+  },
+  {
+    "name": "max width before ratio",
+    "css": "width:120px;max-width:80px;aspect-ratio:2",
+    "width": 80,
+    "height": 40,
+    "child": 0
+  },
+  {
+    "name": "min width before ratio",
+    "css": "width:60px;min-width:100px;aspect-ratio:2",
+    "width": 100,
+    "height": 50,
+    "child": 0
+  },
+  {
+    "name": "max height clamps ratio",
+    "css": "width:120px;max-height:40px;aspect-ratio:2",
+    "width": 120,
+    "height": 40,
+    "child": 0
+  },
+  {
+    "name": "min height clamps ratio",
+    "css": "width:120px;min-height:80px;aspect-ratio:2",
+    "width": 120,
+    "height": 80,
+    "child": 0
+  },
+  {
+    "name": "content box",
+    "css": "width:120px;padding:10px;aspect-ratio:2",
+    "width": 140,
+    "height": 80,
+    "child": 0
+  },
+  {
+    "name": "border box",
+    "css": "width:120px;padding:10px;box-sizing:border-box;aspect-ratio:2",
+    "width": 120,
+    "height": 60,
+    "child": 0
+  },
+  {
+    "name": "auto block content minimum",
+    "css": "width:120px;aspect-ratio:2",
+    "width": 120,
+    "height": 100,
+    "child": 100
+  },
+  {
+    "name": "explicit zero block minimum",
+    "css": "width:120px;min-height:0;aspect-ratio:2",
+    "width": 120,
+    "height": 60,
+    "child": 100
+  },
+  {
+    "name": "hidden block automatic minimum",
+    "css": "width:120px;overflow:hidden;aspect-ratio:2",
+    "width": 120,
+    "height": 60,
+    "child": 100
+  },
+  {
+    "name": "normal auto control",
+    "css": "width:120px;aspect-ratio:auto",
+    "width": 120,
+    "height": 100,
+    "child": 100
+  },
+  {
+    "name": "fractional ratio",
+    "css": "width:120px;aspect-ratio:1.5 / .5",
+    "width": 120,
+    "height": 40,
+    "child": 0
+  },
+  {
+    "name": "calc ratio",
+    "css": "width:120px;aspect-ratio:calc(3) / calc(2)",
+    "width": 120,
+    "height": 80,
+    "child": 0
+  },
+  {
+    "name": "replaced authored ratio",
+    "css": "display:block;width:120px;aspect-ratio:1",
+    "width": 120,
+    "height": 120,
+    "child": 0,
+    "markup": "<img id=\"{id}\" src=\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABQAAAAKCAIAAAA7N+mxAAAAFElEQVR4nGNgYPhPARrVPKqZAAIAorbHOYnQv8wAAAAASUVORK5CYII=\">"
+  },
+  {
+    "name": "replaced auto natural ratio",
+    "css": "display:block;width:120px;aspect-ratio:auto 1",
+    "width": 120,
+    "height": 60,
+    "child": 0,
+    "markup": "<img id=\"{id}\" src=\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABQAAAAKCAIAAAA7N+mxAAAAFElEQVR4nGNgYPhPARrVPKqZAAIAorbHOYnQv8wAAAAASUVORK5CYII=\">"
+  },
+  {
+    "name": "replaced auto trailing",
+    "css": "display:block;width:120px;aspect-ratio:1 auto",
+    "width": 120,
+    "height": 60,
+    "child": 0,
+    "markup": "<img id=\"{id}\" src=\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABQAAAAKCAIAAAA7N+mxAAAAFElEQVR4nGNgYPhPARrVPKqZAAIAorbHOYnQv8wAAAAASUVORK5CYII=\">"
+  },
+  {
+    "name": "replaced natural width authored ratio",
+    "css": "display:block;aspect-ratio:1",
+    "width": 20,
+    "height": 20,
+    "child": 0,
+    "markup": "<img id=\"{id}\" src=\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABQAAAAKCAIAAAA7N+mxAAAAFElEQVR4nGNgYPhPARrVPKqZAAIAorbHOYnQv8wAAAAASUVORK5CYII=\">"
+  },
+  {
+    "name": "replaced natural control",
+    "css": "display:block;aspect-ratio:auto",
+    "width": 20,
+    "height": 10,
+    "child": 0,
+    "markup": "<img id=\"{id}\" src=\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABQAAAAKCAIAAAA7N+mxAAAAFElEQVR4nGNgYPhPARrVPKqZAAIAorbHOYnQv8wAAAAASUVORK5CYII=\">"
+  },
+  {
+    "name": "replaced definite height",
+    "css": "display:block;height:60px;aspect-ratio:1",
+    "width": 60,
+    "height": 60,
+    "child": 0,
+    "markup": "<img id=\"{id}\" src=\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABQAAAAKCAIAAAA7N+mxAAAAFElEQVR4nGNgYPhPARrVPKqZAAIAorbHOYnQv8wAAAAASUVORK5CYII=\">"
+  },
+  {
+    "name": "replaced constrained width",
+    "css": "display:block;width:120px;max-width:80px;aspect-ratio:1",
+    "width": 80,
+    "height": 80,
+    "child": 0,
+    "markup": "<img id=\"{id}\" src=\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABQAAAAKCAIAAAA7N+mxAAAAFElEQVR4nGNgYPhPARrVPKqZAAIAorbHOYnQv8wAAAAASUVORK5CYII=\">"
+  },
+  {
+    "name": "definite percentage height",
+    "css": "height:50%;aspect-ratio:2",
+    "width": 100,
+    "height": 50,
+    "child": 0,
+    "parent_css": "height:100px"
+  },
+  {
+    "name": "indefinite percentage height",
+    "css": "width:120px;height:50%;aspect-ratio:2",
+    "width": 120,
+    "height": 60,
+    "child": 0
+  },
+  {
+    "name": "flex automatic minimum transfers",
+    "css": "height:60px;aspect-ratio:2",
+    "width": 120,
+    "height": 60,
+    "child": 0,
+    "parent_css": "display:flex;width:50px;align-items:flex-start"
+  },
+  {
+    "name": "flex explicit zero minimum permits shrink",
+    "css": "height:60px;aspect-ratio:2;min-width:0",
+    "width": 50,
+    "height": 60,
+    "child": 0,
+    "parent_css": "display:flex;width:50px;align-items:flex-start"
+  },
+  {
+    "name": "clip keeps automatic content minimum",
+    "css": "width:120px;overflow:clip;aspect-ratio:2",
+    "width": 120,
+    "height": 100,
+    "child": 100
+  },
+  {
+    "name": "flex automatic minimum protects content",
+    "css": "height:60px;aspect-ratio:2",
+    "width": 150,
+    "height": 60,
+    "child": 0,
+    "parent_css": "display:flex;width:50px;align-items:flex-start",
+    "markup": "<div id=\"{id}\"><div style=\"width:150px;height:10px\"></div></div>"
+  },
+  {
+    "name": "inline block transfers before shrink",
+    "css": "display:inline-block;height:60px;aspect-ratio:2",
+    "width": 120,
+    "height": 60,
+    "child": 0,
+    "markup": "<div id=\"{id}\"><div style=\"width:10px;height:10px\"></div></div>"
+  },
+  {
+    "name": "float transfers before shrink",
+    "css": "float:left;height:60px;aspect-ratio:2",
+    "width": 120,
+    "height": 60,
+    "child": 0,
+    "markup": "<div id=\"{id}\"><div style=\"width:10px;height:10px\"></div></div>"
+  },
+  {
+    "name": "inline automatic minimum protects content",
+    "css": "height:60px;aspect-ratio:2",
+    "width": 150,
+    "height": 60,
+    "child": 0,
+    "markup": "<div id=\"{id}\"><div style=\"width:150px;height:10px\"></div></div>"
+  },
+  {
+    "name": "inline explicit zero minimum",
+    "css": "height:60px;aspect-ratio:2;min-width:0",
+    "width": 120,
+    "height": 60,
+    "child": 0,
+    "markup": "<div id=\"{id}\"><div style=\"width:150px;height:10px\"></div></div>"
+  },
+  {
+    "name": "flex transferred minimum caps at specified width",
+    "css": "width:40px;height:60px;aspect-ratio:2",
+    "width": 40,
+    "height": 60,
+    "child": 0,
+    "parent_css": "display:flex;width:20px;align-items:flex-start",
+    "markup": "<div id=\"{id}\">A</div>"
+  },
+  {
+    "name": "auto ratio keeps content sizing under border box",
+    "css": "width:120px;padding:10px;box-sizing:border-box;aspect-ratio:auto 2",
+    "width": 120,
+    "height": 70,
+    "child": 0
+  },
+  {
+    "name": "trailing auto keeps content sizing under border box",
+    "css": "width:120px;padding:10px;box-sizing:border-box;aspect-ratio:2 auto",
+    "width": 120,
+    "height": 70,
+    "child": 0
+  },
+  {
+    "name": "auto ratio derives content width under border box",
+    "css": "height:60px;padding:10px;box-sizing:border-box;aspect-ratio:auto 2",
+    "width": 100,
+    "height": 60,
+    "child": 0
+  },
+  {
+    "name": "replaced auto ratio keeps content sizing",
+    "css": "display:block;width:120px;padding:10px;box-sizing:border-box;aspect-ratio:auto 1",
+    "width": 120,
+    "height": 70,
+    "child": 0,
+    "markup": "<img id=\"{id}\" src=\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABQAAAAKCAIAAAA7N+mxAAAAFElEQVR4nGNgYPhPARrVPKqZAAIAorbHOYnQv8wAAAAASUVORK5CYII=\">"
+  },
+  {
+    "name": "replaced pure ratio uses border sizing",
+    "css": "display:block;width:120px;padding:10px;box-sizing:border-box;aspect-ratio:1",
+    "width": 120,
+    "height": 120,
+    "child": 0,
+    "markup": "<img id=\"{id}\" src=\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABQAAAAKCAIAAAA7N+mxAAAAFElEQVR4nGNgYPhPARrVPKqZAAIAorbHOYnQv8wAAAAASUVORK5CYII=\">"
+  },
+  {
+    "name": "pure ratio derives border width under border box",
+    "css": "height:60px;padding:10px;box-sizing:border-box;aspect-ratio:2",
+    "width": 120,
+    "height": 60,
+    "child": 0
+  },
+  {
+    "name": "definite percentage width ignores ratio with definite height",
+    "css": "width:50%;height:60px;aspect-ratio:2",
+    "width": 100,
+    "height": 60,
+    "child": 0
+  },
+  {
+    "name": "both definite percentages ignore ratio",
+    "css": "width:50%;height:50%;aspect-ratio:3",
+    "width": 100,
+    "height": 50,
+    "child": 0,
+    "parent_css": "height:100px"
+  },
+  {
+    "name": "flex percentage preferred width uses its container",
+    "css": "width:50%;height:60px;aspect-ratio:2",
+    "width": 100,
+    "height": 60,
+    "child": 0,
+    "parent_css": "display:flex;width:200px;align-items:flex-start"
+  },
+  {
+    "name": "flex percentage calc preferred width uses its container",
+    "css": "width:calc(50% - 10px);height:60px;aspect-ratio:2",
+    "width": 90,
+    "height": 60,
+    "child": 0,
+    "parent_css": "display:flex;width:200px;align-items:flex-start"
+  },
+  {
+    "name": "flex content minimum clamps by maximum cross size",
+    "css": "height:60px;max-height:40px;aspect-ratio:2",
+    "width": 80,
+    "height": 40,
+    "child": 0,
+    "parent_css": "display:flex;width:50px;align-items:flex-start",
+    "markup": "<div id=\"{id}\"><div style=\"width:150px;height:10px\"></div></div>",
+    "chrome_width": 150,
+    "chrome_difference": "Flexbox 4.5 content size suggestion: min-content 150 clamped by max-height 40 times ratio 2 = 80; Chrome reports 150. Kept as an explicit browser discrepancy."
+  },
+  {
+    "name": "flex automatic minimum is capped by maximum main size",
+    "css": "height:60px;max-width:50px;aspect-ratio:2",
+    "width": 50,
+    "height": 60,
+    "child": 0,
+    "parent_css": "display:flex;width:200px;align-items:flex-start",
+    "markup": "<div id=\"{id}\"><div style=\"width:150px;height:10px\"></div></div>"
+  },
+  {
+    "name": "replaced flex chooses smaller cross-constrained intrinsic minimum",
+    "css": "display:block;height:60px;aspect-ratio:1",
+    "width": 60,
+    "height": 60,
+    "child": 0,
+    "parent_css": "display:flex;width:10px;align-items:flex-start",
+    "markup": "<img id=\"{id}\" src=\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABQAAAAKCAIAAAA7N+mxAAAAFElEQVR4nGNgYPhPARrVPKqZAAIAorbHOYnQv8wAAAAASUVORK5CYII=\">",
+    "spec_reason": "Sizing3 5.1 intrinsic size is the float auto size in this axis, retaining definite opposite preferred size; it is not the raw natural image dimension. Flexbox 4.5 then compares that content suggestion with the transferred suggestion."
+  },
+  {
+    "name": "replaced flex specified size caps cross-constrained minimum",
+    "css": "display:block;width:100px;height:60px;aspect-ratio:1",
+    "width": 60,
+    "height": 60,
+    "child": 0,
+    "parent_css": "display:flex;width:50px;align-items:flex-start",
+    "markup": "<img id=\"{id}\" src=\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABQAAAAKCAIAAAA7N+mxAAAAFElEQVR4nGNgYPhPARrVPKqZAAIAorbHOYnQv8wAAAAASUVORK5CYII=\">",
+    "spec_reason": "Sizing3 5.1 intrinsic size is the float auto size in this axis, retaining definite opposite preferred size; it is not the raw natural image dimension. Flexbox 4.5 then compares that content suggestion with the transferred suggestion."
+  },
+  {
+    "name": "replaced flex auto ratio keeps cross-constrained intrinsic minimum",
+    "css": "display:block;height:60px;aspect-ratio:auto 1",
+    "width": 120,
+    "height": 60,
+    "child": 0,
+    "parent_css": "display:flex;width:10px;align-items:flex-start",
+    "markup": "<img id=\"{id}\" src=\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABQAAAAKCAIAAAA7N+mxAAAAFElEQVR4nGNgYPhPARrVPKqZAAIAorbHOYnQv8wAAAAASUVORK5CYII=\">",
+    "spec_reason": "Sizing3 5.1 intrinsic size is the float auto size in this axis, retaining definite opposite preferred size; it is not the raw natural image dimension. Flexbox 4.5 then compares that content suggestion with the transferred suggestion."
+  },
+  {
+    "name": "column flex automatic minimum transfers",
+    "css": "width:120px;aspect-ratio:2",
+    "width": 120,
+    "height": 60,
+    "child": 0,
+    "parent_css": "display:flex;flex-direction:column;width:200px;height:50px;align-items:flex-start"
+  },
+  {
+    "name": "column flex explicit zero minimum permits shrink",
+    "css": "width:120px;min-height:0;aspect-ratio:2",
+    "width": 120,
+    "height": 50,
+    "child": 0,
+    "parent_css": "display:flex;flex-direction:column;width:200px;height:50px;align-items:flex-start"
+  },
+  {
+    "name": "column flex automatic minimum protects content",
+    "css": "width:120px;aspect-ratio:2",
+    "width": 120,
+    "height": 100,
+    "child": 100,
+    "parent_css": "display:flex;flex-direction:column;width:200px;height:50px;align-items:flex-start"
+  },
+  {
+    "name": "column flex minimum clamps by maximum cross size",
+    "css": "width:120px;max-width:80px;aspect-ratio:2",
+    "width": 80,
+    "height": 40,
+    "child": 100,
+    "parent_css": "display:flex;flex-direction:column;width:200px;height:30px;align-items:flex-start"
+  },
+  {
+    "name": "column flex replaced cross-constrained minimum",
+    "css": "display:block;width:120px;aspect-ratio:1",
+    "width": 120,
+    "height": 120,
+    "child": 0,
+    "parent_css": "display:flex;flex-direction:column;width:200px;height:5px;align-items:flex-start",
+    "markup": "<img id=\"{id}\" src=\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABQAAAAKCAIAAAA7N+mxAAAAFElEQVR4nGNgYPhPARrVPKqZAAIAorbHOYnQv8wAAAAASUVORK5CYII=\">",
+    "spec_reason": "Sizing3 5.1 intrinsic size is the float auto size in this axis, retaining definite opposite preferred size; it is not the raw natural image dimension. Flexbox 4.5 then compares that content suggestion with the transferred suggestion."
+  },
+  {
+    "name": "column flex replaced zero minimum",
+    "css": "display:block;width:120px;min-height:0;aspect-ratio:1",
+    "width": 120,
+    "height": 5,
+    "child": 0,
+    "parent_css": "display:flex;flex-direction:column;width:200px;height:5px;align-items:flex-start",
+    "markup": "<img id=\"{id}\" src=\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABQAAAAKCAIAAAA7N+mxAAAAFElEQVR4nGNgYPhPARrVPKqZAAIAorbHOYnQv8wAAAAASUVORK5CYII=\">"
+  },
+  {
+    "name": "column flex natural ratio cross-constrained minimum",
+    "css": "display:block;width:120px;aspect-ratio:auto 1",
+    "width": 120,
+    "height": 60,
+    "child": 0,
+    "parent_css": "display:flex;flex-direction:column;width:200px;height:5px;align-items:flex-start",
+    "markup": "<img id=\"{id}\" src=\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABQAAAAKCAIAAAA7N+mxAAAAFElEQVR4nGNgYPhPARrVPKqZAAIAorbHOYnQv8wAAAAASUVORK5CYII=\">",
+    "spec_reason": "Sizing3 5.1 intrinsic size is the float auto size in this axis, retaining definite opposite preferred size; it is not the raw natural image dimension. Flexbox 4.5 then compares that content suggestion with the transferred suggestion."
+  },
+  {
+    "name": "column flex automatic minimum capped by main maximum",
+    "css": "width:120px;max-height:20px;aspect-ratio:2",
+    "width": 120,
+    "height": 20,
+    "child": 100,
+    "parent_css": "display:flex;flex-direction:column;width:200px;height:50px;align-items:flex-start"
+  },
+  {
+    "name": "row stretch supplies a definite ratio cross size",
+    "css": "aspect-ratio:2",
+    "width": 120,
+    "height": 60,
+    "child": 0,
+    "parent_css": "display:flex;width:200px;height:60px"
+  },
+  {
+    "name": "row stretch transferred minimum overflows narrow container",
+    "css": "aspect-ratio:2",
+    "width": 120,
+    "height": 60,
+    "child": 0,
+    "parent_css": "display:flex;width:50px;height:60px"
+  },
+  {
+    "name": "row stretch explicit zero minimum permits shrink",
+    "css": "min-width:0;aspect-ratio:2",
+    "width": 50,
+    "height": 60,
+    "child": 0,
+    "parent_css": "display:flex;width:50px;height:60px"
+  },
+  {
+    "name": "row self start preserves ratio-derived height",
+    "css": "width:40px;align-self:flex-start;aspect-ratio:2",
+    "width": 40,
+    "height": 20,
+    "child": 0,
+    "parent_css": "display:flex;width:200px;height:60px"
+  },
+  {
+    "name": "column stretch automatic minimum",
+    "css": "aspect-ratio:2",
+    "width": 200,
+    "height": 100,
+    "child": 0,
+    "parent_css": "display:flex;flex-direction:column;width:200px;height:50px"
+  },
+  {
+    "name": "column stretch explicit zero minimum",
+    "css": "min-height:0;aspect-ratio:2",
+    "width": 200,
+    "height": 50,
+    "child": 0,
+    "parent_css": "display:flex;flex-direction:column;width:200px;height:50px"
+  },
+  {
+    "name": "wrapped text supplies the automatic block minimum",
+    "css": "width:20px;aspect-ratio:2;line-height:20px",
+    "width": 20,
+    "height": 40,
+    "child": 0,
+    "markup": "<div id=\"{id}\">A A</div>",
+    "spec_reason": "Pinned 16px Liberation Sans Bold: A fits in 20px; A-space-A exceeds 20px. Two 20px lines supply 40px min-content block size; the ratio height is 20/2=10px. Sizing4 4.3 uses the content minimum unless explicitly zero."
+  },
+  {
+    "name": "explicit zero minimum permits wrapped text overflow",
+    "css": "width:20px;aspect-ratio:2;line-height:20px;min-height:0",
+    "width": 20,
+    "height": 10,
+    "child": 0,
+    "markup": "<div id=\"{id}\">A A</div>",
+    "spec_reason": "Pinned 16px Liberation Sans Bold: A fits in 20px; A-space-A exceeds 20px. Two 20px lines supply 40px min-content block size; the ratio height is 20/2=10px. Sizing4 4.3 uses the content minimum unless explicitly zero."
+  },
+  {
+    "name": "column flex ratio-only intrinsic block minimum",
+    "css": "display:block;aspect-ratio:1",
+    "width": 20,
+    "height": 20,
+    "parent_css": "display:flex;flex-direction:column;width:200px;height:5px;align-items:flex-start",
+    "markup": "<img id=\"{id}\" src=\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABQAAAAKCAIAAAA7N+mxAAAAFElEQVR4nGNgYPhPARrVPKqZAAIAorbHOYnQv8wAAAAASUVORK5CYII=\">",
+    "child": 0,
+    "spec_reason": "Sizing3 5.1: intrinsic float auto size retains the preferred aspect ratio. Natural content inline size 20 determines block size through the authored 1:1 ratio; pure ratios follow box-sizing. Flexbox 4.5 keeps that intrinsic minimum."
+  },
+  {
+    "name": "row flex ratio-only intrinsic inline minimum",
+    "css": "display:block;aspect-ratio:1",
+    "width": 20,
+    "height": 20,
+    "parent_css": "display:flex;width:5px;align-items:flex-start",
+    "markup": "<img id=\"{id}\" src=\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABQAAAAKCAIAAAA7N+mxAAAAFElEQVR4nGNgYPhPARrVPKqZAAIAorbHOYnQv8wAAAAASUVORK5CYII=\">",
+    "child": 0,
+    "spec_reason": "Sizing3 5.1: intrinsic float auto size retains the preferred aspect ratio. Natural content inline size 20 determines block size through the authored 1:1 ratio; pure ratios follow box-sizing. Flexbox 4.5 keeps that intrinsic minimum."
+  },
+  {
+    "name": "column flex ratio-only intrinsic border sizing minimum",
+    "css": "display:block;aspect-ratio:1;padding:5px 10px;box-sizing:border-box",
+    "width": 40,
+    "height": 40,
+    "parent_css": "display:flex;flex-direction:column;width:200px;height:5px;align-items:flex-start",
+    "markup": "<img id=\"{id}\" src=\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABQAAAAKCAIAAAA7N+mxAAAAFElEQVR4nGNgYPhPARrVPKqZAAIAorbHOYnQv8wAAAAASUVORK5CYII=\">",
+    "child": 0,
+    "spec_reason": "Sizing3 5.1: intrinsic float auto size retains the preferred aspect ratio. Natural content inline size 20 determines block size through the authored 1:1 ratio; pure ratios follow box-sizing. Flexbox 4.5 keeps that intrinsic minimum."
+  }
+]

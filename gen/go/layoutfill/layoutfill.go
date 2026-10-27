@@ -5,6 +5,8 @@ package layoutfill
 
 import (
 	"nome/adjoin"
+	"nome/aspectratio"
+	"nome/aspectvalue"
 	"nome/background"
 	"nome/blocklayout"
 	"nome/boxtree"
@@ -557,6 +559,18 @@ func loFactsRow(boxes *port.Cells, nodes *port.Cells, source *port.Cells, presen
 	var wv int32 = usedlen.UlSize(t, rows, lens, el, usedlen.UlWidth())
 	var hv int32 = usedlen.UlSize(t, rows, lens, el, usedlen.UlHeight())
 	var nwpx int32 = paintfill.PfImageWidth(imgs, el)
+	var ratio *port.Cells = port.NewCells()
+	var ratioOk int32 = aspectvalue.ArRead(t, rows, el, paintfill.PfNatural(imgs, el, 2), paintfill.PfNatural(imgs, el, 3), ratio)
+	var wa int32 = sizing.SzIsAuto(wv)
+	var ha int32 = sizing.SzIsAuto(hv)
+	if (nwpx == -1) && (boxtree.BxAt(boxes, b, boxtree.BfOuter()) == display.OtInline()) {
+		if boxtree.BxAt(boxes, b, boxtree.BfInner()) == display.ItFlow() {
+			ratioOk = 0
+		}
+	}
+	if (boxtree.BxAt(boxes, b, boxtree.BfInner()) >= display.ItTableRow()) && (boxtree.BxAt(boxes, b, boxtree.BfInner()) <= display.ItTableColumnGroup()) {
+		ratioOk = 0
+	}
 	// A REPLACED ELEMENT IS SIZED BY §10.3.2 AND §10.6.2 (D926); a
 	// percentage is layout's and is left to it.
 	if nwpx >= 0 {
@@ -567,6 +581,14 @@ func loFactsRow(boxes *port.Cells, nodes *port.Cells, source *port.Cells, presen
 				var rw int32 = paintfill.PfNatural(imgs, el, 2)
 				var rh int32 = paintfill.PfNatural(imgs, el, 3)
 				var w int32 = sizing.SzReplaced(wv, hv, nw, nh, rw, rh, 1)
+				if ratioOk == 1 {
+					if port.CellsAt(ratio, 2) > 0 {
+						rw = port.CellsAt(ratio, 0)
+						rh = port.CellsAt(ratio, 1)
+						nh = -1
+						w = sizing.SzReplaced(wv, hv, nw, nh, rw, rh, 1)
+					}
+				}
 				if (rw == -1160) && (genalt.GaImage(nodes, source, el) == 1) {
 					var key int32 = dom.NodeAt(nodes, el, dom.NfStart())
 					var owner int32 = port.CellsAt(source, key+3)
@@ -675,6 +697,54 @@ func loFactsRow(boxes *port.Cells, nodes *port.Cells, source *port.Cells, presen
 		blocklayout.BmSetBlockBoundPct(model, row, 1, bmaxp)
 	}
 	blocklayout.BmSetBlockBounds(model, row, usedlen.UlMin(t, rows, lens, el, bminK), usedlen.UlMax(t, rows, lens, el, bmaxK))
+	if ratioOk == 1 {
+		var ri int32 = port.CellsAt(ratio, 0)
+		var rb int32 = port.CellsAt(ratio, 1)
+		var flags int32 = 0
+		var minslot int32 = usedtext.UsMinHeight()
+		var inlineMinslot int32 = usedtext.UsMinWidth()
+		var automaticBlock int32 = ha
+		var automaticInline int32 = wa
+		if wm.WmVertical(mode) == 1 {
+			ri = port.CellsAt(ratio, 1)
+			rb = port.CellsAt(ratio, 0)
+			minslot = usedtext.UsMinWidth()
+			inlineMinslot = usedtext.UsMinHeight()
+			automaticBlock = wa
+			automaticInline = ha
+		}
+		if automaticBlock == 1 {
+			flags += 1
+		}
+		if (port.CellsAt(ratio, 2) == 1) && (usedtext.UtWord(t, rows, el, usedtext.UsBoxSizing(), kwtable.KwtBoxSizing()) == 0) {
+			flags += 2
+		}
+		if (usedtext.UtBlank(t, rows, el, minslot) == 1) || (usedtext.UtWord(t, rows, el, minslot, kwtable.KwtBoxLength()) == 0) {
+			if (usedtext.UtWord(t, rows, el, usedtext.UsOverflowX(), kwtable.KwtOverflow()) >= 0) && (usedtext.UtWord(t, rows, el, usedtext.UsOverflowY(), kwtable.KwtOverflow()) >= 0) {
+				flags += 64
+				if nwpx < 0 {
+					flags += 4
+				}
+			}
+		}
+		if nwpx >= 0 {
+			flags += 8
+		}
+		if automaticInline == 1 {
+			flags += 16
+		}
+		if (usedtext.UtBlank(t, rows, el, inlineMinslot) == 1) || (usedtext.UtWord(t, rows, el, inlineMinslot, kwtable.KwtBoxLength()) == 0) {
+			if (usedtext.UtWord(t, rows, el, usedtext.UsOverflowX(), kwtable.KwtOverflow()) >= 0) && (usedtext.UtWord(t, rows, el, usedtext.UsOverflowY(), kwtable.KwtOverflow()) >= 0) {
+				flags += 32
+			}
+		}
+		aspectratio.ArSet(model, row, ri, rb, flags)
+		var naturalW int32 = paintfill.PfNatural(imgs, el, 0)
+		var naturalH int32 = paintfill.PfNatural(imgs, el, 1)
+		var naturalInline int32 = geom.GmInlineSize(naturalW, naturalH, mode)
+		var naturalBlock int32 = geom.GmBlockSize(naturalW, naturalH, mode)
+		aspectratio.ArSetNatural(model, row, naturalInline, naturalBlock)
+	}
 	LoFlexCells(t, rows, lens, nodes, el, row, model)
 	var multicol int32 = LoMulticolCells(t, rows, sizes, lens, el, boxtree.BxAt(boxes, b, boxtree.BfInner()), boxtree.BxAt(boxes, b, boxtree.BfOuter()), row, root, model)
 	var cs int32 = LoGridLine(t, rows, toks, names, text, el, usedtext.UsGridColumnStart(), 0)
@@ -709,6 +779,9 @@ func loFactsRow(boxes *port.Cells, nodes *port.Cells, source *port.Cells, presen
 	blocklayout.BmSetGridFlow(model, row, LoGridFlow(t, rows, el))
 	if usedtext.UtWord(t, rows, el, usedtext.UsBoxSizing(), kwtable.KwtBoxSizing()) == 0 {
 		blocklayout.BmSetBorderBox(model, row)
+		if ratioOk == 1 {
+			aspectratio.ArNaturalBox(model, row)
+		}
 	}
 	var block int32 = 0
 	var hauto int32 = 0
@@ -727,7 +800,9 @@ func loFactsRow(boxes *port.Cells, nodes *port.Cells, source *port.Cells, presen
 		block = 1
 	}
 	if bsize == sizing.SzAuto() {
-		hauto = 1
+		if ratioOk == 0 {
+			hauto = 1
+		}
 	}
 	if bsize == 0 {
 		hzero = 1

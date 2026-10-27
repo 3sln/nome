@@ -279,6 +279,9 @@ public static class Intrinsic {
             k += 1;
         }
         if (Para.PaContext(boxes, kids, facts, box) == 1) {
+            int ratioMin = Aspectratio.ArIntrinsic(model, box, InAt(intr, box, InMin()));
+            int ratioMax = Aspectratio.ArIntrinsic(model, box, InAt(intr, box, InMax()));
+            InSet(intr, box, ratioMin, ratioMax);
             return 0;
         }
         int said = Blocklayout.BmInlineOf(model, box);
@@ -312,7 +315,7 @@ public static class Intrinsic {
             c += 1;
         }
         wmax = Lu.LuMax(wmax, run);
-        InSet(intr, box, wmin, wmax);
+        InSet(intr, box, Aspectratio.ArIntrinsic(model, box, wmin), Aspectratio.ArIntrinsic(model, box, wmax));
         return 0;
     }
     public static int InMinContent(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells intr, int box) {

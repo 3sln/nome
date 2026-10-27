@@ -1,0 +1,584 @@
+{
+  "implementation_sha256": "9ad1be8ba556f2d854c9dbf84002fa3de5584cef9e016849090e9ee54c7107d4",
+  "commands": [
+    {
+      "gate": "engine",
+      "args": [
+        "engine"
+      ],
+      "exit": 0,
+      "green": true,
+      "log": "gate-engine.txt.gz"
+    },
+    {
+      "gate": "unit",
+      "args": [
+        "unit"
+      ],
+      "exit": 0,
+      "green": true,
+      "log": "gate-unit.txt.gz"
+    },
+    {
+      "gate": "limits",
+      "args": [
+        "limits"
+      ],
+      "exit": 0,
+      "green": true,
+      "log": "gate-limits.txt.gz"
+    },
+    {
+      "gate": "identity",
+      "args": [
+        "identity"
+      ],
+      "exit": 0,
+      "green": true,
+      "log": "gate-identity.txt.gz"
+    },
+    {
+      "gate": "driver",
+      "args": [
+        "driver"
+      ],
+      "exit": 0,
+      "green": true,
+      "log": "gate-driver.txt.gz"
+    },
+    {
+      "gate": "check",
+      "args": [
+        "check"
+      ],
+      "exit": 0,
+      "green": true,
+      "log": "gate-check.txt.gz"
+    },
+    {
+      "gate": "harnesses",
+      "args": [
+        "harnesses"
+      ],
+      "exit": 0,
+      "green": true,
+      "log": "gate-harnesses.txt.gz"
+    },
+    {
+      "gate": "automin",
+      "args": [
+        "automin"
+      ],
+      "exit": 0,
+      "green": true,
+      "log": "gate-automin.txt.gz"
+    },
+    {
+      "gate": "flexline",
+      "args": [
+        "flexline"
+      ],
+      "exit": 0,
+      "green": true,
+      "log": "gate-flexline.txt.gz"
+    },
+    {
+      "gate": "lengths",
+      "args": [
+        "lengths"
+      ],
+      "exit": 0,
+      "green": true,
+      "log": "gate-lengths.txt.gz"
+    },
+    {
+      "gate": "values",
+      "args": [
+        "values"
+      ],
+      "exit": 0,
+      "green": true,
+      "log": "gate-values.txt.gz"
+    },
+    {
+      "gate": "props",
+      "args": [
+        "props"
+      ],
+      "exit": 0,
+      "green": true,
+      "log": "gate-props.txt.gz"
+    },
+    {
+      "gate": "ua",
+      "args": [
+        "ua"
+      ],
+      "exit": 0,
+      "green": true,
+      "log": "gate-ua.txt.gz"
+    },
+    {
+      "gate": "cascade",
+      "args": [
+        "cascade"
+      ],
+      "exit": 0,
+      "green": true,
+      "log": "gate-cascade.txt.gz"
+    },
+    {
+      "gate": "computed",
+      "args": [
+        "computed"
+      ],
+      "exit": 0,
+      "green": true,
+      "log": "gate-computed.txt.gz"
+    },
+    {
+      "gate": "boxtree",
+      "args": [
+        "boxtree"
+      ],
+      "exit": 0,
+      "green": true,
+      "log": "gate-boxtree.txt.gz"
+    },
+    {
+      "gate": "linebox",
+      "args": [
+        "linebox"
+      ],
+      "exit": 0,
+      "green": true,
+      "log": "gate-linebox.txt.gz"
+    },
+    {
+      "gate": "lines",
+      "args": [
+        "lines"
+      ],
+      "exit": 0,
+      "green": true,
+      "log": "gate-lines.txt.gz"
+    },
+    {
+      "gate": "positioned",
+      "args": [
+        "positioned"
+      ],
+      "exit": 0,
+      "green": true,
+      "log": "gate-positioned.txt.gz"
+    },
+    {
+      "gate": "tables",
+      "args": [
+        "tables"
+      ],
+      "exit": 0,
+      "green": true,
+      "log": "gate-tables.txt.gz"
+    },
+    {
+      "gate": "tableborder",
+      "args": [
+        "tableborder"
+      ],
+      "exit": 0,
+      "green": true,
+      "log": "gate-tableborder.txt.gz"
+    },
+    {
+      "gate": "tablefix",
+      "args": [
+        "tablefix"
+      ],
+      "exit": 0,
+      "green": true,
+      "log": "gate-tablefix.txt.gz"
+    },
+    {
+      "gate": "tableauto",
+      "args": [
+        "tableauto"
+      ],
+      "exit": 0,
+      "green": true,
+      "log": "gate-tableauto.txt.gz"
+    },
+    {
+      "gate": "paint",
+      "args": [
+        "paint"
+      ],
+      "exit": 0,
+      "green": true,
+      "log": "gate-paint.txt.gz"
+    },
+    {
+      "gate": "raster",
+      "args": [
+        "raster"
+      ],
+      "exit": 0,
+      "green": true,
+      "log": "gate-raster.txt.gz"
+    },
+    {
+      "gate": "surface",
+      "args": [
+        "surface"
+      ],
+      "exit": 0,
+      "green": true,
+      "log": "gate-surface.txt.gz"
+    },
+    {
+      "gate": "pdfwrite",
+      "args": [
+        "pdfwrite"
+      ],
+      "exit": 0,
+      "green": true,
+      "log": "gate-pdfwrite.txt.gz"
+    },
+    {
+      "gate": "pdfimage",
+      "args": [
+        "pdfimage"
+      ],
+      "exit": 0,
+      "green": true,
+      "log": "gate-pdfimage.txt.gz"
+    },
+    {
+      "gate": "background",
+      "args": [
+        "background"
+      ],
+      "exit": 0,
+      "green": true,
+      "log": "gate-background.txt.gz"
+    },
+    {
+      "gate": "objectfit",
+      "args": [
+        "objectfit"
+      ],
+      "exit": 0,
+      "green": true,
+      "log": "gate-objectfit.txt.gz"
+    },
+    {
+      "gate": "radius",
+      "args": [
+        "radius"
+      ],
+      "exit": 0,
+      "green": true,
+      "log": "gate-radius.txt.gz"
+    },
+    {
+      "gate": "shadow",
+      "args": [
+        "shadow"
+      ],
+      "exit": 0,
+      "green": true,
+      "log": "gate-shadow.txt.gz"
+    },
+    {
+      "gate": "blur",
+      "args": [
+        "blur"
+      ],
+      "exit": 0,
+      "green": true,
+      "log": "gate-blur.txt.gz"
+    },
+    {
+      "gate": "border",
+      "args": [
+        "border"
+      ],
+      "exit": 0,
+      "green": true,
+      "log": "gate-border.txt.gz"
+    },
+    {
+      "gate": "clip",
+      "args": [
+        "clip"
+      ],
+      "exit": 0,
+      "green": true,
+      "log": "gate-clip.txt.gz"
+    },
+    {
+      "gate": "conform",
+      "args": [
+        "conform"
+      ],
+      "exit": 0,
+      "green": true,
+      "log": "gate-conform.txt.gz"
+    },
+    {
+      "gate": "bidi",
+      "args": [
+        "bidi"
+      ],
+      "exit": 0,
+      "green": true,
+      "log": "gate-bidi.txt.gz"
+    },
+    {
+      "gate": "shape",
+      "args": [
+        "shape"
+      ],
+      "exit": 0,
+      "green": true,
+      "log": "gate-shape.txt.gz"
+    },
+    {
+      "gate": "script",
+      "args": [
+        "script"
+      ],
+      "exit": 0,
+      "green": true,
+      "log": "gate-script.txt.gz"
+    },
+    {
+      "gate": "floats",
+      "args": [
+        "floats"
+      ],
+      "exit": 0,
+      "green": true,
+      "log": "gate-floats.txt.gz"
+    },
+    {
+      "gate": "exclusion",
+      "args": [
+        "exclusion"
+      ],
+      "exit": 0,
+      "green": true,
+      "log": "gate-exclusion.txt.gz"
+    },
+    {
+      "gate": "pagecol",
+      "args": [
+        "pagecol"
+      ],
+      "exit": 0,
+      "green": true,
+      "log": "gate-pagecol.txt.gz"
+    },
+    {
+      "gate": "multicol",
+      "args": [
+        "multicol"
+      ],
+      "exit": 0,
+      "green": true,
+      "log": "gate-multicol.txt.gz"
+    },
+    {
+      "gate": "fragmentainer",
+      "args": [
+        "fragmentainer"
+      ],
+      "exit": 0,
+      "green": true,
+      "log": "gate-fragmentainer.txt.gz"
+    },
+    {
+      "gate": "pagebox",
+      "args": [
+        "pagebox"
+      ],
+      "exit": 0,
+      "green": true,
+      "log": "gate-pagebox.txt.gz"
+    },
+    {
+      "gate": "breakprop",
+      "args": [
+        "breakprop"
+      ],
+      "exit": 0,
+      "green": true,
+      "log": "gate-breakprop.txt.gz"
+    },
+    {
+      "gate": "earlybreak",
+      "args": [
+        "earlybreak"
+      ],
+      "exit": 0,
+      "green": true,
+      "log": "gate-earlybreak.txt.gz"
+    },
+    {
+      "gate": "linefrag",
+      "args": [
+        "linefrag"
+      ],
+      "exit": 0,
+      "green": true,
+      "log": "gate-linefrag.txt.gz"
+    },
+    {
+      "gate": "inlinebox",
+      "args": [
+        "inlinebox"
+      ],
+      "exit": 0,
+      "green": true,
+      "log": "gate-inlinebox.txt.gz"
+    },
+    {
+      "gate": "roles",
+      "args": [
+        "roles"
+      ],
+      "exit": 0,
+      "green": true,
+      "log": "gate-roles.txt.gz"
+    },
+    {
+      "gate": "embedders",
+      "args": [
+        "embedders"
+      ],
+      "exit": 0,
+      "green": true,
+      "log": "gate-embedders.txt.gz"
+    },
+    {
+      "gate": "hosts",
+      "args": [
+        "hosts"
+      ],
+      "exit": 0,
+      "green": true,
+      "log": "gate-hosts.txt.gz"
+    },
+    {
+      "gate": "metrics",
+      "args": [
+        "metrics"
+      ],
+      "exit": 0,
+      "green": true,
+      "log": "gate-metrics.txt.gz"
+    },
+    {
+      "gate": "outline",
+      "args": [
+        "outline"
+      ],
+      "exit": 0,
+      "green": true,
+      "log": "gate-outline.txt.gz"
+    },
+    {
+      "gate": "cff",
+      "args": [
+        "cff"
+      ],
+      "exit": 0,
+      "green": true,
+      "log": "gate-cff.txt.gz"
+    },
+    {
+      "gate": "cffsubset",
+      "args": [
+        "cffsubset"
+      ],
+      "exit": 0,
+      "green": true,
+      "log": "gate-cffsubset.txt.gz"
+    },
+    {
+      "gate": "glyphpath",
+      "args": [
+        "glyphpath"
+      ],
+      "exit": 0,
+      "green": true,
+      "log": "gate-glyphpath.txt.gz"
+    },
+    {
+      "gate": "fontsubset",
+      "args": [
+        "fontsubset"
+      ],
+      "exit": 0,
+      "green": true,
+      "log": "gate-fontsubset.txt.gz"
+    },
+    {
+      "gate": "pdffont",
+      "args": [
+        "pdffont"
+      ],
+      "exit": 0,
+      "green": true,
+      "log": "gate-pdffont.txt.gz"
+    },
+    {
+      "gate": "fontmatch",
+      "args": [
+        "fontmatch"
+      ],
+      "exit": 0,
+      "green": true,
+      "log": "gate-fontmatch.txt.gz"
+    },
+    {
+      "gate": "fontrun",
+      "args": [
+        "fontrun"
+      ],
+      "exit": 0,
+      "green": true,
+      "log": "gate-fontrun.txt.gz"
+    },
+    {
+      "gate": "fontpick",
+      "args": [
+        "fontpick"
+      ],
+      "exit": 0,
+      "green": true,
+      "log": "gate-fontpick.txt.gz"
+    },
+    {
+      "gate": "acceptance-check",
+      "args": [
+        "acceptance-check"
+      ],
+      "exit": 0,
+      "green": true,
+      "log": "gate-acceptance-check.txt.gz"
+    },
+    {
+      "gate": "acceptance-verify",
+      "args": [
+        "acceptance",
+        "--verify",
+        "--output",
+        "/private/tmp/nome-d1177-acceptance"
+      ],
+      "exit": 1,
+      "green": false,
+      "log": "gate-acceptance-verify.txt.gz"
+    }
+  ]
+}

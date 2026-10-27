@@ -5,6 +5,7 @@ package intrinsic
 
 import (
 	"nome/adjoin"
+	"nome/aspectratio"
 	"nome/blocklayout"
 	"nome/boxtree"
 	"nome/lines"
@@ -310,6 +311,9 @@ func InFill(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.
 		k += 1
 	}
 	if para.PaContext(boxes, kids, facts, box) == 1 {
+		var ratioMin int32 = aspectratio.ArIntrinsic(model, box, InAt(intr, box, InMin()))
+		var ratioMax int32 = aspectratio.ArIntrinsic(model, box, InAt(intr, box, InMax()))
+		inSet(intr, box, ratioMin, ratioMax)
 		return 0
 	}
 	var said int32 = blocklayout.BmInlineOf(model, box)
@@ -343,7 +347,7 @@ func InFill(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.
 		c += 1
 	}
 	wmax = lu.LuMax(wmax, run)
-	inSet(intr, box, wmin, wmax)
+	inSet(intr, box, aspectratio.ArIntrinsic(model, box, wmin), aspectratio.ArIntrinsic(model, box, wmax))
 	return 0
 }
 

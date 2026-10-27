@@ -2449,6 +2449,23 @@
           "max_ink_diff": 0.15
         }
       ]
+    },
+    {
+      "id": "sizing-ratio-cards",
+      "title": "Print format register",
+      "category": "report",
+      "features": [
+        "aspect-ratio",
+        "auto and ratio",
+        "border-box sizing"
+      ],
+      "required_text": [
+        "Print format register",
+        "Approved for production"
+      ],
+      "identity": true,
+      "page_footer": false,
+      "nome_pages": 1
     }
   ],
   "oracle_gaps": {

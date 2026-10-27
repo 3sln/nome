@@ -1,0 +1,62 @@
+[
+  {
+    "index": 48,
+    "name": "flex content minimum clamps by maximum cross size",
+    "css": "height:60px;max-height:40px;aspect-ratio:2",
+    "width": 80,
+    "height": 40,
+    "child": 0,
+    "parent_css": "display:flex;width:50px;align-items:flex-start",
+    "markup": "<div id=\"{id}\"><div style=\"width:150px;height:10px\"></div></div>"
+  },
+  {
+    "index": 50,
+    "name": "replaced flex chooses smaller natural content minimum",
+    "css": "display:block;height:60px;aspect-ratio:1",
+    "width": 20,
+    "height": 60,
+    "child": 0,
+    "parent_css": "display:flex;width:10px;align-items:flex-start",
+    "markup": "<img id=\"{id}\" src=\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABQAAAAKCAIAAAA7N+mxAAAAFElEQVR4nGNgYPhPARrVPKqZAAIAorbHOYnQv8wAAAAASUVORK5CYII=\">"
+  },
+  {
+    "index": 51,
+    "name": "replaced flex independent preferred sizes may shrink",
+    "css": "display:block;width:100px;height:60px;aspect-ratio:1",
+    "width": 50,
+    "height": 60,
+    "child": 0,
+    "parent_css": "display:flex;width:50px;align-items:flex-start",
+    "markup": "<img id=\"{id}\" src=\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABQAAAAKCAIAAAA7N+mxAAAAFElEQVR4nGNgYPhPARrVPKqZAAIAorbHOYnQv8wAAAAASUVORK5CYII=\">"
+  },
+  {
+    "index": 52,
+    "name": "replaced flex auto ratio keeps natural content minimum",
+    "css": "display:block;height:60px;aspect-ratio:auto 1",
+    "width": 20,
+    "height": 60,
+    "child": 0,
+    "parent_css": "display:flex;width:10px;align-items:flex-start",
+    "markup": "<img id=\"{id}\" src=\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABQAAAAKCAIAAAA7N+mxAAAAFElEQVR4nGNgYPhPARrVPKqZAAIAorbHOYnQv8wAAAAASUVORK5CYII=\">"
+  },
+  {
+    "index": 57,
+    "name": "column flex replaced natural minimum",
+    "css": "display:block;width:120px;aspect-ratio:1",
+    "width": 120,
+    "height": 10,
+    "child": 0,
+    "parent_css": "display:flex;flex-direction:column;width:200px;height:5px;align-items:flex-start",
+    "markup": "<img id=\"{id}\" src=\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABQAAAAKCAIAAAA7N+mxAAAAFElEQVR4nGNgYPhPARrVPKqZAAIAorbHOYnQv8wAAAAASUVORK5CYII=\">"
+  },
+  {
+    "index": 59,
+    "name": "column flex natural ratio minimum",
+    "css": "display:block;width:120px;aspect-ratio:auto 1",
+    "width": 120,
+    "height": 10,
+    "child": 0,
+    "parent_css": "display:flex;flex-direction:column;width:200px;height:5px;align-items:flex-start",
+    "markup": "<img id=\"{id}\" src=\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABQAAAAKCAIAAAA7N+mxAAAAFElEQVR4nGNgYPhPARrVPKqZAAIAorbHOYnQv8wAAAAASUVORK5CYII=\">"
+  }
+]

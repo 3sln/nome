@@ -9,7 +9,9 @@
 ;; kin's (SPEC §5, second rule). As in `nome.paintfill`, the host hands in
 ;; the arenas and the scratch kin cannot allocate.
 (ns nome.layoutfill
-  (:require [nome.genalt :refer [ga-image ga-size]]
+  (:require [nome.aspectratio :refer [ar-set ar-set-natural ar-natural-box]]
+            [nome.aspectvalue :refer [ar-read]]
+            [nome.genalt :refer [ga-image ga-size]]
             [nome.props :refer [prop-list-style-image prop-content]]
             [nome.lang :refer [I32 I64 Blob Cells i64 i32 new-cells]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop
@@ -29,7 +31,7 @@
             [nome.geom :refer [gm-block-size gm-inline-size]]
             [nome.adjoin :refer [af-push af-set af-dir af-bfc aj-new-bfc]]
             [nome.usedtext :refer [ut-word ut-from ut-to ut-blank ut-has-byte
-                                   ut-integer ut-writer ut-flex-align
+                                   us-min-height us-min-width ut-integer ut-writer ut-flex-align
                                    us-flex-grow us-flex-shrink us-flex-basis
                                    us-flex-direction us-justify-content
                                    us-flex-wrap us-align-content
@@ -59,7 +61,7 @@
                                   kwt-flex-wrap kwt-align-content
                                   kwt-column-fill kwt-layout-word
                                   kwt-positioned kwt-justify kwt-grid-flow
-                                  kwt-box-sizing kwt-overflow kwt-clear
+                                  kwt-box-length kwt-box-sizing kwt-overflow kwt-clear
                                   kwt-out-of-flow kwt-float-side
                                   kwt-flex-or-grid kw-trim-left kw-word-end
                                   kw-index kw-index-cells kwt-display-word
@@ -86,7 +88,7 @@
                                     ca-space-around ca-space-evenly]]
             [nome.multicol :refer [mu-auto mu-is-multicol]]
             [nome.pagecol :refer [pc-balance-last pc-auto pc-balance-all]]
-            [nome.display :refer [ot-contents it-flow it-flow-root it-grid ot-inline
+            [nome.display :refer [ot-contents it-flow it-flow-root it-grid ot-inline it-table-row it-table-column-group
                                   ot-block ot-none dp-parse dp-size
                                   dp-replaced dp-outer dp-position dp-skips
                                   dp-caption-side lp-inside lp-outside cp-top
@@ -564,7 +566,14 @@
                                  mode used))
         ^:mut ^I32 wv (ul-size t rows lens el (ul-width))
         ^:mut ^I32 hv (ul-size t rows lens el (ul-height))
-        ^I32 nwpx (pf-image-width imgs el)]
+        ^I32 nwpx (pf-image-width imgs el)
+        ^Cells ratio (new-cells)
+        ^:mut ^I32 ratio-ok (ar-read t rows el (pf-natural imgs el 2) (pf-natural imgs el 3) ratio)
+        ^I32 wa (sz-is-auto wv) ^I32 ha (sz-is-auto hv)]
+    (if (and (== nwpx -1) (== (bx-at boxes b (bf-outer)) (ot-inline)))
+      (if (== (bx-at boxes b (bf-inner)) (it-flow)) (set ratio-ok 0)))
+    (if (and (>= (bx-at boxes b (bf-inner)) (it-table-row)) (<= (bx-at boxes b (bf-inner)) (it-table-column-group)))
+      (set ratio-ok 0))
     (comment "A REPLACED ELEMENT IS SIZED BY §10.3.2 AND §10.6.2 (D926); a")
     (comment "percentage is layout's and is left to it.")
     (if (>= nwpx 0)
@@ -572,8 +581,12 @@
         (if (== (ut-has-byte t rows el (us-height) 37) 0)
           (let [^:mut ^I32 nw (pf-natural imgs el 0)
                 ^:mut ^I32 nh (pf-natural imgs el 1)
-                ^I32 rw (pf-natural imgs el 2) ^I32 rh (pf-natural imgs el 3)
+                ^:mut ^I32 rw (pf-natural imgs el 2) ^:mut ^I32 rh (pf-natural imgs el 3)
                 ^:mut ^I32 w (sz-replaced wv hv nw nh rw rh 1)]
+            (if (== ratio-ok 1)
+              (if (> (cells-at ratio 2) 0)
+                (do (set rw (cells-at ratio 0)) (set rh (cells-at ratio 1))
+                    (set nh -1) (set w (sz-replaced wv hv nw nh rw rh 1)))))
             (if (and (== rw -1160) (== (ga-image nodes source el) 1))
              (let [^I32 key (node-at nodes el (nf-start)) ^I32 owner (cells-at source (+ key 3))]
               (if (== (cells-at source (+ key 4)) (prop-list-style-image))
@@ -650,6 +663,28 @@
           (bm-set-block-bound-pct model row 1 bmaxp))
         (bm-set-block-bounds model row (ul-min t rows lens el bmin-k)
                              (ul-max t rows lens el bmax-k)))
+      (if (== ratio-ok 1)
+        (let [^:mut ^I32 ri (cells-at ratio 0) ^:mut ^I32 rb (cells-at ratio 1)
+              ^:mut ^I32 flags 0 ^:mut ^I32 minslot (us-min-height)
+              ^:mut ^I32 inline-minslot (us-min-width) ^:mut ^I32 automatic-block ha ^:mut ^I32 automatic-inline wa]
+          (if (== (wm-vertical mode) 1)
+            (do (set ri (cells-at ratio 1)) (set rb (cells-at ratio 0)) (set minslot (us-min-width)) (set inline-minslot (us-min-height)) (set automatic-block wa) (set automatic-inline ha)))
+          (if (== automatic-block 1) (set flags (+ flags 1)))
+          (if (and (== (cells-at ratio 2) 1) (== (ut-word t rows el (us-box-sizing) (kwt-box-sizing)) 0)) (set flags (+ flags 2)))
+          (if (or (== (ut-blank t rows el minslot) 1) (== (ut-word t rows el minslot (kwt-box-length)) 0))
+            (if (and (>= (ut-word t rows el (us-overflow-x) (kwt-overflow)) 0) (>= (ut-word t rows el (us-overflow-y) (kwt-overflow)) 0))
+              (do (set flags (+ flags 64))
+                  (if (< nwpx 0) (set flags (+ flags 4))))))
+          (if (>= nwpx 0) (set flags (+ flags 8)))
+          (if (== automatic-inline 1) (set flags (+ flags 16)))
+          (if (or (== (ut-blank t rows el inline-minslot) 1) (== (ut-word t rows el inline-minslot (kwt-box-length)) 0))
+            (if (and (>= (ut-word t rows el (us-overflow-x) (kwt-overflow)) 0) (>= (ut-word t rows el (us-overflow-y) (kwt-overflow)) 0))
+              (set flags (+ flags 32))))
+          (ar-set model row ri rb flags)
+          (let [^I32 natural-w (pf-natural imgs el 0) ^I32 natural-h (pf-natural imgs el 1)
+                ^I32 natural-inline (gm-inline-size natural-w natural-h mode)
+                ^I32 natural-block (gm-block-size natural-w natural-h mode)]
+            (ar-set-natural model row natural-inline natural-block))))
       (lo-flex-cells t rows lens nodes el row model)
       (let [^I32 multicol (lo-multicol-cells t rows sizes lens el
                                              (bx-at boxes b (bf-inner))
@@ -683,7 +718,8 @@
         (bm-set-justify-self model row (lo-justify-self js))
         (bm-set-grid-flow model row (lo-grid-flow t rows el))
         (if (== (ut-word t rows el (us-box-sizing) (kwt-box-sizing)) 0)
-          (bm-set-border-box model row))
+          (do (bm-set-border-box model row)
+              (if (== ratio-ok 1) (ar-natural-box model row))))
         (let [^:mut ^I32 block 0
               ^:mut ^I32 hauto 0
               ^:mut ^I32 hzero 0
@@ -700,7 +736,7 @@
           (if (== (bx-at boxes b (bf-outer)) (ot-block))
             (set block 1))
           (if (== bsize (sz-auto))
-            (set hauto 1))
+            (if (== ratio-ok 0) (set hauto 1)))
           (if (== bsize 0)
             (set hzero 1))
           (if (>= oof 0)

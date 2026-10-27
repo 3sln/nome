@@ -1,0 +1,37 @@
+{
+  "implementation_sha256": "8a9dbc7af2c9d43869da549472e212bd8f8b78dcd2d62619556c5703342c3223",
+  "driver_source_sha256": "a0717add997757b86d47624abe28af1a487f25b33815adf8f3e07839dedb77e9",
+  "sizing-ratio-cards": {
+    "hashes": {
+      "go": "5581b87064b87ca831edd3e5c27cd2d3d0a03ede48c8c057bdda23e56a5eb333",
+      "rust": "5581b87064b87ca831edd3e5c27cd2d3d0a03ede48c8c057bdda23e56a5eb333",
+      "java": "5581b87064b87ca831edd3e5c27cd2d3d0a03ede48c8c057bdda23e56a5eb333",
+      "csharp": "5581b87064b87ca831edd3e5c27cd2d3d0a03ede48c8c057bdda23e56a5eb333"
+    },
+    "qpdf": true,
+    "source_sha256": "85733f207df1a0eadde97b7b375e96766baa79948876ea98ea90dcb15839e46b"
+  },
+  "aspectinput/values": {
+    "hashes": {
+      "go": "b2aa6538c36818b83a889526a5708640b43fc14e10d2ab380dbdd350e4808202",
+      "rust": "b2aa6538c36818b83a889526a5708640b43fc14e10d2ab380dbdd350e4808202",
+      "java": "b2aa6538c36818b83a889526a5708640b43fc14e10d2ab380dbdd350e4808202",
+      "csharp": "b2aa6538c36818b83a889526a5708640b43fc14e10d2ab380dbdd350e4808202"
+    },
+    "qpdf": true,
+    "source_sha256": "7530f4a6725e825cc8a8d656f9eddeb305e5962c1e007af123c30d7594fc11ea"
+  },
+  "frozen_control": {
+    "failures": [
+      "raster"
+    ],
+    "per_page": [
+      {
+        "mae": 0.03264015976761075,
+        "ink_diff": 0.6178882465751542
+      }
+    ],
+    "text_diff": 0.0,
+    "text_edits": []
+  }
+}

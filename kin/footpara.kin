@@ -15,7 +15,7 @@
             [nome.pagectx :refer [pcx-footnote-box]]
             [nome.cascadeloop :refer [cw-margin-code]]
             [nome.propname :refer [inherits]]
-            [nome.usedtext :refer [ut-slot-row ut-at ut-slot-count ut-stride us-float us-display
+            [nome.usedtext :refer [ut-dense-len ut-slot-row ut-at ut-slot-count ut-stride us-float us-display
                                    us-break-before us-break-after us-break-inside
                                    us-orphans us-widows ut-integer ut-box-decoration-break]]
             [nome.usedlen :refer [ul-fill]]
@@ -278,13 +278,20 @@
         ^Cells frags (new-cells) ^Cells links (new-cells)
         ^Cells placed (new-cells) ^Cells windows (new-cells)
         ^:mut ^I32 i 0 ^:mut ^I32 previous -1 ^:mut ^I32 complete 0 ^:mut ^I32 started 0]
-    (fp-copy nodes ns) (fp-copy text txt) (fp-copy rows localrows) (fp-copy pgen pg)
+    (fp-copy nodes ns) (fp-copy text txt) (fp-copy rows localrows) (cells-drop localrows (ut-dense-len rows)) (fp-copy pgen pg)
     (while (< i (blob-len t))
       (do (bytes-push mt (blob-u8 t i)) (set i (+ i 1))))
     (let [^I32 area (new-element ns 0 0 -1 0)]
       (while (< (cells-len localrows) (* (* area (ut-slot-count)) (ut-stride)))
         (do (cells-push localrows 0) (cells-push localrows 0) (cells-push localrows -1)))
       (fp-root-row cpg cdt cdx cdb t rows rel area page prog mt localrows)
+      (if (< (ut-dense-len rows) (cells-len rows))
+        (let [^I32 dense (cells-len localrows) ^:mut ^I32 sparse (ut-dense-len rows)]
+          (while (< sparse (- (cells-len rows) 3))
+            (do (cells-push localrows (cells-at rows sparse)) (set sparse (+ sparse 1))))
+          (cells-push localrows dense)
+          (cells-push localrows (cells-at rows (- (cells-len rows) 2)))
+          (cells-push localrows -1156001)))
       (set i 0)
       (while (< i (cells-len state))
         (do (if (== (cells-at state i) 2)

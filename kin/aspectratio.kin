@@ -1,0 +1,160 @@
+;; CSS Sizing4 4.1-4.4 and Flexbox1 4.5. Model cells 64..68 carry
+;; inline/block ratio, flags and natural inline/block content sizes plus one.
+;; For non-replaced paragraphs cell 68 retains their measured content minimum.
+;; Bits: 1 automatic block; 2 ratio-only border-box policy; 4 ordinary
+;; non-replaced content block minimum; 8 replaced; 16 automatic/percentage
+;; inline preference; 32/64 automatic inline/block minimum under non-scrollable
+;; overflow. Percentages become definite only when their layout basis is known.
+(ns nome.aspectratio
+ (:require [nome.lang :refer [I32 I64 Cells i64 i32]]
+           [nome.port :refer [cells-at cells-len cells-set]]
+           [nome.tabledata :refer [td-model-stride]]
+           [nome.sizing :refer [sz-auto sz-is-auto]]
+           [nome.automin :refer [au-none au-content-based]]
+           [nome.lu :refer [lu-limit lu-add]]
+           [kin.lang :refer [defn return let set if do comment + - * quot < > <= >= == != and or bit-and]]))
+(defn ^:pub ^I32 ar-through [^I32 value ^I32 numerator ^I32 denominator]
+ (if (<= denominator 0) (return 0))
+ (let [^I64 result (quot (* (i64 value) (i64 numerator)) (i64 denominator))]
+  (if (> result (i64 (lu-limit))) (return (lu-limit)))
+  (return (i32 result))))
+(defn ^:pub ^I32 ar-set [^:mut ^Cells model ^I32 box ^I32 rw ^I32 rh ^I32 flags]
+ (let [^I32 row (* box (td-model-stride))]
+  (cells-set model (+ row 64) rw) (cells-set model (+ row 65) rh) (cells-set model (+ row 66) flags)) (return 0))
+(defn ^:pub ^I32 ar-clamp [^I32 v ^I32 lo ^I32 hi]
+ (let [^:mut ^I32 result v]
+  (if (and (>= hi 0) (> result hi)) (set result hi))
+  (if (< result lo) (set result lo)) (return result)))
+(defn ^:pub ^I32 ar-flags [^Cells model ^I32 box]
+ (let [^I32 at (+ (* box (td-model-stride)) 66)]
+  (if (or (< box 0) (>= at (cells-len model))) (return 0))
+  (return (cells-at model at))))
+(defn ^:pub ^I32 ar-content-min [^Cells model ^I32 box]
+ (if (== (bit-and (ar-flags model box) 5) 5) (return 1)) (return 0))
+(defn ^I32 ar-size-field [^I32 block] (if (== block 1) (return 8)) (return 9))
+(defn ^I32 ar-min-field [^I32 block] (if (== block 1) (return 28)) (return 14))
+(defn ^I32 ar-edges [^Cells model ^I32 box ^I32 block]
+ (let [^I32 row (* box (td-model-stride)) ^:mut ^I32 first 6]
+  (if (== block 1) (set first 4))
+  (return (lu-add (cells-at model (+ row first)) (cells-at model (+ row (+ first 1)))))))
+(defn ^I32 ar-pending [^Cells model ^I32 box ^I32 block]
+ (let [^:mut ^I32 mask 1]
+  (if (== block 1) (set mask 2))
+  (if (== (bit-and (cells-at model (+ (* box (td-model-stride)) 32)) mask) mask) (return 1))) (return 0))
+(defn ^:pub ^I32 ar-content-value [^Cells model ^I32 box ^I32 block ^I32 value]
+ (if (< value 0) (return value))
+ (let [^:mut ^I32 result value]
+  (if (== (ar-pending model box block) 1) (set result (- result (ar-edges model box block))))
+  (if (< result 0) (set result 0)) (return result)))
+(defn ^I32 ar-style-value [^Cells model ^I32 box ^I32 block ^I32 content]
+ (if (== (ar-pending model box block) 1) (return (lu-add content (ar-edges model box block)))) (return content))
+(defn ^:pub ^I32 ar-clamp-content [^Cells model ^I32 box ^I32 block ^I32 content]
+ (let [^I32 row (* box (td-model-stride)) ^I32 field (ar-min-field block)
+       ^I32 raw-lo (cells-at model (+ row field)) ^I32 raw-hi (cells-at model (+ row (+ field 1)))
+       ^I32 lo (ar-content-value model box block raw-lo) ^I32 hi (ar-content-value model box block raw-hi)]
+  (return (ar-clamp content lo hi))))
+(defn ^I32 ar-convert [^Cells model ^I32 box ^I32 value ^I32 to-block ^I32 content-input]
+ (let [^I32 row (* box (td-model-stride)) ^I32 flags (ar-flags model box)
+       ^I32 origin (- 1 to-block) ^I32 oe (ar-edges model box origin) ^I32 de (ar-edges model box to-block)
+       ^:mut ^I32 numerator (cells-at model (+ row 64)) ^:mut ^I32 denominator (cells-at model (+ row 65))
+       ^:mut ^I32 input value]
+  (if (== to-block 1) (do (set numerator (cells-at model (+ row 65))) (set denominator (cells-at model (+ row 64)))))
+  (if (== content-input 0) (set input (ar-content-value model box origin input)))
+  (if (== (bit-and flags 2) 2) (set input (lu-add input oe)))
+  (let [^:mut ^I32 result (ar-through input numerator denominator)]
+   (if (== (bit-and flags 2) 2) (set result (- result de)))
+   (if (< result 0) (set result 0)) (return result))))
+(defn ^:pub ^I32 ar-set-natural [^:mut ^Cells model ^I32 box ^I32 ni ^I32 nb]
+ (let [^I32 row (* box (td-model-stride)) ^:mut ^I32 natural-i ni ^:mut ^I32 natural-b nb]
+  ;; Intrinsic float sizing uses the preferred ratio, with the known natural
+  ;; inline size first. Raw image height is not the intrinsic block minimum
+  ;; after an authored ratio overrides the natural one.
+  (if (>= natural-i 0) (set natural-b (ar-convert model box natural-i 1 1))
+   (if (>= natural-b 0) (set natural-i (ar-convert model box natural-b 0 1))))
+  (if (>= natural-i 0) (cells-set model (+ row 67) (+ natural-i 1)))
+  (if (>= natural-b 0) (cells-set model (+ row 68) (+ natural-b 1)))) (return 0))
+(defn ^:pub ^I32 ar-natural-box [^:mut ^Cells model ^I32 box]
+ (let [^I32 row (* box (td-model-stride)) ^I32 flags (ar-flags model box)
+       ^I32 wi (cells-at model (+ row 9)) ^I32 hb (cells-at model (+ row 8))]
+  (if (== (bit-and flags 8) 0) (return 0))
+  ;; Natural used sizes are content sizes even when the preferred sizes are
+  ;; auto under border-box. Constraints still normalize as border sizes.
+  (if (and (== (bit-and flags 16) 16) (>= wi 0))
+   (let [^I32 stored-i (ar-style-value model box 0 wi)] (cells-set model (+ row 9) stored-i)))
+  (if (and (== (bit-and flags 1) 1) (>= hb 0))
+   (let [^I32 stored-b (ar-style-value model box 1 hb)] (cells-set model (+ row 8) stored-b)))) (return 0))
+(defn ^:pub ^I32 ar-record-content [^:mut ^Cells model ^I32 box ^I32 height]
+ (if (== (ar-content-min model box) 1)
+  (cells-set model (+ (* box (td-model-stride)) 68) (+ height 1))) (return 0))
+(defn ^:pub ^I32 ar-width [^Cells model ^I32 box ^I32 specified]
+ (if (== (sz-is-auto specified) 0) (return specified))
+ (let [^I32 row (* box (td-model-stride)) ^I32 flags (ar-flags model box)]
+  (if (or (== flags 0) (== (bit-and flags 1) 1)) (return specified))
+  (let [^I32 h (cells-at model (+ row 8)) ^I32 lo (cells-at model (+ row 28)) ^I32 hi (cells-at model (+ row 29))]
+   (if (== (sz-is-auto h) 1) (return specified))
+   (let [^I32 bounded (ar-clamp h lo hi)] (return (ar-convert model box bounded 0 0))))))
+(defn ^:pub ^I32 ar-height [^:mut ^Cells model ^I32 box ^I32 content]
+ (if (== (bit-and (ar-flags model box) 1) 0) (return 0))
+ (let [^:mut ^I32 h (ar-convert model box content 1 1)]
+  (if (== (ar-content-min model box) 1)
+   (let [^I32 measured (- (cells-at model (+ (* box (td-model-stride)) 68)) 1)]
+    (if (> measured h) (set h measured))))
+  (let [^I32 stored (ar-style-value model box 1 h)]
+   (cells-set model (+ (* box (td-model-stride)) 8) stored))) (return 0))
+(defn ^I32 ar-flex-axis-minimum [^Cells model ^I32 box ^I32 block ^I32 measured ^I32 preferred ^I32 transferred]
+ (let [^I32 row (* box (td-model-stride)) ^I32 flags (ar-flags model box) ^:mut ^I32 mask 32
+       ^:mut ^I32 main-auto 16 ^:mut ^I32 cross-min 28 ^:mut ^I32 main-min 14 ^:mut ^I32 replaced 0
+       ^:mut ^I32 content measured ^:mut ^I32 specified (au-none) ^:mut ^I32 transfer transferred
+       ^:mut ^I32 low 0 ^:mut ^I32 high (au-none)]
+  (if (== block 1) (do (set mask 64) (set main-auto 1) (set cross-min 14) (set main-min 28)))
+  (if (== (bit-and flags mask) 0) (return 0))
+  (if (== (bit-and flags 8) 8)
+   (do (set replaced 1)
+       (let [^I32 natural (cells-at model (+ row (+ 67 block)))]
+        (if (> natural 0) (set content (- natural 1))))
+       (if (== (sz-is-auto transfer) 0) (set content transfer))))
+  (let [^I32 cross-lo (cells-at model (+ row cross-min)) ^I32 cross-hi (cells-at model (+ row (+ cross-min 1)))
+        ^I32 own-max (cells-at model (+ row (+ main-min 1)))]
+   (if (> cross-lo 0) (set low (ar-convert model box cross-lo block 0)))
+   (if (>= cross-hi 0) (set high (ar-convert model box cross-hi block 0)))
+   (set content (ar-clamp content low high))
+   (if (or (== (bit-and flags main-auto) 0)
+           (and (== block 0) (== (sz-is-auto (cells-at model (+ row 16))) 0)))
+    (set specified preferred))
+   (if (== (sz-is-auto transfer) 1) (set transfer (au-none)))
+   (if (== (sz-is-auto specified) 1) (set specified (au-none)))
+   (let [^I32 result (au-content-based replaced content transfer specified)
+         ^I32 own-limit (ar-content-value model box block own-max)]
+    (return (ar-clamp result 0 own-limit))))))
+(defn ^:pub ^I32 ar-flex-minimum [^Cells model ^I32 box ^I32 content ^I32 preferred]
+ (let [^I32 transfer (ar-width model box (sz-auto))]
+  (return (ar-flex-axis-minimum model box 0 content preferred transfer))))
+(defn ^:pub ^I32 ar-block-transfer [^Cells model ^I32 box ^I32 cross ^I32 definite]
+ (if (== definite 0) (return (sz-auto)))
+ (let [^I32 bounded (ar-clamp-content model box 0 cross)]
+  (return (ar-convert model box bounded 1 1))))
+(defn ^:pub ^I32 ar-block-base [^Cells model ^I32 box ^I32 cross ^I32 definite]
+ (if (== (bit-and (ar-flags model box) 1) 0) (return (sz-auto)))
+ (return (ar-block-transfer model box cross definite)))
+(defn ^:pub ^I32 ar-flex-block-minimum [^Cells model ^I32 box ^I32 content ^I32 cross ^I32 definite]
+ (let [^I32 transfer (ar-block-transfer model box cross definite) ^I32 raw (cells-at model (+ (* box (td-model-stride)) 8))
+       ^I32 preferred (ar-content-value model box 1 raw)]
+  (return (ar-flex-axis-minimum model box 1 content preferred transfer))))
+(defn ^:pub ^I32 ar-intrinsic [^Cells model ^I32 box ^I32 content]
+ (let [^I32 preferred (ar-width model box (sz-auto)) ^I32 flags (ar-flags model box)]
+  (if (or (== (bit-and flags 16) 0) (== (sz-is-auto preferred) 1)) (return content))
+  (if (== (bit-and flags 40) 32) (if (> content preferred) (return content)))
+  (return preferred)))
+(defn ^:pub ^I32 ar-inline-minimum [^:mut ^Cells model ^I32 box ^I32 content]
+ (let [^I32 flags (ar-flags model box) ^I32 row (* box (td-model-stride))]
+  (if (and (== (bit-and flags 57) 48) (== (sz-is-auto (cells-at model (+ row 16))) 1))
+   (let [^I32 minimum (ar-clamp content 0 (cells-at model (+ row 15)))]
+    (cells-set model (+ row 14) minimum)))) (return 0))
+(defn ^:pub ^I32 ar-row-height [^:mut ^Cells model ^I32 box ^I32 parent]
+ (let [^I32 row (* box (td-model-stride)) ^I32 flags (ar-flags model box)
+       ^I32 start (cells-at model row) ^I32 end (cells-at model (+ row 1))]
+  (if (== (bit-and flags 1) 0) (return 0))
+  (if (or (== (sz-is-auto start) 1) (== (sz-is-auto end) 1)) (return 0))
+  (let [^I32 edge (ar-edges model box 1) ^I32 room (ar-clamp (- (- (- parent start) end) edge) 0 -1)
+        ^I32 content (ar-clamp-content model box 1 room) ^I32 stored (ar-style-value model box 1 content)]
+   (cells-set model (+ row 8) stored) (cells-set model (+ row 66) (- flags 1)))) (return 1))

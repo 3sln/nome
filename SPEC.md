@@ -1734,6 +1734,21 @@ UI3 permits implementation-specific overlap/focus shapes; the browser/native
 stacking difference and chosen per-fragment policy are explicit in
 [the outline record](docs/research/css-outlines.md).
 
+Preferred aspect ratios (D1177, CSS Sizing4 §4) reach Kin's sizing model.
+`auto` uses a replaced element's natural ratio when available; otherwise the
+specified positive ratio supplies the preference. The combined `auto && ratio`
+form always uses content-box dimensions; a ratio-only value follows `box-sizing`.
+Degenerate ratios act as auto.
+Only automatic preferred sizes transfer, against the resolved containing-block
+basis and the appropriate content/border sizing box. Non-replaced boxes retain
+content-based automatic block minimums under non-scrollable overflow; explicit
+zero minimums permit overflow. Flex items consume transferred automatic minimum
+suggestions. Measured paragraph minimums survive later width passes. Replaced
+intrinsic contributions transfer natural sizes through the preferred ratio;
+automatic natural sizes retain content-box ownership under border-box sizing.
+Independent dimensions, constraints, production/browser probes and
+integer precision are recorded in [the ratio research](docs/research/css-aspect-ratio.md).
+
 Ordinary inline boxes (D1169) reserve horizontal padding, borders and margins
 in their paragraph, including empty edged spans. Their backgrounds, borders
 and radii paint on each shaped visual fragment, using the inline's own font

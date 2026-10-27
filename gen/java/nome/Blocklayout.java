@@ -339,6 +339,9 @@ public final class Blocklayout {
                 int v = Lu.luAdd(Lu.luScale(cblock, pct, 6400), nome.Port.cellsAt(model, row + bmBlockPctAdd()));
                 // AND WHAT A `calc()` ADDS (D908), nought for a bare one.
                 nome.Port.cellsSet(model, row + bmBlockSize(), v);
+                if ((nome.Port.cellsAt(model, row + 66) & 1) == 1) {
+                    nome.Port.cellsSet(model, row + 66, nome.Port.cellsAt(model, row + 66) - 1);
+                }
                 // AND THE FACTS FOLLOW: a box whose height was a
                 // percentage was pushed as `height-auto`, and an empty
                 // one would collapse through as though it had none.
@@ -505,7 +508,8 @@ public final class Blocklayout {
         // one, and its computed size -- a length or `auto` -- otherwise.
         int pct = bmPctOf(model, box);
         if (Sizing.szIsAuto(pct) == 1) {
-            return bmInlineOf(model, box);
+            int preferred = bmInlineOf(model, box);
+            return Aspectratio.arWidth(model, box, preferred);
         }
         if (Sizing.szIsAuto(avail) == 1) {
             return Sizing.szAuto();
@@ -579,6 +583,11 @@ public final class Blocklayout {
         nome.Port.cellsPush(model, 0);
         nome.Port.cellsPush(model, Multicol.muAuto());
         nome.Port.cellsPush(model, Multicol.muAuto());
+        nome.Port.cellsPush(model, 0);
+        nome.Port.cellsPush(model, 0);
+        nome.Port.cellsPush(model, 0);
+        nome.Port.cellsPush(model, 0);
+        nome.Port.cellsPush(model, 0);
         nome.Port.cellsPush(model, 0);
         nome.Port.cellsPush(model, 0);
         return row;
@@ -889,6 +898,7 @@ public final class Blocklayout {
         if (bmAt(model, box, bmGridRowtab()) >= 0) {
             Replacedsize.nrInline(model, box, content, bmBlockSize());
         }
+        Aspectratio.arHeight(model, box, content);
         if (box < nome.Port.cellsLen(out)) {
             nome.Port.cellsSet(out, box, content);
         }
@@ -1022,7 +1032,7 @@ public final class Blocklayout {
         // added back on at the end -- 10.6.3 measures the CONTENT height
         // and a fragment's size is its border box.
         int computed = bmAt(model, box, bmBlockSize());
-        if (Sizing.szIsAuto(computed) == 0) {
+        if ((Sizing.szIsAuto(computed) == 0) && (Aspectratio.arContentMin(model, box) == 0)) {
             return Lu.luAdd(Lu.luAdd(Lu.luClamp(computed), Lu.luClamp(bmAt(model, box, bmEdgesBlockStart()))), bottomEdge);
         }
         if (Adjoin.ajLastInFlow(boxes, kids, facts, box) == -1) {
@@ -1048,6 +1058,11 @@ public final class Blocklayout {
         int inside = Lu.luSub(Lu.luSub(raw, top), bottomEdge);
         int hi = bmBlockMaxOf(model, box);
         int lo = bmAt(model, box, bmMinBlock());
+        if (Aspectratio.arContentMin(model, box) == 1) {
+            if (inside < bmAt(model, box, bmBlockSize())) {
+                inside = bmAt(model, box, bmBlockSize());
+            }
+        }
         if (Sizing.szIsAuto(hi) == 0) {
             if (hi != Sizing.szNoMax()) {
                 if (inside > hi) {
@@ -2573,6 +2588,17 @@ public final class Blocklayout {
         int base = h;
         int lo = bmAt(model, kb, bmMinBlock());
         int hyp = 0;
+        int cross = Fragment.frAt(frags, f, Fragment.ffInlineSize()) - (bmAt(model, kb, bmEdgesInlineStart()) + bmAt(model, kb, bmEdgesInlineEnd()));
+        int crossDefinite = 0;
+        if (Aspectratio.arFlags(model, kb) != 0) {
+            if (((Aspectratio.arFlags(model, kb) & 16) == 0) || ((Sizing.szIsAuto(bmPctOf(model, kb)) == 0) || (bmAt(model, kb, bmAlignSelf()) == Flexcross.caStretch()))) {
+                crossDefinite = 1;
+            }
+            int ratioBase = Aspectratio.arBlockBase(model, kb, cross, crossDefinite);
+            if (Sizing.szIsAuto(ratioBase) == 0) {
+                base = ratioBase;
+            }
+        }
         if (Sizing.szIsAuto(basis) == 0) {
             base = basis;
         }
@@ -2588,6 +2614,11 @@ public final class Blocklayout {
         if (lo == 0) {
             if (Adjoin.afAt(facts, kb, Adjoin.afHeightAuto()) == 1) {
                 lo = h;
+            }
+        }
+        if (Aspectratio.arFlags(model, kb) != 0) {
+            if ((bmAt(model, kb, bmMinBlock()) == 0) || ((Aspectratio.arFlags(model, kb) & 64) == 64)) {
+                lo = Aspectratio.arFlexBlockMinimum(model, kb, h, cross, crossDefinite);
             }
         }
         hyp = base;

@@ -2300,4 +2300,7 @@ public final class Props {
     public static int propOutlineOffset() {
         return 327;
     }
+    public static int propAspectRatio() {
+        return 19;
+    }
 }

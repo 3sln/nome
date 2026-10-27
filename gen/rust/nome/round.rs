@@ -2,6 +2,7 @@
 // source: nome.round
 
 use crate::nome::adjoin::*;
+use crate::nome::aspectratio::*;
 use crate::nome::blocklayout::*;
 use crate::nome::boxtree::*;
 use crate::nome::breakprop::*;
@@ -1580,6 +1581,11 @@ pub fn rd_shrink_inline_blocks(mut model: &mut crate::port::Cells, boxes: &mut c
         }
         b += 1;
     }
+    let mut ratio_box: i32 = 0;
+    while ratio_box < n {
+        ar_inline_minimum(model, ratio_box, bl_in_at(intr, ratio_box, bl_in_min()));
+        ratio_box += 1;
+    }
     bl_content_inline(model, boxes, kids, root, inline, dir, widths);
     b = 0;
     while b < n {
@@ -1779,6 +1785,11 @@ pub fn rd_flex_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
     if root < 0 {
         return 0;
     }
+    let mut ratio_box: i32 = 0;
+    while ratio_box < n {
+        ar_inline_minimum(model, ratio_box, bl_in_at(intr, ratio_box, bl_in_min()));
+        ratio_box += 1;
+    }
     bl_content_inline(model, boxes, kids, root, inline, dir, widths);
     b = 0;
     while b < n {
@@ -1787,12 +1798,24 @@ pub fn rd_flex_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                 let count: i32 = bx_at(boxes, b, bf_count());
                 let mut got: i32 = 0;
                 let mut k: i32 = 0;
+                let mut stretch_cross: i32 = sz_auto();
+                if (af_at(facts, b, af_height_auto()) == 0) && (bm_at(model, b, bm_flex_wrap()) == 0) {
+                    let preferred_cross: i32 = bm_at(model, b, bm_block_size());
+                    if sz_is_auto(preferred_cross) == 0 {
+                        let content_cross: i32 = ar_content_value(model, b, 1, preferred_cross);
+                        stretch_cross = ar_clamp_content(model, b, 1, content_cross);
+                    }
+                }
                 crate::port::cells_drop(items, 0);
                 while k < count {
                     let kid: i32 = bx_kid(boxes, kids, b, k);
                     if af_at(facts, kid, af_flow()) == 1 {
+                        if (sz_is_auto(stretch_cross) == 0) && (bm_at(model, kid, bm_align_self()) == ca_stretch()) {
+                            ar_row_height(model, kid, stretch_cross);
+                        }
                         let basis: i32 = bm_at(model, kid, bm_flex_basis());
-                        let width: i32 = bm_inline_of(model, kid);
+                        let containing_width: i32 = crate::port::cells_at(widths, b);
+                        let width: i32 = bm_used_inline(model, kid, containing_width);
                         let imin: i32 = bl_in_at(intr, kid, bl_in_min());
                         let mut base: i32 = bl_in_at(intr, kid, bl_in_max());
                         let mut lo: i32 = bm_at(model, kid, bm_min_inline_size());
@@ -1816,6 +1839,11 @@ pub fn rd_flex_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                                 if width < lo {
                                     lo = width;
                                 }
+                            }
+                        }
+                        if ar_flags(model, kid) != 0 {
+                            if (bm_at(model, kid, bm_min_inline_size()) == 0) || ((ar_flags(model, kid) & 32) == 32) {
+                                lo = ar_flex_minimum(model, kid, imin, width);
                             }
                         }
                         hyp = base;

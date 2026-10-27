@@ -1,0 +1,40 @@
+{
+  "notes_from_observed_development_runs": [
+    {
+      "case": "zero-height background",
+      "initial_expected": "0,0",
+      "observed": "7680,0",
+      "correction": "A degenerate background path retains its authored width. The final expected width is 120px; no historical engine answer changed."
+    },
+    {
+      "case": "footnote sparse footer",
+      "observed": "panic: runtime error: index out of range [0] with length 0",
+      "stack_excerpt": [
+        "nome/cssvalues.MathValue",
+        "nome/cssvalues.AbsLengthSplit",
+        "nome/usedlen.UlFill",
+        "nome/footpara.FpLayout",
+        "main.main(): engine.go:1818"
+      ],
+      "cause": "The new dense footnote area row was appended after an existing sparse footer. Relocate the footer after the dense row."
+    },
+    {
+      "case": "border-box ratio",
+      "expected": "7680,3840",
+      "observed": "7680,2560",
+      "cause": "Derived content height was decremented by block edges again while border-box normalization was pending. Preserve the pending sizing box until that normalization."
+    },
+    {
+      "case": "native Rust arena reads",
+      "observation": "Go and C# passed 1264 laws; Rust rejected nested ar-width(model, bm-inline-of(model)) in blocklayout and round",
+      "correction": "Bind preferred sizes before passing the same arena to ar-width.",
+      "log": "unit-rust-borrow-discovery.txt.gz"
+    },
+    {
+      "case": "Go test registration",
+      "observation": "Go reported 1261 laws while Rust and C# reported 1264 because new deftest names omitted the test- prefix.",
+      "correction": "Rename all three laws to the existing test- convention, stop the gate runner after its active driver gate completes, and restart the full sequence.",
+      "log": "unit-go-registration-discovery.txt.gz"
+    }
+  ]
+}

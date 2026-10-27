@@ -1,0 +1,26 @@
+[
+  {
+    "name": "drop-block-ratio",
+    "path": "kin/aspectratio.kin",
+    "source_sha256": "53893b3d712d4376aec322876b4645fdb74b6435373ec4f1090eaf81e4073817",
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "log": "mutant-drop-block-ratio.txt.gz"
+  },
+  {
+    "name": "drop-content-minimum",
+    "path": "kin/aspectratio.kin",
+    "source_sha256": "53893b3d712d4376aec322876b4645fdb74b6435373ec4f1090eaf81e4073817",
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "log": "mutant-drop-content-minimum.txt.gz"
+  },
+  {
+    "name": "auto-ratio-loses-content-box-policy",
+    "path": "kin/aspectvalue.kin",
+    "source_sha256": "782e9e2c5a004f52577c00a3aea36b8d6dbe60f70b7bea95019ead5530095ecd",
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "log": "mutant-auto-ratio-loses-content-box-policy.txt.gz"
+  }
+]

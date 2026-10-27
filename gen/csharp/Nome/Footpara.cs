@@ -341,6 +341,7 @@ public static class Footpara {
         FpCopy(nodes, ns);
         FpCopy(text, txt);
         FpCopy(rows, localrows);
+        nome.Port.CellsDrop(localrows, Usedtext.UtDenseLen(rows));
         FpCopy(pgen, pg);
         while (i < nome.Port.BlobLen(t)) {
             nome.Port.BytesPush(mt, nome.Port.BlobU8(t, i));
@@ -353,6 +354,17 @@ public static class Footpara {
             nome.Port.CellsPush(localrows, -1);
         }
         FpRootRow(cpg, cdt, cdx, cdb, t, rows, rel, area, page, prog, mt, localrows);
+        if (Usedtext.UtDenseLen(rows) < nome.Port.CellsLen(rows)) {
+            int dense = nome.Port.CellsLen(localrows);
+            int sparse = Usedtext.UtDenseLen(rows);
+            while (sparse < (nome.Port.CellsLen(rows) - 3)) {
+                nome.Port.CellsPush(localrows, nome.Port.CellsAt(rows, sparse));
+                sparse += 1;
+            }
+            nome.Port.CellsPush(localrows, dense);
+            nome.Port.CellsPush(localrows, nome.Port.CellsAt(rows, nome.Port.CellsLen(rows) - 2));
+            nome.Port.CellsPush(localrows, -1156001);
+        }
         i = 0;
         while (i < nome.Port.CellsLen(state)) {
             if (nome.Port.CellsAt(state, i) == 2) {

@@ -1,0 +1,8 @@
+{
+  "contracts": 61,
+  "contracts_identical": true,
+  "chrome_records_identical": true,
+  "thresholds_identical": true,
+  "manual_reference_byte_identical": true,
+  "measured_result_rows_identical": true
+}

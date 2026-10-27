@@ -462,7 +462,7 @@ fn test_layout_is_a_pure_function() {
 }
 #[test]
 fn test_the_arenas() {
-    crate::port::assert_eq(bm_stride(), 64, "the box model stride is sixty-four (P4.9 S1's four multicol cells)");
+    crate::port::assert_eq(bm_stride(), 69, "the box model stride includes five preferred-ratio/natural-size cells (D1177)");
     let fresh: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let row: i32 = bm_push(fresh, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
     crate::port::assert_eq(bm_at(fresh, row, bm_align_content()), 4, "a fresh row's align-content is stretch");

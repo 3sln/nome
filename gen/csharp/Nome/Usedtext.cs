@@ -443,8 +443,11 @@ public static class Usedtext {
     public static int UsOutlineOffset() {
         return 153;
     }
+    public static int UsAspectRatio() {
+        return 154;
+    }
     public static int UtExtraCount() {
-        return 21;
+        return 22;
     }
     public static int UtExtraProp(int field) {
         if (field == 0) {
@@ -507,9 +510,15 @@ public static class Usedtext {
         if (field == 19) {
             return Props.PropOutlineColor();
         }
-        return Props.PropOutlineOffset();
+        if (field == 20) {
+            return Props.PropOutlineOffset();
+        }
+        return Props.PropAspectRatio();
     }
     public static int UtExtraField(int prop) {
+        if (prop == Props.PropAspectRatio()) {
+            return 21;
+        }
         if (prop < Props.PropOutlineColor()) {
             if (prop < Props.PropFontVariantEastAsian()) {
                 if (prop < Props.PropFontKerning()) {

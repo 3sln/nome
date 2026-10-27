@@ -1,0 +1,158 @@
+{
+  "implementation_sha256": "8a9dbc7af2c9d43869da549472e212bd8f8b78dcd2d62619556c5703342c3223",
+  "drivers": "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/238f96b9ce7b3e0592ae74c6ee50067c9c6b18e3",
+  "commands": [
+    {
+      "name": "pdf-proof",
+      "args": [
+        "python3",
+        "kin/scripts/aspectratio-proof",
+        "--drivers",
+        "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/238f96b9ce7b3e0592ae74c6ee50067c9c6b18e3",
+        "--before",
+        "/private/tmp/nome-d1177-before",
+        "--output",
+        "/Users/raystubbs/Projects/@3sln/nome/docs/research/data/d1177/pdf-proof.json"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 1.528178707929328,
+      "log": "final-pdf-proof.txt.gz"
+    },
+    {
+      "name": "inventory-0",
+      "args": [
+        "python3",
+        "kin/scripts/overflow-inventory",
+        "--before",
+        "/private/tmp/nome-d1177-before",
+        "--after",
+        "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/238f96b9ce7b3e0592ae74c6ee50067c9c6b18e3",
+        "--baseline",
+        "efb7f783",
+        "--cohort",
+        "0",
+        "--reuse-from",
+        "docs/research/data/d1176",
+        "--output",
+        "/Users/raystubbs/Projects/@3sln/nome/docs/research/data/d1177/inventory-0.json"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 175.26548208319582,
+      "log": "final-inventory-0.txt.gz"
+    },
+    {
+      "name": "inventory-1",
+      "args": [
+        "python3",
+        "kin/scripts/overflow-inventory",
+        "--before",
+        "/private/tmp/nome-d1177-before",
+        "--after",
+        "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/238f96b9ce7b3e0592ae74c6ee50067c9c6b18e3",
+        "--baseline",
+        "efb7f783",
+        "--cohort",
+        "1",
+        "--reuse-from",
+        "docs/research/data/d1176",
+        "--output",
+        "/Users/raystubbs/Projects/@3sln/nome/docs/research/data/d1177/inventory-1.json"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 199.98062462499365,
+      "log": "final-inventory-1.txt.gz"
+    },
+    {
+      "name": "inventory-2",
+      "args": [
+        "python3",
+        "kin/scripts/overflow-inventory",
+        "--before",
+        "/private/tmp/nome-d1177-before",
+        "--after",
+        "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/238f96b9ce7b3e0592ae74c6ee50067c9c6b18e3",
+        "--baseline",
+        "efb7f783",
+        "--cohort",
+        "2",
+        "--reuse-from",
+        "docs/research/data/d1176",
+        "--output",
+        "/Users/raystubbs/Projects/@3sln/nome/docs/research/data/d1177/inventory-2.json"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 233.0079856668599,
+      "log": "final-inventory-2.txt.gz"
+    },
+    {
+      "name": "inventory-3",
+      "args": [
+        "python3",
+        "kin/scripts/overflow-inventory",
+        "--before",
+        "/private/tmp/nome-d1177-before",
+        "--after",
+        "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/238f96b9ce7b3e0592ae74c6ee50067c9c6b18e3",
+        "--baseline",
+        "efb7f783",
+        "--cohort",
+        "3",
+        "--reuse-from",
+        "docs/research/data/d1176",
+        "--output",
+        "/Users/raystubbs/Projects/@3sln/nome/docs/research/data/d1177/inventory-3.json"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 375.43234687508084,
+      "log": "final-inventory-3.txt.gz"
+    },
+    {
+      "name": "performance",
+      "args": [
+        "python3",
+        "kin/scripts/overflow-performance",
+        "--before",
+        "/private/tmp/nome-d1177-before",
+        "--after",
+        "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/238f96b9ce7b3e0592ae74c6ee50067c9c6b18e3",
+        "--pairs",
+        "21",
+        "--output",
+        "/Users/raystubbs/Projects/@3sln/nome/docs/research/data/d1177/smalldocs-cpu.json"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 175.14578645909205,
+      "log": "final-performance.txt.gz"
+    },
+    {
+      "name": "bench-doc",
+      "args": [
+        "bb",
+        "bench-doc",
+        "3",
+        "3"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 15.92212975001894,
+      "log": "final-bench-doc.txt.gz"
+    },
+    {
+      "name": "smalldocs-standard",
+      "args": [
+        "bench/path10x/smalldocs.sh",
+        "10"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 62.414050708990544,
+      "log": "final-smalldocs-standard.txt.gz"
+    }
+  ]
+}

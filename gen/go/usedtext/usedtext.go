@@ -607,8 +607,12 @@ func UsOutlineOffset() int32 {
 	return 153
 }
 
+func UsAspectRatio() int32 {
+	return 154
+}
+
 func UtExtraCount() int32 {
-	return 21
+	return 22
 }
 
 func UtExtraProp(field int32) int32 {
@@ -672,10 +676,16 @@ func UtExtraProp(field int32) int32 {
 	if field == 19 {
 		return props.PropOutlineColor()
 	}
-	return props.PropOutlineOffset()
+	if field == 20 {
+		return props.PropOutlineOffset()
+	}
+	return props.PropAspectRatio()
 }
 
 func UtExtraField(prop int32) int32 {
+	if prop == props.PropAspectRatio() {
+		return 21
+	}
 	if prop < props.PropOutlineColor() {
 		if prop < props.PropFontVariantEastAsian() {
 			if prop < props.PropFontKerning() {

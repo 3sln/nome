@@ -456,8 +456,11 @@ pub fn us_outline_color() -> i32 {
 pub fn us_outline_offset() -> i32 {
     return 153;
 }
+pub fn us_aspect_ratio() -> i32 {
+    return 154;
+}
 pub fn ut_extra_count() -> i32 {
-    return 21;
+    return 22;
 }
 pub fn ut_extra_prop(field: i32) -> i32 {
     if field == 0 {
@@ -520,9 +523,15 @@ pub fn ut_extra_prop(field: i32) -> i32 {
     if field == 19 {
         return prop_outline_color();
     }
-    return prop_outline_offset();
+    if field == 20 {
+        return prop_outline_offset();
+    }
+    return prop_aspect_ratio();
 }
 pub fn ut_extra_field(prop: i32) -> i32 {
+    if prop == prop_aspect_ratio() {
+        return 21;
+    }
     if prop < prop_outline_color() {
         if prop < prop_font_variant_east_asian() {
             if prop < prop_font_kerning() {

@@ -1,0 +1,39 @@
+{
+  "schema": 1,
+  "mode": "verify",
+  "chrome": "Google Chrome 155.0.8059.85",
+  "raster": {
+    "dpi": 96,
+    "tile": 4,
+    "max_mae": 0.012,
+    "max_ink_diff": 0.15,
+    "max_size_delta_px": 1
+  },
+  "passed": 1,
+  "failed": 0,
+  "results": [
+    {
+      "id": "sizing-ratio-cards",
+      "oracle_gap": null,
+      "nome_pages": 1,
+      "chrome_pages": 1,
+      "limits": {
+        "dpi": 96,
+        "tile": 4,
+        "max_mae": 0.012,
+        "max_ink_diff": 0.15,
+        "max_size_delta_px": 1
+      },
+      "failures": [],
+      "per_page": [
+        {
+          "mae": 0.005809005083514888,
+          "ink_diff": 0.10704010491241686
+        }
+      ],
+      "text_diff": 0.0,
+      "text_edits": [],
+      "regions": []
+    }
+  ]
+}

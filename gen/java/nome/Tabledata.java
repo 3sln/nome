@@ -5,7 +5,7 @@ package nome;
 
 public final class Tabledata {
     public static int tdModelStride() {
-        return 64;
+        return 69;
     }
     public static int tdSlot() {
         return 57;
