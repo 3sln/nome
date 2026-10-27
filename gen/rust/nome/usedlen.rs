@@ -7,6 +7,7 @@ use crate::nome::csstokens::*;
 use crate::nome::cssvalues::*;
 use crate::nome::dom::*;
 use crate::nome::kwtable::*;
+use crate::nome::lengthplans::*;
 use crate::nome::linebox::*;
 use crate::nome::lu::*;
 use crate::nome::radius::*;
@@ -255,6 +256,31 @@ pub(crate) fn ul_has_pct_at(t: &[u8], from: i32, to: i32) -> i32 {
     }
     return 0;
 }
+pub(crate) fn ul_close_node(t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, el: i32, root: i32, vw: i32, vh: i32, mut toks: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells, mut pool: &mut crate::port::Cells, mut keys: &mut crate::port::Cells) -> i32 {
+    let mut k: i32 = 0;
+    while k < ul_count() {
+        let slot: i32 = ul_slot(k);
+        let at: i32 = ut_at(rows, el, slot);
+        if at >= 0 {
+            let from: i32 = ul_from(t, rows, at);
+            let to: i32 = ul_to(t, rows, at);
+            if ul_has_pct_at(t, from, to) == 1 {
+                let em: i32 = ul_font_size(sizes, ut_writer(rows, el, slot), root);
+                crate::port::cells_drop(toks, 0);
+                css_tokenize_range(toks, t, from, to);
+                ctx_fill(ctx, em, root, 0, 0, 0, 0, vw, vh, 0);
+                crate::port::cells_drop(prog, 0);
+                crate::port::cells_drop(ops, 0);
+                let nt: i32 = crate::port::cells_len(toks);
+                if parse_math_range(prog, ops, t, toks, 0, nt) == 1 {
+                    lp_save((el * ul_count()) + k, ctx, prog, pool, keys);
+                }
+            }
+        }
+        k += 1;
+    }
+    return 0;
+}
 pub fn ul_fill(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, mut lens: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells, mut split: &mut crate::port::Cells, share: &mut crate::port::Cells, root: i32, vw: i32, vh: i32) -> i32 {
     // Extend `sizes` and `lens` to every node the table has rows for.
     // The four scratch arenas and `ctx` are the host's, handed in once;
@@ -269,7 +295,10 @@ pub fn ul_fill(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port:
     // `share` shares nothing: every node is evaluated.
     let n: i32 = ut_node_count(rows);
     let first: i32 = crate::port::cells_len(sizes);
+    let plan_pool: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let plan_keys: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut e: i32 = first;
+    lp_detach(lens, plan_pool, plan_keys);
     while e < n {
         crate::port::cells_push(sizes, -1);
         e += 1;
@@ -290,6 +319,7 @@ pub fn ul_fill(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port:
     while el < n {
         let lrep: i32 = sy_rep_of(share, el);
         let mut k: i32 = 0;
+        let mut late: i32 = 0;
         if lrep < el {
             let lbase: i32 = (lrep * ul_count()) * ul_stride();
             let lcount: i32 = ul_count() * ul_stride();
@@ -299,6 +329,7 @@ pub fn ul_fill(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port:
                 crate::port::cells_push(lens, lv);
                 q += 1;
             }
+            lp_alias(plan_keys, lrep, el, ul_count());
             k = ul_count();
         }
         while k < ul_count() {
@@ -328,6 +359,13 @@ pub fn ul_fill(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port:
                         spct = crate::port::cells_at(split, 0);
                         sadd = crate::port::cells_at(split, 1);
                     }
+                    if (k == ul_row_gap()) || (k == ul_column_gap()) {
+                        late = 1;
+                    } else if (k == ul_line_height()) || ((k == ul_vertical_align()) || (k >= ul_margin())) {
+                        if lp_branch(prog) == 1 {
+                            late = 1;
+                        }
+                    }
                 }
             }
             crate::port::cells_push(lens, sort);
@@ -337,8 +375,12 @@ pub fn ul_fill(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port:
             crate::port::cells_push(lens, sadd);
             k += 1;
         }
+        if late == 1 {
+            ul_close_node(t, rows, sizes, el, root, vw, vh, toks, prog, ops, ctx, plan_pool, plan_keys);
+        }
         el += 1;
     }
+    lp_attach(lens, plan_pool, plan_keys);
     return n;
 }
 pub fn ul_sort(lens: &mut crate::port::Cells, el: i32, k: i32) -> i32 {
@@ -348,7 +390,7 @@ pub fn ul_sort(lens: &mut crate::port::Cells, el: i32, k: i32) -> i32 {
         return ev_invalid();
     }
     let i: i32 = ((el * ul_count()) + k) * ul_stride();
-    if (i + 1) >= crate::port::cells_len(lens) {
+    if (i + 1) >= lp_dense_size(lens) {
         return ev_invalid();
     }
     return crate::port::cells_at(lens, i);
@@ -366,7 +408,7 @@ pub(crate) fn ul_cell(lens: &mut crate::port::Cells, el: i32, k: i32, c: i32) ->
         return 0;
     }
     let i: i32 = (((el * ul_count()) + k) * ul_stride()) + c;
-    if i >= crate::port::cells_len(lens) {
+    if i >= lp_dense_size(lens) {
         return 0;
     }
     return crate::port::cells_at(lens, i);
@@ -379,6 +421,20 @@ pub fn ul_length(lens: &mut crate::port::Cells, el: i32, k: i32) -> i32 {
         return ul_value(lens, el, k);
     }
     return 0;
+}
+pub fn ul_deferred_value(lens: &mut crate::port::Cells, el: i32, k: i32, basis: i32, fallback: i32) -> i32 {
+    let payload: i32 = lp_find(lens, (el * ul_count()) + k);
+    if payload < 0 {
+        return fallback;
+    }
+    if lp_is_branch(lens, payload) == 0 {
+        return fallback;
+    }
+    let value: i32 = lp_eval(lens, payload, basis);
+    if value == sz_auto() {
+        return fallback;
+    }
+    return value;
 }
 pub fn ul_times(a: i32, f: i32) -> i32 {
     // `a` times `f` at `one`, rounded half up -- the hosts'
@@ -398,6 +454,14 @@ pub fn ul_used_line_height(t: &[u8], rows: &mut crate::port::Cells, lens: &mut c
     // `normal` (D902). A NUMBER IS INHERITED AS THE NUMBER and
     // multiplies the element's OWN font size -- CSS 2.1 §10.8.1 -- where
     // a percentage is computed at its writer, like an `em`.
+    let payload: i32 = lp_find(lens, (el * ul_count()) + ul_line_height());
+    if payload >= 0 {
+        if lp_is_branch(lens, payload) == 1 {
+            let writer: i32 = ut_writer(rows, el, us_line_height());
+            let em: i32 = ul_font_size(sizes, writer, root);
+            return ul_deferred_value(lens, el, ul_line_height(), em, 0);
+        }
+    }
     let sort: i32 = ul_sort(lens, el, ul_line_height());
     let v: i32 = ul_value(lens, el, ul_line_height());
     if sort == ev_number() {
@@ -500,6 +564,12 @@ pub fn ul_align_shift(t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate:
     }
     if align != lb_length() {
         return 0;
+    }
+    let payload: i32 = lp_find(lens, (el * ul_count()) + ul_vertical_align());
+    if payload >= 0 {
+        if lp_is_branch(lens, payload) == 1 {
+            return ul_deferred_value(lens, el, ul_vertical_align(), lh, 0);
+        }
     }
     if ul_sort(lens, el, ul_vertical_align()) == ev_percent() {
         return (((lh as i64) * (ul_value(lens, el, ul_vertical_align()) as i64)) / (one() as i64)) as i32;

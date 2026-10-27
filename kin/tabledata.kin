@@ -1,7 +1,8 @@
 ;; Sparse production table records. Slot 57 is otherwise a grid container's
 ;; row-track pointer; the negative record tag distinguishes the two tails.
 (ns nome.tabledata
-  (:require [nome.lang :refer [I32 Cells]]
+  (:require [nome.modelmeta :refer [mm-base-at mm-set-base-at]]
+            [nome.lang :refer [I32 Cells]]
             [nome.port :refer [cells-at cells-len cells-push cells-set]]
             [kin.lang :refer [defn return let while set if do + - * < >= ==]]))
 (defn ^:pub ^I32 td-model-stride [] (return 69))
@@ -35,7 +36,7 @@
   (if (< box 0) (return -1))
   (let [^I32 slot (+ (* box (td-model-stride)) (td-slot))]
     (if (>= slot (cells-len model)) (return -1))
-    (let [^I32 p (cells-at model slot)]
+    (let [^I32 p (mm-base-at model slot)]
       (if (< p 0) (return -1))
       (if (>= (+ p (td-stride)) (cells-len model)) (return -1))
       (if (== (cells-at model p) -17021) (return (+ p 1)))))
@@ -50,7 +51,7 @@
   (return v))
 (defn ^:pub ^I32 td-new [^:mut ^Cells model ^I32 box ^I32 grid]
   (let [^I32 p (cells-len model) ^:mut ^I32 i 0]
-    (cells-set model (+ (* box (td-model-stride)) (td-slot)) p)
+    (mm-set-base-at model (+ (* box (td-model-stride)) (td-slot)) p)
     (cells-push model -17021)
     (while (< i (td-stride))
       (do (cells-push model 0) (set i (+ i 1))))

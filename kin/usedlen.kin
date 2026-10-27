@@ -31,10 +31,12 @@
 ;; tokenizer's and the math layer's, the same door every other value goes
 ;; through, so `calc(1.5)` is the number it says and `1.5d` is not one.
 (ns nome.usedlen
-  (:require [nome.lang :refer [I32 I64 Blob Cells i64 i32]]
+  (:require [nome.lang :refer [I32 I64 Blob Cells i64 i32 new-cells]]
             [nome.port :refer [cells-at cells-len cells-push cells-set
                                cells-drop blob-u8]]
             [nome.styleshare :refer [sy-rep-of]]
+            [nome.lengthplans :refer [lp-detach lp-attach lp-alias lp-save lp-branch
+                                      lp-find lp-is-branch lp-eval lp-dense-size]]
             [nome.usedtext :refer [ut-at ut-writer ut-slot-count ut-stride ut-node-count
                                    us-font-size us-line-height
                                    us-letter-spacing us-word-spacing
@@ -60,7 +62,7 @@
             [nome.lu :refer [lu-one]]
             [nome.radius :refer [rd-length rd-percent]]
             [nome.csstokens :refer [css-tokenize-range]]
-            [nome.cssvalues :refer [abs-length abs-length-split abs-font-size
+            [nome.cssvalues :refer [abs-length abs-length-split abs-font-size parse-math-range
                                     ctx-fill
                                     cx-basis cx-basis-ok math-value one
                                     ev-length ev-number ev-percent
@@ -235,6 +237,29 @@
           (set j (+ j 1))))
     (return 0)))
 
+(defn ^I32 ul-close-node [^Blob t ^Cells rows ^Cells sizes ^I32 el
+                            ^I32 root ^I32 vw ^I32 vh ^:mut ^Cells toks
+                            ^:mut ^Cells prog ^:mut ^Cells ops ^:mut ^Cells ctx
+                            ^:mut ^Cells pool ^:mut ^Cells keys]
+  ;; Only nodes with a new late-basis feature pay this second parse. Capture
+  ;; their other percentage inputs too, so flex can retain authored values
+  ;; independently of its allocated sizes. Ordinary dense rows stay exact.
+  (let [^:mut ^I32 k 0]
+    (while (< k (ul-count))
+      (do (let [^I32 slot (ul-slot k) ^I32 at (ut-at rows el slot)]
+            (if (>= at 0)
+              (let [^I32 from (ul-from t rows at) ^I32 to (ul-to t rows at)]
+                (if (== (ul-has-pct-at t from to) 1)
+                  (let [^I32 em (ul-font-size sizes (ut-writer rows el slot) root)]
+                    (cells-drop toks 0) (css-tokenize-range toks t from to)
+                    (ctx-fill ctx em root 0 0 0 0 vw vh 0)
+                    (cells-drop prog 0) (cells-drop ops 0)
+                    (let [^I32 nt (cells-len toks)]
+                      (if (== (parse-math-range prog ops t toks 0 nt) 1)
+                        (lp-save (+ (* el (ul-count)) k) ctx prog pool keys))))))))
+          (set k (+ k 1)))))
+  (return 0))
+
 (defn ^:pub ^I32 ul-fill [^Blob t ^Cells rows ^Cells nodes ^:mut ^Cells sizes
                           ^:mut ^Cells lens ^:mut ^Cells toks
                           ^:mut ^Cells prog ^:mut ^Cells ops
@@ -254,7 +279,9 @@
   (comment "`share` shares nothing: every node is evaluated.")
   (let [^I32 n (ut-node-count rows)
         ^I32 first (cells-len sizes)
+        ^Cells plan-pool (new-cells) ^Cells plan-keys (new-cells)
         ^:mut ^I32 e first]
+    (lp-detach lens plan-pool plan-keys)
     (while (< e n)
       (do (cells-push sizes -1)
           (set e (+ e 1))))
@@ -270,7 +297,7 @@
     (let [^:mut ^I32 el (quot (cells-len lens) (* (ul-count) (ul-stride)))]
       (while (< el n)
         (do (let [^I32 lrep (sy-rep-of share el)
-                  ^:mut ^I32 k 0]
+                  ^:mut ^I32 k 0 ^:mut ^I32 late 0]
               (if (< lrep el)
                 (let [^I32 lbase (* (* lrep (ul-count)) (ul-stride))
                       ^I32 lcount (* (ul-count) (ul-stride))
@@ -279,6 +306,7 @@
                     (do (let [^I32 lv (cells-at lens (+ lbase q))]
                           (cells-push lens lv))
                         (set q (+ q 1))))
+                  (lp-alias plan-keys lrep el (ul-count))
                   (set k (ul-count))))
               (while (< k (ul-count))
                 (do (let [^I32 slot (ul-slot k)
@@ -309,14 +337,21 @@
                                                           split) 1)
                                   (do (set sok 1)
                                       (set spct (cells-at split 0))
-                                      (set sadd (cells-at split 1))))))))
+                                      (set sadd (cells-at split 1))))
+                                (if (or (== k (ul-row-gap)) (== k (ul-column-gap)))
+                                  (set late 1)
+                                  (if (or (== k (ul-line-height)) (or (== k (ul-vertical-align)) (>= k (ul-margin))))
+                                    (if (== (lp-branch prog) 1) (set late 1))))))))
                       (cells-push lens sort)
                       (cells-push lens v)
                       (cells-push lens sok)
                       (cells-push lens spct)
                       (cells-push lens sadd))
-                    (set k (+ k 1)))))
+                    (set k (+ k 1))))
+              (if (== late 1)
+                (ul-close-node t rows sizes el root vw vh toks prog ops ctx plan-pool plan-keys)))
             (set el (+ el 1)))))
+    (lp-attach lens plan-pool plan-keys)
     (return n)))
 
 ;; ------------------------------------------------------------- the reads
@@ -327,7 +362,7 @@
   (if (< el 0)
     (return (ev-invalid)))
   (let [^I32 i (* (+ (* el (ul-count)) k) (ul-stride))]
-    (if (>= (+ i 1) (cells-len lens))
+    (if (>= (+ i 1) (lp-dense-size lens))
       (return (ev-invalid)))
     (return (cells-at lens i))))
 
@@ -342,7 +377,7 @@
   (if (< el 0)
     (return 0))
   (let [^I32 i (+ (* (+ (* el (ul-count)) k) (ul-stride)) c)]
-    (if (>= i (cells-len lens))
+    (if (>= i (lp-dense-size lens))
       (return 0))
     (return (cells-at lens i))))
 
@@ -353,6 +388,14 @@
   (if (== (ul-sort lens el k) (ev-length))
     (return (ul-value lens el k)))
   (return 0))
+
+(defn ^:pub ^I32 ul-deferred-value [^Cells lens ^I32 el ^I32 k ^I32 basis ^I32 fallback]
+  (let [^I32 payload (lp-find lens (+ (* el (ul-count)) k))]
+    (if (< payload 0) (return fallback))
+    (if (== (lp-is-branch lens payload) 0) (return fallback))
+    (let [^I32 value (lp-eval lens payload basis)]
+      (if (== value (sz-auto)) (return fallback))
+      (return value))))
 
 (defn ^:pub ^I32 ul-times [^I32 a ^I32 f]
   (comment "`a` times `f` at `one`, rounded half up -- the hosts'")
@@ -371,6 +414,12 @@
   (comment "`normal` (D902). A NUMBER IS INHERITED AS THE NUMBER and")
   (comment "multiplies the element's OWN font size -- CSS 2.1 §10.8.1 -- where")
   (comment "a percentage is computed at its writer, like an `em`.")
+  (let [^I32 payload (lp-find lens (+ (* el (ul-count)) (ul-line-height)))]
+    (if (>= payload 0)
+      (if (== (lp-is-branch lens payload) 1)
+        (let [^I32 writer (ut-writer rows el (us-line-height))
+              ^I32 em (ul-font-size sizes writer root)]
+          (return (ul-deferred-value lens el (ul-line-height) em 0))))))
   (let [^I32 sort (ul-sort lens el (ul-line-height))
         ^I32 v (ul-value lens el (ul-line-height))]
     (if (== sort (ev-number))
@@ -445,6 +494,10 @@
       (return (lb-script-shift (lb-super) size)))
     (if (!= align (lb-length))
       (return 0))
+    (let [^I32 payload (lp-find lens (+ (* el (ul-count)) (ul-vertical-align)))]
+      (if (>= payload 0)
+        (if (== (lp-is-branch lens payload) 1)
+          (return (ul-deferred-value lens el (ul-vertical-align) lh 0)))))
     (if (== (ul-sort lens el (ul-vertical-align)) (ev-percent))
       (return (i32 (quot (* (i64 lh) (i64 (ul-value lens el
                                                     (ul-vertical-align))))

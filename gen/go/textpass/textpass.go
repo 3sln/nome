@@ -1518,6 +1518,7 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	} else {
 		indent = usedlen.UlLength(lens, el, usedlen.UlTextIndent())
 	}
+	indent = usedlen.UlDeferredValue(lens, el, usedlen.UlTextIndent(), avail, indent)
 	// `tab-size` (D905): a preserved tab reaches the next stop.
 	if space > 0 {
 		tabw = usedlen.UlTabWidth(lens, el, space)

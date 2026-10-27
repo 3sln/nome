@@ -217,6 +217,25 @@ public final class Intrinsic {
         wide = Lu.luMax(wide, run);
         return wide;
     }
+    public static int inFlex(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells intr, int box, int field) {
+        int n = Boxtree.bxAt(boxes, box, Boxtree.bfCount());
+        int i = 0;
+        int total = 0;
+        int count = 0;
+        while (i < n) {
+            int child = Boxtree.bxKid(boxes, kids, box, i);
+            if (inCounts(facts, model, child) == 1) {
+                int inner = inInner(boxes, kids, facts, model, intr, child, field);
+                total += inOuter(model, child, inner);
+                count += 1;
+            }
+            i += 1;
+        }
+        if (count > 1) {
+            total += (count - 1) * Layoutplans.mpEval(model, box, 41, 0, 0);
+        }
+        return total;
+    }
     public static int inInner(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells intr, int box, int field) {
         // A box's own intrinsic inline size -- its CONTENT size, which
         // `in-outer` then wraps.
@@ -236,6 +255,9 @@ public final class Intrinsic {
         // min is still the largest child, but max sums a run of floats --
         // so `field` now picks the fold and not just the cell read at the
         // bottom of it.
+        if (((Layoutplans.mpFlags(model, box) & 128) == 128) && (Boxtree.bxAt(boxes, box, Boxtree.bfInner()) == Display.itFlex())) {
+            return inFlex(boxes, kids, facts, model, intr, box, field);
+        }
         int said = Blocklayout.bmInlineOf(model, box);
         if (Sizing.szIsAuto(said) == 0) {
             return Lu.luClamp(said);
@@ -282,6 +304,12 @@ public final class Intrinsic {
             int ratioMin = Aspectratio.arIntrinsic(model, box, inAt(intr, box, inMin()));
             int ratioMax = Aspectratio.arIntrinsic(model, box, inAt(intr, box, inMax()));
             inSet(intr, box, ratioMin, ratioMax);
+            return 0;
+        }
+        if (((Layoutplans.mpFlags(model, box) & 128) == 128) && (Boxtree.bxAt(boxes, box, Boxtree.bfInner()) == Display.itFlex())) {
+            int flexmin = inFlex(boxes, kids, facts, model, intr, box, inMin());
+            int flexmax = inFlex(boxes, kids, facts, model, intr, box, inMax());
+            inSet(intr, box, flexmin, flexmax);
             return 0;
         }
         int said = Blocklayout.bmInlineOf(model, box);

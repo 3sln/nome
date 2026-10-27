@@ -217,6 +217,25 @@ public static class Intrinsic {
         wide = Lu.LuMax(wide, run);
         return wide;
     }
+    internal static int InFlex(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells intr, int box, int field) {
+        int n = Boxtree.BxAt(boxes, box, Boxtree.BfCount());
+        int i = 0;
+        int total = 0;
+        int count = 0;
+        while (i < n) {
+            int child = Boxtree.BxKid(boxes, kids, box, i);
+            if (InCounts(facts, model, child) == 1) {
+                int inner = InInner(boxes, kids, facts, model, intr, child, field);
+                total += InOuter(model, child, inner);
+                count += 1;
+            }
+            i += 1;
+        }
+        if (count > 1) {
+            total += (count - 1) * Layoutplans.MpEval(model, box, 41, 0, 0);
+        }
+        return total;
+    }
     public static int InInner(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells intr, int box, int field) {
         // A box's own intrinsic inline size -- its CONTENT size, which
         // `in-outer` then wraps.
@@ -236,6 +255,9 @@ public static class Intrinsic {
         // min is still the largest child, but max sums a run of floats --
         // so `field` now picks the fold and not just the cell read at the
         // bottom of it.
+        if (((Layoutplans.MpFlags(model, box) & 128) == 128) && (Boxtree.BxAt(boxes, box, Boxtree.BfInner()) == Display.ItFlex())) {
+            return InFlex(boxes, kids, facts, model, intr, box, field);
+        }
         int said = Blocklayout.BmInlineOf(model, box);
         if (Sizing.SzIsAuto(said) == 0) {
             return Lu.LuClamp(said);
@@ -282,6 +304,12 @@ public static class Intrinsic {
             int ratioMin = Aspectratio.ArIntrinsic(model, box, InAt(intr, box, InMin()));
             int ratioMax = Aspectratio.ArIntrinsic(model, box, InAt(intr, box, InMax()));
             InSet(intr, box, ratioMin, ratioMax);
+            return 0;
+        }
+        if (((Layoutplans.MpFlags(model, box) & 128) == 128) && (Boxtree.BxAt(boxes, box, Boxtree.BfInner()) == Display.ItFlex())) {
+            int flexmin = InFlex(boxes, kids, facts, model, intr, box, InMin());
+            int flexmax = InFlex(boxes, kids, facts, model, intr, box, InMax());
+            InSet(intr, box, flexmin, flexmax);
             return 0;
         }
         int said = Blocklayout.BmInlineOf(model, box);

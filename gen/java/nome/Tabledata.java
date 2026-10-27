@@ -3,6 +3,7 @@
 
 package nome;
 
+
 public final class Tabledata {
     public static int tdModelStride() {
         return 69;
@@ -93,7 +94,7 @@ public final class Tabledata {
         if (slot >= nome.Port.cellsLen(model)) {
             return -1;
         }
-        int p = nome.Port.cellsAt(model, slot);
+        int p = Modelmeta.mmBaseAt(model, slot);
         if (p < 0) {
             return -1;
         }
@@ -122,7 +123,7 @@ public final class Tabledata {
     public static int tdNew(nome.Port.Cells model, int box, int grid) {
         int p = nome.Port.cellsLen(model);
         int i = 0;
-        nome.Port.cellsSet(model, (box * tdModelStride()) + tdSlot(), p);
+        Modelmeta.mmSetBaseAt(model, (box * tdModelStride()) + tdSlot(), p);
         nome.Port.cellsPush(model, -17021);
         while (i < tdStride()) {
             nome.Port.cellsPush(model, 0);

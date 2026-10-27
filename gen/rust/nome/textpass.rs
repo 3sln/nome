@@ -1480,6 +1480,7 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     } else {
         indent = ul_length(lens, el, ul_text_indent());
     }
+    indent = ul_deferred_value(lens, el, ul_text_indent(), avail, indent);
     // `tab-size` (D905): a preserved tab reaches the next stop.
     if space > 0 {
         tabw = ul_tab_width(lens, el, space);

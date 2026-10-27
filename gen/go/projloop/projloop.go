@@ -19,6 +19,7 @@ import (
 	"nome/layoutfill"
 	"nome/margin"
 	"nome/mathpass"
+	"nome/modelmeta"
 	"nome/pagectx"
 	"nome/pageref"
 	"nome/paintfill"
@@ -192,6 +193,20 @@ func PjProject(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 	if pageref.XpBegin(nodes, text, boxes, xsave) > 0 {
 		margin.MgPageCounters(cpg, cdt, cdx, cdb, 1, round.RdProjectionProgression(brk, broot, mode, dir), xpgc)
 		pageref.XpApply(boxes, kids, nodes, attrs, text, xsave, port.NewCells(), xpgc, 1, relem, tdirty)
+	}
+	if modelmeta.MmRowCount(model, 57) > 0 {
+		var prewidths *port.Cells = port.NewCells()
+		var pi int32 = 0
+		var pp int32 = 0
+		for pi < boxtree.BxCount(boxes) {
+			port.CellsPush(prewidths, 0)
+			pi += 1
+		}
+		for pp < 2 {
+			blocklayout.BlContentInline(model, boxes, kids, broot, inline, dir, prewidths)
+			blocklayout.BmResolveBlocks(model, facts, boxes, kids, broot, firstRoom)
+			pp += 1
+		}
 	}
 	tables = tablelayout.TlPrepare(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, root, vw, vh, facts, model)
 	textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, broot, inline, dir, root, 1)

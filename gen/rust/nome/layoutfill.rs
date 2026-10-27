@@ -17,7 +17,9 @@ use crate::nome::genalt::*;
 use crate::nome::geom::*;
 use crate::nome::gridtemplate::*;
 use crate::nome::kwtable::*;
+use crate::nome::lengthattach::*;
 use crate::nome::mathdata::*;
+use crate::nome::modelmeta::*;
 use crate::nome::multicol::*;
 use crate::nome::pagecol::*;
 use crate::nome::paintfill::*;
@@ -27,6 +29,7 @@ use crate::nome::replacedsize::*;
 use crate::nome::round::*;
 use crate::nome::sizing::*;
 use crate::nome::svginline::*;
+use crate::nome::tabledata::*;
 use crate::nome::tags::*;
 use crate::nome::usedlen::*;
 use crate::nome::usedtext::*;
@@ -925,6 +928,22 @@ pub fn lo_layout_facts(boxes: &mut crate::port::Cells, nodes: &mut crate::port::
                 }
             }
             b += 1;
+        }
+    }
+    let mut attached: i32 = 0;
+    b = 0;
+    while b < n {
+        let pe: i32 = bx_at(boxes, b, bf_el());
+        if pe >= 0 {
+            let pm: i32 = lo_mode(wmd, pe);
+            let pd: i32 = wm_used_dir(pm, lo_dir(wmd, pe), wm_mixed());
+            attached += mp_attach(model, lens, t, rows, pe, b, n, pm, pd, bx_at(boxes, b, bf_outer()), bx_at(boxes, b, bf_inner()));
+        }
+        b += 1;
+    }
+    if attached > 0 {
+        if mm_head_at(model, td_slot()) < 0 {
+            mm_create_at(model, td_slot(), n, 0, &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
         }
     }
     return n;

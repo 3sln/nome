@@ -13,7 +13,9 @@ use crate::nome::flexmain::*;
 use crate::nome::floats::*;
 use crate::nome::fragment::*;
 use crate::nome::gridtrack::*;
+use crate::nome::layoutplans::*;
 use crate::nome::lu::*;
+use crate::nome::modelmeta::*;
 use crate::nome::multicol::*;
 use crate::nome::pagecol::*;
 use crate::nome::replacedsize::*;
@@ -192,6 +194,10 @@ pub fn bm_mc_fill() -> i32 {
     return 63;
 }
 pub fn bm_count(model: &mut crate::port::Cells) -> i32 {
+    let exact: i32 = mm_row_count(model, td_slot());
+    if exact > 0 {
+        return exact;
+    }
     return crate::port::cells_len(model) / bm_stride();
 }
 pub fn bm_at(model: &mut crate::port::Cells, r#box: i32, field: i32) -> i32 {
@@ -205,6 +211,9 @@ pub fn bm_at(model: &mut crate::port::Cells, r#box: i32, field: i32) -> i32 {
     }
     if r#box >= bm_count(model) {
         return 0;
+    }
+    if field == td_slot() {
+        return mm_base_at(model, (r#box * bm_stride()) + field);
     }
     return crate::port::cells_at(model, (r#box * bm_stride()) + field);
 }
@@ -421,12 +430,18 @@ pub fn bm_resolve_blocks(mut model: &mut crate::port::Cells, mut facts: &mut cra
         }
         crate::port::cells_set(model, crow + bm_border_box(), cflags - 2);
     }
+    mp_block(model, facts, r#box, cblock);
     if bm_at(model, r#box, bm_min_block()) > 0 {
         af_set(facts, r#box, af_min_height_zero(), 0);
     }
     let mut inner: i32 = cblock;
     if bx_at(boxes, r#box, bf_outer()) != ot_inline() {
         inner = bm_at(model, r#box, bm_block_size());
+        if mp_flags(model, r#box) != 0 {
+            if (mp_flags(model, r#box) & 256) == 0 {
+                inner = sz_auto();
+            }
+        }
     }
     let n: i32 = bx_at(boxes, r#box, bf_count());
     let mut k: i32 = 0;
@@ -518,6 +533,7 @@ pub fn bm_resolve_edges(mut model: &mut crate::port::Cells, r#box: i32, avail: i
         }
         crate::port::cells_set(model, row + bm_border_box(), flags - 1);
     }
+    mp_inline(model, r#box, avail);
     return 0;
 }
 pub fn bm_used_inline(model: &mut crate::port::Cells, r#box: i32, avail: i32) -> i32 {
@@ -917,6 +933,10 @@ pub fn bl_content_inline_cache(mut model: &mut crate::port::Cells, boxes: &mut c
         nr_inline(model, r#box, content, bm_block_size());
     }
     ar_height(model, r#box, content);
+    if (ar_flags(model, r#box) & 1) == 1 {
+        mm_set_flag_at(model, (r#box * bm_stride()) + td_slot(), 256, 1);
+    }
+    mp_gaps(model, r#box, content);
     if r#box < crate::port::cells_len(out) {
         crate::port::cells_set(out, r#box, content);
     }
@@ -2629,7 +2649,11 @@ pub(crate) fn bl_col_item(mut cands: &mut crate::port::Cells, frags: &mut crate:
             }
         }
     }
-    if lo == 0 {
+    if (sz_is_auto(bm_at(model, r#box, bm_block_size())) == 0) && (af_at(facts, r#box, af_height_auto()) == 0) {
+        let main_basis: i32 = bm_at(model, r#box, bm_block_size());
+        base = mp_eval(model, kb, 37, main_basis, base);
+    }
+    if (lo == 0) && ((mp_flags(model, kb) == 0) || ((mp_flags(model, kb) & 2) == 2)) {
         if af_at(facts, kb, af_height_auto()) == 1 {
             lo = h;
         }

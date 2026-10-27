@@ -20,8 +20,10 @@ use crate::nome::gridplace::*;
 use crate::nome::gridtemplate::*;
 use crate::nome::gridtrack::*;
 use crate::nome::impose::*;
+use crate::nome::layoutplans::*;
 use crate::nome::limits::*;
 use crate::nome::lu::*;
+use crate::nome::modelmeta::*;
 use crate::nome::multicol::*;
 use crate::nome::positioned::*;
 use crate::nome::sizing::*;
@@ -1689,6 +1691,10 @@ pub(crate) fn rd_flex_lines(mut model: &mut crate::port::Cells, boxes: &mut crat
             let kid: i32 = rd_flex_kid(boxes, kids, facts, b, start + m);
             if kid >= 0 {
                 crate::port::cells_set(model, (kid * bm_stride()) + bm_inline_size(), crate::port::cells_at(target, m));
+                mp_owned(model, kid, 0);
+                if mm_head_at(model, mp_address(kid)) >= 0 {
+                    crate::port::cells_set(model, (kid * bm_stride()) + bm_inline_pct(), sz_auto());
+                }
                 crate::port::cells_set(model, (kid * bm_stride()) + bm_flex_line(), ln);
             }
             m += 1;
@@ -1812,10 +1818,12 @@ pub fn rd_flex_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                     if af_at(facts, kid, af_flow()) == 1 {
                         if (sz_is_auto(stretch_cross) == 0) && (bm_at(model, kid, bm_align_self()) == ca_stretch()) {
                             ar_row_height(model, kid, stretch_cross);
+                            mp_stretch(model, kid, stretch_cross);
                         }
                         let basis: i32 = bm_at(model, kid, bm_flex_basis());
                         let containing_width: i32 = crate::port::cells_at(widths, b);
-                        let width: i32 = bm_used_inline(model, kid, containing_width);
+                        let allocated_width: i32 = bm_used_inline(model, kid, containing_width);
+                        let width: i32 = mp_base(model, kid, 0, containing_width, allocated_width);
                         let imin: i32 = bl_in_at(intr, kid, bl_in_min());
                         let mut base: i32 = bl_in_at(intr, kid, bl_in_max());
                         let mut lo: i32 = bm_at(model, kid, bm_min_inline_size());
@@ -1833,7 +1841,8 @@ pub fn rd_flex_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                         if sz_is_auto(bm_at(model, kid, bm_basis_pct())) == 0 {
                             base = lu_scale(crate::port::cells_at(widths, b), bm_at(model, kid, bm_basis_pct()), 6400);
                         }
-                        if lo == 0 {
+                        base = mp_eval(model, kid, 37, containing_width, base);
+                        if (lo == 0) && ((mm_head_at(model, mp_address(kid)) < 0) || ((mp_flags(model, kid) & 1) == 1)) {
                             lo = imin;
                             if sz_is_auto(width) == 0 {
                                 if width < lo {
@@ -2347,7 +2356,7 @@ pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                         rupto = rfat + (rreps * rfw);
                     }
                     rd_grid_row_collapse(rtracks, gpitems, gpout, got, nr, rfrom, rupto, sizes);
-                    crate::port::cells_set(model, (b * bm_stride()) + bm_grid_rowtab(), crate::port::cells_len(model));
+                    mm_set_base_at(model, (b * bm_stride()) + bm_grid_rowtab(), crate::port::cells_len(model));
                     crate::port::cells_push(model, nr);
                     while rc < (nr * 4) {
                         crate::port::cells_push(model, crate::port::cells_at(rtracks, rc));
@@ -3971,6 +3980,10 @@ pub(crate) fn rd_fx_one(mut frags: &mut crate::port::Cells, mut links: &mut crat
     // the containing block's own place for an absolute box (D942).
     let r#box: i32 = rd_fx_at(fixed, i, rd_fx_box());
     let mut rtl: i32 = 0;
+    if mm_head_at(model, mp_address(r#box)) >= 0 {
+        mp_inline(model, r#box, avail);
+        mp_block(model, facts, r#box, room);
+    }
     // THE LADDER'S OWN `rtl` IS THE STATIC-POSITION CONTAINING
     // BLOCK'S `direction` (P3.16 RTL), `rd-statics` filled below --
     // never `dir`, which is the PAGE's and only still used here to
@@ -3981,7 +3994,9 @@ pub(crate) fn rd_fx_one(mut frags: &mut crate::port::Cells, mut links: &mut crat
     // §10.3.7 against the PAGE AREA, which is what `avail` is here:
     // the same number `rd-page-frags` lays the root out in, because
     // §9.6.1 says the page area is the containing block.
-    po_inline(avail, bm_at(model, r#box, bm_edges_inline_start()), 0, 0, bm_at(model, r#box, bm_edges_inline_end()), bm_inline_of(model, r#box), rd_fx_inset(fixed, i, rd_fx_inline_start(), rd_fx_inline_start_pct(), avail), rd_fx_inset(fixed, i, rd_fx_inline_end(), rd_fx_inline_end_pct(), avail), bm_at(model, r#box, bm_margin_inline_start()), bm_at(model, r#box, bm_margin_inline_end()), rd_fx_at(fixed, i, rd_fx_inline_hypo()), bl_in_at(intr, r#box, bl_in_min()), bl_in_at(intr, r#box, bl_in_max()), rtl, poi);
+    let ls: i32 = mp_eval(model, r#box, 102, avail, rd_fx_inset(fixed, i, rd_fx_inline_start(), rd_fx_inline_start_pct(), avail));
+    let le: i32 = mp_eval(model, r#box, 103, avail, rd_fx_inset(fixed, i, rd_fx_inline_end(), rd_fx_inline_end_pct(), avail));
+    po_inline(avail, bm_at(model, r#box, bm_edges_inline_start()), 0, 0, bm_at(model, r#box, bm_edges_inline_end()), bm_inline_of(model, r#box), ls, le, bm_at(model, r#box, bm_margin_inline_start()), bm_at(model, r#box, bm_margin_inline_end()), rd_fx_at(fixed, i, rd_fx_inline_hypo()), bl_in_at(intr, r#box, bl_in_min()), bl_in_at(intr, r#box, bl_in_max()), rtl, poi);
     // AND THE CONTENTS IN EXACTLY THAT WIDTH. `bl-layout` resolves a
     // box's own inline size against the space it is given, so the
     // space to give it is the width the ladder chose plus the box's
@@ -3998,7 +4013,9 @@ pub(crate) fn rd_fx_one(mut frags: &mut crate::port::Cells, mut links: &mut crat
     crate::port::cells_drop(flts, 0);
     let inner: i32 = lu_add(po_size(poi), bm_at(model, r#box, bm_edges_inline_start()) + bm_at(model, r#box, bm_edges_inline_end()));
     let frag: i32 = bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, fxtokens, intr, heights, r#box, inner, lu_none(), -1, bk_type_page(), mode, dir);
-    po_block(room, bm_at(model, r#box, bm_edges_block_start()), 0, 0, bm_at(model, r#box, bm_edges_block_end()), bm_at(model, r#box, bm_block_size()), rd_fx_inset(fixed, i, rd_fx_block_start(), rd_fx_block_start_pct(), room), rd_fx_inset(fixed, i, rd_fx_block_end(), rd_fx_block_end_pct(), room), bm_at(model, r#box, bm_margin_block_start()), bm_at(model, r#box, bm_margin_block_end()), rd_fx_at(fixed, i, rd_fx_block_hypo()), fr_at(frags, frag, ff_block_size()), pob);
+    let bs: i32 = mp_eval(model, r#box, 100, room, rd_fx_inset(fixed, i, rd_fx_block_start(), rd_fx_block_start_pct(), room));
+    let be: i32 = mp_eval(model, r#box, 101, room, rd_fx_inset(fixed, i, rd_fx_block_end(), rd_fx_block_end_pct(), room));
+    po_block(room, bm_at(model, r#box, bm_edges_block_start()), 0, 0, bm_at(model, r#box, bm_edges_block_end()), bm_at(model, r#box, bm_block_size()), bs, be, bm_at(model, r#box, bm_margin_block_start()), bm_at(model, r#box, bm_margin_block_end()), rd_fx_at(fixed, i, rd_fx_block_hypo()), fr_at(frags, frag, ff_block_size()), pob);
     // AND THE POINT IS PHYSICAL (D931), as every other placement is:
     // the page area's corner in its mode, measured from whichever
     // edges the mode says, with the box's own size taken off a far one.
@@ -4280,6 +4297,13 @@ pub fn rd_rel_percent(mut rel: &mut crate::port::Cells, relpct: &mut crate::port
             }
             k += 1;
         }
+        let mut pk: i32 = 100;
+        while pk < 104 {
+            if ((mp_flags(model, b) & 512) == 512) && (mp_has(model, b, pk) == 1) {
+                any = 1;
+            }
+            pk += 1;
+        }
         if any == 1 {
             if b < np {
                 let parent: i32 = crate::port::cells_at(parents, b);
@@ -4309,6 +4333,12 @@ pub fn rd_rel_percent(mut rel: &mut crate::port::Cells, relpct: &mut crate::port
                             if hdef == 1 {
                                 bt = lu_scale(ch, crate::port::cells_at(relpct, at + 8), 6400);
                             }
+                        }
+                        l = mp_eval(model, b, 102, cw, l);
+                        r = mp_eval(model, b, 103, cw, r);
+                        if hdef == 1 {
+                            t = mp_eval(model, b, 100, ch, t);
+                            bt = mp_eval(model, b, 101, ch, bt);
                         }
                         crate::port::cells_set(rel, (b * rd_rel_stride()) + rd_rel_x(), rd_rel_offset(l, r, crate::port::cells_at(relpct, at)));
                         crate::port::cells_set(rel, (b * rd_rel_stride()) + rd_rel_y(), rd_rel_offset(t, bt, 0));

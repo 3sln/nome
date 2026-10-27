@@ -2525,6 +2525,55 @@
           "max_ink_diff": 0.2
         }
       ]
+    },
+    {
+      "id": "layout-math-register",
+      "title": "Layout register",
+      "category": "report",
+      "features": [
+        "percentage flex gaps",
+        "min() and max() percentage branches",
+        "clamp() used sizing"
+      ],
+      "required_text": [
+        "Layout register",
+        "Approved for production"
+      ],
+      "identity": true,
+      "page_footer": false,
+      "nome_pages": 1,
+      "regions": [
+        {
+          "page": 1,
+          "x": 32,
+          "y": 120,
+          "width": 576,
+          "height": 160,
+          "dpi": 288,
+          "max_mae": 0.025,
+          "max_ink_diff": 0.2
+        },
+        {
+          "page": 1,
+          "x": 48,
+          "y": 352,
+          "width": 300,
+          "height": 32,
+          "dpi": 288,
+          "max_mae": 0.025,
+          "max_ink_diff": 0.2
+        },
+        {
+          "page": 1,
+          "x": 48,
+          "y": 472,
+          "width": 300,
+          "height": 32,
+          "dpi": 288,
+          "max_mae": 0.025,
+          "max_ink_diff": 0.2
+        }
+      ]
     }
   ],
   "oracle_gaps": {

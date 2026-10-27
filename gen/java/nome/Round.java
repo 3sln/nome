@@ -1665,6 +1665,10 @@ public final class Round {
                 int kid = rdFlexKid(boxes, kids, facts, b, start + m);
                 if (kid >= 0) {
                     nome.Port.cellsSet(model, (kid * Blocklayout.bmStride()) + Blocklayout.bmInlineSize(), nome.Port.cellsAt(target, m));
+                    Layoutplans.mpOwned(model, kid, 0);
+                    if (Modelmeta.mmHeadAt(model, Layoutplans.mpAddress(kid)) >= 0) {
+                        nome.Port.cellsSet(model, (kid * Blocklayout.bmStride()) + Blocklayout.bmInlinePct(), Sizing.szAuto());
+                    }
                     nome.Port.cellsSet(model, (kid * Blocklayout.bmStride()) + Blocklayout.bmFlexLine(), ln);
                 }
                 m += 1;
@@ -1788,10 +1792,12 @@ public final class Round {
                         if (Adjoin.afAt(facts, kid, Adjoin.afFlow()) == 1) {
                             if ((Sizing.szIsAuto(stretchCross) == 0) && (Blocklayout.bmAt(model, kid, Blocklayout.bmAlignSelf()) == Flexcross.caStretch())) {
                                 Aspectratio.arRowHeight(model, kid, stretchCross);
+                                Layoutplans.mpStretch(model, kid, stretchCross);
                             }
                             int basis = Blocklayout.bmAt(model, kid, Blocklayout.bmFlexBasis());
                             int containingWidth = nome.Port.cellsAt(widths, b);
-                            int width = Blocklayout.bmUsedInline(model, kid, containingWidth);
+                            int allocatedWidth = Blocklayout.bmUsedInline(model, kid, containingWidth);
+                            int width = Layoutplans.mpBase(model, kid, 0, containingWidth, allocatedWidth);
                             int imin = Blocklayout.blInAt(intr, kid, Blocklayout.blInMin());
                             int base = Blocklayout.blInAt(intr, kid, Blocklayout.blInMax());
                             int lo = Blocklayout.bmAt(model, kid, Blocklayout.bmMinInlineSize());
@@ -1809,7 +1815,8 @@ public final class Round {
                             if (Sizing.szIsAuto(Blocklayout.bmAt(model, kid, Blocklayout.bmBasisPct())) == 0) {
                                 base = Lu.luScale(nome.Port.cellsAt(widths, b), Blocklayout.bmAt(model, kid, Blocklayout.bmBasisPct()), 6400);
                             }
-                            if (lo == 0) {
+                            base = Layoutplans.mpEval(model, kid, 37, containingWidth, base);
+                            if ((lo == 0) && ((Modelmeta.mmHeadAt(model, Layoutplans.mpAddress(kid)) < 0) || ((Layoutplans.mpFlags(model, kid) & 1) == 1))) {
                                 lo = imin;
                                 if (Sizing.szIsAuto(width) == 0) {
                                     if (width < lo) {
@@ -2323,7 +2330,7 @@ public final class Round {
                             rupto = rfat + (rreps * rfw);
                         }
                         rdGridRowCollapse(rtracks, gpitems, gpout, got, nr, rfrom, rupto, sizes);
-                        nome.Port.cellsSet(model, (b * Blocklayout.bmStride()) + Blocklayout.bmGridRowtab(), nome.Port.cellsLen(model));
+                        Modelmeta.mmSetBaseAt(model, (b * Blocklayout.bmStride()) + Blocklayout.bmGridRowtab(), nome.Port.cellsLen(model));
                         nome.Port.cellsPush(model, nr);
                         while (rc < (nr * 4)) {
                             nome.Port.cellsPush(model, nome.Port.cellsAt(rtracks, rc));
@@ -3947,6 +3954,10 @@ public final class Round {
         // the containing block's own place for an absolute box (D942).
         int box = rdFxAt(fixed, i, rdFxBox());
         int rtl = 0;
+        if (Modelmeta.mmHeadAt(model, Layoutplans.mpAddress(box)) >= 0) {
+            Layoutplans.mpInline(model, box, avail);
+            Layoutplans.mpBlock(model, facts, box, room);
+        }
         // THE LADDER'S OWN `rtl` IS THE STATIC-POSITION CONTAINING
         // BLOCK'S `direction` (P3.16 RTL), `rd-statics` filled below --
         // never `dir`, which is the PAGE's and only still used here to
@@ -3957,7 +3968,9 @@ public final class Round {
         // §10.3.7 against the PAGE AREA, which is what `avail` is here:
         // the same number `rd-page-frags` lays the root out in, because
         // §9.6.1 says the page area is the containing block.
-        Positioned.poInline(avail, Blocklayout.bmAt(model, box, Blocklayout.bmEdgesInlineStart()), 0, 0, Blocklayout.bmAt(model, box, Blocklayout.bmEdgesInlineEnd()), Blocklayout.bmInlineOf(model, box), rdFxInset(fixed, i, rdFxInlineStart(), rdFxInlineStartPct(), avail), rdFxInset(fixed, i, rdFxInlineEnd(), rdFxInlineEndPct(), avail), Blocklayout.bmAt(model, box, Blocklayout.bmMarginInlineStart()), Blocklayout.bmAt(model, box, Blocklayout.bmMarginInlineEnd()), rdFxAt(fixed, i, rdFxInlineHypo()), Blocklayout.blInAt(intr, box, Blocklayout.blInMin()), Blocklayout.blInAt(intr, box, Blocklayout.blInMax()), rtl, poi);
+        int ls = Layoutplans.mpEval(model, box, 102, avail, rdFxInset(fixed, i, rdFxInlineStart(), rdFxInlineStartPct(), avail));
+        int le = Layoutplans.mpEval(model, box, 103, avail, rdFxInset(fixed, i, rdFxInlineEnd(), rdFxInlineEndPct(), avail));
+        Positioned.poInline(avail, Blocklayout.bmAt(model, box, Blocklayout.bmEdgesInlineStart()), 0, 0, Blocklayout.bmAt(model, box, Blocklayout.bmEdgesInlineEnd()), Blocklayout.bmInlineOf(model, box), ls, le, Blocklayout.bmAt(model, box, Blocklayout.bmMarginInlineStart()), Blocklayout.bmAt(model, box, Blocklayout.bmMarginInlineEnd()), rdFxAt(fixed, i, rdFxInlineHypo()), Blocklayout.blInAt(intr, box, Blocklayout.blInMin()), Blocklayout.blInAt(intr, box, Blocklayout.blInMax()), rtl, poi);
         // AND THE CONTENTS IN EXACTLY THAT WIDTH. `bl-layout` resolves a
         // box's own inline size against the space it is given, so the
         // space to give it is the width the ladder chose plus the box's
@@ -3974,7 +3987,9 @@ public final class Round {
         nome.Port.cellsDrop(flts, 0);
         int inner = Lu.luAdd(Positioned.poSize(poi), Blocklayout.bmAt(model, box, Blocklayout.bmEdgesInlineStart()) + Blocklayout.bmAt(model, box, Blocklayout.bmEdgesInlineEnd()));
         int frag = Blocklayout.blLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, fxtokens, intr, heights, box, inner, Lu.luNone(), -1, Breaks.bkTypePage(), mode, dir);
-        Positioned.poBlock(room, Blocklayout.bmAt(model, box, Blocklayout.bmEdgesBlockStart()), 0, 0, Blocklayout.bmAt(model, box, Blocklayout.bmEdgesBlockEnd()), Blocklayout.bmAt(model, box, Blocklayout.bmBlockSize()), rdFxInset(fixed, i, rdFxBlockStart(), rdFxBlockStartPct(), room), rdFxInset(fixed, i, rdFxBlockEnd(), rdFxBlockEndPct(), room), Blocklayout.bmAt(model, box, Blocklayout.bmMarginBlockStart()), Blocklayout.bmAt(model, box, Blocklayout.bmMarginBlockEnd()), rdFxAt(fixed, i, rdFxBlockHypo()), Fragment.frAt(frags, frag, Fragment.ffBlockSize()), pob);
+        int bs = Layoutplans.mpEval(model, box, 100, room, rdFxInset(fixed, i, rdFxBlockStart(), rdFxBlockStartPct(), room));
+        int be = Layoutplans.mpEval(model, box, 101, room, rdFxInset(fixed, i, rdFxBlockEnd(), rdFxBlockEndPct(), room));
+        Positioned.poBlock(room, Blocklayout.bmAt(model, box, Blocklayout.bmEdgesBlockStart()), 0, 0, Blocklayout.bmAt(model, box, Blocklayout.bmEdgesBlockEnd()), Blocklayout.bmAt(model, box, Blocklayout.bmBlockSize()), bs, be, Blocklayout.bmAt(model, box, Blocklayout.bmMarginBlockStart()), Blocklayout.bmAt(model, box, Blocklayout.bmMarginBlockEnd()), rdFxAt(fixed, i, rdFxBlockHypo()), Fragment.frAt(frags, frag, Fragment.ffBlockSize()), pob);
         // AND THE POINT IS PHYSICAL (D931), as every other placement is:
         // the page area's corner in its mode, measured from whichever
         // edges the mode says, with the box's own size taken off a far one.
@@ -4256,6 +4271,13 @@ public final class Round {
                 }
                 k += 1;
             }
+            int pk = 100;
+            while (pk < 104) {
+                if (((Layoutplans.mpFlags(model, b) & 512) == 512) && (Layoutplans.mpHas(model, b, pk) == 1)) {
+                    any = 1;
+                }
+                pk += 1;
+            }
             if (any == 1) {
                 if (b < np) {
                     int parent = nome.Port.cellsAt(parents, b);
@@ -4285,6 +4307,12 @@ public final class Round {
                                 if (hdef == 1) {
                                     bt = Lu.luScale(ch, nome.Port.cellsAt(relpct, at + 8), 6400);
                                 }
+                            }
+                            l = Layoutplans.mpEval(model, b, 102, cw, l);
+                            r = Layoutplans.mpEval(model, b, 103, cw, r);
+                            if (hdef == 1) {
+                                t = Layoutplans.mpEval(model, b, 100, ch, t);
+                                bt = Layoutplans.mpEval(model, b, 101, ch, bt);
                             }
                             nome.Port.cellsSet(rel, (b * rdRelStride()) + rdRelX(), rdRelOffset(l, r, nome.Port.cellsAt(relpct, at)));
                             nome.Port.cellsSet(rel, (b * rdRelStride()) + rdRelY(), rdRelOffset(t, bt, 0));

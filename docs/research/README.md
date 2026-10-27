@@ -32,3 +32,5 @@ the reasoning and the sources a decision row has no room for.
 - [HTML text shadows](css-text-shadows.md): native glyph copies, bounded shared blur, original Chrome text/ink observations and D1175 validation.
 
 - [HTML outlines](css-outlines.md) — D1176 native phase, snapping, shorthand and browser policies.
+
+- [Percentage layout math](css-layout-math.md) — D1179 actual layout bases, cyclic flex gaps, closed percentage programs and Chrome observations.

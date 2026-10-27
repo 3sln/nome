@@ -1665,6 +1665,10 @@ public static class Round {
                 int kid = RdFlexKid(boxes, kids, facts, b, start + m);
                 if (kid >= 0) {
                     nome.Port.CellsSet(model, (kid * Blocklayout.BmStride()) + Blocklayout.BmInlineSize(), nome.Port.CellsAt(target, m));
+                    Layoutplans.MpOwned(model, kid, 0);
+                    if (Modelmeta.MmHeadAt(model, Layoutplans.MpAddress(kid)) >= 0) {
+                        nome.Port.CellsSet(model, (kid * Blocklayout.BmStride()) + Blocklayout.BmInlinePct(), Sizing.SzAuto());
+                    }
                     nome.Port.CellsSet(model, (kid * Blocklayout.BmStride()) + Blocklayout.BmFlexLine(), ln);
                 }
                 m += 1;
@@ -1788,10 +1792,12 @@ public static class Round {
                         if (Adjoin.AfAt(facts, kid, Adjoin.AfFlow()) == 1) {
                             if ((Sizing.SzIsAuto(stretchCross) == 0) && (Blocklayout.BmAt(model, kid, Blocklayout.BmAlignSelf()) == Flexcross.CaStretch())) {
                                 Aspectratio.ArRowHeight(model, kid, stretchCross);
+                                Layoutplans.MpStretch(model, kid, stretchCross);
                             }
                             int basis = Blocklayout.BmAt(model, kid, Blocklayout.BmFlexBasis());
                             int containingWidth = nome.Port.CellsAt(widths, b);
-                            int width = Blocklayout.BmUsedInline(model, kid, containingWidth);
+                            int allocatedWidth = Blocklayout.BmUsedInline(model, kid, containingWidth);
+                            int width = Layoutplans.MpBase(model, kid, 0, containingWidth, allocatedWidth);
                             int imin = Blocklayout.BlInAt(intr, kid, Blocklayout.BlInMin());
                             int @base = Blocklayout.BlInAt(intr, kid, Blocklayout.BlInMax());
                             int lo = Blocklayout.BmAt(model, kid, Blocklayout.BmMinInlineSize());
@@ -1809,7 +1815,8 @@ public static class Round {
                             if (Sizing.SzIsAuto(Blocklayout.BmAt(model, kid, Blocklayout.BmBasisPct())) == 0) {
                                 @base = Lu.LuScale(nome.Port.CellsAt(widths, b), Blocklayout.BmAt(model, kid, Blocklayout.BmBasisPct()), 6400);
                             }
-                            if (lo == 0) {
+                            @base = Layoutplans.MpEval(model, kid, 37, containingWidth, @base);
+                            if ((lo == 0) && ((Modelmeta.MmHeadAt(model, Layoutplans.MpAddress(kid)) < 0) || ((Layoutplans.MpFlags(model, kid) & 1) == 1))) {
                                 lo = imin;
                                 if (Sizing.SzIsAuto(width) == 0) {
                                     if (width < lo) {
@@ -2323,7 +2330,7 @@ public static class Round {
                             rupto = rfat + (rreps * rfw);
                         }
                         RdGridRowCollapse(rtracks, gpitems, gpout, got, nr, rfrom, rupto, sizes);
-                        nome.Port.CellsSet(model, (b * Blocklayout.BmStride()) + Blocklayout.BmGridRowtab(), nome.Port.CellsLen(model));
+                        Modelmeta.MmSetBaseAt(model, (b * Blocklayout.BmStride()) + Blocklayout.BmGridRowtab(), nome.Port.CellsLen(model));
                         nome.Port.CellsPush(model, nr);
                         while (rc < (nr * 4)) {
                             nome.Port.CellsPush(model, nome.Port.CellsAt(rtracks, rc));
@@ -3947,6 +3954,10 @@ public static class Round {
         // the containing block's own place for an absolute box (D942).
         int box = RdFxAt(@fixed, i, RdFxBox());
         int rtl = 0;
+        if (Modelmeta.MmHeadAt(model, Layoutplans.MpAddress(box)) >= 0) {
+            Layoutplans.MpInline(model, box, avail);
+            Layoutplans.MpBlock(model, facts, box, room);
+        }
         // THE LADDER'S OWN `rtl` IS THE STATIC-POSITION CONTAINING
         // BLOCK'S `direction` (P3.16 RTL), `rd-statics` filled below --
         // never `dir`, which is the PAGE's and only still used here to
@@ -3957,7 +3968,9 @@ public static class Round {
         // §10.3.7 against the PAGE AREA, which is what `avail` is here:
         // the same number `rd-page-frags` lays the root out in, because
         // §9.6.1 says the page area is the containing block.
-        Positioned.PoInline(avail, Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineStart()), 0, 0, Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineEnd()), Blocklayout.BmInlineOf(model, box), RdFxInset(@fixed, i, RdFxInlineStart(), RdFxInlineStartPct(), avail), RdFxInset(@fixed, i, RdFxInlineEnd(), RdFxInlineEndPct(), avail), Blocklayout.BmAt(model, box, Blocklayout.BmMarginInlineStart()), Blocklayout.BmAt(model, box, Blocklayout.BmMarginInlineEnd()), RdFxAt(@fixed, i, RdFxInlineHypo()), Blocklayout.BlInAt(intr, box, Blocklayout.BlInMin()), Blocklayout.BlInAt(intr, box, Blocklayout.BlInMax()), rtl, poi);
+        int ls = Layoutplans.MpEval(model, box, 102, avail, RdFxInset(@fixed, i, RdFxInlineStart(), RdFxInlineStartPct(), avail));
+        int le = Layoutplans.MpEval(model, box, 103, avail, RdFxInset(@fixed, i, RdFxInlineEnd(), RdFxInlineEndPct(), avail));
+        Positioned.PoInline(avail, Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineStart()), 0, 0, Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineEnd()), Blocklayout.BmInlineOf(model, box), ls, le, Blocklayout.BmAt(model, box, Blocklayout.BmMarginInlineStart()), Blocklayout.BmAt(model, box, Blocklayout.BmMarginInlineEnd()), RdFxAt(@fixed, i, RdFxInlineHypo()), Blocklayout.BlInAt(intr, box, Blocklayout.BlInMin()), Blocklayout.BlInAt(intr, box, Blocklayout.BlInMax()), rtl, poi);
         // AND THE CONTENTS IN EXACTLY THAT WIDTH. `bl-layout` resolves a
         // box's own inline size against the space it is given, so the
         // space to give it is the width the ladder chose plus the box's
@@ -3974,7 +3987,9 @@ public static class Round {
         nome.Port.CellsDrop(flts, 0);
         int inner = Lu.LuAdd(Positioned.PoSize(poi), Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineStart()) + Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineEnd()));
         int frag = Blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, fxtokens, intr, heights, box, inner, Lu.LuNone(), -1, Breaks.BkTypePage(), mode, dir);
-        Positioned.PoBlock(room, Blocklayout.BmAt(model, box, Blocklayout.BmEdgesBlockStart()), 0, 0, Blocklayout.BmAt(model, box, Blocklayout.BmEdgesBlockEnd()), Blocklayout.BmAt(model, box, Blocklayout.BmBlockSize()), RdFxInset(@fixed, i, RdFxBlockStart(), RdFxBlockStartPct(), room), RdFxInset(@fixed, i, RdFxBlockEnd(), RdFxBlockEndPct(), room), Blocklayout.BmAt(model, box, Blocklayout.BmMarginBlockStart()), Blocklayout.BmAt(model, box, Blocklayout.BmMarginBlockEnd()), RdFxAt(@fixed, i, RdFxBlockHypo()), Fragment.FrAt(frags, frag, Fragment.FfBlockSize()), pob);
+        int bs = Layoutplans.MpEval(model, box, 100, room, RdFxInset(@fixed, i, RdFxBlockStart(), RdFxBlockStartPct(), room));
+        int be = Layoutplans.MpEval(model, box, 101, room, RdFxInset(@fixed, i, RdFxBlockEnd(), RdFxBlockEndPct(), room));
+        Positioned.PoBlock(room, Blocklayout.BmAt(model, box, Blocklayout.BmEdgesBlockStart()), 0, 0, Blocklayout.BmAt(model, box, Blocklayout.BmEdgesBlockEnd()), Blocklayout.BmAt(model, box, Blocklayout.BmBlockSize()), bs, be, Blocklayout.BmAt(model, box, Blocklayout.BmMarginBlockStart()), Blocklayout.BmAt(model, box, Blocklayout.BmMarginBlockEnd()), RdFxAt(@fixed, i, RdFxBlockHypo()), Fragment.FrAt(frags, frag, Fragment.FfBlockSize()), pob);
         // AND THE POINT IS PHYSICAL (D931), as every other placement is:
         // the page area's corner in its mode, measured from whichever
         // edges the mode says, with the box's own size taken off a far one.
@@ -4256,6 +4271,13 @@ public static class Round {
                 }
                 k += 1;
             }
+            int pk = 100;
+            while (pk < 104) {
+                if (((Layoutplans.MpFlags(model, b) & 512) == 512) && (Layoutplans.MpHas(model, b, pk) == 1)) {
+                    any = 1;
+                }
+                pk += 1;
+            }
             if (any == 1) {
                 if (b < np) {
                     int parent = nome.Port.CellsAt(parents, b);
@@ -4285,6 +4307,12 @@ public static class Round {
                                 if (hdef == 1) {
                                     bt = Lu.LuScale(ch, nome.Port.CellsAt(relpct, at + 8), 6400);
                                 }
+                            }
+                            l = Layoutplans.MpEval(model, b, 102, cw, l);
+                            r = Layoutplans.MpEval(model, b, 103, cw, r);
+                            if (hdef == 1) {
+                                t = Layoutplans.MpEval(model, b, 100, ch, t);
+                                bt = Layoutplans.MpEval(model, b, 101, ch, bt);
                             }
                             nome.Port.CellsSet(rel, (b * RdRelStride()) + RdRelX(), RdRelOffset(l, r, nome.Port.CellsAt(relpct, at)));
                             nome.Port.CellsSet(rel, (b * RdRelStride()) + RdRelY(), RdRelOffset(t, bt, 0));

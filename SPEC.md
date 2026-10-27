@@ -1762,6 +1762,21 @@ post-shape layout flags preserve visibility and break-safety APIs. Browser
 observations and explicit differences are in
 [the alignment research](docs/research/css-text-alignment.md).
 
+Percentage flex gaps and branching length math (D1179, Values4 §10,
+Sizing3 §5.2.1, Gaps1 §2.3) retain closed programs with declaring metrics.
+Layout supplies the actual containing inline/block or flex content basis;
+min()/max()/clamp() percentage branches are never inferred from sampled
+values. Indefinite preferred/maximum block sizes behave as auto/none;
+minimum branches evaluate percentage operands at zero. Cyclic flex gaps
+also use zero, retaining absolute terms. Allocated flex sizes remain separate
+from authored bases; repeated layout can rebase programs and border-box
+constraints without accumulating edge subtraction. Sparse optional metadata
+preserves dense strides and existing table/grid/replaced tails. Font-basis
+line-height, line-height-basis vertical-align and inline-basis text-indent
+use the same retained programs. See
+[the percentage math research](docs/research/css-layout-math.md) for the
+normative/browser distinction and the validation evidence.
+
 Ordinary inline boxes (D1169) reserve horizontal padding, borders and margins
 in their paragraph, including empty edged spans. Their backgrounds, borders
 and radii paint on each shaped visual fragment, using the inline's own font

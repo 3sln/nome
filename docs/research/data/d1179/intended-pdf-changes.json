@@ -1,0 +1,9 @@
+{
+  "baseline": "2fa02aff",
+  "intended_prior_input_changes": [],
+  "new_inputs": [
+    "test/acceptance/layout-math-register.html",
+    "test/acceptance/layoutmathinput/values.html"
+  ],
+  "reason": "The new feature scenes and primary sheet exercise changed layout. Every previously committed HTML, book, SVG variation and small document is expected byte-identical across all four hosts."
+}

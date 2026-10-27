@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Layout register</title><style>
+@font-face{font-family:Acceptance;src:url(fonts/LiberationSansBold.ttf)}
+@page{size:640px 640px;margin:32px}
+html,body{margin:0;font:20px/32px Acceptance;font-kerning:none;color:#172033}
+h1{font:24px/32px Acceptance;margin:0}p{margin:0}
+.cards{margin-top:24px;display:flex;flex-wrap:wrap;align-content:flex-start;width:576px;height:160px;column-gap:5%;row-gap:10%}
+.card{width:max(90px,25%);height:50px;background:#3563b8;flex:0 0 auto}
+.sample{margin-top:24px;background:#eef2f7;padding:16px}
+.bar{height:32px;background:#1a7d65}.minimum{width:min(150px,50%)}.bounded{width:clamp(100px,50%,220px)}
+footer{margin-top:24px}
+</style></head><body>
+<h1>Layout register</h1><p>Proportions follow the available space.</p>
+<div class="cards"><div class="card"></div><div class="card"></div><div class="card"></div><div class="card"></div></div>
+<section class="sample"><p>Minimum branch</p><div class="bar minimum"></div></section>
+<section class="sample"><p>Bounded branch</p><div class="bar bounded"></div></section>
+<footer>Approved for production</footer>
+</body></html>

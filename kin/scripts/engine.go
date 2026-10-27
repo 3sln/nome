@@ -3584,12 +3584,12 @@ func main() {
 		// AND A `calc()` THAT MIXES ONE WITH A LENGTH (D906): `calc(50% -
 		// 20px)` failed to resolve as a length and every host drew the box
 		// nought wide. It is the percentage of the containing block with the
-		// length added now, and a `min()` across the basis stays `auto`.
+		// length added now. D1179 retains branching math until the real basis exists.
 		check("a calc of a percentage and a length is both",
 			fmt.Sprint(doc("width:calc(50% - 20px)") == doc("width:298.75px"),
 				doc("width:calc(25% + 1em)") == doc("width:175.375px")), "true true")
-		check("and a min across the basis is auto",
-			fmt.Sprint(doc("width:min(50%, 60px)") == doc("")), "true")
+		check("a min resolves its actual containing-block basis",
+			fmt.Sprint(doc("width:min(50%, 60px)") == doc("width:60px")), "true")
 		// AND A `calc()` WITH A PERCENTAGE IN A MARGIN, A PADDING OR A CLAMP
 		// (D907), which were nought: each is its percentage plus its length.
 		// `doc` COUNTS LINES, which a few pixels of margin do not change -- so
@@ -11999,6 +11999,30 @@ func main() {
 			check(label,fmt.Sprint(got[0]),fmt.Sprint(want))
 		}
 	}
+
+
+    // D1179: CSS Values4 branching math and Gaps1 content-box percentages.
+    // Authored expectations use each declared basis, independently observed
+    // through the acceptance Chrome harness. Bounds are native layout units.
+    {
+        var layoutMathCases []struct{Name string `json:"name"`; CSS string `json:"css"`;ParentCSS string `json:"parent_css"`;Markup string `json:"markup"`;Rect [4]int32 `json:"rect"`;Blue [][4]int32 `json:"blue"`}
+        data,err:=os.ReadFile(filepath.Dir(os.Args[1])+"/acceptance/layoutmathinput/cases.json");if err!=nil{panic(err)};if err=json.Unmarshal(data,&layoutMathCases);err!=nil{panic(err)}
+        cfg:=nomeapi.NewConfig();cfg.BaseURL="https://layout-math.test/";cfg.Resolver("https",func(u string)resources.Outcome{return resources.Outcome{Kind:resources.Found,Bytes:realFont}});eng:=nomeapi.New(cfg)
+        escape:=strings.NewReplacer("&","&amp;",`"`,"&quot;","<","&lt;",">","&gt;")
+        rects:=func(t *port.Cells,color int32)[]string{out:=[]string{}
+            for at:=int32(0);at<port.CellsLen(t);at=displaylist.DlNext(t,at){if displaylist.DlOp(t,at)!=displaylist.DlFill()||displaylist.DlFillColour(t,at)!=color{continue};first:=displaylist.DlFillPathAt(t,at);k:=first+1;loX,loY,hiX,hiY:=int32(1<<30),int32(1<<30),int32(-1<<30),int32(-1<<30)
+                for ring:=int32(0);ring<port.CellsAt(t,first);ring++{n:=port.CellsAt(t,k);k++;for j:=int32(0);j<n;j++{x,y:=port.CellsAt(t,k),port.CellsAt(t,k+1);if x<loX{loX=x};if y<loY{loY=y};if x>hiX{hiX=x};if y>hiY{hiY=y};k+=2}}
+                if hiX>=loX&&hiY>=loY{out=append(out,fmt.Sprintf("%d,%d,%d,%d",loX,loY,hiX-loX,hiY-loY))}
+            };return out
+        }
+        wanted:=func(box [4]int32)string{return fmt.Sprintf("%d,%d,%d,%d",box[0]*64,box[1]*64,box[2]*64,box[3]*64)}
+        for _,c:=range layoutMathCases{
+            attrs:=`class="probe" style="`+escape.Replace(c.CSS)+`"`;markup:=c.Markup;if markup==""{markup=`<div {probe}></div>`};markup=strings.ReplaceAll(markup,"{probe}",attrs)
+            d:=eng.Expand(`<html><head><style>@font-face{font-family:LayoutMath;src:url(a.ttf)}html,body{margin:0;width:4000px;font:16px/20px LayoutMath;font-kerning:none}section{margin:0}.probe{background:red}</style></head><body><section style="`+escape.Replace(c.ParentCSS)+`">`+markup+`</section></body></html>`);d.Resolve(eng);pr:=eng.Project(d,nomeapi.Medium{Inline:4000*64,FirstRoom:4000*64,NextRoom:4000*64});t:=port.NewCells();pr.DisplayList(eng,d,0,t)
+            want:=[]string{};if c.Rect[2]>0&&c.Rect[3]>0{want=append(want,wanted(c.Rect))};check("layout math: "+c.Name+" box",fmt.Sprint(rects(t,-65536)),fmt.Sprint(want))
+            if c.Blue!=nil{blue:=[]string{};for _,box:=range c.Blue{blue=append(blue,wanted(box))};check("layout math: "+c.Name+" children",fmt.Sprint(rects(t,-16776961)),fmt.Sprint(blue))}
+        }
+    }
 
 	total := pass + fail
 	fmt.Printf("  engine: %d of %d (%.1f%%)\n", pass, total,

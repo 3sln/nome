@@ -1440,6 +1440,7 @@ public static class Textpass {
         } else {
             indent = Usedlen.UlLength(lens, el, Usedlen.UlTextIndent());
         }
+        indent = Usedlen.UlDeferredValue(lens, el, Usedlen.UlTextIndent(), avail, indent);
         // `tab-size` (D905): a preserved tab reaches the next stop.
         if (space > 0) {
             tabw = Usedlen.UlTabWidth(lens, el, space);

@@ -1,0 +1,3496 @@
+{
+  "chrome": "Google Chrome 156.0.8078.48",
+  "harness_sha256": "0853a8fa80b96458c762e513baca876af2804093bba7e3a6de2bcb927f6a4000",
+  "observer_sha256": "83c323ab6aaa0f2d8168248f87c10a7723cdfecd0c1c328e7559f191da8a7892",
+  "source_sha256": "7216770db392932457e9f461215bcf3d94022cc396242abda6179b8324ea91bd",
+  "cases": [
+    {
+      "name": "min branch beyond old samples",
+      "css": "width:min(1000px,50%);height:20px",
+      "parent_css": "width:3000px",
+      "rect": [
+        0,
+        0,
+        1000,
+        20
+      ],
+      "chrome": {
+        "index": 0,
+        "computed": {
+          "width": "1000px",
+          "height": "20px",
+          "min-width": "0px",
+          "max-width": "none",
+          "min-height": "0px",
+          "max-height": "none",
+          "row-gap": "normal",
+          "column-gap": "normal",
+          "display": "block",
+          "box-sizing": "content-box",
+          "flex-basis": "auto",
+          "direction": "ltr",
+          "writing-mode": "horizontal-tb",
+          "font-size": "16px",
+          "margin-left": "0px",
+          "padding-left": "0px",
+          "padding-top": "0px",
+          "left": "auto",
+          "top": "auto",
+          "right": "auto",
+          "bottom": "auto"
+        },
+        "rect": [
+          0,
+          0,
+          1000,
+          20
+        ],
+        "blue": []
+      }
+    },
+    {
+      "name": "max branch beyond old samples",
+      "css": "width:max(150px,50%);height:20px",
+      "parent_css": "width:600px",
+      "rect": [
+        0,
+        0,
+        300,
+        20
+      ],
+      "chrome": {
+        "index": 1,
+        "computed": {
+          "width": "300px",
+          "height": "20px",
+          "min-width": "0px",
+          "max-width": "none",
+          "min-height": "0px",
+          "max-height": "none",
+          "row-gap": "normal",
+          "column-gap": "normal",
+          "display": "block",
+          "box-sizing": "content-box",
+          "flex-basis": "auto",
+          "direction": "ltr",
+          "writing-mode": "horizontal-tb",
+          "font-size": "16px",
+          "margin-left": "0px",
+          "padding-left": "0px",
+          "padding-top": "0px",
+          "left": "auto",
+          "top": "auto",
+          "right": "auto",
+          "bottom": "auto"
+        },
+        "rect": [
+          0,
+          0,
+          300,
+          20
+        ],
+        "blue": []
+      }
+    },
+    {
+      "name": "clamp upper branch beyond old samples",
+      "css": "width:clamp(100px,50%,400px);height:20px",
+      "parent_css": "width:1000px",
+      "rect": [
+        0,
+        0,
+        400,
+        20
+      ],
+      "chrome": {
+        "index": 2,
+        "computed": {
+          "width": "400px",
+          "height": "20px",
+          "min-width": "0px",
+          "max-width": "none",
+          "min-height": "0px",
+          "max-height": "none",
+          "row-gap": "normal",
+          "column-gap": "normal",
+          "display": "block",
+          "box-sizing": "content-box",
+          "flex-basis": "auto",
+          "direction": "ltr",
+          "writing-mode": "horizontal-tb",
+          "font-size": "16px",
+          "margin-left": "0px",
+          "padding-left": "0px",
+          "padding-top": "0px",
+          "left": "auto",
+          "top": "auto",
+          "right": "auto",
+          "bottom": "auto"
+        },
+        "rect": [
+          0,
+          0,
+          400,
+          20
+        ],
+        "blue": []
+      }
+    },
+    {
+      "name": "min switches inside samples",
+      "css": "width:min(20px,80%);height:20px",
+      "parent_css": "width:100px",
+      "rect": [
+        0,
+        0,
+        20,
+        20
+      ],
+      "chrome": {
+        "index": 3,
+        "computed": {
+          "width": "20px",
+          "height": "20px",
+          "min-width": "0px",
+          "max-width": "none",
+          "min-height": "0px",
+          "max-height": "none",
+          "row-gap": "normal",
+          "column-gap": "normal",
+          "display": "block",
+          "box-sizing": "content-box",
+          "flex-basis": "auto",
+          "direction": "ltr",
+          "writing-mode": "horizontal-tb",
+          "font-size": "16px",
+          "margin-left": "0px",
+          "padding-left": "0px",
+          "padding-top": "0px",
+          "left": "auto",
+          "top": "auto",
+          "right": "auto",
+          "bottom": "auto"
+        },
+        "rect": [
+          0,
+          0,
+          20,
+          20
+        ],
+        "blue": []
+      }
+    },
+    {
+      "name": "max switches inside samples",
+      "css": "width:max(20px,80%);height:20px",
+      "parent_css": "width:100px",
+      "rect": [
+        0,
+        0,
+        80,
+        20
+      ],
+      "chrome": {
+        "index": 4,
+        "computed": {
+          "width": "80px",
+          "height": "20px",
+          "min-width": "0px",
+          "max-width": "none",
+          "min-height": "0px",
+          "max-height": "none",
+          "row-gap": "normal",
+          "column-gap": "normal",
+          "display": "block",
+          "box-sizing": "content-box",
+          "flex-basis": "auto",
+          "direction": "ltr",
+          "writing-mode": "horizontal-tb",
+          "font-size": "16px",
+          "margin-left": "0px",
+          "padding-left": "0px",
+          "padding-top": "0px",
+          "left": "auto",
+          "top": "auto",
+          "right": "auto",
+          "bottom": "auto"
+        },
+        "rect": [
+          0,
+          0,
+          80,
+          20
+        ],
+        "blue": []
+      }
+    },
+    {
+      "name": "clamp middle branch",
+      "css": "width:clamp(10px,50%,100px);height:20px",
+      "parent_css": "width:80px",
+      "rect": [
+        0,
+        0,
+        40,
+        20
+      ],
+      "chrome": {
+        "index": 5,
+        "computed": {
+          "width": "40px",
+          "height": "20px",
+          "min-width": "0px",
+          "max-width": "none",
+          "min-height": "0px",
+          "max-height": "none",
+          "row-gap": "normal",
+          "column-gap": "normal",
+          "display": "block",
+          "box-sizing": "content-box",
+          "flex-basis": "auto",
+          "direction": "ltr",
+          "writing-mode": "horizontal-tb",
+          "font-size": "16px",
+          "margin-left": "0px",
+          "padding-left": "0px",
+          "padding-top": "0px",
+          "left": "auto",
+          "top": "auto",
+          "right": "auto",
+          "bottom": "auto"
+        },
+        "rect": [
+          0,
+          0,
+          40,
+          20
+        ],
+        "blue": []
+      }
+    },
+    {
+      "name": "nested branch program",
+      "css": "width:min(max(80px,50%),300px);height:20px",
+      "parent_css": "width:1000px",
+      "rect": [
+        0,
+        0,
+        300,
+        20
+      ],
+      "chrome": {
+        "index": 6,
+        "computed": {
+          "width": "300px",
+          "height": "20px",
+          "min-width": "0px",
+          "max-width": "none",
+          "min-height": "0px",
+          "max-height": "none",
+          "row-gap": "normal",
+          "column-gap": "normal",
+          "display": "block",
+          "box-sizing": "content-box",
+          "flex-basis": "auto",
+          "direction": "ltr",
+          "writing-mode": "horizontal-tb",
+          "font-size": "16px",
+          "margin-left": "0px",
+          "padding-left": "0px",
+          "padding-top": "0px",
+          "left": "auto",
+          "top": "auto",
+          "right": "auto",
+          "bottom": "auto"
+        },
+        "rect": [
+          0,
+          0,
+          300,
+          20
+        ],
+        "blue": []
+      }
+    },
+    {
+      "name": "branch inside addition",
+      "css": "width:calc(min(1000px,50%) + 10px);height:20px",
+      "parent_css": "width:3000px",
+      "rect": [
+        0,
+        0,
+        1010,
+        20
+      ],
+      "chrome": {
+        "index": 7,
+        "computed": {
+          "width": "1010px",
+          "height": "20px",
+          "min-width": "0px",
+          "max-width": "none",
+          "min-height": "0px",
+          "max-height": "none",
+          "row-gap": "normal",
+          "column-gap": "normal",
+          "display": "block",
+          "box-sizing": "content-box",
+          "flex-basis": "auto",
+          "direction": "ltr",
+          "writing-mode": "horizontal-tb",
+          "font-size": "16px",
+          "margin-left": "0px",
+          "padding-left": "0px",
+          "padding-top": "0px",
+          "left": "auto",
+          "top": "auto",
+          "right": "auto",
+          "bottom": "auto"
+        },
+        "rect": [
+          0,
+          0,
+          1010,
+          20
+        ],
+        "blue": []
+      }
+    },
+    {
+      "name": "negative slope branch",
+      "css": "width:max(40px,calc(100% - 200px));height:20px",
+      "parent_css": "width:600px",
+      "rect": [
+        0,
+        0,
+        400,
+        20
+      ],
+      "chrome": {
+        "index": 8,
+        "computed": {
+          "width": "400px",
+          "height": "20px",
+          "min-width": "0px",
+          "max-width": "none",
+          "min-height": "0px",
+          "max-height": "none",
+          "row-gap": "normal",
+          "column-gap": "normal",
+          "display": "block",
+          "box-sizing": "content-box",
+          "flex-basis": "auto",
+          "direction": "ltr",
+          "writing-mode": "horizontal-tb",
+          "font-size": "16px",
+          "margin-left": "0px",
+          "padding-left": "0px",
+          "padding-top": "0px",
+          "left": "auto",
+          "top": "auto",
+          "right": "auto",
+          "bottom": "auto"
+        },
+        "rect": [
+          0,
+          0,
+          400,
+          20
+        ],
+        "blue": []
+      }
+    },
+    {
+      "name": "declaring font captured",
+      "css": "width:max(2em,50%);font-size:20px;height:20px",
+      "parent_css": "width:300px",
+      "rect": [
+        0,
+        0,
+        150,
+        20
+      ],
+      "chrome": {
+        "index": 9,
+        "computed": {
+          "width": "150px",
+          "height": "20px",
+          "min-width": "0px",
+          "max-width": "none",
+          "min-height": "0px",
+          "max-height": "none",
+          "row-gap": "normal",
+          "column-gap": "normal",
+          "display": "block",
+          "box-sizing": "content-box",
+          "flex-basis": "auto",
+          "direction": "ltr",
+          "writing-mode": "horizontal-tb",
+          "font-size": "20px",
+          "margin-left": "0px",
+          "padding-left": "0px",
+          "padding-top": "0px",
+          "left": "auto",
+          "top": "auto",
+          "right": "auto",
+          "bottom": "auto"
+        },
+        "rect": [
+          0,
+          0,
+          150,
+          20
+        ],
+        "blue": []
+      }
+    },
+    {
+      "name": "minimum width uses containing inline size",
+      "css": "width:150px;min-width:max(20px,50%);height:20px",
+      "parent_css": "width:400px",
+      "rect": [
+        0,
+        0,
+        200,
+        20
+      ],
+      "chrome": {
+        "index": 10,
+        "computed": {
+          "width": "200px",
+          "height": "20px",
+          "min-width": "max(20px, 50%)",
+          "max-width": "none",
+          "min-height": "0px",
+          "max-height": "none",
+          "row-gap": "normal",
+          "column-gap": "normal",
+          "display": "block",
+          "box-sizing": "content-box",
+          "flex-basis": "auto",
+          "direction": "ltr",
+          "writing-mode": "horizontal-tb",
+          "font-size": "16px",
+          "margin-left": "0px",
+          "padding-left": "0px",
+          "padding-top": "0px",
+          "left": "auto",
+          "top": "auto",
+          "right": "auto",
+          "bottom": "auto"
+        },
+        "rect": [
+          0,
+          0,
+          200,
+          20
+        ],
+        "blue": []
+      }
+    },
+    {
+      "name": "maximum width uses containing inline size",
+      "css": "width:1200px;max-width:min(1000px,50%);height:20px",
+      "parent_css": "width:3000px",
+      "rect": [
+        0,
+        0,
+        1000,
+        20
+      ],
+      "chrome": {
+        "index": 11,
+        "computed": {
+          "width": "1000px",
+          "height": "20px",
+          "min-width": "0px",
+          "max-width": "min(1000px, 50%)",
+          "min-height": "0px",
+          "max-height": "none",
+          "row-gap": "normal",
+          "column-gap": "normal",
+          "display": "block",
+          "box-sizing": "content-box",
+          "flex-basis": "auto",
+          "direction": "ltr",
+          "writing-mode": "horizontal-tb",
+          "font-size": "16px",
+          "margin-left": "0px",
+          "padding-left": "0px",
+          "padding-top": "0px",
+          "left": "auto",
+          "top": "auto",
+          "right": "auto",
+          "bottom": "auto"
+        },
+        "rect": [
+          0,
+          0,
+          1000,
+          20
+        ],
+        "blue": []
+      }
+    },
+    {
+      "name": "inverted clamp minimum wins",
+      "css": "width:clamp(150px,50%,100px);height:20px",
+      "parent_css": "width:400px",
+      "rect": [
+        0,
+        0,
+        150,
+        20
+      ],
+      "chrome": {
+        "index": 12,
+        "computed": {
+          "width": "150px",
+          "height": "20px",
+          "min-width": "0px",
+          "max-width": "none",
+          "min-height": "0px",
+          "max-height": "none",
+          "row-gap": "normal",
+          "column-gap": "normal",
+          "display": "block",
+          "box-sizing": "content-box",
+          "flex-basis": "auto",
+          "direction": "ltr",
+          "writing-mode": "horizontal-tb",
+          "font-size": "16px",
+          "margin-left": "0px",
+          "padding-left": "0px",
+          "padding-top": "0px",
+          "left": "auto",
+          "top": "auto",
+          "right": "auto",
+          "bottom": "auto"
+        },
+        "rect": [
+          0,
+          0,
+          150,
+          20
+        ],
+        "blue": []
+      }
+    },
+    {
+      "name": "absolute branch control",
+      "css": "width:clamp(40px,80px,120px);height:20px",
+      "parent_css": "width:600px",
+      "rect": [
+        0,
+        0,
+        80,
+        20
+      ],
+      "chrome": {
+        "index": 13,
+        "computed": {
+          "width": "80px",
+          "height": "20px",
+          "min-width": "0px",
+          "max-width": "none",
+          "min-height": "0px",
+          "max-height": "none",
+          "row-gap": "normal",
+          "column-gap": "normal",
+          "display": "block",
+          "box-sizing": "content-box",
+          "flex-basis": "auto",
+          "direction": "ltr",
+          "writing-mode": "horizontal-tb",
+          "font-size": "16px",
+          "margin-left": "0px",
+          "padding-left": "0px",
+          "padding-top": "0px",
+          "left": "auto",
+          "top": "auto",
+          "right": "auto",
+          "bottom": "auto"
+        },
+        "rect": [
+          0,
+          0,
+          80,
+          20
+        ],
+        "blue": []
+      }
+    },
+    {
+      "name": "linear percent control",
+      "css": "width:calc(50% - 20px);height:20px",
+      "parent_css": "width:600px",
+      "rect": [
+        0,
+        0,
+        280,
+        20
+      ],
+      "chrome": {
+        "index": 14,
+        "computed": {
+          "width": "280px",
+          "height": "20px",
+          "min-width": "0px",
+          "max-width": "none",
+          "min-height": "0px",
+          "max-height": "none",
+          "row-gap": "normal",
+          "column-gap": "normal",
+          "display": "block",
+          "box-sizing": "content-box",
+          "flex-basis": "auto",
+          "direction": "ltr",
+          "writing-mode": "horizontal-tb",
+          "font-size": "16px",
+          "margin-left": "0px",
+          "padding-left": "0px",
+          "padding-top": "0px",
+          "left": "auto",
+          "top": "auto",
+          "right": "auto",
+          "bottom": "auto"
+        },
+        "rect": [
+          0,
+          0,
+          280,
+          20
+        ],
+        "blue": []
+      }
+    },
+    {
+      "name": "percentage control",
+      "css": "width:25%;height:20px",
+      "parent_css": "width:600px",
+      "rect": [
+        0,
+        0,
+        150,
+        20
+      ],
+      "chrome": {
+        "index": 15,
+        "computed": {
+          "width": "150px",
+          "height": "20px",
+          "min-width": "0px",
+          "max-width": "none",
+          "min-height": "0px",
+          "max-height": "none",
+          "row-gap": "normal",
+          "column-gap": "normal",
+          "display": "block",
+          "box-sizing": "content-box",
+          "flex-basis": "auto",
+          "direction": "ltr",
+          "writing-mode": "horizontal-tb",
+          "font-size": "16px",
+          "margin-left": "0px",
+          "padding-left": "0px",
+          "padding-top": "0px",
+          "left": "auto",
+          "top": "auto",
+          "right": "auto",
+          "bottom": "auto"
+        },
+        "rect": [
+          0,
+          0,
+          150,
+          20
+        ],
+        "blue": []
+      }
+    },
+    {
+      "name": "height min uses definite containing block",
+      "css": "width:100px;height:min(120px,50%)",
+      "parent_css": "width:600px;height:200px",
+      "rect": [
+        0,
+        0,
+        100,
+        100
+      ],
+      "chrome": {
+        "index": 16,
+        "computed": {
+          "width": "100px",
+          "height": "100px",
+          "min-width": "0px",
+          "max-width": "none",
+          "min-height": "0px",
+          "max-height": "none",
+          "row-gap": "normal",
+          "column-gap": "normal",
+          "display": "block",
+          "box-sizing": "content-box",
+          "flex-basis": "auto",
+          "direction": "ltr",
+          "writing-mode": "horizontal-tb",
+          "font-size": "16px",
+          "margin-left": "0px",
+          "padding-left": "0px",
+          "padding-top": "0px",
+          "left": "auto",
+          "top": "auto",
+          "right": "auto",
+          "bottom": "auto"
+        },
+        "rect": [
+          0,
+          0,
+          100,
+          100
+        ],
+        "blue": []
+      }
+    },
+    {
+      "name": "height max uses definite containing block",
+      "css": "width:100px;height:max(30px,50%)",
+      "parent_css": "width:600px;height:200px",
+      "rect": [
+        0,
+        0,
+        100,
+        100
+      ],
+      "chrome": {
+        "index": 17,
+        "computed": {
+          "width": "100px",
+          "height": "100px",
+          "min-width": "0px",
+          "max-width": "none",
+          "min-height": "0px",
+          "max-height": "none",
+          "row-gap": "normal",
+          "column-gap": "normal",
+          "display": "block",
+          "box-sizing": "content-box",
+          "flex-basis": "auto",
+          "direction": "ltr",
+          "writing-mode": "horizontal-tb",
+          "font-size": "16px",
+          "margin-left": "0px",
+          "padding-left": "0px",
+          "padding-top": "0px",
+          "left": "auto",
+          "top": "auto",
+          "right": "auto",
+          "bottom": "auto"
+        },
+        "rect": [
+          0,
+          0,
+          100,
+          100
+        ],
+        "blue": []
+      }
+    },
+    {
+      "name": "height clamp upper branch",
+      "css": "width:100px;height:clamp(20px,70%,80px)",
+      "parent_css": "width:600px;height:200px",
+      "rect": [
+        0,
+        0,
+        100,
+        80
+      ],
+      "chrome": {
+        "index": 18,
+        "computed": {
+          "width": "100px",
+          "height": "80px",
+          "min-width": "0px",
+          "max-width": "none",
+          "min-height": "0px",
+          "max-height": "none",
+          "row-gap": "normal",
+          "column-gap": "normal",
+          "display": "block",
+          "box-sizing": "content-box",
+          "flex-basis": "auto",
+          "direction": "ltr",
+          "writing-mode": "horizontal-tb",
+          "font-size": "16px",
+          "margin-left": "0px",
+          "padding-left": "0px",
+          "padding-top": "0px",
+          "left": "auto",
+          "top": "auto",
+          "right": "auto",
+          "bottom": "auto"
+        },
+        "rect": [
+          0,
+          0,
+          100,
+          80
+        ],
+        "blue": []
+      }
+    },
+    {
+      "name": "minimum height uses block basis",
+      "css": "width:100px;height:40px;min-height:max(30px,50%)",
+      "parent_css": "width:600px;height:200px",
+      "rect": [
+        0,
+        0,
+        100,
+        100
+      ],
+      "chrome": {
+        "index": 19,
+        "computed": {
+          "width": "100px",
+          "height": "100px",
+          "min-width": "0px",
+          "max-width": "none",
+          "min-height": "max(30px, 50%)",
+          "max-height": "none",
+          "row-gap": "normal",
+          "column-gap": "normal",
+          "display": "block",
+          "box-sizing": "content-box",
+          "flex-basis": "auto",
+          "direction": "ltr",
+          "writing-mode": "horizontal-tb",
+          "font-size": "16px",
+          "margin-left": "0px",
+          "padding-left": "0px",
+          "padding-top": "0px",
+          "left": "auto",
+          "top": "auto",
+          "right": "auto",
+          "bottom": "auto"
+        },
+        "rect": [
+          0,
+          0,
+          100,
+          100
+        ],
+        "blue": []
+      }
+    },
+    {
+      "name": "maximum height uses block basis",
+      "css": "width:100px;height:160px;max-height:min(120px,50%)",
+      "parent_css": "width:600px;height:200px",
+      "rect": [
+        0,
+        0,
+        100,
+        100
+      ],
+      "chrome": {
+        "index": 20,
+        "computed": {
+          "width": "100px",
+          "height": "100px",
+          "min-width": "0px",
+          "max-width": "none",
+          "min-height": "0px",
+          "max-height": "min(120px, 50%)",
+          "row-gap": "normal",
+          "column-gap": "normal",
+          "display": "block",
+          "box-sizing": "content-box",
+          "flex-basis": "auto",
+          "direction": "ltr",
+          "writing-mode": "horizontal-tb",
+          "font-size": "16px",
+          "margin-left": "0px",
+          "padding-left": "0px",
+          "padding-top": "0px",
+          "left": "auto",
+          "top": "auto",
+          "right": "auto",
+          "bottom": "auto"
+        },
+        "rect": [
+          0,
+          0,
+          100,
+          100
+        ],
+        "blue": []
+      }
+    },
+    {
+      "name": "indefinite percentage height remains auto",
+      "css": "width:100px;height:max(30px,50%)",
+      "parent_css": "width:600px",
+      "rect": [
+        0,
+        0,
+        100,
+        40
+      ],
+      "markup": "<div {probe}><i style=\"display:block;width:10px;height:40px;background:blue\"></i></div>",
+      "blue": [
+        [
+          0,
+          0,
+          10,
+          40
+        ]
+      ],
+      "chrome": {
+        "index": 21,
+        "computed": {
+          "width": "100px",
+          "height": "40px",
+          "min-width": "0px",
+          "max-width": "none",
+          "min-height": "0px",
+          "max-height": "none",
+          "row-gap": "normal",
+          "column-gap": "normal",
+          "display": "block",
+          "box-sizing": "content-box",
+          "flex-basis": "auto",
+          "direction": "ltr",
+          "writing-mode": "horizontal-tb",
+          "font-size": "16px",
+          "margin-left": "0px",
+          "padding-left": "0px",
+          "padding-top": "0px",
+          "left": "auto",
+          "top": "auto",
+          "right": "auto",
+          "bottom": "auto"
+        },
+        "rect": [
+          0,
+          0,
+          100,
+          40
+        ],
+        "blue": [
+          [
+            0,
+            0,
+            10,
+            40
+          ]
+        ]
+      }
+    },
+    {
+      "name": "indefinite minimum retains absolute branch",
+      "css": "width:100px;height:auto;min-height:max(100px,50%)",
+      "parent_css": "width:600px",
+      "rect": [
+        0,
+        0,
+        100,
+        100
+      ],
+      "markup": "<div {probe}><i style=\"display:block;width:10px;height:40px;background:blue\"></i></div>",
+      "blue": [
+        [
+          0,
+          0,
+          10,
+          40
+        ]
+      ],
+      "spec_basis": "Sizing3 5.2.1 resolves cyclic minimum percentages against zero for intrinsic contributions; max(100px,0)=100px.",
+      "chrome": {
+        "index": 22,
+        "computed": {
+          "width": "100px",
+          "height": "100px",
+          "min-width": "0px",
+          "max-width": "none",
+          "min-height": "max(100px, 50%)",
+          "max-height": "none",
+          "row-gap": "normal",
+          "column-gap": "normal",
+          "display": "block",
+          "box-sizing": "content-box",
+          "flex-basis": "auto",
+          "direction": "ltr",
+          "writing-mode": "horizontal-tb",
+          "font-size": "16px",
+          "margin-left": "0px",
+          "padding-left": "0px",
+          "padding-top": "0px",
+          "left": "auto",
+          "top": "auto",
+          "right": "auto",
+          "bottom": "auto"
+        },
+        "rect": [
+          0,
+          0,
+          100,
+          100
+        ],
+        "blue": [
+          [
+            0,
+            0,
+            10,
+            40
+          ]
+        ]
+      }
+    },
+    {
+      "name": "nonlinear inline margin",
+      "css": "width:100px;height:20px;margin-left:max(150px,50%)",
+      "parent_css": "width:600px",
+      "rect": [
+        300,
+        0,
+        100,
+        20
+      ],
+      "chrome": {
+        "index": 23,
+        "computed": {
+          "width": "100px",
+          "height": "20px",
+          "min-width": "0px",
+          "max-width": "none",
+          "min-height": "0px",
+          "max-height": "none",
+          "row-gap": "normal",
+          "column-gap": "normal",
+          "display": "block",
+          "box-sizing": "content-box",
+          "flex-basis": "auto",
+          "direction": "ltr",
+          "writing-mode": "horizontal-tb",
+          "font-size": "16px",
+          "margin-left": "300px",
+          "padding-left": "0px",
+          "padding-top": "0px",
+          "left": "auto",
+          "top": "auto",
+          "right": "auto",
+          "bottom": "auto"
+        },
+        "rect": [
+          300,
+          0,
+          100,
+          20
+        ],
+        "blue": []
+      }
+    },
+    {
+      "name": "nonlinear inline padding",
+      "css": "width:100px;height:20px;padding-left:max(150px,50%)",
+      "parent_css": "width:600px",
+      "rect": [
+        0,
+        0,
+        400,
+        20
+      ],
+      "markup": "<div {probe}><i style=\"display:block;width:10px;height:10px;background:blue\"></i></div>",
+      "blue": [
+        [
+          300,
+          0,
+          10,
+          10
+        ]
+      ],
+      "chrome": {
+        "index": 24,
+        "computed": {
+          "width": "100px",
+          "height": "20px",
+          "min-width": "0px",
+          "max-width": "none",
+          "min-height": "0px",
+          "max-height": "none",
+          "row-gap": "normal",
+          "column-gap": "normal",
+          "display": "block",
+          "box-sizing": "content-box",
+          "flex-basis": "auto",
+          "direction": "ltr",
+          "writing-mode": "horizontal-tb",
+          "font-size": "16px",
+          "margin-left": "0px",
+          "padding-left": "300px",
+          "padding-top": "0px",
+          "left": "auto",
+          "top": "auto",
+          "right": "auto",
+          "bottom": "auto"
+        },
+        "rect": [
+          0,
+          0,
+          400,
+          20
+        ],
+        "blue": [
+          [
+            300,
+            0,
+            10,
+            10
+          ]
+        ]
+      }
+    },
+    {
+      "name": "block padding uses inline basis",
+      "css": "width:100px;height:20px;padding-top:min(120px,50%)",
+      "parent_css": "width:600px;height:200px",
+      "rect": [
+        0,
+        0,
+        100,
+        140
+      ],
+      "markup": "<div {probe}><i style=\"display:block;width:10px;height:10px;background:blue\"></i></div>",
+      "blue": [
+        [
+          0,
+          120,
+          10,
+          10
+        ]
+      ],
+      "chrome": {
+        "index": 25,
+        "computed": {
+          "width": "100px",
+          "height": "20px",
+          "min-width": "0px",
+          "max-width": "none",
+          "min-height": "0px",
+          "max-height": "none",
+          "row-gap": "normal",
+          "column-gap": "normal",
+          "display": "block",
+          "box-sizing": "content-box",
+          "flex-basis": "auto",
+          "direction": "ltr",
+          "writing-mode": "horizontal-tb",
+          "font-size": "16px",
+          "margin-left": "0px",
+          "padding-left": "0px",
+          "padding-top": "120px",
+          "left": "auto",
+          "top": "auto",
+          "right": "auto",
+          "bottom": "auto"
+        },
+        "rect": [
+          0,
+          0,
+          100,
+          140
+        ],
+        "blue": [
+          [
+            0,
+            120,
+            10,
+            10
+          ]
+        ]
+      }
+    },
+    {
+      "name": "relative insets use respective dimensions",
+      "css": "position:relative;width:100px;height:20px;left:min(120px,50%);top:max(30px,50%)",
+      "parent_css": "width:600px;height:200px",
+      "rect": [
+        120,
+        100,
+        100,
+        20
+      ],
+      "chrome": {
+        "index": 26,
+        "computed": {
+          "width": "100px",
+          "height": "20px",
+          "min-width": "0px",
+          "max-width": "none",
+          "min-height": "0px",
+          "max-height": "none",
+          "row-gap": "normal",
+          "column-gap": "normal",
+          "display": "block",
+          "box-sizing": "content-box",
+          "flex-basis": "auto",
+          "direction": "ltr",
+          "writing-mode": "horizontal-tb",
+          "font-size": "16px",
+          "margin-left": "0px",
+          "padding-left": "0px",
+          "padding-top": "0px",
+          "left": "120px",
+          "top": "100px",
+          "right": "-120px",
+          "bottom": "-100px"
+        },
+        "rect": [
+          120,
+          100,
+          100,
+          20
+        ],
+        "blue": []
+      }
+    },
+    {
+      "name": "absolute insets use containing padding box",
+      "css": "position:absolute;width:100px;height:20px;left:min(120px,50%);top:max(30px,50%)",
+      "parent_css": "position:relative;width:600px;height:200px",
+      "rect": [
+        120,
+        100,
+        100,
+        20
+      ],
+      "chrome": {
+        "index": 27,
+        "computed": {
+          "width": "100px",
+          "height": "20px",
+          "min-width": "0px",
+          "max-width": "none",
+          "min-height": "0px",
+          "max-height": "none",
+          "row-gap": "normal",
+          "column-gap": "normal",
+          "display": "block",
+          "box-sizing": "content-box",
+          "flex-basis": "auto",
+          "direction": "ltr",
+          "writing-mode": "horizontal-tb",
+          "font-size": "16px",
+          "margin-left": "0px",
+          "padding-left": "0px",
+          "padding-top": "0px",
+          "left": "120px",
+          "top": "100px",
+          "right": "380px",
+          "bottom": "80px"
+        },
+        "rect": [
+          120,
+          100,
+          100,
+          20
+        ],
+        "blue": []
+      }
+    },
+    {
+      "name": "absolute end insets use correct bases",
+      "css": "position:absolute;width:100px;height:20px;right:max(30px,50%);bottom:min(80px,50%)",
+      "parent_css": "position:relative;width:600px;height:200px",
+      "rect": [
+        200,
+        100,
+        100,
+        20
+      ],
+      "chrome": {
+        "index": 28,
+        "computed": {
+          "width": "100px",
+          "height": "20px",
+          "min-width": "0px",
+          "max-width": "none",
+          "min-height": "0px",
+          "max-height": "none",
+          "row-gap": "normal",
+          "column-gap": "normal",
+          "display": "block",
+          "box-sizing": "content-box",
+          "flex-basis": "auto",
+          "direction": "ltr",
+          "writing-mode": "horizontal-tb",
+          "font-size": "16px",
+          "margin-left": "0px",
+          "padding-left": "0px",
+          "padding-top": "0px",
+          "left": "200px",
+          "top": "100px",
+          "right": "300px",
+          "bottom": "80px"
+        },
+        "rect": [
+          200,
+          100,
+          100,
+          20
+        ],
+        "blue": []
+      }
+    },
+    {
+      "name": "row gap own content inline basis",
+      "css": "display:flex;width:200px;height:100px;column-gap:10%",
+      "parent_css": "width:1000px",
+      "rect": [
+        0,
+        0,
+        200,
+        100
+      ],
+      "markup": "<div {probe}><i style=\"display:block;flex:0 0 auto;width:40px;height:20px;background:blue\"></i><i style=\"display:block;flex:0 0 auto;width:40px;height:20px;background:blue\"></i><i style=\"display:block;flex:0 0 auto;width:40px;height:20px;background:blue\"></i></div>",
+      "blue": [
+        [
+          0,
+          0,
+          40,
+          20
+        ],
+        [
+          60,
+          0,
+          40,
+          20
+        ],
+        [
+          120,
+          0,
+          40,
+          20
+        ]
+      ],
+      "chrome": {
+        "index": 29,
+        "computed": {
+          "width": "200px",
+          "height": "100px",
+          "min-width": "0px",
+          "max-width": "none",
+          "min-height": "0px",
+          "max-height": "none",
+          "row-gap": "normal",
+          "column-gap": "10%",
+          "display": "flex",
+          "box-sizing": "content-box",
+          "flex-basis": "auto",
+          "direction": "ltr",
+          "writing-mode": "horizontal-tb",
+          "font-size": "16px",
+          "margin-left": "0px",
+          "padding-left": "0px",
+          "padding-top": "0px",
+          "left": "auto",
+          "top": "auto",
+          "right": "auto",
+          "bottom": "auto"
+        },
+        "rect": [
+          0,
+          0,
+          200,
+          100
+        ],
+        "blue": [
+          [
+            0,
+            0,
+            40,
+            20
+          ],
+          [
+            60,
+            0,
+            40,
+            20
+          ],
+          [
+            120,
+            0,
+            40,
+            20
+          ]
+        ]
+      }
+    },
+    {
+      "name": "row wrap respective percentage bases",
+      "css": "display:flex;flex-wrap:wrap;align-content:flex-start;width:200px;height:100px;gap:20% 10%",
+      "parent_css": "width:1000px",
+      "rect": [
+        0,
+        0,
+        200,
+        100
+      ],
+      "markup": "<div {probe}><i style=\"display:block;flex:0 0 auto;width:90px;height:20px;background:blue\"></i><i style=\"display:block;flex:0 0 auto;width:90px;height:20px;background:blue\"></i><i style=\"display:block;flex:0 0 auto;width:90px;height:20px;background:blue\"></i><i style=\"display:block;flex:0 0 auto;width:90px;height:20px;background:blue\"></i></div>",
+      "blue": [
+        [
+          0,
+          0,
+          90,
+          20
+        ],
+        [
+          110,
+          0,
+          90,
+          20
+        ],
+        [
+          0,
+          40,
+          90,
+          20
+        ],
+        [
+          110,
+          40,
+          90,
+          20
+        ]
+      ],
+      "chrome": {
+        "index": 30,
+        "computed": {
+          "width": "200px",
+          "height": "100px",
+          "min-width": "0px",
+          "max-width": "none",
+          "min-height": "0px",
+          "max-height": "none",
+          "row-gap": "20%",
+          "column-gap": "10%",
+          "display": "flex",
+          "box-sizing": "content-box",
+          "flex-basis": "auto",
+          "direction": "ltr",
+          "writing-mode": "horizontal-tb",
+          "font-size": "16px",
+          "margin-left": "0px",
+          "padding-left": "0px",
+          "padding-top": "0px",
+          "left": "auto",
+          "top": "auto",
+          "right": "auto",
+          "bottom": "auto"
+        },
+        "rect": [
+          0,
+          0,
+          200,
+          100
+        ],
+        "blue": [
+          [
+            0,
+            0,
+            90,
+            20
+          ],
+          [
+            110,
+            0,
+            90,
+            20
+          ],
+          [
+            0,
+            40,
+            90,
+            20
+          ],
+          [
+            110,
+            40,
+            90,
+            20
+          ]
+        ]
+      }
+    },
+    {
+      "name": "row reverse preserves gap bases",
+      "css": "display:flex;flex-direction:row-reverse;flex-wrap:wrap;align-content:flex-start;width:200px;height:100px;gap:20% 10%",
+      "parent_css": "width:1000px",
+      "rect": [
+        0,
+        0,
+        200,
+        100
+      ],
+      "markup": "<div {probe}><i style=\"display:block;flex:0 0 auto;width:90px;height:20px;background:blue\"></i><i style=\"display:block;flex:0 0 auto;width:90px;height:20px;background:blue\"></i><i style=\"display:block;flex:0 0 auto;width:90px;height:20px;background:blue\"></i><i style=\"display:block;flex:0 0 auto;width:90px;height:20px;background:blue\"></i></div>",
+      "blue": [
+        [
+          110,
+          0,
+          90,
+          20
+        ],
+        [
+          0,
+          0,
+          90,
+          20
+        ],
+        [
+          110,
+          40,
+          90,
+          20
+        ],
+        [
+          0,
+          40,
+          90,
+          20
+        ]
+      ],
+      "chrome": {
+        "index": 31,
+        "computed": {
+          "width": "200px",
+          "height": "100px",
+          "min-width": "0px",
+          "max-width": "none",
+          "min-height": "0px",
+          "max-height": "none",
+          "row-gap": "20%",
+          "column-gap": "10%",
+          "display": "flex",
+          "box-sizing": "content-box",
+          "flex-basis": "auto",
+          "direction": "ltr",
+          "writing-mode": "horizontal-tb",
+          "font-size": "16px",
+          "margin-left": "0px",
+          "padding-left": "0px",
+          "padding-top": "0px",
+          "left": "auto",
+          "top": "auto",
+          "right": "auto",
+          "bottom": "auto"
+        },
+        "rect": [
+          0,
+          0,
+          200,
+          100
+        ],
+        "blue": [
+          [
+            110,
+            0,
+            90,
+            20
+          ],
+          [
+            0,
+            0,
+            90,
+            20
+          ],
+          [
+            110,
+            40,
+            90,
+            20
+          ],
+          [
+            0,
+            40,
+            90,
+            20
+          ]
+        ]
+      }
+    },
+    {
+      "name": "column wrap respective percentage bases",
+      "css": "display:flex;flex-direction:column;flex-wrap:wrap;align-content:flex-start;width:200px;height:100px;gap:20% 10%",
+      "parent_css": "width:1000px",
+      "rect": [
+        0,
+        0,
+        200,
+        100
+      ],
+      "markup": "<div {probe}><i style=\"display:block;flex:0 0 auto;width:40px;height:20px;background:blue\"></i><i style=\"display:block;flex:0 0 auto;width:40px;height:20px;background:blue\"></i><i style=\"display:block;flex:0 0 auto;width:40px;height:20px;background:blue\"></i><i style=\"display:block;flex:0 0 auto;width:40px;height:20px;background:blue\"></i></div>",
+      "blue": [
+        [
+          0,
+          0,
+          40,
+          20
+        ],
+        [
+          0,
+          40,
+          40,
+          20
+        ],
+        [
+          0,
+          80,
+          40,
+          20
+        ],
+        [
+          60,
+          0,
+          40,
+          20
+        ]
+      ],
+      "chrome": {
+        "index": 32,
+        "computed": {
+          "width": "200px",
+          "height": "100px",
+          "min-width": "0px",
+          "max-width": "none",
+          "min-height": "0px",
+          "max-height": "none",
+          "row-gap": "20%",
+          "column-gap": "10%",
+          "display": "flex",
+          "box-sizing": "content-box",
+          "flex-basis": "auto",
+          "direction": "ltr",
+          "writing-mode": "horizontal-tb",
+          "font-size": "16px",
+          "margin-left": "0px",
+          "padding-left": "0px",
+          "padding-top": "0px",
+          "left": "auto",
+          "top": "auto",
+          "right": "auto",
+          "bottom": "auto"
+        },
+        "rect": [
+          0,
+          0,
+          200,
+          100
+        ],
+        "blue": [
+          [
+            0,
+            0,
+            40,
+            20
+          ],
+          [
+            0,
+            40,
+            40,
+            20
+          ],
+          [
+            0,
+            80,
+            40,
+            20
+          ],
+          [
+            60,
+            0,
+            40,
+            20
+          ]
+        ]
+      }
+    },
+    {
+      "name": "column reverse preserves percentage bases",
+      "css": "display:flex;flex-direction:column-reverse;flex-wrap:wrap;align-content:flex-start;width:200px;height:100px;gap:20% 10%",
+      "parent_css": "width:1000px",
+      "rect": [
+        0,
+        0,
+        200,
+        100
+      ],
+      "markup": "<div {probe}><i style=\"display:block;flex:0 0 auto;width:40px;height:20px;background:blue\"></i><i style=\"display:block;flex:0 0 auto;width:40px;height:20px;background:blue\"></i><i style=\"display:block;flex:0 0 auto;width:40px;height:20px;background:blue\"></i><i style=\"display:block;flex:0 0 auto;width:40px;height:20px;background:blue\"></i></div>",
+      "blue": [
+        [
+          0,
+          80,
+          40,
+          20
+        ],
+        [
+          0,
+          40,
+          40,
+          20
+        ],
+        [
+          0,
+          0,
+          40,
+          20
+        ],
+        [
+          60,
+          80,
+          40,
+          20
+        ]
+      ],
+      "chrome": {
+        "index": 33,
+        "computed": {
+          "width": "200px",
+          "height": "100px",
+          "min-width": "0px",
+          "max-width": "none",
+          "min-height": "0px",
+          "max-height": "none",
+          "row-gap": "20%",
+          "column-gap": "10%",
+          "display": "flex",
+          "box-sizing": "content-box",
+          "flex-basis": "auto",
+          "direction": "ltr",
+          "writing-mode": "horizontal-tb",
+          "font-size": "16px",
+          "margin-left": "0px",
+          "padding-left": "0px",
+          "padding-top": "0px",
+          "left": "auto",
+          "top": "auto",
+          "right": "auto",
+          "bottom": "auto"
+        },
+        "rect": [
+          0,
+          0,
+          200,
+          100
+        ],
+        "blue": [
+          [
+            0,
+            80,
+            40,
+            20
+          ],
+          [
+            0,
+            40,
+            40,
+            20
+          ],
+          [
+            0,
+            0,
+            40,
+            20
+          ],
+          [
+            60,
+            80,
+            40,
+            20
+          ]
+        ]
+      }
+    },
+    {
+      "name": "cyclic block flex gap resolves zero",
+      "css": "display:flex;flex-direction:column;width:200px;height:auto;row-gap:50%",
+      "parent_css": "width:1000px",
+      "rect": [
+        0,
+        0,
+        200,
+        80
+      ],
+      "markup": "<div {probe}><i style=\"display:block;flex:0 0 auto;width:40px;height:20px;background:blue\"></i><i style=\"display:block;flex:0 0 auto;width:40px;height:20px;background:blue\"></i><i style=\"display:block;flex:0 0 auto;width:40px;height:20px;background:blue\"></i><i style=\"display:block;flex:0 0 auto;width:40px;height:20px;background:blue\"></i></div>",
+      "blue": [
+        [
+          0,
+          0,
+          40,
+          20
+        ],
+        [
+          0,
+          20,
+          40,
+          20
+        ],
+        [
+          0,
+          40,
+          40,
+          20
+        ],
+        [
+          0,
+          60,
+          40,
+          20
+        ]
+      ],
+      "chrome": {
+        "index": 34,
+        "computed": {
+          "width": "200px",
+          "height": "80px",
+          "min-width": "0px",
+          "max-width": "none",
+          "min-height": "0px",
+          "max-height": "none",
+          "row-gap": "50%",
+          "column-gap": "normal",
+          "display": "flex",
+          "box-sizing": "content-box",
+          "flex-basis": "auto",
+          "direction": "ltr",
+          "writing-mode": "horizontal-tb",
+          "font-size": "16px",
+          "margin-left": "0px",
+          "padding-left": "0px",
+          "padding-top": "0px",
+          "left": "auto",
+          "top": "auto",
+          "right": "auto",
+          "bottom": "auto"
+        },
+        "rect": [
+          0,
+          0,
+          200,
+          80
+        ],
+        "blue": [
+          [
+            0,
+            0,
+            40,
+            20
+          ],
+          [
+            0,
+            20,
+            40,
+            20
+          ],
+          [
+            0,
+            40,
+            40,
+            20
+          ],
+          [
+            0,
+            60,
+            40,
+            20
+          ]
+        ]
+      }
+    },
+    {
+      "name": "cyclic calc gap retains absolute branch",
+      "css": "display:flex;flex-direction:column;width:200px;height:auto;row-gap:calc(50% + 7px)",
+      "parent_css": "width:1000px",
+      "rect": [
+        0,
+        0,
+        200,
+        101
+      ],
+      "markup": "<div {probe}><i style=\"display:block;flex:0 0 auto;width:40px;height:20px;background:blue\"></i><i style=\"display:block;flex:0 0 auto;width:40px;height:20px;background:blue\"></i><i style=\"display:block;flex:0 0 auto;width:40px;height:20px;background:blue\"></i><i style=\"display:block;flex:0 0 auto;width:40px;height:20px;background:blue\"></i></div>",
+      "blue": [
+        [
+          0,
+          0,
+          40,
+          20
+        ],
+        [
+          0,
+          27,
+          40,
+          20
+        ],
+        [
+          0,
+          54,
+          40,
+          20
+        ],
+        [
+          0,
+          81,
+          40,
+          20
+        ]
+      ],
+      "chrome": {
+        "index": 35,
+        "computed": {
+          "width": "200px",
+          "height": "101px",
+          "min-width": "0px",
+          "max-width": "none",
+          "min-height": "0px",
+          "max-height": "none",
+          "row-gap": "calc(50% + 7px)",
+          "column-gap": "normal",
+          "display": "flex",
+          "box-sizing": "content-box",
+          "flex-basis": "auto",
+          "direction": "ltr",
+          "writing-mode": "horizontal-tb",
+          "font-size": "16px",
+          "margin-left": "0px",
+          "padding-left": "0px",
+          "padding-top": "0px",
+          "left": "auto",
+          "top": "auto",
+          "right": "auto",
+          "bottom": "auto"
+        },
+        "rect": [
+          0,
+          0,
+          200,
+          101
+        ],
+        "blue": [
+          [
+            0,
+            0,
+            40,
+            20
+          ],
+          [
+            0,
+            27,
+            40,
+            20
+          ],
+          [
+            0,
+            54,
+            40,
+            20
+          ],
+          [
+            0,
+            81,
+            40,
+            20
+          ]
+        ]
+      }
+    },
+    {
+      "name": "cyclic nonlinear gap evaluates zero basis",
+      "css": "display:flex;flex-direction:column;width:200px;height:auto;row-gap:max(7px,50%)",
+      "parent_css": "width:1000px",
+      "rect": [
+        0,
+        0,
+        200,
+        101
+      ],
+      "markup": "<div {probe}><i style=\"display:block;flex:0 0 auto;width:40px;height:20px;background:blue\"></i><i style=\"display:block;flex:0 0 auto;width:40px;height:20px;background:blue\"></i><i style=\"display:block;flex:0 0 auto;width:40px;height:20px;background:blue\"></i><i style=\"display:block;flex:0 0 auto;width:40px;height:20px;background:blue\"></i></div>",
+      "blue": [
+        [
+          0,
+          0,
+          40,
+          20
+        ],
+        [
+          0,
+          27,
+          40,
+          20
+        ],
+        [
+          0,
+          54,
+          40,
+          20
+        ],
+        [
+          0,
+          81,
+          40,
+          20
+        ]
+      ],
+      "chrome": {
+        "index": 36,
+        "computed": {
+          "width": "200px",
+          "height": "101px",
+          "min-width": "0px",
+          "max-width": "none",
+          "min-height": "0px",
+          "max-height": "none",
+          "row-gap": "max(7px, 50%)",
+          "column-gap": "normal",
+          "display": "flex",
+          "box-sizing": "content-box",
+          "flex-basis": "auto",
+          "direction": "ltr",
+          "writing-mode": "horizontal-tb",
+          "font-size": "16px",
+          "margin-left": "0px",
+          "padding-left": "0px",
+          "padding-top": "0px",
+          "left": "auto",
+          "top": "auto",
+          "right": "auto",
+          "bottom": "auto"
+        },
+        "rect": [
+          0,
+          0,
+          200,
+          101
+        ],
+        "blue": [
+          [
+            0,
+            0,
+            40,
+            20
+          ],
+          [
+            0,
+            27,
+            40,
+            20
+          ],
+          [
+            0,
+            54,
+            40,
+            20
+          ],
+          [
+            0,
+            81,
+            40,
+            20
+          ]
+        ]
+      }
+    },
+    {
+      "name": "border box gap uses content dimensions",
+      "css": "display:flex;flex-wrap:wrap;align-content:flex-start;width:224px;height:124px;box-sizing:border-box;padding:10px;border:2px solid black;gap:20% 10%",
+      "parent_css": "width:1000px",
+      "rect": [
+        0,
+        0,
+        224,
+        124
+      ],
+      "markup": "<div {probe}><i style=\"display:block;flex:0 0 auto;width:90px;height:20px;background:blue\"></i><i style=\"display:block;flex:0 0 auto;width:90px;height:20px;background:blue\"></i><i style=\"display:block;flex:0 0 auto;width:90px;height:20px;background:blue\"></i><i style=\"display:block;flex:0 0 auto;width:90px;height:20px;background:blue\"></i></div>",
+      "blue": [
+        [
+          12,
+          12,
+          90,
+          20
+        ],
+        [
+          122,
+          12,
+          90,
+          20
+        ],
+        [
+          12,
+          52,
+          90,
+          20
+        ],
+        [
+          122,
+          52,
+          90,
+          20
+        ]
+      ],
+      "chrome": {
+        "index": 37,
+        "computed": {
+          "width": "224px",
+          "height": "124px",
+          "min-width": "0px",
+          "max-width": "none",
+          "min-height": "0px",
+          "max-height": "none",
+          "row-gap": "20%",
+          "column-gap": "10%",
+          "display": "flex",
+          "box-sizing": "border-box",
+          "flex-basis": "auto",
+          "direction": "ltr",
+          "writing-mode": "horizontal-tb",
+          "font-size": "16px",
+          "margin-left": "0px",
+          "padding-left": "10px",
+          "padding-top": "10px",
+          "left": "auto",
+          "top": "auto",
+          "right": "auto",
+          "bottom": "auto"
+        },
+        "rect": [
+          0,
+          0,
+          224,
+          124
+        ],
+        "blue": [
+          [
+            12,
+            12,
+            90,
+            20
+          ],
+          [
+            122,
+            12,
+            90,
+            20
+          ],
+          [
+            12,
+            52,
+            90,
+            20
+          ],
+          [
+            122,
+            52,
+            90,
+            20
+          ]
+        ]
+      }
+    },
+    {
+      "name": "inline flex cyclic inline gap zero",
+      "css": "display:inline-flex;width:auto;column-gap:10%",
+      "parent_css": "width:1000px",
+      "rect": [
+        0,
+        0,
+        120,
+        20
+      ],
+      "markup": "<div {probe}><i style=\"display:block;flex:0 0 auto;width:40px;height:20px;background:blue\"></i><i style=\"display:block;flex:0 0 auto;width:40px;height:20px;background:blue\"></i><i style=\"display:block;flex:0 0 auto;width:40px;height:20px;background:blue\"></i></div>",
+      "blue": [
+        [
+          0,
+          0,
+          40,
+          20
+        ],
+        [
+          40,
+          0,
+          40,
+          20
+        ],
+        [
+          80,
+          0,
+          40,
+          20
+        ]
+      ],
+      "chrome_blue": [
+        [
+          0,
+          0,
+          40,
+          20
+        ],
+        [
+          52,
+          0,
+          40,
+          20
+        ],
+        [
+          104,
+          0,
+          40,
+          20
+        ]
+      ],
+      "chrome_difference": "Chrome156 uses a 12px gap after computing the 120px intrinsic inline-flex width. Gaps1 2.3 requires cyclic flex percentages to resolve against zero in all cases; normative child offsets remain 0,40,80.",
+      "chrome": {
+        "index": 38,
+        "computed": {
+          "width": "120px",
+          "height": "20px",
+          "min-width": "0px",
+          "max-width": "none",
+          "min-height": "0px",
+          "max-height": "none",
+          "row-gap": "normal",
+          "column-gap": "10%",
+          "display": "inline-flex",
+          "box-sizing": "content-box",
+          "flex-basis": "auto",
+          "direction": "ltr",
+          "writing-mode": "horizontal-tb",
+          "font-size": "16px",
+          "margin-left": "0px",
+          "padding-left": "0px",
+          "padding-top": "0px",
+          "left": "auto",
+          "top": "auto",
+          "right": "auto",
+          "bottom": "auto"
+        },
+        "rect": [
+          0,
+          0,
+          120,
+          20
+        ],
+        "blue": [
+          [
+            0,
+            0,
+            40,
+            20
+          ],
+          [
+            52,
+            0,
+            40,
+            20
+          ],
+          [
+            104,
+            0,
+            40,
+            20
+          ]
+        ]
+      }
+    },
+    {
+      "name": "inline flex explicit gap resolves",
+      "css": "display:inline-flex;width:200px;column-gap:10%",
+      "parent_css": "width:1000px",
+      "rect": [
+        0,
+        0,
+        200,
+        20
+      ],
+      "markup": "<div {probe}><i style=\"display:block;flex:0 0 auto;width:40px;height:20px;background:blue\"></i><i style=\"display:block;flex:0 0 auto;width:40px;height:20px;background:blue\"></i><i style=\"display:block;flex:0 0 auto;width:40px;height:20px;background:blue\"></i></div>",
+      "blue": [
+        [
+          0,
+          0,
+          40,
+          20
+        ],
+        [
+          60,
+          0,
+          40,
+          20
+        ],
+        [
+          120,
+          0,
+          40,
+          20
+        ]
+      ],
+      "chrome": {
+        "index": 39,
+        "computed": {
+          "width": "200px",
+          "height": "20px",
+          "min-width": "0px",
+          "max-width": "none",
+          "min-height": "0px",
+          "max-height": "none",
+          "row-gap": "normal",
+          "column-gap": "10%",
+          "display": "inline-flex",
+          "box-sizing": "content-box",
+          "flex-basis": "auto",
+          "direction": "ltr",
+          "writing-mode": "horizontal-tb",
+          "font-size": "16px",
+          "margin-left": "0px",
+          "padding-left": "0px",
+          "padding-top": "0px",
+          "left": "auto",
+          "top": "auto",
+          "right": "auto",
+          "bottom": "auto"
+        },
+        "rect": [
+          0,
+          0,
+          200,
+          20
+        ],
+        "blue": [
+          [
+            0,
+            0,
+            40,
+            20
+          ],
+          [
+            60,
+            0,
+            40,
+            20
+          ],
+          [
+            120,
+            0,
+            40,
+            20
+          ]
+        ]
+      }
+    },
+    {
+      "name": "gap reevaluates after flex allocation",
+      "css": "display:flex;flex:1 1 auto;min-width:0;width:300px;column-gap:10% ",
+      "parent_css": "display:flex;width:200px",
+      "rect": [
+        0,
+        0,
+        100,
+        20
+      ],
+      "markup": "<div {probe}><i style=\"display:block;flex:0 0 auto;width:20px;height:20px;background:blue\"></i><i style=\"display:block;flex:0 0 auto;width:20px;height:20px;background:blue\"></i><i style=\"display:block;flex:0 0 auto;width:20px;height:20px;background:blue\"></i></div><b style=\"display:block;flex:0 0 auto;width:100px;height:20px\"></b>",
+      "blue": [
+        [
+          0,
+          0,
+          20,
+          20
+        ],
+        [
+          30,
+          0,
+          20,
+          20
+        ],
+        [
+          60,
+          0,
+          20,
+          20
+        ]
+      ],
+      "chrome": {
+        "index": 40,
+        "computed": {
+          "width": "100px",
+          "height": "20px",
+          "min-width": "0px",
+          "max-width": "none",
+          "min-height": "auto",
+          "max-height": "none",
+          "row-gap": "normal",
+          "column-gap": "10%",
+          "display": "flex",
+          "box-sizing": "content-box",
+          "flex-basis": "auto",
+          "direction": "ltr",
+          "writing-mode": "horizontal-tb",
+          "font-size": "16px",
+          "margin-left": "0px",
+          "padding-left": "0px",
+          "padding-top": "0px",
+          "left": "auto",
+          "top": "auto",
+          "right": "auto",
+          "bottom": "auto"
+        },
+        "rect": [
+          0,
+          0,
+          100,
+          20
+        ],
+        "blue": [
+          [
+            0,
+            0,
+            20,
+            20
+          ],
+          [
+            30,
+            0,
+            20,
+            20
+          ],
+          [
+            60,
+            0,
+            20,
+            20
+          ]
+        ]
+      }
+    },
+    {
+      "name": "allocated width remains owned by flex",
+      "css": "flex:1 1 auto;min-width:0;width:min(1000px,300%)",
+      "parent_css": "display:flex;width:200px",
+      "rect": [
+        0,
+        0,
+        100,
+        20
+      ],
+      "markup": "<div {probe}><i style=\"display:block;width:min(150px,50%);height:20px;background:blue\"></i></div><b style=\"display:block;flex:0 0 auto;width:100px;height:20px\"></b>",
+      "blue": [
+        [
+          0,
+          0,
+          50,
+          20
+        ]
+      ],
+      "chrome": {
+        "index": 41,
+        "computed": {
+          "width": "100px",
+          "height": "20px",
+          "min-width": "0px",
+          "max-width": "none",
+          "min-height": "auto",
+          "max-height": "none",
+          "row-gap": "normal",
+          "column-gap": "normal",
+          "display": "block",
+          "box-sizing": "content-box",
+          "flex-basis": "auto",
+          "direction": "ltr",
+          "writing-mode": "horizontal-tb",
+          "font-size": "16px",
+          "margin-left": "0px",
+          "padding-left": "0px",
+          "padding-top": "0px",
+          "left": "auto",
+          "top": "auto",
+          "right": "auto",
+          "bottom": "auto"
+        },
+        "rect": [
+          0,
+          0,
+          100,
+          20
+        ],
+        "blue": [
+          [
+            0,
+            0,
+            50,
+            20
+          ]
+        ]
+      }
+    },
+    {
+      "name": "nonlinear flex basis inline basis",
+      "css": "flex:0 0 auto;flex-basis:min(120px,50%);min-width:0;height:20px",
+      "parent_css": "display:flex;width:300px;height:20px",
+      "rect": [
+        0,
+        0,
+        120,
+        20
+      ],
+      "chrome": {
+        "index": 42,
+        "computed": {
+          "width": "120px",
+          "height": "20px",
+          "min-width": "0px",
+          "max-width": "none",
+          "min-height": "auto",
+          "max-height": "none",
+          "row-gap": "normal",
+          "column-gap": "normal",
+          "display": "block",
+          "box-sizing": "content-box",
+          "flex-basis": "min(120px, 50%)",
+          "direction": "ltr",
+          "writing-mode": "horizontal-tb",
+          "font-size": "16px",
+          "margin-left": "0px",
+          "padding-left": "0px",
+          "padding-top": "0px",
+          "left": "auto",
+          "top": "auto",
+          "right": "auto",
+          "bottom": "auto"
+        },
+        "rect": [
+          0,
+          0,
+          120,
+          20
+        ],
+        "blue": []
+      }
+    },
+    {
+      "name": "nonlinear column flex basis block basis",
+      "css": "flex:0 0 auto;flex-basis:max(20px,25%);min-height:0;width:100px",
+      "parent_css": "display:flex;flex-direction:column;width:600px;height:300px",
+      "rect": [
+        0,
+        0,
+        100,
+        75
+      ],
+      "chrome": {
+        "index": 43,
+        "computed": {
+          "width": "100px",
+          "height": "75px",
+          "min-width": "auto",
+          "max-width": "none",
+          "min-height": "0px",
+          "max-height": "none",
+          "row-gap": "normal",
+          "column-gap": "normal",
+          "display": "block",
+          "box-sizing": "content-box",
+          "flex-basis": "max(20px, 25%)",
+          "direction": "ltr",
+          "writing-mode": "horizontal-tb",
+          "font-size": "16px",
+          "margin-left": "0px",
+          "padding-left": "0px",
+          "padding-top": "0px",
+          "left": "auto",
+          "top": "auto",
+          "right": "auto",
+          "bottom": "auto"
+        },
+        "rect": [
+          0,
+          0,
+          100,
+          75
+        ],
+        "blue": []
+      }
+    },
+    {
+      "name": "indefinite flex basis uses content",
+      "css": "flex:0 0 auto;flex-basis:max(20px,25%);min-height:0;width:100px",
+      "parent_css": "display:flex;flex-direction:column;width:600px",
+      "rect": [
+        0,
+        0,
+        100,
+        40
+      ],
+      "markup": "<div {probe}><i style=\"display:block;width:10px;height:40px;background:blue\"></i></div>",
+      "blue": [
+        [
+          0,
+          0,
+          10,
+          40
+        ]
+      ],
+      "chrome": {
+        "index": 44,
+        "computed": {
+          "width": "100px",
+          "height": "40px",
+          "min-width": "auto",
+          "max-width": "none",
+          "min-height": "0px",
+          "max-height": "none",
+          "row-gap": "normal",
+          "column-gap": "normal",
+          "display": "block",
+          "box-sizing": "content-box",
+          "flex-basis": "max(20px, 25%)",
+          "direction": "ltr",
+          "writing-mode": "horizontal-tb",
+          "font-size": "16px",
+          "margin-left": "0px",
+          "padding-left": "0px",
+          "padding-top": "0px",
+          "left": "auto",
+          "top": "auto",
+          "right": "auto",
+          "bottom": "auto"
+        },
+        "rect": [
+          0,
+          0,
+          100,
+          40
+        ],
+        "blue": [
+          [
+            0,
+            0,
+            10,
+            40
+          ]
+        ]
+      }
+    },
+    {
+      "name": "inherited branch keeps declaring em",
+      "css": "width:inherit;font-size:40px;height:20px",
+      "parent_css": "width:100px;font-size:20px",
+      "rect": [
+        0,
+        0,
+        40,
+        20
+      ],
+      "markup": "<section style=\"width:max(2em,50%)\"><div {probe}></div></section>",
+      "chrome": {
+        "index": 45,
+        "computed": {
+          "width": "40px",
+          "height": "20px",
+          "min-width": "0px",
+          "max-width": "none",
+          "min-height": "0px",
+          "max-height": "none",
+          "row-gap": "normal",
+          "column-gap": "normal",
+          "display": "block",
+          "box-sizing": "content-box",
+          "flex-basis": "auto",
+          "direction": "ltr",
+          "writing-mode": "horizontal-tb",
+          "font-size": "40px",
+          "margin-left": "0px",
+          "padding-left": "0px",
+          "padding-top": "0px",
+          "left": "auto",
+          "top": "auto",
+          "right": "auto",
+          "bottom": "auto"
+        },
+        "rect": [
+          0,
+          0,
+          40,
+          20
+        ],
+        "blue": []
+      }
+    },
+    {
+      "name": "border box nonlinear width",
+      "css": "width:min(400px,50%);height:100px;box-sizing:border-box;padding:10px;border:2px solid black",
+      "parent_css": "width:1000px",
+      "rect": [
+        0,
+        0,
+        400,
+        100
+      ],
+      "chrome": {
+        "index": 46,
+        "computed": {
+          "width": "400px",
+          "height": "100px",
+          "min-width": "0px",
+          "max-width": "none",
+          "min-height": "0px",
+          "max-height": "none",
+          "row-gap": "normal",
+          "column-gap": "normal",
+          "display": "block",
+          "box-sizing": "border-box",
+          "flex-basis": "auto",
+          "direction": "ltr",
+          "writing-mode": "horizontal-tb",
+          "font-size": "16px",
+          "margin-left": "0px",
+          "padding-left": "10px",
+          "padding-top": "10px",
+          "left": "auto",
+          "top": "auto",
+          "right": "auto",
+          "bottom": "auto"
+        },
+        "rect": [
+          0,
+          0,
+          400,
+          100
+        ],
+        "blue": []
+      }
+    },
+    {
+      "name": "border box nonlinear minimum",
+      "css": "width:100px;min-width:max(80px,50%);height:100px;box-sizing:border-box;padding:10px;border:2px solid black",
+      "parent_css": "width:400px",
+      "rect": [
+        0,
+        0,
+        200,
+        100
+      ],
+      "chrome": {
+        "index": 47,
+        "computed": {
+          "width": "200px",
+          "height": "100px",
+          "min-width": "max(80px, 50%)",
+          "max-width": "none",
+          "min-height": "0px",
+          "max-height": "none",
+          "row-gap": "normal",
+          "column-gap": "normal",
+          "display": "block",
+          "box-sizing": "border-box",
+          "flex-basis": "auto",
+          "direction": "ltr",
+          "writing-mode": "horizontal-tb",
+          "font-size": "16px",
+          "margin-left": "0px",
+          "padding-left": "10px",
+          "padding-top": "10px",
+          "left": "auto",
+          "top": "auto",
+          "right": "auto",
+          "bottom": "auto"
+        },
+        "rect": [
+          0,
+          0,
+          200,
+          100
+        ],
+        "blue": []
+      }
+    },
+    {
+      "name": "border box nonlinear maximum",
+      "css": "width:800px;max-width:min(400px,50%);height:100px;box-sizing:border-box;padding:10px;border:2px solid black",
+      "parent_css": "width:1000px",
+      "rect": [
+        0,
+        0,
+        400,
+        100
+      ],
+      "chrome": {
+        "index": 48,
+        "computed": {
+          "width": "400px",
+          "height": "100px",
+          "min-width": "0px",
+          "max-width": "min(400px, 50%)",
+          "min-height": "0px",
+          "max-height": "none",
+          "row-gap": "normal",
+          "column-gap": "normal",
+          "display": "block",
+          "box-sizing": "border-box",
+          "flex-basis": "auto",
+          "direction": "ltr",
+          "writing-mode": "horizontal-tb",
+          "font-size": "16px",
+          "margin-left": "0px",
+          "padding-left": "10px",
+          "padding-top": "10px",
+          "left": "auto",
+          "top": "auto",
+          "right": "auto",
+          "bottom": "auto"
+        },
+        "rect": [
+          0,
+          0,
+          400,
+          100
+        ],
+        "blue": []
+      }
+    },
+    {
+      "name": "indefinite preferred min behaves auto",
+      "css": "width:100px;height:min(100px,50%)",
+      "parent_css": "width:600px",
+      "rect": [
+        0,
+        0,
+        100,
+        40
+      ],
+      "markup": "<div {probe}><i style=\"display:block;width:10px;height:40px;background:blue\"></i></div>",
+      "blue": [
+        [
+          0,
+          0,
+          10,
+          40
+        ]
+      ],
+      "chrome": {
+        "index": 49,
+        "computed": {
+          "width": "100px",
+          "height": "40px",
+          "min-width": "0px",
+          "max-width": "none",
+          "min-height": "0px",
+          "max-height": "none",
+          "row-gap": "normal",
+          "column-gap": "normal",
+          "display": "block",
+          "box-sizing": "content-box",
+          "flex-basis": "auto",
+          "direction": "ltr",
+          "writing-mode": "horizontal-tb",
+          "font-size": "16px",
+          "margin-left": "0px",
+          "padding-left": "0px",
+          "padding-top": "0px",
+          "left": "auto",
+          "top": "auto",
+          "right": "auto",
+          "bottom": "auto"
+        },
+        "rect": [
+          0,
+          0,
+          100,
+          40
+        ],
+        "blue": [
+          [
+            0,
+            0,
+            10,
+            40
+          ]
+        ]
+      }
+    },
+    {
+      "name": "indefinite maximum behaves none",
+      "css": "width:100px;max-height:min(100px,50%);height:auto",
+      "parent_css": "width:600px",
+      "rect": [
+        0,
+        0,
+        100,
+        140
+      ],
+      "markup": "<div {probe}><i style=\"display:block;width:10px;height:140px;background:blue\"></i></div>",
+      "blue": [
+        [
+          0,
+          0,
+          10,
+          140
+        ]
+      ],
+      "chrome": {
+        "index": 50,
+        "computed": {
+          "width": "100px",
+          "height": "140px",
+          "min-width": "0px",
+          "max-width": "none",
+          "min-height": "0px",
+          "max-height": "min(100px, 50%)",
+          "row-gap": "normal",
+          "column-gap": "normal",
+          "display": "block",
+          "box-sizing": "content-box",
+          "flex-basis": "auto",
+          "direction": "ltr",
+          "writing-mode": "horizontal-tb",
+          "font-size": "16px",
+          "margin-left": "0px",
+          "padding-left": "0px",
+          "padding-top": "0px",
+          "left": "auto",
+          "top": "auto",
+          "right": "auto",
+          "bottom": "auto"
+        },
+        "rect": [
+          0,
+          0,
+          100,
+          140
+        ],
+        "blue": [
+          [
+            0,
+            0,
+            10,
+            140
+          ]
+        ]
+      }
+    },
+    {
+      "name": "indefinite minimum clamp retains floor",
+      "css": "width:100px;min-height:clamp(30px,50%,100px);height:auto",
+      "parent_css": "width:600px",
+      "rect": [
+        0,
+        0,
+        100,
+        30
+      ],
+      "markup": "<div {probe}><i style=\"display:block;width:10px;height:10px;background:blue\"></i></div>",
+      "blue": [
+        [
+          0,
+          0,
+          10,
+          10
+        ]
+      ],
+      "chrome": {
+        "index": 51,
+        "computed": {
+          "width": "100px",
+          "height": "30px",
+          "min-width": "0px",
+          "max-width": "none",
+          "min-height": "clamp(30px, 50%, 100px)",
+          "max-height": "none",
+          "row-gap": "normal",
+          "column-gap": "normal",
+          "display": "block",
+          "box-sizing": "content-box",
+          "flex-basis": "auto",
+          "direction": "ltr",
+          "writing-mode": "horizontal-tb",
+          "font-size": "16px",
+          "margin-left": "0px",
+          "padding-left": "0px",
+          "padding-top": "0px",
+          "left": "auto",
+          "top": "auto",
+          "right": "auto",
+          "bottom": "auto"
+        },
+        "rect": [
+          0,
+          0,
+          100,
+          30
+        ],
+        "blue": [
+          [
+            0,
+            0,
+            10,
+            10
+          ]
+        ]
+      }
+    },
+    {
+      "name": "aspect ratio makes flex gap block basis definite",
+      "css": "display:flex;flex-direction:column;width:200px;aspect-ratio:2;row-gap:10%",
+      "parent_css": "width:1000px",
+      "rect": [
+        0,
+        0,
+        200,
+        100
+      ],
+      "markup": "<div {probe}><i style=\"display:block;flex:0 0 auto;width:40px;height:20px;background:blue\"></i><i style=\"display:block;flex:0 0 auto;width:40px;height:20px;background:blue\"></i><i style=\"display:block;flex:0 0 auto;width:40px;height:20px;background:blue\"></i></div>",
+      "blue": [
+        [
+          0,
+          0,
+          40,
+          20
+        ],
+        [
+          0,
+          30,
+          40,
+          20
+        ],
+        [
+          0,
+          60,
+          40,
+          20
+        ]
+      ],
+      "chrome": {
+        "index": 52,
+        "computed": {
+          "width": "200px",
+          "height": "100px",
+          "min-width": "0px",
+          "max-width": "none",
+          "min-height": "0px",
+          "max-height": "none",
+          "row-gap": "10%",
+          "column-gap": "normal",
+          "display": "flex",
+          "box-sizing": "content-box",
+          "flex-basis": "auto",
+          "direction": "ltr",
+          "writing-mode": "horizontal-tb",
+          "font-size": "16px",
+          "margin-left": "0px",
+          "padding-left": "0px",
+          "padding-top": "0px",
+          "left": "auto",
+          "top": "auto",
+          "right": "auto",
+          "bottom": "auto"
+        },
+        "rect": [
+          0,
+          0,
+          200,
+          100
+        ],
+        "blue": [
+          [
+            0,
+            0,
+            40,
+            20
+          ],
+          [
+            0,
+            30,
+            40,
+            20
+          ],
+          [
+            0,
+            60,
+            40,
+            20
+          ]
+        ]
+      }
+    },
+    {
+      "name": "stretched flex item supplies definite gap basis",
+      "css": "display:flex;flex-direction:column;width:200px;row-gap:10%",
+      "parent_css": "display:flex;width:400px;height:100px",
+      "rect": [
+        0,
+        0,
+        200,
+        100
+      ],
+      "markup": "<div {probe}><i style=\"display:block;flex:0 0 auto;width:40px;height:20px;background:blue\"></i><i style=\"display:block;flex:0 0 auto;width:40px;height:20px;background:blue\"></i><i style=\"display:block;flex:0 0 auto;width:40px;height:20px;background:blue\"></i></div>",
+      "blue": [
+        [
+          0,
+          0,
+          40,
+          20
+        ],
+        [
+          0,
+          30,
+          40,
+          20
+        ],
+        [
+          0,
+          60,
+          40,
+          20
+        ]
+      ],
+      "chrome": {
+        "index": 53,
+        "computed": {
+          "width": "200px",
+          "height": "100px",
+          "min-width": "auto",
+          "max-width": "none",
+          "min-height": "auto",
+          "max-height": "none",
+          "row-gap": "10%",
+          "column-gap": "normal",
+          "display": "flex",
+          "box-sizing": "content-box",
+          "flex-basis": "auto",
+          "direction": "ltr",
+          "writing-mode": "horizontal-tb",
+          "font-size": "16px",
+          "margin-left": "0px",
+          "padding-left": "0px",
+          "padding-top": "0px",
+          "left": "auto",
+          "top": "auto",
+          "right": "auto",
+          "bottom": "auto"
+        },
+        "rect": [
+          0,
+          0,
+          200,
+          100
+        ],
+        "blue": [
+          [
+            0,
+            0,
+            40,
+            20
+          ],
+          [
+            0,
+            30,
+            40,
+            20
+          ],
+          [
+            0,
+            60,
+            40,
+            20
+          ]
+        ]
+      }
+    },
+    {
+      "name": "independent nonlinear height overrides ratio",
+      "css": "width:200px;height:max(30px,50%);aspect-ratio:2",
+      "parent_css": "width:600px;height:160px",
+      "rect": [
+        0,
+        0,
+        200,
+        80
+      ],
+      "chrome": {
+        "index": 54,
+        "computed": {
+          "width": "200px",
+          "height": "80px",
+          "min-width": "0px",
+          "max-width": "none",
+          "min-height": "0px",
+          "max-height": "none",
+          "row-gap": "normal",
+          "column-gap": "normal",
+          "display": "block",
+          "box-sizing": "content-box",
+          "flex-basis": "auto",
+          "direction": "ltr",
+          "writing-mode": "horizontal-tb",
+          "font-size": "16px",
+          "margin-left": "0px",
+          "padding-left": "0px",
+          "padding-top": "0px",
+          "left": "auto",
+          "top": "auto",
+          "right": "auto",
+          "bottom": "auto"
+        },
+        "rect": [
+          0,
+          0,
+          200,
+          80
+        ],
+        "blue": []
+      }
+    },
+    {
+      "name": "absolute dimensions use positioned padding box",
+      "css": "position:absolute;left:0;top:0;width:min(200px,50%);height:clamp(10px,50%,150px)",
+      "parent_css": "position:relative;width:600px;height:200px;padding:20px;border:10px solid black",
+      "rect": [
+        10,
+        10,
+        200,
+        120
+      ],
+      "markup": "<section style=\"width:200px;height:100px\"><div {probe}></div></section>",
+      "chrome": {
+        "index": 55,
+        "computed": {
+          "width": "200px",
+          "height": "120px",
+          "min-width": "0px",
+          "max-width": "none",
+          "min-height": "0px",
+          "max-height": "none",
+          "row-gap": "normal",
+          "column-gap": "normal",
+          "display": "block",
+          "box-sizing": "content-box",
+          "flex-basis": "auto",
+          "direction": "ltr",
+          "writing-mode": "horizontal-tb",
+          "font-size": "16px",
+          "margin-left": "0px",
+          "padding-left": "0px",
+          "padding-top": "0px",
+          "left": "0px",
+          "top": "0px",
+          "right": "440px",
+          "bottom": "120px"
+        },
+        "rect": [
+          10,
+          10,
+          200,
+          120
+        ],
+        "blue": []
+      }
+    },
+    {
+      "name": "nonlinear padding rebases constant border box",
+      "css": "box-sizing:border-box;width:300px;height:100px;padding-left:max(20px,10%);padding-right:max(20px,10%)",
+      "parent_css": "width:600px",
+      "rect": [
+        0,
+        0,
+        300,
+        100
+      ],
+      "chrome": {
+        "index": 56,
+        "computed": {
+          "width": "300px",
+          "height": "100px",
+          "min-width": "0px",
+          "max-width": "none",
+          "min-height": "0px",
+          "max-height": "none",
+          "row-gap": "normal",
+          "column-gap": "normal",
+          "display": "block",
+          "box-sizing": "border-box",
+          "flex-basis": "auto",
+          "direction": "ltr",
+          "writing-mode": "horizontal-tb",
+          "font-size": "16px",
+          "margin-left": "0px",
+          "padding-left": "60px",
+          "padding-top": "0px",
+          "left": "auto",
+          "top": "auto",
+          "right": "auto",
+          "bottom": "auto"
+        },
+        "rect": [
+          0,
+          0,
+          300,
+          100
+        ],
+        "blue": []
+      }
+    },
+    {
+      "name": "nonlinear line height uses font basis",
+      "css": "width:200px;height:auto;font-size:20px;line-height:min(100px,200%)",
+      "parent_css": "width:600px",
+      "rect": [
+        0,
+        0,
+        200,
+        40
+      ],
+      "markup": "<div {probe}>Ready</div>",
+      "chrome": {
+        "index": 57,
+        "computed": {
+          "width": "200px",
+          "height": "40px",
+          "min-width": "0px",
+          "max-width": "none",
+          "min-height": "0px",
+          "max-height": "none",
+          "row-gap": "normal",
+          "column-gap": "normal",
+          "display": "block",
+          "box-sizing": "content-box",
+          "flex-basis": "auto",
+          "direction": "ltr",
+          "writing-mode": "horizontal-tb",
+          "font-size": "20px",
+          "margin-left": "0px",
+          "padding-left": "0px",
+          "padding-top": "0px",
+          "left": "auto",
+          "top": "auto",
+          "right": "auto",
+          "bottom": "auto"
+        },
+        "rect": [
+          0,
+          0,
+          200,
+          40
+        ],
+        "blue": []
+      }
+    },
+    {
+      "name": "inherited line height retains declaring basis",
+      "css": "width:200px;height:auto;font-size:40px",
+      "parent_css": "width:600px;font-size:20px;line-height:min(100px,200%)",
+      "rect": [
+        0,
+        0,
+        200,
+        40
+      ],
+      "markup": "<div {probe}>Ready</div>",
+      "chrome": {
+        "index": 58,
+        "computed": {
+          "width": "200px",
+          "height": "40px",
+          "min-width": "0px",
+          "max-width": "none",
+          "min-height": "0px",
+          "max-height": "none",
+          "row-gap": "normal",
+          "column-gap": "normal",
+          "display": "block",
+          "box-sizing": "content-box",
+          "flex-basis": "auto",
+          "direction": "ltr",
+          "writing-mode": "horizontal-tb",
+          "font-size": "40px",
+          "margin-left": "0px",
+          "padding-left": "0px",
+          "padding-top": "0px",
+          "left": "auto",
+          "top": "auto",
+          "right": "auto",
+          "bottom": "auto"
+        },
+        "rect": [
+          0,
+          0,
+          200,
+          40
+        ],
+        "blue": []
+      }
+    },
+    {
+      "name": "resolved math width caps ratio flex automatic minimum",
+      "css": "flex:0 1 auto;width:min(100px,50%);aspect-ratio:2",
+      "parent_css": "display:flex;width:100px",
+      "rect": [
+        0,
+        0,
+        50,
+        25
+      ],
+      "markup": "<div {probe}>MMMMMMMMMMMMMMMMMMMM</div>",
+      "chrome": {
+        "index": 59,
+        "computed": {
+          "width": "50px",
+          "height": "25px",
+          "min-width": "auto",
+          "max-width": "none",
+          "min-height": "auto",
+          "max-height": "none",
+          "row-gap": "normal",
+          "column-gap": "normal",
+          "display": "block",
+          "box-sizing": "content-box",
+          "flex-basis": "auto",
+          "direction": "ltr",
+          "writing-mode": "horizontal-tb",
+          "font-size": "16px",
+          "margin-left": "0px",
+          "padding-left": "0px",
+          "padding-top": "0px",
+          "left": "auto",
+          "top": "auto",
+          "right": "auto",
+          "bottom": "auto"
+        },
+        "rect": [
+          0,
+          0,
+          50,
+          25
+        ],
+        "blue": []
+      }
+    }
+  ],
+  "document": {
+    "id": "layout-math-register",
+    "source_sha256": "3aef65474f4f9766daa219380db0b81e20b03211f779112281bc021b5ad5dca9",
+    "words": [
+      "Layout",
+      "register",
+      "Proportions",
+      "follow",
+      "the",
+      "available",
+      "space.",
+      "Minimum",
+      "branch",
+      "Bounded",
+      "branch",
+      "Approved",
+      "for",
+      "production"
+    ],
+    "pages": 1
+  }
+}

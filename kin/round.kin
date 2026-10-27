@@ -33,7 +33,9 @@
 ;; and it is what lets the projection loop hand the SAME arenas to every round
 ;; -- which is the whole reason the loop can be a loop and not a leak.
 (ns nome.round
-  (:require [nome.aspectratio :refer [ar-flags ar-width ar-flex-minimum ar-inline-minimum ar-row-height ar-content-value ar-clamp-content]]
+  (:require [nome.layoutplans :refer [mp-address mp-flags mp-eval mp-base mp-owned mp-has mp-stretch mp-inline mp-block]]
+            [nome.modelmeta :refer [mm-head-at mm-set-base-at]]
+            [nome.aspectratio :refer [ar-flags ar-width ar-flex-minimum ar-inline-minimum ar-row-height ar-content-value ar-clamp-content]]
             [nome.lang :refer [I32 Cells new-cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
                                cells-set limit-of limit-breach]]
@@ -67,7 +69,7 @@
                                       bl-after bm-border-block-start
                                       bm-border-inline-start bm-border-inline-end bm-stride
                                       bm-inline-size bl-content-inline
-                                      bm-flex-grow bm-flex-shrink bm-flex-basis bm-basis-pct
+                                      bm-inline-pct bm-flex-grow bm-flex-shrink bm-flex-basis bm-basis-pct
                                       bm-flex-dir bm-col-gap bm-cross-gap bm-min-inline-size
                                       bm-max-inline-size bl-margin
                                       bm-align-self bm-flex-line bm-flex-wrap
@@ -1995,6 +1997,9 @@
                       (if (>= kid 0)
                         (do (cells-set model (+ (* kid (bm-stride)) (bm-inline-size))
                                        (cells-at target m))
+                            (mp-owned model kid 0)
+                            (if (>= (mm-head-at model (mp-address kid)) 0)
+                              (cells-set model (+ (* kid (bm-stride)) (bm-inline-pct)) (sz-auto)))
                             (cells-set model (+ (* kid (bm-stride)) (bm-flex-line))
                                        ln))))
                     (set m (+ m 1)))))
@@ -2111,10 +2116,12 @@
                   (do (let [^I32 kid (bx-kid boxes kids b k)]
                         (if (== (af-at facts kid (af-flow)) 1)
                           (do (if (and (== (sz-is-auto stretch-cross) 0) (== (bm-at model kid (bm-align-self)) (ca-stretch)))
-                                (ar-row-height model kid stretch-cross))
+                                (do (ar-row-height model kid stretch-cross)
+                                    (mp-stretch model kid stretch-cross)))
                           (let [^I32 basis (bm-at model kid (bm-flex-basis))
                                 ^I32 containing-width (cells-at widths b)
-                                ^I32 width (bm-used-inline model kid containing-width)
+                                ^I32 allocated-width (bm-used-inline model kid containing-width)
+                                ^I32 width (mp-base model kid 0 containing-width allocated-width)
                                 ^I32 imin (bl-in-at intr kid (bl-in-min))
                                 ^:mut ^I32 base (bl-in-at intr kid (bl-in-max))
                                 ^:mut ^I32 lo (bm-at model kid (bm-min-inline-size))
@@ -2131,7 +2138,8 @@
                               (set base (lu-scale (cells-at widths b)
                                                   (bm-at model kid (bm-basis-pct))
                                                   6400)))
-                            (if (== lo 0)
+                            (set base (mp-eval model kid 37 containing-width base))
+                            (if (and (== lo 0) (or (< (mm-head-at model (mp-address kid)) 0) (== (bit-and (mp-flags model kid) 1) 1)))
                               (do (set lo imin)
                                   (if (== (sz-is-auto width) 0)
                                     (if (< width lo)
@@ -2593,7 +2601,7 @@
                                 (set rupto (+ rfat (* rreps rfw)))))
                           (rd-grid-row-collapse rtracks gpitems gpout got nr
                                                 rfrom rupto sizes))
-                        (cells-set model (+ (* b (bm-stride)) (bm-grid-rowtab))
+                        (mm-set-base-at model (+ (* b (bm-stride)) (bm-grid-rowtab))
                                    (cells-len model))
                         (cells-push model nr)
                         (while (< rc (* nr 4))
@@ -4179,6 +4187,8 @@
   (comment "the containing block's own place for an absolute box (D942).")
   (let [^I32 box (rd-fx-at fixed i (rd-fx-box))
         ^:mut ^I32 rtl 0]
+    (if (>= (mm-head-at model (mp-address box)) 0)
+      (do (mp-inline model box avail) (mp-block model facts box room)))
     (comment "THE LADDER'S OWN `rtl` IS THE STATIC-POSITION CONTAINING")
     (comment "BLOCK'S `direction` (P3.16 RTL), `rd-statics` filled below --")
     (comment "never `dir`, which is the PAGE's and only still used here to")
@@ -4188,19 +4198,19 @@
     (comment "§10.3.7 against the PAGE AREA, which is what `avail` is here:")
     (comment "the same number `rd-page-frags` lays the root out in, because")
     (comment "§9.6.1 says the page area is the containing block.")
+    (let [^I32 ls (mp-eval model box 102 avail (rd-fx-inset fixed i (rd-fx-inline-start) (rd-fx-inline-start-pct) avail))
+          ^I32 le (mp-eval model box 103 avail (rd-fx-inset fixed i (rd-fx-inline-end) (rd-fx-inline-end-pct) avail))]
     (po-inline avail
                (bm-at model box (bm-edges-inline-start)) 0 0
                (bm-at model box (bm-edges-inline-end))
                (bm-inline-of model box)
-               (rd-fx-inset fixed i (rd-fx-inline-start)
-                            (rd-fx-inline-start-pct) avail)
-               (rd-fx-inset fixed i (rd-fx-inline-end)
-                            (rd-fx-inline-end-pct) avail)
+               ls
+               le
                (bm-at model box (bm-margin-inline-start))
                (bm-at model box (bm-margin-inline-end))
                (rd-fx-at fixed i (rd-fx-inline-hypo))
                (bl-in-at intr box (bl-in-min))
-               (bl-in-at intr box (bl-in-max)) rtl poi)
+               (bl-in-at intr box (bl-in-max)) rtl poi))
     (comment "AND THE CONTENTS IN EXACTLY THAT WIDTH. `bl-layout` resolves a")
     (comment "box's own inline size against the space it is given, so the")
     (comment "space to give it is the width the ladder chose plus the box's")
@@ -4222,18 +4232,18 @@
                                facts cands model flts brk lines fxtokens
                                intr heights box inner (lu-none) -1
                                (bk-type-page) mode dir)]
+      (let [^I32 bs (mp-eval model box 100 room (rd-fx-inset fixed i (rd-fx-block-start) (rd-fx-block-start-pct) room))
+            ^I32 be (mp-eval model box 101 room (rd-fx-inset fixed i (rd-fx-block-end) (rd-fx-block-end-pct) room))]
       (po-block room
                 (bm-at model box (bm-edges-block-start)) 0 0
                 (bm-at model box (bm-edges-block-end))
                 (bm-at model box (bm-block-size))
-                (rd-fx-inset fixed i (rd-fx-block-start)
-                             (rd-fx-block-start-pct) room)
-                (rd-fx-inset fixed i (rd-fx-block-end)
-                             (rd-fx-block-end-pct) room)
+                bs
+                be
                 (bm-at model box (bm-margin-block-start))
                 (bm-at model box (bm-margin-block-end))
                 (rd-fx-at fixed i (rd-fx-block-hypo))
-                (fr-at frags frag (ff-block-size)) pob)
+                (fr-at frags frag (ff-block-size)) pob))
       (comment "AND THE POINT IS PHYSICAL (D931), as every other placement is:")
       (comment "the page area's corner in its mode, measured from whichever")
       (comment "edges the mode says, with the box's own size taken off a far one.")
@@ -4585,6 +4595,8 @@
               (do (if (== (sz-is-auto (cells-at relpct (+ at k))) 0)
                     (set any 1))
                   (set k (+ k 1))))
+            (let [^:mut ^I32 pk 100]
+              (while (< pk 104) (do (if (and (== (bit-and (mp-flags model b) 512) 512) (== (mp-has model b pk) 1)) (set any 1)) (set pk (+ pk 1)))))
             (if (== any 1)
               (if (< b np)
                 (let [^I32 parent (cells-at parents b)]
@@ -4614,6 +4626,10 @@
                           (if (== (sz-is-auto (cells-at relpct (+ at 8))) 0)
                             (if (== hdef 1)
                               (set bt (lu-scale ch (cells-at relpct (+ at 8)) 6400))))
+                          (set l (mp-eval model b 102 cw l))
+                          (set r (mp-eval model b 103 cw r))
+                          (if (== hdef 1)
+                            (do (set t (mp-eval model b 100 ch t)) (set bt (mp-eval model b 101 ch bt))))
                           (cells-set rel (+ (* b (rd-rel-stride)) (rd-rel-x))
                                      (rd-rel-offset l r (cells-at relpct at)))
                           (cells-set rel (+ (* b (rd-rel-stride)) (rd-rel-y))

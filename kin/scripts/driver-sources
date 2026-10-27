@@ -1,0 +1,28 @@
+#!/usr/bin/env python3
+"""Verify cached driver inputs against every current generated/host source."""
+from pathlib import Path
+import argparse, hashlib, json, shutil
+REPO=Path(__file__).resolve().parents[2]
+def verify(drivers):
+    assert shutil.disk_usage(REPO).free>=10*1024**3, 'STOP disk floor'
+    pairs={host:[] for host in ['go','rust','java','csharp']}
+    for source in sorted((REPO/'gen/go').glob('*/*.go')):pairs['go'].append((source,drivers/'build/go'/source.relative_to(REPO/'gen/go')))
+    for source in sorted((REPO/'host/go').glob('*/*.go')):pairs['go'].append((source,drivers/'build/go'/source.relative_to(REPO/'host/go')))
+    for source in sorted((REPO/'gen/rust/nome').glob('*.rs')):pairs['rust'].append((source,drivers/'build/rust/nome'/source.name))
+    for name,target in [('port.rs','port.rs'),('resources.rs','resources.rs'),('nome.rs','nome_api.rs')]:pairs['rust'].append((REPO/'host/rust/src'/name,drivers/'build/rust'/target))
+    for source in sorted((REPO/'gen/java/nome').glob('*.java')):pairs['java'].append((source,drivers/'build/java/nome'/source.name))
+    for source in sorted((REPO/'host/java/nome').glob('*.java')):pairs['java'].append((source,drivers/'build/java/nome'/source.name))
+    for source in sorted((REPO/'gen/csharp/Nome').glob('*.cs')):pairs['csharp'].append((source,drivers/'build/cs'/source.name))
+    for source in sorted((REPO/'host/csharp/Nome').glob('*.cs')):pairs['csharp'].append((source,drivers/'build/cs'/source.name))
+    result={}
+    for host,files in pairs.items():
+        digest=hashlib.sha256()
+        for source,cached in files:
+            data=source.read_bytes()
+            assert cached.is_file() and cached.read_bytes()==data, ('stale driver sources',host,str(source.relative_to(REPO)),str(cached))
+            digest.update(str(source.relative_to(REPO)).encode()+b'\0'+data)
+        result[host]={'files':len(files),'sha256':digest.hexdigest()}
+    return result
+if __name__=='__main__':
+    p=argparse.ArgumentParser();p.add_argument('--drivers',required=True,type=Path);p.add_argument('--output',required=True,type=Path);a=p.parse_args()
+    a.output.write_text(json.dumps(verify(a.drivers),indent=2)+'\n');print('driver source identity PASS: four hosts')

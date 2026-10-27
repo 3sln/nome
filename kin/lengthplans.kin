@@ -1,0 +1,142 @@
+;; D1179: closed length programs survive until their percentage basis exists.
+;; The dense used-length prefix stays unchanged. Sparse programs and sorted
+;; (node*slot-count+slot, relative payload+1) pairs occupy an optional footer.
+;; A payload is [program length, branch flag, context..., program...]. The
+;; context contains declaring metrics; the layout basis is supplied on read.
+(ns nome.lengthplans
+ (:require [nome.lang :refer [I32 Cells new-cells]]
+           [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set]]
+           [nome.cssvalues :refer [ctx-size cx-basis cx-basis-ok pg-dim pg-min pg-max
+                                   pg-clamp pg-log pg-hypot eval-math-range
+                                   ev-length math-value]]
+           [nome.sizing :refer [sz-auto]]
+           [kin.lang :refer [defn return let set while if do + - * quot < > <= >= == != and or]]))
+
+(defn ^I32 lp-magic [] (return -1179001))
+(defn ^:pub ^I32 lp-footer [^Cells data]
+ (let [^I32 n (cells-len data)]
+  (if (< n 4) (return -1))
+  (if (!= (cells-at data (- n 1)) (lp-magic)) (return -1))
+  (let [^I32 f (- n 4) ^I32 dense (cells-at data (- n 4))
+        ^I32 pool (cells-at data (- n 3)) ^I32 count (cells-at data (- n 2))]
+   (if (or (< dense 0) (or (<= pool 0) (<= count 0))) (return -1))
+   (if (!= (+ dense (+ pool (+ (* count 2) 4))) n) (return -1))
+   (return f))))
+(defn ^:pub ^I32 lp-dense-size [^Cells data]
+ (let [^I32 f (lp-footer data)]
+  (if (< f 0) (return (cells-len data)))
+  (return (cells-at data f))))
+(defn ^:pub ^I32 lp-count [^Cells data]
+ (let [^I32 f (lp-footer data)]
+  (if (< f 0) (return 0))
+  (return (cells-at data (+ f 2)))))
+(defn ^I32 lp-lower [^Cells keys ^I32 base ^I32 count ^I32 key]
+ (let [^:mut ^I32 lo 0 ^:mut ^I32 hi count]
+  (while (< lo hi)
+   (let [^I32 mid (+ lo (quot (- hi lo) 2))]
+    (if (< (cells-at keys (+ base (* mid 2))) key)
+     (set lo (+ mid 1)) (set hi mid))))
+  (return lo)))
+(defn ^:pub ^I32 lp-payload-size [^Cells data ^I32 payload]
+ (let [^I32 header (+ 2 (ctx-size)) ^I32 n (cells-len data)]
+  (if (or (< payload 0) (> payload (- n header))) (return 0))
+  (let [^I32 count (cells-at data payload)]
+   (if (or (<= count 0) (> count (- (- n payload) header))) (return 0))
+   (return (+ header count)))))
+(defn ^:pub ^I32 lp-find [^Cells data ^I32 key]
+ (let [^I32 f (lp-footer data)]
+  (if (< f 0) (return -1))
+  (let [^I32 dense (cells-at data f) ^I32 pool (cells-at data (+ f 1))
+        ^I32 count (cells-at data (+ f 2)) ^I32 base (+ dense pool)
+        ^I32 pick (lp-lower data base count key)]
+   (if (>= pick count) (return -1))
+   (let [^I32 at (+ base (* pick 2))]
+    (if (!= (cells-at data at) key) (return -1))
+    (let [^I32 rel (cells-at data (+ at 1)) ^I32 payload (+ dense (- rel 1))
+          ^I32 size (lp-payload-size data payload)]
+     (if (or (<= rel 0) (or (== size 0) (> (+ payload size) base))) (return -1))
+     (return payload))))))
+(defn ^:pub ^I32 lp-has-node [^Cells data ^I32 node ^I32 slots]
+ (let [^I32 f (lp-footer data)]
+  (if (< f 0) (return 0))
+  (let [^I32 base (+ (cells-at data f) (cells-at data (+ f 1)))
+        ^I32 count (cells-at data (+ f 2)) ^I32 first (* node slots)
+        ^I32 pick (lp-lower data base count first)]
+   (if (>= pick count) (return 0))
+   (if (< (cells-at data (+ base (* pick 2))) (+ first slots)) (return 1))))
+ (return 0))
+
+(defn ^:pub ^I32 lp-branch [^Cells prog]
+ (let [^:mut ^I32 p 0 ^I32 n (cells-len prog)]
+  (while (< p n)
+   (let [^I32 op (cells-at prog p)]
+    (if (or (== op (pg-min)) (or (== op (pg-max)) (== op (pg-clamp)))) (return 1))
+    (if (== op (pg-dim)) (set p (+ p 4))
+     (if (or (== op (pg-log)) (== op (pg-hypot))) (set p (+ p 2))
+      (set p (+ p 1))))))
+  (return 0)))
+(defn ^:pub ^I32 lp-close [^Cells ctx ^Cells prog ^:mut ^Cells pool]
+ (let [^I32 count (cells-len prog) ^I32 nctx (ctx-size)
+       ^I32 branch (lp-branch prog) ^I32 at (cells-len pool) ^:mut ^I32 q 0]
+  (if (or (<= count 0) (< (cells-len ctx) nctx)) (return -1))
+  (cells-push pool count) (cells-push pool branch)
+  (while (< q nctx) (do (cells-push pool (cells-at ctx q)) (set q (+ q 1))))
+  (set q 0)
+  (while (< q count) (do (cells-push pool (cells-at prog q)) (set q (+ q 1))))
+  (return at)))
+(defn ^:pub ^I32 lp-save [^I32 key ^Cells ctx ^Cells prog ^:mut ^Cells pool ^:mut ^Cells keys]
+ (let [^I32 n (cells-len keys)]
+  (if (> n 0) (if (<= key (cells-at keys (- n 2))) (return 0)))
+  (let [^I32 at (lp-close ctx prog pool)]
+   (if (< at 0) (return 0))
+   (cells-push keys key) (cells-push keys (+ at 1))
+   (return 1))))
+(defn ^:pub ^I32 lp-alias [^:mut ^Cells keys ^I32 old-node ^I32 new-node ^I32 slots]
+ (let [^I32 count (quot (cells-len keys) 2) ^I32 first (* old-node slots)
+       ^I32 limit (+ first slots) ^:mut ^I32 p (lp-lower keys 0 count first)]
+  (while (< p count)
+   (let [^I32 key (cells-at keys (* p 2)) ^I32 payload (cells-at keys (+ (* p 2) 1))]
+    (if (>= key limit) (return 0))
+    (cells-push keys (+ (* new-node slots) (- key first))) (cells-push keys payload)
+    (set p (+ p 1))))
+  (return 0)))
+(defn ^:pub ^I32 lp-detach [^:mut ^Cells data ^:mut ^Cells pool ^:mut ^Cells keys]
+ (cells-drop pool 0) (cells-drop keys 0)
+ (let [^I32 f (lp-footer data)]
+  (if (< f 0) (return 0))
+  (let [^I32 dense (cells-at data f) ^I32 count (cells-at data (+ f 1))
+        ^I32 nk (* (cells-at data (+ f 2)) 2) ^:mut ^I32 q 0]
+   (while (< q count) (do (cells-push pool (cells-at data (+ dense q))) (set q (+ q 1))))
+   (set q 0)
+   (while (< q nk) (do (cells-push keys (cells-at data (+ (+ dense count) q))) (set q (+ q 1))))
+   (cells-drop data dense)))
+ (return 0))
+(defn ^:pub ^I32 lp-attach [^:mut ^Cells data ^Cells pool ^Cells keys]
+ (let [^I32 dense (cells-len data) ^I32 np (cells-len pool)
+       ^I32 nk (cells-len keys) ^:mut ^I32 q 0]
+  (if (== nk 0) (return 0))
+  (while (< q np) (do (cells-push data (cells-at pool q)) (set q (+ q 1))))
+  (set q 0)
+  (while (< q nk) (do (cells-push data (cells-at keys q)) (set q (+ q 1))))
+  (cells-push data dense) (cells-push data np) (cells-push data (quot nk 2))
+  (cells-push data (lp-magic))
+  (return 0)))
+(defn ^:pub ^I32 lp-copy [^Cells source ^I32 payload ^:mut ^Cells dest]
+ (let [^I32 size (lp-payload-size source payload) ^I32 at (cells-len dest) ^:mut ^I32 q 0]
+  (if (== size 0) (return -1))
+  (while (< q size) (do (cells-push dest (cells-at source (+ payload q))) (set q (+ q 1))))
+  (return at)))
+(defn ^:pub ^I32 lp-is-branch [^Cells source ^I32 payload]
+ (let [^I32 size (lp-payload-size source payload)]
+  (if (== size 0) (return 0))
+  (return (cells-at source (+ payload 1)))))
+(defn ^:pub ^I32 lp-eval [^Cells source ^I32 payload ^I32 basis]
+ (let [^I32 size (lp-payload-size source payload)]
+  (if (== size 0) (return (sz-auto)))
+  (let [^Cells ctx (new-cells) ^Cells stack (new-cells) ^:mut ^I32 q 0
+        ^I32 nc (ctx-size) ^I32 first (+ payload (+ nc 2))
+        ^I32 end (+ payload size)]
+   (while (< q nc) (do (cells-push ctx (cells-at source (+ payload (+ 2 q)))) (set q (+ q 1))))
+   (cells-set ctx (cx-basis) basis) (cells-set ctx (cx-basis-ok) 1)
+   (if (!= (eval-math-range stack source ctx first end) (ev-length)) (return (sz-auto)))
+   (return (math-value stack)))))

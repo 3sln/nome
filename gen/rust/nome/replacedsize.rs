@@ -2,6 +2,7 @@
 // source: nome.replacedsize
 
 use crate::nome::background::*;
+use crate::nome::modelmeta::*;
 use crate::nome::sizing::*;
 use crate::nome::tabledata::*;
 use crate::nome::vectorpath::*;
@@ -11,7 +12,7 @@ pub fn nr_base(model: &mut crate::port::Cells, r#box: i32) -> i32 {
     if (at < 0) || (at >= crate::port::cells_len(model)) {
         return -1;
     }
-    let p: i32 = crate::port::cells_at(model, at);
+    let p: i32 = mm_base_at(model, at);
     if (p < 0) || (p > (crate::port::cells_len(model) - 9)) {
         return -1;
     }
@@ -22,7 +23,7 @@ pub fn nr_base(model: &mut crate::port::Cells, r#box: i32) -> i32 {
 }
 pub fn nr_put(mut model: &mut crate::port::Cells, r#box: i32, rw: i32, rh: i32, nw: i32, nh: i32, wa: i32, ha: i32, dw: i32, dh: i32) -> i32 {
     let p: i32 = crate::port::cells_len(model);
-    crate::port::cells_set(model, (r#box * td_model_stride()) + td_slot(), p);
+    mm_set_base_at(model, (r#box * td_model_stride()) + td_slot(), p);
     crate::port::cells_push(model, -17654);
     crate::port::cells_push(model, rw);
     crate::port::cells_push(model, rh);

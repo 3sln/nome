@@ -160,3 +160,11 @@ prints. `aligninput/` retains independent value, ligature, cursive and inline
 boundary observations, including explicit browser/spec differences. See
 [aspect ratios](../../docs/research/css-aspect-ratio.md) and
 [text alignment](../../docs/research/css-text-alignment.md).
+
+D1179 adds `layout-math-register` after the original 61 and the D1177/D1178
+additions (64 documents total). Its original Chrome reference and three
+288-dpi regions cover percentage flex gaps and min/max/clamp width branches.
+`kin/scripts/layoutmath-chrome` cross-checks 60 supplemental scenes through
+this harness. `layoutmath-proof` checks native four-host PDFs and a failing
+frozen control; [the research](../../docs/research/css-layout-math.md) records
+basis arithmetic and the explicit cyclic inline-flex browser difference.

@@ -5,6 +5,7 @@ package replacedsize
 
 import (
 	"nome/background"
+	"nome/modelmeta"
 	"nome/port"
 	"nome/sizing"
 	"nome/tabledata"
@@ -16,7 +17,7 @@ func NrBase(model *port.Cells, box int32) int32 {
 	if (at < 0) || (at >= port.CellsLen(model)) {
 		return -1
 	}
-	var p int32 = port.CellsAt(model, at)
+	var p int32 = modelmeta.MmBaseAt(model, at)
 	if (p < 0) || (p > (port.CellsLen(model) - 9)) {
 		return -1
 	}
@@ -28,7 +29,7 @@ func NrBase(model *port.Cells, box int32) int32 {
 
 func NrPut(model *port.Cells, box int32, rw int32, rh int32, nw int32, nh int32, wa int32, ha int32, dw int32, dh int32) int32 {
 	var p int32 = port.CellsLen(model)
-	port.CellsSet(model, (box*tabledata.TdModelStride())+tabledata.TdSlot(), p)
+	modelmeta.MmSetBaseAt(model, (box*tabledata.TdModelStride())+tabledata.TdSlot(), p)
 	port.CellsPush(model, -17654)
 	port.CellsPush(model, rw)
 	port.CellsPush(model, rh)

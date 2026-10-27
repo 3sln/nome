@@ -1,0 +1,34 @@
+[
+  {
+    "name": "sample-zero-instead-of-layout-basis",
+    "path": "kin/layoutplans.kin",
+    "source_sha256": "759c47b23946d3803d4866754ac6120a95e481420aeb1f4b8ac9c0676ab95bc9",
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "log": "mutant-sample-zero-instead-of-layout-basis.txt.gz"
+  },
+  {
+    "name": "cross-gap-uses-inline-basis",
+    "path": "kin/layoutplans.kin",
+    "source_sha256": "759c47b23946d3803d4866754ac6120a95e481420aeb1f4b8ac9c0676ab95bc9",
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "log": "mutant-cross-gap-uses-inline-basis.txt.gz"
+  },
+  {
+    "name": "retain-auto-ratio-width",
+    "path": "kin/layoutplans.kin",
+    "source_sha256": "759c47b23946d3803d4866754ac6120a95e481420aeb1f4b8ac9c0676ab95bc9",
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "log": "mutant-retain-auto-ratio-width.txt.gz"
+  },
+  {
+    "name": "double-declaring-font",
+    "path": "kin/usedlen.kin",
+    "source_sha256": "5834c4c5acc21975b042aab35f26f5d5fe1afd9d76b74fefd07fbcec33068421",
+    "exit": 1,
+    "compiled_assertion_red": true,
+    "log": "mutant-double-declaring-font.txt.gz"
+  }
+]

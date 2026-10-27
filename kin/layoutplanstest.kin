@@ -1,0 +1,107 @@
+;; D1179: layout policy laws, independent of markup and font metrics.
+(ns nome.layoutplanstest
+ (:require [nome.aspectratio :refer [ar-set ar-flex-minimum]]
+ [nome.lang :refer [I32 Blob Cells new-cells]]
+ [nome.port :refer [cells-at cells-len cells-push cells-set]]
+ [nome.test :refer [deftest assert-eq text-blob]]
+ [nome.csstokens :refer [css-tokenize]]
+ [nome.cssvalues :refer [ctx-fill parse-math]]
+ [nome.lengthplans :refer [lp-close]]
+ [nome.modelmeta :refer [mm-create-at mm-base-at mm-set-base-at mm-plan-at]]
+ [nome.layoutplans :refer [mp-address mp-inline mp-block mp-gaps mp-owned mp-base mp-stretch]]
+ [nome.blocklayout :refer [bm-push bm-count bm-at]]
+ [nome.adjoin :refer [af-push af-at af-height-auto]]
+ [nome.sizing :refer [sz-auto sz-no-max]]
+ [kin.lang :refer [defn return let set while if do + * < !=]]))
+(defn ^I32 mt-plan [^:mut ^Cells model ^:mut ^Cells plans ^I32 field ^I32 basis ^Blob text]
+ (let [^Cells ctx (new-cells) ^Cells prog (new-cells) ^Cells ops (new-cells) ^Cells toks (new-cells)]
+  (ctx-fill ctx 1280 1024 0 0 0 0 64000 64000 0) (css-tokenize toks text)
+  (parse-math prog ops text toks)
+  (let [^I32 p (lp-close ctx prog model)]
+   (cells-push plans field) (cells-push plans p) (cells-push plans basis))) (return 0))
+(defn ^I32 mt-box [^:mut ^Cells model]
+ (return (bm-push model 0 0 0 0 0 0 0 0 (sz-auto) (sz-auto))))
+(deftest test-layout-rebases-programs-without-sampling-or-double-subtraction
+ (let [^Cells model (new-cells) ^Cells plans (new-cells) ^Cells styles (new-cells)]
+  (mt-box model) (cells-set model 6 640) (cells-set model 7 640)
+  (mt-plan model plans 9 0 (text-blob "min(400px,50%)"))
+  (mm-create-at model (mp-address 0) 1 4 styles plans)
+  (mp-inline model 0 64000) (assert-eq (bm-at model 0 9) 24320 "border-box branch minus actual edges")
+  (mp-inline model 0 12800) (assert-eq (bm-at model 0 9) 5120 "smaller containing block selects another branch")
+  (mp-inline model 0 64000) (assert-eq (bm-at model 0 9) 24320 "A B A rebasing returns exactly to A")
+  (mp-inline model 0 64000) (assert-eq (bm-at model 0 9) 24320 "repeated resolution never subtracts edges twice")))
+(deftest test-flex-allocation-keeps-an-independent-authored-base
+ (let [^Cells model (new-cells) ^Cells plans (new-cells) ^Cells styles (new-cells)]
+  (mt-box model) (mt-plan model plans 9 0 (text-blob "min(1000px,300%)"))
+  (mm-create-at model (mp-address 0) 1 0 styles plans)
+  (mp-inline model 0 12800) (assert-eq (bm-at model 0 9) 38400 "authored base before flex")
+  (mp-owned model 0 0) (cells-set model 9 6400) (mp-inline model 0 12800)
+  (assert-eq (bm-at model 0 9) 6400 "width walk preserves the allocated target")
+  (assert-eq (mp-base model 0 0 12800 6400) 38400 "next flex pass still sees the original program")
+  (assert-eq (mp-base model 0 0 25600 6400) 64000 "the original base is evaluated at the new container")))
+(deftest test-cyclic-gap-uses-definiteness-rather-than-measured-height
+ (let [^Cells model (new-cells) ^Cells plans (new-cells) ^Cells styles (new-cells)]
+  (mt-box model) (mt-plan model plans 41 3 (text-blob "max(7px,50%)"))
+  (mm-create-at model (mp-address 0) 1 16 styles plans)
+  (cells-set model 8 6400) (mp-gaps model 0 12800)
+  (assert-eq (bm-at model 0 41) 448 "measuring auto content does not make its cyclic percentage definite")
+  (mp-gaps model 0 25600) (assert-eq (bm-at model 0 41) 448 "an inline-size change does not substitute for a block basis")))
+(deftest test-indefinite-sizing-distinguishes-preferred-minimum-and-maximum
+ (let [^Cells model (new-cells) ^Cells facts (new-cells) ^Cells plans (new-cells) ^Cells styles (new-cells)]
+  (mt-box model) (af-push facts 1 1 0 0 0 1 0 1 0 0 0 0)
+  (mt-plan model plans 8 1 (text-blob "max(30px,50%)"))
+  (mt-plan model plans 28 1 (text-blob "clamp(30px,50%,100px)"))
+  (mt-plan model plans 29 1 (text-blob "min(100px,50%)"))
+  (mm-create-at model (mp-address 0) 1 16 styles plans)
+  (mp-block model facts 0 (sz-auto))
+  (assert-eq (bm-at model 0 8) (sz-auto) "cyclic preferred size behaves as auto")
+  (assert-eq (bm-at model 0 28) 1920 "minimum evaluates a zero percentage without erasing its absolute floor")
+  (assert-eq (bm-at model 0 29) (sz-no-max) "cyclic maximum behaves as none")
+  (mp-block model facts 0 12800)
+  (assert-eq (bm-at model 0 8) 6400 "definite basis becomes a used preferred size")
+  (assert-eq (af-at facts 0 (af-height-auto)) 0 "adjoining facts follow real definiteness")))
+(deftest test-sparse-style-wrapper-preserves-the-existing-tail-pointer
+ (let [^Cells model (new-cells) ^Cells styles (new-cells) ^Cells plans (new-cells)]
+  (mt-box model) (cells-set model 57 69)
+  (cells-push model -17021) (cells-push model 42)
+  (mm-create-at model (mp-address 0) 1 0 styles plans)
+  (assert-eq (bm-count model) 1 "sparse programs never manufacture boxes")
+  (assert-eq (mm-base-at model 57) 69 "table/grid/replaced payload survives wrapping")
+  (mm-set-base-at model 57 71)
+  (assert-eq (bm-count model) 1 "replacing the tail preserves the exact dense row count")
+  (assert-eq (bm-at model 0 57) 71 "legacy tail consumers see the original vocabulary")
+  (assert-eq (mm-plan-at model 57 9) -1 "an empty root wrapper has no fictitious width program")))
+
+(deftest test-stretch-and-ratio-heights-survive-the-block-walk
+ (let [^Cells model (new-cells) ^Cells facts (new-cells) ^Cells plans (new-cells) ^Cells styles (new-cells)]
+  (mt-box model) (af-push facts 1 1 0 0 0 1 0 1 0 0 0 0)
+  (cells-push styles 8) (cells-push styles (sz-auto))
+  (mt-plan model plans 41 3 (text-blob "10%"))
+  (mm-create-at model (mp-address 0) 1 16 styles plans)
+  (cells-set model 8 3200) (mp-block model facts 0 (sz-auto))
+  (assert-eq (bm-at model 0 8) 3200 "an automatic authored preference cannot erase a ratio-derived result")
+  (mp-stretch model 0 6400) (mp-block model facts 0 (sz-auto)) (mp-gaps model 0 12800)
+  (assert-eq (bm-at model 0 8) 6400 "a definite stretched size remains owned by flex")
+  (assert-eq (bm-at model 0 41) 640 "a stretched cross size supplies the actual block gap basis")))
+
+(deftest test-definite-math-height-and-indefinite-rebase-control-ratio-transfer
+ (let [^Cells model (new-cells) ^Cells facts (new-cells) ^Cells plans (new-cells) ^Cells styles (new-cells)]
+  (mt-box model) (af-push facts 1 1 0 0 0 1 0 1 0 0 0 0)
+  (cells-set model 66 17) (cells-push styles 66) (cells-push styles 17)
+  (mt-plan model plans 8 1 (text-blob "max(30px,50%)"))
+  (mm-create-at model (mp-address 0) 1 16 styles plans)
+  (mp-block model facts 0 12800)
+  (assert-eq (bm-at model 0 66) 16 "independent definite height disables automatic ratio transfer")
+  (mp-block model facts 0 (sz-auto))
+  (assert-eq (bm-at model 0 66) 17 "an indefinite containing height restores the authored automatic transfer flag")))
+
+(deftest test-resolved-inline-program-supplies-flex-specified-size-suggestion
+ (let [^Cells model (new-cells) ^Cells plans (new-cells) ^Cells styles (new-cells)]
+  (mt-box model) (ar-set model 0 2 1 113)
+  (mt-plan model plans 9 0 (text-blob "min(100px,50%)"))
+  (mm-create-at model (mp-address 0) 1 0 styles plans)
+  (mp-inline model 0 6400)
+  (assert-eq (bm-at model 0 66) 97 "a definite math width is no longer an automatic inline preference")
+  (assert-eq (ar-flex-minimum model 0 17060 3200) 3200 "the specified suggestion caps a long word's automatic flex minimum")
+  (mp-inline model 0 12800)
+  (assert-eq (ar-flex-minimum model 0 17060 6400) 6400 "rebasing preserves the new specified-size suggestion")))

@@ -1,0 +1,72 @@
+{
+  "driver_sources": {
+    "go": {
+      "files": 450,
+      "sha256": "20b7bde1223a548dd5f86c690d1be76dfdff6ca6b8c8c2130e6c9dea4ccc2f66"
+    },
+    "rust": {
+      "files": 448,
+      "sha256": "e87f14f2ff5d3d31bce6ba652ba805aae95caa4f304df18f26795983db4f9a9a"
+    },
+    "java": {
+      "files": 347,
+      "sha256": "7d61f8959f67900715e84059ac552d6d2ba0ff326ae75c4f99e69989d8fde624"
+    },
+    "csharp": {
+      "files": 347,
+      "sha256": "61565ca5d4ebe571e7a697f3064a0d9ad5d902c2ba8ee3446b80b0f7bdf19fd2"
+    }
+  },
+  "implementation_sha256": "f390e02b5fd36c4287775d480f654feb244260bbdc138f2306f728fefe9f9309",
+  "driver_source_sha256": "bd606d2ae6fb7e1fe4557c5a69970913ddb19c89bd37c979002faeec2be95afd",
+  "layout-math-register": {
+    "hashes": {
+      "go": "4282a3eb6b4de60aee4aebdad1ec79c4937572da90821bb09305218ef3c88b0b",
+      "rust": "4282a3eb6b4de60aee4aebdad1ec79c4937572da90821bb09305218ef3c88b0b",
+      "java": "4282a3eb6b4de60aee4aebdad1ec79c4937572da90821bb09305218ef3c88b0b",
+      "csharp": "4282a3eb6b4de60aee4aebdad1ec79c4937572da90821bb09305218ef3c88b0b"
+    },
+    "qpdf": true,
+    "source_sha256": "3aef65474f4f9766daa219380db0b81e20b03211f779112281bc021b5ad5dca9"
+  },
+  "layoutmathinput/values": {
+    "hashes": {
+      "go": "0c17851f91cf28be8b2711bc9e55914d41dcf8857c42a5bf521aa096fd697922",
+      "rust": "0c17851f91cf28be8b2711bc9e55914d41dcf8857c42a5bf521aa096fd697922",
+      "java": "0c17851f91cf28be8b2711bc9e55914d41dcf8857c42a5bf521aa096fd697922",
+      "csharp": "0c17851f91cf28be8b2711bc9e55914d41dcf8857c42a5bf521aa096fd697922"
+    },
+    "qpdf": true,
+    "source_sha256": "7216770db392932457e9f461215bcf3d94022cc396242abda6179b8324ea91bd"
+  },
+  "frozen_control": {
+    "failures": [
+      "raster"
+    ],
+    "per_page": [
+      {
+        "mae": 0.03828829656862745,
+        "ink_diff": 0.4305672312335488
+      }
+    ],
+    "text_diff": 0.0,
+    "text_edits": [],
+    "region_failures": [
+      "region colour/ink"
+    ],
+    "regions": [
+      {
+        "mae": 0.10126463779956427,
+        "ink_diff": 0.5778457653457654
+      },
+      {
+        "mae": 0.2528714596949891,
+        "ink_diff": 0.4125131500383839
+      },
+      {
+        "mae": 0.24784313725490195,
+        "ink_diff": 0.4907679033649698
+      }
+    ]
+  }
+}

@@ -4,6 +4,7 @@
 package tabledata
 
 import (
+	"nome/modelmeta"
 	"nome/port"
 )
 
@@ -123,7 +124,7 @@ func TdBase(model *port.Cells, box int32) int32 {
 	if slot >= port.CellsLen(model) {
 		return -1
 	}
-	var p int32 = port.CellsAt(model, slot)
+	var p int32 = modelmeta.MmBaseAt(model, slot)
 	if p < 0 {
 		return -1
 	}
@@ -155,7 +156,7 @@ func TdSet(model *port.Cells, box int32, f int32, v int32) int32 {
 func TdNew(model *port.Cells, box int32, grid int32) int32 {
 	var p int32 = port.CellsLen(model)
 	var i int32 = 0
-	port.CellsSet(model, (box*TdModelStride())+TdSlot(), p)
+	modelmeta.MmSetBaseAt(model, (box*TdModelStride())+TdSlot(), p)
 	port.CellsPush(model, -17021)
 	for i < TdStride() {
 		port.CellsPush(model, 0)

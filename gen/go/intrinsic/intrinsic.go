@@ -8,6 +8,8 @@ import (
 	"nome/aspectratio"
 	"nome/blocklayout"
 	"nome/boxtree"
+	"nome/display"
+	"nome/layoutplans"
 	"nome/lines"
 	"nome/lu"
 	"nome/para"
@@ -247,6 +249,26 @@ func inInnerMax(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *p
 	return wide
 }
 
+func inFlex(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, intr *port.Cells, box int32, field int32) int32 {
+	var n int32 = boxtree.BxAt(boxes, box, boxtree.BfCount())
+	var i int32 = 0
+	var total int32 = 0
+	var count int32 = 0
+	for i < n {
+		var child int32 = boxtree.BxKid(boxes, kids, box, i)
+		if inCounts(facts, model, child) == 1 {
+			var inner int32 = InInner(boxes, kids, facts, model, intr, child, field)
+			total += InOuter(model, child, inner)
+			count += 1
+		}
+		i += 1
+	}
+	if count > 1 {
+		total += (count - 1) * layoutplans.MpEval(model, box, 41, 0, 0)
+	}
+	return total
+}
+
 func InInner(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, intr *port.Cells, box int32, field int32) int32 {
 	// A box's own intrinsic inline size -- its CONTENT size, which
 	// `in-outer` then wraps.
@@ -266,6 +288,9 @@ func InInner(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port
 	// min is still the largest child, but max sums a run of floats --
 	// so `field` now picks the fold and not just the cell read at the
 	// bottom of it.
+	if ((layoutplans.MpFlags(model, box) & 128) == 128) && (boxtree.BxAt(boxes, box, boxtree.BfInner()) == display.ItFlex()) {
+		return inFlex(boxes, kids, facts, model, intr, box, field)
+	}
 	var said int32 = blocklayout.BmInlineOf(model, box)
 	if sizing.SzIsAuto(said) == 0 {
 		return lu.LuClamp(said)
@@ -314,6 +339,12 @@ func InFill(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.
 		var ratioMin int32 = aspectratio.ArIntrinsic(model, box, InAt(intr, box, InMin()))
 		var ratioMax int32 = aspectratio.ArIntrinsic(model, box, InAt(intr, box, InMax()))
 		inSet(intr, box, ratioMin, ratioMax)
+		return 0
+	}
+	if ((layoutplans.MpFlags(model, box) & 128) == 128) && (boxtree.BxAt(boxes, box, boxtree.BfInner()) == display.ItFlex()) {
+		var flexmin int32 = inFlex(boxes, kids, facts, model, intr, box, InMin())
+		var flexmax int32 = inFlex(boxes, kids, facts, model, intr, box, InMax())
+		inSet(intr, box, flexmin, flexmax)
 		return 0
 	}
 	var said int32 = blocklayout.BmInlineOf(model, box)

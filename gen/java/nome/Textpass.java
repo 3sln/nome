@@ -1440,6 +1440,7 @@ public final class Textpass {
         } else {
             indent = Usedlen.ulLength(lens, el, Usedlen.ulTextIndent());
         }
+        indent = Usedlen.ulDeferredValue(lens, el, Usedlen.ulTextIndent(), avail, indent);
         // `tab-size` (D905): a preserved tab reaches the next stop.
         if (space > 0) {
             tabw = Usedlen.ulTabWidth(lens, el, space);

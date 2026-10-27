@@ -16,7 +16,9 @@ import (
 	"nome/floats"
 	"nome/fragment"
 	"nome/gridtrack"
+	"nome/layoutplans"
 	"nome/lu"
+	"nome/modelmeta"
 	"nome/multicol"
 	"nome/pagecol"
 	"nome/port"
@@ -253,6 +255,10 @@ func BmMcFill() int32 {
 }
 
 func BmCount(model *port.Cells) int32 {
+	var exact int32 = modelmeta.MmRowCount(model, tabledata.TdSlot())
+	if exact > 0 {
+		return exact
+	}
 	return port.CellsLen(model) / BmStride()
 }
 
@@ -267,6 +273,9 @@ func BmAt(model *port.Cells, box int32, field int32) int32 {
 	}
 	if box >= BmCount(model) {
 		return 0
+	}
+	if field == tabledata.TdSlot() {
+		return modelmeta.MmBaseAt(model, (box*BmStride())+field)
 	}
 	return port.CellsAt(model, (box*BmStride())+field)
 }
@@ -499,12 +508,18 @@ func BmResolveBlocks(model *port.Cells, facts *port.Cells, boxes *port.Cells, ki
 		}
 		port.CellsSet(model, crow+BmBorderBox(), cflags-2)
 	}
+	layoutplans.MpBlock(model, facts, box, cblock)
 	if BmAt(model, box, BmMinBlock()) > 0 {
 		adjoin.AfSet(facts, box, adjoin.AfMinHeightZero(), 0)
 	}
 	var inner int32 = cblock
 	if boxtree.BxAt(boxes, box, boxtree.BfOuter()) != display.OtInline() {
 		inner = BmAt(model, box, BmBlockSize())
+		if layoutplans.MpFlags(model, box) != 0 {
+			if (layoutplans.MpFlags(model, box) & 256) == 0 {
+				inner = sizing.SzAuto()
+			}
+		}
 	}
 	var n int32 = boxtree.BxAt(boxes, box, boxtree.BfCount())
 	var k int32 = 0
@@ -598,6 +613,7 @@ func BmResolveEdges(model *port.Cells, box int32, avail int32) int32 {
 		}
 		port.CellsSet(model, row+BmBorderBox(), flags-1)
 	}
+	layoutplans.MpInline(model, box, avail)
 	return 0
 }
 
@@ -1034,6 +1050,10 @@ func BlContentInlineCache(model *port.Cells, boxes *port.Cells, kids *port.Cells
 		replacedsize.NrInline(model, box, content, BmBlockSize())
 	}
 	aspectratio.ArHeight(model, box, content)
+	if (aspectratio.ArFlags(model, box) & 1) == 1 {
+		modelmeta.MmSetFlagAt(model, (box*BmStride())+tabledata.TdSlot(), 256, 1)
+	}
+	layoutplans.MpGaps(model, box, content)
 	if box < port.CellsLen(out) {
 		port.CellsSet(out, box, content)
 	}
@@ -2827,7 +2847,11 @@ func blColItem(cands *port.Cells, frags *port.Cells, model *port.Cells, facts *p
 			}
 		}
 	}
-	if lo == 0 {
+	if (sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 0) && (adjoin.AfAt(facts, box, adjoin.AfHeightAuto()) == 0) {
+		var mainBasis int32 = BmAt(model, box, BmBlockSize())
+		base = layoutplans.MpEval(model, kb, 37, mainBasis, base)
+	}
+	if (lo == 0) && ((layoutplans.MpFlags(model, kb) == 0) || ((layoutplans.MpFlags(model, kb) & 2) == 2)) {
 		if adjoin.AfAt(facts, kb, adjoin.AfHeightAuto()) == 1 {
 			lo = h
 		}

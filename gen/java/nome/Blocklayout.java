@@ -174,6 +174,10 @@ public final class Blocklayout {
         return 63;
     }
     public static int bmCount(nome.Port.Cells model) {
+        int exact = Modelmeta.mmRowCount(model, Tabledata.tdSlot());
+        if (exact > 0) {
+            return exact;
+        }
         return nome.Port.cellsLen(model) / bmStride();
     }
     public static int bmAt(nome.Port.Cells model, int box, int field) {
@@ -187,6 +191,9 @@ public final class Blocklayout {
         }
         if (box >= bmCount(model)) {
             return 0;
+        }
+        if (field == Tabledata.tdSlot()) {
+            return Modelmeta.mmBaseAt(model, (box * bmStride()) + field);
         }
         return nome.Port.cellsAt(model, (box * bmStride()) + field);
     }
@@ -403,12 +410,18 @@ public final class Blocklayout {
             }
             nome.Port.cellsSet(model, crow + bmBorderBox(), cflags - 2);
         }
+        Layoutplans.mpBlock(model, facts, box, cblock);
         if (bmAt(model, box, bmMinBlock()) > 0) {
             Adjoin.afSet(facts, box, Adjoin.afMinHeightZero(), 0);
         }
         int inner = cblock;
         if (Boxtree.bxAt(boxes, box, Boxtree.bfOuter()) != Display.otInline()) {
             inner = bmAt(model, box, bmBlockSize());
+            if (Layoutplans.mpFlags(model, box) != 0) {
+                if ((Layoutplans.mpFlags(model, box) & 256) == 0) {
+                    inner = Sizing.szAuto();
+                }
+            }
         }
         int n = Boxtree.bxAt(boxes, box, Boxtree.bfCount());
         int k = 0;
@@ -500,6 +513,7 @@ public final class Blocklayout {
             }
             nome.Port.cellsSet(model, row + bmBorderBox(), flags - 1);
         }
+        Layoutplans.mpInline(model, box, avail);
         return 0;
     }
     public static int bmUsedInline(nome.Port.Cells model, int box, int avail) {
@@ -899,6 +913,10 @@ public final class Blocklayout {
             Replacedsize.nrInline(model, box, content, bmBlockSize());
         }
         Aspectratio.arHeight(model, box, content);
+        if ((Aspectratio.arFlags(model, box) & 1) == 1) {
+            Modelmeta.mmSetFlagAt(model, (box * bmStride()) + Tabledata.tdSlot(), 256, 1);
+        }
+        Layoutplans.mpGaps(model, box, content);
         if (box < nome.Port.cellsLen(out)) {
             nome.Port.cellsSet(out, box, content);
         }
@@ -2611,7 +2629,11 @@ public final class Blocklayout {
                 }
             }
         }
-        if (lo == 0) {
+        if ((Sizing.szIsAuto(bmAt(model, box, bmBlockSize())) == 0) && (Adjoin.afAt(facts, box, Adjoin.afHeightAuto()) == 0)) {
+            int mainBasis = bmAt(model, box, bmBlockSize());
+            base = Layoutplans.mpEval(model, kb, 37, mainBasis, base);
+        }
+        if ((lo == 0) && ((Layoutplans.mpFlags(model, kb) == 0) || ((Layoutplans.mpFlags(model, kb) & 2) == 2))) {
             if (Adjoin.afAt(facts, kb, Adjoin.afHeightAuto()) == 1) {
                 lo = h;
             }

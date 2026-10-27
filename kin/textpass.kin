@@ -53,7 +53,7 @@
                                    us-overflow-y]]
             [nome.usedlen :refer [ul-font-size ul-used-line-height ul-length
                                   ul-pct-of ul-tab-width ul-letter-spacing
-                                  ul-word-spacing ul-text-indent
+                                  ul-deferred-value ul-word-spacing ul-text-indent
                                   ul-text-decoration-thickness]]
             [nome.kwtable :refer [kw-index kw-index-cells kw-space
                                   kw-word-end kwt-overflow kwt-text-overflow
@@ -1412,6 +1412,7 @@
             (if (!= ipct (sz-auto))
               (set indent (lu-scale avail ipct 6400))
               (set indent (ul-length lens el (ul-text-indent))))
+            (set indent (ul-deferred-value lens el (ul-text-indent) avail indent))
             (comment "`tab-size` (D905): a preserved tab reaches the next stop.")
             (if (> space 0)
               (do (set tabw (ul-tab-width lens el space))

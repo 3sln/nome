@@ -1,0 +1,9 @@
+{
+  "prior_documents": 63,
+  "contracts_exact": true,
+  "chrome_records_exact": true,
+  "prior_fingerprints_exact": true,
+  "measurements_exact": true,
+  "manual_reference_exact": true,
+  "acceptance_passed": 64
+}

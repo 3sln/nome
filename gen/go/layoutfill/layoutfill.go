@@ -20,7 +20,9 @@ import (
 	"nome/geom"
 	"nome/gridtemplate"
 	"nome/kwtable"
+	"nome/lengthattach"
 	"nome/mathdata"
+	"nome/modelmeta"
 	"nome/multicol"
 	"nome/pagecol"
 	"nome/paintfill"
@@ -31,6 +33,7 @@ import (
 	"nome/round"
 	"nome/sizing"
 	"nome/svginline"
+	"nome/tabledata"
 	"nome/tags"
 	"nome/usedlen"
 	"nome/usedtext"
@@ -951,6 +954,22 @@ func LoLayoutFacts(boxes *port.Cells, nodes *port.Cells, source *port.Cells, t [
 				}
 			}
 			b += 1
+		}
+	}
+	var attached int32 = 0
+	b = 0
+	for b < n {
+		var pe int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
+		if pe >= 0 {
+			var pm int32 = LoMode(wmd, pe)
+			var pd int32 = wm.WmUsedDir(pm, LoDir(wmd, pe), wm.WmMixed())
+			attached += lengthattach.MpAttach(model, lens, t, rows, pe, b, n, pm, pd, boxtree.BxAt(boxes, b, boxtree.BfOuter()), boxtree.BxAt(boxes, b, boxtree.BfInner()))
+		}
+		b += 1
+	}
+	if attached > 0 {
+		if modelmeta.MmHeadAt(model, tabledata.TdSlot()) < 0 {
+			modelmeta.MmCreateAt(model, tabledata.TdSlot(), n, 0, port.NewCells(), port.NewCells())
 		}
 	}
 	return n

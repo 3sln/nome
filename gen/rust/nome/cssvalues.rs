@@ -2746,14 +2746,20 @@ pub(crate) fn eval_clamp(mut stack: &mut crate::port::Cells) -> i32 {
     push64(stack, t, r);
     return 1;
 }
-pub fn eval_math(mut stack: &mut crate::port::Cells, prog: &mut crate::port::Cells, ctx: &mut crate::port::Cells) -> i32 {
+pub fn eval_math_range(mut stack: &mut crate::port::Cells, prog: &mut crate::port::Cells, ctx: &mut crate::port::Cells, from: i32, to: i32) -> i32 {
     // Run a program. Answers the sort; on success the one remaining
     // entry is the answer, which `math-value` reads off.
-    let n: i32 = crate::port::cells_len(prog);
-    let mut j: i32 = 0;
+    if (from < 0) || ((to < from) || (to > crate::port::cells_len(prog))) {
+        return ev_invalid();
+    }
+    let n: i32 = to;
+    let mut j: i32 = from;
     while j < n {
         let op: i32 = crate::port::cells_at(prog, j);
         if op == pg_dim() {
+            if (j + 4) > n {
+                return ev_invalid();
+            }
             let wide: i64 = ((crate::port::cells_at(prog, j + 1) as i64) * v64_split()) + (crate::port::cells_at(prog, j + 2) as i64);
             let v: i32 = i64_i32(wide);
             let kind: i32 = crate::port::cells_at(prog, j + 3);
@@ -2798,6 +2804,11 @@ pub fn eval_math(mut stack: &mut crate::port::Cells, prog: &mut crate::port::Cel
             }
             j += 4;
         } else {
+            if ((op == pg_min()) || (op == pg_max())) || ((op == pg_hypot()) || (op == pg_log())) {
+                if (j + 1) >= n {
+                    return ev_invalid();
+                }
+            }
             if crate::port::cells_len(stack) < ent_cells() {
                 return ev_invalid();
             }
@@ -2945,6 +2956,10 @@ pub fn eval_math(mut stack: &mut crate::port::Cells, prog: &mut crate::port::Cel
         return ev_invalid();
     }
     return crate::port::cells_at(stack, 0);
+}
+pub fn eval_math(mut stack: &mut crate::port::Cells, prog: &mut crate::port::Cells, ctx: &mut crate::port::Cells) -> i32 {
+    let n: i32 = crate::port::cells_len(prog);
+    return eval_math_range(stack, prog, ctx, 0, n);
 }
 pub fn math_angle_64(stack: &mut crate::port::Cells, wrap: i32) -> i32 {
     let mut wide: i64 = ((crate::port::cells_at(stack, 1) as i64) * v64_split()) + (crate::port::cells_at(stack, 2) as i64);

@@ -900,6 +900,22 @@ public final class Layoutfill {
                 b += 1;
             }
         }
+        int attached = 0;
+        b = 0;
+        while (b < n) {
+            int pe = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
+            if (pe >= 0) {
+                int pm = loMode(wmd, pe);
+                int pd = Wm.wmUsedDir(pm, loDir(wmd, pe), Wm.wmMixed());
+                attached += Lengthattach.mpAttach(model, lens, t, rows, pe, b, n, pm, pd, Boxtree.bxAt(boxes, b, Boxtree.bfOuter()), Boxtree.bxAt(boxes, b, Boxtree.bfInner()));
+            }
+            b += 1;
+        }
+        if (attached > 0) {
+            if (Modelmeta.mmHeadAt(model, Tabledata.tdSlot()) < 0) {
+                Modelmeta.mmCreateAt(model, Tabledata.tdSlot(), n, 0, nome.Port.newCells(), nome.Port.newCells());
+            }
+        }
         return n;
     }
     public static int loAttr(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el, int w) {

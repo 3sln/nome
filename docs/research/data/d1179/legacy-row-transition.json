@@ -1,0 +1,11 @@
+{
+  "old_name": "and a min across the basis is auto",
+  "old_equivalence": "width:min(50%,60px) == auto",
+  "new_name": "a min resolves its actual containing-block basis",
+  "new_equivalence": "width:min(50%,60px) == 60px",
+  "basis_css_px": 637.5,
+  "percentage_branch_css_px": 318.75,
+  "result_css_px": 60,
+  "spec": "https://www.w3.org/TR/css-values-4/#min-max-clamp",
+  "reason": "D906 explicitly parked cross-basis min() as auto. D1179 supplies the real layout basis; retaining that old expectation would require preserving the missing feature."
+}

@@ -10,6 +10,7 @@ import (
 	"nome/cssvalues"
 	"nome/dom"
 	"nome/kwtable"
+	"nome/lengthplans"
 	"nome/linebox"
 	"nome/lu"
 	"nome/port"
@@ -295,6 +296,32 @@ func ulHasPctAt(t []byte, from int32, to int32) int32 {
 	return 0
 }
 
+func ulCloseNode(t []byte, rows *port.Cells, sizes *port.Cells, el int32, root int32, vw int32, vh int32, toks *port.Cells, prog *port.Cells, ops *port.Cells, ctx *port.Cells, pool *port.Cells, keys *port.Cells) int32 {
+	var k int32 = 0
+	for k < UlCount() {
+		var slot int32 = UlSlot(k)
+		var at int32 = usedtext.UtAt(rows, el, slot)
+		if at >= 0 {
+			var from int32 = ulFrom(t, rows, at)
+			var to int32 = ulTo(t, rows, at)
+			if ulHasPctAt(t, from, to) == 1 {
+				var em int32 = UlFontSize(sizes, usedtext.UtWriter(rows, el, slot), root)
+				port.CellsDrop(toks, 0)
+				csstokens.CssTokenizeRange(toks, t, from, to)
+				cssvalues.CtxFill(ctx, em, root, 0, 0, 0, 0, vw, vh, 0)
+				port.CellsDrop(prog, 0)
+				port.CellsDrop(ops, 0)
+				var nt int32 = port.CellsLen(toks)
+				if cssvalues.ParseMathRange(prog, ops, t, toks, 0, nt) == 1 {
+					lengthplans.LpSave((el*UlCount())+k, ctx, prog, pool, keys)
+				}
+			}
+		}
+		k += 1
+	}
+	return 0
+}
+
 func UlFill(t []byte, rows *port.Cells, nodes *port.Cells, sizes *port.Cells, lens *port.Cells, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, split *port.Cells, share *port.Cells, root int32, vw int32, vh int32) int32 {
 	// Extend `sizes` and `lens` to every node the table has rows for.
 	// The four scratch arenas and `ctx` are the host's, handed in once;
@@ -309,7 +336,10 @@ func UlFill(t []byte, rows *port.Cells, nodes *port.Cells, sizes *port.Cells, le
 	// `share` shares nothing: every node is evaluated.
 	var n int32 = usedtext.UtNodeCount(rows)
 	var first int32 = port.CellsLen(sizes)
+	var planPool *port.Cells = port.NewCells()
+	var planKeys *port.Cells = port.NewCells()
 	var e int32 = first
+	lengthplans.LpDetach(lens, planPool, planKeys)
 	for e < n {
 		port.CellsPush(sizes, -1)
 		e += 1
@@ -330,6 +360,7 @@ func UlFill(t []byte, rows *port.Cells, nodes *port.Cells, sizes *port.Cells, le
 	for el < n {
 		var lrep int32 = styleshare.SyRepOf(share, el)
 		var k int32 = 0
+		var late int32 = 0
 		if lrep < el {
 			var lbase int32 = (lrep * UlCount()) * UlStride()
 			var lcount int32 = UlCount() * UlStride()
@@ -339,6 +370,7 @@ func UlFill(t []byte, rows *port.Cells, nodes *port.Cells, sizes *port.Cells, le
 				port.CellsPush(lens, lv)
 				q += 1
 			}
+			lengthplans.LpAlias(planKeys, lrep, el, UlCount())
 			k = UlCount()
 		}
 		for k < UlCount() {
@@ -368,6 +400,13 @@ func UlFill(t []byte, rows *port.Cells, nodes *port.Cells, sizes *port.Cells, le
 						spct = port.CellsAt(split, 0)
 						sadd = port.CellsAt(split, 1)
 					}
+					if (k == UlRowGap()) || (k == UlColumnGap()) {
+						late = 1
+					} else if (k == UlLineHeight()) || ((k == UlVerticalAlign()) || (k >= UlMargin())) {
+						if lengthplans.LpBranch(prog) == 1 {
+							late = 1
+						}
+					}
 				}
 			}
 			port.CellsPush(lens, sort)
@@ -377,8 +416,12 @@ func UlFill(t []byte, rows *port.Cells, nodes *port.Cells, sizes *port.Cells, le
 			port.CellsPush(lens, sadd)
 			k += 1
 		}
+		if late == 1 {
+			ulCloseNode(t, rows, sizes, el, root, vw, vh, toks, prog, ops, ctx, planPool, planKeys)
+		}
 		el += 1
 	}
+	lengthplans.LpAttach(lens, planPool, planKeys)
 	return n
 }
 
@@ -389,7 +432,7 @@ func UlSort(lens *port.Cells, el int32, k int32) int32 {
 		return cssvalues.EvInvalid()
 	}
 	var i int32 = ((el * UlCount()) + k) * UlStride()
-	if (i + 1) >= port.CellsLen(lens) {
+	if (i + 1) >= lengthplans.LpDenseSize(lens) {
 		return cssvalues.EvInvalid()
 	}
 	return port.CellsAt(lens, i)
@@ -409,7 +452,7 @@ func ulCell(lens *port.Cells, el int32, k int32, c int32) int32 {
 		return 0
 	}
 	var i int32 = (((el * UlCount()) + k) * UlStride()) + c
-	if i >= port.CellsLen(lens) {
+	if i >= lengthplans.LpDenseSize(lens) {
 		return 0
 	}
 	return port.CellsAt(lens, i)
@@ -423,6 +466,21 @@ func UlLength(lens *port.Cells, el int32, k int32) int32 {
 		return UlValue(lens, el, k)
 	}
 	return 0
+}
+
+func UlDeferredValue(lens *port.Cells, el int32, k int32, basis int32, fallback int32) int32 {
+	var payload int32 = lengthplans.LpFind(lens, (el*UlCount())+k)
+	if payload < 0 {
+		return fallback
+	}
+	if lengthplans.LpIsBranch(lens, payload) == 0 {
+		return fallback
+	}
+	var value int32 = lengthplans.LpEval(lens, payload, basis)
+	if value == sizing.SzAuto() {
+		return fallback
+	}
+	return value
 }
 
 func UlTimes(a int32, f int32) int32 {
@@ -444,6 +502,14 @@ func UlUsedLineHeight(t []byte, rows *port.Cells, lens *port.Cells, sizes *port.
 	// `normal` (D902). A NUMBER IS INHERITED AS THE NUMBER and
 	// multiplies the element's OWN font size -- CSS 2.1 §10.8.1 -- where
 	// a percentage is computed at its writer, like an `em`.
+	var payload int32 = lengthplans.LpFind(lens, (el*UlCount())+UlLineHeight())
+	if payload >= 0 {
+		if lengthplans.LpIsBranch(lens, payload) == 1 {
+			var writer int32 = usedtext.UtWriter(rows, el, usedtext.UsLineHeight())
+			var em int32 = UlFontSize(sizes, writer, root)
+			return UlDeferredValue(lens, el, UlLineHeight(), em, 0)
+		}
+	}
 	var sort int32 = UlSort(lens, el, UlLineHeight())
 	var v int32 = UlValue(lens, el, UlLineHeight())
 	if sort == cssvalues.EvNumber() {
@@ -550,6 +616,12 @@ func UlAlignShift(t []byte, rows *port.Cells, lens *port.Cells, el int32, size i
 	}
 	if align != linebox.LbLength() {
 		return 0
+	}
+	var payload int32 = lengthplans.LpFind(lens, (el*UlCount())+UlVerticalAlign())
+	if payload >= 0 {
+		if lengthplans.LpIsBranch(lens, payload) == 1 {
+			return UlDeferredValue(lens, el, UlVerticalAlign(), lh, 0)
+		}
 	}
 	if UlSort(lens, el, UlVerticalAlign()) == cssvalues.EvPercent() {
 		return int32((int64(lh) * int64(UlValue(lens, el, UlVerticalAlign()))) / int64(cssvalues.One()))

@@ -23,8 +23,10 @@ import (
 	"nome/gridtemplate"
 	"nome/gridtrack"
 	"nome/impose"
+	"nome/layoutplans"
 	"nome/limits"
 	"nome/lu"
+	"nome/modelmeta"
 	"nome/multicol"
 	"nome/port"
 	"nome/positioned"
@@ -1792,6 +1794,10 @@ func rdFlexLines(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts *
 			var kid int32 = rdFlexKid(boxes, kids, facts, b, start+m)
 			if kid >= 0 {
 				port.CellsSet(model, (kid*blocklayout.BmStride())+blocklayout.BmInlineSize(), port.CellsAt(target, m))
+				layoutplans.MpOwned(model, kid, 0)
+				if modelmeta.MmHeadAt(model, layoutplans.MpAddress(kid)) >= 0 {
+					port.CellsSet(model, (kid*blocklayout.BmStride())+blocklayout.BmInlinePct(), sizing.SzAuto())
+				}
 				port.CellsSet(model, (kid*blocklayout.BmStride())+blocklayout.BmFlexLine(), ln)
 			}
 			m += 1
@@ -1920,10 +1926,12 @@ func RdFlexWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 					if adjoin.AfAt(facts, kid, adjoin.AfFlow()) == 1 {
 						if (sizing.SzIsAuto(stretchCross) == 0) && (blocklayout.BmAt(model, kid, blocklayout.BmAlignSelf()) == flexcross.CaStretch()) {
 							aspectratio.ArRowHeight(model, kid, stretchCross)
+							layoutplans.MpStretch(model, kid, stretchCross)
 						}
 						var basis int32 = blocklayout.BmAt(model, kid, blocklayout.BmFlexBasis())
 						var containingWidth int32 = port.CellsAt(widths, b)
-						var width int32 = blocklayout.BmUsedInline(model, kid, containingWidth)
+						var allocatedWidth int32 = blocklayout.BmUsedInline(model, kid, containingWidth)
+						var width int32 = layoutplans.MpBase(model, kid, 0, containingWidth, allocatedWidth)
 						var imin int32 = blocklayout.BlInAt(intr, kid, blocklayout.BlInMin())
 						var base int32 = blocklayout.BlInAt(intr, kid, blocklayout.BlInMax())
 						var lo int32 = blocklayout.BmAt(model, kid, blocklayout.BmMinInlineSize())
@@ -1941,7 +1949,8 @@ func RdFlexWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 						if sizing.SzIsAuto(blocklayout.BmAt(model, kid, blocklayout.BmBasisPct())) == 0 {
 							base = lu.LuScale(port.CellsAt(widths, b), blocklayout.BmAt(model, kid, blocklayout.BmBasisPct()), 6400)
 						}
-						if lo == 0 {
+						base = layoutplans.MpEval(model, kid, 37, containingWidth, base)
+						if (lo == 0) && ((modelmeta.MmHeadAt(model, layoutplans.MpAddress(kid)) < 0) || ((layoutplans.MpFlags(model, kid) & 1) == 1)) {
 							lo = imin
 							if sizing.SzIsAuto(width) == 0 {
 								if width < lo {
@@ -2461,7 +2470,7 @@ func RdGridWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 						rupto = rfat + (rreps * rfw)
 					}
 					rdGridRowCollapse(rtracks, gpitems, gpout, got, nr, rfrom, rupto, sizes)
-					port.CellsSet(model, (b*blocklayout.BmStride())+blocklayout.BmGridRowtab(), port.CellsLen(model))
+					modelmeta.MmSetBaseAt(model, (b*blocklayout.BmStride())+blocklayout.BmGridRowtab(), port.CellsLen(model))
 					port.CellsPush(model, nr)
 					for rc < (nr * 4) {
 						port.CellsPush(model, port.CellsAt(rtracks, rc))
@@ -4153,6 +4162,10 @@ func rdFxOne(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 	// the containing block's own place for an absolute box (D942).
 	var box int32 = RdFxAt(fixed, i, RdFxBox())
 	var rtl int32 = 0
+	if modelmeta.MmHeadAt(model, layoutplans.MpAddress(box)) >= 0 {
+		layoutplans.MpInline(model, box, avail)
+		layoutplans.MpBlock(model, facts, box, room)
+	}
 	// THE LADDER'S OWN `rtl` IS THE STATIC-POSITION CONTAINING
 	// BLOCK'S `direction` (P3.16 RTL), `rd-statics` filled below --
 	// never `dir`, which is the PAGE's and only still used here to
@@ -4163,7 +4176,9 @@ func rdFxOne(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 	// §10.3.7 against the PAGE AREA, which is what `avail` is here:
 	// the same number `rd-page-frags` lays the root out in, because
 	// §9.6.1 says the page area is the containing block.
-	positioned.PoInline(avail, blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineStart()), 0, 0, blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineEnd()), blocklayout.BmInlineOf(model, box), rdFxInset(fixed, i, RdFxInlineStart(), RdFxInlineStartPct(), avail), rdFxInset(fixed, i, RdFxInlineEnd(), RdFxInlineEndPct(), avail), blocklayout.BmAt(model, box, blocklayout.BmMarginInlineStart()), blocklayout.BmAt(model, box, blocklayout.BmMarginInlineEnd()), RdFxAt(fixed, i, RdFxInlineHypo()), blocklayout.BlInAt(intr, box, blocklayout.BlInMin()), blocklayout.BlInAt(intr, box, blocklayout.BlInMax()), rtl, poi)
+	var ls int32 = layoutplans.MpEval(model, box, 102, avail, rdFxInset(fixed, i, RdFxInlineStart(), RdFxInlineStartPct(), avail))
+	var le int32 = layoutplans.MpEval(model, box, 103, avail, rdFxInset(fixed, i, RdFxInlineEnd(), RdFxInlineEndPct(), avail))
+	positioned.PoInline(avail, blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineStart()), 0, 0, blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineEnd()), blocklayout.BmInlineOf(model, box), ls, le, blocklayout.BmAt(model, box, blocklayout.BmMarginInlineStart()), blocklayout.BmAt(model, box, blocklayout.BmMarginInlineEnd()), RdFxAt(fixed, i, RdFxInlineHypo()), blocklayout.BlInAt(intr, box, blocklayout.BlInMin()), blocklayout.BlInAt(intr, box, blocklayout.BlInMax()), rtl, poi)
 	// AND THE CONTENTS IN EXACTLY THAT WIDTH. `bl-layout` resolves a
 	// box's own inline size against the space it is given, so the
 	// space to give it is the width the ladder chose plus the box's
@@ -4180,7 +4195,9 @@ func rdFxOne(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 	port.CellsDrop(flts, 0)
 	var inner int32 = lu.LuAdd(positioned.PoSize(poi), blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineStart())+blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineEnd()))
 	var frag int32 = blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, fxtokens, intr, heights, box, inner, lu.LuNone(), -1, breaks.BkTypePage(), mode, dir)
-	positioned.PoBlock(room, blocklayout.BmAt(model, box, blocklayout.BmEdgesBlockStart()), 0, 0, blocklayout.BmAt(model, box, blocklayout.BmEdgesBlockEnd()), blocklayout.BmAt(model, box, blocklayout.BmBlockSize()), rdFxInset(fixed, i, RdFxBlockStart(), RdFxBlockStartPct(), room), rdFxInset(fixed, i, RdFxBlockEnd(), RdFxBlockEndPct(), room), blocklayout.BmAt(model, box, blocklayout.BmMarginBlockStart()), blocklayout.BmAt(model, box, blocklayout.BmMarginBlockEnd()), RdFxAt(fixed, i, RdFxBlockHypo()), fragment.FrAt(frags, frag, fragment.FfBlockSize()), pob)
+	var bs int32 = layoutplans.MpEval(model, box, 100, room, rdFxInset(fixed, i, RdFxBlockStart(), RdFxBlockStartPct(), room))
+	var be int32 = layoutplans.MpEval(model, box, 101, room, rdFxInset(fixed, i, RdFxBlockEnd(), RdFxBlockEndPct(), room))
+	positioned.PoBlock(room, blocklayout.BmAt(model, box, blocklayout.BmEdgesBlockStart()), 0, 0, blocklayout.BmAt(model, box, blocklayout.BmEdgesBlockEnd()), blocklayout.BmAt(model, box, blocklayout.BmBlockSize()), bs, be, blocklayout.BmAt(model, box, blocklayout.BmMarginBlockStart()), blocklayout.BmAt(model, box, blocklayout.BmMarginBlockEnd()), RdFxAt(fixed, i, RdFxBlockHypo()), fragment.FrAt(frags, frag, fragment.FfBlockSize()), pob)
 	// AND THE POINT IS PHYSICAL (D931), as every other placement is:
 	// the page area's corner in its mode, measured from whichever
 	// edges the mode says, with the box's own size taken off a far one.
@@ -4476,6 +4493,13 @@ func RdRelPercent(rel *port.Cells, relpct *port.Cells, boxes *port.Cells, kids *
 			}
 			k += 1
 		}
+		var pk int32 = 100
+		for pk < 104 {
+			if ((layoutplans.MpFlags(model, b) & 512) == 512) && (layoutplans.MpHas(model, b, pk) == 1) {
+				any = 1
+			}
+			pk += 1
+		}
 		if any == 1 {
 			if b < np {
 				var parent int32 = port.CellsAt(parents, b)
@@ -4505,6 +4529,12 @@ func RdRelPercent(rel *port.Cells, relpct *port.Cells, boxes *port.Cells, kids *
 							if hdef == 1 {
 								bt = lu.LuScale(ch, port.CellsAt(relpct, at+8), 6400)
 							}
+						}
+						l = layoutplans.MpEval(model, b, 102, cw, l)
+						r = layoutplans.MpEval(model, b, 103, cw, r)
+						if hdef == 1 {
+							t = layoutplans.MpEval(model, b, 100, ch, t)
+							bt = layoutplans.MpEval(model, b, 101, ch, bt)
 						}
 						port.CellsSet(rel, (b*RdRelStride())+RdRelX(), RdRelOffset(l, r, port.CellsAt(relpct, at)))
 						port.CellsSet(rel, (b*RdRelStride())+RdRelY(), RdRelOffset(t, bt, 0))

@@ -5,6 +5,8 @@ use crate::nome::adjoin::*;
 use crate::nome::aspectratio::*;
 use crate::nome::blocklayout::*;
 use crate::nome::boxtree::*;
+use crate::nome::display::*;
+use crate::nome::layoutplans::*;
 use crate::nome::lines::*;
 use crate::nome::lu::*;
 use crate::nome::para::*;
@@ -222,6 +224,25 @@ pub(crate) fn in_inner_max(boxes: &mut crate::port::Cells, kids: &mut crate::por
     wide = lu_max(wide, run);
     return wide;
 }
+pub(crate) fn in_flex(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, intr: &mut crate::port::Cells, r#box: i32, field: i32) -> i32 {
+    let n: i32 = bx_at(boxes, r#box, bf_count());
+    let mut i: i32 = 0;
+    let mut total: i32 = 0;
+    let mut count: i32 = 0;
+    while i < n {
+        let child: i32 = bx_kid(boxes, kids, r#box, i);
+        if in_counts(facts, model, child) == 1 {
+            let inner: i32 = in_inner(boxes, kids, facts, model, intr, child, field);
+            total += in_outer(model, child, inner);
+            count += 1;
+        }
+        i += 1;
+    }
+    if count > 1 {
+        total += (count - 1) * mp_eval(model, r#box, 41, 0, 0);
+    }
+    return total;
+}
 pub fn in_inner(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, intr: &mut crate::port::Cells, r#box: i32, field: i32) -> i32 {
     // A box's own intrinsic inline size -- its CONTENT size, which
     // `in-outer` then wraps.
@@ -241,6 +262,9 @@ pub fn in_inner(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, f
     // min is still the largest child, but max sums a run of floats --
     // so `field` now picks the fold and not just the cell read at the
     // bottom of it.
+    if ((mp_flags(model, r#box) & 128) == 128) && (bx_at(boxes, r#box, bf_inner()) == it_flex()) {
+        return in_flex(boxes, kids, facts, model, intr, r#box, field);
+    }
     let said: i32 = bm_inline_of(model, r#box);
     if sz_is_auto(said) == 0 {
         return lu_clamp(said);
@@ -287,6 +311,12 @@ pub fn in_fill(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, fa
         let ratio_min: i32 = ar_intrinsic(model, r#box, in_at(intr, r#box, in_min()));
         let ratio_max: i32 = ar_intrinsic(model, r#box, in_at(intr, r#box, in_max()));
         in_set(intr, r#box, ratio_min, ratio_max);
+        return 0;
+    }
+    if ((mp_flags(model, r#box) & 128) == 128) && (bx_at(boxes, r#box, bf_inner()) == it_flex()) {
+        let flexmin: i32 = in_flex(boxes, kids, facts, model, intr, r#box, in_min());
+        let flexmax: i32 = in_flex(boxes, kids, facts, model, intr, r#box, in_max());
+        in_set(intr, r#box, flexmin, flexmax);
         return 0;
     }
     let said: i32 = bm_inline_of(model, r#box);

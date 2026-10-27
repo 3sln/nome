@@ -2743,14 +2743,20 @@ public final class Cssvalues {
         push64(stack, t, r);
         return 1;
     }
-    public static int evalMath(nome.Port.Cells stack, nome.Port.Cells prog, nome.Port.Cells ctx) {
+    public static int evalMathRange(nome.Port.Cells stack, nome.Port.Cells prog, nome.Port.Cells ctx, int from, int to) {
         // Run a program. Answers the sort; on success the one remaining
         // entry is the answer, which `math-value` reads off.
-        int n = nome.Port.cellsLen(prog);
-        int j = 0;
+        if ((from < 0) || ((to < from) || (to > nome.Port.cellsLen(prog)))) {
+            return evInvalid();
+        }
+        int n = to;
+        int j = from;
         while (j < n) {
             int op = nome.Port.cellsAt(prog, j);
             if (op == pgDim()) {
+                if ((j + 4) > n) {
+                    return evInvalid();
+                }
                 long wide = (((long) nome.Port.cellsAt(prog, j + 1)) * v64Split()) + ((long) nome.Port.cellsAt(prog, j + 2));
                 int v = i64I32(wide);
                 int kind = nome.Port.cellsAt(prog, j + 3);
@@ -2795,6 +2801,11 @@ public final class Cssvalues {
                 }
                 j += 4;
             } else {
+                if (((op == pgMin()) || (op == pgMax())) || ((op == pgHypot()) || (op == pgLog()))) {
+                    if ((j + 1) >= n) {
+                        return evInvalid();
+                    }
+                }
                 if (nome.Port.cellsLen(stack) < entCells()) {
                     return evInvalid();
                 }
@@ -2942,6 +2953,10 @@ public final class Cssvalues {
             return evInvalid();
         }
         return nome.Port.cellsAt(stack, 0);
+    }
+    public static int evalMath(nome.Port.Cells stack, nome.Port.Cells prog, nome.Port.Cells ctx) {
+        int n = nome.Port.cellsLen(prog);
+        return evalMathRange(stack, prog, ctx, 0, n);
     }
     public static int mathAngle64(nome.Port.Cells stack, int wrap) {
         long wide = (((long) nome.Port.cellsAt(stack, 1)) * v64Split()) + ((long) nome.Port.cellsAt(stack, 2));

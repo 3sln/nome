@@ -244,6 +244,31 @@ public final class Usedlen {
         }
         return 0;
     }
+    public static int ulCloseNode(byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, int el, int root, int vw, int vh, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells ctx, nome.Port.Cells pool, nome.Port.Cells keys) {
+        int k = 0;
+        while (k < ulCount()) {
+            int slot = ulSlot(k);
+            int at = Usedtext.utAt(rows, el, slot);
+            if (at >= 0) {
+                int from = ulFrom(t, rows, at);
+                int to = ulTo(t, rows, at);
+                if (ulHasPctAt(t, from, to) == 1) {
+                    int em = ulFontSize(sizes, Usedtext.utWriter(rows, el, slot), root);
+                    nome.Port.cellsDrop(toks, 0);
+                    Csstokens.cssTokenizeRange(toks, t, from, to);
+                    Cssvalues.ctxFill(ctx, em, root, 0, 0, 0, 0, vw, vh, 0);
+                    nome.Port.cellsDrop(prog, 0);
+                    nome.Port.cellsDrop(ops, 0);
+                    int nt = nome.Port.cellsLen(toks);
+                    if (Cssvalues.parseMathRange(prog, ops, t, toks, 0, nt) == 1) {
+                        Lengthplans.lpSave((el * ulCount()) + k, ctx, prog, pool, keys);
+                    }
+                }
+            }
+            k += 1;
+        }
+        return 0;
+    }
     public static int ulFill(byte[] t, nome.Port.Cells rows, nome.Port.Cells nodes, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, nome.Port.Cells split, nome.Port.Cells share, int root, int vw, int vh) {
         // Extend `sizes` and `lens` to every node the table has rows for.
         // The four scratch arenas and `ctx` are the host's, handed in once;
@@ -258,7 +283,10 @@ public final class Usedlen {
         // `share` shares nothing: every node is evaluated.
         int n = Usedtext.utNodeCount(rows);
         int first = nome.Port.cellsLen(sizes);
+        nome.Port.Cells planPool = nome.Port.newCells();
+        nome.Port.Cells planKeys = nome.Port.newCells();
         int e = first;
+        Lengthplans.lpDetach(lens, planPool, planKeys);
         while (e < n) {
             nome.Port.cellsPush(sizes, -1);
             e += 1;
@@ -279,6 +307,7 @@ public final class Usedlen {
         while (el < n) {
             int lrep = Styleshare.syRepOf(share, el);
             int k = 0;
+            int late = 0;
             if (lrep < el) {
                 int lbase = (lrep * ulCount()) * ulStride();
                 int lcount = ulCount() * ulStride();
@@ -288,6 +317,7 @@ public final class Usedlen {
                     nome.Port.cellsPush(lens, lv);
                     q += 1;
                 }
+                Lengthplans.lpAlias(planKeys, lrep, el, ulCount());
                 k = ulCount();
             }
             while (k < ulCount()) {
@@ -317,6 +347,13 @@ public final class Usedlen {
                             spct = nome.Port.cellsAt(split, 0);
                             sadd = nome.Port.cellsAt(split, 1);
                         }
+                        if ((k == ulRowGap()) || (k == ulColumnGap())) {
+                            late = 1;
+                        } else if ((k == ulLineHeight()) || ((k == ulVerticalAlign()) || (k >= ulMargin()))) {
+                            if (Lengthplans.lpBranch(prog) == 1) {
+                                late = 1;
+                            }
+                        }
                     }
                 }
                 nome.Port.cellsPush(lens, sort);
@@ -326,8 +363,12 @@ public final class Usedlen {
                 nome.Port.cellsPush(lens, sadd);
                 k += 1;
             }
+            if (late == 1) {
+                ulCloseNode(t, rows, sizes, el, root, vw, vh, toks, prog, ops, ctx, planPool, planKeys);
+            }
             el += 1;
         }
+        Lengthplans.lpAttach(lens, planPool, planKeys);
         return n;
     }
     public static int ulSort(nome.Port.Cells lens, int el, int k) {
@@ -337,7 +378,7 @@ public final class Usedlen {
             return Cssvalues.evInvalid();
         }
         int i = ((el * ulCount()) + k) * ulStride();
-        if ((i + 1) >= nome.Port.cellsLen(lens)) {
+        if ((i + 1) >= Lengthplans.lpDenseSize(lens)) {
             return Cssvalues.evInvalid();
         }
         return nome.Port.cellsAt(lens, i);
@@ -355,7 +396,7 @@ public final class Usedlen {
             return 0;
         }
         int i = (((el * ulCount()) + k) * ulStride()) + c;
-        if (i >= nome.Port.cellsLen(lens)) {
+        if (i >= Lengthplans.lpDenseSize(lens)) {
             return 0;
         }
         return nome.Port.cellsAt(lens, i);
@@ -368,6 +409,20 @@ public final class Usedlen {
             return ulValue(lens, el, k);
         }
         return 0;
+    }
+    public static int ulDeferredValue(nome.Port.Cells lens, int el, int k, int basis, int fallback) {
+        int payload = Lengthplans.lpFind(lens, (el * ulCount()) + k);
+        if (payload < 0) {
+            return fallback;
+        }
+        if (Lengthplans.lpIsBranch(lens, payload) == 0) {
+            return fallback;
+        }
+        int value = Lengthplans.lpEval(lens, payload, basis);
+        if (value == Sizing.szAuto()) {
+            return fallback;
+        }
+        return value;
     }
     public static int ulTimes(int a, int f) {
         // `a` times `f` at `one`, rounded half up -- the hosts'
@@ -387,6 +442,14 @@ public final class Usedlen {
         // `normal` (D902). A NUMBER IS INHERITED AS THE NUMBER and
         // multiplies the element's OWN font size -- CSS 2.1 §10.8.1 -- where
         // a percentage is computed at its writer, like an `em`.
+        int payload = Lengthplans.lpFind(lens, (el * ulCount()) + ulLineHeight());
+        if (payload >= 0) {
+            if (Lengthplans.lpIsBranch(lens, payload) == 1) {
+                int writer = Usedtext.utWriter(rows, el, Usedtext.usLineHeight());
+                int em = ulFontSize(sizes, writer, root);
+                return ulDeferredValue(lens, el, ulLineHeight(), em, 0);
+            }
+        }
         int sort = ulSort(lens, el, ulLineHeight());
         int v = ulValue(lens, el, ulLineHeight());
         if (sort == Cssvalues.evNumber()) {
@@ -489,6 +552,12 @@ public final class Usedlen {
         }
         if (align != Linebox.lbLength()) {
             return 0;
+        }
+        int payload = Lengthplans.lpFind(lens, (el * ulCount()) + ulVerticalAlign());
+        if (payload >= 0) {
+            if (Lengthplans.lpIsBranch(lens, payload) == 1) {
+                return ulDeferredValue(lens, el, ulVerticalAlign(), lh, 0);
+            }
         }
         if (ulSort(lens, el, ulVerticalAlign()) == Cssvalues.evPercent()) {
             return (int) ((((long) lh) * ((long) ulValue(lens, el, ulVerticalAlign()))) / ((long) Cssvalues.one()));

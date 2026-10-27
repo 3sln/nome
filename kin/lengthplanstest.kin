@@ -1,0 +1,103 @@
+(ns nome.lengthplanstest
+ (:require [nome.lang :refer [I32 Blob Cells new-cells]]
+           [nome.port :refer [cells-at cells-len cells-push cells-set]]
+           [nome.test :refer [deftest assert-eq text-blob]]
+           [nome.csstokens :refer [css-tokenize]]
+           [nome.cssvalues :refer [ctx-fill cx-basis parse-math]]
+           [nome.sizing :refer [sz-auto]]
+           [nome.lengthplans :refer [lp-close lp-save lp-find lp-branch lp-eval
+                                     lp-copy lp-dense-size lp-count lp-detach
+                                     lp-attach lp-alias]]
+           [kin.lang :refer [defn return let set while if do + * < !=]]))
+(defn ^I32 lpt-save [^Blob source ^I32 key ^I32 em ^:mut ^Cells pool ^:mut ^Cells keys]
+ (let [^Cells toks (new-cells) ^Cells prog (new-cells) ^Cells ops (new-cells)
+       ^Cells ctx (new-cells)]
+  (css-tokenize toks source) (ctx-fill ctx em 1024 0 0 0 0 256000 64000 0)
+  (if (!= (parse-math prog ops source toks) 1) (return 0))
+  (return (lp-save key ctx prog pool keys))))
+(defn ^I32 lpt-dense [^:mut ^Cells data ^I32 nodes]
+ (let [^:mut ^I32 q 0]
+  (while (< q (* nodes 180)) (do (cells-push data 0) (set q (+ q 1)))))
+ (return 0))
+(defn ^I32 lpt-branch [^Blob source]
+ (let [^Cells toks (new-cells) ^Cells prog (new-cells) ^Cells ops (new-cells)]
+  (css-tokenize toks source)
+  (if (!= (parse-math prog ops source toks) 1) (return -1))
+  (return (lp-branch prog))))
+
+(deftest test-layout-basis-selects-real-branch
+ (let [^Cells pool (new-cells) ^Cells keys (new-cells) ^Cells data (new-cells)]
+  (assert-eq (lpt-save (text-blob "min(1000px,50%)") 19 1280 pool keys) 1 "compile a closed minimum")
+  (assert-eq (lpt-save (text-blob "clamp(100px,50%,400px)") 20 1280 pool keys) 1 "compile a closed clamp")
+  (lpt-dense data 1) (lp-attach data pool keys)
+  (let [^I32 p (lp-find data 19) ^I32 c (lp-find data 20)]
+   (assert-eq (lp-eval data p 192000) 64000 "a branch beyond both old samples still wins")
+   (assert-eq (lp-eval data p 19200) 9600 "the same program follows a smaller real basis")
+   (assert-eq (lp-eval data c 64000) 25600 "the clamp upper branch is selected at layout")
+   (assert-eq (lp-eval data c 12800) 6400 "the lower bound wins at the small basis")
+   (assert-eq (lp-eval data p 0) 0 "zero is a definite result")
+   (assert-eq (cells-at data (+ p (+ 2 (cx-basis)))) 0 "querying never changes the captured context"))))
+
+(deftest test-shared-programs-keep-declaring-metrics
+ (let [^Cells pool (new-cells) ^Cells keys (new-cells) ^Cells data (new-cells)
+       ^Cells copied (new-cells)]
+  (lpt-save (text-blob "max(2em,50%)") 19 1280 pool keys)
+  (lp-alias keys 0 1 36) (lpt-dense data 2) (lp-attach data pool keys)
+  (let [^I32 first (lp-find data 19) ^I32 alias (lp-find data 55)]
+   (assert-eq first alias "style sharing aliases a closed program")
+   (assert-eq (lp-eval data first 3200) 2560 "em belongs to the declaring 20px font")
+   (assert-eq (lp-eval data alias 12800) 6400 "aliases still receive independent layout bases")
+   (cells-push copied 987) (cells-push copied 654)
+   (let [^I32 transferred (lp-copy data first copied)]
+    (cells-push copied 123)
+    (assert-eq (lp-eval copied transferred 3200) 2560 "a relocated payload ignores unrelated prefix and suffix data")))))
+
+(deftest test-incremental-dense-growth-preserves-old-and-new-plans
+ (let [^Cells pool (new-cells) ^Cells keys (new-cells) ^Cells data (new-cells)]
+  (lpt-save (text-blob "max(2em,50%)") 19 1280 pool keys)
+  (lpt-dense data 1) (cells-set data 7 77) (lp-attach data pool keys)
+  (lp-detach data pool keys) (lpt-dense data 1) (lp-alias keys 0 1 36)
+  (lp-attach data pool keys)
+  (assert-eq (lp-dense-size data) 360 "the prefix grows before the relocated sparse data")
+  (assert-eq (cells-at data 7) 77 "old dense values remain byte-exact")
+  (lp-detach data pool keys) (lpt-dense data 1)
+  (lpt-save (text-blob "max(2em,50%)") 91 2560 pool keys)
+  (lp-attach data pool keys)
+  (let [^I32 old (lp-find data 19) ^I32 alias (lp-find data 55) ^I32 added (lp-find data 91)]
+   (assert-eq (lp-count data) 3 "all sparse keys survive repeated extension")
+   (assert-eq old alias "old relative offsets remain shared after relocation")
+   (assert-eq (lp-eval data old 0) 2560 "the old declaring context is unchanged")
+   (assert-eq (lp-eval data added 0) 5120 "new contexts retain their own metrics")
+   (assert-eq (lp-find data 90) -1 "a neighboring absent key never aliases a payload"))))
+
+(deftest test-zero-basis-retains-absolute-gap-components
+ (let [^Cells pool (new-cells) ^Cells keys (new-cells) ^Cells data (new-cells)]
+  (lpt-save (text-blob "calc(50% + 7px)") 31 1280 pool keys)
+  (lpt-save (text-blob "max(7px,50%)") 32 1280 pool keys)
+  (lpt-dense data 1) (lp-attach data pool keys)
+  (let [^I32 sum (lp-find data 31) ^I32 branch (lp-find data 32)]
+   (assert-eq (lp-eval data sum 0) 448 "cyclic percentages do not erase added lengths")
+   (assert-eq (lp-eval data branch 0) 448 "branches are evaluated against the zero basis")
+   (assert-eq (lp-eval data branch 6400) 3200 "a definite basis still selects the percentage branch"))))
+
+(deftest test-branch-scan-reads-opcodes-not-literal-data
+ (assert-eq (lpt-branch (text-blob "calc(6px + 7px)")) 0 "literal operands are not min/max operators")
+ (assert-eq (lpt-branch (text-blob "hypot(1px,2px,3px,4px,5px,6px)")) 0 "variadic arity six is not the minimum opcode")
+ (assert-eq (lpt-branch (text-blob "calc(1px + min(20%,100px))")) 1 "nested branches remain programs")
+ (assert-eq (lpt-branch (text-blob "clamp(10px,50%,100px)")) 1 "clamp requires late evaluation"))
+
+(deftest test-empty-and-invalid-queries-preserve-the-dense-prefix
+ (let [^Cells pool (new-cells) ^Cells keys (new-cells) ^Cells data (new-cells)
+       ^Cells empty (new-cells) ^Cells empty-prog (new-cells)]
+  (lpt-dense data 1) (lp-attach data pool keys)
+  (assert-eq (cells-len data) 180 "ordinary values add no footer")
+  (assert-eq (lp-find data 19) -1 "an ordinary prefix has no deferred program")
+  (assert-eq (lp-eval data -1 100) (sz-auto) "a missing program is distinct from zero")
+  (assert-eq (lp-close empty empty-prog pool) -1 "an incomplete payload cannot be closed")
+  (assert-eq (cells-len pool) 0 "a refused closure writes nothing")
+  (lpt-save (text-blob "min(100px,50%)") 19 1280 pool keys)
+  (let [^I32 was (cells-len pool)]
+   (assert-eq (lpt-save (text-blob "max(100px,50%)") 19 1280 pool keys) 0 "duplicate keys are refused")
+   (assert-eq (cells-len pool) was "a refused key cannot leave a partial record"))
+  (lp-attach data pool keys)
+  (assert-eq (lp-eval data 999999 100) (sz-auto) "an out-of-range payload cannot read the index")))

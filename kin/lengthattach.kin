@@ -1,0 +1,83 @@
+;; D1179: close computed style programs into sparse model inputs.
+(ns nome.lengthattach
+ (:require [nome.lang :refer [I32 Blob Cells new-cells]]
+ [nome.port :refer [cells-at cells-set cells-len cells-push]]
+ [nome.modelmeta :refer [mm-create-at]]
+ [nome.layoutplans :refer [mp-address mp-has]]
+ [nome.lengthplans :refer [lp-has-node lp-find lp-copy]]
+ [nome.tabledata :refer [td-model-stride]]
+ [nome.usedtext :refer [ut-blank ut-word us-min-width us-min-height us-box-sizing us-overflow-x us-overflow-y us-position]]
+ [nome.kwtable :refer [kwt-box-length kwt-box-sizing kwt-overflow kwt-positioned]]
+ [nome.wm :refer [wm-vertical wm-physical lg-block-start lg-block-end lg-inline-start lg-inline-end]]
+ [nome.display :refer [it-flex ot-inline]]
+ [nome.sizing :refer [sz-auto]]
+ [kin.lang :refer [defn return let set while if do + - * < > >= == != and or bit-and bit-or]]))
+(defn ^I32 mp-add [^:mut ^Cells model ^Cells lens ^I32 el ^I32 slot ^I32 key ^I32 basis ^:mut ^Cells plans]
+ (let [^I32 p (lp-find lens (+ (* el 36) slot))]
+  (if (< p 0) (return 0))
+  (let [^I32 at (lp-copy lens p model)]
+   (if (< at 0) (return 0))
+   (cells-push plans key) (cells-push plans at) (cells-push plans basis))) (return 1))
+(defn ^I32 mp-auto-min [^Blob t ^Cells rows ^I32 el ^I32 slot]
+ (if (or (== (ut-blank t rows el slot) 1) (== (ut-word t rows el slot (kwt-box-length)) 0))
+  (if (and (>= (ut-word t rows el (us-overflow-x) (kwt-overflow)) 0) (>= (ut-word t rows el (us-overflow-y) (kwt-overflow)) 0)) (return 1)))
+ (return 0))
+(defn ^:pub ^I32 mp-attach [^:mut ^Cells model ^Cells lens ^Blob t ^Cells rows
+ ^I32 el ^I32 box ^I32 count ^I32 mode ^I32 used ^I32 outer ^I32 inner]
+ (if (== (lp-has-node lens el 36) 0) (return 0))
+ (let [^I32 row (* box (td-model-stride)) ^Cells styles (new-cells) ^Cells plans (new-cells)
+       ^:mut ^I32 flags 0 ^:mut ^I32 k 0 ^:mut ^I32 iw 19 ^:mut ^I32 bh 20
+       ^:mut ^I32 ilo 21 ^:mut ^I32 ihi 22 ^:mut ^I32 blo 23 ^:mut ^I32 bhi 24
+       ^:mut ^I32 minI (us-min-width) ^:mut ^I32 minB (us-min-height)]
+  (if (== (wm-vertical mode) 1)
+   (do (set iw 20) (set bh 19) (set ilo 23) (set ihi 24) (set blo 21) (set bhi 22)
+       (set minI (us-min-height)) (set minB (us-min-width))))
+  (if (== (ut-word t rows el (us-position) (kwt-positioned)) 0) (set flags (bit-or flags 512)))
+  (if (== (mp-auto-min t rows el minI) 1) (set flags (bit-or flags 1)))
+  (if (== (mp-auto-min t rows el minB) 1) (set flags (bit-or flags 2)))
+  (if (== (ut-word t rows el (us-box-sizing) (kwt-box-sizing)) 0) (set flags (bit-or flags 4)))
+  (if (== (cells-at model (+ row 9)) (sz-auto)) (set flags (bit-or flags 8)))
+  (if (== (cells-at model (+ row 8)) (sz-auto)) (set flags (bit-or flags 16)) (set flags (bit-or flags 256)))
+  (if (and (== inner (it-flex)) (and (== outer (ot-inline)) (== (bit-and flags 8) 8)))
+   (set flags (bit-or flags 128)))
+  (mp-add model lens el iw 9 0 plans) (mp-add model lens el bh 8 1 plans)
+  (mp-add model lens el ilo 14 0 plans) (mp-add model lens el ihi 15 0 plans)
+  (mp-add model lens el blo 28 1 plans) (mp-add model lens el bhi 29 1 plans)
+  (mp-add model lens el 30 37 4 plans)
+  (if (== inner (it-flex))
+   (if (< (cells-at model (+ row 39)) 2)
+    (do (mp-add model lens el 32 41 2 plans) (mp-add model lens el 31 44 3 plans))
+    (do (mp-add model lens el 31 41 3 plans) (mp-add model lens el 32 44 2 plans))))
+  (while (< k 4)
+   (do (let [^:mut ^I32 logical (lg-block-start)]
+        (if (== k 1) (set logical (lg-block-end)))
+        (if (== k 2) (set logical (lg-inline-start)))
+        (if (== k 3) (set logical (lg-inline-end)))
+        (let [^I32 side (wm-physical logical mode used)]
+         (mp-add model lens el (+ 6 side) k 0 plans)
+         (mp-add model lens el (+ 10 side) (+ 4 k) 0 plans)
+         (mp-add model lens el (+ 26 side) (+ 100 k) 0 plans)))
+       (set k (+ k 1))))
+  (if (== (cells-len plans) 0) (return 0))
+  (set k 0)
+  (while (< k 6)
+   (do (let [^:mut ^I32 field (+ 8 k)]
+        (if (== k 2) (set field 14)) (if (== k 3) (set field 15))
+        (if (== k 4) (set field 28)) (if (== k 5) (set field 29))
+        (cells-push styles field) (cells-push styles (cells-at model (+ row field))))
+       (set k (+ k 1))))
+  (cells-push styles 66) (cells-push styles (cells-at model (+ row 66)))
+  (mm-create-at model (mp-address box) count flags styles plans)
+  ;; Disable the old affine samples only for inputs owned by the closure.
+  (if (== (mp-has model box 9) 1) (cells-set model (+ row 16) (sz-auto)))
+  (if (== (mp-has model box 8) 1) (cells-set model (+ row 27) (sz-auto)))
+  (if (== (mp-has model box 14) 1) (cells-set model (+ row 25) (sz-auto)))
+  (if (== (mp-has model box 15) 1) (cells-set model (+ row 26) (sz-auto)))
+  (if (== (mp-has model box 28) 1) (cells-set model (+ row 30) (sz-auto)))
+  (if (== (mp-has model box 29) 1) (cells-set model (+ row 31) (sz-auto)))
+  (if (== (mp-has model box 37) 1) (cells-set model (+ row 50) (sz-auto)))
+  (set k 0)
+  (while (< k 8)
+   (do (if (== (mp-has model box k) 1) (cells-set model (+ row (+ 17 k)) (sz-auto)))
+       (set k (+ k 1))))
+  (return 1)))

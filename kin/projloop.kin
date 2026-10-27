@@ -23,7 +23,9 @@
 ;; And the page-margin boxes' tape (D1110), from the cascade's `@page`
 ;; candidates and kept texts, appended to the page geometry rows `geo`.
 (ns nome.projloop
-  (:require [nome.transformlayout :refer [tl-position]]
+  (:require [nome.modelmeta :refer [mm-row-count]]
+            [nome.blocklayout :refer [bl-content-inline]]
+            [nome.transformlayout :refer [tl-position]]
             [nome.inlinerect :refer [ir-image-place]]
             [nome.lang :refer [I32 Blob Blobs Bytes Cells new-cells new-bytes bytes-blob]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop]]
@@ -206,6 +208,13 @@
       (do (mg-page-counters cpg cdt cdx cdb 1 (rd-projection-progression brk broot mode dir) xpgc)
           (xp-apply boxes kids nodes attrs text xsave (new-cells) xpgc 1 relem
                     tdirty)))
+    (if (> (mm-row-count model 57) 0)
+      (let [^Cells prewidths (new-cells) ^:mut ^I32 pi 0 ^:mut ^I32 pp 0]
+        (while (< pi (bx-count boxes)) (do (cells-push prewidths 0) (set pi (+ pi 1))))
+        (while (< pp 2)
+          (do (bl-content-inline model boxes kids broot inline dir prewidths)
+              (bm-resolve-blocks model facts boxes kids broot first-room)
+              (set pp (+ pp 1))))))
     (set tables (tl-prepare boxes kids nodes attrs text t rows sizes lens root vw vh facts model))
     (tp-text-pass-inc boxes kids nodes attrs text t rows sizes lens wmd imgs
                       faces fdesc fspan facts model lines heights texts runs uni

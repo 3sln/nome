@@ -1,0 +1,32 @@
+#!/usr/bin/env python3
+"""Percentage gaps and branching length math through acceptance's CDP harness."""
+from pathlib import Path
+import runpy,tempfile,json,hashlib,argparse,shutil
+api=runpy.run_path(str(Path(__file__).with_name('acceptance')),run_name='layoutmath_chrome_api')
+p=argparse.ArgumentParser();p.add_argument('--output',type=Path,required=True);p.add_argument('--raw',action='store_true');p.add_argument('--record-document',action='store_true');p.add_argument('--keep-document',type=Path);a=p.parse_args();api['disk_check']();root=api['CORPUS'];cases=json.loads((root/'layoutmathinput/cases.json').read_text())
+expression=r'''(()=>{const props=['width','height','min-width','max-width','min-height','max-height','row-gap','column-gap','display','box-sizing','flex-basis','direction','writing-mode','font-size','margin-left','padding-left','padding-top','left','top','right','bottom'];return [...document.querySelectorAll('[data-case]')].map(scene=>{const e=scene.querySelector('.probe'),s=getComputedStyle(e),r=scene.getBoundingClientRect();const rect=x=>{const q=x.getBoundingClientRect();return [q.x-r.x,q.y-r.y,q.width,q.height];};return {index:Number(scene.dataset.case),computed:Object.fromEntries(props.map(k=>[k,s.getPropertyValue(k)])),rect:rect(e),blue:[...e.querySelectorAll('i')].map(rect)};});})()'''
+with tempfile.TemporaryDirectory(prefix='nome-layoutmath-chrome-') as tmp:
+ w=Path(tmp);server=api['FixtureServer'](['layoutmathinput/values.html']);chrome=api['Chrome'](w,server.origin)
+ try:
+  harness=Path(__file__).with_name('acceptance-chrome.mjs').read_text();start=harness.index('  if (cssMetricsOutput) {');end=harness.index('  const pdf=await',start)
+  custom=harness[:start]+"  if(cssMetricsOutput){const metrics=await call('Runtime.evaluate',{returnByValue:true,expression:"+json.dumps(expression)+"});if(metrics.exceptionDetails)throw new Error('Layout observation failed');writeFileSync(cssMetricsOutput,JSON.stringify(metrics.result.value,null,2)+'\\n');}\n"+harness[end:]
+  script=w/'observe.mjs';script.write_text(custom);api['run'](['node',script,chrome.endpoint,server.origin+'/layoutmathinput/values.html',w/'values.pdf',w/'math.json',w/'css.json']);observed=json.loads((w/'css.json').read_text());assert len(cases)==len(observed)
+  result=dict(chrome=chrome.version,harness_sha256=hashlib.sha256(harness.encode()).hexdigest(),observer_sha256=hashlib.sha256(custom.encode()).hexdigest(),source_sha256=hashlib.sha256((root/'layoutmathinput/values.html').read_bytes()).hexdigest(),cases=[dict(**case,chrome=o) for case,o in zip(cases,observed)])
+  a.output.write_text(json.dumps(result,indent=2)+'\n')
+  if not a.raw:
+   for row in result['cases']:
+    expected=row.get('chrome_rect',row['rect']);assert all(abs(x-y)<=1/64 for x,y in zip(row['chrome']['rect'],expected)),row
+    if 'blue' in row:
+     expected=row.get('chrome_blue',row['blue']);assert len(row['chrome']['blue'])==len(expected),row
+     assert all(abs(x-y)<=1/64 for box,want in zip(row['chrome']['blue'],expected) for x,y in zip(box,want)),row
+  manifest=json.loads((root/'manifest.json').read_text());doc=next(x for x in manifest['documents'] if x['id']=='layout-math-register');chrome.render(doc,w/'document.pdf')
+  if a.keep_document:shutil.copyfile(w/'document.pdf',a.keep_document)
+  reference=dict(pages=api['page_count'](w/'document.pdf'),words=api['pdf_words'](w/'document.pdf'),rasters=api['raster'](w/'document.pdf',w/'raster',manifest['raster']),regions=api['regions'](w/'document.pdf',w/'raster',doc))
+  result['document']=dict(id=doc['id'],source_sha256=hashlib.sha256((root/(doc['id']+'.html')).read_bytes()).hexdigest(),words=reference['words'],pages=reference['pages']);assert reference['pages']==1
+  refs=json.loads(api['REFERENCE'].read_text())
+  if a.record_document:
+   assert doc['id'] not in refs['documents'];refs['documents'][doc['id']]=reference;refs['fingerprints']=api['fingerprint']();api['REFERENCE'].write_text(json.dumps(refs,sort_keys=True,separators=(',',':'))+'\n')
+  else:assert refs['documents'][doc['id']]==reference
+  a.output.write_text(json.dumps(result,indent=2)+'\n')
+  print('layout math Chrome observations PASS',len(cases))
+ finally:chrome.close();server.close()

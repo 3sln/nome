@@ -66,7 +66,10 @@
 ;; about a USED width, which `nome.blocklayout` now applies. A definite width is
 ;; still taken as it comes here.
 (ns nome.intrinsic
-  (:require [nome.aspectratio :refer [ar-intrinsic]]
+  (:require [nome.layoutplans :refer [mp-flags mp-eval]]
+            [nome.display :refer [it-flex]]
+            [nome.boxtree :refer [bf-inner]]
+            [nome.aspectratio :refer [ar-intrinsic]]
             [nome.lang :refer [I32 Cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
                                cells-set]]
@@ -85,7 +88,7 @@
                                 ln-ow-anywhere]]
             [nome.para :refer [pa-context pa-lines pa-lines-t pa-lines-t-x]]
             [kin.lang :refer [defn declarefn return let set while if comment
-                              do + - * < > <= >= == != quot]]))
+                              do + - * < > <= >= == != quot bit-and and]]))
 
 ;; ------------------------------------------------------------- the arena
 ;;
@@ -332,6 +335,17 @@
     (set wide (lu-max wide run))
     (return wide)))
 
+(defn ^I32 in-flex [^Cells boxes ^Cells kids ^Cells facts ^Cells model ^Cells intr ^I32 box ^I32 field]
+  (let [^I32 n (bx-at boxes box (bf-count)) ^:mut ^I32 i 0 ^:mut ^I32 total 0 ^:mut ^I32 count 0]
+    (while (< i n)
+      (do (let [^I32 child (bx-kid boxes kids box i)]
+            (if (== (in-counts facts model child) 1)
+              (let [^I32 inner (in-inner boxes kids facts model intr child field)]
+                (set total (+ total (in-outer model child inner))) (set count (+ count 1)))))
+          (set i (+ i 1))))
+    (if (> count 1) (set total (+ total (* (- count 1) (mp-eval model box 41 0 0)))))
+    (return total)))
+
 (defn ^:pub ^I32 in-inner [^Cells boxes ^Cells kids ^Cells facts ^Cells model
                            ^Cells intr ^I32 box ^I32 field]
   (comment "A box's own intrinsic inline size -- its CONTENT size, which")
@@ -352,6 +366,8 @@
   (comment "min is still the largest child, but max sums a run of floats --")
   (comment "so `field` now picks the fold and not just the cell read at the")
   (comment "bottom of it.")
+  (if (and (== (bit-and (mp-flags model box) 128) 128) (== (bx-at boxes box (bf-inner)) (it-flex)))
+    (return (in-flex boxes kids facts model intr box field)))
   (let [^I32 said (bm-inline-of model box)]
     (if (== (sz-is-auto said) 0)
       (return (lu-clamp said))))
@@ -396,6 +412,9 @@
     (let [^I32 ratio-min (ar-intrinsic model box (in-at intr box (in-min)))
           ^I32 ratio-max (ar-intrinsic model box (in-at intr box (in-max)))]
       (in-set intr box ratio-min ratio-max) (return 0)))
+  (if (and (== (bit-and (mp-flags model box) 128) 128) (== (bx-at boxes box (bf-inner)) (it-flex)))
+    (let [^I32 flexmin (in-flex boxes kids facts model intr box (in-min)) ^I32 flexmax (in-flex boxes kids facts model intr box (in-max))]
+      (in-set intr box flexmin flexmax) (return 0)))
   (let [^I32 said (bm-inline-of model box)]
     (if (== (sz-is-auto said) 0)
       (do (in-set intr box (lu-clamp said) (lu-clamp said))

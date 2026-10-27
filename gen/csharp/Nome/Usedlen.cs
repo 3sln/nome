@@ -244,6 +244,31 @@ public static class Usedlen {
         }
         return 0;
     }
+    internal static int UlCloseNode(byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, int el, int root, int vw, int vh, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells ctx, nome.Port.Cells pool, nome.Port.Cells keys) {
+        int k = 0;
+        while (k < UlCount()) {
+            int slot = UlSlot(k);
+            int at = Usedtext.UtAt(rows, el, slot);
+            if (at >= 0) {
+                int from = UlFrom(t, rows, at);
+                int to = UlTo(t, rows, at);
+                if (UlHasPctAt(t, from, to) == 1) {
+                    int em = UlFontSize(sizes, Usedtext.UtWriter(rows, el, slot), root);
+                    nome.Port.CellsDrop(toks, 0);
+                    Csstokens.CssTokenizeRange(toks, t, from, to);
+                    Cssvalues.CtxFill(ctx, em, root, 0, 0, 0, 0, vw, vh, 0);
+                    nome.Port.CellsDrop(prog, 0);
+                    nome.Port.CellsDrop(ops, 0);
+                    int nt = nome.Port.CellsLen(toks);
+                    if (Cssvalues.ParseMathRange(prog, ops, t, toks, 0, nt) == 1) {
+                        Lengthplans.LpSave((el * UlCount()) + k, ctx, prog, pool, keys);
+                    }
+                }
+            }
+            k += 1;
+        }
+        return 0;
+    }
     public static int UlFill(byte[] t, nome.Port.Cells rows, nome.Port.Cells nodes, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, nome.Port.Cells split, nome.Port.Cells share, int root, int vw, int vh) {
         // Extend `sizes` and `lens` to every node the table has rows for.
         // The four scratch arenas and `ctx` are the host's, handed in once;
@@ -258,7 +283,10 @@ public static class Usedlen {
         // `share` shares nothing: every node is evaluated.
         int n = Usedtext.UtNodeCount(rows);
         int first = nome.Port.CellsLen(sizes);
+        nome.Port.Cells planPool = nome.Port.NewCells();
+        nome.Port.Cells planKeys = nome.Port.NewCells();
         int e = first;
+        Lengthplans.LpDetach(lens, planPool, planKeys);
         while (e < n) {
             nome.Port.CellsPush(sizes, -1);
             e += 1;
@@ -279,6 +307,7 @@ public static class Usedlen {
         while (el < n) {
             int lrep = Styleshare.SyRepOf(share, el);
             int k = 0;
+            int late = 0;
             if (lrep < el) {
                 int lbase = (lrep * UlCount()) * UlStride();
                 int lcount = UlCount() * UlStride();
@@ -288,6 +317,7 @@ public static class Usedlen {
                     nome.Port.CellsPush(lens, lv);
                     q += 1;
                 }
+                Lengthplans.LpAlias(planKeys, lrep, el, UlCount());
                 k = UlCount();
             }
             while (k < UlCount()) {
@@ -317,6 +347,13 @@ public static class Usedlen {
                             spct = nome.Port.CellsAt(split, 0);
                             sadd = nome.Port.CellsAt(split, 1);
                         }
+                        if ((k == UlRowGap()) || (k == UlColumnGap())) {
+                            late = 1;
+                        } else if ((k == UlLineHeight()) || ((k == UlVerticalAlign()) || (k >= UlMargin()))) {
+                            if (Lengthplans.LpBranch(prog) == 1) {
+                                late = 1;
+                            }
+                        }
                     }
                 }
                 nome.Port.CellsPush(lens, sort);
@@ -326,8 +363,12 @@ public static class Usedlen {
                 nome.Port.CellsPush(lens, sadd);
                 k += 1;
             }
+            if (late == 1) {
+                UlCloseNode(t, rows, sizes, el, root, vw, vh, toks, prog, ops, ctx, planPool, planKeys);
+            }
             el += 1;
         }
+        Lengthplans.LpAttach(lens, planPool, planKeys);
         return n;
     }
     public static int UlSort(nome.Port.Cells lens, int el, int k) {
@@ -337,7 +378,7 @@ public static class Usedlen {
             return Cssvalues.EvInvalid();
         }
         int i = ((el * UlCount()) + k) * UlStride();
-        if ((i + 1) >= nome.Port.CellsLen(lens)) {
+        if ((i + 1) >= Lengthplans.LpDenseSize(lens)) {
             return Cssvalues.EvInvalid();
         }
         return nome.Port.CellsAt(lens, i);
@@ -355,7 +396,7 @@ public static class Usedlen {
             return 0;
         }
         int i = (((el * UlCount()) + k) * UlStride()) + c;
-        if (i >= nome.Port.CellsLen(lens)) {
+        if (i >= Lengthplans.LpDenseSize(lens)) {
             return 0;
         }
         return nome.Port.CellsAt(lens, i);
@@ -368,6 +409,20 @@ public static class Usedlen {
             return UlValue(lens, el, k);
         }
         return 0;
+    }
+    public static int UlDeferredValue(nome.Port.Cells lens, int el, int k, int basis, int fallback) {
+        int payload = Lengthplans.LpFind(lens, (el * UlCount()) + k);
+        if (payload < 0) {
+            return fallback;
+        }
+        if (Lengthplans.LpIsBranch(lens, payload) == 0) {
+            return fallback;
+        }
+        int value = Lengthplans.LpEval(lens, payload, basis);
+        if (value == Sizing.SzAuto()) {
+            return fallback;
+        }
+        return value;
     }
     public static int UlTimes(int a, int f) {
         // `a` times `f` at `one`, rounded half up -- the hosts'
@@ -387,6 +442,14 @@ public static class Usedlen {
         // `normal` (D902). A NUMBER IS INHERITED AS THE NUMBER and
         // multiplies the element's OWN font size -- CSS 2.1 §10.8.1 -- where
         // a percentage is computed at its writer, like an `em`.
+        int payload = Lengthplans.LpFind(lens, (el * UlCount()) + UlLineHeight());
+        if (payload >= 0) {
+            if (Lengthplans.LpIsBranch(lens, payload) == 1) {
+                int writer = Usedtext.UtWriter(rows, el, Usedtext.UsLineHeight());
+                int em = UlFontSize(sizes, writer, root);
+                return UlDeferredValue(lens, el, UlLineHeight(), em, 0);
+            }
+        }
         int sort = UlSort(lens, el, UlLineHeight());
         int v = UlValue(lens, el, UlLineHeight());
         if (sort == Cssvalues.EvNumber()) {
@@ -489,6 +552,12 @@ public static class Usedlen {
         }
         if (align != Linebox.LbLength()) {
             return 0;
+        }
+        int payload = Lengthplans.LpFind(lens, (el * UlCount()) + UlVerticalAlign());
+        if (payload >= 0) {
+            if (Lengthplans.LpIsBranch(lens, payload) == 1) {
+                return UlDeferredValue(lens, el, UlVerticalAlign(), lh, 0);
+            }
         }
         if (UlSort(lens, el, UlVerticalAlign()) == Cssvalues.EvPercent()) {
             return (int) ((((long) lh) * ((long) UlValue(lens, el, UlVerticalAlign()))) / ((long) Cssvalues.One()));

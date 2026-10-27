@@ -10,7 +10,7 @@ public static class Replacedsize {
         if ((at < 0) || (at >= nome.Port.CellsLen(model))) {
             return -1;
         }
-        int p = nome.Port.CellsAt(model, at);
+        int p = Modelmeta.MmBaseAt(model, at);
         if ((p < 0) || (p > (nome.Port.CellsLen(model) - 9))) {
             return -1;
         }
@@ -21,7 +21,7 @@ public static class Replacedsize {
     }
     public static int NrPut(nome.Port.Cells model, int box, int rw, int rh, int nw, int nh, int wa, int ha, int dw, int dh) {
         int p = nome.Port.CellsLen(model);
-        nome.Port.CellsSet(model, (box * Tabledata.TdModelStride()) + Tabledata.TdSlot(), p);
+        Modelmeta.MmSetBaseAt(model, (box * Tabledata.TdModelStride()) + Tabledata.TdSlot(), p);
         nome.Port.CellsPush(model, -17654);
         nome.Port.CellsPush(model, rw);
         nome.Port.CellsPush(model, rh);

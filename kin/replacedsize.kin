@@ -2,7 +2,8 @@
 ;; shared with other mutually exclusive box kinds; a tagged tail distinguishes
 ;; this record from tables and grid tracks. Model rows follow the shared tabledata stride.
 (ns nome.replacedsize
-  (:require [nome.lang :refer [I32 I64 Cells i64]]
+  (:require [nome.modelmeta :refer [mm-base-at mm-set-base-at]]
+            [nome.lang :refer [I32 I64 Cells i64]]
             [nome.port :refer [cells-at cells-len cells-push cells-set]]
             [nome.tabledata :refer [td-model-stride td-slot]]
             [nome.sizing :refer [sz-auto sz-is-auto sz-replaced sz-replaced-height]]
@@ -12,12 +13,12 @@
 (defn ^:pub ^I32 nr-base [^Cells model ^I32 box]
   (let [^I32 at (+ (* box (td-model-stride)) (td-slot))]
     (if (or (< at 0) (>= at (cells-len model))) (return -1))
-    (let [^I32 p (cells-at model at)]
+    (let [^I32 p (mm-base-at model at)]
       (if (or (< p 0) (> p (- (cells-len model) 9))) (return -1))
       (if (== (cells-at model p) -17654) (return p)))) (return -1))
 (defn ^:pub ^I32 nr-put [^:mut ^Cells model ^I32 box ^I32 rw ^I32 rh ^I32 nw ^I32 nh ^I32 wa ^I32 ha ^I32 dw ^I32 dh]
   (let [^I32 p (cells-len model)]
-    (cells-set model (+ (* box (td-model-stride)) (td-slot)) p)
+    (mm-set-base-at model (+ (* box (td-model-stride)) (td-slot)) p)
     (cells-push model -17654) (cells-push model rw) (cells-push model rh) (cells-push model nw) (cells-push model nh)
     (cells-push model wa) (cells-push model ha) (cells-push model dw) (cells-push model dh)) (return 0))
 (defn ^:pub ^I32 nr-inline [^:mut ^Cells model ^I32 box ^I32 content ^I32 block-field]

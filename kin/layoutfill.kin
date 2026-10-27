@@ -9,7 +9,10 @@
 ;; kin's (SPEC §5, second rule). As in `nome.paintfill`, the host hands in
 ;; the arenas and the scratch kin cannot allocate.
 (ns nome.layoutfill
-  (:require [nome.aspectratio :refer [ar-set ar-set-natural ar-natural-box]]
+  (:require [nome.lengthattach :refer [mp-attach]]
+            [nome.modelmeta :refer [mm-head-at mm-create-at]]
+            [nome.tabledata :refer [td-model-stride td-slot]]
+            [nome.aspectratio :refer [ar-set ar-set-natural ar-natural-box]]
             [nome.aspectvalue :refer [ar-read]]
             [nome.genalt :refer [ga-image ga-size]]
             [nome.props :refer [prop-list-style-image prop-content]]
@@ -853,6 +856,18 @@
                         (gm-inline-size 19200 9600 mode) (gm-block-size 19200 9600 mode)))))
               (set b (+ b 1)))))
       ))
+    (let [^:mut ^I32 attached 0]
+      (set b 0)
+      (while (< b n)
+        (do (let [^I32 pe (bx-at boxes b (bf-el))]
+              (if (>= pe 0)
+                (let [^I32 pm (lo-mode wmd pe) ^I32 pd (wm-used-dir pm (lo-dir wmd pe) (wm-mixed))]
+                  (set attached (+ attached (mp-attach model lens t rows pe b n pm pd
+                    (bx-at boxes b (bf-outer)) (bx-at boxes b (bf-inner))))))))
+            (set b (+ b 1))))
+      (if (> attached 0)
+        (if (< (mm-head-at model (td-slot)) 0)
+          (mm-create-at model (td-slot) n 0 (new-cells) (new-cells)))))
     (return n)))
 
 ;; ---------------------------------------------------------- the display

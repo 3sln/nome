@@ -900,6 +900,22 @@ public static class Layoutfill {
                 b += 1;
             }
         }
+        int attached = 0;
+        b = 0;
+        while (b < n) {
+            int pe = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
+            if (pe >= 0) {
+                int pm = LoMode(wmd, pe);
+                int pd = Wm.WmUsedDir(pm, LoDir(wmd, pe), Wm.WmMixed());
+                attached += Lengthattach.MpAttach(model, lens, t, rows, pe, b, n, pm, pd, Boxtree.BxAt(boxes, b, Boxtree.BfOuter()), Boxtree.BxAt(boxes, b, Boxtree.BfInner()));
+            }
+            b += 1;
+        }
+        if (attached > 0) {
+            if (Modelmeta.MmHeadAt(model, Tabledata.TdSlot()) < 0) {
+                Modelmeta.MmCreateAt(model, Tabledata.TdSlot(), n, 0, nome.Port.NewCells(), nome.Port.NewCells());
+            }
+        }
         return n;
     }
     internal static int LoAttr(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el, int w) {

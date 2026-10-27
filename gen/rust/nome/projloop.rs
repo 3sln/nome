@@ -16,6 +16,7 @@ use crate::nome::layoutbreak::*;
 use crate::nome::layoutfill::*;
 use crate::nome::margin::*;
 use crate::nome::mathpass::*;
+use crate::nome::modelmeta::*;
 use crate::nome::pagectx::*;
 use crate::nome::pageref::*;
 use crate::nome::paintfill::*;
@@ -178,6 +179,20 @@ pub fn pj_project(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells,
     if xp_begin(nodes, text, boxes, xsave) > 0 {
         mg_page_counters(cpg, cdt, cdx, cdb, 1, rd_projection_progression(brk, broot, mode, dir), xpgc);
         xp_apply(boxes, kids, nodes, attrs, text, xsave, &mut crate::port::Cells::new(), xpgc, 1, relem, tdirty);
+    }
+    if mm_row_count(model, 57) > 0 {
+        let prewidths: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let mut pi: i32 = 0;
+        let mut pp: i32 = 0;
+        while pi < bx_count(boxes) {
+            crate::port::cells_push(prewidths, 0);
+            pi += 1;
+        }
+        while pp < 2 {
+            bl_content_inline(model, boxes, kids, broot, inline, dir, prewidths);
+            bm_resolve_blocks(model, facts, boxes, kids, broot, first_room);
+            pp += 1;
+        }
     }
     tables = tl_prepare(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, root, vw, vh, facts, model);
     tp_text_pass_inc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, broot, inline, dir, root, 1);

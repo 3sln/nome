@@ -159,6 +159,20 @@ public final class Projloop {
             Margin.mgPageCounters(cpg, cdt, cdx, cdb, 1, Round.rdProjectionProgression(brk, broot, mode, dir), xpgc);
             Pageref.xpApply(boxes, kids, nodes, attrs, text, xsave, nome.Port.newCells(), xpgc, 1, relem, tdirty);
         }
+        if (Modelmeta.mmRowCount(model, 57) > 0) {
+            nome.Port.Cells prewidths = nome.Port.newCells();
+            int pi = 0;
+            int pp = 0;
+            while (pi < Boxtree.bxCount(boxes)) {
+                nome.Port.cellsPush(prewidths, 0);
+                pi += 1;
+            }
+            while (pp < 2) {
+                Blocklayout.blContentInline(model, boxes, kids, broot, inline, dir, prewidths);
+                Blocklayout.bmResolveBlocks(model, facts, boxes, kids, broot, firstRoom);
+                pp += 1;
+            }
+        }
         tables = Tablelayout.tlPrepare(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, root, vw, vh, facts, model);
         Textpass.tpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, broot, inline, dir, root, 1);
         if (broot >= 0) {

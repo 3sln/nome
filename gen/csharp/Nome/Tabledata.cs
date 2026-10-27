@@ -3,6 +3,7 @@
 
 namespace nome;
 
+
 public static class Tabledata {
     public static int TdModelStride() {
         return 69;
@@ -93,7 +94,7 @@ public static class Tabledata {
         if (slot >= nome.Port.CellsLen(model)) {
             return -1;
         }
-        int p = nome.Port.CellsAt(model, slot);
+        int p = Modelmeta.MmBaseAt(model, slot);
         if (p < 0) {
             return -1;
         }
@@ -122,7 +123,7 @@ public static class Tabledata {
     public static int TdNew(nome.Port.Cells model, int box, int grid) {
         int p = nome.Port.CellsLen(model);
         int i = 0;
-        nome.Port.CellsSet(model, (box * TdModelStride()) + TdSlot(), p);
+        Modelmeta.MmSetBaseAt(model, (box * TdModelStride()) + TdSlot(), p);
         nome.Port.CellsPush(model, -17021);
         while (i < TdStride()) {
             nome.Port.CellsPush(model, 0);

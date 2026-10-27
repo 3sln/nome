@@ -2965,14 +2965,20 @@ func evalClamp(stack *port.Cells) int32 {
 	return 1
 }
 
-func EvalMath(stack *port.Cells, prog *port.Cells, ctx *port.Cells) int32 {
+func EvalMathRange(stack *port.Cells, prog *port.Cells, ctx *port.Cells, from int32, to int32) int32 {
 	// Run a program. Answers the sort; on success the one remaining
 	// entry is the answer, which `math-value` reads off.
-	var n int32 = port.CellsLen(prog)
-	var j int32 = 0
+	if (from < 0) || ((to < from) || (to > port.CellsLen(prog))) {
+		return EvInvalid()
+	}
+	var n int32 = to
+	var j int32 = from
 	for j < n {
 		var op int32 = port.CellsAt(prog, j)
 		if op == PgDim() {
+			if (j + 4) > n {
+				return EvInvalid()
+			}
 			var wide int64 = (int64(port.CellsAt(prog, j+1)) * v64Split()) + int64(port.CellsAt(prog, j+2))
 			var v int32 = i64I32(wide)
 			var kind int32 = port.CellsAt(prog, j+3)
@@ -3017,6 +3023,11 @@ func EvalMath(stack *port.Cells, prog *port.Cells, ctx *port.Cells) int32 {
 			}
 			j += 4
 		} else {
+			if ((op == PgMin()) || (op == PgMax())) || ((op == PgHypot()) || (op == PgLog())) {
+				if (j + 1) >= n {
+					return EvInvalid()
+				}
+			}
 			if port.CellsLen(stack) < entCells() {
 				return EvInvalid()
 			}
@@ -3164,6 +3175,11 @@ func EvalMath(stack *port.Cells, prog *port.Cells, ctx *port.Cells) int32 {
 		return EvInvalid()
 	}
 	return port.CellsAt(stack, 0)
+}
+
+func EvalMath(stack *port.Cells, prog *port.Cells, ctx *port.Cells) int32 {
+	var n int32 = port.CellsLen(prog)
+	return EvalMathRange(stack, prog, ctx, 0, n)
 }
 
 func MathAngle64(stack *port.Cells, wrap int32) int32 {

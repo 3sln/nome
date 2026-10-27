@@ -174,6 +174,10 @@ public static class Blocklayout {
         return 63;
     }
     public static int BmCount(nome.Port.Cells model) {
+        int exact = Modelmeta.MmRowCount(model, Tabledata.TdSlot());
+        if (exact > 0) {
+            return exact;
+        }
         return nome.Port.CellsLen(model) / BmStride();
     }
     public static int BmAt(nome.Port.Cells model, int box, int field) {
@@ -187,6 +191,9 @@ public static class Blocklayout {
         }
         if (box >= BmCount(model)) {
             return 0;
+        }
+        if (field == Tabledata.TdSlot()) {
+            return Modelmeta.MmBaseAt(model, (box * BmStride()) + field);
         }
         return nome.Port.CellsAt(model, (box * BmStride()) + field);
     }
@@ -403,12 +410,18 @@ public static class Blocklayout {
             }
             nome.Port.CellsSet(model, crow + BmBorderBox(), cflags - 2);
         }
+        Layoutplans.MpBlock(model, facts, box, cblock);
         if (BmAt(model, box, BmMinBlock()) > 0) {
             Adjoin.AfSet(facts, box, Adjoin.AfMinHeightZero(), 0);
         }
         int inner = cblock;
         if (Boxtree.BxAt(boxes, box, Boxtree.BfOuter()) != Display.OtInline()) {
             inner = BmAt(model, box, BmBlockSize());
+            if (Layoutplans.MpFlags(model, box) != 0) {
+                if ((Layoutplans.MpFlags(model, box) & 256) == 0) {
+                    inner = Sizing.SzAuto();
+                }
+            }
         }
         int n = Boxtree.BxAt(boxes, box, Boxtree.BfCount());
         int k = 0;
@@ -500,6 +513,7 @@ public static class Blocklayout {
             }
             nome.Port.CellsSet(model, row + BmBorderBox(), flags - 1);
         }
+        Layoutplans.MpInline(model, box, avail);
         return 0;
     }
     public static int BmUsedInline(nome.Port.Cells model, int box, int avail) {
@@ -899,6 +913,10 @@ public static class Blocklayout {
             Replacedsize.NrInline(model, box, content, BmBlockSize());
         }
         Aspectratio.ArHeight(model, box, content);
+        if ((Aspectratio.ArFlags(model, box) & 1) == 1) {
+            Modelmeta.MmSetFlagAt(model, (box * BmStride()) + Tabledata.TdSlot(), 256, 1);
+        }
+        Layoutplans.MpGaps(model, box, content);
         if (box < nome.Port.CellsLen(@out)) {
             nome.Port.CellsSet(@out, box, content);
         }
@@ -2611,7 +2629,11 @@ public static class Blocklayout {
                 }
             }
         }
-        if (lo == 0) {
+        if ((Sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 0) && (Adjoin.AfAt(facts, box, Adjoin.AfHeightAuto()) == 0)) {
+            int mainBasis = BmAt(model, box, BmBlockSize());
+            @base = Layoutplans.MpEval(model, kb, 37, mainBasis, @base);
+        }
+        if ((lo == 0) && ((Layoutplans.MpFlags(model, kb) == 0) || ((Layoutplans.MpFlags(model, kb) & 2) == 2))) {
             if (Adjoin.AfAt(facts, kb, Adjoin.AfHeightAuto()) == 1) {
                 lo = h;
             }

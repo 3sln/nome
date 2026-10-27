@@ -2304,15 +2304,17 @@
     (push64 stack t r)
     (return 1)))
 
-(defn ^:pub ^I32 eval-math [^:mut ^Cells stack ^Cells prog ^Cells ctx]
+(defn ^:pub ^I32 eval-math-range [^:mut ^Cells stack ^Cells prog ^Cells ctx ^I32 from ^I32 to]
   (comment "Run a program. Answers the sort; on success the one remaining")
   (comment "entry is the answer, which `math-value` reads off.")
-  (let [^I32 n (cells-len prog)
-        ^:mut ^I32 j 0]
+  (if (or (< from 0) (or (< to from) (> to (cells-len prog)))) (return (ev-invalid)))
+  (let [^I32 n to
+        ^:mut ^I32 j from]
     (while (< j n)
       (let [^I32 op (cells-at prog j)]
         (if (== op (pg-dim))
-          (do (let [^I64 wide (+ (* (i64 (cells-at prog (+ j 1))) (v64-split))
+          (do (if (> (+ j 4) n) (return (ev-invalid)))
+              (let [^I64 wide (+ (* (i64 (cells-at prog (+ j 1))) (v64-split))
                                  (i64 (cells-at prog (+ j 2))))
                     ^I32 v (i64-i32 wide)
                     ^I32 kind (cells-at prog (+ j 3))]
@@ -2354,7 +2356,10 @@
                           (push-entry stack (ev-length)
                                       (resolve-dim ctx kind v)))))))))))
               (set j (+ j 4)))
-          (do (if (< (cells-len stack) (ent-cells))
+          (do (if (or (or (== op (pg-min)) (== op (pg-max)))
+                       (or (== op (pg-hypot)) (== op (pg-log))))
+                (if (>= (+ j 1) n) (return (ev-invalid))))
+              (if (< (cells-len stack) (ent-cells))
                 (return (ev-invalid)))
               (if (== op (pg-add))
                 (do (if (== (eval-sum stack 1) 0) (return (ev-invalid)))))
@@ -2425,6 +2430,10 @@
     (if (!= (cells-len stack) (ent-cells))
       (return (ev-invalid)))
     (return (cells-at stack 0))))
+
+(defn ^:pub ^I32 eval-math [^:mut ^Cells stack ^Cells prog ^Cells ctx]
+  (let [^I32 n (cells-len prog)]
+    (return (eval-math-range stack prog ctx 0 n))))
 
 (defn ^:pub ^I32 math-angle-64 [^Cells stack ^I32 wrap]
   ;; Reduce direction angles before narrowing; conic stop positions retain
