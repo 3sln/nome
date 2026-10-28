@@ -74,7 +74,7 @@ func main() {
 MAIN
 
 # --- 1. every printable ASCII codepoint ------------------------------------
-(cd "$work" && go run . "$font" glyphs) | sort -n > "$work/ours.txt"
+(cd "$work" && go run . "$font" glyphs) | LC_ALL=C sort -n > "$work/ours.txt"
 
 # hb-shape one character at a time, because a single string would let
 # ligatures and reordering change the mapping and this is asking about `cmap`
@@ -89,7 +89,7 @@ while [ "$cp" -le 126 ]; do
   echo "$cp $gid" >> "$work/theirs.txt"
   cp=$((cp + 1))
 done
-sort -n "$work/theirs.txt" -o "$work/theirs.txt"
+LC_ALL=C sort -n "$work/theirs.txt" -o "$work/theirs.txt"
 
 if diff -q "$work/ours.txt" "$work/theirs.txt" > /dev/null; then
   echo "  ok   95 codepoints through cmap agree with HarfBuzz"

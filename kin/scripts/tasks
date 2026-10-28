@@ -83,7 +83,7 @@ if [ -x "$JDK/bin/javac" ]; then
   mkdir -p "$work/java/nome"
   cp gen/java/nome/*.java host/java/nome/Port.java "$work/java/nome/"
   cp kin/scripts/tasks.java "$work/java/Main.java"
-  if out=$(cd "$work/java" && "$JDK/bin/javac" -d . nome/*.java Main.java 2>&1); then
+  if out=$(cd "$work/java" && "$JDK/bin/javac" -encoding UTF-8 -d . nome/*.java Main.java 2>&1); then
     have_java=1
   else
     echo "  FAIL java refused the tasks harness:"

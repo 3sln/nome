@@ -10,6 +10,9 @@ import java.nio.file.Path;
 
 public class Render {
     public static void main(String[] argv) throws Exception {
+        java.util.Locale.setDefault(java.util.Locale.ROOT);
+        System.setOut(new java.io.PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.out), true, java.nio.charset.StandardCharsets.UTF_8));
+        System.setErr(new java.io.PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.err), true, java.nio.charset.StandardCharsets.UTF_8));
         String base = "", root = "", file = "", stage = "";
         for (String a : argv) {
             if (a.startsWith("--stage=")) stage = a.substring(8);
@@ -58,12 +61,12 @@ public class Render {
         // AND THE BUNDLE (D954): the resolved `Document` marshalled, which is
         // `driver.go`'s `--stage=bundle` asked of the Java host.
         if (stage.equals("bundle")) {
-            nome.Document d = eng.expand(Files.readString(Path.of(file)));
+            nome.Document d = eng.expand(Files.readString(Path.of(file), java.nio.charset.StandardCharsets.UTF_8));
             if (!root.isEmpty()) d.resolve(eng);
             System.out.print(d.marshal());
             return;
         }
-        String html=Files.readString(Path.of(file));
+        String html=Files.readString(Path.of(file), java.nio.charset.StandardCharsets.UTF_8);
         nome.Medium medium=new nome.Medium(40800,52800,52800,nome.Wm.wmHorizontalTb(),nome.Wm.wmLtr());
         byte[] pdf=eng.render(html,medium);
         if ("1".equals(System.getenv("NOME_SVG_CACHE_TEST"))) {

@@ -151,7 +151,7 @@ if [ -x "$JDK/bin/javac" ]; then
   mkdir -p "$work/java/nome"
   cp gen/java/nome/*.java host/java/nome/*.java "$work/java/nome/"
   cp kin/scripts/repeat.java "$work/java/Main.java"
-  if (cd "$work/java" && "$JDK/bin/javac" -d . nome/*.java Main.java > /dev/null 2>&1) \
+  if (cd "$work/java" && "$JDK/bin/javac" -encoding UTF-8 -d . nome/*.java Main.java > /dev/null 2>&1) \
      && out=$(cd "$work/java" && "$JDK/bin/java" Main \
                 "$repo/test/engine/cascade.txt" 2>&1) \
      && out2=$(cd "$work/java" && "$JDK/bin/java" Main \

@@ -1444,7 +1444,7 @@ static class Driver {
     // the C# host.
     static int Bundle(string file, string baseUrl, string root) {
         var eng = Make(baseUrl, root);
-        var d = eng.Expand(System.IO.File.ReadAllText(file));
+        var d = eng.Expand(System.IO.File.ReadAllText(file, System.Text.Encoding.UTF8));
         if (root != "") d.Resolve(eng);
         Console.Out.Write(d.Marshal());
         return 0;
@@ -1475,7 +1475,7 @@ static class Driver {
 
     static int Render(string file, string baseUrl, string root) {
         var eng = Make(baseUrl, root);
-        string html=System.IO.File.ReadAllText(file);
+        string html=System.IO.File.ReadAllText(file, System.Text.Encoding.UTF8);
         var medium=new nome.Medium(40800,52800,52800,nome.Wm.WmHorizontalTb(),nome.Wm.WmLtr());
         byte[] pdf=eng.Render(html,medium);
         if (System.Environment.GetEnvironmentVariable("NOME_SVG_CACHE_TEST")=="1") {
@@ -1494,6 +1494,10 @@ static class Driver {
     }
 
     static int Main(string[] argv) {
+        System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.InvariantCulture;
+        System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.InvariantCulture;
+        System.Console.InputEncoding = new System.Text.UTF8Encoding(false);
+        System.Console.OutputEncoding = new System.Text.UTF8Encoding(false);
         string stage = "", kind = "", baseUrl = "", root = "", file = "";
         foreach (var a in argv) {
             if (a.StartsWith("--stage=")) stage = a.Substring(8);

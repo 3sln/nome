@@ -24,7 +24,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/nome-tableends.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 ./kin/scripts/emit > /dev/null
-mods=$(grep -l "Selfcheck()" gen/go/*/*.go | sed 's|gen/go/||; s|/.*||' | sort -u)
+mods=$(grep -l "Selfcheck()" gen/go/*/*.go | sed 's|gen/go/||; s|/.*||' | LC_ALL=C sort -u)
 for m in $(ls gen/go); do
   mkdir -p "$work/$m"
   cp "gen/go/$m/$m.go" "$work/$m/"

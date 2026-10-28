@@ -31,7 +31,7 @@ public class Main {
             else if (c == '\n') b.append("\\n");
             else if (c == '\t') b.append("\\t");
             else if (c == '\r') b.append("\\r");
-            else if (c < 0x20 || c == 0x7f) b.append(String.format("\\x%02x", (int) c));
+            else if (c < 0x20 || c == 0x7f) b.append(String.format(java.util.Locale.ROOT, "\\x%02x", (int) c));
             else b.append(c);
         }
         return b.append('"').toString();
@@ -139,7 +139,7 @@ public class Main {
                 schemes.add(u.substring(0, c));
             }
         }
-        java.util.Collections.sort(schemes);
+        schemes.sort((a,b) -> java.util.Arrays.compareUnsigned(a.getBytes(java.nio.charset.StandardCharsets.UTF_8), b.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
         final Map<String, byte[]> table = k.res;
         for (String sch : schemes) {
             cfg.resolver(sch, u -> {
@@ -183,6 +183,9 @@ public class Main {
     }
 
     public static void main(String[] args) throws Exception {
+        java.util.Locale.setDefault(java.util.Locale.ROOT);
+        System.setOut(new java.io.PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.out), true, java.nio.charset.StandardCharsets.UTF_8));
+        System.setErr(new java.io.PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.err), true, java.nio.charset.StandardCharsets.UTF_8));
         List<Kase> cases = read(args[0]);
         if (args.length > 1 && args[1].equals("dump")) {
             StringBuilder out = new StringBuilder();
@@ -212,7 +215,7 @@ public class Main {
         }
         if (bad > 0) System.exit(1);
         List<String> names = new ArrayList<>(forward.keySet());
-        java.util.Collections.sort(names);
+        names.sort((a,b) -> java.util.Arrays.compareUnsigned(a.getBytes(java.nio.charset.StandardCharsets.UTF_8), b.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
         StringBuilder all = new StringBuilder();
         for (String n : names) all.append(n).append(forward.get(n));
         System.out.println("dump " + hash(all.toString()));

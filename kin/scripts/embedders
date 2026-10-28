@@ -195,6 +195,9 @@ public class SheetCheck {
     }
 
     public static void main(String[] args) {
+        java.util.Locale.setDefault(java.util.Locale.ROOT);
+        System.setOut(new java.io.PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.out), true, java.nio.charset.StandardCharsets.UTF_8));
+        System.setErr(new java.io.PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.err), true, java.nio.charset.StandardCharsets.UTF_8));
         one("user-agent", nome.Engine.userAgentSheet());
         one("quirks", nome.Engine.quirksSheet());
         one("hints", nome.Engine.hintsSheet());
@@ -202,7 +205,7 @@ public class SheetCheck {
     }
 }
 JMAIN
-  if (cd "$work/jsheets" && "$JDK/bin/javac" -d . nome/*.java SheetCheck.java \
+  if (cd "$work/jsheets" && "$JDK/bin/javac" -encoding UTF-8 -d . nome/*.java SheetCheck.java \
         2> "$work/sheets.java.err" \
       && "$JDK/bin/java" -cp . SheetCheck > "$work/sheets.java.txt" \
         2>> "$work/sheets.java.err"); then
@@ -251,6 +254,10 @@ static class SheetCheck {
     }
 
     static int Main(string[] args) {
+        System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.InvariantCulture;
+        System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.InvariantCulture;
+        System.Console.InputEncoding = new System.Text.UTF8Encoding(false);
+        System.Console.OutputEncoding = new System.Text.UTF8Encoding(false);
         One("user-agent", nome.Engine.UserAgentSheet());
         One("quirks", nome.Engine.QuirksSheet());
         One("hints", nome.Engine.HintsSheet());
@@ -987,6 +994,9 @@ public class CascCheck {
     }
 
     public static void main(String[] args) throws Exception {
+        java.util.Locale.setDefault(java.util.Locale.ROOT);
+        System.setOut(new java.io.PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.out), true, java.nio.charset.StandardCharsets.UTF_8));
+        System.setErr(new java.io.PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.err), true, java.nio.charset.StandardCharsets.UTF_8));
         final java.nio.file.Path corpus = Paths.get(args[0]);
         List<String> lines = Files.readAllLines(Paths.get(args[0]),
                                                 StandardCharsets.UTF_8);
@@ -1336,7 +1346,7 @@ public class CascCheck {
     }
 }
 JMAIN
-    if (cd "$work/jcasc" && "$JDK/bin/javac" -d . nome/*.java CascCheck.java \
+    if (cd "$work/jcasc" && "$JDK/bin/javac" -encoding UTF-8 -d . nome/*.java CascCheck.java \
           2> "$work/casc.java.err" \
         && "$JDK/bin/java" -cp . CascCheck \
              "$repo/test/engine/cascade.txt" > "$work/casc.java.txt" \
@@ -1515,6 +1525,10 @@ static class CascCheck {
     }
 
     static int Main(string[] args) {
+        System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.InvariantCulture;
+        System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.InvariantCulture;
+        System.Console.InputEncoding = new System.Text.UTF8Encoding(false);
+        System.Console.OutputEncoding = new System.Text.UTF8Encoding(false);
         // WRITTEN PER CASE AND NOT BUFFERED TO THE END, which is what the Go arm
         // does: a buffer means a case that throws takes every answer before it
         // with it, and the first thing a reader needs is WHICH case.
@@ -1957,7 +1971,7 @@ JDK="${NOME_JDK:-/opt/homebrew/opt/openjdk}"
 if [ -x "$JDK/bin/javac" ]; then
   mkdir -p "$work/java/nome"
   cp gen/java/nome/*.java host/java/nome/*.java "$work/java/nome/"
-  if (cd "$work/java" && "$JDK/bin/javac" -d . nome/*.java \
+  if (cd "$work/java" && "$JDK/bin/javac" -encoding UTF-8 -d . nome/*.java \
         2> "$work/java.err"); then
     echo "  ok   the Java embedder API compiles"
   else

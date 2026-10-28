@@ -1,6 +1,9 @@
 // The Java arm of `bb tasks`. See `kin/scripts/tasks` and `tasks.rs`.
 public class Main {
     public static void main(String[] args) {
+        java.util.Locale.setDefault(java.util.Locale.ROOT);
+        System.setOut(new java.io.PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.out), true, java.nio.charset.StandardCharsets.UTF_8));
+        System.setErr(new java.io.PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.err), true, java.nio.charset.StandardCharsets.UTF_8));
         String arg = args.length > 0 ? args[0] : "";
         if (arg.equals("which")) {
             System.out.println(nome.Port.tasksParallel() ? "parallel" : "serial");

@@ -1,4 +1,8 @@
 // The CLR arm of `bb tasks`. See `kin/scripts/tasks` and `tasks.rs`.
+System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.InvariantCulture;
+        System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.InvariantCulture;
+        System.Console.InputEncoding = new System.Text.UTF8Encoding(false);
+        System.Console.OutputEncoding = new System.Text.UTF8Encoding(false);
 var argv = System.Environment.GetCommandLineArgs();
 string arg = argv.Length > 1 ? argv[1] : "";
 if (arg == "which") {

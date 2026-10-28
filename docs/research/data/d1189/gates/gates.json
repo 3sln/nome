@@ -1,0 +1,101 @@
+[
+  {
+    "gate": [
+      "unit"
+    ],
+    "exit": 0,
+    "FAIL": false
+  },
+  {
+    "gate": [
+      "engine"
+    ],
+    "exit": 0,
+    "FAIL": false
+  },
+  {
+    "gate": [
+      "limits"
+    ],
+    "exit": 0,
+    "FAIL": false
+  },
+  {
+    "gate": [
+      "identity"
+    ],
+    "exit": 0,
+    "FAIL": false
+  },
+  {
+    "gate": [
+      "driver"
+    ],
+    "exit": 0,
+    "FAIL": false
+  },
+  {
+    "gate": [
+      "check"
+    ],
+    "exit": 0,
+    "FAIL": false
+  },
+  {
+    "gate": [
+      "harnesses"
+    ],
+    "exit": 0,
+    "FAIL": false
+  },
+  {
+    "gate": [
+      "embedders"
+    ],
+    "exit": 0,
+    "FAIL": false
+  },
+  {
+    "gate": [
+      "settings"
+    ],
+    "exit": 0,
+    "FAIL": false
+  },
+  {
+    "gate": [
+      "taskport"
+    ],
+    "exit": 0,
+    "FAIL": false
+  },
+  {
+    "gate": [
+      "repeat"
+    ],
+    "exit": 0,
+    "FAIL": false
+  },
+  {
+    "gate": [
+      "fuzz"
+    ],
+    "exit": 0,
+    "FAIL": false
+  },
+  {
+    "gate": [
+      "acceptance-check"
+    ],
+    "exit": 0,
+    "FAIL": false
+  },
+  {
+    "gate": [
+      "acceptance",
+      "--verify"
+    ],
+    "exit": 0,
+    "FAIL": false
+  }
+]

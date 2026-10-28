@@ -500,6 +500,16 @@ public class Main {
     }
 
     public static void main(String[] args) throws Exception {
+        java.util.Locale.setDefault(java.util.Locale.ROOT);
+        System.setOut(new java.io.PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.out), true, java.nio.charset.StandardCharsets.UTF_8));
+        System.setErr(new java.io.PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.err), true, java.nio.charset.StandardCharsets.UTF_8));
+        java.util.Locale.setDefault(java.util.Locale.forLanguageTag("tr-TR"));
+        try { nome.Port.limitBreach(6, -1); }
+        catch (RuntimeException ex) {
+            if (!ex.getMessage().startsWith("the expansions limit"))
+                throw new IllegalStateException("FAIL locale diagnostic case", ex);
+        }
+        java.util.Locale.setDefault(java.util.Locale.ROOT);
         String src = new String(
             java.nio.file.Files.readAllBytes(java.nio.file.Path.of(args[0])),
             java.nio.charset.StandardCharsets.UTF_8);
@@ -662,7 +672,7 @@ public class Main {
     }
 }
 JV
-  (cd "$work/java" && "$JDK/bin/javac" -d . nome/*.java Main.java \
+  (cd "$work/java" && "$JDK/bin/javac" -encoding UTF-8 -d . nome/*.java Main.java \
      2> "$work/javac.log" \
      || { echo "  FAIL java refused the host layer:"
           sed 's/^/    /' "$work/javac.log" | head -25; exit 1; })
@@ -790,7 +800,7 @@ if command -v dotnet > /dev/null 2>&1; then
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>csid</AssemblyName>
     <RootNamespace>csid</RootNamespace>
-    <InvariantGlobalization>true</InvariantGlobalization>
+    <InvariantGlobalization>false</InvariantGlobalization>
   </PropertyGroup>
 </Project>
 PROJ
@@ -814,7 +824,29 @@ static class Main_ {
     }
 
     static int Main(string[] args) {
-        string src = System.IO.File.ReadAllText(args[0]);
+        System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.InvariantCulture;
+        System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.InvariantCulture;
+        System.Console.InputEncoding = new System.Text.UTF8Encoding(false);
+        System.Console.OutputEncoding = new System.Text.UTF8Encoding(false);
+        var callerCulture = System.Globalization.CultureInfo.CurrentCulture;
+        var hostileCulture = (System.Globalization.CultureInfo)System.Globalization.CultureInfo.GetCultureInfo("tr-TR").Clone();
+        hostileCulture.NumberFormat.NegativeSign = "~";
+        System.Globalization.CultureInfo.CurrentCulture = hostileCulture;
+        try {
+            var numbers = new System.Text.StringBuilder();
+            nome.Port.SinkI32(numbers, -17);
+            if (numbers.ToString() != "-17 ") { System.Console.Error.WriteLine("FAIL locale invariant integer output"); return 1; }
+            var parsedNumbers = nome.Port.SinkCells(new System.Text.StringBuilder("-17 2 "));
+            if (nome.Port.CellsLen(parsedNumbers) != 2 || nome.Port.CellsAt(parsedNumbers, 0) != -17) {
+                System.Console.Error.WriteLine("FAIL locale invariant integer input"); return 1;
+            }
+            try { nome.Port.LimitBreach(6, -1); }
+            catch (System.Exception ex) {
+                if (!ex.Message.StartsWith("the expansions limit", System.StringComparison.Ordinal) || !ex.Message.Contains("reached -1."))
+                    { System.Console.Error.WriteLine("FAIL locale invariant diagnostic"); return 1; }
+            }
+        } finally { System.Globalization.CultureInfo.CurrentCulture = callerCulture; }
+        string src = System.IO.File.ReadAllText(args[0], System.Text.Encoding.UTF8);
         // A BUNDLE READ AND WRITTEN AGAIN, which is the one mode whose input is
         // not a document: handing this arm the GO arm's resolved bundle is what
         // makes the image and face sections reachable when the bundle it writes
@@ -1153,6 +1185,23 @@ for arm in java cs; do
     tr ' ' '\n' < "$work/$arm.rbundle" > "$work/$arm.r4.lines"
     diff "$work/go.r4.lines" "$work/$arm.r4.lines" | head -14 | sed 's/^/    /'
     exit 1
+  fi
+done
+# D1189: compare the bytes themselves with the same compiled programs. The
+# non-ASCII filename also exercises native argument decoding, not just stdin.
+cp "$work/doc2.html" "$work/café.html"
+(cd "$work/go" && go build -o "$work/identity-go" .)
+for mode in tree resolved paint; do
+  input="$work/café.html"; extra=
+  [ "$mode" != tree ] || mode=
+  if [ "$mode" = paint ]; then input="$work/paint.html"; extra="$paintfont"; fi
+  kin/scripts/locale-bytes "identity go $mode" "$work/identity-go" "$input" "$mode" "$extra"
+  kin/scripts/locale-bytes "identity rust $mode" "$work/rust/ident" "$input" "$mode" "$extra"
+  if [ -f "$work/java/Main.class" ]; then
+    kin/scripts/locale-bytes "identity java $mode" "$JDK/bin/java" -cp "$work/java" Main "$input" "$mode" "$extra"
+  fi
+  if [ -f "$work/cs/out/csid.dll" ]; then
+    kin/scripts/locale-bytes "identity csharp $mode" dotnet "$work/cs/out/csid.dll" "$input" "$mode" "$extra"
   fi
 done
 gosz=$(wc -c < "$work/go.bundle" | tr -d ' ')

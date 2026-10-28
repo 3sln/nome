@@ -4,8 +4,8 @@ import nome.Resources.Outcome;
 
 public class Main {
     static Outcome table(String url) {
-        if (url.equals("org://docs/a/b/d.txt")) return Outcome.found("delta".getBytes());
-        if (url.equals("org://docs/a/e.txt")) return Outcome.found("eps".getBytes());
+        if (url.equals("org://docs/a/b/d.txt")) return Outcome.found("delta".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        if (url.equals("org://docs/a/e.txt")) return Outcome.found("eps".getBytes(java.nio.charset.StandardCharsets.UTF_8));
         if (url.equals("test:denied")) return Outcome.denied("policy");
         if (url.equals("test:gone")) return Outcome.absent();
         if (url.equals("test:boom")) return Outcome.failed("boom");
@@ -13,6 +13,9 @@ public class Main {
     }
 
     public static void main(String[] args) throws Exception {
+        java.util.Locale.setDefault(java.util.Locale.ROOT);
+        System.setOut(new java.io.PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.out), true, java.nio.charset.StandardCharsets.UTF_8));
+        System.setErr(new java.io.PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.err), true, java.nio.charset.StandardCharsets.UTF_8));
         String fixture = args[0];
         Resources r = new Resources("org://docs/a/b/c");
         StringBuilder acc = new StringBuilder();

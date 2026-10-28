@@ -192,7 +192,7 @@ public final class Port {
     public static int limitBreach(int kind, int actual) {
         String name = limitName(kind);
         throw new RuntimeException(
-            "the " + name.toLowerCase().replace('_', ' ') + " limit is " + limitOf(kind)
+            "the " + name.toLowerCase(java.util.Locale.ROOT).replace('_', ' ') + " limit is " + limitOf(kind)
             + " and this document reached " + actual + ". Raise it with NOME_LIMIT_"
             + name + ", or find out why the document needs that much -- a limit is"
             + " a bound on nome, not a statement about the document.");
@@ -297,7 +297,7 @@ public final class Port {
     public static int settingRefused(int kind, int actual) {
         String name = settingName(kind);
         throw new RuntimeException(
-            actual + " is not a value of the " + name.toLowerCase().replace('_', ' ')
+            actual + " is not a value of the " + name.toLowerCase(java.util.Locale.ROOT).replace('_', ' ')
             + " setting. Set NOME_SETTING_" + name + " to one of its own values -- a"
             + " setting nome does not recognise is an error rather than a default,"
             + " because the alternative is a document that looks finished.");

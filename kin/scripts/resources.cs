@@ -2,6 +2,10 @@
 using System.Text;
 using nome;
 
+System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.InvariantCulture;
+        System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.InvariantCulture;
+        System.Console.InputEncoding = new System.Text.UTF8Encoding(false);
+        System.Console.OutputEncoding = new System.Text.UTF8Encoding(false);
 static Resources.Outcome Table(string url) {
     if (url == "org://docs/a/b/d.txt") return Resources.Outcome.Found(Encoding.UTF8.GetBytes("delta"));
     if (url == "org://docs/a/e.txt") return Resources.Outcome.Found(Encoding.UTF8.GetBytes("eps"));

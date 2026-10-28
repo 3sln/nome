@@ -653,7 +653,7 @@ public sealed class Document {
         new System.Collections.Generic.Dictionary<string, nome.Image>();
 
     private static string Key(int el, int prop, int n, int code) {
-        return el + ":" + prop + ":" + n + ":" + code;
+        return System.FormattableString.Invariant($"{el}:{prop}:{n}:{code}");
     }
 
     private static nome.Image BindImage(nome.Port.Cells info,nome.Port.Bytes kind) {
@@ -935,7 +935,7 @@ public sealed class Document {
             string[] k=en.Key.Split(':'); nome.Image im=en.Value; cssDensity.TryGetValue(en.Key,out int density);
             nome.Resolveplan.RpCssNatural(im==null?nome.Port.NewCells():im.Info,
                 im==null?new byte[0]:System.Text.Encoding.UTF8.GetBytes(im.Kind),
-                int.Parse(k[0]),int.Parse(k[1]),int.Parse(k[2]),int.Parse(k[3]),density,output);
+                int.Parse(k[0], System.Globalization.CultureInfo.InvariantCulture),int.Parse(k[1], System.Globalization.CultureInfo.InvariantCulture),int.Parse(k[2], System.Globalization.CultureInfo.InvariantCulture),int.Parse(k[3], System.Globalization.CultureInfo.InvariantCulture),density,output);
         }
         return output;
     }
@@ -1107,7 +1107,7 @@ public sealed class Document {
             return new string[] {"", "0", ""};
         }
         nome.Face f = faces[i];
-        return new string[] { f.Family, f.UnitsPerEm.ToString(), f.Kind };
+        return new string[] { f.Family, f.UnitsPerEm.ToString(System.Globalization.CultureInfo.InvariantCulture), f.Kind };
     }
 
     // The sfnt of the ith face, which is what stage 2 shapes with.
@@ -1276,7 +1276,7 @@ public sealed class Document {
 
     private int PropRow(string property) {
         byte[] nb = System.Text.Encoding.UTF8.GetBytes(property);
-        if (property.StartsWith("--")) {
+        if (property.StartsWith("--", System.StringComparison.Ordinal)) {
             int i = nome.Custom.CnFind(Cnames, Ctext, nb, 0, nb.Length);
             if (i < 0) {
                 return NO_ROW;
@@ -1883,7 +1883,7 @@ public sealed class Document {
             string[] a = x.Split(':');
             string[] b = y.Split(':');
             for (int f = 0; f < 4; f++) {
-                int c = int.Parse(a[f]).CompareTo(int.Parse(b[f]));
+                int c = int.Parse(a[f], System.Globalization.CultureInfo.InvariantCulture).CompareTo(int.Parse(b[f], System.Globalization.CultureInfo.InvariantCulture));
                 if (c != 0) {
                     return c;
                 }
@@ -1907,11 +1907,11 @@ public sealed class Document {
             // `2 + code` IS ONE OF ITS PSEUDO-ELEMENTS' (D778): the kind cell is
             // where the fourth number travels, so a bundle carries an image a
             // `::before` named without the section growing a column.
-            int pseudo = int.Parse(k[3]);
+            int pseudo = int.Parse(k[3], System.Globalization.CultureInfo.InvariantCulture);
             nome.Port.CellsPush(at, pseudo == 0 ? 1 : 2 + pseudo);
-            nome.Port.CellsPush(at, int.Parse(k[0]));
-            nome.Port.CellsPush(at, int.Parse(k[1]));
-            nome.Port.CellsPush(at, int.Parse(k[2]));
+            nome.Port.CellsPush(at, int.Parse(k[0], System.Globalization.CultureInfo.InvariantCulture));
+            nome.Port.CellsPush(at, int.Parse(k[1], System.Globalization.CultureInfo.InvariantCulture));
+            nome.Port.CellsPush(at, int.Parse(k[2], System.Globalization.CultureInfo.InvariantCulture));
             nome.Port.CellsPush(at, ix);
             nome.Port.CellsPush(at,
                 cssDensity.ContainsKey(en.Key) ? cssDensity[en.Key] : 0);
@@ -2011,7 +2011,7 @@ public sealed class Document {
             // not redundant in principle (a crafted stream of zeros that passed
             // the door would reach the walks) but it is redundant against the four
             // inputs the gate tries.
-            if (!int.TryParse(f, out v)) {
+            if (!int.TryParse(f, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out v)) {
                 return null;
             }
             nome.Port.CellsPush(inb, v);
@@ -2123,7 +2123,7 @@ public sealed class Document {
             // every non-zero kind for the element's own would file it under the
             // element and hand the `::before` nothing.
             int pseudo = which >= 2 ? which - 2 : 0;
-            string k = el + ":" + prop + ":" + n + ":" + pseudo;
+            string k = Key(el, prop, n, pseudo);
             d.cssImages[k] = im;
             d.cssDensity[k] = dens;
         }

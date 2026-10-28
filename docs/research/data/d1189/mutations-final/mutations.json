@@ -1,0 +1,17 @@
+[
+  {
+    "name": "java-default-output",
+    "exit": 1,
+    "compiling_red": true
+  },
+  {
+    "name": "csharp-default-number-output",
+    "exit": 1,
+    "compiling_red": true
+  },
+  {
+    "name": "csharp-default-number-input",
+    "exit": 1,
+    "compiling_red": true
+  }
+]

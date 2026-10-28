@@ -71,7 +71,7 @@ if [ -x "$JDK/bin/javac" ]; then
   cp gen/java/nome/*.java host/java/nome/Port.java host/java/nome/Resources.java \
      "$work/java/nome/"
   cp kin/scripts/limits.java "$work/java/Main.java"
-  if out=$(cd "$work/java" && "$JDK/bin/javac" -d . nome/*.java Main.java 2>&1); then
+  if out=$(cd "$work/java" && "$JDK/bin/javac" -encoding UTF-8 -d . nome/*.java Main.java 2>&1); then
     have_java=1
   else
     echo "  FAIL java refused the limits harness:"; printf '%s\n' "$out" | sed 's/^/    /'; exit 1

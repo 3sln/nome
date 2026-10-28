@@ -1,6 +1,10 @@
 // The CLR arm of the limits scenario. See `kin/scripts/limits`.
 using nome;
 
+System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.InvariantCulture;
+        System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.InvariantCulture;
+        System.Console.InputEncoding = new System.Text.UTF8Encoding(false);
+        System.Console.OutputEncoding = new System.Text.UTF8Encoding(false);
 static string Caught(System.Action f) {
     try {
         f();

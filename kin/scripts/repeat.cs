@@ -6,7 +6,12 @@
 // C# traps integer overflow by default and the hash is defined as wrapping.
 using System.Collections.Generic;
 using System.Linq;
+using System;
 
+System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.InvariantCulture;
+        System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.InvariantCulture;
+        System.Console.InputEncoding = new System.Text.UTF8Encoding(false);
+        System.Console.OutputEncoding = new System.Text.UTF8Encoding(false);
 var argv = System.Environment.GetCommandLineArgs();
 var cases = Arm.Read(argv[1]);
 if (argv.Length > 2 && argv[2] == "dump") {
@@ -39,7 +44,7 @@ if (bad > 0) {
     System.Environment.Exit(1);
 }
 var names = new System.Collections.Generic.List<string>(forward.Keys);
-names.Sort();
+names.Sort((a,b) => System.Text.Encoding.UTF8.GetBytes(a).AsSpan().SequenceCompareTo(System.Text.Encoding.UTF8.GetBytes(b)));
 var all = new System.Text.StringBuilder();
 foreach (string n in names) all.Append(n).Append(forward[n]);
 System.Console.WriteLine("dump " + Arm.Hash(all.ToString()));
@@ -166,7 +171,7 @@ static class Arm {
                 schemes.Add(u.Substring(0, c));
             }
         }
-        schemes.Sort();
+        schemes.Sort((a,b) => System.Text.Encoding.UTF8.GetBytes(a).AsSpan().SequenceCompareTo(System.Text.Encoding.UTF8.GetBytes(b)));
         var table = k.Res;
         foreach (string sch in schemes) {
             cfg.Resolver(sch, u => table.TryGetValue(u, out var b)

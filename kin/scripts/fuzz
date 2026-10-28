@@ -113,7 +113,7 @@ if [ -x "$JDK/bin/javac" ]; then
   mkdir -p "$work/java/nome"
   cp gen/java/nome/*.java host/java/nome/*.java "$work/java/nome/"
   cp kin/scripts/repeat.java "$work/java/Main.java"
-  if (cd "$work/java" && "$JDK/bin/javac" -d . nome/*.java Main.java \
+  if (cd "$work/java" && "$JDK/bin/javac" -encoding UTF-8 -d . nome/*.java Main.java \
         > "$work/java.build" 2>&1 \
       && "$JDK/bin/java" Main "$work/generated.txt" dump > "$work/java.txt" \
            2> "$work/java.err"); then

@@ -131,14 +131,14 @@ public static class Port {
 
     // @kin:link:form:sink-i32: {:template "nome.Port.SinkI32({0}, {1})" :arity 2}
     public static void SinkI32(System.Text.StringBuilder s, int v) {
-        s.Append(v).Append(' ');
+        s.Append(v.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append(' ');
     }
 
     // @kin:link:form:resource-get: {:template "nome.Port.ResourceGet({0})" :arity 1 :throws true}
     // THROWS, as the JVM half does: an exception unwinds and kin generates
     // nothing at the call.
     public static byte[] ResourceGet(string url) {
-        if (url.StartsWith("file:")) {
+        if (url.StartsWith("file:", System.StringComparison.Ordinal)) {
             string path = url.Substring(5);
             try {
                 return System.IO.File.ReadAllBytes(path);
@@ -146,7 +146,7 @@ public static class Port {
                 throw new System.Exception("file: " + path + ": " + e.Message);
             }
         }
-        if (url.StartsWith("test:")) {
+        if (url.StartsWith("test:", System.StringComparison.Ordinal)) {
             return System.Text.Encoding.UTF8.GetBytes(url.Substring(5));
         }
         int colon = url.IndexOf(':');
@@ -160,7 +160,7 @@ public static class Port {
     // @kin:link:form:clock-seconds: {:template "nome.Port.ClockSeconds()" :arity 0}
     public static long ClockSeconds() {
         string v = System.Environment.GetEnvironmentVariable("NOME_FIXED_TIME");
-        if (v != null) return long.Parse(v);
+        if (v != null) return long.Parse(v, System.Globalization.CultureInfo.InvariantCulture);
         return System.DateTimeOffset.UtcNow.ToUnixTimeSeconds();
     }
 
@@ -171,7 +171,7 @@ public static class Port {
     // @kin:link:form:entropy-seed: {:template "nome.Port.EntropySeed()" :arity 0}
     public static long EntropySeed() {
         string v = System.Environment.GetEnvironmentVariable("NOME_FIXED_ENTROPY");
-        if (v != null) return long.Parse(v);
+        if (v != null) return long.Parse(v, System.Globalization.CultureInfo.InvariantCulture);
         return System.DateTime.UtcNow.Ticks % 1000000000L;
     }
 
@@ -179,7 +179,7 @@ public static class Port {
     public static int LimitOf(int kind) {
         string name = LimitName(kind);
         string v = System.Environment.GetEnvironmentVariable("NOME_LIMIT_" + name);
-        if (v != null && int.TryParse(v, out int n)) return n;
+        if (v != null && int.TryParse(v, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int n)) return n;
         return LimitDefault(kind);
     }
 
@@ -187,8 +187,8 @@ public static class Port {
     public static int LimitBreach(int kind, int actual) {
         string name = LimitName(kind);
         throw new System.Exception(
-            "the " + name.ToLower().Replace('_', ' ') + " limit is " + LimitOf(kind)
-            + " and this document reached " + actual + ". Raise it with NOME_LIMIT_"
+            "the " + name.ToLowerInvariant().Replace('_', ' ') + " limit is " + LimitOf(kind).ToString(System.Globalization.CultureInfo.InvariantCulture)
+            + " and this document reached " + actual.ToString(System.Globalization.CultureInfo.InvariantCulture) + ". Raise it with NOME_LIMIT_"
             + name + ", or find out why the document needs that much -- a limit is"
             + " a bound on nome, not a statement about the document.");
     }
@@ -257,7 +257,7 @@ public static class Port {
         }
         string name = SettingName(kind);
         string v = System.Environment.GetEnvironmentVariable("NOME_SETTING_" + name);
-        if (v != null && int.TryParse(v, out int n)) return n;
+        if (v != null && int.TryParse(v, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int n)) return n;
         return SettingDefault(kind);
     }
 
@@ -268,7 +268,7 @@ public static class Port {
     public static int SettingRefused(int kind, int actual) {
         string name = SettingName(kind);
         throw new System.Exception(
-            actual + " is not a value of the " + name.ToLower().Replace('_', ' ')
+            actual.ToString(System.Globalization.CultureInfo.InvariantCulture) + " is not a value of the " + name.ToLowerInvariant().Replace('_', ' ')
             + " setting. Set NOME_SETTING_" + name + " to one of its own values -- a"
             + " setting nome does not recognise is an error rather than a default,"
             + " because the alternative is a document that looks finished.");
@@ -334,7 +334,7 @@ public static class Port {
     public static int AssertEq(int got, int want, string name) {
         if (got != want) {
             throw new System.Exception(
-                name + "\n      want " + want + "\n      got  " + got);
+                name + "\n      want " + want.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\n      got  " + got.ToString(System.Globalization.CultureInfo.InvariantCulture));
         }
         return 0;
     }
@@ -345,7 +345,7 @@ public static class Port {
     public static int AssertTrue(int v, string name) {
         if (v != 1) {
             throw new System.Exception(
-                name + "\n      want 1 (true)\n      got  " + v);
+                name + "\n      want 1 (true)\n      got  " + v.ToString(System.Globalization.CultureInfo.InvariantCulture));
         }
         return 0;
     }
@@ -355,10 +355,10 @@ public static class Port {
     // and not values.
     private static string AtSuffix(int i, int j, int k) {
         if (i < 0) return "";
-        string s = " [" + i;
+        string s = " [" + i.ToString(System.Globalization.CultureInfo.InvariantCulture);
         if (j >= 0) {
-            s += " " + j;
-            if (k >= 0) s += " " + k;
+            s += " " + j.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            if (k >= 0) s += " " + k.ToString(System.Globalization.CultureInfo.InvariantCulture);
         }
         return s + "]";
     }
@@ -369,7 +369,7 @@ public static class Port {
         if (got != want) {
             throw new System.Exception(
                 name + AtSuffix(i, j, k) +
-                "\n      want " + want + "\n      got  " + got);
+                "\n      want " + want.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\n      got  " + got.ToString(System.Globalization.CultureInfo.InvariantCulture));
         }
         return 0;
     }
@@ -411,7 +411,7 @@ public static class Port {
         foreach (string f in s.ToString().Split(
                      (char[])null, System.StringSplitOptions.RemoveEmptyEntries)) {
             int v;
-            if (!int.TryParse(f, out v)) {
+            if (!int.TryParse(f, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out v)) {
                 return NewCells();
             }
             CellsPush(c, v);

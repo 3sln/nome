@@ -117,8 +117,8 @@ srcs="gen/ host/ kin/scripts/driver.go kin/scripts/driver.rs kin/scripts/driver.
 vers=$(go version)
 case "$arms" in *rust*) vers="$vers $(rustc --version)" ;; esac
 case "$arms" in *csharp*) vers="$vers $(dotnet --version)" ;; esac
-case "$arms" in *java*) vers="$vers $("$JDK/bin/javac" -version 2>&1)" ;; esac
-stamp=$(git ls-files $srcs | sort | xargs shasum 2>/dev/null |
+case "$arms" in *java*) vers="$vers $("$JDK/bin/javac" -encoding UTF-8 -version 2>&1)" ;; esac
+stamp=$(git ls-files $srcs | LC_ALL=C sort | xargs shasum 2>/dev/null |
         { cat; echo "$vers"; echo "arms $arms"; } | shasum | cut -d' ' -f1)
 
 # AN ABSOLUTE PATH, because the two compiles run inside `cd "$work/..."` and
@@ -231,7 +231,7 @@ case "$todo" in *java*)
   cp gen/java/nome/*.java host/java/nome/*.java "$work/java/nome/"
   cp kin/scripts/render.java "$work/java/Render.java"
   cp kin/scripts/driver.java "$work/java/Driver.java"
-  (cd "$work/java" && "$nome_cap" 900 "$JDK/bin/javac" -nowarn -d "$work/javabin" nome/*.java Render.java Driver.java \
+  (cd "$work/java" && "$nome_cap" 900 "$JDK/bin/javac" -encoding UTF-8 -nowarn -d "$work/javabin" nome/*.java Render.java Driver.java \
      > "$work/java.log" 2>&1) \
      || { echo "  FAIL javac refused the java arm:"; sed 's/^/    /' "$work/java.log" | head -30; exit 1; }
   printf '#!/bin/sh\nexec "%s/bin/java" -cp "%s" Render "$@"\n' "$JDK" "$work/javabin" > "$out/render-java"
@@ -524,6 +524,13 @@ for refusal in CIDSet language; do
 done
 unset NOME_SETTING_PROFILE_PART NOME_SETTING_PROFILE_LEVEL NOME_SETTING_PROFILE_UA
 doc=$keepdoc root=$keeproot
+
+# D1189: native PDF bytes, file arguments and all four hosts under legacy
+# locales too. This helper never changes the locale of the parent gate.
+for a in $arms; do
+  bin="$out/driver-$a"; [ "$a" != java ] || bin="$out/render-java"
+  kin/scripts/locale-bytes "driver render $a" "$bin" --stage=render --base="$base" --root="$repo/test" "$repo/test/driver/render/invoice.html"
+done
 
 # --- the corpus §9.1 actually names -----------------------------------------
 #

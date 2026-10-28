@@ -2601,6 +2601,19 @@ regression-diff story and the reproducible-build story.
 
 What it costs:
 
+* **The process locale is never an input.** Host text/file/stdin boundaries
+  use UTF-8, decimal parsing/serialization uses invariant culture, diagnostic
+  case mapping uses the root/invariant culture, and ordered byte streams use
+  byte comparison rather than linguistic collation. Go's byte strings and
+  Rust's UTF-8 conversions/decimal formatting are locale-independent already;
+  Java source compilation and diagnostic streams explicitly select UTF-8.
+  The gates select UTF-8 for Python's file and standard text channels without
+  changing the tested child's locale. `bb identity` and `bb driver` compare
+  actual identity/display-list/PDF bytes under UTF-8, `LC_ALL=C`, and an
+  installed legacy non-UTF-8 locale (prefer Turkish ISO-8859-9). Native Unicode
+  filenames exercise argument decoding too. Library calls preserve the
+  caller's culture; setting a global culture is only harness setup.
+
 * **Layout arithmetic is fixed-point, not floating-point.** Geometry is carried
   in 1/64 of a CSS pixel as a 32-bit integer, as Chromium's `LayoutUnit` does.
   Four languages agree exactly on integer arithmetic; they do **not** agree on

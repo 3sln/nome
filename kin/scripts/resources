@@ -112,7 +112,7 @@ if [ -x "$JDK/bin/javac" ]; then
      host/java/nome/Port.java \
      host/java/nome/Resources.java "$work/java/nome/"
   cp kin/scripts/resources.java "$work/java/Main.java"
-  if build=$(cd "$work/java" && "$JDK/bin/javac" -d . nome/Port.java nome/Resourcepolicy.java nome/Url.java \
+  if build=$(cd "$work/java" && "$JDK/bin/javac" -encoding UTF-8 -d . nome/Port.java nome/Resourcepolicy.java nome/Url.java \
         nome/Base64.java nome/Mime.java nome/Dataurl.java nome/Limits.java \
         nome/Idna.java nome/Idnatable.java nome/Punycode.java nome/Normalize.java \
         nome/Nztable.java nome/Cells.java nome/Bidi.java nome/Bctable.java \

@@ -143,7 +143,7 @@ public sealed class Engine {
             // A NUMBER AND NOT A WORD, and RANGE-CHECKED HERE because the range is
             // `nome.settings`' own: `SkHolds` is the authority.
             case "n-up": {
-                if (!int.TryParse(value, out int n)) {
+                if (!int.TryParse(value, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int n)) {
                     n = -1;
                 }
                 if (nome.Settings.SkHolds(nome.Settings.SkUp(), n) != 1) {
