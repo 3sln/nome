@@ -18,7 +18,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/nome-annot.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 ./kin/scripts/emit > /dev/null
-for m in annot csstokens selectors expand base64 registry dom tags tree tokens entities cells slots limits cssnamespace; do
+for m in annot csstokens selectors expand base64 registry dom tags tree tokens entities cells slots limits cssnamespace boxtree display flat formvalue kwtable marker; do
   mkdir -p "$work/$m"
   cp "gen/go/$m/$m.go" "$work/$m/"
 done

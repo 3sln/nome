@@ -1,0 +1,35 @@
+#!/usr/bin/env python3
+"""Observe original static controls using acceptance's isolated Chrome/CDP path."""
+from pathlib import Path
+import argparse,runpy,tempfile,json,hashlib
+api=runpy.run_path(str(Path(__file__).with_name('acceptance')),run_name='formprint_api')
+p=argparse.ArgumentParser();p.add_argument('--output',type=Path,required=True);p.add_argument('--record-document',action='store_true');a=p.parse_args()
+root=api['CORPUS'];cases=json.loads((root/'forminput/cases.json').read_text());names=[f'forminput/case-{i:02d}.html' for i in range(len(cases))]
+result=dict(cases=[],spec_sha256=hashlib.sha256((root/'forminput/cases.json').read_bytes()).hexdigest())
+with tempfile.TemporaryDirectory(prefix='nome-formprint-chrome-') as tmp:
+ w=Path(tmp);server=api['FixtureServer'](names+['invoice-static-controls.html']);chrome=api['Chrome'](w,server.origin)
+ try:
+  result['chrome']=chrome.version
+  observer=w/'observe.mjs';observer.write_text(Path('kin/scripts/acceptance-chrome.mjs').read_text().replace('return {id:e.id,element:','return {id:e.id,value:e.value,checked:e.checked,selectedIndex:e.selectedIndex,element:'))
+  for c,name in zip(cases,names):
+   api['disk_check']();api['run'](['node',observer,chrome.endpoint,server.origin+'/'+name,w/'probe.pdf',w/'math.json',w/'computed.json'])
+   words=api['pdf_words'](w/'probe.pdf');assert ''.join(words)==''.join(c['text'].split())+'F',(c['name'],words,c['text']);result['cases'].append(dict(name=c['name'],sha256=hashlib.sha256((root/name).read_bytes()).hexdigest(),words=words,expected=c['text'],computed=json.loads((w/'computed.json').read_text())))
+   a.output.write_text(json.dumps(result,indent=2)+'\n');print(c['name'],words,flush=True)
+   if c['name']=='radio initial group':
+    states={r['id']:r.get('checked') for r in result['cases'][-1]['computed']};assert states=={'probe':False,'second':True},states
+   if c['name'] in ['fieldset caption','fieldset automatic caption']:
+    expected={'probe':[0,0,220,58],'caption':[10,0,25.34375 if c['name']=='fieldset automatic caption' else 64,20],'body':[10,28,200,20]}
+    for row in result['cases'][-1]['computed']:
+     rect=row['rects'][0];assert [rect[k] for k in ['x','y','width','height']]==expected[row['id']],row
+  manifest=json.loads((root/'manifest.json').read_text());doc=next(d for d in manifest['documents'] if d['id']=='invoice-static-controls');chrome.render(doc,w/'document.pdf')
+  reference=dict(pages=api['page_count'](w/'document.pdf'),words=api['pdf_words'](w/'document.pdf'),rasters=api['raster'](w/'document.pdf',w/'raster',manifest['raster']),regions=api['regions'](w/'document.pdf',w/'raster',doc))
+  result['document']=dict(id=doc['id'],pages=reference['pages'],words=reference['words'],chrome=chrome.version)
+  if a.record_document:
+   import subprocess
+   refs=json.loads(api['REFERENCE'].read_text());old=json.loads(subprocess.check_output(['git','show','HEAD:test/acceptance/chrome-reference.json']))
+   refs['documents'][doc['id']]=reference
+   assert all(refs['documents'][k]==v for k,v in old['documents'].items())
+   refs['fingerprints']=api['fingerprint']();api['REFERENCE'].write_text(json.dumps(refs,sort_keys=True,separators=(',',':'))+'\n')
+  else:assert reference==json.loads(api['REFERENCE'].read_text())['documents'][doc['id']]
+ finally:chrome.close();server.close()
+a.output.write_text(json.dumps(result,indent=2)+'\n')

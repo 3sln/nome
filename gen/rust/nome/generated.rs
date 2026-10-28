@@ -14,6 +14,7 @@ use crate::nome::counterwords::*;
 use crate::nome::csstokens::*;
 use crate::nome::display::*;
 use crate::nome::dom::*;
+use crate::nome::formvalue::*;
 use crate::nome::genalt::*;
 use crate::nome::gradientname::*;
 use crate::nome::imagemeta::*;
@@ -2179,6 +2180,11 @@ pub(crate) fn gn_base(style: &mut crate::port::Cells, index: &mut crate::port::C
         p += 1;
     }
     gn_deferred(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pb, ib, pa, ia, pm, im, attrs, cimg, text, pgen, pimg, dfr, cnm, cno, gcx, notes);
+    p = 0;
+    while p < n {
+        fc_generate(nodes, attrs, text, pgen, cw_el_at(cel, p));
+        p += 1;
+    }
     return notes;
 }
 pub(crate) fn gn_footnote_pseudo(mut style: &mut crate::port::Cells, index: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, ps: &mut crate::port::Cells, attrs: &mut crate::port::Cells, cimg: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut pgen: &mut crate::port::Cells, mut pimg: &mut crate::port::Cells, gcx: &mut crate::port::Cells, el: i32, slot: i32, code: i32, root: i32) -> i32 {

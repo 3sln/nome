@@ -4,6 +4,7 @@
 use crate::nome::boxtree::*;
 use crate::nome::conform::*;
 use crate::nome::dom::*;
+use crate::nome::formvalue::*;
 use crate::nome::genalt::*;
 use crate::nome::kwtable::*;
 use crate::nome::leader::*;
@@ -56,6 +57,10 @@ pub fn st_table_span(mut tree: &mut crate::port::Cells, el: i32, rows: i32, cols
     return 0;
 }
 pub fn st_table_attributes(mut out: &mut crate::port::Cells, tree: &mut crate::port::Cells, el: i32) -> i32 {
+    let table_role: i32 = st_at(tree, el, 1);
+    if (table_role != ro_th()) && (table_role != ro_td()) {
+        return 0;
+    }
     let row_span: i32 = st_at(tree, el, 15);
     let col_spec: i32 = st_at(tree, el, 16);
     if (row_span < 1) || (col_spec < 4) {
@@ -422,6 +427,54 @@ pub fn st_attribute(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cel
     }
     return -1;
 }
+pub(crate) static ST_FORM_BYTES: [i32; 63] = [
+    47, 65, 32, 60, 60, 32, 47, 79, 32, 47, 80, 114, 105, 110, 116, 70,
+    105, 101, 108, 100, 32, 47, 82, 111, 108, 101, 32, 47, 116, 118, 99, 98,
+    114, 98, 112, 98, 32, 47, 99, 104, 101, 99, 107, 101, 100, 32, 47, 111,
+    110, 111, 102, 102, 32, 47, 68, 101, 115, 99, 32, 32, 62, 62, 32
+];
+pub(crate) static ST_FORM_SPANS: [i32; 20] = [
+    0, 28, 28, 2, 30, 2, 32, 2, 34, 2, 36, 11, 47, 2, 49, 3,
+    52, 7, 59, 4
+];
+pub(crate) fn st_form_literal(mut out: &mut crate::port::Cells, word: i32) -> i32 {
+    let begin: i32 = ST_FORM_SPANS[(word * 2) as usize];
+    let n: i32 = ST_FORM_SPANS[((word * 2) + 1) as usize];
+    let mut k: i32 = 0;
+    while k < n {
+        crate::port::cells_push(out, ST_FORM_BYTES[(begin + k) as usize]);
+        k += 1;
+    }
+    return 0;
+}
+pub(crate) fn st_form_attributes(mut out: &mut crate::port::Cells, tree: &mut crate::port::Cells, el: i32) -> i32 {
+    if st_at(tree, el, 1) != ro_form() {
+        return 0;
+    }
+    let role: i32 = st_at(tree, el, 15);
+    if (role < 1) || (role > 4) {
+        return 0;
+    }
+    st_form_literal(out, 0);
+    st_form_literal(out, role);
+    st_form_literal(out, 5);
+    if st_at(tree, el, 16) == 1 {
+        st_form_literal(out, 6);
+    } else {
+        st_form_literal(out, 7);
+    }
+    st_form_literal(out, 8);
+    if st_at(tree, el, 9) >= 0 {
+        let at: i32 = crate::port::cells_at(tree, 3) + st_at(tree, el, 8);
+        let n: i32 = st_at(tree, el, 9);
+        st_string(out, tree, at, n);
+    } else {
+        crate::port::cells_push(out, 40);
+        crate::port::cells_push(out, 41);
+    }
+    st_form_literal(out, 9);
+    return 1;
+}
 pub(crate) fn st_alt_attribute(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32) -> i32 {
     let aria: i32 = st_attribute(nodes, attrs, text, el, 1);
     if aria >= 0 {
@@ -441,7 +494,7 @@ pub(crate) fn st_decorative(nodes: &mut crate::port::Cells, attrs: &mut crate::p
     if el < 0 {
         return 0;
     }
-    if (node_at(nodes, el, nf_tag()) == tag_svg()) || (node_at(nodes, el, nf_tag()) == tag_img()) {
+    if ((node_at(nodes, el, nf_tag()) == tag_svg()) || (node_at(nodes, el, nf_tag()) == tag_img())) || (((fc_type(nodes, attrs, text, el) > 0) || ((fc_tag(nodes, text, el, 28) == 1) || (fc_tag(nodes, text, el, 29) == 1))) || ((node_at(nodes, el, nf_tag()) == tag_button()) || ((node_at(nodes, el, nf_tag()) == tag_select()) || (node_at(nodes, el, nf_tag()) == tag_textarea())))) {
         let role: &mut Vec<u8> = &mut Vec::<u8>::new();
         let hidden: &mut Vec<u8> = &mut Vec::<u8>::new();
         sd_attr(nodes, attrs, text, el, sn_role(), 0, role);
@@ -586,6 +639,11 @@ pub(crate) fn st_ensure(nodes: &mut crate::port::Cells, attrs: &mut crate::port:
                     role = ro_link();
                 }
             }
+        }
+    }
+    if kind == nk_element() {
+        if (node_at(nodes, el, nf_tag()) == tag_button()) || ((fc_tag(nodes, text, el, 28) == 1) || (fc_tag(nodes, text, el, 29) == 1)) {
+            role = ro_form();
         }
     }
     if kind == nk_text() {
@@ -871,6 +929,42 @@ pub fn st_build(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, n
         crate::port::cells_push(tree, crate::port::cells_at(text, i));
         i += 1;
     }
+    i = 0;
+    while i < node_count(nodes) {
+        if st_at(tree, i, 1) == ro_form() {
+            let typ: i32 = fc_type(nodes, attrs, text, i);
+            let mut role: i32 = 1;
+            let mut checked: i32 = 0;
+            let label: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            if typ == 19 {
+                role = 2;
+            }
+            if typ == 20 {
+                role = 3;
+            }
+            if (node_at(nodes, i, nf_tag()) == tag_button()) || ((typ >= 21) && (typ <= 23)) {
+                role = 4;
+            }
+            if fc_checked(nodes, attrs, text, i) == 1 {
+                checked = 1;
+            }
+            st_set(tree, i, 15, role);
+            st_set(tree, i, 16, checked);
+            if st_at(tree, i, 9) < 0 {
+                if fc_label(nodes, attrs, text, i, label) > 0 {
+                    let start: i32 = crate::port::cells_len(tree) - crate::port::cells_at(tree, 3);
+                    let mut c: i32 = 0;
+                    while c < crate::port::cells_len(label) {
+                        crate::port::cells_push(tree, crate::port::cells_at(label, c));
+                        c += 1;
+                    }
+                    st_set(tree, i, 8, start);
+                    st_set(tree, i, 9, crate::port::cells_len(label));
+                }
+            }
+        }
+        i += 1;
+    }
     crate::port::cells_set(tree, 4, crate::port::cells_len(tree));
     return crate::port::cells_at(tree, 2);
 }
@@ -1116,6 +1210,7 @@ pub fn st_write(mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Ce
                 crate::port::cells_push(out, 32);
             }
             st_table_attributes(out, tree, el);
+            st_form_attributes(out, tree, el);
             st_kids_open(out);
             let mut child: i32 = st_at(tree, el, 2);
             while child >= 0 {

@@ -4,6 +4,7 @@
 use crate::nome::cssnamespace::*;
 use crate::nome::csstokens::*;
 use crate::nome::dom::*;
+use crate::nome::formvalue::*;
 use crate::nome::registry::*;
 use crate::nome::slots::*;
 use crate::nome::tags::*;
@@ -2348,7 +2349,11 @@ pub(crate) fn pseudo_matches(nodes: &mut crate::port::Cells, attrs: &mut crate::
         return enabled_ish(nodes, attrs, text, el, 0);
     }
     if code == ps_checked() {
-        return has_plain_attr(nodes, attrs, text, el, 99, 104, 101, 99, 107, 101, 100, -1);
+        if node_at(nodes, el, nf_tag()) == tag_input() {
+            return fc_checked(nodes, attrs, text, el);
+        } else {
+            return has_plain_attr(nodes, attrs, text, el, 99, 104, 101, 99, 107, 101, 100, -1);
+        }
     }
     if code == ps_scope() {
         if el == root {
@@ -2645,7 +2650,7 @@ pub(crate) fn enabled_ish(nodes: &mut crate::port::Cells, attrs: &mut crate::por
     if is_form_control(node_at(nodes, el, nf_tag())) == 0 {
         return 0;
     }
-    let dis: i32 = has_plain_attr(nodes, attrs, text, el, 100, 105, 115, 97, 98, 108, 101, 100);
+    let dis: i32 = fc_disabled(nodes, attrs, text, el);
     if want == 1 {
         if dis == 0 {
             return 1;

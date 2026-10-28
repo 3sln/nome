@@ -21,7 +21,8 @@
 ;; division the box model and the adjoining facts already use: the host reads the
 ;; declarations, kin does the arithmetic.
 (ns nome.dlbuild
-  (:require [nome.filtervalue :refer [fv-push-box fv-pop fv-programs]]
+  (:require [nome.formpaint :refer [fp-paint fp-fieldset]]
+            [nome.filtervalue :refer [fv-push-box fv-pop fv-programs]]
             [nome.imagerender :refer [ir-push ir-pop]]
             [nome.maskeffect :refer [hm-start hm-wrap]]
             [nome.clipeffect :refer [hc-start hc-wrap]]
@@ -2202,6 +2203,8 @@
                     (if (and (== shadow-sliced 0) (and (== phase (pa-bg-color)) (< shadow-start (cells-len radii))))
                       (set wrote (+ wrote (db-shadows radii colours borders box 0 x y w h path quad tape))))
                     (if (== phase (pa-bg-color))
+                      (let [^I32 fieldset-bg-clip (fp-fieldset radii box page placed frags x y w h (bs-width borders box 0) quad path tape)]
+                        (if (== fieldset-bg-clip 1) (do (set y (cells-at quad 0)) (set h (cells-at quad 1))))
                       (if (< (bg-clip-of colours box) 0)
                         (set wrote (+ wrote (db-table-background colours borders radii lattice box page phase
                                                                  x y w h path quad tape)))
@@ -2210,19 +2213,24 @@
                             (do (let [^I32 clip (bg-clip-of colours box)]
                                   (db-outline radii colours borders box clip x y w h path quad))
                                 (dl-put-fill tape (ra-nonzero) space (bg-colour colours box) path)
-                                (set wrote (+ wrote 1)))))))
+                                (set wrote (+ wrote 1))))))
+                      (if (== fieldset-bg-clip 1) (dl-put-unclip tape))))
                     (if (and (== shadow-sliced 0) (and (== phase (pa-border)) (< shadow-start (cells-len radii))))
                       (set wrote (+ wrote (db-shadows radii colours borders box 1 x y w h path quad tape))))
                     (if (== phase (pa-border))
                       (let [^I32 record (be-find lattice box)
+                            ^I32 caption-clip (fp-fieldset radii box page placed frags x y w h (bs-width borders box 0) quad path tape)
                             ^:mut ^I32 n 0
                             ^:mut ^I32 nt 0 ^:mut ^I32 nr 0]
+                        (if (== caption-clip 1) (do (set y (cells-at quad 0)) (set h (cells-at quad 1))))
                         (if (>= record 0)
                           (set n (db-image-border lattice record placed frags p box x y w h path tape))
                           (set n (db-bands borders radii box x y w h path quad tape)))
                         (set nt (db-table-borders borders box page path quad tape))
                         (set nr (db-rules borders windows p box x y path tape))
-                        (set wrote (+ (+ (+ wrote n) nt) nr))))
+                        (fp-paint radii box x y w h path tape)
+                        (set wrote (+ (+ (+ wrote n) nt) nr))
+                        (if (== caption-clip 1) (dl-put-unclip tape))))
                     (if (== phase (pa-outline))
                       (set wrote (+ wrote (db-css-outline radii box x y w h path quad tape))))
                     (if (== phase (pa-bg-image))

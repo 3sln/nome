@@ -11,7 +11,8 @@
 ;; two token ranges at parse time is work not repeated a million times at
 ;; match time.
 (ns nome.selectors
-  (:require [nome.lang :refer [I32 Blob Cells new-cells]]
+  (:require [nome.formvalue :refer [fc-disabled fc-checked]]
+            [nome.lang :refer [I32 Blob Cells new-cells]]
             [nome.port :refer [blob-u8 cells-len cells-at cells-push
                                cells-drop cells-set]]
             [nome.dom :refer [nk-element nf-kind nf-start nf-span nf-parent
@@ -1961,7 +1962,9 @@
   (if (== code (ps-disabled))
     (return (enabled-ish nodes attrs text el 0)))
   (if (== code (ps-checked))
-    (return (has-plain-attr nodes attrs text el 99 104 101 99 107 101 100 -1)))
+    (if (== (node-at nodes el (nf-tag)) (tag-input))
+      (return (fc-checked nodes attrs text el))
+      (return (has-plain-attr nodes attrs text el 99 104 101 99 107 101 100 -1))))
   (if (== code (ps-scope))
     (do (if (== el root) (return 1))
         (return 0)))
@@ -2189,7 +2192,7 @@
                         ^I32 want]
   (if (== (is-form-control (node-at nodes el (nf-tag))) 0)
     (return 0))
-  (let [^I32 dis (has-plain-attr nodes attrs text el 100 105 115 97 98 108 101 100)]
+  (let [^I32 dis (fc-disabled nodes attrs text el)]
     (if (== want 1)
       (do (if (== dis 0) (return 1))
           (return 0)))

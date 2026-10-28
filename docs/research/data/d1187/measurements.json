@@ -1,0 +1,213 @@
+[
+  {
+    "name": "frozen-engine",
+    "command": [
+      "bb",
+      "formprint-baseline",
+      "--drivers",
+      "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/1bea59fac7f3eb430a05c36638d02cf4ed15b893",
+      "--output",
+      "docs/research/data/d1187/frozen-engine.txt"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 26.38,
+    "log": "logs/frozen-engine.txt.gz",
+    "log_sha256": "ef69f1318748aa63d8dd2e7204b0264e9d3329127ecdfdd56791eb27a66bb038"
+  },
+  {
+    "name": "driver-sources",
+    "command": [
+      "python3",
+      "kin/scripts/driver-sources",
+      "--drivers",
+      "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/b01a600de5b04e8d86beed05cc26c924348f08c2",
+      "--output",
+      "docs/research/data/d1187/driver-sources.json"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 0.68,
+    "log": "logs/driver-sources.txt.gz",
+    "log_sha256": "540091526935abfac3d8aefb814e03a6125d5cebb192b135e5eef9a8df391989"
+  },
+  {
+    "name": "acceptance-check",
+    "command": [
+      "bb",
+      "acceptance-check",
+      "--drivers",
+      "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/b01a600de5b04e8d86beed05cc26c924348f08c2"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 52.03,
+    "log": "logs/acceptance-check.txt.gz",
+    "log_sha256": "59ca9fbc5655a27274494dbea668aeed49dcd129f7749a22e9978a3fefb81dbb"
+  },
+  {
+    "name": "acceptance-verify",
+    "command": [
+      "bb",
+      "acceptance",
+      "--verify",
+      "--drivers",
+      "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/b01a600de5b04e8d86beed05cc26c924348f08c2"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 25.43,
+    "log": "logs/acceptance-verify.txt.gz",
+    "log_sha256": "53432152fad105a5cac0b94dbcfd280769d226d2b331323a523ce4c77866968a"
+  },
+  {
+    "name": "inventory-0",
+    "command": [
+      "python3",
+      "kin/scripts/overflow-inventory",
+      "--before",
+      "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/1bea59fac7f3eb430a05c36638d02cf4ed15b893",
+      "--after",
+      "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/b01a600de5b04e8d86beed05cc26c924348f08c2",
+      "--output",
+      "docs/research/data/d1187/inventory-0.json",
+      "--baseline",
+      "HEAD",
+      "--cohort",
+      "0",
+      "--reuse-from",
+      "docs/research/data/d1186",
+      "--reuse-arm",
+      "after"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 223.27,
+    "log": "logs/inventory-0.txt.gz",
+    "log_sha256": "f3308e3007978b745027d83899dbeade3fb05e949ce4661aaeca24b96571ab5b"
+  },
+  {
+    "name": "inventory-1",
+    "command": [
+      "python3",
+      "kin/scripts/overflow-inventory",
+      "--before",
+      "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/1bea59fac7f3eb430a05c36638d02cf4ed15b893",
+      "--after",
+      "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/b01a600de5b04e8d86beed05cc26c924348f08c2",
+      "--output",
+      "docs/research/data/d1187/inventory-1.json",
+      "--baseline",
+      "HEAD",
+      "--cohort",
+      "1",
+      "--reuse-from",
+      "docs/research/data/d1186",
+      "--reuse-arm",
+      "after"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 252.32,
+    "log": "logs/inventory-1.txt.gz",
+    "log_sha256": "f3308e3007978b745027d83899dbeade3fb05e949ce4661aaeca24b96571ab5b"
+  },
+  {
+    "name": "inventory-2",
+    "command": [
+      "python3",
+      "kin/scripts/overflow-inventory",
+      "--before",
+      "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/1bea59fac7f3eb430a05c36638d02cf4ed15b893",
+      "--after",
+      "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/b01a600de5b04e8d86beed05cc26c924348f08c2",
+      "--output",
+      "docs/research/data/d1187/inventory-2.json",
+      "--baseline",
+      "HEAD",
+      "--cohort",
+      "2",
+      "--reuse-from",
+      "docs/research/data/d1186",
+      "--reuse-arm",
+      "after"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 331.99,
+    "log": "logs/inventory-2.txt.gz",
+    "log_sha256": "f3308e3007978b745027d83899dbeade3fb05e949ce4661aaeca24b96571ab5b"
+  },
+  {
+    "name": "inventory-3",
+    "command": [
+      "python3",
+      "kin/scripts/overflow-inventory",
+      "--before",
+      "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/1bea59fac7f3eb430a05c36638d02cf4ed15b893",
+      "--after",
+      "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/b01a600de5b04e8d86beed05cc26c924348f08c2",
+      "--output",
+      "docs/research/data/d1187/inventory-3.json",
+      "--baseline",
+      "HEAD",
+      "--cohort",
+      "3",
+      "--reuse-from",
+      "docs/research/data/d1186",
+      "--reuse-arm",
+      "after"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 427.28,
+    "log": "logs/inventory-3.txt.gz",
+    "log_sha256": "f3308e3007978b745027d83899dbeade3fb05e949ce4661aaeca24b96571ab5b"
+  },
+  {
+    "name": "smalldocs-cpu",
+    "command": [
+      "python3",
+      "kin/scripts/overflow-performance",
+      "--before",
+      "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/1bea59fac7f3eb430a05c36638d02cf4ed15b893",
+      "--after",
+      "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/b01a600de5b04e8d86beed05cc26c924348f08c2",
+      "--output",
+      "docs/research/data/d1187/smalldocs-cpu.json",
+      "--pairs",
+      "21"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 181.8,
+    "log": "logs/smalldocs-cpu.txt.gz",
+    "log_sha256": "295bcd0f5b3fab864afe4de0c4ab2792f3e4008d20aadcc5993bb95e01beb090"
+  },
+  {
+    "name": "bench-doc",
+    "command": [
+      "bb",
+      "bench-doc",
+      "3",
+      "3"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 5.24,
+    "log": "logs/bench-doc.txt.gz",
+    "log_sha256": "f64dc07fa971d9663cbbca44120a030dcdec9adad28df0840a5f86b8ab25abfd"
+  },
+  {
+    "name": "smalldocs-standard",
+    "command": [
+      "bench/path10x/smalldocs.sh",
+      "20"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 139.28,
+    "log": "logs/smalldocs-standard.txt.gz",
+    "log_sha256": "f10ed2b7d60b2c6be32a338a09bae74f1947bc1b024eb4893dded826d8750d70"
+  }
+]

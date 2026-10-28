@@ -7,6 +7,7 @@ import (
 	"nome/cssnamespace"
 	"nome/csstokens"
 	"nome/dom"
+	"nome/formvalue"
 	"nome/port"
 	"nome/registry"
 	"nome/slots"
@@ -2508,7 +2509,11 @@ func pseudoMatches(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []b
 		return enabledIsh(nodes, attrs, text, el, 0)
 	}
 	if code == PsChecked() {
-		return hasPlainAttr(nodes, attrs, text, el, 99, 104, 101, 99, 107, 101, 100, -1)
+		if dom.NodeAt(nodes, el, dom.NfTag()) == tags.TagInput() {
+			return formvalue.FcChecked(nodes, attrs, text, el)
+		} else {
+			return hasPlainAttr(nodes, attrs, text, el, 99, 104, 101, 99, 107, 101, 100, -1)
+		}
 	}
 	if code == PsScope() {
 		if el == root {
@@ -2818,7 +2823,7 @@ func enabledIsh(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32
 	if isFormControl(dom.NodeAt(nodes, el, dom.NfTag())) == 0 {
 		return 0
 	}
-	var dis int32 = hasPlainAttr(nodes, attrs, text, el, 100, 105, 115, 97, 98, 108, 101, 100)
+	var dis int32 = formvalue.FcDisabled(nodes, attrs, text, el)
 	if want == 1 {
 		if dis == 0 {
 			return 1

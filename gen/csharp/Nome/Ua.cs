@@ -61,6 +61,7 @@ public static class Ua {
         int n = 10356;
         int m = 566;
         int mathN = 57;
+        int formsN = 1883;
         int i = 0;
         while (i < mathN) {
             nome.Port.CellsPush(@out, MathNamespace[i]);
@@ -76,7 +77,12 @@ public static class Ua {
             nome.Port.CellsPush(@out, NomeSheet[i]);
             i += 1;
         }
-        return (n + m) + mathN;
+        i = 0;
+        while (i < formsN) {
+            nome.Port.CellsPush(@out, Formua.FormSheet[i]);
+            i += 1;
+        }
+        return ((n + m) + mathN) + formsN;
     }
     public static int QuirksFill(nome.Port.Cells @out) {
         // The same door for the QUIRKS blocks -- HTML's rendering section

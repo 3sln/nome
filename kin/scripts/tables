@@ -44,6 +44,7 @@ one features   kin/mediafeatures.kin kin/scripts/mediafeatures.py test/media/med
 one props      kin/props.kin         kin/scripts/properties.py test/props/properties.json
 one grammar    kin/grammar.kin       kin/scripts/valuegrammar.py test/props
 one uasheet    kin/uasheet.kin       kin/scripts/uasheet.py test/ua/rendering.html
+one formua     kin/formua.kin        python3 kin/scripts/formua.py --stdout
 one specificity test/selectors/specificity.json kin/scripts/specificity.py test/selectors/selectors-4.html
 one wmtable    kin/wmtable.kin       kin/scripts/writingmodes.py test/wm/css-writing-modes-4.html
 one wmcorpus   test/wm/mapping.json  kin/scripts/wm.py test/wm/css-writing-modes-4.html

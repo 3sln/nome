@@ -1,0 +1,41 @@
+#!/usr/bin/env python3
+"""Static controls: four-host native PDF, text, state and pixel proofs."""
+from pathlib import Path
+import argparse,runpy,json,tempfile,hashlib,re,os,subprocess
+api=runpy.run_path(str(Path(__file__).with_name('acceptance')),run_name='formprint_proof_api')
+p=argparse.ArgumentParser();p.add_argument('--drivers',type=Path,required=True);p.add_argument('--output',type=Path,required=True);a=p.parse_args()
+root=api['CORPUS'];cases=json.loads((root/'forminput/cases.json').read_text());manifest=json.loads((root/'manifest.json').read_text());doc=next(d for d in manifest['documents'] if d['id']=='invoice-static-controls');reference=json.loads(api['REFERENCE'].read_text())['documents'][doc['id']]
+result=dict(driver_sources=runpy.run_path(str(Path(__file__).with_name('driver-sources')))['verify'](a.drivers),fixtures={})
+with tempfile.TemporaryDirectory(prefix='nome-formprint-proof-') as tmp:
+ w=Path(tmp)
+ for i,c in enumerate([None,*cases]):
+  d=doc if c is None else dict(id=f'forminput/case-{i-1:02d}');hashes={}
+  for host in ['go','rust','java','csharp']:
+   api['disk_check']();pdf=w/(host+'.pdf');data=api['nome_pdf'](a.drivers,d,pdf,host);api['run'](['qpdf','--check',pdf]);hashes[host]=hashlib.sha256(data).hexdigest()
+   assert b'/AcroForm' not in data and b'/Subtype /Widget' not in data
+   assert b'/Subtype /Image' not in data,'control paint must remain native'
+   if host=='go':
+    if c is None:
+     actual=dict(pages=api['page_count'](pdf),words=api['pdf_words'](pdf),rasters=api['raster'](pdf,w/'primary',manifest['raster']),regions=api['regions'](pdf,w/'primary',doc));comparison=api['compare'](actual,reference,manifest['raster'],0);region_errors,region_scores=api['compare_regions'](actual['regions'],reference['regions'],doc);result['primary']=dict(comparison=comparison,regions=region_scores);assert not comparison['failures'] and not region_errors,result['primary']
+    else:
+     words=api['pdf_words'](pdf);assert ''.join(words)==''.join(c['text'].split())+'F',(c['name'],words,c['text'])
+     if c['name'] in ['checkbox checked','checkbox unchecked','radio checked','radio unchecked','progress fallback suppressed','meter fallback suppressed']:
+      api['run'](['pdftoppm','-r','96','-singlefile',pdf,w/'pixels']);raw=(w/'pixels.ppm').read_bytes();m=re.match(rb'P6\s+(\d+)\s+(\d+)\s+255\s',raw);width,height=map(int,m.groups());pixels=raw[m.end():]
+      blue=sum(1 for j in range(0,len(pixels),3) if pixels[j]<40 and 70<pixels[j+1]<160 and pixels[j+2]>220)
+      if c['name'].endswith('unchecked'):assert blue==0,c['name']
+      elif 'checked' in c['name']:assert blue>10,(c['name'],blue)
+      if 'fallback' in c['name']:
+       x,y=20,18;rgb=list(pixels[(y*width+x)*3:(y*width+x)*3+3]);assert rgb[0]<40 and (rgb[1]>90),(c['name'],rgb)
+  assert len(set(hashes.values()))==1,(d['id'],hashes);result['fixtures'][d['id']]=dict(hashes=hashes,qpdf=True,native=True)
+  print('PASS',d['id'],flush=True)
+ # Tagged static controls carry PrintField attributes; native decoration
+ # marked aria-hidden is an artifact and never a widget annotation.
+ source=w/'tagged.html';source.write_text('<!doctype html><html lang=en><title>Static controls</title><style>@font-face{font-family:Acceptance;src:url(fonts/LiberationSansBold.ttf)}body,input,button{font:16px Acceptance}</style><label for=name>Customer</label><input id=name value=Northwind><input type=checkbox checked aria-label=Paid><input type=radio aria-label=Transfer><button>Approve</button><input type=checkbox checked aria-hidden=true><progress value=.4 aria-hidden=true></progress><meter value=.6 aria-hidden=true></meter></html>')
+ hashes={}
+ for host in ['go','rust','java','csharp']:
+  api['disk_check']();binary=a.drivers/('render-java' if host=='java' else 'driver-'+host);stream=api['run']([binary,'--stage=render','--base='+api['BASE_URL']+'/','--root='+str(root),source],env=dict(os.environ,LC_ALL='en_US.UTF-8',NOME_SETTING_PROFILE_PART='2',NOME_SETTING_PROFILE_LEVEL='2',NOME_SETTING_PROFILE_UA='1'));cells=stream.split();data=bytes(map(int,cells[1:]));assert len(data)==int(cells[0]);pdf=w/(host+'.pdf');pdf.write_bytes(data);hashes[host]=hashlib.sha256(data).hexdigest();api['run'](['qpdf','--check',pdf]);api['run'](['python3','kin/scripts/tagged.py','--profile','--complete',pdf]);qdf=w/'tagged.qdf';api['run'](['qpdf','--qdf','--object-streams=disable',pdf,qdf]);text=qdf.read_bytes()
+  for role in [b'tv',b'cb',b'rb',b'pb']:assert b'/Role /'+role in text
+  assert len(re.findall(rb'/S /Form\b',text))==4 and b'/O /PrintField' in text and b'/checked /on' in text and b'/Artifact BMC' in text
+  assert b'/AcroForm' not in text and b'/Subtype /Widget' not in text
+ assert len(set(hashes.values()))==1;result['tagged_a2a_ua']=hashes
+ a.output.write_text(json.dumps(result,indent=2)+'\n')

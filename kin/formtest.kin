@@ -1,0 +1,117 @@
+(ns nome.formtest
+ (:require [nome.lang :refer [I32 Blob Cells new-cells]]
+           [nome.test :refer [deftest assert-eq text-blob]]
+           [nome.port :refer [cells-at cells-len cells-push cells-set blob-u8 blob-len]]
+           [nome.formvalue :refer [fc-value fc-number fc-date fc-disabled fc-checked]]
+           [nome.formpaint :refer [fp-fraction]]
+           [nome.formlayout :refer [fl-center]]
+           [nome.emitloop :refer [ep-command-count]]
+           [nome.displaylist :refer [dl-put-owner dl-put-unclip]]
+           [nome.blocklayout :refer [bm-push-bordered bm-set-border-box bm-stride bm-min-block]]
+           [nome.sizing :refer [sz-auto]]
+           [nome.tree :refer [build]]
+           [nome.dom :refer [node-count node-at nf-tag]]
+           [nome.tags :refer [tag-input tag-select]]
+           [kin.lang :refer [defn return let set while if do + - < > == != or]]))
+
+(defn ^I32 ft-cells [^Blob text ^:mut ^Cells out]
+ (let [^:mut ^I32 i 0]
+  (while (< i (blob-len text)) (do (cells-push out (blob-u8 text i)) (set i (+ i 1))))) (return 0))
+(defn ^I32 ft-value [^Blob html ^Blob expected]
+ (let [^Cells nodes (new-cells) ^Cells attrs (new-cells) ^Cells text (new-cells) ^Cells out (new-cells) ^:mut ^I32 el 0]
+  (build html nodes attrs text (new-cells) (new-cells) (new-cells) (new-cells))
+  (while (< el (node-count nodes))
+   (do (if (or (== (node-at nodes el (nf-tag)) (tag-input)) (== (node-at nodes el (nf-tag)) (tag-select)))
+        (do (fc-value nodes attrs text el out)
+         (if (!= (cells-len out) (blob-len expected)) (return 0))
+         (let [^:mut ^I32 i 0]
+          (while (< i (cells-len out))
+           (do (if (!= (cells-at out i) (blob-u8 expected i)) (return 0)) (set i (+ i 1)))))
+         (return 1)))
+       (set el (+ el 1))))) (return 0))
+
+(deftest test-control-text-comes-from-decoded-value-with-linebreak-sanitization
+ (assert-eq (ft-value (text-blob "<input value='A &amp; B&#10;C&#13;D'>") (text-blob "A & BCD")) 1 "HTML text state strips CR/LF after entity decoding"))
+(deftest test-control-email-trims-only-the-outside
+ (assert-eq (ft-value (text-blob "<input type=EMAIL value='  a@b.test  '>") (text-blob "a@b.test")) 1 "email value sanitization"))
+(deftest test-control-number-grammar-is-not-a-css-prefix
+ (let [^Cells good (new-cells) ^Cells bad (new-cells) ^Cells trailing (new-cells)]
+  (ft-cells (text-blob "-1.25e+2") good) (ft-cells (text-blob "+12") bad) (ft-cells (text-blob "12px") trailing)
+  (assert-eq (fc-number good 0 8) 1 "HTML exponent")
+  (assert-eq (fc-number bad 0 3) 0 "leading plus forbidden")
+  (assert-eq (fc-number trailing 0 4) 0 "entire number must match")))
+(deftest test-control-date-obeys-gregorian-century-law
+ (let [^Cells leap (new-cells) ^Cells century (new-cells) ^Cells invalid (new-cells)]
+  (ft-cells (text-blob "2000-02-29") leap) (ft-cells (text-blob "1900-02-29") century) (ft-cells (text-blob "2026-04-31") invalid)
+  (assert-eq (fc-date leap 0 10) 1 "divisible by 400")
+  (assert-eq (fc-date century 0 10) 0 "century is not leap")
+  (assert-eq (fc-date invalid 0 10) 0 "April has thirty days")))
+(deftest test-control-date-uses-deterministic-us-print-order
+ (assert-eq (ft-value (text-blob "<input type=date value=2026-10-27>") (text-blob "10/27/2026")) 1 "fixed locale"))
+(deftest test-control-single-select-last-selected-wins
+ (assert-eq (ft-value (text-blob "<select><option selected>Old<optgroup><option selected>Middle</optgroup><option selected>Final</select>") (text-blob "Final")) 1 "source order including optgroups"))
+(deftest test-control-select-default-skips-disabled-option-and-group
+ (assert-eq (ft-value (text-blob "<select><option disabled>Old<optgroup disabled><option>Group</optgroup><option>Ready</select>") (text-blob "Ready")) 1 "first enabled option"))
+(deftest test-control-option-label-does-not-use-submission-value
+ (assert-eq (ft-value (text-blob "<select><option value=wrong label=Visible>Ignored</select>") (text-blob "Visible")) 1 "display label")
+ (assert-eq (ft-value (text-blob "<select><option value=wrong> Two&#10; words </select>") (text-blob "Two words")) 1 "collapsed option text"))
+(deftest test-control-progress-fractions-clamp-and-respect-minimum
+ (assert-eq (fp-fraction 4000 0 10000) 26214 "four tenths in Q16")
+ (assert-eq (fp-fraction 15000 0 10000) 65536 "clamp high")
+ (assert-eq (fp-fraction -1 0 10000) 0 "clamp low")
+ (assert-eq (fp-fraction 6000 2000 10000) 32768 "meter is relative to min")
+ (assert-eq (fp-fraction 6000 10000 10000) 0 "zero range"))
+
+(defn ^I32 ft-disabled [^Blob html ^I32 which]
+ (let [^Cells nodes (new-cells) ^Cells attrs (new-cells) ^Cells text (new-cells)
+       ^:mut ^I32 i 0 ^:mut ^I32 count 0]
+  (build html nodes attrs text (new-cells) (new-cells) (new-cells) (new-cells))
+  (while (< i (node-count nodes))
+   (do (if (== (node-at nodes i (nf-tag)) (tag-input))
+        (do (if (== count which) (return (fc-disabled nodes attrs text i))) (set count (+ count 1))))
+       (set i (+ i 1))))) (return -1))
+(deftest test-disabled-fieldset-exempts-only-the-first-legend-subtree
+ (assert-eq (ft-disabled (text-blob "<fieldset disabled><legend><input></legend><input></fieldset>") 0) 0 "first legend remains enabled")
+ (assert-eq (ft-disabled (text-blob "<fieldset disabled><legend><input></legend><input></fieldset>") 1) 1 "ordinary fieldset control disabled")
+ (assert-eq (ft-disabled (text-blob "<fieldset><input disabled=false></fieldset>") 0) 1 "boolean presence, not text value"))
+
+(defn ^I32 ft-checked [^Blob html ^I32 which]
+ (let [^Cells nodes (new-cells) ^Cells attrs (new-cells) ^Cells text (new-cells)
+       ^:mut ^I32 i 0 ^:mut ^I32 count 0]
+  (build html nodes attrs text (new-cells) (new-cells) (new-cells) (new-cells))
+  (while (< i (node-count nodes))
+   (do (if (== (node-at nodes i (nf-tag)) (tag-input))
+        (do (if (== count which) (return (fc-checked nodes attrs text i))) (set count (+ count 1))))
+       (set i (+ i 1))))) (return -1))
+(deftest test-static-radio-group-initialization-respects-name-and-form-owner
+ (assert-eq (ft-checked (text-blob "<input type=radio name=pay checked><input type=radio name=pay checked>") 0) 0 "earlier checked radio reset")
+ (assert-eq (ft-checked (text-blob "<input type=radio name=pay checked><input type=radio name=pay checked>") 1) 1 "last checked retained")
+ (assert-eq (ft-checked (text-blob "<form><input type=radio name=pay checked></form><form><input type=radio name=pay checked></form>") 0) 1 "different form owners")
+ (assert-eq (ft-checked (text-blob "<form id=f></form><input form=f type=radio name=pay checked><input form=f type=radio name=pay checked>") 0) 0 "explicit form association")
+ (assert-eq (ft-checked (text-blob "<input type=radio name='' checked><input type=radio name='' checked>") 0) 1 "empty names do not group"))
+(deftest test-static-control-default-labels-and-date-pattern
+ (assert-eq (ft-value (text-blob "<input type=submit>") (text-blob "Submit")) 1 "default submit label")
+ (assert-eq (ft-value (text-blob "<input type=reset>") (text-blob "Reset")) 1 "default reset label")
+ (assert-eq (ft-value (text-blob "<input type=date value=2026-02-31>") (text-blob "mm/dd/yyyy")) 1 "empty sanitized date pattern"))
+
+(deftest test-static-control-value-centering-uses-content-height
+ (let [^Cells model (new-cells)]
+  (bm-push-bordered model 0 0 0 0 192 192 0 0 2048 6400 64 64 0 0)
+  (bm-set-border-box model 0)
+  (assert-eq (fl-center model 0 1536) 64 "32px border-box minus 6px edges minus 24px line, divided by two")))
+(deftest test-static-auto-control-minimum-does-not-shrink-its-text
+ (let [^Cells model (new-cells)]
+  (bm-push-bordered model 0 0 0 0 0 0 0 0 (sz-auto) 6400 0 0 0 0)
+  (cells-set model (bm-min-block) 1024)
+  (assert-eq (fl-center model 0 1200) 0 "auto height admits the complete line")
+  (cells-set model (bm-min-block) 1600)
+  (assert-eq (fl-center model 0 1200) 200 "a larger minimum centers the value")))
+
+(deftest test-static-control-command-count-is-compositional
+ (let [^Cells tape (new-cells)]
+  (dl-put-owner tape -1)
+  (let [^I32 boundary (cells-len tape)]
+   (dl-put-unclip tape)
+   (assert-eq (ep-command-count tape 0) 2 "different native operator arities")
+   (assert-eq (ep-command-count tape boundary) 1 "the suffix count excludes the prefix"))
+  (let [^I32 end (cells-len tape)] (assert-eq (ep-command-count tape end) 0 "empty suffix"))))

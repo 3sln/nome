@@ -27,7 +27,8 @@
 ;; text arena, and `pimg`, the image nodes the walk made (each an `<img>`
 ;; element `lo-display` makes replaced).
 (ns nome.generated
-  (:require [nome.imagemeta :refer [im-find im-css-magic]]
+  (:require [nome.formvalue :refer [fc-generate]]
+            [nome.imagemeta :refer [im-find im-css-magic]]
             [nome.gradientname :refer [cg-kind]]
             [nome.lang :refer [I32 Blob Bytes Cells new-cells new-bytes
                               bytes-len bytes-at bytes-drop bytes-blob bytes-push]]
@@ -2030,6 +2031,10 @@
           (set p (+ p 1))))
     (gn-deferred style index nodes cnames ctext cdt cdx cdb cel pb ib pa ia pm
                  im attrs cimg text pgen pimg dfr cnm cno gcx notes)
+    (set p 0)
+    (while (< p n)
+      (do (fc-generate nodes attrs text pgen (cw-el-at cel p))
+          (set p (+ p 1))))
     (return notes)))
 
 (defn ^I32 gn-footnote-pseudo [^:mut ^Cells style ^Cells index

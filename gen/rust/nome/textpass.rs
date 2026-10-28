@@ -17,6 +17,7 @@ use crate::nome::dom::*;
 use crate::nome::ellipsis::*;
 use crate::nome::filtervalue::*;
 use crate::nome::fontfeatures::*;
+use crate::nome::formlayout::*;
 use crate::nome::fragment::*;
 use crate::nome::inlineflow::*;
 use crate::nome::inlinerect::*;
@@ -1460,6 +1461,7 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     pa_float_objects(cps, buf, owner, facts, model);
     pa_abs_objects(cps, buf, owner, facts, model);
     pa_spacing(cps, buf, letters, words);
+    fl_date_spacing(nodes, attrs, text, el, cps, buf);
     let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let lx: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let painted: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -1643,6 +1645,23 @@ pub fn tp_para_lines(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Ce
             crate::port::cells_push(bstart, bs);
         }
         i += 1;
+    }
+    if fl_text_control(boxes, nodes, b) == 1 {
+        let mut control_total: i32 = 0;
+        let mut control_line: i32 = 0;
+        while control_line < count {
+            control_total += pa_counted_height(out, owner, lmetrics, b, control_line, lbs, facts);
+            control_line += 1;
+        }
+        let control_shift: i32 = fl_center(model, b, control_total);
+        let control_inset: i32 = fl_text_inset(boxes, nodes, attrs, text, t, rows, b);
+        control_line = 0;
+        while control_line < count {
+            crate::port::cells_set(cum, control_line, crate::port::cells_at(cum, control_line) + control_shift);
+            crate::port::cells_set(bstart, control_line, crate::port::cells_at(bstart, control_line) + control_inset);
+            crate::port::cells_set(bavail, control_line, crate::port::cells_at(bavail, control_line) - control_inset);
+            control_line += 1;
+        }
     }
     pa_trim_spacing(cps, buf, letters, out);
     tp_para_anchors(facts, model, cps, buf, out, owner, indent);

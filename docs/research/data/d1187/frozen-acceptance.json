@@ -1,0 +1,7 @@
+{
+  "expected_negative_control": true,
+  "exit": 1,
+  "failed": 1,
+  "document": "invoice-static-controls",
+  "log_sha256": "29992b7b2d097e07af98d58b6d8730e84dab7cb354fa0955a7f85401343dfddf"
+}

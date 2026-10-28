@@ -1,0 +1,29 @@
+{
+  "chrome": "Google Chrome 156.0.8078.74",
+  "source": "test/acceptance/forminput/case-35.html",
+  "source_sha256": "3c53dda837edda5e180543a21facd339ec4495f07e07cfa7794c37a0b1dfbde9",
+  "png_sha256": "6d6420aabc7266eca5fa8072501c22d5ff9d464a5179ab0550b6aa7a41aaf08a",
+  "dimensions": [
+    480,
+    300
+  ],
+  "css_page": [
+    320,
+    200
+  ],
+  "inferred_raster_dpi": 144,
+  "origin": "Retained original acceptance-harness Chrome print diagnostic raster, unmodified",
+  "border_top_css_px": 9,
+  "caption_css_rect": [
+    10,
+    0,
+    64,
+    20
+  ],
+  "body_css_rect": [
+    10,
+    28,
+    200,
+    20
+  ]
+}

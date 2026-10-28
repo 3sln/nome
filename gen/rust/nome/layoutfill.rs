@@ -13,6 +13,7 @@ use crate::nome::display::*;
 use crate::nome::dom::*;
 use crate::nome::flexcross::*;
 use crate::nome::flexmain::*;
+use crate::nome::formvalue::*;
 use crate::nome::genalt::*;
 use crate::nome::geom::*;
 use crate::nome::gridtemplate::*;
@@ -1096,6 +1097,11 @@ pub(crate) fn lo_display_one(nodes: &mut crate::port::Cells, attrs: &mut crate::
     // computing to `none` irrespective of CSS rules, written after
     // the cascade's answer because overriding it is the point.
     crate::port::cells_set(disp, base + dp_replaced(), un_effective(un, cn, rep));
+    let control_type: i32 = fc_type(nodes, attrs, text, el);
+    if (control_type > 0) && (control_type != 25) {
+        crate::port::cells_set(disp, base + dp_replaced(), 1);
+        crate::port::cells_set(disp, base + dp_inner(), it_flow_root());
+    }
     if sl_root(nodes, el) == 1 {
         crate::port::cells_set(disp, base + dp_replaced(), un_replaced());
     }

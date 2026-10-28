@@ -1,0 +1,1172 @@
+[
+  {
+    "mode": "check",
+    "passed": 72,
+    "failed": 0,
+    "log_sha256": "ff0825426dce96e6f7ccb7d690245706e261f9b6f6bf662122d916c601c6ac69",
+    "metrics_precision": "rounded display values from complete gate stdout",
+    "results": [
+      {
+        "id": "invoice-single",
+        "nome_pages": 1,
+        "reference_pages": "-",
+        "displayed_max_mae": 0.0,
+        "displayed_max_ink": 0.0,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "invoice-services",
+        "nome_pages": 1,
+        "reference_pages": "-",
+        "displayed_max_mae": 0.0,
+        "displayed_max_ink": 0.0,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "invoice-multipage",
+        "nome_pages": 3,
+        "reference_pages": "-",
+        "displayed_max_mae": 0.0,
+        "displayed_max_ink": 0.0,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "invoice-spans",
+        "nome_pages": 1,
+        "reference_pages": "-",
+        "displayed_max_mae": 0.0,
+        "displayed_max_ink": 0.0,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "quote",
+        "nome_pages": 1,
+        "reference_pages": "-",
+        "displayed_max_mae": 0.0,
+        "displayed_max_ink": 0.0,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "receipt-thermal",
+        "nome_pages": 1,
+        "reference_pages": "-",
+        "displayed_max_mae": 0.0,
+        "displayed_max_ink": 0.0,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "receipt-return",
+        "nome_pages": 1,
+        "reference_pages": "-",
+        "displayed_max_mae": 0.0,
+        "displayed_max_ink": 0.0,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "letter-business",
+        "nome_pages": 1,
+        "reference_pages": "-",
+        "displayed_max_mae": 0.0,
+        "displayed_max_ink": 0.0,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "letter-window",
+        "nome_pages": 1,
+        "reference_pages": "-",
+        "displayed_max_mae": 0.0,
+        "displayed_max_ink": 0.0,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "letter-multipage",
+        "nome_pages": 2,
+        "reference_pages": "-",
+        "displayed_max_mae": 0.0,
+        "displayed_max_ink": 0.0,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "report-quarterly",
+        "nome_pages": 1,
+        "reference_pages": "-",
+        "displayed_max_mae": 0.0,
+        "displayed_max_ink": 0.0,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "report-toc",
+        "nome_pages": 4,
+        "reference_pages": "-",
+        "displayed_max_mae": 0.0,
+        "displayed_max_ink": 0.0,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "report-footnotes",
+        "nome_pages": 1,
+        "reference_pages": "-",
+        "displayed_max_mae": 0.0,
+        "displayed_max_ink": 0.0,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "report-audit",
+        "nome_pages": 5,
+        "reference_pages": "-",
+        "displayed_max_mae": 0.0,
+        "displayed_max_ink": 0.0,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "shipping-label",
+        "nome_pages": 1,
+        "reference_pages": "-",
+        "displayed_max_mae": 0.0,
+        "displayed_max_ink": 0.0,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "shipping-customs",
+        "nome_pages": 1,
+        "reference_pages": "-",
+        "displayed_max_mae": 0.0,
+        "displayed_max_ink": 0.0,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "product-grid",
+        "nome_pages": 1,
+        "reference_pages": "-",
+        "displayed_max_mae": 0.0,
+        "displayed_max_ink": 0.0,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "product-card",
+        "nome_pages": 1,
+        "reference_pages": "-",
+        "displayed_max_mae": 0.0,
+        "displayed_max_ink": 0.0,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "certificate",
+        "nome_pages": 1,
+        "reference_pages": "-",
+        "displayed_max_mae": 0.0,
+        "displayed_max_ink": 0.0,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "certificate-landscape",
+        "nome_pages": 1,
+        "reference_pages": "-",
+        "displayed_max_mae": 0.0,
+        "displayed_max_ink": 0.0,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "statement-bank",
+        "nome_pages": 3,
+        "reference_pages": "-",
+        "displayed_max_mae": 0.0,
+        "displayed_max_ink": 0.0,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "statement-account",
+        "nome_pages": 1,
+        "reference_pages": "-",
+        "displayed_max_mae": 0.0,
+        "displayed_max_ink": 0.0,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "resume",
+        "nome_pages": 1,
+        "reference_pages": "-",
+        "displayed_max_mae": 0.0,
+        "displayed_max_ink": 0.0,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "packing-list",
+        "nome_pages": 1,
+        "reference_pages": "-",
+        "displayed_max_mae": 0.0,
+        "displayed_max_ink": 0.0,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "invoice-svg-logo",
+        "nome_pages": 1,
+        "reference_pages": "-",
+        "displayed_max_mae": 0.0,
+        "displayed_max_ink": 0.0,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "invoice-svg-sprites",
+        "nome_pages": 1,
+        "reference_pages": "-",
+        "displayed_max_mae": 0.0,
+        "displayed_max_ink": 0.0,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "invoice-inline-svg",
+        "nome_pages": 1,
+        "reference_pages": "-",
+        "displayed_max_mae": 0.0,
+        "displayed_max_ink": 0.0,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "svg-image-contexts",
+        "nome_pages": 1,
+        "reference_pages": "-",
+        "displayed_max_mae": 0.0,
+        "displayed_max_ink": 0.0,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "shipping-svg-code",
+        "nome_pages": 1,
+        "reference_pages": "-",
+        "displayed_max_mae": 0.0,
+        "displayed_max_ink": 0.0,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "report-svg-gradients",
+        "nome_pages": 1,
+        "reference_pages": "-",
+        "displayed_max_mae": 0.0,
+        "displayed_max_ink": 0.0,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "svg-compositing-tagged",
+        "nome_pages": 1,
+        "reference_pages": "-",
+        "displayed_max_mae": 0.0,
+        "displayed_max_ink": 0.0,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "report-svg-chart",
+        "nome_pages": 1,
+        "reference_pages": "-",
+        "displayed_max_mae": 0.0,
+        "displayed_max_ink": 0.0,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "svg-patterns-diagram",
+        "nome_pages": 1,
+        "reference_pages": "-",
+        "displayed_max_mae": 0.0,
+        "displayed_max_ink": 0.0,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "report-math-inline",
+        "nome_pages": 1,
+        "reference_pages": "-",
+        "displayed_max_mae": 0.0,
+        "displayed_max_ink": 0.0,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "report-math-formulas",
+        "nome_pages": 1,
+        "reference_pages": "-",
+        "displayed_max_mae": 0.0,
+        "displayed_max_ink": 0.0,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "report-math-matrices",
+        "nome_pages": 1,
+        "reference_pages": "-",
+        "displayed_max_mae": 0.0,
+        "displayed_max_ink": 0.0,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "invoice-gradient-header",
+        "nome_pages": 1,
+        "reference_pages": "-",
+        "displayed_max_mae": 0.0,
+        "displayed_max_ink": 0.0,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "report-gradient-cover",
+        "nome_pages": 1,
+        "reference_pages": "-",
+        "displayed_max_mae": 0.0,
+        "displayed_max_ink": 0.0,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "label-gradient-stripes",
+        "nome_pages": 1,
+        "reference_pages": "-",
+        "displayed_max_mae": 0.0,
+        "displayed_max_ink": 0.0,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "letter-woff2",
+        "nome_pages": 1,
+        "reference_pages": "-",
+        "displayed_max_mae": 0.0,
+        "displayed_max_ink": 0.0,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "webp-lossless",
+        "nome_pages": 1,
+        "reference_pages": "-",
+        "displayed_max_mae": 0.0,
+        "displayed_max_ink": 0.0,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "webp-lossy",
+        "nome_pages": 1,
+        "reference_pages": "-",
+        "displayed_max_mae": 0.0,
+        "displayed_max_ink": 0.0,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "webp-first-frame",
+        "nome_pages": 1,
+        "reference_pages": "-",
+        "displayed_max_mae": 0.0,
+        "displayed_max_ink": 0.0,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "borderimage-vector",
+        "nome_pages": 1,
+        "reference_pages": "-",
+        "displayed_max_mae": 0.0,
+        "displayed_max_ink": 0.0,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "borderimage-raster",
+        "nome_pages": 1,
+        "reference_pages": "-",
+        "displayed_max_mae": 0.0,
+        "displayed_max_ink": 0.0,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "borderimage-gradients",
+        "nome_pages": 1,
+        "reference_pages": "-",
+        "displayed_max_mae": 0.0,
+        "displayed_max_ink": 0.0,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "background-percentage-padding",
+        "nome_pages": 1,
+        "reference_pages": "-",
+        "displayed_max_mae": 0.0,
+        "displayed_max_ink": 0.0,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "leaders-dispatch",
+        "nome_pages": 1,
+        "reference_pages": "-",
+        "displayed_max_mae": 0.0,
+        "displayed_max_ink": 0.0,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "svg-masks",
+        "nome_pages": 1,
+        "reference_pages": "-",
+        "displayed_max_mae": 0.0,
+        "displayed_max_ink": 0.0,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "variables-dispatch",
+        "nome_pages": 1,
+        "reference_pages": "-",
+        "displayed_max_mae": 0.0,
+        "displayed_max_ink": 0.0,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "dispatch-color-palette",
+        "nome_pages": 1,
+        "reference_pages": "-",
+        "displayed_max_mae": 0.0,
+        "displayed_max_ink": 0.0,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "report-inline-badges",
+        "nome_pages": 1,
+        "reference_pages": "-",
+        "displayed_max_mae": 0.0,
+        "displayed_max_ink": 0.0,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "letter-inline-fragments",
+        "nome_pages": 3,
+        "reference_pages": "-",
+        "displayed_max_mae": 0.0,
+        "displayed_max_ink": 0.0,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "report-inline-opacity",
+        "nome_pages": 1,
+        "reference_pages": "-",
+        "displayed_max_mae": 0.0,
+        "displayed_max_ink": 0.0,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "letter-text-controls",
+        "nome_pages": 1,
+        "reference_pages": "-",
+        "displayed_max_mae": 0.0,
+        "displayed_max_ink": 0.0,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "invoice-tabular-figures",
+        "nome_pages": 1,
+        "reference_pages": "-",
+        "displayed_max_mae": 0.0,
+        "displayed_max_ink": 0.0,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "report-clipped-dispatch",
+        "nome_pages": 1,
+        "reference_pages": "-",
+        "displayed_max_mae": 0.0,
+        "displayed_max_ink": 0.0,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "report-transformed-dispatch",
+        "nome_pages": 1,
+        "reference_pages": "-",
+        "displayed_max_mae": 0.0,
+        "displayed_max_ink": 0.0,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "report-shadow-panels",
+        "nome_pages": 1,
+        "reference_pages": "-",
+        "displayed_max_mae": 0.0,
+        "displayed_max_ink": 0.0,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "memo-text-shadows",
+        "nome_pages": 1,
+        "reference_pages": "-",
+        "displayed_max_mae": 0.0,
+        "displayed_max_ink": 0.0,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "review-outline-cards",
+        "nome_pages": 1,
+        "reference_pages": "-",
+        "displayed_max_mae": 0.0,
+        "displayed_max_ink": 0.0,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "sizing-ratio-cards",
+        "nome_pages": 1,
+        "reference_pages": "-",
+        "displayed_max_mae": 0.0,
+        "displayed_max_ink": 0.0,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "type-alignment-register",
+        "nome_pages": 1,
+        "reference_pages": "-",
+        "displayed_max_mae": 0.0,
+        "displayed_max_ink": 0.0,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "layout-math-register",
+        "nome_pages": 1,
+        "reference_pages": "-",
+        "displayed_max_mae": 0.0,
+        "displayed_max_ink": 0.0,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "counter-style-register",
+        "nome_pages": 1,
+        "reference_pages": "-",
+        "displayed_max_mae": 0.0,
+        "displayed_max_ink": 0.0,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "clipped-production-cards",
+        "nome_pages": 1,
+        "reference_pages": "-",
+        "displayed_max_mae": 0.0,
+        "displayed_max_ink": 0.0,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "masked-production-cards",
+        "nome_pages": 1,
+        "reference_pages": "-",
+        "displayed_max_mae": 0.0,
+        "displayed_max_ink": 0.0,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "blended-production-cards",
+        "nome_pages": 1,
+        "reference_pages": "-",
+        "displayed_max_mae": 0.0,
+        "displayed_max_ink": 0.0,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "image-sampling-register",
+        "nome_pages": 1,
+        "reference_pages": "-",
+        "displayed_max_mae": 0.0,
+        "displayed_max_ink": 0.0,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "sticky-print-register",
+        "nome_pages": 1,
+        "reference_pages": "-",
+        "displayed_max_mae": 0.0,
+        "displayed_max_ink": 0.0,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "filter-color-register",
+        "nome_pages": 1,
+        "reference_pages": "-",
+        "displayed_max_mae": 0.0,
+        "displayed_max_ink": 0.0,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "invoice-static-controls",
+        "nome_pages": 1,
+        "reference_pages": "-",
+        "displayed_max_mae": 0.0,
+        "displayed_max_ink": 0.0,
+        "displayed_text_diff": 0.0
+      }
+    ]
+  },
+  {
+    "mode": "verify",
+    "passed": 72,
+    "failed": 0,
+    "log_sha256": "53432152fad105a5cac0b94dbcfd280769d226d2b331323a523ce4c77866968a",
+    "metrics_precision": "rounded display values from complete gate stdout",
+    "results": [
+      {
+        "id": "invoice-single",
+        "nome_pages": 1,
+        "reference_pages": "1",
+        "displayed_max_mae": 0.00638,
+        "displayed_max_ink": 0.207,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "invoice-services",
+        "nome_pages": 1,
+        "reference_pages": "1",
+        "displayed_max_mae": 0.00526,
+        "displayed_max_ink": 0.1916,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "invoice-multipage",
+        "nome_pages": 3,
+        "reference_pages": "3",
+        "displayed_max_mae": 0.01158,
+        "displayed_max_ink": 0.193,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "invoice-spans",
+        "nome_pages": 1,
+        "reference_pages": "1",
+        "displayed_max_mae": 0.00354,
+        "displayed_max_ink": 0.1746,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "quote",
+        "nome_pages": 1,
+        "reference_pages": "1",
+        "displayed_max_mae": 0.00604,
+        "displayed_max_ink": 0.1985,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "receipt-thermal",
+        "nome_pages": 1,
+        "reference_pages": "1",
+        "displayed_max_mae": 0.00649,
+        "displayed_max_ink": 0.2938,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "receipt-return",
+        "nome_pages": 1,
+        "reference_pages": "1",
+        "displayed_max_mae": 0.00379,
+        "displayed_max_ink": 0.1993,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "letter-business",
+        "nome_pages": 1,
+        "reference_pages": "1",
+        "displayed_max_mae": 0.00959,
+        "displayed_max_ink": 0.298,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "letter-window",
+        "nome_pages": 1,
+        "reference_pages": "1",
+        "displayed_max_mae": 0.0059,
+        "displayed_max_ink": 0.2784,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "letter-multipage",
+        "nome_pages": 2,
+        "reference_pages": "2",
+        "displayed_max_mae": 0.01709,
+        "displayed_max_ink": 0.3062,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "report-quarterly",
+        "nome_pages": 1,
+        "reference_pages": "1",
+        "displayed_max_mae": 0.01052,
+        "displayed_max_ink": 0.2162,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "report-toc",
+        "nome_pages": 4,
+        "reference_pages": "4",
+        "displayed_max_mae": 0.00415,
+        "displayed_max_ink": 0.485,
+        "displayed_text_diff": 0.0327
+      },
+      {
+        "id": "report-footnotes",
+        "nome_pages": 1,
+        "reference_pages": "1",
+        "displayed_max_mae": 0.00538,
+        "displayed_max_ink": 0.2582,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "report-audit",
+        "nome_pages": 5,
+        "reference_pages": "5",
+        "displayed_max_mae": 0.00737,
+        "displayed_max_ink": 0.179,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "shipping-label",
+        "nome_pages": 1,
+        "reference_pages": "1",
+        "displayed_max_mae": 0.00564,
+        "displayed_max_ink": 0.1481,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "shipping-customs",
+        "nome_pages": 1,
+        "reference_pages": "1",
+        "displayed_max_mae": 0.00795,
+        "displayed_max_ink": 0.24,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "product-grid",
+        "nome_pages": 1,
+        "reference_pages": "1",
+        "displayed_max_mae": 0.0048,
+        "displayed_max_ink": 0.2874,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "product-card",
+        "nome_pages": 1,
+        "reference_pages": "1",
+        "displayed_max_mae": 0.00255,
+        "displayed_max_ink": 0.139,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "certificate",
+        "nome_pages": 1,
+        "reference_pages": "1",
+        "displayed_max_mae": 0.00306,
+        "displayed_max_ink": 0.2319,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "certificate-landscape",
+        "nome_pages": 1,
+        "reference_pages": "1",
+        "displayed_max_mae": 0.00406,
+        "displayed_max_ink": 0.2464,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "statement-bank",
+        "nome_pages": 3,
+        "reference_pages": "3",
+        "displayed_max_mae": 0.01328,
+        "displayed_max_ink": 0.2846,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "statement-account",
+        "nome_pages": 1,
+        "reference_pages": "1",
+        "displayed_max_mae": 0.00999,
+        "displayed_max_ink": 0.2006,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "resume",
+        "nome_pages": 1,
+        "reference_pages": "1",
+        "displayed_max_mae": 0.00914,
+        "displayed_max_ink": 0.2998,
+        "displayed_text_diff": 0.0222
+      },
+      {
+        "id": "packing-list",
+        "nome_pages": 1,
+        "reference_pages": "1",
+        "displayed_max_mae": 0.00546,
+        "displayed_max_ink": 0.2183,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "invoice-svg-logo",
+        "nome_pages": 1,
+        "reference_pages": "1",
+        "displayed_max_mae": 0.00268,
+        "displayed_max_ink": 0.0114,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "invoice-svg-sprites",
+        "nome_pages": 1,
+        "reference_pages": "1",
+        "displayed_max_mae": 0.00214,
+        "displayed_max_ink": 0.0152,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "invoice-inline-svg",
+        "nome_pages": 1,
+        "reference_pages": "1",
+        "displayed_max_mae": 0.00265,
+        "displayed_max_ink": 0.0113,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "svg-image-contexts",
+        "nome_pages": 1,
+        "reference_pages": "1",
+        "displayed_max_mae": 0.00508,
+        "displayed_max_ink": 0.029,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "shipping-svg-code",
+        "nome_pages": 1,
+        "reference_pages": "1",
+        "displayed_max_mae": 0.00112,
+        "displayed_max_ink": 0.0073,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "report-svg-gradients",
+        "nome_pages": 1,
+        "reference_pages": "1",
+        "displayed_max_mae": 0.0022,
+        "displayed_max_ink": 0.0102,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "svg-compositing-tagged",
+        "nome_pages": 1,
+        "reference_pages": "1",
+        "displayed_max_mae": 0.00274,
+        "displayed_max_ink": 0.0286,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "report-svg-chart",
+        "nome_pages": 1,
+        "reference_pages": "1",
+        "displayed_max_mae": 0.00166,
+        "displayed_max_ink": 0.0872,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "svg-patterns-diagram",
+        "nome_pages": 1,
+        "reference_pages": "1",
+        "displayed_max_mae": 0.00492,
+        "displayed_max_ink": 0.0313,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "report-math-inline",
+        "nome_pages": 1,
+        "reference_pages": "1",
+        "displayed_max_mae": 0.00139,
+        "displayed_max_ink": 0.089,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "report-math-formulas",
+        "nome_pages": 1,
+        "reference_pages": "1",
+        "displayed_max_mae": 0.00245,
+        "displayed_max_ink": 0.1075,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "report-math-matrices",
+        "nome_pages": 1,
+        "reference_pages": "1",
+        "displayed_max_mae": 0.00276,
+        "displayed_max_ink": 0.1322,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "invoice-gradient-header",
+        "nome_pages": 1,
+        "reference_pages": "1",
+        "displayed_max_mae": 0.00494,
+        "displayed_max_ink": 0.0407,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "report-gradient-cover",
+        "nome_pages": 1,
+        "reference_pages": "1",
+        "displayed_max_mae": 0.00213,
+        "displayed_max_ink": 0.0061,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "label-gradient-stripes",
+        "nome_pages": 1,
+        "reference_pages": "1",
+        "displayed_max_mae": 0.00345,
+        "displayed_max_ink": 0.0629,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "letter-woff2",
+        "nome_pages": 1,
+        "reference_pages": "1",
+        "displayed_max_mae": 0.00959,
+        "displayed_max_ink": 0.298,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "webp-lossless",
+        "nome_pages": 1,
+        "reference_pages": "1",
+        "displayed_max_mae": 0.00842,
+        "displayed_max_ink": 0.1182,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "webp-lossy",
+        "nome_pages": 1,
+        "reference_pages": "1",
+        "displayed_max_mae": 0.00987,
+        "displayed_max_ink": 0.1446,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "webp-first-frame",
+        "nome_pages": 1,
+        "reference_pages": "1",
+        "displayed_max_mae": 0.0072,
+        "displayed_max_ink": 0.1737,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "borderimage-vector",
+        "nome_pages": 1,
+        "reference_pages": "1",
+        "displayed_max_mae": 0.00614,
+        "displayed_max_ink": 0.0814,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "borderimage-raster",
+        "nome_pages": 1,
+        "reference_pages": "1",
+        "displayed_max_mae": 0.00764,
+        "displayed_max_ink": 0.0735,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "borderimage-gradients",
+        "nome_pages": 1,
+        "reference_pages": "1",
+        "displayed_max_mae": 0.00397,
+        "displayed_max_ink": 0.0471,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "background-percentage-padding",
+        "nome_pages": 1,
+        "reference_pages": "1",
+        "displayed_max_mae": 0.00175,
+        "displayed_max_ink": 0.0403,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "leaders-dispatch",
+        "nome_pages": 1,
+        "reference_pages": "1",
+        "displayed_max_mae": 0.00459,
+        "displayed_max_ink": 0.2237,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "svg-masks",
+        "nome_pages": 1,
+        "reference_pages": "1",
+        "displayed_max_mae": 0.00423,
+        "displayed_max_ink": 0.0218,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "variables-dispatch",
+        "nome_pages": 1,
+        "reference_pages": "1",
+        "displayed_max_mae": 0.00247,
+        "displayed_max_ink": 0.0277,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "dispatch-color-palette",
+        "nome_pages": 1,
+        "reference_pages": "1",
+        "displayed_max_mae": 0.00237,
+        "displayed_max_ink": 0.0088,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "report-inline-badges",
+        "nome_pages": 1,
+        "reference_pages": "1",
+        "displayed_max_mae": 0.00462,
+        "displayed_max_ink": 0.2675,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "letter-inline-fragments",
+        "nome_pages": 3,
+        "reference_pages": "3",
+        "displayed_max_mae": 0.0134,
+        "displayed_max_ink": 0.1386,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "report-inline-opacity",
+        "nome_pages": 1,
+        "reference_pages": "1",
+        "displayed_max_mae": 0.00418,
+        "displayed_max_ink": 0.058,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "letter-text-controls",
+        "nome_pages": 1,
+        "reference_pages": "1",
+        "displayed_max_mae": 0.00579,
+        "displayed_max_ink": 0.2612,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "invoice-tabular-figures",
+        "nome_pages": 1,
+        "reference_pages": "1",
+        "displayed_max_mae": 0.00097,
+        "displayed_max_ink": 0.0284,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "report-clipped-dispatch",
+        "nome_pages": 1,
+        "reference_pages": "1",
+        "displayed_max_mae": 0.00324,
+        "displayed_max_ink": 0.0564,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "report-transformed-dispatch",
+        "nome_pages": 1,
+        "reference_pages": "1",
+        "displayed_max_mae": 0.00251,
+        "displayed_max_ink": 0.0816,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "report-shadow-panels",
+        "nome_pages": 1,
+        "reference_pages": "1",
+        "displayed_max_mae": 0.00419,
+        "displayed_max_ink": 0.079,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "memo-text-shadows",
+        "nome_pages": 1,
+        "reference_pages": "1",
+        "displayed_max_mae": 0.00474,
+        "displayed_max_ink": 0.1487,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "review-outline-cards",
+        "nome_pages": 1,
+        "reference_pages": "1",
+        "displayed_max_mae": 0.00681,
+        "displayed_max_ink": 0.1074,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "sizing-ratio-cards",
+        "nome_pages": 1,
+        "reference_pages": "1",
+        "displayed_max_mae": 0.00581,
+        "displayed_max_ink": 0.107,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "type-alignment-register",
+        "nome_pages": 1,
+        "reference_pages": "1",
+        "displayed_max_mae": 0.00309,
+        "displayed_max_ink": 0.0568,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "layout-math-register",
+        "nome_pages": 1,
+        "reference_pages": "1",
+        "displayed_max_mae": 0.00206,
+        "displayed_max_ink": 0.0228,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "counter-style-register",
+        "nome_pages": 1,
+        "reference_pages": "1",
+        "displayed_max_mae": 0.00284,
+        "displayed_max_ink": 0.0562,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "clipped-production-cards",
+        "nome_pages": 1,
+        "reference_pages": "1",
+        "displayed_max_mae": 0.00288,
+        "displayed_max_ink": 0.0281,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "masked-production-cards",
+        "nome_pages": 1,
+        "reference_pages": "1",
+        "displayed_max_mae": 0.00328,
+        "displayed_max_ink": 0.0345,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "blended-production-cards",
+        "nome_pages": 1,
+        "reference_pages": "1",
+        "displayed_max_mae": 0.00152,
+        "displayed_max_ink": 0.0119,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "image-sampling-register",
+        "nome_pages": 1,
+        "reference_pages": "1",
+        "displayed_max_mae": 0.00582,
+        "displayed_max_ink": 0.0506,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "sticky-print-register",
+        "nome_pages": 1,
+        "reference_pages": "1",
+        "displayed_max_mae": 0.00369,
+        "displayed_max_ink": 0.0404,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "filter-color-register",
+        "nome_pages": 1,
+        "reference_pages": "1",
+        "displayed_max_mae": 0.00313,
+        "displayed_max_ink": 0.0433,
+        "displayed_text_diff": 0.0
+      },
+      {
+        "id": "invoice-static-controls",
+        "nome_pages": 1,
+        "reference_pages": "1",
+        "displayed_max_mae": 0.00488,
+        "displayed_max_ink": 0.084,
+        "displayed_text_diff": 0.0
+      }
+    ]
+  }
+]

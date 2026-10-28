@@ -1,0 +1,12 @@
+{
+  "manually_interrupted": true,
+  "signal": "SIGINT",
+  "scope": "Only the D1187 inventory process group",
+  "completed_cohorts": [
+    0,
+    1
+  ],
+  "cohort_in_progress": 2,
+  "reason": "Add and correct public command counts, automatic legend width, and decorative-bar ownership before final validation",
+  "cap_status_is_not_a_900_second_timeout": true
+}

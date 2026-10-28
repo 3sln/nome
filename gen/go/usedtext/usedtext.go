@@ -672,8 +672,16 @@ func UsFilter() int32 {
 	return 169
 }
 
+func UsAppearance() int32 {
+	return 170
+}
+
+func UsAccentColor() int32 {
+	return 171
+}
+
 func UtExtraCount() int32 {
-	return 37
+	return 39
 }
 
 func UtExtraProp(field int32) int32 {
@@ -785,10 +793,22 @@ func UtExtraProp(field int32) int32 {
 	if field == 35 {
 		return props.PropImageRendering()
 	}
-	return props.PropFilter()
+	if field == 36 {
+		return props.PropFilter()
+	}
+	if field == 37 {
+		return props.PropAppearance()
+	}
+	return props.PropAccentColor()
 }
 
 func UtExtraField(prop int32) int32 {
+	if prop == props.PropAppearance() {
+		return 37
+	}
+	if prop == props.PropAccentColor() {
+		return 38
+	}
 	if prop == props.PropFilter() {
 		return 36
 	}

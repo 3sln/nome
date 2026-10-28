@@ -2938,6 +2938,64 @@
       "identity": true,
       "nome_pages": 1,
       "page_footer": false
+    },
+    {
+      "id": "invoice-static-controls",
+      "title": "Invoice approval form",
+      "category": "invoice",
+      "features": [
+        "static form values",
+        "checked controls",
+        "selected option",
+        "textarea",
+        "progress",
+        "meter"
+      ],
+      "required_text": [
+        "Northwind Studio",
+        "accounts@example.org",
+        "12.50",
+        "10/27/2026",
+        "Archived",
+        "Paid",
+        "Received in full",
+        "Approved"
+      ],
+      "identity": true,
+      "nome_pages": 1,
+      "page_footer": false,
+      "regions": [
+        {
+          "page": 1,
+          "x": 205,
+          "y": 100,
+          "width": 310,
+          "height": 224,
+          "dpi": 288,
+          "max_mae": 0.025,
+          "max_ink_diff": 0.2
+        },
+        {
+          "page": 1,
+          "x": 208,
+          "y": 334,
+          "width": 64,
+          "height": 26,
+          "dpi": 288,
+          "max_mae": 0.025,
+          "max_ink_diff": 0.2
+        },
+        {
+          "page": 1,
+          "x": 208,
+          "y": 434,
+          "width": 304,
+          "height": 50,
+          "dpi": 288,
+          "max_mae": 0.025,
+          "max_ink_diff": 0.2
+        }
+      ]
     }
   ],
   "oracle_gaps": {

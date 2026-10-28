@@ -16,6 +16,7 @@ import (
 	"nome/dom"
 	"nome/flexcross"
 	"nome/flexmain"
+	"nome/formvalue"
 	"nome/genalt"
 	"nome/geom"
 	"nome/gridtemplate"
@@ -1127,6 +1128,11 @@ func loDisplayOne(nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []by
 	// computing to `none` irrespective of CSS rules, written after
 	// the cascade's answer because overriding it is the point.
 	port.CellsSet(disp, base+display.DpReplaced(), tags.UnEffective(un, cn, rep))
+	var controlType int32 = formvalue.FcType(nodes, attrs, text, el)
+	if (controlType > 0) && (controlType != 25) {
+		port.CellsSet(disp, base+display.DpReplaced(), 1)
+		port.CellsSet(disp, base+display.DpInner(), display.ItFlowRoot())
+	}
 	if svginline.SlRoot(nodes, el) == 1 {
 		port.CellsSet(disp, base+display.DpReplaced(), tags.UnReplaced())
 	}

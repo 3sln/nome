@@ -175,6 +175,8 @@ public final class Emitloop {
             Shadowvalue.svBuild(boxes, nodes, t, rows, sizes, root, vw, vh, hidden, radii);
         }
         Filtervalue.fvBuild(boxes, nodes, t, rows, sizes, root, vw, vh, radii);
+        Formpaint.fpBuild(boxes, kids, nodes, attrs, text, t, rows, radii);
+        Formpaint.fpShells(radii, colours, borders, Dlbuild.bgStride(), Dlbuild.bsStride(), Dlbuild.bsSideStride());
         Paintfill.pfImages(boxes, nodes, t, rows, sizes, imgs, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), root, vw, vh, images);
         Paintfill.pfLattices(boxes, t, rows, sizes, bgx, bgl, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), root, vw, vh, lattice);
         int ba = Borderimage.bePrefix(lattice);
@@ -239,6 +241,15 @@ public final class Emitloop {
             at = next;
         }
         return 0;
+    }
+    public static int epCommandCount(nome.Port.Cells tape, int from) {
+        int at = from;
+        int count = 0;
+        while (at < nome.Port.cellsLen(tape)) {
+            count += 1;
+            at = Displaylist.dlNext(tape, at);
+        }
+        return count;
     }
     public static int epAppendPageTape(nome.Port.Cells geo, int base, int page, nome.Port.Cells tape) {
         int wrote = 0;
@@ -323,7 +334,7 @@ public final class Emitloop {
         if (nome.Port.cellsLen(tags) > 0) {
             epStructureOwners(tags, tape);
         }
-        return wrote;
+        return epCommandCount(tape, 0);
     }
     public static int epPageTape(nome.Port.Cells steps, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells images, nome.Port.Cells lattice, int page, int mode, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape, nome.Port.Cells index, nome.Port.Cells geo) {
         return epTaggedPageTape(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, tape, index, geo, nome.Port.newCells());

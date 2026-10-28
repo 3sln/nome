@@ -1,0 +1,8 @@
+{
+  "compiling_assertion_red": [
+    "drop-value",
+    "first-selected",
+    "unchecked-mark"
+  ],
+  "excluded_compile_failure": "full-bar declared value unused; corrected final mutant retains all operands"
+}

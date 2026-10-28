@@ -1,0 +1,31 @@
+<!doctype html><html lang=en><meta charset=utf-8><style>
+@font-face{font-family:Acceptance;src:url(fonts/LiberationSansBold.ttf)}
+@page{size:640px 560px;margin:0}
+html,body{margin:0;font:20px/24px Acceptance;color:#202020}
+h1{position:absolute;left:28px;top:24px;margin:0;font:24px/28px Acceptance}
+.note{position:absolute;left:28px;top:62px;margin:0}
+label,.caption{position:absolute;left:40px;width:160px;line-height:32px}
+input,select,textarea,button{position:absolute;left:210px;width:300px;font:20px/24px Acceptance;box-sizing:border-box}
+input,select,button{height:32px}input{padding:2px 4px;border:1px solid #767676}
+select{padding:2px 18px 2px 4px}textarea{padding:4px;height:60px}
+.check{left:214px;width:13px;height:13px;margin:0}
+.choice{left:248px;width:13px;height:13px;margin:0}
+progress,meter{position:absolute;left:210px;width:300px;height:16px}
+.caption{font:16px/28px Acceptance}
+.footer{position:absolute;left:28px;top:516px;margin:0;font:14px/20px Acceptance}
+</style><body>
+<h1>Invoice approval form</h1><p class=note>Static values retained for the printed record</p>
+<label for=customer style="top:104px">Customer</label><input id=customer value="Northwind Studio" style="top:104px">
+<label for=email style="top:142px">Billing email</label><input id=email type=email value="accounts@example.org" style="top:142px">
+<label for=quantity style="top:180px">Quantity</label><input id=quantity type=number value="12.50" readonly style="top:180px">
+<label for=date style="top:218px">Invoice date</label><input id=date type=date value="2026-10-27" style="top:218px">
+<label for=state style="top:256px">Account state</label><input id=state disabled value="Archived" style="top:256px">
+<label for=status style="top:294px">Payment status</label><select id=status style="top:294px"><option>Draft</option><option selected>Paid</option><option>Overdue</option></select>
+<span class=caption style="top:332px">Verified / approved</span><input class=check type=checkbox checked aria-label=Verified style="top:340px"><input class=choice type=radio checked aria-label=Approved style="top:340px">
+<label for=memo style="top:370px">Memo</label><textarea id=memo style="top:370px">Received in full
+Thank you</textarea>
+<span class=caption style="top:432px">Completion</span><progress max=10 value=4 style="top:438px">40 percent</progress>
+<span class=caption style="top:460px">Capacity</span><meter min=0 max=10 value=6 style="top:466px">60 percent</meter>
+<button style="top:486px;left:400px;width:110px">Approved</button>
+<p class=footer>Values and state are printed; this document has no interactive fields.</p>
+</body></html>

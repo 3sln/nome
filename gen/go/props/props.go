@@ -1914,3 +1914,11 @@ func PropImageRendering() int32 {
 func PropFilter() int32 {
 	return 175
 }
+
+func PropAppearance() int32 {
+	return 18
+}
+
+func PropAccentColor() int32 {
+	return 0
+}

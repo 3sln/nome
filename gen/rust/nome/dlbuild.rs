@@ -9,6 +9,7 @@ use crate::nome::clipeffect::*;
 use crate::nome::displaylist::*;
 use crate::nome::ellipsis::*;
 use crate::nome::filtervalue::*;
+use crate::nome::formpaint::*;
 use crate::nome::fragment::*;
 use crate::nome::geom::*;
 use crate::nome::imagemeta::*;
@@ -2621,6 +2622,11 @@ pub(crate) fn db_page_draw(order: &mut crate::port::Cells, placed: &mut crate::p
                     wrote += db_shadows(radii, colours, borders, r#box, 0, x, y, w, h, path, quad, tape);
                 }
                 if phase == pa_bg_color() {
+                    let fieldset_bg_clip: i32 = fp_fieldset(radii, r#box, page, placed, frags, x, y, w, h, bs_width(borders, r#box, 0), quad, path, tape);
+                    if fieldset_bg_clip == 1 {
+                        y = crate::port::cells_at(quad, 0);
+                        h = crate::port::cells_at(quad, 1);
+                    }
                     if bg_clip_of(colours, r#box) < 0 {
                         wrote += db_table_background(colours, borders, radii, lattice, r#box, page, phase, x, y, w, h, path, quad, tape);
                     } else {
@@ -2632,15 +2638,23 @@ pub(crate) fn db_page_draw(order: &mut crate::port::Cells, placed: &mut crate::p
                             wrote += 1;
                         }
                     }
+                    if fieldset_bg_clip == 1 {
+                        dl_put_unclip(tape);
+                    }
                 }
                 if (shadow_sliced == 0) && ((phase == pa_border()) && (shadow_start < crate::port::cells_len(radii))) {
                     wrote += db_shadows(radii, colours, borders, r#box, 1, x, y, w, h, path, quad, tape);
                 }
                 if phase == pa_border() {
                     let record: i32 = be_find(lattice, r#box);
+                    let caption_clip: i32 = fp_fieldset(radii, r#box, page, placed, frags, x, y, w, h, bs_width(borders, r#box, 0), quad, path, tape);
                     let mut n: i32 = 0;
                     let mut nt: i32 = 0;
                     let mut nr: i32 = 0;
+                    if caption_clip == 1 {
+                        y = crate::port::cells_at(quad, 0);
+                        h = crate::port::cells_at(quad, 1);
+                    }
                     if record >= 0 {
                         n = db_image_border(lattice, record, placed, frags, p, r#box, x, y, w, h, path, tape);
                     } else {
@@ -2648,7 +2662,11 @@ pub(crate) fn db_page_draw(order: &mut crate::port::Cells, placed: &mut crate::p
                     }
                     nt = db_table_borders(borders, r#box, page, path, quad, tape);
                     nr = db_rules(borders, windows, p, r#box, x, y, path, tape);
+                    fp_paint(radii, r#box, x, y, w, h, path, tape);
                     wrote = ((wrote + n) + nt) + nr;
+                    if caption_clip == 1 {
+                        dl_put_unclip(tape);
+                    }
                 }
                 if phase == pa_outline() {
                     wrote += db_css_outline(radii, r#box, x, y, w, h, path, quad, tape);

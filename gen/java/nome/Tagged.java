@@ -47,6 +47,10 @@ public final class Tagged {
         return 0;
     }
     public static int stTableAttributes(nome.Port.Cells out, nome.Port.Cells tree, int el) {
+        int tableRole = stAt(tree, el, 1);
+        if ((tableRole != Roles.roTh()) && (tableRole != Roles.roTd())) {
+            return 0;
+        }
         int rowSpan = stAt(tree, el, 15);
         int colSpec = stAt(tree, el, 16);
         if ((rowSpan < 1) || (colSpec < 4)) {
@@ -413,6 +417,54 @@ public final class Tagged {
         }
         return -1;
     }
+    public static final int[] ST_FORM_BYTES = {
+        47, 65, 32, 60, 60, 32, 47, 79, 32, 47, 80, 114, 105, 110, 116, 70,
+        105, 101, 108, 100, 32, 47, 82, 111, 108, 101, 32, 47, 116, 118, 99, 98,
+        114, 98, 112, 98, 32, 47, 99, 104, 101, 99, 107, 101, 100, 32, 47, 111,
+        110, 111, 102, 102, 32, 47, 68, 101, 115, 99, 32, 32, 62, 62, 32
+    };
+    public static final int[] ST_FORM_SPANS = {
+        0, 28, 28, 2, 30, 2, 32, 2, 34, 2, 36, 11, 47, 2, 49, 3,
+        52, 7, 59, 4
+    };
+    public static int stFormLiteral(nome.Port.Cells out, int word) {
+        int begin = ST_FORM_SPANS[word * 2];
+        int n = ST_FORM_SPANS[(word * 2) + 1];
+        int k = 0;
+        while (k < n) {
+            nome.Port.cellsPush(out, ST_FORM_BYTES[begin + k]);
+            k += 1;
+        }
+        return 0;
+    }
+    public static int stFormAttributes(nome.Port.Cells out, nome.Port.Cells tree, int el) {
+        if (stAt(tree, el, 1) != Roles.roForm()) {
+            return 0;
+        }
+        int role = stAt(tree, el, 15);
+        if ((role < 1) || (role > 4)) {
+            return 0;
+        }
+        stFormLiteral(out, 0);
+        stFormLiteral(out, role);
+        stFormLiteral(out, 5);
+        if (stAt(tree, el, 16) == 1) {
+            stFormLiteral(out, 6);
+        } else {
+            stFormLiteral(out, 7);
+        }
+        stFormLiteral(out, 8);
+        if (stAt(tree, el, 9) >= 0) {
+            int at = nome.Port.cellsAt(tree, 3) + stAt(tree, el, 8);
+            int n = stAt(tree, el, 9);
+            stString(out, tree, at, n);
+        } else {
+            nome.Port.cellsPush(out, 40);
+            nome.Port.cellsPush(out, 41);
+        }
+        stFormLiteral(out, 9);
+        return 1;
+    }
     public static int stAltAttribute(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el) {
         int aria = stAttribute(nodes, attrs, text, el, 1);
         if (aria >= 0) {
@@ -432,7 +484,7 @@ public final class Tagged {
         if (el < 0) {
             return 0;
         }
-        if ((Dom.nodeAt(nodes, el, Dom.nfTag()) == Tags.tagSvg()) || (Dom.nodeAt(nodes, el, Dom.nfTag()) == Tags.tagImg())) {
+        if (((Dom.nodeAt(nodes, el, Dom.nfTag()) == Tags.tagSvg()) || (Dom.nodeAt(nodes, el, Dom.nfTag()) == Tags.tagImg())) || (((Formvalue.fcType(nodes, attrs, text, el) > 0) || ((Formvalue.fcTag(nodes, text, el, 28) == 1) || (Formvalue.fcTag(nodes, text, el, 29) == 1))) || ((Dom.nodeAt(nodes, el, Dom.nfTag()) == Tags.tagButton()) || ((Dom.nodeAt(nodes, el, Dom.nfTag()) == Tags.tagSelect()) || (Dom.nodeAt(nodes, el, Dom.nfTag()) == Tags.tagTextarea()))))) {
             nome.Port.Bytes role = nome.Port.newBytes();
             nome.Port.Bytes hidden = nome.Port.newBytes();
             Svgdata.sdAttr(nodes, attrs, text, el, Svgdata.snRole(), 0, role);
@@ -577,6 +629,11 @@ public final class Tagged {
                         role = Roles.roLink();
                     }
                 }
+            }
+        }
+        if (kind == Dom.nkElement()) {
+            if ((Dom.nodeAt(nodes, el, Dom.nfTag()) == Tags.tagButton()) || ((Formvalue.fcTag(nodes, text, el, 28) == 1) || (Formvalue.fcTag(nodes, text, el, 29) == 1))) {
+                role = Roles.roForm();
             }
         }
         if (kind == Dom.nkText()) {
@@ -862,6 +919,42 @@ public final class Tagged {
             nome.Port.cellsPush(tree, nome.Port.cellsAt(text, i));
             i += 1;
         }
+        i = 0;
+        while (i < Dom.nodeCount(nodes)) {
+            if (stAt(tree, i, 1) == Roles.roForm()) {
+                int typ = Formvalue.fcType(nodes, attrs, text, i);
+                int role = 1;
+                int checked = 0;
+                nome.Port.Cells label = nome.Port.newCells();
+                if (typ == 19) {
+                    role = 2;
+                }
+                if (typ == 20) {
+                    role = 3;
+                }
+                if ((Dom.nodeAt(nodes, i, Dom.nfTag()) == Tags.tagButton()) || ((typ >= 21) && (typ <= 23))) {
+                    role = 4;
+                }
+                if (Formvalue.fcChecked(nodes, attrs, text, i) == 1) {
+                    checked = 1;
+                }
+                stSet(tree, i, 15, role);
+                stSet(tree, i, 16, checked);
+                if (stAt(tree, i, 9) < 0) {
+                    if (Formvalue.fcLabel(nodes, attrs, text, i, label) > 0) {
+                        int start = nome.Port.cellsLen(tree) - nome.Port.cellsAt(tree, 3);
+                        int c = 0;
+                        while (c < nome.Port.cellsLen(label)) {
+                            nome.Port.cellsPush(tree, nome.Port.cellsAt(label, c));
+                            c += 1;
+                        }
+                        stSet(tree, i, 8, start);
+                        stSet(tree, i, 9, nome.Port.cellsLen(label));
+                    }
+                }
+            }
+            i += 1;
+        }
         nome.Port.cellsSet(tree, 4, nome.Port.cellsLen(tree));
         return nome.Port.cellsAt(tree, 2);
     }
@@ -1107,6 +1200,7 @@ public final class Tagged {
                     nome.Port.cellsPush(out, 32);
                 }
                 stTableAttributes(out, tree, el);
+                stFormAttributes(out, tree, el);
                 stKidsOpen(out);
                 int child = stAt(tree, el, 2);
                 while (child >= 0) {

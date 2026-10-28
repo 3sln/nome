@@ -2151,6 +2151,11 @@ public static class Generated {
             p += 1;
         }
         GnDeferred(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pb, ib, pa, ia, pm, im, attrs, cimg, text, pgen, pimg, dfr, cnm, cno, gcx, notes);
+        p = 0;
+        while (p < n) {
+            Formvalue.FcGenerate(nodes, attrs, text, pgen, Cascadeloop.CwElAt(cel, p));
+            p += 1;
+        }
         return notes;
     }
     internal static int GnFootnotePseudo(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells ps, nome.Port.Cells attrs, nome.Port.Cells cimg, nome.Port.Cells text, nome.Port.Cells pgen, nome.Port.Cells pimg, nome.Port.Cells gcx, int el, int slot, int code, int root) {

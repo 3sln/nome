@@ -21,7 +21,8 @@
 ;; them, so the glyphs and alphas are read off each tape as it is made --
 ;; the same tapes, read in the same order, so the same lists.
 (ns nome.emitloop
-  (:require [nome.filterpaint :refer [fc-resolve]]
+  (:require [nome.formpaint :refer [fp-build fp-shells]]
+            [nome.filterpaint :refer [fc-resolve]]
             [nome.filtervalue :refer [fv-enabled fv-active fv-build fv-programs]]
             [nome.imagerender :refer [ir-mode ir-resolve]]
             [nome.blendvalue :refer [bv-pack]]
@@ -47,7 +48,7 @@
             [nome.paintfill :refer [pf-paint-boxes pf-backgrounds pf-borders
                                     pf-radii pf-images pf-lattices pf-hidden]]
             [nome.footpayload :refer [fpd-after fpd-page-geo fpd-page-name fpd-body]]
-            [nome.dlbuild :refer [bs-width bg-group-param bg-opacity db-resolved-edges db-index db-page-ix db-owned-marker tx-stride tx-deco-colour]]
+            [nome.dlbuild :refer [bg-stride bs-stride bs-side-stride bs-width bg-group-param bg-opacity db-resolved-edges db-index db-page-ix db-owned-marker tx-stride tx-deco-colour]]
             [nome.displaylist :refer [dl-op dl-next dl-fill dl-fill-colour
                                       dl-mask-push dl-group dl-group-alpha dl-glyphs
                                       dl-glyph-colour dl-glyph-font
@@ -189,6 +190,8 @@
         (do (cells-push hidden (pf-hidden t rows nodes (bx-at boxes hb (bf-el)))) (set hb (+ hb 1))))
       (sv-build boxes nodes t rows sizes root vw vh hidden radii)))
     (fv-build boxes nodes t rows sizes root vw vh radii)
+    (fp-build boxes kids nodes attrs text t rows radii)
+    (fp-shells radii colours borders (bg-stride) (bs-stride) (bs-side-stride))
     (pf-images boxes nodes t rows sizes imgs (new-cells) (new-cells)
                (new-cells) (new-cells) (new-cells) (new-cells) (new-cells)
                (new-cells) (new-cells) root vw vh images)
@@ -258,6 +261,12 @@
         (set at next))))
   (return 0))
 
+(defn ^:pub ^I32 ep-command-count [^Cells tape ^I32 from]
+  (let [^:mut ^I32 at from ^:mut ^I32 count 0]
+    (while (< at (cells-len tape))
+      (do (set count (+ count 1)) (set at (dl-next tape at))))
+    (return count)))
+
 (defn ^I32 ep-append-page-tape [^Cells geo ^I32 base ^I32 page
                                 ^:mut ^Cells tape]
   (let [^:mut ^I32 wrote 0]
@@ -325,7 +334,9 @@
           (let [^I32 margin (ep-append-page-tape geo base page tape)]
             (set wrote (+ wrote margin)))))
     (if (> (cells-len tags) 0) (ep-structure-owners tags tape))
-    (return wrote)))
+    ;; Helper counts predate native scopes and exclude some clips/owners.
+    ;; The public count describes the published tape, including native marks.
+    (return (ep-command-count tape 0))))
 
 (defn ^:pub ^I32 ep-page-tape [^Cells steps ^Cells placed ^Cells windows
                                ^Cells frags ^Cells colours ^Cells borders

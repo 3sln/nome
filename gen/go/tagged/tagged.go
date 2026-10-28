@@ -7,6 +7,7 @@ import (
 	"nome/boxtree"
 	"nome/conform"
 	"nome/dom"
+	"nome/formvalue"
 	"nome/genalt"
 	"nome/kwtable"
 	"nome/leader"
@@ -67,6 +68,10 @@ func StTableSpan(tree *port.Cells, el int32, rows int32, cols int32, scope int32
 }
 
 func StTableAttributes(out *port.Cells, tree *port.Cells, el int32) int32 {
+	var tableRole int32 = StAt(tree, el, 1)
+	if (tableRole != roles.RoTh()) && (tableRole != roles.RoTd()) {
+		return 0
+	}
 	var rowSpan int32 = StAt(tree, el, 15)
 	var colSpec int32 = StAt(tree, el, 16)
 	if (rowSpan < 1) || (colSpec < 4) {
@@ -450,6 +455,58 @@ func StAttribute(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int3
 	return -1
 }
 
+var stFormBytes [63]int32 = [63]int32{
+	47, 65, 32, 60, 60, 32, 47, 79, 32, 47, 80, 114, 105, 110, 116, 70,
+	105, 101, 108, 100, 32, 47, 82, 111, 108, 101, 32, 47, 116, 118, 99, 98,
+	114, 98, 112, 98, 32, 47, 99, 104, 101, 99, 107, 101, 100, 32, 47, 111,
+	110, 111, 102, 102, 32, 47, 68, 101, 115, 99, 32, 32, 62, 62, 32,
+}
+
+var stFormSpans [20]int32 = [20]int32{
+	0, 28, 28, 2, 30, 2, 32, 2, 34, 2, 36, 11, 47, 2, 49, 3,
+	52, 7, 59, 4,
+}
+
+func stFormLiteral(out *port.Cells, word int32) int32 {
+	var begin int32 = stFormSpans[word*2]
+	var n int32 = stFormSpans[(word*2)+1]
+	var k int32 = 0
+	for k < n {
+		port.CellsPush(out, stFormBytes[begin+k])
+		k += 1
+	}
+	return 0
+}
+
+func stFormAttributes(out *port.Cells, tree *port.Cells, el int32) int32 {
+	if StAt(tree, el, 1) != roles.RoForm() {
+		return 0
+	}
+	var role int32 = StAt(tree, el, 15)
+	if (role < 1) || (role > 4) {
+		return 0
+	}
+	stFormLiteral(out, 0)
+	stFormLiteral(out, role)
+	stFormLiteral(out, 5)
+	if StAt(tree, el, 16) == 1 {
+		stFormLiteral(out, 6)
+	} else {
+		stFormLiteral(out, 7)
+	}
+	stFormLiteral(out, 8)
+	if StAt(tree, el, 9) >= 0 {
+		var at int32 = port.CellsAt(tree, 3) + StAt(tree, el, 8)
+		var n int32 = StAt(tree, el, 9)
+		StString(out, tree, at, n)
+	} else {
+		port.CellsPush(out, 40)
+		port.CellsPush(out, 41)
+	}
+	stFormLiteral(out, 9)
+	return 1
+}
+
 func stAltAttribute(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32) int32 {
 	var aria int32 = StAttribute(nodes, attrs, text, el, 1)
 	if aria >= 0 {
@@ -470,7 +527,7 @@ func stDecorative(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int
 	if el < 0 {
 		return 0
 	}
-	if (dom.NodeAt(nodes, el, dom.NfTag()) == tags.TagSvg()) || (dom.NodeAt(nodes, el, dom.NfTag()) == tags.TagImg()) {
+	if ((dom.NodeAt(nodes, el, dom.NfTag()) == tags.TagSvg()) || (dom.NodeAt(nodes, el, dom.NfTag()) == tags.TagImg())) || (((formvalue.FcType(nodes, attrs, text, el) > 0) || ((formvalue.FcTag(nodes, text, el, 28) == 1) || (formvalue.FcTag(nodes, text, el, 29) == 1))) || ((dom.NodeAt(nodes, el, dom.NfTag()) == tags.TagButton()) || ((dom.NodeAt(nodes, el, dom.NfTag()) == tags.TagSelect()) || (dom.NodeAt(nodes, el, dom.NfTag()) == tags.TagTextarea())))) {
 		var role *port.Bytes = port.NewBytes()
 		var hidden *port.Bytes = port.NewBytes()
 		svgdata.SdAttr(nodes, attrs, text, el, svgdata.SnRole(), 0, role)
@@ -620,6 +677,11 @@ func stEnsure(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, 
 					role = roles.RoLink()
 				}
 			}
+		}
+	}
+	if kind == dom.NkElement() {
+		if (dom.NodeAt(nodes, el, dom.NfTag()) == tags.TagButton()) || ((formvalue.FcTag(nodes, text, el, 28) == 1) || (formvalue.FcTag(nodes, text, el, 29) == 1)) {
+			role = roles.RoForm()
 		}
 	}
 	if kind == dom.NkText() {
@@ -908,6 +970,42 @@ func StBuild(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port
 		port.CellsPush(tree, port.CellsAt(text, i))
 		i += 1
 	}
+	i = 0
+	for i < dom.NodeCount(nodes) {
+		if StAt(tree, i, 1) == roles.RoForm() {
+			var typ int32 = formvalue.FcType(nodes, attrs, text, i)
+			var role int32 = 1
+			var checked int32 = 0
+			var label *port.Cells = port.NewCells()
+			if typ == 19 {
+				role = 2
+			}
+			if typ == 20 {
+				role = 3
+			}
+			if (dom.NodeAt(nodes, i, dom.NfTag()) == tags.TagButton()) || ((typ >= 21) && (typ <= 23)) {
+				role = 4
+			}
+			if formvalue.FcChecked(nodes, attrs, text, i) == 1 {
+				checked = 1
+			}
+			stSet(tree, i, 15, role)
+			stSet(tree, i, 16, checked)
+			if StAt(tree, i, 9) < 0 {
+				if formvalue.FcLabel(nodes, attrs, text, i, label) > 0 {
+					var start int32 = port.CellsLen(tree) - port.CellsAt(tree, 3)
+					var c int32 = 0
+					for c < port.CellsLen(label) {
+						port.CellsPush(tree, port.CellsAt(label, c))
+						c += 1
+					}
+					stSet(tree, i, 8, start)
+					stSet(tree, i, 9, port.CellsLen(label))
+				}
+			}
+		}
+		i += 1
+	}
 	port.CellsSet(tree, 4, port.CellsLen(tree))
 	return port.CellsAt(tree, 2)
 }
@@ -1162,6 +1260,7 @@ func StWrite(out *port.Cells, xref *port.Cells, tree *port.Cells, pages int32, p
 				port.CellsPush(out, 32)
 			}
 			StTableAttributes(out, tree, el)
+			stFormAttributes(out, tree, el)
 			StKidsOpen(out)
 			var child int32 = StAt(tree, el, 2)
 			for child >= 0 {

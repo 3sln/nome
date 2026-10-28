@@ -4,6 +4,7 @@
 package ua
 
 import (
+	"nome/formua"
 	"nome/port"
 	"nome/uasheet"
 )
@@ -66,6 +67,7 @@ func UaFill(out *port.Cells) int32 {
 	var n int32 = 10356
 	var m int32 = 566
 	var mathN int32 = 57
+	var formsN int32 = 1883
 	var i int32 = 0
 	for i < mathN {
 		port.CellsPush(out, MathNamespace[i])
@@ -81,7 +83,12 @@ func UaFill(out *port.Cells) int32 {
 		port.CellsPush(out, NomeSheet[i])
 		i += 1
 	}
-	return (n + m) + mathN
+	i = 0
+	for i < formsN {
+		port.CellsPush(out, formua.FormSheet[i])
+		i += 1
+	}
+	return ((n + m) + mathN) + formsN
 }
 
 func QuirksFill(out *port.Cells) int32 {

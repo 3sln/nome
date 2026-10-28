@@ -23,7 +23,8 @@
 ;; And the page-margin boxes' tape (D1110), from the cascade's `@page`
 ;; candidates and kept texts, appended to the page geometry rows `geo`.
 (ns nome.projloop
-  (:require [nome.stickyposition :refer [sp-resolve]]
+  (:require [nome.formlayout :refer [fl-resolve]]
+            [nome.stickyposition :refer [sp-resolve]]
             [nome.modelmeta :refer [mm-row-count]]
             [nome.blocklayout :refer [bl-content-inline]]
             [nome.transformlayout :refer [tl-position]]
@@ -246,12 +247,13 @@
                                            (new-cells) (new-cells) (new-cells)
                                            (new-cells) (new-cells) (new-cells)
                                            (new-cells) broot inline dir)
+              ^I32 legends (fl-resolve boxes kids nodes text t rows lens intr model broot inline dir)
               ^I32 shrunk (rd-shrink-inline-blocks model boxes kids intr
                                                    (new-cells) broot inline
                                                    dir)]
           (let [^:mut ^I32 tabled 0]
             (if (> tables 0) (set tabled (tl-widths boxes kids facts intr broot inline dir model)))
-            (set moved (+ (+ (+ shrunk flexed) gridded) tabled))))
+            (set moved (+ (+ (+ (+ shrunk flexed) gridded) tabled) legends))))
         (while (and (> moved 0) (< pass 4))
           (do (pj-clear-text lines heights texts runs uni atomics)
               (tp-text-pass-inc boxes kids nodes attrs text t rows sizes lens

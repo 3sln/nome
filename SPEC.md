@@ -641,6 +641,27 @@ Input: expanded HTML, plus stylesheets. Output: a `Document`.
   exactly as it would anywhere, and the count of rules that happens to is
   published rather than assumed.
 
+  **Static print controls (D1187).** Kin projects input values (text, number,
+  email and date), single-select selected option labels, and button values into
+  the ordinary native text pipeline. Textarea uses its initial child text;
+  labels remain document text. Boolean `checked`/`selected` attributes determine
+  the initial printed state. Number/email sanitization and Gregorian dates are
+  deterministic; date display uses the fixed en-US print order. The UA
+  supplement supplies bordered boxes, padding, minimum line sizes and
+  disabled/readonly styles; author rules retain normal cascade precedence.
+  Checkboxes, radio marks, select arrows and basic progress/meter fractions are
+  native paths. Progress/meter fallback text is suppressed. Ordinary horizontal
+  fieldsets place their first rendered legend across the block-start border,
+  preserving the backdrop through the caption gap. Hosts perform no widget
+  decisions. These are static page appearances, with no widget annotations or
+  AcroForm dictionary. Fillable PDF forms remain parked.
+
+  Tagged controls use `Form` structure elements and ISO 32000-1 Table 348
+  `PrintField` attributes (`tv`, `cb`, `rb`, `pb`, `checked`, `Desc`). HTML
+  labels supply descriptions when no authored alternative exists. Decorative controls explicitly marked `aria-hidden`/presentation paint as artifacts.
+  This follows the PDF Association guidance for non-interactive forms; it
+  does not change the existing limits on conformance certification.
+
   The section's conditional and scoped sheets are **not** supplied: the
   quirks-mode rules, the presentational hints, the ISO-8859-8 rules and the
   user-agent shadow trees each need a thing nome does not have, and each is
@@ -1562,6 +1583,12 @@ Backends after PDF: **raster** (needed early, for reftests — §9), then **SVG*
 and **XPS** if a consumer ever wants it. All three are page-shaped and
 absolutely positioned, which is what the display list already is, so each is a
 writer rather than a project.
+
+The public `DisplayList` result counts the outer commands in the published
+tape, including native control marks, clips and ownership records (D1187).
+Walking `dl-next` defines those command boundaries; an embedded counted tape
+remains an operand of its enclosing command. The count is derived after all
+page content and decorations have been appended.
 
 A transform that a backend needs — flattening something a weaker imaging model
 cannot express — is a **display-list-to-display-list pass**, not something

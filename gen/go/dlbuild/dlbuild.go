@@ -12,6 +12,7 @@ import (
 	"nome/displaylist"
 	"nome/ellipsis"
 	"nome/filtervalue"
+	"nome/formpaint"
 	"nome/fragment"
 	"nome/geom"
 	"nome/imagemeta"
@@ -2737,6 +2738,11 @@ func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frag
 					wrote += dbShadows(radii, colours, borders, box, 0, x, y, w, h, path, quad, tape)
 				}
 				if phase == paint.PaBgColor() {
+					var fieldsetBgClip int32 = formpaint.FpFieldset(radii, box, page, placed, frags, x, y, w, h, BsWidth(borders, box, 0), quad, path, tape)
+					if fieldsetBgClip == 1 {
+						y = port.CellsAt(quad, 0)
+						h = port.CellsAt(quad, 1)
+					}
 					if BgClipOf(colours, box) < 0 {
 						wrote += dbTableBackground(colours, borders, radii, lattice, box, page, phase, x, y, w, h, path, quad, tape)
 					} else {
@@ -2748,15 +2754,23 @@ func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frag
 							wrote += 1
 						}
 					}
+					if fieldsetBgClip == 1 {
+						displaylist.DlPutUnclip(tape)
+					}
 				}
 				if (shadowSliced == 0) && ((phase == paint.PaBorder()) && (shadowStart < port.CellsLen(radii))) {
 					wrote += dbShadows(radii, colours, borders, box, 1, x, y, w, h, path, quad, tape)
 				}
 				if phase == paint.PaBorder() {
 					var record int32 = borderimage.BeFind(lattice, box)
+					var captionClip int32 = formpaint.FpFieldset(radii, box, page, placed, frags, x, y, w, h, BsWidth(borders, box, 0), quad, path, tape)
 					var n int32 = 0
 					var nt int32 = 0
 					var nr int32 = 0
+					if captionClip == 1 {
+						y = port.CellsAt(quad, 0)
+						h = port.CellsAt(quad, 1)
+					}
 					if record >= 0 {
 						n = dbImageBorder(lattice, record, placed, frags, p, box, x, y, w, h, path, tape)
 					} else {
@@ -2764,7 +2778,11 @@ func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frag
 					}
 					nt = dbTableBorders(borders, box, page, path, quad, tape)
 					nr = dbRules(borders, windows, p, box, x, y, path, tape)
+					formpaint.FpPaint(radii, box, x, y, w, h, path, tape)
 					wrote = ((wrote + n) + nt) + nr
+					if captionClip == 1 {
+						displaylist.DlPutUnclip(tape)
+					}
 				}
 				if phase == paint.PaOutline() {
 					wrote += dbCssOutline(radii, box, x, y, w, h, path, quad, tape)

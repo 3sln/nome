@@ -491,8 +491,14 @@ public static class Usedtext {
     public static int UsFilter() {
         return 169;
     }
+    public static int UsAppearance() {
+        return 170;
+    }
+    public static int UsAccentColor() {
+        return 171;
+    }
     public static int UtExtraCount() {
-        return 37;
+        return 39;
     }
     public static int UtExtraProp(int field) {
         if (field == 0) {
@@ -603,9 +609,21 @@ public static class Usedtext {
         if (field == 35) {
             return Props.PropImageRendering();
         }
-        return Props.PropFilter();
+        if (field == 36) {
+            return Props.PropFilter();
+        }
+        if (field == 37) {
+            return Props.PropAppearance();
+        }
+        return Props.PropAccentColor();
     }
     public static int UtExtraField(int prop) {
+        if (prop == Props.PropAppearance()) {
+            return 37;
+        }
+        if (prop == Props.PropAccentColor()) {
+            return 38;
+        }
         if (prop == Props.PropFilter()) {
             return 36;
         }

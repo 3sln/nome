@@ -1,0 +1,270 @@
+;; D1187. Static HTML control values. No script, focus, or host widget API.
+(ns nome.formvalue
+ (:require [nome.lang :refer [I32 Cells new-cells]]
+           [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set]]
+           [nome.dom :refer [node-at node-put node-count new-node nf-kind nf-start nf-span nf-tag nf-parent nf-first nf-last nf-prev nf-next nf-attrs nk-text nk-element attr-at af-name af-name-span af-value af-value-span af-next]]
+           [nome.tags :refer [tag-input tag-select tag-option tag-optgroup tag-textarea tag-fieldset tag-form]]
+           [nome.boxtree :refer [pg-stride pg-size pg-self pg-text pg-empty]]
+           [nome.kwtable :refer [kw-fold kw-space]]
+           [kin.lang :refer [defdata defn return let set while if do comment + - * quot rem < > <= >= == != and or]]))
+(defdata fc-words :emitter kin.lang/flat-array :data [116 121 112 101 118 97 108 117 101 99 104 101 99 107 101 100 115 101 108 101 99 116 101 100 100 105 115 97 98 108 101 100 108 97 98 101 108 109 117 108 116 105 112 108 101 115 105 122 101 109 105 110 109 97 120 108 111 119 104 105 103 104 111 112 116 105 109 117 109 110 97 109 101 102 111 114 109 116 101 120 116 110 117 109 98 101 114 101 109 97 105 108 100 97 116 101 99 104 101 99 107 98 111 120 114 97 100 105 111 98 117 116 116 111 110 115 117 98 109 105 116 114 101 115 101 116 104 105 100 100 101 110 105 109 97 103 101 112 97 115 115 119 111 114 100 114 101 97 100 111 110 108 121 112 114 111 103 114 101 115 115 109 101 116 101 114 108 101 103 101 110 100 105 100 102 111 114] :accessors {^I32 fc-byte [^I32 ignored ^I32 i]})
+(defdata fc-spans :emitter kin.lang/flat-array :data [0 4 4 5 9 7 16 8 24 8 32 5 37 8 45 4 49 3 52 3 55 3 58 4 62 7 69 4 73 4 77 4 81 6 87 5 92 4 96 8 104 5 109 6 115 6 121 5 126 6 132 5 137 8 145 8 153 8 161 5 166 6 172 2 174 3] :accessors {^I32 fc-span [^I32 ignored ^I32 i]})
+(defn ^:pub ^I32 fc-word [^Cells text ^I32 at ^I32 n ^I32 word]
+ (if (!= n (fc-span 0 (+ (* word 2) 1))) (return 0))
+ (let [^:mut ^I32 i 0 ^I32 start (fc-span 0 (* word 2))]
+  (while (< i n)
+   (do (if (!= (kw-fold (cells-at text (+ at i))) (fc-byte 0 (+ start i))) (return 0))
+       (set i (+ i 1))))) (return 1))
+
+(defn ^:pub ^I32 fc-attr [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^I32 word]
+ (if (< el 0) (return -1))
+ (let [^:mut ^I32 a (node-at nodes el (nf-attrs))]
+  (while (>= a 0)
+   (do (if (== (fc-word text (attr-at attrs a (af-name)) (attr-at attrs a (af-name-span)) word) 1) (return a))
+       (set a (attr-at attrs a (af-next)))))) (return -1))
+
+(defn ^:pub ^I32 fc-type [^Cells nodes ^Cells attrs ^Cells text ^I32 el]
+ (if (< el 0) (return 0))
+ (if (!= (node-at nodes el (nf-tag)) (tag-input)) (return 0))
+ (let [^I32 a (fc-attr nodes attrs text el 0) ^:mut ^I32 w 15]
+  (if (>= a 0)
+   (while (< w 28)
+    (do (if (== (fc-word text (attr-at attrs a (af-value)) (attr-at attrs a (af-value-span)) w) 1) (return w))
+        (set w (+ w 1)))))) (return 15))
+
+(defn ^:pub ^I32 fc-number [^Cells text ^I32 at ^I32 n]
+ (comment "HTML valid floating-point number: optional minus, decimal, exponent.")
+ (let [^:mut ^I32 i 0 ^:mut ^I32 digits 0]
+  (if (<= n 0) (return 0))
+  (if (== (cells-at text at) 45) (set i 1))
+  (while (and (< i n) (and (>= (cells-at text (+ at i)) 48) (<= (cells-at text (+ at i)) 57)))
+   (do (set digits (+ digits 1)) (set i (+ i 1))))
+  (if (and (< i n) (== (cells-at text (+ at i)) 46))
+   (do (set i (+ i 1))
+    (let [^I32 before i]
+     (while (and (< i n) (and (>= (cells-at text (+ at i)) 48) (<= (cells-at text (+ at i)) 57)))
+      (do (set digits (+ digits 1)) (set i (+ i 1))))
+     (if (== i before) (return 0)))))
+  (if (== digits 0) (return 0))
+  (if (and (< i n) (or (== (cells-at text (+ at i)) 69) (== (cells-at text (+ at i)) 101)))
+   (do (set i (+ i 1))
+    (if (and (< i n) (or (== (cells-at text (+ at i)) 45) (== (cells-at text (+ at i)) 43))) (set i (+ i 1)))
+    (let [^I32 begin i]
+     (while (and (< i n) (and (>= (cells-at text (+ at i)) 48) (<= (cells-at text (+ at i)) 57))) (set i (+ i 1)))
+     (if (== begin i) (return 0)))))
+  (if (== i n) (return 1))) (return 0))
+
+(defn ^I32 fc-int [^Cells text ^I32 at ^I32 n]
+ (let [^:mut ^I32 i 0 ^:mut ^I32 v 0]
+  (while (< i n)
+   (let [^I32 c (cells-at text (+ at i))]
+    (if (or (< c 48) (> c 57)) (return -1))
+    (if (> v 1000000) (return -1))
+    (set v (+ (* v 10) (- c 48))) (set i (+ i 1)))) (return v)))
+
+(defn ^:pub ^I32 fc-date [^Cells text ^I32 at ^I32 n]
+ (comment "Valid date string; display order is the fixed en-US print locale.")
+ (let [^I32 ylen (- n 6)]
+  (if (< ylen 4) (return 0))
+  (if (!= (cells-at text (+ at ylen)) 45) (return 0))
+  (if (!= (cells-at text (+ at (+ ylen 3))) 45) (return 0))
+  (let [^I32 year (fc-int text at ylen) ^I32 month (fc-int text (+ at (+ ylen 1)) 2)
+        ^I32 day (fc-int text (+ at (+ ylen 4)) 2) ^:mut ^I32 days 31]
+   (if (or (<= year 0) (or (< month 1) (> month 12))) (return 0))
+   (if (or (or (== month 4) (== month 6)) (or (== month 9) (== month 11))) (set days 30))
+   (if (== month 2)
+    (do (set days 28)
+     (if (and (== (rem year 4) 0) (or (!= (rem year 100) 0) (== (rem year 400) 0))) (set days 29))))
+   (if (and (>= day 1) (<= day days)) (return 1)))) (return 0))
+
+(defn ^I32 fc-copy [^Cells text ^I32 at ^I32 n ^:mut ^Cells out ^I32 mode]
+ (let [^:mut ^I32 i 0 ^:mut ^I32 pending 0 ^I32 begin (cells-len out)]
+  (while (< i n)
+   (let [^I32 c (cells-at text (+ at i))]
+    (if (and (!= c 10) (!= c 13))
+     (if (and (== mode 1) (== (kw-space c) 1)) (set pending 1)
+      (do (if (and (== pending 1) (> (cells-len out) begin)) (cells-push out 32))
+          (set pending 0) (cells-push out c)))
+     (if (== mode 1) (set pending 1)))
+    (set i (+ i 1)))) (return (- (cells-len out) begin))))
+
+(defn ^:pub ^I32 fc-option [^Cells nodes ^Cells attrs ^Cells text ^I32 el]
+ (let [^:mut ^I32 option -1 ^:mut ^I32 first -1 ^Cells stack (new-cells) ^:mut ^I32 kid (node-at nodes el (nf-last))]
+  (while (>= kid 0)
+   (do (cells-push stack kid) (set kid (node-at nodes kid (nf-prev)))))
+  (while (> (cells-len stack) 0)
+   (let [^I32 last (- (cells-len stack) 1) ^I32 item (cells-at stack last)
+         ^I32 tag (node-at nodes item (nf-tag))]
+    (cells-drop stack last)
+    (if (== tag (tag-option))
+     (do (if (>= (fc-attr nodes attrs text item 3) 0) (set option item))
+         (if (and (< first 0) (< (fc-attr nodes attrs text item 4) 0))
+          (let [^I32 parent (node-at nodes item (nf-parent))]
+           (if (< (fc-attr nodes attrs text parent 4) 0) (set first item)))))
+     (if (== tag (tag-optgroup))
+      (let [^:mut ^I32 child (node-at nodes item (nf-last))]
+       (while (>= child 0) (do (cells-push stack child) (set child (node-at nodes child (nf-prev))))))))))
+  (if (>= option 0) (return option)) (return first)))
+
+(defn ^I32 fc-option-text [^Cells nodes ^Cells attrs ^Cells text ^I32 option ^:mut ^Cells out]
+ (if (< option 0) (return 0))
+ (let [^I32 label (fc-attr nodes attrs text option 5)]
+  (if (and (>= label 0) (> (attr-at attrs label (af-value-span)) 0))
+   (return (fc-copy text (attr-at attrs label (af-value)) (attr-at attrs label (af-value-span)) out 1))))
+ (let [^:mut ^I32 kid (node-at nodes option (nf-first)) ^Cells raw (new-cells)]
+  (while (>= kid 0)
+   (do (if (== (node-at nodes kid (nf-kind)) (nk-text))
+         (let [^:mut ^I32 i 0 ^I32 at (node-at nodes kid (nf-start)) ^I32 span (node-at nodes kid (nf-span))]
+          (while (< i span) (do (cells-push raw (cells-at text (+ at i))) (set i (+ i 1))))))
+       (set kid (node-at nodes kid (nf-next)))))
+  (let [^I32 raw-size (cells-len raw)] (return (fc-copy raw 0 raw-size out 1)))))
+
+(defdata fc-default-bytes :emitter kin.lang/flat-array :data [83 117 98 109 105 116 82 101 115 101 116 109 109 47 100 100 47 121 121 121 121] :accessors {^I32 fc-default-byte [^I32 ignored ^I32 i]})
+(defn ^I32 fc-default [^I32 kind ^:mut ^Cells out]
+ (let [^:mut ^I32 at 0 ^:mut ^I32 n 0 ^:mut ^I32 i 0]
+  (if (== kind 22) (set n 6))
+  (if (== kind 23) (do (set at 6) (set n 5)))
+  (if (== kind 18) (do (set at 11) (set n 10)))
+  (while (< i n) (do (cells-push out (fc-default-byte 0 (+ at i))) (set i (+ i 1))))
+  (return n)))
+
+(defn ^:pub ^I32 fc-value [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^:mut ^Cells out]
+ (cells-drop out 0)
+ (let [^I32 tag (node-at nodes el (nf-tag)) ^I32 kind (fc-type nodes attrs text el)]
+  (if (== tag (tag-select))
+   (let [^I32 chosen (fc-option nodes attrs text el)] (return (fc-option-text nodes attrs text chosen out))))
+  (if (!= tag (tag-input)) (return -1))
+  (if (or (or (== kind 19) (== kind 20)) (or (== kind 24) (== kind 25))) (return -1))
+  (let [^I32 a (fc-attr nodes attrs text el 1)]
+   (if (< a 0) (return (fc-default kind out)))
+   (let [^I32 at (attr-at attrs a (af-value)) ^I32 span (attr-at attrs a (af-value-span))]
+    (if (== kind 16) (if (== (fc-number text at span) 0) (return 0)))
+    (if (== kind 18)
+     (do (if (== (fc-date text at span) 0) (return (fc-default kind out)))
+      (fc-copy text (+ at (- span 5)) 2 out 0) (cells-push out 47)
+      (fc-copy text (+ at (- span 2)) 2 out 0) (cells-push out 47)
+      (fc-copy text at (- span 6) out 0) (return (cells-len out))))
+    (if (== kind 26)
+     (let [^:mut ^I32 count 0]
+      (while (< count span) (do (cells-push out 8226) (set count (+ count 1))))
+      (return span)))
+    (if (== kind 17)
+     (let [^:mut ^I32 start at ^:mut ^I32 stop (+ at span) ^Cells raw (new-cells)]
+      (fc-copy text at span raw 0)
+      (set start 0) (set stop (cells-len raw))
+      (while (and (< start stop) (== (kw-space (cells-at raw start)) 1)) (set start (+ start 1)))
+      (while (and (> stop start) (== (kw-space (cells-at raw (- stop 1))) 1)) (set stop (- stop 1)))
+      (return (fc-copy raw start (- stop start) out 0))))
+    (return (fc-copy text at span out 0))))))
+
+(defn ^:pub ^I32 fc-tag [^Cells nodes ^Cells text ^I32 el ^I32 word]
+ (if (< el 0) (return 0))
+ (if (!= (node-at nodes el (nf-kind)) (nk-element)) (return 0))
+ (return (fc-word text (node-at nodes el (nf-start)) (node-at nodes el (nf-span)) word)))
+
+(defn ^:pub ^I32 fc-disabled [^Cells nodes ^Cells attrs ^Cells text ^I32 el]
+ (if (>= (fc-attr nodes attrs text el 4) 0) (return 1))
+ (let [^I32 tag (node-at nodes el (nf-tag)) ^:mut ^I32 branch el ^:mut ^I32 parent (node-at nodes el (nf-parent))]
+  (if (== tag (tag-option))
+   (if (>= parent 0)
+    (if (== (node-at nodes parent (nf-tag)) (tag-optgroup))
+     (if (>= (fc-attr nodes attrs text parent 4) 0) (return 1)))))
+  (if (or (== tag (tag-option)) (== tag (tag-optgroup))) (return 0))
+  (while (>= parent 0)
+   (do (if (== (node-at nodes parent (nf-tag)) (tag-fieldset))
+     (if (>= (fc-attr nodes attrs text parent 4) 0)
+      (let [^:mut ^I32 first (node-at nodes parent (nf-first)) ^:mut ^I32 legend -1]
+       (while (>= first 0)
+        (do (if (== (fc-tag nodes text first 30) 1) (do (set legend first) (set first -1)))
+            (if (>= first 0) (set first (node-at nodes first (nf-next))))))
+       (if (!= legend branch) (return 1)))))
+    (set branch parent) (set parent (node-at nodes parent (nf-parent)))))) (return 0))
+
+(defn ^I32 fc-same [^Cells attrs ^Cells text ^I32 a ^I32 b]
+ (if (or (< a 0) (< b 0)) (return 0))
+ (let [^I32 n (attr-at attrs a (af-value-span)) ^:mut ^I32 i 0
+       ^I32 aa (attr-at attrs a (af-value)) ^I32 ba (attr-at attrs b (af-value))]
+  (if (!= n (attr-at attrs b (af-value-span))) (return 0))
+  (while (< i n)
+   (do (if (!= (cells-at text (+ aa i)) (cells-at text (+ ba i))) (return 0)) (set i (+ i 1))))) (return 1))
+
+(defn ^I32 fc-root [^Cells nodes ^I32 el]
+ (let [^:mut ^I32 at el ^:mut ^I32 parent (node-at nodes el (nf-parent))]
+  (while (>= parent 0) (do (set at parent) (set parent (node-at nodes at (nf-parent)))))
+  (return at)))
+(defn ^I32 fc-form [^Cells nodes ^Cells attrs ^Cells text ^I32 el]
+ (let [^I32 association (fc-attr nodes attrs text el 14) ^I32 root (fc-root nodes el) ^:mut ^I32 i 0]
+  (if (>= association 0)
+   (do (while (< i (node-count nodes))
+     (do (if (== (node-at nodes i (nf-tag)) (tag-form))
+       (if (== (fc-root nodes i) root)
+        (let [^I32 id (fc-attr nodes attrs text i 31)]
+         (if (== (fc-same attrs text association id) 1) (return i)))))
+      (set i (+ i 1)))) (return -1)))
+  (set i (node-at nodes el (nf-parent)))
+  (while (>= i 0)
+   (do (if (== (node-at nodes i (nf-tag)) (tag-form)) (return i))
+       (set i (node-at nodes i (nf-parent)))))) (return -1))
+(defn ^:pub ^I32 fc-checked [^Cells nodes ^Cells attrs ^Cells text ^I32 el]
+ (if (< (fc-attr nodes attrs text el 2) 0) (return 0))
+ (let [^I32 typ (fc-type nodes attrs text el)]
+  (if (!= typ 20) (do (if (== typ 19) (return 1)) (return 0))))
+ (let [^I32 name (fc-attr nodes attrs text el 13)]
+  (if (< name 0) (return 1))
+  (if (== (attr-at attrs name (af-value-span)) 0) (return 1))
+  (let [^I32 root (fc-root nodes el) ^I32 form (fc-form nodes attrs text el)
+        ^Cells stack (new-cells) ^:mut ^I32 last el]
+   (cells-push stack root)
+   (while (> (cells-len stack) 0)
+    (let [^I32 top (- (cells-len stack) 1) ^I32 node (cells-at stack top)]
+     (cells-drop stack top)
+     (if (== (fc-type nodes attrs text node) 20)
+      (if (>= (fc-attr nodes attrs text node 2) 0)
+       (let [^I32 other (fc-attr nodes attrs text node 13)]
+        (if (== (fc-same attrs text name other) 1)
+         (if (== (fc-form nodes attrs text node) form) (set last node))))))
+     (if (or (== (node-at nodes node (nf-kind)) (nk-element)) (== node root))
+      (let [^:mut ^I32 child (node-at nodes node (nf-last))]
+       (while (>= child 0) (do (cells-push stack child) (set child (node-at nodes child (nf-prev)))))))))
+   (if (== last el) (return 1)))) (return 0))
+
+(defn ^:pub ^I32 fc-label [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^:mut ^Cells out]
+ (cells-drop out 0)
+ (let [^:mut ^I32 label -1 ^:mut ^I32 parent (node-at nodes el (nf-parent))
+       ^I32 id (fc-attr nodes attrs text el 31) ^:mut ^I32 i 0 ^Cells stack (new-cells) ^Cells raw (new-cells)]
+  (while (and (< label 0) (>= parent 0))
+   (do (if (== (fc-tag nodes text parent 5) 1) (set label parent))
+       (set parent (node-at nodes parent (nf-parent)))))
+  (while (and (< label 0) (< i (node-count nodes)))
+   (do (if (== (fc-tag nodes text i 5) 1)
+        (let [^I32 target (fc-attr nodes attrs text i 32)]
+          (if (== (fc-same attrs text id target) 1) (set label i))))
+       (set i (+ i 1))))
+  (if (< label 0) (return 0))
+  (cells-push stack label)
+  (while (> (cells-len stack) 0)
+   (let [^I32 pos (- (cells-len stack) 1) ^I32 node (cells-at stack pos)]
+    (cells-drop stack pos)
+    (if (== (node-at nodes node (nf-kind)) (nk-text))
+     (let [^I32 at (node-at nodes node (nf-start)) ^I32 span (node-at nodes node (nf-span)) ^:mut ^I32 c 0]
+      (while (< c span) (do (cells-push raw (cells-at text (+ at c))) (set c (+ c 1)))))
+     (if (!= node el)
+      (let [^:mut ^I32 child (node-at nodes node (nf-last))]
+       (while (>= child 0) (do (cells-push stack child) (set child (node-at nodes child (nf-prev))))))))))
+  (let [^I32 raw-size (cells-len raw)] (return (fc-copy raw 0 raw-size out 1)))))
+
+(defn ^:pub ^I32 fc-generate [^:mut ^Cells nodes ^Cells attrs ^:mut ^Cells text ^:mut ^Cells pgen ^I32 el]
+ (let [^I32 tag (node-at nodes el (nf-tag))]
+  (if (and (!= tag (tag-input)) (!= tag (tag-select)))
+   (if (and (== (fc-tag nodes text el 28) 0) (== (fc-tag nodes text el 29) 0)) (return 0))))
+ (let [^I32 tag2 (node-at nodes el (nf-tag)) ^Cells value (new-cells) ^:mut ^I32 n 0
+       ^I32 base (+ (* el (pg-stride)) (* (pg-self) (pg-size)))]
+  (if (or (== tag2 (tag-input)) (== tag2 (tag-select))) (set n (fc-value nodes attrs text el value)))
+  (if (< n 0) (return 0))
+  (if (== n 0) (do (cells-set pgen base (pg-empty)) (cells-set pgen (+ base 2) 0) (return 1)))
+  (let [^I32 start (cells-len text) ^:mut ^I32 i 0]
+   (while (< i n) (do (cells-push text (cells-at value i)) (set i (+ i 1))))
+   (let [^I32 node (new-node nodes (nk-text) start n)]
+    (node-put nodes node (nf-parent) el)
+    (cells-set pgen base (pg-text)) (cells-set pgen (+ base 2) (+ node 1))))
+  (return 1)))

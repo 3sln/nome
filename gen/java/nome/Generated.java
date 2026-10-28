@@ -2151,6 +2151,11 @@ public final class Generated {
             p += 1;
         }
         gnDeferred(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pb, ib, pa, ia, pm, im, attrs, cimg, text, pgen, pimg, dfr, cnm, cno, gcx, notes);
+        p = 0;
+        while (p < n) {
+            Formvalue.fcGenerate(nodes, attrs, text, pgen, Cascadeloop.cwElAt(cel, p));
+            p += 1;
+        }
         return notes;
     }
     public static int gnFootnotePseudo(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells ps, nome.Port.Cells attrs, nome.Port.Cells cimg, nome.Port.Cells text, nome.Port.Cells pgen, nome.Port.Cells pimg, nome.Port.Cells gcx, int el, int slot, int code, int root) {

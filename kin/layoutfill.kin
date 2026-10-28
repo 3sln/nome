@@ -9,7 +9,8 @@
 ;; kin's (SPEC §5, second rule). As in `nome.paintfill`, the host hands in
 ;; the arenas and the scratch kin cannot allocate.
 (ns nome.layoutfill
-  (:require [nome.lengthattach :refer [mp-attach]]
+  (:require [nome.formvalue :refer [fc-type]]
+            [nome.lengthattach :refer [mp-attach]]
             [nome.modelmeta :refer [mm-head-at mm-create-at]]
             [nome.tabledata :refer [td-model-stride td-slot]]
             [nome.aspectratio :refer [ar-set ar-set-natural ar-natural-box]]
@@ -92,7 +93,7 @@
             [nome.multicol :refer [mu-auto mu-is-multicol]]
             [nome.pagecol :refer [pc-balance-last pc-auto pc-balance-all]]
             [nome.display :refer [ot-contents it-flow it-flow-root it-grid ot-inline it-table-row it-table-column-group
-                                  ot-block ot-none dp-parse dp-size
+                                  ot-block ot-none dp-parse dp-inner dp-size
                                   dp-replaced dp-outer dp-position dp-skips
                                   dp-caption-side lp-inside lp-outside cp-top
                                   cp-bottom]]
@@ -997,6 +998,12 @@
     (comment "computing to `none` irrespective of CSS rules, written after")
     (comment "the cascade's answer because overriding it is the point.")
     (cells-set disp (+ base (dp-replaced)) (un-effective un cn rep))
+    ;; Text input internals are now Kin-generated ordinary text. Image inputs
+    ;; retain the existing replaced-resource path.
+    (let [^I32 control-type (fc-type nodes attrs text el)]
+      (if (and (> control-type 0) (!= control-type 25))
+        (do (cells-set disp (+ base (dp-replaced)) 1)
+            (cells-set disp (+ base (dp-inner)) (it-flow-root)))))
     (if (== (sl-root nodes el) 1) (cells-set disp (+ base (dp-replaced)) (un-replaced)))
     (if (== (md-math nodes el) 1)
       (if (and (!= (cells-at disp base) (ot-none)) (!= (cells-at disp base) (ot-contents)))

@@ -14,6 +14,7 @@ import (
 	"nome/filterpaint"
 	"nome/filtervalue"
 	"nome/footpayload"
+	"nome/formpaint"
 	"nome/htmlclip"
 	"nome/htmlmask"
 	"nome/imagerender"
@@ -215,6 +216,8 @@ func EpTaggedPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells,
 		shadowvalue.SvBuild(boxes, nodes, t, rows, sizes, root, vw, vh, hidden, radii)
 	}
 	filtervalue.FvBuild(boxes, nodes, t, rows, sizes, root, vw, vh, radii)
+	formpaint.FpBuild(boxes, kids, nodes, attrs, text, t, rows, radii)
+	formpaint.FpShells(radii, colours, borders, dlbuild.BgStride(), dlbuild.BsStride(), dlbuild.BsSideStride())
 	paintfill.PfImages(boxes, nodes, t, rows, sizes, imgs, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), root, vw, vh, images)
 	paintfill.PfLattices(boxes, t, rows, sizes, bgx, bgl, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), root, vw, vh, lattice)
 	var ba int32 = borderimage.BePrefix(lattice)
@@ -282,6 +285,16 @@ func EpStructureOwners(tags *port.Cells, tape *port.Cells) int32 {
 		at = next
 	}
 	return 0
+}
+
+func EpCommandCount(tape *port.Cells, from int32) int32 {
+	var at int32 = from
+	var count int32 = 0
+	for at < port.CellsLen(tape) {
+		count += 1
+		at = displaylist.DlNext(tape, at)
+	}
+	return count
 }
 
 func epAppendPageTape(geo *port.Cells, base int32, page int32, tape *port.Cells) int32 {
@@ -369,7 +382,7 @@ func EpTaggedPageTape(steps *port.Cells, placed *port.Cells, windows *port.Cells
 	if port.CellsLen(tags) > 0 {
 		EpStructureOwners(tags, tape)
 	}
-	return wrote
+	return EpCommandCount(tape, 0)
 }
 
 func EpPageTape(steps *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, texts *port.Cells, runs *port.Cells, images *port.Cells, lattice *port.Cells, page int32, mode int32, path *port.Cells, quad *port.Cells, tape *port.Cells, index *port.Cells, geo *port.Cells) int32 {

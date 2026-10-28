@@ -14,6 +14,7 @@ import (
 	"compress/zlib"
  "encoding/hex"
 	"fmt"
+	"html"
 	"hash/crc32"
 	"io"
 	"math"
@@ -11883,6 +11884,43 @@ func main() {
         for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a){if displaylist.DlOp(t,a)==displaylist.DlFill()&&displaylist.DlFillColour(t,a)==-65536 {f:=displaylist.DlFillPathAt(t,a);n:=port.CellsAt(t,f+1);var x,y int32;for i:=int32(0);i<n;i++{xx,yy:=port.CellsAt(t,f+2+i*2),port.CellsAt(t,f+3+i*2);if xx>x{x=xx};if yy>y{y=yy}};got=fmt.Sprintf("%d,%d",x,y)}}
         check("aspect ratio: "+r.Name,got,fmt.Sprintf("%d,%d",r.Width*64,r.Height*64))
       }
+    }
+
+    // D1187: HTML 4.10 initial value/selectedness and rendering 15.5.
+    // Cases are authored independently and printed by formprint-chrome.
+    {
+      var cases []struct{Name,HTML,Text string};raw,err:=os.ReadFile(filepath.Join(os.Args[1],"../acceptance/forminput/cases.json"));if err!=nil{panic(err)};if err=json.Unmarshal(raw,&cases);err!=nil{panic(err)}
+      c:=nomeapi.NewConfig();c.BaseURL="https://forms.test/";c.Resolver("https",func(u string)resources.Outcome{return resources.Outcome{Kind:resources.Found,Bytes:realFont}});eng:=nomeapi.New(c)
+      frame:=`<!doctype html><style>@font-face{font-family:A;src:url(a.ttf)}body{margin:0;font:16px A}input,select,textarea,button,label{font:16px A}#probe{display:block;width:240px}textarea{height:64px}</style>`
+      glyphs:=func(markup string)string{d:=eng.Expand(frame+markup);d.Resolve(eng);pr:=eng.Project(d,nomeapi.Medium{Inline:320*64,FirstRoom:200*64,NextRoom:200*64});var ids []int32;for page:=int32(0);page<pr.Pages();page++{t:=port.NewCells();pr.DisplayList(eng,d,page,t);for at:=int32(0);at<port.CellsLen(t);at=displaylist.DlNext(t,at){if displaylist.DlOp(t,at)==displaylist.DlGlyphs()||displaylist.DlOp(t,at)==29{for j:=int32(0);j<displaylist.DlGlyphCount(t,at);j++{id:=displaylist.DlGlyphId(t,at,j);if id!=3{ids=append(ids,id)}}}}};return fmt.Sprint(ids)}
+      for _,r:=range cases {check("static forms: "+r.Name,glyphs(r.HTML),glyphs(`<span id=probe>`+html.EscapeString(r.Text)+`</span>`))}
+      // Chrome native date segments have one CSS px on each side of
+      // each slash; compare relative pens to independently shaped text.
+      {
+        pens:=func(markup string)[]int32{d:=eng.Expand(frame+markup);d.Resolve(eng);pr:=eng.Project(d,nomeapi.Medium{Inline:320*64,FirstRoom:200*64,NextRoom:200*64});t:=port.NewCells();pr.DisplayList(eng,d,0,t);var xs []int32;for at:=int32(0);at<port.CellsLen(t);at=displaylist.DlNext(t,at){if displaylist.DlOp(t,at)==displaylist.DlGlyphs(){for j:=int32(0);j<displaylist.DlGlyphCount(t,at);j++{xs=append(xs,displaylist.DlGlyphX(t,at,j))}}};return xs}
+        native,plain:=pens(`<input id=probe type=date value=2026-10-27>`),pens(`<span id=probe>10/27/2026</span>`);var delta []int32;if len(native)==10&&len(plain)==10{for j:=range native{delta=append(delta,native[j]-native[0]-plain[j]+plain[0])}};check("static forms: date segment spacing",fmt.Sprint(delta),"[0 0 64 128 128 192 256 256 256 256]")
+      }
+      // HTML 15.3.12: 200 content + 16 padding + 4 border = 220;
+      // 20 legend + 8 top padding + 20 body + 10 bottom edge = 58.
+      for _,r:=range cases {if r.Name!="fieldset caption"&&r.Name!="fieldset automatic caption"{continue};captionWidth:="4096";if r.Name=="fieldset automatic caption"{captionWidth="1622"};d:=eng.Expand(frame+r.HTML);d.Resolve(eng);pr:=eng.Project(d,nomeapi.Medium{Inline:320*64,FirstRoom:200*64,NextRoom:200*64});t:=port.NewCells();pr.DisplayList(eng,d,0,t)
+        for _,row:=range []struct{name,want string;color int32}{{"fieldset","0,576,14080,3136",-986896},{"legend","640,0,"+captionWidth+",1280",-65536},{"body","640,1792,12800,1280",-16776961}}{got:="missing";for at:=int32(0);at<port.CellsLen(t);at=displaylist.DlNext(t,at){if displaylist.DlOp(t,at)==displaylist.DlFill()&&displaylist.DlFillColour(t,at)==row.color{p:=displaylist.DlFillPathAt(t,at);n:=port.CellsAt(t,p+1);x0,y0,x1,y1:=int32(1<<30),int32(1<<30),int32(-1<<30),int32(-1<<30);for j:=int32(0);j<n;j++{x,y:=port.CellsAt(t,p+2+j*2),port.CellsAt(t,p+3+j*2);if x<x0{x0=x};if x>x1{x1=x};if y<y0{y0=y};if y>y1{y1=y}};got=fmt.Sprintf("%d,%d,%d,%d",x0,y0,x1-x0,y1-y0)}};check("static forms: geometry "+row.name,got,row.want)}
+      }
+      for _,r:=range []struct{markup string;width int32}{{`<progress id=probe max=10 value=4></progress>`,96*64},{`<meter id=probe max=10 value=6></meter>`,144*64}}{d:=eng.Expand(frame+r.markup);d.Resolve(eng);pr:=eng.Project(d,nomeapi.Medium{Inline:320*64,FirstRoom:200*64,NextRoom:200*64});t:=port.NewCells();pr.DisplayList(eng,d,0,t);got:=int32(-1);for at:=int32(0);at<port.CellsLen(t);at=displaylist.DlNext(t,at){if displaylist.DlOp(t,at)==displaylist.DlFill(){color:=displaylist.DlFillColour(t,at);if color==-16747009||color==-15696880{p:=displaylist.DlFillPathAt(t,at);got=port.CellsAt(t,p+4)-port.CellsAt(t,p+2)}}};check("static forms: native fractional bar "+r.markup,fmt.Sprint(got),fmt.Sprint(r.width))}
+      for _,typ:=range []string{"checkbox","radio"}{for _,state:=range []string{""," checked"}{d:=eng.Expand(frame+`<input id=probe type=`+typ+state+`>`);d.Resolve(eng);pr:=eng.Project(d,nomeapi.Medium{Inline:320*64,FirstRoom:200*64,NextRoom:200*64});t:=port.NewCells();pr.DisplayList(eng,d,0,t);blue:=false;for at:=int32(0);at<port.CellsLen(t);at=displaylist.DlNext(t,at){if displaylist.DlOp(t,at)==displaylist.DlFill()&&displaylist.DlFillColour(t,at)==-16747009{blue=true}};check("static forms: native checked mark "+typ+state,fmt.Sprint(blue),fmt.Sprint(state!=""))}}
+      {
+        d:=eng.Expand(frame+`<form><input id=probe type=radio name=pay checked><input type=radio name=pay checked></form>`);d.Resolve(eng);pr:=eng.Project(d,nomeapi.Medium{Inline:320*64,FirstRoom:200*64,NextRoom:200*64});t:=port.NewCells();pr.DisplayList(eng,d,0,t);blue:=0;for at:=int32(0);at<port.CellsLen(t);at=displaylist.DlNext(t,at){if displaylist.DlOp(t,at)==displaylist.DlFill()&&displaylist.DlFillColour(t,at)==-16747009{blue++}};check("static forms: radio group last checked wins",fmt.Sprint(blue),"2")
+      }
+      // SPEC 2.3: the returned display-list command count agrees with
+      // the actual tape. Native paths and caption clips count as commands.
+      for _,markup:=range []string{`<input type=checkbox>`,`<input type=checkbox checked>`,`<input type=radio>`,`<input type=radio checked>`,`<select><option>Paid</option></select>`,`<progress value=.4></progress>`,`<meter value=.6></meter>`,`<input type=date value=2026-10-27>`,`<fieldset><legend>Billing</legend>Body</fieldset>`}{
+        d:=eng.Expand(frame+markup);d.Resolve(eng);pr:=eng.Project(d,nomeapi.Medium{Inline:320*64,FirstRoom:200*64,NextRoom:200*64});t:=port.NewCells();reported:=pr.DisplayList(eng,d,0,t);actual:=int32(0);for at:=int32(0);at<port.CellsLen(t);at=displaylist.DlNext(t,at){actual++};check("static forms: command count "+markup,fmt.Sprint(reported),fmt.Sprint(actual))
+      }
+      c.Setting("pdf-ua","yes");tageng:=nomeapi.New(c);tagged:=string(inflated(tageng.Render(`<html lang=en><title>Static forms</title>`+frame+`<label for=x>Customer</label><input id=x value=ABC><input type=checkbox checked aria-label=Paid><input type=radio aria-label=Transfer><button>Approve</button><progress aria-hidden=true value=.4></progress><meter aria-hidden=true value=.6></meter></html>`,nomeapi.Medium{Inline:320*64,FirstRoom:200*64,NextRoom:200*64})))
+      for _,token:=range []string{"/Role /tv /checked /off","/Role /cb /checked /on","/Role /rb /checked /off","/Role /pb /checked /off","/Desc "+pdfWideText("Customer")} {check("static forms: tagged "+token,fmt.Sprint(strings.Contains(tagged,token)),"true")}
+      check("static forms: four semantic controls",fmt.Sprint(strings.Count(tagged,"/S /Form ")),"4")
+      check("static forms: no interactive fields",fmt.Sprint(strings.Contains(tagged,"/AcroForm")||strings.Contains(tagged,"/Subtype /Widget")),"false")
+      c.Setting("pdf-ua","no");nomeapi.New(c)
+
     }
 
     // D1186: Filter Effects1 6.1/13.1. Expectations are independent

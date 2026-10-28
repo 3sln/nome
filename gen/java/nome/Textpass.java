@@ -1419,6 +1419,7 @@ public final class Textpass {
         Para.paFloatObjects(cps, buf, owner, facts, model);
         Para.paAbsObjects(cps, buf, owner, facts, model);
         Para.paSpacing(cps, buf, letters, words);
+        Formlayout.flDateSpacing(nodes, attrs, text, el, cps, buf);
         nome.Port.Cells out = nome.Port.newCells();
         nome.Port.Cells lx = nome.Port.newCells();
         nome.Port.Cells painted = nome.Port.newCells();
@@ -1602,6 +1603,23 @@ public final class Textpass {
                 nome.Port.cellsPush(bstart, bs);
             }
             i += 1;
+        }
+        if (Formlayout.flTextControl(boxes, nodes, b) == 1) {
+            int controlTotal = 0;
+            int controlLine = 0;
+            while (controlLine < count) {
+                controlTotal += Para.paCountedHeight(out, owner, lmetrics, b, controlLine, lbs, facts);
+                controlLine += 1;
+            }
+            int controlShift = Formlayout.flCenter(model, b, controlTotal);
+            int controlInset = Formlayout.flTextInset(boxes, nodes, attrs, text, t, rows, b);
+            controlLine = 0;
+            while (controlLine < count) {
+                nome.Port.cellsSet(cum, controlLine, nome.Port.cellsAt(cum, controlLine) + controlShift);
+                nome.Port.cellsSet(bstart, controlLine, nome.Port.cellsAt(bstart, controlLine) + controlInset);
+                nome.Port.cellsSet(bavail, controlLine, nome.Port.cellsAt(bavail, controlLine) - controlInset);
+                controlLine += 1;
+            }
         }
         Para.paTrimSpacing(cps, buf, letters, out);
         tpParaAnchors(facts, model, cps, buf, out, owner, indent);

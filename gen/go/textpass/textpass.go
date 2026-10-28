@@ -20,6 +20,7 @@ import (
 	"nome/ellipsis"
 	"nome/filtervalue"
 	"nome/fontfeatures"
+	"nome/formlayout"
 	"nome/fragment"
 	"nome/inlineflow"
 	"nome/inlinerect"
@@ -1498,6 +1499,7 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	para.PaFloatObjects(cps, buf, owner, facts, model)
 	para.PaAbsObjects(cps, buf, owner, facts, model)
 	para.PaSpacing(cps, buf, letters, words)
+	formlayout.FlDateSpacing(nodes, attrs, text, el, cps, buf)
 	var out *port.Cells = port.NewCells()
 	var lx *port.Cells = port.NewCells()
 	var painted *port.Cells = port.NewCells()
@@ -1682,6 +1684,23 @@ func TpParaLines(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *
 			port.CellsPush(bstart, bs)
 		}
 		i += 1
+	}
+	if formlayout.FlTextControl(boxes, nodes, b) == 1 {
+		var controlTotal int32 = 0
+		var controlLine int32 = 0
+		for controlLine < count {
+			controlTotal += para.PaCountedHeight(out, owner, lmetrics, b, controlLine, lbs, facts)
+			controlLine += 1
+		}
+		var controlShift int32 = formlayout.FlCenter(model, b, controlTotal)
+		var controlInset int32 = formlayout.FlTextInset(boxes, nodes, attrs, text, t, rows, b)
+		controlLine = 0
+		for controlLine < count {
+			port.CellsSet(cum, controlLine, port.CellsAt(cum, controlLine)+controlShift)
+			port.CellsSet(bstart, controlLine, port.CellsAt(bstart, controlLine)+controlInset)
+			port.CellsSet(bavail, controlLine, port.CellsAt(bavail, controlLine)-controlInset)
+			controlLine += 1
+		}
 	}
 	para.PaTrimSpacing(cps, buf, letters, out)
 	TpParaAnchors(facts, model, cps, buf, out, owner, indent)

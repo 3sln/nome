@@ -47,6 +47,10 @@ public static class Tagged {
         return 0;
     }
     public static int StTableAttributes(nome.Port.Cells @out, nome.Port.Cells tree, int el) {
+        int tableRole = StAt(tree, el, 1);
+        if ((tableRole != Roles.RoTh()) && (tableRole != Roles.RoTd())) {
+            return 0;
+        }
         int rowSpan = StAt(tree, el, 15);
         int colSpec = StAt(tree, el, 16);
         if ((rowSpan < 1) || (colSpec < 4)) {
@@ -413,6 +417,54 @@ public static class Tagged {
         }
         return -1;
     }
+    internal static readonly int[] StFormBytes = new int[] {
+        47, 65, 32, 60, 60, 32, 47, 79, 32, 47, 80, 114, 105, 110, 116, 70,
+        105, 101, 108, 100, 32, 47, 82, 111, 108, 101, 32, 47, 116, 118, 99, 98,
+        114, 98, 112, 98, 32, 47, 99, 104, 101, 99, 107, 101, 100, 32, 47, 111,
+        110, 111, 102, 102, 32, 47, 68, 101, 115, 99, 32, 32, 62, 62, 32
+    };
+    internal static readonly int[] StFormSpans = new int[] {
+        0, 28, 28, 2, 30, 2, 32, 2, 34, 2, 36, 11, 47, 2, 49, 3,
+        52, 7, 59, 4
+    };
+    internal static int StFormLiteral(nome.Port.Cells @out, int word) {
+        int begin = StFormSpans[word * 2];
+        int n = StFormSpans[(word * 2) + 1];
+        int k = 0;
+        while (k < n) {
+            nome.Port.CellsPush(@out, StFormBytes[begin + k]);
+            k += 1;
+        }
+        return 0;
+    }
+    internal static int StFormAttributes(nome.Port.Cells @out, nome.Port.Cells tree, int el) {
+        if (StAt(tree, el, 1) != Roles.RoForm()) {
+            return 0;
+        }
+        int role = StAt(tree, el, 15);
+        if ((role < 1) || (role > 4)) {
+            return 0;
+        }
+        StFormLiteral(@out, 0);
+        StFormLiteral(@out, role);
+        StFormLiteral(@out, 5);
+        if (StAt(tree, el, 16) == 1) {
+            StFormLiteral(@out, 6);
+        } else {
+            StFormLiteral(@out, 7);
+        }
+        StFormLiteral(@out, 8);
+        if (StAt(tree, el, 9) >= 0) {
+            int at = nome.Port.CellsAt(tree, 3) + StAt(tree, el, 8);
+            int n = StAt(tree, el, 9);
+            StString(@out, tree, at, n);
+        } else {
+            nome.Port.CellsPush(@out, 40);
+            nome.Port.CellsPush(@out, 41);
+        }
+        StFormLiteral(@out, 9);
+        return 1;
+    }
     internal static int StAltAttribute(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el) {
         int aria = StAttribute(nodes, attrs, text, el, 1);
         if (aria >= 0) {
@@ -432,7 +484,7 @@ public static class Tagged {
         if (el < 0) {
             return 0;
         }
-        if ((Dom.NodeAt(nodes, el, Dom.NfTag()) == Tags.TagSvg()) || (Dom.NodeAt(nodes, el, Dom.NfTag()) == Tags.TagImg())) {
+        if (((Dom.NodeAt(nodes, el, Dom.NfTag()) == Tags.TagSvg()) || (Dom.NodeAt(nodes, el, Dom.NfTag()) == Tags.TagImg())) || (((Formvalue.FcType(nodes, attrs, text, el) > 0) || ((Formvalue.FcTag(nodes, text, el, 28) == 1) || (Formvalue.FcTag(nodes, text, el, 29) == 1))) || ((Dom.NodeAt(nodes, el, Dom.NfTag()) == Tags.TagButton()) || ((Dom.NodeAt(nodes, el, Dom.NfTag()) == Tags.TagSelect()) || (Dom.NodeAt(nodes, el, Dom.NfTag()) == Tags.TagTextarea()))))) {
             nome.Port.Bytes role = nome.Port.NewBytes();
             nome.Port.Bytes hidden = nome.Port.NewBytes();
             Svgdata.SdAttr(nodes, attrs, text, el, Svgdata.SnRole(), 0, role);
@@ -577,6 +629,11 @@ public static class Tagged {
                         role = Roles.RoLink();
                     }
                 }
+            }
+        }
+        if (kind == Dom.NkElement()) {
+            if ((Dom.NodeAt(nodes, el, Dom.NfTag()) == Tags.TagButton()) || ((Formvalue.FcTag(nodes, text, el, 28) == 1) || (Formvalue.FcTag(nodes, text, el, 29) == 1))) {
+                role = Roles.RoForm();
             }
         }
         if (kind == Dom.NkText()) {
@@ -862,6 +919,42 @@ public static class Tagged {
             nome.Port.CellsPush(tree, nome.Port.CellsAt(text, i));
             i += 1;
         }
+        i = 0;
+        while (i < Dom.NodeCount(nodes)) {
+            if (StAt(tree, i, 1) == Roles.RoForm()) {
+                int typ = Formvalue.FcType(nodes, attrs, text, i);
+                int role = 1;
+                int @checked = 0;
+                nome.Port.Cells label = nome.Port.NewCells();
+                if (typ == 19) {
+                    role = 2;
+                }
+                if (typ == 20) {
+                    role = 3;
+                }
+                if ((Dom.NodeAt(nodes, i, Dom.NfTag()) == Tags.TagButton()) || ((typ >= 21) && (typ <= 23))) {
+                    role = 4;
+                }
+                if (Formvalue.FcChecked(nodes, attrs, text, i) == 1) {
+                    @checked = 1;
+                }
+                StSet(tree, i, 15, role);
+                StSet(tree, i, 16, @checked);
+                if (StAt(tree, i, 9) < 0) {
+                    if (Formvalue.FcLabel(nodes, attrs, text, i, label) > 0) {
+                        int start = nome.Port.CellsLen(tree) - nome.Port.CellsAt(tree, 3);
+                        int c = 0;
+                        while (c < nome.Port.CellsLen(label)) {
+                            nome.Port.CellsPush(tree, nome.Port.CellsAt(label, c));
+                            c += 1;
+                        }
+                        StSet(tree, i, 8, start);
+                        StSet(tree, i, 9, nome.Port.CellsLen(label));
+                    }
+                }
+            }
+            i += 1;
+        }
         nome.Port.CellsSet(tree, 4, nome.Port.CellsLen(tree));
         return nome.Port.CellsAt(tree, 2);
     }
@@ -1107,6 +1200,7 @@ public static class Tagged {
                     nome.Port.CellsPush(@out, 32);
                 }
                 StTableAttributes(@out, tree, el);
+                StFormAttributes(@out, tree, el);
                 StKidsOpen(@out);
                 int child = StAt(tree, el, 2);
                 while (child >= 0) {

@@ -11,6 +11,7 @@ use crate::nome::ellipsis::*;
 use crate::nome::filterpaint::*;
 use crate::nome::filtervalue::*;
 use crate::nome::footpayload::*;
+use crate::nome::formpaint::*;
 use crate::nome::htmlclip::*;
 use crate::nome::htmlmask::*;
 use crate::nome::imagerender::*;
@@ -203,6 +204,8 @@ pub fn ep_tagged_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::
         sv_build(boxes, nodes, t, rows, sizes, root, vw, vh, hidden, radii);
     }
     fv_build(boxes, nodes, t, rows, sizes, root, vw, vh, radii);
+    fp_build(boxes, kids, nodes, attrs, text, t, rows, radii);
+    fp_shells(radii, colours, borders, bg_stride(), bs_stride(), bs_side_stride());
     pf_images(boxes, nodes, t, rows, sizes, imgs, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), root, vw, vh, images);
     pf_lattices(boxes, t, rows, sizes, bgx, bgl, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), root, vw, vh, lattice);
     let mut ba: i32 = be_prefix(lattice);
@@ -267,6 +270,15 @@ pub fn ep_structure_owners(tags: &mut crate::port::Cells, mut tape: &mut crate::
         at = next;
     }
     return 0;
+}
+pub fn ep_command_count(tape: &mut crate::port::Cells, from: i32) -> i32 {
+    let mut at: i32 = from;
+    let mut count: i32 = 0;
+    while at < crate::port::cells_len(tape) {
+        count += 1;
+        at = dl_next(tape, at);
+    }
+    return count;
 }
 pub(crate) fn ep_append_page_tape(geo: &mut crate::port::Cells, base: i32, page: i32, mut tape: &mut crate::port::Cells) -> i32 {
     let mut wrote: i32 = 0;
@@ -351,7 +363,7 @@ pub fn ep_tagged_page_tape(steps: &mut crate::port::Cells, placed: &mut crate::p
     if crate::port::cells_len(tags) > 0 {
         ep_structure_owners(tags, tape);
     }
-    return wrote;
+    return ep_command_count(tape, 0);
 }
 pub fn ep_page_tape(steps: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, images: &mut crate::port::Cells, lattice: &mut crate::port::Cells, page: i32, mode: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells, index: &mut crate::port::Cells, geo: &mut crate::port::Cells) -> i32 {
     return ep_tagged_page_tape(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, page, mode, path, quad, tape, index, geo, &mut crate::port::Cells::new());

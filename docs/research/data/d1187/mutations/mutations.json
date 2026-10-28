@@ -1,0 +1,78 @@
+{
+  "mutants": [
+    {
+      "name": "drop-value",
+      "source": "kin/formvalue.kin",
+      "before_sha256": "5461953c47b6e10969c05279702fcc6c8ce4b575c4f7834a08501e424574f48b",
+      "exit": 1,
+      "assertion_red": true,
+      "log_sha256": "da7008968b3c7686e97ae039b12458c09eb10c8a43b3e1e11b0b09c7a23df0cc"
+    },
+    {
+      "name": "first-selected",
+      "source": "kin/formvalue.kin",
+      "before_sha256": "5461953c47b6e10969c05279702fcc6c8ce4b575c4f7834a08501e424574f48b",
+      "exit": 1,
+      "assertion_red": true,
+      "log_sha256": "04d4a9d34058b569d22a2e96f79c313582d3537a2db2329ba67ce9d6d36da6a6"
+    },
+    {
+      "name": "unchecked-mark",
+      "source": "kin/formpaint.kin",
+      "before_sha256": "75c4dd9d9a4f376c7e4253a3e3c4621802f700b4c64b4632e01d4cb626e69c59",
+      "exit": 1,
+      "assertion_red": true,
+      "log_sha256": "e30da2b3eb9a392f0d9ffa7a45c91c34677f6e8d41981be4e4cd0a3240fc1405"
+    },
+    {
+      "name": "full-bar",
+      "source": "kin/formpaint.kin",
+      "before_sha256": "75c4dd9d9a4f376c7e4253a3e3c4621802f700b4c64b4632e01d4cb626e69c59",
+      "exit": 1,
+      "assertion_red": true,
+      "log_sha256": "bd2864dd854988cae15861169fab1ca5abecd1eb587a569402b2c0e38135c14d"
+    },
+    {
+      "name": "legend-in-flow",
+      "source": "kin/formlayout.kin",
+      "before_sha256": "b82b69cf62537eaffb26ddfe66a1975f49591a465715181b576a49dbca082fc1",
+      "exit": 1,
+      "assertion_red": true,
+      "log_sha256": "e4bfd9bd2e1e1edcfb310e3d12ad8f34cc526d33b68cd3d91bd4e6bba535c5cb"
+    },
+    {
+      "name": "date-spacing",
+      "source": "kin/formlayout.kin",
+      "before_sha256": "b82b69cf62537eaffb26ddfe66a1975f49591a465715181b576a49dbca082fc1",
+      "exit": 1,
+      "assertion_red": true,
+      "log_sha256": "c6a17517f5948b5bfd468fd751adf21cd98d93d07e0d413e9f141b832ea4b308"
+    },
+    {
+      "name": "native-command-count",
+      "source": "kin/emitloop.kin",
+      "before_sha256": "93d1c4a349f53714ee16055269d94b61c35383e4f9f7329f84d17fc17e7f9172",
+      "exit": 1,
+      "assertion_red": true,
+      "log_sha256": "c04d37b193d5009b51fbe57d2b9063ba48be4151dbae4ff5e8791a21222bdc90"
+    },
+    {
+      "name": "decorative-bars",
+      "source": "kin/tagged.kin",
+      "before_sha256": "e56cd4c92ce1e187b68adf9a7c97ee266132697a03f25250ddc7a60e7448fcd5",
+      "exit": 1,
+      "assertion_red": true,
+      "log_sha256": "b860ec13eef8bfd68b620d8386050759c3d3364ab005a50b03d3a187011ef3fa"
+    },
+    {
+      "name": "half-fraction",
+      "source": "kin/formpaint.kin",
+      "before_sha256": "75c4dd9d9a4f376c7e4253a3e3c4621802f700b4c64b4632e01d4cb626e69c59",
+      "exit": 1,
+      "assertion_red": true,
+      "log_sha256": "27a26d2039fe62876a9ef0a06412fe1493de5e81d9564e697662d1c66b662b3f"
+    }
+  ],
+  "exact_source_restoration": true,
+  "positive_unit_engine": true
+}

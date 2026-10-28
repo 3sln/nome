@@ -10,6 +10,7 @@ use crate::nome::footflow::*;
 use crate::nome::footnote::*;
 use crate::nome::footpara::*;
 use crate::nome::footpayload::*;
+use crate::nome::formlayout::*;
 use crate::nome::inlinerect::*;
 use crate::nome::intrinsic::*;
 use crate::nome::layoutbreak::*;
@@ -210,12 +211,13 @@ pub fn pj_project(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells,
         lo_grid_columns(boxes, t, rows, sizes, gnames, gtext, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), root, vw, vh, gridcols);
         let flexed: i32 = rd_flex_widths(model, boxes, kids, facts, intr, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), broot, inline, dir);
         let gridded: i32 = rd_grid_widths(model, boxes, kids, facts, intr, gridcols, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), broot, inline, dir);
+        let legends: i32 = fl_resolve(boxes, kids, nodes, text, t, rows, lens, intr, model, broot, inline, dir);
         let shrunk: i32 = rd_shrink_inline_blocks(model, boxes, kids, intr, &mut crate::port::Cells::new(), broot, inline, dir);
         let mut tabled: i32 = 0;
         if tables > 0 {
             tabled = tl_widths(boxes, kids, facts, intr, broot, inline, dir, model);
         }
-        moved = ((shrunk + flexed) + gridded) + tabled;
+        moved = (((shrunk + flexed) + gridded) + tabled) + legends;
         while (moved > 0) && (pass < 4) {
             pj_clear_text(lines, heights, texts, runs, uni, atomics);
             tp_text_pass_inc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, broot, inline, dir, root, 1);

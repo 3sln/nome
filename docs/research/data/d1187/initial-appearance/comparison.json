@@ -1,0 +1,31 @@
+{
+  "comparison": {
+    "failures": [
+      "raster"
+    ],
+    "per_page": [
+      {
+        "mae": 0.010358543417366946,
+        "ink_diff": 0.21818637736419588
+      }
+    ],
+    "text_diff": 0.0,
+    "text_edits": []
+  },
+  "regions": [
+    {
+      "mae": 0.02428056885836772,
+      "ink_diff": 0.345083942285114
+    },
+    {
+      "mae": 0.017230357242612144,
+      "ink_diff": 0.20534708402813248
+    },
+    {
+      "mae": 0.034692915567786566,
+      "ink_diff": 0.26437114804329337
+    }
+  ],
+  "source": "invoice.html.gz",
+  "reason": "Native shell/theme details and native-editor centering were missing; original 16px glyph phase differs from Chrome. Original PDFs and compact reference are retained."
+}

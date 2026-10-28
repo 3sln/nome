@@ -2597,6 +2597,11 @@ public static class Dlbuild {
                         wrote += DbShadows(radii, colours, borders, box, 0, x, y, w, h, path, quad, tape);
                     }
                     if (phase == Paint.PaBgColor()) {
+                        int fieldsetBgClip = Formpaint.FpFieldset(radii, box, page, placed, frags, x, y, w, h, BsWidth(borders, box, 0), quad, path, tape);
+                        if (fieldsetBgClip == 1) {
+                            y = nome.Port.CellsAt(quad, 0);
+                            h = nome.Port.CellsAt(quad, 1);
+                        }
                         if (BgClipOf(colours, box) < 0) {
                             wrote += DbTableBackground(colours, borders, radii, lattice, box, page, phase, x, y, w, h, path, quad, tape);
                         } else {
@@ -2608,15 +2613,23 @@ public static class Dlbuild {
                                 wrote += 1;
                             }
                         }
+                        if (fieldsetBgClip == 1) {
+                            Displaylist.DlPutUnclip(tape);
+                        }
                     }
                     if ((shadowSliced == 0) && ((phase == Paint.PaBorder()) && (shadowStart < nome.Port.CellsLen(radii)))) {
                         wrote += DbShadows(radii, colours, borders, box, 1, x, y, w, h, path, quad, tape);
                     }
                     if (phase == Paint.PaBorder()) {
                         int record = Borderimage.BeFind(lattice, box);
+                        int captionClip = Formpaint.FpFieldset(radii, box, page, placed, frags, x, y, w, h, BsWidth(borders, box, 0), quad, path, tape);
                         int n = 0;
                         int nt = 0;
                         int nr = 0;
+                        if (captionClip == 1) {
+                            y = nome.Port.CellsAt(quad, 0);
+                            h = nome.Port.CellsAt(quad, 1);
+                        }
                         if (record >= 0) {
                             n = DbImageBorder(lattice, record, placed, frags, p, box, x, y, w, h, path, tape);
                         } else {
@@ -2624,7 +2637,11 @@ public static class Dlbuild {
                         }
                         nt = DbTableBorders(borders, box, page, path, quad, tape);
                         nr = DbRules(borders, windows, p, box, x, y, path, tape);
+                        Formpaint.FpPaint(radii, box, x, y, w, h, path, tape);
                         wrote = ((wrote + n) + nt) + nr;
+                        if (captionClip == 1) {
+                            Displaylist.DlPutUnclip(tape);
+                        }
                     }
                     if (phase == Paint.PaOutline()) {
                         wrote += DbCssOutline(radii, box, x, y, w, h, path, quad, tape);

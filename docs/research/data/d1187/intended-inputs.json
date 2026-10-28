@@ -1,0 +1,14 @@
+{
+  "reason": "Prior inputs containing static control elements can change their value/state, intrinsic box, UA style or legend decoration. All other prior inputs must remain byte-identical.",
+  "candidates": [
+    "test/adjoin/css2-box.html",
+    "test/flex/css-flexbox-1.html",
+    "test/floats/css2-visuren.html",
+    "test/linebox/css2-visudet.html",
+    "test/paint/css2-zindex.html",
+    "test/selectors/content.html",
+    "test/selectors/selectors-4.html",
+    "test/sizing/css2-visudet.html",
+    "test/tables/css2-tables.html"
+  ]
+}

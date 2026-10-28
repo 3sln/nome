@@ -1,0 +1,74 @@
+{
+  "implementation_sha256": "d3f6ead9181d9f01d97ccbcf153c165c1ea2e3c1a7ddeef36be98bd7ae5fa88b",
+  "engine": 3347,
+  "laws_per_language": 1399,
+  "focused_assertions": 73,
+  "mutants": 9,
+  "chrome_cases": 43,
+  "native_documents": 44,
+  "native_hosts": 4,
+  "precommit_gates": 56,
+  "acceptance_passed": 72,
+  "acceptance_failed": 0,
+  "prior_documents_preserved": 71,
+  "inventory": {
+    "implementation_sha256": "d3f6ead9181d9f01d97ccbcf153c165c1ea2e3c1a7ddeef36be98bd7ae5fa88b",
+    "inputs": 1044,
+    "unchanged": 1044,
+    "changed": [],
+    "intended_candidates": [
+      "test/adjoin/css2-box.html",
+      "test/flex/css-flexbox-1.html",
+      "test/floats/css2-visuren.html",
+      "test/linebox/css2-visudet.html",
+      "test/paint/css2-zindex.html",
+      "test/selectors/content.html",
+      "test/selectors/selectors-4.html",
+      "test/sizing/css2-visudet.html",
+      "test/tables/css2-tables.html"
+    ],
+    "four_host_identity": true,
+    "unchanged_host_comparisons": 4176,
+    "baseline": "c8cd1c33e94aebe25061b85491955d625f075459"
+  },
+  "cpu": {
+    "go": {
+      "before_min": 1.1996700000000056,
+      "after_min": 1.228608000000011,
+      "before_median": 1.224988999999998,
+      "after_median": 1.2736599999999996,
+      "median_delta": 0.04771400000000803,
+      "median_ratio": 1.0397317853466452,
+      "paired_median_95_interval": [
+        0.0350149999999978,
+        0.06143199999999549
+      ]
+    },
+    "rust": {
+      "before_min": 0.6052429999999784,
+      "after_min": 0.6430359999999773,
+      "before_median": 0.6210090000000275,
+      "after_median": 0.6722829999999851,
+      "median_delta": 0.03850899999997459,
+      "median_ratio": 1.0825656310938414,
+      "paired_median_95_interval": [
+        0.03538699999999739,
+        0.048537999999991754
+      ]
+    }
+  },
+  "all_measurement_commands_green": true,
+  "complete_log_hashes_verified": true,
+  "hosts_unchanged": true,
+  "disk_free_gib": 130.32,
+  "gates_including_postcommit_drift": 57,
+  "drift": {
+    "implementation_sha256": "d3f6ead9181d9f01d97ccbcf153c165c1ea2e3c1a7ddeef36be98bd7ae5fa88b",
+    "postcommit": true,
+    "exit": 0,
+    "green": true,
+    "destinations": 1810,
+    "log": "logs/drift.txt.gz",
+    "log_sha256": "3f212a05a89b454e1fc1e91c4a392f6feec427ebd361c61d9cc3ca36ac043639"
+  }
+}

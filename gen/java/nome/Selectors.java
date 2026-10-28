@@ -2345,7 +2345,11 @@ public final class Selectors {
             return enabledIsh(nodes, attrs, text, el, 0);
         }
         if (code == psChecked()) {
-            return hasPlainAttr(nodes, attrs, text, el, 99, 104, 101, 99, 107, 101, 100, -1);
+            if (Dom.nodeAt(nodes, el, Dom.nfTag()) == Tags.tagInput()) {
+                return Formvalue.fcChecked(nodes, attrs, text, el);
+            } else {
+                return hasPlainAttr(nodes, attrs, text, el, 99, 104, 101, 99, 107, 101, 100, -1);
+            }
         }
         if (code == psScope()) {
             if (el == root) {
@@ -2642,7 +2646,7 @@ public final class Selectors {
         if (isFormControl(Dom.nodeAt(nodes, el, Dom.nfTag())) == 0) {
             return 0;
         }
-        int dis = hasPlainAttr(nodes, attrs, text, el, 100, 105, 115, 97, 98, 108, 101, 100);
+        int dis = Formvalue.fcDisabled(nodes, attrs, text, el);
         if (want == 1) {
             if (dis == 0) {
                 return 1;

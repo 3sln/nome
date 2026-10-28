@@ -17,6 +17,7 @@ import (
 	"nome/csstokens"
 	"nome/display"
 	"nome/dom"
+	"nome/formvalue"
 	"nome/genalt"
 	"nome/gradientname"
 	"nome/imagemeta"
@@ -2253,6 +2254,11 @@ func gnBase(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *por
 		p += 1
 	}
 	GnDeferred(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pb, ib, pa, ia, pm, im, attrs, cimg, text, pgen, pimg, dfr, cnm, cno, gcx, notes)
+	p = 0
+	for p < n {
+		formvalue.FcGenerate(nodes, attrs, text, pgen, cascadeloop.CwElAt(cel, p))
+		p += 1
+	}
 	return notes
 }
 

@@ -1,0 +1,436 @@
+[
+  {
+    "gate": "harnesses",
+    "exit": 1,
+    "green": false,
+    "seconds": 37.5,
+    "log": "/tmp/nome-g-d1187-harnesses.txt"
+  },
+  {
+    "gate": "ua",
+    "exit": 1,
+    "green": false,
+    "seconds": 2.25,
+    "log": "/tmp/nome-g-d1187-ua.txt"
+  },
+  {
+    "gate": "ua",
+    "exit": 0,
+    "green": true,
+    "seconds": 2.54,
+    "log": "/tmp/nome-g-d1187-ua.txt"
+  },
+  {
+    "gate": "harnesses",
+    "exit": 0,
+    "green": true,
+    "seconds": 24.58,
+    "log": "/tmp/nome-g-d1187-harnesses.txt"
+  },
+  {
+    "gate": "limits",
+    "exit": 0,
+    "green": true,
+    "seconds": 43.91,
+    "log": "/tmp/nome-g-d1187-limits.txt"
+  },
+  {
+    "gate": "identity",
+    "exit": 1,
+    "green": false,
+    "seconds": 23.08,
+    "log": "/tmp/nome-g-d1187-identity.txt"
+  },
+  {
+    "gate": "identity",
+    "exit": 0,
+    "green": true,
+    "seconds": 28.01,
+    "log": "/tmp/nome-g-d1187-identity.txt"
+  },
+  {
+    "gate": "driver",
+    "exit": 0,
+    "green": true,
+    "seconds": 43.62,
+    "log": "/tmp/nome-g-d1187-driver.txt"
+  },
+  {
+    "gate": "check",
+    "exit": 0,
+    "green": true,
+    "seconds": 21.75,
+    "log": "/tmp/nome-g-d1187-check.txt"
+  },
+  {
+    "gate": "hosts",
+    "exit": 0,
+    "green": true,
+    "seconds": 1.22,
+    "log": "/tmp/nome-g-d1187-hosts.txt"
+  },
+  {
+    "gate": "embedders",
+    "exit": 0,
+    "green": true,
+    "seconds": 39.88,
+    "log": "/tmp/nome-g-d1187-embedders.txt"
+  },
+  {
+    "gate": "tables",
+    "exit": 0,
+    "green": true,
+    "seconds": 1.94,
+    "log": "/tmp/nome-g-d1187-tables.txt"
+  },
+  {
+    "gate": "values",
+    "exit": 0,
+    "green": true,
+    "seconds": 0.74,
+    "log": "/tmp/nome-g-d1187-values.txt"
+  },
+  {
+    "gate": "selectors",
+    "exit": 0,
+    "green": true,
+    "seconds": 0.66,
+    "log": "/tmp/nome-g-d1187-selectors.txt"
+  },
+  {
+    "gate": "cascade",
+    "exit": 0,
+    "green": true,
+    "seconds": 2.16,
+    "log": "/tmp/nome-g-d1187-cascade.txt"
+  },
+  {
+    "gate": "computed",
+    "exit": 0,
+    "green": true,
+    "seconds": 2.28,
+    "log": "/tmp/nome-g-d1187-computed.txt"
+  },
+  {
+    "gate": "linebox",
+    "exit": 0,
+    "green": true,
+    "seconds": 0.5,
+    "log": "/tmp/nome-g-d1187-linebox.txt"
+  },
+  {
+    "gate": "positioned",
+    "exit": 0,
+    "green": true,
+    "seconds": 0.67,
+    "log": "/tmp/nome-g-d1187-positioned.txt"
+  },
+  {
+    "gate": "roles",
+    "exit": 0,
+    "green": true,
+    "seconds": 0.53,
+    "log": "/tmp/nome-g-d1187-roles.txt"
+  },
+  {
+    "gate": "conform",
+    "exit": 0,
+    "green": true,
+    "seconds": 0.54,
+    "log": "/tmp/nome-g-d1187-conform.txt"
+  },
+  {
+    "gate": "settings",
+    "exit": 0,
+    "green": true,
+    "seconds": 58.47,
+    "log": "/tmp/nome-g-d1187-settings.txt"
+  },
+  {
+    "gate": "paint",
+    "exit": 0,
+    "green": true,
+    "seconds": 0.61,
+    "log": "/tmp/nome-g-d1187-paint.txt"
+  },
+  {
+    "gate": "pdfwrite",
+    "exit": 0,
+    "green": true,
+    "seconds": 0.49,
+    "log": "/tmp/nome-g-d1187-pdfwrite.txt"
+  },
+  {
+    "gate": "pdfpage",
+    "exit": 0,
+    "green": true,
+    "seconds": 0.51,
+    "log": "/tmp/nome-g-d1187-pdfpage.txt"
+  },
+  {
+    "gate": "pdffont",
+    "exit": 0,
+    "green": true,
+    "seconds": 0.81,
+    "log": "/tmp/nome-g-d1187-pdffont.txt"
+  },
+  {
+    "gate": "pdfimage",
+    "exit": 0,
+    "green": true,
+    "seconds": 5.96,
+    "log": "/tmp/nome-g-d1187-pdfimage.txt"
+  },
+  {
+    "gate": "lengths",
+    "exit": 0,
+    "green": true,
+    "seconds": 0.58,
+    "log": "/tmp/nome-g-d1187-lengths.txt"
+  },
+  {
+    "gate": "props",
+    "exit": 0,
+    "green": true,
+    "seconds": 0.6,
+    "log": "/tmp/nome-g-d1187-props.txt"
+  },
+  {
+    "gate": "csstokens",
+    "exit": 0,
+    "green": true,
+    "seconds": 0.58,
+    "log": "/tmp/nome-g-d1187-csstokens.txt"
+  },
+  {
+    "gate": "cssparse",
+    "exit": 0,
+    "green": true,
+    "seconds": 0.59,
+    "log": "/tmp/nome-g-d1187-cssparse.txt"
+  },
+  {
+    "gate": "annot",
+    "exit": 0,
+    "green": true,
+    "seconds": 0.61,
+    "log": "/tmp/nome-g-d1187-annot.txt"
+  },
+  {
+    "gate": "color",
+    "exit": 0,
+    "green": true,
+    "seconds": 0.82,
+    "log": "/tmp/nome-g-d1187-color.txt"
+  },
+  {
+    "gate": "supports",
+    "exit": 0,
+    "green": true,
+    "seconds": 0.63,
+    "log": "/tmp/nome-g-d1187-supports.txt"
+  },
+  {
+    "gate": "fontface",
+    "exit": 0,
+    "green": true,
+    "seconds": 0.64,
+    "log": "/tmp/nome-g-d1187-fontface.txt"
+  },
+  {
+    "gate": "boxtree",
+    "exit": 1,
+    "green": false,
+    "seconds": 2.41,
+    "log": "/tmp/nome-g-d1187-boxtree.txt"
+  },
+  {
+    "gate": "boxtree",
+    "exit": 0,
+    "green": true,
+    "seconds": 4.83,
+    "log": "/tmp/nome-g-d1187-boxtree.txt"
+  },
+  {
+    "gate": "driverua",
+    "exit": 0,
+    "green": true,
+    "seconds": 1.43,
+    "log": "/tmp/nome-g-d1187-driverua.txt"
+  },
+  {
+    "gate": "driverboxtree",
+    "exit": 1,
+    "green": false,
+    "seconds": 2.47,
+    "log": "/tmp/nome-g-d1187-driverboxtree.txt"
+  },
+  {
+    "gate": "boxtree",
+    "exit": 0,
+    "green": true,
+    "seconds": 2.76,
+    "log": "/tmp/nome-g-d1187-boxtree.txt"
+  },
+  {
+    "gate": "driverboxtree",
+    "exit": 0,
+    "green": true,
+    "seconds": 2.14,
+    "log": "/tmp/nome-g-d1187-driverboxtree.txt"
+  },
+  {
+    "gate": "contentlist",
+    "exit": 0,
+    "green": true,
+    "seconds": 0.55,
+    "log": "/tmp/nome-g-d1187-contentlist.txt"
+  },
+  {
+    "gate": "marker",
+    "exit": 0,
+    "green": true,
+    "seconds": 0.47,
+    "log": "/tmp/nome-g-d1187-marker.txt"
+  },
+  {
+    "gate": "counters",
+    "exit": 0,
+    "green": true,
+    "seconds": 0.67,
+    "log": "/tmp/nome-g-d1187-counters.txt"
+  },
+  {
+    "gate": "wspace",
+    "exit": 0,
+    "green": true,
+    "seconds": 0.54,
+    "log": "/tmp/nome-g-d1187-wspace.txt"
+  },
+  {
+    "gate": "lines",
+    "exit": 0,
+    "green": true,
+    "seconds": 1.9,
+    "log": "/tmp/nome-g-d1187-lines.txt"
+  },
+  {
+    "gate": "floats",
+    "exit": 0,
+    "green": true,
+    "seconds": 0.49,
+    "log": "/tmp/nome-g-d1187-floats.txt"
+  },
+  {
+    "gate": "exclusion",
+    "exit": 0,
+    "green": true,
+    "seconds": 2.48,
+    "log": "/tmp/nome-g-d1187-exclusion.txt"
+  },
+  {
+    "gate": "linefrag",
+    "exit": 0,
+    "green": true,
+    "seconds": 0.51,
+    "log": "/tmp/nome-g-d1187-linefrag.txt"
+  },
+  {
+    "gate": "fragmentainer",
+    "exit": 0,
+    "green": true,
+    "seconds": 0.49,
+    "log": "/tmp/nome-g-d1187-fragmentainer.txt"
+  },
+  {
+    "gate": "pagecol",
+    "exit": 0,
+    "green": true,
+    "seconds": 0.5,
+    "log": "/tmp/nome-g-d1187-pagecol.txt"
+  },
+  {
+    "gate": "multicol",
+    "exit": 0,
+    "green": true,
+    "seconds": 0.51,
+    "log": "/tmp/nome-g-d1187-multicol.txt"
+  },
+  {
+    "gate": "tablepage",
+    "exit": 0,
+    "green": true,
+    "seconds": 0.52,
+    "log": "/tmp/nome-g-d1187-tablepage.txt"
+  },
+  {
+    "gate": "bidi",
+    "exit": 0,
+    "green": true,
+    "seconds": 1.75,
+    "log": "/tmp/nome-g-d1187-bidi.txt"
+  },
+  {
+    "gate": "shape",
+    "exit": 0,
+    "green": true,
+    "seconds": 2.73,
+    "log": "/tmp/nome-g-d1187-shape.txt"
+  },
+  {
+    "gate": "script",
+    "exit": 0,
+    "green": true,
+    "seconds": 0.64,
+    "log": "/tmp/nome-g-d1187-script.txt"
+  },
+  {
+    "gate": "linebreak",
+    "exit": 0,
+    "green": true,
+    "seconds": 1.13,
+    "log": "/tmp/nome-g-d1187-linebreak.txt"
+  },
+  {
+    "gate": "inlinebox",
+    "exit": 0,
+    "green": true,
+    "seconds": 2.43,
+    "log": "/tmp/nome-g-d1187-inlinebox.txt"
+  },
+  {
+    "gate": "background",
+    "exit": 0,
+    "green": true,
+    "seconds": 0.53,
+    "log": "/tmp/nome-g-d1187-background.txt"
+  },
+  {
+    "gate": "border",
+    "exit": 0,
+    "green": true,
+    "seconds": 0.51,
+    "log": "/tmp/nome-g-d1187-border.txt"
+  },
+  {
+    "gate": "radius",
+    "exit": 0,
+    "green": true,
+    "seconds": 0.5,
+    "log": "/tmp/nome-g-d1187-radius.txt"
+  },
+  {
+    "gate": "unit",
+    "exit": 0,
+    "green": true,
+    "log": "docs/research/data/d1187/mutations/restored-unit.txt",
+    "after_mutations": true
+  },
+  {
+    "gate": "engine",
+    "exit": 0,
+    "green": true,
+    "log": "docs/research/data/d1187/mutations/restored-engine.txt",
+    "after_mutations": true
+  }
+]

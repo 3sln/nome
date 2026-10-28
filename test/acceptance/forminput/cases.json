@@ -1,0 +1,217 @@
+[
+  {
+    "name": "text value",
+    "html": "<input id=probe value=\"Invoice 42\">",
+    "text": "Invoice 42"
+  },
+  {
+    "name": "email value",
+    "html": "<input id=probe type=email value=\"billing@example.org\">",
+    "text": "billing@example.org"
+  },
+  {
+    "name": "number value",
+    "html": "<input id=probe type=number value=\"12.50\">",
+    "text": "12.50"
+  },
+  {
+    "name": "negative number",
+    "html": "<input id=probe type=number value=\"-3.25\">",
+    "text": "-3.25"
+  },
+  {
+    "name": "invalid number",
+    "html": "<input id=probe type=number value=\"invoice\">",
+    "text": ""
+  },
+  {
+    "name": "date value",
+    "html": "<input id=probe type=date value=\"2026-10-27\">",
+    "text": "10/27/2026"
+  },
+  {
+    "name": "leap date",
+    "html": "<input id=probe type=date value=\"2024-02-29\">",
+    "text": "02/29/2024"
+  },
+  {
+    "name": "disabled text",
+    "html": "<input id=probe disabled value=\"Archived\">",
+    "text": "Archived"
+  },
+  {
+    "name": "readonly text",
+    "html": "<input id=probe readonly value=\"Locked\">",
+    "text": "Locked"
+  },
+  {
+    "name": "boolean false still disabled",
+    "html": "<input id=probe disabled=false value=\"Archived\">",
+    "text": "Archived"
+  },
+  {
+    "name": "entity decoding",
+    "html": "<input id=probe value=\"A &amp; B\">",
+    "text": "A & B"
+  },
+  {
+    "name": "line breaks removed",
+    "html": "<input id=probe value=\"A&#10;B&#13;C\">",
+    "text": "ABC"
+  },
+  {
+    "name": "email trimmed",
+    "html": "<input id=probe type=email value=\"  a@b.test  \">",
+    "text": "a@b.test"
+  },
+  {
+    "name": "unknown input type",
+    "html": "<input id=probe type=invoice value=\"Fallback\">",
+    "text": "Fallback"
+  },
+  {
+    "name": "input button",
+    "html": "<input id=probe type=button value=\"Approve\">",
+    "text": "Approve"
+  },
+  {
+    "name": "input submit",
+    "html": "<input id=probe type=submit value=\"Send\">",
+    "text": "Send"
+  },
+  {
+    "name": "input reset",
+    "html": "<input id=probe type=reset value=\"Clear\">",
+    "text": "Clear"
+  },
+  {
+    "name": "select selected",
+    "html": "<select id=probe><option>Wrong</option><option selected>Paid</option></select>",
+    "text": "Paid"
+  },
+  {
+    "name": "select default",
+    "html": "<select id=probe><option>Draft</option><option>Wrong</option></select>",
+    "text": "Draft"
+  },
+  {
+    "name": "last selected wins",
+    "html": "<select id=probe><option selected>Wrong</option><option selected>Final</option></select>",
+    "text": "Final"
+  },
+  {
+    "name": "option label",
+    "html": "<select id=probe><option selected label=\"Visible\">Ignored</option></select>",
+    "text": "Visible"
+  },
+  {
+    "name": "option value is not label",
+    "html": "<select id=probe><option selected value=wrong>Visible</option></select>",
+    "text": "Visible"
+  },
+  {
+    "name": "option whitespace",
+    "html": "<select id=probe><option>  Two\n words  </option></select>",
+    "text": "Two words"
+  },
+  {
+    "name": "disabled option skipped default",
+    "html": "<select id=probe><option disabled>Wrong</option><option>Ready</option></select>",
+    "text": "Ready"
+  },
+  {
+    "name": "disabled selected retained",
+    "html": "<select id=probe disabled><option selected disabled>Closed</option></select>",
+    "text": "Closed"
+  },
+  {
+    "name": "textarea raw value",
+    "html": "<textarea id=probe>Line one\nLine two</textarea>",
+    "text": "Line one Line two"
+  },
+  {
+    "name": "textarea value attribute ignored",
+    "html": "<textarea id=probe value=wrong>Actual</textarea>",
+    "text": "Actual"
+  },
+  {
+    "name": "button label",
+    "html": "<button id=probe>Approve</button>",
+    "text": "Approve"
+  },
+  {
+    "name": "label text",
+    "html": "<label id=probe for=missing>Customer</label>",
+    "text": "Customer"
+  },
+  {
+    "name": "progress fallback suppressed",
+    "html": "<progress id=probe max=10 value=4>Wrong</progress>",
+    "text": ""
+  },
+  {
+    "name": "meter fallback suppressed",
+    "html": "<meter id=probe min=0 max=10 value=6>Wrong</meter>",
+    "text": ""
+  },
+  {
+    "name": "checkbox checked",
+    "html": "<input id=probe type=checkbox checked>",
+    "text": ""
+  },
+  {
+    "name": "checkbox unchecked",
+    "html": "<input id=probe type=checkbox>",
+    "text": ""
+  },
+  {
+    "name": "radio checked",
+    "html": "<input id=probe type=radio checked>",
+    "text": ""
+  },
+  {
+    "name": "radio unchecked",
+    "html": "<input id=probe type=radio>",
+    "text": ""
+  },
+  {
+    "name": "fieldset caption",
+    "html": "<fieldset id=probe style=\"padding:8px;border:2px solid black;margin:0;width:200px;background:#f0f0f0\"><legend id=caption style=\"width:60px;padding:0 2px;line-height:20px;background:red\">Billing</legend><div id=body style=\"height:20px;background:blue\"></div></fieldset>",
+    "text": "Billing"
+  },
+  {
+    "name": "empty text box",
+    "html": "<input id=probe>",
+    "text": ""
+  },
+  {
+    "name": "empty date placeholder",
+    "html": "<input id=probe type=date>",
+    "text": "mm/dd/yyyy"
+  },
+  {
+    "name": "invalid date placeholder",
+    "html": "<input id=probe type=date value=\"2026-02-31\">",
+    "text": "mm/dd/yyyy"
+  },
+  {
+    "name": "default submit label",
+    "html": "<input id=probe type=submit>",
+    "text": "Submit"
+  },
+  {
+    "name": "default reset label",
+    "html": "<input id=probe type=reset>",
+    "text": "Reset"
+  },
+  {
+    "name": "radio initial group",
+    "html": "<form><input id=probe name=pay type=radio checked><input id=second name=pay type=radio checked></form>",
+    "text": ""
+  },
+  {
+    "name": "fieldset automatic caption",
+    "html": "<fieldset id=probe style=\"padding:8px;border:2px solid black;margin:0;width:200px;background:#f0f0f0\"><legend id=caption style=\"padding:0 2px;line-height:20px;background:red\">XX</legend><div id=body style=\"height:20px;background:blue\"></div></fieldset>",
+    "text": "XX"
+  }
+]

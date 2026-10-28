@@ -809,3 +809,11 @@ sRGB scenes include ordered gradient clamps, nonlinear translucent composites,
 PNG/JPEG source preservation, transparent alpha holes, HTML/SVG text, opacity
 ordering, filter containing blocks and Gaussian shadow profiles. See
 `css-filters.md` and the source-bound receipts in `data/d1186/`.
+
+D1187 adds `invoice-static-controls` as the seventy-second document. It prints
+input values, a selected option, multiline textarea text, checked checkbox/radio
+marks, a button and basic progress/meter bars. The reference comes from actual
+Chrome print through the existing acceptance CDP harness; earlier contracts,
+references and global limits stay fixed. Supplemental static-state and caption
+scenes, native four-host PDF proofs and PrintField tagging are described in
+`static-form-controls.md` and the source-bound receipts in `data/d1187/`.

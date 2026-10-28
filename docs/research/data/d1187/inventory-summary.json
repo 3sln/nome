@@ -1,0 +1,20 @@
+{
+  "implementation_sha256": "d3f6ead9181d9f01d97ccbcf153c165c1ea2e3c1a7ddeef36be98bd7ae5fa88b",
+  "inputs": 1044,
+  "unchanged": 1044,
+  "changed": [],
+  "intended_candidates": [
+    "test/adjoin/css2-box.html",
+    "test/flex/css-flexbox-1.html",
+    "test/floats/css2-visuren.html",
+    "test/linebox/css2-visudet.html",
+    "test/paint/css2-zindex.html",
+    "test/selectors/content.html",
+    "test/selectors/selectors-4.html",
+    "test/sizing/css2-visudet.html",
+    "test/tables/css2-tables.html"
+  ],
+  "four_host_identity": true,
+  "unchanged_host_comparisons": 4176,
+  "baseline": "c8cd1c33e94aebe25061b85491955d625f075459"
+}

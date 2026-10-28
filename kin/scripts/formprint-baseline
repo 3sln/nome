@@ -1,0 +1,10 @@
+#!/usr/bin/env python3
+"""Run final state assertions against the frozen pre-D1187 production sources."""
+from pathlib import Path
+import argparse,subprocess,tempfile,shutil,json,re,os
+p=argparse.ArgumentParser();p.add_argument('--drivers',type=Path,required=True);p.add_argument('--output',type=Path,required=True);a=p.parse_args();repo=Path.cwd();assert shutil.disk_usage(repo).free>=10*1024**3
+with tempfile.TemporaryDirectory(prefix='nome-formprint-baseline-') as tmp:
+ work=Path(tmp)/'go';shutil.copytree(a.drivers/'build/go',work);shutil.copyfile(repo/'kin/scripts/engine.go',work/'main.go')
+ r=subprocess.run(['go','run','.',str(repo/'test/engine'),'static forms:','-v'],cwd=work,env=dict(os.environ,GOCACHE=str(repo/'.cache/go-build'),GOFLAGS='-trimpath'),stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=900)
+ text=r.stdout.decode();a.output.write_text(text);m=re.search(r'engine: (\d+) of (\d+)',text);assert r.returncode!=0 and m and int(m[1])<int(m[2]),text[-3000:]
+ print('Frozen production control:',m[1],'pass /',int(m[2])-int(m[1]),'fail of',m[2])

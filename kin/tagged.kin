@@ -2,7 +2,8 @@
 ;; paint ownership is independent of positioning, bidi and TJ segmentation.
 ;; Empty state means no tagging: the original emission path writes no new bytes.
 (ns nome.tagged
-  (:require [nome.mathdata :refer [md-math md-attr mn-alttext]]
+  (:require [nome.formvalue :refer [fc-type fc-attr fc-label fc-tag fc-checked]]
+            [nome.mathdata :refer [md-math md-attr mn-alttext]]
             [nome.svgdata :refer [sd-attr sd-blob-is sn-role sn-presentation sn-none sn-aria-hidden sn-true]]
             [nome.lang :refer [I32 Blob Cells Bytes new-cells new-bytes bytes-blob bytes-len]]
             [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop]]
@@ -10,15 +11,15 @@
                               nf-span nf-attrs nk-element nk-text attr-at af-name
                               af-name-span af-value af-value-span af-next first-child nf-last nf-prev nf-next nf-shadow]]
             [nome.boxtree :refer [bx-count bx-at bx-kid bf-el bf-count bx-marker]]
-            [nome.roles :refer [ro-of ro-named ro-span ro-document ro-li ro-lbl ro-lbody ro-l ro-name ro-div ro-figure ro-th ro-td ro-link ro-table ro-tr ro-thead ro-tbody ro-tfoot]]
+            [nome.roles :refer [ro-of ro-named ro-span ro-document ro-li ro-lbl ro-lbody ro-l ro-name ro-div ro-form ro-figure ro-th ro-td ro-link ro-table ro-tr ro-thead ro-tbody ro-tfoot]]
             [nome.kwtable :refer [kw-space]]
             [nome.genalt :refer [ga-image ga-alt-at ga-alt-span]]
-            [nome.tags :refer [tag-svg tag-img tag-dt tag-dd tag-a]]
+            [nome.tags :refer [tag-input tag-select tag-textarea tag-button tag-svg tag-img tag-dt tag-dd tag-a]]
             [nome.settings :refer [sk-claim]]
             [nome.leader :refer [ld-node-tag]]
             [nome.conform :refer [cn-requires cn-req-structure]]
             [nome.pdfwrite :refer [pw-open pw-close pw-int pw-ref pw-hex-string]]
-            [kin.lang :refer [defn declarefn return let set while if do comment
+            [kin.lang :refer [defdata defn declarefn return let set while if do comment
                               + - * quot rem < > <= >= == != and or]]))
 
 ;; Header: DOM row count including a synthetic Document, box count, active
@@ -48,6 +49,8 @@
     (st-set tree el 16 (+ (* cols 4) header-scope)))
   (return 0))
 (defn ^:pub ^I32 st-table-attributes [^:mut ^Cells out ^Cells tree ^I32 el]
+  (let [^I32 table-role (st-at tree el 1)]
+    (if (and (!= table-role (ro-th)) (!= table-role (ro-td))) (return 0)))
   (let [^I32 row-span (st-at tree el 15) ^I32 col-spec (st-at tree el 16)]
     (if (or (< row-span 1) (< col-spec 4)) (return 0))
     (cells-push out 47)
@@ -393,6 +396,25 @@
           (set a (attr-at attrs a (af-next))))))
   (return -1))
 
+
+;; ISO 32000-1 Table 348: static controls, without widget annotations.
+(defdata st-form-bytes :emitter kin.lang/flat-array :data [47 65 32 60 60 32 47 79 32 47 80 114 105 110 116 70 105 101 108 100 32 47 82 111 108 101 32 47 116 118 99 98 114 98 112 98 32 47 99 104 101 99 107 101 100 32 47 111 110 111 102 102 32 47 68 101 115 99 32 32 62 62 32] :accessors {^I32 st-form-byte [^I32 ignored ^I32 at]})
+(defdata st-form-spans :emitter kin.lang/flat-array :data [0 28 28 2 30 2 32 2 34 2 36 11 47 2 49 3 52 7 59 4] :accessors {^I32 st-form-span [^I32 ignored ^I32 at]})
+(defn ^I32 st-form-literal [^:mut ^Cells out ^I32 word]
+ (let [^I32 begin (st-form-span 0 (* word 2)) ^I32 n (st-form-span 0 (+ (* word 2) 1)) ^:mut ^I32 k 0]
+  (while (< k n) (do (cells-push out (st-form-byte 0 (+ begin k))) (set k (+ k 1))))) (return 0))
+(defn ^I32 st-form-attributes [^:mut ^Cells out ^Cells tree ^I32 el]
+ (if (!= (st-at tree el 1) (ro-form)) (return 0))
+ (let [^I32 role (st-at tree el 15)]
+  (if (or (< role 1) (> role 4)) (return 0))
+  (st-form-literal out 0) (st-form-literal out role) (st-form-literal out 5)
+  (if (== (st-at tree el 16) 1) (st-form-literal out 6) (st-form-literal out 7))
+  (st-form-literal out 8)
+  (if (>= (st-at tree el 9) 0)
+   (let [^I32 at (+ (cells-at tree 3) (st-at tree el 8)) ^I32 n (st-at tree el 9)] (st-string out tree at n))
+   (do (cells-push out 40) (cells-push out 41)))
+  (st-form-literal out 9)) (return 1))
+
 (defn ^I32 st-alt-attribute [^Cells nodes ^Cells attrs ^Cells text ^I32 el]
   (let [^I32 aria (st-attribute nodes attrs text el 1)]
     (if (>= aria 0)
@@ -404,7 +426,10 @@
 
 (defn ^I32 st-decorative [^Cells nodes ^Cells attrs ^Cells text ^I32 el]
   (if (< el 0) (return 0))
-  (if (or (== (node-at nodes el (nf-tag)) (tag-svg)) (== (node-at nodes el (nf-tag)) (tag-img)))
+  (if (or (or (== (node-at nodes el (nf-tag)) (tag-svg)) (== (node-at nodes el (nf-tag)) (tag-img)))
+          (or (or (> (fc-type nodes attrs text el) 0) (or (== (fc-tag nodes text el 28) 1) (== (fc-tag nodes text el 29) 1)))
+              (or (== (node-at nodes el (nf-tag)) (tag-button))
+                  (or (== (node-at nodes el (nf-tag)) (tag-select)) (== (node-at nodes el (nf-tag)) (tag-textarea))))))
     (let [^Bytes role (new-bytes) ^Bytes hidden (new-bytes)]
       (sd-attr nodes attrs text el (sn-role) 0 role) (sd-attr nodes attrs text el (sn-aria-hidden) 0 hidden)
       (if (or (== (sd-blob-is (bytes-blob role) 0 (bytes-len role) (sn-presentation)) 1)
@@ -501,6 +526,9 @@
           (let [^I32 href (st-attribute nodes attrs text el 2)]
             (if (>= href 0)
               (if (> (attr-at attrs href (af-value-span)) 0) (set role (ro-link)))))))
+      (if (== kind (nk-element))
+        (if (or (== (node-at nodes el (nf-tag)) (tag-button))
+                (or (== (fc-tag nodes text el 28) 1) (== (fc-tag nodes text el 29) 1))) (set role (ro-form))))
       (if (== kind (nk-text)) (set role (ro-span)))
       (if (== (ga-image nodes text el) 1)
         (do (set role (ro-figure))
@@ -671,6 +699,20 @@
     (set i 0)
     (while (< i (cells-len text))
       (do (cells-push tree (cells-at text i)) (set i (+ i 1))))
+    (set i 0)
+    (while (< i (node-count nodes))
+      (do (if (== (st-at tree i 1) (ro-form))
+        (let [^I32 typ (fc-type nodes attrs text i) ^:mut ^I32 role 1 ^:mut ^I32 checked 0 ^Cells label (new-cells)]
+          (if (== typ 19) (set role 2)) (if (== typ 20) (set role 3))
+          (if (or (== (node-at nodes i (nf-tag)) (tag-button)) (and (>= typ 21) (<= typ 23))) (set role 4))
+          (if (== (fc-checked nodes attrs text i) 1) (set checked 1))
+          (st-set tree i 15 role) (st-set tree i 16 checked)
+          (if (< (st-at tree i 9) 0)
+            (if (> (fc-label nodes attrs text i label) 0)
+              (let [^I32 start (- (cells-len tree) (cells-at tree 3)) ^:mut ^I32 c 0]
+                (while (< c (cells-len label)) (do (cells-push tree (cells-at label c)) (set c (+ c 1))))
+                (st-set tree i 8 start) (st-set tree i 9 (cells-len label)))))))
+          (set i (+ i 1))))
     (cells-set tree 4 (cells-len tree))
     (return (cells-at tree 2))))
 
@@ -832,6 +874,7 @@
                         ^I32 tn (st-at tree el 11)]
                     (st-actual-key out) (st-string out tree ta tn) (cells-push out 32)))
                 (st-table-attributes out tree el)
+                (st-form-attributes out tree el)
                 (st-kids-open out)
                 (let [^:mut ^I32 child (st-at tree el 2)]
                   (while (>= child 0)

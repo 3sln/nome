@@ -200,6 +200,13 @@
   transforms-proof {:doc "HTML transforms: four-host native text/vector, clipping and tagged PDF proofs."
                     :task (apply shell "kin/scripts/transforms-proof" *command-line-args*)}
 
+  formprint-baseline {:doc "Final control assertions against frozen production sources."
+                      :task (apply shell "python3" "kin/scripts/formprint-baseline" *command-line-args*)}
+  formprint-chrome {:doc "Static control state and geometry through acceptance Chrome."
+                    :task (apply shell "python3" "kin/scripts/formprint-chrome" *command-line-args*)}
+  formprint-proof {:doc "Four-host native static controls and tagged PDF."
+                   :task (apply shell "python3" "kin/scripts/formprint-proof" *command-line-args*)}
+
   acceptance {:doc "Real documents against offline Chrome; --verify uses committed metrics. Not in gates."
               :task (apply shell "kin/scripts/acceptance" *command-line-args*)}
   acceptance-check {:doc "Real documents render twice; selected documents agree in four hosts. No Chrome."

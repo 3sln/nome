@@ -1,0 +1,134 @@
+[
+  {
+    "name": "frozen-engine",
+    "command": [
+      "bb",
+      "formprint-baseline",
+      "--drivers",
+      "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/1bea59fac7f3eb430a05c36638d02cf4ed15b893",
+      "--output",
+      "docs/research/data/d1187/frozen-engine.txt"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 30.22,
+    "log": "/tmp/nome-g-d1187-frozen-engine.txt"
+  },
+  {
+    "name": "driver-sources",
+    "command": [
+      "python3",
+      "kin/scripts/driver-sources",
+      "--drivers",
+      "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/28f58de37e2a86671fc5c4441c9198444b069505",
+      "--output",
+      "docs/research/data/d1187/driver-sources.json"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 0.67,
+    "log": "/tmp/nome-g-d1187-driver-sources.txt"
+  },
+  {
+    "name": "acceptance-check",
+    "command": [
+      "bb",
+      "acceptance-check",
+      "--drivers",
+      "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/28f58de37e2a86671fc5c4441c9198444b069505"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 49.89,
+    "log": "/tmp/nome-g-d1187-acceptance-check.txt"
+  },
+  {
+    "name": "acceptance-verify",
+    "command": [
+      "bb",
+      "acceptance",
+      "--verify",
+      "--drivers",
+      "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/28f58de37e2a86671fc5c4441c9198444b069505"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 25.4,
+    "log": "/tmp/nome-g-d1187-acceptance-verify.txt"
+  },
+  {
+    "name": "inventory-0",
+    "command": [
+      "python3",
+      "kin/scripts/overflow-inventory",
+      "--before",
+      "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/1bea59fac7f3eb430a05c36638d02cf4ed15b893",
+      "--after",
+      "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/28f58de37e2a86671fc5c4441c9198444b069505",
+      "--output",
+      "docs/research/data/d1187/inventory-0.json",
+      "--baseline",
+      "HEAD",
+      "--cohort",
+      "0",
+      "--reuse-from",
+      "docs/research/data/d1186",
+      "--reuse-arm",
+      "after"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 219.51,
+    "log": "/tmp/nome-g-d1187-inventory-0.txt"
+  },
+  {
+    "name": "inventory-1",
+    "command": [
+      "python3",
+      "kin/scripts/overflow-inventory",
+      "--before",
+      "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/1bea59fac7f3eb430a05c36638d02cf4ed15b893",
+      "--after",
+      "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/28f58de37e2a86671fc5c4441c9198444b069505",
+      "--output",
+      "docs/research/data/d1187/inventory-1.json",
+      "--baseline",
+      "HEAD",
+      "--cohort",
+      "1",
+      "--reuse-from",
+      "docs/research/data/d1186",
+      "--reuse-arm",
+      "after"
+    ],
+    "exit": 0,
+    "green": true,
+    "seconds": 242.29,
+    "log": "/tmp/nome-g-d1187-inventory-1.txt"
+  },
+  {
+    "name": "inventory-2",
+    "command": [
+      "python3",
+      "kin/scripts/overflow-inventory",
+      "--before",
+      "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/1bea59fac7f3eb430a05c36638d02cf4ed15b893",
+      "--after",
+      "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/28f58de37e2a86671fc5c4441c9198444b069505",
+      "--output",
+      "docs/research/data/d1187/inventory-2.json",
+      "--baseline",
+      "HEAD",
+      "--cohort",
+      "2",
+      "--reuse-from",
+      "docs/research/data/d1186",
+      "--reuse-arm",
+      "after"
+    ],
+    "exit": 124,
+    "green": false,
+    "seconds": 195.19,
+    "log": "/tmp/nome-g-d1187-inventory-2.txt"
+  }
+]

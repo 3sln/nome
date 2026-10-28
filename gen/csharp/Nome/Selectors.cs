@@ -2345,7 +2345,11 @@ public static class Selectors {
             return EnabledIsh(nodes, attrs, text, el, 0);
         }
         if (code == PsChecked()) {
-            return HasPlainAttr(nodes, attrs, text, el, 99, 104, 101, 99, 107, 101, 100, -1);
+            if (Dom.NodeAt(nodes, el, Dom.NfTag()) == Tags.TagInput()) {
+                return Formvalue.FcChecked(nodes, attrs, text, el);
+            } else {
+                return HasPlainAttr(nodes, attrs, text, el, 99, 104, 101, 99, 107, 101, 100, -1);
+            }
         }
         if (code == PsScope()) {
             if (el == root) {
@@ -2642,7 +2646,7 @@ public static class Selectors {
         if (IsFormControl(Dom.NodeAt(nodes, el, Dom.NfTag())) == 0) {
             return 0;
         }
-        int dis = HasPlainAttr(nodes, attrs, text, el, 100, 105, 115, 97, 98, 108, 101, 100);
+        int dis = Formvalue.FcDisabled(nodes, attrs, text, el);
         if (want == 1) {
             if (dis == 0) {
                 return 1;

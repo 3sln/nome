@@ -1,0 +1,11 @@
+{
+  "prior_documents": 71,
+  "current_documents": 72,
+  "prior_fingerprints": 100,
+  "prior_documents_exact": true,
+  "prior_fingerprints_exact": true,
+  "prior_manifest_contracts_exact": true,
+  "global_thresholds_exact": true,
+  "manual_reference_exact": true,
+  "manual_reference_sha256": "8811d3845263bbc501fc571b00f96293c8a8ab19ebe004610b576b61a238b1c8"
+}

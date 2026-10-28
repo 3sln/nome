@@ -1718,4 +1718,10 @@ public static class Props {
     public static int PropFilter() {
         return 175;
     }
+    public static int PropAppearance() {
+        return 18;
+    }
+    public static int PropAccentColor() {
+        return 0;
+    }
 }

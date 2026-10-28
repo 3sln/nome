@@ -1066,6 +1066,11 @@ public final class Layoutfill {
         // computing to `none` irrespective of CSS rules, written after
         // the cascade's answer because overriding it is the point.
         nome.Port.cellsSet(disp, base + Display.dpReplaced(), Tags.unEffective(un, cn, rep));
+        int controlType = Formvalue.fcType(nodes, attrs, text, el);
+        if ((controlType > 0) && (controlType != 25)) {
+            nome.Port.cellsSet(disp, base + Display.dpReplaced(), 1);
+            nome.Port.cellsSet(disp, base + Display.dpInner(), Display.itFlowRoot());
+        }
         if (Svginline.slRoot(nodes, el) == 1) {
             nome.Port.cellsSet(disp, base + Display.dpReplaced(), Tags.unReplaced());
         }

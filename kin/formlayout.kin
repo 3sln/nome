@@ -1,0 +1,93 @@
+;; HTML rendering 15.3.12: the rendered legend straddles the block-start
+;; border, with the fieldset padding following it. This pass handles ordinary
+;; horizontal static fieldsets; the shared block walker keeps pagination.
+(ns nome.formlayout
+ (:require [nome.lang :refer [I32 Blob Cells new-cells]]
+           [nome.port :refer [cells-at cells-len cells-push cells-set]]
+           [nome.dom :refer [node-at nf-parent nf-tag]]
+           [nome.tags :refer [tag-fieldset tag-input tag-select tag-button]]
+           [nome.formvalue :refer [fc-tag fc-type]]
+           [nome.shape :refer [sh-buffer-len sh-cluster-at sh-advance-at sh-set-advance]]
+           [nome.aspectratio :refer [ar-content-value]]
+           [nome.boxtree :refer [bx-count bx-at bx-kid bf-el bf-count]]
+           [nome.blocklayout :refer [bm-at bm-stride bm-inline-size bm-margin-block-start bm-margin-block-end bm-edges-block-start bm-border-block-start bm-block-size bm-min-block bl-content-inline]]
+           [nome.intrinsic :refer [in-stride in-min in-max]]
+           [nome.usedtext :refer [ut-writing-mode ut-from ut-to us-appearance]]
+           [nome.usedlen :refer [ul-size ul-width ul-edge ul-margin ul-font-size]]
+           [nome.wm :refer [lg-block-start lg-block-end]]
+           [nome.sizing :refer [sz-is-auto]]
+           [kin.lang :refer [defn return let set while if do + - * quot < > <= >= == != and or]]))
+
+(defn ^:pub ^I32 fl-legend [^Cells boxes ^Cells kids ^Cells nodes ^Cells text ^I32 box]
+ (let [^I32 el (bx-at boxes box (bf-el)) ^:mut ^I32 k 0]
+  (if (< el 0) (return -1))
+  (if (!= (node-at nodes el (nf-tag)) (tag-fieldset)) (return -1))
+  (while (< k (bx-at boxes box (bf-count)))
+   (let [^I32 kid (bx-kid boxes kids box k) ^I32 ke (bx-at boxes kid (bf-el))]
+    (if (>= ke 0)
+     (if (and (== (node-at nodes ke (nf-parent)) el) (== (fc-tag nodes text ke 30) 1)) (return kid)))
+    (set k (+ k 1))))) (return -1))
+
+(defn ^:pub ^I32 fl-resolve [^Cells boxes ^Cells kids ^Cells nodes ^Cells source ^Blob t ^Cells rows ^Cells lens ^Cells intr ^:mut ^Cells model ^I32 root ^I32 inline ^I32 dir]
+ (let [^:mut ^I32 scan 0 ^:mut ^I32 found 0]
+  (while (< scan (bx-count boxes))
+   (do (let [^I32 el (bx-at boxes scan (bf-el))]
+        (if (>= el 0) (if (== (node-at nodes el (nf-tag)) (tag-fieldset)) (set found 1))))
+       (set scan (+ scan 1))))
+  (if (== found 0) (return 0)))
+ (let [^:mut ^I32 b 0 ^:mut ^I32 moved 0 ^Cells widths (new-cells)]
+  ;; bl-content-inline writes only within a caller-sized output arena.
+  (let [^:mut ^I32 fill 0 ^I32 total (bx-count boxes)]
+   (while (< fill total) (do (cells-push widths 0) (set fill (+ fill 1)))))
+  (bl-content-inline model boxes kids root inline dir widths)
+  (while (< b (bx-count boxes))
+   (let [^I32 legend (fl-legend boxes kids nodes source b)]
+    (if (and (>= legend 0) (== (ut-writing-mode t rows (bx-at boxes b (bf-el))) 0))
+     (let [^I32 el (bx-at boxes legend (bf-el)) ^I32 address (* legend (bm-stride))
+           ^I32 top (bm-at model b (bm-edges-block-start)) ^I32 border (bm-at model b (bm-border-block-start))
+           ^I32 ms (ul-edge t rows lens el (ul-margin) (lg-block-start) 0 dir)
+           ^I32 me (ul-edge t rows lens el (ul-margin) (lg-block-end) 0 dir)]
+      (cells-set model (+ address (bm-margin-block-start)) (- ms top))
+      (cells-set model (+ address (bm-margin-block-end)) (+ me (- top border)))
+      (if (== (sz-is-auto (ul-size t rows lens el (ul-width))) 1)
+       (let [^I32 low (cells-at intr (+ (* legend (in-stride)) (in-min)))
+             ^I32 high (cells-at intr (+ (* legend (in-stride)) (in-max)))
+             ^:mut ^I32 used (cells-at widths legend)]
+        (if (< used low) (set used low)) (if (> used high) (set used high))
+        (if (!= used (bm-at model legend (bm-inline-size))) (set moved (+ moved 1)))
+        (cells-set model (+ address (bm-inline-size)) used)))))
+    (set b (+ b 1))))
+  (return moved)))
+
+(defn ^:pub ^I32 fl-text-control [^Cells boxes ^Cells nodes ^I32 box]
+ (let [^I32 el (bx-at boxes box (bf-el))]
+  (if (< el 0) (return 0))
+  (let [^I32 tag (node-at nodes el (nf-tag))]
+   (if (or (== tag (tag-input)) (or (== tag (tag-select)) (== tag (tag-button)))) (return 1)))) (return 0))
+(defn ^:pub ^I32 fl-center [^Cells model ^I32 box ^I32 text-height]
+ (let [^I32 raw (bm-at model box (bm-block-size)) ^I32 minimum (bm-at model box (bm-min-block))
+       ^:mut ^I32 height text-height ^I32 lo (ar-content-value model box 1 minimum)]
+  (if (>= raw 0) (set height (ar-content-value model box 1 raw)))
+  (if (> lo height) (set height lo))
+  (if (> height 0) (return (quot (- height text-height) 2)))) (return 0))
+(defn ^:pub ^I32 fl-text-inset [^Cells boxes ^Cells nodes ^Cells attrs ^Cells text ^Blob t ^Cells rows ^I32 box]
+ (let [^I32 el (bx-at boxes box (bf-el))]
+  (if (< el 0) (return 0))
+  (let [^I32 from (ut-from t rows el (us-appearance)) ^I32 to (ut-to t rows el (us-appearance))]
+   (if (== (- to from) 4) (return 0)))
+  (if (== (node-at nodes el (nf-tag)) (tag-select)) (return 256))
+  (if (== (fc-type nodes attrs text el) 18) (return 64))) (return 0))
+
+(defn ^:pub ^I32 fl-date-spacing [^Cells nodes ^Cells attrs ^Cells source ^I32 el ^Cells cps ^:mut ^Cells buf]
+ (if (!= (fc-type nodes attrs source el) 18) (return 0))
+ (if (< (cells-len cps) 10) (return 0))
+ (if (or (!= (cells-at cps 2) 47) (!= (cells-at cps 5) 47)) (return 0))
+ (let [^:mut ^I32 i 0 ^I32 n (sh-buffer-len buf)]
+  (while (< i n)
+   (let [^I32 cluster (sh-cluster-at buf i) ^:mut ^I32 next (cells-len cps) ^:mut ^I32 extra 0 ^:mut ^I32 boundary 2]
+    (if (< (+ i 1) n) (set next (sh-cluster-at buf (+ i 1))))
+    (while (<= boundary 6)
+     (do (if (and (< cluster boundary) (>= next boundary)) (set extra (+ extra 64)))
+      (if (== boundary 3) (set boundary 5) (set boundary (+ boundary 1)))))
+    (if (> extra 0) (let [^I32 advance (sh-advance-at buf i)] (sh-set-advance buf i (+ advance extra))))
+    (set i (+ i 1))))) (return 1))

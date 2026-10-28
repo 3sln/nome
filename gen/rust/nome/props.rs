@@ -1715,3 +1715,9 @@ pub fn prop_image_rendering() -> i32 {
 pub fn prop_filter() -> i32 {
     return 175;
 }
+pub fn prop_appearance() -> i32 {
+    return 18;
+}
+pub fn prop_accent_color() -> i32 {
+    return 0;
+}

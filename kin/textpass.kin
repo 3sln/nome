@@ -21,7 +21,8 @@
 ;; paragraphs' heights the pass itself wrote) and `links` (the rectangles a
 ;; link's text covers, which emission places).
 (ns nome.textpass
-  (:require [nome.aspectratio :refer [ar-content-min ar-record-content]]
+  (:require [nome.formlayout :refer [fl-text-control fl-center fl-text-inset fl-date-spacing]]
+            [nome.aspectratio :refer [ar-content-min ar-record-content]]
             [nome.shadowvalue :refer [sv-text-enabled]]
             [nome.filtervalue :refer [fv-enabled]]
             [nome.cssshape :refer [cs-shape]]
@@ -1394,6 +1395,7 @@
           (pa-float-objects cps buf owner facts model)
           (pa-abs-objects cps buf owner facts model)
           (pa-spacing cps buf letters words)
+          (fl-date-spacing nodes attrs text el cps buf)
           (let [^Cells out (new-cells)
                 ^Cells lx (new-cells)
                 ^Cells painted (new-cells)
@@ -1575,6 +1577,21 @@
                 (set bs (- (- avail bs) ba)))
               (cells-push bstart bs)))
           (set i (+ i 1))))
+    ;; HTML's one-line editors and button/select interiors center their value
+    ;; within the used content height. The line heights themselves stay intact.
+    (if (== (fl-text-control boxes nodes b) 1)
+      (let [^:mut ^I32 control-total 0 ^:mut ^I32 control-line 0]
+        (while (< control-line count)
+          (do (set control-total (+ control-total (pa-counted-height out owner lmetrics b control-line lbs facts)))
+              (set control-line (+ control-line 1))))
+        (let [^I32 control-shift (fl-center model b control-total)
+              ^I32 control-inset (fl-text-inset boxes nodes attrs text t rows b)]
+          (set control-line 0)
+          (while (< control-line count)
+            (do (cells-set cum control-line (+ (cells-at cum control-line) control-shift))
+                (cells-set bstart control-line (+ (cells-at bstart control-line) control-inset))
+                (cells-set bavail control-line (- (cells-at bavail control-line) control-inset))
+                (set control-line (+ control-line 1)))))))
     (pa-trim-spacing cps buf letters out)
     (tp-para-anchors facts model cps buf out owner indent)
     (let [^I32 align (ut-line-alignment t rows nodes el)

@@ -319,16 +319,18 @@
    "want": "html[body[div[b['k']]]]"
   },
   {
-   "name": "an unusual element that is not replaced keeps its children",
+   "name": "native progress suppresses fallback through resolved empty content",
    "html": "<div><progress>x</progress></div>",
    "css": "",
-   "want": "html[body[div[progress['x']]]]"
+   "content": {"progress": "none"},
+   "want": "html[body[div[progress[]]]]"
   },
   {
-   "name": "a select is unusual and not replaced, so its options are boxes -- and it splits around them",
+   "name": "an inline-block select contains its projected selected label",
    "html": "<select><option>a</option></select>",
    "css": "",
-   "want": "html[body[anon[select[]]|option['a']|anon[select'[]]]]"
+   "content": {"select": "a"},
+   "want": "html[body[select['a']]]"
   },
   {
    "name": "a list item gets a marker box as its first child",

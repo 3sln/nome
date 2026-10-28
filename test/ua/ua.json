@@ -72,12 +72,12 @@
     {
       "name": "form controls",
       "html": "<input><button>b</button><textarea>t</textarea><select><option>o</option><optgroup label=g></optgroup></select><fieldset><legend>l</legend></fieldset><output>p</output>",
-      "want": "html=block head=none style=none body=block input=inline-block button=inline-block textarea=inline select=inline option=block optgroup=block fieldset=block legend=block output=inline"
+      "want": "html=block head=none style=none body=block input=inline-block button=inline-block textarea=inline-block select=inline-block option=block optgroup=block fieldset=block legend=block output=inline"
     },
     {
       "name": "the marquee, the meter and the progress",
       "html": "<marquee>m</marquee><meter>1</meter><progress></progress>",
-      "want": "html=block head=none style=none body=block marquee=inline-block meter=inline progress=inline"
+      "want": "html=block head=none style=none body=block marquee=inline-block meter=inline-block progress=inline-block"
     },
     {
       "name": "sections and headings are blocks, which :heading is what makes true",

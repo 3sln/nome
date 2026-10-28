@@ -1,0 +1,243 @@
+;; D1187. Native static widget marks. Kind-5 records share the optional,
+;; box-sorted paint metadata; dense radius and host tables stay unchanged.
+(ns nome.formpaint
+ (:require [nome.lang :refer [I32 I64 Blob Bytes Cells new-cells new-bytes bytes-push bytes-blob i64 i32]]
+           [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set]]
+           [nome.formvalue :refer [fc-type fc-attr fc-tag fc-number fc-disabled fc-checked]]
+           [nome.dom :refer [node-at nf-kind nk-element nf-tag attr-at af-value af-value-span]]
+           [nome.tags :refer [tag-select tag-fieldset]]
+           [nome.formlayout :refer [fl-legend]]
+           [nome.round :refer [rd-fp-count rd-fp-at rd-fp-page rd-fp-box rd-fp-frag rd-fp-inline rd-fp-block]]
+           [nome.fragment :refer [fr-at ff-inline-size ff-block-size]]
+           [nome.boxtree :refer [bx-count bx-at bf-el]]
+           [nome.shadowvalue :refer [sv-start sv-last sv-magic sv-pack]]
+           [nome.usedtext :refer [ut-writing-mode ut-word us-visibility ut-from ut-to ut-colour-word us-appearance us-accent-color]]
+           [nome.kwtable :refer [kwt-visibility]]
+           [nome.cssvalues :refer [ck-rgba]]
+           [nome.csstokens :refer [name-cp]]
+           [nome.svgparse :refer [sv-numbers]]
+           [nome.lu :refer [lu-scale]]
+           [nome.trig :refer [tg-sin tg-cos tg-one tg-turn]]
+           [nome.displaylist :refer [dl-put-fill dl-put-clip dl-put-unclip]]
+           [kin.lang :refer [defn return let set while if do comment + - * quot rem bit-and < > <= >= == != and or]]))
+
+(defn ^I32 fp-copy [^Cells source ^I32 from ^I32 to ^:mut ^Cells out]
+ (let [^:mut ^I32 p from] (while (< p to) (do (cells-push out (cells-at source p)) (set p (+ p 1))))) (return 0))
+
+(defn ^:pub ^I32 fp-fraction [^I32 value ^I32 low ^I32 high]
+ (if (<= high low) (return 0))
+ (if (<= value low) (return 0)) (if (>= value high) (return 65536))
+ (return (i32 (quot (* (- (i64 value) (i64 low)) (i64 65536)) (- (i64 high) (i64 low))))))
+
+(defn ^:pub ^I32 fp-number [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^I32 word ^I32 fallback]
+ (let [^I32 a (fc-attr nodes attrs text el word)]
+  (if (< a 0) (return fallback))
+  (let [^I32 at (attr-at attrs a (af-value)) ^I32 n (attr-at attrs a (af-value-span)) ^Bytes b (new-bytes) ^Cells numbers (new-cells) ^:mut ^I32 i 0]
+   (if (== (fc-number text at n) 0) (return fallback))
+   (while (< i n) (do (bytes-push b (cells-at text (+ at i))) (set i (+ i 1))))
+   (if (== (sv-numbers (bytes-blob b) 1024 1 numbers) 1)
+    (if (== (cells-len numbers) 1) (return (cells-at numbers 0)))))) (return fallback))
+
+(defn ^I32 fp-kind [^Cells nodes ^Cells attrs ^Cells text ^I32 el]
+ (if (< el 0) (return 0))
+ (if (!= (node-at nodes el (nf-kind)) (nk-element)) (return 0))
+ (let [^I32 typ (fc-type nodes attrs text el)]
+  (if (== typ 18) (return 7))
+  (if (== typ 19) (return 1)) (if (== typ 20) (return 2)))
+ (if (== (node-at nodes el (nf-tag)) (tag-select)) (return 3))
+ (if (== (node-at nodes el (nf-tag)) (tag-fieldset)) (return 6))
+ (if (== (fc-tag nodes text el 28) 1) (return 4))
+ (if (== (fc-tag nodes text el 29) 1) (return 5)) (return 0))
+
+(defn ^:pub ^I32 fp-build [^Cells boxes ^Cells kids ^Cells nodes ^Cells attrs ^Cells text ^Blob t ^Cells rows ^:mut ^Cells radii]
+ (let [^:mut ^I32 scan 0 ^:mut ^I32 found 0]
+  (while (< scan (bx-count boxes))
+   (do (if (> (fp-kind nodes attrs text (bx-at boxes scan (bf-el))) 0) (set found 1))
+       (set scan (+ scan 1))))
+  (if (== found 0) (return 0)))
+ (let [^I32 start (sv-start radii) ^Cells merged (new-cells) ^Cells rgba (new-cells)
+       ^:mut ^I32 old start ^:mut ^I32 end (cells-len radii) ^:mut ^I32 b 0 ^:mut ^I32 count 0]
+  (if (< start end) (set end (- end 2)))
+  (fp-copy radii 0 start merged)
+  (while (< b (bx-count boxes))
+   (do (while (and (< old end) (<= (cells-at radii old) b))
+        (do (fp-copy radii old (+ old 7) merged) (set old (+ old 7))))
+    (let [^I32 el (bx-at boxes b (bf-el)) ^:mut ^I32 kind (fp-kind nodes attrs text el)]
+     (if (> kind 0)
+      (do (if (>= (ut-word t rows el (us-visibility) (kwt-visibility)) 0) (set kind 0))
+       ;; Native marks disappear with appearance:none; values remain text.
+       (let [^I32 a (ut-from t rows el (us-appearance)) ^I32 z (ut-to t rows el (us-appearance))]
+        (if (and (!= kind 6) (and (== (- z a) 4) (== (name-cp t a z) 110))) (set kind 0))
+        (if (and (== kind 6) (!= (ut-writing-mode t rows el) 0)) (set kind 0)))
+       (if (> kind 0)
+        (let [^:mut ^I32 checked 0 ^:mut ^I32 fraction 0 ^:mut ^I32 color -16747009 ^:mut ^I32 edge -9013642]
+         (if (== kind 3) (set edge -16777216))
+         (if (== kind 7) (set color -16777216))
+         (if (== (fc-checked nodes attrs text el) 1) (set checked 1))
+         (if (== (fc-disabled nodes attrs text el) 1) (do (set color -5197648) (set edge -5197648)))
+         (if (== (ut-colour-word t rows (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) rgba el (us-accent-color)) (ck-rgba)) (set color (sv-pack rgba)))
+         (if (and (>= kind 4) (<= kind 5))
+          (let [^:mut ^I32 low 0 ^:mut ^I32 high (fp-number nodes attrs text el 9 1024)
+                ^I32 value (fp-number nodes attrs text el 1 0)]
+           (if (== kind 5) (set low (fp-number nodes attrs text el 8 0)))
+           (if (== kind 4) (if (<= high 0) (set high 1024)))
+           (if (< high low) (set high low))
+           (set fraction (fp-fraction value low high))
+           (if (== kind 5) (set color -15696880))
+           (if (and (== kind 4) (< (fc-attr nodes attrs text el 1) 0)) (set fraction -1))))
+         (if (== kind 6) (set checked (fl-legend boxes kids nodes text b)))
+         (cells-push merged b) (cells-push merged 5) (cells-push merged kind)
+         (cells-push merged checked) (cells-push merged fraction) (cells-push merged edge) (cells-push merged color)
+         (set count (+ count 1)))))))
+    (set b (+ b 1))))
+  (fp-copy radii old end merged)
+  (if (> (cells-len merged) start) (do (cells-push merged start) (cells-push merged (sv-magic))))
+  (cells-drop radii 0)
+  (let [^I32 merged-size (cells-len merged)] (fp-copy merged 0 merged-size radii)) (return count)))
+
+(defn ^:pub ^I32 fp-shells [^Cells radii ^:mut ^Cells colours ^:mut ^Cells borders ^I32 bg-stride ^I32 border-stride ^I32 side-stride]
+ (let [^:mut ^I32 at (sv-start radii) ^I32 end (- (cells-len radii) 2)]
+  (while (< (+ at 6) end)
+   (do (if (== (cells-at radii (+ at 1)) 5)
+     (let [^I32 kind (cells-at radii (+ at 2)) ^I32 box (cells-at radii at) ^:mut ^I32 side 0]
+      (if (or (or (== kind 1) (== kind 2)) (or (== kind 4) (== kind 5)))
+       (do (cells-set colours (* box bg-stride) -1)
+        (while (< side 4)
+         (do (cells-set borders (+ (+ (* box border-stride) (* side side-stride)) 1) 0)
+             (set side (+ side 1))))))))
+    (set at (+ at 7))))) (return 0))
+
+(defn ^I32 fp-rect [^:mut ^Cells path ^I32 x ^I32 y ^I32 w ^I32 h]
+ (cells-drop path 0) (cells-push path 1) (cells-push path 4)
+ (cells-push path x) (cells-push path y) (cells-push path (+ x w)) (cells-push path y)
+ (cells-push path (+ x w)) (cells-push path (+ y h)) (cells-push path x) (cells-push path (+ y h)) (return 0))
+
+(defn ^I32 fp-circle [^:mut ^Cells path ^I32 x ^I32 y ^I32 radius]
+ (cells-drop path 0) (cells-push path 1) (cells-push path 48)
+ (let [^:mut ^I32 i 0]
+  (while (< i 48)
+   (let [^I32 angle (quot (* i (tg-turn)) 48)]
+    (cells-push path (+ x (lu-scale radius (tg-cos angle) (tg-one))))
+    (cells-push path (+ y (lu-scale radius (tg-sin angle) (tg-one))))
+    (set i (+ i 1))))) (return 0))
+
+(defn ^I32 fp-round [^:mut ^Cells path ^I32 x ^I32 y ^I32 w ^I32 h ^I32 radius]
+ (let [^:mut ^I32 r radius ^:mut ^I32 corner 0]
+  (if (< (quot w 2) r) (set r (quot w 2))) (if (< (quot h 2) r) (set r (quot h 2)))
+  (if (<= r 0) (return (fp-rect path x y w h)))
+  (cells-drop path 0) (cells-push path 1) (cells-push path 36)
+  (while (< corner 4)
+   (let [^:mut ^I32 cx (+ x r) ^:mut ^I32 cy (+ y r) ^:mut ^I32 turn 2 ^:mut ^I32 step 0]
+    (if (or (== corner 1) (== corner 2)) (set cx (- (+ x w) r)))
+    (if (>= corner 2) (set cy (- (+ y h) r)))
+    (if (== corner 1) (set turn 3)) (if (== corner 2) (set turn 0)) (if (== corner 3) (set turn 1))
+    (while (<= step 8)
+     (let [^I32 angle (+ (quot (* turn (tg-turn)) 4) (quot (* step (tg-turn)) 32))]
+      (cells-push path (+ cx (lu-scale r (tg-cos angle) (tg-one))))
+      (cells-push path (+ cy (lu-scale r (tg-sin angle) (tg-one)))) (set step (+ step 1))))
+    (set corner (+ corner 1))))) (return 0))
+(defn ^I32 fp-edge-color [^I32 color]
+ (let [^I32 rgb (bit-and color 16777215) ^I32 r (quot (+ (quot rgb 65536) 118) 2)
+       ^I32 g (quot (+ (rem (quot rgb 256) 256) 118) 2) ^I32 b (quot (+ (rem rgb 256) 118) 2)]
+  (return (- (+ (+ (* r 65536) (* g 256)) b) 16777216))))
+
+(defn ^:pub ^I32 fp-paint [^Cells radii ^I32 box ^I32 x ^I32 y ^I32 w ^I32 h ^:mut ^Cells path ^:mut ^Cells tape]
+ (let [^I32 start (sv-start radii) ^:mut ^I32 at (sv-last radii box)]
+  (while (>= at start)
+   (do (if (!= (cells-at radii at) box) (return 0))
+    (if (== (cells-at radii (+ at 1)) 5)
+     (let [^I32 kind (cells-at radii (+ at 2)) ^I32 checked (cells-at radii (+ at 3))
+           ^I32 fraction (cells-at radii (+ at 4)) ^I32 edge (cells-at radii (+ at 5)) ^I32 color (cells-at radii (+ at 6))
+           ^I32 cx (+ x (quot w 2)) ^I32 cy (+ y (quot h 2)) ^:mut ^I32 side w]
+      (if (< h side) (set side h))
+      (if (<= side 0) (return 0))
+      (if (== kind 1)
+       (let [^I32 left (- cx (quot side 2)) ^I32 top (- cy (quot side 2)) ^:mut ^I32 ink edge]
+        (if (== checked 1) (set ink color))
+        (fp-round path left top side side 128) (dl-put-fill tape 0 0 ink path)
+        (if (== checked 0)
+         (do (fp-round path (+ left 64) (+ top 64) (- side 128) (- side 128) 64) (dl-put-fill tape 0 0 -1 path))
+         (do (cells-drop path 0) (cells-push path 1) (cells-push path 6)
+          (cells-push path (+ left (lu-scale side 2 13))) (cells-push path (+ top (lu-scale side 6 13)))
+          (cells-push path (+ left (lu-scale side 5 13))) (cells-push path (+ top (lu-scale side 9 13)))
+          (cells-push path (+ left (lu-scale side 11 13))) (cells-push path (+ top (lu-scale side 3 13)))
+          (cells-push path (+ left (lu-scale side 10 13))) (cells-push path (+ top (lu-scale side 2 13)))
+          (cells-push path (+ left (lu-scale side 5 13))) (cells-push path (+ top (lu-scale side 7 13)))
+          (cells-push path (+ left (lu-scale side 3 13))) (cells-push path (+ top (lu-scale side 5 13)))
+          (dl-put-fill tape 0 0 -1 path)))))
+      (if (== kind 2)
+       (let [^:mut ^I32 ring edge]
+        (if (== checked 1) (set ring color))
+        (fp-circle path cx cy (quot side 2)) (dl-put-fill tape 0 0 ring path)
+        (fp-circle path cx cy (- (quot side 2) 64)) (dl-put-fill tape 0 0 -1 path)
+        (if (== checked 1) (do (fp-circle path cx cy (lu-scale side 3 10)) (dl-put-fill tape 0 0 color path)))))
+      (if (== kind 3)
+       (let [^I32 left (- (+ x w) 704) ^I32 right (- (+ x w) 192) ^I32 middle (- (+ x w) 448)]
+        (cells-drop path 0) (cells-push path 1) (cells-push path 6)
+        (cells-push path left) (cells-push path (- cy 128))
+        (cells-push path middle) (cells-push path (+ cy 128))
+        (cells-push path right) (cells-push path (- cy 128))
+        (cells-push path (- right 64)) (cells-push path (- cy 192))
+        (cells-push path middle) (cells-push path (- cy 64))
+        (cells-push path (+ left 64)) (cells-push path (- cy 192))
+        (dl-put-fill tape 0 0 edge path)))
+      (if (and (>= kind 4) (<= kind 5))
+       (let [^:mut ^I32 barh (quot h 2) ^:mut ^I32 fillw 0 ^:mut ^I32 track-edge -5066062]
+        (if (> barh 512) (set barh 512))
+        (if (== kind 5) (set track-edge -3487030))
+        (let [^I32 top (- cy (quot barh 2)) ^I32 radius (quot barh 2)]
+         (fp-round path x top w barh radius) (dl-put-fill tape 0 0 track-edge path)
+         (if (and (> w 128) (> barh 128))
+          (do (fp-round path (+ x 64) (+ top 64) (- w 128) (- barh 128) (- radius 64)) (dl-put-fill tape 0 0 -1052689 path)))
+         (if (>= fraction 0)
+          (do (set fillw (lu-scale w fraction 65536))
+           (if (> fillw 0)
+            (do (if (and (== kind 5) (and (> w 128) (> barh 128)))
+                 (fp-round path (+ x 64) (+ top 64) (- w 128) (- barh 128) (- radius 64))
+                 (fp-round path x top w barh radius))
+             (dl-put-clip tape 0 path)
+             (fp-rect path x top fillw barh) (dl-put-fill tape 0 0 color path)
+             (if (== kind 4)
+              (let [^I32 value-edge (fp-edge-color color)]
+               (fp-rect path x top fillw 64) (dl-put-fill tape 0 0 value-edge path)
+               (fp-rect path x (- (+ top barh) 64) fillw 64) (dl-put-fill tape 0 0 value-edge path)))
+             (dl-put-unclip tape))))))))
+      (if (== kind 7)
+       (let [^I32 left (- (+ x w) 1344) ^I32 top (- cy 448)]
+        (fp-rect path left (+ top 128) 768 704)
+        (cells-set path 0 2) (cells-push path 4)
+        (cells-push path (+ left 64)) (cells-push path (+ top 192))
+        (cells-push path (+ left 704)) (cells-push path (+ top 192))
+        (cells-push path (+ left 704)) (cells-push path (+ top 768))
+        (cells-push path (+ left 64)) (cells-push path (+ top 768))
+        (dl-put-fill tape 1 0 color path)
+        (fp-rect path left (+ top 256) 768 64) (dl-put-fill tape 0 0 color path)
+        (fp-rect path (+ left 128) top 64 192) (dl-put-fill tape 0 0 color path)
+        (fp-rect path (+ left 576) top 64 192) (dl-put-fill tape 0 0 color path)))
+      (return 1)))
+    (set at (- at 7))))) (return 0))
+
+(defn ^:pub ^I32 fp-fieldset [^Cells radii ^I32 box ^I32 page ^Cells placed ^Cells frags ^I32 x ^I32 y ^I32 w ^I32 h ^I32 border ^:mut ^Cells geometry ^:mut ^Cells path ^:mut ^Cells tape]
+ (let [^I32 start (sv-start radii) ^:mut ^I32 record (sv-last radii box) ^:mut ^I32 legend -1]
+  (while (>= record start)
+   (do (if (!= (cells-at radii record) box) (return 0))
+    (if (and (== (cells-at radii (+ record 1)) 5) (== (cells-at radii (+ record 2)) 6))
+     (do (set legend (cells-at radii (+ record 3))) (set record start)))
+    (set record (- record 7))))
+  (if (< legend 0) (return 0))
+  (let [^:mut ^I32 p 0]
+   (while (< p (rd-fp-count placed))
+    (do (if (and (== (rd-fp-at placed p (rd-fp-page)) page) (== (rd-fp-at placed p (rd-fp-box)) legend))
+      (let [^I32 f (rd-fp-at placed p (rd-fp-frag)) ^I32 lx (rd-fp-at placed p (rd-fp-inline)) ^I32 ly (rd-fp-at placed p (rd-fp-block))
+            ^I32 lw (fr-at frags f (ff-inline-size)) ^I32 lh (fr-at frags f (ff-block-size))
+            ^:mut ^I32 top (+ ly (quot (- lh border) 2))]
+       (if (< top y) (set top y))
+       (if (>= top (+ y h)) (return 0))
+       (cells-drop geometry 0) (cells-push geometry top) (cells-push geometry (- (+ y h) top))
+       (fp-rect path x top w (- (+ y h) top))
+       ;; Even-odd removes the actual caption box, retaining any backdrop.
+       (cells-set path 0 2) (cells-push path 4)
+       (cells-push path lx) (cells-push path ly) (cells-push path (+ lx lw)) (cells-push path ly)
+       (cells-push path (+ lx lw)) (cells-push path (+ ly lh)) (cells-push path lx) (cells-push path (+ ly lh))
+       (dl-put-clip tape 1 path) (return 1)))
+     (set p (+ p 1)))))) (return 0))

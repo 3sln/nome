@@ -1,0 +1,62 @@
+{
+  "mutants": [
+    {
+      "name": "drop-value",
+      "source": "kin/formvalue.kin",
+      "before_sha256": "5461953c47b6e10969c05279702fcc6c8ce4b575c4f7834a08501e424574f48b",
+      "exit": 1,
+      "assertion_red": true,
+      "log_sha256": "e613beb80aff494171ce6b48f4fc35537ce6d3aad66d2798ab8a9738cb630da2"
+    },
+    {
+      "name": "first-selected",
+      "source": "kin/formvalue.kin",
+      "before_sha256": "5461953c47b6e10969c05279702fcc6c8ce4b575c4f7834a08501e424574f48b",
+      "exit": 1,
+      "assertion_red": true,
+      "log_sha256": "fd258e12f824b8d791ba11dfc24f97d1ef64ce573a7866a865ac94c81b213aca"
+    },
+    {
+      "name": "unchecked-mark",
+      "source": "kin/formpaint.kin",
+      "before_sha256": "75c4dd9d9a4f376c7e4253a3e3c4621802f700b4c64b4632e01d4cb626e69c59",
+      "exit": 1,
+      "assertion_red": true,
+      "log_sha256": "849c08f0f22e2b27e61d1dde77b92eeded9fce28261f4a815c02c1c62c003bfc"
+    },
+    {
+      "name": "full-bar",
+      "source": "kin/formpaint.kin",
+      "before_sha256": "75c4dd9d9a4f376c7e4253a3e3c4621802f700b4c64b4632e01d4cb626e69c59",
+      "exit": 1,
+      "assertion_red": true,
+      "log_sha256": "53a47b61fa333ad41dda064e61c6ef5b866cbc528d1f0ff7ac96197deb9156e2"
+    },
+    {
+      "name": "legend-in-flow",
+      "source": "kin/formlayout.kin",
+      "before_sha256": "363d2500005504df0cf6b398e02ec31e9dccb11929e356bc77c97ed774f3ae61",
+      "exit": 1,
+      "assertion_red": true,
+      "log_sha256": "4065fabb90f41d96425267635a06a0d884ad08395ed5f4c6b1e5b13b741d1c4f"
+    },
+    {
+      "name": "date-spacing",
+      "source": "kin/formlayout.kin",
+      "before_sha256": "363d2500005504df0cf6b398e02ec31e9dccb11929e356bc77c97ed774f3ae61",
+      "exit": 1,
+      "assertion_red": true,
+      "log_sha256": "989758fc14d2eb335471247398236f25ea24ebd8558f446ab22c54a1b7ce805f"
+    },
+    {
+      "name": "half-fraction",
+      "source": "kin/formpaint.kin",
+      "before_sha256": "75c4dd9d9a4f376c7e4253a3e3c4621802f700b4c64b4632e01d4cb626e69c59",
+      "exit": 1,
+      "assertion_red": true,
+      "log_sha256": "e4245a384022aff32e305300f7bf5bd742884928fa29894a460def8bd92ab0b6"
+    }
+  ],
+  "exact_source_restoration": true,
+  "positive_unit_engine": true
+}

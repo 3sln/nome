@@ -2348,4 +2348,10 @@ public final class Props {
     public static int propFilter() {
         return 175;
     }
+    public static int propAppearance() {
+        return 18;
+    }
+    public static int propAccentColor() {
+        return 0;
+    }
 }

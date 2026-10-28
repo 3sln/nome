@@ -1,0 +1,18 @@
+{
+  "go": {
+    "files": 488,
+    "sha256": "88f28b11ec5ecb46ffd222151c3849540a5418ad9cac48088124b922ac337215"
+  },
+  "rust": {
+    "files": 486,
+    "sha256": "d5578406b816a742414d88f3c21f837c93abd6ad59f95de8448f79c9c5b768bd"
+  },
+  "java": {
+    "files": 376,
+    "sha256": "7819cd3e0ecd69fadb4d9b667af6c3c1edba9966f0f42a54bde56a3ea72c53b5"
+  },
+  "csharp": {
+    "files": 376,
+    "sha256": "8458c2489dc6468a17846fc60dfe400c78083941f2e18db33a19258a5f19dbe0"
+  }
+}

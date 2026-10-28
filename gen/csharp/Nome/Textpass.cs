@@ -1419,6 +1419,7 @@ public static class Textpass {
         Para.PaFloatObjects(cps, buf, owner, facts, model);
         Para.PaAbsObjects(cps, buf, owner, facts, model);
         Para.PaSpacing(cps, buf, letters, words);
+        Formlayout.FlDateSpacing(nodes, attrs, text, el, cps, buf);
         nome.Port.Cells @out = nome.Port.NewCells();
         nome.Port.Cells lx = nome.Port.NewCells();
         nome.Port.Cells painted = nome.Port.NewCells();
@@ -1602,6 +1603,23 @@ public static class Textpass {
                 nome.Port.CellsPush(bstart, bs);
             }
             i += 1;
+        }
+        if (Formlayout.FlTextControl(boxes, nodes, b) == 1) {
+            int controlTotal = 0;
+            int controlLine = 0;
+            while (controlLine < count) {
+                controlTotal += Para.PaCountedHeight(@out, owner, lmetrics, b, controlLine, lbs, facts);
+                controlLine += 1;
+            }
+            int controlShift = Formlayout.FlCenter(model, b, controlTotal);
+            int controlInset = Formlayout.FlTextInset(boxes, nodes, attrs, text, t, rows, b);
+            controlLine = 0;
+            while (controlLine < count) {
+                nome.Port.CellsSet(cum, controlLine, nome.Port.CellsAt(cum, controlLine) + controlShift);
+                nome.Port.CellsSet(bstart, controlLine, nome.Port.CellsAt(bstart, controlLine) + controlInset);
+                nome.Port.CellsSet(bavail, controlLine, nome.Port.CellsAt(bavail, controlLine) - controlInset);
+                controlLine += 1;
+            }
         }
         Para.PaTrimSpacing(cps, buf, letters, @out);
         TpParaAnchors(facts, model, cps, buf, @out, owner, indent);

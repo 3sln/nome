@@ -1,0 +1,21 @@
+{
+  "baseline": "c8cd1c33e94aebe25061b85491955d625f075459",
+  "implementation_sha256": "d3f6ead9181d9f01d97ccbcf153c165c1ea2e3c1a7ddeef36be98bd7ae5fa88b",
+  "drivers": "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/b01a600de5b04e8d86beed05cc26c924348f08c2",
+  "files": {
+    "kin/scripts/engine.go": "b9b3837e915844d9d135e9ce447aa89027a0b4f0e5419e7ea7bdf6f517324eb9",
+    "kin/scripts/formprint-fixtures.py": "625962e8e5cc09b7ee0140c7aac7075031944170bc6964d37b5e6d3ab55223e7",
+    "kin/scripts/formprint-chrome": "4bdf34770f24d632c4a2f9656767d58ea84093af5c1ed8cd0524006f5d1c5cc2",
+    "kin/scripts/formprint-proof": "7faa7615bc88bbafa67e8ffea314db9a40ef01d548cdf42c62348c0bd4fda29c",
+    "kin/scripts/formprint-mutations.py": "8c33bb56f8bea65f19bb087676b5bcce028ebbd98a81b3ee12d73ba92e3a5fa7",
+    "test/acceptance/forminput/cases.json": "1f15a8e842eec3f9f9c2fcb0cadd0d81c7a94b882008fff92205059439ff90eb",
+    "test/acceptance/invoice-static-controls.html": "f26cebfedc8bc9d616f082a470091cd95527aaea991a2317757692467ca99765",
+    "test/acceptance/manifest.json": "e4750e44d3dc0a025c6d0a0579e00b7e31e5cdd7125598f49d9c05c10110cbc0",
+    "test/acceptance/chrome-reference.json": "5adbb46e20bf5d8da995eced76688e735017f284b8bc52c00b943d769de97f4c"
+  },
+  "engine": 3347,
+  "laws_per_language": 1399,
+  "focused_assertions": 73,
+  "chrome_cases": 43,
+  "mutants": 9
+}

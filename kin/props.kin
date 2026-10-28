@@ -1220,3 +1220,5 @@
 (defn ^:pub ^I32 prop-isolation [] (return 257))
 (defn ^:pub ^I32 prop-image-rendering [] (return 243))
 (defn ^:pub ^I32 prop-filter [] (return 175))
+(defn ^:pub ^I32 prop-appearance [] (return 18))
+(defn ^:pub ^I32 prop-accent-color [] (return 0))
