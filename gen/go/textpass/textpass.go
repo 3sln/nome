@@ -18,6 +18,7 @@ import (
 	"nome/dlbuild"
 	"nome/dom"
 	"nome/ellipsis"
+	"nome/filtervalue"
 	"nome/fontfeatures"
 	"nome/fragment"
 	"nome/inlineflow"
@@ -1202,7 +1203,7 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 					var pv int32 = usedlen.UlFontSize(sizes, pe, root)
 					if paintfill.PfColour(t, rows, toks, prog, ops, stack, ctx, col, pe, usedtext.UsColor()) == 1 {
 						tcolour = port.CellsAt(col, 0)
-					} else if shadowvalue.SvTextEnabled(rows) == 1 {
+					} else if (shadowvalue.SvTextEnabled(rows) == 1) || (filtervalue.FvEnabled(rows) == 1) {
 						tcolour = 0
 						tspace = dlbuild.BgNone()
 					}
@@ -1733,7 +1734,7 @@ func TpParaLines(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *
 	var hasColour int32 = paintfill.PfColour(t, rows, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), col, el, usedtext.UsColor())
 	if hasColour == 1 {
 		colour = port.CellsAt(col, 0)
-	} else if shadowvalue.SvTextEnabled(rows) == 1 {
+	} else if (shadowvalue.SvTextEnabled(rows) == 1) || (filtervalue.FvEnabled(rows) == 1) {
 		hasColour = 1
 	}
 	if hasColour == 1 {

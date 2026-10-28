@@ -125,13 +125,16 @@ func irPicture(id int32, mode int32, depth int32, bgbase int32, data *port.Cells
 	var kind int32 = port.CellsAt(rows, base+6)
 	var commands *port.Cells = port.NewCells()
 	var changed int32 = 0
+	if (kind == 2) && ((port.CellsAt(rows, base+5) % 2) == 1) {
+		return id
+	}
 	if (kind == 4) || (kind == 5) {
 		irCopy(data, port.CellsAt(rows, base), port.CellsAt(rows, base+1), commands)
 		changed = IrResolve(commands, mode, depth+1, bgbase, data, rows)
 		if changed < 0 {
 			return -1
 		}
-	} else if (port.CellsAt(rows, base+5) / 2) != mode {
+	} else if ((port.CellsAt(rows, base+5) / 2) % 4) != mode {
 		changed = 1
 	}
 	if changed == 0 {
@@ -145,7 +148,7 @@ func irPicture(id int32, mode int32, depth int32, bgbase int32, data *port.Cells
 		port.CellsSet(row, 1, port.CellsLen(commands))
 		irCopy(commands, 0, port.CellsLen(commands), data)
 	} else {
-		port.CellsSet(row, 5, (port.CellsAt(row, 5)%2)+(mode*2))
+		port.CellsSet(row, 5, (port.CellsAt(row, 5)-(port.CellsAt(row, 5)%8))+(port.CellsAt(row, 5)%2)+(mode*2))
 	}
 	for other < (port.CellsLen(rows) / 13) {
 		var same int32 = 1

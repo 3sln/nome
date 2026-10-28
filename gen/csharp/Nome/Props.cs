@@ -1715,4 +1715,7 @@ public static class Props {
     public static int PropImageRendering() {
         return 243;
     }
+    public static int PropFilter() {
+        return 175;
+    }
 }

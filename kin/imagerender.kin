@@ -42,17 +42,18 @@
  (let [^I32 base (* id 13)]
   (if (or (< id 0) (>= (+ base 12) (cells-len rows))) (return id))
   (let [^I32 kind (cells-at rows (+ base 6)) ^Cells commands (new-cells) ^:mut ^I32 changed 0]
+   (if (and (== kind 2) (== (rem (cells-at rows (+ base 5)) 2) 1)) (return id))
    (if (or (== kind 4) (== kind 5))
     (do (ir-copy data (cells-at rows base) (cells-at rows (+ base 1)) commands)
         (set changed (ir-resolve commands mode (+ depth 1) bgbase data rows))
         (if (< changed 0) (return -1)))
-    (if (!= (quot (cells-at rows (+ base 5)) 2) mode) (set changed 1)))
+    (if (!= (rem (quot (cells-at rows (+ base 5)) 2) 4) mode) (set changed 1)))
    (if (== changed 0) (return id))
    (let [^Cells row (new-cells) ^:mut ^I32 other 0]
     (ir-copy rows base 13 row)
     (if (or (== kind 4) (== kind 5))
      (do (cells-set row 0 (cells-len data)) (cells-set row 1 (cells-len commands)) (ir-copy commands 0 (cells-len commands) data))
-     (cells-set row 5 (+ (rem (cells-at row 5) 2) (* mode 2))))
+     (cells-set row 5 (+ (- (cells-at row 5) (rem (cells-at row 5) 8)) (rem (cells-at row 5) 2) (* mode 2))))
     ;; Equal image bytes with different sampling are independent XObjects.
     (while (< other (quot (cells-len rows) 13))
      (let [^:mut ^I32 same 1 ^:mut ^I32 f 0]

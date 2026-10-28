@@ -80,7 +80,7 @@ public static class Glyphpath {
         }
         return 0;
     }
-    internal static int GyCubic(nome.Port.Cells edges, int x0, int y0, int ax, int ay, int bx, int by, int x1, int y1) {
+    public static int GyCubic(nome.Port.Cells edges, int x0, int y0, int ax, int ay, int bx, int by, int x1, int y1) {
         // And a cubic, which CFF charstrings draw and `glyf` never does.
         int n = GyCut(((GyAbs(ax - x0) + GyAbs(ay - y0)) + (GyAbs(bx - ax) + GyAbs(by - ay))) + (GyAbs(x1 - bx) + GyAbs(y1 - by)));
         int px = x0;

@@ -5,8 +5,19 @@ package nome;
 
 
 public final class Transformlayout {
+    public static int tlFilter(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, int box) {
+        int el = Boxtree.bxAt(boxes, box, Boxtree.bfEl());
+        if (el < 0) {
+            return 0;
+        }
+        int parent = Dom.nodeAt(nodes, el, Dom.nfParent());
+        if ((parent >= 0) && (Dom.nodeAt(nodes, parent, Dom.nfKind()) == Dom.nkDocument())) {
+            return 0;
+        }
+        return Filtervalue.fvActive(t, rows, el);
+    }
     public static int tlPosition(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells fixed, nome.Port.Cells abs, nome.Port.Cells posn, nome.Port.Cells rel) {
-        if (Htmltransform.htAny(t, rows) == 0) {
+        if ((Htmltransform.htAny(t, rows) == 0) && (Filtervalue.fvEnabled(rows) == 0)) {
             return 0;
         }
         nome.Port.Cells parents = nome.Port.newCells();
@@ -15,7 +26,7 @@ public final class Transformlayout {
         int kept = 0;
         Positioned.poParents(boxes, kids, parents);
         while (b < Boxtree.bxCount(boxes)) {
-            if (Htmltransform.htActive(boxes, nodes, t, rows, b) == 1) {
+            if ((Htmltransform.htActive(boxes, nodes, t, rows, b) == 1) || (tlFilter(boxes, nodes, t, rows, b) == 1)) {
                 nome.Port.cellsSet(posn, b, 1);
             }
             b += 1;
@@ -25,7 +36,7 @@ public final class Transformlayout {
             int cb = nome.Port.cellsAt(parents, box);
             int found = -1;
             while ((cb >= 0) && (found < 0)) {
-                if (Htmltransform.htActive(boxes, nodes, t, rows, cb) == 1) {
+                if ((Htmltransform.htActive(boxes, nodes, t, rows, cb) == 1) || (tlFilter(boxes, nodes, t, rows, cb) == 1)) {
                     found = cb;
                 } else {
                     cb = nome.Port.cellsAt(parents, cb);

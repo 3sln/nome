@@ -1,0 +1,88 @@
+;; D1186. Piecewise affine RGB runs retain Q16 channels through every clamp;
+;; only final native shading stops/mesh vertices are quantized to RGB8.
+(ns nome.filtergradient
+ (:require [nome.lang :refer [I32 I64 Cells new-cells i64]]
+           [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop]]
+           [nome.filtermath :refer [fm-matrix fm-component fm-fraction fm-byte fm-channel fm-pack fm-run]]
+           [nome.vectorpath :refer [vp-div]]
+           [kin.lang :refer [defn return let set while if do + - * quot < > <= >= == != and or]]))
+(defn ^I32 fg-copy [^Cells source ^I32 from ^I32 end ^:mut ^Cells out]
+ (let [^:mut ^I32 p from] (while (< p end) (do (cells-push out (cells-at source p)) (set p (+ p 1))))) (return 0))
+(defn ^I32 fg-mix [^I32 a ^I32 b ^I32 t]
+ (return (+ a (vp-div (* (i64 (- b a)) (i64 t)) (i64 65536)))))
+(defn ^I32 fg-clamp [^I32 value]
+ (if (< value 0) (return 0)) (if (> value 65536) (return 65536)) (return value))
+(defn ^I32 fg-ratio [^I32 target ^I32 lo ^I32 hi]
+ (let [^:mut ^I64 denominator (i64 (- hi lo)) ^:mut ^I64 sign (i64 1)]
+  (if (< denominator (i64 0)) (do (set denominator (- (i64 0) denominator)) (set sign (i64 -1))))
+  (return (vp-div (* (* (- (i64 target) (i64 lo)) sign) (i64 65536)) denominator))))
+(defn ^I32 fg-cut [^:mut ^Cells cuts ^I32 value]
+ (if (or (<= value 0) (>= value 65536)) (return 0))
+ (let [^:mut ^I32 i 0]
+  (while (< i (cells-len cuts)) (do (if (== (cells-at cuts i) value) (return 0)) (set i (+ i 1)))))
+ (cells-push cuts value)
+ (let [^:mut ^I32 at (- (cells-len cuts) 1)]
+  (while (and (> at 0) (> (cells-at cuts (- at 1)) value))
+   (do (cells-set cuts at (cells-at cuts (- at 1))) (set at (- at 1))))
+  (cells-set cuts at value)) (return 1))
+(defn ^I32 fg-step [^Cells source ^Cells matrix ^:mut ^Cells out]
+ (let [^:mut ^I32 pair 0]
+  (while (< (+ pair 5) (cells-len source))
+   (let [^I32 right (+ pair 5) ^Cells cuts (new-cells) ^:mut ^I32 row 0 ^:mut ^I32 cut 0]
+    (cells-push cuts 0) (cells-push cuts 65536)
+    (while (< row 3)
+     (let [^I32 lo (fm-channel matrix row (cells-at source (+ pair 1)) (cells-at source (+ pair 2)) (cells-at source (+ pair 3)))
+           ^I32 hi (fm-channel matrix row (cells-at source (+ right 1)) (cells-at source (+ right 2)) (cells-at source (+ right 3)))]
+      (if (!= lo hi) (do (fg-cut cuts (fg-ratio 0 lo hi)) (fg-cut cuts (fg-ratio 65536 lo hi))))
+      (set row (+ row 1))))
+    (if (> pair 0) (set cut 1))
+    (while (< cut (cells-len cuts))
+     (let [^I32 t (cells-at cuts cut)
+           ^I32 r (fg-mix (cells-at source (+ pair 1)) (cells-at source (+ right 1)) t)
+           ^I32 g (fg-mix (cells-at source (+ pair 2)) (cells-at source (+ right 2)) t)
+           ^I32 b (fg-mix (cells-at source (+ pair 3)) (cells-at source (+ right 3)) t)]
+      (if (> (cells-len out) 5115) (return -1))
+      (cells-push out (fg-mix (cells-at source pair) (cells-at source right) t))
+      (cells-push out (fg-clamp (fm-channel matrix 0 r g b)))
+      (cells-push out (fg-clamp (fm-channel matrix 1 r g b)))
+      (cells-push out (fg-clamp (fm-channel matrix 2 r g b)))
+      (cells-push out (fg-mix (cells-at source (+ pair 4)) (cells-at source (+ right 4)) t))
+      (set cut (+ cut 1)))) (set pair right)))) (return 1))
+(defn ^:pub ^I32 fg-run [^Cells source ^I32 at ^Cells program ^:mut ^Cells out]
+ (let [^I32 record (+ at 4 (cells-at source (+ at 3))) ^I32 n (cells-at source (+ record 14))
+       ^I32 first (+ record 15) ^I32 tail (+ first (* n 3)) ^I32 end (+ at 2 (cells-at source (+ at 1)))
+       ^Cells stops (new-cells) ^:mut ^I32 stop 0 ^:mut ^I32 instruction 0]
+  (if (or (< n 2) (or (> n 1024) (> tail end))) (return -1))
+  (if (== (cells-at source record) 4)
+   (let [^I32 meta (+ tail 2) ^I32 vertices (cells-at source (+ tail 6)) ^I32 mesh-begin (cells-len out) ^:mut ^I32 vertex 0]
+    (if (or (< vertices 0) (or (> vertices 65536) (> (+ meta 5 (* vertices 4)) end))) (return -1))
+    (fg-copy source at end out)
+    (while (< vertex vertices)
+     (let [^I32 color (+ meta 7 (* vertex 4))]
+      (cells-set out (+ mesh-begin (- color at)) (fm-run program (cells-at source color)))
+      (set vertex (+ vertex 1)))) (return 1)))
+  (while (< stop n)
+   (let [^I32 item (+ first (* stop 3)) ^I32 color (cells-at source (+ item 1))]
+    (cells-push stops (cells-at source item))
+    (cells-push stops (fm-fraction (fm-component color 0)))
+    (cells-push stops (fm-fraction (fm-component color 1)))
+    (cells-push stops (fm-fraction (fm-component color 2)))
+    (cells-push stops (cells-at source (+ item 2))) (set stop (+ stop 1))))
+  (while (< instruction (cells-len program))
+   (let [^Cells matrix (new-cells) ^Cells next (new-cells)]
+    (fm-matrix (cells-at program instruction) (cells-at program (+ instruction 1)) matrix)
+    (if (< (fg-step stops matrix next) 0) (return -1))
+    (cells-drop stops 0) (fg-copy next 0 (cells-len next) stops) (set instruction (+ instruction 5))))
+  (let [^I32 begin (cells-len out) ^I32 count (quot (cells-len stops) 5) ^:mut ^I32 item-at 0]
+   (fg-copy source at first out)
+   (cells-set out (+ begin 1) (+ (- (cells-at source (+ at 1)) (* n 3)) (* count 3)))
+   (cells-set out (+ begin (- record at) 14) count)
+   (while (< item-at (cells-len stops))
+    (do (cells-push out (cells-at stops item-at))
+        (cells-push out (fm-pack (fm-byte (cells-at stops (+ item-at 1))) (fm-byte (cells-at stops (+ item-at 2))) (fm-byte (cells-at stops (+ item-at 3))) 255))
+        (cells-push out (cells-at stops (+ item-at 4))) (set item-at (+ item-at 5))))
+   (fg-copy source tail end out))) (return 1))
+(defn ^:pub ^I32 fg-map [^Cells source ^I32 at ^I32 kind ^I32 amount ^:mut ^Cells out]
+ (let [^Cells program (new-cells)]
+  (cells-push program kind) (cells-push program amount) (cells-push program 0) (cells-push program 0) (cells-push program 0)
+  (return (fg-run source at program out))))

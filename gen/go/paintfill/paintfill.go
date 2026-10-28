@@ -15,6 +15,7 @@ import (
 	"nome/displaylist"
 	"nome/dlbuild"
 	"nome/dom"
+	"nome/filtervalue"
 	"nome/gradientname"
 	"nome/htmltransform"
 	"nome/imagemeta"
@@ -801,6 +802,7 @@ func PfPaintBoxes(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []by
 	port.CellsDrop(out, 0)
 	var n int32 = boxtree.BxCount(boxes)
 	var transforms int32 = htmltransform.HtAny(t, rows)
+	var filters int32 = filtervalue.FvEnabled(rows)
 	var auto int64 = int64(65536) * int64(65536)
 	var b int32 = 0
 	for b < n {
@@ -844,7 +846,7 @@ func PfPaintBoxes(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []by
 				zauto = paint.PaAsZAuto(zauto, bits)
 			}
 		}
-		if (usedtext.UtWord(t, rows, el, usedtext.UsPosition(), kwtable.KwtPositioned()) == 3) || (((transforms == 1) && (htmltransform.HtActive(boxes, nodes, t, rows, b) == 1)) || (((usedtext.UtBlendMode(t, rows, el) > 0) || (usedtext.UtIsolation(t, rows, el) == 1)) || ((usedtext.UtClipActive(t, rows, el) == 1) || (usedtext.UtMaskActive(t, rows, el) == 1)))) {
+		if ((filters == 1) && (filtervalue.FvActive(t, rows, el) == 1)) || ((usedtext.UtWord(t, rows, el, usedtext.UsPosition(), kwtable.KwtPositioned()) == 3) || (((transforms == 1) && (htmltransform.HtActive(boxes, nodes, t, rows, b) == 1)) || (((usedtext.UtBlendMode(t, rows, el) > 0) || (usedtext.UtIsolation(t, rows, el) == 1)) || ((usedtext.UtClipActive(t, rows, el) == 1) || (usedtext.UtMaskActive(t, rows, el) == 1))))) {
 			if usedtext.UtWord(t, rows, el, usedtext.UsPosition(), kwtable.KwtPositioned()) < 0 {
 				z = 0
 				zauto = 1

@@ -10,6 +10,7 @@ use crate::nome::cmap::*;
 use crate::nome::conform::*;
 use crate::nome::deflate::*;
 use crate::nome::displaylist::*;
+use crate::nome::filterpdf::*;
 use crate::nome::fontsubset::*;
 use crate::nome::link::*;
 use crate::nome::pdfblend::*;
@@ -613,6 +614,10 @@ pub(crate) fn pd_image_cell(index: &mut crate::port::Cells, id: i32, field: i32)
         return 0;
     }
     return crate::port::cells_at(index, at);
+}
+pub fn pd_image_sampling(index: &mut crate::port::Cells, id: i32) -> i32 {
+    // Sampling occupies bits1..2; filter programs and inversion are independent.
+    return (pd_image_cell(index, id, 5) / 2) % 4;
 }
 pub fn pd_drawable(index: &mut crate::port::Cells, id: i32) -> i32 {
     // Does this image have an XObject? Only when its bytes are in the
@@ -2546,7 +2551,7 @@ pub(crate) fn pd_vector_form(fonts: &mut crate::port::Cells, images: &mut crate:
     pw_close(out);
     return obj;
 }
-pub(crate) fn pd_xobject(fonts: &mut crate::port::Cells, images: &mut crate::port::Cells, id: i32, xobjects: &mut crate::port::Cells, body: &mut crate::port::Cells, palette: &mut crate::port::Cells, mask: &mut crate::port::Cells, mut none: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells) -> i32 {
+pub(crate) fn pd_xobject(fonts: &mut crate::port::Cells, images: &mut crate::port::Cells, image_data: &mut crate::port::Cells, id: i32, xobjects: &mut crate::port::Cells, body: &mut crate::port::Cells, palette: &mut crate::port::Cells, mask: &mut crate::port::Cells, mut none: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells) -> i32 {
     // One image's XObject by the writer its kind names. Answers the
     // object number, or -1 for one the writer refuses.
     // 
@@ -2563,6 +2568,15 @@ pub(crate) fn pd_xobject(fonts: &mut crate::port::Cells, images: &mut crate::por
     if pd_vector_kind(pd_image_cell(images, id, 6)) == 1 {
         return pd_vector_form(fonts, images, id, xobjects, body, out, xref);
     }
+    let mut colour_space: i32 = -1;
+    if pd_image_cell(images, id, 5) >= 8 {
+        let program: i32 = (pd_image_cell(images, id, 5) / 8) - 1;
+        let space: i32 = fp_space(image_data, program, pd_image_cell(images, id, 4), out, xref);
+        if space < 0 {
+            return -1;
+        }
+        colour_space = -2 - space;
+    }
     if pd_image_cell(images, id, 6) != pd_kind_jpeg() {
         let mut smask: i32 = -1;
         let mut predictor: i32 = pi_png_predictor();
@@ -2571,14 +2585,14 @@ pub(crate) fn pd_xobject(fonts: &mut crate::port::Cells, images: &mut crate::por
         }
         if crate::port::cells_len(mask) > 0 {
             crate::port::cells_drop(none, 0);
-            smask = pi_samples_mode(mask, pd_image_cell(images, id, 2), pd_image_cell(images, id, 3), 1, pd_image_cell(images, id, 12), pi_none(), -1, -1, none, pd_image_cell(images, id, 5) / 2, out, xref);
+            smask = pi_samples_mode(mask, pd_image_cell(images, id, 2), pd_image_cell(images, id, 3), 1, pd_image_cell(images, id, 12), pi_none(), -1, -1, none, pd_image_sampling(images, id), out, xref);
             if smask < 0 {
                 return -1;
             }
         }
-        return pi_samples_mode(body, pd_image_cell(images, id, 2), pd_image_cell(images, id, 3), pd_image_cell(images, id, 4), pd_image_cell(images, id, 7), predictor, smask, -1, palette, pd_image_cell(images, id, 5) / 2, out, xref);
+        return pi_samples_mode(body, pd_image_cell(images, id, 2), pd_image_cell(images, id, 3), pd_image_cell(images, id, 4), pd_image_cell(images, id, 7), predictor, smask, colour_space, palette, pd_image_sampling(images, id), out, xref);
     }
-    return pi_jpeg_mode(body, pd_image_cell(images, id, 2), pd_image_cell(images, id, 3), pd_image_cell(images, id, 4), pd_image_cell(images, id, 5) % 2, -1, pd_image_cell(images, id, 5) / 2, out, xref);
+    return pi_jpeg_mode(body, pd_image_cell(images, id, 2), pd_image_cell(images, id, 3), pd_image_cell(images, id, 4), pd_image_cell(images, id, 5) % 2, colour_space, pd_image_sampling(images, id), out, xref);
 }
 pub(crate) fn pd_embed(face: &[u8], prog: &mut crate::port::Cells, flate: i32, flags: &mut crate::port::Cells, fname: &mut crate::port::Cells, uni: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, mut base: &mut crate::port::Cells, mut tmp: &mut crate::port::Cells, mut zout: &mut crate::port::Cells, mut ztmp: &mut crate::port::Cells, mut zst: &mut crate::port::Cells, mut zhead: &mut crate::port::Cells, mut zprev: &mut crate::port::Cells, mut zbest: &mut crate::port::Cells, mut ztoks: &mut crate::port::Cells, mut cmap: &mut crate::port::Cells, mut cmapz: &mut crate::port::Cells) -> i32 {
     // The five font objects around one program, COMPRESSED WHEN
@@ -3375,7 +3389,7 @@ pub(crate) fn pd_profile_body(streams: &mut crate::port::Cells, index: &mut crat
                     pd_copy(pbuf, imgbytes, pd_image_cell(images, id, 8), pd_image_cell(images, id, 9));
                     pd_copy(zout, imgbytes, pd_image_cell(images, id, 10), pd_image_cell(images, id, 11));
                 }
-                let obj: i32 = pd_xobject(fonts, images, id, xobjects, buf, pbuf, zout, ztmp, out, xref);
+                let obj: i32 = pd_xobject(fonts, images, imgbytes, id, xobjects, buf, pbuf, zout, ztmp, out, xref);
                 // A PICTURE `pi-jpeg` REFUSES IS NOT NAMED, which
                 // is a component count with no colour space -- and
                 // `pd-ops` asked `pd-drawable`, which cannot see
@@ -3456,7 +3470,7 @@ pub fn pd_document_body(streams: &mut crate::port::Cells, index: &mut crate::por
             if (pd_image_cell(images, im, 6) == pd_kind_jpeg()) && (pd_image_cell(images, im, 4) == 4) {
                 cmyk = 1;
             }
-            if (pd_vector_kind(pd_image_cell(images, im, 6)) == 0) && ((pd_image_cell(images, im, 5) / 2) == 2) {
+            if (pd_vector_kind(pd_image_cell(images, im, 6)) == 0) && (pd_image_sampling(images, im) == 2) {
                 panic!("{}", "PDF/A forbids image interpolation");
             }
             im += 1;

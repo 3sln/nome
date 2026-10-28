@@ -127,7 +127,7 @@
           (set k (+ k 1)))))
   (return 0))
 
-(defn ^I32 gy-cubic [^:mut ^Cells edges ^I32 x0 ^I32 y0 ^I32 ax ^I32 ay
+(defn ^:pub ^I32 gy-cubic [^:mut ^Cells edges ^I32 x0 ^I32 y0 ^I32 ax ^I32 ay
                      ^I32 bx ^I32 by ^I32 x1 ^I32 y1]
   (comment "And a cubic, which CFF charstrings draw and `glyf` never does.")
   (let [^I32 n (gy-cut (+ (+ (+ (gy-abs (- ax x0)) (gy-abs (- ay y0)))

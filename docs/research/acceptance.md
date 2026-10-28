@@ -801,3 +801,11 @@ raster bounds and native PDF identity in all four hosts are required.
 `stickyprint-chrome` additionally measures thirty-two actual printed geometric
 scenes and four pagination probes; the oversized fixed-height fragmentation
 difference is retained and parked in `css-sticky-print.md`.
+
+D1186 adds `filter-color-register` as the seventy-first document. Its original
+Chrome156 print reference checks HTML grayscale, native SVG sepia, SourceAlpha
+shadow placement and selectable text. Ninety-eight independently calculated supplementary
+sRGB scenes include ordered gradient clamps, nonlinear translucent composites,
+PNG/JPEG source preservation, transparent alpha holes, HTML/SVG text, opacity
+ordering, filter containing blocks and Gaussian shadow profiles. See
+`css-filters.md` and the source-bound receipts in `data/d1186/`.

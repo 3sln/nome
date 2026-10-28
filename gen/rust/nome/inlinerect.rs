@@ -5,6 +5,7 @@ use crate::nome::blocklayout::*;
 use crate::nome::boxtree::*;
 use crate::nome::display::*;
 use crate::nome::dom::*;
+use crate::nome::filtervalue::*;
 use crate::nome::fragment::*;
 use crate::nome::geom::*;
 use crate::nome::linebox::*;
@@ -247,6 +248,9 @@ pub(crate) fn ir_box_needed(boxes: &mut crate::port::Cells, nodes: &mut crate::p
         if sv_outline_style(t, rows, el) > 0 {
             return 1;
         }
+    }
+    if (fv_enabled(rows) == 1) && (fv_active(t, rows, el) == 1) {
+        return 1;
     }
     if ul_alpha(lens, nodes, el) < 255 {
         return 1;

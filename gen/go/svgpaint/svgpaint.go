@@ -6,8 +6,10 @@ package svgpaint
 import (
 	"nome/background"
 	"nome/blendvalue"
+	"nome/cssvalues"
 	"nome/displaylist"
 	"nome/dom"
+	"nome/filtervalue"
 	"nome/imagerender"
 	"nome/port"
 	"nome/svgasset"
@@ -807,6 +809,7 @@ func sgBody(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cell
 			if sgChildren(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, el, port.CellsAt(bases, 0), port.CellsAt(bases, 1), computed, fitted, depth, nestedContent) == 0 {
 				return 0
 			}
+			sgFilter(styles, values, computed, port.CellsAt(bases, 0), port.CellsAt(bases, 1), nestedContent)
 			if sgEffects(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, el, computed, port.CellsAt(bases, 0), port.CellsAt(bases, 1), vectorpath.VpLocalTolerance(fitted, 16), depth, nestedContent, nestedEffects) == 0 {
 				return 0
 			}
@@ -890,6 +893,40 @@ func sgBody(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cell
 			}
 		}
 	}
+	return 1
+}
+
+func sgFilter(styles *port.Cells, values *port.Cells, computed *port.Cells, vw int32, vh int32, content *port.Cells) int32 {
+	if (port.CellsLen(computed) <= 57) || (port.CellsAt(computed, 57) <= 0) {
+		return 0
+	}
+	var at int32 = port.CellsAt(computed, 57) - 1
+	var raw *port.Bytes = port.NewBytes()
+	var program *port.Cells = port.NewCells()
+	var ctx *port.Cells = port.NewCells()
+	var filtered *port.Cells = port.NewCells()
+	var i int32 = 0
+	if (at < 0) || ((at + 1) >= port.CellsLen(styles)) {
+		return 0
+	}
+	for i < port.CellsAt(styles, at+1) {
+		port.BytesPush(raw, port.CellsAt(values, port.CellsAt(styles, at)+i))
+		i += 1
+	}
+	cssvalues.CtxFill(ctx, port.CellsAt(computed, 33)/16, 1024, 0, 0, 0, 0, vw/16, vh/16, 0)
+	if filtervalue.FvRead(port.BytesBlob(raw), 0, port.BytesLen(raw), port.CellsAt(computed, 0), ctx, program) == 0 {
+		return 0
+	}
+	if port.CellsLen(program) == 0 {
+		return 0
+	}
+	displaylist.DlPutGroup(filtered, 255)
+	filtervalue.FvPush(program, filtered)
+	svgasset.SaCopy(content, 0, port.CellsLen(content), filtered)
+	filtervalue.FvPop(filtered)
+	displaylist.DlPutUngroup(filtered)
+	port.CellsDrop(content, 0)
+	svgasset.SaCopy(filtered, 0, port.CellsLen(filtered), content)
 	return 1
 }
 
@@ -1040,6 +1077,9 @@ func sgWalk(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cell
 	if sgBody(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, el, vw, vh, computed, dash, total, tolerance, depth, content) == 0 {
 		return 0
 	}
+	if svgshape.SgName(nodes, text, el, svgdata.SnSvg()) == 0 {
+		sgFilter(styles, values, computed, vw, vh, content)
+	}
 	if svgshape.SgName(nodes, text, el, svgdata.SnSvg()) == 1 {
 		svgasset.SaCopy(content, 0, port.CellsLen(content), effect)
 	} else if sgEffects(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, el, computed, vw, vh, tolerance, depth, content, effect) == 0 {
@@ -1130,6 +1170,7 @@ func sgRoot(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cell
 		port.CellsDrop(tape, 0)
 		return 0
 	}
+	sgFilter(styles, values, computed, port.CellsAt(bases, 0), port.CellsAt(bases, 1), rootContent)
 	if sgEffects(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, root, computed, port.CellsAt(bases, 0), port.CellsAt(bases, 1), 16, depth, rootContent, rootEffects) == 0 {
 		return 0
 	}

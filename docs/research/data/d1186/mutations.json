@@ -1,0 +1,64 @@
+[
+  {
+    "name": "grayscale-disabled",
+    "path": "kin/filtermath.kin",
+    "source_sha256": "ec9a05e366ddceb7e534b45f0e3c86548a770a9cb04d23466c1c754d4d4e7458",
+    "compiled_assertion_red": true,
+    "exit": 1,
+    "log": "mutant-grayscale-disabled.txt.gz",
+    "resumed_evidence": true
+  },
+  {
+    "name": "descending-gradient-crossings-disabled",
+    "path": "kin/filtergradient.kin",
+    "source_sha256": "a34282f061e44148f77033fb94d5c7ab6e2abfb168d29b51300774e482e2dc3d",
+    "compiled_assertion_red": true,
+    "exit": 1,
+    "log": "mutant-descending-gradient-crossings-disabled.txt.gz",
+    "resumed_evidence": true
+  },
+  {
+    "name": "source-over-cleared",
+    "path": "kin/filterraster.kin",
+    "source_sha256": "85b593194b295cfbdf0668006af365ac2d7e74e1789d4fbf9e52e2c566ef5ce6",
+    "compiled_assertion_red": true,
+    "exit": 1,
+    "log": "mutant-source-over-cleared.txt.gz",
+    "resumed_evidence": true
+  },
+  {
+    "name": "intermediate-channel-rounding",
+    "path": "kin/filtermath.kin",
+    "source_sha256": "ec9a05e366ddceb7e534b45f0e3c86548a770a9cb04d23466c1c754d4d4e7458",
+    "compiled_assertion_red": true,
+    "exit": 1,
+    "log": "mutant-intermediate-channel-rounding.txt.gz",
+    "resumed_evidence": true
+  },
+  {
+    "name": "nested-blend-parent-lost",
+    "path": "kin/filterraster.kin",
+    "source_sha256": "85b593194b295cfbdf0668006af365ac2d7e74e1789d4fbf9e52e2c566ef5ce6",
+    "compiled_assertion_red": true,
+    "exit": 1,
+    "log": "mutant-nested-blend-parent-lost.txt.gz",
+    "resumed_evidence": true
+  },
+  {
+    "name": "sampling-program-bits-leak",
+    "path": "kin/pdfdl.kin",
+    "source_sha256": "6b2ebc601430955ea8cb7b658d7a9f3a5ea23a5942c96f38187cb5cb15448ab7",
+    "compiled_assertion_red": true,
+    "exit": 1,
+    "log": "mutant-sampling-program-bits-leak.txt.gz",
+    "resumed_evidence": true
+  },
+  {
+    "name": "inline-filter-placement-disabled",
+    "path": "kin/inlinerect.kin",
+    "source_sha256": "7ba19fac265d9513535705ab839096fc9b235a8e808216e0e6fcd80d15195e0f",
+    "compiled_assertion_red": true,
+    "exit": 1,
+    "log": "mutant-inline-filter-placement-disabled.txt.gz"
+  }
+]

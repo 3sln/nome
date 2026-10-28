@@ -113,13 +113,16 @@ pub(crate) fn ir_picture(id: i32, mode: i32, depth: i32, bgbase: i32, mut data: 
     let kind: i32 = crate::port::cells_at(rows, base + 6);
     let commands: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut changed: i32 = 0;
+    if (kind == 2) && ((crate::port::cells_at(rows, base + 5) % 2) == 1) {
+        return id;
+    }
     if (kind == 4) || (kind == 5) {
         ir_copy(data, crate::port::cells_at(rows, base), crate::port::cells_at(rows, base + 1), commands);
         changed = ir_resolve(commands, mode, depth + 1, bgbase, data, rows);
         if changed < 0 {
             return -1;
         }
-    } else if (crate::port::cells_at(rows, base + 5) / 2) != mode {
+    } else if ((crate::port::cells_at(rows, base + 5) / 2) % 4) != mode {
         changed = 1;
     }
     if changed == 0 {
@@ -133,7 +136,7 @@ pub(crate) fn ir_picture(id: i32, mode: i32, depth: i32, bgbase: i32, mut data: 
         crate::port::cells_set(row, 1, crate::port::cells_len(commands));
         ir_copy(commands, 0, crate::port::cells_len(commands), data);
     } else {
-        crate::port::cells_set(row, 5, (crate::port::cells_at(row, 5) % 2) + (mode * 2));
+        crate::port::cells_set(row, 5, (crate::port::cells_at(row, 5) - (crate::port::cells_at(row, 5) % 8)) + (crate::port::cells_at(row, 5) % 2) + (mode * 2));
     }
     while other < (crate::port::cells_len(rows) / 13) {
         let mut same: i32 = 1;

@@ -749,6 +749,7 @@ public final class Paintfill {
         nome.Port.cellsDrop(out, 0);
         int n = Boxtree.bxCount(boxes);
         int transforms = Htmltransform.htAny(t, rows);
+        int filters = Filtervalue.fvEnabled(rows);
         long auto = ((long) 65536) * ((long) 65536);
         int b = 0;
         while (b < n) {
@@ -792,7 +793,7 @@ public final class Paintfill {
                     zauto = Paint.paAsZAuto(zauto, bits);
                 }
             }
-            if ((Usedtext.utWord(t, rows, el, Usedtext.usPosition(), Kwtable.kwtPositioned()) == 3) || (((transforms == 1) && (Htmltransform.htActive(boxes, nodes, t, rows, b) == 1)) || (((Usedtext.utBlendMode(t, rows, el) > 0) || (Usedtext.utIsolation(t, rows, el) == 1)) || ((Usedtext.utClipActive(t, rows, el) == 1) || (Usedtext.utMaskActive(t, rows, el) == 1))))) {
+            if (((filters == 1) && (Filtervalue.fvActive(t, rows, el) == 1)) || ((Usedtext.utWord(t, rows, el, Usedtext.usPosition(), Kwtable.kwtPositioned()) == 3) || (((transforms == 1) && (Htmltransform.htActive(boxes, nodes, t, rows, b) == 1)) || (((Usedtext.utBlendMode(t, rows, el) > 0) || (Usedtext.utIsolation(t, rows, el) == 1)) || ((Usedtext.utClipActive(t, rows, el) == 1) || (Usedtext.utMaskActive(t, rows, el) == 1)))))) {
                 if (Usedtext.utWord(t, rows, el, Usedtext.usPosition(), Kwtable.kwtPositioned()) < 0) {
                     z = 0;
                     zauto = 1;

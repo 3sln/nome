@@ -1,0 +1,136 @@
+;; D1186. A non-inherited CSS filter list, in source order. Five-cell
+;; instructions: [kind amount dx dy color]. Amount is Q16, hue degrees*64,
+;; or D1174's blur radius (twice drop-shadow's sigma) in LU.
+(ns nome.filtervalue
+ (:require [nome.lang :refer [I32 I64 Blob Cells new-cells i64 i32]]
+           [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set]]
+           [nome.usedtext :refer [ut-from ut-to ut-writer ut-colour-word us-filter us-color]]
+           [nome.boxtree :refer [bx-count bx-at bf-el]]
+           [nome.dom :refer [node-at nf-kind nk-text]]
+           [nome.usedlen :refer [ul-font-size]]
+           [nome.lu :refer [lu-add]]
+           [nome.csstokens :refer [css-tokenize-range ct-function ct-lparen ct-rparen ct-whitespace ct-comment name-cp name-next]]
+           [nome.kwtable :refer [kw-fold]]
+           [nome.cssvalues :refer [ctx-fill abs-length ev-length ev-number ev-percent ev-angle math-value math-angle-64 ck-rgba]]
+           [nome.shadowvalue :refer [sv-active sv-text-read sv-start sv-magic sv-pack sv-last sv-has]]
+           [kin.lang :refer [defn defdata return let set while if do + - * quot rem < > <= >= == != and or]]))
+(defdata fv-names :emitter kin.lang/flat-array :data [103 114 97 121 115 99 97 108 101 115 101 112 105 97 115 97 116 117 114 97 116 101 104 117 101 45 114 111 116 97 116 101 105 110 118 101 114 116 98 114 105 103 104 116 110 101 115 115 99 111 110 116 114 97 115 116 111 112 97 99 105 116 121 100 114 111 112 45 115 104 97 100 111 119 98 108 117 114] :accessors {^I32 fv-name [^I32 ignored ^I32 at]})
+(defdata fv-names-index :emitter kin.lang/flat-array :data [0 9 9 5 14 8 22 10 32 6 38 10 48 8 56 7 63 11 74 4] :accessors {^I32 fv-name-index [^I32 ignored ^I32 at]})
+(defn ^I32 fv-copy [^Cells source ^I32 from ^I32 end ^:mut ^Cells out]
+ (let [^:mut ^I32 p from] (while (< p end) (do (cells-push out (cells-at source p)) (set p (+ p 1))))) (return 0))
+(defn ^:pub ^I32 fv-kind [^Blob t ^I32 from ^I32 to]
+ (let [^:mut ^I32 kind 0]
+  (while (< kind 10)
+   (let [^I32 start (fv-name-index 0 (* kind 2)) ^I32 size (fv-name-index 0 (+ (* kind 2) 1))
+         ^:mut ^I32 p from ^:mut ^I32 k 0 ^:mut ^I32 same 1]
+    (while (< p to)
+     (do (if (>= k size) (set same 0)
+           (if (!= (kw-fold (name-cp t p to)) (fv-name 0 (+ start k))) (set same 0)))
+         (set p (name-next t p to)) (set k (+ k 1))))
+    (if (and (== same 1) (== k size)) (return kind))
+    (set kind (+ kind 1))))) (return -1))
+(defn ^:pub ^I32 fv-active [^Blob t ^Cells rows ^I32 el]
+ (if (< el 0) (return 0))
+ (return (sv-active t rows el (us-filter))))
+(defn ^:pub ^I32 fv-enabled [^Cells rows]
+ (let [^I32 n (cells-len rows)]
+  (if (>= n 3) (if (== (cells-at rows (- n 1)) -1156001)
+   (let [^:mut ^I32 p (cells-at rows (- n 3))]
+    (while (< p (- n 3)) (do (if (== (cells-at rows (+ p 1)) (us-filter)) (return 1)) (set p (+ p 5)))))))) (return 0))
+(defn ^:pub ^I32 fv-read [^Blob t ^I32 from ^I32 to ^I32 current ^Cells context ^:mut ^Cells out]
+ (cells-drop out 0)
+ (let [^Cells toks (new-cells) ^Cells prog (new-cells) ^Cells ops (new-cells) ^Cells stack (new-cells)
+       ^:mut ^I32 p 0]
+  (css-tokenize-range toks t from to)
+  (while (< p (cells-len toks))
+   (if (or (== (cells-at toks p) (ct-whitespace)) (== (cells-at toks p) (ct-comment))) (set p (+ p 3))
+    (do (if (!= (cells-at toks p) (ct-function)) (do (cells-drop out 0) (return 0)))
+     (let [^I32 token-from (cells-at toks (+ p 1)) ^I32 token-end (+ token-from (cells-at toks (+ p 2)))
+           ^:mut ^I32 name-end token-from ^:mut ^I32 end (+ p 3) ^:mut ^I32 depth 1]
+      (while (and (< name-end token-end) (!= (name-cp t name-end token-end) 40)) (set name-end (name-next t name-end token-end)))
+      (while (and (< end (cells-len toks)) (> depth 0))
+       (do (if (or (== (cells-at toks end) (ct-function)) (== (cells-at toks end) (ct-lparen))) (set depth (+ depth 1)))
+           (if (== (cells-at toks end) (ct-rparen)) (set depth (- depth 1)))
+           (if (> depth 0) (set end (+ end 3)))))
+      (if (!= depth 0) (do (cells-drop out 0) (return 0)))
+      (let [^I32 kind (fv-kind t token-from name-end) ^:mut ^I32 a (+ p 3) ^:mut ^I32 z end
+            ^:mut ^I32 amount 65536 ^:mut ^I32 dx 0 ^:mut ^I32 dy 0 ^:mut ^I32 color 0]
+       ;; blur() and URL filter graphs remain separately parked. Never apply
+       ;; a supported prefix of a list whose complete semantics are unknown.
+       (if (or (< kind 0) (== kind 9)) (do (cells-drop out 0) (return 0)))
+       (while (and (< a z) (or (== (cells-at toks a) (ct-whitespace)) (== (cells-at toks a) (ct-comment)))) (set a (+ a 3)))
+       (while (and (> z a) (or (== (cells-at toks (- z 3)) (ct-whitespace)) (== (cells-at toks (- z 3)) (ct-comment)))) (set z (- z 3)))
+       (if (== kind 8)
+        (let [^Cells shadow (new-cells) ^I32 arg-from (cells-at toks (+ p 4)) ^I32 arg-end (cells-at toks (+ end 1))]
+         (if (== (sv-text-read t arg-from arg-end 0 current context shadow) 0) (do (cells-drop out 0) (return 0)))
+         (if (== (cells-len shadow) 0) (set amount 0)
+          (do (if (!= (cells-len shadow) 7) (do (cells-drop out 0) (return 0)))
+           (set dx (cells-at shadow 2)) (set dy (cells-at shadow 3))
+           (set amount (lu-add (cells-at shadow 4) (cells-at shadow 4))) (set color (cells-at shadow 6)))))
+        (if (< a z)
+         (let [^I32 sort (abs-length prog ops stack context t toks a z) ^:mut ^I32 value 0]
+          (if (< (cells-len stack) 3) (do (cells-drop out 0) (return 0))) (set value (math-value stack))
+          (if (== kind 3)
+           (do (if (and (!= sort (ev-angle)) (or (!= sort (ev-number)) (!= value 0))) (do (cells-drop out 0) (return 0)))
+               (set amount (math-angle-64 stack 1)))
+           (do (if (or (and (!= sort (ev-number)) (!= sort (ev-percent))) (< value 0)) (do (cells-drop out 0) (return 0)))
+            (let [^I64 divisor (i64 1000000)]
+             (set amount (i32 (quot (+ (* (i64 value) (i64 65536)) (quot divisor (i64 2))) divisor)))))))
+         (if (== kind 3) (set amount 0))))
+       (if (or (or (== kind 0) (== kind 1)) (or (== kind 4) (== kind 7))) (if (> amount 65536) (set amount 65536)))
+       (if (>= (cells-len out) 320) (do (cells-drop out 0) (return 0)))
+       (cells-push out kind) (cells-push out amount) (cells-push out dx) (cells-push out dy) (cells-push out color)
+       (set p (+ end 3)))))))) (return 1))
+(defn ^:pub ^I32 fv-build [^Cells boxes ^Cells nodes ^Blob t ^Cells rows ^Cells sizes ^I32 root ^I32 vw ^I32 vh ^:mut ^Cells radii]
+  (if (== (fv-enabled rows) 0) (return 0))
+  (let [^I32 start (sv-start radii) ^Cells merged (new-cells)
+        ^Cells program (new-cells) ^Cells ctx (new-cells) ^Cells rgba (new-cells)
+        ^:mut ^I32 old start ^:mut ^I32 old-end (cells-len radii) ^:mut ^I32 b 0]
+    (if (< start old-end) (set old-end (- old-end 2)))
+    (fv-copy radii 0 start merged)
+    (while (< b (bx-count boxes))
+      (do
+        (while (and (< old old-end) (<= (cells-at radii old) b))
+          (do (fv-copy radii old (+ old 7) merged)
+              (set old (+ old 7))))
+        (let [^I32 el (bx-at boxes b (bf-el))]
+          (if (and (>= el 0) (!= (node-at nodes el (nf-kind)) (nk-text)))
+            (let [^I32 from (ut-from t rows el (us-filter))
+                  ^I32 to (ut-to t rows el (us-filter)) ^:mut ^I32 current -16777216]
+              (if (and (< from to) (== (fv-active t rows el) 1))
+                (do
+                  (ctx-fill ctx (ul-font-size sizes (ut-writer rows el (us-filter)) root) root 0 0 0 0 vw vh 0)
+                  (if (== (ut-colour-word t rows (new-cells) (new-cells) (new-cells) (new-cells) ctx rgba el (us-color)) (ck-rgba))
+                    (set current (sv-pack rgba)))
+                  (if (== (fv-read t from to current ctx program) 1)
+                    (let [^:mut ^I32 q 0]
+                      (while (< q (cells-len program))
+                        (do (cells-push merged b) (cells-push merged 4)
+                            (fv-copy program q (+ q 5) merged)
+                            (set q (+ q 5)))))))))))
+        (set b (+ b 1))))
+    (fv-copy radii old old-end merged)
+    (if (> (cells-len merged) start)
+      (do (cells-push merged start) (cells-push merged (sv-magic))))
+    (cells-drop radii 0)
+    (fv-copy merged 0 (cells-len merged) radii))
+  (return 1))
+(defn ^:pub ^I32 fv-push [^Cells program ^:mut ^Cells tape]
+ (cells-push tape 47) (cells-push tape (+ 1 (cells-len program))) (cells-push tape (quot (cells-len program) 5))
+ (fv-copy program 0 (cells-len program) tape) (return 0))
+(defn ^:pub ^I32 fv-pop [^:mut ^Cells tape] (cells-push tape 48) (cells-push tape 0) (return 0))
+
+(defn ^:pub ^I32 fv-push-box [^Cells radii ^I32 box ^:mut ^Cells tape]
+ (if (== (sv-has radii box 4) 0) (return 0))
+ (let [^I32 start (sv-start radii) ^I32 last (sv-last radii box) ^:mut ^I32 first last ^Cells program (new-cells)]
+  (while (and (>= first start) (== (cells-at radii first) box)) (set first (- first 7)))
+  (set first (+ first 7))
+  (while (<= first last)
+   (do (if (== (cells-at radii (+ first 1)) 4) (fv-copy radii (+ first 2) (+ first 7) program))
+       (set first (+ first 7))))
+  (fv-push program tape)) (return 1))
+
+(defn ^:pub ^I32 fv-programs [^Cells radii]
+ (let [^I32 start (sv-start radii) ^:mut ^I32 p start]
+  (while (< (+ p 6) (- (cells-len radii) 2))
+   (do (if (== (cells-at radii (+ p 1)) 4) (return 1)) (set p (+ p 7))))) (return 0))

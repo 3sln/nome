@@ -2512,6 +2512,7 @@ public static class Dlbuild {
         int si = DbIxLo(ix, page);
         int overflowStart = Overflowpaint.OvStart(images);
         int shadowStart = Shadowvalue.SvStart(radii);
+        int filterPrograms = Filtervalue.FvPrograms(radii);
         int wrote = 0;
         int clipStart = Imagemeta.ImPrefix(images, Imagemeta.ImClipMagic());
         if (nome.Port.CellsLen(ix) > 0) {
@@ -2645,9 +2646,13 @@ public static class Dlbuild {
                         if ((BgGroupParam(colours, box) != 255) || ((Clipeffect.HcStart(images) < 0) && (Maskeffect.HmStart(images) < 0))) {
                             Displaylist.DlPutGroup(tape, BgGroupParam(colours, box));
                         }
+                        Filtervalue.FvPushBox(radii, box, tape);
                         wrote += 1;
                     }
                     if (phase == Paint.PaGroupEnd()) {
+                        if (Shadowvalue.SvHas(radii, box, 4) == 1) {
+                            Filtervalue.FvPop(tape);
+                        }
                         if ((BgGroupParam(colours, box) != 255) || ((Clipeffect.HcStart(images) < 0) && (Maskeffect.HmStart(images) < 0))) {
                             Displaylist.DlPutUngroup(tape);
                         }
@@ -2679,7 +2684,7 @@ public static class Dlbuild {
                         int pic = DbPicture(images, colours, borders, radii, box, x, y, w, h, path, quad, tape);
                         wrote += pic;
                         if (pic == 0) {
-                            if ((shadowStart < nome.Port.CellsLen(radii)) && (Shadowvalue.SvHas(radii, box, 2) == 1)) {
+                            if (((shadowStart < nome.Port.CellsLen(radii)) && (Shadowvalue.SvHas(radii, box, 2) == 1)) || ((filterPrograms == 1) && (TxSpace(texts, box) == BgNone()))) {
                                 if (tagged == 1) {
                                     Displaylist.DlPutOwner(tape, -1);
                                 }

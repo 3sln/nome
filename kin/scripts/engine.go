@@ -11885,6 +11885,54 @@ func main() {
       }
     }
 
+    // D1186: Filter Effects1 6.1/13.1. Expectations are independent
+    // sRGB formulae in filterinput/cases.json, cross-checked in Chrome print.
+    {
+      var cases []struct{Name,CSS,HTML string;RGB []int32}
+      raw,e:=os.ReadFile(filepath.Join(os.Args[1],"../acceptance/filterinput/cases.json"));if e!=nil{panic(e)};if e=json.Unmarshal(raw,&cases);e!=nil{panic(e)}
+      c:=nomeapi.NewConfig();c.BaseURL="https://filter.test/";c.Resolver("https",func(u string)resources.Outcome{return resources.Outcome{Kind:resources.Found,Bytes:realFont}});eng:=nomeapi.New(c)
+      nativeColors:=func(pdf []byte)[][]int32 {
+        var colors [][]int32;var current []int32
+        for _,line:=range strings.Split(string(inflated(pdf)),"\n"){
+          fields:=strings.Fields(line);if len(fields)==4&&fields[3]=="rg"{current=nil;for j:=0;j<3;j++{v,err:=strconv.ParseFloat(fields[j],64);if err!=nil{current=nil;break};current=append(current,int32(v*256+0.5))};if len(current)==3{colors=append(colors,append([]int32{},current...))}}
+          if len(fields)>0&&(fields[len(fields)-1]=="f"||fields[len(fields)-1]=="f*"||fields[len(fields)-1]=="B"||fields[len(fields)-1]=="B*"){if len(current)==3{colors=append(colors,append([]int32{},current...))}}
+        };return colors
+      }
+      frame:=`<style>@font-face{font-family:A;src:url(a.ttf)}body{margin:0;font:12px A}</style>`
+      for index,r:=range cases{
+        if index>=53&&r.Name!="per-function clamping"&&r.Name!="native inline glyph"&&r.Name!="native SVG glyph"&&r.Name!="long matrix chain"{continue}
+        pdf:=eng.Render(frame+r.HTML,nomeapi.Medium{Inline:240*64,FirstRoom:180*64,NextRoom:180*64});colors:=nativeColors(pdf);found:=false
+        for _,color:=range colors{good:=true;for j,v:=range r.RGB{d:=color[j]-v;if d<0{d=-d};if d>2{good=false}};if good{found=true}}
+        check("CSS filters: native color "+r.Name,fmt.Sprint(found),"true")
+      }
+      for _,r:=range []struct{css,token string}{{"opacity(.5)","/ca 0.5"},{"drop-shadow(20px 20px black)","/SMask"}}{
+        pdf:=inflated(eng.Render(frame+`<div style="width:80px;height:40px;background:rgb(200,80,40);filter:`+r.css+`">Native foreground</div>`,nomeapi.Medium{Inline:240*64,FirstRoom:180*64,NextRoom:180*64}));check("CSS filters: effect reaches PDF "+r.css,fmt.Sprint(bytes.Contains(pdf,[]byte(r.token))),"true")
+      }
+    }
+
+    // D1186 native resource admission uses the same independently authored
+    // and Chrome-printed cases; raster pixels are checked by filterprint-proof.
+    {
+      var cases []struct{Name string; Raster bool; AuthoredBitmap bool `json:"authored_bitmap"`}
+      raw,err:=os.ReadFile(filepath.Join(os.Args[1],"../acceptance/filterinput/cases.json"));if err!=nil{panic(err)};if err=json.Unmarshal(raw,&cases);err!=nil{panic(err)}
+      c:=nomeapi.NewConfig();c.BaseURL="https://filter.test/";c.Resolver("https",func(u string)resources.Outcome{
+        path:=strings.TrimPrefix(u,"https://filter.test/");if strings.HasSuffix(path,".ttf"){return resources.Outcome{Kind:resources.Found,Bytes:realFont}}
+        b,e:=os.ReadFile(filepath.Join(os.Args[1],"../acceptance",path));if e!=nil{return resources.Outcome{Kind:resources.Absent}};return resources.Outcome{Kind:resources.Found,Bytes:b}
+      });eng:=nomeapi.New(c)
+      for i,r:=range cases {
+        input,e:=os.ReadFile(filepath.Join(os.Args[1],fmt.Sprintf("../acceptance/filterinput/case-%02d.html",i)));if e!=nil{panic(e)}
+        pdf:=eng.Render(string(input),nomeapi.Medium{Inline:240*64,FirstRoom:180*64,NextRoom:180*64})
+        check("CSS filters: source admission "+r.Name,fmt.Sprint(bytes.Contains(pdf,[]byte("/Subtype /Image"))),fmt.Sprint(r.Raster||r.AuthoredBitmap))
+        if r.AuthoredBitmap && strings.Contains(r.Name,"native PNG") {check("CSS filters: source compression retained "+r.Name,fmt.Sprint(bytes.Contains(pdf,[]byte("/DeviceN"))),"true")}
+
+        if i>=80&&i<=84 {
+          d:=eng.Expand(string(input));d.Resolve(eng);pr:=eng.Project(d,nomeapi.Medium{Inline:240*64,FirstRoom:180*64,NextRoom:180*64});t:=port.NewCells();pr.DisplayList(eng,d,0,t);got:="missing"
+          for at:=int32(0);at<port.CellsLen(t);at=displaylist.DlNext(t,at){if displaylist.DlOp(t,at)==displaylist.DlFill()&&displaylist.DlFillColour(t,at)==-65536{q:=displaylist.DlFillPathAt(t,at);got=fmt.Sprintf("%d,%d",port.CellsAt(t,q+2),port.CellsAt(t,q+3))}}
+          want:="640,640";if i==80||i==82{want="2560,1920"};check("CSS filters: containing block "+r.Name,got,want)
+        }
+      }
+    }
+
     // D1185: Position3 3.4, unscrolled sticky constraints retain normal flow.
     {
       for _,r:=range []struct{name,position string;spacer,want int32}{{"first sticky","sticky",0,20},{"later sticky","sticky",60,60},{"first relative control","relative",0,20},{"later relative control","relative",60,80}}{

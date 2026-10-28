@@ -11,6 +11,7 @@ import (
 	"nome/clipeffect"
 	"nome/displaylist"
 	"nome/ellipsis"
+	"nome/filtervalue"
 	"nome/fragment"
 	"nome/geom"
 	"nome/imagemeta"
@@ -2651,6 +2652,7 @@ func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frag
 	var si int32 = DbIxLo(ix, page)
 	var overflowStart int32 = overflowpaint.OvStart(images)
 	var shadowStart int32 = shadowvalue.SvStart(radii)
+	var filterPrograms int32 = filtervalue.FvPrograms(radii)
 	var wrote int32 = 0
 	var clipStart int32 = imagemeta.ImPrefix(images, imagemeta.ImClipMagic())
 	if port.CellsLen(ix) > 0 {
@@ -2784,9 +2786,13 @@ func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frag
 					if (BgGroupParam(colours, box) != 255) || ((clipeffect.HcStart(images) < 0) && (maskeffect.HmStart(images) < 0)) {
 						displaylist.DlPutGroup(tape, BgGroupParam(colours, box))
 					}
+					filtervalue.FvPushBox(radii, box, tape)
 					wrote += 1
 				}
 				if phase == paint.PaGroupEnd() {
+					if shadowvalue.SvHas(radii, box, 4) == 1 {
+						filtervalue.FvPop(tape)
+					}
 					if (BgGroupParam(colours, box) != 255) || ((clipeffect.HcStart(images) < 0) && (maskeffect.HmStart(images) < 0)) {
 						displaylist.DlPutUngroup(tape)
 					}
@@ -2818,7 +2824,7 @@ func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frag
 					var pic int32 = dbPicture(images, colours, borders, radii, box, x, y, w, h, path, quad, tape)
 					wrote += pic
 					if pic == 0 {
-						if (shadowStart < port.CellsLen(radii)) && (shadowvalue.SvHas(radii, box, 2) == 1) {
+						if ((shadowStart < port.CellsLen(radii)) && (shadowvalue.SvHas(radii, box, 2) == 1)) || ((filterPrograms == 1) && (TxSpace(texts, box) == BgNone())) {
 							if tagged == 1 {
 								displaylist.DlPutOwner(tape, -1)
 							}

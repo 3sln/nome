@@ -27,7 +27,8 @@
 ;; and not with the operators. A law asserts that each of the three writes
 ;; NOTHING, so landing them fails a law rather than needing this paragraph read.
 (ns nome.pdfdl
-  (:require [nome.blendvalue :refer [bv-alpha bv-mode-of bv-isolated]]
+  (:require [nome.filterpdf :refer [fp-space]]
+            [nome.blendvalue :refer [bv-alpha bv-mode-of bv-isolated]]
             [nome.pdfblend :refer [pb-open pb-state pb-resource]]
             [nome.borderimage :refer [be-scale]]
             [nome.pdfpattern :refer [pp-paint pp-objects pp-resources]]
@@ -706,6 +707,10 @@
     (if (>= at (cells-len index))
       (return 0))
     (return (cells-at index at))))
+
+(defn ^:pub ^I32 pd-image-sampling [^Cells index ^I32 id]
+  (comment "Sampling occupies bits1..2; filter programs and inversion are independent.")
+  (return (rem (quot (pd-image-cell index id 5) 2) 4)))
 
 (defn ^:pub ^I32 pd-drawable [^Cells index ^I32 id]
   (comment "Does this image have an XObject? Only when its bytes are in the")
@@ -2099,7 +2104,7 @@
       (pd-n-length out) (pw-space out) (pw-int out (cells-len body)) (pw-space out) (pw-dict-close out) (pw-line out)
       (pw-stream out body) (pw-close out) (return obj)))))
 
-(defn ^I32 pd-xobject [^Cells fonts ^Cells images ^I32 id ^Cells xobjects ^Cells body ^Cells palette
+(defn ^I32 pd-xobject [^Cells fonts ^Cells images ^Cells image-data ^I32 id ^Cells xobjects ^Cells body ^Cells palette
                        ^Cells mask ^:mut ^Cells none ^:mut ^Cells out
                        ^:mut ^Cells xref]
   (comment "One image's XObject by the writer its kind names. Answers the")
@@ -2116,6 +2121,10 @@
   (comment "naming it with `/SMask`. `none` is an arena this empties to be")
   (comment "the mask's absent palette.")
   (if (== (pd-vector-kind (pd-image-cell images id 6)) 1) (return (pd-vector-form fonts images id xobjects body out xref)))
+  (let [^:mut ^I32 colour-space -1]
+   (if (>= (pd-image-cell images id 5) 8)
+    (let [^I32 program (- (quot (pd-image-cell images id 5) 8) 1) ^I32 space (fp-space image-data program (pd-image-cell images id 4) out xref)]
+     (if (< space 0) (return -1)) (set colour-space (- -2 space))))
   (if (!= (pd-image-cell images id 6) (pd-kind-jpeg))
     (let [^:mut ^I32 smask -1
           ^:mut ^I32 predictor (pi-png-predictor)]
@@ -2126,18 +2135,18 @@
             (set smask (pi-samples-mode mask (pd-image-cell images id 2)
                                    (pd-image-cell images id 3) 1
                                    (pd-image-cell images id 12) (pi-none)
-                                   -1 -1 none (quot (pd-image-cell images id 5) 2) out xref))
+                                   -1 -1 none (pd-image-sampling images id) out xref))
             (if (< smask 0)
               (return -1))))
       (return (pi-samples-mode body (pd-image-cell images id 2)
                           (pd-image-cell images id 3)
                           (pd-image-cell images id 4)
                           (pd-image-cell images id 7)
-                          predictor smask -1 palette (quot (pd-image-cell images id 5) 2) out xref))))
+                          predictor smask colour-space palette (pd-image-sampling images id) out xref))))
   (return (pi-jpeg-mode body (pd-image-cell images id 2)
                    (pd-image-cell images id 3)
                    (pd-image-cell images id 4)
-                   (rem (pd-image-cell images id 5) 2) -1 (quot (pd-image-cell images id 5) 2) out xref)))
+                   (rem (pd-image-cell images id 5) 2) colour-space (pd-image-sampling images id) out xref))))
 
 (defn ^I32 pd-embed [^Blob face ^Cells prog ^I32 flate ^Cells flags
                      ^Cells fname ^Cells uni ^:mut ^Cells out
@@ -2884,7 +2893,7 @@
                   (do (cells-drop pbuf 0) (cells-drop zout 0))
                   (do (pd-copy pbuf imgbytes (pd-image-cell images id 8) (pd-image-cell images id 9))
                       (pd-copy zout imgbytes (pd-image-cell images id 10) (pd-image-cell images id 11))))
-                (let [^I32 obj (pd-xobject fonts images id xobjects buf pbuf zout ztmp out
+                (let [^I32 obj (pd-xobject fonts images imgbytes id xobjects buf pbuf zout ztmp out
                                            xref)]
                   (comment "A PICTURE `pi-jpeg` REFUSES IS NOT NAMED, which")
                   (comment "is a component count with no colour space -- and")
@@ -2970,7 +2979,7 @@
                   (if (> (pd-image-cell images im 11) 0) (set transparency 1)))
                 (if (and (== (pd-image-cell images im 6) (pd-kind-jpeg))
                          (== (pd-image-cell images im 4) 4)) (set cmyk 1))
-                (if (and (== (pd-vector-kind (pd-image-cell images im 6)) 0) (== (quot (pd-image-cell images im 5) 2) 2)) (panic "PDF/A forbids image interpolation"))
+                (if (and (== (pd-vector-kind (pd-image-cell images im 6)) 0) (== (pd-image-sampling images im) 2)) (panic "PDF/A forbids image interpolation"))
                 (set im (+ im 1))))
           (pm-refuse (pm-issue (sk-claim) meta tags transparency cmyk))))
     (let [^I32 metadata (pm-write out xref meta zout ztmp zst zhead zprev zbest ztoks)]

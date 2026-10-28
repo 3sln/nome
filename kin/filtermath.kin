@@ -1,0 +1,60 @@
+;; D1186. CSS shorthand filter arithmetic shared by native vector paint,
+;; sampled-image tint functions, gradient subdivision, and composite fallbacks.
+(ns nome.filtermath
+ (:require [nome.lang :refer [I32 I64 Cells new-cells i32 i64]]
+           [nome.port :refer [cells-at cells-len]]
+           [nome.filter :refer [fl-grayscale fl-sepia fl-saturate fl-hue-rotate fl-invert fl-brightness fl-contrast fl-opacity fl-identity fl-apply]]
+           [nome.shadowvalue :refer [sv-alpha]]
+           [kin.lang :refer [defn return let set while if do + - * quot rem < > <= >= == !=]]))
+(defn ^:pub ^I32 fm-matrix [^I32 kind ^I32 amount ^:mut ^Cells out]
+ (if (== kind 0) (return (fl-grayscale out amount)))
+ (if (== kind 1) (return (fl-sepia out amount)))
+ (if (== kind 2) (return (fl-saturate out amount)))
+ (if (== kind 3) (return (fl-hue-rotate out amount)))
+ (if (== kind 4) (return (fl-invert out amount)))
+ (if (== kind 5) (return (fl-brightness out amount)))
+ (if (== kind 6) (return (fl-contrast out amount)))
+ (if (== kind 7) (return (fl-opacity out amount)))
+ (return (fl-identity out)))
+(defn ^:pub ^I32 fm-fraction [^I32 channel]
+ (return (quot (+ (* channel 65536) 127) 255)))
+(defn ^:pub ^I32 fm-byte [^I32 fraction]
+ (return (quot (+ (* fraction 255) 32768) 65536)))
+(defn ^:pub ^I32 fm-component [^I32 color ^I32 component]
+ (let [^:mut ^I32 positive (rem color 16777216) ^:mut ^I32 div 65536]
+  (if (< positive 0) (set positive (+ positive 16777216)))
+  (if (== component 1) (set div 256)) (if (== component 2) (set div 1))
+  (return (rem (quot positive div) 256))))
+(defn ^:pub ^I32 fm-pack [^I32 r ^I32 g ^I32 b ^I32 alpha]
+ (let [^:mut ^I32 a alpha]
+  (if (>= a 128) (set a (- a 256)))
+  (return (+ (* a 16777216) (* r 65536) (* g 256) b))))
+(defn ^:pub ^I32 fm-color [^I32 kind ^I32 amount ^I32 color]
+ (let [^Cells matrix (new-cells) ^Cells answer (new-cells)]
+  (fm-matrix kind amount matrix)
+  (fl-apply answer matrix (fm-fraction (fm-component color 0)) (fm-fraction (fm-component color 1)) (fm-fraction (fm-component color 2)) (fm-fraction (sv-alpha color)))
+  (return (fm-pack (fm-byte (cells-at answer 0)) (fm-byte (cells-at answer 1)) (fm-byte (cells-at answer 2)) (fm-byte (cells-at answer 3))))))
+(defn ^:pub ^I32 fm-channel [^Cells matrix ^I32 row ^I32 r ^I32 g ^I32 b]
+ (let [^I32 at (* row 5) ^:mut ^I64 value (+ (* (i64 (cells-at matrix at)) (i64 r))
+     (* (i64 (cells-at matrix (+ at 1))) (i64 g)) (* (i64 (cells-at matrix (+ at 2))) (i64 b))
+     (* (i64 (cells-at matrix (+ at 4))) (i64 65536)))]
+  (if (< value (i64 0)) (return (i32 (- (i64 0) (quot (+ (- (i64 0) value) (i64 32768)) (i64 65536))))))
+  (return (i32 (quot (+ value (i64 32768)) (i64 65536))))))
+
+;; Keep Q16 between RGB functions. Only the final native paint becomes RGB8.
+(defn ^I32 fm-run-at [^Cells program ^I32 start ^I32 count ^I32 stride ^I32 color]
+ (let [^:mut ^I32 r (fm-fraction (fm-component color 0))
+       ^:mut ^I32 g (fm-fraction (fm-component color 1))
+       ^:mut ^I32 b (fm-fraction (fm-component color 2))
+       ^:mut ^I32 a (fm-fraction (sv-alpha color)) ^:mut ^I32 p 0 ^Cells answer (new-cells)]
+  (while (< p count)
+   (let [^I32 at (+ start (* p stride)) ^Cells matrix (new-cells)]
+    (fm-matrix (cells-at program at) (cells-at program (+ at 1)) matrix)
+    (fl-apply answer matrix r g b a)
+    (set r (cells-at answer 0)) (set g (cells-at answer 1))
+    (set b (cells-at answer 2)) (set a (cells-at answer 3)) (set p (+ p 1))))
+  (return (fm-pack (fm-byte r) (fm-byte g) (fm-byte b) (fm-byte a)))))
+(defn ^:pub ^I32 fm-run [^Cells program ^I32 color]
+ (return (fm-run-at program 0 (quot (cells-len program) 5) 5 color)))
+(defn ^:pub ^I32 fm-tint [^Cells data ^I32 at ^I32 color]
+ (return (fm-run-at data (+ at 2) (cells-at data (+ at 1)) 2 color)))

@@ -60,7 +60,7 @@ public final class Shadowraster {
         nome.Port.cellsPush(rows, w);
         nome.Port.cellsPush(rows, h);
         nome.Port.cellsPush(rows, 3);
-        nome.Port.cellsPush(rows, 0);
+        nome.Port.cellsPush(rows, 1);
         nome.Port.cellsPush(rows, 2);
         nome.Port.cellsPush(rows, 8);
         nome.Port.cellsPush(rows, 0);

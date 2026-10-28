@@ -1,0 +1,295 @@
+;; D1186. Lower CSS filter scopes after native SVG resolution, before PDF
+;; resource scanning. Foreground owners stay in the ordinary page command tape.
+(ns nome.filterpaint
+ (:require [nome.lang :refer [I32 I64 i32 i64 Blobs Cells new-cells]]
+           [nome.port :refer [cells-at cells-set cells-len cells-push cells-drop]]
+           [nome.displaylist :refer [dl-op dl-next dl-arg dl-len dl-put-group dl-put-ungroup dl-put-owner dl-put-image dl-put-transform dl-put-untransform dl-put-text-mode dl-put-untext-mode dl-put-fill]]
+           [nome.filtermath :refer [fm-run fm-component fm-byte fm-pack]]
+           [nome.filterresource :refer [fi-run fi-vector fi-noop]]
+           [nome.filtergradient :refer [fg-run]]
+           [nome.filteradmit :refer [fu-run-raster]]
+           [nome.filterbounds :refer [fb-paint]]
+           [nome.filterraster :refer [fr-render]]
+           [nome.svgimage :refer [si-group si-mask-images]]
+           [nome.shadowraster :refer [sr-image sr-zlib sr-pitch]]
+           [nome.shadowvalue :refer [sv-alpha]]
+           [nome.shadow :refer [sh-blur-bounds]]
+           [nome.lu :refer [lu-add lu-limit]]
+           [nome.vectorpath :refer [vp-div]]
+           [nome.surface :refer [su-get su-set su-width su-height su-unpremul su-mul]]
+           [nome.blur :refer [bu-blur]]
+           [kin.lang :refer [defn declarefn return let set while if do + - * quot rem < > <= >= == != and or]]))
+(defn ^I32 fc-copy [^Cells source ^I32 from ^I32 end ^:mut ^Cells out]
+ (let [^:mut ^I32 p from] (while (< p end) (do (cells-push out (cells-at source p)) (set p (+ p 1))))) (return 0))
+(defn ^I32 fc-match [^Cells source ^I32 from ^I32 end]
+ (let [^:mut ^I32 p from ^:mut ^I32 depth 1]
+  (while (< p end)
+   (do (if (== (dl-op source p) 47) (set depth (+ depth 1)))
+       (if (== (dl-op source p) 48) (set depth (- depth 1)))
+       (if (== depth 0) (return p)) (set p (dl-next source p))))) (return -1))
+(defn ^I32 fc-same [^Cells a ^Cells b]
+ (if (!= (cells-len a) (cells-len b)) (return 0))
+ (let [^:mut ^I32 p 0]
+  (while (< p (cells-len a)) (do (if (!= (cells-at a p) (cells-at b p)) (return 0)) (set p (+ p 1))))) (return 1))
+(defn ^I32 fc-identity [^:mut ^Cells matrix]
+ (cells-push matrix 65536) (cells-push matrix 0) (cells-push matrix 0)
+ (cells-push matrix 65536) (cells-push matrix 0) (cells-push matrix 0) (return 0))
+(declarefn fc-tape)
+(declarefn fc-map)
+(declarefn fc-native-groups)
+(defn ^I32 fc-picture [^I32 id ^Cells program ^I32 depth ^I32 bgbase ^Blobs faces ^:mut ^Cells data ^:mut ^Cells rows]
+ (if (or (< id 0) (>= (+ (* id 13) 12) (cells-len rows))) (return id))
+ (if (> depth 64) (return -1))
+ (let [^I32 base (* id 13) ^I32 source-kind (cells-at rows (+ base 6))]
+  (if (or (== source-kind 4) (== source-kind 5))
+   (let [^Cells child (new-cells) ^Cells output (new-cells) ^Cells normalized (new-cells) ^Cells bounds (new-cells)
+         ^I32 w (cells-at rows (+ base 2)) ^I32 h (cells-at rows (+ base 3)) ^:mut ^I32 changed 0]
+    (fc-copy data (cells-at rows base) (+ (cells-at rows base) (cells-at rows (+ base 1))) child)
+    (if (== (cells-len program) 0) (set changed (fc-tape child faces w h depth bgbase data rows output))
+                   (set changed (fc-map child program depth bgbase faces data rows output)))
+    (if (< changed 0) (return -1)) (if (== (fc-same child output) 1) (return id))
+    (if (< (fb-paint output w h faces rows bounds) 0) (return -1))
+    (if (< (fc-native-groups output faces w h depth data rows normalized) 0) (return -1))
+    (return (fi-vector id normalized bounds data rows))))
+  (if (> (cells-len program) 0) (return (fi-run id program data rows)))) (return id))
+(defn ^I32 fc-map [^Cells source ^Cells program ^I32 depth ^I32 bgbase ^Blobs faces ^:mut ^Cells data ^:mut ^Cells rows ^:mut ^Cells out]
+ (if (> depth 64) (return -1))
+ (let [^:mut ^I32 p 0]
+  (while (< p (cells-len source))
+   (let [^I32 op (dl-op source p) ^I32 next (dl-next source p) ^I32 at (cells-len out)]
+    (if (== op 17)
+     (do (if (< (fg-run source p program out) 0) (return -1)))
+     (do (fc-copy source p next out)
+      (if (or (== op 1) (== op 10)) (cells-set out (+ at 4) (fm-run program (dl-arg source p 2))))
+      (if (or (== op 2) (== op 29)) (cells-set out (+ at 5) (fm-run program (dl-arg source p 3))))
+      (if (== op 11) (cells-set out (+ at 3) (fm-run program (dl-arg source p 1))))
+      (if (and (== op 25) (!= (dl-arg source p 0) 3)) (cells-set out (+ at 3) (fm-run program (dl-arg source p 1))))
+      (if (or (== op 3) (or (== op 6) (or (== op 21) (== op 32))))
+       (let [^:mut ^I32 id (dl-arg source p 0)]
+        (if (and (>= id 0) (or (== op 6) (== op 32))) (set id (+ id bgbase)))
+        (let [^:mut ^I32 variant (fc-picture id program (+ depth 1) bgbase faces data rows)]
+         (if (< variant 0) (if (>= id 0) (return -1)))
+         (if (and (>= variant 0) (or (== op 6) (== op 32))) (set variant (- variant bgbase)))
+         (cells-set out (+ at 2) variant))))
+      (if (== op 31)
+       (let [^I32 field (+ 2 12 (dl-arg source p 1)) ^I32 variant (fc-picture (cells-at source (+ p field)) program (+ depth 1) bgbase faces data rows)]
+        (if (< variant 0) (return -1)) (cells-set out (+ at field) variant)))))
+    (set p next)))) (return 1))
+(defn ^I32 fc-references [^Cells source ^I32 p ^I32 at ^I32 depth ^I32 bgbase ^Blobs faces ^:mut ^Cells data ^:mut ^Cells rows ^:mut ^Cells out]
+ (let [^I32 op (dl-op source p)]
+  (if (or (== op 3) (or (== op 6) (or (== op 21) (== op 32))))
+   (let [^:mut ^I32 id (dl-arg source p 0) ^:mut ^I32 local 0]
+    (if (and (>= id 0) (or (== op 6) (== op 32))) (do (set id (+ id bgbase)) (set local 1)))
+    (let [^:mut ^I32 variant (fc-picture id (new-cells) (+ depth 1) bgbase faces data rows)]
+     (if (and (< variant 0) (>= id 0)) (return -1))
+     (if (and (== local 1) (>= variant 0)) (set variant (- variant bgbase)))
+     (cells-set out (+ at 2) variant))))
+  (if (or (== op 21) (== op 41))
+   (let [^:mut ^I32 field 0 ^:mut ^I32 mode 1]
+    (if (== op 21) (do (set field 1) (if (>= (dl-len source p) 5) (set mode (dl-arg source p 4))))
+     (set mode (dl-arg source p 1)))
+    (let [^I32 id (dl-arg source p field) ^I32 variant (fc-picture id (new-cells) (+ depth 1) bgbase faces data rows)]
+     (if (and (< variant 0) (>= id 0)) (return -1))
+     ;; Existing luminosity conversion precedes native resource lowering.
+     ;; Filtered luminosity-mask content needs a separate pre-conversion path.
+     (if (and (== mode 0) (!= variant id)) (return -1))
+     (cells-set out (+ at 2 field) variant))))
+  (if (== op 31)
+   (let [^I32 field (+ 2 12 (dl-arg source p 1)) ^I32 variant (fc-picture (cells-at source (+ p field)) (new-cells) (+ depth 1) bgbase faces data rows)]
+    (if (< variant 0) (return -1)) (cells-set out (+ at field) variant)))) (return 0))
+(defn ^I32 fc-rgba-image [^Cells pixels ^:mut ^Cells data ^:mut ^Cells rows]
+ (let [^Cells rgb (new-cells) ^Cells alpha (new-cells) ^I32 w (su-width pixels) ^I32 h (su-height pixels) ^:mut ^I32 y 0]
+  (while (< y h)
+   (let [^:mut ^I32 x 0]
+    (while (< x w)
+     (let [^I32 a (su-get pixels x y 3)]
+      (cells-push rgb (su-unpremul (su-get pixels x y 0) a))
+      (cells-push rgb (su-unpremul (su-get pixels x y 1) a))
+      (cells-push rgb (su-unpremul (su-get pixels x y 2) a))
+      (cells-push alpha a) (set x (+ x 1)))) (set y (+ y 1))))
+  (let [^I32 start (cells-len data) ^I32 size (sr-zlib rgb data)
+        ^I32 a-start (cells-len data) ^I32 a-size (sr-zlib alpha data) ^I32 id (quot (cells-len rows) 13)]
+   (cells-push rows start) (cells-push rows size) (cells-push rows w) (cells-push rows h)
+   (cells-push rows 3) (cells-push rows 1) (cells-push rows 2) (cells-push rows 8)
+   (cells-push rows 0) (cells-push rows 0) (cells-push rows a-start) (cells-push rows a-size) (cells-push rows 8)
+   (return id))))
+(declarefn fc-text)
+(defn ^I32 fc-text-image [^I32 id ^I32 x ^I32 y ^I32 w ^I32 h ^I32 depth ^I32 owner ^Cells data ^Cells rows ^:mut ^Cells out]
+ (let [^I32 base (* id 13)]
+  (if (or (< id 0) (>= (+ base 12) (cells-len rows))) (return 0))
+  (if (and (!= (cells-at rows (+ base 6)) 4) (!= (cells-at rows (+ base 6)) 5)) (return 0))
+  (let [^I32 rw (cells-at rows (+ base 2)) ^I32 rh (cells-at rows (+ base 3)) ^Cells matrix (new-cells) ^Cells child (new-cells)]
+   (if (or (<= rw 0) (<= rh 0)) (return 0))
+   (cells-push matrix (vp-div (* (i64 w) (i64 65536)) (i64 rw))) (cells-push matrix 0) (cells-push matrix 0)
+   (cells-push matrix (vp-div (* (i64 h) (i64 65536)) (i64 rh))) (cells-push matrix (* x 16)) (cells-push matrix (* y 16))
+   (fc-copy data (cells-at rows base) (+ (cells-at rows base) (cells-at rows (+ base 1))) child)
+   (dl-put-transform out matrix) (dl-put-owner out owner)
+   (if (< (fc-text child (+ depth 1) owner 1 data rows out) 0) (return -1))
+   (dl-put-untransform out))) (return 0))
+(defn ^I32 fc-text [^Cells source ^I32 depth ^I32 owner ^I32 inherited ^Cells data ^Cells rows ^:mut ^Cells out]
+ (if (> depth 64) (return -1))
+ (let [^:mut ^I32 p 0 ^:mut ^I32 current owner]
+  (while (< p (cells-len source))
+   (let [^I32 op (dl-op source p) ^I32 next (dl-next source p)]
+    (if (and (== op 9) (== inherited 0)) (set current (dl-arg source p 0)))
+    (if (or (== op 2) (== op 29)) (do (dl-put-owner out current) (fc-copy source p next out)))
+    (if (or (== op 13) (or (== op 14) (or (== op 4) (or (== op 5) (== op 12))))) (fc-copy source p next out))
+    (if (== op 3)
+     (if (< (fc-text-image (dl-arg source p 0) (dl-arg source p 1) (dl-arg source p 2) (dl-arg source p 3) (dl-arg source p 4)
+                          depth current data rows out) 0) (return -1)))
+    (if (== op 21)
+     (if (< (fc-text-image (dl-arg source p 0) 0 0 (dl-arg source p 2) (dl-arg source p 3) depth current data rows out) 0) (return -1)))
+    (set p next)))) (return 0))
+(defn ^I32 fc-owner [^Cells source ^I32 fallback]
+ (let [^:mut ^I32 p 0 ^:mut ^I32 owner fallback]
+  (while (< p (cells-len source)) (do (if (== (dl-op source p) 9) (set owner (dl-arg source p 0))) (set p (dl-next source p))))
+  (return owner)))
+(defn ^I32 fc-pitch [^I32 w ^I32 h]
+ (let [^:mut ^I32 extent w]
+  (if (> h extent) (set extent h))
+  (let [^I32 bounded (i32 (quot (+ (i64 extent) (i64 511)) (i64 512)))]
+   (if (> bounded 16) (return bounded)))) (return 16))
+(defn ^I32 fc-pixels [^Cells source ^Blobs faces ^I32 cw ^I32 ch ^I32 bgbase ^I32 radius ^I32 alpha-only
+                       ^Cells data ^Cells rows ^:mut ^Cells geometry ^:mut ^Cells pixels]
+ (let [^Cells bounds (new-cells) ^Cells expanded (new-cells) ^Cells identity (new-cells)]
+  (if (< (fb-paint source cw ch faces rows bounds) 0) (return -1))
+  (let [^I32 x (cells-at bounds 0) ^I32 y (cells-at bounds 1)
+        ^I32 bw (- (cells-at bounds 2) x) ^I32 bh (- (cells-at bounds 3) y)]
+   (if (> radius 0) (sh-blur-bounds expanded x y bw bh radius)
+    (do (cells-push expanded x) (cells-push expanded y) (cells-push expanded bw) (cells-push expanded bh)))
+   (let [^I32 width (cells-at expanded 2) ^I32 height (cells-at expanded 3)]
+    (if (or (<= width 0) (<= height 0)) (return -1))
+    (let [^I32 pitch (fc-pitch width height) ^I32 w (quot (+ width (- pitch 1)) pitch) ^I32 h (quot (+ height (- pitch 1)) pitch)]
+     (if (or (> (* (i64 w) (i64 pitch)) (i64 (lu-limit))) (> (* (i64 h) (i64 pitch)) (i64 (lu-limit)))) (return -1))
+     (fc-identity identity)
+     (if (< (fr-render source 0 (cells-len source) faces data rows identity (new-cells) bgbase
+                      (cells-at expanded 0) (cells-at expanded 1) pitch w h 0 alpha-only pixels) 0) (return -1))
+     (cells-push geometry (cells-at expanded 0)) (cells-push geometry (cells-at expanded 1))
+     (cells-push geometry (* w pitch)) (cells-push geometry (* h pitch)) (cells-push geometry pitch))))) (return 0))
+(defn ^I32 fc-composite [^Cells source ^Cells program ^Blobs faces ^I32 w ^I32 h ^I32 bgbase ^I32 owner
+                          ^:mut ^Cells data ^:mut ^Cells rows ^:mut ^Cells out]
+ (let [^Cells geometry (new-cells) ^Cells pixels (new-cells) ^:mut ^I32 y 0]
+  (if (< (fc-pixels source faces w h bgbase 0 0 data rows geometry pixels) 0) (return -1))
+  (while (< y (su-height pixels))
+   (let [^:mut ^I32 x 0]
+    (while (< x (su-width pixels))
+     (let [^I32 a (su-get pixels x y 3) ^I32 color (fm-run program
+                  (fm-pack (su-unpremul (su-get pixels x y 0) a) (su-unpremul (su-get pixels x y 1) a) (su-unpremul (su-get pixels x y 2) a) a))]
+      (su-set pixels x y (su-mul (fm-component color 0) a) (su-mul (fm-component color 1) a) (su-mul (fm-component color 2) a) a)
+      (set x (+ x 1)))) (set y (+ y 1))))
+  (let [^I32 id (fc-rgba-image pixels data rows)]
+   (dl-put-owner out -1) (dl-put-image out id (cells-at geometry 0) (cells-at geometry 1) (cells-at geometry 2) (cells-at geometry 3))
+   (dl-put-owner out owner) (dl-put-text-mode out 3)
+   (if (< (fc-text source 0 owner 0 data rows out) 0) (return -1))
+   (dl-put-untext-mode out) (dl-put-owner out (fc-owner source owner)))) (return 1))
+(defn ^I32 fc-shadow [^Cells source ^I32 radius ^I32 dx ^I32 dy ^I32 color ^Blobs faces ^I32 w ^I32 h ^I32 bgbase ^I32 owner
+                       ^:mut ^Cells data ^:mut ^Cells rows ^:mut ^Cells out]
+ (if (== (sv-alpha color) 0) (do (fc-copy source 0 (cells-len source) out) (return 1)))
+ (if (> radius 0)
+  (let [^Cells geometry (new-cells) ^Cells pixels (new-cells) ^Cells blurred (new-cells)]
+   (if (< (fc-pixels source faces w h bgbase radius 1 data rows geometry pixels) 0) (return -1))
+   (bu-blur blurred pixels (new-cells) (i32 (quot (* (i64 radius) (i64 32)) (i64 (cells-at geometry 4)))))
+   (let [^I32 bw (su-width blurred) ^I32 bh (su-height blurred)]
+   (let [^I32 id (sr-image blurred color bw bh data rows)]
+    (dl-put-owner out -1) (dl-put-image out id (lu-add (cells-at geometry 0) dx) (lu-add (cells-at geometry 1) dy) (cells-at geometry 2) (cells-at geometry 3)))))
+  (let [^Cells bounds (new-cells) ^Cells alpha (new-cells) ^Cells normalized-alpha (new-cells) ^Cells shadow-tape (new-cells) ^Cells solid (new-cells) ^Cells path (new-cells) ^:mut ^I32 p 0]
+   (if (< (fb-paint source w h faces rows bounds) 0) (return -1))
+   (while (< p (cells-len source))
+    (let [^I32 next (dl-next source p)]
+     (if (== (dl-op source p) 32) (return -1))
+     (if (!= (dl-op source p) 9) (fc-copy source p next alpha)) (set p next)))
+   (cells-push path 1) (cells-push path 4)
+   (cells-push path (cells-at bounds 0)) (cells-push path (cells-at bounds 1))
+   (cells-push path (cells-at bounds 2)) (cells-push path (cells-at bounds 1))
+   (cells-push path (cells-at bounds 2)) (cells-push path (cells-at bounds 3))
+   (cells-push path (cells-at bounds 0)) (cells-push path (cells-at bounds 3))
+   (dl-put-fill solid 0 0 color path)
+   (if (or (or (< dx -8388607) (> dx 8388607)) (or (< dy -8388607) (> dy 8388607))) (return -1))
+   (if (< (si-mask-images alpha 1 (new-cells) bgbase data rows) 0) (return -1))
+   (if (< (fc-native-groups alpha faces w h 0 data rows normalized-alpha) 0) (return -1))
+   (let [^I32 mask-id (si-group normalized-alpha w h bounds data rows) ^I32 color-id (si-group solid w h bounds data rows)]
+    (cells-push shadow-tape 21) (cells-push shadow-tape 5) (cells-push shadow-tape color-id) (cells-push shadow-tape mask-id)
+    (cells-push shadow-tape w) (cells-push shadow-tape h) (cells-push shadow-tape 1)
+    (let [^I32 shadow-id (si-group shadow-tape w h bounds data rows)]
+     (dl-put-owner out -1) (dl-put-image out shadow-id dx dy w h)))))
+ (dl-put-owner out owner) (fc-copy source 0 (cells-len source) out) (return 1))
+(defn ^I32 fc-find [^Cells source ^I32 from ^I32 end ^I32 begin ^I32 finish]
+ (let [^:mut ^I32 p from ^:mut ^I32 depth 1]
+  (while (< p end)
+   (do (if (== (dl-op source p) begin) (set depth (+ depth 1)))
+       (if (== (dl-op source p) finish) (set depth (- depth 1)))
+       (if (== depth 0) (return p)) (set p (dl-next source p))))) (return -1))
+(defn ^I32 fc-native-groups [^Cells source ^Blobs faces ^I32 w ^I32 h ^I32 depth ^:mut ^Cells data ^:mut ^Cells rows ^:mut ^Cells out]
+ (if (> depth 64) (return -1))
+ (let [^:mut ^I32 p 0]
+  (while (< p (cells-len source))
+   (let [^I32 op (dl-op source p) ^:mut ^I32 next (dl-next source p)]
+    (if (== op 7)
+     (let [^I32 stop (fc-find source next (cells-len source) 7 8) ^Cells child (new-cells) ^Cells resolved (new-cells) ^Cells bounds (new-cells)
+           ^I32 packed (dl-arg source p 0) ^I32 alpha (rem packed 256) ^I32 blend (rem (quot packed 256) 16)]
+      (if (< stop 0) (return -1)) (fc-copy source next stop child)
+      (if (< (fc-native-groups child faces w h (+ depth 1) data rows resolved) 0) (return -1))
+      (if (< (fb-paint resolved w h faces rows bounds) 0) (return -1))
+      (let [^I32 id (si-group resolved w h bounds data rows)]
+       (if (> blend 0) (do (cells-push out 43) (cells-push out 1) (cells-push out blend)))
+       (cells-push out 18) (cells-push out 1) (cells-push out alpha)
+       (dl-put-image out id 0 0 w h) (cells-push out 19) (cells-push out 0)
+       (if (> blend 0) (do (cells-push out 44) (cells-push out 0))))
+      (set next (dl-next source stop)))
+     (fc-copy source p next out))
+    (set p next)))) (return 1))
+(defn ^I32 fc-rgb-step [^Cells source ^Cells program ^Blobs faces ^I32 w ^I32 h ^I32 depth ^I32 bgbase ^I32 owner
+                         ^:mut ^Cells data ^:mut ^Cells rows ^:mut ^Cells out]
+ (if (== (fi-noop program) 1) (do (fc-copy source 0 (cells-len source) out) (return 1)))
+ (let [^I32 raster (fu-run-raster source data rows program bgbase)]
+  (if (< raster 0) (return -1))
+  (if (== raster 1) (return (fc-composite source program faces w h bgbase owner data rows out))))
+ (return (fc-map source program depth bgbase faces data rows out)))
+(defn ^I32 fc-step [^Cells source ^Cells program ^I32 at ^Blobs faces ^I32 w ^I32 h ^I32 depth ^I32 bgbase ^I32 owner
+                     ^:mut ^Cells data ^:mut ^Cells rows ^:mut ^Cells out]
+ (let [^I32 kind (cells-at program at) ^I32 amount (cells-at program (+ at 1))]
+  (if (== kind 7)
+   (do (dl-put-group out (fm-byte amount)) (fc-copy source 0 (cells-len source) out) (dl-put-ungroup out) (return 1)))
+  (if (== kind 8)
+   (return (fc-shadow source amount (cells-at program (+ at 2)) (cells-at program (+ at 3)) (cells-at program (+ at 4)) faces w h bgbase owner data rows out)))
+  (if (or (< kind 0) (> kind 6)) (return -1))
+  (let [^Cells single (new-cells)]
+   (fc-copy program at (+ at 5) single)
+   (return (fc-rgb-step source single faces w h depth bgbase owner data rows out)))))
+(defn ^I32 fc-tape [^Cells source ^Blobs faces ^I32 w ^I32 h ^I32 depth ^I32 bgbase
+                     ^:mut ^Cells data ^:mut ^Cells rows ^:mut ^Cells out]
+ (if (> depth 64) (return -1))
+ (let [^:mut ^I32 p 0 ^:mut ^I32 owner -1]
+  (while (< p (cells-len source))
+   (let [^I32 op (dl-op source p) ^:mut ^I32 next (dl-next source p)]
+    (if (== op 9) (set owner (dl-arg source p 0)))
+    (if (== op 47)
+     (let [^I32 count (dl-arg source p 0) ^I32 stop (fc-match source next (cells-len source))
+           ^Cells child (new-cells) ^Cells current (new-cells) ^Cells program (new-cells) ^:mut ^I32 filter 0]
+      (if (or (< count 1) (or (> count 64) (!= (dl-len source p) (+ 1 (* count 5))))) (return -1))
+      (if (< stop 0) (return -1))
+      (fc-copy source (+ p 3) next program) (fc-copy source next stop child)
+      (if (< (fc-tape child faces w h (+ depth 1) bgbase data rows current) 0) (return -1))
+      (while (< filter count)
+       (let [^Cells result (new-cells) ^I32 kind (cells-at program (* filter 5))]
+        (if (and (>= kind 0) (<= kind 6))
+         (let [^:mut ^I32 run-end (+ filter 1) ^:mut ^I32 keep 1 ^Cells run (new-cells)]
+          (while (and (< run-end count) (== keep 1))
+           (let [^I32 next-kind (cells-at program (* run-end 5))]
+            (if (and (>= next-kind 0) (<= next-kind 6)) (set run-end (+ run-end 1)) (set keep 0))))
+          (fc-copy program (* filter 5) (* run-end 5) run)
+          (if (< (fc-rgb-step current run faces w h depth bgbase owner data rows result) 0) (return -1))
+          (set filter run-end))
+         (do (if (< (fc-step current program (* filter 5) faces w h depth bgbase owner data rows result) 0) (return -1))
+             (set filter (+ filter 1))))
+        (cells-drop current 0) (fc-copy result 0 (cells-len result) current)))
+      (fc-copy current 0 (cells-len current) out) (set owner (fc-owner current owner)) (set next (dl-next source stop)))
+     (do (let [^I32 at (cells-len out)]
+       (fc-copy source p next out)
+       (if (< (fc-references source p at depth bgbase faces data rows out) 0) (return -1)))))
+    (set p next)))) (return 1))
+(defn ^:pub ^I32 fc-resolve [^:mut ^Cells tape ^Blobs faces ^I32 w ^I32 h ^I32 bgbase ^:mut ^Cells data ^:mut ^Cells rows]
+ (let [^Cells out (new-cells)]
+  (if (< (fc-tape tape faces w h 0 bgbase data rows out) 0) (return -1))
+  (if (== (fc-same tape out) 1) (return 0))
+  (cells-drop tape 0) (fc-copy out 0 (cells-len out) tape)) (return 1))

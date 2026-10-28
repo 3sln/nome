@@ -1,0 +1,232 @@
+;; D1186. Bounded deterministic source-composite working surface. Reuses
+;; D1174 glyph outlines and coverage, plus the existing premultiplied compositor.
+(ns nome.filterraster
+ (:require [nome.lang :refer [I32 I64 Blobs Cells new-cells i32 i64]]
+           [nome.port :refer [cells-at cells-set cells-len cells-push cells-drop]]
+           [nome.shadowraster :refer [sr-edges sr-clip-point sr-zlib]]
+           [nome.glyphpath :refer [gy-cubic]]
+           [nome.raster :refer [ra-row]]
+           [nome.surface :refer [su-new su-get su-set su-over su-group su-composite su-unpremul su-mul]]
+           [nome.shadowvalue :refer [sv-alpha]]
+           [nome.filtermath :refer [fm-component fm-tint fm-pack]]
+           [nome.displaylist :refer [dl-op dl-next dl-arg dl-len dl-fill-colour dl-glyph-colour]]
+           [nome.vectorpath :refer [vp-compose vp-div]]
+           [nome.inflate :refer [iz-zlib-limit]]
+           [nome.pngread :refer [pr-unfilter pr-sample-at pr-scale]]
+           [kin.lang :refer [defn declarefn return let set while if do + - * quot rem < > <= >= == != and or]]))
+(defn ^I32 fr-copy [^Cells source ^I32 from ^I32 end ^:mut ^Cells out]
+ (let [^:mut ^I32 p from] (while (< p end) (do (cells-push out (cells-at source p)) (set p (+ p 1))))) (return 0))
+(defn ^I32 fr-point [^Cells matrix ^I32 x ^I32 y ^I32 origin ^I32 pitch ^I32 axis]
+ (let [^I64 value (+ (quot (+ (* (i64 (cells-at matrix axis)) (i64 x))
+                                      (* (i64 (cells-at matrix (+ axis 2))) (i64 y))) (i64 65536))
+                         (i64 (cells-at matrix (+ axis 4))))]
+  (return (sr-clip-point (quot (* (- value (* (i64 origin) (i64 16))) (i64 16)) (i64 pitch))))))
+(defn ^I32 fr-edge [^:mut ^Cells edges ^I32 x0 ^I32 y0 ^I32 x1 ^I32 y1]
+ (cells-push edges x0) (cells-push edges y0) (cells-push edges x1) (cells-push edges y1) (return 0))
+(defn ^I32 fr-path [^Cells source ^I32 from ^I32 end ^Cells matrix ^I32 x ^I32 y ^I32 pitch ^:mut ^Cells edges]
+ (cells-drop edges 0)
+ (let [^:mut ^I32 p from ^:mut ^I32 px 0 ^:mut ^I32 py 0 ^:mut ^I32 sx 0 ^:mut ^I32 sy 0 ^:mut ^I32 open 0]
+  (while (< p end)
+   (let [^I32 op (cells-at source p) ^I32 count (cells-at source (+ p 1))]
+    (if (or (< count 0) (> (+ p 2 count) end)) (return -1))
+    (if (or (== op 1) (== op 2))
+     (let [^I32 qx (fr-point matrix (cells-at source (+ p 2)) (cells-at source (+ p 3)) x pitch 0)
+           ^I32 qy (fr-point matrix (cells-at source (+ p 2)) (cells-at source (+ p 3)) y pitch 1)]
+      (if (== op 1)
+       (do (if (== open 1) (fr-edge edges px py sx sy)) (set sx qx) (set sy qy) (set open 1))
+       (fr-edge edges px py qx qy))
+      (set px qx) (set py qy)))
+    (if (== op 3)
+     (let [^I32 ax (fr-point matrix (cells-at source (+ p 2)) (cells-at source (+ p 3)) x pitch 0)
+           ^I32 ay (fr-point matrix (cells-at source (+ p 2)) (cells-at source (+ p 3)) y pitch 1)
+           ^I32 bx (fr-point matrix (cells-at source (+ p 4)) (cells-at source (+ p 5)) x pitch 0)
+           ^I32 by (fr-point matrix (cells-at source (+ p 4)) (cells-at source (+ p 5)) y pitch 1)
+           ^I32 qx (fr-point matrix (cells-at source (+ p 6)) (cells-at source (+ p 7)) x pitch 0)
+           ^I32 qy (fr-point matrix (cells-at source (+ p 6)) (cells-at source (+ p 7)) y pitch 1)]
+      (gy-cubic edges px py ax ay bx by qx qy) (set px qx) (set py qy)))
+    (if (== op 4) (do (fr-edge edges px py sx sy) (set px sx) (set py sy) (set open 0)))
+    (set p (+ p 2 count))))
+  (if (== open 1) (fr-edge edges px py sx sy))) (return 0))
+(defn ^I32 fr-edges [^Cells source ^I32 at ^Blobs faces ^Cells matrix ^I32 x ^I32 y ^I32 pitch ^:mut ^Cells edges]
+ (let [^I32 op (dl-op source at) ^I32 next (dl-next source at)]
+  (if (or (== op 10) (== op 12))
+   (let [^:mut ^I32 path (+ at 5)]
+    (if (== op 12) (set path (+ at 3)))
+    (if (== (fr-path source path next matrix x y pitch edges) -1) (return -1))
+    (return (dl-arg source at 0))))
+  (let [^I32 rule (sr-edges source at faces 0 0 16 edges) ^:mut ^I32 e 0]
+   (while (< e (cells-len edges))
+    (let [^I32 ex (cells-at edges e) ^I32 ey (cells-at edges (+ e 1))]
+     (cells-set edges e (fr-point matrix ex ey x pitch 0))
+     (cells-set edges (+ e 1) (fr-point matrix ex ey y pitch 1)) (set e (+ e 2))))
+   (return rule))))
+(defn ^I32 fr-match [^Cells source ^I32 start ^I32 end ^I32 begin ^I32 finish]
+ (let [^:mut ^I32 p start ^:mut ^I32 depth 1]
+  (while (< p end)
+   (do (if (== (dl-op source p) begin) (set depth (+ depth 1)))
+       (if (== (dl-op source p) finish) (set depth (- depth 1)))
+       (if (== depth 0) (return p)) (set p (dl-next source p))))) (return -1))
+(declarefn fr-render)
+(declarefn fr-picture)
+(defn ^:pub ^I32 fr-render [^Cells source ^I32 from ^I32 end ^Blobs faces ^Cells data ^Cells rows
+                            ^Cells parent ^Cells clip ^I32 bgbase ^I32 x ^I32 y ^I32 pitch ^I32 w ^I32 h
+                            ^I32 depth ^I32 alpha-only ^:mut ^Cells pixels]
+ (if (or (> depth 16) (or (<= w 0) (or (<= h 0) (> (* w h) 262144)))) (return -1))
+ (su-new pixels w h)
+ (let [^Cells matrices (new-cells) ^Cells masks (new-cells) ^Cells blend-stack (new-cells) ^I32 area (* w h)
+       ^:mut ^I32 at from ^:mut ^I32 mask-depth 0 ^:mut ^I32 blend 0 ^:mut ^I32 text-mode 0]
+  (fr-copy parent 0 6 matrices)
+  (if (== (cells-len clip) area) (fr-copy clip 0 area masks)
+   (let [^:mut ^I32 fill 0] (while (< fill area) (do (cells-push masks 255) (set fill (+ fill 1))))))
+  (while (< at end)
+   (let [^I32 op (dl-op source at) ^:mut ^I32 next (dl-next source at) ^Cells matrix (new-cells)]
+    (fr-copy matrices (- (cells-len matrices) 6) (cells-len matrices) matrix)
+    (if (== op 13)
+     (let [^Cells local (new-cells) ^Cells total (new-cells)]
+      (fr-copy source (+ at 2) (+ at 8) local)
+      (if (== (vp-compose matrix local total) 0) (return -1)) (fr-copy total 0 6 matrices)))
+    (if (== op 14) (do (if (<= (cells-len matrices) 6) (return -1)) (cells-drop matrices (- (cells-len matrices) 6))))
+    (if (== op 25) (set text-mode (dl-arg source at 0))) (if (== op 26) (set text-mode 0))
+    (if (and (!= text-mode 0) (and (!= text-mode 3) (or (== op 2) (== op 29)))) (return -1))
+    (if (== op 43)
+     (do (if (>= (cells-len blend-stack) 16) (return -1))
+         (cells-push blend-stack blend) (set blend (dl-arg source at 0))))
+    (if (== op 44)
+     (let [^I32 blend-at (- (cells-len blend-stack) 1)]
+      (if (< blend-at 0) (return -1))
+      (set blend (cells-at blend-stack blend-at)) (cells-drop blend-stack blend-at)))
+    (if (or (== op 7) (== op 18))
+     (let [^:mut ^I32 finish 8 ^I32 alpha (rem (dl-arg source at 0) 256) ^Cells current-clip (new-cells) ^Cells child (new-cells)]
+      (if (== op 18) (set finish 19))
+      (let [^I32 stop (fr-match source next end op finish)]
+       (if (< stop 0) (return -1))
+       (fr-copy masks (* mask-depth area) (* (+ mask-depth 1) area) current-clip)
+       (if (< (fr-render source next stop faces data rows matrix current-clip bgbase x y pitch w h (+ depth 1) alpha-only child) 0) (return -1))
+       (let [^:mut ^I32 mode blend]
+        (if (== op 7) (set mode (rem (quot (dl-arg source at 0) 256) 16)))
+        (su-group pixels child 0 0 alpha mode 3))
+       (set next (dl-next source stop)))))
+    (if (or (== op 1) (or (and (!= text-mode 3) (== op 2)) (or (and (!= text-mode 3) (== op 29)) (or (== op 4) (or (== op 10) (== op 12))))))
+     (let [^Cells edges (new-cells) ^Cells coverage (new-cells) ^Cells hits (new-cells)
+           ^I32 rule (fr-edges source at faces matrix x y pitch edges) ^:mut ^I32 py 0 ^:mut ^I32 color -1
+           ^:mut ^I32 clipping 0]
+      (if (< rule 0) (return -1))
+      (if (or (== op 4) (== op 12)) (set clipping 1))
+      (if (or (== op 1) (== op 10)) (set color (dl-fill-colour source at)))
+      (if (or (== op 2) (== op 29)) (set color (dl-glyph-colour source at)))
+      (if (and (== clipping 1) (>= mask-depth 16)) (return -1))
+      (while (< py h)
+       (do (ra-row edges rule py 0 w coverage hits)
+        (let [^:mut ^I32 px 0]
+         (while (< px w)
+          (let [^I32 cover (su-mul (cells-at coverage px) (cells-at masks (+ (* mask-depth area) (* py w) px)))]
+           (if (== clipping 1) (cells-push masks cover)
+            (let [^I32 a (su-mul cover (sv-alpha color)) ^:mut ^I32 r 255 ^:mut ^I32 g 255 ^:mut ^I32 b 255]
+             (if (== alpha-only 0) (do (set r (fm-component color 0)) (set g (fm-component color 1)) (set b (fm-component color 2))))
+             (su-composite pixels px py r g b a blend 3)))
+           (set px (+ px 1)))))
+        (set py (+ py 1))))
+      (if (== clipping 1) (set mask-depth (+ mask-depth 1)))))
+    (if (== op 5) (do (if (<= mask-depth 0) (return -1)) (cells-drop masks (* mask-depth area)) (set mask-depth (- mask-depth 1))))
+    (if (== op 3)
+     (let [^Cells current-clip (new-cells) ^Cells child (new-cells)]
+      (fr-copy masks (* mask-depth area) (* (+ mask-depth 1) area) current-clip)
+      (if (< (fr-picture (dl-arg source at 0) (dl-arg source at 1) (dl-arg source at 2) (dl-arg source at 3) (dl-arg source at 4)
+                       faces data rows matrix current-clip bgbase x y pitch w h (+ depth 1) alpha-only child) 0) (return -1))
+      (su-group pixels child 0 0 255 blend 3)))
+    ;; These require their native primitive-specific composite adapters;
+    ;; refusing is preferable to silently dropping paint from a source image.
+    (if (or (== op 11) (or (== op 17) (or (== op 21) (or (== op 31) (or (== op 6) (or (== op 32) (== op 41))))))) (return -1))
+    (set at next)))
+  (if (!= (cells-len blend-stack) 0) (return -1)))
+ (return 0))
+(defn ^I32 fr-inflate [^Cells data ^I32 from ^I32 count ^I32 expected ^:mut ^Cells raw]
+ (if (or (< from 0) (or (< count 0) (> (+ from count) (cells-len data)))) (return -1))
+ (if (or (< expected 0) (> expected 33554432)) (return -1))
+ (let [^Cells compressed (new-cells)]
+  (fr-copy data from (+ from count) compressed)
+  (if (!= (iz-zlib-limit compressed raw (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) expected) 0) (return -1))
+  (if (!= (cells-len raw) expected) (return -1))) (return 0))
+(defn ^I32 fr-inverse [^Cells matrix ^:mut ^Cells inverse]
+ (cells-drop inverse 0)
+ (let [^I64 det (- (* (i64 (cells-at matrix 0)) (i64 (cells-at matrix 3)))
+                     (* (i64 (cells-at matrix 1)) (i64 (cells-at matrix 2)))) ^:mut ^I32 i 0]
+  (if (== det (i64 0)) (return -1))
+  (while (< i 4)
+   (let [^:mut ^I32 at i ^:mut ^I64 sign (i64 1)]
+    (if (== i 0) (set at 3)) (if (== i 3) (set at 0))
+    (if (or (== i 1) (== i 2)) (set sign (i64 -1)))
+    (let [^I64 value (quot (* (* (i64 (cells-at matrix at)) sign) (i64 4294967296)) det)]
+     (if (or (> value (i64 134217728)) (< value (i64 -134217728))) (return -1))
+     (cells-push inverse (i32 value))) (set i (+ i 1))))) (return 0))
+(defn ^I32 fr-decode [^I32 id ^Cells data ^Cells rows ^:mut ^Cells raw ^:mut ^Cells alpha ^:mut ^Cells info]
+ (let [^I32 base (* id 13) ^I32 w (cells-at rows (+ base 2)) ^I32 h (cells-at rows (+ base 3))
+       ^I32 c (cells-at rows (+ base 4)) ^I32 depth (cells-at rows (+ base 7)) ^I32 kind (cells-at rows (+ base 6))
+       ^:mut ^I32 stride (quot (+ (* (* w c) depth) 7) 8) ^:mut ^I32 from 0]
+  (if (or (<= w 0) (or (<= h 0) (> (* (i64 w) (i64 h)) (i64 4194304)))) (return -1))
+  (if (and (!= c 1) (!= c 3)) (return -1))
+  (if (== kind 1) (do (set stride (+ stride 1)) (set from 1)))
+  (if (< (fr-inflate data (cells-at rows base) (cells-at rows (+ base 1)) (* stride h) raw) 0) (return -1))
+  (if (== kind 1) (pr-unfilter raw 0 (- stride 1) h (quot (+ (* c depth) 7) 8)))
+  (let [^I32 a-depth (cells-at rows (+ base 12)) ^I32 a-stride (quot (+ (* w a-depth) 7) 8)]
+   (if (> (cells-at rows (+ base 11)) 0)
+    (if (< (fr-inflate data (cells-at rows (+ base 10)) (cells-at rows (+ base 11)) (* a-stride h) alpha) 0) (return -1)))
+   (cells-push info stride) (cells-push info from) (cells-push info a-stride))) (return 0))
+(defn ^I32 fr-pixel [^I32 id ^Cells data ^Cells rows ^Cells raw ^Cells alpha ^Cells info ^I32 x ^I32 y ^I32 alpha-only]
+ (let [^I32 base (* id 13) ^I32 c (cells-at rows (+ base 4)) ^I32 depth (cells-at rows (+ base 7))
+       ^:mut ^I32 r 255 ^:mut ^I32 g 255 ^:mut ^I32 b 255 ^:mut ^I32 a 255]
+  (if (> (cells-len alpha) 0)
+   (set a (pr-scale (pr-sample-at alpha 0 (cells-at info 2) (cells-at rows (+ base 12)) 1 x y 0) (cells-at rows (+ base 12)))))
+  (if (== alpha-only 0)
+   (let [^I32 v (pr-sample-at raw (cells-at info 1) (cells-at info 0) depth c x y 0)]
+    (if (> (cells-at rows (+ base 9)) 0)
+     (let [^I32 palette (+ (cells-at rows (+ base 8)) (* v 3))]
+      (if (>= (+ palette 2) (cells-len data)) (return 0))
+      (set r (cells-at data palette)) (set g (cells-at data (+ palette 1))) (set b (cells-at data (+ palette 2))))
+     (do (set r (pr-scale v depth)) (set g r) (set b r)
+      (if (== c 3)
+       (do (set g (pr-scale (pr-sample-at raw (cells-at info 1) (cells-at info 0) depth c x y 1) depth))
+           (set b (pr-scale (pr-sample-at raw (cells-at info 1) (cells-at info 0) depth c x y 2) depth))))))))
+  (let [^:mut ^I32 color (fm-pack r g b a) ^I32 flags (cells-at rows (+ base 5))]
+   (if (and (== alpha-only 0) (>= flags 8))
+    (let [^I32 program (- (quot flags 8) 1)]
+     (if (or (< program 0) (>= (+ program 1) (cells-len data))) (return 0))
+     (set color (fm-tint data program color))))
+   (return color))))
+(defn ^I32 fr-picture [^I32 id ^I32 dx ^I32 dy ^I32 width ^I32 height ^Blobs faces ^Cells data ^Cells rows
+                       ^Cells parent ^Cells clip ^I32 bgbase ^I32 x ^I32 y ^I32 pitch ^I32 w ^I32 h
+                       ^I32 depth ^I32 alpha-only ^:mut ^Cells pixels]
+ (su-new pixels w h)
+ (if (or (< id 0) (>= (+ (* id 13) 12) (cells-len rows))) (return 0))
+ (let [^I32 base (* id 13) ^I32 kind (cells-at rows (+ base 6)) ^I32 rw (cells-at rows (+ base 2)) ^I32 rh (cells-at rows (+ base 3))
+       ^Cells local (new-cells) ^Cells matrix (new-cells) ^:mut ^I32 sx rw ^:mut ^I32 sy rh]
+  (if (or (<= rw 0) (or (<= rh 0) (or (<= width 0) (<= height 0)))) (return 0))
+  (if (and (!= kind 4) (!= kind 5)) (do (set sx (* rw 64)) (set sy (* rh 64))))
+  (cells-push local (vp-div (* (i64 width) (i64 65536)) (i64 sx))) (cells-push local 0) (cells-push local 0)
+  (cells-push local (vp-div (* (i64 height) (i64 65536)) (i64 sy))) (cells-push local (* dx 16)) (cells-push local (* dy 16))
+  (if (== (vp-compose parent local matrix) 0) (return -1))
+  (if (or (== kind 4) (== kind 5))
+   (let [^Cells commands (new-cells)]
+    (fr-copy data (cells-at rows base) (+ (cells-at rows base) (cells-at rows (+ base 1))) commands)
+    (return (fr-render commands 0 (cells-len commands) faces data rows matrix clip bgbase x y pitch w h depth alpha-only pixels))))
+  (if (or (< kind 0) (> kind 2)) (return -1))
+  ;; JPEG's alpha is its opaque decoded rectangle. RGB composite fallback
+  ;; requires decoded samples; native per-image tint functions handle JPEG RGB.
+  (if (and (== kind 0) (== alpha-only 0)) (return -1))
+  (let [^Cells inverse (new-cells) ^Cells raw (new-cells) ^Cells alpha (new-cells) ^Cells info (new-cells) ^:mut ^I32 py 0]
+   (if (< (fr-inverse matrix inverse) 0) (return 0))
+   (if (!= kind 0) (if (< (fr-decode id data rows raw alpha info) 0) (return -1)))
+   (while (< py h)
+    (let [^:mut ^I32 px 0]
+     (while (< px w)
+      (let [^I64 wx (- (+ (* (i64 x) (i64 16)) (* (i64 px) (* (i64 pitch) (i64 16))) (* (i64 pitch) (i64 8))) (i64 (cells-at matrix 4)))
+            ^I64 wy (- (+ (* (i64 y) (i64 16)) (* (i64 py) (* (i64 pitch) (i64 16))) (* (i64 pitch) (i64 8))) (i64 (cells-at matrix 5)))
+            ^I64 lx (quot (+ (* (i64 (cells-at inverse 0)) wx) (* (i64 (cells-at inverse 2)) wy)) (i64 65536))
+            ^I64 ly (quot (+ (* (i64 (cells-at inverse 1)) wx) (* (i64 (cells-at inverse 3)) wy)) (i64 65536))]
+       (if (and (>= lx (i64 0)) (and (>= ly (i64 0)) (and (< lx (* (i64 rw) (i64 1024))) (< ly (* (i64 rh) (i64 1024))))))
+        (let [^:mut ^I32 color -1 ^:mut ^I32 a 255]
+         (if (!= kind 0) (set color (fr-pixel id data rows raw alpha info (i32 (quot lx (i64 1024))) (i32 (quot ly (i64 1024))) alpha-only)))
+         (set a (sv-alpha color))
+         (if (== (cells-len clip) (* w h)) (set a (su-mul a (cells-at clip (+ (* py w) px)))))
+         (su-over pixels px py (fm-component color 0) (fm-component color 1) (fm-component color 2) a)))
+       (set px (+ px 1))))) (set py (+ py 1))))) (return 0))

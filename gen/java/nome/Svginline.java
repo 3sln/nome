@@ -207,6 +207,7 @@ public final class Svginline {
             int selectedRoot = nome.Port.cellsAt(selected, 0);
             nome.Port.cellsSet(ss, (((selectedRoot * Svgstyle.ssStride()) + 54) * 6) + 5, 0);
             nome.Port.cellsSet(ss, (((selectedRoot * Svgstyle.ssStride()) + 55) * 6) + 5, 0);
+            nome.Port.cellsSet(ss, (((selectedRoot * Svgstyle.ssStride()) + 57) * 6) + 5, 0);
             Svgasset.saRestyle(out, own, oa, ot, ss, sv);
         }
         return Svgasset.saContextSet(out, 1, base, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells());

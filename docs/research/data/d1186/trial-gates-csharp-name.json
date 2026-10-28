@@ -1,0 +1,16 @@
+{
+  "implementation_sha256": "d2dc5b09c4b6b497ec931cc11d652c9ee2d948611b28339b3f21e2c5e62a7ec5",
+  "commands": [
+    {
+      "gate": "unit",
+      "args": [
+        "bb",
+        "unit"
+      ],
+      "exit": 1,
+      "green": false,
+      "seconds": 28.70547137502581,
+      "log": "gate-unit.txt.gz"
+    }
+  ]
+}

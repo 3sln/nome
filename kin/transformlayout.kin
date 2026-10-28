@@ -2,22 +2,30 @@
 (ns nome.transformlayout
   (:require [nome.lang :refer [I32 Blob Cells new-cells]]
             [nome.port :refer [cells-at cells-len cells-set cells-push cells-drop]]
-            [nome.boxtree :refer [bx-count]]
+            [nome.boxtree :refer [bx-count bx-at bf-el]]
             [nome.htmltransform :refer [ht-active ht-any]]
+            [nome.filtervalue :refer [fv-enabled fv-active]]
             [nome.positioned :refer [po-parents]]
+            [nome.dom :refer [node-at nf-parent nf-kind nk-document]]
             [nome.round :refer [rd-fx-stride]]
-            [kin.lang :refer [defn return let set while if do + - * < > >= == and]]))
+            [kin.lang :refer [defn return let set while if do + - * < > >= == and or]]))
+(defn ^I32 tl-filter [^Cells boxes ^Cells nodes ^Blob t ^Cells rows ^I32 box]
+ (let [^I32 el (bx-at boxes box (bf-el))]
+  (if (< el 0) (return 0))
+  (let [^I32 parent (node-at nodes el (nf-parent))]
+   (if (and (>= parent 0) (== (node-at nodes parent (nf-kind)) (nk-document))) (return 0)))
+  (return (fv-active t rows el))))
 (defn ^:pub ^I32 tl-position [^Cells boxes ^Cells kids ^Cells nodes ^Blob t ^Cells rows
                               ^:mut ^Cells fixed ^:mut ^Cells abs ^:mut ^Cells posn ^:mut ^Cells rel]
-  (if (== (ht-any t rows) 0) (return 0))
+  (if (and (== (ht-any t rows) 0) (== (fv-enabled rows) 0)) (return 0))
   (let [^Cells parents (new-cells) ^:mut ^I32 b 0 ^:mut ^I32 i 0 ^:mut ^I32 kept 0]
     (po-parents boxes kids parents)
     (while (< b (bx-count boxes))
-      (do (if (== (ht-active boxes nodes t rows b) 1) (cells-set posn b 1)) (set b (+ b 1))))
+      (do (if (or (== (ht-active boxes nodes t rows b) 1) (== (tl-filter boxes nodes t rows b) 1)) (cells-set posn b 1)) (set b (+ b 1))))
     (while (< i (cells-len fixed))
       (let [^I32 box (cells-at fixed i) ^:mut ^I32 cb (cells-at parents box) ^:mut ^I32 found -1]
         (while (and (>= cb 0) (< found 0))
-          (if (== (ht-active boxes nodes t rows cb) 1) (set found cb) (set cb (cells-at parents cb))))
+          (if (or (== (ht-active boxes nodes t rows cb) 1) (== (tl-filter boxes nodes t rows cb) 1)) (set found cb) (set cb (cells-at parents cb))))
         (let [^:mut ^I32 k 0]
           (while (< k (rd-fx-stride))
             (do (if (>= found 0) (cells-push abs (cells-at fixed (+ i k)))

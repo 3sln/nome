@@ -2345,4 +2345,7 @@ public final class Props {
     public static int propImageRendering() {
         return 243;
     }
+    public static int propFilter() {
+        return 175;
+    }
 }

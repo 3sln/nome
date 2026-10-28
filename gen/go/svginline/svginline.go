@@ -223,6 +223,7 @@ func SlStyled(nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32
 		var selectedRoot int32 = port.CellsAt(selected, 0)
 		port.CellsSet(ss, (((selectedRoot*svgstyle.SsStride())+54)*6)+5, 0)
 		port.CellsSet(ss, (((selectedRoot*svgstyle.SsStride())+55)*6)+5, 0)
+		port.CellsSet(ss, (((selectedRoot*svgstyle.SsStride())+57)*6)+5, 0)
 		svgasset.SaRestyle(out, own, oa, ot, ss, sv)
 	}
 	return svgasset.SaContextSet(out, 1, base, port.NewCells(), port.NewCells(), port.NewCells())

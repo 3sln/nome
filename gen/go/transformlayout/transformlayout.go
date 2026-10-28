@@ -5,14 +5,28 @@ package transformlayout
 
 import (
 	"nome/boxtree"
+	"nome/dom"
+	"nome/filtervalue"
 	"nome/htmltransform"
 	"nome/port"
 	"nome/positioned"
 	"nome/round"
 )
 
+func tlFilter(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, box int32) int32 {
+	var el int32 = boxtree.BxAt(boxes, box, boxtree.BfEl())
+	if el < 0 {
+		return 0
+	}
+	var parent int32 = dom.NodeAt(nodes, el, dom.NfParent())
+	if (parent >= 0) && (dom.NodeAt(nodes, parent, dom.NfKind()) == dom.NkDocument()) {
+		return 0
+	}
+	return filtervalue.FvActive(t, rows, el)
+}
+
 func TlPosition(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, fixed *port.Cells, abs *port.Cells, posn *port.Cells, rel *port.Cells) int32 {
-	if htmltransform.HtAny(t, rows) == 0 {
+	if (htmltransform.HtAny(t, rows) == 0) && (filtervalue.FvEnabled(rows) == 0) {
 		return 0
 	}
 	var parents *port.Cells = port.NewCells()
@@ -21,7 +35,7 @@ func TlPosition(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte
 	var kept int32 = 0
 	positioned.PoParents(boxes, kids, parents)
 	for b < boxtree.BxCount(boxes) {
-		if htmltransform.HtActive(boxes, nodes, t, rows, b) == 1 {
+		if (htmltransform.HtActive(boxes, nodes, t, rows, b) == 1) || (tlFilter(boxes, nodes, t, rows, b) == 1) {
 			port.CellsSet(posn, b, 1)
 		}
 		b += 1
@@ -31,7 +45,7 @@ func TlPosition(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte
 		var cb int32 = port.CellsAt(parents, box)
 		var found int32 = -1
 		for (cb >= 0) && (found < 0) {
-			if htmltransform.HtActive(boxes, nodes, t, rows, cb) == 1 {
+			if (htmltransform.HtActive(boxes, nodes, t, rows, cb) == 1) || (tlFilter(boxes, nodes, t, rows, cb) == 1) {
 				found = cb
 			} else {
 				cb = port.CellsAt(parents, cb)

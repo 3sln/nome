@@ -23,11 +23,11 @@
    (if (> bounded 16) (return bounded)))) (return 16))
 (defn ^I32 sr-copy [^Cells src ^I32 start ^I32 end ^:mut ^Cells dst]
  (let [^:mut ^I32 i start] (while (< i end) (do (cells-push dst (cells-at src i)) (set i (+ i 1))))) (return 0))
-(defn ^I32 sr-zlib [^Cells src ^:mut ^Cells data]
+(defn ^:pub ^I32 sr-zlib [^Cells src ^:mut ^Cells data]
  (let [^Cells z (new-cells)]
   (dz-zlib src z (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells))
   (sr-copy z 0 (cells-len z) data) (return (cells-len z))))
-(defn ^I32 sr-image [^Cells pixels ^I32 color ^I32 w ^I32 h ^:mut ^Cells data ^:mut ^Cells rows]
+(defn ^:pub ^I32 sr-image [^Cells pixels ^I32 color ^I32 w ^I32 h ^:mut ^Cells data ^:mut ^Cells rows]
  (let [^Cells rgb (new-cells) ^Cells alpha (new-cells) ^:mut ^I32 y 0
        ^I32 a (sv-alpha color) ^I32 id (quot (cells-len rows) 13)
        ^:mut ^I32 positive (rem color 16777216)]
@@ -42,7 +42,7 @@
   (let [^I32 rgb-start (cells-len data) ^I32 rgb-size (sr-zlib rgb data)
         ^I32 alpha-start (cells-len data) ^I32 alpha-size (sr-zlib alpha data)]
    (cells-push rows rgb-start) (cells-push rows rgb-size) (cells-push rows w) (cells-push rows h)
-   (cells-push rows 3) (cells-push rows 0) (cells-push rows 2) (cells-push rows 8)
+   (cells-push rows 3) (cells-push rows 1) (cells-push rows 2) (cells-push rows 8)
    (cells-push rows 0) (cells-push rows 0) (cells-push rows alpha-start) (cells-push rows alpha-size) (cells-push rows 8))
   (return id)))
 (defn ^:pub ^I32 sr-clip-point [^I64 value]
@@ -67,7 +67,7 @@
     (let [^I32 ex (cells-at edges i) ^I32 ey (cells-at edges (+ i 1))]
      (cells-set edges i (+ ox (i32 (quot (* (i64 ex) (i64 size)) divisor))))
      (cells-set edges (+ i 1) (+ oy (i32 (quot (* (i64 ey) (i64 size)) divisor)))) (set i (+ i 2)))))) (return 0))
-(defn ^I32 sr-edges [^Cells tape ^I32 at ^Blobs faces ^I32 x ^I32 y ^I32 pitch ^:mut ^Cells edges]
+(defn ^:pub ^I32 sr-edges [^Cells tape ^I32 at ^Blobs faces ^I32 x ^I32 y ^I32 pitch ^:mut ^Cells edges]
  (cells-drop edges 0)
  (let [^I32 op (dl-op tape at)]
   (if (or (== op (dl-fill)) (== op (dl-clip-push)))

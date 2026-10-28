@@ -668,8 +668,12 @@ func UsImageRendering() int32 {
 	return 168
 }
 
+func UsFilter() int32 {
+	return 169
+}
+
 func UtExtraCount() int32 {
-	return 36
+	return 37
 }
 
 func UtExtraProp(field int32) int32 {
@@ -778,10 +782,16 @@ func UtExtraProp(field int32) int32 {
 	if field == 34 {
 		return props.PropIsolation()
 	}
-	return props.PropImageRendering()
+	if field == 35 {
+		return props.PropImageRendering()
+	}
+	return props.PropFilter()
 }
 
 func UtExtraField(prop int32) int32 {
+	if prop == props.PropFilter() {
+		return 36
+	}
 	if prop == props.PropImageRendering() {
 		return 35
 	}

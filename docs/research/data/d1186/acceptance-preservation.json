@@ -1,0 +1,10 @@
+{
+  "previous_documents": 70,
+  "documents": 71,
+  "unchanged_contracts": 70,
+  "unchanged_chrome_rows": 70,
+  "unchanged_prior_fingerprints": 99,
+  "manual_reference_sha256": "8811d3845263bbc501fc571b00f96293c8a8ab19ebe004610b576b61a238b1c8",
+  "global_thresholds_unchanged": true,
+  "oracle_exceptions_added": 0
+}

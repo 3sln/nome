@@ -21,7 +21,8 @@
 ;; division the box model and the adjoining facts already use: the host reads the
 ;; declarations, kin does the arithmetic.
 (ns nome.dlbuild
-  (:require [nome.imagerender :refer [ir-push ir-pop]]
+  (:require [nome.filtervalue :refer [fv-push-box fv-pop fv-programs]]
+            [nome.imagerender :refer [ir-push ir-pop]]
             [nome.maskeffect :refer [hm-start hm-wrap]]
             [nome.clipeffect :refer [hc-start hc-wrap]]
             [nome.shadowvalue :refer [sv-start sv-last sv-has sv-alpha]]
@@ -2142,7 +2143,7 @@
         ^I32 shi (db-ix-hi ix page)
         ^:mut ^I32 si (db-ix-lo ix page)
         ^I32 overflow-start (ov-start images)
-        ^I32 shadow-start (sv-start radii)
+        ^I32 shadow-start (sv-start radii) ^I32 filter-programs (fv-programs radii)
         ^:mut ^I32 wrote 0 ^I32 clip-start (im-prefix images (im-clip-magic))]
     (if (> (cells-len ix) 0)
       (if (== (cells-at ix (- (cells-len ix) 1)) (db-owned-marker)) (set tagged 1)))
@@ -2237,9 +2238,11 @@
                     (if (== phase (pa-group-begin))
                       (do (cells-push group-starts (cells-len tape))
                           (if (or (!= (bg-group-param colours box) 255) (and (< (hc-start images) 0) (< (hm-start images) 0))) (dl-put-group tape (bg-group-param colours box)))
+                          (fv-push-box radii box tape)
                           (set wrote (+ wrote 1))))
                     (if (== phase (pa-group-end))
-                      (do (if (or (!= (bg-group-param colours box) 255) (and (< (hc-start images) 0) (< (hm-start images) 0))) (dl-put-ungroup tape))
+                      (do (if (== (sv-has radii box 4) 1) (fv-pop tape))
+                          (if (or (!= (bg-group-param colours box) 255) (and (< (hc-start images) 0) (< (hm-start images) 0))) (dl-put-ungroup tape))
                           (if (> (cells-len group-starts) 0)
                             (let [^I32 first (cells-at group-starts (- (cells-len group-starts) 1))]
                               (cells-drop group-starts (- (cells-len group-starts) 1))
@@ -2266,7 +2269,7 @@
                                                      quad tape)]
                             (set wrote (+ wrote pic))
                             (if (== pic 0)
-                              (do (if (and (< shadow-start (cells-len radii)) (== (sv-has radii box 2) 1))
+                              (do (if (or (and (< shadow-start (cells-len radii)) (== (sv-has radii box 2) 1)) (and (== filter-programs 1) (== (tx-space texts box) (bg-none))))
                                     (do (if (== tagged 1) (dl-put-owner tape -1))
                                         (set wrote (+ wrote (db-text-shadows radii texts runs windows p box x y quad tape)))
                                         (if (== tagged 1)

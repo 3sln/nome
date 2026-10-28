@@ -2512,6 +2512,7 @@ public final class Dlbuild {
         int si = dbIxLo(ix, page);
         int overflowStart = Overflowpaint.ovStart(images);
         int shadowStart = Shadowvalue.svStart(radii);
+        int filterPrograms = Filtervalue.fvPrograms(radii);
         int wrote = 0;
         int clipStart = Imagemeta.imPrefix(images, Imagemeta.imClipMagic());
         if (nome.Port.cellsLen(ix) > 0) {
@@ -2645,9 +2646,13 @@ public final class Dlbuild {
                         if ((bgGroupParam(colours, box) != 255) || ((Clipeffect.hcStart(images) < 0) && (Maskeffect.hmStart(images) < 0))) {
                             Displaylist.dlPutGroup(tape, bgGroupParam(colours, box));
                         }
+                        Filtervalue.fvPushBox(radii, box, tape);
                         wrote += 1;
                     }
                     if (phase == Paint.paGroupEnd()) {
+                        if (Shadowvalue.svHas(radii, box, 4) == 1) {
+                            Filtervalue.fvPop(tape);
+                        }
                         if ((bgGroupParam(colours, box) != 255) || ((Clipeffect.hcStart(images) < 0) && (Maskeffect.hmStart(images) < 0))) {
                             Displaylist.dlPutUngroup(tape);
                         }
@@ -2679,7 +2684,7 @@ public final class Dlbuild {
                         int pic = dbPicture(images, colours, borders, radii, box, x, y, w, h, path, quad, tape);
                         wrote += pic;
                         if (pic == 0) {
-                            if ((shadowStart < nome.Port.cellsLen(radii)) && (Shadowvalue.svHas(radii, box, 2) == 1)) {
+                            if (((shadowStart < nome.Port.cellsLen(radii)) && (Shadowvalue.svHas(radii, box, 2) == 1)) || ((filterPrograms == 1) && (txSpace(texts, box) == bgNone()))) {
                                 if (tagged == 1) {
                                     Displaylist.dlPutOwner(tape, -1);
                                 }

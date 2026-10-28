@@ -1607,6 +1607,17 @@ transparency group. SVG references use page mask scopes 41/42 and page-space
 Forms, while masked content retains native group ownership. Geometry, precision and browser/identity evidence are in
 [HTML clipping research](docs/research/css-html-clips.md).
 
+**CSS filter functions (D1186).** HTML and SVG apply ordered drop-shadow,
+opacity, grayscale, sepia, saturate, hue-rotate, invert, brightness and contrast
+functions in nonlinear sRGB. Consecutive RGB functions retain Q16 channels through
+each clamp and round only at final paint serialization. Native solids, strokes, glyphs, gradient subdivisions
+and source-preserving image tint functions retain vector structure. Opacity and
+zero-sigma shadows use native isolated groups/alpha masks. Positive-sigma shadows
+reuse D1174 bounded alpha sampling; nonlinear translucent composites require a
+bounded sampled source before color mapping. Limits and explicit admission gaps
+are in [filter evidence](docs/research/css-filters.md). General blur(), backdrop-filter
+and URL filter graphs remain parked. No host implements effect logic.
+
 **Sticky print constraints (D1185).** `position: sticky` retains normal-flow
 allocation and receives a visual inset constraint against the unscrolled initial
 print scrollport or nearest nested scroll container. Percentages and inset math

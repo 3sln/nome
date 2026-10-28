@@ -33,13 +33,13 @@ pub(crate) fn sr_copy(src: &mut crate::port::Cells, start: i32, end: i32, mut ds
     }
     return 0;
 }
-pub(crate) fn sr_zlib(src: &mut crate::port::Cells, mut data: &mut crate::port::Cells) -> i32 {
+pub fn sr_zlib(src: &mut crate::port::Cells, mut data: &mut crate::port::Cells) -> i32 {
     let z: &mut crate::port::Cells = &mut crate::port::Cells::new();
     dz_zlib(src, z, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
     sr_copy(z, 0, crate::port::cells_len(z), data);
     return crate::port::cells_len(z);
 }
-pub(crate) fn sr_image(pixels: &mut crate::port::Cells, color: i32, w: i32, h: i32, mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells) -> i32 {
+pub fn sr_image(pixels: &mut crate::port::Cells, color: i32, w: i32, h: i32, mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells) -> i32 {
     let rgb: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let alpha: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut y: i32 = 0;
@@ -69,7 +69,7 @@ pub(crate) fn sr_image(pixels: &mut crate::port::Cells, color: i32, w: i32, h: i
     crate::port::cells_push(rows, w);
     crate::port::cells_push(rows, h);
     crate::port::cells_push(rows, 3);
-    crate::port::cells_push(rows, 0);
+    crate::port::cells_push(rows, 1);
     crate::port::cells_push(rows, 2);
     crate::port::cells_push(rows, 8);
     crate::port::cells_push(rows, 0);
@@ -124,7 +124,7 @@ pub(crate) fn sr_glyph_edges(font: &[u8], gid: i32, size: i32, pitch: i32, ox: i
     }
     return 0;
 }
-pub(crate) fn sr_edges(tape: &mut crate::port::Cells, at: i32, faces: &[&[u8]], x: i32, y: i32, pitch: i32, mut edges: &mut crate::port::Cells) -> i32 {
+pub fn sr_edges(tape: &mut crate::port::Cells, at: i32, faces: &[&[u8]], x: i32, y: i32, pitch: i32, mut edges: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(edges, 0);
     let op: i32 = dl_op(tape, at);
     if (op == dl_fill()) || (op == dl_clip_push()) {

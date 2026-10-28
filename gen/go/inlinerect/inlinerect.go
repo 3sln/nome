@@ -8,6 +8,7 @@ import (
 	"nome/boxtree"
 	"nome/display"
 	"nome/dom"
+	"nome/filtervalue"
 	"nome/fragment"
 	"nome/geom"
 	"nome/linebox"
@@ -256,6 +257,9 @@ func irBoxNeeded(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cell
 		if shadowvalue.SvOutlineStyle(t, rows, el) > 0 {
 			return 1
 		}
+	}
+	if (filtervalue.FvEnabled(rows) == 1) && (filtervalue.FvActive(t, rows, el) == 1) {
+		return 1
 	}
 	if usedlen.UlAlpha(lens, nodes, el) < 255 {
 		return 1

@@ -1,0 +1,140 @@
+;; D1186. RGB mapping distributes through ordinary source-over when all paints
+;; are opaque, or when each channel uses one affine clamp branch on the source
+;; colour hull. Otherwise the completed composite must be sampled once.
+(ns nome.filteradmit
+ (:require [nome.lang :refer [I32 Cells new-cells]]
+           [nome.port :refer [cells-at cells-set cells-len cells-push]]
+           [nome.displaylist :refer [dl-op dl-next dl-arg dl-fill-colour dl-glyph-colour]]
+           [nome.filtermath :refer [fm-matrix fm-fraction fm-component fm-channel fm-pack]]
+           [nome.filterresource :refer [fi-identity fi-noop]]
+           [nome.shadowvalue :refer [sv-alpha]]
+           [kin.lang :refer [defn declarefn return let set while if do + - * quot rem < > <= >= == != and or]]))
+(defn ^I32 fu-match [^Cells source ^I32 p ^I32 end ^I32 begin ^I32 finish]
+ (let [^:mut ^I32 at p ^:mut ^I32 depth 1]
+  (while (< at end)
+   (do (if (== (dl-op source at) begin) (set depth (+ depth 1)))
+       (if (== (dl-op source at) finish) (set depth (- depth 1)))
+       (if (== depth 0) (return at)) (set at (dl-next source at))))) (return -1))
+(defn ^I32 fu-units [^Cells source ^I32 from ^I32 end]
+ (let [^:mut ^I32 p from ^:mut ^I32 count 0 ^:mut ^I32 invisible 0]
+  (while (< p end)
+   (let [^I32 op (dl-op source p) ^:mut ^I32 next (dl-next source p)]
+    (if (== op 25) (set invisible (dl-arg source p 0))) (if (== op 26) (set invisible 0))
+    (if (or (== op 7) (or (== op 18) (== op 41)))
+     (let [^:mut ^I32 finish 8]
+      (if (== op 18) (set finish 19)) (if (== op 41) (set finish 42))
+      (let [^I32 stop (fu-match source next end op finish)]
+       (if (< stop 0) (return -1)) (set next (dl-next source stop)) (set count (+ count 1)))))
+    (if (or (or (== op 1) (or (== op 10) (or (== op 11) (== op 17))))
+            (or (or (== op 3) (or (== op 6) (or (== op 21) (or (== op 31) (== op 32)))))
+                (and (!= invisible 3) (or (== op 2) (== op 29))))) (set count (+ count 1)))
+    (set p next))) (return count)))
+(defn ^I32 fu-color [^I32 color ^:mut ^Cells colors ^:mut ^Cells state]
+ (if (== (sv-alpha color) 0) (return 0))
+ (if (< (sv-alpha color) 255) (cells-set state 0 1))
+ (if (> (cells-len colors) 65536) (return -1))
+ (cells-push colors color) (return 0))
+(declarefn fu-gather)
+(defn ^I32 fu-image [^I32 id ^Cells data ^Cells rows ^I32 depth ^I32 bgbase ^I32 outer-alpha ^:mut ^Cells colors ^:mut ^Cells state]
+ (let [^I32 base (* id 13)]
+  (if (or (< id 0) (>= (+ base 12) (cells-len rows))) (return 0))
+  (let [^I32 kind (cells-at rows (+ base 6))]
+   (if (or (== kind 4) (== kind 5))
+    (let [^Cells child (new-cells) ^:mut ^I32 p 0 ^I32 start (cells-at rows base) ^I32 count (cells-at rows (+ base 1))]
+     (while (< p count) (do (cells-push child (cells-at data (+ start p))) (set p (+ p 1))))
+     (return (fu-gather child 0 count data rows (+ depth 1) bgbase outer-alpha colors state))))
+   (cells-set state 2 (+ (cells-at state 2) 1)) (cells-set state 3 (+ (cells-at state 3) 1))
+   (if (> (cells-at rows (+ base 11)) 0) (cells-set state 0 1))
+   (if (> (cells-at rows (+ base 9)) 0)
+    (let [^:mut ^I32 p 0 ^I32 start (cells-at rows (+ base 8)) ^I32 count (cells-at rows (+ base 9))]
+     (while (< p count)
+      (do (if (< (fu-color (fm-pack (cells-at data (+ start p)) (cells-at data (+ start p 1)) (cells-at data (+ start p 2)) 255) colors state) 0) (return -1))
+          (set p (+ p 3)))))
+    (let [^:mut ^I32 corner 0]
+     (while (< corner 8)
+      (let [^I32 r (* (rem corner 2) 255) ^I32 g (* (rem (quot corner 2) 2) 255) ^I32 b (* (quot corner 4) 255)]
+       (if (< (fu-color (fm-pack r g b 255) colors state) 0) (return -1)) (set corner (+ corner 1)))))))) (return 0))
+(defn ^I32 fu-gather [^Cells source ^I32 from ^I32 end ^Cells data ^Cells rows ^I32 depth ^I32 bgbase ^I32 outer-alpha ^:mut ^Cells colors ^:mut ^Cells state]
+ (if (> depth 64) (return -1))
+ (let [^I32 units (fu-units source from end) ^:mut ^I32 p from ^:mut ^I32 invisible 0]
+  (if (< units 0) (return -1))
+  (while (< p end)
+   (let [^I32 op (dl-op source p) ^:mut ^I32 next (dl-next source p) ^:mut ^I32 child-alpha 0]
+    (if (and (== outer-alpha 1) (== units 1)) (set child-alpha 1))
+    (if (== op 25) (set invisible (dl-arg source p 0))) (if (== op 26) (set invisible 0))
+    (if (and (== op 43) (> (dl-arg source p 0) 0)) (cells-set state 1 1))
+    (if (or (== op 7) (or (== op 18) (== op 41)))
+     (let [^:mut ^I32 finish 8 ^:mut ^I32 alpha (rem (dl-arg source p 0) 256)]
+      (if (== op 18) (set finish 19)) (if (== op 41) (do (set finish 42) (set alpha 128)))
+      (if (and (== child-alpha 0) (< alpha 255)) (cells-set state 0 1))
+      (if (and (== op 7) (> (rem (quot (dl-arg source p 0) 256) 16) 0)) (cells-set state 1 1))
+      (let [^I32 stop (fu-match source next end op finish)]
+       (if (< stop 0) (return -1))
+       (if (< (fu-gather source next stop data rows (+ depth 1) bgbase child-alpha colors state) 0) (return -1))
+       (set next (dl-next source stop)))))
+    (if (or (== op 1) (or (== op 10) (or (== op 11) (and (!= invisible 3) (or (== op 2) (== op 29))))))
+     (let [^:mut ^I32 color (dl-fill-colour source p)]
+      (if (== op 11) (set color (dl-arg source p 1)))
+      (if (or (== op 2) (== op 29)) (set color (dl-glyph-colour source p)))
+      (if (< (fu-color color colors state) 0) (return -1))
+      (cells-set state 2 (+ (cells-at state 2) 1))))
+    (if (== op 17)
+     (let [^I32 record (+ p 4 (dl-arg source p 1)) ^:mut ^I32 stop 0 ^I32 count (cells-at source (+ record 14))]
+      (while (< stop count)
+       (do (if (< (cells-at source (+ record 17 (* stop 3))) 65536) (cells-set state 0 1))
+           (if (< (fu-color (cells-at source (+ record 16 (* stop 3))) colors state) 0) (return -1))
+           (set stop (+ stop 1))))
+      (if (== (cells-at source record) 4)
+       (let [^I32 meta (+ record 17 (* count 3)) ^I32 vertices (cells-at source (+ record 21 (* count 3))) ^:mut ^I32 vertex 0]
+        (if (or (< vertices 0) (or (> vertices 65536) (> (+ meta 5 (* vertices 4)) next))) (return -1))
+        (while (< vertex vertices)
+         (let [^I32 color (+ meta 7 (* vertex 4))]
+          (if (< (cells-at source (+ color 1)) 65536) (cells-set state 0 1))
+          (if (< (fu-color (cells-at source color) colors state) 0) (return -1))
+          (set vertex (+ vertex 1))))))
+      (cells-set state 2 (+ (cells-at state 2) 1))))
+    (if (or (== op 3) (or (== op 6) (== op 32)))
+     (let [^:mut ^I32 id (dl-arg source p 0)]
+      (if (and (>= id 0) (or (== op 6) (== op 32))) (set id (+ id bgbase)))
+      (if (< (fu-image id data rows depth bgbase child-alpha colors state) 0) (return -1))))
+    (if (== op 21)
+     (do (if (> units 1) (cells-set state 0 1))
+         (if (< (fu-image (dl-arg source p 0) data rows depth bgbase child-alpha colors state) 0) (return -1))))
+    (if (== op 31)
+     (let [^I32 image (+ p 2 12 (dl-arg source p 1))]
+      (if (< (fu-image (cells-at source image) data rows depth bgbase child-alpha colors state) 0) (return -1))))
+    (set p next)))) (return 0))
+(defn ^I32 fu-clamp [^I32 value]
+ (if (< value 0) (return 0)) (if (> value 65536) (return 65536)) (return value))
+(defn ^:pub ^I32 fu-run-raster [^Cells source ^Cells data ^Cells rows ^Cells program ^I32 bgbase]
+ (if (== (fi-noop program) 1) (return 0))
+ (let [^Cells colors (new-cells) ^Cells state (new-cells) ^Cells hull (new-cells) ^:mut ^I32 instruction 0 ^:mut ^I32 color-at 0]
+  (cells-push state 0) (cells-push state 0) (cells-push state 0) (cells-push state 0)
+  (if (< (fu-gather source 0 (cells-len source) data rows 0 bgbase 1 colors state) 0) (return -1))
+  (if (== (cells-at state 1) 1) (return 1))
+  (if (== (cells-at state 0) 0) (return 0))
+  (if (and (== (cells-at state 2) 1) (== (cells-at state 3) 1)) (return 0))
+  (while (< color-at (cells-len colors))
+   (do (cells-push hull (fm-fraction (fm-component (cells-at colors color-at) 0)))
+       (cells-push hull (fm-fraction (fm-component (cells-at colors color-at) 1)))
+       (cells-push hull (fm-fraction (fm-component (cells-at colors color-at) 2))) (set color-at (+ color-at 1))))
+  (while (< instruction (cells-len program))
+   (let [^Cells matrix (new-cells) ^:mut ^I32 row 0 ^:mut ^I32 p 0]
+    (fm-matrix (cells-at program instruction) (cells-at program (+ instruction 1)) matrix)
+    (while (< row 3)
+     (let [^:mut ^I32 low 2147483647 ^:mut ^I32 high -2147483647 ^:mut ^I32 vertex 0]
+      (while (< vertex (cells-len hull))
+       (let [^I32 value (fm-channel matrix row (cells-at hull vertex) (cells-at hull (+ vertex 1)) (cells-at hull (+ vertex 2)))]
+        (if (< value low) (set low value)) (if (> value high) (set high value)) (set vertex (+ vertex 3))))
+      (if (and (> high 0) (and (< low 65536) (or (< low 0) (> high 65536)))) (return 1))
+      (set row (+ row 1))))
+    (while (< p (cells-len hull))
+     (let [^I32 r (cells-at hull p) ^I32 g (cells-at hull (+ p 1)) ^I32 b (cells-at hull (+ p 2))]
+      (cells-set hull p (fu-clamp (fm-channel matrix 0 r g b)))
+      (cells-set hull (+ p 1) (fu-clamp (fm-channel matrix 1 r g b)))
+      (cells-set hull (+ p 2) (fu-clamp (fm-channel matrix 2 r g b))) (set p (+ p 3))))
+    (set instruction (+ instruction 5))))) (return 0))
+(defn ^:pub ^I32 fu-raster [^Cells source ^Cells data ^Cells rows ^I32 kind ^I32 amount ^I32 bgbase]
+ (let [^Cells program (new-cells)]
+  (cells-push program kind) (cells-push program amount) (cells-push program 0) (cells-push program 0) (cells-push program 0)
+  (return (fu-run-raster source data rows program bgbase))))

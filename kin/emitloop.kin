@@ -21,7 +21,9 @@
 ;; them, so the glyphs and alphas are read off each tape as it is made --
 ;; the same tapes, read in the same order, so the same lists.
 (ns nome.emitloop
-  (:require [nome.imagerender :refer [ir-mode ir-resolve]]
+  (:require [nome.filterpaint :refer [fc-resolve]]
+            [nome.filtervalue :refer [fv-enabled fv-active fv-build fv-programs]]
+            [nome.imagerender :refer [ir-mode ir-resolve]]
             [nome.blendvalue :refer [bv-pack]]
             [nome.htmlmask :refer [hm-build]]
             [nome.maskeffect :refer [hm-start]]
@@ -158,7 +160,7 @@
     (pf-backgrounds boxes nodes t rows lens (new-cells) (new-cells)
                     (new-cells) (new-cells) (new-cells) (new-cells)
                     (new-cells) colours)
-    (let [^I32 nb (pa-count order) ^I32 blend-active (ut-any-blend t rows)
+    (let [^I32 nb (pa-count order) ^I32 blend-active (ut-any-blend t rows) ^I32 filter-active (fv-enabled rows)
           ^:mut ^I32 g 0]
       (while (< g nb)
         (do (if (and (== blend-active 1) (>= (pa-parent order g) 0))
@@ -166,8 +168,9 @@
                     ^:mut ^I32 isolated (ut-isolation t rows el) ^I32 alpha (bg-opacity colours g)]
                 (if (== (pa-makes-context order g) 1) (set isolated 1))
                 (cells-set colours (+ (* g 8) 2) (bv-pack alpha mode isolated))))
-            (if (or (!= (bg-group-param colours g) 255)
-                     (or (== (ut-clip-active t rows (bx-at boxes g (bf-el))) 1) (== (ut-mask-active t rows (bx-at boxes g (bf-el))) 1)))
+            (if (or (and (== filter-active 1) (== (fv-active t rows (bx-at boxes g (bf-el))) 1))
+                     (or (!= (bg-group-param colours g) 255)
+                     (or (== (ut-clip-active t rows (bx-at boxes g (bf-el))) 1) (== (ut-mask-active t rows (bx-at boxes g (bf-el))) 1))))
               (let [^Cells marked (new-cells)]
                 (pa-group-marks order steps g marked)
                 (cells-drop steps 0)
@@ -185,6 +188,7 @@
       (while (< hb (bx-count boxes))
         (do (cells-push hidden (pf-hidden t rows nodes (bx-at boxes hb (bf-el)))) (set hb (+ hb 1))))
       (sv-build boxes nodes t rows sizes root vw vh hidden radii)))
+    (fv-build boxes nodes t rows sizes root vw vh radii)
     (pf-images boxes nodes t rows sizes imgs (new-cells) (new-cells)
                (new-cells) (new-cells) (new-cells) (new-cells) (new-cells)
                (new-cells) (new-cells) root vw vh images)
@@ -454,6 +458,9 @@
           (if (> lowered 0) (set svg 1))))
         (if (== svg 1) (si-variants tape imgbytes imgrows svgprepared bgbase))
         (if (< (ir-resolve tape 0 0 bgbase imgbytes imgrows) 0) (panic "image rendering scope failed"))
+        (if (or (== svg 1) (== (fv-programs radii) 1))
+         (if (< (fc-resolve tape faces (ep-page-geo geo prog pg (pcx-geo-box-width)) (ep-flip geo prog pg) bgbase imgbytes imgrows) 0)
+          (panic "CSS filter lowering requires an admitted source composite")))
         (while (< at (cells-len tape))
           (do (let [^I32 op (dl-op tape at)]
                 (if (== op (dl-mask-push))

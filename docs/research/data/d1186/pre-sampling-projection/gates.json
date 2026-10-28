@@ -1,0 +1,650 @@
+{
+  "implementation_sha256": "032f3cbbf10b1ed0c11667838ea29697df2676748f21faee1733e3f5c77820d8",
+  "commands": [
+    {
+      "gate": "unit",
+      "args": [
+        "bb",
+        "unit"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 33.65479737496935,
+      "log": "gate-unit.txt.gz"
+    },
+    {
+      "gate": "engine",
+      "args": [
+        "bb",
+        "engine"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 14.800449375063181,
+      "log": "gate-engine.txt.gz"
+    },
+    {
+      "gate": "limits",
+      "args": [
+        "bb",
+        "limits"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 35.36823987495154,
+      "log": "gate-limits.txt.gz"
+    },
+    {
+      "gate": "identity",
+      "args": [
+        "bb",
+        "identity"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 29.657981250202283,
+      "log": "gate-identity.txt.gz"
+    },
+    {
+      "gate": "driver",
+      "args": [
+        "bb",
+        "driver"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 41.50867108302191,
+      "log": "gate-driver.txt.gz"
+    },
+    {
+      "gate": "check",
+      "args": [
+        "bb",
+        "check"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 18.764996958896518,
+      "log": "gate-check.txt.gz"
+    },
+    {
+      "gate": "harnesses",
+      "args": [
+        "bb",
+        "harnesses"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 38.07290545804426,
+      "log": "gate-harnesses.txt.gz"
+    },
+    {
+      "gate": "values",
+      "args": [
+        "bb",
+        "values"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 0.67988241603598,
+      "log": "gate-values.txt.gz"
+    },
+    {
+      "gate": "ua",
+      "args": [
+        "bb",
+        "ua"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 2.4409963749349117,
+      "log": "gate-ua.txt.gz"
+    },
+    {
+      "gate": "cascade",
+      "args": [
+        "bb",
+        "cascade"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 2.0251178750768304,
+      "log": "gate-cascade.txt.gz"
+    },
+    {
+      "gate": "computed",
+      "args": [
+        "bb",
+        "computed"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 2.0039879998657852,
+      "log": "gate-computed.txt.gz"
+    },
+    {
+      "gate": "linebox",
+      "args": [
+        "bb",
+        "linebox"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 0.4803479169495404,
+      "log": "gate-linebox.txt.gz"
+    },
+    {
+      "gate": "positioned",
+      "args": [
+        "bb",
+        "positioned"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 0.6729987079743296,
+      "log": "gate-positioned.txt.gz"
+    },
+    {
+      "gate": "tables",
+      "args": [
+        "bb",
+        "tables"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 1.7540249591693282,
+      "log": "gate-tables.txt.gz"
+    },
+    {
+      "gate": "embedders",
+      "args": [
+        "bb",
+        "embedders"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 36.39728537504561,
+      "log": "gate-embedders.txt.gz"
+    },
+    {
+      "gate": "bidi",
+      "args": [
+        "bb",
+        "bidi"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 2.237371082883328,
+      "log": "gate-bidi.txt.gz"
+    },
+    {
+      "gate": "shape",
+      "args": [
+        "bb",
+        "shape"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 4.661810707999393,
+      "log": "gate-shape.txt.gz"
+    },
+    {
+      "gate": "script",
+      "args": [
+        "bb",
+        "script"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 0.7974661248736084,
+      "log": "gate-script.txt.gz"
+    },
+    {
+      "gate": "floats",
+      "args": [
+        "bb",
+        "floats"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 0.5410552080720663,
+      "log": "gate-floats.txt.gz"
+    },
+    {
+      "gate": "exclusion",
+      "args": [
+        "bb",
+        "exclusion"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 2.394687084015459,
+      "log": "gate-exclusion.txt.gz"
+    },
+    {
+      "gate": "pagecol",
+      "args": [
+        "bb",
+        "pagecol"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 0.56513287499547,
+      "log": "gate-pagecol.txt.gz"
+    },
+    {
+      "gate": "multicol",
+      "args": [
+        "bb",
+        "multicol"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 0.5508391670882702,
+      "log": "gate-multicol.txt.gz"
+    },
+    {
+      "gate": "fragmentainer",
+      "args": [
+        "bb",
+        "fragmentainer"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 0.5382101668510586,
+      "log": "gate-fragmentainer.txt.gz"
+    },
+    {
+      "gate": "paint",
+      "args": [
+        "bb",
+        "paint"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 0.9124012920074165,
+      "log": "gate-paint.txt.gz"
+    },
+    {
+      "gate": "pdfwrite",
+      "args": [
+        "bb",
+        "pdfwrite"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 0.7171414999756962,
+      "log": "gate-pdfwrite.txt.gz"
+    },
+    {
+      "gate": "pdfimage",
+      "args": [
+        "bb",
+        "pdfimage"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 7.789070459082723,
+      "log": "gate-pdfimage.txt.gz"
+    },
+    {
+      "gate": "background",
+      "args": [
+        "bb",
+        "background"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 0.5355637909378856,
+      "log": "gate-background.txt.gz"
+    },
+    {
+      "gate": "objectfit",
+      "args": [
+        "bb",
+        "objectfit"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 0.7043582501355559,
+      "log": "gate-objectfit.txt.gz"
+    },
+    {
+      "gate": "radius",
+      "args": [
+        "bb",
+        "radius"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 0.6764878339599818,
+      "log": "gate-radius.txt.gz"
+    },
+    {
+      "gate": "shadow",
+      "args": [
+        "bb",
+        "shadow"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 0.5263546658679843,
+      "log": "gate-shadow.txt.gz"
+    },
+    {
+      "gate": "blur",
+      "args": [
+        "bb",
+        "blur"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 0.5589822919573635,
+      "log": "gate-blur.txt.gz"
+    },
+    {
+      "gate": "gradient",
+      "args": [
+        "bb",
+        "gradient"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 0.571260750060901,
+      "log": "gate-gradient.txt.gz"
+    },
+    {
+      "gate": "filter",
+      "args": [
+        "bb",
+        "filter"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 0.5473826248198748,
+      "log": "gate-filter.txt.gz"
+    },
+    {
+      "gate": "mask",
+      "args": [
+        "bb",
+        "mask"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 0.660664957948029,
+      "log": "gate-mask.txt.gz"
+    },
+    {
+      "gate": "blend",
+      "args": [
+        "bb",
+        "blend"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 1.856567540904507,
+      "log": "gate-blend.txt.gz"
+    },
+    {
+      "gate": "surface",
+      "args": [
+        "bb",
+        "surface"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 2.857344208052382,
+      "log": "gate-surface.txt.gz"
+    },
+    {
+      "gate": "softmask",
+      "args": [
+        "bb",
+        "softmask"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 0.8645460831467062,
+      "log": "gate-softmask.txt.gz"
+    },
+    {
+      "gate": "conform",
+      "args": [
+        "bb",
+        "conform"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 0.6694315830245614,
+      "log": "gate-conform.txt.gz"
+    },
+    {
+      "gate": "png",
+      "args": [
+        "bb",
+        "png"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 1.0912617919966578,
+      "log": "gate-png.txt.gz"
+    },
+    {
+      "gate": "pngread",
+      "args": [
+        "bb",
+        "pngread"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 1.3155189999379218,
+      "log": "gate-pngread.txt.gz"
+    },
+    {
+      "gate": "jpeg",
+      "args": [
+        "bb",
+        "jpeg"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 0.8007340000476688,
+      "log": "gate-jpeg.txt.gz"
+    },
+    {
+      "gate": "jp2",
+      "args": [
+        "bb",
+        "jp2"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 1.4295303330291063,
+      "log": "gate-jp2.txt.gz"
+    },
+    {
+      "gate": "webp",
+      "args": [
+        "bb",
+        "webp"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 4.635096417041495,
+      "log": "gate-webp.txt.gz"
+    },
+    {
+      "gate": "webp-proof",
+      "args": [
+        "bb",
+        "webp-proof"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 6.169978040968999,
+      "log": "gate-webp-proof.txt.gz"
+    },
+    {
+      "gate": "svginput",
+      "args": [
+        "bb",
+        "svginput"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 68.28944508405402,
+      "log": "gate-svginput.txt.gz"
+    },
+    {
+      "gate": "svgprofile",
+      "args": [
+        "bb",
+        "svgprofile"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 13.929382083937526,
+      "log": "gate-svgprofile.txt.gz"
+    },
+    {
+      "gate": "inlinebox",
+      "args": [
+        "bb",
+        "inlinebox"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 2.306133250007406,
+      "log": "gate-inlinebox.txt.gz"
+    },
+    {
+      "gate": "counters",
+      "args": [
+        "bb",
+        "counters"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 0.6190889589488506,
+      "log": "gate-counters.txt.gz"
+    },
+    {
+      "gate": "fontface",
+      "args": [
+        "bb",
+        "fontface"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 0.652368500130251,
+      "log": "gate-fontface.txt.gz"
+    },
+    {
+      "gate": "supports",
+      "args": [
+        "bb",
+        "supports"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 0.6865939588751644,
+      "log": "gate-supports.txt.gz"
+    },
+    {
+      "gate": "props",
+      "args": [
+        "bb",
+        "props"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 0.5864250001031905,
+      "log": "gate-props.txt.gz"
+    },
+    {
+      "gate": "inflate",
+      "args": [
+        "bb",
+        "inflate"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 0.5187778328545392,
+      "log": "gate-inflate.txt.gz"
+    },
+    {
+      "gate": "raster",
+      "args": [
+        "bb",
+        "raster"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 0.5188533330801874,
+      "log": "gate-raster.txt.gz"
+    },
+    {
+      "gate": "glyphpath",
+      "args": [
+        "bb",
+        "glyphpath"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 0.5588512080721557,
+      "log": "gate-glyphpath.txt.gz"
+    },
+    {
+      "gate": "transform",
+      "args": [
+        "bb",
+        "transform"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 0.5249367919750512,
+      "log": "gate-transform.txt.gz"
+    },
+    {
+      "gate": "clip",
+      "args": [
+        "bb",
+        "clip"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 0.5383464579936117,
+      "log": "gate-clip.txt.gz"
+    },
+    {
+      "gate": "cssgradient",
+      "args": [
+        "bb",
+        "cssgradient"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 7.528278833022341,
+      "log": "gate-cssgradient.txt.gz"
+    },
+    {
+      "gate": "imagerender-proof",
+      "args": [
+        "bb",
+        "imagerender-proof",
+        "--drivers",
+        "/private/tmp/nome-d1186-current",
+        "--before",
+        "/private/tmp/nome-d1185-current",
+        "--before-has-sampling",
+        "--output",
+        "docs/research/data/d1186/imagerender-proof.json"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 3.3629869581200182,
+      "log": "gate-imagerender-proof.txt.gz"
+    }
+  ]
+}

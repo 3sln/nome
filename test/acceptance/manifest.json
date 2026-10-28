@@ -2918,6 +2918,26 @@
       "identity": true,
       "nome_pages": 1,
       "page_footer": false
+    },
+    {
+      "id": "filter-color-register",
+      "title": "Filter color register",
+      "category": "report",
+      "features": [
+        "filter",
+        "SVG",
+        "native color",
+        "source alpha"
+      ],
+      "required_text": [
+        "Filter color register",
+        "Grayscale",
+        "Sepia SVG",
+        "Drop shadow"
+      ],
+      "identity": true,
+      "nome_pages": 1,
+      "page_footer": false
     }
   ],
   "oracle_gaps": {

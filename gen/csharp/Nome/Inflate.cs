@@ -370,6 +370,15 @@ public static class Inflate {
         }
         return 15;
     }
+    internal static int IzRoom(nome.Port.Cells st, nome.Port.Cells @out, int count) {
+        if (nome.Port.CellsLen(st) < 5) {
+            return 1;
+        }
+        if (count > (nome.Port.CellsAt(st, 4) - nome.Port.CellsLen(@out))) {
+            return 0;
+        }
+        return 1;
+    }
     internal static int IzStored(nome.Port.Cells st, nome.Port.Cells src, nome.Port.Cells @out) {
         // §3.2.4: `skip any remaining bits in current partially
         // processed byte`, then LEN and NLEN as sixteen-bit values, then
@@ -390,6 +399,10 @@ public static class Inflate {
         int want = lo + (hi * 256);
         int nwant = nlo + (nhi * 256);
         if ((want + nwant) != 65535) {
+            IzFail(st, IzBadLength());
+            return 0;
+        }
+        if (IzRoom(st, @out, want) == 0) {
             IzFail(st, IzBadLength());
             return 0;
         }
@@ -429,6 +442,10 @@ public static class Inflate {
         }
         if (back < 1) {
             IzFail(st, IzBadDistance());
+            return 0;
+        }
+        if (IzRoom(st, @out, run) == 0) {
+            IzFail(st, IzBadLength());
             return 0;
         }
         int k = 0;
@@ -484,7 +501,11 @@ public static class Inflate {
             }
             if (going == 1) {
                 if (sym < 256) {
-                    nome.Port.CellsPush(@out, sym);
+                    if (IzRoom(st, @out, 1) == 0) {
+                        IzFail(st, IzBadLength());
+                    } else {
+                        nome.Port.CellsPush(@out, sym);
+                    }
                 }
                 if (sym == 256) {
                     going = 0;
@@ -676,7 +697,7 @@ public static class Inflate {
         nome.Port.CellsDrop(@out, 0);
         return IzRun(st, src, @out, a, b, c, d, e);
     }
-    public static int IzZlib(nome.Port.Cells src, nome.Port.Cells @out, nome.Port.Cells st, nome.Port.Cells a, nome.Port.Cells b, nome.Port.Cells c, nome.Port.Cells d, nome.Port.Cells e) {
+    public static int IzZlibLimit(nome.Port.Cells src, nome.Port.Cells @out, nome.Port.Cells st, nome.Port.Cells a, nome.Port.Cells b, nome.Port.Cells c, nome.Port.Cells d, nome.Port.Cells e, int limit) {
         // RFC 1950. Two header bytes, the deflate stream, and an
         // Adler-32 of the OUTPUT -- and §2.3 says all three are checked:
         // `a compliant decompressor must check CMF, FLG, and ADLER32`.
@@ -686,6 +707,9 @@ public static class Inflate {
         // here fails at the first byte, because the low nibble of a
         // deflate block's first byte is almost never 8.
         IzNew(st);
+        if (limit >= 0) {
+            nome.Port.CellsPush(st, limit);
+        }
         nome.Port.CellsDrop(@out, 0);
         if (nome.Port.CellsLen(src) < 6) {
             IzFail(st, IzTruncated());
@@ -754,6 +778,9 @@ public static class Inflate {
             IzFail(st, IzBadChecksum());
         }
         return IzError(st);
+    }
+    public static int IzZlib(nome.Port.Cells src, nome.Port.Cells @out, nome.Port.Cells st, nome.Port.Cells a, nome.Port.Cells b, nome.Port.Cells c, nome.Port.Cells d, nome.Port.Cells e) {
+        return IzZlibLimit(src, @out, st, a, b, c, d, e, -1);
     }
     internal static int IzPut(nome.Port.Cells src, int v) {
         nome.Port.CellsPush(src, v);

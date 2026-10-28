@@ -1,0 +1,59 @@
+;; D1186. Keep native Form bounds conservative when filter paint extends
+;; beyond its original viewport. The same finite plane bounds raster fallbacks.
+(ns nome.filterbounds
+ (:require [nome.lang :refer [I32 I64 i64 Blobs Cells new-cells]]
+           [nome.port :refer [cells-at cells-len cells-set cells-push cells-drop]]
+           [nome.displaylist :refer [dl-op dl-next dl-arg]]
+           [nome.vectorpath :refer [vp-compose vp-transform vp-error vp-div]]
+           [nome.svgpaintbounds :refer [sb-paint-bounds]]
+           [nome.shadowraster :refer [sr-ink-bounds]]
+           [kin.lang :refer [defn return let set while if do + - * quot < > <= >= == != and or]]))
+(defn ^I32 fb-copy [^Cells source ^I32 from ^I32 end ^:mut ^Cells out]
+ (let [^:mut ^I32 p from] (while (< p end) (do (cells-push out (cells-at source p)) (set p (+ p 1))))) (return 0))
+(defn ^I32 fb-floor [^I32 v]
+ (if (< v 0) (return (- 0 (quot (+ (- 0 v) 15) 16)))) (return (quot v 16)))
+(defn ^I32 fb-ceil [^I32 v] (return (- 0 (fb-floor (- 0 v)))))
+(defn ^I32 fb-box [^Cells matrix ^I32 x ^I32 y ^I32 w ^I32 h ^:mut ^Cells bounds]
+ (let [^:mut ^I32 corner 0]
+  (while (< corner 4)
+   (let [^:mut ^I32 cx x ^:mut ^I32 cy y]
+    (if (>= corner 2) (set cx (+ cx w))) (if (== (- corner (* (quot corner 2) 2)) 1) (set cy (+ cy h)))
+    (if (or (or (< cx -8388607) (> cx 8388607)) (or (< cy -8388607) (> cy 8388607))) (return -1))
+    (let [^I32 tx (vp-transform matrix 0 (* cx 16) (* cy 16) 0) ^I32 ty (vp-transform matrix 0 (* cx 16) (* cy 16) 1)]
+     (if (or (== tx (vp-error)) (== ty (vp-error))) (return -1))
+     (if (< (fb-floor tx) (cells-at bounds 0)) (cells-set bounds 0 (fb-floor tx)))
+     (if (< (fb-floor ty) (cells-at bounds 1)) (cells-set bounds 1 (fb-floor ty)))
+     (if (> (fb-ceil tx) (cells-at bounds 2)) (cells-set bounds 2 (fb-ceil tx)))
+     (if (> (fb-ceil ty) (cells-at bounds 3)) (cells-set bounds 3 (fb-ceil ty))))
+    (set corner (+ corner 1))))) (return 0))
+(defn ^:pub ^I32 fb-paint [^Cells source ^I32 w ^I32 h ^Blobs faces ^Cells rows ^:mut ^Cells bounds]
+ (if (== (sb-paint-bounds source w h bounds) 0) (return -1))
+ (let [^Cells stack (new-cells) ^:mut ^I32 p 0]
+  (cells-push stack 65536) (cells-push stack 0) (cells-push stack 0) (cells-push stack 65536) (cells-push stack 0) (cells-push stack 0)
+  (while (< p (cells-len source))
+   (let [^I32 op (dl-op source p) ^I32 next (dl-next source p) ^Cells matrix (new-cells)]
+    (fb-copy stack (- (cells-len stack) 6) (cells-len stack) matrix)
+    (if (== op 13)
+     (let [^Cells local (new-cells) ^Cells product (new-cells)]
+      (fb-copy source (+ p 2) (+ p 8) local)
+      (if (== (vp-compose matrix local product) 0) (return -1))
+      (fb-copy product 0 6 stack)))
+    (if (== op 14) (do (if (<= (cells-len stack) 6) (return -1)) (cells-drop stack (- (cells-len stack) 6))))
+    (if (or (== op 3) (== op 21))
+     (let [^:mut ^I32 x 0 ^:mut ^I32 y 0 ^:mut ^I32 iw (dl-arg source p 2) ^:mut ^I32 ih (dl-arg source p 3)]
+      (if (== op 3) (do (set x (dl-arg source p 1)) (set y (dl-arg source p 2)) (set iw (dl-arg source p 3)) (set ih (dl-arg source p 4))))
+      (let [^I32 id (dl-arg source p 0) ^I32 base (* id 13)]
+       (if (and (>= id 0) (< (+ base 12) (cells-len rows)))
+        (if (or (== (cells-at rows (+ base 6)) 4) (== (cells-at rows (+ base 6)) 5))
+         (let [^I32 rw (cells-at rows (+ base 2)) ^I32 rh (cells-at rows (+ base 3))]
+          (if (and (> rw 0) (> rh 0))
+           (do (set x (+ x (vp-div (* (i64 (cells-at rows (+ base 9))) (i64 iw)) (i64 rw))))
+               (set y (+ y (vp-div (* (i64 (cells-at rows (+ base 10))) (i64 ih)) (i64 rh))))
+               (set iw (vp-div (* (i64 (- (cells-at rows (+ base 11)) (cells-at rows (+ base 9)))) (i64 iw)) (i64 rw)))
+               (set ih (vp-div (* (i64 (- (cells-at rows (+ base 12)) (cells-at rows (+ base 10)))) (i64 ih)) (i64 rh)))))))))
+      (if (< (fb-box matrix x y iw ih bounds) 0) (return -1))))
+    (if (or (== op 1) (or (== op 2) (== op 29)))
+     (let [^Cells ink (new-cells)]
+      (if (== (sr-ink-bounds source p next faces 0 0 0 ink) 1)
+       (if (< (fb-box matrix (cells-at ink 0) (cells-at ink 1) (cells-at ink 2) (cells-at ink 3) bounds) 0) (return -1)))))
+    (set p (dl-next source p))))) (return 0))

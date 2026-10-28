@@ -1219,3 +1219,4 @@
 (defn ^:pub ^I32 prop-mix-blend-mode [] (return 313))
 (defn ^:pub ^I32 prop-isolation [] (return 257))
 (defn ^:pub ^I32 prop-image-rendering [] (return 243))
+(defn ^:pub ^I32 prop-filter [] (return 175))

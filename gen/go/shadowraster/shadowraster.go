@@ -40,14 +40,14 @@ func srCopy(src *port.Cells, start int32, end int32, dst *port.Cells) int32 {
 	return 0
 }
 
-func srZlib(src *port.Cells, data *port.Cells) int32 {
+func SrZlib(src *port.Cells, data *port.Cells) int32 {
 	var z *port.Cells = port.NewCells()
 	deflate.DzZlib(src, z, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
 	srCopy(z, 0, port.CellsLen(z), data)
 	return port.CellsLen(z)
 }
 
-func srImage(pixels *port.Cells, color int32, w int32, h int32, data *port.Cells, rows *port.Cells) int32 {
+func SrImage(pixels *port.Cells, color int32, w int32, h int32, data *port.Cells, rows *port.Cells) int32 {
 	var rgb *port.Cells = port.NewCells()
 	var alpha *port.Cells = port.NewCells()
 	var y int32 = 0
@@ -69,15 +69,15 @@ func srImage(pixels *port.Cells, color int32, w int32, h int32, data *port.Cells
 		y += 1
 	}
 	var rgbStart int32 = port.CellsLen(data)
-	var rgbSize int32 = srZlib(rgb, data)
+	var rgbSize int32 = SrZlib(rgb, data)
 	var alphaStart int32 = port.CellsLen(data)
-	var alphaSize int32 = srZlib(alpha, data)
+	var alphaSize int32 = SrZlib(alpha, data)
 	port.CellsPush(rows, rgbStart)
 	port.CellsPush(rows, rgbSize)
 	port.CellsPush(rows, w)
 	port.CellsPush(rows, h)
 	port.CellsPush(rows, 3)
-	port.CellsPush(rows, 0)
+	port.CellsPush(rows, 1)
 	port.CellsPush(rows, 2)
 	port.CellsPush(rows, 8)
 	port.CellsPush(rows, 0)
@@ -135,7 +135,7 @@ func srGlyphEdges(font []byte, gid int32, size int32, pitch int32, ox int32, oy 
 	return 0
 }
 
-func srEdges(tape *port.Cells, at int32, faces [][]byte, x int32, y int32, pitch int32, edges *port.Cells) int32 {
+func SrEdges(tape *port.Cells, at int32, faces [][]byte, x int32, y int32, pitch int32, edges *port.Cells) int32 {
 	port.CellsDrop(edges, 0)
 	var op int32 = displaylist.DlOp(tape, at)
 	if (op == displaylist.DlFill()) || (op == displaylist.DlClipPush()) {
@@ -214,7 +214,7 @@ func SrInkBounds(tape *port.Cells, from int32, end int32, faces [][]byte, x int3
 	for at < end {
 		var op int32 = displaylist.DlOp(tape, at)
 		if (op == displaylist.DlFill()) || ((op == displaylist.DlGlyphs()) || (op == 29)) {
-			srEdges(tape, at, faces, x, y, 64, edges)
+			SrEdges(tape, at, faces, x, y, 64, edges)
 			var e int32 = 0
 			for e < port.CellsLen(edges) {
 				var ex int32 = port.CellsAt(edges, e)
@@ -269,7 +269,7 @@ func SrSurface(tape *port.Cells, from int32, end int32, faces [][]byte, x int32,
 			}
 		}
 		if (op == displaylist.DlClipPush()) || ((op == displaylist.DlFill()) || ((op == displaylist.DlGlyphs()) || (op == 29))) {
-			var rule int32 = srEdges(tape, at, faces, x, y, pitch, edges)
+			var rule int32 = SrEdges(tape, at, faces, x, y, pitch, edges)
 			var py int32 = 0
 			var lo int32 = 0
 			var hi int32 = w
@@ -412,7 +412,7 @@ func SrExpand(tape *port.Cells, faces [][]byte, data *port.Cells, rows *port.Cel
 				var h int32 = (bh + (pitch - 1)) / pitch
 				SrSurface(tape, from, end, faces, x, y, pitch, w, h, src)
 				blur.BuBlur(dst, src, port.NewCells(), int32((int64(radius)*int64(32))/int64(pitch)))
-				var image int32 = srImage(dst, color, w, h, data, rows)
+				var image int32 = SrImage(dst, color, w, h, data, rows)
 				displaylist.DlPutOwner(out, -1)
 				displaylist.DlPutImage(out, image, x, y, w*pitch, h*pitch)
 				srNativeText(tape, from, end, out)

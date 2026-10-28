@@ -1,0 +1,257 @@
+(ns nome.filtervaluetest
+ (:require [nome.lang :refer [I32 Blob Cells new-blobs]]
+           [nome.test :refer [deftest assert-eq assert-that new-cells text-blob]]
+           [nome.port :refer [cells-at cells-len cells-push cells-set blob-len]]
+           [nome.filtervalue :refer [fv-read fv-push fv-pop]]
+           [nome.filtermath :refer [fm-color fm-pack fm-component fm-run]]
+           [nome.filterresource :refer [fi-rgb fi-run]]
+           [nome.filtergradient :refer [fg-map fg-run]]
+           [nome.filteradmit :refer [fu-raster fu-run-raster]]
+           [nome.filterraster :refer [fr-render]]
+           [nome.filterpaint :refer [fc-resolve]]
+           [nome.pdfdl :refer [pd-image-sampling]]
+           [nome.shadowraster :refer [sr-zlib]]
+           [nome.inflate :refer [iz-zlib-limit]]
+           [nome.surface :refer [su-get]]
+           [nome.displaylist :refer [dl-put-fill dl-put-group dl-put-ungroup dl-put-image]]
+           [nome.usedtext :refer [ut-extra-prop ut-extra-field ut-slot-count]]
+           [nome.props :refer [prop-filter]]
+           [nome.cssvalues :refer [ctx-fill]]
+           [kin.lang :refer [defn return let set while if do + - * quot rem < > <= >= == != and or]]))
+(defn ^I32 filters-read [^Blob text ^:mut ^Cells out]
+ (let [^Cells ctx (new-cells)]
+  (ctx-fill ctx 1280 1024 0 0 0 0 15360 11520 0)
+  (return (fv-read text 0 (blob-len text) -65536 ctx out))))
+(deftest test-filters-sparse-slot-leaves-dense-interface-fixed
+ (assert-eq (ut-extra-prop 36) (prop-filter) "sparse filter property")
+ (assert-eq (ut-extra-field (prop-filter)) 36 "reverse mapping")
+ (assert-eq (ut-slot-count) 125 "hosts retain the dense table"))
+(deftest test-filters-numbers-percentages-and-list-order
+ (let [^Cells out (new-cells)]
+  (assert-eq (filters-read (text-blob "grayscale(.25) brightness(200%)") out) 1 "whole list")
+  (assert-eq (cells-len out) 10 "two complete instructions")
+  (assert-eq (cells-at out 0) 0 "grayscale first") (assert-eq (cells-at out 1) 16384 "quarter")
+  (assert-eq (cells-at out 5) 5 "brightness second") (assert-eq (cells-at out 6) 131072 "percent may exceed one")))
+(deftest test-filters-unitless-functions-default-to-one
+ (let [^Cells out (new-cells)]
+  (assert-eq (filters-read (text-blob "sepia() opacity() hue-rotate()") out) 1 "function defaults")
+  (assert-eq (cells-at out 1) 65536 "sepia default") (assert-eq (cells-at out 6) 65536 "opacity default")
+  (assert-eq (cells-at out 11) 0 "hue default is zero degrees")))
+(deftest test-filters-clamp-bounded-amounts-but-not-brightness
+ (let [^Cells out (new-cells)]
+  (assert-eq (filters-read (text-blob "grayscale(200%) invert(2) brightness(2)") out) 1 "valid amounts")
+  (assert-eq (cells-at out 1) 65536 "grayscale caps at one")
+  (assert-eq (cells-at out 6) 65536 "invert caps at one")
+  (assert-eq (cells-at out 11) 131072 "brightness remains two")))
+(deftest test-filters-angle-and-scalar-math-use-canonical-units
+ (let [^Cells out (new-cells)]
+  (assert-eq (filters-read (text-blob "hue-rotate(.25turn) brightness(calc(25% * 2))") out) 1 "math")
+  (assert-eq (cells-at out 1) 5760 "quarter turn is ninety degrees times64")
+  (assert-eq (cells-at out 6) 32768 "half brightness")))
+(deftest test-filters-shadow-sigma-reuses-css-shadow-radius
+ (let [^Cells out (new-cells)]
+  (assert-eq (filters-read (text-blob "drop-shadow(2px -3px 6px currentColor)") out) 1 "current color")
+  (assert-eq (cells-at out 0) 8 "shadow instruction")
+  (assert-eq (cells-at out 1) 768 "sigma6 becomes radius12 in LU")
+  (assert-eq (cells-at out 2) 128 "x offset") (assert-eq (cells-at out 3) -192 "y offset")
+  (assert-eq (cells-at out 4) -65536 "current red")))
+(deftest test-filters-invalid-or-parked-tail-never-applies-a-prefix
+ (let [^Cells out (new-cells)]
+  (assert-eq (filters-read (text-blob "grayscale(1) drop-shadow(1px 2px 3px 4px)") out) 0 "spread forbidden")
+  (assert-eq (cells-len out) 0 "no grayscale prefix survives")
+  (assert-eq (filters-read (text-blob "brightness(-1)") out) 0 "negative scalar invalid")
+  (assert-eq (cells-len out) 0 "no partial instruction")
+  (assert-eq (filters-read (text-blob "grayscale(1) blur(2px)") out) 0 "general blur separately parked")
+  (assert-eq (cells-len out) 0 "unsupported full list stays unadmitted")))
+(deftest test-filters-solid-color-uses-nonlinear-srgb
+ (let [^I32 input (fm-pack 200 80 40 255)]
+  (assert-eq (fm-color 0 65536 input) (fm-pack 103 103 103 255) "weighted sRGB gray")
+  (assert-eq (fm-color 0 32768 input) (fm-pack 151 91 71 255) "half gray")
+  (assert-eq (fm-color 1 65536 input) (fm-pack 148 131 102 255) "sepia matrix")))
+(deftest test-filters-clamp-between-brightness-functions
+ (let [^I32 input (fm-pack 200 80 40 255) ^I32 first (fm-color 5 131072 input)]
+  (assert-eq first (fm-pack 255 160 80 255) "first function clamps red")
+  (assert-eq (fm-color 5 32768 first) (fm-pack 128 80 40 255) "second cannot recover clipped input")))
+(deftest test-filters-invert-is-an-alpha-preserving-involution
+ (let [^:mut ^I32 r 0]
+  (while (<= r 255)
+   (let [^I32 color (fm-pack r (- 255 r) (rem (* r 3) 256) (rem (* r 5) 256))
+         ^I32 once (fm-color 4 65536 color)]
+    (assert-eq (fm-color 4 65536 once) color "two inversions retain rgba")
+    (set r (+ r 17))))))
+(deftest test-filters-image-variants-preserve-source-and-sampling
+ (let [^Cells data (new-cells) ^Cells rows (new-cells)]
+  (cells-push data 255) (cells-push data 216) (cells-push data 255) (cells-push data 217)
+  (cells-push rows 0) (cells-push rows 4) (cells-push rows 10) (cells-push rows 10)
+  (cells-push rows 3) (cells-push rows 5) (cells-push rows 0) (cells-push rows 8)
+  (cells-push rows 0) (cells-push rows 0) (cells-push rows 0) (cells-push rows 0) (cells-push rows 0)
+  (let [^I32 gray (fi-rgb 0 0 65536 data rows)]
+   (assert-that (> gray 0) "a new per-occurrence variant")
+   (assert-eq (cells-at rows (* gray 13)) 0 "original JPEG stream begins at zero")
+   (assert-eq (cells-at rows (+ (* gray 13) 1)) 4 "original stream length")
+   (assert-eq (rem (cells-at rows (+ (* gray 13) 5)) 8) 5 "inversion and sampling bits unchanged")
+   (assert-eq (cells-at data 0) 255 "source bytes retained")
+   (assert-eq (fi-rgb 0 0 65536 data rows) gray "equivalent programs share one variant")
+   (let [^I32 second (fi-rgb gray 5 32768 data rows) ^I32 at (- (quot (cells-at rows (+ (* second 13) 5)) 8) 1)]
+    (assert-eq (cells-at data (+ at 1)) 2 "chained functions retain their ordered clamps")
+    (assert-eq (cells-at data (+ at 2)) 0 "grayscale first")
+    (assert-eq (cells-at data (+ at 4)) 5 "brightness second")))))
+
+(defn ^I32 filters-rect [^:mut ^Cells tape ^I32 color]
+ (let [^Cells path (new-cells)]
+  (cells-push path 1) (cells-push path 4)
+  (cells-push path 0) (cells-push path 0) (cells-push path 128) (cells-push path 0)
+  (cells-push path 128) (cells-push path 128) (cells-push path 0) (cells-push path 128)
+  (dl-put-fill tape 0 0 color path)) (return 0))
+(deftest test-filters-translucent-composite-clamps-after-source-over
+ (let [^Cells tape (new-cells) ^Cells matrix (new-cells) ^Cells pixels (new-cells)
+       ^Cells rows (new-cells) ^Cells data (new-cells)]
+  (filters-rect tape (fm-pack 255 0 0 128)) (filters-rect tape (fm-pack 0 0 255 128))
+  (cells-push matrix 65536) (cells-push matrix 0) (cells-push matrix 0)
+  (cells-push matrix 65536) (cells-push matrix 0) (cells-push matrix 0)
+  (assert-eq (fu-raster tape data rows 5 131072 0) 1 "nonlinear clamp cannot distribute across alpha")
+  (assert-eq (fu-raster tape data rows 0 65536 0) 0 "affine grayscale keeps vectors")
+  (assert-eq (fr-render tape 0 (cells-len tape) (new-blobs) data rows matrix (new-cells) 0 0 0 64 2 2 0 0 pixels) 0 "bounded plane")
+  (assert-eq (su-get pixels 0 0 0) 64 "red contribution")
+  (assert-eq (su-get pixels 0 0 2) 128 "blue contribution")
+  (assert-eq (su-get pixels 0 0 3) 192 "composited alpha")))
+(deftest test-filters-working-groups-retain-their-alpha
+ (let [^Cells tape (new-cells) ^Cells matrix (new-cells) ^Cells pixels (new-cells)]
+  (dl-put-group tape 128) (filters-rect tape -65536) (dl-put-ungroup tape)
+  (cells-push matrix 65536) (cells-push matrix 0) (cells-push matrix 0)
+  (cells-push matrix 65536) (cells-push matrix 0) (cells-push matrix 0)
+  (assert-eq (fr-render tape 0 (cells-len tape) (new-blobs) (new-cells) (new-cells) matrix (new-cells) 0 0 0 64 2 2 0 0 pixels) 0 "isolated source group")
+  (assert-eq (su-get pixels 0 0 3) 128 "group multiplies source alpha once")))
+(deftest test-filters-gradient-splits-both-crossing-directions
+ (let [^Cells source (new-cells) ^Cells out (new-cells) ^:mut ^I32 i 0]
+  ;; A minimal native shading record, two opaque stops and its domain tail.
+  (cells-push source 17) (cells-push source 25) (cells-push source 0) (cells-push source 0)
+  (while (< i 14) (do (cells-push source 0) (set i (+ i 1))))
+  (cells-push source 2)
+  (cells-push source 0) (cells-push source (fm-pack 200 80 40 255)) (cells-push source 65536)
+  (cells-push source 65536) (cells-push source (fm-pack 40 60 200 255)) (cells-push source 65536)
+  (cells-push source 0) (cells-push source 1)
+  (assert-eq (fg-map source 0 5 131072 out) 1 "native piecewise linear shading")
+  (assert-eq (cells-at out 18) 4 "red descends through one; blue ascends through one")
+  (assert-that (< (cells-at out 22) 32768) "descending threshold precedes midpoint")
+  (assert-that (> (cells-at out 25) 32768) "ascending threshold follows midpoint")))
+(deftest test-filters-bounded-inflate-rejects-before-appending-over-limit
+ (let [^Cells bytes (new-cells) ^Cells zipped (new-cells) ^Cells decoded (new-cells) ^:mut ^I32 n 0]
+  (while (< n 1024) (do (cells-push bytes (rem n 256)) (set n (+ n 1))))
+  (sr-zlib bytes zipped)
+  (assert-eq (iz-zlib-limit zipped decoded (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) 1024) 0 "exact output budget")
+  (assert-eq (cells-len decoded) 1024 "exact budget retained")
+  (assert-that (!= (iz-zlib-limit zipped decoded (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) 1023) 0) "one byte short refuses")
+  (assert-that (<= (cells-len decoded) 1023) "never allocates beyond promised plane")))
+
+(deftest test-filters-native-mesh-maps-vertices-without-changing-geometry
+ (let [^Cells source (new-cells) ^Cells out (new-cells) ^:mut ^I32 i 0]
+  (while (< i 44) (do (cells-push source 0) (set i (+ i 1))))
+  (cells-set source 0 17) (cells-set source 1 42) (cells-set source 4 4) (cells-set source 18 2)
+  (cells-set source 31 3)
+  (set i 0)
+  (while (< i 3)
+   (do (cells-set source (+ 32 (* i 4)) (* i 1024))
+       (cells-set source (+ 34 (* i 4)) (fm-pack 200 80 40 255))
+       (cells-set source (+ 35 (* i 4)) 65536) (set i (+ i 1))))
+  (assert-eq (fg-map source 0 0 65536 out) 1 "native conic mesh")
+  (assert-eq (cells-len out) 44 "no bitmap or extra mesh vertices")
+  (assert-eq (cells-at out 34) (fm-pack 103 103 103 255) "first vertex gray")
+  (assert-eq (cells-at out 40) 2048 "last vertex x unchanged")
+  (assert-eq (cells-at out 43) 65536 "alpha unchanged")))
+
+(deftest test-filters-child-form-alpha-reaches-its-parent-composite
+ (let [^Cells child (new-cells) ^Cells source (new-cells) ^Cells rows (new-cells) ^Cells data (new-cells) ^:mut ^I32 i 0]
+  (dl-put-group child 128) (filters-rect child -16777216) (dl-put-ungroup child)
+  (while (< i (cells-len child)) (do (cells-push data (cells-at child i)) (set i (+ i 1))))
+  (cells-push rows 0) (cells-push rows (cells-len child)) (cells-push rows 128) (cells-push rows 128)
+  (cells-push rows 0) (cells-push rows 0) (cells-push rows 4)
+  (set i 7) (while (< i 13) (do (cells-push rows 0) (set i (+ i 1))))
+  (filters-rect source -1) (dl-put-image source 0 0 0 128 128)
+  (assert-eq (fu-raster source data rows 5 131072 0) 1 "child opacity combines with opaque white sibling")
+  (assert-eq (fu-raster child data rows 5 131072 0) 0 "whole-source alpha can remain outside the matrix")))
+
+(defn ^I32 filters-dim-run [^:mut ^Cells program]
+ (let [^:mut ^I32 i 0]
+  (while (< i 16)
+   (do (cells-push program 5) (cells-push program 64881) (cells-push program 0) (cells-push program 0) (cells-push program 0)
+       (set i (+ i 1))))) (return 0))
+(deftest test-filters-color-runs-round-once-after-all-clamps
+ (let [^Cells program (new-cells)]
+  (filters-dim-run program)
+  (assert-eq (fm-run program (fm-pack 200 80 40 255)) (fm-pack 170 68 34 255) "sixteen .99 factors retain fractional channels")))
+(deftest test-filters-palette-runs-retain-fractional-channel-work
+ (let [^Cells program (new-cells) ^Cells data (new-cells) ^Cells rows (new-cells) ^:mut ^I32 i 0]
+  (filters-dim-run program)
+  (cells-push data 40) (cells-push data 80) (cells-push data 200)
+  (cells-push rows 0) (cells-push rows 0) (cells-push rows 1) (cells-push rows 1) (cells-push rows 1)
+  (cells-push rows 4) (cells-push rows 1) (cells-push rows 8) (cells-push rows 0) (cells-push rows 3)
+  (while (< i 3) (do (cells-push rows 0) (set i (+ i 1))))
+  (let [^I32 id (fi-run 0 program data rows) ^I32 palette (cells-at rows (+ (* id 13) 8))]
+   (assert-that (> id 0) "palette variant")
+   (assert-eq (cells-at data palette) 34 "blue-like low channel accumulates dimming")
+   (assert-eq (cells-at data (+ palette 1)) 68 "middle channel")
+   (assert-eq (cells-at data (+ palette 2)) 170 "high channel")
+   (assert-eq (cells-at data 0) 40 "source palette retained")
+   (assert-eq (fi-run 0 program data rows) id "whole-run palette cache")
+   (assert-eq (cells-at rows (+ (* id 13) 5)) 4 "source sampling retained"))))
+(deftest test-filters-gradient-runs-round-only-final-native-stops
+ (let [^Cells source (new-cells) ^Cells program (new-cells) ^Cells out (new-cells) ^:mut ^I32 i 0]
+  (filters-dim-run program)
+  (cells-push source 17) (cells-push source 25) (cells-push source 0) (cells-push source 0)
+  (while (< i 14) (do (cells-push source 0) (set i (+ i 1))))
+  (cells-push source 2)
+  (cells-push source 0) (cells-push source (fm-pack 200 80 40 255)) (cells-push source 65536)
+  (cells-push source 65536) (cells-push source (fm-pack 40 60 200 255)) (cells-push source 65536)
+  (cells-push source 0) (cells-push source 1)
+  (assert-eq (fg-run source 0 program out) 1 "one native shading")
+  (assert-eq (cells-at out 18) 2 "no unnecessary subdivisions without crossings")
+  (assert-eq (cells-at out 20) (fm-pack 170 68 34 255) "first endpoint retains fractions")
+  (assert-eq (cells-at out 23) (fm-pack 34 51 170 255) "second endpoint retains fractions")))
+(deftest test-filters-admission-advances-the-unrounded-color-hull
+ (let [^Cells source (new-cells) ^Cells program (new-cells)]
+  (filters-rect source (fm-pack 255 0 0 128)) (filters-rect source (fm-pack 0 0 255 128))
+  (cells-push program 5) (cells-push program 26214) (cells-push program 0) (cells-push program 0) (cells-push program 0)
+  (cells-push program 5) (cells-push program 131072) (cells-push program 0) (cells-push program 0) (cells-push program 0)
+  (assert-eq (fu-run-raster source (new-cells) (new-cells) program 0) 0 ".4 then2 remains affine on the reachable hull")
+  (cells-set program 1 39322)
+  (assert-eq (fu-run-raster source (new-cells) (new-cells) program 0) 1 ".6 then2 crosses the clamp after the first function")))
+
+(deftest test-filters-nested-blend-scope-restores-its-parent
+ (let [^Cells tape (new-cells) ^Cells matrix (new-cells) ^Cells pixels (new-cells)]
+  (filters-rect tape -1)
+  (cells-push tape 43) (cells-push tape 1) (cells-push tape 1)
+  (filters-rect tape -65536)
+  (cells-push tape 43) (cells-push tape 1) (cells-push tape 2)
+  (filters-rect tape -16776961)
+  (cells-push tape 44) (cells-push tape 0)
+  (filters-rect tape -16711936)
+  (cells-push tape 44) (cells-push tape 0)
+  (cells-push matrix 65536) (cells-push matrix 0) (cells-push matrix 0)
+  (cells-push matrix 65536) (cells-push matrix 0) (cells-push matrix 0)
+  (assert-eq (fr-render tape 0 (cells-len tape) (new-blobs) (new-cells) (new-cells) matrix (new-cells) 0 0 0 64 2 2 0 0 pixels) 0 "balanced blend scopes")
+  (assert-eq (su-get pixels 0 0 0) 0 "red contribution")
+  (assert-eq (su-get pixels 0 0 1) 0 "parent multiply restores, rather than green replacing")
+  (assert-eq (su-get pixels 0 0 2) 0 "blue contribution")
+  (assert-eq (su-get pixels 0 0 3) 255 "opaque composite")))
+(deftest test-filters-unresolved-cropped-tiles-never-silently-lose-shadow-alpha
+ (let [^Cells tape (new-cells) ^Cells program (new-cells) ^:mut ^I32 field 0]
+  (cells-push program 8) (cells-push program 0) (cells-push program 0) (cells-push program 0) (cells-push program -16777216)
+  (fv-push program tape)
+  (cells-push tape 32) (cells-push tape 17)
+  (while (< field 17) (do (cells-push tape 0) (set field (+ field 1))))
+  (fv-pop tape)
+  (assert-eq (fc-resolve tape (new-blobs) 128 128 0 (new-cells) (new-cells)) -1 "native crop alpha needs explicit normalization")))
+
+(deftest test-filters-sampling-projection-ignores-program-and-inversion-bits
+ (let [^Cells rows (new-cells) ^:mut ^I32 cell 0 ^:mut ^I32 mode 0]
+  (while (< cell 13) (do (cells-push rows 0) (set cell (+ cell 1))))
+  (while (< mode 3)
+   (let [^:mut ^I32 offset 0]
+    (while (< offset 65)
+     (let [^:mut ^I32 invert 0]
+      (while (< invert 2)
+       (do (cells-set rows 5 (+ (* offset 8) (* mode 2) invert))
+           (assert-eq (pd-image-sampling rows 0) mode "sampler independent of filter program and inversion")
+           (set invert (+ invert 1)))) (set offset (+ offset 1))))
+    (set mode (+ mode 1))))))

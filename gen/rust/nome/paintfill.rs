@@ -12,6 +12,7 @@ use crate::nome::display::*;
 use crate::nome::displaylist::*;
 use crate::nome::dlbuild::*;
 use crate::nome::dom::*;
+use crate::nome::filtervalue::*;
 use crate::nome::gradientname::*;
 use crate::nome::htmltransform::*;
 use crate::nome::imagemeta::*;
@@ -770,6 +771,7 @@ pub fn pf_paint_boxes(boxes: &mut crate::port::Cells, kids: &mut crate::port::Ce
     crate::port::cells_drop(out, 0);
     let n: i32 = bx_count(boxes);
     let transforms: i32 = ht_any(t, rows);
+    let filters: i32 = fv_enabled(rows);
     let auto: i64 = (65536 as i64) * (65536 as i64);
     let mut b: i32 = 0;
     while b < n {
@@ -813,7 +815,7 @@ pub fn pf_paint_boxes(boxes: &mut crate::port::Cells, kids: &mut crate::port::Ce
                 zauto = pa_as_z_auto(zauto, bits);
             }
         }
-        if (ut_word(t, rows, el, us_position(), kwt_positioned()) == 3) || (((transforms == 1) && (ht_active(boxes, nodes, t, rows, b) == 1)) || (((ut_blend_mode(t, rows, el) > 0) || (ut_isolation(t, rows, el) == 1)) || ((ut_clip_active(t, rows, el) == 1) || (ut_mask_active(t, rows, el) == 1)))) {
+        if ((filters == 1) && (fv_active(t, rows, el) == 1)) || ((ut_word(t, rows, el, us_position(), kwt_positioned()) == 3) || (((transforms == 1) && (ht_active(boxes, nodes, t, rows, b) == 1)) || (((ut_blend_mode(t, rows, el) > 0) || (ut_isolation(t, rows, el) == 1)) || ((ut_clip_active(t, rows, el) == 1) || (ut_mask_active(t, rows, el) == 1))))) {
             if ut_word(t, rows, el, us_position(), kwt_positioned()) < 0 {
                 z = 0;
                 zauto = 1;

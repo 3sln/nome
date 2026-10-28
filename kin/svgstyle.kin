@@ -12,7 +12,7 @@
             [nome.lang :refer [I32 I64 i64 Blob Bytes Cells new-cells new-bytes bytes-push bytes-drop bytes-len bytes-blob]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set blob-len blob-u8]]
             [nome.dom :refer [node-at node-put node-count attr-at nf-start nf-span nf-kind nk-element nf-first nf-last nf-next nf-parent nf-prev nf-ns nf-attrs af-name af-name-span af-value af-value-span af-next af-ns]]
-            [nome.svgdata :refer [sn-image-rendering sn-mix-blend-mode sn-isolation sd-row sd-byte sd-is sd-blob-is sd-fold-is sd-text sd-attr sd-white sn-style sn-white-space sn-auto sn-inherit sn-initial sn-unset sn-none sn-current-color sn-nonzero sn-evenodd sn-butt sn-round sn-square sn-miter sn-bevel sn-hidden sn-collapse sn-visible sn-color sn-fill sn-stroke sn-stroke-width sn-fill-rule sn-stroke-linecap sn-stroke-linejoin sn-stroke-miterlimit sn-stroke-dasharray sn-stroke-dashoffset sn-display sn-visibility sn-overflow sn-x sn-y sn-width sn-height sn-cx sn-cy sn-r sn-rx sn-ry sn-stop-color sn-stop-opacity sn-fill-opacity sn-stroke-opacity sn-opacity sn-clip-reference sn-clip-rule sn-marker sn-marker-start sn-marker-mid sn-marker-end sn-context-fill sn-context-stroke sn-mask sn-mask-image sn-mask-type sn-mask-mode sn-alpha sn-luminance sn-match-source sn-color-interpolation sn-s-rgb sn-linear-rgb]]
+            [nome.svgdata :refer [sn-filter sn-image-rendering sn-mix-blend-mode sn-isolation sd-row sd-byte sd-is sd-blob-is sd-fold-is sd-text sd-attr sd-white sn-style sn-white-space sn-auto sn-inherit sn-initial sn-unset sn-none sn-current-color sn-nonzero sn-evenodd sn-butt sn-round sn-square sn-miter sn-bevel sn-hidden sn-collapse sn-visible sn-color sn-fill sn-stroke sn-stroke-width sn-fill-rule sn-stroke-linecap sn-stroke-linejoin sn-stroke-miterlimit sn-stroke-dasharray sn-stroke-dashoffset sn-display sn-visibility sn-overflow sn-x sn-y sn-width sn-height sn-cx sn-cy sn-r sn-rx sn-ry sn-stop-color sn-stop-opacity sn-fill-opacity sn-stroke-opacity sn-opacity sn-clip-reference sn-clip-rule sn-marker sn-marker-start sn-marker-mid sn-marker-end sn-context-fill sn-context-stroke sn-mask sn-mask-image sn-mask-type sn-mask-mode sn-alpha sn-luminance sn-match-source sn-color-interpolation sn-s-rgb sn-linear-rgb]]
             [nome.svgparse :refer [sv-length sv-numbers sv-gap]]
             [nome.svgpath :refer [sp-number]]
             [nome.vectorpath :refer [vp-error vp-div]]
@@ -21,8 +21,9 @@
             [nome.sheet :refer [build build-style rule-count rule-at rk-style rf-kind rf-sel rf-sel-len rf-first-decl decl-at df-name df-prop df-value df-value-end df-next df-important]]
             [nome.selectors :refer [selector-count selector-at sel-member-spec]]
             [kin.lang :refer [defn declarefn defdata return let set while if do comment + - * quot rem < > <= >= == != and or]]))
-(defn ^:pub ^I32 ss-stride [] (return 57))
+(defn ^:pub ^I32 ss-stride [] (return 58))
 (defn ^:pub ^I32 ss-prop [^I32 i]
+  (if (== i 57) (return (sn-filter)))
   (if (== i 56) (return (sn-image-rendering)))
   (if (== i 54) (return (sn-mix-blend-mode)))
   (if (== i 55) (return (sn-isolation)))
@@ -79,6 +80,7 @@
   (if (== p 3) (return 1024)) (if (== p 7) (return 262144))
   (if (== p 8) (return -1)) (return 0))
 (defn ^I32 ss-inherited [^I32 p]
+  (if (== p 57) (return 0))
   (if (and (>= p 54) (<= p 55)) (return 0))
   (if (and (>= p 50) (<= p 52)) (return 0))
   (if (or (== p 40) (== p 42)) (return 0))
@@ -99,6 +101,7 @@
   (if (== (ss-word b (sn-initial)) 1) (do (if (== p 41) (return 2)) (return (ss-default p))))
   (if (== (ss-word b (sn-unset)) 1)
     (do (if (== (ss-inherited p) 1) (return parent)) (return (ss-default p))))
+  (if (== p 57) (do (if (== (ss-word b (sn-none)) 1) (return 0)) (return 1)))
   (if (== p 56) (let [^I32 mode (ir-mode b 0 (blob-len b))] (if (< mode 0) (return (vp-error))) (if (and (== mode 0) (> parent 0)) (return 3)) (return mode)))
   (if (or (== p 54) (== p 55))
     (let [^:mut ^I32 mode (bv-mode b 0 (blob-len b))]
@@ -312,7 +315,7 @@
                 (set context (cells-at out 33)))
              (let [^I32 decoded (ss-decode (bytes-blob raw) p context dash)]
               (if (!= decoded (vp-error))
-                (do (set v decoded) (if (and (or (or (== p 50) (and (>= p 45) (<= p 47))) (or (or (== p 8) (== p 27)) (or (== p 1) (== p 2)))) (== v 1)) (if (== p 8) (set v at) (set v (+ at 1))))))))))
+                (do (set v decoded) (if (and (or (or (or (== p 57) (== p 50)) (and (>= p 45) (<= p 47))) (or (or (== p 8) (== p 27)) (or (== p 1) (== p 2)))) (== v 1)) (if (== p 8) (set v at) (set v (+ at 1))))))))))
         (cells-push out v) (set p (+ p 1))))
     (comment "Carry resolved dash numbers across source-asset boundaries.")
     (if (and (== inherit-dash 1) (> (cells-len parent) (ss-stride)))

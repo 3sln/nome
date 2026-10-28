@@ -6,9 +6,12 @@ package nome;
 
 public final class Svgstyle {
     public static int ssStride() {
-        return 57;
+        return 58;
     }
     public static int ssProp(int i) {
+        if (i == 57) {
+            return Svgdata.snFilter();
+        }
         if (i == 56) {
             return Svgdata.snImageRendering();
         }
@@ -177,6 +180,9 @@ public final class Svgstyle {
         return 0;
     }
     public static int ssInherited(int p) {
+        if (p == 57) {
+            return 0;
+        }
         if ((p >= 54) && (p <= 55)) {
             return 0;
         }
@@ -226,6 +232,12 @@ public final class Svgstyle {
                 return parent;
             }
             return ssDefault(p);
+        }
+        if (p == 57) {
+            if (ssWord(b, Svgdata.snNone()) == 1) {
+                return 0;
+            }
+            return 1;
         }
         if (p == 56) {
             int mode = Imagerender.irMode(b, 0, nome.Port.blobLen(b));
@@ -767,7 +779,7 @@ public final class Svgstyle {
                 int decoded = ssDecode(nome.Port.bytesBlob(raw), p, context, dash);
                 if (decoded != Vectorpath.vpError()) {
                     v = decoded;
-                    if ((((p == 50) || ((p >= 45) && (p <= 47))) || (((p == 8) || (p == 27)) || ((p == 1) || (p == 2)))) && (v == 1)) {
+                    if (((((p == 57) || (p == 50)) || ((p >= 45) && (p <= 47))) || (((p == 8) || (p == 27)) || ((p == 1) || (p == 2)))) && (v == 1)) {
                         if (p == 8) {
                             v = at;
                         } else {

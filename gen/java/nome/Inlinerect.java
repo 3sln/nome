@@ -237,6 +237,9 @@ public final class Inlinerect {
                 return 1;
             }
         }
+        if ((Filtervalue.fvEnabled(rows) == 1) && (Filtervalue.fvActive(t, rows, el) == 1)) {
+            return 1;
+        }
         if (Usedlen.ulAlpha(lens, nodes, el) < 255) {
             return 1;
         }

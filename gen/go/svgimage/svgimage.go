@@ -177,7 +177,7 @@ func siVectorKind(commands *port.Cells, rows *port.Cells) int32 {
 	return pdfdl.PdKindVector()
 }
 
-func siSymbol(commands *port.Cells, w int32, h int32, bounds *port.Cells, data *port.Cells, rows *port.Cells) int32 {
+func SiSymbol(commands *port.Cells, w int32, h int32, bounds *port.Cells, data *port.Cells, rows *port.Cells) int32 {
 	var stride int32 = pdfdl.PdImageStride()
 	var id int32 = 0
 	var kind int32 = siVectorKind(commands, rows)
@@ -227,12 +227,12 @@ func siSymbol(commands *port.Cells, w int32, h int32, bounds *port.Cells, data *
 	return id
 }
 
-func siGroup(commands *port.Cells, w int32, h int32, bounds *port.Cells, data *port.Cells, rows *port.Cells) int32 {
+func SiGroup(commands *port.Cells, w int32, h int32, bounds *port.Cells, data *port.Cells, rows *port.Cells) int32 {
 	var grouped *port.Cells = port.NewCells()
 	port.CellsPush(grouped, 22)
 	port.CellsPush(grouped, 0)
 	svgasset.SaCopy(commands, 0, port.CellsLen(commands), grouped)
-	var id int32 = siSymbol(grouped, w, h, bounds, data, rows)
+	var id int32 = SiSymbol(grouped, w, h, bounds, data, rows)
 	port.CellsSet(rows, (id*pdfdl.PdImageStride())+7, -2)
 	return id
 }
@@ -367,7 +367,7 @@ func siExpand(source *port.Cells, canvasW int32, canvasH int32, depth int32, pre
 			if siExpand(child, canvasW, canvasH, depth+1, prepared, bgbase, data, rows, resolved) == 0 {
 				return 0
 			}
-			var group int32 = siGroup(resolved, canvasW, canvasH, bounds, data, rows)
+			var group int32 = SiGroup(resolved, canvasW, canvasH, bounds, data, rows)
 			if group < 0 {
 				return 0
 			}
@@ -415,7 +415,7 @@ func siExpand(source *port.Cells, canvasW int32, canvasH int32, depth int32, pre
 			}
 			svgasset.SaCopy(source, at+2+header, maskCount, mask)
 			svgasset.SaCopy(source, at+2+header+maskCount, total-header-maskCount, child)
-			if siMaskImages(mask, mode, prepared, bgbase, data, rows) < 0 {
+			if SiMaskImages(mask, mode, prepared, bgbase, data, rows) < 0 {
 				return 0
 			}
 			if svgpaintbounds.SbPaintBounds(mask, mw, mh, maskBounds) == 0 {
@@ -430,8 +430,8 @@ func siExpand(source *port.Cells, canvasW int32, canvasH int32, depth int32, pre
 			if siExpand(child, mw, mh, depth+1, prepared, bgbase, data, rows, resolvedChild) == 0 {
 				return 0
 			}
-			var maskId int32 = siGroup(resolvedMask, mw, mh, maskBounds, data, rows)
-			var childId int32 = siGroup(resolvedChild, mw, mh, childBounds, data, rows)
+			var maskId int32 = SiGroup(resolvedMask, mw, mh, maskBounds, data, rows)
+			var childId int32 = SiGroup(resolvedChild, mw, mh, childBounds, data, rows)
 			if (maskId < 0) || (childId < 0) {
 				return 0
 			}
@@ -469,7 +469,7 @@ func siExpand(source *port.Cells, canvasW int32, canvasH int32, depth int32, pre
 			if siExpand(child, w, h, depth+1, prepared, bgbase, data, rows, resolved) == 0 {
 				return 0
 			}
-			var id int32 = siSymbol(resolved, w, h, bounds, data, rows)
+			var id int32 = SiSymbol(resolved, w, h, bounds, data, rows)
 			port.CellsPush(out, 31)
 			port.CellsPush(out, displaylist.DlLen(source, at)-count)
 			svgasset.SaCopy(source, at+2, (record+10)-(at+2), out)
@@ -499,7 +499,7 @@ func siExpand(source *port.Cells, canvasW int32, canvasH int32, depth int32, pre
 			if siExpand(child, w, h, depth+1, prepared, bgbase, data, rows, resolved) == 0 {
 				return 0
 			}
-			var id int32 = siSymbol(resolved, w, h, bounds, data, rows)
+			var id int32 = SiSymbol(resolved, w, h, bounds, data, rows)
 			displaylist.DlPutImage(out, id, 0, 0, w, h)
 		} else if ((displaylist.DlOp(source, at) != 30) && ((displaylist.DlOp(source, at) != 23) && (displaylist.DlOp(source, at) != 24))) && (((displaylist.DlOp(source, at) != 34) && (displaylist.DlOp(source, at) != 35)) && ((displaylist.DlOp(source, at) != 33) && ((displaylist.DlOp(source, at) != 8) && ((displaylist.DlOp(source, at) != 20) && (displaylist.DlOp(source, at) != displaylist.DlEmbeddedImage()))))) {
 			var next int32 = displaylist.DlNext(source, at)
@@ -633,7 +633,7 @@ func SiTileCount(edge int32, extent int32, tile int32, first int32, step int32) 
 	return 1 + (((edge + extent) - first - 1) / step)
 }
 
-func siMaskImages(tape *port.Cells, mode int32, prepared *port.Cells, bgbase int32, data *port.Cells, rows *port.Cells) int32 {
+func SiMaskImages(tape *port.Cells, mode int32, prepared *port.Cells, bgbase int32, data *port.Cells, rows *port.Cells) int32 {
 	var at int32 = 0
 	var out *port.Cells = port.NewCells()
 	if mode == 0 {
@@ -795,7 +795,7 @@ func siPageScope(source *port.Cells, faces [][]byte, w int32, h int32, depth int
 				return -1
 			}
 			svgasset.SaCopy(source, at+2+header+count, total-header-count, child)
-			if siMaskImages(mask, mode, prepared, bgbase, data, rows) < 0 {
+			if SiMaskImages(mask, mode, prepared, bgbase, data, rows) < 0 {
 				return -1
 			}
 			if siExpand(mask, w, h, 0, prepared, bgbase, data, rows, resolved) == 0 {
@@ -804,7 +804,7 @@ func siPageScope(source *port.Cells, faces [][]byte, w int32, h int32, depth int
 			if svgpaintbounds.SbPaintBounds(resolved, w, h, bounds) == 0 {
 				return -1
 			}
-			var id int32 = siGroup(resolved, w, h, bounds, data, rows)
+			var id int32 = SiGroup(resolved, w, h, bounds, data, rows)
 			if id < 0 {
 				return -1
 			}

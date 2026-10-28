@@ -158,7 +158,7 @@ public static class Svgimage {
         }
         return Pdfdl.PdKindVector();
     }
-    internal static int SiSymbol(nome.Port.Cells commands, int w, int h, nome.Port.Cells bounds, nome.Port.Cells data, nome.Port.Cells rows) {
+    public static int SiSymbol(nome.Port.Cells commands, int w, int h, nome.Port.Cells bounds, nome.Port.Cells data, nome.Port.Cells rows) {
         int stride = Pdfdl.PdImageStride();
         int id = 0;
         int kind = SiVectorKind(commands, rows);
@@ -207,7 +207,7 @@ public static class Svgimage {
         }
         return id;
     }
-    internal static int SiGroup(nome.Port.Cells commands, int w, int h, nome.Port.Cells bounds, nome.Port.Cells data, nome.Port.Cells rows) {
+    public static int SiGroup(nome.Port.Cells commands, int w, int h, nome.Port.Cells bounds, nome.Port.Cells data, nome.Port.Cells rows) {
         nome.Port.Cells grouped = nome.Port.NewCells();
         nome.Port.CellsPush(grouped, 22);
         nome.Port.CellsPush(grouped, 0);
@@ -606,7 +606,7 @@ public static class Svgimage {
         }
         return 1 + (((edge + extent) - first - 1) / step);
     }
-    internal static int SiMaskImages(nome.Port.Cells tape, int mode, nome.Port.Cells prepared, int bgbase, nome.Port.Cells data, nome.Port.Cells rows) {
+    public static int SiMaskImages(nome.Port.Cells tape, int mode, nome.Port.Cells prepared, int bgbase, nome.Port.Cells data, nome.Port.Cells rows) {
         int at = 0;
         nome.Port.Cells @out = nome.Port.NewCells();
         if (mode == 0) {

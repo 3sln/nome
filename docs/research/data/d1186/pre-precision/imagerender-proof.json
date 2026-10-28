@@ -1,0 +1,89 @@
+{
+  "driver_sources": {
+    "go": {
+      "files": 483,
+      "sha256": "b340cf124c11c8d1448d9f3d37e5640553dd78931a7b5fc9c3d8380bd41add96"
+    },
+    "rust": {
+      "files": 481,
+      "sha256": "738ed847dca31afea619dc80f52bb4650e32fbac06ec997181648aa3909ccb45"
+    },
+    "java": {
+      "files": 372,
+      "sha256": "a143c22afd7791b269d9767ceca96f0c3f955030bb695e063b5ffbb587be231d"
+    },
+    "csharp": {
+      "files": 372,
+      "sha256": "69a31fdf3c5a1ccb4390a6f2c610accbd5d41d4e6b7586530318c8577483dd1a"
+    }
+  },
+  "image-sampling-register": {
+    "hashes": {
+      "go": "e080d60b0d1b1e2f9d3abc740695cb2d3188ce25671610046c8b4dbc4cbfc91b",
+      "rust": "e080d60b0d1b1e2f9d3abc740695cb2d3188ce25671610046c8b4dbc4cbfc91b",
+      "java": "e080d60b0d1b1e2f9d3abc740695cb2d3188ce25671610046c8b4dbc4cbfc91b",
+      "csharp": "e080d60b0d1b1e2f9d3abc740695cb2d3188ce25671610046c8b4dbc4cbfc91b"
+    },
+    "qpdf": true
+  },
+  "renderinput/values": {
+    "hashes": {
+      "go": "bf2146c4d6bf3abff2c6a0fa9deb6ab25c284f9b74c4437c5bbc3371cef6f9ad",
+      "rust": "bf2146c4d6bf3abff2c6a0fa9deb6ab25c284f9b74c4437c5bbc3371cef6f9ad",
+      "java": "bf2146c4d6bf3abff2c6a0fa9deb6ab25c284f9b74c4437c5bbc3371cef6f9ad",
+      "csharp": "bf2146c4d6bf3abff2c6a0fa9deb6ab25c284f9b74c4437c5bbc3371cef6f9ad"
+    },
+    "qpdf": true
+  },
+  "frozen": {
+    "failures": [],
+    "per_page": [
+      {
+        "mae": 0.00581686274509804,
+        "ink_diff": 0.05062111801242236
+      }
+    ],
+    "text_diff": 0.0,
+    "text_edits": [],
+    "region_failures": [],
+    "regions": [
+      {
+        "mae": 0.004447621641249093,
+        "ink_diff": 0.007560939287949179
+      },
+      {
+        "mae": 0.0,
+        "ink_diff": 0.0
+      }
+    ],
+    "dictionary_positive_control": "frozen sampling flags retained"
+  },
+  "current": {
+    "failures": [],
+    "per_page": [
+      {
+        "mae": 0.00581686274509804,
+        "ink_diff": 0.05062111801242236
+      }
+    ],
+    "text_diff": 0.0,
+    "text_edits": [],
+    "region_failures": [],
+    "regions": [
+      {
+        "mae": 0.004447621641249093,
+        "ink_diff": 0.007560939287949179
+      },
+      {
+        "mae": 0.0,
+        "ink_diff": 0.0
+      }
+    ]
+  },
+  "profile_refusals": {
+    "go": "PDF/A forbids image interpolation",
+    "rust": "PDF/A forbids image interpolation",
+    "java": "PDF/A forbids image interpolation",
+    "csharp": "PDF/A forbids image interpolation"
+  }
+}

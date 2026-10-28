@@ -1,7 +1,9 @@
 ;; Viewport-dependent SVG geometry produces only resolved vector commands.
 ;; Source trees/styles are immutable; source nodes and instances stay distinct.
 (ns nome.svgpaint
-  (:require [nome.imagerender :refer [ir-push ir-pop]]
+  (:require [nome.filtervalue :refer [fv-read fv-push fv-pop]]
+            [nome.cssvalues :refer [ctx-fill]]
+            [nome.imagerender :refer [ir-push ir-pop]]
             [nome.blendvalue :refer [bv-pack]]
             [nome.vectorbounds :refer [vb-bounds]]
             [nome.svgmask :refer [sm-key sm-region sm-gray-range]]
@@ -31,6 +33,7 @@
 (defn ^:pub ^I32 sg-shape [^Cells styles ^Cells values ^Cells nodes ^Cells attrs ^Cells text ^I32 el ^I32 vw ^I32 vh ^I32 tolerance ^:mut ^Cells path]
   (return (sh-shape styles values nodes attrs text el vw vh tolerance path)))
 (declarefn sg-effects)
+(declarefn sg-filter)
 (declarefn sg-alpha8)
 (defn ^:pub ^I32 sg-group-param [^Cells computed]
  (let [^I32 alpha (sg-alpha8 (cells-at computed 26)) ^:mut ^I32 mode 0 ^:mut ^I32 isolated 0]
@@ -370,6 +373,7 @@
               (if (== (sv-viewport nodes attrs text el w h viewport bases) 0) (return 0))
               (if (== (vp-compose moved viewport fitted) 0) (return 0)) (dl-put-transform tape viewport)
               (if (== (sg-children faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values el (cells-at bases 0) (cells-at bases 1) computed fitted depth nested-content) 0) (return 0))
+              (sg-filter styles values computed (cells-at bases 0) (cells-at bases 1) nested-content)
               (if (== (sg-effects faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values el computed (cells-at bases 0) (cells-at bases 1)
                                (vp-local-tolerance fitted 16) depth nested-content nested-effects) 0) (return 0))
               (sa-copy nested-effects 0 (cells-len nested-effects) tape)
@@ -415,6 +419,17 @@
                           (vp-dash-phase (cells-at computed 9) period) dash path)))) (sg-alpha-close tape (sg-paint-alpha computed 25))))
               (if (== (sg-markers faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values el vw vh path computed total depth tape) 0) (return 0)))))))
     (return 1))
+(defn ^I32 sg-filter [^Cells styles ^Cells values ^Cells computed ^I32 vw ^I32 vh ^:mut ^Cells content]
+ (if (or (<= (cells-len computed) 57) (<= (cells-at computed 57) 0)) (return 0))
+ (let [^I32 at (- (cells-at computed 57) 1) ^Bytes raw (new-bytes) ^Cells program (new-cells)
+       ^Cells ctx (new-cells) ^Cells filtered (new-cells) ^:mut ^I32 i 0]
+  (if (or (< at 0) (>= (+ at 1) (cells-len styles))) (return 0))
+  (while (< i (cells-at styles (+ at 1))) (do (bytes-push raw (cells-at values (+ (cells-at styles at) i))) (set i (+ i 1))))
+  (ctx-fill ctx (quot (cells-at computed 33) 16) 1024 0 0 0 0 (quot vw 16) (quot vh 16) 0)
+  (if (== (fv-read (bytes-blob raw) 0 (bytes-len raw) (cells-at computed 0) ctx program) 0) (return 0))
+  (if (== (cells-len program) 0) (return 0))
+  (dl-put-group filtered 255) (fv-push program filtered) (sa-copy content 0 (cells-len content) filtered) (fv-pop filtered) (dl-put-ungroup filtered)
+  (cells-drop content 0) (sa-copy filtered 0 (cells-len filtered) content)) (return 1))
 (defn ^I32 sg-effects [^Blobs faces ^Cells fontdata ^:mut ^Cells uni ^:mut ^Cells wc ^:mut ^Cells pd ^Cells asset ^Cells catalog ^Cells edges ^Cells variants ^:mut ^Cells active ^I32 source ^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^I32 el ^Cells computed ^I32 vw ^I32 vh ^I32 tolerance ^I32 depth ^Cells content ^:mut ^Cells out]
  (if (<= (cells-at computed 50) 0)
   (return (sc-wrap-text faces fontdata uni wc pd nodes attrs text styles values el computed vw vh tolerance depth content out)))
@@ -482,6 +497,7 @@
     (comment "still refuse an unrepresentable zero budget transactionally.")
     (let [^Cells content (new-cells) ^Cells effect (new-cells)]
       (if (== (sg-body faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values el vw vh computed dash total tolerance depth content) 0) (return 0))
+      (if (== (sg-name nodes text el (sn-svg)) 0) (sg-filter styles values computed vw vh content))
       (if (== (sg-name nodes text el (sn-svg)) 1)
         (sa-copy content 0 (cells-len content) effect)
         (if (== (sg-effects faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values el computed vw vh tolerance depth content effect) 0) (return 0)))
@@ -520,6 +536,7 @@
     (if (== (sg-children faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values root
                         (cells-at bases 0) (cells-at bases 1) computed fitted depth root-content) 0)
       (do (cells-drop tape 0) (return 0)))
+      (sg-filter styles values computed (cells-at bases 0) (cells-at bases 1) root-content)
       (if (== (sg-effects faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values root computed (cells-at bases 0) (cells-at bases 1) 16 depth root-content root-effects) 0) (return 0))
       (if (== (sg-group-needed computed) 1) (dl-put-group tape (sg-group-param computed)))
       (if (> (cells-at computed 56) 0) (ir-push tape (cells-at computed 56)))

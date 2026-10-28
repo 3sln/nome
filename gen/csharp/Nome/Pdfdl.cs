@@ -593,6 +593,10 @@ public static class Pdfdl {
         }
         return nome.Port.CellsAt(index, at);
     }
+    public static int PdImageSampling(nome.Port.Cells index, int id) {
+        // Sampling occupies bits1..2; filter programs and inversion are independent.
+        return (PdImageCell(index, id, 5) / 2) % 4;
+    }
     public static int PdDrawable(nome.Port.Cells index, int id) {
         // Does this image have an XObject? Only when its bytes are in the
         // arena -- a length of nought, or a row past the end, is no.
@@ -2525,7 +2529,7 @@ public static class Pdfdl {
         Pdfwrite.PwClose(@out);
         return obj;
     }
-    internal static int PdXobject(nome.Port.Cells fonts, nome.Port.Cells images, int id, nome.Port.Cells xobjects, nome.Port.Cells body, nome.Port.Cells palette, nome.Port.Cells mask, nome.Port.Cells none, nome.Port.Cells @out, nome.Port.Cells xref) {
+    internal static int PdXobject(nome.Port.Cells fonts, nome.Port.Cells images, nome.Port.Cells imageData, int id, nome.Port.Cells xobjects, nome.Port.Cells body, nome.Port.Cells palette, nome.Port.Cells mask, nome.Port.Cells none, nome.Port.Cells @out, nome.Port.Cells xref) {
         // One image's XObject by the writer its kind names. Answers the
         // object number, or -1 for one the writer refuses.
         // 
@@ -2542,6 +2546,15 @@ public static class Pdfdl {
         if (PdVectorKind(PdImageCell(images, id, 6)) == 1) {
             return PdVectorForm(fonts, images, id, xobjects, body, @out, xref);
         }
+        int colourSpace = -1;
+        if (PdImageCell(images, id, 5) >= 8) {
+            int program = (PdImageCell(images, id, 5) / 8) - 1;
+            int space = Filterpdf.FpSpace(imageData, program, PdImageCell(images, id, 4), @out, xref);
+            if (space < 0) {
+                return -1;
+            }
+            colourSpace = -2 - space;
+        }
         if (PdImageCell(images, id, 6) != PdKindJpeg()) {
             int smask = -1;
             int predictor = Pdfimage.PiPngPredictor();
@@ -2550,14 +2563,14 @@ public static class Pdfdl {
             }
             if (nome.Port.CellsLen(mask) > 0) {
                 nome.Port.CellsDrop(none, 0);
-                smask = Pdfimage.PiSamplesMode(mask, PdImageCell(images, id, 2), PdImageCell(images, id, 3), 1, PdImageCell(images, id, 12), Pdfimage.PiNone(), -1, -1, none, PdImageCell(images, id, 5) / 2, @out, xref);
+                smask = Pdfimage.PiSamplesMode(mask, PdImageCell(images, id, 2), PdImageCell(images, id, 3), 1, PdImageCell(images, id, 12), Pdfimage.PiNone(), -1, -1, none, PdImageSampling(images, id), @out, xref);
                 if (smask < 0) {
                     return -1;
                 }
             }
-            return Pdfimage.PiSamplesMode(body, PdImageCell(images, id, 2), PdImageCell(images, id, 3), PdImageCell(images, id, 4), PdImageCell(images, id, 7), predictor, smask, -1, palette, PdImageCell(images, id, 5) / 2, @out, xref);
+            return Pdfimage.PiSamplesMode(body, PdImageCell(images, id, 2), PdImageCell(images, id, 3), PdImageCell(images, id, 4), PdImageCell(images, id, 7), predictor, smask, colourSpace, palette, PdImageSampling(images, id), @out, xref);
         }
-        return Pdfimage.PiJpegMode(body, PdImageCell(images, id, 2), PdImageCell(images, id, 3), PdImageCell(images, id, 4), PdImageCell(images, id, 5) % 2, -1, PdImageCell(images, id, 5) / 2, @out, xref);
+        return Pdfimage.PiJpegMode(body, PdImageCell(images, id, 2), PdImageCell(images, id, 3), PdImageCell(images, id, 4), PdImageCell(images, id, 5) % 2, colourSpace, PdImageSampling(images, id), @out, xref);
     }
     internal static int PdEmbed(byte[] face, nome.Port.Cells prog, int flate, nome.Port.Cells flags, nome.Port.Cells fname, nome.Port.Cells uni, nome.Port.Cells @out, nome.Port.Cells xref, nome.Port.Cells @base, nome.Port.Cells tmp, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells cmap, nome.Port.Cells cmapz) {
         // The five font objects around one program, COMPRESSED WHEN
@@ -3354,7 +3367,7 @@ public static class Pdfdl {
                         PdCopy(pbuf, imgbytes, PdImageCell(images, id, 8), PdImageCell(images, id, 9));
                         PdCopy(zout, imgbytes, PdImageCell(images, id, 10), PdImageCell(images, id, 11));
                     }
-                    int obj = PdXobject(fonts, images, id, xobjects, buf, pbuf, zout, ztmp, @out, xref);
+                    int obj = PdXobject(fonts, images, imgbytes, id, xobjects, buf, pbuf, zout, ztmp, @out, xref);
                     // A PICTURE `pi-jpeg` REFUSES IS NOT NAMED, which
                     // is a component count with no colour space -- and
                     // `pd-ops` asked `pd-drawable`, which cannot see
@@ -3435,7 +3448,7 @@ public static class Pdfdl {
                 if ((PdImageCell(images, im, 6) == PdKindJpeg()) && (PdImageCell(images, im, 4) == 4)) {
                     cmyk = 1;
                 }
-                if ((PdVectorKind(PdImageCell(images, im, 6)) == 0) && ((PdImageCell(images, im, 5) / 2) == 2)) {
+                if ((PdVectorKind(PdImageCell(images, im, 6)) == 0) && (PdImageSampling(images, im) == 2)) {
                     throw new System.ArgumentException("PDF/A forbids image interpolation");
                 }
                 im += 1;

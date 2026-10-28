@@ -367,6 +367,15 @@ pub fn iz_clen_order(i: i32) -> i32 {
     }
     return 15;
 }
+pub(crate) fn iz_room(st: &mut crate::port::Cells, out: &mut crate::port::Cells, count: i32) -> i32 {
+    if crate::port::cells_len(st) < 5 {
+        return 1;
+    }
+    if count > (crate::port::cells_at(st, 4) - crate::port::cells_len(out)) {
+        return 0;
+    }
+    return 1;
+}
 pub(crate) fn iz_stored(mut st: &mut crate::port::Cells, src: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     // §3.2.4: `skip any remaining bits in current partially
     // processed byte`, then LEN and NLEN as sixteen-bit values, then
@@ -387,6 +396,10 @@ pub(crate) fn iz_stored(mut st: &mut crate::port::Cells, src: &mut crate::port::
     let want: i32 = lo + (hi * 256);
     let nwant: i32 = nlo + (nhi * 256);
     if (want + nwant) != 65535 {
+        iz_fail(st, iz_bad_length());
+        return 0;
+    }
+    if iz_room(st, out, want) == 0 {
         iz_fail(st, iz_bad_length());
         return 0;
     }
@@ -426,6 +439,10 @@ pub(crate) fn iz_copy(mut st: &mut crate::port::Cells, mut out: &mut crate::port
     }
     if back < 1 {
         iz_fail(st, iz_bad_distance());
+        return 0;
+    }
+    if iz_room(st, out, run) == 0 {
+        iz_fail(st, iz_bad_length());
         return 0;
     }
     let mut k: i32 = 0;
@@ -481,7 +498,11 @@ pub(crate) fn iz_codes(mut st: &mut crate::port::Cells, src: &mut crate::port::C
         }
         if going == 1 {
             if sym < 256 {
-                crate::port::cells_push(out, sym);
+                if iz_room(st, out, 1) == 0 {
+                    iz_fail(st, iz_bad_length());
+                } else {
+                    crate::port::cells_push(out, sym);
+                }
             }
             if sym == 256 {
                 going = 0;
@@ -673,7 +694,7 @@ pub fn iz_inflate(src: &mut crate::port::Cells, mut out: &mut crate::port::Cells
     crate::port::cells_drop(out, 0);
     return iz_run(st, src, out, a, b, c, d, e);
 }
-pub fn iz_zlib(src: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut a: &mut crate::port::Cells, mut b: &mut crate::port::Cells, mut c: &mut crate::port::Cells, mut d: &mut crate::port::Cells, mut e: &mut crate::port::Cells) -> i32 {
+pub fn iz_zlib_limit(src: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut a: &mut crate::port::Cells, mut b: &mut crate::port::Cells, mut c: &mut crate::port::Cells, mut d: &mut crate::port::Cells, mut e: &mut crate::port::Cells, limit: i32) -> i32 {
     // RFC 1950. Two header bytes, the deflate stream, and an
     // Adler-32 of the OUTPUT -- and §2.3 says all three are checked:
     // `a compliant decompressor must check CMF, FLG, and ADLER32`.
@@ -683,6 +704,9 @@ pub fn iz_zlib(src: &mut crate::port::Cells, mut out: &mut crate::port::Cells, m
     // here fails at the first byte, because the low nibble of a
     // deflate block's first byte is almost never 8.
     iz_new(st);
+    if limit >= 0 {
+        crate::port::cells_push(st, limit);
+    }
     crate::port::cells_drop(out, 0);
     if crate::port::cells_len(src) < 6 {
         iz_fail(st, iz_truncated());
@@ -751,6 +775,9 @@ pub fn iz_zlib(src: &mut crate::port::Cells, mut out: &mut crate::port::Cells, m
         iz_fail(st, iz_bad_checksum());
     }
     return iz_error(st);
+}
+pub fn iz_zlib(src: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut a: &mut crate::port::Cells, mut b: &mut crate::port::Cells, mut c: &mut crate::port::Cells, mut d: &mut crate::port::Cells, mut e: &mut crate::port::Cells) -> i32 {
+    return iz_zlib_limit(src, out, st, a, b, c, d, e, -1);
 }
 pub(crate) fn iz_put(mut src: &mut crate::port::Cells, v: i32) -> i32 {
     crate::port::cells_push(src, v);

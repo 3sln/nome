@@ -1910,3 +1910,7 @@ func PropIsolation() int32 {
 func PropImageRendering() int32 {
 	return 243
 }
+
+func PropFilter() int32 {
+	return 175
+}

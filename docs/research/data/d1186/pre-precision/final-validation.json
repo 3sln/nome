@@ -1,0 +1,17 @@
+{
+  "implementation_sha256": "7f40f7559ceec9ca0a61bf562cfab906c0ca4aa6afcc74dc522009d5f0d223c6",
+  "commands": [
+    {
+      "name": "chrome",
+      "args": [
+        "kin/scripts/filterprint-chrome",
+        "--output",
+        "docs/research/data/d1186/chrome.json",
+        "--record-document"
+      ],
+      "exit": 1,
+      "green": false,
+      "seconds": 23.259513082914054
+    }
+  ]
+}

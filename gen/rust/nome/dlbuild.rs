@@ -8,6 +8,7 @@ use crate::nome::clip::*;
 use crate::nome::clipeffect::*;
 use crate::nome::displaylist::*;
 use crate::nome::ellipsis::*;
+use crate::nome::filtervalue::*;
 use crate::nome::fragment::*;
 use crate::nome::geom::*;
 use crate::nome::imagemeta::*;
@@ -2535,6 +2536,7 @@ pub(crate) fn db_page_draw(order: &mut crate::port::Cells, placed: &mut crate::p
     let mut si: i32 = db_ix_lo(ix, page);
     let overflow_start: i32 = ov_start(images);
     let shadow_start: i32 = sv_start(radii);
+    let filter_programs: i32 = fv_programs(radii);
     let mut wrote: i32 = 0;
     let clip_start: i32 = im_prefix(images, im_clip_magic());
     if crate::port::cells_len(ix) > 0 {
@@ -2668,9 +2670,13 @@ pub(crate) fn db_page_draw(order: &mut crate::port::Cells, placed: &mut crate::p
                     if (bg_group_param(colours, r#box) != 255) || ((hc_start(images) < 0) && (hm_start(images) < 0)) {
                         dl_put_group(tape, bg_group_param(colours, r#box));
                     }
+                    fv_push_box(radii, r#box, tape);
                     wrote += 1;
                 }
                 if phase == pa_group_end() {
+                    if sv_has(radii, r#box, 4) == 1 {
+                        fv_pop(tape);
+                    }
                     if (bg_group_param(colours, r#box) != 255) || ((hc_start(images) < 0) && (hm_start(images) < 0)) {
                         dl_put_ungroup(tape);
                     }
@@ -2702,7 +2708,7 @@ pub(crate) fn db_page_draw(order: &mut crate::port::Cells, placed: &mut crate::p
                     let pic: i32 = db_picture(images, colours, borders, radii, r#box, x, y, w, h, path, quad, tape);
                     wrote += pic;
                     if pic == 0 {
-                        if (shadow_start < crate::port::cells_len(radii)) && (sv_has(radii, r#box, 2) == 1) {
+                        if ((shadow_start < crate::port::cells_len(radii)) && (sv_has(radii, r#box, 2) == 1)) || ((filter_programs == 1) && (tx_space(texts, r#box) == bg_none())) {
                             if tagged == 1 {
                                 dl_put_owner(tape, -1);
                             }

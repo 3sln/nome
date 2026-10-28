@@ -8,6 +8,8 @@ use crate::nome::clipeffect::*;
 use crate::nome::displaylist::*;
 use crate::nome::dlbuild::*;
 use crate::nome::ellipsis::*;
+use crate::nome::filterpaint::*;
+use crate::nome::filtervalue::*;
 use crate::nome::footpayload::*;
 use crate::nome::htmlclip::*;
 use crate::nome::htmlmask::*;
@@ -161,6 +163,7 @@ pub fn ep_tagged_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::
     pf_backgrounds(boxes, nodes, t, rows, lens, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), colours);
     let nb: i32 = pa_count(order);
     let blend_active: i32 = ut_any_blend(t, rows);
+    let filter_active: i32 = fv_enabled(rows);
     let mut g: i32 = 0;
     while g < nb {
         if (blend_active == 1) && (pa_parent(order, g) >= 0) {
@@ -173,7 +176,7 @@ pub fn ep_tagged_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::
             }
             crate::port::cells_set(colours, (g * 8) + 2, bv_pack(alpha, mode, isolated));
         }
-        if (bg_group_param(colours, g) != 255) || ((ut_clip_active(t, rows, bx_at(boxes, g, bf_el())) == 1) || (ut_mask_active(t, rows, bx_at(boxes, g, bf_el())) == 1)) {
+        if ((filter_active == 1) && (fv_active(t, rows, bx_at(boxes, g, bf_el())) == 1)) || ((bg_group_param(colours, g) != 255) || ((ut_clip_active(t, rows, bx_at(boxes, g, bf_el())) == 1) || (ut_mask_active(t, rows, bx_at(boxes, g, bf_el())) == 1))) {
             let marked: &mut crate::port::Cells = &mut crate::port::Cells::new();
             pa_group_marks(order, steps, g, marked);
             crate::port::cells_drop(steps, 0);
@@ -199,6 +202,7 @@ pub fn ep_tagged_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::
         }
         sv_build(boxes, nodes, t, rows, sizes, root, vw, vh, hidden, radii);
     }
+    fv_build(boxes, nodes, t, rows, sizes, root, vw, vh, radii);
     pf_images(boxes, nodes, t, rows, sizes, imgs, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), root, vw, vh, images);
     pf_lattices(boxes, t, rows, sizes, bgx, bgl, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), root, vw, vh, lattice);
     let mut ba: i32 = be_prefix(lattice);
@@ -483,6 +487,11 @@ pub fn ep_pages(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells
         }
         if ir_resolve(tape, 0, 0, bgbase, imgbytes, imgrows) < 0 {
             panic!("{}", "image rendering scope failed");
+        }
+        if (svg == 1) || (fv_programs(radii) == 1) {
+            if fc_resolve(tape, faces, ep_page_geo(geo, prog, pg, pcx_geo_box_width()), ep_flip(geo, prog, pg), bgbase, imgbytes, imgrows) < 0 {
+                panic!("{}", "CSS filter lowering requires an admitted source composite");
+            }
         }
         while at < crate::port::cells_len(tape) {
             let op: i32 = dl_op(tape, at);

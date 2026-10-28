@@ -114,13 +114,16 @@ public final class Imagerender {
         int kind = nome.Port.cellsAt(rows, base + 6);
         nome.Port.Cells commands = nome.Port.newCells();
         int changed = 0;
+        if ((kind == 2) && ((nome.Port.cellsAt(rows, base + 5) % 2) == 1)) {
+            return id;
+        }
         if ((kind == 4) || (kind == 5)) {
             irCopy(data, nome.Port.cellsAt(rows, base), nome.Port.cellsAt(rows, base + 1), commands);
             changed = irResolve(commands, mode, depth + 1, bgbase, data, rows);
             if (changed < 0) {
                 return -1;
             }
-        } else if ((nome.Port.cellsAt(rows, base + 5) / 2) != mode) {
+        } else if (((nome.Port.cellsAt(rows, base + 5) / 2) % 4) != mode) {
             changed = 1;
         }
         if (changed == 0) {
@@ -134,7 +137,7 @@ public final class Imagerender {
             nome.Port.cellsSet(row, 1, nome.Port.cellsLen(commands));
             irCopy(commands, 0, nome.Port.cellsLen(commands), data);
         } else {
-            nome.Port.cellsSet(row, 5, (nome.Port.cellsAt(row, 5) % 2) + (mode * 2));
+            nome.Port.cellsSet(row, 5, (nome.Port.cellsAt(row, 5) - (nome.Port.cellsAt(row, 5) % 8)) + (nome.Port.cellsAt(row, 5) % 2) + (mode * 2));
         }
         while (other < (nome.Port.cellsLen(rows) / 13)) {
             int same = 1;

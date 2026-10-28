@@ -348,6 +348,9 @@
   (if (== i 17) (return 1))
   (return 15))
 
+(defn ^I32 iz-room [^Cells st ^Cells out ^I32 count]
+ (if (< (cells-len st) 5) (return 1))
+ (if (> count (- (cells-at st 4) (cells-len out))) (return 0)) (return 1))
 (defn ^I32 iz-stored [^:mut ^Cells st ^Cells src ^:mut ^Cells out]
   (comment "§3.2.4: `skip any remaining bits in current partially")
   (comment "processed byte`, then LEN and NLEN as sixteen-bit values, then")
@@ -369,6 +372,7 @@
       (if (!= (+ want nwant) 65535)
         (do (iz-fail st (iz-bad-length))
             (return 0)))
+      (if (== (iz-room st out want) 0) (do (iz-fail st (iz-bad-length)) (return 0)))
       (let [^:mut ^I32 i 0]
         (while (< i want)
           (do (let [^I32 at (cells-at st 0)]
@@ -403,6 +407,7 @@
   (if (< back 1)
     (do (iz-fail st (iz-bad-distance))
         (return 0)))
+  (if (== (iz-room st out run) 0) (do (iz-fail st (iz-bad-length)) (return 0)))
   (let [^:mut ^I32 k 0]
     (while (< k run)
       (do (let [^I32 from (- (cells-len out) back)]
@@ -453,7 +458,7 @@
               (set going 0))
             (if (== going 1)
               (do (if (< sym 256)
-                    (cells-push out sym))
+                    (if (== (iz-room st out 1) 0) (iz-fail st (iz-bad-length)) (cells-push out sym)))
                   (if (== sym 256)
                     (set going 0))
                   (if (> sym 256)
@@ -622,9 +627,9 @@
   (cells-drop out 0)
   (return (iz-run st src out a b c d e)))
 
-(defn ^:pub ^I32 iz-zlib [^Cells src ^:mut ^Cells out ^:mut ^Cells st
+(defn ^:pub ^I32 iz-zlib-limit [^Cells src ^:mut ^Cells out ^:mut ^Cells st
                           ^:mut ^Cells a ^:mut ^Cells b ^:mut ^Cells c
-                          ^:mut ^Cells d ^:mut ^Cells e]
+                          ^:mut ^Cells d ^:mut ^Cells e ^I32 limit]
   (comment "RFC 1950. Two header bytes, the deflate stream, and an")
   (comment "Adler-32 of the OUTPUT -- and §2.3 says all three are checked:")
   (comment "`a compliant decompressor must check CMF, FLG, and ADLER32`.")
@@ -634,6 +639,7 @@
   (comment "here fails at the first byte, because the low nibble of a")
   (comment "deflate block's first byte is almost never 8.")
   (iz-new st)
+  (if (>= limit 0) (cells-push st limit))
   (cells-drop out 0)
   (if (< (cells-len src) 6)
     (do (iz-fail st (iz-truncated))
@@ -694,6 +700,11 @@
   (return (iz-error st)))
 
 ;; ------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 iz-zlib [^Cells src ^:mut ^Cells out ^:mut ^Cells st
+                         ^:mut ^Cells a ^:mut ^Cells b ^:mut ^Cells c
+                         ^:mut ^Cells d ^:mut ^Cells e]
+ (return (iz-zlib-limit src out st a b c d e -1)))
 
 (defn ^I32 iz-put [^:mut ^Cells src ^I32 v]
   (cells-push src v)

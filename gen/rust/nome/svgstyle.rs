@@ -18,9 +18,12 @@ use crate::nome::svgtextstyle::*;
 use crate::nome::vectorpath::*;
 
 pub fn ss_stride() -> i32 {
-    return 57;
+    return 58;
 }
 pub fn ss_prop(i: i32) -> i32 {
+    if i == 57 {
+        return sn_filter();
+    }
     if i == 56 {
         return sn_image_rendering();
     }
@@ -189,6 +192,9 @@ pub fn ss_default(p: i32) -> i32 {
     return 0;
 }
 pub(crate) fn ss_inherited(p: i32) -> i32 {
+    if p == 57 {
+        return 0;
+    }
     if (p >= 54) && (p <= 55) {
         return 0;
     }
@@ -238,6 +244,12 @@ pub fn ss_decode(b: &[u8], p: i32, parent: i32, mut dash: &mut crate::port::Cell
             return parent;
         }
         return ss_default(p);
+    }
+    if p == 57 {
+        if ss_word(b, sn_none()) == 1 {
+            return 0;
+        }
+        return 1;
     }
     if p == 56 {
         let mode: i32 = ir_mode(b, 0, crate::port::blob_len(b));
@@ -779,7 +791,7 @@ pub fn ss_compute(styles: &mut crate::port::Cells, values: &mut crate::port::Cel
             let decoded: i32 = ss_decode(&(raw)[..], p, context, dash);
             if decoded != vp_error() {
                 v = decoded;
-                if (((p == 50) || ((p >= 45) && (p <= 47))) || (((p == 8) || (p == 27)) || ((p == 1) || (p == 2)))) && (v == 1) {
+                if ((((p == 57) || (p == 50)) || ((p >= 45) && (p <= 47))) || (((p == 8) || (p == 27)) || ((p == 1) || (p == 2)))) && (v == 1) {
                     if p == 8 {
                         v = at;
                     } else {

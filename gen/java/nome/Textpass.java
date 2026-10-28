@@ -1125,7 +1125,7 @@ public final class Textpass {
                         int pv = Usedlen.ulFontSize(sizes, pe, root);
                         if (Paintfill.pfColour(t, rows, toks, prog, ops, stack, ctx, col, pe, Usedtext.usColor()) == 1) {
                             tcolour = nome.Port.cellsAt(col, 0);
-                        } else if (Shadowvalue.svTextEnabled(rows) == 1) {
+                        } else if ((Shadowvalue.svTextEnabled(rows) == 1) || (Filtervalue.fvEnabled(rows) == 1)) {
                             tcolour = 0;
                             tspace = Dlbuild.bgNone();
                         }
@@ -1654,7 +1654,7 @@ public final class Textpass {
         int hasColour = Paintfill.pfColour(t, rows, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), col, el, Usedtext.usColor());
         if (hasColour == 1) {
             colour = nome.Port.cellsAt(col, 0);
-        } else if (Shadowvalue.svTextEnabled(rows) == 1) {
+        } else if ((Shadowvalue.svTextEnabled(rows) == 1) || (Filtervalue.fvEnabled(rows) == 1)) {
             hasColour = 1;
         }
         if (hasColour == 1) {

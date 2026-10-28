@@ -1,0 +1,39 @@
+#!/usr/bin/env python3
+"""D1186 exact native resources plus independently calculated print samples."""
+from pathlib import Path
+import argparse,runpy,json,tempfile,hashlib,re,shutil,subprocess,os
+api=runpy.run_path(str(Path(__file__).with_name('acceptance')),run_name='filterprint_proof_api');p=argparse.ArgumentParser();p.add_argument('--drivers',type=Path,required=True);p.add_argument('--output',type=Path,required=True);a=p.parse_args();root=api['CORPUS'];cases=json.loads((root/'filterinput/cases.json').read_text());result=dict(spec_sha256=hashlib.sha256((root/'filterinput/cases.json').read_bytes()).hexdigest(),sources={f'filterinput/case-{i:02d}.html':hashlib.sha256((root/f'filterinput/case-{i:02d}.html').read_bytes()).hexdigest() for i in range(len(cases))},driver_sources=runpy.run_path(str(Path(__file__).with_name('driver-sources')))['verify'](a.drivers),fixtures=[],failures=[])
+def image_streams(pdf):
+ streams=[]
+ for match in re.finditer(rb'/Subtype /Image',pdf):
+  start=pdf.rfind(b'obj',0,match.start());body=pdf.index(b'stream\n',match.end())+7;length=int(re.search(rb'/Length (\d+)',pdf[start:body]).group(1));streams.append(pdf[body:body+length])
+ return sorted(streams)
+with tempfile.TemporaryDirectory(prefix='nome-filterprint-proof-') as tmp:
+ w=Path(tmp)
+ for i,c in enumerate(cases):
+  name=f'filterinput/case-{i:02d}';hashes={};observed=None
+  for host in ['go','rust','java','csharp']:
+   api['disk_check']();pdf=w/(host+'.pdf');data=api['nome_pdf'](a.drivers,dict(id=name),pdf,host);api['run'](['qpdf','--check',pdf]);hashes[host]=hashlib.sha256(data).hexdigest();assert api['page_count'](pdf)==1,(name,host);assert api['pdf_words'](pdf)==c['words'],(name,host,api['pdf_words'](pdf))
+   # The authored bitmap and sampled-composite admissions are explicit.
+   # Other foregrounds, glyphs and gradient meshes must stay native.
+   raster=c['raster'] or c['authored_bitmap']
+   if raster:assert b'/Subtype /Image' in data,(name,'composite fallback missing')
+   else:assert b'/Subtype /Image' not in data,(name,'vector unexpectedly rasterized')
+   if host=='go':
+    api['run'](['pdftoppm','-r',str(c.get('dpi',96)),'-singlefile',pdf,w/'pixels']);raw=(w/'pixels.ppm').read_bytes();m=re.match(rb'P6\s+(\d+)\s+(\d+)\s+255\s',raw);width,height=map(int,m.groups());pixels=raw[m.end():];factor=c.get('dpi',96)//96;x,y=[v*factor for v in c['point']];rgb=list(pixels[(y*width+x)*3:(y*width+x)*3+3]);ok=all(abs(v-e)<=c['tolerance'] for v,e in zip(rgb,c['rgb']));observed=dict(name=c['name'],dpi=c.get('dpi',96),sample_css=[(x+.5)/factor,(y+.5)/factor],rgb=rgb,spec_rgb=c['rgb'],matches=ok,raster=raster)
+    if c.get('native_foreground'):
+     foreground=list(pixels[(20*factor*width+40*factor)*3:(20*factor*width+40*factor)*3+3]);assert all(abs(v-e)<=2 for v,e in zip(foreground,[200,80,40])),(name,'native foreground',foreground);observed['foreground_rgb']=foreground
+    if c['name'].startswith('native PNG'):
+     control=w/'control.html';control.write_text((root/(name+'.html')).read_text().replace('filter:'+c['css'],'filter:none'));stream=api['run']([a.drivers/'driver-go','--stage=render','--base='+api['BASE_URL']+'/','--root='+str(root),control]);cells=stream.split();unfiltered=bytes(map(int,cells[1:]));assert len(unfiltered)==int(cells[0]);assert set(image_streams(unfiltered))==set(image_streams(data)),(name,'source streams changed');observed['source_streams_identical']=True;observed['image_stream_counts']={'control':len(image_streams(unfiltered)),'filtered':len(image_streams(data)),'unique':len(set(image_streams(data)))}
+    if c['name'].startswith('native JPEG'):
+     assert (root/'filterinput/solid.jpg').read_bytes() in data,(name,'JPEG source bytes changed');observed['source_streams_identical']=True
+    if not ok:
+     result['failures'].append(observed);debug=Path('/private/tmp/nome-d1186-debug');debug.mkdir(exist_ok=True);shutil.copyfile(pdf,debug/f'case-{i:02d}.pdf')
+  assert len(set(hashes.values()))==1,(name,hashes);observed['hashes']=hashes;result['fixtures'].append(observed);print(i,c['name'],observed['rgb'],'spec',c['rgb'],'PASS' if observed['matches'] else 'MISMATCH',flush=True)
+ # A filtered smooth image must still trigger the existing PDF/A refusal.
+ control=w/'smooth-filter.html';control.write_text((root/'filterinput/case-65.html').read_text().replace('image-rendering:pixelated','image-rendering:smooth'));result['profile_refusals']={}
+ for host in ['go','rust','java','csharp']:
+  binary=a.drivers/('render-java' if host=='java' else 'driver-'+host)
+  response=subprocess.run([str(binary),'--stage=render','--base='+api['BASE_URL']+'/','--root='+str(root),str(control)],env=dict(os.environ,LC_ALL='en_US.UTF-8',NOME_SETTING_PROFILE_PART='2',NOME_SETTING_PROFILE_LEVEL='0'),stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=180)
+  assert response.returncode!=0 and b'PDF/A forbids image interpolation' in response.stdout+response.stderr,(host,response.stderr[-1000:]);result['profile_refusals'][host]='PDF/A forbids image interpolation'
+a.output.write_text(json.dumps(result,indent=2)+'\n');assert not result['failures'],result['failures'];print('Native filter proof PASS',len(cases))

@@ -237,6 +237,9 @@ public static class Inlinerect {
                 return 1;
             }
         }
+        if ((Filtervalue.FvEnabled(rows) == 1) && (Filtervalue.FvActive(t, rows, el) == 1)) {
+            return 1;
+        }
         if (Usedlen.UlAlpha(lens, nodes, el) < 255) {
             return 1;
         }

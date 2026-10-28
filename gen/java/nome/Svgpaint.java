@@ -765,6 +765,7 @@ public final class Svgpaint {
                 if (sgChildren(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, el, nome.Port.cellsAt(bases, 0), nome.Port.cellsAt(bases, 1), computed, fitted, depth, nestedContent) == 0) {
                     return 0;
                 }
+                sgFilter(styles, values, computed, nome.Port.cellsAt(bases, 0), nome.Port.cellsAt(bases, 1), nestedContent);
                 if (sgEffects(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, el, computed, nome.Port.cellsAt(bases, 0), nome.Port.cellsAt(bases, 1), Vectorpath.vpLocalTolerance(fitted, 16), depth, nestedContent, nestedEffects) == 0) {
                     return 0;
                 }
@@ -848,6 +849,39 @@ public final class Svgpaint {
                 }
             }
         }
+        return 1;
+    }
+    public static int sgFilter(nome.Port.Cells styles, nome.Port.Cells values, nome.Port.Cells computed, int vw, int vh, nome.Port.Cells content) {
+        if ((nome.Port.cellsLen(computed) <= 57) || (nome.Port.cellsAt(computed, 57) <= 0)) {
+            return 0;
+        }
+        int at = nome.Port.cellsAt(computed, 57) - 1;
+        nome.Port.Bytes raw = nome.Port.newBytes();
+        nome.Port.Cells program = nome.Port.newCells();
+        nome.Port.Cells ctx = nome.Port.newCells();
+        nome.Port.Cells filtered = nome.Port.newCells();
+        int i = 0;
+        if ((at < 0) || ((at + 1) >= nome.Port.cellsLen(styles))) {
+            return 0;
+        }
+        while (i < nome.Port.cellsAt(styles, at + 1)) {
+            nome.Port.bytesPush(raw, nome.Port.cellsAt(values, nome.Port.cellsAt(styles, at) + i));
+            i += 1;
+        }
+        Cssvalues.ctxFill(ctx, nome.Port.cellsAt(computed, 33) / 16, 1024, 0, 0, 0, 0, vw / 16, vh / 16, 0);
+        if (Filtervalue.fvRead(nome.Port.bytesBlob(raw), 0, nome.Port.bytesLen(raw), nome.Port.cellsAt(computed, 0), ctx, program) == 0) {
+            return 0;
+        }
+        if (nome.Port.cellsLen(program) == 0) {
+            return 0;
+        }
+        Displaylist.dlPutGroup(filtered, 255);
+        Filtervalue.fvPush(program, filtered);
+        Svgasset.saCopy(content, 0, nome.Port.cellsLen(content), filtered);
+        Filtervalue.fvPop(filtered);
+        Displaylist.dlPutUngroup(filtered);
+        nome.Port.cellsDrop(content, 0);
+        Svgasset.saCopy(filtered, 0, nome.Port.cellsLen(filtered), content);
         return 1;
     }
     public static int sgEffects(byte[][] faces, nome.Port.Cells fontdata, nome.Port.Cells uni, nome.Port.Cells wc, nome.Port.Cells pd, nome.Port.Cells asset, nome.Port.Cells catalog, nome.Port.Cells edges, nome.Port.Cells variants, nome.Port.Cells active, int source, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells styles, nome.Port.Cells values, int el, nome.Port.Cells computed, int vw, int vh, int tolerance, int depth, nome.Port.Cells content, nome.Port.Cells out) {
@@ -996,6 +1030,9 @@ public final class Svgpaint {
         if (sgBody(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, el, vw, vh, computed, dash, total, tolerance, depth, content) == 0) {
             return 0;
         }
+        if (Svgshape.sgName(nodes, text, el, Svgdata.snSvg()) == 0) {
+            sgFilter(styles, values, computed, vw, vh, content);
+        }
         if (Svgshape.sgName(nodes, text, el, Svgdata.snSvg()) == 1) {
             Svgasset.saCopy(content, 0, nome.Port.cellsLen(content), effect);
         } else if (sgEffects(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, el, computed, vw, vh, tolerance, depth, content, effect) == 0) {
@@ -1085,6 +1122,7 @@ public final class Svgpaint {
             nome.Port.cellsDrop(tape, 0);
             return 0;
         }
+        sgFilter(styles, values, computed, nome.Port.cellsAt(bases, 0), nome.Port.cellsAt(bases, 1), rootContent);
         if (sgEffects(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, root, computed, nome.Port.cellsAt(bases, 0), nome.Port.cellsAt(bases, 1), 16, depth, rootContent, rootEffects) == 0) {
             return 0;
         }

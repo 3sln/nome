@@ -2,7 +2,7 @@
 """D1184 per-occurrence sampling, four hosts, native SVG, frozen controls."""
 from pathlib import Path
 import argparse,runpy,json,tempfile,hashlib,subprocess,os,re
-api=runpy.run_path(str(Path(__file__).with_name('acceptance')),run_name='imagerender_proof_api');p=argparse.ArgumentParser();p.add_argument('--drivers',type=Path,required=True);p.add_argument('--before',type=Path,required=True);p.add_argument('--output',type=Path,required=True);a=p.parse_args();api['disk_check']();manifest=json.loads((api['CORPUS']/'manifest.json').read_text());doc=next(d for d in manifest['documents'] if d['id']=='image-sampling-register');ref=json.loads(api['REFERENCE'].read_text())['documents'][doc['id']];result=dict(driver_sources=runpy.run_path(str(Path(__file__).with_name('driver-sources')))['verify'](a.drivers))
+api=runpy.run_path(str(Path(__file__).with_name('acceptance')),run_name='imagerender_proof_api');p=argparse.ArgumentParser();p.add_argument('--drivers',type=Path,required=True);p.add_argument('--before',type=Path,required=True);p.add_argument('--output',type=Path,required=True);p.add_argument('--before-has-sampling',action='store_true',help='use a later frozen baseline that already emits sampling hints');a=p.parse_args();api['disk_check']();manifest=json.loads((api['CORPUS']/'manifest.json').read_text());doc=next(d for d in manifest['documents'] if d['id']=='image-sampling-register');ref=json.loads(api['REFERENCE'].read_text())['documents'][doc['id']];result=dict(driver_sources=runpy.run_path(str(Path(__file__).with_name('driver-sources')))['verify'](a.drivers))
 with tempfile.TemporaryDirectory(prefix='nome-imagerender-proof-') as tmp:
  w=Path(tmp)
  for fixture in [doc,dict(id='renderinput/values')]:
@@ -14,9 +14,12 @@ with tempfile.TemporaryDirectory(prefix='nome-imagerender-proof-') as tmp:
   assert len(set(hashes.values()))==1;result[fixture['id']]=dict(hashes=hashes,qpdf=True)
  for side,drivers in [('frozen',a.before),('current',a.drivers)]:
   pdf=w/(side+'.pdf');api['nome_pdf'](drivers,doc,pdf);actual=dict(pages=api['page_count'](pdf),words=api['pdf_words'](pdf),rasters=api['raster'](pdf,w/side,manifest['raster']),regions=api['regions'](pdf,w/side,doc));comparison=api['compare'](actual,ref,manifest['raster'],0);failures,scores=api['compare_regions'](actual['regions'],ref['regions'],doc);comparison.update(region_failures=failures,regions=scores);result[side]=comparison
-  if side=='frozen':
+  if side=='frozen' and not a.before_has_sampling:
    data=pdf.read_bytes();assert b'/Interpolate true' not in data and b'/Interpolate false' not in data,'frozen dictionary negative control';comparison['dictionary_negative_control']='all explicit sampling flags absent'
-  else:assert not comparison['failures'] and not failures,comparison
+  else:
+   assert not comparison['failures'] and not failures,comparison
+   if side=='frozen':
+    data=pdf.read_bytes();assert b'/Interpolate true' in data and b'/Interpolate false' in data;comparison['dictionary_positive_control']='frozen sampling flags retained'
  # PDF/A continues to reject interpolation instead of silently changing sampling.
  refusals={}
  for host in ['go','rust','java','csharp']:

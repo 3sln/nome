@@ -13,6 +13,7 @@ import (
 	"nome/conform"
 	"nome/deflate"
 	"nome/displaylist"
+	"nome/filterpdf"
 	"nome/fontsubset"
 	"nome/link"
 	"nome/pdfblend"
@@ -659,6 +660,11 @@ func pdImageCell(index *port.Cells, id int32, field int32) int32 {
 		return 0
 	}
 	return port.CellsAt(index, at)
+}
+
+func PdImageSampling(index *port.Cells, id int32) int32 {
+	// Sampling occupies bits1..2; filter programs and inversion are independent.
+	return (pdImageCell(index, id, 5) / 2) % 4
 }
 
 func PdDrawable(index *port.Cells, id int32) int32 {
@@ -2661,7 +2667,7 @@ func pdVectorForm(fonts *port.Cells, images *port.Cells, id int32, xobjects *por
 	return obj
 }
 
-func pdXobject(fonts *port.Cells, images *port.Cells, id int32, xobjects *port.Cells, body *port.Cells, palette *port.Cells, mask *port.Cells, none *port.Cells, out *port.Cells, xref *port.Cells) int32 {
+func pdXobject(fonts *port.Cells, images *port.Cells, imageData *port.Cells, id int32, xobjects *port.Cells, body *port.Cells, palette *port.Cells, mask *port.Cells, none *port.Cells, out *port.Cells, xref *port.Cells) int32 {
 	// One image's XObject by the writer its kind names. Answers the
 	// object number, or -1 for one the writer refuses.
 	//
@@ -2678,6 +2684,15 @@ func pdXobject(fonts *port.Cells, images *port.Cells, id int32, xobjects *port.C
 	if PdVectorKind(pdImageCell(images, id, 6)) == 1 {
 		return pdVectorForm(fonts, images, id, xobjects, body, out, xref)
 	}
+	var colourSpace int32 = -1
+	if pdImageCell(images, id, 5) >= 8 {
+		var program int32 = (pdImageCell(images, id, 5) / 8) - 1
+		var space int32 = filterpdf.FpSpace(imageData, program, pdImageCell(images, id, 4), out, xref)
+		if space < 0 {
+			return -1
+		}
+		colourSpace = -2 - space
+	}
 	if pdImageCell(images, id, 6) != PdKindJpeg() {
 		var smask int32 = -1
 		var predictor int32 = pdfimage.PiPngPredictor()
@@ -2686,14 +2701,14 @@ func pdXobject(fonts *port.Cells, images *port.Cells, id int32, xobjects *port.C
 		}
 		if port.CellsLen(mask) > 0 {
 			port.CellsDrop(none, 0)
-			smask = pdfimage.PiSamplesMode(mask, pdImageCell(images, id, 2), pdImageCell(images, id, 3), 1, pdImageCell(images, id, 12), pdfimage.PiNone(), -1, -1, none, pdImageCell(images, id, 5)/2, out, xref)
+			smask = pdfimage.PiSamplesMode(mask, pdImageCell(images, id, 2), pdImageCell(images, id, 3), 1, pdImageCell(images, id, 12), pdfimage.PiNone(), -1, -1, none, PdImageSampling(images, id), out, xref)
 			if smask < 0 {
 				return -1
 			}
 		}
-		return pdfimage.PiSamplesMode(body, pdImageCell(images, id, 2), pdImageCell(images, id, 3), pdImageCell(images, id, 4), pdImageCell(images, id, 7), predictor, smask, -1, palette, pdImageCell(images, id, 5)/2, out, xref)
+		return pdfimage.PiSamplesMode(body, pdImageCell(images, id, 2), pdImageCell(images, id, 3), pdImageCell(images, id, 4), pdImageCell(images, id, 7), predictor, smask, colourSpace, palette, PdImageSampling(images, id), out, xref)
 	}
-	return pdfimage.PiJpegMode(body, pdImageCell(images, id, 2), pdImageCell(images, id, 3), pdImageCell(images, id, 4), pdImageCell(images, id, 5)%2, -1, pdImageCell(images, id, 5)/2, out, xref)
+	return pdfimage.PiJpegMode(body, pdImageCell(images, id, 2), pdImageCell(images, id, 3), pdImageCell(images, id, 4), pdImageCell(images, id, 5)%2, colourSpace, PdImageSampling(images, id), out, xref)
 }
 
 func pdEmbed(face []byte, prog *port.Cells, flate int32, flags *port.Cells, fname *port.Cells, uni *port.Cells, out *port.Cells, xref *port.Cells, base *port.Cells, tmp *port.Cells, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, cmap *port.Cells, cmapz *port.Cells) int32 {
@@ -3505,7 +3520,7 @@ func pdProfileBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fo
 					pdCopy(pbuf, imgbytes, pdImageCell(images, id, 8), pdImageCell(images, id, 9))
 					pdCopy(zout, imgbytes, pdImageCell(images, id, 10), pdImageCell(images, id, 11))
 				}
-				var obj int32 = pdXobject(fonts, images, id, xobjects, buf, pbuf, zout, ztmp, out, xref)
+				var obj int32 = pdXobject(fonts, images, imgbytes, id, xobjects, buf, pbuf, zout, ztmp, out, xref)
 				// A PICTURE `pi-jpeg` REFUSES IS NOT NAMED, which
 				// is a component count with no colour space -- and
 				// `pd-ops` asked `pd-drawable`, which cannot see
@@ -3588,7 +3603,7 @@ func PdDocumentBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, f
 			if (pdImageCell(images, im, 6) == PdKindJpeg()) && (pdImageCell(images, im, 4) == 4) {
 				cmyk = 1
 			}
-			if (PdVectorKind(pdImageCell(images, im, 6)) == 0) && ((pdImageCell(images, im, 5) / 2) == 2) {
+			if (PdVectorKind(pdImageCell(images, im, 6)) == 0) && (PdImageSampling(images, im) == 2) {
 				panic("PDF/A forbids image interpolation")
 			}
 			im += 1

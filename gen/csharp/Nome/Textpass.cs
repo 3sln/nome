@@ -1125,7 +1125,7 @@ public static class Textpass {
                         int pv = Usedlen.UlFontSize(sizes, pe, root);
                         if (Paintfill.PfColour(t, rows, toks, prog, ops, stack, ctx, col, pe, Usedtext.UsColor()) == 1) {
                             tcolour = nome.Port.CellsAt(col, 0);
-                        } else if (Shadowvalue.SvTextEnabled(rows) == 1) {
+                        } else if ((Shadowvalue.SvTextEnabled(rows) == 1) || (Filtervalue.FvEnabled(rows) == 1)) {
                             tcolour = 0;
                             tspace = Dlbuild.BgNone();
                         }
@@ -1654,7 +1654,7 @@ public static class Textpass {
         int hasColour = Paintfill.PfColour(t, rows, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), col, el, Usedtext.UsColor());
         if (hasColour == 1) {
             colour = nome.Port.CellsAt(col, 0);
-        } else if (Shadowvalue.SvTextEnabled(rows) == 1) {
+        } else if ((Shadowvalue.SvTextEnabled(rows) == 1) || (Filtervalue.FvEnabled(rows) == 1)) {
             hasColour = 1;
         }
         if (hasColour == 1) {

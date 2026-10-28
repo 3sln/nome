@@ -1,0 +1,97 @@
+;; D1186. Resource variants retain encoded pixel streams. Bitmap colour lists
+;; are PDF tint functions; Indexed images map their discrete palette entries.
+(ns nome.filterresource
+ (:require [nome.lang :refer [I32 Cells new-cells]]
+           [nome.port :refer [cells-at cells-set cells-push cells-len cells-drop]]
+           [nome.filtermath :refer [fm-run fm-component fm-pack]]
+           [kin.lang :refer [defn return let set while if do + - * quot rem < > <= >= == != and or]]))
+(defn ^I32 fi-copy [^Cells source ^I32 from ^I32 end ^:mut ^Cells out]
+ (let [^:mut ^I32 p from] (while (< p end) (do (cells-push out (cells-at source p)) (set p (+ p 1))))) (return 0))
+(defn ^:pub ^I32 fi-identity [^I32 kind ^I32 amount]
+ (if (or (== kind 0) (or (== kind 1) (== kind 4))) (if (== amount 0) (return 1)))
+ (if (or (== kind 2) (or (== kind 5) (== kind 6))) (if (== amount 65536) (return 1)))
+ (if (== kind 3) (if (== (rem amount 23040) 0) (return 1))) (return 0))
+(defn ^I32 fi-equal [^Cells left ^I32 from ^Cells right ^I32 at ^I32 count]
+ (if (or (< from 0) (or (< at 0) (or (> (+ from count) (cells-len left)) (> (+ at count) (cells-len right))))) (return 0))
+ (let [^:mut ^I32 p 0]
+  (while (< p count) (do (if (!= (cells-at left (+ from p)) (cells-at right (+ at p))) (return 0)) (set p (+ p 1))))) (return 1))
+(defn ^:pub ^I32 fi-noop [^Cells program]
+ (let [^:mut ^I32 p 0]
+  (while (< p (cells-len program))
+   (do (if (== (fi-identity (cells-at program p) (cells-at program (+ p 1))) 0) (return 0))
+       (set p (+ p 5))))) (return 1))
+(defn ^:pub ^I32 fi-run [^I32 id ^Cells run ^:mut ^Cells data ^:mut ^Cells rows]
+ (if (or (< id 0) (>= (+ (* id 13) 12) (cells-len rows))) (return id))
+ (if (== (fi-noop run) 1) (return id))
+ (if (or (!= (rem (cells-len run) 5) 0) (> (cells-len run) 320)) (return -1))
+ (let [^I32 base (* id 13) ^I32 source-kind (cells-at rows (+ base 6)) ^I32 flags (cells-at rows (+ base 5))
+       ^I32 palette-count (cells-at rows (+ base 9)) ^Cells palette (new-cells) ^Cells program (new-cells)
+       ^:mut ^I32 other 0]
+  (if (or (< source-kind 0) (> source-kind 2)) (return -1))
+  (if (and (!= (cells-at rows (+ base 4)) 1) (!= (cells-at rows (+ base 4)) 3)) (return -1))
+  (if (or (> palette-count 768) (!= (rem palette-count 3) 0)) (return -1))
+  (if (> palette-count 0)
+   (let [^I32 start (cells-at rows (+ base 8)) ^:mut ^I32 c 0]
+    (if (or (< start 0) (> (+ start palette-count) (cells-len data))) (return -1))
+    (while (< c palette-count)
+     (let [^I32 color (fm-run run (fm-pack (cells-at data (+ start c)) (cells-at data (+ start c 1)) (cells-at data (+ start c 2)) 255))]
+      (cells-push palette (fm-component color 0)) (cells-push palette (fm-component color 1)) (cells-push palette (fm-component color 2))
+      (set c (+ c 3)))))
+   (do (cells-push program -1186001)
+    (let [^:mut ^I32 count 0]
+     (if (>= flags 8)
+      (let [^I32 old (- (quot flags 8) 1)]
+       (if (or (< old 0) (>= (+ old 1) (cells-len data))) (return -1))
+       (if (!= (cells-at data old) -1186001) (return -1))
+       (set count (cells-at data (+ old 1)))
+       (if (or (< count 1) (or (> (+ count (quot (cells-len run) 5)) 64) (> (+ old 2 (* count 2)) (cells-len data)))) (return -1))
+       (cells-push program (+ count (quot (cells-len run) 5))) (fi-copy data (+ old 2) (+ old 2 (* count 2)) program))
+      (cells-push program (quot (cells-len run) 5))))
+    (let [^:mut ^I32 instruction 0]
+     (while (< instruction (cells-len run))
+      (do (cells-push program (cells-at run instruction)) (cells-push program (cells-at run (+ instruction 1)))
+          (set instruction (+ instruction 5)))))))
+  ;; Cache by effective program/palette values, not their arena addresses.
+  (while (< other (quot (cells-len rows) 13))
+   (let [^I32 candidate (* other 13) ^:mut ^I32 field 0 ^:mut ^I32 same 1]
+    (while (< field 13)
+     (do (if (and (!= field 5) (and (!= field 8) (!= field 9)))
+           (if (!= (cells-at rows (+ base field)) (cells-at rows (+ candidate field))) (set same 0)))
+         (set field (+ field 1))))
+    (if (!= (rem (cells-at rows (+ candidate 5)) 8) (rem flags 8)) (set same 0))
+    (if (== same 1)
+     (if (> palette-count 0)
+      (do (if (!= (cells-at rows (+ candidate 9)) palette-count) (set same 0))
+          (if (== (fi-equal palette 0 data (cells-at rows (+ candidate 8)) palette-count) 0) (set same 0)))
+      (let [^I32 other-program (- (quot (cells-at rows (+ candidate 5)) 8) 1)]
+       (if (or (< other-program 0) (>= (+ other-program 1) (cells-len data))) (set same 0)
+        (do (if (!= (cells-at data (+ other-program 1)) (cells-at program 1)) (set same 0))
+            (if (== (fi-equal program 0 data other-program (cells-len program)) 0) (set same 0)))))))
+    (if (== same 1) (return other)) (set other (+ other 1))))
+  (let [^Cells row (new-cells) ^I32 result (quot (cells-len rows) 13) ^I32 offset (cells-len data)]
+   (fi-copy rows base (+ base 13) row)
+   (if (> palette-count 0)
+    (do (cells-set row 8 offset) (fi-copy palette 0 (cells-len palette) data))
+    (do (if (> offset 268435453) (return -1))
+        (cells-set row 5 (+ (* (+ offset 1) 8) (rem flags 8))) (fi-copy program 0 (cells-len program) data)))
+   (fi-copy row 0 13 rows) (return result))))
+(defn ^:pub ^I32 fi-rgb [^I32 id ^I32 kind ^I32 amount ^:mut ^Cells data ^:mut ^Cells rows]
+ (let [^Cells program (new-cells)]
+  (cells-push program kind) (cells-push program amount) (cells-push program 0) (cells-push program 0) (cells-push program 0)
+  (return (fi-run id program data rows))))
+(defn ^:pub ^I32 fi-vector [^I32 id ^Cells commands ^Cells bounds ^:mut ^Cells data ^:mut ^Cells rows]
+ (let [^I32 base (* id 13) ^Cells row (new-cells) ^:mut ^I32 other 0]
+  (fi-copy rows base (+ base 13) row)
+  (cells-set row 1 (cells-len commands))
+  (let [^:mut ^I32 edge 0] (while (< edge 4) (do (cells-set row (+ 9 edge) (cells-at bounds edge)) (set edge (+ edge 1)))))
+  ;; Resolved colours must not alias an unfiltered source-asset cache entry.
+  (if (>= (cells-at row 7) 0) (cells-set row 7 -1))
+  (while (< other (quot (cells-len rows) 13))
+   (let [^:mut ^I32 field 1 ^:mut ^I32 same 1 ^I32 candidate (* other 13)]
+    (while (< field 13)
+     (do (if (!= (cells-at row field) (cells-at rows (+ candidate field))) (set same 0)) (set field (+ field 1))))
+    (if (and (== same 1) (== (fi-equal commands 0 data (cells-at rows candidate) (cells-len commands)) 1)) (return other))
+    (set other (+ other 1))))
+  (let [^I32 result (quot (cells-len rows) 13)]
+   (cells-set row 0 (cells-len data)) (fi-copy commands 0 (cells-len commands) data)
+   (fi-copy row 0 13 rows) (return result))))

@@ -135,6 +135,7 @@ public static class Emitloop {
         Paintfill.PfBackgrounds(boxes, nodes, t, rows, lens, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), colours);
         int nb = Paint.PaCount(order);
         int blendActive = Usedtext.UtAnyBlend(t, rows);
+        int filterActive = Filtervalue.FvEnabled(rows);
         int g = 0;
         while (g < nb) {
             if ((blendActive == 1) && (Paint.PaParent(order, g) >= 0)) {
@@ -147,7 +148,7 @@ public static class Emitloop {
                 }
                 nome.Port.CellsSet(colours, (g * 8) + 2, Blendvalue.BvPack(alpha, mode, isolated));
             }
-            if ((Dlbuild.BgGroupParam(colours, g) != 255) || ((Usedtext.UtClipActive(t, rows, Boxtree.BxAt(boxes, g, Boxtree.BfEl())) == 1) || (Usedtext.UtMaskActive(t, rows, Boxtree.BxAt(boxes, g, Boxtree.BfEl())) == 1))) {
+            if (((filterActive == 1) && (Filtervalue.FvActive(t, rows, Boxtree.BxAt(boxes, g, Boxtree.BfEl())) == 1)) || ((Dlbuild.BgGroupParam(colours, g) != 255) || ((Usedtext.UtClipActive(t, rows, Boxtree.BxAt(boxes, g, Boxtree.BfEl())) == 1) || (Usedtext.UtMaskActive(t, rows, Boxtree.BxAt(boxes, g, Boxtree.BfEl())) == 1)))) {
                 nome.Port.Cells marked = nome.Port.NewCells();
                 Paint.PaGroupMarks(order, steps, g, marked);
                 nome.Port.CellsDrop(steps, 0);
@@ -173,6 +174,7 @@ public static class Emitloop {
             }
             Shadowvalue.SvBuild(boxes, nodes, t, rows, sizes, root, vw, vh, hidden, radii);
         }
+        Filtervalue.FvBuild(boxes, nodes, t, rows, sizes, root, vw, vh, radii);
         Paintfill.PfImages(boxes, nodes, t, rows, sizes, imgs, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), root, vw, vh, images);
         Paintfill.PfLattices(boxes, t, rows, sizes, bgx, bgl, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), root, vw, vh, lattice);
         int ba = Borderimage.BePrefix(lattice);
@@ -457,6 +459,11 @@ public static class Emitloop {
             }
             if (Imagerender.IrResolve(tape, 0, 0, bgbase, imgbytes, imgrows) < 0) {
                 throw new System.ArgumentException("image rendering scope failed");
+            }
+            if ((svg == 1) || (Filtervalue.FvPrograms(radii) == 1)) {
+                if (Filterpaint.FcResolve(tape, faces, EpPageGeo(geo, prog, pg, Pagectx.PcxGeoBoxWidth()), EpFlip(geo, prog, pg), bgbase, imgbytes, imgrows) < 0) {
+                    throw new System.ArgumentException("CSS filter lowering requires an admitted source composite");
+                }
             }
             while (at < nome.Port.CellsLen(tape)) {
                 int op = Displaylist.DlOp(tape, at);

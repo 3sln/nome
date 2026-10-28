@@ -749,6 +749,7 @@ public static class Paintfill {
         nome.Port.CellsDrop(@out, 0);
         int n = Boxtree.BxCount(boxes);
         int transforms = Htmltransform.HtAny(t, rows);
+        int filters = Filtervalue.FvEnabled(rows);
         long auto = ((long) 65536) * ((long) 65536);
         int b = 0;
         while (b < n) {
@@ -792,7 +793,7 @@ public static class Paintfill {
                     zauto = Paint.PaAsZAuto(zauto, bits);
                 }
             }
-            if ((Usedtext.UtWord(t, rows, el, Usedtext.UsPosition(), Kwtable.KwtPositioned()) == 3) || (((transforms == 1) && (Htmltransform.HtActive(boxes, nodes, t, rows, b) == 1)) || (((Usedtext.UtBlendMode(t, rows, el) > 0) || (Usedtext.UtIsolation(t, rows, el) == 1)) || ((Usedtext.UtClipActive(t, rows, el) == 1) || (Usedtext.UtMaskActive(t, rows, el) == 1))))) {
+            if (((filters == 1) && (Filtervalue.FvActive(t, rows, el) == 1)) || ((Usedtext.UtWord(t, rows, el, Usedtext.UsPosition(), Kwtable.KwtPositioned()) == 3) || (((transforms == 1) && (Htmltransform.HtActive(boxes, nodes, t, rows, b) == 1)) || (((Usedtext.UtBlendMode(t, rows, el) > 0) || (Usedtext.UtIsolation(t, rows, el) == 1)) || ((Usedtext.UtClipActive(t, rows, el) == 1) || (Usedtext.UtMaskActive(t, rows, el) == 1)))))) {
                 if (Usedtext.UtWord(t, rows, el, Usedtext.UsPosition(), Kwtable.KwtPositioned()) < 0) {
                     z = 0;
                     zauto = 1;

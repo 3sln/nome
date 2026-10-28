@@ -24,13 +24,13 @@ public static class Shadowraster {
         }
         return 0;
     }
-    internal static int SrZlib(nome.Port.Cells src, nome.Port.Cells data) {
+    public static int SrZlib(nome.Port.Cells src, nome.Port.Cells data) {
         nome.Port.Cells z = nome.Port.NewCells();
         Deflate.DzZlib(src, z, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
         SrCopy(z, 0, nome.Port.CellsLen(z), data);
         return nome.Port.CellsLen(z);
     }
-    internal static int SrImage(nome.Port.Cells pixels, int color, int w, int h, nome.Port.Cells data, nome.Port.Cells rows) {
+    public static int SrImage(nome.Port.Cells pixels, int color, int w, int h, nome.Port.Cells data, nome.Port.Cells rows) {
         nome.Port.Cells rgb = nome.Port.NewCells();
         nome.Port.Cells alpha = nome.Port.NewCells();
         int y = 0;
@@ -60,7 +60,7 @@ public static class Shadowraster {
         nome.Port.CellsPush(rows, w);
         nome.Port.CellsPush(rows, h);
         nome.Port.CellsPush(rows, 3);
-        nome.Port.CellsPush(rows, 0);
+        nome.Port.CellsPush(rows, 1);
         nome.Port.CellsPush(rows, 2);
         nome.Port.CellsPush(rows, 8);
         nome.Port.CellsPush(rows, 0);
@@ -115,7 +115,7 @@ public static class Shadowraster {
         }
         return 0;
     }
-    internal static int SrEdges(nome.Port.Cells tape, int at, byte[][] faces, int x, int y, int pitch, nome.Port.Cells edges) {
+    public static int SrEdges(nome.Port.Cells tape, int at, byte[][] faces, int x, int y, int pitch, nome.Port.Cells edges) {
         nome.Port.CellsDrop(edges, 0);
         int op = Displaylist.DlOp(tape, at);
         if ((op == Displaylist.DlFill()) || (op == Displaylist.DlClipPush())) {

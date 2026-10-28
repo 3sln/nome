@@ -23,6 +23,7 @@
 (ns nome.textpass
   (:require [nome.aspectratio :refer [ar-content-min ar-record-content]]
             [nome.shadowvalue :refer [sv-text-enabled]]
+            [nome.filtervalue :refer [fv-enabled]]
             [nome.cssshape :refer [cs-shape]]
             [nome.fontfeatures :refer [ff-style-active ff-face-active]]
             [nome.cssbreak :refer [cb-build cb-index-ws cb-chain-needed cb-optional]]
@@ -1137,7 +1138,7 @@
                           (if (== (pf-colour t rows toks prog ops stack ctx
                                              col pe (us-color)) 1)
                             (set tcolour (cells-at col 0))
-                            (if (== (sv-text-enabled rows) 1)
+                            (if (or (== (sv-text-enabled rows) 1) (== (fv-enabled rows) 1))
                               (do (set tcolour 0) (set tspace (bg-none)))))
                           (if (> pv 0)
                             (set tsize pv))))
@@ -1626,7 +1627,7 @@
           ^:mut ^I32 has-colour (pf-colour t rows (new-cells) (new-cells) (new-cells)
                                         (new-cells) (new-cells) col el (us-color))]
       (if (== has-colour 1) (set colour (cells-at col 0))
-        (if (== (sv-text-enabled rows) 1) (set has-colour 1)))
+        (if (or (== (sv-text-enabled rows) 1) (== (fv-enabled rows) 1)) (set has-colour 1)))
       ;; Transparent foreground still needs shaped paint geometry for shadows.
       ;; Per-text rows retain bg-none so ordinary foreground emission stays off.
       (if (== has-colour 1)

@@ -1,0 +1,128 @@
+{
+  "implementation_sha256": "ad8ddea1b7ecf2513e34c18a002fd572d459c10412e1f8bdf02c6df6b8be43b6",
+  "commands": [
+    {
+      "name": "inventory-0",
+      "args": [
+        "kin/scripts/overflow-inventory",
+        "--before",
+        "/private/tmp/nome-d1185-current",
+        "--after",
+        "/private/tmp/nome-d1186-current",
+        "--output",
+        "/Users/raystubbs/Projects/@3sln/nome/docs/research/data/d1186/inventory-0.json",
+        "--baseline",
+        "71a04906",
+        "--cohort",
+        "0",
+        "--reuse-from",
+        "docs/research/data/d1185"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 381.8914622499142
+    },
+    {
+      "name": "inventory-1",
+      "args": [
+        "kin/scripts/overflow-inventory",
+        "--before",
+        "/private/tmp/nome-d1185-current",
+        "--after",
+        "/private/tmp/nome-d1186-current",
+        "--output",
+        "/Users/raystubbs/Projects/@3sln/nome/docs/research/data/d1186/inventory-1.json",
+        "--baseline",
+        "71a04906",
+        "--cohort",
+        "1",
+        "--reuse-from",
+        "docs/research/data/d1185"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 205.9853032499086
+    },
+    {
+      "name": "inventory-2",
+      "args": [
+        "kin/scripts/overflow-inventory",
+        "--before",
+        "/private/tmp/nome-d1185-current",
+        "--after",
+        "/private/tmp/nome-d1186-current",
+        "--output",
+        "/Users/raystubbs/Projects/@3sln/nome/docs/research/data/d1186/inventory-2.json",
+        "--baseline",
+        "71a04906",
+        "--cohort",
+        "2",
+        "--reuse-from",
+        "docs/research/data/d1185"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 213.04195020790212
+    },
+    {
+      "name": "inventory-3",
+      "args": [
+        "kin/scripts/overflow-inventory",
+        "--before",
+        "/private/tmp/nome-d1185-current",
+        "--after",
+        "/private/tmp/nome-d1186-current",
+        "--output",
+        "/Users/raystubbs/Projects/@3sln/nome/docs/research/data/d1186/inventory-3.json",
+        "--baseline",
+        "71a04906",
+        "--cohort",
+        "3",
+        "--reuse-from",
+        "docs/research/data/d1185"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 272.07319133286364
+    },
+    {
+      "name": "smalldocs-cpu",
+      "args": [
+        "kin/scripts/overflow-performance",
+        "--before",
+        "/private/tmp/nome-d1185-current",
+        "--after",
+        "/private/tmp/nome-d1186-current",
+        "--output",
+        "/Users/raystubbs/Projects/@3sln/nome/docs/research/data/d1186/smalldocs-cpu.json",
+        "--pairs",
+        "21"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 178.72991958400235
+    },
+    {
+      "name": "bench-doc",
+      "args": [
+        "bb",
+        "bench-doc",
+        "3",
+        "3"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 4.571181582985446
+    },
+    {
+      "name": "smalldocs-standard",
+      "args": [
+        "bench/path10x/smalldocs.sh",
+        "20"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 67.42535841697827
+    }
+  ]
+}

@@ -11,6 +11,8 @@ import (
 	"nome/displaylist"
 	"nome/dlbuild"
 	"nome/ellipsis"
+	"nome/filterpaint"
+	"nome/filtervalue"
 	"nome/footpayload"
 	"nome/htmlclip"
 	"nome/htmlmask"
@@ -173,6 +175,7 @@ func EpTaggedPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells,
 	paintfill.PfBackgrounds(boxes, nodes, t, rows, lens, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), colours)
 	var nb int32 = paint.PaCount(order)
 	var blendActive int32 = usedtext.UtAnyBlend(t, rows)
+	var filterActive int32 = filtervalue.FvEnabled(rows)
 	var g int32 = 0
 	for g < nb {
 		if (blendActive == 1) && (paint.PaParent(order, g) >= 0) {
@@ -185,7 +188,7 @@ func EpTaggedPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells,
 			}
 			port.CellsSet(colours, (g*8)+2, blendvalue.BvPack(alpha, mode, isolated))
 		}
-		if (dlbuild.BgGroupParam(colours, g) != 255) || ((usedtext.UtClipActive(t, rows, boxtree.BxAt(boxes, g, boxtree.BfEl())) == 1) || (usedtext.UtMaskActive(t, rows, boxtree.BxAt(boxes, g, boxtree.BfEl())) == 1)) {
+		if ((filterActive == 1) && (filtervalue.FvActive(t, rows, boxtree.BxAt(boxes, g, boxtree.BfEl())) == 1)) || ((dlbuild.BgGroupParam(colours, g) != 255) || ((usedtext.UtClipActive(t, rows, boxtree.BxAt(boxes, g, boxtree.BfEl())) == 1) || (usedtext.UtMaskActive(t, rows, boxtree.BxAt(boxes, g, boxtree.BfEl())) == 1))) {
 			var marked *port.Cells = port.NewCells()
 			paint.PaGroupMarks(order, steps, g, marked)
 			port.CellsDrop(steps, 0)
@@ -211,6 +214,7 @@ func EpTaggedPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells,
 		}
 		shadowvalue.SvBuild(boxes, nodes, t, rows, sizes, root, vw, vh, hidden, radii)
 	}
+	filtervalue.FvBuild(boxes, nodes, t, rows, sizes, root, vw, vh, radii)
 	paintfill.PfImages(boxes, nodes, t, rows, sizes, imgs, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), root, vw, vh, images)
 	paintfill.PfLattices(boxes, t, rows, sizes, bgx, bgl, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), root, vw, vh, lattice)
 	var ba int32 = borderimage.BePrefix(lattice)
@@ -507,6 +511,11 @@ func EpPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii 
 		}
 		if imagerender.IrResolve(tape, 0, 0, bgbase, imgbytes, imgrows) < 0 {
 			panic("image rendering scope failed")
+		}
+		if (svg == 1) || (filtervalue.FvPrograms(radii) == 1) {
+			if filterpaint.FcResolve(tape, faces, EpPageGeo(geo, prog, pg, pagectx.PcxGeoBoxWidth()), EpFlip(geo, prog, pg), bgbase, imgbytes, imgrows) < 0 {
+				panic("CSS filter lowering requires an admitted source composite")
+			}
 		}
 		for at < port.CellsLen(tape) {
 			var op int32 = displaylist.DlOp(tape, at)

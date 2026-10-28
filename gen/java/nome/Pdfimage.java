@@ -40,6 +40,10 @@ public final class Pdfimage {
         // space they name is the same key with the same two forms --
         // and a profile that was named one way here and another way
         // there would be two readings of §8.6.5.5 in one file.
+        if (icc < -1) {
+            Pdfwrite.pwRef(out, -2 - icc);
+            return 0;
+        }
         if (icc >= 0) {
             Pdfwrite.pwArrayOpen(out);
             Pdfwrite.pwSpace(out);

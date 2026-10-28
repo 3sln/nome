@@ -1,0 +1,1431 @@
+{
+  "driver_sources": {
+    "go": {
+      "files": 483,
+      "sha256": "5c5c740169e4578d4ae52bbe407c8726831a7978fcc9c4e053e10fa3667ef766"
+    },
+    "rust": {
+      "files": 481,
+      "sha256": "623533d52e08d8ceceae2d58b0167bd63ea6ad1e0cb4ddbabd48533e36a468d7"
+    },
+    "java": {
+      "files": 372,
+      "sha256": "2ca256eb669cd7b09a8c59fdc6c7a4f910af1531d2b470ac07061e902b0702a2"
+    },
+    "csharp": {
+      "files": 372,
+      "sha256": "4ce598198a8253ceddb8408f001d09247bc0eccc5b9a0fa16e865383a1dcfea3"
+    }
+  },
+  "fixtures": [
+    {
+      "name": "HTML grayscale(0)",
+      "rgb": [
+        199,
+        80,
+        40
+      ],
+      "spec_rgb": [
+        200,
+        80,
+        40
+      ],
+      "matches": true,
+      "raster": false,
+      "hashes": {
+        "go": "7cd66618518bc53e19bc108f6824a608561340e96cda3ce3516cc63e6d9f3be5",
+        "rust": "7cd66618518bc53e19bc108f6824a608561340e96cda3ce3516cc63e6d9f3be5",
+        "java": "7cd66618518bc53e19bc108f6824a608561340e96cda3ce3516cc63e6d9f3be5",
+        "csharp": "7cd66618518bc53e19bc108f6824a608561340e96cda3ce3516cc63e6d9f3be5"
+      }
+    },
+    {
+      "name": "SVG grayscale(0)",
+      "rgb": [
+        199,
+        80,
+        40
+      ],
+      "spec_rgb": [
+        200,
+        80,
+        40
+      ],
+      "matches": true,
+      "raster": false,
+      "hashes": {
+        "go": "12afbd718686446c4918224acf7fa69be546a2978e45b576de23551efd5470a8",
+        "rust": "12afbd718686446c4918224acf7fa69be546a2978e45b576de23551efd5470a8",
+        "java": "12afbd718686446c4918224acf7fa69be546a2978e45b576de23551efd5470a8",
+        "csharp": "12afbd718686446c4918224acf7fa69be546a2978e45b576de23551efd5470a8"
+      }
+    },
+    {
+      "name": "HTML grayscale(0.5)",
+      "rgb": [
+        150,
+        91,
+        71
+      ],
+      "spec_rgb": [
+        151,
+        91,
+        71
+      ],
+      "matches": true,
+      "raster": false,
+      "hashes": {
+        "go": "525e5a8de34bcc4087a64661b9e6f2ce73e806017dc5f6db68d022f97966c5d4",
+        "rust": "525e5a8de34bcc4087a64661b9e6f2ce73e806017dc5f6db68d022f97966c5d4",
+        "java": "525e5a8de34bcc4087a64661b9e6f2ce73e806017dc5f6db68d022f97966c5d4",
+        "csharp": "525e5a8de34bcc4087a64661b9e6f2ce73e806017dc5f6db68d022f97966c5d4"
+      }
+    },
+    {
+      "name": "SVG grayscale(0.5)",
+      "rgb": [
+        150,
+        91,
+        71
+      ],
+      "spec_rgb": [
+        151,
+        91,
+        71
+      ],
+      "matches": true,
+      "raster": false,
+      "hashes": {
+        "go": "8d0d9f721a3732d680865b34300f30e8f38d87e5de3d97522f0f1de4b0979f11",
+        "rust": "8d0d9f721a3732d680865b34300f30e8f38d87e5de3d97522f0f1de4b0979f11",
+        "java": "8d0d9f721a3732d680865b34300f30e8f38d87e5de3d97522f0f1de4b0979f11",
+        "csharp": "8d0d9f721a3732d680865b34300f30e8f38d87e5de3d97522f0f1de4b0979f11"
+      }
+    },
+    {
+      "name": "HTML grayscale(1)",
+      "rgb": [
+        103,
+        103,
+        103
+      ],
+      "spec_rgb": [
+        103,
+        103,
+        103
+      ],
+      "matches": true,
+      "raster": false,
+      "hashes": {
+        "go": "2b46dc3c15d3544b2684ad907e493bbf06e1ca0eea13c630dd6a12fb0e335746",
+        "rust": "2b46dc3c15d3544b2684ad907e493bbf06e1ca0eea13c630dd6a12fb0e335746",
+        "java": "2b46dc3c15d3544b2684ad907e493bbf06e1ca0eea13c630dd6a12fb0e335746",
+        "csharp": "2b46dc3c15d3544b2684ad907e493bbf06e1ca0eea13c630dd6a12fb0e335746"
+      }
+    },
+    {
+      "name": "SVG grayscale(1)",
+      "rgb": [
+        103,
+        103,
+        103
+      ],
+      "spec_rgb": [
+        103,
+        103,
+        103
+      ],
+      "matches": true,
+      "raster": false,
+      "hashes": {
+        "go": "d5ba59e1625b650032c9e25bb2767c9cb714296c8f12daf21eb1ef1154046944",
+        "rust": "d5ba59e1625b650032c9e25bb2767c9cb714296c8f12daf21eb1ef1154046944",
+        "java": "d5ba59e1625b650032c9e25bb2767c9cb714296c8f12daf21eb1ef1154046944",
+        "csharp": "d5ba59e1625b650032c9e25bb2767c9cb714296c8f12daf21eb1ef1154046944"
+      }
+    },
+    {
+      "name": "HTML grayscale(2)",
+      "rgb": [
+        103,
+        103,
+        103
+      ],
+      "spec_rgb": [
+        103,
+        103,
+        103
+      ],
+      "matches": true,
+      "raster": false,
+      "hashes": {
+        "go": "2b46dc3c15d3544b2684ad907e493bbf06e1ca0eea13c630dd6a12fb0e335746",
+        "rust": "2b46dc3c15d3544b2684ad907e493bbf06e1ca0eea13c630dd6a12fb0e335746",
+        "java": "2b46dc3c15d3544b2684ad907e493bbf06e1ca0eea13c630dd6a12fb0e335746",
+        "csharp": "2b46dc3c15d3544b2684ad907e493bbf06e1ca0eea13c630dd6a12fb0e335746"
+      }
+    },
+    {
+      "name": "SVG grayscale(2)",
+      "rgb": [
+        103,
+        103,
+        103
+      ],
+      "spec_rgb": [
+        103,
+        103,
+        103
+      ],
+      "matches": true,
+      "raster": false,
+      "hashes": {
+        "go": "d5ba59e1625b650032c9e25bb2767c9cb714296c8f12daf21eb1ef1154046944",
+        "rust": "d5ba59e1625b650032c9e25bb2767c9cb714296c8f12daf21eb1ef1154046944",
+        "java": "d5ba59e1625b650032c9e25bb2767c9cb714296c8f12daf21eb1ef1154046944",
+        "csharp": "d5ba59e1625b650032c9e25bb2767c9cb714296c8f12daf21eb1ef1154046944"
+      }
+    },
+    {
+      "name": "HTML sepia(0)",
+      "rgb": [
+        199,
+        80,
+        40
+      ],
+      "spec_rgb": [
+        200,
+        80,
+        40
+      ],
+      "matches": true,
+      "raster": false,
+      "hashes": {
+        "go": "7cd66618518bc53e19bc108f6824a608561340e96cda3ce3516cc63e6d9f3be5",
+        "rust": "7cd66618518bc53e19bc108f6824a608561340e96cda3ce3516cc63e6d9f3be5",
+        "java": "7cd66618518bc53e19bc108f6824a608561340e96cda3ce3516cc63e6d9f3be5",
+        "csharp": "7cd66618518bc53e19bc108f6824a608561340e96cda3ce3516cc63e6d9f3be5"
+      }
+    },
+    {
+      "name": "SVG sepia(0)",
+      "rgb": [
+        199,
+        80,
+        40
+      ],
+      "spec_rgb": [
+        200,
+        80,
+        40
+      ],
+      "matches": true,
+      "raster": false,
+      "hashes": {
+        "go": "12afbd718686446c4918224acf7fa69be546a2978e45b576de23551efd5470a8",
+        "rust": "12afbd718686446c4918224acf7fa69be546a2978e45b576de23551efd5470a8",
+        "java": "12afbd718686446c4918224acf7fa69be546a2978e45b576de23551efd5470a8",
+        "csharp": "12afbd718686446c4918224acf7fa69be546a2978e45b576de23551efd5470a8"
+      }
+    },
+    {
+      "name": "HTML sepia(0.5)",
+      "rgb": [
+        173,
+        106,
+        71
+      ],
+      "spec_rgb": [
+        174,
+        106,
+        71
+      ],
+      "matches": true,
+      "raster": false,
+      "hashes": {
+        "go": "cdc0973115eeb5e01a250c7b6dca4655aafb40192f1efb3c25d606bb2ca2ace4",
+        "rust": "cdc0973115eeb5e01a250c7b6dca4655aafb40192f1efb3c25d606bb2ca2ace4",
+        "java": "cdc0973115eeb5e01a250c7b6dca4655aafb40192f1efb3c25d606bb2ca2ace4",
+        "csharp": "cdc0973115eeb5e01a250c7b6dca4655aafb40192f1efb3c25d606bb2ca2ace4"
+      }
+    },
+    {
+      "name": "SVG sepia(0.5)",
+      "rgb": [
+        173,
+        106,
+        71
+      ],
+      "spec_rgb": [
+        174,
+        106,
+        71
+      ],
+      "matches": true,
+      "raster": false,
+      "hashes": {
+        "go": "bad8bc38e694fbc37e34a71e27b6103f373121e509799967880514a3951f02a9",
+        "rust": "bad8bc38e694fbc37e34a71e27b6103f373121e509799967880514a3951f02a9",
+        "java": "bad8bc38e694fbc37e34a71e27b6103f373121e509799967880514a3951f02a9",
+        "csharp": "bad8bc38e694fbc37e34a71e27b6103f373121e509799967880514a3951f02a9"
+      }
+    },
+    {
+      "name": "HTML sepia(1)",
+      "rgb": [
+        147,
+        130,
+        102
+      ],
+      "spec_rgb": [
+        148,
+        131,
+        102
+      ],
+      "matches": true,
+      "raster": false,
+      "hashes": {
+        "go": "4b3838cda96d53c97d8169958cd8ad54c68af2a9d27b7ac160fa980e92792ac5",
+        "rust": "4b3838cda96d53c97d8169958cd8ad54c68af2a9d27b7ac160fa980e92792ac5",
+        "java": "4b3838cda96d53c97d8169958cd8ad54c68af2a9d27b7ac160fa980e92792ac5",
+        "csharp": "4b3838cda96d53c97d8169958cd8ad54c68af2a9d27b7ac160fa980e92792ac5"
+      }
+    },
+    {
+      "name": "SVG sepia(1)",
+      "rgb": [
+        147,
+        130,
+        102
+      ],
+      "spec_rgb": [
+        148,
+        131,
+        102
+      ],
+      "matches": true,
+      "raster": false,
+      "hashes": {
+        "go": "4c7061b863b53d3d9bd5c622d043f629b76a5455d276e17d61e65c62af955ce8",
+        "rust": "4c7061b863b53d3d9bd5c622d043f629b76a5455d276e17d61e65c62af955ce8",
+        "java": "4c7061b863b53d3d9bd5c622d043f629b76a5455d276e17d61e65c62af955ce8",
+        "csharp": "4c7061b863b53d3d9bd5c622d043f629b76a5455d276e17d61e65c62af955ce8"
+      }
+    },
+    {
+      "name": "HTML sepia(2)",
+      "rgb": [
+        147,
+        130,
+        102
+      ],
+      "spec_rgb": [
+        148,
+        131,
+        102
+      ],
+      "matches": true,
+      "raster": false,
+      "hashes": {
+        "go": "4b3838cda96d53c97d8169958cd8ad54c68af2a9d27b7ac160fa980e92792ac5",
+        "rust": "4b3838cda96d53c97d8169958cd8ad54c68af2a9d27b7ac160fa980e92792ac5",
+        "java": "4b3838cda96d53c97d8169958cd8ad54c68af2a9d27b7ac160fa980e92792ac5",
+        "csharp": "4b3838cda96d53c97d8169958cd8ad54c68af2a9d27b7ac160fa980e92792ac5"
+      }
+    },
+    {
+      "name": "SVG sepia(2)",
+      "rgb": [
+        147,
+        130,
+        102
+      ],
+      "spec_rgb": [
+        148,
+        131,
+        102
+      ],
+      "matches": true,
+      "raster": false,
+      "hashes": {
+        "go": "4c7061b863b53d3d9bd5c622d043f629b76a5455d276e17d61e65c62af955ce8",
+        "rust": "4c7061b863b53d3d9bd5c622d043f629b76a5455d276e17d61e65c62af955ce8",
+        "java": "4c7061b863b53d3d9bd5c622d043f629b76a5455d276e17d61e65c62af955ce8",
+        "csharp": "4c7061b863b53d3d9bd5c622d043f629b76a5455d276e17d61e65c62af955ce8"
+      }
+    },
+    {
+      "name": "HTML saturate(0)",
+      "rgb": [
+        103,
+        103,
+        103
+      ],
+      "spec_rgb": [
+        103,
+        103,
+        103
+      ],
+      "matches": true,
+      "raster": false,
+      "hashes": {
+        "go": "2b46dc3c15d3544b2684ad907e493bbf06e1ca0eea13c630dd6a12fb0e335746",
+        "rust": "2b46dc3c15d3544b2684ad907e493bbf06e1ca0eea13c630dd6a12fb0e335746",
+        "java": "2b46dc3c15d3544b2684ad907e493bbf06e1ca0eea13c630dd6a12fb0e335746",
+        "csharp": "2b46dc3c15d3544b2684ad907e493bbf06e1ca0eea13c630dd6a12fb0e335746"
+      }
+    },
+    {
+      "name": "SVG saturate(0)",
+      "rgb": [
+        103,
+        103,
+        103
+      ],
+      "spec_rgb": [
+        103,
+        103,
+        103
+      ],
+      "matches": true,
+      "raster": false,
+      "hashes": {
+        "go": "d5ba59e1625b650032c9e25bb2767c9cb714296c8f12daf21eb1ef1154046944",
+        "rust": "d5ba59e1625b650032c9e25bb2767c9cb714296c8f12daf21eb1ef1154046944",
+        "java": "d5ba59e1625b650032c9e25bb2767c9cb714296c8f12daf21eb1ef1154046944",
+        "csharp": "d5ba59e1625b650032c9e25bb2767c9cb714296c8f12daf21eb1ef1154046944"
+      }
+    },
+    {
+      "name": "HTML saturate(0.5)",
+      "rgb": [
+        150,
+        91,
+        71
+      ],
+      "spec_rgb": [
+        151,
+        91,
+        71
+      ],
+      "matches": true,
+      "raster": false,
+      "hashes": {
+        "go": "525e5a8de34bcc4087a64661b9e6f2ce73e806017dc5f6db68d022f97966c5d4",
+        "rust": "525e5a8de34bcc4087a64661b9e6f2ce73e806017dc5f6db68d022f97966c5d4",
+        "java": "525e5a8de34bcc4087a64661b9e6f2ce73e806017dc5f6db68d022f97966c5d4",
+        "csharp": "525e5a8de34bcc4087a64661b9e6f2ce73e806017dc5f6db68d022f97966c5d4"
+      }
+    },
+    {
+      "name": "SVG saturate(0.5)",
+      "rgb": [
+        150,
+        91,
+        71
+      ],
+      "spec_rgb": [
+        151,
+        91,
+        71
+      ],
+      "matches": true,
+      "raster": false,
+      "hashes": {
+        "go": "8d0d9f721a3732d680865b34300f30e8f38d87e5de3d97522f0f1de4b0979f11",
+        "rust": "8d0d9f721a3732d680865b34300f30e8f38d87e5de3d97522f0f1de4b0979f11",
+        "java": "8d0d9f721a3732d680865b34300f30e8f38d87e5de3d97522f0f1de4b0979f11",
+        "csharp": "8d0d9f721a3732d680865b34300f30e8f38d87e5de3d97522f0f1de4b0979f11"
+      }
+    },
+    {
+      "name": "HTML saturate(1)",
+      "rgb": [
+        199,
+        80,
+        40
+      ],
+      "spec_rgb": [
+        200,
+        80,
+        40
+      ],
+      "matches": true,
+      "raster": false,
+      "hashes": {
+        "go": "7cd66618518bc53e19bc108f6824a608561340e96cda3ce3516cc63e6d9f3be5",
+        "rust": "7cd66618518bc53e19bc108f6824a608561340e96cda3ce3516cc63e6d9f3be5",
+        "java": "7cd66618518bc53e19bc108f6824a608561340e96cda3ce3516cc63e6d9f3be5",
+        "csharp": "7cd66618518bc53e19bc108f6824a608561340e96cda3ce3516cc63e6d9f3be5"
+      }
+    },
+    {
+      "name": "SVG saturate(1)",
+      "rgb": [
+        199,
+        80,
+        40
+      ],
+      "spec_rgb": [
+        200,
+        80,
+        40
+      ],
+      "matches": true,
+      "raster": false,
+      "hashes": {
+        "go": "12afbd718686446c4918224acf7fa69be546a2978e45b576de23551efd5470a8",
+        "rust": "12afbd718686446c4918224acf7fa69be546a2978e45b576de23551efd5470a8",
+        "java": "12afbd718686446c4918224acf7fa69be546a2978e45b576de23551efd5470a8",
+        "csharp": "12afbd718686446c4918224acf7fa69be546a2978e45b576de23551efd5470a8"
+      }
+    },
+    {
+      "name": "HTML saturate(2)",
+      "rgb": [
+        254,
+        57,
+        0
+      ],
+      "spec_rgb": [
+        255,
+        57,
+        0
+      ],
+      "matches": true,
+      "raster": false,
+      "hashes": {
+        "go": "1ec5186d26ae8a9aa47b2fdb4a4d63be236e4c69d28c47d6fbc96a9f1ffe1aab",
+        "rust": "1ec5186d26ae8a9aa47b2fdb4a4d63be236e4c69d28c47d6fbc96a9f1ffe1aab",
+        "java": "1ec5186d26ae8a9aa47b2fdb4a4d63be236e4c69d28c47d6fbc96a9f1ffe1aab",
+        "csharp": "1ec5186d26ae8a9aa47b2fdb4a4d63be236e4c69d28c47d6fbc96a9f1ffe1aab"
+      }
+    },
+    {
+      "name": "SVG saturate(2)",
+      "rgb": [
+        254,
+        57,
+        0
+      ],
+      "spec_rgb": [
+        255,
+        57,
+        0
+      ],
+      "matches": true,
+      "raster": false,
+      "hashes": {
+        "go": "406dab3635f2f67e64b0802362be5530d9172a1bf2dfe22a9f1db5a3e8d55c83",
+        "rust": "406dab3635f2f67e64b0802362be5530d9172a1bf2dfe22a9f1db5a3e8d55c83",
+        "java": "406dab3635f2f67e64b0802362be5530d9172a1bf2dfe22a9f1db5a3e8d55c83",
+        "csharp": "406dab3635f2f67e64b0802362be5530d9172a1bf2dfe22a9f1db5a3e8d55c83"
+      }
+    },
+    {
+      "name": "HTML invert(0)",
+      "rgb": [
+        199,
+        80,
+        40
+      ],
+      "spec_rgb": [
+        200,
+        80,
+        40
+      ],
+      "matches": true,
+      "raster": false,
+      "hashes": {
+        "go": "7cd66618518bc53e19bc108f6824a608561340e96cda3ce3516cc63e6d9f3be5",
+        "rust": "7cd66618518bc53e19bc108f6824a608561340e96cda3ce3516cc63e6d9f3be5",
+        "java": "7cd66618518bc53e19bc108f6824a608561340e96cda3ce3516cc63e6d9f3be5",
+        "csharp": "7cd66618518bc53e19bc108f6824a608561340e96cda3ce3516cc63e6d9f3be5"
+      }
+    },
+    {
+      "name": "SVG invert(0)",
+      "rgb": [
+        199,
+        80,
+        40
+      ],
+      "spec_rgb": [
+        200,
+        80,
+        40
+      ],
+      "matches": true,
+      "raster": false,
+      "hashes": {
+        "go": "12afbd718686446c4918224acf7fa69be546a2978e45b576de23551efd5470a8",
+        "rust": "12afbd718686446c4918224acf7fa69be546a2978e45b576de23551efd5470a8",
+        "java": "12afbd718686446c4918224acf7fa69be546a2978e45b576de23551efd5470a8",
+        "csharp": "12afbd718686446c4918224acf7fa69be546a2978e45b576de23551efd5470a8"
+      }
+    },
+    {
+      "name": "HTML invert(0.5)",
+      "rgb": [
+        128,
+        128,
+        128
+      ],
+      "spec_rgb": [
+        128,
+        128,
+        128
+      ],
+      "matches": true,
+      "raster": false,
+      "hashes": {
+        "go": "786458b3ff2ff398c0583c7c83ffc0e330268c3a52caea8e65d35ec78113cf23",
+        "rust": "786458b3ff2ff398c0583c7c83ffc0e330268c3a52caea8e65d35ec78113cf23",
+        "java": "786458b3ff2ff398c0583c7c83ffc0e330268c3a52caea8e65d35ec78113cf23",
+        "csharp": "786458b3ff2ff398c0583c7c83ffc0e330268c3a52caea8e65d35ec78113cf23"
+      }
+    },
+    {
+      "name": "SVG invert(0.5)",
+      "rgb": [
+        128,
+        128,
+        128
+      ],
+      "spec_rgb": [
+        128,
+        128,
+        128
+      ],
+      "matches": true,
+      "raster": false,
+      "hashes": {
+        "go": "2b5b23adeeaaadf84f02c7958594c4208f9be8161d408adbd2395f8dd09a97b0",
+        "rust": "2b5b23adeeaaadf84f02c7958594c4208f9be8161d408adbd2395f8dd09a97b0",
+        "java": "2b5b23adeeaaadf84f02c7958594c4208f9be8161d408adbd2395f8dd09a97b0",
+        "csharp": "2b5b23adeeaaadf84f02c7958594c4208f9be8161d408adbd2395f8dd09a97b0"
+      }
+    },
+    {
+      "name": "HTML invert(1)",
+      "rgb": [
+        55,
+        174,
+        214
+      ],
+      "spec_rgb": [
+        55,
+        175,
+        215
+      ],
+      "matches": true,
+      "raster": false,
+      "hashes": {
+        "go": "e79bb59a63e6e1603c6e055ec63ad7465a342e1e6238de4fa0cc2599e985ef91",
+        "rust": "e79bb59a63e6e1603c6e055ec63ad7465a342e1e6238de4fa0cc2599e985ef91",
+        "java": "e79bb59a63e6e1603c6e055ec63ad7465a342e1e6238de4fa0cc2599e985ef91",
+        "csharp": "e79bb59a63e6e1603c6e055ec63ad7465a342e1e6238de4fa0cc2599e985ef91"
+      }
+    },
+    {
+      "name": "SVG invert(1)",
+      "rgb": [
+        55,
+        174,
+        214
+      ],
+      "spec_rgb": [
+        55,
+        175,
+        215
+      ],
+      "matches": true,
+      "raster": false,
+      "hashes": {
+        "go": "67add21c7d1ddc7c6108b558d7233a839a52ed0554b9c934220b66aa8af58faa",
+        "rust": "67add21c7d1ddc7c6108b558d7233a839a52ed0554b9c934220b66aa8af58faa",
+        "java": "67add21c7d1ddc7c6108b558d7233a839a52ed0554b9c934220b66aa8af58faa",
+        "csharp": "67add21c7d1ddc7c6108b558d7233a839a52ed0554b9c934220b66aa8af58faa"
+      }
+    },
+    {
+      "name": "HTML invert(2)",
+      "rgb": [
+        55,
+        174,
+        214
+      ],
+      "spec_rgb": [
+        55,
+        175,
+        215
+      ],
+      "matches": true,
+      "raster": false,
+      "hashes": {
+        "go": "e79bb59a63e6e1603c6e055ec63ad7465a342e1e6238de4fa0cc2599e985ef91",
+        "rust": "e79bb59a63e6e1603c6e055ec63ad7465a342e1e6238de4fa0cc2599e985ef91",
+        "java": "e79bb59a63e6e1603c6e055ec63ad7465a342e1e6238de4fa0cc2599e985ef91",
+        "csharp": "e79bb59a63e6e1603c6e055ec63ad7465a342e1e6238de4fa0cc2599e985ef91"
+      }
+    },
+    {
+      "name": "SVG invert(2)",
+      "rgb": [
+        55,
+        174,
+        214
+      ],
+      "spec_rgb": [
+        55,
+        175,
+        215
+      ],
+      "matches": true,
+      "raster": false,
+      "hashes": {
+        "go": "67add21c7d1ddc7c6108b558d7233a839a52ed0554b9c934220b66aa8af58faa",
+        "rust": "67add21c7d1ddc7c6108b558d7233a839a52ed0554b9c934220b66aa8af58faa",
+        "java": "67add21c7d1ddc7c6108b558d7233a839a52ed0554b9c934220b66aa8af58faa",
+        "csharp": "67add21c7d1ddc7c6108b558d7233a839a52ed0554b9c934220b66aa8af58faa"
+      }
+    },
+    {
+      "name": "HTML brightness(0)",
+      "rgb": [
+        0,
+        0,
+        0
+      ],
+      "spec_rgb": [
+        0,
+        0,
+        0
+      ],
+      "matches": true,
+      "raster": false,
+      "hashes": {
+        "go": "dd994102872828206922585b9149b543aba48f4857887b2c9c35cea6259e6645",
+        "rust": "dd994102872828206922585b9149b543aba48f4857887b2c9c35cea6259e6645",
+        "java": "dd994102872828206922585b9149b543aba48f4857887b2c9c35cea6259e6645",
+        "csharp": "dd994102872828206922585b9149b543aba48f4857887b2c9c35cea6259e6645"
+      }
+    },
+    {
+      "name": "SVG brightness(0)",
+      "rgb": [
+        0,
+        0,
+        0
+      ],
+      "spec_rgb": [
+        0,
+        0,
+        0
+      ],
+      "matches": true,
+      "raster": false,
+      "hashes": {
+        "go": "9f625746cb0ef35d6b02a791adc443888917c7f71d69405e401ba50f31603f1a",
+        "rust": "9f625746cb0ef35d6b02a791adc443888917c7f71d69405e401ba50f31603f1a",
+        "java": "9f625746cb0ef35d6b02a791adc443888917c7f71d69405e401ba50f31603f1a",
+        "csharp": "9f625746cb0ef35d6b02a791adc443888917c7f71d69405e401ba50f31603f1a"
+      }
+    },
+    {
+      "name": "HTML brightness(0.5)",
+      "rgb": [
+        100,
+        40,
+        20
+      ],
+      "spec_rgb": [
+        100,
+        40,
+        20
+      ],
+      "matches": true,
+      "raster": false,
+      "hashes": {
+        "go": "c136fff4c90a380652301b173dd31f74e0ba2ad5316def9de9877a2f4d547b85",
+        "rust": "c136fff4c90a380652301b173dd31f74e0ba2ad5316def9de9877a2f4d547b85",
+        "java": "c136fff4c90a380652301b173dd31f74e0ba2ad5316def9de9877a2f4d547b85",
+        "csharp": "c136fff4c90a380652301b173dd31f74e0ba2ad5316def9de9877a2f4d547b85"
+      }
+    },
+    {
+      "name": "SVG brightness(0.5)",
+      "rgb": [
+        100,
+        40,
+        20
+      ],
+      "spec_rgb": [
+        100,
+        40,
+        20
+      ],
+      "matches": true,
+      "raster": false,
+      "hashes": {
+        "go": "1bc37b34f8691f57889d0df173f1021803c89ad0d6dec900e75910e20338e80a",
+        "rust": "1bc37b34f8691f57889d0df173f1021803c89ad0d6dec900e75910e20338e80a",
+        "java": "1bc37b34f8691f57889d0df173f1021803c89ad0d6dec900e75910e20338e80a",
+        "csharp": "1bc37b34f8691f57889d0df173f1021803c89ad0d6dec900e75910e20338e80a"
+      }
+    },
+    {
+      "name": "HTML brightness(1)",
+      "rgb": [
+        199,
+        80,
+        40
+      ],
+      "spec_rgb": [
+        200,
+        80,
+        40
+      ],
+      "matches": true,
+      "raster": false,
+      "hashes": {
+        "go": "7cd66618518bc53e19bc108f6824a608561340e96cda3ce3516cc63e6d9f3be5",
+        "rust": "7cd66618518bc53e19bc108f6824a608561340e96cda3ce3516cc63e6d9f3be5",
+        "java": "7cd66618518bc53e19bc108f6824a608561340e96cda3ce3516cc63e6d9f3be5",
+        "csharp": "7cd66618518bc53e19bc108f6824a608561340e96cda3ce3516cc63e6d9f3be5"
+      }
+    },
+    {
+      "name": "SVG brightness(1)",
+      "rgb": [
+        199,
+        80,
+        40
+      ],
+      "spec_rgb": [
+        200,
+        80,
+        40
+      ],
+      "matches": true,
+      "raster": false,
+      "hashes": {
+        "go": "12afbd718686446c4918224acf7fa69be546a2978e45b576de23551efd5470a8",
+        "rust": "12afbd718686446c4918224acf7fa69be546a2978e45b576de23551efd5470a8",
+        "java": "12afbd718686446c4918224acf7fa69be546a2978e45b576de23551efd5470a8",
+        "csharp": "12afbd718686446c4918224acf7fa69be546a2978e45b576de23551efd5470a8"
+      }
+    },
+    {
+      "name": "HTML brightness(2)",
+      "rgb": [
+        254,
+        159,
+        80
+      ],
+      "spec_rgb": [
+        255,
+        160,
+        80
+      ],
+      "matches": true,
+      "raster": false,
+      "hashes": {
+        "go": "4f5b75cc4867924c20d077f57a747fa03c4c50c9d075aa1004b669e8007d2498",
+        "rust": "4f5b75cc4867924c20d077f57a747fa03c4c50c9d075aa1004b669e8007d2498",
+        "java": "4f5b75cc4867924c20d077f57a747fa03c4c50c9d075aa1004b669e8007d2498",
+        "csharp": "4f5b75cc4867924c20d077f57a747fa03c4c50c9d075aa1004b669e8007d2498"
+      }
+    },
+    {
+      "name": "SVG brightness(2)",
+      "rgb": [
+        254,
+        159,
+        80
+      ],
+      "spec_rgb": [
+        255,
+        160,
+        80
+      ],
+      "matches": true,
+      "raster": false,
+      "hashes": {
+        "go": "11b5e30209917b5ed0f5884a394ce5a7be847d80ebd6e464dcddd07df66eb368",
+        "rust": "11b5e30209917b5ed0f5884a394ce5a7be847d80ebd6e464dcddd07df66eb368",
+        "java": "11b5e30209917b5ed0f5884a394ce5a7be847d80ebd6e464dcddd07df66eb368",
+        "csharp": "11b5e30209917b5ed0f5884a394ce5a7be847d80ebd6e464dcddd07df66eb368"
+      }
+    },
+    {
+      "name": "HTML contrast(0)",
+      "rgb": [
+        128,
+        128,
+        128
+      ],
+      "spec_rgb": [
+        128,
+        128,
+        128
+      ],
+      "matches": true,
+      "raster": false,
+      "hashes": {
+        "go": "786458b3ff2ff398c0583c7c83ffc0e330268c3a52caea8e65d35ec78113cf23",
+        "rust": "786458b3ff2ff398c0583c7c83ffc0e330268c3a52caea8e65d35ec78113cf23",
+        "java": "786458b3ff2ff398c0583c7c83ffc0e330268c3a52caea8e65d35ec78113cf23",
+        "csharp": "786458b3ff2ff398c0583c7c83ffc0e330268c3a52caea8e65d35ec78113cf23"
+      }
+    },
+    {
+      "name": "SVG contrast(0)",
+      "rgb": [
+        128,
+        128,
+        128
+      ],
+      "spec_rgb": [
+        128,
+        128,
+        128
+      ],
+      "matches": true,
+      "raster": false,
+      "hashes": {
+        "go": "2b5b23adeeaaadf84f02c7958594c4208f9be8161d408adbd2395f8dd09a97b0",
+        "rust": "2b5b23adeeaaadf84f02c7958594c4208f9be8161d408adbd2395f8dd09a97b0",
+        "java": "2b5b23adeeaaadf84f02c7958594c4208f9be8161d408adbd2395f8dd09a97b0",
+        "csharp": "2b5b23adeeaaadf84f02c7958594c4208f9be8161d408adbd2395f8dd09a97b0"
+      }
+    },
+    {
+      "name": "HTML contrast(0.5)",
+      "rgb": [
+        163,
+        104,
+        84
+      ],
+      "spec_rgb": [
+        164,
+        104,
+        84
+      ],
+      "matches": true,
+      "raster": false,
+      "hashes": {
+        "go": "f597e6500ca416cf5313e034adc075997303798bda8487a9728015ae62eb1de9",
+        "rust": "f597e6500ca416cf5313e034adc075997303798bda8487a9728015ae62eb1de9",
+        "java": "f597e6500ca416cf5313e034adc075997303798bda8487a9728015ae62eb1de9",
+        "csharp": "f597e6500ca416cf5313e034adc075997303798bda8487a9728015ae62eb1de9"
+      }
+    },
+    {
+      "name": "SVG contrast(0.5)",
+      "rgb": [
+        163,
+        104,
+        84
+      ],
+      "spec_rgb": [
+        164,
+        104,
+        84
+      ],
+      "matches": true,
+      "raster": false,
+      "hashes": {
+        "go": "9637b1064b78460350d9f5c7bc847ce849a1cf5eab3f53476e964dda6f70d877",
+        "rust": "9637b1064b78460350d9f5c7bc847ce849a1cf5eab3f53476e964dda6f70d877",
+        "java": "9637b1064b78460350d9f5c7bc847ce849a1cf5eab3f53476e964dda6f70d877",
+        "csharp": "9637b1064b78460350d9f5c7bc847ce849a1cf5eab3f53476e964dda6f70d877"
+      }
+    },
+    {
+      "name": "HTML contrast(1)",
+      "rgb": [
+        199,
+        80,
+        40
+      ],
+      "spec_rgb": [
+        200,
+        80,
+        40
+      ],
+      "matches": true,
+      "raster": false,
+      "hashes": {
+        "go": "7cd66618518bc53e19bc108f6824a608561340e96cda3ce3516cc63e6d9f3be5",
+        "rust": "7cd66618518bc53e19bc108f6824a608561340e96cda3ce3516cc63e6d9f3be5",
+        "java": "7cd66618518bc53e19bc108f6824a608561340e96cda3ce3516cc63e6d9f3be5",
+        "csharp": "7cd66618518bc53e19bc108f6824a608561340e96cda3ce3516cc63e6d9f3be5"
+      }
+    },
+    {
+      "name": "SVG contrast(1)",
+      "rgb": [
+        199,
+        80,
+        40
+      ],
+      "spec_rgb": [
+        200,
+        80,
+        40
+      ],
+      "matches": true,
+      "raster": false,
+      "hashes": {
+        "go": "12afbd718686446c4918224acf7fa69be546a2978e45b576de23551efd5470a8",
+        "rust": "12afbd718686446c4918224acf7fa69be546a2978e45b576de23551efd5470a8",
+        "java": "12afbd718686446c4918224acf7fa69be546a2978e45b576de23551efd5470a8",
+        "csharp": "12afbd718686446c4918224acf7fa69be546a2978e45b576de23551efd5470a8"
+      }
+    },
+    {
+      "name": "HTML contrast(2)",
+      "rgb": [
+        254,
+        32,
+        0
+      ],
+      "spec_rgb": [
+        255,
+        32,
+        0
+      ],
+      "matches": true,
+      "raster": false,
+      "hashes": {
+        "go": "a19315314dee08c665eb9cb5a2bb50a997094dd2c24b586101a055768bb1a1ed",
+        "rust": "a19315314dee08c665eb9cb5a2bb50a997094dd2c24b586101a055768bb1a1ed",
+        "java": "a19315314dee08c665eb9cb5a2bb50a997094dd2c24b586101a055768bb1a1ed",
+        "csharp": "a19315314dee08c665eb9cb5a2bb50a997094dd2c24b586101a055768bb1a1ed"
+      }
+    },
+    {
+      "name": "SVG contrast(2)",
+      "rgb": [
+        254,
+        32,
+        0
+      ],
+      "spec_rgb": [
+        255,
+        32,
+        0
+      ],
+      "matches": true,
+      "raster": false,
+      "hashes": {
+        "go": "9b2be7357d890ccb5b44224a3793adead9f1640e43df9a095fd7d54b2170422b",
+        "rust": "9b2be7357d890ccb5b44224a3793adead9f1640e43df9a095fd7d54b2170422b",
+        "java": "9b2be7357d890ccb5b44224a3793adead9f1640e43df9a095fd7d54b2170422b",
+        "csharp": "9b2be7357d890ccb5b44224a3793adead9f1640e43df9a095fd7d54b2170422b"
+      }
+    },
+    {
+      "name": "hue-rotate(0deg)",
+      "rgb": [
+        199,
+        80,
+        40
+      ],
+      "spec_rgb": [
+        200,
+        80,
+        40
+      ],
+      "matches": true,
+      "raster": false,
+      "hashes": {
+        "go": "7cd66618518bc53e19bc108f6824a608561340e96cda3ce3516cc63e6d9f3be5",
+        "rust": "7cd66618518bc53e19bc108f6824a608561340e96cda3ce3516cc63e6d9f3be5",
+        "java": "7cd66618518bc53e19bc108f6824a608561340e96cda3ce3516cc63e6d9f3be5",
+        "csharp": "7cd66618518bc53e19bc108f6824a608561340e96cda3ce3516cc63e6d9f3be5"
+      }
+    },
+    {
+      "name": "hue-rotate(90deg)",
+      "rgb": [
+        40,
+        130,
+        5
+      ],
+      "spec_rgb": [
+        40,
+        131,
+        5
+      ],
+      "matches": true,
+      "raster": false,
+      "hashes": {
+        "go": "040226eba7ca6be371eb783aaac9ad71ec33cafff7c601321d700dbe753f8b29",
+        "rust": "040226eba7ca6be371eb783aaac9ad71ec33cafff7c601321d700dbe753f8b29",
+        "java": "040226eba7ca6be371eb783aaac9ad71ec33cafff7c601321d700dbe753f8b29",
+        "csharp": "040226eba7ca6be371eb783aaac9ad71ec33cafff7c601321d700dbe753f8b29"
+      }
+    },
+    {
+      "name": "hue-rotate(180deg)",
+      "rgb": [
+        5,
+        125,
+        164
+      ],
+      "spec_rgb": [
+        5,
+        125,
+        165
+      ],
+      "matches": true,
+      "raster": false,
+      "hashes": {
+        "go": "3d6d2d0fcf513bfb01398b05600f6123666a267daac37b89a369cc5a9895ee7b",
+        "rust": "3d6d2d0fcf513bfb01398b05600f6123666a267daac37b89a369cc5a9895ee7b",
+        "java": "3d6d2d0fcf513bfb01398b05600f6123666a267daac37b89a369cc5a9895ee7b",
+        "csharp": "3d6d2d0fcf513bfb01398b05600f6123666a267daac37b89a369cc5a9895ee7b"
+      }
+    },
+    {
+      "name": "hue-rotate(-90deg)",
+      "rgb": [
+        164,
+        74,
+        199
+      ],
+      "spec_rgb": [
+        165,
+        74,
+        200
+      ],
+      "matches": true,
+      "raster": false,
+      "hashes": {
+        "go": "22c86231ecd748656473abdb98f357ce7741358d88e2a2650ffbcc5d4ab886fc",
+        "rust": "22c86231ecd748656473abdb98f357ce7741358d88e2a2650ffbcc5d4ab886fc",
+        "java": "22c86231ecd748656473abdb98f357ce7741358d88e2a2650ffbcc5d4ab886fc",
+        "csharp": "22c86231ecd748656473abdb98f357ce7741358d88e2a2650ffbcc5d4ab886fc"
+      }
+    },
+    {
+      "name": "hue-rotate(450deg)",
+      "rgb": [
+        40,
+        130,
+        5
+      ],
+      "spec_rgb": [
+        40,
+        131,
+        5
+      ],
+      "matches": true,
+      "raster": false,
+      "hashes": {
+        "go": "040226eba7ca6be371eb783aaac9ad71ec33cafff7c601321d700dbe753f8b29",
+        "rust": "040226eba7ca6be371eb783aaac9ad71ec33cafff7c601321d700dbe753f8b29",
+        "java": "040226eba7ca6be371eb783aaac9ad71ec33cafff7c601321d700dbe753f8b29",
+        "csharp": "040226eba7ca6be371eb783aaac9ad71ec33cafff7c601321d700dbe753f8b29"
+      }
+    },
+    {
+      "name": "opacity(0)",
+      "rgb": [
+        255,
+        255,
+        255
+      ],
+      "spec_rgb": [
+        255,
+        255,
+        255
+      ],
+      "matches": true,
+      "raster": false,
+      "hashes": {
+        "go": "0ec1bda93112876730a7f53bae6bd5a16500353597c22962150381b09a5e41a2",
+        "rust": "0ec1bda93112876730a7f53bae6bd5a16500353597c22962150381b09a5e41a2",
+        "java": "0ec1bda93112876730a7f53bae6bd5a16500353597c22962150381b09a5e41a2",
+        "csharp": "0ec1bda93112876730a7f53bae6bd5a16500353597c22962150381b09a5e41a2"
+      }
+    },
+    {
+      "name": "opacity(0.5)",
+      "rgb": [
+        227,
+        167,
+        147
+      ],
+      "spec_rgb": [
+        228,
+        168,
+        148
+      ],
+      "matches": true,
+      "raster": false,
+      "hashes": {
+        "go": "af1d144b0b8feb5617eeafb63699e51cf805964b8c3a2d96944225b582cc5957",
+        "rust": "af1d144b0b8feb5617eeafb63699e51cf805964b8c3a2d96944225b582cc5957",
+        "java": "af1d144b0b8feb5617eeafb63699e51cf805964b8c3a2d96944225b582cc5957",
+        "csharp": "af1d144b0b8feb5617eeafb63699e51cf805964b8c3a2d96944225b582cc5957"
+      }
+    },
+    {
+      "name": "opacity(1)",
+      "rgb": [
+        199,
+        80,
+        40
+      ],
+      "spec_rgb": [
+        200,
+        80,
+        40
+      ],
+      "matches": true,
+      "raster": false,
+      "hashes": {
+        "go": "d6ff2dbce84b473ffd41037c9d7143c01577a8ec6e0e728d6a428c33deb23bbf",
+        "rust": "d6ff2dbce84b473ffd41037c9d7143c01577a8ec6e0e728d6a428c33deb23bbf",
+        "java": "d6ff2dbce84b473ffd41037c9d7143c01577a8ec6e0e728d6a428c33deb23bbf",
+        "csharp": "d6ff2dbce84b473ffd41037c9d7143c01577a8ec6e0e728d6a428c33deb23bbf"
+      }
+    },
+    {
+      "name": "opacity(2)",
+      "rgb": [
+        199,
+        80,
+        40
+      ],
+      "spec_rgb": [
+        200,
+        80,
+        40
+      ],
+      "matches": true,
+      "raster": false,
+      "hashes": {
+        "go": "d6ff2dbce84b473ffd41037c9d7143c01577a8ec6e0e728d6a428c33deb23bbf",
+        "rust": "d6ff2dbce84b473ffd41037c9d7143c01577a8ec6e0e728d6a428c33deb23bbf",
+        "java": "d6ff2dbce84b473ffd41037c9d7143c01577a8ec6e0e728d6a428c33deb23bbf",
+        "csharp": "d6ff2dbce84b473ffd41037c9d7143c01577a8ec6e0e728d6a428c33deb23bbf"
+      }
+    },
+    {
+      "name": "per-function clamping",
+      "rgb": [
+        128,
+        80,
+        40
+      ],
+      "spec_rgb": [
+        128,
+        80,
+        40
+      ],
+      "matches": true,
+      "raster": false,
+      "hashes": {
+        "go": "d7a6d02e23eaaea1870e617a568db481e51b2ee94011e8f4779b74bd3f87c33a",
+        "rust": "d7a6d02e23eaaea1870e617a568db481e51b2ee94011e8f4779b74bd3f87c33a",
+        "java": "d7a6d02e23eaaea1870e617a568db481e51b2ee94011e8f4779b74bd3f87c33a",
+        "csharp": "d7a6d02e23eaaea1870e617a568db481e51b2ee94011e8f4779b74bd3f87c33a"
+      }
+    },
+    {
+      "name": "gradient clamps between functions",
+      "rgb": [
+        114,
+        70,
+        120
+      ],
+      "spec_rgb": [
+        120,
+        70,
+        120
+      ],
+      "matches": false,
+      "raster": false,
+      "hashes": {
+        "go": "622f7ef325b7f69636643b127feb6dac20cb88cd151da779dcd63b9a8f8dcc58",
+        "rust": "622f7ef325b7f69636643b127feb6dac20cb88cd151da779dcd63b9a8f8dcc58",
+        "java": "622f7ef325b7f69636643b127feb6dac20cb88cd151da779dcd63b9a8f8dcc58",
+        "csharp": "622f7ef325b7f69636643b127feb6dac20cb88cd151da779dcd63b9a8f8dcc58"
+      }
+    },
+    {
+      "name": "opaque and translucent composite",
+      "rgb": [
+        255,
+        255,
+        255
+      ],
+      "spec_rgb": [
+        255,
+        255,
+        255
+      ],
+      "matches": true,
+      "raster": true,
+      "hashes": {
+        "go": "afd980d9922df02909f06391454069a67f3d290318a26672a8a5dc64ff09f0ac",
+        "rust": "afd980d9922df02909f06391454069a67f3d290318a26672a8a5dc64ff09f0ac",
+        "java": "afd980d9922df02909f06391454069a67f3d290318a26672a8a5dc64ff09f0ac",
+        "csharp": "afd980d9922df02909f06391454069a67f3d290318a26672a8a5dc64ff09f0ac"
+      }
+    },
+    {
+      "name": "two translucent colors composite",
+      "rgb": [
+        255,
+        255,
+        255
+      ],
+      "spec_rgb": [
+        191,
+        64,
+        255
+      ],
+      "matches": false,
+      "raster": true,
+      "hashes": {
+        "go": "afd980d9922df02909f06391454069a67f3d290318a26672a8a5dc64ff09f0ac",
+        "rust": "afd980d9922df02909f06391454069a67f3d290318a26672a8a5dc64ff09f0ac",
+        "java": "afd980d9922df02909f06391454069a67f3d290318a26672a8a5dc64ff09f0ac",
+        "csharp": "afd980d9922df02909f06391454069a67f3d290318a26672a8a5dc64ff09f0ac"
+      }
+    },
+    {
+      "name": "zero drop shadow alpha",
+      "rgb": [
+        0,
+        0,
+        0
+      ],
+      "spec_rgb": [
+        0,
+        0,
+        0
+      ],
+      "matches": true,
+      "raster": false,
+      "hashes": {
+        "go": "fc39e261167f610bbd8644187ec54cda813237589fb4ccc77be9c9f00fc0ccc5",
+        "rust": "fc39e261167f610bbd8644187ec54cda813237589fb4ccc77be9c9f00fc0ccc5",
+        "java": "fc39e261167f610bbd8644187ec54cda813237589fb4ccc77be9c9f00fc0ccc5",
+        "csharp": "fc39e261167f610bbd8644187ec54cda813237589fb4ccc77be9c9f00fc0ccc5"
+      }
+    },
+    {
+      "name": "drop shadow retains source",
+      "rgb": [
+        199,
+        80,
+        40
+      ],
+      "spec_rgb": [
+        200,
+        80,
+        40
+      ],
+      "matches": true,
+      "raster": false,
+      "hashes": {
+        "go": "fc39e261167f610bbd8644187ec54cda813237589fb4ccc77be9c9f00fc0ccc5",
+        "rust": "fc39e261167f610bbd8644187ec54cda813237589fb4ccc77be9c9f00fc0ccc5",
+        "java": "fc39e261167f610bbd8644187ec54cda813237589fb4ccc77be9c9f00fc0ccc5",
+        "csharp": "fc39e261167f610bbd8644187ec54cda813237589fb4ccc77be9c9f00fc0ccc5"
+      }
+    },
+    {
+      "name": "opacity before shadow",
+      "rgb": [
+        127,
+        127,
+        127
+      ],
+      "spec_rgb": [
+        128,
+        128,
+        128
+      ],
+      "matches": true,
+      "raster": false,
+      "hashes": {
+        "go": "3e57bda217d6aef5451d6ec81756f24f5aed4ac7ea4965a448a77033988814cf",
+        "rust": "3e57bda217d6aef5451d6ec81756f24f5aed4ac7ea4965a448a77033988814cf",
+        "java": "3e57bda217d6aef5451d6ec81756f24f5aed4ac7ea4965a448a77033988814cf",
+        "csharp": "3e57bda217d6aef5451d6ec81756f24f5aed4ac7ea4965a448a77033988814cf"
+      }
+    },
+    {
+      "name": "opacity after shadow",
+      "rgb": [
+        127,
+        127,
+        127
+      ],
+      "spec_rgb": [
+        128,
+        128,
+        128
+      ],
+      "matches": true,
+      "raster": false,
+      "hashes": {
+        "go": "b667d02ab38d2bc2d8cdbd7cd8c4fee334b80d8aa8d360c3ed76e69650af7e05",
+        "rust": "b667d02ab38d2bc2d8cdbd7cd8c4fee334b80d8aa8d360c3ed76e69650af7e05",
+        "java": "b667d02ab38d2bc2d8cdbd7cd8c4fee334b80d8aa8d360c3ed76e69650af7e05",
+        "csharp": "b667d02ab38d2bc2d8cdbd7cd8c4fee334b80d8aa8d360c3ed76e69650af7e05"
+      }
+    }
+  ],
+  "failures": [
+    {
+      "name": "gradient clamps between functions",
+      "rgb": [
+        114,
+        70,
+        120
+      ],
+      "spec_rgb": [
+        120,
+        70,
+        120
+      ],
+      "matches": false,
+      "raster": false,
+      "hashes": {
+        "go": "622f7ef325b7f69636643b127feb6dac20cb88cd151da779dcd63b9a8f8dcc58",
+        "rust": "622f7ef325b7f69636643b127feb6dac20cb88cd151da779dcd63b9a8f8dcc58",
+        "java": "622f7ef325b7f69636643b127feb6dac20cb88cd151da779dcd63b9a8f8dcc58",
+        "csharp": "622f7ef325b7f69636643b127feb6dac20cb88cd151da779dcd63b9a8f8dcc58"
+      }
+    },
+    {
+      "name": "two translucent colors composite",
+      "rgb": [
+        255,
+        255,
+        255
+      ],
+      "spec_rgb": [
+        191,
+        64,
+        255
+      ],
+      "matches": false,
+      "raster": true,
+      "hashes": {
+        "go": "afd980d9922df02909f06391454069a67f3d290318a26672a8a5dc64ff09f0ac",
+        "rust": "afd980d9922df02909f06391454069a67f3d290318a26672a8a5dc64ff09f0ac",
+        "java": "afd980d9922df02909f06391454069a67f3d290318a26672a8a5dc64ff09f0ac",
+        "csharp": "afd980d9922df02909f06391454069a67f3d290318a26672a8a5dc64ff09f0ac"
+      }
+    }
+  ]
+}

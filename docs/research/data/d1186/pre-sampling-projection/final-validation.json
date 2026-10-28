@@ -1,0 +1,95 @@
+{
+  "implementation_sha256": "032f3cbbf10b1ed0c11667838ea29697df2676748f21faee1733e3f5c77820d8",
+  "commands": [
+    {
+      "name": "chrome",
+      "args": [
+        "kin/scripts/filterprint-chrome",
+        "--output",
+        "docs/research/data/d1186/chrome.json",
+        "--record-document"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 19.339204999851063
+    },
+    {
+      "name": "native-proof",
+      "args": [
+        "kin/scripts/filterprint-proof",
+        "--drivers",
+        "/private/tmp/nome-d1186-current",
+        "--output",
+        "docs/research/data/d1186/pdf-proof.json"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 79.29133979207836
+    },
+    {
+      "name": "acceptance-check",
+      "args": [
+        "bb",
+        "acceptance-check"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 51.84762762486935
+    },
+    {
+      "name": "acceptance-verify",
+      "args": [
+        "bb",
+        "acceptance",
+        "--verify",
+        "--drivers",
+        "/private/tmp/nome-d1186-current",
+        "--output",
+        "/private/tmp/nome-d1186-acceptance"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 26.437615166883916
+    },
+    {
+      "name": "frozen-engine-repeat",
+      "args": [
+        "python3",
+        "/private/tmp/nome-d1186-frozen-engine.py"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 29.101344333030283
+    },
+    {
+      "name": "preservation",
+      "args": [
+        "python3",
+        "/private/tmp/nome-d1186-preservation.py"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 0.2265040420461446
+    },
+    {
+      "name": "unit-exact-inputs",
+      "args": [
+        "bb",
+        "unit"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 36.22100550006144
+    },
+    {
+      "name": "engine-exact-inputs",
+      "args": [
+        "bb",
+        "engine"
+      ],
+      "exit": 0,
+      "green": true,
+      "seconds": 17.67024700017646
+    }
+  ]
+}

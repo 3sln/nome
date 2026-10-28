@@ -93,7 +93,7 @@ func gyQuad(edges *port.Cells, x0 int32, y0 int32, cx int32, cy int32, x1 int32,
 	return 0
 }
 
-func gyCubic(edges *port.Cells, x0 int32, y0 int32, ax int32, ay int32, bx int32, by int32, x1 int32, y1 int32) int32 {
+func GyCubic(edges *port.Cells, x0 int32, y0 int32, ax int32, ay int32, bx int32, by int32, x1 int32, y1 int32) int32 {
 	// And a cubic, which CFF charstrings draw and `glyf` never does.
 	var n int32 = GyCut(((gyAbs(ax-x0) + gyAbs(ay-y0)) + (gyAbs(bx-ax) + gyAbs(by-ay))) + (gyAbs(x1-bx) + gyAbs(y1-by)))
 	var px int32 = x0
@@ -252,7 +252,7 @@ func GyCff(segs *port.Cells, size int32, upem int32, ox int32, oy int32, edges *
 			var by int32 = oy - GyScale(cff.CzSegNum(segs, i, 3), size, upem)
 			var ex int32 = ox + GyScale(cff.CzSegNum(segs, i, 4), size, upem)
 			var ey int32 = oy - GyScale(cff.CzSegNum(segs, i, 5), size, upem)
-			gyCubic(edges, cx, cy, ax, ay, bx, by, ex, ey)
+			GyCubic(edges, cx, cy, ax, ay, bx, by, ex, ey)
 			cx = ex
 			cy = ey
 		}

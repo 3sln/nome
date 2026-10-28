@@ -680,7 +680,7 @@ pub fn pr_put_sample(mut raw: &mut crate::port::Cells, from: i32, stride: i32, d
     crate::port::cells_set(raw, spot, kept + ((v & top) * step));
     return 0;
 }
-pub(crate) fn pr_unfilter(mut raw: &mut crate::port::Cells, from: i32, w: i32, h: i32, bpp: i32) -> i32 {
+pub fn pr_unfilter(mut raw: &mut crate::port::Cells, from: i32, w: i32, h: i32, bpp: i32) -> i32 {
     // Undo the filtering of `h` rows of `w` bytes each, starting at
     // `from`, where every row is a filter byte and then its bytes.
     // 

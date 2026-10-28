@@ -1712,3 +1712,6 @@ pub fn prop_isolation() -> i32 {
 pub fn prop_image_rendering() -> i32 {
     return 243;
 }
+pub fn prop_filter() -> i32 {
+    return 175;
+}

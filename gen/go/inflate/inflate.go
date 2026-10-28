@@ -398,6 +398,16 @@ func IzClenOrder(i int32) int32 {
 	return 15
 }
 
+func izRoom(st *port.Cells, out *port.Cells, count int32) int32 {
+	if port.CellsLen(st) < 5 {
+		return 1
+	}
+	if count > (port.CellsAt(st, 4) - port.CellsLen(out)) {
+		return 0
+	}
+	return 1
+}
+
 func izStored(st *port.Cells, src *port.Cells, out *port.Cells) int32 {
 	// §3.2.4: `skip any remaining bits in current partially
 	// processed byte`, then LEN and NLEN as sixteen-bit values, then
@@ -418,6 +428,10 @@ func izStored(st *port.Cells, src *port.Cells, out *port.Cells) int32 {
 	var want int32 = lo + (hi * 256)
 	var nwant int32 = nlo + (nhi * 256)
 	if (want + nwant) != 65535 {
+		izFail(st, IzBadLength())
+		return 0
+	}
+	if izRoom(st, out, want) == 0 {
 		izFail(st, IzBadLength())
 		return 0
 	}
@@ -458,6 +472,10 @@ func izCopy(st *port.Cells, out *port.Cells, back int32, run int32) int32 {
 	}
 	if back < 1 {
 		izFail(st, IzBadDistance())
+		return 0
+	}
+	if izRoom(st, out, run) == 0 {
+		izFail(st, IzBadLength())
 		return 0
 	}
 	var k int32 = 0
@@ -515,7 +533,11 @@ func izCodes(st *port.Cells, src *port.Cells, lit *port.Cells, dist *port.Cells,
 		}
 		if going == 1 {
 			if sym < 256 {
-				port.CellsPush(out, sym)
+				if izRoom(st, out, 1) == 0 {
+					izFail(st, IzBadLength())
+				} else {
+					port.CellsPush(out, sym)
+				}
 			}
 			if sym == 256 {
 				going = 0
@@ -713,7 +735,7 @@ func IzInflate(src *port.Cells, out *port.Cells, st *port.Cells, a *port.Cells, 
 	return izRun(st, src, out, a, b, c, d, e)
 }
 
-func IzZlib(src *port.Cells, out *port.Cells, st *port.Cells, a *port.Cells, b *port.Cells, c *port.Cells, d *port.Cells, e *port.Cells) int32 {
+func IzZlibLimit(src *port.Cells, out *port.Cells, st *port.Cells, a *port.Cells, b *port.Cells, c *port.Cells, d *port.Cells, e *port.Cells, limit int32) int32 {
 	// RFC 1950. Two header bytes, the deflate stream, and an
 	// Adler-32 of the OUTPUT -- and §2.3 says all three are checked:
 	// `a compliant decompressor must check CMF, FLG, and ADLER32`.
@@ -723,6 +745,9 @@ func IzZlib(src *port.Cells, out *port.Cells, st *port.Cells, a *port.Cells, b *
 	// here fails at the first byte, because the low nibble of a
 	// deflate block's first byte is almost never 8.
 	IzNew(st)
+	if limit >= 0 {
+		port.CellsPush(st, limit)
+	}
 	port.CellsDrop(out, 0)
 	if port.CellsLen(src) < 6 {
 		izFail(st, IzTruncated())
@@ -791,6 +816,10 @@ func IzZlib(src *port.Cells, out *port.Cells, st *port.Cells, a *port.Cells, b *
 		izFail(st, IzBadChecksum())
 	}
 	return IzError(st)
+}
+
+func IzZlib(src *port.Cells, out *port.Cells, st *port.Cells, a *port.Cells, b *port.Cells, c *port.Cells, d *port.Cells, e *port.Cells) int32 {
+	return IzZlibLimit(src, out, st, a, b, c, d, e, -1)
 }
 
 func izPut(src *port.Cells, v int32) int32 {

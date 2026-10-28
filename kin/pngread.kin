@@ -550,7 +550,7 @@
         (cells-set raw spot (+ kept (* (bit-and v top) step)))))
     (return 0)))
 
-(defn ^I32 pr-unfilter [^:mut ^Cells raw ^I32 from ^I32 w ^I32 h
+(defn ^:pub ^I32 pr-unfilter [^:mut ^Cells raw ^I32 from ^I32 w ^I32 h
                         ^I32 bpp]
   (comment "Undo the filtering of `h` rows of `w` bytes each, starting at")
   (comment "`from`, where every row is a filter byte and then its bytes.")

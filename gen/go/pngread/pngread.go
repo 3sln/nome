@@ -730,7 +730,7 @@ func PrPutSample(raw *port.Cells, from int32, stride int32, depth int32, chans i
 	return 0
 }
 
-func prUnfilter(raw *port.Cells, from int32, w int32, h int32, bpp int32) int32 {
+func PrUnfilter(raw *port.Cells, from int32, w int32, h int32, bpp int32) int32 {
 	// Undo the filtering of `h` rows of `w` bytes each, starting at
 	// `from`, where every row is a filter byte and then its bytes.
 	//
@@ -823,7 +823,7 @@ func prReadInterlaced(img []byte, raw *port.Cells, scratch *port.Cells) int32 {
 				port.CellsDrop(raw, 0)
 				return PrBadData()
 			}
-			prUnfilter(raw, at, rb, ph, bpp)
+			PrUnfilter(raw, at, rb, ph, bpp)
 			at += (rb + 1) * ph
 		}
 		pass += 1
@@ -903,7 +903,7 @@ func PrRead(img []byte, raw *port.Cells, z *port.Cells, st *port.Cells, a *port.
 		port.CellsDrop(raw, 0)
 		return PrBadData()
 	}
-	prUnfilter(raw, 0, w, h, bpp)
+	PrUnfilter(raw, 0, w, h, bpp)
 	// And the filter bytes squeezed out, which moves every row
 	// back by one more than the row before it.
 	var k int32 = 0

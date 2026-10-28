@@ -1,0 +1,42 @@
+;; D1186. Preserve JPEG/PNG samples while mapping decoded sRGB through
+;; a DeviceN tint transform. A Type4 function clamps after EACH CSS function.
+(ns nome.filterpdf
+ (:require [nome.lang :refer [I32 Cells new-cells]]
+           [nome.port :refer [cells-at cells-len cells-push]]
+           [nome.filtermath :refer [fm-matrix]]
+           [nome.pdfwrite :refer [pw-int pw-real pw-open pw-close pw-ref pw-stream]]
+           [kin.lang :refer [defn defdata return let set while if do + - * quot < > <= >= == != and or]]))
+(defdata fp-words :emitter kin.lang/flat-array :data [60 60 32 47 70 117 110 99 116 105 111 110 84 121 112 101 32 52 32 47 68 111 109 97 105 110 32 91 48 32 49 93 32 91 48 32 49 32 48 32 49 32 48 32 49 93 32 47 82 97 110 103 101 32 91 48 32 49 32 48 32 49 32 48 32 49 93 32 47 76 101 110 103 116 104 32 32 62 62 10 123 32 100 117 112 32 100 117 112 32 32 105 110 100 101 120 32 32 109 117 108 32 32 97 100 100 32 100 117 112 32 48 32 108 116 32 123 32 112 111 112 32 48 32 125 32 105 102 32 100 117 112 32 49 32 103 116 32 123 32 112 111 112 32 49 32 125 32 105 102 32 54 32 51 32 114 111 108 108 32 112 111 112 32 112 111 112 32 112 111 112 32 125 32 91 47 68 101 118 105 99 101 78 32 91 47 67 32 93 32 47 68 101 118 105 99 101 82 71 66 32 32 93 32] :accessors {^I32 fp-byte [^I32 ignored ^I32 at]})
+(defdata fp-word-index :emitter kin.lang/flat-array :data [0 27 27 6 33 14 47 29 76 4 80 2 82 8 90 7 97 5 102 5 107 44 151 21 172 2 174 11 185 2 187 14 201 2 203 1] :accessors {^I32 fp-row [^I32 ignored ^I32 at]})
+(defn ^I32 fp-word [^:mut ^Cells out ^I32 word]
+ (let [^I32 from (fp-row 0 (* word 2)) ^I32 count (fp-row 0 (+ (* word 2) 1)) ^:mut ^I32 i 0]
+  (while (< i count) (do (cells-push out (fp-byte 0 (+ from i))) (set i (+ i 1))))) (return 0))
+(defn ^:pub ^I32 fp-space [^Cells data ^I32 program ^I32 components ^:mut ^Cells out ^:mut ^Cells xref]
+ (if (or (< program 0) (>= (+ program 2) (cells-len data))) (return -1))
+ (if (!= (cells-at data program) -1186001) (return -1))
+ (if (and (!= components 1) (!= components 3)) (return -1))
+ (let [^I32 count (cells-at data (+ program 1)) ^Cells code (new-cells) ^Cells matrix (new-cells) ^:mut ^I32 p 0]
+  (if (or (< count 1) (or (> count 64) (> (+ program 2 (* count 2)) (cells-len data)))) (return -1))
+  (fp-word code 5) (if (== components 1) (fp-word code 6))
+  (while (< p count)
+   (let [^I32 at (+ program 2 (* p 2)) ^I32 kind (cells-at data at) ^I32 amount (cells-at data (+ at 1)) ^:mut ^I32 row 0]
+    (if (or (< kind 0) (> kind 6)) (return -1))
+    (fm-matrix kind amount matrix)
+    (while (< row 3)
+     (do (let [^:mut ^I32 c 0]
+       (while (< c 3)
+        (let [^:mut ^I32 index (+ row 2)]
+         (if (== c 2) (set index (+ row 1)))
+         (pw-int code index) (fp-word code 7) (pw-real code (cells-at matrix (+ (* row 5) c)) 16) (fp-word code 8)
+         (if (> c 0) (fp-word code 9)) (set c (+ c 1)))))
+      (pw-real code (cells-at matrix (+ (* row 5) 4)) 16) (fp-word code 9) (fp-word code 10)
+      (set row (+ row 1))))
+    (fp-word code 11) (set p (+ p 1))))
+  (fp-word code 12)
+  (let [^I32 function (pw-open out xref)]
+   (fp-word out 0) (if (== components 1) (fp-word out 1) (fp-word out 2)) (fp-word out 3)
+   (pw-int out (cells-len code)) (fp-word out 4) (pw-stream out code) (pw-close out)
+   (let [^I32 space (pw-open out xref) ^:mut ^I32 component 0]
+    (fp-word out 13)
+    (while (< component components) (do (fp-word out 14) (pw-int out component) (fp-word out 17) (set component (+ component 1))))
+    (fp-word out 15) (pw-ref out function) (fp-word out 16) (pw-close out) (return space)))))

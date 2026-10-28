@@ -1,0 +1,1975 @@
+[
+  {
+    "name": "HTML grayscale(0)",
+    "css": "grayscale(0)",
+    "rgb": [
+      200,
+      80,
+      40
+    ],
+    "html": "<div id=probe style=\"width:80px;height:40px;background:rgb(200,80,40);filter:grayscale(0)\"></div>",
+    "point": [
+      40,
+      20
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "SVG grayscale(0)",
+    "css": "grayscale(0)",
+    "rgb": [
+      200,
+      80,
+      40
+    ],
+    "html": "<svg width=\"80\" height=\"40\" style=\"display:block\"><rect id=probe width=\"80\" height=\"40\" fill=\"rgb(200,80,40)\" style=\"filter:grayscale(0)\"/></svg>",
+    "point": [
+      40,
+      20
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "HTML grayscale(0.5)",
+    "css": "grayscale(0.5)",
+    "rgb": [
+      151,
+      91,
+      71
+    ],
+    "html": "<div id=probe style=\"width:80px;height:40px;background:rgb(200,80,40);filter:grayscale(0.5)\"></div>",
+    "point": [
+      40,
+      20
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "SVG grayscale(0.5)",
+    "css": "grayscale(0.5)",
+    "rgb": [
+      151,
+      91,
+      71
+    ],
+    "html": "<svg width=\"80\" height=\"40\" style=\"display:block\"><rect id=probe width=\"80\" height=\"40\" fill=\"rgb(200,80,40)\" style=\"filter:grayscale(0.5)\"/></svg>",
+    "point": [
+      40,
+      20
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "HTML grayscale(1)",
+    "css": "grayscale(1)",
+    "rgb": [
+      103,
+      103,
+      103
+    ],
+    "html": "<div id=probe style=\"width:80px;height:40px;background:rgb(200,80,40);filter:grayscale(1)\"></div>",
+    "point": [
+      40,
+      20
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "SVG grayscale(1)",
+    "css": "grayscale(1)",
+    "rgb": [
+      103,
+      103,
+      103
+    ],
+    "html": "<svg width=\"80\" height=\"40\" style=\"display:block\"><rect id=probe width=\"80\" height=\"40\" fill=\"rgb(200,80,40)\" style=\"filter:grayscale(1)\"/></svg>",
+    "point": [
+      40,
+      20
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "HTML grayscale(2)",
+    "css": "grayscale(2)",
+    "rgb": [
+      103,
+      103,
+      103
+    ],
+    "html": "<div id=probe style=\"width:80px;height:40px;background:rgb(200,80,40);filter:grayscale(2)\"></div>",
+    "point": [
+      40,
+      20
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "SVG grayscale(2)",
+    "css": "grayscale(2)",
+    "rgb": [
+      103,
+      103,
+      103
+    ],
+    "html": "<svg width=\"80\" height=\"40\" style=\"display:block\"><rect id=probe width=\"80\" height=\"40\" fill=\"rgb(200,80,40)\" style=\"filter:grayscale(2)\"/></svg>",
+    "point": [
+      40,
+      20
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "HTML sepia(0)",
+    "css": "sepia(0)",
+    "rgb": [
+      200,
+      80,
+      40
+    ],
+    "html": "<div id=probe style=\"width:80px;height:40px;background:rgb(200,80,40);filter:sepia(0)\"></div>",
+    "point": [
+      40,
+      20
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "SVG sepia(0)",
+    "css": "sepia(0)",
+    "rgb": [
+      200,
+      80,
+      40
+    ],
+    "html": "<svg width=\"80\" height=\"40\" style=\"display:block\"><rect id=probe width=\"80\" height=\"40\" fill=\"rgb(200,80,40)\" style=\"filter:sepia(0)\"/></svg>",
+    "point": [
+      40,
+      20
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "HTML sepia(0.5)",
+    "css": "sepia(0.5)",
+    "rgb": [
+      174,
+      106,
+      71
+    ],
+    "html": "<div id=probe style=\"width:80px;height:40px;background:rgb(200,80,40);filter:sepia(0.5)\"></div>",
+    "point": [
+      40,
+      20
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "SVG sepia(0.5)",
+    "css": "sepia(0.5)",
+    "rgb": [
+      174,
+      106,
+      71
+    ],
+    "html": "<svg width=\"80\" height=\"40\" style=\"display:block\"><rect id=probe width=\"80\" height=\"40\" fill=\"rgb(200,80,40)\" style=\"filter:sepia(0.5)\"/></svg>",
+    "point": [
+      40,
+      20
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "HTML sepia(1)",
+    "css": "sepia(1)",
+    "rgb": [
+      148,
+      131,
+      102
+    ],
+    "html": "<div id=probe style=\"width:80px;height:40px;background:rgb(200,80,40);filter:sepia(1)\"></div>",
+    "point": [
+      40,
+      20
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "SVG sepia(1)",
+    "css": "sepia(1)",
+    "rgb": [
+      148,
+      131,
+      102
+    ],
+    "html": "<svg width=\"80\" height=\"40\" style=\"display:block\"><rect id=probe width=\"80\" height=\"40\" fill=\"rgb(200,80,40)\" style=\"filter:sepia(1)\"/></svg>",
+    "point": [
+      40,
+      20
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "HTML sepia(2)",
+    "css": "sepia(2)",
+    "rgb": [
+      148,
+      131,
+      102
+    ],
+    "html": "<div id=probe style=\"width:80px;height:40px;background:rgb(200,80,40);filter:sepia(2)\"></div>",
+    "point": [
+      40,
+      20
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "SVG sepia(2)",
+    "css": "sepia(2)",
+    "rgb": [
+      148,
+      131,
+      102
+    ],
+    "html": "<svg width=\"80\" height=\"40\" style=\"display:block\"><rect id=probe width=\"80\" height=\"40\" fill=\"rgb(200,80,40)\" style=\"filter:sepia(2)\"/></svg>",
+    "point": [
+      40,
+      20
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "HTML saturate(0)",
+    "css": "saturate(0)",
+    "rgb": [
+      103,
+      103,
+      103
+    ],
+    "html": "<div id=probe style=\"width:80px;height:40px;background:rgb(200,80,40);filter:saturate(0)\"></div>",
+    "point": [
+      40,
+      20
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "SVG saturate(0)",
+    "css": "saturate(0)",
+    "rgb": [
+      103,
+      103,
+      103
+    ],
+    "html": "<svg width=\"80\" height=\"40\" style=\"display:block\"><rect id=probe width=\"80\" height=\"40\" fill=\"rgb(200,80,40)\" style=\"filter:saturate(0)\"/></svg>",
+    "point": [
+      40,
+      20
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "HTML saturate(0.5)",
+    "css": "saturate(0.5)",
+    "rgb": [
+      151,
+      91,
+      71
+    ],
+    "html": "<div id=probe style=\"width:80px;height:40px;background:rgb(200,80,40);filter:saturate(0.5)\"></div>",
+    "point": [
+      40,
+      20
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "SVG saturate(0.5)",
+    "css": "saturate(0.5)",
+    "rgb": [
+      151,
+      91,
+      71
+    ],
+    "html": "<svg width=\"80\" height=\"40\" style=\"display:block\"><rect id=probe width=\"80\" height=\"40\" fill=\"rgb(200,80,40)\" style=\"filter:saturate(0.5)\"/></svg>",
+    "point": [
+      40,
+      20
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "HTML saturate(1)",
+    "css": "saturate(1)",
+    "rgb": [
+      200,
+      80,
+      40
+    ],
+    "html": "<div id=probe style=\"width:80px;height:40px;background:rgb(200,80,40);filter:saturate(1)\"></div>",
+    "point": [
+      40,
+      20
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "SVG saturate(1)",
+    "css": "saturate(1)",
+    "rgb": [
+      200,
+      80,
+      40
+    ],
+    "html": "<svg width=\"80\" height=\"40\" style=\"display:block\"><rect id=probe width=\"80\" height=\"40\" fill=\"rgb(200,80,40)\" style=\"filter:saturate(1)\"/></svg>",
+    "point": [
+      40,
+      20
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "HTML saturate(2)",
+    "css": "saturate(2)",
+    "rgb": [
+      255,
+      57,
+      0
+    ],
+    "html": "<div id=probe style=\"width:80px;height:40px;background:rgb(200,80,40);filter:saturate(2)\"></div>",
+    "point": [
+      40,
+      20
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "SVG saturate(2)",
+    "css": "saturate(2)",
+    "rgb": [
+      255,
+      57,
+      0
+    ],
+    "html": "<svg width=\"80\" height=\"40\" style=\"display:block\"><rect id=probe width=\"80\" height=\"40\" fill=\"rgb(200,80,40)\" style=\"filter:saturate(2)\"/></svg>",
+    "point": [
+      40,
+      20
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "HTML invert(0)",
+    "css": "invert(0)",
+    "rgb": [
+      200,
+      80,
+      40
+    ],
+    "html": "<div id=probe style=\"width:80px;height:40px;background:rgb(200,80,40);filter:invert(0)\"></div>",
+    "point": [
+      40,
+      20
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "SVG invert(0)",
+    "css": "invert(0)",
+    "rgb": [
+      200,
+      80,
+      40
+    ],
+    "html": "<svg width=\"80\" height=\"40\" style=\"display:block\"><rect id=probe width=\"80\" height=\"40\" fill=\"rgb(200,80,40)\" style=\"filter:invert(0)\"/></svg>",
+    "point": [
+      40,
+      20
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "HTML invert(0.5)",
+    "css": "invert(0.5)",
+    "rgb": [
+      128,
+      128,
+      128
+    ],
+    "html": "<div id=probe style=\"width:80px;height:40px;background:rgb(200,80,40);filter:invert(0.5)\"></div>",
+    "point": [
+      40,
+      20
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "SVG invert(0.5)",
+    "css": "invert(0.5)",
+    "rgb": [
+      128,
+      128,
+      128
+    ],
+    "html": "<svg width=\"80\" height=\"40\" style=\"display:block\"><rect id=probe width=\"80\" height=\"40\" fill=\"rgb(200,80,40)\" style=\"filter:invert(0.5)\"/></svg>",
+    "point": [
+      40,
+      20
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "HTML invert(1)",
+    "css": "invert(1)",
+    "rgb": [
+      55,
+      175,
+      215
+    ],
+    "html": "<div id=probe style=\"width:80px;height:40px;background:rgb(200,80,40);filter:invert(1)\"></div>",
+    "point": [
+      40,
+      20
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "SVG invert(1)",
+    "css": "invert(1)",
+    "rgb": [
+      55,
+      175,
+      215
+    ],
+    "html": "<svg width=\"80\" height=\"40\" style=\"display:block\"><rect id=probe width=\"80\" height=\"40\" fill=\"rgb(200,80,40)\" style=\"filter:invert(1)\"/></svg>",
+    "point": [
+      40,
+      20
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "HTML invert(2)",
+    "css": "invert(2)",
+    "rgb": [
+      55,
+      175,
+      215
+    ],
+    "html": "<div id=probe style=\"width:80px;height:40px;background:rgb(200,80,40);filter:invert(2)\"></div>",
+    "point": [
+      40,
+      20
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "SVG invert(2)",
+    "css": "invert(2)",
+    "rgb": [
+      55,
+      175,
+      215
+    ],
+    "html": "<svg width=\"80\" height=\"40\" style=\"display:block\"><rect id=probe width=\"80\" height=\"40\" fill=\"rgb(200,80,40)\" style=\"filter:invert(2)\"/></svg>",
+    "point": [
+      40,
+      20
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "HTML brightness(0)",
+    "css": "brightness(0)",
+    "rgb": [
+      0,
+      0,
+      0
+    ],
+    "html": "<div id=probe style=\"width:80px;height:40px;background:rgb(200,80,40);filter:brightness(0)\"></div>",
+    "point": [
+      40,
+      20
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "SVG brightness(0)",
+    "css": "brightness(0)",
+    "rgb": [
+      0,
+      0,
+      0
+    ],
+    "html": "<svg width=\"80\" height=\"40\" style=\"display:block\"><rect id=probe width=\"80\" height=\"40\" fill=\"rgb(200,80,40)\" style=\"filter:brightness(0)\"/></svg>",
+    "point": [
+      40,
+      20
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "HTML brightness(0.5)",
+    "css": "brightness(0.5)",
+    "rgb": [
+      100,
+      40,
+      20
+    ],
+    "html": "<div id=probe style=\"width:80px;height:40px;background:rgb(200,80,40);filter:brightness(0.5)\"></div>",
+    "point": [
+      40,
+      20
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "SVG brightness(0.5)",
+    "css": "brightness(0.5)",
+    "rgb": [
+      100,
+      40,
+      20
+    ],
+    "html": "<svg width=\"80\" height=\"40\" style=\"display:block\"><rect id=probe width=\"80\" height=\"40\" fill=\"rgb(200,80,40)\" style=\"filter:brightness(0.5)\"/></svg>",
+    "point": [
+      40,
+      20
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "HTML brightness(1)",
+    "css": "brightness(1)",
+    "rgb": [
+      200,
+      80,
+      40
+    ],
+    "html": "<div id=probe style=\"width:80px;height:40px;background:rgb(200,80,40);filter:brightness(1)\"></div>",
+    "point": [
+      40,
+      20
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "SVG brightness(1)",
+    "css": "brightness(1)",
+    "rgb": [
+      200,
+      80,
+      40
+    ],
+    "html": "<svg width=\"80\" height=\"40\" style=\"display:block\"><rect id=probe width=\"80\" height=\"40\" fill=\"rgb(200,80,40)\" style=\"filter:brightness(1)\"/></svg>",
+    "point": [
+      40,
+      20
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "HTML brightness(2)",
+    "css": "brightness(2)",
+    "rgb": [
+      255,
+      160,
+      80
+    ],
+    "html": "<div id=probe style=\"width:80px;height:40px;background:rgb(200,80,40);filter:brightness(2)\"></div>",
+    "point": [
+      40,
+      20
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "SVG brightness(2)",
+    "css": "brightness(2)",
+    "rgb": [
+      255,
+      160,
+      80
+    ],
+    "html": "<svg width=\"80\" height=\"40\" style=\"display:block\"><rect id=probe width=\"80\" height=\"40\" fill=\"rgb(200,80,40)\" style=\"filter:brightness(2)\"/></svg>",
+    "point": [
+      40,
+      20
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "HTML contrast(0)",
+    "css": "contrast(0)",
+    "rgb": [
+      128,
+      128,
+      128
+    ],
+    "html": "<div id=probe style=\"width:80px;height:40px;background:rgb(200,80,40);filter:contrast(0)\"></div>",
+    "point": [
+      40,
+      20
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "SVG contrast(0)",
+    "css": "contrast(0)",
+    "rgb": [
+      128,
+      128,
+      128
+    ],
+    "html": "<svg width=\"80\" height=\"40\" style=\"display:block\"><rect id=probe width=\"80\" height=\"40\" fill=\"rgb(200,80,40)\" style=\"filter:contrast(0)\"/></svg>",
+    "point": [
+      40,
+      20
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "HTML contrast(0.5)",
+    "css": "contrast(0.5)",
+    "rgb": [
+      164,
+      104,
+      84
+    ],
+    "html": "<div id=probe style=\"width:80px;height:40px;background:rgb(200,80,40);filter:contrast(0.5)\"></div>",
+    "point": [
+      40,
+      20
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "SVG contrast(0.5)",
+    "css": "contrast(0.5)",
+    "rgb": [
+      164,
+      104,
+      84
+    ],
+    "html": "<svg width=\"80\" height=\"40\" style=\"display:block\"><rect id=probe width=\"80\" height=\"40\" fill=\"rgb(200,80,40)\" style=\"filter:contrast(0.5)\"/></svg>",
+    "point": [
+      40,
+      20
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "HTML contrast(1)",
+    "css": "contrast(1)",
+    "rgb": [
+      200,
+      80,
+      40
+    ],
+    "html": "<div id=probe style=\"width:80px;height:40px;background:rgb(200,80,40);filter:contrast(1)\"></div>",
+    "point": [
+      40,
+      20
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "SVG contrast(1)",
+    "css": "contrast(1)",
+    "rgb": [
+      200,
+      80,
+      40
+    ],
+    "html": "<svg width=\"80\" height=\"40\" style=\"display:block\"><rect id=probe width=\"80\" height=\"40\" fill=\"rgb(200,80,40)\" style=\"filter:contrast(1)\"/></svg>",
+    "point": [
+      40,
+      20
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "HTML contrast(2)",
+    "css": "contrast(2)",
+    "rgb": [
+      255,
+      32,
+      0
+    ],
+    "html": "<div id=probe style=\"width:80px;height:40px;background:rgb(200,80,40);filter:contrast(2)\"></div>",
+    "point": [
+      40,
+      20
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "SVG contrast(2)",
+    "css": "contrast(2)",
+    "rgb": [
+      255,
+      32,
+      0
+    ],
+    "html": "<svg width=\"80\" height=\"40\" style=\"display:block\"><rect id=probe width=\"80\" height=\"40\" fill=\"rgb(200,80,40)\" style=\"filter:contrast(2)\"/></svg>",
+    "point": [
+      40,
+      20
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "hue-rotate(0deg)",
+    "css": "hue-rotate(0deg)",
+    "rgb": [
+      200,
+      80,
+      40
+    ],
+    "html": "<div id=probe style=\"width:80px;height:40px;background:rgb(200,80,40);filter:hue-rotate(0deg)\"></div>",
+    "point": [
+      40,
+      20
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "hue-rotate(90deg)",
+    "css": "hue-rotate(90deg)",
+    "rgb": [
+      40,
+      131,
+      5
+    ],
+    "html": "<div id=probe style=\"width:80px;height:40px;background:rgb(200,80,40);filter:hue-rotate(90deg)\"></div>",
+    "point": [
+      40,
+      20
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "hue-rotate(180deg)",
+    "css": "hue-rotate(180deg)",
+    "rgb": [
+      5,
+      125,
+      165
+    ],
+    "html": "<div id=probe style=\"width:80px;height:40px;background:rgb(200,80,40);filter:hue-rotate(180deg)\"></div>",
+    "point": [
+      40,
+      20
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "hue-rotate(-90deg)",
+    "css": "hue-rotate(-90deg)",
+    "rgb": [
+      165,
+      74,
+      200
+    ],
+    "html": "<div id=probe style=\"width:80px;height:40px;background:rgb(200,80,40);filter:hue-rotate(-90deg)\"></div>",
+    "point": [
+      40,
+      20
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "hue-rotate(450deg)",
+    "css": "hue-rotate(450deg)",
+    "rgb": [
+      40,
+      131,
+      5
+    ],
+    "html": "<div id=probe style=\"width:80px;height:40px;background:rgb(200,80,40);filter:hue-rotate(450deg)\"></div>",
+    "point": [
+      40,
+      20
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "opacity(0)",
+    "css": "opacity(0)",
+    "rgb": [
+      255,
+      255,
+      255
+    ],
+    "html": "<div id=probe style=\"width:80px;height:40px;background:rgb(200,80,40);filter:opacity(0)\"></div>",
+    "point": [
+      40,
+      20
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "opacity(0.5)",
+    "css": "opacity(0.5)",
+    "rgb": [
+      228,
+      168,
+      148
+    ],
+    "html": "<div id=probe style=\"width:80px;height:40px;background:rgb(200,80,40);filter:opacity(0.5)\"></div>",
+    "point": [
+      40,
+      20
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "opacity(1)",
+    "css": "opacity(1)",
+    "rgb": [
+      200,
+      80,
+      40
+    ],
+    "html": "<div id=probe style=\"width:80px;height:40px;background:rgb(200,80,40);filter:opacity(1)\"></div>",
+    "point": [
+      40,
+      20
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "opacity(2)",
+    "css": "opacity(2)",
+    "rgb": [
+      200,
+      80,
+      40
+    ],
+    "html": "<div id=probe style=\"width:80px;height:40px;background:rgb(200,80,40);filter:opacity(2)\"></div>",
+    "point": [
+      40,
+      20
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "per-function clamping",
+    "css": "brightness(2) brightness(.5)",
+    "rgb": [
+      128,
+      80,
+      40
+    ],
+    "html": "<div id=probe style=\"width:80px;height:40px;background:rgb(200,80,40);filter:brightness(2) brightness(.5)\"></div>",
+    "point": [
+      40,
+      20
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "gradient clamps between functions",
+    "css": "brightness(2) brightness(.5)",
+    "rgb": [
+      120,
+      70,
+      120
+    ],
+    "html": "<div id=probe style=\"width:80px;height:40px;background:linear-gradient(to right,rgb(200,80,40),rgb(40,60,200));filter:brightness(2) brightness(.5)\"></div>",
+    "point": [
+      40,
+      20
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "opaque and translucent composite",
+    "css": "brightness(2)",
+    "rgb": [
+      255,
+      255,
+      255
+    ],
+    "html": "<div id=probe style=\"width:80px;height:40px;background:white;filter:brightness(2)\"><div style=\"width:40px;height:40px;background:rgba(0,0,0,.5)\"></div></div>",
+    "point": [
+      20,
+      20
+    ],
+    "tolerance": 2,
+    "raster": true,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "two translucent colors composite",
+    "css": "brightness(2)",
+    "rgb": [
+      191,
+      64,
+      255
+    ],
+    "html": "<div id=probe style=\"position:relative;width:80px;height:40px;filter:brightness(2)\"><div style=\"position:absolute;width:80px;height:40px;background:rgba(255,0,0,.5)\"></div><div style=\"position:absolute;width:80px;height:40px;background:rgba(0,0,255,.5)\"></div></div>",
+    "point": [
+      40,
+      20
+    ],
+    "tolerance": 2,
+    "raster": true,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "zero drop shadow alpha",
+    "css": "drop-shadow(20px 20px black)",
+    "rgb": [
+      0,
+      0,
+      0
+    ],
+    "html": "<div id=probe style=\"width:80px;height:40px;background:rgb(200,80,40);filter:drop-shadow(20px 20px black)\"></div>",
+    "point": [
+      90,
+      50
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "drop shadow retains source",
+    "css": "drop-shadow(20px 20px black)",
+    "rgb": [
+      200,
+      80,
+      40
+    ],
+    "html": "<div id=probe style=\"width:80px;height:40px;background:rgb(200,80,40);filter:drop-shadow(20px 20px black)\"></div>",
+    "point": [
+      40,
+      20
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "opacity before shadow",
+    "css": "opacity(.5) drop-shadow(20px 20px black)",
+    "rgb": [
+      128,
+      128,
+      128
+    ],
+    "html": "<div id=probe style=\"width:80px;height:40px;background:rgb(200,80,40);filter:opacity(.5) drop-shadow(20px 20px black)\"></div>",
+    "point": [
+      90,
+      50
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "opacity after shadow",
+    "css": "drop-shadow(20px 20px black) opacity(.5)",
+    "rgb": [
+      128,
+      128,
+      128
+    ],
+    "html": "<div id=probe style=\"width:80px;height:40px;background:rgb(200,80,40);filter:drop-shadow(20px 20px black) opacity(.5)\"></div>",
+    "point": [
+      90,
+      50
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "native PNG grayscale(1)",
+    "css": "grayscale(1)",
+    "rgb": [
+      103,
+      103,
+      103
+    ],
+    "html": "<img src=\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAEUlEQVR4nGM4EaDxX8PmxH8AEkcEawML6sgAAAAASUVORK5CYII=\" style=\"display:block;width:80px;height:40px;image-rendering:pixelated;filter:grayscale(1)\">",
+    "point": [
+      20,
+      20
+    ],
+    "tolerance": 2,
+    "authored_bitmap": true,
+    "raster": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "native PNG sepia(1)",
+    "css": "sepia(1)",
+    "rgb": [
+      148,
+      131,
+      102
+    ],
+    "html": "<img src=\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAEUlEQVR4nGM4EaDxX8PmxH8AEkcEawML6sgAAAAASUVORK5CYII=\" style=\"display:block;width:80px;height:40px;image-rendering:pixelated;filter:sepia(1)\">",
+    "point": [
+      20,
+      20
+    ],
+    "tolerance": 2,
+    "authored_bitmap": true,
+    "raster": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "native PNG saturate(0)",
+    "css": "saturate(0)",
+    "rgb": [
+      103,
+      103,
+      103
+    ],
+    "html": "<img src=\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAEUlEQVR4nGM4EaDxX8PmxH8AEkcEawML6sgAAAAASUVORK5CYII=\" style=\"display:block;width:80px;height:40px;image-rendering:pixelated;filter:saturate(0)\">",
+    "point": [
+      20,
+      20
+    ],
+    "tolerance": 2,
+    "authored_bitmap": true,
+    "raster": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "native PNG hue-rotate(90deg)",
+    "css": "hue-rotate(90deg)",
+    "rgb": [
+      40,
+      131,
+      5
+    ],
+    "html": "<img src=\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAEUlEQVR4nGM4EaDxX8PmxH8AEkcEawML6sgAAAAASUVORK5CYII=\" style=\"display:block;width:80px;height:40px;image-rendering:pixelated;filter:hue-rotate(90deg)\">",
+    "point": [
+      20,
+      20
+    ],
+    "tolerance": 2,
+    "authored_bitmap": true,
+    "raster": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "native PNG invert(1)",
+    "css": "invert(1)",
+    "rgb": [
+      55,
+      175,
+      215
+    ],
+    "html": "<img src=\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAEUlEQVR4nGM4EaDxX8PmxH8AEkcEawML6sgAAAAASUVORK5CYII=\" style=\"display:block;width:80px;height:40px;image-rendering:pixelated;filter:invert(1)\">",
+    "point": [
+      20,
+      20
+    ],
+    "tolerance": 2,
+    "authored_bitmap": true,
+    "raster": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "native PNG brightness(2)",
+    "css": "brightness(2)",
+    "rgb": [
+      255,
+      160,
+      80
+    ],
+    "html": "<img src=\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAEUlEQVR4nGM4EaDxX8PmxH8AEkcEawML6sgAAAAASUVORK5CYII=\" style=\"display:block;width:80px;height:40px;image-rendering:pixelated;filter:brightness(2)\">",
+    "point": [
+      20,
+      20
+    ],
+    "tolerance": 2,
+    "authored_bitmap": true,
+    "raster": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "native PNG contrast(2)",
+    "css": "contrast(2)",
+    "rgb": [
+      255,
+      32,
+      0
+    ],
+    "html": "<img src=\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAEUlEQVR4nGM4EaDxX8PmxH8AEkcEawML6sgAAAAASUVORK5CYII=\" style=\"display:block;width:80px;height:40px;image-rendering:pixelated;filter:contrast(2)\">",
+    "point": [
+      20,
+      20
+    ],
+    "tolerance": 2,
+    "authored_bitmap": true,
+    "raster": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "PNG alpha shadow hole",
+    "css": "drop-shadow(20px 20px black)",
+    "rgb": [
+      255,
+      255,
+      255
+    ],
+    "html": "<img src=\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAD0lEQVR4nGNgAIITARr/AQVoAkA3iRTqAAAAAElFTkSuQmCC\" style=\"display:block;width:80px;height:40px;image-rendering:pixelated;filter:drop-shadow(20px 20px black)\">",
+    "point": [
+      30,
+      50
+    ],
+    "tolerance": 2,
+    "authored_bitmap": true,
+    "raster": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "PNG alpha shadow ink",
+    "css": "drop-shadow(20px 20px black)",
+    "rgb": [
+      0,
+      0,
+      0
+    ],
+    "html": "<img src=\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAD0lEQVR4nGNgAIITARr/AQVoAkA3iRTqAAAAAElFTkSuQmCC\" style=\"display:block;width:80px;height:40px;image-rendering:pixelated;filter:drop-shadow(20px 20px black)\">",
+    "point": [
+      90,
+      50
+    ],
+    "tolerance": 2,
+    "authored_bitmap": true,
+    "raster": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "overlap opacity(.5) drop-shadow(20px 20px black)",
+    "css": "opacity(.5) drop-shadow(20px 20px black)",
+    "rgb": [
+      164,
+      104,
+      84
+    ],
+    "html": "<div id=probe style=\"width:80px;height:40px;background:rgb(200,80,40);filter:opacity(.5) drop-shadow(20px 20px black)\"></div>",
+    "point": [
+      40,
+      30
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "overlap drop-shadow(20px 20px black) opacity(.5)",
+    "css": "drop-shadow(20px 20px black) opacity(.5)",
+    "rgb": [
+      228,
+      168,
+      148
+    ],
+    "html": "<div id=probe style=\"width:80px;height:40px;background:rgb(200,80,40);filter:drop-shadow(20px 20px black) opacity(.5)\"></div>",
+    "point": [
+      40,
+      30
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "bounded blurred shadow",
+    "css": "drop-shadow(20px 0 4px blue)",
+    "rgb": [
+      0,
+      0,
+      255
+    ],
+    "html": "<div id=probe style=\"width:80px;height:40px;background:rgb(200,80,40);filter:drop-shadow(20px 0 4px blue)\"></div>",
+    "point": [
+      84,
+      20
+    ],
+    "tolerance": 2,
+    "raster": true,
+    "native_foreground": true,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "native inline glyph",
+    "css": "grayscale(1)",
+    "rgb": [
+      103,
+      103,
+      103
+    ],
+    "html": "<span style=\"font:40px/40px Acceptance;color:rgb(200,80,40);filter:grayscale(1)\">H</span>",
+    "point": [
+      4,
+      18
+    ],
+    "tolerance": 2,
+    "words": [
+      "H",
+      "F"
+    ],
+    "raster": false,
+    "authored_bitmap": false
+  },
+  {
+    "name": "native SVG glyph",
+    "css": "grayscale(1)",
+    "rgb": [
+      103,
+      103,
+      103
+    ],
+    "html": "<svg width=\"80\" height=\"40\" style=\"display:block\"><text x=\"0\" y=\"32\" style=\"font:40px Acceptance;fill:rgb(200,80,40);filter:grayscale(1)\">H</text></svg>",
+    "point": [
+      4,
+      18
+    ],
+    "tolerance": 2,
+    "words": [
+      "H",
+      "F"
+    ],
+    "raster": false,
+    "authored_bitmap": false
+  },
+  {
+    "name": "transparent glyph casts no shadow",
+    "css": "drop-shadow(60px 0 4px blue)",
+    "rgb": [
+      255,
+      255,
+      255
+    ],
+    "html": "<span style=\"display:inline-block;font:40px/40px Acceptance;color:rgba(200,80,40,0);filter:drop-shadow(60px 0 4px blue)\">H</span>",
+    "point": [
+      64,
+      18
+    ],
+    "tolerance": 2,
+    "words": [
+      "H",
+      "F"
+    ],
+    "raster": true,
+    "authored_bitmap": false
+  },
+  {
+    "name": "absolute filter containing block brightness(1)",
+    "css": "brightness(1)",
+    "rgb": [
+      255,
+      0,
+      0
+    ],
+    "html": "<div id=probe style=\"margin:20px 0 0 30px;width:100px;height:80px;filter:brightness(1)\"><div style=\"position:absolute;left:10px;top:10px;width:20px;height:20px;background:red\"></div></div>",
+    "point": [
+      45,
+      35
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "absolute filter containing block none",
+    "css": "none",
+    "rgb": [
+      255,
+      0,
+      0
+    ],
+    "html": "<div id=probe style=\"margin:20px 0 0 30px;width:100px;height:80px;filter:none\"><div style=\"position:absolute;left:10px;top:10px;width:20px;height:20px;background:red\"></div></div>",
+    "point": [
+      15,
+      15
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "fixed filter containing block brightness(1)",
+    "css": "brightness(1)",
+    "rgb": [
+      255,
+      0,
+      0
+    ],
+    "html": "<div id=probe style=\"margin:20px 0 0 30px;width:100px;height:80px;filter:brightness(1)\"><div style=\"position:fixed;left:10px;top:10px;width:20px;height:20px;background:red\"></div></div>",
+    "point": [
+      45,
+      35
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "fixed filter containing block none",
+    "css": "none",
+    "rgb": [
+      255,
+      0,
+      0
+    ],
+    "html": "<div id=probe style=\"margin:20px 0 0 30px;width:100px;height:80px;filter:none\"><div style=\"position:fixed;left:10px;top:10px;width:20px;height:20px;background:red\"></div></div>",
+    "point": [
+      15,
+      15
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "document root filter exception",
+    "css": "brightness(1)",
+    "rgb": [
+      255,
+      0,
+      0
+    ],
+    "html": "<div id=probe style=\"position:fixed;left:10px;top:10px;width:20px;height:20px;background:red\"></div>",
+    "point": [
+      15,
+      15
+    ],
+    "tolerance": 2,
+    "root_style": "margin:30px;filter:brightness(1)",
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "SVG opacity",
+    "css": "opacity(.5)",
+    "rgb": [
+      228,
+      168,
+      148
+    ],
+    "html": "<svg width=\"80\" height=\"40\" style=\"display:block\"><rect id=probe width=\"80\" height=\"40\" fill=\"rgb(200,80,40)\" style=\"filter:opacity(.5)\"/></svg>",
+    "point": [
+      40,
+      20
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "SVG native shadow",
+    "css": "drop-shadow(20px 20px black)",
+    "rgb": [
+      0,
+      0,
+      0
+    ],
+    "html": "<svg width=\"160\" height=\"100\" style=\"display:block\"><rect id=probe width=\"80\" height=\"40\" fill=\"rgb(200,80,40)\" style=\"filter:drop-shadow(20px 20px black)\"/></svg>",
+    "point": [
+      90,
+      50
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "native JPEG grayscale",
+    "css": "grayscale(1)",
+    "rgb": [
+      103,
+      103,
+      103
+    ],
+    "html": "<img src=\"data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAASABIAAD/4QBMRXhpZgAATU0AKgAAAAgAAYdpAAQAAAABAAAAGgAAAAAAA6ABAAMAAAABAAEAAKACAAQAAAABAAAAAqADAAQAAAABAAAAAQAAAAD/7QA4UGhvdG9zaG9wIDMuMAA4QklNBAQAAAAAAAA4QklNBCUAAAAAABDUHYzZjwCyBOmACZjs+EJ+/8AAEQgAAQACAwEiAAIRAQMRAf/EAB8AAAEFAQEBAQEBAAAAAAAAAAABAgMEBQYHCAkKC//EALUQAAIBAwMCBAMFBQQEAAABfQECAwAEEQUSITFBBhNRYQcicRQygZGhCCNCscEVUtHwJDNicoIJChYXGBkaJSYnKCkqNDU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6g4SFhoeIiYqSk5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2drh4uPk5ebn6Onq8fLz9PX29/j5+v/EAB8BAAMBAQEBAQEBAQEAAAAAAAABAgMEBQYHCAkKC//EALURAAIBAgQEAwQHBQQEAAECdwABAgMRBAUhMQYSQVEHYXETIjKBCBRCkaGxwQkjM1LwFWJy0QoWJDThJfEXGBkaJicoKSo1Njc4OTpDREVGR0hJSlNUVVZXWFlaY2RlZmdoaWpzdHV2d3h5eoKDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uLj5OXm5+jp6vLz9PX29/j5+v/bAEMAAgICAgICAwICAwUDAwMFBgUFBQUGCAYGBgYGCAoICAgICAgKCgoKCgoKCgwMDAwMDA4ODg4ODw8PDw8PDw8PD//bAEMBAgICBAQEBwQEBxALCQsQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEP/dAAQAAf/aAAwDAQACEQMRAD8A87ooor+Xz+/D/9k=\" style=\"display:block;width:80px;height:40px;filter:grayscale(1)\">",
+    "point": [
+      20,
+      20
+    ],
+    "tolerance": 2,
+    "authored_bitmap": true,
+    "raster": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "Gaussian shadow profile 96",
+    "css": "drop-shadow(20px 0 4px blue)",
+    "rgb": [
+      43,
+      43,
+      255
+    ],
+    "html": "<div id=probe style=\"width:80px;height:40px;background:rgb(200,80,40);filter:drop-shadow(20px 0 4px blue)\"></div>",
+    "point": [
+      96,
+      20
+    ],
+    "tolerance": 13,
+    "raster": true,
+    "native_foreground": true,
+    "dpi": 288,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "Gaussian shadow profile 100",
+    "css": "drop-shadow(20px 0 4px blue)",
+    "rgb": [
+      132,
+      132,
+      255
+    ],
+    "html": "<div id=probe style=\"width:80px;height:40px;background:rgb(200,80,40);filter:drop-shadow(20px 0 4px blue)\"></div>",
+    "point": [
+      100,
+      20
+    ],
+    "tolerance": 13,
+    "raster": true,
+    "native_foreground": true,
+    "dpi": 288,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "Gaussian shadow profile 104",
+    "css": "drop-shadow(20px 0 4px blue)",
+    "rgb": [
+      217,
+      217,
+      255
+    ],
+    "html": "<div id=probe style=\"width:80px;height:40px;background:rgb(200,80,40);filter:drop-shadow(20px 0 4px blue)\"></div>",
+    "point": [
+      104,
+      20
+    ],
+    "tolerance": 13,
+    "raster": true,
+    "native_foreground": true,
+    "dpi": 288,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "SVG root filter once",
+    "css": "brightness(.5)",
+    "rgb": [
+      100,
+      40,
+      20
+    ],
+    "html": "<svg width=80 height=40 style=\"display:block;filter:brightness(.5)\"><rect id=probe width=80 height=40 fill=\"rgb(200,80,40)\"/></svg>",
+    "point": [
+      40,
+      20
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "radial gradient matrix",
+    "css": "grayscale(1)",
+    "rgb": [
+      103,
+      103,
+      103
+    ],
+    "html": "<div id=probe style=\"width:80px;height:40px;background:radial-gradient(rgb(200,80,40),rgb(200,80,40));filter:grayscale(1)\"></div>",
+    "point": [
+      40,
+      20
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "conic gradient matrix",
+    "css": "grayscale(1)",
+    "rgb": [
+      103,
+      103,
+      103
+    ],
+    "html": "<div id=probe style=\"width:80px;height:40px;background:conic-gradient(rgb(200,80,40),rgb(200,80,40));filter:grayscale(1)\"></div>",
+    "point": [
+      40,
+      20
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "sampled composite retains selectable text",
+    "css": "brightness(2)",
+    "rgb": [
+      255,
+      255,
+      255
+    ],
+    "html": "<div id=probe style=\"position:relative;width:80px;height:40px;background:white;filter:brightness(2)\"><div style=\"width:40px;height:40px;background:rgba(0,0,0,.5)\"></div><span style=\"position:absolute;left:45px;top:0;font:32px/40px Acceptance\">H</span></div>",
+    "point": [
+      20,
+      20
+    ],
+    "tolerance": 2,
+    "raster": true,
+    "words": [
+      "H",
+      "F"
+    ],
+    "authored_bitmap": false
+  },
+  {
+    "name": "sampled SVG retains selectable text",
+    "css": "brightness(2)",
+    "rgb": [
+      128,
+      128,
+      128
+    ],
+    "html": "<svg width=80 height=40 style=\"display:block;filter:brightness(2)\"><rect id=probe width=80 height=40 fill=\"white\"/><rect width=40 height=40 fill=black opacity=\".75\"/><text x=45 y=30 style=\"font:32px Acceptance\">H</text></svg>",
+    "point": [
+      20,
+      20
+    ],
+    "tolerance": 2,
+    "raster": true,
+    "words": [
+      "H",
+      "F"
+    ],
+    "authored_bitmap": false
+  },
+  {
+    "name": "long matrix chain",
+    "css": "brightness(.99) brightness(.99) brightness(.99) brightness(.99) brightness(.99) brightness(.99) brightness(.99) brightness(.99) brightness(.99) brightness(.99) brightness(.99) brightness(.99) brightness(.99) brightness(.99) brightness(.99) brightness(.99)",
+    "rgb": [
+      170,
+      68,
+      34
+    ],
+    "html": "<div id=probe style=\"width:80px;height:40px;background:rgb(200,80,40);filter:brightness(.99) brightness(.99) brightness(.99) brightness(.99) brightness(.99) brightness(.99) brightness(.99) brightness(.99) brightness(.99) brightness(.99) brightness(.99) brightness(.99) brightness(.99) brightness(.99) brightness(.99) brightness(.99)\"></div>",
+    "point": [
+      40,
+      20
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  },
+  {
+    "name": "long gradient chain",
+    "css": "brightness(.99) brightness(.99) brightness(.99) brightness(.99) brightness(.99) brightness(.99) brightness(.99) brightness(.99) brightness(.99) brightness(.99) brightness(.99) brightness(.99) brightness(.99) brightness(.99) brightness(.99) brightness(.99)",
+    "rgb": [
+      102,
+      60,
+      102
+    ],
+    "html": "<div id=probe style=\"width:80px;height:40px;background:linear-gradient(to right,rgb(200,80,40),rgb(40,60,200));filter:brightness(.99) brightness(.99) brightness(.99) brightness(.99) brightness(.99) brightness(.99) brightness(.99) brightness(.99) brightness(.99) brightness(.99) brightness(.99) brightness(.99) brightness(.99) brightness(.99) brightness(.99) brightness(.99)\"></div>",
+    "point": [
+      40,
+      20
+    ],
+    "tolerance": 2,
+    "raster": false,
+    "authored_bitmap": false,
+    "words": [
+      "F"
+    ]
+  }
+]

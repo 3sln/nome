@@ -502,8 +502,11 @@ pub fn us_isolation() -> i32 {
 pub fn us_image_rendering() -> i32 {
     return 168;
 }
+pub fn us_filter() -> i32 {
+    return 169;
+}
 pub fn ut_extra_count() -> i32 {
-    return 36;
+    return 37;
 }
 pub fn ut_extra_prop(field: i32) -> i32 {
     if field == 0 {
@@ -611,9 +614,15 @@ pub fn ut_extra_prop(field: i32) -> i32 {
     if field == 34 {
         return prop_isolation();
     }
-    return prop_image_rendering();
+    if field == 35 {
+        return prop_image_rendering();
+    }
+    return prop_filter();
 }
 pub fn ut_extra_field(prop: i32) -> i32 {
+    if prop == prop_filter() {
+        return 36;
+    }
     if prop == prop_image_rendering() {
         return 35;
     }

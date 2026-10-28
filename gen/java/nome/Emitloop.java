@@ -135,6 +135,7 @@ public final class Emitloop {
         Paintfill.pfBackgrounds(boxes, nodes, t, rows, lens, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), colours);
         int nb = Paint.paCount(order);
         int blendActive = Usedtext.utAnyBlend(t, rows);
+        int filterActive = Filtervalue.fvEnabled(rows);
         int g = 0;
         while (g < nb) {
             if ((blendActive == 1) && (Paint.paParent(order, g) >= 0)) {
@@ -147,7 +148,7 @@ public final class Emitloop {
                 }
                 nome.Port.cellsSet(colours, (g * 8) + 2, Blendvalue.bvPack(alpha, mode, isolated));
             }
-            if ((Dlbuild.bgGroupParam(colours, g) != 255) || ((Usedtext.utClipActive(t, rows, Boxtree.bxAt(boxes, g, Boxtree.bfEl())) == 1) || (Usedtext.utMaskActive(t, rows, Boxtree.bxAt(boxes, g, Boxtree.bfEl())) == 1))) {
+            if (((filterActive == 1) && (Filtervalue.fvActive(t, rows, Boxtree.bxAt(boxes, g, Boxtree.bfEl())) == 1)) || ((Dlbuild.bgGroupParam(colours, g) != 255) || ((Usedtext.utClipActive(t, rows, Boxtree.bxAt(boxes, g, Boxtree.bfEl())) == 1) || (Usedtext.utMaskActive(t, rows, Boxtree.bxAt(boxes, g, Boxtree.bfEl())) == 1)))) {
                 nome.Port.Cells marked = nome.Port.newCells();
                 Paint.paGroupMarks(order, steps, g, marked);
                 nome.Port.cellsDrop(steps, 0);
@@ -173,6 +174,7 @@ public final class Emitloop {
             }
             Shadowvalue.svBuild(boxes, nodes, t, rows, sizes, root, vw, vh, hidden, radii);
         }
+        Filtervalue.fvBuild(boxes, nodes, t, rows, sizes, root, vw, vh, radii);
         Paintfill.pfImages(boxes, nodes, t, rows, sizes, imgs, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), root, vw, vh, images);
         Paintfill.pfLattices(boxes, t, rows, sizes, bgx, bgl, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), root, vw, vh, lattice);
         int ba = Borderimage.bePrefix(lattice);
@@ -457,6 +459,11 @@ public final class Emitloop {
             }
             if (Imagerender.irResolve(tape, 0, 0, bgbase, imgbytes, imgrows) < 0) {
                 throw new IllegalArgumentException("image rendering scope failed");
+            }
+            if ((svg == 1) || (Filtervalue.fvPrograms(radii) == 1)) {
+                if (Filterpaint.fcResolve(tape, faces, epPageGeo(geo, prog, pg, Pagectx.pcxGeoBoxWidth()), epFlip(geo, prog, pg), bgbase, imgbytes, imgrows) < 0) {
+                    throw new IllegalArgumentException("CSS filter lowering requires an admitted source composite");
+                }
             }
             while (at < nome.Port.cellsLen(tape)) {
                 int op = Displaylist.dlOp(tape, at);

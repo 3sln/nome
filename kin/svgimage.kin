@@ -85,7 +85,7 @@
       (if (and (>= id 0) (< (+ (* id (pd-image-stride)) 6) (cells-len rows)))
        (if (== (cells-at rows (+ (* id (pd-image-stride)) 6)) (pd-kind-vector-pattern)) (return (pd-kind-vector-pattern))))))
     (set at (dl-next commands at))))) (return (pd-kind-vector)))
-(defn ^I32 si-symbol [^Cells commands ^I32 w ^I32 h ^Cells bounds ^:mut ^Cells data ^:mut ^Cells rows]
+(defn ^:pub ^I32 si-symbol [^Cells commands ^I32 w ^I32 h ^Cells bounds ^:mut ^Cells data ^:mut ^Cells rows]
   (let [^I32 stride (pd-image-stride) ^:mut ^I32 id 0 ^I32 kind (si-vector-kind commands rows)]
     (while (< id (quot (cells-len rows) stride))
       (let [^I32 at (* id stride) ^:mut ^I32 same 1 ^:mut ^I32 k 0]
@@ -104,7 +104,7 @@
       (cells-push rows 0) (cells-push rows 0) (cells-push rows kind) (cells-push rows -1) (cells-push rows 0)
       (sa-copy bounds 0 4 rows)
       (while (< j stride) (do (cells-push rows 0) (set j (+ j 1))))) (return id)))
-(defn ^I32 si-group [^Cells commands ^I32 w ^I32 h ^Cells bounds ^:mut ^Cells data ^:mut ^Cells rows]
+(defn ^:pub ^I32 si-group [^Cells commands ^I32 w ^I32 h ^Cells bounds ^:mut ^Cells data ^:mut ^Cells rows]
  (let [^Cells grouped (new-cells)]
   (cells-push grouped 22) (cells-push grouped 0) (sa-copy commands 0 (cells-len commands) grouped)
   (let [^I32 id (si-symbol grouped w h bounds data rows)]
@@ -271,7 +271,7 @@
  (if (or (>= first (+ edge extent)) (<= extent 0)) (return 0))
  (if (<= step 0) (do (if (<= (+ first tile) edge) (return 0)) (return 1)))
  (return (+ 1 (quot (- (+ edge extent) first 1) step))))
-(defn ^I32 si-mask-images [^:mut ^Cells tape ^I32 mode ^Cells prepared ^I32 bgbase ^:mut ^Cells data ^:mut ^Cells rows]
+(defn ^:pub ^I32 si-mask-images [^:mut ^Cells tape ^I32 mode ^Cells prepared ^I32 bgbase ^:mut ^Cells data ^:mut ^Cells rows]
  (let [^:mut ^I32 at 0 ^Cells out (new-cells)]
   (if (== mode 0)
    (while (< at (cells-len tape))

@@ -167,7 +167,7 @@ pub(crate) fn si_vector_kind(commands: &mut crate::port::Cells, rows: &mut crate
     }
     return pd_kind_vector();
 }
-pub(crate) fn si_symbol(commands: &mut crate::port::Cells, w: i32, h: i32, bounds: &mut crate::port::Cells, mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells) -> i32 {
+pub fn si_symbol(commands: &mut crate::port::Cells, w: i32, h: i32, bounds: &mut crate::port::Cells, mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells) -> i32 {
     let stride: i32 = pd_image_stride();
     let mut id: i32 = 0;
     let kind: i32 = si_vector_kind(commands, rows);
@@ -216,7 +216,7 @@ pub(crate) fn si_symbol(commands: &mut crate::port::Cells, w: i32, h: i32, bound
     }
     return id;
 }
-pub(crate) fn si_group(commands: &mut crate::port::Cells, w: i32, h: i32, bounds: &mut crate::port::Cells, mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells) -> i32 {
+pub fn si_group(commands: &mut crate::port::Cells, w: i32, h: i32, bounds: &mut crate::port::Cells, mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells) -> i32 {
     let grouped: &mut crate::port::Cells = &mut crate::port::Cells::new();
     crate::port::cells_push(grouped, 22);
     crate::port::cells_push(grouped, 0);
@@ -615,7 +615,7 @@ pub fn si_tile_count(edge: i32, extent: i32, tile: i32, first: i32, step: i32) -
     }
     return 1 + (((edge + extent) - first - 1) / step);
 }
-pub(crate) fn si_mask_images(mut tape: &mut crate::port::Cells, mode: i32, prepared: &mut crate::port::Cells, bgbase: i32, mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells) -> i32 {
+pub fn si_mask_images(mut tape: &mut crate::port::Cells, mode: i32, prepared: &mut crate::port::Cells, bgbase: i32, mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells) -> i32 {
     let mut at: i32 = 0;
     let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
     if mode == 0 {

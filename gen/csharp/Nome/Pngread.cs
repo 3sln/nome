@@ -680,7 +680,7 @@ public static class Pngread {
         nome.Port.CellsSet(raw, spot, kept + ((v & top) * step));
         return 0;
     }
-    internal static int PrUnfilter(nome.Port.Cells raw, int from, int w, int h, int bpp) {
+    public static int PrUnfilter(nome.Port.Cells raw, int from, int w, int h, int bpp) {
         // Undo the filtering of `h` rows of `w` bytes each, starting at
         // `from`, where every row is a filter byte and then its bytes.
         // 

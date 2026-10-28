@@ -1,0 +1,34 @@
+[
+  {
+    "name": "grayscale-disabled",
+    "path": "kin/filtermath.kin",
+    "source_sha256": "c6b20a225b56300c32322444122095f51dc5eabd06a99f2e50775f3ffdc7cfca",
+    "compiled_assertion_red": true,
+    "exit": 1,
+    "log": "mutant-grayscale-disabled.txt.gz"
+  },
+  {
+    "name": "descending-gradient-crossings-disabled",
+    "path": "kin/filtergradient.kin",
+    "source_sha256": "e53fc0ca2a507d530a5c154d9fa87ddbcd0263cc04527b36da158fa169078c76",
+    "compiled_assertion_red": true,
+    "exit": 1,
+    "log": "mutant-descending-gradient-crossings-disabled.txt.gz"
+  },
+  {
+    "name": "source-over-cleared",
+    "path": "kin/filterraster.kin",
+    "source_sha256": "c12edafc7264176ae1e9aa09fbad17e0c1397833b124c9e80ad5a815f3b43c9a",
+    "compiled_assertion_red": true,
+    "exit": 1,
+    "log": "mutant-source-over-cleared.txt.gz"
+  },
+  {
+    "name": "inline-filter-placement-disabled",
+    "path": "kin/inlinerect.kin",
+    "source_sha256": "7ba19fac265d9513535705ab839096fc9b235a8e808216e0e6fcd80d15195e0f",
+    "compiled_assertion_red": true,
+    "exit": 1,
+    "log": "mutant-inline-filter-placement-disabled.txt.gz"
+  }
+]

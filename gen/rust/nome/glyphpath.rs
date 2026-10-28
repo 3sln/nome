@@ -80,7 +80,7 @@ pub(crate) fn gy_quad(mut edges: &mut crate::port::Cells, x0: i32, y0: i32, cx: 
     }
     return 0;
 }
-pub(crate) fn gy_cubic(mut edges: &mut crate::port::Cells, x0: i32, y0: i32, ax: i32, ay: i32, bx: i32, by: i32, x1: i32, y1: i32) -> i32 {
+pub fn gy_cubic(mut edges: &mut crate::port::Cells, x0: i32, y0: i32, ax: i32, ay: i32, bx: i32, by: i32, x1: i32, y1: i32) -> i32 {
     // And a cubic, which CFF charstrings draw and `glyf` never does.
     let n: i32 = gy_cut(((gy_abs(ax - x0) + gy_abs(ay - y0)) + (gy_abs(bx - ax) + gy_abs(by - ay))) + (gy_abs(x1 - bx) + gy_abs(y1 - by)));
     let mut px: i32 = x0;

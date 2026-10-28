@@ -15,6 +15,7 @@ use crate::nome::displaylist::*;
 use crate::nome::dlbuild::*;
 use crate::nome::dom::*;
 use crate::nome::ellipsis::*;
+use crate::nome::filtervalue::*;
 use crate::nome::fontfeatures::*;
 use crate::nome::fragment::*;
 use crate::nome::inlineflow::*;
@@ -1165,7 +1166,7 @@ pub fn tp_para_runs(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cel
                     let pv: i32 = ul_font_size(sizes, pe, root);
                     if pf_colour(t, rows, toks, prog, ops, stack, ctx, col, pe, us_color()) == 1 {
                         tcolour = crate::port::cells_at(col, 0);
-                    } else if sv_text_enabled(rows) == 1 {
+                    } else if (sv_text_enabled(rows) == 1) || (fv_enabled(rows) == 1) {
                         tcolour = 0;
                         tspace = bg_none();
                     }
@@ -1694,7 +1695,7 @@ pub fn tp_para_lines(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Ce
     let mut has_colour: i32 = pf_colour(t, rows, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), col, el, us_color());
     if has_colour == 1 {
         colour = crate::port::cells_at(col, 0);
-    } else if sv_text_enabled(rows) == 1 {
+    } else if (sv_text_enabled(rows) == 1) || (fv_enabled(rows) == 1) {
         has_colour = 1;
     }
     if has_colour == 1 {

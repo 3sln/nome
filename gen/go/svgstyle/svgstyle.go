@@ -23,10 +23,13 @@ import (
 )
 
 func SsStride() int32 {
-	return 57
+	return 58
 }
 
 func SsProp(i int32) int32 {
+	if i == 57 {
+		return svgdata.SnFilter()
+	}
 	if i == 56 {
 		return svgdata.SnImageRendering()
 	}
@@ -198,6 +201,9 @@ func SsDefault(p int32) int32 {
 }
 
 func ssInherited(p int32) int32 {
+	if p == 57 {
+		return 0
+	}
 	if (p >= 54) && (p <= 55) {
 		return 0
 	}
@@ -250,6 +256,12 @@ func SsDecode(b []byte, p int32, parent int32, dash *port.Cells) int32 {
 			return parent
 		}
 		return SsDefault(p)
+	}
+	if p == 57 {
+		if SsWord(b, svgdata.SnNone()) == 1 {
+			return 0
+		}
+		return 1
 	}
 	if p == 56 {
 		var mode int32 = imagerender.IrMode(b, 0, port.BlobLen(b))
@@ -799,7 +811,7 @@ func SsCompute(styles *port.Cells, values *port.Cells, el int32, parent *port.Ce
 			var decoded int32 = SsDecode(port.BytesBlob(raw), p, context, dash)
 			if decoded != vectorpath.VpError() {
 				v = decoded
-				if (((p == 50) || ((p >= 45) && (p <= 47))) || (((p == 8) || (p == 27)) || ((p == 1) || (p == 2)))) && (v == 1) {
+				if ((((p == 57) || (p == 50)) || ((p >= 45) && (p <= 47))) || (((p == 8) || (p == 27)) || ((p == 1) || (p == 2)))) && (v == 1) {
 					if p == 8 {
 						v = at
 					} else {
