@@ -1,0 +1,38 @@
+[
+  {
+    "name": "stale-sheet-bytes",
+    "file": "kin/bucketcache.kin",
+    "exit": 1,
+    "assertion_red": true
+  },
+  {
+    "name": "ignore-parsed-rule-cells",
+    "file": "kin/bucketcache.kin",
+    "exit": 1,
+    "assertion_red": true
+  },
+  {
+    "name": "ignore-can-contribute-mask",
+    "file": "kin/bucketcache.kin",
+    "exit": 1,
+    "assertion_red": true
+  },
+  {
+    "name": "disable-cache-admission",
+    "file": "kin/bucketcache.kin",
+    "exit": 1,
+    "assertion_red": true
+  },
+  {
+    "name": "share-verdict-rows",
+    "file": "kin/cascadeloop.kin",
+    "exit": 1,
+    "assertion_red": true
+  },
+  {
+    "name": "reuse-stale-name-verdict",
+    "file": "kin/cascade.kin",
+    "exit": 1,
+    "assertion_red": true
+  }
+]

@@ -734,3 +734,41 @@ batches in both hosts (Rust 1.169 vs 1.363 / 0.747 vs 0.820 CPU-s, Go
 2.414 vs 2.575 / 1.572 vs 1.612; instrumented binaries, so read as a ranking).
 
 Raw samples: [data/d1188/chrome/batches.json](data/d1188/chrome/batches.json).
+
+## 11. 2026-10-28: cross-document selector-bucket cache, not adopted (D1190)
+
+before = D1189 `4898aaf9`. after = the D1190 candidate, which caches built
+selector buckets in Kin, keyed by sheet bytes, parsed arenas and media mask
+([selector-bucket-cache.md](selector-bucket-cache.md)). Hosts are
+unchanged. `kin/scripts/chromebench batches BEFORE AFTER OUTPUT 10` uses the
+same method as §10: ten alternating rounds, Chrome 156.0.8078.74 warm over
+CDP. CPU seconds, min / median:
+
+| Workload | Engine | Docs / pages | CPU min / median | Docs/CPU-s | × Chrome |
+|---|---|---:|---:|---:|---:|
+| mixed | before-go | 200 / 211 | 2.3579 / 2.7310 | 73.23 | 5.79 |
+| mixed | before-rust | 200 / 211 | 1.0900 / 1.1558 | 173.04 | **13.69** |
+| mixed | after-go | 200 / 211 | 2.2768 / 2.5022 | 79.93 | 6.32 |
+| mixed | after-rust | 200 / 211 | 1.1096 / 1.1845 | 168.85 | 13.36 |
+| mixed | chrome | 200 / 215 | 15.37 / 15.825 | 12.64 | 1 |
+| invoices | before-go | 100 / 111 | 1.4895 / 1.5520 | 64.43 | 5.24 |
+| invoices | before-rust | 100 / 111 | 0.7070 / 0.7364 | 135.80 | **11.03** |
+| invoices | after-go | 100 / 111 | 1.4093 / 1.5789 | 63.33 | 5.15 |
+| invoices | after-rust | 100 / 111 | 0.7057 / 0.7447 | 134.28 | 10.91 |
+| invoices | chrome | 100 / 115 | 7.60 / 8.125 | 12.31 | 1 |
+| svg-invoices | before-go | 100 / 111 | 1.6741 / 1.7519 | 57.08 | 4.69 |
+| svg-invoices | before-rust | 100 / 111 | 0.8046 / 0.8152 | 122.67 | 10.07 |
+| svg-invoices | after-go | 100 / 111 | 1.7232 / 1.7617 | 56.76 | 4.66 |
+| svg-invoices | after-rust | 100 / 111 | 0.7974 / 0.8183 | 122.21 | 10.03 |
+| svg-invoices | chrome | 100 / 115 | 7.93 / 8.21 | 12.18 | 1 |
+
+The median and min deltas disagree in sign: mixed Go −8.4% / −3.4%, Rust
++2.5% / +1.8%; invoices Go +1.7% / −5.4%, Rust +1.1% / −0.2%. Twenty
+native-only interleaved rounds (`data/d1190/native-20.json`) put every
+median within ±0.6%. The cache is not adopted. The committed engine is
+D1189: mixed Rust **13.7× Chrome** per CPU-second in this sitting (§10's
+13.9× is within the spread), invoices 11.0×, SVG invoices 10.1×. Go is
+5.8× / 5.2× / 4.7×. `cw-sheet-match` turns out to be matching rather than
+bucket building; see the note.
+
+Raw samples: [data/d1190/chrome/batches.json](data/d1190/chrome/batches.json).

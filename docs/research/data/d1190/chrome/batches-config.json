@@ -1,0 +1,152 @@
+{
+  "mixed": {
+    "before-go": {
+      "command": [
+        "/var/folders/rs/0t9zt6rj0kbclxsglm95f88w0000gn/T/nome-rebaseline-kh3kkdoy/before/go-batch",
+        "/var/folders/rs/0t9zt6rj0kbclxsglm95f88w0000gn/T/nome-rebaseline-kh3kkdoy/mixed",
+        "/Users/raystubbs/Projects/@3sln/nome/test",
+        "200"
+      ],
+      "docs": 200
+    },
+    "before-rust": {
+      "command": [
+        "/var/folders/rs/0t9zt6rj0kbclxsglm95f88w0000gn/T/nome-rebaseline-kh3kkdoy/before/rust-batch",
+        "/var/folders/rs/0t9zt6rj0kbclxsglm95f88w0000gn/T/nome-rebaseline-kh3kkdoy/mixed",
+        "/Users/raystubbs/Projects/@3sln/nome/test",
+        "200"
+      ],
+      "docs": 200
+    },
+    "after-go": {
+      "command": [
+        "/var/folders/rs/0t9zt6rj0kbclxsglm95f88w0000gn/T/nome-rebaseline-kh3kkdoy/after/go-batch",
+        "/var/folders/rs/0t9zt6rj0kbclxsglm95f88w0000gn/T/nome-rebaseline-kh3kkdoy/mixed",
+        "/Users/raystubbs/Projects/@3sln/nome/test",
+        "200"
+      ],
+      "docs": 200
+    },
+    "after-rust": {
+      "command": [
+        "/var/folders/rs/0t9zt6rj0kbclxsglm95f88w0000gn/T/nome-rebaseline-kh3kkdoy/after/rust-batch",
+        "/var/folders/rs/0t9zt6rj0kbclxsglm95f88w0000gn/T/nome-rebaseline-kh3kkdoy/mixed",
+        "/Users/raystubbs/Projects/@3sln/nome/test",
+        "200"
+      ],
+      "docs": 200
+    },
+    "chrome": {
+      "command": [
+        "node",
+        "/Users/raystubbs/Projects/@3sln/nome/bench/path10x/smalldocscdp.mjs",
+        "http://127.0.0.1:60107",
+        "44702",
+        "/var/folders/rs/0t9zt6rj0kbclxsglm95f88w0000gn/T/nome-rebaseline-kh3kkdoy/chrome-mixed",
+        "200"
+      ],
+      "docs": 200,
+      "cdp": true
+    }
+  },
+  "invoices": {
+    "before-go": {
+      "command": [
+        "/var/folders/rs/0t9zt6rj0kbclxsglm95f88w0000gn/T/nome-rebaseline-kh3kkdoy/before/go-batch",
+        "/var/folders/rs/0t9zt6rj0kbclxsglm95f88w0000gn/T/nome-rebaseline-kh3kkdoy/invoices",
+        "/Users/raystubbs/Projects/@3sln/nome/test",
+        "100"
+      ],
+      "docs": 100
+    },
+    "before-rust": {
+      "command": [
+        "/var/folders/rs/0t9zt6rj0kbclxsglm95f88w0000gn/T/nome-rebaseline-kh3kkdoy/before/rust-batch",
+        "/var/folders/rs/0t9zt6rj0kbclxsglm95f88w0000gn/T/nome-rebaseline-kh3kkdoy/invoices",
+        "/Users/raystubbs/Projects/@3sln/nome/test",
+        "100"
+      ],
+      "docs": 100
+    },
+    "after-go": {
+      "command": [
+        "/var/folders/rs/0t9zt6rj0kbclxsglm95f88w0000gn/T/nome-rebaseline-kh3kkdoy/after/go-batch",
+        "/var/folders/rs/0t9zt6rj0kbclxsglm95f88w0000gn/T/nome-rebaseline-kh3kkdoy/invoices",
+        "/Users/raystubbs/Projects/@3sln/nome/test",
+        "100"
+      ],
+      "docs": 100
+    },
+    "after-rust": {
+      "command": [
+        "/var/folders/rs/0t9zt6rj0kbclxsglm95f88w0000gn/T/nome-rebaseline-kh3kkdoy/after/rust-batch",
+        "/var/folders/rs/0t9zt6rj0kbclxsglm95f88w0000gn/T/nome-rebaseline-kh3kkdoy/invoices",
+        "/Users/raystubbs/Projects/@3sln/nome/test",
+        "100"
+      ],
+      "docs": 100
+    },
+    "chrome": {
+      "command": [
+        "node",
+        "/Users/raystubbs/Projects/@3sln/nome/bench/path10x/smalldocscdp.mjs",
+        "http://127.0.0.1:60107",
+        "44702",
+        "/var/folders/rs/0t9zt6rj0kbclxsglm95f88w0000gn/T/nome-rebaseline-kh3kkdoy/chrome-invoices",
+        "100"
+      ],
+      "docs": 100,
+      "cdp": true
+    }
+  },
+  "svg-invoices": {
+    "before-go": {
+      "command": [
+        "/var/folders/rs/0t9zt6rj0kbclxsglm95f88w0000gn/T/nome-rebaseline-kh3kkdoy/before/go-batch",
+        "/var/folders/rs/0t9zt6rj0kbclxsglm95f88w0000gn/T/nome-rebaseline-kh3kkdoy/svg-invoices",
+        "/Users/raystubbs/Projects/@3sln/nome/test",
+        "100"
+      ],
+      "docs": 100
+    },
+    "before-rust": {
+      "command": [
+        "/var/folders/rs/0t9zt6rj0kbclxsglm95f88w0000gn/T/nome-rebaseline-kh3kkdoy/before/rust-batch",
+        "/var/folders/rs/0t9zt6rj0kbclxsglm95f88w0000gn/T/nome-rebaseline-kh3kkdoy/svg-invoices",
+        "/Users/raystubbs/Projects/@3sln/nome/test",
+        "100"
+      ],
+      "docs": 100
+    },
+    "after-go": {
+      "command": [
+        "/var/folders/rs/0t9zt6rj0kbclxsglm95f88w0000gn/T/nome-rebaseline-kh3kkdoy/after/go-batch",
+        "/var/folders/rs/0t9zt6rj0kbclxsglm95f88w0000gn/T/nome-rebaseline-kh3kkdoy/svg-invoices",
+        "/Users/raystubbs/Projects/@3sln/nome/test",
+        "100"
+      ],
+      "docs": 100
+    },
+    "after-rust": {
+      "command": [
+        "/var/folders/rs/0t9zt6rj0kbclxsglm95f88w0000gn/T/nome-rebaseline-kh3kkdoy/after/rust-batch",
+        "/var/folders/rs/0t9zt6rj0kbclxsglm95f88w0000gn/T/nome-rebaseline-kh3kkdoy/svg-invoices",
+        "/Users/raystubbs/Projects/@3sln/nome/test",
+        "100"
+      ],
+      "docs": 100
+    },
+    "chrome": {
+      "command": [
+        "node",
+        "/Users/raystubbs/Projects/@3sln/nome/bench/path10x/smalldocscdp.mjs",
+        "http://127.0.0.1:60107",
+        "44702",
+        "/var/folders/rs/0t9zt6rj0kbclxsglm95f88w0000gn/T/nome-rebaseline-kh3kkdoy/chrome-svg-invoices",
+        "100"
+      ],
+      "docs": 100,
+      "cdp": true
+    }
+  }
+}

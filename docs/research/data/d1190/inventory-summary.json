@@ -1,0 +1,9 @@
+{
+  "inputs": 1088,
+  "host_comparisons": 4352,
+  "actual_forward_byte_comparisons": true,
+  "actual_reverse_byte_comparisons": true,
+  "reverse_host_checks": 4352,
+  "changes": [],
+  "all_byte_equal": true
+}
