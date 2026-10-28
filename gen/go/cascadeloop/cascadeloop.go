@@ -380,7 +380,22 @@ func CwTextOf(cdt *port.Bytes, toks *port.Cells, b []byte, from int32, to int32)
 	return a
 }
 
-func CwSheetTexts(cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, decls *port.Cells, b []byte, toks *port.Cells) int32 {
+func CwTextMayCall(text *port.Bytes, from int32, span int32) int32 {
+	// Every CSS function, including escaped names and URL tokens, needs
+	// a literal opening parenthesis. Strings/comments may cause harmless
+	// false positives; an escaped parenthesis alone is not a function.
+	var i int32 = from
+	var end int32 = from + span
+	for i < end {
+		if port.BytesAt(text, i) == 40 {
+			return 1
+		}
+		i += 1
+	}
+	return 0
+}
+
+func CwSheetTextsMode(cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, decls *port.Cells, b []byte, toks *port.Cells, fast int32) int32 {
 	// A sheet's declarations' facts, the next `which` in order: each
 	// one's CSS-wide keyword (`decl-wide`), its fold code (`cw-aux`)
 	// and its text (`cw-text-of`), `cw-fact-stride` cells a
@@ -412,41 +427,46 @@ func CwSheetTexts(cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, decls *port
 		// And what the text holds, asked once here rather than at
 		// every computed value: a `var()` (`var-at`), and a
 		// `url()` or an `image-set()` (`url-ref`, `is-find`).
-		port.BytesDrop(one, 0)
-		var k int32 = ta
-		for k < (ta + tl) {
-			var c int32 = port.BytesAt(cdt, k)
-			port.BytesPush(one, c)
-			k += 1
-		}
-		port.CellsDrop(tq, 0)
-		csstokens.CssTokenize(tq, port.BytesBlob(one))
-		var nt int32 = port.CellsLen(tq)
 		var hv int32 = 0
 		var nu int32 = 0
-		if custom.VarAt(port.BytesBlob(one), tq, 0, nt) >= 0 {
-			hv = 1
-			var pendingOrigin int32 = propname.PropertyOf(b, toks, sheet.DeclAt(decls, i, sheet.DfName()))
-			if pendingOrigin >= 0 {
-				if propname.LonghandsOf(pendingOrigin) > 0 {
-					hv = pendingOrigin + 2
+		if (fast == 0) || (CwTextMayCall(cdt, ta, tl) == 1) {
+			port.BytesDrop(one, 0)
+			var k int32 = ta
+			for k < (ta + tl) {
+				port.BytesPush(one, port.BytesAt(cdt, k))
+				k += 1
+			}
+			port.CellsDrop(tq, 0)
+			csstokens.CssTokenize(tq, port.BytesBlob(one))
+			var nt int32 = port.CellsLen(tq)
+			if custom.VarAt(port.BytesBlob(one), tq, 0, nt) >= 0 {
+				hv = 1
+				var pendingOrigin int32 = propname.PropertyOf(b, toks, sheet.DeclAt(decls, i, sheet.DfName()))
+				if pendingOrigin >= 0 {
+					if propname.LonghandsOf(pendingOrigin) > 0 {
+						hv = pendingOrigin + 2
+					}
 				}
 			}
-		}
-		if sheet.UrlRef(port.BytesBlob(one), tq, 0, nt) >= 0 {
-			nu = 1
-		}
-		if imageset.IsFind(port.BytesBlob(one), tq, 0, nt) >= 0 {
-			nu = 1
-		}
-		if gradientname.CgFind(port.BytesBlob(one), tq, nt) >= 0 {
-			nu = 1
+			if sheet.UrlRef(port.BytesBlob(one), tq, 0, nt) >= 0 {
+				nu = 1
+			}
+			if imageset.IsFind(port.BytesBlob(one), tq, 0, nt) >= 0 {
+				nu = 1
+			}
+			if gradientname.CgFind(port.BytesBlob(one), tq, nt) >= 0 {
+				nu = 1
+			}
 		}
 		port.CellsPush(cdx, hv)
 		port.CellsPush(cdx, nu)
 		i += 1
 	}
 	return which
+}
+
+func CwSheetTexts(cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, decls *port.Cells, b []byte, toks *port.Cells) int32 {
+	return CwSheetTextsMode(cdt, cdx, cdb, decls, b, toks, 1)
 }
 
 func CwTextsBegin(cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells) int32 {

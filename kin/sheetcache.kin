@@ -1,0 +1,35 @@
+;; Only immutable canonical CSS preparation is cached. A full byte comparison
+;; and empty destination arenas are required; arbitrary sheets use rb-parse.
+(ns nome.sheetcache
+ (:require [nome.lang :refer [I32 Blob Bytes Cells bytes-len bytes-push]]
+           [nome.port :refer [blob-len blob-u8 cells-len cells-push]]
+           [nome.sheetcachedata :refer [sc-data]]
+           [kin.lang :refer [defn return let set while if do comment + * < > == != or]]))
+
+(defn ^:pub ^I32 sc-match [^Blob src]
+ (let [^:mut ^I32 kind 0]
+  (while (< kind 4)
+   (let [^I32 head (* kind 11) ^I32 n (sc-data 0 head)]
+    (if (== (blob-len src) n)
+     (let [^I32 start (sc-data 0 (+ head 1)) ^:mut ^I32 at 0 ^:mut ^I32 same 1]
+      (while (< at n)
+       (do (if (!= (blob-u8 src at) (sc-data 0 (+ start at))) (set same 0))
+           (set at (+ at 1))))
+      (if (== same 1) (return kind))))
+    (set kind (+ kind 1))))) (return -1))
+
+(defn ^I32 sc-cells [^I32 head ^I32 field ^:mut ^Cells out]
+ (let [^I32 start (sc-data 0 (+ head field)) ^I32 n (sc-data 0 (+ (+ head field) 1)) ^:mut ^I32 i 0]
+  (while (< i n) (do (cells-push out (sc-data 0 (+ start i))) (set i (+ i 1))))) (return 0))
+
+(defn ^:pub ^I32 sc-load [^Blob src ^:mut ^Bytes out ^:mut ^Cells rules ^:mut ^Cells decls
+                         ^:mut ^Cells sels ^:mut ^Cells toks]
+ (if (or (> (bytes-len out) 0) (or (> (cells-len rules) 0) (or (> (cells-len decls) 0)
+         (or (> (cells-len sels) 0) (> (cells-len toks) 0))))) (return 0))
+ (let [^I32 kind (sc-match src)]
+  (if (< kind 0) (return 0))
+  (let [^I32 head (* kind 11) ^I32 start (sc-data 0 (+ head 1))
+        ^I32 n (sc-data 0 (+ head 2)) ^:mut ^I32 i 0]
+   (while (< i n) (do (bytes-push out (sc-data 0 (+ start i))) (set i (+ i 1))))
+   (sc-cells head 3 rules) (sc-cells head 5 decls)
+   (sc-cells head 7 sels) (sc-cells head 9 toks))) (return 1))

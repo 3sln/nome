@@ -339,7 +339,21 @@ public static class Cascadeloop {
         nome.Port.BytesDrop(cdt, e);
         return a;
     }
-    public static int CwSheetTexts(nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells decls, byte[] b, nome.Port.Cells toks) {
+    public static int CwTextMayCall(nome.Port.Bytes text, int from, int span) {
+        // Every CSS function, including escaped names and URL tokens, needs
+        // a literal opening parenthesis. Strings/comments may cause harmless
+        // false positives; an escaped parenthesis alone is not a function.
+        int i = from;
+        int end = from + span;
+        while (i < end) {
+            if (nome.Port.BytesAt(text, i) == 40) {
+                return 1;
+            }
+            i += 1;
+        }
+        return 0;
+    }
+    public static int CwSheetTextsMode(nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells decls, byte[] b, nome.Port.Cells toks, int fast) {
         // A sheet's declarations' facts, the next `which` in order: each
         // one's CSS-wide keyword (`decl-wide`), its fold code (`cw-aux`)
         // and its text (`cw-text-of`), `cw-fact-stride` cells a
@@ -371,41 +385,45 @@ public static class Cascadeloop {
             // And what the text holds, asked once here rather than at
             // every computed value: a `var()` (`var-at`), and a
             // `url()` or an `image-set()` (`url-ref`, `is-find`).
-            nome.Port.BytesDrop(one, 0);
-            int k = ta;
-            while (k < (ta + tl)) {
-                int c = nome.Port.BytesAt(cdt, k);
-                nome.Port.BytesPush(one, c);
-                k += 1;
-            }
-            nome.Port.CellsDrop(tq, 0);
-            Csstokens.CssTokenize(tq, nome.Port.BytesBlob(one));
-            int nt = nome.Port.CellsLen(tq);
             int hv = 0;
             int nu = 0;
-            if (Custom.VarAt(nome.Port.BytesBlob(one), tq, 0, nt) >= 0) {
-                hv = 1;
-                int pendingOrigin = Propname.PropertyOf(b, toks, Sheet.DeclAt(decls, i, Sheet.DfName()));
-                if (pendingOrigin >= 0) {
-                    if (Propname.LonghandsOf(pendingOrigin) > 0) {
-                        hv = pendingOrigin + 2;
+            if ((fast == 0) || (CwTextMayCall(cdt, ta, tl) == 1)) {
+                nome.Port.BytesDrop(one, 0);
+                int k = ta;
+                while (k < (ta + tl)) {
+                    nome.Port.BytesPush(one, nome.Port.BytesAt(cdt, k));
+                    k += 1;
+                }
+                nome.Port.CellsDrop(tq, 0);
+                Csstokens.CssTokenize(tq, nome.Port.BytesBlob(one));
+                int nt = nome.Port.CellsLen(tq);
+                if (Custom.VarAt(nome.Port.BytesBlob(one), tq, 0, nt) >= 0) {
+                    hv = 1;
+                    int pendingOrigin = Propname.PropertyOf(b, toks, Sheet.DeclAt(decls, i, Sheet.DfName()));
+                    if (pendingOrigin >= 0) {
+                        if (Propname.LonghandsOf(pendingOrigin) > 0) {
+                            hv = pendingOrigin + 2;
+                        }
                     }
                 }
-            }
-            if (Sheet.UrlRef(nome.Port.BytesBlob(one), tq, 0, nt) >= 0) {
-                nu = 1;
-            }
-            if (Imageset.IsFind(nome.Port.BytesBlob(one), tq, 0, nt) >= 0) {
-                nu = 1;
-            }
-            if (Gradientname.CgFind(nome.Port.BytesBlob(one), tq, nt) >= 0) {
-                nu = 1;
+                if (Sheet.UrlRef(nome.Port.BytesBlob(one), tq, 0, nt) >= 0) {
+                    nu = 1;
+                }
+                if (Imageset.IsFind(nome.Port.BytesBlob(one), tq, 0, nt) >= 0) {
+                    nu = 1;
+                }
+                if (Gradientname.CgFind(nome.Port.BytesBlob(one), tq, nt) >= 0) {
+                    nu = 1;
+                }
             }
             nome.Port.CellsPush(cdx, hv);
             nome.Port.CellsPush(cdx, nu);
             i += 1;
         }
         return which;
+    }
+    public static int CwSheetTexts(nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells decls, byte[] b, nome.Port.Cells toks) {
+        return CwSheetTextsMode(cdt, cdx, cdb, decls, b, toks, 1);
     }
     public static int CwTextsBegin(nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb) {
         // The facts emptied, for a document that is not cascaded but read

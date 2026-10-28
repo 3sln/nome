@@ -5,7 +5,8 @@ package nome;
 
 
 public final class Resolvesheet {
-    public static int rbBuild(byte[] src, nome.Port.Bytes out, nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells sels, nome.Port.Cells toks, nome.Port.Cells owner, nome.Port.Cells applies, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Cells ly, nome.Port.Cells lytext, nome.Port.Cells medium, nome.Port.Cells ctx, int layer, byte[] media) {
+    public static int rbParse(byte[] src, nome.Port.Bytes out, nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells sels, nome.Port.Cells toks, nome.Port.Cells cnames, nome.Port.Cells ctext) {
+        // The generic parse remains the reference for the canonical tables.
         Csstokens.cssTokenize(toks, src);
         Resolveplan.rpCopy(out, src, 0, nome.Port.blobLen(src));
         if (Shorthand.synBase(src) < 0) {
@@ -21,6 +22,13 @@ public final class Resolvesheet {
         Values.checkSheet(nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), rules, decls, b, toks);
         Custom.cpScan(cnames, ctext, decls, rules, b, toks);
         Shorthand.shExpand(rules, decls, nome.Port.newCells(), toks, b, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells());
+        return 0;
+    }
+    public static int rbBuild(byte[] src, nome.Port.Bytes out, nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells sels, nome.Port.Cells toks, nome.Port.Cells owner, nome.Port.Cells applies, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Cells ly, nome.Port.Cells lytext, nome.Port.Cells medium, nome.Port.Cells ctx, int layer, byte[] media) {
+        if (Sheetcache.scLoad(src, out, rules, decls, sels, toks) == 0) {
+            rbParse(src, out, rules, decls, sels, toks, cnames, ctext);
+        }
+        byte[] b = nome.Port.bytesBlob(out);
         Conds.cdMark(applies, rules, b, toks, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), medium, ctx, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells());
         Layers.lyScan(ly, lytext, owner, rules, b, toks, layer);
         if ((nome.Port.blobLen(media) > 0) && (Resolveplan.rpMedia(media, medium, ctx) != 1)) {

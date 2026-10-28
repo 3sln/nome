@@ -647,4 +647,43 @@ public static class Cascadelooptest {
         nome.Port.AssertEq(nome.Port.CellsAt(kp2, 1), 6, "...");
         nome.Port.AssertEq(nome.Port.CellsLen(kn2), 0, "and nothing kept yet");
     }
+    [Xunit.Fact]
+    public static void TestDeclarationFunctionGuardEqualsEagerTokenization() {
+        byte[] src = nome.Port.TextBlob("p{color:red;width:calc(var(--n) + 1px);background:url(a.svg);--x:v\\61 r(--y);content:'(' 'var(--z)' 'gradient(';margin:var(--pair);--u:u\\72 l(a);--v:var\\28 --x\\29 ;--f:image-set('a' 1x);--g:linear-gradient(red,blue);--n:no-function}");
+        nome.Port.Cells toks = nome.Port.NewCells();
+        nome.Port.Cells decls = nome.Port.NewCells();
+        nome.Port.Bytes fastText = nome.Port.NewBytes();
+        nome.Port.Bytes eagerText = nome.Port.NewBytes();
+        nome.Port.Cells fastFacts = nome.Port.NewCells();
+        nome.Port.Cells eagerFacts = nome.Port.NewCells();
+        nome.Port.Cells fastBase = nome.Port.NewCells();
+        nome.Port.Cells eagerBase = nome.Port.NewCells();
+        int i = 0;
+        Csstokens.CssTokenize(toks, src);
+        Sheet.Build(nome.Port.NewCells(), decls, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), src, toks);
+        nome.Port.BytesPush(fastText, 9);
+        nome.Port.BytesPush(eagerText, 9);
+        nome.Port.CellsPush(fastBase, 0);
+        nome.Port.CellsPush(eagerBase, 0);
+        while (i < 6) {
+            nome.Port.CellsPush(fastFacts, 42);
+            nome.Port.CellsPush(eagerFacts, 42);
+            i += 1;
+        }
+        nome.Port.AssertEq(Cascadeloop.CwSheetTextsMode(fastText, fastFacts, fastBase, decls, src, toks, 1), 1, "fast sheet ID");
+        nome.Port.AssertEq(Cascadeloop.CwSheetTextsMode(eagerText, eagerFacts, eagerBase, decls, src, toks, 0), 1, "eager sheet ID");
+        nome.Port.AssertEq(nome.Port.BytesLen(fastText), nome.Port.BytesLen(eagerText), "retained declaration bytes");
+        nome.Port.AssertEq(nome.Port.CellsLen(fastFacts), nome.Port.CellsLen(eagerFacts), "same facts schema");
+        i = 0;
+        while (i < nome.Port.BytesLen(fastText)) {
+            nome.Port.AssertEq(nome.Port.BytesAt(fastText, i), nome.Port.BytesAt(eagerText, i), "byte equality");
+            i += 1;
+        }
+        i = 0;
+        while (i < nome.Port.CellsLen(fastFacts)) {
+            nome.Port.AssertEq(nome.Port.CellsAt(fastFacts, i), nome.Port.CellsAt(eagerFacts, i), "keywords, offsets, var/shorthand and resource flags");
+            i += 1;
+        }
+        nome.Port.AssertEq(nome.Port.CellsAt(fastBase, 1), nome.Port.CellsAt(eagerBase, 1), "prefix offset");
+    }
 }

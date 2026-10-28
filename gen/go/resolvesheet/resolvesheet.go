@@ -11,11 +11,13 @@ import (
 	"nome/port"
 	"nome/resolveplan"
 	"nome/sheet"
+	"nome/sheetcache"
 	"nome/shorthand"
 	"nome/values"
 )
 
-func RbBuild(src []byte, out *port.Bytes, rules *port.Cells, decls *port.Cells, sels *port.Cells, toks *port.Cells, owner *port.Cells, applies *port.Cells, cnames *port.Cells, ctext *port.Cells, ly *port.Cells, lytext *port.Cells, medium *port.Cells, ctx *port.Cells, layer int32, media []byte) int32 {
+func RbParse(src []byte, out *port.Bytes, rules *port.Cells, decls *port.Cells, sels *port.Cells, toks *port.Cells, cnames *port.Cells, ctext *port.Cells) int32 {
+	// The generic parse remains the reference for the canonical tables.
 	csstokens.CssTokenize(toks, src)
 	resolveplan.RpCopy(out, src, 0, port.BlobLen(src))
 	if shorthand.SynBase(src) < 0 {
@@ -31,6 +33,14 @@ func RbBuild(src []byte, out *port.Bytes, rules *port.Cells, decls *port.Cells, 
 	values.CheckSheet(port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), rules, decls, b, toks)
 	custom.CpScan(cnames, ctext, decls, rules, b, toks)
 	shorthand.ShExpand(rules, decls, port.NewCells(), toks, b, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
+	return 0
+}
+
+func RbBuild(src []byte, out *port.Bytes, rules *port.Cells, decls *port.Cells, sels *port.Cells, toks *port.Cells, owner *port.Cells, applies *port.Cells, cnames *port.Cells, ctext *port.Cells, ly *port.Cells, lytext *port.Cells, medium *port.Cells, ctx *port.Cells, layer int32, media []byte) int32 {
+	if sheetcache.ScLoad(src, out, rules, decls, sels, toks) == 0 {
+		RbParse(src, out, rules, decls, sels, toks, cnames, ctext)
+	}
+	var b []byte = port.BytesBlob(out)
 	conds.CdMark(applies, rules, b, toks, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), medium, ctx, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
 	layers.LyScan(ly, lytext, owner, rules, b, toks, layer)
 	if (port.BlobLen(media) > 0) && (resolveplan.RpMedia(media, medium, ctx) != 1) {

@@ -1,0 +1,3744 @@
+{
+  "config": {
+    "mixed": {
+      "before-go": {
+        "command": [
+          "/var/folders/rs/0t9zt6rj0kbclxsglm95f88w0000gn/T/nome-rebaseline-bfhu5_40/before/go-batch",
+          "/var/folders/rs/0t9zt6rj0kbclxsglm95f88w0000gn/T/nome-rebaseline-bfhu5_40/mixed",
+          "/Users/raystubbs/Projects/@3sln/nome/test",
+          "200"
+        ],
+        "docs": 200
+      },
+      "before-rust": {
+        "command": [
+          "/var/folders/rs/0t9zt6rj0kbclxsglm95f88w0000gn/T/nome-rebaseline-bfhu5_40/before/rust-batch",
+          "/var/folders/rs/0t9zt6rj0kbclxsglm95f88w0000gn/T/nome-rebaseline-bfhu5_40/mixed",
+          "/Users/raystubbs/Projects/@3sln/nome/test",
+          "200"
+        ],
+        "docs": 200
+      },
+      "after-go": {
+        "command": [
+          "/var/folders/rs/0t9zt6rj0kbclxsglm95f88w0000gn/T/nome-rebaseline-bfhu5_40/after/go-batch",
+          "/var/folders/rs/0t9zt6rj0kbclxsglm95f88w0000gn/T/nome-rebaseline-bfhu5_40/mixed",
+          "/Users/raystubbs/Projects/@3sln/nome/test",
+          "200"
+        ],
+        "docs": 200
+      },
+      "after-rust": {
+        "command": [
+          "/var/folders/rs/0t9zt6rj0kbclxsglm95f88w0000gn/T/nome-rebaseline-bfhu5_40/after/rust-batch",
+          "/var/folders/rs/0t9zt6rj0kbclxsglm95f88w0000gn/T/nome-rebaseline-bfhu5_40/mixed",
+          "/Users/raystubbs/Projects/@3sln/nome/test",
+          "200"
+        ],
+        "docs": 200
+      },
+      "chrome": {
+        "command": [
+          "node",
+          "/Users/raystubbs/Projects/@3sln/nome/bench/path10x/smalldocscdp.mjs",
+          "http://127.0.0.1:52037",
+          "19452",
+          "/var/folders/rs/0t9zt6rj0kbclxsglm95f88w0000gn/T/nome-rebaseline-bfhu5_40/chrome-mixed",
+          "200"
+        ],
+        "docs": 200,
+        "cdp": true
+      }
+    },
+    "invoices": {
+      "before-go": {
+        "command": [
+          "/var/folders/rs/0t9zt6rj0kbclxsglm95f88w0000gn/T/nome-rebaseline-bfhu5_40/before/go-batch",
+          "/var/folders/rs/0t9zt6rj0kbclxsglm95f88w0000gn/T/nome-rebaseline-bfhu5_40/invoices",
+          "/Users/raystubbs/Projects/@3sln/nome/test",
+          "100"
+        ],
+        "docs": 100
+      },
+      "before-rust": {
+        "command": [
+          "/var/folders/rs/0t9zt6rj0kbclxsglm95f88w0000gn/T/nome-rebaseline-bfhu5_40/before/rust-batch",
+          "/var/folders/rs/0t9zt6rj0kbclxsglm95f88w0000gn/T/nome-rebaseline-bfhu5_40/invoices",
+          "/Users/raystubbs/Projects/@3sln/nome/test",
+          "100"
+        ],
+        "docs": 100
+      },
+      "after-go": {
+        "command": [
+          "/var/folders/rs/0t9zt6rj0kbclxsglm95f88w0000gn/T/nome-rebaseline-bfhu5_40/after/go-batch",
+          "/var/folders/rs/0t9zt6rj0kbclxsglm95f88w0000gn/T/nome-rebaseline-bfhu5_40/invoices",
+          "/Users/raystubbs/Projects/@3sln/nome/test",
+          "100"
+        ],
+        "docs": 100
+      },
+      "after-rust": {
+        "command": [
+          "/var/folders/rs/0t9zt6rj0kbclxsglm95f88w0000gn/T/nome-rebaseline-bfhu5_40/after/rust-batch",
+          "/var/folders/rs/0t9zt6rj0kbclxsglm95f88w0000gn/T/nome-rebaseline-bfhu5_40/invoices",
+          "/Users/raystubbs/Projects/@3sln/nome/test",
+          "100"
+        ],
+        "docs": 100
+      },
+      "chrome": {
+        "command": [
+          "node",
+          "/Users/raystubbs/Projects/@3sln/nome/bench/path10x/smalldocscdp.mjs",
+          "http://127.0.0.1:52037",
+          "19452",
+          "/var/folders/rs/0t9zt6rj0kbclxsglm95f88w0000gn/T/nome-rebaseline-bfhu5_40/chrome-invoices",
+          "100"
+        ],
+        "docs": 100,
+        "cdp": true
+      }
+    },
+    "svg-invoices": {
+      "before-go": {
+        "command": [
+          "/var/folders/rs/0t9zt6rj0kbclxsglm95f88w0000gn/T/nome-rebaseline-bfhu5_40/before/go-batch",
+          "/var/folders/rs/0t9zt6rj0kbclxsglm95f88w0000gn/T/nome-rebaseline-bfhu5_40/svg-invoices",
+          "/Users/raystubbs/Projects/@3sln/nome/test",
+          "100"
+        ],
+        "docs": 100
+      },
+      "before-rust": {
+        "command": [
+          "/var/folders/rs/0t9zt6rj0kbclxsglm95f88w0000gn/T/nome-rebaseline-bfhu5_40/before/rust-batch",
+          "/var/folders/rs/0t9zt6rj0kbclxsglm95f88w0000gn/T/nome-rebaseline-bfhu5_40/svg-invoices",
+          "/Users/raystubbs/Projects/@3sln/nome/test",
+          "100"
+        ],
+        "docs": 100
+      },
+      "after-go": {
+        "command": [
+          "/var/folders/rs/0t9zt6rj0kbclxsglm95f88w0000gn/T/nome-rebaseline-bfhu5_40/after/go-batch",
+          "/var/folders/rs/0t9zt6rj0kbclxsglm95f88w0000gn/T/nome-rebaseline-bfhu5_40/svg-invoices",
+          "/Users/raystubbs/Projects/@3sln/nome/test",
+          "100"
+        ],
+        "docs": 100
+      },
+      "after-rust": {
+        "command": [
+          "/var/folders/rs/0t9zt6rj0kbclxsglm95f88w0000gn/T/nome-rebaseline-bfhu5_40/after/rust-batch",
+          "/var/folders/rs/0t9zt6rj0kbclxsglm95f88w0000gn/T/nome-rebaseline-bfhu5_40/svg-invoices",
+          "/Users/raystubbs/Projects/@3sln/nome/test",
+          "100"
+        ],
+        "docs": 100
+      },
+      "chrome": {
+        "command": [
+          "node",
+          "/Users/raystubbs/Projects/@3sln/nome/bench/path10x/smalldocscdp.mjs",
+          "http://127.0.0.1:52037",
+          "19452",
+          "/var/folders/rs/0t9zt6rj0kbclxsglm95f88w0000gn/T/nome-rebaseline-bfhu5_40/chrome-svg-invoices",
+          "100"
+        ],
+        "docs": 100,
+        "cdp": true
+      }
+    }
+  },
+  "samples": [
+    {
+      "workload": "mixed",
+      "tag": "chrome",
+      "rep": -1,
+      "cpu": 16.76,
+      "wall": 10.717980450000024,
+      "load_before": [
+        7.2138671875,
+        8.70263671875,
+        9.59326171875
+      ],
+      "load_after": [
+        6.44677734375,
+        8.3525390625,
+        9.43310546875
+      ],
+      "pages": 215,
+      "bytes": 5337987
+    },
+    {
+      "workload": "mixed",
+      "tag": "after-rust",
+      "rep": -1,
+      "cpu": 1.1840309999999992,
+      "wall": 1.4699469169136137,
+      "load_before": [
+        6.44677734375,
+        8.3525390625,
+        9.43310546875
+      ],
+      "load_after": [
+        6.44677734375,
+        8.3525390625,
+        9.43310546875
+      ],
+      "pages": 211,
+      "bytes": 4412487,
+      "harness_clock": "cpu",
+      "harness_seconds": 1.1818
+    },
+    {
+      "workload": "mixed",
+      "tag": "after-go",
+      "rep": -1,
+      "cpu": 2.482544,
+      "wall": 2.4733296658378094,
+      "load_before": [
+        6.44677734375,
+        8.3525390625,
+        9.43310546875
+      ],
+      "load_after": [
+        6.44677734375,
+        8.3525390625,
+        9.43310546875
+      ],
+      "pages": 211,
+      "bytes": 4412487,
+      "harness_clock": "wall",
+      "harness_seconds": 2.2016
+    },
+    {
+      "workload": "mixed",
+      "tag": "before-rust",
+      "rep": -1,
+      "cpu": 1.4035159999999989,
+      "wall": 1.6297019580379128,
+      "load_before": [
+        6.44677734375,
+        8.3525390625,
+        9.43310546875
+      ],
+      "load_after": [
+        6.17041015625,
+        8.263671875,
+        9.39501953125
+      ],
+      "pages": 211,
+      "bytes": 4412487,
+      "harness_clock": "cpu",
+      "harness_seconds": 1.4013
+    },
+    {
+      "workload": "mixed",
+      "tag": "before-go",
+      "rep": -1,
+      "cpu": 2.6889569999999976,
+      "wall": 2.7242067088373005,
+      "load_before": [
+        6.17041015625,
+        8.263671875,
+        9.39501953125
+      ],
+      "load_after": [
+        6.17041015625,
+        8.263671875,
+        9.39501953125
+      ],
+      "pages": 211,
+      "bytes": 4412487,
+      "harness_clock": "wall",
+      "harness_seconds": 2.4233
+    },
+    {
+      "workload": "mixed",
+      "tag": "before-go",
+      "rep": 0,
+      "cpu": 2.7987680000000017,
+      "wall": 2.52971254196018,
+      "load_before": [
+        6.17041015625,
+        8.263671875,
+        9.39501953125
+      ],
+      "load_after": [
+        6.07666015625,
+        8.20947265625,
+        9.369140625
+      ],
+      "pages": 211,
+      "bytes": 4412487,
+      "harness_clock": "wall",
+      "harness_seconds": 2.5248
+    },
+    {
+      "workload": "mixed",
+      "tag": "before-rust",
+      "rep": 0,
+      "cpu": 1.4099200000000005,
+      "wall": 1.4338345001451671,
+      "load_before": [
+        6.07666015625,
+        8.20947265625,
+        9.369140625
+      ],
+      "load_after": [
+        6.07666015625,
+        8.20947265625,
+        9.369140625
+      ],
+      "pages": 211,
+      "bytes": 4412487,
+      "harness_clock": "cpu",
+      "harness_seconds": 1.4067
+    },
+    {
+      "workload": "mixed",
+      "tag": "after-go",
+      "rep": 0,
+      "cpu": 2.4190720000000017,
+      "wall": 2.150779416086152,
+      "load_before": [
+        6.07666015625,
+        8.20947265625,
+        9.369140625
+      ],
+      "load_after": [
+        6.07666015625,
+        8.20947265625,
+        9.369140625
+      ],
+      "pages": 211,
+      "bytes": 4412487,
+      "harness_clock": "wall",
+      "harness_seconds": 2.1464
+    },
+    {
+      "workload": "mixed",
+      "tag": "after-rust",
+      "rep": 0,
+      "cpu": 1.1489589999999996,
+      "wall": 1.1674424579832703,
+      "load_before": [
+        6.07666015625,
+        8.20947265625,
+        9.369140625
+      ],
+      "load_after": [
+        5.830078125,
+        8.12255859375,
+        9.33154296875
+      ],
+      "pages": 211,
+      "bytes": 4412487,
+      "harness_clock": "cpu",
+      "harness_seconds": 1.1473
+    },
+    {
+      "workload": "mixed",
+      "tag": "chrome",
+      "rep": 0,
+      "cpu": 16.490000000000002,
+      "wall": 11.609976166999996,
+      "load_before": [
+        5.830078125,
+        8.12255859375,
+        9.33154296875
+      ],
+      "load_after": [
+        6.7177734375,
+        8.16943359375,
+        9.31396484375
+      ],
+      "pages": 215,
+      "bytes": 5337987
+    },
+    {
+      "workload": "mixed",
+      "tag": "chrome",
+      "rep": 1,
+      "cpu": 15.71,
+      "wall": 11.224000751000007,
+      "load_before": [
+        6.7177734375,
+        8.16943359375,
+        9.31396484375
+      ],
+      "load_after": [
+        6.75634765625,
+        8.05908203125,
+        9.240234375
+      ],
+      "pages": 215,
+      "bytes": 5337987
+    },
+    {
+      "workload": "mixed",
+      "tag": "after-rust",
+      "rep": 1,
+      "cpu": 1.1735169999999968,
+      "wall": 1.1902195839211345,
+      "load_before": [
+        6.75634765625,
+        8.05908203125,
+        9.240234375
+      ],
+      "load_after": [
+        6.615234375,
+        8.0078125,
+        9.21533203125
+      ],
+      "pages": 211,
+      "bytes": 4412487,
+      "harness_clock": "cpu",
+      "harness_seconds": 1.17
+    },
+    {
+      "workload": "mixed",
+      "tag": "after-go",
+      "rep": 1,
+      "cpu": 2.502535999999999,
+      "wall": 2.203671708004549,
+      "load_before": [
+        6.615234375,
+        8.0078125,
+        9.21533203125
+      ],
+      "load_after": [
+        6.615234375,
+        8.0078125,
+        9.21533203125
+      ],
+      "pages": 211,
+      "bytes": 4412487,
+      "harness_clock": "wall",
+      "harness_seconds": 2.1986
+    },
+    {
+      "workload": "mixed",
+      "tag": "before-rust",
+      "rep": 1,
+      "cpu": 1.4473220000000069,
+      "wall": 1.4928140831179917,
+      "load_before": [
+        6.615234375,
+        8.0078125,
+        9.21533203125
+      ],
+      "load_after": [
+        6.615234375,
+        8.0078125,
+        9.21533203125
+      ],
+      "pages": 211,
+      "bytes": 4412487,
+      "harness_clock": "cpu",
+      "harness_seconds": 1.443
+    },
+    {
+      "workload": "mixed",
+      "tag": "before-go",
+      "rep": 1,
+      "cpu": 2.7991709999999976,
+      "wall": 2.543147874996066,
+      "load_before": [
+        6.615234375,
+        8.0078125,
+        9.21533203125
+      ],
+      "load_after": [
+        6.40576171875,
+        7.94091796875,
+        9.1845703125
+      ],
+      "pages": 211,
+      "bytes": 4412487,
+      "harness_clock": "wall",
+      "harness_seconds": 2.5319
+    },
+    {
+      "workload": "mixed",
+      "tag": "before-go",
+      "rep": 2,
+      "cpu": 2.8023640000000043,
+      "wall": 2.581175833940506,
+      "load_before": [
+        6.40576171875,
+        7.94091796875,
+        9.1845703125
+      ],
+      "load_after": [
+        6.40576171875,
+        7.94091796875,
+        9.1845703125
+      ],
+      "pages": 211,
+      "bytes": 4412487,
+      "harness_clock": "wall",
+      "harness_seconds": 2.5768
+    },
+    {
+      "workload": "mixed",
+      "tag": "before-rust",
+      "rep": 2,
+      "cpu": 1.385301000000002,
+      "wall": 1.4387827918399125,
+      "load_before": [
+        6.40576171875,
+        7.94091796875,
+        9.1845703125
+      ],
+      "load_after": [
+        6.453125,
+        7.92529296875,
+        9.17138671875
+      ],
+      "pages": 211,
+      "bytes": 4412487,
+      "harness_clock": "cpu",
+      "harness_seconds": 1.3825
+    },
+    {
+      "workload": "mixed",
+      "tag": "after-go",
+      "rep": 2,
+      "cpu": 2.399827000000002,
+      "wall": 2.146340541075915,
+      "load_before": [
+        6.453125,
+        7.92529296875,
+        9.17138671875
+      ],
+      "load_after": [
+        6.453125,
+        7.92529296875,
+        9.17138671875
+      ],
+      "pages": 211,
+      "bytes": 4412487,
+      "harness_clock": "wall",
+      "harness_seconds": 2.1421
+    },
+    {
+      "workload": "mixed",
+      "tag": "after-rust",
+      "rep": 2,
+      "cpu": 1.1638109999999955,
+      "wall": 1.318269208073616,
+      "load_before": [
+        6.453125,
+        7.92529296875,
+        9.17138671875
+      ],
+      "load_after": [
+        6.453125,
+        7.92529296875,
+        9.17138671875
+      ],
+      "pages": 211,
+      "bytes": 4412487,
+      "harness_clock": "cpu",
+      "harness_seconds": 1.1618
+    },
+    {
+      "workload": "mixed",
+      "tag": "chrome",
+      "rep": 2,
+      "cpu": 16.77,
+      "wall": 12.747260512000013,
+      "load_before": [
+        6.453125,
+        7.92529296875,
+        9.17138671875
+      ],
+      "load_after": [
+        7.1474609375,
+        7.935546875,
+        9.1298828125
+      ],
+      "pages": 215,
+      "bytes": 5337987
+    },
+    {
+      "workload": "mixed",
+      "tag": "chrome",
+      "rep": 3,
+      "cpu": 17.44,
+      "wall": 13.082453092999994,
+      "load_before": [
+        7.1474609375,
+        7.935546875,
+        9.1298828125
+      ],
+      "load_after": [
+        8.1474609375,
+        8.10009765625,
+        9.1474609375
+      ],
+      "pages": 215,
+      "bytes": 5337987
+    },
+    {
+      "workload": "mixed",
+      "tag": "after-rust",
+      "rep": 3,
+      "cpu": 1.2027169999999998,
+      "wall": 1.3784523750655353,
+      "load_before": [
+        8.1474609375,
+        8.10009765625,
+        9.1474609375
+      ],
+      "load_after": [
+        8.29541015625,
+        8.13134765625,
+        9.15234375
+      ],
+      "pages": 211,
+      "bytes": 4412487,
+      "harness_clock": "cpu",
+      "harness_seconds": 1.2005
+    },
+    {
+      "workload": "mixed",
+      "tag": "after-go",
+      "rep": 3,
+      "cpu": 2.5952729999999917,
+      "wall": 2.404592291917652,
+      "load_before": [
+        8.29541015625,
+        8.13134765625,
+        9.15234375
+      ],
+      "load_after": [
+        8.29541015625,
+        8.13134765625,
+        9.15234375
+      ],
+      "pages": 211,
+      "bytes": 4412487,
+      "harness_clock": "wall",
+      "harness_seconds": 2.3645
+    },
+    {
+      "workload": "mixed",
+      "tag": "before-rust",
+      "rep": 3,
+      "cpu": 1.4055800000000076,
+      "wall": 1.426677708979696,
+      "load_before": [
+        8.29541015625,
+        8.13134765625,
+        9.15234375
+      ],
+      "load_after": [
+        8.03125,
+        8.0791015625,
+        9.1279296875
+      ],
+      "pages": 211,
+      "bytes": 4412487,
+      "harness_clock": "cpu",
+      "harness_seconds": 1.4032
+    },
+    {
+      "workload": "mixed",
+      "tag": "before-go",
+      "rep": 3,
+      "cpu": 2.8168350000000046,
+      "wall": 2.663898500148207,
+      "load_before": [
+        8.03125,
+        8.0791015625,
+        9.1279296875
+      ],
+      "load_after": [
+        8.03125,
+        8.0791015625,
+        9.1279296875
+      ],
+      "pages": 211,
+      "bytes": 4412487,
+      "harness_clock": "wall",
+      "harness_seconds": 2.6544
+    },
+    {
+      "workload": "mixed",
+      "tag": "before-go",
+      "rep": 4,
+      "cpu": 2.7734250000000102,
+      "wall": 2.4565247921273112,
+      "load_before": [
+        8.03125,
+        8.0791015625,
+        9.1279296875
+      ],
+      "load_after": [
+        7.7880859375,
+        8.02783203125,
+        9.103515625
+      ],
+      "pages": 211,
+      "bytes": 4412487,
+      "harness_clock": "wall",
+      "harness_seconds": 2.4514
+    },
+    {
+      "workload": "mixed",
+      "tag": "before-rust",
+      "rep": 4,
+      "cpu": 1.3805799999999877,
+      "wall": 1.3890492080245167,
+      "load_before": [
+        7.7880859375,
+        8.02783203125,
+        9.103515625
+      ],
+      "load_after": [
+        7.7880859375,
+        8.02783203125,
+        9.103515625
+      ],
+      "pages": 211,
+      "bytes": 4412487,
+      "harness_clock": "cpu",
+      "harness_seconds": 1.3788
+    },
+    {
+      "workload": "mixed",
+      "tag": "after-go",
+      "rep": 4,
+      "cpu": 2.3901710000000023,
+      "wall": 2.099109707865864,
+      "load_before": [
+        7.7880859375,
+        8.02783203125,
+        9.103515625
+      ],
+      "load_after": [
+        7.7880859375,
+        8.02783203125,
+        9.103515625
+      ],
+      "pages": 211,
+      "bytes": 4412487,
+      "harness_clock": "wall",
+      "harness_seconds": 2.0943
+    },
+    {
+      "workload": "mixed",
+      "tag": "after-rust",
+      "rep": 4,
+      "cpu": 1.1067579999999921,
+      "wall": 1.1131348328199238,
+      "load_before": [
+        7.7880859375,
+        8.02783203125,
+        9.103515625
+      ],
+      "load_after": [
+        7.7880859375,
+        8.02783203125,
+        9.103515625
+      ],
+      "pages": 211,
+      "bytes": 4412487,
+      "harness_clock": "cpu",
+      "harness_seconds": 1.1052
+    },
+    {
+      "workload": "mixed",
+      "tag": "chrome",
+      "rep": 4,
+      "cpu": 15.41,
+      "wall": 10.804285242999992,
+      "load_before": [
+        7.7880859375,
+        8.02783203125,
+        9.103515625
+      ],
+      "load_after": [
+        7.33740234375,
+        7.908203125,
+        9.02294921875
+      ],
+      "pages": 215,
+      "bytes": 5337987
+    },
+    {
+      "workload": "mixed",
+      "tag": "chrome",
+      "rep": 5,
+      "cpu": 15.51,
+      "wall": 11.144914333000003,
+      "load_before": [
+        7.33740234375,
+        7.908203125,
+        9.02294921875
+      ],
+      "load_after": [
+        7.166015625,
+        7.84423828125,
+        8.96826171875
+      ],
+      "pages": 215,
+      "bytes": 5337987
+    },
+    {
+      "workload": "mixed",
+      "tag": "after-rust",
+      "rep": 5,
+      "cpu": 1.1649870000000035,
+      "wall": 1.1756100000347942,
+      "load_before": [
+        7.166015625,
+        7.84423828125,
+        8.96826171875
+      ],
+      "load_after": [
+        7.166015625,
+        7.84423828125,
+        8.96826171875
+      ],
+      "pages": 211,
+      "bytes": 4412487,
+      "harness_clock": "cpu",
+      "harness_seconds": 1.1629
+    },
+    {
+      "workload": "mixed",
+      "tag": "after-go",
+      "rep": 5,
+      "cpu": 2.5046370000000096,
+      "wall": 2.182296499842778,
+      "load_before": [
+        7.166015625,
+        7.84423828125,
+        8.96826171875
+      ],
+      "load_after": [
+        7.166015625,
+        7.84423828125,
+        8.96826171875
+      ],
+      "pages": 211,
+      "bytes": 4412487,
+      "harness_clock": "wall",
+      "harness_seconds": 2.1782
+    },
+    {
+      "workload": "mixed",
+      "tag": "before-rust",
+      "rep": 5,
+      "cpu": 1.3787799999999848,
+      "wall": 1.3888797501567751,
+      "load_before": [
+        7.166015625,
+        7.84423828125,
+        8.96826171875
+      ],
+      "load_after": [
+        6.751953125,
+        7.7470703125,
+        8.92724609375
+      ],
+      "pages": 211,
+      "bytes": 4412487,
+      "harness_clock": "cpu",
+      "harness_seconds": 1.3755
+    },
+    {
+      "workload": "mixed",
+      "tag": "before-go",
+      "rep": 5,
+      "cpu": 2.7605840000000157,
+      "wall": 2.442081917077303,
+      "load_before": [
+        6.751953125,
+        7.7470703125,
+        8.92724609375
+      ],
+      "load_after": [
+        6.751953125,
+        7.7470703125,
+        8.92724609375
+      ],
+      "pages": 211,
+      "bytes": 4412487,
+      "harness_clock": "wall",
+      "harness_seconds": 2.438
+    },
+    {
+      "workload": "mixed",
+      "tag": "before-go",
+      "rep": 6,
+      "cpu": 2.781241999999999,
+      "wall": 2.4539487920701504,
+      "load_before": [
+        6.751953125,
+        7.7470703125,
+        8.92724609375
+      ],
+      "load_after": [
+        6.53125,
+        7.6845703125,
+        8.89794921875
+      ],
+      "pages": 211,
+      "bytes": 4412487,
+      "harness_clock": "wall",
+      "harness_seconds": 2.45
+    },
+    {
+      "workload": "mixed",
+      "tag": "before-rust",
+      "rep": 6,
+      "cpu": 1.385787999999998,
+      "wall": 1.391318584093824,
+      "load_before": [
+        6.53125,
+        7.6845703125,
+        8.89794921875
+      ],
+      "load_after": [
+        6.53125,
+        7.6845703125,
+        8.89794921875
+      ],
+      "pages": 211,
+      "bytes": 4412487,
+      "harness_clock": "cpu",
+      "harness_seconds": 1.384
+    },
+    {
+      "workload": "mixed",
+      "tag": "after-go",
+      "rep": 6,
+      "cpu": 2.486303999999997,
+      "wall": 2.2546940420288593,
+      "load_before": [
+        6.53125,
+        7.6845703125,
+        8.89794921875
+      ],
+      "load_after": [
+        6.53125,
+        7.6845703125,
+        8.89794921875
+      ],
+      "pages": 211,
+      "bytes": 4412487,
+      "harness_clock": "wall",
+      "harness_seconds": 2.2508
+    },
+    {
+      "workload": "mixed",
+      "tag": "after-rust",
+      "rep": 6,
+      "cpu": 1.1319730000000021,
+      "wall": 1.141579708782956,
+      "load_before": [
+        6.53125,
+        7.6845703125,
+        8.89794921875
+      ],
+      "load_after": [
+        6.48828125,
+        7.65625,
+        8.880859375
+      ],
+      "pages": 211,
+      "bytes": 4412487,
+      "harness_clock": "cpu",
+      "harness_seconds": 1.1299
+    },
+    {
+      "workload": "mixed",
+      "tag": "chrome",
+      "rep": 6,
+      "cpu": 16.1,
+      "wall": 12.164463122,
+      "load_before": [
+        6.48828125,
+        7.65625,
+        8.880859375
+      ],
+      "load_after": [
+        10.10400390625,
+        8.52197265625,
+        9.1572265625
+      ],
+      "pages": 215,
+      "bytes": 5337987
+    },
+    {
+      "workload": "mixed",
+      "tag": "chrome",
+      "rep": 7,
+      "cpu": 16.67,
+      "wall": 12.434060334999995,
+      "load_before": [
+        10.10400390625,
+        8.52197265625,
+        9.1572265625
+      ],
+      "load_after": [
+        16.5107421875,
+        10.2421875,
+        9.76318359375
+      ],
+      "pages": 215,
+      "bytes": 5337987
+    },
+    {
+      "workload": "mixed",
+      "tag": "after-rust",
+      "rep": 7,
+      "cpu": 1.2068009999999987,
+      "wall": 1.2955009168945253,
+      "load_before": [
+        16.5107421875,
+        10.2421875,
+        9.76318359375
+      ],
+      "load_after": [
+        15.7490234375,
+        10.18798828125,
+        9.74658203125
+      ],
+      "pages": 211,
+      "bytes": 4412487,
+      "harness_clock": "cpu",
+      "harness_seconds": 1.2045
+    },
+    {
+      "workload": "mixed",
+      "tag": "after-go",
+      "rep": 7,
+      "cpu": 2.571727999999993,
+      "wall": 2.3747882079333067,
+      "load_before": [
+        15.7490234375,
+        10.18798828125,
+        9.74658203125
+      ],
+      "load_after": [
+        15.7490234375,
+        10.18798828125,
+        9.74658203125
+      ],
+      "pages": 211,
+      "bytes": 4412487,
+      "harness_clock": "wall",
+      "harness_seconds": 2.3629
+    },
+    {
+      "workload": "mixed",
+      "tag": "before-rust",
+      "rep": 7,
+      "cpu": 1.4301000000000101,
+      "wall": 1.5315034580416977,
+      "load_before": [
+        15.7490234375,
+        10.18798828125,
+        9.74658203125
+      ],
+      "load_after": [
+        15.76904296875,
+        10.2841796875,
+        9.783203125
+      ],
+      "pages": 211,
+      "bytes": 4412487,
+      "harness_clock": "cpu",
+      "harness_seconds": 1.4276
+    },
+    {
+      "workload": "mixed",
+      "tag": "before-go",
+      "rep": 7,
+      "cpu": 2.843130000000002,
+      "wall": 2.6124887499026954,
+      "load_before": [
+        15.76904296875,
+        10.2841796875,
+        9.783203125
+      ],
+      "load_after": [
+        15.76904296875,
+        10.2841796875,
+        9.783203125
+      ],
+      "pages": 211,
+      "bytes": 4412487,
+      "harness_clock": "wall",
+      "harness_seconds": 2.6036
+    },
+    {
+      "workload": "mixed",
+      "tag": "before-go",
+      "rep": 8,
+      "cpu": 2.8411530000000056,
+      "wall": 2.6117394999600947,
+      "load_before": [
+        15.76904296875,
+        10.2841796875,
+        9.783203125
+      ],
+      "load_after": [
+        15.546875,
+        10.3291015625,
+        9.8017578125
+      ],
+      "pages": 211,
+      "bytes": 4412487,
+      "harness_clock": "wall",
+      "harness_seconds": 2.6073
+    },
+    {
+      "workload": "mixed",
+      "tag": "before-rust",
+      "rep": 8,
+      "cpu": 1.419838999999996,
+      "wall": 1.4969284578692168,
+      "load_before": [
+        15.546875,
+        10.3291015625,
+        9.8017578125
+      ],
+      "load_after": [
+        15.546875,
+        10.3291015625,
+        9.8017578125
+      ],
+      "pages": 211,
+      "bytes": 4412487,
+      "harness_clock": "cpu",
+      "harness_seconds": 1.4183
+    },
+    {
+      "workload": "mixed",
+      "tag": "after-go",
+      "rep": 8,
+      "cpu": 2.578829000000013,
+      "wall": 2.3649091660045087,
+      "load_before": [
+        15.546875,
+        10.3291015625,
+        9.8017578125
+      ],
+      "load_after": [
+        15.546875,
+        10.3291015625,
+        9.8017578125
+      ],
+      "pages": 211,
+      "bytes": 4412487,
+      "harness_clock": "wall",
+      "harness_seconds": 2.359
+    },
+    {
+      "workload": "mixed",
+      "tag": "after-rust",
+      "rep": 8,
+      "cpu": 1.2747659999999712,
+      "wall": 1.6168509589042515,
+      "load_before": [
+        15.546875,
+        10.3291015625,
+        9.8017578125
+      ],
+      "load_after": [
+        14.8623046875,
+        10.2734375,
+        9.78515625
+      ],
+      "pages": 211,
+      "bytes": 4412487,
+      "harness_clock": "cpu",
+      "harness_seconds": 1.2697
+    },
+    {
+      "workload": "mixed",
+      "tag": "chrome",
+      "rep": 8,
+      "cpu": 16.25,
+      "wall": 12.50401066499999,
+      "load_before": [
+        14.8623046875,
+        10.2734375,
+        9.78515625
+      ],
+      "load_after": [
+        12.38671875,
+        10.12890625,
+        9.75
+      ],
+      "pages": 215,
+      "bytes": 5337987
+    },
+    {
+      "workload": "mixed",
+      "tag": "chrome",
+      "rep": 9,
+      "cpu": 15.97,
+      "wall": 13.499859165999986,
+      "load_before": [
+        12.38671875,
+        10.12890625,
+        9.75
+      ],
+      "load_after": [
+        16.3623046875,
+        11.29736328125,
+        10.18505859375
+      ],
+      "pages": 215,
+      "bytes": 5337987
+    },
+    {
+      "workload": "mixed",
+      "tag": "after-rust",
+      "rep": 9,
+      "cpu": 1.1510379999999856,
+      "wall": 1.2546764169819653,
+      "load_before": [
+        16.3623046875,
+        11.29736328125,
+        10.18505859375
+      ],
+      "load_after": [
+        16.3623046875,
+        11.29736328125,
+        10.18505859375
+      ],
+      "pages": 211,
+      "bytes": 4412487,
+      "harness_clock": "cpu",
+      "harness_seconds": 1.1488
+    },
+    {
+      "workload": "mixed",
+      "tag": "after-go",
+      "rep": 9,
+      "cpu": 2.429275000000004,
+      "wall": 2.1522329999133945,
+      "load_before": [
+        16.3623046875,
+        11.29736328125,
+        10.18505859375
+      ],
+      "load_after": [
+        15.6123046875,
+        11.2255859375,
+        10.166015625
+      ],
+      "pages": 211,
+      "bytes": 4412487,
+      "harness_clock": "wall",
+      "harness_seconds": 2.1387
+    },
+    {
+      "workload": "mixed",
+      "tag": "before-rust",
+      "rep": 9,
+      "cpu": 1.3630089999999768,
+      "wall": 1.378805915825069,
+      "load_before": [
+        15.6123046875,
+        11.2255859375,
+        10.166015625
+      ],
+      "load_after": [
+        15.6123046875,
+        11.2255859375,
+        10.166015625
+      ],
+      "pages": 211,
+      "bytes": 4412487,
+      "harness_clock": "cpu",
+      "harness_seconds": 1.3608
+    },
+    {
+      "workload": "mixed",
+      "tag": "before-go",
+      "rep": 9,
+      "cpu": 2.7381819999999806,
+      "wall": 2.4351306669414043,
+      "load_before": [
+        15.6123046875,
+        11.2255859375,
+        10.166015625
+      ],
+      "load_after": [
+        14.68212890625,
+        11.10546875,
+        10.1298828125
+      ],
+      "pages": 211,
+      "bytes": 4412487,
+      "harness_clock": "wall",
+      "harness_seconds": 2.4265
+    },
+    {
+      "workload": "invoices",
+      "tag": "chrome",
+      "rep": -1,
+      "cpu": 8.27,
+      "wall": 6.568952670000003,
+      "load_before": [
+        14.68212890625,
+        11.10546875,
+        10.1298828125
+      ],
+      "load_after": [
+        13.42431640625,
+        11.0146484375,
+        10.11474609375
+      ],
+      "pages": 115,
+      "bytes": 3636338
+    },
+    {
+      "workload": "invoices",
+      "tag": "after-rust",
+      "rep": -1,
+      "cpu": 0.7450090000000102,
+      "wall": 0.773020250024274,
+      "load_before": [
+        13.42431640625,
+        11.0146484375,
+        10.11474609375
+      ],
+      "load_after": [
+        13.42431640625,
+        11.0146484375,
+        10.11474609375
+      ],
+      "pages": 111,
+      "bytes": 2396467,
+      "harness_clock": "cpu",
+      "harness_seconds": 0.7436
+    },
+    {
+      "workload": "invoices",
+      "tag": "after-go",
+      "rep": -1,
+      "cpu": 1.56555299999998,
+      "wall": 1.3917132089845836,
+      "load_before": [
+        13.42431640625,
+        11.0146484375,
+        10.11474609375
+      ],
+      "load_after": [
+        13.42431640625,
+        11.0146484375,
+        10.11474609375
+      ],
+      "pages": 111,
+      "bytes": 2396467,
+      "harness_clock": "wall",
+      "harness_seconds": 1.3877
+    },
+    {
+      "workload": "invoices",
+      "tag": "before-rust",
+      "rep": -1,
+      "cpu": 0.868969000000007,
+      "wall": 0.8816685830242932,
+      "load_before": [
+        13.42431640625,
+        11.0146484375,
+        10.11474609375
+      ],
+      "load_after": [
+        13.42431640625,
+        11.0146484375,
+        10.11474609375
+      ],
+      "pages": 111,
+      "bytes": 2396467,
+      "harness_clock": "cpu",
+      "harness_seconds": 0.8669
+    },
+    {
+      "workload": "invoices",
+      "tag": "before-go",
+      "rep": -1,
+      "cpu": 1.7264080000000206,
+      "wall": 1.6419301251880825,
+      "load_before": [
+        13.42431640625,
+        11.0146484375,
+        10.11474609375
+      ],
+      "load_after": [
+        13.42431640625,
+        11.0146484375,
+        10.11474609375
+      ],
+      "pages": 111,
+      "bytes": 2396467,
+      "harness_clock": "wall",
+      "harness_seconds": 1.6364
+    },
+    {
+      "workload": "invoices",
+      "tag": "before-go",
+      "rep": 0,
+      "cpu": 1.6932660000000084,
+      "wall": 1.540963500039652,
+      "load_before": [
+        13.42431640625,
+        11.0146484375,
+        10.11474609375
+      ],
+      "load_after": [
+        12.74951171875,
+        10.91455078125,
+        10.08447265625
+      ],
+      "pages": 111,
+      "bytes": 2396467,
+      "harness_clock": "wall",
+      "harness_seconds": 1.5369
+    },
+    {
+      "workload": "invoices",
+      "tag": "before-rust",
+      "rep": 0,
+      "cpu": 0.8666759999999982,
+      "wall": 0.8780371660832316,
+      "load_before": [
+        12.74951171875,
+        10.91455078125,
+        10.08447265625
+      ],
+      "load_after": [
+        12.74951171875,
+        10.91455078125,
+        10.08447265625
+      ],
+      "pages": 111,
+      "bytes": 2396467,
+      "harness_clock": "cpu",
+      "harness_seconds": 0.865
+    },
+    {
+      "workload": "invoices",
+      "tag": "after-go",
+      "rep": 0,
+      "cpu": 1.6000780000000105,
+      "wall": 1.4387171659618616,
+      "load_before": [
+        12.74951171875,
+        10.91455078125,
+        10.08447265625
+      ],
+      "load_after": [
+        12.74951171875,
+        10.91455078125,
+        10.08447265625
+      ],
+      "pages": 111,
+      "bytes": 2396467,
+      "harness_clock": "wall",
+      "harness_seconds": 1.4338
+    },
+    {
+      "workload": "invoices",
+      "tag": "after-rust",
+      "rep": 0,
+      "cpu": 0.7575049999999806,
+      "wall": 0.7638062501791865,
+      "load_before": [
+        12.74951171875,
+        10.91455078125,
+        10.08447265625
+      ],
+      "load_after": [
+        12.74951171875,
+        10.91455078125,
+        10.08447265625
+      ],
+      "pages": 111,
+      "bytes": 2396467,
+      "harness_clock": "cpu",
+      "harness_seconds": 0.7545
+    },
+    {
+      "workload": "invoices",
+      "tag": "chrome",
+      "rep": 0,
+      "cpu": 8.0,
+      "wall": 6.044917210999989,
+      "load_before": [
+        12.74951171875,
+        10.91455078125,
+        10.08447265625
+      ],
+      "load_after": [
+        14.08203125,
+        11.26806640625,
+        10.22265625
+      ],
+      "pages": 115,
+      "bytes": 3636338
+    },
+    {
+      "workload": "invoices",
+      "tag": "chrome",
+      "rep": 1,
+      "cpu": 8.66,
+      "wall": 6.709890791000004,
+      "load_before": [
+        14.08203125,
+        11.26806640625,
+        10.22265625
+      ],
+      "load_after": [
+        15.14697265625,
+        11.60595703125,
+        10.35888671875
+      ],
+      "pages": 115,
+      "bytes": 3636338
+    },
+    {
+      "workload": "invoices",
+      "tag": "after-rust",
+      "rep": 1,
+      "cpu": 0.7232490000000098,
+      "wall": 0.7258566250093281,
+      "load_before": [
+        15.14697265625,
+        11.60595703125,
+        10.35888671875
+      ],
+      "load_after": [
+        15.14697265625,
+        11.60595703125,
+        10.35888671875
+      ],
+      "pages": 111,
+      "bytes": 2396467,
+      "harness_clock": "cpu",
+      "harness_seconds": 0.7205
+    },
+    {
+      "workload": "invoices",
+      "tag": "after-go",
+      "rep": 1,
+      "cpu": 1.530625999999998,
+      "wall": 1.3761766250245273,
+      "load_before": [
+        15.14697265625,
+        11.60595703125,
+        10.35888671875
+      ],
+      "load_after": [
+        14.173828125,
+        11.462890625,
+        10.3154296875
+      ],
+      "pages": 111,
+      "bytes": 2396467,
+      "harness_clock": "wall",
+      "harness_seconds": 1.3717
+    },
+    {
+      "workload": "invoices",
+      "tag": "before-rust",
+      "rep": 1,
+      "cpu": 0.8505849999999953,
+      "wall": 0.854306458029896,
+      "load_before": [
+        14.173828125,
+        11.462890625,
+        10.3154296875
+      ],
+      "load_after": [
+        14.173828125,
+        11.462890625,
+        10.3154296875
+      ],
+      "pages": 111,
+      "bytes": 2396467,
+      "harness_clock": "cpu",
+      "harness_seconds": 0.8485
+    },
+    {
+      "workload": "invoices",
+      "tag": "before-go",
+      "rep": 1,
+      "cpu": 2.556732000000011,
+      "wall": 2.7842659160960466,
+      "load_before": [
+        14.173828125,
+        11.462890625,
+        10.3154296875
+      ],
+      "load_after": [
+        14.173828125,
+        11.462890625,
+        10.3154296875
+      ],
+      "pages": 111,
+      "bytes": 2396467,
+      "harness_clock": "wall",
+      "harness_seconds": 2.7798
+    },
+    {
+      "workload": "invoices",
+      "tag": "before-go",
+      "rep": 2,
+      "cpu": 2.6390429999999867,
+      "wall": 3.1942867499310523,
+      "load_before": [
+        14.173828125,
+        11.462890625,
+        10.3154296875
+      ],
+      "load_after": [
+        17.20263671875,
+        12.1357421875,
+        10.5595703125
+      ],
+      "pages": 111,
+      "bytes": 2396467,
+      "harness_clock": "wall",
+      "harness_seconds": 3.187
+    },
+    {
+      "workload": "invoices",
+      "tag": "before-rust",
+      "rep": 2,
+      "cpu": 0.8733390000000014,
+      "wall": 0.8780768751166761,
+      "load_before": [
+        17.20263671875,
+        12.1357421875,
+        10.5595703125
+      ],
+      "load_after": [
+        17.20263671875,
+        12.1357421875,
+        10.5595703125
+      ],
+      "pages": 111,
+      "bytes": 2396467,
+      "harness_clock": "cpu",
+      "harness_seconds": 0.8705
+    },
+    {
+      "workload": "invoices",
+      "tag": "after-go",
+      "rep": 2,
+      "cpu": 1.6210129999999765,
+      "wall": 1.4594847920816392,
+      "load_before": [
+        17.20263671875,
+        12.1357421875,
+        10.5595703125
+      ],
+      "load_after": [
+        16.46533203125,
+        12.06689453125,
+        10.54443359375
+      ],
+      "pages": 111,
+      "bytes": 2396467,
+      "harness_clock": "wall",
+      "harness_seconds": 1.4554
+    },
+    {
+      "workload": "invoices",
+      "tag": "after-rust",
+      "rep": 2,
+      "cpu": 0.7558979999999877,
+      "wall": 0.7694445829838514,
+      "load_before": [
+        16.46533203125,
+        12.06689453125,
+        10.54443359375
+      ],
+      "load_after": [
+        16.46533203125,
+        12.06689453125,
+        10.54443359375
+      ],
+      "pages": 111,
+      "bytes": 2396467,
+      "harness_clock": "cpu",
+      "harness_seconds": 0.7539
+    },
+    {
+      "workload": "invoices",
+      "tag": "chrome",
+      "rep": 2,
+      "cpu": 8.32,
+      "wall": 6.235415122999998,
+      "load_before": [
+        16.46533203125,
+        12.06689453125,
+        10.54443359375
+      ],
+      "load_after": [
+        15.802734375,
+        12.11669921875,
+        10.5869140625
+      ],
+      "pages": 115,
+      "bytes": 3636338
+    },
+    {
+      "workload": "invoices",
+      "tag": "chrome",
+      "rep": 3,
+      "cpu": 8.45,
+      "wall": 6.06036712199999,
+      "load_before": [
+        15.802734375,
+        12.11669921875,
+        10.5869140625
+      ],
+      "load_after": [
+        13.68017578125,
+        11.83154296875,
+        10.51171875
+      ],
+      "pages": 115,
+      "bytes": 3636338
+    },
+    {
+      "workload": "invoices",
+      "tag": "after-rust",
+      "rep": 3,
+      "cpu": 0.747720000000001,
+      "wall": 0.7585305829998106,
+      "load_before": [
+        13.68017578125,
+        11.83154296875,
+        10.51171875
+      ],
+      "load_after": [
+        13.68017578125,
+        11.83154296875,
+        10.51171875
+      ],
+      "pages": 111,
+      "bytes": 2396467,
+      "harness_clock": "cpu",
+      "harness_seconds": 0.7459
+    },
+    {
+      "workload": "invoices",
+      "tag": "after-go",
+      "rep": 3,
+      "cpu": 1.554949999999991,
+      "wall": 1.4050587499514222,
+      "load_before": [
+        13.68017578125,
+        11.83154296875,
+        10.51171875
+      ],
+      "load_after": [
+        13.68017578125,
+        11.83154296875,
+        10.51171875
+      ],
+      "pages": 111,
+      "bytes": 2396467,
+      "harness_clock": "wall",
+      "harness_seconds": 1.4006
+    },
+    {
+      "workload": "invoices",
+      "tag": "before-rust",
+      "rep": 3,
+      "cpu": 0.8725550000000339,
+      "wall": 0.886415750021115,
+      "load_before": [
+        13.68017578125,
+        11.83154296875,
+        10.51171875
+      ],
+      "load_after": [
+        13.68017578125,
+        11.83154296875,
+        10.51171875
+      ],
+      "pages": 111,
+      "bytes": 2396467,
+      "harness_clock": "cpu",
+      "harness_seconds": 0.8709
+    },
+    {
+      "workload": "invoices",
+      "tag": "before-go",
+      "rep": 3,
+      "cpu": 1.7687920000000048,
+      "wall": 1.6491403749678284,
+      "load_before": [
+        13.68017578125,
+        11.83154296875,
+        10.51171875
+      ],
+      "load_after": [
+        13.68017578125,
+        11.83154296875,
+        10.51171875
+      ],
+      "pages": 111,
+      "bytes": 2396467,
+      "harness_clock": "wall",
+      "harness_seconds": 1.6439
+    },
+    {
+      "workload": "invoices",
+      "tag": "before-go",
+      "rep": 4,
+      "cpu": 1.8382489999999905,
+      "wall": 1.7043908750638366,
+      "load_before": [
+        13.68017578125,
+        11.83154296875,
+        10.51171875
+      ],
+      "load_after": [
+        12.90478515625,
+        11.701171875,
+        10.47314453125
+      ],
+      "pages": 111,
+      "bytes": 2396467,
+      "harness_clock": "wall",
+      "harness_seconds": 1.7005
+    },
+    {
+      "workload": "invoices",
+      "tag": "before-rust",
+      "rep": 4,
+      "cpu": 0.9082469999999887,
+      "wall": 0.9350893329828978,
+      "load_before": [
+        12.90478515625,
+        11.701171875,
+        10.47314453125
+      ],
+      "load_after": [
+        12.90478515625,
+        11.701171875,
+        10.47314453125
+      ],
+      "pages": 111,
+      "bytes": 2396467,
+      "harness_clock": "cpu",
+      "harness_seconds": 0.9052
+    },
+    {
+      "workload": "invoices",
+      "tag": "after-go",
+      "rep": 4,
+      "cpu": 1.663408999999973,
+      "wall": 1.5328454580157995,
+      "load_before": [
+        12.90478515625,
+        11.701171875,
+        10.47314453125
+      ],
+      "load_after": [
+        12.90478515625,
+        11.701171875,
+        10.47314453125
+      ],
+      "pages": 111,
+      "bytes": 2396467,
+      "harness_clock": "wall",
+      "harness_seconds": 1.5272
+    },
+    {
+      "workload": "invoices",
+      "tag": "after-rust",
+      "rep": 4,
+      "cpu": 0.7722590000000054,
+      "wall": 0.7923124581575394,
+      "load_before": [
+        12.90478515625,
+        11.701171875,
+        10.47314453125
+      ],
+      "load_after": [
+        12.90478515625,
+        11.701171875,
+        10.47314453125
+      ],
+      "pages": 111,
+      "bytes": 2396467,
+      "harness_clock": "cpu",
+      "harness_seconds": 0.7704
+    },
+    {
+      "workload": "invoices",
+      "tag": "chrome",
+      "rep": 4,
+      "cpu": 8.13,
+      "wall": 5.955534081,
+      "load_before": [
+        12.90478515625,
+        11.701171875,
+        10.47314453125
+      ],
+      "load_after": [
+        11.36865234375,
+        11.4208984375,
+        10.39404296875
+      ],
+      "pages": 115,
+      "bytes": 3636338
+    },
+    {
+      "workload": "invoices",
+      "tag": "chrome",
+      "rep": 5,
+      "cpu": 7.94,
+      "wall": 5.619066456999995,
+      "load_before": [
+        11.36865234375,
+        11.4208984375,
+        10.39404296875
+      ],
+      "load_after": [
+        10.39404296875,
+        11.203125,
+        10.333984375
+      ],
+      "pages": 115,
+      "bytes": 3636338
+    },
+    {
+      "workload": "invoices",
+      "tag": "after-rust",
+      "rep": 5,
+      "cpu": 0.7274409999999847,
+      "wall": 0.7322192920837551,
+      "load_before": [
+        10.39404296875,
+        11.203125,
+        10.333984375
+      ],
+      "load_after": [
+        10.39404296875,
+        11.203125,
+        10.333984375
+      ],
+      "pages": 111,
+      "bytes": 2396467,
+      "harness_clock": "cpu",
+      "harness_seconds": 0.7259
+    },
+    {
+      "workload": "invoices",
+      "tag": "after-go",
+      "rep": 5,
+      "cpu": 1.579295000000002,
+      "wall": 1.426588709000498,
+      "load_before": [
+        10.39404296875,
+        11.203125,
+        10.333984375
+      ],
+      "load_after": [
+        10.39404296875,
+        11.203125,
+        10.333984375
+      ],
+      "pages": 111,
+      "bytes": 2396467,
+      "harness_clock": "wall",
+      "harness_seconds": 1.4169
+    },
+    {
+      "workload": "invoices",
+      "tag": "before-rust",
+      "rep": 5,
+      "cpu": 0.8795450000000358,
+      "wall": 0.899912792025134,
+      "load_before": [
+        10.39404296875,
+        11.203125,
+        10.333984375
+      ],
+      "load_after": [
+        10.39404296875,
+        11.203125,
+        10.333984375
+      ],
+      "pages": 111,
+      "bytes": 2396467,
+      "harness_clock": "cpu",
+      "harness_seconds": 0.8761
+    },
+    {
+      "workload": "invoices",
+      "tag": "before-go",
+      "rep": 5,
+      "cpu": 1.7097710000000035,
+      "wall": 1.5748190840240568,
+      "load_before": [
+        10.39404296875,
+        11.203125,
+        10.333984375
+      ],
+      "load_after": [
+        10.4423828125,
+        11.19970703125,
+        10.33740234375
+      ],
+      "pages": 111,
+      "bytes": 2396467,
+      "harness_clock": "wall",
+      "harness_seconds": 1.5662
+    },
+    {
+      "workload": "invoices",
+      "tag": "before-go",
+      "rep": 6,
+      "cpu": 1.727242000000004,
+      "wall": 1.6705418329220265,
+      "load_before": [
+        10.4423828125,
+        11.19970703125,
+        10.33740234375
+      ],
+      "load_after": [
+        10.4423828125,
+        11.19970703125,
+        10.33740234375
+      ],
+      "pages": 111,
+      "bytes": 2396467,
+      "harness_clock": "wall",
+      "harness_seconds": 1.6665
+    },
+    {
+      "workload": "invoices",
+      "tag": "before-rust",
+      "rep": 6,
+      "cpu": 0.8660929999999922,
+      "wall": 0.9153455828782171,
+      "load_before": [
+        10.4423828125,
+        11.19970703125,
+        10.33740234375
+      ],
+      "load_after": [
+        10.4423828125,
+        11.19970703125,
+        10.33740234375
+      ],
+      "pages": 111,
+      "bytes": 2396467,
+      "harness_clock": "cpu",
+      "harness_seconds": 0.8646
+    },
+    {
+      "workload": "invoices",
+      "tag": "after-go",
+      "rep": 6,
+      "cpu": 1.5391210000000228,
+      "wall": 1.416276958072558,
+      "load_before": [
+        10.4423828125,
+        11.19970703125,
+        10.33740234375
+      ],
+      "load_after": [
+        10.4423828125,
+        11.19970703125,
+        10.33740234375
+      ],
+      "pages": 111,
+      "bytes": 2396467,
+      "harness_clock": "wall",
+      "harness_seconds": 1.412
+    },
+    {
+      "workload": "invoices",
+      "tag": "after-rust",
+      "rep": 6,
+      "cpu": 0.7407999999999788,
+      "wall": 0.8003699579276145,
+      "load_before": [
+        10.4423828125,
+        11.19970703125,
+        10.33740234375
+      ],
+      "load_after": [
+        9.92626953125,
+        11.080078125,
+        10.2998046875
+      ],
+      "pages": 111,
+      "bytes": 2396467,
+      "harness_clock": "cpu",
+      "harness_seconds": 0.739
+    },
+    {
+      "workload": "invoices",
+      "tag": "chrome",
+      "rep": 6,
+      "cpu": 8.5,
+      "wall": 6.855343792000006,
+      "load_before": [
+        9.92626953125,
+        11.080078125,
+        10.2998046875
+      ],
+      "load_after": [
+        10.62646484375,
+        11.20068359375,
+        10.357421875
+      ],
+      "pages": 115,
+      "bytes": 3636338
+    },
+    {
+      "workload": "invoices",
+      "tag": "chrome",
+      "rep": 7,
+      "cpu": 8.25,
+      "wall": 6.661885129999996,
+      "load_before": [
+        10.62646484375,
+        11.20068359375,
+        10.357421875
+      ],
+      "load_after": [
+        9.9150390625,
+        11.0244140625,
+        10.30908203125
+      ],
+      "pages": 115,
+      "bytes": 3636338
+    },
+    {
+      "workload": "invoices",
+      "tag": "after-rust",
+      "rep": 7,
+      "cpu": 0.7241720000000242,
+      "wall": 0.7583220000378788,
+      "load_before": [
+        9.9150390625,
+        11.0244140625,
+        10.30908203125
+      ],
+      "load_after": [
+        9.9150390625,
+        11.0244140625,
+        10.30908203125
+      ],
+      "pages": 111,
+      "bytes": 2396467,
+      "harness_clock": "cpu",
+      "harness_seconds": 0.7223
+    },
+    {
+      "workload": "invoices",
+      "tag": "after-go",
+      "rep": 7,
+      "cpu": 1.5225870000000157,
+      "wall": 1.4009213750250638,
+      "load_before": [
+        9.9150390625,
+        11.0244140625,
+        10.30908203125
+      ],
+      "load_after": [
+        9.9150390625,
+        11.0244140625,
+        10.30908203125
+      ],
+      "pages": 111,
+      "bytes": 2396467,
+      "harness_clock": "wall",
+      "harness_seconds": 1.3921
+    },
+    {
+      "workload": "invoices",
+      "tag": "before-rust",
+      "rep": 7,
+      "cpu": 0.8705610000000235,
+      "wall": 0.9296169590670615,
+      "load_before": [
+        9.9150390625,
+        11.0244140625,
+        10.30908203125
+      ],
+      "load_after": [
+        9.9150390625,
+        11.0244140625,
+        10.30908203125
+      ],
+      "pages": 111,
+      "bytes": 2396467,
+      "harness_clock": "cpu",
+      "harness_seconds": 0.8685
+    },
+    {
+      "workload": "invoices",
+      "tag": "before-go",
+      "rep": 7,
+      "cpu": 1.7675660000000022,
+      "wall": 1.6155010422226042,
+      "load_before": [
+        9.9150390625,
+        11.0244140625,
+        10.30908203125
+      ],
+      "load_after": [
+        9.76123046875,
+        10.97412109375,
+        10.29541015625
+      ],
+      "pages": 111,
+      "bytes": 2396467,
+      "harness_clock": "wall",
+      "harness_seconds": 1.607
+    },
+    {
+      "workload": "invoices",
+      "tag": "before-go",
+      "rep": 8,
+      "cpu": 1.7051549999999907,
+      "wall": 1.539250709116459,
+      "load_before": [
+        9.76123046875,
+        10.97412109375,
+        10.29541015625
+      ],
+      "load_after": [
+        9.76123046875,
+        10.97412109375,
+        10.29541015625
+      ],
+      "pages": 111,
+      "bytes": 2396467,
+      "harness_clock": "wall",
+      "harness_seconds": 1.5351
+    },
+    {
+      "workload": "invoices",
+      "tag": "before-rust",
+      "rep": 8,
+      "cpu": 0.8525709999999975,
+      "wall": 0.8856087918393314,
+      "load_before": [
+        9.76123046875,
+        10.97412109375,
+        10.29541015625
+      ],
+      "load_after": [
+        9.76123046875,
+        10.97412109375,
+        10.29541015625
+      ],
+      "pages": 111,
+      "bytes": 2396467,
+      "harness_clock": "cpu",
+      "harness_seconds": 0.851
+    },
+    {
+      "workload": "invoices",
+      "tag": "after-go",
+      "rep": 8,
+      "cpu": 1.6925169999999952,
+      "wall": 1.6992471660487354,
+      "load_before": [
+        9.76123046875,
+        10.97412109375,
+        10.29541015625
+      ],
+      "load_after": [
+        9.76123046875,
+        10.97412109375,
+        10.29541015625
+      ],
+      "pages": 111,
+      "bytes": 2396467,
+      "harness_clock": "wall",
+      "harness_seconds": 1.6953
+    },
+    {
+      "workload": "invoices",
+      "tag": "after-rust",
+      "rep": 8,
+      "cpu": 0.6994229999999817,
+      "wall": 0.7132600829936564,
+      "load_before": [
+        9.76123046875,
+        10.97412109375,
+        10.29541015625
+      ],
+      "load_after": [
+        9.1396484375,
+        10.82470703125,
+        10.24658203125
+      ],
+      "pages": 111,
+      "bytes": 2396467,
+      "harness_clock": "cpu",
+      "harness_seconds": 0.6978
+    },
+    {
+      "workload": "invoices",
+      "tag": "chrome",
+      "rep": 8,
+      "cpu": 8.01,
+      "wall": 5.652782210000003,
+      "load_before": [
+        9.1396484375,
+        10.82470703125,
+        10.24658203125
+      ],
+      "load_after": [
+        9.9345703125,
+        10.94384765625,
+        10.2958984375
+      ],
+      "pages": 115,
+      "bytes": 3636338
+    },
+    {
+      "workload": "invoices",
+      "tag": "chrome",
+      "rep": 9,
+      "cpu": 8.42,
+      "wall": 5.669674661999993,
+      "load_before": [
+        9.9345703125,
+        10.94384765625,
+        10.2958984375
+      ],
+      "load_after": [
+        9.72021484375,
+        10.84716796875,
+        10.2724609375
+      ],
+      "pages": 115,
+      "bytes": 3636338
+    },
+    {
+      "workload": "invoices",
+      "tag": "after-rust",
+      "rep": 9,
+      "cpu": 0.7486420000000038,
+      "wall": 0.7589372920338064,
+      "load_before": [
+        9.72021484375,
+        10.84716796875,
+        10.2724609375
+      ],
+      "load_after": [
+        9.72021484375,
+        10.84716796875,
+        10.2724609375
+      ],
+      "pages": 111,
+      "bytes": 2396467,
+      "harness_clock": "cpu",
+      "harness_seconds": 0.7456
+    },
+    {
+      "workload": "invoices",
+      "tag": "after-go",
+      "rep": 9,
+      "cpu": 1.6076880000000102,
+      "wall": 1.410556374816224,
+      "load_before": [
+        9.72021484375,
+        10.84716796875,
+        10.2724609375
+      ],
+      "load_after": [
+        9.72021484375,
+        10.84716796875,
+        10.2724609375
+      ],
+      "pages": 111,
+      "bytes": 2396467,
+      "harness_clock": "wall",
+      "harness_seconds": 1.4061
+    },
+    {
+      "workload": "invoices",
+      "tag": "before-rust",
+      "rep": 9,
+      "cpu": 0.8429719999999747,
+      "wall": 0.8476054591592401,
+      "load_before": [
+        9.72021484375,
+        10.84716796875,
+        10.2724609375
+      ],
+      "load_after": [
+        9.72021484375,
+        10.84716796875,
+        10.2724609375
+      ],
+      "pages": 111,
+      "bytes": 2396467,
+      "harness_clock": "cpu",
+      "harness_seconds": 0.8413
+    },
+    {
+      "workload": "invoices",
+      "tag": "before-go",
+      "rep": 9,
+      "cpu": 1.704638000000017,
+      "wall": 1.5568222089204937,
+      "load_before": [
+        9.72021484375,
+        10.84716796875,
+        10.2724609375
+      ],
+      "load_after": [
+        9.181640625,
+        10.716796875,
+        10.2294921875
+      ],
+      "pages": 111,
+      "bytes": 2396467,
+      "harness_clock": "wall",
+      "harness_seconds": 1.553
+    },
+    {
+      "workload": "svg-invoices",
+      "tag": "chrome",
+      "rep": -1,
+      "cpu": 8.08,
+      "wall": 6.6511516709999965,
+      "load_before": [
+        9.181640625,
+        10.716796875,
+        10.2294921875
+      ],
+      "load_after": [
+        11.53515625,
+        11.19482421875,
+        10.41015625
+      ],
+      "pages": 115,
+      "bytes": 3741466
+    },
+    {
+      "workload": "svg-invoices",
+      "tag": "after-rust",
+      "rep": -1,
+      "cpu": 0.8308539999999596,
+      "wall": 0.8467464160639793,
+      "load_before": [
+        11.53515625,
+        11.19482421875,
+        10.41015625
+      ],
+      "load_after": [
+        11.53515625,
+        11.19482421875,
+        10.41015625
+      ],
+      "pages": 111,
+      "bytes": 2570121,
+      "harness_clock": "cpu",
+      "harness_seconds": 0.8286
+    },
+    {
+      "workload": "svg-invoices",
+      "tag": "after-go",
+      "rep": -1,
+      "cpu": 1.7303190000000512,
+      "wall": 1.5600237499456853,
+      "load_before": [
+        11.53515625,
+        11.19482421875,
+        10.41015625
+      ],
+      "load_after": [
+        11.53515625,
+        11.19482421875,
+        10.41015625
+      ],
+      "pages": 111,
+      "bytes": 2570121,
+      "harness_clock": "wall",
+      "harness_seconds": 1.5559
+    },
+    {
+      "workload": "svg-invoices",
+      "tag": "before-rust",
+      "rep": -1,
+      "cpu": 0.929271,
+      "wall": 0.934992125025019,
+      "load_before": [
+        11.53515625,
+        11.19482421875,
+        10.41015625
+      ],
+      "load_after": [
+        11.091796875,
+        11.1083984375,
+        10.38427734375
+      ],
+      "pages": 111,
+      "bytes": 2570121,
+      "harness_clock": "cpu",
+      "harness_seconds": 0.9276
+    },
+    {
+      "workload": "svg-invoices",
+      "tag": "before-go",
+      "rep": -1,
+      "cpu": 1.8699780000000175,
+      "wall": 1.6970287498552352,
+      "load_before": [
+        11.091796875,
+        11.1083984375,
+        10.38427734375
+      ],
+      "load_after": [
+        11.091796875,
+        11.1083984375,
+        10.38427734375
+      ],
+      "pages": 111,
+      "bytes": 2570121,
+      "harness_clock": "wall",
+      "harness_seconds": 1.6929
+    },
+    {
+      "workload": "svg-invoices",
+      "tag": "before-go",
+      "rep": 0,
+      "cpu": 1.8726840000000067,
+      "wall": 1.6991127498913556,
+      "load_before": [
+        11.091796875,
+        11.1083984375,
+        10.38427734375
+      ],
+      "load_after": [
+        11.091796875,
+        11.1083984375,
+        10.38427734375
+      ],
+      "pages": 111,
+      "bytes": 2570121,
+      "harness_clock": "wall",
+      "harness_seconds": 1.6952
+    },
+    {
+      "workload": "svg-invoices",
+      "tag": "before-rust",
+      "rep": 0,
+      "cpu": 1.0769369999999867,
+      "wall": 1.3018145421519876,
+      "load_before": [
+        11.091796875,
+        11.1083984375,
+        10.38427734375
+      ],
+      "load_after": [
+        12.765625,
+        11.455078125,
+        10.5107421875
+      ],
+      "pages": 111,
+      "bytes": 2570121,
+      "harness_clock": "cpu",
+      "harness_seconds": 1.0751
+    },
+    {
+      "workload": "svg-invoices",
+      "tag": "after-go",
+      "rep": 0,
+      "cpu": 3.099671999999998,
+      "wall": 3.6695798749569803,
+      "load_before": [
+        12.765625,
+        11.455078125,
+        10.5107421875
+      ],
+      "load_after": [
+        12.765625,
+        11.455078125,
+        10.5107421875
+      ],
+      "pages": 111,
+      "bytes": 2570121,
+      "harness_clock": "wall",
+      "harness_seconds": 3.6554
+    },
+    {
+      "workload": "svg-invoices",
+      "tag": "after-rust",
+      "rep": 0,
+      "cpu": 0.8728429999999889,
+      "wall": 0.8968500411137938,
+      "load_before": [
+        12.765625,
+        11.455078125,
+        10.5107421875
+      ],
+      "load_after": [
+        12.765625,
+        11.455078125,
+        10.5107421875
+      ],
+      "pages": 111,
+      "bytes": 2570121,
+      "harness_clock": "cpu",
+      "harness_seconds": 0.8699
+    },
+    {
+      "workload": "svg-invoices",
+      "tag": "chrome",
+      "rep": 0,
+      "cpu": 8.32,
+      "wall": 5.889704247999997,
+      "load_before": [
+        12.765625,
+        11.455078125,
+        10.5107421875
+      ],
+      "load_after": [
+        11.88818359375,
+        11.3193359375,
+        10.47802734375
+      ],
+      "pages": 115,
+      "bytes": 3741466
+    },
+    {
+      "workload": "svg-invoices",
+      "tag": "chrome",
+      "rep": 1,
+      "cpu": 8.72,
+      "wall": 6.162609997999998,
+      "load_before": [
+        11.88818359375,
+        11.3193359375,
+        10.47802734375
+      ],
+      "load_after": [
+        11.7578125,
+        11.31884765625,
+        10.4921875
+      ],
+      "pages": 115,
+      "bytes": 3741466
+    },
+    {
+      "workload": "svg-invoices",
+      "tag": "after-rust",
+      "rep": 1,
+      "cpu": 0.8429839999999729,
+      "wall": 0.9220132080372423,
+      "load_before": [
+        11.7578125,
+        11.31884765625,
+        10.4921875
+      ],
+      "load_after": [
+        11.7578125,
+        11.31884765625,
+        10.4921875
+      ],
+      "pages": 111,
+      "bytes": 2570121,
+      "harness_clock": "cpu",
+      "harness_seconds": 0.8412
+    },
+    {
+      "workload": "svg-invoices",
+      "tag": "after-go",
+      "rep": 1,
+      "cpu": 1.9240800000000036,
+      "wall": 1.7512180840130895,
+      "load_before": [
+        11.7578125,
+        11.31884765625,
+        10.4921875
+      ],
+      "load_after": [
+        11.7578125,
+        11.31884765625,
+        10.4921875
+      ],
+      "pages": 111,
+      "bytes": 2570121,
+      "harness_clock": "wall",
+      "harness_seconds": 1.7464
+    },
+    {
+      "workload": "svg-invoices",
+      "tag": "before-rust",
+      "rep": 1,
+      "cpu": 0.9457830000000058,
+      "wall": 0.9526767078787088,
+      "load_before": [
+        11.7578125,
+        11.31884765625,
+        10.4921875
+      ],
+      "load_after": [
+        11.21630859375,
+        11.2138671875,
+        10.4599609375
+      ],
+      "pages": 111,
+      "bytes": 2570121,
+      "harness_clock": "cpu",
+      "harness_seconds": 0.9435
+    },
+    {
+      "workload": "svg-invoices",
+      "tag": "before-go",
+      "rep": 1,
+      "cpu": 2.521972000000005,
+      "wall": 2.828220957890153,
+      "load_before": [
+        11.21630859375,
+        11.2138671875,
+        10.4599609375
+      ],
+      "load_after": [
+        11.21630859375,
+        11.2138671875,
+        10.4599609375
+      ],
+      "pages": 111,
+      "bytes": 2570121,
+      "harness_clock": "wall",
+      "harness_seconds": 2.8235
+    },
+    {
+      "workload": "svg-invoices",
+      "tag": "before-go",
+      "rep": 2,
+      "cpu": 2.0263989999999694,
+      "wall": 1.8186765830032527,
+      "load_before": [
+        11.21630859375,
+        11.2138671875,
+        10.4599609375
+      ],
+      "load_after": [
+        12.07958984375,
+        11.392578125,
+        10.52734375
+      ],
+      "pages": 111,
+      "bytes": 2570121,
+      "harness_clock": "wall",
+      "harness_seconds": 1.8139
+    },
+    {
+      "workload": "svg-invoices",
+      "tag": "before-rust",
+      "rep": 2,
+      "cpu": 0.9715590000000418,
+      "wall": 0.9781395830214024,
+      "load_before": [
+        12.07958984375,
+        11.392578125,
+        10.52734375
+      ],
+      "load_after": [
+        12.07958984375,
+        11.392578125,
+        10.52734375
+      ],
+      "pages": 111,
+      "bytes": 2570121,
+      "harness_clock": "cpu",
+      "harness_seconds": 0.9684
+    },
+    {
+      "workload": "svg-invoices",
+      "tag": "after-go",
+      "rep": 2,
+      "cpu": 1.9008980000000122,
+      "wall": 1.6831787500996143,
+      "load_before": [
+        12.07958984375,
+        11.392578125,
+        10.52734375
+      ],
+      "load_after": [
+        12.07958984375,
+        11.392578125,
+        10.52734375
+      ],
+      "pages": 111,
+      "bytes": 2570121,
+      "harness_clock": "wall",
+      "harness_seconds": 1.6788
+    },
+    {
+      "workload": "svg-invoices",
+      "tag": "after-rust",
+      "rep": 2,
+      "cpu": 0.8189179999999681,
+      "wall": 0.823795875068754,
+      "load_before": [
+        12.07958984375,
+        11.392578125,
+        10.52734375
+      ],
+      "load_after": [
+        12.07958984375,
+        11.392578125,
+        10.52734375
+      ],
+      "pages": 111,
+      "bytes": 2570121,
+      "harness_clock": "cpu",
+      "harness_seconds": 0.8174
+    },
+    {
+      "workload": "svg-invoices",
+      "tag": "chrome",
+      "rep": 2,
+      "cpu": 8.43,
+      "wall": 5.897584999,
+      "load_before": [
+        12.07958984375,
+        11.392578125,
+        10.52734375
+      ],
+      "load_after": [
+        11.03955078125,
+        11.193359375,
+        10.470703125
+      ],
+      "pages": 115,
+      "bytes": 3741466
+    },
+    {
+      "workload": "svg-invoices",
+      "tag": "chrome",
+      "rep": 3,
+      "cpu": 8.31,
+      "wall": 6.593480759000002,
+      "load_before": [
+        11.03955078125,
+        11.193359375,
+        10.470703125
+      ],
+      "load_after": [
+        11.33642578125,
+        11.2490234375,
+        10.5029296875
+      ],
+      "pages": 115,
+      "bytes": 3741466
+    },
+    {
+      "workload": "svg-invoices",
+      "tag": "after-rust",
+      "rep": 3,
+      "cpu": 0.8546609999999646,
+      "wall": 1.2489857911132276,
+      "load_before": [
+        11.33642578125,
+        11.2490234375,
+        10.5029296875
+      ],
+      "load_after": [
+        11.33642578125,
+        11.2490234375,
+        10.5029296875
+      ],
+      "pages": 111,
+      "bytes": 2570121,
+      "harness_clock": "cpu",
+      "harness_seconds": 0.8522
+    },
+    {
+      "workload": "svg-invoices",
+      "tag": "after-go",
+      "rep": 3,
+      "cpu": 1.8472860000000253,
+      "wall": 1.7480178328696638,
+      "load_before": [
+        11.33642578125,
+        11.2490234375,
+        10.5029296875
+      ],
+      "load_after": [
+        10.82861328125,
+        11.14501953125,
+        10.47021484375
+      ],
+      "pages": 111,
+      "bytes": 2570121,
+      "harness_clock": "wall",
+      "harness_seconds": 1.7386
+    },
+    {
+      "workload": "svg-invoices",
+      "tag": "before-rust",
+      "rep": 3,
+      "cpu": 0.9926580000000058,
+      "wall": 1.2429093751125038,
+      "load_before": [
+        10.82861328125,
+        11.14501953125,
+        10.47021484375
+      ],
+      "load_after": [
+        10.82861328125,
+        11.14501953125,
+        10.47021484375
+      ],
+      "pages": 111,
+      "bytes": 2570121,
+      "harness_clock": "cpu",
+      "harness_seconds": 0.9885
+    },
+    {
+      "workload": "svg-invoices",
+      "tag": "before-go",
+      "rep": 3,
+      "cpu": 2.03218499999997,
+      "wall": 1.9791135829873383,
+      "load_before": [
+        10.82861328125,
+        11.14501953125,
+        10.47021484375
+      ],
+      "load_after": [
+        10.82861328125,
+        11.14501953125,
+        10.47021484375
+      ],
+      "pages": 111,
+      "bytes": 2570121,
+      "harness_clock": "wall",
+      "harness_seconds": 1.9694
+    },
+    {
+      "workload": "svg-invoices",
+      "tag": "before-go",
+      "rep": 4,
+      "cpu": 1.9456899999999564,
+      "wall": 1.812966417055577,
+      "load_before": [
+        10.82861328125,
+        11.14501953125,
+        10.47021484375
+      ],
+      "load_after": [
+        10.36181640625,
+        11.04296875,
+        10.43798828125
+      ],
+      "pages": 111,
+      "bytes": 2570121,
+      "harness_clock": "wall",
+      "harness_seconds": 1.8085
+    },
+    {
+      "workload": "svg-invoices",
+      "tag": "before-rust",
+      "rep": 4,
+      "cpu": 0.9649599999999907,
+      "wall": 1.1227553749922663,
+      "load_before": [
+        10.36181640625,
+        11.04296875,
+        10.43798828125
+      ],
+      "load_after": [
+        10.36181640625,
+        11.04296875,
+        10.43798828125
+      ],
+      "pages": 111,
+      "bytes": 2570121,
+      "harness_clock": "cpu",
+      "harness_seconds": 0.9617
+    },
+    {
+      "workload": "svg-invoices",
+      "tag": "after-go",
+      "rep": 4,
+      "cpu": 1.8277080000000012,
+      "wall": 1.6690487910527736,
+      "load_before": [
+        10.36181640625,
+        11.04296875,
+        10.43798828125
+      ],
+      "load_after": [
+        10.36181640625,
+        11.04296875,
+        10.43798828125
+      ],
+      "pages": 111,
+      "bytes": 2570121,
+      "harness_clock": "wall",
+      "harness_seconds": 1.6648
+    },
+    {
+      "workload": "svg-invoices",
+      "tag": "after-rust",
+      "rep": 4,
+      "cpu": 0.877886999999987,
+      "wall": 0.9830809580162168,
+      "load_before": [
+        10.36181640625,
+        11.04296875,
+        10.43798828125
+      ],
+      "load_after": [
+        10.36181640625,
+        11.04296875,
+        10.43798828125
+      ],
+      "pages": 111,
+      "bytes": 2570121,
+      "harness_clock": "cpu",
+      "harness_seconds": 0.8759
+    },
+    {
+      "workload": "svg-invoices",
+      "tag": "chrome",
+      "rep": 4,
+      "cpu": 8.4,
+      "wall": 5.867422047999997,
+      "load_before": [
+        10.36181640625,
+        11.04296875,
+        10.43798828125
+      ],
+      "load_after": [
+        9.85009765625,
+        10.8935546875,
+        10.39453125
+      ],
+      "pages": 115,
+      "bytes": 3741466
+    },
+    {
+      "workload": "svg-invoices",
+      "tag": "chrome",
+      "rep": 5,
+      "cpu": 8.030000000000001,
+      "wall": 5.535708332000001,
+      "load_before": [
+        9.85009765625,
+        10.8935546875,
+        10.39453125
+      ],
+      "load_after": [
+        9.25146484375,
+        10.7314453125,
+        10.3427734375
+      ],
+      "pages": 115,
+      "bytes": 3741466
+    },
+    {
+      "workload": "svg-invoices",
+      "tag": "after-rust",
+      "rep": 5,
+      "cpu": 0.8186760000000106,
+      "wall": 0.8233344170730561,
+      "load_before": [
+        9.25146484375,
+        10.7314453125,
+        10.3427734375
+      ],
+      "load_after": [
+        8.99072265625,
+        10.65283203125,
+        10.31689453125
+      ],
+      "pages": 111,
+      "bytes": 2570121,
+      "harness_clock": "cpu",
+      "harness_seconds": 0.8166
+    },
+    {
+      "workload": "svg-invoices",
+      "tag": "after-go",
+      "rep": 5,
+      "cpu": 1.6928699999999708,
+      "wall": 1.5218264588620514,
+      "load_before": [
+        8.99072265625,
+        10.65283203125,
+        10.31689453125
+      ],
+      "load_after": [
+        8.99072265625,
+        10.65283203125,
+        10.31689453125
+      ],
+      "pages": 111,
+      "bytes": 2570121,
+      "harness_clock": "wall",
+      "harness_seconds": 1.5177
+    },
+    {
+      "workload": "svg-invoices",
+      "tag": "before-rust",
+      "rep": 5,
+      "cpu": 0.9472669999999823,
+      "wall": 0.9517888331320137,
+      "load_before": [
+        8.99072265625,
+        10.65283203125,
+        10.31689453125
+      ],
+      "load_after": [
+        8.99072265625,
+        10.65283203125,
+        10.31689453125
+      ],
+      "pages": 111,
+      "bytes": 2570121,
+      "harness_clock": "cpu",
+      "harness_seconds": 0.9455
+    },
+    {
+      "workload": "svg-invoices",
+      "tag": "before-go",
+      "rep": 5,
+      "cpu": 1.8536639999999522,
+      "wall": 1.706466875039041,
+      "load_before": [
+        8.99072265625,
+        10.65283203125,
+        10.31689453125
+      ],
+      "load_after": [
+        8.99072265625,
+        10.65283203125,
+        10.31689453125
+      ],
+      "pages": 111,
+      "bytes": 2570121,
+      "harness_clock": "wall",
+      "harness_seconds": 1.6977
+    },
+    {
+      "workload": "svg-invoices",
+      "tag": "before-go",
+      "rep": 6,
+      "cpu": 1.83621500000001,
+      "wall": 1.6728246249258518,
+      "load_before": [
+        8.99072265625,
+        10.65283203125,
+        10.31689453125
+      ],
+      "load_after": [
+        8.5107421875,
+        10.525390625,
+        10.27392578125
+      ],
+      "pages": 111,
+      "bytes": 2570121,
+      "harness_clock": "wall",
+      "harness_seconds": 1.6689
+    },
+    {
+      "workload": "svg-invoices",
+      "tag": "before-rust",
+      "rep": 6,
+      "cpu": 0.9253059999999778,
+      "wall": 0.9297072920016944,
+      "load_before": [
+        8.5107421875,
+        10.525390625,
+        10.27392578125
+      ],
+      "load_after": [
+        8.5107421875,
+        10.525390625,
+        10.27392578125
+      ],
+      "pages": 111,
+      "bytes": 2570121,
+      "harness_clock": "cpu",
+      "harness_seconds": 0.9238
+    },
+    {
+      "workload": "svg-invoices",
+      "tag": "after-go",
+      "rep": 6,
+      "cpu": 1.6924390000000358,
+      "wall": 1.526559374993667,
+      "load_before": [
+        8.5107421875,
+        10.525390625,
+        10.27392578125
+      ],
+      "load_after": [
+        8.5107421875,
+        10.525390625,
+        10.27392578125
+      ],
+      "pages": 111,
+      "bytes": 2570121,
+      "harness_clock": "wall",
+      "harness_seconds": 1.5223
+    },
+    {
+      "workload": "svg-invoices",
+      "tag": "after-rust",
+      "rep": 6,
+      "cpu": 0.7973309999999856,
+      "wall": 0.8008633330464363,
+      "load_before": [
+        8.5107421875,
+        10.525390625,
+        10.27392578125
+      ],
+      "load_after": [
+        8.5107421875,
+        10.525390625,
+        10.27392578125
+      ],
+      "pages": 111,
+      "bytes": 2570121,
+      "harness_clock": "cpu",
+      "harness_seconds": 0.7958
+    },
+    {
+      "workload": "svg-invoices",
+      "tag": "chrome",
+      "rep": 6,
+      "cpu": 7.99,
+      "wall": 5.560713295999993,
+      "load_before": [
+        8.5107421875,
+        10.525390625,
+        10.27392578125
+      ],
+      "load_after": [
+        7.84375,
+        10.2724609375,
+        10.18701171875
+      ],
+      "pages": 115,
+      "bytes": 3741466
+    },
+    {
+      "workload": "svg-invoices",
+      "tag": "chrome",
+      "rep": 7,
+      "cpu": 8.120000000000001,
+      "wall": 6.674002376,
+      "load_before": [
+        7.84375,
+        10.2724609375,
+        10.18701171875
+      ],
+      "load_after": [
+        7.267578125,
+        10.02880859375,
+        10.1015625
+      ],
+      "pages": 115,
+      "bytes": 3741466
+    },
+    {
+      "workload": "svg-invoices",
+      "tag": "after-rust",
+      "rep": 7,
+      "cpu": 0.8168779999999458,
+      "wall": 0.8204860000405461,
+      "load_before": [
+        7.267578125,
+        10.02880859375,
+        10.1015625
+      ],
+      "load_after": [
+        7.267578125,
+        10.02880859375,
+        10.1015625
+      ],
+      "pages": 111,
+      "bytes": 2570121,
+      "harness_clock": "cpu",
+      "harness_seconds": 0.8153
+    },
+    {
+      "workload": "svg-invoices",
+      "tag": "after-go",
+      "rep": 7,
+      "cpu": 1.7024500000000273,
+      "wall": 1.5315716250333935,
+      "load_before": [
+        7.267578125,
+        10.02880859375,
+        10.1015625
+      ],
+      "load_after": [
+        7.267578125,
+        10.02880859375,
+        10.1015625
+      ],
+      "pages": 111,
+      "bytes": 2570121,
+      "harness_clock": "wall",
+      "harness_seconds": 1.5275
+    },
+    {
+      "workload": "svg-invoices",
+      "tag": "before-rust",
+      "rep": 7,
+      "cpu": 0.9216999999999871,
+      "wall": 0.9252916669938713,
+      "load_before": [
+        7.267578125,
+        10.02880859375,
+        10.1015625
+      ],
+      "load_after": [
+        7.0859375,
+        9.9453125,
+        10.0712890625
+      ],
+      "pages": 111,
+      "bytes": 2570121,
+      "harness_clock": "cpu",
+      "harness_seconds": 0.9201
+    },
+    {
+      "workload": "svg-invoices",
+      "tag": "before-go",
+      "rep": 7,
+      "cpu": 1.8790270000000078,
+      "wall": 1.7008281662128866,
+      "load_before": [
+        7.0859375,
+        9.9453125,
+        10.0712890625
+      ],
+      "load_after": [
+        7.0859375,
+        9.9453125,
+        10.0712890625
+      ],
+      "pages": 111,
+      "bytes": 2570121,
+      "harness_clock": "wall",
+      "harness_seconds": 1.6965
+    },
+    {
+      "workload": "svg-invoices",
+      "tag": "before-go",
+      "rep": 8,
+      "cpu": 1.9766200000000254,
+      "wall": 2.090137624880299,
+      "load_before": [
+        7.0859375,
+        9.9453125,
+        10.0712890625
+      ],
+      "load_after": [
+        7.0859375,
+        9.9453125,
+        10.0712890625
+      ],
+      "pages": 111,
+      "bytes": 2570121,
+      "harness_clock": "wall",
+      "harness_seconds": 2.0857
+    },
+    {
+      "workload": "svg-invoices",
+      "tag": "before-rust",
+      "rep": 8,
+      "cpu": 0.9850930000000346,
+      "wall": 1.388139332877472,
+      "load_before": [
+        7.0859375,
+        9.9453125,
+        10.0712890625
+      ],
+      "load_after": [
+        7.71923828125,
+        10.02880859375,
+        10.10009765625
+      ],
+      "pages": 111,
+      "bytes": 2570121,
+      "harness_clock": "cpu",
+      "harness_seconds": 0.9835
+    },
+    {
+      "workload": "svg-invoices",
+      "tag": "after-go",
+      "rep": 8,
+      "cpu": 1.7572110000000123,
+      "wall": 1.5865161248948425,
+      "load_before": [
+        7.71923828125,
+        10.02880859375,
+        10.10009765625
+      ],
+      "load_after": [
+        7.71923828125,
+        10.02880859375,
+        10.10009765625
+      ],
+      "pages": 111,
+      "bytes": 2570121,
+      "harness_clock": "wall",
+      "harness_seconds": 1.5822
+    },
+    {
+      "workload": "svg-invoices",
+      "tag": "after-rust",
+      "rep": 8,
+      "cpu": 0.8005220000000293,
+      "wall": 0.8047929161693901,
+      "load_before": [
+        7.71923828125,
+        10.02880859375,
+        10.10009765625
+      ],
+      "load_after": [
+        7.71923828125,
+        10.02880859375,
+        10.10009765625
+      ],
+      "pages": 111,
+      "bytes": 2570121,
+      "harness_clock": "cpu",
+      "harness_seconds": 0.7988
+    },
+    {
+      "workload": "svg-invoices",
+      "tag": "chrome",
+      "rep": 8,
+      "cpu": 8.540000000000001,
+      "wall": 6.464351414000005,
+      "load_before": [
+        7.71923828125,
+        10.02880859375,
+        10.10009765625
+      ],
+      "load_after": [
+        7.9033203125,
+        9.96044921875,
+        10.07373046875
+      ],
+      "pages": 115,
+      "bytes": 3741466
+    },
+    {
+      "workload": "svg-invoices",
+      "tag": "chrome",
+      "rep": 9,
+      "cpu": 8.61,
+      "wall": 6.962602750000002,
+      "load_before": [
+        7.9033203125,
+        9.96044921875,
+        10.07373046875
+      ],
+      "load_after": [
+        11.0908203125,
+        10.53955078125,
+        10.27685546875
+      ],
+      "pages": 115,
+      "bytes": 3741466
+    },
+    {
+      "workload": "svg-invoices",
+      "tag": "after-rust",
+      "rep": 9,
+      "cpu": 0.8313790000000267,
+      "wall": 0.86648845882155,
+      "load_before": [
+        11.0908203125,
+        10.53955078125,
+        10.27685546875
+      ],
+      "load_after": [
+        11.32373046875,
+        10.5966796875,
+        10.29833984375
+      ],
+      "pages": 111,
+      "bytes": 2570121,
+      "harness_clock": "cpu",
+      "harness_seconds": 0.829
+    },
+    {
+      "workload": "svg-invoices",
+      "tag": "after-go",
+      "rep": 9,
+      "cpu": 1.8015130000000283,
+      "wall": 1.6793687918689102,
+      "load_before": [
+        11.32373046875,
+        10.5966796875,
+        10.29833984375
+      ],
+      "load_after": [
+        11.32373046875,
+        10.5966796875,
+        10.29833984375
+      ],
+      "pages": 111,
+      "bytes": 2570121,
+      "harness_clock": "wall",
+      "harness_seconds": 1.6741
+    },
+    {
+      "workload": "svg-invoices",
+      "tag": "before-rust",
+      "rep": 9,
+      "cpu": 0.9398810000000424,
+      "wall": 0.9441107090096921,
+      "load_before": [
+        11.32373046875,
+        10.5966796875,
+        10.29833984375
+      ],
+      "load_after": [
+        11.32373046875,
+        10.5966796875,
+        10.29833984375
+      ],
+      "pages": 111,
+      "bytes": 2570121,
+      "harness_clock": "cpu",
+      "harness_seconds": 0.9383
+    },
+    {
+      "workload": "svg-invoices",
+      "tag": "before-go",
+      "rep": 9,
+      "cpu": 2.530565999999993,
+      "wall": 2.6272523750085384,
+      "load_before": [
+        11.32373046875,
+        10.5966796875,
+        10.29833984375
+      ],
+      "load_after": [
+        13.29931640625,
+        11.01806640625,
+        10.44873046875
+      ],
+      "pages": 111,
+      "bytes": 2570121,
+      "harness_clock": "wall",
+      "harness_seconds": 2.623
+    }
+  ],
+  "summary": {
+    "mixed": {
+      "before-go": {
+        "cpu_min": 2.7381819999999806,
+        "cpu_median": 2.7989694999999997,
+        "wall_min": 2.4351306669414043,
+        "wall_median": 2.536430208478123,
+        "pages": 211,
+        "docs": 200,
+        "pages_per_cpu": 75.38488718794542,
+        "docs_per_cpu": 71.45486937246012,
+        "load_min": 6.17041015625,
+        "load_max": 15.76904296875
+      },
+      "before-rust": {
+        "cpu_min": 1.3630089999999768,
+        "cpu_median": 1.3956840000000028,
+        "wall_min": 1.378805915825069,
+        "wall_median": 1.4302561045624316,
+        "pages": 211,
+        "docs": 200,
+        "pages_per_cpu": 151.18035314584074,
+        "docs_per_cpu": 143.29891293444618,
+        "load_min": 6.07666015625,
+        "load_max": 15.76904296875
+      },
+      "after-go": {
+        "cpu_min": 2.3901710000000023,
+        "cpu_median": 2.494419999999998,
+        "wall_min": 2.099109707865864,
+        "wall_median": 2.1929841039236635,
+        "pages": 211,
+        "docs": 200,
+        "pages_per_cpu": 84.58880220652503,
+        "docs_per_cpu": 80.17895943746448,
+        "load_min": 6.07666015625,
+        "load_max": 15.7490234375
+      },
+      "after-rust": {
+        "cpu_min": 1.1067579999999921,
+        "cpu_median": 1.1643989999999995,
+        "wall_min": 1.1131348328199238,
+        "wall_median": 1.2224480004515499,
+        "pages": 211,
+        "docs": 200,
+        "pages_per_cpu": 181.2093620829287,
+        "docs_per_cpu": 171.76242851462436,
+        "load_min": 6.07666015625,
+        "load_max": 16.3623046875
+      },
+      "chrome": {
+        "cpu_min": 15.41,
+        "cpu_median": 16.175,
+        "wall_min": 10.804285242999992,
+        "wall_median": 12.299261728499998,
+        "pages": 215,
+        "docs": 200,
+        "pages_per_cpu": 13.292117465224111,
+        "docs_per_cpu": 12.364760432766614,
+        "load_min": 5.830078125,
+        "load_max": 16.5107421875
+      }
+    },
+    "invoices": {
+      "before-go": {
+        "cpu_min": 1.6932660000000084,
+        "cpu_median": 1.747404000000003,
+        "wall_min": 1.539250709116459,
+        "wall_median": 1.6323207085952163,
+        "pages": 111,
+        "docs": 100,
+        "pages_per_cpu": 63.5228029694334,
+        "docs_per_cpu": 57.227750422912976,
+        "load_min": 9.72021484375,
+        "load_max": 17.20263671875
+      },
+      "before-rust": {
+        "cpu_min": 0.8429719999999747,
+        "cpu_median": 0.8686185000000108,
+        "wall_min": 0.8476054591592401,
+        "wall_median": 0.8860122709302232,
+        "pages": 111,
+        "docs": 100,
+        "pages_per_cpu": 127.7891272175283,
+        "docs_per_cpu": 115.12533983561109,
+        "load_min": 9.72021484375,
+        "load_max": 17.20263671875
+      },
+      "after-go": {
+        "cpu_min": 1.5225870000000157,
+        "cpu_median": 1.5896865000000062,
+        "wall_min": 1.3761766250245273,
+        "wall_median": 1.421432833536528,
+        "pages": 111,
+        "docs": 100,
+        "pages_per_cpu": 69.82508815417353,
+        "docs_per_cpu": 62.90548482357975,
+        "load_min": 9.72021484375,
+        "load_max": 16.46533203125
+      },
+      "after-rust": {
+        "cpu_min": 0.6994229999999817,
+        "cpu_median": 0.7442599999999899,
+        "wall_min": 0.7132600829936564,
+        "wall_median": 0.7587339375168085,
+        "pages": 111,
+        "docs": 100,
+        "pages_per_cpu": 149.14142907048813,
+        "docs_per_cpu": 134.36164781125058,
+        "load_min": 9.72021484375,
+        "load_max": 16.46533203125
+      },
+      "chrome": {
+        "cpu_min": 7.94,
+        "cpu_median": 8.285,
+        "wall_min": 5.619066456999995,
+        "wall_median": 6.052642166499989,
+        "pages": 115,
+        "docs": 100,
+        "pages_per_cpu": 13.88050694025347,
+        "docs_per_cpu": 12.070006035003017,
+        "load_min": 9.1396484375,
+        "load_max": 15.802734375
+      }
+    },
+    "svg-invoices": {
+      "before-go": {
+        "cpu_min": 1.83621500000001,
+        "cpu_median": 1.9611549999999909,
+        "wall_min": 1.6728246249258518,
+        "wall_median": 1.815821500029415,
+        "pages": 111,
+        "docs": 100,
+        "pages_per_cpu": 56.59929990235372,
+        "docs_per_cpu": 50.99036027239074,
+        "load_min": 7.0859375,
+        "load_max": 13.29931640625
+      },
+      "before-rust": {
+        "cpu_min": 0.9216999999999871,
+        "cpu_median": 0.9561134999999865,
+        "wall_min": 0.9252916669938713,
+        "wall_median": 0.9654081454500556,
+        "pages": 111,
+        "docs": 100,
+        "pages_per_cpu": 116.09500336518788,
+        "docs_per_cpu": 104.59009312179089,
+        "load_min": 7.0859375,
+        "load_max": 12.765625
+      },
+      "after-go": {
+        "cpu_min": 1.6924390000000358,
+        "cpu_median": 1.8146105000000148,
+        "wall_min": 1.5218264588620514,
+        "wall_median": 1.674208791460842,
+        "pages": 111,
+        "docs": 100,
+        "pages_per_cpu": 61.170151941697185,
+        "docs_per_cpu": 55.108244992519985,
+        "load_min": 7.267578125,
+        "load_max": 12.765625
+      },
+      "after-rust": {
+        "cpu_min": 0.7973309999999856,
+        "cpu_median": 0.8251484999999974,
+        "wall_min": 0.8008633330464363,
+        "wall_median": 0.845142166945152,
+        "pages": 111,
+        "docs": 100,
+        "pages_per_cpu": 134.521240722125,
+        "docs_per_cpu": 121.19030695686936,
+        "load_min": 7.267578125,
+        "load_max": 12.765625
+      },
+      "chrome": {
+        "cpu_min": 7.99,
+        "cpu_median": 8.36,
+        "wall_min": 5.535708332000001,
+        "wall_median": 6.030097498499999,
+        "pages": 115,
+        "docs": 100,
+        "pages_per_cpu": 13.75598086124402,
+        "docs_per_cpu": 11.961722488038278,
+        "load_min": 7.71923828125,
+        "load_max": 11.88818359375
+      }
+    }
+  },
+  "chrome_version": "Google Chrome 156.0.8078.74"
+}

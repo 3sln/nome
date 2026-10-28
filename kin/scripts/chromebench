@@ -64,6 +64,14 @@ set -e
 cd "$(dirname "$0")/../.."
 repo=$(pwd)
 
+# The small-document API window from D1159, through the same public entrypoint.
+# chromebench batches BEFORE_DRIVERS AFTER_DRIVERS OUTPUT [REPS=10]
+if [ "${1:-}" = batches ]; then
+  [ "$#" -ge 4 ] && [ "$#" -le 5 ] || { echo "usage: chromebench batches before after output [reps]"; exit 2; }
+  exec python3 bench/path10x/rebaseline.py --before "$2" --after "$3" --output "$4" \
+    --reps "${5:-10}" --workloads mixed invoices svg-invoices
+fi
+
 command -v python3 > /dev/null || { echo "  SKIP python3 not on PATH"; exit 0; }
 
 find_chrome() {

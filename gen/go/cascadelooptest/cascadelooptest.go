@@ -669,3 +669,42 @@ func TestKeptMatchesAreFoundByTheirInputs(t *testing.T) {
 	port.AssertEq(t, port.CellsAt(kp2, 1), 6, "...")
 	port.AssertEq(t, port.CellsLen(kn2), 0, "and nothing kept yet")
 }
+
+func TestDeclarationFunctionGuardEqualsEagerTokenization(t *testing.T) {
+	var src []byte = port.TextBlob("p{color:red;width:calc(var(--n) + 1px);background:url(a.svg);--x:v\\61 r(--y);content:'(' 'var(--z)' 'gradient(';margin:var(--pair);--u:u\\72 l(a);--v:var\\28 --x\\29 ;--f:image-set('a' 1x);--g:linear-gradient(red,blue);--n:no-function}")
+	var toks *port.Cells = port.NewCells()
+	var decls *port.Cells = port.NewCells()
+	var fastText *port.Bytes = port.NewBytes()
+	var eagerText *port.Bytes = port.NewBytes()
+	var fastFacts *port.Cells = port.NewCells()
+	var eagerFacts *port.Cells = port.NewCells()
+	var fastBase *port.Cells = port.NewCells()
+	var eagerBase *port.Cells = port.NewCells()
+	var i int32 = 0
+	csstokens.CssTokenize(toks, src)
+	sheet.Build(port.NewCells(), decls, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), src, toks)
+	port.BytesPush(fastText, 9)
+	port.BytesPush(eagerText, 9)
+	port.CellsPush(fastBase, 0)
+	port.CellsPush(eagerBase, 0)
+	for i < 6 {
+		port.CellsPush(fastFacts, 42)
+		port.CellsPush(eagerFacts, 42)
+		i += 1
+	}
+	port.AssertEq(t, cascadeloop.CwSheetTextsMode(fastText, fastFacts, fastBase, decls, src, toks, 1), 1, "fast sheet ID")
+	port.AssertEq(t, cascadeloop.CwSheetTextsMode(eagerText, eagerFacts, eagerBase, decls, src, toks, 0), 1, "eager sheet ID")
+	port.AssertEq(t, port.BytesLen(fastText), port.BytesLen(eagerText), "retained declaration bytes")
+	port.AssertEq(t, port.CellsLen(fastFacts), port.CellsLen(eagerFacts), "same facts schema")
+	i = 0
+	for i < port.BytesLen(fastText) {
+		port.AssertEq(t, port.BytesAt(fastText, i), port.BytesAt(eagerText, i), "byte equality")
+		i += 1
+	}
+	i = 0
+	for i < port.CellsLen(fastFacts) {
+		port.AssertEq(t, port.CellsAt(fastFacts, i), port.CellsAt(eagerFacts, i), "keywords, offsets, var/shorthand and resource flags")
+		i += 1
+	}
+	port.AssertEq(t, port.CellsAt(fastBase, 1), port.CellsAt(eagerBase, 1), "prefix offset")
+}

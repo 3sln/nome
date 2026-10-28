@@ -7,10 +7,12 @@ use crate::nome::custom::*;
 use crate::nome::layers::*;
 use crate::nome::resolveplan::*;
 use crate::nome::sheet::*;
+use crate::nome::sheetcache::*;
 use crate::nome::shorthand::*;
 use crate::nome::values::*;
 
-pub fn rb_build(src: &[u8], mut out: &mut Vec<u8>, mut rules: &mut crate::port::Cells, mut decls: &mut crate::port::Cells, mut sels: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut owner: &mut crate::port::Cells, mut applies: &mut crate::port::Cells, mut cnames: &mut crate::port::Cells, mut ctext: &mut crate::port::Cells, mut ly: &mut crate::port::Cells, mut lytext: &mut crate::port::Cells, medium: &mut crate::port::Cells, ctx: &mut crate::port::Cells, layer: i32, media: &[u8]) -> i32 {
+pub fn rb_parse(src: &[u8], mut out: &mut Vec<u8>, mut rules: &mut crate::port::Cells, mut decls: &mut crate::port::Cells, mut sels: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut cnames: &mut crate::port::Cells, mut ctext: &mut crate::port::Cells) -> i32 {
+    // The generic parse remains the reference for the canonical tables.
     css_tokenize(toks, src);
     rp_copy(out, src, 0, crate::port::blob_len(src));
     if syn_base(src) < 0 {
@@ -26,6 +28,13 @@ pub fn rb_build(src: &[u8], mut out: &mut Vec<u8>, mut rules: &mut crate::port::
     check_sheet(&mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), rules, decls, b, toks);
     cp_scan(cnames, ctext, decls, rules, b, toks);
     sh_expand(rules, decls, &mut crate::port::Cells::new(), toks, b, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
+    return 0;
+}
+pub fn rb_build(src: &[u8], mut out: &mut Vec<u8>, mut rules: &mut crate::port::Cells, mut decls: &mut crate::port::Cells, mut sels: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut owner: &mut crate::port::Cells, mut applies: &mut crate::port::Cells, mut cnames: &mut crate::port::Cells, mut ctext: &mut crate::port::Cells, mut ly: &mut crate::port::Cells, mut lytext: &mut crate::port::Cells, medium: &mut crate::port::Cells, ctx: &mut crate::port::Cells, layer: i32, media: &[u8]) -> i32 {
+    if sc_load(src, out, rules, decls, sels, toks) == 0 {
+        rb_parse(src, out, rules, decls, sels, toks, cnames, ctext);
+    }
+    let b: &[u8] = &(out)[..];
     cd_mark(applies, rules, b, toks, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), medium, ctx, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
     ly_scan(ly, lytext, owner, rules, b, toks, layer);
     if (crate::port::blob_len(media) > 0) && (rp_media(media, medium, ctx) != 1) {

@@ -28,6 +28,8 @@ def main():
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--reps', type=int, default=10)
     parser.add_argument('--large-reps', type=int, default=3)
+    parser.add_argument('--workloads', nargs='+', choices=['mixed','invoices','svg-invoices','report','book12','book48','book192'],
+                        help='Only these workloads; omitted means the complete historical suite')
     args = parser.parse_args()
     assert args.reps >= 3 and args.large_reps >= 3
     before, after, output = [p.resolve() for p in [args.before, args.after, args.output]]
@@ -60,6 +62,10 @@ def main():
                                  ('report',10), ('book12',1), ('book48',1)], args.reps),
                     ('book192', [('book192',1)], args.large_reps),
                 ]:
+                    if args.workloads:
+                        workloads = [(kind,count) for kind,count in workloads if kind in args.workloads]
+                    if not workloads:
+                        continue
                     config = {}
                     for kind, count in workloads:
                         tasks = {}

@@ -5,7 +5,9 @@ use crate::nome::custom::*;
 use crate::nome::media::*;
 use crate::nome::resolvesheet::*;
 use crate::nome::sheet::*;
+use crate::nome::sheetcache::*;
 use crate::nome::shorthand::*;
+use crate::nome::ua::*;
 
 pub(crate) fn rbt_medium(m: &mut crate::port::Cells) -> i32 {
     let mut i: i32 = 0;
@@ -53,4 +55,170 @@ fn test_resolve_sheet_import_media_marks_rather_than_prunes() {
     crate::port::assert_eq(rule_count(rules), 2, "synthetic root and nonmatching style remain parsed");
     crate::port::assert_eq(crate::port::cells_len(applies), 2, "one mark per parsed rule");
     crate::port::assert_eq(crate::port::cells_at(applies, 1), 0, "it contributes no style rules");
+}
+pub(crate) fn rbt_source(kind: i32, mut out: &mut Vec<u8>) -> i32 {
+    let raw: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    if kind == 0 {
+        ua_fill(raw);
+    }
+    if kind == 1 {
+        hints_fill(raw);
+    }
+    if kind == 2 {
+        quirks_fill(raw);
+    }
+    if kind == 3 {
+        encoding_fill(raw);
+    }
+    while i < crate::port::cells_len(raw) {
+        crate::port::bytes_push(out, crate::port::cells_at(raw, i));
+        i += 1;
+    }
+    return 0;
+}
+pub(crate) fn rbt_same(a: &mut crate::port::Cells, b: &mut crate::port::Cells) -> i32 {
+    if crate::port::cells_len(a) != crate::port::cells_len(b) {
+        return 0;
+    }
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(a) {
+        if crate::port::cells_at(a, i) != crate::port::cells_at(b, i) {
+            return 0;
+        }
+        i += 1;
+    }
+    return 1;
+}
+pub(crate) fn rbt_same_bytes(a: &mut Vec<u8>, b: &mut Vec<u8>) -> i32 {
+    if ((a).len() as i32) != ((b).len() as i32) {
+        return 0;
+    }
+    let mut i: i32 = 0;
+    while i < ((a).len() as i32) {
+        if ((a)[(i) as usize] as i32) != ((b)[(i) as usize] as i32) {
+            return 0;
+        }
+        i += 1;
+    }
+    return 1;
+}
+#[test]
+fn test_canonical_sheets_equal_generic_preparation_cell_for_cell() {
+    let mut kind: i32 = 0;
+    while kind < 4 {
+        let src: &mut Vec<u8> = &mut Vec::<u8>::new();
+        let cached: &mut Vec<u8> = &mut Vec::<u8>::new();
+        let parsed: &mut Vec<u8> = &mut Vec::<u8>::new();
+        let ar: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let ad: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let asel: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let atok: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let br: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let bd: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let bs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let bt: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let names: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        rbt_source(kind, src);
+        crate::port::assert_eq(sc_match(&(src)[..]), kind, "canonical identity");
+        crate::port::assert_eq(sc_load(&(src)[..], cached, ar, ad, asel, atok), 1, "canonical load");
+        rb_parse(&(src)[..], parsed, br, bd, bs, bt, names, text);
+        crate::port::assert_eq(rbt_same_bytes(cached, parsed), 1, "all retained source and shorthand bytes");
+        crate::port::assert_eq(rbt_same(ar, br), 1, "all rule records");
+        crate::port::assert_eq(rbt_same(ad, bd), 1, "all declarations, including pruned records");
+        crate::port::assert_eq(rbt_same(asel, bs), 1, "all selector instructions");
+        crate::port::assert_eq(rbt_same(atok, bt), 1, "all source and synthetic tokens");
+        crate::port::assert_eq(crate::port::cells_len(names), 0, "canonical sheets register no custom names");
+        crate::port::assert_eq(crate::port::cells_len(text), 0, "canonical sheets register no custom text");
+        kind += 1;
+    }
+}
+#[test]
+fn test_canonical_sheet_guard_checks_first_middle_and_last_byte() {
+    let mut kind: i32 = 0;
+    while kind < 4 {
+        let src: &mut Vec<u8> = &mut Vec::<u8>::new();
+        let mut trial: i32 = 0;
+        rbt_source(kind, src);
+        while trial < 4 {
+            let changed: &mut Vec<u8> = &mut Vec::<u8>::new();
+            let mut i: i32 = 0;
+            let mut point: i32 = 0;
+            let mut n: i32 = (src).len() as i32;
+            if trial == 1 {
+                point = n / 2;
+            }
+            if trial == 2 {
+                point = n - 1;
+            }
+            if trial == 3 {
+                n -= 1;
+                point = -1;
+            }
+            while i < n {
+                let mut c: i32 = (src)[(i) as usize] as i32;
+                if i == point {
+                    c += 1;
+                }
+                crate::port::bytes_push(changed, c);
+                i += 1;
+            }
+            crate::port::assert_eq(sc_match(&(changed)[..]), -1, "same-length near misses and shorter sources must parse");
+            let out: &mut Vec<u8> = &mut Vec::<u8>::new();
+            let rules: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            crate::port::assert_eq(sc_load(&(changed)[..], out, rules, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new()), 0, "guard refuses reuse");
+            crate::port::assert_eq((out).len() as i32, 0, "miss leaves source output empty");
+            crate::port::assert_eq(crate::port::cells_len(rules), 0, "miss leaves records empty");
+            trial += 1;
+        }
+        kind += 1;
+    }
+}
+#[test]
+fn test_canonical_sheet_loader_never_overwrites_existing_arenas() {
+    let src: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let mut field: i32 = 0;
+    rbt_source(0, src);
+    while field < 5 {
+        let out: &mut Vec<u8> = &mut Vec::<u8>::new();
+        let rules: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let decls: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let sels: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        if field == 0 {
+            crate::port::bytes_push(out, 42);
+        }
+        if field == 1 {
+            crate::port::cells_push(rules, 42);
+        }
+        if field == 2 {
+            crate::port::cells_push(decls, 42);
+        }
+        if field == 3 {
+            crate::port::cells_push(sels, 42);
+        }
+        if field == 4 {
+            crate::port::cells_push(toks, 42);
+        }
+        crate::port::assert_eq(sc_load(&(src)[..], out, rules, decls, sels, toks), 0, "every destination must be empty");
+        crate::port::assert_eq(((out).len() as i32) + (crate::port::cells_len(rules) + (crate::port::cells_len(decls) + (crate::port::cells_len(sels) + crate::port::cells_len(toks)))), 1, "no destination was changed");
+        field += 1;
+    }
+}
+#[test]
+fn test_canonical_sheets_still_apply_per_document_media_and_import_layers() {
+    let src: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let applies: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let owner: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let medium: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    rbt_source(0, src);
+    rbt_medium(medium);
+    rb_build(&(src)[..], &mut Vec::<u8>::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), owner, applies, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), medium, &mut crate::port::Cells::new(), 9, &crate::port::text_blob("not all")[..]);
+    while i < crate::port::cells_len(applies) {
+        crate::port::assert_eq(crate::port::cells_at(applies, i), 0, "import media is not cached");
+        crate::port::assert_eq(crate::port::cells_at(owner, i), 9, "outer layer is not cached");
+        i += 1;
+    }
 }

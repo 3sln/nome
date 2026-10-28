@@ -9,14 +9,14 @@
             [nome.custom :refer [cp-register cp-scan]]
             [nome.values :refer [check-sheet]]
             [nome.shorthand :refer [syn-base syn-text-len syn-byte-at sh-expand]]
+            [nome.sheetcache :refer [sc-load]]
             [nome.conds :refer [cd-mark]]
             [nome.layers :refer [ly-scan]]
             [kin.lang :refer [defn return let set while if do comment + < > <= == != and]]))
 
-(defn ^:pub ^I32 rb-build [^Blob src ^:mut ^Bytes out ^:mut ^Cells rules ^:mut ^Cells decls
-                          ^:mut ^Cells sels ^:mut ^Cells toks ^:mut ^Cells owner ^:mut ^Cells applies
-                          ^:mut ^Cells cnames ^:mut ^Cells ctext ^:mut ^Cells ly ^:mut ^Cells lytext
-                          ^Cells medium ^Cells ctx ^I32 layer ^Blob media]
+(defn ^:pub ^I32 rb-parse [^Blob src ^:mut ^Bytes out ^:mut ^Cells rules ^:mut ^Cells decls
+                          ^:mut ^Cells sels ^:mut ^Cells toks ^:mut ^Cells cnames ^:mut ^Cells ctext]
+  (comment "The generic parse remains the reference for the canonical tables.")
   (css-tokenize toks src)
   (rp-copy out src 0 (blob-len src))
   (if (< (syn-base src) 0)
@@ -31,7 +31,16 @@
                  (new-cells) (new-cells) (new-cells) (new-cells) rules decls b toks)
     (cp-scan cnames ctext decls rules b toks)
     (sh-expand rules decls (new-cells) toks b (new-cells) (new-cells) (new-cells)
-               (new-cells) (new-cells) (new-cells) (new-cells) (new-cells))
+               (new-cells) (new-cells) (new-cells) (new-cells) (new-cells)))
+  (return 0))
+
+(defn ^:pub ^I32 rb-build [^Blob src ^:mut ^Bytes out ^:mut ^Cells rules ^:mut ^Cells decls
+                          ^:mut ^Cells sels ^:mut ^Cells toks ^:mut ^Cells owner ^:mut ^Cells applies
+                          ^:mut ^Cells cnames ^:mut ^Cells ctext ^:mut ^Cells ly ^:mut ^Cells lytext
+                          ^Cells medium ^Cells ctx ^I32 layer ^Blob media]
+  (if (== (sc-load src out rules decls sels toks) 0)
+    (rb-parse src out rules decls sels toks cnames ctext))
+  (let [^Blob b (bytes-blob out)]
     (cd-mark applies rules b toks (new-cells) (new-cells) (new-cells) (new-cells)
              medium ctx (new-cells) (new-cells) (new-cells) (new-cells) (new-cells)
              (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells))

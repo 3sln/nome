@@ -1,0 +1,18 @@
+{
+  "date_utc": "2026-10-28T06:42:10.863565+00:00",
+  "versions": {
+    "sw_vers": "ProductName:\t\tmacOS\nProductVersion:\t\t14.6.1\nBuildVersion:\t\t23G93",
+    "sysctl -n machdep.cpu.brand_string": "Apple M1 Pro",
+    "go version": "go version go1.21.3 darwin/arm64",
+    "rustc --version": "rustc 1.92.0 (ded5c06cf 2025-12-08) (Homebrew)",
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome --disable-features=MacAppCodeSignClone --version": "Google Chrome 156.0.8078.74"
+  },
+  "refs": {
+    "d1159": "70d7a38f",
+    "d1186": "c8cd1c33",
+    "head": "4dfaefe1"
+  },
+  "ranges": "compare.py: one warmup, ten forward/reverse rounds, mixed200 and even-seed invoices100, native Go/Rust API, high-resolution reaped process CPU; builds untimed",
+  "profiles": "feature-profile.py: three diagnostic samples per workload/host/version, inclusive outermost named Kin timers, process CPU and monotonic wall; overhead not used as a speed claim",
+  "interruption": "Initial API harness compile interrupted before measured samples; completed driver snapshots preserved and API compile resumed."
+}

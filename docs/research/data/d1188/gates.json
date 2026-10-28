@@ -1,0 +1,268 @@
+[
+  {
+    "args": [
+      "unit",
+      "go"
+    ],
+    "exit": 0,
+    "no_FAIL": true,
+    "seconds": 14.220814292086288
+  },
+  {
+    "args": [
+      "sheetcache"
+    ],
+    "exit": 0,
+    "no_FAIL": true,
+    "seconds": 1.1698079998604953
+  },
+  {
+    "args": [
+      "limits"
+    ],
+    "exit": 0,
+    "no_FAIL": true,
+    "seconds": 49.74013595911674
+  },
+  {
+    "args": [
+      "identity"
+    ],
+    "exit": 0,
+    "no_FAIL": true,
+    "seconds": 41.633191582979634
+  },
+  {
+    "args": [
+      "driver"
+    ],
+    "exit": 0,
+    "no_FAIL": true,
+    "seconds": 123.16238833288662
+  },
+  {
+    "args": [
+      "check"
+    ],
+    "exit": 0,
+    "no_FAIL": true,
+    "seconds": 28.15830049989745
+  },
+  {
+    "args": [
+      "harnesses"
+    ],
+    "exit": 0,
+    "no_FAIL": true,
+    "seconds": 49.80340479197912
+  },
+  {
+    "args": [
+      "values"
+    ],
+    "exit": 0,
+    "no_FAIL": true,
+    "seconds": 0.9037450409960002
+  },
+  {
+    "args": [
+      "ua"
+    ],
+    "exit": 0,
+    "no_FAIL": true,
+    "seconds": 2.500310125062242
+  },
+  {
+    "args": [
+      "cascade"
+    ],
+    "exit": 0,
+    "no_FAIL": true,
+    "seconds": 2.4103142919484526
+  },
+  {
+    "args": [
+      "computed"
+    ],
+    "exit": 0,
+    "no_FAIL": true,
+    "seconds": 3.844546749955043
+  },
+  {
+    "args": [
+      "selectors"
+    ],
+    "exit": 0,
+    "no_FAIL": true,
+    "seconds": 0.6108199581503868
+  },
+  {
+    "args": [
+      "cssparse"
+    ],
+    "exit": 0,
+    "no_FAIL": true,
+    "seconds": 0.5853854168672115
+  },
+  {
+    "args": [
+      "csstokens"
+    ],
+    "exit": 0,
+    "no_FAIL": true,
+    "seconds": 0.5421700419392437
+  },
+  {
+    "args": [
+      "supports"
+    ],
+    "exit": 0,
+    "no_FAIL": true,
+    "seconds": 0.6879421658813953
+  },
+  {
+    "args": [
+      "props"
+    ],
+    "exit": 0,
+    "no_FAIL": true,
+    "seconds": 0.6128525000531226
+  },
+  {
+    "args": [
+      "lengths"
+    ],
+    "exit": 0,
+    "no_FAIL": true,
+    "seconds": 0.6128784578759223
+  },
+  {
+    "args": [
+      "linebox"
+    ],
+    "exit": 0,
+    "no_FAIL": true,
+    "seconds": 0.4963689169380814
+  },
+  {
+    "args": [
+      "positioned"
+    ],
+    "exit": 0,
+    "no_FAIL": true,
+    "seconds": 0.7083182500209659
+  },
+  {
+    "args": [
+      "tables"
+    ],
+    "exit": 0,
+    "no_FAIL": true,
+    "seconds": 1.8469572078902274
+  },
+  {
+    "args": [
+      "fontface"
+    ],
+    "exit": 0,
+    "no_FAIL": true,
+    "seconds": 0.7308997081127018
+  },
+  {
+    "args": [
+      "contentlist"
+    ],
+    "exit": 0,
+    "no_FAIL": true,
+    "seconds": 0.5067192499991506
+  },
+  {
+    "args": [
+      "counters"
+    ],
+    "exit": 0,
+    "no_FAIL": true,
+    "seconds": 0.7109099170193076
+  },
+  {
+    "args": [
+      "color"
+    ],
+    "exit": 0,
+    "no_FAIL": true,
+    "seconds": 0.7853422919288278
+  },
+  {
+    "args": [
+      "driverua"
+    ],
+    "exit": 0,
+    "no_FAIL": true,
+    "seconds": 0.9930325830355287
+  },
+  {
+    "args": [
+      "driverboxtree"
+    ],
+    "exit": 0,
+    "no_FAIL": true,
+    "seconds": 2.8467950420454144
+  },
+  {
+    "args": [
+      "embedders"
+    ],
+    "exit": 0,
+    "no_FAIL": true,
+    "seconds": 36.37303675012663
+  },
+  {
+    "args": [
+      "acceptance-check"
+    ],
+    "exit": 0,
+    "no_FAIL": true,
+    "seconds": 48.83354404103011
+  },
+  {
+    "args": [
+      "acceptance",
+      "--verify"
+    ],
+    "exit": 0,
+    "no_FAIL": true,
+    "seconds": 27.819870166946203
+  },
+  {
+    "args": [
+      "boxtree"
+    ],
+    "exit": 0,
+    "no_FAIL": true,
+    "seconds": 3.5381049159914255
+  },
+  {
+    "args": [
+      "logical"
+    ],
+    "exit": 0,
+    "no_FAIL": true,
+    "seconds": 3.0905300830490887
+  },
+  {
+    "args": [
+      "gradient"
+    ],
+    "exit": 0,
+    "no_FAIL": true,
+    "seconds": 0.8142182498704642
+  },
+  {
+    "args": [
+      "background"
+    ],
+    "exit": 0,
+    "no_FAIL": true,
+    "seconds": 0.5979629578068852
+  }
+]

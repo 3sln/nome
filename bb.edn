@@ -240,6 +240,8 @@
          :task (apply shell "kin/scripts/bench" *command-line-args*)}
   boxtree {:doc "Does nome build the box tree CSS Display 3 describes?"
            :task (apply shell "kin/scripts/boxtree" (concat *command-line-args* ["" ""]))}
+  sheetcache {:doc "Canonical stylesheet tables regenerate through the generic Kin parser."
+              :task (shell "python3" "kin/scripts/sheetcache.py")}
   ua {:doc "Does HTML's user-agent sheet reach the cascade, and how much of it parses?"
       :task (apply shell "kin/scripts/ua" (concat *command-line-args* ["" ""]))}
 

@@ -1,13 +1,15 @@
 (ns nome.resolvesheettest
-  (:require [nome.lang :refer [I32 Cells Bytes Blob new-cells new-bytes bytes-blob bytes-len]]
+  (:require [nome.lang :refer [I32 Cells Bytes Blob new-cells new-bytes bytes-blob bytes-len bytes-at bytes-push]]
             [nome.test :refer [deftest assert-eq text-blob]]
             [nome.port :refer [cells-at cells-len cells-push cells-set blob-len]]
-            [nome.resolvesheet :refer [rb-build]]
+            [nome.resolvesheet :refer [rb-build rb-parse]]
+            [nome.sheetcache :refer [sc-load sc-match]]
+            [nome.ua :refer [ua-fill hints-fill quirks-fill encoding-fill]]
             [nome.custom :refer [cn-find cn-inherits cp-key]]
             [nome.sheet :refer [rule-count rule-at rf-first-decl decl-at df-next]]
             [nome.media :refer [media-size media-type-slot mc-print]]
             [nome.shorthand :refer [syn-base syn-text-len]]
-            [kin.lang :refer [defn return let set while do + < >=]]))
+            [kin.lang :refer [defn return let set while if do + - quot < >= == !=]]))
 
 (defn ^I32 rbt-medium [^Cells m]
   (let [^:mut ^I32 i 0]
@@ -40,3 +42,84 @@
     (assert-eq (rule-count rules) 2 "synthetic root and nonmatching style remain parsed")
     (assert-eq (cells-len applies) 2 "one mark per parsed rule")
     (assert-eq (cells-at applies 1) 0 "it contributes no style rules")))
+
+(defn ^I32 rbt-source [^I32 kind ^:mut ^Bytes out]
+ (let [^Cells raw (new-cells) ^:mut ^I32 i 0]
+  (if (== kind 0) (ua-fill raw)) (if (== kind 1) (hints-fill raw))
+  (if (== kind 2) (quirks-fill raw)) (if (== kind 3) (encoding-fill raw))
+  (while (< i (cells-len raw)) (do (bytes-push out (cells-at raw i)) (set i (+ i 1))))) (return 0))
+(defn ^I32 rbt-same [^Cells a ^Cells b]
+ (if (!= (cells-len a) (cells-len b)) (return 0))
+ (let [^:mut ^I32 i 0]
+  (while (< i (cells-len a))
+   (do (if (!= (cells-at a i) (cells-at b i)) (return 0)) (set i (+ i 1))))) (return 1))
+(defn ^I32 rbt-same-bytes [^Bytes a ^Bytes b]
+ (if (!= (bytes-len a) (bytes-len b)) (return 0))
+ (let [^:mut ^I32 i 0]
+  (while (< i (bytes-len a))
+   (do (if (!= (bytes-at a i) (bytes-at b i)) (return 0)) (set i (+ i 1))))) (return 1))
+
+(deftest test-canonical-sheets-equal-generic-preparation-cell-for-cell
+ (let [^:mut ^I32 kind 0]
+  (while (< kind 4)
+   (let [^Bytes src (new-bytes) ^Bytes cached (new-bytes) ^Bytes parsed (new-bytes)
+         ^Cells ar (new-cells) ^Cells ad (new-cells) ^Cells asel (new-cells) ^Cells atok (new-cells)
+         ^Cells br (new-cells) ^Cells bd (new-cells) ^Cells bs (new-cells) ^Cells bt (new-cells)
+         ^Cells names (new-cells) ^Cells text (new-cells)]
+    (rbt-source kind src)
+    (assert-eq (sc-match (bytes-blob src)) kind "canonical identity")
+    (assert-eq (sc-load (bytes-blob src) cached ar ad asel atok) 1 "canonical load")
+    (rb-parse (bytes-blob src) parsed br bd bs bt names text)
+    (assert-eq (rbt-same-bytes cached parsed) 1 "all retained source and shorthand bytes")
+    (assert-eq (rbt-same ar br) 1 "all rule records")
+    (assert-eq (rbt-same ad bd) 1 "all declarations, including pruned records")
+    (assert-eq (rbt-same asel bs) 1 "all selector instructions")
+    (assert-eq (rbt-same atok bt) 1 "all source and synthetic tokens")
+    (assert-eq (cells-len names) 0 "canonical sheets register no custom names")
+    (assert-eq (cells-len text) 0 "canonical sheets register no custom text")
+    (set kind (+ kind 1))))))
+
+(deftest test-canonical-sheet-guard-checks-first-middle-and-last-byte
+ (let [^:mut ^I32 kind 0]
+  (while (< kind 4)
+   (let [^Bytes src (new-bytes) ^:mut ^I32 trial 0]
+    (rbt-source kind src)
+    (while (< trial 4)
+     (let [^Bytes changed (new-bytes) ^:mut ^I32 i 0 ^:mut ^I32 point 0 ^:mut ^I32 n (bytes-len src)]
+      (if (== trial 1) (set point (quot n 2)))
+      (if (== trial 2) (set point (- n 1)))
+      (if (== trial 3) (do (set n (- n 1)) (set point -1)))
+      (while (< i n)
+       (let [^:mut ^I32 c (bytes-at src i)]
+        (if (== i point) (set c (+ c 1))) (bytes-push changed c) (set i (+ i 1))))
+      (assert-eq (sc-match (bytes-blob changed)) -1 "same-length near misses and shorter sources must parse")
+      (let [^Bytes out (new-bytes) ^Cells rules (new-cells)]
+       (assert-eq (sc-load (bytes-blob changed) out rules (new-cells) (new-cells) (new-cells)) 0 "guard refuses reuse")
+       (assert-eq (bytes-len out) 0 "miss leaves source output empty")
+       (assert-eq (cells-len rules) 0 "miss leaves records empty"))
+      (set trial (+ trial 1)))))
+    (set kind (+ kind 1)))))
+
+(deftest test-canonical-sheet-loader-never-overwrites-existing-arenas
+ (let [^Bytes src (new-bytes) ^:mut ^I32 field 0]
+  (rbt-source 0 src)
+  (while (< field 5)
+   (let [^Bytes out (new-bytes) ^Cells rules (new-cells) ^Cells decls (new-cells)
+         ^Cells sels (new-cells) ^Cells toks (new-cells)]
+    (if (== field 0) (bytes-push out 42)) (if (== field 1) (cells-push rules 42))
+    (if (== field 2) (cells-push decls 42)) (if (== field 3) (cells-push sels 42))
+    (if (== field 4) (cells-push toks 42))
+    (assert-eq (sc-load (bytes-blob src) out rules decls sels toks) 0 "every destination must be empty")
+    (assert-eq (+ (bytes-len out) (+ (cells-len rules) (+ (cells-len decls) (+ (cells-len sels) (cells-len toks))))) 1 "no destination was changed")
+    (set field (+ field 1))))))
+
+(deftest test-canonical-sheets-still-apply-per-document-media-and-import-layers
+ (let [^Bytes src (new-bytes) ^Cells applies (new-cells) ^Cells owner (new-cells)
+       ^Cells medium (new-cells) ^:mut ^I32 i 0]
+  (rbt-source 0 src) (rbt-medium medium)
+  (rb-build (bytes-blob src) (new-bytes) (new-cells) (new-cells) (new-cells) (new-cells)
+            owner applies (new-cells) (new-cells) (new-cells) (new-cells) medium (new-cells) 9 (text-blob "not all"))
+  (while (< i (cells-len applies))
+   (do (assert-eq (cells-at applies i) 0 "import media is not cached")
+       (assert-eq (cells-at owner i) 9 "outer layer is not cached")
+       (set i (+ i 1))))))

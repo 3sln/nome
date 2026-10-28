@@ -655,3 +655,42 @@ fn test_kept_matches_are_found_by_their_inputs() {
     crate::port::assert_eq(crate::port::cells_at(kp2, 1), 6, "...");
     crate::port::assert_eq(crate::port::cells_len(kn2), 0, "and nothing kept yet");
 }
+#[test]
+fn test_declaration_function_guard_equals_eager_tokenization() {
+    let src: &[u8] = (&crate::port::text_blob("p{color:red;width:calc(var(--n) + 1px);background:url(a.svg);--x:v\\61 r(--y);content:'(' 'var(--z)' 'gradient(';margin:var(--pair);--u:u\\72 l(a);--v:var\\28 --x\\29 ;--f:image-set('a' 1x);--g:linear-gradient(red,blue);--n:no-function}")[..]);
+    let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let decls: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fast_text: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let eager_text: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let fast_facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let eager_facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fast_base: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let eager_base: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    css_tokenize(toks, src);
+    build(&mut crate::port::Cells::new(), decls, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), src, toks);
+    crate::port::bytes_push(fast_text, 9);
+    crate::port::bytes_push(eager_text, 9);
+    crate::port::cells_push(fast_base, 0);
+    crate::port::cells_push(eager_base, 0);
+    while i < 6 {
+        crate::port::cells_push(fast_facts, 42);
+        crate::port::cells_push(eager_facts, 42);
+        i += 1;
+    }
+    crate::port::assert_eq(cw_sheet_texts_mode(fast_text, fast_facts, fast_base, decls, src, toks, 1), 1, "fast sheet ID");
+    crate::port::assert_eq(cw_sheet_texts_mode(eager_text, eager_facts, eager_base, decls, src, toks, 0), 1, "eager sheet ID");
+    crate::port::assert_eq((fast_text).len() as i32, (eager_text).len() as i32, "retained declaration bytes");
+    crate::port::assert_eq(crate::port::cells_len(fast_facts), crate::port::cells_len(eager_facts), "same facts schema");
+    i = 0;
+    while i < ((fast_text).len() as i32) {
+        crate::port::assert_eq((fast_text)[(i) as usize] as i32, (eager_text)[(i) as usize] as i32, "byte equality");
+        i += 1;
+    }
+    i = 0;
+    while i < crate::port::cells_len(fast_facts) {
+        crate::port::assert_eq(crate::port::cells_at(fast_facts, i), crate::port::cells_at(eager_facts, i), "keywords, offsets, var/shorthand and resource flags");
+        i += 1;
+    }
+    crate::port::assert_eq(crate::port::cells_at(fast_base, 1), crate::port::cells_at(eager_base, 1), "prefix offset");
+}

@@ -52,4 +52,170 @@ public static class Resolvesheettest {
         nome.Port.AssertEq(nome.Port.CellsLen(applies), 2, "one mark per parsed rule");
         nome.Port.AssertEq(nome.Port.CellsAt(applies, 1), 0, "it contributes no style rules");
     }
+    internal static int RbtSource(int kind, nome.Port.Bytes @out) {
+        nome.Port.Cells raw = nome.Port.NewCells();
+        int i = 0;
+        if (kind == 0) {
+            Ua.UaFill(raw);
+        }
+        if (kind == 1) {
+            Ua.HintsFill(raw);
+        }
+        if (kind == 2) {
+            Ua.QuirksFill(raw);
+        }
+        if (kind == 3) {
+            Ua.EncodingFill(raw);
+        }
+        while (i < nome.Port.CellsLen(raw)) {
+            nome.Port.BytesPush(@out, nome.Port.CellsAt(raw, i));
+            i += 1;
+        }
+        return 0;
+    }
+    internal static int RbtSame(nome.Port.Cells a, nome.Port.Cells b) {
+        if (nome.Port.CellsLen(a) != nome.Port.CellsLen(b)) {
+            return 0;
+        }
+        int i = 0;
+        while (i < nome.Port.CellsLen(a)) {
+            if (nome.Port.CellsAt(a, i) != nome.Port.CellsAt(b, i)) {
+                return 0;
+            }
+            i += 1;
+        }
+        return 1;
+    }
+    internal static int RbtSameBytes(nome.Port.Bytes a, nome.Port.Bytes b) {
+        if (nome.Port.BytesLen(a) != nome.Port.BytesLen(b)) {
+            return 0;
+        }
+        int i = 0;
+        while (i < nome.Port.BytesLen(a)) {
+            if (nome.Port.BytesAt(a, i) != nome.Port.BytesAt(b, i)) {
+                return 0;
+            }
+            i += 1;
+        }
+        return 1;
+    }
+    [Xunit.Fact]
+    public static void TestCanonicalSheetsEqualGenericPreparationCellForCell() {
+        int kind = 0;
+        while (kind < 4) {
+            nome.Port.Bytes src = nome.Port.NewBytes();
+            nome.Port.Bytes cached = nome.Port.NewBytes();
+            nome.Port.Bytes parsed = nome.Port.NewBytes();
+            nome.Port.Cells ar = nome.Port.NewCells();
+            nome.Port.Cells ad = nome.Port.NewCells();
+            nome.Port.Cells asel = nome.Port.NewCells();
+            nome.Port.Cells atok = nome.Port.NewCells();
+            nome.Port.Cells br = nome.Port.NewCells();
+            nome.Port.Cells bd = nome.Port.NewCells();
+            nome.Port.Cells bs = nome.Port.NewCells();
+            nome.Port.Cells bt = nome.Port.NewCells();
+            nome.Port.Cells names = nome.Port.NewCells();
+            nome.Port.Cells text = nome.Port.NewCells();
+            RbtSource(kind, src);
+            nome.Port.AssertEq(Sheetcache.ScMatch(nome.Port.BytesBlob(src)), kind, "canonical identity");
+            nome.Port.AssertEq(Sheetcache.ScLoad(nome.Port.BytesBlob(src), cached, ar, ad, asel, atok), 1, "canonical load");
+            Resolvesheet.RbParse(nome.Port.BytesBlob(src), parsed, br, bd, bs, bt, names, text);
+            nome.Port.AssertEq(RbtSameBytes(cached, parsed), 1, "all retained source and shorthand bytes");
+            nome.Port.AssertEq(RbtSame(ar, br), 1, "all rule records");
+            nome.Port.AssertEq(RbtSame(ad, bd), 1, "all declarations, including pruned records");
+            nome.Port.AssertEq(RbtSame(asel, bs), 1, "all selector instructions");
+            nome.Port.AssertEq(RbtSame(atok, bt), 1, "all source and synthetic tokens");
+            nome.Port.AssertEq(nome.Port.CellsLen(names), 0, "canonical sheets register no custom names");
+            nome.Port.AssertEq(nome.Port.CellsLen(text), 0, "canonical sheets register no custom text");
+            kind += 1;
+        }
+    }
+    [Xunit.Fact]
+    public static void TestCanonicalSheetGuardChecksFirstMiddleAndLastByte() {
+        int kind = 0;
+        while (kind < 4) {
+            nome.Port.Bytes src = nome.Port.NewBytes();
+            int trial = 0;
+            RbtSource(kind, src);
+            while (trial < 4) {
+                nome.Port.Bytes changed = nome.Port.NewBytes();
+                int i = 0;
+                int point = 0;
+                int n = nome.Port.BytesLen(src);
+                if (trial == 1) {
+                    point = n / 2;
+                }
+                if (trial == 2) {
+                    point = n - 1;
+                }
+                if (trial == 3) {
+                    n -= 1;
+                    point = -1;
+                }
+                while (i < n) {
+                    int c = nome.Port.BytesAt(src, i);
+                    if (i == point) {
+                        c += 1;
+                    }
+                    nome.Port.BytesPush(changed, c);
+                    i += 1;
+                }
+                nome.Port.AssertEq(Sheetcache.ScMatch(nome.Port.BytesBlob(changed)), -1, "same-length near misses and shorter sources must parse");
+                nome.Port.Bytes @out = nome.Port.NewBytes();
+                nome.Port.Cells rules = nome.Port.NewCells();
+                nome.Port.AssertEq(Sheetcache.ScLoad(nome.Port.BytesBlob(changed), @out, rules, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells()), 0, "guard refuses reuse");
+                nome.Port.AssertEq(nome.Port.BytesLen(@out), 0, "miss leaves source output empty");
+                nome.Port.AssertEq(nome.Port.CellsLen(rules), 0, "miss leaves records empty");
+                trial += 1;
+            }
+            kind += 1;
+        }
+    }
+    [Xunit.Fact]
+    public static void TestCanonicalSheetLoaderNeverOverwritesExistingArenas() {
+        nome.Port.Bytes src = nome.Port.NewBytes();
+        int field = 0;
+        RbtSource(0, src);
+        while (field < 5) {
+            nome.Port.Bytes @out = nome.Port.NewBytes();
+            nome.Port.Cells rules = nome.Port.NewCells();
+            nome.Port.Cells decls = nome.Port.NewCells();
+            nome.Port.Cells sels = nome.Port.NewCells();
+            nome.Port.Cells toks = nome.Port.NewCells();
+            if (field == 0) {
+                nome.Port.BytesPush(@out, 42);
+            }
+            if (field == 1) {
+                nome.Port.CellsPush(rules, 42);
+            }
+            if (field == 2) {
+                nome.Port.CellsPush(decls, 42);
+            }
+            if (field == 3) {
+                nome.Port.CellsPush(sels, 42);
+            }
+            if (field == 4) {
+                nome.Port.CellsPush(toks, 42);
+            }
+            nome.Port.AssertEq(Sheetcache.ScLoad(nome.Port.BytesBlob(src), @out, rules, decls, sels, toks), 0, "every destination must be empty");
+            nome.Port.AssertEq(nome.Port.BytesLen(@out) + (nome.Port.CellsLen(rules) + (nome.Port.CellsLen(decls) + (nome.Port.CellsLen(sels) + nome.Port.CellsLen(toks)))), 1, "no destination was changed");
+            field += 1;
+        }
+    }
+    [Xunit.Fact]
+    public static void TestCanonicalSheetsStillApplyPerDocumentMediaAndImportLayers() {
+        nome.Port.Bytes src = nome.Port.NewBytes();
+        nome.Port.Cells applies = nome.Port.NewCells();
+        nome.Port.Cells owner = nome.Port.NewCells();
+        nome.Port.Cells medium = nome.Port.NewCells();
+        int i = 0;
+        RbtSource(0, src);
+        RbtMedium(medium);
+        Resolvesheet.RbBuild(nome.Port.BytesBlob(src), nome.Port.NewBytes(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), owner, applies, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), medium, nome.Port.NewCells(), 9, nome.Port.TextBlob("not all"));
+        while (i < nome.Port.CellsLen(applies)) {
+            nome.Port.AssertEq(nome.Port.CellsAt(applies, i), 0, "import media is not cached");
+            nome.Port.AssertEq(nome.Port.CellsAt(owner, i), 9, "outer layer is not cached");
+            i += 1;
+        }
+    }
 }

@@ -1,0 +1,23 @@
+[
+  {
+    "name": "ignore-source-bytes",
+    "source": "kin/sheetcache.kin",
+    "exit": 1,
+    "assertion_red": true,
+    "before_sha256": "96b5329718379fdf065ef1794afc5072ad4e06b51078125bb67ef2663274f788"
+  },
+  {
+    "name": "ignore-destination-state",
+    "source": "kin/sheetcache.kin",
+    "exit": 1,
+    "assertion_red": true,
+    "before_sha256": "96b5329718379fdf065ef1794afc5072ad4e06b51078125bb67ef2663274f788"
+  },
+  {
+    "name": "ignore-function-presence",
+    "source": "kin/cascadeloop.kin",
+    "exit": 1,
+    "assertion_red": true,
+    "before_sha256": "03096b76a6cddd71a2178167ed1ace97c6b9c4ff45686f534fd93602c14c7195"
+  }
+]

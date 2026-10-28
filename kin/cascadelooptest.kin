@@ -37,7 +37,7 @@
 ;;     a percentage margin of its own axis -- and the medium's box with no
 ;;     `@page` or in a vertical writing mode.
 (ns nome.cascadelooptest
-  (:require [nome.lang :refer [I32 Blob Bytes Cells new-bytes]]
+  (:require [nome.lang :refer [I32 Blob Bytes Cells new-bytes bytes-len bytes-at bytes-push]]
             [nome.test :refer [deftest assert-eq assert-that new-cells
                                text-blob]]
             [nome.port :refer [cells-push cells-len cells-at cells-drop cells-set]]
@@ -65,7 +65,7 @@
                                       cw-winners cw-keyword-token cw-aux
                                       cw-modes cw-styles cw-bucket-add
                                       cw-bucket-head cw-merge cw-page-sheet
-                                      cw-page-geometry cw-sheet-texts
+                                      cw-page-geometry cw-sheet-texts cw-sheet-texts-mode
                                       cw-texts-begin cw-kept-stamp
                                       cw-kept-find cw-kept-replay]]
             [nome.sheet :refer [build]]
@@ -689,3 +689,27 @@
         (assert-eq (cells-len kp2) 2 "the last cascade's, and only those")
         (assert-eq (cells-at kp2 1) 6 "...")
         (assert-eq (cells-len kn2) 0 "and nothing kept yet")))))
+
+(deftest test-declaration-function-guard-equals-eager-tokenization
+ (let [^Blob src (text-blob "p{color:red;width:calc(var(--n) + 1px);background:url(a.svg);--x:v\\61 r(--y);content:'(' 'var(--z)' 'gradient(';margin:var(--pair);--u:u\\72 l(a);--v:var\\28 --x\\29 ;--f:image-set('a' 1x);--g:linear-gradient(red,blue);--n:no-function}")
+       ^Cells toks (new-cells) ^Cells decls (new-cells)
+       ^Bytes fast-text (new-bytes) ^Bytes eager-text (new-bytes)
+       ^Cells fast-facts (new-cells) ^Cells eager-facts (new-cells)
+       ^Cells fast-base (new-cells) ^Cells eager-base (new-cells) ^:mut ^I32 i 0]
+  (css-tokenize toks src)
+  (build (new-cells) decls (new-cells) (new-cells) (new-cells) (new-cells) src toks)
+  ;; Existing sheet/prefix facts must preserve offsets and the next sheet ID.
+  (bytes-push fast-text 9) (bytes-push eager-text 9)
+  (cells-push fast-base 0) (cells-push eager-base 0)
+  (while (< i 6) (do (cells-push fast-facts 42) (cells-push eager-facts 42) (set i (+ i 1))))
+  (assert-eq (cw-sheet-texts-mode fast-text fast-facts fast-base decls src toks 1) 1 "fast sheet ID")
+  (assert-eq (cw-sheet-texts-mode eager-text eager-facts eager-base decls src toks 0) 1 "eager sheet ID")
+  (assert-eq (bytes-len fast-text) (bytes-len eager-text) "retained declaration bytes")
+  (assert-eq (cells-len fast-facts) (cells-len eager-facts) "same facts schema")
+  (set i 0)
+  (while (< i (bytes-len fast-text))
+   (do (assert-eq (bytes-at fast-text i) (bytes-at eager-text i) "byte equality") (set i (+ i 1))))
+  (set i 0)
+  (while (< i (cells-len fast-facts))
+   (do (assert-eq (cells-at fast-facts i) (cells-at eager-facts i) "keywords, offsets, var/shorthand and resource flags") (set i (+ i 1))))
+  (assert-eq (cells-at fast-base 1) (cells-at eager-base 1) "prefix offset")))

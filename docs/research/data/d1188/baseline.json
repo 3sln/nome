@@ -1,0 +1,11 @@
+{
+  "head": "4dfaefe1a8ff05f7374766b16bc977a072536f20",
+  "gates": {
+    "engine": 3347,
+    "unit_per_host": 1399,
+    "identity": "pass after LC_ALL=en_US.UTF-8; original C locale diagnostic failure retained",
+    "driver": "pass",
+    "acceptance-check": "72/72"
+  },
+  "no_FAIL_in_positive_logs": true
+}

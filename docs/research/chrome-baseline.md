@@ -681,3 +681,56 @@ All 43 final local checks pass, including **36/36 acceptance self-check and
 36/36 stored verification**. All **726 PDFs** match the frozen Go driver in
 all four current hosts; references/thresholds and native host code are unchanged.
 Only owned scratch directories/logs are removed after post-commit verification.
+
+
+## 10. 2026-10-28: small-document recovery after D1160–D1187 (D1188)
+
+Same M1 Pro, macOS 14.6.1, Go 1.21.3, Rust 1.92.0, **Chrome 156.0.8078.74**.
+The machine was busy (1-minute load 5.8–17.2 across the batches). Frozen
+before = D1187 `4dfaefe1`; after = D1188's Kin changes (canonical sheet
+tables, function-presence guard; see
+[smalldocs-recovery.md](smalldocs-recovery.md)). Hosts unchanged.
+
+`kin/scripts/chromebench batches BEFORE AFTER OUTPUT 10` runs
+`rebaseline.py --workloads mixed invoices svg-invoices`: section 9's paired
+API method (fresh Config/Engine per document, one process per batch,
+high-resolution reaped child CPU, warm Chrome over CDP charged for its whole
+process tree, full job), one warm-up and **ten alternating forward/reverse
+rounds** of before Go/Rust, after Go/Rust and Chrome. CPU seconds, min / median:
+
+| Workload | Engine | Docs / pages | CPU min / median | Docs/CPU-s | × Chrome |
+|---|---|---:|---:|---:|---:|
+| mixed | before-go | 200 / 211 | 2.7382 / 2.7990 | 71.45 | 5.78 |
+| mixed | before-rust | 200 / 211 | 1.3630 / 1.3957 | 143.30 | 11.59 |
+| mixed | after-go | 200 / 211 | 2.3902 / 2.4944 | 80.18 | 6.48 |
+| mixed | after-rust | 200 / 211 | 1.1068 / 1.1644 | 171.76 | **13.89** |
+| mixed | chrome | 200 / 215 | 15.41 / 16.175 | 12.36 | 1 |
+| invoices | before-go | 100 / 111 | 1.6933 / 1.7474 | 57.23 | 4.74 |
+| invoices | before-rust | 100 / 111 | 0.8430 / 0.8686 | 115.13 | 9.54 |
+| invoices | after-go | 100 / 111 | 1.5226 / 1.5897 | 62.91 | 5.21 |
+| invoices | after-rust | 100 / 111 | 0.6994 / 0.7443 | 134.36 | **11.13** |
+| invoices | chrome | 100 / 115 | 7.94 / 8.285 | 12.07 | 1 |
+| svg-invoices | before-go | 100 / 111 | 1.8362 / 1.9612 | 50.99 | 4.26 |
+| svg-invoices | before-rust | 100 / 111 | 0.9217 / 0.9561 | 104.59 | 8.74 |
+| svg-invoices | after-go | 100 / 111 | 1.6924 / 1.8146 | 55.11 | 4.61 |
+| svg-invoices | after-rust | 100 / 111 | 0.7973 / 0.8251 | 121.19 | **10.13** |
+| svg-invoices | chrome | 100 / 115 | 7.99 / 8.36 | 11.96 | 1 |
+
+Median CPU falls **16.6% Rust / 10.9% Go** on mixed documents, 14.3% / 9.0%
+on invoices and 13.7% / 7.5% on SVG invoices; every native byte count is
+identical before and after. Mixed Rust is **13.9× Chrome** per CPU-second,
+up from D1159's 12.6× and D1187's 11.6× in this sitting, still short of
+D1109's historical 15.1×. Invoices are 11.1× (D1159: 10.9×), SVG invoices
+10.1× (10.2×). Go is 6.5× / 5.2× / 4.6×.
+
+The same-sitting range attribution (D1159 → D1186 → D1187, ten rounds) and
+the per-function timers are in the recovery note. In short: D1187's +4.3%
+Rust / +2.2% Go mixed was per-document re-preparation of a larger UA sheet
+(52k more tokenizer calls a batch); D1160–D1186's +4.6% / +6.8% is spread
+over projection, text and computed-text work with no single absent-feature
+pass above noise. D1188 removes the fixed sheet cost: in the four-version
+interleaved timer run the after build is below D1159 on mixed and invoice
+batches in both hosts (Rust 1.169 vs 1.363 / 0.747 vs 0.820 CPU-s, Go
+2.414 vs 2.575 / 1.572 vs 1.612; instrumented binaries, so read as a ranking).
+
+Raw samples: [data/d1188/chrome/batches.json](data/d1188/chrome/batches.json).

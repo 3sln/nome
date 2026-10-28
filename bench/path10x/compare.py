@@ -43,6 +43,10 @@ def measure(task):
         m = re.search(r'docs (\d+) pages (\d+) bytes (\d+) (cpu|wall)-s ([\d.]+)', p.stderr)
         assert m and int(m[1]) == task['docs'], p.stderr[-4000:]
         row.update(pages=int(m[2]), bytes=int(m[3]), harness_clock=m[4], harness_seconds=float(m[5]))
+        if task.get('profile'):
+            row['timers'] = {m[1]:dict(calls=int(m[2]),cpu=float(m[3]),wall=float(m[4]))
+                             for m in re.finditer(r'PROFILE (\S+) calls=(\d+) cpu=([\d.]+) wall=([\d.]+)',p.stderr)}
+            assert row['timers'], 'Missing named-function timers'
     return row
 
 

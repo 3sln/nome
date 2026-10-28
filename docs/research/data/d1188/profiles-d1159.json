@@ -1,0 +1,1685 @@
+{
+  "method": "D1084 inclusive outermost named Kin functions; diagnostic instrumentation overhead",
+  "samples": [
+    {
+      "host": "go",
+      "workload": "mixed",
+      "rep": 0,
+      "timers": {
+        "cascadeloop.cw-cascade": {
+          "calls": 200,
+          "cpu": 0.039855,
+          "wall": 0.033311
+        },
+        "cascadeloop.cw-sheet": {
+          "calls": 600,
+          "cpu": 0.399828,
+          "wall": 0.386555
+        },
+        "cascadeloop.cw-sheet-match": {
+          "calls": 600,
+          "cpu": 0.21785,
+          "wall": 0.208933
+        },
+        "cascadeloop.cw-sheet-texts": {
+          "calls": 600,
+          "cpu": 0.144356,
+          "wall": 0.142774
+        },
+        "csstokens.css-tokenize": {
+          "calls": 153320,
+          "cpu": 0.148586,
+          "wall": 0.14013
+        },
+        "emitloop.ep-pages": {
+          "calls": 200,
+          "cpu": 0.143895,
+          "wall": 0.115836
+        },
+        "emitloop.ep-tagged-page-tape": {
+          "calls": 211,
+          "cpu": 0.015274,
+          "wall": 0.011499
+        },
+        "emitloop.ep-tagged-paint-inputs": {
+          "calls": 200,
+          "cpu": 0.047245,
+          "wall": 0.042971
+        },
+        "generated.gn-base": {
+          "calls": 200,
+          "cpu": 0.040435,
+          "wall": 0.037483
+        },
+        "generated.gn-generate": {
+          "calls": 200,
+          "cpu": 0.041615,
+          "wall": 0.038314
+        },
+        "paintfill.pf-backgrounds": {
+          "calls": 200,
+          "cpu": 0.006827,
+          "wall": 0.005944
+        },
+        "paintfill.pf-borders": {
+          "calls": 200,
+          "cpu": 0.012338,
+          "wall": 0.010712
+        },
+        "paintfill.pf-lattices": {
+          "calls": 200,
+          "cpu": 0.001116,
+          "wall": 0.000973
+        },
+        "paintfill.pf-paint-boxes": {
+          "calls": 200,
+          "cpu": 0.002288,
+          "wall": 0.002058
+        },
+        "paintfill.pf-radii": {
+          "calls": 200,
+          "cpu": 0.016901,
+          "wall": 0.016439
+        },
+        "projloop.pj-project": {
+          "calls": 200,
+          "cpu": 0.379677,
+          "wall": 0.345596
+        },
+        "resolvesheet.rb-build": {
+          "calls": 600,
+          "cpu": 0.305376,
+          "wall": 0.289511
+        },
+        "sheet.build": {
+          "calls": 600,
+          "cpu": 0.096006,
+          "wall": 0.088249
+        },
+        "shorthand.sh-expand": {
+          "calls": 600,
+          "cpu": 0.036145,
+          "wall": 0.036099
+        },
+        "substitute.su-fill": {
+          "calls": 2200,
+          "cpu": 0.124683,
+          "wall": 0.107629
+        },
+        "tablelayout.tl-prepare": {
+          "calls": 200,
+          "cpu": 0.020255,
+          "wall": 0.019448
+        },
+        "tablelayout.tl-widths": {
+          "calls": 100,
+          "cpu": 0.00431,
+          "wall": 0.004035
+        },
+        "tablepaint.tp-paint-inputs": {
+          "calls": 200,
+          "cpu": 0.032733,
+          "wall": 0.026766
+        },
+        "tagged.st-build": {
+          "calls": 200,
+          "cpu": 0.000638,
+          "wall": 0.000473
+        },
+        "textpass.tp-text-pass-inc": {
+          "calls": 300,
+          "cpu": 0.321011,
+          "wall": 0.290932
+        },
+        "values.check-sheet": {
+          "calls": 600,
+          "cpu": 0.097128,
+          "wall": 0.096766
+        }
+      },
+      "totals": [
+        "go-oneprocess docs 200 pages 211 bytes 4412487 wall-s 2.3485 docs/wall-s 85.2 pages/wall-s 89.8"
+      ]
+    },
+    {
+      "host": "go",
+      "workload": "invoices",
+      "rep": 0,
+      "timers": {
+        "cascadeloop.cw-cascade": {
+          "calls": 100,
+          "cpu": 0.033439,
+          "wall": 0.029222
+        },
+        "cascadeloop.cw-sheet": {
+          "calls": 300,
+          "cpu": 0.286954,
+          "wall": 0.277504
+        },
+        "cascadeloop.cw-sheet-match": {
+          "calls": 300,
+          "cpu": 0.19296,
+          "wall": 0.18784
+        },
+        "cascadeloop.cw-sheet-texts": {
+          "calls": 300,
+          "cpu": 0.071693,
+          "wall": 0.070594
+        },
+        "csstokens.css-tokenize": {
+          "calls": 83810,
+          "cpu": 0.075928,
+          "wall": 0.07269
+        },
+        "emitloop.ep-pages": {
+          "calls": 100,
+          "cpu": 0.085651,
+          "wall": 0.072486
+        },
+        "emitloop.ep-tagged-page-tape": {
+          "calls": 111,
+          "cpu": 0.008455,
+          "wall": 0.007492
+        },
+        "emitloop.ep-tagged-paint-inputs": {
+          "calls": 100,
+          "cpu": 0.035783,
+          "wall": 0.033081
+        },
+        "generated.gn-base": {
+          "calls": 100,
+          "cpu": 0.033678,
+          "wall": 0.031133
+        },
+        "generated.gn-generate": {
+          "calls": 100,
+          "cpu": 0.03469,
+          "wall": 0.031857
+        },
+        "paintfill.pf-backgrounds": {
+          "calls": 100,
+          "cpu": 0.00461,
+          "wall": 0.004229
+        },
+        "paintfill.pf-borders": {
+          "calls": 100,
+          "cpu": 0.008933,
+          "wall": 0.008242
+        },
+        "paintfill.pf-lattices": {
+          "calls": 100,
+          "cpu": 0.000888,
+          "wall": 0.000748
+        },
+        "paintfill.pf-paint-boxes": {
+          "calls": 100,
+          "cpu": 0.00145,
+          "wall": 0.001415
+        },
+        "paintfill.pf-radii": {
+          "calls": 100,
+          "cpu": 0.014422,
+          "wall": 0.013731
+        },
+        "projloop.pj-project": {
+          "calls": 100,
+          "cpu": 0.258786,
+          "wall": 0.241399
+        },
+        "resolvesheet.rb-build": {
+          "calls": 300,
+          "cpu": 0.149055,
+          "wall": 0.144402
+        },
+        "sheet.build": {
+          "calls": 300,
+          "cpu": 0.047478,
+          "wall": 0.04421
+        },
+        "shorthand.sh-expand": {
+          "calls": 300,
+          "cpu": 0.01853,
+          "wall": 0.018692
+        },
+        "substitute.su-fill": {
+          "calls": 1100,
+          "cpu": 0.088472,
+          "wall": 0.077051
+        },
+        "tablelayout.tl-prepare": {
+          "calls": 100,
+          "cpu": 0.019747,
+          "wall": 0.019062
+        },
+        "tablelayout.tl-widths": {
+          "calls": 100,
+          "cpu": 0.004509,
+          "wall": 0.003978
+        },
+        "tablepaint.tp-paint-inputs": {
+          "calls": 100,
+          "cpu": 0.032048,
+          "wall": 0.026522
+        },
+        "tagged.st-build": {
+          "calls": 100,
+          "cpu": 0.000469,
+          "wall": 0.000272
+        },
+        "textpass.tp-text-pass-inc": {
+          "calls": 200,
+          "cpu": 0.209177,
+          "wall": 0.195137
+        },
+        "values.check-sheet": {
+          "calls": 300,
+          "cpu": 0.049187,
+          "wall": 0.048766
+        }
+      },
+      "totals": [
+        "go-oneprocess docs 100 pages 111 bytes 2396467 wall-s 1.4549 docs/wall-s 68.7 pages/wall-s 76.3"
+      ]
+    },
+    {
+      "host": "go",
+      "workload": "invoices",
+      "rep": 1,
+      "timers": {
+        "cascadeloop.cw-cascade": {
+          "calls": 100,
+          "cpu": 0.031448,
+          "wall": 0.028635
+        },
+        "cascadeloop.cw-sheet": {
+          "calls": 300,
+          "cpu": 0.282875,
+          "wall": 0.275068
+        },
+        "cascadeloop.cw-sheet-match": {
+          "calls": 300,
+          "cpu": 0.192626,
+          "wall": 0.18742
+        },
+        "cascadeloop.cw-sheet-texts": {
+          "calls": 300,
+          "cpu": 0.069275,
+          "wall": 0.068782
+        },
+        "csstokens.css-tokenize": {
+          "calls": 83810,
+          "cpu": 0.076295,
+          "wall": 0.072848
+        },
+        "emitloop.ep-pages": {
+          "calls": 100,
+          "cpu": 0.083772,
+          "wall": 0.07171
+        },
+        "emitloop.ep-tagged-page-tape": {
+          "calls": 111,
+          "cpu": 0.007953,
+          "wall": 0.006839
+        },
+        "emitloop.ep-tagged-paint-inputs": {
+          "calls": 100,
+          "cpu": 0.036259,
+          "wall": 0.033725
+        },
+        "generated.gn-base": {
+          "calls": 100,
+          "cpu": 0.031398,
+          "wall": 0.029538
+        },
+        "generated.gn-generate": {
+          "calls": 100,
+          "cpu": 0.032203,
+          "wall": 0.030116
+        },
+        "paintfill.pf-backgrounds": {
+          "calls": 100,
+          "cpu": 0.004508,
+          "wall": 0.004167
+        },
+        "paintfill.pf-borders": {
+          "calls": 100,
+          "cpu": 0.009695,
+          "wall": 0.008869
+        },
+        "paintfill.pf-lattices": {
+          "calls": 100,
+          "cpu": 0.001234,
+          "wall": 0.000959
+        },
+        "paintfill.pf-paint-boxes": {
+          "calls": 100,
+          "cpu": 0.001441,
+          "wall": 0.001333
+        },
+        "paintfill.pf-radii": {
+          "calls": 100,
+          "cpu": 0.014146,
+          "wall": 0.0137
+        },
+        "projloop.pj-project": {
+          "calls": 100,
+          "cpu": 0.259394,
+          "wall": 0.242257
+        },
+        "resolvesheet.rb-build": {
+          "calls": 300,
+          "cpu": 0.149922,
+          "wall": 0.143481
+        },
+        "sheet.build": {
+          "calls": 300,
+          "cpu": 0.045737,
+          "wall": 0.043286
+        },
+        "shorthand.sh-expand": {
+          "calls": 300,
+          "cpu": 0.018375,
+          "wall": 0.01825
+        },
+        "substitute.su-fill": {
+          "calls": 1100,
+          "cpu": 0.091803,
+          "wall": 0.079391
+        },
+        "tablelayout.tl-prepare": {
+          "calls": 100,
+          "cpu": 0.019643,
+          "wall": 0.019175
+        },
+        "tablelayout.tl-widths": {
+          "calls": 100,
+          "cpu": 0.004494,
+          "wall": 0.00407
+        },
+        "tablepaint.tp-paint-inputs": {
+          "calls": 100,
+          "cpu": 0.028576,
+          "wall": 0.025085
+        },
+        "tagged.st-build": {
+          "calls": 100,
+          "cpu": 0.000314,
+          "wall": 0.000225
+        },
+        "textpass.tp-text-pass-inc": {
+          "calls": 200,
+          "cpu": 0.209096,
+          "wall": 0.195442
+        },
+        "values.check-sheet": {
+          "calls": 300,
+          "cpu": 0.04889,
+          "wall": 0.048011
+        }
+      },
+      "totals": [
+        "go-oneprocess docs 100 pages 111 bytes 2396467 wall-s 1.4537 docs/wall-s 68.8 pages/wall-s 76.4"
+      ]
+    },
+    {
+      "host": "go",
+      "workload": "mixed",
+      "rep": 1,
+      "timers": {
+        "cascadeloop.cw-cascade": {
+          "calls": 200,
+          "cpu": 0.039041,
+          "wall": 0.033869
+        },
+        "cascadeloop.cw-sheet": {
+          "calls": 600,
+          "cpu": 0.394662,
+          "wall": 0.382235
+        },
+        "cascadeloop.cw-sheet-match": {
+          "calls": 600,
+          "cpu": 0.21701,
+          "wall": 0.208838
+        },
+        "cascadeloop.cw-sheet-texts": {
+          "calls": 600,
+          "cpu": 0.139438,
+          "wall": 0.138127
+        },
+        "csstokens.css-tokenize": {
+          "calls": 153320,
+          "cpu": 0.142639,
+          "wall": 0.136562
+        },
+        "emitloop.ep-pages": {
+          "calls": 200,
+          "cpu": 0.142748,
+          "wall": 0.116865
+        },
+        "emitloop.ep-tagged-page-tape": {
+          "calls": 211,
+          "cpu": 0.013679,
+          "wall": 0.010659
+        },
+        "emitloop.ep-tagged-paint-inputs": {
+          "calls": 200,
+          "cpu": 0.042715,
+          "wall": 0.040786
+        },
+        "generated.gn-base": {
+          "calls": 200,
+          "cpu": 0.039496,
+          "wall": 0.036564
+        },
+        "generated.gn-generate": {
+          "calls": 200,
+          "cpu": 0.041018,
+          "wall": 0.037426
+        },
+        "paintfill.pf-backgrounds": {
+          "calls": 200,
+          "cpu": 0.006268,
+          "wall": 0.005558
+        },
+        "paintfill.pf-borders": {
+          "calls": 200,
+          "cpu": 0.009907,
+          "wall": 0.009615
+        },
+        "paintfill.pf-lattices": {
+          "calls": 200,
+          "cpu": 0.001149,
+          "wall": 0.000986
+        },
+        "paintfill.pf-paint-boxes": {
+          "calls": 200,
+          "cpu": 0.001973,
+          "wall": 0.00185
+        },
+        "paintfill.pf-radii": {
+          "calls": 200,
+          "cpu": 0.016694,
+          "wall": 0.016397
+        },
+        "projloop.pj-project": {
+          "calls": 200,
+          "cpu": 0.371423,
+          "wall": 0.339997
+        },
+        "resolvesheet.rb-build": {
+          "calls": 600,
+          "cpu": 0.297362,
+          "wall": 0.285004
+        },
+        "sheet.build": {
+          "calls": 600,
+          "cpu": 0.092803,
+          "wall": 0.086718
+        },
+        "shorthand.sh-expand": {
+          "calls": 600,
+          "cpu": 0.036041,
+          "wall": 0.036006
+        },
+        "substitute.su-fill": {
+          "calls": 2200,
+          "cpu": 0.122272,
+          "wall": 0.105108
+        },
+        "tablelayout.tl-prepare": {
+          "calls": 200,
+          "cpu": 0.019994,
+          "wall": 0.01939
+        },
+        "tablelayout.tl-widths": {
+          "calls": 100,
+          "cpu": 0.004221,
+          "wall": 0.00407
+        },
+        "tablepaint.tp-paint-inputs": {
+          "calls": 200,
+          "cpu": 0.033377,
+          "wall": 0.027404
+        },
+        "tagged.st-build": {
+          "calls": 200,
+          "cpu": 0.00027,
+          "wall": 0.00026
+        },
+        "textpass.tp-text-pass-inc": {
+          "calls": 300,
+          "cpu": 0.312248,
+          "wall": 0.285319
+        },
+        "values.check-sheet": {
+          "calls": 600,
+          "cpu": 0.096966,
+          "wall": 0.095804
+        }
+      },
+      "totals": [
+        "go-oneprocess docs 200 pages 211 bytes 4412487 wall-s 2.3257 docs/wall-s 86.0 pages/wall-s 90.7"
+      ]
+    },
+    {
+      "host": "go",
+      "workload": "mixed",
+      "rep": 2,
+      "timers": {
+        "cascadeloop.cw-cascade": {
+          "calls": 200,
+          "cpu": 0.035596,
+          "wall": 0.031651
+        },
+        "cascadeloop.cw-sheet": {
+          "calls": 600,
+          "cpu": 0.396208,
+          "wall": 0.383641
+        },
+        "cascadeloop.cw-sheet-match": {
+          "calls": 600,
+          "cpu": 0.21735,
+          "wall": 0.209256
+        },
+        "cascadeloop.cw-sheet-texts": {
+          "calls": 600,
+          "cpu": 0.140397,
+          "wall": 0.139379
+        },
+        "csstokens.css-tokenize": {
+          "calls": 153320,
+          "cpu": 0.144056,
+          "wall": 0.136414
+        },
+        "emitloop.ep-pages": {
+          "calls": 200,
+          "cpu": 0.140271,
+          "wall": 0.112919
+        },
+        "emitloop.ep-tagged-page-tape": {
+          "calls": 211,
+          "cpu": 0.015064,
+          "wall": 0.011738
+        },
+        "emitloop.ep-tagged-paint-inputs": {
+          "calls": 200,
+          "cpu": 0.047579,
+          "wall": 0.043172
+        },
+        "generated.gn-base": {
+          "calls": 200,
+          "cpu": 0.036621,
+          "wall": 0.034855
+        },
+        "generated.gn-generate": {
+          "calls": 200,
+          "cpu": 0.037944,
+          "wall": 0.035746
+        },
+        "paintfill.pf-backgrounds": {
+          "calls": 200,
+          "cpu": 0.006226,
+          "wall": 0.005609
+        },
+        "paintfill.pf-borders": {
+          "calls": 200,
+          "cpu": 0.013252,
+          "wall": 0.011264
+        },
+        "paintfill.pf-lattices": {
+          "calls": 200,
+          "cpu": 0.001596,
+          "wall": 0.001166
+        },
+        "paintfill.pf-paint-boxes": {
+          "calls": 200,
+          "cpu": 0.00204,
+          "wall": 0.001868
+        },
+        "paintfill.pf-radii": {
+          "calls": 200,
+          "cpu": 0.01693,
+          "wall": 0.016461
+        },
+        "projloop.pj-project": {
+          "calls": 200,
+          "cpu": 0.374377,
+          "wall": 0.339923
+        },
+        "resolvesheet.rb-build": {
+          "calls": 600,
+          "cpu": 0.30749,
+          "wall": 0.289922
+        },
+        "sheet.build": {
+          "calls": 600,
+          "cpu": 0.098698,
+          "wall": 0.089561
+        },
+        "shorthand.sh-expand": {
+          "calls": 600,
+          "cpu": 0.036721,
+          "wall": 0.036423
+        },
+        "substitute.su-fill": {
+          "calls": 2200,
+          "cpu": 0.124113,
+          "wall": 0.104677
+        },
+        "tablelayout.tl-prepare": {
+          "calls": 200,
+          "cpu": 0.021481,
+          "wall": 0.020065
+        },
+        "tablelayout.tl-widths": {
+          "calls": 100,
+          "cpu": 0.004231,
+          "wall": 0.004044
+        },
+        "tablepaint.tp-paint-inputs": {
+          "calls": 200,
+          "cpu": 0.031627,
+          "wall": 0.026136
+        },
+        "tagged.st-build": {
+          "calls": 200,
+          "cpu": 0.000555,
+          "wall": 0.000494
+        },
+        "textpass.tp-text-pass-inc": {
+          "calls": 300,
+          "cpu": 0.313506,
+          "wall": 0.28468
+        },
+        "values.check-sheet": {
+          "calls": 600,
+          "cpu": 0.096863,
+          "wall": 0.096359
+        }
+      },
+      "totals": [
+        "go-oneprocess docs 200 pages 211 bytes 4412487 wall-s 2.3034 docs/wall-s 86.8 pages/wall-s 91.6"
+      ]
+    },
+    {
+      "host": "go",
+      "workload": "invoices",
+      "rep": 2,
+      "timers": {
+        "cascadeloop.cw-cascade": {
+          "calls": 100,
+          "cpu": 0.034788,
+          "wall": 0.029986
+        },
+        "cascadeloop.cw-sheet": {
+          "calls": 300,
+          "cpu": 0.287959,
+          "wall": 0.279943
+        },
+        "cascadeloop.cw-sheet-match": {
+          "calls": 300,
+          "cpu": 0.194423,
+          "wall": 0.189878
+        },
+        "cascadeloop.cw-sheet-texts": {
+          "calls": 300,
+          "cpu": 0.071723,
+          "wall": 0.070977
+        },
+        "csstokens.css-tokenize": {
+          "calls": 83810,
+          "cpu": 0.076791,
+          "wall": 0.073831
+        },
+        "emitloop.ep-pages": {
+          "calls": 100,
+          "cpu": 0.089349,
+          "wall": 0.072949
+        },
+        "emitloop.ep-tagged-page-tape": {
+          "calls": 111,
+          "cpu": 0.008238,
+          "wall": 0.00705
+        },
+        "emitloop.ep-tagged-paint-inputs": {
+          "calls": 100,
+          "cpu": 0.03764,
+          "wall": 0.034134
+        },
+        "generated.gn-base": {
+          "calls": 100,
+          "cpu": 0.031621,
+          "wall": 0.030279
+        },
+        "generated.gn-generate": {
+          "calls": 100,
+          "cpu": 0.032515,
+          "wall": 0.030987
+        },
+        "paintfill.pf-backgrounds": {
+          "calls": 100,
+          "cpu": 0.005049,
+          "wall": 0.004418
+        },
+        "paintfill.pf-borders": {
+          "calls": 100,
+          "cpu": 0.008931,
+          "wall": 0.00837
+        },
+        "paintfill.pf-lattices": {
+          "calls": 100,
+          "cpu": 0.001111,
+          "wall": 0.000958
+        },
+        "paintfill.pf-paint-boxes": {
+          "calls": 100,
+          "cpu": 0.002088,
+          "wall": 0.001725
+        },
+        "paintfill.pf-radii": {
+          "calls": 100,
+          "cpu": 0.014175,
+          "wall": 0.013609
+        },
+        "projloop.pj-project": {
+          "calls": 100,
+          "cpu": 0.274468,
+          "wall": 0.252087
+        },
+        "resolvesheet.rb-build": {
+          "calls": 300,
+          "cpu": 0.152437,
+          "wall": 0.145543
+        },
+        "sheet.build": {
+          "calls": 300,
+          "cpu": 0.047526,
+          "wall": 0.043951
+        },
+        "shorthand.sh-expand": {
+          "calls": 300,
+          "cpu": 0.018403,
+          "wall": 0.018301
+        },
+        "substitute.su-fill": {
+          "calls": 1100,
+          "cpu": 0.095507,
+          "wall": 0.080188
+        },
+        "tablelayout.tl-prepare": {
+          "calls": 100,
+          "cpu": 0.021038,
+          "wall": 0.019696
+        },
+        "tablelayout.tl-widths": {
+          "calls": 100,
+          "cpu": 0.004612,
+          "wall": 0.004124
+        },
+        "tablepaint.tp-paint-inputs": {
+          "calls": 100,
+          "cpu": 0.032228,
+          "wall": 0.026608
+        },
+        "tagged.st-build": {
+          "calls": 100,
+          "cpu": 0.000424,
+          "wall": 0.000272
+        },
+        "textpass.tp-text-pass-inc": {
+          "calls": 200,
+          "cpu": 0.220343,
+          "wall": 0.202904
+        },
+        "values.check-sheet": {
+          "calls": 300,
+          "cpu": 0.049122,
+          "wall": 0.048775
+        }
+      },
+      "totals": [
+        "go-oneprocess docs 100 pages 111 bytes 2396467 wall-s 1.4774 docs/wall-s 67.7 pages/wall-s 75.1"
+      ]
+    },
+    {
+      "host": "rust",
+      "workload": "mixed",
+      "rep": 0,
+      "timers": {
+        "cascadeloop.cw-cascade": {
+          "calls": 200,
+          "cpu": 0.01323,
+          "wall": 0.013289
+        },
+        "cascadeloop.cw-sheet": {
+          "calls": 600,
+          "cpu": 0.230206,
+          "wall": 0.230461
+        },
+        "cascadeloop.cw-sheet-match": {
+          "calls": 600,
+          "cpu": 0.108483,
+          "wall": 0.10866
+        },
+        "cascadeloop.cw-sheet-texts": {
+          "calls": 600,
+          "cpu": 0.101609,
+          "wall": 0.101738
+        },
+        "csstokens.css-tokenize": {
+          "calls": 153320,
+          "cpu": 0.084286,
+          "wall": 0.0838
+        },
+        "emitloop.ep-pages": {
+          "calls": 200,
+          "cpu": 0.037151,
+          "wall": 0.037195
+        },
+        "emitloop.ep-tagged-page-tape": {
+          "calls": 211,
+          "cpu": 0.00466,
+          "wall": 0.004635
+        },
+        "emitloop.ep-tagged-paint-inputs": {
+          "calls": 200,
+          "cpu": 0.02193,
+          "wall": 0.021973
+        },
+        "generated.gn-base": {
+          "calls": 200,
+          "cpu": 0.021884,
+          "wall": 0.021895
+        },
+        "generated.gn-generate": {
+          "calls": 200,
+          "cpu": 0.02259,
+          "wall": 0.022583
+        },
+        "paintfill.pf-backgrounds": {
+          "calls": 200,
+          "cpu": 0.002986,
+          "wall": 0.003013
+        },
+        "paintfill.pf-borders": {
+          "calls": 200,
+          "cpu": 0.005202,
+          "wall": 0.005218
+        },
+        "paintfill.pf-lattices": {
+          "calls": 200,
+          "cpu": 0.000409,
+          "wall": 0.000407
+        },
+        "paintfill.pf-paint-boxes": {
+          "calls": 200,
+          "cpu": 0.001021,
+          "wall": 0.001029
+        },
+        "paintfill.pf-radii": {
+          "calls": 200,
+          "cpu": 0.008418,
+          "wall": 0.008445
+        },
+        "projloop.pj-project": {
+          "calls": 200,
+          "cpu": 0.168566,
+          "wall": 0.1688
+        },
+        "resolvesheet.rb-build": {
+          "calls": 600,
+          "cpu": 0.214015,
+          "wall": 0.214051
+        },
+        "sheet.build": {
+          "calls": 600,
+          "cpu": 0.050446,
+          "wall": 0.050602
+        },
+        "shorthand.sh-expand": {
+          "calls": 600,
+          "cpu": 0.034628,
+          "wall": 0.034697
+        },
+        "substitute.su-fill": {
+          "calls": 1600,
+          "cpu": 0.066833,
+          "wall": 0.06671
+        },
+        "tablelayout.tl-prepare": {
+          "calls": 200,
+          "cpu": 0.010865,
+          "wall": 0.01088
+        },
+        "tablelayout.tl-widths": {
+          "calls": 100,
+          "cpu": 0.001882,
+          "wall": 0.001888
+        },
+        "tablepaint.tp-paint-inputs": {
+          "calls": 200,
+          "cpu": 0.009245,
+          "wall": 0.009315
+        },
+        "tagged.st-build": {
+          "calls": 200,
+          "cpu": 0.00024,
+          "wall": 0.000238
+        },
+        "textpass.tp-text-pass-inc": {
+          "calls": 300,
+          "cpu": 0.139745,
+          "wall": 0.140085
+        },
+        "values.check-sheet": {
+          "calls": 600,
+          "cpu": 0.085538,
+          "wall": 0.085758
+        }
+      },
+      "totals": [
+        "rust-oneprocess docs 200 pages 211 bytes 4412487 cpu-s 1.3794 docs/cpu-s 145.0 pages/cpu-s 153.0"
+      ]
+    },
+    {
+      "host": "rust",
+      "workload": "invoices",
+      "rep": 0,
+      "timers": {
+        "cascadeloop.cw-cascade": {
+          "calls": 100,
+          "cpu": 0.011292,
+          "wall": 0.011311
+        },
+        "cascadeloop.cw-sheet": {
+          "calls": 300,
+          "cpu": 0.157896,
+          "wall": 0.158158
+        },
+        "cascadeloop.cw-sheet-match": {
+          "calls": 300,
+          "cpu": 0.097901,
+          "wall": 0.098172
+        },
+        "cascadeloop.cw-sheet-texts": {
+          "calls": 300,
+          "cpu": 0.050729,
+          "wall": 0.050817
+        },
+        "csstokens.css-tokenize": {
+          "calls": 83810,
+          "cpu": 0.044598,
+          "wall": 0.044491
+        },
+        "emitloop.ep-pages": {
+          "calls": 100,
+          "cpu": 0.023866,
+          "wall": 0.023893
+        },
+        "emitloop.ep-tagged-page-tape": {
+          "calls": 111,
+          "cpu": 0.003123,
+          "wall": 0.003101
+        },
+        "emitloop.ep-tagged-paint-inputs": {
+          "calls": 100,
+          "cpu": 0.016521,
+          "wall": 0.016543
+        },
+        "generated.gn-base": {
+          "calls": 100,
+          "cpu": 0.017983,
+          "wall": 0.01799
+        },
+        "generated.gn-generate": {
+          "calls": 100,
+          "cpu": 0.018504,
+          "wall": 0.018472
+        },
+        "paintfill.pf-backgrounds": {
+          "calls": 100,
+          "cpu": 0.00217,
+          "wall": 0.002176
+        },
+        "paintfill.pf-borders": {
+          "calls": 100,
+          "cpu": 0.004118,
+          "wall": 0.004139
+        },
+        "paintfill.pf-lattices": {
+          "calls": 100,
+          "cpu": 0.000262,
+          "wall": 0.00026
+        },
+        "paintfill.pf-paint-boxes": {
+          "calls": 100,
+          "cpu": 0.000749,
+          "wall": 0.000764
+        },
+        "paintfill.pf-radii": {
+          "calls": 100,
+          "cpu": 0.006758,
+          "wall": 0.006773
+        },
+        "projloop.pj-project": {
+          "calls": 100,
+          "cpu": 0.112505,
+          "wall": 0.112676
+        },
+        "resolvesheet.rb-build": {
+          "calls": 300,
+          "cpu": 0.105563,
+          "wall": 0.1056
+        },
+        "sheet.build": {
+          "calls": 300,
+          "cpu": 0.024768,
+          "wall": 0.024812
+        },
+        "shorthand.sh-expand": {
+          "calls": 300,
+          "cpu": 0.017204,
+          "wall": 0.017246
+        },
+        "substitute.su-fill": {
+          "calls": 800,
+          "cpu": 0.04914,
+          "wall": 0.049195
+        },
+        "tablelayout.tl-prepare": {
+          "calls": 100,
+          "cpu": 0.010406,
+          "wall": 0.010442
+        },
+        "tablelayout.tl-widths": {
+          "calls": 100,
+          "cpu": 0.001688,
+          "wall": 0.001766
+        },
+        "tablepaint.tp-paint-inputs": {
+          "calls": 100,
+          "cpu": 0.008887,
+          "wall": 0.008921
+        },
+        "tagged.st-build": {
+          "calls": 100,
+          "cpu": 0.000109,
+          "wall": 0.000117
+        },
+        "textpass.tp-text-pass-inc": {
+          "calls": 200,
+          "cpu": 0.089339,
+          "wall": 0.089554
+        },
+        "values.check-sheet": {
+          "calls": 300,
+          "cpu": 0.042151,
+          "wall": 0.042297
+        }
+      },
+      "totals": [
+        "rust-oneprocess docs 100 pages 111 bytes 2396467 cpu-s 0.8152 docs/cpu-s 122.7 pages/cpu-s 136.2"
+      ]
+    },
+    {
+      "host": "rust",
+      "workload": "invoices",
+      "rep": 1,
+      "timers": {
+        "cascadeloop.cw-cascade": {
+          "calls": 100,
+          "cpu": 0.011395,
+          "wall": 0.011424
+        },
+        "cascadeloop.cw-sheet": {
+          "calls": 300,
+          "cpu": 0.15882,
+          "wall": 0.159356
+        },
+        "cascadeloop.cw-sheet-match": {
+          "calls": 300,
+          "cpu": 0.098516,
+          "wall": 0.09904
+        },
+        "cascadeloop.cw-sheet-texts": {
+          "calls": 300,
+          "cpu": 0.050946,
+          "wall": 0.051039
+        },
+        "csstokens.css-tokenize": {
+          "calls": 83810,
+          "cpu": 0.04472,
+          "wall": 0.044899
+        },
+        "emitloop.ep-pages": {
+          "calls": 100,
+          "cpu": 0.024024,
+          "wall": 0.024103
+        },
+        "emitloop.ep-tagged-page-tape": {
+          "calls": 111,
+          "cpu": 0.003197,
+          "wall": 0.003182
+        },
+        "emitloop.ep-tagged-paint-inputs": {
+          "calls": 100,
+          "cpu": 0.016893,
+          "wall": 0.016964
+        },
+        "generated.gn-base": {
+          "calls": 100,
+          "cpu": 0.017998,
+          "wall": 0.018053
+        },
+        "generated.gn-generate": {
+          "calls": 100,
+          "cpu": 0.01852,
+          "wall": 0.018544
+        },
+        "paintfill.pf-backgrounds": {
+          "calls": 100,
+          "cpu": 0.002312,
+          "wall": 0.002304
+        },
+        "paintfill.pf-borders": {
+          "calls": 100,
+          "cpu": 0.004178,
+          "wall": 0.00419
+        },
+        "paintfill.pf-lattices": {
+          "calls": 100,
+          "cpu": 0.000262,
+          "wall": 0.000256
+        },
+        "paintfill.pf-paint-boxes": {
+          "calls": 100,
+          "cpu": 0.000774,
+          "wall": 0.000837
+        },
+        "paintfill.pf-radii": {
+          "calls": 100,
+          "cpu": 0.006823,
+          "wall": 0.006846
+        },
+        "projloop.pj-project": {
+          "calls": 100,
+          "cpu": 0.113663,
+          "wall": 0.113795
+        },
+        "resolvesheet.rb-build": {
+          "calls": 300,
+          "cpu": 0.107166,
+          "wall": 0.107755
+        },
+        "sheet.build": {
+          "calls": 300,
+          "cpu": 0.025251,
+          "wall": 0.025345
+        },
+        "shorthand.sh-expand": {
+          "calls": 300,
+          "cpu": 0.017365,
+          "wall": 0.01739
+        },
+        "substitute.su-fill": {
+          "calls": 800,
+          "cpu": 0.049736,
+          "wall": 0.049816
+        },
+        "tablelayout.tl-prepare": {
+          "calls": 100,
+          "cpu": 0.010521,
+          "wall": 0.010593
+        },
+        "tablelayout.tl-widths": {
+          "calls": 100,
+          "cpu": 0.001722,
+          "wall": 0.001732
+        },
+        "tablepaint.tp-paint-inputs": {
+          "calls": 100,
+          "cpu": 0.008349,
+          "wall": 0.00893
+        },
+        "tagged.st-build": {
+          "calls": 100,
+          "cpu": 0.000113,
+          "wall": 0.000121
+        },
+        "textpass.tp-text-pass-inc": {
+          "calls": 200,
+          "cpu": 0.089869,
+          "wall": 0.090048
+        },
+        "values.check-sheet": {
+          "calls": 300,
+          "cpu": 0.042848,
+          "wall": 0.042984
+        }
+      },
+      "totals": [
+        "rust-oneprocess docs 100 pages 111 bytes 2396467 cpu-s 0.8263 docs/cpu-s 121.0 pages/cpu-s 134.3"
+      ]
+    },
+    {
+      "host": "rust",
+      "workload": "mixed",
+      "rep": 1,
+      "timers": {
+        "cascadeloop.cw-cascade": {
+          "calls": 200,
+          "cpu": 0.01281,
+          "wall": 0.01286
+        },
+        "cascadeloop.cw-sheet": {
+          "calls": 600,
+          "cpu": 0.229132,
+          "wall": 0.229421
+        },
+        "cascadeloop.cw-sheet-match": {
+          "calls": 600,
+          "cpu": 0.108426,
+          "wall": 0.108658
+        },
+        "cascadeloop.cw-sheet-texts": {
+          "calls": 600,
+          "cpu": 0.101607,
+          "wall": 0.1017
+        },
+        "csstokens.css-tokenize": {
+          "calls": 153320,
+          "cpu": 0.0843,
+          "wall": 0.083584
+        },
+        "emitloop.ep-pages": {
+          "calls": 200,
+          "cpu": 0.036415,
+          "wall": 0.036551
+        },
+        "emitloop.ep-tagged-page-tape": {
+          "calls": 211,
+          "cpu": 0.004534,
+          "wall": 0.004542
+        },
+        "emitloop.ep-tagged-paint-inputs": {
+          "calls": 200,
+          "cpu": 0.021302,
+          "wall": 0.021306
+        },
+        "generated.gn-base": {
+          "calls": 200,
+          "cpu": 0.021771,
+          "wall": 0.021773
+        },
+        "generated.gn-generate": {
+          "calls": 200,
+          "cpu": 0.022466,
+          "wall": 0.022443
+        },
+        "paintfill.pf-backgrounds": {
+          "calls": 200,
+          "cpu": 0.002824,
+          "wall": 0.00283
+        },
+        "paintfill.pf-borders": {
+          "calls": 200,
+          "cpu": 0.005113,
+          "wall": 0.005135
+        },
+        "paintfill.pf-lattices": {
+          "calls": 200,
+          "cpu": 0.000367,
+          "wall": 0.000367
+        },
+        "paintfill.pf-paint-boxes": {
+          "calls": 200,
+          "cpu": 0.000978,
+          "wall": 0.000981
+        },
+        "paintfill.pf-radii": {
+          "calls": 200,
+          "cpu": 0.008339,
+          "wall": 0.008362
+        },
+        "projloop.pj-project": {
+          "calls": 200,
+          "cpu": 0.165601,
+          "wall": 0.165836
+        },
+        "resolvesheet.rb-build": {
+          "calls": 600,
+          "cpu": 0.211725,
+          "wall": 0.21181
+        },
+        "sheet.build": {
+          "calls": 600,
+          "cpu": 0.049811,
+          "wall": 0.049976
+        },
+        "shorthand.sh-expand": {
+          "calls": 600,
+          "cpu": 0.034325,
+          "wall": 0.034456
+        },
+        "substitute.su-fill": {
+          "calls": 1600,
+          "cpu": 0.066556,
+          "wall": 0.066632
+        },
+        "tablelayout.tl-prepare": {
+          "calls": 200,
+          "cpu": 0.010582,
+          "wall": 0.010608
+        },
+        "tablelayout.tl-widths": {
+          "calls": 100,
+          "cpu": 0.001781,
+          "wall": 0.001781
+        },
+        "tablepaint.tp-paint-inputs": {
+          "calls": 200,
+          "cpu": 0.008729,
+          "wall": 0.008752
+        },
+        "tagged.st-build": {
+          "calls": 200,
+          "cpu": 0.000221,
+          "wall": 0.000228
+        },
+        "textpass.tp-text-pass-inc": {
+          "calls": 300,
+          "cpu": 0.137612,
+          "wall": 0.137987
+        },
+        "values.check-sheet": {
+          "calls": 600,
+          "cpu": 0.084495,
+          "wall": 0.08471
+        }
+      },
+      "totals": [
+        "rust-oneprocess docs 200 pages 211 bytes 4412487 cpu-s 1.3480 docs/cpu-s 148.4 pages/cpu-s 156.5"
+      ]
+    },
+    {
+      "host": "rust",
+      "workload": "mixed",
+      "rep": 2,
+      "timers": {
+        "cascadeloop.cw-cascade": {
+          "calls": 200,
+          "cpu": 0.012622,
+          "wall": 0.012679
+        },
+        "cascadeloop.cw-sheet": {
+          "calls": 600,
+          "cpu": 0.228614,
+          "wall": 0.22968
+        },
+        "cascadeloop.cw-sheet-match": {
+          "calls": 600,
+          "cpu": 0.108032,
+          "wall": 0.108289
+        },
+        "cascadeloop.cw-sheet-texts": {
+          "calls": 600,
+          "cpu": 0.101557,
+          "wall": 0.101884
+        },
+        "csstokens.css-tokenize": {
+          "calls": 153320,
+          "cpu": 0.084075,
+          "wall": 0.083532
+        },
+        "emitloop.ep-pages": {
+          "calls": 200,
+          "cpu": 0.036161,
+          "wall": 0.036272
+        },
+        "emitloop.ep-tagged-page-tape": {
+          "calls": 211,
+          "cpu": 0.00441,
+          "wall": 0.004396
+        },
+        "emitloop.ep-tagged-paint-inputs": {
+          "calls": 200,
+          "cpu": 0.021062,
+          "wall": 0.021151
+        },
+        "generated.gn-base": {
+          "calls": 200,
+          "cpu": 0.021542,
+          "wall": 0.021535
+        },
+        "generated.gn-generate": {
+          "calls": 200,
+          "cpu": 0.022236,
+          "wall": 0.022187
+        },
+        "paintfill.pf-backgrounds": {
+          "calls": 200,
+          "cpu": 0.002753,
+          "wall": 0.002779
+        },
+        "paintfill.pf-borders": {
+          "calls": 200,
+          "cpu": 0.005079,
+          "wall": 0.005084
+        },
+        "paintfill.pf-lattices": {
+          "calls": 200,
+          "cpu": 0.000357,
+          "wall": 0.000367
+        },
+        "paintfill.pf-paint-boxes": {
+          "calls": 200,
+          "cpu": 0.000942,
+          "wall": 0.000962
+        },
+        "paintfill.pf-radii": {
+          "calls": 200,
+          "cpu": 0.008323,
+          "wall": 0.008407
+        },
+        "projloop.pj-project": {
+          "calls": 200,
+          "cpu": 0.163609,
+          "wall": 0.163805
+        },
+        "resolvesheet.rb-build": {
+          "calls": 600,
+          "cpu": 0.210133,
+          "wall": 0.21012
+        },
+        "sheet.build": {
+          "calls": 600,
+          "cpu": 0.049496,
+          "wall": 0.049629
+        },
+        "shorthand.sh-expand": {
+          "calls": 600,
+          "cpu": 0.034127,
+          "wall": 0.03414
+        },
+        "substitute.su-fill": {
+          "calls": 1600,
+          "cpu": 0.06613,
+          "wall": 0.066102
+        },
+        "tablelayout.tl-prepare": {
+          "calls": 200,
+          "cpu": 0.010539,
+          "wall": 0.010564
+        },
+        "tablelayout.tl-widths": {
+          "calls": 100,
+          "cpu": 0.001765,
+          "wall": 0.001768
+        },
+        "tablepaint.tp-paint-inputs": {
+          "calls": 200,
+          "cpu": 0.008635,
+          "wall": 0.008691
+        },
+        "tagged.st-build": {
+          "calls": 200,
+          "cpu": 0.000221,
+          "wall": 0.00022
+        },
+        "textpass.tp-text-pass-inc": {
+          "calls": 300,
+          "cpu": 0.136381,
+          "wall": 0.136745
+        },
+        "values.check-sheet": {
+          "calls": 600,
+          "cpu": 0.083828,
+          "wall": 0.084074
+        }
+      },
+      "totals": [
+        "rust-oneprocess docs 200 pages 211 bytes 4412487 cpu-s 1.3410 docs/cpu-s 149.1 pages/cpu-s 157.3"
+      ]
+    },
+    {
+      "host": "rust",
+      "workload": "invoices",
+      "rep": 2,
+      "timers": {
+        "cascadeloop.cw-cascade": {
+          "calls": 100,
+          "cpu": 0.011256,
+          "wall": 0.0113
+        },
+        "cascadeloop.cw-sheet": {
+          "calls": 300,
+          "cpu": 0.157291,
+          "wall": 0.15744
+        },
+        "cascadeloop.cw-sheet-match": {
+          "calls": 300,
+          "cpu": 0.097444,
+          "wall": 0.097711
+        },
+        "cascadeloop.cw-sheet-texts": {
+          "calls": 300,
+          "cpu": 0.05058,
+          "wall": 0.050637
+        },
+        "csstokens.css-tokenize": {
+          "calls": 83810,
+          "cpu": 0.044443,
+          "wall": 0.044043
+        },
+        "emitloop.ep-pages": {
+          "calls": 100,
+          "cpu": 0.024124,
+          "wall": 0.024227
+        },
+        "emitloop.ep-tagged-page-tape": {
+          "calls": 111,
+          "cpu": 0.003036,
+          "wall": 0.003026
+        },
+        "emitloop.ep-tagged-paint-inputs": {
+          "calls": 100,
+          "cpu": 0.016193,
+          "wall": 0.016233
+        },
+        "generated.gn-base": {
+          "calls": 100,
+          "cpu": 0.017761,
+          "wall": 0.017772
+        },
+        "generated.gn-generate": {
+          "calls": 100,
+          "cpu": 0.018272,
+          "wall": 0.018242
+        },
+        "paintfill.pf-backgrounds": {
+          "calls": 100,
+          "cpu": 0.002074,
+          "wall": 0.002083
+        },
+        "paintfill.pf-borders": {
+          "calls": 100,
+          "cpu": 0.004051,
+          "wall": 0.004099
+        },
+        "paintfill.pf-lattices": {
+          "calls": 100,
+          "cpu": 0.000244,
+          "wall": 0.000251
+        },
+        "paintfill.pf-paint-boxes": {
+          "calls": 100,
+          "cpu": 0.000703,
+          "wall": 0.000698
+        },
+        "paintfill.pf-radii": {
+          "calls": 100,
+          "cpu": 0.006717,
+          "wall": 0.006726
+        },
+        "projloop.pj-project": {
+          "calls": 100,
+          "cpu": 0.110576,
+          "wall": 0.110638
+        },
+        "resolvesheet.rb-build": {
+          "calls": 300,
+          "cpu": 0.104418,
+          "wall": 0.104384
+        },
+        "sheet.build": {
+          "calls": 300,
+          "cpu": 0.024505,
+          "wall": 0.024604
+        },
+        "shorthand.sh-expand": {
+          "calls": 300,
+          "cpu": 0.017068,
+          "wall": 0.017109
+        },
+        "substitute.su-fill": {
+          "calls": 800,
+          "cpu": 0.048847,
+          "wall": 0.048876
+        },
+        "tablelayout.tl-prepare": {
+          "calls": 100,
+          "cpu": 0.010285,
+          "wall": 0.010302
+        },
+        "tablelayout.tl-widths": {
+          "calls": 100,
+          "cpu": 0.00166,
+          "wall": 0.001654
+        },
+        "tablepaint.tp-paint-inputs": {
+          "calls": 100,
+          "cpu": 0.008274,
+          "wall": 0.008286
+        },
+        "tagged.st-build": {
+          "calls": 100,
+          "cpu": 0.000115,
+          "wall": 0.000114
+        },
+        "textpass.tp-text-pass-inc": {
+          "calls": 200,
+          "cpu": 0.087615,
+          "wall": 0.087856
+        },
+        "values.check-sheet": {
+          "calls": 300,
+          "cpu": 0.041579,
+          "wall": 0.041717
+        }
+      },
+      "totals": [
+        "rust-oneprocess docs 100 pages 111 bytes 2396467 cpu-s 0.8092 docs/cpu-s 123.6 pages/cpu-s 137.2"
+      ]
+    }
+  ]
+}

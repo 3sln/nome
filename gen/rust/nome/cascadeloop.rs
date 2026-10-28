@@ -357,7 +357,21 @@ pub fn cw_text_of(cdt: &mut Vec<u8>, toks: &mut crate::port::Cells, b: &[u8], fr
     crate::port::bytes_drop(cdt, e);
     return a;
 }
-pub fn cw_sheet_texts(mut cdt: &mut Vec<u8>, mut cdx: &mut crate::port::Cells, mut cdb: &mut crate::port::Cells, decls: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells) -> i32 {
+pub fn cw_text_may_call(text: &mut Vec<u8>, from: i32, span: i32) -> i32 {
+    // Every CSS function, including escaped names and URL tokens, needs
+    // a literal opening parenthesis. Strings/comments may cause harmless
+    // false positives; an escaped parenthesis alone is not a function.
+    let mut i: i32 = from;
+    let end: i32 = from + span;
+    while i < end {
+        if ((text)[(i) as usize] as i32) == 40 {
+            return 1;
+        }
+        i += 1;
+    }
+    return 0;
+}
+pub fn cw_sheet_texts_mode(mut cdt: &mut Vec<u8>, mut cdx: &mut crate::port::Cells, mut cdb: &mut crate::port::Cells, decls: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, fast: i32) -> i32 {
     // A sheet's declarations' facts, the next `which` in order: each
     // one's CSS-wide keyword (`decl-wide`), its fold code (`cw-aux`)
     // and its text (`cw-text-of`), `cw-fact-stride` cells a
@@ -389,41 +403,45 @@ pub fn cw_sheet_texts(mut cdt: &mut Vec<u8>, mut cdx: &mut crate::port::Cells, m
         // And what the text holds, asked once here rather than at
         // every computed value: a `var()` (`var-at`), and a
         // `url()` or an `image-set()` (`url-ref`, `is-find`).
-        crate::port::bytes_drop(one, 0);
-        let mut k: i32 = ta;
-        while k < (ta + tl) {
-            let c: i32 = (cdt)[(k) as usize] as i32;
-            crate::port::bytes_push(one, c);
-            k += 1;
-        }
-        crate::port::cells_drop(tq, 0);
-        css_tokenize(tq, &(one)[..]);
-        let nt: i32 = crate::port::cells_len(tq);
         let mut hv: i32 = 0;
         let mut nu: i32 = 0;
-        if var_at(&(one)[..], tq, 0, nt) >= 0 {
-            hv = 1;
-            let pending_origin: i32 = property_of(b, toks, decl_at(decls, i, df_name()));
-            if pending_origin >= 0 {
-                if longhands_of(pending_origin) > 0 {
-                    hv = pending_origin + 2;
+        if (fast == 0) || (cw_text_may_call(cdt, ta, tl) == 1) {
+            crate::port::bytes_drop(one, 0);
+            let mut k: i32 = ta;
+            while k < (ta + tl) {
+                crate::port::bytes_push(one, (cdt)[(k) as usize] as i32);
+                k += 1;
+            }
+            crate::port::cells_drop(tq, 0);
+            css_tokenize(tq, &(one)[..]);
+            let nt: i32 = crate::port::cells_len(tq);
+            if var_at(&(one)[..], tq, 0, nt) >= 0 {
+                hv = 1;
+                let pending_origin: i32 = property_of(b, toks, decl_at(decls, i, df_name()));
+                if pending_origin >= 0 {
+                    if longhands_of(pending_origin) > 0 {
+                        hv = pending_origin + 2;
+                    }
                 }
             }
-        }
-        if url_ref(&(one)[..], tq, 0, nt) >= 0 {
-            nu = 1;
-        }
-        if is_find(&(one)[..], tq, 0, nt) >= 0 {
-            nu = 1;
-        }
-        if cg_find(&(one)[..], tq, nt) >= 0 {
-            nu = 1;
+            if url_ref(&(one)[..], tq, 0, nt) >= 0 {
+                nu = 1;
+            }
+            if is_find(&(one)[..], tq, 0, nt) >= 0 {
+                nu = 1;
+            }
+            if cg_find(&(one)[..], tq, nt) >= 0 {
+                nu = 1;
+            }
         }
         crate::port::cells_push(cdx, hv);
         crate::port::cells_push(cdx, nu);
         i += 1;
     }
     return which;
+}
+pub fn cw_sheet_texts(mut cdt: &mut Vec<u8>, mut cdx: &mut crate::port::Cells, mut cdb: &mut crate::port::Cells, decls: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells) -> i32 {
+    return cw_sheet_texts_mode(cdt, cdx, cdb, decls, b, toks, 1);
 }
 pub fn cw_texts_begin(mut cdt: &mut Vec<u8>, mut cdx: &mut crate::port::Cells, mut cdb: &mut crate::port::Cells) -> i32 {
     // The facts emptied, for a document that is not cascaded but read

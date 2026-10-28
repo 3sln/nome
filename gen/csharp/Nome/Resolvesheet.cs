@@ -5,7 +5,8 @@ namespace nome;
 
 
 public static class Resolvesheet {
-    public static int RbBuild(byte[] src, nome.Port.Bytes @out, nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells sels, nome.Port.Cells toks, nome.Port.Cells owner, nome.Port.Cells applies, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Cells ly, nome.Port.Cells lytext, nome.Port.Cells medium, nome.Port.Cells ctx, int layer, byte[] media) {
+    public static int RbParse(byte[] src, nome.Port.Bytes @out, nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells sels, nome.Port.Cells toks, nome.Port.Cells cnames, nome.Port.Cells ctext) {
+        // The generic parse remains the reference for the canonical tables.
         Csstokens.CssTokenize(toks, src);
         Resolveplan.RpCopy(@out, src, 0, nome.Port.BlobLen(src));
         if (Shorthand.SynBase(src) < 0) {
@@ -21,6 +22,13 @@ public static class Resolvesheet {
         Values.CheckSheet(nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), rules, decls, b, toks);
         Custom.CpScan(cnames, ctext, decls, rules, b, toks);
         Shorthand.ShExpand(rules, decls, nome.Port.NewCells(), toks, b, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
+        return 0;
+    }
+    public static int RbBuild(byte[] src, nome.Port.Bytes @out, nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells sels, nome.Port.Cells toks, nome.Port.Cells owner, nome.Port.Cells applies, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Cells ly, nome.Port.Cells lytext, nome.Port.Cells medium, nome.Port.Cells ctx, int layer, byte[] media) {
+        if (Sheetcache.ScLoad(src, @out, rules, decls, sels, toks) == 0) {
+            RbParse(src, @out, rules, decls, sels, toks, cnames, ctext);
+        }
+        byte[] b = nome.Port.BytesBlob(@out);
         Conds.CdMark(applies, rules, b, toks, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), medium, ctx, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
         Layers.LyScan(ly, lytext, owner, rules, b, toks, layer);
         if ((nome.Port.BlobLen(media) > 0) && (Resolveplan.RpMedia(media, medium, ctx) != 1)) {

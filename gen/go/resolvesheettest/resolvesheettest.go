@@ -9,7 +9,9 @@ import (
 	"nome/port"
 	"nome/resolvesheet"
 	"nome/sheet"
+	"nome/sheetcache"
 	"nome/shorthand"
+	"nome/ua"
 	"testing"
 )
 
@@ -60,4 +62,173 @@ func TestResolveSheetImportMediaMarksRatherThanPrunes(t *testing.T) {
 	port.AssertEq(t, sheet.RuleCount(rules), 2, "synthetic root and nonmatching style remain parsed")
 	port.AssertEq(t, port.CellsLen(applies), 2, "one mark per parsed rule")
 	port.AssertEq(t, port.CellsAt(applies, 1), 0, "it contributes no style rules")
+}
+
+func rbtSource(kind int32, out *port.Bytes) int32 {
+	var raw *port.Cells = port.NewCells()
+	var i int32 = 0
+	if kind == 0 {
+		ua.UaFill(raw)
+	}
+	if kind == 1 {
+		ua.HintsFill(raw)
+	}
+	if kind == 2 {
+		ua.QuirksFill(raw)
+	}
+	if kind == 3 {
+		ua.EncodingFill(raw)
+	}
+	for i < port.CellsLen(raw) {
+		port.BytesPush(out, port.CellsAt(raw, i))
+		i += 1
+	}
+	return 0
+}
+
+func rbtSame(a *port.Cells, b *port.Cells) int32 {
+	if port.CellsLen(a) != port.CellsLen(b) {
+		return 0
+	}
+	var i int32 = 0
+	for i < port.CellsLen(a) {
+		if port.CellsAt(a, i) != port.CellsAt(b, i) {
+			return 0
+		}
+		i += 1
+	}
+	return 1
+}
+
+func rbtSameBytes(a *port.Bytes, b *port.Bytes) int32 {
+	if port.BytesLen(a) != port.BytesLen(b) {
+		return 0
+	}
+	var i int32 = 0
+	for i < port.BytesLen(a) {
+		if port.BytesAt(a, i) != port.BytesAt(b, i) {
+			return 0
+		}
+		i += 1
+	}
+	return 1
+}
+
+func TestCanonicalSheetsEqualGenericPreparationCellForCell(t *testing.T) {
+	var kind int32 = 0
+	for kind < 4 {
+		var src *port.Bytes = port.NewBytes()
+		var cached *port.Bytes = port.NewBytes()
+		var parsed *port.Bytes = port.NewBytes()
+		var ar *port.Cells = port.NewCells()
+		var ad *port.Cells = port.NewCells()
+		var asel *port.Cells = port.NewCells()
+		var atok *port.Cells = port.NewCells()
+		var br *port.Cells = port.NewCells()
+		var bd *port.Cells = port.NewCells()
+		var bs *port.Cells = port.NewCells()
+		var bt *port.Cells = port.NewCells()
+		var names *port.Cells = port.NewCells()
+		var text *port.Cells = port.NewCells()
+		rbtSource(kind, src)
+		port.AssertEq(t, sheetcache.ScMatch(port.BytesBlob(src)), kind, "canonical identity")
+		port.AssertEq(t, sheetcache.ScLoad(port.BytesBlob(src), cached, ar, ad, asel, atok), 1, "canonical load")
+		resolvesheet.RbParse(port.BytesBlob(src), parsed, br, bd, bs, bt, names, text)
+		port.AssertEq(t, rbtSameBytes(cached, parsed), 1, "all retained source and shorthand bytes")
+		port.AssertEq(t, rbtSame(ar, br), 1, "all rule records")
+		port.AssertEq(t, rbtSame(ad, bd), 1, "all declarations, including pruned records")
+		port.AssertEq(t, rbtSame(asel, bs), 1, "all selector instructions")
+		port.AssertEq(t, rbtSame(atok, bt), 1, "all source and synthetic tokens")
+		port.AssertEq(t, port.CellsLen(names), 0, "canonical sheets register no custom names")
+		port.AssertEq(t, port.CellsLen(text), 0, "canonical sheets register no custom text")
+		kind += 1
+	}
+}
+
+func TestCanonicalSheetGuardChecksFirstMiddleAndLastByte(t *testing.T) {
+	var kind int32 = 0
+	for kind < 4 {
+		var src *port.Bytes = port.NewBytes()
+		var trial int32 = 0
+		rbtSource(kind, src)
+		for trial < 4 {
+			var changed *port.Bytes = port.NewBytes()
+			var i int32 = 0
+			var point int32 = 0
+			var n int32 = port.BytesLen(src)
+			if trial == 1 {
+				point = n / 2
+			}
+			if trial == 2 {
+				point = n - 1
+			}
+			if trial == 3 {
+				n -= 1
+				point = -1
+			}
+			for i < n {
+				var c int32 = port.BytesAt(src, i)
+				if i == point {
+					c += 1
+				}
+				port.BytesPush(changed, c)
+				i += 1
+			}
+			port.AssertEq(t, sheetcache.ScMatch(port.BytesBlob(changed)), -1, "same-length near misses and shorter sources must parse")
+			var out *port.Bytes = port.NewBytes()
+			var rules *port.Cells = port.NewCells()
+			port.AssertEq(t, sheetcache.ScLoad(port.BytesBlob(changed), out, rules, port.NewCells(), port.NewCells(), port.NewCells()), 0, "guard refuses reuse")
+			port.AssertEq(t, port.BytesLen(out), 0, "miss leaves source output empty")
+			port.AssertEq(t, port.CellsLen(rules), 0, "miss leaves records empty")
+			trial += 1
+		}
+		kind += 1
+	}
+}
+
+func TestCanonicalSheetLoaderNeverOverwritesExistingArenas(t *testing.T) {
+	var src *port.Bytes = port.NewBytes()
+	var field int32 = 0
+	rbtSource(0, src)
+	for field < 5 {
+		var out *port.Bytes = port.NewBytes()
+		var rules *port.Cells = port.NewCells()
+		var decls *port.Cells = port.NewCells()
+		var sels *port.Cells = port.NewCells()
+		var toks *port.Cells = port.NewCells()
+		if field == 0 {
+			port.BytesPush(out, 42)
+		}
+		if field == 1 {
+			port.CellsPush(rules, 42)
+		}
+		if field == 2 {
+			port.CellsPush(decls, 42)
+		}
+		if field == 3 {
+			port.CellsPush(sels, 42)
+		}
+		if field == 4 {
+			port.CellsPush(toks, 42)
+		}
+		port.AssertEq(t, sheetcache.ScLoad(port.BytesBlob(src), out, rules, decls, sels, toks), 0, "every destination must be empty")
+		port.AssertEq(t, port.BytesLen(out)+(port.CellsLen(rules)+(port.CellsLen(decls)+(port.CellsLen(sels)+port.CellsLen(toks)))), 1, "no destination was changed")
+		field += 1
+	}
+}
+
+func TestCanonicalSheetsStillApplyPerDocumentMediaAndImportLayers(t *testing.T) {
+	var src *port.Bytes = port.NewBytes()
+	var applies *port.Cells = port.NewCells()
+	var owner *port.Cells = port.NewCells()
+	var medium *port.Cells = port.NewCells()
+	var i int32 = 0
+	rbtSource(0, src)
+	rbtMedium(medium)
+	resolvesheet.RbBuild(port.BytesBlob(src), port.NewBytes(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), owner, applies, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), medium, port.NewCells(), 9, port.TextBlob("not all"))
+	for i < port.CellsLen(applies) {
+		port.AssertEq(t, port.CellsAt(applies, i), 0, "import media is not cached")
+		port.AssertEq(t, port.CellsAt(owner, i), 9, "outer layer is not cached")
+		i += 1
+	}
 }
