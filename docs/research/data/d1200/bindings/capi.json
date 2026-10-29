@@ -1,0 +1,24 @@
+{
+  "stamp": "c0c0ce1e7dbf5a0a517e40d275852b18d1743a76a95bbc567fbb7427456338a5",
+  "pdf_sha256": "e8bad6e877355989b321ab9b3cae5a582d12c1206512aff9649d5ea76da47909",
+  "arms": [
+    "c",
+    "cpp"
+  ],
+  "settings": {
+    "extensions-off": "bf5b6d2f49531bb46c8e6dc688775f1b7d3f4980bd0a64cef78a7d15e68fe24d",
+    "extensions-on": "2f736da455b28e7adc08af2f8265b7b6c65e30286553241b12dc74f38cd8313f",
+    "settings-base": "a60956e16a99cef8ad91124800badb11ccfc0cfcd5743c16071aa14cc5a02619",
+    "settings-two": "8cda403a1c99155bbaab70f42c06450e5e0337be0be5635614bbf24ce47ebe67",
+    "settings-four": "9605fbc47a114e74c88c8153eacf9f49496b450587b2bac4485a45dd68a3429d",
+    "settings-fold": "a8a97aefada5e4bbd70b86b5df2374511af998a3dd50fcfe276b40b40e581069",
+    "settings-fold-short": "d63985300689da72f2f252271242760f12ce10fa205d20f80eafcad511cf972d",
+    "settings-long": "a71e9decd620973774bcfb153c43c1fc19ec7185515aea2d3f34073886a9e83d",
+    "settings-short": "d9244658ba4a2ff715896ea1d2dc3316378ae4ff38634cdbf3a12cd782d3e1ae",
+    "settings-invoice-two": "a21b5eac5fb8251e516b8f766113ecafc9be92153666f4bda0cd7d0e9e74b431"
+  },
+  "refusals": {
+    "tagged-nup": "imposition-tagged-pdf",
+    "unsupported-fold": "imposition-unsupported-fold"
+  }
+}

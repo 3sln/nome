@@ -32,7 +32,7 @@ for m in $(ls gen/go); do
   cp "gen/go/$m/$m.go" "$work/$m/"
 done
 mkdir -p "$work/port"
-cp host/go/port/port.go "$work/port/"
+cp host/go/port/*.go "$work/port/"
 printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
 cp kin/scripts/wmkeyword.go "$work/wmkeyword.go"
 cp kin/scripts/inlinestyle.go "$work/inlinestyle.go"

@@ -26,7 +26,7 @@ for m in quotes cells limits; do
   cp "gen/go/$m/$m.go" "$work/$m/"
 done
 mkdir -p "$work/port"
-cp host/go/port/port.go "$work/port/"
+cp host/go/port/*.go "$work/port/"
 printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
 cp kin/scripts/quotes.go "$work/main.go"
 cd "$work" && go run . "$repo" "$1" "$2"

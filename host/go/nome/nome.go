@@ -26,6 +26,7 @@ package nome
 
 import (
 	"fmt"
+	"maps"
 	"reflect"
 	"strconv"
 	"strings"
@@ -486,13 +487,14 @@ type registration struct {
 // default set; an embedder that wants a sandboxed resource loader, a fixed
 // clock or its own font source replaces one and keeps the rest.
 type Config struct {
+	execution *port.ExecutionContext
 	expanders []registration
 	// settings is the JOB SETTINGS (SPEC 5.5), by kind, as the EMBEDDER named
 	// them.
 	//
 	// ON THE CONFIG AND INSTALLED BY THE ENGINE, which SPEC 5.5 spells out: a
 	// setting is read through the port by a call that takes only its own name,
-	// so nothing can hand one down the call graph. `New` installs them.
+	// so nothing can hand one down the call graph. `New` freezes them in an execution context.
 	settings map[int32]int32
 	limits   map[int32]int32
 	// Medium is what an `@media` condition is asked against. A print engine's
@@ -809,16 +811,16 @@ func (c *Config) Setting(name, value string) *Config {
 	return c
 }
 
-// SettingOf is what this config says a setting is, or the port's answer when it
-// says nothing.
+// SettingOf returns this config's choice, or the environment/Kin default.
+// Other engines never supply defaults for this config.
 //
-// WORTH EXPOSING because a spelling that parsed to the wrong number is otherwise
-// invisible until something reads the setting -- and nothing does yet (P7.7's
-// second leaf).
+// Unspecified choices follow the same environment/default route as renders.
 func (c *Config) SettingOf(kind int32) int32 {
 	if v, ok := c.settings[kind]; ok {
 		return v
 	}
+	leave := port.NewExecutionContext(nil, nil).Enter()
+	defer leave()
 	return port.SettingOf(kind)
 }
 
@@ -835,24 +837,18 @@ func (c *Config) Limit(name string, value int32) *Config {
 	return c
 }
 
-// AND THE CONFIG'S SETTINGS ARE INSTALLED HERE, which is SPEC 5.5's mechanism: a
-// setting is read through the port by a call that takes only its own name, so
-// nothing hands one down the call graph -- the host installs it where the port
-// can see it. Go retains process scope for both settings and limits; concurrent
-// configurations require separate processes until an execution-context API exists.
-// The thread-local implementations in the other native hosts follow SPEC 5.5.
+// New freezes configured inputs in an immutable execution context. Native
+// thread scopes bind that context at every SDK entry and restore it on exit.
 func New(cfg *Config) *Engine {
 	// Default the config before installing its settings.
 	if cfg == nil {
 		cfg = NewConfig()
 	}
-	for k, v := range cfg.limits {
-		port.InstallLimit(k, v, true)
-	}
-	for k, v := range cfg.settings {
-		port.InstallSetting(k, v, true)
-	}
 	copied := *cfg
+	copied.settings = maps.Clone(cfg.settings)
+	copied.limits = maps.Clone(cfg.limits)
+	copied.execution = port.NewExecutionContext(copied.settings, copied.limits)
+	copied.execution.PublishDefaults()
 	copied.expanders = append([]registration(nil), cfg.expanders...)
 	copied.resolvers = append([]schemeResolver(nil), cfg.resolvers...)
 	e := &Engine{cfg: &copied, byName: map[string]Expander{}, svgCache: port.NewCells()}

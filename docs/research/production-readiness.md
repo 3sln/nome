@@ -188,8 +188,8 @@ assertion-RED mutants (C setting, wasm limit, pod medium, kin retry accounting)
 restore in `finally`; re-emission and full unit/engine follow restoration. The
 original sources and removed mutation lock were verified before the final sweep.
 No acceptance fixture, contract, reference or threshold was changed. Postcommit
-drift runs before push. Go execution-thread isolation remains open; PR.A0 is
-intentionally marked partial rather than claiming that requirement is complete.
+drift runs before push. At D1192, Go execution-thread isolation remained open and PR.A0 was partial.
+That scoped exception is superseded by the D1200 execution-context record below.
 
 ## C1 resolver policy (D1193)
 
@@ -639,3 +639,63 @@ qpdf checks both oracle and binding controls. Raw gates, mutations, source hashe
 original logical-page oracle and corpus receipts are in data/d1199. No acceptance
 contract, reference or threshold changes. Postcommit drift precedes the push;
 Go execution-context isolation remains the separate A0 task.
+
+## A0 Go execution contexts (D1200)
+
+Go engines now freeze their own configured settings/limits in an immutable port
+context. SDK entries bind a private native thread frame and restore the previous
+frame on return or panic. A goroutine is pinned only for that structured scope;
+OS thread identity is native I/O (Darwin/Linux/Windows), with a named refusal on
+other Go platforms. The current-frame read also pins briefly so an unscoped
+caller cannot migrate between identifying and reading a thread. Nested calls on
+the same engine retain the frame; other engines and task workers receive copies.
+Task contexts propagate in serial and parallel modes and preserve original
+first-submission failures. Independent renders overlap without a global render
+lock. All setting/limit policy stays in kin; the host owns storage and scheduling.
+
+Unmarshaled documents start with a default query context. Config.SettingOf
+also resolves unspecified inputs from environment/defaults rather than another
+engine. Documents retain their originating engine context for queries without an engine
+argument. Staged calls may enter from different goroutines; a mutable Document
+still needs exclusive access during stages/lazy queries. Unspecified inputs use
+environment/defaults rather than the last constructor. Legacy unscoped port
+probes keep process defaults behind a mutex solely for diagnostic compatibility;
+constructing an engine never changes an active execution, including nested ones.
+Every subset harness now copies platform port files along with port.go. The
+unreleased API snapshot records the port context plumbing and private Config
+field; main embedder method signatures remain unchanged.
+
+The race-enabled go-context gate checks simultaneously blocked expander callbacks
+with distinct settings/limits while another engine constructs/renders; repeated
+shared-engine renders, concurrent constructors, immutable Config snapshots,
+node-limit refusal identity, nested/panic restoration, staged calls across
+goroutines, document property lookup, defaults/environment precedence and worker
+inheritance/isolation. The overlap barrier also prevents accidental serialization.
+
+Both constructor-interference engine regressions first fail (0/2) on D1199.
+The restored final tree passes unit1441 per Go/Rust/C# and engine3427/3427.
+Five compiling assertion-RED mutants cover native thread-key collision, aliased
+context inputs, nested restoration, worker inheritance and thread-frame cleanup.
+Every mutant restores in finally before re-emission and exact-source unit/engine
+verification. The native race gate passes all five tests, and its complete test
+program cross-compiles for Linux and Windows; this machine executes Darwin.
+
+Required/affected gates, complete repeatability proofs, all bindings, the settings
+oracle, fonts/system fonts, both acceptance modes72/72 and all nine clean package
+consumers pass. The119 binding PDFs match Rust and all11 refusals agree per arm;
+clean consumers retain invoice SHA66d1dab1…6929f2. All1090 prior HTML/small-doc/
+book/SVG inputs remain byte-identical in all four hosts:4360 fresh comparisons.
+Every1847 copied driver source/font file matches the final tree. The API snapshot
+records the new port context plumbing and private Config field; main SDK method
+signatures stay the same. No acceptance contract, reference or threshold changes.
+
+Raw gate/host-proof logs, mutations, native runtime provenance, source hashes and
+complete corpus receipts are in data/d1200. Postcommit drift precedes push; task
+temporaries are cleaned after successful verification.
+
+The combined repeat run reaches its900-second cap after complete Go/Rust/Java
+proofs. Those successful arms are retained with their original capped-log hash;
+the complete C# host shard and repeat --compare finish the same proof. All183
+cases and all within-process, reverse-order, separate-process and parallel passes
+remain. Every host has dump -1722382953. This changes the scheduling envelope,
+not the test cases, comparisons or thresholds.

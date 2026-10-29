@@ -1,0 +1,24 @@
+#!/bin/sh
+# Concurrent SDK settings/limits, nested restoration and worker inheritance.
+set -e
+cd "$(dirname "$0")/../.."
+repo=$(pwd)
+work=$(mktemp -d "${TMPDIR:-/tmp}/nome-go-context.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+./kin/scripts/emit > /dev/null
+for dir in gen/go/*/; do
+ m=$(basename "$dir"); mkdir -p "$work/$m";cp "$dir$m.go" "$work/$m/"
+done
+for dir in host/go/*/; do
+ m=$(basename "$dir");mkdir -p "$work/$m";cp -R "$dir". "$work/$m/"
+done
+cp test/contexts/isolation_test.go "$work/nome/isolation_test.go"
+cp test/contexts/context_test.go "$work/port/context_test.go"
+printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
+cd "$work"
+go test -race -count=1 -timeout=120s -v -run "${1:-.}" ./nome ./port
+if [ -z "${1:-}" ]; then
+ GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go test -c -o "$work/context-linux.test" ./nome
+ GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go test -c -o "$work/context-windows.test.exe" ./nome
+ echo '  ok   execution context tests compile for Linux and Windows; native race tests ran above'
+fi

@@ -60,7 +60,7 @@ fi
 have_go=0
 if command -v go > /dev/null; then
   mkdir -p "$work/go/port"
-  cp host/go/port/port.go "$work/go/port/port.go"
+  cp host/go/port/*.go "$work/go/port/"
   for m in $(ls gen/go); do
     mkdir -p "$work/go/$m"
     cp "gen/go/$m/$m.go" "$work/go/$m/"

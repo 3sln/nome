@@ -141,3 +141,9 @@ driver           Rust exposes the expansion loop's state as a value a host can
 # D1199 / PR.A: Form-based n-up/folio placement, duplex and mapped links/outlines
 # share kin through every binding. Tagged n-up and unsupported fold grids refuse
 # with the same named errors; default one-up/simplex retains PDF bytes.
+
+# D1200 / PR.A0: Go SDK entries use immutable engine execution contexts with
+# native thread scope/restoration (Darwin/Linux/Windows); staged document queries
+# retain their context and Task workers inherit copies. Unscoped port probes keep
+# synchronized process defaults for diagnostics. Rust/Java/C# retain their existing
+# last-engine-per-thread installation lifetime; wasm remains instance-local.

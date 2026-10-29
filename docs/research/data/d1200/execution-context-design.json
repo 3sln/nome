@@ -1,0 +1,18 @@
+{
+  "baseline": "d4f53eb0d9917f6fc7fe1aa4cc08b1048c7157ca",
+  "go_version": "go version go1.21.3 darwin/arm64",
+  "goos": "darwin",
+  "goarch": "arm64",
+  "thread_scope": "runtime.LockOSThread / deferred restore / runtime.UnlockOSThread",
+  "runtime_source_sha256": "066320733c40a74d33579b067dbacd1e70741521da1e08b0efb3ee1ff1b560eb",
+  "thread_identity": {
+    "darwin": "syscall.RawSyscall(SYS_THREAD_SELFID)",
+    "linux": "syscall.Gettid",
+    "windows": "kernel32.GetCurrentThreadId"
+  },
+  "other_platforms": "execution-context-unsupported-platform",
+  "configured_inputs": "immutable engine snapshots; cloned per-scope and per-task frames",
+  "unscoped_port_probes": "synchronized process defaults; never used as SDK configuration",
+  "unmarshal": "default query context",
+  "policy": "all setting/limit policy and diagnostics remain in kin"
+}

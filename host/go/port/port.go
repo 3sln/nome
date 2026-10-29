@@ -6,14 +6,15 @@ package port
 
 import (
 	"fmt"
+	"io"
 	"os"
- "io"
- "path/filepath"
- "runtime"
- "sort"
+	"path/filepath"
+	"runtime"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -163,7 +164,7 @@ func EntropySeed() int64 {
 
 // @kin:link:form:limit-of: {:template "port.LimitOf({0})" :import "nome/port" :arity 1}
 func LimitOf(kind int32) int32 {
-	if v, ok := installedLimits[kind]; ok {
+	if v, ok := configuredInput(kind, true); ok {
 		return v
 	}
 	name, def := limitSpec(kind)
@@ -202,7 +203,7 @@ func SettingOf(kind int32) int32 {
 	// it installs it where the port can see it. An embedder's config wins over
 	// the environment because the environment is the POKE a gate uses from
 	// outside and not the surface.
-	if v, ok := installed[kind]; ok {
+	if v, ok := configuredInput(kind, false); ok {
 		return v
 	}
 	name, def := settingSpec(kind)
@@ -247,11 +248,17 @@ func TaskRun(n int, f func(int) any) []any {
 	if n == 0 {
 		return out
 	}
+	context := snapshotExecution()
+	run := func(i int) {
+		leave := context.Enter()
+		defer leave()
+		out[i] = f(i)
+	}
 	// ONE UNIT IS NOT WORTH A GOROUTINE, and saying so here rather than at every
 	// call site is the point of having one runner.
 	if n == 1 || !TasksParallel() {
 		for i := 0; i < n; i++ {
-			out[i] = f(i)
+			run(i)
 		}
 		return out
 	}
@@ -262,7 +269,7 @@ func TaskRun(n int, f func(int) any) []any {
 		go func(i int) {
 			defer wg.Done()
 			defer func() { failures[i] = recover() }()
-			out[i] = f(i)
+			run(i)
 		}(i)
 	}
 	wg.Wait()
@@ -274,30 +281,149 @@ func TaskRun(n int, f func(int) any) []any {
 	return out
 }
 
-// installed is the settings a host has put in force -- see SettingOf.
-//
-// Go's existing process scope is shared by settings and limits. This supports
-// one configuration in force per process; it does not provide thread isolation.
-// Go has no supported goroutine-local storage API. An execution-context surface
-// is needed before independent concurrent configurations can be promised.
+// Unscoped installed inputs are retained for low-level diagnostics. SDK calls
+// use their engine's execution context; these defaults cannot change a render.
 var installed = map[int32]int32{}
 var installedLimits = map[int32]int32{}
 
-// InstallLimit uses the same installation scope as settings.
-func InstallLimit(kind int32, value int32, ok bool) {
-	if ok {
-		installedLimits[kind] = value
-	} else {
-		delete(installedLimits, kind)
-	}
+func InstallLimit(kind int32, value int32, ok bool)   { installInput(kind, value, ok, true) }
+func InstallSetting(kind int32, value int32, ok bool) { installInput(kind, value, ok, false) }
+
+// ExecutionContext stores configured port inputs. Each SDK execution enters a
+// fresh thread-local frame; the context itself is immutable and shareable.
+// Scheduling and thread-local storage are host I/O; settings/limits policy is Kin's.
+type ExecutionContext struct {
+	settings map[int32]int32
+	limits   map[int32]int32
+}
+type executionFrame struct {
+	owner    *ExecutionContext
+	settings map[int32]int32
+	limits   map[int32]int32
 }
 
-// InstallSetting puts one in force, or clears it with ok=false.
-func InstallSetting(kind int32, value int32, ok bool) {
-	if ok {
-		installed[kind] = value
+var executionFrames sync.Map
+var executionFrameCount atomic.Int64
+var installedMu sync.RWMutex
+
+func copyInputs(in map[int32]int32) map[int32]int32 {
+	out := make(map[int32]int32, len(in))
+	for k, v := range in {
+		out[k] = v
+	}
+	return out
+}
+func NewExecutionContext(settings, limits map[int32]int32) *ExecutionContext {
+	return &ExecutionContext{copyInputs(settings), copyInputs(limits)}
+}
+
+// PublishDefaults preserves the legacy unscoped diagnostic installation. It
+// never changes an active execution, including one that constructs another engine.
+func (c *ExecutionContext) PublishDefaults() {
+	installedMu.Lock()
+	defer installedMu.Unlock()
+	for k, v := range c.settings {
+		installed[k] = v
+	}
+	for k, v := range c.limits {
+		installedLimits[k] = v
+	}
+}
+func currentFrame() *executionFrame {
+	if executionFrameCount.Load() == 0 {
+		return nil
+	}
+	// Pin even for an unscoped caller: the goroutine cannot migrate between
+	// identifying its thread and loading that thread's active frame.
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	value, ok := executionFrames.Load(executionThreadID())
+	if !ok {
+		return nil
+	}
+	return value.(*executionFrame)
+}
+
+// Enter is a structured scope; the returned restoration must be deferred.
+// Nested SDK calls on the same engine retain the current frame. Other engines,
+// workers and concurrent executions each receive independent mutable copies.
+func (c *ExecutionContext) Enter() func() {
+	runtime.LockOSThread()
+	entered := false
+	defer func() {
+		if !entered {
+			runtime.UnlockOSThread()
+		}
+	}()
+	id := executionThreadID()
+	previous, had := executionFrames.Load(id)
+	if had && previous.(*executionFrame).owner == c {
+		entered = true
+		return runtime.UnlockOSThread
+	}
+	frame := &executionFrame{c, copyInputs(c.settings), copyInputs(c.limits)}
+	if !had {
+		executionFrameCount.Add(1)
+	}
+	executionFrames.Store(id, frame)
+	entered = true
+	return func() {
+		if had {
+			executionFrames.Store(id, previous)
+		} else {
+			executionFrames.Delete(id)
+			executionFrameCount.Add(-1)
+		}
+		runtime.UnlockOSThread()
+	}
+}
+func snapshotExecution() *ExecutionContext {
+	if frame := currentFrame(); frame != nil {
+		return NewExecutionContext(frame.settings, frame.limits)
+	}
+	installedMu.RLock()
+	defer installedMu.RUnlock()
+	return NewExecutionContext(installed, installedLimits)
+}
+func configuredInput(kind int32, limit bool) (int32, bool) {
+	if frame := currentFrame(); frame != nil {
+		if limit {
+			v, ok := frame.limits[kind]
+			return v, ok
+		}
+		v, ok := frame.settings[kind]
+		return v, ok
+	}
+	installedMu.RLock()
+	defer installedMu.RUnlock()
+	if limit {
+		v, ok := installedLimits[kind]
+		return v, ok
+	}
+	v, ok := installed[kind]
+	return v, ok
+}
+func installInput(kind, value int32, present, limit bool) {
+	var target map[int32]int32
+	if frame := currentFrame(); frame != nil {
+		if limit {
+			target = frame.limits
+		} else {
+			target = frame.settings
+		}
 	} else {
-		delete(installed, kind)
+		installedMu.Lock()
+		defer installedMu.Unlock()
+		if limit {
+			target = installedLimits
+		} else {
+			target = installed
+		}
+	}
+	if present {
+		target[kind] = value
+	} else {
+		delete(target, kind)
 	}
 }
 
@@ -374,32 +500,63 @@ func limitSpec(kind int32) (string, int32) {
 // Directory facts and bounded file I/O only; kin owns the index and font policy.
 // @kin:link:form:font-scan: {:template "port.FontScan({0}, {1})" :import "nome/port" :arity 2}
 func FontScan(paths, stamp *Bytes) int32 {
- roots:=[]string{}
- if v,ok:=os.LookupEnv("NOME_FONT_PATH");ok { if v!="" {roots=filepath.SplitList(v)} } else {
-  home,_:=os.UserHomeDir()
-  switch runtime.GOOS {
-  case "darwin": roots=[]string{"/System/Library/Fonts","/Library/Fonts",filepath.Join(home,"Library/Fonts")}
-  case "windows": roots=[]string{filepath.Join(os.Getenv("WINDIR"),"Fonts"),filepath.Join(os.Getenv("LOCALAPPDATA"),"Microsoft/Windows/Fonts")}
-  default: roots=[]string{"/usr/share/fonts","/usr/local/share/fonts",filepath.Join(home,".local/share/fonts"),filepath.Join(home,".fonts")}
-  }
- }
- facts,files:=[]string{},[]string{}
- for _,root:=range roots {
-  facts=append(facts,root+"\x00")
-  filepath.WalkDir(root,func(path string,e os.DirEntry,err error)error {
-   if err!=nil {return nil};info,err:=os.Stat(path);if err!=nil{return nil}
-   facts=append(facts,path+"\x00"+strconv.FormatInt(info.ModTime().UnixNano(),10)+":"+strconv.FormatInt(info.Size(),10)+"\x00")
-   if !info.IsDir(){files=append(files,path)};return nil
-  })
- }
- sort.Strings(facts);sort.Strings(files)
- for _,f:=range facts {stamp.V=append(stamp.V,[]byte(f)...)}
- for _,f:=range files {paths.V=append(paths.V,[]byte(f)...);paths.V=append(paths.V,0)}
- return int32(len(files))
+	roots := []string{}
+	if v, ok := os.LookupEnv("NOME_FONT_PATH"); ok {
+		if v != "" {
+			roots = filepath.SplitList(v)
+		}
+	} else {
+		home, _ := os.UserHomeDir()
+		switch runtime.GOOS {
+		case "darwin":
+			roots = []string{"/System/Library/Fonts", "/Library/Fonts", filepath.Join(home, "Library/Fonts")}
+		case "windows":
+			roots = []string{filepath.Join(os.Getenv("WINDIR"), "Fonts"), filepath.Join(os.Getenv("LOCALAPPDATA"), "Microsoft/Windows/Fonts")}
+		default:
+			roots = []string{"/usr/share/fonts", "/usr/local/share/fonts", filepath.Join(home, ".local/share/fonts"), filepath.Join(home, ".fonts")}
+		}
+	}
+	facts, files := []string{}, []string{}
+	for _, root := range roots {
+		facts = append(facts, root+"\x00")
+		filepath.WalkDir(root, func(path string, e os.DirEntry, err error) error {
+			if err != nil {
+				return nil
+			}
+			info, err := os.Stat(path)
+			if err != nil {
+				return nil
+			}
+			facts = append(facts, path+"\x00"+strconv.FormatInt(info.ModTime().UnixNano(), 10)+":"+strconv.FormatInt(info.Size(), 10)+"\x00")
+			if !info.IsDir() {
+				files = append(files, path)
+			}
+			return nil
+		})
+	}
+	sort.Strings(facts)
+	sort.Strings(files)
+	for _, f := range facts {
+		stamp.V = append(stamp.V, []byte(f)...)
+	}
+	for _, f := range files {
+		paths.V = append(paths.V, []byte(f)...)
+		paths.V = append(paths.V, 0)
+	}
+	return int32(len(files))
 }
+
 // @kin:link:form:font-read: {:template "port.FontRead({0}, {1}, {2})" :import "nome/port" :arity 3}
 func FontRead(path []byte, most int32, out *Bytes) int32 {
- f,err:=os.Open(string(path));if err!=nil{return 0};defer f.Close()
- b,err:=io.ReadAll(io.LimitReader(f,int64(most)+1));if err!=nil||len(b)>int(most){return 0}
- out.V=append(out.V,b...);return 1
+	f, err := os.Open(string(path))
+	if err != nil {
+		return 0
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, int64(most)+1))
+	if err != nil || len(b) > int(most) {
+		return 0
+	}
+	out.V = append(out.V, b...)
+	return 1
 }

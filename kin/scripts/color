@@ -29,7 +29,7 @@ for m in custom sheet values grammar propname props csstokens cssvalues mathfn t
   cp "gen/go/$m/$m.go" "$work/$m/"
 done
 mkdir -p "$work/port"
-cp host/go/port/port.go "$work/port/"
+cp host/go/port/*.go "$work/port/"
 printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
 cp kin/scripts/color.go "$work/main.go"
 cp kin/scripts/valuefmt.go "$work/valuefmt.go"

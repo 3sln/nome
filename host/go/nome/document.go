@@ -378,6 +378,8 @@ func (d *Document) Elements() []int32 {
 // element is next, because SPEC §7 depends on that order and four hosts
 // deciding it would be four chances to differ (D190).
 func (e *Engine) Expand(source string) *Document {
+	leave := e.cfg.execution.Enter()
+	defer leave()
 	started := time.Now()
 	result := e.expandStage(source)
 	limits.LkStage(time.Since(started).Nanoseconds())
@@ -817,6 +819,8 @@ func (d *Document) Deferred() int {
 
 // Resolve binds native resources to kin's suspended resolve program (SPEC 5.6).
 func (d *Document) Resolve(e *Engine) int {
+	leave := e.cfg.execution.Enter()
+	defer leave()
 	started := time.Now()
 	result := d.resolveStage(e)
 	limits.LkStage(time.Since(started).Nanoseconds())
@@ -1092,6 +1096,8 @@ func (d *Document) ImageBytes(el int32) []byte {
 // declares nothing still has the image its parent's declaration named; the
 // walk asks the resolver, and the resolver is what already knows that.
 func (d *Document) ImageIn(el int32, property string, n int) (int32, int32, bool) {
+	leave := d.cfg.execution.Enter()
+	defer leave()
 	row := d.propRow(property)
 	if row == noRow {
 		return 0, 0, false
@@ -1248,6 +1254,8 @@ func (d *Document) baseURL() string {
 // AddSheet parses a stylesheet into the document at a given origin. Exposed
 // so that an embedder can supply a user or UA sheet, which no document names.
 func (d *Document) AddSheet(e *Engine, src string, origin int32) *Sheet {
+	leave := e.cfg.execution.Enter()
+	defer leave()
 	return d.addSheet(e, []byte(src), origin, 0)
 }
 
@@ -1545,6 +1553,8 @@ func (d *Document) pseudoStyleCode(e *Engine, code int32) *port.Cells {
 // would read an ANCESTOR's `::before` where this must read the element -- it is
 // the pseudo's own row and then a hand-over.
 func (d *Document) PseudoValue(e *Engine, el int32, pseudo, property string) string {
+	leave := e.cfg.execution.Enter()
+	defer leave()
 	row := d.propRow(property)
 	if row == noRow {
 		return ""
@@ -1566,6 +1576,8 @@ func (d *Document) PseudoValue(e *Engine, el int32, pseudo, property string) str
 // (HK.2), over the resolve phase's `res` table (SPEC §5.6) and the image
 // nodes the content pass made.
 func (d *Document) Display(e *Engine) *port.Cells {
+	leave := e.cfg.execution.Enter()
+	defer leave()
 	if d.disp != nil {
 		return d.disp
 	}
@@ -1618,6 +1630,8 @@ func (d *Document) Display(e *Engine) *port.Cells {
 // call, on a document that may have thousands of boxes. The correctness half is
 // the INVALIDATION -- `Resolve` drops it -- and that one is red.
 func (d *Document) BoxTree(e *Engine) int32 {
+	leave := e.cfg.execution.Enter()
+	defer leave()
 	if d.boxBuilt {
 		return d.boxRoot
 	}
@@ -1638,6 +1652,8 @@ func (d *Document) BoxTree(e *Engine) int32 {
 
 // LayoutFacts binds inputs to kin.
 func (d *Document) LayoutFacts(e *Engine, facts, model *port.Cells) int32 {
+	leave := e.cfg.execution.Enter()
+	defer leave()
 	d.BoxTree(e)
 	t, r, sz, l := d.lens()
 	names, text := d.gridIdents()
@@ -1674,6 +1690,8 @@ func (d *Document) gridIdents() (*port.Cells, *port.Cells) {
 // projection loop has: the loop's own passes are `pj-project`'s (HK.4).
 func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 	texts, runs, uni, atomics, intr *port.Cells, inline, dir int32) int32 {
+	leave := e.cfg.execution.Enter()
+	defer leave()
 	d.BoxTree(e)
 	if d.linkRows == nil {
 		d.linkRows = port.NewCells()
@@ -1731,6 +1749,8 @@ func (d *Document) cssImageTable() *port.Cells {
 
 // PaintBoxes fills `nome.paint`'s box arena: `pf-paint-boxes` (HK.2).
 func (d *Document) PaintBoxes(e *Engine, out *port.Cells) int32 {
+	leave := e.cfg.execution.Enter()
+	defer leave()
 	d.BoxTree(e)
 	t, r, _, l := d.lens()
 	return paintfill.PfPaintBoxes(d.boxes, d.boxKids, d.Nodes, t, r, l,
@@ -1739,6 +1759,8 @@ func (d *Document) PaintBoxes(e *Engine, out *port.Cells) int32 {
 
 // Backgrounds fills `nome.dlbuild`'s colour arena: `pf-backgrounds` (HK.2).
 func (d *Document) Backgrounds(e *Engine, out *port.Cells) int32 {
+	leave := e.cfg.execution.Enter()
+	defer leave()
 	d.BoxTree(e)
 	t, r, _, l := d.lens()
 	return paintfill.PfBackgrounds(d.boxes, d.Nodes, t, r, l, port.NewCells(),
@@ -1748,6 +1770,8 @@ func (d *Document) Backgrounds(e *Engine, out *port.Cells) int32 {
 
 // Images fills `nome.dlbuild`'s image arena: `pf-images` (HK.2).
 func (d *Document) Images(e *Engine, out *port.Cells) int32 {
+	leave := e.cfg.execution.Enter()
+	defer leave()
 	d.BoxTree(e)
 	t, r, sz, _ := d.lens()
 	return paintfill.PfImages(d.boxes, d.Nodes, t, r, sz, d.imageTable(),
@@ -1760,6 +1784,8 @@ func (d *Document) Images(e *Engine, out *port.Cells) int32 {
 // Lattices fills `nome.dlbuild`'s background-image arena: `pf-lattices`
 // (HK.2).
 func (d *Document) Lattices(e *Engine, out *port.Cells) int32 {
+	leave := e.cfg.execution.Enter()
+	defer leave()
 	d.BoxTree(e)
 	t, r, sz, _ := d.lens()
 	bgx, bgl, _ := d.layerTables()
@@ -1772,6 +1798,8 @@ func (d *Document) Lattices(e *Engine, out *port.Cells) int32 {
 
 // Borders fills `nome.dlbuild`'s border arena: `pf-borders` (HK.2).
 func (d *Document) Borders(e *Engine, out *port.Cells) int32 {
+	leave := e.cfg.execution.Enter()
+	defer leave()
 	d.BoxTree(e)
 	t, r, _, l := d.lens()
 	return paintfill.PfBorders(d.boxes, d.Nodes, t, r, l, port.NewCells(),
@@ -1781,6 +1809,8 @@ func (d *Document) Borders(e *Engine, out *port.Cells) int32 {
 
 // Radii fills `nome.dlbuild`'s radii arena: `pf-radii` (HK.2).
 func (d *Document) Radii(e *Engine, out *port.Cells) int32 {
+	leave := e.cfg.execution.Enter()
+	defer leave()
 	d.BoxTree(e)
 	t, r, sz, _ := d.lens()
 	return paintfill.PfRadii(d.boxes, d.Nodes, t, r, sz, port.NewCells(),
@@ -1791,6 +1821,8 @@ func (d *Document) Radii(e *Engine, out *port.Cells) int32 {
 
 // BoxCount is how many boxes the tree has.
 func (d *Document) BoxCount(e *Engine) int32 {
+	leave := e.cfg.execution.Enter()
+	defer leave()
 	d.BoxTree(e)
 	return boxtree.BxCount(d.boxes)
 }
@@ -1799,18 +1831,24 @@ func (d *Document) BoxCount(e *Engine) int32 {
 // are a CONTIGUOUS RUN in the kid arena, which is what `BfFirst` and `BfCount`
 // address, so an embedder walks the tree without the arena being a tree.
 func (d *Document) BoxAt(e *Engine, box, field int32) int32 {
+	leave := e.cfg.execution.Enter()
+	defer leave()
 	d.BoxTree(e)
 	return boxtree.BxAt(d.boxes, box, field)
 }
 
 // BoxKid is the `i`th child of a box, by its position in that run.
 func (d *Document) BoxKid(e *Engine, box, i int32) int32 {
+	leave := e.cfg.execution.Enter()
+	defer leave()
 	d.BoxTree(e)
 	return port.CellsAt(d.boxKids,
 		boxtree.BxAt(d.boxes, box, boxtree.BfFirst())+i)
 }
 
 func (d *Document) Generated(e *Engine) *port.Cells {
+	leave := e.cfg.execution.Enter()
+	defer leave()
 	if d.pgen != nil {
 		return d.pgen
 	}
@@ -1840,6 +1878,8 @@ func (d *Document) Generated(e *Engine) *port.Cells {
 // pseudo-element inherits is the computed-value stage's, and that stage is
 // P3.19's box leaf -- so this answers what the cascade decided and says so.
 func (d *Document) PseudoWinner(e *Engine, el int32, pseudo, property string) string {
+	leave := e.cfg.execution.Enter()
+	defer leave()
 	style := d.pseudoStyle(e, pseudo)
 	if style == nil {
 		return ""
@@ -1882,6 +1922,8 @@ func (d *Document) sheetAt(which int32) *Sheet {
 // `nome.substitute`'s `su-text` (HK.6, D1106), over the cascade's arenas.
 // NO LENGTH COERCION, for D484's reason.
 func (d *Document) Value(el int32, property string) string {
+	leave := d.cfg.execution.Enter()
+	defer leave()
 	row := d.propRow(property)
 	if row == noRow {
 		return ""
@@ -2229,7 +2271,7 @@ func Unmarshal(text string) (*Document, error) {
 		Text: port.NewCells(), SlotOf: port.NewCells(),
 		style: port.NewCells(), styleIndex: port.NewCells(),
 		cnames: port.NewCells(),
-		ctext:  port.NewCells(), cfg: NewConfig(),
+		ctext:  port.NewCells(), cfg: New(nil).cfg,
 		lys: map[int32]*port.Cells{}, lyText: map[int32]*port.Cells{},
 		pstyle: map[int32]*port.Cells{},
 		ords:   map[int32]*port.Cells{},
@@ -2605,6 +2647,8 @@ func (p *Projection) Settled() bool { return p.settled }
 // may ask (D208), so the host brings it.
 func (p *Projection) DisplayList(e *Engine, d *Document, page int32,
 	tape *port.Cells) int32 {
+	leave := e.cfg.execution.Enter()
+	defer leave()
 	return p.displayListWith(p.paintInputs(e, d), page, tape)
 }
 
@@ -2680,6 +2724,8 @@ func (d *Document) emissionPictures(e *Engine) ([][]byte, int32) {
 }
 
 func (e *Engine) Emit(p *Projection, d *Document) []byte {
+	leave := e.cfg.execution.Enter()
+	defer leave()
 	started := time.Now()
 	result := e.emitStage(p, d)
 	limits.LkStage(time.Since(started).Nanoseconds())
@@ -2713,6 +2759,8 @@ func (e *Engine) emitStage(p *Projection, d *Document) []byte {
 // string should not have to know there are stages, and a caller that wants to look
 // between them still can.
 func (e *Engine) Render(source string, m Medium) []byte {
+	leave := e.cfg.execution.Enter()
+	defer leave()
 	d := e.Expand(source)
 	d.Resolve(e)
 	return e.Emit(e.Project(d, m), d)
@@ -2727,6 +2775,8 @@ func (e *Engine) Render(source string, m Medium) []byte {
 // geometry `@page` makes, the break values, the floats' `shape-outside`), and
 // reading the arenas a `Projection` keeps.
 func (e *Engine) Project(d *Document, m Medium) *Projection {
+	leave := e.cfg.execution.Enter()
+	defer leave()
 	started := time.Now()
 	result := e.projectStage(d, m)
 	limits.LkStage(time.Since(started).Nanoseconds())

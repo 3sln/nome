@@ -1,0 +1,15 @@
+{
+  "command": [
+    "bb",
+    "repeat"
+  ],
+  "exit": 124,
+  "seconds": 908.0,
+  "cap_seconds": 900,
+  "completed_host_proofs": [
+    "go",
+    "rust",
+    "java"
+  ],
+  "continuation": "remaining complete host shards, then repeat --compare; no cases or passes omitted"
+}

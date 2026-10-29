@@ -1,0 +1,67 @@
+[
+  {
+    "name": "thread-key",
+    "path": "host/go/port/context_darwin.go",
+    "command": [
+      "bb",
+      "go-context",
+      "TestConcurrentEngineExecutionContexts"
+    ],
+    "exit": 1,
+    "assertion_RED": true,
+    "log_sha256": "2b1dcf56023097380dac994c0c8f9a578e9629a8091dfb05c14a6524992927b7",
+    "restored_sha256": "b9c8bc4818426901901ac4875d71c377e1fcd1c74efcd4e02ca45f99add4c2a5"
+  },
+  {
+    "name": "snapshot-alias",
+    "path": "host/go/port/port.go",
+    "command": [
+      "bb",
+      "go-context",
+      "TestExecutionFramesLeaveNoThreadState"
+    ],
+    "exit": 1,
+    "assertion_RED": true,
+    "log_sha256": "2350ce053b70d399de4c31f3e417e017fb481ad0c09d089bd181d2d185b1cadd",
+    "restored_sha256": "1a73b5cc3cd5070045bb2d11ee4c4451bf89a4ff281fc045eeac1f909bcf85f0"
+  },
+  {
+    "name": "nested-restoration",
+    "path": "host/go/port/port.go",
+    "command": [
+      "bb",
+      "go-context",
+      "TestNestedPanicAndStagedContextRestoration"
+    ],
+    "exit": 1,
+    "assertion_RED": true,
+    "log_sha256": "2ef190f06d3c18871c300af2bba96f1bdf825e93825b671d7553cea2ecda1c93",
+    "restored_sha256": "1a73b5cc3cd5070045bb2d11ee4c4451bf89a4ff281fc045eeac1f909bcf85f0"
+  },
+  {
+    "name": "worker-inheritance",
+    "path": "host/go/port/port.go",
+    "command": [
+      "bb",
+      "go-context",
+      "TestTaskContextsInheritAndRestore"
+    ],
+    "exit": 1,
+    "assertion_RED": true,
+    "log_sha256": "558bf5b630f1edacd9dd95c1a2db289faf5e97d91712ca8cc683562d3ab119dc",
+    "restored_sha256": "1a73b5cc3cd5070045bb2d11ee4c4451bf89a4ff281fc045eeac1f909bcf85f0"
+  },
+  {
+    "name": "thread-frame-leak",
+    "path": "host/go/port/port.go",
+    "command": [
+      "bb",
+      "go-context",
+      "TestExecutionFramesLeaveNoThreadState"
+    ],
+    "exit": 1,
+    "assertion_RED": true,
+    "log_sha256": "6462697430263a8e507ea8316ee24302b00bf59d53d1dfd3b14cea90d01cce1a",
+    "restored_sha256": "1a73b5cc3cd5070045bb2d11ee4c4451bf89a4ff281fc045eeac1f909bcf85f0"
+  }
+]

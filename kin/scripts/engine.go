@@ -12491,6 +12491,19 @@ func main() {
         }
     }
 
+    // D1200: another constructor cannot replace an existing Go execution.
+    {
+        source:=`<!doctype html><html lang=en><title>Context</title><style>@page{size:100px 80px;margin:0}#ctx{-nome-inset-inside:23px}</style><p id=ctx>context</p></html>`
+        medium:=nomeapi.Medium{Inline:19200,FirstRoom:12800,NextRoom:16000}
+        config:=func(up,ext string,bound int32)*nomeapi.Config{return nomeapi.NewConfig().Setting("conformance","none").Setting("pdf-ua","no").Setting("imposition","cut").Setting("n-up",up).Setting("extensions",ext).Setting("duplex","simplex").Setting("font-sources","bundled").Limit("stage-ms",300000).Limit("pages",1000).Limit("nodes",bound)}
+        first:=nomeapi.New(config("4","on",20000));document:=first.Expand(source)
+        before:=first.Render(source,medium)
+        nomeapi.New(config("1","off",0))
+        check("Go execution context: document keeps extension lookup",document.Value(byID(document,"ctx"),"-nome-inset-inside"),"23px")
+        actual:=func()(result string){defer func(){if r:=recover();r!=nil{result=fmt.Sprint(r)}}();return fmt.Sprint(bytes.Equal(before,first.Render(source,medium)))}()
+        check("Go execution context: render keeps settings and limits",actual,"true")
+    }
+
 	total := pass + fail
 	fmt.Printf("  engine: %d of %d (%.1f%%)\n", pass, total,
 		100*float64(pass)/float64(total))

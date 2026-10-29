@@ -1115,7 +1115,7 @@ fi
 mkdir -p "$work/go/hello"
 cp gen/go/hello/hello.go "$work/go/hello/hello.go"
 mkdir -p "$work/go/port"
-cp host/go/port/port.go "$work/go/port/port.go"
+cp host/go/port/*.go "$work/go/port/"
 mkdir -p "$work/go/pagespike"
 cp gen/go/pagespike/pagespike.go "$work/go/pagespike/pagespike.go"
 mkdir -p "$work/go/fixpoint"

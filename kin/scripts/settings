@@ -56,7 +56,7 @@ fi
 
 have_go=0
 mkdir -p "$work/go/port" "$work/go/resources"
-cp host/go/port/port.go "$work/go/port/port.go"
+cp host/go/port/*.go "$work/go/port/"
 cp host/go/resources/resources.go "$work/go/resources/resources.go"
   ./kin/scripts/font-assets "$work/go/resources/fonts"
 for m in $mods; do mkdir -p "$work/go/$m"; cp "gen/go/$m/$m.go" "$work/go/$m/"; done

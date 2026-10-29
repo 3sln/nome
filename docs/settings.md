@@ -81,3 +81,28 @@ The settings gate checks two-up, four-up, folio, rotated folio and both duplex
 choices across all four hosts plus C/C++, wasm/JS and pod. Independent PDF-point
 matrices and pre-change logical programs/resources anchor the placement,
 annotation and outline checks; an invoice control retains image/font resources.
+
+## Concurrent Go execution
+
+Each Go engine snapshots its configured settings and limits when `nome.New`
+returns. Later edits to that Config, other engine constructors, and concurrent
+renders cannot change the snapshot. An omitted choice reads the diagnostic
+environment or Kin default; it never inherits another engine's configured value.
+As with environment-based tools generally, set environment inputs before starting
+concurrent work.
+
+SDK entries bind a private native thread frame and restore the previous frame on
+return or panic. Nested renders with another engine restore the outer settings.
+Unmarshaled documents start with a default query context. Documents retain
+their originating context for queries such as `Value`; staged
+Expand/Resolve/Project/Emit calls can run on different goroutines. Task workers
+inherit a copy under both serial and parallel execution; a worker's low-level
+installation cannot change its caller or siblings. Independent renders overlap;
+there is no global render lock. Keep exclusive access to each mutable Document
+while a stage or lazy query changes it.
+
+The native thread scope supports Darwin, Linux and Windows. Other Go platforms
+refuse `execution-context-unsupported-platform`. Raw, unscoped `port` probes
+retain synchronized process defaults for diagnostic compatibility; SDK renders
+use their engine contexts. `bb go-context` runs overlap, snapshot, nested/panic,
+staged and task-worker tests under Go's race detector.

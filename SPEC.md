@@ -2484,14 +2484,26 @@ That is deliberate: the alternative is threading a configuration value through
 every signature in the call graph that might one day want it, and the modules
 that read a bound are the ones deepest in it.
 
-So a host layer does not HAND a config's limits and settings to the core; it
-INSTALLS them where the port can see them, and that is process state rather than
-a value. §6 makes the core pure and single-threaded, so "the values in force" is
-well defined per thread — but two configurations used alternately on one thread
-are two answers from one table, and nome cannot notice. A host installs them
-when an engine is built from a config, and an embedder that wants two
-configurations at once wants two threads. The Go host has not yet implemented
-this isolation; its existing process-scope exception remains open in PR.A0 (§8.2).
+A host binds configured inputs where the port can read them. Rust, Java and C#
+install them per native execution thread when building an engine; the last
+installation on that thread lasts until replaced. Wasm installation belongs to
+its module instance.
+
+**Go binds an immutable engine execution context at SDK entry.** Engines snapshot
+their own configured settings/limits; omitted inputs use environment/defaults,
+not another engine's installation. Unmarshaled documents start with a default query context. Documents retain
+their originating context for
+queries with no engine parameter. Each execution pins its goroutine to a native
+thread, binds a private frame and restores the previous frame on return or panic.
+Nested calls on the same engine retain the frame; a different engine gets an
+independent frame. Staged calls may enter on different goroutines. Task workers
+inherit a snapshot and restore it after each task, under serial and parallel
+runners alike. No global render lock serializes independent engines. Native
+thread IDs use OS I/O on Darwin, Linux and Windows; other Go platforms refuse
+`execution-context-unsupported-platform`. Unscoped low-level port probes retain
+synchronized process defaults for diagnostics; they do not configure SDK renders.
+Settings/limit policy and diagnostics remain kin's. Mutable Documents still
+require exclusive access while a stage or lazy query changes their arenas.
 
 **And the environment is the POKE and not the surface.** `NOME_LIMIT_DEPTH` and
 `NOME_SETTING_PROFILE_PART` are how a gate reaches in from outside without
@@ -3042,12 +3054,14 @@ replaces that name's earlier value. Values reach the same kin checks as the
 `NOME_LIMIT_*` pokes, with the same defaults and named breach sentences. Building
 an engine installs them with settings (§5.5); configured values take precedence
 over environment variables. Wasm uses this configuration route without an
-environment. The existing installation lifetime remains: values last until
-replaced on the execution thread, including after an engine is dropped. Go retains
-its existing process-scoped settings installation for limits as well; concurrent
-Go configurations require separate processes until an explicit execution-context
-surface replaces that shared state. Rust, Java and C# installation is per thread,
-and wasm installation is local to its module instance.
+environment. Rust, Java and C# installations last until replaced on their
+execution thread, including after an engine is dropped; wasm installation is
+local to its module instance. Go SDK calls bind their engine's execution context
+and restore the previous one (§5.5); independent concurrent Go renders may use
+different settings/limits. `bb go-context` checks overlapping renders, nested and
+panic restoration, staged calls crossing goroutines, immutable snapshots,
+default/environment precedence and task-worker inheritance under the race detector.
+
 
 `bb capi`, `bb wasm`, `bb pod` and `bb embedders` compare acceptance invoice/report
 PDFs and geometry controls to the Rust host, require settings to move the bytes,

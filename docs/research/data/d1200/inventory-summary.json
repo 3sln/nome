@@ -1,0 +1,10 @@
+{
+  "baseline": "d4f53eb0d9917f6fc7fe1aa4cc08b1048c7157ca",
+  "implementation_sha256": "e350e1d2ec76aa855ce83d7fd8cf424cc21e7a910bc9b92fb7e764eed2016b56",
+  "inputs": 1090,
+  "prior_inputs": 1090,
+  "added_fixture_control": false,
+  "host_comparisons": 4360,
+  "unchanged_inputs": 1090,
+  "changes": []
+}

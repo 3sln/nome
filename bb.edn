@@ -406,6 +406,9 @@
   extension {:doc "nome's own vocabulary, and the two locks on it -- SPEC 12.2"
              :task (apply shell "kin/scripts/extension" (concat *command-line-args* ["" ""]))}
 
+  go-context {:doc "Concurrent Go execution contexts, restoration and task inheritance. Calibrated with the race detector."
+              :task (apply shell "kin/scripts/go-context" *command-line-args*)}
+
   settings {:doc "Is every setting wired, configurable and named alike in four languages?"
             :task (shell "kin/scripts/settings")}
 

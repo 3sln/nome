@@ -77,7 +77,7 @@ fi
 
 # --- Go ---------------------------------------------------------------------
 mkdir -p "$work/go/port" "$work/go/resources"
-cp host/go/port/port.go "$work/go/port/port.go"
+cp host/go/port/*.go "$work/go/port/"
 cp host/go/resources/resources.go "$work/go/resources/resources.go"
   ./kin/scripts/font-assets "$work/go/resources/fonts"
 for m in $(ls gen/go); do

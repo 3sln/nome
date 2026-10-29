@@ -36,7 +36,7 @@ trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/cmap" "$work/gpos" "$work/port"
 cp gen/go/cmap/cmap.go "$work/cmap/"
 cp gen/go/gpos/gpos.go "$work/gpos/"
-cp host/go/port/port.go "$work/port/"
+cp host/go/port/*.go "$work/port/"
 cat > "$work/go.mod" <<'MOD'
 module nome
 
