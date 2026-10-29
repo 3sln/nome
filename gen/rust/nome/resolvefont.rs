@@ -3,12 +3,16 @@
 
 use crate::nome::bundledfonts::*;
 use crate::nome::cascadeloop::*;
+use crate::nome::csstokens::*;
 use crate::nome::featuretags::*;
 use crate::nome::fontface::*;
+use crate::nome::fontpick::*;
 use crate::nome::propname::*;
 use crate::nome::props::*;
 use crate::nome::resolveplan::*;
 use crate::nome::sheet::*;
+use crate::nome::systemfontmeta::*;
+use crate::nome::systemfonts::*;
 
 pub(crate) fn rp_descriptor(src: &[u8], toks: &mut crate::port::Cells, rules: &mut crate::port::Cells, decls: &mut crate::port::Cells, rule: i32, which: i32) -> i32 {
     let mut d: i32 = rule_at(rules, rule, rf_first_decl());
@@ -115,12 +119,31 @@ pub fn rf_fonts(src: &[u8], toks: &mut crate::port::Cells, rules: &mut crate::po
                         while i < count {
                             let fmt: i32 = src_at(list, i, sf_format());
                             let t: i32 = src_at(list, i, sf_at());
-                            if (src_at(list, i, sf_ok()) == 1) && (src_at(list, i, sf_kind()) == sk_url()) && ((fmt == fmt_none()) || (fmt == fmt_truetype()) || (fmt == fmt_opentype()) || (fmt == fmt_woff()) || (fmt == fmt_woff2())) && (t >= 0) {
+                            if (src_at(list, i, sf_ok()) == 1) && ((src_at(list, i, sf_kind()) == sk_url()) || (src_at(list, i, sf_kind()) == sk_local())) && ((fmt == fmt_none()) || (fmt == fmt_truetype()) || (fmt == fmt_opentype()) || (fmt == fmt_woff()) || (fmt == fmt_woff2())) && (t >= 0) {
                                 if text_span(toks, t) > 0 {
                                     let r#ref: &mut Vec<u8> = &mut Vec::<u8>::new();
                                     let url: &mut Vec<u8> = &mut Vec::<u8>::new();
-                                    rp_ref(src, text_at(toks, t), text_span(toks, t), r#ref);
-                                    if rp_url(base, &(r#ref)[..], url) == 1 {
+                                    let mut resolved: i32 = 0;
+                                    if src_at(list, i, sf_kind()) == sk_local() {
+                                        let mut local_end: i32 = t;
+                                        let local_name: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                                        while (local_end < crate::port::cells_len(toks)) && (crate::port::cells_at(toks, local_end) != ct_rparen()) {
+                                            local_end += 3;
+                                        }
+                                        let local_n: i32 = fp_canon(local_name, src, toks, t, local_end);
+                                        let mut local_i: i32 = 0;
+                                        if local_n > 0 {
+                                            while local_i < local_n {
+                                                sf_utf8(r#ref, crate::port::cells_at(local_name, local_i));
+                                                local_i += 1;
+                                            }
+                                            resolved = sf_local(&(r#ref)[..], url);
+                                        }
+                                    } else {
+                                        rp_ref(src, text_at(toks, t), text_span(toks, t), r#ref);
+                                        resolved = rp_url(base, &(r#ref)[..], url);
+                                    }
+                                    if resolved == 1 {
                                         crate::port::cells_push(rows, group);
                                         crate::port::cells_push(rows, fa);
                                         crate::port::cells_push(rows, (family).len() as i32);

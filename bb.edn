@@ -560,6 +560,8 @@
              :task (apply shell "kin/scripts/bench-doc" *command-line-args*)}
   engine {:doc "Does the embedder-facing API do what SPEC 8 says?"
           :task (apply shell "kin/scripts/engine" (concat *command-line-args* ["" ""]))}
+  system-fonts {:doc "Hermetic four-host system FontSource and TTC/local proofs."
+                :task (apply shell "kin/scripts/system-fonts" *command-line-args*)}
   fonts {:doc "Pinned bundled fonts, runtime integrity, metrics and host/binding PDFs."
          :task (apply shell "kin/scripts/fonts" *command-line-args*)}
   fontmatch {:doc "Does nome choose the face CSS Fonts 4 5.2 says?"

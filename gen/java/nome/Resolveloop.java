@@ -359,18 +359,35 @@ public final class Resolveloop {
     public static int rsCssPlan(nome.Port.Cells st, nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells els, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells arena, byte[][] bases, byte[] base, int dpr, int root, int vw, int vh, nome.Port.Cells rows, nome.Port.Bytes names) {
         nome.Port.cellsDrop(rows, 0);
         nome.Port.bytesDrop(names, 0);
-        nome.Port.Cells props = nome.Port.newCells();
+        nome.Port.Cells urlprops = nome.Port.newCells();
         nome.Port.Bytes value = nome.Port.newBytes();
         nome.Port.Cells info = nome.Port.newCells();
         int code = rsCode(st);
         int p = 0;
-        if (code == 0) {
-            Substitute.suUrlProps(style, cdt, cdx, cdb, props);
-        } else {
-            Substitute.suUrlProps(arena, cdt, cdx, cdb, props);
+        if (Settings.skOf(Settings.skFontSources()) > 0) {
+            int fontEl = 0;
+            while (fontEl < nome.Port.cellsLen(els)) {
+                int element = nome.Port.cellsAt(els, fontEl);
+                nome.Port.Bytes family = nome.Port.newBytes();
+                if (code == 0) {
+                    Substitute.suText(style, index, nodes, cnames, ctext, cdt, cdx, cdb, element, Props.propFontFamily(), family);
+                } else {
+                    int fontRow = Computed.svFind(arena, nome.Port.newCells(), element, Props.propFontFamily(), 0, 1);
+                    if (fontRow >= 0) {
+                        Substitute.suPseudoText(style, index, nodes, cnames, ctext, cdt, cdx, cdb, arena, code, element, fontRow, 0, family);
+                    }
+                }
+                Systemfonts.sfRequest(nome.Port.bytesBlob(family), 11, st);
+                fontEl += 1;
+            }
         }
-        while (p < nome.Port.cellsLen(props)) {
-            int prop = nome.Port.cellsAt(props, p);
+        if (code == 0) {
+            Substitute.suUrlProps(style, cdt, cdx, cdb, urlprops);
+        } else {
+            Substitute.suUrlProps(arena, cdt, cdx, cdb, urlprops);
+        }
+        while (p < nome.Port.cellsLen(urlprops)) {
+            int prop = nome.Port.cellsAt(urlprops, p);
             int i = 0;
             while (i < nome.Port.cellsLen(els)) {
                 int el = nome.Port.cellsAt(els, i);
@@ -529,6 +546,7 @@ public final class Resolveloop {
                 if (i < sheets) {
                     return rsCommand(st, rsPlanFonts());
                 }
+                Systemfonts.sfPlan(st, 11, rows, names);
                 rsPhase(st, 10);
             }
         }
@@ -735,7 +753,7 @@ public final class Resolveloop {
         }
         if (cmd == rsAppendFace()) {
             int group = nome.Port.cellsAt(rows, i * 9);
-            if (nome.Port.cellsAt(rows, (i * 9) + 7) == 0) {
+            if (nome.Port.cellsAt(rows, (i * 9) + 7) <= 0) {
                 rsCount(st);
             }
             while ((rsAt(st) < (nome.Port.cellsLen(rows) / 9)) && (nome.Port.cellsAt(rows, rsAt(st) * 9) == group)) {

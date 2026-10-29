@@ -14,6 +14,7 @@ import (
 	"net"
 	"net/http"
 	"nome/bundledfonts"
+ "nome/systemfonts"
 	"nome/port"
 	"nome/resolverpolicy"
 	"nome/resourcepolicy"
@@ -316,7 +317,12 @@ func (r *Resources) Get(reference string) Outcome {
 	if hit, seen := r.cache[u]; seen {
 		return hit
 	}
-	if scheme == "nome-font" {
+	if scheme == "nome-system" {
+  b:=port.NewBytes();out:=Outcome{Kind:Absent}
+  if systemfonts.SfLoad([]byte(u),b)==1 {out=r.charge(Outcome{Kind:Found,Bytes:b.V},0)}
+  r.cache[u]=out;return out
+ }
+ if scheme == "nome-font" {
 		id := bundledfonts.BfId([]byte(u))
 		if id < 0 {
 			return Outcome{Kind: Absent}

@@ -249,6 +249,12 @@ for (const [i,[name,ua,a]] of cases.entries()) {
   await e.render('<!doctype html><html lang=en><title>Another</title><div style="width:40px;height:40px;background:red"></div></html>',new Medium(19200,12800,16000));
   assert.deepEqual(Buffer.from(bytes),fs.readFileSync(`${root}/js-${i}.pdf`));
 }
+// Wasm/browser have no platform font source, even with a native-looking override.
+for (const mode of ['bundled+system','system+bundled']) {
+  const e=nome.config().setting('font-sources',mode).build();
+  const bytes=await e.render(fs.readFileSync(root+'/bundled.html','utf8'),new Medium(38400,51200,51200));
+  assert.deepEqual(Buffer.from(bytes),fs.readFileSync(root+'/js-6.pdf'));
+}
 const stockEngine=nome.config().setting('font-sources','bundled').setting('pdf-ua','no').limit('nodes',20000).limit('pages',1000).resolver('file',files(root,{extensions:['.css']})).resolver('http',http()).build();
 fs.writeFileSync(root+'/js-stock.pdf',await stockEngine.render(fs.readFileSync(root+'/stock.html','utf8'),new Medium(19200,12800,16000)));
 for (const name of ['nodes','pages','pixels','pixels-total','fetches','tree-depth','import-depth','stage-ms','tree-100k']) {

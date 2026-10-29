@@ -110,12 +110,31 @@ public static class Resolvefont {
                             while (i < count) {
                                 int fmt = Fontface.SrcAt(list, i, Fontface.SfFormat());
                                 int t = Fontface.SrcAt(list, i, Fontface.SfAt());
-                                if ((Fontface.SrcAt(list, i, Fontface.SfOk()) == 1) && (Fontface.SrcAt(list, i, Fontface.SfKind()) == Fontface.SkUrl()) && ((fmt == Fontface.FmtNone()) || (fmt == Fontface.FmtTruetype()) || (fmt == Fontface.FmtOpentype()) || (fmt == Fontface.FmtWoff()) || (fmt == Fontface.FmtWoff2())) && (t >= 0)) {
+                                if ((Fontface.SrcAt(list, i, Fontface.SfOk()) == 1) && ((Fontface.SrcAt(list, i, Fontface.SfKind()) == Fontface.SkUrl()) || (Fontface.SrcAt(list, i, Fontface.SfKind()) == Fontface.SkLocal())) && ((fmt == Fontface.FmtNone()) || (fmt == Fontface.FmtTruetype()) || (fmt == Fontface.FmtOpentype()) || (fmt == Fontface.FmtWoff()) || (fmt == Fontface.FmtWoff2())) && (t >= 0)) {
                                     if (Fontface.TextSpan(toks, t) > 0) {
                                         nome.Port.Bytes @ref = nome.Port.NewBytes();
                                         nome.Port.Bytes url = nome.Port.NewBytes();
-                                        Resolveplan.RpRef(src, Fontface.TextAt(toks, t), Fontface.TextSpan(toks, t), @ref);
-                                        if (Resolveplan.RpUrl(@base, nome.Port.BytesBlob(@ref), url) == 1) {
+                                        int resolved = 0;
+                                        if (Fontface.SrcAt(list, i, Fontface.SfKind()) == Fontface.SkLocal()) {
+                                            int localEnd = t;
+                                            nome.Port.Cells localName = nome.Port.NewCells();
+                                            while ((localEnd < nome.Port.CellsLen(toks)) && (nome.Port.CellsAt(toks, localEnd) != Csstokens.CtRparen())) {
+                                                localEnd += 3;
+                                            }
+                                            int localN = Fontpick.FpCanon(localName, src, toks, t, localEnd);
+                                            int localI = 0;
+                                            if (localN > 0) {
+                                                while (localI < localN) {
+                                                    Systemfontmeta.SfUtf8(@ref, nome.Port.CellsAt(localName, localI));
+                                                    localI += 1;
+                                                }
+                                                resolved = Systemfonts.SfLocal(nome.Port.BytesBlob(@ref), url);
+                                            }
+                                        } else {
+                                            Resolveplan.RpRef(src, Fontface.TextAt(toks, t), Fontface.TextSpan(toks, t), @ref);
+                                            resolved = Resolveplan.RpUrl(@base, nome.Port.BytesBlob(@ref), url);
+                                        }
+                                        if (resolved == 1) {
                                             nome.Port.CellsPush(rows, group);
                                             nome.Port.CellsPush(rows, fa);
                                             nome.Port.CellsPush(rows, nome.Port.BytesLen(family));

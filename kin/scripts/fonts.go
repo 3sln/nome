@@ -64,15 +64,10 @@ func main() {
 	for _, pair := range [][2]string{{"serif", "Tinos"}, {"sans-serif", "Arimo"}, {"monospace", "Cousine"}, {"system-ui", "Arimo"}, {"ui-monospace", "Cousine"}, {"cursive", "Arimo"}, {"fantasy", "Arimo"}, {"math", "'STIX Two Math'"}, {"Arial", "Arimo"}, {"Helvetica", "Arimo"}, {"Times", "Tinos"}, {"'Times New Roman'", "Tinos"}, {"Courier", "Cousine"}, {"'Courier New'", "Cousine"}} {
 		need(bytes.Equal(render(pair[0]), render(pair[1])), "generic/alias PDF "+pair[0])
 	}
-	for _, mode := range []string{"bundled+system", "system+bundled"} {
-		refused := func() (yes bool) {
-			defer func() { yes = recover() != nil }()
-			c := nome.NewConfig()
-			c.Setting("font-sources", mode)
-			nome.New(c).Expand("<p>Refuse system lookup</p>")
-			return false
-		}()
-		need(refused, "B2 mode refused: "+mode)
-	}
-	fmt.Println("  ok   14 runtime identities, 28 integrity refusals, 1,140 kin metrics, 14 generic/alias PDFs and B2 refusals")
+    // Empty override isolates system modes from the machine running the gate.
+    old,had:=os.LookupEnv("NOME_FONT_PATH");os.Setenv("NOME_FONT_PATH","")
+    defer func(){if had{os.Setenv("NOME_FONT_PATH",old)}else{os.Unsetenv("NOME_FONT_PATH")}}()
+    for _,mode:=range []string{"bundled+system","system+bundled"}{c:=nome.NewConfig();c.Setting("font-sources",mode);g:=nome.New(c);p:=g.Render("<p>Empty system inventory</p>",medium);need(len(p)>100,"B2 mode accepted: "+mode)}
+
+	fmt.Println("  ok   14 runtime identities, 28 integrity refusals, 1,140 kin metrics, 14 generic/alias PDFs and B2 empty-inventory modes")
 }

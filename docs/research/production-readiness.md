@@ -400,3 +400,82 @@ linebreak1,152,912, harnesses134+10 and research-index all pass with exit0 and
 no `FAIL`. All final receipts name the same kin source hash; mutation backups
 match the restored sources and `.mutation-lock` is absent. No historical
 acceptance reference or threshold was changed. Postcommit drift runs before push.
+
+## B2 system FontSource (D1196)
+
+System lookup is opt-in through `bundled+system` or `system+bundled`; the
+bundled default performs no directory enumeration. Authored families remain
+first, and source priority applies within each requested family before moving
+to the next family in its CSS list. Native hosts enumerate platform roots and
+return directory/file facts and bounded file `Blob`s. `NOME_FONT_PATH` replaces
+those roots for hermetic tests; empty means none. Wasm/browser return an empty
+system inventory, including in either system-enabled mode.
+
+Kin reads Unicode `name` records (typographic family preferred, full and
+PostScript local names), OS/2 weight/width/italic/oblique fields and all TTC/OTC
+members. TTC extraction rebases table offsets, pads tables and recomputes the
+standalone head checksum adjustment. Directory and name offsets, collection
+counts, names and file reads are bounded; malformed directory records and
+partial UTF-16 names cannot enter the index. Existing `nome.fontpick`,
+`nome.fontmatch` and `nome.textfaces` do the matching and text work.
+
+A generated `kin.memo/arena-cache` retains immutable metadata snapshots under
+a 1,048,576-cell bound. Its byte key includes sorted directory mtimes, missing
+root identities and file path/mtime/size facts, including nested directories.
+It copies on insertion/lookup and does not retain font programs. Computed
+normal/pseudo font-family requests are deduplicated in the resolver state;
+only their matching families' programs and explicit local candidates are read
+into the document's ordinary resource/face tables. `local()` follows CSS source
+order and accepts quoted names, identifier sequences and CSS escapes only with
+system lookup enabled. Unknown or invalid local candidates continue to URLs.
+Installed fonts and updates may change layout/PDF bytes; see [fonts](../fonts.md).
+
+The hermetic `bb system-fonts` proof constructs renamed fonts and a two-member
+TTC in a temporary directory using an independent standard-library sfnt writer.
+All four native hosts must produce identical PDF bytes and pass qpdf, including
+warm and reordered rendering. Explicit author-font oracles also compare exact
+font programs, character maps, descriptors and geometry through qpdf JSON;
+only existing face-index resource/synthetic font names differ (`F0` for an
+author face versus `F14` after the bundled suite) and are normalized in that
+oracle. This normalization is never used for four-host or regression inventory
+comparisons. The optional `--smoke` additionally uses installed fonts and is
+never a fixture oracle.
+
+Engine rows exercise source priority, local aliases, URL fallback and real
+same-process addition/removal invalidation. Native unit laws cover name/OS2
+arithmetic, second TTC member offsets/extraction, malformed directories and
+UTF-16, generic-vs-quoted requests, and cache key/copy behavior. Evidence and
+restoration receipts are retained under `data/d1196/`.
+
+Final review preserves B1's authored generic and compatible-alias mappings:
+exact authored names have their own earlier sift, then mapped authored faces
+precede either source. Four additional engine rows and four-host proof cases
+cover Arial/sans-serif requests in both modes. The fourth mutation disables
+that sift and fails the independent author-font oracle.
+
+The initial name-parser mutation survived a length-only assertion; indexed
+name-byte assertions now catch it. A later driver-cache audit found that lazy
+emission could build a mutant under the previous generated-source key. Only
+this task's contaminated entry was removed. B2's proof and mutation harnesses
+now emit before cache lookup; all 1,789 current native driver source files
+match the repository byte-for-byte. The frozen D1195 font-matching sources
+match Git in all four hosts. Earlier passes and the interrupted pre-review
+inventory remain separate under `data/d1196/pre-author-mapping/`.
+
+Final validation: four compiling assertion-RED mutants restore exactly before
+emission, unit 1,430 per Go/Rust/C# and engine 3,380/3,380. All 42 required/affected
+foreground gates pass with exit0 and no `FAIL`, including all bindings,
+fonts, hermetic system-font proofs, separate installed-font smoke, both
+acceptance modes 72/72 and research-index 63. No acceptance reference, metric,
+contract or threshold changes.
+
+The complete D1195 inventory is 1,089 inputs: its earlier 1,088 plus the
+B1-added bundled-font fixture. The latter had no cached inventory receipt;
+source-verified preserved D1195 drivers render its baseline directly in all
+four hosts. The inventory helper now applies the same strict before/after
+byte contract to cached and freshly rendered baselines. Every final PDF is
+rendered afresh: all 1,089 inputs remain byte-identical in Go/Rust/Java/C#,
+4,356 unchanged comparisons. Source hashes, artifact provenance, mutation
+receipts and all final logs are in `data/d1196/`. No workflow was dispatched,
+package published, name reserved, tag pushed or GitHub release created.
+Postcommit drift runs before pushing main.

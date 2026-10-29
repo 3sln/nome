@@ -290,6 +290,7 @@ public final class Fontpick {
         // families at once, which is what makes the list a fallback
         // rather than a pool.
         int n = Fontmatch.fcCount(faces);
+        int sourceMode = Settings.skOf(Settings.skFontSources());
         if (n == 0) {
             return -1;
         }
@@ -319,13 +320,69 @@ public final class Fontpick {
                         if (pass == 2) {
                             nameKind = 3;
                         }
-                        if (family >= 0) {
-                            if (Bundledfonts.bfFamily(text, at, nameN, nameKind) == family) {
-                                match = 1;
+                        if (sourceMode == 0) {
+                            if (family >= 0) {
+                                if (Bundledfonts.bfFamily(text, at, nameN, nameKind) == family) {
+                                    match = 1;
+                                }
+                            } else if (generic == 0) {
+                                if (pass == 0) {
+                                    match = same(text, at, nameN, scratch, 0, want);
+                                }
                             }
-                        } else if (generic == 0) {
+                        } else {
+                            int system = 0;
+                            int prefix = 0;
+                            if (nameN >= 12) {
+                                while (prefix < 12) {
+                                    if (nome.Port.cellsAt(text, at + prefix) != Systemfontdata.SF_WORDS[Systemfontdata.SF_SPANS[2] + prefix]) {
+                                        prefix = 13;
+                                    } else {
+                                        prefix += 1;
+                                    }
+                                }
+                                if (prefix == 12) {
+                                    system = 1;
+                                }
+                            }
                             if (pass == 0) {
-                                match = same(text, at, nameN, scratch, 0, want);
+                                if ((system == 0) && (Bundledfonts.bfFamily(text, at, nameN, 3) < 0)) {
+                                    if (generic == 0) {
+                                        match = same(text, at, nameN, scratch, 0, want);
+                                    }
+                                }
+                            }
+                            if (pass > 0) {
+                                int systemPass = 2;
+                                if (sourceMode == 2) {
+                                    systemPass = 1;
+                                }
+                                if (system == 1) {
+                                    if (pass == systemPass) {
+                                        if (generic == 0) {
+                                            match = same(text, at + 12, nameN - 12, scratch, 0, want);
+                                        }
+                                        if (family >= 0) {
+                                            int alias = Bundledfonts.bfFamily(text, at + 12, nameN - 12, 2);
+                                            if (alias < 0) {
+                                                alias = Bundledfonts.bfFamily(text, at + 12, nameN - 12, 3);
+                                            }
+                                            if (alias == family) {
+                                                match = 1;
+                                            }
+                                        }
+                                    }
+                                } else if (pass != systemPass) {
+                                    int bundledFamily = family;
+                                    if (bundledFamily < 0) {
+                                        bundledFamily = Bundledfonts.bfFamily(scratch, 0, want, 3);
+                                    }
+                                    if (bundledFamily >= 0) {
+                                        if (Bundledfonts.bfFamily(text, at, nameN, 3) == bundledFamily) {
+                                            match = 1;
+                                        }
+                                    }
+                                }
                             }
                         }
                         if (match == 1) {
@@ -338,6 +395,32 @@ public final class Fontpick {
                 int got = Fontmatch.fmSift(faces, stretch, style, angle, weight, live, rank);
                 if (got >= 0) {
                     return got;
+                }
+                if ((sourceMode > 0) && (pass == 0)) {
+                    int authorGroup = Bundledfonts.bfFamily(scratch, 0, want, 2);
+                    int authorRow = 0;
+                    if (generic == 1) {
+                        authorGroup = Bundledfonts.bfFamily(scratch, 0, want, 1);
+                    }
+                    if (authorGroup >= 0) {
+                        nome.Port.cellsDrop(live, 0);
+                        while (authorRow < n) {
+                            int authorOk = 0;
+                            if (authorRow < fnCount(names)) {
+                                int authorAt = fnAt(names, authorRow, nfAt());
+                                int authorN = fnAt(names, authorRow, nfN());
+                                if (Bundledfonts.bfFamily(text, authorAt, authorN, 0) == authorGroup) {
+                                    authorOk = Fontmatch.fmCovers(cover, ranges, authorRow, cp);
+                                }
+                            }
+                            nome.Port.cellsPush(live, authorOk);
+                            authorRow += 1;
+                        }
+                        int mappedAuthor = Fontmatch.fmSift(faces, stretch, style, angle, weight, live, rank);
+                        if (mappedAuthor >= 0) {
+                            return mappedAuthor;
+                        }
+                    }
                 }
                 pass += 1;
             }

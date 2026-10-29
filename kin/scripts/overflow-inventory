@@ -59,7 +59,8 @@ with tempfile.TemporaryDirectory(prefix='nome-overflow-inventory-') as tmp:
     hashes[host]=hashlib.sha256(pdf).hexdigest()
    assert len(set(hashes.values()))==1,(name,arm,hashes)
    row[arm]=hashes
-  if a.expect_after_identical:assert name in reuse and row['after']==reuse[name][0]['after'],(name,'refactor changed PDF bytes')
+  # Cached and freshly rendered baseline files obey the same byte contract.
+  if a.expect_after_identical:assert row['after']==row['before'],(name,'refactor changed PDF bytes')
   row['unchanged']=row['before']==row['after'];results[name]=row
   if (i+1)%50==0:print(i+1,'inputs; changed',sum(not x['unchanged'] for x in results.values()),flush=True)
   a.output.write_text(json.dumps(dict(baseline=baseline,implementation_sha256=runtime.hexdigest(),before_evidence=evidence,expect_after_identical=a.expect_after_identical,inputs=len(results),pdfs=results),indent=2)+'\n')

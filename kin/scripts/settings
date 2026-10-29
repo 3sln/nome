@@ -249,19 +249,28 @@ unset NOME_SETTING_EXTENSIONS
 run_all "extensions-on"
 agree "the extensions flag is off by default" "0"
 
-[ "$fails" -eq 0 ] || exit 1
-echo "  ok   every setting is wired, configurable, defaulted and named alike"
-echo "    7 settings, and the three items that wanted them: P6.6's sheeting,"
-echo "    P6.7's profile and P6.8's extensions flag"
-
-# B1 keeps both B2 priority spellings and refuses them identically.
+# B2 admits both priorities; the default remains bundled. No directory I/O is
+# needed to parse/read a setting, so these probes stay hermetic.
 run_all "font-sources"
 agree "font-sources defaults to bundled" "0"
 for value in bundled+system system+bundled; do
   run_all "bad-spelling-font-sources=$value"
-  agree "system font mode $value is refused until B2" "NOME_SETTING_FONT_SOURCES"
+  agree "system font mode $value is accepted" "no refusal"
 done
-export NOME_SETTING_FONT_SOURCES=1
-run_all "bad-font-sources"
-agree "numeric system font mode is refused" "NOME_SETTING_FONT_SOURCES"
+for value in 1 2; do
+  export NOME_SETTING_FONT_SOURCES=$value
+  run_all "font-sources"
+  agree "numeric system font mode $value reaches kin" "$value"
+done
+for value in 3 -1; do
+  export NOME_SETTING_FONT_SOURCES=$value
+  run_all "bad-font-sources"
+  agree "numeric system font mode $value is outside the range" "NOME_SETTING_FONT_SOURCES"
+done
 unset NOME_SETTING_FONT_SOURCES
+run_all "bad-spelling-font-sources=system"
+agree "unsupported system-only spelling is refused" "is not a font-sources setting nome knows"
+
+[ "$fails" -eq 0 ] || exit 1
+echo "  ok   every setting is wired, configurable, defaulted and named alike"
+echo "    8 settings, including B2 source priorities and the P6 sheeting/profile/extension items"

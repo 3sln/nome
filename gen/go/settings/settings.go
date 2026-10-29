@@ -132,16 +132,11 @@ func SkOf(kind int32) int32 {
 	if SkHolds(kind, raw) == 0 {
 		port.SettingRefused(kind, raw)
 	}
-	if kind == SkFontSources() {
-		if raw != 0 {
-			port.SettingRefused(kind, raw)
-		}
-	}
 	return raw
 }
 
 func SkFontSourcesCheck(mode int32) int32 {
-	if mode != 0 {
+	if SkHolds(SkFontSources(), mode) == 0 {
 		port.SettingRefused(SkFontSources(), mode)
 	}
 	return mode

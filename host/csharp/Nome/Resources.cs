@@ -191,6 +191,9 @@ public sealed class Resources {
         // URL, so there is no resolver to look up and nothing to cache.
         if (scheme == "data") return DecodeData(url);
         if (cache.TryGetValue(url, out var hit)) return hit;
+        if (scheme == "nome-system") {
+            var b=new Port.Bytes();var found=Systemfonts.SfLoad(Utf8(url),b)==1?Charge(Outcome.Found(Port.BytesBlob(b)),0):Outcome.Absent();cache[url]=found;return found;
+        }
         if (scheme == "nome-font") {
             int id=Bundledfonts.BfId(Utf8(url));
             if(id<0)return Outcome.Absent();

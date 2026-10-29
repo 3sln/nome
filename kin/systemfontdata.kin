@@ -1,0 +1,6 @@
+;; Protocol strings, generated as integers; no font bytes.
+(ns nome.systemfontdata (:require [nome.lang :refer [I32]] [kin.lang :refer [defdata]]))
+(defdata ^:pub sf-words :emitter kin.lang/flat-array :data [110 111 109 101 45 115 121 115 116 101 109 58 110 111 109 101 45 115 121 115 116 101 109 32 110 111 109 101 45 108 111 99 97 108 58 110 111 114 109 97 108 105 116 97 108 105 99 111 98 108 105 113 117 101 110 111 109 101 45 98 117 110 100 108 101 100 32]
+ :accessors {^I32 sf-word-at [^I32 rt ^I32 i]})
+(defdata ^:pub sf-spans :emitter kin.lang/flat-array :data [0 12 12 12 24 11 35 6 41 6 47 7 54 13]
+ :accessors {^I32 sf-span-at [^I32 rt ^I32 i]})

@@ -118,13 +118,10 @@
   (let [^I32 raw (setting-of kind)]
     (if (== (sk-holds kind raw) 0)
       (setting-refused kind raw))
-    (if (== kind (sk-font-sources))
-      (if (!= raw 0) (setting-refused kind raw)))
     (return raw)))
 
 (defn ^:pub ^I32 sk-font-sources-check [^I32 mode]
-  ;; Both system priorities are recognized but unavailable until B2.
-  (if (!= mode 0) (setting-refused (sk-font-sources) mode))
+  (if (== (sk-holds (sk-font-sources) mode) 0) (setting-refused (sk-font-sources) mode))
   (return mode))
 
 (defn ^:pub ^I32 sk-claim []

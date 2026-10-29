@@ -1493,6 +1493,43 @@ func main() {
 		fmt.Printf("  FAIL the vendored font is unreadable: %v\n", fErr)
 		fail++
 	}
+    // B2: only this temporary inventory is visible; the installed machine is irrelevant.
+    {
+      fixture,err:=os.MkdirTemp("","nome-engine-system-fonts-");if err!=nil{panic(err)}
+      previous,had:=os.LookupEnv("NOME_FONT_PATH")
+      func(){defer os.RemoveAll(fixture);defer func(){if had{os.Setenv("NOME_FONT_PATH",previous)}else{os.Unsetenv("NOME_FONT_PATH")}}()
+      os.Setenv("NOME_FONT_PATH",fixture)
+      font:=append([]byte(nil),realFont...)
+      u16:=func(at int)int{return int(font[at])<<8|int(font[at+1])}
+      u32:=func(at int)int{return u16(at)<<16|u16(at+2)}
+      put16:=func(at,v int){font[at]=byte(v>>8);font[at+1]=byte(v)}
+      for t:=0;t<u16(4);t++ {r:=12+t*16;if string(font[r:r+4])=="name" {base:=u32(r+8);store:=base+u16(base+4)
+        for j:=0;j<u16(base+2);j++{nr:=base+6+j*12;id:=u16(nr+6);replacement:="";if id==1||id==16{replacement="Arimo"};if id==4{replacement="Nome System Bold"};if id==6{replacement="NomeSystemBold"};if replacement!=""&&u16(nr)==3{encoded:=utf16.Encode([]rune(replacement));if len(encoded)*2<=u16(nr+8){p:=store+u16(nr+10);for k,c:=range encoded{put16(p+2*k,int(c))};put16(nr+8,len(encoded)*2)}}}
+      }}
+      os.WriteFile(filepath.Join(fixture,"fixture.ttf"),font,0600)
+      medium:=nomeapi.Medium{Inline:240*64,FirstRoom:180*64,NextRoom:180*64}
+      document:=func(mode,css string)(*nomeapi.Document,*nomeapi.Engine){c:=nomeapi.NewConfig();c.Setting("font-sources",mode);c.Resolver("https",func(u string)resources.Outcome{return resources.Outcome{Kind:resources.Found,Bytes:realFont}});c.BaseURL="https://system.test/";g:=nomeapi.New(c);d:=g.Expand(`<style>body{font:16px Arimo}`+css+`</style><p>AV Bold</p>`);d.Resolve(g);return d,g}
+      hasFixture:=func(d *nomeapi.Document)bool{for i:=0;i<d.FaceCount();i++{if bytes.Equal(d.FaceBytes(i),font){return true}};return false}
+      for _,mode:=range []string{"bundled","bundled+system","system+bundled"}{d,g:=document(mode,"");check("system fonts: opted-in inventory "+mode,fmt.Sprint(hasFixture(d)),fmt.Sprint(mode!="bundled"));_ = g.Emit(g.Project(d,medium),d)}
+      // Both sources supply Arimo, with observably different programs.
+      d0,g0:=document("bundled","");p0:=g0.Emit(g0.Project(d0,medium),d0)
+      d1,g1:=document("bundled+system","");p1:=g1.Emit(g1.Project(d1,medium),d1)
+      d2,g2:=document("system+bundled","");p2:=g2.Emit(g2.Project(d2,medium),d2)
+      check("system fonts: bundled-first preserves selected PDF",fmt.Sprint(bytes.Equal(p0,p1)),"true")
+      check("system fonts: system-first changes selected PDF",fmt.Sprint(bytes.Equal(p0,p2)),"false")
+      authorCSS:=`@font-face{font-family:Arimo;src:url(author.ttf)}`
+      authorDoc,authorEngine:=document("bundled",authorCSS)
+      authorPDF:=authorEngine.Emit(authorEngine.Project(authorDoc,medium),authorDoc)
+      for _,mode:=range []string{"bundled+system","system+bundled"}{for _,family:=range []string{"Arial","sans-serif"}{d,g:=document(mode,authorCSS+`body{font-family:`+family+`}`);check("system fonts: authored mapped family "+mode+" "+family,fmt.Sprint(bytes.Equal(g.Emit(g.Project(d,medium),d),authorPDF)),"true")}}
+      for _,name:=range []string{"Nome System Bold","NomeSystemBold"}{d,_:=document("bundled+system",`@font-face{font-family:Local;src:local("`+name+`")}body{font-family:Local}`);family,_,_:=d.FaceAt(0);check("system fonts: local full or PostScript "+name,family,"Local")}
+      d,_:=document("bundled",`@font-face{font-family:Local;src:local("Nome System Bold"),url(fallback.ttf)}body{font-family:Local}`)
+      check("system fonts: bundled skips local and fetches fallback",fmt.Sprint(bytes.Equal(d.FaceBytes(0),realFont)),"true")
+      os.Remove(filepath.Join(fixture,"fixture.ttf"))
+      d,_=document("system+bundled","");check("system fonts: removal invalidates cached directory index",fmt.Sprint(hasFixture(d)),"false")
+      os.WriteFile(filepath.Join(fixture,"renamed.ttf"),font,0600)
+      d,_=document("system+bundled","");check("system fonts: addition invalidates cached directory index",fmt.Sprint(hasFixture(d)),"true")
+      }()
+    }
 	// Production table survey: these two fills are the first two cells in
 	// the realistic invoice fixture, through the embedder's real projection.
 	// Before integration both were 536px wide and stacked vertically (10

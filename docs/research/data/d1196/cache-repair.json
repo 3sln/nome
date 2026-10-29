@@ -1,0 +1,6 @@
+{
+  "reason": "The driver keys generated sources before lazy emission. The authored-mapping mutation generated and built a mutant under the previous generated-source key. Remove only this task-owned entry; emit before driver lookup in the B2 proof and mutation harness.",
+  "removed": ".cache/driver/5c44be3333bd387a796d2d9d515e25acedf684ad",
+  "cached_go_sha256": "12c3adea432672926128fb65a1fcbae45592c6b87078e985f3f160605941c8ea",
+  "restored_go_sha256": "d42262362f65de5f69fd876a292be1f6a0e915009b72b41429870b14be7d63fc"
+}

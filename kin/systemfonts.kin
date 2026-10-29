@@ -1,0 +1,165 @@
+;; B2: system index, requested-family plan and ordered local candidates.
+(ns nome.systemfonts
+ (:require [nome.lang :refer [I32 Blob Bytes Cells new-bytes new-cells bytes-len bytes-at bytes-push bytes-blob bytes-drop]]
+           [nome.port :refer [blob-len blob-u8 cells-len cells-at cells-push cells-drop font-scan font-read]]
+           [nome.systemfontmeta :refer [sf-word sf-prefix sf-number sf-members sf-offset sf-index-face sf-extract]]
+           [nome.systemfontcache :refer [sf-cache-load sf-cache-store]]
+           [nome.settings :refer [sk-of sk-font-sources]]
+           [nome.bundledfonts :refer [bf-family]]
+           [nome.fontpick :refer [fp-canon fp-entry-end fp-generic]]
+           [nome.csstokens :refer [css-tokenize]]
+           [nome.dom :refer [utf8-cp utf8-size]]
+           [kin.lang :refer [defn return let set while if do + - * quot rem < > <= >= == != and or]]))
+
+(defn ^I32 sf-copy [^:mut ^Bytes out ^Blob b ^I32 at ^I32 n]
+ (let [^:mut ^I32 i 0] (while (< i n) (do (bytes-push out (blob-u8 b (+ at i))) (set i (+ i 1))))) (return 0))
+(defn ^:pub ^I32 sf-part [^Cells index ^I32 row ^I32 part ^:mut ^Bytes out]
+ (let [^:mut ^I32 at (+ row 9) ^:mut ^I32 k 0]
+  (while (< k part) (do (set at (+ at (cells-at index (+ row (+ 5 k))))) (set k (+ k 1))))
+  (let [^I32 n (cells-at index (+ row (+ 5 part))) ^:mut ^I32 i 0]
+   (while (< i n) (do (bytes-push out (cells-at index (+ at i))) (set i (+ i 1)))))) (return 0))
+(defn ^I32 sf-font-path [^Blob path]
+ (let [^I32 n (blob-len path)]
+  (if (< n 4) (return 0))
+  (if (!= (blob-u8 path (- n 4)) 46) (return 0))
+  (let [^:mut ^I32 a (blob-u8 path (- n 3)) ^:mut ^I32 b (blob-u8 path (- n 2)) ^:mut ^I32 c (blob-u8 path (- n 1))]
+   (if (and (>= a 65) (<= a 90)) (set a (+ a 32))) (if (and (>= b 65) (<= b 90)) (set b (+ b 32))) (if (and (>= c 65) (<= c 90)) (set c (+ c 32)))
+   (if (and (== a 116) (== b 116) (or (== c 102) (== c 99))) (return 1))
+   (if (and (== a 111) (== b 116) (or (== c 102) (== c 99))) (return 1)))) (return 0))
+(defn ^:pub ^I32 sf-index [^:mut ^Cells out]
+ (let [^Bytes paths (new-bytes) ^Bytes stamp (new-bytes)]
+  (font-scan paths stamp)
+  (if (== (sf-cache-load (bytes-blob stamp) out) 1) (return 1))
+  (let [^:mut ^I32 at 0]
+   (while (< at (bytes-len paths))
+    (let [^Bytes path (new-bytes) ^:mut ^I32 end at]
+     (while (and (< end (bytes-len paths)) (!= (bytes-at paths end) 0)) (set end (+ end 1)))
+     (sf-copy path (bytes-blob paths) at (- end at))
+     (if (== (sf-font-path (bytes-blob path)) 1)
+      (let [^Bytes raw (new-bytes)]
+       (if (== (font-read (bytes-blob path) 33554432 raw) 1)
+        (let [^I32 count (sf-members (bytes-blob raw)) ^:mut ^I32 member 0]
+         (while (< member count)
+          (do (sf-index-face (bytes-blob raw) member (bytes-blob path) out) (set member (+ member 1))))))))
+     (set at (+ end 1)))))
+  (sf-cache-store (bytes-blob stamp) out)) (return 0))
+;; Canonical sfnt names are plain UTF-8, not CSS; do not interpret backslashes.
+(defn ^:pub ^I32 sf-canon [^Blob b ^:mut ^Cells out]
+ (let [^:mut ^I32 i 0]
+  (while (< i (blob-len b))
+   (let [^:mut ^I32 cp (utf8-cp b i (blob-len b))]
+    (if (and (>= cp 65) (<= cp 90)) (set cp (+ cp 32)))
+    (cells-push out cp) (set i (+ i (utf8-size b i (blob-len b))))))) (return (cells-len out)))
+(defn ^I32 sf-equal [^Cells a ^I32 at ^I32 n ^Cells b ^I32 bt ^I32 bn]
+ (if (!= n bn) (return 0))
+ (let [^:mut ^I32 i 0]
+  (while (< i n) (do (if (!= (cells-at a (+ at i)) (cells-at b (+ bt i))) (return 0)) (set i (+ i 1))))) (return 1))
+;; Request rows in the resolver state tail: span, generic-map ID, canonical cps.
+(defn ^:pub ^I32 sf-request [^Blob value ^I32 start ^:mut ^Cells requests]
+ (let [^Cells toks (new-cells) ^:mut ^I32 from 0]
+  (css-tokenize toks value)
+  (while (< from (cells-len toks))
+   (let [^I32 end (fp-entry-end toks from (cells-len toks)) ^Cells canonical (new-cells)
+         ^I32 n (fp-canon canonical value toks from end) ^:mut ^I32 family -1]
+    (if (> n 0)
+     (do (if (== (fp-generic value toks from end) 1) (set family (bf-family canonical 0 n 1)))
+      (let [^:mut ^I32 previous start ^:mut ^I32 exists 0]
+       (while (< previous (cells-len requests))
+        (let [^I32 span (cells-at requests previous)]
+         (if (and (== (cells-at requests (+ previous 1)) family)
+                  (== (sf-equal requests (+ previous 2) (- span 2) canonical 0 n) 1)) (set exists 1))
+         (set previous (+ previous span))))
+       (if (== exists 0)
+        (do (cells-push requests (+ n 2)) (cells-push requests family)
+         (let [^:mut ^I32 i 0] (while (< i n) (do (cells-push requests (cells-at canonical i)) (set i (+ i 1))))))))))
+    (set from (+ end 3))))) (return 0))
+(defn ^I32 sf-requested [^Cells requests ^I32 start ^Blob family]
+ (let [^Cells canonical (new-cells) ^I32 n (sf-canon family canonical) ^:mut ^I32 at start
+       ^:mut ^I32 alias (bf-family canonical 0 n 2)]
+  (if (< alias 0) (set alias (bf-family canonical 0 n 3)))
+  (while (< at (cells-len requests))
+   (let [^I32 span (cells-at requests at) ^I32 generic (cells-at requests (+ at 1))]
+    (if (== (sf-equal requests (+ at 2) (- span 2) canonical 0 n) 1) (return 1))
+    (if (and (>= generic 0) (== generic alias)) (return 1))
+    (if (< generic 0)
+     (let [^I32 request-alias (bf-family requests (+ at 2) (- span 2) 2)]
+      (if (and (>= request-alias 0) (== request-alias alias)) (return 1))))
+    (set at (+ at span))))) (return 0))
+(defn ^I32 sf-url [^Cells index ^I32 row ^:mut ^Bytes out]
+ ;; Exact path in hexadecimal prevents URL/fragment/drive-letter ambiguity.
+ (sf-word 0 out) (sf-number out (cells-at index (+ row 1))) (bytes-push out 58)
+ (let [^Bytes path (new-bytes) ^:mut ^I32 i 0]
+  (sf-part index row 3 path)
+  (while (< i (bytes-len path))
+   (let [^I32 c (bytes-at path i) ^:mut ^I32 hi (quot c 16) ^:mut ^I32 lo (rem c 16)]
+    (if (< hi 10) (set hi (+ hi 48)) (set hi (+ hi 87)))
+    (if (< lo 10) (set lo (+ lo 48)) (set lo (+ lo 87)))
+    (bytes-push out hi) (bytes-push out lo) (set i (+ i 1))))) (return 0))
+(defn ^I32 sf-quote [^:mut ^Bytes out ^Blob name]
+ (bytes-push out 34)
+ (let [^:mut ^I32 i 0] (while (< i (blob-len name))
+  (let [^I32 c (blob-u8 name i)]
+   (if (or (== c 34) (== c 92)) (bytes-push out 92))
+   (bytes-push out c) (set i (+ i 1))))) (bytes-push out 34) (return 0))
+(defn ^:pub ^I32 sf-plan [^Cells requests ^I32 start ^:mut ^Cells rows ^:mut ^Bytes text]
+ (if (== (sk-of (sk-font-sources)) 0) (return 0))
+ (let [^Cells index (new-cells) ^:mut ^I32 row 0 ^:mut ^I32 group 0]
+  (sf-index index)
+  (let [^:mut ^I32 g 0] (while (< g (cells-len rows))
+   (do (if (>= (cells-at rows g) group) (set group (+ (cells-at rows g) 1))) (set g (+ g 9)))))
+  (while (< row (cells-len index))
+   (let [^Bytes family (new-bytes)]
+    (sf-part index row 0 family)
+    (if (== (sf-requested requests start (bytes-blob family)) 1)
+     (let [^Bytes internal (new-bytes) ^Bytes descr (new-bytes) ^Bytes url (new-bytes)]
+      (sf-word 1 internal) (sf-copy internal (bytes-blob family) 0 (bytes-len family))
+      (sf-quote descr (bytes-blob internal)) (bytes-push descr 59) (sf-number descr (cells-at index (+ row 2)))
+      (bytes-push descr 59) (sf-word (+ 3 (cells-at index (+ row 3))) descr)
+      (bytes-push descr 59)
+      (let [^I32 width (cells-at index (+ row 4)) ^:mut ^I32 percent 100]
+       (if (== width 1) (set percent 50)) (if (== width 2) (set percent 625))
+       (if (== width 3) (set percent 75)) (if (== width 4) (set percent 875))
+       (if (== width 6) (set percent 1125)) (if (== width 7) (set percent 125))
+       (if (== width 8) (set percent 150)) (if (== width 9) (set percent 200))
+       (if (or (== width 2) (== width 4) (== width 6))
+        (do (sf-number descr (quot percent 10)) (bytes-push descr 46) (sf-number descr (rem percent 10)))
+        (sf-number descr percent)) (bytes-push descr 37))
+      (bytes-push descr 59) (sf-url index row url)
+      (cells-push rows group) (cells-push rows (bytes-len text)) (cells-push rows (bytes-len internal))
+      (sf-copy text (bytes-blob internal) 0 (bytes-len internal))
+      (cells-push rows (bytes-len text)) (cells-push rows (bytes-len descr)) (sf-copy text (bytes-blob descr) 0 (bytes-len descr))
+      (cells-push rows (bytes-len text)) (cells-push rows (bytes-len url)) (cells-push rows -1) (cells-push rows 0)
+      (sf-copy text (bytes-blob url) 0 (bytes-len url)) (set group (+ group 1))))
+    (set row (+ row (cells-at index row))))) (return 0))
+)
+;; local() queries full and PostScript names only, never URLs or bundled aliases.
+(defn ^:pub ^I32 sf-local [^Blob name ^:mut ^Bytes url]
+ (if (== (sk-of (sk-font-sources)) 0) (return 0))
+ (let [^Cells want (new-cells) ^Cells index (new-cells) ^:mut ^I32 row 0]
+  (sf-canon name want) (sf-index index)
+  (while (< row (cells-len index))
+   (let [^:mut ^I32 part 1]
+    (while (< part 3)
+     (let [^Bytes alias (new-bytes) ^Cells canonical (new-cells)]
+      (sf-part index row part alias) (sf-canon (bytes-blob alias) canonical)
+      (if (and (> (cells-len want) 0) (== (sf-equal want 0 (cells-len want) canonical 0 (cells-len canonical)) 1))
+       (do (sf-url index row url) (return 1))) (set part (+ part 1)))))
+    (set row (+ row (cells-at index row))))) (return 0))
+(defn ^:pub ^I32 sf-load [^Blob url ^:mut ^Bytes out]
+ (if (or (== (sk-of (sk-font-sources)) 0) (== (sf-prefix url 0) 0)) (return 0))
+ (let [^Cells index (new-cells) ^:mut ^I32 row 0]
+  (sf-index index)
+  (while (< row (cells-len index))
+   (let [^Bytes key (new-bytes)]
+    (sf-url index row key)
+    (if (== (bytes-len key) (blob-len url))
+     (let [^:mut ^I32 j 0]
+      (while (and (< j (blob-len url)) (== (blob-u8 url j) (bytes-at key j))) (set j (+ j 1)))
+      (if (== j (blob-len url))
+       (let [^Bytes path (new-bytes) ^Bytes raw (new-bytes)]
+        (sf-part index row 3 path)
+        (if (== (font-read (bytes-blob path) 33554432 raw) 0) (return 0))
+        (if (== (sf-offset (bytes-blob raw) 0) 0)
+         (do (sf-copy out (bytes-blob raw) 0 (bytes-len raw)) (return 1)))
+        (return (sf-extract (bytes-blob raw) (cells-at index (+ row 1)) out)))))))
+    (set row (+ row (cells-at index row))))) (return 0))

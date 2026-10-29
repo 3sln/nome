@@ -652,3 +652,34 @@ pub fn assert_that_at(v: bool, name: &str, i: i32, j: i32, k: i32) -> i32 {
     }
     0
 }
+
+// @kin:link:form:font-scan: {:template "crate::port::font_scan({0}, {1})" :arity 2}
+pub fn font_scan(paths: &mut Vec<u8>, stamp: &mut Vec<u8>) -> i32 {
+ #[cfg(target_arch="wasm32")] {let _=(paths,stamp);return 0;}
+ #[cfg(not(target_arch="wasm32"))] {
+  use std::{path::PathBuf,fs};
+  let roots:Vec<PathBuf>=if let Some(v)=std::env::var_os("NOME_FONT_PATH") {if v.is_empty(){vec![]}else{std::env::split_paths(&v).collect()}} else {
+   let home=PathBuf::from(std::env::var_os("HOME").or_else(||std::env::var_os("USERPROFILE")).unwrap_or_default());
+   if cfg!(target_os="macos"){vec!["/System/Library/Fonts".into(),"/Library/Fonts".into(),home.join("Library/Fonts")]}
+   else if cfg!(target_os="windows"){vec![PathBuf::from(std::env::var_os("WINDIR").unwrap_or_default()).join("Fonts"),PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()).join("Microsoft/Windows/Fonts")]}
+   else {vec!["/usr/share/fonts".into(),"/usr/local/share/fonts".into(),home.join(".local/share/fonts"),home.join(".fonts")]}
+  };
+  let mut facts=Vec::new();let mut files=Vec::new();
+  fn visit(path:PathBuf,facts:&mut Vec<String>,files:&mut Vec<String>){
+   if let Ok(m)=fs::metadata(&path){if let Some(p)=path.to_str(){facts.push(format!("{}\0{}:{}\0",p,m.modified().ok().and_then(|v|v.duration_since(std::time::UNIX_EPOCH).ok()).map(|v|v.as_nanos()).unwrap_or(0),m.len()));
+    if m.is_dir(){if let Ok(entries)=fs::read_dir(&path){for e in entries.flatten(){if e.file_type().map(|v|!v.is_symlink()).unwrap_or(false)||e.path().metadata().map(|v|v.is_file()).unwrap_or(false){visit(e.path(),facts,files);}}}}
+    else {files.push(p.to_string());}
+   }}
+  }
+  for r in roots {facts.push(format!("{}\0",r.display()));visit(r,&mut facts,&mut files);}
+  facts.sort();files.sort();for f in facts {stamp.extend_from_slice(f.as_bytes());}for f in &files {paths.extend_from_slice(f.as_bytes());paths.push(0);}files.len() as i32
+ }
+}
+// @kin:link:form:font-read: {:template "crate::port::font_read({0}, {1}, {2})" :arity 3}
+pub fn font_read(path:&[u8],most:i32,out:&mut Vec<u8>)->i32 {
+ #[cfg(target_arch="wasm32")] {let _=(path,most,out);return 0;}
+ #[cfg(not(target_arch="wasm32"))] {
+  use std::io::Read;
+  if let Ok(p)=std::str::from_utf8(path){if let Ok(f)=std::fs::File::open(p){let mut b=Vec::new();if f.take(most as u64+1).read_to_end(&mut b).is_ok()&&b.len()<=most as usize {out.extend(b);return 1;}}}0
+ }
+}

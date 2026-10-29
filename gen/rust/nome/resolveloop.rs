@@ -6,6 +6,7 @@ use crate::nome::computed::*;
 use crate::nome::dom::*;
 use crate::nome::gradientcontext::*;
 use crate::nome::imagebudget::*;
+use crate::nome::props::*;
 use crate::nome::resolvefont::*;
 use crate::nome::resolveplan::*;
 use crate::nome::selectors::*;
@@ -14,6 +15,7 @@ use crate::nome::sheet::*;
 use crate::nome::substitute::*;
 use crate::nome::svginline::*;
 use crate::nome::svgresolve::*;
+use crate::nome::systemfonts::*;
 use crate::nome::tags::*;
 
 pub fn rs_done() -> i32 {
@@ -367,21 +369,38 @@ pub fn rs_image_plan(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Ce
     }
     return 0;
 }
-pub fn rs_css_plan(st: &mut crate::port::Cells, style: &mut crate::port::Cells, index: &mut crate::port::Cells, nodes: &mut crate::port::Cells, els: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, arena: &mut crate::port::Cells, bases: &[&[u8]], base: &[u8], dpr: i32, root: i32, vw: i32, vh: i32, mut rows: &mut crate::port::Cells, mut names: &mut Vec<u8>) -> i32 {
+pub fn rs_css_plan(mut st: &mut crate::port::Cells, style: &mut crate::port::Cells, index: &mut crate::port::Cells, nodes: &mut crate::port::Cells, els: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, arena: &mut crate::port::Cells, bases: &[&[u8]], base: &[u8], dpr: i32, root: i32, vw: i32, vh: i32, mut rows: &mut crate::port::Cells, mut names: &mut Vec<u8>) -> i32 {
     crate::port::cells_drop(rows, 0);
     crate::port::bytes_drop(names, 0);
-    let props: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let urlprops: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let value: &mut Vec<u8> = &mut Vec::<u8>::new();
     let info: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let code: i32 = rs_code(st);
     let mut p: i32 = 0;
-    if code == 0 {
-        su_url_props(style, cdt, cdx, cdb, props);
-    } else {
-        su_url_props(arena, cdt, cdx, cdb, props);
+    if sk_of(sk_font_sources()) > 0 {
+        let mut font_el: i32 = 0;
+        while font_el < crate::port::cells_len(els) {
+            let element: i32 = crate::port::cells_at(els, font_el);
+            let family: &mut Vec<u8> = &mut Vec::<u8>::new();
+            if code == 0 {
+                su_text(style, index, nodes, cnames, ctext, cdt, cdx, cdb, element, prop_font_family(), family);
+            } else {
+                let font_row: i32 = sv_find(arena, &mut crate::port::Cells::new(), element, prop_font_family(), 0, 1);
+                if font_row >= 0 {
+                    su_pseudo_text(style, index, nodes, cnames, ctext, cdt, cdx, cdb, arena, code, element, font_row, 0, family);
+                }
+            }
+            sf_request(&(family)[..], 11, st);
+            font_el += 1;
+        }
     }
-    while p < crate::port::cells_len(props) {
-        let prop: i32 = crate::port::cells_at(props, p);
+    if code == 0 {
+        su_url_props(style, cdt, cdx, cdb, urlprops);
+    } else {
+        su_url_props(arena, cdt, cdx, cdb, urlprops);
+    }
+    while p < crate::port::cells_len(urlprops) {
+        let prop: i32 = crate::port::cells_at(urlprops, p);
         let mut i: i32 = 0;
         while i < crate::port::cells_len(els) {
             let el: i32 = crate::port::cells_at(els, i);
@@ -540,6 +559,7 @@ pub fn rs_next(mut st: &mut crate::port::Cells, sheets: i32, mut rows: &mut crat
             if i < sheets {
                 return rs_command(st, rs_plan_fonts());
             }
+            sf_plan(st, 11, rows, names);
             rs_phase(st, 10);
         }
     }
@@ -746,7 +766,7 @@ pub fn rs_apply(mut st: &mut crate::port::Cells, rows: &mut crate::port::Cells, 
     }
     if cmd == rs_append_face() {
         let group: i32 = crate::port::cells_at(rows, i * 9);
-        if crate::port::cells_at(rows, (i * 9) + 7) == 0 {
+        if crate::port::cells_at(rows, (i * 9) + 7) <= 0 {
             rs_count(st);
         }
         while (rs_at(st) < (crate::port::cells_len(rows) / 9)) && (crate::port::cells_at(rows, rs_at(st) * 9) == group) {

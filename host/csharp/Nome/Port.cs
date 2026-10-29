@@ -496,4 +496,23 @@ public static class Port {
         }
         return c;
     }
+
+    // @kin:link:form:font-scan: {:template "nome.Port.FontScan({0}, {1})" :arity 2}
+    public static int FontScan(Bytes paths,Bytes stamp) {
+        var roots=new System.Collections.Generic.List<string>();
+        string ov=System.Environment.GetEnvironmentVariable("NOME_FONT_PATH"),home=System.Environment.GetFolderPath(System.Environment.SpecialFolder.UserProfile);
+        if(ov!=null){if(ov.Length>0)roots.AddRange(ov.Split(System.IO.Path.PathSeparator));}
+        else if(System.OperatingSystem.IsMacOS())roots.AddRange(new[]{"/System/Library/Fonts","/Library/Fonts",home+"/Library/Fonts"});
+        else if(System.OperatingSystem.IsWindows())roots.AddRange(new[]{System.IO.Path.Combine(System.Environment.GetEnvironmentVariable("WINDIR"),"Fonts"),System.IO.Path.Combine(System.Environment.GetEnvironmentVariable("LOCALAPPDATA"),"Microsoft","Windows","Fonts")});
+        else roots.AddRange(new[]{"/usr/share/fonts","/usr/local/share/fonts",home+"/.local/share/fonts",home+"/.fonts"});
+        var facts=new System.Collections.Generic.List<string>();var files=new System.Collections.Generic.List<string>();
+        void Visit(string p){try {var a=System.IO.File.GetAttributes(p);bool dir=(a&System.IO.FileAttributes.Directory)!=0;facts.Add(p+"\0"+System.IO.File.GetLastWriteTimeUtc(p).Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture)+":"+(dir?0:new System.IO.FileInfo(p).Length).ToString(System.Globalization.CultureInfo.InvariantCulture)+"\0");if(dir){if((a&System.IO.FileAttributes.ReparsePoint)==0)foreach(string c in System.IO.Directory.EnumerateFileSystemEntries(p))Visit(c);}else files.Add(p);}catch(System.IO.IOException){}catch(System.UnauthorizedAccessException){}}
+        foreach(string r in roots){facts.Add(r+"\0");Visit(r);}
+        int Utf8Order(string a,string b)=>System.MemoryExtensions.SequenceCompareTo<byte>(new System.ReadOnlySpan<byte>(System.Text.Encoding.UTF8.GetBytes(a)),new System.ReadOnlySpan<byte>(System.Text.Encoding.UTF8.GetBytes(b)));
+        facts.Sort(Utf8Order);files.Sort(Utf8Order);
+        foreach(string f in facts)foreach(byte b in System.Text.Encoding.UTF8.GetBytes(f))BytesPush(stamp,b);
+        foreach(string f in files){foreach(byte b in System.Text.Encoding.UTF8.GetBytes(f))BytesPush(paths,b);BytesPush(paths,0);}return files.Count;
+    }
+    // @kin:link:form:font-read: {:template "nome.Port.FontRead({0}, {1}, {2})" :arity 3}
+    public static int FontRead(byte[] path,int most,Bytes output){try{using var f=System.IO.File.OpenRead(System.Text.Encoding.UTF8.GetString(path));using var m=new System.IO.MemoryStream();byte[] buffer=new byte[8192];while(m.Length<=most){int n=f.Read(buffer,0,(int)System.Math.Min(buffer.Length,most+1-m.Length));if(n==0)break;m.Write(buffer,0,n);}if(m.Length>most)return 0;foreach(byte b in m.ToArray())BytesPush(output,b);return 1;}catch(System.IO.IOException){return 0;}catch(System.UnauthorizedAccessException){return 0;}}
 }

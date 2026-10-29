@@ -6,13 +6,17 @@ package resolvefont
 import (
 	"nome/bundledfonts"
 	"nome/cascadeloop"
+	"nome/csstokens"
 	"nome/featuretags"
 	"nome/fontface"
+	"nome/fontpick"
 	"nome/port"
 	"nome/propname"
 	"nome/props"
 	"nome/resolveplan"
 	"nome/sheet"
+	"nome/systemfontmeta"
+	"nome/systemfonts"
 )
 
 func rpDescriptor(src []byte, toks *port.Cells, rules *port.Cells, decls *port.Cells, rule int32, which int32) int32 {
@@ -123,12 +127,31 @@ func RfFonts(src []byte, toks *port.Cells, rules *port.Cells, decls *port.Cells,
 						for i < count {
 							var fmt int32 = fontface.SrcAt(list, i, fontface.SfFormat())
 							var t int32 = fontface.SrcAt(list, i, fontface.SfAt())
-							if (fontface.SrcAt(list, i, fontface.SfOk()) == 1) && (fontface.SrcAt(list, i, fontface.SfKind()) == fontface.SkUrl()) && ((fmt == fontface.FmtNone()) || (fmt == fontface.FmtTruetype()) || (fmt == fontface.FmtOpentype()) || (fmt == fontface.FmtWoff()) || (fmt == fontface.FmtWoff2())) && (t >= 0) {
+							if (fontface.SrcAt(list, i, fontface.SfOk()) == 1) && ((fontface.SrcAt(list, i, fontface.SfKind()) == fontface.SkUrl()) || (fontface.SrcAt(list, i, fontface.SfKind()) == fontface.SkLocal())) && ((fmt == fontface.FmtNone()) || (fmt == fontface.FmtTruetype()) || (fmt == fontface.FmtOpentype()) || (fmt == fontface.FmtWoff()) || (fmt == fontface.FmtWoff2())) && (t >= 0) {
 								if fontface.TextSpan(toks, t) > 0 {
 									var ref *port.Bytes = port.NewBytes()
 									var url *port.Bytes = port.NewBytes()
-									resolveplan.RpRef(src, fontface.TextAt(toks, t), fontface.TextSpan(toks, t), ref)
-									if resolveplan.RpUrl(base, port.BytesBlob(ref), url) == 1 {
+									var resolved int32 = 0
+									if fontface.SrcAt(list, i, fontface.SfKind()) == fontface.SkLocal() {
+										var localEnd int32 = t
+										var localName *port.Cells = port.NewCells()
+										for (localEnd < port.CellsLen(toks)) && (port.CellsAt(toks, localEnd) != csstokens.CtRparen()) {
+											localEnd += 3
+										}
+										var localN int32 = fontpick.FpCanon(localName, src, toks, t, localEnd)
+										var localI int32 = 0
+										if localN > 0 {
+											for localI < localN {
+												systemfontmeta.SfUtf8(ref, port.CellsAt(localName, localI))
+												localI += 1
+											}
+											resolved = systemfonts.SfLocal(port.BytesBlob(ref), url)
+										}
+									} else {
+										resolveplan.RpRef(src, fontface.TextAt(toks, t), fontface.TextSpan(toks, t), ref)
+										resolved = resolveplan.RpUrl(base, port.BytesBlob(ref), url)
+									}
+									if resolved == 1 {
 										port.CellsPush(rows, group)
 										port.CellsPush(rows, fa)
 										port.CellsPush(rows, port.BytesLen(family))

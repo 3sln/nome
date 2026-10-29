@@ -4,6 +4,8 @@
 use crate::nome::bundledfonts::*;
 use crate::nome::csstokens::*;
 use crate::nome::fontmatch::*;
+use crate::nome::settings::*;
+use crate::nome::systemfontdata::*;
 use crate::nome::urange::*;
 
 pub fn fn_stride() -> i32 {
@@ -291,6 +293,7 @@ pub fn fp_pick(b: &[u8], toks: &mut crate::port::Cells, from: i32, to: i32, name
     // families at once, which is what makes the list a fallback
     // rather than a pool.
     let n: i32 = fc_count(faces);
+    let source_mode: i32 = sk_of(sk_font_sources());
     if n == 0 {
         return -1;
     }
@@ -320,13 +323,69 @@ pub fn fp_pick(b: &[u8], toks: &mut crate::port::Cells, from: i32, to: i32, name
                     if pass == 2 {
                         name_kind = 3;
                     }
-                    if family >= 0 {
-                        if bf_family(text, at, name_n, name_kind) == family {
-                            r#match = 1;
+                    if source_mode == 0 {
+                        if family >= 0 {
+                            if bf_family(text, at, name_n, name_kind) == family {
+                                r#match = 1;
+                            }
+                        } else if generic == 0 {
+                            if pass == 0 {
+                                r#match = same(text, at, name_n, scratch, 0, want);
+                            }
                         }
-                    } else if generic == 0 {
+                    } else {
+                        let mut system: i32 = 0;
+                        let mut prefix: i32 = 0;
+                        if name_n >= 12 {
+                            while prefix < 12 {
+                                if crate::port::cells_at(text, at + prefix) != SF_WORDS[(SF_SPANS[(2) as usize] + prefix) as usize] {
+                                    prefix = 13;
+                                } else {
+                                    prefix += 1;
+                                }
+                            }
+                            if prefix == 12 {
+                                system = 1;
+                            }
+                        }
                         if pass == 0 {
-                            r#match = same(text, at, name_n, scratch, 0, want);
+                            if (system == 0) && (bf_family(text, at, name_n, 3) < 0) {
+                                if generic == 0 {
+                                    r#match = same(text, at, name_n, scratch, 0, want);
+                                }
+                            }
+                        }
+                        if pass > 0 {
+                            let mut system_pass: i32 = 2;
+                            if source_mode == 2 {
+                                system_pass = 1;
+                            }
+                            if system == 1 {
+                                if pass == system_pass {
+                                    if generic == 0 {
+                                        r#match = same(text, at + 12, name_n - 12, scratch, 0, want);
+                                    }
+                                    if family >= 0 {
+                                        let mut alias: i32 = bf_family(text, at + 12, name_n - 12, 2);
+                                        if alias < 0 {
+                                            alias = bf_family(text, at + 12, name_n - 12, 3);
+                                        }
+                                        if alias == family {
+                                            r#match = 1;
+                                        }
+                                    }
+                                }
+                            } else if pass != system_pass {
+                                let mut bundled_family: i32 = family;
+                                if bundled_family < 0 {
+                                    bundled_family = bf_family(scratch, 0, want, 3);
+                                }
+                                if bundled_family >= 0 {
+                                    if bf_family(text, at, name_n, 3) == bundled_family {
+                                        r#match = 1;
+                                    }
+                                }
+                            }
                         }
                     }
                     if r#match == 1 {
@@ -339,6 +398,32 @@ pub fn fp_pick(b: &[u8], toks: &mut crate::port::Cells, from: i32, to: i32, name
             let got: i32 = fm_sift(faces, stretch, style, angle, weight, live, rank);
             if got >= 0 {
                 return got;
+            }
+            if (source_mode > 0) && (pass == 0) {
+                let mut author_group: i32 = bf_family(scratch, 0, want, 2);
+                let mut author_row: i32 = 0;
+                if generic == 1 {
+                    author_group = bf_family(scratch, 0, want, 1);
+                }
+                if author_group >= 0 {
+                    crate::port::cells_drop(live, 0);
+                    while author_row < n {
+                        let mut author_ok: i32 = 0;
+                        if author_row < fn_count(names) {
+                            let author_at: i32 = fn_at(names, author_row, nf_at());
+                            let author_n: i32 = fn_at(names, author_row, nf_n());
+                            if bf_family(text, author_at, author_n, 0) == author_group {
+                                author_ok = fm_covers(cover, ranges, author_row, cp);
+                            }
+                        }
+                        crate::port::cells_push(live, author_ok);
+                        author_row += 1;
+                    }
+                    let mapped_author: i32 = fm_sift(faces, stretch, style, angle, weight, live, rank);
+                    if mapped_author >= 0 {
+                        return mapped_author;
+                    }
+                }
             }
             pass += 1;
         }

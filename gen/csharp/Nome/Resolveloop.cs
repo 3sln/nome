@@ -359,18 +359,35 @@ public static class Resolveloop {
     public static int RsCssPlan(nome.Port.Cells st, nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells els, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells arena, byte[][] bases, byte[] @base, int dpr, int root, int vw, int vh, nome.Port.Cells rows, nome.Port.Bytes names) {
         nome.Port.CellsDrop(rows, 0);
         nome.Port.BytesDrop(names, 0);
-        nome.Port.Cells props = nome.Port.NewCells();
+        nome.Port.Cells urlprops = nome.Port.NewCells();
         nome.Port.Bytes value = nome.Port.NewBytes();
         nome.Port.Cells info = nome.Port.NewCells();
         int code = RsCode(st);
         int p = 0;
-        if (code == 0) {
-            Substitute.SuUrlProps(style, cdt, cdx, cdb, props);
-        } else {
-            Substitute.SuUrlProps(arena, cdt, cdx, cdb, props);
+        if (Settings.SkOf(Settings.SkFontSources()) > 0) {
+            int fontEl = 0;
+            while (fontEl < nome.Port.CellsLen(els)) {
+                int element = nome.Port.CellsAt(els, fontEl);
+                nome.Port.Bytes family = nome.Port.NewBytes();
+                if (code == 0) {
+                    Substitute.SuText(style, index, nodes, cnames, ctext, cdt, cdx, cdb, element, Props.PropFontFamily(), family);
+                } else {
+                    int fontRow = Computed.SvFind(arena, nome.Port.NewCells(), element, Props.PropFontFamily(), 0, 1);
+                    if (fontRow >= 0) {
+                        Substitute.SuPseudoText(style, index, nodes, cnames, ctext, cdt, cdx, cdb, arena, code, element, fontRow, 0, family);
+                    }
+                }
+                Systemfonts.SfRequest(nome.Port.BytesBlob(family), 11, st);
+                fontEl += 1;
+            }
         }
-        while (p < nome.Port.CellsLen(props)) {
-            int prop = nome.Port.CellsAt(props, p);
+        if (code == 0) {
+            Substitute.SuUrlProps(style, cdt, cdx, cdb, urlprops);
+        } else {
+            Substitute.SuUrlProps(arena, cdt, cdx, cdb, urlprops);
+        }
+        while (p < nome.Port.CellsLen(urlprops)) {
+            int prop = nome.Port.CellsAt(urlprops, p);
             int i = 0;
             while (i < nome.Port.CellsLen(els)) {
                 int el = nome.Port.CellsAt(els, i);
@@ -529,6 +546,7 @@ public static class Resolveloop {
                 if (i < sheets) {
                     return RsCommand(st, RsPlanFonts());
                 }
+                Systemfonts.SfPlan(st, 11, rows, names);
                 RsPhase(st, 10);
             }
         }
@@ -735,7 +753,7 @@ public static class Resolveloop {
         }
         if (cmd == RsAppendFace()) {
             int group = nome.Port.CellsAt(rows, i * 9);
-            if (nome.Port.CellsAt(rows, (i * 9) + 7) == 0) {
+            if (nome.Port.CellsAt(rows, (i * 9) + 7) <= 0) {
                 RsCount(st);
             }
             while ((RsAt(st) < (nome.Port.CellsLen(rows) / 9)) && (nome.Port.CellsAt(rows, RsAt(st) * 9) == group)) {

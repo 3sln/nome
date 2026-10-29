@@ -114,15 +114,10 @@ pub fn sk_of(kind: i32) -> i32 {
     if sk_holds(kind, raw) == 0 {
         crate::port::setting_refused(kind, raw);
     }
-    if kind == sk_font_sources() {
-        if raw != 0 {
-            crate::port::setting_refused(kind, raw);
-        }
-    }
     return raw;
 }
 pub fn sk_font_sources_check(mode: i32) -> i32 {
-    if mode != 0 {
+    if sk_holds(sk_font_sources(), mode) == 0 {
         crate::port::setting_refused(sk_font_sources(), mode);
     }
     return mode;

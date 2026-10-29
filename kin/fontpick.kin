@@ -24,7 +24,8 @@
 ;; built, and an element's entry is canonicalised per lookup -- the same
 ;; function both times, so the two sides cannot disagree about what a name is.
 (ns nome.fontpick
-  (:require [nome.lang :refer [I32 Blob Cells]]
+  (:require [nome.settings :refer [sk-of sk-font-sources]]
+            [nome.systemfontdata :refer [sf-word-at sf-span-at]] [nome.lang :refer [I32 Blob Cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop]]
             [nome.csstokens :refer [ct-ident ct-string ct-comma ct-whitespace
                                     ct-comment ct-semicolon name-cp name-next]]
@@ -282,7 +283,7 @@
   (comment "back with a face is the answer -- the three sorts never see two")
   (comment "families at once, which is what makes the list a fallback")
   (comment "rather than a pool.")
-  (let [^I32 n (fc-count faces)]
+  (let [^I32 n (fc-count faces) ^I32 source-mode (sk-of (sk-font-sources))]
     (if (== n 0) (return -1))
     (let [^:mut ^I32 i from]
       (while (< i to)
@@ -304,15 +305,59 @@
                                         ^I32 name-n (fn-at names j (nf-n))
                                         ^:mut ^I32 match 0 ^:mut ^I32 name-kind 0]
                                     (if (== pass 2) (set name-kind 3))
-                                    (if (>= family 0)
-                                      (if (== (bf-family text at name-n name-kind) family) (set match 1))
-                                      (if (== generic 0)
-                                        (if (== pass 0) (set match (same text at name-n scratch 0 want)))))
+                                    (if (== source-mode 0)
+                                      (do (if (>= family 0)
+                                            (if (== (bf-family text at name-n name-kind) family) (set match 1))
+                                            (if (== generic 0)
+                                              (if (== pass 0) (set match (same text at name-n scratch 0 want))))))
+                                      (let [^:mut ^I32 system 0 ^:mut ^I32 prefix 0]
+                                        (if (>= name-n 12)
+                                          (do (while (< prefix 12)
+                                                (do (if (!= (cells-at text (+ at prefix)) (sf-word-at 0 (+ (sf-span-at 0 2) prefix)))
+                                                      (set prefix 13) (set prefix (+ prefix 1)))))
+                                              (if (== prefix 12) (set system 1))))
+                                        (if (== pass 0)
+                                          (if (and (== system 0) (< (bf-family text at name-n 3) 0))
+                                            (if (== generic 0) (set match (same text at name-n scratch 0 want)))))
+                                        (if (> pass 0)
+                                          (let [^:mut ^I32 system-pass 2]
+                                            (if (== source-mode 2) (set system-pass 1))
+                                            (if (== system 1)
+                                              (if (== pass system-pass)
+                                                (do (if (== generic 0) (set match (same text (+ at 12) (- name-n 12) scratch 0 want)))
+                                                    (if (>= family 0)
+                                                      (let [^:mut ^I32 alias (bf-family text (+ at 12) (- name-n 12) 2)]
+                                                        (if (< alias 0) (set alias (bf-family text (+ at 12) (- name-n 12) 3)))
+                                                        (if (== alias family) (set match 1))))))
+                                              (if (!= pass system-pass)
+                                                (let [^:mut ^I32 bundled-family family]
+                                                  (if (< bundled-family 0) (set bundled-family (bf-family scratch 0 want 3)))
+                                                  (if (>= bundled-family 0)
+                                                    (if (== (bf-family text at name-n 3) bundled-family) (set match 1))))))))))
                                     (if (== match 1) (set ok (fm-covers cover ranges j cp)))))
                                 (cells-push live ok))
                               (set j (+ j 1)))))
                       (let [^I32 got (fm-sift faces stretch style angle weight live rank)]
-                        (if (>= got 0) (return got)))
+                        (if (>= got 0) (return got))
+                        ;; B1's authored mapped names precede both FontSources.
+                        ;; Keep exact authored names in their own earlier sift.
+                        (if (and (> source-mode 0) (== pass 0))
+                          (let [^:mut ^I32 author-group (bf-family scratch 0 want 2)
+                                ^:mut ^I32 author-row 0]
+                            (if (== generic 1) (set author-group (bf-family scratch 0 want 1)))
+                            (if (>= author-group 0)
+                              (do (cells-drop live 0)
+                                  (while (< author-row n)
+                                    (let [^:mut ^I32 author-ok 0]
+                                      (if (< author-row (fn-count names))
+                                        (let [^I32 author-at (fn-at names author-row (nf-at))
+                                              ^I32 author-n (fn-at names author-row (nf-n))]
+                                          (if (== (bf-family text author-at author-n 0) author-group)
+                                            (set author-ok (fm-covers cover ranges author-row cp)))))
+                                      (cells-push live author-ok)
+                                      (set author-row (+ author-row 1))))
+                                  (let [^I32 mapped-author (fm-sift faces stretch style angle weight live rank)]
+                                    (if (>= mapped-author 0) (return mapped-author))))))))
                       (set pass (+ pass 1)))))
               (set i (+ e 3)))))
       (return -1))))

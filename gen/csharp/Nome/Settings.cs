@@ -114,15 +114,10 @@ public static class Settings {
         if (SkHolds(kind, raw) == 0) {
             nome.Port.SettingRefused(kind, raw);
         }
-        if (kind == SkFontSources()) {
-            if (raw != 0) {
-                nome.Port.SettingRefused(kind, raw);
-            }
-        }
         return raw;
     }
     public static int SkFontSourcesCheck(int mode) {
-        if (mode != 0) {
+        if (SkHolds(SkFontSources(), mode) == 0) {
             nome.Port.SettingRefused(SkFontSources(), mode);
         }
         return mode;

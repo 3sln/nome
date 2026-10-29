@@ -7,6 +7,10 @@ package port
 import (
 	"fmt"
 	"os"
+ "io"
+ "path/filepath"
+ "runtime"
+ "sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -365,4 +369,37 @@ func limitSpec(kind int32) (string, int32) {
 		return "STAGE_MS", 300000
 	}
 	return "UNKNOWN", 0
+}
+
+// Directory facts and bounded file I/O only; kin owns the index and font policy.
+// @kin:link:form:font-scan: {:template "port.FontScan({0}, {1})" :import "nome/port" :arity 2}
+func FontScan(paths, stamp *Bytes) int32 {
+ roots:=[]string{}
+ if v,ok:=os.LookupEnv("NOME_FONT_PATH");ok { if v!="" {roots=filepath.SplitList(v)} } else {
+  home,_:=os.UserHomeDir()
+  switch runtime.GOOS {
+  case "darwin": roots=[]string{"/System/Library/Fonts","/Library/Fonts",filepath.Join(home,"Library/Fonts")}
+  case "windows": roots=[]string{filepath.Join(os.Getenv("WINDIR"),"Fonts"),filepath.Join(os.Getenv("LOCALAPPDATA"),"Microsoft/Windows/Fonts")}
+  default: roots=[]string{"/usr/share/fonts","/usr/local/share/fonts",filepath.Join(home,".local/share/fonts"),filepath.Join(home,".fonts")}
+  }
+ }
+ facts,files:=[]string{},[]string{}
+ for _,root:=range roots {
+  facts=append(facts,root+"\x00")
+  filepath.WalkDir(root,func(path string,e os.DirEntry,err error)error {
+   if err!=nil {return nil};info,err:=os.Stat(path);if err!=nil{return nil}
+   facts=append(facts,path+"\x00"+strconv.FormatInt(info.ModTime().UnixNano(),10)+":"+strconv.FormatInt(info.Size(),10)+"\x00")
+   if !info.IsDir(){files=append(files,path)};return nil
+  })
+ }
+ sort.Strings(facts);sort.Strings(files)
+ for _,f:=range facts {stamp.V=append(stamp.V,[]byte(f)...)}
+ for _,f:=range files {paths.V=append(paths.V,[]byte(f)...);paths.V=append(paths.V,0)}
+ return int32(len(files))
+}
+// @kin:link:form:font-read: {:template "port.FontRead({0}, {1}, {2})" :import "nome/port" :arity 3}
+func FontRead(path []byte, most int32, out *Bytes) int32 {
+ f,err:=os.Open(string(path));if err!=nil{return 0};defer f.Close()
+ b,err:=io.ReadAll(io.LimitReader(f,int64(most)+1));if err!=nil||len(b)>int(most){return 0}
+ out.V=append(out.V,b...);return 1
 }

@@ -1,0 +1,49 @@
+[
+  {
+    "name": "ignore-typographic-family",
+    "path": "kin/systemfontmeta.kin",
+    "gate": [
+      "unit",
+      "go"
+    ],
+    "exit": 1,
+    "assertion_red": true,
+    "log_sha256": "229743aed43acf3f97f4eaca9e1929888608d5df95230a1ed70577ab176e9016",
+    "restored_source_sha256": "00ec9b568c4ccbaf7ef7e57fd98ae62df803c98ab26b3a1e93023d98095686e2"
+  },
+  {
+    "name": "ignore-os2-weight",
+    "path": "kin/systemfontmeta.kin",
+    "gate": [
+      "unit",
+      "go"
+    ],
+    "exit": 1,
+    "assertion_red": true,
+    "log_sha256": "36c5d3cb72c32b1243561f701f2ecfd011160a5245d80341ade49e5cd3a51e9b",
+    "restored_source_sha256": "00ec9b568c4ccbaf7ef7e57fd98ae62df803c98ab26b3a1e93023d98095686e2"
+  },
+  {
+    "name": "first-ttc-member-only",
+    "path": "kin/systemfontmeta.kin",
+    "gate": [
+      "unit",
+      "go"
+    ],
+    "exit": 1,
+    "assertion_red": true,
+    "log_sha256": "79cd978b1f5a6cb7b2220d471a07c1907252041cde88eccc9d956b9f3b529fb4",
+    "restored_source_sha256": "00ec9b568c4ccbaf7ef7e57fd98ae62df803c98ab26b3a1e93023d98095686e2"
+  },
+  {
+    "name": "skip-authored-mapping",
+    "path": "kin/fontpick.kin",
+    "gate": [
+      "system-fonts"
+    ],
+    "exit": 1,
+    "assertion_red": true,
+    "log_sha256": "c286cf524e47ac3f6eef158d04d08d0b5eeaef7b6487d2de32078522bc1a0f81",
+    "restored_source_sha256": "478e3b97adca5e9242880304ba5d9e178bdd3ab17d9b6bdef4495cfda1bf03e0"
+  }
+]

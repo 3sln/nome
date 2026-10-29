@@ -760,9 +760,20 @@ parked in the resource table.
   Wasm may retain validated pinned assets across documents. A cold raw
   synchronous render refuses `bundled-fonts-require-resolve`; staged clients
   resolve before emitting. External resource supplies remain document-scoped.
-* **System `FontSource` is slice B2.** `bundled+system` and `system+bundled`
-  are recognized but refused until it is implemented. `local()` is skipped in
-  bundled mode; it cannot inspect the system implicitly.
+* **System `FontSource` is opt-in (D1196).** `bundled+system` and
+  `system+bundled` select source priority after authored faces. Hosts enumerate
+  platform font directories and supply bounded file `Blob`s; kin reads Unicode
+  name records, OS/2 weight/width/style and every TTC member, then uses the
+  ordinary `nome.fontmatch`/`nome.textfaces` path. A bounded process index is
+  keyed on directory mtimes plus file path/mtime/size facts, including nested
+  directories and missing roots. Font programs are read on demand and remain
+  document-owned. `local()` matches installed full or PostScript names in source
+  order only when system sources are enabled. The default stays `bundled` and
+  performs no font-directory I/O. Wasm/browser have no system font source.
+  Installed fonts and updates can change metrics and PDF bytes in system modes;
+  cross-machine byte determinism requires the same inventory. `NOME_FONT_PATH`
+  replaces platform roots with a path-separator-delimited fixture inventory;
+  an empty value supplies none. See [font documentation](docs/fonts.md).
 
 Serif maps to Tinos; sans-serif, system-ui, cursive and fantasy to Arimo;
 monospace and ui-monospace to Cousine; math to STIX Two Math. Arial/Helvetica,
@@ -2193,7 +2204,7 @@ ports.
 | `Blob` | immutable bytes, slices of them | every language's byte buffer differs |
 | `Resource` | URL → `Blob`, dispatched by scheme (§5.3) | I/O, and the policy is the embedder's |
 | `Image` | encoded resource handles and attachment storage | native ownership and lifetimes; implemented codecs and format decisions are kin's |
-| `FontSource` | system font file `Blob` (B2, unavailable); bundled bytes use `Resource` | platform enumeration is I/O; name/style matching stays in kin |
+| `FontSource` | opt-in platform directory facts and bounded system font file `Blob`s; absent on wasm/browser; bundled bytes use `Resource` | hosts enumerate/read; kin indexes name/OS2 and TTC members, caches by mtimes and matches faces |
 | `Task` | fork / join (§6) | four unrelated concurrency models |
 | `Clock`, `Entropy` | time and randomness, injectable | determinism (§7) demands they be fakeable |
 | `Provider` | `acquire(key, options)` / `release(thing)` for expanders (§2.0.2) | config, data sources and the like are the embedder's entirely |

@@ -1,0 +1,521 @@
+{
+  "driver-build": {
+    "args": [
+      "driver",
+      "build"
+    ],
+    "exit": 0,
+    "fail_text": false,
+    "kin_sha256": "3fde5e129ff4755bcf430ad71f1a7bb5e9071bd367b5010e745cc9488417a647",
+    "log_sha256": "558fb47a5c1ee809f7a7f48fe26c61459f2051b293d3a18d5478e7bd98c1d353",
+    "drivers": "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/5c44be3333bd387a796d2d9d515e25acedf684ad"
+  },
+  "unit": {
+    "args": [
+      "unit"
+    ],
+    "exit": 0,
+    "fail_text": false,
+    "kin_sha256": "3fde5e129ff4755bcf430ad71f1a7bb5e9071bd367b5010e745cc9488417a647",
+    "unchanged_during_gate": true,
+    "log_sha256": "c55e7e5a36787a6effb4eb0632ca6981807a0d914b23fa240e74bbe9822fd701"
+  },
+  "engine": {
+    "args": [
+      "engine"
+    ],
+    "exit": 0,
+    "fail_text": false,
+    "kin_sha256": "3fde5e129ff4755bcf430ad71f1a7bb5e9071bd367b5010e745cc9488417a647",
+    "unchanged_during_gate": true,
+    "log_sha256": "4f9b9692d062951c1c24d76112fb268968716272769bd0821b3f03d84c1c7ff6"
+  },
+  "limits": {
+    "args": [
+      "limits"
+    ],
+    "exit": 0,
+    "fail_text": false,
+    "kin_sha256": "3fde5e129ff4755bcf430ad71f1a7bb5e9071bd367b5010e745cc9488417a647",
+    "unchanged_during_gate": true,
+    "log_sha256": "51fb743146fa905281bedfc6a34ca7f63f8f73fdca4aad062a0031d8315f930e"
+  },
+  "identity": {
+    "args": [
+      "identity"
+    ],
+    "exit": 0,
+    "fail_text": false,
+    "kin_sha256": "3fde5e129ff4755bcf430ad71f1a7bb5e9071bd367b5010e745cc9488417a647",
+    "unchanged_during_gate": true,
+    "log_sha256": "0de1eefe03f505573ccc1e2c3d0c605382cf60f14ff4dad063a80e5cff17557a"
+  },
+  "driver": {
+    "args": [
+      "driver"
+    ],
+    "exit": 0,
+    "fail_text": false,
+    "kin_sha256": "3fde5e129ff4755bcf430ad71f1a7bb5e9071bd367b5010e745cc9488417a647",
+    "unchanged_during_gate": true,
+    "log_sha256": "b95dd35e81eaebf8818b8173341b157be99d2c5eb719fafd324f8bf926f9daba"
+  },
+  "check": {
+    "args": [
+      "check"
+    ],
+    "exit": 0,
+    "fail_text": false,
+    "kin_sha256": "3fde5e129ff4755bcf430ad71f1a7bb5e9071bd367b5010e745cc9488417a647",
+    "unchanged_during_gate": true,
+    "log_sha256": "9386d9cc0e497500c2f15c423e3431274e7e7d9074cc9fbc7454799cc728a88b"
+  },
+  "harnesses": {
+    "args": [
+      "harnesses"
+    ],
+    "exit": 0,
+    "fail_text": false,
+    "kin_sha256": "3fde5e129ff4755bcf430ad71f1a7bb5e9071bd367b5010e745cc9488417a647",
+    "unchanged_during_gate": true,
+    "log_sha256": "5742d4aa59c5c505e1d6bea7c773b5c57d342807476d847cda97c426212d30e5"
+  },
+  "hosts": {
+    "args": [
+      "hosts"
+    ],
+    "exit": 0,
+    "fail_text": false,
+    "kin_sha256": "3fde5e129ff4755bcf430ad71f1a7bb5e9071bd367b5010e745cc9488417a647",
+    "unchanged_during_gate": true,
+    "log_sha256": "a209c6be0ddbbc0d627be60a461c5deb35c722b1b3c6b0559f0ec2df6901a661"
+  },
+  "ua": {
+    "args": [
+      "ua"
+    ],
+    "exit": 0,
+    "fail_text": false,
+    "kin_sha256": "3fde5e129ff4755bcf430ad71f1a7bb5e9071bd367b5010e745cc9488417a647",
+    "unchanged_during_gate": true,
+    "log_sha256": "63c5eb67295ee619fdf2741a32ea59c4531975a0ed1cee2535fc6cb9bc608953"
+  },
+  "cascade": {
+    "args": [
+      "cascade"
+    ],
+    "exit": 0,
+    "fail_text": false,
+    "kin_sha256": "3fde5e129ff4755bcf430ad71f1a7bb5e9071bd367b5010e745cc9488417a647",
+    "unchanged_during_gate": true,
+    "log_sha256": "41bdd5b204b15b159f270e7c24c8d1f04adcbe2523f1c549b67f1c60062a003c"
+  },
+  "computed": {
+    "args": [
+      "computed"
+    ],
+    "exit": 0,
+    "fail_text": false,
+    "kin_sha256": "3fde5e129ff4755bcf430ad71f1a7bb5e9071bd367b5010e745cc9488417a647",
+    "unchanged_during_gate": true,
+    "log_sha256": "0be7e3d457ceb8c7ea9d303a3deba085e72fb9e589ad7642fd45c5a5038816b3"
+  },
+  "values": {
+    "args": [
+      "values"
+    ],
+    "exit": 0,
+    "fail_text": false,
+    "kin_sha256": "3fde5e129ff4755bcf430ad71f1a7bb5e9071bd367b5010e745cc9488417a647",
+    "unchanged_during_gate": true,
+    "log_sha256": "ca275b7699cbe2380733ce1dc3bad069e2e4a6fbb9485a2cf411baabdf246228"
+  },
+  "settings": {
+    "args": [
+      "settings"
+    ],
+    "exit": 0,
+    "fail_text": false,
+    "kin_sha256": "3fde5e129ff4755bcf430ad71f1a7bb5e9071bd367b5010e745cc9488417a647",
+    "unchanged_during_gate": true,
+    "log_sha256": "ec5a45a1b7acc48dbfc86b4ebc44fbf542ecfd6f3e724294f866da6876bab397"
+  },
+  "resources": {
+    "args": [
+      "resources"
+    ],
+    "exit": 0,
+    "fail_text": false,
+    "kin_sha256": "3fde5e129ff4755bcf430ad71f1a7bb5e9071bd367b5010e745cc9488417a647",
+    "unchanged_during_gate": true,
+    "log_sha256": "3b34e6ecdef8eab806afeaefd3e5275979df0c3f99cc3bd282999b4992314cbd"
+  },
+  "resolver-policy": {
+    "args": [
+      "resolver-policy"
+    ],
+    "exit": 0,
+    "fail_text": false,
+    "kin_sha256": "3fde5e129ff4755bcf430ad71f1a7bb5e9071bd367b5010e745cc9488417a647",
+    "unchanged_during_gate": true,
+    "log_sha256": "e566399a25bbc0f94ba210aa5e1018dfd1a889ac55bf4561b787936366235042"
+  },
+  "fontface": {
+    "args": [
+      "fontface"
+    ],
+    "exit": 0,
+    "fail_text": false,
+    "kin_sha256": "3fde5e129ff4755bcf430ad71f1a7bb5e9071bd367b5010e745cc9488417a647",
+    "unchanged_during_gate": true,
+    "log_sha256": "e513c92637fb2ef7cf5f440dba7e88d9a3c4a170e19f84d2409a518e8e7ff7f5"
+  },
+  "fontmatch": {
+    "args": [
+      "fontmatch"
+    ],
+    "exit": 0,
+    "fail_text": false,
+    "kin_sha256": "3fde5e129ff4755bcf430ad71f1a7bb5e9071bd367b5010e745cc9488417a647",
+    "unchanged_during_gate": true,
+    "log_sha256": "c5cebf663ac949b1a862805d5f18b7a5949df9a3ef051fee2ac5348f7029b417"
+  },
+  "fontpick": {
+    "args": [
+      "fontpick"
+    ],
+    "exit": 0,
+    "fail_text": false,
+    "kin_sha256": "3fde5e129ff4755bcf430ad71f1a7bb5e9071bd367b5010e745cc9488417a647",
+    "unchanged_during_gate": true,
+    "log_sha256": "ac5c327c20d94f8d41682bab99f0023096826ce61d2a1a951daaf406a56a8c94"
+  },
+  "fontrun": {
+    "args": [
+      "fontrun"
+    ],
+    "exit": 0,
+    "fail_text": false,
+    "kin_sha256": "3fde5e129ff4755bcf430ad71f1a7bb5e9071bd367b5010e745cc9488417a647",
+    "unchanged_during_gate": true,
+    "log_sha256": "effb1aad28e658a00e8d8d2ee215ba937019aa50692d70175332ad30cfce5795"
+  },
+  "metrics": {
+    "args": [
+      "metrics"
+    ],
+    "exit": 0,
+    "fail_text": false,
+    "kin_sha256": "3fde5e129ff4755bcf430ad71f1a7bb5e9071bd367b5010e745cc9488417a647",
+    "unchanged_during_gate": true,
+    "log_sha256": "fc3560ef1f686626c57f3c9f3e68bc569343a31e3a9f687d35509f17f2bbbd71"
+  },
+  "shape": {
+    "args": [
+      "shape"
+    ],
+    "exit": 0,
+    "fail_text": false,
+    "kin_sha256": "3fde5e129ff4755bcf430ad71f1a7bb5e9071bd367b5010e745cc9488417a647",
+    "unchanged_during_gate": true,
+    "log_sha256": "d82e8f475fe587b2167b5a0b33a71155446670a1d7c603979e1e4ccb278b5e34"
+  },
+  "script": {
+    "args": [
+      "script"
+    ],
+    "exit": 0,
+    "fail_text": false,
+    "kin_sha256": "3fde5e129ff4755bcf430ad71f1a7bb5e9071bd367b5010e745cc9488417a647",
+    "unchanged_during_gate": true,
+    "log_sha256": "164e6a45d0e46fd359fa26acc0f1c542c413e35720ec8e88e38b8290d73eb1c6"
+  },
+  "bidi": {
+    "args": [
+      "bidi"
+    ],
+    "exit": 0,
+    "fail_text": false,
+    "kin_sha256": "3fde5e129ff4755bcf430ad71f1a7bb5e9071bd367b5010e745cc9488417a647",
+    "unchanged_during_gate": true,
+    "log_sha256": "c3b5f809e4e38ccc1d4673cac612ba4a51be128f8795417694523f5077c3bd17"
+  },
+  "fontsubset": {
+    "args": [
+      "fontsubset"
+    ],
+    "exit": 0,
+    "fail_text": false,
+    "kin_sha256": "3fde5e129ff4755bcf430ad71f1a7bb5e9071bd367b5010e745cc9488417a647",
+    "unchanged_during_gate": true,
+    "log_sha256": "c74a3a1503e60070bcd8e39dd60f68a0b79c4142e3b42576910638c29b618223"
+  },
+  "pdffont": {
+    "args": [
+      "pdffont"
+    ],
+    "exit": 0,
+    "fail_text": false,
+    "kin_sha256": "3fde5e129ff4755bcf430ad71f1a7bb5e9071bd367b5010e745cc9488417a647",
+    "unchanged_during_gate": true,
+    "log_sha256": "3e5cedae5d0014b96048fbd57e6283298c0bde54e42bd5034a96c16135bc6cea"
+  },
+  "linebox": {
+    "args": [
+      "linebox"
+    ],
+    "exit": 0,
+    "fail_text": false,
+    "kin_sha256": "3fde5e129ff4755bcf430ad71f1a7bb5e9071bd367b5010e745cc9488417a647",
+    "unchanged_during_gate": true,
+    "log_sha256": "c8f22e9cd9c438aac2c469450fbba24c5bf32f883dea5655e01ebced22accc18"
+  },
+  "lines": {
+    "args": [
+      "lines"
+    ],
+    "exit": 0,
+    "fail_text": false,
+    "kin_sha256": "3fde5e129ff4755bcf430ad71f1a7bb5e9071bd367b5010e745cc9488417a647",
+    "unchanged_during_gate": true,
+    "log_sha256": "84d16b30173d7ecf204e1429100317ca4f7859496dc714fa96333a7c24d241a7"
+  },
+  "linebreak": {
+    "args": [
+      "linebreak"
+    ],
+    "exit": 0,
+    "fail_text": false,
+    "kin_sha256": "3fde5e129ff4755bcf430ad71f1a7bb5e9071bd367b5010e745cc9488417a647",
+    "unchanged_during_gate": true,
+    "log_sha256": "b27d7bf571f061933ca430dec26a68b7e94bf4995e8d067edbfff0c10cfebc61"
+  },
+  "positioned": {
+    "args": [
+      "positioned"
+    ],
+    "exit": 0,
+    "fail_text": false,
+    "kin_sha256": "3fde5e129ff4755bcf430ad71f1a7bb5e9071bd367b5010e745cc9488417a647",
+    "unchanged_during_gate": true,
+    "log_sha256": "554c65074791ef68ffdbdf38198b291122f60324a902e0524b1bd38a918a00fc"
+  },
+  "tables": {
+    "args": [
+      "tables"
+    ],
+    "exit": 0,
+    "fail_text": false,
+    "kin_sha256": "3fde5e129ff4755bcf430ad71f1a7bb5e9071bd367b5010e745cc9488417a647",
+    "unchanged_during_gate": true,
+    "log_sha256": "a63603700ab52ed3223a7f8e14d8953af88688560bd94ea14cbfe8bc3e5e40fa"
+  },
+  "taskport": {
+    "args": [
+      "taskport"
+    ],
+    "exit": 0,
+    "fail_text": false,
+    "kin_sha256": "3fde5e129ff4755bcf430ad71f1a7bb5e9071bd367b5010e745cc9488417a647",
+    "unchanged_during_gate": true,
+    "log_sha256": "941a80689138cb20eb5d568028b9cbdf0c6726885d864a9844f6aecc7bd2f915"
+  },
+  "fontfeatures-proof": {
+    "args": [
+      "fontfeatures-proof",
+      "--drivers",
+      "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/5c44be3333bd387a796d2d9d515e25acedf684ad",
+      "--output",
+      "/Users/raystubbs/Projects/@3sln/nome/docs/research/data/d1196/fontfeatures-proof.json"
+    ],
+    "exit": 0,
+    "fail_text": false,
+    "kin_sha256": "3fde5e129ff4755bcf430ad71f1a7bb5e9071bd367b5010e745cc9488417a647",
+    "unchanged_during_gate": true,
+    "log_sha256": "20ce9517fb25136ac4d38fa02de30b39d8f585be6fe7197746afa1799694dc99"
+  },
+  "capi": {
+    "args": [
+      "capi"
+    ],
+    "exit": 0,
+    "fail_text": false,
+    "kin_sha256": "3fde5e129ff4755bcf430ad71f1a7bb5e9071bd367b5010e745cc9488417a647",
+    "unchanged_during_gate": true,
+    "log_sha256": "dba51d8fcaee81f1be706087a879f0a7fb0cc2edbed49426cf9670216ffae6a3"
+  },
+  "wasm": {
+    "args": [
+      "wasm"
+    ],
+    "exit": 0,
+    "fail_text": false,
+    "kin_sha256": "3fde5e129ff4755bcf430ad71f1a7bb5e9071bd367b5010e745cc9488417a647",
+    "unchanged_during_gate": true,
+    "log_sha256": "ac15cbd9f27c19b2239c8e1fb3101ffd4b0e59806d2e85d7b4547332d288de3d"
+  },
+  "pod": {
+    "args": [
+      "pod"
+    ],
+    "exit": 0,
+    "fail_text": false,
+    "kin_sha256": "3fde5e129ff4755bcf430ad71f1a7bb5e9071bd367b5010e745cc9488417a647",
+    "unchanged_during_gate": true,
+    "log_sha256": "8870d64c1d9f1a782c9c120b6ca5c98f64519414388a74245e8202ddeb0fa9e9"
+  },
+  "embedders": {
+    "args": [
+      "embedders"
+    ],
+    "exit": 0,
+    "fail_text": false,
+    "kin_sha256": "3fde5e129ff4755bcf430ad71f1a7bb5e9071bd367b5010e745cc9488417a647",
+    "unchanged_during_gate": true,
+    "log_sha256": "867895e4365e34ed8f4fc1861005b8c07f9bc9c2770eedb0bbfeeabd2dfaaa3f"
+  },
+  "system-fonts": {
+    "args": [
+      "system-fonts",
+      "--smoke"
+    ],
+    "exit": 0,
+    "fail_text": false,
+    "kin_sha256": "3fde5e129ff4755bcf430ad71f1a7bb5e9071bd367b5010e745cc9488417a647",
+    "unchanged_during_gate": true,
+    "log_sha256": "2079bcc512874feb74d639fff03e6331f93400bcc64e6f87f49379e6c3f1105f"
+  },
+  "acceptance-check": {
+    "args": [
+      "acceptance-check"
+    ],
+    "exit": 0,
+    "fail_text": false,
+    "kin_sha256": "3fde5e129ff4755bcf430ad71f1a7bb5e9071bd367b5010e745cc9488417a647",
+    "unchanged_during_gate": true,
+    "log_sha256": "a28457122d9ef7dc2525306c0c84f4331622e425691aa91d5020e91205c5809d"
+  },
+  "acceptance-verify": {
+    "args": [
+      "acceptance",
+      "--verify"
+    ],
+    "exit": 0,
+    "fail_text": false,
+    "kin_sha256": "3fde5e129ff4755bcf430ad71f1a7bb5e9071bd367b5010e745cc9488417a647",
+    "unchanged_during_gate": true,
+    "log_sha256": "9d1128944cf77259dcca9a8113a92f03c0f91c34bec8cb3079ebc19c5b7ffa34"
+  },
+  "fonts": {
+    "args": [
+      "fonts"
+    ],
+    "exit": 0,
+    "fail_text": false,
+    "kin_sha256": "3fde5e129ff4755bcf430ad71f1a7bb5e9071bd367b5010e745cc9488417a647",
+    "unchanged_during_gate": true,
+    "log_sha256": "4c74c6f58fd6c7e6c54d2b86418e563d3a13708c84e684c0fa819223c81e0ab8"
+  },
+  "research-index": {
+    "args": [
+      "research-index"
+    ],
+    "exit": 0,
+    "fail_text": false,
+    "kin_sha256": "3fde5e129ff4755bcf430ad71f1a7bb5e9071bd367b5010e745cc9488417a647",
+    "unchanged_during_gate": true,
+    "log_sha256": "718eb4e63ac7c31453fcf3dfee10d723883021d44c661b62a671f156f2e8a274"
+  },
+  "inventory-0": {
+    "args": [
+      "python3",
+      "kin/scripts/overflow-inventory",
+      "--before",
+      "/var/folders/rs/0t9zt6rj0kbclxsglm95f88w0000gn/T/nome-b2-frozen-kpqzgyiq/drivers",
+      "--after",
+      "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/5c44be3333bd387a796d2d9d515e25acedf684ad",
+      "--output",
+      "docs/research/data/d1196/inventory-0.json",
+      "--baseline",
+      "fe3fa697",
+      "--reuse-from",
+      "docs/research/data/d1195",
+      "--expect-after-identical",
+      "--cohort",
+      "0"
+    ],
+    "exit": 0,
+    "fail_text": false,
+    "kin_sha256": "3fde5e129ff4755bcf430ad71f1a7bb5e9071bd367b5010e745cc9488417a647",
+    "log_sha256": "6625ef890453061e8cf966160819b974d5705b1a5be13fd93fb463d486fdd7cc"
+  },
+  "inventory-1": {
+    "args": [
+      "python3",
+      "kin/scripts/overflow-inventory",
+      "--before",
+      "/var/folders/rs/0t9zt6rj0kbclxsglm95f88w0000gn/T/nome-b2-frozen-kpqzgyiq/drivers",
+      "--after",
+      "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/5c44be3333bd387a796d2d9d515e25acedf684ad",
+      "--output",
+      "docs/research/data/d1196/inventory-1.json",
+      "--baseline",
+      "fe3fa697",
+      "--reuse-from",
+      "docs/research/data/d1195",
+      "--expect-after-identical",
+      "--cohort",
+      "1"
+    ],
+    "exit": 0,
+    "fail_text": false,
+    "kin_sha256": "3fde5e129ff4755bcf430ad71f1a7bb5e9071bd367b5010e745cc9488417a647",
+    "log_sha256": "abfcf616cd4ec95af633827716afb2c80a6fc6f6aa12c41537d5a196f311ae7c"
+  },
+  "inventory-2": {
+    "args": [
+      "python3",
+      "kin/scripts/overflow-inventory",
+      "--before",
+      "/var/folders/rs/0t9zt6rj0kbclxsglm95f88w0000gn/T/nome-b2-frozen-kpqzgyiq/drivers",
+      "--after",
+      "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/5c44be3333bd387a796d2d9d515e25acedf684ad",
+      "--output",
+      "docs/research/data/d1196/inventory-2.json",
+      "--baseline",
+      "fe3fa697",
+      "--reuse-from",
+      "docs/research/data/d1195",
+      "--expect-after-identical",
+      "--cohort",
+      "2"
+    ],
+    "exit": 0,
+    "fail_text": false,
+    "kin_sha256": "3fde5e129ff4755bcf430ad71f1a7bb5e9071bd367b5010e745cc9488417a647",
+    "log_sha256": "abfcf616cd4ec95af633827716afb2c80a6fc6f6aa12c41537d5a196f311ae7c"
+  },
+  "inventory-3": {
+    "args": [
+      "python3",
+      "kin/scripts/overflow-inventory",
+      "--before",
+      "/var/folders/rs/0t9zt6rj0kbclxsglm95f88w0000gn/T/nome-b2-frozen-kpqzgyiq/drivers",
+      "--after",
+      "/Users/raystubbs/Projects/@3sln/nome/.cache/driver/5c44be3333bd387a796d2d9d515e25acedf684ad",
+      "--output",
+      "docs/research/data/d1196/inventory-3.json",
+      "--baseline",
+      "fe3fa697",
+      "--reuse-from",
+      "docs/research/data/d1195",
+      "--expect-after-identical",
+      "--cohort",
+      "3"
+    ],
+    "exit": 0,
+    "fail_text": false,
+    "kin_sha256": "3fde5e129ff4755bcf430ad71f1a7bb5e9071bd367b5010e745cc9488417a647",
+    "log_sha256": "abfcf616cd4ec95af633827716afb2c80a6fc6f6aa12c41537d5a196f311ae7c"
+  }
+}

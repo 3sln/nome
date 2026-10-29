@@ -1,0 +1,169 @@
+;; B2: bounded sfnt/name/OS2 and TTC extraction. All offsets are checked before reads.
+(ns nome.systemfontmeta
+ (:require [nome.lang :refer [I32 I64 Blob Bytes Cells i32 i64 new-bytes bytes-len bytes-at bytes-push bytes-blob bytes-drop]]
+           [nome.port :refer [blob-len blob-u8 blob-u16 cells-at cells-len cells-push]]
+           [nome.systemfontdata :refer [sf-word-at sf-span-at]]
+           [kin.lang :refer [defn declarefn return let set while if do + - * quot rem < > <= >= == != and or bit-and]]))
+
+(defn ^:pub ^I32 sf-word [^I32 word ^:mut ^Bytes out]
+ (let [^I32 at (sf-span-at 0 (* word 2)) ^I32 n (sf-span-at 0 (+ (* word 2) 1)) ^:mut ^I32 i 0]
+  (while (< i n) (do (bytes-push out (sf-word-at 0 (+ at i))) (set i (+ i 1))))) (return 0))
+(defn ^:pub ^I32 sf-prefix [^Blob b ^I32 word]
+ (let [^I32 at (sf-span-at 0 (* word 2)) ^I32 n (sf-span-at 0 (+ (* word 2) 1)) ^:mut ^I32 i 0]
+  (if (< (blob-len b) n) (return 0))
+  (while (< i n) (do (if (!= (blob-u8 b i) (sf-word-at 0 (+ at i))) (return 0)) (set i (+ i 1))))) (return 1))
+(defn ^:pub ^I32 sf-u32 [^Blob b ^I32 at]
+ (if (or (< at 0) (> at (- (blob-len b) 4))) (return -1))
+ (if (> (blob-u8 b at) 127) (return -1))
+ (return (+ (* (blob-u16 b at) 65536) (blob-u16 b (+ at 2)))))
+(defn ^I32 sf-fits [^Blob b ^I32 at ^I32 n]
+ (if (or (< at 0) (< n 0)) (return 0))
+ (if (> at (- (blob-len b) n)) (return 0)) (return 1))
+(defn ^:pub ^I32 sf-members [^Blob b]
+ (if (< (blob-len b) 12) (return 0))
+ (if (== (sf-u32 b 0) 1953784678)
+  (let [^I32 n (sf-u32 b 8)]
+   (if (or (<= n 0) (> n 4096)) (return 0))
+   (if (== (sf-fits b 12 (* n 4)) 0) (return 0)) (return n)))
+ (return 1))
+(defn ^:pub ^I32 sf-offset [^Blob b ^I32 member]
+ (if (or (< member 0) (>= member (sf-members b))) (return -1))
+ (if (== (sf-u32 b 0) 1953784678) (return (sf-u32 b (+ 12 (* member 4))))) (return 0))
+(defn ^:pub ^I32 sf-directory [^Blob b ^I32 off]
+ (if (== (sf-fits b off 12) 0) (return 0))
+ (let [^I32 tag (sf-u32 b off) ^I32 n (blob-u16 b (+ off 4)) ^:mut ^I32 i 0]
+  (if (and (!= tag 65536) (!= tag 1330926671) (!= tag 1953658213)) (return 0))
+  (if (or (== n 0) (> n 4095)) (return 0))
+  (if (== (sf-fits b (+ off 12) (* n 16)) 0) (return 0))
+  (while (< i n)
+   (let [^I32 r (+ off (+ 12 (* i 16)))]
+    (if (== (sf-fits b (sf-u32 b (+ r 8)) (sf-u32 b (+ r 12))) 0) (return 0))
+    (set i (+ i 1))))) (return 1))
+;; Returns the directory record, keeping each table's checked length nearby.
+(defn ^:pub ^I32 sf-table [^Blob b ^I32 off ^I32 tag]
+ (if (== (sf-directory b off) 0) (return -1))
+ (let [^:mut ^I32 i 0]
+  (while (< i (blob-u16 b (+ off 4)))
+   (let [^I32 r (+ off (+ 12 (* i 16)))]
+    (if (== (sf-u32 b r) tag) (return r)) (set i (+ i 1))))) (return -1))
+(defn ^:pub ^I32 sf-utf8 [^:mut ^Bytes out ^I32 cp]
+ (if (< cp 128) (bytes-push out cp)
+  (if (< cp 2048) (do (bytes-push out (+ 192 (quot cp 64))) (bytes-push out (+ 128 (rem cp 64))))
+   (if (< cp 65536) (do (bytes-push out (+ 224 (quot cp 4096))) (bytes-push out (+ 128 (rem (quot cp 64) 64))) (bytes-push out (+ 128 (rem cp 64))))
+    (do (bytes-push out (+ 240 (quot cp 262144))) (bytes-push out (+ 128 (rem (quot cp 4096) 64))) (bytes-push out (+ 128 (rem (quot cp 64) 64))) (bytes-push out (+ 128 (rem cp 64))))))) (return 0))
+(defn ^I32 sf-name-read [^Blob b ^I32 off ^I32 id ^:mut ^Bytes out]
+ (let [^I32 rec (sf-table b off 1851878757)]
+  (if (< rec 0) (return 0))
+  (let [^I32 at (sf-u32 b (+ rec 8)) ^I32 size (sf-u32 b (+ rec 12))
+        ^:mut ^I32 best -1 ^:mut ^I32 rank -1 ^:mut ^I32 i 0]
+   (if (< size 6) (return 0))
+   (if (> (blob-u16 b at) 1) (return 0))
+   (let [^I32 n (blob-u16 b (+ at 2)) ^I32 strings (blob-u16 b (+ at 4))]
+    (if (> n (quot (- size 6) 12)) (return 0))
+    (while (< i n)
+     (let [^I32 r (+ at (+ 6 (* i 12))) ^I32 platform (blob-u16 b r) ^I32 encoding (blob-u16 b (+ r 2)) ^I32 lang (blob-u16 b (+ r 4))
+           ^I32 length (blob-u16 b (+ r 8)) ^I32 entry-start (+ strings (blob-u16 b (+ r 10))) ^:mut ^I32 priority -1]
+      (if (and (== (blob-u16 b (+ r 6)) id) (<= entry-start size) (<= length (- size entry-start)) (> length 0) (<= length 2048))
+       (do (if (== platform 0) (set priority 1))
+        (if (and (== platform 3) (or (== encoding 1) (== encoding 10))) (do (set priority 2) (if (== lang 1033) (set priority 3))))
+        (if (and (> priority rank) (== (rem length 2) 0)) (do (set best r) (set rank priority)))))
+      (set i (+ i 1))))
+    (if (< best 0) (return 0))
+    (let [^I32 start (+ at (+ strings (blob-u16 b (+ best 10)))) ^I32 nbytes (blob-u16 b (+ best 8)) ^:mut ^I32 j 0]
+     (while (< j nbytes)
+      (let [^:mut ^I32 cp (blob-u16 b (+ start j))]
+       (set j (+ j 2))
+       (if (and (>= cp 55296) (<= cp 56319))
+        (do (if (>= j nbytes) (return 0))
+         (let [^I32 low (blob-u16 b (+ start j))]
+          (if (or (< low 56320) (> low 57343)) (return 0))
+          (set cp (+ 65536 (+ (* (- cp 55296) 1024) (- low 56320)))) (set j (+ j 2)))))
+        (if (and (>= cp 56320) (<= cp 57343)) (return 0)))
+       (if (or (== cp 0) (< cp 32)) (return 0))
+       (sf-utf8 out cp))))))
+ (return 1))
+(defn ^:pub ^I32 sf-name [^Blob b ^I32 off ^I32 id ^:mut ^Bytes out]
+ (let [^Bytes decoded (new-bytes) ^:mut ^I32 i 0]
+  (if (== (sf-name-read b off id decoded) 0) (return 0))
+  (while (< i (bytes-len decoded)) (do (bytes-push out (bytes-at decoded i)) (set i (+ i 1))))) (return 1))
+(declarefn sf-number)
+(defn ^:pub ^I32 sf-number [^:mut ^Bytes out ^I32 n]
+ (if (>= n 10) (sf-number out (quot n 10))) (bytes-push out (+ 48 (rem n 10))) (return 0))
+;; Index record: span, member, weight, style, width, family/full/PS/path lengths, bytes.
+(defn ^:pub ^I32 sf-index-face [^Blob b ^I32 member ^Blob path ^:mut ^Cells out]
+ (let [^I32 off (sf-offset b member) ^Bytes family (new-bytes) ^Bytes full (new-bytes) ^Bytes ps (new-bytes)
+       ^:mut ^I32 weight 400 ^:mut ^I32 style 0 ^:mut ^I32 width 5]
+  (if (== (sf-directory b off) 0) (return 0))
+  (if (== (sf-name b off 16 family) 0) (do (bytes-drop family 0) (sf-name b off 1 family)))
+  (if (== (bytes-len family) 0) (return 0))
+  (sf-name b off 4 full) (sf-name b off 6 ps)
+  (let [^I32 rec (sf-table b off 1330851634)]
+   (if (>= rec 0)
+    (let [^I32 at (sf-u32 b (+ rec 8)) ^I32 size (sf-u32 b (+ rec 12))]
+     (if (>= size 8) (do (set weight (blob-u16 b (+ at 4))) (set width (blob-u16 b (+ at 6)))))
+     (if (>= size 64)
+      (let [^I32 flags (blob-u16 b (+ at 62))]
+       (if (!= (bit-and flags 1) 0) (set style 1))
+       (if (!= (bit-and flags 512) 0) (set style 2)))))))
+  (if (or (< weight 1) (> weight 1000)) (set weight 400))
+  (if (or (< width 1) (> width 9)) (set width 5))
+  (cells-push out (+ 9 (+ (+ (+ (bytes-len family) (bytes-len full)) (bytes-len ps)) (blob-len path))))
+  (cells-push out member) (cells-push out weight) (cells-push out style) (cells-push out width)
+  (cells-push out (bytes-len family)) (cells-push out (bytes-len full)) (cells-push out (bytes-len ps)) (cells-push out (blob-len path))
+  (let [^:mut ^I32 part 0]
+   (while (< part 4)
+    (let [^:mut ^I32 j 0 ^:mut ^I32 n (bytes-len family)]
+     (if (== part 1) (set n (bytes-len full))) (if (== part 2) (set n (bytes-len ps))) (if (== part 3) (set n (blob-len path)))
+     (while (< j n)
+      (let [^:mut ^I32 v 0]
+       (if (== part 0) (set v (bytes-at family j))) (if (== part 1) (set v (bytes-at full j)))
+       (if (== part 2) (set v (bytes-at ps j))) (if (== part 3) (set v (blob-u8 path j)))
+       (cells-push out v) (set j (+ j 1)))) (set part (+ part 1)))))) (return 1))
+;; Rebase a TTC member's directory into a standalone sfnt, retaining all tables.
+(defn ^I32 sf-extract-raw [^Blob b ^I32 member ^:mut ^Bytes out]
+ (let [^I32 off (sf-offset b member)]
+  (if (== (sf-directory b off) 0) (return 0))
+  (let [^I32 n (blob-u16 b (+ off 4)) ^I32 header (+ 12 (* n 16)) ^:mut ^I32 end header ^:mut ^I32 i 0]
+   (while (< i n)
+    (let [^I32 r (+ off (+ 12 (* i 16))) ^I32 size (sf-u32 b (+ r 12))]
+     (if (> size (- 33554432 end)) (return 0))
+     (set end (+ end (* (quot (+ size 3) 4) 4))) (set i (+ i 1))))
+   (let [^:mut ^I32 cursor header ^:mut ^I32 t 0]
+    ;; Directory bytes are copied with their offsets rewritten during a second build.
+    (bytes-drop out 0)
+    (set i 0) (while (< i 12) (do (bytes-push out (blob-u8 b (+ off i))) (set i (+ i 1))))
+    (while (< t n)
+     (let [^I32 r (+ off (+ 12 (* t 16))) ^I32 size (sf-u32 b (+ r 12)) ^:mut ^I32 j 0]
+      (while (< j 8) (do (bytes-push out (blob-u8 b (+ r j))) (set j (+ j 1))))
+      (bytes-push out (quot cursor 16777216)) (bytes-push out (rem (quot cursor 65536) 256))
+      (bytes-push out (rem (quot cursor 256) 256)) (bytes-push out (rem cursor 256))
+      (set j 12) (while (< j 16) (do (bytes-push out (blob-u8 b (+ r j))) (set j (+ j 1))))
+      (set cursor (+ cursor (* (quot (+ size 3) 4) 4))) (set t (+ t 1))))
+    (set t 0)
+    (while (< t n)
+     (let [^I32 r (+ off (+ 12 (* t 16))) ^I32 at (sf-u32 b (+ r 8)) ^I32 size (sf-u32 b (+ r 12)) ^:mut ^I32 j 0]
+      (while (< j size)
+       (do (if (and (== (sf-u32 b r) 1751474532) (>= j 8) (< j 12))
+             (bytes-push out 0) (bytes-push out (blob-u8 b (+ at j))))
+           (set j (+ j 1))))
+      (while (!= (rem (bytes-len out) 4) 0) (bytes-push out 0))
+      (set t (+ t 1))))))) (return 1))
+
+(defn ^:pub ^I32 sf-extract [^Blob b ^I32 member ^:mut ^Bytes out]
+ (let [^Bytes raw (new-bytes) ^:mut ^I64 sum (i64 0) ^I64 modulus (* (i64 65536) (i64 65536)) ^:mut ^I32 at 0 ^:mut ^I32 head -1]
+  (if (== (sf-extract-raw b member raw) 0) (return 0))
+  (let [^I32 rec (sf-table (bytes-blob raw) 0 1751474532)]
+   (if (>= rec 0) (if (>= (sf-u32 (bytes-blob raw) (+ rec 12)) 12) (set head (+ (sf-u32 (bytes-blob raw) (+ rec 8)) 8)))))
+  (while (< at (bytes-len raw))
+   (do (set sum (rem (+ sum (+ (* (i64 (bytes-at raw at)) (i64 16777216))
+                  (+ (* (i64 (bytes-at raw (+ at 1))) (i64 65536))
+                   (+ (* (i64 (bytes-at raw (+ at 2))) (i64 256)) (i64 (bytes-at raw (+ at 3))))))) modulus))
+       (set at (+ at 4))))
+  (let [^I64 adjustment (rem (+ (- (i64 2981146554) sum) modulus) modulus) ^:mut ^I32 j 0]
+   (while (< j (bytes-len raw))
+    (do (if (and (>= head 0) (>= j head) (< j (+ head 4)))
+          (let [^:mut ^I64 divisor (i64 1) ^:mut ^I32 power (- 3 (- j head))]
+           (while (> power 0) (do (set divisor (* divisor (i64 256))) (set power (- power 1))))
+           (bytes-push out (i32 (rem (quot adjustment divisor) (i64 256)))))
+          (bytes-push out (bytes-at raw j)))
+        (set j (+ j 1)))))) (return 1))

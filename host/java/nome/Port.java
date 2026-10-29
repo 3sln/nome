@@ -381,4 +381,28 @@ public final class Port {
             default: return 0;
         }
     }
+
+    // @kin:link:form:font-scan: {:template "nome.Port.fontScan({0}, {1})" :arity 2}
+    public static int fontScan(Bytes paths,Bytes stamp) {
+        var roots=new java.util.ArrayList<java.nio.file.Path>();
+        String override=System.getenv("NOME_FONT_PATH"),home=System.getProperty("user.home"),os=System.getProperty("os.name");
+        if(override!=null){if(!override.isEmpty())for(String p:override.split(java.util.regex.Pattern.quote(java.io.File.pathSeparator)))roots.add(java.nio.file.Path.of(p));}
+        else if(os.startsWith("Mac")){for(String p:new String[]{"/System/Library/Fonts","/Library/Fonts",home+"/Library/Fonts"})roots.add(java.nio.file.Path.of(p));}
+        else if(os.startsWith("Windows")){roots.add(java.nio.file.Path.of(System.getenv("WINDIR"),"Fonts"));roots.add(java.nio.file.Path.of(System.getenv("LOCALAPPDATA"),"Microsoft","Windows","Fonts"));}
+        else {for(String p:new String[]{"/usr/share/fonts","/usr/local/share/fonts",home+"/.local/share/fonts",home+"/.fonts"})roots.add(java.nio.file.Path.of(p));}
+        var facts=new java.util.ArrayList<String>();var files=new java.util.ArrayList<String>();
+        for(var root:roots){facts.add(root.toString()+"\0");try {
+            java.nio.file.Files.walkFileTree(root,new java.nio.file.SimpleFileVisitor<java.nio.file.Path>() {
+                void fact(java.nio.file.Path p,java.nio.file.attribute.BasicFileAttributes a){facts.add(p+"\0"+a.lastModifiedTime().to(java.util.concurrent.TimeUnit.NANOSECONDS)+":"+a.size()+"\0");}
+                public java.nio.file.FileVisitResult preVisitDirectory(java.nio.file.Path p,java.nio.file.attribute.BasicFileAttributes a){fact(p,a);return java.nio.file.FileVisitResult.CONTINUE;}
+                public java.nio.file.FileVisitResult visitFile(java.nio.file.Path p,java.nio.file.attribute.BasicFileAttributes a){try{a=java.nio.file.Files.readAttributes(p,java.nio.file.attribute.BasicFileAttributes.class);if(a.isRegularFile()){fact(p,a);files.add(p.toString());}}catch(java.io.IOException e){}return java.nio.file.FileVisitResult.CONTINUE;}
+                public java.nio.file.FileVisitResult visitFileFailed(java.nio.file.Path p,java.io.IOException e){return java.nio.file.FileVisitResult.CONTINUE;}
+            });
+        }catch(java.io.IOException e){}}
+        java.util.Comparator<String> utf8Order=(a,b)->java.util.Arrays.compareUnsigned(a.getBytes(StandardCharsets.UTF_8),b.getBytes(StandardCharsets.UTF_8));facts.sort(utf8Order);files.sort(utf8Order);
+        for(String f:facts)for(byte b:f.getBytes(StandardCharsets.UTF_8))bytesPush(stamp,b&255);
+        for(String f:files){for(byte b:f.getBytes(StandardCharsets.UTF_8))bytesPush(paths,b&255);bytesPush(paths,0);}return files.size();
+    }
+    // @kin:link:form:font-read: {:template "nome.Port.fontRead({0}, {1}, {2})" :arity 3}
+    public static int fontRead(byte[] path,int most,Bytes out){try(var f=java.nio.file.Files.newInputStream(java.nio.file.Path.of(new String(path,StandardCharsets.UTF_8)))){byte[] b=f.readNBytes(most+1);if(b.length>most)return 0;for(byte v:b)bytesPush(out,v&255);return 1;}catch(java.io.IOException e){return 0;}}
 }

@@ -110,12 +110,31 @@ public final class Resolvefont {
                             while (i < count) {
                                 int fmt = Fontface.srcAt(list, i, Fontface.sfFormat());
                                 int t = Fontface.srcAt(list, i, Fontface.sfAt());
-                                if ((Fontface.srcAt(list, i, Fontface.sfOk()) == 1) && (Fontface.srcAt(list, i, Fontface.sfKind()) == Fontface.skUrl()) && ((fmt == Fontface.fmtNone()) || (fmt == Fontface.fmtTruetype()) || (fmt == Fontface.fmtOpentype()) || (fmt == Fontface.fmtWoff()) || (fmt == Fontface.fmtWoff2())) && (t >= 0)) {
+                                if ((Fontface.srcAt(list, i, Fontface.sfOk()) == 1) && ((Fontface.srcAt(list, i, Fontface.sfKind()) == Fontface.skUrl()) || (Fontface.srcAt(list, i, Fontface.sfKind()) == Fontface.skLocal())) && ((fmt == Fontface.fmtNone()) || (fmt == Fontface.fmtTruetype()) || (fmt == Fontface.fmtOpentype()) || (fmt == Fontface.fmtWoff()) || (fmt == Fontface.fmtWoff2())) && (t >= 0)) {
                                     if (Fontface.textSpan(toks, t) > 0) {
                                         nome.Port.Bytes ref = nome.Port.newBytes();
                                         nome.Port.Bytes url = nome.Port.newBytes();
-                                        Resolveplan.rpRef(src, Fontface.textAt(toks, t), Fontface.textSpan(toks, t), ref);
-                                        if (Resolveplan.rpUrl(base, nome.Port.bytesBlob(ref), url) == 1) {
+                                        int resolved = 0;
+                                        if (Fontface.srcAt(list, i, Fontface.sfKind()) == Fontface.skLocal()) {
+                                            int localEnd = t;
+                                            nome.Port.Cells localName = nome.Port.newCells();
+                                            while ((localEnd < nome.Port.cellsLen(toks)) && (nome.Port.cellsAt(toks, localEnd) != Csstokens.ctRparen())) {
+                                                localEnd += 3;
+                                            }
+                                            int localN = Fontpick.fpCanon(localName, src, toks, t, localEnd);
+                                            int localI = 0;
+                                            if (localN > 0) {
+                                                while (localI < localN) {
+                                                    Systemfontmeta.sfUtf8(ref, nome.Port.cellsAt(localName, localI));
+                                                    localI += 1;
+                                                }
+                                                resolved = Systemfonts.sfLocal(nome.Port.bytesBlob(ref), url);
+                                            }
+                                        } else {
+                                            Resolveplan.rpRef(src, Fontface.textAt(toks, t), Fontface.textSpan(toks, t), ref);
+                                            resolved = Resolveplan.rpUrl(base, nome.Port.bytesBlob(ref), url);
+                                        }
+                                        if (resolved == 1) {
                                             nome.Port.cellsPush(rows, group);
                                             nome.Port.cellsPush(rows, fa);
                                             nome.Port.cellsPush(rows, nome.Port.bytesLen(family));

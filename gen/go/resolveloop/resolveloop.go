@@ -10,6 +10,7 @@ import (
 	"nome/gradientcontext"
 	"nome/imagebudget"
 	"nome/port"
+	"nome/props"
 	"nome/resolvefont"
 	"nome/resolveplan"
 	"nome/selectors"
@@ -18,6 +19,7 @@ import (
 	"nome/substitute"
 	"nome/svginline"
 	"nome/svgresolve"
+	"nome/systemfonts"
 	"nome/tags"
 )
 
@@ -433,18 +435,35 @@ func RsImagePlan(nodes *port.Cells, attrs *port.Cells, text *port.Cells, els *po
 func RsCssPlan(st *port.Cells, style *port.Cells, index *port.Cells, nodes *port.Cells, els *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, arena *port.Cells, bases [][]byte, base []byte, dpr int32, root int32, vw int32, vh int32, rows *port.Cells, names *port.Bytes) int32 {
 	port.CellsDrop(rows, 0)
 	port.BytesDrop(names, 0)
-	var props *port.Cells = port.NewCells()
+	var urlprops *port.Cells = port.NewCells()
 	var value *port.Bytes = port.NewBytes()
 	var info *port.Cells = port.NewCells()
 	var code int32 = RsCode(st)
 	var p int32 = 0
-	if code == 0 {
-		substitute.SuUrlProps(style, cdt, cdx, cdb, props)
-	} else {
-		substitute.SuUrlProps(arena, cdt, cdx, cdb, props)
+	if settings.SkOf(settings.SkFontSources()) > 0 {
+		var fontEl int32 = 0
+		for fontEl < port.CellsLen(els) {
+			var element int32 = port.CellsAt(els, fontEl)
+			var family *port.Bytes = port.NewBytes()
+			if code == 0 {
+				substitute.SuText(style, index, nodes, cnames, ctext, cdt, cdx, cdb, element, props.PropFontFamily(), family)
+			} else {
+				var fontRow int32 = computed.SvFind(arena, port.NewCells(), element, props.PropFontFamily(), 0, 1)
+				if fontRow >= 0 {
+					substitute.SuPseudoText(style, index, nodes, cnames, ctext, cdt, cdx, cdb, arena, code, element, fontRow, 0, family)
+				}
+			}
+			systemfonts.SfRequest(port.BytesBlob(family), 11, st)
+			fontEl += 1
+		}
 	}
-	for p < port.CellsLen(props) {
-		var prop int32 = port.CellsAt(props, p)
+	if code == 0 {
+		substitute.SuUrlProps(style, cdt, cdx, cdb, urlprops)
+	} else {
+		substitute.SuUrlProps(arena, cdt, cdx, cdb, urlprops)
+	}
+	for p < port.CellsLen(urlprops) {
+		var prop int32 = port.CellsAt(urlprops, p)
 		var i int32 = 0
 		for i < port.CellsLen(els) {
 			var el int32 = port.CellsAt(els, i)
@@ -606,6 +625,7 @@ func RsNext(st *port.Cells, sheets int32, rows *port.Cells, names *port.Bytes, p
 			if i < sheets {
 				return rsCommand(st, RsPlanFonts())
 			}
+			systemfonts.SfPlan(st, 11, rows, names)
 			rsPhase(st, 10)
 		}
 	}
@@ -813,7 +833,7 @@ func RsApply(st *port.Cells, rows *port.Cells, names *port.Bytes, pending *port.
 	}
 	if cmd == RsAppendFace() {
 		var group int32 = port.CellsAt(rows, i*9)
-		if port.CellsAt(rows, (i*9)+7) == 0 {
+		if port.CellsAt(rows, (i*9)+7) <= 0 {
 			rsCount(st)
 		}
 		for (RsAt(st) < (port.CellsLen(rows) / 9)) && (port.CellsAt(rows, RsAt(st)*9) == group) {

@@ -36,10 +36,30 @@ Length and CRC32 are checked before font admission; corruption refuses with
 `bundled-font-integrity`. The pins gate additionally checks SHA-256.
 
 `Config.setting("font-sources", "bundled")` explicitly selects the default.
-The spellings `bundled+system` and `system+bundled` are recognized and refused
-until slice B2 implements system lookup. `local()` is unavailable in bundled
-mode, so a source list continues to its next supported URL. No native font
-directory is read implicitly.
+`bundled+system` tries bundled families before system families;
+`system+bundled` reverses that order. Authored faces, including B1 generic and compatible-alias mappings, keep priority in both.
+`local()` resolves full or PostScript face names only with system sources on,
+otherwise its source list continues to the next supported URL. Wasm and browser
+builds have no system source and retain bundled fallback in either mode.
+
+**Determinism:** system modes depend on installed fonts. Installing, removing or
+updating a font can change layout and PDF bytes. Use the default `bundled` for
+portable byte-identical output; it reads no system font directories.
+
+Native hosts enumerate Linux `/usr/share/fonts`, `/usr/local/share/fonts`,
+`~/.local/share/fonts`, `~/.fonts`; macOS `/System/Library/Fonts`,
+`/Library/Fonts`, `~/Library/Fonts`; and Windows `%WINDIR%\Fonts` and
+`%LOCALAPPDATA%\Microsoft\Windows\Fonts`. Nested directories are included.
+Kin reads Unicode `name` and OS/2 metadata, including every TTC/OTC member,
+and uses the existing stretch/style/weight matcher. Full programs are loaded
+for requested families and explicit local candidates. The bounded process
+index invalidates on directory mtimes and file path/mtime/size changes.
+
+`NOME_FONT_PATH` replaces those roots with a platform-path-separator-delimited
+list (colon on Unix, semicolon on Windows). Empty means no system fonts.
+`bb system-fonts` creates a temporary inventory and checks the same fonts and
+PDFs in all four hosts. `bb system-fonts --smoke` additionally exercises actual
+installed fonts; real-machine results are never a fixture oracle.
 
 Go embeds `host/go/resources/fonts/*.ttf` using `go:embed`. Rust uses native-only
 `include_bytes!` resources; the C library and pod link those same bytes. Java

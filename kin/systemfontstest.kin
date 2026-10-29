@@ -1,0 +1,99 @@
+(ns nome.systemfontstest
+ (:require [nome.lang :refer [I32 Blob Bytes Cells new-bytes new-cells bytes-len bytes-at bytes-push bytes-blob]]
+           [nome.port :refer [cells-len cells-at cells-push cells-set]]
+           [nome.test :refer [deftest assert-eq text-blob]]
+           [nome.systemfontmeta :refer [sf-members sf-offset sf-directory sf-name sf-index-face sf-extract sf-u32]]
+           [nome.systemfonts :refer [sf-request sf-canon]]
+           [nome.systemfontcache :refer [sf-cache-load sf-cache-store]]
+           [kin.lang :refer [defn return let set while if do + - * quot rem < ==]]))
+(defn ^I32 st16 [^:mut ^Bytes out ^I32 n]
+ (bytes-push out (quot n 256)) (bytes-push out (rem n 256)) (return 0))
+(defn ^I32 st32 [^:mut ^Bytes out ^I32 n]
+ (st16 out (quot n 65536)) (st16 out (rem n 65536)) (return 0))
+(defn ^I32 st-font [^:mut ^Bytes out ^I32 base ^I32 weight]
+ (st32 out 65536) (st16 out 2) (st16 out 32) (st16 out 1) (st16 out 0)
+ (st32 out 1851878757) (st32 out 0) (st32 out (+ base 44)) (st32 out 70)
+ (st32 out 1330851634) (st32 out 0) (st32 out (+ base 114)) (st32 out 64)
+ (st16 out 0) (st16 out 4) (st16 out 54)
+ (let [^:mut ^I32 i 0]
+  (while (< i 4)
+   (do (st16 out 3) (st16 out 1) (st16 out 1033)
+    (if (== i 0) (st16 out 1)) (if (== i 1) (st16 out 4)) (if (== i 2) (st16 out 6)) (if (== i 3) (st16 out 16))
+    (st16 out 4) (st16 out (* i 4)) (set i (+ i 1)))))
+ ;; Family legacy AB, full CD, PS EF, typographic GH.
+ (let [^:mut ^I32 cp 65] (while (< cp 73) (do (st16 out cp) (set cp (+ cp 1)))))
+ (st16 out 4) (st16 out 0) (st16 out weight) (st16 out 3)
+ (let [^:mut ^I32 j 8] (while (< j 62) (do (bytes-push out 0) (set j (+ j 1)))))
+ (st16 out 513) (return 0))
+(deftest test-system-index-reads-names-weight-width-and-oblique
+ (let [^Bytes font (new-bytes) ^Bytes name (new-bytes) ^Cells rows (new-cells)]
+  (st-font font 0 650)
+  (assert-eq (sf-members (bytes-blob font)) 1 "single sfnt")
+  (assert-eq (sf-directory (bytes-blob font) 0) 1 "checked directory")
+  (assert-eq (sf-name (bytes-blob font) 0 16 name) 1 "typographic family")
+  (assert-eq (bytes-at name 0) 71 "G") (assert-eq (bytes-at name 1) 72 "H")
+  (assert-eq (sf-index-face (bytes-blob font) 0 (text-blob "fixture.ttf") rows) 1 "indexed")
+  (assert-eq (cells-at rows 2) 650 "OS2 weight")
+  (assert-eq (cells-at rows 3) 2 "oblique bit wins over italic")
+  (assert-eq (cells-at rows 4) 3 "condensed width")
+  (assert-eq (cells-at rows 5) 2 "name16 preferred over name1")
+  (assert-eq (cells-at rows 9) 71 "indexed family starts G from name16")
+  (assert-eq (cells-at rows 10) 72 "indexed family ends H from name16")))
+(deftest test-system-ttc-members-use-absolute-table-offsets
+ (let [^Bytes ttc (new-bytes) ^Cells rows (new-cells) ^Bytes extracted (new-bytes)]
+  (st32 ttc 1953784678) (st32 ttc 65536) (st32 ttc 2) (st32 ttc 20) (st32 ttc 198)
+  (st-font ttc 20 400) (st-font ttc 198 700)
+  (assert-eq (sf-members (bytes-blob ttc)) 2 "all TTC members")
+  (assert-eq (sf-offset (bytes-blob ttc) 1) 198 "second member")
+  (assert-eq (sf-index-face (bytes-blob ttc) 1 (text-blob "fixture.ttc") rows) 1 "index second")
+  (assert-eq (cells-at rows 1) 1 "member identity retained")
+  (assert-eq (cells-at rows 2) 700 "second member weight")
+  (assert-eq (sf-extract (bytes-blob ttc) 1 extracted) 1 "standalone extraction")
+  (assert-eq (sf-directory (bytes-blob extracted) 0) 1 "reconstructed directory bounds")
+  (assert-eq (sf-u32 (bytes-blob extracted) 20) 44 "rebased first table")
+  (assert-eq (sf-u32 (bytes-blob extracted) 36) 116 "second table aligned")))
+(deftest test-system-malformed-directories-and-collections-are-absent
+ (assert-eq (sf-members (text-blob "short")) 0 "short file")
+ (assert-eq (sf-directory (text-blob "short") 0) 0 "no unchecked read")
+ (let [^Bytes bad (new-bytes)]
+  (st32 bad 1953784678) (st32 bad 65536) (st32 bad 4097)
+  (assert-eq (sf-members (bytes-blob bad)) 0 "bounded TTC count"))
+ (let [^Bytes font (new-bytes)]
+  (st-font font 2147483000 400)
+  (assert-eq (sf-directory (bytes-blob font) 0) 0 "out-of-file offsets")))
+(deftest test-system-request-canonicalization-preserves-generic-distinction
+ (let [^Cells requests (new-cells) ^Cells name (new-cells)]
+  (sf-request (text-blob "serif, 'serif', Times  New Roman") 0 requests)
+  (assert-eq (cells-at requests 1) 0 "bare serif maps Tinos")
+  (assert-eq (cells-at requests 8) -1 "quoted serif is literal")
+  (assert-eq (sf-canon (text-blob "A\\B") name) 3 "sfnt names are not CSS escapes")
+  (assert-eq (cells-at name 1) 92 "literal backslash")))
+(deftest test-system-index-cache-is-keyed-and-copies-snapshots
+ (let [^Cells value (new-cells) ^Cells readback (new-cells)]
+  (cells-push value 7) (sf-cache-store (text-blob "fixture/mtime1") value)
+  (cells-set value 0 8)
+  (assert-eq (sf-cache-load (text-blob "fixture/mtime1") readback) 1 "same facts")
+  (assert-eq (cells-at readback 0) 7 "copy at insertion")
+  (cells-set readback 0 9)
+  (assert-eq (sf-cache-load (text-blob "fixture/mtime1") readback) 1 "second read")
+  (assert-eq (cells-at readback 0) 7 "copy at lookup")
+  (assert-eq (sf-cache-load (text-blob "fixture/mtime2") readback) 0 "directory change misses")
+  (assert-eq (cells-len readback) 0 "miss clears output")))
+
+(deftest test-system-names-decode-surrogates-and-refuse-partial-aliases
+ (let [^Bytes original (new-bytes) ^Bytes unicode (new-bytes) ^Bytes broken (new-bytes)
+       ^Bytes name (new-bytes) ^Bytes absent (new-bytes) ^:mut ^I32 i 0]
+  (st-font original 0 400)
+  (while (< i (bytes-len original))
+   (let [^:mut ^I32 v (bytes-at original i)]
+    (if (== i 102) (set v 216)) (if (== i 103) (set v 60))
+    (if (== i 104) (set v 220)) (if (== i 105) (set v 161))
+    (bytes-push unicode v)
+    (if (== i 104) (set v 0)) (if (== i 105) (set v 65))
+    (bytes-push broken v) (set i (+ i 1))))
+  (assert-eq (sf-name (bytes-blob unicode) 0 4 name) 1 "full name U+1F0A1")
+  (assert-eq (bytes-len name) 4 "surrogate pair makes one UTF8 scalar")
+  (assert-eq (bytes-at name 0) 240 "four-byte lead")
+  (assert-eq (bytes-at name 3) 161 "last continuation")
+  (assert-eq (sf-name (bytes-blob broken) 0 4 absent) 0 "broken pair refused")
+  (assert-eq (bytes-len absent) 0 "no partial local alias")))

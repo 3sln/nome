@@ -1,0 +1,10 @@
+;; Immutable process index; byte-keyed directory/file facts, bounded snapshots.
+(ns nome.systemfontcache
+ (:require [nome.lang :refer [I32 Blob Cells]]
+           [nome.port :refer [cells-len cells-at cells-drop cells-push]]
+           [kin.lang :refer [defdata]]))
+(defdata ^:pub font-index :emitter kin.memo/arena-cache :data 1048576
+ :load sf-cache-load :store sf-cache-store :key-ops [:bytes]
+ :value-ops [cells-len cells-at cells-drop cells-push]
+ :accessors {^I32 sf-cache-load [^Blob facts ^:mut ^Cells out]
+             ^I32 sf-cache-store [^Blob facts ^Cells value]})

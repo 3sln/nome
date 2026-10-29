@@ -277,6 +277,10 @@ impl Resources {
         if let Some(hit) = self.cache.get(&url) {
             return hit.clone();
         }
+        if scheme == "nome-system" {
+            let mut b=Vec::new();let out=if crate::nome::systemfonts::sf_load(url.as_bytes(),&mut b)==1 {self.charge(Outcome::Found(b),0)}else{Outcome::Absent};
+            self.cache.insert(url,out.clone());return out;
+        }
         if scheme == "nome-font" && crate::nome::bundledfonts::bf_id(url.as_bytes()) < 0 { return Outcome::Absent; }
         #[cfg(not(target_arch="wasm32"))]
         if scheme == "nome-font" {

@@ -231,6 +231,9 @@ public final class Resources {
         if (scheme.equals("data")) return decodeData(url);
         Outcome hit = cache.get(url);
         if (hit != null) return hit;
+        if (scheme.equals("nome-system")) {
+            var b=new Port.Bytes();var out=Systemfonts.sfLoad(utf8(url),b)==1?charge(Outcome.found(Port.bytesBlob(b)),0):Outcome.absent();cache.put(url,out);return out;
+        }
         if (scheme.equals("nome-font")) {
             int id=Bundledfonts.bfId(utf8(url));
             if(id<0)return Outcome.absent();

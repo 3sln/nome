@@ -8,6 +8,8 @@ import (
 	"nome/csstokens"
 	"nome/fontmatch"
 	"nome/port"
+	"nome/settings"
+	"nome/systemfontdata"
 	"nome/urange"
 )
 
@@ -312,6 +314,7 @@ func FpPick(b []byte, toks *port.Cells, from int32, to int32, names *port.Cells,
 	// families at once, which is what makes the list a fallback
 	// rather than a pool.
 	var n int32 = fontmatch.FcCount(faces)
+	var sourceMode int32 = settings.SkOf(settings.SkFontSources())
 	if n == 0 {
 		return -1
 	}
@@ -341,13 +344,69 @@ func FpPick(b []byte, toks *port.Cells, from int32, to int32, names *port.Cells,
 					if pass == 2 {
 						nameKind = 3
 					}
-					if family >= 0 {
-						if bundledfonts.BfFamily(text, at, nameN, nameKind) == family {
-							match = 1
+					if sourceMode == 0 {
+						if family >= 0 {
+							if bundledfonts.BfFamily(text, at, nameN, nameKind) == family {
+								match = 1
+							}
+						} else if generic == 0 {
+							if pass == 0 {
+								match = same(text, at, nameN, scratch, 0, want)
+							}
 						}
-					} else if generic == 0 {
+					} else {
+						var system int32 = 0
+						var prefix int32 = 0
+						if nameN >= 12 {
+							for prefix < 12 {
+								if port.CellsAt(text, at+prefix) != systemfontdata.SfWords[systemfontdata.SfSpans[2]+prefix] {
+									prefix = 13
+								} else {
+									prefix += 1
+								}
+							}
+							if prefix == 12 {
+								system = 1
+							}
+						}
 						if pass == 0 {
-							match = same(text, at, nameN, scratch, 0, want)
+							if (system == 0) && (bundledfonts.BfFamily(text, at, nameN, 3) < 0) {
+								if generic == 0 {
+									match = same(text, at, nameN, scratch, 0, want)
+								}
+							}
+						}
+						if pass > 0 {
+							var systemPass int32 = 2
+							if sourceMode == 2 {
+								systemPass = 1
+							}
+							if system == 1 {
+								if pass == systemPass {
+									if generic == 0 {
+										match = same(text, at+12, nameN-12, scratch, 0, want)
+									}
+									if family >= 0 {
+										var alias int32 = bundledfonts.BfFamily(text, at+12, nameN-12, 2)
+										if alias < 0 {
+											alias = bundledfonts.BfFamily(text, at+12, nameN-12, 3)
+										}
+										if alias == family {
+											match = 1
+										}
+									}
+								}
+							} else if pass != systemPass {
+								var bundledFamily int32 = family
+								if bundledFamily < 0 {
+									bundledFamily = bundledfonts.BfFamily(scratch, 0, want, 3)
+								}
+								if bundledFamily >= 0 {
+									if bundledfonts.BfFamily(text, at, nameN, 3) == bundledFamily {
+										match = 1
+									}
+								}
+							}
 						}
 					}
 					if match == 1 {
@@ -360,6 +419,32 @@ func FpPick(b []byte, toks *port.Cells, from int32, to int32, names *port.Cells,
 			var got int32 = fontmatch.FmSift(faces, stretch, style, angle, weight, live, rank)
 			if got >= 0 {
 				return got
+			}
+			if (sourceMode > 0) && (pass == 0) {
+				var authorGroup int32 = bundledfonts.BfFamily(scratch, 0, want, 2)
+				var authorRow int32 = 0
+				if generic == 1 {
+					authorGroup = bundledfonts.BfFamily(scratch, 0, want, 1)
+				}
+				if authorGroup >= 0 {
+					port.CellsDrop(live, 0)
+					for authorRow < n {
+						var authorOk int32 = 0
+						if authorRow < FnCount(names) {
+							var authorAt int32 = FnAt(names, authorRow, NfAt())
+							var authorN int32 = FnAt(names, authorRow, NfN())
+							if bundledfonts.BfFamily(text, authorAt, authorN, 0) == authorGroup {
+								authorOk = fontmatch.FmCovers(cover, ranges, authorRow, cp)
+							}
+						}
+						port.CellsPush(live, authorOk)
+						authorRow += 1
+					}
+					var mappedAuthor int32 = fontmatch.FmSift(faces, stretch, style, angle, weight, live, rank)
+					if mappedAuthor >= 0 {
+						return mappedAuthor
+					}
+				}
 			}
 			pass += 1
 		}

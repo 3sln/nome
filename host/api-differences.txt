@@ -129,3 +129,8 @@ driver           Rust exposes the expansion loop's state as a value a host can
 # async expansion/resolve and split projection/emission boundaries. Raw ABI
 # callers supply their clock explicitly. Parallel workers inherit configured
 # limits/settings; task failures preserve the first submission's named error.
+
+# D1196 / PR.B2: native Go/Rust/Java/C# (and linked C/C++/pod) enumerate
+# opt-in platform font roots. Wasm/JS/browser have no system FontSource;
+# both priorities retain bundled fallback and local() has no installed match.
+# NOME_FONT_PATH is a native-only, hermetic directory override.

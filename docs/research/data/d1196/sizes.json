@@ -1,0 +1,12 @@
+{
+  "go executable": 25097442,
+  "rust executable": 14223352,
+  "java jar": 8115631,
+  "csharp assembly": 11396608,
+  "C static library": 24084880,
+  "pod executable": 14793000,
+  "wasm core": 8487029,
+  "font bytes": 6920476,
+  "fonts package directory": 6948578,
+  "fonts npm tarball": 3782027
+}
