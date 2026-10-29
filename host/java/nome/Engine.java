@@ -36,17 +36,8 @@ public final class Engine {
 
         /** Configured bound; takes precedence over NOME_LIMIT_*. */
         public Config limit(String name, int value) {
-            int kind;
-            switch (name) {
-            case "rounds": kind = nome.Limits.lkRounds(); break;
-            case "depth": kind = nome.Limits.lkDepth(); break;
-            case "nodes": kind = nome.Limits.lkNodes(); break;
-            case "bytes": kind = nome.Limits.lkBytes(); break;
-            case "pages": kind = nome.Limits.lkPages(); break;
-            case "resource": kind = nome.Limits.lkResource(); break;
-            case "expansions": kind = nome.Limits.lkExpansions(); break;
-            default: throw new IllegalArgumentException("`" + name + "` is not a limit nome has. It has: rounds, depth, nodes, bytes, pages, resource, expansions.");
-            }
+            int kind=nome.Limits.lkFind(name.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            if(kind<0)throw new IllegalArgumentException("`"+name+"` is not a limit nome has.");
             limits.put(kind, value);
             return this;
         }
@@ -440,7 +431,8 @@ public final class Engine {
      * builds its inputs -- the page geometry, the layout facts, the break values,
      * the floats' shapes -- and reads the arenas a `Projection` keeps.
      */
-    public nome.Projection project(nome.Document d, nome.Medium given) {
+    public nome.Projection project(nome.Document d, nome.Medium given) { long started=System.nanoTime(); nome.Projection result=projectStage(d,given);nome.Limits.lkStage(System.nanoTime()-started); return result; }
+    private nome.Projection projectStage(nome.Document d, nome.Medium given) {
         d.boxTree(this);
         // Kin selects geometry after root break propagation (D1124).
         nome.Port.Cells geo = nome.Port.newCells();
@@ -479,7 +471,8 @@ public final class Engine {
      *
      * Kin owns emission (HK.4); this binds pictures and the existing tables.
      */
-    public byte[] emit(nome.Projection p, nome.Document d) {
+    public byte[] emit(nome.Projection p, nome.Document d) { long started=System.nanoTime(); byte[] result=emitStage(p,d);nome.Limits.lkStage(System.nanoTime()-started); return result; }
+    private byte[] emitStage(nome.Projection p, nome.Document d) {
         nome.Projection.PaintInputs paint = p.paintInputs(this, d);
         nome.Port.Cells keys = nome.Port.newCells(), out = nome.Port.newCells();
         byte[][] pictures = d.emissionPictures(this, keys);
@@ -500,7 +493,8 @@ public final class Engine {
         return emit(project(d, m), d);
     }
 
-    public Document expand(String source) {
+    public Document expand(String source) { long started=System.nanoTime(); Document result=expandStage(source);nome.Limits.lkStage(System.nanoTime()-started); return result; }
+    private Document expandStage(String source) {
         // THE REGISTRY COMMENT IS PREPENDED TO THE SOURCE rather than spliced
         // into the tree (P7.1 slice 5), because a comment is a NODE and building
         // one by hand is DOM surgery the parser already does correctly -- and

@@ -8,6 +8,7 @@ import (
 	"nome/computed"
 	"nome/dom"
 	"nome/gradientcontext"
+	"nome/imagebudget"
 	"nome/port"
 	"nome/resolvefont"
 	"nome/resolveplan"
@@ -829,6 +830,13 @@ func RsFontPlan(st *port.Cells, loaded int32, src []byte, toks *port.Cells, rule
 		} else {
 			resolvefont.RfFonts(src, toks, rules, decls, base, rows, names)
 		}
+	}
+	return 0
+}
+
+func RsResourceBudget(cmd int32, outcome int32, src []byte, budget *port.Cells) int32 {
+	if (cmd == RsFetchImage()) && (outcome == 0) {
+		imagebudget.IbCharge(src, budget)
 	}
 	return 0
 }

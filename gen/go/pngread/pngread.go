@@ -5,6 +5,7 @@ package pngread
 
 import (
 	"nome/inflate"
+	"nome/limits"
 	"nome/lu"
 	"nome/png"
 	"nome/port"
@@ -316,13 +317,17 @@ func PrBpp(img []byte) int32 {
 	return whole
 }
 
+func PrRowbytesFor(width int32, channels int32, depth int32) int32 {
+	var bits int64 = int64(width) * (int64(channels) * int64(depth))
+	return limits.LkActual((bits + int64(7)) / int64(8))
+}
+
 func PrRowbytes(img []byte) int32 {
 	// §7.2: `the number of bytes per scanline is the number of
 	// bits per scanline rounded up to the next multiple of eight`,
 	// and the bits left over at the end of a row are padding that
 	// is not a pixel.
-	var bits int32 = PrWidth(img) * (PrChannels(PrColour(img)) * PrDepth(img))
-	return (bits + 7) / 8
+	return PrRowbytesFor(PrWidth(img), PrChannels(PrColour(img)), PrDepth(img))
 }
 
 func PrCrc(img []byte, from int32, to int32) int64 {
@@ -591,8 +596,7 @@ func PrPassHeight(img []byte, pass int32) int32 {
 }
 
 func PrPassRowbytes(img []byte, pass int32) int32 {
-	var bits int32 = PrPassWidth(img, pass) * (PrChannels(PrColour(img)) * PrDepth(img))
-	return (bits + 7) / 8
+	return PrRowbytesFor(PrPassWidth(img, pass), PrChannels(PrColour(img)), PrDepth(img))
 }
 
 func prAt(raw *port.Cells, i int32) int32 {
@@ -649,8 +653,15 @@ func PrSampleAt(raw *port.Cells, from int32, stride int32, depth int32, chans in
 	//
 	// `byte` cannot be a local in Go and `at` is taken by a sibling
 	// scope in this file, so the offset is `spot`.
-	var bit int32 = ((x * chans) + ch) * depth
-	var spot int32 = from + ((y * stride) + (bit / 8))
+	var bit int64 = ((int64(x) * int64(chans)) + int64(ch)) * int64(depth)
+	var cursor int64 = int64(from) + ((int64(y) * int64(stride)) + (bit / int64(8)))
+	if cursor < int64(0) {
+		return 0
+	}
+	if cursor >= int64(port.CellsLen(raw)) {
+		return 0
+	}
+	var spot int32 = int32(cursor)
 	if x < 0 {
 		return 0
 	}
@@ -672,7 +683,7 @@ func PrSampleAt(raw *port.Cells, from int32, stride int32, depth int32, chans in
 	if depth == 8 {
 		return port.CellsAt(raw, spot)
 	}
-	var within int32 = bit % 8
+	var within int32 = int32(bit % int64(8))
 	var shift int32 = (8 - depth) - within
 	var v int32 = port.CellsAt(raw, spot)
 	var i int32 = 0
@@ -689,8 +700,15 @@ func PrPutSample(raw *port.Cells, from int32, stride int32, depth int32, chans i
 	// there, clears the field and puts the value in it, because a
 	// byte holds up to eight pixels and seven of them are somebody
 	// else's.
-	var bit int32 = ((x * chans) + ch) * depth
-	var spot int32 = from + ((y * stride) + (bit / 8))
+	var bit int64 = ((int64(x) * int64(chans)) + int64(ch)) * int64(depth)
+	var cursor int64 = int64(from) + ((int64(y) * int64(stride)) + (bit / int64(8)))
+	if cursor < int64(0) {
+		return 0
+	}
+	if cursor >= int64(port.CellsLen(raw)) {
+		return 0
+	}
+	var spot int32 = int32(cursor)
 	if x < 0 {
 		return 0
 	}
@@ -715,7 +733,7 @@ func PrPutSample(raw *port.Cells, from int32, stride int32, depth int32, chans i
 		port.CellsSet(raw, spot, v)
 		return 0
 	}
-	var within int32 = bit % 8
+	var within int32 = int32(bit % int64(8))
 	var shift int32 = (8 - depth) - within
 	var top int32 = PrMax(depth)
 	var step int32 = 1
@@ -880,8 +898,23 @@ func PrRead(img []byte, raw *port.Cells, z *port.Cells, st *port.Cells, a *port.
 	if bad != PrOk() {
 		return bad
 	}
+	limits.LkPixelArea(PrWidth(img), PrHeight(img))
+	var filtered int32 = 0
+	var pass int32 = 0
+	if PrInterlace(img) == 1 {
+		for pass < PrPasses() {
+			var pw int32 = PrPassWidth(img, pass)
+			var ph int32 = PrPassHeight(img, pass)
+			if (pw > 0) && (ph > 0) {
+				filtered += (PrPassRowbytes(img, pass) + 1) * ph
+			}
+			pass += 1
+		}
+	} else {
+		filtered = (PrRowbytes(img) + 1) * PrHeight(img)
+	}
 	PrIdat(img, z)
-	if inflate.IzZlib(z, raw, st, a, b, c, d, e) != 0 {
+	if inflate.IzZlibLimit(z, raw, st, a, b, c, d, e, filtered) != 0 {
 		port.CellsDrop(raw, 0)
 		return PrBadData()
 	}
@@ -1197,7 +1230,7 @@ func PrIccp(img []byte, out *port.Cells, z *port.Cells, st *port.Cells, a *port.
 		port.CellsPush(z, port.BlobU8(img, from+k))
 		k += 1
 	}
-	if inflate.IzZlib(z, out, st, a, b, c, d, e) != 0 {
+	if inflate.IzZlibLimit(z, out, st, a, b, c, d, e, port.LimitOf(limits.LkResource())) != 0 {
 		port.CellsDrop(out, 0)
 		return 0
 	}

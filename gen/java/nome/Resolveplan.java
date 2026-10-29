@@ -821,6 +821,7 @@ public final class Resolveplan {
                             c += 1;
                         }
                         if (valid == 1) {
+                            Limits.lkCheck(Limits.lkImportDepth(), (long) ((chain).length + 1));
                             int lk = Sheet.importPart(src, toks, rules, r, Sheet.ipLayerKind());
                             if (lk == 1) {
                                 layer = Layers.lyAnon(ly, lytext, src, parent);

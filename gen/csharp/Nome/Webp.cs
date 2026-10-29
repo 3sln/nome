@@ -282,6 +282,8 @@ public static class Webp {
         if (header != 0) {
             return header;
         }
+        Limits.LkPixelArea(Webpbits.WbAt(0, info), Webpbits.WbAt(1, info));
+        Limits.LkPixelArea(Webpbits.WbAt(4, info), Webpbits.WbAt(5, info));
         int w = Webpbits.WbAt(4, info);
         int h = Webpbits.WbAt(5, info);
         int at = Webpbits.WbAt(7, info);

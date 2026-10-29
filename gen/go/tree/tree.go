@@ -6,6 +6,7 @@ package tree
 import (
 	"nome/cells"
 	"nome/dom"
+	"nome/limits"
 	"nome/port"
 	"nome/tags"
 	"nome/tokens"
@@ -1042,6 +1043,7 @@ func InsertElement(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Ce
 		dom.NodePut(nodes, el, dom.NfShadow(), frag)
 	}
 	port.CellsPush(stack, el)
+	limits.LkCheck(limits.LkTreeDepth(), int64(port.CellsLen(stack)))
 	return el
 }
 
@@ -1613,6 +1615,7 @@ func ReconstructAfe(nodes *port.Cells, attrs *port.Cells, text *port.Cells, stac
 			dom.InsertBefore(nodes, parent, made, mark)
 		}
 		port.CellsPush(stack, made)
+		limits.LkCheck(limits.LkTreeDepth(), int64(port.CellsLen(stack)))
 		port.CellsSet(afe, j, made)
 		j += 1
 	}
@@ -2028,6 +2031,7 @@ func declarativeShadow(b []byte, nodes *port.Cells, attrs *port.Cells, text *por
 	dom.NodePut(nodes, root, dom.NfParent(), host)
 	dom.NodePut(nodes, el, dom.NfShadow(), root)
 	port.CellsPush(stack, el)
+	limits.LkCheck(limits.LkTreeDepth(), int64(port.CellsLen(stack)))
 	return el
 }
 
@@ -2185,6 +2189,7 @@ func modeBeforeHtml(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.C
 	var root int32 = Stg(st, StDoc())
 	dom.AppendChild(nodes, root, implied)
 	port.CellsPush(stack, implied)
+	limits.LkCheck(limits.LkTreeDepth(), int64(port.CellsLen(stack)))
 	Sts(st, StHtml(), implied)
 	return anythingElseTo(st, MBeforeHead())
 }
@@ -2233,6 +2238,7 @@ func modeBeforeHead(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.C
 	var parent int32 = Current(stack)
 	dom.AppendChild(nodes, parent, implied)
 	port.CellsPush(stack, implied)
+	limits.LkCheck(limits.LkTreeDepth(), int64(port.CellsLen(stack)))
 	Sts(st, StHead(), implied)
 	return anythingElseTo(st, MInHead())
 }
@@ -2411,6 +2417,7 @@ func modeAfterHead(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Ce
 		if backInHead(tag) == 1 {
 			var head int32 = Stg(st, StHead())
 			port.CellsPush(stack, head)
+			limits.LkCheck(limits.LkTreeDepth(), int64(port.CellsLen(stack)))
 			modeInHead(b, nodes, attrs, text, stack, st, afe, toks)
 			dropHead(nodes, stack, head)
 			return 0
@@ -2437,6 +2444,7 @@ func modeAfterHead(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Ce
 	var parent int32 = Current(stack)
 	dom.AppendChild(nodes, parent, made)
 	port.CellsPush(stack, made)
+	limits.LkCheck(limits.LkTreeDepth(), int64(port.CellsLen(stack)))
 	Sts(st, StFramesetOk(), 1)
 	return anythingElseTo(st, MInBody())
 }
@@ -2961,6 +2969,7 @@ func insertForeign(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Ce
 	AddAttrs(b, nodes, attrs, text, toks, el, Stg(st, StAttrs()), Stg(st, StAttrsEnd()))
 	adjustAttrs(nodes, attrs, text, el, space)
 	port.CellsPush(stack, el)
+	limits.LkCheck(limits.LkTreeDepth(), int64(port.CellsLen(stack)))
 	return el
 }
 
@@ -3881,6 +3890,7 @@ func insertRenamed(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Ce
 	}
 	AddAttrs(b, nodes, attrs, text, toks, el, Stg(st, StAttrs()), Stg(st, StAttrsEnd()))
 	port.CellsPush(stack, el)
+	limits.LkCheck(limits.LkTreeDepth(), int64(port.CellsLen(stack)))
 	return el
 }
 
@@ -3903,6 +3913,7 @@ func synthElement(nodes *port.Cells, text *port.Cells, stack *port.Cells, tag in
 		dom.AppendChild(nodes, parent, el)
 	}
 	port.CellsPush(stack, el)
+	limits.LkCheck(limits.LkTreeDepth(), int64(port.CellsLen(stack)))
 	return el
 }
 
@@ -4815,6 +4826,7 @@ func FragmentRoot(b []byte, nodes *port.Cells, text *port.Cells, stack *port.Cel
 	Sts(st, StDoc(), doc)
 	dom.AppendChild(nodes, doc, root)
 	port.CellsPush(stack, root)
+	limits.LkCheck(limits.LkTreeDepth(), int64(port.CellsLen(stack)))
 	Sts(st, StHtml(), root)
 	Sts(st, StContext(), ctx)
 	Sts(st, StContextNs(), ctxNs)

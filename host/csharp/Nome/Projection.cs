@@ -128,11 +128,12 @@ public sealed class Projection {
     /// and each face's glyphs: `EpPages` (HK.4, D1074).</summary>
     internal int EmitFile(PaintInputs pin, byte[][] pictures, int bgBase, byte[][] faces,
             nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text,
-            byte[] t, nome.Port.Cells rows, byte[] baseurl, nome.Port.Cells links, nome.Port.Cells output) {
-        return nome.Emitfile.EfEmit(pin.Steps, pin.Colours, pin.Borders, pin.Radii,
+            byte[] t, nome.Port.Cells rows, byte[] baseurl, nome.Port.Cells links, nome.Port.Cells output, nome.Port.Cells sourceBudget) {
+        nome.Port.Cells rasterBudget=nome.Port.NewCells();nome.Limits.LkBudgetCopy(sourceBudget,rasterBudget);
+        return nome.Emitfile.EfEmitBudget(pin.Steps, pin.Colours, pin.Borders, pin.Radii,
             pin.Images, pin.Lattice, pin.Index, placed, windows, frags, texts, runs,
             mode, geo, prog, pages, pictures, svg, bgBase, faces, uni, boxes, nodes, attrs, text,
-            t, rows, baseurl, links, pin.Tags, output);
+            t, rows, baseurl, links, pin.Tags, output, rasterBudget);
     }
 
     internal void PrepareSVG(nome.Engine e,nome.Document d) {

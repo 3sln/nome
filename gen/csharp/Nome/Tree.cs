@@ -926,6 +926,7 @@ public static class Tree {
             Dom.NodePut(nodes, el, Dom.NfShadow(), frag);
         }
         nome.Port.CellsPush(stack, el);
+        Limits.LkCheck(Limits.LkTreeDepth(), (long) nome.Port.CellsLen(stack));
         return el;
     }
     internal static int RunNeighbour(nome.Port.Cells nodes, int parent, int mark) {
@@ -1467,6 +1468,7 @@ public static class Tree {
                 Dom.InsertBefore(nodes, parent, made, mark);
             }
             nome.Port.CellsPush(stack, made);
+            Limits.LkCheck(Limits.LkTreeDepth(), (long) nome.Port.CellsLen(stack));
             nome.Port.CellsSet(afe, j, made);
             j += 1;
         }
@@ -1864,6 +1866,7 @@ public static class Tree {
         Dom.NodePut(nodes, root, Dom.NfParent(), host);
         Dom.NodePut(nodes, el, Dom.NfShadow(), root);
         nome.Port.CellsPush(stack, el);
+        Limits.LkCheck(Limits.LkTreeDepth(), (long) nome.Port.CellsLen(stack));
         return el;
     }
     internal static int OpenTemplate(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells afe, nome.Port.Cells toks) {
@@ -2014,6 +2017,7 @@ public static class Tree {
         int root = Stg(st, StDoc());
         Dom.AppendChild(nodes, root, implied);
         nome.Port.CellsPush(stack, implied);
+        Limits.LkCheck(Limits.LkTreeDepth(), (long) nome.Port.CellsLen(stack));
         Sts(st, StHtml(), implied);
         return AnythingElseTo(st, MBeforeHead());
     }
@@ -2061,6 +2065,7 @@ public static class Tree {
         int parent = Current(stack);
         Dom.AppendChild(nodes, parent, implied);
         nome.Port.CellsPush(stack, implied);
+        Limits.LkCheck(Limits.LkTreeDepth(), (long) nome.Port.CellsLen(stack));
         Sts(st, StHead(), implied);
         return AnythingElseTo(st, MInHead());
     }
@@ -2233,6 +2238,7 @@ public static class Tree {
             if (BackInHead(tag) == 1) {
                 int head = Stg(st, StHead());
                 nome.Port.CellsPush(stack, head);
+                Limits.LkCheck(Limits.LkTreeDepth(), (long) nome.Port.CellsLen(stack));
                 ModeInHead(b, nodes, attrs, text, stack, st, afe, toks);
                 DropHead(nodes, stack, head);
                 return 0;
@@ -2259,6 +2265,7 @@ public static class Tree {
         int parent = Current(stack);
         Dom.AppendChild(nodes, parent, made);
         nome.Port.CellsPush(stack, made);
+        Limits.LkCheck(Limits.LkTreeDepth(), (long) nome.Port.CellsLen(stack));
         Sts(st, StFramesetOk(), 1);
         return AnythingElseTo(st, MInBody());
     }
@@ -2764,6 +2771,7 @@ public static class Tree {
         AddAttrs(b, nodes, attrs, text, toks, el, Stg(st, StAttrs()), Stg(st, StAttrsEnd()));
         AdjustAttrs(nodes, attrs, text, el, space);
         nome.Port.CellsPush(stack, el);
+        Limits.LkCheck(Limits.LkTreeDepth(), (long) nome.Port.CellsLen(stack));
         return el;
     }
     internal static int Presentational(byte[] b, nome.Port.Cells toks, int from, int to) {
@@ -3659,6 +3667,7 @@ public static class Tree {
         }
         AddAttrs(b, nodes, attrs, text, toks, el, Stg(st, StAttrs()), Stg(st, StAttrsEnd()));
         nome.Port.CellsPush(stack, el);
+        Limits.LkCheck(Limits.LkTreeDepth(), (long) nome.Port.CellsLen(stack));
         return el;
     }
     internal static int SynthElement(nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells stack, int tag) {
@@ -3680,6 +3689,7 @@ public static class Tree {
             Dom.AppendChild(nodes, parent, el);
         }
         nome.Port.CellsPush(stack, el);
+        Limits.LkCheck(Limits.LkTreeDepth(), (long) nome.Port.CellsLen(stack));
         return el;
     }
     internal static int LeaveSection(nome.Port.Cells nodes, nome.Port.Cells stack, nome.Port.Cells st) {
@@ -4568,6 +4578,7 @@ public static class Tree {
         Sts(st, StDoc(), doc);
         Dom.AppendChild(nodes, doc, root);
         nome.Port.CellsPush(stack, root);
+        Limits.LkCheck(Limits.LkTreeDepth(), (long) nome.Port.CellsLen(stack));
         Sts(st, StHtml(), root);
         Sts(st, StContext(), ctx);
         Sts(st, StContextNs(), ctxNs);

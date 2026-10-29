@@ -399,8 +399,14 @@ export class Engine {
   // the same answer by the route the other four hosts take: `nome_expand` runs all
   // of stage 0 and stage 1, and a document with nothing to expand reaches the same
   // fixpoint in nought steps.
+  _checkStage(started) {
+    const elapsed=BigInt(Math.max(1,Math.floor((performance.now()-started)*1000000)));
+    this._nome._guardCall(()=>this._x.nome_stage_check(elapsed));
+  }
+
   async expand(source) {
     if (this._expanders.size === 0) return this.expandSync(source);
+    const started=performance.now();
     const [p, n] = this._nome._send(source);
     const h = this._nome._guardCall(() => this._x.nome_parse(this._id, p, n));
     this._nome._free(p, n);
@@ -436,6 +442,7 @@ export class Engine {
       this._giveBack();
     }
     this._nome._guardCall(() => this._x.nome_settle(this._id, h));
+    this._checkStage(started);
     return doc;
   }
 
@@ -448,12 +455,19 @@ export class Engine {
       await this.resolve(doc);
       const m = this._x.nome_medium(medium.inline, medium.firstRoom,
                                     medium.nextRoom, medium.mode, medium.dir);
+      let projection=-1;
       try {
-        const n = this._nome._guardCall(() => this._x.nome_emit(this._id, doc._h, m));
+        let started=performance.now();
+        projection=this._nome._guardCall(()=>this._x.nome_project(this._id,doc._h,m));
+        if(projection<0)throw new Error("nome: cannot project document");
+        this._checkStage(started);
+        started=performance.now();
+        const n=this._nome._guardCall(()=>this._x.nome_emit_projected(this._id,doc._h,projection));
         if (n < 0) throw new Error("nome: cannot emit document");
+        this._checkStage(started);
         return new Uint8Array(this._x.memory.buffer, this._x.nome_result_ptr(), n).slice();
       } finally {
-        if (!this._nome.dead) this._x.nome_medium_drop(m);
+        if (!this._nome.dead) {this._x.nome_projection_drop(projection);this._x.nome_medium_drop(m);}
       }
     } finally {
       if (!this._nome.dead) doc.drop();
@@ -461,7 +475,8 @@ export class Engine {
   }
 
   async resolve(doc) {
-    return resolveRounds(this, doc);
+    const started=performance.now();const result=await resolveRounds(this, doc);
+    this._checkStage(started);return result;
   }
 
   // WHATEVER THE MODULE HAS DECIDED TO GIVE BACK, given back. Reading the list
@@ -514,6 +529,7 @@ export class Engine {
   // The one-call path, for an engine with no expanders: the whole of stage 0 and
   // stage 1 inside the module, which is what the four blocking hosts do.
   expandSync(source) {
+    const started=performance.now();
     const [p, n] = this._nome._send(source);
     // GUARDED, because this is where nome's named errors come from: a document
     // carrying two registry comments is REFUSED (SPEC §2.0.1) and a breached limit is
@@ -521,6 +537,7 @@ export class Engine {
     const h = this._nome._guardCall(() => this._x.nome_expand(this._id, p, n));
     this._nome._free(p, n);
     if (h < 0) throw new Error("nome: the engine refused the document");
+    this._checkStage(started);
     return new Document(this._nome, this._x, h);
   }
 }

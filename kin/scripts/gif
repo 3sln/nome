@@ -19,7 +19,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/nome-gif.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 ./kin/scripts/emit > /dev/null
-for m in gif cells; do
+for m in gif limits cells; do
   mkdir -p "$work/$m"
   cp "gen/go/$m/$m.go" "$work/$m/"
 done

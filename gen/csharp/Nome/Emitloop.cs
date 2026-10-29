@@ -411,7 +411,7 @@ public static class Emitloop {
         }
         return nome.Port.CellsLen(keeps);
     }
-    public static int EpPages(nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells images, nome.Port.Cells lattice, nome.Port.Cells index, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells texts, nome.Port.Cells runs, int mode, nome.Port.Cells geo, int prog, int pages, nome.Port.Cells imgrows, nome.Port.Cells imgbytes, nome.Port.Cells svgprepared, int bgbase, byte[][] faces, nome.Port.Cells streams, nome.Port.Cells pindex, nome.Port.Cells psizes, nome.Port.Cells patterns, nome.Port.Cells gforms, nome.Port.Cells gbytes, nome.Port.Cells alphas, nome.Port.Cells keeps, nome.Port.Cells kspan, nome.Port.Cells tags) {
+    public static int EpPagesBudget(nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells images, nome.Port.Cells lattice, nome.Port.Cells index, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells texts, nome.Port.Cells runs, int mode, nome.Port.Cells geo, int prog, int pages, nome.Port.Cells imgrows, nome.Port.Cells imgbytes, nome.Port.Cells svgprepared, int bgbase, byte[][] faces, nome.Port.Cells streams, nome.Port.Cells pindex, nome.Port.Cells psizes, nome.Port.Cells patterns, nome.Port.Cells gforms, nome.Port.Cells gbytes, nome.Port.Cells alphas, nome.Port.Cells keeps, nome.Port.Cells kspan, nome.Port.Cells tags, nome.Port.Cells limitBudget) {
         // Every page's display list as a content stream: the area moved
         // right by the left margin ahead of the page's operators (D959),
         // flipped against the box less the top margin, one entry of
@@ -454,10 +454,10 @@ public static class Emitloop {
             int at = 0;
             EpTaggedPageTape(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, pg, mode, path, quad, tape, index, geo, tags);
             if (Shadowvalue.SvStart(radii) < nome.Port.CellsLen(radii)) {
-                Shadowraster.SrExpand(tape, faces, imgbytes, imgrows);
+                Shadowraster.SrExpandBudget(tape, faces, imgbytes, imgrows, limitBudget);
             }
             if ((Clipeffect.HcStart(images) >= 0) || (Maskeffect.HmStart(images) >= 0)) {
-                int lowered = Svgimage.SiPageEffects(tape, faces, EpPageGeo(geo, prog, pg, Pagectx.PcxGeoBoxWidth()), EpFlip(geo, prog, pg), svgprepared, bgbase, imgbytes, imgrows);
+                int lowered = Svgimage.SiPageEffectsBudget(tape, faces, EpPageGeo(geo, prog, pg, Pagectx.PcxGeoBoxWidth()), EpFlip(geo, prog, pg), svgprepared, bgbase, imgbytes, imgrows, limitBudget);
                 if (lowered < 0) {
                     throw new System.ArgumentException("HTML mask lowering failed");
                 }
@@ -466,13 +466,13 @@ public static class Emitloop {
                 }
             }
             if (svg == 1) {
-                Svgimage.SiVariants(tape, imgbytes, imgrows, svgprepared, bgbase);
+                Svgimage.SiVariantsBudget(tape, imgbytes, imgrows, svgprepared, bgbase, limitBudget);
             }
             if (Imagerender.IrResolve(tape, 0, 0, bgbase, imgbytes, imgrows) < 0) {
                 throw new System.ArgumentException("image rendering scope failed");
             }
             if ((svg == 1) || (Filtervalue.FvPrograms(radii) == 1)) {
-                if (Filterpaint.FcResolve(tape, faces, EpPageGeo(geo, prog, pg, Pagectx.PcxGeoBoxWidth()), EpFlip(geo, prog, pg), bgbase, imgbytes, imgrows) < 0) {
+                if (Filterpaint.FcResolveBudget(tape, faces, EpPageGeo(geo, prog, pg, Pagectx.PcxGeoBoxWidth()), EpFlip(geo, prog, pg), bgbase, imgbytes, imgrows, limitBudget) < 0) {
                     throw new System.ArgumentException("CSS filter lowering requires an admitted source composite");
                 }
             }
@@ -574,6 +574,9 @@ public static class Emitloop {
         }
         EpGroupKeeps(pairs, nfaces, keeps, kspan);
         return pages;
+    }
+    public static int EpPages(nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells images, nome.Port.Cells lattice, nome.Port.Cells index, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells texts, nome.Port.Cells runs, int mode, nome.Port.Cells geo, int prog, int pages, nome.Port.Cells imgrows, nome.Port.Cells imgbytes, nome.Port.Cells svgprepared, int bgbase, byte[][] faces, nome.Port.Cells streams, nome.Port.Cells pindex, nome.Port.Cells psizes, nome.Port.Cells patterns, nome.Port.Cells gforms, nome.Port.Cells gbytes, nome.Port.Cells alphas, nome.Port.Cells keeps, nome.Port.Cells kspan, nome.Port.Cells tags) {
+        return EpPagesBudget(steps, colours, borders, radii, images, lattice, index, placed, windows, frags, texts, runs, mode, geo, prog, pages, imgrows, imgbytes, svgprepared, bgbase, faces, streams, pindex, psizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, nome.Port.NewCells());
     }
     public static int EpFontInputs(byte[] face, nome.Port.Cells keeps, nome.Port.Cells kspan, nome.Port.Cells uni, int f, nome.Port.Cells keep, nome.Port.Cells sub, nome.Port.Cells name, nome.Port.Cells funi) {
         int n = EpKeepCount(kspan, f);

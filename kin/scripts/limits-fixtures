@@ -1,0 +1,31 @@
+#!/usr/bin/env python3
+"""Small deterministic limits scenarios; all file URLs stay in this owned folder."""
+from pathlib import Path
+import sys,struct,zlib,base64,shutil
+repo=Path(__file__).resolve().parents[2];out=Path(sys.argv[1]);out.mkdir(parents=True,exist_ok=True)
+def png(w,h):
+ def chunk(k,b):return struct.pack('>I',len(b))+k+b+struct.pack('>I',zlib.crc32(k+b))
+ return b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',w,h,8,6,0,0,0))+chunk(b'IDAT',zlib.compress((b'\0'+b'\x20\x40\x80\xff'*w)*h))+chunk(b'IEND',b'')
+def data(m,b):return 'data:'+m+';base64,'+base64.b64encode(b).decode()
+def image(m,b):return '<img src="'+data(m,b)+'">'
+# The gate uses tracked decoder corpora, not external network resources.
+assets={
+ 'png':('image/png',png(4,3)),
+ 'webp':('image/webp',(repo/'test/webp/lossless-opaque-m0.webp').read_bytes()),
+ 'jpeg':('image/jpeg',(repo/'test/jpeg/rgb-444.jpg').read_bytes()),
+}
+for ext,folder,mime in [('gif','gif','image/gif'),('jp2','jp2','image/jp2')]:
+ paths=sorted((repo/'test'/folder).glob('*.'+ext));assert paths,(ext,folder)
+ assets[ext]=(mime,paths[0].read_bytes())
+cases={f'prod-pixels-{k}':image(*v) for k,v in assets.items()}
+cases['prod-pixels']=cases['prod-pixels-png']
+cases['prod-pixels-svg']='<svg xmlns="http://www.w3.org/2000/svg" width="80" height="40" style="display:block;filter:brightness(2)"><rect width="80" height="40" fill="white"/><rect width="40" height="40" fill="black" opacity=".75"/></svg>'
+cases['prod-pixels-total']=image('image/png',png(4,3))+image('image/png',png(5,2))
+(out/'first.css').write_text('@import "second.css"; div{color:red}')
+(out/'second.css').write_text('div{color:blue}')
+cases['prod-fetches']='<link rel="stylesheet" href="'+(out.resolve()/'first.css').as_uri()+'"><div></div>'
+cases['prod-import-depth']='<style>@import "data:text/css,div%7Bcolor:red%7D";</style><div></div>'
+for name in ['tree-depth','stage-ms']:cases['prod-'+name]='<p>limit</p>'
+cases['prod-tree-100k']='<div>'*100000+'x'+'</div>'*100000
+cases['prod-template-100k']='<template>'*100000+'x'+'</template>'*100000
+for name,body in cases.items():(out/(name+'.html')).write_text('<!doctype html><html lang="en"><title>Limits</title>'+body+'</html>')

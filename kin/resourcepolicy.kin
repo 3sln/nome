@@ -1,16 +1,24 @@
 ;; Resource registry policy is independent of the resolve planner and codecs.
 (ns nome.resourcepolicy
-  (:require [nome.lang :refer [I32 I64 i32 i64]]
+  (:require [nome.lang :refer [I32 I64 Cells i32 i64]]
             [nome.port :refer [limit-of limit-breach]]
-            [nome.limits :refer [lk-resource lk-bytes]]
-            [kin.lang :refer [defn return let if + > == or]]))
+            [nome.limits :refer [lk-resource lk-bytes lk-fetches lk-check lk-budget-value lk-budget-set]]
+            [kin.lang :refer [defn return let if do + > >= <= == and or]]))
 
 (defn ^I32 rr-clamp [^I64 n]
   (if (> n 2147483647) (return 2147483647)) (return (i32 n)))
 
-(defn ^:pub ^I64 rr-charge [^I64 total ^I64 n]
-  (if (> n (i64 (limit-of (lk-resource)))) (limit-breach (lk-resource) (rr-clamp n)))
-  (return (+ total n)))
+(defn ^:pub ^I64 rr-charge [^I64 total ^I64 n ^I32 outcome ^I32 fetch ^:mut ^Cells budget]
+  ;; A completed resolver attempt is charged once, including refusals and
+  ;; failures. Cache hits never call this. Deferred/data/no-resolver do not
+  ;; consume the external fetch grant.
+  (if (== outcome 0)
+    (if (> n (i64 (limit-of (lk-resource)))) (limit-breach (lk-resource) (rr-clamp n))))
+  (if (and (== fetch 1) (and (>= outcome 0) (<= outcome 3)))
+    (let [^I64 count (+ (lk-budget-value budget 1) (i64 1))]
+      (lk-check (lk-fetches) count) (lk-budget-set budget 1 count)))
+  (if (== outcome 0) (let [^I64 next (+ total n)] (lk-budget-set budget 0 next) (return next)))
+  (return total))
 
 (defn ^:pub ^I32 rr-budget [^I64 total]
   (if (> total (i64 (limit-of (lk-bytes)))) (limit-breach (lk-bytes) (rr-clamp total)))

@@ -2,6 +2,7 @@
 // source: nome.pngread
 
 use crate::nome::inflate::*;
+use crate::nome::limits::*;
 use crate::nome::lu::*;
 use crate::nome::png::*;
 
@@ -284,13 +285,16 @@ pub fn pr_bpp(img: &[u8]) -> i32 {
     }
     return whole;
 }
+pub fn pr_rowbytes_for(width: i32, channels: i32, depth: i32) -> i32 {
+    let bits: i64 = (width as i64) * ((channels as i64) * (depth as i64));
+    return lk_actual((bits + (7 as i64)) / (8 as i64));
+}
 pub fn pr_rowbytes(img: &[u8]) -> i32 {
     // §7.2: `the number of bytes per scanline is the number of
     // bits per scanline rounded up to the next multiple of eight`,
     // and the bits left over at the end of a row are padding that
     // is not a pixel.
-    let bits: i32 = pr_width(img) * (pr_channels(pr_colour(img)) * pr_depth(img));
-    return (bits + 7) / 8;
+    return pr_rowbytes_for(pr_width(img), pr_channels(pr_colour(img)), pr_depth(img));
 }
 pub fn pr_crc(img: &[u8], from: i32, to: i32) -> i64 {
     // §5.5, over the chunk's type and data: the same eight steps
@@ -547,8 +551,7 @@ pub fn pr_pass_height(img: &[u8], pass: i32) -> i32 {
     return ((h - y0) + (dy - 1)) / dy;
 }
 pub fn pr_pass_rowbytes(img: &[u8], pass: i32) -> i32 {
-    let bits: i32 = pr_pass_width(img, pass) * (pr_channels(pr_colour(img)) * pr_depth(img));
-    return (bits + 7) / 8;
+    return pr_rowbytes_for(pr_pass_width(img, pass), pr_channels(pr_colour(img)), pr_depth(img));
 }
 pub(crate) fn pr_at(raw: &mut crate::port::Cells, i: i32) -> i32 {
     // §9.2: `the bytes to the left of the first pixel in a
@@ -601,8 +604,15 @@ pub fn pr_sample_at(raw: &mut crate::port::Cells, from: i32, stride: i32, depth:
     // 
     // `byte` cannot be a local in Go and `at` is taken by a sibling
     // scope in this file, so the offset is `spot`.
-    let bit: i32 = ((x * chans) + ch) * depth;
-    let spot: i32 = from + ((y * stride) + (bit / 8));
+    let bit: i64 = (((x as i64) * (chans as i64)) + (ch as i64)) * (depth as i64);
+    let cursor: i64 = (from as i64) + (((y as i64) * (stride as i64)) + (bit / (8 as i64)));
+    if cursor < (0 as i64) {
+        return 0;
+    }
+    if cursor >= (crate::port::cells_len(raw) as i64) {
+        return 0;
+    }
+    let spot: i32 = cursor as i32;
     if x < 0 {
         return 0;
     }
@@ -624,7 +634,7 @@ pub fn pr_sample_at(raw: &mut crate::port::Cells, from: i32, stride: i32, depth:
     if depth == 8 {
         return crate::port::cells_at(raw, spot);
     }
-    let within: i32 = bit % 8;
+    let within: i32 = (bit % (8 as i64)) as i32;
     let shift: i32 = (8 - depth) - within;
     let mut v: i32 = crate::port::cells_at(raw, spot);
     let mut i: i32 = 0;
@@ -640,8 +650,15 @@ pub fn pr_put_sample(mut raw: &mut crate::port::Cells, from: i32, stride: i32, d
     // there, clears the field and puts the value in it, because a
     // byte holds up to eight pixels and seven of them are somebody
     // else's.
-    let bit: i32 = ((x * chans) + ch) * depth;
-    let spot: i32 = from + ((y * stride) + (bit / 8));
+    let bit: i64 = (((x as i64) * (chans as i64)) + (ch as i64)) * (depth as i64);
+    let cursor: i64 = (from as i64) + (((y as i64) * (stride as i64)) + (bit / (8 as i64)));
+    if cursor < (0 as i64) {
+        return 0;
+    }
+    if cursor >= (crate::port::cells_len(raw) as i64) {
+        return 0;
+    }
+    let spot: i32 = cursor as i32;
     if x < 0 {
         return 0;
     }
@@ -666,7 +683,7 @@ pub fn pr_put_sample(mut raw: &mut crate::port::Cells, from: i32, stride: i32, d
         crate::port::cells_set(raw, spot, v);
         return 0;
     }
-    let within: i32 = bit % 8;
+    let within: i32 = (bit % (8 as i64)) as i32;
     let shift: i32 = (8 - depth) - within;
     let top: i32 = pr_max(depth);
     let mut step: i32 = 1;
@@ -827,8 +844,23 @@ pub fn pr_read(img: &[u8], mut raw: &mut crate::port::Cells, mut z: &mut crate::
     if bad != pr_ok() {
         return bad;
     }
+    lk_pixel_area(pr_width(img), pr_height(img));
+    let mut filtered: i32 = 0;
+    let mut pass: i32 = 0;
+    if pr_interlace(img) == 1 {
+        while pass < pr_passes() {
+            let pw: i32 = pr_pass_width(img, pass);
+            let ph: i32 = pr_pass_height(img, pass);
+            if (pw > 0) && (ph > 0) {
+                filtered += (pr_pass_rowbytes(img, pass) + 1) * ph;
+            }
+            pass += 1;
+        }
+    } else {
+        filtered = (pr_rowbytes(img) + 1) * pr_height(img);
+    }
     pr_idat(img, z);
-    if iz_zlib(z, raw, st, a, b, c, d, e) != 0 {
+    if iz_zlib_limit(z, raw, st, a, b, c, d, e, filtered) != 0 {
         crate::port::cells_drop(raw, 0);
         return pr_bad_data();
     }
@@ -1132,7 +1164,7 @@ pub fn pr_iccp(img: &[u8], mut out: &mut crate::port::Cells, mut z: &mut crate::
         crate::port::cells_push(z, crate::port::blob_u8(img, from + k));
         k += 1;
     }
-    if iz_zlib(z, out, st, a, b, c, d, e) != 0 {
+    if iz_zlib_limit(z, out, st, a, b, c, d, e, crate::port::limit_of(lk_resource())) != 0 {
         crate::port::cells_drop(out, 0);
         return 0;
     }

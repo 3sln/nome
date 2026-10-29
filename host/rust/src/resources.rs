@@ -204,6 +204,7 @@ fn stock(root: String, extensions: String, options: HttpOptions, mode: i32) -> R
 }
 
 pub struct Resources {
+    budget:std::rc::Rc<std::cell::RefCell<crate::port::Cells>>,
     base: String,
     resolvers: HashMap<String, Resolver>,
     cache: HashMap<String, Outcome>,
@@ -219,6 +220,7 @@ impl Resources {
     /// `base` is the config's base URL, or "" for none.
     pub fn new(base: &str) -> Resources {
         Resources {
+            budget:std::rc::Rc::new(std::cell::RefCell::new(crate::port::Cells::new())),
             base: base.to_string(),
             resolvers: HashMap::new(),
             cache: HashMap::new(),
@@ -283,7 +285,7 @@ impl Resources {
                 f(&url)
             }
         };
-        let out = self.charge(out);
+        let out = self.charge(out,1);
         // EVERY OUTCOME IS CACHED, not only the bytes. "The same URL asked
         // twice answers the same bytes" (rule 4) is the same rule as "asked
         // twice and denied twice" -- a cache that only remembered successes
@@ -319,12 +321,13 @@ impl Resources {
     /// that the document was -- so the per-resource bound is checked first
     /// and names itself, and the run's total is what a thousand small ones
     /// trip.
-    fn charge(&mut self,out:Outcome) -> Outcome {
-        if let Outcome::Found(ref b)=out { self.bytes=crate::nome::resourcepolicy::rr_charge(self.bytes,b.len() as i64); crate::nome::resourcepolicy::rr_budget(self.bytes); } out
+    pub fn budget_from(&mut self,b:std::rc::Rc<std::cell::RefCell<crate::port::Cells>>) {self.budget=b;}
+    fn charge(&mut self,out:Outcome,fetch:i32) -> Outcome {
+        self.bytes=crate::nome::resourcepolicy::rr_charge(self.bytes,out.len() as i64,out.kind(),fetch,&mut self.budget.borrow_mut());crate::nome::resourcepolicy::rr_budget(self.bytes);out
     }
 
     fn decode_data(&mut self,u:&str)->Outcome {
         let mut bytes=Vec::new();if crate::nome::resolverpolicy::sp_data(u.as_bytes(),&mut bytes)==0 {return Outcome::Failed(format!("`{}` is not a readable data: URL",u));}
-        self.charge(Outcome::Found(bytes))
+        self.charge(Outcome::Found(bytes),0)
     }
 }

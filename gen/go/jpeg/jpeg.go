@@ -4,6 +4,7 @@
 package jpeg
 
 import (
+	"nome/limits"
 	"nome/port"
 )
 
@@ -437,6 +438,7 @@ func JgStatus(b []byte) int32 {
 	if JgPrecision(b) != 8 {
 		return JgUnsupported()
 	}
+	limits.LkPixelArea(JgWidth(b), JgHeight(b))
 	var n int32 = JgComponents(b)
 	if n == 1 {
 		return JgOk()

@@ -4,6 +4,7 @@
 package jp2
 
 import (
+	"nome/limits"
 	"nome/port"
 )
 
@@ -358,6 +359,7 @@ func JxStatus(b []byte) int32 {
 	if JxChannels(b) <= 0 {
 		return JxUnsupported()
 	}
+	limits.LkPixelArea(JxWidth(b), JxHeight(b))
 	return JxOk()
 }
 

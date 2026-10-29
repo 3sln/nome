@@ -108,15 +108,13 @@ public static class Svgpaint {
         if (target < 0) {
             return 1;
         }
-        if (nome.Port.CellsLen(active) >= 128) {
-            return 1;
-        }
         while ((i + 1) < nome.Port.CellsLen(active)) {
             if ((nome.Port.CellsAt(active, i) == targetSource) && (nome.Port.CellsAt(active, i + 1) == target)) {
                 return 1;
             }
             i += 2;
         }
+        Limits.LkCheck(Limits.LkTreeDepth(), (long) ((nome.Port.CellsLen(active) / 2) + 1));
         if (targetSource == source) {
             int sourceSize = Svgasset.SaSourceSize(asset);
             Svgasset.SaCopy(asset, 0, sourceSize, referenced);
@@ -662,9 +660,7 @@ public static class Svgpaint {
         return 1;
     }
     internal static int SgTextPatterns(byte[][] faces, nome.Port.Cells fontdata, nome.Port.Cells uni, nome.Port.Cells wc, nome.Port.Cells pd, nome.Port.Cells asset, nome.Port.Cells catalog, nome.Port.Cells edges, nome.Port.Cells variants, nome.Port.Cells active, int source, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells styles, nome.Port.Cells values, int vw, int vh, nome.Port.Cells computed, nome.Port.Cells total, int depth, nome.Port.Cells input, nome.Port.Cells @out) {
-        if (depth > 128) {
-            return 0;
-        }
+        Limits.LkCheck(Limits.LkTreeDepth(), (long) depth);
         int at = 0;
         while (at < nome.Port.CellsLen(input)) {
             int op = nome.Port.CellsAt(input, at);
@@ -982,7 +978,8 @@ public static class Svgpaint {
         return 1;
     }
     internal static int SgWalk(byte[][] faces, nome.Port.Cells fontdata, nome.Port.Cells uni, nome.Port.Cells wc, nome.Port.Cells pd, nome.Port.Cells asset, nome.Port.Cells catalog, nome.Port.Cells edges, nome.Port.Cells variants, nome.Port.Cells active, int source, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells styles, nome.Port.Cells values, int el, int vw, int vh, nome.Port.Cells parent, nome.Port.Cells matrix, int depth, nome.Port.Cells tape) {
-        if ((depth > 128) || (nome.Port.CellsLen(tape) > 1048576)) {
+        Limits.LkCheck(Limits.LkTreeDepth(), (long) depth);
+        if (nome.Port.CellsLen(tape) > 1048576) {
             return 0;
         }
         if ((Dom.NodeAt(nodes, el, Dom.NfKind()) != Dom.NkElement()) || (Dom.NodeAt(nodes, el, Dom.NfNs()) != 2)) {

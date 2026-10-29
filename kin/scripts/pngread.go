@@ -33,6 +33,7 @@ import (
 	"strconv"
 	"strings"
 
+	"nome/inflate"
 	"nome/png"
 	"nome/pngread"
 	"nome/port"
@@ -446,6 +447,36 @@ func main() {
 				fmt.Sprintf("%s gave status %d and should be %d", what, st,
 					want))
 		}
+		{
+			// A valid compressed RGB stream behind a valid but smaller IHDR.
+			overrun := append([]byte(nil), good...)
+			binary.BigEndian.PutUint32(overrun[16:20], 1)
+			binary.BigEndian.PutUint32(overrun[20:24], 1)
+			overrun = fixCrc(overrun, "IHDR")
+			status := r.read(overrun)
+			ok(status == pngread.PrBadData() && inflate.IzError(r.st) == inflate.IzBadLength(), "non-interlaced IDAT stops at the IHDR output bound")
+		}
+		{
+			// Keep only critical chunks so the changed RGBA16 IHDR has no
+			// unrelated ancillary constraints. Its 50Mpx row needs 400MB.
+			wide := append([]byte(nil), good[:33]...)
+			binary.BigEndian.PutUint32(wide[16:20], 50000000)
+			binary.BigEndian.PutUint32(wide[20:24], 1)
+			wide[24] = 16
+			wide[25] = 6
+			for at := 33; at < len(good); {
+				n := int(binary.BigEndian.Uint32(good[at : at+4]))
+				tag := string(good[at+4 : at+8])
+				if tag == "IDAT" || tag == "IEND" {
+					wide = append(wide, good[at:at+12+n]...)
+				}
+				at += 12 + n
+			}
+			wide = fixCrc(wide, "IHDR")
+			status := r.read(wide)
+			ok(pngread.PrRowbytes(wide) == 400000000, "wide RGBA16 scanline arithmetic remains positive")
+			ok(status == pngread.PrBadData() && port.CellsLen(r.st) >= 5 && port.CellsAt(r.st, 4) == 400000001, "wide RGBA16 keeps an explicit positive inflate bound")
+		}
 		damage("a file with no signature", func(d []byte) []byte {
 			d[1] = 'Q'
 			return d
@@ -482,6 +513,7 @@ func main() {
 				note(fmt.Sprintf("%v", err))
 			} else {
 				st := r.read(long)
+				ok(inflate.IzError(r.st) == inflate.IzBadLength(), "Adam7 overrun stops in the bounded inflater before materializing excess output")
 				ok(st == pngread.PrBadData(),
 					fmt.Sprintf("a stream with nine bytes too many gave"+
 						" status %d", st))

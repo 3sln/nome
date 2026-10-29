@@ -34,9 +34,10 @@ public static class Surface {
         // backdrop rather than nearly replace it.
         return Lu.RoundDiv(a * b, 255);
     }
-    public static int SuNew(nome.Port.Cells buf, int w, int h) {
+    public static int SuNewBudget(nome.Port.Cells buf, int w, int h, nome.Port.Cells limitBudget) {
         // A buffer of transparent black, which is what a page starts as
         // -- not white, because white is a paint and this is a canvas.
+        Limits.LkChargePixels(limitBudget, w, h);
         nome.Port.CellsDrop(buf, 0);
         nome.Port.CellsPush(buf, w);
         nome.Port.CellsPush(buf, h);
@@ -53,6 +54,9 @@ public static class Surface {
             i += 1;
         }
         return 0;
+    }
+    public static int SuNew(nome.Port.Cells buf, int w, int h) {
+        return SuNewBudget(buf, w, h, nome.Port.NewCells());
     }
     internal static int SuInside(nome.Port.Cells buf, int x, int y) {
         if (x < 0) {

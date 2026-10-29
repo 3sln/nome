@@ -36,7 +36,7 @@
 ;; SOF1 and SOF2 at eight bits with one, three or four components, and
 ;; everything else is re-encoded by somebody else.
 (ns nome.jpeg
-  (:require [nome.lang :refer [I32 Blob Cells]]
+  (:require [nome.limits :refer [lk-pixel-area]] [nome.lang :refer [I32 Blob Cells]]
             [nome.port :refer [blob-len blob-u8 cells-len cells-push
                                cells-drop]]
             [kin.lang :refer [defn return let set while if comment do and
@@ -360,6 +360,7 @@
       (return (jg-unsupported)))
     (if (!= (jg-precision b) 8)
       (return (jg-unsupported)))
+    (lk-pixel-area (jg-width b) (jg-height b))
     (let [^I32 n (jg-components b)]
       (if (== n 1)
         (return (jg-ok)))

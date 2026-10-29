@@ -2,6 +2,7 @@
 // source: nome.woff
 
 use crate::nome::inflate::*;
+use crate::nome::limits::*;
 
 pub fn wo_ok() -> i32 {
     return 0;
@@ -503,6 +504,7 @@ pub fn wo_unwrap(src: &mut crate::port::Cells, mut out: &mut crate::port::Cells,
     if bad != wo_ok() {
         return bad;
     }
+    lk_check(lk_resource(), wo_sfnt_size(src) as i64);
     wo_place(src, place, order);
     let n: i32 = wo_tables(src);
     // The offset table. `flavor` is copied rather than
@@ -549,7 +551,7 @@ pub fn wo_unwrap(src: &mut crate::port::Cells, mut out: &mut crate::port::Cells,
         } else {
             crate::port::cells_drop(tmp, 0);
             wo_copy(src, off, comp, tmp);
-            let code: i32 = iz_zlib(tmp, plain, st, a, b, c, e, f);
+            let code: i32 = iz_zlib_limit(tmp, plain, st, a, b, c, e, f, orig);
             if code != iz_ok() {
                 return wo_decompress();
             }

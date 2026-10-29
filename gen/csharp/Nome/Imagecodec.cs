@@ -73,6 +73,7 @@ public static class Imagecodec {
         if (k == 0) {
             nome.Port.CellsSet(row, 0, nome.Port.CellsLen(data));
             nome.Port.CellsSet(row, 1, nome.Port.BlobLen(b));
+            Limits.LkPixelArea(Jpeg.JgWidth(b), Jpeg.JgHeight(b));
             nome.Port.CellsSet(row, 2, Jpeg.JgWidth(b));
             nome.Port.CellsSet(row, 3, Jpeg.JgHeight(b));
             nome.Port.CellsSet(row, 4, Jpeg.JgComponents(b));

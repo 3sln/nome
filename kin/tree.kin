@@ -16,7 +16,7 @@
 ;; reprocess the token" appears throughout. 1 means the driver runs the same
 ;; token again in whatever mode was just set.
 (ns nome.tree
-  (:require [nome.lang :refer [I32 Blob Cells]]
+  (:require [nome.limits :refer [lk-check lk-tree-depth]] [nome.lang :refer [I32 Blob Cells i64]]
             [nome.port :refer [blob-len blob-u8 cells-len cells-at cells-set cells-push
                                cells-drop]]
             [nome.dom :refer [nk-document nk-element nk-text nk-comment
@@ -765,7 +765,7 @@
       ;; a tree walk, styled, laid out or matched by a selector.
       (let [^I32 frag (new-node nodes (nk-fragment) 0 0)]
         (node-put nodes el (nf-shadow) frag)))
-    (cells-push stack el)
+    (do (cells-push stack el) (lk-check (lk-tree-depth) (i64 (cells-len stack))))
     (return el)))
 
 (defn ^I32 run-neighbour [^Cells nodes ^I32 parent ^I32 mark]
@@ -1252,7 +1252,7 @@
               ^I32 mark (insert-mark nodes stack st)]
           (if (>= parent 0)
             (insert-before nodes parent made mark))
-          (cells-push stack made)
+          (do (cells-push stack made) (lk-check (lk-tree-depth) (i64 (cells-len stack))))
           (cells-set afe j made)
           (set j (+ j 1))))
       (return 0))))
@@ -1633,7 +1633,7 @@
     (node-put nodes host (nf-shadow) root)
     (node-put nodes root (nf-parent) host)
     (node-put nodes el (nf-shadow) root)
-    (cells-push stack el)
+    (do (cells-push stack el) (lk-check (lk-tree-depth) (i64 (cells-len stack))))
     (return el)))
 
 (defn ^I32 open-template [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
@@ -1813,7 +1813,7 @@
           ^I32 implied (new-element nodes hn (tag-name-len (tag-html)) (tag-html) (ns-html))
           ^I32 root (stg st (st-doc))]
       (append-child nodes root implied)
-      (cells-push stack implied)
+      (do (cells-push stack implied) (lk-check (lk-tree-depth) (i64 (cells-len stack))))
       (sts st (st-html) implied)
       (return (anything-else-to st (m-before-head))))))
 
@@ -1858,7 +1858,7 @@
           ^I32 implied (new-element nodes hn (tag-name-len (tag-head)) (tag-head) (ns-html))
           ^I32 parent (current stack)]
       (append-child nodes parent implied)
-      (cells-push stack implied)
+      (do (cells-push stack implied) (lk-check (lk-tree-depth) (i64 (cells-len stack))))
       (sts st (st-head) implied)
       (return (anything-else-to st (m-in-head))))))
 
@@ -1996,7 +1996,7 @@
           ;; reader would expect it and where a stylesheet link has to be.
           (if (== (back-in-head tag) 1)
             (let [^I32 head (stg st (st-head))]
-              (cells-push stack head)
+              (do (cells-push stack head) (lk-check (lk-tree-depth) (i64 (cells-len stack))))
               (mode-in-head b nodes attrs text stack st afe toks)
               (drop-head nodes stack head)
               (return 0)))
@@ -2021,7 +2021,7 @@
           ^I32 made (new-element nodes ns (tag-name-len (tag-body)) (tag-body) (ns-html))
           ^I32 parent (current stack)]
       (append-child nodes parent made)
-      (cells-push stack made)
+      (do (cells-push stack made) (lk-check (lk-tree-depth) (i64 (cells-len stack))))
       (sts st (st-frameset-ok) 1)
       (return (anything-else-to st (m-in-body)))))) 
 
@@ -2349,7 +2349,7 @@
     (add-attrs b nodes attrs text toks el (stg st (st-attrs))
                (stg st (st-attrs-end)))
     (adjust-attrs nodes attrs text el space)
-    (cells-push stack el)
+    (do (cells-push stack el) (lk-check (lk-tree-depth) (i64 (cells-len stack))))
     (return el)))
 
 (defn ^I32 presentational [^Blob b ^Cells toks ^I32 from ^I32 to]
@@ -3219,7 +3219,7 @@
       (insert-before nodes parent el mark))
     (add-attrs b nodes attrs text toks el (stg st (st-attrs))
                (stg st (st-attrs-end)))
-    (cells-push stack el)
+    (do (cells-push stack el) (lk-check (lk-tree-depth) (i64 (cells-len stack))))
     (return el)))
 
 (defn ^I32 synth-element [^:mut ^Cells nodes ^:mut ^Cells text
@@ -3240,7 +3240,7 @@
         ^I32 parent (into-content nodes (current stack))]
     (if (>= parent 0)
       (append-child nodes parent el))
-    (cells-push stack el)
+    (do (cells-push stack el) (lk-check (lk-tree-depth) (i64 (cells-len stack))))
     (return el)))
 
 (defn ^I32 leave-section [^:mut ^Cells nodes ^:mut ^Cells stack
@@ -3957,7 +3957,7 @@
         ^I32 ctx (new-element nodes cn (tag-name-len ctx-tag) ctx-tag ctx-ns)]
     (sts st (st-doc) doc)
     (append-child nodes doc root)
-    (cells-push stack root)
+    (do (cells-push stack root) (lk-check (lk-tree-depth) (i64 (cells-len stack))))
     (sts st (st-html) root)
     (sts st (st-context) ctx)
     (sts st (st-context-ns) ctx-ns)

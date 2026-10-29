@@ -23,10 +23,14 @@ cd "$(dirname "$0")/../.."
 # and D845 for the twenty-five hours that asked for it.
 nome_cap="$(pwd)/kin/scripts/cap"
 
+selection=${1:-}
+repo=$(pwd)
 work=$(mktemp -d "${TMPDIR:-/tmp}/nome-limits.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 ./kin/scripts/emit > /dev/null
+kin/scripts/limits-table --check
+python3 kin/scripts/limits-fixtures "$work/cases"
 
 # EVERY MODULE THERE IS, and not a list kept here. A hand-kept subset is a
 # second place that has to learn about a new `:require`, and it had already
@@ -42,6 +46,7 @@ mkdir -p "$work/rust/nome"
 cp gen/rust/nome/*.rs "$work/rust/nome/"
 cp host/rust/src/port.rs "$work/rust/port.rs"
 cp host/rust/src/resources.rs "$work/rust/resources.rs"
+cp host/rust/src/nome.rs "$work/rust/nome_api.rs"
 ( for m in $mods; do echo "pub mod $m;"; done ) > "$work/rust/nome.rs"
 cp kin/scripts/limits.rs "$work/rust/main.rs"
 if out=$(cd "$work/rust" && rustc -O -o prog main.rs 2>&1); then
@@ -56,6 +61,8 @@ cp host/go/port/port.go "$work/go/port/port.go"
 cp host/go/resources/resources.go "$work/go/resources/resources.go"
 for m in $mods; do mkdir -p "$work/go/$m"; cp "gen/go/$m/$m.go" "$work/go/$m/"; done
 printf 'module nome\n\ngo 1.21\n' > "$work/go/go.mod"
+mkdir -p "$work/go/nome"
+cp host/go/nome/*.go "$work/go/nome/"
 cp kin/scripts/limits.go "$work/go/main.go"
 if out=$(cd "$work/go" && go build -o prog . 2>&1); then
   have_go=1
@@ -68,8 +75,7 @@ JDK="${NOME_JDK:-/opt/homebrew/opt/openjdk}"
 [ -x "$JDK/bin/javac" ] || JDK=$(/usr/libexec/java_home 2>/dev/null || true)
 if [ -x "$JDK/bin/javac" ]; then
   mkdir -p "$work/java/nome"
-  cp gen/java/nome/*.java host/java/nome/Port.java host/java/nome/Resources.java \
-     "$work/java/nome/"
+  cp gen/java/nome/*.java host/java/nome/*.java "$work/java/nome/"
   cp kin/scripts/limits.java "$work/java/Main.java"
   if out=$(cd "$work/java" && "$JDK/bin/javac" -encoding UTF-8 -d . nome/*.java Main.java 2>&1); then
     have_java=1
@@ -83,7 +89,7 @@ fi
 have_cs=0
 if command -v dotnet > /dev/null 2>&1; then
   mkdir -p "$work/cs"
-  cp gen/csharp/Nome/*.cs host/csharp/Nome/Port.cs host/csharp/Nome/Resources.cs "$work/cs/"
+  cp gen/csharp/Nome/*.cs host/csharp/Nome/*.cs "$work/cs/"
   cp kin/scripts/limits.cs "$work/cs/Program.cs"
   cat > "$work/cs/cs.csproj" <<'PROJ'
 <Project Sdk="Microsoft.NET.Sdk">
@@ -112,13 +118,13 @@ fails=0
 run_all() {                     # run_all <scenario> ; sets $answers
   answers=""
   [ "$have_rust" -eq 1 ] && answers="$answers
-rust|$(cd "$work/rust" && ./prog "$1")"
+rust|$(cd "$work/rust" && ./prog "$1" "$work/cases")"
   [ "$have_go" -eq 1 ] && answers="$answers
-go|$(cd "$work/go" && ./prog "$1")"
+go|$(cd "$work/go" && ./prog "$1" "$work/cases")"
   [ "$have_java" -eq 1 ] && answers="$answers
-java|$(cd "$work/java" && "$JDK/bin/java" Main "$1")"
+java|$(cd "$work/java" && "$JDK/bin/java" Main "$1" "$work/cases")"
   [ "$have_cs" -eq 1 ] && answers="$answers
-csharp|$(cd "$work/cs" && DOTNET_NOLOGO=1 "$nome_cap" 900 dotnet out/lim.dll "$1")"
+csharp|$(cd "$work/cs" && DOTNET_NOLOGO=1 "$nome_cap" 900 dotnet out/lim.dll "$1" "$work/cases")"
   true
 }
 
@@ -146,12 +152,23 @@ agree() {                       # agree <label> <expected-substring>
   esac
 }
 
+for name in ROUNDS DEPTH NODES BYTES PAGES RESOURCE EXPANSIONS PIXELS PIXELS_TOTAL FETCHES TREE_DEPTH IMPORT_DEPTH STAGE_MS; do unset "NOME_LIMIT_$name"; done
+run_all catalog
+agree "all thirteen native defaults equal kin's catalog" "no breach"
+
 for pair in "rounds ROUNDS 1" "nodes NODES 10" "pages PAGES 2" \
             "bytes BYTES 10" "resource RESOURCE 10" \
             "carried BYTES 10" "depth DEPTH 1" \
-            "expansions EXPANSIONS 1"; do
+            "expansions EXPANSIONS 1" \
+            "prod-pixels-png PIXELS 0" "prod-pixels-webp PIXELS 0" \
+            "prod-pixels-gif PIXELS 0" "prod-pixels-jpeg PIXELS 0" \
+            "prod-pixels-jp2 PIXELS 0" "prod-pixels-svg PIXELS 0" \
+            "prod-pixels-total PIXELS_TOTAL 13" "prod-fetches FETCHES 1" \
+            "prod-tree-depth TREE_DEPTH 0" "prod-import-depth IMPORT_DEPTH 0" \
+            "prod-stage-ms STAGE_MS 0"; do
   set -- $pair
   scenario=$1; name=$2; low=$3
+  if [ -n "$selection" ] && [ "$selection" != "$scenario" ]; then continue; fi
   # 1, 2, 3 -- the bound set low, and everyone names it the same way
   eval "export NOME_LIMIT_$name=$low"
   run_all "$scenario"
@@ -164,8 +181,14 @@ done
 
 [ "$fails" -eq 0 ] || exit 1
 echo "  ok   every WIRED bound of SPEC 5.5 is configurable and named alike"
-# AND WHAT IS NOT WIRED, printed every run. SPEC 5.5 names eight bounds and
-# seven of them count something; a gate that reported only the seven would
-# read as though the section were finished.
-echo "    1 of SPEC 5.5's 8 bounds counts nothing yet -- the wall-clock"
-echo "    budget per stage, which needs stage boundaries (P2.20)"
+if [ -z "$selection" ]; then
+for scenario in prod-tree-100k prod-template-100k; do
+ run_all "$scenario"
+ agree "100k depth is refused at the default: $scenario" "NOME_LIMIT_TREE_DEPTH"
+done
+export NOME_LIMIT_TREE_DEPTH=100000
+run_all prod-tree-100k
+agree "an oversized tree grant still refuses before host recursion" "tree depth limit is 256"
+unset NOME_LIMIT_TREE_DEPTH
+[ "$fails" -eq 0 ] || exit 1
+fi

@@ -1,9 +1,11 @@
 package nome
 
 import (
+	"nome/limits"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"nome/annot"
 	"nome/blocklayout"
@@ -205,7 +207,8 @@ type Document struct {
 	// is built per Resolve call and `ctx.resource` has another, and the resolve
 	// phase may run in ROUNDS -- so a total living on the registry would hand
 	// the document a fresh budget every round. A bound that resets is not one.
-	resBytes int64
+	resBytes      int64
+	limitCounters *port.Cells
 	// was is what the document RECORDED it was expanded under, read
 	// before this engine's own registry comment replaced it.
 	was *port.Cells
@@ -243,6 +246,7 @@ func (d *Document) expandResources() *resources.Resources {
 		return nil
 	}
 	res := resources.New(d.baseURL())
+	res.BudgetFrom(d.limitBudget())
 	for _, r := range d.cfg.resolvers {
 		res.Resolver(r.scheme, r.fn)
 	}
@@ -374,6 +378,13 @@ func (d *Document) Elements() []int32 {
 // element is next, because SPEC §7 depends on that order and four hosts
 // deciding it would be four chances to differ (D190).
 func (e *Engine) Expand(source string) *Document {
+	started := time.Now()
+	result := e.expandStage(source)
+	limits.LkStage(time.Since(started).Nanoseconds())
+	return result
+}
+
+func (e *Engine) expandStage(source string) *Document {
 	// THE REGISTRY COMMENT GOES INTO THE DOCUMENT, and it has to: SPEC
 	// §2.0.1 makes staleness a comparison between the registry a document
 	// WAS expanded under and the one in force now, and a document carrying
@@ -783,6 +794,13 @@ func hasToken(list, want string) bool {
 // between registries otherwise has to provoke a breach -- and the WASM arm cannot,
 // because that build has no environment to lower a limit through. A number that can
 // be printed is a claim that can be compared.
+func (d *Document) limitBudget() *port.Cells {
+	if d.limitCounters == nil {
+		d.limitCounters = port.NewCells()
+	}
+	return d.limitCounters
+}
+
 func (d *Document) ResourceBytes() int64 {
 	return d.resBytes
 }
@@ -799,12 +817,16 @@ func (d *Document) Deferred() int {
 
 // Resolve binds native resources to kin's suspended resolve program (SPEC 5.6).
 func (d *Document) Resolve(e *Engine) int {
-	res := resources.New(d.baseURL())
+	started := time.Now()
+	result := d.resolveStage(e)
+	limits.LkStage(time.Since(started).Nanoseconds())
+	return result
+}
+
+func (d *Document) resolveStage(e *Engine) int {
+	res := d.expandResources()
 	res.ChargeFrom(d.resBytes)
 	defer func() { d.resBytes = res.Charged() }()
-	for _, r := range e.cfg.resolvers {
-		res.Resolver(r.scheme, r.fn)
-	}
 	st, cache, rows, pending := port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()
 	svgSources := port.NewCells()
 	cached, names, url := port.NewBytes(), port.NewBytes(), port.NewBytes()
@@ -832,6 +854,7 @@ func (d *Document) Resolve(e *Engine) int {
 		case resolveloop.RsFetchSheet(), resolveloop.RsFetchImage(), resolveloop.RsFetchObject(), resolveloop.RsFetchFace():
 			fetched = res.Get(string(url.V))
 			result = int32(fetched.Kind)
+			resolveloop.RsResourceBudget(cmd, result, fetched.Bytes, d.limitBudget())
 			handle = int32(len(raw))
 			raw = append(raw, fetched.Bytes)
 		case resolveloop.RsBuildSheet():
@@ -2657,15 +2680,24 @@ func (d *Document) emissionPictures(e *Engine) ([][]byte, int32) {
 }
 
 func (e *Engine) Emit(p *Projection, d *Document) []byte {
+	started := time.Now()
+	result := e.emitStage(p, d)
+	limits.LkStage(time.Since(started).Nanoseconds())
+	return result
+}
+
+func (e *Engine) emitStage(p *Projection, d *Document) []byte {
 	paint := p.paintInputs(e, d)
 	t, r := d.used()
 	pictures, bgBase := d.emissionPictures(e)
 	faces, _, _ := d.faceTable()
 	out := port.NewCells()
-	emitfile.EfEmit(paint.steps, paint.colours, paint.borders, paint.radii,
+	rasterBudget := port.NewCells()
+	limits.LkBudgetCopy(d.limitBudget(), rasterBudget)
+	emitfile.EfEmitBudget(paint.steps, paint.colours, paint.borders, paint.radii,
 		paint.images, paint.lattice, paint.index, p.placed, p.windows, p.frags,
 		p.texts, p.runs, p.mode, p.geo, p.prog, p.Pages(), pictures, p.svg, bgBase, faces,
-		p.uni, d.boxes, d.Nodes, d.Attrs, d.Text, t, r, []byte(d.baseURL()), d.linkRows, paint.tags, out)
+		p.uni, d.boxes, d.Nodes, d.Attrs, d.Text, t, r, []byte(d.baseURL()), d.linkRows, paint.tags, out, rasterBudget)
 	file := make([]byte, port.CellsLen(out))
 	for i := range file {
 		file[i] = byte(port.CellsAt(out, int32(i)))
@@ -2695,6 +2727,13 @@ func (e *Engine) Render(source string, m Medium) []byte {
 // geometry `@page` makes, the break values, the floats' `shape-outside`), and
 // reading the arenas a `Projection` keeps.
 func (e *Engine) Project(d *Document, m Medium) *Projection {
+	started := time.Now()
+	result := e.projectStage(d, m)
+	limits.LkStage(time.Since(started).Nanoseconds())
+	return result
+}
+
+func (e *Engine) projectStage(d *Document, m Medium) *Projection {
 	d.BoxTree(e)
 	// Kin selects page geometry after root break propagation (D1124).
 	geo := port.NewCells()

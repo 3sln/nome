@@ -6,7 +6,7 @@
            [nome.shadowraster :refer [sr-edges sr-clip-point sr-zlib]]
            [nome.glyphpath :refer [gy-cubic]]
            [nome.raster :refer [ra-row]]
-           [nome.surface :refer [su-new su-get su-set su-over su-group su-composite su-unpremul su-mul]]
+           [nome.surface :refer [su-new su-new-budget su-get su-set su-over su-group su-composite su-unpremul su-mul]]
            [nome.shadowvalue :refer [sv-alpha]]
            [nome.filtermath :refer [fm-component fm-tint fm-pack]]
            [nome.displaylist :refer [dl-op dl-next dl-arg dl-len dl-fill-colour dl-glyph-colour]]
@@ -67,12 +67,14 @@
        (if (== (dl-op source p) finish) (set depth (- depth 1)))
        (if (== depth 0) (return p)) (set p (dl-next source p))))) (return -1))
 (declarefn fr-render)
+(declarefn fr-render-budget)
 (declarefn fr-picture)
-(defn ^:pub ^I32 fr-render [^Cells source ^I32 from ^I32 end ^Blobs faces ^Cells data ^Cells rows
+(declarefn fr-picture-budget)
+(defn ^:pub ^I32 fr-render-budget [^Cells source ^I32 from ^I32 end ^Blobs faces ^Cells data ^Cells rows
                             ^Cells parent ^Cells clip ^I32 bgbase ^I32 x ^I32 y ^I32 pitch ^I32 w ^I32 h
-                            ^I32 depth ^I32 alpha-only ^:mut ^Cells pixels]
+                            ^I32 depth ^I32 alpha-only ^:mut ^Cells pixels ^:mut ^Cells limit-budget]
  (if (or (> depth 16) (or (<= w 0) (or (<= h 0) (> (* w h) 262144)))) (return -1))
- (su-new pixels w h)
+ (su-new-budget pixels w h limit-budget)
  (let [^Cells matrices (new-cells) ^Cells masks (new-cells) ^Cells blend-stack (new-cells) ^I32 area (* w h)
        ^:mut ^I32 at from ^:mut ^I32 mask-depth 0 ^:mut ^I32 blend 0 ^:mut ^I32 text-mode 0]
   (fr-copy parent 0 6 matrices)
@@ -101,7 +103,7 @@
       (let [^I32 stop (fr-match source next end op finish)]
        (if (< stop 0) (return -1))
        (fr-copy masks (* mask-depth area) (* (+ mask-depth 1) area) current-clip)
-       (if (< (fr-render source next stop faces data rows matrix current-clip bgbase x y pitch w h (+ depth 1) alpha-only child) 0) (return -1))
+       (if (< (fr-render-budget source next stop faces data rows matrix current-clip bgbase x y pitch w h (+ depth 1) alpha-only child limit-budget) 0) (return -1))
        (let [^:mut ^I32 mode blend]
         (if (== op 7) (set mode (rem (quot (dl-arg source at 0) 256) 16)))
         (su-group pixels child 0 0 alpha mode 3))
@@ -131,8 +133,8 @@
     (if (== op 3)
      (let [^Cells current-clip (new-cells) ^Cells child (new-cells)]
       (fr-copy masks (* mask-depth area) (* (+ mask-depth 1) area) current-clip)
-      (if (< (fr-picture (dl-arg source at 0) (dl-arg source at 1) (dl-arg source at 2) (dl-arg source at 3) (dl-arg source at 4)
-                       faces data rows matrix current-clip bgbase x y pitch w h (+ depth 1) alpha-only child) 0) (return -1))
+      (if (< (fr-picture-budget (dl-arg source at 0) (dl-arg source at 1) (dl-arg source at 2) (dl-arg source at 3) (dl-arg source at 4)
+                       faces data rows matrix current-clip bgbase x y pitch w h (+ depth 1) alpha-only child limit-budget) 0) (return -1))
       (su-group pixels child 0 0 255 blend 3)))
     ;; These require their native primitive-specific composite adapters;
     ;; refusing is preferable to silently dropping paint from a source image.
@@ -140,6 +142,11 @@
     (set at next)))
   (if (!= (cells-len blend-stack) 0) (return -1)))
  (return 0))
+
+(defn ^:pub ^I32 fr-render [^Cells source ^I32 from ^I32 end ^Blobs faces ^Cells data ^Cells rows
+                            ^Cells parent ^Cells clip ^I32 bgbase ^I32 x ^I32 y ^I32 pitch ^I32 w ^I32 h
+                            ^I32 depth ^I32 alpha-only ^:mut ^Cells pixels]
+  (return (fr-render-budget source from end faces data rows parent clip bgbase x y pitch w h depth alpha-only pixels (new-cells))))
 (defn ^I32 fr-inflate [^Cells data ^I32 from ^I32 count ^I32 expected ^:mut ^Cells raw]
  (if (or (< from 0) (or (< count 0) (> (+ from count) (cells-len data)))) (return -1))
  (if (or (< expected 0) (> expected 33554432)) (return -1))
@@ -193,10 +200,10 @@
      (if (or (< program 0) (>= (+ program 1) (cells-len data))) (return 0))
      (set color (fm-tint data program color))))
    (return color))))
-(defn ^I32 fr-picture [^I32 id ^I32 dx ^I32 dy ^I32 width ^I32 height ^Blobs faces ^Cells data ^Cells rows
+(defn ^I32 fr-picture-budget [^I32 id ^I32 dx ^I32 dy ^I32 width ^I32 height ^Blobs faces ^Cells data ^Cells rows
                        ^Cells parent ^Cells clip ^I32 bgbase ^I32 x ^I32 y ^I32 pitch ^I32 w ^I32 h
-                       ^I32 depth ^I32 alpha-only ^:mut ^Cells pixels]
- (su-new pixels w h)
+                       ^I32 depth ^I32 alpha-only ^:mut ^Cells pixels ^:mut ^Cells limit-budget]
+ (su-new-budget pixels w h limit-budget)
  (if (or (< id 0) (>= (+ (* id 13) 12) (cells-len rows))) (return 0))
  (let [^I32 base (* id 13) ^I32 kind (cells-at rows (+ base 6)) ^I32 rw (cells-at rows (+ base 2)) ^I32 rh (cells-at rows (+ base 3))
        ^Cells local (new-cells) ^Cells matrix (new-cells) ^:mut ^I32 sx rw ^:mut ^I32 sy rh]
@@ -208,7 +215,7 @@
   (if (or (== kind 4) (== kind 5))
    (let [^Cells commands (new-cells)]
     (fr-copy data (cells-at rows base) (+ (cells-at rows base) (cells-at rows (+ base 1))) commands)
-    (return (fr-render commands 0 (cells-len commands) faces data rows matrix clip bgbase x y pitch w h depth alpha-only pixels))))
+    (return (fr-render-budget commands 0 (cells-len commands) faces data rows matrix clip bgbase x y pitch w h depth alpha-only pixels limit-budget))))
   (if (or (< kind 0) (> kind 2)) (return -1))
   ;; JPEG's alpha is its opaque decoded rectangle. RGB composite fallback
   ;; requires decoded samples; native per-image tint functions handle JPEG RGB.
@@ -230,3 +237,8 @@
          (if (== (cells-len clip) (* w h)) (set a (su-mul a (cells-at clip (+ (* py w) px)))))
          (su-over pixels px py (fm-component color 0) (fm-component color 1) (fm-component color 2) a)))
        (set px (+ px 1))))) (set py (+ py 1))))) (return 0))
+
+(defn ^I32 fr-picture [^I32 id ^I32 dx ^I32 dy ^I32 width ^I32 height ^Blobs faces ^Cells data ^Cells rows
+                       ^Cells parent ^Cells clip ^I32 bgbase ^I32 x ^I32 y ^I32 pitch ^I32 w ^I32 h
+                       ^I32 depth ^I32 alpha-only ^:mut ^Cells pixels]
+  (return (fr-picture-budget id dx dy width height faces data rows parent clip bgbase x y pitch w h depth alpha-only pixels (new-cells))))

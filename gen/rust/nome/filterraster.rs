@@ -126,11 +126,11 @@ pub(crate) fn fr_match(source: &mut crate::port::Cells, start: i32, end: i32, be
     }
     return -1;
 }
-pub fn fr_render(source: &mut crate::port::Cells, from: i32, end: i32, faces: &[&[u8]], data: &mut crate::port::Cells, rows: &mut crate::port::Cells, parent: &mut crate::port::Cells, clip: &mut crate::port::Cells, bgbase: i32, x: i32, y: i32, pitch: i32, w: i32, h: i32, depth: i32, alpha_only: i32, mut pixels: &mut crate::port::Cells) -> i32 {
+pub fn fr_render_budget(source: &mut crate::port::Cells, from: i32, end: i32, faces: &[&[u8]], data: &mut crate::port::Cells, rows: &mut crate::port::Cells, parent: &mut crate::port::Cells, clip: &mut crate::port::Cells, bgbase: i32, x: i32, y: i32, pitch: i32, w: i32, h: i32, depth: i32, alpha_only: i32, mut pixels: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells) -> i32 {
     if (depth > 16) || ((w <= 0) || ((h <= 0) || ((w * h) > 262144))) {
         return -1;
     }
-    su_new(pixels, w, h);
+    su_new_budget(pixels, w, h, limit_budget);
     let matrices: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let masks: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let blend_stack: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -206,7 +206,7 @@ pub fn fr_render(source: &mut crate::port::Cells, from: i32, end: i32, faces: &[
                 return -1;
             }
             fr_copy(masks, mask_depth * area, (mask_depth + 1) * area, current_clip);
-            if fr_render(source, next, stop, faces, data, rows, matrix, current_clip, bgbase, x, y, pitch, w, h, depth + 1, alpha_only, child) < 0 {
+            if fr_render_budget(source, next, stop, faces, data, rows, matrix, current_clip, bgbase, x, y, pitch, w, h, depth + 1, alpha_only, child, limit_budget) < 0 {
                 return -1;
             }
             let mut mode: i32 = blend;
@@ -277,7 +277,7 @@ pub fn fr_render(source: &mut crate::port::Cells, from: i32, end: i32, faces: &[
             let current_clip: &mut crate::port::Cells = &mut crate::port::Cells::new();
             let child: &mut crate::port::Cells = &mut crate::port::Cells::new();
             fr_copy(masks, mask_depth * area, (mask_depth + 1) * area, current_clip);
-            if fr_picture(dl_arg(source, at, 0), dl_arg(source, at, 1), dl_arg(source, at, 2), dl_arg(source, at, 3), dl_arg(source, at, 4), faces, data, rows, matrix, current_clip, bgbase, x, y, pitch, w, h, depth + 1, alpha_only, child) < 0 {
+            if fr_picture_budget(dl_arg(source, at, 0), dl_arg(source, at, 1), dl_arg(source, at, 2), dl_arg(source, at, 3), dl_arg(source, at, 4), faces, data, rows, matrix, current_clip, bgbase, x, y, pitch, w, h, depth + 1, alpha_only, child, limit_budget) < 0 {
                 return -1;
             }
             su_group(pixels, child, 0, 0, 255, blend, 3);
@@ -291,6 +291,9 @@ pub fn fr_render(source: &mut crate::port::Cells, from: i32, end: i32, faces: &[
         return -1;
     }
     return 0;
+}
+pub fn fr_render(source: &mut crate::port::Cells, from: i32, end: i32, faces: &[&[u8]], data: &mut crate::port::Cells, rows: &mut crate::port::Cells, parent: &mut crate::port::Cells, clip: &mut crate::port::Cells, bgbase: i32, x: i32, y: i32, pitch: i32, w: i32, h: i32, depth: i32, alpha_only: i32, mut pixels: &mut crate::port::Cells) -> i32 {
+    return fr_render_budget(source, from, end, faces, data, rows, parent, clip, bgbase, x, y, pitch, w, h, depth, alpha_only, pixels, &mut crate::port::Cells::new());
 }
 pub(crate) fn fr_inflate(data: &mut crate::port::Cells, from: i32, count: i32, expected: i32, mut raw: &mut crate::port::Cells) -> i32 {
     if (from < 0) || ((count < 0) || ((from + count) > crate::port::cells_len(data))) {
@@ -416,8 +419,8 @@ pub(crate) fn fr_pixel(id: i32, data: &mut crate::port::Cells, rows: &mut crate:
     }
     return color;
 }
-pub(crate) fn fr_picture(id: i32, dx: i32, dy: i32, width: i32, height: i32, faces: &[&[u8]], data: &mut crate::port::Cells, rows: &mut crate::port::Cells, parent: &mut crate::port::Cells, clip: &mut crate::port::Cells, bgbase: i32, x: i32, y: i32, pitch: i32, w: i32, h: i32, depth: i32, alpha_only: i32, mut pixels: &mut crate::port::Cells) -> i32 {
-    su_new(pixels, w, h);
+pub(crate) fn fr_picture_budget(id: i32, dx: i32, dy: i32, width: i32, height: i32, faces: &[&[u8]], data: &mut crate::port::Cells, rows: &mut crate::port::Cells, parent: &mut crate::port::Cells, clip: &mut crate::port::Cells, bgbase: i32, x: i32, y: i32, pitch: i32, w: i32, h: i32, depth: i32, alpha_only: i32, mut pixels: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells) -> i32 {
+    su_new_budget(pixels, w, h, limit_budget);
     if (id < 0) || (((id * 13) + 12) >= crate::port::cells_len(rows)) {
         return 0;
     }
@@ -448,7 +451,7 @@ pub(crate) fn fr_picture(id: i32, dx: i32, dy: i32, width: i32, height: i32, fac
     if (kind == 4) || (kind == 5) {
         let commands: &mut crate::port::Cells = &mut crate::port::Cells::new();
         fr_copy(data, crate::port::cells_at(rows, base), crate::port::cells_at(rows, base) + crate::port::cells_at(rows, base + 1), commands);
-        return fr_render(commands, 0, crate::port::cells_len(commands), faces, data, rows, matrix, clip, bgbase, x, y, pitch, w, h, depth, alpha_only, pixels);
+        return fr_render_budget(commands, 0, crate::port::cells_len(commands), faces, data, rows, matrix, clip, bgbase, x, y, pitch, w, h, depth, alpha_only, pixels, limit_budget);
     }
     if (kind < 0) || (kind > 2) {
         return -1;
@@ -493,4 +496,7 @@ pub(crate) fn fr_picture(id: i32, dx: i32, dy: i32, width: i32, height: i32, fac
         py += 1;
     }
     return 0;
+}
+pub(crate) fn fr_picture(id: i32, dx: i32, dy: i32, width: i32, height: i32, faces: &[&[u8]], data: &mut crate::port::Cells, rows: &mut crate::port::Cells, parent: &mut crate::port::Cells, clip: &mut crate::port::Cells, bgbase: i32, x: i32, y: i32, pitch: i32, w: i32, h: i32, depth: i32, alpha_only: i32, mut pixels: &mut crate::port::Cells) -> i32 {
+    return fr_picture_budget(id, dx, dy, width, height, faces, data, rows, parent, clip, bgbase, x, y, pitch, w, h, depth, alpha_only, pixels, &mut crate::port::Cells::new());
 }

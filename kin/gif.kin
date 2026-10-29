@@ -40,7 +40,7 @@
 ;;     starting at <code size>+1 bits per code`. A reader that starts at the
 ;;     minimum reads the first code and everything after it wrong.
 (ns nome.gif
-  (:require [nome.lang :refer [I32 Blob Cells]]
+  (:require [nome.limits :refer [lk-pixel-area]] [nome.lang :refer [I32 Blob Cells]]
             [nome.port :refer [blob-len blob-u8 cells-len cells-at
                                cells-push cells-drop cells-set]]
             [kin.lang :refer [defn return let set while if comment do and
@@ -572,6 +572,8 @@
       (return (gf-unsupported)))
     (if (<= h 0)
       (return (gf-unsupported)))
+    (lk-pixel-area (gf-width b) (gf-height b))
+    (lk-pixel-area w h)
     (if (>= data (blob-len b))
       (return (gf-truncated)))
     (comment "TWO NAMES FOR TWO STATUSES, because kin's `let` does not")

@@ -4,6 +4,7 @@
 use crate::nome::deflate::*;
 use crate::nome::jpeg::*;
 use crate::nome::kwtable::*;
+use crate::nome::limits::*;
 use crate::nome::pdfdl::*;
 use crate::nome::pngread::*;
 use crate::nome::svgasset::*;
@@ -77,6 +78,7 @@ pub fn ic_image_row(kind: &[u8], b: &[u8], vector: &[u8], mut data: &mut crate::
     if k == 0 {
         crate::port::cells_set(row, 0, crate::port::cells_len(data));
         crate::port::cells_set(row, 1, crate::port::blob_len(b));
+        lk_pixel_area(jg_width(b), jg_height(b));
         crate::port::cells_set(row, 2, jg_width(b));
         crate::port::cells_set(row, 3, jg_height(b));
         crate::port::cells_set(row, 4, jg_components(b));

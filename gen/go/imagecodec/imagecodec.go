@@ -7,6 +7,7 @@ import (
 	"nome/deflate"
 	"nome/jpeg"
 	"nome/kwtable"
+	"nome/limits"
 	"nome/pdfdl"
 	"nome/pngread"
 	"nome/port"
@@ -82,6 +83,7 @@ func IcImageRow(kind []byte, b []byte, vector []byte, data *port.Cells, row *por
 	if k == 0 {
 		port.CellsSet(row, 0, port.CellsLen(data))
 		port.CellsSet(row, 1, port.BlobLen(b))
+		limits.LkPixelArea(jpeg.JgWidth(b), jpeg.JgHeight(b))
 		port.CellsSet(row, 2, jpeg.JgWidth(b))
 		port.CellsSet(row, 3, jpeg.JgHeight(b))
 		port.CellsSet(row, 4, jpeg.JgComponents(b))

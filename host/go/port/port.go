@@ -173,13 +173,16 @@ func LimitOf(kind int32) int32 {
 }
 
 // @kin:link:form:limit-breach: {:template "port.LimitBreach({0}, {1})" :import "nome/port" :arity 2}
-func LimitBreach(kind int32, actual int32) int32 {
+func LimitBreach(kind int32, actual int32) int32 { return LimitBreachAt(kind, actual, LimitOf(kind)) }
+
+// @kin:link:form:limit-breach-at: {:template "port.LimitBreachAt({0}, {1}, {2})" :import "nome/port" :arity 3}
+func LimitBreachAt(kind int32, actual int32, bound int32) int32 {
 	name, _ := limitSpec(kind)
 	panic(fmt.Sprintf(
 		"the %s limit is %d and this document reached %d. Raise it with "+
 			"NOME_LIMIT_%s, or find out why the document needs that much -- a "+
 			"limit is a bound on nome, not a statement about the document.",
-		strings.ToLower(strings.ReplaceAll(name, "_", " ")), LimitOf(kind), actual, name))
+		strings.ToLower(strings.ReplaceAll(name, "_", " ")), bound, actual, name))
 }
 
 // A SETTING IS A CHOICE AND NOT A BOUND, which is why it is a second pair of
@@ -248,15 +251,22 @@ func TaskRun(n int, f func(int) any) []any {
 		}
 		return out
 	}
+	failures := make([]any, n)
 	var wg sync.WaitGroup
 	wg.Add(n)
 	for i := 0; i < n; i++ {
 		go func(i int) {
 			defer wg.Done()
+			defer func() { failures[i] = recover() }()
 			out[i] = f(i)
 		}(i)
 	}
 	wg.Wait()
+	for _, failure := range failures {
+		if failure != nil {
+			panic(failure)
+		}
+	}
 	return out
 }
 
@@ -339,6 +349,18 @@ func limitSpec(kind int32) (string, int32) {
 		return "RESOURCE", 33554432
 	case 6:
 		return "EXPANSIONS", 100000
+	case 7:
+		return "PIXELS", 67108864
+	case 8:
+		return "PIXELS_TOTAL", 268435456
+	case 9:
+		return "FETCHES", 1024
+	case 10:
+		return "TREE_DEPTH", 128
+	case 11:
+		return "IMPORT_DEPTH", 32
+	case 12:
+		return "STAGE_MS", 300000
 	}
 	return "UNKNOWN", 0
 }

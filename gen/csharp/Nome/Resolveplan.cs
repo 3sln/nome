@@ -821,6 +821,7 @@ public static class Resolveplan {
                             c += 1;
                         }
                         if (valid == 1) {
+                            Limits.LkCheck(Limits.LkImportDepth(), (long) ((chain).Length + 1));
                             int lk = Sheet.ImportPart(src, toks, rules, r, Sheet.IpLayerKind());
                             if (lk == 1) {
                                 layer = Layers.LyAnon(ly, lytext, src, parent);

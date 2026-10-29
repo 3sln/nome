@@ -1,0 +1,82 @@
+(ns nome.limitstest
+ (:require [nome.pngread :refer [pr-rowbytes-for pr-sample-at pr-put-sample]]
+  [nome.dom :refer [new-node node-put node-at append-child nk-document nk-doctype nk-pi nk-comment nk-text nf-first nf-shadow nf-parent]]
+  [nome.lang :refer [I32 I64 Cells new-cells i32 i64]]
+  [nome.port :refer [cells-at cells-len]]
+  [nome.test :refer [deftest assert-eq text-blob]]
+  [nome.limits :refer [lk-count lk-default lk-find lk-pixels lk-pixels-total lk-fetches lk-tree-depth lk-import-depth lk-stage-ms lk-pixel-area lk-budget-init lk-budget-value lk-budget-set lk-charge-pixels lk-budget-copy lk-effective lk-nodes]]
+  [nome.resourcepolicy :refer [rr-charge]]
+  [kin.lang :refer [let]]))
+(deftest test-limits-catalog-is-complete-and-stable
+ (assert-eq (lk-count) 13 "catalog includes six production bounds")
+ (assert-eq (lk-default (lk-pixels)) 67108864 "64 Mpx per image")
+ (assert-eq (lk-default (lk-pixels-total)) 268435456 "256 Mpx per document")
+ (assert-eq (lk-default (lk-fetches)) 1024 "external attempts")
+ (assert-eq (lk-default (lk-tree-depth)) 128 "safe recursive DOM")
+ (assert-eq (lk-default (lk-import-depth)) 32 "CSS import nesting")
+ (assert-eq (lk-default (lk-stage-ms)) 300000 "stage milliseconds")
+ (assert-eq (lk-find (text-blob "pixels-total")) 8 "hyphenated public spelling")
+ (assert-eq (lk-find (text-blob "stage-ms")) 12 "clock spelling")
+ (assert-eq (lk-find (text-blob "pixels_total")) -1 "no second spelling")
+ (assert-eq (lk-find (text-blob "pixel")) -1 "whole name only"))
+(deftest test-pixel-budget-accumulates-in-the-document-arena
+ (let [^Cells budget (new-cells)]
+  (lk-charge-pixels budget 200 300)
+  (lk-charge-pixels budget 10 40)
+  (assert-eq (i32 (lk-budget-value budget 2)) 60400 "sum of admitted images")
+  (assert-eq (i32 (lk-pixel-area -1 400)) 0 "invalid dimensions allocate nothing")
+  (assert-eq (i32 (lk-pixel-area 400 -1)) 0 "negative height")
+  (assert-eq (i32 (lk-budget-value budget 1)) 0 "pixel admission does not fetch")))
+(deftest test-completed-refusals-count-but-deferred-and-inline-do-not
+ (let [^Cells budget (new-cells)]
+  (assert-eq (i32 (rr-charge (i64 0) (i64 6) 0 1 budget)) 6 "found bytes")
+  (assert-eq (i32 (rr-charge (i64 6) (i64 -1) 1 1 budget)) 6 "absent has no bytes")
+  (rr-charge (i64 6) (i64 -1) 2 1 budget)
+  (rr-charge (i64 6) (i64 -1) 3 1 budget)
+  (assert-eq (i32 (lk-budget-value budget 1)) 4 "all final resolver outcomes")
+  (rr-charge (i64 6) (i64 -1) 6 1 budget)
+  (rr-charge (i64 6) (i64 -1) 4 1 budget)
+  (rr-charge (i64 6) (i64 -1) 5 1 budget)
+  (assert-eq (i32 (rr-charge (i64 6) (i64 10) 0 0 budget)) 16 "inline bytes still count")
+  (assert-eq (i32 (lk-budget-value budget 1)) 4 "no fetch for deferred, missing resolver or data")))
+
+(deftest test-emission-budget-is-an-independent-copy
+ (let [^Cells source (new-cells) ^Cells emission (new-cells)]
+  (lk-budget-set source 0 (i64 90))
+  (lk-budget-set source 1 (i64 2))
+  (lk-charge-pixels source 4 3)
+  (lk-budget-copy source emission)
+  (lk-charge-pixels emission 5 2)
+  (assert-eq (i32 (lk-budget-value source 2)) 12 "source assets remain stable")
+  (assert-eq (i32 (lk-budget-value emission 2)) 22 "raster work starts from source total")
+  (assert-eq (i32 (lk-budget-value emission 0)) 90 "byte counter copied")
+  (assert-eq (i32 (lk-budget-value emission 1)) 2 "fetch counter copied")))
+
+(deftest test-safety-ceilings-bound-even-oversized-configurations
+ (assert-eq (lk-effective (lk-tree-depth) 100000) 256 "deep input never reaches the host stack")
+ (assert-eq (lk-effective (lk-tree-depth) 17) 17 "smaller tree grants are honored")
+ (assert-eq (lk-effective (lk-pixels) 2147483647) 134217728 "channel/scanline arithmetic stays representable")
+ (assert-eq (lk-effective (lk-pixels) 200) 200 "smaller image grant")
+ (assert-eq (lk-effective (lk-nodes) 2000000) 2000000 "other grants are unchanged"))
+
+(deftest test-png-scanline-arithmetic-widens-before-division
+ (assert-eq (pr-rowbytes-for 50000000 4 16) 400000000 "50Mpx RGBA16 is 400MB, not a negative inflate limit")
+ (assert-eq (pr-rowbytes-for 67108864 4 16) 536870912 "default pixel grant fits its byte count")
+ (assert-eq (pr-rowbytes-for 1 1 1) 1 "sub-byte scanlines round up")
+ (assert-eq (pr-rowbytes-for 3 3 8) 9 "ordinary RGB rows")
+ (let [^Cells raw (new-cells)]
+  (assert-eq (pr-sample-at raw 0 8 16 4 49999999 0 3) 0 "wide sample coordinates stay out of range rather than wrapping")
+  (pr-put-sample raw 0 8 16 4 49999999 0 3 100)
+  (assert-eq (cells-len raw) 0 "wide write coordinates do not wrap into the buffer")))
+(deftest test-dom-depth-check-skips-noncontainer-payload-fields
+ (let [^Cells nodes (new-cells) ^I32 root (new-node nodes (nk-document) 0 0)
+       ^I32 dt (new-node nodes (nk-doctype) 0 0) ^I32 pi (new-node nodes (nk-pi) 0 0)
+       ^I32 cm (new-node nodes (nk-comment) 0 0) ^I32 tx (new-node nodes (nk-text) 0 0)]
+  (node-put nodes dt (nf-first) 40) (node-put nodes dt (nf-shadow) 50)
+  (node-put nodes pi (nf-first) 40) (node-put nodes pi (nf-shadow) 50)
+  (node-put nodes cm (nf-first) 40) (node-put nodes tx (nf-first) 40)
+  (append-child nodes root dt) (append-child nodes root pi)
+  (append-child nodes root cm) (append-child nodes root tx)
+  (assert-eq (node-at nodes dt (nf-parent)) root "doctype attaches without following its public identifier")
+  (assert-eq (node-at nodes pi (nf-parent)) root "PI attaches without following its data")
+  (assert-eq (node-at nodes pi (nf-first)) 40 "payload is preserved")))

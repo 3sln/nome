@@ -172,7 +172,7 @@ public static class Svgmask {
         }
         return 1;
     }
-    public static int SmImage(byte[] encoded, int linear, nome.Port.Bytes @out) {
+    public static int SmImageBudget(byte[] encoded, int linear, nome.Port.Bytes @out, nome.Port.Cells limitBudget) {
         nome.Port.Cells rgba = nome.Port.NewCells();
         nome.Port.Cells info = nome.Port.NewCells();
         nome.Port.Cells raw = nome.Port.NewCells();
@@ -205,7 +205,7 @@ public static class Svgmask {
                 return 0;
             }
         }
-        Surface.SuNew(buffer, w, h);
+        Surface.SuNewBudget(buffer, w, h, limitBudget);
         int y = 0;
         while (y < h) {
             int x = 0;
@@ -241,5 +241,8 @@ public static class Svgmask {
             i += 1;
         }
         return 1;
+    }
+    public static int SmImage(byte[] encoded, int linear, nome.Port.Bytes @out) {
+        return SmImageBudget(encoded, linear, @out, nome.Port.NewCells());
     }
 }

@@ -29,7 +29,7 @@
 ;; the height, the filter, and -- when the picture has an opacity channel --
 ;; §7.4.9's `SMaskInData`.
 (ns nome.jp2
-  (:require [nome.lang :refer [I32 Blob Cells]]
+  (:require [nome.limits :refer [lk-pixel-area]] [nome.lang :refer [I32 Blob Cells]]
             [nome.port :refer [blob-len blob-u8]]
             [kin.lang :refer [defn return let set while if comment do
                               + - * < > <= >= == != quot rem bit-and]]))
@@ -302,6 +302,7 @@
     (return (jx-unsupported)))
   (if (<= (jx-channels b) 0)
     (return (jx-unsupported)))
+  (lk-pixel-area (jx-width b) (jx-height b))
   (return (jx-ok)))
 
 ;; ------------------------------------------------------------- the probe

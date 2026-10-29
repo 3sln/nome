@@ -3,6 +3,10 @@
 
 package limits
 
+import (
+	"nome/port"
+)
+
 func LkRounds() int32 {
 	return 0
 }
@@ -29,4 +33,180 @@ func LkResource() int32 {
 
 func LkExpansions() int32 {
 	return 6
+}
+
+func LkPixels() int32 {
+	return 7
+}
+
+func LkPixelsTotal() int32 {
+	return 8
+}
+
+func LkFetches() int32 {
+	return 9
+}
+
+func LkTreeDepth() int32 {
+	return 10
+}
+
+func LkImportDepth() int32 {
+	return 11
+}
+
+func LkStageMs() int32 {
+	return 12
+}
+
+var lkTable [139]int32 = [139]int32{
+	13, 40, 6, 8, 46, 5, 64, 51, 5, 1000000, 56, 5, 67108864, 61, 5, 100000,
+	66, 8, 33554432, 74, 10, 100000, 84, 6, 67108864, 90, 12, 268435456, 102, 7, 1024, 109,
+	10, 128, 119, 12, 32, 131, 8, 300000, 114, 111, 117, 110, 100, 115, 100, 101,
+	112, 116, 104, 110, 111, 100, 101, 115, 98, 121, 116, 101, 115, 112, 97, 103,
+	101, 115, 114, 101, 115, 111, 117, 114, 99, 101, 101, 120, 112, 97, 110, 115,
+	105, 111, 110, 115, 112, 105, 120, 101, 108, 115, 112, 105, 120, 101, 108, 115,
+	45, 116, 111, 116, 97, 108, 102, 101, 116, 99, 104, 101, 115, 116, 114, 101,
+	101, 45, 100, 101, 112, 116, 104, 105, 109, 112, 111, 114, 116, 45, 100, 101,
+	112, 116, 104, 115, 116, 97, 103, 101, 45, 109, 115,
+}
+
+func LkCount() int32 {
+	return lkTable[0]
+}
+
+func LkDefault(kind int32) int32 {
+	if (kind < 0) || (kind >= LkCount()) {
+		return 0
+	}
+	return lkTable[3+(kind*3)]
+}
+
+func LkName(kind int32, out *port.Bytes) int32 {
+	if (kind < 0) || (kind >= LkCount()) {
+		return 0
+	}
+	var at int32 = lkTable[1+(kind*3)]
+	var n int32 = lkTable[2+(kind*3)]
+	var i int32 = 0
+	for i < n {
+		port.BytesPush(out, lkTable[at+i])
+		i += 1
+	}
+	return 0
+}
+
+func LkFind(name []byte) int32 {
+	var kind int32 = 0
+	for kind < LkCount() {
+		var at int32 = lkTable[1+(kind*3)]
+		var n int32 = lkTable[2+(kind*3)]
+		var same int32 = 1
+		var i int32 = 0
+		if n == port.BlobLen(name) {
+			for i < n {
+				if port.BlobU8(name, i) != lkTable[at+i] {
+					same = 0
+				}
+				i += 1
+			}
+			if same == 1 {
+				return kind
+			}
+		}
+		kind += 1
+	}
+	return -1
+}
+
+func LkActual(actual int64) int32 {
+	if actual > int64(2147483647) {
+		return 2147483647
+	}
+	return int32(actual)
+}
+
+func LkTreeCeiling() int32 {
+	return 256
+}
+
+func LkPixelCeiling() int32 {
+	return 134217728
+}
+
+func LkEffective(kind int32, value int32) int32 {
+	if (kind == LkTreeDepth()) && (value > LkTreeCeiling()) {
+		return LkTreeCeiling()
+	}
+	if (kind == LkPixels()) && (value > LkPixelCeiling()) {
+		return LkPixelCeiling()
+	}
+	return value
+}
+
+func LkBound(kind int32) int32 {
+	return LkEffective(kind, port.LimitOf(kind))
+}
+
+func LkCheck(kind int32, actual int64) int32 {
+	var bound int32 = LkBound(kind)
+	if actual > int64(bound) {
+		port.LimitBreachAt(kind, LkActual(actual), bound)
+	}
+	return 0
+}
+
+func LkPixelArea(w int32, h int32) int64 {
+	if (w <= 0) || (h <= 0) {
+		return int64(0)
+	}
+	var area int64 = int64(w) * int64(h)
+	LkCheck(LkPixels(), area)
+	return area
+}
+
+func LkBudgetInit(budget *port.Cells) int32 {
+	for port.CellsLen(budget) < 3 {
+		port.CellsPush(budget, 0)
+	}
+	return 0
+}
+
+func LkBudgetValue(budget *port.Cells, slot int32) int64 {
+	if slot >= port.CellsLen(budget) {
+		return int64(0)
+	}
+	return int64(port.CellsAt(budget, slot))
+}
+
+func LkBudgetSet(budget *port.Cells, slot int32, value int64) int32 {
+	LkBudgetInit(budget)
+	port.CellsSet(budget, slot, LkActual(value))
+	return 0
+}
+
+func LkChargePixels(budget *port.Cells, w int32, h int32) int32 {
+	var area int64 = LkPixelArea(w, h)
+	var total int64 = LkBudgetValue(budget, 2) + area
+	LkCheck(LkPixelsTotal(), total)
+	LkBudgetSet(budget, 2, total)
+	return 0
+}
+
+func LkStage(elapsed int64) int32 {
+	var allowed int64 = int64(port.LimitOf(LkStageMs()))
+	if elapsed > (allowed * int64(1000000)) {
+		port.LimitBreach(LkStageMs(), LkActual(allowed+int64(1)))
+	}
+	return 0
+}
+
+func LkBudgetCopy(source *port.Cells, target *port.Cells) int32 {
+	LkBudgetInit(target)
+	var i int32 = 0
+	for i < 3 {
+		LkBudgetSet(target, i, LkBudgetValue(source, i))
+		i += 1
+	}
+	return 0
 }

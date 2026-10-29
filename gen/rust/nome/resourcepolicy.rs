@@ -9,11 +9,23 @@ pub(crate) fn rr_clamp(n: i64) -> i32 {
     }
     return n as i32;
 }
-pub fn rr_charge(total: i64, n: i64) -> i64 {
-    if n > (crate::port::limit_of(lk_resource()) as i64) {
-        crate::port::limit_breach(lk_resource(), rr_clamp(n));
+pub fn rr_charge(total: i64, n: i64, outcome: i32, fetch: i32, mut budget: &mut crate::port::Cells) -> i64 {
+    if outcome == 0 {
+        if n > (crate::port::limit_of(lk_resource()) as i64) {
+            crate::port::limit_breach(lk_resource(), rr_clamp(n));
+        }
     }
-    return total + n;
+    if (fetch == 1) && ((outcome >= 0) && (outcome <= 3)) {
+        let count: i64 = lk_budget_value(budget, 1) + (1 as i64);
+        lk_check(lk_fetches(), count);
+        lk_budget_set(budget, 1, count);
+    }
+    if outcome == 0 {
+        let next: i64 = total + n;
+        lk_budget_set(budget, 0, next);
+        return next;
+    }
+    return total;
 }
 pub fn rr_budget(total: i64) -> i32 {
     if total > (crate::port::limit_of(lk_bytes()) as i64) {

@@ -926,6 +926,7 @@ public final class Tree {
             Dom.nodePut(nodes, el, Dom.nfShadow(), frag);
         }
         nome.Port.cellsPush(stack, el);
+        Limits.lkCheck(Limits.lkTreeDepth(), (long) nome.Port.cellsLen(stack));
         return el;
     }
     public static int runNeighbour(nome.Port.Cells nodes, int parent, int mark) {
@@ -1467,6 +1468,7 @@ public final class Tree {
                 Dom.insertBefore(nodes, parent, made, mark);
             }
             nome.Port.cellsPush(stack, made);
+            Limits.lkCheck(Limits.lkTreeDepth(), (long) nome.Port.cellsLen(stack));
             nome.Port.cellsSet(afe, j, made);
             j += 1;
         }
@@ -1864,6 +1866,7 @@ public final class Tree {
         Dom.nodePut(nodes, root, Dom.nfParent(), host);
         Dom.nodePut(nodes, el, Dom.nfShadow(), root);
         nome.Port.cellsPush(stack, el);
+        Limits.lkCheck(Limits.lkTreeDepth(), (long) nome.Port.cellsLen(stack));
         return el;
     }
     public static int openTemplate(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells afe, nome.Port.Cells toks) {
@@ -2014,6 +2017,7 @@ public final class Tree {
         int root = stg(st, stDoc());
         Dom.appendChild(nodes, root, implied);
         nome.Port.cellsPush(stack, implied);
+        Limits.lkCheck(Limits.lkTreeDepth(), (long) nome.Port.cellsLen(stack));
         sts(st, stHtml(), implied);
         return anythingElseTo(st, mBeforeHead());
     }
@@ -2061,6 +2065,7 @@ public final class Tree {
         int parent = current(stack);
         Dom.appendChild(nodes, parent, implied);
         nome.Port.cellsPush(stack, implied);
+        Limits.lkCheck(Limits.lkTreeDepth(), (long) nome.Port.cellsLen(stack));
         sts(st, stHead(), implied);
         return anythingElseTo(st, mInHead());
     }
@@ -2233,6 +2238,7 @@ public final class Tree {
             if (backInHead(tag) == 1) {
                 int head = stg(st, stHead());
                 nome.Port.cellsPush(stack, head);
+                Limits.lkCheck(Limits.lkTreeDepth(), (long) nome.Port.cellsLen(stack));
                 modeInHead(b, nodes, attrs, text, stack, st, afe, toks);
                 dropHead(nodes, stack, head);
                 return 0;
@@ -2259,6 +2265,7 @@ public final class Tree {
         int parent = current(stack);
         Dom.appendChild(nodes, parent, made);
         nome.Port.cellsPush(stack, made);
+        Limits.lkCheck(Limits.lkTreeDepth(), (long) nome.Port.cellsLen(stack));
         sts(st, stFramesetOk(), 1);
         return anythingElseTo(st, mInBody());
     }
@@ -2764,6 +2771,7 @@ public final class Tree {
         addAttrs(b, nodes, attrs, text, toks, el, stg(st, stAttrs()), stg(st, stAttrsEnd()));
         adjustAttrs(nodes, attrs, text, el, space);
         nome.Port.cellsPush(stack, el);
+        Limits.lkCheck(Limits.lkTreeDepth(), (long) nome.Port.cellsLen(stack));
         return el;
     }
     public static int presentational(byte[] b, nome.Port.Cells toks, int from, int to) {
@@ -3659,6 +3667,7 @@ public final class Tree {
         }
         addAttrs(b, nodes, attrs, text, toks, el, stg(st, stAttrs()), stg(st, stAttrsEnd()));
         nome.Port.cellsPush(stack, el);
+        Limits.lkCheck(Limits.lkTreeDepth(), (long) nome.Port.cellsLen(stack));
         return el;
     }
     public static int synthElement(nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells stack, int tag) {
@@ -3680,6 +3689,7 @@ public final class Tree {
             Dom.appendChild(nodes, parent, el);
         }
         nome.Port.cellsPush(stack, el);
+        Limits.lkCheck(Limits.lkTreeDepth(), (long) nome.Port.cellsLen(stack));
         return el;
     }
     public static int leaveSection(nome.Port.Cells nodes, nome.Port.Cells stack, nome.Port.Cells st) {
@@ -4568,6 +4578,7 @@ public final class Tree {
         sts(st, stDoc(), doc);
         Dom.appendChild(nodes, doc, root);
         nome.Port.cellsPush(stack, root);
+        Limits.lkCheck(Limits.lkTreeDepth(), (long) nome.Port.cellsLen(stack));
         sts(st, stHtml(), root);
         sts(st, stContext(), ctx);
         sts(st, stContextNs(), ctxNs);

@@ -71,6 +71,7 @@ thread_local! {
     /// at the end of a run. The SDK reads this and calls its provider for each.
     static RELEASED: RefCell<Vec<i32>> = RefCell::new(Vec::new());
     static MEDIA: RefCell<Vec<Option<nome_api::Medium>>> = RefCell::new(Vec::new());
+    static PROJECTIONS: RefCell<Vec<Option<(i32,i32,nome_api::Projection)>>> = RefCell::new(Vec::new());
     static RESULT: RefCell<Vec<u8>> = RefCell::new(Vec::new());
 }
 
@@ -915,4 +916,37 @@ pub extern "C" fn nome_stock_default(kind:i32)->i32 {crate::nome::resolverpolicy
 pub unsafe extern "C" fn nome_supply_outcome(h:i32,up:*const u8,un:i32,kind:i32,mp:*const u8,mn:i32) {
     let outcome=if kind==2 {resources::Outcome::Denied(text(mp,mn))}else{resources::Outcome::Failed(text(mp,mn))};
     SUPPLIED.with(|s|s.borrow_mut().insert((h,text(up,un)),outcome));
+}
+
+/// Host monotonic time at a completed public stage boundary, in nanoseconds.
+#[no_mangle]
+pub extern "C" fn nome_stage_check(elapsed:i64) {nome::limits::lk_stage(elapsed);}
+
+/// Split stages let an import-free wasm embedder check its own clock between
+/// projection and emission. Existing fused convenience calls remain available.
+#[no_mangle]
+pub extern "C" fn nome_project(eng:i32,doc:i32,medium:i32)->i32 {
+ ENGINES.with(|es| MEDIA.with(|ms| {
+  match (es.borrow().get(eng as usize),ms.borrow().get(medium as usize)) {
+   (Some(e),Some(Some(m)))=>with(doc,-1,|d|{
+    let projection=e.project(d,*m);
+    PROJECTIONS.with(|ps|{let mut ps=ps.borrow_mut();let value=Some((eng,doc,projection));
+     if let Some(i)=ps.iter().position(Option::is_none){ps[i]=value;i as i32}else{ps.push(value);(ps.len()-1) as i32}})
+   }),_=>-1,
+  }
+ }))
+}
+#[no_mangle]
+pub extern "C" fn nome_emit_projected(eng:i32,doc:i32,projection:i32)->i32 {
+ ENGINES.with(|es|PROJECTIONS.with(|ps|{
+  match (es.borrow().get(eng as usize),ps.borrow_mut().get_mut(projection as usize)) {
+   (Some(e),Some(Some((owner,source,p)))) if *owner==eng && *source==doc =>with(doc,-1,|d|{
+    let bytes=e.emit(p,d);let n=bytes.len() as i32;RESULT.with(|r|*r.borrow_mut()=bytes);n
+   }),_=>-1,
+  }
+ }))
+}
+#[no_mangle]
+pub extern "C" fn nome_projection_drop(projection:i32) {
+ PROJECTIONS.with(|ps|{if let Some(p)=ps.borrow_mut().get_mut(projection as usize){*p=None;}});
 }

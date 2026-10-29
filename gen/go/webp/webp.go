@@ -4,6 +4,7 @@
 package webp
 
 import (
+	"nome/limits"
 	"nome/port"
 	"nome/webpbits"
 	"nome/webplossless"
@@ -294,6 +295,8 @@ func WpDecode(src []byte, pix *port.Cells, info *port.Cells) int32 {
 	if header != 0 {
 		return header
 	}
+	limits.LkPixelArea(webpbits.WbAt(0, info), webpbits.WbAt(1, info))
+	limits.LkPixelArea(webpbits.WbAt(4, info), webpbits.WbAt(5, info))
 	var w int32 = webpbits.WbAt(4, info)
 	var h int32 = webpbits.WbAt(5, info)
 	var at int32 = webpbits.WbAt(7, info)

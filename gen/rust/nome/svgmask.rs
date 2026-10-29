@@ -180,7 +180,7 @@ pub fn sm_gray_range(mut tape: &mut crate::port::Cells, from: i32, end: i32, lin
     }
     return 1;
 }
-pub fn sm_image(encoded: &[u8], linear: i32, mut out: &mut Vec<u8>) -> i32 {
+pub fn sm_image_budget(encoded: &[u8], linear: i32, mut out: &mut Vec<u8>, mut limit_budget: &mut crate::port::Cells) -> i32 {
     let rgba: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let info: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let raw: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -213,7 +213,7 @@ pub fn sm_image(encoded: &[u8], linear: i32, mut out: &mut Vec<u8>) -> i32 {
             return 0;
         }
     }
-    su_new(buffer, w, h);
+    su_new_budget(buffer, w, h, limit_budget);
     let mut y: i32 = 0;
     while y < h {
         let mut x: i32 = 0;
@@ -249,4 +249,7 @@ pub fn sm_image(encoded: &[u8], linear: i32, mut out: &mut Vec<u8>) -> i32 {
         i += 1;
     }
     return 1;
+}
+pub fn sm_image(encoded: &[u8], linear: i32, mut out: &mut Vec<u8>) -> i32 {
+    return sm_image_budget(encoded, linear, out, &mut crate::port::Cells::new());
 }

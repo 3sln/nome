@@ -236,7 +236,60 @@ pub fn new_element(mut nodes: &mut crate::port::Cells, start: i32, span: i32, ta
     node_put(nodes, el, nf_ns(), space);
     return el;
 }
+pub(crate) fn node_depth_first(nodes: &mut crate::port::Cells, n: i32) -> i32 {
+    let kind: i32 = node_at(nodes, n, nf_kind());
+    if (kind == nk_document()) || (kind == nk_element()) || (kind == nk_fragment()) || (kind == nk_shadow()) {
+        return node_at(nodes, n, nf_first());
+    }
+    return -1;
+}
+pub(crate) fn node_depth_shadow(nodes: &mut crate::port::Cells, n: i32) -> i32 {
+    if node_at(nodes, n, nf_kind()) == nk_element() {
+        return node_at(nodes, n, nf_shadow());
+    }
+    return -1;
+}
+pub(crate) fn node_link_depth(nodes: &mut crate::port::Cells, parent: i32, child: i32) -> i32 {
+    let mut p: i32 = parent;
+    let mut base: i32 = 0;
+    let bound: i32 = lk_bound(lk_tree_depth());
+    while p >= 0 {
+        base += 1;
+        if (p == child) || (base > bound) {
+            lk_check(lk_tree_depth(), (bound + 1) as i64);
+        }
+        p = node_at(nodes, p, nf_parent());
+    }
+    if (node_depth_first(nodes, child) < 0) && (node_depth_shadow(nodes, child) < 0) {
+        return 0;
+    }
+    let work: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(work, child);
+    crate::port::cells_push(work, base);
+    while crate::port::cells_len(work) > 0 {
+        let end: i32 = crate::port::cells_len(work);
+        let n: i32 = crate::port::cells_at(work, end - 2);
+        let depth: i32 = crate::port::cells_at(work, end - 1);
+        let mut c: i32 = node_depth_first(nodes, n);
+        let shadow: i32 = node_depth_shadow(nodes, n);
+        crate::port::cells_drop(work, end - 2);
+        if depth > bound {
+            lk_check(lk_tree_depth(), depth as i64);
+        }
+        if shadow >= 0 {
+            crate::port::cells_push(work, shadow);
+            crate::port::cells_push(work, depth + 1);
+        }
+        while c >= 0 {
+            crate::port::cells_push(work, c);
+            crate::port::cells_push(work, depth + 1);
+            c = node_at(nodes, c, nf_next());
+        }
+    }
+    return 0;
+}
 pub fn append_child(mut nodes: &mut crate::port::Cells, parent: i32, child: i32) -> i32 {
+    node_link_depth(nodes, parent, child);
     let tail: i32 = node_at(nodes, parent, nf_last());
     node_put(nodes, child, nf_parent(), parent);
     node_put(nodes, child, nf_prev(), tail);
@@ -254,6 +307,7 @@ pub fn insert_before(mut nodes: &mut crate::port::Cells, parent: i32, child: i32
     if mark < 0 {
         return append_child(nodes, parent, child);
     }
+    node_link_depth(nodes, parent, child);
     let before: i32 = node_at(nodes, mark, nf_prev());
     node_put(nodes, child, nf_parent(), parent);
     node_put(nodes, child, nf_prev(), before);

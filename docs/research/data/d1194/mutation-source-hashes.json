@@ -1,0 +1,28 @@
+[
+  {
+    "path": "kin/limits.kin",
+    "original_sha256": "46d89bb1b58edaf3d5ae85d650637f3225a0e56e736cd6c41013d22b4951fb8d",
+    "restored_sha256": "46d89bb1b58edaf3d5ae85d650637f3225a0e56e736cd6c41013d22b4951fb8d"
+  },
+  {
+    "path": "kin/resourcepolicy.kin",
+    "original_sha256": "419ca53ae374aa4aa860141e95e51d23d84c6258ae76ad6f087cb12e38d06468",
+    "restored_sha256": "419ca53ae374aa4aa860141e95e51d23d84c6258ae76ad6f087cb12e38d06468"
+  },
+  {
+    "path": "host/go/nome/document.go",
+    "original_sha256": "6c28abaa80106af43c16a0ada81c8cab6c8000da88b82ac765c1bcc9dcf5e1f5",
+    "restored_sha256": "6c28abaa80106af43c16a0ada81c8cab6c8000da88b82ac765c1bcc9dcf5e1f5"
+  },
+  {
+    "path": "kin/woff.kin",
+    "original_sha256": "3bff3ff0319f646f729f3218a30cad8ae6f46c501609b66e4e861b4a8b73a6c1",
+    "restored_sha256": "3bff3ff0319f646f729f3218a30cad8ae6f46c501609b66e4e861b4a8b73a6c1"
+  },
+  {
+    "path": "kin/pngread.kin",
+    "original_sha256": "747ebd85d827ac1453ffc894b9b117bb585d5f2fa63639f517f9a403f8f14cd8",
+    "restored_sha256": "747ebd85d827ac1453ffc894b9b117bb585d5f2fa63639f517f9a403f8f14cd8",
+    "post_audit_fix_sha256": "8ae9328f3d9151dfbdc8f10eb7057b68ae6d18eba828d83ccebbbd3704eac24e"
+  }
+]

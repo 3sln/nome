@@ -4,6 +4,7 @@
 package gif
 
 import (
+	"nome/limits"
 	"nome/port"
 )
 
@@ -658,6 +659,8 @@ func GfDecode(b []byte, at int32, out *port.Cells, raw *port.Cells, dict *port.C
 	if h <= 0 {
 		return GfUnsupported()
 	}
+	limits.LkPixelArea(GfWidth(b), GfHeight(b))
+	limits.LkPixelArea(w, h)
 	if data >= port.BlobLen(b) {
 		return GfTruncated()
 	}

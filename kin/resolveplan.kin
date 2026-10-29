@@ -1,7 +1,7 @@
 ;; HK.7's pure resource plans. Native code binds arenas and opaque resources;
 ;; URL choice, source order and decoder selection are engine decisions.
 (ns nome.resolveplan
-  (:require [nome.gradientname :refer [cg-kind cg-next]]
+  (:require [nome.limits :refer [lk-check lk-import-depth]] [nome.gradientname :refer [cg-kind cg-next]]
             [nome.cssgradient :refer [cg-url cg-read]]
             [nome.lang :refer [I32 I64 Blob Blobs Cells Bytes new-cells new-bytes bytes-at bytes-len bytes-drop bytes-push bytes-blob blobs-at blobs-len i32 i64]]
             [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop blob-len blob-u8]]
@@ -443,7 +443,8 @@
                       (while (< c (blobs-len chain))
                         (do (if (and (== resolved 1) (== (rp-eq (bytes-blob url) (blobs-at chain c)) 1)) (set valid 0)) (set c (+ c 1))))
                       (if (== valid 1)
-                        (do (let [^I32 lk (import-part src toks rules r (ip-layer-kind))]
+                        (do (lk-check (lk-import-depth) (i64 (+ (blobs-len chain) 1)))
+                            (let [^I32 lk (import-part src toks rules r (ip-layer-kind))]
                               (if (== lk 1) (set layer (ly-anon ly lytext src parent)))
                               (if (== lk 2)
                                 (let [^I32 from (import-part src toks rules r (ip-layer-at)) ^I32 to (import-part src toks rules r (ip-layer-end))]

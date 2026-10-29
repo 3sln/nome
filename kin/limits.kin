@@ -11,8 +11,9 @@
 ;; If kin's kind number and a host's name for it disagreed, the variable would
 ;; name a bound nothing reads and the breach would never come.
 (ns nome.limits
-  (:require [nome.lang :refer [I32]]
-            [kin.lang :refer [defn return comment]]))
+  (:require [nome.lang :refer [I32 I64 Blob Cells Bytes i32 i64 bytes-push]]
+            [nome.port :refer [limit-of limit-breach limit-breach-at blob-len blob-u8 cells-len cells-at cells-push cells-set]]
+            [kin.lang :refer [defn defdata return comment let set while if do + - * < > <= >= == != and or]]))
 
 ;; How many times the projection fixpoint may go round (SPEC 2.2).
 (defn ^:pub ^I32 lk-rounds [] (return 0))
@@ -36,3 +37,83 @@
 ;; while the tree stays small. Counted where an expansion is APPLIED, because
 ;; that is the one place the number of them grows.
 (defn ^:pub ^I32 lk-expansions [] (return 6))
+
+(defn ^:pub ^I32 lk-pixels [] (return 7))
+
+(defn ^:pub ^I32 lk-pixels-total [] (return 8))
+
+(defn ^:pub ^I32 lk-fetches [] (return 9))
+
+(defn ^:pub ^I32 lk-tree-depth [] (return 10))
+
+(defn ^:pub ^I32 lk-import-depth [] (return 11))
+
+(defn ^:pub ^I32 lk-stage-ms [] (return 12))
+
+(defdata lk-table :emitter kin.lang/flat-array
+  :data [13 40 6 8 46 5 64 51 5 1000000 56 5 67108864 61 5 100000 66 8 33554432 74 10 100000 84 6 67108864 90 12 268435456 102 7 1024 109 10 128 119 12 32 131 8 300000 114 111 117 110 100 115 100 101 112 116 104 110 111 100 101 115 98 121 116 101 115 112 97 103 101 115 114 101 115 111 117 114 99 101 101 120 112 97 110 115 105 111 110 115 112 105 120 101 108 115 112 105 120 101 108 115 45 116 111 116 97 108 102 101 116 99 104 101 115 116 114 101 101 45 100 101 112 116 104 105 109 112 111 114 116 45 100 101 112 116 104 115 116 97 103 101 45 109 115]
+  :accessors {^I32 lk-table-at [^I32 rt ^I32 i]})
+
+(defn ^:pub ^I32 lk-count [] (return (lk-table-at 0 0)))
+(defn ^:pub ^I32 lk-default [^I32 kind]
+  (if (or (< kind 0) (>= kind (lk-count))) (return 0))
+  (return (lk-table-at 0 (+ 3 (* kind 3)))))
+(defn ^:pub ^I32 lk-name [^I32 kind ^:mut ^Bytes out]
+  (if (or (< kind 0) (>= kind (lk-count))) (return 0))
+  (let [^I32 at (lk-table-at 0 (+ 1 (* kind 3))) ^I32 n (lk-table-at 0 (+ 2 (* kind 3))) ^:mut ^I32 i 0]
+    (while (< i n) (do (bytes-push out (lk-table-at 0 (+ at i))) (set i (+ i 1)))))
+  (return 0))
+(defn ^:pub ^I32 lk-find [^Blob name]
+  (let [^:mut ^I32 kind 0]
+    (while (< kind (lk-count))
+      (do (let [^I32 at (lk-table-at 0 (+ 1 (* kind 3))) ^I32 n (lk-table-at 0 (+ 2 (* kind 3))) ^:mut ^I32 same 1 ^:mut ^I32 i 0]
+            (if (== n (blob-len name))
+              (do (while (< i n) (do (if (!= (blob-u8 name i) (lk-table-at 0 (+ at i))) (set same 0)) (set i (+ i 1))))
+                  (if (== same 1) (return kind)))))
+          (set kind (+ kind 1)))))
+  (return -1))
+(defn ^:pub ^I32 lk-actual [^I64 actual]
+  (if (> actual (i64 2147483647)) (return 2147483647))
+  (return (i32 actual)))
+(defn ^:pub ^I32 lk-tree-ceiling [] (return 256))
+(defn ^:pub ^I32 lk-pixel-ceiling [] (return 134217728))
+;; A configured grant cannot exceed the recursion/cell-index representation.
+;; Clamp in kin, so even a hostile environment cannot create a host stack
+;; overflow or wrap a channel/scanline allocation before its bound is checked.
+(defn ^:pub ^I32 lk-effective [^I32 kind ^I32 value]
+  (if (and (== kind (lk-tree-depth)) (> value (lk-tree-ceiling))) (return (lk-tree-ceiling)))
+  (if (and (== kind (lk-pixels)) (> value (lk-pixel-ceiling))) (return (lk-pixel-ceiling)))
+  (return value))
+(defn ^:pub ^I32 lk-bound [^I32 kind] (return (lk-effective kind (limit-of kind))))
+(defn ^:pub ^I32 lk-check [^I32 kind ^I64 actual]
+  (let [^I32 bound (lk-bound kind)]
+    (if (> actual (i64 bound)) (limit-breach-at kind (lk-actual actual) bound)))
+  (return 0))
+(defn ^:pub ^I64 lk-pixel-area [^I32 w ^I32 h]
+  (if (or (<= w 0) (<= h 0)) (return (i64 0)))
+  (let [^I64 area (* (i64 w) (i64 h))]
+    (lk-check (lk-pixels) area) (return area)))
+;; A document owns this arena; registries and decoded/raster assets share it.
+;; Three counters: bytes, completed fetches, decoded image pixels.
+(defn ^:pub ^I32 lk-budget-init [^:mut ^Cells budget]
+  (while (< (cells-len budget) 3) (cells-push budget 0)) (return 0))
+(defn ^:pub ^I64 lk-budget-value [^Cells budget ^I32 slot]
+  (if (>= slot (cells-len budget)) (return (i64 0)))
+  (return (i64 (cells-at budget slot))))
+(defn ^:pub ^I32 lk-budget-set [^:mut ^Cells budget ^I32 slot ^I64 value]
+  (lk-budget-init budget) (cells-set budget slot (lk-actual value)) (return 0))
+(defn ^:pub ^I32 lk-charge-pixels [^:mut ^Cells budget ^I32 w ^I32 h]
+  (let [^I64 area (lk-pixel-area w h) ^I64 total (+ (lk-budget-value budget 2) area)]
+    (lk-check (lk-pixels-total) total) (lk-budget-set budget 2 total)) (return 0))
+;; Host clocks supply monotonic nanoseconds at completed stage boundaries.
+;; Report the crossed threshold, not host-dependent clock samples.
+(defn ^:pub ^I32 lk-stage [^I64 elapsed]
+  (let [^I64 allowed (i64 (limit-of (lk-stage-ms)))]
+    (if (> elapsed (* allowed (i64 1000000))) (limit-breach (lk-stage-ms) (lk-actual (+ allowed (i64 1))))))
+  (return 0))
+
+(defn ^:pub ^I32 lk-budget-copy [^Cells source ^:mut ^Cells target]
+ (lk-budget-init target)
+ (let [^:mut ^I32 i 0]
+  (while (< i 3) (do (lk-budget-set target i (lk-budget-value source i)) (set i (+ i 1)))))
+ (return 0))

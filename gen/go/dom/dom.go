@@ -302,7 +302,63 @@ func NewElement(nodes *port.Cells, start int32, span int32, tag int32, space int
 	return el
 }
 
+func nodeDepthFirst(nodes *port.Cells, n int32) int32 {
+	var kind int32 = NodeAt(nodes, n, NfKind())
+	if (kind == NkDocument()) || (kind == NkElement()) || (kind == NkFragment()) || (kind == NkShadow()) {
+		return NodeAt(nodes, n, NfFirst())
+	}
+	return -1
+}
+
+func nodeDepthShadow(nodes *port.Cells, n int32) int32 {
+	if NodeAt(nodes, n, NfKind()) == NkElement() {
+		return NodeAt(nodes, n, NfShadow())
+	}
+	return -1
+}
+
+func nodeLinkDepth(nodes *port.Cells, parent int32, child int32) int32 {
+	var p int32 = parent
+	var base int32 = 0
+	var bound int32 = limits.LkBound(limits.LkTreeDepth())
+	for p >= 0 {
+		base += 1
+		if (p == child) || (base > bound) {
+			limits.LkCheck(limits.LkTreeDepth(), int64(bound+1))
+		}
+		p = NodeAt(nodes, p, NfParent())
+	}
+	if (nodeDepthFirst(nodes, child) < 0) && (nodeDepthShadow(nodes, child) < 0) {
+		return 0
+	}
+	var work *port.Cells = port.NewCells()
+	port.CellsPush(work, child)
+	port.CellsPush(work, base)
+	for port.CellsLen(work) > 0 {
+		var end int32 = port.CellsLen(work)
+		var n int32 = port.CellsAt(work, end-2)
+		var depth int32 = port.CellsAt(work, end-1)
+		var c int32 = nodeDepthFirst(nodes, n)
+		var shadow int32 = nodeDepthShadow(nodes, n)
+		port.CellsDrop(work, end-2)
+		if depth > bound {
+			limits.LkCheck(limits.LkTreeDepth(), int64(depth))
+		}
+		if shadow >= 0 {
+			port.CellsPush(work, shadow)
+			port.CellsPush(work, depth+1)
+		}
+		for c >= 0 {
+			port.CellsPush(work, c)
+			port.CellsPush(work, depth+1)
+			c = NodeAt(nodes, c, NfNext())
+		}
+	}
+	return 0
+}
+
 func AppendChild(nodes *port.Cells, parent int32, child int32) int32 {
+	nodeLinkDepth(nodes, parent, child)
 	var tail int32 = NodeAt(nodes, parent, NfLast())
 	NodePut(nodes, child, NfParent(), parent)
 	NodePut(nodes, child, NfPrev(), tail)
@@ -321,6 +377,7 @@ func InsertBefore(nodes *port.Cells, parent int32, child int32, mark int32) int3
 	if mark < 0 {
 		return AppendChild(nodes, parent, child)
 	}
+	nodeLinkDepth(nodes, parent, child)
 	var before int32 = NodeAt(nodes, mark, NfPrev())
 	NodePut(nodes, child, NfParent(), parent)
 	NodePut(nodes, child, NfPrev(), before)

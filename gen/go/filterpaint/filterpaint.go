@@ -73,7 +73,7 @@ func fcIdentity(matrix *port.Cells) int32 {
 	return 0
 }
 
-func fcPicture(id int32, program *port.Cells, depth int32, bgbase int32, faces [][]byte, data *port.Cells, rows *port.Cells) int32 {
+func fcPictureBudget(id int32, program *port.Cells, depth int32, bgbase int32, faces [][]byte, data *port.Cells, rows *port.Cells, limitBudget *port.Cells) int32 {
 	if (id < 0) || (((id * 13) + 12) >= port.CellsLen(rows)) {
 		return id
 	}
@@ -92,9 +92,9 @@ func fcPicture(id int32, program *port.Cells, depth int32, bgbase int32, faces [
 		var changed int32 = 0
 		fcCopy(data, port.CellsAt(rows, base), port.CellsAt(rows, base)+port.CellsAt(rows, base+1), child)
 		if port.CellsLen(program) == 0 {
-			changed = fcTape(child, faces, w, h, depth, bgbase, data, rows, output)
+			changed = fcTapeBudget(child, faces, w, h, depth, bgbase, data, rows, output, limitBudget)
 		} else {
-			changed = fcMap(child, program, depth, bgbase, faces, data, rows, output)
+			changed = fcMapBudget(child, program, depth, bgbase, faces, data, rows, output, limitBudget)
 		}
 		if changed < 0 {
 			return -1
@@ -116,7 +116,11 @@ func fcPicture(id int32, program *port.Cells, depth int32, bgbase int32, faces [
 	return id
 }
 
-func fcMap(source *port.Cells, program *port.Cells, depth int32, bgbase int32, faces [][]byte, data *port.Cells, rows *port.Cells, out *port.Cells) int32 {
+func fcPicture(id int32, program *port.Cells, depth int32, bgbase int32, faces [][]byte, data *port.Cells, rows *port.Cells) int32 {
+	return fcPictureBudget(id, program, depth, bgbase, faces, data, rows, port.NewCells())
+}
+
+func fcMapBudget(source *port.Cells, program *port.Cells, depth int32, bgbase int32, faces [][]byte, data *port.Cells, rows *port.Cells, out *port.Cells, limitBudget *port.Cells) int32 {
 	if depth > 64 {
 		return -1
 	}
@@ -148,7 +152,7 @@ func fcMap(source *port.Cells, program *port.Cells, depth int32, bgbase int32, f
 				if (id >= 0) && ((op == 6) || (op == 32)) {
 					id += bgbase
 				}
-				var variant int32 = fcPicture(id, program, depth+1, bgbase, faces, data, rows)
+				var variant int32 = fcPictureBudget(id, program, depth+1, bgbase, faces, data, rows, limitBudget)
 				if variant < 0 {
 					if id >= 0 {
 						return -1
@@ -161,7 +165,7 @@ func fcMap(source *port.Cells, program *port.Cells, depth int32, bgbase int32, f
 			}
 			if op == 31 {
 				var field int32 = 2 + 12 + displaylist.DlArg(source, p, 1)
-				var variant int32 = fcPicture(port.CellsAt(source, p+field), program, depth+1, bgbase, faces, data, rows)
+				var variant int32 = fcPictureBudget(port.CellsAt(source, p+field), program, depth+1, bgbase, faces, data, rows, limitBudget)
 				if variant < 0 {
 					return -1
 				}
@@ -173,7 +177,11 @@ func fcMap(source *port.Cells, program *port.Cells, depth int32, bgbase int32, f
 	return 1
 }
 
-func fcReferences(source *port.Cells, p int32, at int32, depth int32, bgbase int32, faces [][]byte, data *port.Cells, rows *port.Cells, out *port.Cells) int32 {
+func fcMap(source *port.Cells, program *port.Cells, depth int32, bgbase int32, faces [][]byte, data *port.Cells, rows *port.Cells, out *port.Cells) int32 {
+	return fcMapBudget(source, program, depth, bgbase, faces, data, rows, out, port.NewCells())
+}
+
+func fcReferencesBudget(source *port.Cells, p int32, at int32, depth int32, bgbase int32, faces [][]byte, data *port.Cells, rows *port.Cells, out *port.Cells, limitBudget *port.Cells) int32 {
 	var op int32 = displaylist.DlOp(source, p)
 	if (op == 3) || ((op == 6) || ((op == 21) || (op == 32))) {
 		var id int32 = displaylist.DlArg(source, p, 0)
@@ -182,7 +190,7 @@ func fcReferences(source *port.Cells, p int32, at int32, depth int32, bgbase int
 			id += bgbase
 			local = 1
 		}
-		var variant int32 = fcPicture(id, port.NewCells(), depth+1, bgbase, faces, data, rows)
+		var variant int32 = fcPictureBudget(id, port.NewCells(), depth+1, bgbase, faces, data, rows, limitBudget)
 		if (variant < 0) && (id >= 0) {
 			return -1
 		}
@@ -203,7 +211,7 @@ func fcReferences(source *port.Cells, p int32, at int32, depth int32, bgbase int
 			mode = displaylist.DlArg(source, p, 1)
 		}
 		var id int32 = displaylist.DlArg(source, p, field)
-		var variant int32 = fcPicture(id, port.NewCells(), depth+1, bgbase, faces, data, rows)
+		var variant int32 = fcPictureBudget(id, port.NewCells(), depth+1, bgbase, faces, data, rows, limitBudget)
 		if (variant < 0) && (id >= 0) {
 			return -1
 		}
@@ -214,13 +222,17 @@ func fcReferences(source *port.Cells, p int32, at int32, depth int32, bgbase int
 	}
 	if op == 31 {
 		var field int32 = 2 + 12 + displaylist.DlArg(source, p, 1)
-		var variant int32 = fcPicture(port.CellsAt(source, p+field), port.NewCells(), depth+1, bgbase, faces, data, rows)
+		var variant int32 = fcPictureBudget(port.CellsAt(source, p+field), port.NewCells(), depth+1, bgbase, faces, data, rows, limitBudget)
 		if variant < 0 {
 			return -1
 		}
 		port.CellsSet(out, at+field, variant)
 	}
 	return 0
+}
+
+func fcReferences(source *port.Cells, p int32, at int32, depth int32, bgbase int32, faces [][]byte, data *port.Cells, rows *port.Cells, out *port.Cells) int32 {
+	return fcReferencesBudget(source, p, at, depth, bgbase, faces, data, rows, out, port.NewCells())
 }
 
 func fcRgbaImage(pixels *port.Cells, data *port.Cells, rows *port.Cells) int32 {
@@ -351,7 +363,7 @@ func fcPitch(w int32, h int32) int32 {
 	return 16
 }
 
-func fcPixels(source *port.Cells, faces [][]byte, cw int32, ch int32, bgbase int32, radius int32, alphaOnly int32, data *port.Cells, rows *port.Cells, geometry *port.Cells, pixels *port.Cells) int32 {
+func fcPixelsBudget(source *port.Cells, faces [][]byte, cw int32, ch int32, bgbase int32, radius int32, alphaOnly int32, data *port.Cells, rows *port.Cells, geometry *port.Cells, pixels *port.Cells, limitBudget *port.Cells) int32 {
 	var bounds *port.Cells = port.NewCells()
 	var expanded *port.Cells = port.NewCells()
 	var identity *port.Cells = port.NewCells()
@@ -382,7 +394,7 @@ func fcPixels(source *port.Cells, faces [][]byte, cw int32, ch int32, bgbase int
 		return -1
 	}
 	fcIdentity(identity)
-	if filterraster.FrRender(source, 0, port.CellsLen(source), faces, data, rows, identity, port.NewCells(), bgbase, port.CellsAt(expanded, 0), port.CellsAt(expanded, 1), pitch, w, h, 0, alphaOnly, pixels) < 0 {
+	if filterraster.FrRenderBudget(source, 0, port.CellsLen(source), faces, data, rows, identity, port.NewCells(), bgbase, port.CellsAt(expanded, 0), port.CellsAt(expanded, 1), pitch, w, h, 0, alphaOnly, pixels, limitBudget) < 0 {
 		return -1
 	}
 	port.CellsPush(geometry, port.CellsAt(expanded, 0))
@@ -393,11 +405,15 @@ func fcPixels(source *port.Cells, faces [][]byte, cw int32, ch int32, bgbase int
 	return 0
 }
 
-func fcComposite(source *port.Cells, program *port.Cells, faces [][]byte, w int32, h int32, bgbase int32, owner int32, data *port.Cells, rows *port.Cells, out *port.Cells) int32 {
+func fcPixels(source *port.Cells, faces [][]byte, cw int32, ch int32, bgbase int32, radius int32, alphaOnly int32, data *port.Cells, rows *port.Cells, geometry *port.Cells, pixels *port.Cells) int32 {
+	return fcPixelsBudget(source, faces, cw, ch, bgbase, radius, alphaOnly, data, rows, geometry, pixels, port.NewCells())
+}
+
+func fcCompositeBudget(source *port.Cells, program *port.Cells, faces [][]byte, w int32, h int32, bgbase int32, owner int32, data *port.Cells, rows *port.Cells, out *port.Cells, limitBudget *port.Cells) int32 {
 	var geometry *port.Cells = port.NewCells()
 	var pixels *port.Cells = port.NewCells()
 	var y int32 = 0
-	if fcPixels(source, faces, w, h, bgbase, 0, 0, data, rows, geometry, pixels) < 0 {
+	if fcPixelsBudget(source, faces, w, h, bgbase, 0, 0, data, rows, geometry, pixels, limitBudget) < 0 {
 		return -1
 	}
 	for y < surface.SuHeight(pixels) {
@@ -423,7 +439,11 @@ func fcComposite(source *port.Cells, program *port.Cells, faces [][]byte, w int3
 	return 1
 }
 
-func fcShadow(source *port.Cells, radius int32, dx int32, dy int32, color int32, faces [][]byte, w int32, h int32, bgbase int32, owner int32, data *port.Cells, rows *port.Cells, out *port.Cells) int32 {
+func fcComposite(source *port.Cells, program *port.Cells, faces [][]byte, w int32, h int32, bgbase int32, owner int32, data *port.Cells, rows *port.Cells, out *port.Cells) int32 {
+	return fcCompositeBudget(source, program, faces, w, h, bgbase, owner, data, rows, out, port.NewCells())
+}
+
+func fcShadowBudget(source *port.Cells, radius int32, dx int32, dy int32, color int32, faces [][]byte, w int32, h int32, bgbase int32, owner int32, data *port.Cells, rows *port.Cells, out *port.Cells, limitBudget *port.Cells) int32 {
 	if shadowvalue.SvAlpha(color) == 0 {
 		fcCopy(source, 0, port.CellsLen(source), out)
 		return 1
@@ -432,7 +452,7 @@ func fcShadow(source *port.Cells, radius int32, dx int32, dy int32, color int32,
 		var geometry *port.Cells = port.NewCells()
 		var pixels *port.Cells = port.NewCells()
 		var blurred *port.Cells = port.NewCells()
-		if fcPixels(source, faces, w, h, bgbase, radius, 1, data, rows, geometry, pixels) < 0 {
+		if fcPixelsBudget(source, faces, w, h, bgbase, radius, 1, data, rows, geometry, pixels, limitBudget) < 0 {
 			return -1
 		}
 		blur.BuBlur(blurred, pixels, port.NewCells(), int32((int64(radius)*int64(32))/int64(port.CellsAt(geometry, 4))))
@@ -476,7 +496,7 @@ func fcShadow(source *port.Cells, radius int32, dx int32, dy int32, color int32,
 		if ((dx < -8388607) || (dx > 8388607)) || ((dy < -8388607) || (dy > 8388607)) {
 			return -1
 		}
-		if svgimage.SiMaskImages(alpha, 1, port.NewCells(), bgbase, data, rows) < 0 {
+		if svgimage.SiMaskImagesBudget(alpha, 1, port.NewCells(), bgbase, data, rows, limitBudget) < 0 {
 			return -1
 		}
 		if fcNativeGroups(alpha, faces, w, h, 0, data, rows, normalizedAlpha) < 0 {
@@ -498,6 +518,10 @@ func fcShadow(source *port.Cells, radius int32, dx int32, dy int32, color int32,
 	displaylist.DlPutOwner(out, owner)
 	fcCopy(source, 0, port.CellsLen(source), out)
 	return 1
+}
+
+func fcShadow(source *port.Cells, radius int32, dx int32, dy int32, color int32, faces [][]byte, w int32, h int32, bgbase int32, owner int32, data *port.Cells, rows *port.Cells, out *port.Cells) int32 {
+	return fcShadowBudget(source, radius, dx, dy, color, faces, w, h, bgbase, owner, data, rows, out, port.NewCells())
 }
 
 func fcFind(source *port.Cells, from int32, end int32, begin int32, finish int32) int32 {
@@ -569,7 +593,7 @@ func fcNativeGroups(source *port.Cells, faces [][]byte, w int32, h int32, depth 
 	return 1
 }
 
-func fcRgbStep(source *port.Cells, program *port.Cells, faces [][]byte, w int32, h int32, depth int32, bgbase int32, owner int32, data *port.Cells, rows *port.Cells, out *port.Cells) int32 {
+func fcRgbStepBudget(source *port.Cells, program *port.Cells, faces [][]byte, w int32, h int32, depth int32, bgbase int32, owner int32, data *port.Cells, rows *port.Cells, out *port.Cells, limitBudget *port.Cells) int32 {
 	if filterresource.FiNoop(program) == 1 {
 		fcCopy(source, 0, port.CellsLen(source), out)
 		return 1
@@ -579,12 +603,16 @@ func fcRgbStep(source *port.Cells, program *port.Cells, faces [][]byte, w int32,
 		return -1
 	}
 	if raster == 1 {
-		return fcComposite(source, program, faces, w, h, bgbase, owner, data, rows, out)
+		return fcCompositeBudget(source, program, faces, w, h, bgbase, owner, data, rows, out, limitBudget)
 	}
-	return fcMap(source, program, depth, bgbase, faces, data, rows, out)
+	return fcMapBudget(source, program, depth, bgbase, faces, data, rows, out, limitBudget)
 }
 
-func fcStep(source *port.Cells, program *port.Cells, at int32, faces [][]byte, w int32, h int32, depth int32, bgbase int32, owner int32, data *port.Cells, rows *port.Cells, out *port.Cells) int32 {
+func fcRgbStep(source *port.Cells, program *port.Cells, faces [][]byte, w int32, h int32, depth int32, bgbase int32, owner int32, data *port.Cells, rows *port.Cells, out *port.Cells) int32 {
+	return fcRgbStepBudget(source, program, faces, w, h, depth, bgbase, owner, data, rows, out, port.NewCells())
+}
+
+func fcStepBudget(source *port.Cells, program *port.Cells, at int32, faces [][]byte, w int32, h int32, depth int32, bgbase int32, owner int32, data *port.Cells, rows *port.Cells, out *port.Cells, limitBudget *port.Cells) int32 {
 	var kind int32 = port.CellsAt(program, at)
 	var amount int32 = port.CellsAt(program, at+1)
 	if kind == 7 {
@@ -594,17 +622,21 @@ func fcStep(source *port.Cells, program *port.Cells, at int32, faces [][]byte, w
 		return 1
 	}
 	if kind == 8 {
-		return fcShadow(source, amount, port.CellsAt(program, at+2), port.CellsAt(program, at+3), port.CellsAt(program, at+4), faces, w, h, bgbase, owner, data, rows, out)
+		return fcShadowBudget(source, amount, port.CellsAt(program, at+2), port.CellsAt(program, at+3), port.CellsAt(program, at+4), faces, w, h, bgbase, owner, data, rows, out, limitBudget)
 	}
 	if (kind < 0) || (kind > 6) {
 		return -1
 	}
 	var single *port.Cells = port.NewCells()
 	fcCopy(program, at, at+5, single)
-	return fcRgbStep(source, single, faces, w, h, depth, bgbase, owner, data, rows, out)
+	return fcRgbStepBudget(source, single, faces, w, h, depth, bgbase, owner, data, rows, out, limitBudget)
 }
 
-func fcTape(source *port.Cells, faces [][]byte, w int32, h int32, depth int32, bgbase int32, data *port.Cells, rows *port.Cells, out *port.Cells) int32 {
+func fcStep(source *port.Cells, program *port.Cells, at int32, faces [][]byte, w int32, h int32, depth int32, bgbase int32, owner int32, data *port.Cells, rows *port.Cells, out *port.Cells) int32 {
+	return fcStepBudget(source, program, at, faces, w, h, depth, bgbase, owner, data, rows, out, port.NewCells())
+}
+
+func fcTapeBudget(source *port.Cells, faces [][]byte, w int32, h int32, depth int32, bgbase int32, data *port.Cells, rows *port.Cells, out *port.Cells, limitBudget *port.Cells) int32 {
 	if depth > 64 {
 		return -1
 	}
@@ -631,7 +663,7 @@ func fcTape(source *port.Cells, faces [][]byte, w int32, h int32, depth int32, b
 			}
 			fcCopy(source, p+3, next, program)
 			fcCopy(source, next, stop, child)
-			if fcTape(child, faces, w, h, depth+1, bgbase, data, rows, current) < 0 {
+			if fcTapeBudget(child, faces, w, h, depth+1, bgbase, data, rows, current, limitBudget) < 0 {
 				return -1
 			}
 			for filter < count {
@@ -650,12 +682,12 @@ func fcTape(source *port.Cells, faces [][]byte, w int32, h int32, depth int32, b
 						}
 					}
 					fcCopy(program, filter*5, runEnd*5, run)
-					if fcRgbStep(current, run, faces, w, h, depth, bgbase, owner, data, rows, result) < 0 {
+					if fcRgbStepBudget(current, run, faces, w, h, depth, bgbase, owner, data, rows, result, limitBudget) < 0 {
 						return -1
 					}
 					filter = runEnd
 				} else {
-					if fcStep(current, program, filter*5, faces, w, h, depth, bgbase, owner, data, rows, result) < 0 {
+					if fcStepBudget(current, program, filter*5, faces, w, h, depth, bgbase, owner, data, rows, result, limitBudget) < 0 {
 						return -1
 					}
 					filter += 1
@@ -669,7 +701,7 @@ func fcTape(source *port.Cells, faces [][]byte, w int32, h int32, depth int32, b
 		} else {
 			var at int32 = port.CellsLen(out)
 			fcCopy(source, p, next, out)
-			if fcReferences(source, p, at, depth, bgbase, faces, data, rows, out) < 0 {
+			if fcReferencesBudget(source, p, at, depth, bgbase, faces, data, rows, out, limitBudget) < 0 {
 				return -1
 			}
 		}
@@ -678,9 +710,13 @@ func fcTape(source *port.Cells, faces [][]byte, w int32, h int32, depth int32, b
 	return 1
 }
 
-func FcResolve(tape *port.Cells, faces [][]byte, w int32, h int32, bgbase int32, data *port.Cells, rows *port.Cells) int32 {
+func fcTape(source *port.Cells, faces [][]byte, w int32, h int32, depth int32, bgbase int32, data *port.Cells, rows *port.Cells, out *port.Cells) int32 {
+	return fcTapeBudget(source, faces, w, h, depth, bgbase, data, rows, out, port.NewCells())
+}
+
+func FcResolveBudget(tape *port.Cells, faces [][]byte, w int32, h int32, bgbase int32, data *port.Cells, rows *port.Cells, limitBudget *port.Cells) int32 {
 	var out *port.Cells = port.NewCells()
-	if fcTape(tape, faces, w, h, 0, bgbase, data, rows, out) < 0 {
+	if fcTapeBudget(tape, faces, w, h, 0, bgbase, data, rows, out, limitBudget) < 0 {
 		return -1
 	}
 	if fcSame(tape, out) == 1 {
@@ -689,4 +725,8 @@ func FcResolve(tape *port.Cells, faces [][]byte, w int32, h int32, bgbase int32,
 	port.CellsDrop(tape, 0)
 	fcCopy(out, 0, port.CellsLen(out), tape)
 	return 1
+}
+
+func FcResolve(tape *port.Cells, faces [][]byte, w int32, h int32, bgbase int32, data *port.Cells, rows *port.Cells) int32 {
+	return FcResolveBudget(tape, faces, w, h, bgbase, data, rows, port.NewCells())
 }

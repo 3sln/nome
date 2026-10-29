@@ -817,24 +817,9 @@ func (c *Config) SettingOf(kind int32) int32 {
 
 // Limit configures a bound by its lowercase NOME_LIMIT_* name.
 func (c *Config) Limit(name string, value int32) *Config {
-	var kind int32
-	switch name {
-	case "rounds":
-		kind = limits.LkRounds()
-	case "depth":
-		kind = limits.LkDepth()
-	case "nodes":
-		kind = limits.LkNodes()
-	case "bytes":
-		kind = limits.LkBytes()
-	case "pages":
-		kind = limits.LkPages()
-	case "resource":
-		kind = limits.LkResource()
-	case "expansions":
-		kind = limits.LkExpansions()
-	default:
-		panic(fmt.Sprintf("`%s` is not a limit nome has. It has: rounds, depth, nodes, bytes, pages, resource, expansions.", name))
+	kind := limits.LkFind([]byte(name))
+	if kind < 0 {
+		panic(fmt.Sprintf("`%s` is not a limit nome has.", name))
 	}
 	if c.limits == nil {
 		c.limits = map[int32]int32{}

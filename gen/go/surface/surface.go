@@ -5,6 +5,7 @@ package surface
 
 import (
 	"nome/blend"
+	"nome/limits"
 	"nome/lu"
 	"nome/port"
 )
@@ -44,9 +45,10 @@ func SuMul(a int32, b int32) int32 {
 	return lu.RoundDiv(a*b, 255)
 }
 
-func SuNew(buf *port.Cells, w int32, h int32) int32 {
+func SuNewBudget(buf *port.Cells, w int32, h int32, limitBudget *port.Cells) int32 {
 	// A buffer of transparent black, which is what a page starts as
 	// -- not white, because white is a paint and this is a canvas.
+	limits.LkChargePixels(limitBudget, w, h)
 	port.CellsDrop(buf, 0)
 	port.CellsPush(buf, w)
 	port.CellsPush(buf, h)
@@ -63,6 +65,10 @@ func SuNew(buf *port.Cells, w int32, h int32) int32 {
 		i += 1
 	}
 	return 0
+}
+
+func SuNew(buf *port.Cells, w int32, h int32) int32 {
+	return SuNewBudget(buf, w, h, port.NewCells())
 }
 
 func suInside(buf *port.Cells, x int32, y int32) int32 {

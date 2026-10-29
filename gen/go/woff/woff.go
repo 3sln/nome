@@ -5,6 +5,7 @@ package woff
 
 import (
 	"nome/inflate"
+	"nome/limits"
 	"nome/port"
 )
 
@@ -548,6 +549,7 @@ func WoUnwrap(src *port.Cells, out *port.Cells, tmp *port.Cells, plain *port.Cel
 	if bad != WoOk() {
 		return bad
 	}
+	limits.LkCheck(limits.LkResource(), int64(WoSfntSize(src)))
 	woPlace(src, place, order)
 	var n int32 = WoTables(src)
 	// The offset table. `flavor` is copied rather than
@@ -594,7 +596,7 @@ func WoUnwrap(src *port.Cells, out *port.Cells, tmp *port.Cells, plain *port.Cel
 		} else {
 			port.CellsDrop(tmp, 0)
 			woCopy(src, off, comp, tmp)
-			var code int32 = inflate.IzZlib(tmp, plain, st, a, b, c, e, f)
+			var code int32 = inflate.IzZlibLimit(tmp, plain, st, a, b, c, e, f, orig)
 			if code != inflate.IzOk() {
 				return WoDecompress()
 			}

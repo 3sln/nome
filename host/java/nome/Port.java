@@ -191,10 +191,12 @@ public final class Port {
     }
 
     // @kin:link:form:limit-breach: {:template "nome.Port.limitBreach({0}, {1})" :arity 2}
-    public static int limitBreach(int kind, int actual) {
+    public static int limitBreach(int kind,int actual) {return limitBreachAt(kind,actual,limitOf(kind));}
+    // @kin:link:form:limit-breach-at: {:template "nome.Port.limitBreachAt({0}, {1}, {2})" :arity 3}
+    public static int limitBreachAt(int kind, int actual, int bound) {
         String name = limitName(kind);
         throw new RuntimeException(
-            "the " + name.toLowerCase(java.util.Locale.ROOT).replace('_', ' ') + " limit is " + limitOf(kind)
+            "the " + name.toLowerCase(java.util.Locale.ROOT).replace('_', ' ') + " limit is " + bound
             + " and this document reached " + actual + ". Raise it with NOME_LIMIT_"
             + name + ", or find out why the document needs that much -- a limit is"
             + " a bound on nome, not a statement about the document.");
@@ -243,11 +245,17 @@ public final class Port {
             for (int i = 0; i < n; i++) out.set(i, f.apply(i));
             return out;
         }
+        var settings=new java.util.HashMap<>(installed.get());var limits=new java.util.HashMap<>(installedLimits.get());
+        Throwable[] failures=new Throwable[n];
         Thread[] ts = new Thread[n];
         Object[] got = new Object[n];
         for (int i = 0; i < n; i++) {
             final int k = i;
-            ts[k] = new Thread(() -> { got[k] = f.apply(k); });
+            ts[k] = new Thread(() -> {
+                installed.set(new java.util.HashMap<>(settings));installedLimits.set(new java.util.HashMap<>(limits));
+                try{got[k]=f.apply(k);}catch(Throwable err){failures[k]=err;}
+                finally{installed.remove();installedLimits.remove();}
+            });
             ts[k].start();
         }
         // JOINED IN SUBMISSION ORDER, which is rule 3 structurally: each task writes
@@ -259,6 +267,11 @@ public final class Port {
                 Thread.currentThread().interrupt();
                 throw new RuntimeException("a task was interrupted", e);
             }
+        }
+        for(Throwable err:failures)if(err!=null){
+            if(err instanceof RuntimeException)throw (RuntimeException)err;
+            if(err instanceof Error)throw (Error)err;
+            throw new RuntimeException(err);
         }
         for (int i = 0; i < n; i++) out.set(i, got[i]);
         return out;
@@ -339,6 +352,12 @@ public final class Port {
             case 4: return "PAGES";
             case 5: return "RESOURCE";
             case 6: return "EXPANSIONS";
+            case 7: return "PIXELS";
+            case 8: return "PIXELS_TOTAL";
+            case 9: return "FETCHES";
+            case 10: return "TREE_DEPTH";
+            case 11: return "IMPORT_DEPTH";
+            case 12: return "STAGE_MS";
             default: return "UNKNOWN";
         }
     }
@@ -352,6 +371,12 @@ public final class Port {
             case 4: return 100000;
             case 5: return 33554432;
             case 6: return 100000;
+            case 7: return 67108864;
+            case 8: return 268435456;
+            case 9: return 1024;
+            case 10: return 128;
+            case 11: return 32;
+            case 12: return 300000;
             default: return 0;
         }
     }

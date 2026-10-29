@@ -5,6 +5,7 @@ use crate::nome::cascade::*;
 use crate::nome::computed::*;
 use crate::nome::dom::*;
 use crate::nome::gradientcontext::*;
+use crate::nome::imagebudget::*;
 use crate::nome::resolvefont::*;
 use crate::nome::resolveplan::*;
 use crate::nome::selectors::*;
@@ -761,6 +762,12 @@ pub fn rs_font_plan(st: &mut crate::port::Cells, loaded: i32, src: &[u8], toks: 
         } else {
             rf_fonts(src, toks, rules, decls, base, rows, names);
         }
+    }
+    return 0;
+}
+pub fn rs_resource_budget(cmd: i32, outcome: i32, src: &[u8], mut budget: &mut crate::port::Cells) -> i32 {
+    if (cmd == rs_fetch_image()) && (outcome == 0) {
+        ib_charge(src, budget);
     }
     return 0;
 }

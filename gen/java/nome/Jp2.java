@@ -3,6 +3,7 @@
 
 package nome;
 
+
 public final class Jp2 {
     public static int jxOk() {
         return 0;
@@ -327,6 +328,7 @@ public final class Jp2 {
         if (jxChannels(b) <= 0) {
             return jxUnsupported();
         }
+        Limits.lkPixelArea(jxWidth(b), jxHeight(b));
         return jxOk();
     }
     public static int probe(byte[] b) {

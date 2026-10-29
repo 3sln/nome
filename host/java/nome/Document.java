@@ -37,6 +37,7 @@ public final class Document {
      * registry would hand the document a fresh budget every round.
      */
     private long resBytes = 0;
+    final nome.Port.Cells limitCounters=nome.Port.newCells();
 
     /// The config this document was expanded under. The medium an `@media`
     /// condition is asked against comes out of it, which is why a document
@@ -406,10 +407,10 @@ public final class Document {
     }
 
     // Native bindings for kin's suspended resolve program (SPEC 5.6).
-    public int resolve(nome.Engine e) {
-        nome.Resources res = new nome.Resources(baseURL());
+    public int resolve(nome.Engine e) { long started=System.nanoTime(); int result=resolveStage(e);nome.Limits.lkStage(System.nanoTime()-started); return result; }
+    private int resolveStage(nome.Engine e) {
+        nome.Resources res = expandResources();
         res.chargeFrom(resBytes);
-        for (int j=0;j<cfg.resolverScheme.size();j++) res.resolver(cfg.resolverScheme.get(j),cfg.resolverFn.get(j));
         nome.Port.Cells st=nome.Port.newCells(), cache=nome.Port.newCells(), rows=nome.Port.newCells(), pending=nome.Port.newCells(), svgSources=nome.Port.newCells();
         nome.Port.Bytes cached=nome.Port.newBytes(), names=nome.Port.newBytes(), url=nome.Port.newBytes();
         byte[] base=utf8(baseURL());
@@ -428,7 +429,7 @@ public final class Document {
                 nome.Resolveloop.rsSheetInput(st,cache,cached,base,utf8(sh.href),utf8(sh.base),sh.loaded?1:0,sh.scanned?1:0,sh.layer,url);
                 continue;
             } else if (cmd==nome.Resolveloop.rsFetchSheet() || cmd==nome.Resolveloop.rsFetchImage() || cmd==nome.Resolveloop.rsFetchObject() || cmd==nome.Resolveloop.rsFetchFace()) {
-                fetched=res.get(u); result=fetched.kind; handle=raw.size(); raw.add(fetched.bytes);
+                fetched=res.get(u); result=fetched.kind; nome.Resolveloop.rsResourceBudget(cmd,result,fetched.bytes,limitCounters); handle=raw.size(); raw.add(fetched.bytes);
             } else if (cmd==nome.Resolveloop.rsBuildSheet()) {
                 nome.StyleSheet sh=sheets.get(i); sh.src=fetched.bytes; sh.url=u;
                 buildSheet(sh); sh.loaded=true; nome.Resolveloop.rsCacheSheet(st,cache,cached,nome.Port.bytesBlob(url));
@@ -779,7 +780,7 @@ public final class Document {
 
     void emitFile(nome.Projection p, nome.Projection.PaintInputs paint, byte[][] pictures, int bgBase, nome.Port.Cells out) {
         p.emitFile(paint, pictures, bgBase, faceBlobs(), boxes, nodes, attrs, text, utText, utRows,
-            baseURL().getBytes(java.nio.charset.StandardCharsets.UTF_8), linkRows, out);
+            baseURL().getBytes(java.nio.charset.StandardCharsets.UTF_8), linkRows, out, limitCounters);
     }
 
     /** The paint inputs every page reads, {@code epPaintInputs} (HK.4): the
@@ -1609,6 +1610,7 @@ public final class Document {
             return expandRes;
         }
         nome.Resources res = new nome.Resources(baseURL());
+        res.budgetFrom(limitCounters);
         for (int i = 0; i < cfg.resolverScheme.size(); i++) {
             res.resolver(cfg.resolverScheme.get(i), cfg.resolverFn.get(i));
         }

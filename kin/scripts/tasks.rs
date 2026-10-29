@@ -34,6 +34,22 @@ fn main() {
         }
         // NOUGHT UNITS IS NOUGHT RESULTS and not a panic, which a caller with an
         // empty list should not have to check for.
+        "context"=>{
+            port::install_limit(7,Some(777));port::install_setting(1,Some(3));
+            let got=port::task_run(6,|_|port::limit_of(7)+port::setting_of(1));
+            let values:Vec<String>=got.iter().map(|v|v.to_string()).collect();
+            println!("{}|{}|{}",values.join(","),port::limit_of(7),port::setting_of(1));
+        },
+        "failure"=>{
+            let hook=std::panic::take_hook();std::panic::set_hook(Box::new(|_|{}));
+            let result=std::panic::catch_unwind(||port::task_run(2,|i|{
+                if i==0 {std::thread::sleep(std::time::Duration::from_millis(20));}
+                port::limit_breach_at(7+i as i32,1,0)
+            }));std::panic::set_hook(hook);
+            match result {Ok(_)=>println!("no breach"),Err(e)=>{
+                let msg=e.downcast_ref::<String>().cloned().unwrap_or_else(||e.downcast_ref::<&str>().unwrap().to_string());println!("{}",msg);
+            }}
+        },
         "empty" => {
             let got: Vec<i32> = port::task_run(0, |_| 0);
             println!("{}", got.len());

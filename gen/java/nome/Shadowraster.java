@@ -228,8 +228,8 @@ public final class Shadowraster {
         Shadow.shBlurBounds(bounds, Lu.luAdd(x, lx), Lu.luAdd(y, ty), srCeil4(right) - lx, srCeil4(bottom) - ty, radius);
         return 1;
     }
-    public static int srSurface(nome.Port.Cells tape, int from, int end, byte[][] faces, int x, int y, int pitch, int w, int h, nome.Port.Cells pixels) {
-        Surface.suNew(pixels, w, h);
+    public static int srSurfaceBudget(nome.Port.Cells tape, int from, int end, byte[][] faces, int x, int y, int pitch, int w, int h, nome.Port.Cells pixels, nome.Port.Cells limitBudget) {
+        Surface.suNewBudget(pixels, w, h, limitBudget);
         int at = from;
         nome.Port.Cells edges = nome.Port.newCells();
         nome.Port.Cells row = nome.Port.newCells();
@@ -311,6 +311,9 @@ public final class Shadowraster {
         }
         return 0;
     }
+    public static int srSurface(nome.Port.Cells tape, int from, int end, byte[][] faces, int x, int y, int pitch, int w, int h, nome.Port.Cells pixels) {
+        return srSurfaceBudget(tape, from, end, faces, x, y, pitch, w, h, pixels, nome.Port.newCells());
+    }
     public static int srNativeText(nome.Port.Cells tape, int from, int end, nome.Port.Cells out) {
         int at = from;
         int found = 0;
@@ -338,7 +341,7 @@ public final class Shadowraster {
         Displaylist.dlPutUntextMode(out);
         return 1;
     }
-    public static int srExpand(nome.Port.Cells tape, byte[][] faces, nome.Port.Cells data, nome.Port.Cells rows) {
+    public static int srExpandBudget(nome.Port.Cells tape, byte[][] faces, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells limitBudget) {
         int at = 0;
         int present = 0;
         while (at < nome.Port.cellsLen(tape)) {
@@ -384,7 +387,7 @@ public final class Shadowraster {
                     int pitch = srPitch(bw, bh);
                     int w = (bw + (pitch - 1)) / pitch;
                     int h = (bh + (pitch - 1)) / pitch;
-                    srSurface(tape, from, end, faces, x, y, pitch, w, h, src);
+                    srSurfaceBudget(tape, from, end, faces, x, y, pitch, w, h, src, limitBudget);
                     Blur.buBlur(dst, src, nome.Port.newCells(), (int) ((((long) radius) * ((long) 32)) / ((long) pitch)));
                     int image = srImage(dst, color, w, h, data, rows);
                     Displaylist.dlPutOwner(out, -1);
@@ -405,5 +408,8 @@ public final class Shadowraster {
         nome.Port.cellsDrop(tape, 0);
         srCopy(out, 0, nome.Port.cellsLen(out), tape);
         return 1;
+    }
+    public static int srExpand(nome.Port.Cells tape, byte[][] faces, nome.Port.Cells data, nome.Port.Cells rows) {
+        return srExpandBudget(tape, faces, data, rows, nome.Port.newCells());
     }
 }

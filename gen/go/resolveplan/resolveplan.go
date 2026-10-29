@@ -15,6 +15,7 @@ import (
 	"nome/imageset"
 	"nome/jpeg"
 	"nome/layers"
+	"nome/limits"
 	"nome/lu"
 	"nome/media"
 	"nome/metrics"
@@ -882,6 +883,7 @@ func rpImportsBase(src []byte, toks *port.Cells, rules *port.Cells, base []byte,
 						c += 1
 					}
 					if valid == 1 {
+						limits.LkCheck(limits.LkImportDepth(), int64(int32(len(chain))+1))
 						var lk int32 = sheet.ImportPart(src, toks, rules, r, sheet.IpLayerKind())
 						if lk == 1 {
 							layer = layers.LyAnon(ly, lytext, src, parent)

@@ -10,7 +10,7 @@
            [nome.pngread :refer [pr-width pr-height pr-read pr-ok pr-sample pr-alpha]]
            [nome.webp :refer [wp-signature wp-info wp-decode]]
            [nome.png :refer [pn-encode]]
-           [nome.surface :refer [su-new su-set su-mul]]
+           [nome.surface :refer [su-new su-new-budget su-set su-mul]]
            [nome.mask :refer [ma-luminance-of]]
            [nome.convert :refer [cv-srgb-to-linear]]
            [nome.svgasset :refer [sa-copy]]
@@ -93,7 +93,7 @@
 ;; Decode already-admitted PNG/WebP children to CSS-weighted gray. The original
 ;; pixel alpha is retained; only existing raster children remain raster images.
 ;; JPEG has no kin decoder and is outside the luminance-content admission.
-(defn ^:pub ^I32 sm-image [^Blob encoded ^I32 linear ^:mut ^Bytes out]
+(defn ^:pub ^I32 sm-image-budget [^Blob encoded ^I32 linear ^:mut ^Bytes out ^:mut ^Cells limit-budget]
  (let [^Cells rgba (new-cells) ^Cells info (new-cells) ^Cells raw (new-cells)
        ^Cells buffer (new-cells) ^Cells encoded-png (new-cells) ^:mut ^I32 w 0 ^:mut ^I32 h 0 ^:mut ^I32 is-webp 0]
   (if (== (wp-signature encoded) 1)
@@ -103,7 +103,7 @@
   (if (or (or (<= w 0) (<= h 0)) (> (* (i64 w) (i64 h)) (i64 262144))) (return 0))
   (if (== is-webp 1) (if (!= (wp-decode encoded rgba info) 0) (return 0)))
   (if (== is-webp 0) (if (!= (pr-read encoded raw (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells)) (pr-ok)) (return 0)))
-  (su-new buffer w h)
+  (su-new-budget buffer w h limit-budget)
   (let [^:mut ^I32 y 0]
    (while (< y h)
     (let [^:mut ^I32 x 0]
@@ -119,3 +119,6 @@
        (set x (+ x 1)))) (set y (+ y 1)))))
   (pn-encode buffer 96 encoded-png (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells))
   (let [^:mut ^I32 i 0] (while (< i (cells-len encoded-png)) (do (bytes-push out (cells-at encoded-png i)) (set i (+ i 1)))))) (return 1))
+
+(defn ^:pub ^I32 sm-image [^Blob encoded ^I32 linear ^:mut ^Bytes out]
+  (return (sm-image-budget encoded linear out (new-cells))))

@@ -228,8 +228,8 @@ public static class Shadowraster {
         Shadow.ShBlurBounds(bounds, Lu.LuAdd(x, lx), Lu.LuAdd(y, ty), SrCeil4(right) - lx, SrCeil4(bottom) - ty, radius);
         return 1;
     }
-    public static int SrSurface(nome.Port.Cells tape, int from, int end, byte[][] faces, int x, int y, int pitch, int w, int h, nome.Port.Cells pixels) {
-        Surface.SuNew(pixels, w, h);
+    public static int SrSurfaceBudget(nome.Port.Cells tape, int from, int end, byte[][] faces, int x, int y, int pitch, int w, int h, nome.Port.Cells pixels, nome.Port.Cells limitBudget) {
+        Surface.SuNewBudget(pixels, w, h, limitBudget);
         int at = from;
         nome.Port.Cells edges = nome.Port.NewCells();
         nome.Port.Cells row = nome.Port.NewCells();
@@ -311,6 +311,9 @@ public static class Shadowraster {
         }
         return 0;
     }
+    public static int SrSurface(nome.Port.Cells tape, int from, int end, byte[][] faces, int x, int y, int pitch, int w, int h, nome.Port.Cells pixels) {
+        return SrSurfaceBudget(tape, from, end, faces, x, y, pitch, w, h, pixels, nome.Port.NewCells());
+    }
     internal static int SrNativeText(nome.Port.Cells tape, int from, int end, nome.Port.Cells @out) {
         int at = from;
         int found = 0;
@@ -338,7 +341,7 @@ public static class Shadowraster {
         Displaylist.DlPutUntextMode(@out);
         return 1;
     }
-    public static int SrExpand(nome.Port.Cells tape, byte[][] faces, nome.Port.Cells data, nome.Port.Cells rows) {
+    public static int SrExpandBudget(nome.Port.Cells tape, byte[][] faces, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells limitBudget) {
         int at = 0;
         int present = 0;
         while (at < nome.Port.CellsLen(tape)) {
@@ -384,7 +387,7 @@ public static class Shadowraster {
                     int pitch = SrPitch(bw, bh);
                     int w = (bw + (pitch - 1)) / pitch;
                     int h = (bh + (pitch - 1)) / pitch;
-                    SrSurface(tape, from, end, faces, x, y, pitch, w, h, src);
+                    SrSurfaceBudget(tape, from, end, faces, x, y, pitch, w, h, src, limitBudget);
                     Blur.BuBlur(dst, src, nome.Port.NewCells(), (int) ((((long) radius) * ((long) 32)) / ((long) pitch)));
                     int image = SrImage(dst, color, w, h, data, rows);
                     Displaylist.DlPutOwner(@out, -1);
@@ -405,5 +408,8 @@ public static class Shadowraster {
         nome.Port.CellsDrop(tape, 0);
         SrCopy(@out, 0, nome.Port.CellsLen(@out), tape);
         return 1;
+    }
+    public static int SrExpand(nome.Port.Cells tape, byte[][] faces, nome.Port.Cells data, nome.Port.Cells rows) {
+        return SrExpandBudget(tape, faces, data, rows, nome.Port.NewCells());
     }
 }

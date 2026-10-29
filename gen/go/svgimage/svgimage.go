@@ -237,7 +237,7 @@ func SiGroup(commands *port.Cells, w int32, h int32, bounds *port.Cells, data *p
 	return id
 }
 
-func siRaster(source *port.Cells, at int32, data *port.Cells, rows *port.Cells) int32 {
+func siRasterBudget(source *port.Cells, at int32, data *port.Cells, rows *port.Cells, limitBudget *port.Cells) int32 {
 	var kind *port.Bytes = port.NewBytes()
 	var raw *port.Bytes = port.NewBytes()
 	var decoded *port.Cells = port.NewCells()
@@ -262,7 +262,7 @@ func siRaster(source *port.Cells, at int32, data *port.Cells, rows *port.Cells) 
 	if (displaylist.DlOp(source, at) == 34) || (displaylist.DlOp(source, at) == 35) {
 		var converted *port.Bytes = port.NewBytes()
 		var original []byte = port.BytesBlob(raw)
-		if svgmask.SmImage(original, displaylist.DlOp(source, at)-34, converted) == 0 {
+		if svgmask.SmImageBudget(original, displaylist.DlOp(source, at)-34, converted, limitBudget) == 0 {
 			return -1
 		}
 		imagecodec.IcImageRow(port.BytesBlob(kind), port.BytesBlob(converted), port.BytesBlob(port.NewBytes()), decoded, row)
@@ -327,7 +327,11 @@ func siRaster(source *port.Cells, at int32, data *port.Cells, rows *port.Cells) 
 	return id
 }
 
-func siExpand(source *port.Cells, canvasW int32, canvasH int32, depth int32, prepared *port.Cells, bgbase int32, data *port.Cells, rows *port.Cells, out *port.Cells) int32 {
+func siRaster(source *port.Cells, at int32, data *port.Cells, rows *port.Cells) int32 {
+	return siRasterBudget(source, at, data, rows, port.NewCells())
+}
+
+func siExpandBudget(source *port.Cells, canvasW int32, canvasH int32, depth int32, prepared *port.Cells, bgbase int32, data *port.Cells, rows *port.Cells, out *port.Cells, limitBudget *port.Cells) int32 {
 	if depth > 64 {
 		return 0
 	}
@@ -364,7 +368,7 @@ func siExpand(source *port.Cells, canvasW int32, canvasH int32, depth int32, pre
 			if svgpaintbounds.SbPaintBounds(child, canvasW, canvasH, bounds) == 0 {
 				return 0
 			}
-			if siExpand(child, canvasW, canvasH, depth+1, prepared, bgbase, data, rows, resolved) == 0 {
+			if siExpandBudget(child, canvasW, canvasH, depth+1, prepared, bgbase, data, rows, resolved, limitBudget) == 0 {
 				return 0
 			}
 			var group int32 = SiGroup(resolved, canvasW, canvasH, bounds, data, rows)
@@ -415,7 +419,7 @@ func siExpand(source *port.Cells, canvasW int32, canvasH int32, depth int32, pre
 			}
 			svgasset.SaCopy(source, at+2+header, maskCount, mask)
 			svgasset.SaCopy(source, at+2+header+maskCount, total-header-maskCount, child)
-			if SiMaskImages(mask, mode, prepared, bgbase, data, rows) < 0 {
+			if SiMaskImagesBudget(mask, mode, prepared, bgbase, data, rows, limitBudget) < 0 {
 				return 0
 			}
 			if svgpaintbounds.SbPaintBounds(mask, mw, mh, maskBounds) == 0 {
@@ -424,10 +428,10 @@ func siExpand(source *port.Cells, canvasW int32, canvasH int32, depth int32, pre
 			if svgpaintbounds.SbPaintBounds(child, mw, mh, childBounds) == 0 {
 				return 0
 			}
-			if siExpand(mask, mw, mh, depth+1, prepared, bgbase, data, rows, resolvedMask) == 0 {
+			if siExpandBudget(mask, mw, mh, depth+1, prepared, bgbase, data, rows, resolvedMask, limitBudget) == 0 {
 				return 0
 			}
-			if siExpand(child, mw, mh, depth+1, prepared, bgbase, data, rows, resolvedChild) == 0 {
+			if siExpandBudget(child, mw, mh, depth+1, prepared, bgbase, data, rows, resolvedChild, limitBudget) == 0 {
 				return 0
 			}
 			var maskId int32 = SiGroup(resolvedMask, mw, mh, maskBounds, data, rows)
@@ -466,7 +470,7 @@ func siExpand(source *port.Cells, canvasW int32, canvasH int32, depth int32, pre
 			port.CellsPush(bounds, 0)
 			port.CellsPush(bounds, w)
 			port.CellsPush(bounds, h)
-			if siExpand(child, w, h, depth+1, prepared, bgbase, data, rows, resolved) == 0 {
+			if siExpandBudget(child, w, h, depth+1, prepared, bgbase, data, rows, resolved, limitBudget) == 0 {
 				return 0
 			}
 			var id int32 = SiSymbol(resolved, w, h, bounds, data, rows)
@@ -477,7 +481,7 @@ func siExpand(source *port.Cells, canvasW int32, canvasH int32, depth int32, pre
 			svgasset.SaCopy(source, record+11+count, patternEnd-(record+11+count), out)
 		}
 		if ((displaylist.DlOp(source, at) == 34) || (displaylist.DlOp(source, at) == 35)) || (displaylist.DlOp(source, at) == displaylist.DlEmbeddedImage()) {
-			var raster int32 = siRaster(source, at, data, rows)
+			var raster int32 = siRasterBudget(source, at, data, rows, limitBudget)
 			if raster >= 0 {
 				displaylist.DlPutImage(out, raster, 0, 0, displaylist.DlArg(source, at, 0), displaylist.DlArg(source, at, 1))
 			} else if (displaylist.DlOp(source, at) == 34) || (displaylist.DlOp(source, at) == 35) {
@@ -496,7 +500,7 @@ func siExpand(source *port.Cells, canvasW int32, canvasH int32, depth int32, pre
 			}
 			svgasset.SaCopy(source, at+4, 4, bounds)
 			svgasset.SaCopy(source, at+8, n, child)
-			if siExpand(child, w, h, depth+1, prepared, bgbase, data, rows, resolved) == 0 {
+			if siExpandBudget(child, w, h, depth+1, prepared, bgbase, data, rows, resolved, limitBudget) == 0 {
 				return 0
 			}
 			var id int32 = SiSymbol(resolved, w, h, bounds, data, rows)
@@ -508,6 +512,10 @@ func siExpand(source *port.Cells, canvasW int32, canvasH int32, depth int32, pre
 		at = displaylist.DlNext(source, at)
 	}
 	return 1
+}
+
+func siExpand(source *port.Cells, canvasW int32, canvasH int32, depth int32, prepared *port.Cells, bgbase int32, data *port.Cells, rows *port.Cells, out *port.Cells) int32 {
+	return siExpandBudget(source, canvasW, canvasH, depth, prepared, bgbase, data, rows, out, port.NewCells())
 }
 
 func siParent(commands *port.Cells, w int32, h int32, source int32, count int32, bounds *port.Cells, data *port.Cells, rows *port.Cells) int32 {
@@ -544,7 +552,7 @@ func siParent(commands *port.Cells, w int32, h int32, source int32, count int32,
 	return id
 }
 
-func SiVariants(tape *port.Cells, data *port.Cells, rows *port.Cells, prepared *port.Cells, bgbase int32) int32 {
+func SiVariantsBudget(tape *port.Cells, data *port.Cells, rows *port.Cells, prepared *port.Cells, bgbase int32, limitBudget *port.Cells) int32 {
 	var at int32 = 0
 	var stride int32 = pdfdl.PdImageStride()
 	for at < port.CellsLen(tape) {
@@ -587,7 +595,7 @@ func SiVariants(tape *port.Cells, data *port.Cells, rows *port.Cells, prepared *
 						if ready >= 0 {
 							svgasset.SaCopy(prepared, ready+4, 4, bounds)
 							svgasset.SaCopy(prepared, ready+8, port.CellsAt(prepared, ready+3), resolved)
-							if siExpand(resolved, w, h, 0, prepared, bgbase, data, rows, expanded) == 1 {
+							if siExpandBudget(resolved, w, h, 0, prepared, bgbase, data, rows, expanded, limitBudget) == 1 {
 								variant = siParent(expanded, w, h, source, count, bounds, data, rows)
 							}
 						}
@@ -602,6 +610,10 @@ func SiVariants(tape *port.Cells, data *port.Cells, rows *port.Cells, prepared *
 		at = displaylist.DlNext(tape, at)
 	}
 	return 0
+}
+
+func SiVariants(tape *port.Cells, data *port.Cells, rows *port.Cells, prepared *port.Cells, bgbase int32) int32 {
+	return SiVariantsBudget(tape, data, rows, prepared, bgbase, port.NewCells())
 }
 
 func SiTileFirst(edge int32, tile int32, origin int32, step int32) int32 {
@@ -633,7 +645,7 @@ func SiTileCount(edge int32, extent int32, tile int32, first int32, step int32) 
 	return 1 + (((edge + extent) - first - 1) / step)
 }
 
-func SiMaskImages(tape *port.Cells, mode int32, prepared *port.Cells, bgbase int32, data *port.Cells, rows *port.Cells) int32 {
+func SiMaskImagesBudget(tape *port.Cells, mode int32, prepared *port.Cells, bgbase int32, data *port.Cells, rows *port.Cells, limitBudget *port.Cells) int32 {
 	var at int32 = 0
 	var out *port.Cells = port.NewCells()
 	if mode == 0 {
@@ -655,7 +667,7 @@ func SiMaskImages(tape *port.Cells, mode int32, prepared *port.Cells, bgbase int
 					var bounds *port.Cells = port.NewCells()
 					svgasset.SaCopy(prepared, ready+4, 4, bounds)
 					svgasset.SaCopy(prepared, ready+8, port.CellsAt(prepared, ready+3), child)
-					if siExpand(child, w, h, 0, prepared, bgbase, data, rows, resolved) == 0 {
+					if siExpandBudget(child, w, h, 0, prepared, bgbase, data, rows, resolved, limitBudget) == 0 {
 						return -1
 					}
 					var variant int32 = siParent(resolved, w, h, -2-id, port.CellsAt(prepared, ready+3), bounds, data, rows)
@@ -668,7 +680,7 @@ func SiMaskImages(tape *port.Cells, mode int32, prepared *port.Cells, bgbase int
 			at = displaylist.DlNext(tape, at)
 		}
 	}
-	SiVariants(tape, data, rows, prepared, bgbase)
+	SiVariantsBudget(tape, data, rows, prepared, bgbase, limitBudget)
 	at = 0
 	for at < port.CellsLen(tape) {
 		var op int32 = displaylist.DlOp(tape, at)
@@ -745,7 +757,11 @@ func SiMaskImages(tape *port.Cells, mode int32, prepared *port.Cells, bgbase int
 	return 1
 }
 
-func siPageScope(source *port.Cells, faces [][]byte, w int32, h int32, depth int32, parent *port.Cells, prepared *port.Cells, bgbase int32, data *port.Cells, rows *port.Cells, out *port.Cells) int32 {
+func SiMaskImages(tape *port.Cells, mode int32, prepared *port.Cells, bgbase int32, data *port.Cells, rows *port.Cells) int32 {
+	return SiMaskImagesBudget(tape, mode, prepared, bgbase, data, rows, port.NewCells())
+}
+
+func siPageScopeBudget(source *port.Cells, faces [][]byte, w int32, h int32, depth int32, parent *port.Cells, prepared *port.Cells, bgbase int32, data *port.Cells, rows *port.Cells, out *port.Cells, limitBudget *port.Cells) int32 {
 	if depth > 64 {
 		return -1
 	}
@@ -795,10 +811,10 @@ func siPageScope(source *port.Cells, faces [][]byte, w int32, h int32, depth int
 				return -1
 			}
 			svgasset.SaCopy(source, at+2+header+count, total-header-count, child)
-			if SiMaskImages(mask, mode, prepared, bgbase, data, rows) < 0 {
+			if SiMaskImagesBudget(mask, mode, prepared, bgbase, data, rows, limitBudget) < 0 {
 				return -1
 			}
-			if siExpand(mask, w, h, 0, prepared, bgbase, data, rows, resolved) == 0 {
+			if siExpandBudget(mask, w, h, 0, prepared, bgbase, data, rows, resolved, limitBudget) == 0 {
 				return -1
 			}
 			if svgpaintbounds.SbPaintBounds(resolved, w, h, bounds) == 0 {
@@ -813,9 +829,9 @@ func siPageScope(source *port.Cells, faces [][]byte, w int32, h int32, depth int
 			port.CellsPush(out, 2)
 			port.CellsPush(out, id)
 			port.CellsPush(out, mode)
-			shadowraster.SrExpand(child, faces, data, rows)
-			SiVariants(child, data, rows, prepared, bgbase)
-			if siPageScope(child, faces, w, h, depth+1, matrix, prepared, bgbase, data, rows, out) < 0 {
+			shadowraster.SrExpandBudget(child, faces, data, rows, limitBudget)
+			SiVariantsBudget(child, data, rows, prepared, bgbase, limitBudget)
+			if siPageScopeBudget(child, faces, w, h, depth+1, matrix, prepared, bgbase, data, rows, out, limitBudget) < 0 {
 				return -1
 			}
 			port.CellsPush(out, displaylist.DlMaskPop())
@@ -828,7 +844,11 @@ func siPageScope(source *port.Cells, faces [][]byte, w int32, h int32, depth int
 	return 1
 }
 
-func SiPageEffects(tape *port.Cells, faces [][]byte, w int32, h int32, prepared *port.Cells, bgbase int32, data *port.Cells, rows *port.Cells) int32 {
+func siPageScope(source *port.Cells, faces [][]byte, w int32, h int32, depth int32, parent *port.Cells, prepared *port.Cells, bgbase int32, data *port.Cells, rows *port.Cells, out *port.Cells) int32 {
+	return siPageScopeBudget(source, faces, w, h, depth, parent, prepared, bgbase, data, rows, out, port.NewCells())
+}
+
+func SiPageEffectsBudget(tape *port.Cells, faces [][]byte, w int32, h int32, prepared *port.Cells, bgbase int32, data *port.Cells, rows *port.Cells, limitBudget *port.Cells) int32 {
 	var at int32 = 0
 	var found int32 = 0
 	for at < port.CellsLen(tape) {
@@ -848,10 +868,14 @@ func SiPageEffects(tape *port.Cells, faces [][]byte, w int32, h int32, prepared 
 	port.CellsPush(identity, 65536)
 	port.CellsPush(identity, 0)
 	port.CellsPush(identity, 0)
-	if siPageScope(tape, faces, w, h, 0, identity, prepared, bgbase, data, rows, out) < 0 {
+	if siPageScopeBudget(tape, faces, w, h, 0, identity, prepared, bgbase, data, rows, out, limitBudget) < 0 {
 		return -1
 	}
 	port.CellsDrop(tape, 0)
 	svgasset.SaCopy(out, 0, port.CellsLen(out), tape)
 	return 1
+}
+
+func SiPageEffects(tape *port.Cells, faces [][]byte, w int32, h int32, prepared *port.Cells, bgbase int32, data *port.Cells, rows *port.Cells) int32 {
+	return SiPageEffectsBudget(tape, faces, w, h, prepared, bgbase, data, rows, port.NewCells())
 }

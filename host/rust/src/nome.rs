@@ -15,6 +15,7 @@
 use crate::nome::{resolveloop,resolveplan,resolvesheet};
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::cell::RefCell;
 
 use crate::nome::annot;
 use crate::nome::generated;
@@ -163,6 +164,7 @@ impl<'a> Context<'a> {
     /// answering "already expanded", would make the output depend on which element
     /// the traversal reached first, which is what SPEC §7 cannot allow.
     pub fn expand(&mut self, node: i32) -> Result {
+        let _stage_clock=StageClock::start();
         let mut r = Result {
             outcome: Outcome::Expanded,
             state: String::new(),
@@ -641,16 +643,8 @@ impl Config {
     /// Names match NOME_LIMIT_* in lowercase; config takes precedence over env.
     pub fn limit(&mut self, name: &str, value: i32) {
         use crate::nome::limits as lk;
-        let kind = match name {
-            "rounds" => lk::lk_rounds(),
-            "depth" => lk::lk_depth(),
-            "nodes" => lk::lk_nodes(),
-            "bytes" => lk::lk_bytes(),
-            "pages" => lk::lk_pages(),
-            "resource" => lk::lk_resource(),
-            "expansions" => lk::lk_expansions(),
-            _ => panic!("`{}` is not a limit nome has. It has: rounds, depth, nodes, bytes, pages, resource, expansions.", name),
-        };
+        let kind = lk::lk_find(name.as_bytes());
+        assert!(kind>=0,"`{}` is not a limit nome has.",name);
         self.limits.retain(|(k, _)| *k != kind);
         self.limits.push((kind, value));
     }
@@ -720,6 +714,11 @@ impl Config {
 
 /// Holds the ports and the registry. A value: its registry does not change
 /// after construction.
+// The native host supplies monotonic elapsed time; all budget policy is kin.
+struct StageClock { #[cfg(not(target_arch="wasm32"))] start:std::time::Instant }
+impl StageClock {fn start()->Self {Self {#[cfg(not(target_arch="wasm32"))] start:std::time::Instant::now()}}}
+impl Drop for StageClock {fn drop(&mut self) {#[cfg(not(target_arch="wasm32"))] if !std::thread::panicking(){crate::nome::limits::lk_stage(self.start.elapsed().as_nanos().min(i64::MAX as u128) as i64);}}}
+
 pub struct Engine {
     svg_cache:std::sync::Mutex<port::Cells>,
     cfg: Config,
@@ -1104,6 +1103,7 @@ pub struct Document {
     /// hand the document a fresh budget every round. A bound that resets is not a
     /// bound.
     res_bytes: i64,
+    limit_counters:Rc<RefCell<port::Cells>>,
     sheets: Vec<Sheet>,
     /// One per element carrying a `style` attribute, indexed PAST the end of
     /// `sheets`. Rebuilt every cascade, because the cascade runs twice and an
@@ -1248,6 +1248,7 @@ impl Document {
             deferred: 0,
             res: None,
             res_bytes: 0,
+            limit_counters:Rc::new(RefCell::new(port::Cells::new())),
             acquired: Vec::new(),
             nodes: port::Cells::new(),
             attrs: port::Cells::new(),
@@ -1664,6 +1665,7 @@ impl Engine {
     ///
     /// Kin emission; bind the requested immutable pictures and the existing tables.
     pub fn emit(&self, p: &mut Projection, d: &mut Document) -> Vec<u8> {
+        let _stage_clock=StageClock::start();
         let baseurl=d.base_url();
         let mut paint = p.paint_inputs(self, d);
         let (pictures,bg_base)=d.emission_pictures(self);
@@ -1672,12 +1674,13 @@ impl Engine {
         let fb: Vec<&[u8]> = d.faces.iter().map(|f| &f.sfnt[..]).collect();
         let mut out = port::Cells::new();
         let pages = p.pages();
-        emitfile::ef_emit(&mut paint.steps, &mut paint.colours, &mut paint.borders,
+        let mut raster_budget=port::Cells::new();crate::nome::limits::lk_budget_copy(&mut d.limit_counters.borrow_mut(),&mut raster_budget);
+        emitfile::ef_emit_budget(&mut paint.steps, &mut paint.colours, &mut paint.borders,
             &mut paint.radii, &mut paint.images, &mut paint.lattice, &mut paint.index,
             &mut p.placed, &mut p.windows, &mut p.frags, &mut p.texts, &mut p.runs,
             p.mode, &mut p.geo, p.prog, pages, &pb, &mut p.svg, bg_base, &fb, &mut p.uni,
             &mut boxes, &mut d.nodes, &mut d.attrs, &mut d.text, &d.ut_text, &mut d.ut_rows,
-            baseurl.as_bytes(), &mut d.link_rows, &mut paint.tags, &mut out);
+            baseurl.as_bytes(), &mut d.link_rows, &mut paint.tags, &mut out, &mut raster_budget);
         d.boxes = Some((boxes, kids, root));
         let mut file = Vec::new();
         for i in 0..port::cells_len(&out) { file.push(port::cells_at(&out, i) as u8); }
@@ -1697,6 +1700,7 @@ impl Engine {
     /// tables, the page geometry, the break values, the floats' shapes -- and
     /// reads the arenas a `Projection` keeps. The Go host's comment has the rest.
     pub fn project(&self, d: &mut Document, m: Medium) -> Projection {
+        let _stage_clock=StageClock::start();
         d.box_tree(self);
         // Kin selects geometry after root break propagation (D1124).
         let mut geo = port::Cells::new();
@@ -1775,6 +1779,7 @@ impl Engine {
     /// SPEC §8's stage 0 alone: the source parsed, with the registry comment
     /// prepended and the quirks bit kept.
     pub fn parse(&self, source: &str) -> Document {
+        let _stage_clock=StageClock::start();
         // THE REGISTRY COMMENT GOES INTO THE DOCUMENT — D225. Without it
         // every element the engine annotates reads as stale and is offered
         // again, for ever.
@@ -2395,6 +2400,7 @@ impl Document {
 
     /// Native storage and I/O bindings for kin's suspended resolve program.
     pub fn resolve(&mut self, e: &Engine) -> i32 {
+        let _stage_clock=StageClock::start();
         self.ensure_resources();
         let mut res=self.res.take().unwrap();
         let base=self.base_url().into_bytes();
@@ -2418,7 +2424,7 @@ impl Document {
             } else if cmd==resolveloop::rs_fetch_sheet() || cmd==resolveloop::rs_fetch_image() || cmd==resolveloop::rs_fetch_object() || cmd==resolveloop::rs_fetch_face() {
                 let outcome=res.get(&u);
                 let (kind,bytes)=match outcome { resources::Outcome::Found(b)=>(0,b),resources::Outcome::Deferred=>(6,Vec::new()),_=>(1,Vec::new()) };
-                fetched=bytes; result=kind; handle=raw.len() as i32; raw.push(fetched.clone());
+                fetched=bytes; result=kind; resolveloop::rs_resource_budget(cmd,result,&fetched,&mut self.limit_counters.borrow_mut()); handle=raw.len() as i32; raw.push(fetched.clone());
             } else if cmd==resolveloop::rs_build_sheet() {
                 let mut sh=std::mem::replace(&mut self.sheets[i],placeholder()); sh.src=fetched.clone(); sh.url=u; sh.loaded=true;
                 self.sheets[i]=build_sheet(self,sh);
@@ -2633,6 +2639,7 @@ impl Document {
         let base = self.base_url();
         let mut res = resources::Resources::new(&base);
         res.charge_from(self.res_bytes);
+        res.budget_from(self.limit_counters.clone());
         for (scheme, f) in self.cfg.resolvers.clone().iter() {
             let f = f.clone();
             res.resolver(scheme, Box::new(move |u: &str| f(u)));

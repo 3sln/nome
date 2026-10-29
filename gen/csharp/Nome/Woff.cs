@@ -505,6 +505,7 @@ public static class Woff {
         if (bad != WoOk()) {
             return bad;
         }
+        Limits.LkCheck(Limits.LkResource(), (long) WoSfntSize(src));
         WoPlace(src, place, order);
         int n = WoTables(src);
         // The offset table. `flavor` is copied rather than
@@ -551,7 +552,7 @@ public static class Woff {
             } else {
                 nome.Port.CellsDrop(tmp, 0);
                 WoCopy(src, off, comp, tmp);
-                int code = Inflate.IzZlib(tmp, plain, st, a, b, c, e, f);
+                int code = Inflate.IzZlibLimit(tmp, plain, st, a, b, c, e, f, orig);
                 if (code != Inflate.IzOk()) {
                     return WoDecompress();
                 }

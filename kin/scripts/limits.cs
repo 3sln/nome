@@ -74,6 +74,8 @@ void ApplyOne(int el) {
 var which = System.Environment.GetCommandLineArgs()[1];
 string msg;
 switch (which) {
+    case "catalog":
+        msg=Caught(()=>{for(int k=0;k<nome.Limits.LkCount();k++)if(nome.Port.LimitOf(k)!=nome.Limits.LkDefault(k))throw new System.Exception("default mismatch "+k);});break;
     case "rounds":
         msg = Caught(() => nome.Fixpoint.Settle(100));
         break;
@@ -155,7 +157,11 @@ switch (which) {
         });
         break;
     default:
-        msg = "unknown scenario";
+        msg=Caught(()=>{
+         string root=System.Environment.GetCommandLineArgs()[2];string src=System.IO.File.ReadAllText(System.IO.Path.Combine(root,which+".html"));
+         var c=nome.Engine.NewConfig().Setting("pdf-ua","no");c.Resolver("file",nome.Resources.Files(root,new string[]{}));
+         new nome.Engine(c).Render(src,new nome.Medium(19200,12800,16000,0,0));
+        });
         break;
 }
 System.Console.WriteLine(msg);

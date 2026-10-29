@@ -3,6 +3,7 @@
 
 package nome;
 
+
 public final class Gif {
     public static int gfOk() {
         return 0;
@@ -613,6 +614,8 @@ public final class Gif {
         if (h <= 0) {
             return gfUnsupported();
         }
+        Limits.lkPixelArea(gfWidth(b), gfHeight(b));
+        Limits.lkPixelArea(w, h);
         if (data >= nome.Port.blobLen(b)) {
             return gfTruncated();
         }

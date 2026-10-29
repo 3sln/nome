@@ -36,10 +36,10 @@
 ;; anything that does -- and it would break the bitwise test, which is why
 ;; the bitwise test is the one worth having.
 (ns nome.woff
-  (:require [nome.lang :refer [I32 Cells]]
+  (:require [nome.limits :refer [lk-check lk-resource]] [nome.lang :refer [I32 Cells i64]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
                                cells-set]]
-            [nome.inflate :refer [iz-zlib iz-ok]]
+            [nome.inflate :refer [iz-zlib-limit iz-ok]]
             [kin.lang :refer [defn return let set while if comment do
                               + - * < > <= >= == != quot rem]]))
 
@@ -476,6 +476,7 @@
   (let [^I32 bad (wo-check src place order)]
     (if (!= bad (wo-ok))
       (return bad)))
+  (lk-check (lk-resource) (i64 (wo-sfnt-size src)))
   (wo-place src place order)
   (let [^I32 n (wo-tables src)]
     (comment "The offset table. `flavor` is copied rather than")
@@ -520,7 +521,7 @@
                   (wo-copy src off comp out)
                   (do (cells-drop tmp 0)
                       (wo-copy src off comp tmp)
-                      (let [^I32 code (iz-zlib tmp plain st a b c e f)]
+                      (let [^I32 code (iz-zlib-limit tmp plain st a b c e f orig)]
                         (if (!= code (iz-ok))
                           (return (wo-decompress)))
                         (if (!= (cells-len plain) orig)

@@ -3,6 +3,7 @@
 
 namespace nome;
 
+
 public static class Jp2 {
     public static int JxOk() {
         return 0;
@@ -327,6 +328,7 @@ public static class Jp2 {
         if (JxChannels(b) <= 0) {
             return JxUnsupported();
         }
+        Limits.LkPixelArea(JxWidth(b), JxHeight(b));
         return JxOk();
     }
     public static int Probe(byte[] b) {

@@ -248,6 +248,7 @@ func stock(root, extensions, allow string, max, timeout, redirects, deny, files 
 }
 
 type Resources struct {
+	budget    *port.Cells
 	base      string
 	resolvers map[string]Resolver
 	cache     map[string]Outcome
@@ -318,7 +319,7 @@ func (r *Resources) Get(reference string) Outcome {
 				"than an empty resource.", scheme, u)}
 	}
 	r.Calls++
-	out := r.charge(f(u))
+	out := r.charge(f(u), 1)
 	// EVERY OUTCOME IS CACHED, not only the bytes. "The same URL asked twice
 	// answers the same bytes" (rule 4) is the same rule as "asked twice and
 	// denied twice" -- a cache that only remembered successes would make a
@@ -350,11 +351,13 @@ func (r *Resources) Charged() int64 { return r.bytes }
 // ChargeFrom starts from a total already charged elsewhere. See Charged.
 func (r *Resources) ChargeFrom(already int64) { r.bytes = already }
 
-func (r *Resources) charge(o Outcome) Outcome {
-	if o.Kind == Found {
-		r.bytes = resourcepolicy.RrCharge(r.bytes, int64(len(o.Bytes)))
-		resourcepolicy.RrBudget(r.bytes)
+func (r *Resources) BudgetFrom(b *port.Cells) { r.budget = b }
+func (r *Resources) charge(o Outcome, fetch int32) Outcome {
+	if r.budget == nil {
+		r.budget = port.NewCells()
 	}
+	r.bytes = resourcepolicy.RrCharge(r.bytes, int64(o.Len()), int32(o.Kind), fetch, r.budget)
+	resourcepolicy.RrBudget(r.bytes)
 	return o
 }
 
@@ -363,5 +366,5 @@ func (r *Resources) decodeData(u string) Outcome {
 	if resolverpolicy.SpData([]byte(u), b) == 0 {
 		return Outcome{Kind: Failed, Message: fmt.Sprintf("`%s` is not a readable data: URL", u)}
 	}
-	return r.charge(Outcome{Kind: Found, Bytes: port.BytesBlob(b)})
+	return r.charge(Outcome{Kind: Found, Bytes: port.BytesBlob(b)}, 0)
 }

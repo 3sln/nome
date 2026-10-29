@@ -7,7 +7,7 @@
 ;; RIFF metadata is skipped without changing pixel samples.
 (ns
  nome.webp
- (:require
+ (:require [nome.limits :refer [lk-pixel-area]]
   [nome.lang :refer [I32 I64 Blob Cells new-cells i32 i64]]
   [nome.port :refer [blob-len blob-u8 cells-len cells-at cells-set cells-push cells-drop]]
   [nome.webplossless :refer [wl-decode]]
@@ -264,6 +264,8 @@
  [^Blob src ^:mut ^Cells pix ^:mut ^Cells info]
  (wb-drop 0 pix)
  (let [^I32 header (wp-info src info)] (if (!= header 0) (return header)))
+ (lk-pixel-area (wb-at 0 info) (wb-at 1 info))
+ (lk-pixel-area (wb-at 4 info) (wb-at 5 info))
  (let
   [^I32 w
    (wb-at 4 info)

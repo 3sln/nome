@@ -73,6 +73,7 @@ public final class Imagecodec {
         if (k == 0) {
             nome.Port.cellsSet(row, 0, nome.Port.cellsLen(data));
             nome.Port.cellsSet(row, 1, nome.Port.blobLen(b));
+            Limits.lkPixelArea(Jpeg.jgWidth(b), Jpeg.jgHeight(b));
             nome.Port.cellsSet(row, 2, Jpeg.jgWidth(b));
             nome.Port.cellsSet(row, 3, Jpeg.jgHeight(b));
             nome.Port.cellsSet(row, 4, Jpeg.jgComponents(b));

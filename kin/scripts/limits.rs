@@ -2,6 +2,7 @@
 mod nome;
 mod port;
 mod resources;
+mod nome_api;
 
 use resources::{Outcome, Resources};
 
@@ -95,6 +96,7 @@ fn main() {
     let msg = match which.as_str() {
         // The projection fixpoint, which has used the bound since P2.5's
         // first half.
+        "catalog"=>caught(||{for k in 0..nome::limits::lk_count(){assert_eq!(port::limit_of(k),nome::limits::lk_default(k),"default kind {}",k);}}),
         "rounds" => caught(|| {
             nome::fixpoint::settle(100);
         }),
@@ -180,7 +182,12 @@ fn main() {
                                              &mut nodes, &mut text);
             apply_one(&mut state, &mut nodes, &mut text, next);
         }),
-        _ => "unknown scenario".to_string(),
+        _ => caught(|| {
+          let root=std::env::args().nth(2).unwrap();let which=std::env::args().nth(1).unwrap();
+          let src=std::fs::read_to_string(format!("{root}/{which}.html")).unwrap();
+          let mut c=nome_api::Config::new();c.setting("pdf-ua","no");c.resolver("file",resources::files(&root,&[]));let e=nome_api::Engine::new(&c);
+          e.render(&src,nome_api::Medium{inline:19200,first_room:12800,next_room:16000,mode:0,dir:0});
+        }),
     };
     println!("{}", msg);
 }

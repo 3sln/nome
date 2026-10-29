@@ -15,11 +15,23 @@ func rrClamp(n int64) int32 {
 	return int32(n)
 }
 
-func RrCharge(total int64, n int64) int64 {
-	if n > int64(port.LimitOf(limits.LkResource())) {
-		port.LimitBreach(limits.LkResource(), rrClamp(n))
+func RrCharge(total int64, n int64, outcome int32, fetch int32, budget *port.Cells) int64 {
+	if outcome == 0 {
+		if n > int64(port.LimitOf(limits.LkResource())) {
+			port.LimitBreach(limits.LkResource(), rrClamp(n))
+		}
 	}
-	return total + n
+	if (fetch == 1) && ((outcome >= 0) && (outcome <= 3)) {
+		var count int64 = limits.LkBudgetValue(budget, 1) + int64(1)
+		limits.LkCheck(limits.LkFetches(), count)
+		limits.LkBudgetSet(budget, 1, count)
+	}
+	if outcome == 0 {
+		var next int64 = total + n
+		limits.LkBudgetSet(budget, 0, next)
+		return next
+	}
+	return total
 }
 
 func RrBudget(total int64) int32 {

@@ -292,14 +292,16 @@ pub fn limit_of(kind: i32) -> i32 {
 }
 
 // @kin:link:form:limit-breach: {:template "crate::port::limit_breach({0}, {1})" :arity 2}
-pub fn limit_breach(kind: i32, actual: i32) -> i32 {
+pub fn limit_breach(kind:i32,actual:i32)->i32 {limit_breach_at(kind,actual,limit_of(kind))}
+// @kin:link:form:limit-breach-at: {:template "crate::port::limit_breach_at({0}, {1}, {2})" :arity 3}
+pub fn limit_breach_at(kind: i32, actual: i32, bound:i32) -> i32 {
     let (name, _) = limit_spec(kind);
     panic!(
         "the {} limit is {} and this document reached {}. Raise it with \
          NOME_LIMIT_{}, or find out why the document needs that much -- a \
          limit is a bound on nome, not a statement about the document.",
         name.to_lowercase().replace('_', " "),
-        limit_of(kind), actual, name
+        bound, actual, name
     )
 }
 
@@ -393,18 +395,26 @@ where
         return (0..n).map(&f).collect();
     }
     let mut out: Vec<Option<T>> = (0..n).map(|_| None).collect();
+    let settings=INSTALLED.with(|m|m.borrow().clone());
+    let limits=INSTALLED_LIMITS.with(|m|m.borrow().clone());
     std::thread::scope(|scope| {
         let mut handles = Vec::with_capacity(n);
         for i in 0..n {
             let g = &f;
-            handles.push(scope.spawn(move || g(i)));
+            let settings=settings.clone();let limits=limits.clone();
+            handles.push(scope.spawn(move || {
+                INSTALLED.with(|m|*m.borrow_mut()=settings);INSTALLED_LIMITS.with(|m|*m.borrow_mut()=limits);
+                g(i)
+            }));
         }
         // JOINED IN SUBMISSION ORDER, which is rule 3 and is not merely how this
         // happens to be written: a `join` in completion order would need a channel,
         // and a channel is the thing that would let scheduling reach the answer.
-        for (i, h) in handles.into_iter().enumerate() {
-            out[i] = Some(h.join().expect("a task panicked"));
+        let mut failure=None;
+        for (i,h) in handles.into_iter().enumerate(){
+            match h.join(){Ok(value)=>out[i]=Some(value),Err(error)=>if failure.is_none(){failure=Some(error)}}
         }
+        if let Some(error)=failure{std::panic::resume_unwind(error);}
     });
     out.into_iter().map(|x| x.expect("every task answered")).collect()
 }
@@ -475,6 +485,12 @@ fn limit_spec(kind: i32) -> (&'static str, i32) {
         4 => ("PAGES", 100000),
         5 => ("RESOURCE", 33554432),
         6 => ("EXPANSIONS", 100000),
+        7 => ("PIXELS", 67108864),
+        8 => ("PIXELS_TOTAL", 268435456),
+        9 => ("FETCHES", 1024),
+        10 => ("TREE_DEPTH", 128),
+        11 => ("IMPORT_DEPTH", 32),
+        12 => ("STAGE_MS", 300000),
         _ => ("UNKNOWN", 0),
     }
 }

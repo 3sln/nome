@@ -119,11 +119,11 @@ public final class Filterraster {
         }
         return -1;
     }
-    public static int frRender(nome.Port.Cells source, int from, int end, byte[][] faces, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells parent, nome.Port.Cells clip, int bgbase, int x, int y, int pitch, int w, int h, int depth, int alphaOnly, nome.Port.Cells pixels) {
+    public static int frRenderBudget(nome.Port.Cells source, int from, int end, byte[][] faces, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells parent, nome.Port.Cells clip, int bgbase, int x, int y, int pitch, int w, int h, int depth, int alphaOnly, nome.Port.Cells pixels, nome.Port.Cells limitBudget) {
         if ((depth > 16) || ((w <= 0) || ((h <= 0) || ((w * h) > 262144)))) {
             return -1;
         }
-        Surface.suNew(pixels, w, h);
+        Surface.suNewBudget(pixels, w, h, limitBudget);
         nome.Port.Cells matrices = nome.Port.newCells();
         nome.Port.Cells masks = nome.Port.newCells();
         nome.Port.Cells blendStack = nome.Port.newCells();
@@ -199,7 +199,7 @@ public final class Filterraster {
                     return -1;
                 }
                 frCopy(masks, maskDepth * area, (maskDepth + 1) * area, currentClip);
-                if (frRender(source, next, stop, faces, data, rows, matrix, currentClip, bgbase, x, y, pitch, w, h, depth + 1, alphaOnly, child) < 0) {
+                if (frRenderBudget(source, next, stop, faces, data, rows, matrix, currentClip, bgbase, x, y, pitch, w, h, depth + 1, alphaOnly, child, limitBudget) < 0) {
                     return -1;
                 }
                 int mode = blend;
@@ -270,7 +270,7 @@ public final class Filterraster {
                 nome.Port.Cells currentClip = nome.Port.newCells();
                 nome.Port.Cells child = nome.Port.newCells();
                 frCopy(masks, maskDepth * area, (maskDepth + 1) * area, currentClip);
-                if (frPicture(Displaylist.dlArg(source, at, 0), Displaylist.dlArg(source, at, 1), Displaylist.dlArg(source, at, 2), Displaylist.dlArg(source, at, 3), Displaylist.dlArg(source, at, 4), faces, data, rows, matrix, currentClip, bgbase, x, y, pitch, w, h, depth + 1, alphaOnly, child) < 0) {
+                if (frPictureBudget(Displaylist.dlArg(source, at, 0), Displaylist.dlArg(source, at, 1), Displaylist.dlArg(source, at, 2), Displaylist.dlArg(source, at, 3), Displaylist.dlArg(source, at, 4), faces, data, rows, matrix, currentClip, bgbase, x, y, pitch, w, h, depth + 1, alphaOnly, child, limitBudget) < 0) {
                     return -1;
                 }
                 Surface.suGroup(pixels, child, 0, 0, 255, blend, 3);
@@ -284,6 +284,9 @@ public final class Filterraster {
             return -1;
         }
         return 0;
+    }
+    public static int frRender(nome.Port.Cells source, int from, int end, byte[][] faces, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells parent, nome.Port.Cells clip, int bgbase, int x, int y, int pitch, int w, int h, int depth, int alphaOnly, nome.Port.Cells pixels) {
+        return frRenderBudget(source, from, end, faces, data, rows, parent, clip, bgbase, x, y, pitch, w, h, depth, alphaOnly, pixels, nome.Port.newCells());
     }
     public static int frInflate(nome.Port.Cells data, int from, int count, int expected, nome.Port.Cells raw) {
         if ((from < 0) || ((count < 0) || ((from + count) > nome.Port.cellsLen(data)))) {
@@ -409,8 +412,8 @@ public final class Filterraster {
         }
         return color;
     }
-    public static int frPicture(int id, int dx, int dy, int width, int height, byte[][] faces, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells parent, nome.Port.Cells clip, int bgbase, int x, int y, int pitch, int w, int h, int depth, int alphaOnly, nome.Port.Cells pixels) {
-        Surface.suNew(pixels, w, h);
+    public static int frPictureBudget(int id, int dx, int dy, int width, int height, byte[][] faces, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells parent, nome.Port.Cells clip, int bgbase, int x, int y, int pitch, int w, int h, int depth, int alphaOnly, nome.Port.Cells pixels, nome.Port.Cells limitBudget) {
+        Surface.suNewBudget(pixels, w, h, limitBudget);
         if ((id < 0) || (((id * 13) + 12) >= nome.Port.cellsLen(rows))) {
             return 0;
         }
@@ -441,7 +444,7 @@ public final class Filterraster {
         if ((kind == 4) || (kind == 5)) {
             nome.Port.Cells commands = nome.Port.newCells();
             frCopy(data, nome.Port.cellsAt(rows, base), nome.Port.cellsAt(rows, base) + nome.Port.cellsAt(rows, base + 1), commands);
-            return frRender(commands, 0, nome.Port.cellsLen(commands), faces, data, rows, matrix, clip, bgbase, x, y, pitch, w, h, depth, alphaOnly, pixels);
+            return frRenderBudget(commands, 0, nome.Port.cellsLen(commands), faces, data, rows, matrix, clip, bgbase, x, y, pitch, w, h, depth, alphaOnly, pixels, limitBudget);
         }
         if ((kind < 0) || (kind > 2)) {
             return -1;
@@ -486,5 +489,8 @@ public final class Filterraster {
             py += 1;
         }
         return 0;
+    }
+    public static int frPicture(int id, int dx, int dy, int width, int height, byte[][] faces, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells parent, nome.Port.Cells clip, int bgbase, int x, int y, int pitch, int w, int h, int depth, int alphaOnly, nome.Port.Cells pixels) {
+        return frPictureBudget(id, dx, dy, width, height, faces, data, rows, parent, clip, bgbase, x, y, pitch, w, h, depth, alphaOnly, pixels, nome.Port.newCells());
     }
 }

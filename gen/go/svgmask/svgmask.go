@@ -189,7 +189,7 @@ func SmGrayRange(tape *port.Cells, from int32, end int32, linear int32, depth in
 	return 1
 }
 
-func SmImage(encoded []byte, linear int32, out *port.Bytes) int32 {
+func SmImageBudget(encoded []byte, linear int32, out *port.Bytes, limitBudget *port.Cells) int32 {
 	var rgba *port.Cells = port.NewCells()
 	var info *port.Cells = port.NewCells()
 	var raw *port.Cells = port.NewCells()
@@ -222,7 +222,7 @@ func SmImage(encoded []byte, linear int32, out *port.Bytes) int32 {
 			return 0
 		}
 	}
-	surface.SuNew(buffer, w, h)
+	surface.SuNewBudget(buffer, w, h, limitBudget)
 	var y int32 = 0
 	for y < h {
 		var x int32 = 0
@@ -258,4 +258,8 @@ func SmImage(encoded []byte, linear int32, out *port.Bytes) int32 {
 		i += 1
 	}
 	return 1
+}
+
+func SmImage(encoded []byte, linear int32, out *port.Bytes) int32 {
+	return SmImageBudget(encoded, linear, out, port.NewCells())
 }

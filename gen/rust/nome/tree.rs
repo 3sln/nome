@@ -3,6 +3,7 @@
 
 use crate::nome::cells::*;
 use crate::nome::dom::*;
+use crate::nome::limits::*;
 use crate::nome::tags::*;
 use crate::nome::tokens::*;
 
@@ -927,6 +928,7 @@ pub fn insert_element(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &
         node_put(nodes, el, nf_shadow(), frag);
     }
     crate::port::cells_push(stack, el);
+    lk_check(lk_tree_depth(), crate::port::cells_len(stack) as i64);
     return el;
 }
 pub(crate) fn run_neighbour(nodes: &mut crate::port::Cells, parent: i32, mark: i32) -> i32 {
@@ -1468,6 +1470,7 @@ pub fn reconstruct_afe(mut nodes: &mut crate::port::Cells, mut attrs: &mut crate
             insert_before(nodes, parent, made, mark);
         }
         crate::port::cells_push(stack, made);
+        lk_check(lk_tree_depth(), crate::port::cells_len(stack) as i64);
         crate::port::cells_set(afe, j, made);
         j += 1;
     }
@@ -1865,6 +1868,7 @@ pub(crate) fn declarative_shadow(b: &[u8], mut nodes: &mut crate::port::Cells, m
     node_put(nodes, root, nf_parent(), host);
     node_put(nodes, el, nf_shadow(), root);
     crate::port::cells_push(stack, el);
+    lk_check(lk_tree_depth(), crate::port::cells_len(stack) as i64);
     return el;
 }
 pub(crate) fn open_template(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut afe: &mut crate::port::Cells, toks: &mut crate::port::Cells) -> i32 {
@@ -2015,6 +2019,7 @@ pub(crate) fn mode_before_html(b: &[u8], mut nodes: &mut crate::port::Cells, mut
     let root: i32 = stg(st, st_doc());
     append_child(nodes, root, implied);
     crate::port::cells_push(stack, implied);
+    lk_check(lk_tree_depth(), crate::port::cells_len(stack) as i64);
     sts(st, st_html(), implied);
     return anything_else_to(st, m_before_head());
 }
@@ -2062,6 +2067,7 @@ pub(crate) fn mode_before_head(b: &[u8], mut nodes: &mut crate::port::Cells, mut
     let parent: i32 = current(stack);
     append_child(nodes, parent, implied);
     crate::port::cells_push(stack, implied);
+    lk_check(lk_tree_depth(), crate::port::cells_len(stack) as i64);
     sts(st, st_head(), implied);
     return anything_else_to(st, m_in_head());
 }
@@ -2234,6 +2240,7 @@ pub(crate) fn mode_after_head(b: &[u8], mut nodes: &mut crate::port::Cells, mut 
         if back_in_head(tag) == 1 {
             let head: i32 = stg(st, st_head());
             crate::port::cells_push(stack, head);
+            lk_check(lk_tree_depth(), crate::port::cells_len(stack) as i64);
             mode_in_head(b, nodes, attrs, text, stack, st, afe, toks);
             drop_head(nodes, stack, head);
             return 0;
@@ -2260,6 +2267,7 @@ pub(crate) fn mode_after_head(b: &[u8], mut nodes: &mut crate::port::Cells, mut 
     let parent: i32 = current(stack);
     append_child(nodes, parent, made);
     crate::port::cells_push(stack, made);
+    lk_check(lk_tree_depth(), crate::port::cells_len(stack) as i64);
     sts(st, st_frameset_ok(), 1);
     return anything_else_to(st, m_in_body());
 }
@@ -2765,6 +2773,7 @@ pub(crate) fn insert_foreign(b: &[u8], mut nodes: &mut crate::port::Cells, mut a
     add_attrs(b, nodes, attrs, text, toks, el, stg(st, st_attrs()), stg(st, st_attrs_end()));
     adjust_attrs(nodes, attrs, text, el, space);
     crate::port::cells_push(stack, el);
+    lk_check(lk_tree_depth(), crate::port::cells_len(stack) as i64);
     return el;
 }
 pub(crate) fn presentational(b: &[u8], toks: &mut crate::port::Cells, from: i32, to: i32) -> i32 {
@@ -3660,6 +3669,7 @@ pub(crate) fn insert_renamed(b: &[u8], mut nodes: &mut crate::port::Cells, mut a
     }
     add_attrs(b, nodes, attrs, text, toks, el, stg(st, st_attrs()), stg(st, st_attrs_end()));
     crate::port::cells_push(stack, el);
+    lk_check(lk_tree_depth(), crate::port::cells_len(stack) as i64);
     return el;
 }
 pub(crate) fn synth_element(mut nodes: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, tag: i32) -> i32 {
@@ -3681,6 +3691,7 @@ pub(crate) fn synth_element(mut nodes: &mut crate::port::Cells, mut text: &mut c
         append_child(nodes, parent, el);
     }
     crate::port::cells_push(stack, el);
+    lk_check(lk_tree_depth(), crate::port::cells_len(stack) as i64);
     return el;
 }
 pub(crate) fn leave_section(mut nodes: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut st: &mut crate::port::Cells) -> i32 {
@@ -4569,6 +4580,7 @@ pub fn fragment_root(b: &[u8], mut nodes: &mut crate::port::Cells, mut text: &mu
     sts(st, st_doc(), doc);
     append_child(nodes, doc, root);
     crate::port::cells_push(stack, root);
+    lk_check(lk_tree_depth(), crate::port::cells_len(stack) as i64);
     sts(st, st_html(), root);
     sts(st, st_context(), ctx);
     sts(st, st_context_ns(), ctx_ns);

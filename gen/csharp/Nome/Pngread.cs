@@ -284,13 +284,16 @@ public static class Pngread {
         }
         return whole;
     }
+    public static int PrRowbytesFor(int width, int channels, int depth) {
+        long bits = ((long) width) * (((long) channels) * ((long) depth));
+        return Limits.LkActual((bits + ((long) 7)) / ((long) 8));
+    }
     public static int PrRowbytes(byte[] img) {
         // §7.2: `the number of bytes per scanline is the number of
         // bits per scanline rounded up to the next multiple of eight`,
         // and the bits left over at the end of a row are padding that
         // is not a pixel.
-        int bits = PrWidth(img) * (PrChannels(PrColour(img)) * PrDepth(img));
-        return (bits + 7) / 8;
+        return PrRowbytesFor(PrWidth(img), PrChannels(PrColour(img)), PrDepth(img));
     }
     public static long PrCrc(byte[] img, int from, int to) {
         // §5.5, over the chunk's type and data: the same eight steps
@@ -547,8 +550,7 @@ public static class Pngread {
         return ((h - y0) + (dy - 1)) / dy;
     }
     public static int PrPassRowbytes(byte[] img, int pass) {
-        int bits = PrPassWidth(img, pass) * (PrChannels(PrColour(img)) * PrDepth(img));
-        return (bits + 7) / 8;
+        return PrRowbytesFor(PrPassWidth(img, pass), PrChannels(PrColour(img)), PrDepth(img));
     }
     internal static int PrAt(nome.Port.Cells raw, int i) {
         // §9.2: `the bytes to the left of the first pixel in a
@@ -601,8 +603,15 @@ public static class Pngread {
         // 
         // `byte` cannot be a local in Go and `at` is taken by a sibling
         // scope in this file, so the offset is `spot`.
-        int bit = ((x * chans) + ch) * depth;
-        int spot = from + ((y * stride) + (bit / 8));
+        long bit = ((((long) x) * ((long) chans)) + ((long) ch)) * ((long) depth);
+        long cursor = ((long) from) + ((((long) y) * ((long) stride)) + (bit / ((long) 8)));
+        if (cursor < ((long) 0)) {
+            return 0;
+        }
+        if (cursor >= ((long) nome.Port.CellsLen(raw))) {
+            return 0;
+        }
+        int spot = (int) cursor;
         if (x < 0) {
             return 0;
         }
@@ -624,7 +633,7 @@ public static class Pngread {
         if (depth == 8) {
             return nome.Port.CellsAt(raw, spot);
         }
-        int within = bit % 8;
+        int within = (int) (bit % ((long) 8));
         int shift = (8 - depth) - within;
         int v = nome.Port.CellsAt(raw, spot);
         int i = 0;
@@ -640,8 +649,15 @@ public static class Pngread {
         // there, clears the field and puts the value in it, because a
         // byte holds up to eight pixels and seven of them are somebody
         // else's.
-        int bit = ((x * chans) + ch) * depth;
-        int spot = from + ((y * stride) + (bit / 8));
+        long bit = ((((long) x) * ((long) chans)) + ((long) ch)) * ((long) depth);
+        long cursor = ((long) from) + ((((long) y) * ((long) stride)) + (bit / ((long) 8)));
+        if (cursor < ((long) 0)) {
+            return 0;
+        }
+        if (cursor >= ((long) nome.Port.CellsLen(raw))) {
+            return 0;
+        }
+        int spot = (int) cursor;
         if (x < 0) {
             return 0;
         }
@@ -666,7 +682,7 @@ public static class Pngread {
             nome.Port.CellsSet(raw, spot, v);
             return 0;
         }
-        int within = bit % 8;
+        int within = (int) (bit % ((long) 8));
         int shift = (8 - depth) - within;
         int top = PrMax(depth);
         int step = 1;
@@ -827,8 +843,23 @@ public static class Pngread {
         if (bad != PrOk()) {
             return bad;
         }
+        Limits.LkPixelArea(PrWidth(img), PrHeight(img));
+        int filtered = 0;
+        int pass = 0;
+        if (PrInterlace(img) == 1) {
+            while (pass < PrPasses()) {
+                int pw = PrPassWidth(img, pass);
+                int ph = PrPassHeight(img, pass);
+                if ((pw > 0) && (ph > 0)) {
+                    filtered += (PrPassRowbytes(img, pass) + 1) * ph;
+                }
+                pass += 1;
+            }
+        } else {
+            filtered = (PrRowbytes(img) + 1) * PrHeight(img);
+        }
         PrIdat(img, z);
-        if (Inflate.IzZlib(z, raw, st, a, b, c, d, e) != 0) {
+        if (Inflate.IzZlibLimit(z, raw, st, a, b, c, d, e, filtered) != 0) {
             nome.Port.CellsDrop(raw, 0);
             return PrBadData();
         }
@@ -1132,7 +1163,7 @@ public static class Pngread {
             nome.Port.CellsPush(z, nome.Port.BlobU8(img, from + k));
             k += 1;
         }
-        if (Inflate.IzZlib(z, @out, st, a, b, c, d, e) != 0) {
+        if (Inflate.IzZlibLimit(z, @out, st, a, b, c, d, e, nome.Port.LimitOf(Limits.LkResource())) != 0) {
             nome.Port.CellsDrop(@out, 0);
             return 0;
         }

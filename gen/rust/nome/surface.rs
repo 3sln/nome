@@ -2,6 +2,7 @@
 // source: nome.surface
 
 use crate::nome::blend::*;
+use crate::nome::limits::*;
 use crate::nome::lu::*;
 
 pub fn su_head() -> i32 {
@@ -33,9 +34,10 @@ pub fn su_mul(a: i32, b: i32) -> i32 {
     // backdrop rather than nearly replace it.
     return round_div(a * b, 255);
 }
-pub fn su_new(mut buf: &mut crate::port::Cells, w: i32, h: i32) -> i32 {
+pub fn su_new_budget(mut buf: &mut crate::port::Cells, w: i32, h: i32, mut limit_budget: &mut crate::port::Cells) -> i32 {
     // A buffer of transparent black, which is what a page starts as
     // -- not white, because white is a paint and this is a canvas.
+    lk_charge_pixels(limit_budget, w, h);
     crate::port::cells_drop(buf, 0);
     crate::port::cells_push(buf, w);
     crate::port::cells_push(buf, h);
@@ -52,6 +54,9 @@ pub fn su_new(mut buf: &mut crate::port::Cells, w: i32, h: i32) -> i32 {
         i += 1;
     }
     return 0;
+}
+pub fn su_new(mut buf: &mut crate::port::Cells, w: i32, h: i32) -> i32 {
+    return su_new_budget(buf, w, h, &mut crate::port::Cells::new());
 }
 pub(crate) fn su_inside(buf: &mut crate::port::Cells, x: i32, y: i32) -> i32 {
     if x < 0 {

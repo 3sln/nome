@@ -3,6 +3,7 @@
 
 package nome;
 
+
 public final class Jpeg {
     public static int jgOk() {
         return 0;
@@ -406,6 +407,7 @@ public final class Jpeg {
         if (jgPrecision(b) != 8) {
             return jgUnsupported();
         }
+        Limits.lkPixelArea(jgWidth(b), jgHeight(b));
         int n = jgComponents(b);
         if (n == 1) {
             return jgOk();

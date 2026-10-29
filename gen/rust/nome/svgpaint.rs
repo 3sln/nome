@@ -8,6 +8,7 @@ use crate::nome::displaylist::*;
 use crate::nome::dom::*;
 use crate::nome::filtervalue::*;
 use crate::nome::imagerender::*;
+use crate::nome::limits::*;
 use crate::nome::svgasset::*;
 use crate::nome::svgclip::*;
 use crate::nome::svgdata::*;
@@ -128,15 +129,13 @@ pub(crate) fn sg_use(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut uni
     if target < 0 {
         return 1;
     }
-    if crate::port::cells_len(active) >= 128 {
-        return 1;
-    }
     while (i + 1) < crate::port::cells_len(active) {
         if (crate::port::cells_at(active, i) == target_source) && (crate::port::cells_at(active, i + 1) == target) {
             return 1;
         }
         i += 2;
     }
+    lk_check(lk_tree_depth(), ((crate::port::cells_len(active) / 2) + 1) as i64);
     if target_source == source {
         let source_size: i32 = sa_source_size(asset);
         sa_copy(asset, 0, source_size, referenced);
@@ -682,9 +681,7 @@ pub(crate) fn sg_markers(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut
     return 1;
 }
 pub(crate) fn sg_text_patterns(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, asset: &mut crate::port::Cells, catalog: &mut crate::port::Cells, edges: &mut crate::port::Cells, variants: &mut crate::port::Cells, mut active: &mut crate::port::Cells, source: i32, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, styles: &mut crate::port::Cells, values: &mut crate::port::Cells, vw: i32, vh: i32, computed: &mut crate::port::Cells, total: &mut crate::port::Cells, depth: i32, input: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
-    if depth > 128 {
-        return 0;
-    }
+    lk_check(lk_tree_depth(), depth as i64);
     let mut at: i32 = 0;
     while at < crate::port::cells_len(input) {
         let op: i32 = crate::port::cells_at(input, at);
@@ -1002,7 +999,8 @@ pub(crate) fn sg_effects(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut
     return 1;
 }
 pub(crate) fn sg_walk(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, asset: &mut crate::port::Cells, catalog: &mut crate::port::Cells, edges: &mut crate::port::Cells, variants: &mut crate::port::Cells, mut active: &mut crate::port::Cells, source: i32, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, styles: &mut crate::port::Cells, values: &mut crate::port::Cells, el: i32, vw: i32, vh: i32, parent: &mut crate::port::Cells, matrix: &mut crate::port::Cells, depth: i32, mut tape: &mut crate::port::Cells) -> i32 {
-    if (depth > 128) || (crate::port::cells_len(tape) > 1048576) {
+    lk_check(lk_tree_depth(), depth as i64);
+    if crate::port::cells_len(tape) > 1048576 {
         return 0;
     }
     if (node_at(nodes, el, nf_kind()) != nk_element()) || (node_at(nodes, el, nf_ns()) != 2) {

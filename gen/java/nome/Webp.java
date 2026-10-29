@@ -282,6 +282,8 @@ public final class Webp {
         if (header != 0) {
             return header;
         }
+        Limits.lkPixelArea(Webpbits.wbAt(0, info), Webpbits.wbAt(1, info));
+        Limits.lkPixelArea(Webpbits.wbAt(4, info), Webpbits.wbAt(5, info));
         int w = Webpbits.wbAt(4, info);
         int h = Webpbits.wbAt(5, info);
         int at = Webpbits.wbAt(7, info);

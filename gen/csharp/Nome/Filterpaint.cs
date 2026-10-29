@@ -52,7 +52,7 @@ public static class Filterpaint {
         nome.Port.CellsPush(matrix, 0);
         return 0;
     }
-    internal static int FcPicture(int id, nome.Port.Cells program, int depth, int bgbase, byte[][] faces, nome.Port.Cells data, nome.Port.Cells rows) {
+    internal static int FcPictureBudget(int id, nome.Port.Cells program, int depth, int bgbase, byte[][] faces, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells limitBudget) {
         if ((id < 0) || (((id * 13) + 12) >= nome.Port.CellsLen(rows))) {
             return id;
         }
@@ -71,9 +71,9 @@ public static class Filterpaint {
             int changed = 0;
             FcCopy(data, nome.Port.CellsAt(rows, @base), nome.Port.CellsAt(rows, @base) + nome.Port.CellsAt(rows, @base + 1), child);
             if (nome.Port.CellsLen(program) == 0) {
-                changed = FcTape(child, faces, w, h, depth, bgbase, data, rows, output);
+                changed = FcTapeBudget(child, faces, w, h, depth, bgbase, data, rows, output, limitBudget);
             } else {
-                changed = FcMap(child, program, depth, bgbase, faces, data, rows, output);
+                changed = FcMapBudget(child, program, depth, bgbase, faces, data, rows, output, limitBudget);
             }
             if (changed < 0) {
                 return -1;
@@ -94,7 +94,10 @@ public static class Filterpaint {
         }
         return id;
     }
-    internal static int FcMap(nome.Port.Cells source, nome.Port.Cells program, int depth, int bgbase, byte[][] faces, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells @out) {
+    internal static int FcPicture(int id, nome.Port.Cells program, int depth, int bgbase, byte[][] faces, nome.Port.Cells data, nome.Port.Cells rows) {
+        return FcPictureBudget(id, program, depth, bgbase, faces, data, rows, nome.Port.NewCells());
+    }
+    internal static int FcMapBudget(nome.Port.Cells source, nome.Port.Cells program, int depth, int bgbase, byte[][] faces, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells @out, nome.Port.Cells limitBudget) {
         if (depth > 64) {
             return -1;
         }
@@ -126,7 +129,7 @@ public static class Filterpaint {
                     if ((id >= 0) && ((op == 6) || (op == 32))) {
                         id += bgbase;
                     }
-                    int variant = FcPicture(id, program, depth + 1, bgbase, faces, data, rows);
+                    int variant = FcPictureBudget(id, program, depth + 1, bgbase, faces, data, rows, limitBudget);
                     if (variant < 0) {
                         if (id >= 0) {
                             return -1;
@@ -139,7 +142,7 @@ public static class Filterpaint {
                 }
                 if (op == 31) {
                     int field = 2 + 12 + Displaylist.DlArg(source, p, 1);
-                    int variant = FcPicture(nome.Port.CellsAt(source, p + field), program, depth + 1, bgbase, faces, data, rows);
+                    int variant = FcPictureBudget(nome.Port.CellsAt(source, p + field), program, depth + 1, bgbase, faces, data, rows, limitBudget);
                     if (variant < 0) {
                         return -1;
                     }
@@ -150,7 +153,10 @@ public static class Filterpaint {
         }
         return 1;
     }
-    internal static int FcReferences(nome.Port.Cells source, int p, int at, int depth, int bgbase, byte[][] faces, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells @out) {
+    internal static int FcMap(nome.Port.Cells source, nome.Port.Cells program, int depth, int bgbase, byte[][] faces, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells @out) {
+        return FcMapBudget(source, program, depth, bgbase, faces, data, rows, @out, nome.Port.NewCells());
+    }
+    internal static int FcReferencesBudget(nome.Port.Cells source, int p, int at, int depth, int bgbase, byte[][] faces, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells @out, nome.Port.Cells limitBudget) {
         int op = Displaylist.DlOp(source, p);
         if ((op == 3) || ((op == 6) || ((op == 21) || (op == 32)))) {
             int id = Displaylist.DlArg(source, p, 0);
@@ -159,7 +165,7 @@ public static class Filterpaint {
                 id += bgbase;
                 local = 1;
             }
-            int variant = FcPicture(id, nome.Port.NewCells(), depth + 1, bgbase, faces, data, rows);
+            int variant = FcPictureBudget(id, nome.Port.NewCells(), depth + 1, bgbase, faces, data, rows, limitBudget);
             if ((variant < 0) && (id >= 0)) {
                 return -1;
             }
@@ -180,7 +186,7 @@ public static class Filterpaint {
                 mode = Displaylist.DlArg(source, p, 1);
             }
             int id = Displaylist.DlArg(source, p, field);
-            int variant = FcPicture(id, nome.Port.NewCells(), depth + 1, bgbase, faces, data, rows);
+            int variant = FcPictureBudget(id, nome.Port.NewCells(), depth + 1, bgbase, faces, data, rows, limitBudget);
             if ((variant < 0) && (id >= 0)) {
                 return -1;
             }
@@ -191,13 +197,16 @@ public static class Filterpaint {
         }
         if (op == 31) {
             int field = 2 + 12 + Displaylist.DlArg(source, p, 1);
-            int variant = FcPicture(nome.Port.CellsAt(source, p + field), nome.Port.NewCells(), depth + 1, bgbase, faces, data, rows);
+            int variant = FcPictureBudget(nome.Port.CellsAt(source, p + field), nome.Port.NewCells(), depth + 1, bgbase, faces, data, rows, limitBudget);
             if (variant < 0) {
                 return -1;
             }
             nome.Port.CellsSet(@out, at + field, variant);
         }
         return 0;
+    }
+    internal static int FcReferences(nome.Port.Cells source, int p, int at, int depth, int bgbase, byte[][] faces, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells @out) {
+        return FcReferencesBudget(source, p, at, depth, bgbase, faces, data, rows, @out, nome.Port.NewCells());
     }
     internal static int FcRgbaImage(nome.Port.Cells pixels, nome.Port.Cells data, nome.Port.Cells rows) {
         nome.Port.Cells rgb = nome.Port.NewCells();
@@ -322,7 +331,7 @@ public static class Filterpaint {
         }
         return 16;
     }
-    internal static int FcPixels(nome.Port.Cells source, byte[][] faces, int cw, int ch, int bgbase, int radius, int alphaOnly, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells geometry, nome.Port.Cells pixels) {
+    internal static int FcPixelsBudget(nome.Port.Cells source, byte[][] faces, int cw, int ch, int bgbase, int radius, int alphaOnly, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells geometry, nome.Port.Cells pixels, nome.Port.Cells limitBudget) {
         nome.Port.Cells bounds = nome.Port.NewCells();
         nome.Port.Cells expanded = nome.Port.NewCells();
         nome.Port.Cells identity = nome.Port.NewCells();
@@ -353,7 +362,7 @@ public static class Filterpaint {
             return -1;
         }
         FcIdentity(identity);
-        if (Filterraster.FrRender(source, 0, nome.Port.CellsLen(source), faces, data, rows, identity, nome.Port.NewCells(), bgbase, nome.Port.CellsAt(expanded, 0), nome.Port.CellsAt(expanded, 1), pitch, w, h, 0, alphaOnly, pixels) < 0) {
+        if (Filterraster.FrRenderBudget(source, 0, nome.Port.CellsLen(source), faces, data, rows, identity, nome.Port.NewCells(), bgbase, nome.Port.CellsAt(expanded, 0), nome.Port.CellsAt(expanded, 1), pitch, w, h, 0, alphaOnly, pixels, limitBudget) < 0) {
             return -1;
         }
         nome.Port.CellsPush(geometry, nome.Port.CellsAt(expanded, 0));
@@ -363,11 +372,14 @@ public static class Filterpaint {
         nome.Port.CellsPush(geometry, pitch);
         return 0;
     }
-    internal static int FcComposite(nome.Port.Cells source, nome.Port.Cells program, byte[][] faces, int w, int h, int bgbase, int owner, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells @out) {
+    internal static int FcPixels(nome.Port.Cells source, byte[][] faces, int cw, int ch, int bgbase, int radius, int alphaOnly, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells geometry, nome.Port.Cells pixels) {
+        return FcPixelsBudget(source, faces, cw, ch, bgbase, radius, alphaOnly, data, rows, geometry, pixels, nome.Port.NewCells());
+    }
+    internal static int FcCompositeBudget(nome.Port.Cells source, nome.Port.Cells program, byte[][] faces, int w, int h, int bgbase, int owner, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells @out, nome.Port.Cells limitBudget) {
         nome.Port.Cells geometry = nome.Port.NewCells();
         nome.Port.Cells pixels = nome.Port.NewCells();
         int y = 0;
-        if (FcPixels(source, faces, w, h, bgbase, 0, 0, data, rows, geometry, pixels) < 0) {
+        if (FcPixelsBudget(source, faces, w, h, bgbase, 0, 0, data, rows, geometry, pixels, limitBudget) < 0) {
             return -1;
         }
         while (y < Surface.SuHeight(pixels)) {
@@ -392,7 +404,10 @@ public static class Filterpaint {
         Displaylist.DlPutOwner(@out, FcOwner(source, owner));
         return 1;
     }
-    internal static int FcShadow(nome.Port.Cells source, int radius, int dx, int dy, int color, byte[][] faces, int w, int h, int bgbase, int owner, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells @out) {
+    internal static int FcComposite(nome.Port.Cells source, nome.Port.Cells program, byte[][] faces, int w, int h, int bgbase, int owner, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells @out) {
+        return FcCompositeBudget(source, program, faces, w, h, bgbase, owner, data, rows, @out, nome.Port.NewCells());
+    }
+    internal static int FcShadowBudget(nome.Port.Cells source, int radius, int dx, int dy, int color, byte[][] faces, int w, int h, int bgbase, int owner, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells @out, nome.Port.Cells limitBudget) {
         if (Shadowvalue.SvAlpha(color) == 0) {
             FcCopy(source, 0, nome.Port.CellsLen(source), @out);
             return 1;
@@ -401,7 +416,7 @@ public static class Filterpaint {
             nome.Port.Cells geometry = nome.Port.NewCells();
             nome.Port.Cells pixels = nome.Port.NewCells();
             nome.Port.Cells blurred = nome.Port.NewCells();
-            if (FcPixels(source, faces, w, h, bgbase, radius, 1, data, rows, geometry, pixels) < 0) {
+            if (FcPixelsBudget(source, faces, w, h, bgbase, radius, 1, data, rows, geometry, pixels, limitBudget) < 0) {
                 return -1;
             }
             Blur.BuBlur(blurred, pixels, nome.Port.NewCells(), (int) ((((long) radius) * ((long) 32)) / ((long) nome.Port.CellsAt(geometry, 4))));
@@ -445,7 +460,7 @@ public static class Filterpaint {
             if (((dx < -8388607) || (dx > 8388607)) || ((dy < -8388607) || (dy > 8388607))) {
                 return -1;
             }
-            if (Svgimage.SiMaskImages(alpha, 1, nome.Port.NewCells(), bgbase, data, rows) < 0) {
+            if (Svgimage.SiMaskImagesBudget(alpha, 1, nome.Port.NewCells(), bgbase, data, rows, limitBudget) < 0) {
                 return -1;
             }
             if (FcNativeGroups(alpha, faces, w, h, 0, data, rows, normalizedAlpha) < 0) {
@@ -467,6 +482,9 @@ public static class Filterpaint {
         Displaylist.DlPutOwner(@out, owner);
         FcCopy(source, 0, nome.Port.CellsLen(source), @out);
         return 1;
+    }
+    internal static int FcShadow(nome.Port.Cells source, int radius, int dx, int dy, int color, byte[][] faces, int w, int h, int bgbase, int owner, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells @out) {
+        return FcShadowBudget(source, radius, dx, dy, color, faces, w, h, bgbase, owner, data, rows, @out, nome.Port.NewCells());
     }
     internal static int FcFind(nome.Port.Cells source, int from, int end, int begin, int finish) {
         int p = from;
@@ -535,7 +553,7 @@ public static class Filterpaint {
         }
         return 1;
     }
-    internal static int FcRgbStep(nome.Port.Cells source, nome.Port.Cells program, byte[][] faces, int w, int h, int depth, int bgbase, int owner, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells @out) {
+    internal static int FcRgbStepBudget(nome.Port.Cells source, nome.Port.Cells program, byte[][] faces, int w, int h, int depth, int bgbase, int owner, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells @out, nome.Port.Cells limitBudget) {
         if (Filterresource.FiNoop(program) == 1) {
             FcCopy(source, 0, nome.Port.CellsLen(source), @out);
             return 1;
@@ -545,11 +563,14 @@ public static class Filterpaint {
             return -1;
         }
         if (raster == 1) {
-            return FcComposite(source, program, faces, w, h, bgbase, owner, data, rows, @out);
+            return FcCompositeBudget(source, program, faces, w, h, bgbase, owner, data, rows, @out, limitBudget);
         }
-        return FcMap(source, program, depth, bgbase, faces, data, rows, @out);
+        return FcMapBudget(source, program, depth, bgbase, faces, data, rows, @out, limitBudget);
     }
-    internal static int FcStep(nome.Port.Cells source, nome.Port.Cells program, int at, byte[][] faces, int w, int h, int depth, int bgbase, int owner, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells @out) {
+    internal static int FcRgbStep(nome.Port.Cells source, nome.Port.Cells program, byte[][] faces, int w, int h, int depth, int bgbase, int owner, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells @out) {
+        return FcRgbStepBudget(source, program, faces, w, h, depth, bgbase, owner, data, rows, @out, nome.Port.NewCells());
+    }
+    internal static int FcStepBudget(nome.Port.Cells source, nome.Port.Cells program, int at, byte[][] faces, int w, int h, int depth, int bgbase, int owner, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells @out, nome.Port.Cells limitBudget) {
         int kind = nome.Port.CellsAt(program, at);
         int amount = nome.Port.CellsAt(program, at + 1);
         if (kind == 7) {
@@ -559,16 +580,19 @@ public static class Filterpaint {
             return 1;
         }
         if (kind == 8) {
-            return FcShadow(source, amount, nome.Port.CellsAt(program, at + 2), nome.Port.CellsAt(program, at + 3), nome.Port.CellsAt(program, at + 4), faces, w, h, bgbase, owner, data, rows, @out);
+            return FcShadowBudget(source, amount, nome.Port.CellsAt(program, at + 2), nome.Port.CellsAt(program, at + 3), nome.Port.CellsAt(program, at + 4), faces, w, h, bgbase, owner, data, rows, @out, limitBudget);
         }
         if ((kind < 0) || (kind > 6)) {
             return -1;
         }
         nome.Port.Cells single = nome.Port.NewCells();
         FcCopy(program, at, at + 5, single);
-        return FcRgbStep(source, single, faces, w, h, depth, bgbase, owner, data, rows, @out);
+        return FcRgbStepBudget(source, single, faces, w, h, depth, bgbase, owner, data, rows, @out, limitBudget);
     }
-    internal static int FcTape(nome.Port.Cells source, byte[][] faces, int w, int h, int depth, int bgbase, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells @out) {
+    internal static int FcStep(nome.Port.Cells source, nome.Port.Cells program, int at, byte[][] faces, int w, int h, int depth, int bgbase, int owner, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells @out) {
+        return FcStepBudget(source, program, at, faces, w, h, depth, bgbase, owner, data, rows, @out, nome.Port.NewCells());
+    }
+    internal static int FcTapeBudget(nome.Port.Cells source, byte[][] faces, int w, int h, int depth, int bgbase, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells @out, nome.Port.Cells limitBudget) {
         if (depth > 64) {
             return -1;
         }
@@ -595,7 +619,7 @@ public static class Filterpaint {
                 }
                 FcCopy(source, p + 3, next, program);
                 FcCopy(source, next, stop, child);
-                if (FcTape(child, faces, w, h, depth + 1, bgbase, data, rows, current) < 0) {
+                if (FcTapeBudget(child, faces, w, h, depth + 1, bgbase, data, rows, current, limitBudget) < 0) {
                     return -1;
                 }
                 while (filter < count) {
@@ -614,12 +638,12 @@ public static class Filterpaint {
                             }
                         }
                         FcCopy(program, filter * 5, runEnd * 5, run);
-                        if (FcRgbStep(current, run, faces, w, h, depth, bgbase, owner, data, rows, result) < 0) {
+                        if (FcRgbStepBudget(current, run, faces, w, h, depth, bgbase, owner, data, rows, result, limitBudget) < 0) {
                             return -1;
                         }
                         filter = runEnd;
                     } else {
-                        if (FcStep(current, program, filter * 5, faces, w, h, depth, bgbase, owner, data, rows, result) < 0) {
+                        if (FcStepBudget(current, program, filter * 5, faces, w, h, depth, bgbase, owner, data, rows, result, limitBudget) < 0) {
                             return -1;
                         }
                         filter += 1;
@@ -633,7 +657,7 @@ public static class Filterpaint {
             } else {
                 int at = nome.Port.CellsLen(@out);
                 FcCopy(source, p, next, @out);
-                if (FcReferences(source, p, at, depth, bgbase, faces, data, rows, @out) < 0) {
+                if (FcReferencesBudget(source, p, at, depth, bgbase, faces, data, rows, @out, limitBudget) < 0) {
                     return -1;
                 }
             }
@@ -641,9 +665,12 @@ public static class Filterpaint {
         }
         return 1;
     }
-    public static int FcResolve(nome.Port.Cells tape, byte[][] faces, int w, int h, int bgbase, nome.Port.Cells data, nome.Port.Cells rows) {
+    internal static int FcTape(nome.Port.Cells source, byte[][] faces, int w, int h, int depth, int bgbase, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells @out) {
+        return FcTapeBudget(source, faces, w, h, depth, bgbase, data, rows, @out, nome.Port.NewCells());
+    }
+    public static int FcResolveBudget(nome.Port.Cells tape, byte[][] faces, int w, int h, int bgbase, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells limitBudget) {
         nome.Port.Cells @out = nome.Port.NewCells();
-        if (FcTape(tape, faces, w, h, 0, bgbase, data, rows, @out) < 0) {
+        if (FcTapeBudget(tape, faces, w, h, 0, bgbase, data, rows, @out, limitBudget) < 0) {
             return -1;
         }
         if (FcSame(tape, @out) == 1) {
@@ -652,5 +679,8 @@ public static class Filterpaint {
         nome.Port.CellsDrop(tape, 0);
         FcCopy(@out, 0, nome.Port.CellsLen(@out), tape);
         return 1;
+    }
+    public static int FcResolve(nome.Port.Cells tape, byte[][] faces, int w, int h, int bgbase, nome.Port.Cells data, nome.Port.Cells rows) {
+        return FcResolveBudget(tape, faces, w, h, bgbase, data, rows, nome.Port.NewCells());
     }
 }

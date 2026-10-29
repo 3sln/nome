@@ -1,6 +1,6 @@
 (ns
  nome.imagecodec
- (:require
+ (:require [nome.limits :refer [lk-pixel-area]]
   [nome.lang :refer [I32 Blob Cells new-cells]]
   [nome.port :refer [cells-at cells-len cells-drop cells-push cells-set blob-len blob-u8]]
   [nome.kwtable :refer [kw-index kwt-image-kind]]
@@ -94,6 +94,7 @@
    (do
     (cells-set row 0 (cells-len data))
     (cells-set row 1 (blob-len b))
+    (lk-pixel-area (jg-width b) (jg-height b))
     (cells-set row 2 (jg-width b))
     (cells-set row 3 (jg-height b))
     (cells-set row 4 (jg-components b))

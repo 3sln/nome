@@ -755,4 +755,10 @@ public static class Resolveloop {
         }
         return 0;
     }
+    public static int RsResourceBudget(int cmd, int outcome, byte[] src, nome.Port.Cells budget) {
+        if ((cmd == RsFetchImage()) && (outcome == 0)) {
+            Imagebudget.IbCharge(src, budget);
+        }
+        return 0;
+    }
 }

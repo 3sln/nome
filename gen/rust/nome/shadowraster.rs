@@ -237,8 +237,8 @@ pub fn sr_ink_bounds(tape: &mut crate::port::Cells, from: i32, end: i32, faces: 
     sh_blur_bounds(bounds, lu_add(x, lx), lu_add(y, ty), sr_ceil4(right) - lx, sr_ceil4(bottom) - ty, radius);
     return 1;
 }
-pub fn sr_surface(tape: &mut crate::port::Cells, from: i32, end: i32, faces: &[&[u8]], x: i32, y: i32, pitch: i32, w: i32, h: i32, mut pixels: &mut crate::port::Cells) -> i32 {
-    su_new(pixels, w, h);
+pub fn sr_surface_budget(tape: &mut crate::port::Cells, from: i32, end: i32, faces: &[&[u8]], x: i32, y: i32, pitch: i32, w: i32, h: i32, mut pixels: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells) -> i32 {
+    su_new_budget(pixels, w, h, limit_budget);
     let mut at: i32 = from;
     let edges: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let row: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -320,6 +320,9 @@ pub fn sr_surface(tape: &mut crate::port::Cells, from: i32, end: i32, faces: &[&
     }
     return 0;
 }
+pub fn sr_surface(tape: &mut crate::port::Cells, from: i32, end: i32, faces: &[&[u8]], x: i32, y: i32, pitch: i32, w: i32, h: i32, mut pixels: &mut crate::port::Cells) -> i32 {
+    return sr_surface_budget(tape, from, end, faces, x, y, pitch, w, h, pixels, &mut crate::port::Cells::new());
+}
 pub(crate) fn sr_native_text(tape: &mut crate::port::Cells, from: i32, end: i32, mut out: &mut crate::port::Cells) -> i32 {
     let mut at: i32 = from;
     let mut found: i32 = 0;
@@ -347,7 +350,7 @@ pub(crate) fn sr_native_text(tape: &mut crate::port::Cells, from: i32, end: i32,
     dl_put_untext_mode(out);
     return 1;
 }
-pub fn sr_expand(mut tape: &mut crate::port::Cells, faces: &[&[u8]], mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells) -> i32 {
+pub fn sr_expand_budget(mut tape: &mut crate::port::Cells, faces: &[&[u8]], mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells) -> i32 {
     let mut at: i32 = 0;
     let mut present: i32 = 0;
     while at < crate::port::cells_len(tape) {
@@ -393,7 +396,7 @@ pub fn sr_expand(mut tape: &mut crate::port::Cells, faces: &[&[u8]], mut data: &
                 let pitch: i32 = sr_pitch(bw, bh);
                 let w: i32 = (bw + (pitch - 1)) / pitch;
                 let h: i32 = (bh + (pitch - 1)) / pitch;
-                sr_surface(tape, from, end, faces, x, y, pitch, w, h, src);
+                sr_surface_budget(tape, from, end, faces, x, y, pitch, w, h, src, limit_budget);
                 bu_blur(dst, src, &mut crate::port::Cells::new(), (((radius as i64) * (32 as i64)) / (pitch as i64)) as i32);
                 let image: i32 = sr_image(dst, color, w, h, data, rows);
                 dl_put_owner(out, -1);
@@ -414,4 +417,7 @@ pub fn sr_expand(mut tape: &mut crate::port::Cells, faces: &[&[u8]], mut data: &
     crate::port::cells_drop(tape, 0);
     sr_copy(out, 0, crate::port::cells_len(out), tape);
     return 1;
+}
+pub fn sr_expand(mut tape: &mut crate::port::Cells, faces: &[&[u8]], mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells) -> i32 {
+    return sr_expand_budget(tape, faces, data, rows, &mut crate::port::Cells::new());
 }

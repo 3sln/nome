@@ -25,12 +25,12 @@
 ;; its own row widths -- and a reader that guessed would produce a picture
 ;; that is wrong in a way that still decompresses.
 (ns nome.pngread
-  (:require [nome.lang :refer [I32 I64 Blob Cells i64]]
-            [nome.port :refer [blob-len blob-u8 cells-len cells-at
+  (:require [nome.limits :refer [lk-pixel-area lk-resource lk-actual]] [nome.lang :refer [I32 I64 Blob Cells i64 i32]]
+            [nome.port :refer [limit-of blob-len blob-u8 cells-len cells-at
                                cells-push cells-drop cells-set]]
             [nome.lu :refer [round-div]]
             [nome.png :refer [pn-pred pn-crc-byte pn-crc-mask]]
-            [nome.inflate :refer [iz-zlib]]
+            [nome.inflate :refer [iz-zlib-limit]]
             [kin.lang :refer [defn return let set while if comment do and
                               + - * < > <= >= == != quot rem bit-and
                               bit-xor]]))
@@ -239,14 +239,18 @@
       (return 1))
     (return whole)))
 
+(defn ^:pub ^I32 pr-rowbytes-for [^I32 width ^I32 channels ^I32 depth]
+  ;; Widen BEFORE multiplying bits. A 50Mpx RGBA16 row fits the pixel grant
+  ;; and its byte count fits I32, but its bit count does not.
+  (let [^I64 bits (* (i64 width) (* (i64 channels) (i64 depth)))]
+    (return (lk-actual (quot (+ bits (i64 7)) (i64 8))))))
+
 (defn ^:pub ^I32 pr-rowbytes [^Blob img]
   (comment "§7.2: `the number of bytes per scanline is the number of")
   (comment "bits per scanline rounded up to the next multiple of eight`,")
   (comment "and the bits left over at the end of a row are padding that")
   (comment "is not a pixel.")
-  (let [^I32 bits (* (pr-width img)
-                     (* (pr-channels (pr-colour img)) (pr-depth img)))]
-    (return (quot (+ bits 7) 8))))
+  (return (pr-rowbytes-for (pr-width img) (pr-channels (pr-colour img)) (pr-depth img))))
 
 ;; --------------------------------------------------------------- the CRC
 
@@ -433,9 +437,7 @@
     (return (quot (+ (- h y0) (- dy 1)) dy))))
 
 (defn ^:pub ^I32 pr-pass-rowbytes [^Blob img ^I32 pass]
-  (let [^I32 bits (* (pr-pass-width img pass)
-                     (* (pr-channels (pr-colour img)) (pr-depth img)))]
-    (return (quot (+ bits 7) 8))))
+  (return (pr-rowbytes-for (pr-pass-width img pass) (pr-channels (pr-colour img)) (pr-depth img))))
 
 (defn ^I32 pr-at [^Cells raw ^I32 i]
   (comment "§9.2: `the bytes to the left of the first pixel in a")
@@ -484,8 +486,11 @@
   (comment "")
   (comment "`byte` cannot be a local in Go and `at` is taken by a sibling")
   (comment "scope in this file, so the offset is `spot`.")
-  (let [^I32 bit (* (+ (* x chans) ch) depth)
-        ^I32 spot (+ from (+ (* y stride) (quot bit 8)))]
+  (let [^I64 bit (* (+ (* (i64 x) (i64 chans)) (i64 ch)) (i64 depth))
+        ^I64 cursor (+ (i64 from) (+ (* (i64 y) (i64 stride)) (quot bit (i64 8))))]
+    (if (< cursor (i64 0)) (return 0))
+    (if (>= cursor (i64 (cells-len raw))) (return 0))
+    (let [^I32 spot (i32 cursor)]
     (if (< x 0)
       (return 0))
     (if (< y 0)
@@ -501,14 +506,14 @@
                      (cells-at raw (+ spot 1))))))
     (if (== depth 8)
       (return (cells-at raw spot)))
-    (let [^I32 within (rem bit 8)
+    (let [^I32 within (i32 (rem bit (i64 8)))
           ^I32 shift (- (- 8 depth) within)
           ^:mut ^I32 v (cells-at raw spot)
           ^:mut ^I32 i 0]
       (while (< i shift)
         (do (set v (quot v 2))
             (set i (+ i 1))))
-      (return (bit-and v (pr-max depth))))))
+      (return (bit-and v (pr-max depth)))))))
 
 (defn ^:pub ^I32 pr-put-sample [^:mut ^Cells raw ^I32 from ^I32 stride
                                 ^I32 depth ^I32 chans ^I32 x ^I32 y
@@ -518,8 +523,11 @@
   (comment "there, clears the field and puts the value in it, because a")
   (comment "byte holds up to eight pixels and seven of them are somebody")
   (comment "else's.")
-  (let [^I32 bit (* (+ (* x chans) ch) depth)
-        ^I32 spot (+ from (+ (* y stride) (quot bit 8)))]
+  (let [^I64 bit (* (+ (* (i64 x) (i64 chans)) (i64 ch)) (i64 depth))
+        ^I64 cursor (+ (i64 from) (+ (* (i64 y) (i64 stride)) (quot bit (i64 8))))]
+    (if (< cursor (i64 0)) (return 0))
+    (if (>= cursor (i64 (cells-len raw))) (return 0))
+    (let [^I32 spot (i32 cursor)]
     (if (< x 0)
       (return 0))
     (if (< y 0)
@@ -537,7 +545,7 @@
     (if (== depth 8)
       (do (cells-set raw spot v)
           (return 0)))
-    (let [^I32 within (rem bit 8)
+    (let [^I32 within (i32 (rem bit (i64 8)))
           ^I32 shift (- (- 8 depth) within)
           ^I32 top (pr-max depth)
           ^:mut ^I32 step 1
@@ -548,7 +556,7 @@
       (let [^I32 was (cells-at raw spot)
             ^I32 kept (- was (* (bit-and (quot was step) top) step))]
         (cells-set raw spot (+ kept (* (bit-and v top) step)))))
-    (return 0)))
+    (return 0))))
 
 (defn ^:pub ^I32 pr-unfilter [^:mut ^Cells raw ^I32 from ^I32 w ^I32 h
                         ^I32 bpp]
@@ -698,10 +706,18 @@
   (let [^I32 bad (pr-status img)]
     (if (!= bad (pr-ok))
       (return bad)))
-  (pr-idat img z)
-  (if (!= (iz-zlib z raw st a b c d e) 0)
+  (lk-pixel-area (pr-width img) (pr-height img))
+  (let [^:mut ^I32 filtered 0 ^:mut ^I32 pass 0]
+    (if (== (pr-interlace img) 1)
+      (while (< pass (pr-passes))
+        (do (let [^I32 pw (pr-pass-width img pass) ^I32 ph (pr-pass-height img pass)]
+              (if (and (> pw 0) (> ph 0)) (set filtered (+ filtered (* (+ (pr-pass-rowbytes img pass) 1) ph)))))
+            (set pass (+ pass 1))))
+      (set filtered (* (+ (pr-rowbytes img) 1) (pr-height img))))
+    (pr-idat img z)
+    (if (!= (iz-zlib-limit z raw st a b c d e filtered) 0)
     (do (cells-drop raw 0)
-        (return (pr-bad-data))))
+        (return (pr-bad-data)))))
   (comment "AN INTERLACED FILE IS SEVEN FILES. Each pass has its own")
   (comment "width, its own row bytes and its own filtering, and the")
   (comment "picture is what you get when their pixels are put back where")
@@ -978,7 +994,7 @@
           (while (< k span)
             (do (cells-push z (blob-u8 img (+ from k)))
                 (set k (+ k 1))))))))
-  (if (!= (iz-zlib z out st a b c d e) 0)
+  (if (!= (iz-zlib-limit z out st a b c d e (limit-of (lk-resource))) 0)
     (do (cells-drop out 0)
         (return 0)))
   (return (cells-len out)))

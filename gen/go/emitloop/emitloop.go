@@ -465,7 +465,7 @@ func EpGroupKeeps(pairs *port.Cells, nfaces int32, keeps *port.Cells, kspan *por
 	return port.CellsLen(keeps)
 }
 
-func EpPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, images *port.Cells, lattice *port.Cells, index *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, imgrows *port.Cells, imgbytes *port.Cells, svgprepared *port.Cells, bgbase int32, faces [][]byte, streams *port.Cells, pindex *port.Cells, psizes *port.Cells, patterns *port.Cells, gforms *port.Cells, gbytes *port.Cells, alphas *port.Cells, keeps *port.Cells, kspan *port.Cells, tags *port.Cells) int32 {
+func EpPagesBudget(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, images *port.Cells, lattice *port.Cells, index *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, imgrows *port.Cells, imgbytes *port.Cells, svgprepared *port.Cells, bgbase int32, faces [][]byte, streams *port.Cells, pindex *port.Cells, psizes *port.Cells, patterns *port.Cells, gforms *port.Cells, gbytes *port.Cells, alphas *port.Cells, keeps *port.Cells, kspan *port.Cells, tags *port.Cells, limitBudget *port.Cells) int32 {
 	// Every page's display list as a content stream: the area moved
 	// right by the left margin ahead of the page's operators (D959),
 	// flipped against the box less the top margin, one entry of
@@ -508,10 +508,10 @@ func EpPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii 
 		var at int32 = 0
 		EpTaggedPageTape(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, pg, mode, path, quad, tape, index, geo, tags)
 		if shadowvalue.SvStart(radii) < port.CellsLen(radii) {
-			shadowraster.SrExpand(tape, faces, imgbytes, imgrows)
+			shadowraster.SrExpandBudget(tape, faces, imgbytes, imgrows, limitBudget)
 		}
 		if (clipeffect.HcStart(images) >= 0) || (maskeffect.HmStart(images) >= 0) {
-			var lowered int32 = svgimage.SiPageEffects(tape, faces, EpPageGeo(geo, prog, pg, pagectx.PcxGeoBoxWidth()), EpFlip(geo, prog, pg), svgprepared, bgbase, imgbytes, imgrows)
+			var lowered int32 = svgimage.SiPageEffectsBudget(tape, faces, EpPageGeo(geo, prog, pg, pagectx.PcxGeoBoxWidth()), EpFlip(geo, prog, pg), svgprepared, bgbase, imgbytes, imgrows, limitBudget)
 			if lowered < 0 {
 				panic("HTML mask lowering failed")
 			}
@@ -520,13 +520,13 @@ func EpPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii 
 			}
 		}
 		if svg == 1 {
-			svgimage.SiVariants(tape, imgbytes, imgrows, svgprepared, bgbase)
+			svgimage.SiVariantsBudget(tape, imgbytes, imgrows, svgprepared, bgbase, limitBudget)
 		}
 		if imagerender.IrResolve(tape, 0, 0, bgbase, imgbytes, imgrows) < 0 {
 			panic("image rendering scope failed")
 		}
 		if (svg == 1) || (filtervalue.FvPrograms(radii) == 1) {
-			if filterpaint.FcResolve(tape, faces, EpPageGeo(geo, prog, pg, pagectx.PcxGeoBoxWidth()), EpFlip(geo, prog, pg), bgbase, imgbytes, imgrows) < 0 {
+			if filterpaint.FcResolveBudget(tape, faces, EpPageGeo(geo, prog, pg, pagectx.PcxGeoBoxWidth()), EpFlip(geo, prog, pg), bgbase, imgbytes, imgrows, limitBudget) < 0 {
 				panic("CSS filter lowering requires an admitted source composite")
 			}
 		}
@@ -628,6 +628,10 @@ func EpPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii 
 	}
 	EpGroupKeeps(pairs, nfaces, keeps, kspan)
 	return pages
+}
+
+func EpPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, images *port.Cells, lattice *port.Cells, index *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, imgrows *port.Cells, imgbytes *port.Cells, svgprepared *port.Cells, bgbase int32, faces [][]byte, streams *port.Cells, pindex *port.Cells, psizes *port.Cells, patterns *port.Cells, gforms *port.Cells, gbytes *port.Cells, alphas *port.Cells, keeps *port.Cells, kspan *port.Cells, tags *port.Cells) int32 {
+	return EpPagesBudget(steps, colours, borders, radii, images, lattice, index, placed, windows, frags, texts, runs, mode, geo, prog, pages, imgrows, imgbytes, svgprepared, bgbase, faces, streams, pindex, psizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, port.NewCells())
 }
 
 func EpFontInputs(face []byte, keeps *port.Cells, kspan *port.Cells, uni *port.Cells, f int32, keep *port.Cells, sub *port.Cells, name *port.Cells, funi *port.Cells) int32 {

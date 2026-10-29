@@ -168,6 +168,10 @@ for runner in serial parallel; do
   agree "the $runner runner merges in submission order" "0,1,2,3,4,5,6,7"
   run_all values
   agree "and each unit's result is its own under $runner" "1,2,5,10,17,26"
+  run_all context
+  agree "configured limits/settings reach every $runner unit" "780,780,780,780,780,780|777|3"
+  run_all failure
+  agree "named failures preserve submission order under $runner" "the pixels limit is 0 and this document reached 1. Raise it with NOME_LIMIT_PIXELS, or find out why the document needs that much -- a limit is a bound on nome, not a statement about the document."
   run_all empty
   agree "and nought units is nought results under $runner" "0"
 done

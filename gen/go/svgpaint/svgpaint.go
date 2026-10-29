@@ -11,6 +11,7 @@ import (
 	"nome/dom"
 	"nome/filtervalue"
 	"nome/imagerender"
+	"nome/limits"
 	"nome/port"
 	"nome/svgasset"
 	"nome/svgclip"
@@ -139,15 +140,13 @@ func sgUse(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells
 	if target < 0 {
 		return 1
 	}
-	if port.CellsLen(active) >= 128 {
-		return 1
-	}
 	for (i + 1) < port.CellsLen(active) {
 		if (port.CellsAt(active, i) == targetSource) && (port.CellsAt(active, i+1) == target) {
 			return 1
 		}
 		i += 2
 	}
+	limits.LkCheck(limits.LkTreeDepth(), int64((port.CellsLen(active)/2)+1))
 	if targetSource == source {
 		var sourceSize int32 = svgasset.SaSourceSize(asset)
 		svgasset.SaCopy(asset, 0, sourceSize, referenced)
@@ -705,9 +704,7 @@ func sgMarkers(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.C
 }
 
 func sgTextPatterns(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells, pd *port.Cells, asset *port.Cells, catalog *port.Cells, edges *port.Cells, variants *port.Cells, active *port.Cells, source int32, nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, vw int32, vh int32, computed *port.Cells, total *port.Cells, depth int32, input *port.Cells, out *port.Cells) int32 {
-	if depth > 128 {
-		return 0
-	}
+	limits.LkCheck(limits.LkTreeDepth(), int64(depth))
 	var at int32 = 0
 	for at < port.CellsLen(input) {
 		var op int32 = port.CellsAt(input, at)
@@ -1029,7 +1026,8 @@ func sgEffects(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.C
 }
 
 func sgWalk(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells, pd *port.Cells, asset *port.Cells, catalog *port.Cells, edges *port.Cells, variants *port.Cells, active *port.Cells, source int32, nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, el int32, vw int32, vh int32, parent *port.Cells, matrix *port.Cells, depth int32, tape *port.Cells) int32 {
-	if (depth > 128) || (port.CellsLen(tape) > 1048576) {
+	limits.LkCheck(limits.LkTreeDepth(), int64(depth))
+	if port.CellsLen(tape) > 1048576 {
 		return 0
 	}
 	if (dom.NodeAt(nodes, el, dom.NfKind()) != dom.NkElement()) || (dom.NodeAt(nodes, el, dom.NfNs()) != 2) {

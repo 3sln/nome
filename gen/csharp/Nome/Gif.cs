@@ -3,6 +3,7 @@
 
 namespace nome;
 
+
 public static class Gif {
     public static int GfOk() {
         return 0;
@@ -613,6 +614,8 @@ public static class Gif {
         if (h <= 0) {
             return GfUnsupported();
         }
+        Limits.LkPixelArea(GfWidth(b), GfHeight(b));
+        Limits.LkPixelArea(w, h);
         if (data >= nome.Port.BlobLen(b)) {
             return GfTruncated();
         }

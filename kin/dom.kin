@@ -18,12 +18,12 @@
 ;; Codepoints rather than UTF-8 bytes, because the cells are integers anyway
 ;; and every later stage -- shaping, line breaking, bidi -- wants codepoints.
 (ns nome.dom
-  (:require [nome.lang :refer [I32 Blob Cells]]
+  (:require [nome.lang :refer [I32 Blob Cells new-cells i64]]
             [nome.port :refer [blob-len blob-u8 cells-len cells-at cells-set cells-push
                                cells-drop limit-of limit-breach]]
-            [nome.limits :refer [lk-nodes]]
+            [nome.limits :refer [lk-nodes lk-tree-depth lk-bound lk-check]]
             [kin.lang :refer [defn return let set while if comment do
-                              + - * < > <= >= == != quot]]))
+                              + - * < > <= >= == != quot and or]]))
 
 ;; ------------------------------------------------------------- node kinds
 (defn ^:pub ^I32 nk-document [] (return 0))
@@ -229,7 +229,40 @@
 ;; tree already built, and finding its predecessor by walking from the parent
 ;; would make a pathological document quadratic.
 
+(defn ^I32 node-depth-first [^Cells nodes ^I32 n]
+  (let [^I32 kind (node-at nodes n (nf-kind))]
+    ;; Doctype/PI/comment payloads reuse fields that a container uses as
+    ;; child links. They are bytes/text offsets, never node indices.
+    (if (or (== kind (nk-document)) (== kind (nk-element)) (== kind (nk-fragment)) (== kind (nk-shadow)))
+      (return (node-at nodes n (nf-first)))))
+  (return -1))
+(defn ^I32 node-depth-shadow [^Cells nodes ^I32 n]
+  (if (== (node-at nodes n (nf-kind)) (nk-element)) (return (node-at nodes n (nf-shadow))))
+  (return -1))
+
+(defn ^I32 node-link-depth [^Cells nodes ^I32 parent ^I32 child]
+  (let [^:mut ^I32 p parent ^:mut ^I32 base 0 ^I32 bound (lk-bound (lk-tree-depth))]
+    (while (>= p 0)
+      (do (set base (+ base 1))
+          (if (or (== p child) (> base bound)) (lk-check (lk-tree-depth) (i64 (+ bound 1))))
+          (set p (node-at nodes p (nf-parent)))))
+    ;; New parser nodes have no subtree yet. Reparenting an existing subtree
+    ;; must include its shadow/template edges, whose parent links can differ.
+    (if (and (< (node-depth-first nodes child) 0) (< (node-depth-shadow nodes child) 0)) (return 0))
+    (let [^Cells work (new-cells)]
+      (cells-push work child) (cells-push work base)
+      (while (> (cells-len work) 0)
+        (let [^I32 end (cells-len work) ^I32 n (cells-at work (- end 2)) ^I32 depth (cells-at work (- end 1))
+              ^:mut ^I32 c (node-depth-first nodes n) ^I32 shadow (node-depth-shadow nodes n)]
+          (cells-drop work (- end 2))
+          (if (> depth bound) (lk-check (lk-tree-depth) (i64 depth)))
+          (if (>= shadow 0) (do (cells-push work shadow) (cells-push work (+ depth 1))))
+          (while (>= c 0)
+            (do (cells-push work c) (cells-push work (+ depth 1)) (set c (node-at nodes c (nf-next)))))))))
+  (return 0))
+
 (defn ^:pub ^I32 append-child [^:mut ^Cells nodes ^I32 parent ^I32 child]
+  (node-link-depth nodes parent child)
   (let [^I32 tail (node-at nodes parent (nf-last))]
     (node-put nodes child (nf-parent) parent)
     (node-put nodes child (nf-prev) tail)
@@ -244,6 +277,7 @@
   (comment "`mark` is the node to insert in front of; -1 appends.")
   (if (< mark 0)
     (return (append-child nodes parent child)))
+  (node-link-depth nodes parent child)
   (let [^I32 before (node-at nodes mark (nf-prev))]
     (node-put nodes child (nf-parent) parent)
     (node-put nodes child (nf-prev) before)

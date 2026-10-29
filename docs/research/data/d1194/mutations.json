@@ -1,0 +1,88 @@
+[
+  {
+    "name": "reset-total-pixels",
+    "path": "kin/limits.kin",
+    "gate": [
+      "unit",
+      "go"
+    ],
+    "exit": 1,
+    "assertion_red": true,
+    "log_sha256": "31fb69722702de5d1b7a4efef70926f94028199f672b338717e5a10b9167f720",
+    "tail": "  FAIL go\n    ok  \tnome/lengthsplittest\t1.411s\n    === RUN   TestLimitsCatalogIsCompleteAndStable\n    --- PASS: TestLimitsCatalogIsCompleteAndStable (0.00s)\n    === RUN   TestPixelBudgetAccumulatesInTheDocumentArena\n        assert.go:43: sum of admitted images\n                  want 60400\n                  got  400\n    --- FAIL: TestPixelBudgetAccumulatesInTheDocumentArena (0.00s)\n    === RUN   TestCompletedRefusalsCountButDeferredAndInlineDoNot\n    --- PASS: TestCompletedRefusalsCountButDeferredAndInlineDoNot (0.00s)\n    === RUN   TestEmissionBudgetIsAnIndependentCopy\n        assert.go:43: raster work starts from source total\n                  want 22\n                  got  10\n    --- FAIL: TestEmissionBudgetIsAnIndependentCopy (0.00s)\n    === RUN   TestSafetyCeilingsBoundEvenOversizedConfigurations\n    --- PASS: TestSafetyCeilingsBoundEvenOversizedConfigurations (0.00s)\n    FAIL\n    FAIL\tnome/limitstest\t1.398s\n    === RUN   TestTheIndexIsTheWalkAGlyphACharacter\n    --- PASS: TestTheIndexIsTheWalkAGlyphACharacter (0.01s)\n    === RUN   TestTheIndexIsTheWalkWithLigaturesAndMarks\n    --- PASS: TestTheIndexIsTheWalkWithLigaturesAndMarks (0.01s)\n    === RUN   TestTheIndexIsTheWalkUnderAnotherTailoring\n    --- PASS: TestTheIndexIsTheWalkUnderAnotherTailoring (0.01s)\n    === RUN   TestBackwardsClustersAreNotIndexed\n    --- PASS: TestBackwardsClustersAreNotIndexed (0.00s)\n    --\n    === RUN   TestEmptyText\n    --- PASS: TestEmptyText (0.00s)\n    PASS\n    ok  \tnome/wordstest\t1.339s\n    FAIL\nError while executing task: unit\n"
+  },
+  {
+    "name": "only-found-fetches",
+    "path": "kin/resourcepolicy.kin",
+    "gate": [
+      "unit",
+      "go"
+    ],
+    "exit": 1,
+    "assertion_red": true,
+    "log_sha256": "74642479d5fe19ab545018506084bd840d1c2693d2b1e55f60c5f15f63c7c1f0",
+    "tail": "  FAIL go\n    --- PASS: TestLimitsCatalogIsCompleteAndStable (0.00s)\n    === RUN   TestPixelBudgetAccumulatesInTheDocumentArena\n    --- PASS: TestPixelBudgetAccumulatesInTheDocumentArena (0.00s)\n    === RUN   TestCompletedRefusalsCountButDeferredAndInlineDoNot\n        assert.go:43: all final resolver outcomes\n                  want 4\n                  got  1\n        assert.go:43: no fetch for deferred, missing resolver or data\n                  want 4\n                  got  1\n    --- FAIL: TestCompletedRefusalsCountButDeferredAndInlineDoNot (0.00s)\n    === RUN   TestEmissionBudgetIsAnIndependentCopy\n    --- PASS: TestEmissionBudgetIsAnIndependentCopy (0.00s)\n    === RUN   TestSafetyCeilingsBoundEvenOversizedConfigurations\n    --- PASS: TestSafetyCeilingsBoundEvenOversizedConfigurations (0.00s)\n    FAIL\n    FAIL\tnome/limitstest\t0.184s\n    === RUN   TestTheIndexIsTheWalkAGlyphACharacter\n    --- PASS: TestTheIndexIsTheWalkAGlyphACharacter (0.01s)\n    === RUN   TestTheIndexIsTheWalkWithLigaturesAndMarks\n    --- PASS: TestTheIndexIsTheWalkWithLigaturesAndMarks (0.01s)\n    === RUN   TestTheIndexIsTheWalkUnderAnotherTailoring\n    --- PASS: TestTheIndexIsTheWalkUnderAnotherTailoring (0.01s)\n    === RUN   TestBackwardsClustersAreNotIndexed\n    --- PASS: TestBackwardsClustersAreNotIndexed (0.00s)\n    --\n    === RUN   TestEmptyText\n    --- PASS: TestEmptyText (0.00s)\n    PASS\n    ok  \tnome/wordstest\t(cached)\n    FAIL\nError while executing task: unit\n"
+  },
+  {
+    "name": "unbounded-tree-grant",
+    "path": "kin/limits.kin",
+    "gate": [
+      "unit",
+      "go"
+    ],
+    "exit": 1,
+    "assertion_red": true,
+    "log_sha256": "330d5443d2888b1878d024a1c218ba45d5824bd0b99fcce0301775bce7c4ffa1",
+    "tail": "  FAIL go\n    --- PASS: TestCompletedRefusalsCountButDeferredAndInlineDoNot (0.00s)\n    === RUN   TestEmissionBudgetIsAnIndependentCopy\n    --- PASS: TestEmissionBudgetIsAnIndependentCopy (0.00s)\n    === RUN   TestSafetyCeilingsBoundEvenOversizedConfigurations\n        assert.go:43: deep input never reaches the host stack\n                  want 256\n                  got  100000\n    --- FAIL: TestSafetyCeilingsBoundEvenOversizedConfigurations (0.00s)\n    FAIL\n    FAIL\tnome/limitstest\t0.492s\n    === RUN   TestTheIndexIsTheWalkAGlyphACharacter\n    --- PASS: TestTheIndexIsTheWalkAGlyphACharacter (0.01s)\n    === RUN   TestTheIndexIsTheWalkWithLigaturesAndMarks\n    --- PASS: TestTheIndexIsTheWalkWithLigaturesAndMarks (0.01s)\n    === RUN   TestTheIndexIsTheWalkUnderAnotherTailoring\n    --- PASS: TestTheIndexIsTheWalkUnderAnotherTailoring (0.01s)\n    === RUN   TestBackwardsClustersAreNotIndexed\n    --- PASS: TestBackwardsClustersAreNotIndexed (0.00s)\n    --\n    === RUN   TestEmptyText\n    --- PASS: TestEmptyText (0.00s)\n    PASS\n    ok  \tnome/wordstest\t(cached)\n    FAIL\nError while executing task: unit\n"
+  },
+  {
+    "name": "zero-host-clock",
+    "path": "host/go/nome/document.go",
+    "gate": [
+      "limits",
+      "prod-stage-ms"
+    ],
+    "exit": 1,
+    "assertion_red": true,
+    "log_sha256": "8ca75ef8ddb136cb83fbeb66f89dc155e6ff714597f46a021f8c058664f589c8",
+    "tail": "  ok   limits table agrees with kin catalog\n  ok   all thirteen native defaults equal kin's catalog -- no breach\n  FAIL STAGE_MS breaches when it is 0: go says a different thing\n    first  the stage ms limit is 0 and this document reached 1. Raise it with NOME_LIMIT_STAGE_MS, or find out why the document needs that much -- a limit is a bound on nome, not a statement about the document.\n    go     no breach\n  ok   STAGE_MS is quiet at its default -- no breach\nError while executing task: limits\n"
+  },
+  {
+    "name": "woff-unbounded-inflate",
+    "path": "kin/woff.kin",
+    "gate": [
+      "woff",
+      "",
+      "-v"
+    ],
+    "exit": 1,
+    "assertion_red": true,
+    "log_sha256": "bb30e4b1497e28668054a2fd128824d8dfb10b86d4678ffa59534a8419ea74a7",
+    "tail": "  5 fonts, 310212 WOFF bytes in, 590508 sfnt bytes out (52.5%)\n    JoinOrderArabic: inflater allocated 288 bytes beyond declared origLength 287\n    LiberationSansBold: inflater allocated 298 bytes beyond declared origLength 297\n    LookupsLatin: inflater allocated 376 bytes beyond declared origLength 375\n    NotoSansArabicSubset: inflater allocated 288 bytes beyond declared origLength 287\n    SubsetLatin: inflater allocated 50 bytes beyond declared origLength 49\n  woff: 109 of 114 (95.6%)\nexit status 1\nError while executing task: woff\n"
+  },
+  {
+    "name": "png-unbounded-inflate",
+    "path": "kin/pngread.kin",
+    "gate": [
+      "pngread",
+      "",
+      "-v"
+    ],
+    "exit": 1,
+    "assertion_red": true,
+    "log_sha256": "ee76ac91381476b41c4364e08597387f7be7dc36f30d9ae8d608cd1fca66ec10",
+    "tail": "  42 images, 28792 samples\n    non-interlaced IDAT stops at the IHDR output bound\n    Adam7 overrun stops in the bounded inflater before materializing excess output\n  pngread: 378 of 380 (99.5%)\nexit status 1\nError while executing task: pngread\n"
+  },
+  {
+    "name": "png-bit-width-overflow",
+    "path": "kin/pngread.kin",
+    "gate": [
+      "unit",
+      "go"
+    ],
+    "exit": 1,
+    "assertion_red": true,
+    "log_sha256": "c3ca29ec615d05b088caf03d2011f375ba7e0903f4b384c7a04b1bcfd9eb3f11",
+    "tail": "  FAIL go\n    --- PASS: TestEmissionBudgetIsAnIndependentCopy (0.00s)\n    === RUN   TestSafetyCeilingsBoundEvenOversizedConfigurations\n    --- PASS: TestSafetyCeilingsBoundEvenOversizedConfigurations (0.00s)\n    === RUN   TestPngScanlineArithmeticWidensBeforeDivision\n        assert.go:43: 50Mpx RGBA16 is 400MB, not a negative inflate limit\n                  want 400000000\n                  got  -136870911\n        assert.go:43: default pixel grant fits its byte count\n                  want 536870912\n                  got  0\n    --- FAIL: TestPngScanlineArithmeticWidensBeforeDivision (0.00s)\n    === RUN   TestDomDepthCheckSkipsNoncontainerPayloadFields\n    --- PASS: TestDomDepthCheckSkipsNoncontainerPayloadFields (0.00s)\n    FAIL\n    FAIL\tnome/limitstest\t0.203s\n    === RUN   TestTheIndexIsTheWalkAGlyphACharacter\n    --- PASS: TestTheIndexIsTheWalkAGlyphACharacter (0.01s)\n    === RUN   TestTheIndexIsTheWalkWithLigaturesAndMarks\n    --- PASS: TestTheIndexIsTheWalkWithLigaturesAndMarks (0.01s)\n    === RUN   TestTheIndexIsTheWalkUnderAnotherTailoring\n    --- PASS: TestTheIndexIsTheWalkUnderAnotherTailoring (0.01s)\n    === RUN   TestBackwardsClustersAreNotIndexed\n    --- PASS: TestBackwardsClustersAreNotIndexed (0.00s)\n    --\n    === RUN   TestEmptyText\n    --- PASS: TestEmptyText (0.00s)\n    PASS\n    ok  \tnome/wordstest\t(cached)\n    FAIL\nError while executing task: unit\n"
+  }
+]

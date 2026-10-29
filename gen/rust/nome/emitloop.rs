@@ -440,7 +440,7 @@ pub fn ep_group_keeps(pairs: &mut crate::port::Cells, nfaces: i32, mut keeps: &m
     }
     return crate::port::cells_len(keeps);
 }
-pub fn ep_pages(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, images: &mut crate::port::Cells, lattice: &mut crate::port::Cells, index: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mode: i32, geo: &mut crate::port::Cells, prog: i32, pages: i32, mut imgrows: &mut crate::port::Cells, mut imgbytes: &mut crate::port::Cells, svgprepared: &mut crate::port::Cells, bgbase: i32, faces: &[&[u8]], mut streams: &mut crate::port::Cells, mut pindex: &mut crate::port::Cells, mut psizes: &mut crate::port::Cells, mut patterns: &mut crate::port::Cells, mut gforms: &mut crate::port::Cells, mut gbytes: &mut crate::port::Cells, mut alphas: &mut crate::port::Cells, mut keeps: &mut crate::port::Cells, mut kspan: &mut crate::port::Cells, mut tags: &mut crate::port::Cells) -> i32 {
+pub fn ep_pages_budget(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, images: &mut crate::port::Cells, lattice: &mut crate::port::Cells, index: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mode: i32, geo: &mut crate::port::Cells, prog: i32, pages: i32, mut imgrows: &mut crate::port::Cells, mut imgbytes: &mut crate::port::Cells, svgprepared: &mut crate::port::Cells, bgbase: i32, faces: &[&[u8]], mut streams: &mut crate::port::Cells, mut pindex: &mut crate::port::Cells, mut psizes: &mut crate::port::Cells, mut patterns: &mut crate::port::Cells, mut gforms: &mut crate::port::Cells, mut gbytes: &mut crate::port::Cells, mut alphas: &mut crate::port::Cells, mut keeps: &mut crate::port::Cells, mut kspan: &mut crate::port::Cells, mut tags: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells) -> i32 {
     // Every page's display list as a content stream: the area moved
     // right by the left margin ahead of the page's operators (D959),
     // flipped against the box less the top margin, one entry of
@@ -483,10 +483,10 @@ pub fn ep_pages(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells
         let mut at: i32 = 0;
         ep_tagged_page_tape(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, pg, mode, path, quad, tape, index, geo, tags);
         if sv_start(radii) < crate::port::cells_len(radii) {
-            sr_expand(tape, faces, imgbytes, imgrows);
+            sr_expand_budget(tape, faces, imgbytes, imgrows, limit_budget);
         }
         if (hc_start(images) >= 0) || (hm_start(images) >= 0) {
-            let lowered: i32 = si_page_effects(tape, faces, ep_page_geo(geo, prog, pg, pcx_geo_box_width()), ep_flip(geo, prog, pg), svgprepared, bgbase, imgbytes, imgrows);
+            let lowered: i32 = si_page_effects_budget(tape, faces, ep_page_geo(geo, prog, pg, pcx_geo_box_width()), ep_flip(geo, prog, pg), svgprepared, bgbase, imgbytes, imgrows, limit_budget);
             if lowered < 0 {
                 panic!("{}", "HTML mask lowering failed");
             }
@@ -495,13 +495,13 @@ pub fn ep_pages(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells
             }
         }
         if svg == 1 {
-            si_variants(tape, imgbytes, imgrows, svgprepared, bgbase);
+            si_variants_budget(tape, imgbytes, imgrows, svgprepared, bgbase, limit_budget);
         }
         if ir_resolve(tape, 0, 0, bgbase, imgbytes, imgrows) < 0 {
             panic!("{}", "image rendering scope failed");
         }
         if (svg == 1) || (fv_programs(radii) == 1) {
-            if fc_resolve(tape, faces, ep_page_geo(geo, prog, pg, pcx_geo_box_width()), ep_flip(geo, prog, pg), bgbase, imgbytes, imgrows) < 0 {
+            if fc_resolve_budget(tape, faces, ep_page_geo(geo, prog, pg, pcx_geo_box_width()), ep_flip(geo, prog, pg), bgbase, imgbytes, imgrows, limit_budget) < 0 {
                 panic!("{}", "CSS filter lowering requires an admitted source composite");
             }
         }
@@ -603,6 +603,9 @@ pub fn ep_pages(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells
     }
     ep_group_keeps(pairs, nfaces, keeps, kspan);
     return pages;
+}
+pub fn ep_pages(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, images: &mut crate::port::Cells, lattice: &mut crate::port::Cells, index: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mode: i32, geo: &mut crate::port::Cells, prog: i32, pages: i32, mut imgrows: &mut crate::port::Cells, mut imgbytes: &mut crate::port::Cells, svgprepared: &mut crate::port::Cells, bgbase: i32, faces: &[&[u8]], mut streams: &mut crate::port::Cells, mut pindex: &mut crate::port::Cells, mut psizes: &mut crate::port::Cells, mut patterns: &mut crate::port::Cells, mut gforms: &mut crate::port::Cells, mut gbytes: &mut crate::port::Cells, mut alphas: &mut crate::port::Cells, mut keeps: &mut crate::port::Cells, mut kspan: &mut crate::port::Cells, mut tags: &mut crate::port::Cells) -> i32 {
+    return ep_pages_budget(steps, colours, borders, radii, images, lattice, index, placed, windows, frags, texts, runs, mode, geo, prog, pages, imgrows, imgbytes, svgprepared, bgbase, faces, streams, pindex, psizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, &mut crate::port::Cells::new());
 }
 pub fn ep_font_inputs(face: &[u8], keeps: &mut crate::port::Cells, kspan: &mut crate::port::Cells, uni: &mut crate::port::Cells, f: i32, mut keep: &mut crate::port::Cells, mut sub: &mut crate::port::Cells, mut name: &mut crate::port::Cells, mut funi: &mut crate::port::Cells) -> i32 {
     let n: i32 = ep_keep_count(kspan, f);

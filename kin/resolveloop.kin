@@ -1,7 +1,7 @@
 ;; HK.7. A suspended resolve is data. The host executes one named storage,
 ;; arena-binding or I/O primitive and feeds its result back with rs-apply.
 (ns nome.resolveloop
-  (:require [nome.gradientcontext :refer [gc-normalize]]
+  (:require [nome.imagebudget :refer [ib-charge]] [nome.gradientcontext :refer [gc-normalize]]
             [nome.lang :refer [I32 Blob Blobs Cells Bytes new-cells new-bytes bytes-at bytes-len bytes-drop bytes-push bytes-blob blobs-at blobs-len]]
             [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop blob-len blob-u8]]
             [nome.resolveplan :refer [rp-copy rp-url rp-source rp-want rp-value rp-imports rp-attr]]
@@ -331,3 +331,8 @@
   (if (== loaded 1)
     (if (> (blob-len sheetbase) 0) (rf-fonts src toks rules decls sheetbase rows names) (rf-fonts src toks rules decls base rows names)))
   (return 0))
+
+;; Called in the serial acquisition loop, before immutable parallel decoding.
+(defn ^:pub ^I32 rs-resource-budget [^I32 cmd ^I32 outcome ^Blob src ^:mut ^Cells budget]
+ (if (and (== cmd (rs-fetch-image)) (== outcome 0)) (ib-charge src budget))
+ (return 0))

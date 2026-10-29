@@ -21,6 +21,13 @@ public class Main {
         } else if (arg.equals("values")) {
             System.out.println(join(nome.Port.taskRun(6,
                 i -> Integer.valueOf(i * i + 1))));
+        } else if (arg.equals("context")) {
+            nome.Port.installLimit(7,777,true);nome.Port.installSetting(1,3,true);
+            var got=nome.Port.taskRun(6,i->Integer.valueOf(nome.Port.limitOf(7)+nome.Port.settingOf(1)));
+            System.out.println(join(got)+"|"+nome.Port.limitOf(7)+"|"+nome.Port.settingOf(1));
+        } else if (arg.equals("failure")) {
+            try {nome.Port.taskRun(2,i->{if(i==0)try{Thread.sleep(20);}catch(InterruptedException err){throw new RuntimeException(err);}return nome.Port.limitBreachAt(7+i,1,0);});System.out.println("no breach");}
+            catch(RuntimeException err){System.out.println(err.getMessage());}
         } else if (arg.equals("empty")) {
             System.out.println(nome.Port.taskRun(0, i -> null).size());
         } else {

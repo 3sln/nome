@@ -128,6 +128,8 @@ public sealed class Resources {
     private readonly System.Collections.Generic.Dictionary<string, Outcome> cache = new();
     // How many bytes this run has resolved, for the BYTES limit (SPEC 5.5).
     private long bytes = 0;
+    private Port.Cells budget=Port.NewCells();
+    public void BudgetFrom(Port.Cells b){budget=b;}
 
     /// The running total of resource bytes this registry has charged.
     ///
@@ -196,7 +198,7 @@ public sealed class Resources {
                 + " does not know is an error rather than an empty resource.");
         }
         Calls++;
-        var outcome = Charge(f(url));
+        var outcome = Charge(f(url),1);
         // EVERY OUTCOME IS CACHED, not only the bytes. "The same URL asked
         // twice answers the same bytes" (rule 4) is the same rule as "asked
         // twice and denied twice".
@@ -209,14 +211,14 @@ public sealed class Resources {
         return outcome;
     }
 
-    private Outcome Charge(Outcome o) {
-        if (o.Kind==FOUND) { bytes=Resourcepolicy.RrCharge(bytes,(long)o.Bytes.Length); Resourcepolicy.RrBudget(bytes); }
+    private Outcome Charge(Outcome o,int fetch) {
+        bytes=Resourcepolicy.RrCharge(bytes,(long)o.Length(),o.Kind,fetch,budget); Resourcepolicy.RrBudget(bytes);
         return o;
     }
 
 
     private Outcome DecodeData(string url) {
         var bytes=Port.NewBytes();if(Resolverpolicy.SpData(Utf8(url),bytes)==0)return Outcome.Failed("`"+url+"` is not a readable data: URL");
-        return Charge(Outcome.Found(Port.BytesBlob(bytes)));
+        return Charge(Outcome.Found(Port.BytesBlob(bytes)),0);
     }
 }

@@ -157,6 +157,8 @@ public final class Resources {
     private final java.util.Map<String, Outcome> cache = new java.util.HashMap<>();
     // How many bytes this run has resolved, for the BYTES limit (SPEC 5.5).
     private long bytes = 0;
+    private Port.Cells budget=Port.newCells();
+    public void budgetFrom(Port.Cells b){budget=b;}
 
     /**
      * The running total of resource bytes this registry has charged.
@@ -237,7 +239,7 @@ public final class Resources {
                 + " does not know is an error rather than an empty resource.");
         }
         calls++;
-        Outcome out = charge(f.resolve(url));
+        Outcome out = charge(f.resolve(url),1);
         // EVERY OUTCOME IS CACHED, not only the bytes. "The same URL asked
         // twice answers the same bytes" (rule 4) is the same rule as "asked
         // twice and denied twice".
@@ -249,14 +251,14 @@ public final class Resources {
     }
 
 
-    private Outcome charge(Outcome o) {
-        if (o.kind==FOUND) { bytes=Resourcepolicy.rrCharge(bytes,(long)o.bytes.length); Resourcepolicy.rrBudget(bytes); }
+    private Outcome charge(Outcome o,int fetch) {
+        bytes=Resourcepolicy.rrCharge(bytes,(long)o.length(),o.kind,fetch,budget); Resourcepolicy.rrBudget(bytes);
         return o;
     }
 
 
     private Outcome decodeData(String url) {
         var bytes=Port.newBytes();if(Resolverpolicy.spData(utf8(url),bytes)==0)return Outcome.failed("`"+url+"` is not a readable data: URL");
-        return charge(Outcome.found(Port.bytesBlob(bytes)));
+        return charge(Outcome.found(Port.bytesBlob(bytes)),0);
     }
 }

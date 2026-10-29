@@ -64,7 +64,7 @@ pub(crate) fn fc_identity(mut matrix: &mut crate::port::Cells) -> i32 {
     crate::port::cells_push(matrix, 0);
     return 0;
 }
-pub(crate) fn fc_picture(id: i32, program: &mut crate::port::Cells, depth: i32, bgbase: i32, faces: &[&[u8]], mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells) -> i32 {
+pub(crate) fn fc_picture_budget(id: i32, program: &mut crate::port::Cells, depth: i32, bgbase: i32, faces: &[&[u8]], mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells) -> i32 {
     if (id < 0) || (((id * 13) + 12) >= crate::port::cells_len(rows)) {
         return id;
     }
@@ -83,9 +83,9 @@ pub(crate) fn fc_picture(id: i32, program: &mut crate::port::Cells, depth: i32, 
         let mut changed: i32 = 0;
         fc_copy(data, crate::port::cells_at(rows, base), crate::port::cells_at(rows, base) + crate::port::cells_at(rows, base + 1), child);
         if crate::port::cells_len(program) == 0 {
-            changed = fc_tape(child, faces, w, h, depth, bgbase, data, rows, output);
+            changed = fc_tape_budget(child, faces, w, h, depth, bgbase, data, rows, output, limit_budget);
         } else {
-            changed = fc_map(child, program, depth, bgbase, faces, data, rows, output);
+            changed = fc_map_budget(child, program, depth, bgbase, faces, data, rows, output, limit_budget);
         }
         if changed < 0 {
             return -1;
@@ -106,7 +106,10 @@ pub(crate) fn fc_picture(id: i32, program: &mut crate::port::Cells, depth: i32, 
     }
     return id;
 }
-pub(crate) fn fc_map(source: &mut crate::port::Cells, program: &mut crate::port::Cells, depth: i32, bgbase: i32, faces: &[&[u8]], mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+pub(crate) fn fc_picture(id: i32, program: &mut crate::port::Cells, depth: i32, bgbase: i32, faces: &[&[u8]], mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells) -> i32 {
+    return fc_picture_budget(id, program, depth, bgbase, faces, data, rows, &mut crate::port::Cells::new());
+}
+pub(crate) fn fc_map_budget(source: &mut crate::port::Cells, program: &mut crate::port::Cells, depth: i32, bgbase: i32, faces: &[&[u8]], mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells) -> i32 {
     if depth > 64 {
         return -1;
     }
@@ -138,7 +141,7 @@ pub(crate) fn fc_map(source: &mut crate::port::Cells, program: &mut crate::port:
                 if (id >= 0) && ((op == 6) || (op == 32)) {
                     id += bgbase;
                 }
-                let mut variant: i32 = fc_picture(id, program, depth + 1, bgbase, faces, data, rows);
+                let mut variant: i32 = fc_picture_budget(id, program, depth + 1, bgbase, faces, data, rows, limit_budget);
                 if variant < 0 {
                     if id >= 0 {
                         return -1;
@@ -151,7 +154,7 @@ pub(crate) fn fc_map(source: &mut crate::port::Cells, program: &mut crate::port:
             }
             if op == 31 {
                 let field: i32 = 2 + 12 + dl_arg(source, p, 1);
-                let variant: i32 = fc_picture(crate::port::cells_at(source, p + field), program, depth + 1, bgbase, faces, data, rows);
+                let variant: i32 = fc_picture_budget(crate::port::cells_at(source, p + field), program, depth + 1, bgbase, faces, data, rows, limit_budget);
                 if variant < 0 {
                     return -1;
                 }
@@ -162,7 +165,10 @@ pub(crate) fn fc_map(source: &mut crate::port::Cells, program: &mut crate::port:
     }
     return 1;
 }
-pub(crate) fn fc_references(source: &mut crate::port::Cells, p: i32, at: i32, depth: i32, bgbase: i32, faces: &[&[u8]], mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+pub(crate) fn fc_map(source: &mut crate::port::Cells, program: &mut crate::port::Cells, depth: i32, bgbase: i32, faces: &[&[u8]], mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    return fc_map_budget(source, program, depth, bgbase, faces, data, rows, out, &mut crate::port::Cells::new());
+}
+pub(crate) fn fc_references_budget(source: &mut crate::port::Cells, p: i32, at: i32, depth: i32, bgbase: i32, faces: &[&[u8]], mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells) -> i32 {
     let op: i32 = dl_op(source, p);
     if (op == 3) || ((op == 6) || ((op == 21) || (op == 32))) {
         let mut id: i32 = dl_arg(source, p, 0);
@@ -171,7 +177,7 @@ pub(crate) fn fc_references(source: &mut crate::port::Cells, p: i32, at: i32, de
             id += bgbase;
             local = 1;
         }
-        let mut variant: i32 = fc_picture(id, &mut crate::port::Cells::new(), depth + 1, bgbase, faces, data, rows);
+        let mut variant: i32 = fc_picture_budget(id, &mut crate::port::Cells::new(), depth + 1, bgbase, faces, data, rows, limit_budget);
         if (variant < 0) && (id >= 0) {
             return -1;
         }
@@ -192,7 +198,7 @@ pub(crate) fn fc_references(source: &mut crate::port::Cells, p: i32, at: i32, de
             mode = dl_arg(source, p, 1);
         }
         let id: i32 = dl_arg(source, p, field);
-        let variant: i32 = fc_picture(id, &mut crate::port::Cells::new(), depth + 1, bgbase, faces, data, rows);
+        let variant: i32 = fc_picture_budget(id, &mut crate::port::Cells::new(), depth + 1, bgbase, faces, data, rows, limit_budget);
         if (variant < 0) && (id >= 0) {
             return -1;
         }
@@ -203,13 +209,16 @@ pub(crate) fn fc_references(source: &mut crate::port::Cells, p: i32, at: i32, de
     }
     if op == 31 {
         let field: i32 = 2 + 12 + dl_arg(source, p, 1);
-        let variant: i32 = fc_picture(crate::port::cells_at(source, p + field), &mut crate::port::Cells::new(), depth + 1, bgbase, faces, data, rows);
+        let variant: i32 = fc_picture_budget(crate::port::cells_at(source, p + field), &mut crate::port::Cells::new(), depth + 1, bgbase, faces, data, rows, limit_budget);
         if variant < 0 {
             return -1;
         }
         crate::port::cells_set(out, at + field, variant);
     }
     return 0;
+}
+pub(crate) fn fc_references(source: &mut crate::port::Cells, p: i32, at: i32, depth: i32, bgbase: i32, faces: &[&[u8]], mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    return fc_references_budget(source, p, at, depth, bgbase, faces, data, rows, out, &mut crate::port::Cells::new());
 }
 pub(crate) fn fc_rgba_image(pixels: &mut crate::port::Cells, mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells) -> i32 {
     let rgb: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -334,7 +343,7 @@ pub(crate) fn fc_pitch(w: i32, h: i32) -> i32 {
     }
     return 16;
 }
-pub(crate) fn fc_pixels(source: &mut crate::port::Cells, faces: &[&[u8]], cw: i32, ch: i32, bgbase: i32, radius: i32, alpha_only: i32, data: &mut crate::port::Cells, rows: &mut crate::port::Cells, mut geometry: &mut crate::port::Cells, mut pixels: &mut crate::port::Cells) -> i32 {
+pub(crate) fn fc_pixels_budget(source: &mut crate::port::Cells, faces: &[&[u8]], cw: i32, ch: i32, bgbase: i32, radius: i32, alpha_only: i32, data: &mut crate::port::Cells, rows: &mut crate::port::Cells, mut geometry: &mut crate::port::Cells, mut pixels: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells) -> i32 {
     let bounds: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let expanded: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let identity: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -365,7 +374,7 @@ pub(crate) fn fc_pixels(source: &mut crate::port::Cells, faces: &[&[u8]], cw: i3
         return -1;
     }
     fc_identity(identity);
-    if fr_render(source, 0, crate::port::cells_len(source), faces, data, rows, identity, &mut crate::port::Cells::new(), bgbase, crate::port::cells_at(expanded, 0), crate::port::cells_at(expanded, 1), pitch, w, h, 0, alpha_only, pixels) < 0 {
+    if fr_render_budget(source, 0, crate::port::cells_len(source), faces, data, rows, identity, &mut crate::port::Cells::new(), bgbase, crate::port::cells_at(expanded, 0), crate::port::cells_at(expanded, 1), pitch, w, h, 0, alpha_only, pixels, limit_budget) < 0 {
         return -1;
     }
     crate::port::cells_push(geometry, crate::port::cells_at(expanded, 0));
@@ -375,11 +384,14 @@ pub(crate) fn fc_pixels(source: &mut crate::port::Cells, faces: &[&[u8]], cw: i3
     crate::port::cells_push(geometry, pitch);
     return 0;
 }
-pub(crate) fn fc_composite(source: &mut crate::port::Cells, program: &mut crate::port::Cells, faces: &[&[u8]], w: i32, h: i32, bgbase: i32, owner: i32, mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+pub(crate) fn fc_pixels(source: &mut crate::port::Cells, faces: &[&[u8]], cw: i32, ch: i32, bgbase: i32, radius: i32, alpha_only: i32, data: &mut crate::port::Cells, rows: &mut crate::port::Cells, mut geometry: &mut crate::port::Cells, mut pixels: &mut crate::port::Cells) -> i32 {
+    return fc_pixels_budget(source, faces, cw, ch, bgbase, radius, alpha_only, data, rows, geometry, pixels, &mut crate::port::Cells::new());
+}
+pub(crate) fn fc_composite_budget(source: &mut crate::port::Cells, program: &mut crate::port::Cells, faces: &[&[u8]], w: i32, h: i32, bgbase: i32, owner: i32, mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells) -> i32 {
     let geometry: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let pixels: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut y: i32 = 0;
-    if fc_pixels(source, faces, w, h, bgbase, 0, 0, data, rows, geometry, pixels) < 0 {
+    if fc_pixels_budget(source, faces, w, h, bgbase, 0, 0, data, rows, geometry, pixels, limit_budget) < 0 {
         return -1;
     }
     while y < su_height(pixels) {
@@ -404,7 +416,10 @@ pub(crate) fn fc_composite(source: &mut crate::port::Cells, program: &mut crate:
     dl_put_owner(out, fc_owner(source, owner));
     return 1;
 }
-pub(crate) fn fc_shadow(source: &mut crate::port::Cells, radius: i32, dx: i32, dy: i32, color: i32, faces: &[&[u8]], w: i32, h: i32, bgbase: i32, owner: i32, mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+pub(crate) fn fc_composite(source: &mut crate::port::Cells, program: &mut crate::port::Cells, faces: &[&[u8]], w: i32, h: i32, bgbase: i32, owner: i32, mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    return fc_composite_budget(source, program, faces, w, h, bgbase, owner, data, rows, out, &mut crate::port::Cells::new());
+}
+pub(crate) fn fc_shadow_budget(source: &mut crate::port::Cells, radius: i32, dx: i32, dy: i32, color: i32, faces: &[&[u8]], w: i32, h: i32, bgbase: i32, owner: i32, mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells) -> i32 {
     if sv_alpha(color) == 0 {
         fc_copy(source, 0, crate::port::cells_len(source), out);
         return 1;
@@ -413,7 +428,7 @@ pub(crate) fn fc_shadow(source: &mut crate::port::Cells, radius: i32, dx: i32, d
         let geometry: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let pixels: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let blurred: &mut crate::port::Cells = &mut crate::port::Cells::new();
-        if fc_pixels(source, faces, w, h, bgbase, radius, 1, data, rows, geometry, pixels) < 0 {
+        if fc_pixels_budget(source, faces, w, h, bgbase, radius, 1, data, rows, geometry, pixels, limit_budget) < 0 {
             return -1;
         }
         bu_blur(blurred, pixels, &mut crate::port::Cells::new(), (((radius as i64) * (32 as i64)) / (crate::port::cells_at(geometry, 4) as i64)) as i32);
@@ -457,7 +472,7 @@ pub(crate) fn fc_shadow(source: &mut crate::port::Cells, radius: i32, dx: i32, d
         if ((dx < -8388607) || (dx > 8388607)) || ((dy < -8388607) || (dy > 8388607)) {
             return -1;
         }
-        if si_mask_images(alpha, 1, &mut crate::port::Cells::new(), bgbase, data, rows) < 0 {
+        if si_mask_images_budget(alpha, 1, &mut crate::port::Cells::new(), bgbase, data, rows, limit_budget) < 0 {
             return -1;
         }
         if fc_native_groups(alpha, faces, w, h, 0, data, rows, normalized_alpha) < 0 {
@@ -479,6 +494,9 @@ pub(crate) fn fc_shadow(source: &mut crate::port::Cells, radius: i32, dx: i32, d
     dl_put_owner(out, owner);
     fc_copy(source, 0, crate::port::cells_len(source), out);
     return 1;
+}
+pub(crate) fn fc_shadow(source: &mut crate::port::Cells, radius: i32, dx: i32, dy: i32, color: i32, faces: &[&[u8]], w: i32, h: i32, bgbase: i32, owner: i32, mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    return fc_shadow_budget(source, radius, dx, dy, color, faces, w, h, bgbase, owner, data, rows, out, &mut crate::port::Cells::new());
 }
 pub(crate) fn fc_find(source: &mut crate::port::Cells, from: i32, end: i32, begin: i32, finish: i32) -> i32 {
     let mut p: i32 = from;
@@ -547,7 +565,7 @@ pub(crate) fn fc_native_groups(source: &mut crate::port::Cells, faces: &[&[u8]],
     }
     return 1;
 }
-pub(crate) fn fc_rgb_step(source: &mut crate::port::Cells, program: &mut crate::port::Cells, faces: &[&[u8]], w: i32, h: i32, depth: i32, bgbase: i32, owner: i32, mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+pub(crate) fn fc_rgb_step_budget(source: &mut crate::port::Cells, program: &mut crate::port::Cells, faces: &[&[u8]], w: i32, h: i32, depth: i32, bgbase: i32, owner: i32, mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells) -> i32 {
     if fi_noop(program) == 1 {
         fc_copy(source, 0, crate::port::cells_len(source), out);
         return 1;
@@ -557,11 +575,14 @@ pub(crate) fn fc_rgb_step(source: &mut crate::port::Cells, program: &mut crate::
         return -1;
     }
     if raster == 1 {
-        return fc_composite(source, program, faces, w, h, bgbase, owner, data, rows, out);
+        return fc_composite_budget(source, program, faces, w, h, bgbase, owner, data, rows, out, limit_budget);
     }
-    return fc_map(source, program, depth, bgbase, faces, data, rows, out);
+    return fc_map_budget(source, program, depth, bgbase, faces, data, rows, out, limit_budget);
 }
-pub(crate) fn fc_step(source: &mut crate::port::Cells, program: &mut crate::port::Cells, at: i32, faces: &[&[u8]], w: i32, h: i32, depth: i32, bgbase: i32, owner: i32, mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+pub(crate) fn fc_rgb_step(source: &mut crate::port::Cells, program: &mut crate::port::Cells, faces: &[&[u8]], w: i32, h: i32, depth: i32, bgbase: i32, owner: i32, mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    return fc_rgb_step_budget(source, program, faces, w, h, depth, bgbase, owner, data, rows, out, &mut crate::port::Cells::new());
+}
+pub(crate) fn fc_step_budget(source: &mut crate::port::Cells, program: &mut crate::port::Cells, at: i32, faces: &[&[u8]], w: i32, h: i32, depth: i32, bgbase: i32, owner: i32, mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells) -> i32 {
     let kind: i32 = crate::port::cells_at(program, at);
     let amount: i32 = crate::port::cells_at(program, at + 1);
     if kind == 7 {
@@ -571,16 +592,19 @@ pub(crate) fn fc_step(source: &mut crate::port::Cells, program: &mut crate::port
         return 1;
     }
     if kind == 8 {
-        return fc_shadow(source, amount, crate::port::cells_at(program, at + 2), crate::port::cells_at(program, at + 3), crate::port::cells_at(program, at + 4), faces, w, h, bgbase, owner, data, rows, out);
+        return fc_shadow_budget(source, amount, crate::port::cells_at(program, at + 2), crate::port::cells_at(program, at + 3), crate::port::cells_at(program, at + 4), faces, w, h, bgbase, owner, data, rows, out, limit_budget);
     }
     if (kind < 0) || (kind > 6) {
         return -1;
     }
     let single: &mut crate::port::Cells = &mut crate::port::Cells::new();
     fc_copy(program, at, at + 5, single);
-    return fc_rgb_step(source, single, faces, w, h, depth, bgbase, owner, data, rows, out);
+    return fc_rgb_step_budget(source, single, faces, w, h, depth, bgbase, owner, data, rows, out, limit_budget);
 }
-pub(crate) fn fc_tape(source: &mut crate::port::Cells, faces: &[&[u8]], w: i32, h: i32, depth: i32, bgbase: i32, mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+pub(crate) fn fc_step(source: &mut crate::port::Cells, program: &mut crate::port::Cells, at: i32, faces: &[&[u8]], w: i32, h: i32, depth: i32, bgbase: i32, owner: i32, mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    return fc_step_budget(source, program, at, faces, w, h, depth, bgbase, owner, data, rows, out, &mut crate::port::Cells::new());
+}
+pub(crate) fn fc_tape_budget(source: &mut crate::port::Cells, faces: &[&[u8]], w: i32, h: i32, depth: i32, bgbase: i32, mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells) -> i32 {
     if depth > 64 {
         return -1;
     }
@@ -607,7 +631,7 @@ pub(crate) fn fc_tape(source: &mut crate::port::Cells, faces: &[&[u8]], w: i32, 
             }
             fc_copy(source, p + 3, next, program);
             fc_copy(source, next, stop, child);
-            if fc_tape(child, faces, w, h, depth + 1, bgbase, data, rows, current) < 0 {
+            if fc_tape_budget(child, faces, w, h, depth + 1, bgbase, data, rows, current, limit_budget) < 0 {
                 return -1;
             }
             while filter < count {
@@ -626,12 +650,12 @@ pub(crate) fn fc_tape(source: &mut crate::port::Cells, faces: &[&[u8]], w: i32, 
                         }
                     }
                     fc_copy(program, filter * 5, run_end * 5, run);
-                    if fc_rgb_step(current, run, faces, w, h, depth, bgbase, owner, data, rows, result) < 0 {
+                    if fc_rgb_step_budget(current, run, faces, w, h, depth, bgbase, owner, data, rows, result, limit_budget) < 0 {
                         return -1;
                     }
                     filter = run_end;
                 } else {
-                    if fc_step(current, program, filter * 5, faces, w, h, depth, bgbase, owner, data, rows, result) < 0 {
+                    if fc_step_budget(current, program, filter * 5, faces, w, h, depth, bgbase, owner, data, rows, result, limit_budget) < 0 {
                         return -1;
                     }
                     filter += 1;
@@ -645,7 +669,7 @@ pub(crate) fn fc_tape(source: &mut crate::port::Cells, faces: &[&[u8]], w: i32, 
         } else {
             let at: i32 = crate::port::cells_len(out);
             fc_copy(source, p, next, out);
-            if fc_references(source, p, at, depth, bgbase, faces, data, rows, out) < 0 {
+            if fc_references_budget(source, p, at, depth, bgbase, faces, data, rows, out, limit_budget) < 0 {
                 return -1;
             }
         }
@@ -653,9 +677,12 @@ pub(crate) fn fc_tape(source: &mut crate::port::Cells, faces: &[&[u8]], w: i32, 
     }
     return 1;
 }
-pub fn fc_resolve(mut tape: &mut crate::port::Cells, faces: &[&[u8]], w: i32, h: i32, bgbase: i32, mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells) -> i32 {
+pub(crate) fn fc_tape(source: &mut crate::port::Cells, faces: &[&[u8]], w: i32, h: i32, depth: i32, bgbase: i32, mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    return fc_tape_budget(source, faces, w, h, depth, bgbase, data, rows, out, &mut crate::port::Cells::new());
+}
+pub fn fc_resolve_budget(mut tape: &mut crate::port::Cells, faces: &[&[u8]], w: i32, h: i32, bgbase: i32, mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells) -> i32 {
     let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    if fc_tape(tape, faces, w, h, 0, bgbase, data, rows, out) < 0 {
+    if fc_tape_budget(tape, faces, w, h, 0, bgbase, data, rows, out, limit_budget) < 0 {
         return -1;
     }
     if fc_same(tape, out) == 1 {
@@ -664,4 +691,7 @@ pub fn fc_resolve(mut tape: &mut crate::port::Cells, faces: &[&[u8]], w: i32, h:
     crate::port::cells_drop(tape, 0);
     fc_copy(out, 0, crate::port::cells_len(out), tape);
     return 1;
+}
+pub fn fc_resolve(mut tape: &mut crate::port::Cells, faces: &[&[u8]], w: i32, h: i32, bgbase: i32, mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells) -> i32 {
+    return fc_resolve_budget(tape, faces, w, h, bgbase, data, rows, &mut crate::port::Cells::new());
 }

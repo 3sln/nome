@@ -39,7 +39,7 @@
 ;; the pixels follow, because a caller that carried the size beside the
 ;; arena would be a caller that could get them apart.
 (ns nome.surface
-  (:require [nome.lang :refer [I32 Cells]]
+  (:require [nome.limits :refer [lk-pixel-area lk-charge-pixels]] [nome.lang :refer [I32 Cells new-cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
                                cells-set]]
             [nome.lu :refer [round-div]]
@@ -71,9 +71,10 @@
   (comment "backdrop rather than nearly replace it.")
   (return (round-div (* a b) 255)))
 
-(defn ^:pub ^I32 su-new [^:mut ^Cells buf ^I32 w ^I32 h]
+(defn ^:pub ^I32 su-new-budget [^:mut ^Cells buf ^I32 w ^I32 h ^:mut ^Cells limit-budget]
   (comment "A buffer of transparent black, which is what a page starts as")
   (comment "-- not white, because white is a paint and this is a canvas.")
+  (lk-charge-pixels limit-budget w h)
   (cells-drop buf 0)
   (cells-push buf w)
   (cells-push buf h)
@@ -87,6 +88,9 @@
       (do (cells-push buf 0)
           (set i (+ i 1)))))
   (return 0))
+
+(defn ^:pub ^I32 su-new [^:mut ^Cells buf ^I32 w ^I32 h]
+  (return (su-new-budget buf w h (new-cells))))
 
 (defn ^I32 su-inside [^Cells buf ^I32 x ^I32 y]
   (if (< x 0)

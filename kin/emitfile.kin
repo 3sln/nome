@@ -30,7 +30,7 @@
             [nome.round :refer [rd-place-links rd-link-stride rd-anchor-places rd-fp-at rd-fp-page rd-fp-block rd-first-placement]]
             [nome.link :refer [lk-flip lk-goto lk-uri]]
             [nome.url :refer [clean parse field serialize uf-valid]]
-            [nome.emitloop :refer [ep-tagged-page-tape ep-pages ep-copy ep-font-inputs ep-keep-count ep-link-row ep-bookmark-row ep-flip ep-page-geo]]
+            [nome.emitloop :refer [ep-tagged-page-tape ep-pages ep-pages-budget ep-copy ep-font-inputs ep-keep-count ep-link-row ep-bookmark-row ep-flip ep-page-geo]]
             [nome.footpayload :refer [fpd-links fpd-anchor]]
             [nome.pagectx :refer [pcx-geo-area-left]]
             [kin.lang :refer [defn return let set while if do comment + - * quot rem < > <= >= == != and or]]))
@@ -341,6 +341,26 @@
         (si-project faces fontdata uni wc pd tape pictures bgbase prepared) (set page (+ page 1)))))
   (sl-prepare pictures prepared) (return 0))
 
+(defn ^:pub ^I32 ef-emit-budget [^Cells steps ^Cells colours ^Cells borders ^Cells radii
+                          ^Cells paintimages ^Cells lattice ^Cells paintindex
+                          ^Cells placed ^Cells windows ^Cells frags ^Cells texts ^Cells runs
+                          ^I32 mode ^Cells geo ^I32 prog ^I32 pages ^Blobs pictures ^Cells svgprepared ^I32 bgbase
+                          ^Blobs faces ^Cells uni ^Cells boxes ^Cells nodes ^Cells attrs ^Cells text
+                          ^Blob t ^Cells rows ^Blob baseurl ^Cells links
+                          ^:mut ^Cells tags ^:mut ^Cells out ^:mut ^Cells limit-budget]
+  (let [^Cells imgbytes (new-cells) ^Cells images (new-cells)
+        ^Cells streams (new-cells) ^Cells index (new-cells) ^Cells sizes (new-cells)
+        ^Cells patterns (new-cells) ^Cells gforms (new-cells) ^Cells gbytes (new-cells)
+        ^Cells alphas (new-cells) ^Cells keeps (new-cells) ^Cells kspan (new-cells)]
+    (sl-apply svgprepared paintimages tags)
+    (ef-image-rows pictures imgbytes images)
+    (ep-pages-budget steps colours borders radii paintimages lattice paintindex placed windows
+              frags texts runs mode geo prog pages images imgbytes svgprepared bgbase faces streams index sizes
+              patterns gforms gbytes alphas keeps kspan tags limit-budget)
+    (return (ef-file faces keeps kspan uni streams index sizes alphas imgbytes images patterns
+                    gforms gbytes boxes nodes attrs text t rows baseurl placed windows links
+                    geo prog tags out))))
+
 (defn ^:pub ^I32 ef-emit [^Cells steps ^Cells colours ^Cells borders ^Cells radii
                           ^Cells paintimages ^Cells lattice ^Cells paintindex
                           ^Cells placed ^Cells windows ^Cells frags ^Cells texts ^Cells runs
@@ -348,18 +368,7 @@
                           ^Blobs faces ^Cells uni ^Cells boxes ^Cells nodes ^Cells attrs ^Cells text
                           ^Blob t ^Cells rows ^Blob baseurl ^Cells links
                           ^:mut ^Cells tags ^:mut ^Cells out]
-  (let [^Cells imgbytes (new-cells) ^Cells images (new-cells)
-        ^Cells streams (new-cells) ^Cells index (new-cells) ^Cells sizes (new-cells)
-        ^Cells patterns (new-cells) ^Cells gforms (new-cells) ^Cells gbytes (new-cells)
-        ^Cells alphas (new-cells) ^Cells keeps (new-cells) ^Cells kspan (new-cells)]
-    (sl-apply svgprepared paintimages tags)
-    (ef-image-rows pictures imgbytes images)
-    (ep-pages steps colours borders radii paintimages lattice paintindex placed windows
-              frags texts runs mode geo prog pages images imgbytes svgprepared bgbase faces streams index sizes
-              patterns gforms gbytes alphas keeps kspan tags)
-    (return (ef-file faces keeps kspan uni streams index sizes alphas imgbytes images patterns
-                    gforms gbytes boxes nodes attrs text t rows baseurl placed windows links
-                    geo prog tags out))))
+  (return (ef-emit-budget steps colours borders radii paintimages lattice paintindex placed windows frags texts runs mode geo prog pages pictures svgprepared bgbase faces uni boxes nodes attrs text t rows baseurl links tags out (new-cells))))
 
 (defn ^:pub ^I32 ef-bg-base [^Cells keys]
   (let [^:mut ^I32 n 0]

@@ -238,7 +238,60 @@ public static class Dom {
         NodePut(nodes, el, NfNs(), space);
         return el;
     }
+    internal static int NodeDepthFirst(nome.Port.Cells nodes, int n) {
+        int kind = NodeAt(nodes, n, NfKind());
+        if ((kind == NkDocument()) || (kind == NkElement()) || (kind == NkFragment()) || (kind == NkShadow())) {
+            return NodeAt(nodes, n, NfFirst());
+        }
+        return -1;
+    }
+    internal static int NodeDepthShadow(nome.Port.Cells nodes, int n) {
+        if (NodeAt(nodes, n, NfKind()) == NkElement()) {
+            return NodeAt(nodes, n, NfShadow());
+        }
+        return -1;
+    }
+    internal static int NodeLinkDepth(nome.Port.Cells nodes, int parent, int child) {
+        int p = parent;
+        int @base = 0;
+        int bound = Limits.LkBound(Limits.LkTreeDepth());
+        while (p >= 0) {
+            @base += 1;
+            if ((p == child) || (@base > bound)) {
+                Limits.LkCheck(Limits.LkTreeDepth(), (long) (bound + 1));
+            }
+            p = NodeAt(nodes, p, NfParent());
+        }
+        if ((NodeDepthFirst(nodes, child) < 0) && (NodeDepthShadow(nodes, child) < 0)) {
+            return 0;
+        }
+        nome.Port.Cells work = nome.Port.NewCells();
+        nome.Port.CellsPush(work, child);
+        nome.Port.CellsPush(work, @base);
+        while (nome.Port.CellsLen(work) > 0) {
+            int end = nome.Port.CellsLen(work);
+            int n = nome.Port.CellsAt(work, end - 2);
+            int depth = nome.Port.CellsAt(work, end - 1);
+            int c = NodeDepthFirst(nodes, n);
+            int shadow = NodeDepthShadow(nodes, n);
+            nome.Port.CellsDrop(work, end - 2);
+            if (depth > bound) {
+                Limits.LkCheck(Limits.LkTreeDepth(), (long) depth);
+            }
+            if (shadow >= 0) {
+                nome.Port.CellsPush(work, shadow);
+                nome.Port.CellsPush(work, depth + 1);
+            }
+            while (c >= 0) {
+                nome.Port.CellsPush(work, c);
+                nome.Port.CellsPush(work, depth + 1);
+                c = NodeAt(nodes, c, NfNext());
+            }
+        }
+        return 0;
+    }
     public static int AppendChild(nome.Port.Cells nodes, int parent, int child) {
+        NodeLinkDepth(nodes, parent, child);
         int tail = NodeAt(nodes, parent, NfLast());
         NodePut(nodes, child, NfParent(), parent);
         NodePut(nodes, child, NfPrev(), tail);
@@ -256,6 +309,7 @@ public static class Dom {
         if (mark < 0) {
             return AppendChild(nodes, parent, child);
         }
+        NodeLinkDepth(nodes, parent, child);
         int before = NodeAt(nodes, mark, NfPrev());
         NodePut(nodes, child, NfParent(), parent);
         NodePut(nodes, child, NfPrev(), before);

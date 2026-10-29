@@ -1,7 +1,7 @@
 ;; Viewport-dependent SVG geometry produces only resolved vector commands.
 ;; Source trees/styles are immutable; source nodes and instances stay distinct.
 (ns nome.svgpaint
-  (:require [nome.filtervalue :refer [fv-read fv-push fv-pop]]
+  (:require [nome.limits :refer [lk-check lk-tree-depth]] [nome.filtervalue :refer [fv-read fv-push fv-pop]]
             [nome.cssvalues :refer [ctx-fill]]
             [nome.imagerender :refer [ir-push ir-pop]]
             [nome.blendvalue :refer [bv-pack]]
@@ -14,7 +14,7 @@
             [nome.svgshape :refer [sh-shape sh-resource-ellipse]]
             [nome.svgclip :refer [sc-wrap-text sc-bounds]]
             [nome.svggradient :refer [gr-resolve]]
-            [nome.lang :refer [I32 I64 i64 Blob Blobs Bytes Cells new-blobs new-cells new-bytes bytes-blob bytes-len bytes-push]]
+            [nome.lang :refer [I32 I64 i64 Blob Blobs Bytes Cells new-blobs new-cells new-bytes bytes-blob bytes-len bytes-push ]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set blob-u8 blob-len]]
             [nome.dom :refer [node-at node-count nf-kind nk-element nf-start nf-span nf-first nf-next nf-ns]]
             [nome.svgdata :refer [sd-is sd-blob-is sd-keyword sd-attr sn-mask sn-pattern sn-marker sn-marker-units sn-marker-width sn-marker-height sn-ref-x sn-ref-y sn-orient sn-user-space-on-use sn-text sn-svg sn-g sn-defs sn-symbol sn-use sn-image sn-preserve-aspect-ratio sn-rect sn-circle sn-ellipse sn-line sn-polyline sn-polygon sn-path
@@ -82,9 +82,9 @@
           ^Cells referenced (new-cells) ^Cells rn (new-cells) ^Cells ra (new-cells) ^Cells rt (new-cells)
           ^Cells rs (new-cells) ^Cells rv (new-cells) ^:mut ^I32 i 0]
       (if (< target 0) (return 1))
-      (if (>= (cells-len active) 128) (return 1))
       (while (< (+ i 1) (cells-len active))
         (do (if (and (== (cells-at active i) target-source) (== (cells-at active (+ i 1)) target)) (return 1)) (set i (+ i 2))))
+      (lk-check (lk-tree-depth) (i64 (+ (quot (cells-len active) 2) 1)))
       (if (== target-source source) (let [^I32 source-size (sa-source-size asset)] (sa-copy asset 0 source-size referenced))
         (if (== (sf-source catalog target-source referenced) 0) (return 1)))
       (if (< (sa-unpack referenced rn ra rt (new-cells) (new-cells)) 0) (return 1))
@@ -326,7 +326,7 @@
     (set i (+ i 5)))))) (cells-push tape 24) (cells-push tape 0) (return 1))
 (defn ^I32 sg-text-patterns [^Blobs faces ^Cells fontdata ^:mut ^Cells uni ^:mut ^Cells wc ^:mut ^Cells pd ^Cells asset ^Cells catalog ^Cells edges ^Cells variants ^:mut ^Cells active ^I32 source
  ^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^I32 vw ^I32 vh ^Cells computed ^Cells total ^I32 depth ^Cells input ^:mut ^Cells out]
- (if (> depth 128) (return 0))
+ (lk-check (lk-tree-depth) (i64 depth))
  (let [^:mut ^I32 at 0]
   (while (< at (cells-len input))
    (let [^I32 op (cells-at input at) ^I32 end (+ at 2 (cells-at input (+ at 1)))]
@@ -473,7 +473,8 @@
   (cells-push out mode) (cells-push out (cells-len mask))
   (sa-copy mask 0 (cells-len mask) out) (sa-copy clipped 0 (cells-len clipped) out)) (return 1))
 (defn ^I32 sg-walk [^Blobs faces ^Cells fontdata ^:mut ^Cells uni ^:mut ^Cells wc ^:mut ^Cells pd ^Cells asset ^Cells catalog ^Cells edges ^Cells variants ^:mut ^Cells active ^I32 source ^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^I32 el ^I32 vw ^I32 vh ^Cells parent ^Cells matrix ^I32 depth ^:mut ^Cells tape]
-  (if (or (> depth 128) (> (cells-len tape) 1048576)) (return 0))
+  (lk-check (lk-tree-depth) (i64 depth))
+  (if (> (cells-len tape) 1048576) (return 0))
   (if (or (!= (node-at nodes el (nf-kind)) (nk-element)) (!= (node-at nodes el (nf-ns)) 2)) (return 1))
   (if (or (== (sg-name nodes text el (sn-mask)) 1) (or (or (== (sg-name nodes text el (sn-pattern)) 1) (== (sg-name nodes text el (sn-marker)) 1)) (or (== (sg-name nodes text el (sn-defs)) 1) (== (sg-name nodes text el (sn-symbol)) 1)))) (return 1))
   (let [^Cells computed (new-cells) ^Cells dash (new-cells) ^Cells local (new-cells) ^Cells total (new-cells)

@@ -522,12 +522,13 @@ public sealed class Document {
     /// and the resolve phase may run in ROUNDS, so a total living on the registry
     /// would hand the document a fresh budget every round.
     private long resBytes = 0;
+    internal readonly nome.Port.Cells LimitCounters=nome.Port.NewCells();
 
     // Native bindings for kin's suspended Resolve program (SPEC 5.6).
-    public int Resolve(nome.Engine e) {
-        nome.Resources res = new nome.Resources(BaseURL());
+    public int Resolve(nome.Engine e) { long started=System.Diagnostics.Stopwatch.GetTimestamp(); int result=ResolveStage(e);nome.Limits.LkStage(System.Diagnostics.Stopwatch.GetElapsedTime(started).Ticks*100); return result; }
+    private int ResolveStage(nome.Engine e) {
+        nome.Resources res = ExpandResources();
         res.ChargeFrom(resBytes);
-        for (int j=0;j<Cfg.ResolverScheme.Count;j++) res.Resolver(Cfg.ResolverScheme[j],Cfg.ResolverFn[j]);
         nome.Port.Cells st=nome.Port.NewCells(), cache=nome.Port.NewCells(), rows=nome.Port.NewCells(), pending=nome.Port.NewCells(), svgSources=nome.Port.NewCells();
         nome.Port.Bytes cached=nome.Port.NewBytes(), names=nome.Port.NewBytes(), url=nome.Port.NewBytes();
         byte[] baseData=Utf8(BaseURL());
@@ -546,7 +547,7 @@ public sealed class Document {
                 nome.Resolveloop.RsSheetInput(st,cache,cached,baseData,Utf8(sh.Href),Utf8(sh.Base),sh.Loaded?1:0,sh.Scanned?1:0,sh.Layer,url);
                 continue;
             } else if (cmd==nome.Resolveloop.RsFetchSheet() || cmd==nome.Resolveloop.RsFetchImage() || cmd==nome.Resolveloop.RsFetchObject() || cmd==nome.Resolveloop.RsFetchFace()) {
-                fetched=res.Get(u); result=fetched.Kind; handle=raw.Count; raw.Add(fetched.Bytes);
+                fetched=res.Get(u); result=fetched.Kind; nome.Resolveloop.RsResourceBudget(cmd,result,fetched.Bytes,LimitCounters); handle=raw.Count; raw.Add(fetched.Bytes);
             } else if (cmd==nome.Resolveloop.RsBuildSheet()) {
                 nome.StyleSheet sh=Sheets[i]; sh.Src=fetched.Bytes; sh.Url=u;
                 BuildSheet(sh); sh.Loaded=true; nome.Resolveloop.RsCacheSheet(st,cache,cached,nome.Port.BytesBlob(url));
@@ -963,7 +964,7 @@ public sealed class Document {
 
     internal void EmitFile(nome.Projection p, nome.Projection.PaintInputs paint, byte[][] pictures, int bgBase, nome.Port.Cells output) {
         p.EmitFile(paint, pictures, bgBase, FaceBlobs(), boxes, Nodes, Attrs, Text, utText, utRows,
-            System.Text.Encoding.UTF8.GetBytes(BaseURL()), LinkRows, output);
+            System.Text.Encoding.UTF8.GetBytes(BaseURL()), LinkRows, output, LimitCounters);
     }
 
     /// <summary>The paint inputs every page reads, `EpPaintInputs` (HK.4):
@@ -1735,6 +1736,7 @@ public sealed class Document {
             return expandRes;
         }
         var res = new nome.Resources(BaseURL());
+        res.BudgetFrom(LimitCounters);
         for (int i = 0; i < Cfg.ResolverScheme.Count; i++) {
             res.Resolver(Cfg.ResolverScheme[i], Cfg.ResolverFn[i]);
         }

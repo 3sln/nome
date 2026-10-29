@@ -21,6 +21,7 @@ import (
 	"math/big"
  neturl "net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -81,6 +82,76 @@ func main() {
 	 cfg2:=nomeapi.NewConfig();cfg2.BaseURL=cfg.BaseURL
 	 engine2:=nomeapi.New(cfg2);doc2:=engine2.Expand(`<style>#stock{color:green}</style><link rel=stylesheet href=theme.css><p id=stock>ok</p>`);doc2.Resolve(engine2)
 	 check("stock resolver: default config grants no file access",doc2.Value(byID(doc2,"stock"),"color"),"green")
+	}
+
+	// SPEC 5.5: exercise actual stage boundaries, not just limit-kind constants.
+	{
+		root, err := os.MkdirTemp("", "nome-engine-limits-")
+		if err != nil {
+			panic(err)
+		}
+		defer os.RemoveAll(root)
+		if output, err := exec.Command("python3", filepath.Join(os.Args[1], "../../kin/scripts/limits-fixtures"), root).CombinedOutput(); err != nil {
+			panic(string(output))
+		}
+		reset := func() {
+			for k := int32(0); k < 13; k++ {
+				port.InstallLimit(k, 0, false)
+			}
+		}
+		defer reset()
+		caught := func(f func()) (why string) {
+			defer func() {
+				if r := recover(); r != nil {
+					why = fmt.Sprint(r)
+				}
+			}()
+			f()
+			return
+		}
+        for i,source:=range []string{`<!DOCTYPE html PUBLIC "long-public-identifier" "long-system-identifier"><p>x</p>`,`<?target long-processing-instruction-data?><p>x</p>`}{
+            reset();e:=nomeapi.New(nomeapi.NewConfig());why:=caught(func(){e.Expand(source)})
+            check(fmt.Sprintf("production limit: noncontainer payload is not a child link %d",i),why,"")
+        }
+		for _, name := range []string{"pixels", "pixels-total", "fetches", "tree-depth", "import-depth", "stage-ms"} {
+			reset()
+			input, err := os.ReadFile(filepath.Join(root, "prod-"+name+".html"))
+			if err != nil {
+				panic(err)
+			}
+			c := nomeapi.NewConfig()
+			c.Limit(name, 0)
+			c.Setting("pdf-ua", "no")
+			c.Resolver("file", resources.Files(root, resources.FileOptions{}))
+			e := nomeapi.New(c)
+			why := caught(func() { e.Render(string(input), nomeapi.Medium{Inline: 19200, FirstRoom: 12800, NextRoom: 16000}) })
+			check("production limit: named "+name, fmt.Sprint(strings.Contains(why, "NOME_LIMIT_"+strings.ToUpper(strings.ReplaceAll(name, "-", "_")))), "true")
+		}
+		for _, name := range []string{"tree-100k", "template-100k"} {
+			reset()
+			input, err := os.ReadFile(filepath.Join(root, "prod-"+name+".html"))
+			if err != nil {
+				panic(err)
+			}
+			e := nomeapi.New(nomeapi.NewConfig())
+			why := caught(func() { e.Expand(string(input)) })
+			check("production limit: default refuses "+name, fmt.Sprint(strings.Contains(why, "NOME_LIMIT_TREE_DEPTH")), "true")
+		}
+		reset()
+		calls := 0
+		c := nomeapi.NewConfig()
+		c.Limit("fetches", 1)
+		c.Resolver("memo", func(string) resources.Outcome {
+			calls++
+			return resources.Outcome{Kind: resources.Failed, Message: "resolver-timeout"}
+		})
+		c.Expander("x-cache", func(ctx *nomeapi.Context) nomeapi.Answer { ctx.Resource("memo:once"); return nomeapi.Answer{} })
+		e := nomeapi.New(c)
+		d := e.Expand(`<x-cache></x-cache><img src="memo:once">`)
+		why := caught(func() { d.Resolve(e); d.Resolve(e) })
+		check("production limit: cached failure survives context and resolve rounds", why, "")
+		check("production limit: cached failure charges one fetch", fmt.Sprint(calls), "1")
+		reset()
 	}
 
 	// GCPM 3 2.6/2.7: distinct generated pseudos, with originating-element

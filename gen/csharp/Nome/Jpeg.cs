@@ -3,6 +3,7 @@
 
 namespace nome;
 
+
 public static class Jpeg {
     public static int JgOk() {
         return 0;
@@ -406,6 +407,7 @@ public static class Jpeg {
         if (JgPrecision(b) != 8) {
             return JgUnsupported();
         }
+        Limits.LkPixelArea(JgWidth(b), JgHeight(b));
         int n = JgComponents(b);
         if (n == 1) {
             return JgOk();

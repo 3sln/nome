@@ -48,9 +48,12 @@ func bin(cs *port.Cells) []byte {
 // A read past the end of an arena is a crash, and a crash is never a catch.
 const wentOutside = int32(-999)
 
+var lastPlainLen int32
+
 func unwrap(src []byte) (out []byte, code int32) {
 	o, tmp := port.NewCells(), port.NewCells()
 	plain := port.NewCells()
+	lastPlainLen = 0
 	place, order := port.NewCells(), port.NewCells()
 	st := port.NewCells()
 	a, b := port.NewCells(), port.NewCells()
@@ -63,6 +66,7 @@ func unwrap(src []byte) (out []byte, code int32) {
 		}()
 		code = woff.WoUnwrap(cells(src), o, tmp, plain, place, order, st,
 			a, b, c, e, f)
+		lastPlainLen = port.CellsLen(plain)
 		out = bin(o)
 	}()
 	return out, code
@@ -234,6 +238,18 @@ func main() {
 					put32(b, 8, uint32(len(b)))
 					return b
 				}},
+			{"stream exceeds shorter origLength", woff.WoDecompress(), func(b []byte) []byte {
+				for i := 0; i < n; i++ {
+					entry := 44 + i*20
+					orig := get32(b, entry+12)
+					comp := get32(b, entry+8)
+					if orig > 1 && comp < orig-1 && (orig+3)/4 == (orig+2)/4 {
+						put32(b, entry+12, orig-1)
+						return b
+					}
+				}
+				return nil
+			}},
 			{"an origLength the stream does not reach", woff.WoDecompress(),
 				func(b []byte) []byte {
 					// one more byte than the table really holds, chosen so
@@ -326,6 +342,14 @@ func main() {
 				note(fmt.Sprintf("%s: damaging %s gave error %d and should "+
 					"give %d", short, w.what, code, w.code))
 				continue
+			}
+			if w.what == "stream exceeds shorter origLength" {
+				for i := 0; i < n; i++ {
+					entry := 44 + i*20
+					if get32(bad, entry+12) != get32(src, entry+12) && lastPlainLen > int32(get32(bad, entry+12)) {
+						note(fmt.Sprintf("%s: inflater allocated %d bytes beyond declared origLength %d", short, lastPlainLen, get32(bad, entry+12)))
+					}
+				}
 			}
 			pass++
 		}

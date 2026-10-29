@@ -27,16 +27,8 @@ public sealed class Engine {
 
         /// Configured bound; takes precedence over NOME_LIMIT_*.
         public Config Limit(string name, int value) {
-            int kind = name switch {
-                "rounds" => nome.Limits.LkRounds(),
-                "depth" => nome.Limits.LkDepth(),
-                "nodes" => nome.Limits.LkNodes(),
-                "bytes" => nome.Limits.LkBytes(),
-                "pages" => nome.Limits.LkPages(),
-                "resource" => nome.Limits.LkResource(),
-                "expansions" => nome.Limits.LkExpansions(),
-                _ => throw new System.ArgumentException("`" + name + "` is not a limit nome has. It has: rounds, depth, nodes, bytes, pages, resource, expansions."),
-            };
+            int kind=nome.Limits.LkFind(System.Text.Encoding.UTF8.GetBytes(name));
+            if(kind<0)throw new System.ArgumentException("`"+name+"` is not a limit nome has.");
             Limits[kind] = value;
             return this;
         }
@@ -576,7 +568,8 @@ public sealed class Engine {
     /// bands, pins and settle check, and every placement after them. This builds
     /// its inputs -- the page geometry, the layout facts, the break values, the
     /// floats' shapes -- and reads the arenas a `Projection` keeps.
-    public nome.Projection Project(nome.Document d, nome.Medium given) {
+    public nome.Projection Project(nome.Document d, nome.Medium given) { long started=System.Diagnostics.Stopwatch.GetTimestamp(); nome.Projection result=ProjectStage(d,given);nome.Limits.LkStage(System.Diagnostics.Stopwatch.GetElapsedTime(started).Ticks*100); return result; }
+    private nome.Projection ProjectStage(nome.Document d, nome.Medium given) {
         d.BoxTree(this);
         // Kin selects geometry after root break propagation (D1124).
         nome.Port.Cells geo = nome.Port.NewCells();
@@ -614,7 +607,8 @@ public sealed class Engine {
     /// file.</summary>
     ///
     /// Kin owns emission (HK.4); this binds pictures and the existing tables.
-    public byte[] Emit(nome.Projection p, nome.Document d) {
+    public byte[] Emit(nome.Projection p, nome.Document d) { long started=System.Diagnostics.Stopwatch.GetTimestamp(); byte[] result=EmitStage(p,d);nome.Limits.LkStage(System.Diagnostics.Stopwatch.GetElapsedTime(started).Ticks*100); return result; }
+    private byte[] EmitStage(nome.Projection p, nome.Document d) {
         nome.Projection.PaintInputs paint = p.PaintInputsOf(this, d);
         nome.Port.Cells keys = nome.Port.NewCells(), output = nome.Port.NewCells();
         byte[][] pictures = d.EmissionPictures(this, keys);
@@ -633,7 +627,8 @@ public sealed class Engine {
         return Emit(Project(d, m), d);
     }
 
-    public Document Expand(string source) {
+    public Document Expand(string source) { long started=System.Diagnostics.Stopwatch.GetTimestamp(); Document result=ExpandStage(source);nome.Limits.LkStage(System.Diagnostics.Stopwatch.GetElapsedTime(started).Ticks*100); return result; }
+    private Document ExpandStage(string source) {
         // THE REGISTRY COMMENT IS PREPENDED TO THE SOURCE rather than spliced into
         // the tree, because a comment is a NODE and building one by hand is DOM
         // surgery the parser already does correctly -- and because the comment then

@@ -3,18 +3,21 @@ package main
 
 import (
 	"fmt"
+	"nome/adjoin"
+	"nome/blocklayout"
 	"nome/dom"
 	"nome/expand"
 	"nome/fixpoint"
-	"nome/adjoin"
-	"nome/blocklayout"
+	"nome/limits"
 	"nome/lu"
-	"nome/round"
+	"nome/nome"
 	"nome/port"
 	"nome/registry"
 	"nome/resources"
+	"nome/round"
 	"nome/tree"
 	"os"
+	"path/filepath"
 )
 
 func caught(f func()) (msg string) {
@@ -76,6 +79,14 @@ func pageDoc() (*port.Cells, *port.Cells, *port.Cells, *port.Cells) {
 func main() {
 	var msg string
 	switch os.Args[1] {
+	case "catalog":
+		msg = caught(func() {
+			for k := int32(0); k < limits.LkCount(); k++ {
+				if port.LimitOf(k) != limits.LkDefault(k) {
+					panic(fmt.Sprintf("default mismatch for kind %d", k))
+				}
+			}
+		})
 	case "rounds":
 		msg = caught(func() { fixpoint.Settle(100) })
 	case "nodes":
@@ -156,7 +167,18 @@ func main() {
 			apply(expand.XdNext(state, reg, port.NewCells(), nodes, text))
 		})
 	default:
-		msg = "unknown scenario"
+		msg = caught(func() {
+			root := os.Args[2]
+			b, err := os.ReadFile(filepath.Join(root, os.Args[1]+".html"))
+			if err != nil {
+				panic(err)
+			}
+			c := nome.NewConfig()
+			c.Setting("pdf-ua", "no")
+			c.Resolver("file", resources.Files(root, resources.FileOptions{}))
+			e := nome.New(c)
+			e.Render(string(b), nome.Medium{Inline: 19200, FirstRoom: 12800, NextRoom: 16000})
+		})
 	}
 	fmt.Println(msg)
 }

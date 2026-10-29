@@ -11,7 +11,7 @@
            [nome.glyphpath :refer [gy-truetype gy-cff]]
            [nome.lu :refer [lu-add]]
            [nome.shadow :refer [sh-blur-bounds]]
-           [nome.surface :refer [su-new su-set su-get su-over]]
+           [nome.surface :refer [su-new su-new-budget su-set su-get su-over]]
            [nome.blur :refer [bu-blur]]
            [nome.shadowvalue :refer [sv-alpha]]
            [nome.deflate :refer [dz-zlib]]
@@ -115,8 +115,8 @@
   (if (== found 0) (return 0))
   (let [^I32 lx (sr-floor4 left) ^I32 ty (sr-floor4 top)]
    (sh-blur-bounds bounds (lu-add x lx) (lu-add y ty) (- (sr-ceil4 right) lx) (- (sr-ceil4 bottom) ty) radius))) (return 1))
-(defn ^:pub ^I32 sr-surface [^Cells tape ^I32 from ^I32 end ^Blobs faces ^I32 x ^I32 y ^I32 pitch ^I32 w ^I32 h ^:mut ^Cells pixels]
- (su-new pixels w h)
+(defn ^:pub ^I32 sr-surface-budget [^Cells tape ^I32 from ^I32 end ^Blobs faces ^I32 x ^I32 y ^I32 pitch ^I32 w ^I32 h ^:mut ^Cells pixels ^:mut ^Cells limit-budget]
+ (su-new-budget pixels w h limit-budget)
  (let [^:mut ^I32 at from ^Cells edges (new-cells) ^Cells row (new-cells) ^Cells hits (new-cells) ^Cells masks (new-cells) ^:mut ^I32 depth 0]
   (while (< at end)
    (let [^I32 op (dl-op tape at)]
@@ -145,6 +145,9 @@
         (set py (+ py 1))))
       (if (== op (dl-clip-push)) (set depth (+ depth 1)))))
     (set at (dl-next tape at))))) (return 0))
+
+(defn ^:pub ^I32 sr-surface [^Cells tape ^I32 from ^I32 end ^Blobs faces ^I32 x ^I32 y ^I32 pitch ^I32 w ^I32 h ^:mut ^Cells pixels]
+  (return (sr-surface-budget tape from end faces x y pitch w h pixels (new-cells))))
 (defn ^I32 sr-native-text [^Cells tape ^I32 from ^I32 end ^:mut ^Cells out]
  (let [^:mut ^I32 at from ^:mut ^I32 found 0]
   (while (< at end)
@@ -158,7 +161,7 @@
       (sr-copy tape at next out))
     (set at next)))
   (dl-put-untext-mode out)) (return 1))
-(defn ^:pub ^I32 sr-expand [^:mut ^Cells tape ^Blobs faces ^:mut ^Cells data ^:mut ^Cells rows]
+(defn ^:pub ^I32 sr-expand-budget [^:mut ^Cells tape ^Blobs faces ^:mut ^Cells data ^:mut ^Cells rows ^:mut ^Cells limit-budget]
  (let [^:mut ^I32 at 0 ^:mut ^I32 present 0]
   (while (< at (cells-len tape)) (do (if (== (dl-op tape at) (dl-blur)) (set present 1)) (set at (dl-next tape at))))
   (if (== present 0) (return 0))
@@ -181,7 +184,7 @@
               (set bw (cells-at bounds 2)) (set bh (cells-at bounds 3))))))
        (if (and (> bw 0) (> bh 0))
         (let [^I32 pitch (sr-pitch bw bh) ^I32 w (quot (+ bw (- pitch 1)) pitch) ^I32 h (quot (+ bh (- pitch 1)) pitch)]
-         (sr-surface tape from end faces x y pitch w h src)
+         (sr-surface-budget tape from end faces x y pitch w h src limit-budget)
          (bu-blur dst src (new-cells) (i32 (quot (* (i64 radius) (i64 32)) (i64 pitch))))
          (let [^I32 image (sr-image dst color w h data rows)]
           (dl-put-owner out -1) (dl-put-image out image x y (* w pitch) (* h pitch))
@@ -189,3 +192,6 @@
        (set at end) (if (< at (cells-len tape)) (set at (dl-next tape at))))
       (let [^I32 next (dl-next tape at)] (sr-copy tape at next out) (set at next)))))
    (cells-drop tape 0) (sr-copy out 0 (cells-len out) tape))) (return 1))
+
+(defn ^:pub ^I32 sr-expand [^:mut ^Cells tape ^Blobs faces ^:mut ^Cells data ^:mut ^Cells rows]
+  (return (sr-expand-budget tape faces data rows (new-cells))))

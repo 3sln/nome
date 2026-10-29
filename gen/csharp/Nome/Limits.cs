@@ -25,4 +25,156 @@ public static class Limits {
     public static int LkExpansions() {
         return 6;
     }
+    public static int LkPixels() {
+        return 7;
+    }
+    public static int LkPixelsTotal() {
+        return 8;
+    }
+    public static int LkFetches() {
+        return 9;
+    }
+    public static int LkTreeDepth() {
+        return 10;
+    }
+    public static int LkImportDepth() {
+        return 11;
+    }
+    public static int LkStageMs() {
+        return 12;
+    }
+    internal static readonly int[] LkTable = new int[] {
+        13, 40, 6, 8, 46, 5, 64, 51, 5, 1000000, 56, 5, 67108864, 61, 5, 100000,
+        66, 8, 33554432, 74, 10, 100000, 84, 6, 67108864, 90, 12, 268435456, 102, 7, 1024, 109,
+        10, 128, 119, 12, 32, 131, 8, 300000, 114, 111, 117, 110, 100, 115, 100, 101,
+        112, 116, 104, 110, 111, 100, 101, 115, 98, 121, 116, 101, 115, 112, 97, 103,
+        101, 115, 114, 101, 115, 111, 117, 114, 99, 101, 101, 120, 112, 97, 110, 115,
+        105, 111, 110, 115, 112, 105, 120, 101, 108, 115, 112, 105, 120, 101, 108, 115,
+        45, 116, 111, 116, 97, 108, 102, 101, 116, 99, 104, 101, 115, 116, 114, 101,
+        101, 45, 100, 101, 112, 116, 104, 105, 109, 112, 111, 114, 116, 45, 100, 101,
+        112, 116, 104, 115, 116, 97, 103, 101, 45, 109, 115
+    };
+    public static int LkCount() {
+        return LkTable[0];
+    }
+    public static int LkDefault(int kind) {
+        if ((kind < 0) || (kind >= LkCount())) {
+            return 0;
+        }
+        return LkTable[3 + (kind * 3)];
+    }
+    public static int LkName(int kind, nome.Port.Bytes @out) {
+        if ((kind < 0) || (kind >= LkCount())) {
+            return 0;
+        }
+        int at = LkTable[1 + (kind * 3)];
+        int n = LkTable[2 + (kind * 3)];
+        int i = 0;
+        while (i < n) {
+            nome.Port.BytesPush(@out, LkTable[at + i]);
+            i += 1;
+        }
+        return 0;
+    }
+    public static int LkFind(byte[] name) {
+        int kind = 0;
+        while (kind < LkCount()) {
+            int at = LkTable[1 + (kind * 3)];
+            int n = LkTable[2 + (kind * 3)];
+            int same = 1;
+            int i = 0;
+            if (n == nome.Port.BlobLen(name)) {
+                while (i < n) {
+                    if (nome.Port.BlobU8(name, i) != LkTable[at + i]) {
+                        same = 0;
+                    }
+                    i += 1;
+                }
+                if (same == 1) {
+                    return kind;
+                }
+            }
+            kind += 1;
+        }
+        return -1;
+    }
+    public static int LkActual(long actual) {
+        if (actual > ((long) 2147483647)) {
+            return 2147483647;
+        }
+        return (int) actual;
+    }
+    public static int LkTreeCeiling() {
+        return 256;
+    }
+    public static int LkPixelCeiling() {
+        return 134217728;
+    }
+    public static int LkEffective(int kind, int value) {
+        if ((kind == LkTreeDepth()) && (value > LkTreeCeiling())) {
+            return LkTreeCeiling();
+        }
+        if ((kind == LkPixels()) && (value > LkPixelCeiling())) {
+            return LkPixelCeiling();
+        }
+        return value;
+    }
+    public static int LkBound(int kind) {
+        return LkEffective(kind, nome.Port.LimitOf(kind));
+    }
+    public static int LkCheck(int kind, long actual) {
+        int bound = LkBound(kind);
+        if (actual > ((long) bound)) {
+            nome.Port.LimitBreachAt(kind, LkActual(actual), bound);
+        }
+        return 0;
+    }
+    public static long LkPixelArea(int w, int h) {
+        if ((w <= 0) || (h <= 0)) {
+            return (long) 0;
+        }
+        long area = ((long) w) * ((long) h);
+        LkCheck(LkPixels(), area);
+        return area;
+    }
+    public static int LkBudgetInit(nome.Port.Cells budget) {
+        while (nome.Port.CellsLen(budget) < 3) {
+            nome.Port.CellsPush(budget, 0);
+        }
+        return 0;
+    }
+    public static long LkBudgetValue(nome.Port.Cells budget, int slot) {
+        if (slot >= nome.Port.CellsLen(budget)) {
+            return (long) 0;
+        }
+        return (long) nome.Port.CellsAt(budget, slot);
+    }
+    public static int LkBudgetSet(nome.Port.Cells budget, int slot, long value) {
+        LkBudgetInit(budget);
+        nome.Port.CellsSet(budget, slot, LkActual(value));
+        return 0;
+    }
+    public static int LkChargePixels(nome.Port.Cells budget, int w, int h) {
+        long area = LkPixelArea(w, h);
+        long total = LkBudgetValue(budget, 2) + area;
+        LkCheck(LkPixelsTotal(), total);
+        LkBudgetSet(budget, 2, total);
+        return 0;
+    }
+    public static int LkStage(long elapsed) {
+        long allowed = (long) nome.Port.LimitOf(LkStageMs());
+        if (elapsed > (allowed * ((long) 1000000))) {
+            nome.Port.LimitBreach(LkStageMs(), LkActual(allowed + ((long) 1)));
+        }
+        return 0;
+    }
+    public static int LkBudgetCopy(nome.Port.Cells source, nome.Port.Cells target) {
+        LkBudgetInit(target);
+        int i = 0;
+        while (i < 3) {
+            LkBudgetSet(target, i, LkBudgetValue(source, i));
+            i += 1;
+        }
+        return 0;
+    }
 }

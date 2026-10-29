@@ -66,7 +66,8 @@ export declare class Medium {
 
 export declare class Config {
   setting(name: string, value: string): this;
-  /** Bound names: rounds, depth, nodes, bytes, pages, resource, expansions. */
+  /** Bound names: rounds, depth, nodes, bytes, pages, resource, expansions,
+   * pixels, pixels-total, fetches, tree-depth, import-depth, stage-ms. */
   limit(name: string, value: number): this;
   /** An extra sheet at an origin: 0 user-agent, 1 user, 2 author (SPEC §3.1). */
   sheet(css: string, origin: number): this;

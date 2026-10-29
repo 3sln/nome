@@ -185,10 +185,12 @@ public static class Port {
     }
 
     // @kin:link:form:limit-breach: {:template "nome.Port.LimitBreach({0}, {1})" :arity 2}
-    public static int LimitBreach(int kind, int actual) {
+    public static int LimitBreach(int kind,int actual) {return LimitBreachAt(kind,actual,LimitOf(kind));}
+    // @kin:link:form:limit-breach-at: {:template "nome.Port.LimitBreachAt({0}, {1}, {2})" :arity 3}
+    public static int LimitBreachAt(int kind, int actual, int bound) {
         string name = LimitName(kind);
         throw new System.Exception(
-            "the " + name.ToLowerInvariant().Replace('_', ' ') + " limit is " + LimitOf(kind).ToString(System.Globalization.CultureInfo.InvariantCulture)
+            "the " + name.ToLowerInvariant().Replace('_', ' ') + " limit is " + bound.ToString(System.Globalization.CultureInfo.InvariantCulture)
             + " and this document reached " + actual.ToString(System.Globalization.CultureInfo.InvariantCulture) + ". Raise it with NOME_LIMIT_"
             + name + ", or find out why the document needs that much -- a limit is"
             + " a bound on nome, not a statement about the document.");
@@ -234,7 +236,16 @@ public static class Port {
             }
             return outp;
         }
-        System.Threading.Tasks.Parallel.For(0, n, i => { outp[i] = f(i); });
+        var settings=new System.Collections.Generic.Dictionary<int,int>(installed.Value);
+        var limits=new System.Collections.Generic.Dictionary<int,int>(installedLimits.Value);
+        var failures=new System.Runtime.ExceptionServices.ExceptionDispatchInfo[n];
+        System.Threading.Tasks.Parallel.For(0,n,i=>{
+            var previous=installed.Value;var previousLimits=installedLimits.Value;
+            installed.Value=new(settings);installedLimits.Value=new(limits);
+            try{outp[i]=f(i);}catch(System.Exception err){failures[i]=System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(err);}
+            finally{installed.Value=previous;installedLimits.Value=previousLimits;}
+        });
+        foreach(var failure in failures)if(failure!=null)failure.Throw();
         return outp;
     }
 
@@ -309,6 +320,12 @@ public static class Port {
             case 4: return "PAGES";
             case 5: return "RESOURCE";
             case 6: return "EXPANSIONS";
+            case 7: return "PIXELS";
+            case 8: return "PIXELS_TOTAL";
+            case 9: return "FETCHES";
+            case 10: return "TREE_DEPTH";
+            case 11: return "IMPORT_DEPTH";
+            case 12: return "STAGE_MS";
             default: return "UNKNOWN";
         }
     }
@@ -322,6 +339,12 @@ public static class Port {
             case 4: return 100000;
             case 5: return 33554432;
             case 6: return 100000;
+            case 7: return 67108864;
+            case 8: return 268435456;
+            case 9: return 1024;
+            case 10: return 128;
+            case 11: return 32;
+            case 12: return 300000;
             default: return 0;
         }
     }

@@ -77,6 +77,8 @@ public class Main {
         System.setErr(new java.io.PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.err), true, java.nio.charset.StandardCharsets.UTF_8));
         String msg;
         switch (args[0]) {
+            case "catalog":
+                msg=caught(()->{for(int k=0;k<nome.Limits.lkCount();k++)if(nome.Port.limitOf(k)!=nome.Limits.lkDefault(k))throw new RuntimeException("default mismatch "+k);});break;
             case "rounds":
                 msg = caught(() -> nome.Fixpoint.settle(100));
                 break;
@@ -159,7 +161,11 @@ public class Main {
                 });
                 break;
             default:
-                msg = "unknown scenario";
+                msg=caught(()->{
+                 String src;try {src=java.nio.file.Files.readString(java.nio.file.Path.of(args[1],args[0]+".html"));}catch(java.io.IOException err){throw new RuntimeException(err);}
+                 var c=nome.Engine.newConfig().setting("pdf-ua","no");c.resolver("file",nome.Resources.files(args[1],new String[]{}));
+                 new nome.Engine(c).render(src,new nome.Medium(19200,12800,16000,0,0));
+                });
         }
         System.out.println(msg);
     }

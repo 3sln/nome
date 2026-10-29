@@ -237,3 +237,79 @@ Final C1 validation: 19 sequential foreground gates pass with exit 0 and no
 acceptance verification (72/72), unit (1411 per Go/Rust/C#) and engine (3351).
 The preserved D1192 drivers and final C1 drivers produce identical PDFs for all
 1088 tracked HTML, small-document, book and SVG inputs in all four hosts.
+
+## C2 production limits (D1194)
+
+The kin catalog now includes `pixels` (64 Mpx), `pixels-total` (256 Mpx),
+`fetches` (1024 completed external attempts), `tree-depth` (128),
+`import-depth` (32) and `stage-ms` (300000). All native configurations and
+bindings accept the same names. `bb limits-table` generates
+[the limits table](../limits.md) from kin; its check runs in `bb limits`.
+
+PNG, WebP, GIF, JPEG and JP2 headers are checked before allocation or image
+passthrough; SVG/filter/mask raster planes check actual allocation dimensions.
+Image admission occurs in serial resource order before parallel decoding.
+Document-owned Cells carry fetch and source-pixel counters across registries;
+Go/Java/C# also retain the registry across context access and resolve rounds,
+matching Rust and preventing cached failures from becoming new fetches. Each
+emission clones its source-pixel budget, so temporary raster planes cannot
+accumulate across repeated identical emissions. Blur scratch buffers retain
+individual allocation guards; emitted/nested raster planes consume the total.
+
+DOM links check parent depth and the complete subtree on reparenting, including
+shadow/template edges. Only container kinds supply child links: doctype, PI and
+comment payloads reuse those arena fields and must never be followed as indices. Open-element checks close the inert-template parent-edge
+bypass. The local gate parses 100k-deep ordinary and template sources in all four
+hosts, including Rust. Configured tree grants above 256 are clamped in kin, and
+that oversized-grant case also refuses cleanly. A 128 Mpx representation ceiling
+keeps channel/scanline allocation arithmetic bounded even if pixels is raised.
+CSS import checks run after cycle omission; SVG use cycles still omit, while
+acyclic use/mask/pattern traversal checks depth. Secondary SVG composition keeps
+its existing 64-level guard.
+
+PNG IDAT inflation uses the exact IHDR filtered scanline bound, summing nonempty
+Adam7 passes. Bit counts and sample cursors use 64-bit arithmetic before byte
+division; a 50Mpx RGBA16 row otherwise overflowed a 32-bit bit count into a
+negative, disabled inflate limit. A tiny-stream/wide-header fixture verifies
+the positive 400000001-byte bound without allocating that image. ICC profile
+inflation is resource-bounded. WOFF1 zlib output is
+bounded by each table's origLength; the validated reconstructed font size is
+checked before reconstruction. Existing inflater/GIF/WOFF2 caps remain in force.
+
+Native hosts supply monotonic time at stage boundaries. Kin decides whether it
+breached and normalizes error actual to the threshold plus one, making refusal
+text identical despite different clock speeds. Wasm has no clock imports; the
+raw ABI accepts elapsed nanoseconds. JS measures awaited expansion/resolution,
+then uses separate projection/emission handles and releases the projection.
+Raw fused render/emit callers remain responsible for supplied clock samples.
+The check is at stage completion and does not preempt an in-progress call.
+
+The parallel Task ports now propagate configured limits/settings into workers
+and preserve the first failed submission's original error after joining all
+workers. Previously Rust discarded panic payloads, Java lost worker exceptions,
+C# wrapped them, and Go worker panics escaped the caller; that would defeat named
+limit errors. `bb taskport` checks context visibility, caller preservation,
+reversed completion order and exact named failures in serial and parallel.
+
+Validation records and mutations are retained in `data/d1194/`; no acceptance
+reference, fixture contract or threshold is changed.
+
+Final C2 validation: 42 sequential foreground gates exit 0 with no `FAIL`.
+All four native defaults agree with the thirteen-kind kin catalog. Low/default
+probes cover every new kind, five bitmap headers and an actual SVG raster;
+100k-deep ordinary/template documents and an oversized depth grant refuse cleanly
+in every host. All bindings compare nine exact refusal sentences, including the
+six new bounds and a 100k-deep source. Independent fixtures explicitly replace
+persistent installed limits before lowering one; the reference also checks the
+expected bound name, preventing shared stale limits from passing by agreement.
+
+Seven compiling mutations produce targeted assertion-RED results: dropping
+aggregate pixels, excluding failed fetches, removing the depth safety ceiling,
+zeroing Go host clock facts, unbounding WOFF1/PNG inflation, and narrowing wide
+PNG bit arithmetic. Sources restore in `finally`, with disk backups and hashes;
+re-emission and exact-source unit (1418 per Go/Rust/C#) and engine (3363) follow.
+The expanded PNG gate is 382/382 and WOFF is 109/109. All 72 acceptance documents
+pass both checks and committed-metric verification. Full final inventory: 1088
+tracked HTML, small-document, book and SVG inputs produce identical PDFs to the
+frozen D1193 drivers in all four hosts. Reused baseline hashes are validated
+against the D1193 kin source hash; every final output is rendered afresh.

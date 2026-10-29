@@ -11,11 +11,23 @@ public static class Resourcepolicy {
         }
         return (int) n;
     }
-    public static long RrCharge(long total, long n) {
-        if (n > ((long) nome.Port.LimitOf(Limits.LkResource()))) {
-            nome.Port.LimitBreach(Limits.LkResource(), RrClamp(n));
+    public static long RrCharge(long total, long n, int outcome, int fetch, nome.Port.Cells budget) {
+        if (outcome == 0) {
+            if (n > ((long) nome.Port.LimitOf(Limits.LkResource()))) {
+                nome.Port.LimitBreach(Limits.LkResource(), RrClamp(n));
+            }
         }
-        return total + n;
+        if ((fetch == 1) && ((outcome >= 0) && (outcome <= 3))) {
+            long count = Limits.LkBudgetValue(budget, 1) + ((long) 1);
+            Limits.LkCheck(Limits.LkFetches(), count);
+            Limits.LkBudgetSet(budget, 1, count);
+        }
+        if (outcome == 0) {
+            long next = total + n;
+            Limits.LkBudgetSet(budget, 0, next);
+            return next;
+        }
+        return total;
     }
     public static int RrBudget(long total) {
         if (total > ((long) nome.Port.LimitOf(Limits.LkBytes()))) {

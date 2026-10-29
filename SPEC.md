@@ -2360,8 +2360,41 @@ See §6.
 
 Every port is bounded, and every bound is configurable and reported as a named
 error rather than a hang: total resource bytes, per-resource bytes, expansion
-depth and count, document node count, layout iteration count, page count, and
-wall-clock budget per stage.
+depth and count, document node count, layout iteration count, page count,
+per-image and aggregate decoded pixels, completed external fetches, DOM/SVG
+recursion and import depth, and wall-clock budget per completed stage.
+Defaults, environment names, units and scopes are generated from kin in
+[the limits table](docs/limits.md).
+
+Bitmap PNG/WebP/GIF/JPEG/JP2 dimensions are admitted from headers before pixel
+allocation. `pixels` defaults to 67,108,864; `pixels-total` counts source images
+once per document and raster planes in a fresh emission budget, seeded from
+those source pixels. Vector SVG consumes pixels only when rasterized. `fetches`
+is charged in `rr-charge` for completed resolver outcomes, including absence,
+denial and failure; cached outcomes, unresolved/deferred attempts and data URLs
+do not consume another external fetch. Native registries retain cached outcomes
+and counters across `ctx.resource` and resolution rounds.
+
+Tree links check parent depth and reparented subtrees, including shadow/template
+edges. The parser also checks open elements, bounding inert template nesting
+before any host recursion. SVG use cycles retain omission semantics; acyclic
+instancing uses the depth bound. Tree depth has an effective safety ceiling of
+256 and one image has a ceiling of 134,217,728 pixels, enforced in kin even if
+configuration grants more; diagnostics report the effective bound. PNG IDAT
+inflation cannot exceed IHDR scanline/filter bytes (including Adam7 passes),
+Scanline bit counts and sample offsets widen before division, preserving a
+positive inflate bound even for very wide 16-bit images. PNG ICC inflation is
+resource-bounded, and WOFF1 tables cannot inflate beyond
+origLength or reconstruct beyond the admitted font envelope.
+
+Hosts measure monotonic elapsed nanoseconds at completed stage boundaries; kin
+checks `stage-ms` and reports the crossed threshold (`limit + 1`) so refusal
+sentences agree across hosts. This boundary check does not preempt a running
+stage. The import-free wasm ABI accepts host time via `nome_stage_check`; JS
+supplies its clock and uses split projection/emission handles to check each
+boundary. Raw ABI consumers supply their own elapsed time. Parallel tasks inherit
+the invoking thread's configured limits/settings and rethrow the first failed
+submission with its original named error after joining all workers.
 
 **"Total resource bytes" is total FOR THE DOCUMENT**, and saying so is not a
 detail. The obvious implementation keeps the running total on the resource
@@ -2927,7 +2960,9 @@ bytes and throws `nome::Error`. JS awaits its existing expander and resource loo
 before project/emit, copies the output out of wasm memory, and drops the temporary
 document and medium. A wasm panic retains the existing fatal-instance semantics.
 The raw wasm `nome_render` is synchronous; asynchronous callers use the staged
-`nome_emit` endpoint after expansion and resolution.
+`nome_emit` endpoint after expansion and resolution. JS uses `nome_project`,
+`nome_emit_projected` and `nome_projection_drop` to measure those stages
+separately; synchronous raw callers also provide clock samples explicitly.
 
 The pod's one-call `render` accepts a source whose dependencies can resolve
 synchronously (including data URLs). A client using expanders or external I/O
@@ -2935,8 +2970,9 @@ steps the existing expansion/resolve protocol, then calls `(emit engine document
 medium)` and decodes the hex bytes. The pod continues after a named refusal.
 
 Every main host accepts `Config.limit(name, integer)` (with its language's spelling).
-The names are `rounds`, `depth`, `nodes`, `bytes`, `pages`, `resource`, and
-`expansions`; an unknown name is a named configuration error. A later assignment
+The names are `rounds`, `depth`, `nodes`, `bytes`, `pages`, `resource`,
+`expansions`, `pixels`, `pixels-total`, `fetches`, `tree-depth`, `import-depth`
+and `stage-ms`; an unknown name is a named configuration error. A later assignment
 replaces that name's earlier value. Values reach the same kin checks as the
 `NOME_LIMIT_*` pokes, with the same defaults and named breach sentences. Building
 an engine installs them with settings (§5.5); configured values take precedence
@@ -2950,8 +2986,9 @@ and wasm installation is local to its module instance.
 
 `bb capi`, `bb wasm`, `bb pod` and `bb embedders` compare acceptance invoice/report
 PDFs and geometry controls to the Rust host, require settings to move the bytes,
-and compare configured node/page breaches under contradictory environment pokes.
-The native-host check exercises all seven limit names, replacement, and thread
+and compare configured bounds under contradictory environment pokes, including
+the six production limits and a 100k-deep source. The native-host check exercises
+all thirteen limit names, replacement, and thread
 isolation where the host provides thread-local installation.
 
 ## 9. Conformance and testing

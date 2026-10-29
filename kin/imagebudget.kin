@@ -1,0 +1,32 @@
+;; Header-only admission. No decoder, output buffer or SVG raster allocation
+;; runs until the per-image and aggregate bounds have admitted its dimensions.
+(ns nome.imagebudget
+ (:require [nome.lang :refer [I32 Blob Cells new-cells]]
+  [nome.port :refer [cells-push cells-at]]
+  [nome.limits :refer [lk-charge-pixels]]
+  [nome.pngread :refer [pr-signature pr-width pr-height]]
+  [nome.webp :refer [wp-signature wp-info]]
+  [nome.gif :refer [gf-version gf-width gf-height]]
+  [nome.jpeg :refer [jg-start jg-width jg-height]]
+  [nome.jp2 :refer [jx-signed-header jx-width jx-height]]
+  [kin.lang :refer [defn return let if do == >=]]))
+(defn ^:pub ^I32 ib-size [^Blob src ^:mut ^Cells size]
+ (if (== (pr-signature src) 1)
+  (do (cells-push size (pr-width src)) (cells-push size (pr-height src)) (return 1)))
+ (if (== (wp-signature src) 1)
+  (let [^Cells info (new-cells)]
+   (if (== (wp-info src info) 0)
+    (do (cells-push size (cells-at info 0)) (cells-push size (cells-at info 1)) (return 1)))
+   (return 0)))
+ (if (>= (gf-version src) 0)
+  (do (cells-push size (gf-width src)) (cells-push size (gf-height src)) (return 1)))
+ (if (>= (jg-start src) 0)
+  (do (cells-push size (jg-width src)) (cells-push size (jg-height src)) (return 1)))
+ (if (== (jx-signed-header src) 1)
+  (do (cells-push size (jx-width src)) (cells-push size (jx-height src)) (return 1)))
+ ;; Native SVG and CSS gradients have no decoded bitmap until rasterized.
+ (return 0))
+(defn ^:pub ^I32 ib-charge [^Blob src ^:mut ^Cells budget]
+ (let [^Cells size (new-cells)]
+  (if (== (ib-size src size) 1) (lk-charge-pixels budget (cells-at size 0) (cells-at size 1))))
+ (return 0))

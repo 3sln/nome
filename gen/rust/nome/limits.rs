@@ -22,3 +22,155 @@ pub fn lk_resource() -> i32 {
 pub fn lk_expansions() -> i32 {
     return 6;
 }
+pub fn lk_pixels() -> i32 {
+    return 7;
+}
+pub fn lk_pixels_total() -> i32 {
+    return 8;
+}
+pub fn lk_fetches() -> i32 {
+    return 9;
+}
+pub fn lk_tree_depth() -> i32 {
+    return 10;
+}
+pub fn lk_import_depth() -> i32 {
+    return 11;
+}
+pub fn lk_stage_ms() -> i32 {
+    return 12;
+}
+pub(crate) static LK_TABLE: [i32; 139] = [
+    13, 40, 6, 8, 46, 5, 64, 51, 5, 1000000, 56, 5, 67108864, 61, 5, 100000,
+    66, 8, 33554432, 74, 10, 100000, 84, 6, 67108864, 90, 12, 268435456, 102, 7, 1024, 109,
+    10, 128, 119, 12, 32, 131, 8, 300000, 114, 111, 117, 110, 100, 115, 100, 101,
+    112, 116, 104, 110, 111, 100, 101, 115, 98, 121, 116, 101, 115, 112, 97, 103,
+    101, 115, 114, 101, 115, 111, 117, 114, 99, 101, 101, 120, 112, 97, 110, 115,
+    105, 111, 110, 115, 112, 105, 120, 101, 108, 115, 112, 105, 120, 101, 108, 115,
+    45, 116, 111, 116, 97, 108, 102, 101, 116, 99, 104, 101, 115, 116, 114, 101,
+    101, 45, 100, 101, 112, 116, 104, 105, 109, 112, 111, 114, 116, 45, 100, 101,
+    112, 116, 104, 115, 116, 97, 103, 101, 45, 109, 115
+];
+pub fn lk_count() -> i32 {
+    return LK_TABLE[(0) as usize];
+}
+pub fn lk_default(kind: i32) -> i32 {
+    if (kind < 0) || (kind >= lk_count()) {
+        return 0;
+    }
+    return LK_TABLE[(3 + (kind * 3)) as usize];
+}
+pub fn lk_name(kind: i32, mut out: &mut Vec<u8>) -> i32 {
+    if (kind < 0) || (kind >= lk_count()) {
+        return 0;
+    }
+    let at: i32 = LK_TABLE[(1 + (kind * 3)) as usize];
+    let n: i32 = LK_TABLE[(2 + (kind * 3)) as usize];
+    let mut i: i32 = 0;
+    while i < n {
+        crate::port::bytes_push(out, LK_TABLE[(at + i) as usize]);
+        i += 1;
+    }
+    return 0;
+}
+pub fn lk_find(name: &[u8]) -> i32 {
+    let mut kind: i32 = 0;
+    while kind < lk_count() {
+        let at: i32 = LK_TABLE[(1 + (kind * 3)) as usize];
+        let n: i32 = LK_TABLE[(2 + (kind * 3)) as usize];
+        let mut same: i32 = 1;
+        let mut i: i32 = 0;
+        if n == crate::port::blob_len(name) {
+            while i < n {
+                if crate::port::blob_u8(name, i) != LK_TABLE[(at + i) as usize] {
+                    same = 0;
+                }
+                i += 1;
+            }
+            if same == 1 {
+                return kind;
+            }
+        }
+        kind += 1;
+    }
+    return -1;
+}
+pub fn lk_actual(actual: i64) -> i32 {
+    if actual > (2147483647 as i64) {
+        return 2147483647;
+    }
+    return actual as i32;
+}
+pub fn lk_tree_ceiling() -> i32 {
+    return 256;
+}
+pub fn lk_pixel_ceiling() -> i32 {
+    return 134217728;
+}
+pub fn lk_effective(kind: i32, value: i32) -> i32 {
+    if (kind == lk_tree_depth()) && (value > lk_tree_ceiling()) {
+        return lk_tree_ceiling();
+    }
+    if (kind == lk_pixels()) && (value > lk_pixel_ceiling()) {
+        return lk_pixel_ceiling();
+    }
+    return value;
+}
+pub fn lk_bound(kind: i32) -> i32 {
+    return lk_effective(kind, crate::port::limit_of(kind));
+}
+pub fn lk_check(kind: i32, actual: i64) -> i32 {
+    let bound: i32 = lk_bound(kind);
+    if actual > (bound as i64) {
+        crate::port::limit_breach_at(kind, lk_actual(actual), bound);
+    }
+    return 0;
+}
+pub fn lk_pixel_area(w: i32, h: i32) -> i64 {
+    if (w <= 0) || (h <= 0) {
+        return 0 as i64;
+    }
+    let area: i64 = (w as i64) * (h as i64);
+    lk_check(lk_pixels(), area);
+    return area;
+}
+pub fn lk_budget_init(mut budget: &mut crate::port::Cells) -> i32 {
+    while crate::port::cells_len(budget) < 3 {
+        crate::port::cells_push(budget, 0);
+    }
+    return 0;
+}
+pub fn lk_budget_value(budget: &mut crate::port::Cells, slot: i32) -> i64 {
+    if slot >= crate::port::cells_len(budget) {
+        return 0 as i64;
+    }
+    return crate::port::cells_at(budget, slot) as i64;
+}
+pub fn lk_budget_set(mut budget: &mut crate::port::Cells, slot: i32, value: i64) -> i32 {
+    lk_budget_init(budget);
+    crate::port::cells_set(budget, slot, lk_actual(value));
+    return 0;
+}
+pub fn lk_charge_pixels(mut budget: &mut crate::port::Cells, w: i32, h: i32) -> i32 {
+    let area: i64 = lk_pixel_area(w, h);
+    let total: i64 = lk_budget_value(budget, 2) + area;
+    lk_check(lk_pixels_total(), total);
+    lk_budget_set(budget, 2, total);
+    return 0;
+}
+pub fn lk_stage(elapsed: i64) -> i32 {
+    let allowed: i64 = crate::port::limit_of(lk_stage_ms()) as i64;
+    if elapsed > (allowed * (1000000 as i64)) {
+        crate::port::limit_breach(lk_stage_ms(), lk_actual(allowed + (1 as i64)));
+    }
+    return 0;
+}
+pub fn lk_budget_copy(source: &mut crate::port::Cells, mut target: &mut crate::port::Cells) -> i32 {
+    lk_budget_init(target);
+    let mut i: i32 = 0;
+    while i < 3 {
+        lk_budget_set(target, i, lk_budget_value(source, i));
+        i += 1;
+    }
+    return 0;
+}

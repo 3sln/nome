@@ -505,6 +505,7 @@ public final class Woff {
         if (bad != woOk()) {
             return bad;
         }
+        Limits.lkCheck(Limits.lkResource(), (long) woSfntSize(src));
         woPlace(src, place, order);
         int n = woTables(src);
         // The offset table. `flavor` is copied rather than
@@ -551,7 +552,7 @@ public final class Woff {
             } else {
                 nome.Port.cellsDrop(tmp, 0);
                 woCopy(src, off, comp, tmp);
-                int code = Inflate.izZlib(tmp, plain, st, a, b, c, e, f);
+                int code = Inflate.izZlibLimit(tmp, plain, st, a, b, c, e, f, orig);
                 if (code != Inflate.izOk()) {
                     return woDecompress();
                 }

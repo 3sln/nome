@@ -252,8 +252,8 @@ func SrInkBounds(tape *port.Cells, from int32, end int32, faces [][]byte, x int3
 	return 1
 }
 
-func SrSurface(tape *port.Cells, from int32, end int32, faces [][]byte, x int32, y int32, pitch int32, w int32, h int32, pixels *port.Cells) int32 {
-	surface.SuNew(pixels, w, h)
+func SrSurfaceBudget(tape *port.Cells, from int32, end int32, faces [][]byte, x int32, y int32, pitch int32, w int32, h int32, pixels *port.Cells, limitBudget *port.Cells) int32 {
+	surface.SuNewBudget(pixels, w, h, limitBudget)
 	var at int32 = from
 	var edges *port.Cells = port.NewCells()
 	var row *port.Cells = port.NewCells()
@@ -336,6 +336,10 @@ func SrSurface(tape *port.Cells, from int32, end int32, faces [][]byte, x int32,
 	return 0
 }
 
+func SrSurface(tape *port.Cells, from int32, end int32, faces [][]byte, x int32, y int32, pitch int32, w int32, h int32, pixels *port.Cells) int32 {
+	return SrSurfaceBudget(tape, from, end, faces, x, y, pitch, w, h, pixels, port.NewCells())
+}
+
 func srNativeText(tape *port.Cells, from int32, end int32, out *port.Cells) int32 {
 	var at int32 = from
 	var found int32 = 0
@@ -364,7 +368,7 @@ func srNativeText(tape *port.Cells, from int32, end int32, out *port.Cells) int3
 	return 1
 }
 
-func SrExpand(tape *port.Cells, faces [][]byte, data *port.Cells, rows *port.Cells) int32 {
+func SrExpandBudget(tape *port.Cells, faces [][]byte, data *port.Cells, rows *port.Cells, limitBudget *port.Cells) int32 {
 	var at int32 = 0
 	var present int32 = 0
 	for at < port.CellsLen(tape) {
@@ -410,7 +414,7 @@ func SrExpand(tape *port.Cells, faces [][]byte, data *port.Cells, rows *port.Cel
 				var pitch int32 = SrPitch(bw, bh)
 				var w int32 = (bw + (pitch - 1)) / pitch
 				var h int32 = (bh + (pitch - 1)) / pitch
-				SrSurface(tape, from, end, faces, x, y, pitch, w, h, src)
+				SrSurfaceBudget(tape, from, end, faces, x, y, pitch, w, h, src, limitBudget)
 				blur.BuBlur(dst, src, port.NewCells(), int32((int64(radius)*int64(32))/int64(pitch)))
 				var image int32 = SrImage(dst, color, w, h, data, rows)
 				displaylist.DlPutOwner(out, -1)
@@ -431,4 +435,8 @@ func SrExpand(tape *port.Cells, faces [][]byte, data *port.Cells, rows *port.Cel
 	port.CellsDrop(tape, 0)
 	srCopy(out, 0, port.CellsLen(out), tape)
 	return 1
+}
+
+func SrExpand(tape *port.Cells, faces [][]byte, data *port.Cells, rows *port.Cells) int32 {
+	return SrExpandBudget(tape, faces, data, rows, port.NewCells())
 }

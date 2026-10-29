@@ -3,8 +3,8 @@
 (ns nome.svgimage
   (:require [nome.pageeffect :refer [pe-resolve]]
             [nome.vectorpath :refer [vp-move vp-line vp-close vp-compose]]
-            [nome.shadowraster :refer [sr-expand]]
-            [nome.svgmask :refer [sm-image sm-gray-range]]
+            [nome.shadowraster :refer [sr-expand sr-expand-budget]]
+            [nome.svgmask :refer [sm-image sm-image-budget sm-gray-range]]
             [nome.cssgradient :refer [cg-asset cg-paint]]
             [nome.imagemeta :refer [im-prefix im-svg-alt-magic]]
             [nome.lang :refer [I32 Blob Blobs Cells Bytes new-cells new-bytes bytes-push bytes-blob blobs-at blobs-len]]
@@ -74,7 +74,9 @@
 (defn ^:pub ^I32 si-project [^Blobs faces ^Cells fontdata ^:mut ^Cells uni ^:mut ^Cells wc ^:mut ^Cells pd ^Cells tape ^Blobs pictures ^I32 bgbase ^:mut ^Cells prepared]
  (return (si-project-scope faces fontdata uni wc pd tape 0 (cells-len tape) 0 0 pictures bgbase prepared)))
 (declarefn si-expand)
+(declarefn si-expand-budget)
 (declarefn si-mask-images)
+(declarefn si-mask-images-budget)
 (defn ^I32 si-vector-kind [^Cells commands ^Cells rows]
  (let [^:mut ^I32 at 0]
   (while (< at (cells-len commands))
@@ -109,7 +111,7 @@
   (cells-push grouped 22) (cells-push grouped 0) (sa-copy commands 0 (cells-len commands) grouped)
   (let [^I32 id (si-symbol grouped w h bounds data rows)]
    (cells-set rows (+ (* id (pd-image-stride)) 7) -2) (return id))))
-(defn ^I32 si-raster [^Cells source ^I32 at ^:mut ^Cells data ^:mut ^Cells rows]
+(defn ^I32 si-raster-budget [^Cells source ^I32 at ^:mut ^Cells data ^:mut ^Cells rows ^:mut ^Cells limit-budget]
   (let [^Bytes kind (new-bytes) ^Bytes raw (new-bytes) ^Cells decoded (new-cells) ^Cells row (new-cells)
         ^I32 count (- (dl-len source at) 3) ^:mut ^I32 i 0 ^I32 stride (pd-image-stride)]
     (if (== (dl-arg source at 2) -11)
@@ -118,7 +120,7 @@
     (while (< i count) (do (bytes-push raw (cells-at source (+ at 5 i))) (set i (+ i 1))))
     (if (or (== (dl-op source at) 34) (== (dl-op source at) 35))
      (let [^Bytes converted (new-bytes) ^Blob original (bytes-blob raw)]
-      (if (== (sm-image original (- (dl-op source at) 34) converted) 0) (return -1))
+      (if (== (sm-image-budget original (- (dl-op source at) 34) converted limit-budget) 0) (return -1))
       (ic-image-row (bytes-blob kind) (bytes-blob converted) (bytes-blob (new-bytes)) decoded row))
      (ic-image-row (bytes-blob kind) (bytes-blob raw) (bytes-blob (new-bytes)) decoded row))
     (if (or (<= (cells-at row 2) 0) (<= (cells-at row 3) 0)) (return -1))
@@ -146,7 +148,10 @@
       (if (> (cells-at row 11) 0) (cells-set row 10 (+ start (cells-at row 10))))
       (sa-copy decoded 0 (cells-len decoded) data) (sa-copy row 0 stride rows) (return id))))
 
-(defn ^I32 si-expand [^Cells source ^I32 canvas-w ^I32 canvas-h ^I32 depth ^Cells prepared ^I32 bgbase ^:mut ^Cells data ^:mut ^Cells rows ^:mut ^Cells out]
+(defn ^I32 si-raster [^Cells source ^I32 at ^:mut ^Cells data ^:mut ^Cells rows]
+  (return (si-raster-budget source at data rows (new-cells))))
+
+(defn ^I32 si-expand-budget [^Cells source ^I32 canvas-w ^I32 canvas-h ^I32 depth ^Cells prepared ^I32 bgbase ^:mut ^Cells data ^:mut ^Cells rows ^:mut ^Cells out ^:mut ^Cells limit-budget]
   (if (> depth 64) (return 0))
   (let [^:mut ^I32 at 0]
     (while (< at (cells-len source))
@@ -160,7 +165,7 @@
                   (if (> nesting 0) (set cursor (dl-next source cursor)))))
               (if (!= nesting 0) (return 0))
               (if (== (sb-paint-bounds child canvas-w canvas-h bounds) 0) (return 0))
-              (if (== (si-expand child canvas-w canvas-h (+ depth 1) prepared bgbase data rows resolved) 0) (return 0))
+              (if (== (si-expand-budget child canvas-w canvas-h (+ depth 1) prepared bgbase data rows resolved limit-budget) 0) (return 0))
               (let [^I32 group (si-group resolved canvas-w canvas-h bounds data rows)]
                 (if (< group 0) (return 0))
                 (if (> blend 0) (do (cells-push out 43) (cells-push out 1) (cells-push out blend)))
@@ -177,11 +182,11 @@
               (if (== (dl-op source at) 33) (do (set header 4) (set mode (dl-arg source at 2)) (set mask-count (dl-arg source at 3))))
               (if (or (< mask-count 0) (> mask-count (- total header))) (return 0))
               (sa-copy source (+ at 2 header) mask-count mask) (sa-copy source (+ at 2 header mask-count) (- total header mask-count) child)
-              (if (< (si-mask-images mask mode prepared bgbase data rows) 0) (return 0))
+              (if (< (si-mask-images-budget mask mode prepared bgbase data rows limit-budget) 0) (return 0))
               (if (== (sb-paint-bounds mask mw mh mask-bounds) 0) (return 0))
               (if (== (sb-paint-bounds child mw mh child-bounds) 0) (return 0))
-              (if (== (si-expand mask mw mh (+ depth 1) prepared bgbase data rows resolved-mask) 0) (return 0))
-              (if (== (si-expand child mw mh (+ depth 1) prepared bgbase data rows resolved-child) 0) (return 0))
+              (if (== (si-expand-budget mask mw mh (+ depth 1) prepared bgbase data rows resolved-mask limit-budget) 0) (return 0))
+              (if (== (si-expand-budget child mw mh (+ depth 1) prepared bgbase data rows resolved-child limit-budget) 0) (return 0))
               (let [^I32 mask-id (si-group resolved-mask mw mh mask-bounds data rows) ^I32 child-id (si-group resolved-child mw mh child-bounds data rows)]
                 (if (or (< mask-id 0) (< child-id 0)) (return 0))
                 (cells-push out 21) (if (== header 4) (cells-push out 5) (cells-push out 4)) (cells-push out child-id) (cells-push out mask-id)
@@ -192,13 +197,13 @@
             (if (or (< count 0) (> (+ record 11 count) (dl-next source at))) (return 0))
             (sa-copy source (+ record 11) count child)
             (cells-push bounds 0) (cells-push bounds 0) (cells-push bounds w) (cells-push bounds h)
-            (if (== (si-expand child w h (+ depth 1) prepared bgbase data rows resolved) 0) (return 0))
+            (if (== (si-expand-budget child w h (+ depth 1) prepared bgbase data rows resolved limit-budget) 0) (return 0))
             (let [^I32 id (si-symbol resolved w h bounds data rows)]
              (cells-push out 31) (cells-push out (- (dl-len source at) count))
              (sa-copy source (+ at 2) (- (+ record 10) (+ at 2)) out) (cells-push out id)
              (sa-copy source (+ record 11 count) (- pattern-end (+ record 11 count)) out))))
           (if (or (or (== (dl-op source at) 34) (== (dl-op source at) 35)) (== (dl-op source at) (dl-embedded-image)))
-            (let [^I32 raster (si-raster source at data rows)]
+            (let [^I32 raster (si-raster-budget source at data rows limit-budget)]
               (if (>= raster 0) (dl-put-image out raster 0 0 (dl-arg source at 0) (dl-arg source at 1))
                (if (or (== (dl-op source at) 34) (== (dl-op source at) 35)) (return 0)))))
           (if (== (dl-op source at) (dl-instance))
@@ -206,11 +211,14 @@
                   ^I32 w (dl-arg source at 0) ^I32 h (dl-arg source at 1) ^I32 n (- (dl-len source at) 6)]
               (if (< n 0) (return 0))
               (sa-copy source (+ at 4) 4 bounds) (sa-copy source (+ at 8) n child)
-              (if (== (si-expand child w h (+ depth 1) prepared bgbase data rows resolved) 0) (return 0))
+              (if (== (si-expand-budget child w h (+ depth 1) prepared bgbase data rows resolved limit-budget) 0) (return 0))
               (let [^I32 id (si-symbol resolved w h bounds data rows)] (dl-put-image out id 0 0 w h)))
             (if (and (and (!= (dl-op source at) 30) (and (!= (dl-op source at) 23) (!= (dl-op source at) 24))) (and (and (!= (dl-op source at) 34) (!= (dl-op source at) 35)) (and (!= (dl-op source at) 33) (and (!= (dl-op source at) 8) (and (!= (dl-op source at) 20) (!= (dl-op source at) (dl-embedded-image)))))))
               (let [^I32 next (dl-next source at)] (sa-copy source at (- next at) out))))
           (set at (dl-next source at))))) (return 1))
+
+(defn ^I32 si-expand [^Cells source ^I32 canvas-w ^I32 canvas-h ^I32 depth ^Cells prepared ^I32 bgbase ^:mut ^Cells data ^:mut ^Cells rows ^:mut ^Cells out]
+  (return (si-expand-budget source canvas-w canvas-h depth prepared bgbase data rows out (new-cells))))
 
 (defn ^I32 si-parent [^Cells commands ^I32 w ^I32 h ^I32 source ^I32 count ^Cells bounds ^:mut ^Cells data ^:mut ^Cells rows]
   (let [^I32 stride (pd-image-stride) ^:mut ^I32 id 0 ^I32 kind (si-vector-kind commands rows)]
@@ -227,7 +235,7 @@
       (cells-push rows 0) (cells-push rows 0) (cells-push rows kind) (cells-push rows source) (cells-push rows count)
       (sa-copy bounds 0 4 rows)) (return id)))
 
-(defn ^:pub ^I32 si-variants [^:mut ^Cells tape ^:mut ^Cells data ^:mut ^Cells rows ^Cells prepared ^I32 bgbase]
+(defn ^:pub ^I32 si-variants-budget [^:mut ^Cells tape ^:mut ^Cells data ^:mut ^Cells rows ^Cells prepared ^I32 bgbase ^:mut ^Cells limit-budget]
   (let [^:mut ^I32 at 0 ^I32 stride (pd-image-stride)]
     (while (< at (cells-len tape))
       (do (if (or (== (dl-op tape at) (dl-image)) (or (== (dl-op tape at) (dl-tile)) (== (dl-op tape at) (dl-crop-tile))))
@@ -252,11 +260,14 @@
                             (if (>= ready 0)
                               (do (sa-copy prepared (+ ready 4) 4 bounds)
                                   (sa-copy prepared (+ ready 8) (cells-at prepared (+ ready 3)) resolved)
-                                  (if (== (si-expand resolved w h 0 prepared bgbase data rows expanded) 1)
+                                  (if (== (si-expand-budget resolved w h 0 prepared bgbase data rows expanded limit-budget) 1)
                                     (set variant (si-parent expanded w h source count bounds data rows)))))))))
                   (if (or (== (dl-op tape at) (dl-tile)) (== (dl-op tape at) (dl-crop-tile))) (set variant (- variant bgbase)))
                   (cells-set tape (+ at 2) variant))))))
           (set at (dl-next tape at))))) (return 0))
+
+(defn ^:pub ^I32 si-variants [^:mut ^Cells tape ^:mut ^Cells data ^:mut ^Cells rows ^Cells prepared ^I32 bgbase]
+  (return (si-variants-budget tape data rows prepared bgbase (new-cells))))
 
 ;; A small visible lattice is exact native image placement. Larger lattices
 ;; retain PDF patterns, so tiny repeating masks cannot explode the tape.
@@ -271,7 +282,7 @@
  (if (or (>= first (+ edge extent)) (<= extent 0)) (return 0))
  (if (<= step 0) (do (if (<= (+ first tile) edge) (return 0)) (return 1)))
  (return (+ 1 (quot (- (+ edge extent) first 1) step))))
-(defn ^:pub ^I32 si-mask-images [^:mut ^Cells tape ^I32 mode ^Cells prepared ^I32 bgbase ^:mut ^Cells data ^:mut ^Cells rows]
+(defn ^:pub ^I32 si-mask-images-budget [^:mut ^Cells tape ^I32 mode ^Cells prepared ^I32 bgbase ^:mut ^Cells data ^:mut ^Cells rows ^:mut ^Cells limit-budget]
  (let [^:mut ^I32 at 0 ^Cells out (new-cells)]
   (if (== mode 0)
    (while (< at (cells-len tape))
@@ -283,12 +294,12 @@
         (if (>= ready 0)
          (let [^Cells child (new-cells) ^Cells resolved (new-cells) ^Cells bounds (new-cells)]
           (sa-copy prepared (+ ready 4) 4 bounds) (sa-copy prepared (+ ready 8) (cells-at prepared (+ ready 3)) child)
-          (if (== (si-expand child w h 0 prepared bgbase data rows resolved) 0) (return -1))
+          (if (== (si-expand-budget child w h 0 prepared bgbase data rows resolved limit-budget) 0) (return -1))
           (let [^:mut ^I32 variant (si-parent resolved w h (- -2 id) (cells-at prepared (+ ready 3)) bounds data rows)]
            (if (== op (dl-tile)) (set variant (- variant bgbase)))
            (cells-set tape (+ at 2) variant)))))))
      (set at (dl-next tape at)))))
-  (si-variants tape data rows prepared bgbase)
+  (si-variants-budget tape data rows prepared bgbase limit-budget)
   (set at 0)
   (while (< at (cells-len tape))
    (let [^I32 op (dl-op tape at) ^I32 next (dl-next tape at)]
@@ -330,12 +341,16 @@
     (set at next)))
   (cells-drop tape 0) (sa-copy out 0 (cells-len out) tape)) (return 1))
 
+(defn ^:pub ^I32 si-mask-images [^:mut ^Cells tape ^I32 mode ^Cells prepared ^I32 bgbase ^:mut ^Cells data ^:mut ^Cells rows]
+  (return (si-mask-images-budget tape mode prepared bgbase data rows (new-cells))))
+
 ;; HTML masks keep their content in the ordinary page command stream. Only
 ;; the geometric/paint mask becomes a reusable native SVG Form. A page-space
 ;; marker suppresses the ordinary image unit-square normalization.
 (declarefn si-page-scope)
-(defn ^I32 si-page-scope [^Cells source ^Blobs faces ^I32 w ^I32 h ^I32 depth ^Cells parent ^Cells prepared ^I32 bgbase
-                          ^:mut ^Cells data ^:mut ^Cells rows ^:mut ^Cells out]
+(declarefn si-page-scope-budget)
+(defn ^I32 si-page-scope-budget [^Cells source ^Blobs faces ^I32 w ^I32 h ^I32 depth ^Cells parent ^Cells prepared ^I32 bgbase
+                          ^:mut ^Cells data ^:mut ^Cells rows ^:mut ^Cells out ^:mut ^Cells limit-budget]
  (if (> depth 64) (return -1))
  (let [^:mut ^I32 at 0 ^Cells stack (new-cells)]
   (sa-copy parent 0 6 stack)
@@ -355,25 +370,33 @@
       (sa-copy source (+ at 2 header) count raw-mask)
       (if (== (pe-resolve raw-mask w h matrix 0 mask) 0) (return -1))
       (sa-copy source (+ at 2 header count) (- total header count) child)
-      (if (< (si-mask-images mask mode prepared bgbase data rows) 0) (return -1))
-      (if (== (si-expand mask w h 0 prepared bgbase data rows resolved) 0) (return -1))
+      (if (< (si-mask-images-budget mask mode prepared bgbase data rows limit-budget) 0) (return -1))
+      (if (== (si-expand-budget mask w h 0 prepared bgbase data rows resolved limit-budget) 0) (return -1))
       (if (== (sb-paint-bounds resolved w h bounds) 0) (return -1))
       (let [^I32 id (si-group resolved w h bounds data rows)]
        (if (< id 0) (return -1))
        (cells-set rows (+ (* id (pd-image-stride)) 7) -3)
        (cells-push out (dl-mask-push)) (cells-push out 2) (cells-push out id) (cells-push out mode))
-      (sr-expand child faces data rows) (si-variants child data rows prepared bgbase)
-      (if (< (si-page-scope child faces w h (+ depth 1) matrix prepared bgbase data rows out) 0) (return -1))
+      (sr-expand-budget child faces data rows limit-budget) (si-variants-budget child data rows prepared bgbase limit-budget)
+      (if (< (si-page-scope-budget child faces w h (+ depth 1) matrix prepared bgbase data rows out limit-budget) 0) (return -1))
       (cells-push out (dl-mask-pop)) (cells-push out 0))
      (sa-copy source at (- next at) out))
     (set at next)))) (return 1))
-(defn ^:pub ^I32 si-page-effects [^:mut ^Cells tape ^Blobs faces ^I32 w ^I32 h ^Cells prepared ^I32 bgbase
-                                 ^:mut ^Cells data ^:mut ^Cells rows]
+
+(defn ^I32 si-page-scope [^Cells source ^Blobs faces ^I32 w ^I32 h ^I32 depth ^Cells parent ^Cells prepared ^I32 bgbase
+                          ^:mut ^Cells data ^:mut ^Cells rows ^:mut ^Cells out]
+  (return (si-page-scope-budget source faces w h depth parent prepared bgbase data rows out (new-cells))))
+(defn ^:pub ^I32 si-page-effects-budget [^:mut ^Cells tape ^Blobs faces ^I32 w ^I32 h ^Cells prepared ^I32 bgbase
+                                 ^:mut ^Cells data ^:mut ^Cells rows ^:mut ^Cells limit-budget]
  (let [^:mut ^I32 at 0 ^:mut ^I32 found 0]
   (while (< at (cells-len tape))
    (do (if (or (== (dl-op tape at) 20) (== (dl-op tape at) 33)) (set found 1)) (set at (dl-next tape at))))
   (if (== found 0) (return 0))
   (let [^Cells out (new-cells) ^Cells identity (new-cells)]
    (cells-push identity 65536) (cells-push identity 0) (cells-push identity 0) (cells-push identity 65536) (cells-push identity 0) (cells-push identity 0)
-   (if (< (si-page-scope tape faces w h 0 identity prepared bgbase data rows out) 0) (return -1))
+   (if (< (si-page-scope-budget tape faces w h 0 identity prepared bgbase data rows out limit-budget) 0) (return -1))
    (cells-drop tape 0) (sa-copy out 0 (cells-len out) tape))) (return 1))
+
+(defn ^:pub ^I32 si-page-effects [^:mut ^Cells tape ^Blobs faces ^I32 w ^I32 h ^Cells prepared ^I32 bgbase
+                                 ^:mut ^Cells data ^:mut ^Cells rows]
+  (return (si-page-effects-budget tape faces w h prepared bgbase data rows (new-cells))))

@@ -12,6 +12,7 @@ use crate::nome::imagemeta::*;
 use crate::nome::imageset::*;
 use crate::nome::jpeg::*;
 use crate::nome::layers::*;
+use crate::nome::limits::*;
 use crate::nome::lu::*;
 use crate::nome::media::*;
 use crate::nome::metrics::*;
@@ -842,6 +843,7 @@ pub(crate) fn rp_imports_base(src: &[u8], toks: &mut crate::port::Cells, rules: 
                         c += 1;
                     }
                     if valid == 1 {
+                        lk_check(lk_import_depth(), (((chain).len() as i32) + 1) as i64);
                         let lk: i32 = import_part(src, toks, rules, r, ip_layer_kind());
                         if lk == 1 {
                             layer = ly_anon(ly, lytext, src, parent);

@@ -137,11 +137,11 @@ func frMatch(source *port.Cells, start int32, end int32, begin int32, finish int
 	return -1
 }
 
-func FrRender(source *port.Cells, from int32, end int32, faces [][]byte, data *port.Cells, rows *port.Cells, parent *port.Cells, clip *port.Cells, bgbase int32, x int32, y int32, pitch int32, w int32, h int32, depth int32, alphaOnly int32, pixels *port.Cells) int32 {
+func FrRenderBudget(source *port.Cells, from int32, end int32, faces [][]byte, data *port.Cells, rows *port.Cells, parent *port.Cells, clip *port.Cells, bgbase int32, x int32, y int32, pitch int32, w int32, h int32, depth int32, alphaOnly int32, pixels *port.Cells, limitBudget *port.Cells) int32 {
 	if (depth > 16) || ((w <= 0) || ((h <= 0) || ((w * h) > 262144))) {
 		return -1
 	}
-	surface.SuNew(pixels, w, h)
+	surface.SuNewBudget(pixels, w, h, limitBudget)
 	var matrices *port.Cells = port.NewCells()
 	var masks *port.Cells = port.NewCells()
 	var blendStack *port.Cells = port.NewCells()
@@ -217,7 +217,7 @@ func FrRender(source *port.Cells, from int32, end int32, faces [][]byte, data *p
 				return -1
 			}
 			frCopy(masks, maskDepth*area, (maskDepth+1)*area, currentClip)
-			if FrRender(source, next, stop, faces, data, rows, matrix, currentClip, bgbase, x, y, pitch, w, h, depth+1, alphaOnly, child) < 0 {
+			if FrRenderBudget(source, next, stop, faces, data, rows, matrix, currentClip, bgbase, x, y, pitch, w, h, depth+1, alphaOnly, child, limitBudget) < 0 {
 				return -1
 			}
 			var mode int32 = blend
@@ -288,7 +288,7 @@ func FrRender(source *port.Cells, from int32, end int32, faces [][]byte, data *p
 			var currentClip *port.Cells = port.NewCells()
 			var child *port.Cells = port.NewCells()
 			frCopy(masks, maskDepth*area, (maskDepth+1)*area, currentClip)
-			if frPicture(displaylist.DlArg(source, at, 0), displaylist.DlArg(source, at, 1), displaylist.DlArg(source, at, 2), displaylist.DlArg(source, at, 3), displaylist.DlArg(source, at, 4), faces, data, rows, matrix, currentClip, bgbase, x, y, pitch, w, h, depth+1, alphaOnly, child) < 0 {
+			if frPictureBudget(displaylist.DlArg(source, at, 0), displaylist.DlArg(source, at, 1), displaylist.DlArg(source, at, 2), displaylist.DlArg(source, at, 3), displaylist.DlArg(source, at, 4), faces, data, rows, matrix, currentClip, bgbase, x, y, pitch, w, h, depth+1, alphaOnly, child, limitBudget) < 0 {
 				return -1
 			}
 			surface.SuGroup(pixels, child, 0, 0, 255, blend, 3)
@@ -302,6 +302,10 @@ func FrRender(source *port.Cells, from int32, end int32, faces [][]byte, data *p
 		return -1
 	}
 	return 0
+}
+
+func FrRender(source *port.Cells, from int32, end int32, faces [][]byte, data *port.Cells, rows *port.Cells, parent *port.Cells, clip *port.Cells, bgbase int32, x int32, y int32, pitch int32, w int32, h int32, depth int32, alphaOnly int32, pixels *port.Cells) int32 {
+	return FrRenderBudget(source, from, end, faces, data, rows, parent, clip, bgbase, x, y, pitch, w, h, depth, alphaOnly, pixels, port.NewCells())
 }
 
 func frInflate(data *port.Cells, from int32, count int32, expected int32, raw *port.Cells) int32 {
@@ -432,8 +436,8 @@ func frPixel(id int32, data *port.Cells, rows *port.Cells, raw *port.Cells, alph
 	return color
 }
 
-func frPicture(id int32, dx int32, dy int32, width int32, height int32, faces [][]byte, data *port.Cells, rows *port.Cells, parent *port.Cells, clip *port.Cells, bgbase int32, x int32, y int32, pitch int32, w int32, h int32, depth int32, alphaOnly int32, pixels *port.Cells) int32 {
-	surface.SuNew(pixels, w, h)
+func frPictureBudget(id int32, dx int32, dy int32, width int32, height int32, faces [][]byte, data *port.Cells, rows *port.Cells, parent *port.Cells, clip *port.Cells, bgbase int32, x int32, y int32, pitch int32, w int32, h int32, depth int32, alphaOnly int32, pixels *port.Cells, limitBudget *port.Cells) int32 {
+	surface.SuNewBudget(pixels, w, h, limitBudget)
 	if (id < 0) || (((id * 13) + 12) >= port.CellsLen(rows)) {
 		return 0
 	}
@@ -464,7 +468,7 @@ func frPicture(id int32, dx int32, dy int32, width int32, height int32, faces []
 	if (kind == 4) || (kind == 5) {
 		var commands *port.Cells = port.NewCells()
 		frCopy(data, port.CellsAt(rows, base), port.CellsAt(rows, base)+port.CellsAt(rows, base+1), commands)
-		return FrRender(commands, 0, port.CellsLen(commands), faces, data, rows, matrix, clip, bgbase, x, y, pitch, w, h, depth, alphaOnly, pixels)
+		return FrRenderBudget(commands, 0, port.CellsLen(commands), faces, data, rows, matrix, clip, bgbase, x, y, pitch, w, h, depth, alphaOnly, pixels, limitBudget)
 	}
 	if (kind < 0) || (kind > 2) {
 		return -1
@@ -509,4 +513,8 @@ func frPicture(id int32, dx int32, dy int32, width int32, height int32, faces []
 		py += 1
 	}
 	return 0
+}
+
+func frPicture(id int32, dx int32, dy int32, width int32, height int32, faces [][]byte, data *port.Cells, rows *port.Cells, parent *port.Cells, clip *port.Cells, bgbase int32, x int32, y int32, pitch int32, w int32, h int32, depth int32, alphaOnly int32, pixels *port.Cells) int32 {
+	return frPictureBudget(id, dx, dy, width, height, faces, data, rows, parent, clip, bgbase, x, y, pitch, w, h, depth, alphaOnly, pixels, port.NewCells())
 }
