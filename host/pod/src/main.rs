@@ -500,7 +500,7 @@ const VARS: &[&str] = &[
     "config", "config-sheet", "config-base-url", "config-viewport",
     "config-expander", "config-resolver", "config-provider",
     "engine", "expand", "parse", "settle", "resolve",
-    "config-setting", "config-limit", "medium", "render", "emit",
+    "config-setting", "config-limit", "config-files", "config-http", "medium", "render", "emit",
     "driver", "driver-next", "driver-apply", "driver-drop",
     "driver-force", "driver-pending", "driver-has-expander", "driver-path",
     "is-custom", "live", "resource",
@@ -583,6 +583,25 @@ fn invoke(var: &str, a: &[Json]) -> Json {
                     k.base_url = url;
                 }
             });
+            Json::Null
+        }
+        "config-files" => {
+            let (cfg,root)=(arg(0).i32(),arg(1).text());
+            let extensions=match arg(2) {Json::Arr(values)=>{let items:Vec<_>=values.iter().map(Json::text).collect();let joined=items.join("\n");if !items.is_empty()&&joined.is_empty(){"\n".to_owned()}else{joined}},value=>value.text()};
+            CONFIGS.with(|c| {if let Some(k)=c.borrow_mut().get_mut(cfg as usize) {
+                let ext:Vec<_>=extensions.lines().collect();let resolver=resources::files(&root,&ext);
+                k.resolver("file",move |u|resolver(u));}});
+            Json::Null
+        }
+        "config-http" => {
+            let cfg=arg(0).i32();let mut options=resources::HttpOptions::default();
+            options.allow_hosts=match arg(1) {Json::Arr(values)=>values.iter().map(Json::text).collect(),value=>value.text().lines().map(str::to_owned).collect()};
+            if arg(2).i32()!=0 {options.max_bytes=arg(2).i32();}if arg(3).i32()!=0 {options.timeout=arg(3).i32();}
+            if let Json::Num(n)=arg(4) {if *n>=0.0 {options.max_redirects=*n as i32;}}
+            options.deny_private_addrs=match arg(5) {Json::Bool(b)=>*b,Json::Num(n)=>*n!=0.0,_=>true};
+            CONFIGS.with(|c| {if let Some(k)=c.borrow_mut().get_mut(cfg as usize) {
+                let resolver:std::rc::Rc<dyn Fn(&str)->resources::Outcome>=std::rc::Rc::from(resources::http(options));
+                for scheme in ["http","https"] {let r=resolver.clone();k.resolver(scheme,move |u|r(u));}}});
             Json::Null
         }
         "config-viewport" => {

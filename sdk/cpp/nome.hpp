@@ -218,6 +218,21 @@ public:
         return *this;
     }
 
+    Config &files(std::string_view root, std::string_view extensions = {}) {
+        if (nome_config_files(raw_,root.data(),static_cast<int32_t>(root.size()),
+                              extensions.data(),static_cast<int32_t>(extensions.size())) < 0)
+            throw Error(detail::last_error());
+        return *this;
+    }
+    Config &http(std::string_view allow_hosts = {}, int32_t max_bytes = 0,
+                 int32_t timeout_ms = 0, int32_t max_redirects = -1,
+                 bool deny_private_addrs = true) {
+        if (nome_config_http(raw_,allow_hosts.data(),static_cast<int32_t>(allow_hosts.size()),
+                             max_bytes,timeout_ms,max_redirects,deny_private_addrs?1:0) < 0)
+            throw Error(detail::last_error());
+        return *this;
+    }
+
     Config &sheet(std::string_view css, int32_t origin) {
         nome_config_sheet(raw_, css.data(), static_cast<int32_t>(css.size()),
                           origin);

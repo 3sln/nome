@@ -1,0 +1,44 @@
+#!/usr/bin/env python3
+"""Exercise stock resolvers using files and loopback servers only."""
+from pathlib import Path
+import http.server,socket,threading,time,subprocess,tempfile,os,shutil,stat
+repo=Path(__file__).resolve().parents[2]
+assert shutil.disk_usage(repo).free>=10*1024**3,'STOP disk floor'
+class Handler(http.server.BaseHTTPRequestHandler):
+ def log_message(self,*args):pass
+ def do_GET(self):
+  try:
+   for directory in transport_temp.glob('nome-http-*'):
+    if directory.is_dir():assert stat.S_IMODE(directory.stat().st_mode)&0o077==0,'transport temporary directory must be private'
+   if self.path=='/slow':time.sleep(1)
+   redirects={'/redirect':'/ok','/loop':'/loop','/cross':f'http://localhost:{self.server.server_port}/ok'}
+   if self.path in redirects:
+    self.send_response(302);self.send_header('Location',redirects[self.path]);self.send_header('Content-Length','0');self.end_headers();return
+   status=404 if self.path=='/missing' else 403 if self.path=='/denied' else 200
+   data=b'x'*64 if self.path in ('/big','/chunked') else b'ok'
+   self.send_response(status)
+   if self.path!='/chunked':self.send_header('Content-Length',str(len(data)))
+   self.end_headers();self.wfile.write(data)
+  except (BrokenPipeError,ConnectionResetError):pass
+class V6(http.server.ThreadingHTTPServer):address_family=socket.AF_INET6
+with tempfile.TemporaryDirectory(prefix='nome-policy-') as tmp:
+ work=Path(tmp).resolve();transport_temp=work/'transport';transport_temp.mkdir();root=work/'root';root.mkdir();outside=work/'outside';outside.mkdir();sibling=work/'root-sibling';sibling.mkdir()
+ (root/'ok.txt').write_bytes(b'ok');(root/'wrong.bin').write_bytes(b'no');(outside/'secret.txt').write_bytes(b'outside');(sibling/'secret.txt').write_bytes(b'sibling');(root/'escape.txt').symlink_to(outside/'secret.txt');(root/'dangling.txt').symlink_to(outside/'missing.txt');(root/'dangling-dir').symlink_to(outside/'missing-dir')
+ server=http.server.ThreadingHTTPServer(('127.0.0.1',0),Handler);port=server.server_port;v6=V6(('::1',port),Handler)
+ for item in [server,v6]:threading.Thread(target=item.serve_forever,daemon=True).start()
+ try:
+  cases=work/'cases.tsv';cases.write_text((repo/'test/resolver-policy/cases.tsv').read_text().replace('$ROOT',str(root)).replace('$BASE',f'http://127.0.0.1:{port}'))
+  curl_home=work/'curl-home';curl_home.mkdir();(curl_home/'.curlrc').write_text('location\n')
+  env=dict(os.environ,TMPDIR=str(transport_temp),NOME_STOCK_BASE=f'http://127.0.0.1:{port}',CURL_HOME=str(curl_home),NOME_STOCK_CASES=str(cases),NOME_STOCK_ROOT=str(root),NOME_RESOURCE_HARNESS='resolver-policy')
+  result=subprocess.run([repo/'kin/scripts/resources'],env=env,cwd=repo,text=True,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=600)
+  print(result.stdout,end='',flush=True);assert result.returncode==0,'native stock gate'
+  want=' '.join(f'{row[2]}:{row[3]}:{"" if row[4]=="-" else row[4]}:{0 if row[0]=="none" else 2 if row[0]=="rootpin" else 1}' for row in [line.split('\t') for line in cases.read_text().splitlines()])
+  lines=[line.split(None,1)[1] for line in result.stdout.splitlines() if line.strip().split(' ',1)[0] in ['rust','go','java','csharp']]
+  assert len(lines)==4,lines
+  for actual in lines:assert actual==want,('stock outcomes',want,actual)
+  print(f'  ok   {len(lines[0].split())} native scenarios: expected outcomes and cache call counts',flush=True)
+  subprocess.run([repo/'kin/scripts/wasm','--build-only'],env=env,cwd=repo,check=True,timeout=300)
+  env['NOME_STOCK_WASM']=str(Path(env['TMPDIR'])/'nome-wasm/wasm/nome.wasm')
+  subprocess.run(['node',repo/'kin/scripts/resolver-policy.mjs'],env=env,cwd=repo,check=True,timeout=180)
+ finally:
+  for item in [server,v6]:item.shutdown();item.server_close()

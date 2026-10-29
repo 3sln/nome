@@ -1,0 +1,86 @@
+(ns nome.resolverpolicytest
+  (:require [nome.lang :refer [I32 Cells Bytes new-cells new-bytes bytes-push bytes-blob]]
+            [nome.port :refer [cells-at]]
+            [nome.test :refer [deftest assert-eq text-blob]]
+            [nome.resolverpolicy :refer [sp-init sp-apply sp-http sp-confined sp-public-ip]]
+            [nome.resourcepolicy :refer [rr-cacheable]]
+            [kin.lang :refer [defn return let set while do + <]]))
+
+(defn ^I32 st-ip [^Bytes b ^I32 a ^I32 c ^I32 d ^I32 e]
+  (let [^:mut ^I32 i 0] (while (< i 10) (do (bytes-push b 0) (set i (+ i 1)))))
+  (bytes-push b 255) (bytes-push b 255) (bytes-push b a) (bytes-push b c) (bytes-push b d) (bytes-push b e) (return 0))
+(deftest test-stock-canonical-root-is-a-component-boundary
+  (assert-eq (sp-confined (text-blob "/a") (text-blob "/ab/x")) 0 "prefix sibling denied")
+  (assert-eq (sp-confined (text-blob "/a/") (text-blob "/a/x")) 1 "trailing separator")
+  (assert-eq (sp-confined (text-blob "/") (text-blob "/a")) 1 "filesystem root")
+  (let [^Cells s (new-cells)]
+    (sp-init s (text-blob "file:///a/x.txt") (text-blob "") (text-blob "") (text-blob "") 100 1000 1 1 1)
+    (assert-eq (cells-at s 1) 2 "empty root cannot grant the current directory")))
+(deftest test-stock-symlink-denial-and-extension-admission
+  (let [^Cells s (new-cells)]
+    (sp-init s (text-blob "file:///a/link.txt") (text-blob "/a") (text-blob "") (text-blob ".txt") 100 1000 2 1 1)
+    (assert-eq (cells-at s 0) 1 "root canonicalization first")
+    (sp-apply s 0 (text-blob "/a") 0)
+    (assert-eq (cells-at s 0) 2 "canonicalize target")
+    (sp-apply s 0 (text-blob "/outside/secret.txt") 0)
+    (assert-eq (cells-at s 1) 2 "symlink is denied, not absent")
+    (assert-eq (cells-at s 2) 4 "named root denial")
+    (sp-init s (text-blob "file:///a/x.bin") (text-blob "/a") (text-blob "") (text-blob ".txt") 100 1000 2 1 1)
+    (sp-apply s 0 (text-blob "/a") 0) (sp-apply s 0 (text-blob "/a/x.bin") 0)
+    (assert-eq (cells-at s 2) 5 "extension denial")
+    (sp-init s (text-blob "file:///a/x.txt") (text-blob "/a") (text-blob "") (text-blob ".txt") 100 1000 2 1 1)
+    (sp-apply s 0 (text-blob "/a") 0) (sp-apply s 0 (text-blob "/a/x.txt") 0)
+    (assert-eq (cells-at s 0) 3 "allowed file reaches read")
+    (sp-apply s 0 (text-blob "") 4) (assert-eq (cells-at s 1) 0 "found")))
+(deftest test-stock-checks-all-dns-answers-before-requesting
+  (let [^Cells s (new-cells) ^Bytes ips (new-bytes)]
+    (st-ip ips 8 8 8 8) (st-ip ips 127 0 0 1)
+    (sp-init s (text-blob "http://e.test/a") (text-blob "") (text-blob "") (text-blob "") 100 1000 2 1 0)
+    (sp-apply s 0 (bytes-blob ips) 0)
+    (assert-eq (cells-at s 0) 0 "no transport action for mixed DNS")
+    (assert-eq (cells-at s 1) 2 "denied")
+    (assert-eq (cells-at s 2) 6 "address refusal")))
+(deftest test-stock-redirect-rechecks-dns-and-denies-cross-host
+  (let [^Cells s (new-cells) ^Bytes ips (new-bytes) ^Bytes rebound (new-bytes)]
+    (st-ip ips 8 8 8 8) (st-ip rebound 169 254 169 254)
+    (sp-init s (text-blob "https://e.test/a") (text-blob "") (text-blob "") (text-blob "") 100 1000 2 1 0)
+    (sp-apply s 0 (bytes-blob ips) 0) (assert-eq (cells-at s 0) 5 "approved transport")
+    (sp-http s 302 (text-blob "/b") 0) (assert-eq (cells-at s 0) 4 "resolve again after same-host redirect")
+    (sp-apply s 0 (bytes-blob rebound) 0) (assert-eq (cells-at s 2) 6 "rebinding refused")
+    (sp-init s (text-blob "https://e.test/a") (text-blob "") (text-blob "") (text-blob "") 100 1000 2 1 0)
+    (sp-apply s 0 (bytes-blob ips) 0) (sp-http s 302 (text-blob "https://other.test/") 0)
+    (assert-eq (cells-at s 2) 2 "cross host needs explicit admission")
+    (sp-init s (text-blob "https://e.test/a") (text-blob "") (text-blob "e.test\nother.test") (text-blob "") 100 1000 1 1 0)
+    (sp-apply s 0 (bytes-blob ips) 0) (sp-http s 307 (text-blob "https://other.test/") 0)
+    (assert-eq (cells-at s 0) 4 "allowlisted cross-host still needs DNS")
+    (sp-apply s 0 (bytes-blob ips) 0) (sp-http s 308 (text-blob "/again") 0)
+    (assert-eq (cells-at s 2) 9 "redirect budget")))
+(deftest test-stock-timeouts-and-size-have-final-distinct-outcomes
+  (let [^Cells s (new-cells)]
+    (sp-init s (text-blob "https://e.test/") (text-blob "") (text-blob "") (text-blob "") 100 1000 1 1 0)
+    (sp-apply s 7 (text-blob "") 0)
+    (assert-eq (cells-at s 1) 3 "timeout failed") (assert-eq (cells-at s 2) 7 "named timeout")
+    (assert-eq (rr-cacheable (cells-at s 1)) 1 "timeout cached")
+    (sp-init s (text-blob "https://e.test/") (text-blob "") (text-blob "") (text-blob "") 100 1000 1 1 0)
+    (sp-apply s 8 (text-blob "") 101)
+    (assert-eq (cells-at s 1) 2 "size denied") (assert-eq (cells-at s 2) 8 "named size")))
+
+(deftest test-stock-special-address-ranges-fail-closed
+  (let [^Bytes ips (new-bytes)]
+    (st-ip ips 0 1 2 3) (st-ip ips 10 1 2 3) (st-ip ips 100 100 100 200)
+    (st-ip ips 127 0 0 1) (st-ip ips 169 254 169 254) (st-ip ips 172 31 2 3)
+    (st-ip ips 192 168 2 3) (st-ip ips 192 0 2 3) (st-ip ips 198 18 0 1)
+    (st-ip ips 198 51 100 1) (st-ip ips 203 0 113 1) (st-ip ips 224 0 0 1)
+    (st-ip ips 255 255 255 255) (st-ip ips 168 63 129 16)
+    (let [^:mut ^I32 i 0]
+      (while (< i 224) (do (assert-eq (sp-public-ip (bytes-blob ips) i) 0 "special IPv4") (set i (+ i 16)))))
+    (st-ip ips 8 8 8 8) (assert-eq (sp-public-ip (bytes-blob ips) 224) 1 "global IPv4")
+    (st-ip ips 192 0 1 1) (assert-eq (sp-public-ip (bytes-blob ips) 240) 1 "public neighbor outside special /24"))
+  (let [^Bytes ip6 (new-bytes) ^:mut ^I32 k 0]
+    (bytes-push ip6 32) (bytes-push ip6 1) (bytes-push ip6 72) (bytes-push ip6 96)
+    (while (< k 12) (do (bytes-push ip6 0) (set k (+ k 1))))
+    (assert-eq (sp-public-ip (bytes-blob ip6) 0) 1 "global IPv6"))
+  (let [^Bytes loopback (new-bytes) ^:mut ^I32 j 0]
+    (while (< j 15) (do (bytes-push loopback 0) (set j (+ j 1))))
+    (bytes-push loopback 1)
+    (assert-eq (sp-public-ip (bytes-blob loopback) 0) 0 "IPv6 loopback")))

@@ -15,6 +15,116 @@
 const UTF8 = new TextEncoder();
 const FROM = new TextDecoder();
 
+// Descriptors bind to the engine's policy module when registered. No stock
+// resolver is installed by load(), config() or engine().
+const FILE_ROOTS=new WeakMap();
+export function files(root, { extensions = [] } = {}) {
+  return Object.freeze({ stock: "files", root, extensions: Object.freeze([...extensions]) });
+}
+export function http(options = {}) { return Object.freeze({ ...options, stock: "http", allowHosts: Object.freeze([...(options.allowHosts??[])]) }); }
+
+// DNS marshalling only; address admission is in kin. Node supplies IP literals.
+function packedIP(address) {
+  if (address.includes("%")) throw new Error("scoped DNS address");
+  if (!address.includes(":")) return Uint8Array.from([0,0,0,0,0,0,0,0,0,0,255,255,...address.split(".").map(Number)]);
+  if (address.includes(".")) {
+    const at=address.lastIndexOf(":"); const v=address.slice(at+1).split(".").map(Number);
+    address=address.slice(0,at+1)+((v[0]<<8)|v[1]).toString(16)+":"+((v[2]<<8)|v[3]).toString(16);
+  }
+  const halves=address.split("::"), left=halves[0]?halves[0].split(":"):[], right=halves[1]?halves[1].split(":"):[];
+  const words=halves.length===2?[...left,...Array(8-left.length-right.length).fill("0"),...right]:left;
+  if (words.length!==8) throw new Error("invalid DNS address");
+  return Uint8Array.from(words.flatMap(v=>{const n=parseInt(v,16);return [n>>8,n&255];}));
+}
+function addressOf(bytes) {
+  if (bytes.slice(0,10).every(v=>v===0) && bytes[10]===255 && bytes[11]===255) return Array.from(bytes.slice(12,16)).join(".");
+  return Array.from({length:8},(_,i)=>((bytes[i*2]<<8)|bytes[i*2+1]).toString(16)).join(":");
+}
+async function canonicalCandidate(path, depth=0) {
+  if (depth>64) throw new Error("too many filesystem links");
+  const fs=await import("node:fs/promises"),paths=await import("node:path");
+  try {return await fs.realpath(path);} catch (error) {
+    if (error.code!=="ENOENT") throw error;
+    let target;
+    try {target=await fs.readlink(path);} catch (linkError) {if (linkError.code!=="ENOENT" && linkError.code!=="EINVAL") throw linkError;}
+    if (target!==undefined) return canonicalCandidate(paths.isAbsolute(target)?target:paths.resolve(paths.dirname(path),target),depth+1);
+    const parent=paths.dirname(path);if(parent===path)throw error;
+    return paths.join(await canonicalCandidate(parent,depth+1),paths.basename(path));
+  }
+}
+async function boundedBody(stream, max) {
+  if (stream===null) return {status:0,body:new Uint8Array(),size:0};
+  const chunks=[];let size=0;
+  for await (const chunk of stream) {
+    size+=chunk.length;
+    if (size>max) {stream.destroy?.();return {status:8,size};}
+    chunks.push(chunk);
+  }
+  const body=new Uint8Array(size);let at=0;for (const chunk of chunks) {body.set(chunk,at);at+=chunk.length;}
+  return {status:0,body,size};
+}
+async function stockResolve(engine, options, url) {
+  const nome=engine._nome,x=engine._x;
+  const buffers=[url,options.root??"",(options.allowHosts??[]).join("\n")||((options.allowHosts??[]).length?"\n":""),(options.extensions??[]).join("\n")||((options.extensions??[]).length?"\n":"")].map(v=>nome._send(v));
+  const max=options.maxBytes??x.nome_stock_default(0),timeout=options.timeout??x.nome_stock_default(1);
+  const h=x.nome_stock_init(...buffers.flat(),max,timeout,options.maxRedirects??x.nome_stock_default(2),options.denyPrivateAddrs===false?0:1,options.stock==="files"?1:0);
+  for (const [p,n] of buffers) nome._free(p,n);
+  const started=Date.now(),controller=new AbortController(); const timer=setTimeout(()=>controller.abort(),timeout);
+  const cell=i=>x.nome_stock_cell(h,i);
+  const raw=i=>{const n=x.nome_stock_text(h,i);return new Uint8Array(x.memory.buffer,x.nome_result_ptr(),n).slice();};
+  const text=i=>FROM.decode(raw(i));
+  const apply=(status,reply=new Uint8Array(),size=0,isHTTP=0)=>{
+    if (typeof reply==="string") reply=UTF8.encode(reply);
+    const p=x.nome_alloc(reply.length);new Uint8Array(x.memory.buffer,p,reply.length).set(reply);
+    try {const expired=Date.now()-started>=timeout;x.nome_stock_apply(h,expired?7:status,p,reply.length,size,expired?0:isHTTP);} finally {nome._free(p,reply.length);}
+  };
+  const node=typeof process!=="undefined" && !!process.versions?.node;
+  let body=new Uint8Array();
+  try {
+    while (cell(0)!==0) {
+      const action=cell(0);body=new Uint8Array();
+      try {
+        controller.signal.throwIfAborted();
+        if (action===1 || action===2) {
+          if (!node) {apply(2);continue;}
+          const fs=await import("node:fs/promises");
+          if(action===1){if(!FILE_ROOTS.has(options))FILE_ROOTS.set(options,fs.realpath(options.root));apply(0,await FILE_ROOTS.get(options));}
+          else apply(0,await canonicalCandidate(text(24)));
+        } else if (action===3) {
+          if (!node) {apply(2);continue;}
+          const fs=await import("node:fs");const got=await boundedBody(fs.createReadStream(text(24),{signal:controller.signal}),max);
+          body=got.body??body;apply(got.status,undefined,got.size);
+        } else if (action===4) {
+          // Browser fetch cannot expose DNS or pin a peer. Refuse by default;
+          // callers may explicitly disable address protection for browser I/O.
+          if (!node) {apply(options.denyPrivateAddrs===false?0:10,options.denyPrivateAddrs===false?packedIP("0.0.0.0"):undefined);continue;}
+          const dns=await import("node:dns/promises");
+          const addresses=await Promise.race([dns.lookup(text(20).replace(/^\[|\]$/g,""),{all:true}),new Promise((_,reject)=>{if(controller.signal.aborted)reject(new Error("timeout"));else controller.signal.addEventListener("abort",()=>reject(new Error("timeout")),{once:true});})]);
+          const packed=new Uint8Array(addresses.length*16);addresses.forEach((ip,i)=>packed.set(packedIP(ip.address),i*16));apply(0,packed);
+        } else if (action===5) {
+          if (!node) {
+            const response=await fetch(text(10),{redirect:"manual",signal:controller.signal,credentials:"omit"});
+            const got=await boundedBody(response.body,max);body=got.body??body;
+            if (got.status!==0) apply(got.status);else apply(response.status,response.headers.get("location")??"",got.size,1);
+          } else {
+            const target=new URL(text(10)),ip=addressOf(raw(26).slice(0,16));
+            const transport=await import(target.protocol==="https:"?"node:https":"node:http");
+            const response=await new Promise((resolve,reject)=>{
+              const request=transport.get(target,{signal:controller.signal,agent:false,autoSelectFamily:false,lookup:(_host,_opts,done)=>done(null,ip,ip.includes(":")?6:4)},resolve);
+              request.on("error",reject);
+            });
+            const got=await boundedBody(response,max);body=got.body??body;
+            if (got.status!==0) apply(got.status);else apply(response.statusCode,response.headers.location??"",got.size,1);
+          }
+        }
+      } catch (error) {
+        apply(controller.signal.aborted?7:error.code==="ENOENT"?1:error.code==="EACCES"||error.code==="EPERM"?2:3);
+      }
+    }
+    return {kind:cell(1),message:nome._said(x.nome_stock_message(h)),bytes:cell(1)===0?body:undefined};
+  } finally {clearTimeout(timer);x.nome_stock_drop(h);}
+}
+
 export async function load(wasmPath) {
   const bytes = await (await import("node:fs/promises")).readFile(wasmPath);
   return loadFrom(bytes);
@@ -231,7 +341,7 @@ export class Config {
     const [p, n] = this._nome._send(scheme);
     this._x.nome_config_resolver(this._id, p, n);
     this._nome._free(p, n);
-    this._resolvers.set(scheme, f);
+    this._resolvers.set(scheme, typeof f === "function" ? f : u => stockResolve(this,f,u));
     return this;
   }
 
@@ -443,9 +553,9 @@ async function supplyWanted(engine, doc) {
     const f = engine._resolvers.get(scheme);
     if (!f) return [u, null];
     try {
-      return [u, await f(u)];
-    } catch {
-      return [u, null];
+      return [u, typeof f === "function" ? await f(u) : await stockResolve(engine,f,u)];
+    } catch (error) {
+      return [u, {kind:3,message:error?.message??String(error)}];
     }
   }));
   for (const [u, b] of got) {
@@ -454,13 +564,17 @@ async function supplyWanted(engine, doc) {
     // Absence is FINAL (SPEC §5.3) where "not yet" is not, so a URL nothing can
     // provide has to be SAID to be missing -- otherwise the next round wants it
     // again and the loop does not end.
-    if (b === null || b === undefined) {
+    if (b && !(b instanceof Uint8Array) && (b.kind===2 || b.kind===3)) {
+      const [mp,mn]=engine._nome._send(b.message??"");
+      engine._x.nome_supply_outcome(doc._h,up,un,b.kind,mp,mn);engine._nome._free(mp,mn);
+    } else if (b === null || b === undefined || b.kind===1) {
       engine._x.nome_supply_absent(doc._h, up, un);
     } else {
-      const bp = engine._x.nome_alloc(b.length);
-      new Uint8Array(engine._x.memory.buffer, bp, b.length).set(b);
-      engine._x.nome_supply(doc._h, up, un, bp, b.length);
-      engine._x.nome_dealloc(bp, b.length);
+      const bytes=b instanceof Uint8Array?b:b.bytes;
+      const bp = engine._x.nome_alloc(bytes.length);
+      new Uint8Array(engine._x.memory.buffer, bp, bytes.length).set(bytes);
+      engine._x.nome_supply(doc._h, up, un, bp, bytes.length);
+      engine._x.nome_dealloc(bp, bytes.length);
     }
     engine._nome._free(up, un);
   }

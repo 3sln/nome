@@ -12,6 +12,16 @@
 /** Load the module and answer a handle to it. */
 export function load(wasmPath: string): Promise<Nome>;
 
+/** Opt-in stock resolvers, registered with Config.resolver. Timeouts are ms. */
+export interface StockResolver { readonly stock: "files" | "http"; }
+export function files(root: string, options?: {extensions?: string[]}): StockResolver;
+export function http(options?: {
+  allowHosts?: string[]; maxBytes?: number; timeout?: number;
+  maxRedirects?: number; denyPrivateAddrs?: boolean;
+}): StockResolver;
+export interface Resolution { kind: 0 | 1 | 2 | 3; bytes?: Uint8Array; message?: string; }
+
+
 /** The module from bytes already in hand -- a browser fetches its own. */
 export function loadFrom(bytes: BufferSource): Promise<Nome>;
 
@@ -84,8 +94,8 @@ export declare class Config {
    * nothing there" -- which is FINAL, where "not yet" is not.
    */
   resolver(scheme: string,
-           f: (url: string) => Uint8Array | null
-              | Promise<Uint8Array | null>): this;
+           f: StockResolver | ((url: string) => Uint8Array | null | Resolution
+              | Promise<Uint8Array | null | Resolution>)): this;
   /**
    * The expansion provider (SPEC §2.0.2) -- where an expander gets something it does
    * not own. `acquire` MAY be `async`. One per config; a second call replaces the

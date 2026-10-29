@@ -45,6 +45,84 @@ public sealed class Resources {
 
     public delegate Outcome Resolution(string url);
 
+    public sealed class HttpOptions {
+        public string[] AllowHosts = System.Array.Empty<string>();
+        public int MaxBytes = Resolverpolicy.SpDefault(0), Timeout = Resolverpolicy.SpDefault(1),
+            MaxRedirects = Resolverpolicy.SpDefault(2);
+        public bool DenyPrivateAddrs = true;
+    }
+    public static Resolution Files(string root, string[] extensions) {string ext=string.Join("\n",extensions);return Stock(root,extensions.Length>0&&ext.Length==0?"\n":ext,new HttpOptions(),1);}
+    public static Resolution Http(HttpOptions options) => Stock("","",options,0);
+    private static string StockText(Port.Cells s, int slot) {
+        var b=Port.NewBytes();Resolverpolicy.SpText(s,slot,b);return System.Text.Encoding.UTF8.GetString(Port.BytesBlob(b));
+    }
+    // Resolve each path component: ResolveLinkTarget on just the last component
+    // would miss a directory symlink, the confinement case this adapter must expose.
+    private static string RealPath(string path, int depth=0) {
+        if(depth>64)throw new System.IO.IOException("too many filesystem links");
+        var full=System.IO.Path.GetFullPath(path);var current=System.IO.Path.GetPathRoot(full)!;
+        foreach (string part in full.Substring(current.Length).Split(System.IO.Path.DirectorySeparatorChar,System.StringSplitOptions.RemoveEmptyEntries)) {
+            current=System.IO.Path.Combine(current,part);
+            System.IO.FileSystemInfo item=System.IO.Directory.Exists(current)?new System.IO.DirectoryInfo(current):new System.IO.FileInfo(current);
+            string target=item.LinkTarget;
+            if (target!=null) current=RealPath(System.IO.Path.IsPathRooted(target)?target:System.IO.Path.Combine(System.IO.Path.GetDirectoryName(current)!,target),depth+1);
+        }
+        return current;
+    }
+    private static byte[] ReadBounded(System.IO.Stream input, int max, System.Threading.CancellationToken token) {
+        using var output=new System.IO.MemoryStream();var buffer=new byte[8192];
+        while (output.Length<=max) {
+            int n=input.ReadAsync(new System.Memory<byte>(buffer,0,(int)System.Math.Min(buffer.Length,(long)max+1-output.Length)),token).AsTask().GetAwaiter().GetResult();
+            if (n==0) break;output.Write(buffer,0,n);
+        }
+        return output.ToArray();
+    }
+    private static Resolution Stock(string root, string extensions, HttpOptions options, int mode) {
+        string allow=string.Join("\n",options.AllowHosts);if(options.AllowHosts.Length>0&&allow.Length==0)allow="\n";int max=options.MaxBytes,timeout=options.Timeout,redirects=options.MaxRedirects,deny=options.DenyPrivateAddrs?1:0;
+        var rootFact=new System.Lazy<string>(()=>{if(!System.IO.Directory.Exists(root))throw new System.IO.DirectoryNotFoundException();return RealPath(root);},true);
+        return url => {
+            var s=Port.NewCells();Resolverpolicy.SpInit(s,Utf8(url),Utf8(root),Utf8(allow),Utf8(extensions),max,timeout,redirects,deny,mode);
+            using var cancel=new System.Threading.CancellationTokenSource(System.Math.Max(1,timeout));
+            byte[] body=System.Array.Empty<byte>();
+            while (Port.CellsAt(s,0)!=0) {
+                int action=Port.CellsAt(s,0),status=0;byte[] reply=System.Array.Empty<byte>();body=System.Array.Empty<byte>();
+                try {
+                    if (action==1 || action==2) {
+                        string path=StockText(s,action==1?12:24);
+                        reply=Utf8(action==1?rootFact.Value:RealPath(path));
+                    }
+                    else if (action==3) {using var input=System.IO.File.OpenRead(StockText(s,24));body=ReadBounded(input,max,cancel.Token);}
+                    else if (action==4) {
+                        var ips=System.Net.Dns.GetHostAddressesAsync(StockText(s,20).Trim('[',']'),cancel.Token).GetAwaiter().GetResult();
+                        using var packed=new System.IO.MemoryStream();foreach (var ip in ips) packed.Write(ip.MapToIPv6().GetAddressBytes());reply=packed.ToArray();
+                    } else if (action==5) {
+                        var packed=Port.NewBytes();Resolverpolicy.SpText(s,26,packed);var ip=new System.Net.IPAddress(new System.ReadOnlySpan<byte>(Port.BytesBlob(packed),0,16));
+                        if (ip.IsIPv4MappedToIPv6) ip=ip.MapToIPv4();
+                        using var handler=new System.Net.Http.SocketsHttpHandler {AllowAutoRedirect=false,UseProxy=false,AutomaticDecompression=System.Net.DecompressionMethods.None,
+                            ConnectCallback=async (context,token) => {
+                                var socket=new System.Net.Sockets.Socket(ip.AddressFamily,System.Net.Sockets.SocketType.Stream,System.Net.Sockets.ProtocolType.Tcp);
+                                try {await socket.ConnectAsync(new System.Net.IPEndPoint(ip,context.DnsEndPoint.Port),token);return new System.Net.Sockets.NetworkStream(socket,true);}
+                                catch {socket.Dispose();throw;}
+                            }};
+                        using var client=new System.Net.Http.HttpClient(handler);client.Timeout=System.Threading.Timeout.InfiniteTimeSpan;
+                        using var request=new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Get,StockText(s,10));
+                        using var response=client.SendAsync(request,System.Net.Http.HttpCompletionOption.ResponseHeadersRead,cancel.Token).GetAwaiter().GetResult();
+                        using var input=response.Content.ReadAsStream(cancel.Token);body=ReadBounded(input,max,cancel.Token);
+                        Resolverpolicy.SpHttp(s,(int)response.StatusCode,Utf8(response.Headers.Location?.OriginalString??""),body.Length);
+                    }
+                } catch (System.OperationCanceledException) {status=7;}
+                  catch (System.IO.FileNotFoundException) {status=1;}
+                  catch (System.IO.DirectoryNotFoundException) {status=1;}
+                  catch (System.UnauthorizedAccessException) {status=2;}
+                  catch (System.Exception) {status=3;}
+                if (cancel.IsCancellationRequested) status=7;
+                if (action!=5 || status!=0) Resolverpolicy.SpApply(s,status,reply,body.Length);
+            }
+            var message=Port.NewBytes();Resolverpolicy.SpMessage(Port.CellsAt(s,2),message);
+            return new Outcome(Port.CellsAt(s,1),Port.CellsAt(s,1)==FOUND?body:null,System.Text.Encoding.UTF8.GetString(Port.BytesBlob(message)));
+        };
+    }
+
     private readonly string baseUrl;
     private readonly System.Collections.Generic.Dictionary<string, Resolution> resolvers = new();
     private readonly System.Collections.Generic.Dictionary<string, Outcome> cache = new();
@@ -71,12 +149,6 @@ public sealed class Resources {
     /// <summary>`config.resolver("org", …)`, SPEC 5.3's own spelling.</summary>
     public void Resolver(string scheme, Resolution f) { resolvers[scheme] = f; }
 
-    private static string TextOf(Port.Cells c, int at, int span) {
-        var sb = new System.Text.StringBuilder();
-        for (int i = at; i < at + span; i++) sb.Append((char)(Port.CellsAt(c, i) & 0xFF));
-        return sb.ToString();
-    }
-
     private static byte[] Utf8(string s) { return System.Text.Encoding.UTF8.GetBytes(s); }
 
     /// <summary>
@@ -98,32 +170,10 @@ public sealed class Resources {
     /// written in `css/theme.css` means `css/cat.png` however deep the
     /// document sits.
     /// </summary>
-    public string[] ResolveAgainst(string against, string reference) {
-        var outC = Port.NewCells(); var recs = Port.NewCells();
-        var tmp = Port.NewCells(); var inC = Port.NewCells();
-        // AND FIVE FOR UTS #46, which `domain to ASCII` needs and kin
-        // cannot allocate for itself.
-        var i1 = Port.NewCells(); var i2 = Port.NewCells();
-        var i3 = Port.NewCells(); var i4 = Port.NewCells();
-        var i5 = Port.NewCells();
-        int baseRec = -1;
-        if (against.Length > 0) {
-            var bb = Utf8(against);
-            int at0 = Port.CellsLen(inC);
-            int n0 = Url.Clean(inC, bb, 0, bb.Length);
-            int b = Url.Parse(outC, recs, tmp, inC, at0, at0 + n0, -1, i1, i2, i3, i4, i5);
-            if (Url.Field(recs, b, Url.UfValid()) == 1) baseRec = b;
-        }
-        var rb = Utf8(reference);
-        int at = Port.CellsLen(inC);
-        int n = Url.Clean(inC, rb, 0, rb.Length);
-        int rec = Url.Parse(outC, recs, tmp, inC, at, at + n, baseRec, i1, i2, i3, i4, i5);
-        if (Url.Field(recs, rec, Url.UfValid()) == 0) return null;
-        string scheme = TextOf(outC, Url.Field(recs, rec, Url.UfSchemeAt()),
-                               Url.Field(recs, rec, Url.UfSchemeSpan()));
-        var sink = Port.NewCells();
-        Url.Serialize(sink, outC, recs, rec);
-        return new string[] { TextOf(sink, 0, Port.CellsLen(sink)), scheme };
+    public string[] ResolveAgainst(string against,string reference) {
+        var url=Port.NewBytes();var scheme=Port.NewBytes();
+        if(Resolverpolicy.SpResolve(Utf8(against),Utf8(reference),url,scheme)==0)return null;
+        return new[]{System.Text.Encoding.UTF8.GetString(Port.BytesBlob(url)),System.Text.Encoding.UTF8.GetString(Port.BytesBlob(scheme))};
     }
 
     /// <summary>Resolve, dispatch, cache.</summary>
@@ -166,24 +216,7 @@ public sealed class Resources {
 
 
     private Outcome DecodeData(string url) {
-        var outC = Port.NewCells(); var recs = Port.NewCells();
-        var tmp = Port.NewCells(); var inC = Port.NewCells();
-        // AND FIVE FOR UTS #46, which `domain to ASCII` needs and kin
-        // cannot allocate for itself.
-        var i1 = Port.NewCells(); var i2 = Port.NewCells();
-        var i3 = Port.NewCells(); var i4 = Port.NewCells();
-        var i5 = Port.NewCells();
-        var ub = Utf8(url);
-        int n = Url.Clean(inC, ub, 0, ub.Length);
-        int rec = Url.Parse(outC, recs, tmp, inC, 0, n, -1, i1, i2, i3, i4, i5);
-        var mt = Port.NewCells(); var ps = Port.NewCells();
-        var body = Port.NewCells(); var text = Port.NewCells();
-        if (Dataurl.Process(outC, mt, ps, body, text, recs, rec) < 0) {
-            return Outcome.Failed("`" + url + "` is not a readable data: URL");
-        }
-        int len = Port.CellsLen(body);
-        var b = new byte[len];
-        for (int i = 0; i < len; i++) b[i] = (byte)Port.CellsAt(body, i);
-        return Charge(Outcome.Found(b));
+        var bytes=Port.NewBytes();if(Resolverpolicy.SpData(Utf8(url),bytes)==0)return Outcome.Failed("`"+url+"` is not a readable data: URL");
+        return Charge(Outcome.Found(Port.BytesBlob(bytes)));
     }
 }

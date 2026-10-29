@@ -1,0 +1,213 @@
+;; Stock resolver policy. Hosts execute the requested I/O and feed facts back.
+;; No DNS answer is trusted until every address has passed this machine; HTTP
+;; transport must connect to the approved address, preserving Host/TLS identity.
+(ns nome.resolverpolicy
+  (:require [nome.lang :refer [I32 Blob Cells Bytes new-cells new-bytes bytes-blob bytes-push bytes-at bytes-len]]
+            [nome.port :refer [blob-len blob-u8 cells-len cells-at cells-push cells-set cells-drop]]
+            [nome.resolveplan :refer [rp-url rp-copy]]
+            [nome.dataurl :refer [process]]
+            [nome.url :refer [clean parse field uf-valid uf-scheme-at uf-scheme-span uf-host-at uf-host-span uf-path-at uf-path-span uf-port uf-user-span uf-pass-span]]
+            [kin.lang :refer [defn defdata return let set while if do + - * quot rem < > <= >= == != and or]]))
+
+;; Header slots: action, outcome, reason, maxBytes, timeout(ms), redirect budget,
+;; denyPrivate, mode; string descriptors at 10 URL, 12 root, 14 allowHosts,
+;; 16 extensions, 18 original host, 20 current host, 22 canonical root,
+;; 24 path, 26 approved address. Actions: done=0, realpath root=1,
+;; realpath file=2, read=3, DNS=4, request=5. Reasons are stable numeric names.
+(defn ^:pub ^I32 sp-put [^:mut ^Cells s ^I32 slot ^Blob b]
+  (cells-set s slot (cells-len s)) (cells-set s (+ slot 1) (blob-len b))
+  (let [^:mut ^I32 i 0]
+    (while (< i (blob-len b)) (do (cells-push s (blob-u8 b i)) (set i (+ i 1)))))
+  (return 0))
+(defn ^:pub ^I32 sp-text [^Cells s ^I32 slot ^:mut ^Bytes out]
+  (let [^I32 at (cells-at s slot) ^I32 n (cells-at s (+ slot 1)) ^:mut ^I32 i 0]
+    (while (< i n) (do (bytes-push out (cells-at s (+ at i))) (set i (+ i 1)))))
+  (return 0))
+(defn ^I32 sp-end [^:mut ^Cells s ^I32 outcome ^I32 reason]
+  (cells-set s 0 0) (cells-set s 1 outcome) (cells-set s 2 reason) (return 0))
+(defn ^I32 sp-equal [^Blob a ^Blob b]
+  (if (!= (blob-len a) (blob-len b)) (return 0))
+  (let [^:mut ^I32 i 0]
+    (while (< i (blob-len a))
+      (do (if (!= (blob-u8 a i) (blob-u8 b i)) (return 0)) (set i (+ i 1)))))
+  (return 1))
+(defn ^I32 sp-listed [^Blob list ^Blob word]
+  (let [^:mut ^I32 at 0 ^:mut ^I32 i 0]
+    (while (<= i (blob-len list))
+      (do (if (or (== i (blob-len list)) (== (blob-u8 list i) 10))
+            (do (if (== (- i at) (blob-len word))
+                  (let [^:mut ^I32 k 0 ^:mut ^I32 same 1]
+                    (while (< k (- i at))
+                      (do (if (!= (blob-u8 list (+ at k)) (blob-u8 word k)) (set same 0)) (set k (+ k 1))))
+                    (if (== same 1) (return 1))))
+                (set at (+ i 1))))
+          (set i (+ i 1)))))
+  (return 0))
+
+;; Canonical paths are host facts. Compare a component boundary, never a raw
+;; prefix (root=/a cannot grant /ab); reject NUL/backslash at the URL boundary.
+(defn ^:pub ^I32 sp-confined [^Blob root ^Blob path]
+  (let [^:mut ^I32 n (blob-len root) ^:mut ^I32 i 0]
+    (while (and (> n 1) (== (blob-u8 root (- n 1)) 47)) (set n (- n 1)))
+    (if (or (== n 0) (< (blob-len path) n)) (return 0))
+    (while (< i n) (do (if (!= (blob-u8 root i) (blob-u8 path i)) (return 0)) (set i (+ i 1))))
+    (if (or (== n 1) (== n (blob-len path)) (== (blob-u8 path n) 47)) (return 1)))
+  (return 0))
+(defn ^I32 sp-hex [^I32 c]
+  (if (and (>= c 48) (<= c 57)) (return (- c 48)))
+  (if (and (>= c 65) (<= c 70)) (return (- c 55)))
+  (if (and (>= c 97) (<= c 102)) (return (- c 87))) (return -1))
+(defn ^I32 sp-path [^Blob b ^:mut ^Bytes out]
+  (let [^:mut ^I32 i 0]
+    (while (< i (blob-len b))
+      (let [^:mut ^I32 c (blob-u8 b i)]
+        (if (== c 37)
+          (do (if (>= (+ i 2) (blob-len b)) (return 0))
+              (let [^I32 a (sp-hex (blob-u8 b (+ i 1))) ^I32 z (sp-hex (blob-u8 b (+ i 2)))]
+                (if (or (< a 0) (< z 0)) (return 0)) (set c (+ (* a 16) z)))
+              (set i (+ i 2))))
+        (if (or (== c 0) (== c 92)) (return 0))
+        (bytes-push out c) (set i (+ i 1)))))
+  (return 1))
+
+;; Addresses are 16 network-order bytes, with IPv4 mapped as ::ffff:a.b.c.d.
+;; Unknown/unroutable, translation/tunnel and special-use ranges fail closed.
+(defn ^:pub ^I32 sp-public-ip [^Blob b ^I32 at]
+  (if (> (+ at 16) (blob-len b)) (return 0))
+  (let [^:mut ^I32 i 0 ^:mut ^I32 mapped 1]
+    (while (< i 10) (do (if (!= (blob-u8 b (+ at i)) 0) (set mapped 0)) (set i (+ i 1))))
+    (if (and (== mapped 1) (== (blob-u8 b (+ at 10)) 255) (== (blob-u8 b (+ at 11)) 255))
+      (let [^I32 a (blob-u8 b (+ at 12)) ^I32 c (blob-u8 b (+ at 13)) ^I32 d (blob-u8 b (+ at 14)) ^I32 e (blob-u8 b (+ at 15))]
+        (if (or (== a 0) (== a 10) (== a 127) (>= a 224)
+                (and (== a 100) (>= c 64) (<= c 127))
+                (and (== a 169) (== c 254))
+                (and (== a 172) (>= c 16) (<= c 31))
+                (and (== a 192) (or (and (== c 0) (or (== d 0) (== d 2))) (== c 168) (and (== c 88) (== d 99))))
+                (and (== a 198) (or (== c 18) (== c 19) (and (== c 51) (== d 100))))
+                (and (== a 203) (== c 0) (== d 113))
+                (and (== a 168) (== c 63) (== d 129) (== e 16))) (return 0))
+        (return 1))))
+  (let [^I32 a6 (blob-u8 b at) ^I32 b6 (blob-u8 b (+ at 1)) ^I32 c6 (blob-u8 b (+ at 2)) ^I32 d6 (blob-u8 b (+ at 3))]
+    (if (or (< a6 32) (>= a6 64)
+            (and (== a6 32) (== b6 1) (or (< c6 2) (and (== c6 13) (== d6 184))))
+            (and (== a6 32) (== b6 2))
+            (and (== a6 63) (== b6 255))) (return 0)))
+  (return 1))
+
+(defn ^I32 sp-field [^:mut ^Cells s ^I32 slot ^Cells out ^Cells recs ^I32 r ^I32 at ^I32 span]
+  (let [^Bytes b (new-bytes) ^:mut ^I32 i 0 ^I32 a (field recs r at) ^I32 n (field recs r span)]
+    (while (< i n) (do (bytes-push b (cells-at out (+ a i))) (set i (+ i 1))))
+    (sp-put s slot (bytes-blob b))) (return 0))
+
+(defn ^I32 sp-target [^:mut ^Cells s ^Blob u]
+  (let [^Cells out (new-cells) ^Cells recs (new-cells) ^Cells tmp (new-cells) ^Cells in (new-cells)
+        ^I32 n (clean in u 0 (blob-len u))
+        ^I32 r (parse out recs tmp in 0 n -1 (new-cells) (new-cells) (new-cells) (new-cells) (new-cells))]
+    (if (or (== (field recs r (uf-valid)) 0) (> (field recs r (uf-user-span)) 0) (> (field recs r (uf-pass-span)) 0)) (return (sp-end s 2 1)))
+    (sp-put s 10 u)
+    (cells-set s 30 (field recs r (uf-port)))
+    (sp-field s 20 out recs r (uf-host-at) (uf-host-span))
+    (sp-field s 24 out recs r (uf-path-at) (uf-path-span))
+    (let [^Bytes scheme (new-bytes) ^Bytes host (new-bytes) ^Bytes allow (new-bytes) ^Bytes first (new-bytes)]
+      (sp-field s 28 out recs r (uf-scheme-at) (uf-scheme-span)) (sp-text s 28 scheme)
+      (sp-text s 20 host) (sp-text s 14 allow) (sp-text s 18 first)
+      (if (< (cells-at s 30) 0)
+        (if (== (bytes-len scheme) 5) (cells-set s 30 443) (cells-set s 30 80)))
+      (if (== (cells-at s 7) 1)
+        (do (if (or (!= (bytes-len scheme) 4) (!= (bytes-at scheme 0) 102) (!= (bytes-at scheme 1) 105) (!= (bytes-at scheme 2) 108) (!= (bytes-at scheme 3) 101) (> (bytes-len host) 0)) (return (sp-end s 2 1)))
+            (cells-set s 0 1))
+        (do (if (or (!= (bytes-len scheme) 4) (!= (bytes-at scheme 0) 104) (!= (bytes-at scheme 1) 116) (!= (bytes-at scheme 2) 116) (!= (bytes-at scheme 3) 112))
+              (if (or (!= (bytes-len scheme) 5) (!= (bytes-at scheme 0) 104) (!= (bytes-at scheme 1) 116) (!= (bytes-at scheme 2) 116) (!= (bytes-at scheme 3) 112) (!= (bytes-at scheme 4) 115)) (return (sp-end s 2 1))))
+            (if (== (bytes-len host) 0) (return (sp-end s 2 1)))
+            (if (and (> (bytes-len allow) 0) (== (sp-listed (bytes-blob allow) (bytes-blob host)) 0)) (return (sp-end s 2 2)))
+            (if (and (> (bytes-len first) 0) (== (sp-equal (bytes-blob first) (bytes-blob host)) 0) (== (sp-listed (bytes-blob allow) (bytes-blob host)) 0)) (return (sp-end s 2 2)))
+            (if (== (bytes-len first) 0) (sp-put s 18 (bytes-blob host)))
+            (cells-set s 0 4)))))
+  (return 0))
+
+(defn ^:pub ^I32 sp-init [^:mut ^Cells s ^Blob url ^Blob root ^Blob allow ^Blob extensions ^I32 max-bytes ^I32 timeout ^I32 redirects ^I32 deny-private ^I32 files]
+  (cells-drop s 0)
+  (let [^:mut ^I32 i 0] (while (< i 32) (do (cells-push s 0) (set i (+ i 1)))))
+  (cells-set s 3 max-bytes) (cells-set s 4 timeout) (cells-set s 5 redirects) (cells-set s 6 deny-private) (cells-set s 7 files)
+  (sp-put s 12 root) (sp-put s 14 allow) (sp-put s 16 extensions)
+  (if (and (== files 1) (== (blob-len root) 0)) (return (sp-end s 2 1)))
+  (if (or (<= max-bytes 0) (<= timeout 0) (< redirects 0)) (return (sp-end s 2 1)))
+  (return (sp-target s url)))
+
+;; I/O replies: 0 success, 1 absent, 2 denied, 3 failed, 7 timeout,
+;; 8 oversize, 9 redirect. Text is a canonical path, packed addresses or Location;
+;; body stays in host storage. Size is observed before accepting a body.
+(defn ^:pub ^I32 sp-apply [^:mut ^Cells s ^I32 status ^Blob text ^I32 size]
+  (if (== (cells-at s 0) 0) (return 0))
+  (if (== status 7) (return (sp-end s 3 7)))
+  (if (== status 10) (return (sp-end s 2 6)))
+  (if (== status 1) (return (sp-end s 1 0)))
+  (if (or (== status 8) (> size (cells-at s 3))) (return (sp-end s 2 8)))
+  (if (and (!= status 0) (!= status 9)) (return (sp-end s status 3)))
+  (let [^I32 action (cells-at s 0)]
+    (if (== action 1)
+      (let [^Bytes path (new-bytes) ^Bytes encoded (new-bytes)]
+        (sp-put s 22 text) (sp-text s 24 encoded)
+        (if (== (sp-path (bytes-blob encoded) path) 0) (return (sp-end s 2 1)))
+        (if (== (sp-confined text (bytes-blob path)) 0) (return (sp-end s 2 4)))
+        (sp-put s 24 (bytes-blob path)) (cells-set s 0 2))
+      (if (== action 2)
+        (let [^Bytes root (new-bytes) ^Bytes extensions (new-bytes) ^Bytes ext (new-bytes) ^:mut ^I32 dot -1 ^:mut ^I32 i 0]
+          (sp-text s 22 root) (sp-text s 16 extensions)
+          (if (== (sp-confined (bytes-blob root) text) 0) (return (sp-end s 2 4)))
+          (while (< i (blob-len text))
+            (do (if (== (blob-u8 text i) 47) (set dot -1)) (if (== (blob-u8 text i) 46) (set dot i)) (set i (+ i 1))))
+          (if (>= dot 0) (rp-copy ext text dot (- (blob-len text) dot)))
+          (if (and (> (bytes-len extensions) 0) (== (sp-listed (bytes-blob extensions) (bytes-blob ext)) 0)) (return (sp-end s 2 5)))
+          (sp-put s 24 text) (cells-set s 0 3))
+        (if (== action 4)
+          (let [^:mut ^I32 j 0]
+            (if (or (== (blob-len text) 0) (!= (rem (blob-len text) 16) 0)) (return (sp-end s 3 3)))
+            (while (< j (blob-len text))
+              (do (if (and (== (cells-at s 6) 1) (== (sp-public-ip text j) 0)) (return (sp-end s 2 6))) (set j (+ j 16))))
+            (sp-put s 26 text) (cells-set s 0 5))
+          (if (and (== action 5) (== status 9))
+            (let [^Bytes base (new-bytes) ^Bytes resolved (new-bytes)]
+              (if (<= (cells-at s 5) 0) (return (sp-end s 2 9)))
+              (cells-set s 5 (- (cells-at s 5) 1)) (sp-text s 10 base)
+              (if (== (rp-url (bytes-blob base) text resolved) 0) (return (sp-end s 2 1)))
+              (sp-target s (bytes-blob resolved)))
+            (sp-end s 0 0))))))
+  (return 0))
+
+(defdata sp-reasons :emitter kin.lang/flat-array
+  :data [10 21 0 21 12 33 13 46 11 57 13 70 18 88 16 104 16 120 18 138 18 114 101 115 111 108 118 101 114 45 117 114 108 114 101 115 111 108 118 101 114 45 104 111 115 116 114 101 115 111 108 118 101 114 45 105 111 114 101 115 111 108 118 101 114 45 114 111 111 116 114 101 115 111 108 118 101 114 45 101 120 116 101 110 115 105 111 110 114 101 115 111 108 118 101 114 45 97 100 100 114 101 115 115 114 101 115 111 108 118 101 114 45 116 105 109 101 111 117 116 114 101 115 111 108 118 101 114 45 109 97 120 45 98 121 116 101 115 114 101 115 111 108 118 101 114 45 114 101 100 105 114 101 99 116 115]
+  :accessors {^I32 sp-reasons-at [^I32 rt ^I32 i]})
+(defn ^:pub ^I32 sp-message [^I32 reason ^:mut ^Bytes out]
+  (let [^I32 at (sp-reasons-at 0 (+ 1 (* reason 2))) ^I32 n (sp-reasons-at 0 (+ 2 (* reason 2))) ^:mut ^I32 i 0]
+    (while (< i n) (do (bytes-push out (sp-reasons-at 0 (+ at i))) (set i (+ i 1)))))
+  (return 0))
+(defn ^:pub ^I32 sp-http [^:mut ^Cells s ^I32 status ^Blob location ^I32 size]
+  (if (> size (cells-at s 3)) (return (sp-apply s 8 location size)))
+  (if (or (== status 301) (== status 302) (== status 303) (== status 307) (== status 308)) (return (sp-apply s 9 location 0)))
+  (if (or (== status 404) (== status 410)) (return (sp-apply s 1 location 0)))
+  (if (or (== status 401) (== status 403)) (return (sp-apply s 2 location 0)))
+  (if (or (< status 200) (>= status 300)) (return (sp-apply s 3 location 0)))
+  (return (sp-apply s 0 location size)))
+
+(defn ^:pub ^I32 sp-default [^I32 kind]
+  (if (== kind 0) (return 33554432))
+  (if (== kind 1) (return 30000))
+  (if (== kind 2) (return 5))
+  (return 1))
+
+;; The registry's existing URL/data adapters, shared rather than four copies.
+(defn ^:pub ^I32 sp-resolve [^Blob base ^Blob reference ^:mut ^Bytes url ^:mut ^Bytes scheme]
+  (if (== (rp-url base reference url) 0) (return 0))
+  (let [^:mut ^I32 i 0]
+    (while (and (< i (bytes-len url)) (!= (bytes-at url i) 58))
+      (do (bytes-push scheme (bytes-at url i)) (set i (+ i 1)))))
+  (return 1))
+(defn ^:pub ^I32 sp-data [^Blob source ^:mut ^Bytes bytes]
+  (let [^Cells out (new-cells) ^Cells recs (new-cells) ^Cells tmp (new-cells) ^Cells in (new-cells)
+        ^I32 n (clean in source 0 (blob-len source))
+        ^I32 r (parse out recs tmp in 0 n -1 (new-cells) (new-cells) (new-cells) (new-cells) (new-cells))
+        ^Cells body (new-cells) ^:mut ^I32 i 0]
+    (if (< (process out (new-cells) (new-cells) body (new-cells) recs r) 0) (return 0))
+    (while (< i (cells-len body)) (do (bytes-push bytes (cells-at body i)) (set i (+ i 1)))))
+  (return 1))

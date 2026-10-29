@@ -75,6 +75,134 @@ impl Outcome {
 
 pub type Resolver = Box<dyn Fn(&str) -> Outcome>;
 
+/// Stock resolvers are never registered implicitly. Timeouts are milliseconds.
+#[derive(Clone)]
+pub struct HttpOptions {
+    pub allow_hosts: Vec<String>, pub max_bytes: i32, pub timeout: i32,
+    pub max_redirects: i32, pub deny_private_addrs: bool,
+}
+impl Default for HttpOptions {
+    fn default() -> Self { Self { allow_hosts: Vec::new(), max_bytes: crate::nome::resolverpolicy::sp_default(0),
+        timeout: crate::nome::resolverpolicy::sp_default(1), max_redirects: crate::nome::resolverpolicy::sp_default(2), deny_private_addrs: true } }
+}
+pub fn files(root: &str, extensions: &[&str]) -> Resolver {
+    let mut ext=extensions.join("\n");if !extensions.is_empty() && ext.is_empty(){ext.push('\n');}
+    stock(root.to_owned(), ext, HttpOptions::default(), 1)
+}
+pub fn http(options: HttpOptions) -> Resolver {
+    stock(String::new(), String::new(), options, 0)
+}
+fn stock_text(s: &mut crate::port::Cells, slot: i32) -> String {
+    let mut b=Vec::new(); crate::nome::resolverpolicy::sp_text(s,slot,&mut b);
+    String::from_utf8(b).unwrap_or_default()
+}
+#[cfg(not(target_arch="wasm32"))]
+fn canonical_candidate(path:&std::path::Path,depth:u32)->std::io::Result<std::path::PathBuf> {
+    if depth>64 {return Err(std::io::Error::other("too many filesystem links"));}
+    match std::fs::canonicalize(path) {
+        Ok(p)=>Ok(p),
+        Err(e) if e.kind()==std::io::ErrorKind::NotFound => {
+            if let Ok(target)=std::fs::read_link(path) {
+                let target=if target.is_absolute(){target}else{path.parent().unwrap_or(std::path::Path::new("/")).join(target)};
+                return canonical_candidate(&target,depth+1);
+            }
+            let parent=path.parent().ok_or(e)?;
+            Ok(canonical_candidate(parent,depth+1)?.join(path.file_name().unwrap_or_default()))
+        },Err(e)=>Err(e),
+    }
+}
+fn stock(root: String, extensions: String, options: HttpOptions, mode: i32) -> Resolver {
+    #[cfg(not(target_arch="wasm32"))]
+    let root_fact=std::cell::OnceCell::new();
+    let mut allow=options.allow_hosts.join("\n");if !options.allow_hosts.is_empty() && allow.is_empty(){allow.push('\n');}
+    Box::new(move |u| {
+        use crate::nome::resolverpolicy as sp;
+        let mut s=crate::port::Cells::new();
+        sp::sp_init(&mut s,u.as_bytes(),root.as_bytes(),allow.as_bytes(),
+            extensions.as_bytes(),options.max_bytes,options.timeout,options.max_redirects,
+            if options.deny_private_addrs {1} else {0},mode);
+        let mut body=Vec::new();
+        #[cfg(not(target_arch="wasm32"))]
+        {
+            use std::io::Read;
+            use std::net::ToSocketAddrs;
+            let started=std::time::Instant::now();
+            while crate::port::cells_at(&s,0)!=0 {
+                let elapsed=started.elapsed().as_millis() as i64;
+                let remaining=options.timeout as i64-elapsed;
+                if remaining<=0 {sp::sp_apply(&mut s,7,&[],0);break;}
+                let action=crate::port::cells_at(&s,0);
+                body.clear();
+                let mut reply=Vec::new(); let mut status=0;
+                let io: std::io::Result<()> = (|| {
+                    match action {
+                        1|2 => {
+                            let path=stock_text(&mut s,if action==1 {12} else {24});
+                            let real=if action==1 {match root_fact.get_or_init(||std::fs::canonicalize(&root)) {Ok(path)=>path.clone(),Err(e)=>return Err(std::io::Error::new(e.kind(),e.to_string()))}}else{canonical_candidate(std::path::Path::new(&path),0)?};
+                            reply=real.to_string_lossy().as_bytes().to_vec();
+                        },
+                        3 => {
+                            std::fs::File::open(stock_text(&mut s,24))?
+                                .take(options.max_bytes as u64+1).read_to_end(&mut body)?;
+                        },
+                        4 => {
+                            let host=stock_text(&mut s,20).trim_matches(&['[',']'][..]).to_owned();
+                            let (tx,rx)=std::sync::mpsc::sync_channel(1);
+                            std::thread::spawn(move || {let _=tx.send((host.as_str(),0).to_socket_addrs().map(|it|it.collect::<Vec<_>>()));});
+                            match rx.recv_timeout(std::time::Duration::from_millis(remaining as u64)) {
+                                Ok(Ok(ips)) => for ip in ips {reply.extend_from_slice(&match ip.ip() {
+                                    std::net::IpAddr::V4(v)=>v.to_ipv6_mapped().octets(), std::net::IpAddr::V6(v)=>v.octets() });},
+                                Ok(Err(e)) => return Err(e),
+                                Err(_) => status=7,
+                            }
+                        },
+                        5 => {
+                            let mut packed=Vec::new(); sp::sp_text(&mut s,26,&mut packed);
+                            let mut octets=[0u8;16]; octets.copy_from_slice(&packed[..16]);
+                            let ip=std::net::Ipv6Addr::from(octets);
+                            let address=match ip.to_ipv4_mapped() {Some(v)=>v.to_string(),None=>format!("[{}]",ip)};
+                            let url=stock_text(&mut s,10);let host=stock_text(&mut s,20);
+                            // curl is transport I/O only: no redirects, proxies, DNS,
+                            // cookies or decompression; kin approves the pinned peer.
+                            let port=crate::port::cells_at(&s,30);
+                            static NEXT: std::sync::atomic::AtomicU64=std::sync::atomic::AtomicU64::new(0);
+                            let work=std::env::temp_dir().join(format!("nome-http-{}-{}",std::process::id(),NEXT.fetch_add(1,std::sync::atomic::Ordering::Relaxed)));
+                            let mut directory=std::fs::DirBuilder::new();
+                            #[cfg(unix)] {use std::os::unix::fs::DirBuilderExt;directory.mode(0o700);}
+                            directory.create(&work)?;
+                            struct Temp(std::path::PathBuf);impl Drop for Temp {fn drop(&mut self){let _=std::fs::remove_dir_all(&self.0);}}
+                            let _temp=Temp(work.clone()); let headers=work.join("headers");let output=work.join("body");
+                            let result=std::process::Command::new("curl").args(["--disable","--silent","--show-error","--noproxy","*","--proto","=http,https",
+                                "--max-time",&format!("{:.3}",remaining as f64/1000.0),"--max-filesize",&options.max_bytes.to_string(),
+                                "--resolve",&format!("{}:{}:{}",host,port,address),"--dump-header"])
+                                .arg(&headers).arg("--output").arg(&output).arg("--").arg(&url).output()?;
+                            match result.status.code() {
+                                Some(0) => {
+                                    std::fs::File::open(output)?.take(options.max_bytes as u64+1).read_to_end(&mut body)?;
+                                    let header=std::fs::read_to_string(headers)?;
+                                    let code=header.lines().filter(|l|l.starts_with("HTTP/")).last().and_then(|l|l.split_whitespace().nth(1)).and_then(|c|c.parse::<i32>().ok()).unwrap_or(0);
+                                    let location=header.lines().filter_map(|l|l.split_once(':')).find(|(k,_)|k.eq_ignore_ascii_case("location")).map(|(_,v)|v.trim()).unwrap_or("");
+                                    sp::sp_http(&mut s,code,location.as_bytes(),body.len() as i32);
+                                },
+                                Some(28)=>status=7,Some(63)=>status=8,_=>status=3,
+                            }
+                        },_=>{},
+                    }
+                    Ok(())
+                })();
+                if let Err(e)=io {status=if action<=3 {match e.kind() {std::io::ErrorKind::NotFound=>1,std::io::ErrorKind::PermissionDenied=>2,_=>3}}else{3};}
+                if started.elapsed().as_millis()>=options.timeout as u128 {status=7;}
+                if action!=5 || status!=0 {sp::sp_apply(&mut s,status,&reply,body.len() as i32);}
+            }
+        }
+        #[cfg(target_arch="wasm32")]
+        sp::sp_apply(&mut s,2,&[],0); // SDK drives the same machine asynchronously.
+        let mut message=Vec::new(); let reason=crate::port::cells_at(&s,2);
+        sp::sp_message(reason,&mut message);let message=String::from_utf8(message).unwrap_or_default();
+        match crate::port::cells_at(&s,1) {0=>Outcome::Found(body),1=>Outcome::Absent,2=>Outcome::Denied(message),_=>Outcome::Failed(message)}
+    })
+}
+
 pub struct Resources {
     base: String,
     resolvers: HashMap<String, Resolver>,
@@ -121,45 +249,10 @@ impl Resources {
     /// document sits. Nothing else needs this: a `<link href>` and an
     /// `<img src>` are written in the document and resolve against its base,
     /// which is what `resolve` is.
-    pub fn resolve_against(&self, base: &str, reference: &str)
-                           -> Option<(String, String)> {
-        use crate::nome::url;
-        let mut out = crate::port::Cells::new();
-        let mut recs = crate::port::Cells::new();
-        let mut tmp = crate::port::Cells::new();
-        let mut input = crate::port::Cells::new();
-        // AND FIVE FOR UTS #46, which `domain to ASCII` needs and kin
-        // cannot allocate for itself.
-        let mut i1 = crate::port::Cells::new();
-        let mut i2 = crate::port::Cells::new();
-        let mut i3 = crate::port::Cells::new();
-        let mut i4 = crate::port::Cells::new();
-        let mut i5 = crate::port::Cells::new();
-        let mut base_rec: i32 = -1;
-        if !base.is_empty() {
-            let at = crate::port::cells_len(&input);
-            let n = url::clean(&mut input, base.as_bytes(), 0,
-                               base.len() as i32);
-            let r = url::parse(&mut out, &mut recs, &mut tmp, &mut input,
-                               at, at + n, -1, &mut i1, &mut i2, &mut i3, &mut i4, &mut i5);
-            if url::field(&mut recs, r, url::uf_valid()) == 1 {
-                base_rec = r;
-            }
-        }
-        let at = crate::port::cells_len(&input);
-        let n = url::clean(&mut input, reference.as_bytes(), 0, reference.len() as i32);
-        let r = url::parse(&mut out, &mut recs, &mut tmp, &mut input, at, at + n,
-                           base_rec, &mut i1, &mut i2, &mut i3, &mut i4, &mut i5);
-        if url::field(&mut recs, r, url::uf_valid()) == 0 {
-            return None;
-        }
-        let sat = url::field(&mut recs, r, url::uf_scheme_at());
-        let sn = url::field(&mut recs, r, url::uf_scheme_span());
-        let scheme = text_of(&out, sat, sn);
-        let mut sink = crate::port::Cells::new();
-        url::serialize(&mut sink, &mut out, &mut recs, r);
-        let n2 = crate::port::cells_len(&sink);
-        Some((text_of(&sink, 0, n2), scheme))
+    pub fn resolve_against(&self,base:&str,reference:&str)->Option<(String,String)> {
+        let mut url=Vec::new();let mut scheme=Vec::new();
+        if crate::nome::resolverpolicy::sp_resolve(base.as_bytes(),reference.as_bytes(),&mut url,&mut scheme)==0 {return None;}
+        Some((String::from_utf8(url).unwrap(),String::from_utf8(scheme).unwrap()))
     }
 
     /// Resolve, dispatch, cache.
@@ -230,42 +323,8 @@ impl Resources {
         if let Outcome::Found(ref b)=out { self.bytes=crate::nome::resourcepolicy::rr_charge(self.bytes,b.len() as i64); crate::nome::resourcepolicy::rr_budget(self.bytes); } out
     }
 
-    fn decode_data(&mut self, u: &str) -> Outcome {
-        use crate::nome::{dataurl, url};
-        let mut out = crate::port::Cells::new();
-        let mut recs = crate::port::Cells::new();
-        let mut tmp = crate::port::Cells::new();
-        let mut input = crate::port::Cells::new();
-        // AND FIVE FOR UTS #46, which `domain to ASCII` needs and kin
-        // cannot allocate for itself.
-        let mut i1 = crate::port::Cells::new();
-        let mut i2 = crate::port::Cells::new();
-        let mut i3 = crate::port::Cells::new();
-        let mut i4 = crate::port::Cells::new();
-        let mut i5 = crate::port::Cells::new();
-        let n = url::clean(&mut input, u.as_bytes(), 0, u.len() as i32);
-        let r = url::parse(&mut out, &mut recs, &mut tmp, &mut input, 0, n, -1, &mut i1, &mut i2, &mut i3, &mut i4, &mut i5);
-        let mut mt = crate::port::Cells::new();
-        let mut ps = crate::port::Cells::new();
-        let mut body = crate::port::Cells::new();
-        let mut text = crate::port::Cells::new();
-        let m = dataurl::process(&mut out, &mut mt, &mut ps, &mut body,
-                                 &mut text, &mut recs, r);
-        if m < 0 {
-            return Outcome::Failed(format!("`{}` is not a readable data: URL", u));
-        }
-        let mut bytes = Vec::new();
-        for i in 0..crate::port::cells_len(&body) {
-            bytes.push(crate::port::cells_at(&body, i) as u8);
-        }
+    fn decode_data(&mut self,u:&str)->Outcome {
+        let mut bytes=Vec::new();if crate::nome::resolverpolicy::sp_data(u.as_bytes(),&mut bytes)==0 {return Outcome::Failed(format!("`{}` is not a readable data: URL",u));}
         self.charge(Outcome::Found(bytes))
     }
-}
-
-fn text_of(c: &crate::port::Cells, at: i32, span: i32) -> String {
-    let mut s = String::new();
-    for i in at..at + span {
-        s.push(crate::port::cells_at(c, i) as u8 as char);
-    }
-    s
 }

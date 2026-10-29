@@ -231,6 +231,8 @@
          :task (shell "kin/scripts/hosts")}
   embedders {:doc "Does every host tree's embedder API still compile, and is it text?"
              :task (shell "kin/scripts/embedders")}
+  resolver-policy {:doc "Confined stock files and pinned HTTP policy across hosts and JS; local fixtures only."
+                   :task (shell "kin/scripts/resolver-policy")}
   resources {:doc "Do the four resource registries answer the same? (SPEC 5.3)"
              :task (shell "kin/scripts/resources")}
   limits {:doc "Is every wired bound of SPEC 5.5 configurable and named alike?"

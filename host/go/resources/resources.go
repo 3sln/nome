@@ -7,11 +7,19 @@
 package resources
 
 import (
+	"context"
 	"fmt"
-	"nome/dataurl"
+	"io"
+	"net"
+	"net/http"
 	"nome/port"
+	"nome/resolverpolicy"
 	"nome/resourcepolicy"
-	"nome/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
 )
 
 // The kinds an Outcome may be. DENIAL IS NOT ABSENCE, which is SPEC 5.3's
@@ -57,6 +65,188 @@ func (o Outcome) Len() int {
 
 type Resolver func(url string) Outcome
 
+// Stock resolvers are opt-in. Durations are milliseconds; nil options select
+// kin's documented defaults. Policy transitions belong to resolverpolicy.
+type FileOptions struct{ Extensions []string }
+type HTTPOptions struct {
+	AllowHosts        []string
+	MaxBytes, Timeout int32
+	MaxRedirects      *int32
+	DenyPrivateAddrs  *bool
+}
+
+func Files(root string, opts FileOptions) Resolver {
+	ext := strings.Join(opts.Extensions, "\n")
+	if len(opts.Extensions) > 0 && ext == "" {
+		ext = "\n"
+	}
+	return stock(root, ext, "", resolverpolicy.SpDefault(0), resolverpolicy.SpDefault(1), 0, 1, 1)
+}
+
+func HTTP(opts *HTTPOptions) Resolver {
+	max, timeout, redirects, deny, allow := resolverpolicy.SpDefault(0), resolverpolicy.SpDefault(1), resolverpolicy.SpDefault(2), resolverpolicy.SpDefault(3), ""
+	if opts != nil {
+		allow = strings.Join(opts.AllowHosts, "\n")
+		if len(opts.AllowHosts) > 0 && allow == "" {
+			allow = "\n"
+		}
+		if opts.MaxBytes != 0 {
+			max = opts.MaxBytes
+		}
+		if opts.Timeout != 0 {
+			timeout = opts.Timeout
+		}
+		if opts.MaxRedirects != nil {
+			redirects = *opts.MaxRedirects
+		}
+		if opts.DenyPrivateAddrs != nil && !*opts.DenyPrivateAddrs {
+			deny = 0
+		}
+	}
+	return stock("", "", allow, max, timeout, redirects, deny, 0)
+}
+
+func stockText(s *port.Cells, slot int32) string {
+	b := port.NewBytes()
+	resolverpolicy.SpText(s, slot, b)
+	return string(port.BytesBlob(b))
+}
+
+// realpath with a missing suffix: expose a dangling symlink's canonical target
+// to kin before a subsequent read reports ENOENT.
+func canonicalCandidate(path string, depth int) (string, error) {
+	if depth > 64 {
+		return "", fmt.Errorf("too many filesystem links")
+	}
+	real, err := filepath.EvalSymlinks(path)
+	if err == nil {
+		return filepath.Abs(real)
+	}
+	if !os.IsNotExist(err) {
+		return "", err
+	}
+	if target, e := os.Readlink(path); e == nil {
+		if !filepath.IsAbs(target) {
+			target = filepath.Join(filepath.Dir(path), target)
+		}
+		return canonicalCandidate(target, depth+1)
+	}
+	parent := filepath.Dir(path)
+	if parent == path {
+		return "", err
+	}
+	real, err = canonicalCandidate(parent, depth+1)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(real, filepath.Base(path)), nil
+}
+
+func stock(root, extensions, allow string, max, timeout, redirects, deny, files int32) Resolver {
+	var rootOnce sync.Once
+	var canonicalRoot string
+	var rootError error
+	return func(u string) Outcome {
+		s := port.NewCells()
+		resolverpolicy.SpInit(s, []byte(u), []byte(root), []byte(allow), []byte(extensions), max, timeout, redirects, deny, files)
+		ctx, cancel := context.WithTimeout(context.Background(), time.Duration(timeout)*time.Millisecond)
+		defer cancel()
+		var body []byte
+		for port.CellsAt(s, 0) != 0 {
+			body = nil
+			var text []byte
+			var err error
+			status := int32(0)
+			switch port.CellsAt(s, 0) {
+			case 1, 2:
+				path := stockText(s, 12)
+				if port.CellsAt(s, 0) == 2 {
+					path = stockText(s, 24)
+				}
+				var real string
+				if port.CellsAt(s, 0) == 2 {
+					real, err = canonicalCandidate(path, 0)
+				} else {
+					rootOnce.Do(func() {
+						canonicalRoot, rootError = filepath.EvalSymlinks(root)
+						if rootError == nil {
+							canonicalRoot, rootError = filepath.Abs(canonicalRoot)
+						}
+					})
+					real, err = canonicalRoot, rootError
+				}
+				if err == nil {
+					real, err = filepath.Abs(real)
+				}
+				text = []byte(real)
+			case 3:
+				var f *os.File
+				f, err = os.Open(stockText(s, 24))
+				if err == nil {
+					body, err = io.ReadAll(io.LimitReader(f, int64(max)+1))
+					f.Close()
+				}
+			case 4:
+				var ips []net.IPAddr
+				ips, err = net.DefaultResolver.LookupIPAddr(ctx, strings.Trim(stockText(s, 20), "[]"))
+				for _, ip := range ips {
+					text = append(text, ip.IP.To16()...)
+				}
+			case 5:
+				packed := port.NewBytes()
+				resolverpolicy.SpText(s, 26, packed)
+				ip := net.IP(port.BytesBlob(packed)[:16]).String()
+				transport := &http.Transport{Proxy: nil, DisableCompression: true, DisableKeepAlives: true, DialContext: func(c context.Context, network, address string) (net.Conn, error) {
+					_, p, e := net.SplitHostPort(address)
+					if e != nil {
+						return nil, e
+					}
+					return (&net.Dialer{}).DialContext(c, network, net.JoinHostPort(ip, p))
+				}}
+				client := &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+				var request *http.Request
+				request, err = http.NewRequestWithContext(ctx, "GET", stockText(s, 10), nil)
+				var response *http.Response
+				if err == nil {
+					response, err = client.Do(request)
+				}
+				if err == nil {
+					// Bound encoded bytes: no transparent decompression or unbounded ReadAll.
+					body, err = io.ReadAll(io.LimitReader(response.Body, int64(max)+1))
+					response.Body.Close()
+					if err == nil {
+						resolverpolicy.SpHttp(s, int32(response.StatusCode), []byte(response.Header.Get("Location")), int32(len(body)))
+					}
+				}
+				transport.CloseIdleConnections()
+				if err == nil {
+					continue
+				}
+			}
+			if err != nil {
+				status = 3
+				if os.IsNotExist(err) {
+					status = 1
+				}
+				if os.IsPermission(err) {
+					status = 2
+				}
+			}
+			if ctx.Err() != nil {
+				status = 7
+			}
+			resolverpolicy.SpApply(s, status, text, int32(len(body)))
+		}
+		message := port.NewBytes()
+		resolverpolicy.SpMessage(port.CellsAt(s, 2), message)
+		out := Outcome{Kind: int(port.CellsAt(s, 1)), Message: string(port.BytesBlob(message))}
+		if out.Kind == Found {
+			out.Bytes = body
+		}
+		return out
+	}
+}
+
 type Resources struct {
 	base      string
 	resolvers map[string]Resolver
@@ -80,14 +270,6 @@ func (r *Resources) Resolver(scheme string, f Resolver) {
 	r.resolvers[scheme] = f
 }
 
-func textOf(c *port.Cells, at, span int32) string {
-	b := make([]byte, 0, span)
-	for i := at; i < at+span; i++ {
-		b = append(b, byte(port.CellsAt(c, i)))
-	}
-	return string(b)
-}
-
 // Resolve answers the absolute form of a reference and its scheme.
 //
 // RESOLUTION IS THE URL STANDARD'S, from kin -- so a relative reference inside
@@ -105,33 +287,9 @@ func (r *Resources) Resolve(reference string) (string, string, bool) {
 // Nothing else needs this: a `<link href>` and an `<img src>` are written in
 // the document and resolve against its base, which is what `Resolve` is.
 func (r *Resources) ResolveAgainst(base, reference string) (string, string, bool) {
-	out, recs, tmp, in := port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()
-	// AND FIVE FOR UTS #46, which `domain to ASCII` needs and kin cannot
-	// allocate for itself: it maps into one, normalises into a second with
-	// a third for the ordering, decodes a label into a fourth and
-	// re-normalises it into a fifth.
-	i1, i2, i3, i4, i5 := port.NewCells(), port.NewCells(), port.NewCells(),
-		port.NewCells(), port.NewCells()
-	var baseRec int32 = -1
-	if base != "" {
-		at := int32(len(in.V))
-		n := url.Clean(in, []byte(base), 0, int32(len(base)))
-		b := url.Parse(out, recs, tmp, in, at, at+n, -1, i1, i2, i3, i4, i5)
-		if url.Field(recs, b, url.UfValid()) == 1 {
-			baseRec = b
-		}
-	}
-	at := int32(len(in.V))
-	n := url.Clean(in, []byte(reference), 0, int32(len(reference)))
-	rec := url.Parse(out, recs, tmp, in, at, at+n, baseRec, i1, i2, i3, i4, i5)
-	if url.Field(recs, rec, url.UfValid()) == 0 {
-		return "", "", false
-	}
-	scheme := textOf(out, url.Field(recs, rec, url.UfSchemeAt()),
-		url.Field(recs, rec, url.UfSchemeSpan()))
-	sink := port.NewCells()
-	url.Serialize(sink, out, recs, rec)
-	return textOf(sink, 0, int32(len(sink.V))), scheme, true
+	u, scheme := port.NewBytes(), port.NewBytes()
+	ok := resolverpolicy.SpResolve([]byte(base), []byte(reference), u, scheme)
+	return string(port.BytesBlob(u)), string(port.BytesBlob(scheme)), ok == 1
 }
 
 // Get resolves, dispatches and caches.
@@ -201,23 +359,9 @@ func (r *Resources) charge(o Outcome) Outcome {
 }
 
 func (r *Resources) decodeData(u string) Outcome {
-	out, recs, tmp, in := port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()
-	// AND FIVE FOR UTS #46, which `domain to ASCII` needs and kin cannot
-	// allocate for itself: it maps into one, normalises into a second with
-	// a third for the ordering, decodes a label into a fourth and
-	// re-normalises it into a fifth.
-	i1, i2, i3, i4, i5 := port.NewCells(), port.NewCells(), port.NewCells(),
-		port.NewCells(), port.NewCells()
-	n := url.Clean(in, []byte(u), 0, int32(len(u)))
-	rec := url.Parse(out, recs, tmp, in, 0, n, -1, i1, i2, i3, i4, i5)
-	mt, ps, body, text := port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()
-	if dataurl.Process(out, mt, ps, body, text, recs, rec) < 0 {
-		return Outcome{Kind: Failed, Message: fmt.Sprintf(
-			"`%s` is not a readable data: URL", u)}
+	b := port.NewBytes()
+	if resolverpolicy.SpData([]byte(u), b) == 0 {
+		return Outcome{Kind: Failed, Message: fmt.Sprintf("`%s` is not a readable data: URL", u)}
 	}
-	b := make([]byte, 0, len(body.V))
-	for _, c := range body.V {
-		b = append(b, byte(c))
-	}
-	return r.charge(Outcome{Kind: Found, Bytes: b})
+	return r.charge(Outcome{Kind: Found, Bytes: port.BytesBlob(b)})
 }

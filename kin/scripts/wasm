@@ -105,6 +105,8 @@ else
   exit 1
 fi
 
+if [ "${1:-}" = "--build-only" ]; then exit 0; fi
+
 # --- the SDK loads it --------------------------------------------------------
 #
 # THE SMOKE TEST IS SEPARATE FROM THE CORPUS ARM because a module that does not

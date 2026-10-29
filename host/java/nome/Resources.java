@@ -51,6 +51,107 @@ public final class Resources {
         Outcome resolve(String url);
     }
 
+    /** Opt-in stock HTTP resolver; timeout is milliseconds. */
+    public static final class HttpOptions {
+        public String[] allowHosts = new String[0];
+        public int maxBytes = Resolverpolicy.spDefault(0), timeout = Resolverpolicy.spDefault(1),
+            maxRedirects = Resolverpolicy.spDefault(2);
+        public boolean denyPrivateAddrs = true;
+    }
+    public static Resolver files(String root, String[] extensions) {
+        String ext=String.join("\n",extensions);return stock(root,extensions.length>0&&ext.isEmpty()?"\n":ext,new HttpOptions(),1);
+    }
+    public static Resolver http(HttpOptions options) { return stock("", "", options, 0); }
+    private static String stockText(Port.Cells state, int slot) {
+        Port.Bytes b=Port.newBytes(); Resolverpolicy.spText(state,slot,b);
+        return new String(Port.bytesBlob(b), java.nio.charset.StandardCharsets.UTF_8);
+    }
+    private static java.nio.file.Path canonicalCandidate(java.nio.file.Path path,int depth) throws java.io.IOException {
+        if(depth>64)throw new java.io.IOException("too many filesystem links");
+        try{return path.toRealPath();}catch(java.nio.file.NoSuchFileException ex){
+            if(java.nio.file.Files.isSymbolicLink(path)) {
+                var target=java.nio.file.Files.readSymbolicLink(path);
+                return canonicalCandidate(target.isAbsolute()?target:path.getParent().resolve(target),depth+1);
+            }
+            if(path.getParent()==null)throw ex;
+            return canonicalCandidate(path.getParent(),depth+1).resolve(path.getFileName());
+        }
+    }
+    private static Resolver stock(String root, String extensions, HttpOptions options, int mode) {
+        String joined=String.join("\n",options.allowHosts);final String allow=options.allowHosts.length>0&&joined.isEmpty()?"\n":joined;
+        final int max=options.maxBytes, timeout=options.timeout, redirects=options.maxRedirects, deny=options.denyPrivateAddrs?1:0;
+        var rootFact=new java.util.concurrent.FutureTask<java.nio.file.Path>(() -> java.nio.file.Path.of(root).toRealPath());
+        return url -> {
+            Port.Cells s=Port.newCells();
+            Resolverpolicy.spInit(s,utf8(url),utf8(root),utf8(allow),utf8(extensions),max,timeout,redirects,deny,mode);
+            long start=System.nanoTime(); byte[] body=new byte[0];
+            while (Port.cellsAt(s,0)!=0) {
+                int remaining=timeout-(int)((System.nanoTime()-start)/1000000);
+                if (remaining<=0) {Resolverpolicy.spApply(s,7,new byte[0],0);break;}
+                int action=Port.cellsAt(s,0), status=0; byte[] reply=new byte[0]; body=new byte[0];
+                try {
+                    if (action==1 || action==2) {
+                        var path=java.nio.file.Path.of(stockText(s,action==1?12:24));
+                        if(action==1){rootFact.run();try{reply=utf8(rootFact.get().toString());}catch(java.util.concurrent.ExecutionException ex){if(ex.getCause() instanceof java.io.IOException)throw (java.io.IOException)ex.getCause();throw ex;}}
+                        else reply=utf8(canonicalCandidate(path,0).toString());
+                    } else if (action==3) {
+                        try (var in=java.nio.file.Files.newInputStream(java.nio.file.Path.of(stockText(s,24)))) { body=in.readNBytes(max+1); }
+                    } else if (action==4) {
+                        String host=stockText(s,20).replace("[", "").replace("]", "");
+                        var result=new java.util.concurrent.FutureTask<java.net.InetAddress[]>(()->java.net.InetAddress.getAllByName(host));
+                        var thread=new Thread(result,"nome-dns");thread.setDaemon(true);thread.start();
+                        var ips=result.get(remaining,java.util.concurrent.TimeUnit.MILLISECONDS);
+                        var packed=new java.io.ByteArrayOutputStream();
+                        for (var ip:ips) {
+                            byte[] bytes=ip.getAddress();
+                            if (bytes.length==4) {packed.write(new byte[10]);packed.write(255);packed.write(255);}
+                            packed.write(bytes);
+                        }
+                        reply=packed.toByteArray();
+                    } else if (action==5) {
+                        Port.Bytes packed=Port.newBytes();Resolverpolicy.spText(s,26,packed);
+                        byte[] first=java.util.Arrays.copyOf(Port.bytesBlob(packed),16);
+                        String address=java.net.InetAddress.getByAddress(first).getHostAddress();
+                        if (address.contains(":")) address="["+address+"]";
+                        var work=java.nio.file.Files.createTempDirectory("nome-http-");
+                        try {
+                            var headers=work.resolve("headers");var output=work.resolve("body");
+                            var command=new ProcessBuilder("curl","--disable","--silent","--show-error","--noproxy","*","--proto","=http,https",
+                                "--max-time",String.format(java.util.Locale.ROOT,"%.3f",remaining/1000.0),"--max-filesize",Integer.toString(max),
+                                "--resolve",stockText(s,20)+":"+Port.cellsAt(s,30)+":"+address,"--dump-header",headers.toString(),
+                                "--output",output.toString(),"--",stockText(s,10));
+                            command.redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD);
+                            var process=command.start();
+                            if (!process.waitFor(remaining,java.util.concurrent.TimeUnit.MILLISECONDS)) {process.destroyForcibly();process.waitFor();status=7;}
+                            else if (process.exitValue()==28) status=7;
+                            else if (process.exitValue()==63) status=8;
+                            else if (process.exitValue()!=0) status=3;
+                            else {
+                                try (var in=java.nio.file.Files.newInputStream(output)) {body=in.readNBytes(max+1);}
+                                int code=0;String location="";
+                                for (String line:java.nio.file.Files.readAllLines(headers)) {
+                                    if (line.startsWith("HTTP/")) {code=Integer.parseInt(line.split(" ")[1]);location="";}
+                                    int colon=line.indexOf(':');
+                                    if (colon>0 && line.substring(0,colon).equalsIgnoreCase("location")) location=line.substring(colon+1).trim();
+                                }
+                                Resolverpolicy.spHttp(s,code,utf8(location),body.length);
+                            }
+                        } finally {
+                            java.nio.file.Files.deleteIfExists(work.resolve("headers"));java.nio.file.Files.deleteIfExists(work.resolve("body"));java.nio.file.Files.deleteIfExists(work);
+                        }
+                    }
+                } catch (java.util.concurrent.TimeoutException ex) {status=7;}
+                  catch (java.nio.file.NoSuchFileException ex) {status=1;}
+                  catch (java.nio.file.AccessDeniedException | SecurityException ex) {status=2;}
+                  catch (Exception ex) {status=3;}
+                if ((System.nanoTime()-start)/1000000>=timeout) status=7;
+                if (action!=5 || status!=0) Resolverpolicy.spApply(s,status,reply,body.length);
+            }
+            Port.Bytes message=Port.newBytes();Resolverpolicy.spMessage(Port.cellsAt(s,2),message);
+            return new Outcome(Port.cellsAt(s,1),Port.cellsAt(s,1)==FOUND?body:null,new String(Port.bytesBlob(message),java.nio.charset.StandardCharsets.UTF_8));
+        };
+    }
+
     private final String base;
     private final java.util.Map<String, Resolver> resolvers = new java.util.HashMap<>();
     private final java.util.Map<String, Outcome> cache = new java.util.HashMap<>();
@@ -83,14 +184,6 @@ public final class Resources {
         resolvers.put(scheme, f);
     }
 
-    private static String textOf(Port.Cells c, int at, int span) {
-        StringBuilder sb = new StringBuilder();
-        for (int i = at; i < at + span; i++) {
-            sb.append((char) (Port.cellsAt(c, i) & 0xFF));
-        }
-        return sb.toString();
-    }
-
     private static byte[] utf8(String s) {
         return s.getBytes(java.nio.charset.StandardCharsets.UTF_8);
     }
@@ -114,32 +207,10 @@ public final class Resources {
      * written in `css/theme.css` means `css/cat.png` however deep the
      * document sits.
      */
-    public String[] resolveAgainst(String against, String reference) {
-        Port.Cells out = Port.newCells(), recs = Port.newCells();
-        Port.Cells tmp = Port.newCells(), in = Port.newCells();
-        // AND FIVE FOR UTS #46, which `domain to ASCII` needs and kin
-        // cannot allocate for itself.
-        Port.Cells i1 = Port.newCells(), i2 = Port.newCells();
-        Port.Cells i3 = Port.newCells(), i4 = Port.newCells();
-        Port.Cells i5 = Port.newCells();
-        int baseRec = -1;
-        if (!against.isEmpty()) {
-            byte[] bb = utf8(against);
-            int at = Port.cellsLen(in);
-            int n = Url.clean(in, bb, 0, bb.length);
-            int b = Url.parse(out, recs, tmp, in, at, at + n, -1, i1, i2, i3, i4, i5);
-            if (Url.field(recs, b, Url.ufValid()) == 1) baseRec = b;
-        }
-        byte[] rb = utf8(reference);
-        int at = Port.cellsLen(in);
-        int n = Url.clean(in, rb, 0, rb.length);
-        int rec = Url.parse(out, recs, tmp, in, at, at + n, baseRec, i1, i2, i3, i4, i5);
-        if (Url.field(recs, rec, Url.ufValid()) == 0) return null;
-        String scheme = textOf(out, Url.field(recs, rec, Url.ufSchemeAt()),
-                               Url.field(recs, rec, Url.ufSchemeSpan()));
-        Port.Cells sink = Port.newCells();
-        Url.serialize(sink, out, recs, rec);
-        return new String[] { textOf(sink, 0, Port.cellsLen(sink)), scheme };
+    public String[] resolveAgainst(String against,String reference) {
+        var url=Port.newBytes();var scheme=Port.newBytes();
+        if(Resolverpolicy.spResolve(utf8(against),utf8(reference),url,scheme)==0)return null;
+        return new String[]{new String(Port.bytesBlob(url),java.nio.charset.StandardCharsets.UTF_8),new String(Port.bytesBlob(scheme),java.nio.charset.StandardCharsets.UTF_8)};
     }
 
     /** Resolve, dispatch, cache. */
@@ -185,24 +256,7 @@ public final class Resources {
 
 
     private Outcome decodeData(String url) {
-        Port.Cells out = Port.newCells(), recs = Port.newCells();
-        Port.Cells tmp = Port.newCells(), in = Port.newCells();
-        // AND FIVE FOR UTS #46, which `domain to ASCII` needs and kin
-        // cannot allocate for itself.
-        Port.Cells i1 = Port.newCells(), i2 = Port.newCells();
-        Port.Cells i3 = Port.newCells(), i4 = Port.newCells();
-        Port.Cells i5 = Port.newCells();
-        byte[] ub = utf8(url);
-        int n = Url.clean(in, ub, 0, ub.length);
-        int rec = Url.parse(out, recs, tmp, in, 0, n, -1, i1, i2, i3, i4, i5);
-        Port.Cells mt = Port.newCells(), ps = Port.newCells();
-        Port.Cells body = Port.newCells(), text = Port.newCells();
-        if (Dataurl.process(out, mt, ps, body, text, recs, rec) < 0) {
-            return Outcome.failed("`" + url + "` is not a readable data: URL");
-        }
-        int len = Port.cellsLen(body);
-        byte[] b = new byte[len];
-        for (int i = 0; i < len; i++) b[i] = (byte) Port.cellsAt(body, i);
-        return charge(Outcome.found(b));
+        var bytes=Port.newBytes();if(Resolverpolicy.spData(utf8(url),bytes)==0)return Outcome.failed("`"+url+"` is not a readable data: URL");
+        return charge(Outcome.found(Port.bytesBlob(bytes)));
     }
 }

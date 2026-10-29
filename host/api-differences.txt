@@ -115,3 +115,10 @@ driver           Rust exposes the expansion loop's state as a value a host can
 # D1192 / PR.A0: Config.limit is shared by all four native hosts, so it adds
 # no exception row. C/C++/wasm/JS/pod now expose render, Medium, settings and
 # limits as forwarding bindings; their own gates check PDF bytes and refusals.
+
+# D1193 / PR.C1: opt-in stock files/http are available in native resources
+# modules and JS factories. C config_files/config_http, C++ Config.files/http
+# and pod config-files/config-http register their native equivalents. Native
+# Rust/Java HTTP transport requires curl; JS files require Node. Browser HTTP
+# with private-address denial fails closed because fetch cannot expose DNS or
+# pin a peer. These capability limits do not install any default resolver.

@@ -25,6 +25,7 @@ cd "$(dirname "$0")/../.."
 # EVERY PROGRAM THIS RUNS ON A FOREIGN RUNTIME IS CAPPED -- see `kin/scripts/cap`,
 # and D845 for the twenty-five hours that asked for it.
 nome_cap="$(pwd)/kin/scripts/cap"
+resource_harness=${NOME_RESOURCE_HARNESS:-resources}
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/nome-res.XXXXXX")
 trap 'rm -rf "$work"' EXIT
@@ -61,7 +62,7 @@ cp host/rust/src/resources.rs "$work/rust/resources.rs"
 ( for m in $(ls gen/rust/nome | sed 's/\.rs$//'); do
     echo "pub mod $m;"
   done ) > "$work/rust/nome.rs"
-cp kin/scripts/resources.rs "$work/rust/main.rs"
+cp "kin/scripts/$resource_harness.rs" "$work/rust/main.rs"
 if build=$(cd "$work/rust" && rustc -O -o prog main.rs 2>&1); then
   if out=$(cd "$work/rust" && ./prog "$fixture" 2>&1); then
     report rust "$out"
@@ -76,12 +77,13 @@ fi
 mkdir -p "$work/go/port" "$work/go/resources"
 cp host/go/port/port.go "$work/go/port/port.go"
 cp host/go/resources/resources.go "$work/go/resources/resources.go"
-for m in resourcepolicy url base64 mime dataurl limits idna idnatable punycode normalize nztable cells bidi bctable bptable jntable mirrortable; do
+for m in $(ls gen/go); do
   mkdir -p "$work/go/$m"
   cp "gen/go/$m/$m.go" "$work/go/$m/"
 done
 printf 'module nome\n\ngo 1.21\n' > "$work/go/go.mod"
 cp kin/scripts/resources.go "$work/go/main.go"
+if [ "$resource_harness" != resources ]; then cp "kin/scripts/$resource_harness.go" "$work/go/main.go"; fi
 if build=$(cd "$work/go" && go build -o prog . 2>&1); then
   if out=$(cd "$work/go" && ./prog "$fixture" 2>&1); then
     report go "$out"
@@ -101,23 +103,9 @@ JDK="${NOME_JDK:-/opt/homebrew/opt/openjdk}"
 [ -x "$JDK/bin/javac" ] || JDK=$(/usr/libexec/java_home 2>/dev/null || true)
 if [ -x "$JDK/bin/javac" ]; then
   mkdir -p "$work/java/nome"
-  cp gen/java/nome/Resourcepolicy.java gen/java/nome/Url.java gen/java/nome/Base64.java gen/java/nome/Mime.java \
-     gen/java/nome/Dataurl.java gen/java/nome/Limits.java \
-     gen/java/nome/Idna.java gen/java/nome/Idnatable.java \
-     gen/java/nome/Punycode.java gen/java/nome/Normalize.java \
-     gen/java/nome/Nztable.java gen/java/nome/Cells.java \
-     gen/java/nome/Bidi.java gen/java/nome/Bctable.java \
-     gen/java/nome/Bptable.java gen/java/nome/Jntable.java \
-     gen/java/nome/Mirrortable.java \
-     host/java/nome/Port.java \
-     host/java/nome/Resources.java "$work/java/nome/"
-  cp kin/scripts/resources.java "$work/java/Main.java"
-  if build=$(cd "$work/java" && "$JDK/bin/javac" -encoding UTF-8 -d . nome/Port.java nome/Resourcepolicy.java nome/Url.java \
-        nome/Base64.java nome/Mime.java nome/Dataurl.java nome/Limits.java \
-        nome/Idna.java nome/Idnatable.java nome/Punycode.java nome/Normalize.java \
-        nome/Nztable.java nome/Cells.java nome/Bidi.java nome/Bctable.java \
-        nome/Bptable.java nome/Jntable.java nome/Mirrortable.java \
-        nome/Resources.java Main.java 2>&1); then
+  cp gen/java/nome/*.java host/java/nome/Port.java host/java/nome/Resources.java "$work/java/nome/"
+  cp "kin/scripts/$resource_harness.java" "$work/java/Main.java"
+  if build=$(cd "$work/java" && "$JDK/bin/javac" -encoding UTF-8 -d . nome/*.java Main.java 2>&1); then
     if out=$(cd "$work/java" && "$JDK/bin/java" Main "$fixture" 2>&1); then
       report java "$out"
     else
@@ -133,17 +121,8 @@ fi
 # --- C# ---------------------------------------------------------------------
 if command -v dotnet > /dev/null 2>&1; then
   mkdir -p "$work/cs"
-  cp gen/csharp/Nome/Resourcepolicy.cs gen/csharp/Nome/Url.cs gen/csharp/Nome/Base64.cs gen/csharp/Nome/Mime.cs \
-     gen/csharp/Nome/Dataurl.cs gen/csharp/Nome/Limits.cs \
-     gen/csharp/Nome/Idna.cs gen/csharp/Nome/Idnatable.cs \
-     gen/csharp/Nome/Punycode.cs gen/csharp/Nome/Normalize.cs \
-     gen/csharp/Nome/Nztable.cs gen/csharp/Nome/Cells.cs \
-     gen/csharp/Nome/Bidi.cs gen/csharp/Nome/Bctable.cs \
-     gen/csharp/Nome/Bptable.cs gen/csharp/Nome/Jntable.cs \
-     gen/csharp/Nome/Mirrortable.cs \
-     host/csharp/Nome/Port.cs \
-     host/csharp/Nome/Resources.cs "$work/cs/"
-  cp kin/scripts/resources.cs "$work/cs/Program.cs"
+  cp gen/csharp/Nome/*.cs host/csharp/Nome/Port.cs host/csharp/Nome/Resources.cs "$work/cs/"
+  cp "kin/scripts/$resource_harness.cs" "$work/cs/Program.cs"
   cat > "$work/cs/cs.csproj" <<'PROJ'
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>

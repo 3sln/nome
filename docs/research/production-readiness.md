@@ -190,3 +190,50 @@ original sources and removed mutation lock were verified before the final sweep.
 No acceptance fixture, contract, reference or threshold was changed. Postcommit
 drift runs before push. Go execution-thread isolation remains open; PR.A0 is
 intentionally marked partial rather than claiming that requirement is complete.
+
+## C1 resolver policy (D1193)
+
+All four native hosts and the JS SDK now expose opt-in `files` and `http`
+resolvers. Configuration never registers either implicitly. The pure
+`kin/resolverpolicy.kin` state machine owns URL admission, canonical component
+confinement, extensions, every DNS address, redirect policy, byte ceilings and
+outcome classification. Hosts perform canonicalization, DNS, pinned connections,
+stream reads and monotonic clock I/O. Native URL/data adapters also use kin.
+
+A file resolver pins its canonical root on first use. Traversal, sibling-prefix
+matches, escaped symlinks and dangling symlink escapes produce Denied rather
+than Absent. HTTP defaults to a 32 MiB response, 30 seconds, five redirects and
+public addresses only. Each hop checks all answers and connects to an approved
+address; transport automatic redirects and proxies are disabled. Cross-host
+redirects require explicit allow-list membership. Timeouts become the cached
+Failed outcome `resolver-timeout`. Browser JS fails closed when DNS inspection
+and pinning are unavailable; an explicit `denyPrivateAddrs: false` opts into
+browser fetch. The C/C++ and pod configuration APIs expose the same stock
+factories; wasm exports the policy state machine for the SDK. Rust and Java use
+the local curl executable for HTTP transport, with user curl configuration
+disabled. Missing transport is a cached failure. See [security](../security.md).
+
+The local-only `bb resolver-policy` gate exercises 26 cases in every native
+host and JS: unregistered schemes, valid/missing files, root pinning, extension
+refusals, traversal, static/dangling symlink escapes, private IPv4/IPv6, bounded
+and unbounded-length oversized replies, timeout, same/cross-host redirects,
+allow-list admission, redirect cycles, zero redirects and empty grants. Unit
+laws supply mixed DNS answers and a redirect that changes to a private answer,
+without relying on external DNS. The gate also checks cached failures, no
+payload on refusal, browser fail-closed behavior, callback exceptions, secure
+transport temporary directories and hostile curl configuration.
+
+Four compiling mutations produce assertion-RED results: ignoring later DNS
+answers, trusting an escaped canonical path, classifying timeout as absence,
+and disabling the native default private-address denial. Sources restore in
+`finally`; re-emission and full unit/engine run after restoration. Evidence,
+including the preserved pre-change source hashes and four-host PDF inventory,
+is in `data/d1193/`. No acceptance reference or threshold changes. C2 limits
+remain the next separate slice; A0's Go configuration isolation issue remains
+open.
+
+Final C1 validation: 19 sequential foreground gates pass with exit 0 and no
+`FAIL`, including all bindings/embedders, resolver-policy, acceptance-check and
+acceptance verification (72/72), unit (1411 per Go/Rust/C#) and engine (3351).
+The preserved D1192 drivers and final C1 drivers produce identical PDFs for all
+1088 tracked HTML, small-document, book and SVG inputs in all four hosts.

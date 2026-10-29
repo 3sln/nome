@@ -2323,6 +2323,35 @@ the previous one was wrong rather than to quietly stop being wrong.)
 Resolution is also where the resource limits of §5.5 are enforced, because it is
 the one place every byte enters.
 
+Stock resolvers are opt-in factories; **none is registered by default**, including
+`file`. `files(root, {extensions})` pins the canonical root at first use,
+canonicalizes each candidate, compares
+whole path components and denies a symlink escaping that root, including a
+dangling link. Retargeting the root alias never changes that grant. File URLs name
+absolute paths under the canonical root. Extensions are an optional exact list
+including the dot, checked on the canonical target; an empty list permits any
+extension. Policy denial is `denied`, never `absent`.
+
+`http({allowHosts, maxBytes, timeout, maxRedirects, denyPrivateAddrs})` defaults to
+32 MiB, 30,000 milliseconds, five redirects and private-address denial. An empty
+host list permits public hosts; a nonempty list restricts every request to those
+canonical hostnames. Redirects may stay on their host; a different host requires
+explicit admission in `allowHosts`. Every hop resolves DNS anew, checks **every**
+returned address, and pins the actual connection to an approved address while
+retaining the URL's HTTP Host and TLS certificate identity. Loopback, link-local,
+private, metadata, special-use and non-global IPv6 addresses are denied by default.
+Proxies, automatic redirects and transport decompression are disabled. Timeouts
+are the named `failed("resolver-timeout")` outcome, cached for the run like other
+final outcomes. Oversize bodies are `denied("resolver-max-bytes")`.
+
+The policy state machine is kin's; hosts supply canonical paths, DNS answers,
+bounded bytes and transport results. Java and Rust use curl with its config file
+disabled. Node supplies DNS and pinned HTTP; browser fetch cannot provide those
+primitives, so the JS stock HTTP resolver denies protected browser requests.
+Disabling private-address denial explicitly enables browser fetch, still bounded
+by size, time, host and redirect policy where the browser exposes the response.
+See [resolver security](docs/security.md) for binding spellings and local gates.
+
 ### 5.4 The `Task` port
 
 See §6.

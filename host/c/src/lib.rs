@@ -208,6 +208,21 @@ pub type ResolverFn = extern "C" fn(*const u8, i32, *mut i32,
                                     *mut std::ffi::c_void) -> *const u8;
 
 #[no_mangle]
+pub unsafe extern "C" fn nome_config_files(cfg:*mut nome_api::Config,root:*const u8,rn:i32,extensions:*const u8,en:i32)->i32 {
+    guard(-1, || {let Some(k)=cfg.as_mut() else{return -1};
+        let root=text(root,rn);let ext=text(extensions,en);let extensions:Vec<_>=ext.lines().collect();
+        let resolver=resources::files(&root,&extensions);k.resolver("file",move |u|resolver(u));0})
+}
+#[no_mangle]
+pub unsafe extern "C" fn nome_config_http(cfg:*mut nome_api::Config,hosts:*const u8,hn:i32,max:i32,timeout:i32,redirects:i32,deny:i32)->i32 {
+    guard(-1, || {let Some(k)=cfg.as_mut() else{return -1};let mut options=resources::HttpOptions::default();
+        options.allow_hosts=text(hosts,hn).lines().map(str::to_owned).collect();
+        if max!=0 {options.max_bytes=max;}if timeout!=0 {options.timeout=timeout;}if redirects>=0 {options.max_redirects=redirects;}options.deny_private_addrs=deny!=0;
+        let resolver:Rc<dyn Fn(&str)->resources::Outcome>=Rc::from(resources::http(options));
+        for scheme in ["http","https"] {let r=resolver.clone();k.resolver(scheme,move |u|r(u));}0})
+}
+
+#[no_mangle]
 pub unsafe extern "C" fn nome_config_resolver(cfg: *mut nome_api::Config,
                                               scheme: *const u8, len: i32,
                                               f: ResolverFn,

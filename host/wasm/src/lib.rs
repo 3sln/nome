@@ -42,7 +42,7 @@ thread_local! {
     /// up as a document whose `@import` was never seen because an earlier case had
     /// supplied different bytes for the same name.
     static SUPPLIED: RefCell<std::collections::HashMap<(i32, String),
-                                                      Option<Vec<u8>>>> =
+                                                      resources::Outcome>> =
         RefCell::new(std::collections::HashMap::new());
     /// AND WHAT IT WAS ASKED FOR AND DID NOT HAVE, per document, in the order asked.
     /// This is the list the SDK reads between rounds: it is exactly what the resolve
@@ -450,10 +450,9 @@ pub unsafe extern "C" fn nome_config_resolver(cfg: i32, p: *const u8, len: i32) 
                 let key = (h, u.to_string());
                 let have = SUPPLIED.with(|s| s.borrow().get(&key).cloned());
                 match have {
-                    Some(Some(b)) => resources::Outcome::Found(b),
+                    Some(outcome) => outcome,
                     // SAID TO BE MISSING, which is final and is not the same as an
                     // empty stylesheet.
-                    Some(None) => resources::Outcome::Absent,
                     None => {
                         WANTED.with(|w| {
                             let mut w = w.borrow_mut();
@@ -486,7 +485,7 @@ pub unsafe extern "C" fn nome_supply(h: i32, up: *const u8, ulen: i32,
     let url = text(up, ulen);
     let b = bytes(bp, blen);
     SUPPLIED.with(|s| {
-        s.borrow_mut().insert((h, url), Some(b));
+        s.borrow_mut().insert((h, url), resources::Outcome::Found(b));
     });
 }
 
@@ -499,7 +498,7 @@ pub unsafe extern "C" fn nome_supply(h: i32, up: *const u8, ulen: i32,
 pub unsafe extern "C" fn nome_supply_absent(h: i32, up: *const u8, ulen: i32) {
     let url = text(up, ulen);
     SUPPLIED.with(|s| {
-        s.borrow_mut().insert((h, url), None);
+        s.borrow_mut().insert((h, url), resources::Outcome::Absent);
     });
 }
 
@@ -879,4 +878,41 @@ pub unsafe extern "C" fn nome_value(h: i32, el: i32, p: *const u8,
                                     len: i32) -> i32 {
     let prop = text(p, len);
     with(h, 0, |d| said(d.value(el, &prop)))
+}
+
+// Stock policy arenas live across awaited SDK I/O; the SDK releases every handle.
+thread_local! {
+    static STOCK: RefCell<Vec<Option<crate::port::Cells>>> = RefCell::new(Vec::new());
+}
+#[no_mangle]
+pub unsafe extern "C" fn nome_stock_init(up:*const u8,un:i32,rp:*const u8,rn:i32,ap:*const u8,an:i32,ep:*const u8,en:i32,max:i32,timeout:i32,redirects:i32,deny:i32,files:i32)->i32 {
+    let mut state=crate::port::Cells::new();
+    crate::nome::resolverpolicy::sp_init(&mut state,&bytes(up,un),&bytes(rp,rn),&bytes(ap,an),&bytes(ep,en),max,timeout,redirects,deny,files);
+    STOCK.with(|s| {let mut s=s.borrow_mut();if let Some(h)=s.iter().position(Option::is_none) {s[h]=Some(state);h as i32}else{s.push(Some(state));(s.len()-1) as i32}})
+}
+#[no_mangle]
+pub extern "C" fn nome_stock_cell(h:i32,slot:i32)->i32 {STOCK.with(|s| crate::port::cells_at(s.borrow()[h as usize].as_ref().unwrap(),slot))}
+#[no_mangle]
+pub extern "C" fn nome_stock_text(h:i32,slot:i32)->i32 {
+    let mut out=Vec::new();STOCK.with(|s| crate::nome::resolverpolicy::sp_text(s.borrow_mut()[h as usize].as_mut().unwrap(),slot,&mut out));
+    let n=out.len() as i32;RESULT.with(|r|*r.borrow_mut()=out);n
+}
+#[no_mangle]
+pub unsafe extern "C" fn nome_stock_apply(h:i32,status:i32,p:*const u8,n:i32,size:i32,http:i32) {
+    let reply=bytes(p,n);STOCK.with(|s| {let mut s=s.borrow_mut();let state=s[h as usize].as_mut().unwrap();
+        if http==1 {crate::nome::resolverpolicy::sp_http(state,status,&reply,size);}else{crate::nome::resolverpolicy::sp_apply(state,status,&reply,size);}});
+}
+#[no_mangle]
+pub extern "C" fn nome_stock_message(h:i32)->i32 {
+    let reason=nome_stock_cell(h,2);let mut out=Vec::new();crate::nome::resolverpolicy::sp_message(reason,&mut out);
+    let n=out.len() as i32;RESULT.with(|r|*r.borrow_mut()=out);n
+}
+#[no_mangle]
+pub extern "C" fn nome_stock_drop(h:i32) {STOCK.with(|s|s.borrow_mut()[h as usize]=None);}
+#[no_mangle]
+pub extern "C" fn nome_stock_default(kind:i32)->i32 {crate::nome::resolverpolicy::sp_default(kind)}
+#[no_mangle]
+pub unsafe extern "C" fn nome_supply_outcome(h:i32,up:*const u8,un:i32,kind:i32,mp:*const u8,mn:i32) {
+    let outcome=if kind==2 {resources::Outcome::Denied(text(mp,mn))}else{resources::Outcome::Failed(text(mp,mn))};
+    SUPPLIED.with(|s|s.borrow_mut().insert((h,text(up,un)),outcome));
 }

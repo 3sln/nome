@@ -66,6 +66,13 @@ CASES = [("invoice-services", 0, [38400, 51200, 51200, 0, 0]),
          ("geometry", 0, [25600, 16000, 19200, 1, 0])]
 put("cases.json", json.dumps(CASES))
 
+# C1: stock file factories must move actual PDF geometry through each binding.
+stock_css="div{height:37px;background:#123456}"
+put("stock.css",stock_css)
+stock_source='<!doctype html><html lang="en"><title>Stock resolver</title><head><style>body{margin:0}div{height:11px;background:red}</style>LINK</head><body><div></div></body></html>'
+put("stock.html",stock_source.replace('LINK','<link rel=stylesheet href="'+(work.resolve()/'stock.css').as_uri()+'">'))
+put("stock-reference.html",stock_source.replace('LINK','<style>'+stock_css+'</style>'))
+
 RUST = r'''
 #![allow(dead_code,unused_mut,unused_variables,unused_parens)]
 mod nome; mod nome_api; mod port; mod resources;
@@ -90,6 +97,10 @@ fn main() {
         let bytes=e.render(&src,Medium{inline:a[0],first_room:a[1],next_room:a[2],mode:a[3],dir:a[4]});
         std::fs::write(format!("{root}/rust-{i}.pdf"),bytes).unwrap();
     }
+    let c=config(false);let e=Engine::new(&c);let src=std::fs::read_to_string(format!("{root}/stock-reference.html")).unwrap();
+    std::fs::write(format!("{root}/rust-stock.pdf"),e.render(&src,Medium{inline:19200,first_room:12800,next_room:16000,mode:0,dir:0})).unwrap();
+    let c=config(false);let e=Engine::new(&c);let src=std::fs::read_to_string(format!("{root}/stock.html")).unwrap();
+    std::fs::write(format!("{root}/rust-stock-control.pdf"),e.render(&src,Medium{inline:19200,first_room:12800,next_room:16000,mode:0,dir:0})).unwrap();
     // Read every configured kind through the actual port, including replacement.
     for (i,name) in ["rounds","depth","nodes","bytes","pages","resource","expansions"].iter().enumerate() {
         let mut c=config(false); c.limit(name,123); c.limit(name,321);
@@ -130,6 +141,14 @@ int main(int argc,char **argv) {
     check(b!=NULL && len>0); snprintf(path,sizeof(path),"%s/c-%d.pdf",argv[1],i); f=fopen(path,"wb"); check(f!=NULL); check(fwrite(b,1,len,f)==(size_t)len); fclose(f);
     nome_bytes_free(b,len); free(s); nome_engine_free(e); nome_config_free(c);
  }
+ {
+    nome_config *c=config(0);check(nome_config_files(c,argv[1],(int)strlen(argv[1]),".css",4)==0);check(nome_config_http(c,"",0,0,0,-1,1)==0);
+    nome_engine *e=nome_engine_new(c);snprintf(path,sizeof(path),"%s/stock.html",argv[1]);FILE *f=fopen(path,"rb");check(f!=NULL);
+    fseek(f,0,SEEK_END);long n=ftell(f);rewind(f);char *src=malloc(n);check(fread(src,1,n,f)==(size_t)n);fclose(f);
+    int len=0;const uint8_t *bytes=nome_render(e,src,(int)n,nome_medium_new(19200,12800,16000,0,0),&len);check(bytes!=NULL);
+    snprintf(path,sizeof(path),"%s/c-stock.pdf",argv[1]);f=fopen(path,"wb");check(f!=NULL);check(fwrite(bytes,1,len,f)==(size_t)len);fclose(f);
+    nome_bytes_free(bytes,len);free(src);nome_engine_free(e);nome_config_free(c);
+ }
  for(int i=0;i<2;i++) {
     const char *name=i?"pages":"nodes"; nome_config *c=config(0);
     check(nome_config_limit(c,name,5,0)==0); nome_engine *e=nome_engine_new(c);
@@ -160,6 +179,11 @@ int main(int argc,char **argv) {
    auto bytes=e.render(src,nome::Medium(a[i][0],a[i][1],a[i][2],a[i][3],a[i][4]));
    std::ofstream out(root+"/cpp-"+std::to_string(i)+".pdf",std::ios::binary); out.write(reinterpret_cast<const char*>(bytes.data()),bytes.size());
  }
+ {
+   nome::Config c;c.setting("pdf-ua","no").limit("nodes",20000).limit("pages",1000).files(root,".css").http();nome::Engine e(c);
+   std::ifstream f(root+"/stock.html");std::string src((std::istreambuf_iterator<char>(f)),{});auto bytes=e.render(src,nome::Medium(19200,12800,16000));
+   std::ofstream out(root+"/cpp-stock.pdf",std::ios::binary);out.write(reinterpret_cast<const char*>(bytes.data()),bytes.size());
+ }
  for(auto name:{"nodes","pages"}) {
    nome::Config c; c.setting("pdf-ua","no").limit("nodes",20000).limit("pages",1000).limit(name,0);
    nome::Engine e(c); bool refused=false;
@@ -177,7 +201,7 @@ JS = r'''
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
 const [sdk,wasm,root]=process.argv.slice(2);
-const {load,Medium}=await import(sdk);
+const {load,Medium,files,http}=await import(sdk);
 const cases=JSON.parse(fs.readFileSync(root+'/cases.json'));
 const nome=await load(wasm);
 for (const [i,[name,ua,a]] of cases.entries()) {
@@ -200,6 +224,8 @@ for (const [i,[name,ua,a]] of cases.entries()) {
   await e.render('<!doctype html><html lang=en><title>Another</title><div style="width:40px;height:40px;background:red"></div></html>',new Medium(19200,12800,16000));
   assert.deepEqual(Buffer.from(bytes),fs.readFileSync(`${root}/js-${i}.pdf`));
 }
+const stockEngine=nome.config().setting('pdf-ua','no').limit('nodes',20000).limit('pages',1000).resolver('file',files(root,{extensions:['.css']})).resolver('http',http()).build();
+fs.writeFileSync(root+'/js-stock.pdf',await stockEngine.render(fs.readFileSync(root+'/stock.html','utf8'),new Medium(19200,12800,16000)));
 for (const name of ['nodes','pages']) {
   const n=await load(wasm);
   const e=n.config().setting('pdf-ua','no').limit('nodes',20000).limit('pages',1000).limit(name,0).build();
@@ -235,6 +261,8 @@ POD = r'''
     (let [c (config (= ua 1)) e (n/engine c) m (apply n/medium a)
           b (n/render e (slurp (str root "/" name ".html")) m)]
       (check (string? b)) (save (str root "/pod-" i ".pdf") (unhex b))))
+  (let [c (config false) _ (n/config-files c root ".css") _ (n/config-http c "" 0 0 -1 1) e (n/engine c)]
+    (save (str root "/pod-stock.pdf") (unhex (n/render e (slurp (str root "/stock.html")) (n/medium 19200 12800 16000 0 0)))))
   (doseq [name ["nodes" "pages"]]
     (let [c (config false) _ (n/config-limit c name 0) e (n/engine c) m (n/medium 19200 12800 16000 0 0)
           msg (try (n/render e "<p>limit</p>" m) "no refusal" (catch Exception err (.getMessage err)))]
@@ -253,6 +281,9 @@ POD = r'''
 
 
 def compare(arm):
+    if arm in ["c","cpp","js","pod"]:
+        assert (work/f"{arm}-stock.pdf").read_bytes()==(work/"rust-stock.pdf").read_bytes(), f"{arm} stock files did not reach rendering"
+        print(f"  ok   {arm}: stock file resolver moves PDF geometry and matches inline reference")
     for i in range(len(CASES)):
         expected = (work / f"rust-{i}.pdf").read_bytes()
         actual = (work / f"{arm}-{i}.pdf").read_bytes()
@@ -346,6 +377,7 @@ try:
     (ref / "main.rs").write_text(RUST)
     run(["rustc", "-O", "--edition", "2021", "-A", "warnings", "-o", ref / "reference", ref / "main.rs"])
     run([ref / "reference", work])
+    assert (work/"rust-stock.pdf").read_bytes()!=(work/"rust-stock-control.pdf").read_bytes(), "stock resolver control must move PDF bytes"
     assert (work / "rust-0.pdf").read_bytes() != (work / "rust-1.pdf").read_bytes(), "setting control must move PDF bytes"
     assert (work / "rust-4.pdf").read_bytes() != (work / "rust-5.pdf").read_bytes(), "medium control must move PDF bytes"
     if mode == "capi":

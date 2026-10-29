@@ -66,6 +66,23 @@ func main() {
 		}
 	}
 
+	// SPEC 5.3: a stock resolver is opt-in and feeds the ordinary sheet cache.
+	{
+	 root,err:=os.MkdirTemp("","nome-engine-policy-");if err!=nil {panic(err)};defer os.RemoveAll(root)
+	 root,err=filepath.EvalSymlinks(root);if err!=nil {panic(err)}
+	 if err=os.WriteFile(filepath.Join(root,"theme.css"),[]byte("#stock{color:purple}"),0600);err!=nil {panic(err)}
+	 cfg:=nomeapi.NewConfig();cfg.BaseURL="file://"+root+"/doc.html"
+	 cfg.Resolver("file",resources.Files(root,resources.FileOptions{Extensions:[]string{".css"}}))
+	 engine:=nomeapi.New(cfg);doc:=engine.Expand(`<style>#stock{color:green}</style><link rel=stylesheet href=theme.css><p id=stock>ok</p>`)
+	 check("stock resolver: before resolve keeps inline sheet",doc.Value(byID(doc,"stock"),"color"),"green")
+	 doc.Resolve(engine)
+	 check("stock resolver: confined file reaches cascade",doc.Value(byID(doc,"stock"),"color"),"purple")
+	 check("stock resolver: repeat resolve keeps parsed bytes",fmt.Sprint(doc.Resolve(engine)),"0")
+	 cfg2:=nomeapi.NewConfig();cfg2.BaseURL=cfg.BaseURL
+	 engine2:=nomeapi.New(cfg2);doc2:=engine2.Expand(`<style>#stock{color:green}</style><link rel=stylesheet href=theme.css><p id=stock>ok</p>`);doc2.Resolve(engine2)
+	 check("stock resolver: default config grants no file access",doc2.Value(byID(doc2,"stock"),"color"),"green")
+	}
+
 	// GCPM 3 2.6/2.7: distinct generated pseudos, with originating-element
 	// selectors and inheritance. Parsing/cascade is preparation, not placement.
 	{

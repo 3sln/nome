@@ -80,6 +80,15 @@ int32_t nome_config_setting(nome_config *cfg, const char *name, int32_t name_len
 int32_t nome_config_limit(nome_config *cfg, const char *name, int32_t name_len,
                           int32_t value);
 
+/* Opt-in stock resolvers. Lists are newline-separated canonical names.
+ * HTTP: max_bytes/timeout_ms=0 and max_redirects=-1 choose kin defaults;
+ * deny_private_addrs=1 is the secure default. Registers http and https. */
+int32_t nome_config_files(nome_config *cfg, const char *root, int32_t root_len,
+                          const char *extensions, int32_t extensions_len);
+int32_t nome_config_http(nome_config *cfg, const char *allow_hosts, int32_t hosts_len,
+                         int32_t max_bytes, int32_t timeout_ms, int32_t max_redirects,
+                         int32_t deny_private_addrs);
+
 /* Page-area geometry in LayoutUnits (1/64 CSS px). Mode/dir are kin writing-mode
  * codes: horizontal-tb=0, ltr=0. First/next room are block-axis space. */
 typedef struct {
