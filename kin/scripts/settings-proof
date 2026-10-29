@@ -15,8 +15,26 @@ for mode in ['capi','wasm','pod','embedders']:
         assert r.returncode==0 and 'FAIL' not in log.read_text(),log.read_text()[-6000:]
         receipt=json.loads(path.read_text())
     assert receipt['stamp']==stamp,(mode,'stale settings receipt')
+    assert receipt['refusals']=={'tagged-nup':'imposition-tagged-pdf','unsupported-fold':'imposition-unsupported-fold'},mode
     values=receipt['settings']
     assert values['extensions-off']!=values['extensions-on'],(mode,'extensions do not move the bytes')
+    for left,right in [('settings-base','settings-two'),('settings-base','settings-four'),('settings-two','settings-fold'),('settings-fold','settings-fold-short'),('settings-base','settings-long'),('settings-long','settings-short')]:
+        assert values[left]!=values[right],(mode,left,right,'settings do not move the bytes')
+
     if want is None:want=values
     assert values==want,(mode,'settings bytes differ across bindings')
     print('  ok   settings move PDF bytes: '+', '.join(receipt['arms']),flush=True)
+
+subprocess.run([str(repo/'kin/scripts/emit')],cwd=repo,stdout=subprocess.DEVNULL,check=True)
+with Path('/tmp/nome-g-settings-driver-build.txt').open('wb') as out:
+    result=subprocess.run([str(repo/'kin/scripts/driver'),'build'],cwd=repo,stdout=out,stderr=subprocess.STDOUT)
+text=Path('/tmp/nome-g-settings-driver-build.txt').read_text()
+assert result.returncode==0 and 'FAIL' not in text,text[-5000:]
+driver=None
+for line in text.splitlines():
+    if not line.startswith('  ok'):continue
+    for separator in [' into ',' in ']:
+        if separator in line:driver=Path(line.split(separator,1)[1].strip())
+assert driver is not None,'driver build did not report its path'
+result=subprocess.run([str(repo/'kin/scripts/cap'),'900','python3',str(repo/'kin/scripts/imposition-proof'),str(driver)],cwd=repo)
+assert result.returncode==0,'four-host imposition oracle failed'

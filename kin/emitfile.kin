@@ -2,7 +2,10 @@
 ;; at the keys ef-picture-keys requests and the existing SPEC 5.6 tables.
 ;; Codecs, URL parsing, resource ordering and the whole PDF sequence are kin's.
 (ns nome.emitfile
-  (:require [nome.svgtext :refer [st-font-pack]]
+  (:require [nome.sheetplan :refer [ip-check]]
+            [nome.settings :refer [sk-of sk-mode sk-up]]
+            [nome.tagged :refer [st-enabled]]
+            [nome.svgtext :refer [st-font-pack]]
             [nome.textfaces :refer [tf-face-set]]
             [nome.shape :refer [sh-pos-digest-start]]
             [nome.svgalternative :refer [sl-prepare sl-apply]]
@@ -348,6 +351,7 @@
                           ^Blobs faces ^Cells uni ^Cells boxes ^Cells nodes ^Cells attrs ^Cells text
                           ^Blob t ^Cells rows ^Blob baseurl ^Cells links
                           ^:mut ^Cells tags ^:mut ^Cells out ^:mut ^Cells limit-budget ^Cells preferences]
+  (ip-check (sk-of (sk-mode)) (sk-of (sk-up)) (st-enabled))
   (let [^Cells imgbytes (new-cells) ^Cells images (new-cells)
         ^Cells streams (new-cells) ^Cells index (new-cells) ^Cells sizes (new-cells)
         ^Cells patterns (new-cells) ^Cells gforms (new-cells) ^Cells gbytes (new-cells)

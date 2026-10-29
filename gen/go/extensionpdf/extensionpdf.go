@@ -170,6 +170,12 @@ func XpSheet(cpg *port.Cells, rules *port.Cells, decls *port.Cells, applies *por
 }
 
 func XpOf(cpg *port.Cells, desc int32) int32 {
+	if desc == 5 {
+		var jobDuplex int32 = settings.SkOf(settings.SkDuplex())
+		if jobDuplex > 0 {
+			return jobDuplex
+		}
+	}
 	if settings.SkExtensionsOn() == 0 {
 		return -1
 	}
@@ -184,6 +190,14 @@ func XpOf(cpg *port.Cells, desc int32) int32 {
 			}
 		}
 		i += 7
+	}
+	return value
+}
+
+func XpDuplex(cpg *port.Cells) int32 {
+	var value int32 = XpOf(cpg, 5)
+	if value < 0 {
+		return 0
 	}
 	return value
 }

@@ -462,6 +462,7 @@ public static class Emitfile {
         return 0;
     }
     public static int EfEmitBudget(nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells paintimages, nome.Port.Cells lattice, nome.Port.Cells paintindex, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells texts, nome.Port.Cells runs, int mode, nome.Port.Cells geo, int prog, int pages, byte[][] pictures, nome.Port.Cells svgprepared, int bgbase, byte[][] faces, nome.Port.Cells uni, nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, byte[] baseurl, nome.Port.Cells links, nome.Port.Cells tags, nome.Port.Cells @out, nome.Port.Cells limitBudget, nome.Port.Cells preferences) {
+        Sheetplan.IpCheck(Settings.SkOf(Settings.SkMode()), Settings.SkOf(Settings.SkUp()), Tagged.StEnabled());
         nome.Port.Cells imgbytes = nome.Port.NewCells();
         nome.Port.Cells images = nome.Port.NewCells();
         nome.Port.Cells streams = nome.Port.NewCells();

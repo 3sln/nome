@@ -592,3 +592,50 @@ All1837 copied source/font files in the current drivers match the repository,
 including the new generated modules. Evidence is in data/d1198. Imposition and
 Go execution contexts remain separate commits. Postcommit drift precedes push;
 no workflow, publication, upload, tag push or release is performed.
+
+## A imposition and duplex (D1199)
+
+Kin now wraps each logical page in a Form XObject for n-up emission and places
+it onto physical sheet sides using im-order/im-slots (the same sheet-count
+arithmetic underlying rd-sheets). Original programs, resource dictionaries and
+clipping boxes stay with the logical page. Cells use maximum page dimensions,
+no scaling and top-left alignment. Folio mode supports two-up with blank padding;
+other fold grids refuse imposition-unsupported-fold. Short-edge verso rotation
+also transforms annotation rectangles and destination points. Links target
+physical sides; outlines retain logical hierarchy and order.
+
+Nondefault configured duplex writes the single viewer-preference dictionary
+with extensions off as well as on, and overrides stylesheet duplex. Default
+simplex alone retains the old bytes. Tagged n-up refuses imposition-tagged-pdf,
+including tagged PDF/A and PDF/UA. This follows ISO 32000 logical structure:
+moving marked content into Forms needs MCR/Stm/StructParents remapping to retain
+a valid structure tree. We refuse until that mapping is implemented; we never
+silently discard the accessibility structure. See [settings](../settings.md)
+and [ISO 32000-2 §14](https://pdf-issues.pdfa.org/32000-2-2020/clause14.html).
+
+Before implementation, engine checks reproduced missing Forms, physical sides,
+duplex and named refusals (10/28). The independent five-page oracle uses original
+D1198 decoded programs/resources plus fixed PDF-point slot matrices, not the
+production planner, to check all four hosts. It checks Form identity, exact
+placement/order, page-local resources, URI rectangles, internal destinations,
+outline hierarchy/order, duplex and qpdf. One-up is pinned to the four-host
+pre-change SHA a60956e16a99cef8ad91124800badb11ccfc0cfcd5743c16071aa14cc5a02619.
+Binding scenarios include the same settings and a resource-rich invoice.
+
+Four compiling assertion-RED mutants cover slot selection, short-edge sign,
+actual Form emission and duplex. They restore byte-exactly before re-emission,
+unit1441 in each of Go/Rust/C#, and engine3425/3425. All28 required/affected
+foreground gates pass, including the source-current settings oracle, all bindings,
+fonts, both acceptance modes72/72 and all nine clean package consumers. The119
+binding PDFs match Rust and all11 refusals agree per arm. Invoice consumers keep
+SHA66d1dab1…6929f2. The API snapshot refresh records behavior-note text only.
+
+All1089 prior inputs remain byte-identical in four hosts (4356 comparisons),
+plus the new five-page default control in all four (1090 inputs/4360 comparisons
+in the complete receipts). Baseline reuse validates runtime/input hashes; every
+current PDF is rendered afresh. All1843 copied driver source/font files match the
+final tree. The independent placement oracle verifies28 PDFs across four hosts;
+qpdf checks both oracle and binding controls. Raw gates, mutations, source hashes,
+original logical-page oracle and corpus receipts are in data/d1199. No acceptance
+contract, reference or threshold changes. Postcommit drift precedes the push;
+Go execution-context isolation remains the separate A0 task.

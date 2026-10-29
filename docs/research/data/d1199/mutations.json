@@ -1,0 +1,56 @@
+[
+  {
+    "name": "slot-offset",
+    "path": "kin/sheetplan.kin",
+    "command": [
+      "bb",
+      "unit",
+      "go"
+    ],
+    "exit": 1,
+    "assertion_RED": true,
+    "log_sha256": "fdb53866cecb8a5c36acbc6e007e0040db609c5ad0e5128111fa5899beb349f4",
+    "restored_sha256": "407729e53622de74d0a68c0ddd25a95d8f84008ee54b9d352dd0f7f9f75b13ce"
+  },
+  {
+    "name": "verso-sign",
+    "path": "kin/sheetplan.kin",
+    "command": [
+      "bb",
+      "unit",
+      "go"
+    ],
+    "exit": 1,
+    "assertion_RED": true,
+    "log_sha256": "338a60eeedc5aa92143e8072cccd0af3c7411a03343d4c75120980028050c0be",
+    "restored_sha256": "407729e53622de74d0a68c0ddd25a95d8f84008ee54b9d352dd0f7f9f75b13ce"
+  },
+  {
+    "name": "writer-one-up",
+    "path": "kin/pdfdl.kin",
+    "command": [
+      "bb",
+      "engine",
+      "imposition",
+      "-v"
+    ],
+    "exit": 1,
+    "assertion_RED": true,
+    "log_sha256": "6925184b20db6f1e54e2fc5fc5cc7a59b0a6bd283489f282a58b136e81cf4792",
+    "restored_sha256": "6b1e35940e3a88cdde265250cf1d8d2c931823df927a609bacc20db1f455acbf"
+  },
+  {
+    "name": "duplex-hidden",
+    "path": "kin/extensionpdf.kin",
+    "command": [
+      "bb",
+      "engine",
+      "imposition",
+      "-v"
+    ],
+    "exit": 1,
+    "assertion_RED": true,
+    "log_sha256": "7b86e0b1c6d9c4b0d370d6935bfa1f44b345f2e3870a9c5ff1133d6aef6d07e6",
+    "restored_sha256": "7d647c2ce960b313def0dc0a4329f5421c8931e5378d1ee7b7ac15706285e533"
+  }
+]

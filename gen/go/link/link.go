@@ -289,7 +289,7 @@ func lkBytes(out *port.Cells, a int32, b int32, c int32, d int32, e int32) int32
 	return 5
 }
 
-func LkTaggedAnnotGoto(out *port.Cells, rect *port.Cells, page int32, top int32, parent int32) int32 {
+func LkTaggedAnnotGotoAt(out *port.Cells, rect *port.Cells, page int32, top int32, parent int32, left int32, explicitX int32) int32 {
 	// A link to a place in THIS file (D957): the same dictionary with
 	// `/Dest` an explicit destination -- ISO 32000-1 §12.3.2.2's
 	// `[page /XYZ left top zoom]`, `null` keeping the reader's left and
@@ -308,13 +308,22 @@ func LkTaggedAnnotGoto(out *port.Cells, rect *port.Cells, page int32, top int32,
 	pdfwrite.PwArrayOpen(out)
 	pdfwrite.PwRef(out, page)
 	lkBytes(out, 32, 47, 88, 89, 90)
-	lkBytes(out, 32, 110, 117, 108, 108)
+	if explicitX == 1 {
+		port.CellsPush(out, 32)
+		LkNumber(out, left)
+	} else {
+		lkBytes(out, 32, 110, 117, 108, 108)
+	}
 	port.CellsPush(out, 32)
 	LkNumber(out, top)
 	lkBytes(out, 32, 110, 117, 108, 108)
 	pdfwrite.PwArrayClose(out)
 	pdfwrite.PwDictClose(out)
 	return 0
+}
+
+func LkTaggedAnnotGoto(out *port.Cells, rect *port.Cells, page int32, top int32, parent int32) int32 {
+	return LkTaggedAnnotGotoAt(out, rect, page, top, parent, 0, 0)
 }
 
 func LkAnnotGoto(out *port.Cells, rect *port.Cells, page int32, top int32) int32 {

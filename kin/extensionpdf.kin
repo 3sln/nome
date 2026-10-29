@@ -3,7 +3,7 @@
 (ns nome.extensionpdf
  (:require [nome.lang :refer [I32 Blob Cells new-cells]]
            [nome.port :refer [cells-at cells-len cells-push cells-set blob-u8]]
-           [nome.settings :refer [sk-extensions-on sk-claim]]
+           [nome.settings :refer [sk-extensions-on sk-claim sk-of sk-duplex]]
            [nome.extension :refer [xn-name-of xn-descriptor-of xn-descriptor-type
                                     xn-type-name xn-type-boolean xn-value-of
                                     xn-pdf-key xn-pdf-name xn-in-catalog xn-descriptors]]
@@ -103,6 +103,9 @@
  (return 0))
 
 (defn ^:pub ^I32 xp-of [^Cells cpg ^I32 desc]
+ (if (== desc 5)
+  (let [^I32 job-duplex (sk-of (sk-duplex))]
+   (if (> job-duplex 0) (return job-duplex))))
  (if (== (sk-extensions-on) 0) (return -1))
  (let [^:mut ^I32 i 0 ^:mut ^I32 value -1 ^:mut ^I32 origin -1]
   (while (< (+ i 6) (cells-len cpg))
@@ -112,6 +115,11 @@
        (set i (+ i 7))))
   (return value)))
 
+
+(defn ^:pub ^I32 xp-duplex [^Cells cpg]
+ (let [^I32 value (xp-of cpg 5)]
+  (if (< value 0) (return 0))
+  (return value)))
 
 (defn ^I32 xp-entry [^:mut ^Cells out ^I32 desc ^I32 value]
  (let [^Cells key (new-cells) ^Cells name (new-cells)]

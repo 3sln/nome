@@ -155,6 +155,12 @@ public final class Extensionpdf {
         return 0;
     }
     public static int xpOf(nome.Port.Cells cpg, int desc) {
+        if (desc == 5) {
+            int jobDuplex = Settings.skOf(Settings.skDuplex());
+            if (jobDuplex > 0) {
+                return jobDuplex;
+            }
+        }
         if (Settings.skExtensionsOn() == 0) {
             return -1;
         }
@@ -169,6 +175,13 @@ public final class Extensionpdf {
                 }
             }
             i += 7;
+        }
+        return value;
+    }
+    public static int xpDuplex(nome.Port.Cells cpg) {
+        int value = xpOf(cpg, 5);
+        if (value < 0) {
+            return 0;
         }
         return value;
     }

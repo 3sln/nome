@@ -45,3 +45,39 @@ share the single title-bearing `ViewerPreferences` dictionary.
 C/C++, wasm/JS and pod. Source-keyed binding receipts are regenerated when
 runtime inputs change; each arm must match the Rust PDF, and qpdf checks the
 setting controls. No publication or remote workflow is part of this gate.
+
+## Imposition and duplex
+
+`n-up: 1` and `imposition: cut` are the defaults. Explicit one-up/simplex
+preserves the ordinary PDF bytes. For n-up greater than one, each logical page
+becomes a Form XObject with its original content, resources and clipping box.
+Sheet sides place those Forms using the `im-order`/`im-slots` grid. There is no
+scaling: cells use the maximum logical page width and height, and smaller pages
+align at the top left. The sheet grows to fit the grid. Projection page counts
+still describe logical pages; PDF page counts describe physical sheet sides.
+
+`imposition: fold` supports two-up folios, pads the logical sequence to a
+multiple of four, and emits both sides of each sheet. Other fold grids refuse
+with `imposition-unsupported-fold`. Short-edge duplex rotates verso placements
+and their annotations/destinations together. `duplex: flip-long-edge` and
+`duplex: flip-short-edge` write `/DuplexFlipLongEdge` and `/DuplexFlipShortEdge`
+in the single catalog `ViewerPreferences` dictionary. These job settings work
+with extensions off. A nondefault configured duplex value overrides a stylesheet
+`@-nome-pdf` duplex descriptor; default simplex allows the descriptor when
+extensions are enabled. Default simplex alone adds no viewer preference.
+
+URI annotations move with their logical page. Internal links and outline
+destinations target the physical sheet side and transformed x/y location.
+Outlines retain their logical hierarchy and order, including folio ordering.
+
+Tagged PDF with n-up greater than one refuses with `imposition-tagged-pdf`,
+including PDF/UA and the tagged PDF/A profiles. ISO 32000's marked-content and
+structure-parent associations require explicit handling when content moves into
+a Form; silently dropping tags would violate the accessibility claim. See
+[ISO 32000-2 logical structure](https://pdf-issues.pdfa.org/32000-2-2020/clause14.html).
+One-up tagged output keeps its existing valid structure path.
+
+The settings gate checks two-up, four-up, folio, rotated folio and both duplex
+choices across all four hosts plus C/C++, wasm/JS and pod. Independent PDF-point
+matrices and pre-change logical programs/resources anchor the placement,
+annotation and outline checks; an invoice control retains image/font resources.

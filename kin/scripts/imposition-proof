@@ -1,0 +1,96 @@
+#!/usr/bin/env python3
+"""Five-page sheet oracle: fixed folio/grid arithmetic, original programs and destinations."""
+from pathlib import Path
+import argparse,base64,hashlib,json,os,re,subprocess,tempfile,shutil
+repo=Path(__file__).resolve().parents[2]
+source=repo/'test/imposition/pages.html';baseline=json.loads((repo/'docs/research/data/d1199/one-up-baseline.json').read_text());oracle=json.loads((repo/'docs/research/data/d1199/one-up-oracle.json').read_text())
+assert hashlib.sha256(source.read_bytes()).hexdigest()==baseline['source_sha256']
+# PDF points. 100px=75pt,80px=60pt; folio pads five pages to eight.
+# Each logical page: physical side, sign, x/y translation. No engine plan calls.
+plans={
+ 'two':dict(up=2,mode=0,duplex=0,size=[150,60],order=[[0,1],[2,3],[4]],mapping=[[0,1,0,0],[0,1,75,0],[1,1,0,0],[1,1,75,0],[2,1,0,0]]),
+ 'four':dict(up=4,mode=0,duplex=0,size=[150,120],order=[[0,1,2,3],[4]],mapping=[[0,1,0,60],[0,1,75,60],[0,1,0,0],[0,1,75,0],[1,1,0,60]]),
+ 'fold':dict(up=2,mode=1,duplex=2,size=[150,60],order=[[0],[1],[2],[3,4]],mapping=[[0,1,75,0],[1,1,0,0],[2,1,75,0],[3,1,0,0],[3,1,75,0]]),
+ 'fold-short':dict(up=2,mode=1,duplex=1,size=[150,60],order=[[0],[1],[2],[4,3]],mapping=[[0,1,75,0],[1,-1,150,60],[2,1,75,0],[3,-1,150,60],[3,-1,75,60]]),
+}
+for name,duplex in [('one',0),('long',2),('short',1)]:plans[name]=dict(up=1,mode=0,duplex=duplex,size=[75,60],order=[[i] for i in range(5)],mapping=[[i,1,0,0] for i in range(5)])
+def run(args,env=None):return subprocess.run([str(v) for v in args],env=env,check=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=180).stdout
+def pdf_json(file):
+ run(['qpdf','--check',file]);return json.loads(run(['qpdf','--json','--json-stream-data=inline','--decode-level=all',file]))
+def verify(x,plan):
+ objects=x['qpdf'][1];pages=x['pages'];refs={p['object']:i for i,p in enumerate(pages)};mapping=plan['mapping'];up=plan['up']
+ def value(ref):return objects['obj:'+ref]['value']
+ def stream(ref):return base64.b64decode(objects['obj:'+ref]['stream']['data'])
+ def point(page,x,y):
+  _,sign,tx,ty=mapping[page];return [sign*x+tx,sign*y+ty]
+ def destination(d):
+  target,typ,left,top,zoom=d
+  if up==1:return [pages[target]['object'],typ,left,top,zoom]
+  left,top=point(target,0 if left is None else left,top)
+  return [pages[mapping[target][0]]['object'],typ,left,top,zoom]
+ assert len(pages)==len(plan['order']),(plan,'physical side count',len(pages))
+ seen=[];content_ids={row['program_sha256']:i for i,row in enumerate(oracle['pages'])};assert len(content_ids)==5
+ for side,page in enumerate(pages):
+  obj=value(page['object']);assert obj['/MediaBox']==[0,0,*plan['size']],('sheet media box',side,obj['/MediaBox'])
+  if up>1:
+   resources=obj['/Resources'];forms=resources.get('/XObject',{})
+   commands=b''.join(stream(r) for r in page['contents']).decode('ascii')
+   pattern=r'q\s+(-?\d+) 0 0 (-?\d+) ([0-9.-]+) ([0-9.-]+) cm /([^\s/]+) Do Q\s*'
+   matches=list(re.finditer(pattern,commands));assert len(matches)==len(plan['order'][side]),('placement commands',side,commands)
+   assert ''.join(m.group(0) for m in matches)==commands,('unexpected sheet operators',commands)
+   assert len(forms)==len(matches),('resources must name only Forms on this side',side)
+   order=[]
+   for m in matches:
+    sx,sy,tx,ty,name=m.groups();ref=forms['/'+name];form=objects['obj:'+ref]['stream'];d=form['dict']
+    assert d['/Type']=='/XObject' and d['/Subtype']=='/Form'
+    digest=hashlib.sha256(base64.b64decode(form['data'])).hexdigest();logical=content_ids[digest];old=oracle['pages'][logical]
+    assert d['/BBox']==old['media'],('logical clipping box',logical)
+    assert d['/Resources']==old['resources'],('logical page resources',logical)
+    assert d.get('/Matrix',[1,0,0,1,0,0])==[1,0,0,1,0,0]
+    wanted=mapping[logical];assert [side,int(sx),float(tx),float(ty)]==wanted,('placement matrix',logical,m.groups(),wanted)
+    assert int(sx)==int(sy);order.append(logical);seen.append(logical)
+   assert order==plan['order'][side],('physical slot order',side,order)
+  expected=[]
+  for logical,old in enumerate(oracle['pages']):
+   if mapping[logical][0]!=side:continue
+   for row in old['annots']:
+    annot=dict(row['value']);x0,y0,x1,y1=annot['/Rect'];ax,ay=point(logical,x0,y0);bx,by=point(logical,x1,y1)
+    if up>1:annot['/Rect']=[min(ax,bx),min(ay,by),max(ax,bx),max(ay,by)]
+    if '/Dest' in annot:annot['/Dest']=destination(annot['/Dest'])
+    expected.append((row['original_object'],annot))
+  expected=[v for _,v in sorted(expected)]
+  actual=[value(r) for r in obj.get('/Annots',[])]
+  assert actual==expected,('annotation rectangles/ownership/destinations',side,actual,expected)
+ if up>1:assert sorted(seen)==list(range(5)),('missing/duplicate logical pages',seen)
+ def outline(actual,old):
+  assert actual['title']==old['title'] and actual['open']==old['open']
+  expected=destination(old['dest']);assert actual['dest']==expected,('outline destination',actual,expected)
+  assert actual['destpageposfrom1']==refs[expected[0]]+1
+  assert len(actual['kids'])==len(old['kids'])
+  for child,before in zip(actual['kids'],old['kids']):outline(child,before)
+ assert len(x['outlines'])==len(oracle['outlines'])
+ for actual,old in zip(x['outlines'],oracle['outlines']):outline(actual,old)
+ root=next(o['value'] for o in objects.values() if 'value' in o and isinstance(o['value'],dict) and o['value'].get('/Type')=='/Catalog')
+ prefs=root.get('/ViewerPreferences',{})
+ if plan['duplex']:assert prefs['/Duplex']=={1:'/DuplexFlipShortEdge',2:'/DuplexFlipLongEdge'}[plan['duplex']]
+ else:assert '/Duplex' not in prefs
+def main():
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('drivers',type=Path);p.add_argument('--output',type=Path);a=p.parse_args()
+    results={}
+    with tempfile.TemporaryDirectory(prefix='nome-imposition-proof-') as tmp:
+     for name,plan in plans.items():
+      assert shutil.disk_usage(repo).free>=10*1024**3,'STOP disk floor'
+      env=dict(os.environ,NOME_SETTING_EXTENSIONS='0',NOME_SETTING_PROFILE_PART='0',NOME_SETTING_PROFILE_UA='0',NOME_SETTING_IMPOSE_UP=str(plan['up']),NOME_SETTING_IMPOSE_MODE=str(plan['mode']),NOME_SETTING_DUPLEX=str(plan['duplex']))
+      row={}
+      for host in ['go','rust','java','csharp']:
+       binary=a.drivers/('render-java' if host=='java' else 'driver-'+host)
+       raw=run([binary,'--stage=render','--base=https://example.org/d/','--root='+str(repo/'test'),source],env).split();pdf=bytes(map(int,raw[1:]));assert int(raw[0])==len(pdf)
+       file=Path(tmp)/(name+'-'+host+'.pdf');file.write_bytes(pdf);verify(pdf_json(file),plan)
+       digest=hashlib.sha256(pdf).hexdigest();row[host]=digest
+       if name=='one':assert digest==baseline['before'][host],('one-up bytes changed',host)
+      assert len(set(row.values()))==1,(name,row);results[name]=row
+      print('  ok   imposition '+name+': four hosts; original Form programs/resources, slot order, links/outlines and qpdf',flush=True)
+    assert results['one']!=results['long'] and results['long']!=results['short']
+    if a.output:a.output.write_text(json.dumps(dict(baseline=baseline,results=results),indent=2)+'\n')
+
+if __name__=='__main__':main()

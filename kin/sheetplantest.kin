@@ -1,0 +1,92 @@
+(ns nome.sheetplantest
+ (:require [nome.lang :refer [I32 Cells new-cells]]
+           [nome.test :refer [deftest assert-eq]]
+           [nome.port :refer [cells-at cells-len cells-push]]
+           [nome.sheetplan :refer [ip-plan ip-page ip-page-at ip-x ip-y ip-rect]]
+           [nome.impose :refer [im-cut im-fold im-flip-long im-flip-short]]
+           [kin.lang :refer [defn return let set while do + <]]))
+
+(defn ^I32 ipt-sizes [^:mut ^Cells sizes ^I32 n ^I32 w ^I32 h]
+ (let [^:mut ^I32 i 0]
+  (while (< i n) (do (cells-push sizes w) (cells-push sizes h) (set i (+ i 1)))))
+ (return 0))
+
+(deftest test-sheet-plan-two-up-cut-preserves-logical-order
+ (let [^Cells sizes (new-cells) ^Cells mapping (new-cells) ^Cells sheets (new-cells)]
+  (ipt-sizes sizes 5 100 200)
+  (assert-eq (ip-plan sizes (im-cut) 2 (im-flip-long) mapping sheets) 3 "ceil(5/2) sides")
+  (assert-eq (cells-at sheets 0) 200 "two columns")
+  (assert-eq (cells-at sheets 1) 200 "one row")
+  (assert-eq (ip-page mapping 0) 0 "first page on first side")
+  (assert-eq (ip-page mapping 1) 0 "second page shares the first side")
+  (assert-eq (ip-page mapping 4) 2 "last incomplete side retained")
+  (assert-eq (ip-x mapping 3 10) 110 "second-column point translates")
+  (assert-eq (ip-y mapping 1 20) 20 "one-row y is unchanged")))
+
+(deftest test-sheet-plan-four-up-has-two-rows-in-pdf-space
+ (let [^Cells sizes (new-cells) ^Cells mapping (new-cells) ^Cells sheets (new-cells)]
+  (ipt-sizes sizes 5 100 200)
+  (assert-eq (ip-plan sizes (im-cut) 4 (im-flip-long) mapping sheets) 2 "ceil(5/4) sides")
+  (assert-eq (cells-at sheets 0) 200 "two columns")
+  (assert-eq (cells-at sheets 1) 400 "two rows")
+  (assert-eq (ip-x mapping 1 0) 100 "top right column")
+  (assert-eq (ip-y mapping 0 200) 400 "logical top reaches sheet top")
+  (assert-eq (ip-y mapping 2 0) 0 "second row starts at sheet bottom")
+  (assert-eq (ip-page mapping 4) 1 "fifth page on second side")
+  (assert-eq (ip-y mapping 4 0) 200 "short final sheet still aligns at its top")))
+
+(deftest test-sheet-plan-folio-pads-and-keeps-logical-destinations
+ (let [^Cells sizes (new-cells) ^Cells mapping (new-cells) ^Cells sheets (new-cells)]
+  (ipt-sizes sizes 5 100 200)
+  (assert-eq (ip-plan sizes (im-fold) 2 (im-flip-long) mapping sheets) 4 "five pages pad to eight: four sides")
+  (assert-eq (ip-page-at (im-fold) 2 5 0 0 (im-flip-long)) -1 "front-left is padded page seven")
+  (assert-eq (ip-page mapping 0) 0 "page zero on outer front")
+  (assert-eq (ip-x mapping 0 0) 100 "page zero on front right")
+  (assert-eq (ip-page mapping 1) 1 "page one on outer back")
+  (assert-eq (ip-x mapping 1 0) 0 "page one on back left")
+  (assert-eq (ip-page mapping 2) 2 "page two on inner front")
+  (assert-eq (ip-page mapping 3) 3 "page three on inner back")
+  (assert-eq (ip-page mapping 4) 3 "page four shares inner back")
+  (assert-eq (ip-x mapping 4 0) 100 "page four on inner back right")))
+
+(deftest test-sheet-plan-short-edge-rotates-points-and-normalizes-link-rectangles
+ (let [^Cells sizes (new-cells) ^Cells mapping (new-cells) ^Cells sheets (new-cells)
+       ^Cells rect (new-cells) ^Cells out (new-cells)]
+  (ipt-sizes sizes 5 100 200)
+  (ip-plan sizes (im-fold) 2 (im-flip-short) mapping sheets)
+  (assert-eq (ip-page mapping 1) 1 "same sheet back")
+  (assert-eq (ip-x mapping 1 0) 200 "short-edge back reverses slots and rotates")
+  (assert-eq (ip-y mapping 1 200) 0 "logical top is rotated to physical foot")
+  (cells-push rect 10) (cells-push rect 20) (cells-push rect 50) (cells-push rect 80)
+  (ip-rect mapping 1 rect out)
+  (assert-eq (cells-at out 0) 150 "rectangle lower x")
+  (assert-eq (cells-at out 1) 120 "rectangle lower y")
+  (assert-eq (cells-at out 2) 190 "rectangle upper x")
+  (assert-eq (cells-at out 3) 180 "rectangle upper y")))
+
+(deftest test-sheet-plan-variable-pages-use-max-cells-and-top-left-alignment
+ (let [^Cells sizes (new-cells) ^Cells mapping (new-cells) ^Cells sheets (new-cells)]
+  (cells-push sizes 100) (cells-push sizes 200) (cells-push sizes 80) (cells-push sizes 150)
+  (ip-plan sizes (im-cut) 2 (im-flip-long) mapping sheets)
+  (assert-eq (cells-at sheets 0) 200 "largest width sets both cells")
+  (assert-eq (cells-at sheets 1) 200 "largest height sets both cells")
+  (assert-eq (ip-x mapping 1 0) 100 "smaller page at cell left")
+  (assert-eq (ip-y mapping 1 0) 50 "smaller page bottom is inset")
+  (assert-eq (ip-y mapping 1 150) 200 "smaller page top aligns with larger page")
+  (ip-plan sizes (im-fold) 2 (im-flip-short) mapping sheets)
+  (assert-eq (ip-x mapping 1 80) 120 "rotated small page moves to cell right")
+  (assert-eq (ip-y mapping 1 150) 0 "rotated small page moves to cell bottom")
+  (assert-eq (ip-y mapping 1 0) 150 "rotation uses the logical height, not cell height")))
+
+(deftest test-sheet-plan-empty-and-legacy-maps-have-no-side-effects
+ (let [^Cells sizes (new-cells) ^Cells mapping (new-cells) ^Cells sheets (new-cells)]
+  (assert-eq (ip-plan sizes (im-cut) 4 (im-flip-long) mapping sheets) 0 "empty flow stays empty")
+  (assert-eq (cells-len sheets) 0 "no physical page for no logical page")
+  (assert-eq (ip-page mapping 3) 3 "legacy page numbers unchanged")
+  (assert-eq (ip-x mapping 3 123) 123 "legacy x unchanged")
+  (assert-eq (ip-y mapping 3 456) 456 "legacy y unchanged")
+  (let [^Cells rect (new-cells) ^Cells out (new-cells)]
+   (cells-push rect 200) (cells-push rect 100) (cells-push rect 50) (cells-push rect 0)
+   (ip-rect mapping 0 rect out)
+   (assert-eq (cells-at out 0) 200 "legacy rectangle order stays byte-identical")
+   (assert-eq (cells-at out 2) 50 "only an imposed rectangle is normalized"))))

@@ -258,7 +258,7 @@ public static class Link {
         nome.Port.CellsPush(@out, e);
         return 5;
     }
-    public static int LkTaggedAnnotGoto(nome.Port.Cells @out, nome.Port.Cells rect, int page, int top, int parent) {
+    public static int LkTaggedAnnotGotoAt(nome.Port.Cells @out, nome.Port.Cells rect, int page, int top, int parent, int left, int explicitX) {
         // A link to a place in THIS file (D957): the same dictionary with
         // `/Dest` an explicit destination -- ISO 32000-1 §12.3.2.2's
         // `[page /XYZ left top zoom]`, `null` keeping the reader's left and
@@ -277,13 +277,21 @@ public static class Link {
         Pdfwrite.PwArrayOpen(@out);
         Pdfwrite.PwRef(@out, page);
         LkBytes(@out, 32, 47, 88, 89, 90);
-        LkBytes(@out, 32, 110, 117, 108, 108);
+        if (explicitX == 1) {
+            nome.Port.CellsPush(@out, 32);
+            LkNumber(@out, left);
+        } else {
+            LkBytes(@out, 32, 110, 117, 108, 108);
+        }
         nome.Port.CellsPush(@out, 32);
         LkNumber(@out, top);
         LkBytes(@out, 32, 110, 117, 108, 108);
         Pdfwrite.PwArrayClose(@out);
         Pdfwrite.PwDictClose(@out);
         return 0;
+    }
+    public static int LkTaggedAnnotGoto(nome.Port.Cells @out, nome.Port.Cells rect, int page, int top, int parent) {
+        return LkTaggedAnnotGotoAt(@out, rect, page, top, parent, 0, 0);
     }
     public static int LkAnnotGoto(nome.Port.Cells @out, nome.Port.Cells rect, int page, int top) {
         return LkTaggedAnnotGoto(@out, rect, page, top, -1);

@@ -106,6 +106,56 @@ func main() {
         cfg.Setting("extensions","off").Setting("pdf-ua","no");nomeapi.New(cfg)
     }
 
+
+    // SPEC 2.2: imposition is an emission setting; five logical pages remain five.
+    // 2-up: ceil(5/2)=3 sides, 2*100px by80px =150pt by60pt.
+    // 4-up: ceil(5/4)=2 sides, 2*100px by2*80px =150pt by120pt.
+    // Folio: pad5 to8, two sheets/two sides each =4 PDF pages.
+    {
+        var source strings.Builder
+        source.WriteString(`<!doctype html><html lang=en><head><title>Sheets</title><style>@page{size:100px 80px;margin:0}body{margin:0;font:12px sans-serif}section{height:60px}section+section{break-before:page}h1{font:12px sans-serif;margin:0;bookmark-level:1}a{font:12px sans-serif}</style></head><body>`)
+        for i:=0;i<5;i++ {fmt.Fprintf(&source,`<section><h1 id="ip%d">Page%d</h1><a href="#ip4">target</a> <a href="https://example.org/u%d">URI</a></section>`,i,i,i)}
+        source.WriteString(`</body></html>`)
+        cfg:=nomeapi.NewConfig().Setting("extensions","off").Setting("conformance","none").Setting("pdf-ua","no").Setting("imposition","cut").Setting("n-up","1").Setting("duplex","simplex")
+        e:=nomeapi.New(cfg);d:=e.Expand(source.String());d.Resolve(e)
+        medium:=nomeapi.Medium{Inline:6400,FirstRoom:5120,NextRoom:5120}
+        logical:=e.Project(d,medium)
+        check("imposition: source has five logical pages",fmt.Sprint(logical.Pages()),"5")
+        base:=e.Emit(logical,d)
+        pageCount:=func(pdf []byte)int{return len(regexp.MustCompile(`/Type\s*/Page(?:\s|/)`).FindAllIndex(pdf,-1))}
+        for _,row:=range []struct{name,mode,up,duplex,box string;pages,forms int}{
+            {"one-up","cut","1","simplex","/MediaBox [0 0 75 60]",5,0},
+            {"two-up","cut","2","simplex","/MediaBox [0 0 150 60]",3,5},
+            {"four-up","cut","4","simplex","/MediaBox [0 0 150 120]",2,5},
+            {"fold","fold","2","flip-long-edge","/MediaBox [0 0 150 60]",4,5},
+            {"fold-short","fold","2","flip-short-edge","/MediaBox [0 0 150 60]",4,5},
+        } {
+            cfg.Setting("imposition",row.mode).Setting("n-up",row.up).Setting("duplex",row.duplex);e=nomeapi.New(cfg)
+            pdf:=e.Render(source.String(),medium)
+            check("imposition "+row.name+": physical page count",fmt.Sprint(pageCount(pdf)),fmt.Sprint(row.pages))
+            check("imposition "+row.name+": media boxes",fmt.Sprint(bytes.Count(pdf,[]byte(row.box))),fmt.Sprint(row.pages))
+            check("imposition "+row.name+": each logical page is a Form",fmt.Sprint(bytes.Count(pdf,[]byte("/Subtype /Form"))),fmt.Sprint(row.forms))
+            if row.up=="1" {check("imposition one-up: old PDF bytes",fmt.Sprint(bytes.Equal(base,pdf)),"true")}
+            tmp,err:=os.CreateTemp("","nome-engine-impose-*.pdf");if err!=nil{panic(err)}
+            if _,err=tmp.Write(pdf);err!=nil{panic(err)};tmp.Close()
+            _,err=exec.Command("qpdf","--check",tmp.Name()).CombinedOutput();os.Remove(tmp.Name())
+            check("imposition "+row.name+": qpdf --check",fmt.Sprint(err),"<nil>")
+        }
+        cfg.Setting("imposition","cut").Setting("n-up","1").Setting("duplex","flip-long-edge");e=nomeapi.New(cfg)
+        long:=e.Render(source.String(),medium)
+        check("imposition duplex long: viewer preference",fmt.Sprint(bytes.Contains(long,[]byte("/Duplex /DuplexFlipLongEdge"))),"true")
+        check("imposition duplex long: moves the bytes",fmt.Sprint(!bytes.Equal(base,long)),"true")
+        cfg.Setting("duplex","flip-short-edge");e=nomeapi.New(cfg);short:=e.Render(source.String(),medium)
+        check("imposition duplex short: viewer preference",fmt.Sprint(bytes.Contains(short,[]byte("/Duplex /DuplexFlipShortEdge"))),"true")
+        check("imposition duplex short: differs from long",fmt.Sprint(!bytes.Equal(long,short)),"true")
+        refused:=func(f func())(why string){defer func(){if r:=recover();r!=nil{why=fmt.Sprint(r)}}();f();return "no refusal"}
+        cfg.Setting("n-up","2").Setting("pdf-ua","yes");e=nomeapi.New(cfg)
+        check("imposition tagged: named refusal",refused(func(){e.Render(source.String(),medium)}),"imposition-tagged-pdf")
+        cfg.Setting("pdf-ua","no").Setting("n-up","4").Setting("imposition","fold");e=nomeapi.New(cfg)
+        check("imposition fold four-up: named refusal",refused(func(){e.Render(source.String(),medium)}),"imposition-unsupported-fold")
+        cfg.Setting("imposition","cut").Setting("n-up","1").Setting("duplex","simplex").Setting("pdf-ua","no");nomeapi.New(cfg)
+    }
+
 	// SPEC 5.3: a stock resolver is opt-in and feeds the ordinary sheet cache.
 	{
 	 root,err:=os.MkdirTemp("","nome-engine-policy-");if err!=nil {panic(err)};defer os.RemoveAll(root)

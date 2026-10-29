@@ -1,0 +1,85 @@
+;; Logical pages to physical sheet sides. No PDF syntax and no host decisions.
+(ns nome.sheetplan
+ (:require [nome.lang :refer [I32 Cells]]
+           [nome.port :refer [cells-len cells-at cells-push cells-set cells-drop]]
+           [nome.impose :refer [im-slots im-sheets im-sides im-order im-ordered
+                                 im-sheet-width im-sheet-height im-page-x im-page-y im-flipped]]
+           [nome.lu :refer [lu-add lu-sub lu-mul lu-min lu-max]]
+           [kin.lang :refer [defn return let set while if do comment + - * quot rem < > <= >= == != and or panic]]))
+
+(defn ^:pub ^I32 ip-check [^I32 mode ^I32 up ^I32 tagged]
+ (if (== (im-ordered mode up) 0) (panic "imposition-unsupported-fold"))
+ (if (and (> up 1) (!= tagged 0)) (panic "imposition-tagged-pdf"))
+ (return 0))
+
+(defn ^:pub ^I32 ip-page-at [^I32 mode ^I32 up ^I32 n ^I32 side ^I32 slot ^I32 flip]
+ (return (im-order mode up n (quot side (im-sides mode)) (rem side (im-sides mode)) slot flip)))
+
+;; Four cells per logical page: sheet-side index, sign (+1 or -1), x/y translation.
+;; All translations are layout units; streams convert them to PDF points once.
+(defn ^:pub ^I32 ip-plan [^Cells sizes ^I32 mode ^I32 up ^I32 flip
+                          ^:mut ^Cells mapping ^:mut ^Cells sheets]
+ (ip-check mode up 0)
+ (cells-drop mapping 0) (cells-drop sheets 0)
+ (let [^I32 n (quot (cells-len sizes) 2) ^:mut ^I32 pw 0 ^:mut ^I32 ph 0
+       ^:mut ^I32 p 0 ^I32 sides (im-sides mode)
+       ^I32 count (* (im-sheets mode up (quot (cells-len sizes) 2)) (im-sides mode))]
+  (while (< p n)
+   (do (set pw (lu-max pw (cells-at sizes (* p 2))))
+       (set ph (lu-max ph (cells-at sizes (+ (* p 2) 1))))
+       (cells-push mapping -1) (cells-push mapping 1)
+       (cells-push mapping 0) (cells-push mapping 0) (set p (+ p 1))))
+  (let [^I32 sw (im-sheet-width mode up pw 0 0)
+        ^I32 sh (im-sheet-height mode up ph 0 0) ^:mut ^I32 side 0]
+   (while (< side count)
+    (do (cells-push sheets sw) (cells-push sheets sh)
+        (let [^:mut ^I32 slot 0 ^I32 turn (im-flipped (rem side sides) flip)]
+         (while (< slot (im-slots up))
+          (do (let [^I32 logical (ip-page-at mode up n side slot flip)]
+               (if (>= logical 0)
+                (let [^I32 h (cells-at sizes (+ (* logical 2) 1))
+                      ^:mut ^I32 x (im-page-x mode up slot pw 0 0)
+                      ^:mut ^I32 y (lu-add (im-page-y mode up slot ph 0 0) (lu-sub ph h))
+                      ^:mut ^I32 sign 1]
+                 ;; Smaller pages align at the cell's top left. A turned
+                 ;; verso rotates the page about that same cell's center.
+                 (if (== turn 1)
+                  (do (set sign -1)
+                      (set x (lu-add x pw))
+                      (set y (lu-add (im-page-y mode up slot ph 0 0) h))))
+                 (cells-set mapping (* logical 4) side)
+                 (cells-set mapping (+ (* logical 4) 1) sign)
+                 (cells-set mapping (+ (* logical 4) 2) x)
+                 (cells-set mapping (+ (* logical 4) 3) y))))
+              (set slot (+ slot 1)))))
+        (set side (+ side 1)))))
+  (return count)))
+
+(defn ^:pub ^I32 ip-page [^Cells mapping ^I32 page]
+ (if (== (cells-len mapping) 0) (return page))
+ (return (cells-at mapping (* page 4))))
+
+(defn ^:pub ^I32 ip-x [^Cells mapping ^I32 page ^I32 x]
+ (if (== (cells-len mapping) 0) (return x))
+ (return (lu-add (lu-mul x (cells-at mapping (+ (* page 4) 1)))
+                 (cells-at mapping (+ (* page 4) 2)))))
+
+(defn ^:pub ^I32 ip-y [^Cells mapping ^I32 page ^I32 y]
+ (if (== (cells-len mapping) 0) (return y))
+ (return (lu-add (lu-mul y (cells-at mapping (+ (* page 4) 1)))
+                 (cells-at mapping (+ (* page 4) 3)))))
+
+(defn ^:pub ^I32 ip-rect [^Cells mapping ^I32 page ^Cells rect ^:mut ^Cells out]
+ (cells-drop out 0)
+ (if (== (cells-len mapping) 0)
+  (let [^:mut ^I32 field 0]
+   (while (< field 4)
+    (do (cells-push out (cells-at rect field)) (set field (+ field 1))))
+   (return 0)))
+ (let [^I32 ax (ip-x mapping page (cells-at rect 0))
+       ^I32 ay (ip-y mapping page (cells-at rect 1))
+       ^I32 bx (ip-x mapping page (cells-at rect 2))
+       ^I32 by (ip-y mapping page (cells-at rect 3))]
+  (cells-push out (lu-min ax bx)) (cells-push out (lu-min ay by))
+  (cells-push out (lu-max ax bx)) (cells-push out (lu-max ay by)))
+ (return 0))

@@ -1,29 +1,63 @@
 #!/usr/bin/env python3
 """Binding evidence keyed by the complete B1 runtime sources; no stale receipts."""
 from pathlib import Path
-import hashlib,json,sys,subprocess
+import hashlib,json,sys,subprocess,base64,importlib.machinery,importlib.util
 repo=Path(__file__).resolve().parents[2]
 def stamp():
     paths=[]
     for base in ['kin','host','sdk']:
         paths += [p for p in (repo/base).rglob('*') if p.is_file() and p.suffix in ['.kin','.go','.rs','.inc','.java','.cs','.mjs','.ttf']]
-    paths += [repo/'kin/scripts/binding-render',repo/'test/fonts/bundled.html',Path(__file__)]
+    paths += [repo/'kin/scripts/binding-render',repo/'test/fonts/bundled.html',Path(__file__).resolve(),repo/'test/imposition/pages.html',repo/'kin/scripts/imposition-proof',repo/'docs/research/data/d1199/one-up-baseline.json',repo/'docs/research/data/d1199/one-up-oracle.json']
     h=hashlib.sha256()
     for p in sorted(paths):h.update(str(p.relative_to(repo)).encode()+b'\0'+p.read_bytes())
     return h.hexdigest()
 if __name__=='__main__':
     mode,work=sys.argv[1],Path(sys.argv[2]);dest=repo/'.cache/fonts-bindings';dest.mkdir(parents=True,exist_ok=True)
-    ref=(work/'rust-6.pdf').read_bytes()
+    bundled=(work/'rust-6.pdf').read_bytes()
     arms={'capi':['c','cpp'],'wasm':['js'],'pod':['pod'],'embedders':['go','java','csharp']}[mode]
-    for arm in arms:assert (work/(arm+'-6.pdf')).read_bytes()==ref,(mode,arm,'bundled PDF')
+    for arm in arms:assert (work/(arm+'-6.pdf')).read_bytes()==bundled,(mode,arm,'bundled PDF')
     cases=json.loads((work/'cases.json').read_text())
     settings={}
     for index,(name,ua,medium) in enumerate(cases):
-        if not name.startswith('extensions-'):continue
+        if not name.startswith(('extensions-','settings-')):continue
         pdf=(work/f'rust-{index}.pdf').read_bytes()
         for arm in arms:assert (work/f'{arm}-{index}.pdf').read_bytes()==pdf,(mode,arm,name)
         checked=subprocess.run(['qpdf','--check',str(work/f'rust-{index}.pdf')],capture_output=True)
         assert checked.returncode==0,(name,checked.stdout,checked.stderr)
         settings[name]=hashlib.sha256(pdf).hexdigest()
     assert settings['extensions-off']!=settings['extensions-on'],'extensions must move PDF bytes'
-    (dest/(mode+'.json')).write_text(json.dumps({'stamp':stamp(),'pdf_sha256':hashlib.sha256(ref).hexdigest(),'arms':arms,'settings':settings},indent=2)+'\n')
+    indices={}
+    for index,(name,ua,medium) in enumerate(cases):indices.setdefault(name,index)
+    for left,right in [('settings-base','settings-two'),('settings-base','settings-four'),('settings-two','settings-fold'),('settings-fold','settings-fold-short'),('settings-base','settings-long'),('settings-long','settings-short')]:
+        assert settings[left]!=settings[right],(left,right,'settings must move PDF bytes')
+    loader=importlib.machinery.SourceFileLoader('imposition_oracle',str(repo/'kin/scripts/imposition-proof'))
+    spec=importlib.util.spec_from_loader(loader.name,loader);module=importlib.util.module_from_spec(spec);loader.exec_module(module)
+    def parsed(index):
+        file=work/f'rust-{index}.pdf'
+        result=subprocess.run(['qpdf','--json','--json-stream-data=inline','--decode-level=all',str(file)],capture_output=True,check=True)
+        return json.loads(result.stdout)
+    for name,plan in module.plans.items():
+        case='settings-base' if name=='one' else 'settings-'+name
+        module.verify(parsed(indices[case]),plan)
+    assert settings['settings-base']==module.baseline['before']['rust'],'one-up control differs from D1198'
+    before=parsed(indices['invoice-services']);after=parsed(indices['settings-invoice-two'])
+    oldobjects=before['qpdf'][1];objects=after['qpdf'][1];expected=[];actual=[]
+    def program(table,ref):return base64.b64decode(table['obj:'+ref]['stream']['data'])
+    for page in before['pages']:
+        value=oldobjects['obj:'+page['object']]['value']
+        expected.append((hashlib.sha256(b''.join(program(oldobjects,r) for r in page['contents'])).hexdigest(),value['/Resources'],value['/MediaBox']))
+    for page in after['pages']:
+        value=objects['obj:'+page['object']]['value']
+        for ref in value['/Resources'].get('/XObject',{}).values():
+            form=objects['obj:'+ref]['stream'];d=form['dict'];assert d['/Subtype']=='/Form'
+            actual.append((hashlib.sha256(base64.b64decode(form['data'])).hexdigest(),d['/Resources'],d['/BBox']))
+    assert actual==expected,'invoice n-up must retain image/font resources and original programs'
+    print('  ok   settings oracle: original page programs/resources, physical order, mapped links/outlines and invoice images')
+
+    refusals={}
+    for name,want in [('tagged-nup','imposition-tagged-pdf'),('unsupported-fold','imposition-unsupported-fold')]:
+        message=(work/('rust-'+name+'.txt')).read_text()
+        assert message==want,(name,message,want)
+        for arm in arms:assert (work/(arm+'-'+name+'.txt')).read_text()==message,(arm,name)
+        refusals[name]=message
+    (dest/(mode+'.json')).write_text(json.dumps({'stamp':stamp(),'pdf_sha256':hashlib.sha256(bundled).hexdigest(),'arms':arms,'settings':settings,'refusals':refusals},indent=2)+'\n')

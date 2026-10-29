@@ -17,11 +17,14 @@ use crate::nome::pdfdl::*;
 use crate::nome::pdfwrite::*;
 use crate::nome::props::*;
 use crate::nome::round::*;
+use crate::nome::settings::*;
 use crate::nome::shape::*;
+use crate::nome::sheetplan::*;
 use crate::nome::stringset::*;
 use crate::nome::svgalternative::*;
 use crate::nome::svgimage::*;
 use crate::nome::svgtext::*;
+use crate::nome::tagged::*;
 use crate::nome::textfaces::*;
 use crate::nome::url::*;
 use crate::nome::usedtext::*;
@@ -483,6 +486,7 @@ pub fn ef_svg_project(steps: &mut crate::port::Cells, colours: &mut crate::port:
     return 0;
 }
 pub fn ef_emit_budget(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, paintimages: &mut crate::port::Cells, lattice: &mut crate::port::Cells, paintindex: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mode: i32, geo: &mut crate::port::Cells, prog: i32, pages: i32, pictures: &[&[u8]], svgprepared: &mut crate::port::Cells, bgbase: i32, faces: &[&[u8]], uni: &mut crate::port::Cells, boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, baseurl: &[u8], links: &mut crate::port::Cells, mut tags: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells, preferences: &mut crate::port::Cells) -> i32 {
+    ip_check(sk_of(sk_mode()), sk_of(sk_up()), st_enabled());
     let imgbytes: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let images: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let streams: &mut crate::port::Cells = &mut crate::port::Cells::new();

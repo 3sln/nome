@@ -21,11 +21,14 @@ import (
 	"nome/port"
 	"nome/props"
 	"nome/round"
+	"nome/settings"
 	"nome/shape"
+	"nome/sheetplan"
 	"nome/stringset"
 	"nome/svgalternative"
 	"nome/svgimage"
 	"nome/svgtext"
+	"nome/tagged"
 	"nome/textfaces"
 	"nome/url"
 	"nome/usedtext"
@@ -505,6 +508,7 @@ func EfSvgProject(steps *port.Cells, colours *port.Cells, borders *port.Cells, r
 }
 
 func EfEmitBudget(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, paintimages *port.Cells, lattice *port.Cells, paintindex *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, pictures [][]byte, svgprepared *port.Cells, bgbase int32, faces [][]byte, uni *port.Cells, boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, baseurl []byte, links *port.Cells, tags *port.Cells, out *port.Cells, limitBudget *port.Cells, preferences *port.Cells) int32 {
+	sheetplan.IpCheck(settings.SkOf(settings.SkMode()), settings.SkOf(settings.SkUp()), tagged.StEnabled())
 	var imgbytes *port.Cells = port.NewCells()
 	var images *port.Cells = port.NewCells()
 	var streams *port.Cells = port.NewCells()

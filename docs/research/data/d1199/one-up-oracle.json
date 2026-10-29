@@ -1,0 +1,383 @@
+{
+  "source": "test/imposition/pages.html",
+  "baseline": "bfe7cbcc",
+  "pages": [
+    {
+      "media": [
+        0,
+        0,
+        75,
+        60
+      ],
+      "resources": {
+        "/Font": {
+          "/F4": "5 0 R"
+        }
+      },
+      "program_sha256": "0b794a764a19c4fad77c068394b9890dc8c5f1670601b618eac9af22adff448e",
+      "annots": [
+        {
+          "original_object": 19,
+          "value": {
+            "/Border": [
+              0,
+              0,
+              0
+            ],
+            "/Dest": [
+              4,
+              "/XYZ",
+              null,
+              60,
+              null
+            ],
+            "/Rect": [
+              0,
+              39.890625,
+              23.00390625,
+              49.9453125
+            ],
+            "/Subtype": "/Link",
+            "/Type": "/Annot"
+          }
+        },
+        {
+          "original_object": 20,
+          "value": {
+            "/A": {
+              "/S": "/URI",
+              "/URI": "u:https://example.org/u0"
+            },
+            "/Border": [
+              0,
+              0,
+              0
+            ],
+            "/Rect": [
+              25.5,
+              39.890625,
+              41.00390625,
+              49.9453125
+            ],
+            "/Subtype": "/Link",
+            "/Type": "/Annot"
+          }
+        }
+      ]
+    },
+    {
+      "media": [
+        0,
+        0,
+        75,
+        60
+      ],
+      "resources": {
+        "/Font": {
+          "/F4": "5 0 R"
+        }
+      },
+      "program_sha256": "aa5e64e1c37c56ce993ae5ac1d142f91996d99d9f185b514f192d103b0ccec22",
+      "annots": [
+        {
+          "original_object": 17,
+          "value": {
+            "/Border": [
+              0,
+              0,
+              0
+            ],
+            "/Dest": [
+              4,
+              "/XYZ",
+              null,
+              60,
+              null
+            ],
+            "/Rect": [
+              0,
+              39.890625,
+              23.00390625,
+              49.9453125
+            ],
+            "/Subtype": "/Link",
+            "/Type": "/Annot"
+          }
+        },
+        {
+          "original_object": 18,
+          "value": {
+            "/A": {
+              "/S": "/URI",
+              "/URI": "u:https://example.org/u1"
+            },
+            "/Border": [
+              0,
+              0,
+              0
+            ],
+            "/Rect": [
+              25.5,
+              39.890625,
+              41.00390625,
+              49.9453125
+            ],
+            "/Subtype": "/Link",
+            "/Type": "/Annot"
+          }
+        }
+      ]
+    },
+    {
+      "media": [
+        0,
+        0,
+        75,
+        60
+      ],
+      "resources": {
+        "/Font": {
+          "/F4": "5 0 R"
+        }
+      },
+      "program_sha256": "b15a22b1e48a65258071ff2f2a214c2079a5ed097eefb2ff1e13d47ab6a30681",
+      "annots": [
+        {
+          "original_object": 15,
+          "value": {
+            "/Border": [
+              0,
+              0,
+              0
+            ],
+            "/Dest": [
+              4,
+              "/XYZ",
+              null,
+              60,
+              null
+            ],
+            "/Rect": [
+              0,
+              39.890625,
+              23.00390625,
+              49.9453125
+            ],
+            "/Subtype": "/Link",
+            "/Type": "/Annot"
+          }
+        },
+        {
+          "original_object": 16,
+          "value": {
+            "/A": {
+              "/S": "/URI",
+              "/URI": "u:https://example.org/u2"
+            },
+            "/Border": [
+              0,
+              0,
+              0
+            ],
+            "/Rect": [
+              25.5,
+              39.890625,
+              41.00390625,
+              49.9453125
+            ],
+            "/Subtype": "/Link",
+            "/Type": "/Annot"
+          }
+        }
+      ]
+    },
+    {
+      "media": [
+        0,
+        0,
+        75,
+        60
+      ],
+      "resources": {
+        "/Font": {
+          "/F4": "5 0 R"
+        }
+      },
+      "program_sha256": "7da20f26377f2440643c6254a14b83bd428662ca5cba68ffa7c365635224582c",
+      "annots": [
+        {
+          "original_object": 13,
+          "value": {
+            "/Border": [
+              0,
+              0,
+              0
+            ],
+            "/Dest": [
+              4,
+              "/XYZ",
+              null,
+              60,
+              null
+            ],
+            "/Rect": [
+              0,
+              39.890625,
+              23.00390625,
+              49.9453125
+            ],
+            "/Subtype": "/Link",
+            "/Type": "/Annot"
+          }
+        },
+        {
+          "original_object": 14,
+          "value": {
+            "/A": {
+              "/S": "/URI",
+              "/URI": "u:https://example.org/u3"
+            },
+            "/Border": [
+              0,
+              0,
+              0
+            ],
+            "/Rect": [
+              25.5,
+              39.890625,
+              41.00390625,
+              49.9453125
+            ],
+            "/Subtype": "/Link",
+            "/Type": "/Annot"
+          }
+        }
+      ]
+    },
+    {
+      "media": [
+        0,
+        0,
+        75,
+        60
+      ],
+      "resources": {
+        "/Font": {
+          "/F4": "5 0 R"
+        }
+      },
+      "program_sha256": "23b095ec2e2826b8dd3922542c88547bcddaa96f0704375c592253ea840e4885",
+      "annots": [
+        {
+          "original_object": 11,
+          "value": {
+            "/Border": [
+              0,
+              0,
+              0
+            ],
+            "/Dest": [
+              4,
+              "/XYZ",
+              null,
+              60,
+              null
+            ],
+            "/Rect": [
+              0,
+              39.890625,
+              23.00390625,
+              49.9453125
+            ],
+            "/Subtype": "/Link",
+            "/Type": "/Annot"
+          }
+        },
+        {
+          "original_object": 12,
+          "value": {
+            "/A": {
+              "/S": "/URI",
+              "/URI": "u:https://example.org/u4"
+            },
+            "/Border": [
+              0,
+              0,
+              0
+            ],
+            "/Rect": [
+              25.5,
+              39.890625,
+              41.00390625,
+              49.9453125
+            ],
+            "/Subtype": "/Link",
+            "/Type": "/Annot"
+          }
+        }
+      ]
+    }
+  ],
+  "outlines": [
+    {
+      "title": "Page0",
+      "open": true,
+      "dest": [
+        0,
+        "/XYZ",
+        null,
+        60,
+        null
+      ],
+      "kids": []
+    },
+    {
+      "title": "Page1",
+      "open": true,
+      "dest": [
+        1,
+        "/XYZ",
+        null,
+        60,
+        null
+      ],
+      "kids": []
+    },
+    {
+      "title": "Page2",
+      "open": true,
+      "dest": [
+        2,
+        "/XYZ",
+        null,
+        60,
+        null
+      ],
+      "kids": []
+    },
+    {
+      "title": "Page3",
+      "open": true,
+      "dest": [
+        3,
+        "/XYZ",
+        null,
+        60,
+        null
+      ],
+      "kids": []
+    },
+    {
+      "title": "Page4",
+      "open": true,
+      "dest": [
+        4,
+        "/XYZ",
+        null,
+        60,
+        null
+      ],
+      "kids": []
+    }
+  ]
+}

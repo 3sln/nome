@@ -137,3 +137,7 @@ driver           Rust exposes the expansion loop's state as a value a host can
 
 # D1198 / PR.A: default-off extension admission and @-nome-pdf catalog emission
 # share kin across all native hosts and C/C++/wasm/JS/pod; no API exception.
+
+# D1199 / PR.A: Form-based n-up/folio placement, duplex and mapped links/outlines
+# share kin through every binding. Tagged n-up and unsupported fold grids refuse
+# with the same named errors; default one-up/simplex retains PDF bytes.

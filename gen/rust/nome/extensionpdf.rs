@@ -159,6 +159,12 @@ pub fn xp_sheet(mut cpg: &mut crate::port::Cells, rules: &mut crate::port::Cells
     return 0;
 }
 pub fn xp_of(cpg: &mut crate::port::Cells, desc: i32) -> i32 {
+    if desc == 5 {
+        let job_duplex: i32 = sk_of(sk_duplex());
+        if job_duplex > 0 {
+            return job_duplex;
+        }
+    }
     if sk_extensions_on() == 0 {
         return -1;
     }
@@ -173,6 +179,13 @@ pub fn xp_of(cpg: &mut crate::port::Cells, desc: i32) -> i32 {
             }
         }
         i += 7;
+    }
+    return value;
+}
+pub fn xp_duplex(cpg: &mut crate::port::Cells) -> i32 {
+    let value: i32 = xp_of(cpg, 5);
+    if value < 0 {
+        return 0;
     }
     return value;
 }

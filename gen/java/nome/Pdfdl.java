@@ -1670,7 +1670,7 @@ public final class Pdfdl {
     public static int pdAnnotStride() {
         return 8;
     }
-    public static int pdPageAnnots(nome.Port.Cells out, nome.Port.Cells annots, int afirst, int q) {
+    public static int pdPageAnnots(nome.Port.Cells out, nome.Port.Cells annots, int afirst, int q, nome.Port.Cells mapping) {
         // Page `q`'s `/Annots` array, Table 30's `(Optional) An array of
         // annotation dictionaries`, by reference -- or nothing at all for a
         // page with none, the key being optional.
@@ -1678,7 +1678,7 @@ public final class Pdfdl {
         int any = 0;
         int r = 0;
         while (r < an) {
-            if (nome.Port.cellsAt(annots, r * pdAnnotStride()) == q) {
+            if (Sheetplan.ipPage(mapping, nome.Port.cellsAt(annots, r * pdAnnotStride())) == q) {
                 if (any == 0) {
                     pdNAnnots(out);
                     Pdfwrite.pwSpace(out);
@@ -2885,7 +2885,7 @@ public final class Pdfdl {
         Pdfwrite.pwSpace(out);
         return 0;
     }
-    public static int pdOutlines(nome.Port.Cells out, nome.Port.Cells xref, nome.Port.Cells marks, nome.Port.Cells mbytes, nome.Port.Cells items, nome.Port.Cells tree, nome.Port.Cells title, nome.Port.Cells wide, int pages) {
+    public static int pdOutlines(nome.Port.Cells out, nome.Port.Cells xref, nome.Port.Cells marks, nome.Port.Cells mbytes, nome.Port.Cells items, nome.Port.Cells tree, nome.Port.Cells title, nome.Port.Cells wide, int pages, nome.Port.Cells mapping) {
         // The outline dictionary and its items. Answers the dictionary's
         // object number, or -1 for a document with no bookmarks, which
         // writes nothing. `pages` is the page tree's number, so page q is
@@ -2977,10 +2977,17 @@ public final class Pdfdl {
             pdWord(out, 47, 68, 101, 115, 116, 0, 0, 0);
             Pdfwrite.pwSpace(out);
             Pdfwrite.pwArrayOpen(out);
-            Pdfwrite.pwRef(out, (pages + 1) + nome.Port.cellsAt(marks, at + 2));
-            pdWord(out, 32, 47, 88, 89, 90, 32, 110, 117);
-            pdWord(out, 108, 108, 32, 0, 0, 0, 0, 0);
-            Link.lkNumber(out, nome.Port.cellsAt(marks, at + 3));
+            int outlinePage = nome.Port.cellsAt(marks, at + 2);
+            Pdfwrite.pwRef(out, (pages + 1) + Sheetplan.ipPage(mapping, outlinePage));
+            if (nome.Port.cellsLen(mapping) == 0) {
+                pdWord(out, 32, 47, 88, 89, 90, 32, 110, 117);
+                pdWord(out, 108, 108, 32, 0, 0, 0, 0, 0);
+            } else {
+                pdWord(out, 32, 47, 88, 89, 90, 32, 0, 0);
+                Link.lkNumber(out, Sheetplan.ipX(mapping, nome.Port.cellsAt(marks, at + 2), 0));
+                Pdfwrite.pwSpace(out);
+            }
+            Link.lkNumber(out, Sheetplan.ipY(mapping, nome.Port.cellsAt(marks, at + 2), nome.Port.cellsAt(marks, at + 3)));
             pdWord(out, 32, 110, 117, 108, 108, 0, 0, 0);
             Pdfwrite.pwArrayClose(out);
             Pdfwrite.pwSpace(out);
@@ -3112,7 +3119,7 @@ public final class Pdfdl {
         pdWord(out, 10, 37, 37, 69, 79, 70, 10, 0);
         return xrefObject;
     }
-    public static int pdPagesOf(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells xobjects, nome.Port.Cells buf, nome.Port.Cells out, nome.Port.Cells xref, int flate, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells patterns, nome.Port.Cells pobjs, nome.Port.Cells forms, int ffirst, nome.Port.Cells annots, nome.Port.Cells abytes, nome.Port.Cells marks, nome.Port.Cells mbytes, nome.Port.Cells tags, int metadata, nome.Port.Cells meta, nome.Port.Cells preferences) {
+    public static int pdPagesOf(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells xobjects, nome.Port.Cells buf, nome.Port.Cells out, nome.Port.Cells xref, int flate, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells patterns, nome.Port.Cells pobjs, nome.Port.Cells forms, int ffirst, nome.Port.Cells annots, nome.Port.Cells abytes, nome.Port.Cells marks, nome.Port.Cells mbytes, nome.Port.Cells tags, int metadata, nome.Port.Cells meta, nome.Port.Cells preferences, nome.Port.Cells mapping) {
         // The content streams, the page tree and the catalog: what
         // `pd-body` writes once everything a page names is written.
         int n = pdPages(index);
@@ -3158,6 +3165,7 @@ public final class Pdfdl {
             int tstart = nome.Port.cellsAt(annots, at + 6);
             int tlen = nome.Port.cellsAt(annots, at + 7);
             int owner = Tagged.stAnnotationOwner(tags, r);
+            nome.Port.Cells mappedRect = nome.Port.newCells();
             int structureParent = -1;
             int c = 0;
             if (owner >= 0) {
@@ -3168,6 +3176,7 @@ public final class Pdfdl {
                 nome.Port.cellsPush(buf, nome.Port.cellsAt(annots, (at + 2) + c));
                 c += 1;
             }
+            Sheetplan.ipRect(mapping, nome.Port.cellsAt(annots, at), buf, mappedRect);
             nome.Port.cellsDrop(ztmp, 0);
             c = 0;
             if (nome.Port.cellsAt(annots, at + 1) == Link.lkGoto()) {
@@ -3182,9 +3191,15 @@ public final class Pdfdl {
             // is `tree + 1 + page` -- the tree being the next object
             // after these.
             if (nome.Port.cellsAt(annots, at + 1) == Link.lkGoto()) {
-                Link.lkTaggedAnnotGoto(out, buf, ((firstStream + n) + an) + (1 + tstart), tlen, structureParent);
+                int targetPage = ((firstStream + n) + an) + (1 + Sheetplan.ipPage(mapping, tstart));
+                int targetTop = Sheetplan.ipY(mapping, tstart, tlen);
+                if (nome.Port.cellsLen(mapping) == 0) {
+                    Link.lkTaggedAnnotGoto(out, mappedRect, targetPage, targetTop, structureParent);
+                } else {
+                    Link.lkTaggedAnnotGotoAt(out, mappedRect, targetPage, targetTop, structureParent, Sheetplan.ipX(mapping, tstart, 0), 1);
+                }
             } else {
-                Link.lkTaggedAnnot(out, buf, nome.Port.cellsAt(annots, at + 1), ztmp, structureParent);
+                Link.lkTaggedAnnot(out, mappedRect, nome.Port.cellsAt(annots, at + 1), ztmp, structureParent);
             }
             Pdfwrite.pwClose(out);
             r += 1;
@@ -3247,8 +3262,25 @@ public final class Pdfdl {
             Pdfwrite.pwLu(out, nome.Port.cellsAt(sizes, (q * pdSizeStride()) + 1));
             Pdfwrite.pwArrayClose(out);
             Pdfwrite.pwSpace(out);
-            pdResources(out, fonts, alphas, xobjects, patterns, pobjs, q, forms, ffirst);
-            pdPageAnnots(out, annots, firstStream + n, q);
+            if (nome.Port.cellsLen(mapping) == 0) {
+                pdResources(out, fonts, alphas, xobjects, patterns, pobjs, q, forms, ffirst);
+            } else {
+                nome.Port.Cells sheetPictures = nome.Port.newCells();
+                int jobMode = Settings.skOf(Settings.skMode());
+                int jobUp = Settings.skOf(Settings.skUp());
+                int jobFlip = Extension.xnDuplexFlip(Extensionpdf.xpDuplex(preferences));
+                int sheetSlot = 0;
+                while (sheetSlot < Impose.imSlots(jobUp)) {
+                    int sheetPage = Sheetplan.ipPageAt(jobMode, jobUp, nome.Port.cellsLen(xobjects) / 2, q, sheetSlot, jobFlip);
+                    if (sheetPage >= 0) {
+                        nome.Port.cellsPush(sheetPictures, sheetPage);
+                        nome.Port.cellsPush(sheetPictures, nome.Port.cellsAt(xobjects, (sheetPage * 2) + 1));
+                    }
+                    sheetSlot += 1;
+                }
+                pdResources(out, fonts, alphas, sheetPictures, patterns, pobjs, q, forms, ffirst);
+            }
+            pdPageAnnots(out, annots, firstStream + n, q, mapping);
             if (Conform.cnUa(Settings.skClaim()) == 1) {
                 pdWord(out, 47, 84, 97, 98, 115, 32, 47, 83);
                 Pdfwrite.pwSpace(out);
@@ -3276,7 +3308,7 @@ public final class Pdfdl {
         if (sroot >= 0) {
             pdPack(out, xref, sroot, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
         }
-        int oroot = pdOutlines(out, xref, marks, mbytes, zout, zst, ztmp, zhead, tree);
+        int oroot = pdOutlines(out, xref, marks, mbytes, zout, zst, ztmp, zhead, tree, mapping);
         // 2n+2: the catalog. §7.7.2's `/Type` and `/Pages` are the two
         // REQUIRED entries, and `/Outlines` is written when there is one.
         int root = Pdfwrite.pwOpen(out, xref);
@@ -3330,6 +3362,96 @@ public final class Pdfdl {
         }
         return root;
     }
+    public static int pdLogicalForm(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, int logical, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells xobjects, nome.Port.Cells patterns, nome.Port.Cells pobjs, nome.Port.Cells forms, int ffirst, int flate, nome.Port.Cells buf, nome.Port.Cells out, nome.Port.Cells xref, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks) {
+        pdCopy(buf, streams, nome.Port.cellsAt(index, logical * pdIndexStride()), nome.Port.cellsAt(index, (logical * pdIndexStride()) + 1));
+        if (flate == 1) {
+            Deflate.dzZlib(buf, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+        }
+        int object = Pdfwrite.pwOpen(out, xref);
+        Pdfwrite.pwDictOpen(out);
+        Pdfwrite.pwSpace(out);
+        pdNForm(out);
+        Pdfwrite.pwSpace(out);
+        Pdfwrite.pwArrayOpen(out);
+        Pdfwrite.pwInt(out, 0);
+        Pdfwrite.pwSpace(out);
+        Pdfwrite.pwInt(out, 0);
+        Pdfwrite.pwSpace(out);
+        Pdfwrite.pwLu(out, nome.Port.cellsAt(sizes, logical * 2));
+        Pdfwrite.pwSpace(out);
+        Pdfwrite.pwLu(out, nome.Port.cellsAt(sizes, (logical * 2) + 1));
+        Pdfwrite.pwArrayClose(out);
+        Pdfwrite.pwSpace(out);
+        pdResources(out, fonts, alphas, xobjects, patterns, pobjs, logical, forms, ffirst);
+        pdNLength(out);
+        Pdfwrite.pwSpace(out);
+        if (flate == 1) {
+            Pdfwrite.pwInt(out, nome.Port.cellsLen(zout));
+            Pdfwrite.pwSpace(out);
+            pdNFilterFlate(out);
+        } else {
+            Pdfwrite.pwInt(out, nome.Port.cellsLen(buf));
+        }
+        Pdfwrite.pwSpace(out);
+        Pdfwrite.pwDictClose(out);
+        Pdfwrite.pwLine(out);
+        if (flate == 1) {
+            Pdfwrite.pwStream(out, zout);
+        } else {
+            Pdfwrite.pwStream(out, buf);
+        }
+        Pdfwrite.pwClose(out);
+        return object;
+    }
+    public static int pdImposedPages(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells xobjects, nome.Port.Cells buf, nome.Port.Cells out, nome.Port.Cells xref, int flate, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells patterns, nome.Port.Cells pobjs, nome.Port.Cells forms, int ffirst, nome.Port.Cells annots, nome.Port.Cells abytes, nome.Port.Cells marks, nome.Port.Cells mbytes, int metadata, nome.Port.Cells meta, nome.Port.Cells preferences) {
+        int n = pdPages(index);
+        int mode = Settings.skOf(Settings.skMode());
+        int up = Settings.skOf(Settings.skUp());
+        int flip = Extension.xnDuplexFlip(Extensionpdf.xpDuplex(preferences));
+        nome.Port.Cells mapping = nome.Port.newCells();
+        nome.Port.Cells sheets = nome.Port.newCells();
+        nome.Port.Cells pageobjects = nome.Port.newCells();
+        nome.Port.Cells physical = nome.Port.newCells();
+        nome.Port.Cells pi = nome.Port.newCells();
+        int logical = 0;
+        Sheetplan.ipPlan(sizes, mode, up, flip, mapping, sheets);
+        while (logical < n) {
+            int pageObject = pdLogicalForm(streams, index, sizes, logical, fonts, alphas, xobjects, patterns, pobjs, forms, ffirst, flate, buf, out, xref, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+            nome.Port.cellsPush(pageobjects, logical);
+            nome.Port.cellsPush(pageobjects, pageObject);
+            logical += 1;
+        }
+        int sideCount = nome.Port.cellsLen(sheets) / 2;
+        int side = 0;
+        while (side < sideCount) {
+            int start = nome.Port.cellsLen(physical);
+            int slot = 0;
+            while (slot < Impose.imSlots(up)) {
+                int page = Sheetplan.ipPageAt(mode, up, n, side, slot, flip);
+                if (page >= 0) {
+                    int sign = nome.Port.cellsAt(mapping, (page * 4) + 1);
+                    int tx = nome.Port.cellsAt(mapping, (page * 4) + 2);
+                    int ty = nome.Port.cellsAt(mapping, (page * 4) + 3);
+                    pdWord(physical, 113, 32, 0, 0, 0, 0, 0, 0);
+                    Pdfwrite.pwInt(physical, sign);
+                    pdWord(physical, 32, 48, 32, 48, 32, 0, 0, 0);
+                    Pdfwrite.pwInt(physical, sign);
+                    Pdfwrite.pwSpace(physical);
+                    Pdfwrite.pwLu(physical, tx);
+                    Pdfwrite.pwSpace(physical);
+                    Pdfwrite.pwLu(physical, ty);
+                    pdWord(physical, 32, 99, 109, 32, 0, 0, 0, 0);
+                    pdImageName(physical, page);
+                    pdWord(physical, 32, 68, 111, 32, 81, 10, 0, 0);
+                }
+                slot += 1;
+            }
+            nome.Port.cellsPush(pi, start);
+            nome.Port.cellsPush(pi, nome.Port.cellsLen(physical) - start);
+            side += 1;
+        }
+        return pdPagesOf(physical, pi, sheets, nome.Port.newCells(), nome.Port.newCells(), pageobjects, buf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), -1, annots, abytes, marks, mbytes, nome.Port.newCells(), metadata, meta, preferences, mapping);
+    }
     public static int pdProfileBody(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells imgbytes, nome.Port.Cells images, nome.Port.Cells xobjects, nome.Port.Cells buf, nome.Port.Cells pbuf, nome.Port.Cells out, nome.Port.Cells xref, int flate, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells patterns, nome.Port.Cells pobjs, nome.Port.Cells forms, nome.Port.Cells gbytes, nome.Port.Cells annots, nome.Port.Cells abytes, nome.Port.Cells marks, nome.Port.Cells mbytes, nome.Port.Cells tags, int metadata, nome.Port.Cells meta, nome.Port.Cells preferences) {
         // Everything after the fonts: images, patterns, content streams,
         // the page tree and the catalog. Answers the catalog's number, or
@@ -3342,6 +3464,11 @@ public final class Pdfdl {
         if (n <= 0) {
             return -1;
         }
+        int taggedOutput = Tagged.stEnabled();
+        if (nome.Port.cellsLen(tags) > 0) {
+            taggedOutput = 1;
+        }
+        Sheetplan.ipCheck(Settings.skOf(Settings.skMode()), Settings.skOf(Settings.skUp()), taggedOutput);
         // THEN THE IMAGES, one XObject each for every drawable one, and
         // for the same reason as the font: a page names them, so they come
         // first and nothing refers forward. `xobjects` collects each id
@@ -3411,7 +3538,10 @@ public final class Pdfdl {
             }
             gk += 1;
         }
-        return pdPagesOf(streams, index, sizes, fonts, alphas, xobjects, buf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst, annots, abytes, marks, mbytes, tags, metadata, meta, preferences);
+        if (Settings.skOf(Settings.skUp()) > 1) {
+            return pdImposedPages(streams, index, sizes, fonts, alphas, xobjects, buf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst, annots, abytes, marks, mbytes, metadata, meta, preferences);
+        }
+        return pdPagesOf(streams, index, sizes, fonts, alphas, xobjects, buf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst, annots, abytes, marks, mbytes, tags, metadata, meta, preferences, nome.Port.newCells());
     }
     public static int pdTaggedBody(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells imgbytes, nome.Port.Cells images, nome.Port.Cells xobjects, nome.Port.Cells buf, nome.Port.Cells pbuf, nome.Port.Cells out, nome.Port.Cells xref, int flate, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells patterns, nome.Port.Cells pobjs, nome.Port.Cells forms, nome.Port.Cells gbytes, nome.Port.Cells annots, nome.Port.Cells abytes, nome.Port.Cells marks, nome.Port.Cells mbytes, nome.Port.Cells tags) {
         return pdProfileBody(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, annots, abytes, marks, mbytes, tags, -1, nome.Port.newCells(), nome.Port.newCells());

@@ -260,7 +260,7 @@ pub(crate) fn lk_bytes(mut out: &mut crate::port::Cells, a: i32, b: i32, c: i32,
     crate::port::cells_push(out, e);
     return 5;
 }
-pub fn lk_tagged_annot_goto(mut out: &mut crate::port::Cells, rect: &mut crate::port::Cells, page: i32, top: i32, parent: i32) -> i32 {
+pub fn lk_tagged_annot_goto_at(mut out: &mut crate::port::Cells, rect: &mut crate::port::Cells, page: i32, top: i32, parent: i32, left: i32, explicit_x: i32) -> i32 {
     // A link to a place in THIS file (D957): the same dictionary with
     // `/Dest` an explicit destination -- ISO 32000-1 §12.3.2.2's
     // `[page /XYZ left top zoom]`, `null` keeping the reader's left and
@@ -279,13 +279,21 @@ pub fn lk_tagged_annot_goto(mut out: &mut crate::port::Cells, rect: &mut crate::
     pw_array_open(out);
     pw_ref(out, page);
     lk_bytes(out, 32, 47, 88, 89, 90);
-    lk_bytes(out, 32, 110, 117, 108, 108);
+    if explicit_x == 1 {
+        crate::port::cells_push(out, 32);
+        lk_number(out, left);
+    } else {
+        lk_bytes(out, 32, 110, 117, 108, 108);
+    }
     crate::port::cells_push(out, 32);
     lk_number(out, top);
     lk_bytes(out, 32, 110, 117, 108, 108);
     pw_array_close(out);
     pw_dict_close(out);
     return 0;
+}
+pub fn lk_tagged_annot_goto(mut out: &mut crate::port::Cells, rect: &mut crate::port::Cells, page: i32, top: i32, parent: i32) -> i32 {
+    return lk_tagged_annot_goto_at(out, rect, page, top, parent, 0, 0);
 }
 pub fn lk_annot_goto(mut out: &mut crate::port::Cells, rect: &mut crate::port::Cells, page: i32, top: i32) -> i32 {
     return lk_tagged_annot_goto(out, rect, page, top, -1);

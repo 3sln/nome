@@ -1224,6 +1224,21 @@ call contexts are not inferred from these assertions.
   expresses them and none should, which is the same reason conformance
   profiles are selected on the medium rather than patched on afterwards.
 
+  **Emission distinguishes logical pages from physical sheet sides.** N-up
+  greater than one wraps original page programs/resources in Form XObjects and
+  places them through `im-order`/`im-slots`; cells use the maximum logical page
+  dimensions without scaling, with smaller pages aligned top left. Fold mode
+  supports two-up folios padded to a multiple of four; other fold grids refuse
+  `imposition-unsupported-fold`. Links and outline destinations map to the
+  physical side and transformed coordinates; outline hierarchy/order stays
+  logical. Projection counts stay logical. Tagged n-up refuses
+  `imposition-tagged-pdf`: Form marked-content/structure-parent remapping is
+  required to retain a valid PDF/UA structure tree (ISO 32000-2 §14.7–14.8).
+  One-up/default simplex stays byte-identical. Nondefault configured duplex
+  writes the catalog viewer preference independently of extensions and overrides
+  a stylesheet duplex preference; default simplex allows an enabled descriptor.
+  See [settings](docs/settings.md) for the supported values and tests.
+
   **And the sheet is computed from the page, never chosen.** css-page-3 §7.4
   lists five things a user agent should do when a page box does not fit the
   target sheet, in order of preference; none of them arises here, because

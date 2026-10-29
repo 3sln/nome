@@ -55,10 +55,13 @@
                                       dl-put-ungroup dl-owner dl-arg]]
             [nome.vectorpath :refer [vp-valid]]
             [nome.pdfprofile :refer [pm-collect pm-write pm-catalog pm-id pm-trailer-keys pm-issue pm-refuse pm-unicode]]
-            [nome.settings :refer [sk-claim]]
-            [nome.extensionpdf :refer [xp-catalog]]
+            [nome.settings :refer [sk-claim sk-of sk-mode sk-up]]
+            [nome.extensionpdf :refer [xp-catalog xp-duplex]]
+            [nome.sheetplan :refer [ip-check ip-plan ip-page ip-x ip-y ip-rect ip-page-at]]
+            [nome.impose :refer [im-slots]]
+            [nome.extension :refer [xn-duplex-flip]]
             [nome.conform :refer [cn-part cn-ua cn-requires cn-req-unicode]]
-            [nome.tagged :refer [st-begin st-artifact st-emc st-write st-root-key st-mark-info
+            [nome.tagged :refer [st-enabled st-begin st-artifact st-emc st-write st-root-key st-mark-info
                                  st-parents-key st-lang-key st-string st-at st-annotation-owner]]
             [nome.pdffont :refer [pf-embed pf-compact pf-cmap]]
             [nome.fontsubset :refer [sb-keep-none sb-ask sb-close sb-ready
@@ -78,7 +81,7 @@
                                    pw-array-open pw-array-close pw-space
                                    pw-line pw-stream pw-xref pw-trailer
                                    pw-string pw-hex-string pw-objects pw-offset pw-digits]]
-            [nome.link :refer [lk-tagged-annot lk-tagged-annot-goto lk-goto lk-number]]
+            [nome.link :refer [lk-tagged-annot lk-tagged-annot-goto lk-tagged-annot-goto-at lk-goto lk-number]]
             [nome.bookmark :refer [bo-tree bo-cells bo-none bo-root-count]]
             [nome.raster :refer [ra-evenodd]]
             [kin.lang :refer [panic defn declarefn return let set while if comment
@@ -1510,7 +1513,7 @@
 ;; and where its target's bytes start in `abytes` and how many there are.
 (defn ^:pub ^I32 pd-annot-stride [] (return 8))
 
-(defn ^I32 pd-page-annots [^:mut ^Cells out ^Cells annots ^I32 afirst ^I32 q]
+(defn ^I32 pd-page-annots [^:mut ^Cells out ^Cells annots ^I32 afirst ^I32 q ^Cells mapping]
   (comment "Page `q`'s `/Annots` array, Table 30's `(Optional) An array of")
   (comment "annotation dictionaries`, by reference -- or nothing at all for a")
   (comment "page with none, the key being optional.")
@@ -1518,7 +1521,7 @@
         ^:mut ^I32 any 0
         ^:mut ^I32 r 0]
     (while (< r an)
-      (do (if (== (cells-at annots (* r (pd-annot-stride))) q)
+      (do (if (== (ip-page mapping (cells-at annots (* r (pd-annot-stride)))) q)
             (do (if (== any 0)
                   (do (pd-n-annots out)
                       (pw-space out)
@@ -2456,7 +2459,7 @@
 
 (defn ^I32 pd-outlines [^:mut ^Cells out ^:mut ^Cells xref ^Cells marks
                         ^Cells mbytes ^:mut ^Cells items ^:mut ^Cells tree
-                        ^:mut ^Cells title ^:mut ^Cells wide ^I32 pages]
+                        ^:mut ^Cells title ^:mut ^Cells wide ^I32 pages ^Cells mapping]
   (comment "The outline dictionary and its items. Answers the dictionary's")
   (comment "object number, or -1 for a document with no bookmarks, which")
   (comment "writes nothing. `pages` is the page tree's number, so page q is")
@@ -2537,10 +2540,15 @@
                 (pd-word out 47 68 101 115 116 0 0 0)
                 (pw-space out)
                 (pw-array-open out)
-                (pw-ref out (+ (+ pages 1) (cells-at marks (+ at 2))))
-                (pd-word out 32 47 88 89 90 32 110 117)
-                (pd-word out 108 108 32 0 0 0 0 0)
-                (lk-number out (cells-at marks (+ at 3)))
+                (let [^I32 outline-page (cells-at marks (+ at 2))]
+                  (pw-ref out (+ (+ pages 1) (ip-page mapping outline-page))))
+                (if (== (cells-len mapping) 0)
+                  (do (pd-word out 32 47 88 89 90 32 110 117)
+                      (pd-word out 108 108 32 0 0 0 0 0))
+                  (do (pd-word out 32 47 88 89 90 32 0 0)
+                      (lk-number out (ip-x mapping (cells-at marks (+ at 2)) 0))
+                      (pw-space out)))
+                (lk-number out (ip-y mapping (cells-at marks (+ at 2)) (cells-at marks (+ at 3))))
                 (pd-word out 32 110 117 108 108 0 0 0)
                 (pw-array-close out)
                 (pw-space out)
@@ -2659,7 +2667,7 @@
                         ^:mut ^Cells zprev ^:mut ^Cells zbest
                         ^:mut ^Cells ztoks ^Cells patterns ^Cells pobjs
                         ^Cells forms ^I32 ffirst ^Cells annots ^Cells abytes
-                        ^Cells marks ^Cells mbytes ^Cells tags ^I32 metadata ^Cells meta ^Cells preferences]
+                        ^Cells marks ^Cells mbytes ^Cells tags ^I32 metadata ^Cells meta ^Cells preferences ^Cells mapping]
   (comment "The content streams, the page tree and the catalog: what")
   (comment "`pd-body` writes once everything a page names is written.")
   (let [^I32 n (pd-pages index)]
@@ -2702,6 +2710,7 @@
                     ^I32 tstart (cells-at annots (+ at 6))
                     ^I32 tlen (cells-at annots (+ at 7))
                     ^I32 owner (st-annotation-owner tags r)
+                    ^Cells mapped-rect (new-cells)
                     ^:mut ^I32 structure-parent -1
                     ^:mut ^I32 c 0]
                 (if (>= owner 0)
@@ -2710,6 +2719,7 @@
                 (while (< c 4)
                   (do (cells-push buf (cells-at annots (+ (+ at 2) c)))
                       (set c (+ c 1))))
+                (ip-rect mapping (cells-at annots at) buf mapped-rect)
                 (cells-drop ztmp 0)
                 (set c 0)
                 (if (== (cells-at annots (+ at 1)) (lk-goto))
@@ -2722,9 +2732,12 @@
                 (comment "is `tree + 1 + page` -- the tree being the next object")
                 (comment "after these.")
                 (if (== (cells-at annots (+ at 1)) (lk-goto))
-                  (lk-tagged-annot-goto out buf (+ (+ (+ first-stream n) an) (+ 1 tstart))
-                                 tlen structure-parent)
-                  (lk-tagged-annot out buf (cells-at annots (+ at 1)) ztmp structure-parent)))
+                  (let [^I32 target-page (+ (+ (+ first-stream n) an) (+ 1 (ip-page mapping tstart)))
+                        ^I32 target-top (ip-y mapping tstart tlen)]
+                    (if (== (cells-len mapping) 0)
+                      (lk-tagged-annot-goto out mapped-rect target-page target-top structure-parent)
+                      (lk-tagged-annot-goto-at out mapped-rect target-page target-top structure-parent (ip-x mapping tstart 0) 1)))
+                  (lk-tagged-annot out mapped-rect (cells-at annots (+ at 1)) ztmp structure-parent)))
               (pw-close out)
               (set r (+ r 1)))))
       (comment "n+1: the `Pages` node. BEFORE THE PAGES, so `/Kids` is the only")
@@ -2783,9 +2796,19 @@
               (pw-lu out (cells-at sizes (+ (* q (pd-size-stride)) 1)))
               (pw-array-close out)
               (pw-space out)
-              (pd-resources out fonts alphas xobjects patterns pobjs q forms
-                            ffirst)
-              (pd-page-annots out annots (+ first-stream n) q)
+              (if (== (cells-len mapping) 0)
+                (pd-resources out fonts alphas xobjects patterns pobjs q forms ffirst)
+                (let [^Cells sheet-pictures (new-cells) ^I32 job-mode (sk-of (sk-mode))
+                      ^I32 job-up (sk-of (sk-up)) ^I32 job-flip (xn-duplex-flip (xp-duplex preferences))
+                      ^:mut ^I32 sheet-slot 0]
+                  (while (< sheet-slot (im-slots job-up))
+                    (do (let [^I32 sheet-page (ip-page-at job-mode job-up (quot (cells-len xobjects) 2) q sheet-slot job-flip)]
+                          (if (>= sheet-page 0)
+                            (do (cells-push sheet-pictures sheet-page)
+                                (cells-push sheet-pictures (cells-at xobjects (+ (* sheet-page 2) 1))))))
+                        (set sheet-slot (+ sheet-slot 1))))
+                  (pd-resources out fonts alphas sheet-pictures patterns pobjs q forms ffirst)))
+              (pd-page-annots out annots (+ first-stream n) q mapping)
               (if (== (cn-ua (sk-claim)) 1)
                 (do (pd-word out 47 84 97 98 115 32 47 83) (pw-space out)))
               (if (> (cells-len tags) 0)
@@ -2808,7 +2831,7 @@
         (if (>= sroot 0)
           (pd-pack out xref sroot zout ztmp zst zhead zprev zbest ztoks))
       (let [^I32 oroot (pd-outlines out xref marks mbytes zout zst ztmp zhead
-                                    tree)]
+                                    tree mapping)]
       (comment "2n+2: the catalog. §7.7.2's `/Type` and `/Pages` are the two")
       (comment "REQUIRED entries, and `/Outlines` is written when there is one.")
       (let [^I32 root (pw-open out xref)]
@@ -2852,6 +2875,74 @@
               (pw-trailer out xref root table-at))))
         (return root))))))))
 
+;; Original logical-page programs become self-contained Form XObjects. Their
+;; dictionaries retain page-local pattern/group resources and BBox clipping.
+(defn ^I32 pd-logical-form [^Cells streams ^Cells index ^Cells sizes ^I32 logical
+                           ^Cells fonts ^Cells alphas ^Cells xobjects
+                           ^Cells patterns ^Cells pobjs ^Cells forms ^I32 ffirst
+                           ^I32 flate ^:mut ^Cells buf ^:mut ^Cells out ^:mut ^Cells xref
+                           ^:mut ^Cells zout ^:mut ^Cells ztmp ^:mut ^Cells zst
+                           ^:mut ^Cells zhead ^:mut ^Cells zprev ^:mut ^Cells zbest ^:mut ^Cells ztoks]
+ (pd-copy buf streams (cells-at index (* logical (pd-index-stride)))
+                      (cells-at index (+ (* logical (pd-index-stride)) 1)))
+ (if (== flate 1) (dz-zlib buf zout ztmp zst zhead zprev zbest ztoks))
+ (let [^I32 object (pw-open out xref)]
+  (pw-dict-open out) (pw-space out) (pd-n-form out) (pw-space out)
+  (pw-array-open out) (pw-int out 0) (pw-space out) (pw-int out 0) (pw-space out)
+  (pw-lu out (cells-at sizes (* logical 2))) (pw-space out)
+  (pw-lu out (cells-at sizes (+ (* logical 2) 1))) (pw-array-close out) (pw-space out)
+  (pd-resources out fonts alphas xobjects patterns pobjs logical forms ffirst)
+  (pd-n-length out) (pw-space out)
+  (if (== flate 1)
+   (do (pw-int out (cells-len zout)) (pw-space out) (pd-n-filter-flate out))
+   (pw-int out (cells-len buf)))
+  (pw-space out) (pw-dict-close out) (pw-line out)
+  (if (== flate 1) (pw-stream out zout) (pw-stream out buf))
+  (pw-close out)
+  (return object)))
+
+(defn ^I32 pd-imposed-pages [^Cells streams ^Cells index ^Cells sizes
+                        ^Cells fonts ^Cells alphas ^Cells xobjects
+                        ^:mut ^Cells buf ^:mut ^Cells out ^:mut ^Cells xref
+                        ^I32 flate ^:mut ^Cells zout ^:mut ^Cells ztmp
+                        ^:mut ^Cells zst ^:mut ^Cells zhead ^:mut ^Cells zprev
+                        ^:mut ^Cells zbest ^:mut ^Cells ztoks ^Cells patterns ^Cells pobjs
+                        ^Cells forms ^I32 ffirst ^Cells annots ^Cells abytes
+                        ^Cells marks ^Cells mbytes ^I32 metadata ^Cells meta ^Cells preferences]
+ (let [^I32 n (pd-pages index) ^I32 mode (sk-of (sk-mode)) ^I32 up (sk-of (sk-up))
+       ^I32 flip (xn-duplex-flip (xp-duplex preferences))
+       ^Cells mapping (new-cells) ^Cells sheets (new-cells)
+       ^Cells pageobjects (new-cells) ^Cells physical (new-cells) ^Cells pi (new-cells)
+       ^:mut ^I32 logical 0]
+  (ip-plan sizes mode up flip mapping sheets)
+  (while (< logical n)
+   (do (let [^I32 page-object (pd-logical-form streams index sizes logical fonts alphas xobjects
+                  patterns pobjs forms ffirst flate buf out xref zout ztmp zst zhead zprev zbest ztoks)]
+        (cells-push pageobjects logical) (cells-push pageobjects page-object))
+       (set logical (+ logical 1))))
+  (let [^I32 side-count (quot (cells-len sheets) 2) ^:mut ^I32 side 0]
+   (while (< side side-count)
+    (let [^I32 start (cells-len physical) ^:mut ^I32 slot 0]
+     (while (< slot (im-slots up))
+      (do (let [^I32 page (ip-page-at mode up n side slot flip)]
+           (if (>= page 0)
+            (let [^I32 sign (cells-at mapping (+ (* page 4) 1))
+                  ^I32 tx (cells-at mapping (+ (* page 4) 2))
+                  ^I32 ty (cells-at mapping (+ (* page 4) 3))]
+             (pd-word physical 113 32 0 0 0 0 0 0)
+             (pw-int physical sign) (pd-word physical 32 48 32 48 32 0 0 0)
+             (pw-int physical sign) (pw-space physical)
+             (pw-lu physical tx) (pw-space physical) (pw-lu physical ty)
+             (pd-word physical 32 99 109 32 0 0 0 0)
+             (pd-image-name physical page)
+             (pd-word physical 32 68 111 32 81 10 0 0))))
+          (set slot (+ slot 1))))
+     (cells-push pi start) (cells-push pi (- (cells-len physical) start))
+     (set side (+ side 1)))))
+  (return (pd-pages-of physical pi sheets (new-cells) (new-cells) pageobjects buf out xref
+               flate zout ztmp zst zhead zprev zbest ztoks (new-cells) (new-cells)
+               (new-cells) -1 annots abytes marks mbytes (new-cells) metadata meta preferences mapping))))
+
 (defn ^I32 pd-profile-body [^Cells streams ^Cells index ^Cells sizes
                           ^Cells fonts ^Cells alphas ^Cells imgbytes
                           ^Cells images ^:mut ^Cells xobjects
@@ -2871,8 +2962,10 @@
   (comment "A CALLER THAT WRITES FONTS FIRST MUST HAVE ASKED `pd-pages`, since")
   (comment "a document of no pages refused here has already written them.")
   (let [^I32 n (pd-pages index)]
-    (if (<= n 0)
-      (return -1))
+    (if (<= n 0) (return -1))
+    (let [^:mut ^I32 tagged-output (st-enabled)]
+      (if (> (cells-len tags) 0) (set tagged-output 1))
+      (ip-check (sk-of (sk-mode)) (sk-of (sk-up)) tagged-output))
     (comment "THEN THE IMAGES, one XObject each for every drawable one, and")
     (comment "for the same reason as the font: a page names them, so they come")
     (comment "first and nothing refers forward. `xobjects` collects each id")
@@ -2935,10 +3028,14 @@
               (if (< ffirst 0)
                 (set ffirst fobj)))
             (set gk (+ gk 1))))
+      (if (> (sk-of (sk-up)) 1)
+        (return (pd-imposed-pages streams index sizes fonts alphas xobjects buf out xref flate
+                    zout ztmp zst zhead zprev zbest ztoks patterns pobjs forms ffirst annots abytes
+                    marks mbytes metadata meta preferences)))
       (return (pd-pages-of streams index sizes fonts alphas xobjects buf out
                            xref flate zout ztmp zst zhead zprev zbest ztoks
                            patterns pobjs forms ffirst annots abytes marks
-                           mbytes tags metadata meta preferences)))))
+                           mbytes tags metadata meta preferences (new-cells))))))
 
 
 (defn ^:pub ^I32 pd-tagged-body [^Cells streams ^Cells index ^Cells sizes

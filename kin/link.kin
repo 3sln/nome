@@ -281,7 +281,7 @@
   (cells-push out e)
   (return 5))
 
-(defn ^:pub ^I32 lk-tagged-annot-goto [^:mut ^Cells out ^Cells rect ^I32 page ^I32 top ^I32 parent]
+(defn ^:pub ^I32 lk-tagged-annot-goto-at [^:mut ^Cells out ^Cells rect ^I32 page ^I32 top ^I32 parent ^I32 left ^I32 explicit-x]
   (comment "A link to a place in THIS file (D957): the same dictionary with")
   (comment "`/Dest` an explicit destination -- ISO 32000-1 §12.3.2.2's")
   (comment "`[page /XYZ left top zoom]`, `null` keeping the reader's left and")
@@ -298,13 +298,18 @@
   (pw-array-open out)
   (pw-ref out page)
   (lk-bytes out 32 47 88 89 90)
-  (lk-bytes out 32 110 117 108 108)
+  (if (== explicit-x 1)
+    (do (cells-push out 32) (lk-number out left))
+    (lk-bytes out 32 110 117 108 108))
   (cells-push out 32)
   (lk-number out top)
   (lk-bytes out 32 110 117 108 108)
   (pw-array-close out)
   (pw-dict-close out)
   (return 0))
+
+(defn ^:pub ^I32 lk-tagged-annot-goto [^:mut ^Cells out ^Cells rect ^I32 page ^I32 top ^I32 parent]
+ (return (lk-tagged-annot-goto-at out rect page top parent 0 0)))
 
 (defn ^:pub ^I32 lk-annot-goto [^:mut ^Cells out ^Cells rect ^I32 page ^I32 top]
   (return (lk-tagged-annot-goto out rect page top -1)))
