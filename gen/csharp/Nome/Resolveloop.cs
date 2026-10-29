@@ -139,6 +139,7 @@ public static class Resolveloop {
         return 3;
     }
     public static int RsBegin(nome.Port.Cells st) {
+        Settings.SkOf(Settings.SkFontSources());
         int i = 0;
         while (i < 11) {
             nome.Port.CellsPush(st, 0);
@@ -734,7 +735,9 @@ public static class Resolveloop {
         }
         if (cmd == RsAppendFace()) {
             int group = nome.Port.CellsAt(rows, i * 9);
-            RsCount(st);
+            if (nome.Port.CellsAt(rows, (i * 9) + 7) == 0) {
+                RsCount(st);
+            }
             while ((RsAt(st) < (nome.Port.CellsLen(rows) / 9)) && (nome.Port.CellsAt(rows, RsAt(st) * 9) == group)) {
                 RsAdvance(st);
             }

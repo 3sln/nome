@@ -154,6 +154,12 @@ public final class Engine {
                     return out;
                 }
                 throw refused(value, "imposition", "cut, fold");
+            case "font-sources": {
+                int mode=nome.Bundledfonts.bfMode(value.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                if(mode<0)throw refused(value,"font-sources setting","bundled, bundled+system, system+bundled");
+                out.put(nome.Settings.skFontSources(), nome.Settings.skFontSourcesCheck(mode));
+                return out;
+            }
             case "extensions":
                 if (value.equals("on")) {
                     out.put(nome.Settings.skExtensions(),
@@ -187,7 +193,7 @@ public final class Engine {
             }
             throw new IllegalArgumentException("`" + name + "` is not a setting "
                 + "nome has. It has: conformance, pdf-ua, duplex, imposition, "
-                + "extensions, n-up.");
+                + "extensions, n-up, font-sources.");
         }
 
         private static IllegalArgumentException refused(String value, String what,

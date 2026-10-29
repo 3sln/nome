@@ -8,10 +8,12 @@ package resources
 
 import (
 	"context"
+	"embed"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"nome/bundledfonts"
 	"nome/port"
 	"nome/resolverpolicy"
 	"nome/resourcepolicy"
@@ -21,6 +23,9 @@ import (
 	"sync"
 	"time"
 )
+
+//go:embed fonts/*.ttf
+var bundledBytes embed.FS
 
 // The kinds an Outcome may be. DENIAL IS NOT ABSENCE, which is SPEC 5.3's
 // rule 5: "this exists and you may not have it" and "there is nothing here"
@@ -310,6 +315,19 @@ func (r *Resources) Get(reference string) Outcome {
 	}
 	if hit, seen := r.cache[u]; seen {
 		return hit
+	}
+	if scheme == "nome-font" {
+		id := bundledfonts.BfId([]byte(u))
+		if id < 0 {
+			return Outcome{Kind: Absent}
+		}
+		b, err := bundledBytes.ReadFile("fonts/" + u[10:])
+		if err != nil || bundledfonts.BfCheck(id, b) != 1 {
+			panic("bundled-font-integrity")
+		}
+		out := r.charge(Outcome{Kind: Found, Bytes: b}, 0)
+		r.cache[u] = out
+		return out
 	}
 	f, known := r.resolvers[scheme]
 	if !known {

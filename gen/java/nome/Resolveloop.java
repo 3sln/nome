@@ -139,6 +139,7 @@ public final class Resolveloop {
         return 3;
     }
     public static int rsBegin(nome.Port.Cells st) {
+        Settings.skOf(Settings.skFontSources());
         int i = 0;
         while (i < 11) {
             nome.Port.cellsPush(st, 0);
@@ -734,7 +735,9 @@ public final class Resolveloop {
         }
         if (cmd == rsAppendFace()) {
             int group = nome.Port.cellsAt(rows, i * 9);
-            rsCount(st);
+            if (nome.Port.cellsAt(rows, (i * 9) + 7) == 0) {
+                rsCount(st);
+            }
             while ((rsAt(st) < (nome.Port.cellsLen(rows) / 9)) && (nome.Port.cellsAt(rows, rsAt(st) * 9) == group)) {
                 rsAdvance(st);
             }

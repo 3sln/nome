@@ -26,8 +26,11 @@ pub fn sk_up() -> i32 {
 pub fn sk_duplex() -> i32 {
     return 6;
 }
-pub fn sk_kinds() -> i32 {
+pub fn sk_font_sources() -> i32 {
     return 7;
+}
+pub fn sk_kinds() -> i32 {
+    return 8;
 }
 pub fn sk_most_up() -> i32 {
     // The most page boxes nome will put on one side of a sheet, which
@@ -85,6 +88,9 @@ pub fn sk_most(kind: i32) -> i32 {
     if kind == sk_duplex() {
         return xn_duplex_long();
     }
+    if kind == sk_font_sources() {
+        return 2;
+    }
     return -1;
 }
 pub fn sk_holds(kind: i32, value: i32) -> i32 {
@@ -108,7 +114,18 @@ pub fn sk_of(kind: i32) -> i32 {
     if sk_holds(kind, raw) == 0 {
         crate::port::setting_refused(kind, raw);
     }
+    if kind == sk_font_sources() {
+        if raw != 0 {
+            crate::port::setting_refused(kind, raw);
+        }
+    }
     return raw;
+}
+pub fn sk_font_sources_check(mode: i32) -> i32 {
+    if mode != 0 {
+        crate::port::setting_refused(sk_font_sources(), mode);
+    }
+    return mode;
 }
 pub fn sk_claim() -> i32 {
     // The conformance claim the configuration makes, as

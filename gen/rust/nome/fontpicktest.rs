@@ -44,6 +44,34 @@ fn test_a_style_and_a_fallback_pick_their_face() {
 fn test_no_faces_is_no_face() {
     crate::port::assert_eq(choose(&crate::port::text_blob("Acme")[..], &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new()), -1, "no faces, no face");
 }
+#[test]
+fn test_bundled_generics_and_compatible_aliases() {
+    let mut faces: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut names: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    describe(&crate::port::text_blob("Other")[..], faces, names, text);
+    describe(&crate::port::text_blob("Tinos")[..], faces, names, text);
+    describe(&crate::port::text_blob("Arimo")[..], faces, names, text);
+    describe(&crate::port::text_blob("Cousine")[..], faces, names, text);
+    describe(&crate::port::text_blob("STIX Two Math")[..], faces, names, text);
+    crate::port::assert_eq(choose(&crate::port::text_blob("serif")[..], faces, names, text), 1, "serif maps to Tinos");
+    crate::port::assert_eq(choose(&crate::port::text_blob("sans-serif")[..], faces, names, text), 2, "sans maps to Arimo");
+    crate::port::assert_eq(choose(&crate::port::text_blob("monospace")[..], faces, names, text), 3, "mono maps to Cousine");
+    crate::port::assert_eq(choose(&crate::port::text_blob("system-ui")[..], faces, names, text), 2, "system-ui is deterministic");
+    crate::port::assert_eq(choose(&crate::port::text_blob("ui-monospace")[..], faces, names, text), 3, "UI mono");
+    crate::port::assert_eq(choose(&crate::port::text_blob("cursive")[..], faces, names, text), 2, "cursive");
+    crate::port::assert_eq(choose(&crate::port::text_blob("fantasy")[..], faces, names, text), 2, "fantasy");
+    crate::port::assert_eq(choose(&crate::port::text_blob("math")[..], faces, names, text), 4, "math retains STIX");
+    crate::port::assert_eq(choose(&crate::port::text_blob("Arial")[..], faces, names, text), 2, "Arial alias");
+    crate::port::assert_eq(choose(&crate::port::text_blob("Helvetica")[..], faces, names, text), 2, "Helvetica alias");
+    crate::port::assert_eq(choose(&crate::port::text_blob("Times")[..], faces, names, text), 1, "Times alias");
+    crate::port::assert_eq(choose(&crate::port::text_blob("'Times New Roman'")[..], faces, names, text), 1, "Times New Roman alias");
+    crate::port::assert_eq(choose(&crate::port::text_blob("Courier")[..], faces, names, text), 3, "Courier alias");
+    crate::port::assert_eq(choose(&crate::port::text_blob("'Courier New'")[..], faces, names, text), 3, "Courier New alias");
+    crate::port::assert_eq(choose(&crate::port::text_blob("'serif'")[..], faces, names, text), 0, "quoted generic stays literal");
+    describe(&crate::port::text_blob("Arial")[..], faces, names, text);
+    crate::port::assert_eq(choose(&crate::port::text_blob("Arial")[..], faces, names, text), 5, "author face precedes alias");
+}
 pub(crate) fn weight(b: &[u8], inherited: i32) -> i32 {
     let mut t: &mut crate::port::Cells = &mut crate::port::Cells::new();
     css_tokenize(t, b);
@@ -63,6 +91,22 @@ pub(crate) fn drawing(b: &[u8], faces: &mut crate::port::Cells, names: &mut crat
     let mut t: &mut crate::port::Cells = &mut crate::port::Cells::new();
     css_tokenize(t, b);
     return fp_choose_drawing(b, t, faces, names, text, has, 1576, 400000000, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
+}
+#[test]
+fn test_symbols_are_the_last_character_fallback() {
+    let faces: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let names: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let both: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let symbols: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    describe(&crate::port::text_blob("\"nome-bundled Noto Sans Symbols 2\"")[..], faces, names, text);
+    describe(&crate::port::text_blob("Author")[..], faces, names, text);
+    crate::port::cells_push(both, 1);
+    crate::port::cells_push(both, 1);
+    crate::port::cells_push(symbols, 1);
+    crate::port::cells_push(symbols, 0);
+    crate::port::assert_eq(drawing(&crate::port::text_blob("Unknown")[..], faces, names, text, both), 1, "symbols wait even when their row precedes an author fallback");
+    crate::port::assert_eq(drawing(&crate::port::text_blob("Unknown")[..], faces, names, text, symbols), 0, "symbols draw when no other face covers the character");
 }
 #[test]
 fn test_a_character_falls_back_to_a_face_that_draws_it() {

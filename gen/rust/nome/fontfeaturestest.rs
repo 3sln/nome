@@ -347,3 +347,17 @@ fn test_unrelated_transform_slots_never_select_font_feature_plans() {
     crate::port::assert_eq(sparse_style_active(146), 0, "transform-origin does not change shaping");
     crate::port::assert_eq(sparse_style_active(147), 0, "transform-box does not change shaping");
 }
+#[test]
+fn test_unused_face_features_do_not_change_a_paragraph() {
+    let memo: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let used: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(memo, 1);
+    crate::port::cells_push(memo, 0);
+    crate::port::cells_push(memo, 0);
+    crate::port::cells_push(memo, 1);
+    crate::port::cells_push(memo, -1171002);
+    crate::port::cells_push(used, 0);
+    crate::port::assert_eq(ff_face_used(memo, used), 0, "an unused face's feature suffix is inert");
+    crate::port::cells_push(used, 1);
+    crate::port::assert_eq(ff_face_used(memo, used), 1, "an actually used face activates features");
+}

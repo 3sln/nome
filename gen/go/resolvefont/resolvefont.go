@@ -4,6 +4,7 @@
 package resolvefont
 
 import (
+	"nome/bundledfonts"
 	"nome/cascadeloop"
 	"nome/featuretags"
 	"nome/fontface"
@@ -78,8 +79,12 @@ func rpFontFeatures(src []byte, toks *port.Cells, rules *port.Cells, decls *port
 func RfFonts(src []byte, toks *port.Cells, rules *port.Cells, decls *port.Cells, base []byte, rows *port.Cells, text *port.Bytes) int32 {
 	var r int32 = 0
 	var group int32 = 0
-	if port.CellsLen(rows) > 0 {
-		group = port.CellsAt(rows, port.CellsLen(rows)-9) + 1
+	var g int32 = 0
+	for g < port.CellsLen(rows) {
+		if port.CellsAt(rows, g) >= group {
+			group = port.CellsAt(rows, g) + 1
+		}
+		g += 9
 	}
 	for r < sheet.RuleCount(rules) {
 		if sheet.RuleAt(rules, r, sheet.RfKind()) == sheet.RkAt() {
@@ -131,7 +136,7 @@ func RfFonts(src []byte, toks *port.Cells, rules *port.Cells, decls *port.Cells,
 										port.CellsPush(rows, port.BytesLen(descr))
 										port.CellsPush(rows, port.BytesLen(text))
 										port.CellsPush(rows, port.BytesLen(url))
-										port.CellsPush(rows, 0)
+										port.CellsPush(rows, bundledfonts.BfId(port.BytesBlob(url))+1)
 										port.CellsPush(rows, 0)
 										resolveplan.RpCopy(text, port.BytesBlob(url), 0, port.BytesLen(url))
 									}
@@ -145,6 +150,32 @@ func RfFonts(src []byte, toks *port.Cells, rules *port.Cells, decls *port.Cells,
 			}
 		}
 		r += 1
+	}
+	var ordered *port.Cells = port.NewCells()
+	var pass int32 = 0
+	for pass < 2 {
+		var row int32 = 0
+		for row < port.CellsLen(rows) {
+			var builtin int32 = 0
+			if port.CellsAt(rows, row+7) > 0 {
+				builtin = 1
+			}
+			if builtin == pass {
+				var partCell int32 = 0
+				for partCell < 9 {
+					port.CellsPush(ordered, port.CellsAt(rows, row+partCell))
+					partCell += 1
+				}
+			}
+			row += 9
+		}
+		pass += 1
+	}
+	port.CellsDrop(rows, 0)
+	var k int32 = 0
+	for k < port.CellsLen(ordered) {
+		port.CellsPush(rows, port.CellsAt(ordered, k))
+		k += 1
 	}
 	return 0
 }

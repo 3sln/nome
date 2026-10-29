@@ -4,6 +4,7 @@
 package ua
 
 import (
+	"nome/fontdata"
 	"nome/formua"
 	"nome/port"
 	"nome/uasheet"
@@ -64,6 +65,7 @@ func UaFill(out *port.Cells) int32 {
 	// APPENDS rather than replaces. A caller with a user sheet to add
 	// after it needs the arena to still hold this one, and a caller
 	// that wanted an empty arena had one.
+	var fontsN int32 = 1690
 	var n int32 = 10356
 	var m int32 = 566
 	var mathN int32 = 57
@@ -88,7 +90,12 @@ func UaFill(out *port.Cells) int32 {
 		port.CellsPush(out, formua.FormSheet[i])
 		i += 1
 	}
-	return ((n + m) + mathN) + formsN
+	i = 0
+	for i < fontsN {
+		port.CellsPush(out, fontdata.BfSheet[i])
+		i += 1
+	}
+	return (((n + m) + mathN) + formsN) + fontsN
 }
 
 func QuirksFill(out *port.Cells) int32 {

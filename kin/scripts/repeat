@@ -35,6 +35,30 @@
 # gate also requires the two languages to have run the same number of cases.
 #
 set -e
+# The complete bundled suite makes bundle serialization substantial. A host
+# shard retains every pass/case; --compare retains the cross-host proof.
+arm=${1:-all}
+if [ "$arm" = --compare ]; then
+  shift
+  python3 - "$@" <<'PYCOMPARE'
+from pathlib import Path
+import re,sys
+assert len(sys.argv)==5, 'repeat --compare requires four host logs'
+rows={}
+for name in sys.argv[1:]:
+    text=Path(name).read_text();assert 'FAIL' not in text,name
+    for host,count,dump in re.findall(r'ok\s+(go|rust|java|csharp) answers the same three times AND in a second process -- (\d+) cases, dump (-?\d+)',text):
+        assert host not in rows,host
+        assert f'and {host} answers the same under the PARALLEL task runner' in text,host
+        rows[host]=(int(count),int(dump))
+assert set(rows)=={'go','rust','java','csharp'},rows
+assert len(set(rows.values()))==1,rows
+count,dump=next(iter(rows.values()));assert count>0,rows
+print(f'  ok   all four complete host shards agree: {count} cases each, dump {dump}')
+PYCOMPARE
+  exit 0
+fi
+case "$arm" in all|go|rust|java|csharp) ;; *) echo "unknown repeat host: $arm"; exit 2 ;; esac
 repo=$(pwd)
 # EVERY PROGRAM THIS RUNS ON A FOREIGN RUNTIME IS CAPPED -- see `kin/scripts/cap`,
 # and D845 for the twenty-five hours that asked for it.
@@ -46,7 +70,7 @@ bad=
 ./kin/scripts/emit > /dev/null
 
 ran_go=""
-if command -v go > /dev/null; then
+if { [ "$arm" = all ] || [ "$arm" = go ]; } && command -v go > /dev/null; then
   for m in $(ls gen/go); do
     mkdir -p "$work/go/$m"
     cp "gen/go/$m/$m.go" "$work/go/$m/"
@@ -54,7 +78,7 @@ if command -v go > /dev/null; then
   for h in host/go/*/; do
     m=$(basename "$h")
     mkdir -p "$work/go/$m"
-    cp "$h"*.go "$work/go/$m/"
+    cp -R "$h". "$work/go/$m/"
   done
   printf 'module nome\n\ngo 1.21\n' > "$work/go/go.mod"
   mkdir -p "$work/go/repeat"
@@ -89,15 +113,17 @@ if command -v go > /dev/null; then
     bad=1
   fi
 else
-  echo "  SKIP go not on PATH"
+  echo "  SKIP go not selected or not on PATH"
 fi
 
 ran_rs=""
-if command -v rustc > /dev/null; then
+if { [ "$arm" = all ] || [ "$arm" = rust ]; } && command -v rustc > /dev/null; then
   mkdir -p "$work/rust/nome"
   cp gen/rust/nome/*.rs "$work/rust/nome/"
   cp host/rust/src/port.rs "$work/rust/port.rs"
   cp host/rust/src/resources.rs "$work/rust/resources.rs"
+  cp host/rust/src/fontbytes.inc "$work/rust/"
+  ./kin/scripts/font-assets "$work/rust/fonts"
   cp host/rust/src/nome.rs "$work/rust/nome_api.rs"
   cp kin/scripts/repeat.rs "$work/rust/main.rs"
   ( echo "#![allow(dead_code, unused_mut, unused_variables, unused_parens)]"
@@ -109,7 +135,7 @@ if command -v rustc > /dev/null; then
     echo "}"
     cat "$work/rust/main.rs"
   ) > "$work/rust/prog.rs"
-  if out=$(cd "$work/rust" && rustc --edition 2021 -A warnings -o prog prog.rs 2>&1 \
+  if out=$(cd "$work/rust" && rustc --edition 2021 -O -A warnings -o prog prog.rs 2>&1 \
              && ./prog "$repo/test/engine/cascade.txt" 2>&1) \
      && out2=$(cd "$work/rust" && ./prog "$repo/test/engine/cascade.txt" 2>&1); then
     ran_rs=$(printf '%s' "$out" | sed -n 's/^ran //p')
@@ -141,15 +167,16 @@ if command -v rustc > /dev/null; then
     bad=1
   fi
 else
-  echo "  SKIP rustc not on PATH"
+  echo "  SKIP rust not selected or rustc not on PATH"
 fi
 
 ran_java=""
 JDK="${NOME_JDK:-/opt/homebrew/opt/openjdk}"
 [ -x "$JDK/bin/javac" ] || JDK=$(/usr/libexec/java_home 2>/dev/null || true)
-if [ -x "$JDK/bin/javac" ]; then
+if { [ "$arm" = all ] || [ "$arm" = java ]; } && [ -x "$JDK/bin/javac" ]; then
   mkdir -p "$work/java/nome"
   cp gen/java/nome/*.java host/java/nome/*.java "$work/java/nome/"
+  ./kin/scripts/font-assets "$work/java/nome/fonts"
   cp kin/scripts/repeat.java "$work/java/Main.java"
   if (cd "$work/java" && "$JDK/bin/javac" -encoding UTF-8 -d . nome/*.java Main.java > /dev/null 2>&1) \
      && out=$(cd "$work/java" && "$JDK/bin/java" Main \
@@ -183,13 +210,14 @@ if [ -x "$JDK/bin/javac" ]; then
     bad=1
   fi
 else
-  echo "  SKIP java -- no JDK"
+  echo "  SKIP java not selected or no JDK"
 fi
 
 ran_cs=""
-if command -v dotnet > /dev/null; then
+if { [ "$arm" = all ] || [ "$arm" = csharp ]; } && command -v dotnet > /dev/null; then
   mkdir -p "$work/cs"
   cp gen/csharp/Nome/*.cs host/csharp/Nome/*.cs "$work/cs/"
+  ./kin/scripts/font-assets "$work/cs/fonts" csharp
   cp kin/scripts/repeat.cs "$work/cs/Program.cs"
   cat > "$work/cs/cs.csproj" <<'PROJ'
 <Project Sdk="Microsoft.NET.Sdk">
@@ -202,7 +230,7 @@ if command -v dotnet > /dev/null; then
   </PropertyGroup>
 </Project>
 PROJ
-  if (cd "$work/cs" && DOTNET_NOLOGO=1 "$nome_cap" 900 dotnet build -v q -o out > /dev/null 2>&1) \
+  if (cd "$work/cs" && DOTNET_NOLOGO=1 "$nome_cap" 900 dotnet build -v q -c Release -o out > /dev/null 2>&1) \
      && out=$(cd "$work/cs" && DOTNET_NOLOGO=1 "$nome_cap" 900 dotnet out/rep.dll \
                 "$repo/test/engine/cascade.txt" 2>&1) \
      && out2=$(cd "$work/cs" && DOTNET_NOLOGO=1 "$nome_cap" 900 dotnet out/rep.dll \
@@ -234,7 +262,7 @@ PROJ
     bad=1
   fi
 else
-  echo "  SKIP dotnet not on PATH"
+  echo "  SKIP csharp not selected or dotnet not on PATH"
 fi
 
 # AND THEY ALL READ THE SAME CORPUS, which is the one thing identical passes cannot

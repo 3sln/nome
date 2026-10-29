@@ -1,0 +1,5 @@
+Noto Sans Symbols 2, version 2.003.
+Copyright 2017 Google Inc. All Rights Reserved.
+Unmodified font; SIL Open Font License 1.1.
+Upstream commit ffebf8c1ee449e544955a7e813c54f9b73848eac.
+See NotoSansSymbols2-OFL.txt and release/fonts.edn.

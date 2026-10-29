@@ -472,6 +472,7 @@ fn setting_spec(kind: i32) -> (&'static str, i32) {
         4 => ("IMPOSE_MODE", 0),
         5 => ("IMPOSE_UP", 1),
         6 => ("DUPLEX", 0),
+        7 => ("FONT_SOURCES", 0),
         _ => ("UNKNOWN", 0),
     }
 }

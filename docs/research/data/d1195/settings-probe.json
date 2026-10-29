@@ -1,0 +1,11 @@
+{
+  "derivation": "settings/probe wrapping fold, seed 9973; kinds -1..kinds inclusive; range endpoints+2, holds(-2..65), then claim/extensions/mode/up/duplex defaults [0,0,0,1,0]",
+  "old_kinds": 7,
+  "new_kinds": 8,
+  "new_font_sources_range": [
+    0,
+    2
+  ],
+  "old": -249278363,
+  "new": 511032004
+}

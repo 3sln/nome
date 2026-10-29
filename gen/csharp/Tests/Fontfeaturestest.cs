@@ -342,4 +342,18 @@ public static class Fontfeaturestest {
         nome.Port.AssertEq(SparseStyleActive(146), 0, "transform-origin does not change shaping");
         nome.Port.AssertEq(SparseStyleActive(147), 0, "transform-box does not change shaping");
     }
+    [Xunit.Fact]
+    public static void TestUnusedFaceFeaturesDoNotChangeAParagraph() {
+        nome.Port.Cells memo = nome.Port.NewCells();
+        nome.Port.Cells used = nome.Port.NewCells();
+        nome.Port.CellsPush(memo, 1);
+        nome.Port.CellsPush(memo, 0);
+        nome.Port.CellsPush(memo, 0);
+        nome.Port.CellsPush(memo, 1);
+        nome.Port.CellsPush(memo, -1171002);
+        nome.Port.CellsPush(used, 0);
+        nome.Port.AssertEq(Fontfeatures.FfFaceUsed(memo, used), 0, "an unused face's feature suffix is inert");
+        nome.Port.CellsPush(used, 1);
+        nome.Port.AssertEq(Fontfeatures.FfFaceUsed(memo, used), 1, "an actually used face activates features");
+    }
 }

@@ -44,6 +44,10 @@ thread_local! {
     static SUPPLIED: RefCell<std::collections::HashMap<(i32, String),
                                                       resources::Outcome>> =
         RefCell::new(std::collections::HashMap::new());
+    /// Immutable pinned assets may outlive a document. Admission is kin's length
+    /// and CRC check; external resources remain strictly document-scoped above.
+    static BUNDLED: RefCell<std::collections::HashMap<i32, Vec<u8>>> =
+        RefCell::new(std::collections::HashMap::new());
     /// AND WHAT IT WAS ASKED FOR AND DID NOT HAVE, per document, in the order asked.
     /// This is the list the SDK reads between rounds: it is exactly what the resolve
     /// phase wanted, so nothing has to guess in advance what a document will need.
@@ -211,7 +215,9 @@ unsafe fn text(p: *const u8, len: i32) -> String {
 pub extern "C" fn nome_config() -> i32 {
     CONFIGS.with(|c| {
         let mut c = c.borrow_mut();
-        c.push(nome_api::Config::new());
+        let mut cfg=nome_api::Config::new();
+        cfg.resolver("nome-font",deferred_resource);
+        c.push(cfg);
         (c.len() - 1) as i32
     })
 }
@@ -446,28 +452,46 @@ pub unsafe extern "C" fn nome_config_resolver(cfg: i32, p: *const u8, len: i32) 
     let scheme = text(p, len);
     CONFIGS.with(|c| {
         if let Some(k) = c.borrow_mut().get_mut(cfg as usize) {
-            k.resolver(&scheme, |u: &str| {
-                let h = RESOLVING.with(|c| c.get());
-                let key = (h, u.to_string());
-                let have = SUPPLIED.with(|s| s.borrow().get(&key).cloned());
-                match have {
-                    Some(outcome) => outcome,
-                    // SAID TO BE MISSING, which is final and is not the same as an
-                    // empty stylesheet.
-                    None => {
-                        WANTED.with(|w| {
-                            let mut w = w.borrow_mut();
-                            let v = w.entry(h).or_insert_with(Vec::new);
-                            if !v.iter().any(|x| x == u) {
-                                v.push(u.to_string());
-                            }
-                        });
-                        resources::Outcome::Deferred
-                    }
-                }
-            });
+            k.resolver(&scheme, deferred_resource);
         }
     });
+}
+
+fn deferred_resource(u: &str) -> resources::Outcome {
+    let font = nome::bundledfonts::bf_id(u.as_bytes());
+    if font >= 0 {
+        if let Some(bytes) = BUNDLED.with(|b| b.borrow().get(&font).cloned()) {
+            return resources::Outcome::Found(bytes);
+        }
+    }
+    let h = RESOLVING.with(|c| c.get());
+    let key = (h, u.to_string());
+    let have = SUPPLIED.with(|s| s.borrow().get(&key).cloned());
+    if font >= 0 {
+        if let Some(resources::Outcome::Found(ref bytes)) = have {
+            if nome::bundledfonts::bf_check(font, bytes) != 1 {
+                panic!("bundled-font-integrity");
+            }
+            BUNDLED.with(|b| b.borrow_mut().insert(font, bytes.clone()));
+        } else if h < 0 {
+            // A synchronous call cannot fetch an asset; callers must resolve first.
+            panic!("bundled-fonts-require-resolve");
+        }
+    }
+    match have {
+        Some(outcome) => outcome,
+        // Missing is final; deferred URLs are requested again next round.
+        None => {
+            WANTED.with(|w| {
+                let mut w = w.borrow_mut();
+                let v = w.entry(h).or_insert_with(Vec::new);
+                if !v.iter().any(|x| x == u) {
+                    v.push(u.to_string());
+                }
+            });
+            resources::Outcome::Deferred
+        }
+    }
 }
 
 // The URLs the last round wanted and could not have, newline-separated, AND THE LIST
@@ -519,7 +543,8 @@ pub unsafe extern "C" fn nome_config_base(cfg: i32, p: *const u8, len: i32) {
 // configures anything.
 #[no_mangle]
 pub extern "C" fn nome_engine() -> i32 {
-    let cfg = nome_api::Config::new();
+    let mut cfg = nome_api::Config::new();
+    cfg.resolver("nome-font",deferred_resource);
     ENGINES.with(|e| {
         let mut e = e.borrow_mut();
         e.push(nome_api::Engine::new(&cfg));

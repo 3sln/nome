@@ -31,6 +31,7 @@
             [nome.fontmatch :refer [fc-count fm-covers fm-sift fc-add fm-one
                                     fm-weight fm-style fm-stretch fs-normal
                                     cv-add]]
+            [nome.bundledfonts :refer [bf-family]]
             [nome.urange :refer [ur-parse]]
             [kin.lang :refer [defn declarefn return let set while if comment do
                               and + - * < > <= >= == != quot]]))
@@ -159,8 +160,7 @@
 ;; ------------------------------------------------------------ the generics
 ;;
 ;; `serif` AND `"serif"` ARE NOT THE SAME THING. Unquoted, it is a generic
-;; family -- a request for whatever the system calls a serif face -- and nome
-;; has no system font source, so it names nothing here. Quoted, it is an
+;; family, resolved through B1's deterministic bundled mapping. Quoted, it is an
 ;; ordinary family name and a `@font-face` may well have declared it.
 ;;
 ;; Recognising them is therefore not decoration: without it an unquoted
@@ -237,7 +237,7 @@
     (return found)))
 
 (defn ^:pub ^I32 fp-generic [^Blob b ^Cells toks ^I32 from ^I32 to]
-  (comment "Is this entry a generic family -- a name nome cannot supply?")
+  (comment "Is this entry a bare generic family rather than a quoted family name?")
   (let [^I32 t (only-ident toks from to)]
     (if (< t 0)
       (return 0))
@@ -283,32 +283,37 @@
   (comment "families at once, which is what makes the list a fallback")
   (comment "rather than a pool.")
   (let [^I32 n (fc-count faces)]
-    (if (== n 0)
-      (return -1))
+    (if (== n 0) (return -1))
     (let [^:mut ^I32 i from]
       (while (< i to)
-        (do (let [^I32 e (fp-entry-end toks i to)]
-              (if (== (fp-generic b toks i e) 0)
-                (do (cells-drop scratch 0)
-                    (let [^I32 want (fp-canon scratch b toks i e)]
-                      (if (> want 0)
-                        (do (cells-drop live 0)
-                            (let [^:mut ^I32 j 0]
-                              (while (< j n)
-                                (do (let [^:mut ^I32 ok 0]
-                                      (if (< j (fn-count names))
-                                        (if (== (same text
-                                                      (fn-at names j (nf-at))
-                                                      (fn-at names j (nf-n))
-                                                      scratch 0 want) 1)
-                                          (set ok (fm-covers cover ranges
-                                                             j cp))))
-                                      (cells-push live ok))
-                                    (set j (+ j 1)))))
-                            (let [^I32 got (fm-sift faces stretch style angle
-                                                    weight live rank)]
-                              (if (>= got 0)
-                                (return got))))))))
+        (do (let [^I32 e (fp-entry-end toks i to)
+                  ^I32 generic (fp-generic b toks i e)]
+              (cells-drop scratch 0)
+              (let [^I32 want (fp-canon scratch b toks i e)
+                    ^:mut ^I32 pass 0]
+                ;; Exact author names win over aliases; bare generics always map.
+                (while (< pass 3)
+                  (do (cells-drop live 0)
+                      (let [^:mut ^I32 family -1 ^:mut ^I32 j 0]
+                        (if (== generic 1) (set family (bf-family scratch 0 want 1))
+                          (if (>= pass 1) (set family (bf-family scratch 0 want 2))))
+                        (while (< j n)
+                          (do (let [^:mut ^I32 ok 0]
+                                (if (< j (fn-count names))
+                                  (let [^I32 at (fn-at names j (nf-at))
+                                        ^I32 name-n (fn-at names j (nf-n))
+                                        ^:mut ^I32 match 0 ^:mut ^I32 name-kind 0]
+                                    (if (== pass 2) (set name-kind 3))
+                                    (if (>= family 0)
+                                      (if (== (bf-family text at name-n name-kind) family) (set match 1))
+                                      (if (== generic 0)
+                                        (if (== pass 0) (set match (same text at name-n scratch 0 want)))))
+                                    (if (== match 1) (set ok (fm-covers cover ranges j cp)))))
+                                (cells-push live ok))
+                              (set j (+ j 1)))))
+                      (let [^I32 got (fm-sift faces stretch style angle weight live rank)]
+                        (if (>= got 0) (return got)))
+                      (set pass (+ pass 1)))))
               (set i (+ e 3)))))
       (return -1))))
 
@@ -429,7 +434,7 @@
           (set shi (cells-at got 1))))
     (return (fc-add faces slo shi style alo ahi wlo whi))))
 
-(defn ^:pub ^I32 fp-choose [^Blob b ^Cells toks ^Cells faces ^Cells names
+(defn ^I32 fp-selected [^Blob b ^Cells toks ^Cells faces ^Cells names
                             ^Cells text ^Cells cover ^Cells ranges ^I32 cp
                             ^I32 inherited ^:mut ^Cells work ^:mut ^Cells got
                             ^:mut ^Cells live ^:mut ^Cells rank
@@ -467,9 +472,17 @@
       (set stretch (cells-at got 0)))
     (let [^I32 f (fp-pick b toks 0 e1 names text faces cover ranges cp
                           stretch style angle weight live rank scratch)]
-      (if (< f 0)
-        (return 0))
       (return f))))
+
+(defn ^:pub ^I32 fp-choose [^Blob b ^Cells toks ^Cells faces ^Cells names
+                            ^Cells text ^Cells cover ^Cells ranges ^I32 cp
+                            ^I32 inherited ^:mut ^Cells work ^:mut ^Cells got
+                            ^:mut ^Cells live ^:mut ^Cells rank ^:mut ^Cells scratch]
+  (if (== (fc-count faces) 0) (return -1))
+  (let [^I32 f (fp-selected b toks faces names text cover ranges cp inherited
+                           work got live rank scratch)]
+    (if (>= f 0) (return f))
+    (return 0)))
 
 (defn ^:pub ^I32 fp-choose-drawing [^Blob b ^Cells toks ^Cells faces
                                     ^Cells names ^Cells text ^Cells has
@@ -502,17 +515,19 @@
                 (cells-push ranges -2)))
           (cv-add cover j 1)
           (set j (+ j 1))))
-    (let [^I32 f (fp-choose b toks faces names text cover ranges cp inherited
+    (let [^I32 f (fp-selected b toks faces names text cover ranges cp inherited
                             work got live rank scratch)]
       (if (>= f 0)
         (if (< f (cells-len has))
           (if (== (cells-at has f) 1)
             (return f))))
-      (let [^:mut ^I32 k 0]
+      (let [^:mut ^I32 k 0 ^:mut ^I32 symbols -1]
         (while (< k n)
           (do (if (and (< k (cells-len has)) (== (cells-at has k) 1))
-                (return k))
-              (set k (+ k 1)))))
+                (if (== (bf-family text (fn-at names k (nf-at)) (fn-at names k (nf-n)) 3) 4)
+                  (set symbols k) (return k)))
+              (set k (+ k 1))))
+        (if (>= symbols 0) (return symbols)))
       (return -1))))
 
 (defn ^:pub ^I32 fp-range-of [^Blob b ^Cells toks ^:mut ^Cells out]

@@ -13,6 +13,7 @@ import (
 	"nome/resolvefont"
 	"nome/resolveplan"
 	"nome/selectors"
+	"nome/settings"
 	"nome/sheet"
 	"nome/substitute"
 	"nome/svginline"
@@ -192,6 +193,7 @@ func RsTaskStride() int32 {
 }
 
 func RsBegin(st *port.Cells) int32 {
+	settings.SkOf(settings.SkFontSources())
 	var i int32 = 0
 	for i < 11 {
 		port.CellsPush(st, 0)
@@ -811,7 +813,9 @@ func RsApply(st *port.Cells, rows *port.Cells, names *port.Bytes, pending *port.
 	}
 	if cmd == RsAppendFace() {
 		var group int32 = port.CellsAt(rows, i*9)
-		rsCount(st)
+		if port.CellsAt(rows, (i*9)+7) == 0 {
+			rsCount(st)
+		}
 		for (RsAt(st) < (port.CellsLen(rows) / 9)) && (port.CellsAt(rows, RsAt(st)*9) == group) {
 			rsAdvance(st)
 		}

@@ -1,0 +1,24 @@
+{
+  "platform": "macOS-14.6.1-arm64-arm-64bit-Mach-O",
+  "architecture": "arm64",
+  "measurement": "Local driver/binding builds; release packaging remains PR.F. Java jar includes the Render probe. npm pack --ignore-scripts is local only.",
+  "toolchains": {
+    "go": "go version go1.21.3 darwin/arm64",
+    "rust": "rustc 1.92.0 (ded5c06cf 2025-12-08) (Homebrew)",
+    "dotnet": "10.0.400",
+    "java": "javac 25"
+  },
+  "bytes": {
+    "go executable": 24994162,
+    "rust executable": 14183000,
+    "java jar": 8101503,
+    "csharp assembly": 11384832,
+    "C static library": 23999552,
+    "pod executable": 14731496,
+    "wasm core": 8451605,
+    "font bytes": 6920476,
+    "fonts package directory": 6948578,
+    "fonts npm tarball": 3782027,
+    "JS SDK sources": 53674
+  }
+}

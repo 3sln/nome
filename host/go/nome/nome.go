@@ -32,6 +32,7 @@ import (
 	"sync"
 
 	"nome/annot"
+	"nome/bundledfonts"
 	"nome/conform"
 	"nome/dom"
 	"nome/expand"
@@ -758,6 +759,12 @@ func settingNamed(name, value string) map[int32]int32 {
 			return map[int32]int32{settings.SkMode(): impose.ImFold()}
 		}
 		return bad("imposition", "cut, fold")
+	case "font-sources":
+		mode := bundledfonts.BfMode([]byte(value))
+		if mode < 0 {
+			return bad("font-sources setting", "bundled, bundled+system, system+bundled")
+		}
+		return map[int32]int32{settings.SkFontSources(): settings.SkFontSourcesCheck(mode)}
 	case "extensions":
 		if value == "on" {
 			return map[int32]int32{settings.SkExtensions(): extension.XnOn()}
@@ -784,7 +791,7 @@ func settingNamed(name, value string) map[int32]int32 {
 		return map[int32]int32{settings.SkUp(): int32(n)}
 	}
 	panic(fmt.Sprintf("`%s` is not a setting nome has. It has: conformance, "+
-		"pdf-ua, duplex, imposition, extensions, n-up.", name))
+		"pdf-ua, duplex, imposition, extensions, n-up, font-sources.", name))
 }
 
 // Setting records a job setting BY THE NAME AN EMBEDDER WOULD USE -- SPEC 2.2,

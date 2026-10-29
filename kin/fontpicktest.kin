@@ -67,6 +67,32 @@
   (assert-eq (choose (text-blob "Acme") (new-cells) (new-cells) (new-cells)) -1
              "no faces, no face"))
 
+(deftest test-bundled-generics-and-compatible-aliases
+  (let [^:mut ^Cells faces (new-cells) ^:mut ^Cells names (new-cells)
+        ^:mut ^Cells text (new-cells)]
+    (describe (text-blob "Other") faces names text)
+    (describe (text-blob "Tinos") faces names text)
+    (describe (text-blob "Arimo") faces names text)
+    (describe (text-blob "Cousine") faces names text)
+    (describe (text-blob "STIX Two Math") faces names text)
+    (assert-eq (choose (text-blob "serif" ) faces names text) 1 "serif maps to Tinos")
+    (assert-eq (choose (text-blob "sans-serif") faces names text) 2 "sans maps to Arimo")
+    (assert-eq (choose (text-blob "monospace") faces names text) 3 "mono maps to Cousine")
+    (assert-eq (choose (text-blob "system-ui") faces names text) 2 "system-ui is deterministic")
+    (assert-eq (choose (text-blob "ui-monospace") faces names text) 3 "UI mono")
+    (assert-eq (choose (text-blob "cursive") faces names text) 2 "cursive")
+    (assert-eq (choose (text-blob "fantasy") faces names text) 2 "fantasy")
+    (assert-eq (choose (text-blob "math") faces names text) 4 "math retains STIX")
+    (assert-eq (choose (text-blob "Arial") faces names text) 2 "Arial alias")
+    (assert-eq (choose (text-blob "Helvetica") faces names text) 2 "Helvetica alias")
+    (assert-eq (choose (text-blob "Times") faces names text) 1 "Times alias")
+    (assert-eq (choose (text-blob "'Times New Roman'") faces names text) 1 "Times New Roman alias")
+    (assert-eq (choose (text-blob "Courier") faces names text) 3 "Courier alias")
+    (assert-eq (choose (text-blob "'Courier New'") faces names text) 3 "Courier New alias")
+    (assert-eq (choose (text-blob "'serif'") faces names text) 0 "quoted generic stays literal")
+    (describe (text-blob "Arial") faces names text)
+    (assert-eq (choose (text-blob "Arial") faces names text) 5 "author face precedes alias")))
+
 (defn ^I32 weight [^Blob b ^I32 inherited]
   (let [^:mut ^Cells t (new-cells)]
     (css-tokenize t b)
@@ -98,6 +124,18 @@
     (return (fp-choose-drawing b t faces names text has 1576 400000000
                                (new-cells) (new-cells) (new-cells) (new-cells)
                                (new-cells) (new-cells) (new-cells)))))
+
+(deftest test-symbols-are-the-last-character-fallback
+  (let [^Cells faces (new-cells) ^Cells names (new-cells) ^Cells text (new-cells)
+        ^Cells both (new-cells) ^Cells symbols (new-cells)]
+    (describe (text-blob "\"nome-bundled Noto Sans Symbols 2\"") faces names text)
+    (describe (text-blob "Author") faces names text)
+    (cells-push both 1) (cells-push both 1)
+    (cells-push symbols 1) (cells-push symbols 0)
+    (assert-eq (drawing (text-blob "Unknown") faces names text both) 1
+               "symbols wait even when their row precedes an author fallback")
+    (assert-eq (drawing (text-blob "Unknown") faces names text symbols) 0
+               "symbols draw when no other face covers the character")))
 
 ;; A CHARACTER THE ELEMENT'S FACE CANNOT DRAW (D915): faces A and B, and a
 ;; character only B's `cmap` has. `A, B` passes A for B; `A` alone names no

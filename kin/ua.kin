@@ -20,6 +20,7 @@
 ;; survives so that the shortfall is a number.
 (ns nome.ua
   (:require [nome.lang :refer [I32 Cells]]
+            [nome.fontdata :refer [bf-sheet-len bf-sheet-at]]
             [nome.formua :refer [form-sheet-len form-sheet-byte]]
             [nome.port :refer [cells-push]]
             [nome.uasheet :refer [ua-sheet-len ua-sheet-byte
@@ -53,7 +54,8 @@
   (comment "APPENDS rather than replaces. A caller with a user sheet to add")
   (comment "after it needs the arena to still hold this one, and a caller")
   (comment "that wanted an empty arena had one.")
-  (let [^I32 n (ua-sheet-len 0)
+  (let [^I32 fonts-n (bf-sheet-len 0)
+        ^I32 n (ua-sheet-len 0)
         ^I32 m (nome-sheet-len 0)
         ^I32 math-n (math-namespace-len 0)
         ^I32 forms-n (form-sheet-len 0)
@@ -71,7 +73,10 @@
     (set i 0)
     (while (< i forms-n)
       (do (cells-push out (form-sheet-byte 0 i)) (set i (+ i 1))))
-    (return (+ (+ (+ n m) math-n) forms-n))))
+    (set i 0)
+    (while (< i fonts-n)
+      (do (cells-push out (bf-sheet-at 0 i)) (set i (+ i 1))))
+    (return (+ (+ (+ (+ n m) math-n) forms-n) fonts-n))))
 
 (defn ^:pub ^I32 quirks-fill [^:mut ^Cells out]
   (comment "The same door for the QUIRKS blocks -- HTML's rendering section")

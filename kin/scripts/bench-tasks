@@ -10,6 +10,8 @@ command -v rustc > /dev/null || { echo "  SKIP rustc not on PATH"; exit 0; }
 mkdir -p "$work/nome"
 cp gen/rust/nome/*.rs "$work/nome/"
 cp host/rust/src/port.rs host/rust/src/resources.rs "$work/"
+  cp host/rust/src/fontbytes.inc "$work/"
+  ./kin/scripts/font-assets "$work/fonts"
 cp host/rust/src/nome.rs "$work/nome_api.rs"
 ( echo "#![allow(dead_code, unused_mut, unused_variables, unused_parens)]"
   echo "mod port;"; echo "mod resources;"; echo "mod nome_api;"

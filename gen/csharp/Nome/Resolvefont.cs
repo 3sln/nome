@@ -66,8 +66,12 @@ public static class Resolvefont {
     public static int RfFonts(byte[] src, nome.Port.Cells toks, nome.Port.Cells rules, nome.Port.Cells decls, byte[] @base, nome.Port.Cells rows, nome.Port.Bytes text) {
         int r = 0;
         int group = 0;
-        if (nome.Port.CellsLen(rows) > 0) {
-            group = nome.Port.CellsAt(rows, nome.Port.CellsLen(rows) - 9) + 1;
+        int g = 0;
+        while (g < nome.Port.CellsLen(rows)) {
+            if (nome.Port.CellsAt(rows, g) >= group) {
+                group = nome.Port.CellsAt(rows, g) + 1;
+            }
+            g += 9;
         }
         while (r < Sheet.RuleCount(rules)) {
             if (Sheet.RuleAt(rules, r, Sheet.RfKind()) == Sheet.RkAt()) {
@@ -119,7 +123,7 @@ public static class Resolvefont {
                                             nome.Port.CellsPush(rows, nome.Port.BytesLen(descr));
                                             nome.Port.CellsPush(rows, nome.Port.BytesLen(text));
                                             nome.Port.CellsPush(rows, nome.Port.BytesLen(url));
-                                            nome.Port.CellsPush(rows, 0);
+                                            nome.Port.CellsPush(rows, Bundledfonts.BfId(nome.Port.BytesBlob(url)) + 1);
                                             nome.Port.CellsPush(rows, 0);
                                             Resolveplan.RpCopy(text, nome.Port.BytesBlob(url), 0, nome.Port.BytesLen(url));
                                         }
@@ -133,6 +137,32 @@ public static class Resolvefont {
                 }
             }
             r += 1;
+        }
+        nome.Port.Cells ordered = nome.Port.NewCells();
+        int pass = 0;
+        while (pass < 2) {
+            int row = 0;
+            while (row < nome.Port.CellsLen(rows)) {
+                int builtin = 0;
+                if (nome.Port.CellsAt(rows, row + 7) > 0) {
+                    builtin = 1;
+                }
+                if (builtin == pass) {
+                    int partCell = 0;
+                    while (partCell < 9) {
+                        nome.Port.CellsPush(ordered, nome.Port.CellsAt(rows, row + partCell));
+                        partCell += 1;
+                    }
+                }
+                row += 9;
+            }
+            pass += 1;
+        }
+        nome.Port.CellsDrop(rows, 0);
+        int k = 0;
+        while (k < nome.Port.CellsLen(ordered)) {
+            nome.Port.CellsPush(rows, nome.Port.CellsAt(ordered, k));
+            k += 1;
         }
         return 0;
     }

@@ -1,0 +1,3070 @@
+{
+  "inputs": 1088,
+  "unchanged": 706,
+  "changed": 382,
+  "method": "Each changed baseline Go PDF re-rendered and SHA-256 matched against the four-host baseline inventory. /FontFile[2|3] resource references counted in uncompressed dictionaries. All after hashes were verified afresh across four hosts by the full inventory; no acceptance reference modified.",
+  "groups": {
+    "fallback-or-generic-remapping": [
+      "book/12",
+      "book/192",
+      "book/24",
+      "book/3",
+      "book/48",
+      "book/6",
+      "book/96"
+    ],
+    "previously-fontless": [
+      "test/acceptance/aligninput/values.html",
+      "test/acceptance/aspectinput/values.html",
+      "test/acceptance/blendinput/case-00.html",
+      "test/acceptance/blendinput/case-01.html",
+      "test/acceptance/blendinput/case-02.html",
+      "test/acceptance/blendinput/case-03.html",
+      "test/acceptance/blendinput/case-04.html",
+      "test/acceptance/blendinput/case-05.html",
+      "test/acceptance/blendinput/case-06.html",
+      "test/acceptance/blendinput/case-07.html",
+      "test/acceptance/blendinput/case-08.html",
+      "test/acceptance/blendinput/case-09.html",
+      "test/acceptance/blendinput/case-10.html",
+      "test/acceptance/blendinput/case-11.html",
+      "test/acceptance/blendinput/case-12.html",
+      "test/acceptance/blendinput/case-13.html",
+      "test/acceptance/blendinput/case-14.html",
+      "test/acceptance/blendinput/case-15.html",
+      "test/acceptance/blendinput/case-16.html",
+      "test/acceptance/blendinput/case-17.html",
+      "test/acceptance/blendinput/case-18.html",
+      "test/acceptance/blendinput/case-19.html",
+      "test/acceptance/blendinput/case-20.html",
+      "test/acceptance/blendinput/case-21.html",
+      "test/acceptance/blendinput/case-22.html",
+      "test/acceptance/blendinput/case-23.html",
+      "test/acceptance/blendinput/case-24.html",
+      "test/acceptance/blendinput/case-25.html",
+      "test/acceptance/blendinput/case-26.html",
+      "test/acceptance/blendinput/case-27.html",
+      "test/acceptance/blendinput/case-28.html",
+      "test/acceptance/blendinput/case-29.html",
+      "test/acceptance/blendinput/case-30.html",
+      "test/acceptance/blendinput/case-31.html",
+      "test/acceptance/blendinput/case-32.html",
+      "test/acceptance/blendinput/case-33.html",
+      "test/acceptance/blendinput/case-34.html",
+      "test/acceptance/blendinput/case-35.html",
+      "test/acceptance/blendinput/case-36.html",
+      "test/acceptance/blendinput/case-37.html",
+      "test/acceptance/blendinput/case-38.html",
+      "test/acceptance/blendinput/case-39.html",
+      "test/acceptance/blendinput/case-40.html",
+      "test/acceptance/blendinput/case-41.html",
+      "test/acceptance/blendinput/case-42.html",
+      "test/acceptance/blendinput/case-43.html",
+      "test/acceptance/blendinput/case-44.html",
+      "test/acceptance/blendinput/case-45.html",
+      "test/acceptance/blendinput/case-46.html",
+      "test/acceptance/blendinput/case-47.html",
+      "test/acceptance/blendinput/case-48.html",
+      "test/acceptance/blendinput/case-49.html",
+      "test/acceptance/blendinput/case-50.html",
+      "test/acceptance/blendinput/text.html",
+      "test/acceptance/blendinput/values.html",
+      "test/acceptance/borderimageinput/coordinates.html",
+      "test/acceptance/counterinput/values.html",
+      "test/acceptance/filterinput/case-00.html",
+      "test/acceptance/filterinput/case-01.html",
+      "test/acceptance/filterinput/case-02.html",
+      "test/acceptance/filterinput/case-03.html",
+      "test/acceptance/filterinput/case-04.html",
+      "test/acceptance/filterinput/case-05.html",
+      "test/acceptance/filterinput/case-06.html",
+      "test/acceptance/filterinput/case-07.html",
+      "test/acceptance/filterinput/case-08.html",
+      "test/acceptance/filterinput/case-09.html",
+      "test/acceptance/filterinput/case-10.html",
+      "test/acceptance/filterinput/case-11.html",
+      "test/acceptance/filterinput/case-12.html",
+      "test/acceptance/filterinput/case-13.html",
+      "test/acceptance/filterinput/case-14.html",
+      "test/acceptance/filterinput/case-15.html",
+      "test/acceptance/filterinput/case-16.html",
+      "test/acceptance/filterinput/case-17.html",
+      "test/acceptance/filterinput/case-18.html",
+      "test/acceptance/filterinput/case-19.html",
+      "test/acceptance/filterinput/case-20.html",
+      "test/acceptance/filterinput/case-21.html",
+      "test/acceptance/filterinput/case-22.html",
+      "test/acceptance/filterinput/case-23.html",
+      "test/acceptance/filterinput/case-24.html",
+      "test/acceptance/filterinput/case-25.html",
+      "test/acceptance/filterinput/case-26.html",
+      "test/acceptance/filterinput/case-27.html",
+      "test/acceptance/filterinput/case-28.html",
+      "test/acceptance/filterinput/case-29.html",
+      "test/acceptance/filterinput/case-30.html",
+      "test/acceptance/filterinput/case-31.html",
+      "test/acceptance/filterinput/case-32.html",
+      "test/acceptance/filterinput/case-33.html",
+      "test/acceptance/filterinput/case-34.html",
+      "test/acceptance/filterinput/case-35.html",
+      "test/acceptance/filterinput/case-36.html",
+      "test/acceptance/filterinput/case-37.html",
+      "test/acceptance/filterinput/case-38.html",
+      "test/acceptance/filterinput/case-39.html",
+      "test/acceptance/filterinput/case-40.html",
+      "test/acceptance/filterinput/case-41.html",
+      "test/acceptance/filterinput/case-42.html",
+      "test/acceptance/filterinput/case-43.html",
+      "test/acceptance/filterinput/case-44.html",
+      "test/acceptance/filterinput/case-45.html",
+      "test/acceptance/filterinput/case-46.html",
+      "test/acceptance/filterinput/case-47.html",
+      "test/acceptance/filterinput/case-48.html",
+      "test/acceptance/filterinput/case-49.html",
+      "test/acceptance/filterinput/case-50.html",
+      "test/acceptance/filterinput/case-51.html",
+      "test/acceptance/filterinput/case-52.html",
+      "test/acceptance/filterinput/case-53.html",
+      "test/acceptance/filterinput/case-54.html",
+      "test/acceptance/filterinput/case-55.html",
+      "test/acceptance/filterinput/case-56.html",
+      "test/acceptance/filterinput/case-57.html",
+      "test/acceptance/filterinput/case-58.html",
+      "test/acceptance/filterinput/case-59.html",
+      "test/acceptance/filterinput/case-60.html",
+      "test/acceptance/filterinput/case-61.html",
+      "test/acceptance/filterinput/case-62.html",
+      "test/acceptance/filterinput/case-63.html",
+      "test/acceptance/filterinput/case-64.html",
+      "test/acceptance/filterinput/case-65.html",
+      "test/acceptance/filterinput/case-66.html",
+      "test/acceptance/filterinput/case-67.html",
+      "test/acceptance/filterinput/case-68.html",
+      "test/acceptance/filterinput/case-69.html",
+      "test/acceptance/filterinput/case-70.html",
+      "test/acceptance/filterinput/case-71.html",
+      "test/acceptance/filterinput/case-72.html",
+      "test/acceptance/filterinput/case-73.html",
+      "test/acceptance/filterinput/case-74.html",
+      "test/acceptance/filterinput/case-75.html",
+      "test/acceptance/filterinput/case-76.html",
+      "test/acceptance/filterinput/case-77.html",
+      "test/acceptance/filterinput/case-78.html",
+      "test/acceptance/filterinput/case-79.html",
+      "test/acceptance/filterinput/case-80.html",
+      "test/acceptance/filterinput/case-81.html",
+      "test/acceptance/filterinput/case-82.html",
+      "test/acceptance/filterinput/case-83.html",
+      "test/acceptance/filterinput/case-84.html",
+      "test/acceptance/filterinput/case-85.html",
+      "test/acceptance/filterinput/case-86.html",
+      "test/acceptance/filterinput/case-87.html",
+      "test/acceptance/filterinput/case-88.html",
+      "test/acceptance/filterinput/case-89.html",
+      "test/acceptance/filterinput/case-90.html",
+      "test/acceptance/filterinput/case-91.html",
+      "test/acceptance/filterinput/case-92.html",
+      "test/acceptance/filterinput/case-93.html",
+      "test/acceptance/filterinput/case-94.html",
+      "test/acceptance/filterinput/case-95.html",
+      "test/acceptance/filterinput/case-96.html",
+      "test/acceptance/filterinput/case-97.html",
+      "test/acceptance/fontinput/probes.html",
+      "test/acceptance/fontinput/source-copy.html",
+      "test/acceptance/forminput/case-00.html",
+      "test/acceptance/forminput/case-01.html",
+      "test/acceptance/forminput/case-02.html",
+      "test/acceptance/forminput/case-03.html",
+      "test/acceptance/forminput/case-04.html",
+      "test/acceptance/forminput/case-05.html",
+      "test/acceptance/forminput/case-06.html",
+      "test/acceptance/forminput/case-07.html",
+      "test/acceptance/forminput/case-08.html",
+      "test/acceptance/forminput/case-09.html",
+      "test/acceptance/forminput/case-10.html",
+      "test/acceptance/forminput/case-11.html",
+      "test/acceptance/forminput/case-12.html",
+      "test/acceptance/forminput/case-13.html",
+      "test/acceptance/forminput/case-14.html",
+      "test/acceptance/forminput/case-15.html",
+      "test/acceptance/forminput/case-16.html",
+      "test/acceptance/forminput/case-17.html",
+      "test/acceptance/forminput/case-18.html",
+      "test/acceptance/forminput/case-19.html",
+      "test/acceptance/forminput/case-20.html",
+      "test/acceptance/forminput/case-21.html",
+      "test/acceptance/forminput/case-22.html",
+      "test/acceptance/forminput/case-23.html",
+      "test/acceptance/forminput/case-24.html",
+      "test/acceptance/forminput/case-25.html",
+      "test/acceptance/forminput/case-26.html",
+      "test/acceptance/forminput/case-27.html",
+      "test/acceptance/forminput/case-28.html",
+      "test/acceptance/forminput/case-29.html",
+      "test/acceptance/forminput/case-30.html",
+      "test/acceptance/forminput/case-31.html",
+      "test/acceptance/forminput/case-32.html",
+      "test/acceptance/forminput/case-33.html",
+      "test/acceptance/forminput/case-34.html",
+      "test/acceptance/forminput/case-35.html",
+      "test/acceptance/forminput/case-36.html",
+      "test/acceptance/forminput/case-37.html",
+      "test/acceptance/forminput/case-38.html",
+      "test/acceptance/forminput/case-39.html",
+      "test/acceptance/forminput/case-40.html",
+      "test/acceptance/forminput/case-41.html",
+      "test/acceptance/forminput/case-42.html",
+      "test/acceptance/gradientinput/contexts.html",
+      "test/acceptance/gradientinput/matrix.html",
+      "test/acceptance/htmlclipinput/nested.html",
+      "test/acceptance/htmlclipinput/text.html",
+      "test/acceptance/htmlclipinput/values.html",
+      "test/acceptance/inlineboxinput/geometry.html",
+      "test/acceptance/inlineboxinput/print-overflow.html",
+      "test/acceptance/layoutmathinput/values.html",
+      "test/acceptance/manual/borderimage-gradients.html",
+      "test/acceptance/manual/dispatch-color-palette.html",
+      "test/acceptance/manual/leaders-dispatch.html",
+      "test/acceptance/manual/report-footnotes.html",
+      "test/acceptance/manual/report-math-formulas-words.html",
+      "test/acceptance/manual/report-math-formulas.html",
+      "test/acceptance/manual/report-math-inline.html",
+      "test/acceptance/manual/report-math-matrices-words.html",
+      "test/acceptance/manual/report-math-matrices.html",
+      "test/acceptance/manual/svg-masks.html",
+      "test/acceptance/manual/svg-patterns-diagram.html",
+      "test/acceptance/maskinput/case-00.html",
+      "test/acceptance/maskinput/case-01.html",
+      "test/acceptance/maskinput/case-02.html",
+      "test/acceptance/maskinput/case-03.html",
+      "test/acceptance/maskinput/case-04.html",
+      "test/acceptance/maskinput/case-05.html",
+      "test/acceptance/maskinput/case-06.html",
+      "test/acceptance/maskinput/case-07.html",
+      "test/acceptance/maskinput/case-08.html",
+      "test/acceptance/maskinput/case-09.html",
+      "test/acceptance/maskinput/case-10.html",
+      "test/acceptance/maskinput/case-11.html",
+      "test/acceptance/maskinput/case-12.html",
+      "test/acceptance/maskinput/case-13.html",
+      "test/acceptance/maskinput/case-14.html",
+      "test/acceptance/maskinput/case-15.html",
+      "test/acceptance/maskinput/case-16.html",
+      "test/acceptance/maskinput/case-17.html",
+      "test/acceptance/maskinput/case-18.html",
+      "test/acceptance/maskinput/case-19.html",
+      "test/acceptance/maskinput/case-20.html",
+      "test/acceptance/maskinput/case-21.html",
+      "test/acceptance/maskinput/case-22.html",
+      "test/acceptance/maskinput/case-23.html",
+      "test/acceptance/maskinput/case-24.html",
+      "test/acceptance/maskinput/case-25.html",
+      "test/acceptance/maskinput/case-26.html",
+      "test/acceptance/maskinput/case-27.html",
+      "test/acceptance/maskinput/case-28.html",
+      "test/acceptance/maskinput/case-29.html",
+      "test/acceptance/maskinput/case-30.html",
+      "test/acceptance/maskinput/case-31.html",
+      "test/acceptance/maskinput/case-32.html",
+      "test/acceptance/maskinput/case-33.html",
+      "test/acceptance/maskinput/case-34.html",
+      "test/acceptance/maskinput/case-35.html",
+      "test/acceptance/maskinput/case-36.html",
+      "test/acceptance/maskinput/case-37.html",
+      "test/acceptance/maskinput/case-38.html",
+      "test/acceptance/maskinput/case-39.html",
+      "test/acceptance/maskinput/case-40.html",
+      "test/acceptance/maskinput/case-41.html",
+      "test/acceptance/maskinput/case-42.html",
+      "test/acceptance/maskinput/case-43.html",
+      "test/acceptance/maskinput/case-44.html",
+      "test/acceptance/maskinput/case-45.html",
+      "test/acceptance/maskinput/case-46.html",
+      "test/acceptance/maskinput/page-geometry.html",
+      "test/acceptance/maskinput/text.html",
+      "test/acceptance/maskinput/values.html",
+      "test/acceptance/outlineinput/contexts.html",
+      "test/acceptance/outlineinput/fragments.html",
+      "test/acceptance/overflowinput/probes.html",
+      "test/acceptance/renderinput/values.html",
+      "test/acceptance/shadowinput/fragments.html",
+      "test/acceptance/shadowinput/probes.html",
+      "test/acceptance/shadowinput/values.html",
+      "test/acceptance/stickyinput/bottom-after-first.html",
+      "test/acceptance/stickyinput/bottom-before-next.html",
+      "test/acceptance/stickyinput/case-00.html",
+      "test/acceptance/stickyinput/case-01.html",
+      "test/acceptance/stickyinput/case-02.html",
+      "test/acceptance/stickyinput/case-03.html",
+      "test/acceptance/stickyinput/case-04.html",
+      "test/acceptance/stickyinput/case-05.html",
+      "test/acceptance/stickyinput/case-06.html",
+      "test/acceptance/stickyinput/case-07.html",
+      "test/acceptance/stickyinput/case-08.html",
+      "test/acceptance/stickyinput/case-09.html",
+      "test/acceptance/stickyinput/case-10.html",
+      "test/acceptance/stickyinput/case-11.html",
+      "test/acceptance/stickyinput/case-12.html",
+      "test/acceptance/stickyinput/case-13.html",
+      "test/acceptance/stickyinput/case-14.html",
+      "test/acceptance/stickyinput/case-15.html",
+      "test/acceptance/stickyinput/case-16.html",
+      "test/acceptance/stickyinput/case-17.html",
+      "test/acceptance/stickyinput/case-18.html",
+      "test/acceptance/stickyinput/case-19.html",
+      "test/acceptance/stickyinput/case-20.html",
+      "test/acceptance/stickyinput/case-21.html",
+      "test/acceptance/stickyinput/case-22.html",
+      "test/acceptance/stickyinput/case-23.html",
+      "test/acceptance/stickyinput/case-24.html",
+      "test/acceptance/stickyinput/case-25.html",
+      "test/acceptance/stickyinput/case-26.html",
+      "test/acceptance/stickyinput/case-27.html",
+      "test/acceptance/stickyinput/case-28.html",
+      "test/acceptance/stickyinput/case-29.html",
+      "test/acceptance/stickyinput/case-30.html",
+      "test/acceptance/stickyinput/case-31.html",
+      "test/acceptance/stickyinput/fragmented.html",
+      "test/acceptance/stickyinput/two-top.html",
+      "test/acceptance/svginput/compositing-oracle.html",
+      "test/acceptance/svginput/compositing.html",
+      "test/acceptance/svginput/consumer-layout.html",
+      "test/acceptance/svginput/gradients.html",
+      "test/acceptance/svginput/inline-layout.html",
+      "test/acceptance/svginput/nested-images.html",
+      "test/acceptance/svginput/patterns-markers-oracle.html",
+      "test/acceptance/svginput/patterns-markers.html",
+      "test/acceptance/svginput/text-oracle.html",
+      "test/acceptance/svginput/text.html",
+      "test/acceptance/textinput/probes.html",
+      "test/acceptance/textshadowinput/native.html",
+      "test/acceptance/textshadowinput/probes.html",
+      "test/acceptance/textshadowinput/values.html",
+      "test/acceptance/transforminput/objects.html",
+      "test/acceptance/transforminput/pagination.html",
+      "test/acceptance/transforminput/paint.html",
+      "test/acceptance/transforminput/probes.html",
+      "test/acceptance/transforminput/tag-control.html",
+      "test/adjoin/css2-box.html",
+      "test/background/css-backgrounds-3.html",
+      "test/background/css-images-3.html",
+      "test/bookmark/css-content-3.html",
+      "test/bookmark/css-gcpm-3.html",
+      "test/boxtree/css-display-3.html",
+      "test/breaks/css-break-3.html",
+      "test/clip/css-masking-1.html",
+      "test/clip/css-shapes-1.html",
+      "test/clip/filter-effects-1.html",
+      "test/counters/css-counter-styles-3.html",
+      "test/counters/css-lists-3-ed.html",
+      "test/counters/css-lists-3.html",
+      "test/css-lengths/viewport-units-compute.html",
+      "test/driver/cascade/doc.html",
+      "test/driver/identity/doc.html",
+      "test/driver/text/doc.html",
+      "test/firstletter/css-pseudo-4.html",
+      "test/flex/css-flexbox-1.html",
+      "test/floats/css2-visuren.html",
+      "test/gradient/css-images-4.html",
+      "test/grid/css-grid-2.html",
+      "test/linebox/css2-visudet.html",
+      "test/logical/css-logical-1.html",
+      "test/mathfn/css-values-4.html",
+      "test/multicol/css-multicol-1.html",
+      "test/pagebox/css-page-3.html",
+      "test/pagefloats/css-page-floats-3.html",
+      "test/paint/css2-zindex.html",
+      "test/png/png-3.html",
+      "test/running/css-gcpm-3.html",
+      "test/selectors/content.html",
+      "test/selectors/selectors-4.html",
+      "test/sizing/css2-visudet.html",
+      "test/surface/compositing-1.html",
+      "test/tables/css2-tables.html",
+      "test/transform/css-transforms-1.html",
+      "test/transform/css-transforms-2.html",
+      "test/ua/rendering.html",
+      "test/wm/css-writing-modes-4.html",
+      "test/woff/woff1.html",
+      "test/woff2/woff2.html",
+      "test/wspace/css-text-3.html",
+      "test/xref/css-content-3.html"
+    ]
+  },
+  "documents": {
+    "book/12": {
+      "kind": "fallback-or-generic-remapping",
+      "prior_embedded_font_programs": 1,
+      "inline_font_face": true,
+      "before_sha256": "4d9d47bad5bbc3125e0e24c019cf37e748a0ef9ebd0776c9d403b21110c632ca",
+      "after_sha256": "1ad92de1587c1869875364acfcde311304e05661bd681e8ea4cc6f61f8c77b4a"
+    },
+    "book/192": {
+      "kind": "fallback-or-generic-remapping",
+      "prior_embedded_font_programs": 1,
+      "inline_font_face": true,
+      "before_sha256": "277dec208d58fbedce852008878c123173b1c2804f63df4a8fd7c9b0bc6af61e",
+      "after_sha256": "855c3c5f033587e3fefd7d0b88585db42f44766a70389c8431ba4608bb4f9004"
+    },
+    "book/24": {
+      "kind": "fallback-or-generic-remapping",
+      "prior_embedded_font_programs": 1,
+      "inline_font_face": true,
+      "before_sha256": "19e8f51a98447ed59477af35148562048e59c9c1ac407197a2f5d50ace31f4ba",
+      "after_sha256": "f807ab42045328b3d49157d36fd2755aae22358b2def1c015d2b8157d06d2fe8"
+    },
+    "book/3": {
+      "kind": "fallback-or-generic-remapping",
+      "prior_embedded_font_programs": 1,
+      "inline_font_face": true,
+      "before_sha256": "400b601641fa9ddd7b1aa50f6de245d8736003103b98cf1467d89e14baf3e91e",
+      "after_sha256": "b4e100bc7eb699aca8c70c104a61389ffc2feada331427ec917a2d74f8da230e"
+    },
+    "book/48": {
+      "kind": "fallback-or-generic-remapping",
+      "prior_embedded_font_programs": 1,
+      "inline_font_face": true,
+      "before_sha256": "26aa54577b2415b7b3bf7b959960cbcba6b43136addeccf970686ad13e167428",
+      "after_sha256": "c7f17f03d33c30ced7ceda20265a11083e3d88fcfc35d11de5751939ea3c484c"
+    },
+    "book/6": {
+      "kind": "fallback-or-generic-remapping",
+      "prior_embedded_font_programs": 1,
+      "inline_font_face": true,
+      "before_sha256": "0bc21910bad7b24c13dad07fc2511f6b1be60f3e8c19eecf74246fc65b70ee01",
+      "after_sha256": "121f69a9f9f48c9e6ed18b2ceb5880bafbc2d61f47fd73e11beca5ade61d84e8"
+    },
+    "book/96": {
+      "kind": "fallback-or-generic-remapping",
+      "prior_embedded_font_programs": 1,
+      "inline_font_face": true,
+      "before_sha256": "04040f480dd7d4644fe9140467543fa284afe7b953407dfc30a5b24d7f1600ce",
+      "after_sha256": "9951c73ac40d440dbdc1e5736e8c9ead2d3e47cc2e56a9ab4e896f124a296203"
+    },
+    "test/acceptance/aligninput/values.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "e637f377d58818e7e9b7cc7f2ae283708bbf5a3845c519a71b72398516ad5d3b",
+      "after_sha256": "4c48c4d589ab4997758ce3b51566c5e797167a32bfb395c92d0d9ff372c5282f"
+    },
+    "test/acceptance/aspectinput/values.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "f3c85d86c89150d50dbd47edc093db5d5058102152e71fa2ef1f1904e8ca7629",
+      "after_sha256": "05b116b6599d6d94843481ee51b6d387474efe2d20757c1b1395cb607d96d210"
+    },
+    "test/acceptance/blendinput/case-00.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "df7e48b0a311b61fe106fdf7b59e07529635070e66ddb84b60ec112cfa7eb537",
+      "after_sha256": "442d2d021dc586ee6dfaf737aea537cdc36c2716f55bbb0c9897f3126eeaf6dc"
+    },
+    "test/acceptance/blendinput/case-01.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "e4218e62a4bf95528a10668b2a1188c561ea415b2c1f96835b511d5bc4ab29fe",
+      "after_sha256": "e54ef7c0cfd1a76bfbb66d9c231ea93504abcbf20ff01800338acc3a93ef84b4"
+    },
+    "test/acceptance/blendinput/case-02.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "7d300f4eceb382cb4a1f8bfc9b5a5a1fe0b75940913c8fa816e7c501011589b9",
+      "after_sha256": "b429f0f069091f2d457e36f1b52d50173896755011c7f969f448607177480667"
+    },
+    "test/acceptance/blendinput/case-03.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "e79ef85c735ed9ec7997901cb537af74722800c6cd330d22a1f7e23e96326afa",
+      "after_sha256": "ec7c4391af2b43d3cf6d9ffac213b0c280b2a34d3732ad9a6ace7c7eecbae56d"
+    },
+    "test/acceptance/blendinput/case-04.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "6d248a61a44668781db859948ce4037f1c75df7bc2738f618631f778c606aa54",
+      "after_sha256": "75b533453a112ce11397db4c93120ed12699076e50b1532728d581be278c65a3"
+    },
+    "test/acceptance/blendinput/case-05.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "0abf4b8030ff33862a216a6c01a040c59c87297b207997bdf8b2ef0fb2d3c65c",
+      "after_sha256": "e7b9d98261f2bcd7a6a83fbd26b3be3361607860ef28a4f1762cf979b0d299e5"
+    },
+    "test/acceptance/blendinput/case-06.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "934e68132412cb7de4ed629bab326072c62eed795f71b18b4994ba0a6e849faf",
+      "after_sha256": "6b862bb1956bbbb081d68efc8fc6802b890a2e4723739614aa764858018234e2"
+    },
+    "test/acceptance/blendinput/case-07.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "24874bbe6718afc68464742146651553178384709675f6e80146c49170dadb8d",
+      "after_sha256": "b1b8a949c8ee847e7cf8d6f62fda94a932ce471655098ec92f2ef5f022e3cfd5"
+    },
+    "test/acceptance/blendinput/case-08.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "91fa2c21cf21f300fe3131081982eaed06153c202976fde261bc8e7e5ff10728",
+      "after_sha256": "c91ffee4c2a797e3b93460bd1812d2ff74aa25da3f32d1dd2ee6efb7634e5934"
+    },
+    "test/acceptance/blendinput/case-09.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "28c7294d4d94d683bea3523eef6e4f1bede38777fd362eb15856ef96add3d2c4",
+      "after_sha256": "87b9e996f0525b2c82f9e8b67ade157aedac2a1c34c9d15db11b9ac568cbb1dd"
+    },
+    "test/acceptance/blendinput/case-10.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "55574f85ddbcbfbbe68292c5d6ea25466238dc2973c030cde0daa25d5b42f501",
+      "after_sha256": "ea17dd0532ac9036c624f7fb776944fbe73cc82268225a92c93076c88ed82982"
+    },
+    "test/acceptance/blendinput/case-11.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "833f07fa83321e4852b0cb882709071ce1222d0e16b4db8dfbcae5cba4452c1c",
+      "after_sha256": "d717551ee0a09fb24ba2a3c6bf8341609eb1c2b2a4755d1afa0f1d90b1858538"
+    },
+    "test/acceptance/blendinput/case-12.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "5fb5948028173c8098282fc38bf2430ccdf81bfaa9ae1b7909e2aac5ec5b3de4",
+      "after_sha256": "a72b29ac2f3ada8515be9f38d968cac93e830640f3e1352c14296cf62015aa2d"
+    },
+    "test/acceptance/blendinput/case-13.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "feee9d0bd0a7d312b818515b11223e1460833389e200724b10c0e0f830e34617",
+      "after_sha256": "c77be3df2ce5055413d238fcad4ef8167e030f1603f0c2c9918d242e6e6968f7"
+    },
+    "test/acceptance/blendinput/case-14.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "8fb3312205414db3cfe09b34002d19fac6da106ed842ec70e3aaf36290c53155",
+      "after_sha256": "d7c7eeb6c40a81bf46873c84e586a828b5e0449f573f8eb55c776acd359834a0"
+    },
+    "test/acceptance/blendinput/case-15.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "971cbe6d41e948ccdb2659b37286cbdb8f70235d7b0dea5aced08918d7a6daf2",
+      "after_sha256": "e4b61635b01a023e177a12a04931703f9ac8818548d4996a6466feb6945482f7"
+    },
+    "test/acceptance/blendinput/case-16.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "e4218e62a4bf95528a10668b2a1188c561ea415b2c1f96835b511d5bc4ab29fe",
+      "after_sha256": "e54ef7c0cfd1a76bfbb66d9c231ea93504abcbf20ff01800338acc3a93ef84b4"
+    },
+    "test/acceptance/blendinput/case-17.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "be04e3ee2b5bb585eff9ad3d5f4a11a623fc3326d821b5e451c23d0d6bbc0c00",
+      "after_sha256": "419e862819c3ff1f722f826f3870c03a4861ee779b893f2c77b9e3e157a10727"
+    },
+    "test/acceptance/blendinput/case-18.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "be04e3ee2b5bb585eff9ad3d5f4a11a623fc3326d821b5e451c23d0d6bbc0c00",
+      "after_sha256": "419e862819c3ff1f722f826f3870c03a4861ee779b893f2c77b9e3e157a10727"
+    },
+    "test/acceptance/blendinput/case-19.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "e2afc905f2674f21934e661f7c679b583b561e05e0d81c8e3eaeb75d451c0f50",
+      "after_sha256": "7acd950a655be8ebfa548fc4afd37b39c985158d4f97d7a7f1cb9760a721e908"
+    },
+    "test/acceptance/blendinput/case-20.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "519ce6765a27fc3ee1683b3eced643db7f35aece9f0b07ab2419098c85536e1a",
+      "after_sha256": "e53ee6c2f0d62c00f707dfdbd7f4a830107e2ed8a66dc929887129b57e9aba52"
+    },
+    "test/acceptance/blendinput/case-21.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "bb1a581e5583331d1240fdb722c2ff72bbf8d9f8a0308f31fac3732e222fae3a",
+      "after_sha256": "751f702d88d157e09c68780c6fa02d95a15278595821a8aa29a9263a26a7cfb6"
+    },
+    "test/acceptance/blendinput/case-22.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "5b810e92e598f80d55673392de17366efd854bef5ab8f466b5762418badc77a8",
+      "after_sha256": "ac637e2269fb5e0ef37b634069d50ee45f9fd2fd0fbd3320770d88f2ceaca5a1"
+    },
+    "test/acceptance/blendinput/case-23.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "79e7e54e99c2cea3fa3bb2d225d7dfdf741034eea2149c0fce05d2727e70bb41",
+      "after_sha256": "8d933bb552e741773ca7da5697d5fbaf65695c7b8a02792e3dda788620aae58e"
+    },
+    "test/acceptance/blendinput/case-24.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "aaa5fbf8d4e97f722a50b28c574ba63977980348200dae3f0a3de92223348fa4",
+      "after_sha256": "defcd90844658d903fb4e3622c87177abcc720a42189113f37dbdd752841a4d2"
+    },
+    "test/acceptance/blendinput/case-25.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "aaa5fbf8d4e97f722a50b28c574ba63977980348200dae3f0a3de92223348fa4",
+      "after_sha256": "d46d3b40b54e437295619ce74bfdba19409b80f891bfb3d6ea1def5520126b16"
+    },
+    "test/acceptance/blendinput/case-26.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "aaa5fbf8d4e97f722a50b28c574ba63977980348200dae3f0a3de92223348fa4",
+      "after_sha256": "83bdc82093ba273514ddab990d56decd547e4e7d1f8a68e112ffaace68fb5a16"
+    },
+    "test/acceptance/blendinput/case-27.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "aaa5fbf8d4e97f722a50b28c574ba63977980348200dae3f0a3de92223348fa4",
+      "after_sha256": "191a57182bf57e0d1fe8b85c331d725a554951ae9667fa4396c9ddb15db50c5e"
+    },
+    "test/acceptance/blendinput/case-28.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "aaa5fbf8d4e97f722a50b28c574ba63977980348200dae3f0a3de92223348fa4",
+      "after_sha256": "15e0e42ba9924801467394f1d5307e6a0c7ffc4d0190aa49b948b6405a379735"
+    },
+    "test/acceptance/blendinput/case-29.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "aaa5fbf8d4e97f722a50b28c574ba63977980348200dae3f0a3de92223348fa4",
+      "after_sha256": "d0e3a43e329c2c2626186988316e8d4a5dd877267e6e5804bc80e9f586669ea2"
+    },
+    "test/acceptance/blendinput/case-30.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "aaa5fbf8d4e97f722a50b28c574ba63977980348200dae3f0a3de92223348fa4",
+      "after_sha256": "a732cf6c7ddc97100760dfe0b2035b338ada3ad8ba8f6dfd9fddf6223348de29"
+    },
+    "test/acceptance/blendinput/case-31.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "aaa5fbf8d4e97f722a50b28c574ba63977980348200dae3f0a3de92223348fa4",
+      "after_sha256": "00adb3e3b26edb19e7071b22e6ab574495298af94520923d8f3b74c39cf14dd7"
+    },
+    "test/acceptance/blendinput/case-32.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "aaa5fbf8d4e97f722a50b28c574ba63977980348200dae3f0a3de92223348fa4",
+      "after_sha256": "fd0ba23d1045a5021b274ce945206466a3330952655a262c907ceb91bb321257"
+    },
+    "test/acceptance/blendinput/case-33.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "aaa5fbf8d4e97f722a50b28c574ba63977980348200dae3f0a3de92223348fa4",
+      "after_sha256": "a532f38867f186806f4f76d848d82bd1229c394eebb159118bc8105995f3a171"
+    },
+    "test/acceptance/blendinput/case-34.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "aaa5fbf8d4e97f722a50b28c574ba63977980348200dae3f0a3de92223348fa4",
+      "after_sha256": "0a60df4eee1a6cf4312496d664546a164dea7278ab1b8755a97e31c1ea70441f"
+    },
+    "test/acceptance/blendinput/case-35.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "aaa5fbf8d4e97f722a50b28c574ba63977980348200dae3f0a3de92223348fa4",
+      "after_sha256": "63f0c9364cc67f43f34806860fe9b83e569303790f368e752127f482759730af"
+    },
+    "test/acceptance/blendinput/case-36.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "aaa5fbf8d4e97f722a50b28c574ba63977980348200dae3f0a3de92223348fa4",
+      "after_sha256": "e794bb2fe2cb8bce4940a6b29528898add86c3761b7749407c6b7ed3b0528725"
+    },
+    "test/acceptance/blendinput/case-37.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "aaa5fbf8d4e97f722a50b28c574ba63977980348200dae3f0a3de92223348fa4",
+      "after_sha256": "22faffd12b801d4af8203352d8f5bdca40728878801a460465749ba12c2c680a"
+    },
+    "test/acceptance/blendinput/case-38.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "aaa5fbf8d4e97f722a50b28c574ba63977980348200dae3f0a3de92223348fa4",
+      "after_sha256": "2ed21a0a529c70523d53be33bb019317f9a3f2820c2b2618caefd3d7ac56f9ac"
+    },
+    "test/acceptance/blendinput/case-39.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "aaa5fbf8d4e97f722a50b28c574ba63977980348200dae3f0a3de92223348fa4",
+      "after_sha256": "de10b88f2f76e3651de72d6fdecbcbc998786dbe9ac63b3ce53d9f289b942c31"
+    },
+    "test/acceptance/blendinput/case-40.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "f071d6ce6768aac6b41a17877a9bc677874e85a52f6efc95b600c3464118151a",
+      "after_sha256": "d29f71c626cc359537fd395805280d245c074dbaf00c946f9b28510306885e7b"
+    },
+    "test/acceptance/blendinput/case-41.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "f071d6ce6768aac6b41a17877a9bc677874e85a52f6efc95b600c3464118151a",
+      "after_sha256": "10f95598bc4266814ceedb834d35b9c1f78f47dc9c005c7422e9d2021212ebce"
+    },
+    "test/acceptance/blendinput/case-42.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "f071d6ce6768aac6b41a17877a9bc677874e85a52f6efc95b600c3464118151a",
+      "after_sha256": "787df6e1060030755a397bf9af7992826e45d166da90534884c1d96f74bb7c91"
+    },
+    "test/acceptance/blendinput/case-43.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "f071d6ce6768aac6b41a17877a9bc677874e85a52f6efc95b600c3464118151a",
+      "after_sha256": "a09c6ade538d7ac6cf4803730d32abed4d9821d46344578c5bf7225770a396bc"
+    },
+    "test/acceptance/blendinput/case-44.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "f071d6ce6768aac6b41a17877a9bc677874e85a52f6efc95b600c3464118151a",
+      "after_sha256": "94d9805642d34fd06ab84d801ac92a353530a35d4d347d5296918481fd70b953"
+    },
+    "test/acceptance/blendinput/case-45.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "f071d6ce6768aac6b41a17877a9bc677874e85a52f6efc95b600c3464118151a",
+      "after_sha256": "005489fa51a53437a0125bff144b3e32c7d578b747fa1932b30341f22d5615d3"
+    },
+    "test/acceptance/blendinput/case-46.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "f071d6ce6768aac6b41a17877a9bc677874e85a52f6efc95b600c3464118151a",
+      "after_sha256": "4ea1914c03b640bd98b59fb045f4317982667b3e9c5a9e825ff51bcbda08db89"
+    },
+    "test/acceptance/blendinput/case-47.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "f071d6ce6768aac6b41a17877a9bc677874e85a52f6efc95b600c3464118151a",
+      "after_sha256": "bf5945ed2abd02a5a6b1ac80691bcf32c5e8391faedf59ca0c4f2acf3af16b03"
+    },
+    "test/acceptance/blendinput/case-48.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "f071d6ce6768aac6b41a17877a9bc677874e85a52f6efc95b600c3464118151a",
+      "after_sha256": "8fc2a3541138e381a2e480499954ddef210b5b7034c1e2e2103782cb6a64cd2f"
+    },
+    "test/acceptance/blendinput/case-49.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "f071d6ce6768aac6b41a17877a9bc677874e85a52f6efc95b600c3464118151a",
+      "after_sha256": "114aa91e3cc80efeba375f08ea12542729c82fe45307170156d256511cfda2e5"
+    },
+    "test/acceptance/blendinput/case-50.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "aaa5fbf8d4e97f722a50b28c574ba63977980348200dae3f0a3de92223348fa4",
+      "after_sha256": "3e0656f5f2179c6b3157c1cc99df26e741d7eaff16c0616a2370cb22f70b489f"
+    },
+    "test/acceptance/blendinput/text.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "9eac866f916b41bde98c8d4f71f4b1b0d7305991daa11958e0ddcc3dd10c1a3c",
+      "after_sha256": "71cf80e1dee3ad4e5f50b8cd6d6e75c3ebce7fd964afe72a4d8bd0e98b69ee16"
+    },
+    "test/acceptance/blendinput/values.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "3badbaadfcc42b171339fdab28c68ae590d9f65150bb56a78f89f87d0eda1a88",
+      "after_sha256": "a07b6f37ddef032dc6bc3382d0abfe1df552b5077c83bbeeb2490cad0e3fdcb4"
+    },
+    "test/acceptance/borderimageinput/coordinates.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "10c85074ef4faec030d98f056c1597d36890730898e1e3095a920249f102ff3c",
+      "after_sha256": "8d2dbc3a990b64666fe6860d9f3f36378ddb1ed1ddea977a0ee9073ff055499a"
+    },
+    "test/acceptance/counterinput/values.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "51c2d7f1221b052865c6fa34455c5e138a7cb8af6aa4193db5ad3dbdc9d04187",
+      "after_sha256": "e31fcb47880faecdbf2b49e51a4029023b273a203bb710c46ca6c39b8e95c313"
+    },
+    "test/acceptance/filterinput/case-00.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "6ffe28dc3b3891e32e75646a07ed22347ed24e2f95a302e973a3b7ef4487f538",
+      "after_sha256": "1e6ff8b3e4951b2d49cd8d2e695d4506464e994d2f8a64c1805d739765164ed8"
+    },
+    "test/acceptance/filterinput/case-01.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "094062202ddb8b81c4f93e082051f3147caa065f048aadddf0278d34462f177f",
+      "after_sha256": "ac08ea313e9f2d37468461a3f0b92fcd06248c57cb2bb3117d172ecfb240c8f2"
+    },
+    "test/acceptance/filterinput/case-02.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "df346a3975b25f6cbb9b71cc1a06a2a7e47e509459708f5d2b6dd42fd18ec69d",
+      "after_sha256": "534c9125e333e79df8adbcb0ed8fb24b99a399701dcec1cce7151e6af480a99f"
+    },
+    "test/acceptance/filterinput/case-03.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "4132e5ca2ce9c77de83cf3dd15f33f0f861580011dab32bf742624b05305703b",
+      "after_sha256": "09f0e35f27c3faf9b9544cc66120ce2129ff96e2e0d2692f1f83c2c47b0e4a00"
+    },
+    "test/acceptance/filterinput/case-04.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "6c1c715ba3fcdbc34960ac250e2580a4d8f5ddeadd219935cb05c72de2284cf4",
+      "after_sha256": "085abd5055314686c41109a388d8ee419326290e0a69d2bf93edf9f93fceb61e"
+    },
+    "test/acceptance/filterinput/case-05.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "e2222714c2a371f168799eb25718f9be762d90b133b8151cc569ff1ecba2d86a",
+      "after_sha256": "978e44a392b5413317aabdcb731db08f7dda2819609200e522429f7833fbcd1c"
+    },
+    "test/acceptance/filterinput/case-06.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "6c1c715ba3fcdbc34960ac250e2580a4d8f5ddeadd219935cb05c72de2284cf4",
+      "after_sha256": "085abd5055314686c41109a388d8ee419326290e0a69d2bf93edf9f93fceb61e"
+    },
+    "test/acceptance/filterinput/case-07.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "e2222714c2a371f168799eb25718f9be762d90b133b8151cc569ff1ecba2d86a",
+      "after_sha256": "978e44a392b5413317aabdcb731db08f7dda2819609200e522429f7833fbcd1c"
+    },
+    "test/acceptance/filterinput/case-08.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "6ffe28dc3b3891e32e75646a07ed22347ed24e2f95a302e973a3b7ef4487f538",
+      "after_sha256": "1e6ff8b3e4951b2d49cd8d2e695d4506464e994d2f8a64c1805d739765164ed8"
+    },
+    "test/acceptance/filterinput/case-09.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "094062202ddb8b81c4f93e082051f3147caa065f048aadddf0278d34462f177f",
+      "after_sha256": "ac08ea313e9f2d37468461a3f0b92fcd06248c57cb2bb3117d172ecfb240c8f2"
+    },
+    "test/acceptance/filterinput/case-10.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "788f1f411a783d550f837cea8c52d11678ffec1e445c0cfa8101eceac7269977",
+      "after_sha256": "4ab188f003c4dc3a3f8773eafedfdc515c9c763a5f00dc8ab8725791118e64b7"
+    },
+    "test/acceptance/filterinput/case-11.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "b8cfcef23a7d73ba16e57970dc249bb2eba22dd8e0ec9a8b1a92bfb0d440d780",
+      "after_sha256": "69f06272ff614fb809ae9351e0bd935476086a686bae0e37fc15f203c6952148"
+    },
+    "test/acceptance/filterinput/case-12.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "627560d25815fdde3db832c70f1b1ba23b2b2115575d20627e6c7ca0fe6c7740",
+      "after_sha256": "ceb38dd6bfd0140d35ebcce39ebad04b00a0bda1e19b822db9940a0ab69c0ca4"
+    },
+    "test/acceptance/filterinput/case-13.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "d808649b5f8af9aeead87c562f8aa41236388bc0d36911b94cd67c3ecd696104",
+      "after_sha256": "4128cbd0e94a4981476c6f7225de06f7fd05c4800cb2349807e9c659478056b5"
+    },
+    "test/acceptance/filterinput/case-14.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "627560d25815fdde3db832c70f1b1ba23b2b2115575d20627e6c7ca0fe6c7740",
+      "after_sha256": "ceb38dd6bfd0140d35ebcce39ebad04b00a0bda1e19b822db9940a0ab69c0ca4"
+    },
+    "test/acceptance/filterinput/case-15.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "d808649b5f8af9aeead87c562f8aa41236388bc0d36911b94cd67c3ecd696104",
+      "after_sha256": "4128cbd0e94a4981476c6f7225de06f7fd05c4800cb2349807e9c659478056b5"
+    },
+    "test/acceptance/filterinput/case-16.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "6c1c715ba3fcdbc34960ac250e2580a4d8f5ddeadd219935cb05c72de2284cf4",
+      "after_sha256": "085abd5055314686c41109a388d8ee419326290e0a69d2bf93edf9f93fceb61e"
+    },
+    "test/acceptance/filterinput/case-17.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "e2222714c2a371f168799eb25718f9be762d90b133b8151cc569ff1ecba2d86a",
+      "after_sha256": "978e44a392b5413317aabdcb731db08f7dda2819609200e522429f7833fbcd1c"
+    },
+    "test/acceptance/filterinput/case-18.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "df346a3975b25f6cbb9b71cc1a06a2a7e47e509459708f5d2b6dd42fd18ec69d",
+      "after_sha256": "534c9125e333e79df8adbcb0ed8fb24b99a399701dcec1cce7151e6af480a99f"
+    },
+    "test/acceptance/filterinput/case-19.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "4132e5ca2ce9c77de83cf3dd15f33f0f861580011dab32bf742624b05305703b",
+      "after_sha256": "09f0e35f27c3faf9b9544cc66120ce2129ff96e2e0d2692f1f83c2c47b0e4a00"
+    },
+    "test/acceptance/filterinput/case-20.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "6ffe28dc3b3891e32e75646a07ed22347ed24e2f95a302e973a3b7ef4487f538",
+      "after_sha256": "1e6ff8b3e4951b2d49cd8d2e695d4506464e994d2f8a64c1805d739765164ed8"
+    },
+    "test/acceptance/filterinput/case-21.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "094062202ddb8b81c4f93e082051f3147caa065f048aadddf0278d34462f177f",
+      "after_sha256": "ac08ea313e9f2d37468461a3f0b92fcd06248c57cb2bb3117d172ecfb240c8f2"
+    },
+    "test/acceptance/filterinput/case-22.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "b8fa37d6282276d6722e00cd3747b3aab3337ad6012fdc72256b11aeea08d24f",
+      "after_sha256": "98da06c31f690dac22f3b795ad0597de054a1adb0b93453886a40ca141d1dedb"
+    },
+    "test/acceptance/filterinput/case-23.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "e639aaba166f1bf699f20f7e0dcdf102d62ae111b9e8ba91d63911aca33ae2d9",
+      "after_sha256": "d73aeabdff498b92dd2cd525f068562a0370d0ef285c7305a2fd00ada26fb6d8"
+    },
+    "test/acceptance/filterinput/case-24.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "6ffe28dc3b3891e32e75646a07ed22347ed24e2f95a302e973a3b7ef4487f538",
+      "after_sha256": "1e6ff8b3e4951b2d49cd8d2e695d4506464e994d2f8a64c1805d739765164ed8"
+    },
+    "test/acceptance/filterinput/case-25.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "094062202ddb8b81c4f93e082051f3147caa065f048aadddf0278d34462f177f",
+      "after_sha256": "ac08ea313e9f2d37468461a3f0b92fcd06248c57cb2bb3117d172ecfb240c8f2"
+    },
+    "test/acceptance/filterinput/case-26.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "450f9cb7450afd272cae94804f5e778574ea527b20ba37d996acd9846fc18321",
+      "after_sha256": "52867bb9aa679c002fafbbae2978b5c5a10726a9d053089f518e03defbd7e095"
+    },
+    "test/acceptance/filterinput/case-27.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "517fef3c938f3125579086c1e58dc32dd410f2ee21a3420f8a1fc8f2823f1ee1",
+      "after_sha256": "da6c232cffd1d865faaef7fa73176399bbe809c87c0d030ce0df458bdda19f25"
+    },
+    "test/acceptance/filterinput/case-28.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "c62ba2f31faf50c69999fd6e0ee30865232d0b99b23bea6bc84ce69f7914150d",
+      "after_sha256": "ba4a8a803bb431bae609f3627991b9001d225e9803324d97ae5c62c68e1a80a5"
+    },
+    "test/acceptance/filterinput/case-29.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "048e4cfaa6ef4527cdaba9b46caabfc87eadedcbcfee28592e47a4a5f75fd4c1",
+      "after_sha256": "955b16b7c86a74fc1bf2dadb9cdd94273cecfe8e8212bd37eb40a26ca8021a43"
+    },
+    "test/acceptance/filterinput/case-30.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "c62ba2f31faf50c69999fd6e0ee30865232d0b99b23bea6bc84ce69f7914150d",
+      "after_sha256": "ba4a8a803bb431bae609f3627991b9001d225e9803324d97ae5c62c68e1a80a5"
+    },
+    "test/acceptance/filterinput/case-31.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "048e4cfaa6ef4527cdaba9b46caabfc87eadedcbcfee28592e47a4a5f75fd4c1",
+      "after_sha256": "955b16b7c86a74fc1bf2dadb9cdd94273cecfe8e8212bd37eb40a26ca8021a43"
+    },
+    "test/acceptance/filterinput/case-32.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "d19f510d48fa8057ff561982b3a63a37bda746411cdea84d64f11c7bff8be27e",
+      "after_sha256": "680178bf4099f8432c4caf2386496627fe8bd3fcae872ebff92733de3b882509"
+    },
+    "test/acceptance/filterinput/case-33.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "4e43779192b30a30d316b91146bb6c609a7c9e5b7ab2a74a37cbc7c77c93e9bf",
+      "after_sha256": "eee8a6e51ccf73db3aff6e6fe53d16338edc6ec0229ed63afc71eaaa6692f235"
+    },
+    "test/acceptance/filterinput/case-34.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "8bcc59166aef211923faf81f030b43e9f87211f7ff43558297315d8b3d0f274c",
+      "after_sha256": "cfb4bdd710d13f5c5d4556102d173a3ed8302215485eba592f857a09613ec746"
+    },
+    "test/acceptance/filterinput/case-35.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "916ab5a1f3dca53ec1248405e8279e6e7d2c723f4da7a1f893d03373c54a656b",
+      "after_sha256": "2a3c78f69213eadcfda0ff9e435fb0003765c7065d60b527e1c01583dea5e3d9"
+    },
+    "test/acceptance/filterinput/case-36.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "6ffe28dc3b3891e32e75646a07ed22347ed24e2f95a302e973a3b7ef4487f538",
+      "after_sha256": "1e6ff8b3e4951b2d49cd8d2e695d4506464e994d2f8a64c1805d739765164ed8"
+    },
+    "test/acceptance/filterinput/case-37.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "094062202ddb8b81c4f93e082051f3147caa065f048aadddf0278d34462f177f",
+      "after_sha256": "ac08ea313e9f2d37468461a3f0b92fcd06248c57cb2bb3117d172ecfb240c8f2"
+    },
+    "test/acceptance/filterinput/case-38.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "3f1fcdd4120325b699fd7064a8d66d42ce66e36870162cdeaad8c5c5dbe3f393",
+      "after_sha256": "3bc7e90ab217f657d0e7acec2f6ad1664f4d305a6a3e7c3dab9ca016e8fee9aa"
+    },
+    "test/acceptance/filterinput/case-39.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "ede9e4362ea0230feb12353be7fd66cb28ca10037ac9fe01bf5f11949bec2d82",
+      "after_sha256": "2c4239548f62fbf44b9c1fd2ad30e6131d5b55e259d558315fc70f46457621f6"
+    },
+    "test/acceptance/filterinput/case-40.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "450f9cb7450afd272cae94804f5e778574ea527b20ba37d996acd9846fc18321",
+      "after_sha256": "52867bb9aa679c002fafbbae2978b5c5a10726a9d053089f518e03defbd7e095"
+    },
+    "test/acceptance/filterinput/case-41.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "517fef3c938f3125579086c1e58dc32dd410f2ee21a3420f8a1fc8f2823f1ee1",
+      "after_sha256": "da6c232cffd1d865faaef7fa73176399bbe809c87c0d030ce0df458bdda19f25"
+    },
+    "test/acceptance/filterinput/case-42.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "a9a568d637a9730f33271cb1712a931fa0cc18ea415342425fa3f022c17c4f5d",
+      "after_sha256": "4407b5da7a5220ffd711e994fdb5ea1070f81f0abe8f7fba8208494578cf92af"
+    },
+    "test/acceptance/filterinput/case-43.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "4d673117dbfb9211b1b4381002ab702c1e6ba08e4fde00ef9f31449d7ea9bccb",
+      "after_sha256": "cfc73cbd5093bcd6520ae5ec075ab647e359fa6cb8e2e214ff5b8d09efc4e661"
+    },
+    "test/acceptance/filterinput/case-44.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "6ffe28dc3b3891e32e75646a07ed22347ed24e2f95a302e973a3b7ef4487f538",
+      "after_sha256": "1e6ff8b3e4951b2d49cd8d2e695d4506464e994d2f8a64c1805d739765164ed8"
+    },
+    "test/acceptance/filterinput/case-45.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "094062202ddb8b81c4f93e082051f3147caa065f048aadddf0278d34462f177f",
+      "after_sha256": "ac08ea313e9f2d37468461a3f0b92fcd06248c57cb2bb3117d172ecfb240c8f2"
+    },
+    "test/acceptance/filterinput/case-46.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "63695322c1723205e87bbf2aba4f6a2e10204ba3fca31107d7f621bdf08b3c84",
+      "after_sha256": "b7bd5f1fb1463fcc526f1d6daf7fd9ab4a95c5e7adf154450c01b31260e1dbf2"
+    },
+    "test/acceptance/filterinput/case-47.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "7316c01e5413bfbf3a7baac4358ff75b6a45389e409be3e5a3a37d7392ad80b4",
+      "after_sha256": "ad2112be002c60c155e4d6d599b2d9ea1a6316fad405845181f71052abb0acab"
+    },
+    "test/acceptance/filterinput/case-48.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "6ffe28dc3b3891e32e75646a07ed22347ed24e2f95a302e973a3b7ef4487f538",
+      "after_sha256": "1e6ff8b3e4951b2d49cd8d2e695d4506464e994d2f8a64c1805d739765164ed8"
+    },
+    "test/acceptance/filterinput/case-49.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "e1d7b745f917920e14a2fc3b398dad67dd36919a707554a3304bb43735a5125f",
+      "after_sha256": "3be6de68dca680e1f38ca91d763b76e668afbfbb82ebcc2ae370e22f1e8f3adb"
+    },
+    "test/acceptance/filterinput/case-50.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "3470566030754137676676b97a17f6b4086eaec7e97e01cb2e9ce2b1ab135d13",
+      "after_sha256": "1d94b2936f1f1a5ea40bc8393e4c039945be838be0863261c016102428a03594"
+    },
+    "test/acceptance/filterinput/case-51.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "c08bebd9b7986488e410ab60943935923a349816c1a264f2e3674fbd7940959f",
+      "after_sha256": "32d76dee7e772bb9f717973d60c7f0168c1fec2bd06b77d0e9dfbebc74bc79d8"
+    },
+    "test/acceptance/filterinput/case-52.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "e1d7b745f917920e14a2fc3b398dad67dd36919a707554a3304bb43735a5125f",
+      "after_sha256": "3be6de68dca680e1f38ca91d763b76e668afbfbb82ebcc2ae370e22f1e8f3adb"
+    },
+    "test/acceptance/filterinput/case-53.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "84351f23548f8952904f16e6ff714b8ed654233fcdff0be67d84e0c0bb25aef1",
+      "after_sha256": "095d3babd7607b779ab20b148d5ca4d67365ea5587006c42f53ca00c61e7240f"
+    },
+    "test/acceptance/filterinput/case-54.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "79e2f5b341c25da28b1ee6742d6931b2d5c3318b1785c9312f4fe855bf505616",
+      "after_sha256": "d312a8ab5c6c60d719f90c08621828360cc9268e119cf6f22df5c1b27862a034"
+    },
+    "test/acceptance/filterinput/case-55.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "adbbca9395b72e212b995d76e40a34ad30352344d758a68ffa3d1b38e6f46fa0",
+      "after_sha256": "709d4d5775131e648228715a329999c728c08e15cf10e094a574330fb47fcf7c"
+    },
+    "test/acceptance/filterinput/case-56.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "adbbca9395b72e212b995d76e40a34ad30352344d758a68ffa3d1b38e6f46fa0",
+      "after_sha256": "709d4d5775131e648228715a329999c728c08e15cf10e094a574330fb47fcf7c"
+    },
+    "test/acceptance/filterinput/case-57.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "8dcd580224237569d46bd19f898a0cdbea53a1b0a855596ea1b3c7068033a6ce",
+      "after_sha256": "6b8463d72a60e8db0ff3f2ee5a7ad99bdf8067821b3936c0614e2e9afc4d9ec0"
+    },
+    "test/acceptance/filterinput/case-58.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "b88dcf6e311ae4e3d813ad0f96128f68385c7d985af2c31ffe91b2fd7854ccc1",
+      "after_sha256": "cff3684bac247ec423ebea66ebbd0d10e12010b77440e3e28188619b979f7700"
+    },
+    "test/acceptance/filterinput/case-59.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "92d88aada608aa2de3f922f59f155304b81325ad2854a2c33980c8ab9a7533d3",
+      "after_sha256": "afeede75e7e562a59d3778b77fb8f02835e900ca4af857a11ce2fcba2fa4bc53"
+    },
+    "test/acceptance/filterinput/case-60.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "9cf97e58b69fc59c018c51845be5ce9eb09fec2adec9da666100127a53d03290",
+      "after_sha256": "e4336e0dfd43421e3936c315f51a1708934f0a5b17e5632e9b23988c3f99f97d"
+    },
+    "test/acceptance/filterinput/case-61.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "182de77122dee7f0c94d70d9405ef9a151c8a1a2f49577fc22955dc527708559",
+      "after_sha256": "8e5337b820903ec7226131c457086e9fed5a0f14a8ab7abfd36b8f3da4e2feca"
+    },
+    "test/acceptance/filterinput/case-62.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "182de77122dee7f0c94d70d9405ef9a151c8a1a2f49577fc22955dc527708559",
+      "after_sha256": "8e5337b820903ec7226131c457086e9fed5a0f14a8ab7abfd36b8f3da4e2feca"
+    },
+    "test/acceptance/filterinput/case-63.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "d36f932778c0ed0c24847d97d98493a3f8aaadfd14b0f60aeda35277407fe851",
+      "after_sha256": "6b32cff00a7762e92ebe760490ba4fdd95861c47c111df590fd75b47db92cd93"
+    },
+    "test/acceptance/filterinput/case-64.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "22514bc3e30e0f81bb106d419df5eecdecbebf63376dff847feb14aa458f5f46",
+      "after_sha256": "7c8a125b78a3948a89b1deb9454a8d2b47d81b65a7cbd869ea4d4acaabf177bb"
+    },
+    "test/acceptance/filterinput/case-65.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "afcc05a7da1c53089ed617dd12b435f2bd7b80570e912dbf05364c422d4a685c",
+      "after_sha256": "77427a2d5085d1a4efb6d7daa0c0e2ff2caf951d33219b74bf81dceae39b8b10"
+    },
+    "test/acceptance/filterinput/case-66.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "0e632e9a8c9a60879ee323219d8025b6c662af46109192228ac8bba6aa0db34a",
+      "after_sha256": "311d792471add010c790ed5ee9eb246016cd312aa02ed1247f1d7cba471230a3"
+    },
+    "test/acceptance/filterinput/case-67.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "afcc05a7da1c53089ed617dd12b435f2bd7b80570e912dbf05364c422d4a685c",
+      "after_sha256": "77427a2d5085d1a4efb6d7daa0c0e2ff2caf951d33219b74bf81dceae39b8b10"
+    },
+    "test/acceptance/filterinput/case-68.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "c67c1ac3aeb3eb447211caf9642f54420361ca3b18edbbb3a9e4e9da6a3c2aae",
+      "after_sha256": "7909343e4c1d8cadb8bf43de6079687ceca9412c8a8ac255d77e2dac14a1ac4e"
+    },
+    "test/acceptance/filterinput/case-69.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "0945bb39ebd034e54306be1eeac3512d3b8cef008f627a4daa6831829cce913f",
+      "after_sha256": "525103c75ceb0cdf9f2baab4791ad005cc573a603ca45425cf1c279567cd3c1e"
+    },
+    "test/acceptance/filterinput/case-70.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "ab571666dadb440edaa4db3f5e9a70e6dc062e86db487b7ecddae1ac1f056a09",
+      "after_sha256": "4fc47930270f4e1dad8866766e3360afea71439b8725a1850425f131f723109d"
+    },
+    "test/acceptance/filterinput/case-71.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "f976a5422c02dc4aa9ac56e11ed8c671a0ab74ce3de4598464093310453117fb",
+      "after_sha256": "a730cc7c4f5747cd288fae849e98c5a3373708e439d71a2021a2a34aa9fafc23"
+    },
+    "test/acceptance/filterinput/case-72.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "537c50bfb5cace02a68eaf3d80a2532c72a9796ea57d30391b69079bbfc12313",
+      "after_sha256": "46219fae229fb2ce9c2bc6f54181268ff0c45a97fefcfcd1802b88ce4549d1e7"
+    },
+    "test/acceptance/filterinput/case-73.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "537c50bfb5cace02a68eaf3d80a2532c72a9796ea57d30391b69079bbfc12313",
+      "after_sha256": "46219fae229fb2ce9c2bc6f54181268ff0c45a97fefcfcd1802b88ce4549d1e7"
+    },
+    "test/acceptance/filterinput/case-74.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "d36f932778c0ed0c24847d97d98493a3f8aaadfd14b0f60aeda35277407fe851",
+      "after_sha256": "6b32cff00a7762e92ebe760490ba4fdd95861c47c111df590fd75b47db92cd93"
+    },
+    "test/acceptance/filterinput/case-75.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "22514bc3e30e0f81bb106d419df5eecdecbebf63376dff847feb14aa458f5f46",
+      "after_sha256": "7c8a125b78a3948a89b1deb9454a8d2b47d81b65a7cbd869ea4d4acaabf177bb"
+    },
+    "test/acceptance/filterinput/case-76.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "725b041789213ad3838e381520e59731d0d26ab8080b959db3973b62a605b411",
+      "after_sha256": "82159b7e8ec2dc1b906fe96d65a8da17dd8905d706a99b582b104a10efd04ab8"
+    },
+    "test/acceptance/filterinput/case-77.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "33d84d17e2c464fc40be434e064a71be1a4c370d5b977871fc10f7fe9ff0cd2a",
+      "after_sha256": "7ce30d3237dbc41c0464d64b3bf422348d59758e3e86ed1016388760cb673302"
+    },
+    "test/acceptance/filterinput/case-78.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "6f027c2622447d340d9cf8effc3ec940a282a85bd713856e6ee68b74d5e1dac9",
+      "after_sha256": "8d0131466b85e78891c9bea14c10996c05b98b3baffc7e4604dee623e655dddc"
+    },
+    "test/acceptance/filterinput/case-79.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "33d84d17e2c464fc40be434e064a71be1a4c370d5b977871fc10f7fe9ff0cd2a",
+      "after_sha256": "4cdcf639a8d531d315651c025ef617a8e4acff478d437a81d6fcf7591d08e5b0"
+    },
+    "test/acceptance/filterinput/case-80.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "53910e4a323c0fa2400565a8d3aafe6d28fb3ec44eca766cf348722cd2fa1ba5",
+      "after_sha256": "5d574e10d6135722617c9fe0d9b1eececb505edaf021b1881e972687a0ad5a80"
+    },
+    "test/acceptance/filterinput/case-81.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "2d9b500807c15be8d5a9a8073424be001a83de88e081e4f29a1bdf86ff47a9a1",
+      "after_sha256": "72ac4e8a5bbfc17d7d9448d0a543fdb93a9a502c3cb0bd9f2863babb606ad3b6"
+    },
+    "test/acceptance/filterinput/case-82.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "53910e4a323c0fa2400565a8d3aafe6d28fb3ec44eca766cf348722cd2fa1ba5",
+      "after_sha256": "5d574e10d6135722617c9fe0d9b1eececb505edaf021b1881e972687a0ad5a80"
+    },
+    "test/acceptance/filterinput/case-83.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "2d9b500807c15be8d5a9a8073424be001a83de88e081e4f29a1bdf86ff47a9a1",
+      "after_sha256": "72ac4e8a5bbfc17d7d9448d0a543fdb93a9a502c3cb0bd9f2863babb606ad3b6"
+    },
+    "test/acceptance/filterinput/case-84.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "6885043931cfc4073dbb0cc8832bebba07ba218ad74b04c33f53782cfd732299",
+      "after_sha256": "dd9ba08f9fd81c28a9c96d6d3fe54bf0829592023a0e2d6185fd7716a06e907c"
+    },
+    "test/acceptance/filterinput/case-85.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "b9a42fe2af5901519fa4d308336415a4019549bca03a43251d8e6e431e9b8cf9",
+      "after_sha256": "0dd700e6a3b819f0d291cbdf79aaa5140e0c7a7e8b86fb18f29ce50f91f18c9b"
+    },
+    "test/acceptance/filterinput/case-86.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "76a6744c634f48907c181192fc6e254a4c54fb8408511344a343e4656efb932e",
+      "after_sha256": "43a02be004c2d160790fddbcde5a7f10e57841dbcff2405a51c1f70ecc030096"
+    },
+    "test/acceptance/filterinput/case-87.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "27498c497c646bdf266f1e1c01be3f1e32fa6e34fc69383791453a10280ebb1a",
+      "after_sha256": "6804e8e37b532ee26a449530524aec485c6e7e299e5be96a407bebfbab2ffb4f"
+    },
+    "test/acceptance/filterinput/case-88.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "725b041789213ad3838e381520e59731d0d26ab8080b959db3973b62a605b411",
+      "after_sha256": "82159b7e8ec2dc1b906fe96d65a8da17dd8905d706a99b582b104a10efd04ab8"
+    },
+    "test/acceptance/filterinput/case-89.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "725b041789213ad3838e381520e59731d0d26ab8080b959db3973b62a605b411",
+      "after_sha256": "82159b7e8ec2dc1b906fe96d65a8da17dd8905d706a99b582b104a10efd04ab8"
+    },
+    "test/acceptance/filterinput/case-90.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "725b041789213ad3838e381520e59731d0d26ab8080b959db3973b62a605b411",
+      "after_sha256": "82159b7e8ec2dc1b906fe96d65a8da17dd8905d706a99b582b104a10efd04ab8"
+    },
+    "test/acceptance/filterinput/case-91.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "7ad9a3c6c08954e134d96c06649540912d9ed777d1d5cf7df31e43c094f147bb",
+      "after_sha256": "de9e4982c6c0ddfa565f0efdab8aff9882002f6d1a0a8dcb01d7477ef7f4f671"
+    },
+    "test/acceptance/filterinput/case-92.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "409876f6b560b456a7949fe7c9e5f33d78ab6a82d57dc32e350171b4cc1b2869",
+      "after_sha256": "96ec08db2a2eaa9236bb12109c2c7c479b690512b156501930f93eee0ea23177"
+    },
+    "test/acceptance/filterinput/case-93.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "58ec9257cca1d38803ce1e67514854a915ae756cba99dfe22660c4f050c3cec5",
+      "after_sha256": "3faf5eddf56d7b3c9bb453a0a99f0731672ce9de4be270a48b922ab066219d7b"
+    },
+    "test/acceptance/filterinput/case-94.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "92d88aada608aa2de3f922f59f155304b81325ad2854a2c33980c8ab9a7533d3",
+      "after_sha256": "478ea2f6e5a491224252018a25fdc036bf7e4ea6d9a1f71022e06212a49888ee"
+    },
+    "test/acceptance/filterinput/case-95.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "c336dc1a7f6629224c9aad688f603bffb5df0208b8f607dec850e69d862b3712",
+      "after_sha256": "76f05b51d27913f6edae29ba6f09625238b61cdd41898c4dfcc8f28923cb6ada"
+    },
+    "test/acceptance/filterinput/case-96.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "b8d3d29c7dce2aaba803eb86c0fbe96eec993924cb2c0fdb55a531e5d542bd2e",
+      "after_sha256": "522073fa710f6455b40e9a9554a642ba1144484368c2f5c618a170cadc31d05c"
+    },
+    "test/acceptance/filterinput/case-97.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "7a3e14fb049371d5a93f0a1e6c9d1f984691b61437b6f822a52ad0a1871b04a4",
+      "after_sha256": "1c04712ef18e7e1e69b5cf9d9acec9b76e16e2706820d2406b902843e50790e8"
+    },
+    "test/acceptance/fontinput/probes.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "595ad18a08add8cb2b2fe465757008ee787877c50c81015a017c0914c568f5bb",
+      "after_sha256": "bed6bd351929ac6cc806b0a526d1c4aa02cf101f9c65d3e5cdbf3648e1227e4b"
+    },
+    "test/acceptance/fontinput/source-copy.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "f8d27164c79228215ccbe5277e52b6f262c3735a18246443b90234e337a55e4a",
+      "after_sha256": "8cfd3e1236b4a1636da3d5e16d9b8ec8b42152cd252d8dbdee2d32459a2011d3"
+    },
+    "test/acceptance/forminput/case-00.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "97795176a5225690abbc2603ee6bb4d566743a098379cd1cb8d8e8840948d17a",
+      "after_sha256": "3561691e67cbf31eb5b6ab47b10fdbf8868a8e1dc6c2f88d93b6b6d6937b1d9f"
+    },
+    "test/acceptance/forminput/case-01.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "97795176a5225690abbc2603ee6bb4d566743a098379cd1cb8d8e8840948d17a",
+      "after_sha256": "f3eb5b320fdb24a1973c1296c39e622d3cb715eecfcbe1860fe7157a9294733e"
+    },
+    "test/acceptance/forminput/case-02.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "97795176a5225690abbc2603ee6bb4d566743a098379cd1cb8d8e8840948d17a",
+      "after_sha256": "0169e544f3f7ac613ffb451fc4a7d6c7f79f109cfdf51e465e735c47de1fc83e"
+    },
+    "test/acceptance/forminput/case-03.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "97795176a5225690abbc2603ee6bb4d566743a098379cd1cb8d8e8840948d17a",
+      "after_sha256": "88e4503c19700738ef4ffc44f1207b90b5a244981095ba13c45fd339e90ec404"
+    },
+    "test/acceptance/forminput/case-04.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "97795176a5225690abbc2603ee6bb4d566743a098379cd1cb8d8e8840948d17a",
+      "after_sha256": "db48e2457f38ce62510b1d00d351fdfbed563a47ec95fe4bf820ecf6a066e8e2"
+    },
+    "test/acceptance/forminput/case-05.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "9cb63a392717bd5296c7a6436116f38e3fbe731cc62e2f32d488c4304708bd0e",
+      "after_sha256": "5e8662758655ffd5b0fc089add5e1479aeb061c602b01d113fe075fbadc49718"
+    },
+    "test/acceptance/forminput/case-06.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "9cb63a392717bd5296c7a6436116f38e3fbe731cc62e2f32d488c4304708bd0e",
+      "after_sha256": "443f2c4522f7ce04e316909abd8263ff0489b32edb9af3c7f176f10c8e6ba27d"
+    },
+    "test/acceptance/forminput/case-07.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "be8abe5446f904885703b67ac4694928274130787cc003688882f59c5a6b324b",
+      "after_sha256": "284d77fa715dcb10305d4582e14f6994455463b6aacd32a5317698590b246cad"
+    },
+    "test/acceptance/forminput/case-08.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "97795176a5225690abbc2603ee6bb4d566743a098379cd1cb8d8e8840948d17a",
+      "after_sha256": "00a2ecc93a5476a8e84c56c00c19f40294aedada548eb2adc41fd26c54ddf8c2"
+    },
+    "test/acceptance/forminput/case-09.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "be8abe5446f904885703b67ac4694928274130787cc003688882f59c5a6b324b",
+      "after_sha256": "284d77fa715dcb10305d4582e14f6994455463b6aacd32a5317698590b246cad"
+    },
+    "test/acceptance/forminput/case-10.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "97795176a5225690abbc2603ee6bb4d566743a098379cd1cb8d8e8840948d17a",
+      "after_sha256": "10c4a2c8e745ad0f1be0055e94bcfc93600e991a5843856b0913e4b6da0b0bf6"
+    },
+    "test/acceptance/forminput/case-11.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "97795176a5225690abbc2603ee6bb4d566743a098379cd1cb8d8e8840948d17a",
+      "after_sha256": "9516dd698dcb6312398f17a34e1eb3848fbca4ca31b3519fa066d4c3472ff141"
+    },
+    "test/acceptance/forminput/case-12.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "97795176a5225690abbc2603ee6bb4d566743a098379cd1cb8d8e8840948d17a",
+      "after_sha256": "dc62132e3bfd34fe7a1e8bd7d037df4578e4bacfd8d7427675435b7747fdb076"
+    },
+    "test/acceptance/forminput/case-13.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "97795176a5225690abbc2603ee6bb4d566743a098379cd1cb8d8e8840948d17a",
+      "after_sha256": "413c9d0750077a319980dd29ad2ac1a6b8f71e943b7146fa565f62a52608a830"
+    },
+    "test/acceptance/forminput/case-14.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "0e51ebc16011a701e02fd34465c0db5ad0df5f3e4b2aa7597310c150e1ce689b",
+      "after_sha256": "8444a48cc882d4c1925aa02edf43ee10c7fdfbff9ad03312e32babeba5a2005d"
+    },
+    "test/acceptance/forminput/case-15.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "0e51ebc16011a701e02fd34465c0db5ad0df5f3e4b2aa7597310c150e1ce689b",
+      "after_sha256": "b7f6666934a286db04803a330b6211ce8977fd707547db6766d15da3e013f1e0"
+    },
+    "test/acceptance/forminput/case-16.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "0e51ebc16011a701e02fd34465c0db5ad0df5f3e4b2aa7597310c150e1ce689b",
+      "after_sha256": "2ca0113743414a966aa7794e886268bc04d88d481f0d65406c5f13e3859ceffb"
+    },
+    "test/acceptance/forminput/case-17.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "92ba0024cf73e849fdb8d22c57094ec35c3d48135fd4a9c36107a11271a8f283",
+      "after_sha256": "6fe82c6b80c1e1453873ad7e2acd13228918315c3148eeac5a5dc9b22ce3efc4"
+    },
+    "test/acceptance/forminput/case-18.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "92ba0024cf73e849fdb8d22c57094ec35c3d48135fd4a9c36107a11271a8f283",
+      "after_sha256": "6ccf06bb6e37527a520bf650d6316e17908b15e1c10b546af5e988e41cb20725"
+    },
+    "test/acceptance/forminput/case-19.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "92ba0024cf73e849fdb8d22c57094ec35c3d48135fd4a9c36107a11271a8f283",
+      "after_sha256": "21e485a3653f4b0a5d23fc05749dd45b342e88b75e3af90fd88fc9eace286497"
+    },
+    "test/acceptance/forminput/case-20.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "92ba0024cf73e849fdb8d22c57094ec35c3d48135fd4a9c36107a11271a8f283",
+      "after_sha256": "d401f02b91b92e345acc0c4f1b29b3366ce11b56989b052deb77f23b0e8529ad"
+    },
+    "test/acceptance/forminput/case-21.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "92ba0024cf73e849fdb8d22c57094ec35c3d48135fd4a9c36107a11271a8f283",
+      "after_sha256": "d401f02b91b92e345acc0c4f1b29b3366ce11b56989b052deb77f23b0e8529ad"
+    },
+    "test/acceptance/forminput/case-22.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "92ba0024cf73e849fdb8d22c57094ec35c3d48135fd4a9c36107a11271a8f283",
+      "after_sha256": "9a9f40808abd2c3cd9f97f622b925590fc0d069d2d106bae10141cbbc5fe1100"
+    },
+    "test/acceptance/forminput/case-23.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "92ba0024cf73e849fdb8d22c57094ec35c3d48135fd4a9c36107a11271a8f283",
+      "after_sha256": "ce060e2a7decb89664d028ed0c6360ec01e4d14d98623cfe85f5d972782e9226"
+    },
+    "test/acceptance/forminput/case-24.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "dd5c13112ca1c440a438a74271e5964748a53a26eca3a90afef6977e52ba15ed",
+      "after_sha256": "3f16905c21278aad5f7c5e0b85054157c30846e516dce2422283c81fb9758071"
+    },
+    "test/acceptance/forminput/case-25.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "480021e3a07ad7adb5d6d62a0f79293ad67060589607340f5f7ff457455524a1",
+      "after_sha256": "f78fc674637c5f0aa1113f54c0ea56f8bfbd76e13ad6168d9bac464d67c4139f"
+    },
+    "test/acceptance/forminput/case-26.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "480021e3a07ad7adb5d6d62a0f79293ad67060589607340f5f7ff457455524a1",
+      "after_sha256": "329c1cc958fd4ac085b0559dd25de30faf012e31880fc9fdafa22d9d0c9a254a"
+    },
+    "test/acceptance/forminput/case-27.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "0e51ebc16011a701e02fd34465c0db5ad0df5f3e4b2aa7597310c150e1ce689b",
+      "after_sha256": "2046cab912975c288c0f1e4193061a9bb3a546f9d91f7c2d18d803db3de8476e"
+    },
+    "test/acceptance/forminput/case-28.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "9798552ec87acc03be8a316e270f4b0652f1d2cabe19d7fa5540bafae9ec7b98",
+      "after_sha256": "2a225cfb9896771eb0fc2db0e5ac9ca8c4fee4499445e11c206268a8cb2809f9"
+    },
+    "test/acceptance/forminput/case-29.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "0650be0c6328b0b8b0b21929bd8852922a9d821205290f2cc7758859531033d8",
+      "after_sha256": "dc7e7b559747159e50cdd8743f639334c882f2c06a66ee2c0f3aec30911662d8"
+    },
+    "test/acceptance/forminput/case-30.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "e43d91e96f61445fb8986ee2a6e3ab89eb47fd4da5ea5f4970012ae807174084",
+      "after_sha256": "877ff586c0f49b29c3f8e4f3c3c530246a68742a8fe2ece4d6bda5bce479d35a"
+    },
+    "test/acceptance/forminput/case-31.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "a84b8d9ad71514a04855e1bc108bc6f55f012898893cd883d0025fdff8db1640",
+      "after_sha256": "5d39f37b13b0615e55704ae48c8c5e532dc6ef839af4a867c568448dcf01cd12"
+    },
+    "test/acceptance/forminput/case-32.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "884878acd0c83460935699bf87b3ff3a9cc9fcd46945d6631c1b571eee9e6b91",
+      "after_sha256": "32d69bd59a378c23219e9426bbba95daccd711479f94eff143f7a752946db460"
+    },
+    "test/acceptance/forminput/case-33.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "1e3995e63f8df322146f9d042dc41fb809a214f16e7d1e073e586510b83b0ec9",
+      "after_sha256": "c5da48afa41d20f19437b33f72d9a032c345517d4802edfb70a3d7547a07b3c8"
+    },
+    "test/acceptance/forminput/case-34.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "9a4e013ac5be41f590eaf51cd0669654659bb5e4557cf627c81b9a2c67c8c661",
+      "after_sha256": "56f6aa597559c13f2396c61a0cbc788a245f5655478ff12c1226cf48fa6d3170"
+    },
+    "test/acceptance/forminput/case-35.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "ce77108e0f73bb80b9aed81c6fa9a48dbd9e92a1c36ec6a61a18c6b2c7f63b44",
+      "after_sha256": "aa065529941640e96a1ae552d6b72614fc8a1d705382d67dc31c7a20f4663bae"
+    },
+    "test/acceptance/forminput/case-36.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "97795176a5225690abbc2603ee6bb4d566743a098379cd1cb8d8e8840948d17a",
+      "after_sha256": "db48e2457f38ce62510b1d00d351fdfbed563a47ec95fe4bf820ecf6a066e8e2"
+    },
+    "test/acceptance/forminput/case-37.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "9cb63a392717bd5296c7a6436116f38e3fbe731cc62e2f32d488c4304708bd0e",
+      "after_sha256": "41f183e82cdb33fbec265ae1fe710a7456a5b40e45901b31078aa724fc412c07"
+    },
+    "test/acceptance/forminput/case-38.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "9cb63a392717bd5296c7a6436116f38e3fbe731cc62e2f32d488c4304708bd0e",
+      "after_sha256": "41f183e82cdb33fbec265ae1fe710a7456a5b40e45901b31078aa724fc412c07"
+    },
+    "test/acceptance/forminput/case-39.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "0e51ebc16011a701e02fd34465c0db5ad0df5f3e4b2aa7597310c150e1ce689b",
+      "after_sha256": "07b87152593a092fee952eb1e27dd881536bc4b20bac93dea00692d683467379"
+    },
+    "test/acceptance/forminput/case-40.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "0e51ebc16011a701e02fd34465c0db5ad0df5f3e4b2aa7597310c150e1ce689b",
+      "after_sha256": "3c090588dd7d532f07319bc3aabb23589545987c8ca537519da1bfe18c312ccc"
+    },
+    "test/acceptance/forminput/case-41.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "9a4e013ac5be41f590eaf51cd0669654659bb5e4557cf627c81b9a2c67c8c661",
+      "after_sha256": "a2f170118908240701a985592c3e504b5364b54da386149e64fc932e6e4dcfe1"
+    },
+    "test/acceptance/forminput/case-42.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "bcce7cd917b084fa280cfcfe1e9b06373338ba92e8f8d09d46eb0d6f4eade180",
+      "after_sha256": "c5a540f8772a21622811fe185029bc09d0748987ac24048ffe541330ae696288"
+    },
+    "test/acceptance/gradientinput/contexts.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "f1e0b833cad85d55a2f0f295f3ea76ff0b91c4ab719752bf0453c85998aa10fb",
+      "after_sha256": "a510bb6d3a49cdbfbd453930afb6e695edb867aab9e53720c31d9e036a65db3b"
+    },
+    "test/acceptance/gradientinput/matrix.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "c05221f27a4845f7142a9628027afe02808e9ac8d37e8b031d2bf2f29531da4a",
+      "after_sha256": "397aab818e81523f01971076984b9c38c772800338e81acb92d43427dad5e095"
+    },
+    "test/acceptance/htmlclipinput/nested.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "9d966c77b20562c083d3ce290bf43800a225a74eceee460a2ae207171a7b474a",
+      "after_sha256": "3c1031432226f826f989c3932ecb9e01a54197731a25260104185b2235e5526d"
+    },
+    "test/acceptance/htmlclipinput/text.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "b419f95afec7c2831b767b9f54bca469a1b1662965b83f39c8ba18826907a9ef",
+      "after_sha256": "e897f73e4f2453715263aae363fdc5cd4d664b1e3d79b800999c0568da7052b7"
+    },
+    "test/acceptance/htmlclipinput/values.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "63bddf53a8d54820cb7f9d98be7dc8645f2eb879cf9be84b0744fb5e97ded855",
+      "after_sha256": "b4ade51aed351a0ced49b5d03a0b5ca752703b4c58d4b62ece5ed0d7cad58936"
+    },
+    "test/acceptance/inlineboxinput/geometry.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "457e9c16f745fea1eab5252c2ac5bec72e53ea0fb6e9e51dfd8e430abd3c505c",
+      "after_sha256": "5d22fcf481896c2ed928b057f79208380845b47f003b26ca071149e2d858d223"
+    },
+    "test/acceptance/inlineboxinput/print-overflow.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "a5c11ea2e1b61ccdd3f8cfd94d7f4d7df057c277e956faa908aebb7660b22da4",
+      "after_sha256": "20a228ce804d3f51efd365286677b1b0f672fffc3240f459ec93a1c57fdc3ad4"
+    },
+    "test/acceptance/layoutmathinput/values.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "7068381abe090f23ee758be23ad4f060ca394fdbaee3d582555535cd3e11bf29",
+      "after_sha256": "8a00b1ed16b664f3f4e17762633f8b73993bb5831676c3713b1f491825e80438"
+    },
+    "test/acceptance/manual/borderimage-gradients.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "cadfacb30190814ea219ccef72e143bf6453374cbdd0f64a772e2ad0488fa02c",
+      "after_sha256": "a9fba4d5c2db07c36b4372d4175c69bbd09ea11bd68ef891de23b7851aaa1b77"
+    },
+    "test/acceptance/manual/dispatch-color-palette.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "44e8f0c661ce422cd585d642b241e48ef90956bc55fb02e6eec83e64dd425813",
+      "after_sha256": "9c92d69034deaac2115982ced8862ea72804b7750d06044efa4544644d82afec"
+    },
+    "test/acceptance/manual/leaders-dispatch.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "ce0c6584fa84cebefd3aa83dfec8a2e8197da178b74403c2ac8cf17fa2499baa",
+      "after_sha256": "378e0427efdec3e9d15f12786539ed4f27f59e0d4e3a5a1384d95af8202a6b29"
+    },
+    "test/acceptance/manual/report-footnotes.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "b5f2c62f9e0e845b4a874516d72e7c76dcd66e51cd26e1e963fccbcb9dc2b7e9",
+      "after_sha256": "1d225b2aee9dee6191a9ba4648b7014b250bbd92b3147804abf46206ab47a7bd"
+    },
+    "test/acceptance/manual/report-math-formulas-words.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "e737ecd68bc1db250af00f79ff8b32818c4d60b8c39388be24cd239d9b0fd533",
+      "after_sha256": "6632dbe19882265d5a1c901f95ce3793819e12562fa5225787567f96fa665437"
+    },
+    "test/acceptance/manual/report-math-formulas.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "e737ecd68bc1db250af00f79ff8b32818c4d60b8c39388be24cd239d9b0fd533",
+      "after_sha256": "193de7a69f0f30fe8e42a729680b957e16a60e12280b9bb93599406a9b1556b3"
+    },
+    "test/acceptance/manual/report-math-inline.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "d9974ae4cf4129feabfd4ee73501efe4a340638a5c641c636da3471aae1ede45",
+      "after_sha256": "6ab0edb48e317f5b70421cfea660a492d1412fa73666737e7512cfcc1186f2b2"
+    },
+    "test/acceptance/manual/report-math-matrices-words.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "ac03d4d795420101903b4d8ade70c271800465495bcbf0b7c4be9c021feebcfe",
+      "after_sha256": "b5a4a9a76ffbae2fc72cdc8e43e1eba450032746dd4249bcf77dc64e02ba1e96"
+    },
+    "test/acceptance/manual/report-math-matrices.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "ac03d4d795420101903b4d8ade70c271800465495bcbf0b7c4be9c021feebcfe",
+      "after_sha256": "87b29e696e3c3fd216c7f0f3db550b7906d1e9009dc2ff97cbb61a5f50bd1829"
+    },
+    "test/acceptance/manual/svg-masks.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "6f3c7fed71021776ad94368c502134f7812e0467297e3cc2495c62fbbe0f436c",
+      "after_sha256": "2479c13524a202552cccd58f27d374dc38f9aa40ae3d509b4bf67f13bc0d97ec"
+    },
+    "test/acceptance/manual/svg-patterns-diagram.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "152e3545f5395d2fdee195f089e28c36a1b83b935f2a618a8a17f1c2d3ce285a",
+      "after_sha256": "c11f59fa2d6683cd8139b2b662f46ce5ebc0e8c979a8680aa0f26fcbbe2d2d1a"
+    },
+    "test/acceptance/maskinput/case-00.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "524d2913495c096082df2cc264223da9529d70a838c661d7e8de8b707a93cd12",
+      "after_sha256": "5272a1e0a3efde7e8c70e526308818fabbd286f94b46fb717ea9c64a55561b00"
+    },
+    "test/acceptance/maskinput/case-01.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "d94ac7047a8046cf59583c22d6b50a61bfb152e62cbc577245645a1e03bede89",
+      "after_sha256": "c52c56d4107f61a67d22650e2ab43c89ba57305cc8a16a74ae32aede7c1f746d"
+    },
+    "test/acceptance/maskinput/case-02.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "a362cd2efe2e0f989fb462cc58915096c50cf79c0b0878db5680ab09e1f5ac1c",
+      "after_sha256": "b4b1835b5ee3f15a5de6d543f04ecec8035234cd6ddf460a1653fa58e0308371"
+    },
+    "test/acceptance/maskinput/case-03.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "7e8aac1b432c2b6ffd50bbc5a613bd3cbf66da39c19c2e4ac70d4d753a3408e6",
+      "after_sha256": "87987dd9735e7459435e0849dd076fb0ca819a22a85bf60c49cff26ca4ff0953"
+    },
+    "test/acceptance/maskinput/case-04.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "816553ce9addf6340cf0dcdbef61e7369a3b0b49e84c45bd2c335e8b765fa345",
+      "after_sha256": "783b785cf22da956ede180a793ae223d1af2f67ce7d2d070b399b724251b1211"
+    },
+    "test/acceptance/maskinput/case-05.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "7d70f3d56abdc9b6f5bd1dd99e620cf04336d5b94f4f9e2b027194a61a1b0ab2",
+      "after_sha256": "29377912d1a160098bcbe201b7b25661c7ee78b088450beb64d8bd4d15cb30b2"
+    },
+    "test/acceptance/maskinput/case-06.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "6458e3b4df3051d160750439a1880434c142ad71143d6609680d8430f2b3f27c",
+      "after_sha256": "7a120954370ffe7c300d1b0f838faa479dacf5b930876a91901c2bb9c1600357"
+    },
+    "test/acceptance/maskinput/case-07.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "b63e6a0246b0419bfbb3a8fbbcd9b63db557091f7efdf5b05e6877892ae7d83c",
+      "after_sha256": "d5c53ae6e62568320806f1de3d9242d5c23c560021856de9f4c9950da9ffe7c1"
+    },
+    "test/acceptance/maskinput/case-08.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "7512235e4e1a64160dc1ff7c51d5dae19a83416919a9e2e50fc29761b7fb1dd2",
+      "after_sha256": "9a54f5c0211cf1b81e2c5d755b29245d326fe717bd14032f079725098b4064ba"
+    },
+    "test/acceptance/maskinput/case-09.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "df73e346244817be3637225ba17e2d741cc7e4f3b4b0de56a68c0cc2f7c5a50f",
+      "after_sha256": "8321344e3bab4b33890f3cb730f56c86b9236ec74d04b23cc3fc2fedb8490b83"
+    },
+    "test/acceptance/maskinput/case-10.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "0e757db5840746d633cf410bca6fc6e89213b7ab44401d08b2267077411dc065",
+      "after_sha256": "644477ed6b629e76309cdc68c317f9a494ee390b5cba7396a9742af05f70514b"
+    },
+    "test/acceptance/maskinput/case-11.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "f6f9db9060dd818901fcff5bd304bced8a8b96c9a20cb376b45aff67d29e3188",
+      "after_sha256": "6fa9cf786501f3ebbecb0631ef1fdb98f3d2ca8c2664e8ccd467cc74b28bed31"
+    },
+    "test/acceptance/maskinput/case-12.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "d37ff883c4bfb88e719545dce8ead4e9f1b3f8847c9ebdab7e3958ff92f872c5",
+      "after_sha256": "64397a3b0913e215961fb189e340a8221c41ef0605854cb7b6c3e25da7dfb3a2"
+    },
+    "test/acceptance/maskinput/case-13.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "b10d229a3620bba136db0afb0d283d09532f840b01440345af86b9257ec7a385",
+      "after_sha256": "8cfcc4d9411c9ffc9524ac6cf326991d31723c346e134dec0245d3674d36d260"
+    },
+    "test/acceptance/maskinput/case-14.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "ed34f6da5571c571ce4ce03aee8e9887a83ed6882520199ff7aa94bd1f4ac9ba",
+      "after_sha256": "4c610c459852747834767cab5e20aa03f7809292d1d870446bc38430a5881173"
+    },
+    "test/acceptance/maskinput/case-15.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "1ff8505c33c38a1bc923ea436aa7dc82daf8b46c80ccba91a8ced7358c608999",
+      "after_sha256": "f48623bebe921ff54ca5aa37ac4537f686102845e877ceb6917026aba3002690"
+    },
+    "test/acceptance/maskinput/case-16.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "305e7fe3c38bde114006a61731d6f76194b00d45e9a9a4425f47c1c2f752f75c",
+      "after_sha256": "34d2275de5dd68f8d71c44d4d021dfa6d3085984bfd5dacad0084bcc11f4ba9d"
+    },
+    "test/acceptance/maskinput/case-17.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "12035d9f2ba1b97412703dc4943e67a1a72e371751b6214576fb0220a0551f82",
+      "after_sha256": "1ccf3e96f8a5c10df4c01a2b66c934ad5540ee0206211e1532db219fc6cf2fb3"
+    },
+    "test/acceptance/maskinput/case-18.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "12035d9f2ba1b97412703dc4943e67a1a72e371751b6214576fb0220a0551f82",
+      "after_sha256": "1ccf3e96f8a5c10df4c01a2b66c934ad5540ee0206211e1532db219fc6cf2fb3"
+    },
+    "test/acceptance/maskinput/case-19.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "1ff8505c33c38a1bc923ea436aa7dc82daf8b46c80ccba91a8ced7358c608999",
+      "after_sha256": "f48623bebe921ff54ca5aa37ac4537f686102845e877ceb6917026aba3002690"
+    },
+    "test/acceptance/maskinput/case-20.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "1ff8505c33c38a1bc923ea436aa7dc82daf8b46c80ccba91a8ced7358c608999",
+      "after_sha256": "f48623bebe921ff54ca5aa37ac4537f686102845e877ceb6917026aba3002690"
+    },
+    "test/acceptance/maskinput/case-21.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "d4d2404562175496589f677539c5a3f22ff5cae1d7d81a1c5dc126fe116174c0",
+      "after_sha256": "c9c1965d7377017fb0e8a96ffb1ebdecee19afa13a7390aa628d19a756e460b8"
+    },
+    "test/acceptance/maskinput/case-22.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "d2cec56eb09ea29c9c1f5b78588f83c44c05f98d504b8ac02283b4d61dcf9f29",
+      "after_sha256": "4999bb676040d42bb79c934eab82ff9dca00af7e3f22cc5932c90c5fada2b789"
+    },
+    "test/acceptance/maskinput/case-23.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "3c2761a2d747ef1ce23c77d179826a177f052b9ee4a3e421130b039fbc09c909",
+      "after_sha256": "0895b168822362f8985b39fe25ca526f0b88bfc5bca4e42884be0877edce3503"
+    },
+    "test/acceptance/maskinput/case-24.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "d4d2404562175496589f677539c5a3f22ff5cae1d7d81a1c5dc126fe116174c0",
+      "after_sha256": "c9c1965d7377017fb0e8a96ffb1ebdecee19afa13a7390aa628d19a756e460b8"
+    },
+    "test/acceptance/maskinput/case-25.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "d4d2404562175496589f677539c5a3f22ff5cae1d7d81a1c5dc126fe116174c0",
+      "after_sha256": "c9c1965d7377017fb0e8a96ffb1ebdecee19afa13a7390aa628d19a756e460b8"
+    },
+    "test/acceptance/maskinput/case-26.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "d4d2404562175496589f677539c5a3f22ff5cae1d7d81a1c5dc126fe116174c0",
+      "after_sha256": "c9c1965d7377017fb0e8a96ffb1ebdecee19afa13a7390aa628d19a756e460b8"
+    },
+    "test/acceptance/maskinput/case-27.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "7c5d0ad73962d9042a6da10cea4877779a89f6ae2fde0fc992fa872e27f2326f",
+      "after_sha256": "42f8619cfbbc6ea4bcb2ab6896df5abf236c6ebd32bb7645764d111ff15f9d75"
+    },
+    "test/acceptance/maskinput/case-28.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "84f1cf785818dce133c3e1d8dc770326cba0c51edf7c61b1ac7cdc9c66112a16",
+      "after_sha256": "fe48b84c2313352c0b5cbd4b3413eead53b4dba487cd2ac811911c623a1d1aae"
+    },
+    "test/acceptance/maskinput/case-29.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "aa0606a83fc292997f475c0c2b5bd231f792edeb0386ac381605e48a39706227",
+      "after_sha256": "14ff1d1ace8372663ba99d4203385f8328d3ee213516276041d896efcfb9584d"
+    },
+    "test/acceptance/maskinput/case-30.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "55d199d0f50c1754c78b795994dead1d95cb24a0f62bc781f37c1464959cc72f",
+      "after_sha256": "c904621e771d3f50cf145c3ee619f45e63894ce6e3fb8c5989a55e52ce96116d"
+    },
+    "test/acceptance/maskinput/case-31.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "67f064d09dbc0ed6ec763b8798469cd99909c00c548b72ccfdb85fddcae51a4e",
+      "after_sha256": "c6fc326f5b9b75772dccaefdb9b1e29c5eb492c172cbfd16b60dedd46b57a645"
+    },
+    "test/acceptance/maskinput/case-32.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "834112dd4bfa7220ee2674dc7d92a350ee49150bf825d442cf6be53ef9286707",
+      "after_sha256": "a9c31845894af3f034a79b1d15d3ca9a74bf93aa1cfef11f2402e1a7b1caadfc"
+    },
+    "test/acceptance/maskinput/case-33.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "4d4de776460263124400a4a56ff5e7c966c2e20fd5a65402bdff2b1aa4efd8ee",
+      "after_sha256": "b0cb8ede306432919cbcee078dd3ee03fdbda5a7062d6ac2f3c556ed8a278a73"
+    },
+    "test/acceptance/maskinput/case-34.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "fa89f141345f153ebb19ae4e112ceee522748f16fc9960fc25525516b3ef1e1b",
+      "after_sha256": "ccd819dd1e28016028ce3fc4acccd668a0dc24fe27c184e17f0b7358971c60f2"
+    },
+    "test/acceptance/maskinput/case-35.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "c2cfdc5007f63ba3d76021a4d989e2e1591b2bd44a56223b89d04c0459645525",
+      "after_sha256": "8d87a6c935aee7a17f7b5efb7e1acfa09b783dfa5f96b059e7feb6467803b38a"
+    },
+    "test/acceptance/maskinput/case-36.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "8775d88a7650e559e98842e75986cec7268ffebc93b63b17ba7a83d526d2e7ad",
+      "after_sha256": "5a682168086995c7218a6f88998413cea69ea191e8edb29495fc3f90b30460c6"
+    },
+    "test/acceptance/maskinput/case-37.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "5f7ace00b6cd5c36f2a6bc5dcf74f3424816c617db8edb798402ec22d94be79a",
+      "after_sha256": "1ab072bfe4841cd4d7156d8aa6018c4375cae80d0c95157813a251aa2aab9812"
+    },
+    "test/acceptance/maskinput/case-38.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "a07d840b47246bbcabfa6e0404566861632dd03ef764aa895b147379a4dcb6db",
+      "after_sha256": "6542c9e6e3af53cac0bb6e285310ef813f910c9eb3ac3bc5445ac726c4f962c5"
+    },
+    "test/acceptance/maskinput/case-39.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "98a6f03dc0db7890b2fca709ec911c7a4b30410cbb93b287fd12fbfe8a64031a",
+      "after_sha256": "6b23002e76a0ab981e7699495236737579fac3d7298eda5b5aaa29c6c88fb326"
+    },
+    "test/acceptance/maskinput/case-40.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "52259c5cf6989b055e040cbebf2fa22561404400de78bf3bf7133b094664e360",
+      "after_sha256": "f6df9f34ac25219edbb6679cabf29de490a869eb110040807d05a24771940fa8"
+    },
+    "test/acceptance/maskinput/case-41.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "98a6f03dc0db7890b2fca709ec911c7a4b30410cbb93b287fd12fbfe8a64031a",
+      "after_sha256": "6b23002e76a0ab981e7699495236737579fac3d7298eda5b5aaa29c6c88fb326"
+    },
+    "test/acceptance/maskinput/case-42.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "63432ada2fc5c9435bd85db5a2f2ee94aa570a23bb2e120c8e77d8e89879be2f",
+      "after_sha256": "9f65c606dde1ef8a042cc368a657bfb3bd5e315c7addcf3c411c64e1e7fa41bc"
+    },
+    "test/acceptance/maskinput/case-43.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "454d80ffa44f7a3065589b5b36404554ea025d5e35a7a9e735d7a9ce59a7e785",
+      "after_sha256": "1023525ebdb9531f6db42b27130af74c51515222dd8f7035db168522c7145087"
+    },
+    "test/acceptance/maskinput/case-44.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "05be0125b7a1769b3df4fb461ddeacf30221a0ff2c2fcb8aa4e3c3bd164e9f5d",
+      "after_sha256": "23c9e460873c4d3f47bf45eb3cd6256adcbcb7094eb5fbcb4ddd849ea97af54b"
+    },
+    "test/acceptance/maskinput/case-45.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "e2512c7be5dfdac80f7ed083507fd7d43ed7b6d7f08c6a7ed7738bfa5d789284",
+      "after_sha256": "c6f969c79cfbd36e76288e1db4eb30b0db81245f901ca9b0d7e541ace9a0437d"
+    },
+    "test/acceptance/maskinput/case-46.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "05f992170933e2b68f4ac001df38b0f31494f7adcd8418c9836a54ec9f163dd7",
+      "after_sha256": "cb39b03242f3c0cc1ebae595b667db7774d0dde46e08f9c8c0c2c7d999380b40"
+    },
+    "test/acceptance/maskinput/page-geometry.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "3d311c8f627ff1eed8d28463e48cadfafc15766d6b1b18dfc3482fb9de463200",
+      "after_sha256": "9f2a78f3f3526baa8b0ca1bad843622f8297846cacfa18cece9e984bcb4e2475"
+    },
+    "test/acceptance/maskinput/text.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "3a7b93c1cfded216bd7eb76124ac0140099f791e434566aa6975e39dcefecfb9",
+      "after_sha256": "ade95b0b42e951138a111534d91ba5e7751f5b912e5bb517816812019e912eb4"
+    },
+    "test/acceptance/maskinput/values.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "336b9213cf66c3e3765c28958d1fe29b17a8709b5e260ac933e7991f0acb89bb",
+      "after_sha256": "226f7c18ec9a4cb424dd76d739651582ddff8edf3976ed08e669f82a32547734"
+    },
+    "test/acceptance/outlineinput/contexts.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "cc89f51c5c5a7869cf93d52c1c33730089c6913ed6178ec709b11bf2162eb4b4",
+      "after_sha256": "c6d789bb4ed0326aec60657028d23d8b521595f6b3ea51b429238af61f5897b2"
+    },
+    "test/acceptance/outlineinput/fragments.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "84c5f28ff9312ec1bb8eaba05e3a2c5f142f96eb696146521d3f1580f91261de",
+      "after_sha256": "153cec8a6a23c57c53b1a3aeb1c99bfa0a1854320dad5dedeafb5edfa771b818"
+    },
+    "test/acceptance/overflowinput/probes.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "330e808df3e3136958964f53f14fb6f2a0b619c8bc2b87aa281a9cbc006432b7",
+      "after_sha256": "66698e8cf6a254edb625bae54888659d0a41f67b2029c3cf10b32aaf22b495a5"
+    },
+    "test/acceptance/renderinput/values.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "fb1027379e126023210c4cf34c8a5dcaea247c49703b42c67539444502900e88",
+      "after_sha256": "a8931413a947d7ea40b3bc95f6eb59d7be75db1e7084db86da0a2f33ebbdaab2"
+    },
+    "test/acceptance/shadowinput/fragments.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "bcc0c2732a32ce6b84561fa90b0cb6cd67a8ffe60c7e7911cf67d23288cc1947",
+      "after_sha256": "176be374c02c1a7c7f5768575b1dc52fce6f1a839383f5f884de526a7100dabf"
+    },
+    "test/acceptance/shadowinput/probes.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "b363a4319e0ae6fd6890c75db4615cdae8ce5bc83db82ef2466b0f136c1aad16",
+      "after_sha256": "c753d026579fe7b9f39194495fd5483599a51ad509ac476437c73c354d062bb2"
+    },
+    "test/acceptance/shadowinput/values.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "5c4e364b196d96e80c5eb912e6600a0530299875096b054cb37f674061d295ee",
+      "after_sha256": "afcb32c80b3a15ba97b098f4e814ad1d1f8d542d56dbf531364bf5bdd43d1351"
+    },
+    "test/acceptance/stickyinput/bottom-after-first.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "320305bc2d9a43e3e234dcfdcf20d16e586599006b4e249825ef0ac39ae10944",
+      "after_sha256": "fe9bfb35c015809dfcad2c30d5f25977029574a4f21943ed45e740a56e234b13"
+    },
+    "test/acceptance/stickyinput/bottom-before-next.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "47cdf1fa7240a07e3557f6dbdfba2b39a1d4498d086c18c969e050c560775aeb",
+      "after_sha256": "1775eeb23d12e75639034e6ee956489126624c901578052b3f8c3a7a5f50a8fc"
+    },
+    "test/acceptance/stickyinput/case-00.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "3251472c8f48934edb6a1e7fce873b5991f8315ef6997c3e702fb34a5eb81d97",
+      "after_sha256": "81c9da77174d5dacb419ef46ba430107fbb721a68af495f96b2e8e49ebd035de"
+    },
+    "test/acceptance/stickyinput/case-01.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "f9dd0fb8fe131d1fbfdb3e21d9cb70a3c3c39fa9ce3d94d6b8dd44b6d91b26be",
+      "after_sha256": "8fe8d317d2a91f206510a4d1e1dbd1c9a8d9d0eb213236db518a6ca607e2653f"
+    },
+    "test/acceptance/stickyinput/case-02.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "51f1f8734c57870fff2d504f082b930e09cc1f35629036301d7c230ed5e1c28d",
+      "after_sha256": "8ef1ae3173dc0c59f843d4a85eaeb04dfbf270f31ea34afad9743cfa1972ed69"
+    },
+    "test/acceptance/stickyinput/case-03.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "eed517241e8db463903645cbb3ef5ab2e697ea10991985b7e1a71181db432768",
+      "after_sha256": "9463f26c3a2a2a3ed293b200fb5e552ced56ed8fe68f7a0b045893d9e7840f11"
+    },
+    "test/acceptance/stickyinput/case-04.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "f9dd0fb8fe131d1fbfdb3e21d9cb70a3c3c39fa9ce3d94d6b8dd44b6d91b26be",
+      "after_sha256": "8fe8d317d2a91f206510a4d1e1dbd1c9a8d9d0eb213236db518a6ca607e2653f"
+    },
+    "test/acceptance/stickyinput/case-05.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "eed517241e8db463903645cbb3ef5ab2e697ea10991985b7e1a71181db432768",
+      "after_sha256": "f5af834f3351c12050c568783a03a89a1abfbe34abfb888533e4caf17dcb3b8a"
+    },
+    "test/acceptance/stickyinput/case-06.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "c3e73ac027183b141ff0b80ae09f1478a7526681c7721fc1c8737025ae3f50af",
+      "after_sha256": "e75ff89d12774da31897ab5207cf7c8c1038ebf902e43af94cfef78747eaff79"
+    },
+    "test/acceptance/stickyinput/case-07.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "fa68458b4081d382e767bcb7978210e887bbffae718c7102bc00c37640a98341",
+      "after_sha256": "e64cc111e157cc1275a9d6ddbab372ff0b41d1091522c260d4d4c55227f6da12"
+    },
+    "test/acceptance/stickyinput/case-08.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "67aaf850c32bf6bc5ec494236f094be8f20f3ad7121b5104a265742ad540b70c",
+      "after_sha256": "10b2ebfd6cf55264cb33bd9ce784dfdc02434eccf5e727cb2eb35dfa5bddd7a5"
+    },
+    "test/acceptance/stickyinput/case-09.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "67aaf850c32bf6bc5ec494236f094be8f20f3ad7121b5104a265742ad540b70c",
+      "after_sha256": "10b2ebfd6cf55264cb33bd9ce784dfdc02434eccf5e727cb2eb35dfa5bddd7a5"
+    },
+    "test/acceptance/stickyinput/case-10.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "67aaf850c32bf6bc5ec494236f094be8f20f3ad7121b5104a265742ad540b70c",
+      "after_sha256": "10b2ebfd6cf55264cb33bd9ce784dfdc02434eccf5e727cb2eb35dfa5bddd7a5"
+    },
+    "test/acceptance/stickyinput/case-11.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "928db99237b67590a1786b41b01028690067867148c9fdabc6629b7f1d75639a",
+      "after_sha256": "e6898c22696bf283a3decc9ec246ada0b238ab74fff3547099be241bac64d348"
+    },
+    "test/acceptance/stickyinput/case-12.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "fa68458b4081d382e767bcb7978210e887bbffae718c7102bc00c37640a98341",
+      "after_sha256": "e64cc111e157cc1275a9d6ddbab372ff0b41d1091522c260d4d4c55227f6da12"
+    },
+    "test/acceptance/stickyinput/case-13.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "898e1fab2e27302959119805750522203a8afe7baf8e8cce2cb5c0f240e19479",
+      "after_sha256": "0f6200a38617b08d0d8d74ba460e9a253d76b989e43da97cc635b60d1f61cdfc"
+    },
+    "test/acceptance/stickyinput/case-14.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "2fc3fe65f37dd6473ad0955d630532a51d11e98d33a29292a64a812a290c8abe",
+      "after_sha256": "23614f39cd73a1001e2dbb082bf4e4ea4f11a04274c424d6850269858070dd30"
+    },
+    "test/acceptance/stickyinput/case-15.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "f9dd0fb8fe131d1fbfdb3e21d9cb70a3c3c39fa9ce3d94d6b8dd44b6d91b26be",
+      "after_sha256": "8fe8d317d2a91f206510a4d1e1dbd1c9a8d9d0eb213236db518a6ca607e2653f"
+    },
+    "test/acceptance/stickyinput/case-16.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "1092906ee98efc33405a49e2dbba9b6c70f1cfc324b99e1a98cbdc097cc8449c",
+      "after_sha256": "28260ccc8454e342bdb6a0b6680338ec9634b9c605dea604137740212c3973b0"
+    },
+    "test/acceptance/stickyinput/case-17.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "9bbfb3eb779ba976268cb8bc014aa67e6150dbcbc3cd5339d4cbda90b58534b5",
+      "after_sha256": "25456fe52a8f52214699b6abae9fef64fdeee971a4559d2c9c151ca5210cc18a"
+    },
+    "test/acceptance/stickyinput/case-18.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "db857ccc0633386c4493ecc933e5c448f0ddf6d764b77622ddac961df4d65cc6",
+      "after_sha256": "548182025e623548b10d909379b1057b9d1c2535df20360650807445f1e4aba9"
+    },
+    "test/acceptance/stickyinput/case-19.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "52b218913978a50390d6008e4b49a0db4fbd4d1c26d6a71cd248daf8120b58c0",
+      "after_sha256": "0298c940c49b75fdf18e12c586e618c1fa246a5364358cb21c9757dc01414da2"
+    },
+    "test/acceptance/stickyinput/case-20.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "e57a3639b4719c91808d909f6f7f00d4c5ad0c8deb145422c9b5c8d71306e9e9",
+      "after_sha256": "c6694d1010be91c1b10876bf051644a2235cfc9e40e21599004243bb09615857"
+    },
+    "test/acceptance/stickyinput/case-21.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "eb18c17d4177c3f37e80c26a514194688bdaa40008cb25fd7538497c85152a62",
+      "after_sha256": "83af1cf02b4f3b1e9c5d549bfc35c7cacf3c403f4e8da02dd68a7cd322caf1fc"
+    },
+    "test/acceptance/stickyinput/case-22.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "73dc2a8fb512775f3032240f15bcc417254d65bb5c63f20fca9744a1de0affad",
+      "after_sha256": "56afbb462944d0fdd44dcb918162a2ea877800461e8309667c79d11a9de65087"
+    },
+    "test/acceptance/stickyinput/case-23.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "1a8a9fe4bb6352631b72c45ecf6bba70220f00de5f9381ccccc916b0e429675d",
+      "after_sha256": "7a932719d5da3e97ad479170f6b5c352d170d9a045da256907c7f23cbc8d2f49"
+    },
+    "test/acceptance/stickyinput/case-24.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "bc63e5786842a9473b35893fd6e4bb10e44c61cfbf6c60949191877e32518b75",
+      "after_sha256": "9eec8373a38edd5a2e376a8eeed3b9b08cf17f85915569792ae836e3a55ae0e1"
+    },
+    "test/acceptance/stickyinput/case-25.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "73dc2a8fb512775f3032240f15bcc417254d65bb5c63f20fca9744a1de0affad",
+      "after_sha256": "56afbb462944d0fdd44dcb918162a2ea877800461e8309667c79d11a9de65087"
+    },
+    "test/acceptance/stickyinput/case-26.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "67aaf850c32bf6bc5ec494236f094be8f20f3ad7121b5104a265742ad540b70c",
+      "after_sha256": "10b2ebfd6cf55264cb33bd9ce784dfdc02434eccf5e727cb2eb35dfa5bddd7a5"
+    },
+    "test/acceptance/stickyinput/case-27.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "73dc2a8fb512775f3032240f15bcc417254d65bb5c63f20fca9744a1de0affad",
+      "after_sha256": "56afbb462944d0fdd44dcb918162a2ea877800461e8309667c79d11a9de65087"
+    },
+    "test/acceptance/stickyinput/case-28.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "890e47cbfe4d9d1ff28000fa3982b28c70fef6c6cc1c816a5003504330175f1d",
+      "after_sha256": "cfd98f9e22d9d44d69a6bc4e94547f61b8deb26444d8247fa515eac49e8a3e7e"
+    },
+    "test/acceptance/stickyinput/case-29.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "fa68458b4081d382e767bcb7978210e887bbffae718c7102bc00c37640a98341",
+      "after_sha256": "e64cc111e157cc1275a9d6ddbab372ff0b41d1091522c260d4d4c55227f6da12"
+    },
+    "test/acceptance/stickyinput/case-30.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "efacdefb6db601b04c7cab1214d0711b657aabeb4c1b9919255492a6151030f4",
+      "after_sha256": "a8f59098ab62dd0cf7bb005c3cdbd94b2bb3d77be8c95b8f7ff1b0b6a5ba1a70"
+    },
+    "test/acceptance/stickyinput/case-31.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "37f3a132e030198eefa9556934cfd3f33c8356bab6e01cd3420f8c8d07d11289",
+      "after_sha256": "313457b2341640b3b7fee8826bcc85ecfaacf44cc693aa757283be1f938a1a41"
+    },
+    "test/acceptance/stickyinput/fragmented.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "46a4ab40ed8e9b656c65c2ef4a53bda295abf49de15089fd1bba9b21132eff84",
+      "after_sha256": "1f2fb3fa3dd927850e2e50606469effcb7b40cfa135f37a03c2ba93ee7c9118c"
+    },
+    "test/acceptance/stickyinput/two-top.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "986ffe7a900af8c703f247863ef41d3cc102e0d78a44deea0baf06979e962962",
+      "after_sha256": "44bb40c357ad828c283d02f4ea8256343d3b3b5c10371997a4023818328d9374"
+    },
+    "test/acceptance/svginput/compositing-oracle.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "1f6d4e903ccb4522fd9143b40acd550d87168f6611ee77573c0069b41310f7e5",
+      "after_sha256": "cd8836bd76d844e367af08113ec77aa4496bb07553378f45dd8c45f09c348ef2"
+    },
+    "test/acceptance/svginput/compositing.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "4d203c049cf715e13668e10c5c89d9b109ca3517db89c895b1c0e1988cf8d0bb",
+      "after_sha256": "9b2511e7bf8bfbdb9ec163c877ab1e3d3ce90ebdd3c102e2b604f7b41e4c8fb8"
+    },
+    "test/acceptance/svginput/consumer-layout.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "c0d3de98dbf9293621129c508de6df721c04ce39994809759e9940f7b348179e",
+      "after_sha256": "10c8767209098be36a9573cbe4560e89a027c734d7c3fa16b4330b22e7c2903d"
+    },
+    "test/acceptance/svginput/gradients.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "3828f89f9d5fe55fce965aed585c111b87a05ff00886bd3fa50f5dae843835a5",
+      "after_sha256": "5b786fe2a32e70f81e05ff7f03365239480aa1e977d4cd21031e4e63e18598c5"
+    },
+    "test/acceptance/svginput/inline-layout.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "d6dfeeee2394cc3f12cd41c1e33d9c8171ed40c68b421d899602d3d92c7c2b68",
+      "after_sha256": "f5fabf09fbb3e4f548adb30839ee7fd438f0f0d60e74a3a467f01efbb8516cf8"
+    },
+    "test/acceptance/svginput/nested-images.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "85d5d57eed7d153151779cc8ebf226374a1d1dd8d522d6cbd1339d469a7d9ce5",
+      "after_sha256": "bde8c30fb2602a7d96c1c784388e5142f9dcb1e71fb6e990248255923c9769db"
+    },
+    "test/acceptance/svginput/patterns-markers-oracle.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "4aeafa684161caefa9a320703fb758fdaf6820431d9274c6c507c4d15ea34b83",
+      "after_sha256": "bf9363addcd05010550e0b26cec12af321dab142caf8a51255f857dd21200895"
+    },
+    "test/acceptance/svginput/patterns-markers.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "d89a8e6879cb340960864ea3d901b4578c64e1004f6116e64a4d68c04ac7902f",
+      "after_sha256": "2f1aee4a336b8321784a7b0dd8f588abb3854653f980625312c30caf1045146c"
+    },
+    "test/acceptance/svginput/text-oracle.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "94eb4d94456bc1c0cef421aa3196b76ecab67f037a1bd3ef0f82184066f54437",
+      "after_sha256": "6277cf805286afd64d3adbd42b948e515feef9a88b11ae4892d9d4d13b672bfa"
+    },
+    "test/acceptance/svginput/text.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "c146a92d89b694236c69e123164390e5d0305c54bb3be45746bee382ba776fc7",
+      "after_sha256": "b83c0d46422c8b2ce04ccb7e2db00e1161328901e4b4dba804ed92816c68b4af"
+    },
+    "test/acceptance/textinput/probes.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "78138234486a0a0965c9a9733ff34c8edb69a5f03c41f1b815dc2d00c8fac3cd",
+      "after_sha256": "69bd266337332ff415fedb40cd6c9b55b186d76a2cddc4409e26269adfcb0228"
+    },
+    "test/acceptance/textshadowinput/native.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "b1558de6a4c7f645268f56110f794362c931347b4e4607e31941cbad692d785d",
+      "after_sha256": "1e57cc0da8eef204666e5b3dcc7a433e77bd0e815d1dc01d1fc9399af0b4173e"
+    },
+    "test/acceptance/textshadowinput/probes.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "2b344c463d80f2d1a5f25cf629cceba3640a3cf2147244f5c7d3e9eef4b1a219",
+      "after_sha256": "10d216226929acb0484ecda0d4447befffc054af244977ffc4e39ac15ff4559d"
+    },
+    "test/acceptance/textshadowinput/values.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "ff9d8480099b2a8cd56be5604a1cab7731f0f280287b84a23fe1d05c4d6ab491",
+      "after_sha256": "5a49633c7384d82ee5dcb99f48c7d6bedddaaf2f1e0e1d06a1f197d89f17726e"
+    },
+    "test/acceptance/transforminput/objects.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "8b9645d292b66491377210acc6169ab69d65f1e961268727e37cc151a9aa4f9a",
+      "after_sha256": "3fd51536fa35e288948fb280a5a1e1ce1c0dd328b36b1ce3b887efac8e8152ef"
+    },
+    "test/acceptance/transforminput/pagination.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "03544033f689f6da79754abb032d9f55da65b49866edd0cbc3b5e07395b3bf61",
+      "after_sha256": "e4514b863a9ac5e2c758add0f1734ba24d6f259d551f82f4215d7c11a9e48033"
+    },
+    "test/acceptance/transforminput/paint.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "fdc633dc9efdea09ac729f5e9f7adb00bf3dfce08ab069c0409644cf345327ff",
+      "after_sha256": "c8489a93997941af8c0009d502811ca1b06286572a03a6230cc557fd17e3ceba"
+    },
+    "test/acceptance/transforminput/probes.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "4a18b961942b1c637b5337fa595fa269d4e2198d695a1d398992397c607eb8f8",
+      "after_sha256": "b53a39edc402e8491b01c3c81c31c22fb95fcf6ad80050fda19217c484505214"
+    },
+    "test/acceptance/transforminput/tag-control.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "adec5b3c53e319c33d6b820ccc63a4731802a07ae99947b16bd2ee6e345ffe2c",
+      "after_sha256": "41abb58c02ed35c8a0e3b382d4ae639219600d04b8204248be1e086cb0040023"
+    },
+    "test/adjoin/css2-box.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": false,
+      "before_sha256": "c766bf44b7eb463d58ca9c8cdcb8ab4d23ef2ecc279e7319820a9f8e0c1dfc75",
+      "after_sha256": "285cce4c9a79f95b8817c9dccba0fb5cb98ae9528c3adf99f9d60f308242595a"
+    },
+    "test/background/css-backgrounds-3.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": false,
+      "before_sha256": "af3a79d061fb18bb36e173aa2d6527017c6bc355b9dd84f3b4bdc0cb749a2f2c",
+      "after_sha256": "4848188747a3e5ddb306002cbc2ddfdb10c36c9353f4b80145e1e77ce9f081f8"
+    },
+    "test/background/css-images-3.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": false,
+      "before_sha256": "43cc3713f79b2f1fcaf59c27675aac1a588342e84d2fc8fbee8de12e742730d2",
+      "after_sha256": "05dffd567999caab1eb2e6eece4f73d21651775ffcba6b18f9c6697bc96e4107"
+    },
+    "test/bookmark/css-content-3.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": false,
+      "before_sha256": "ddeaf3e343f911552095c8579d1bf3b60d3453e85caf1e90ff6e3363db84c3ad",
+      "after_sha256": "62529ec46fc0ad875ea45e34abb795fd04be05f206608eb55b386927cb968c04"
+    },
+    "test/bookmark/css-gcpm-3.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": false,
+      "before_sha256": "783e175a9c1585ae8f074919c097d78f922d159db3fc61b9989072cde51a5cbf",
+      "after_sha256": "2d64f9fe48c55d60862ee9a54e16c1f462a093bcd763c681d35dc217e71e86f9"
+    },
+    "test/boxtree/css-display-3.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": false,
+      "before_sha256": "3d57620e39aca59a68b1e20ce308afae02afa1ef1cd4e156e1d51f4c4c8c77df",
+      "after_sha256": "935d4d740ea1a20f2fb327a25857990236eb085c2ad4e1ecac8cda2ce0c20ad1"
+    },
+    "test/breaks/css-break-3.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": false,
+      "before_sha256": "1d6fe41fce60e962fc510995af259afe3d390b85f300d6d2ebe05679bf1bb0e0",
+      "after_sha256": "c8516b6ae0f1a5ff25b4566364ae651a22eec0f5d82ef935e284f4a0dbdddcea"
+    },
+    "test/clip/css-masking-1.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": false,
+      "before_sha256": "ef28e2c25ba01cda63f0e8a6f48bf8e0fc66bdbad0ff03a909b2ea259da9bfae",
+      "after_sha256": "1ee46182aee913cb13e9eed196a642b40130cf7f7cbd562061e8c2933b74922c"
+    },
+    "test/clip/css-shapes-1.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": false,
+      "before_sha256": "51700638eb62541876f32e807190613abd8d14a86d23c286e1b0d1e78ea9c7a4",
+      "after_sha256": "f3b1516461b0c6bbade68750497730be0fabbadc18eab8ee47a06f48740578fc"
+    },
+    "test/clip/filter-effects-1.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": false,
+      "before_sha256": "432a0e22ccc799cfb86742007d405dcb706f71b0754f95da25f227a96eb0b077",
+      "after_sha256": "43fca3f11f4b47d220a3f73ca5bb7df50b3be9b32912ee8e8c9a5faf2f38d0d0"
+    },
+    "test/counters/css-counter-styles-3.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": false,
+      "before_sha256": "bd3a5f4c3c23d26343a93c612722baf4a5e136820dfec2160e046c19c65fac26",
+      "after_sha256": "bdf18d7d6635274f3af561bbd1f638ba22d72593f6a5c15c42b1346eaee96ac3"
+    },
+    "test/counters/css-lists-3-ed.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": false,
+      "before_sha256": "4d8c13f850436f5e381f8ff9d8fd3dc164f5c9401f9a8ef5bd36cc25ed9f0980",
+      "after_sha256": "7a4ec4d9255a8d7caafb85bead1d97459f9b600dcdb228d7d37aab85faa741e4"
+    },
+    "test/counters/css-lists-3.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": false,
+      "before_sha256": "5b165669f8c5549b4488e07d5dcc72616fc56026f4a53b109608498af5ac64b5",
+      "after_sha256": "e7e205a184781c7a30de16cdf1d466c34bdfc8843da03c82427f7b5b1ec20514"
+    },
+    "test/css-lengths/viewport-units-compute.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": false,
+      "before_sha256": "595ad18a08add8cb2b2fe465757008ee787877c50c81015a017c0914c568f5bb",
+      "after_sha256": "418e7a400aa726dbf2946a44ae6b5be38081894578e3228508759ceb181e2ae9"
+    },
+    "test/driver/cascade/doc.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": false,
+      "before_sha256": "595ad18a08add8cb2b2fe465757008ee787877c50c81015a017c0914c568f5bb",
+      "after_sha256": "f34cf8fdb4f88324c6e83d482df9b6f2429f77b390144c102842e26651cdd228"
+    },
+    "test/driver/identity/doc.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "595ad18a08add8cb2b2fe465757008ee787877c50c81015a017c0914c568f5bb",
+      "after_sha256": "f37d21ccf0321fada6ab588963960c985a82387d837ea2480d5f143900679b45"
+    },
+    "test/driver/text/doc.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": false,
+      "before_sha256": "595ad18a08add8cb2b2fe465757008ee787877c50c81015a017c0914c568f5bb",
+      "after_sha256": "4bfd584159fad9578a805de1bf832aa8632d79b66686cdb998f0312e64260ef9"
+    },
+    "test/firstletter/css-pseudo-4.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": false,
+      "before_sha256": "bbcd19cc69baec6e682bc82653cb108732166c2420c7ee22e6156532302a9696",
+      "after_sha256": "9f99ee96db6fd6d45202b5c1982d0b4fa99825c41571a6a1706aa3fdf4e7f5a6"
+    },
+    "test/flex/css-flexbox-1.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": false,
+      "before_sha256": "b7a778e1a069b7d5b15b0137e2f022841a39a7d319249ec6d6a6e4e37ac1a890",
+      "after_sha256": "e5f4effc398a0ec7cb1d0e7f75f63ce40dad1891f965aa08cd1592ce77a65474"
+    },
+    "test/floats/css2-visuren.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": false,
+      "before_sha256": "68e71c7616ff45809017e74ef30a74a60d8b1175d63158d26aee330f370e85f9",
+      "after_sha256": "1cee294db20b31ea8ac721aa8831cf6cef73bb2dcf35b7fc331a6a1366d98fdb"
+    },
+    "test/gradient/css-images-4.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": false,
+      "before_sha256": "6f4279e744abd4b028f9cd92877b57f231355ea6b5be9b3e1812f074d0057e33",
+      "after_sha256": "c40de9ce2fa98da1ace29865cc58b5e361e1bc67c4781e177de98032ffc44367"
+    },
+    "test/grid/css-grid-2.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": false,
+      "before_sha256": "92f65eb0f6ac771f253d128196e533fb57d34f5efeef80e37dd932befa26f74d",
+      "after_sha256": "3a76a945c7d571fdc071fc2a07729f430896d73de4d4fe2f2f7280b3ee0553c8"
+    },
+    "test/linebox/css2-visudet.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": false,
+      "before_sha256": "6d86f5cb22a34d9d83dff17e9222c297f2afca0918587acb9dc7f700faef10b9",
+      "after_sha256": "958a4815502ede5b33f703ac25b97a6519f24a62df85e7a5fd9df82d1ef9b67b"
+    },
+    "test/logical/css-logical-1.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": false,
+      "before_sha256": "a638d3edb5e6d41f4d85da5074b7003c8e337f334bd2ec19a0ca225c77bd1e7e",
+      "after_sha256": "b11c8328d7dcd0454faa7e5bdba3bec1264d0df269aa75d2e236da61a8301357"
+    },
+    "test/mathfn/css-values-4.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "9fd8b78f9fecfcea506a93450dfcec54db4be25da01e6ceb95cce12cfbcb98e3",
+      "after_sha256": "9c2ee41ee88676816b9bc53d4bd1fa5a77e861bdac5e4e80234d992aeb70946c"
+    },
+    "test/multicol/css-multicol-1.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": false,
+      "before_sha256": "5a1e16ce162d368b305de4a60f19b7dd0f7a770624c74641f5568e11101955e5",
+      "after_sha256": "2b8805ba827c1f89ee013689e8cf798d16403b06675d413155fc0fdaaf53c2cd"
+    },
+    "test/pagebox/css-page-3.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": false,
+      "before_sha256": "e3e0f8bcd441198d8ce0b77f6961da8cb39c2d6543c43785a36dbb2e974a015a",
+      "after_sha256": "a095964bf48678d6b8daa4d82e2874290896f6b545e2f3f19cf51415f84b496b"
+    },
+    "test/pagefloats/css-page-floats-3.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": false,
+      "before_sha256": "97e6ae3cb7db628a7feb6f2bd76fb0a9e7ba292ca41d2438cc12bd74aa33687e",
+      "after_sha256": "4e215c936505e4141a95b73a90b19f6db4b2dd7714d72180550ec3c17feda568"
+    },
+    "test/paint/css2-zindex.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": false,
+      "before_sha256": "574105bfdcd05be11761a49c0d12086bb08b928a605d868bb9497195832b92d8",
+      "after_sha256": "2430e5405602fab747a3b7da94ffeeb3fd833e5947a67875e941fb4bec6daf7e"
+    },
+    "test/png/png-3.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": false,
+      "before_sha256": "42d7101ed0cf56ad0acffe4c6dafd5eb077e881e5d396ebef3e48cf9860baeae",
+      "after_sha256": "5188d911e5c883972935378d2bf88d96718ac2d387b694fedb02a343c5db7927"
+    },
+    "test/running/css-gcpm-3.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": false,
+      "before_sha256": "783e175a9c1585ae8f074919c097d78f922d159db3fc61b9989072cde51a5cbf",
+      "after_sha256": "2d64f9fe48c55d60862ee9a54e16c1f462a093bcd763c681d35dc217e71e86f9"
+    },
+    "test/selectors/content.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": false,
+      "before_sha256": "80995e288ba10a0f5cdf6afe5526339330edb77b0ac916c8edab1972aa16a4f7",
+      "after_sha256": "be22b6249b172b6fd97437be16cf3a0067651e01de754611607843c271563666"
+    },
+    "test/selectors/selectors-4.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": false,
+      "before_sha256": "b246626b4376f45139e8213acae763510339dd7026c3dbf4e7673af0ffdc1b49",
+      "after_sha256": "b08f41079b6c8adf26a56eaf5f0b1366b42bc819cd2804c13d14bf4bec9a4a9a"
+    },
+    "test/sizing/css2-visudet.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": false,
+      "before_sha256": "6d86f5cb22a34d9d83dff17e9222c297f2afca0918587acb9dc7f700faef10b9",
+      "after_sha256": "958a4815502ede5b33f703ac25b97a6519f24a62df85e7a5fd9df82d1ef9b67b"
+    },
+    "test/surface/compositing-1.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "ee592bf7dc6d9734e6f54aefdb791075bd4ff5113a2d8ff01262000bf15bf9b6",
+      "after_sha256": "2c10f71446a4055b424afab3bafbb1432e1b170fe5ba0ec2d4a0eb1a175c51d0"
+    },
+    "test/tables/css2-tables.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": false,
+      "before_sha256": "18d464f43442cdfc914cd06a6ad679160ff51bcffde156c84e6d1861c4fccf09",
+      "after_sha256": "6f61847f08382d7c41a1196b032bd72eb8aece6132f2b1f7ecbb935b8c5b3d13"
+    },
+    "test/transform/css-transforms-1.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": false,
+      "before_sha256": "b125f51b383bbf9b4f3c673179992426f695ee5b2417a4d2dbf884a4f3d95fd3",
+      "after_sha256": "f6c7b21d0fa4741eaed2f5bffd4113e31651bf793e4856a18a0ede6a1434d18d"
+    },
+    "test/transform/css-transforms-2.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": false,
+      "before_sha256": "6f7587ba5b70ea9fc1a616eca1ed73a51ed83c4961a56dc8fdc695db78cdc219",
+      "after_sha256": "0749f7ab6d604e3f1f5e9ba6434cda744ab43b4315d9faff09dbf3cadfd255a9"
+    },
+    "test/ua/rendering.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": false,
+      "before_sha256": "9551b0f7db8cdee62fcc4fbfebeafac1f84ffb3fc624adfc4ffa231c56e448c6",
+      "after_sha256": "78b827a9bf064239ef85d71bef4916db06e329e3eb065db2ecbcf4abbdd82392"
+    },
+    "test/wm/css-writing-modes-4.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": false,
+      "before_sha256": "2b38f3885b2d4042bacc62c393480a11895eef72efc638d7245ecc63ccaf1add",
+      "after_sha256": "f667d8fe76ef029aaad47ef6f5f02465c25602e40023b543ad26429f4d773d42"
+    },
+    "test/woff/woff1.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "f063f04199e861c52bf1b36ea466ceafff4318ff291368b27a76223eab03f2f8",
+      "after_sha256": "0206d449fd82e82057fd09bb9a0698d14ed2e6545e8cc7bdbf3afeab4bd4c7df"
+    },
+    "test/woff2/woff2.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": true,
+      "before_sha256": "1df111b6cadd3edb98e4655e92c7286ffba0d9592a51a450960bdc34b70ea407",
+      "after_sha256": "09b22be7311aa00903724eb3ceba689bad5dcf903d0501eb7e6f4a74312ae2a9"
+    },
+    "test/wspace/css-text-3.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": false,
+      "before_sha256": "1339d1d1fe344d75daac08469fa77f55f73631365a58744ae2975f27a9c1ba1e",
+      "after_sha256": "f41207c2dc3ae0c843765db7fafcba84d7ba22906a551034299fcdaf03d37f4c"
+    },
+    "test/xref/css-content-3.html": {
+      "kind": "previously-fontless",
+      "prior_embedded_font_programs": 0,
+      "inline_font_face": false,
+      "before_sha256": "ddeaf3e343f911552095c8579d1bf3b60d3453e85caf1e90ff6e3363db84c3ad",
+      "after_sha256": "62529ec46fc0ad875ea45e34abb795fd04be05f206608eb55b386927cb968c04"
+    }
+  }
+}

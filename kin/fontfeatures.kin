@@ -130,6 +130,19 @@
     (if (> n 2) (if (== (cells-at memo (- n 1)) (ff-face-marker)) (return 1))))
   (return 0))
 
+(defn ^:pub ^I32 ff-face-used [^Cells memo ^Cells used]
+  ;; An unused bundled face must not change an authored paragraph's text path.
+  (if (== (ff-face-active memo) 0) (return 0))
+  (let [^I32 n (cells-len memo) ^:mut ^I32 at (cells-at memo (- n 3))
+        ^I32 count (cells-at memo (- n 2)) ^:mut ^I32 i 0]
+    (while (< i count)
+      (let [^I32 id (cells-at memo at) ^I32 length (cells-at memo (+ at 1))
+            ^:mut ^I32 j 0]
+        (while (< j (cells-len used))
+          (do (if (== (cells-at used j) id) (return 1)) (set j (+ j 1))))
+        (set at (+ (+ at 2) length)) (set i (+ i 1)))))
+  (return 0))
+
 (defn ^:pub ^I32 ff-face-apply [^Cells memo ^I32 face ^:mut ^Cells want]
   (if (== (ff-face-active memo) 0) (return 0))
   (let [^I32 n (cells-len memo) ^:mut ^I32 at (cells-at memo (- n 3))

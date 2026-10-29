@@ -26,7 +26,7 @@
             [nome.shadowvalue :refer [sv-text-enabled]]
             [nome.filtervalue :refer [fv-enabled]]
             [nome.cssshape :refer [cs-shape]]
-            [nome.fontfeatures :refer [ff-style-active ff-face-active]]
+            [nome.fontfeatures :refer [ff-style-active ff-face-used]]
             [nome.cssbreak :refer [cb-build cb-index-ws cb-chain-needed cb-optional]]
             [nome.mathpass :refer [mp-paragraph]]
             [nome.mathdata :refer [md-math]]
@@ -1314,7 +1314,7 @@
     (let [^:mut ^I32 lh (ul-used-line-height t rows lens sizes el root)
           ^Cells cps (new-cells)
           ^Cells owner (new-cells) ^:mut ^I32 gathered 0 ^:mut ^I32 feature-mode 0]
-      (if (or (== (ff-style-active rows) 1) (== (ff-face-active memo) 1)) (set feature-mode 1))
+      (if (== (ff-style-active rows) 1) (set feature-mode 1))
       (if (<= lh 0)
         (set lh (pa-metric-at lmetrics b 2)))
       (if (<= lh 0)
@@ -1343,6 +1343,7 @@
               ^Cells letters (new-cells)
               ^Cells words (new-cells)
               ^:mut ^I32 ob 0 ^:mut ^I32 letter-active 0 ^:mut ^I32 character-justify 0]
+          (if (== (ff-face-used memo chface) 1) (set feature-mode 1))
           (comment "AND `letter-spacing` AND `word-spacing` (D891), each")
           (comment "character's own inline's, added to the advances.")
           (let [^:mut ^I32 i 0

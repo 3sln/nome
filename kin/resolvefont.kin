@@ -1,10 +1,11 @@
 ;; Font source descriptors and their ordered candidate plan (HK.7).
 (ns nome.resolvefont
-  (:require [nome.featuretags :refer [ft-read]]
+  (:require [nome.bundledfonts :refer [bf-id]]
+            [nome.featuretags :refer [ft-read]]
             [nome.props :refer [prop-font-feature-settings]]
             [nome.propname :refer [property-of]]
             [nome.lang :refer [I32 Blob Cells Bytes new-cells new-bytes bytes-len bytes-push bytes-blob]]
-            [nome.port :refer [cells-at cells-len cells-push]]
+            [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop]]
             [nome.resolveplan :refer [rp-copy rp-ref rp-url rp-trim]]
             [nome.cascadeloop :refer [cw-text-of]]
             [nome.sheet :refer [rule-count rule-at rf-kind rk-at rf-name rf-first-decl at-is-font-face decl-at df-name df-next df-important df-value df-value-end span-word ds-size ds-src ds-family ds-weight ds-style ds-stretch ds-unicode-range]]
@@ -51,7 +52,10 @@
 ;; reserved/reserved. Group is monotonically increasing across sheet feeds.
 (defn ^:pub ^I32 rf-fonts [^Blob src ^Cells toks ^Cells rules ^Cells decls ^Blob base ^:mut ^Cells rows ^:mut ^Bytes text]
   (let [^:mut ^I32 r 0 ^:mut ^I32 group 0]
-    (if (> (cells-len rows) 0) (set group (+ (cells-at rows (- (cells-len rows) 9)) 1)))
+    (let [^:mut ^I32 g 0]
+      (while (< g (cells-len rows))
+        (do (if (>= (cells-at rows g) group) (set group (+ (cells-at rows g) 1)))
+            (set g (+ g 9)))))
     (while (< r (rule-count rules))
       (do (if (== (rule-at rules r (rf-kind)) (rk-at))
             (if (>= (rule-at rules r (rf-name)) 0)
@@ -84,9 +88,27 @@
                                           (do (cells-push rows group) (cells-push rows fa) (cells-push rows (bytes-len family))
                                               (cells-push rows da) (cells-push rows (bytes-len descr))
                                               (cells-push rows (bytes-len text)) (cells-push rows (bytes-len url))
-                                              (cells-push rows 0) (cells-push rows 0)
+                                              (cells-push rows (+ (bf-id (bytes-blob url)) 1)) (cells-push rows 0)
                                               (rp-copy text (bytes-blob url) 0 (bytes-len url))))))))
                                 (set i (+ i 1))))))
                       (set group (+ group 1))))))))
           (set r (+ r 1)))))
+  ;; Keep authored face indices unchanged. Builtins follow in stable UA order.
+  (let [^Cells ordered (new-cells) ^:mut ^I32 pass 0]
+    (while (< pass 2)
+      (let [^:mut ^I32 row 0]
+        (while (< row (cells-len rows))
+          (do (let [^:mut ^I32 builtin 0]
+                (if (> (cells-at rows (+ row 7)) 0) (set builtin 1))
+                (if (== builtin pass)
+                  (let [^:mut ^I32 part-cell 0]
+                    (while (< part-cell 9)
+                      (do (cells-push ordered (cells-at rows (+ row part-cell)))
+                          (set part-cell (+ part-cell 1)))))))
+              (set row (+ row 9))))
+        (set pass (+ pass 1))))
+    (cells-drop rows 0)
+    (let [^:mut ^I32 k 0]
+      (while (< k (cells-len ordered))
+        (do (cells-push rows (cells-at ordered k)) (set k (+ k 1))))))
   (return 0))

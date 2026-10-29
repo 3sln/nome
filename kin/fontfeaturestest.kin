@@ -5,7 +5,7 @@
             [nome.port :refer [cells-len cells-at cells-push cells-set]]
             [nome.csstokens :refer [css-tokenize]]
             [nome.featuretags :refer [ft-read]]
-            [nome.fontfeatures :refer [ff-style-active ff-default ff-default-script ff-set ff-apply ff-face-index ff-face-apply ff-face-active ff-canonical]]
+            [nome.fontfeatures :refer [ff-style-active ff-default ff-default-script ff-set ff-apply ff-face-index ff-face-apply ff-face-active ff-face-used ff-canonical]]
             [nome.shape :refer [sh-feature-value sh-default-features sh-legacy-value sh-tag-arab]]
             [nome.cssshape :refer [cs-size]]
             [nome.para :refer [pa-run-source-v]]
@@ -217,3 +217,15 @@
   (assert-eq (sparse-style-active 145) 0 "transform does not change shaping")
   (assert-eq (sparse-style-active 146) 0 "transform-origin does not change shaping")
   (assert-eq (sparse-style-active 147) 0 "transform-box does not change shaping"))
+
+(deftest test-unused-face-features-do-not-change-a-paragraph
+  (let [^Cells memo (new-cells) ^Cells used (new-cells)]
+    (cells-push memo 1)
+    (cells-push memo 0)
+    (cells-push memo 0)
+    (cells-push memo 1)
+    (cells-push memo -1171002)
+    (cells-push used 0)
+    (assert-eq (ff-face-used memo used) 0 "an unused face's feature suffix is inert")
+    (cells-push used 1)
+    (assert-eq (ff-face-used memo used) 1 "an actually used face activates features")))

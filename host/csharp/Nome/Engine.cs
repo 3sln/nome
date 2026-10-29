@@ -140,6 +140,12 @@ public sealed class Engine {
                     return outp;
                 }
                 throw Refused(value, "imposition", "cut, fold");
+            case "font-sources": {
+                int mode=nome.Bundledfonts.BfMode(System.Text.Encoding.UTF8.GetBytes(value));
+                if(mode<0)throw Refused(value,"font-sources setting","bundled, bundled+system, system+bundled");
+                outp[nome.Settings.SkFontSources()] = nome.Settings.SkFontSourcesCheck(mode);
+                return outp;
+            }
             case "extensions":
                 if (value == "on") {
                     outp[nome.Settings.SkExtensions()] = nome.Extension.XnOn();
@@ -171,7 +177,7 @@ public sealed class Engine {
             }
             throw new System.ArgumentException("`" + name + "` is not a setting " +
                 "nome has. It has: conformance, pdf-ua, duplex, imposition, " +
-                "extensions, n-up.");
+                "extensions, n-up, font-sources.");
         }
 
         private static System.ArgumentException Refused(string value, string what,

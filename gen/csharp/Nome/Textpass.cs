@@ -1306,7 +1306,7 @@ public static class Textpass {
         nome.Port.Cells owner = nome.Port.NewCells();
         int gathered = 0;
         int featureMode = 0;
-        if ((Fontfeatures.FfStyleActive(rows) == 1) || (Fontfeatures.FfFaceActive(memo) == 1)) {
+        if (Fontfeatures.FfStyleActive(rows) == 1) {
             featureMode = 1;
         }
         if (lh <= 0) {
@@ -1343,6 +1343,9 @@ public static class Textpass {
         int ob = 0;
         int letterActive = 0;
         int characterJustify = 0;
+        if (Fontfeatures.FfFaceUsed(memo, chface) == 1) {
+            featureMode = 1;
+        }
         // AND `letter-spacing` AND `word-spacing` (D891), each
         // character's own inline's, added to the advances.
         int i = 0;

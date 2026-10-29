@@ -1,0 +1,27 @@
+#!/bin/sh
+# B1 pins, runtime integrity, mappings and actual embedded-host PDF equality.
+set -e
+cd "$(dirname "$0")/../.."
+repo=$(pwd)
+./kin/scripts/font-catalog --check
+./kin/scripts/font-metrics
+[ "${1:-}" = --pins ] && exit 0
+work=$(mktemp -d "${TMPDIR:-/tmp}/nome-fonts.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+./kin/scripts/emit > /dev/null
+for m in $(ls gen/go); do
+  mkdir -p "$work/go/$m"
+  cp "gen/go/$m/$m.go" "$work/go/$m/"
+done
+for h in host/go/*/; do
+  m=$(basename "$h")
+  mkdir -p "$work/go/$m"
+  cp -R "$h". "$work/go/$m/"
+done
+printf 'module nome\n\ngo 1.21\n' > "$work/go/go.mod"
+cp kin/scripts/fonts.go "$work/go/main.go"
+(cd "$work/go" && go run . "$repo")
+[ "${1:-}" = --probe ] && exit 0
+./kin/scripts/driver build > "$work/build.log" 2>&1 || { cat "$work/build.log"; exit 1; }
+drivers=$(sed -n 's/.* into //p;s/.* in //p' "$work/build.log" | tail -1)
+python3 kin/scripts/fonts-proof "$drivers" "$work"

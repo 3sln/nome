@@ -1386,7 +1386,7 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	var owner *port.Cells = port.NewCells()
 	var gathered int32 = 0
 	var featureMode int32 = 0
-	if (fontfeatures.FfStyleActive(rows) == 1) || (fontfeatures.FfFaceActive(memo) == 1) {
+	if fontfeatures.FfStyleActive(rows) == 1 {
 		featureMode = 1
 	}
 	if lh <= 0 {
@@ -1423,6 +1423,9 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	var ob int32 = 0
 	var letterActive int32 = 0
 	var characterJustify int32 = 0
+	if fontfeatures.FfFaceUsed(memo, chface) == 1 {
+		featureMode = 1
+	}
 	// AND `letter-spacing` AND `word-spacing` (D891), each
 	// character's own inline's, added to the advances.
 	var i int32 = 0

@@ -13,7 +13,8 @@ public class Main {
 
     static int kindOf(String s) {
         switch (s) {
-            case "extensions": return nome.Settings.skExtensions();
+            case "font-sources": return nome.Settings.skFontSources();
+        case "extensions": return nome.Settings.skExtensions();
             case "profile-part": return nome.Settings.skProfilePart();
             case "profile-level": return nome.Settings.skProfileLevel();
             case "profile-ua": return nome.Settings.skProfileUa();
@@ -51,6 +52,7 @@ public class Main {
                 {"n-up", "1"},
                 {"n-up", "4"},
                 {"n-up", "64"},
+        {"font-sources", "bundled"},
             };
             StringBuilder out = new StringBuilder();
             for (String[] sv : said) {

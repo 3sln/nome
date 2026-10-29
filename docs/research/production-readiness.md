@@ -313,3 +313,90 @@ pass both checks and committed-metric verification. Full final inventory: 1088
 tracked HTML, small-document, book and SVG inputs produce identical PDFs to the
 frozen D1193 drivers in all four hosts. Reused baseline hashes are validated
 against the D1193 kin source hash; every final output is rendered afresh.
+
+
+## B1 bundled fonts (D1195)
+
+The fourteen-file suite is unmodified and pinned in `release/fonts.edn`:
+Apache-2.0 Croscore archive release 1.23 (Arimo/Tinos version 1.23,
+Cousine version 1.21), STIX Two Math 2.13 and Noto Sans Symbols 2 version
+2.003. Later Noto archive copies of Croscore have different licences; the
+selected Apache release is intentional. Full licences and attribution notices
+are in `release/licenses/` and `THIRD_PARTY_NOTICES.md`.
+
+Kin owns the UA-origin `@font-face` sheet, exact `nome-font:` identities,
+length/CRC32 admission, generic and compatible-alias mapping, style matching
+and final per-character symbols fallback. Internal `nome-bundled …` family
+names preserve author-name priority. Authored faces retain their old indices;
+bundled loads do not change public external-resource resolve counts. An unused
+font's legacy kern table no longer selects the feature-enabled text path for
+an unrelated authored face. Engine rows and unit laws cover these distinctions.
+The ordinary generic mapping now selects its named family rather than the old
+first-face stand-in. `font-sources` defaults to `bundled`; both system priority
+spellings are recognized and refused until B2, including native environment
+selection. Configuration overrides the environment before resolve validates it.
+
+Native hosts only transport embedded bytes: Go `go:embed`, Rust
+`include_bytes!`, Java classpath/jar resources and C# `EmbeddedResource`.
+The C library and pod link the Rust resources. Wasm includes metadata and
+policy but no font bytes. The prepared, private `sdk/fonts` package layout
+is `@3sln/nome-fonts`; the SDK loads it only when the existing deferred resolve
+loop requests bundled font URLs. A document currently requests the whole UA
+suite. No package is published. See [fonts](../fonts.md) for coverage and use.
+
+`bb fonts` verifies SHA-256 pins, generated catalogues, length/CRC refusals,
+all generic/alias mappings, 1,140 independent advance metrics against the
+metric-compatible originals in twelve styles, four-host no-author-font text
+and symbols PDFs, source-keyed public binding PDF receipts, embedded artifact
+contents and wasm font exclusion. It measures native artifacts, wasm and a
+local-only npm tarball. Original-font programs are not redistributed; the
+metric oracle records their file hashes and integer advance/em ratios.
+
+Four targeted mutants are assertion-RED: generic names treated as literals,
+CRC comparison bypassed, one changed vendored byte and a disabled wasm pinned-asset
+cache. Sources restore
+byte-exactly in `finally`; re-emission and restored unit/engine follow.
+Raw gate logs, source hashes and mutations are retained in `data/d1195/`.
+
+The combined `repeat` gate exceeded its 900-second cap after Go and Rust
+passed. Host shards retain every case and every repeat/reversal/process/task
+runner check; `bb repeat --compare` requires all four complete shard counts
+and hashes to agree. Each shard runs alone under its own 900-second cap.
+Rust and C# probes are optimized, and Go serializes once per answer like
+the other three harnesses. The capped diagnostic is retained beside the final logs.
+
+The wasm binding probe found that raw synchronous rendering could not reuse
+font bytes fetched for an earlier document. A module-owned cache now retains
+only pinned font identities after kin validates length and CRC32. External
+supplies remain document-scoped. A cold synchronous call refuses with
+`bundled-fonts-require-resolve`; staged raw clients and the asynchronous SDK
+resolve first. Warm raw invoice and no-author-font PDFs match Rust. The cache
+mutant fails the explicit warm-render assertion; cleanup respects the dead
+module after a fatal trap.
+
+The MathML gate also found a pre-existing provenance guard mismatch: optional
+CSS observation had been added after the original math capture. Removing only
+that argument and independent branch reproduces every byte of the pinned D1157
+observer. The guard now makes that comparison; no acceptance reference, metric
+or threshold is edited. Hash evidence is in `data/d1195/math-observer.json`.
+
+Final B1 corpus: all 1,088 inputs agree across Go/Rust/Java/C#. The 706
+unaffected PDFs remain byte-identical to D1194; 375 previously painted no
+embedded font program and now get bundled text/metrics. Seven books intentionally
+remap explicit monospace code to Cousine. Every changed baseline Go PDF was
+re-rendered and its SHA-256 checked against the preserved four-host evidence;
+the complete list and resource counts are in `data/d1195/output-changes.json`.
+The last cohort resumed from 249 saved comparisons after its 900-second cap;
+no input or host was dropped. Native artifact, wasm and local-only fonts package
+sizes and toolchains are recorded in `data/d1195/sizes.json` and [fonts](../fonts.md).
+Wasm core: 8,451,605 bytes, no font payload; font files: 6,920,476 bytes;
+fonts tarball: 3,782,027 bytes. The jar is executed from packaged resources.
+No package is published and no GitHub workflow is dispatched.
+
+Final restored-source verification: unit1,424 laws per Go/Rust/C# target,
+engine3,366/3,366, fonts, all binding/embedder gates, acceptance-check and
+acceptance verification72/72, touched font/text module gates, linebox264,
+linebreak1,152,912, harnesses134+10 and research-index all pass with exit0 and
+no `FAIL`. All final receipts name the same kin source hash; mutation backups
+match the restored sources and `.mutation-lock` is absent. No historical
+acceptance reference or threshold was changed. Postcommit drift runs before push.

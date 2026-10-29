@@ -318,6 +318,30 @@ func FfFaceActive(memo *port.Cells) int32 {
 	return 0
 }
 
+func FfFaceUsed(memo *port.Cells, used *port.Cells) int32 {
+	if FfFaceActive(memo) == 0 {
+		return 0
+	}
+	var n int32 = port.CellsLen(memo)
+	var at int32 = port.CellsAt(memo, n-3)
+	var count int32 = port.CellsAt(memo, n-2)
+	var i int32 = 0
+	for i < count {
+		var id int32 = port.CellsAt(memo, at)
+		var length int32 = port.CellsAt(memo, at+1)
+		var j int32 = 0
+		for j < port.CellsLen(used) {
+			if port.CellsAt(used, j) == id {
+				return 1
+			}
+			j += 1
+		}
+		at = (at + 2) + length
+		i += 1
+	}
+	return 0
+}
+
 func FfFaceApply(memo *port.Cells, face int32, want *port.Cells) int32 {
 	if FfFaceActive(memo) == 0 {
 		return 0

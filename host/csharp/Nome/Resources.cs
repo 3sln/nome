@@ -191,6 +191,16 @@ public sealed class Resources {
         // URL, so there is no resolver to look up and nothing to cache.
         if (scheme == "data") return DecodeData(url);
         if (cache.TryGetValue(url, out var hit)) return hit;
+        if (scheme == "nome-font") {
+            int id=Bundledfonts.BfId(Utf8(url));
+            if(id<0)return Outcome.Absent();
+            using var stream=typeof(Resources).Assembly.GetManifestResourceStream("nome.fonts."+url.Substring(10));
+            using var memory=new System.IO.MemoryStream();
+            if(stream!=null)stream.CopyTo(memory);
+            var b=memory.ToArray();
+            if(Bundledfonts.BfCheck(id,b)!=1)throw new System.InvalidOperationException("bundled-font-integrity");
+            var found=Charge(Outcome.Found(b),0);cache[url]=found;return found;
+        }
         if (!resolvers.TryGetValue(scheme, out var f)) {
             return new Outcome(NO_RESOLVER, null,
                 "no resolver is registered for the `" + scheme + ":` scheme in `"

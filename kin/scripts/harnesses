@@ -45,7 +45,7 @@ done
 for dir in host/go/*/; do
   m=$(basename "$dir")
   mkdir -p "$work/$m"
-  cp "$dir"*.go "$work/$m/" 2> /dev/null || true
+  cp -R "$dir". "$work/$m/" 2> /dev/null || true
 done
 printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
 

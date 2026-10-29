@@ -558,6 +558,19 @@ export class Engine {
 // Shared by the resolve phase's loop and by `ctx.resource`, because "fetch what it
 // asked for" is one operation and two copies of it would be two chances to disagree
 // about which cache the answer lands in.
+// Font bytes load only when kin requests a nome-font URL. Keep them out of wasm.
+async function bundledFont(url) {
+  const pack = await import("@3sln/nome-fonts").catch(() => import("../fonts/index.mjs"));
+  const source = pack.fontURL(url.slice(10));
+  if (source.protocol === "file:") {
+    const fs = await import("node:fs/promises");
+    return new Uint8Array(await fs.readFile(source));
+  }
+  const response = await fetch(source);
+  if (!response.ok) throw new Error("bundled-font-fetch: " + response.status);
+  return new Uint8Array(await response.arrayBuffer());
+}
+
 async function supplyWanted(engine, doc) {
   const said = engine._nome._said(engine._x.nome_wanted(doc._h));
   const urls = said === "" ? [] : said.split("\n");
@@ -567,7 +580,7 @@ async function supplyWanted(engine, doc) {
   // is not serialised behind a slow file".
   const got = await Promise.all(urls.map(async (u) => {
     const scheme = u.slice(0, u.indexOf(":"));
-    const f = engine._resolvers.get(scheme);
+    const f = scheme === "nome-font" ? bundledFont : engine._resolvers.get(scheme);
     if (!f) return [u, null];
     try {
       return [u, typeof f === "function" ? await f(u) : await stockResolve(engine,f,u)];

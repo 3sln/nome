@@ -1,0 +1,89 @@
+#!/usr/bin/env python3
+"""B1 embedded artifacts and byte equality; bindings use their public-ABI probes."""
+from pathlib import Path
+import hashlib
+import importlib.machinery
+import importlib.util
+import json
+import os
+import shutil
+import subprocess
+import sys
+import zipfile
+
+repo=Path.cwd()
+drivers,work=map(Path,sys.argv[1:3])
+assert shutil.disk_usage(repo).free>=10*1024**3,'STOP disk floor'
+def run(args,**kwargs):
+    result=subprocess.run(list(map(str,args)),stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=240,**kwargs)
+    assert result.returncode==0,(str(args[0]),result.returncode,result.stderr.decode(errors='replace')[-3000:])
+    return result.stdout
+
+reference=None
+for host in ['go','rust','java','csharp']:
+    binary=drivers/('render-java' if host=='java' else 'driver-'+host)
+    text=run([binary,'--stage=render','--base=https://fonts.test/','--root='+str(repo/'test'),repo/'test/fonts/bundled.html'])
+    integers=list(map(int,text.split()))
+    pdf=bytes(integers[1:]);assert integers[0]==len(pdf),'PDF framing'
+    if reference is None:reference=pdf
+    assert pdf==reference,host+' no-@font-face PDF differs'
+    (work/(host+'.pdf')).write_bytes(pdf)
+run(['qpdf','--check',work/'go.pdf'])
+text=run(['pdftotext','-enc','UTF-8',work/'go.pdf','-']).decode()
+for expected in ['Default serif','Arimo regular','Cousine regular','Tinos regular','Times New Roman alias','🂡']:
+    assert expected in text,('text omitted',expected,text)
+print('  ok   no-@font-face PDF is byte-identical and contains text in all four hosts; qpdf and symbols extraction pass')
+
+# The existing binding gates exercise this exact fixture through C/C++, raw
+# wasm/awaited JS, pod, and the four native APIs. Receipts include every runtime
+# source byte, so fonts cannot accept an earlier implementation's result.
+loader=importlib.machinery.SourceFileLoader('font_receipt',str(repo/'kin/scripts/font-receipt'))
+spec=importlib.util.spec_from_loader(loader.name,loader);module=importlib.util.module_from_spec(spec);loader.exec_module(module)
+stamp=module.stamp()
+tmp=Path(os.environ.get('TMPDIR','/tmp'))
+binding_artifacts={'capi':tmp/'nome-capi/c/libnome.a','wasm':tmp/'nome-wasm/wasm/nome.wasm','pod':tmp/'nome-pod/pod/nome-pod'}
+for mode in ['capi','wasm','pod','embedders']:
+    path=repo/'.cache/fonts-bindings'/(mode+'.json')
+    receipt=json.loads(path.read_text()) if path.exists() else {}
+    if receipt.get('stamp')!=stamp or (mode in binding_artifacts and not binding_artifacts[mode].is_file()):
+        log=work/(mode+'.log')
+        with log.open('wb') as output:
+            result=subprocess.run([str(repo/'kin/scripts/cap'),'900','bb',mode],stdout=output,stderr=subprocess.STDOUT)
+        assert result.returncode==0 and 'FAIL' not in log.read_text(),f'{mode}: {log.read_text()[-5000:]}'
+        receipt=json.loads(path.read_text())
+    assert receipt['stamp']==stamp,mode+' stale binding receipt'
+    assert receipt['pdf_sha256']==hashlib.sha256(reference).hexdigest(),mode+' no-author-font PDF differs from four-host proof'
+    print('  ok   current bundled-font public binding PDF: '+', '.join(receipt['arms']))
+
+# Build a real jar with classpath resources, not a class directory or string
+# constants. Check every resource again after packaging.
+jdk_candidates=[Path(value) for value in [os.environ.get('NOME_JDK'),os.environ.get('JAVA_HOME'),'/opt/homebrew/opt/openjdk'] if value]
+jar_tool=next((jdk/'bin/jar' for jdk in jdk_candidates if (jdk/'bin/jar').is_file() and (jdk/'bin/java').is_file()),Path(shutil.which('jar') or '/missing-jar'))
+jar=work/'nome.jar'
+run([jar_tool,'--create','--file',jar,'-C',drivers/'build/javabin','.'])
+fonts=sorted((repo/'host/go/resources/fonts').glob('*.ttf'))
+with zipfile.ZipFile(jar) as archive:
+    for font in fonts:assert archive.read('nome/fonts/'+font.name)==font.read_bytes(),font.name+' jar resource'
+java_tool=jar_tool.parent/'java'
+jar_cells=list(map(int,run([java_tool,'-cp',jar,'Render','--stage=render','--base=https://fonts.test/','--root='+str(repo/'test'),repo/'test/fonts/bundled.html']).split()))
+assert jar_cells[0]==len(jar_cells)-1 and bytes(jar_cells[1:])==reference,'jar classpath font render differs'
+print('  ok   packaged Java jar renders the identical bundled-font PDF')
+artifacts={'go executable':drivers/'driver-go','rust executable':drivers/'driver-rust',
+           'java jar':jar,'csharp assembly':drivers/'build/csbin/cs.dll',
+           'C static library':tmp/'nome-capi/c/libnome.a','pod executable':tmp/'nome-pod/pod/nome-pod',
+           'wasm core':tmp/'nome-wasm/wasm/nome.wasm'}
+sizes={}
+for name,path in artifacts.items():
+    data=path.read_bytes();sizes[name]=len(data)
+    if name in ['go executable','rust executable','csharp assembly','C static library','pod executable']:
+        for font in fonts:assert font.read_bytes() in data,(name,font.name,'missing embedded bytes')
+    if name=='wasm core':
+        for font in fonts:assert font.read_bytes() not in data,font.name+' embedded in wasm'
+sizes['font bytes']=sum(p.stat().st_size for p in fonts)
+sizes['fonts package directory']=sum(p.stat().st_size for p in (repo/'sdk/fonts').rglob('*') if p.is_file())
+# A local tarball measures shipped package size without contacting a registry.
+packed=json.loads(run(['npm','pack','--json','--ignore-scripts','--pack-destination',work],cwd=repo/'sdk/fonts'))
+sizes['fonts npm tarball']=packed[0]['size']
+(repo/'.cache/fonts-sizes.json').write_text(json.dumps(sizes,indent=2)+'\n')
+for name,size in sizes.items():print(f'  size {name}: {size} bytes')
+print('  ok   native artifacts contain all 14 exact fonts; wasm contains none; npm package packed locally only')

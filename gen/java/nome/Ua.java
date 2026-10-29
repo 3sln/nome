@@ -58,6 +58,7 @@ public final class Ua {
         // APPENDS rather than replaces. A caller with a user sheet to add
         // after it needs the arena to still hold this one, and a caller
         // that wanted an empty arena had one.
+        int fontsN = 1690;
         int n = 10356;
         int m = 566;
         int mathN = 57;
@@ -82,7 +83,12 @@ public final class Ua {
             nome.Port.cellsPush(out, Formua.FORM_SHEET[i]);
             i += 1;
         }
-        return ((n + m) + mathN) + formsN;
+        i = 0;
+        while (i < fontsN) {
+            nome.Port.cellsPush(out, Fontdata.BF_SHEET[i]);
+            i += 1;
+        }
+        return (((n + m) + mathN) + formsN) + fontsN;
     }
     public static int quirksFill(nome.Port.Cells out) {
         // The same door for the QUIRKS blocks -- HTML's rendering section

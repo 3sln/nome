@@ -1,0 +1,6 @@
+Croscore archive release 1.23 (all four styles): Arimo/Tinos 1.23, Cousine 1.21.
+Copyright 2010 Google Inc. All Rights Reserved.
+Licensed under the Apache License, Version 2.0.
+Unmodified files from notofonts/noto-fonts commit 583137e3dee1044b1cb82b541d62b49c251dbd04.
+The upstream tree has no separate NOTICE file; copyright and licence records
+remain in each font. See Croscore-LICENSE.txt and release/fonts.edn.

@@ -1348,7 +1348,7 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     let owner: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut gathered: i32 = 0;
     let mut feature_mode: i32 = 0;
-    if (ff_style_active(rows) == 1) || (ff_face_active(memo) == 1) {
+    if ff_style_active(rows) == 1 {
         feature_mode = 1;
     }
     if lh <= 0 {
@@ -1385,6 +1385,9 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     let mut ob: i32 = 0;
     let mut letter_active: i32 = 0;
     let mut character_justify: i32 = 0;
+    if ff_face_used(memo, chface) == 1 {
+        feature_mode = 1;
+    }
     // AND `letter-spacing` AND `word-spacing` (D891), each
     // character's own inline's, added to the advances.
     let mut i: i32 = 0;

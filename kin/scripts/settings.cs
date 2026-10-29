@@ -16,6 +16,7 @@ static string Caught(System.Action f) {
 
 static int KindOf(string s) {
     switch (s) {
+        case "font-sources": return nome.Settings.SkFontSources();
         case "extensions": return nome.Settings.SkExtensions();
         case "profile-part": return nome.Settings.SkProfilePart();
         case "profile-level": return nome.Settings.SkProfileLevel();
@@ -53,6 +54,7 @@ if (arg == "extensions-on") {
         new[] {"n-up", "1"},
         new[] {"n-up", "4"},
         new[] {"n-up", "64"},
+        new[] {"font-sources", "bundled"},
     };
     var parts = new System.Collections.Generic.List<string>();
     foreach (var sv in said) {

@@ -1,0 +1,26 @@
+(ns nome.bundledfontstest
+  (:require [nome.test :refer [deftest assert-eq text-blob]]
+            [nome.bundledfonts :refer [bf-count bf-id bf-check bf-mode]]
+            [kin.lang :refer [let]]))
+
+(deftest test-bundled-font-identities-are-exact
+  (assert-eq (bf-count) 14 "twelve Croscore styles plus math and symbols")
+  (assert-eq (bf-id (text-blob "nome-font:Tinos-Regular.ttf")) 0 "stable first ID")
+  (assert-eq (bf-id (text-blob "nome-font:Arimo-Bold.ttf")) 5 "sans bold")
+  (assert-eq (bf-id (text-blob "nome-font:NotoSansSymbols2-Regular.ttf")) 13 "last symbols")
+  (assert-eq (bf-id (text-blob "nome-font:Tinos-Regular.ttf?x")) -1 "no query alias")
+  (assert-eq (bf-id (text-blob "nome-font:../Tinos-Regular.ttf")) -1 "no path traversal")
+  (assert-eq (bf-id (text-blob "nome-font:Tinos-Regular.ttx")) -1 "compare the entire name"))
+
+(deftest test-bundled-integrity-refuses-short-and-invalid-resources
+  (assert-eq (bf-check 0 (text-blob "short")) 0 "length precedes CRC")
+  (assert-eq (bf-check -1 (text-blob "")) 0 "unknown ID")
+  (assert-eq (bf-check 14 (text-blob "")) 0 "past the pinned catalogue"))
+
+(deftest test-font-source-setting-spellings-are-exact
+  (assert-eq (bf-mode (text-blob "bundled")) 0 "deterministic default")
+  (assert-eq (bf-mode (text-blob "bundled+system")) 1 "B2 mode retained")
+  (assert-eq (bf-mode (text-blob "system+bundled")) 2 "B2 priority retained")
+  (assert-eq (bf-mode (text-blob "bundled+systems")) -1 "no prefix match")
+  (assert-eq (bf-mode (text-blob "system+bundleX")) -1 "full suffix")
+  (assert-eq (bf-mode (text-blob "system")) -1 "no system-only mode"))

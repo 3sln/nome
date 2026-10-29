@@ -1,0 +1,49 @@
+[
+  {
+    "name": "generic-as-literal",
+    "path": "kin/fontpick.kin",
+    "gate": [
+      "unit",
+      "go"
+    ],
+    "exit": 1,
+    "assertion_red": true,
+    "log_sha256": "3880091169018f28a56190d83259fb5825f49adcb248a4fdb4ebcaf1850fcf0a",
+    "restored_source_sha256": "70bdb6ad9876f3613b1c195d24aa3f58c5b43b25a4f9636317359118fa2eb55d"
+  },
+  {
+    "name": "ignore-font-crc",
+    "path": "kin/bundledfonts.kin",
+    "gate": [
+      "fonts",
+      "--probe"
+    ],
+    "exit": 1,
+    "assertion_red": true,
+    "log_sha256": "19cb895f5fa243057ff494363d44d4fbb92f94c3dd04547398c2c854734a26a6",
+    "restored_source_sha256": "bdbd9091ce6670fede979bde493beb5dde6bb7e26a78fb95e890c1a71a35cdb5"
+  },
+  {
+    "name": "changed-vendored-byte",
+    "path": "host/go/resources/fonts/Tinos-Regular.ttf",
+    "gate": [
+      "fonts",
+      "--pins"
+    ],
+    "exit": 1,
+    "assertion_red": true,
+    "log_sha256": "dd4fcaed14dbe705948c96cc7e8b04b87576a2976b07cc3dd8c8cbf07b5481b3",
+    "restored_source_sha256": "5b8031323becc9b8392735e58cd308655001e986c51bd54f7a05299315a370a8"
+  },
+  {
+    "name": "forget-wasm-assets",
+    "path": "host/wasm/src/lib.rs",
+    "gate": [
+      "wasm"
+    ],
+    "exit": 1,
+    "assertion_red": true,
+    "log_sha256": "ae1b8ce199de64edeb706e3924d133f3491ffdd399fff34660c355db15fe1ea2",
+    "restored_source_sha256": "4de5e37ce2fde0be764d9d83b65f0f693a004a3dc7f947fe967bc97637fb38b4"
+  }
+]

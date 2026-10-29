@@ -9,11 +9,14 @@ def verify(drivers):
     for source in sorted((REPO/'gen/go').glob('*/*.go')):pairs['go'].append((source,drivers/'build/go'/source.relative_to(REPO/'gen/go')))
     for source in sorted((REPO/'host/go').glob('*/*.go')):pairs['go'].append((source,drivers/'build/go'/source.relative_to(REPO/'host/go')))
     for source in sorted((REPO/'gen/rust/nome').glob('*.rs')):pairs['rust'].append((source,drivers/'build/rust/nome'/source.name))
-    for name,target in [('port.rs','port.rs'),('resources.rs','resources.rs'),('nome.rs','nome_api.rs')]:pairs['rust'].append((REPO/'host/rust/src'/name,drivers/'build/rust'/target))
+    for name,target in [('port.rs','port.rs'),('resources.rs','resources.rs'),('nome.rs','nome_api.rs'),('fontbytes.inc','fontbytes.inc')]:pairs['rust'].append((REPO/'host/rust/src'/name,drivers/'build/rust'/target))
     for source in sorted((REPO/'gen/java/nome').glob('*.java')):pairs['java'].append((source,drivers/'build/java/nome'/source.name))
     for source in sorted((REPO/'host/java/nome').glob('*.java')):pairs['java'].append((source,drivers/'build/java/nome'/source.name))
     for source in sorted((REPO/'gen/csharp/Nome').glob('*.cs')):pairs['csharp'].append((source,drivers/'build/cs'/source.name))
     for source in sorted((REPO/'host/csharp/Nome').glob('*.cs')):pairs['csharp'].append((source,drivers/'build/cs'/source.name))
+    for source in sorted((REPO/'host/go/resources/fonts').glob('*.ttf')):
+        for host,target in [('go','build/go/resources/fonts'),('rust','build/rust/fonts'),('java','build/javabin/nome/fonts'),('csharp','build/cs/fonts')]:
+            pairs[host].append((source,drivers/target/source.name))
     result={}
     for host,files in pairs.items():
         digest=hashlib.sha256()

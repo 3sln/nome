@@ -26,8 +26,11 @@ public static class Settings {
     public static int SkDuplex() {
         return 6;
     }
-    public static int SkKinds() {
+    public static int SkFontSources() {
         return 7;
+    }
+    public static int SkKinds() {
+        return 8;
     }
     public static int SkMostUp() {
         // The most page boxes nome will put on one side of a sheet, which
@@ -85,6 +88,9 @@ public static class Settings {
         if (kind == SkDuplex()) {
             return Extension.XnDuplexLong();
         }
+        if (kind == SkFontSources()) {
+            return 2;
+        }
         return -1;
     }
     public static int SkHolds(int kind, int value) {
@@ -108,7 +114,18 @@ public static class Settings {
         if (SkHolds(kind, raw) == 0) {
             nome.Port.SettingRefused(kind, raw);
         }
+        if (kind == SkFontSources()) {
+            if (raw != 0) {
+                nome.Port.SettingRefused(kind, raw);
+            }
+        }
         return raw;
+    }
+    public static int SkFontSourcesCheck(int mode) {
+        if (mode != 0) {
+            nome.Port.SettingRefused(SkFontSources(), mode);
+        }
+        return mode;
     }
     public static int SkClaim() {
         // The conformance claim the configuration makes, as

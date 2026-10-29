@@ -4,6 +4,7 @@
 package fontpick
 
 import (
+	"nome/bundledfonts"
 	"nome/csstokens"
 	"nome/fontmatch"
 	"nome/port"
@@ -263,7 +264,7 @@ func onlyIdent(toks *port.Cells, from int32, to int32) int32 {
 }
 
 func FpGeneric(b []byte, toks *port.Cells, from int32, to int32) int32 {
-	// Is this entry a generic family -- a name nome cannot supply?
+	// Is this entry a bare generic family rather than a quoted family name?
 	var t int32 = onlyIdent(toks, from, to)
 	if t < 0 {
 		return 0
@@ -317,27 +318,50 @@ func FpPick(b []byte, toks *port.Cells, from int32, to int32, names *port.Cells,
 	var i int32 = from
 	for i < to {
 		var e int32 = FpEntryEnd(toks, i, to)
-		if FpGeneric(b, toks, i, e) == 0 {
-			port.CellsDrop(scratch, 0)
-			var want int32 = FpCanon(scratch, b, toks, i, e)
-			if want > 0 {
-				port.CellsDrop(live, 0)
-				var j int32 = 0
-				for j < n {
-					var ok int32 = 0
-					if j < FnCount(names) {
-						if same(text, FnAt(names, j, NfAt()), FnAt(names, j, NfN()), scratch, 0, want) == 1 {
-							ok = fontmatch.FmCovers(cover, ranges, j, cp)
+		var generic int32 = FpGeneric(b, toks, i, e)
+		port.CellsDrop(scratch, 0)
+		var want int32 = FpCanon(scratch, b, toks, i, e)
+		var pass int32 = 0
+		for pass < 3 {
+			port.CellsDrop(live, 0)
+			var family int32 = -1
+			var j int32 = 0
+			if generic == 1 {
+				family = bundledfonts.BfFamily(scratch, 0, want, 1)
+			} else if pass >= 1 {
+				family = bundledfonts.BfFamily(scratch, 0, want, 2)
+			}
+			for j < n {
+				var ok int32 = 0
+				if j < FnCount(names) {
+					var at int32 = FnAt(names, j, NfAt())
+					var nameN int32 = FnAt(names, j, NfN())
+					var match int32 = 0
+					var nameKind int32 = 0
+					if pass == 2 {
+						nameKind = 3
+					}
+					if family >= 0 {
+						if bundledfonts.BfFamily(text, at, nameN, nameKind) == family {
+							match = 1
+						}
+					} else if generic == 0 {
+						if pass == 0 {
+							match = same(text, at, nameN, scratch, 0, want)
 						}
 					}
-					port.CellsPush(live, ok)
-					j += 1
+					if match == 1 {
+						ok = fontmatch.FmCovers(cover, ranges, j, cp)
+					}
 				}
-				var got int32 = fontmatch.FmSift(faces, stretch, style, angle, weight, live, rank)
-				if got >= 0 {
-					return got
-				}
+				port.CellsPush(live, ok)
+				j += 1
 			}
+			var got int32 = fontmatch.FmSift(faces, stretch, style, angle, weight, live, rank)
+			if got >= 0 {
+				return got
+			}
+			pass += 1
 		}
 		i = e + 3
 	}
@@ -464,7 +488,7 @@ func FpDescribe(b []byte, toks *port.Cells, faces *port.Cells, names *port.Cells
 	return fontmatch.FcAdd(faces, slo, shi, style, alo, ahi, wlo, whi)
 }
 
-func FpChoose(b []byte, toks *port.Cells, faces *port.Cells, names *port.Cells, text *port.Cells, cover *port.Cells, ranges *port.Cells, cp int32, inherited int32, work *port.Cells, got *port.Cells, live *port.Cells, rank *port.Cells, scratch *port.Cells) int32 {
+func fpSelected(b []byte, toks *port.Cells, faces *port.Cells, names *port.Cells, text *port.Cells, cover *port.Cells, ranges *port.Cells, cp int32, inherited int32, work *port.Cells, got *port.Cells, live *port.Cells, rank *port.Cells, scratch *port.Cells) int32 {
 	// The face an element's text is drawn in: `fp-pick` over its
 	// family list at its weight, style and stretch. `inherited` is
 	// its parent's computed weight, which `bolder` and `lighter` are
@@ -500,10 +524,18 @@ func FpChoose(b []byte, toks *port.Cells, faces *port.Cells, names *port.Cells, 
 		stretch = port.CellsAt(got, 0)
 	}
 	var f int32 = FpPick(b, toks, 0, e1, names, text, faces, cover, ranges, cp, stretch, style, angle, weight, live, rank, scratch)
-	if f < 0 {
-		return 0
-	}
 	return f
+}
+
+func FpChoose(b []byte, toks *port.Cells, faces *port.Cells, names *port.Cells, text *port.Cells, cover *port.Cells, ranges *port.Cells, cp int32, inherited int32, work *port.Cells, got *port.Cells, live *port.Cells, rank *port.Cells, scratch *port.Cells) int32 {
+	if fontmatch.FcCount(faces) == 0 {
+		return -1
+	}
+	var f int32 = fpSelected(b, toks, faces, names, text, cover, ranges, cp, inherited, work, got, live, rank, scratch)
+	if f >= 0 {
+		return f
+	}
+	return 0
 }
 
 func FpChooseDrawing(b []byte, toks *port.Cells, faces *port.Cells, names *port.Cells, text *port.Cells, has *port.Cells, cp int32, inherited int32, work *port.Cells, got *port.Cells, live *port.Cells, rank *port.Cells, scratch *port.Cells, cover *port.Cells, ranges *port.Cells) int32 {
@@ -535,7 +567,7 @@ func FpChooseDrawing(b []byte, toks *port.Cells, faces *port.Cells, names *port.
 		fontmatch.CvAdd(cover, j, 1)
 		j += 1
 	}
-	var f int32 = FpChoose(b, toks, faces, names, text, cover, ranges, cp, inherited, work, got, live, rank, scratch)
+	var f int32 = fpSelected(b, toks, faces, names, text, cover, ranges, cp, inherited, work, got, live, rank, scratch)
 	if f >= 0 {
 		if f < port.CellsLen(has) {
 			if port.CellsAt(has, f) == 1 {
@@ -544,11 +576,19 @@ func FpChooseDrawing(b []byte, toks *port.Cells, faces *port.Cells, names *port.
 		}
 	}
 	var k int32 = 0
+	var symbols int32 = -1
 	for k < n {
 		if (k < port.CellsLen(has)) && (port.CellsAt(has, k) == 1) {
-			return k
+			if bundledfonts.BfFamily(text, FnAt(names, k, NfAt()), FnAt(names, k, NfN()), 3) == 4 {
+				symbols = k
+			} else {
+				return k
+			}
 		}
 		k += 1
+	}
+	if symbols >= 0 {
+		return symbols
 	}
 	return -1
 }

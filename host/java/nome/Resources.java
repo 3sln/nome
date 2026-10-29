@@ -231,6 +231,15 @@ public final class Resources {
         if (scheme.equals("data")) return decodeData(url);
         Outcome hit = cache.get(url);
         if (hit != null) return hit;
+        if (scheme.equals("nome-font")) {
+            int id=Bundledfonts.bfId(utf8(url));
+            if(id<0)return Outcome.absent();
+            try(var stream=Resources.class.getResourceAsStream("/nome/fonts/"+url.substring(10))) {
+                byte[] b=stream==null?new byte[0]:stream.readAllBytes();
+                if(Bundledfonts.bfCheck(id,b)!=1)throw new IllegalStateException("bundled-font-integrity");
+                Outcome out=charge(Outcome.found(b),0);cache.put(url,out);return out;
+            } catch(java.io.IOException e) {throw new IllegalStateException("bundled-font-integrity",e);}
+        }
         Resolver f = resolvers.get(scheme);
         if (f == null) {
             return new Outcome(NO_RESOLVER, null,

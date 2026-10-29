@@ -20,6 +20,8 @@
 //      outcome may be asked again
 
 use std::collections::HashMap;
+#[cfg(not(target_arch="wasm32"))]
+include!("fontbytes.inc");
 
 /// What a resolver answers, and what `get` answers back.
 ///
@@ -275,6 +277,17 @@ impl Resources {
         if let Some(hit) = self.cache.get(&url) {
             return hit.clone();
         }
+        if scheme == "nome-font" && crate::nome::bundledfonts::bf_id(url.as_bytes()) < 0 { return Outcome::Absent; }
+        #[cfg(not(target_arch="wasm32"))]
+        if scheme == "nome-font" {
+            let id = crate::nome::bundledfonts::bf_id(url.as_bytes());
+            if id < 0 { return Outcome::Absent; }
+            let b = bundled_bytes(id);
+            if crate::nome::bundledfonts::bf_check(id,b) != 1 { panic!("bundled-font-integrity"); }
+            let out = self.charge(Outcome::Found(b.to_vec()),0);
+            self.cache.insert(url,out.clone());
+            return out;
+        }
         let out = match self.resolvers.get(&scheme) {
             None => Outcome::NoResolver(format!(
                 "no resolver is registered for the `{}:` scheme in `{}` -- \
@@ -285,7 +298,12 @@ impl Resources {
                 f(&url)
             }
         };
-        let out = self.charge(out,1);
+        if scheme == "nome-font" {
+            if let Outcome::Found(ref b) = out {
+                if crate::nome::bundledfonts::bf_check(crate::nome::bundledfonts::bf_id(url.as_bytes()),b) != 1 { panic!("bundled-font-integrity"); }
+            }
+        }
+        let out = self.charge(out,if scheme=="nome-font" {0} else {1});
         // EVERY OUTCOME IS CACHED, not only the bytes. "The same URL asked
         // twice answers the same bytes" (rule 4) is the same rule as "asked
         // twice and denied twice" -- a cache that only remembered successes

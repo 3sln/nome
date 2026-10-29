@@ -65,7 +65,9 @@
 ;; Which edge a duplex printer turns the sheet about.
 (defn ^:pub ^I32 sk-duplex [] (return 6))
 
-(defn ^:pub ^I32 sk-kinds [] (return 7))
+(defn ^:pub ^I32 sk-font-sources [] (return 7))
+
+(defn ^:pub ^I32 sk-kinds [] (return 8))
 
 (defn ^:pub ^I32 sk-most-up []
   (comment "The most page boxes nome will put on one side of a sheet, which")
@@ -95,6 +97,7 @@
   (if (== kind (sk-mode)) (return (im-fold)))
   (if (== kind (sk-up)) (return (sk-most-up)))
   (if (== kind (sk-duplex)) (return (xn-duplex-long)))
+  (if (== kind (sk-font-sources)) (return 2))
   (return -1))
 
 (defn ^:pub ^I32 sk-holds [^I32 kind ^I32 value]
@@ -115,7 +118,14 @@
   (let [^I32 raw (setting-of kind)]
     (if (== (sk-holds kind raw) 0)
       (setting-refused kind raw))
+    (if (== kind (sk-font-sources))
+      (if (!= raw 0) (setting-refused kind raw)))
     (return raw)))
+
+(defn ^:pub ^I32 sk-font-sources-check [^I32 mode]
+  ;; Both system priorities are recognized but unavailable until B2.
+  (if (!= mode 0) (setting-refused (sk-font-sources) mode))
+  (return mode))
 
 (defn ^:pub ^I32 sk-claim []
   (comment "The conformance claim the configuration makes, as")

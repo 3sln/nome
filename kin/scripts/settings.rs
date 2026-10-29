@@ -35,6 +35,7 @@ fn kind_of(s: &str) -> i32 {
         "impose-mode" => settings::sk_mode(),
         "impose-up" => settings::sk_up(),
         "duplex" => settings::sk_duplex(),
+        "font-sources" => settings::sk_font_sources(),
         _ => -1,
     }
 }
@@ -67,6 +68,7 @@ fn main() {
         ("n-up", "1"),
         ("n-up", "4"),
         ("n-up", "64"),
+        ("font-sources", "bundled"),
         ];
         let mut out = String::new();
         for (name, value) in SAID {

@@ -1,0 +1,82 @@
+;; B1: font identity, generic/alias policy and integrity belong to kin.
+(ns nome.bundledfonts
+  (:require [nome.lang :refer [I32 I64 Blob Cells i32 i64]]
+            [nome.port :refer [blob-len blob-u8 cells-at]]
+            [nome.fontdata :refer [bf-meta-len bf-meta-at bf-spans-at bf-urls-at
+                                  bf-index-len bf-index-at bf-names-at bf-crc-at]]
+            [kin.lang :refer [defn return let set while if do comment + - * quot rem
+                              bit-xor bit-and < > <= >= == != and]]))
+
+(defn ^:pub ^I32 bf-count [] (return (quot (bf-meta-len 0) 3)))
+
+(defn ^:pub ^I32 bf-id [^Blob url]
+  (let [^:mut ^I32 i 0]
+    (while (< i (bf-count))
+      (let [^I32 at (bf-spans-at 0 (* i 2))
+            ^I32 n (bf-spans-at 0 (+ (* i 2) 1))
+            ^:mut ^I32 j 0]
+        (if (== (blob-len url) n)
+          (do (while (< j n)
+                (do (if (!= (blob-u8 url j) (bf-urls-at 0 (+ at j)))
+                      (set j (+ n 1)) (set j (+ j 1)))))
+              (if (== j n) (return i))))
+        (set i (+ i 1))))
+    (return -1)))
+
+(defn ^:pub ^I32 bf-check [^I32 id ^Blob bytes]
+  (if (< id 0) (return 0))
+  (if (>= id (bf-count)) (return 0))
+  (if (!= (blob-len bytes) (bf-meta-at 0 (* id 3))) (return 0))
+  (let [^I64 mask (- (* (i64 65536) (i64 65536)) (i64 1))
+        ^:mut ^I64 crc mask ^:mut ^I32 i 0]
+    (while (< i (blob-len bytes))
+      (let [^I32 ix (* 2 (i32 (bit-and (bit-xor crc (i64 (blob-u8 bytes i))) (i64 255))))
+            ^I64 value (+ (i64 (bf-crc-at 0 ix)) (* (i64 65536) (i64 (bf-crc-at 0 (+ ix 1)))))]
+        (set crc (bit-xor (quot crc (i64 256)) value))
+        (set i (+ i 1))))
+    (let [^I64 expected (+ (i64 (bf-meta-at 0 (+ (* id 3) 1)))
+                          (* (i64 65536) (i64 (bf-meta-at 0 (+ (* id 3) 2)))))]
+      (if (== (bit-xor crc mask) expected) (return 1)))
+    (return 0)))
+
+;; Names arrive canonicalized by fontpick: decoded, folded codepoints.
+;; kind 0 = real bundled name, 1 = bare generic, 2 = compatible alias.
+(defn ^:pub ^I32 bf-family [^Cells text ^I32 at ^I32 n ^I32 kind]
+  (let [^:mut ^I32 row 0]
+    (while (< row (bf-index-len 0))
+      (do (if (and (== (bf-index-at 0 (+ row 1)) n)
+                   (== (bf-index-at 0 (+ row 3)) kind))
+            (let [^I32 start (bf-index-at 0 row) ^:mut ^I32 j 0]
+              (while (< j n)
+                (do (if (!= (cells-at text (+ at j)) (bf-names-at 0 (+ start j)))
+                      (set j (+ n 1)) (set j (+ j 1)))))
+              (if (== j n) (return (bf-index-at 0 (+ row 2))))))
+          (set row (+ row 4))))
+    (return -1)))
+
+(defn ^:pub ^I32 bf-mode [^Blob value]
+  (comment "Full byte spelling; host adapters only transport the result.")
+  (let [^I32 n (blob-len value)]
+    ;; 'bundled' is also the first seven bytes of bundled+system.
+    (if (>= n 7)
+      (if (and (== (blob-u8 value 0) 98) (== (blob-u8 value 1) 117)
+               (== (blob-u8 value 2) 110) (== (blob-u8 value 3) 100)
+               (== (blob-u8 value 4) 108) (== (blob-u8 value 5) 101)
+               (== (blob-u8 value 6) 100))
+        (do (if (== n 7) (return 0))
+            (if (== n 14)
+              (if (and (== (blob-u8 value 7) 43) (== (blob-u8 value 8) 115)
+                       (== (blob-u8 value 9) 121) (== (blob-u8 value 10) 115)
+                       (== (blob-u8 value 11) 116) (== (blob-u8 value 12) 101)
+                       (== (blob-u8 value 13) 109)) (return 1))))))
+    (if (== n 14)
+      (if (and (== (blob-u8 value 0) 115) (== (blob-u8 value 1) 121)
+               (== (blob-u8 value 2) 115) (== (blob-u8 value 3) 116)
+               (== (blob-u8 value 4) 101) (== (blob-u8 value 5) 109)
+               (== (blob-u8 value 6) 43))
+        (do
+          (if (and (== (blob-u8 value 7) 98) (== (blob-u8 value 8) 117)
+                   (== (blob-u8 value 9) 110) (== (blob-u8 value 10) 100)
+                   (== (blob-u8 value 11) 108) (== (blob-u8 value 12) 101)
+                   (== (blob-u8 value 13) 100)) (return 2)))))
+    (return -1)))

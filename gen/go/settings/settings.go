@@ -38,8 +38,12 @@ func SkDuplex() int32 {
 	return 6
 }
 
-func SkKinds() int32 {
+func SkFontSources() int32 {
 	return 7
+}
+
+func SkKinds() int32 {
+	return 8
 }
 
 func SkMostUp() int32 {
@@ -100,6 +104,9 @@ func SkMost(kind int32) int32 {
 	if kind == SkDuplex() {
 		return extension.XnDuplexLong()
 	}
+	if kind == SkFontSources() {
+		return 2
+	}
 	return -1
 }
 
@@ -125,7 +132,19 @@ func SkOf(kind int32) int32 {
 	if SkHolds(kind, raw) == 0 {
 		port.SettingRefused(kind, raw)
 	}
+	if kind == SkFontSources() {
+		if raw != 0 {
+			port.SettingRefused(kind, raw)
+		}
+	}
 	return raw
+}
+
+func SkFontSourcesCheck(mode int32) int32 {
+	if mode != 0 {
+		port.SettingRefused(SkFontSources(), mode)
+	}
+	return mode
 }
 
 func SkClaim() int32 {

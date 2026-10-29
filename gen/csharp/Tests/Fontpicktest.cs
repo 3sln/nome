@@ -45,6 +45,34 @@ public static class Fontpicktest {
     public static void TestNoFacesIsNoFace() {
         nome.Port.AssertEq(Choose(nome.Port.TextBlob("Acme"), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells()), -1, "no faces, no face");
     }
+    [Xunit.Fact]
+    public static void TestBundledGenericsAndCompatibleAliases() {
+        nome.Port.Cells faces = nome.Port.NewCells();
+        nome.Port.Cells names = nome.Port.NewCells();
+        nome.Port.Cells text = nome.Port.NewCells();
+        Describe(nome.Port.TextBlob("Other"), faces, names, text);
+        Describe(nome.Port.TextBlob("Tinos"), faces, names, text);
+        Describe(nome.Port.TextBlob("Arimo"), faces, names, text);
+        Describe(nome.Port.TextBlob("Cousine"), faces, names, text);
+        Describe(nome.Port.TextBlob("STIX Two Math"), faces, names, text);
+        nome.Port.AssertEq(Choose(nome.Port.TextBlob("serif"), faces, names, text), 1, "serif maps to Tinos");
+        nome.Port.AssertEq(Choose(nome.Port.TextBlob("sans-serif"), faces, names, text), 2, "sans maps to Arimo");
+        nome.Port.AssertEq(Choose(nome.Port.TextBlob("monospace"), faces, names, text), 3, "mono maps to Cousine");
+        nome.Port.AssertEq(Choose(nome.Port.TextBlob("system-ui"), faces, names, text), 2, "system-ui is deterministic");
+        nome.Port.AssertEq(Choose(nome.Port.TextBlob("ui-monospace"), faces, names, text), 3, "UI mono");
+        nome.Port.AssertEq(Choose(nome.Port.TextBlob("cursive"), faces, names, text), 2, "cursive");
+        nome.Port.AssertEq(Choose(nome.Port.TextBlob("fantasy"), faces, names, text), 2, "fantasy");
+        nome.Port.AssertEq(Choose(nome.Port.TextBlob("math"), faces, names, text), 4, "math retains STIX");
+        nome.Port.AssertEq(Choose(nome.Port.TextBlob("Arial"), faces, names, text), 2, "Arial alias");
+        nome.Port.AssertEq(Choose(nome.Port.TextBlob("Helvetica"), faces, names, text), 2, "Helvetica alias");
+        nome.Port.AssertEq(Choose(nome.Port.TextBlob("Times"), faces, names, text), 1, "Times alias");
+        nome.Port.AssertEq(Choose(nome.Port.TextBlob("'Times New Roman'"), faces, names, text), 1, "Times New Roman alias");
+        nome.Port.AssertEq(Choose(nome.Port.TextBlob("Courier"), faces, names, text), 3, "Courier alias");
+        nome.Port.AssertEq(Choose(nome.Port.TextBlob("'Courier New'"), faces, names, text), 3, "Courier New alias");
+        nome.Port.AssertEq(Choose(nome.Port.TextBlob("'serif'"), faces, names, text), 0, "quoted generic stays literal");
+        Describe(nome.Port.TextBlob("Arial"), faces, names, text);
+        nome.Port.AssertEq(Choose(nome.Port.TextBlob("Arial"), faces, names, text), 5, "author face precedes alias");
+    }
     internal static int Weight(byte[] b, int inherited) {
         nome.Port.Cells t = nome.Port.NewCells();
         Csstokens.CssTokenize(t, b);
@@ -64,6 +92,22 @@ public static class Fontpicktest {
         nome.Port.Cells t = nome.Port.NewCells();
         Csstokens.CssTokenize(t, b);
         return Fontpick.FpChooseDrawing(b, t, faces, names, text, has, 1576, 400000000, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
+    }
+    [Xunit.Fact]
+    public static void TestSymbolsAreTheLastCharacterFallback() {
+        nome.Port.Cells faces = nome.Port.NewCells();
+        nome.Port.Cells names = nome.Port.NewCells();
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells both = nome.Port.NewCells();
+        nome.Port.Cells symbols = nome.Port.NewCells();
+        Describe(nome.Port.TextBlob("\"nome-bundled Noto Sans Symbols 2\""), faces, names, text);
+        Describe(nome.Port.TextBlob("Author"), faces, names, text);
+        nome.Port.CellsPush(both, 1);
+        nome.Port.CellsPush(both, 1);
+        nome.Port.CellsPush(symbols, 1);
+        nome.Port.CellsPush(symbols, 0);
+        nome.Port.AssertEq(Drawing(nome.Port.TextBlob("Unknown"), faces, names, text, both), 1, "symbols wait even when their row precedes an author fallback");
+        nome.Port.AssertEq(Drawing(nome.Port.TextBlob("Unknown"), faces, names, text, symbols), 0, "symbols draw when no other face covers the character");
     }
     [Xunit.Fact]
     public static void TestACharacterFallsBackToAFaceThatDrawsIt() {

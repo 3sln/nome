@@ -184,8 +184,9 @@ func answer(props []string, k kase) string {
 	// AND THE BUNDLE, WHICH IS BYTES. A cascade answers values and a bundle answers
 	// an ORDER as well, which is where D799's bug lived: two runs can agree about
 	// every value and disagree about the sequence they are written in.
-	fmt.Fprintf(&b, "  bundle %d\n", len(doc.Marshal()))
-	fmt.Fprintf(&b, "  bundle-hash %d\n", hash(doc.Marshal()))
+	bundle := doc.Marshal()
+	fmt.Fprintf(&b, "  bundle %d\n", len(bundle))
+	fmt.Fprintf(&b, "  bundle-hash %d\n", hash(bundle))
 	for i, el := range doc.Elements() {
 		fmt.Fprintf(&b, "  %d %s\n", i, doc.TagName(el))
 		fmt.Fprintf(&b, "    text = %q\n", doc.ChildText(el))

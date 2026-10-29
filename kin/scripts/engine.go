@@ -1556,7 +1556,8 @@ func main() {
 		}
 		return out
 	}
-	const fontCSS = `@font-face{font-family:A;src:url(a.ttf)}`
+	// B1: geometry fixtures request their authored face; serif now maps to Tinos.
+	const fontCSS = `@font-face{font-family:A;src:url(a.ttf)}html{font-family:A}`
 
 
 	// D1172: CSS2.1 11.1.1, Overflow3 3/5. LU = px*64.
@@ -2226,16 +2227,12 @@ func main() {
 			`</style></head><body><div><p>hi</p><p>hi</p></div></body></html>`,
 			4480)), "2")
 
-	// AND WITHOUT A FONT NOTHING IS MEASURED, which is the boundary stated as a
-	// row: nome has no system font source, so a paragraph with no `@font-face` gets
-	// no lines -- and `bl-line-height-at` answers nought past the end, so it
-	// behaves as a paragraph of no height, which is what every document got before
-	// this stage existed.
-	check("and with no font at all no paragraph is measured",
+	// B1: a paragraph with no author font now measures using bundled Tinos.
+	check("bundled fonts: no author font face measures a paragraph",
 		fmt.Sprint(len(lc(`<html><head><style>`+
 			`p{line-height:20px;width:60px}</style></head><body>`+
 			`<p>one two three four five six seven eight</p></body></html>`))),
-		"0")
+		"1")
 	// D1130 closes D829's former normal-line-height boundary: textfaces now
 	// supplies the per-box metrics before tp-paragraph runs (CSS 2.1 10.8.1).
 	// This counts measured paragraphs, not lines; the body has one paragraph.
@@ -2362,8 +2359,20 @@ func main() {
 	})
 	tapeNoFont := port.NewCells()
 	pr2.DisplayList(g2, d2, 0, tapeNoFont)
-	check("and a paragraph with no font paints no text",
+	check("and an unresolved paragraph paints no text",
 		fmt.Sprint(displaylist.DlCount(tapeNoFont)), "0")
+	d2.Resolve(g2)
+	bundledProjection := g2.Project(d2, nomeapi.Medium{Inline: 25600, FirstRoom: 25600, NextRoom: 25600, Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()})
+	bundledTape := port.NewCells()
+	bundledProjection.DisplayList(g2, d2, 0, bundledTape)
+	hasBundledGlyphs := false
+	for a := int32(0); a < port.CellsLen(bundledTape); a = displaylist.DlNext(bundledTape, a) {
+		op := displaylist.DlOp(bundledTape, a)
+		if (op == displaylist.DlGlyphs() || op == 29) && displaylist.DlGlyphCount(bundledTape, a) > 0 {
+			hasBundledGlyphs = true
+		}
+	}
+	check("bundled fonts: resolved no-author-font paragraph paints text", fmt.Sprint(hasBundledGlyphs), "true")
 	// AND A BACKGROUND IS PAINTED BEFORE THE TEXT, which is Appendix E's step 2
 	// before its step 7 and the row that says one walk serves every phase.
 	tapeBoth2 := dlText(`<html><head><style>`+fontCSS+
@@ -2801,7 +2810,7 @@ func main() {
 	}
 	pdf := render(`<html><head><style>body{margin:0;display:contents}` +
 		`p{height:100px;width:200px;margin:0;background-color:#ff0000}` +
-		`</style></head><body><p>a</p></body></html>`)
+		`</style></head><body><p></p></body></html>`)
 	// §7.5.2: `the first line of a PDF file shall be a header consisting of the 5
 	// characters %PDF- followed by a version number`, and then four high bytes so
 	// that a transfer application treats the file as binary.
@@ -2892,7 +2901,7 @@ func main() {
 	// and `:first`'s 100px top margin leaves the first page 200px of room.
 	firstPages := func(page string) string {
 		return fmt.Sprint(strings.Count(paged(page,
-			`<p style="height:150px">a</p><p style="height:150px">b</p>`),
+			`<p style="height:150px"></p><p style="height:150px"></p>`),
 			"/Type /Page "))
 	}
 	check("two blocks that fit a page's area share it",
@@ -2902,7 +2911,7 @@ func main() {
 	// AND THE AREA'S WIDTH IS THE INLINE SIZE: an auto-width block in a 400px
 	// page with 30px side margins is 340px = 255pt wide.
 	wideFill := regexp.MustCompile(`([0-9.]+) [0-9.]+ m\n([0-9.]+) [0-9.]+ l`).FindStringSubmatch(
-		paged(`@page{size:400px 300px;margin:20px 30px}`, `<p style="width:auto;height:10px">a</p>`))
+		paged(`@page{size:400px 300px;margin:20px 30px}`, `<p style="width:auto;height:10px"></p>`))
 	got := "no fill"
 	if wideFill != nil {
 		a, _ := strconv.ParseFloat(wideFill[1], 64)
@@ -2916,12 +2925,12 @@ func main() {
 	// are two pages of 300px, and three when page two has only 200px.
 	check("and the second page's room is a left page's",
 		fmt.Sprint(strings.Count(paged(`@page{size:400px 300px;margin:0}@page :left{margin-top:100px}`,
-			`<p style="height:150px">a</p><p style="height:150px">b</p>`+
-				`<p style="height:150px">c</p><p style="height:150px">d</p>`), "/Type /Page ")), "3")
+			`<p style="height:150px"></p><p style="height:150px"></p>`+
+				`<p style="height:150px"></p><p style="height:150px"></p>`), "/Type /Page ")), "3")
 	// AND A LEFT PAGE IS THE SECOND: the first page is a right page in a
 	// left-to-right progression (§3.3), so `:left`'s margin moves page two only.
 	sides := paged(`@page{size:400px 300px;margin:0}@page :left{margin-left:40px}`,
-		`<p style="height:250px">a</p><p style="height:250px">b</p>`)
+		`<p style="height:250px"></p><p style="height:250px"></p>`)
 	check("a :left margin moves the second page and not the first",
 		fmt.Sprint(strings.Count(sides, "\n1 0 0 1 30 0 cm\n")), "1")
 	// AND AN OPACITY GROUP IS A TRANSPARENCY GROUP FORM (D919): the page paints
@@ -2943,7 +2952,7 @@ func main() {
 	// that says the loop over pages is a loop.
 	manyPages := render(`<html><head><style>body{margin:0;display:contents}` +
 		`p{height:700px;width:200px;margin:0;background-color:#00ff00}` +
-		`</style></head><body><p>a</p><p>b</p><p>c</p></body></html>`)
+		`</style></head><body><p></p><p></p><p></p></body></html>`)
 	check("and three pages are three page objects",
 		fmt.Sprint(bytes.Count(manyPages, []byte("/Type /Page "))), "3")
 	check("and the page tree counts them",
@@ -3328,10 +3337,10 @@ func main() {
 	// With one page and one font the stream is object six.
 	check("and its contents name the stream past the font's five objects",
 		fmt.Sprint(bytes.Contains(textPDF, []byte("/Contents 6 0 R"))), "true")
-	// AND WITHOUT A FONT THE STREAM IS OBJECT ONE, which is the other half: the
+	// AND WITH NO TEXT THE STREAM IS OBJECT ONE, which is the other half: the
 	// same reference is a different number, so the row above is about the shift
 	// rather than about the constant six.
-	check("where a document with no font names object one",
+	check("where a document with no text names object one",
 		fmt.Sprint(bytes.Contains(pdf, []byte("/Contents 1 0 R"))), "true")
 	// AND THE FONT PROGRAM IS A SUBSET, which it was not until D852: the whole
 	// 406 KB face went into every PDF. `/Length1` is §9.9's `length in bytes of
@@ -6788,10 +6797,28 @@ func main() {
 		var out []string
 		for i := 0; i < doc.FaceCount(); i++ {
 			fam, upem, kind := doc.FaceAt(i)
+			if strings.Contains(fam, "nome-bundled ") {
+				continue
+			}
 			out = append(out, fmt.Sprintf("%s %d %s", fam, upem, kind))
 		}
 		return strings.Join(out, " | ")
 	}
+
+	authoredCount := func(doc *nomeapi.Document) int {
+		n := 0
+		for i := 0; i < doc.FaceCount(); i++ {
+			fam, _, _ := doc.FaceAt(i)
+			if !strings.Contains(fam, "nome-bundled ") {
+				n++
+			}
+		}
+		return n
+	}
+	bundledDoc := engF.Expand(`<p>Deterministic bundled text</p>`)
+	bundledDoc.Resolve(engF)
+	check("bundled fonts: complete UA suite without an author face", fmt.Sprint(bundledDoc.FaceCount()), "14")
+	check("bundled fonts: authored set is empty without an author face", fmt.Sprint(authoredCount(bundledDoc)), "0")
 
 	fcalls = map[string]int{}
 	d = engF.Expand(`<html><head><style>` +
@@ -6883,7 +6910,7 @@ func main() {
 		`</style></head><body><p id=t>hi</p></body></html>`)
 	d.Resolve(engF)
 	check("a face whose every source fails is not a face",
-		fmt.Sprint(d.FaceCount()), "0")
+		fmt.Sprint(authoredCount(d)), "0")
 
 	// AND RULE 7: two faces at one URL unwrap it once.
 	fcalls = map[string]int{}
@@ -6934,7 +6961,7 @@ func main() {
 		// none could not pass the two rows above by agreeing with
 		// itself about nothing.
 		check("and there were two of them to survive",
-			fmt.Sprintf("%d %d", d.FaceCount(), fBack.FaceCount()), "2 2")
+			fmt.Sprintf("%d %d", authoredCount(d), authoredCount(fBack)), "2 2")
 	}
 
 	// `font-display` IS INERT, and these rows are what "degenerate" means
@@ -6992,7 +7019,7 @@ func main() {
 		` font-display: block }` +
 		`</style></head><body><p id=t>hi</p></body></html>`)
 	d.Resolve(engF)
-	gone := d.FaceCount()
+	gone := authoredCount(d)
 	d = engF.Expand(`<html><head><style>` +
 		`@font-face { font-family: Acme; src: url(a.ttf);` +
 		` font-display: block }` +
@@ -11268,7 +11295,7 @@ func main() {
         check("math10: MATH face is preferred over an ordinary first face",fmt.Sprint(meta(eng,frame+`<style>math{font-family:A}</style>`,`<math id=q><mi>x</mi></math>`)),"[0 1165 1001 981]")
         fallbackCfg:=nomeapi.NewConfig();fallbackCfg.BaseURL="https://math10.test/";fallbackCfg.Resolver("https",func(u string)resources.Outcome{return resources.Outcome{Kind:resources.Found,Bytes:realFont}});fallbackEng:=nomeapi.New(fallbackCfg)
         fallback:=meta(fallbackEng,`<style>`+fontCSS+`body{margin:0;font:16px A}math{font:32px A}</style>`,`<math id=q><mi>x</mi></math>`)
-        check("math10: missing MATH is observable through the production text arena",fmt.Sprint(len(fallback)==4&&fallback[0]&1==1),"true")
+        check("bundled fonts: STIX supplies MATH absent from authored faces",fmt.Sprint(len(fallback)==4&&fallback[0]&1==0),"true")
         refused:=meta(eng,frame,`<math id=q><mtext>`+strings.Repeat("x",16385)+`</mtext></math>`)
         check("math10: oversized token refuses atomically with observable mode",fmt.Sprint(refused[:2]),"[8 0]")
         ctx:=port.NewCells();otmath.OmOpen(mathFont,ctx)

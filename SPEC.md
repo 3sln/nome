@@ -751,12 +751,31 @@ parked in the resource table.
   special case in resolution; they go through the same registry as images and
   stylesheets. `data:` URLs, which is how fonts are most often embedded, work for
   the same reason.
-* **`local()` and unmatched families resolve through `FontSource`** — system
-  enumeration and matching.
+* **Bundled families resolve deterministically (D1195).** The default
+  `font-sources: bundled` uses an ordinary UA-origin `@font-face` sheet in kin
+  with exact `nome-font:` identities. Native hosts serve embedded, unmodified
+  bytes; wasm resolves them lazily from the separate `@3sln/nome-fonts` layout.
+  `release/fonts.edn` pins upstream versions, commits, SHA-256, length and CRC32;
+  the fonts gate checks SHA-256 and admission checks length plus CRC32 in kin.
+  Wasm may retain validated pinned assets across documents. A cold raw
+  synchronous render refuses `bundled-fonts-require-resolve`; staged clients
+  resolve before emitting. External resource supplies remain document-scoped.
+* **System `FontSource` is slice B2.** `bundled+system` and `system+bundled`
+  are recognized but refused until it is implemented. `local()` is skipped in
+  bundled mode; it cannot inspect the system implicitly.
+
+Serif maps to Tinos; sans-serif, system-ui, cursive and fantasy to Arimo;
+monospace and ui-monospace to Cousine; math to STIX Two Math. Arial/Helvetica,
+Times/Times New Roman and Courier/Courier New alias those respective Croscore
+families after authored names. Quoted generics remain literal. Author face
+indices and family-list priority are retained, and an unused bundled font's
+feature table cannot change another paragraph's shaping path. Noto Sans Symbols
+2 is the last per-character fallback. See [fonts](docs/fonts.md) for the full
+mapping, packaging and licence inventory.
 
 A `src` descriptor is a **list with fallbacks**, so the closure walks it in
-order, sending each `url()` to `Resource` and each `local()` to `FontSource`, and
-takes the first that answers with a face it can parse. `format()` and `tech()`
+order, sending each supported `url()` to `Resource` (and, once B2 exists,
+each enabled `local()` to `FontSource`), and takes the first that answers with a face it can parse. `format()` and `tech()`
 hints prune the list before anything is fetched, which is what stops nome
 downloading a font it cannot use.
 
@@ -2174,7 +2193,7 @@ ports.
 | `Blob` | immutable bytes, slices of them | every language's byte buffer differs |
 | `Resource` | URL → `Blob`, dispatched by scheme (§5.3) | I/O, and the policy is the embedder's |
 | `Image` | encoded resource handles and attachment storage | native ownership and lifetimes; implemented codecs and format decisions are kin's |
-| `FontSource` | system font enumeration and matching → font file `Blob` | fontconfig / DirectWrite / CoreText are the platform |
+| `FontSource` | system font file `Blob` (B2, unavailable); bundled bytes use `Resource` | platform enumeration is I/O; name/style matching stays in kin |
 | `Task` | fork / join (§6) | four unrelated concurrency models |
 | `Clock`, `Entropy` | time and randomness, injectable | determinism (§7) demands they be fakeable |
 | `Provider` | `acquire(key, options)` / `release(thing)` for expanders (§2.0.2) | config, data sources and the like are the embedder's entirely |
@@ -2241,6 +2260,13 @@ almost always embedded in something that already knows where its content lives
 — a CMS, an asset pipeline, a content-addressed store, a database — and
 `org://my-company-thing` resolving through the embedder's own code is how a
 document references that content without nome knowing anything about it.
+
+The internal `nome-font:` scheme names the pinned bundled catalogue (§2.1).
+Native hosts supply embedded bytes; wasm uses the SDK's deferred package I/O.
+These bytes consume resource byte grants but no external-fetch grant. UA font
+loads do not increase the public external resolve count. A wasm module may
+reuse validated pinned assets; each document's registry still accounts for
+its own resources.
 
 Eight rules, each a decision. (This said "six" for as long as there were six;
 rules 7 and 8 arrived later, and a count written next to a list is a count that

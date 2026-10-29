@@ -1,0 +1,67 @@
+#!/usr/bin/env python3
+"""Independent sfnt/cmap/hmtx oracle; originals remain on the local system."""
+from pathlib import Path
+from fractions import Fraction
+import hashlib
+import json
+import struct
+import sys
+
+repo = Path(__file__).resolve().parents[2]
+
+def metrics(path):
+    b = path.read_bytes()
+    u16 = lambda at: struct.unpack_from(">H", b, at)[0]
+    s16 = lambda at: struct.unpack_from(">h", b, at)[0]
+    u32 = lambda at: struct.unpack_from(">I", b, at)[0]
+    tables = {b[12+i*16:16+i*16].decode(): u32(20+i*16) for i in range(u16(4))}
+    em = u16(tables["head"]+18)
+    cmap = tables["cmap"]
+    choices = []
+    for i in range(u16(cmap+2)):
+        at = cmap+4+i*8
+        sub = cmap+u32(at+4)
+        if u16(at) in (0, 3) and u16(sub) in (4, 12):
+            choices.append((u16(sub), sub))
+    fmt, sub = max(choices)
+    def glyph(cp):
+        if fmt == 12:
+            for i in range(u32(sub+12)):
+                at = sub+16+12*i
+                start, end, g = struct.unpack_from(">III", b, at)
+                if start <= cp <= end:
+                    return g+cp-start
+            return 0
+        segs = u16(sub+6)//2
+        ends = sub+14
+        starts = ends+2*segs+2
+        deltas = starts+2*segs
+        ranges = deltas+2*segs
+        for i in range(segs):
+            start, end = u16(starts+2*i), u16(ends+2*i)
+            if start <= cp <= end:
+                delta, span = s16(deltas+2*i), u16(ranges+2*i)
+                if not span:
+                    return (cp+delta)&65535
+                g = u16(ranges+2*i+span+2*(cp-start))
+                return (g+delta)&65535 if g else 0
+        return 0
+    count = u16(tables["hhea"]+34)
+    widths = [u16(tables["hmtx"]+4*min(glyph(cp),count-1)) for cp in range(32,127)]
+    # Reduced rational numbers avoid rounding away a metric discrepancy.
+    return {"advances": [str(Fraction(w,em)) for w in widths]}
+
+reference = repo / "test/fonts/bundled/original-metrics.json"
+if "--record" in sys.argv:
+    rows = []
+    for family, original in [("Tinos","Times New Roman"),("Arimo","Arial"),("Cousine","Courier New")]:
+        for style, suffix in [("Regular",""),("Bold"," Bold"),("Italic"," Italic"),("BoldItalic"," Bold Italic")]:
+            path = Path("/System/Library/Fonts/Supplemental") / (original+suffix+".ttf")
+            rows.append({"file":family+"-"+style+".ttf", "original":path.name,
+                         "original_sha256":hashlib.sha256(path.read_bytes()).hexdigest(),
+                         **metrics(path)})
+    reference.write_text(json.dumps({"provenance":"Read-only macOS supplemental Microsoft originals; ASCII U+0020..007E advance/em ratios. Font bytes are not redistributed.","rows":rows},indent=2)+"\n")
+for row in json.loads(reference.read_text())["rows"]:
+    actual = metrics(repo / "host/go/resources/fonts" / row["file"])
+    assert actual["advances"] == row["advances"], row["file"] + " original advance metrics"
+print("  ok   1,140 ASCII advance/em metrics equal Arial, Times New Roman and Courier New originals (12 styles)")

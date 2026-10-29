@@ -245,7 +245,7 @@ public static class Fontpick {
         return found;
     }
     public static int FpGeneric(byte[] b, nome.Port.Cells toks, int from, int to) {
-        // Is this entry a generic family -- a name nome cannot supply?
+        // Is this entry a bare generic family rather than a quoted family name?
         int t = OnlyIdent(toks, from, to);
         if (t < 0) {
             return 0;
@@ -296,27 +296,50 @@ public static class Fontpick {
         int i = from;
         while (i < to) {
             int e = FpEntryEnd(toks, i, to);
-            if (FpGeneric(b, toks, i, e) == 0) {
-                nome.Port.CellsDrop(scratch, 0);
-                int want = FpCanon(scratch, b, toks, i, e);
-                if (want > 0) {
-                    nome.Port.CellsDrop(live, 0);
-                    int j = 0;
-                    while (j < n) {
-                        int ok = 0;
-                        if (j < FnCount(names)) {
-                            if (Same(text, FnAt(names, j, NfAt()), FnAt(names, j, NfN()), scratch, 0, want) == 1) {
-                                ok = Fontmatch.FmCovers(cover, ranges, j, cp);
+            int generic = FpGeneric(b, toks, i, e);
+            nome.Port.CellsDrop(scratch, 0);
+            int want = FpCanon(scratch, b, toks, i, e);
+            int pass = 0;
+            while (pass < 3) {
+                nome.Port.CellsDrop(live, 0);
+                int family = -1;
+                int j = 0;
+                if (generic == 1) {
+                    family = Bundledfonts.BfFamily(scratch, 0, want, 1);
+                } else if (pass >= 1) {
+                    family = Bundledfonts.BfFamily(scratch, 0, want, 2);
+                }
+                while (j < n) {
+                    int ok = 0;
+                    if (j < FnCount(names)) {
+                        int at = FnAt(names, j, NfAt());
+                        int nameN = FnAt(names, j, NfN());
+                        int match = 0;
+                        int nameKind = 0;
+                        if (pass == 2) {
+                            nameKind = 3;
+                        }
+                        if (family >= 0) {
+                            if (Bundledfonts.BfFamily(text, at, nameN, nameKind) == family) {
+                                match = 1;
+                            }
+                        } else if (generic == 0) {
+                            if (pass == 0) {
+                                match = Same(text, at, nameN, scratch, 0, want);
                             }
                         }
-                        nome.Port.CellsPush(live, ok);
-                        j += 1;
+                        if (match == 1) {
+                            ok = Fontmatch.FmCovers(cover, ranges, j, cp);
+                        }
                     }
-                    int got = Fontmatch.FmSift(faces, stretch, style, angle, weight, live, rank);
-                    if (got >= 0) {
-                        return got;
-                    }
+                    nome.Port.CellsPush(live, ok);
+                    j += 1;
                 }
+                int got = Fontmatch.FmSift(faces, stretch, style, angle, weight, live, rank);
+                if (got >= 0) {
+                    return got;
+                }
+                pass += 1;
             }
             i = e + 3;
         }
@@ -436,7 +459,7 @@ public static class Fontpick {
         }
         return Fontmatch.FcAdd(faces, slo, shi, style, alo, ahi, wlo, whi);
     }
-    public static int FpChoose(byte[] b, nome.Port.Cells toks, nome.Port.Cells faces, nome.Port.Cells names, nome.Port.Cells text, nome.Port.Cells cover, nome.Port.Cells ranges, int cp, int inherited, nome.Port.Cells work, nome.Port.Cells got, nome.Port.Cells live, nome.Port.Cells rank, nome.Port.Cells scratch) {
+    internal static int FpSelected(byte[] b, nome.Port.Cells toks, nome.Port.Cells faces, nome.Port.Cells names, nome.Port.Cells text, nome.Port.Cells cover, nome.Port.Cells ranges, int cp, int inherited, nome.Port.Cells work, nome.Port.Cells got, nome.Port.Cells live, nome.Port.Cells rank, nome.Port.Cells scratch) {
         // The face an element's text is drawn in: `fp-pick` over its
         // family list at its weight, style and stretch. `inherited` is
         // its parent's computed weight, which `bolder` and `lighter` are
@@ -472,10 +495,17 @@ public static class Fontpick {
             stretch = nome.Port.CellsAt(got, 0);
         }
         int f = FpPick(b, toks, 0, e1, names, text, faces, cover, ranges, cp, stretch, style, angle, weight, live, rank, scratch);
-        if (f < 0) {
-            return 0;
-        }
         return f;
+    }
+    public static int FpChoose(byte[] b, nome.Port.Cells toks, nome.Port.Cells faces, nome.Port.Cells names, nome.Port.Cells text, nome.Port.Cells cover, nome.Port.Cells ranges, int cp, int inherited, nome.Port.Cells work, nome.Port.Cells got, nome.Port.Cells live, nome.Port.Cells rank, nome.Port.Cells scratch) {
+        if (Fontmatch.FcCount(faces) == 0) {
+            return -1;
+        }
+        int f = FpSelected(b, toks, faces, names, text, cover, ranges, cp, inherited, work, got, live, rank, scratch);
+        if (f >= 0) {
+            return f;
+        }
+        return 0;
     }
     public static int FpChooseDrawing(byte[] b, nome.Port.Cells toks, nome.Port.Cells faces, nome.Port.Cells names, nome.Port.Cells text, nome.Port.Cells has, int cp, int inherited, nome.Port.Cells work, nome.Port.Cells got, nome.Port.Cells live, nome.Port.Cells rank, nome.Port.Cells scratch, nome.Port.Cells cover, nome.Port.Cells ranges) {
         // The face that DRAWS `cp` for an element (D915): `fp-choose` with
@@ -506,7 +536,7 @@ public static class Fontpick {
             Fontmatch.CvAdd(cover, j, 1);
             j += 1;
         }
-        int f = FpChoose(b, toks, faces, names, text, cover, ranges, cp, inherited, work, got, live, rank, scratch);
+        int f = FpSelected(b, toks, faces, names, text, cover, ranges, cp, inherited, work, got, live, rank, scratch);
         if (f >= 0) {
             if (f < nome.Port.CellsLen(has)) {
                 if (nome.Port.CellsAt(has, f) == 1) {
@@ -515,11 +545,19 @@ public static class Fontpick {
             }
         }
         int k = 0;
+        int symbols = -1;
         while (k < n) {
             if ((k < nome.Port.CellsLen(has)) && (nome.Port.CellsAt(has, k) == 1)) {
-                return k;
+                if (Bundledfonts.BfFamily(text, FnAt(names, k, NfAt()), FnAt(names, k, NfN()), 3) == 4) {
+                    symbols = k;
+                } else {
+                    return k;
+                }
             }
             k += 1;
+        }
+        if (symbols >= 0) {
+            return symbols;
         }
         return -1;
     }

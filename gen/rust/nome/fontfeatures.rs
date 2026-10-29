@@ -300,6 +300,29 @@ pub fn ff_face_active(memo: &mut crate::port::Cells) -> i32 {
     }
     return 0;
 }
+pub fn ff_face_used(memo: &mut crate::port::Cells, used: &mut crate::port::Cells) -> i32 {
+    if ff_face_active(memo) == 0 {
+        return 0;
+    }
+    let n: i32 = crate::port::cells_len(memo);
+    let mut at: i32 = crate::port::cells_at(memo, n - 3);
+    let count: i32 = crate::port::cells_at(memo, n - 2);
+    let mut i: i32 = 0;
+    while i < count {
+        let id: i32 = crate::port::cells_at(memo, at);
+        let length: i32 = crate::port::cells_at(memo, at + 1);
+        let mut j: i32 = 0;
+        while j < crate::port::cells_len(used) {
+            if crate::port::cells_at(used, j) == id {
+                return 1;
+            }
+            j += 1;
+        }
+        at = (at + 2) + length;
+        i += 1;
+    }
+    return 0;
+}
 pub fn ff_face_apply(memo: &mut crate::port::Cells, face: i32, mut want: &mut crate::port::Cells) -> i32 {
     if ff_face_active(memo) == 0 {
         return 0;

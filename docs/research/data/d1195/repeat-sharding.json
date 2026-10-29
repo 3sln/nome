@@ -1,0 +1,5 @@
+{
+  "combined_exit": 124,
+  "cap_seconds": 900,
+  "reason": "Full fourteen-font bundles make all-host repeated serialization exceed a single cap. Each host shard retains all 183 cases, repeated/reversed/separate-process/parallel passes; --compare requires equal counts and dump hashes from all four successful shards."
+}

@@ -40,6 +40,8 @@ mkdir -p "$work/rust/nome"
 cp gen/rust/nome/*.rs "$work/rust/nome/"
 cp host/rust/src/port.rs "$work/rust/port.rs"
 cp host/rust/src/resources.rs "$work/rust/resources.rs"
+  cp host/rust/src/fontbytes.inc "$work/rust/"
+  ./kin/scripts/font-assets "$work/rust/fonts"
 ( for m in $mods; do echo "pub mod $m;"; done ) > "$work/rust/nome.rs"
 # AND THE HOST LAYER, which this gate did not build until P7.7's second half. The
 # spellings an embedder uses -- `PDF/A-2a`, `flip-long-edge` -- live THERE and not in
@@ -56,6 +58,7 @@ have_go=0
 mkdir -p "$work/go/port" "$work/go/resources"
 cp host/go/port/port.go "$work/go/port/port.go"
 cp host/go/resources/resources.go "$work/go/resources/resources.go"
+  ./kin/scripts/font-assets "$work/go/resources/fonts"
 for m in $mods; do mkdir -p "$work/go/$m"; cp "gen/go/$m/$m.go" "$work/go/$m/"; done
 mkdir -p "$work/go/nome"
 cp host/go/nome/*.go "$work/go/nome/"
@@ -73,6 +76,7 @@ JDK="${NOME_JDK:-/opt/homebrew/opt/openjdk}"
 if [ -x "$JDK/bin/javac" ]; then
   mkdir -p "$work/java/nome"
   cp gen/java/nome/*.java host/java/nome/*.java "$work/java/nome/"
+  ./kin/scripts/font-assets "$work/java/nome/fonts"
   cp kin/scripts/settings.java "$work/java/Main.java"
   if out=$(cd "$work/java" && "$JDK/bin/javac" -encoding UTF-8 -d . nome/*.java Main.java 2>&1); then
     have_java=1
@@ -87,6 +91,7 @@ have_cs=0
 if command -v dotnet > /dev/null 2>&1; then
   mkdir -p "$work/cs"
   cp gen/csharp/Nome/*.cs host/csharp/Nome/*.cs "$work/cs/"
+  ./kin/scripts/font-assets "$work/cs/fonts" csharp
   cp kin/scripts/settings.cs "$work/cs/Program.cs"
   cat > "$work/cs/cs.csproj" <<'PROJ'
 <Project Sdk="Microsoft.NET.Sdk">
@@ -193,7 +198,7 @@ done
 # whose part and level DIFFER was in the list -- and 1a is part 1, level 2.
 run_all "spellings"
 agree "an embedder's spelling is the owning module's number" \
-  "PDF/A-1a=0,1,2,0,0,1,0 PDF/A-2a=0,2,2,0,0,1,0 PDF/A-3u=0,3,1,0,0,1,0"
+  "PDF/A-1a=0,1,2,0,0,1,0,0 PDF/A-2a=0,2,2,0,0,1,0,0 PDF/A-3u=0,3,1,0,0,1,0,0"
 
 # AND WHAT AN EMBEDDER SAID, READ THE WAY KIN READS IT -- which is the whole of
 # P7.7's second leaf. `sk-claim` goes through the port, so building an engine from a
@@ -218,7 +223,7 @@ agree "a setting nome does not have is refused" "is not a setting nome has"
 # THE RANGES, which are four languages linking the same constants: a part is
 # `nome.conform`'s, a mode is `nome.impose`'s, a flip is `nome.extension`'s.
 run_all "ranges"
-agree "every range is its owning module's" "0..1 0..3 0..2 0..1 0..1 1..64 0..2"
+agree "every range is its owning module's" "0..1 0..3 0..2 0..1 0..1 1..64 0..2 0..2"
 
 # AND THE CLAIM THE CONFIGURATION MAKES, which is what P6.7 needed: three
 # numbers off the port and the `nome.conform` claim they mean. PDF/A-2a with
@@ -248,3 +253,15 @@ agree "the extensions flag is off by default" "0"
 echo "  ok   every setting is wired, configurable, defaulted and named alike"
 echo "    7 settings, and the three items that wanted them: P6.6's sheeting,"
 echo "    P6.7's profile and P6.8's extensions flag"
+
+# B1 keeps both B2 priority spellings and refuses them identically.
+run_all "font-sources"
+agree "font-sources defaults to bundled" "0"
+for value in bundled+system system+bundled; do
+  run_all "bad-spelling-font-sources=$value"
+  agree "system font mode $value is refused until B2" "NOME_SETTING_FONT_SOURCES"
+done
+export NOME_SETTING_FONT_SOURCES=1
+run_all "bad-font-sources"
+agree "numeric system font mode is refused" "NOME_SETTING_FONT_SOURCES"
+unset NOME_SETTING_FONT_SOURCES

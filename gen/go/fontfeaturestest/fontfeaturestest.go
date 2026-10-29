@@ -356,3 +356,17 @@ func TestUnrelatedTransformSlotsNeverSelectFontFeaturePlans(t *testing.T) {
 	port.AssertEq(t, sparseStyleActive(146), 0, "transform-origin does not change shaping")
 	port.AssertEq(t, sparseStyleActive(147), 0, "transform-box does not change shaping")
 }
+
+func TestUnusedFaceFeaturesDoNotChangeAParagraph(t *testing.T) {
+	var memo *port.Cells = port.NewCells()
+	var used *port.Cells = port.NewCells()
+	port.CellsPush(memo, 1)
+	port.CellsPush(memo, 0)
+	port.CellsPush(memo, 0)
+	port.CellsPush(memo, 1)
+	port.CellsPush(memo, -1171002)
+	port.CellsPush(used, 0)
+	port.AssertEq(t, fontfeatures.FfFaceUsed(memo, used), 0, "an unused face's feature suffix is inert")
+	port.CellsPush(used, 1)
+	port.AssertEq(t, fontfeatures.FfFaceUsed(memo, used), 1, "an actually used face activates features")
+}

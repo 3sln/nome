@@ -56,6 +56,8 @@ mkdir -p "$work/rust/nome"
 cp gen/rust/nome/*.rs "$work/rust/nome/"
 cp host/rust/src/port.rs "$work/rust/port.rs"
 cp host/rust/src/resources.rs "$work/rust/resources.rs"
+  cp host/rust/src/fontbytes.inc "$work/rust/"
+  ./kin/scripts/font-assets "$work/rust/fonts"
 # EVERY MODULE THERE IS, and not a list kept here -- see `kin/scripts/limits`
 # for the argument. This list had gone stale and the Rust arm of this gate had
 # stopped compiling.
@@ -77,6 +79,7 @@ fi
 mkdir -p "$work/go/port" "$work/go/resources"
 cp host/go/port/port.go "$work/go/port/port.go"
 cp host/go/resources/resources.go "$work/go/resources/resources.go"
+  ./kin/scripts/font-assets "$work/go/resources/fonts"
 for m in $(ls gen/go); do
   mkdir -p "$work/go/$m"
   cp "gen/go/$m/$m.go" "$work/go/$m/"
@@ -104,6 +107,7 @@ JDK="${NOME_JDK:-/opt/homebrew/opt/openjdk}"
 if [ -x "$JDK/bin/javac" ]; then
   mkdir -p "$work/java/nome"
   cp gen/java/nome/*.java host/java/nome/Port.java host/java/nome/Resources.java "$work/java/nome/"
+  ./kin/scripts/font-assets "$work/java/nome/fonts"
   cp "kin/scripts/$resource_harness.java" "$work/java/Main.java"
   if build=$(cd "$work/java" && "$JDK/bin/javac" -encoding UTF-8 -d . nome/*.java Main.java 2>&1); then
     if out=$(cd "$work/java" && "$JDK/bin/java" Main "$fixture" 2>&1); then
@@ -122,6 +126,7 @@ fi
 if command -v dotnet > /dev/null 2>&1; then
   mkdir -p "$work/cs"
   cp gen/csharp/Nome/*.cs host/csharp/Nome/Port.cs host/csharp/Nome/Resources.cs "$work/cs/"
+  ./kin/scripts/font-assets "$work/cs/fonts" csharp
   cp "kin/scripts/$resource_harness.cs" "$work/cs/Program.cs"
   cat > "$work/cs/cs.csproj" <<'PROJ'
 <Project Sdk="Microsoft.NET.Sdk">

@@ -1,0 +1,19 @@
+#!/usr/bin/env python3
+"""Binding evidence keyed by the complete B1 runtime sources; no stale receipts."""
+from pathlib import Path
+import hashlib,json,sys
+repo=Path(__file__).resolve().parents[2]
+def stamp():
+    paths=[]
+    for base in ['kin','host','sdk']:
+        paths += [p for p in (repo/base).rglob('*') if p.is_file() and p.suffix in ['.kin','.go','.rs','.inc','.java','.cs','.mjs','.ttf']]
+    paths += [repo/'kin/scripts/binding-render',repo/'test/fonts/bundled.html']
+    h=hashlib.sha256()
+    for p in sorted(paths):h.update(str(p.relative_to(repo)).encode()+b'\0'+p.read_bytes())
+    return h.hexdigest()
+if __name__=='__main__':
+    mode,work=sys.argv[1],Path(sys.argv[2]);dest=repo/'.cache/fonts-bindings';dest.mkdir(parents=True,exist_ok=True)
+    ref=(work/'rust-6.pdf').read_bytes()
+    arms={'capi':['c','cpp'],'wasm':['js'],'pod':['pod'],'embedders':['go','java','csharp']}[mode]
+    for arm in arms:assert (work/(arm+'-6.pdf')).read_bytes()==ref,(mode,arm,'bundled PDF')
+    (dest/(mode+'.json')).write_text(json.dumps({'stamp':stamp(),'pdf_sha256':hashlib.sha256(ref).hexdigest(),'arms':arms},indent=2)+'\n')

@@ -299,6 +299,29 @@ public static class Fontfeatures {
         }
         return 0;
     }
+    public static int FfFaceUsed(nome.Port.Cells memo, nome.Port.Cells used) {
+        if (FfFaceActive(memo) == 0) {
+            return 0;
+        }
+        int n = nome.Port.CellsLen(memo);
+        int at = nome.Port.CellsAt(memo, n - 3);
+        int count = nome.Port.CellsAt(memo, n - 2);
+        int i = 0;
+        while (i < count) {
+            int id = nome.Port.CellsAt(memo, at);
+            int length = nome.Port.CellsAt(memo, at + 1);
+            int j = 0;
+            while (j < nome.Port.CellsLen(used)) {
+                if (nome.Port.CellsAt(used, j) == id) {
+                    return 1;
+                }
+                j += 1;
+            }
+            at = (at + 2) + length;
+            i += 1;
+        }
+        return 0;
+    }
     public static int FfFaceApply(nome.Port.Cells memo, int face, nome.Port.Cells want) {
         if (FfFaceActive(memo) == 0) {
             return 0;

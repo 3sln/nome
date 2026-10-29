@@ -245,7 +245,7 @@ public final class Fontpick {
         return found;
     }
     public static int fpGeneric(byte[] b, nome.Port.Cells toks, int from, int to) {
-        // Is this entry a generic family -- a name nome cannot supply?
+        // Is this entry a bare generic family rather than a quoted family name?
         int t = onlyIdent(toks, from, to);
         if (t < 0) {
             return 0;
@@ -296,27 +296,50 @@ public final class Fontpick {
         int i = from;
         while (i < to) {
             int e = fpEntryEnd(toks, i, to);
-            if (fpGeneric(b, toks, i, e) == 0) {
-                nome.Port.cellsDrop(scratch, 0);
-                int want = fpCanon(scratch, b, toks, i, e);
-                if (want > 0) {
-                    nome.Port.cellsDrop(live, 0);
-                    int j = 0;
-                    while (j < n) {
-                        int ok = 0;
-                        if (j < fnCount(names)) {
-                            if (same(text, fnAt(names, j, nfAt()), fnAt(names, j, nfN()), scratch, 0, want) == 1) {
-                                ok = Fontmatch.fmCovers(cover, ranges, j, cp);
+            int generic = fpGeneric(b, toks, i, e);
+            nome.Port.cellsDrop(scratch, 0);
+            int want = fpCanon(scratch, b, toks, i, e);
+            int pass = 0;
+            while (pass < 3) {
+                nome.Port.cellsDrop(live, 0);
+                int family = -1;
+                int j = 0;
+                if (generic == 1) {
+                    family = Bundledfonts.bfFamily(scratch, 0, want, 1);
+                } else if (pass >= 1) {
+                    family = Bundledfonts.bfFamily(scratch, 0, want, 2);
+                }
+                while (j < n) {
+                    int ok = 0;
+                    if (j < fnCount(names)) {
+                        int at = fnAt(names, j, nfAt());
+                        int nameN = fnAt(names, j, nfN());
+                        int match = 0;
+                        int nameKind = 0;
+                        if (pass == 2) {
+                            nameKind = 3;
+                        }
+                        if (family >= 0) {
+                            if (Bundledfonts.bfFamily(text, at, nameN, nameKind) == family) {
+                                match = 1;
+                            }
+                        } else if (generic == 0) {
+                            if (pass == 0) {
+                                match = same(text, at, nameN, scratch, 0, want);
                             }
                         }
-                        nome.Port.cellsPush(live, ok);
-                        j += 1;
+                        if (match == 1) {
+                            ok = Fontmatch.fmCovers(cover, ranges, j, cp);
+                        }
                     }
-                    int got = Fontmatch.fmSift(faces, stretch, style, angle, weight, live, rank);
-                    if (got >= 0) {
-                        return got;
-                    }
+                    nome.Port.cellsPush(live, ok);
+                    j += 1;
                 }
+                int got = Fontmatch.fmSift(faces, stretch, style, angle, weight, live, rank);
+                if (got >= 0) {
+                    return got;
+                }
+                pass += 1;
             }
             i = e + 3;
         }
@@ -436,7 +459,7 @@ public final class Fontpick {
         }
         return Fontmatch.fcAdd(faces, slo, shi, style, alo, ahi, wlo, whi);
     }
-    public static int fpChoose(byte[] b, nome.Port.Cells toks, nome.Port.Cells faces, nome.Port.Cells names, nome.Port.Cells text, nome.Port.Cells cover, nome.Port.Cells ranges, int cp, int inherited, nome.Port.Cells work, nome.Port.Cells got, nome.Port.Cells live, nome.Port.Cells rank, nome.Port.Cells scratch) {
+    public static int fpSelected(byte[] b, nome.Port.Cells toks, nome.Port.Cells faces, nome.Port.Cells names, nome.Port.Cells text, nome.Port.Cells cover, nome.Port.Cells ranges, int cp, int inherited, nome.Port.Cells work, nome.Port.Cells got, nome.Port.Cells live, nome.Port.Cells rank, nome.Port.Cells scratch) {
         // The face an element's text is drawn in: `fp-pick` over its
         // family list at its weight, style and stretch. `inherited` is
         // its parent's computed weight, which `bolder` and `lighter` are
@@ -472,10 +495,17 @@ public final class Fontpick {
             stretch = nome.Port.cellsAt(got, 0);
         }
         int f = fpPick(b, toks, 0, e1, names, text, faces, cover, ranges, cp, stretch, style, angle, weight, live, rank, scratch);
-        if (f < 0) {
-            return 0;
-        }
         return f;
+    }
+    public static int fpChoose(byte[] b, nome.Port.Cells toks, nome.Port.Cells faces, nome.Port.Cells names, nome.Port.Cells text, nome.Port.Cells cover, nome.Port.Cells ranges, int cp, int inherited, nome.Port.Cells work, nome.Port.Cells got, nome.Port.Cells live, nome.Port.Cells rank, nome.Port.Cells scratch) {
+        if (Fontmatch.fcCount(faces) == 0) {
+            return -1;
+        }
+        int f = fpSelected(b, toks, faces, names, text, cover, ranges, cp, inherited, work, got, live, rank, scratch);
+        if (f >= 0) {
+            return f;
+        }
+        return 0;
     }
     public static int fpChooseDrawing(byte[] b, nome.Port.Cells toks, nome.Port.Cells faces, nome.Port.Cells names, nome.Port.Cells text, nome.Port.Cells has, int cp, int inherited, nome.Port.Cells work, nome.Port.Cells got, nome.Port.Cells live, nome.Port.Cells rank, nome.Port.Cells scratch, nome.Port.Cells cover, nome.Port.Cells ranges) {
         // The face that DRAWS `cp` for an element (D915): `fp-choose` with
@@ -506,7 +536,7 @@ public final class Fontpick {
             Fontmatch.cvAdd(cover, j, 1);
             j += 1;
         }
-        int f = fpChoose(b, toks, faces, names, text, cover, ranges, cp, inherited, work, got, live, rank, scratch);
+        int f = fpSelected(b, toks, faces, names, text, cover, ranges, cp, inherited, work, got, live, rank, scratch);
         if (f >= 0) {
             if (f < nome.Port.cellsLen(has)) {
                 if (nome.Port.cellsAt(has, f) == 1) {
@@ -515,11 +545,19 @@ public final class Fontpick {
             }
         }
         int k = 0;
+        int symbols = -1;
         while (k < n) {
             if ((k < nome.Port.cellsLen(has)) && (nome.Port.cellsAt(has, k) == 1)) {
-                return k;
+                if (Bundledfonts.bfFamily(text, fnAt(names, k, nfAt()), fnAt(names, k, nfN()), 3) == 4) {
+                    symbols = k;
+                } else {
+                    return k;
+                }
             }
             k += 1;
+        }
+        if (symbols >= 0) {
+            return symbols;
         }
         return -1;
     }

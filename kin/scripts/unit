@@ -100,6 +100,8 @@ case "$arms" in *rust*)
     cp gen/rust/nome/*.rs "$work/rust/src/nome/"
     cp host/rust/src/port.rs "$work/rust/src/"
     cp host/rust/src/resources.rs "$work/rust/src/"
+  cp host/rust/src/fontbytes.inc "$work/rust/src/"
+  ./kin/scripts/font-assets "$work/rust/src/fonts"
     cp host/rust/src/nome.rs "$work/rust/src/nome_api.rs"
     ( for f in gen/rust/nome/*.rs; do echo "pub mod $(basename "$f" .rs);"; done
     ) > "$work/rust/src/nome.rs"

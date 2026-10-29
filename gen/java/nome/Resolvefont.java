@@ -66,8 +66,12 @@ public final class Resolvefont {
     public static int rfFonts(byte[] src, nome.Port.Cells toks, nome.Port.Cells rules, nome.Port.Cells decls, byte[] base, nome.Port.Cells rows, nome.Port.Bytes text) {
         int r = 0;
         int group = 0;
-        if (nome.Port.cellsLen(rows) > 0) {
-            group = nome.Port.cellsAt(rows, nome.Port.cellsLen(rows) - 9) + 1;
+        int g = 0;
+        while (g < nome.Port.cellsLen(rows)) {
+            if (nome.Port.cellsAt(rows, g) >= group) {
+                group = nome.Port.cellsAt(rows, g) + 1;
+            }
+            g += 9;
         }
         while (r < Sheet.ruleCount(rules)) {
             if (Sheet.ruleAt(rules, r, Sheet.rfKind()) == Sheet.rkAt()) {
@@ -119,7 +123,7 @@ public final class Resolvefont {
                                             nome.Port.cellsPush(rows, nome.Port.bytesLen(descr));
                                             nome.Port.cellsPush(rows, nome.Port.bytesLen(text));
                                             nome.Port.cellsPush(rows, nome.Port.bytesLen(url));
-                                            nome.Port.cellsPush(rows, 0);
+                                            nome.Port.cellsPush(rows, Bundledfonts.bfId(nome.Port.bytesBlob(url)) + 1);
                                             nome.Port.cellsPush(rows, 0);
                                             Resolveplan.rpCopy(text, nome.Port.bytesBlob(url), 0, nome.Port.bytesLen(url));
                                         }
@@ -133,6 +137,32 @@ public final class Resolvefont {
                 }
             }
             r += 1;
+        }
+        nome.Port.Cells ordered = nome.Port.newCells();
+        int pass = 0;
+        while (pass < 2) {
+            int row = 0;
+            while (row < nome.Port.cellsLen(rows)) {
+                int builtin = 0;
+                if (nome.Port.cellsAt(rows, row + 7) > 0) {
+                    builtin = 1;
+                }
+                if (builtin == pass) {
+                    int partCell = 0;
+                    while (partCell < 9) {
+                        nome.Port.cellsPush(ordered, nome.Port.cellsAt(rows, row + partCell));
+                        partCell += 1;
+                    }
+                }
+                row += 9;
+            }
+            pass += 1;
+        }
+        nome.Port.cellsDrop(rows, 0);
+        int k = 0;
+        while (k < nome.Port.cellsLen(ordered)) {
+            nome.Port.cellsPush(rows, nome.Port.cellsAt(ordered, k));
+            k += 1;
         }
         return 0;
     }

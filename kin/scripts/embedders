@@ -67,7 +67,7 @@ if command -v go > /dev/null; then
   for h in host/go/*/; do
     m=$(basename "$h")
     mkdir -p "$work/go/$m"
-    cp "$h"*.go "$work/go/$m/"
+    cp -R "$h". "$work/go/$m/"
   done
   printf 'module nome\n\ngo 1.21\n' > "$work/go/go.mod"
   if (cd "$work/go" && go build ./... 2> "$work/go.err"); then
@@ -87,6 +87,8 @@ if command -v rustc > /dev/null; then
   cp gen/rust/nome/*.rs "$work/rust/nome/"
   cp host/rust/src/port.rs "$work/rust/port.rs"
   cp host/rust/src/resources.rs "$work/rust/resources.rs"
+  cp host/rust/src/fontbytes.inc "$work/rust/"
+  ./kin/scripts/font-assets "$work/rust/fonts"
   cp host/rust/src/nome.rs "$work/rust/nome_api.rs"
   { echo "#![allow(dead_code, unused_mut, unused_variables, unused_parens)]"
     echo "pub mod port;"
@@ -178,6 +180,7 @@ if [ -x "${NOME_JDK:-/opt/homebrew/opt/openjdk}/bin/javac" ] \
   [ -x "$JDK/bin/javac" ] || JDK=$(/usr/libexec/java_home 2>/dev/null || true)
   mkdir -p "$work/jsheets/nome"
   cp gen/java/nome/*.java host/java/nome/*.java "$work/jsheets/nome/"
+  ./kin/scripts/font-assets "$work/jsheets/nome/fonts"
   cat > "$work/jsheets/SheetCheck.java" <<'JMAIN'
 public class SheetCheck {
     static int hash(String s) {
@@ -220,6 +223,7 @@ sheetsCs=""
 if command -v dotnet > /dev/null 2>&1; then
   mkdir -p "$work/cssheets"
   cp gen/csharp/Nome/*.cs host/csharp/Nome/*.cs "$work/cssheets/"
+  ./kin/scripts/font-assets "$work/cssheets/fonts" csharp
   cat > "$work/cssheets/cs.csproj" <<'PROJ'
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
@@ -865,6 +869,7 @@ if true; then
   if [ -x "$JDK/bin/javac" ]; then
     mkdir -p "$work/jcasc/nome"
     cp gen/java/nome/*.java host/java/nome/*.java "$work/jcasc/nome/"
+  ./kin/scripts/font-assets "$work/jcasc/nome/fonts"
     cat > "$work/jcasc/CascCheck.java" <<'JMAIN'
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -1377,6 +1382,7 @@ cascCs=""
 if [ -n "$cascGo" ] && command -v dotnet > /dev/null 2>&1; then
   mkdir -p "$work/cscasc"
   cp gen/csharp/Nome/*.cs host/csharp/Nome/*.cs "$work/cscasc/"
+  ./kin/scripts/font-assets "$work/cscasc/fonts" csharp
   cat > "$work/cscasc/cs.csproj" <<'PROJ'
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
@@ -1971,6 +1977,7 @@ JDK="${NOME_JDK:-/opt/homebrew/opt/openjdk}"
 if [ -x "$JDK/bin/javac" ]; then
   mkdir -p "$work/java/nome"
   cp gen/java/nome/*.java host/java/nome/*.java "$work/java/nome/"
+  ./kin/scripts/font-assets "$work/java/nome/fonts"
   if (cd "$work/java" && "$JDK/bin/javac" -encoding UTF-8 -d . nome/*.java \
         2> "$work/java.err"); then
     echo "  ok   the Java embedder API compiles"
@@ -1992,6 +1999,7 @@ fi
 if command -v dotnet > /dev/null 2>&1; then
   mkdir -p "$work/cs"
   cp gen/csharp/Nome/*.cs host/csharp/Nome/*.cs "$work/cs/"
+  ./kin/scripts/font-assets "$work/cs/fonts" csharp
   cat > "$work/cs/cs.csproj" <<'PROJ'
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>

@@ -9,6 +9,7 @@ use crate::nome::imagebudget::*;
 use crate::nome::resolvefont::*;
 use crate::nome::resolveplan::*;
 use crate::nome::selectors::*;
+use crate::nome::settings::*;
 use crate::nome::sheet::*;
 use crate::nome::substitute::*;
 use crate::nome::svginline::*;
@@ -149,6 +150,7 @@ pub fn rs_task_stride() -> i32 {
     return 3;
 }
 pub fn rs_begin(mut st: &mut crate::port::Cells) -> i32 {
+    sk_of(sk_font_sources());
     let mut i: i32 = 0;
     while i < 11 {
         crate::port::cells_push(st, 0);
@@ -744,7 +746,9 @@ pub fn rs_apply(mut st: &mut crate::port::Cells, rows: &mut crate::port::Cells, 
     }
     if cmd == rs_append_face() {
         let group: i32 = crate::port::cells_at(rows, i * 9);
-        rs_count(st);
+        if crate::port::cells_at(rows, (i * 9) + 7) == 0 {
+            rs_count(st);
+        }
         while (rs_at(st) < (crate::port::cells_len(rows) / 9)) && (crate::port::cells_at(rows, rs_at(st) * 9) == group) {
             rs_advance(st);
         }

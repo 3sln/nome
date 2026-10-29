@@ -52,6 +52,34 @@ func TestNoFacesIsNoFace(t *testing.T) {
 	port.AssertEq(t, choose(port.TextBlob("Acme"), port.NewCells(), port.NewCells(), port.NewCells()), -1, "no faces, no face")
 }
 
+func TestBundledGenericsAndCompatibleAliases(t *testing.T) {
+	var faces *port.Cells = port.NewCells()
+	var names *port.Cells = port.NewCells()
+	var text *port.Cells = port.NewCells()
+	describe(port.TextBlob("Other"), faces, names, text)
+	describe(port.TextBlob("Tinos"), faces, names, text)
+	describe(port.TextBlob("Arimo"), faces, names, text)
+	describe(port.TextBlob("Cousine"), faces, names, text)
+	describe(port.TextBlob("STIX Two Math"), faces, names, text)
+	port.AssertEq(t, choose(port.TextBlob("serif"), faces, names, text), 1, "serif maps to Tinos")
+	port.AssertEq(t, choose(port.TextBlob("sans-serif"), faces, names, text), 2, "sans maps to Arimo")
+	port.AssertEq(t, choose(port.TextBlob("monospace"), faces, names, text), 3, "mono maps to Cousine")
+	port.AssertEq(t, choose(port.TextBlob("system-ui"), faces, names, text), 2, "system-ui is deterministic")
+	port.AssertEq(t, choose(port.TextBlob("ui-monospace"), faces, names, text), 3, "UI mono")
+	port.AssertEq(t, choose(port.TextBlob("cursive"), faces, names, text), 2, "cursive")
+	port.AssertEq(t, choose(port.TextBlob("fantasy"), faces, names, text), 2, "fantasy")
+	port.AssertEq(t, choose(port.TextBlob("math"), faces, names, text), 4, "math retains STIX")
+	port.AssertEq(t, choose(port.TextBlob("Arial"), faces, names, text), 2, "Arial alias")
+	port.AssertEq(t, choose(port.TextBlob("Helvetica"), faces, names, text), 2, "Helvetica alias")
+	port.AssertEq(t, choose(port.TextBlob("Times"), faces, names, text), 1, "Times alias")
+	port.AssertEq(t, choose(port.TextBlob("'Times New Roman'"), faces, names, text), 1, "Times New Roman alias")
+	port.AssertEq(t, choose(port.TextBlob("Courier"), faces, names, text), 3, "Courier alias")
+	port.AssertEq(t, choose(port.TextBlob("'Courier New'"), faces, names, text), 3, "Courier New alias")
+	port.AssertEq(t, choose(port.TextBlob("'serif'"), faces, names, text), 0, "quoted generic stays literal")
+	describe(port.TextBlob("Arial"), faces, names, text)
+	port.AssertEq(t, choose(port.TextBlob("Arial"), faces, names, text), 5, "author face precedes alias")
+}
+
 func weight(b []byte, inherited int32) int32 {
 	var t *port.Cells = port.NewCells()
 	csstokens.CssTokenize(t, b)
@@ -72,6 +100,22 @@ func drawing(b []byte, faces *port.Cells, names *port.Cells, text *port.Cells, h
 	var t *port.Cells = port.NewCells()
 	csstokens.CssTokenize(t, b)
 	return fontpick.FpChooseDrawing(b, t, faces, names, text, has, 1576, 400000000, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
+}
+
+func TestSymbolsAreTheLastCharacterFallback(t *testing.T) {
+	var faces *port.Cells = port.NewCells()
+	var names *port.Cells = port.NewCells()
+	var text *port.Cells = port.NewCells()
+	var both *port.Cells = port.NewCells()
+	var symbols *port.Cells = port.NewCells()
+	describe(port.TextBlob("\"nome-bundled Noto Sans Symbols 2\""), faces, names, text)
+	describe(port.TextBlob("Author"), faces, names, text)
+	port.CellsPush(both, 1)
+	port.CellsPush(both, 1)
+	port.CellsPush(symbols, 1)
+	port.CellsPush(symbols, 0)
+	port.AssertEq(t, drawing(port.TextBlob("Unknown"), faces, names, text, both), 1, "symbols wait even when their row precedes an author fallback")
+	port.AssertEq(t, drawing(port.TextBlob("Unknown"), faces, names, text, symbols), 0, "symbols draw when no other face covers the character")
 }
 
 func TestACharacterFallsBackToAFaceThatDrawsIt(t *testing.T) {
