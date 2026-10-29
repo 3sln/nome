@@ -70,6 +70,7 @@ thread_local! {
     /// AND WHAT THE MODULE WANTS GIVEN BACK, in the order it decided -- newest first
     /// at the end of a run. The SDK reads this and calls its provider for each.
     static RELEASED: RefCell<Vec<i32>> = RefCell::new(Vec::new());
+    static MEDIA: RefCell<Vec<Option<nome_api::Medium>>> = RefCell::new(Vec::new());
     static RESULT: RefCell<Vec<u8>> = RefCell::new(Vec::new());
 }
 
@@ -202,12 +203,8 @@ unsafe fn text(p: *const u8, len: i32) -> String {
 // hosts spell configuration as a chain of calls on a value, and a wasm export
 // answers an i32. So the module keeps the value and the SDK holds the index.
 //
-// AND WHAT THIS BUILDER CAN CARRY IS WHAT NEEDS NO CALL BACK INTO THE EMBEDDER --
-// extra sheets and the base URL. A resolver, an expander and a provider are all
-// CALLBACKS, and a callback across this seam is an IMPORT the module declares and
-// the SDK supplies: a different design decision, and the one thing P7.4 leaves for
-// its second slice. The corpus arm says exactly where that boundary falls rather
-// than working around it.
+// The SDK retains callback functions and drives their suspended protocols. Settings
+// and limits are ordinary config values installed when the engine is built.
 
 #[no_mangle]
 pub extern "C" fn nome_config() -> i32 {
@@ -216,6 +213,79 @@ pub extern "C" fn nome_config() -> i32 {
         c.push(nome_api::Config::new());
         (c.len() - 1) as i32
     })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn nome_config_setting(cfg: i32, np: *const u8, nn: i32,
+                                             vp: *const u8, vn: i32) {
+    CONFIGS.with(|c| {
+        if let Some(k) = c.borrow_mut().get_mut(cfg as usize) {
+            k.setting(&text(np, nn), &text(vp, vn));
+        }
+    });
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn nome_config_limit(cfg: i32, np: *const u8, nn: i32, value: i32) {
+    CONFIGS.with(|c| {
+        if let Some(k) = c.borrow_mut().get_mut(cfg as usize) {
+            k.limit(&text(np, nn), value);
+        }
+    });
+}
+
+#[no_mangle]
+pub extern "C" fn nome_medium(inline: i32, first_room: i32, next_room: i32,
+                               mode: i32, dir: i32) -> i32 {
+    MEDIA.with(|ms| {
+        let mut ms = ms.borrow_mut();
+        let value = Some(nome_api::Medium { inline, first_room, next_room, mode, dir });
+        if let Some(i) = ms.iter().position(Option::is_none) {
+            ms[i] = value;
+            return i as i32;
+        }
+        ms.push(value);
+        (ms.len() - 1) as i32
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn nome_medium_drop(h: i32) {
+    MEDIA.with(|ms| {
+        if let Some(slot) = ms.borrow_mut().get_mut(h as usize) { *slot = None; }
+    });
+}
+
+/// Synchronous source path. Async clients expand/resolve, then call nome_emit.
+#[no_mangle]
+pub unsafe extern "C" fn nome_render(eng: i32, p: *const u8, n: i32, medium: i32) -> i32 {
+    ENGINES.with(|es| MEDIA.with(|ms| {
+        match (es.borrow().get(eng as usize), ms.borrow().get(medium as usize)) {
+            (Some(e), Some(Some(m))) => {
+                let bytes = e.render(&text(p, n), *m);
+                let len = bytes.len() as i32;
+                RESULT.with(|r| *r.borrow_mut() = bytes);
+                len
+            }
+            _ => -1,
+        }
+    }))
+}
+
+#[no_mangle]
+pub extern "C" fn nome_emit(eng: i32, h: i32, medium: i32) -> i32 {
+    ENGINES.with(|es| MEDIA.with(|ms| {
+        match (es.borrow().get(eng as usize), ms.borrow().get(medium as usize)) {
+            (Some(e), Some(Some(m))) => with(h, -1, |d| {
+                let mut projection = e.project(d, *m);
+                let bytes = e.emit(&mut projection, d);
+                let n = bytes.len() as i32;
+                RESULT.with(|r| *r.borrow_mut() = bytes);
+                n
+            }),
+            _ => -1,
+        }
+    }))
 }
 
 #[no_mangle]

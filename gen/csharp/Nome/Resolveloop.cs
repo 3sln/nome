@@ -92,6 +92,9 @@ public static class Resolveloop {
     public static int RsLinkImages() {
         return 28;
     }
+    public static int RsLookupCss() {
+        return 29;
+    }
     public static int RsStaticMode() {
         return 0;
     }
@@ -588,10 +591,8 @@ public static class Resolveloop {
                     RsCommand(st, RsDiscoverImage());
                 } else if (phase == 3) {
                     RsCommand(st, RsAttachImage());
-                } else if (nome.Port.CellsAt(rows, (i * 7) + 4) >= 0) {
-                    RsCommand(st, RsAttachCssDensity());
                 } else {
-                    RsCommand(st, RsAttachCss());
+                    RsCommand(st, RsLookupCss());
                 }
             } else if ((phase == 3) && (dependency == 0)) {
                 RsAdvance(st);
@@ -611,6 +612,17 @@ public static class Resolveloop {
                 } else {
                     RsCommand(st, RsFetchImage());
                 }
+            }
+        }
+        if (cmd == RsLookupCss()) {
+            int density = nome.Port.CellsAt(rows, (i * 7) + 4);
+            // An async retry rediscovers cached gradients; an unchanged slot is not a newly filled position.
+            if ((result == 1) && ((density < 0) || (density == handle))) {
+                RsCommand(st, RsDiscoverImage());
+            } else if (density >= 0) {
+                RsCommand(st, RsAttachCssDensity());
+            } else {
+                RsCommand(st, RsAttachCss());
             }
         }
         if (cmd == RsFetchImage()) {

@@ -111,3 +111,7 @@ step             Rust names "run one expander and apply its answer" because
 settle           and the remainder of stage 1, for the same reason
 driver           Rust exposes the expansion loop's state as a value a host can
                  step; Go runs it to the fixpoint inside `Expand`
+
+# D1192 / PR.A0: Config.limit is shared by all four native hosts, so it adds
+# no exception row. C/C++/wasm/JS/pod now expose render, Medium, settings and
+# limits as forwarding bindings; their own gates check PDF bytes and refusals.

@@ -37,6 +37,7 @@ import (
 	"nome/expand"
 	"nome/extension"
 	"nome/impose"
+	"nome/limits"
 	"nome/port"
 	"nome/registry"
 	"nome/resources"
@@ -492,6 +493,7 @@ type Config struct {
 	// setting is read through the port by a call that takes only its own name,
 	// so nothing can hand one down the call graph. `New` installs them.
 	settings map[int32]int32
+	limits   map[int32]int32
 	// Medium is what an `@media` condition is asked against. A print engine's
 	// medium is fixed for a render, which is why `nome.conds` marks rather
 	// than prunes (D216).
@@ -813,15 +815,47 @@ func (c *Config) SettingOf(kind int32) int32 {
 	return port.SettingOf(kind)
 }
 
+// Limit configures a bound by its lowercase NOME_LIMIT_* name.
+func (c *Config) Limit(name string, value int32) *Config {
+	var kind int32
+	switch name {
+	case "rounds":
+		kind = limits.LkRounds()
+	case "depth":
+		kind = limits.LkDepth()
+	case "nodes":
+		kind = limits.LkNodes()
+	case "bytes":
+		kind = limits.LkBytes()
+	case "pages":
+		kind = limits.LkPages()
+	case "resource":
+		kind = limits.LkResource()
+	case "expansions":
+		kind = limits.LkExpansions()
+	default:
+		panic(fmt.Sprintf("`%s` is not a limit nome has. It has: rounds, depth, nodes, bytes, pages, resource, expansions.", name))
+	}
+	if c.limits == nil {
+		c.limits = map[int32]int32{}
+	}
+	c.limits[kind] = value
+	return c
+}
+
 // AND THE CONFIG'S SETTINGS ARE INSTALLED HERE, which is SPEC 5.5's mechanism: a
 // setting is read through the port by a call that takes only its own name, so
 // nothing hands one down the call graph -- the host installs it where the port
-// can see it. Per process, and the last engine built wins, which 5.5 says
-// plainly: an embedder that wants two configurations at once wants two threads.
+// can see it. Go retains process scope for both settings and limits; concurrent
+// configurations require separate processes until an execution-context API exists.
+// The thread-local implementations in the other native hosts follow SPEC 5.5.
 func New(cfg *Config) *Engine {
 	// Default the config before installing its settings.
 	if cfg == nil {
 		cfg = NewConfig()
+	}
+	for k, v := range cfg.limits {
+		port.InstallLimit(k, v, true)
 	}
 	for k, v := range cfg.settings {
 		port.InstallSetting(k, v, true)

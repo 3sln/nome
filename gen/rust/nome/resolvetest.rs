@@ -221,3 +221,27 @@ fn test_resolve_unwrapped_font_reuses_its_fetched_program() {
     crate::port::assert_eq((out).len() as i32, 0, "no duplicate sfnt bytes");
     crate::port::assert_eq(rt_equal(kind, 0, (kind).len() as i32, &crate::port::text_blob("sfnt")[..]), 1, "container kind remains sfnt");
 }
+#[test]
+fn test_resolve_css_retry_counts_only_changed_attachments() {
+    let st: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let names: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let pending: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    rp_want(rows, names, &crate::port::text_blob("data:gradient")[..], 7, 8, 0, 0, 1000000);
+    rs_begin(st);
+    crate::port::cells_set(st, 0, 6);
+    crate::port::cells_set(st, 2, rs_lookup_image());
+    rs_apply(st, rows, names, pending, 1, 0);
+    crate::port::assert_eq(crate::port::cells_at(st, 2), rs_lookup_css(), "a cached URL still needs its CSS slot checked");
+    rs_apply(st, rows, names, pending, 1, 1000000);
+    crate::port::assert_eq(crate::port::cells_at(st, 2), rs_discover_image(), "same handle and density rediscover dependencies without attaching");
+    crate::port::assert_eq(rs_loaded(st), 0, "an async retry does not count the same gradient again");
+    crate::port::cells_set(st, 2, rs_lookup_css());
+    rs_apply(st, rows, names, pending, 1, 2000000);
+    crate::port::assert_eq(crate::port::cells_at(st, 2), rs_attach_css_density(), "changed density reattaches even with the same handle");
+    rs_apply(st, rows, names, pending, 0, 0);
+    crate::port::assert_eq(rs_loaded(st), 1, "density change fills one position");
+    crate::port::cells_set(st, 2, rs_lookup_css());
+    rs_apply(st, rows, names, pending, 0, 1000000);
+    crate::port::assert_eq(crate::port::cells_at(st, 2), rs_attach_css_density(), "a different handle reattaches at the same density");
+}

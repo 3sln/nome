@@ -457,6 +457,9 @@ public final class Document {
                 nome.Resolveloop.rsImagePlan(nodes,attrs,text,rsElements(),medium(),lengthContext(),cfg.viewportWidth,cfg.devicePixelRatio,base,rows,names);
             } else if (cmd==nome.Resolveloop.rsLookupImage()) {
                 im=imgByURL.get(u); result=im==null?0:1;
+            } else if (cmd==nome.Resolveloop.rsLookupCss()) {
+                int b=i*nome.Resolveloop.rsWantStride(); String k=key(nome.Port.cellsAt(rows,b),nome.Port.cellsAt(rows,b+1),nome.Port.cellsAt(rows,b+2),nome.Port.cellsAt(rows,b+3));
+                result=cssImages.get(k)==im?1:0; handle=cssDensity.getOrDefault(k,-1);
             } else if (cmd==nome.Resolveloop.rsBatchImages()) {
                 int n=nome.Port.cellsLen(pending)/nome.Resolveloop.rsTaskStride();
                 java.util.List<Object> decoded=nome.Port.taskRun(n,j->decodeImage(e,raw.get(nome.Port.cellsAt(pending,j*nome.Resolveloop.rsTaskStride()+2)),utf8(rsField(names,pending,j*nome.Resolveloop.rsTaskStride())),nome.Resolveloop.rsStaticMode()));

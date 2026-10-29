@@ -1,0 +1,140 @@
+[
+  {
+    "gate": "unit",
+    "exit": 0,
+    "green": true,
+    "seconds": 33.35
+  },
+  {
+    "gate": "engine",
+    "exit": 0,
+    "green": true,
+    "seconds": 23.15
+  },
+  {
+    "gate": "limits",
+    "exit": 0,
+    "green": true,
+    "seconds": 35.61
+  },
+  {
+    "gate": "settings",
+    "exit": 0,
+    "green": true,
+    "seconds": 60.8
+  },
+  {
+    "gate": "identity",
+    "exit": 0,
+    "green": true,
+    "seconds": 30.9
+  },
+  {
+    "gate": "driver",
+    "exit": 0,
+    "green": true,
+    "seconds": 99.82
+  },
+  {
+    "gate": "check",
+    "exit": 0,
+    "green": true,
+    "seconds": 17.58
+  },
+  {
+    "gate": "harnesses",
+    "exit": 0,
+    "green": true,
+    "seconds": 39.5
+  },
+  {
+    "gate": "hosts",
+    "exit": 0,
+    "green": true,
+    "seconds": 1.08
+  },
+  {
+    "gate": "resources",
+    "exit": 0,
+    "green": true,
+    "seconds": 10.04
+  },
+  {
+    "gate": "ua",
+    "exit": 0,
+    "green": true,
+    "seconds": 1.97
+  },
+  {
+    "gate": "cascade",
+    "exit": 0,
+    "green": true,
+    "seconds": 2.07
+  },
+  {
+    "gate": "values",
+    "exit": 0,
+    "green": true,
+    "seconds": 0.65
+  },
+  {
+    "gate": "computed",
+    "exit": 0,
+    "green": true,
+    "seconds": 1.95
+  },
+  {
+    "gate": "cssgradient",
+    "exit": 0,
+    "green": true,
+    "seconds": 7.23
+  },
+  {
+    "gate": "repeat",
+    "exit": 0,
+    "green": true,
+    "seconds": 52.43
+  },
+  {
+    "gate": "taskport",
+    "exit": 0,
+    "green": true,
+    "seconds": 25.51
+  },
+  {
+    "gate": "acceptance-check",
+    "exit": 0,
+    "green": true,
+    "seconds": 46.82
+  },
+  {
+    "gate": "capi",
+    "exit": 0,
+    "green": true,
+    "seconds": 38.57
+  },
+  {
+    "gate": "wasm",
+    "exit": 0,
+    "green": true,
+    "seconds": 37.29
+  },
+  {
+    "gate": "pod",
+    "exit": 0,
+    "green": true,
+    "seconds": 34.61
+  },
+  {
+    "gate": "embedders",
+    "exit": 0,
+    "green": true,
+    "seconds": 79.14
+  },
+  {
+    "gate": "research-index",
+    "exit": 0,
+    "green": true,
+    "seconds": 0.12
+  }
+]

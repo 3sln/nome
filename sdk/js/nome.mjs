@@ -69,7 +69,7 @@ export class Nome {
       const said = n > 0
         ? FROM.decode(new Uint8Array(mem, this._panicAt, n))
         : "the module trapped and said nothing";
-      const err = new Error("nome: " + said);
+      const err = new Error(said);
       // FATAL AND SAID TO BE: the instance is finished, and an embedder that treated
       // this like an ordinary exception would call into a dead module.
       err.fatal = true;
@@ -133,10 +133,23 @@ export class Nome {
   _free(p, n) { this.#x.nome_dealloc(p, n); }
 }
 
-// WHAT THIS CARRIES IS WHAT NEEDS NO CALLBACK: an extra sheet and the base URL. A
-// resource resolver, an element expander and a value provider are callbacks, and a
-// callback into JavaScript is an IMPORT the module has to declare -- P7.4's second
-// slice, and stated here rather than silently missing.
+/** Page-area geometry in LayoutUnits (1/64 CSS px). */
+export class Medium {
+  get inline() { return this._inline; }
+  get firstRoom() { return this._firstRoom; }
+  get nextRoom() { return this._nextRoom; }
+  get mode() { return this._mode; }
+  get dir() { return this._dir; }
+  constructor(inline, firstRoom, nextRoom, mode = 0, dir = 0) {
+    this._inline = inline;
+    this._firstRoom = firstRoom;
+    this._nextRoom = nextRoom;
+    this._mode = mode;
+    this._dir = dir;
+  }
+}
+
+// Config values live in the module; callback functions stay in the SDK.
 export class Config {
   constructor(nome, x, id) {
     this._nome = nome;
@@ -174,6 +187,27 @@ export class Config {
     const [p, n] = this._nome._send(css);
     this._x.nome_config_sheet(this._id, p, n, origin);
     this._nome._free(p, n);
+    return this;
+  }
+
+  setting(name, value) {
+    const [np, nn] = this._nome._send(name);
+    const [vp, vn] = this._nome._send(value);
+    try {
+      this._nome._guardCall(() => this._x.nome_config_setting(this._id, np, nn, vp, vn));
+    } finally {
+      if (!this._nome.dead) { this._nome._free(np, nn); this._nome._free(vp, vn); }
+    }
+    return this;
+  }
+
+  limit(name, value) {
+    const [p, n] = this._nome._send(name);
+    try {
+      this._nome._guardCall(() => this._x.nome_config_limit(this._id, p, n, value));
+    } finally {
+      if (!this._nome.dead) this._nome._free(p, n);
+    }
     return this;
   }
 
@@ -298,6 +332,24 @@ export class Engine {
   // SPEC §8's stage 2: the positions a `<link>` or an `@import` reserved, filled.
   // AWAITED, in rounds -- see `resolveRounds`. Answers how many were filled, which
   // is the same number the four blocking hosts' `Resolve` answers.
+  async render(source, medium) {
+    const doc = await this.expand(source);
+    try {
+      await this.resolve(doc);
+      const m = this._x.nome_medium(medium.inline, medium.firstRoom,
+                                    medium.nextRoom, medium.mode, medium.dir);
+      try {
+        const n = this._nome._guardCall(() => this._x.nome_emit(this._id, doc._h, m));
+        if (n < 0) throw new Error("nome: cannot emit document");
+        return new Uint8Array(this._x.memory.buffer, this._x.nome_result_ptr(), n).slice();
+      } finally {
+        if (!this._nome.dead) this._x.nome_medium_drop(m);
+      }
+    } finally {
+      if (!this._nome.dead) doc.drop();
+    }
+  }
+
   async resolve(doc) {
     return resolveRounds(this, doc);
   }

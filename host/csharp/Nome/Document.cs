@@ -575,6 +575,10 @@ public sealed class Document {
                 nome.Resolveloop.RsImagePlan(Nodes,Attrs,Text,RsElements(),Medium(),LengthContext(),Cfg.ViewportWidth,Cfg.DevicePixelRatio,baseData,rows,names);
             } else if (cmd==nome.Resolveloop.RsLookupImage()) {
                 imgByURL.TryGetValue(u,out im); result=im==null?0:1;
+            } else if (cmd==nome.Resolveloop.RsLookupCss()) {
+                int b=i*nome.Resolveloop.RsWantStride(); string k=Key(nome.Port.CellsAt(rows,b),nome.Port.CellsAt(rows,b+1),nome.Port.CellsAt(rows,b+2),nome.Port.CellsAt(rows,b+3));
+                nome.Image prior; result=cssImages.TryGetValue(k,out prior) && object.ReferenceEquals(prior,im)?1:0;
+                int density; handle=cssDensity.TryGetValue(k,out density)?density:-1;
             } else if (cmd==nome.Resolveloop.RsBatchImages()) {
                 int n=nome.Port.CellsLen(pending)/nome.Resolveloop.RsTaskStride();
                 System.Collections.Generic.IList<object> decoded=nome.Port.TaskRun(n,j=>DecodeImage(e,raw[nome.Port.CellsAt(pending,j*nome.Resolveloop.RsTaskStride()+2)],Utf8(RsField(names,pending,j*nome.Resolveloop.RsTaskStride())),nome.Resolveloop.RsStaticMode()));

@@ -2363,7 +2363,8 @@ a value. §6 makes the core pure and single-threaded, so "the values in force" i
 well defined per thread — but two configurations used alternately on one thread
 are two answers from one table, and nome cannot notice. A host installs them
 when an engine is built from a config, and an embedder that wants two
-configurations at once wants two threads.
+configurations at once wants two threads. The Go host has not yet implemented
+this isolation; its existing process-scope exception remains open in PR.A0 (§8.2).
 
 **And the environment is the POKE and not the surface.** `NOME_LIMIT_DEPTH` and
 `NOME_SETTING_PROFILE_PART` are how a gate reaches in from outside without
@@ -2871,6 +2872,58 @@ viewport, and the viewport is the MEDIUM. So an absolute length is what
 back (§9.1) without anybody having said what it will be rendered onto.
 
 ---
+
+### 8.2 Rendering through bindings (D1192)
+
+The C, C++, wasm/JavaScript and babashka pod surfaces expose the same rendering
+pipeline as the four native hosts. All layout, resource policy and PDF decisions
+remain kin's; the bindings convert arguments, own handles/buffers, and drive I/O.
+
+`Medium(inline, first_room, next_room, mode, dir)` describes page-area geometry
+in LayoutUnits (1/64 CSS px). The two rooms are the first and subsequent block-axis
+spaces; mode and direction use kin's writing-mode codes (horizontal-tb/ltr = 0/0).
+Author `@page` rules retain their existing precedence over the supplied fallback.
+
+| Binding | Construct a medium | Render PDF bytes | Configure a job |
+| --- | --- | --- | --- |
+| C | `nome_medium_new(inline, first_room, next_room, mode, dir)` | `nome_render(engine, source, length, medium, &length)` | `nome_config_setting`, `nome_config_limit` |
+| C++ | `nome::Medium(inline, first_room, next_room, mode=0, dir=0)` | `engine.render(source, medium)` → `std::vector<uint8_t>` | `Config::setting`, `Config::limit` |
+| JS/TS | `new Medium(inline, firstRoom, nextRoom, mode=0, dir=0)` | `await engine.render(source, medium)` → owned `Uint8Array` | `config.setting`, `config.limit` |
+| pod | `(medium inline first-room next-room mode dir)` | `(render engine source medium)` → hex PDF bytes | `config-setting`, `config-limit` |
+
+C returns caller-owned bytes freed by `nome_bytes_free(ptr, length)`. A failed
+render returns NULL, clears the output length and exposes the named error through
+`nome_last_error`; setting/limit configuration returns 0 or -1. C++ owns the same
+bytes and throws `nome::Error`. JS awaits its existing expander and resource loops
+before project/emit, copies the output out of wasm memory, and drops the temporary
+document and medium. A wasm panic retains the existing fatal-instance semantics.
+The raw wasm `nome_render` is synchronous; asynchronous callers use the staged
+`nome_emit` endpoint after expansion and resolution.
+
+The pod's one-call `render` accepts a source whose dependencies can resolve
+synchronously (including data URLs). A client using expanders or external I/O
+steps the existing expansion/resolve protocol, then calls `(emit engine document
+medium)` and decodes the hex bytes. The pod continues after a named refusal.
+
+Every main host accepts `Config.limit(name, integer)` (with its language's spelling).
+The names are `rounds`, `depth`, `nodes`, `bytes`, `pages`, `resource`, and
+`expansions`; an unknown name is a named configuration error. A later assignment
+replaces that name's earlier value. Values reach the same kin checks as the
+`NOME_LIMIT_*` pokes, with the same defaults and named breach sentences. Building
+an engine installs them with settings (§5.5); configured values take precedence
+over environment variables. Wasm uses this configuration route without an
+environment. The existing installation lifetime remains: values last until
+replaced on the execution thread, including after an engine is dropped. Go retains
+its existing process-scoped settings installation for limits as well; concurrent
+Go configurations require separate processes until an explicit execution-context
+surface replaces that shared state. Rust, Java and C# installation is per thread,
+and wasm installation is local to its module instance.
+
+`bb capi`, `bb wasm`, `bb pod` and `bb embedders` compare acceptance invoice/report
+PDFs and geometry controls to the Rust host, require settings to move the bytes,
+and compare configured node/page breaches under contradictory environment pokes.
+The native-host check exercises all seven limit names, replacement, and thread
+isolation where the host provides thread-local installation.
 
 ## 9. Conformance and testing
 

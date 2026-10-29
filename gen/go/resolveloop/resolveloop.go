@@ -135,6 +135,10 @@ func RsLinkImages() int32 {
 	return 28
 }
 
+func RsLookupCss() int32 {
+	return 29
+}
+
 func RsStaticMode() int32 {
 	return 0
 }
@@ -663,10 +667,8 @@ func RsApply(st *port.Cells, rows *port.Cells, names *port.Bytes, pending *port.
 				rsCommand(st, RsDiscoverImage())
 			} else if phase == 3 {
 				rsCommand(st, RsAttachImage())
-			} else if port.CellsAt(rows, (i*7)+4) >= 0 {
-				rsCommand(st, RsAttachCssDensity())
 			} else {
-				rsCommand(st, RsAttachCss())
+				rsCommand(st, RsLookupCss())
 			}
 		} else if (phase == 3) && (dependency == 0) {
 			rsAdvance(st)
@@ -686,6 +688,17 @@ func RsApply(st *port.Cells, rows *port.Cells, names *port.Bytes, pending *port.
 			} else {
 				rsCommand(st, RsFetchImage())
 			}
+		}
+	}
+	if cmd == RsLookupCss() {
+		var density int32 = port.CellsAt(rows, (i*7)+4)
+		// An async retry rediscovers cached gradients; an unchanged slot is not a newly filled position.
+		if (result == 1) && ((density < 0) || (density == handle)) {
+			rsCommand(st, RsDiscoverImage())
+		} else if density >= 0 {
+			rsCommand(st, RsAttachCssDensity())
+		} else {
+			rsCommand(st, RsAttachCss())
 		}
 	}
 	if cmd == RsFetchImage() {

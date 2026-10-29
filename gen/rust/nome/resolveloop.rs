@@ -101,6 +101,9 @@ pub fn rs_build_inline() -> i32 {
 pub fn rs_link_images() -> i32 {
     return 28;
 }
+pub fn rs_lookup_css() -> i32 {
+    return 29;
+}
 pub fn rs_static_mode() -> i32 {
     return 0;
 }
@@ -597,10 +600,8 @@ pub fn rs_apply(mut st: &mut crate::port::Cells, rows: &mut crate::port::Cells, 
                 rs_command(st, rs_discover_image());
             } else if phase == 3 {
                 rs_command(st, rs_attach_image());
-            } else if crate::port::cells_at(rows, (i * 7) + 4) >= 0 {
-                rs_command(st, rs_attach_css_density());
             } else {
-                rs_command(st, rs_attach_css());
+                rs_command(st, rs_lookup_css());
             }
         } else if (phase == 3) && (dependency == 0) {
             rs_advance(st);
@@ -620,6 +621,17 @@ pub fn rs_apply(mut st: &mut crate::port::Cells, rows: &mut crate::port::Cells, 
             } else {
                 rs_command(st, rs_fetch_image());
             }
+        }
+    }
+    if cmd == rs_lookup_css() {
+        let density: i32 = crate::port::cells_at(rows, (i * 7) + 4);
+        // An async retry rediscovers cached gradients; an unchanged slot is not a newly filled position.
+        if (result == 1) && ((density < 0) || (density == handle)) {
+            rs_command(st, rs_discover_image());
+        } else if density >= 0 {
+            rs_command(st, rs_attach_css_density());
+        } else {
+            rs_command(st, rs_attach_css());
         }
     }
     if cmd == rs_fetch_image() {

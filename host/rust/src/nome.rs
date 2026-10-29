@@ -462,6 +462,7 @@ pub struct Config {
     /// setting is read through the port by a call that takes only its own name, so
     /// nothing can hand one down the call graph. `Engine::new` installs them.
     settings: Vec<(i32, i32)>,
+    limits: Vec<(i32, i32)>,
 }
 
 /// The one place the EMBEDDER'S SPELLINGS live.
@@ -586,6 +587,7 @@ impl Default for Config {
         Config {
             provider: None,
             settings: Vec::new(),
+            limits: Vec::new(),
             expanders: Vec::new(),
             viewport_width: 800 * 64,
             viewport_height: 600 * 64,
@@ -633,6 +635,24 @@ impl Config {
     /// question with one answer per embedder and a list would make the order matter.
     pub fn provider(&mut self, p: Rc<dyn Provider>) {
         self.provider = Some(p);
+    }
+
+    /// A configured bound, installed with settings when the engine is built.
+    /// Names match NOME_LIMIT_* in lowercase; config takes precedence over env.
+    pub fn limit(&mut self, name: &str, value: i32) {
+        use crate::nome::limits as lk;
+        let kind = match name {
+            "rounds" => lk::lk_rounds(),
+            "depth" => lk::lk_depth(),
+            "nodes" => lk::lk_nodes(),
+            "bytes" => lk::lk_bytes(),
+            "pages" => lk::lk_pages(),
+            "resource" => lk::lk_resource(),
+            "expansions" => lk::lk_expansions(),
+            _ => panic!("`{}` is not a limit nome has. It has: rounds, depth, nodes, bytes, pages, resource, expansions.", name),
+        };
+        self.limits.retain(|(k, _)| *k != kind);
+        self.limits.push((kind, value));
     }
 
     /// A job setting, BY THE NAME AN EMBEDDER WOULD USE -- SPEC §2.2, §2.3, §12.2.
@@ -714,6 +734,9 @@ impl Engine {
     /// §5.5 says plainly: an embedder that wants two configurations at once wants
     /// two threads.
     pub fn new(cfg: &Config) -> Engine {
+        for (kind, v) in cfg.limits.iter() {
+            port::install_limit(*kind, Some(*v));
+        }
         for (kind, v) in cfg.settings.iter() {
             port::install_setting(*kind, Some(*v));
         }
@@ -2425,6 +2448,11 @@ impl Document {
                 resolveloop::rs_image_plan(&mut self.nodes,&mut self.attrs,&mut self.text,&mut els,&mut medium,&mut ctx,self.cfg.viewport_width,self.cfg.device_pixel_ratio,&base,&mut rows,&mut names);
             } else if cmd==resolveloop::rs_lookup_image() {
                 let hit=self.img_by_url.get(&u).copied(); result=hit.is_some() as i32; image=hit.unwrap_or(0);
+            } else if cmd==resolveloop::rs_lookup_css() {
+                let b=i as i32*resolveloop::rs_want_stride();
+                let k=(port::cells_at(&rows,b),port::cells_at(&rows,b+1),port::cells_at(&rows,b+2),port::cells_at(&rows,b+3));
+                result=(self.css_images.get(&k)==Some(&image)) as i32;
+                handle=self.css_density.get(&k).copied().unwrap_or(-1);
             } else if cmd==resolveloop::rs_batch_images() {
                 let n=(port::cells_len(&pending)/resolveloop::rs_task_stride()) as usize;
                 let svg_cache=&e.svg_cache;

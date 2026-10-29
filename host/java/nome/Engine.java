@@ -32,6 +32,25 @@ public final class Engine {
         final java.util.Map<Integer, Integer> settings =
             new java.util.LinkedHashMap<>();
 
+        final java.util.Map<Integer, Integer> limits = new java.util.LinkedHashMap<>();
+
+        /** Configured bound; takes precedence over NOME_LIMIT_*. */
+        public Config limit(String name, int value) {
+            int kind;
+            switch (name) {
+            case "rounds": kind = nome.Limits.lkRounds(); break;
+            case "depth": kind = nome.Limits.lkDepth(); break;
+            case "nodes": kind = nome.Limits.lkNodes(); break;
+            case "bytes": kind = nome.Limits.lkBytes(); break;
+            case "pages": kind = nome.Limits.lkPages(); break;
+            case "resource": kind = nome.Limits.lkResource(); break;
+            case "expansions": kind = nome.Limits.lkExpansions(); break;
+            default: throw new IllegalArgumentException("`" + name + "` is not a limit nome has. It has: rounds, depth, nodes, bytes, pages, resource, expansions.");
+            }
+            limits.put(kind, value);
+            return this;
+        }
+
         /**
          * A job setting BY THE NAME AN EMBEDDER WOULD USE -- SPEC 2.2, 2.3,
          * 12.2. `setting("conformance", "PDF/A-2a")`,
@@ -316,6 +335,9 @@ public final class Engine {
      * threads.
      */
     public Engine(Config cfg) {
+        for (java.util.Map.Entry<Integer, Integer> e : cfg.limits.entrySet()) {
+            nome.Port.installLimit(e.getKey(), e.getValue(), true);
+        }
         for (java.util.Map.Entry<Integer, Integer> e : cfg.settings.entrySet()) {
             nome.Port.installSetting(e.getKey().intValue(),
                                      e.getValue().intValue(), true);

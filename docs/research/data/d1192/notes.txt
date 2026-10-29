@@ -1,0 +1,12 @@
+D1192 A0 local validation, 2026-10-28T19:07:21.288546-06:00
+
+Initial working tree clean. All gates foreground and sequential, exit 0 with no FAIL.
+Four compiled assertion-RED mutations restored in finally; source text verified; emit, full unit and engine run after restoration.
+Native Config.limit uses all seven spellings, replaces earlier assignments, and wins over contradictory env.
+Java/C# thread isolation tested. Go remains process-scoped like its existing settings and A0 remains partial pending an execution-context decision.
+The old HEAD JS SDK reproduced the pre-existing gradient row resolve count 3 vs native 2. Kin now skips counting an unchanged CSS attachment while still discovering dependencies.
+Four plain/tagged invoice/report PDFs are unchanged from before that accounting fix. Geometry controls were strengthened afterwards: 106px blocks distinguish first/next rooms; writing mode and direction use distinct values to detect swapped fields.
+The initial full-font debug probe was stopped; bounded tracked SubsetLatin data URLs and optimized render probe builds replace it.
+Two fixture corrections: compare Uint8Array bytes through Buffer rather than prototype identity; the scratch-output control needs lang/title under PDF/UA.
+JS panic text is forwarded without an extra SDK prefix, so limit error sentences agree verbatim.
+No workflow dispatched, package published or repository made public. Postcommit drift precedes push.

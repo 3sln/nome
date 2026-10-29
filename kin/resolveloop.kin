@@ -49,6 +49,8 @@
 (defn ^:pub ^I32 rs-discover-image [] (return 26))
 (defn ^:pub ^I32 rs-build-inline [] (return 27))
 (defn ^:pub ^I32 rs-link-images [] (return 28))
+;; Storage identity and density of the CSS slot, after a URL cache hit.
+(defn ^:pub ^I32 rs-lookup-css [] (return 29))
 (defn ^:pub ^I32 rs-static-mode [] (return 0))
 (defn ^:pub ^I32 rs-decode-mode [^Cells rows ^I32 i]
   (if (== (cells-at rows (+ (* i 7) 1)) -2) (return 1)) (return 0))
@@ -271,13 +273,19 @@
         (if (== phase 2) (rs-advance st)
           (if (== dependency 1) (rs-command st (rs-discover-image))
           (if (== phase 3) (rs-command st (rs-attach-image))
-            (if (>= (cells-at rows (+ (* i 7) 4)) 0) (rs-command st (rs-attach-css-density)) (rs-command st (rs-attach-css))))))
+            (rs-command st (rs-lookup-css)))))
         (if (and (== phase 3) (== dependency 0)) (rs-advance st)
           (let [^:mut ^I32 duplicate 0 ^:mut ^I32 p 0 ^Bytes url (new-bytes)]
             (rs-url-of rows names i 7 url)
             (while (< p (cells-len pending))
               (do (if (== (rs-same names (cells-at pending p) (cells-at pending (+ p 1)) (bytes-blob url)) 1) (set duplicate 1)) (set p (+ p 3))))
             (if (and (== phase 2) (== duplicate 1)) (rs-advance st) (rs-command st (rs-fetch-image)))))))
+    (if (== cmd (rs-lookup-css))
+      (let [^I32 density (cells-at rows (+ (* i 7) 4))]
+        (comment "An async retry rediscovers cached gradients; an unchanged slot is not a newly filled position.")
+        (if (and (== result 1) (or (< density 0) (== density handle)))
+          (rs-command st (rs-discover-image))
+          (if (>= density 0) (rs-command st (rs-attach-css-density)) (rs-command st (rs-attach-css))))))
     (if (== cmd (rs-fetch-image))
       (do (rs-defer st result)
           (if (== result 0)

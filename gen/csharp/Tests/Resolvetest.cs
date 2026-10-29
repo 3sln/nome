@@ -217,4 +217,28 @@ public static class Resolvetest {
         nome.Port.AssertEq(nome.Port.BytesLen(@out), 0, "no duplicate sfnt bytes");
         nome.Port.AssertEq(RtEqual(kind, 0, nome.Port.BytesLen(kind), nome.Port.TextBlob("sfnt")), 1, "container kind remains sfnt");
     }
+    [Xunit.Fact]
+    public static void TestResolveCssRetryCountsOnlyChangedAttachments() {
+        nome.Port.Cells st = nome.Port.NewCells();
+        nome.Port.Cells rows = nome.Port.NewCells();
+        nome.Port.Bytes names = nome.Port.NewBytes();
+        nome.Port.Cells pending = nome.Port.NewCells();
+        Resolveplan.RpWant(rows, names, nome.Port.TextBlob("data:gradient"), 7, 8, 0, 0, 1000000);
+        Resolveloop.RsBegin(st);
+        nome.Port.CellsSet(st, 0, 6);
+        nome.Port.CellsSet(st, 2, Resolveloop.RsLookupImage());
+        Resolveloop.RsApply(st, rows, names, pending, 1, 0);
+        nome.Port.AssertEq(nome.Port.CellsAt(st, 2), Resolveloop.RsLookupCss(), "a cached URL still needs its CSS slot checked");
+        Resolveloop.RsApply(st, rows, names, pending, 1, 1000000);
+        nome.Port.AssertEq(nome.Port.CellsAt(st, 2), Resolveloop.RsDiscoverImage(), "same handle and density rediscover dependencies without attaching");
+        nome.Port.AssertEq(Resolveloop.RsLoaded(st), 0, "an async retry does not count the same gradient again");
+        nome.Port.CellsSet(st, 2, Resolveloop.RsLookupCss());
+        Resolveloop.RsApply(st, rows, names, pending, 1, 2000000);
+        nome.Port.AssertEq(nome.Port.CellsAt(st, 2), Resolveloop.RsAttachCssDensity(), "changed density reattaches even with the same handle");
+        Resolveloop.RsApply(st, rows, names, pending, 0, 0);
+        nome.Port.AssertEq(Resolveloop.RsLoaded(st), 1, "density change fills one position");
+        nome.Port.CellsSet(st, 2, Resolveloop.RsLookupCss());
+        Resolveloop.RsApply(st, rows, names, pending, 0, 1000000);
+        nome.Port.AssertEq(nome.Port.CellsAt(st, 2), Resolveloop.RsAttachCssDensity(), "a different handle reattaches at the same density");
+    }
 }

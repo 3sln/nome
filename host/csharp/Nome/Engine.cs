@@ -23,6 +23,24 @@ public sealed class Engine {
         internal readonly System.Collections.Generic.Dictionary<int, int> Settings
             = new();
 
+        internal readonly System.Collections.Generic.Dictionary<int, int> Limits = new();
+
+        /// Configured bound; takes precedence over NOME_LIMIT_*.
+        public Config Limit(string name, int value) {
+            int kind = name switch {
+                "rounds" => nome.Limits.LkRounds(),
+                "depth" => nome.Limits.LkDepth(),
+                "nodes" => nome.Limits.LkNodes(),
+                "bytes" => nome.Limits.LkBytes(),
+                "pages" => nome.Limits.LkPages(),
+                "resource" => nome.Limits.LkResource(),
+                "expansions" => nome.Limits.LkExpansions(),
+                _ => throw new System.ArgumentException("`" + name + "` is not a limit nome has. It has: rounds, depth, nodes, bytes, pages, resource, expansions."),
+            };
+            Limits[kind] = value;
+            return this;
+        }
+
         /// A job setting BY THE NAME AN EMBEDDER WOULD USE -- SPEC 2.2, 2.3, 12.2.
         /// `Setting("conformance", "PDF/A-2a")`, `Setting("duplex",
         /// "flip-long-edge")`, `Setting("n-up", "4")`.
@@ -279,6 +297,9 @@ public sealed class Engine {
     /// can see it. The last engine built wins, which 5.5 says plainly: an embedder
     /// that wants two configurations at once wants two threads.
     public Engine(Config cfg) {
+        foreach (var kv in cfg.Limits) {
+            nome.Port.InstallLimit(kv.Key, kv.Value, true);
+        }
         foreach (var kv in cfg.Settings) {
             nome.Port.InstallSetting(kv.Key, kv.Value, true);
         }

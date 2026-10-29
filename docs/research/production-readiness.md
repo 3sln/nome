@@ -125,3 +125,68 @@ reserved, unlisted or recently indexed packages. Recheck before release.
 
 No package upload, name reservation, release, or registry mutation was performed.
 `@3sln/nome-fonts` is a future B1/F artifact, outside these four requested checks.
+
+## A0 binding implementation (D1192)
+
+C exposes `nome_medium_new`, `nome_render`, `nome_config_setting` and
+`nome_config_limit`; C++ forwards them with owned PDF vectors and exceptions.
+The wasm ABI adds the corresponding configuration and rendering exports, plus a
+staged emitter. JS/TS exports `Medium` and `Engine.render`, awaits the existing
+expansion/resource protocols, copies PDF bytes out of linear memory and releases
+its temporary document/medium. The pod exposes `medium`, `render`, `emit`,
+`config-setting` and `config-limit`; PDF bytes use its existing hex transport.
+Client-controlled external resource resolution ends with `emit`.
+
+All four main hosts accept configured limits using the seven existing lowercase
+names. Building an engine installs them through the port; config wins over the
+environment, and wasm needs no environment. Java and C# settings were actually
+process-global despite SPEC §5.5; both settings and limits now use thread-local
+storage, like Rust. **Go remains an explicit open part of A0:** its existing
+settings installation is process-global, and limits currently follow it. Go has
+no supported goroutine-local storage API; independent concurrent configurations
+need an explicit execution-context design. An asynchronous clarification was
+raised during implementation; no user decision has been assumed. Separate Go
+processes retain isolation in the meantime.
+
+The first wasm gate found a pre-existing discrepancy on the existing
+`a-gradient-does-not-consume-an-image-index` corpus row: native resolve returned
+2, while JS accumulated 3 over its deferred-resource rounds. Running the original
+HEAD SDK against the module reproduced exactly that one discrepancy. Kin now
+asks storage for a cached CSS slot's image identity and density, counts only
+changed attachments, and still discovers SVG dependencies on an unchanged slot.
+The new law covers unchanged slots, changed density and changed image handles.
+Hosts add only the map reads for that command. No PDF/layout change is intended.
+JS also forwards panic text without adding a `nome:` prefix, so a configured
+limit breach has exactly the native Rust sentence; fatal-instance behavior is
+unchanged.
+
+`kin/scripts/binding-render` is shared test infrastructure called from the four
+binding/embedder gates. It adapts the tracked acceptance invoice and audit report
+with the tracked Latin subset font and logo embedded as data URLs, then compares
+plain/tagged outputs and two fallback-medium geometries against Rust (six PDFs
+per arm). The bounded subset avoids embedding a 397KiB font URL token; the first
+unoptimized full-font experiment was stopped before any result was accepted.
+Contradictory environment pokes prove native config precedence. Node/page breaches
+are compared byte-for-byte as error text; all seven native limit spellings and
+replacement are read back through the actual port. Java/C# thread isolation,
+owned JS output, the raw wasm render export, awaited JS expander/resource calls,
+and pod client-controlled resolve/emit have independent checks. C and pod render
+probe builds use optimization so this is a practical real-document gate.
+
+Final gate and mutation evidence is recorded under `data/d1192/`.
+
+Final validation: 23 sequential foreground gates exit 0 with no `FAIL`, including
+all four binding/embedder gates, unit (1405 per Go/Rust/C#), engine (3347/3347),
+limits/settings, identity with the four-host locale matrix, driver/check/harnesses,
+resources/cascade/computed/values/gradients, repeat/taskport, research-index and
+acceptance-check (72/72). Seven comparison arms produce 42 PDFs identical to Rust;
+14 configured node/page refusal sentences agree exactly. Four plain/tagged
+invoice/report PDFs are unchanged from before the resolve-count correction.
+Geometry controls use 106px blocks to distinguish first/subsequent rooms, and
+distinct mode/direction values to expose swapped arguments. Four compiled
+assertion-RED mutants (C setting, wasm limit, pod medium, kin retry accounting)
+restore in `finally`; re-emission and full unit/engine follow restoration. The
+original sources and removed mutation lock were verified before the final sweep.
+No acceptance fixture, contract, reference or threshold was changed. Postcommit
+drift runs before push. Go execution-thread isolation remains open; PR.A0 is
+intentionally marked partial rather than claiming that requirement is complete.

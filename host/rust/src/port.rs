@@ -281,6 +281,9 @@ pub fn entropy_seed() -> i64 {
 
 // @kin:link:form:limit-of: {:template "crate::port::limit_of({0})" :arity 1}
 pub fn limit_of(kind: i32) -> i32 {
+    if let Some(v) = INSTALLED_LIMITS.with(|m| m.borrow().get(&kind).copied()) {
+        return v;
+    }
     let (name, default) = limit_spec(kind);
     match std::env::var(format!("NOME_LIMIT_{}", name)) {
         Ok(v) => v.parse().unwrap_or(default),
@@ -323,6 +326,8 @@ pub fn setting_of(kind: i32) -> i32 {
 }
 
 thread_local! {
+    static INSTALLED_LIMITS: std::cell::RefCell<std::collections::HashMap<i32, i32>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
     /// The settings a host has installed -- see `setting_of`. PER THREAD, because
     /// §6 makes the core single-threaded and "the values in force" is only well
     /// defined there; two configurations used alternately on one thread are two
@@ -404,10 +409,19 @@ where
     out.into_iter().map(|x| x.expect("every task answered")).collect()
 }
 
+/// Installs a configured bound for this thread, or clears it with `None`.
+/// Configured values take precedence over the environment (SPEC §5.5).
+pub fn install_limit(kind: i32, value: Option<i32>) {
+    INSTALLED_LIMITS.with(|m| {
+        let mut m = m.borrow_mut();
+        match value {
+            None => { m.remove(&kind); }
+            Some(v) => { m.insert(kind, v); }
+        }
+    });
+}
+
 /// Installs a setting for this thread, or clears it with `None`.
-///
-/// NOT AN `unsafe` DOOR AND NOT A SECRET: this is the mechanism SPEC §5.5
-/// describes, and every host layer needs it because every host layer has a config.
 pub fn install_setting(kind: i32, value: Option<i32>) {
     INSTALLED.with(|m| {
         let mut m = m.borrow_mut();

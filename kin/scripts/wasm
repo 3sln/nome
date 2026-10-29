@@ -179,7 +179,7 @@ then
     # AND THE MESSAGE STARTS WITH NOME'S OWN SENTENCE, with no `panicked at
     # nome_api.rs:1295:9` in front of it: the file and line are the host's
     # internals and an embedder cannot act on them.
-    "true true nome: this document carries 2 registry comments"*"refuses"*)
+    "true true this document carries 2 registry comments"*"refuses"*)
       echo "  ok   a refused document arrives with nome's own wording" ;;
     *)
       echo "  FAIL a refusal did not arrive as a named error:"
@@ -1273,6 +1273,8 @@ else
   echo "$out" | sed 's/^/    /' | head -12
   bad=1
 fi
+
+if ! "$repo/kin/scripts/binding-render" wasm "$work"; then bad=1; fi
 
 [ -n "$bad" ] && exit 1
 exit 0

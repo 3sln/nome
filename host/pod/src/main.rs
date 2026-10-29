@@ -425,6 +425,7 @@ fn unhex(s: &str) -> Vec<u8> {
 // not a dead pod.
 
 thread_local! {
+    static MEDIA: RefCell<Vec<nome_api::Medium>> = RefCell::new(Vec::new());
     static CONFIGS: RefCell<Vec<nome_api::Config>> = RefCell::new(Vec::new());
     static ENGINES: RefCell<Vec<nome_api::Engine>> = RefCell::new(Vec::new());
     static DOCS: RefCell<Vec<Option<nome_api::Document>>> = RefCell::new(Vec::new());
@@ -499,6 +500,7 @@ const VARS: &[&str] = &[
     "config", "config-sheet", "config-base-url", "config-viewport",
     "config-expander", "config-resolver", "config-provider",
     "engine", "expand", "parse", "settle", "resolve",
+    "config-setting", "config-limit", "medium", "render", "emit",
     "driver", "driver-next", "driver-apply", "driver-drop",
     "driver-force", "driver-pending", "driver-has-expander", "driver-path",
     "is-custom", "live", "resource",
@@ -534,6 +536,37 @@ fn invoke(var: &str, a: &[Json]) -> Json {
             c.push(nome_api::Config::new());
             Json::Num((c.len() - 1) as f64)
         }),
+        "config-setting" | "config-limit" => {
+            CONFIGS.with(|c| {
+                if let Some(k) = c.borrow_mut().get_mut(arg(0).i32() as usize) {
+                    if var == "config-setting" { k.setting(&arg(1).text(), &arg(2).text()); }
+                    else { k.limit(&arg(1).text(), arg(2).i32()); }
+                }
+            });
+            Json::Null
+        }
+        "medium" => MEDIA.with(|ms| {
+            let mut ms = ms.borrow_mut();
+            ms.push(nome_api::Medium { inline: arg(0).i32(), first_room: arg(1).i32(),
+                next_room: arg(2).i32(), mode: arg(3).i32(), dir: arg(4).i32() });
+            Json::Num((ms.len() - 1) as f64)
+        }),
+        // PDF bytes use the same hex transport as supplied resources.
+        // Client-driven expansion/resolution ends with emit(engine, doc, medium).
+        "render" | "emit" => ENGINES.with(|es| MEDIA.with(|ms| {
+            match (es.borrow().get(arg(0).i32() as usize),
+                   ms.borrow().get(arg(2).i32() as usize)) {
+                (Some(e), Some(m)) => {
+                    let bytes = if var == "render" { e.render(&arg(1).text(), *m) }
+                        else { with_doc(arg(1).i32(), Vec::new(), |d| {
+                            let mut projection = e.project(d, *m);
+                            e.emit(&mut projection, d)
+                        }) };
+                    Json::Str(bytes.iter().map(|b| format!("{:02x}", b)).collect())
+                }
+                _ => Json::Null,
+            }
+        })),
         "config-sheet" => {
             let (cfg, css, origin) = (arg(0).i32(), arg(1).text(), arg(2).i32());
             CONFIGS.with(|c| {

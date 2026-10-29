@@ -888,6 +888,14 @@ func (d *Document) Resolve(e *Engine) int {
 		case resolveloop.RsLookupImage():
 			im = d.imgByURL[string(url.V)]
 			result = rsFlag(im != nil)
+		case resolveloop.RsLookupCss():
+			b := i * resolveloop.RsWantStride()
+			key := imgKey{port.CellsAt(rows, b), port.CellsAt(rows, b+1), port.CellsAt(rows, b+2), port.CellsAt(rows, b+3)}
+			result = rsFlag(d.cssImages[key] == im)
+			handle = -1
+			if density, ok := d.cssDensity[key]; ok {
+				handle = density
+			}
 		case resolveloop.RsBatchImages():
 			n := int(port.CellsLen(pending) / resolveloop.RsTaskStride())
 			decoded := port.TaskRun(n, func(j int) any {

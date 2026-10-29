@@ -55,7 +55,7 @@ cp host/pod/src/main.rs "$work/pod/podmain.rs"
   echo "}"
   cat "$work/pod/podmain.rs"
 } > "$work/pod/main.rs"
-if (cd "$work/pod" && rustc --edition 2021 -A warnings -o nome-pod main.rs \
+if (cd "$work/pod" && rustc -O --edition 2021 -A warnings -o nome-pod main.rs \
       > "$work/build.err" 2>&1); then
   echo "  ok   the pod builds -- $(wc -c < "$work/pod/nome-pod" | tr -d ' ') bytes"
 else
@@ -548,6 +548,8 @@ if [ -n "$podArm" ] && [ -n "$goArm" ]; then
     bad=1
   fi
 fi
+
+if ! "$repo/kin/scripts/binding-render" pod "$work"; then bad=1; fi
 
 [ -n "$bad" ] && exit 1
 exit 0

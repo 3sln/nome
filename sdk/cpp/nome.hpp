@@ -183,6 +183,17 @@ struct Provider {
     std::function<void(void *)> release;
 };
 
+/// Page-area geometry in LayoutUnits (1/64 CSS px).
+class Medium {
+public:
+    Medium(int32_t inline_size, int32_t first_room, int32_t next_room,
+           int32_t mode = 0, int32_t dir = 0)
+        : raw_(nome_medium_new(inline_size, first_room, next_room, mode, dir)) {}
+    nome_medium raw() const { return raw_; }
+private:
+    nome_medium raw_;
+};
+
 class Engine;
 
 class Config {
@@ -194,6 +205,18 @@ public:
     Config(const Config &) = delete;
     Config &operator=(const Config &) = delete;
     Config(Config &&o) noexcept : raw_(o.raw_) { o.raw_ = nullptr; }
+
+    Config &setting(std::string_view name, std::string_view value) {
+        if (nome_config_setting(raw_, name.data(), static_cast<int32_t>(name.size()),
+                                value.data(), static_cast<int32_t>(value.size())) < 0)
+            throw Error(detail::last_error());
+        return *this;
+    }
+    Config &limit(std::string_view name, int32_t value) {
+        if (nome_config_limit(raw_, name.data(), static_cast<int32_t>(name.size()), value) < 0)
+            throw Error(detail::last_error());
+        return *this;
+    }
 
     Config &sheet(std::string_view css, int32_t origin) {
         nome_config_sheet(raw_, css.data(), static_cast<int32_t>(css.size()),
@@ -426,6 +449,17 @@ public:
                                        static_cast<int32_t>(src.size()));
         if (!d) throw Error(detail::last_error());
         return Document(d);
+    }
+
+    std::vector<uint8_t> render(std::string_view source, Medium medium) const {
+        int32_t n = 0;
+        const uint8_t *p = nome_render(raw_, source.data(),
+                                      static_cast<int32_t>(source.size()), medium.raw(), &n);
+        if (!p) throw Error(detail::last_error());
+        // Own the allocation while copying, including if vector allocation throws.
+        auto free_bytes = [n](const uint8_t *b) { nome_bytes_free(b, n); };
+        std::unique_ptr<const uint8_t, decltype(free_bytes)> owned(p, free_bytes);
+        return std::vector<uint8_t>(p, p + n);
     }
 
     /// Stage 2. Throws on a breached limit.

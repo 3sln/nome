@@ -4,7 +4,7 @@
             [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop blob-len blob-u8]]
             [nome.resourcepolicy :refer [rr-cacheable]]
             [nome.resolveplan :refer [rp-ref rp-url rp-value rp-source rp-want rp-font rp-font-raw rp-density rp-trim]]
-            [nome.resolveloop :refer [rs-begin rs-next rs-apply rs-sheet-input rs-cache-sheet rs-imported rs-at rs-result rs-loaded rs-deferred rs-fetch-sheet rs-build-sheet rs-clone-sheet rs-mark-sheet rs-cascade rs-plan-images rs-lookup-image rs-fetch-image rs-batch-images rs-attach-image rs-discover-image rs-link-images rs-plan-css rs-plan-objects rs-lookup-object rs-fetch-object rs-store-object rs-plan-fonts rs-font-plan rs-lookup-face rs-fetch-face rs-decode-face rs-append-face]]
+            [nome.resolveloop :refer [rs-begin rs-next rs-apply rs-sheet-input rs-cache-sheet rs-imported rs-at rs-result rs-loaded rs-deferred rs-fetch-sheet rs-build-sheet rs-clone-sheet rs-mark-sheet rs-cascade rs-plan-images rs-lookup-image rs-lookup-css rs-attach-css-density rs-fetch-image rs-batch-images rs-attach-image rs-discover-image rs-link-images rs-plan-css rs-plan-objects rs-lookup-object rs-fetch-object rs-store-object rs-plan-fonts rs-font-plan rs-lookup-face rs-fetch-face rs-decode-face rs-append-face]]
             [nome.tree :refer [build]]
             [nome.dom :refer [node-count node-at nf-tag]]
             [nome.tags :refer [tag-img]]
@@ -153,3 +153,21 @@
     (assert-eq (rp-font-raw) 2 "raw-program result discriminator")
     (assert-eq (bytes-len out) 0 "no duplicate sfnt bytes")
     (assert-eq (rt-equal kind 0 (bytes-len kind) (text-blob "sfnt")) 1 "container kind remains sfnt")))
+
+(deftest test-resolve-css-retry-counts-only-changed-attachments
+  (let [^Cells st (new-cells) ^Cells rows (new-cells) ^Bytes names (new-bytes) ^Cells pending (new-cells)]
+    (rp-want rows names (text-blob "data:gradient") 7 8 0 0 1000000)
+    (rs-begin st) (cells-set st 0 6) (cells-set st 2 (rs-lookup-image))
+    (rs-apply st rows names pending 1 0)
+    (assert-eq (cells-at st 2) (rs-lookup-css) "a cached URL still needs its CSS slot checked")
+    (rs-apply st rows names pending 1 1000000)
+    (assert-eq (cells-at st 2) (rs-discover-image) "same handle and density rediscover dependencies without attaching")
+    (assert-eq (rs-loaded st) 0 "an async retry does not count the same gradient again")
+    (cells-set st 2 (rs-lookup-css))
+    (rs-apply st rows names pending 1 2000000)
+    (assert-eq (cells-at st 2) (rs-attach-css-density) "changed density reattaches even with the same handle")
+    (rs-apply st rows names pending 0 0)
+    (assert-eq (rs-loaded st) 1 "density change fills one position")
+    (cells-set st 2 (rs-lookup-css))
+    (rs-apply st rows names pending 0 1000000)
+    (assert-eq (cells-at st 2) (rs-attach-css-density) "a different handle reattaches at the same density")))

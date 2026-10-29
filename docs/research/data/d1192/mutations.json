@@ -1,0 +1,42 @@
+[
+  {
+    "mutant": "c-setting",
+    "gate": "capi",
+    "exit": 1,
+    "assertion_red": true,
+    "evidence": "c PDF differs from Rust: case 1",
+    "path": "host/c/src/lib.rs",
+    "original": "k.setting(&text(name, name_len), &text(value, value_len));",
+    "mutation": "let mut ignored = nome_api::Config::new(); ignored.setting(&text(name, name_len), &text(value, value_len));"
+  },
+  {
+    "mutant": "wasm-limit",
+    "gate": "wasm",
+    "exit": 1,
+    "assertion_red": true,
+    "evidence": "configured nodes limit did not breach",
+    "path": "host/wasm/src/lib.rs",
+    "original": "k.limit(&text(np, nn), value);",
+    "mutation": "let _ = (np, nn, value);"
+  },
+  {
+    "mutant": "pod-medium",
+    "gate": "pod",
+    "exit": 1,
+    "assertion_red": true,
+    "evidence": "pod PDF differs from Rust: case 5",
+    "path": "host/pod/src/main.rs",
+    "original": "next_room: arg(2).i32(), mode: arg(3).i32(), dir: arg(4).i32()",
+    "mutation": "next_room: arg(2).i32(), mode: 0, dir: arg(4).i32()"
+  },
+  {
+    "mutant": "retry-count",
+    "gate": "unit",
+    "exit": 1,
+    "assertion_red": true,
+    "evidence": "same handle and density rediscover dependencies without attaching",
+    "path": "kin/resolveloop.kin",
+    "original": "(and (== result 1) (or (< density 0) (== density handle)))",
+    "mutation": "(and (== result 0) (or (< density 0) (== density handle)))"
+  }
+]

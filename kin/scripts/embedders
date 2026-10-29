@@ -2188,4 +2188,6 @@ else
   bad=1
 fi
 
+if ! "$repo/kin/scripts/binding-render" embedders "$work"; then bad=1; fi
+
 [ "$bad" = 0 ] || exit 1

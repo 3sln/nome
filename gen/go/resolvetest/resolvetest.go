@@ -228,3 +228,27 @@ func TestResolveUnwrappedFontReusesItsFetchedProgram(t *testing.T) {
 	port.AssertEq(t, port.BytesLen(out), 0, "no duplicate sfnt bytes")
 	port.AssertEq(t, rtEqual(kind, 0, port.BytesLen(kind), port.TextBlob("sfnt")), 1, "container kind remains sfnt")
 }
+
+func TestResolveCssRetryCountsOnlyChangedAttachments(t *testing.T) {
+	var st *port.Cells = port.NewCells()
+	var rows *port.Cells = port.NewCells()
+	var names *port.Bytes = port.NewBytes()
+	var pending *port.Cells = port.NewCells()
+	resolveplan.RpWant(rows, names, port.TextBlob("data:gradient"), 7, 8, 0, 0, 1000000)
+	resolveloop.RsBegin(st)
+	port.CellsSet(st, 0, 6)
+	port.CellsSet(st, 2, resolveloop.RsLookupImage())
+	resolveloop.RsApply(st, rows, names, pending, 1, 0)
+	port.AssertEq(t, port.CellsAt(st, 2), resolveloop.RsLookupCss(), "a cached URL still needs its CSS slot checked")
+	resolveloop.RsApply(st, rows, names, pending, 1, 1000000)
+	port.AssertEq(t, port.CellsAt(st, 2), resolveloop.RsDiscoverImage(), "same handle and density rediscover dependencies without attaching")
+	port.AssertEq(t, resolveloop.RsLoaded(st), 0, "an async retry does not count the same gradient again")
+	port.CellsSet(st, 2, resolveloop.RsLookupCss())
+	resolveloop.RsApply(st, rows, names, pending, 1, 2000000)
+	port.AssertEq(t, port.CellsAt(st, 2), resolveloop.RsAttachCssDensity(), "changed density reattaches even with the same handle")
+	resolveloop.RsApply(st, rows, names, pending, 0, 0)
+	port.AssertEq(t, resolveloop.RsLoaded(st), 1, "density change fills one position")
+	port.CellsSet(st, 2, resolveloop.RsLookupCss())
+	resolveloop.RsApply(st, rows, names, pending, 0, 1000000)
+	port.AssertEq(t, port.CellsAt(st, 2), resolveloop.RsAttachCssDensity(), "a different handle reattaches at the same density")
+}

@@ -72,6 +72,26 @@ void nome_config_sheet(nome_config *cfg, const char *css, int32_t len,
 void nome_config_base_url(nome_config *cfg, const char *url, int32_t len);
 void nome_config_viewport(nome_config *cfg, int32_t width, int32_t height);
 
+/* Configuration errors return -1 and set nome_last_error; success returns 0.
+ * Bound names: rounds, depth, nodes, bytes, pages, resource, expansions.
+ * Engines install configured values with settings, ahead of NOME_LIMIT_*. */
+int32_t nome_config_setting(nome_config *cfg, const char *name, int32_t name_len,
+                            const char *value, int32_t value_len);
+int32_t nome_config_limit(nome_config *cfg, const char *name, int32_t name_len,
+                          int32_t value);
+
+/* Page-area geometry in LayoutUnits (1/64 CSS px). Mode/dir are kin writing-mode
+ * codes: horizontal-tb=0, ltr=0. First/next room are block-axis space. */
+typedef struct {
+    int32_t inline_size, first_room, next_room, mode, dir;
+} nome_medium;
+nome_medium nome_medium_new(int32_t inline_size, int32_t first_room,
+                             int32_t next_room, int32_t mode, int32_t dir);
+/* Owned PDF bytes, freed with nome_bytes_free(ptr, *out_len).
+ * On error returns NULL, clears *out_len and sets nome_last_error. */
+const uint8_t *nome_render(const nome_engine *eng, const char *source, int32_t len,
+                            nome_medium medium, int32_t *out_len);
+
 /* What an expander answers. EVERY PART IS OPTIONAL and an empty part is a part
  * DECLINED (SPEC §2.0.1): a declined shadow root is not a failure, and the
  * element is still recorded as expanded. The pointers are the expander's and are

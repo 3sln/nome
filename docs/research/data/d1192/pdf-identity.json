@@ -1,0 +1,88 @@
+{
+  "cases": [
+    {
+      "case": 0,
+      "bytes": 18629,
+      "sha256": "5fa14a82e821b053238d937f24407f2c70299cb257d1402990be21b45ba449f9",
+      "retained_arm_comparisons": [
+        "c",
+        "cpp",
+        "js",
+        "pod"
+      ],
+      "matches_pre_accounting_fix": true
+    },
+    {
+      "case": 1,
+      "bytes": 21923,
+      "sha256": "32c18951a0578dc6e3b7468efe9006efb3fbabcc945ea103ce7ae9c35bfba493",
+      "retained_arm_comparisons": [
+        "c",
+        "cpp",
+        "js",
+        "pod"
+      ],
+      "matches_pre_accounting_fix": true
+    },
+    {
+      "case": 2,
+      "bytes": 30565,
+      "sha256": "128ebf92a13c405077a0b353234d33f2f8710277b903650d63ccc00580ccfdbc",
+      "retained_arm_comparisons": [
+        "c",
+        "cpp",
+        "js",
+        "pod"
+      ],
+      "matches_pre_accounting_fix": true
+    },
+    {
+      "case": 3,
+      "bytes": 49692,
+      "sha256": "49a1496bb33adfe5ffa517d84b09cf1bc40ddbadb51f2437a029647e53d46d6e",
+      "retained_arm_comparisons": [
+        "c",
+        "cpp",
+        "js",
+        "pod"
+      ],
+      "matches_pre_accounting_fix": true
+    },
+    {
+      "case": 4,
+      "bytes": 2425,
+      "sha256": "5b26f9e0c14bb1dbc15783872c4199d090da728533c65061731dabbeebfd4db3",
+      "retained_arm_comparisons": [
+        "c",
+        "cpp",
+        "js",
+        "pod"
+      ],
+      "matches_pre_accounting_fix": "new room/ABI controls"
+    },
+    {
+      "case": 5,
+      "bytes": 2139,
+      "sha256": "03d08691e7aa3a5df47f3281ff3e19f6249767d049bcd28e7b68dfdbb4efb4c0",
+      "retained_arm_comparisons": [
+        "c",
+        "cpp",
+        "js",
+        "pod"
+      ],
+      "matches_pre_accounting_fix": "new room/ABI controls"
+    }
+  ],
+  "all_arms": [
+    "c",
+    "cpp",
+    "js",
+    "pod",
+    "go",
+    "java",
+    "csharp"
+  ],
+  "comparisons": 42,
+  "native_arm_evidence": "gate-embedders.txt.gz; its work tree is automatically removed",
+  "fixture_generator_sha256": "8928b69bdd0d940adc428383471c04526dc7f697f985cb3f74a6322e7ae55874"
+}

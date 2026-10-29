@@ -286,6 +286,54 @@ pub unsafe extern "C" fn nome_config_provider(cfg: *mut nome_api::Config,
     }
 }
 
+/// Page-area geometry in LayoutUnits (1/64 CSS px), passed by value.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct NomeMedium {
+    inline: i32,
+    first_room: i32,
+    next_room: i32,
+    mode: i32,
+    dir: i32,
+}
+
+#[no_mangle]
+pub extern "C" fn nome_medium_new(inline: i32, first_room: i32, next_room: i32,
+                                   mode: i32, dir: i32) -> NomeMedium {
+    NomeMedium { inline, first_room, next_room, mode, dir }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn nome_render(eng: *const nome_api::Engine,
+                                      src: *const u8, len: i32,
+                                      m: NomeMedium, out_len: *mut i32) -> *const u8 {
+    if !out_len.is_null() { *out_len = 0; }
+    let Some(e) = eng.as_ref() else { return std::ptr::null() };
+    let s = text(src, len);
+    guard(std::ptr::null(), || {
+        let bytes = e.render(&s, nome_api::Medium {
+            inline: m.inline, first_room: m.first_room, next_room: m.next_room,
+            mode: m.mode, dir: m.dir,
+        }).into_boxed_slice();
+        if !out_len.is_null() { *out_len = bytes.len() as i32; }
+        Box::into_raw(bytes) as *const u8
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn nome_config_setting(cfg: *mut nome_api::Config,
+    name: *const u8, name_len: i32, value: *const u8, value_len: i32) -> i32 {
+    let Some(k) = cfg.as_mut() else { return -1 };
+    guard(-1, || { k.setting(&text(name, name_len), &text(value, value_len)); 0 })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn nome_config_limit(cfg: *mut nome_api::Config,
+    name: *const u8, name_len: i32, value: i32) -> i32 {
+    let Some(k) = cfg.as_mut() else { return -1 };
+    guard(-1, || { k.limit(&text(name, name_len), value); 0 })
+}
+
 // --- the engine and the document ---------------------------------------------
 
 #[no_mangle]

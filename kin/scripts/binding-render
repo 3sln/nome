@@ -1,0 +1,369 @@
+#!/usr/bin/env python3
+"""A0: real PDF identity and configured-limit refusals through each public binding.
+
+Called by capi/wasm/pod/embedders after their normal checks. Fixtures embed their
+tracked font/image bytes as data URLs so the same source crosses every ABI. The
+async JS and pod paths additionally fetch an external stylesheet before emission.
+Every arm runs with contradictory environment pokes: configured values must win.
+"""
+import base64
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+repo = Path.cwd()
+mode, build = sys.argv[1], Path(sys.argv[2])
+work = build / "binding-render"
+work.mkdir(exist_ok=True)
+env = dict(os.environ, NOME_LIMIT_NODES="1", NOME_LIMIT_PAGES="0",
+           NOME_SETTING_PROFILE_UA="0")
+
+def run(args, cwd=None, input=None):
+    r = subprocess.run([str(a) for a in args], cwd=cwd, env=env, input=input,
+                       text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=240)
+    if r.returncode:
+        raise RuntimeError(f"{' '.join(map(str, args[:3]))}: {r.returncode}\n{r.stdout[-3000:]}\n{r.stderr[-5000:]}")
+    return r.stdout
+
+
+def put(name, text):
+    p = work / name
+    p.write_text(text)
+    return p
+
+
+def assemble(directory):
+    directory.mkdir(exist_ok=True)
+    (directory / "nome.rs").write_text("\n".join(
+        f'#[path = {json.dumps(str(p))}] pub mod {p.stem};'
+        for p in sorted((repo / "gen/rust/nome").glob("*.rs"))))
+    for name, src in [("port", "port"), ("resources", "resources"), ("nome_api", "nome")]:
+        shutil.copyfile(repo / f"host/rust/src/{src}.rs", directory / f"{name}.rs")
+
+
+# Stock data: decoding still goes through the ordinary kin resource pipeline.
+for name in ["invoice-services", "report-audit"]:
+    source = (repo / f"test/acceptance/{name}.html").read_text()
+    for rel, mime in [("fonts/LiberationSansBold.ttf", "font/ttf"), ("assets/logo.jpg", "image/jpeg")]:
+        if rel in source:
+            # Keep the ABI corpus bounded: a 26KiB tracked Latin subset serves
+            # the invoice/report instead of embedding a 397KiB URL token.
+            asset = repo / "test/fonts/SubsetLatin.ttf" if mime == "font/ttf" else repo / "test/acceptance" / rel
+            b = asset.read_bytes()
+            source = source.replace(rel, "data:" + mime + ";base64," + base64.b64encode(b).decode())
+    put(name + ".html", source)
+# No @page size: the medium's dimensions and writing-mode fields affect these bytes.
+put("geometry.html", '<!doctype html><html lang="en"><title>Rooms</title><style>body{margin:0}div{height:106px;background:#369;margin:3px}</style>' + '<div></div>' * 12 + '</html>')
+# Plain/tagged acceptance documents and two geometries, including vertical/RTL.
+CASES = [("invoice-services", 0, [38400, 51200, 51200, 0, 0]),
+         ("invoice-services", 1, [38400, 51200, 51200, 0, 0]),
+         ("report-audit", 0, [38400, 51200, 51200, 0, 0]),
+         ("report-audit", 1, [38400, 51200, 51200, 0, 0]),
+         ("geometry", 0, [19200, 12800, 16000, 0, 1]),
+         ("geometry", 0, [25600, 16000, 19200, 1, 0])]
+put("cases.json", json.dumps(CASES))
+
+RUST = r'''
+#![allow(dead_code,unused_mut,unused_variables,unused_parens)]
+mod nome; mod nome_api; mod port; mod resources;
+use nome_api::{Config,Engine,Medium};
+fn config(ua: bool) -> Config {
+    let mut c = Config::new(); c.setting("pdf-ua", if ua {"yes"} else {"no"});
+    c.limit("nodes", 20000); c.limit("pages", 1000); c
+}
+fn main() {
+    std::panic::set_hook(Box::new(|_| {}));
+    let root = std::env::args().nth(1).unwrap();
+    let cases = [
+      ("invoice-services",false,[38400,51200,51200,0,0]),
+      ("invoice-services",true,[38400,51200,51200,0,0]),
+      ("report-audit",false,[38400,51200,51200,0,0]),
+      ("report-audit",true,[38400,51200,51200,0,0]),
+      ("geometry",false,[19200,12800,16000,0,1]),
+      ("geometry",false,[25600,16000,19200,1,0])];
+    for (i,(name,ua,a)) in cases.iter().enumerate() {
+        let c=config(*ua); let e=Engine::new(&c);
+        let src=std::fs::read_to_string(format!("{root}/{name}.html")).unwrap();
+        let bytes=e.render(&src,Medium{inline:a[0],first_room:a[1],next_room:a[2],mode:a[3],dir:a[4]});
+        std::fs::write(format!("{root}/rust-{i}.pdf"),bytes).unwrap();
+    }
+    // Read every configured kind through the actual port, including replacement.
+    for (i,name) in ["rounds","depth","nodes","bytes","pages","resource","expansions"].iter().enumerate() {
+        let mut c=config(false); c.limit(name,123); c.limit(name,321);
+        let _e=Engine::new(&c); assert_eq!(port::limit_of(i as i32),321);
+        port::install_limit(i as i32,None);
+    }
+    for name in ["nodes","pages"] {
+        let mut c=config(false); c.limit(name,0); let e=Engine::new(&c);
+        let got=std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| e.render("<p>limit</p>",Medium{inline:19200,first_room:12800,next_room:16000,mode:0,dir:0})));
+        let p=got.expect_err("configured bound must breach");
+        let msg=p.downcast_ref::<String>().cloned().unwrap_or_else(||p.downcast_ref::<&str>().unwrap().to_string());
+        std::fs::write(format!("{root}/rust-{name}.txt"),msg).unwrap();
+    }
+}
+'''
+
+C = r'''
+#include "nome.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+static void check(int b) { if(!b) { fprintf(stderr,"binding assertion failed\n"); exit(1); } }
+static nome_config *config(int ua) {
+    nome_config *c=nome_config_new(); check(c!=NULL);
+    check(nome_config_setting(c,"pdf-ua",6,ua?"yes":"no",ua?3:2)==0);
+    check(nome_config_limit(c,"nodes",5,20000)==0);
+    check(nome_config_limit(c,"pages",5,1000)==0); return c;
+}
+int main(int argc,char **argv) {
+ const char *names[]={"invoice-services","invoice-services","report-audit","report-audit","geometry","geometry"};
+ int a[][5]={{38400,51200,51200,0,0},{38400,51200,51200,0,0},{38400,51200,51200,0,0},{38400,51200,51200,0,0},{19200,12800,16000,0,1},{25600,16000,19200,1,0}};
+ char path[4096];
+ for(int i=0;i<6;i++) {
+    nome_config *c=config(i==1||i==3); nome_engine *e=nome_engine_new(c); check(e!=NULL);
+    snprintf(path,sizeof(path),"%s/%s.html",argv[1],names[i]); FILE *f=fopen(path,"rb"); check(f!=NULL);
+    fseek(f,0,SEEK_END); long n=ftell(f); rewind(f); char *s=malloc(n); check(fread(s,1,n,f)==(size_t)n); fclose(f);
+    int len=-1; const uint8_t *b=nome_render(e,s,(int)n,nome_medium_new(a[i][0],a[i][1],a[i][2],a[i][3],a[i][4]),&len);
+    check(b!=NULL && len>0); snprintf(path,sizeof(path),"%s/c-%d.pdf",argv[1],i); f=fopen(path,"wb"); check(f!=NULL); check(fwrite(b,1,len,f)==(size_t)len); fclose(f);
+    nome_bytes_free(b,len); free(s); nome_engine_free(e); nome_config_free(c);
+ }
+ for(int i=0;i<2;i++) {
+    const char *name=i?"pages":"nodes"; nome_config *c=config(0);
+    check(nome_config_limit(c,name,5,0)==0); nome_engine *e=nome_engine_new(c);
+    int len=123; const uint8_t *b=nome_render(e,"<p>limit</p>",12,nome_medium_new(19200,12800,16000,0,0),&len);
+    check(b==NULL && len==0); nome_str msg=nome_last_error();
+    snprintf(path,sizeof(path),"%s/c-%s.txt",argv[1],name); FILE *f=fopen(path,"wb"); check(f!=NULL); fwrite(msg.ptr,1,msg.len,f); fclose(f); nome_str_free(msg);
+    nome_engine_free(e); nome_config_free(c);
+ }
+ nome_config *c=config(0); check(nome_config_limit(c,"typo",4,1)==-1);
+ check(nome_config_setting(c,"pdf-ua",6,"typo",4)==-1); nome_config_free(c);
+ return 0;
+}
+'''
+
+CPP = r'''
+#include "nome.hpp"
+#include <fstream>
+#include <iterator>
+#include <cassert>
+int main(int argc,char **argv) {
+ std::string root=argv[1];
+ const char *names[]={"invoice-services","invoice-services","report-audit","report-audit","geometry","geometry"};
+ int a[][5]={{38400,51200,51200,0,0},{38400,51200,51200,0,0},{38400,51200,51200,0,0},{38400,51200,51200,0,0},{19200,12800,16000,0,1},{25600,16000,19200,1,0}};
+ for(int i=0;i<6;i++) {
+   nome::Config c; c.setting("pdf-ua",i==1||i==3?"yes":"no").limit("nodes",20000).limit("pages",1000);
+   nome::Engine e(c); std::ifstream f(root+"/"+names[i]+".html");
+   std::string src((std::istreambuf_iterator<char>(f)),{});
+   auto bytes=e.render(src,nome::Medium(a[i][0],a[i][1],a[i][2],a[i][3],a[i][4]));
+   std::ofstream out(root+"/cpp-"+std::to_string(i)+".pdf",std::ios::binary); out.write(reinterpret_cast<const char*>(bytes.data()),bytes.size());
+ }
+ for(auto name:{"nodes","pages"}) {
+   nome::Config c; c.setting("pdf-ua","no").limit("nodes",20000).limit("pages",1000).limit(name,0);
+   nome::Engine e(c); bool refused=false;
+   try { e.render("<p>limit</p>",nome::Medium(19200,12800,16000)); }
+   catch(const nome::Error &err) { refused=true; std::ofstream(root+"/cpp-"+name+".txt")<<err.what(); }
+   assert(refused);
+ }
+ bool refused=false;
+ try { nome::Config c; c.limit("typo",1); } catch(const nome::Error&) { refused=true; }
+ assert(refused);
+}
+'''
+
+JS = r'''
+import fs from 'node:fs';
+import assert from 'node:assert/strict';
+const [sdk,wasm,root]=process.argv.slice(2);
+const {load,Medium}=await import(sdk);
+const cases=JSON.parse(fs.readFileSync(root+'/cases.json'));
+const nome=await load(wasm);
+for (const [i,[name,ua,a]] of cases.entries()) {
+  const e=nome.config().setting('pdf-ua',ua?'yes':'no').limit('nodes',20000).limit('pages',1000).build();
+  const bytes=await e.render(fs.readFileSync(`${root}/${name}.html`,'utf8'),new Medium(...a));
+  assert.ok(bytes instanceof Uint8Array);
+  fs.writeFileSync(`${root}/js-${i}.pdf`,bytes);
+  if (i === 0) {
+    // Also exercise the synchronous raw wasm export, below the async SDK path.
+    const [p,n]=nome._send(fs.readFileSync(`${root}/${name}.html`,'utf8'));
+    const m=e._x.nome_medium(...a);
+    try {
+      const len=nome._guardCall(()=>e._x.nome_render(e._id,p,n,m));
+      assert.ok(len>0);
+      const raw=new Uint8Array(e._x.memory.buffer,e._x.nome_result_ptr(),len).slice();
+      assert.deepEqual(Buffer.from(raw),fs.readFileSync(root+'/rust-0.pdf'));
+    } finally { nome._free(p,n); e._x.nome_medium_drop(m); }
+  }
+  // Output must be owned, even after another call overwrites the result buffer.
+  await e.render('<!doctype html><html lang=en><title>Another</title><div style="width:40px;height:40px;background:red"></div></html>',new Medium(19200,12800,16000));
+  assert.deepEqual(Buffer.from(bytes),fs.readFileSync(`${root}/js-${i}.pdf`));
+}
+for (const name of ['nodes','pages']) {
+  const n=await load(wasm);
+  const e=n.config().setting('pdf-ua','no').limit('nodes',20000).limit('pages',1000).limit(name,0).build();
+  let refused=false;
+  try { await e.render('<p>limit</p>',new Medium(19200,12800,16000)); }
+  catch(err) { refused=true; assert.equal(err.fatal,true); assert.equal(n.dead,true); fs.writeFileSync(`${root}/js-${name}.txt`,err.message); }
+  assert.ok(refused, `configured ${name} limit did not breach`);
+}
+// Await both expansion and external resource delivery before projecting.
+const source=fs.readFileSync(root+'/invoice-services.html','utf8');
+let fetched=0,expanded=0;
+const e=nome.config().setting('pdf-ua','no').limit('nodes',20000).limit('pages',1000)
+ .resolver('mem',async url=>{await Promise.resolve(); fetched++; assert.equal(url,'mem:sheet'); return new TextEncoder().encode('body{color:#182634}');})
+ .expander('x-probe',async()=>{await Promise.resolve();expanded++;return {};}).build();
+const bytes=await e.render(source.replace('</head>','<link rel="stylesheet" href="mem:sheet"></head>').replace('</body>','<x-probe></x-probe></body>'),new Medium(...cases[0][2]));
+assert.equal(fetched,1); assert.equal(expanded,1);
+assert.deepEqual(Buffer.from(bytes),fs.readFileSync(root+'/rust-0.pdf'));
+'''
+
+POD = r'''
+(require '[babashka.pods :as pods] '[cheshire.core :as json])
+(def binary (first *command-line-args*))
+(def root (second *command-line-args*))
+(def loaded (pods/load-pod binary))
+(require '[pod.nome :as n])
+  (defn check [b] (when-not b (throw (ex-info "binding assertion failed" {}))))
+  (defn config [ua]
+    (let [c (n/config)] (n/config-setting c "pdf-ua" (if ua "yes" "no"))
+      (n/config-limit c "nodes" 20000) (n/config-limit c "pages" 1000) c))
+  (defn unhex [s] (byte-array (map #(unchecked-byte (Integer/parseInt (apply str %) 16)) (partition 2 s))))
+  (defn save [path b] (with-open [out (java.io.FileOutputStream. path)] (.write out b)))
+  (doseq [[i [name ua a]] (map-indexed vector (json/parse-string (slurp (str root "/cases.json"))))]
+    (let [c (config (= ua 1)) e (n/engine c) m (apply n/medium a)
+          b (n/render e (slurp (str root "/" name ".html")) m)]
+      (check (string? b)) (save (str root "/pod-" i ".pdf") (unhex b))))
+  (doseq [name ["nodes" "pages"]]
+    (let [c (config false) _ (n/config-limit c name 0) e (n/engine c) m (n/medium 19200 12800 16000 0 0)
+          msg (try (n/render e "<p>limit</p>" m) "no refusal" (catch Exception err (.getMessage err)))]
+      (check (not= msg "no refusal")) (spit (str root "/pod-" name ".txt") msg)))
+  ;; The client-controlled resolve path ends in emit; no unresolved PDF shortcut.
+  (let [c (config false) _ (n/config-resolver c "mem") e (n/engine c)
+        src (clojure.string/replace (slurp (str root "/invoice-services.html")) "</head>" "<link rel=stylesheet href=\"mem:sheet\"></head>")
+        d (n/expand e src) _ (n/resolve e d) wanted (n/wanted d)]
+    (check (= wanted ["mem:sheet"]))
+    (n/supply d "mem:sheet" "626f64797b636f6c6f723a233138323633347d")
+    (n/resolve e d)
+    (save (str root "/pod-async.pdf") (unhex (n/emit e d (n/medium 38400 51200 51200 0 0))))
+    (n/drop d))
+  (pods/unload-pod loaded)
+'''
+
+
+def compare(arm):
+    for i in range(len(CASES)):
+        expected = (work / f"rust-{i}.pdf").read_bytes()
+        actual = (work / f"{arm}-{i}.pdf").read_bytes()
+        assert expected.startswith(b"%PDF-") and actual == expected, f"{arm} PDF differs from Rust: case {i}"
+    for name in ["nodes", "pages"]:
+        expected = (work / f"rust-{name}.txt").read_text()
+        actual = (work / f"{arm}-{name}.txt").read_text()
+        assert actual == expected, f"{arm} configured {name} breach differs: {actual!r} vs {expected!r}"
+    print(f"  ok   {arm}: six PDFs byte-identical to Rust; configured nodes/pages breach identically (config wins over env)")
+
+def native_hosts():
+    GO = r'''
+package main
+import("fmt";"os";"nome/nome";"nome/port")
+func check(b bool){if !b{panic("binding assertion failed")}}
+func cfg(ua bool)*nome.Config{c:=nome.NewConfig(); v:="no";if ua{v="yes"};c.Setting("pdf-ua",v);c.Limit("nodes",20000);c.Limit("pages",1000);return c}
+func caught(f func())(s string){defer func(){if r:=recover();r!=nil{s=fmt.Sprint(r)}}();f();return "no refusal"}
+func main(){root:=os.Args[1];names:=[]string{"invoice-services","invoice-services","report-audit","report-audit","geometry","geometry"}
+ a:=[][5]int32{{38400,51200,51200,0,0},{38400,51200,51200,0,0},{38400,51200,51200,0,0},{38400,51200,51200,0,0},{19200,12800,16000,0,1},{25600,16000,19200,1,0}}
+ for i,name:=range names {c:=cfg(i==1||i==3);e:=nome.New(c);s,err:=os.ReadFile(root+"/"+name+".html");check(err==nil);m:=nome.Medium{Inline:a[i][0],FirstRoom:a[i][1],NextRoom:a[i][2],Mode:a[i][3],Dir:a[i][4]};check(os.WriteFile(fmt.Sprintf("%s/go-%d.pdf",root,i),e.Render(string(s),m),0600)==nil)}
+ for i,name:=range []string{"rounds","depth","nodes","bytes","pages","resource","expansions"}{c:=cfg(false);c.Limit(name,123);c.Limit(name,321);nome.New(c);check(port.LimitOf(int32(i))==321);port.InstallLimit(int32(i),0,false)}
+ for _,name:=range []string{"nodes","pages"}{c:=cfg(false);c.Limit(name,0);e:=nome.New(c);msg:=caught(func(){e.Render("<p>limit</p>",nome.Medium{Inline:19200,FirstRoom:12800,NextRoom:16000})});check(msg!="no refusal");check(os.WriteFile(root+"/go-"+name+".txt",[]byte(msg),0600)==nil)}
+ check(caught(func(){cfg(false).Limit("typo",1)})!="no refusal")
+}
+'''
+    JAVA = r'''
+import java.nio.file.*;
+public class BindingRender {
+ static void check(boolean b){if(!b)throw new AssertionError("binding assertion failed");}
+ static nome.Engine.Config cfg(boolean ua){return nome.Engine.newConfig().setting("pdf-ua",ua?"yes":"no").limit("nodes",20000).limit("pages",1000);}
+ public static void main(String[]args)throws Exception{String root=args[0];
+ String[]names={"invoice-services","invoice-services","report-audit","report-audit","geometry","geometry"};
+ int[][]a={{38400,51200,51200,0,0},{38400,51200,51200,0,0},{38400,51200,51200,0,0},{38400,51200,51200,0,0},{19200,12800,16000,0,1},{25600,16000,19200,1,0}};
+ for(int i=0;i<6;i++){var c=cfg(i==1||i==3);var e=new nome.Engine(c);var bytes=e.render(Files.readString(Path.of(root,names[i]+".html")),new nome.Medium(a[i][0],a[i][1],a[i][2],a[i][3],a[i][4]));Files.write(Path.of(root,"java-"+i+".pdf"),bytes);}
+ String[]limits={"rounds","depth","nodes","bytes","pages","resource","expansions"};
+ for(int i=0;i<limits.length;i++){var c=cfg(false);c.limit(limits[i],123).limit(limits[i],321);new nome.Engine(c);check(nome.Port.limitOf(i)==321);nome.Port.installLimit(i,0,false);}
+ for(String name:new String[]{"nodes","pages"}){var c=cfg(false).limit(name,0);var e=new nome.Engine(c);boolean refused=false;try{e.render("<p>limit</p>",new nome.Medium(19200,12800,16000,0,0));}catch(RuntimeException err){refused=true;Files.writeString(Path.of(root,"java-"+name+".txt"),err.getMessage());}check(refused);}
+ // A thread's engine must not change the invoking thread's settings or limits.
+ new nome.Engine(cfg(true));
+ var failure=new java.util.concurrent.atomic.AtomicReference<Throwable>();
+ Thread t=new Thread(()->{try{check(nome.Port.limitOf(nome.Limits.lkNodes())==1);check(nome.Port.settingOf(nome.Settings.skProfileUa())==0);new nome.Engine(cfg(false).limit("nodes",5));check(nome.Port.limitOf(nome.Limits.lkNodes())==5);}catch(Throwable err){failure.set(err);}});
+ t.start();t.join();if(failure.get()!=null)throw new AssertionError(failure.get());
+ check(nome.Port.limitOf(nome.Limits.lkNodes())==20000);check(nome.Port.settingOf(nome.Settings.skProfileUa())==1);
+ boolean refused=false;try{cfg(false).limit("typo",1);}catch(IllegalArgumentException err){refused=true;}check(refused);
+ }
+}
+'''
+    CS = r'''
+using System;using System.IO;
+class BindingRender {
+ static void Check(bool b){if(!b)throw new Exception("binding assertion failed");}
+ static nome.Engine.Config Cfg(bool ua){return nome.Engine.NewConfig().Setting("pdf-ua",ua?"yes":"no").Limit("nodes",20000).Limit("pages",1000);}
+ static void Main(string[]args){string root=args[0];string[]names={"invoice-services","invoice-services","report-audit","report-audit","geometry","geometry"};
+ int[][]a={new[]{38400,51200,51200,0,0},new[]{38400,51200,51200,0,0},new[]{38400,51200,51200,0,0},new[]{38400,51200,51200,0,0},new[]{19200,12800,16000,0,1},new[]{25600,16000,19200,1,0}};
+ for(int i=0;i<6;i++){var c=Cfg(i==1||i==3);var e=new nome.Engine(c);var bytes=e.Render(File.ReadAllText(Path.Combine(root,names[i]+".html")),new nome.Medium(a[i][0],a[i][1],a[i][2],a[i][3],a[i][4]));File.WriteAllBytes(Path.Combine(root,"csharp-"+i+".pdf"),bytes);}
+ string[]limits={"rounds","depth","nodes","bytes","pages","resource","expansions"};
+ for(int i=0;i<limits.Length;i++){var c=Cfg(false);c.Limit(limits[i],123).Limit(limits[i],321);new nome.Engine(c);Check(nome.Port.LimitOf(i)==321);nome.Port.InstallLimit(i,0,false);}
+ foreach(string name in new[]{"nodes","pages"}){var c=Cfg(false).Limit(name,0);var e=new nome.Engine(c);bool refused=false;try{e.Render("<p>limit</p>",new nome.Medium(19200,12800,16000,0,0));}catch(Exception err){refused=true;File.WriteAllText(Path.Combine(root,"csharp-"+name+".txt"),err.Message);}Check(refused);}
+ new nome.Engine(Cfg(true));Exception failure=null;
+ var t=new System.Threading.Thread(()=>{try{Check(nome.Port.LimitOf(nome.Limits.LkNodes())==1);Check(nome.Port.SettingOf(nome.Settings.SkProfileUa())==0);new nome.Engine(Cfg(false).Limit("nodes",5));Check(nome.Port.LimitOf(nome.Limits.LkNodes())==5);}catch(Exception err){failure=err;}});
+ t.Start();t.Join();if(failure!=null)throw failure;
+ Check(nome.Port.LimitOf(nome.Limits.LkNodes())==20000);Check(nome.Port.SettingOf(nome.Settings.SkProfileUa())==1);
+ bool bad=false;try{Cfg(false).Limit("typo",1);}catch(ArgumentException){bad=true;}Check(bad);
+ }
+}
+'''
+    go = build / "go/bindingrender"
+    go.mkdir(exist_ok=True)
+    (go / "main.go").write_text(GO)
+    run(["go", "run", "./bindingrender", work], cwd=build / "go"); compare("go")
+    jdk = Path(os.getenv("NOME_JDK", "/opt/homebrew/opt/openjdk")) / "bin"
+    if not (jdk / "javac").exists():
+        jdk = Path(shutil.which("javac")).parent
+    java = build / "java"
+    (java / "BindingRender.java").write_text(JAVA)
+    run([jdk / "javac", "-encoding", "UTF-8", "BindingRender.java"], cwd=java)
+    run([jdk / "java", "BindingRender", work], cwd=java); compare("java")
+    cs = work / "cs"
+    cs.mkdir(exist_ok=True)
+    # Reuse the main gate's compiled host library; no second engine implementation.
+    (cs / "BindingRender.cs").write_text(CS)
+    (cs / "binding.csproj").write_text('<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><Nullable>disable</Nullable></PropertyGroup><ItemGroup><Reference Include="csapi"><HintPath>' + str(build / "cs/out/csapi.dll") + '</HintPath></Reference></ItemGroup></Project>')
+    run(["dotnet", "build", "-v", "q", "-o", "out"], cwd=cs)
+    run(["dotnet", cs / "out/binding.dll", work]); compare("csharp")
+    print("  ok   native Config.limit: all seven names and replacement; Java/C# thread isolation")
+
+
+try:
+    ref = work / "reference"
+    assemble(ref)
+    (ref / "main.rs").write_text(RUST)
+    run(["rustc", "-O", "--edition", "2021", "-A", "warnings", "-o", ref / "reference", ref / "main.rs"])
+    run([ref / "reference", work])
+    assert (work / "rust-0.pdf").read_bytes() != (work / "rust-1.pdf").read_bytes(), "setting control must move PDF bytes"
+    assert (work / "rust-4.pdf").read_bytes() != (work / "rust-5.pdf").read_bytes(), "medium control must move PDF bytes"
+    if mode == "capi":
+        run([os.getenv("CC", "cc"), "-I" + str(repo / "host/c"), put("render.c", C), build / "c/libnome.a", "-o", work / "c"])
+        run([work / "c", work]); compare("c")
+        run([os.getenv("CXX", "c++"), "-std=c++17", "-I" + str(repo / "host/c"), "-I" + str(repo / "sdk/cpp"), put("render.cpp", CPP), build / "c/libnome.a", "-o", work / "cpp"])
+        run([work / "cpp", work]); compare("cpp")
+    elif mode == "wasm":
+        run(["node", put("render.mjs", JS), (repo / "sdk/js/nome.mjs").as_uri(), build / "wasm/nome.wasm", work]); compare("js")
+        print("  ok   JS render awaits async expanders and external stylesheet resolution; returned PDF bytes are owned")
+    elif mode == "pod":
+        run(["bb", put("render.clj", POD), build / "pod/nome-pod", work]); compare("pod")
+        assert (work / "pod-async.pdf").read_bytes() == (work / "rust-0.pdf").read_bytes(), "pod resolved emission differs"
+        print("  ok   pod staged resolve/emit PDF is byte-identical to Rust")
+    elif mode == "embedders":
+        native_hosts()
+    else:
+        raise ValueError(mode)
+except Exception as err:
+    print(f"  FAIL binding render ({mode}): {err}")
+    sys.exit(1)

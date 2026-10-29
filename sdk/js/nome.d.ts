@@ -41,12 +41,23 @@ export declare class Nome {
 /**
  * What an engine is built with.
  *
- * WHAT IT CARRIES IS WHAT NEEDS NO CALLBACK. A resource resolver, an element
- * expander and a value provider are continuation-passing across this boundary
- * (SPEC §2.0.3) and are P7.4's second slice; they are absent here rather than
- * present and ignored.
+ * Building an engine installs settings and limits. Callback functions stay in
+ * the SDK, which drives the asynchronous expansion and resource protocols.
  */
+/** Page-area geometry in LayoutUnits (1/64 CSS px). */
+export declare class Medium {
+  constructor(inline: number, firstRoom: number, nextRoom: number, mode?: number, dir?: number);
+  readonly inline: number;
+  readonly firstRoom: number;
+  readonly nextRoom: number;
+  readonly mode: number;
+  readonly dir: number;
+}
+
 export declare class Config {
+  setting(name: string, value: string): this;
+  /** Bound names: rounds, depth, nodes, bytes, pages, resource, expansions. */
+  limit(name: string, value: number): this;
   /** An extra sheet at an origin: 0 user-agent, 1 user, 2 author (SPEC §3.1). */
   sheet(css: string, origin: number): this;
   /**
@@ -107,6 +118,8 @@ export interface Answer {
 }
 
 export declare class Engine {
+  /** Expand and await resources, then project and emit owned PDF bytes. */
+  render(source: string, medium: Medium): Promise<Uint8Array>;
   /**
    * Parse, expand to the fixpoint, and cascade.
    *

@@ -159,6 +159,9 @@ func EntropySeed() int64 {
 
 // @kin:link:form:limit-of: {:template "port.LimitOf({0})" :import "nome/port" :arity 1}
 func LimitOf(kind int32) int32 {
+	if v, ok := installedLimits[kind]; ok {
+		return v
+	}
 	name, def := limitSpec(kind)
 	if v, ok := os.LookupEnv("NOME_LIMIT_" + name); ok {
 		n, err := strconv.Atoi(v)
@@ -259,10 +262,21 @@ func TaskRun(n int, f func(int) any) []any {
 
 // installed is the settings a host has put in force -- see SettingOf.
 //
-// PACKAGE STATE, because there is nowhere else: SPEC 6 makes the core pure and
-// single-threaded, so "the values in force" is well defined for one run, and two
-// configurations used alternately are two answers from one map.
+// Go's existing process scope is shared by settings and limits. This supports
+// one configuration in force per process; it does not provide thread isolation.
+// Go has no supported goroutine-local storage API. An execution-context surface
+// is needed before independent concurrent configurations can be promised.
 var installed = map[int32]int32{}
+var installedLimits = map[int32]int32{}
+
+// InstallLimit uses the same installation scope as settings.
+func InstallLimit(kind int32, value int32, ok bool) {
+	if ok {
+		installedLimits[kind] = value
+	} else {
+		delete(installedLimits, kind)
+	}
+}
 
 // InstallSetting puts one in force, or clears it with ok=false.
 func InstallSetting(kind int32, value int32, ok bool) {

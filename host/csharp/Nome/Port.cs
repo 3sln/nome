@@ -177,6 +177,7 @@ public static class Port {
 
     // @kin:link:form:limit-of: {:template "nome.Port.LimitOf({0})" :arity 1}
     public static int LimitOf(int kind) {
+        if (installedLimits.Value.TryGetValue(kind, out int had)) return had;
         string name = LimitName(kind);
         string v = System.Environment.GetEnvironmentVariable("NOME_LIMIT_" + name);
         if (v != null && int.TryParse(v, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int n)) return n;
@@ -239,20 +240,25 @@ public static class Port {
 
     /// The settings a host has put in force -- see SettingOf.
     ///
-    /// STATIC, because there is nowhere else: SPEC 6 makes the core pure and
-    /// single-threaded, so "the values in force" is well defined for one run, and two
-    /// configurations used alternately are two answers from one dictionary.
-    private static readonly System.Collections.Generic.Dictionary<int, int> installed
-        = new();
+    /// Per thread, as SPEC 5.5 requires. Another execution thread cannot replace
+    /// this thread's installed settings or limits.
+    private static readonly System.Threading.ThreadLocal<System.Collections.Generic.Dictionary<int, int>> installed
+        = new(() => new());
+    private static readonly System.Threading.ThreadLocal<System.Collections.Generic.Dictionary<int, int>> installedLimits
+        = new(() => new());
+
+    public static void InstallLimit(int kind, int value, bool on) {
+        if (on) { installedLimits.Value[kind] = value; } else { installedLimits.Value.Remove(kind); }
+    }
 
     /// Puts one in force, or clears it when `on` is false.
     public static void InstallSetting(int kind, int value, bool on) {
-        if (on) { installed[kind] = value; } else { installed.Remove(kind); }
+        if (on) { installed.Value[kind] = value; } else { installed.Value.Remove(kind); }
     }
 
     public static int SettingOf(int kind) {
         // WHAT A HOST INSTALLED, FIRST -- see the Java half's note and SPEC 5.5.
-        if (installed.TryGetValue(kind, out int had)) {
+        if (installed.Value.TryGetValue(kind, out int had)) {
             return had;
         }
         string name = SettingName(kind);

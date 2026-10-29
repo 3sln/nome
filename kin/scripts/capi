@@ -64,7 +64,7 @@ cp host/c/src/lib.rs "$work/c/facade.rs"
   echo "}"
   cat "$work/c/facade.rs"
 } > "$work/c/lib.rs"
-if (cd "$work/c" && rustc --crate-type staticlib --edition 2021 -A warnings \
+if (cd "$work/c" && rustc -O --crate-type staticlib --edition 2021 -A warnings \
       -C panic=unwind -o libnome.a lib.rs > "$work/build.err" 2>&1); then
   echo "  ok   the C library builds -- $(wc -c < "$work/c/libnome.a" \
     | tr -d ' ') bytes"
@@ -991,6 +991,8 @@ CXXARM
 else
   echo "  SKIP no C++ compiler"
 fi
+
+if ! "$repo/kin/scripts/binding-render" capi "$work"; then bad=1; fi
 
 [ -n "$bad" ] && exit 1
 exit 0
