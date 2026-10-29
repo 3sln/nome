@@ -1,0 +1,15 @@
+{
+  "command": [
+    "bb",
+    "bookmark"
+  ],
+  "result": {
+    "exit": 1,
+    "no_FAIL": true,
+    "sha256": "d792804676766f6e9339062102de55ab9aa2021bac7f905d0f5efabd7471479c"
+  },
+  "correction": [
+    "bb",
+    "dest"
+  ]
+}

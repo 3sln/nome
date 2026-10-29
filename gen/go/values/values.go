@@ -6,12 +6,14 @@ package values
 import (
 	"nome/csstokens"
 	"nome/cssvalues"
+	"nome/extension"
 	"nome/featuretags"
 	"nome/grammar"
 	"nome/imagerender"
 	"nome/port"
 	"nome/propname"
 	"nome/props"
+	"nome/settings"
 	"nome/sheet"
 )
 
@@ -2237,6 +2239,27 @@ func declKeeps(rules *port.Cells, work *port.Cells, accs *port.Cells, vals *port
 	// and has no value yet. Dropping a declaration nome cannot fault
 	// would be nome deciding it by silence.
 	var name int32 = sheet.DeclAt(decls, d, sheet.DfName())
+	var nameStart int32 = port.CellsAt(toks, name+1)
+	var nameEnd int32 = nameStart + port.CellsAt(toks, name+2)
+	if extension.XnPrefixed(b, nameStart, nameEnd) == 1 {
+		if settings.SkExtensionsOn() == 0 {
+			return 0
+		}
+	}
+	var ownerRule int32 = sheet.DeclAt(decls, d, sheet.DfOwner())
+	if sheet.RuleAt(rules, ownerRule, sheet.RfKind()) == sheet.RkAt() {
+		var atName int32 = sheet.RuleAt(rules, ownerRule, sheet.RfName())
+		var atStart int32 = port.CellsAt(toks, atName+1) + 1
+		var atEnd int32 = port.CellsAt(toks, atName+1) + port.CellsAt(toks, atName+2)
+		if extension.XnPrefixed(b, atStart, atEnd) == 1 {
+			if extension.XnNameOf(settings.SkExtensionsOn(), b, atStart, atEnd) != 0 {
+				return 0
+			}
+			if extension.XnDescriptorOf(settings.SkExtensionsOn(), b, nameStart, nameEnd) < 0 {
+				return 0
+			}
+		}
+	}
 	if propname.Dashed(b, toks, name) == 1 {
 		return 1
 	}

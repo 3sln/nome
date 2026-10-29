@@ -56,6 +56,7 @@
             [nome.vectorpath :refer [vp-valid]]
             [nome.pdfprofile :refer [pm-collect pm-write pm-catalog pm-id pm-trailer-keys pm-issue pm-refuse pm-unicode]]
             [nome.settings :refer [sk-claim]]
+            [nome.extensionpdf :refer [xp-catalog]]
             [nome.conform :refer [cn-part cn-ua cn-requires cn-req-unicode]]
             [nome.tagged :refer [st-begin st-artifact st-emc st-write st-root-key st-mark-info
                                  st-parents-key st-lang-key st-string st-at st-annotation-owner]]
@@ -2658,7 +2659,7 @@
                         ^:mut ^Cells zprev ^:mut ^Cells zbest
                         ^:mut ^Cells ztoks ^Cells patterns ^Cells pobjs
                         ^Cells forms ^I32 ffirst ^Cells annots ^Cells abytes
-                        ^Cells marks ^Cells mbytes ^Cells tags ^I32 metadata ^Cells meta]
+                        ^Cells marks ^Cells mbytes ^Cells tags ^I32 metadata ^Cells meta ^Cells preferences]
   (comment "The content streams, the page tree and the catalog: what")
   (comment "`pd-body` writes once everything a page names is written.")
   (let [^I32 n (pd-pages index)]
@@ -2820,7 +2821,8 @@
         (pw-space out)
         (pw-ref out tree)
         (pw-space out)
-        (pm-catalog out metadata meta)
+        (pm-catalog out metadata meta preferences)
+        (xp-catalog out preferences)
         (if (>= sroot 0)
           (do (st-root-key out) (pw-ref out sroot) (pw-space out) (st-mark-info out)
               (let [^I32 doc (- (cells-at tags 0) 1)]
@@ -2860,7 +2862,7 @@
                           ^:mut ^Cells zbest ^:mut ^Cells ztoks
                           ^Cells patterns ^:mut ^Cells pobjs
                           ^Cells forms ^Cells gbytes ^Cells annots
-                          ^Cells abytes ^Cells marks ^Cells mbytes ^Cells tags ^I32 metadata ^Cells meta]
+                          ^Cells abytes ^Cells marks ^Cells mbytes ^Cells tags ^I32 metadata ^Cells meta ^Cells preferences]
   (comment "Everything after the fonts: images, patterns, content streams,")
   (comment "the page tree and the catalog. Answers the catalog's number, or")
   (comment "-1. `fonts` is the object number of each face `pd-font` wrote,")
@@ -2936,7 +2938,7 @@
       (return (pd-pages-of streams index sizes fonts alphas xobjects buf out
                            xref flate zout ztmp zst zhead zprev zbest ztoks
                            patterns pobjs forms ffirst annots abytes marks
-                           mbytes tags metadata meta)))))
+                           mbytes tags metadata meta preferences)))))
 
 
 (defn ^:pub ^I32 pd-tagged-body [^Cells streams ^Cells index ^Cells sizes
@@ -2950,7 +2952,7 @@
                           ^Cells patterns ^:mut ^Cells pobjs
                           ^Cells forms ^Cells gbytes ^Cells annots
                           ^Cells abytes ^Cells marks ^Cells mbytes ^Cells tags ]
-  (return (pd-profile-body streams index sizes fonts alphas imgbytes images xobjects buf pbuf out xref flate zout ztmp zst zhead zprev zbest ztoks patterns pobjs forms gbytes annots abytes marks mbytes tags -1 (new-cells))))
+  (return (pd-profile-body streams index sizes fonts alphas imgbytes images xobjects buf pbuf out xref flate zout ztmp zst zhead zprev zbest ztoks patterns pobjs forms gbytes annots abytes marks mbytes tags -1 (new-cells) (new-cells))))
 
 (defn ^:pub ^I32 pd-document-body [^Cells streams ^Cells index ^Cells sizes
                           ^Cells fonts ^Cells alphas ^Cells imgbytes
@@ -2962,7 +2964,7 @@
                           ^:mut ^Cells zbest ^:mut ^Cells ztoks
                           ^Cells patterns ^:mut ^Cells pobjs
                           ^Cells forms ^Cells gbytes ^Cells annots
-                          ^Cells abytes ^Cells marks ^Cells mbytes ^Cells tags ^Cells nodes ^Cells attrs ^Cells text]
+                          ^Cells abytes ^Cells marks ^Cells mbytes ^Cells tags ^Cells nodes ^Cells attrs ^Cells text ^Cells preferences]
   (let [^Cells meta (new-cells) ^:mut ^I32 transparency 0 ^:mut ^I32 cmyk 0
         ^:mut ^I32 a 0 ^:mut ^I32 im 0]
     (if (> (sk-claim) 0)
@@ -2983,7 +2985,7 @@
                 (set im (+ im 1))))
           (pm-refuse (pm-issue (sk-claim) meta tags transparency cmyk))))
     (let [^I32 metadata (pm-write out xref meta zout ztmp zst zhead zprev zbest ztoks)]
-      (return (pd-profile-body streams index sizes fonts alphas imgbytes images xobjects buf pbuf out xref flate zout ztmp zst zhead zprev zbest ztoks patterns pobjs forms gbytes annots abytes marks mbytes tags metadata meta)))))
+      (return (pd-profile-body streams index sizes fonts alphas imgbytes images xobjects buf pbuf out xref flate zout ztmp zst zhead zprev zbest ztoks patterns pobjs forms gbytes annots abytes marks mbytes tags metadata meta preferences)))))
 
 (defn ^:pub ^I32 pd-body [^Cells streams ^Cells index ^Cells sizes
                           ^Cells fonts ^Cells alphas ^Cells imgbytes

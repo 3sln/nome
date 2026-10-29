@@ -1,0 +1,13 @@
+{
+  "stamp": "9034a8116c0d83f2a2eb0c3d1f3684dbe44025fe1e4b9670eab0b8c4464bc275",
+  "pdf_sha256": "e8bad6e877355989b321ab9b3cae5a582d12c1206512aff9649d5ea76da47909",
+  "arms": [
+    "go",
+    "java",
+    "csharp"
+  ],
+  "settings": {
+    "extensions-off": "bf5b6d2f49531bb46c8e6dc688775f1b7d3f4980bd0a64cef78a7d15e68fe24d",
+    "extensions-on": "2f736da455b28e7adc08af2f8265b7b6c65e30286553241b12dc74f38cd8313f"
+  }
+}

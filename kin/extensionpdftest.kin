@@ -1,0 +1,45 @@
+(ns nome.extensionpdftest
+ (:require [nome.lang :refer [I32 Blob Cells new-cells]]
+           [nome.test :refer [deftest assert-eq text-blob]]
+           [nome.csstokens :refer [css-tokenize]]
+           [nome.port :refer [cells-len cells-push]]
+           [nome.extensionpdf :refer [xp-value xp-of xp-marker]]
+           [nome.propname :refer [property-row]]
+           [kin.lang :refer [defn return let]]))
+
+(defn ^I32 xpt-value [^I32 d ^Blob b]
+ (let [^Cells toks (new-cells)]
+  (css-tokenize toks b)
+  (return (xp-value d b toks 0 (cells-len toks)))))
+
+(deftest test-extension-pdf-name-values-belong-to-their-descriptor
+ (assert-eq (xpt-value 0 (text-blob "two-page-right")) 5 "catalog page layout")
+ (assert-eq (xpt-value 1 (text-blob "use-attachments")) 5 "catalog page mode")
+ (assert-eq (xpt-value 2 (text-blob "use-attachments")) -1 "viewer return mode has no attachments")
+ (assert-eq (xpt-value 0 (text-blob "two-page-right trailing")) -1 "one complete value")
+ (assert-eq (xpt-value 0 (text-blob "'two-page-right'")) -1 "strings are not names"))
+
+(deftest test-extension-pdf-booleans-decode-css-and-retain-false
+ (assert-eq (xpt-value 4 (text-blob " true /**/ ")) 1 "true remains true")
+ (assert-eq (xpt-value 4 (text-blob "FALSE")) 0 "false remains a present value")
+ (assert-eq (xpt-value 4 (text-blob "\\74rue")) 1 "CSS escapes resolve")
+ (assert-eq (xpt-value 4 (text-blob "truex")) -1 "prefix alone is not a boolean")
+ (assert-eq (xpt-value 4 (text-blob "s\\91 ue")) -1 "Unicode polynomial-hash collision is not true")
+ (assert-eq (xpt-value 4 (text-blob "1")) -1 "numbers are not booleans"))
+
+(deftest test-extension-pdf-copy-count-is-a-positive-bounded-integer
+ (assert-eq (xpt-value 8 (text-blob "3")) 3 "three copies")
+ (assert-eq (xpt-value 8 (text-blob "+3")) 3 "CSS integer sign")
+ (assert-eq (xpt-value 8 (text-blob "0")) -1 "zero copies is invalid")
+ (assert-eq (xpt-value 8 (text-blob "-1")) -1 "negative copies are invalid")
+ (assert-eq (xpt-value 8 (text-blob "1.5")) -1 "fractional copies are invalid")
+ (assert-eq (xpt-value 8 (text-blob "2147483647")) 2147483647 "largest portable integer")
+ (assert-eq (xpt-value 8 (text-blob "2147483648")) -1 "overflow is invalid before multiplying")
+ (assert-eq (xpt-value 8 (text-blob "9999999999999999999")) -1 "host arithmetic cannot overflow"))
+
+(deftest test-extension-properties-and-catalog-metadata-are-unknown-by-default
+ (let [^Blob name (text-blob "-nome-inset-inside") ^Cells prefs (new-cells)]
+  (assert-eq (property-row name 0 18) -1 "default off does not resolve a prefixed property")
+  (cells-push prefs (xp-marker)) (cells-push prefs 0) (cells-push prefs 5)
+  (cells-push prefs 2) (cells-push prefs 0) (cells-push prefs 0) (cells-push prefs 0)
+  (assert-eq (xp-of prefs 0) -1 "default off cannot emit previously prepared preferences")))

@@ -11,11 +11,13 @@
 ;; past a property check would be a stylesheet that could set a property the
 ;; engine thought it had rejected.
 (ns nome.propname
-  (:require [nome.lang :refer [I32 Blob Cells]]
+  (:require [nome.settings :refer [sk-extensions-on]]
+            [nome.extension :refer [xn-prefixed]]
+            [nome.lang :refer [I32 Blob Cells]]
             [nome.port :refer [blob-u8 cells-at cells-push cells-len cells-set
                                cells-drop]]
             [nome.csstokens :refer [ct-ident name-cp name-next]]
-            [nome.props :refer [prop-grid-template
+            [nome.props :refer [prop-grid-template prop-extension-start
                                 prop-byte prop-at prop-count initial-byte
                                 longhand-row prop-color prop-list-style
                                 prop-list-style-image prop-animation
@@ -77,8 +79,15 @@
 (defn ^:pub ^I32 property-row [^Blob b ^I32 at ^I32 end]
   (comment "The row for a property name, or -1. A binary search, because the")
   (comment "table is generated sorted and there are five hundred of them.")
+  (if (== (xn-prefixed b at end) 1)
+    (do (if (== (sk-extensions-on) 0) (return -1))
+        (let [^:mut ^I32 extension-row (prop-extension-start)]
+          (while (< extension-row (prop-count 0))
+            (do (if (== (name-cmp b at end extension-row) 0) (return extension-row))
+                (set extension-row (+ extension-row 1)))))
+        (return -1)))
   (let [^:mut ^I32 lo 0
-        ^:mut ^I32 hi (prop-count 0)]
+        ^:mut ^I32 hi (prop-extension-start)]
     (while (< lo hi)
       (let [^I32 mid (+ lo (quot (- hi lo) 2))
             ^I32 c (name-cmp b at end mid)]

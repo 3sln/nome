@@ -398,7 +398,7 @@ public static class Pdfprofile {
         Pdfwrite.PwClose(@out);
         return metadata;
     }
-    public static int PmCatalog(nome.Port.Cells @out, int metadata, nome.Port.Cells meta) {
+    public static int PmCatalog(nome.Port.Cells @out, int metadata, nome.Port.Cells meta, nome.Port.Cells preferences) {
         if (metadata < 0) {
             return 0;
         }
@@ -409,7 +409,7 @@ public static class Pdfprofile {
             Pdfwrite.PwRef(@out, metadata - 2);
             nome.Port.CellsPush(@out, 93);
         }
-        if (Conform.CnUa(Settings.SkClaim()) == 1) {
+        if ((Conform.CnUa(Settings.SkClaim()) == 1) && (Extensionpdf.XpViewers(preferences) == 0)) {
             Profilewords.PxWrite(@out, Profilewords.PxViewerTitle());
         }
         if (PmLen(meta, 2) > 0) {

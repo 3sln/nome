@@ -15,7 +15,9 @@
 ;; table fixes. What the document controls is the number of component values,
 ;; and that is a loop.
 (ns nome.values
-  (:require [nome.imagerender :refer [ir-mode]]
+  (:require [nome.settings :refer [sk-extensions-on]]
+            [nome.extension :refer [xn-prefixed xn-name-of xn-descriptor-of]]
+            [nome.imagerender :refer [ir-mode]]
             [nome.featuretags :refer [ft-read]]
             [nome.props :refer [prop-image-rendering prop-font-feature-settings]]
             [nome.lang :refer [I32 Blob Cells new-cells]]
@@ -1672,7 +1674,19 @@
   (comment "a terminal nome cannot decide, or the value has a `var()` in it")
   (comment "and has no value yet. Dropping a declaration nome cannot fault")
   (comment "would be nome deciding it by silence.")
-  (let [^I32 name (decl-at decls d (df-name))]
+  (let [^I32 name (decl-at decls d (df-name))
+        ^I32 name-start (cells-at toks (+ name 1))
+        ^I32 name-end (+ name-start (cells-at toks (+ name 2)))]
+    (if (== (xn-prefixed b name-start name-end) 1)
+      (if (== (sk-extensions-on) 0) (return 0)))
+    (let [^I32 owner-rule (decl-at decls d (df-owner))]
+      (if (== (rule-at rules owner-rule (rf-kind)) (rk-at))
+        (let [^I32 at-name (rule-at rules owner-rule (rf-name))
+              ^I32 at-start (+ (cells-at toks (+ at-name 1)) 1)
+              ^I32 at-end (+ (cells-at toks (+ at-name 1)) (cells-at toks (+ at-name 2)))]
+          (if (== (xn-prefixed b at-start at-end) 1)
+            (do (if (!= (xn-name-of (sk-extensions-on) b at-start at-end) 0) (return 0))
+                (if (< (xn-descriptor-of (sk-extensions-on) b name-start name-end) 0) (return 0)))))))
     (if (== (dashed b toks name) 1)
       (return 1))
     (comment "EXCEPT IN AN `@page` RULE, WHERE THEY ARE PROPERTIES (D710).")

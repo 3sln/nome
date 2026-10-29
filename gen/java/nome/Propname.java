@@ -71,8 +71,21 @@ public final class Propname {
     public static int propertyRow(byte[] b, int at, int end) {
         // The row for a property name, or -1. A binary search, because the
         // table is generated sorted and there are five hundred of them.
+        if (Extension.xnPrefixed(b, at, end) == 1) {
+            if (Settings.skExtensionsOn() == 0) {
+                return -1;
+            }
+            int extensionRow = Props.propExtensionStart();
+            while (extensionRow < 513) {
+                if (nameCmp(b, at, end, extensionRow) == 0) {
+                    return extensionRow;
+                }
+                extensionRow += 1;
+            }
+            return -1;
+        }
         int lo = 0;
-        int hi = 508;
+        int hi = Props.propExtensionStart();
         while (lo < hi) {
             int mid = lo + ((hi - lo) / 2);
             int c = nameCmp(b, at, end, mid);
@@ -308,7 +321,7 @@ public final class Propname {
         // was visible before, because `expand` answers a SET and the
         // properties the other probes ask about happened to be ones mdn
         // already had in value order.
-        int n = 508;
+        int n = 513;
         int acc = 19;
         int r = 0;
         while (r < n) {

@@ -134,3 +134,6 @@ driver           Rust exposes the expansion loop's state as a value a host can
 # opt-in platform font roots. Wasm/JS/browser have no system FontSource;
 # both priorities retain bundled fallback and local() has no installed match.
 # NOME_FONT_PATH is a native-only, hermetic directory override.
+
+# D1198 / PR.A: default-off extension admission and @-nome-pdf catalog emission
+# share kin across all native hosts and C/C++/wasm/JS/pod; no API exception.

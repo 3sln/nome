@@ -71,8 +71,21 @@ public static class Propname {
     public static int PropertyRow(byte[] b, int at, int end) {
         // The row for a property name, or -1. A binary search, because the
         // table is generated sorted and there are five hundred of them.
+        if (Extension.XnPrefixed(b, at, end) == 1) {
+            if (Settings.SkExtensionsOn() == 0) {
+                return -1;
+            }
+            int extensionRow = Props.PropExtensionStart();
+            while (extensionRow < 513) {
+                if (NameCmp(b, at, end, extensionRow) == 0) {
+                    return extensionRow;
+                }
+                extensionRow += 1;
+            }
+            return -1;
+        }
         int lo = 0;
-        int hi = 508;
+        int hi = Props.PropExtensionStart();
         while (lo < hi) {
             int mid = lo + ((hi - lo) / 2);
             int c = NameCmp(b, at, end, mid);
@@ -308,7 +321,7 @@ public static class Propname {
         // was visible before, because `expand` answers a SET and the
         // properties the other probes ask about happened to be ones mdn
         // already had in value order.
-        int n = 508;
+        int n = 513;
         int acc = 19;
         int r = 0;
         while (r < n) {

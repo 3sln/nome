@@ -542,3 +542,53 @@ cohort finishes under its ordinary 900-second cap. Both acceptance modes pass
 72/72 without any fixture/reference/threshold edit. Full raw gate receipts,
 mutation logs, inventory hashes, source hashes and package sizes are under
 `data/d1197/`. The prepared cross-target workflow matrix remains unexecuted.
+
+## A extension admission (D1198)
+
+The default-off setting now governs registered `-nome-` property resolution,
+prefixed descriptor preparation, and `@-nome-pdf` emission in kin. Five property
+metadata rows follow the existing standard table, preserving every old property
+ID and canonical stylesheet cache. Both metadata/grammar generators use the
+same vocabulary; candidate layout semantics remain P6.8 work rather than being
+implied by admission. Standard and custom properties keep their existing paths.
+
+Applicable document sheets retain typed PDF preferences in seven-cell cascade
+metadata rows with a distinct negative marker. They travel through the existing
+host-owned arena into kin emission; hosts only bind that table. Fetched/imported
+sheets use the same preparation. Invalid/unknown/important descriptors and
+shadow-scoped preferences cannot enter the catalog. The writer keeps catalog
+keys separate from viewer keys, preserves explicit false values, bounds positive
+copy counts before multiplication, and merges PDF/UA's required title preference
+without duplicate dictionary keys. Hiding that title refuses with the named
+error `extensions-pdf-ua-title-hidden`. Details are in [settings](../settings.md).
+
+The new engine rows first reproduce unresolved on-state properties and absent
+PDF preferences. Pure laws cover default-off lookup and stale metadata, descriptor
+preparation, CSS escapes/case folding, descriptor-local name domains, booleans,
+complete values and copy-count overflow. Real binding controls render the same
+source with extensions off/on, require changed bytes, and compare both outputs
+through every binding; `bb settings` checks only source-current receipts and
+qpdf-validated controls.
+
+Review found that a polynomial hash was insufficient for booleans: the decoded
+identifier `s\91 ue` collides exactly with `true`. Exact ASCII-folded code-point
+comparison replaces it; a new law and independent arithmetic proof retain that
+case. Four final compiling assertion-RED mutants cover the flag, boolean value,
+descriptor pruning and positive integer range. They restore byte-exactly before
+re-emission and final unit1435 per Go/Rust/C# and engine3397/3397 verification.
+
+All35 final required/affected foreground gates exit0 with no FAIL, including all
+bindings, settings, fonts, both acceptance modes72/72, and local package-check.
+Seven binding arms produce63 PDFs identical to Rust; the extension controls move
+the bytes and pass qpdf. All nine clean package consumers preserve the invoice
+SHA66d1dab1…6929f2. The attempted nonexistent bookmark task is retained as a
+separate diagnostic; the actual destination gate passes, and bookmark laws and
+engine cases pass. No acceptance reference, metric, contract or threshold changes.
+
+All1089 prior HTML/small-document/book/SVG inputs remain byte-identical in all
+four hosts:4356 unchanged comparisons. Every final PDF is rendered afresh;
+baseline receipts are reused only after their runtime/input hashes match D1197.
+All1837 copied source/font files in the current drivers match the repository,
+including the new generated modules. Evidence is in data/d1198. Imposition and
+Go execution contexts remain separate commits. Postcommit drift precedes push;
+no workflow, publication, upload, tag push or release is performed.

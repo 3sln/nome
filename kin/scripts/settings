@@ -272,5 +272,6 @@ run_all "bad-spelling-font-sources=system"
 agree "unsupported system-only spelling is refused" "is not a font-sources setting nome knows"
 
 [ "$fails" -eq 0 ] || exit 1
+python3 kin/scripts/settings-proof
 echo "  ok   every setting is wired, configurable, defaulted and named alike"
 echo "    8 settings, including B2 source priorities and the P6 sheeting/profile/extension items"

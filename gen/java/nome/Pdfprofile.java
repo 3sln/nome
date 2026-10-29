@@ -398,7 +398,7 @@ public final class Pdfprofile {
         Pdfwrite.pwClose(out);
         return metadata;
     }
-    public static int pmCatalog(nome.Port.Cells out, int metadata, nome.Port.Cells meta) {
+    public static int pmCatalog(nome.Port.Cells out, int metadata, nome.Port.Cells meta, nome.Port.Cells preferences) {
         if (metadata < 0) {
             return 0;
         }
@@ -409,7 +409,7 @@ public final class Pdfprofile {
             Pdfwrite.pwRef(out, metadata - 2);
             nome.Port.cellsPush(out, 93);
         }
-        if (Conform.cnUa(Settings.skClaim()) == 1) {
+        if ((Conform.cnUa(Settings.skClaim()) == 1) && (Extensionpdf.xpViewers(preferences) == 0)) {
             Profilewords.pxWrite(out, Profilewords.pxViewerTitle());
         }
         if (pmLen(meta, 2) > 0) {

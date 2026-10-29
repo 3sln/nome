@@ -1,0 +1,17 @@
+{
+  "legacy_hash": 3569038,
+  "true_codepoints": [
+    116,
+    114,
+    117,
+    101
+  ],
+  "non_boolean_codepoints": [
+    115,
+    145,
+    117,
+    101
+  ],
+  "test_css": "s\\91 ue",
+  "resolution": "exact ASCII-folded decoded code-point matching"
+}

@@ -3,11 +3,13 @@
 
 use crate::nome::csstokens::*;
 use crate::nome::cssvalues::*;
+use crate::nome::extension::*;
 use crate::nome::featuretags::*;
 use crate::nome::grammar::*;
 use crate::nome::imagerender::*;
 use crate::nome::propname::*;
 use crate::nome::props::*;
+use crate::nome::settings::*;
 use crate::nome::sheet::*;
 
 pub(crate) fn op_word() -> i32 {
@@ -2115,6 +2117,27 @@ pub(crate) fn decl_keeps(rules: &mut crate::port::Cells, mut work: &mut crate::p
     // and has no value yet. Dropping a declaration nome cannot fault
     // would be nome deciding it by silence.
     let name: i32 = decl_at(decls, d, df_name());
+    let name_start: i32 = crate::port::cells_at(toks, name + 1);
+    let name_end: i32 = name_start + crate::port::cells_at(toks, name + 2);
+    if xn_prefixed(b, name_start, name_end) == 1 {
+        if sk_extensions_on() == 0 {
+            return 0;
+        }
+    }
+    let owner_rule: i32 = decl_at(decls, d, df_owner());
+    if rule_at(rules, owner_rule, rf_kind()) == rk_at() {
+        let at_name: i32 = rule_at(rules, owner_rule, rf_name());
+        let at_start: i32 = crate::port::cells_at(toks, at_name + 1) + 1;
+        let at_end: i32 = crate::port::cells_at(toks, at_name + 1) + crate::port::cells_at(toks, at_name + 2);
+        if xn_prefixed(b, at_start, at_end) == 1 {
+            if xn_name_of(sk_extensions_on(), b, at_start, at_end) != 0 {
+                return 0;
+            }
+            if xn_descriptor_of(sk_extensions_on(), b, name_start, name_end) < 0 {
+                return 0;
+            }
+        }
+    }
     if dashed(b, toks, name) == 1 {
         return 1;
     }

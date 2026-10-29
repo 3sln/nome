@@ -24,7 +24,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/nome-color.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 ./kin/scripts/emit > /dev/null
-for m in custom sheet values grammar propname props csstokens cssvalues mathfn trig trigtable mix convert cxtable pow lu colornames dom tags tree tokens entities cells cssparse selectors registry slots limits cssnamespace boxtree display flat formvalue kwtable marker; do
+for m in custom sheet values grammar propname props csstokens cssvalues mathfn trig trigtable mix convert cxtable pow lu colornames dom tags tree tokens entities cells cssparse selectors registry slots limits cssnamespace boxtree display flat formvalue kwtable marker conform extension impose pagesize pdfwrite roles settings xntable; do
   mkdir -p "$work/$m"
   cp "gen/go/$m/$m.go" "$work/$m/"
 done

@@ -72,6 +72,9 @@ CASES = [("invoice-services", 0, [38400, 51200, 51200, 0, 0]),
          ("geometry", 0, [19200, 12800, 16000, 0, 1]),
          ("geometry", 0, [25600, 16000, 19200, 1, 0]),
          ("bundled", 0, [38400, 51200, 51200, 0, 0])]
+extension_source='<!doctype html><html lang=en><title>Extensions</title><style>@-nome-pdf{page-layout:two-page-right;hide-toolbar:true;num-copies:3}</style><p>Extension control</p></html>'
+for name in ['extensions-off','extensions-on']:put(name+'.html',extension_source)
+CASES += [(name,0,[19200,12800,16000,0,0]) for name in ['extensions-off','extensions-on']]
 put("cases.json", json.dumps(CASES))
 
 # C1: stock file factories must move actual PDF geometry through each binding.
@@ -99,9 +102,11 @@ fn main() {
       ("report-audit",true,[38400,51200,51200,0,0]),
       ("geometry",false,[19200,12800,16000,0,1]),
       ("geometry",false,[25600,16000,19200,1,0]),
-      ("bundled",false,[38400,51200,51200,0,0])];
+      ("bundled",false,[38400,51200,51200,0,0]),
+      ("extensions-off",false,[19200,12800,16000,0,0]),
+      ("extensions-on",false,[19200,12800,16000,0,0])];
     for (i,(name,ua,a)) in cases.iter().enumerate() {
-        let c=config(*ua); let e=Engine::new(&c);
+        let mut c=config(*ua); c.setting("extensions",if *name=="extensions-on"{"on"}else{"off"}); let e=Engine::new(&c);
         let src=std::fs::read_to_string(format!("{root}/{name}.html")).unwrap();
         let bytes=e.render(&src,Medium{inline:a[0],first_room:a[1],next_room:a[2],mode:a[3],dir:a[4]});
         std::fs::write(format!("{root}/rust-{i}.pdf"),bytes).unwrap();
@@ -143,11 +148,11 @@ static nome_config *config(int ua) {
     check(nome_config_limit(c,"pages",5,1000)==0); check(nome_config_limit(c,"pixels",6,67108864)==0);check(nome_config_limit(c,"pixels-total",12,268435456)==0);check(nome_config_limit(c,"fetches",7,1024)==0);check(nome_config_limit(c,"tree-depth",10,128)==0);check(nome_config_limit(c,"import-depth",12,32)==0);check(nome_config_limit(c,"stage-ms",8,300000)==0); return c;
 }
 int main(int argc,char **argv) {
- const char *names[]={"invoice-services","invoice-services","report-audit","report-audit","geometry","geometry","bundled"};
- int a[][5]={{38400,51200,51200,0,0},{38400,51200,51200,0,0},{38400,51200,51200,0,0},{38400,51200,51200,0,0},{19200,12800,16000,0,1},{25600,16000,19200,1,0},{38400,51200,51200,0,0}};
+ const char *names[]={"invoice-services","invoice-services","report-audit","report-audit","geometry","geometry","bundled","extensions-off","extensions-on"};
+ int a[][5]={{38400,51200,51200,0,0},{38400,51200,51200,0,0},{38400,51200,51200,0,0},{38400,51200,51200,0,0},{19200,12800,16000,0,1},{25600,16000,19200,1,0},{38400,51200,51200,0,0},{19200,12800,16000,0,0},{19200,12800,16000,0,0}};
  char path[4096];
- for(int i=0;i<7;i++) {
-    nome_config *c=config(i==1||i==3); nome_engine *e=nome_engine_new(c); check(e!=NULL);
+ for(int i=0;i<9;i++) {
+    nome_config *c=config(i==1||i==3);check(nome_config_setting(c,"extensions",10,i==8?"on":"off",i==8?2:3)==0); nome_engine *e=nome_engine_new(c); check(e!=NULL);
     snprintf(path,sizeof(path),"%s/%s.html",argv[1],names[i]); FILE *f=fopen(path,"rb"); check(f!=NULL);
     fseek(f,0,SEEK_END); long n=ftell(f); rewind(f); char *s=malloc(n); check(fread(s,1,n,f)==(size_t)n); fclose(f);
     int len=-1; const uint8_t *b=nome_render(e,s,(int)n,nome_medium_new(a[i][0],a[i][1],a[i][2],a[i][3],a[i][4]),&len);
@@ -188,11 +193,11 @@ CPP = r'''
 #include <cassert>
 int main(int argc,char **argv) {
  std::string root=argv[1];
- const char *names[]={"invoice-services","invoice-services","report-audit","report-audit","geometry","geometry","bundled"};
- int a[][5]={{38400,51200,51200,0,0},{38400,51200,51200,0,0},{38400,51200,51200,0,0},{38400,51200,51200,0,0},{19200,12800,16000,0,1},{25600,16000,19200,1,0},{38400,51200,51200,0,0}};
- for(int i=0;i<7;i++) {
+ const char *names[]={"invoice-services","invoice-services","report-audit","report-audit","geometry","geometry","bundled","extensions-off","extensions-on"};
+ int a[][5]={{38400,51200,51200,0,0},{38400,51200,51200,0,0},{38400,51200,51200,0,0},{38400,51200,51200,0,0},{19200,12800,16000,0,1},{25600,16000,19200,1,0},{38400,51200,51200,0,0},{19200,12800,16000,0,0},{19200,12800,16000,0,0}};
+ for(int i=0;i<9;i++) {
    nome::Config c; c.setting("font-sources","bundled").setting("pdf-ua",i==1||i==3?"yes":"no").limit("nodes",20000).limit("pages",1000);
-   nome::Engine e(c); std::ifstream f(root+"/"+names[i]+".html");
+   c.setting("extensions",i==8?"on":"off");nome::Engine e(c); std::ifstream f(root+"/"+names[i]+".html");
    std::string src((std::istreambuf_iterator<char>(f)),{});
    auto bytes=e.render(src,nome::Medium(a[i][0],a[i][1],a[i][2],a[i][3],a[i][4]));
    std::ofstream out(root+"/cpp-"+std::to_string(i)+".pdf",std::ios::binary); out.write(reinterpret_cast<const char*>(bytes.data()),bytes.size());
@@ -229,7 +234,7 @@ assert.throws(()=>cold._guardCall(()=>coldEngine._x.nome_render(coldEngine._id,c
 assert.equal(cold.dead,true);
 const nome=await load(wasm);
 for (const [i,[name,ua,a]] of cases.entries()) {
-  const e=nome.config().setting('font-sources','bundled').setting('pdf-ua',ua?'yes':'no').limit('nodes',20000).limit('pages',1000).build();
+  const e=nome.config().setting('font-sources','bundled').setting('pdf-ua',ua?'yes':'no').setting('extensions',name==='extensions-on'?'on':'off').limit('nodes',20000).limit('pages',1000).build();
   const bytes=await e.render(fs.readFileSync(`${root}/${name}.html`,'utf8'),new Medium(...a));
   assert.ok(bytes instanceof Uint8Array);
   fs.writeFileSync(`${root}/js-${i}.pdf`,bytes);
@@ -289,7 +294,7 @@ POD = r'''
   (defn unhex [s] (byte-array (map #(unchecked-byte (Integer/parseInt (apply str %) 16)) (partition 2 s))))
   (defn save [path b] (with-open [out (java.io.FileOutputStream. path)] (.write out b)))
   (doseq [[i [name ua a]] (map-indexed vector (json/parse-string (slurp (str root "/cases.json"))))]
-    (let [c (config (= ua 1)) e (n/engine c) m (apply n/medium a)
+    (let [c (config (= ua 1)) _ (n/config-setting c "extensions" (if (= name "extensions-on") "on" "off")) e (n/engine c) m (apply n/medium a)
           b (n/render e (slurp (str root "/" name ".html")) m)]
       (check (string? b)) (save (str root "/pod-" i ".pdf") (unhex b))))
   (let [c (config false) _ (n/config-files c root ".css") _ (n/config-http c "" 0 0 -1 1) e (n/engine c)]
@@ -325,7 +330,7 @@ def compare(arm):
         kind="tree-depth" if name=="tree-100k" else name
         assert "NOME_LIMIT_"+kind.upper().replace("-","_") in expected, (name,expected)
         assert actual == expected, f"{arm} configured {name} breach differs: {actual!r} vs {expected!r}"
-    print(f"  ok   {arm}: seven PDFs byte-identical to Rust; nine configured/default refusals agree (config wins over env)")
+    print(f"  ok   {arm}: {len(CASES)} PDFs byte-identical to Rust; nine configured/default refusals agree (config wins over env)")
 
 def native_hosts():
     GO = r'''
@@ -334,9 +339,9 @@ import("fmt";"os";"nome/nome";"nome/port";"nome/resources")
 func check(b bool){if !b{panic("binding assertion failed")}}
 func cfg(ua bool)*nome.Config{c:=nome.NewConfig(); v:="no";if ua{v="yes"};c.Setting("font-sources","bundled");c.Setting("pdf-ua",v);c.Limit("nodes",20000);c.Limit("pages",1000);c.Limit("pixels",67108864);c.Limit("pixels-total",268435456);c.Limit("fetches",1024);c.Limit("tree-depth",128);c.Limit("import-depth",32);c.Limit("stage-ms",300000);return c}
 func caught(f func())(s string){defer func(){if r:=recover();r!=nil{s=fmt.Sprint(r)}}();f();return "no refusal"}
-func main(){root:=os.Args[1];names:=[]string{"invoice-services","invoice-services","report-audit","report-audit","geometry","geometry","bundled"}
- a:=[][5]int32{{38400,51200,51200,0,0},{38400,51200,51200,0,0},{38400,51200,51200,0,0},{38400,51200,51200,0,0},{19200,12800,16000,0,1},{25600,16000,19200,1,0},{38400,51200,51200,0,0}}
- for i,name:=range names {c:=cfg(i==1||i==3);e:=nome.New(c);s,err:=os.ReadFile(root+"/"+name+".html");check(err==nil);m:=nome.Medium{Inline:a[i][0],FirstRoom:a[i][1],NextRoom:a[i][2],Mode:a[i][3],Dir:a[i][4]};check(os.WriteFile(fmt.Sprintf("%s/go-%d.pdf",root,i),e.Render(string(s),m),0600)==nil)}
+func main(){root:=os.Args[1];names:=[]string{"invoice-services","invoice-services","report-audit","report-audit","geometry","geometry","bundled","extensions-off","extensions-on"}
+ a:=[][5]int32{{38400,51200,51200,0,0},{38400,51200,51200,0,0},{38400,51200,51200,0,0},{38400,51200,51200,0,0},{19200,12800,16000,0,1},{25600,16000,19200,1,0},{38400,51200,51200,0,0},{19200,12800,16000,0,0},{19200,12800,16000,0,0}}
+ for i,name:=range names {c:=cfg(i==1||i==3);ext:="off";if name=="extensions-on"{ext="on"};c.Setting("extensions",ext);e:=nome.New(c);s,err:=os.ReadFile(root+"/"+name+".html");check(err==nil);m:=nome.Medium{Inline:a[i][0],FirstRoom:a[i][1],NextRoom:a[i][2],Mode:a[i][3],Dir:a[i][4]};check(os.WriteFile(fmt.Sprintf("%s/go-%d.pdf",root,i),e.Render(string(s),m),0600)==nil)}
  for i,name:=range []string{"rounds","depth","nodes","bytes","pages","resource","expansions","pixels","pixels-total","fetches","tree-depth","import-depth","stage-ms"}{c:=cfg(false);c.Limit(name,123);c.Limit(name,321);nome.New(c);check(port.LimitOf(int32(i))==321);port.InstallLimit(int32(i),0,false)}
  for _,name:=range []string{"nodes","pages","pixels","pixels-total","fetches","tree-depth","import-depth","stage-ms","tree-100k"}{c:=cfg(false);if name!="tree-100k"{c.Limit(name,0)};c.Resolver("file",resources.Files(root,resources.FileOptions{}));e:=nome.New(c);source,err:=os.ReadFile(root+"/prod-"+name+".html");check(err==nil);msg:=caught(func(){e.Render(string(source),nome.Medium{Inline:19200,FirstRoom:12800,NextRoom:16000})});check(msg!="no refusal");check(os.WriteFile(root+"/go-"+name+".txt",[]byte(msg),0600)==nil)}
  check(caught(func(){cfg(false).Limit("typo",1)})!="no refusal")
@@ -348,9 +353,9 @@ public class BindingRender {
  static void check(boolean b){if(!b)throw new AssertionError("binding assertion failed");}
  static nome.Engine.Config cfg(boolean ua){return nome.Engine.newConfig().setting("font-sources","bundled").setting("pdf-ua",ua?"yes":"no").limit("nodes",20000).limit("pages",1000).limit("pixels",67108864).limit("pixels-total",268435456).limit("fetches",1024).limit("tree-depth",128).limit("import-depth",32).limit("stage-ms",300000);}
  public static void main(String[]args)throws Exception{String root=args[0];
- String[]names={"invoice-services","invoice-services","report-audit","report-audit","geometry","geometry","bundled"};
- int[][]a={{38400,51200,51200,0,0},{38400,51200,51200,0,0},{38400,51200,51200,0,0},{38400,51200,51200,0,0},{19200,12800,16000,0,1},{25600,16000,19200,1,0},{38400,51200,51200,0,0}};
- for(int i=0;i<7;i++){var c=cfg(i==1||i==3);var e=new nome.Engine(c);var bytes=e.render(Files.readString(Path.of(root,names[i]+".html")),new nome.Medium(a[i][0],a[i][1],a[i][2],a[i][3],a[i][4]));Files.write(Path.of(root,"java-"+i+".pdf"),bytes);}
+ String[]names={"invoice-services","invoice-services","report-audit","report-audit","geometry","geometry","bundled","extensions-off","extensions-on"};
+ int[][]a={{38400,51200,51200,0,0},{38400,51200,51200,0,0},{38400,51200,51200,0,0},{38400,51200,51200,0,0},{19200,12800,16000,0,1},{25600,16000,19200,1,0},{38400,51200,51200,0,0},{19200,12800,16000,0,0},{19200,12800,16000,0,0}};
+ for(int i=0;i<9;i++){var c=cfg(i==1||i==3);c.setting("extensions",i==8?"on":"off");var e=new nome.Engine(c);var bytes=e.render(Files.readString(Path.of(root,names[i]+".html")),new nome.Medium(a[i][0],a[i][1],a[i][2],a[i][3],a[i][4]));Files.write(Path.of(root,"java-"+i+".pdf"),bytes);}
  String[]limits={"rounds","depth","nodes","bytes","pages","resource","expansions","pixels","pixels-total","fetches","tree-depth","import-depth","stage-ms"};
  for(int i=0;i<limits.length;i++){var c=cfg(false);c.limit(limits[i],123).limit(limits[i],321);new nome.Engine(c);check(nome.Port.limitOf(i)==321);nome.Port.installLimit(i,0,false);}
  for(String name:new String[]{"nodes","pages","pixels","pixels-total","fetches","tree-depth","import-depth","stage-ms","tree-100k"}){var c=cfg(false);if(!name.equals("tree-100k"))c.limit(name,0);c.resolver("file",nome.Resources.files(root,new String[]{}));var e=new nome.Engine(c);boolean refused=false;try{e.render(Files.readString(Path.of(root,"prod-"+name+".html")),new nome.Medium(19200,12800,16000,0,0));}catch(RuntimeException err){refused=true;Files.writeString(Path.of(root,"java-"+name+".txt"),err.getMessage());}check(refused);}
@@ -369,9 +374,9 @@ using System;using System.IO;
 class BindingRender {
  static void Check(bool b){if(!b)throw new Exception("binding assertion failed");}
  static nome.Engine.Config Cfg(bool ua){return nome.Engine.NewConfig().Setting("font-sources","bundled").Setting("pdf-ua",ua?"yes":"no").Limit("nodes",20000).Limit("pages",1000).Limit("pixels",67108864).Limit("pixels-total",268435456).Limit("fetches",1024).Limit("tree-depth",128).Limit("import-depth",32).Limit("stage-ms",300000);}
- static void Main(string[]args){string root=args[0];string[]names={"invoice-services","invoice-services","report-audit","report-audit","geometry","geometry","bundled"};
- int[][]a={new[]{38400,51200,51200,0,0},new[]{38400,51200,51200,0,0},new[]{38400,51200,51200,0,0},new[]{38400,51200,51200,0,0},new[]{19200,12800,16000,0,1},new[]{25600,16000,19200,1,0},new[]{38400,51200,51200,0,0}};
- for(int i=0;i<7;i++){var c=Cfg(i==1||i==3);var e=new nome.Engine(c);var bytes=e.Render(File.ReadAllText(Path.Combine(root,names[i]+".html")),new nome.Medium(a[i][0],a[i][1],a[i][2],a[i][3],a[i][4]));File.WriteAllBytes(Path.Combine(root,"csharp-"+i+".pdf"),bytes);}
+ static void Main(string[]args){string root=args[0];string[]names={"invoice-services","invoice-services","report-audit","report-audit","geometry","geometry","bundled","extensions-off","extensions-on"};
+ int[][]a={new[]{38400,51200,51200,0,0},new[]{38400,51200,51200,0,0},new[]{38400,51200,51200,0,0},new[]{38400,51200,51200,0,0},new[]{19200,12800,16000,0,1},new[]{25600,16000,19200,1,0},new[]{38400,51200,51200,0,0},new[]{19200,12800,16000,0,0},new[]{19200,12800,16000,0,0}};
+ for(int i=0;i<9;i++){var c=Cfg(i==1||i==3);c.Setting("extensions",i==8?"on":"off");var e=new nome.Engine(c);var bytes=e.Render(File.ReadAllText(Path.Combine(root,names[i]+".html")),new nome.Medium(a[i][0],a[i][1],a[i][2],a[i][3],a[i][4]));File.WriteAllBytes(Path.Combine(root,"csharp-"+i+".pdf"),bytes);}
  string[]limits={"rounds","depth","nodes","bytes","pages","resource","expansions","pixels","pixels-total","fetches","tree-depth","import-depth","stage-ms"};
  for(int i=0;i<limits.Length;i++){var c=Cfg(false);c.Limit(limits[i],123).Limit(limits[i],321);new nome.Engine(c);Check(nome.Port.LimitOf(i)==321);nome.Port.InstallLimit(i,0,false);}
  foreach(string name in new[]{"nodes","pages","pixels","pixels-total","fetches","tree-depth","import-depth","stage-ms","tree-100k"}){var c=Cfg(false);if(name!="tree-100k")c.Limit(name,0);c.Resolver("file",nome.Resources.Files(root,new string[]{}));var e=new nome.Engine(c);bool refused=false;try{e.Render(File.ReadAllText(Path.Combine(root,"prod-"+name+".html")),new nome.Medium(19200,12800,16000,0,0));}catch(Exception err){refused=true;File.WriteAllText(Path.Combine(root,"csharp-"+name+".txt"),err.Message);}Check(refused);}
@@ -411,6 +416,9 @@ try:
     run(["rustc", "-O", "--edition", "2021", "-A", "warnings", "-o", ref / "reference", ref / "main.rs"])
     run([ref / "reference", work])
     assert (work/"rust-stock.pdf").read_bytes()!=(work/"rust-stock-control.pdf").read_bytes(), "stock resolver control must move PDF bytes"
+    assert (work/"rust-7.pdf").read_bytes()!=(work/"rust-8.pdf").read_bytes(), "extensions must move the bytes"
+    assert b'/HideToolbar true' not in (work/"rust-7.pdf").read_bytes()
+    assert b'/HideToolbar true' in (work/"rust-8.pdf").read_bytes()
     assert (work / "rust-0.pdf").read_bytes() != (work / "rust-1.pdf").read_bytes(), "setting control must move PDF bytes"
     assert (work / "rust-4.pdf").read_bytes() != (work / "rust-5.pdf").read_bytes(), "medium control must move PDF bytes"
     if mode == "capi":

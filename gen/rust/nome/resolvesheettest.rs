@@ -222,3 +222,11 @@ fn test_canonical_sheets_still_apply_per_document_media_and_import_layers() {
         i += 1;
     }
 }
+#[test]
+fn test_resolve_sheet_extensions_off_prunes_properties_and_descriptors() {
+    let rules: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let decls: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    rb_parse(&crate::port::text_blob("@-nome-pdf{page-layout:two-page-right;hide-toolbar:true}p{-nome-inset-inside:17px;color:red}")[..], &mut Vec::<u8>::new(), rules, decls, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
+    crate::port::assert_eq(rbt_chain(rules, decls, 1), 0, "disabled PDF descriptors are absent during preparation");
+    crate::port::assert_eq(rbt_chain(rules, decls, 2), 1, "disabled property is absent; standard color remains");
+}

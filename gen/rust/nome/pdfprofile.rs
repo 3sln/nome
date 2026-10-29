@@ -4,6 +4,7 @@
 use crate::nome::conform::*;
 use crate::nome::deflate::*;
 use crate::nome::dom::*;
+use crate::nome::extensionpdf::*;
 use crate::nome::pdfwrite::*;
 use crate::nome::profilewords::*;
 use crate::nome::roles::*;
@@ -404,7 +405,7 @@ pub fn pm_write(mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Ce
     pw_close(out);
     return metadata;
 }
-pub fn pm_catalog(mut out: &mut crate::port::Cells, metadata: i32, meta: &mut crate::port::Cells) -> i32 {
+pub fn pm_catalog(mut out: &mut crate::port::Cells, metadata: i32, meta: &mut crate::port::Cells, preferences: &mut crate::port::Cells) -> i32 {
     if metadata < 0 {
         return 0;
     }
@@ -415,7 +416,7 @@ pub fn pm_catalog(mut out: &mut crate::port::Cells, metadata: i32, meta: &mut cr
         pw_ref(out, metadata - 2);
         crate::port::cells_push(out, 93);
     }
-    if cn_ua(sk_claim()) == 1 {
+    if (cn_ua(sk_claim()) == 1) && (xp_viewers(preferences) == 0) {
         px_write(out, px_viewer_title());
     }
     if pm_len(meta, 2) > 0 {

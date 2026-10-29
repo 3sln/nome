@@ -12,6 +12,7 @@ import (
 	"nome/cssvalues"
 	"nome/custom"
 	"nome/dom"
+	"nome/extensionpdf"
 	"nome/gradientname"
 	"nome/imageset"
 	"nome/logical"
@@ -1111,6 +1112,7 @@ func CwSheet(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells,
 	var reach int32 = cascade.CcReachScope(origin, scope)
 	countercapture.CcCounterSheet(cdt, cdx, rules, owner, ord, applies, b, toks, scope, origin, ctx, which)
 	CwPageSheet(cpg, rules, decls, owner, ord, applies, b, toks, which, origin)
+	extensionpdf.XpSheet(cpg, rules, decls, applies, b, toks, scope, origin)
 	if n <= 0 {
 		return 0
 	}

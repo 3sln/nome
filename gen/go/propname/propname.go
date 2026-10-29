@@ -5,8 +5,10 @@ package propname
 
 import (
 	"nome/csstokens"
+	"nome/extension"
 	"nome/port"
 	"nome/props"
+	"nome/settings"
 )
 
 func PfName() int32 {
@@ -87,8 +89,21 @@ func nameCmp(b []byte, at int32, end int32, row int32) int32 {
 func PropertyRow(b []byte, at int32, end int32) int32 {
 	// The row for a property name, or -1. A binary search, because the
 	// table is generated sorted and there are five hundred of them.
+	if extension.XnPrefixed(b, at, end) == 1 {
+		if settings.SkExtensionsOn() == 0 {
+			return -1
+		}
+		var extensionRow int32 = props.PropExtensionStart()
+		for extensionRow < 513 {
+			if nameCmp(b, at, end, extensionRow) == 0 {
+				return extensionRow
+			}
+			extensionRow += 1
+		}
+		return -1
+	}
 	var lo int32 = 0
-	var hi int32 = 508
+	var hi int32 = props.PropExtensionStart()
 	for lo < hi {
 		var mid int32 = lo + ((hi - lo) / 2)
 		var c int32 = nameCmp(b, at, end, mid)
@@ -369,7 +384,7 @@ func ShapeProbe() int32 {
 	// was visible before, because `expand` answers a SET and the
 	// properties the other probes ask about happened to be ones mdn
 	// already had in value order.
-	var n int32 = 508
+	var n int32 = 513
 	var acc int32 = 19
 	var r int32 = 0
 	for r < n {

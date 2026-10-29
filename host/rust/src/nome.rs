@@ -1685,7 +1685,7 @@ impl Engine {
             &mut p.placed, &mut p.windows, &mut p.frags, &mut p.texts, &mut p.runs,
             p.mode, &mut p.geo, p.prog, pages, &pb, &mut p.svg, bg_base, &fb, &mut p.uni,
             &mut boxes, &mut d.nodes, &mut d.attrs, &mut d.text, &d.ut_text, &mut d.ut_rows,
-            baseurl.as_bytes(), &mut d.link_rows, &mut paint.tags, &mut out, &mut raster_budget);
+            baseurl.as_bytes(), &mut d.link_rows, &mut paint.tags, &mut out, &mut raster_budget, &mut d.cw[8]);
         d.boxes = Some((boxes, kids, root));
         let mut file = Vec::new();
         for i in 0..port::cells_len(&out) { file.push(port::cells_at(&out, i) as u8); }

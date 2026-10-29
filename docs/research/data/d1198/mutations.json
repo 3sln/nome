@@ -1,0 +1,50 @@
+[
+  {
+    "name": "ignore-extension-flag",
+    "path": "kin/propname.kin",
+    "gate": [
+      "unit",
+      "go"
+    ],
+    "exit": 1,
+    "assertion_red": true,
+    "assertion": "TestExtensionPropertiesAndCatalogMetadataAreUnknownByDefault",
+    "restored_sha256": "8f14d2ed8394515b6aecb7a274a22ee5a2482dfb77b31362884c769cbe9acd25"
+  },
+  {
+    "name": "drop-true-viewer-preference",
+    "path": "kin/extensionpdf.kin",
+    "gate": [
+      "unit",
+      "go"
+    ],
+    "exit": 1,
+    "assertion_red": true,
+    "assertion": "TestExtensionPdfBooleansDecodeCssAndRetainFalse",
+    "restored_sha256": "aa3a2141c0a31f40de9d287344c8e6258ddd4a142592a5f96f22d5665844c862"
+  },
+  {
+    "name": "keep-disabled-descriptors",
+    "path": "kin/values.kin",
+    "gate": [
+      "unit",
+      "go"
+    ],
+    "exit": 1,
+    "assertion_red": true,
+    "assertion": "TestResolveSheetExtensionsOffPrunesPropertiesAndDescriptors",
+    "restored_sha256": "a2f00130f696d8c054e125f842ca2718ee46501bd8f0f6a473f9b938596bdd00"
+  },
+  {
+    "name": "truncate-copy-count-range",
+    "path": "kin/extensionpdf.kin",
+    "gate": [
+      "unit",
+      "go"
+    ],
+    "exit": 1,
+    "assertion_red": true,
+    "assertion": "TestExtensionPdfCopyCountIsAPositiveBoundedInteger",
+    "restored_sha256": "aa3a2141c0a31f40de9d287344c8e6258ddd4a142592a5f96f22d5665844c862"
+  }
+]

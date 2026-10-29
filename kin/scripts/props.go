@@ -32,6 +32,7 @@ import (
 	"nome/port"
 	"nome/propname"
 	"nome/props"
+ "nome/settings"
 )
 
 func row(name string) int32 {
@@ -81,6 +82,8 @@ func alternateCase(name string) string {
 }
 
 func main() {
+ port.InstallSetting(settings.SkExtensions(), 1, true)
+ defer port.InstallSetting(settings.SkExtensions(), 0, false)
 	dir, filter, verbose := os.Args[1], os.Args[2], os.Args[3]
 	raw, err := os.ReadFile(filepath.Join(dir, "properties.json"))
 	if err != nil {

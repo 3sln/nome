@@ -43,6 +43,15 @@ NAMES = [
      "a `float` value: a footnote at the foot of its column"),
 ]
 
+# Admission metadata; layout policies for the candidate properties remain separate.
+PROPERTIES = {
+    "-nome-inset-inside": ("auto", "auto | <length-percentage>"),
+    "-nome-inset-outside": ("auto", "auto | <length-percentage>"),
+    "-nome-pdf-role": ("auto", "auto | <custom-ident>"),
+    "-nome-caption-page": ("auto", "auto | <custom-ident>"),
+    "-nome-hyphenate-patterns": ("none", "none | <url>"),
+}
+
 # --------------------------------------------- @-nome-pdf and its descriptors
 #
 # DESCRIPTORS ARE NOT PREFIXED, because the at-rule already is -- the same

@@ -232,3 +232,11 @@ func TestCanonicalSheetsStillApplyPerDocumentMediaAndImportLayers(t *testing.T) 
 		i += 1
 	}
 }
+
+func TestResolveSheetExtensionsOffPrunesPropertiesAndDescriptors(t *testing.T) {
+	var rules *port.Cells = port.NewCells()
+	var decls *port.Cells = port.NewCells()
+	resolvesheet.RbParse(port.TextBlob("@-nome-pdf{page-layout:two-page-right;hide-toolbar:true}p{-nome-inset-inside:17px;color:red}"), port.NewBytes(), rules, decls, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
+	port.AssertEq(t, rbtChain(rules, decls, 1), 0, "disabled PDF descriptors are absent during preparation")
+	port.AssertEq(t, rbtChain(rules, decls, 2), 1, "disabled property is absent; standard color remains")
+}

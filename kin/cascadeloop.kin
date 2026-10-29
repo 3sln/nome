@@ -67,7 +67,8 @@
 ;; and one `Bytes`, `cdt`: every declaration's text, as the hosts' `declText`
 ;; made it (`cw-text-of`) -- what `nome.substitute` reads instead of a sheet.
 (ns nome.cascadeloop
-  (:require [nome.propname :refer [property-of longhands-of]]
+  (:require [nome.extensionpdf :refer [xp-sheet]]
+            [nome.propname :refer [property-of longhands-of]]
             [nome.gradientname :refer [cg-find]]
             [nome.lang :refer [I32 I64 Blob Bytes Cells new-cells new-bytes
                               i64 i32 mul64 add64 shr64
@@ -1107,6 +1108,7 @@
         ^I32 reach (cc-reach-scope origin scope)]
     (cc-counter-sheet cdt cdx rules owner ord applies b toks scope origin ctx which)
     (cw-page-sheet cpg rules decls owner ord applies b toks which origin)
+    (xp-sheet cpg rules decls applies b toks scope origin)
     (if (<= n 0)
       (return 0))
     (comment "Each rule that can contribute: its declarations' rows, where")

@@ -290,7 +290,7 @@
                           ^Cells imgbytes ^Cells images ^Cells patterns ^Cells gforms ^Cells gbytes
                           ^Cells boxes ^Cells nodes ^Cells attrs ^Cells text ^Blob t ^Cells rows
                           ^Blob baseurl ^Cells placed ^Cells windows ^Cells links ^Cells geo ^I32 prog
-                          ^:mut ^Cells tags ^:mut ^Cells out]
+                          ^:mut ^Cells tags ^:mut ^Cells out ^Cells preferences]
   (if (<= (pd-pages index) 0) (return -1))
   (let [^Cells xref (new-cells) ^Cells base (new-cells) ^Cells tmp (new-cells)
         ^Cells flags (new-cells) ^Cells fbytes (new-cells) ^Cells lo (new-cells)
@@ -317,7 +317,7 @@
     (ef-bookmarks boxes nodes text t rows placed geo prog marks mbytes)
     (if (< (pd-document-body streams index sizes fonts alphas imgbytes images
                 (new-cells) (new-cells) (new-cells) out xref 1 zout ztmp zst zhead zprev zbest ztoks
-                patterns (new-cells) gforms gbytes annots abytes marks mbytes tags nodes attrs text) 0)
+                patterns (new-cells) gforms gbytes annots abytes marks mbytes tags nodes attrs text preferences) 0)
       (do (cells-drop out 0) (return -1))))
   (return (cells-len out)))
 
@@ -347,7 +347,7 @@
                           ^I32 mode ^Cells geo ^I32 prog ^I32 pages ^Blobs pictures ^Cells svgprepared ^I32 bgbase
                           ^Blobs faces ^Cells uni ^Cells boxes ^Cells nodes ^Cells attrs ^Cells text
                           ^Blob t ^Cells rows ^Blob baseurl ^Cells links
-                          ^:mut ^Cells tags ^:mut ^Cells out ^:mut ^Cells limit-budget]
+                          ^:mut ^Cells tags ^:mut ^Cells out ^:mut ^Cells limit-budget ^Cells preferences]
   (let [^Cells imgbytes (new-cells) ^Cells images (new-cells)
         ^Cells streams (new-cells) ^Cells index (new-cells) ^Cells sizes (new-cells)
         ^Cells patterns (new-cells) ^Cells gforms (new-cells) ^Cells gbytes (new-cells)
@@ -359,7 +359,7 @@
               patterns gforms gbytes alphas keeps kspan tags limit-budget)
     (return (ef-file faces keeps kspan uni streams index sizes alphas imgbytes images patterns
                     gforms gbytes boxes nodes attrs text t rows baseurl placed windows links
-                    geo prog tags out))))
+                    geo prog tags out preferences))))
 
 (defn ^:pub ^I32 ef-emit [^Cells steps ^Cells colours ^Cells borders ^Cells radii
                           ^Cells paintimages ^Cells lattice ^Cells paintindex
@@ -368,7 +368,7 @@
                           ^Blobs faces ^Cells uni ^Cells boxes ^Cells nodes ^Cells attrs ^Cells text
                           ^Blob t ^Cells rows ^Blob baseurl ^Cells links
                           ^:mut ^Cells tags ^:mut ^Cells out]
-  (return (ef-emit-budget steps colours borders radii paintimages lattice paintindex placed windows frags texts runs mode geo prog pages pictures svgprepared bgbase faces uni boxes nodes attrs text t rows baseurl links tags out (new-cells))))
+  (return (ef-emit-budget steps colours borders radii paintimages lattice paintindex placed windows frags texts runs mode geo prog pages pictures svgprepared bgbase faces uni boxes nodes attrs text t rows baseurl links tags out (new-cells) (new-cells))))
 
 (defn ^:pub ^I32 ef-bg-base [^Cells keys]
   (let [^:mut ^I32 n 0]

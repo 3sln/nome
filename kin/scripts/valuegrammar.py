@@ -678,7 +678,8 @@ def property_order(props, drafts=None):
                     if x not in names and x in props:
                         names.add(x)
                         more = True
-    return sorted(names)
+    from nomevocab import PROPERTIES
+    return sorted(names) + sorted(PROPERTIES)
 
 
 def flat(xs, per=16, ind="         "):
@@ -689,6 +690,9 @@ def flat(xs, per=16, ind="         "):
 
 def main(dir):
     props = json.load(open(dir + "/properties.json"))
+    from nomevocab import PROPERTIES
+    for name, (initial, syntax) in PROPERTIES.items():
+        props[name] = dict(initial=initial, syntax=syntax, inherited=False)
     syn = json.load(open(dir + "/syntaxes.json"))
     wprops, wvals, wnews = webref(dir + "/webref")
     drafts = draft_names(dir)

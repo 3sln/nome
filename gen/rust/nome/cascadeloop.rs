@@ -9,6 +9,7 @@ use crate::nome::csstokens::*;
 use crate::nome::cssvalues::*;
 use crate::nome::custom::*;
 use crate::nome::dom::*;
+use crate::nome::extensionpdf::*;
 use crate::nome::gradientname::*;
 use crate::nome::imageset::*;
 use crate::nome::logical::*;
@@ -1053,6 +1054,7 @@ pub fn cw_sheet(cel: &mut crate::port::Cells, mut cmt: &mut crate::port::Cells, 
     let reach: i32 = cc_reach_scope(origin, scope);
     cc_counter_sheet(cdt, cdx, rules, owner, ord, applies, b, toks, scope, origin, ctx, which);
     cw_page_sheet(cpg, rules, decls, owner, ord, applies, b, toks, which, origin);
+    xp_sheet(cpg, rules, decls, applies, b, toks, scope, origin);
     if n <= 0 {
         return 0;
     }

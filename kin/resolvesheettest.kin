@@ -123,3 +123,10 @@
    (do (assert-eq (cells-at applies i) 0 "import media is not cached")
        (assert-eq (cells-at owner i) 9 "outer layer is not cached")
        (set i (+ i 1))))))
+
+(deftest test-resolve-sheet-extensions-off-prunes-properties-and-descriptors
+ (let [^Cells rules (new-cells) ^Cells decls (new-cells)]
+  (rb-parse (text-blob "@-nome-pdf{page-layout:two-page-right;hide-toolbar:true}p{-nome-inset-inside:17px;color:red}")
+            (new-bytes) rules decls (new-cells) (new-cells) (new-cells) (new-cells))
+  (assert-eq (rbt-chain rules decls 1) 0 "disabled PDF descriptors are absent during preparation")
+  (assert-eq (rbt-chain rules decls 2) 1 "disabled property is absent; standard color remains")))

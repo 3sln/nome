@@ -2110,6 +2110,27 @@ public final class Values {
         // and has no value yet. Dropping a declaration nome cannot fault
         // would be nome deciding it by silence.
         int name = Sheet.declAt(decls, d, Sheet.dfName());
+        int nameStart = nome.Port.cellsAt(toks, name + 1);
+        int nameEnd = nameStart + nome.Port.cellsAt(toks, name + 2);
+        if (Extension.xnPrefixed(b, nameStart, nameEnd) == 1) {
+            if (Settings.skExtensionsOn() == 0) {
+                return 0;
+            }
+        }
+        int ownerRule = Sheet.declAt(decls, d, Sheet.dfOwner());
+        if (Sheet.ruleAt(rules, ownerRule, Sheet.rfKind()) == Sheet.rkAt()) {
+            int atName = Sheet.ruleAt(rules, ownerRule, Sheet.rfName());
+            int atStart = nome.Port.cellsAt(toks, atName + 1) + 1;
+            int atEnd = nome.Port.cellsAt(toks, atName + 1) + nome.Port.cellsAt(toks, atName + 2);
+            if (Extension.xnPrefixed(b, atStart, atEnd) == 1) {
+                if (Extension.xnNameOf(Settings.skExtensionsOn(), b, atStart, atEnd) != 0) {
+                    return 0;
+                }
+                if (Extension.xnDescriptorOf(Settings.skExtensionsOn(), b, nameStart, nameEnd) < 0) {
+                    return 0;
+                }
+            }
+        }
         if (Propname.dashed(b, toks, name) == 1) {
             return 1;
         }

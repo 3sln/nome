@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Binding evidence keyed by the complete B1 runtime sources; no stale receipts."""
 from pathlib import Path
-import hashlib,json,sys
+import hashlib,json,sys,subprocess
 repo=Path(__file__).resolve().parents[2]
 def stamp():
     paths=[]
     for base in ['kin','host','sdk']:
         paths += [p for p in (repo/base).rglob('*') if p.is_file() and p.suffix in ['.kin','.go','.rs','.inc','.java','.cs','.mjs','.ttf']]
-    paths += [repo/'kin/scripts/binding-render',repo/'test/fonts/bundled.html']
+    paths += [repo/'kin/scripts/binding-render',repo/'test/fonts/bundled.html',Path(__file__)]
     h=hashlib.sha256()
     for p in sorted(paths):h.update(str(p.relative_to(repo)).encode()+b'\0'+p.read_bytes())
     return h.hexdigest()
@@ -16,4 +16,14 @@ if __name__=='__main__':
     ref=(work/'rust-6.pdf').read_bytes()
     arms={'capi':['c','cpp'],'wasm':['js'],'pod':['pod'],'embedders':['go','java','csharp']}[mode]
     for arm in arms:assert (work/(arm+'-6.pdf')).read_bytes()==ref,(mode,arm,'bundled PDF')
-    (dest/(mode+'.json')).write_text(json.dumps({'stamp':stamp(),'pdf_sha256':hashlib.sha256(ref).hexdigest(),'arms':arms},indent=2)+'\n')
+    cases=json.loads((work/'cases.json').read_text())
+    settings={}
+    for index,(name,ua,medium) in enumerate(cases):
+        if not name.startswith('extensions-'):continue
+        pdf=(work/f'rust-{index}.pdf').read_bytes()
+        for arm in arms:assert (work/f'{arm}-{index}.pdf').read_bytes()==pdf,(mode,arm,name)
+        checked=subprocess.run(['qpdf','--check',str(work/f'rust-{index}.pdf')],capture_output=True)
+        assert checked.returncode==0,(name,checked.stdout,checked.stderr)
+        settings[name]=hashlib.sha256(pdf).hexdigest()
+    assert settings['extensions-off']!=settings['extensions-on'],'extensions must move PDF bytes'
+    (dest/(mode+'.json')).write_text(json.dumps({'stamp':stamp(),'pdf_sha256':hashlib.sha256(ref).hexdigest(),'arms':arms,'settings':settings},indent=2)+'\n')

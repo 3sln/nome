@@ -218,4 +218,12 @@ public static class Resolvesheettest {
             i += 1;
         }
     }
+    [Xunit.Fact]
+    public static void TestResolveSheetExtensionsOffPrunesPropertiesAndDescriptors() {
+        nome.Port.Cells rules = nome.Port.NewCells();
+        nome.Port.Cells decls = nome.Port.NewCells();
+        Resolvesheet.RbParse(nome.Port.TextBlob("@-nome-pdf{page-layout:two-page-right;hide-toolbar:true}p{-nome-inset-inside:17px;color:red}"), nome.Port.NewBytes(), rules, decls, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
+        nome.Port.AssertEq(RbtChain(rules, decls, 1), 0, "disabled PDF descriptors are absent during preparation");
+        nome.Port.AssertEq(RbtChain(rules, decls, 2), 1, "disabled property is absent; standard color remains");
+    }
 }

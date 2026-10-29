@@ -7,6 +7,7 @@ import (
 	"nome/conform"
 	"nome/deflate"
 	"nome/dom"
+	"nome/extensionpdf"
 	"nome/pdfwrite"
 	"nome/port"
 	"nome/profilewords"
@@ -423,7 +424,7 @@ func PmWrite(out *port.Cells, xref *port.Cells, meta *port.Cells, zout *port.Cel
 	return metadata
 }
 
-func PmCatalog(out *port.Cells, metadata int32, meta *port.Cells) int32 {
+func PmCatalog(out *port.Cells, metadata int32, meta *port.Cells, preferences *port.Cells) int32 {
 	if metadata < 0 {
 		return 0
 	}
@@ -434,7 +435,7 @@ func PmCatalog(out *port.Cells, metadata int32, meta *port.Cells) int32 {
 		pdfwrite.PwRef(out, metadata-2)
 		port.CellsPush(out, 93)
 	}
-	if conform.CnUa(settings.SkClaim()) == 1 {
+	if (conform.CnUa(settings.SkClaim()) == 1) && (extensionpdf.XpViewers(preferences) == 0) {
 		profilewords.PxWrite(out, profilewords.PxViewerTitle())
 	}
 	if PmLen(meta, 2) > 0 {

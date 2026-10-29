@@ -67,6 +67,45 @@ func main() {
 		}
 	}
 
+    // SPEC 12.2: both locks govern real sheet preparation and emitted bytes.
+    {
+        source := `<style>@-nome-pdf {page-layout:two-page-right;hide-toolbar:true;num-copies:3}
+            #ext{-nome-inset-inside:17px;-nome-pdf-role:BlockQuote}
+            @media print {@-nome-pdf {page-mode:use-outlines}}
+            @media screen {@-nome-pdf {page-layout:single-page}}</style><p id=ext>extensions</p>`
+        cfg:=nomeapi.NewConfig();cfg.Setting("extensions","off");e:=nomeapi.New(cfg);d:=e.Expand(source)
+        check("extensions off: property is unknown",d.Value(byID(d,"ext"),"-nome-inset-inside"),"")
+        off:=e.Render(source,nomeapi.Medium{Inline:12800,FirstRoom:12800,NextRoom:12800})
+        check("extensions off: no viewer descriptor",fmt.Sprint(bytes.Contains(off,[]byte("/HideToolbar"))),"false")
+        cfg.Setting("extensions","on");e=nomeapi.New(cfg);d=e.Expand(source)
+        check("extensions on: authored property resolves",d.Value(byID(d,"ext"),"-nome-inset-inside"),"17px")
+        check("extensions on: inline property resolves",func() string { idoc:=e.Expand(`<p id=ext style='-NOME-inset-inside:19px'>x</p>`);return idoc.Value(byID(idoc,"ext"),"-nome-inset-inside") }(),"19px")
+        on:=e.Render(source,nomeapi.Medium{Inline:12800,FirstRoom:12800,NextRoom:12800})
+        check("extensions on: catalog descriptor",fmt.Sprint(bytes.Contains(on,[]byte("/PageLayout /TwoPageRight"))),"true")
+        check("extensions on: viewer descriptor",fmt.Sprint(bytes.Contains(on,[]byte("/HideToolbar true"))),"true")
+        check("extensions on: integer descriptor",fmt.Sprint(bytes.Contains(on,[]byte("/NumCopies 3"))),"true")
+        check("extensions on: conditional descriptor",fmt.Sprint(bytes.Contains(on,[]byte("/PageMode /UseOutlines"))),"true")
+        invalid:=e.Render(`<style>@-NOME-pdf{page-layout:two-page-right;page-layout:single-page extra;hide-toolbar:false;hide-toolbar:true!important;num-copies:3;num-copies:0;unknown:1}</style><p>x</p>`,nomeapi.Medium{Inline:12800,FirstRoom:12800,NextRoom:12800})
+        check("extensions on: invalid later descriptor leaves valid layout",fmt.Sprint(bytes.Contains(invalid,[]byte("/PageLayout /TwoPageRight"))),"true")
+        check("extensions on: important descriptor is ignored",fmt.Sprint(bytes.Contains(invalid,[]byte("/HideToolbar false"))),"true")
+        check("extensions on: invalid later copy count leaves valid count",fmt.Sprint(bytes.Contains(invalid,[]byte("/NumCopies 3"))),"true")
+        cfg.Resolver("mem",func(u string) resources.Outcome {return resources.Outcome{Kind:resources.Found,Bytes:[]byte(`@-nome-pdf{page-mode:use-thumbs}#ext{-nome-inset-inside:23px}`)}})
+        linked:=`<link rel=stylesheet href="mem:extensions"><p id=ext>x</p>`
+        e=nomeapi.New(cfg);d=e.Expand(linked);d.Resolve(e)
+        check("extensions on: fetched property resolves",d.Value(byID(d,"ext"),"-nome-inset-inside"),"23px")
+        check("extensions on: fetched PDF descriptors reach emission",fmt.Sprint(bytes.Contains(e.Render(linked,nomeapi.Medium{Inline:12800,FirstRoom:12800,NextRoom:12800}),[]byte("/PageMode /UseThumbs"))),"true")
+        cfg.Setting("extensions","off");e=nomeapi.New(cfg);d=e.Expand(linked);d.Resolve(e)
+        check("extensions off: fetched property is unknown",d.Value(byID(d,"ext"),"-nome-inset-inside"),"")
+        check("extensions off: fetched descriptor is absent",fmt.Sprint(bytes.Contains(e.Render(linked,nomeapi.Medium{Inline:12800,FirstRoom:12800,NextRoom:12800}),[]byte("/PageMode"))),"false")
+        cfg.Setting("extensions","on").Setting("pdf-ua","yes");e=nomeapi.New(cfg)
+        uaSource:=`<!doctype html><html lang=en><title>Preferences</title><style>@-nome-pdf{hide-toolbar:true;display-doc-title:true}</style><p>x</p></html>`
+        ua:=e.Render(uaSource,nomeapi.Medium{Inline:12800,FirstRoom:12800,NextRoom:12800})
+        check("extensions PDF/UA: one viewer preferences dictionary",fmt.Sprint(bytes.Count(ua,[]byte("/ViewerPreferences"))),"1")
+        why:=func()(msg string){defer func(){if r:=recover();r!=nil{msg=fmt.Sprint(r)}}();e.Render(strings.Replace(uaSource,"display-doc-title:true","display-doc-title:false",1),nomeapi.Medium{Inline:12800,FirstRoom:12800,NextRoom:12800});return}()
+        check("extensions PDF/UA: hidden title refuses by name",why,"extensions-pdf-ua-title-hidden")
+        cfg.Setting("extensions","off").Setting("pdf-ua","no");nomeapi.New(cfg)
+    }
+
 	// SPEC 5.3: a stock resolver is opt-in and feeds the ordinary sheet cache.
 	{
 	 root,err:=os.MkdirTemp("","nome-engine-policy-");if err!=nil {panic(err)};defer os.RemoveAll(root)

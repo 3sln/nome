@@ -27,6 +27,7 @@
                                       px-numeric-start px-numeric-end px-pdf-date-start
                                       px-root-trailer px-root-key px-startxref px-eof]]
             [nome.settings :refer [sk-claim]]
+            [nome.extensionpdf :refer [xp-viewers]]
             [nome.conform :refer [cn-part cn-level cn-ua cn-requires
                                   cn-req-language cn-req-structure cn-req-alt-text]]
             [nome.tagged :refer [st-at st-string]]
@@ -259,12 +260,12 @@
       (px-write out (px-dict-end)) (pw-stream out packet) (pw-close out)
       (return metadata))))
 
-(defn ^:pub ^I32 pm-catalog [^:mut ^Cells out ^I32 metadata ^Cells meta]
+(defn ^:pub ^I32 pm-catalog [^:mut ^Cells out ^I32 metadata ^Cells meta ^Cells preferences]
   (if (< metadata 0) (return 0))
   (px-write out (px-metadata-key)) (pw-ref out metadata)
   (if (> (cn-part (sk-claim)) 0)
     (do (px-write out (px-intent-key)) (pw-ref out (- metadata 2)) (cells-push out 93)))
-  (if (== (cn-ua (sk-claim)) 1) (px-write out (px-viewer-title)))
+  (if (and (== (cn-ua (sk-claim)) 1) (== (xp-viewers preferences) 0)) (px-write out (px-viewer-title)))
   (if (> (pm-len meta 2) 0)
     (do (px-write out (px-lang-key)) (pm-info-string out meta 2)))
   (pw-space out)

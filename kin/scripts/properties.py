@@ -1382,7 +1382,10 @@ while more:
                 names.add(x)
                 more = True
 
-order = sorted(names)
+from nomevocab import PROPERTIES
+for name, (initial, syntax) in PROPERTIES.items():
+    raw[name] = dict(initial=initial, syntax=syntax, inherited=False)
+order = sorted(names) + sorted(PROPERTIES)
 index = {n: i for i, n in enumerate(order)}
 
 blob, initials, rows, lh = [], [], [], []
@@ -1594,6 +1597,8 @@ for n in WELL_KNOWN:
     assert n in index, n
 known = "\n".join(
     f"(defn ^:pub ^I32 prop-{n} [] (return {index[n]}))" for n in WELL_KNOWN)
+
+known += "\n(defn ^:pub ^I32 prop-extension-start [] (return %d))" % index[sorted(PROPERTIES)[0]]
 
 shorthands = sum(1 for n in order if longhands(n))
 inheriting = sum(1 for n in order if raw[n].get("inherited"))

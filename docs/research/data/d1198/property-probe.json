@@ -1,0 +1,9 @@
+{
+  "before": -690477942,
+  "after": 2067936186,
+  "old_rows": 508,
+  "new_rows": 513,
+  "old_rows_identical": true,
+  "derivation": "wrap32(-690477942 * (31 * 7)^5)",
+  "full_table_fold_agrees": true
+}

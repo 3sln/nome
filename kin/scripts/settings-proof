@@ -1,0 +1,22 @@
+#!/usr/bin/env python3
+"""Real render settings across seven binding arms; only current source receipts count."""
+from pathlib import Path
+import importlib.machinery,importlib.util,json,subprocess
+repo=Path(__file__).resolve().parents[2]
+loader=importlib.machinery.SourceFileLoader('settings_receipt',str(repo/'kin/scripts/font-receipt'))
+spec=importlib.util.spec_from_loader(loader.name,loader);module=importlib.util.module_from_spec(spec);loader.exec_module(module)
+stamp=module.stamp();want=None
+for mode in ['capi','wasm','pod','embedders']:
+    path=repo/'.cache/fonts-bindings'/(mode+'.json')
+    receipt=json.loads(path.read_text()) if path.exists() else {}
+    if receipt.get('stamp')!=stamp or 'settings' not in receipt:
+        log=Path('/tmp/nome-g-settings-'+mode+'.txt')
+        with log.open('wb') as out:r=subprocess.run([str(repo/'kin/scripts/cap'),'900','bb',mode],cwd=repo,stdout=out,stderr=subprocess.STDOUT)
+        assert r.returncode==0 and 'FAIL' not in log.read_text(),log.read_text()[-6000:]
+        receipt=json.loads(path.read_text())
+    assert receipt['stamp']==stamp,(mode,'stale settings receipt')
+    values=receipt['settings']
+    assert values['extensions-off']!=values['extensions-on'],(mode,'extensions do not move the bytes')
+    if want is None:want=values
+    assert values==want,(mode,'settings bytes differ across bindings')
+    print('  ok   settings move PDF bytes: '+', '.join(receipt['arms']),flush=True)

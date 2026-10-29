@@ -2110,6 +2110,27 @@ public static class Values {
         // and has no value yet. Dropping a declaration nome cannot fault
         // would be nome deciding it by silence.
         int name = Sheet.DeclAt(decls, d, Sheet.DfName());
+        int nameStart = nome.Port.CellsAt(toks, name + 1);
+        int nameEnd = nameStart + nome.Port.CellsAt(toks, name + 2);
+        if (Extension.XnPrefixed(b, nameStart, nameEnd) == 1) {
+            if (Settings.SkExtensionsOn() == 0) {
+                return 0;
+            }
+        }
+        int ownerRule = Sheet.DeclAt(decls, d, Sheet.DfOwner());
+        if (Sheet.RuleAt(rules, ownerRule, Sheet.RfKind()) == Sheet.RkAt()) {
+            int atName = Sheet.RuleAt(rules, ownerRule, Sheet.RfName());
+            int atStart = nome.Port.CellsAt(toks, atName + 1) + 1;
+            int atEnd = nome.Port.CellsAt(toks, atName + 1) + nome.Port.CellsAt(toks, atName + 2);
+            if (Extension.XnPrefixed(b, atStart, atEnd) == 1) {
+                if (Extension.XnNameOf(Settings.SkExtensionsOn(), b, atStart, atEnd) != 0) {
+                    return 0;
+                }
+                if (Extension.XnDescriptorOf(Settings.SkExtensionsOn(), b, nameStart, nameEnd) < 0) {
+                    return 0;
+                }
+            }
+        }
         if (Propname.Dashed(b, toks, name) == 1) {
             return 1;
         }

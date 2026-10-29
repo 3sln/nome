@@ -3177,6 +3177,22 @@ prevents a name collision with a standard that does not exist yet, and the flag
 lets a document be validated as standards-pure. A flag alone would leave nome
 squatting a name a working group may want.
 
+The flag defaults to **off** in every binding. Off means prefixed property
+lookup fails and prefixed descriptors, including the contents of `@-nome-pdf`,
+are dropped during sheet preparation; emission checks the flag again. With the
+flag on, registered property names and value grammars join the ordinary cascade.
+Admission is separate from the remaining candidate layout policies below.
+
+`@-nome-pdf` writes the registered catalog/viewer descriptors from the applicable
+document sheets (including fetched/imported sheets), with CSS case folding and
+escapes. It ignores unknown/invalid descriptors, extra value tokens and
+`!important`; later valid declarations win within an origin, and author beats
+user beats UA. Shadow-scoped sheets cannot configure the document catalog.
+Copy counts are positive decimal CSS integers bounded to 2147483647. PDF/UA's
+title requirement is merged into the one viewer-preferences dictionary; an
+explicit false title preference refuses with `extensions-pdf-ua-title-hidden`.
+See [settings](docs/settings.md) for the descriptor list and binding proof.
+
 Candidates, each a real gap rather than a nicety:
 
 * **PDF viewer preferences** — `@-nome-pdf` carrying page layout, page mode,
