@@ -13312,9 +13312,10 @@ have it.
     benchmark. It also reports the MEDIAN and not the mean, alternates the two
     runners so a busy machine hits both, and throws away one untimed pass so the
     allocator is warm for each.
-  - [ ] The remaining numbers this phase wants: a page-count sweep (P8.1–P8.3),
-    and P8.8's peak RSS with and without a per-iteration reset.
-- [~] **P8.8 — The memory model is an arena, and the question is how long each
+  - [ ] The remaining number this phase wants: a page-count sweep (P8.1–P8.3).
+  - [x] P8.8 peak RSS and allocation counts with and without round-buffer
+    reuse: D1201, `docs/research/arena-lifetime.md`.
+- [x] **P8.8 — The memory model is an arena, and the question is how long each
   one lives.** Raised 2026-09-16.
 
   Half of this is already true rather than planned: `Cells` *is* a pool. Nothing
@@ -13326,7 +13327,7 @@ have it.
   `append`, Java's `int[]` doubling, Rust's `Vec` and C#'s array growth are one
   amortised allocation each, not one per node.
 
-  What is NOT settled is **lifetime**, and that is the real question:
+  The remaining question was **lifetime**, now measured at D1201:
   - The `Document` arena must survive the whole projection — every iteration
     reads it — so pooling it wins nothing. It is already one allocation.
   - The **per-iteration** structures are the ones that should be reset: the
@@ -13339,16 +13340,21 @@ have it.
 
   **The hazard to design against**: an index handed out of a pool that is later
   reset is a dangling pointer with extra steps, and integer indices make it
-  silent rather than a crash. Anything that outlives an iteration has to live
-  in the `Document` arena, and the two must not be the same `Cells`.
+  silent rather than a crash. Later rounds must read copied values in
+  projection-owned history/caches or document-owned inputs, not expired
+  scratch indices. The winning arenas remain owned by the `Projection`;
+  document storage must not alias reset scratch (D1201).
 
-  - [ ] Name the arena boundary in SPEC §2.2, where the projection loop is.
-  - [ ] Measure it (P8.6): peak RSS and allocation count for a 50 000-page
-    document, with and without a per-iteration reset. Argument does not settle
-    this; SPEC §10 says a benchmark does.
-  - [ ] Only then decide whether anything beyond `Cells` + `cells-drop` is
-    wanted. A `MemPool` abstraction invented before the number is an
-    abstraction invented before the problem.
+  - [x] Name the arena boundary in SPEC §2.2: round entry, with copied history
+    and projection-owned winning output (D1201).
+  - [x] Measure it (P8.6): D1201 records three alternating pairs per host,
+    both projection-only and complete 50,000-page rendering. All 24 PDFs and
+    all 24 winning transcripts agree. Arena creation/growth counts are
+    explicit; process RSS includes allocator and runtime behavior.
+  - [x] Keep `Cells` + `cells-drop`; no new pool abstraction. Retention keeps
+    3,803,056 extra cells live and allocates replacement buffers in every
+    host, while full-render RSS can be dominated by later writer/GC peaks.
+    NODES stays 1,000,000: the page sweep never breaches it (D1201).
 - [x] **P8.7 — `Task` port and parallel runners.** **The port is done in all four
   hosts**, serial runner and parallel, with `bb taskport` proving SPEC §6's third
   rule in four languages under both; `resolveImages` is its first real caller, and
@@ -13970,8 +13976,10 @@ kin, with hosts doing I/O. Local gates run one at a time; CI remains suspended.
   resolvers across hosts, including JS; named cached timeout failures.
 - [x] **PR.C2 — limits (D1194).** Image/total pixels, fetch count, tree/import depth,
   stage wall-clock boundaries, decompression and SVG recursion audit; policy gates.
-- [ ] **PR.C3 — arena lifetime/RSS.** Measure 50k pages per host with/without
-  resets, record arena lifetime and name the SPEC §2.2 boundary.
+- [x] **PR.C3 — arena lifetime/RSS** (D1201). Three pairs per host at 50,000
+  pages, projection and full-render RSS, arena allocation counts, retained
+  buffers and identical output; SPEC §2.2 names round entry. NODES stays 1M.
+  `bb arena-check`; `docs/research/arena-lifetime.md`.
 - [ ] **PR.C4 — fuzzing.** Bounded parser/codec/render fuzzing; crash fixtures
   replayed across hosts by a future fuzz-replay gate.
 - [ ] **PR.D — consumer docs.** Root README, language/CLI guides, determinism,
@@ -16131,3 +16139,5 @@ Ideas raised and deliberately not scheduled. Kept so they are not re-derived.
 | [x] | D1198 | EXTENSION ADMISSION AND PDF PREFERENCES REACH EVERY BINDING | PR.A part1, SPEC12.2. Default-off sk-extensions-on now gates registered property lookup, prefixed descriptor preparation and @-nome-pdf emission in kin. Five grammar/metadata rows append after all508 unchanged property IDs; independent full table folding derives shape-probe2067936186. Applicable document sheets carry typed preferences in existing seven-cell cascade metadata rows; hosts only bind that arena. Invalid/unknown/important descriptors and shadow-scoped preferences cannot configure the catalog; explicit false survives, positive copy counts check before multiplication, and catalog/viewer keys remain separate. PDF/UA title preference merges into one dictionary; hidden title refuses extensions-pdf-ua-title-hidden. Review replaces a boolean hash after s\91 ue collides with true; exact decoded comparisons and a new law cover it. Four compiling assertion-RED mutants restore byte-exactly before emit/unit1435 per Go/Rust/C#/engine3397. All35 required/affected foreground gates pass, including all bindings, settings bytes, fonts, acceptance-check/verify72/72 and local package-check; seven binding arms/63 PDFs agree with Rust, qpdf controls pass, and nine clean consumers retain invoice SHA66d1dab1…6929f2. An invalid bookmark task invocation is retained separately; actual dest plus bookmark laws/engine cases pass. All1089 prior inputs stay byte-identical across four hosts:4356 comparisons; all1837 cached driver source/font files match current sources. No acceptance contract/reference/threshold change. SPEC, settings docs, PR track and production record updated; evidence in data/d1198. Candidate layout semantics remain P6.8; imposition/duplex and Go isolation remain separate. No workflow/publication/upload/tag/release; task temporaries cleaned after postcommit drift, which precedes push. |
 | [x] | D1199 | LOGICAL PAGE FORMS BECOME PHYSICAL SHEET SIDES | PR.A closes imposition/n-up/duplex in kin: original page programs/resources/BBoxes become Form XObjects, placed by im-order/im-slots and the im-sheets arithmetic underlying rd-sheets. Maximum-size cells align smaller pages top left without scaling; two-up folios pad to four, rotate short-edge versos, and refuse other fold grids with imposition-unsupported-fold. Links/outline destinations map to physical sides and transformed coordinates while outline hierarchy/order remains logical. Nondefault sk-duplex writes one ViewerPreferences dictionary even with extensions off and overrides stylesheet duplex; default simplex alone adds no bytes. Tagged n-up refuses imposition-tagged-pdf until Form structure-parent/MCR remapping can retain valid PDF/UA structure; one-up keeps its original path. Baseline engine10/28 becomes3425/3425; unit1441 per Go/Rust/C#. Four compiling assertion-RED mutants restore exactly before emit/unit/engine. All28 required/affected foreground gates pass, including all bindings119 PDFs/11 refusals per arm, settings oracle, fonts, acceptance-check/verify72/72, API snapshot and nine clean package consumers retaining invoice SHA66d1dab1…6929f2. Independent original programs/resources plus fixed PDF-point matrices check28 four-host PDFs, links/outlines and qpdf. All1089 prior inputs stay byte-identical in four hosts, plus one new control:1090 inputs/4360 comparisons; all1843 driver source/font files match. SPEC, settings docs, PR track, API behavior notes/snapshot and production record updated; evidence in data/d1199. No acceptance reference/contract/threshold change. Postcommit drift precedes push; Go isolation remains separate. No workflow/publication/upload/tag/release. |
 | [x] | D1200 | GO RENDERS BIND THEIR OWN EXECUTION CONTEXT | PR.A0 closes the D1192 Go exception. Engines deep-copy configured maps into immutable execution contexts; SDK entries pin native threads, bind private frames and restore on return/panic. Stored document queries keep their originating context; unmarshaled queries start with defaults. Config.SettingOf and omitted render inputs use environment/kin defaults rather than another constructor. Task workers inherit copies under both runners and preserve first-submission failures; low-level worker installs cannot change caller/siblings. Raw unscoped port probes retain mutex-protected process defaults solely for diagnostic compatibility. No global render lock; all settings/limits policy stays in kin, native storage/scheduling in host I/O. Darwin/Linux/Windows thread IDs are supported; other platforms refuse execution-context-unsupported-platform. Both constructor-interference engine rows start0/2 then pass; native race tests prove overlapping renders, constructors, snapshots, nested/panic cleanup, cross-goroutine stages, defaults and worker inheritance; Linux/Windows test programs cross-compile. Five compiling assertion-RED mutants restore exactly before emit/unit1441 per Go/Rust/C#/engine3427. The combined repeat hits900s after complete Go/Rust/Java arms; a full C# shard plus cross-host comparison retains all183 cases/passes at dump-1722382953. Required gates and complete repeat proofs pass, including all bindings119 PDFs/11 refusals per arm, settings, fonts/system fonts, acceptance-check/verify72/72, API snapshot and nine clean package consumers retaining invoice SHA66d1dab1…6929f2. All1090 prior inputs stay byte-identical in four hosts:4360 fresh comparisons; all1847 driver source/font files match. SPEC5.5/8.2, settings docs, API lifetime notes/snapshot and PR track updated; evidence in data/d1200. No acceptance contract/reference/threshold change. Postcommit drift precedes push; task temporaries cleaned. No workflow/publication/upload/tag/release. |
+
+| [x] | D1201 | FIFTY THOUSAND PAGES NAME THE ROUND ARENA BOUNDARY | PR.C3/P8.8. SPEC2.2 names round entry: nine pagination arenas reset logical lengths, carried history/pins/text caches keep copied values, and the winning arenas survive with Projection through emission. bench-doc --arena generates500 paragraphs/50000 pages with a final-page reference that forces two actual pagination passes; three alternating reset/retention pairs per host yield24 identical winning transcripts and24 identical16137475-byte PDFs (SHA6e97f079…b58358). Temporary profiling copies retain old round buffers while allocating fresh replacements, preserving index semantics; direct arena counters distinguish Cells creation/buffer growth from runtime malloc/GC counts. Retention keeps3803056 extra cells and increases backing allocations in every host; full-render RSS can instead be dominated by later writer/collector peaks. Reset/retained full-render medianMiB: Go317.4/270.5, Rust211.4/246.5, Java397.4/519.5, C#276.2/360.1. NODES never breaches and stays1000000; no new pool abstraction or production behavior changes. arena-check verifies64 actual pages, eight equal PDFs, repeated round activity, nonzero counters, active retention/replacement allocations and RSS below8GiB. Three compiled experiment mutants are assertion-RED and restore byte-exactly before emit/unit1441 per Go/Rust/C#/engine3427. Required/affected gates, all bindings, fonts, both acceptance modes72/72, package-check and research/release checks pass in sequential foreground runs. All1090 prior inputs stay byte-identical across four hosts:4360 fresh comparisons, no acceptance edits; copied driver sources match the repository. Single-paragraph line-span/emitter diagnostics remain separate from final measurements. docs/research/arena-lifetime.md and data/d1201 retain recipes, raw times, hashes, counts, mutations and source provenance. Postcommit drift precedes push. No workflow/publication/upload/tag/release. |

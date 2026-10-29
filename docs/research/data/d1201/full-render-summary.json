@@ -1,0 +1,58 @@
+{
+  "go": {
+    "reset": {
+      "peak_rss_mib_min": 315.90625,
+      "peak_rss_mib_median": 317.390625,
+      "user_seconds_median": 17.13,
+      "system_seconds_median": 0.2
+    },
+    "retain": {
+      "peak_rss_mib_min": 263.734375,
+      "peak_rss_mib_median": 270.46875,
+      "user_seconds_median": 17.45,
+      "system_seconds_median": 0.23
+    }
+  },
+  "rust": {
+    "reset": {
+      "peak_rss_mib_min": 186.609375,
+      "peak_rss_mib_median": 211.421875,
+      "user_seconds_median": 15.88,
+      "system_seconds_median": 0.17
+    },
+    "retain": {
+      "peak_rss_mib_min": 170.890625,
+      "peak_rss_mib_median": 246.484375,
+      "user_seconds_median": 15.77,
+      "system_seconds_median": 0.23
+    }
+  },
+  "java": {
+    "reset": {
+      "peak_rss_mib_min": 376.984375,
+      "peak_rss_mib_median": 397.390625,
+      "user_seconds_median": 20.58,
+      "system_seconds_median": 0.55
+    },
+    "retain": {
+      "peak_rss_mib_min": 437.640625,
+      "peak_rss_mib_median": 519.46875,
+      "user_seconds_median": 20.9,
+      "system_seconds_median": 0.53
+    }
+  },
+  "csharp": {
+    "reset": {
+      "peak_rss_mib_min": 270.25,
+      "peak_rss_mib_median": 276.25,
+      "user_seconds_median": 24.21,
+      "system_seconds_median": 0.57
+    },
+    "retain": {
+      "peak_rss_mib_min": 285.953125,
+      "peak_rss_mib_median": 360.140625,
+      "user_seconds_median": 24.18,
+      "system_seconds_median": 0.62
+    }
+  }
+}

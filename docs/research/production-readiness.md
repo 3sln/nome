@@ -699,3 +699,37 @@ the complete C# host shard and repeat --compare finish the same proof. All183
 cases and all within-process, reverse-order, separate-process and parallel passes
 remain. Every host has dump -1722382953. This changes the scheduling envelope,
 not the test cases, comparisons or thresholds.
+
+## C3 arena lifetime (D1201)
+
+The existing round-entry resets are now named in SPEC §2.2.
+[The arena lifetime report](arena-lifetime.md) records three alternating
+reset/retention pairs in every host for a deterministic 50,000-page document,
+including full rendering and a separate projection transcript. All 24 PDFs
+(16,137,475 bytes each) agree, as do all 24 complete winning transcripts.
+The recorder uses macOS `/usr/bin/time -l` (Linux `-v`) and counts arena
+creation/backing-buffer growth through the end of projection, rather than
+mislabel GC counts or page faults as object allocation counts.
+
+Retaining old round buffers preserves logical indices but keeps 3,803,056
+additional cells live and increases buffer allocations in every host. No
+new pool abstraction is justified. NODES stays 1,000,000; this fragment-focused
+workload never breaches it and cannot determine the DOM cost of an arbitrary
+50,000-page book. The document uses 500 paragraphs of 100 pages. Separate
+single-paragraph diagnostics expose line-span and emitter scanning costs;
+those timings are retained separately, not pooled with the final workload.
+
+`bb arena-check` checks eight small PDF arms, actual page counts, allocation
+measurements, retention, replacement allocations and an 8 GiB RSS ceiling.
+Three compiled experiment mutations are assertion-RED and restore byte-exactly
+before emission and the final full unit/engine runs. All production kin,
+generated and host sources remain unchanged from D1200. Evidence is retained
+in `data/d1201/`; no acceptance fixture, reference, contract or threshold changes.
+
+Final C3 verification: all required/affected gates pass, including all four
+binding/embedder gates, fonts, both acceptance modes72/72, package-check,
+unit1441 per Go/Rust/C# and engine3427/3427. All1090 prior inputs remain
+byte-identical across Go/Rust/Java/C#:4360 fresh comparisons. Copied driver
+sources match the repository. All23 precommit bounded checks/cohorts exit0
+without FAIL; postcommit drift precedes push. No workflow, upload, publication,
+tag push or release creation is performed.

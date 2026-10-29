@@ -11,6 +11,24 @@ is a timing of these exact bytes. 30 chapters is ~10k elements.
 """
 import sys
 
+if len(sys.argv) == 3 and sys.argv[1] == "--pages":
+    # Bounded paragraphs avoid conflating arena lifetime with per-paragraph
+    # line-window scans. Every paragraph spans at most 100 pages.
+    pages = int(sys.argv[2])
+    if not 1 <= pages <= 100000:
+        raise ValueError("pages must be between 1 and 100000")
+    lines = [('<a href="#end">x</a>' if i == 0 else
+              '<span id="end">x</span>' if i == pages - 1 else 'x')
+             for i in range(pages)]
+    content = ''.join('<pre>' + '\n'.join(lines[i:i+100]) + '</pre>'
+                      for i in range(0, pages, 100))
+    print('<!doctype html><html><head><title>Arena page sweep</title><style>'
+          '@page { size:256px 256px; margin:0 } body { margin:0 }'
+          'pre {margin:0;font-size:1px;line-height:256px}'
+          'a::after {content:target-counter(attr(href),page)}'
+          '</style></head><body>' + content + '</body></html>')
+    sys.exit(0)
+
 CHAPTERS = int(sys.argv[1]) if len(sys.argv) > 1 else 30
 
 WORDS = ("the of and a to in is was that for on with as by at from this "

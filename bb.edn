@@ -586,6 +586,8 @@
                :task (apply shell "kin/scripts/bench-tasks" *command-line-args*)}
   bench-doc {:doc "Where does a book's time go -- is it the cascade? (track CP, SPEC 10)"
              :task (apply shell "kin/scripts/bench-doc" *command-line-args*)}
+  arena-check {:doc "Projection round buffers reset, allocations are measured, and all four PDFs agree."
+               :task (shell "kin/scripts/arena-check")}
   engine {:doc "Does the embedder-facing API do what SPEC 8 says?"
           :task (apply shell "kin/scripts/engine" (concat *command-line-args* ["" ""]))}
   system-fonts {:doc "Hermetic four-host system FontSource and TTC/local proofs."

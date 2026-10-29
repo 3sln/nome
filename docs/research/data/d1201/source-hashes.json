@@ -1,0 +1,13 @@
+{
+  "baseline_commit": "9ab783ae43d90d483ff51f1afe336b766e973c9d",
+  "production_sha256": "e0c4e1165bf9140d5197380d1ddedcd366941e3f6148d468a52d02e207398c0d",
+  "production_diff_paths": [],
+  "recorders": {
+    "kin/scripts/arena-bench": "27eb0dc37667334e36f658822e53c3dd2bfdf88f6e4b1e65b34501b8ec632625",
+    "kin/scripts/arena-check": "346424496bf218b09aa006ed48dd7d09c1bd7000ecc1b352e72d5d3c2a9312c9",
+    "kin/scripts/arena-mutations.py": "0c42b3c5959f5e3921134625a2d086b5154d6da7811b92a4f664f1473af49585",
+    "kin/scripts/bench-doc": "d8e950ce3929e93c529d88ecb505397ae8cc1d5588e063a18d26060ee0cb01dc",
+    "kin/scripts/benchbook.py": "790fc553d909cde3bf425fcc773a1d6cf4476f1f32d0e0a02143cb51ba6029c8"
+  },
+  "environment_limits": {}
+}

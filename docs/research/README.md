@@ -13,6 +13,7 @@ notes and evidence directories.
 ## Notes
 
 - [acceptance.md](acceptance.md) — Real-document Chrome comparisons, independent allowances and the growing acceptance corpus.
+- [arena-lifetime.md](arena-lifetime.md) — Four-host 50,000-page arena lifetime, allocation counts and peak RSS (D1201).
 - [border-images.md](border-images.md) — Nine-slice native border images, repeat geometry and browser validation (D1163).
 - [chrome-baseline.md](chrome-baseline.md) — Chrome throughput baselines, measurement corrections and later same-sitting CPU comparisons.
 - [css-aspect-ratio.md](css-aspect-ratio.md) — Preferred ratios, replaced sizing and flex automatic minimums (D1177).

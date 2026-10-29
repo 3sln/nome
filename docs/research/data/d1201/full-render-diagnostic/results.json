@@ -1,0 +1,24 @@
+{
+  "pages": 50000,
+  "runs": 3,
+  "document_sha256": "3928121f64ab6c4dbb354c88910cf019092c0fc2736aa2c751a45847f42d0240",
+  "platform": "macOS-14.6.1-arm64-arm-64bit-Mach-O",
+  "rows": [
+    {
+      "pages": 50000,
+      "rounds": 2,
+      "arena_objects": 1358,
+      "buffer_allocations": 5682,
+      "retained_cells": 0,
+      "host": "go",
+      "mode": "reset",
+      "repetition": 0,
+      "pdf_sha256": "0544675c31e4b8ccee34eaa9e33f22ca4788d9cb2cc4458142bf9d2a0d46c677",
+      "pdf_bytes": 16137476,
+      "peak_rss_bytes": 350846976,
+      "wall_seconds": 159.59,
+      "user_seconds": 156.7,
+      "system_seconds": 1.98
+    }
+  ]
+}

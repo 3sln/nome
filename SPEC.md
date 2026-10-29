@@ -1285,6 +1285,20 @@ That has three consequences which are requirements, not notes:
 
 `ALGORITHMS.md` §3 has the reasoning.
 
+**The arena boundary is round entry (P8.8, D1201).** Before pagination
+rebuilds a round, its fragment, link, layout-result, strut, child-buffer,
+page-fragment, continuation-token, fragment-page and box-state arenas reset
+their logical lengths with `cells-drop`. Capacity may be reused. Previous
+round indices into these arenas expire at that boundary. Document DOM,
+resources and computed styles remain document-owned; band pins, settling
+history and incremental text caches survive for this projection and keep
+copied values rather than borrowed indices into discarded round data. The
+winning fragment/text/placement arenas transfer to the resulting `Projection`
+and survive emission. Temporary page-local scratch may reset sooner. No
+document arena may alias an arena whose logical contents a round resets.
+The measured page sweep and the distinction between arena allocation counts
+and process RSS are recorded in [arena lifetime](docs/research/arena-lifetime.md).
+
 ##### 2.2.1 The iteration order, and the state a round is compared on
 
 This section exists because the list above promised a specification and the

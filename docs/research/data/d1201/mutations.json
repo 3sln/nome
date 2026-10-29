@@ -1,0 +1,26 @@
+[
+  {
+    "name": "wrong-page-sweep",
+    "gate": "arena-check",
+    "exit": 1,
+    "assertion": "PDF page count",
+    "source_sha256": "790fc553d909cde3bf425fcc773a1d6cf4476f1f32d0e0a02143cb51ba6029c8",
+    "assertion_red": true
+  },
+  {
+    "name": "retain-disabled",
+    "gate": "arena-check",
+    "exit": 1,
+    "assertion": "lifetime control inactive",
+    "source_sha256": "27eb0dc37667334e36f658822e53c3dd2bfdf88f6e4b1e65b34501b8ec632625",
+    "assertion_red": true
+  },
+  {
+    "name": "missing-allocation-counter",
+    "gate": "arena-check",
+    "exit": 1,
+    "assertion": "missing allocation measurements",
+    "source_sha256": "27eb0dc37667334e36f658822e53c3dd2bfdf88f6e4b1e65b34501b8ec632625",
+    "assertion_red": true
+  }
+]

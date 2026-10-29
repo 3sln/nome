@@ -1,0 +1,25 @@
+{
+  "pages": 50000,
+  "runs": 3,
+  "document_sha256": "3928121f64ab6c4dbb354c88910cf019092c0fc2736aa2c751a45847f42d0240",
+  "platform": "macOS-14.6.1-arm64-arm-64bit-Mach-O",
+  "rows": [
+    {
+      "pages": 50000,
+      "rounds": 2,
+      "arena_objects": 1358,
+      "buffer_allocations": 5682,
+      "retained_cells": 0,
+      "host": "go",
+      "mode": "reset",
+      "repetition": 0,
+      "answer_sha256": "ef01f2ec0491e4b3d98ec2dc5bf3e4a404051a53e986b8ccdf20ae2cd3db4042",
+      "answer_bytes": 13505040,
+      "answer_kind": "projection",
+      "peak_rss_bytes": 141705216,
+      "wall_seconds": 88.07,
+      "user_seconds": 86.02,
+      "system_seconds": 1.39
+    }
+  ]
+}

@@ -21,6 +21,10 @@
 # `bb gates` skips it by name.
 set -e
 cd "$(dirname "$0")/../.."
+if [ "${1:-}" = "--arena" ]; then
+  shift
+  exec python3 kin/scripts/arena-bench "$@"
+fi
 command -v go > /dev/null || { echo "  SKIP go not on PATH"; exit 0; }
 command -v python3 > /dev/null || { echo "  SKIP python3 not on PATH"; exit 0; }
 chapters=${1:-6}

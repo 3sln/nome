@@ -1,0 +1,13 @@
+{
+  "date": "2026-10-29",
+  "os": "macOS 14.6.1 arm64",
+  "go": "go1.21.3 darwin/arm64",
+  "rust": "rustc 1.92.0 (ded5c06cf 2025-12-08) (Homebrew)",
+  "java": "javac 25",
+  "csharp": "10.0.400",
+  "rust_release_flags": ["-C", "opt-level=3", "-C", "codegen-units=1"],
+  "java_heap_max": "4g",
+  "rss_tool": "/usr/bin/time -l",
+  "repetitions": 3,
+  "order": ["reset,retain", "retain,reset", "reset,retain"]
+}

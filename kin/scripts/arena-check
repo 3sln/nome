@@ -1,0 +1,8 @@
+#!/bin/sh
+set -e
+cd "$(dirname "$0")/../.."
+work=$(mktemp -d "${TMPDIR:-/tmp}/nome-arena-check.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+exec_result=0
+python3 kin/scripts/arena-bench --pages 64 --runs 1 --output "$work" || exec_result=$?
+exit "$exec_result"

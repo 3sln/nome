@@ -1,0 +1,220 @@
+#!/usr/bin/env python3
+"""Projection arena experiment. Only temporary driver copies are instrumented.
+
+Retain mode transfers nine round-reset buffers to a process-owned list and
+starts empty buffers. It preserves logical indices while withholding round-end
+reclamation; deleting cells-drop itself would produce invalid projections.
+Counts are Cells objects and backing-buffer allocations/growth, not all mallocs.
+"""
+from pathlib import Path
+import argparse, hashlib, json, os, platform, re, shutil, subprocess, tempfile
+
+REPO = Path(__file__).resolve().parents[2]
+HOSTS = ('go', 'rust', 'java', 'csharp')
+ARENAS = ('frags', 'links', 'results', 'struts', 'kidbuf', 'pagefrags', 'tokens', 'pages', 'state')
+
+
+def run(argv, **kw):
+    return subprocess.run(list(map(str, argv)), check=True, **kw)
+
+
+def edit(path, old, new):
+    s = path.read_text()
+    assert s.count(old) == 1, (path, old, s.count(old))
+    path.write_text(s.replace(old, new))
+
+
+def instrument(w):
+    g = w/'go/port/port.go'
+    edit(g, 'return &Cells{}', 'arenaObjects++; return &Cells{}')
+    edit(g, 'c.V = append(c.V, v)', 'if len(c.V)==cap(c.V) { arenaGrowth++ }; c.V = append(c.V, v)')
+    with g.open('a') as f:
+        f.write('''
+var arenaObjects, arenaGrowth, arenaRetained int64
+var arenaOld [][]int32
+func ArenaBoundary(c *Cells) {
+ if os.Getenv("NOME_ARENA_RETAIN")=="1" && len(c.V)>0 {
+  arenaRetained+=int64(len(c.V)); arenaOld=append(arenaOld,c.V); c.V=nil
+ }
+}
+func ArenaReport(pages, rounds int32) {
+ fmt.Fprintf(os.Stderr,"ARENA %d %d %d %d %d\\n",pages,rounds,arenaObjects,arenaGrowth,arenaRetained)
+}
+''')
+    r = w/'rust/port.rs'
+    edit(r, 'pub fn new() -> Cells {', 'pub fn new() -> Cells { ARENA_OBJECTS.fetch_add(1,std::sync::atomic::Ordering::Relaxed);')
+    edit(r, 'c.v.push(v);', 'if c.v.len()==c.v.capacity() { ARENA_GROWTH.fetch_add(1,std::sync::atomic::Ordering::Relaxed); } c.v.push(v);')
+    with r.open('a') as f:
+        f.write('''
+static ARENA_OBJECTS:std::sync::atomic::AtomicU64=std::sync::atomic::AtomicU64::new(0);
+static ARENA_GROWTH:std::sync::atomic::AtomicU64=std::sync::atomic::AtomicU64::new(0);
+thread_local! {static ARENA_OLD:std::cell::RefCell<Vec<Vec<i32>>>=const {std::cell::RefCell::new(Vec::new())};}
+pub fn arena_boundary(c:&mut Cells) {
+ if std::env::var("NOME_ARENA_RETAIN").as_deref()==Ok("1") && !c.v.is_empty() {
+  ARENA_OLD.with(|x|x.borrow_mut().push(std::mem::take(&mut c.v)));
+ }
+}
+pub fn arena_report(pages:i32,rounds:i32) {
+ let retained=ARENA_OLD.with(|x|x.borrow().iter().map(|v|v.len()).sum::<usize>());
+ eprintln!("ARENA {} {} {} {} {}",pages,rounds,ARENA_OBJECTS.load(std::sync::atomic::Ordering::Relaxed),ARENA_GROWTH.load(std::sync::atomic::Ordering::Relaxed),retained);
+}
+''')
+    for host, path, up in [('java', w/'java/nome/Port.java', False), ('csharp', w/'cs/Port.cs', True)]:
+        edit(path, 'return new Cells();', 'arenaObjects++; arenaGrowth++; return new Cells();')
+        old = 'var w = new int[c.V.Length * 2];' if up else 'int[] w = new int[c.v.length * 2];'
+        edit(path, old, 'arenaGrowth++; '+old)
+        s = path.read_text()
+        if up:
+            extra = '''
+    static long arenaObjects, arenaGrowth, arenaRetained;
+    static System.Collections.Generic.List<int[]> arenaOld=new();
+    public static void ArenaBoundary(Cells c) {
+      if(System.Environment.GetEnvironmentVariable("NOME_ARENA_RETAIN")=="1" && c.N>0) {
+        arenaRetained+=c.N; arenaOld.Add(c.V); c.V=new int[16]; c.N=0; arenaGrowth++;
+      }
+    }
+    public static void ArenaReport(int pages,int rounds) {
+      System.Console.Error.WriteLine($"ARENA {pages} {rounds} {arenaObjects} {arenaGrowth} {arenaRetained}");
+    }
+'''
+        else:
+            extra = '''
+    static long arenaObjects, arenaGrowth, arenaRetained;
+    static java.util.ArrayList<int[]> arenaOld=new java.util.ArrayList<>();
+    public static void arenaBoundary(Cells c) {
+      if("1".equals(System.getenv("NOME_ARENA_RETAIN")) && c.n>0) {
+        arenaRetained+=c.n; arenaOld.add(c.v); c.v=new int[16]; c.n=0; arenaGrowth++;
+      }
+    }
+    public static void arenaReport(int pages,int rounds) {
+      System.err.printf("ARENA %d %d %d %d %d%n",pages,rounds,arenaObjects,arenaGrowth,arenaRetained);
+    }
+'''
+        at = s.rfind('}')
+        path.write_text(s[:at]+extra+s[at:])
+    for host, path, fn, call in [
+        ('go', w/'go/round/round.go', 'func RdPrintedBreak(', 'port.ArenaBoundary'),
+        ('rust', w/'rust/nome/round.rs', 'pub fn rd_printed_break(', 'crate::port::arena_boundary'),
+        ('java', w/'java/nome/Round.java', 'public static int rdPrintedBreak(', 'nome.Port.arenaBoundary'),
+        ('csharp', w/'cs/Round.cs', 'public static int RdPrintedBreak(', 'nome.Port.ArenaBoundary')]:
+        s = path.read_text(); at = s.index('{', s.index(fn))+1
+        path.write_text(s[:at]+'\n'+''.join(f'{call}({a});\n' for a in ARENAS)+s[at:])
+    # A projection-only transcript avoids timing the separate PDF emitter.
+    with g.open('a') as f:
+        f.write('''
+func ArenaProjection(arenas ...*Cells) {
+ if os.Getenv("NOME_ARENA_PROJECT_ONLY")!="1" { return }
+ var b strings.Builder
+ for _,c:=range arenas { fmt.Fprintf(&b,"%d ",len(c.V)); for _,v:=range c.V {fmt.Fprintf(&b,"%d ",v)} }
+ fmt.Print(b.String()); os.Exit(0)
+}
+''')
+    with r.open('a') as f:
+        f.write('''
+pub fn arena_projection(arenas:&[&Cells]) {
+ if std::env::var("NOME_ARENA_PROJECT_ONLY").as_deref()!=Ok("1") {return;}
+ use std::io::Write;
+ let mut out=std::io::BufWriter::new(std::io::stdout().lock());
+ for c in arenas {write!(out,"{} ",c.v.len()).unwrap();for v in &c.v {write!(out,"{} ",v).unwrap();}}
+ out.flush().unwrap(); std::process::exit(0);
+}
+''')
+    for path,code in [
+        (w/'java/nome/Port.java', '''
+    public static void arenaProjection(Cells... arenas) {
+      if(!"1".equals(System.getenv("NOME_ARENA_PROJECT_ONLY"))) return;
+      StringBuilder b=new StringBuilder();
+      for(Cells c:arenas) {b.append(c.n).append(' ');for(int i=0;i<c.n;i++) b.append(c.v[i]).append(' ');}
+      System.out.print(b);System.exit(0);
+    }
+'''),
+        (w/'cs/Port.cs', '''
+    public static void ArenaProjection(params Cells[] arenas) {
+      if(System.Environment.GetEnvironmentVariable("NOME_ARENA_PROJECT_ONLY")!="1") return;
+      var b=new System.Text.StringBuilder();
+      foreach(var c in arenas) {b.Append(c.N).Append(' ');for(int i=0;i<c.N;i++) b.Append(c.V[i]).Append(' ');}
+      System.Console.Write(b);System.Environment.Exit(0);
+    }
+''')]:
+        text=path.read_text();at=text.rfind('}');path.write_text(text[:at]+code+text[at:])
+    # The final projection answer is measured before Emit/decimal serialization.
+    for path, old, new in [
+        (w/'go/projloop/projloop.go', 'return port.CellsLen(pagefrags)', 'port.ArenaReport(port.CellsLen(pagefrags),rounds); port.ArenaProjection(frags,links,pagefrags,out,texts,runs,uni); return port.CellsLen(pagefrags)'),
+        (w/'rust/nome/projloop.rs', 'return crate::port::cells_len(pagefrags);', 'crate::port::arena_report(crate::port::cells_len(pagefrags),rounds); crate::port::arena_projection(&[frags,links,pagefrags,out,texts,runs,uni]); return crate::port::cells_len(pagefrags);'),
+        (w/'java/nome/Projloop.java', 'return nome.Port.cellsLen(pagefrags);', 'nome.Port.arenaReport(nome.Port.cellsLen(pagefrags),rounds); nome.Port.arenaProjection(frags,links,pagefrags,out,texts,runs,uni); return nome.Port.cellsLen(pagefrags);'),
+        (w/'cs/Projloop.cs', 'return nome.Port.CellsLen(pagefrags);', 'nome.Port.ArenaReport(nome.Port.CellsLen(pagefrags),rounds); nome.Port.ArenaProjection(frags,links,pagefrags,@out,texts,runs,uni); return nome.Port.CellsLen(pagefrags);')]:
+        edit(path, old, new)
+
+
+def validate(rows, pages, runs):
+    assert len(rows) == len(HOSTS)*2*runs, 'incomplete host/mode matrix'
+    assert len({r['answer_sha256'] for r in rows}) == 1, 'PDF changed with host/lifetime'
+    for host in HOSTS:
+        for mode in ('reset', 'retain'):
+            selected = [r for r in rows if (r['host'],r['mode'])==(host,mode)]
+            assert len(selected)==runs, 'missing repetitions'
+            for r in selected:
+                assert r['pages']==pages and r['rounds']>=2, 'page/round count'
+                assert r['arena_objects']>0 and r['buffer_allocations']>0, 'missing allocation measurements'
+                assert 0 < r['peak_rss_bytes'] < 8*1024**3, 'RSS bound'
+                assert (r['retained_cells']>0)==(mode=='retain'), 'lifetime control inactive'
+        reset = [r['buffer_allocations'] for r in rows if r['host']==host and r['mode']=='reset']
+        retain = [r['buffer_allocations'] for r in rows if r['host']==host and r['mode']=='retain']
+        assert min(retain)>max(reset), 'retention must allocate replacement buffers'
+
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--pages',type=int,default=50000);p.add_argument('--runs',type=int,default=3)
+    p.add_argument('--projection-only',action='store_true')
+    p.add_argument('--output',type=Path,required=True);p.add_argument('--drivers',type=Path)
+    a=p.parse_args();os.chdir(REPO)
+    assert shutil.disk_usage(REPO).free>=10*1024**3,'STOP disk floor'
+    run(['kin/scripts/emit'],stdout=subprocess.DEVNULL)
+    if a.drivers: base=a.drivers.resolve()
+    else:
+        b=run(['kin/scripts/driver','build'],stdout=subprocess.PIPE,text=True).stdout
+        base=Path(re.search(r'(?:in|into) (/[^\n]+)',b)[1])
+    a.output.mkdir(parents=True,exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix='nome-arena-') as tmp:
+        work=Path(tmp);w=work/'build';shutil.copytree(base/'build',w)
+        instrument(w)
+        jdk=Path(os.environ.get('NOME_JDK','/opt/homebrew/opt/openjdk'))
+        commands=[(['go','build','-o',work/'go','.'],w/'go'),
+                  (['rustc','--edition','2021','-C','opt-level=3','-C','codegen-units=1','-o',work/'rust','main.rs'],w/'rust'),
+                  ([jdk/'bin/javac','-encoding','UTF-8','-nowarn','-d',w/'javabin',*sorted((w/'java/nome').glob('*.java')),'Render.java','Driver.java'],w/'java'),
+                  (['dotnet','build','-v','q','-c','Release','-o',w/'csbin'],w/'cs')]
+        with (a.output/'build.txt').open('w') as log:
+            for cmd,cwd in commands:run(cmd,cwd=cwd,stdout=log,stderr=subprocess.STDOUT)
+        doc=work/'pages.html'
+        with doc.open('w') as out:run(['python3','kin/scripts/benchbook.py','--pages',a.pages],stdout=out)
+        shutil.copyfile(doc,a.output/'pages.html')
+        binaries={'go':[work/'go'],'rust':[work/'rust'],'java':[jdk/'bin/java','-Xmx4g','-cp',w/'javabin','Render'],'csharp':['dotnet',w/'csbin/cs.dll']}
+        rows=[]
+        for rep in range(a.runs):
+            for host in HOSTS:
+                for mode in (('reset','retain') if rep%2==0 else ('retain','reset')):
+                    assert shutil.disk_usage(REPO).free>=10*1024**3,'STOP disk floor'
+                    env=dict(os.environ,NOME_ARENA_RETAIN=str(int(mode=='retain')),NOME_ARENA_PROJECT_ONLY=str(int(a.projection_only)))
+                    cmd=binaries[host]+['--stage=render','--base=https://example.org/d/','--root='+str(REPO/'test'),doc]
+                    label=f'{host}-{mode}-{rep}'
+                    opts=['-l'] if platform.system()=='Darwin' else ['-v']
+                    with (work/'pdf.txt').open('w') as out, (a.output/(label+'.txt')).open('w') as err:
+                        run([REPO/'kin/scripts/cap','180','/usr/bin/time',*opts,*cmd],env=env,stdout=out,stderr=err,timeout=185)
+                    answer=(work/'pdf.txt').read_bytes()
+                    if not a.projection_only:
+                        raw=answer.split();answer=bytes(map(int,raw[1:]));assert len(answer)==int(raw[0])
+                        assert re.findall(rb'/Count (\d+)\b',answer)==[str(a.pages).encode()], 'PDF page count'
+                    log=(a.output/(label+'.txt')).read_text()
+                    fields=list(map(int,re.search(r'ARENA (\d+) (\d+) (\d+) (\d+) (\d+)',log).groups()))
+                    rss=re.search(r'(\d+)\s+maximum resident set size',log) if opts==['-l'] else re.search(r'Maximum resident set size \(kbytes\): (\d+)',log)
+                    row=dict(zip(('pages','rounds','arena_objects','buffer_allocations','retained_cells'),fields),host=host,mode=mode,repetition=rep,answer_sha256=hashlib.sha256(answer).hexdigest(),answer_bytes=len(answer),answer_kind='projection' if a.projection_only else 'PDF',peak_rss_bytes=int(rss[1])*(1 if opts==['-l'] else 1024))
+                    if opts==['-l']:
+                        clocks=re.search(r'([0-9.]+) real\s+([0-9.]+) user\s+([0-9.]+) sys',log)
+                        row.update(zip(('wall_seconds','user_seconds','system_seconds'),map(float,clocks.groups())))
+                    rows.append(row);print(json.dumps(row),flush=True)
+                    (a.output/'results.json').write_text(json.dumps(dict(pages=a.pages,runs=a.runs,document_sha256=hashlib.sha256(doc.read_bytes()).hexdigest(),platform=platform.platform(),rows=rows),indent=2)+'\n')
+        validate(rows,a.pages,a.runs)
+        print('  ok   arena host/mode/page/allocation/RSS and PDF controls')
+
+if __name__=='__main__':main()
