@@ -1,0 +1,92 @@
+{
+  "rust": {
+    "command": [
+      "bb",
+      "publish",
+      "rust",
+      "--dry-run"
+    ],
+    "exit": 0,
+    "outcome": "dry-run"
+  },
+  "go": {
+    "command": [
+      "bb",
+      "publish",
+      "go",
+      "--dry-run"
+    ],
+    "exit": 0,
+    "outcome": "dry-run"
+  },
+  "java": {
+    "command": [
+      "bb",
+      "publish",
+      "java",
+      "--dry-run"
+    ],
+    "exit": 0,
+    "outcome": "dry-run"
+  },
+  "csharp": {
+    "command": [
+      "bb",
+      "publish",
+      "csharp",
+      "--dry-run"
+    ],
+    "exit": 0,
+    "outcome": "dry-run"
+  },
+  "js": {
+    "command": [
+      "bb",
+      "publish",
+      "js",
+      "--dry-run"
+    ],
+    "exit": 0,
+    "outcome": "dry-run"
+  },
+  "fonts": {
+    "command": [
+      "bb",
+      "publish",
+      "fonts",
+      "--dry-run"
+    ],
+    "exit": 0,
+    "outcome": "dry-run"
+  },
+  "c": {
+    "command": [
+      "bb",
+      "publish",
+      "c",
+      "--dry-run"
+    ],
+    "exit": 0,
+    "outcome": "dry-run"
+  },
+  "pod": {
+    "command": [
+      "bb",
+      "publish",
+      "pod",
+      "--dry-run"
+    ],
+    "exit": 0,
+    "outcome": "dry-run"
+  },
+  "cli": {
+    "command": [
+      "bb",
+      "publish",
+      "cli",
+      "--dry-run"
+    ],
+    "exit": 0,
+    "outcome": "dry-run"
+  }
+}

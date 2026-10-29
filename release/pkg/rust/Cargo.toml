@@ -1,0 +1,18 @@
+[package]
+name = "nome"
+version = "0.1.0"
+edition = "2021"
+description = "Deterministic HTML and CSS to PDF, generated from one Kin source"
+license = "MIT"
+repository = "https://github.com/3sln/nome"
+readme = "README.md"
+authors = ["3sln"]
+keywords = ["pdf", "html", "css"]
+categories = ["text-processing"]
+include = ["src/**", "Cargo.toml", "README.md", "LICENSE", "THIRD_PARTY_NOTICES.md", "licenses/**", "fonts.edn"]
+[lib]
+name = "nome"
+path = "src/lib.rs"
+[profile.release]
+opt-level = 3
+overflow-checks = true

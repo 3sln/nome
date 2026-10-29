@@ -1,0 +1,312 @@
+#!/usr/bin/env python3
+"""Local artifact assembly and clean consumers, adapted from emon's tools/package.clj.
+No registry writes. Staging trees are disposable, manifests are committed inputs.
+"""
+from pathlib import Path
+import argparse, hashlib, json, os, re, shutil, subprocess, tarfile, tempfile, zipfile
+ROOT = Path(__file__).resolve().parents[1]
+HOSTS = ['rust','go','java','csharp','js','fonts','c','pod','cli']
+MODULE = 'github.com/3sln/nome/go'
+ENV = dict(os.environ, DOTNET_CLI_TELEMETRY_OPTOUT='1', DOTNET_NOLOGO='1',
+           npm_config_audit='false', npm_config_fund='false', npm_config_update_notifier='false')
+candidates = [os.environ.get('NOME_JDK'), os.environ.get('JAVA_HOME'), '/opt/homebrew/opt/openjdk']
+JDK = next((Path(p) for p in candidates if p and (Path(p)/'bin/javac').is_file()), None)
+if JDK is None: JDK = Path(shutil.which('javac') or '/missing').resolve().parents[1]
+MAVEN = os.environ.get('NOME_MAVEN', shutil.which('mvn') or str(ROOT/'.cache/release-tools/apache-maven-3.9.9/bin/mvn'))
+ENV['JAVA_HOME'] = str(JDK)
+ENV['PATH'] = str(JDK/'bin') + os.pathsep + ENV['PATH']
+
+def disk():
+    if shutil.disk_usage(ROOT).free < 10*1024**3: raise RuntimeError('STOP: disk free below 10 GiB')
+
+def run(*args, cwd=ROOT, env=None, capture=False):
+    disk()
+    cmd = [str(x) for x in args]
+    print('+ ' + ' '.join(cmd), flush=True)
+    r = subprocess.run(cmd, cwd=cwd, env=ENV | (env or {}), check=True,
+                       stdout=subprocess.PIPE if capture else None, stderr=None)
+    return r.stdout.decode() if capture else ''
+
+def version(): return re.fullmatch(r'\{:version "([^"\n]+)"\}\s*', (ROOT/'version.edn').read_text())[1]
+def put(src, dst):
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(src, dst)
+def text(dst, value):
+    dst.parent.mkdir(parents=True, exist_ok=True); dst.write_text(value)
+def source(p): return not re.search(r'(test|probe)$', p.stem, re.I)
+def common(stage):
+    for name in ['LICENSE','THIRD_PARTY_NOTICES.md']: put(ROOT/name, stage/name)
+    put(ROOT/'release/pkg/README.md',stage/'README.md')
+    put(ROOT/'release/fonts.edn',stage/'fonts.edn')
+    shutil.copytree(ROOT/'release/licenses',stage/'licenses')
+    # Keep source-repository links useful in installed standalone packages.
+    p=stage/'THIRD_PARTY_NOTICES.md';p.write_text(p.read_text().replace('(release/', '('))
+def fonts(stage): shutil.copytree(ROOT/'host/go/resources/fonts',stage)
+def rust_tree(stage, facade=None, wasm=False):
+    src=stage/'src';mods=sorted(p for p in (ROOT/'gen/rust/nome').glob('*.rs') if source(p))
+    for p in mods: put(p,src/'nome'/p.name)
+    for name in ['port.rs','resources.rs','nome.rs','fontbytes.inc']:
+        put(ROOT/'host/rust/src'/name,src/('nome_api.rs' if name=='nome.rs' else name))
+    if not wasm: fonts(src/'fonts')
+    declarations='#![allow(dead_code, unused_mut, unused_variables, unused_parens)]\npub mod port;\npub mod resources;\npub mod nome_api;\npub mod nome {\n'
+    declarations+=''.join('pub mod '+p.stem+';\n' for p in mods)+'}\n'
+    if facade: declarations+=(ROOT/facade).read_text()
+    else: declarations+='pub use nome_api::*;\n'
+    text(src/('main.rs' if facade and 'pod' in facade else 'lib.rs'),declarations)
+
+def native_target(target):
+    if target: return target
+    return re.search(r'^host: (.+)$',run('rustc','-vV',capture=True),re.M)[1]
+
+def archive(stage, out, name, target):
+    dst=out/(name+('.zip' if 'windows' in target else '.tar.gz'))
+    files=sorted(p for p in stage.rglob('*') if p.is_file())
+    if dst.suffix=='.zip':
+        with zipfile.ZipFile(dst,'w',zipfile.ZIP_DEFLATED) as z:
+            for p in files: z.write(p,Path(name)/p.relative_to(stage))
+    else:
+        with tarfile.open(dst,'w:gz') as t:
+            for p in files: t.add(p,arcname=str(Path(name)/p.relative_to(stage)))
+    return [dst]
+
+def build(host, dist, target=None):
+    v=version();stage=dist/'stage'/host;out=dist/host
+    if stage.exists(): shutil.rmtree(stage)
+    stage.mkdir(parents=True);out.mkdir(parents=True,exist_ok=True);common(stage)
+    if host=='rust':
+        rust_tree(stage);put(ROOT/'release/pkg/rust/Cargo.toml',stage/'Cargo.toml')
+        run('cargo','package','--allow-dirty','--offline',cwd=stage)
+        crate=stage/f'target/package/nome-{v}.crate';put(crate,out/crate.name)
+        assert (out/crate.name).stat().st_size<=10*1024**2,'crates.io compressed size bound'
+        return [out/crate.name]
+    if host=='go':
+        # stage/go/tree/go is also the tag-only publication tree consumed by emon's publisher.
+        tree=stage/'tree/go';tree.mkdir(parents=True)
+        common(tree);put(ROOT/'release/pkg/go/go.mod',tree/'go.mod')
+        def rewrite(s):
+            def ref(m):
+                name=m[1];suffix='' if name=='nome' else '/'+(name if name in ['port','resources'] else 'internal/'+name)
+                return '"'+MODULE+suffix+'"'
+            return re.sub(r'"nome/([^"\n]+)"',ref,s)
+        for p in sorted((ROOT/'gen/go').glob('*/*.go')):
+            if source(p):text(tree/'internal'/p.relative_to(ROOT/'gen/go'),rewrite(p.read_text()))
+        for p in sorted((ROOT/'host/go').glob('*/*.go')):
+            if p.name.endswith('_test.go') or p.name=='testport.go': continue
+            rel=p.relative_to(ROOT/'host/go');rel=Path(*rel.parts[1:]) if rel.parts[0]=='nome' else rel
+            text(tree/rel,rewrite(p.read_text()))
+        fonts(tree/'resources/fonts');run('go','build','./...',cwd=tree);run('go','vet','.', './resources',cwd=tree)
+        dst=out/f'nome-go-v{v}.zip'
+        with zipfile.ZipFile(dst,'w',zipfile.ZIP_DEFLATED) as z:
+            for p in sorted(tree.rglob('*')):
+                if p.is_file():z.write(p,f'{MODULE}@v{v}/'+p.relative_to(tree).as_posix())
+        return [dst]
+    if host=='java':
+        put(ROOT/'release/pkg/java/pom.xml',stage/'pom.xml')
+        for base in ['gen/java/nome','host/java/nome']:
+            for p in sorted((ROOT/base).glob('*.java')):
+                if source(p):put(p,stage/'src/main/java/nome'/p.name)
+        fonts(stage/'src/main/resources/nome/fonts')
+        for p in [stage/'LICENSE',stage/'THIRD_PARTY_NOTICES.md']:put(p,stage/'src/main/resources/META-INF'/p.name)
+        shutil.copytree(stage/'licenses',stage/'src/main/resources/licenses')
+        put(stage/'fonts.edn',stage/'src/main/resources/fonts.edn')
+        # The real compiler-plugin invocation catches problems plain javac misses.
+        run(MAVEN,'--batch-mode','--no-transfer-progress','verify',cwd=stage)
+        if (out/'maven').exists():shutil.rmtree(out/'maven')
+        repo=out/f'maven/com/3sln/nome/{v}';repo.mkdir(parents=True,exist_ok=True)
+        artifacts=[]
+        for suffix in ['.jar','-sources.jar','-javadoc.jar','.pom']:
+            dst=repo/f'nome-{v}{suffix}';put(stage/('pom.xml' if suffix=='.pom' else f'target/nome-{v}{suffix}'),dst);artifacts.append(dst)
+            if suffix=='.jar':
+                with zipfile.ZipFile(dst) as jar:
+                    assert 'Automatic-Module-Name: nome' in jar.read('META-INF/MANIFEST.MF').decode()
+                    for font in (ROOT/'host/go/resources/fonts').glob('*.ttf'):
+                        assert jar.read('nome/fonts/'+font.name)==font.read_bytes(),font.name
+            for alg in ['md5','sha1','sha256']:text(Path(str(dst)+'.'+alg),hashlib.new(alg,dst.read_bytes()).hexdigest())
+        dst=out/f'nome-{v}-bundle.zip'
+        with zipfile.ZipFile(dst,'w',zipfile.ZIP_DEFLATED) as z:
+            for p in sorted((out/'maven').rglob('*')):
+                if p.is_file():z.write(p,p.relative_to(out/'maven'))
+        return [dst]+artifacts
+    if host=='csharp':
+        put(ROOT/'release/pkg/csharp/Nome.csproj',stage/'Nome.csproj')
+        for base in ['gen/csharp/Nome','host/csharp/Nome']:
+            for p in sorted((ROOT/base).glob('*.cs')):
+                if source(p):put(p,stage/'src'/('gen' if base.startswith('gen') else 'host')/p.name)
+        fonts(stage/'fonts');run('dotnet','pack','-c','Release','--nologo','-v','quiet','-o',out,cwd=stage)
+        return [out/f'Nome.{v}.nupkg',out/f'Nome.{v}.snupkg']
+    if host=='fonts':
+        put(ROOT/'sdk/fonts/package.json',stage/'package.json');put(ROOT/'sdk/fonts/index.mjs',stage/'index.mjs');fonts(stage/'fonts')
+        return npm_pack(stage,out)
+    if host=='js':
+        for name in ['package.json','nome.mjs','nome.d.ts']:put(ROOT/'sdk/js'/name,stage/name)
+        rust_tree(stage/'wasm', 'host/wasm/src/lib.rs',wasm=True)
+        tc=os.environ.get('NOME_WASM_TOOLCHAIN')
+        if not tc:
+            def has_wasm(t):
+                result=subprocess.run(['rustup','target','list','--installed','--toolchain',t],text=True,capture_output=True)
+                return result.returncode==0 and 'wasm32-unknown-unknown' in result.stdout.splitlines()
+            tc=next((t for t in ['nightly','stable'] if has_wasm(t)),None)
+        assert tc,'install wasm32-unknown-unknown for a rustup toolchain'
+        run('rustup','run',tc,'rustc','--target','wasm32-unknown-unknown','--crate-type','cdylib','--edition','2021','-O','-A','warnings','-o',stage/'nome.wasm',stage/'wasm/src/lib.rs')
+        return npm_pack(stage,out)
+    target=native_target(target)
+    if host=='cli':
+        lib=stage/'rust';lib.mkdir();rust_tree(lib);common(lib);put(ROOT/'release/pkg/rust/Cargo.toml',lib/'Cargo.toml')
+        put(ROOT/'host/cli/Cargo.toml',stage/'cli/Cargo.toml');put(ROOT/'host/cli/src/main.rs',stage/'cli/src/main.rs')
+        run('cargo','build','--release','--offline','--target',target,cwd=stage/'cli')
+        binary=stage/'cli/target'/target/'release'/('nome.exe' if 'windows' in target else 'nome')
+        payload=stage/'archive';payload.mkdir();common(payload);put(binary,payload/binary.name);(payload/binary.name).chmod(0o755)
+    else:
+        rust_tree(stage, 'host/c/src/lib.rs' if host=='c' else 'host/pod/src/main.rs')
+        payload=stage/'archive';payload.mkdir();common(payload)
+        if host=='c':
+            flags=['--crate-type','staticlib'];output=payload/('nome.lib' if 'msvc' in target else 'libnome.a')
+            put(ROOT/'host/c/nome.h',payload/'nome.h');put(ROOT/'sdk/cpp/nome.hpp',payload/'nome.hpp')
+        else:flags=[];output=payload/('nome-pod.exe' if 'windows' in target else 'nome-pod')
+        run('rustc','--target',target,'--edition','2021','-O','-A','warnings',*flags,*(['-C','linker='+os.environ['NOME_LINKER']] if os.environ.get('NOME_LINKER') else []),'-o',output,stage/('src/lib.rs' if host=='c' else 'src/main.rs'))
+        if host=='pod':output.chmod(0o755)
+    return archive(payload,out,f'nome-{host}-{v}-{target}',target)
+
+def npm_pack(stage,out):
+    result=run('npm','pack','--ignore-scripts','--json','--pack-destination',out,cwd=stage,capture=True)
+    return [out/json.loads(result)[0]['filename']]
+
+def unpack(artifact, dest):
+    with (zipfile.ZipFile(artifact) if artifact.suffix=='.zip' else tarfile.open(artifact)) as z: z.extractall(dest,filter='data') if isinstance(z,tarfile.TarFile) else z.extractall(dest)
+    return next(p for p in dest.iterdir() if p.is_dir())
+
+RUST='''use nome::{Config,Engine,Medium};fn main(){let c=Config::new();let pdf=Engine::new(&c).render(&std::fs::read_to_string("invoice.html").unwrap(),Medium{inline:50816,first_room:71872,next_room:71872,mode:0,dir:0});std::fs::write("out.pdf",pdf).unwrap();}'''
+GO='''package main
+import("os";nome "github.com/3sln/nome/go")
+func main(){s,e:=os.ReadFile("invoice.html");if e!=nil{panic(e)};p:=nome.New(nome.NewConfig()).Render(string(s),nome.Medium{Inline:50816,FirstRoom:71872,NextRoom:71872});if e=os.WriteFile("out.pdf",p,0600);e!=nil{panic(e)}}
+'''
+JAVA='''import java.nio.file.*;class Consumer { public static void main(String[] a)throws Exception {var e=new nome.Engine(nome.Engine.newConfig());Files.write(Path.of("out.pdf"),e.render(Files.readString(Path.of("invoice.html")),new nome.Medium(50816,71872,71872,0,0)));}}'''
+CS='''using System.IO;var e=new nome.Engine(nome.Engine.NewConfig());File.WriteAllBytes("out.pdf",e.Render(File.ReadAllText("invoice.html"),new nome.Medium(50816,71872,71872,0,0)));'''
+JS='''import {readFile,writeFile} from 'node:fs/promises';import {loadFrom,Medium} from '@3sln/nome';const n=await loadFrom(await readFile(new URL(import.meta.resolve('@3sln/nome/nome.wasm'))));await writeFile('out.pdf',await n.engine().render(await readFile('invoice.html','utf8'),new Medium(50816,71872,71872)));'''
+C='''#include "nome.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+int main(){FILE*f=fopen("invoice.html","rb");fseek(f,0,SEEK_END);long n=ftell(f);rewind(f);char*s=calloc(n+1,1);fread(s,1,n,f);fclose(f);nome_config*c=nome_config_new();nome_engine*e=nome_engine_new(c);nome_medium m=nome_medium_new(50816,71872,71872,0,0);int32_t len=0;const uint8_t*p=nome_render(e,s,n,m,&len);if(!p||len<5)return 1;f=fopen("out.pdf","wb");fwrite(p,1,len,f);fclose(f);nome_bytes_free(p,len);free(s);return strcmp(nome_version(),"VERSION")!=0;}
+'''
+
+def consume(host, files, dist):
+    v=version()
+    with tempfile.TemporaryDirectory(prefix='nome-consumer-') as tmp:
+        app=Path(tmp);put(ROOT/'examples/invoice/index.html',app/'invoice.html')
+        if host=='rust':
+            crate=unpack(files[0],app/'crate')
+            text(app/'Cargo.toml',f'[package]\nname="consumer"\nversion="0.0.0"\nedition="2021"\n[dependencies]\nnome={{path={json.dumps(str(crate))}}}\n')
+            text(app/'src/main.rs',RUST);run('cargo','run','--release','--offline','--quiet',cwd=app)
+        elif host=='go':
+            proxy=app/'proxy'/MODULE/'@v';proxy.mkdir(parents=True)
+            put(files[0],proxy/f'v{v}.zip');put(ROOT/'release/pkg/go/go.mod',proxy/f'v{v}.mod')
+            text(proxy/f'v{v}.info',json.dumps({'Version':'v'+v,'Time':'2026-01-01T00:00:00Z'}));text(proxy/'list','v'+v+'\n')
+            text(app/'go.mod','module consumer\n\ngo 1.21\n');text(app/'main.go',GO)
+            env={'GOPROXY':(app/'proxy').as_uri(),'GOSUMDB':'off','GOMODCACHE':str(app/'modcache')}
+            run('go','get',MODULE+'@v'+v,cwd=app,env=env);run('go','run','.',cwd=app,env=env)
+        elif host=='java':
+            # Resolve the four Maven artifacts through an isolated local repository.
+            artifact=dist/f'java/maven/com/3sln/nome/{v}/nome-{v}.jar'
+            run(MAVEN,'--batch-mode','--no-transfer-progress','install:install-file',f'-Dfile={artifact}',f'-DpomFile={artifact.with_suffix(".pom")}',f'-Dmaven.repo.local={app}/m2',cwd=app)
+            text(app/'pom.xml',f'<project xmlns="http://maven.apache.org/POM/4.0.0"><modelVersion>4.0.0</modelVersion><groupId>consumer</groupId><artifactId>consumer</artifactId><version>1</version><dependencies><dependency><groupId>com.3sln</groupId><artifactId>nome</artifactId><version>{v}</version></dependency></dependencies><properties><maven.compiler.release>21</maven.compiler.release><project.build.sourceEncoding>UTF-8</project.build.sourceEncoding></properties><build><plugins><plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-compiler-plugin</artifactId><version>3.13.0</version></plugin></plugins></build></project>')
+            text(app/'src/main/java/Consumer.java',JAVA);run(MAVEN,'--batch-mode','--no-transfer-progress',f'-Dmaven.repo.local={app}/m2','verify',cwd=app)
+            run(JDK/'bin/java','-cp',str(app/'target/classes')+os.pathsep+str(artifact),'Consumer',cwd=app)
+        elif host=='csharp':
+            run('dotnet','new','console','--no-restore',cwd=app)
+            text(app/'Program.cs',CS);text(app/'NuGet.Config',f'<configuration><packageSources><clear/><add key="local" value="{dist}/csharp"/></packageSources></configuration>')
+            run('dotnet','add','package','Nome','--version',v,cwd=app,env={'NUGET_PACKAGES':str(app/'packages')})
+            run('dotnet','run','-c','Release','--no-restore',cwd=app,env={'NUGET_PACKAGES':str(app/'packages')})
+        elif host in ['js','fonts']:
+            text(app/'package.json','{"name":"consumer","version":"0.0.0","type":"module","private":true}')
+            run('npm','install','--offline','--ignore-scripts',dist/f'fonts/3sln-nome-fonts-{v}.tgz',dist/f'js/3sln-nome-{v}.tgz',cwd=app)
+            text(app/'consumer.mjs',JS);run('node','consumer.mjs',cwd=app)
+        elif host in ['c','pod','cli']:
+            tree=unpack(files[0],app/'artifact')
+            if host=='c':
+                text(app/'consumer.c',C.replace('VERSION',v))
+                flags=['-ldl','-lpthread','-lm'] if os.uname().sysname=='Linux' else []
+                run('cc','-std=c11','-Werror','-I',tree,app/'consumer.c',tree/'libnome.a',*flags,'-o',app/'consumer',cwd=app)
+                run(app/'consumer',cwd=app)
+                # Independently compile and execute the C++ header from the archive.
+                text(app/'consumer.cpp','#include "nome.hpp"\n#include <fstream>\n#include <iterator>\nint main(){std::ifstream f("invoice.html");std::string s((std::istreambuf_iterator<char>(f)),{});nome::Config c;nome::Engine e(c);auto p=e.render(s,nome::Medium(50816,71872,71872));std::ofstream o("out-cpp.pdf",std::ios::binary);o.write((char*)p.data(),p.size());}\n')
+                run('c++','-std=c++17','-Werror','-I',tree,app/'consumer.cpp',tree/'libnome.a',*flags,'-o',app/'consumer-cpp',cwd=app);run(app/'consumer-cpp',cwd=app)
+                assert (app/'out.pdf').read_bytes()==(app/'out-cpp.pdf').read_bytes(),'C++ bytes'
+            elif host=='pod':
+                text(app/'consumer.clj',f'''(require '[babashka.pods :as pods]) (pods/load-pod "{tree}/nome-pod")
+(require '[pod.nome :as n])
+(assert (= "{v}" (:version (n/capabilities))))
+(let [e (n/engine (n/config)) m (n/medium 50816 71872 71872 0 0) h (n/render e (slurp "invoice.html") m)]
+ (with-open [o (java.io.FileOutputStream. "out.pdf")] (.write o (byte-array (map #(unchecked-byte (Integer/parseInt (apply str %) 16)) (partition 2 h))))))
+''');run('bb',app/'consumer.clj',cwd=app)
+            else:
+                run(tree/'nome','invoice.html','-o','out.pdf',cwd=app)
+                assert run(tree/'nome','--version',cwd=app,capture=True).strip()=='nome '+v
+                cli_checks(tree/'nome',app)
+
+        data=(app/'out.pdf').read_bytes();assert data.startswith(b'%PDF-'),'consumer did not render PDF'
+        run('qpdf','--check',app/'out.pdf')
+        extracted=re.sub(r'\s+','',subprocess.check_output(['pdftotext',str(app/'out.pdf'),'-'],text=True))
+        assert all(word in extracted for word in ['Invoice1042','Documentengineering','$1,200.00']),'invoice content missing'
+        return data
+
+def cli_checks(binary,app):
+    # Semantic controls use actual emitted bytes and named refusal text.
+    run(binary,'invoice.html','-o','plain.pdf','--setting','pdf-ua=no',cwd=app)
+    run(binary,'invoice.html','-o','tagged.pdf','--setting','pdf-ua=yes',cwd=app)
+    assert (app/'plain.pdf').read_bytes()!=(app/'tagged.pdf').read_bytes(),'CLI setting has no effect'
+    assert b'/StructTreeRoot' in (app/'tagged.pdf').read_bytes()
+    for args,word in [(['invoice.html','-o','refused.pdf','--limit','nodes=0'],'nodes'),
+                      (['invoice.html','-o','refused.pdf','--limit','nodes=2147483648'],'i32'),
+                      (['invoice.html','-o','refused.pdf','--setting','unknown=value'],'setting'),
+                      (['invoice.html','-o','refused.pdf','--limit'],'requires'),
+                      (['invoice.html','-o','refused.pdf','--bogus'],'unknown')]:
+        r=subprocess.run([str(binary),*args],cwd=app,env=ENV,capture_output=True,text=True)
+        assert r.returncode!=0 and word in r.stderr and not (app/'refused.pdf').exists(),('CLI refusal',args,r.stderr)
+    # Root and HTTP flags exercise the stock resolvers through a real CSS load.
+    css='body { color: red; background: #eee }'
+    template='<!doctype html><html lang="en"><head><title>Resolver</title>CSS</head><body>Invoice 1042</body></html>'
+    text(app/'inline.html',template.replace('CSS','<style>'+css+'</style>'))
+    text(app/'assets/style.css',css)
+    text(app/'linked.html',template.replace('CSS','<link rel="stylesheet" href="assets/style.css">'))
+    run(binary,'inline.html','-o','inline.pdf',cwd=app)
+    run(binary,'linked.html','-o','file.pdf','--root',app,cwd=app)
+    assert (app/'inline.pdf').read_bytes()==(app/'file.pdf').read_bytes(),'CLI stock file resolver differs'
+    # CLI grants preserve default private-address denial. Test it without a
+    # network request; the resolver omits denied CSS rather than rendering it.
+    text(app/'none.html',template.replace('CSS',''))
+    text(app/'private.html',template.replace('CSS','<link rel="stylesheet" href="http://127.0.0.1/style.css">'))
+    run(binary,'none.html','-o','none.pdf',cwd=app)
+    run(binary,'private.html','-o','private.pdf','--allow-host','127.0.0.1',cwd=app)
+    assert (app/'none.pdf').read_bytes()==(app/'private.pdf').read_bytes(),'host grant disabled private-address policy'
+    # The public-address happy path uses a hermetic curl I/O substitute. DNS
+    # admission, pinned peer selection and host grants still use stock Kin.
+    shim=app/'transport/curl'
+    text(shim, '#!/usr/bin/env python3\nimport pathlib,sys\na=sys.argv[1:]\nassert "--resolve" in a and "93.184.216.34:80:93.184.216.34" in a\npathlib.Path(a[a.index("--dump-header")+1]).write_text("HTTP/1.1 200 OK\\r\\nContent-Type: text/css\\r\\n\\r\\n")\npathlib.Path(a[a.index("--output")+1]).write_text('+repr(css)+')\n')
+    shim.chmod(0o755)
+    text(app/'http.html',template.replace('CSS','<link rel="stylesheet" href="http://93.184.216.34/style.css">'))
+    run(binary,'http.html','-o','http.pdf','--allow-host','93.184.216.34',cwd=app,env={'PATH':str(shim.parent)+os.pathsep+ENV['PATH']})
+    assert (app/'inline.pdf').read_bytes()==(app/'http.pdf').read_bytes(),'CLI stock HTTP resolver differs'
+
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--host',choices=HOSTS,action='append');p.add_argument('--out',type=Path,default=ROOT/'dist');p.add_argument('--target');p.add_argument('--check',action='store_true');p.add_argument('--no-build',action='store_true');p.add_argument('--list',action='store_true');a=p.parse_args()
+    if a.list:print('\n'.join(HOSTS));return
+    run('bb','version','--check',version())
+    dist=a.out.resolve();dist.mkdir(parents=True,exist_ok=True);hosts=a.host or HOSTS
+    if a.check and any(h in hosts for h in ['js','fonts']):hosts=list(dict.fromkeys(hosts+['js','fonts']))
+    built={}
+    for host in hosts:
+        if a.no_build:
+            manifest=json.loads((dist/'artifacts.json').read_text());built[host]=[dist/f for f in manifest[host]]
+        else:built[host]=build(host,dist,a.target)
+        print('ok package',host,flush=True)
+        manifest=json.loads((dist/'artifacts.json').read_text()) if (dist/'artifacts.json').exists() else {}
+        manifest[host]=[str(f.relative_to(dist)) for f in built[host]];text(dist/'artifacts.json',json.dumps(manifest,indent=2)+'\n')
+    manifest=json.loads((dist/'artifacts.json').read_text());files=sorted({f for group in manifest.values() for f in group})
+    text(dist/'SHA256SUMS',''.join(hashlib.sha256((dist/f).read_bytes()).hexdigest()+'  '+f+'\n' for f in files))
+    if a.check:
+        hashes={host:hashlib.sha256(consume(host,files,dist)).hexdigest() for host,files in built.items()}
+        assert len(set(hashes.values()))==1,hashes
+        text(dist/'consumer-hashes.json',json.dumps(hashes,indent=2)+'\n');print('ok clean consumer invoice PDFs byte-identical:',hashes,flush=True)
+if __name__=='__main__': main()

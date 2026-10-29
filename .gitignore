@@ -17,3 +17,6 @@ __pycache__/
 # are a function of. Same argument as `.emit-stamp`: a cache is a fact about
 # this checkout at this moment and not about the project.
 .cache/
+
+# Local release artifacts and staging trees.
+/dist/

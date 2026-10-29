@@ -1,0 +1,55 @@
+[
+  {
+    "name": "patch-increments-minor",
+    "command": [
+      "bb",
+      "version",
+      "--self-test"
+    ],
+    "exit": 1,
+    "assertion": "bump patch",
+    "original_sha256": "776f9bff98c4e935bf96a087d29880fb48c2eeabe26557b932cd7265ef76299b"
+  },
+  {
+    "name": "ignore-c-types",
+    "command": [
+      "bb",
+      "release-check"
+    ],
+    "exit": 1,
+    "assertion": "type changes alter surface",
+    "original_sha256": "206d76e9a98452a463a16e1d28f4be0b91318207ff91b64d433778ad3eec532e"
+  },
+  {
+    "name": "font-pin-drift",
+    "command": [
+      "bb",
+      "release-audit"
+    ],
+    "exit": 1,
+    "assertion": "Tinos-Regular.ttf",
+    "original_sha256": "2a0fa5d76b7ac1249d0928e69238c63bd1a2dd4671ab75fcdaae5ad30d58272e"
+  },
+  {
+    "name": "draft-stops-page-one",
+    "command": [
+      "bb",
+      "release-check"
+    ],
+    "exit": 1,
+    "assertion": "draft pagination",
+    "original_sha256": "62a3e25c7efb59106ff6e622c56771b38e0996fdfb5d6ef7374105f2f19862e4"
+  },
+  {
+    "name": "cli-limit-ignored",
+    "command": [
+      "bb",
+      "package-check",
+      "--host",
+      "cli"
+    ],
+    "exit": 1,
+    "assertion": "CLI refusal",
+    "original_sha256": "d1fd7ff465401f05c564ebc96c2f63f918c5e90347a15562fe50107a16232555"
+  }
+]

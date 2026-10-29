@@ -1,0 +1,6 @@
+{
+  "stale-version-sentinel-removed": true,
+  "bundle-only-version": "0.1.0",
+  "compiler-plugin": "3.13.0",
+  "mvn-verify-exit": 0
+}

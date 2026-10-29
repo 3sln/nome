@@ -1,0 +1,34 @@
+{
+  "rust": [
+    "rust/nome-0.1.0.crate"
+  ],
+  "go": [
+    "go/nome-go-v0.1.0.zip"
+  ],
+  "java": [
+    "java/nome-0.1.0-bundle.zip",
+    "java/maven/com/3sln/nome/0.1.0/nome-0.1.0.jar",
+    "java/maven/com/3sln/nome/0.1.0/nome-0.1.0-sources.jar",
+    "java/maven/com/3sln/nome/0.1.0/nome-0.1.0-javadoc.jar",
+    "java/maven/com/3sln/nome/0.1.0/nome-0.1.0.pom"
+  ],
+  "csharp": [
+    "csharp/Nome.0.1.0.nupkg",
+    "csharp/Nome.0.1.0.snupkg"
+  ],
+  "fonts": [
+    "fonts/3sln-nome-fonts-0.1.0.tgz"
+  ],
+  "js": [
+    "js/3sln-nome-0.1.0.tgz"
+  ],
+  "c": [
+    "c/nome-c-0.1.0-aarch64-apple-darwin.tar.gz"
+  ],
+  "pod": [
+    "pod/nome-pod-0.1.0-aarch64-apple-darwin.tar.gz"
+  ],
+  "cli": [
+    "cli/nome-cli-0.1.0-aarch64-apple-darwin.tar.gz"
+  ]
+}

@@ -372,9 +372,9 @@ instead of out of a heredoc, and with `--stage`.
 2. `nome.bundle` is already a complete self-describing container with a
    reader (`bn-count`, `bn-span`, `bn-load`) that skips unknown kinds. Stage
    selection is a filter over it, written once in kin.
-3. SPEC §1 already sanctions this: *"There is no `nome` executable in the
-   deliverable; a CLI is a thing a consumer writes over the library, and the
-   test harnesses in this repo are exactly that."*
+3. SPEC §1 places command-line I/O over the library. D1197 also ships a thin
+   Rust CLI; the integer-stage drivers described here remain test harnesses
+   over the same library and Kin logic.
 
 **One correction to the proposal.** SPEC §9.1 says the identity corpus is
 **"serialized `Document`s, not HTML"** — precisely so the gate takes no

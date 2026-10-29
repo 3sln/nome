@@ -1,0 +1,11 @@
+[package]
+name = "nome-cli"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+[[bin]]
+name = "nome"
+path = "src/main.rs"
+[dependencies]
+nome = { path = "../rust" }

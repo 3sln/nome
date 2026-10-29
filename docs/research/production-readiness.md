@@ -479,3 +479,66 @@ rendered afresh: all 1,089 inputs remain byte-identical in Go/Rust/Java/C#,
 receipts and all final logs are in `data/d1196/`. No workflow was dispatched,
 package published, name reserved, tag pushed or GitHub release created.
 Postcommit drift runs before pushing main.
+
+
+## F release tooling (D1197)
+
+The release slice is bounded to local package builds, installed consumers and
+dry runs. The single version source, conservative API snapshot and tagged
+patch policy, font audit/inventory, ROADMAP release notes, native CLI, registry
+manifests and four prepared workflows are described in
+[releasing](../releasing.md). The CLI uses Config and the stock resolvers;
+argument/file transport is its only host work. SPEC §1 now includes it.
+
+The Maven artifact is built by maven-compiler-plugin (not merely a parallel
+javac path) and carries Automatic-Module-Name `nome`. Go assembly rewrites every
+`nome/...` import and puts generated packages under internal/. All native
+packages carry pinned font payloads/licences; wasm and the separate fonts
+package install together in the npm consumer. Package consumers compile/link
+C and C++, load the pod, execute the CLI, and render the example invoice.
+
+Verification is conservative: every path requests the complete gate map;
+NOME_VERIFY_ON_PUSH is opt-in. Drafting has no push trigger at this stage.
+Manual publish workflow runs always pass --dry-run and upload nothing.
+Linux builds Linux/Windows/ARM Linux; macOS jobs exist only in the release
+workflow. That matrix is prepared, not a claim of executed cross-platform CI.
+Registry publish paths are adapted from emon, with exact-version skips and
+conflict refusal, while local Maven/NuGet dry runs perform only verify/pack.
+Missing local credentials are reported without preventing credential-free
+build verification. No registry mutation is attempted.
+
+Local validation evidence is retained under `data/d1197/`. The final decision
+row records completed gates, mutation restoration and four-host byte proofs.
+No acceptance contract, threshold or reference is changed; no workflow,
+publication, upload, name reservation, tag push or GitHub release is performed.
+
+
+F local results: all nine package hosts build. Every clean installed invoice
+consumer (Rust crate, isolated Go proxy, Maven jar/POM, NuGet feed, both npm
+payloads, C/C++, pod and CLI) emits SHA-256
+`66d1dab184771998b253f7b13eab4be3ef373e5e814f6fcb97e9faf6526929f2`.
+Maven compiler 3.13.0 compiles all 386 shipped Java files with release 21;
+the jar has Automatic-Module-Name `nome` and fourteen exact font resources.
+Cargo and both npm tarballs pass their native publish --dry-run commands.
+Maven/NuGet dry runs rebuild using verify/pack without signing or uploading.
+All nine host dry-run entry points exit 0. Missing registry credentials are
+reported; these local runs do not prove future permission to publish.
+A stale Maven-version sentinel is removed before bundling the current version.
+
+Five assertion-RED mutants cover patch arithmetic, ignored C types, a changed
+font pin, first-page-only draft lookup and ignored CLI limits. The last mutant
+compiles and fails the actual packaged CLI refusal assertion. Each target is
+restored byte-for-byte in finally; the mutation lock is removed and emission
+and full unit/engine verification follow restoration. Tool laws cover malformed
+version refusal before any write, source API declarations and callback types,
+release transition rules, draft pagination and workflow dry-run boundaries.
+
+All 1,089 prior inputs remain byte-identical in Go/Rust/Java/C#: 4,356 unchanged
+comparisons, zero exceptions. D1196 hashes are reused only after their runtime
+hash matches; every final PDF is rendered afresh, cached driver sources are
+verified, and the four native implementation trees match D1196 exactly. The
+1.6 MB Filter Effects specification is retained in the final cohort; every
+cohort finishes under its ordinary 900-second cap. Both acceptance modes pass
+72/72 without any fixture/reference/threshold edit. Full raw gate receipts,
+mutation logs, inventory hashes, source hashes and package sizes are under
+`data/d1197/`. The prepared cross-target workflow matrix remains unexecuted.

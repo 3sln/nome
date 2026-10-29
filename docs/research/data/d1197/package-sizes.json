@@ -1,0 +1,90 @@
+{
+  "rust": [
+    {
+      "file": "rust/nome-0.1.0.crate",
+      "bytes": 6014663,
+      "sha256": "160adb3555242438bb5ea26c3392b660109c0b7fc62ae53d41325a94ae0982ec"
+    }
+  ],
+  "go": [
+    {
+      "file": "go/nome-go-v0.1.0.zip",
+      "bytes": 6117288,
+      "sha256": "82c71d5c61ead77d42ea431da8ea19a0d9149d788077766076426419d56de6a6"
+    }
+  ],
+  "java": [
+    {
+      "file": "java/nome-0.1.0-bundle.zip",
+      "bytes": 22386912,
+      "sha256": "d517d9ac58c969ed02d08672502f3a83b65d6b520a45d9a7f403281e02352ab2"
+    },
+    {
+      "file": "java/maven/com/3sln/nome/0.1.0/nome-0.1.0.jar",
+      "bytes": 8500759,
+      "sha256": "e0dacb561abc9254305c2c6348f96de237a78ccdd90655af4136dae1d32d0d91"
+    },
+    {
+      "file": "java/maven/com/3sln/nome/0.1.0/nome-0.1.0-sources.jar",
+      "bytes": 7809206,
+      "sha256": "68d249d83b03f2f3e48e6a7a0b6c1cb4d66d5150db9dab46dc53b822c305fe07"
+    },
+    {
+      "file": "java/maven/com/3sln/nome/0.1.0/nome-0.1.0-javadoc.jar",
+      "bytes": 6804066,
+      "sha256": "edb1c27db1c4cae3163cc768abc985717d06b43f37f1e7da10afb4c65b533887"
+    },
+    {
+      "file": "java/maven/com/3sln/nome/0.1.0/nome-0.1.0.pom",
+      "bytes": 3654,
+      "sha256": "858f237287610375a6e1cd982189641ce601846ac6bb9a155e812fdb6f473035"
+    }
+  ],
+  "csharp": [
+    {
+      "file": "csharp/Nome.0.1.0.nupkg",
+      "bytes": 5006105,
+      "sha256": "04015fe370b98e140b946b80e8ff7ed333e1d4d5ddbcb28a858ec4259b8e0fd8"
+    },
+    {
+      "file": "csharp/Nome.0.1.0.snupkg",
+      "bytes": 2828467,
+      "sha256": "9d461119e04bfeb785695349b20b146a185984727bb8f67ee128af69549bf2bc"
+    }
+  ],
+  "fonts": [
+    {
+      "file": "fonts/3sln-nome-fonts-0.1.0.tgz",
+      "bytes": 3784254,
+      "sha256": "8b61e798e992b86917026c8937f9d9779a8c6e963be8429fc826e9ae5b0a73cf"
+    }
+  ],
+  "js": [
+    {
+      "file": "js/3sln-nome-0.1.0.tgz",
+      "bytes": 2110042,
+      "sha256": "bb1dcec486f46ac2ecaaef53021d63eaad9b9b2c9f2bf4022bde5982029cf658"
+    }
+  ],
+  "c": [
+    {
+      "file": "c/nome-c-0.1.0-aarch64-apple-darwin.tar.gz",
+      "bytes": 9533425,
+      "sha256": "7f1fccb7c27a7ed6d8c7f8fb3229749798965ab7ebd2e5f4b8a3069477fa6034"
+    }
+  ],
+  "pod": [
+    {
+      "file": "pod/nome-pod-0.1.0-aarch64-apple-darwin.tar.gz",
+      "bytes": 6640633,
+      "sha256": "bf13b792229dfa900675a40838c43d3ad2480f8843c2b33cbba26c0787557090"
+    }
+  ],
+  "cli": [
+    {
+      "file": "cli/nome-cli-0.1.0-aarch64-apple-darwin.tar.gz",
+      "bytes": 6733658,
+      "sha256": "6bf15064949e45087bfb36d4121d71fedd7d313830d160d61e72f6e0d8d7ebd0"
+    }
+  ]
+}

@@ -1,0 +1,224 @@
+[
+  {
+    "name": "acceptance-check",
+    "exit": 0,
+    "FAIL": false,
+    "log_sha256": "08a66171059deaa440e2015464fe37040896f90c9243e0089591d8fb19c79e57"
+  },
+  {
+    "name": "acceptance-verify",
+    "exit": 0,
+    "FAIL": false,
+    "log_sha256": "3ee33650eb34f8faeea4a3fdfda41235cf15d145fdee8feb63163721c5f68c20"
+  },
+  {
+    "name": "api-diff",
+    "exit": 0,
+    "FAIL": false,
+    "log_sha256": "35307e50374f08e227ebf5be33f006e828b240b4a7a4f57a50908a4eed95abb9"
+  },
+  {
+    "name": "check",
+    "exit": 0,
+    "FAIL": false,
+    "log_sha256": "9386d9cc0e497500c2f15c423e3431274e7e7d9074cc9fbc7454799cc728a88b"
+  },
+  {
+    "name": "driver",
+    "exit": 0,
+    "FAIL": false,
+    "log_sha256": "5975464e87d665b6fc5269643bab4e8e2959302c116cc9e279a225132e776a74"
+  },
+  {
+    "name": "driver-build",
+    "exit": 0,
+    "FAIL": false,
+    "log_sha256": "46491010e7c6108cf94ad7441e702dc078375732ef2db0843bb417eaf00b94db"
+  },
+  {
+    "name": "engine",
+    "exit": 0,
+    "FAIL": false,
+    "log_sha256": "4f9b9692d062951c1c24d76112fb268968716272769bd0821b3f03d84c1c7ff6"
+  },
+  {
+    "name": "fonts",
+    "exit": 0,
+    "FAIL": false,
+    "log_sha256": "3088bdfe2f293bfb63a29240414b5d411b8a5a804f915e8900f3a05ee91ef6fd"
+  },
+  {
+    "name": "harnesses",
+    "exit": 0,
+    "FAIL": false,
+    "log_sha256": "5742d4aa59c5c505e1d6bea7c773b5c57d342807476d847cda97c426212d30e5"
+  },
+  {
+    "name": "identity",
+    "exit": 0,
+    "FAIL": false,
+    "log_sha256": "0de1eefe03f505573ccc1e2c3d0c605382cf60f14ff4dad063a80e5cff17557a"
+  },
+  {
+    "name": "inventory-0",
+    "exit": 0,
+    "FAIL": false,
+    "log_sha256": "6625ef890453061e8cf966160819b974d5705b1a5be13fd93fb463d486fdd7cc"
+  },
+  {
+    "name": "inventory-1",
+    "exit": 0,
+    "FAIL": false,
+    "log_sha256": "abfcf616cd4ec95af633827716afb2c80a6fc6f6aa12c41537d5a196f311ae7c"
+  },
+  {
+    "name": "inventory-2",
+    "exit": 0,
+    "FAIL": false,
+    "log_sha256": "abfcf616cd4ec95af633827716afb2c80a6fc6f6aa12c41537d5a196f311ae7c"
+  },
+  {
+    "name": "inventory-3",
+    "exit": 0,
+    "FAIL": false,
+    "log_sha256": "abfcf616cd4ec95af633827716afb2c80a6fc6f6aa12c41537d5a196f311ae7c"
+  },
+  {
+    "name": "limits",
+    "exit": 0,
+    "FAIL": false,
+    "log_sha256": "51fb743146fa905281bedfc6a34ca7f63f8f73fdca4aad062a0031d8315f930e"
+  },
+  {
+    "name": "package-c",
+    "exit": 0,
+    "FAIL": false,
+    "log_sha256": "534421aa9844137ccc0b7414c04303f732e7704ceace7c833886c620ce7525ad"
+  },
+  {
+    "name": "package-c-consumer",
+    "exit": 0,
+    "FAIL": false,
+    "log_sha256": "93757c75715c6c9b8216b2b9049e7557b9be0c7c6f74a0f430d3a78da18f2f72"
+  },
+  {
+    "name": "package-check",
+    "exit": 0,
+    "FAIL": false,
+    "log_sha256": "d69e10ff7e089196a431a4d3a8627395c742c25f89dc45588e65dea743cab80c"
+  },
+  {
+    "name": "package-cli",
+    "exit": 0,
+    "FAIL": false,
+    "log_sha256": "d7275482b575c80b5ef55cf2d32500277225687238a0e095eceae7b1ddb05aeb"
+  },
+  {
+    "name": "package-consumers",
+    "exit": 0,
+    "FAIL": false,
+    "log_sha256": "b73cd8db1ed47a7a5df4d169576fa025f895df97f09105ab0091228d88a84bbd"
+  },
+  {
+    "name": "publish-c",
+    "exit": 0,
+    "FAIL": false,
+    "log_sha256": "a123bb018191d2ce721bb585a932235e3e9fa567673803d06b53bfc076201e98"
+  },
+  {
+    "name": "publish-cli",
+    "exit": 0,
+    "FAIL": false,
+    "log_sha256": "be64c57459b502f48c6afa405b6300953506cdb05ece6d64b214eb37de697582"
+  },
+  {
+    "name": "publish-csharp",
+    "exit": 0,
+    "FAIL": false,
+    "log_sha256": "893032c10006b3cd6545f698f04f27cfafe5309787146a05fd963c108e47dbc2"
+  },
+  {
+    "name": "publish-fonts",
+    "exit": 0,
+    "FAIL": false,
+    "log_sha256": "70104a8e15d0c0cb94e0189c54cbe4681be22d305208899caf8eecc9b3407a5e"
+  },
+  {
+    "name": "publish-go",
+    "exit": 0,
+    "FAIL": false,
+    "log_sha256": "619a06f4719e68418e5e7ab3c55710121c3f5b90aaadb8077656d89c98af098d"
+  },
+  {
+    "name": "publish-java",
+    "exit": 0,
+    "FAIL": false,
+    "log_sha256": "1cc1484c3421890d833582373ec9dd519b7c343b5d8ff5a52fed1b9a04916427"
+  },
+  {
+    "name": "publish-js",
+    "exit": 0,
+    "FAIL": false,
+    "log_sha256": "70104a8e15d0c0cb94e0189c54cbe4681be22d305208899caf8eecc9b3407a5e"
+  },
+  {
+    "name": "publish-pod",
+    "exit": 0,
+    "FAIL": false,
+    "log_sha256": "cf79e1e5b85b8d71e3d8e38ef3e6df6e06207293c466711d0b7b7d16cfc91ea9"
+  },
+  {
+    "name": "publish-rust",
+    "exit": 0,
+    "FAIL": false,
+    "log_sha256": "75ae7af83637bcc0b190a97dc9d73289a61dd703767994f589bf9dce77eb71f3"
+  },
+  {
+    "name": "release-audit",
+    "exit": 0,
+    "FAIL": false,
+    "log_sha256": "0e40f53ea1661b4459a86b3c58d84afea02063fe55746bf9a59b53c62a333c93"
+  },
+  {
+    "name": "release-check",
+    "exit": 0,
+    "FAIL": false,
+    "log_sha256": "daf20fc1ff1692828535bebb33df404adbbd29acc8ba362a76c739256be21ac0"
+  },
+  {
+    "name": "release-policy",
+    "exit": 0,
+    "FAIL": false,
+    "log_sha256": "14bfff6f9a58c1c52dea3d3cf214102dbbd6cf863315d873554ca759f36d48ef"
+  },
+  {
+    "name": "release-verify",
+    "exit": 0,
+    "FAIL": false,
+    "log_sha256": "a7fcc47a22c7638fbb93bdd531629bfbd02eacf54f7df0dc8fce4c67ab935671"
+  },
+  {
+    "name": "research-index",
+    "exit": 0,
+    "FAIL": false,
+    "log_sha256": "718eb4e63ac7c31453fcf3dfee10d723883021d44c661b62a671f156f2e8a274"
+  },
+  {
+    "name": "resolver-policy",
+    "exit": 0,
+    "FAIL": false,
+    "log_sha256": "e566399a25bbc0f94ba210aa5e1018dfd1a889ac55bf4561b787936366235042"
+  },
+  {
+    "name": "unit",
+    "exit": 0,
+    "FAIL": false,
+    "log_sha256": "c55e7e5a36787a6effb4eb0632ca6981807a0d914b23fa240e74bbe9822fd701"
+  },
+  {
+    "name": "version",
+    "exit": 0,
+    "FAIL": false,
+    "log_sha256": "9f27fa462587d1138625cd62087d7f9d86fbb3a3fd786eaaa036d0d922eb1ebf"
+  }
+]

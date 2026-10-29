@@ -1,0 +1,45 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <AssemblyName>Nome</AssemblyName>
+    <RootNamespace>nome</RootNamespace>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <TieredPGO>false</TieredPGO>
+    <NoWarn>$(NoWarn);CS1591;CS1572;CS1573;CS1574;CS1584;CS1587;CS1570;CS1571;CS1658;CS1717;CS0164;CS0162;CS0219</NoWarn>
+    <Deterministic>true</Deterministic>
+    <ContinuousIntegrationBuild Condition="'$(CI)' == 'true'">true</ContinuousIntegrationBuild>
+
+    <PackageId>Nome</PackageId>
+    <Version>0.1.0</Version>
+    <Authors>raystubbs</Authors>
+    <Company>3sln</Company>
+    <Product>nome</Product>
+    <Description>Deterministic HTML and CSS to PDF, generated from one Kin source.</Description>
+    <PackageTags>pdf;html;ocr;scraping;document;semantic-html;tables</PackageTags>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageProjectUrl>https://github.com/3sln/nome</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/3sln/nome</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <Copyright>Copyright (c) 2026 3sln</Copyright>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="src/**/*.cs" />
+    <EmbeddedResource Include="fonts/*.ttf"><LogicalName>nome.fonts.%(Filename)%(Extension)</LogicalName></EmbeddedResource>
+    <None Include="licenses/**" Pack="true" PackagePath="licenses/" />
+    <None Include="fonts.edn" Pack="true" PackagePath="/" />
+    <None Include="README.md" Pack="true" PackagePath="/" />
+    <None Include="LICENSE" Pack="true" PackagePath="/" />
+    <None Include="THIRD_PARTY_NOTICES.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,11 @@
+{
+  "bb": "babashka v1.3.190",
+  "rustc": "rustc 1.92.0 (ded5c06cf 2025-12-08) (Homebrew)",
+  "cargo": "cargo 1.92.0 (Homebrew)",
+  "go": "go version go1.21.3 darwin/arm64",
+  "dotnet": "10.0.400",
+  "node": "v24.6.0",
+  "npm": "11.5.1",
+  "java": "openjdk version \"25\" 2025-09-16\nOpenJDK Runtime Environment Homebrew (build 25)\nOpenJDK 64-Bit Server VM Homebrew (build 25, mixed mode, sharing)",
+  "wasm-rustc": "rustc 1.83.0-nightly (6b9676b45 2024-10-12)"
+}

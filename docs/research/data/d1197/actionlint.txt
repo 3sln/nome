@@ -1,0 +1,1 @@
+actionlint v1.7.7: verify.yml, bump.yml, draft.yml, publish.yml: exit 0

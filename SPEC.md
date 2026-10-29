@@ -12,9 +12,14 @@ and PDF emission; §1.3 states the measured goals. This file is normative.
 ## 1. What nome is
 
 A **library**, in Rust, Go, Java and C#, that turns a document plus a medium
-into a paginated file. There is no `nome` executable in the deliverable; a CLI
-is a thing a consumer writes over the library, and the test harnesses in this
-repo are exactly that.
+into a paginated file. The deliverable also includes a thin Rust `nome`
+executable: `nome input.html -o out.pdf`. Repeated `--setting NAME=VALUE`,
+`--limit NAME=INTEGER`, `--root DIR` and `--allow-host HOST` flags forward to
+Config and the stock resolvers (§5.3); the executable performs argument/file
+I/O and adds no rendering or resource-admission policy. No file/HTTP resolver
+is installed without its corresponding explicit flag. Its fallback medium is
+794×1123 CSS pixels, horizontal LTR, and author @page rules can replace it.
+`--version` prints package metadata; engine failures exit nonzero.
 
 The four implementations are not ports maintained in parallel. **One source
 generates all four**, through `kin` (`../kin`), and the generated code is
@@ -33,6 +38,14 @@ Distribution beyond the four:
 Those three are **bindings, not targets**. They add no kin arm and no
 vocabulary; they wrap a build of the Rust library. A bug fixed in kin reaches
 them for free.
+
+Package versions follow `version.edn` and agree across every binding and
+manifest. During 0.x, minor releases may change API or PDF bytes; patch
+releases preserve both. API declarations and explicit host differences are
+checked against the preceding tag, and a patch must render the complete
+regression inventory byte-identically across all four hosts. The release
+version is never an input to PDF generation or metadata. Distribution and
+release procedures are in [docs/releasing.md](docs/releasing.md).
 
 ### 1.1 What nome is not
 

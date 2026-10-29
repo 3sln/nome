@@ -52,6 +52,8 @@ typedef struct {
 
 void nome_str_free(nome_str s);
 
+const char *nome_version(void); /* borrowed static UTF-8, never free */
+
 /* What the last failing call said, or a zero-length string. Owned by the caller. */
 nome_str nome_last_error(void);
 

@@ -77,8 +77,9 @@ a document requests the UA suite through the existing deferred-resource loop.
 The module caches validated pinned assets after resolving them. Raw synchronous
 wasm rendering can reuse those bytes; a cold raw call refuses with
 `bundled-fonts-require-resolve`. Raw clients can instead expand/resolve/supply
-and emit, as the asynchronous SDK does. The package is marked private and has
-not been published.
+and emit, as the asynchronous SDK does. D1197 prepares a publishable manifest
+and local tarball for this package; it has not been published. See the
+[release runbook](releasing.md) for installed consumer checks and dry runs.
 
 `bb fonts` checks pins, runtime corruption refusals, generic/alias PDF equality,
 all twelve styles against 1,140 independent original-font advance metrics,

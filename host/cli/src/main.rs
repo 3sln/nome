@@ -1,0 +1,66 @@
+//! Command-line I/O over the stock engine and resolvers. All document and
+//! admission policy remains in Kin; this adapter only maps argv to Config.
+use nome::{Config, Engine, Medium, resources};
+use std::{env, fs, path::PathBuf};
+const VERSION: &str = "0.1.0";
+const USAGE: &str = "nome input.html -o out.pdf [--setting NAME=VALUE] [--limit NAME=INTEGER] [--root DIR] [--allow-host HOST]";
+fn run() -> Result<(), String> {
+    let mut args = env::args().skip(1);
+    let mut cfg = Config::new();
+    let (mut input, mut output, mut root) = (None, None, None);
+    let mut hosts = Vec::new();
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--version" => { println!("nome {VERSION}"); return Ok(()); }
+            "--help" | "-h" => { println!("{USAGE}"); return Ok(()); }
+            "-o" | "--output" | "--root" | "--setting" | "--limit" | "--allow-host" => {
+                let value = args.next().ok_or_else(|| format!("{arg} requires a value"))?;
+                match arg.as_str() {
+                    "-o" | "--output" => output = Some(PathBuf::from(value)),
+                    "--root" => root = Some(value),
+                    "--allow-host" => hosts.push(value),
+                    _ => {
+                        let (name, val) = value.split_once('=').ok_or_else(|| format!("{arg} requires NAME=VALUE"))?;
+                        if arg == "--setting" { cfg.setting(name, val); }
+                        else { cfg.limit(name, val.parse().map_err(|_| "--limit requires an i32 integer")?); }
+                    }
+                }
+            }
+            _ if arg.starts_with('-') => return Err(format!("unknown option {arg}")),
+            _ => { if input.replace(PathBuf::from(arg)).is_some() { return Err("one input is required".into()); } }
+        }
+    }
+    let input = input.ok_or(USAGE)?.canonicalize().map_err(|e| e.to_string())?;
+    let output = output.ok_or(USAGE)?;
+    // A native path is transported as a file URL. Encode reserved bytes before
+    // handing it to Kin's URL parser, including literal '%' and '#'.
+    let path = input.to_str().ok_or("input path must be UTF-8")?.replace('\\', "/");
+    let mut url = if path.starts_with('/') { "file://".to_owned() } else { "file:///".to_owned() };
+    for b in path.bytes() {
+        if b.is_ascii_alphanumeric() || b"/-._~:".contains(&b) { url.push(b as char); }
+        else { url.push_str(&format!("%{b:02X}")); }
+    }
+    cfg.base_url = url;
+    if let Some(root) = root {
+        let resolver = resources::files(&root, &[]);
+        cfg.resolver("file", move |u| resolver(u));
+    }
+    if !hosts.is_empty() {
+        let resolver = std::rc::Rc::new(resources::http(resources::HttpOptions { allow_hosts: hosts, ..Default::default() }));
+        let copy = resolver.clone();
+        cfg.resolver("http", move |u| copy(u));
+        cfg.resolver("https", move |u| resolver(u));
+    }
+    let source = fs::read_to_string(input).map_err(|e| e.to_string())?;
+    let pdf = Engine::new(&cfg).render(&source, Medium {
+        inline: 794*64, first_room: 1123*64, next_room: 1123*64, mode: 0, dir: 0,
+    });
+    fs::write(output, pdf).map_err(|e| e.to_string())
+}
+fn main() {
+    std::panic::set_hook(Box::new(|_| {}));
+    let result = std::panic::catch_unwind(run).unwrap_or_else(|e| {
+        Err(e.downcast_ref::<String>().cloned().or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_else(|| "render failed".into()))
+    });
+    if let Err(e) = result { eprintln!("nome: {e}"); std::process::exit(1); }
+}

@@ -15,3 +15,24 @@ download URLs, SHA-256, lengths and CRC32 are pinned in [release/fonts.edn](font
 
 These notices cover the production font bundle; historical test-fixture licences
 and provenance remain alongside their fixtures under test/.
+
+<!-- release-font-inventory -->
+
+Production font inventory (unmodified; source pins in release/fonts.edn):
+
+| File | Version | Licence | SHA-256 |
+|---|---|---|---|
+| Tinos-Regular.ttf | Version 1.23 | Apache-2.0 | `5b8031323becc9b8392735e58cd308655001e986c51bd54f7a05299315a370a8` |
+| Tinos-Bold.ttf | Version 1.23 | Apache-2.0 | `4d5f48f1ef28dc7286ee95d1f31861bf181b3f8d68a9da14f30ae5247b033724` |
+| Tinos-Italic.ttf | Version 1.23 | Apache-2.0 | `cb139a09623cf4a532338bb04ff32d1c051d1a0e4cd57ad1a15d1d53d3e1c5eb` |
+| Tinos-BoldItalic.ttf | Version 1.23 | Apache-2.0 | `b585e0b298a9b3eb74b917faba3bcaed274c6d279644d62185b5244677332437` |
+| Arimo-Regular.ttf | Version 1.23 | Apache-2.0 | `bdec4d03fe0aa500b72471a8eaaba4358d2de6a1deae7db5951c7029e3388fb1` |
+| Arimo-Bold.ttf | Version 1.23 | Apache-2.0 | `ebc656920c570fe760a1154e1837ce19d153557ea078f1b29fd6ae2844f6d9b6` |
+| Arimo-Italic.ttf | Version 1.23 | Apache-2.0 | `6d50108fdd6329478c803578ba525b1be85a693c7bbbd8bd24e927502f1a4345` |
+| Arimo-BoldItalic.ttf | Version 1.23 | Apache-2.0 | `5a9fcdd8d635bee2c3d59dd90647068caa4db37bfb55e75bef52c69e2b9d699a` |
+| Cousine-Regular.ttf | Version 1.21 | Apache-2.0 | `d7cdc18821d634f72e9a7d0532fa8c5899b320e9e48aef580075b1d18b24e231` |
+| Cousine-Bold.ttf | Version 1.21 | Apache-2.0 | `7d5136d58858a72b2453b4012d1ad0417407011d73edf5df949807ca06ec78ef` |
+| Cousine-Italic.ttf | Version 1.21 | Apache-2.0 | `a19997a9149e011acca36db46cbc57663533f8f42aa45d187ae1f3aef4f0120b` |
+| Cousine-BoldItalic.ttf | Version 1.21 | Apache-2.0 | `b86bdfe280eedd59ab3623bf29be906a400120a66ba435dd29adb4dfb44869cb` |
+| STIXTwoMath-Regular.ttf | Version 2.13 b171 | OFL-1.1 | `49b22767985171bce579307b21d98f4d35012fa39e316acc4ffcab8644dfb69b` |
+| NotoSansSymbols2-Regular.ttf | Version 2.003 | OFL-1.1 | `630846d528dbe4c4981370a4d0a9475a1fd1491a129bb411f8e157cdb5de13c6` |

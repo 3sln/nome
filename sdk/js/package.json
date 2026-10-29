@@ -1,0 +1,33 @@
+{
+  "name": "@3sln/nome",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Deterministic HTML/CSS to PDF with WebAssembly",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/3sln/nome.git"
+  },
+  "files": [
+    "nome.mjs",
+    "nome.d.ts",
+    "nome.wasm",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md"
+  ],
+  "exports": {
+    ".": {
+      "types": "./nome.d.ts",
+      "import": "./nome.mjs"
+    },
+    "./nome.wasm": "./nome.wasm"
+  },
+  "peerDependencies": {
+    "@3sln/nome-fonts": "^0.1.0"
+  },
+  "peerDependenciesMeta": {
+    "@3sln/nome-fonts": {
+      "optional": true
+    }
+  }
+}

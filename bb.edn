@@ -161,6 +161,31 @@
         (fs/create-dirs (str nome-repo-root "/.cache"))
         (spit nome-trim-marker ""))))
 
+  version {:override-builtin true :doc "Release tooling: version."
+    :task (apply shell "bb" "-f" "tools/version.clj" *command-line-args*)}
+  package {:doc "Release tooling: package."
+    :task (apply shell "python3" "tools/package.py" *command-line-args*)}
+  package-check {:doc "Release tooling: package-check."
+    :task (apply shell "python3" "tools/package.py" "--check" *command-line-args*)}
+  api-diff {:doc "Release tooling: api-diff."
+    :task (apply shell "python3" "tools/api_diff.py" *command-line-args*)}
+  release-audit {:doc "Release tooling: release-audit."
+    :task (apply shell "python3" "tools/release_audit.py" *command-line-args*)}
+  release-notes {:doc "Release tooling: release-notes."
+    :task (apply shell "python3" "tools/release_notes.py" *command-line-args*)}
+  release-check {:doc "Release tooling: release-check."
+    :task (apply shell "python3" "tools/release_check.py" *command-line-args*)}
+  release-policy {:doc "Release tooling: release-policy."
+    :task (apply shell "python3" "tools/release_policy.py" *command-line-args*)}
+  ci {:doc "Release tooling: ci."
+    :task (apply shell "bb" "-cp" "tools" "-f" "tools/ci.clj" *command-line-args*)}
+  publish {:doc "Release tooling: publish."
+    :task (apply shell "python3" "tools/publish.py" *command-line-args*)}
+  release-verify {:doc "Release tooling: release-verify."
+    :task (apply shell "bb" "-cp" "tools" "-f" "tools/release/verify.clj" *command-line-args*)}
+  release-ops {:doc "Release tooling: release-ops."
+    :task (apply shell "python3" "tools/release_ops.py" *command-line-args*)}
+
   gen   {:doc "Print what a source generates.   bb gen kin/hello.kin"
          :task (apply shell "kin/scripts/gen" *command-line-args*)}
   emit  {:doc "Write a source's modules.        bb emit kin/hello.kin"

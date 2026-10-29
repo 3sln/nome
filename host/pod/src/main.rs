@@ -208,6 +208,7 @@ enum Json {
     Num(f64),
     Str(String),
     Arr(Vec<Json>),
+    Obj(Vec<(String, Json)>),
 }
 
 impl Json {
@@ -265,6 +266,14 @@ impl Json {
                     }
                 }
                 out.push('"');
+            }
+            Json::Obj(v) => {
+                out.push('{');
+                for (i, (k, x)) in v.iter().enumerate() {
+                    if i > 0 { out.push(','); }
+                    Json::Str(k.clone()).write(out); out.push(':'); x.write(out);
+                }
+                out.push('}');
             }
             Json::Arr(v) => {
                 out.push('[');
@@ -497,7 +506,7 @@ fn with_driver<T>(h: i32, absent: T,
 /// about what exists -- which is the same argument `host/api-differences.txt` makes
 /// about two halves of one surface.
 const VARS: &[&str] = &[
-    "config", "config-sheet", "config-base-url", "config-viewport",
+    "capabilities", "config", "config-sheet", "config-base-url", "config-viewport",
     "config-expander", "config-resolver", "config-provider",
     "engine", "expand", "parse", "settle", "resolve",
     "config-setting", "config-limit", "config-files", "config-http", "medium", "render", "emit",
@@ -531,6 +540,7 @@ fn describe() -> Ben {
 fn invoke(var: &str, a: &[Json]) -> Json {
     let arg = |i: usize| -> &Json { a.get(i).unwrap_or(&Json::Null) };
     match var {
+        "capabilities" => Json::Obj(vec![("version".into(), Json::Str("0.1.0".into()))]),
         "config" => CONFIGS.with(|c| {
             let mut c = c.borrow_mut();
             c.push(nome_api::Config::new());
