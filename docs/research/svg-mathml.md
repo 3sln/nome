@@ -1,5 +1,7 @@
 # SVG input and MathML
 
+> **Superseded by D1146–D1158, D1162 and D1166** ([ROADMAP](../../ROADMAP.md)), for the initial missing-feature inventory and slice plan: the vector SVG/MathML work landed as recorded below; [WebP](webp.md) extends image admission and [SVG masks](svg-masks.md) implements the originally parked mask slice. Remaining exclusions retain their stated scope.
+
 Research and implementation plan, 2026-10-21 (D1145).
 
 Build SVG input as a vector rendering subsystem in kin, with external logos and sprite icons as the first production milestones. MathML needs a separate layout subsystem that shares nome’s fonts, shaping, and PDF emission.

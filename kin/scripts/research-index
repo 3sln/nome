@@ -1,0 +1,22 @@
+#!/usr/bin/env python3
+"""Require one described index entry per Markdown research note, recursively."""
+from pathlib import Path
+import re
+import sys
+
+root = Path(__file__).resolve().parents[2] / "docs" / "research"
+notes = {p.relative_to(root).as_posix() for p in root.rglob("*.md")
+         if p != root / "README.md"}
+entries = re.findall(r"^- \[[^\]\n]+\]\(([^)\n]+)\) — (\S[^\n]*)$",
+                     (root / "README.md").read_text(encoding="utf-8"), re.MULTILINE)
+indexed = [path for path, description in entries]
+missing = sorted(notes - set(indexed))
+stale = sorted(set(indexed) - notes)
+duplicates = sorted({path for path in indexed if indexed.count(path) > 1})
+for label, paths in (("unindexed notes", missing), ("stale paths", stale),
+                     ("duplicate entries", duplicates)):
+    if paths:
+        print("  FAIL research-index " + label + ": " + ", ".join(paths))
+if missing or stale or duplicates:
+    sys.exit(1)
+print(f"  ok   research-index: {len(notes)} notes indexed with descriptions")

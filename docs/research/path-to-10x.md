@@ -1,5 +1,7 @@
 # Is there a path to 10x Chrome per CPU-second?
 
+> **Superseded by D1101, D1159, D1188 and D1190** ([ROADMAP](../../ROADMAP.md)), for treating the opening throughput estimates as current measurements: later feature work and recovery were rebaselined in [Chrome baseline §§9–11](chrome-baseline.md#9-2026-10-23-post-feature-baseline-and-table-recovery-d1159). D1101 also rejects the proposed shallower compression match depth: depth 32 is retained. D1088’s workload positioning still stands; the staged plan and earlier numbers retain their historical context.
+
 *Research spike, 2026-10-14, at `bd00c317`. Nothing in `kin/`, `gen/` or `host/`
 was changed. Every experiment ran on throwaway copies of the generated Rust and
 Go in the scratchpad. Measured on the repo's machine, an M1 Pro (8P+2E). Load

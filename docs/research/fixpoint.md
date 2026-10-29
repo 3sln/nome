@@ -1,5 +1,7 @@
 # The projection fixpoint: why it cycles, and the rule that ends it
 
+> **Superseded by D1068–D1071, D1088 and D1113** ([ROADMAP](../../ROADMAP.md)), for implementation status and throughput targets: break propagation, band pinning, the kin projection loop and incremental text replay landed. D1113 adds page-dependent references, so the early statement that page numbers have no readers is historical. The cycle rule remains in force; the ~1,000-pages/s ambition in §8 was replaced by [workload-specific goals](path-to-10x.md).
+
 *Track CP's P6b and track HK's HK.4 (D1066 on). D1065 measured that the
 projection loop's round count grows with the book and that some documents never
 settle. This note finds why, states the rule that replaces "stop when the whole

@@ -1,5 +1,7 @@
 # How nome's time grows with the document
 
+> **Superseded by D1066 and D1088** ([ROADMAP](../../ROADMAP.md)): the D1065 round-count explanation was corrected by [fixpoint](fixpoint.md); the ~1,000-pages/s target was replaced by [workload-specific positioning](path-to-10x.md). Linear scaling remains a goal; measurements below belong to their stated revisions.
+
 *Track CP's second half (D1057 on). D1056 measured a generated book with
 `bb bench-doc [chapters] [runs]` and found the cascade linear and three later
 stages super-linear. This note records each fix and the growth curve after it.*

@@ -1,0 +1,127 @@
+# Production readiness
+
+Plan recorded 2026-10-28 (Opus planning spike; user decisions retained), adopted
+as ROADMAP track PR at D1191. This is a staged plan, not a claim that the
+remaining slices have shipped. All engine policy and algorithms stay in kin;
+hosts perform I/O and expose bindings. Run local gates one at a time in the
+foreground. Registry publishing requires the user’s go-ahead; this plan does
+not authorize workflow dispatch, publishing, or making the repository public.
+
+## User decisions
+- Licence: MIT (like emon) — add root LICENSE.
+- CLI: YES — a thin Rust `nome` CLI (e.g. `nome input.html -o out.pdf` plus settings/limits/resolver flags) shipped as a GitHub Release asset; amend SPEC §1 ("ships no executable").
+- Bundled fonts: Croscore — Arimo (sans), Tinos (serif), Cousine (mono), 4 styles each where available (Apache-2.0, metric-compatible with Arial/Times New Roman/Courier New) + STIX Two Math (already vendored) + a symbols fallback (e.g. Noto Sans Symbols 2, OFL). Ship unmodified, pinned by SHA-256.
+- Repo goes public at the first release (0.1.0). Publishing to any registry waits for the user's go-ahead.
+
+## State found at planning time
+
+Historical inventory before step 1; the completed setup work is recorded below.
+- Only the four main hosts can render. C API (host/c/nome.h), wasm/JS SDK (sdk/js/nome.d.ts), C++ SDK (sdk/cpp/nome.hpp) and pod (host/pod) lack render, Medium, setting and limits.
+- Limits only via env NOME_LIMIT_* (host/rust/src/port.rs:283); no Config.limit; wasm has no env. Settings have Config.setting → port::install_setting.
+- No root LICENSE/README; no package manifests (rustc direct; Go `module nome` over ~485 packages; Java bare package `nome`).
+- .github/workflows/gates.yml runs on macos-14 (move to ubuntu-24.04; needs locale-gen Turkish legacy locale for the locale gate, poppler-utils, qpdf, node, python3, JDK).
+- The research index was incomplete (the supplied spike estimated 14 of 43;
+  step 1 counted 41 top-level notes before adding this plan, plus 21 nested
+  Markdown evidence notes).
+- No FontSource in any host; a paragraph with no font isn't measured. test/fonts has LiberationSansBold (OFL) and STIX Two Math.
+- kin/limits.kin has rounds, depth, nodes, bytes, pages, resource, expansions. Missing vs SPEC §5.5: per-stage wall-clock budget, decoded-pixel budget, resource-count limit, DOM/recursion depth (Rust stack overflow risk), import depth. Existing decompression caps: Brotli 64 MiB, WOFF2 64 MiB/4095 tables/4096 TTC members, GIF 4096 codes.
+- Settings: sk-claim reaches the writer; imposition/n-up/duplex unused (rd-sheets kin/round.kin:432 has no caller); sk-extensions-on has no caller.
+
+## emon model (~/Projects/@3sln/emon, read-only)
+version.edn single source + tools/version.clj (`bb version set|bump|--check TAG`); `bb api-diff` vs api/surface.edn (patch may not change API); workflows (ubuntu-latest): verify.yml (gate plan ci/gate-map.edn; statuses), bump.yml, draft.yml (draft Release; notes via `bb release-notes`), publish.yml (on draft published; manual = dry run; env `release` reviewer @raystubbs; jobs assets|crates|npm|nuget|maven|go; `bb package --host H` then `bb publish H [--dry-run]`; idempotent; summary job). Go: imports rewritten to github.com/3sln/emon/go, tag go/vX.Y.Z. Maven com.3sln, GPG-signed, Central Portal. NuGet Trusted Publishing (OIDC). npm with provenance. Release archives + SHA256SUMS. `bb release-audit` → THIRD_PARTY_NOTICES.md from release/third-party.edn. Runbook emon/docs/releasing.md.
+Secrets: CARGO_REGISTRY_TOKEN (needs publish-new for nome), NPM_TOKEN (@3sln), MAVEN_CENTRAL_USERNAME, MAVEN_CENTRAL_PASSWORD, MAVEN_GPG_PRIVATE_KEY, MAVEN_GPG_PASSPHRASE (opt); org var NUGET_USER. Per repo: environment `release`, NuGet trusted-publishing policy (3sln/nome, publish.yml, release), go/v* tag rule bypass, NOME_VERIFY_ON_PUSH.
+Reuse (rename): bump/draft/publish workflows, tools/release/{lib,ops,verify,publish}.clj, release/pkg templates, docs/releasing.md. Adapt: version.clj targets; package.clj (Cargo crate from gen/rust+host/rust; Go import rewrite; Java jar for package nome (consider Automatic-Module-Name); multi-file C#); notes.clj from ROADMAP D-rows; release_audit.clj (fonts inventory); verify.yml + ci/gate-map.edn (~150 gates). Drop native.yml, pdfium, Tesseract, ImageMagick, EMON_S3_*.
+
+## Slices
+### A0 — binding surface
+
+ render(source, medium), Medium constructor, setting(name,value), limit(name,value) on C API, wasm/JS, C++, pod; Config.limit in all four hosts (config wins over env). [blocks most else]
+### A — remaining settings
+
+ extensions flag gates -nome- properties/descriptors and @-nome-pdf (default off, SPEC §12.2); imposition/n-up/duplex — wrap pages as Form XObjects, place via im-order/im-slots, /Duplex + /ViewerPreferences from sk-duplex (decide tagged + n-up: maybe refuse; n-up=1 must stay byte-identical); conformance spelling `PDF/A-2a` everywhere; refused profiles fail identically. Gates: `bb settings` "moves the bytes" across all bindings; engine rows 2-up/4-up/fold/duplex; qpdf; bb wasm/capi/pod/embedders (+host/api-differences.txt).
+### B1 — bundled font suite (Croscore + STIX Math + symbols)
+
+ UA-origin @font-face sheet in kin naming `nome-font:` URLs; hosts serve embedded bytes (Rust include_bytes!, Go go:embed, Java jar resources, C# EmbeddedResource, C lib/pod linked); wasm: separate npm package @3sln/nome-fonts fetched lazily via the resolve loop; size budget measured. Generic map: serif→Tinos, sans-serif→Arimo, monospace→Cousine, system-ui→Arimo, ui-monospace→Cousine, cursive/fantasy→Arimo, math→STIX Two Math; aliases Arial/Helvetica→Arimo, Times/Times New Roman→Tinos, Courier/Courier New→Cousine; last per-char fallback = symbols. Pins: release/fonts.edn SHA-256 (gate) + runtime length+CRC32. Setting `font-sources`: bundled (default, deterministic) | bundled+system | system+bundled; local() only with system on. Licences: release/licenses/ + THIRD_PARTY_NOTICES.md. Add-on packs later: arabic/indic/cjk/emoji. Gate `bb fonts`.
+### B2 — system FontSource
+
+ hosts enumerate platform font dirs, read bytes via Blob; kin parses name/OS2, matches with nome.fontmatch; per-process index keyed on dir mtimes; wasm none. Update SPEC §5.2.
+### C1 — resolver policy
+
+ stock resolvers per host — files(root,{extensions}) with canonical-root confinement and symlink-escape denial; http({allowHosts,maxBytes,timeout,maxRedirects,denyPrivateAddrs}) SSRF-safe, no cross-host redirects; JS fetch equivalent; timeouts = named cached failed outcome.
+### C2 — limits
+
+ PIXELS per image (~64 Mpx) checked from headers before allocation (PNG, WebP, GIF, JPEG/JP2), PIXELS_TOTAL, FETCHES (rr-charge), TREE_DEPTH (dom.kin:211), IMPORT_DEPTH, per-stage wall-clock (host at stage boundaries); audit inflate output bounds (PNG IDAT vs IHDR, WOFF1 origLength), SVG use recursion; limits table generated from kin. Gates: bb limits per new kind; resolver-policy gate (traversal, symlink, private IP, oversize, timeout).
+### C3 — RSS on 50k pages (P8.8)
+
+ bench-doc; /usr/bin/time; per host with/without cells-drop resets; docs/research/arena-lifetime.md; name arena boundary in SPEC §2.2.
+### C4 — fuzzing
+
+ go test -fuzz over gen/go (HTML/CSS tokenizers & parsers, sfnt/CFF/GSUB/GPOS, WOFF/WOFF2, Brotli, inflate, PNG/GIF/WebP/JPEG/JP2, SVG, data URLs, full render with low limits); crashers → fixtures replayed by `bb fuzz-replay` across hosts.
+### D — docs
+
+ root README, docs/guide/{rust,go,java,csharp,js,c,cpp,pod,cli}.md, docs/{determinism,security,fonts,settings}.md, generated docs/css-support.md via `bb docs` (property tables + curated docs/support.edn status), examples/invoice and examples/report checked by a gate, research index fix (+ "Superseded by" banners; gate that every note is indexed), `bb docs --check` (snippets compiled against packaged artefacts).
+### E — conformance
+
+ test/reftests/<feature>/ with rel=match, rasterised with pinned pdftoppm on Linux; vendored WPT subset test/wpt/ (pinned commit, BSD-3 LICENSE, MANIFEST.edn, reftests only, expectations pass/fail/skip ratchet), Ahem font (CC0); gates bb reftest, bb wpt (sharded).
+### F — release
+
+ version.edn + bb version; 0.x policy (minor may change API/bytes; patch byte-identical + no API change via identity corpus + adapted bb api-diff); keep version out of PDF bytes. Artefacts: crate `nome` (or nome-pdf if taken), Go github.com/3sln/nome/go tag go/vX.Y.Z, Maven com.3sln:nome, NuGet Nome, npm @3sln/nome + @3sln/nome-fonts, GitHub Release (libnome + headers, pod, CLI, SHA256SUMS). CI Linux-only; macOS binaries at release time only (or zig cc cross). Release notes from ROADMAP D-rows. Pre-publish: release-audit, package-check (clean consumer renders examples/invoice byte-identically), version --check, api-diff, docs --check; dry runs only until the user says go.
+
+## Order
+1. Setup (D1191): commit this plan and track PR; LICENSE (MIT); read-only name availability checks (cargo search, npm view, NuGet, Maven); gates.yml → Linux; research index, supersession banners and index gate. Local gates run sequentially.
+2. A0.
+3. C1+C2.
+4. B1, then B2.
+5. F through dry runs.
+6. Remaining A.
+7. E.
+8. C3+C4.
+9. Remaining D, including `bb docs --check`.
+10. 0.1.0 after go-ahead; make the repository public then.
+
+
+## Step 1 results (D1191)
+
+- Root `LICENSE` matches emon’s MIT wording exactly: copyright (c) 2026 3sln.
+- ROADMAP track PR names every slice below; only this setup step is complete.
+- The research index links every Markdown note recursively, including evidence
+  READMEs and original-failure notes. `bb research-index` checks coverage,
+  descriptions, duplicate entries and stale paths; `bb gates` discovers it as
+  an ordinary gate. Scoped “Superseded by” banners point to later D-rows
+  without rewriting historical measurements.
+- The dispatch-only gates workflow uses `ubuntu-24.04` for both jobs. Its
+  setup explicitly installs locales (en_US UTF-8 and Turkish ISO-8859-9),
+  Poppler, qpdf, Node, Python 3, a JDK, .NET, Go, Rust and Babashka. The Go
+  cache follows D1080’s repo-local cache. The locale helper accepts Linux and
+  macOS locale spellings. No workflow is dispatched as part of this step.
+
+Local validation: `research-index` (63 notes), `unit` (1,404 laws per
+Go/Rust/C# target), `engine` (3,347 assertions), `identity`, `driver`, `check`
+and `harnesses` (133 harnesses plus nine shared files) all exit 0 with no
+`FAIL` in the final output. Three index mutations (missing top-level note,
+missing nested evidence and empty description) each exit 1; the index is
+restored byte-for-byte before emission and full unit/engine runs. Locale
+helper probes cover Linux/macOS spellings, fallback priority, missing locales
+and differing bytes; identity/driver exercise all four actual hosts under
+UTF-8, C and Turkish ISO-8859-9. The first harnesses run correctly rejected
+references to future task names in track PR; those are now labelled as future
+gates, and the rerun passes. YAML parsing and Bash syntax checks pass locally;
+the Ubuntu workflow itself remains unrun. No engine or host sources changed.
+Post-commit drift must pass before push.
+
+### Package-name queries
+
+Checked **2026-10-28 America/Merida (2026-10-29 UTC)** using only read-only
+queries. These observations mean no exact public package was found; they do
+not reserve a name, prove permission to publish it, or rule out private,
+reserved, unlisted or recently indexed packages. Recheck before release.
+
+| Registry / intended name | Read-only query and result | Planning consequence |
+|---|---|---|
+| Cargo `nome` | `cargo search nome --limit 10` succeeded and returned related crates, with no exact `nome` row; the [exact crates.io API](https://crates.io/api/v1/crates/nome) returned HTTP 404. | Keep `nome` provisionally; `nome-pdf` remains the fallback if unavailable at release. |
+| npm `@3sln/nome` | `npm view @3sln/nome --json` returned E404 (exit 1); a [public registry GET](https://registry.npmjs.org/@3sln%2fnome) also returned HTTP 404. | No public package found; verify scope rights before publishing. |
+| NuGet `Nome` | [Public search API](https://azuresearch-usnc.nuget.org/query?q=packageid%3ANome&prerelease=true&take=20), including prereleases: `totalHits: 0`, `data: []`. | Keep `Nome` provisionally; verify identifier eligibility before publishing. |
+| Maven `com.3sln:nome` | [search.maven.org exact group/artifact query](https://search.maven.org/solrsearch/select?q=g%3A%22com.3sln%22%20AND%20a%3A%22nome%22&rows=20&wt=json): `response.numFound: 0`, `docs: []`. | Keep the coordinates provisionally; namespace authorization is separate. |
+
+No package upload, name reservation, release, or registry mutation was performed.
+`@3sln/nome-fonts` is a future B1/F artifact, outside these four requested checks.

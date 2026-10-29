@@ -1,5 +1,7 @@
 # Small-document CPU recovery, 2026-10-28 (D1188)
 
+> **Superseded by D1189 and D1190** ([ROADMAP](../../ROADMAP.md)), for the UTF-8-locale workaround and final proposed next step: [locale determinism](locale-determinism.md) fixes the boundary issue; [selector-bucket measurements](selector-bucket-cache.md) show that matching, rather than rebuilding buckets, dominates `cw-sheet-match`. The proposed bucket cache was not adopted; the D1188 sheet cache remains.
+
 SPEC §1.3 makes small and medium documents the primary workload. This change
 keeps the D1187 PDFs and all host sources unchanged. The frozen versions are
 D1159 `70d7a38f`, D1186 `c8cd1c33`, and D1187/initial HEAD `4dfaefe1`.

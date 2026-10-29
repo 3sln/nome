@@ -1,5 +1,7 @@
 # Should nome adopt Stylo-style parallel style computation?
 
+> **Superseded by D1056 and D1104–D1108** ([ROADMAP](../../ROADMAP.md)): the opening cascade-priority estimates and proposed S1–S4 sequence are historical. D1056 measured the cascade below the stopping threshold; later kin cascade sharing, grouped winners and selector buckets implemented the relevant work. See [scaling](scaling.md) and the later decision rows.
+
 *Research note, kept from a read-only spike of 2026-10-12. The ROADMAP's
 cascade-performance track (track CP) is the plan this note led to; measured
 numbers land there and in the "Measurements" section at the end of this file.*

@@ -1,11 +1,18 @@
 #!/usr/bin/env python3
 """Compare a command's actual stdout under UTF-8, C and a legacy locale."""
 import os
+import re
 import subprocess
 import sys
 
 installed = subprocess.check_output(['locale', '-a']).decode('ascii').splitlines()
-legacy = next((s for s in ('tr_TR.ISO8859-9', 'fr_FR.ISO8859-1', 'en_US.US-ASCII') if s in installed), None)
+# Darwin prints tr_TR.ISO8859-9; glibc prints tr_TR.iso88599. Use the
+# installed spelling, retaining the preferred Turkish/Latin-1/ASCII order.
+def locale_key(name):
+    return re.sub(r'[-_.]', '', name).lower()
+
+legacy = next((s for wanted in ('tr_TR.ISO8859-9', 'fr_FR.ISO8859-1', 'en_US.US-ASCII')
+               for s in installed if locale_key(s) == locale_key(wanted)), None)
 if legacy is None:
     raise SystemExit('FAIL locale-bytes requires a second installed non-UTF-8 locale')
 locales = ['en_US.UTF-8', 'C', legacy]

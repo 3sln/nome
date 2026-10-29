@@ -1,5 +1,7 @@
 # Real document acceptance results
 
+> **Superseded by D1187–D1190** ([ROADMAP](../../ROADMAP.md)), for the opening corpus count and “current results”: later feature decisions expanded acceptance to 72/72. The 24-document Chrome155 results below remain the original baseline; later sections and `test/acceptance/manifest.json` describe subsequent evidence.
+
 Measured 2026-10-21 on macOS. The baseline is D1129 plus D1130; the
 current results include D1132–D1137. Google Chrome **155.0.8059.85**,
 Node 24.6.0, the repository's

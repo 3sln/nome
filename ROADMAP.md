@@ -13927,6 +13927,47 @@ print engine.
 
 ---
 
+## Track PR — production readiness
+
+Adopted at D1191. [The production-readiness plan](docs/research/production-readiness.md)
+records the user’s decisions, inventory, dependencies and release checks. MIT;
+a thin Rust CLI; pinned bundled Croscore/STIX Two Math/symbol fonts; public repo
+at 0.1.0. Registry publishing waits for the user’s go-ahead. Keep all logic in
+kin, with hosts doing I/O. Local gates run one at a time; CI remains suspended.
+
+- [x] **PR setup** — plan, MIT LICENSE, read-only name checks, Ubuntu workflow
+  preparation, complete research index, scoped supersession banners and index gate.
+- [ ] **PR.A0 — binding surface.** Render/Medium/settings/limits on C, wasm/JS,
+  C++ and pod; Config.limit in all four main hosts, with config over env.
+- [ ] **PR.A — remaining settings.** Default-off extension admission;
+  imposition/n-up/duplex; consistent profile spelling and refusals.
+- [ ] **PR.B1 — bundled fonts.** Pinned Croscore, STIX Two Math and symbols,
+  kin UA sheet/generic aliases, embedded native bytes, lazy wasm font pack,
+  inventory/licences and a future fonts gate.
+- [ ] **PR.B2 — system FontSource.** Host font-directory I/O; kin font parsing
+  and matching; mtime-keyed process index; update SPEC §5.2.
+- [ ] **PR.C1 — resolver policy.** Confined files and bounded, SSRF-safe HTTP
+  resolvers across hosts, including JS; named cached timeout failures.
+- [ ] **PR.C2 — limits.** Image/total pixels, fetch count, tree/import depth,
+  stage wall-clock boundaries, decompression and SVG recursion audit; policy gates.
+- [ ] **PR.C3 — arena lifetime/RSS.** Measure 50k pages per host with/without
+  resets, record arena lifetime and name the SPEC §2.2 boundary.
+- [ ] **PR.C4 — fuzzing.** Bounded parser/codec/render fuzzing; crash fixtures
+  replayed across hosts by a future fuzz-replay gate.
+- [ ] **PR.D — consumer docs.** Root README, language/CLI guides, determinism,
+  security/fonts/settings docs, generated CSS support, compiled snippets and examples.
+- [ ] **PR.E — conformance.** Linux raster reftests and a pinned, licensed WPT
+  subset with pass/fail/skip ratchets and sharded gates.
+- [ ] **PR.F — release.** Version/API policy, packages and Rust CLI, audited
+  notices, consumer checks, release notes and assets; dry runs until go-ahead.
+
+Order after setup: A0 → C1+C2 → B1 → B2 → F through dry runs → A → E →
+C3+C4 → remaining D → 0.1.0 after go-ahead (repo public then). The research-index
+part of D is complete at setup; the rest of D remains open. F includes amending
+SPEC §1’s “ships no executable” when the CLI is implemented.
+
+---
+
 ## Gate coverage that nothing was holding
 
 `bb scores` protects a gate's coverage by comparing what it prints against the
@@ -16047,3 +16088,4 @@ Ideas raised and deliberately not scheduled. Kept so they are not re-derived.
 | [x] | D1188 | SMALL DOCUMENTS STOP PAYING FOR THE UA SHEET'S GROWTH | SPEC1.3. Same-sitting ten-round ranges (D1159→D1186→D1187) put mixed-200 Rust/Go median CPU +4.6%/+6.8% over D1160–D1186 and +4.3%/+2.2% at D1187. D1084-style named-function timers attribute D1187 to per-document sheet preparation (rb-build +67ms, cw-sheet-texts +40ms, tokenizer calls 158,920→208,520 per batch); form/filter/counter absence scans ≤1ms; D1160–D1186 is diffuse per-call growth (pj-project +24ms, su-fill +16ms), no skippable pass. New nome.sheetcache loads pre-parsed UA/hints/quirks/encoding tables (generated nome.sheetcachedata via rb-parse; bb sheetcache regenerates/checks) only after a full source-byte match and empty destinations; media/layers still run per document. cw-sheet-texts skips retokenizing values without a literal `(`. Five unit laws (cell-for-cell vs generic parse, first/middle/last/length near-misses, occupied arenas, per-document media/layers, fast-vs-eager facts); three compiling assertion-RED mutants restore before emit/unit/engine. Mixed Rust −16.6%/Go −10.9% median CPU vs D1187, invoices −14.3%/−9.0%, SVG invoices −13.7%/−7.5%; Rust 13.9× Chrome156 on mixed (D1159 12.6×), 11.1× invoices. 1088 inputs×4 hosts byte-identical; no host changes. Begun by Codex, completed by Claude. unit1399→1404 per Go/Rust/C#, engine3347, limits/check/identity/driver/harnesses/ua/cascade/sheetcache, acceptance-check and --verify 72/72 green. docs/research/smalldocs-recovery.md, chrome-baseline.md §10. |
 | [x] | D1189 | PROCESS LOCALES CANNOT CHANGE HOST OR GATE BYTES | SPEC7. Reproduce D1188's Java diagnostic replacement under the inherited locale; select UTF-8 for every JVM harness stream/source compilation, C# harness text channel and gate Python channel. Host C# decimal parsing/sinks/metadata/composite keys and diagnostics use invariant culture; Java diagnostic enum case uses ROOT; host prefixes are ordinal and harness string/shell inventory sorting compares bytes. Go/Rust conversions/decimal/order already ignore locale, audited without host growth. Identity compares diagnostic trees, resolved bundles and projection tapes in each host under UTF-8, C and installed Turkish ISO8859-9, including Unicode filename arguments; driver compares native PDF bytes under the same matrix. Caller-culture probes exercise Turkish case and a custom minus sign without changing library-global culture. Three compiling exit1 assertion-RED mutants, initial crashing probe retained then strengthened; exact restoration/emit/unit1404 per host/engine3347 precede commit. Limits/identity/driver/check/harnesses/embedders/settings/taskport/repeat/fuzz and acceptance-check/verify72/72 pass; postcommit drift before push. docs/research/locale-determinism.md and data/d1189. |
 | [x] | D1190 | CROSS-DOCUMENT SELECTOR BUCKETS DON'T PAY; NOT ADOPTED | SPEC1.3. D1188 attributed cw-sheet-match's 109ms Rust/mixed-200 to rebuilding UA selector buckets. Took over a Codex draft that died mid-mutation and left a mutant in kin/bucketcache.kin and the stale gen; restored it and removed the stale .mutation-lock. Discarded the draft's match-time rd filter, which put inactive rules in the merge loop and made its own timers slower, and its stale variant data. Candidate: a pure cw-bucket-build over sheet+act mask, and cw-buckets looking it up in a kin.memo/arena-cache (Kin 173d687/21e8ab9: locked, copy-in/copy-out, FIFO, 1,048,576 cells) keyed by native sheet bytes, every rules/sels/toks cell and the media/kind mask. Private lazy name-verdict rows. Unit 1409/host with five laws, engine 3357 with ten cross-document rows, six assertion-RED mutants (stale bytes, parsed cells and mask ignored, no admission, shared/stale verdicts). 1088 inputs×4 hosts byte-identical in long-lived forward and reversed batches. limits/identity(locale matrix)/driver/check/harnesses/ua/cascade/sheetcache/computed/values/selectors/taskport/repeat/embedders/settings and acceptance-check and --verify 72/72 green. Go timers: buckets were ~0.06ms/sheet and the load is a third to a half of that; ~225ms Go of cw-sheet-match is matching. 20-round native medians within ±0.6%; in 10 Chrome rounds every delta is in the spread. Not committed; the verified change is in data/d1190/bucket-cache-candidate.patch. D1189 mixed Rust is 13.7× Chrome156 this sitting. docs/research/selector-bucket-cache.md, chrome-baseline.md §11. |
+| [x] | D1191 | PRODUCTION READINESS STARTS WITH MIT, A COMPLETE INDEX AND LINUX GATE SETUP | Adopt the user-decided production-readiness plan in docs/research/production-readiness.md and track PR (A0, A, B1, B2, C1–C4, D, E, F). MIT matches emon exactly, copyright 2026 3sln; future thin Rust CLI, pinned Croscore/STIX/symbol fonts, repo public at 0.1.0 and registry publishing only after go-ahead. Read-only Cargo/npm/NuGet/Maven queries find no exact public package; dated API results and reservation/permission limits retained in the plan. Research index covers 42 top-level notes and 21 nested evidence notes; nine scoped supersession banners name later D-rows without changing historical findings. New research-index gate is discovered by bb gates; three assertion-RED index mutations restore byte-exactly before emit/unit/engine. Dispatch-only workflow prepared for ubuntu-24.04 with locales, PDF tools and all listed runtimes; D1080 repo cache retained. Locale helper recognizes Linux spellings while preserving legacy priority. No kin engine, generated or host changes. Final research-index 63, unit 1404 per Go/Rust/C#, engine 3347, identity/driver with four-host locale matrix, check and harnesses 133+9 pass. Initial harnesses rejection of two future task links corrected by labelling future gates; final output has no FAIL. YAML/Bash syntax and locale-helper probes pass locally; no workflow dispatched, package published or repository made public. Postcommit drift before push. |

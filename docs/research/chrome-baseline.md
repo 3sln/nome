@@ -1,5 +1,7 @@
 # How fast is headless Chrome at the same job?
 
+> **Superseded by D1088, D1159, D1188 and D1190** ([ROADMAP](../../ROADMAP.md)), for the opening targets and current-performance conclusion: [workload-specific goals](path-to-10x.md) replace the ~1,000-pages/s target; §§9–11 below record later Chrome156 comparisons and small-document results. Earlier numbers remain historical, not current baselines.
+
 *Research note, measured 2026-10-13 on the machine the repo lives on, which
 was shared with another session doing performance work throughout (load
 averages are reported per measurement below — treat any single number as

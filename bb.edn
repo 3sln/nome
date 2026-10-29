@@ -171,6 +171,8 @@
              :task (shell "kin/scripts/harnesses")}
   gates {:doc "Does every gate still RUN? Run rarely and whole; not in bb check."
          :task (shell "kin/scripts/gates")}
+  research-index {:doc "Is every research note indexed with a one-line description?"
+                  :task (shell "python3" "kin/scripts/research-index")}
   driver {:doc "One CLI, built twice: do the two arms answer the same bytes?"
           :task (apply shell "kin/scripts/driver" *command-line-args*)}
   mathml {:doc "MathML constructions: pinned STIX, four-host native text/rules, Chrome and Formula ownership."

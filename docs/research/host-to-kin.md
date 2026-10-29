@@ -1,5 +1,7 @@
 # Moving the host layer into kin
 
+> **Superseded by D1125 and D1161** ([ROADMAP](../../ROADMAP.md)), for the original host-ownership inventory: kin now owns the resolve state machine and Brotli/WOFF2 decoding. Hosts execute I/O; the early resolver/codec ownership inventory is historical. See [WOFF2](woff2.md) and the later progress sections below.
+
 *Research note. The original read-only spike (2026-10, recorded as D1033) was
 a scratch file that did not survive; this is a reconstruction from what the
 repo kept of it: ROADMAP track HK, decisions D1033-D1055 and SPEC §5.6. Where

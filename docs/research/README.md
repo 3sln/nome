@@ -1,38 +1,80 @@
 # Research notes
 
-Durable write-ups of read-only spikes: what was found, what was decided and
-why. The ROADMAP holds the live plan and the decisions log; these notes hold
-the reasoning and the sources a decision row has no room for.
+Durable write-ups of spikes, implementation evidence and the reasoning behind
+decisions. [ROADMAP](../../ROADMAP.md) holds the live tracker and D-rows;
+scoped “Superseded by” banners identify conclusions that later decisions changed.
+Historical measurements remain evidence for the named revision and workload.
 
-- [host-to-kin.md](host-to-kin.md) — the host-layer survey behind track HK
-  (D1033): four ~42k-line hand copies, what can move into kin, the enablers,
-  progress.
-- [stylo-cascade.md](stylo-cascade.md) — should nome adopt Stylo's parallel
-  style system? No, not yet: single-threaded matching wins first. The plan
-  behind track CP, and its measurement (D1056): the cascade is 1-7% of a
-  book's time, so CP stopped after S0.
-- [scaling.md](scaling.md) — how nome's time grows with the document (track
-  CP from D1057): each super-linear stage, its fix and the curve after it.
-- [fixpoint.md](fixpoint.md) — why the projection loop's rounds grow with a
-  book and why some documents never settle (D1066): chapters were one flow
-  (break propagation unwired), and a paragraph's bands can depend on its own
-  page break. The rule that ends a band cycle, and the steps after it.
-- [path-to-10x.md](path-to-10x.md) — is ~10x Chrome per CPU-second
-  reachable? Not on books (NO-GO): kin's codegen costs ~1.2x, the rest is work
-  (a `Tm` per glyph, a 116-slot text table with 57 distinct answers, 4 cascade
-  passes); a lean nome is ~2x Chrome on books, and is already ~10x on short
-  documents. Also the two quadratic loops behind the 192-chapter slowdown.
+Every Markdown note below has a one-line description. `bb research-index`
+checks the index recursively, including the evidence notes under `data/`;
+`bb gates` includes that check. Raw non-Markdown receipts are linked from their
+notes and evidence directories.
 
-- [Variables in shorthands](variables-shorthands.md): pending longhands, computed-time validation and Chrome observations (D1167).
+## Notes
 
-- [Modern colors](modern-colors.md): fixed-point sRGB paint conversion, local-MINDE gamut mapping and independent numeric/Chrome references (D1168).
+- [acceptance.md](acceptance.md) — Real-document Chrome comparisons, independent allowances and the growing acceptance corpus.
+- [border-images.md](border-images.md) — Nine-slice native border images, repeat geometry and browser validation (D1163).
+- [chrome-baseline.md](chrome-baseline.md) — Chrome throughput baselines, measurement corrections and later same-sitting CPU comparisons.
+- [css-aspect-ratio.md](css-aspect-ratio.md) — Preferred ratios, replaced sizing and flex automatic minimums (D1177).
+- [css-blending.md](css-blending.md) — Native PDF blend modes, isolation and backdrop ownership (D1183).
+- [css-counter-rules.md](css-counter-rules.md) — Named counter-style registries, inheritance, scopes and cycle handling (D1180).
+- [css-filters.md](css-filters.md) — Native PDF color filters, drop shadows, bounded sampling and explicit refusals (D1186).
+- [css-font-controls.md](css-font-controls.md) — Production font variants, feature settings and four-host proofs (D1171).
+- [css-gradients.md](css-gradients.md) — Production CSS gradient images, native shadings and independent Chrome regions (D1160).
+- [css-html-clips.md](css-html-clips.md) — HTML clip-path geometry, reference boxes and native PDF clipping (D1181).
+- [css-html-masks.md](css-html-masks.md) — HTML mask images, composition, resource admission and PDF effects (D1182).
+- [css-image-rendering.md](css-image-rendering.md) — Inherited image sampling hints and per-occurrence PDF interpolation metadata (D1184).
+- [css-layout-math.md](css-layout-math.md) — Percentage layout bases, cyclic gaps and closed branching length programs (D1179).
+- [css-outlines.md](css-outlines.md) — Native HTML outline phase, snapping, shorthand and browser policies (D1176).
+- [css-overflow.md](css-overflow.md) — Overflow clips, containing-block exemptions and single-line ellipsis (D1172).
+- [css-shadows.md](css-shadows.md) — Outer/inset box shadows, native paths and bounded Gaussian masks (D1174).
+- [css-sticky-print.md](css-sticky-print.md) — Unscrolled print sticky constraints, scrollports and remaining pagination limits (D1185).
+- [css-text-alignment.md](css-text-alignment.md) — Last-line alignment, justification and independent word-position observations (D1178).
+- [css-text-controls.md](css-text-controls.md) — Whitespace, wrapping and production CSS Text controls (D1170).
+- [css-text-shadows.md](css-text-shadows.md) — Native glyph shadows, shared blur and Chrome text/ink observations (D1175).
+- [css-transforms.md](css-transforms.md) — HTML affine transforms, containing blocks and native tagged-PDF proofs (D1173).
+- [fixpoint.md](fixpoint.md) — Projection cycles, propagated breaks, monotone band unions and incremental replay design.
+- [footnotes.md](footnotes.md) — Production footnote integration, policies, area layout and subsequent implementation receipts.
+- [host-to-kin.md](host-to-kin.md) — Host-policy migration, arena enablers and the progress behind track HK.
+- [inline-boxes.md](inline-boxes.md) — Ordinary inline decoration, fragment geometry and independent printed measurements (D1169).
+- [leaders.md](leaders.md) — Multiple generated leaders, float bands and native line filling (D1165).
+- [locale-determinism.md](locale-determinism.md) — UTF-8 boundaries, invariant culture and the cross-host locale matrix (D1189).
+- [modern-colors.md](modern-colors.md) — Fixed-point sRGB paint conversion, local-MINDE gamut mapping and numeric references (D1168).
+- [path-to-10x.md](path-to-10x.md) — Workload positioning, codegen experiments and the staged throughput plan (D1088 onward).
+- [production-readiness.md](production-readiness.md) — User-approved production slices, release constraints and dated package-name checks (D1191).
+- [resolved-padding.md](resolved-padding.md) — Resolved percentage padding, layout snapshots and paint geometry (D1164).
+- [scaling.md](scaling.md) — Historical superlinear stages, measured fixes and the original track CP targets.
+- [selector-bucket-cache.md](selector-bucket-cache.md) — Verified cross-document bucket-cache experiment rejected after measurement (D1190).
+- [smalldocs-recovery.md](smalldocs-recovery.md) — Canonical UA-sheet parsing cache and small-document CPU recovery (D1188).
+- [static-form-controls.md](static-form-controls.md) — Static HTML form values, native appearances and accessible print structure (D1187).
+- [stylo-cascade.md](stylo-cascade.md) — Original Stylo survey, cascade estimates and the measurements that changed its priority.
+- [svg-masks.md](svg-masks.md) — SVG mask geometry, alpha/luminance composition and native PDF resources (D1166).
+- [svg-mathml.md](svg-mathml.md) — SVG/MathML subsystem plan and implementation history through vector and formula proofs.
+- [tables.md](tables.md) — Production table sizing, row pagination, repeated frames and later indexed layout/paint.
+- [variables-shorthands.md](variables-shorthands.md) — Pending shorthand substitution, computed-time validation and browser observations (D1167).
+- [webp.md](webp.md) — Bounded WebP decoding, format provenance and independent pixel comparisons (D1162).
+- [woff2.md](woff2.md) — Kin Brotli/WOFF2 reconstruction, resolver admission and cross-host font proofs (D1161).
 
-- [HTML shadows](css-shadows.md): outer/inset geometry, native sharp paths, bounded Gaussian SMask lowering, Chrome observations and four-host validation (D1174).
+## Evidence notes
 
-- [HTML text shadows](css-text-shadows.md): native glyph copies, bounded shared blur, original Chrome text/ink observations and D1175 validation.
-
-- [HTML outlines](css-outlines.md) — D1176 native phase, snapping, shorthand and browser policies.
-
-- [Percentage layout math](css-layout-math.md) — D1179 actual layout bases, cyclic flex gaps, closed percentage programs and Chrome observations.
-
-- [Named counter styles](css-counter-rules.md) — D1180 production registry, descriptor inheritance, scoped names, cycles and original Chrome observations.
+- [data/d1166/README.md](data/d1166/README.md) — SVG mask gate, mutation, identity and performance receipt inventory (D1166).
+- [data/d1167/README.md](data/d1167/README.md) — Variable-shorthand gate, mutation, identity and performance receipt inventory (D1167).
+- [data/d1168/README.md](data/d1168/README.md) — Modern-color gate, mutation, identity and performance receipt inventory (D1168).
+- [data/d1169/README.md](data/d1169/README.md) — Inline-box gate, mutation, identity and performance receipt inventory (D1169).
+- [data/d1170/README.md](data/d1170/README.md) — CSS Text gate, mutation, identity and performance receipt inventory (D1170).
+- [data/d1171/README.md](data/d1171/README.md) — Font-control gate, mutation, identity and performance receipt inventory (D1171).
+- [data/d1172/README.md](data/d1172/README.md) — Overflow gate, mutation, identity and performance receipt inventory (D1172).
+- [data/d1173/README.md](data/d1173/README.md) — Transform gate, mutation, identity and performance receipt inventory (D1173).
+- [data/d1174/README.md](data/d1174/README.md) — Box-shadow gate, mutation, identity and performance receipt inventory (D1174).
+- [data/d1175/README.md](data/d1175/README.md) — Text-shadow gate, mutation, identity and performance receipt inventory (D1175).
+- [data/d1176/README.md](data/d1176/README.md) — Outline gate, mutation, identity and performance receipt inventory (D1176).
+- [data/d1181/README.md](data/d1181/README.md) — HTML clip gate, mutation, identity and performance receipt inventory (D1181).
+- [data/d1182/README.md](data/d1182/README.md) — HTML mask gate, mutation, identity and performance receipt inventory (D1182).
+- [data/d1183/README.md](data/d1183/README.md) — Blend-mode gate, mutation, identity and performance receipt inventory (D1183).
+- [data/d1184/README.md](data/d1184/README.md) — Image-sampling gate, mutation, identity and performance receipt inventory (D1184).
+- [data/d1185/README.md](data/d1185/README.md) — Sticky-print gate, mutation, identity and performance receipt inventory (D1185).
+- [data/d1186/README.md](data/d1186/README.md) — Filter gate, mutation, identity and performance receipt inventory (D1186).
+- [data/d1187/README.md](data/d1187/README.md) — Static-form gate, mutation, identity and performance receipt inventory (D1187).
+- [data/d1187/original-chrome-font-failure.md](data/d1187/original-chrome-font-failure.md) — Original Chrome progress-control font-loading failure, retained before the successful rerun (D1187).
+- [data/d1187/pre-count-review/README.md](data/d1187/pre-count-review/README.md) — Earlier static-form evidence snapshot retained before public command-count review (D1187).
+- [data/d1187/pre-count-review/original-chrome-font-failure.md](data/d1187/pre-count-review/original-chrome-font-failure.md) — Original Chrome progress-control font-loading failure, retained before the successful rerun (D1187).
