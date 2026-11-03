@@ -1670,6 +1670,15 @@ Walking `dl-next` defines those command boundaries; an embedded counted tape
 remains an operand of its enclosing command. The count is derived after all
 page content and decorations have been appended.
 
+**The document canvas (D1210).** Each page tape starts with one fill of the
+page area — css-page-3 §3.1's page box border box, as nome's page box has no
+padding or border — in the root's colour when it has one. Where the HTML root's
+background is transparent with no image, css-backgrounds-3 §2.11.2 moves the
+first `body` child's colour there and the body paints none (`pf-canvas-propagate`).
+A body with a background image keeps its own background; canvas images are not
+painted yet. The area is the one layout used: the first page's row, then the
+following pages', or the page's footnote frame.
+
 A transform that a backend needs — flattening something a weaker imaging model
 cannot express — is a **display-list-to-display-list pass**, not something
 tangled into a writer. That keeps writers thin and makes such a pass testable on

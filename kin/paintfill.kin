@@ -31,7 +31,8 @@
             [nome.boxtree :refer [bx-count bx-at bx-kid bf-el bf-outer
                                   bf-count]]
             [nome.dom :refer [node-at node-count nf-kind nf-parent nk-text
-                              nk-element]]
+                              nk-element nf-tag]]
+            [nome.tags :refer [tag-html tag-body]]
             [nome.mathdata :refer [md-math]]
             [nome.imagemeta :refer [im-css-magic im-bg-magic im-prefix im-open im-close im-find im-copy]]
             [nome.props :refer [prop-mask-image prop-background-image prop-border-image-source]]
@@ -65,12 +66,12 @@
                                     of-scale-down]]
             [nome.lu :refer [lu-from-px]]
             [nome.cssvalues :refer [ck-current ck-rgba alpha-one]]
-            [nome.dlbuild :refer [bg-none im-stride bi-stride]]
+            [nome.dlbuild :refer [bg-none bg-stride im-stride bi-stride]]
             [nome.displaylist :refer [dl-srgb]]
             [nome.border :refer [bd-none]]
             [nome.clip :refer [cp-border cp-padding]]
             [kin.lang :refer [defn return let set while if do comment quot rem
-                              + - * < > <= >= == != and or]]))
+                              + - * < > <= >= == != and or bit-or]]))
 
 ;; ------------------------------------------------------------- questions
 
@@ -222,6 +223,61 @@
 
 ;; ---------------------------------------------------------------- arenas
 
+(defn ^I32 pf-no-image [^Blob t ^Cells rows ^I32 el]
+  (comment "Whether `background-image` is `none`: blank, or that one word.")
+  (let [^I32 from (ut-from t rows el (us-background-image))
+        ^I32 to (ut-to t rows el (us-background-image))]
+    (if (>= from to) (return 1))
+    (if (!= (- to from) 4) (return 0))
+    (if (and (== (bit-or (blob-u8 t from) 32) 110) (and (== (bit-or (blob-u8 t (+ from 1)) 32) 111)
+             (and (== (bit-or (blob-u8 t (+ from 2)) 32) 110) (== (bit-or (blob-u8 t (+ from 3)) 32) 101))))
+      (return 1))
+    (return 0)))
+
+(defn ^I32 pf-clear-colour [^Cells out ^I32 b]
+  (comment "No colour to paint: `bg-none`, or a word whose alpha byte is nought.")
+  (let [^I32 at (* b (bg-stride))]
+    (if (== (cells-at out at) (bg-none)) (return 1))
+    (let [^I32 word (cells-at out (+ at 1))]
+      (if (and (>= word 0) (< word 16777216)) (return 1))))
+  (return 0))
+
+(defn ^:pub ^I32 pf-canvas-propagate [^Cells boxes ^Cells nodes ^Blob t ^Cells rows
+                                      ^:mut ^Cells out]
+  (comment "css-backgrounds-3 2.11.2 (D1210): when the root `html` element's")
+  (comment "background is `transparent` with no image, the first `body` child's")
+  (comment "background is the canvas's instead and the body's used value is")
+  (comment "transparent. The canvas paints from the root's row (`ep-canvas`), so")
+  (comment "the body's colour moves there. A body WITH an image keeps its own")
+  (comment "background for now: canvas images are not yet painted. Answers the")
+  (comment "body box that gave its colour, or -1.")
+  (if (< (bx-count boxes) 2) (return -1))
+  (let [^I32 root 0 ^I32 rel (bx-at boxes 0 (bf-el))
+        ^:mut ^I32 body -1 ^:mut ^I32 b 1]
+    (if (< rel 0) (return -1))
+    (if (!= (node-at nodes rel (nf-kind)) (nk-element)) (return -1))
+    (if (!= (node-at nodes rel (nf-tag)) (tag-html)) (return -1))
+    (let [^I32 doc (node-at nodes rel (nf-parent))]
+      (if (< doc 0) (return -1))
+      (if (== (node-at nodes doc (nf-kind)) (nk-element)) (return -1)))
+    (if (== (pf-clear-colour out root) 0) (return -1))
+    (if (== (pf-no-image t rows rel) 0) (return -1))
+    (while (and (< b (bx-count boxes)) (< body 0))
+      (let [^I32 el (bx-at boxes b (bf-el))]
+        (if (and (>= el 0) (and (== (node-at nodes el (nf-kind)) (nk-element))
+                 (and (== (node-at nodes el (nf-parent)) rel) (== (node-at nodes el (nf-tag)) (tag-body)))))
+          (set body b))
+        (set b (+ b 1))))
+    (if (< body 0) (return -1))
+    (if (== (pf-clear-colour out body) 1) (return -1))
+    (if (== (pf-no-image t rows (bx-at boxes body (bf-el))) 0) (return -1))
+    (let [^I32 from (* body (bg-stride)) ^I32 to (* root (bg-stride))]
+      (cells-set out to (cells-at out from))
+      (cells-set out (+ to 1) (cells-at out (+ from 1)))
+      (cells-set out from (bg-none))
+      (cells-set out (+ from 1) 0))
+    (return body)))
+
 (defn ^:pub ^I32 pf-backgrounds [^Cells boxes ^Cells nodes ^Blob t
                                  ^Cells rows ^Cells lens ^:mut ^Cells toks
                                  ^:mut ^Cells prog ^:mut ^Cells ops
@@ -277,6 +333,7 @@
                         (cells-push out 0))
                       (set i (+ i 1)))))))
           (set b (+ b 1))))
+    (pf-canvas-propagate boxes nodes t rows out)
     (return n)))
 
 (defn ^:pub ^I32 pf-borders [^Cells boxes ^Cells nodes ^Blob t ^Cells rows

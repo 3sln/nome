@@ -44,15 +44,16 @@
             [nome.port :refer [cells-at cells-len cells-push cells-drop
                                cells-set blob-len blob-u8]]
             [nome.tablepaint :refer [tp-paint-inputs]]
-            [nome.paint :refer [pa-parent pa-makes-context pa-count pa-order pa-group-marks pa-steps pa-box-at pa-phase-at pa-outline]]
+            [nome.paint :refer [pa-parent pa-makes-context pa-count pa-order pa-group-marks pa-steps pa-box-at pa-phase-at pa-outline pa-canvas-bg-color]]
             [nome.paintfill :refer [pf-paint-boxes pf-backgrounds pf-borders
                                     pf-radii pf-images pf-lattices pf-hidden]]
             [nome.footpayload :refer [fpd-after fpd-page-geo fpd-page-name fpd-body]]
-            [nome.dlbuild :refer [bg-stride bs-stride bs-side-stride bs-width bg-group-param bg-opacity db-resolved-edges db-index db-page-ix db-owned-marker tx-stride tx-deco-colour]]
+            [nome.dlbuild :refer [bg-space bg-colour bg-none bg-stride bs-stride bs-side-stride bs-width bg-group-param bg-opacity db-resolved-edges db-index db-page-ix db-owned-marker tx-stride tx-deco-colour]]
             [nome.displaylist :refer [dl-op dl-next dl-fill dl-fill-colour
                                       dl-mask-push dl-group dl-group-alpha dl-glyphs
                                       dl-glyph-colour dl-glyph-font
-                                      dl-glyph-count dl-glyph-id dl-owner dl-arg]]
+                                      dl-glyph-count dl-glyph-id dl-owner dl-arg dl-put-fill]]
+            [nome.raster :refer [ra-nonzero]]
             [nome.pdfdl :refer [pd-image-stride pd-kind-vector pd-vector-kind pd-tagged-ops pd-shift pd-alpha pd-width-span pd-annot-stride]]
             [nome.pdffont :refer [pf-width]]
             [nome.tagged :refer [st-build st-owner st-annotation st-enabled]]
@@ -301,6 +302,47 @@
     (if (== inserted 0) (set wrote (ep-append-page-tape geo before page tape)))
     (return wrote)))
 
+;; D1210: css-page-3 3.1 -- `the document canvas background is drawn as the
+;; page box's background: by default its background painting area covers the
+;; page box's border box`, under everything else on the page. nome's page box
+;; has no padding or border, so that is the page area, whose top-left is the
+;; tape's origin, sized as layout sized it: the first page's row, then the
+;; next pages' (`pj-project`'s first and next rooms), or a footnote frame's.
+;; The colour is the root's row, which `pf-canvas-propagate` filled from
+;; `body` where css-backgrounds-3 2.11.2 says so.
+(defn ^I32 ep-canvas-geo [^Cells geo ^I32 page ^I32 field]
+  (let [^:mut ^I32 row 0]
+    (if (> page 0) (set row 1))
+    (return (fpd-page-geo geo page field (cells-at geo (+ (* row (pcx-geo-stride)) field))))))
+
+(defn ^:pub ^I32 ep-canvas [^Cells steps ^Cells colours ^Cells geo ^I32 page
+                            ^:mut ^Cells tape]
+  (comment "Prepends the page's canvas fill to `tape`; answers 1 if it did.")
+  (if (< (cells-len geo) (* 2 (pcx-geo-stride))) (return 0))
+  (let [^:mut ^I32 i 0 ^:mut ^I32 root -1 ^I32 n (pa-steps steps)]
+    (while (and (< i n) (< root 0))
+      (do (if (== (pa-phase-at steps i) (pa-canvas-bg-color)) (set root (pa-box-at steps i)))
+          (set i (+ i 1))))
+    (if (< root 0) (return 0))
+    (let [^I32 space (bg-space colours root) ^I32 word (bg-colour colours root)]
+      (if (== space (bg-none)) (return 0))
+      (if (and (>= word 0) (< word 16777216)) (return 0))
+      (let [^I32 w (ep-canvas-geo geo page (pcx-geo-area-width))
+            ^I32 h (ep-canvas-geo geo page (pcx-geo-area-height))
+            ^Cells rest (new-cells) ^Cells path (new-cells) ^:mut ^I32 k 0]
+        (if (or (<= w 0) (<= h 0)) (return 0))
+        (while (< k (cells-len tape))
+          (do (cells-push rest (cells-at tape k)) (set k (+ k 1))))
+        (cells-drop tape 0)
+        (cells-push path 1) (cells-push path 4)
+        (cells-push path 0) (cells-push path 0) (cells-push path w) (cells-push path 0)
+        (cells-push path w) (cells-push path h) (cells-push path 0) (cells-push path h)
+        (dl-put-fill tape (ra-nonzero) space word path)
+        (set k 0)
+        (while (< k (cells-len rest))
+          (do (cells-push tape (cells-at rest k)) (set k (+ k 1))))
+        (return 1)))))
+
 (defn ^:pub ^I32 ep-tagged-page-tape [^Cells steps ^Cells placed ^Cells windows
                                ^Cells frags ^Cells colours ^Cells borders
                                ^Cells radii ^Cells texts ^Cells runs
@@ -333,6 +375,7 @@
                                 quad tape index))
           (let [^I32 margin (ep-append-page-tape geo base page tape)]
             (set wrote (+ wrote margin)))))
+    (ep-canvas steps colours geo page tape)
     (if (> (cells-len tags) 0) (ep-structure-owners tags tape))
     ;; Helper counts predate native scopes and exclude some clips/owners.
     ;; The public count describes the published tape, including native marks.

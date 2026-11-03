@@ -79,9 +79,7 @@
   {:test
    "css/css-backgrounds/background-color-body-propagation-001.html",
    :suite "css-backgrounds",
-   :expect "fail",
-   :reason
-   "Body propagation/content-box clipping differs from upstream reference at 96 dpi; see D1205 metrics."}
+   :expect "pass"}
   {:test "css/css-backgrounds/background-clip-content-box-001.html",
    :suite "css-backgrounds",
    :expect "fail",

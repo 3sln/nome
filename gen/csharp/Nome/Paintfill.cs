@@ -147,6 +147,94 @@ public static class Paintfill {
         nome.Port.CellsDrop(@out, 0);
         return 0;
     }
+    internal static int PfNoImage(byte[] t, nome.Port.Cells rows, int el) {
+        // Whether `background-image` is `none`: blank, or that one word.
+        int from = Usedtext.UtFrom(t, rows, el, Usedtext.UsBackgroundImage());
+        int to = Usedtext.UtTo(t, rows, el, Usedtext.UsBackgroundImage());
+        if (from >= to) {
+            return 1;
+        }
+        if ((to - from) != 4) {
+            return 0;
+        }
+        if (((nome.Port.BlobU8(t, from) | 32) == 110) && (((nome.Port.BlobU8(t, from + 1) | 32) == 111) && (((nome.Port.BlobU8(t, from + 2) | 32) == 110) && ((nome.Port.BlobU8(t, from + 3) | 32) == 101)))) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int PfClearColour(nome.Port.Cells @out, int b) {
+        // No colour to paint: `bg-none`, or a word whose alpha byte is nought.
+        int at = b * Dlbuild.BgStride();
+        if (nome.Port.CellsAt(@out, at) == Dlbuild.BgNone()) {
+            return 1;
+        }
+        int word = nome.Port.CellsAt(@out, at + 1);
+        if ((word >= 0) && (word < 16777216)) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int PfCanvasPropagate(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells @out) {
+        // css-backgrounds-3 2.11.2 (D1210): when the root `html` element's
+        // background is `transparent` with no image, the first `body` child's
+        // background is the canvas's instead and the body's used value is
+        // transparent. The canvas paints from the root's row (`ep-canvas`), so
+        // the body's colour moves there. A body WITH an image keeps its own
+        // background for now: canvas images are not yet painted. Answers the
+        // body box that gave its colour, or -1.
+        if (Boxtree.BxCount(boxes) < 2) {
+            return -1;
+        }
+        int root = 0;
+        int rel = Boxtree.BxAt(boxes, 0, Boxtree.BfEl());
+        int body = -1;
+        int b = 1;
+        if (rel < 0) {
+            return -1;
+        }
+        if (Dom.NodeAt(nodes, rel, Dom.NfKind()) != Dom.NkElement()) {
+            return -1;
+        }
+        if (Dom.NodeAt(nodes, rel, Dom.NfTag()) != Tags.TagHtml()) {
+            return -1;
+        }
+        int doc = Dom.NodeAt(nodes, rel, Dom.NfParent());
+        if (doc < 0) {
+            return -1;
+        }
+        if (Dom.NodeAt(nodes, doc, Dom.NfKind()) == Dom.NkElement()) {
+            return -1;
+        }
+        if (PfClearColour(@out, root) == 0) {
+            return -1;
+        }
+        if (PfNoImage(t, rows, rel) == 0) {
+            return -1;
+        }
+        while ((b < Boxtree.BxCount(boxes)) && (body < 0)) {
+            int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
+            if ((el >= 0) && ((Dom.NodeAt(nodes, el, Dom.NfKind()) == Dom.NkElement()) && ((Dom.NodeAt(nodes, el, Dom.NfParent()) == rel) && (Dom.NodeAt(nodes, el, Dom.NfTag()) == Tags.TagBody())))) {
+                body = b;
+            }
+            b += 1;
+        }
+        if (body < 0) {
+            return -1;
+        }
+        if (PfClearColour(@out, body) == 1) {
+            return -1;
+        }
+        if (PfNoImage(t, rows, Boxtree.BxAt(boxes, body, Boxtree.BfEl())) == 0) {
+            return -1;
+        }
+        int from = body * Dlbuild.BgStride();
+        int to = root * Dlbuild.BgStride();
+        nome.Port.CellsSet(@out, to, nome.Port.CellsAt(@out, from));
+        nome.Port.CellsSet(@out, to + 1, nome.Port.CellsAt(@out, from + 1));
+        nome.Port.CellsSet(@out, from, Dlbuild.BgNone());
+        nome.Port.CellsSet(@out, from + 1, 0);
+        return body;
+    }
     public static int PfBackgrounds(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, nome.Port.Cells col, nome.Port.Cells item, nome.Port.Cells @out) {
         // `nome.dlbuild`'s colour arena, `bg-stride` cells a box: the
         // colour space and word of `background-color` (`bg-none` for a
@@ -203,6 +291,7 @@ public static class Paintfill {
             }
             b += 1;
         }
+        PfCanvasPropagate(boxes, nodes, t, rows, @out);
         return n;
     }
     public static int PfBorders(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, nome.Port.Cells col, nome.Port.Cells @out) {

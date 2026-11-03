@@ -1,0 +1,19 @@
+unit rc=0 FAIL=0 35s
+engine rc=0 FAIL=0 118s
+limits rc=0 FAIL=0 77s
+identity rc=0 FAIL=0 53s
+driver rc=0 FAIL=0 71s
+check rc=0 FAIL=0 23s
+harnesses rc=0 FAIL=0 42s
+paint rc=0 FAIL=0 1s
+background rc=0 FAIL=0 0s
+surface rc=0 FAIL=0 3s
+pdfpage rc=0 FAIL=0 0s
+wpt rc=0 FAIL=0 30s
+reftest rc=0 FAIL=0 18s
+acceptance-check rc=0 FAIL=0 59s
+acceptance --verify rc=0 FAIL=0 29s
+fonts rc=0 FAIL=0 230s
+fuzz-replay rc=0 FAIL=0 418s
+docs --check rc=0 FAIL=0 143s
+DONE

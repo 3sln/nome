@@ -129,13 +129,13 @@ not a rate over an entire upstream suite.
 | css-tables | 2 / 2 | 100% | 0 |
 | css-flexbox | 0 / 1 | 0% | 0 |
 | css-grid | 2 / 2 | 100% | 0 |
-| css-backgrounds | 0 / 2 | 0% | 0 |
+| css-backgrounds | 1 / 2 | 50% | 0 |
 | css-color | 2 / 2 | 100% | 0 |
 | css-values | 1 / 2 | 50% | 0 |
 | css-counter-styles | 2 / 2 | 100% | 0 |
 | css-lists | 2 / 2 | 100% | 0 |
 | css-multicol | 0 / 2 | 0% | 0 |
-| **Total** | **14 / 24** | **58.3%** | **2 cases + 1 suite** |
+| **Total** | **15 / 24** | **62.5%** | **2 cases + 1 suite** |
 
 Local seeds pass 15/15. The runner's controls reject wrong pixels, page counts,
 dimensions, truncated PPMs and regressions. Five mutations disable pixel checks,

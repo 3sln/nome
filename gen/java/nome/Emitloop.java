@@ -299,6 +299,69 @@ public final class Emitloop {
         }
         return wrote;
     }
+    public static int epCanvasGeo(nome.Port.Cells geo, int page, int field) {
+        int row = 0;
+        if (page > 0) {
+            row = 1;
+        }
+        return Footpayload.fpdPageGeo(geo, page, field, nome.Port.cellsAt(geo, (row * Pagectx.pcxGeoStride()) + field));
+    }
+    public static int epCanvas(nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells geo, int page, nome.Port.Cells tape) {
+        // Prepends the page's canvas fill to `tape`; answers 1 if it did.
+        if (nome.Port.cellsLen(geo) < (2 * Pagectx.pcxGeoStride())) {
+            return 0;
+        }
+        int i = 0;
+        int root = -1;
+        int n = Paint.paSteps(steps);
+        while ((i < n) && (root < 0)) {
+            if (Paint.paPhaseAt(steps, i) == Paint.paCanvasBgColor()) {
+                root = Paint.paBoxAt(steps, i);
+            }
+            i += 1;
+        }
+        if (root < 0) {
+            return 0;
+        }
+        int space = Dlbuild.bgSpace(colours, root);
+        int word = Dlbuild.bgColour(colours, root);
+        if (space == Dlbuild.bgNone()) {
+            return 0;
+        }
+        if ((word >= 0) && (word < 16777216)) {
+            return 0;
+        }
+        int w = epCanvasGeo(geo, page, Pagectx.pcxGeoAreaWidth());
+        int h = epCanvasGeo(geo, page, Pagectx.pcxGeoAreaHeight());
+        nome.Port.Cells rest = nome.Port.newCells();
+        nome.Port.Cells path = nome.Port.newCells();
+        int k = 0;
+        if ((w <= 0) || (h <= 0)) {
+            return 0;
+        }
+        while (k < nome.Port.cellsLen(tape)) {
+            nome.Port.cellsPush(rest, nome.Port.cellsAt(tape, k));
+            k += 1;
+        }
+        nome.Port.cellsDrop(tape, 0);
+        nome.Port.cellsPush(path, 1);
+        nome.Port.cellsPush(path, 4);
+        nome.Port.cellsPush(path, 0);
+        nome.Port.cellsPush(path, 0);
+        nome.Port.cellsPush(path, w);
+        nome.Port.cellsPush(path, 0);
+        nome.Port.cellsPush(path, w);
+        nome.Port.cellsPush(path, h);
+        nome.Port.cellsPush(path, 0);
+        nome.Port.cellsPush(path, h);
+        Displaylist.dlPutFill(tape, Raster.raNonzero(), space, word, path);
+        k = 0;
+        while (k < nome.Port.cellsLen(rest)) {
+            nome.Port.cellsPush(tape, nome.Port.cellsAt(rest, k));
+            k += 1;
+        }
+        return 1;
+    }
     public static int epTaggedPageTape(nome.Port.Cells steps, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells images, nome.Port.Cells lattice, int page, int mode, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape, nome.Port.Cells index, nome.Port.Cells geo, nome.Port.Cells tags) {
         int base = 3 * Pagectx.pcxGeoStride();
         int wrote = 0;
@@ -331,6 +394,7 @@ public final class Emitloop {
             int margin = epAppendPageTape(geo, base, page, tape);
             wrote += margin;
         }
+        epCanvas(steps, colours, geo, page, tape);
         if (nome.Port.cellsLen(tags) > 0) {
             epStructureOwners(tags, tape);
         }

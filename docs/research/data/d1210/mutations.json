@@ -1,0 +1,88 @@
+[
+ {
+  "name": "canvas-not-painted",
+  "path": "kin/emitloop.kin",
+  "gate": [
+   "bb",
+   "engine",
+   "canvas",
+   "-v"
+  ],
+  "exit": 1,
+  "needle": "canvas: body's background propagates to the page",
+  "assertion_red": true,
+  "compile_noise": [],
+  "seconds": 178,
+  "source_sha256": "481883ac6743acdccebc7775845f30eeaa0112cb97e2fc29c42f0fda647e51e7",
+  "tail": "    canvas: body's background propagates to the page\n      want \"true\"\n      got  \"false\"\n    canvas: and body itself paints nothing more\n      want \"1\"\n      got  \"0\"\n    canvas: a root background is the canvas's\n      want \"true\"\n      got  \"false\"\n    production inline footnotes: document canvas paints before the footer\n      want \"canvas note note\"\n      got  \"note note\"\n    production footnote canvas: legacy block area follows the main canvas\n      want \"canvas area note\"\n      got  \"area note\"\n  engine: 9 of 14 (64.3%)\nexit status 1\nError while executing task: engine\n"
+ },
+ {
+  "name": "root-image-ignored",
+  "path": "kin/paintfill.kin",
+  "gate": [
+   "bb",
+   "engine",
+   "canvas",
+   "-v"
+  ],
+  "exit": 1,
+  "needle": "canvas: a root image stops the propagation",
+  "assertion_red": true,
+  "compile_noise": [],
+  "seconds": 158,
+  "source_sha256": "3b17ee1b79832959cd66e478b8261d21390ddad60145a5963c22e83c7afa70b7",
+  "tail": "    canvas: a root image stops the propagation\n      want \"false\"\n      got  \"true\"\n  engine: 13 of 14 (92.9%)\nexit status 1\nError while executing task: engine\n"
+ },
+ {
+  "name": "body-colour-word-only",
+  "path": "kin/paintfill.kin",
+  "gate": [
+   "bb",
+   "engine",
+   "canvas",
+   "-v"
+  ],
+  "exit": 0,
+  "needle": "canvas: and body itself paints nothing more",
+  "assertion_red": false,
+  "compile_noise": [],
+  "seconds": 173,
+  "source_sha256": "3b17ee1b79832959cd66e478b8261d21390ddad60145a5963c22e83c7afa70b7",
+  "tail": "  engine: 14 of 14 (100.0%)\n",
+  "note": "equivalent: leaves a transparent body fill; superseded by body-keeps-colour"
+ },
+ {
+  "name": "root-colour-overridden",
+  "path": "kin/paintfill.kin",
+  "gate": [
+   "bb",
+   "engine",
+   "canvas",
+   "-v"
+  ],
+  "exit": 1,
+  "needle": "canvas: a root background is the canvas's",
+  "assertion_red": true,
+  "compile_noise": [],
+  "seconds": 159,
+  "source_sha256": "3b17ee1b79832959cd66e478b8261d21390ddad60145a5963c22e83c7afa70b7",
+  "tail": "    canvas: a root background is the canvas's\n      want \"true\"\n      got  \"false\"\n    canvas: and body keeps its own box\n      want \"false 1\"\n      got  \"true 1\"\n  engine: 12 of 14 (85.7%)\nexit status 1\nError while executing task: engine\n"
+ },
+ {
+  "name": "body-keeps-colour",
+  "path": "kin/paintfill.kin",
+  "gate": [
+   "bb",
+   "engine",
+   "canvas",
+   "-v"
+  ],
+  "exit": 1,
+  "needle": "canvas: and body itself paints nothing more",
+  "assertion_red": true,
+  "compile_noise": [],
+  "seconds": 161,
+  "source_sha256": "3b17ee1b79832959cd66e478b8261d21390ddad60145a5963c22e83c7afa70b7",
+  "tail": "    canvas: and body itself paints nothing more\n      want \"1\"\n      got  \"2\"\n    production inline footnotes: document canvas paints before the footer\n      want \"canvas note note\"\n      got  \"canvas canvas note note\"\n    production footnote canvas: legacy block area follows the main canvas\n      want \"canvas area note\"\n      got  \"canvas canvas area note\"\n  engine: 11 of 14 (78.6%)\nexit status 1\nError while executing task: engine\n"
+ }
+]

@@ -299,6 +299,69 @@ public static class Emitloop {
         }
         return wrote;
     }
+    internal static int EpCanvasGeo(nome.Port.Cells geo, int page, int field) {
+        int row = 0;
+        if (page > 0) {
+            row = 1;
+        }
+        return Footpayload.FpdPageGeo(geo, page, field, nome.Port.CellsAt(geo, (row * Pagectx.PcxGeoStride()) + field));
+    }
+    public static int EpCanvas(nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells geo, int page, nome.Port.Cells tape) {
+        // Prepends the page's canvas fill to `tape`; answers 1 if it did.
+        if (nome.Port.CellsLen(geo) < (2 * Pagectx.PcxGeoStride())) {
+            return 0;
+        }
+        int i = 0;
+        int root = -1;
+        int n = Paint.PaSteps(steps);
+        while ((i < n) && (root < 0)) {
+            if (Paint.PaPhaseAt(steps, i) == Paint.PaCanvasBgColor()) {
+                root = Paint.PaBoxAt(steps, i);
+            }
+            i += 1;
+        }
+        if (root < 0) {
+            return 0;
+        }
+        int space = Dlbuild.BgSpace(colours, root);
+        int word = Dlbuild.BgColour(colours, root);
+        if (space == Dlbuild.BgNone()) {
+            return 0;
+        }
+        if ((word >= 0) && (word < 16777216)) {
+            return 0;
+        }
+        int w = EpCanvasGeo(geo, page, Pagectx.PcxGeoAreaWidth());
+        int h = EpCanvasGeo(geo, page, Pagectx.PcxGeoAreaHeight());
+        nome.Port.Cells rest = nome.Port.NewCells();
+        nome.Port.Cells path = nome.Port.NewCells();
+        int k = 0;
+        if ((w <= 0) || (h <= 0)) {
+            return 0;
+        }
+        while (k < nome.Port.CellsLen(tape)) {
+            nome.Port.CellsPush(rest, nome.Port.CellsAt(tape, k));
+            k += 1;
+        }
+        nome.Port.CellsDrop(tape, 0);
+        nome.Port.CellsPush(path, 1);
+        nome.Port.CellsPush(path, 4);
+        nome.Port.CellsPush(path, 0);
+        nome.Port.CellsPush(path, 0);
+        nome.Port.CellsPush(path, w);
+        nome.Port.CellsPush(path, 0);
+        nome.Port.CellsPush(path, w);
+        nome.Port.CellsPush(path, h);
+        nome.Port.CellsPush(path, 0);
+        nome.Port.CellsPush(path, h);
+        Displaylist.DlPutFill(tape, Raster.RaNonzero(), space, word, path);
+        k = 0;
+        while (k < nome.Port.CellsLen(rest)) {
+            nome.Port.CellsPush(tape, nome.Port.CellsAt(rest, k));
+            k += 1;
+        }
+        return 1;
+    }
     public static int EpTaggedPageTape(nome.Port.Cells steps, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells images, nome.Port.Cells lattice, int page, int mode, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape, nome.Port.Cells index, nome.Port.Cells geo, nome.Port.Cells tags) {
         int @base = 3 * Pagectx.PcxGeoStride();
         int wrote = 0;
@@ -331,6 +394,7 @@ public static class Emitloop {
             int margin = EpAppendPageTape(geo, @base, page, tape);
             wrote += margin;
         }
+        EpCanvas(steps, colours, geo, page, tape);
         if (nome.Port.CellsLen(tags) > 0) {
             EpStructureOwners(tags, tape);
         }

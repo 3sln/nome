@@ -27,6 +27,7 @@ import (
 	"nome/paint"
 	"nome/port"
 	"nome/props"
+	"nome/tags"
 	"nome/usedlen"
 	"nome/usedtext"
 	"nome/valuelist"
@@ -179,6 +180,97 @@ func PfColourMemo(t []byte, rows *port.Cells, toks *port.Cells, prog *port.Cells
 	return 0
 }
 
+func pfNoImage(t []byte, rows *port.Cells, el int32) int32 {
+	// Whether `background-image` is `none`: blank, or that one word.
+	var from int32 = usedtext.UtFrom(t, rows, el, usedtext.UsBackgroundImage())
+	var to int32 = usedtext.UtTo(t, rows, el, usedtext.UsBackgroundImage())
+	if from >= to {
+		return 1
+	}
+	if (to - from) != 4 {
+		return 0
+	}
+	if ((port.BlobU8(t, from) | 32) == 110) && (((port.BlobU8(t, from+1) | 32) == 111) && (((port.BlobU8(t, from+2) | 32) == 110) && ((port.BlobU8(t, from+3) | 32) == 101))) {
+		return 1
+	}
+	return 0
+}
+
+func pfClearColour(out *port.Cells, b int32) int32 {
+	// No colour to paint: `bg-none`, or a word whose alpha byte is nought.
+	var at int32 = b * dlbuild.BgStride()
+	if port.CellsAt(out, at) == dlbuild.BgNone() {
+		return 1
+	}
+	var word int32 = port.CellsAt(out, at+1)
+	if (word >= 0) && (word < 16777216) {
+		return 1
+	}
+	return 0
+}
+
+func PfCanvasPropagate(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, out *port.Cells) int32 {
+	// css-backgrounds-3 2.11.2 (D1210): when the root `html` element's
+	// background is `transparent` with no image, the first `body` child's
+	// background is the canvas's instead and the body's used value is
+	// transparent. The canvas paints from the root's row (`ep-canvas`), so
+	// the body's colour moves there. A body WITH an image keeps its own
+	// background for now: canvas images are not yet painted. Answers the
+	// body box that gave its colour, or -1.
+	if boxtree.BxCount(boxes) < 2 {
+		return -1
+	}
+	var root int32 = 0
+	var rel int32 = boxtree.BxAt(boxes, 0, boxtree.BfEl())
+	var body int32 = -1
+	var b int32 = 1
+	if rel < 0 {
+		return -1
+	}
+	if dom.NodeAt(nodes, rel, dom.NfKind()) != dom.NkElement() {
+		return -1
+	}
+	if dom.NodeAt(nodes, rel, dom.NfTag()) != tags.TagHtml() {
+		return -1
+	}
+	var doc int32 = dom.NodeAt(nodes, rel, dom.NfParent())
+	if doc < 0 {
+		return -1
+	}
+	if dom.NodeAt(nodes, doc, dom.NfKind()) == dom.NkElement() {
+		return -1
+	}
+	if pfClearColour(out, root) == 0 {
+		return -1
+	}
+	if pfNoImage(t, rows, rel) == 0 {
+		return -1
+	}
+	for (b < boxtree.BxCount(boxes)) && (body < 0) {
+		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
+		if (el >= 0) && ((dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement()) && ((dom.NodeAt(nodes, el, dom.NfParent()) == rel) && (dom.NodeAt(nodes, el, dom.NfTag()) == tags.TagBody()))) {
+			body = b
+		}
+		b += 1
+	}
+	if body < 0 {
+		return -1
+	}
+	if pfClearColour(out, body) == 1 {
+		return -1
+	}
+	if pfNoImage(t, rows, boxtree.BxAt(boxes, body, boxtree.BfEl())) == 0 {
+		return -1
+	}
+	var from int32 = body * dlbuild.BgStride()
+	var to int32 = root * dlbuild.BgStride()
+	port.CellsSet(out, to, port.CellsAt(out, from))
+	port.CellsSet(out, to+1, port.CellsAt(out, from+1))
+	port.CellsSet(out, from, dlbuild.BgNone())
+	port.CellsSet(out, from+1, 0)
+	return body
+}
+
 func PfBackgrounds(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, lens *port.Cells, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, col *port.Cells, item *port.Cells, out *port.Cells) int32 {
 	// `nome.dlbuild`'s colour arena, `bg-stride` cells a box: the
 	// colour space and word of `background-color` (`bg-none` for a
@@ -235,6 +327,7 @@ func PfBackgrounds(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Ce
 		}
 		b += 1
 	}
+	PfCanvasPropagate(boxes, nodes, t, rows, out)
 	return n
 }
 

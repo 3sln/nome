@@ -28,6 +28,7 @@ import (
 	"nome/pdffont"
 	"nome/pdfwrite"
 	"nome/port"
+	"nome/raster"
 	"nome/round"
 	"nome/shadowraster"
 	"nome/shadowvalue"
@@ -347,6 +348,71 @@ func epBodyArea(main *port.Cells, geo *port.Cells, before int32, page int32, tap
 	return wrote
 }
 
+func epCanvasGeo(geo *port.Cells, page int32, field int32) int32 {
+	var row int32 = 0
+	if page > 0 {
+		row = 1
+	}
+	return footpayload.FpdPageGeo(geo, page, field, port.CellsAt(geo, (row*pagectx.PcxGeoStride())+field))
+}
+
+func EpCanvas(steps *port.Cells, colours *port.Cells, geo *port.Cells, page int32, tape *port.Cells) int32 {
+	// Prepends the page's canvas fill to `tape`; answers 1 if it did.
+	if port.CellsLen(geo) < (2 * pagectx.PcxGeoStride()) {
+		return 0
+	}
+	var i int32 = 0
+	var root int32 = -1
+	var n int32 = paint.PaSteps(steps)
+	for (i < n) && (root < 0) {
+		if paint.PaPhaseAt(steps, i) == paint.PaCanvasBgColor() {
+			root = paint.PaBoxAt(steps, i)
+		}
+		i += 1
+	}
+	if root < 0 {
+		return 0
+	}
+	var space int32 = dlbuild.BgSpace(colours, root)
+	var word int32 = dlbuild.BgColour(colours, root)
+	if space == dlbuild.BgNone() {
+		return 0
+	}
+	if (word >= 0) && (word < 16777216) {
+		return 0
+	}
+	var w int32 = epCanvasGeo(geo, page, pagectx.PcxGeoAreaWidth())
+	var h int32 = epCanvasGeo(geo, page, pagectx.PcxGeoAreaHeight())
+	var rest *port.Cells = port.NewCells()
+	var path *port.Cells = port.NewCells()
+	var k int32 = 0
+	if (w <= 0) || (h <= 0) {
+		return 0
+	}
+	for k < port.CellsLen(tape) {
+		port.CellsPush(rest, port.CellsAt(tape, k))
+		k += 1
+	}
+	port.CellsDrop(tape, 0)
+	port.CellsPush(path, 1)
+	port.CellsPush(path, 4)
+	port.CellsPush(path, 0)
+	port.CellsPush(path, 0)
+	port.CellsPush(path, w)
+	port.CellsPush(path, 0)
+	port.CellsPush(path, w)
+	port.CellsPush(path, h)
+	port.CellsPush(path, 0)
+	port.CellsPush(path, h)
+	displaylist.DlPutFill(tape, raster.RaNonzero(), space, word, path)
+	k = 0
+	for k < port.CellsLen(rest) {
+		port.CellsPush(tape, port.CellsAt(rest, k))
+		k += 1
+	}
+	return 1
+}
+
 func EpTaggedPageTape(steps *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, texts *port.Cells, runs *port.Cells, images *port.Cells, lattice *port.Cells, page int32, mode int32, path *port.Cells, quad *port.Cells, tape *port.Cells, index *port.Cells, geo *port.Cells, tags *port.Cells) int32 {
 	var base int32 = 3 * pagectx.PcxGeoStride()
 	var wrote int32 = 0
@@ -379,6 +445,7 @@ func EpTaggedPageTape(steps *port.Cells, placed *port.Cells, windows *port.Cells
 		var margin int32 = epAppendPageTape(geo, base, page, tape)
 		wrote += margin
 	}
+	EpCanvas(steps, colours, geo, page, tape)
 	if port.CellsLen(tags) > 0 {
 		EpStructureOwners(tags, tape)
 	}

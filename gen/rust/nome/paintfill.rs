@@ -23,6 +23,7 @@ use crate::nome::mathdata::*;
 use crate::nome::objectfit::*;
 use crate::nome::paint::*;
 use crate::nome::props::*;
+use crate::nome::tags::*;
 use crate::nome::usedlen::*;
 use crate::nome::usedtext::*;
 use crate::nome::valuelist::*;
@@ -169,6 +170,94 @@ pub fn pf_colour_memo(t: &[u8], rows: &mut crate::port::Cells, mut toks: &mut cr
     crate::port::cells_drop(out, 0);
     return 0;
 }
+pub(crate) fn pf_no_image(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
+    // Whether `background-image` is `none`: blank, or that one word.
+    let from: i32 = ut_from(t, rows, el, us_background_image());
+    let to: i32 = ut_to(t, rows, el, us_background_image());
+    if from >= to {
+        return 1;
+    }
+    if (to - from) != 4 {
+        return 0;
+    }
+    if ((crate::port::blob_u8(t, from) | 32) == 110) && (((crate::port::blob_u8(t, from + 1) | 32) == 111) && (((crate::port::blob_u8(t, from + 2) | 32) == 110) && ((crate::port::blob_u8(t, from + 3) | 32) == 101))) {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn pf_clear_colour(out: &mut crate::port::Cells, b: i32) -> i32 {
+    // No colour to paint: `bg-none`, or a word whose alpha byte is nought.
+    let at: i32 = b * bg_stride();
+    if crate::port::cells_at(out, at) == bg_none() {
+        return 1;
+    }
+    let word: i32 = crate::port::cells_at(out, at + 1);
+    if (word >= 0) && (word < 16777216) {
+        return 1;
+    }
+    return 0;
+}
+pub fn pf_canvas_propagate(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // css-backgrounds-3 2.11.2 (D1210): when the root `html` element's
+    // background is `transparent` with no image, the first `body` child's
+    // background is the canvas's instead and the body's used value is
+    // transparent. The canvas paints from the root's row (`ep-canvas`), so
+    // the body's colour moves there. A body WITH an image keeps its own
+    // background for now: canvas images are not yet painted. Answers the
+    // body box that gave its colour, or -1.
+    if bx_count(boxes) < 2 {
+        return -1;
+    }
+    let root: i32 = 0;
+    let rel: i32 = bx_at(boxes, 0, bf_el());
+    let mut body: i32 = -1;
+    let mut b: i32 = 1;
+    if rel < 0 {
+        return -1;
+    }
+    if node_at(nodes, rel, nf_kind()) != nk_element() {
+        return -1;
+    }
+    if node_at(nodes, rel, nf_tag()) != tag_html() {
+        return -1;
+    }
+    let doc: i32 = node_at(nodes, rel, nf_parent());
+    if doc < 0 {
+        return -1;
+    }
+    if node_at(nodes, doc, nf_kind()) == nk_element() {
+        return -1;
+    }
+    if pf_clear_colour(out, root) == 0 {
+        return -1;
+    }
+    if pf_no_image(t, rows, rel) == 0 {
+        return -1;
+    }
+    while (b < bx_count(boxes)) && (body < 0) {
+        let el: i32 = bx_at(boxes, b, bf_el());
+        if (el >= 0) && ((node_at(nodes, el, nf_kind()) == nk_element()) && ((node_at(nodes, el, nf_parent()) == rel) && (node_at(nodes, el, nf_tag()) == tag_body()))) {
+            body = b;
+        }
+        b += 1;
+    }
+    if body < 0 {
+        return -1;
+    }
+    if pf_clear_colour(out, body) == 1 {
+        return -1;
+    }
+    if pf_no_image(t, rows, bx_at(boxes, body, bf_el())) == 0 {
+        return -1;
+    }
+    let from: i32 = body * bg_stride();
+    let to: i32 = root * bg_stride();
+    crate::port::cells_set(out, to, crate::port::cells_at(out, from));
+    crate::port::cells_set(out, to + 1, crate::port::cells_at(out, from + 1));
+    crate::port::cells_set(out, from, bg_none());
+    crate::port::cells_set(out, from + 1, 0);
+    return body;
+}
 pub fn pf_backgrounds(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells, mut col: &mut crate::port::Cells, mut item: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     // `nome.dlbuild`'s colour arena, `bg-stride` cells a box: the
     // colour space and word of `background-color` (`bg-none` for a
@@ -225,6 +314,7 @@ pub fn pf_backgrounds(boxes: &mut crate::port::Cells, nodes: &mut crate::port::C
         }
         b += 1;
     }
+    pf_canvas_propagate(boxes, nodes, t, rows, out);
     return n;
 }
 pub fn pf_borders(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells, mut col: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {

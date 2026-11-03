@@ -24,6 +24,7 @@ use crate::nome::para::*;
 use crate::nome::pdfdl::*;
 use crate::nome::pdffont::*;
 use crate::nome::pdfwrite::*;
+use crate::nome::raster::*;
 use crate::nome::round::*;
 use crate::nome::shadowraster::*;
 use crate::nome::shadowvalue::*;
@@ -328,6 +329,69 @@ pub(crate) fn ep_body_area(main: &mut crate::port::Cells, geo: &mut crate::port:
     }
     return wrote;
 }
+pub(crate) fn ep_canvas_geo(geo: &mut crate::port::Cells, page: i32, field: i32) -> i32 {
+    let mut row: i32 = 0;
+    if page > 0 {
+        row = 1;
+    }
+    return fpd_page_geo(geo, page, field, crate::port::cells_at(geo, (row * pcx_geo_stride()) + field));
+}
+pub fn ep_canvas(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells, geo: &mut crate::port::Cells, page: i32, mut tape: &mut crate::port::Cells) -> i32 {
+    // Prepends the page's canvas fill to `tape`; answers 1 if it did.
+    if crate::port::cells_len(geo) < (2 * pcx_geo_stride()) {
+        return 0;
+    }
+    let mut i: i32 = 0;
+    let mut root: i32 = -1;
+    let n: i32 = pa_steps(steps);
+    while (i < n) && (root < 0) {
+        if pa_phase_at(steps, i) == pa_canvas_bg_color() {
+            root = pa_box_at(steps, i);
+        }
+        i += 1;
+    }
+    if root < 0 {
+        return 0;
+    }
+    let space: i32 = bg_space(colours, root);
+    let word: i32 = bg_colour(colours, root);
+    if space == bg_none() {
+        return 0;
+    }
+    if (word >= 0) && (word < 16777216) {
+        return 0;
+    }
+    let w: i32 = ep_canvas_geo(geo, page, pcx_geo_area_width());
+    let h: i32 = ep_canvas_geo(geo, page, pcx_geo_area_height());
+    let rest: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let path: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut k: i32 = 0;
+    if (w <= 0) || (h <= 0) {
+        return 0;
+    }
+    while k < crate::port::cells_len(tape) {
+        crate::port::cells_push(rest, crate::port::cells_at(tape, k));
+        k += 1;
+    }
+    crate::port::cells_drop(tape, 0);
+    crate::port::cells_push(path, 1);
+    crate::port::cells_push(path, 4);
+    crate::port::cells_push(path, 0);
+    crate::port::cells_push(path, 0);
+    crate::port::cells_push(path, w);
+    crate::port::cells_push(path, 0);
+    crate::port::cells_push(path, w);
+    crate::port::cells_push(path, h);
+    crate::port::cells_push(path, 0);
+    crate::port::cells_push(path, h);
+    dl_put_fill(tape, ra_nonzero(), space, word, path);
+    k = 0;
+    while k < crate::port::cells_len(rest) {
+        crate::port::cells_push(tape, crate::port::cells_at(rest, k));
+        k += 1;
+    }
+    return 1;
+}
 pub fn ep_tagged_page_tape(steps: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, images: &mut crate::port::Cells, lattice: &mut crate::port::Cells, page: i32, mode: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells, index: &mut crate::port::Cells, geo: &mut crate::port::Cells, tags: &mut crate::port::Cells) -> i32 {
     let base: i32 = 3 * pcx_geo_stride();
     let mut wrote: i32 = 0;
@@ -360,6 +424,7 @@ pub fn ep_tagged_page_tape(steps: &mut crate::port::Cells, placed: &mut crate::p
         let margin: i32 = ep_append_page_tape(geo, base, page, tape);
         wrote += margin;
     }
+    ep_canvas(steps, colours, geo, page, tape);
     if crate::port::cells_len(tags) > 0 {
         ep_structure_owners(tags, tape);
     }
