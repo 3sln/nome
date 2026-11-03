@@ -93,4 +93,59 @@ public static class Layoutbreak {
         }
         return Boxtree.BxCount(boxes);
     }
+    internal static int LbBlankText(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, int b) {
+        int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
+        if (el < 0) {
+            return 0;
+        }
+        if (Dom.NodeAt(nodes, el, Dom.NfKind()) != Dom.NkText()) {
+            return 0;
+        }
+        int mode = Usedtext.UtWhiteSpace(t, rows, Dom.NodeAt(nodes, el, Dom.NfParent()));
+        int at = Dom.NodeAt(nodes, el, Dom.NfStart());
+        int span = Dom.NodeAt(nodes, el, Dom.NfSpan());
+        int i = 0;
+        if (Wspace.WsCollapses(mode) == 0) {
+            return 0;
+        }
+        while (i < span) {
+            int c = nome.Port.CellsAt(text, at + i);
+            if ((c != 32) && (c != 9)) {
+                if ((c != 10) && ((c != 13) && (c != 12))) {
+                    return 0;
+                }
+                if (Wspace.WsKeepsBreaks(mode) == 1) {
+                    return 0;
+                }
+            }
+            i += 1;
+        }
+        return 1;
+    }
+    public static int LbBlankBlocks(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells @out) {
+        // One cell a box: 1 for an anonymous block-level box whose every
+        // child is collapsible white space, else 0. Answers how many.
+        nome.Port.CellsDrop(@out, 0);
+        int b = 0;
+        int found = 0;
+        while (b < Boxtree.BxCount(boxes)) {
+            int blank = 0;
+            int n = Boxtree.BxAt(boxes, b, Boxtree.BfCount());
+            if ((Boxtree.BxAt(boxes, b, Boxtree.BfEl()) < 0) && ((Boxtree.BxAt(boxes, b, Boxtree.BfOuter()) == Display.OtBlock()) && (n > 0))) {
+                int k = 0;
+                blank = 1;
+                while (k < n) {
+                    int kid = Boxtree.BxKid(boxes, kids, b, k);
+                    if (LbBlankText(boxes, nodes, text, t, rows, kid) == 0) {
+                        blank = 0;
+                    }
+                    k += 1;
+                }
+            }
+            nome.Port.CellsPush(@out, blank);
+            found += blank;
+            b += 1;
+        }
+        return found;
+    }
 }

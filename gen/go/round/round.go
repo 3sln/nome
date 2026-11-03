@@ -713,13 +713,21 @@ func rdPrTakes(boxes *port.Cells, facts *port.Cells, c int32) int32 {
 	return 1
 }
 
-func RdPropagateBreaks(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, root int32, brk *port.Cells) int32 {
+func rdPrBlank(blank *port.Cells, c int32) int32 {
+	if c < port.CellsLen(blank) {
+		return port.CellsAt(blank, c)
+	}
+	return 0
+}
+
+func RdPropagateBreaks(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, root int32, blank *port.Cells, brk *port.Cells) int32 {
 	var n int32 = boxtree.BxCount(boxes)
 	var order *port.Cells = port.NewCells()
 	var pos *port.Cells = port.NewCells()
 	var parent *port.Cells = port.NewCells()
 	var firsts *port.Cells = port.NewCells()
 	var lasts *port.Cells = port.NewCells()
+	var moot *port.Cells = port.NewCells()
 	var arena *port.Cells = port.NewCells()
 	var before *port.Cells = port.NewCells()
 	var after *port.Cells = port.NewCells()
@@ -748,6 +756,8 @@ func RdPropagateBreaks(boxes *port.Cells, kids *port.Cells, facts *port.Cells, m
 		var nk int32 = boxtree.BxAt(boxes, b, boxtree.BfCount())
 		var lo int32 = -1
 		var hi int32 = -1
+		var lead int32 = 0
+		var trail int32 = 0
 		var k int32 = 0
 		for k < nk {
 			var c int32 = boxtree.BxKid(boxes, kids, b, k)
@@ -759,20 +769,39 @@ func RdPropagateBreaks(boxes *port.Cells, kids *port.Cells, facts *port.Cells, m
 						}
 					}
 					if rdPrTakes(boxes, facts, c) == 1 {
-						if lo < 0 {
-							lo = c
+						if rdPrBlank(blank, c) == 1 {
+							if lo < 0 {
+								lead = 1
+							}
+							trail = 1
+						} else {
+							if lo < 0 {
+								lo = c
+							}
+							hi = c
+							trail = 0
 						}
-						hi = c
 					}
 				}
 			}
 			k += 1
 		}
+		// D1209: blank white-space blocks are no siblings, so the
+		// edge child they hide is first or last, and the break value
+		// it carries out is no longer a break before or after them.
 		if lo >= 0 {
 			port.CellsSet(firsts, lo, 1)
+			if lead == 1 {
+				port.CellsPush(moot, lo)
+				port.CellsPush(moot, 0)
+			}
 		}
 		if hi >= 0 {
 			port.CellsSet(lasts, hi, 1)
+			if trail == 1 {
+				port.CellsPush(moot, hi)
+				port.CellsPush(moot, 1)
+			}
 		}
 		i += 1
 	}
@@ -827,6 +856,21 @@ func RdPropagateBreaks(boxes *port.Cells, kids *port.Cells, facts *port.Cells, m
 			}
 		}
 		i += 1
+	}
+	var m int32 = 0
+	for m < port.CellsLen(moot) {
+		var mb int32 = port.CellsAt(moot, m)
+		var mp int32 = port.CellsAt(parent, mb)
+		var cell int32 = (mb * blocklayout.BlStride()) + port.CellsAt(moot, m+1)
+		if (mp >= 0) && (cell < port.CellsLen(brk)) {
+			if (boxtree.BxAt(boxes, mp, boxtree.BfInner()) != display.ItFlex()) && (boxtree.BxAt(boxes, mp, boxtree.BfInner()) != display.ItGrid()) {
+				if port.CellsAt(brk, cell) != breaks.BkAuto() {
+					port.CellsSet(brk, cell, breaks.BkAuto())
+					changed += 1
+				}
+			}
+		}
+		m += 2
 	}
 	return changed
 }

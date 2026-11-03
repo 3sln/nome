@@ -145,7 +145,9 @@ pub fn pj_project(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells,
         fg_init(boxes, kids, nodes, facts, style, sindex, cnames, ctext, cdt, cdx, cdb, ptext, pnames, pused);
         fg_breaks(boxes, kids, &(ptext)[..], pnames, pused, brk);
     }
-    rd_propagate_breaks(boxes, kids, facts, model, broot, brk);
+    let blank: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    lb_blank_blocks(boxes, kids, nodes, text, t, rows, blank);
+    rd_propagate_breaks(boxes, kids, facts, model, broot, blank, brk);
     let prog: i32 = rd_projection_progression(brk, broot, mode, dir);
     crate::port::cells_drop(geo, 0);
     cw_page_geometry_progression(cpg, cdt, cdx, cdb, root, vw, vh, mode, dir, inline, first_room, next_room, prog, geo);

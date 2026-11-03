@@ -93,4 +93,59 @@ public final class Layoutbreak {
         }
         return Boxtree.bxCount(boxes);
     }
+    public static int lbBlankText(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, int b) {
+        int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
+        if (el < 0) {
+            return 0;
+        }
+        if (Dom.nodeAt(nodes, el, Dom.nfKind()) != Dom.nkText()) {
+            return 0;
+        }
+        int mode = Usedtext.utWhiteSpace(t, rows, Dom.nodeAt(nodes, el, Dom.nfParent()));
+        int at = Dom.nodeAt(nodes, el, Dom.nfStart());
+        int span = Dom.nodeAt(nodes, el, Dom.nfSpan());
+        int i = 0;
+        if (Wspace.wsCollapses(mode) == 0) {
+            return 0;
+        }
+        while (i < span) {
+            int c = nome.Port.cellsAt(text, at + i);
+            if ((c != 32) && (c != 9)) {
+                if ((c != 10) && ((c != 13) && (c != 12))) {
+                    return 0;
+                }
+                if (Wspace.wsKeepsBreaks(mode) == 1) {
+                    return 0;
+                }
+            }
+            i += 1;
+        }
+        return 1;
+    }
+    public static int lbBlankBlocks(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells out) {
+        // One cell a box: 1 for an anonymous block-level box whose every
+        // child is collapsible white space, else 0. Answers how many.
+        nome.Port.cellsDrop(out, 0);
+        int b = 0;
+        int found = 0;
+        while (b < Boxtree.bxCount(boxes)) {
+            int blank = 0;
+            int n = Boxtree.bxAt(boxes, b, Boxtree.bfCount());
+            if ((Boxtree.bxAt(boxes, b, Boxtree.bfEl()) < 0) && ((Boxtree.bxAt(boxes, b, Boxtree.bfOuter()) == Display.otBlock()) && (n > 0))) {
+                int k = 0;
+                blank = 1;
+                while (k < n) {
+                    int kid = Boxtree.bxKid(boxes, kids, b, k);
+                    if (lbBlankText(boxes, nodes, text, t, rows, kid) == 0) {
+                        blank = 0;
+                    }
+                    k += 1;
+                }
+            }
+            nome.Port.cellsPush(out, blank);
+            found += blank;
+            b += 1;
+        }
+        return found;
+    }
 }

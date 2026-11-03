@@ -159,7 +159,9 @@ func PjProject(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 		flowpage.FgInit(boxes, kids, nodes, facts, style, sindex, cnames, ctext, cdt, cdx, cdb, ptext, pnames, pused)
 		flowpage.FgBreaks(boxes, kids, port.BytesBlob(ptext), pnames, pused, brk)
 	}
-	round.RdPropagateBreaks(boxes, kids, facts, model, broot, brk)
+	var blank *port.Cells = port.NewCells()
+	layoutbreak.LbBlankBlocks(boxes, kids, nodes, text, t, rows, blank)
+	round.RdPropagateBreaks(boxes, kids, facts, model, broot, blank, brk)
 	var prog int32 = round.RdProjectionProgression(brk, broot, mode, dir)
 	port.CellsDrop(geo, 0)
 	cascadeloop.CwPageGeometryProgression(cpg, cdt, cdx, cdb, root, vw, vh, mode, dir, inline, firstRoom, nextRoom, prog, geo)

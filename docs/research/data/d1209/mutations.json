@@ -1,0 +1,70 @@
+[
+ {
+  "name": "blank-ignored",
+  "path": "kin/round.kin",
+  "gate": [
+   "bb",
+   "engine",
+   "blank blocks",
+   "-v"
+  ],
+  "exit": 1,
+  "needle": "blank blocks: a last child's page break before trailing white space adds no page",
+  "assertion_red": true,
+  "compile_noise": [],
+  "seconds": 192,
+  "source_sha256": "ca0d15a975345a1c7f5bff6b61f942c373d804a344f0cc3eaa6b0a723f9352c7",
+  "tail": "    blank blocks: a last child's page break before trailing white space adds no page\n      want \"1\"\n      got  \"2\"\n    blank blocks: a first child's page break after leading white space adds no page\n      want \"1\"\n      got  \"2\"\n  engine: 2 of 4 (50.0%)\nexit status 1\nError while executing task: engine\n"
+ },
+ {
+  "name": "moot-not-cleared",
+  "path": "kin/round.kin",
+  "gate": [
+   "bb",
+   "engine",
+   "blank blocks",
+   "-v"
+  ],
+  "exit": 1,
+  "needle": "blank blocks: a last child's page break before trailing white space adds no page",
+  "assertion_red": true,
+  "compile_noise": [],
+  "seconds": 211,
+  "source_sha256": "ca0d15a975345a1c7f5bff6b61f942c373d804a344f0cc3eaa6b0a723f9352c7",
+  "tail": "    blank blocks: a last child's page break before trailing white space adds no page\n      want \"1\"\n      got  \"2\"\n    blank blocks: the value still travels out to the container\n      want \"2\"\n      got  \"3\"\n    blank blocks: a first child's page break after leading white space adds no page\n      want \"1\"\n      got  \"2\"\n  engine: 1 of 4 (25.0%)\nexit status 1\nError while executing task: engine\n"
+ },
+ {
+  "name": "lead-not-recorded",
+  "path": "kin/round.kin",
+  "gate": [
+   "bb",
+   "engine",
+   "blank blocks",
+   "-v"
+  ],
+  "exit": 1,
+  "needle": "blank blocks: a first child's page break after leading white space",
+  "assertion_red": true,
+  "compile_noise": [],
+  "seconds": 896,
+  "source_sha256": "ca0d15a975345a1c7f5bff6b61f942c373d804a344f0cc3eaa6b0a723f9352c7",
+  "tail": "    blank blocks: a first child's page break after leading white space adds no page\n      want \"1\"\n      got  \"2\"\n  engine: 3 of 4 (75.0%)\nexit status 1\nError while executing task: engine\n"
+ },
+ {
+  "name": "preserved-newline-blank",
+  "path": "kin/layoutbreak.kin",
+  "gate": [
+   "bb",
+   "engine",
+   "blank blocks",
+   "-v"
+  ],
+  "exit": 1,
+  "needle": "blank blocks: a preserved newline is content",
+  "assertion_red": true,
+  "compile_noise": [],
+  "seconds": 648,
+  "source_sha256": "33f066ddae5ad75c115793ed423267d6d9b0d1fed43142a5de30e96689899d15",
+  "tail": "    blank blocks: a preserved newline is content and keeps its page\n      want \"2\"\n      got  \"1\"\n  engine: 3 of 4 (75.0%)\nexit status 1\nError while executing task: engine\n"
+ }
+]

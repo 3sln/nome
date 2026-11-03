@@ -21,9 +21,7 @@
  :tests
  [{:test "css/css-page/basic-pagination-001-print.html",
    :suite "css-page",
-   :expect "fail",
-   :reason
-   "Trailing page break produces an extra page: test 2 vs reference 1."}
+   :expect "pass"}
   {:test "css/css-page/fixedpos-001-print.html",
    :suite "css-page",
    :expect "pass"}

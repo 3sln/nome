@@ -672,13 +672,20 @@ pub(crate) fn rd_pr_takes(boxes: &mut crate::port::Cells, facts: &mut crate::por
     }
     return 1;
 }
-pub fn rd_propagate_breaks(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, root: i32, mut brk: &mut crate::port::Cells) -> i32 {
+pub(crate) fn rd_pr_blank(blank: &mut crate::port::Cells, c: i32) -> i32 {
+    if c < crate::port::cells_len(blank) {
+        return crate::port::cells_at(blank, c);
+    }
+    return 0;
+}
+pub fn rd_propagate_breaks(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, root: i32, blank: &mut crate::port::Cells, mut brk: &mut crate::port::Cells) -> i32 {
     let n: i32 = bx_count(boxes);
     let order: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let pos: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let parent: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let firsts: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let lasts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let moot: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let arena: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let before: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let after: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -707,6 +714,8 @@ pub fn rd_propagate_breaks(boxes: &mut crate::port::Cells, kids: &mut crate::por
         let nk: i32 = bx_at(boxes, b, bf_count());
         let mut lo: i32 = -1;
         let mut hi: i32 = -1;
+        let mut lead: i32 = 0;
+        let mut trail: i32 = 0;
         let mut k: i32 = 0;
         while k < nk {
             let c: i32 = bx_kid(boxes, kids, b, k);
@@ -718,20 +727,39 @@ pub fn rd_propagate_breaks(boxes: &mut crate::port::Cells, kids: &mut crate::por
                         }
                     }
                     if rd_pr_takes(boxes, facts, c) == 1 {
-                        if lo < 0 {
-                            lo = c;
+                        if rd_pr_blank(blank, c) == 1 {
+                            if lo < 0 {
+                                lead = 1;
+                            }
+                            trail = 1;
+                        } else {
+                            if lo < 0 {
+                                lo = c;
+                            }
+                            hi = c;
+                            trail = 0;
                         }
-                        hi = c;
                     }
                 }
             }
             k += 1;
         }
+        // D1209: blank white-space blocks are no siblings, so the
+        // edge child they hide is first or last, and the break value
+        // it carries out is no longer a break before or after them.
         if lo >= 0 {
             crate::port::cells_set(firsts, lo, 1);
+            if lead == 1 {
+                crate::port::cells_push(moot, lo);
+                crate::port::cells_push(moot, 0);
+            }
         }
         if hi >= 0 {
             crate::port::cells_set(lasts, hi, 1);
+            if trail == 1 {
+                crate::port::cells_push(moot, hi);
+                crate::port::cells_push(moot, 1);
+            }
         }
         i += 1;
     }
@@ -786,6 +814,21 @@ pub fn rd_propagate_breaks(boxes: &mut crate::port::Cells, kids: &mut crate::por
             }
         }
         i += 1;
+    }
+    let mut m: i32 = 0;
+    while m < crate::port::cells_len(moot) {
+        let mb: i32 = crate::port::cells_at(moot, m);
+        let mp: i32 = crate::port::cells_at(parent, mb);
+        let cell: i32 = (mb * bl_stride()) + crate::port::cells_at(moot, m + 1);
+        if (mp >= 0) && (cell < crate::port::cells_len(brk)) {
+            if (bx_at(boxes, mp, bf_inner()) != it_flex()) && (bx_at(boxes, mp, bf_inner()) != it_grid()) {
+                if crate::port::cells_at(brk, cell) != bk_auto() {
+                    crate::port::cells_set(brk, cell, bk_auto());
+                    changed += 1;
+                }
+            }
+        }
+        m += 2;
     }
     return changed;
 }

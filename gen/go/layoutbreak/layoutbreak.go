@@ -6,6 +6,7 @@ package layoutbreak
 import (
 	"nome/boxtree"
 	"nome/breaks"
+	"nome/display"
 	"nome/dom"
 	"nome/htmltransform"
 	"nome/kwtable"
@@ -13,6 +14,7 @@ import (
 	"nome/textfaces"
 	"nome/usedtext"
 	"nome/wm"
+	"nome/wspace"
 )
 
 func lbCount(t []byte, rows *port.Cells, el int32, slot int32) int32 {
@@ -105,4 +107,61 @@ func LbFill(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte, ro
 		}
 	}
 	return boxtree.BxCount(boxes)
+}
+
+func lbBlankText(boxes *port.Cells, nodes *port.Cells, text *port.Cells, t []byte, rows *port.Cells, b int32) int32 {
+	var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
+	if el < 0 {
+		return 0
+	}
+	if dom.NodeAt(nodes, el, dom.NfKind()) != dom.NkText() {
+		return 0
+	}
+	var mode int32 = usedtext.UtWhiteSpace(t, rows, dom.NodeAt(nodes, el, dom.NfParent()))
+	var at int32 = dom.NodeAt(nodes, el, dom.NfStart())
+	var span int32 = dom.NodeAt(nodes, el, dom.NfSpan())
+	var i int32 = 0
+	if wspace.WsCollapses(mode) == 0 {
+		return 0
+	}
+	for i < span {
+		var c int32 = port.CellsAt(text, at+i)
+		if (c != 32) && (c != 9) {
+			if (c != 10) && ((c != 13) && (c != 12)) {
+				return 0
+			}
+			if wspace.WsKeepsBreaks(mode) == 1 {
+				return 0
+			}
+		}
+		i += 1
+	}
+	return 1
+}
+
+func LbBlankBlocks(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *port.Cells, t []byte, rows *port.Cells, out *port.Cells) int32 {
+	// One cell a box: 1 for an anonymous block-level box whose every
+	// child is collapsible white space, else 0. Answers how many.
+	port.CellsDrop(out, 0)
+	var b int32 = 0
+	var found int32 = 0
+	for b < boxtree.BxCount(boxes) {
+		var blank int32 = 0
+		var n int32 = boxtree.BxAt(boxes, b, boxtree.BfCount())
+		if (boxtree.BxAt(boxes, b, boxtree.BfEl()) < 0) && ((boxtree.BxAt(boxes, b, boxtree.BfOuter()) == display.OtBlock()) && (n > 0)) {
+			var k int32 = 0
+			blank = 1
+			for k < n {
+				var kid int32 = boxtree.BxKid(boxes, kids, b, k)
+				if lbBlankText(boxes, nodes, text, t, rows, kid) == 0 {
+					blank = 0
+				}
+				k += 1
+			}
+		}
+		port.CellsPush(out, blank)
+		found += blank
+		b += 1
+	}
+	return found
 }

@@ -3,12 +3,14 @@
 
 use crate::nome::boxtree::*;
 use crate::nome::breaks::*;
+use crate::nome::display::*;
 use crate::nome::dom::*;
 use crate::nome::htmltransform::*;
 use crate::nome::kwtable::*;
 use crate::nome::textfaces::*;
 use crate::nome::usedtext::*;
 use crate::nome::wm::*;
+use crate::nome::wspace::*;
 
 pub(crate) fn lb_count(t: &[u8], rows: &mut crate::port::Cells, el: i32, slot: i32) -> i32 {
     let n: i64 = ut_integer(t, rows, el, slot);
@@ -97,4 +99,59 @@ pub fn lb_fill(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, no
         }
     }
     return bx_count(boxes);
+}
+pub(crate) fn lb_blank_text(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, b: i32) -> i32 {
+    let el: i32 = bx_at(boxes, b, bf_el());
+    if el < 0 {
+        return 0;
+    }
+    if node_at(nodes, el, nf_kind()) != nk_text() {
+        return 0;
+    }
+    let mode: i32 = ut_white_space(t, rows, node_at(nodes, el, nf_parent()));
+    let at: i32 = node_at(nodes, el, nf_start());
+    let span: i32 = node_at(nodes, el, nf_span());
+    let mut i: i32 = 0;
+    if ws_collapses(mode) == 0 {
+        return 0;
+    }
+    while i < span {
+        let c: i32 = crate::port::cells_at(text, at + i);
+        if (c != 32) && (c != 9) {
+            if (c != 10) && ((c != 13) && (c != 12)) {
+                return 0;
+            }
+            if ws_keeps_breaks(mode) == 1 {
+                return 0;
+            }
+        }
+        i += 1;
+    }
+    return 1;
+}
+pub fn lb_blank_blocks(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // One cell a box: 1 for an anonymous block-level box whose every
+    // child is collapsible white space, else 0. Answers how many.
+    crate::port::cells_drop(out, 0);
+    let mut b: i32 = 0;
+    let mut found: i32 = 0;
+    while b < bx_count(boxes) {
+        let mut blank: i32 = 0;
+        let n: i32 = bx_at(boxes, b, bf_count());
+        if (bx_at(boxes, b, bf_el()) < 0) && ((bx_at(boxes, b, bf_outer()) == ot_block()) && (n > 0)) {
+            let mut k: i32 = 0;
+            blank = 1;
+            while k < n {
+                let kid: i32 = bx_kid(boxes, kids, b, k);
+                if lb_blank_text(boxes, nodes, text, t, rows, kid) == 0 {
+                    blank = 0;
+                }
+                k += 1;
+            }
+        }
+        crate::port::cells_push(out, blank);
+        found += blank;
+        b += 1;
+    }
+    return found;
 }

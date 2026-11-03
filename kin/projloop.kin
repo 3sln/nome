@@ -34,7 +34,7 @@
             [nome.boxtree :refer [bx-count bx-at bf-el]]
             [nome.paintfill :refer [pf-has-vector]]
             [nome.mathpass :refer [mp-has-math]]
-            [nome.layoutbreak :refer [lb-fill]]
+            [nome.layoutbreak :refer [lb-fill lb-blank-blocks]]
             [nome.flowpage :refer [fg-init fg-breaks fg-first fg-cache fg-root-geo fg-metrics fg-bands fg-windows fg-raw]]
             [nome.intrinsic :refer [in-fill]]
             [nome.footflow :refer [fl-init fl-widths fl-body-mask fl-run]]
@@ -178,7 +178,9 @@
     (if (> (fn-record-count notes) 0)
       (do (fg-init boxes kids nodes facts style sindex cnames ctext cdt cdx cdb ptext pnames pused)
           (fg-breaks boxes kids (bytes-blob ptext) pnames pused brk)))
-    (rd-propagate-breaks boxes kids facts model broot brk)
+    (let [^Cells blank (new-cells)]
+      (lb-blank-blocks boxes kids nodes text t rows blank)
+      (rd-propagate-breaks boxes kids facts model broot blank brk))
     (let [^I32 prog (rd-projection-progression brk broot mode dir)]
       (cells-drop geo 0)
       (cw-page-geometry-progression cpg cdt cdx cdb root vw vh mode dir

@@ -122,7 +122,9 @@ public static class Projloop {
             Flowpage.FgInit(boxes, kids, nodes, facts, style, sindex, cnames, ctext, cdt, cdx, cdb, ptext, pnames, pused);
             Flowpage.FgBreaks(boxes, kids, nome.Port.BytesBlob(ptext), pnames, pused, brk);
         }
-        Round.RdPropagateBreaks(boxes, kids, facts, model, broot, brk);
+        nome.Port.Cells blank = nome.Port.NewCells();
+        Layoutbreak.LbBlankBlocks(boxes, kids, nodes, text, t, rows, blank);
+        Round.RdPropagateBreaks(boxes, kids, facts, model, broot, blank, brk);
         int prog = Round.RdProjectionProgression(brk, broot, mode, dir);
         nome.Port.CellsDrop(geo, 0);
         Cascadeloop.CwPageGeometryProgression(cpg, cdt, cdx, cdb, root, vw, vh, mode, dir, inline, firstRoom, nextRoom, prog, geo);

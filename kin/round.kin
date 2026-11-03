@@ -929,8 +929,12 @@
     (return 0))
   (return 1))
 
+(defn ^I32 rd-pr-blank [^Cells blank ^I32 c]
+  (if (< c (cells-len blank)) (return (cells-at blank c)))
+  (return 0))
+
 (defn ^:pub ^I32 rd-propagate-breaks [^Cells boxes ^Cells kids ^Cells facts
-                                      ^Cells model ^I32 root
+                                      ^Cells model ^I32 root ^Cells blank
                                       ^:mut ^Cells brk]
   (let [^I32 n (bx-count boxes)
         ^Cells order (new-cells)
@@ -938,6 +942,7 @@
         ^Cells parent (new-cells)
         ^Cells firsts (new-cells)
         ^Cells lasts (new-cells)
+        ^Cells moot (new-cells)
         ^Cells arena (new-cells)
         ^Cells before (new-cells)
         ^Cells after (new-cells)
@@ -963,6 +968,8 @@
                 ^I32 nk (bx-at boxes b (bf-count))
                 ^:mut ^I32 lo -1
                 ^:mut ^I32 hi -1
+                ^:mut ^I32 lead 0
+                ^:mut ^I32 trail 0
                 ^:mut ^I32 k 0]
             (while (< k nk)
               (do (let [^I32 c (bx-kid boxes kids b k)]
@@ -972,14 +979,23 @@
                               (if (!= c root)
                                 (cells-set parent c b)))
                             (if (== (rd-pr-takes boxes facts c) 1)
-                              (do (if (< lo 0)
-                                    (set lo c))
-                                  (set hi c)))))))
+                              (if (== (rd-pr-blank blank c) 1)
+                                (do (if (< lo 0) (set lead 1))
+                                    (set trail 1))
+                                (do (if (< lo 0)
+                                      (set lo c))
+                                    (set hi c)
+                                    (set trail 0))))))))
                   (set k (+ k 1))))
+            (comment "D1209: blank white-space blocks are no siblings, so the")
+            (comment "edge child they hide is first or last, and the break value")
+            (comment "it carries out is no longer a break before or after them.")
             (if (>= lo 0)
-              (cells-set firsts lo 1))
+              (do (cells-set firsts lo 1)
+                  (if (== lead 1) (do (cells-push moot lo) (cells-push moot 0)))))
             (if (>= hi 0)
-              (cells-set lasts hi 1)))
+              (do (cells-set lasts hi 1)
+                  (if (== trail 1) (do (cells-push moot hi) (cells-push moot 1))))))
           (set i (+ i 1))))
     (set i 0)
     (while (< i (cells-len order))
@@ -1025,6 +1041,17 @@
                     (do (cells-set brk (+ at 1) (cells-at after i))
                         (set changed (+ changed 1)))))))
           (set i (+ i 1))))
+    (let [^:mut ^I32 m 0]
+      (while (< m (cells-len moot))
+        (let [^I32 mb (cells-at moot m)
+              ^I32 mp (cells-at parent mb)
+              ^I32 cell (+ (* mb (bl-stride)) (cells-at moot (+ m 1)))]
+          (if (and (>= mp 0) (< cell (cells-len brk)))
+            (if (and (!= (bx-at boxes mp (bf-inner)) (it-flex)) (!= (bx-at boxes mp (bf-inner)) (it-grid)))
+              (if (!= (cells-at brk cell) (bk-auto))
+                (do (cells-set brk cell (bk-auto))
+                    (set changed (+ changed 1))))))
+          (set m (+ m 2)))))
     (return changed)))
 
 (defn ^:pub ^I32 rd-lead-blanks [^Cells brk ^I32 rootbox ^I32 progression]

@@ -646,13 +646,20 @@ public final class Round {
         }
         return 1;
     }
-    public static int rdPropagateBreaks(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, int root, nome.Port.Cells brk) {
+    public static int rdPrBlank(nome.Port.Cells blank, int c) {
+        if (c < nome.Port.cellsLen(blank)) {
+            return nome.Port.cellsAt(blank, c);
+        }
+        return 0;
+    }
+    public static int rdPropagateBreaks(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, int root, nome.Port.Cells blank, nome.Port.Cells brk) {
         int n = Boxtree.bxCount(boxes);
         nome.Port.Cells order = nome.Port.newCells();
         nome.Port.Cells pos = nome.Port.newCells();
         nome.Port.Cells parent = nome.Port.newCells();
         nome.Port.Cells firsts = nome.Port.newCells();
         nome.Port.Cells lasts = nome.Port.newCells();
+        nome.Port.Cells moot = nome.Port.newCells();
         nome.Port.Cells arena = nome.Port.newCells();
         nome.Port.Cells before = nome.Port.newCells();
         nome.Port.Cells after = nome.Port.newCells();
@@ -681,6 +688,8 @@ public final class Round {
             int nk = Boxtree.bxAt(boxes, b, Boxtree.bfCount());
             int lo = -1;
             int hi = -1;
+            int lead = 0;
+            int trail = 0;
             int k = 0;
             while (k < nk) {
                 int c = Boxtree.bxKid(boxes, kids, b, k);
@@ -692,20 +701,39 @@ public final class Round {
                             }
                         }
                         if (rdPrTakes(boxes, facts, c) == 1) {
-                            if (lo < 0) {
-                                lo = c;
+                            if (rdPrBlank(blank, c) == 1) {
+                                if (lo < 0) {
+                                    lead = 1;
+                                }
+                                trail = 1;
+                            } else {
+                                if (lo < 0) {
+                                    lo = c;
+                                }
+                                hi = c;
+                                trail = 0;
                             }
-                            hi = c;
                         }
                     }
                 }
                 k += 1;
             }
+            // D1209: blank white-space blocks are no siblings, so the
+            // edge child they hide is first or last, and the break value
+            // it carries out is no longer a break before or after them.
             if (lo >= 0) {
                 nome.Port.cellsSet(firsts, lo, 1);
+                if (lead == 1) {
+                    nome.Port.cellsPush(moot, lo);
+                    nome.Port.cellsPush(moot, 0);
+                }
             }
             if (hi >= 0) {
                 nome.Port.cellsSet(lasts, hi, 1);
+                if (trail == 1) {
+                    nome.Port.cellsPush(moot, hi);
+                    nome.Port.cellsPush(moot, 1);
+                }
             }
             i += 1;
         }
@@ -760,6 +788,21 @@ public final class Round {
                 }
             }
             i += 1;
+        }
+        int m = 0;
+        while (m < nome.Port.cellsLen(moot)) {
+            int mb = nome.Port.cellsAt(moot, m);
+            int mp = nome.Port.cellsAt(parent, mb);
+            int cell = (mb * Blocklayout.blStride()) + nome.Port.cellsAt(moot, m + 1);
+            if ((mp >= 0) && (cell < nome.Port.cellsLen(brk))) {
+                if ((Boxtree.bxAt(boxes, mp, Boxtree.bfInner()) != Display.itFlex()) && (Boxtree.bxAt(boxes, mp, Boxtree.bfInner()) != Display.itGrid())) {
+                    if (nome.Port.cellsAt(brk, cell) != Breaks.bkAuto()) {
+                        nome.Port.cellsSet(brk, cell, Breaks.bkAuto());
+                        changed += 1;
+                    }
+                }
+            }
+            m += 2;
         }
         return changed;
     }

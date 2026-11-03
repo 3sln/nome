@@ -1,0 +1,25 @@
+unit rc=0 FAIL=0 314s
+engine rc=0 FAIL=0 425s
+limits rc=0 FAIL=0 246s
+identity rc=0 FAIL=0 273s
+driver rc=0 FAIL=0 612s
+check rc=0 FAIL=0 64s
+harnesses rc=0 FAIL=0 83s
+breakprop rc=0 FAIL=0 1s
+earlybreak rc=0 FAIL=0 2s
+pagecol rc=0 FAIL=0 1s
+multicol rc=0 FAIL=0 1s
+fragmentainer rc=0 FAIL=0 2s
+tablepage rc=0 FAIL=0 1s
+boxtree rc=0 FAIL=0 8s
+wpt rc=0 FAIL=0 83s
+reftest rc=0 FAIL=0 45s
+acceptance-check rc=0 FAIL=0 179s
+acceptance --verify rc=0 FAIL=0 110s
+fonts rc=124 FAIL=1 919s
+fuzz-replay rc=1 FAIL=1 616s
+docs --check rc=0 FAIL=0 554s
+DONE
+fuzz-replay rc=0 FAIL=0 430s
+fonts rc=0 FAIL=0 10s
+DONE
